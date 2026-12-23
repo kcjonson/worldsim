@@ -330,7 +330,8 @@ namespace worldview {
 		const FigureKey&	   key = staging.key;
 		const float			   turn = figureTurn(key);
 		const float			   density = key.figure->detailLevels[key.level];
-		StagedFigure		   staged{.pose = figurePose(key, look)};
+		const FigureBuild	   built = figureBuild(key);
+		StagedFigure		   staged{.pose = figurePose(built, look)};
 		glm::vec2			   fromStage{0.0F}; // his origin over the ground
 		if (key.clip->lying) {
 			// The mesh is about his head: his hips are in the middle, as they stay where he stood when he lies down.
@@ -341,7 +342,7 @@ namespace worldview {
 		}
 		staged.figureOrigin =
 			assets::projectToView({fromStage, 0.0F}, assets::viewProjection(key.viewpoint, assets::GameViewConfig::Get().config()));
-		const assets::FigureMesh mesh = buildFigureMesh(key, look);
+		const assets::FigureMesh mesh = buildFigureMesh(built, look);
 		staged.vertices = mesh.mesh.vertices.size();
 		staged.triangles = mesh.mesh.getTriangleCount();
 		staged.slices = mesh.slices.size();

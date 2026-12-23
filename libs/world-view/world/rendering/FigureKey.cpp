@@ -64,13 +64,10 @@ namespace worldview {
 			};
 		}
 
-		/// What a key's mesh is built from, at the key's own steps. `seat` is seatOf's for the key and `carried`
-		/// carriedOf's.
-		assets::FigureMeshArgs meshArgs(
-			const FigureKey& key, const assets::FigureLook& look, const assets::CoverCloth* cloth, const std::optional<assets::FigureSeat>& seat,
-			const std::optional<assets::FigureCarried>& carried
-		) {
-			const float density = key.figure->detailLevels[key.level];
+		/// What a build's mesh is made from, at its key's own steps.
+		assets::FigureMeshArgs meshArgs(const FigureBuild& build, const assets::FigureLook& look, const assets::CoverCloth* cloth) {
+			const FigureKey& key = build.key;
+			const float		 density = key.figure->detailLevels[key.level];
 			return {
 				.figure = *key.figure,
 				.body = look.body,
@@ -87,12 +84,12 @@ namespace worldview {
 						.handForward = static_cast<float>(key.handForwardMillimeters) / 1000.0F,
 					},
 				.cloth = cloth,
-				.seat = seat.has_value() ? &*seat : nullptr,
-				.carried = carried.has_value() ? &*carried : nullptr,
+				.seat = build.seat.has_value() ? &*build.seat : nullptr,
+				.carried = build.carried.has_value() ? &*build.carried : nullptr,
 				.posture = key.posture,
 				.level = key.level,
 				.viewpoint = key.viewpoint,
-				.view = assets::GameViewConfig::Get().config(),
+				.view = *build.view,
 			};
 		}
 
@@ -167,23 +164,23 @@ namespace worldview {
 		return look;
 	}
 
-	assets::FigureMesh buildFigureMesh(const FigureKey& key, const assets::FigureLook& look, const assets::CoverCloth* cloth) {
-		const std::optional<assets::FigureSeat>	   seat = seatOf(key);
-		const std::optional<assets::FigureCarried> carried = carriedOf(key);
-		return assets::buildFigureMesh(meshArgs(key, look, cloth, seat, carried));
+	FigureBuild figureBuild(const FigureKey& key) {
+		return {.key = key, .seat = seatOf(key), .carried = carriedOf(key), .view = &assets::GameViewConfig::Get().config()};
 	}
 
-	assets::FigureMesh buildFigureOutline(const FigureKey& key, const assets::FigureLook& look, const assets::CoverCloth* cloth) {
-		const std::optional<assets::FigureSeat>	   seat = seatOf(key);
-		const std::optional<assets::FigureCarried> carried = carriedOf(key);
-		assets::FigureMeshArgs					   args = meshArgs(key, look, cloth, seat, carried);
-		args.level = assets::referenceDetailLevel(key.figure->detailLevels);
+	assets::FigureMesh buildFigureMesh(const FigureBuild& build, const assets::FigureLook& look, const assets::CoverCloth* cloth) {
+		return assets::buildFigureMesh(meshArgs(build, look, cloth));
+	}
+
+	assets::FigureMesh buildFigureOutline(const FigureBuild& build, const assets::FigureLook& look, const assets::CoverCloth* cloth) {
+		assets::FigureMeshArgs args = meshArgs(build, look, cloth);
+		args.level = assets::referenceDetailLevel(build.key.figure->detailLevels);
 		args.outlineHulls = true;
 		return assets::buildFigureMesh(args);
 	}
 
-	assets::FigurePose figurePose(const FigureKey& key, const assets::FigureLook& look) {
-		return assets::poseOf(meshArgs(key, look, nullptr, std::nullopt, std::nullopt));
+	assets::FigurePose figurePose(const FigureBuild& build, const assets::FigureLook& look) {
+		return assets::poseOf(meshArgs(build, look, nullptr));
 	}
 
 	assets::FigureCarried crateBox(const CratedItem& crated) {

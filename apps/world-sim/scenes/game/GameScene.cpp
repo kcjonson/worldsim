@@ -754,21 +754,25 @@ namespace {
 				const worldview::FigureDrawing::Counters& figures =
 					ecsWorld->getSystem<worldview::DynamicEntityRenderSystem>().figureCounters();
 				const std::string figuresJson = "{\"drawn\":" + std::to_string(levels.figuresDrawn) +
-												",\"meshesRebuilt\":" + std::to_string(figures.meshesRebuilt) +
-												",\"meshesDeferred\":" + std::to_string(figures.meshesDeferred) +
+												",\"meshesBuilt\":" + std::to_string(figures.meshesBuilt) +
+												",\"meshesWaited\":" + std::to_string(figures.meshesWaited) +
+												",\"meshesBehind\":" + std::to_string(figures.meshesBehind) +
 												",\"triangles\":" + std::to_string(levels.figureTriangles) +
 												",\"buildMicroseconds\":" + std::to_string(figures.buildMicroseconds) +
+												",\"waitMicroseconds\":" + std::to_string(figures.waitMicroseconds) +
 												",\"uploads\":" + std::to_string(levels.figureUploads) +
 												",\"gpuBytes\":" + std::to_string(levels.figureBytes) +
 												",\"orderLoops\":" + std::to_string(figures.orderLoops) +
-												",\"cachedMeshes\":" + std::to_string(figures.cachedMeshes) +
-												",\"cachedBytes\":" + std::to_string(figures.cachedBytes) +
+												",\"heldMeshes\":" + std::to_string(figures.heldMeshes) +
+												",\"heldBytes\":" + std::to_string(figures.heldBytes) +
 												",\"people\":" + std::to_string(figures.people) +
 												",\"coverScriptRuns\":" + std::to_string(figures.coverScriptRuns) +
 												",\"coverScriptMicroseconds\":" + std::to_string(figures.coverScriptMicroseconds) +
 												",\"coverRunsDeferred\":" + std::to_string(figures.coverRunsDeferred) +
 												",\"cachedCloths\":" + std::to_string(figures.cachedCloths) +
 												",\"meshBuildsTotal\":" + std::to_string(figures.meshBuildsTotal) +
+												",\"posesTotal\":" + std::to_string(figures.posesTotal) +
+												",\"posesDrawnTotal\":" + std::to_string(figures.posesDrawnTotal) +
 												",\"coverScriptRunsTotal\":" + std::to_string(figures.coverScriptRunsTotal) + "}";
 				return "{\"uprightDrawCalls\":" + std::to_string(m_entityRenderer->lastUprightDrawCallCount()) +
 					   ",\"uprightTriangles\":" + std::to_string(m_entityRenderer->lastUprightTriangleCount()) +

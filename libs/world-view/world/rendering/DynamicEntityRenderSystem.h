@@ -64,7 +64,6 @@ private:
     FigureDrawing                     figures;
     TemplateBoundsCache               spriteBoxes; // a still or cutout sprite's template bounds, read for each of its records
 
-    std::vector<FigureDrawing::Drawn> figureRecords; // the figures' records, to key once every item is in
     std::vector<assets::GroundSpan> groundSpans; // this frame's item strips, pile sprites, and still sprites with no footprint
 
     // Per-frame backing store for animated entities' per-part transforms. A deque so push_back
