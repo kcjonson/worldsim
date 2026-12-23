@@ -4,6 +4,7 @@
 
 #include "ColonyMembership.h"
 #include "World.h"
+#include "components/Needs.h"
 #include "systems/ShippedPriorityConfig.test.h"
 
 #include <gtest/gtest.h>
@@ -181,6 +182,21 @@ namespace ecs {
 		EXPECT_EQ(read(ann, kStock), WorkPrioritySetting{});
 		set(ann, kStock, {.value = 700, .forbidden = true});
 		EXPECT_EQ(read(ann, kStock), kWorkForbidden);
+	}
+
+	// A need's level moves 8 points a step, never under its urgent one, and stays short of full for a need sought nearly
+	// full already, which would otherwise be gone for again as soon as it drains at all.
+	TEST_F(WorkPrioritiesTest, ANumberMovesTheLevelANeedIsSoughtAtBetweenUrgentAndShortOfFull) {
+		const auto levelAt = [](float seek, float urgent, WorkPrioritySetting setting) {
+			return seekLevelOf(Need{.value = 0.0F, .decayRate = 0.0F, .seekThreshold = seek, .urgentThreshold = urgent, .criticalThreshold = 10.0F, .moodCost = 0.0F}, setting);
+		};
+		EXPECT_EQ(levelAt(30.0F, 20.0F, workPriorityAt(1)), 62.0F);
+		EXPECT_EQ(levelAt(30.0F, 20.0F, workPriorityOn()), 30.0F);
+		EXPECT_EQ(levelAt(30.0F, 20.0F, workPriorityAt(9)), 20.0F);
+		EXPECT_EQ(levelAt(30.0F, 20.0F, kWorkForbidden), 0.0F);
+		EXPECT_EQ(levelAt(70.0F, 20.0F, workPriorityAt(1)), 85.0F);
+		EXPECT_EQ(levelAt(70.0F, 20.0F, workPriorityAt(4)), 78.0F);
+		EXPECT_EQ(levelAt(90.0F, 20.0F, workPriorityOn()), 90.0F);
 	}
 
 } // namespace ecs

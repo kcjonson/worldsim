@@ -244,7 +244,7 @@ Comparison: `(t1, s1) > (t2, s2)` iff `t1 < t2`, or `t1 == t2 && s1 > s2`.
 | Task type | Old base score | Rung | Notes |
 |-----------|---------------|----------|-------|
 | A need's chain (critical, needValue below its critical level) | 300+ | `critical_need` | Every need is met by a chain its `<satisfiedBy>` rows name |
-| A need's chain (needValue below its seek level) | 100-150 | `ordinary_need` | |
+| A need's chain (needValue below its seek level) | 100-150 | `ordinary_need` | for a need in the work table (Recreation), below the level the colonist's setting makes of it |
 | Craft (queued work order, the `craft` work entry) | 40 | `committed_work` | |
 | Build / Deconstruct (queued work order, the `build` and `deconstruct` work entries) | 41 | `committed_work` | |
 | Site clear (a foundation's marks, the marked work entries) | none | `committed_work` | its row is the build's, by the root goal |
