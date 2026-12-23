@@ -84,9 +84,12 @@ namespace assets {
 			return problems;
 		}
 
-		const std::filesystem::path construction = "construction";
-		if (!ConstructionRegistry::Get().load((configRoot / construction).string())) {
-			return loadFailure(construction);
+		if (!ConstructionRegistry::Get().load((configRoot / "construction").string())) {
+			std::vector<std::string> problems = ConstructionRegistry::Get().problems();
+			for (std::string& problem : problems) {
+				problem.insert(0, "[construction] ");
+			}
+			return problems;
 		}
 
 		const std::filesystem::path mood = configFileName(human.mood.front(), human.folder);

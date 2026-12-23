@@ -146,14 +146,8 @@ namespace assets {
 			report(describe(parent, parentName), child, parent.child(child), expected);
 		}
 
-		[[nodiscard]] std::size_t problemCount() const { return problemList.size(); }
-
-		[[nodiscard]] std::vector<std::string> takeProblems() { return std::exchange(problemList, {}); }
-
-	  private:
-		static constexpr const char* kWhitespace = " \t\r\n";
-
 		static std::string textOf(const pugi::xml_attribute& attribute) { return attribute.as_string(); }
+		/// An element's text, trimmed.
 		static std::string textOf(const pugi::xml_node& element) {
 			const std::string text = element.text().as_string();
 			const std::size_t first = text.find_first_not_of(kWhitespace);
@@ -162,6 +156,14 @@ namespace assets {
 			}
 			return text.substr(first, text.find_last_not_of(kWhitespace) - first + 1);
 		}
+
+		[[nodiscard]] std::size_t problemCount() const { return problemList.size(); }
+
+		[[nodiscard]] std::vector<std::string> takeProblems() { return std::exchange(problemList, {}); }
+
+	  private:
+		static constexpr const char* kWhitespace = " \t\r\n";
+
 		static bool present(const pugi::xml_attribute& attribute) { return !attribute.empty(); }
 		static bool present(const pugi::xml_node& element) { return !element.empty(); }
 

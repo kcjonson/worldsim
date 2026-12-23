@@ -9,11 +9,12 @@
 #include <polygon/Polygon.h>
 
 #include <gtest/gtest.h>
-#include <test-support/RepoRoot.h>
 #include <test-support/TempFolder.h>
 
 #include <filesystem>
 #include <fstream>
+#include <string>
+#include <utility>
 
 namespace cw = construction;
 using cw::CommitResult;
@@ -242,16 +243,21 @@ TEST(ConstructionWorldTests, APointOnASharedEdgeIsOnBothAndFoundationAtTieBreaks
 TEST(ConstructionWorldTests, FloorSpeedModifierIsTheTopmostBuiltFloors) {
 	assets::ConstructionRegistry& registry = assets::ConstructionRegistry::Get();
 	registry.clear();
-	ASSERT_TRUE(registry.load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
-	// A second floor material that leaves the pace alone, so two built floors on a shared edge answer differently.
+	// Two floor materials, one of which leaves the pace alone, so two built floors on a shared edge answer differently.
 	const test_support::TempFolder temporary{"floor-speed-modifier"};
-	const std::filesystem::path	   plainPath = temporary.path() / "materials.xml";
+	const std::filesystem::path	   materialsPath = temporary.path() / "materials.xml";
 	{
-		std::ofstream plain(plainPath);
-		plain << R"(<ConstructionMaterials><Foundation><Material name="Plain"><speedModifier>1.0</speedModifier>)"
-			  << R"(<pattern><palette><color>#808080FF</color></palette></pattern></Material></Foundation></ConstructionMaterials>)";
+		const std::string rates = "<costRatePerSquareMeter>2</costRatePerSquareMeter><workRatePerSquareMeter>12</workRatePerSquareMeter>"
+								  "<hp>40</hp><flammability>0.8</flammability><beauty>1</beauty>";
+		std::ofstream materials(materialsPath);
+		materials << "<ConstructionMaterials><Foundation>";
+		for (const auto& [name, speedModifier] : {std::pair{"Wood", "1.15"}, std::pair{"Plain", "1.0"}}) {
+			materials << "<Material name=\"" << name << "\">" << rates << "<speedModifier>" << speedModifier << "</speedModifier>"
+					  << "<pattern><palette><color>#808080FF</color></palette></pattern></Material>";
+		}
+		materials << "</Foundation></ConstructionMaterials>";
 	}
-	ASSERT_TRUE(registry.loadMaterials(plainPath.string()));
+	ASSERT_TRUE(registry.loadMaterials(materialsPath.string()));
 	const assets::MaterialDef* wood = registry.getMaterial("Wood");
 	ASSERT_NE(wood, nullptr);
 	ASSERT_NE(wood->speedModifier, 1.0F);

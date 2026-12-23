@@ -120,6 +120,16 @@ TEST_F(WorkConfigTest, LoadWorkConfig_ShippedConfigLoadsClean) {
 	EXPECT_TRUE(ConstructionRegistry::Get().materialsLoaded());
 }
 
+TEST_F(WorkConfigTest, LoadWorkConfig_ReportsWhatIsWrongInAConstructionFile) {
+	const std::filesystem::path root = temporary.path() / "broken-construction";
+	std::filesystem::copy(shippedConfigRoot(), root, std::filesystem::copy_options::recursive);
+	std::ofstream(root / "construction" / "constraints.xml") << "<ConstructionConstraint/>";
+	EXPECT_EQ(
+		loadWorkConfig(root, shippedHuman()),
+		std::vector<std::string>{"[construction] constraints.xml: the root element is not <ConstructionConstraints>"}
+	);
+}
+
 namespace {
 	/// Every bonus an <arbitration> file must give, at the shipped values.
 	const std::string kBonuses = "<Bonuses><DistanceFactor><maxDistance>60</maxDistance><maxFactor>300</maxFactor></DistanceFactor>"

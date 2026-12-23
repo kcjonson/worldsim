@@ -402,24 +402,14 @@ bool ConfigValidator::validateConstruction() {
                      "Set <workUnits> to a positive value");
             valid = false;
         }
-        if (!type.statesSill) {
-            addError("ConstructionOpenings",
-                     "Opening type '" + type.name + "' has no sillMeters",
-                     "Add <sillMeters>, the height the opening starts at (a door's is 0)");
-            valid = false;
-        } else if (type.sillMeters < 0.0F) {
+        if (type.sillMeters < 0.0F) {
             addError("ConstructionOpenings",
                      "Opening type '" + type.name + "' sillMeters must be 0 or more, got " +
                          std::to_string(type.sillMeters) + " m",
                      "Set <sillMeters> to the height the opening starts at (a door's is 0)");
             valid = false;
         }
-        if (!type.statesHead) {
-            addError("ConstructionOpenings",
-                     "Opening type '" + type.name + "' has no headMeters",
-                     "Add <headMeters>, the height the opening ends at (suggested: 2.0)");
-            valid = false;
-        } else if (!(type.headMeters > type.sillMeters)) {
+        if (!(type.headMeters > type.sillMeters)) {
             addError("ConstructionOpenings",
                      "Opening type '" + type.name + "' headMeters must be above its sillMeters (" +
                          std::to_string(type.sillMeters) + " m), got " + std::to_string(type.headMeters) + " m",
@@ -530,7 +520,6 @@ bool ConfigValidator::validateConstruction() {
     const auto& s = reg.snapping();
 
     const char* const snappingSource = "ConstructionSnapping";
-    const char* const renderingSource = "ConstructionRendering";
 
     const auto require = [&](const char* source, bool ok, const char* name, float value, const char* bound) {
         if (!ok) {
@@ -538,14 +527,10 @@ bool ConfigValidator::validateConstruction() {
             valid = false;
         }
     };
-    const auto rejectParseErrors = [&](const char* source, const std::vector<ConfigParseError>& parseErrors) {
-        for (const auto& parseError : parseErrors) {
-            addError(source, parseError.message, parseError.context);
-            valid = false;
-        }
-    };
-    rejectParseErrors(snappingSource, reg.snappingParseErrors());
-    rejectParseErrors(renderingSource, reg.renderingProblems());
+    for (const ConfigParseError& problem : reg.renderingProblems()) {
+        addError("ConstructionRendering", problem.message, problem.context);
+        valid = false;
+    }
 
     const float angleWindow = s.effectiveGuideAngleWindowDegrees();
     const float crossingMinimum = s.effectiveGuideCrossingMinAngleDegrees();
