@@ -1788,6 +1788,22 @@ namespace ecs {
 		return &library->orders[order.index].label;
 	}
 
+	const std::string* AIDecisionSystem::changeLabelOf(const Task& task) const {
+		if (!task.chain.active() || task.chain.entryKind != ChainEntryKind::Change || library == nullptr) {
+			return nullptr;
+		}
+		const auto runs = [&](const assets::BehaviorEntry& behavior) {
+			if (!behavior.changeClothes.has_value()) {
+				return false;
+			}
+			const assets::ChangeClothesRow& row = *behavior.changeClothes;
+			const auto						steps = {row.putOn.handle, row.takeOff.handle, row.putAway.handle, row.takeBack.handle};
+			return std::ranges::find(steps, task.chain.frames.front().chain) != steps.end();
+		};
+		const auto behavior = std::ranges::find_if(library->behaviors, runs);
+		return behavior != library->behaviors.end() ? &behavior->label : nullptr;
+	}
+
 	const std::string* AIDecisionSystem::idleCardOf(const Task& task) const {
 		const assets::IdleRow* row = task.chain.idleRow;
 		if (!task.chain.active() || row == nullptr || row->card.empty()) {

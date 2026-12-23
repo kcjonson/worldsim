@@ -1303,10 +1303,19 @@ namespace {
 TEST_F(DropBySleeperTest, OnOpenGroundItLiesClearOfHim) {
 	const glm::vec2 at{10.0F, kCreekY + 8.0F};
 	sleeperAt(at);
-	const glm::vec2 spot = droppedWood(at);
-	const glm::vec2 nearest{at.x, std::clamp(spot.y, at.y - 0.9F, at.y + 0.9F)};
-	EXPECT_GT(glm::distance(spot, nearest), kWoodHalfLength) << "wood at (" << spot.x << ", " << spot.y << ")";
-	EXPECT_LT(glm::distance(spot, at), 4.0F);
+	for (const bool asleep : {true, false}) {
+		SCOPED_TRACE(asleep ? "asleep" : "laying his gear by, to lie down there next");
+		sleeping.asleep = asleep;
+		seen.world.getComponent<ecs::Task>(sleeper)->boundForSleep = !asleep;
+		const glm::vec2 spot = droppedWood(at);
+		const glm::vec2 nearest{at.x, std::clamp(spot.y, at.y - 0.9F, at.y + 0.9F)};
+		EXPECT_GT(glm::distance(spot, nearest), kWoodHalfLength) << "wood at (" << spot.x << ", " << spot.y << ")";
+		EXPECT_LT(glm::distance(spot, at), 4.0F);
+		for (auto [pile, stack] : seen.world.view<ecs::ResourceStack>()) {
+			seen.world.destroyEntity(pile);
+			break;
+		}
+	}
 }
 
 // The spot is flat, so walkable, and is where he walked to: only the item's outlines and where he is drawn keep the pile

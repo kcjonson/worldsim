@@ -10,6 +10,7 @@
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
+#include <ecs/components/LaidByPack.h>
 #include <ecs/components/ResourceStack.h>
 
 #include <gtest/gtest.h>
@@ -27,7 +28,7 @@ namespace world_sim::test {
 		void SetUp() override {
 			assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 			registry.clear();
-			for (const char* name : {"Axe", "Shirt"}) {
+			for (const char* name : {"Axe", "Shirt", "Backpack"}) {
 				assets::AssetDefinition definition;
 				definition.defName = name;
 				definition.label = name;
@@ -199,6 +200,21 @@ namespace world_sim::test {
 		lay(ecs::takeItem(inventoryOf(ada), axe));
 		EXPECT_TRUE(nextFrame());
 		EXPECT_EQ(places(), (Places{{"On the ground", {"Axe"}}}));
+	}
+
+	// A pack laid by to sleep is a place of its own for what is in it, and itself on the ground.
+	TEST_F(OwnedElsewhereTest, WhatIsInAPackLaidByIsUnderThatPack) {
+		ecs::Goods			backpack = ecs::makeGoods(world, "Backpack", 1);
+		const ecs::EntityID pack = backpack.uniqueItems().front();
+		ecs::setOwner(world, pack, ada);
+		lay(std::move(backpack));
+		const ecs::EntityID axe = put(ada, "Axe", ada);
+		ecs::LaidByPack		laidBy{.colonist = ada, .goods = ecs::Inventory::createForColonist()};
+		ASSERT_TRUE(laidBy.goods.addItem(ecs::takeItem(inventoryOf(ada), axe)).empty());
+		world.addComponent<ecs::LaidByPack>(pack, std::move(laidBy));
+		EXPECT_TRUE(nextFrame());
+		EXPECT_EQ(places(), (Places{{"Ada's Backpack", {"Axe"}}, {"On the ground", {"Backpack"}}}));
+		EXPECT_EQ(model.owned().total, 2U);
 	}
 
 	TEST_F(OwnedElsewhereTest, AChangeOfOwnerShowsOnTheNextFrame) {

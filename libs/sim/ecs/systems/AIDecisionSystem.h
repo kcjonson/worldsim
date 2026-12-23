@@ -436,6 +436,9 @@ public:
 	/// The roster card's text for the low-mood behavior whose episode `task` runs (its `card`); none for any other task.
 	[[nodiscard]] const std::string* lowMoodCardOf(const Task& task) const;
 
+	/// What the player reads for the change of clothes `task` runs, its behavior's label; none for any other task.
+	[[nodiscard]] const std::string* changeLabelOf(const Task& task) const;
+
 	/// The toast an episode's act raises: its behavior's level, and its label with `{target}` named ("Venting to Rin"),
 	/// which the player reads under the colonist's name (mood.md, Toasts and alerts).
 	struct EpisodeToast {

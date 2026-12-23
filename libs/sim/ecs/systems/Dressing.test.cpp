@@ -336,6 +336,11 @@ namespace ecs {
 			const EntityID box = wardrobe({6.0F, 0.0F});
 			const EntityID coat = store(box, "Coat");
 			tellAda({on(coat, "cold")});
+			const auto label = [&] { return ai->changeLabelOf(*world->getComponent<Task>(ada)); };
+			EXPECT_EQ(label(), nullptr);
+			ASSERT_TRUE(runUntil([&] { return performs(ada, "put_on_clothes"); }));
+			ASSERT_NE(label(), nullptr);
+			EXPECT_EQ(*label(), "Changing clothes");
 			ASSERT_TRUE(runUntilChanged(ada));
 			EXPECT_EQ(wornItems(inventoryOf(ada)), std::vector<EntityID>{coat});
 			EXPECT_EQ(ownerOf(*world, coat), ada);
