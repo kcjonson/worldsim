@@ -25,10 +25,11 @@
 //                         goal is a child of the umbrella. Advance to AwaitingMaterials once
 //                         the footprint is clear (no harvestable on it, every chunk under it
 //                         placed). (Foundations only.)
-//   AwaitingMaterials  -> accept and emit a Harvest per outstanding material (Wood
-//                         from trees, carried to the site where the deposit records it
-//                         directly onto the blueprint's delivered[] manifest); advance
-//                         to UnderConstruction once materialsComplete(). The footprint is
+//   AwaitingMaterials  -> accept each outstanding material and have ColonySupply keep
+//                         the goals that bring it: a Haul from loose piles and storage, a
+//                         Harvest from what yields it. A deposit records it directly onto
+//                         the blueprint's delivered[] manifest; advance to
+//                         UnderConstruction once materialsComplete(). The footprint is
 //                         still scanned every pass: what turns up is marked at once, and
 //                         the material goals are held (Blocked, nothing accepted) until
 //                         its marks are done.
@@ -48,9 +49,9 @@
 // Goal-graph shape (mirrors CraftingGoalSystem): ONE top-level umbrella goal per
 // blueprint, keyed by destinationEntity, persists across every phase. The umbrella
 // is the Build goal and the root material deliveries count toward. Every phase goal
-// (a site mark's, a Harvest per material) is a CHILD of it (parentGoalId = umbrella id), which exempts the
+// (a site mark's, a material's Haul or Harvest) is a CHILD of it (parentGoalId = umbrella id), which exempts the
 // children from the registry's single-top-level-goal-per-destination guard so a
-// multi-material site can carry several Harvest goals at once. The umbrella
+// site can carry several supply goals at once. The umbrella
 // is Blocked while clearing or awaiting materials and flips Available only at
 // UnderConstruction, exactly like a Craft goal. Goals are cleaned up via
 // removeGoalWithChildren when a blueprint entity disappears or completes.
@@ -100,6 +101,7 @@ namespace construction {
 
 namespace ecs {
 
+	class ColonySupply;
 	class World;
 	struct Structure;				 // defined in components/Structure.h
 	enum class GoalStatus : uint8_t; // defined in GoalTaskRegistry.h
@@ -111,7 +113,7 @@ namespace ecs {
 	struct ConstructionDecision {
 		StructureBlueprint::BuildPhase nextPhase = StructureBlueprint::BuildPhase::Clearing;
 		bool						   materialsHeld = false;	  // footprint not yet clear: its marks are worked, materials wait
-		bool						   emitMaterialGoals = false; // clear, materials outstanding: accept materials, emit their Harvests
+		bool						   emitMaterialGoals = false; // clear, materials outstanding: accept materials, open their supply
 		bool						   emitBuildGoal = false;	  // materials staged: emit a Build goal
 	};
 
@@ -366,16 +368,11 @@ namespace ecs {
 		[[nodiscard]] bool deconstructDependentsCleared(const Structure& structure) const;
 
 		/// While materials are due, the umbrella accepts each material the site still lacks (any
-		/// colonist carrying it may deliver it), and one Harvest CHILD per such material marks that
-		/// cutting it is open. Each cut carries its yield to the blueprint, where the deposit records it
-		/// onto delivered[]. A held Harvest child opens again.
-		void emitMaterialGoals(EntityID blueprintEntity, const StructureBlueprint& blueprint, uint64_t umbrellaGoalId);
+		/// colonist carrying it may deliver it) and asks the colony's supply for them. Each delivery is
+		/// recorded onto delivered[]. While the site's marks are outstanding the supply is held
+		/// (holdSupplyGoals) and the umbrella accepts nothing (ensureUmbrellaGoal clears what it accepts each pass).
+		void requestMaterials(const StructureBlueprint& blueprint, uint64_t umbrellaGoalId, ColonySupply& supply);
 
-		/// Retire the material Harvest children once materials are staged. The umbrella itself is left in place.
-		void retireMaterialGoals(EntityID blueprintEntity, uint64_t umbrellaGoalId);
-		/// Hold the material Harvest children (Blocked) while the site's marks are outstanding; the umbrella
-		/// accepts nothing meanwhile (ensureUmbrellaGoal clears what it accepts each pass).
-		void holdMaterialGoals(uint64_t umbrellaGoalId);
 		/// Shared by the free-build flag path and forceCompleteBlueprint: stage materials,
 		/// finish work, flip phase, fire the completion callback. `blueprint` and `structure`
 		/// belong to `entity`. The caller has already confirmed the blueprint is a non-Complete

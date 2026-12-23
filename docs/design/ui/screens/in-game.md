@@ -180,7 +180,7 @@ Mock resources: Wood 142, Stone 88, Food 36, Metal Scrap 21, Plant Fiber 54.
 A collapsible header button, "Tasks (N)" with a chevron, N the number of rows. Expanded, a fixed-height box (320px with the header) under it whose rows scroll. One row per goal with something to do (a storage container to stock, a cut, a craft, a build site, a placement), sorted by kind (cut, craft, haul, build, place), then nearest the camera first.
 
 Each row is two lines, both wrapping to the row's width:
-- Line 1: the goal ("Haul Wood", "Cut for Wood (for crafting)", "Build structure"), with its position and distance at the right (`(10, 15)  5m`).
+- Line 1: the goal ("Haul Wood", "Cut for Wood (for crafting)", "Haul Stone (for building)", "Build structure"), with its position and distance at the right (`(10, 15)  5m`).
 - Line 2: "status - detail", in `--status-ok`, or `--text-dim` while the goal is held up.
 
 **Statuses:**
@@ -188,9 +188,9 @@ Each row is two lines, both wrapping to the row's width:
 - `Unassigned` — nobody works it, within 50m of the camera.
 - `Available` — nobody works it, further than that; the detail starts "far".
 - `Waiting (all known sources claimed)` — a colonist knows a source, but another colonist holds every one known; not shown while any colonist found one free (even if his own load keeps him from it) or regrowing.
-- `Waiting (no source found)` — the need is known, no source is.
+- `Waiting (no source found)` — more is needed than is on its way, and no source of it is known; the detail names whoever is bringing part of it.
 - `Blocked` — a craft waiting on its materials; the detail reads "2/5 materials".
-- `Blocked: needs a tool` — a cut for a storage container, a craft, or a build site, when no colonist who knows a source carries the tool it takes; the detail starts with the tool ("Axe; needs 10").
+- `Blocked: needs a tool` — a cut for a storage container, a craft, or a build site, when no colonist who knows a source carries the tool it takes; the detail starts with the tool ("Axe; needs 10"). A craft's or a build site's is left out while its haul of the same item serves instead: more of it is known, loose or stored, or all that is still needed is on its way.
 - A build site reads `Needs materials` (the detail names whoever delivers), `Building` ("Mara (40%)"), or `Ready to build` ("40%").
 
 **Detail**, its parts joined with "; ":

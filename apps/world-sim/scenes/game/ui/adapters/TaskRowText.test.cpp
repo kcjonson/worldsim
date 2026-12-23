@@ -40,7 +40,8 @@ namespace world_sim::adapters {
 		EXPECT_EQ(status(), "Blocked");
 		EXPECT_TRUE(taskRowText(facts).blocked);
 		facts.blocked = false;
-		EXPECT_EQ(status(), "Waiting (no source found)");
+		EXPECT_EQ(status(), "Waiting (no source found)") << "for the part of the need nobody is bringing";
+		EXPECT_EQ(taskRowText(facts).detail, "Alice");
 		EXPECT_TRUE(taskRowText(facts).blocked);
 		facts.noSource = false;
 		EXPECT_EQ(status(), "Working");

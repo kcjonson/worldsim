@@ -349,34 +349,39 @@ namespace ecs::test {
 		EXPECT_EQ(listed(ColonyGoalWork(world, claims).workersOf(*registry.getGoal(teardown))), (std::vector<EntityID>{demolisher}));
 	}
 
-	// A cutter works for his cut's goal until the cut lands, then for its root, where he carries the goods: a work chain's
-	// cut as a hand-written cut and the haul it becomes. A pickup's goods stay on its own goal.
-	TEST_F(ColonyGoalWorkTest, ACutWorksForItsGoalUntilItLandsThenForItsRootAsTheHandWrittenCut) {
+	// A cut or a fetch works for the goal it was picked through until its goods are lifted. Whoever carries goods in, from a
+	// cut, a fetch, or a trip taken up again, works for the root and for its open Haul of them, and no other item's.
+	TEST_F(ColonyGoalWorkTest, GoodsLiftedWorkForTheirRootAndItsHaulOfThem) {
 		auto&		   registry = GoalTaskRegistry::Get();
-		const uint64_t root = stoneStorageContainer(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = 6});
-		const uint64_t cut = make(GoalType::Harvest, GoalOwner::StorageGoalSystem, registry.getGoal(root)->destinationEntity, root);
-		const auto	   chainCut = [&](bool landed) {
+		const EntityID site = world.createEntity();
+		const uint64_t root = make(GoalType::Build, GoalOwner::ConstructionGoalSystem, site);
+		const uint64_t cut = make(GoalType::Harvest, GoalOwner::ConstructionGoalSystem, site, root);
+		const uint64_t haul = make(GoalType::Haul, GoalOwner::ConstructionGoalSystem, site, root);
+		const uint64_t otherHaul = make(GoalType::Haul, GoalOwner::ConstructionGoalSystem, site, root);
+		registry.updateGoal(cut, [&](GoalTask& goal) { goal.acceptedDefNameIds = {stone}; });
+		registry.updateGoal(haul, [&](GoalTask& goal) { goal.acceptedDefNameIds = {stone}; });
+		registry.updateGoal(otherHaul, [&](GoalTask& goal) { goal.acceptedDefNameIds = {stone + 1}; });
+		const auto working = [&](ChainGoal goal, bool lifted) {
 			Task task;
 			task.chain.depth = 1;
 			task.chain.entryKind = ChainEntryKind::Work;
-			task.chain.goal = {.goalId = cut, .rootGoalId = root, .item = stone, .quantity = 3, .expectedYield = 3};
-			task.chain.goodsTaken = landed;
-			return task;
+			task.chain.goal = goal;
+			task.chain.goodsTaken = lifted;
+			return colonist(task, {});
 		};
-		const EntityID handCutter = colonist(cutting(cut, root, stone, 3), {});
-		const EntityID chainCutter = colonist(chainCut(false), {});
-		const EntityID handHauler = colonist(hauling(root, stone, 3), {});
-		const EntityID chainHauler = colonist(chainCut(true), {});
-		Task pickup;
-		pickup.chain.depth = 1;
-		pickup.chain.entryKind = ChainEntryKind::Work;
-		pickup.chain.goal = {.goalId = cut, .rootGoalId = root, .item = stone, .quantity = 3};
-		pickup.chain.goodsTaken = true;
-		const EntityID picker = colonist(pickup, {});
+		const ChainGoal cutGoal{.goalId = cut, .rootGoalId = root, .item = stone, .quantity = 3, .expectedYield = 3};
+		const ChainGoal fetchGoal{.goalId = haul, .rootGoalId = root, .item = stone, .quantity = 3};
+		const EntityID	cutter = working(cutGoal, false);
+		const EntityID	fetcher = working(fetchGoal, false);
+		const EntityID	cutCarrier = working(cutGoal, true);
+		const EntityID	fetchCarrier = working(fetchGoal, true);
+		const EntityID	resumed = working({.goalId = root, .rootGoalId = root, .item = stone, .quantity = 3, .carried = true}, false);
 
 		const ColonyGoalWork work(world, claims);
-		EXPECT_EQ(listed(work.workersOf(*registry.getGoal(cut))), (std::vector<EntityID>{handCutter, chainCutter, picker}));
-		EXPECT_EQ(listed(work.workersOf(*registry.getGoal(root))), (std::vector<EntityID>{handHauler, chainHauler}));
+		EXPECT_EQ(listed(work.workersOf(*registry.getGoal(cut))), (std::vector<EntityID>{cutter}));
+		EXPECT_EQ(listed(work.workersOf(*registry.getGoal(haul))), (std::vector<EntityID>{fetcher, cutCarrier, fetchCarrier, resumed}));
+		EXPECT_EQ(listed(work.workersOf(*registry.getGoal(root))), (std::vector<EntityID>{cutCarrier, fetchCarrier, resumed}));
+		EXPECT_TRUE(work.workersOf(*registry.getGoal(otherHaul)).empty());
 	}
 
 } // namespace ecs::test

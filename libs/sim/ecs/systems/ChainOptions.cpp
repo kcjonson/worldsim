@@ -751,22 +751,19 @@ namespace ecs {
 									});
 			const bool takes = acting.has_value() && acting->on == assets::StepTarget::Source && performs<assets::TakeEffect>(entries, acting->action);
 			const bool cuts = takes && worksOnHarvestables(entries, acting->action);
-			// A withdraw from a storage container is a leg toward a craft alone (gathersStored): a pull between storage
-			// containers neither tops a trip up nor holds a cut back. A source query reading storage containers beside piles
-			// may pick either, so it is one too.
+			// A source query reading storage containers beside piles may pick either, so it counts as a withdraw.
 			const bool withdraws = source != nullptr && std::ranges::any_of(source->from, [](const assets::FromRow& row) {
 									   return row.source == assets::CandidateSource::StorageContainer;
 								   });
 			// The leg of a gathering an entry with `gathers` makes, by its chain's shape: what it acts on first.
 			std::optional<GatheringLeg> leg;
 			if (work.gathers) {
-				leg = work.sourceCarried		? std::optional(GatheringLeg::CarryIn)
-					  : cuts					? std::optional(GatheringLeg::Cut)
-					  : takes && !withdraws ? std::optional(GatheringLeg::Pile)
-												: std::nullopt;
+				leg = work.sourceCarried ? std::optional(GatheringLeg::CarryIn)
+					  : cuts			 ? std::optional(GatheringLeg::Cut)
+					  : takes			 ? std::optional(GatheringLeg::Pile)
+										 : std::nullopt;
 			}
-			const bool gathersStored = work.gathers && takes && !cuts && withdraws;
-			gathersAny = gathersAny || leg.has_value() || gathersStored;
+			gathersAny = gathersAny || leg.has_value();
 			// Each status's text falls back as WorkChains::Texts says, a `<text>` row's over the entry's.
 			const auto given = [](const std::string& text, WorkChains::Text otherwise) {
 				return text.empty() ? otherwise : WorkChains::Text{text.c_str(), true};
@@ -810,7 +807,6 @@ namespace ecs {
 				.ranksByTrip = weighsTrip,
 				.bringsGoods = bringsGoodsIn(entries, work.chain.handle),
 				.gatheringLeg = leg,
-				.gathersStored = gathersStored,
 				.withdraws = withdraws,
 				.texts = texts,
 				.categories = categories,
@@ -1360,13 +1356,9 @@ namespace ecs {
 
 	std::optional<GatheringLeg> AIDecisionSystem::gatheringLegToward(std::size_t workIndex, const GoalTask* root) const {
 		const WorkChains& resolved = workChains[workIndex];
-		return resolved.gathersStored && root != nullptr && root->type == GoalType::Craft ? std::optional(GatheringLeg::Pile)
-																						  : resolved.gatheringLeg;
-	}
-
-	bool AIDecisionSystem::onWorkDelivery(const Task& task) const {
-		return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.item != 0 &&
-			   (task.chain.goal.carried || task.chain.goodsTaken);
+		// A pull between storage containers neither tops a trip up nor holds a cut back.
+		const bool pulls = resolved.withdraws && (root == nullptr || root->owner == GoalOwner::StorageGoalSystem);
+		return pulls ? std::nullopt : resolved.gatheringLeg;
 	}
 
 	bool AIDecisionSystem::handsCargoOn(const Task& task) const {
