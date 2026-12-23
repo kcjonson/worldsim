@@ -74,7 +74,7 @@ Crafting
     (each: its crafts)
 Construction
   Build
-    Clear site, Raise structures, Furniture install
+    Clear site, Raise structures, Install furniture
   Deconstruct
   Repair
 Gathering

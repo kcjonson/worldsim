@@ -1706,7 +1706,7 @@ with any number of `<match>` elements, whether or not it holds rows. What a matc
 | `work` | one or more work entries, separated by spaces; required, but for a match on a need |
 | `recipe` | the recipe being made at the station the work is for |
 | `station` | the definition of the station the work is for |
-| `item` | the item carried, or that a cut gives |
+| `item` | the item carried, that a cut gives, or that a placing puts down |
 | `skill` | that recipe's `<skill>` |
 | `root` | what the work is for: a build site (`build`), a crafting station (`craft`), or a storage container (`storage`) |
 | `itemCategory` | the item's category |
@@ -3419,7 +3419,7 @@ Made in building the wandering chain, where colonists differ from before:
 Made in building the placing chain, each matching what colonists did before:
 
 - 2026-12-04: A work entry may give its option's text (`label`, with `{}` for the thing its goal works on, and `carrying` while the creature carries that packaged thing) and the card's (`card`); the placing entry reads "Placing {}", "Delivering {}", and "Placing".
-- 2026-12-04: The placing entry is in the `hauling` category.
+- 2026-12-04: The placing entry is in the `hauling` category. Changed 2026-12-22: it is in `construction`.
 - 2026-12-04: A placement goal is kept up at every frame, before the decision, so its work is offered at the decision the player's spot is first seen by and taken back at the one it is cancelled by.
 - 2026-12-04: A placement's option reads the spot and turn from the packaged thing at each decision, and offers nothing for a thing another colonist carries or one with no spot.
 - 2026-12-04: The install puts the thing down at the spot and turn its option took, position and turn together.
@@ -3637,6 +3637,7 @@ Choices made in writing this document, not put to the owner:
   required.
 - The values under Changes to behavior: the food weights, `against_diet` weighed by -20, eating to 95,
   the sleep curve of 2, and the relief sample of 16 points within 20 m.
+- 2026-12-22: Work falls under the rows of the work table, a tree in data (WOR-1450). Of the matches that fit a task the narrowest decides, compared by what they name in the order recipe, station, item, skill, root, itemCategory, cut; two that name the same things with the same values are a load error, and a task no match fits falls under the row its entry's `category` names.
 
 ## Historical addendum
 
