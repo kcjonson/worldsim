@@ -54,7 +54,10 @@ namespace world_sim {
 			(void)model.refresh(world);
 		}
 
-		void TearDown() override { ecs::GoalTaskRegistry::Get().clear(); }
+		void TearDown() override {
+			ecs::GoalTaskRegistry::Get().clear();
+			assets::AssetRegistry::Get().clearDefinitions();
+		}
 
 		// A structure to take down, which is one piece of open work.
 		void structureToTakeDown() {
