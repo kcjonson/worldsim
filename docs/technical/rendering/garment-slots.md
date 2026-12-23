@@ -129,7 +129,7 @@ Every head is one ellipsoid today, at one of a range of sizes. Varied heads (WOR
 
 - `wrapHead` takes an `Ellipsoid` and places cloth with `surfacePoint`. It needs the new head's surface in a direction, moved out by `loose`, and its outline for the shaded crescent.
 - `ClothWrapArgs::ball` says the surface has no fold. That holds for any convex head. Under a chin that overhangs, cloth that faces the viewer can be behind other cloth, so a drawing that reaches there needs a rule for which is in front.
-- A layer's outline is one convex hull of what shows, which fills in a hollow between jaw and brow.
+- A layer's outline is one convex hull of what shows wherever that adds nothing past the skull, which `wrapHead` takes from the head's outline as an ellipsoid. A hollow between jaw and brow has to be in that outline, or the hull fills it in.
 
 ## 3. Cutting and wrapping
 
@@ -139,7 +139,7 @@ Every head is one ellipsoid today, at one of a range of sizes. Varied heads (WOR
 
 For each level, each shape whose `data-lod` that level draws is tessellated (`readLodSvg`, then `cedar::appendShapeMesh`), its triangles are clipped to the slot's grid, and inside one cell neighbouring triangles of one shape are joined while the join stays convex. The result is a list of `ClothPiece`: a convex ring in template units, its colour, its shape, and its cell. The drawings are kept, so a second `cutGarments` cuts them again.
 
-A drawing's pieces and edges at one level come to at most 1,400 corners (`kMostClothCorners`), where a point on a drawn edge counts as four, since the band drawn along it takes up to that many times the vertices a piece's corner does. Past that the file is reported and its slot is left without cloth: a figure is one mesh of 65,535 vertices, and one past the limit isn't drawn at all. The cap comes from drawings as fine as it allows on every slot, in three layers from neck to foot with skirts, boots, and gloves, over 24 headings, four moments, and five builds. The costliest of the kinds tried is thin upright bars, and the costliest clip `trudge`: 62,527 at 96 with a bun, and 63,381 with a crest of hair. A hat has the same cap, and one of the same bars adds about 1,200. With one, the crest, and a full beard the figure takes 64,986, so three layers and a hat always fit. More this fine may not, and then the figure isn't drawn: a second hat came to 65,744, and there are four layers, of which a fourth came to 73,170.
+A drawing's pieces and edges at one level come to at most 1,400 corners (`kMostClothCorners`), where a point on a drawn edge counts as four, since the band drawn along it takes up to that many times the vertices a piece's corner does. Past that the file is reported and its slot is left without cloth: a figure is one mesh of 65,535 vertices, and one past the limit is drawn as at a coarser level (section 7). The cap comes from drawings as fine as it allows on every slot, in three layers from neck to foot with skirts, boots, and gloves, over 24 headings, four moments, and five builds. The costliest of the kinds tried is thin upright bars, and the costliest clip `trudge`: 62,527 at 96 with a bun, and 63,805 with a crest of hair and a full beard. A hat has the same cap, and one of the same bars adds about 1,700. With one, the crest, and the beard the figure takes 65,504, so three layers and a hat fit, with nothing to spare. More this fine may not: with a second hat up to 4 of the 96 poses of a build step down, with a third up to 39, and a fourth layer came to 73,170.
 
 Three new lists on `<tessellation>` in `Human.xml`, one number a detail level like the rest:
 
@@ -246,7 +246,7 @@ The selection outline and the click shape use the same row hulls, cut at the ref
 
 The drawing takes the place of `HeadHelmet`, the hair file's `helmet` edge, and the painted ridge and nose bar. In `drawHead`:
 
-1. The outline of each `head` layer: one hull of all that shows of it, grown by the rim's width, behind the head.
+1. The outline of each `head` layer, behind the head: one hull of all that shows of it, grown by the rim's width. Where an opening turns out of sight that hull would be a dark patch beside the skull, so when it covers a square pixel or more past the skull that the cloth's own outlines don't, those are painted instead: the hulls section 5 gives a big shape row by row, with its rules for pieces that don't touch and for hollows.
 2. The head, hair, and face as for a bare head, without the ears and the lumps of hair that are covered.
 3. Each `head` layer, innermost first: from 48 the line along each big shape's drawn edge, then its pieces, front and back, cut at facing 0. What is in the head's shaded crescent is in the crescent's mix of its colour.
 4. Hair that stands off the head and isn't covered (a bun, a crest), over the cloth.
@@ -277,22 +277,22 @@ What can grow is the number of vertices copied, and drawn outfits have more. Tri
 | Long Coat, and the tuxedo | 1,673 | 2,177 | |
 | Dress under an open coat | | 2,535 | 2,568 |
 
-On the head, over a shirt, trousers, and shoes, the most at eight headings, walking, with a bun and with long hair:
+On the head, with nothing else worn, the most at eight headings, walking, with a bun and with long hair:
 
 | Pixels a metre | 4 | 8 | 24 | 48 | 96 |
 |---|---|---|---|---|---|
 | Nothing | 117 | 127 | 1,633 | 9,963 | 13,117 |
 | Today's Helmet, measured | 117 | 127 | 1,566 | 9,821 | 12,902 |
-| Drawn headband | 141 | 169 | 1,793 | 10,511 | 13,661 |
+| Drawn headband | 141 | 169 | 1,875 | 10,511 | 13,661 |
 | Drawn cap | 136 | 170 | 1,956 | 10,969 | 14,258 |
-| Drawn helmet | 149 | 194 | 1,897 | 10,803 | 13,911 |
-| Drawn cap under the helmet | 173 | 219 | 2,070 | 11,188 | 14,317 |
+| Drawn helmet | 149 | 194 | 2,080 | 11,162 | 14,271 |
+| Drawn cap under the helmet | 173 | 219 | 2,404 | 11,547 | 14,677 |
 
 Asleep is the most a dress under an open coat takes at 24, 2,585, because both insides show.
 
 So on paper the cost per colonist per frame does rise, by about a third, and this design doesn't claim otherwise. The timing says what it costs before a shipped garment is redrawn. Until then tests hold a ceiling at 24, the proof's counts rounded up: 2,200 for the tuxedo and 2,600 for the dress under a coat. If fifty figures cost too much, the numbers to turn, in order: `clothColumns` at 24, the big shapes' 12%, then the lit pass on cloth.
 
-A figure's mesh has at most 65,535 vertices, as today.
+A figure's mesh has at most 65,535 vertices. One that would have more is drawn as at the finest level under its own that fits (`FigureMesh::level` says which; 48 is cut nearly as fine as 96, so it can be 24), and `FigureDrawing` logs a warning once for each person in each set of clothes. A figure cut among an item's strips, as on a chair, doesn't step down and doesn't need to: the limit there is a slice's, and what is over it goes into another slice at the same place, drawn just after.
 
 ## 8. A garment by itself
 

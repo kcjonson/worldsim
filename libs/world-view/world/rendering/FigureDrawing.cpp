@@ -184,6 +184,7 @@ namespace worldview {
 			carriedLooks.clear();
 			crateTurns.clear();
 			refused.clear();
+			coarsened.clear();
 			// A reload may have changed a cover's script or its attributes. A view config changes how a cloth is
 			// drawn, not its shapes, so the cloths outlive that.
 			cloths.clear();
@@ -300,10 +301,10 @@ namespace worldview {
 		std::optional<assets::PackedFigureMesh> packed = whole.error.empty() ? assets::packFigureMesh(whole) : std::nullopt;
 		frameCounters.buildMicroseconds +=
 			static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count());
+		const std::pair<const assets::FigureDef*, uint32_t> whose{key.figure, key.person};
 		if (!packed.has_value()) {
 			// Not a mesh built, so it takes none of the frame's builds from the figures waiting.
 			failed.insert(failureOf(key));
-			const std::pair<const assets::FigureDef*, uint32_t> whose{key.figure, key.person};
 			if (std::ranges::find(refused, whose) == refused.end()) {
 				refused.push_back(whose);
 				LOG_ERROR(
@@ -312,6 +313,13 @@ namespace worldview {
 				);
 			}
 			return nullptr;
+		}
+		if (whole.level != key.level && std::ranges::find(coarsened, whose) == coarsened.end()) {
+			coarsened.push_back(whose);
+			LOG_WARNING(
+				Engine, "Person %u has more vertices than one mesh holds at %g pixels a metre (clip %s), so is drawn as at %g", key.person,
+				key.figure->detailLevels[key.level], key.clip->name.c_str(), key.figure->detailLevels[whole.level]
+			);
 		}
 		++frameCounters.meshesRebuilt;
 		frameCounters.meshBuildsTotal = ++meshBuilds;
