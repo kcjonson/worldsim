@@ -5,7 +5,7 @@ Status: Design
 
 ## Overview
 
-How a colonist carries things. What they wear is [Clothing](./clothing.md). Carrying has
+How a colonist carries things. What they wear is [Clothing](./clothing/README.md). Carrying has
 two mechanisms besides the hands, and the key design decision is that they are *not* the
 same: the belt holds a fixed number of quick-draw tool slots, and the pack is weight-based
 bulk storage. An item's **hand class** (size) decides where
@@ -30,8 +30,7 @@ property (the Carryable capability), not another size step.
 
 ## Worn clothing and gear
 
-Clothing is [Clothing](./clothing.md): the places a garment covers, its layer, and how colonists dress. Two of those
-places hold gear that this doc owns, one thing in each:
+Clothing is [Clothing](./clothing/README.md): its slots, and how colonists dress. Two places beside them hold gear, which this doc owns, one thing in each:
 
 | Place | Holds |
 |------|-------|
@@ -135,7 +134,7 @@ New systems this spec introduces (not yet built):
 
 ## Related Documentation
 
-- [Clothing](./clothing.md) — what colonists wear
+- [Clothing](./clothing/README.md) — what colonists wear
 - [Ownership](./ownership.md) — whose gear it is
 - [Entity Capabilities](../world/entity-capabilities.md) — `handsRequired` / carryable
 - [Storage System](../../features/storage-system.md) — container storage, hauling
@@ -143,7 +142,7 @@ New systems this spec introduces (not yet built):
 
 ## Historical Addendum
 
-The worn slots as first designed (2026-06), one item per slot, replaced by [Clothing](./clothing.md) on 2026-12-22:
+The worn slots as first designed (2026-06), one item per slot, replaced by [Clothing](./clothing/README.md) on 2026-12-22:
 
 | Slot | Holds |
 |------|-------|

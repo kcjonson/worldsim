@@ -1,0 +1,53 @@
+# How colonists dress themselves
+
+Part of [Clothing](./README.md).
+
+Every [slot](./slots.md) on a colonist starts on **Auto**: colonists wear what they like, out of what there is. The player never has to touch any of it.
+
+Nothing here is an absolute. Everything below adds weight to a choice, and the colonist takes the best of what's around:
+
+- **Theirs** weighs heavily. A garment that belongs to someone else is never picked.
+- **Near** weighs heavily too. There's a limit on how far anyone goes for clothes, 100 m to start with.
+- **How it suits the temperature**, while they're too cold or too hot.
+- **What the player asked for**: the types ticked for a slot, and the outfits that [conditions](./conditions.md) trigger.
+- Later, wear, quality, and the colonist's own taste as a small pull ([Preferences](../preferences.md)).
+
+Putting something on makes it [theirs](../ownership.md).
+
+## Too cold, too hot
+
+Temperature is a [need](../needs.md#temperature), and clothes are one way to meet it. Each colonist has their own comfort band, and a garment shifts it: a coat insulates, and light clothes don't, or cool.
+
+- **Too cold:** they look for something warmer, among their own things first. If they own nothing that helps, they go for things nobody owns.
+- **Too hot:** they take off outer layers. The shirt and trousers never just come off, but they can be swapped for lighter ones, a flannel shirt and long trousers for a t-shirt and shorts.
+
+## A change of mind lasts
+
+Leaving the comfort band sets off a moment, "I'm cold" or "I'm hot", with a timer on it. Until the timer runs out the colonist looks for clothes that help, and the opposite moment can't start. Someone who steps out of a heated house into the cold gets "I'm cold"; if they then walk somewhere really hot, "I'm hot" waits for the timer. So nobody bobs in and out of a coat at a doorway.
+
+## Swapping
+
+What comes off stays on them, in the pack, on the belt, or wherever else they have room, so they can swap back. What they can carry and the slots they have still hold ([Equipment](../equipment.md)).
+
+They lean against carrying two things for the same slot. A coat or a pair of gloves goes on and off and comes along; a light shirt and a heavy shirt don't both.
+
+What they don't want to carry goes into storage, and on the ground only if there's none: their own container first, then a shared one. It's still theirs in either ([Ownership](../ownership.md#where-a-thing-goes-when-its-put-away)).
+
+Changing happens between jobs, never in the middle of one, and it has to be worth the trip: nobody swaps between two equal shirts. Each garment takes a moment to put on or take off, more for armour. If an urgent need cuts in, the colonist goes as they are and finishes dressing after.
+
+**Bed.** Packs and armour come off to sleep and go back on in the morning. They wait beside the bed, a pack with its contents still in it.
+
+## Open
+
+- How long "I'm cold" and "I'm hot" last. Tuning.
+- How far is too far to go for clothes, and how long a stretch is long enough. Tuning.
+
+## Decisions
+
+Kevin, 2026-12-23: "all slots are set to auto, colonists can wear whatever they want". Too cold or too hot "is based on a need calculation for temperature". "they will prefer to wear things they own (weight towards ownership)." And "this desire to change lasts. we don't want bobbling."
+
+Kevin, 2026-12-22, on the default: "I don't want colonists stripping down as the default scenario, even in hot weather. if we have the concept of layers, base clothes (pants and shirt) and over layers then the default could be that over layers are removable".
+
+Kevin, 2026-12-22, on changing: agreed that a colonist changes only for a real stretch of work with the clothes close by, with "a strong weighted bias towards nearby (and a strong bias towards things they own)".
+
+Kevin, 2026-12-22, already settled before this doc: packs and armour come off to sleep, starting clothes are chosen in the settler pane, and the Back slot shows the worn pack.

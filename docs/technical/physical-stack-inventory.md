@@ -109,7 +109,7 @@ Stay as totals. **Superseded:** a later refactor made `delivered[]` the authorit
 
 **Status:** built 2026-12-22, in the three [steps](#build-steps) below. Ticket: WOR-1585 "Items that are their own thing: one coat keeps its material and owner wherever it goes".
 
-An item in a hand, belt, pack, or container is a name and a count (`ItemStack` in `libs/sim/ecs/components/Inventory.h`). A garment needs its own material and owner, and a tool its own owner ([clothing](../design/game-systems/colonists/clothing.md#a-garment-is-a-thing), [ownership](../design/game-systems/colonists/ownership.md)). This section covers where that data lives and how it moves with the item. Who may use an owned thing, wearing, and choosing cloth belong to the tickets that follow.
+An item in a hand, belt, pack, or container is a name and a count (`ItemStack` in `libs/sim/ecs/components/Inventory.h`). A garment needs its own material and owner, and a tool its own owner ([clothing](../design/game-systems/colonists/clothing/garments.md#a-garment-is-a-thing), [ownership](../design/game-systems/colonists/ownership.md)). This section covers where that data lives and how it moves with the item. Who may use an owned thing, wearing, and choosing cloth belong to the tickets that follow.
 
 ### Which items
 

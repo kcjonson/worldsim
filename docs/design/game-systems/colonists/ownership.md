@@ -54,7 +54,7 @@ When a container is given to someone, the shared things in it are hauled to shar
 
 ## Where a thing goes when it's put away
 
-Clothes the owner will want to swap back into stay on them ([Clothing](./clothing.md#swapping)). Anything else they take off or put down goes to the first of these that's close by and has room:
+Clothes the owner will want to swap back into stay on them ([Clothing](./clothing/dressing.md#swapping)). Anything else they take off or put down goes to the first of these that's close by and has room:
 
 1. a container they own that accepts it
 2. for clothes, a shared container that accepts them
@@ -70,7 +70,7 @@ A thing becomes shared again when:
 
 - the player takes it back, or sets the bed communal
 - its owner dies, or leaves the colony without it
-- it's a garment its owner has replaced: they've taken another for the same slot that suits the same [conditions](./clothing.md#conditions), meaning it's in the outfits those conditions trigger and about as warm
+- it's a garment its owner has replaced: they've taken another for the same slot that suits the same [conditions](./clothing/conditions.md), meaning it's in the outfits those conditions trigger and about as warm
 
 A garment that's being worn is never let go, nor is one that's only off because of the conditions right now. Weather, sleep, combat, and logging are all conditions, so someone can own a shirt for the cold, one for the heat, a nightshirt, and one for logging.
 
@@ -95,7 +95,7 @@ Rooms, land, money, trade, lending, theft, and inheritance.
 
 ## Related documents
 
-- [Clothing](./clothing.md): choosing and changing clothes
+- [Clothing](./clothing/README.md): choosing and changing clothes
 - [Storage System](../../features/storage-system.md): containers and their rules
 - [Equipment](./equipment.md): hands, belt, and pack
 - [Mood](./mood.md): behaviors that read ownership

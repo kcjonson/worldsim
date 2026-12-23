@@ -22,7 +22,7 @@ The look was approved on 2026-12-19 from a study outside the repo. Nothing of th
 
 - No 3D renderer, depth buffer, or skinned mesh. Parts are convex fills in painter order.
 - No physics, cloth simulation, or inverse kinematics beyond a two-bone reach to a pin.
-- No character creator UI, no worn-equipment gameplay (slots, crafting, warmth). The data model leaves room for them; [clothing.md](../../design/game-systems/colonists/clothing.md) owns that design.
+- No character creator UI, no worn-equipment gameplay (slots, crafting, warmth). The data model leaves room for them; [Clothing](../../design/game-systems/colonists/clothing/README.md) owns that design.
 - No save format. The game has none yet (`PauseMenuDialog.cpp:85`). Section 4.13 says what a save will need to hold.
 - Animals. How they are drawn is undecided (section 6), and the red deer stays on the cutout clip system.
 
@@ -489,7 +489,7 @@ A garment is pieces. A piece names a bone and covers it from one fraction along 
 </garment>
 ```
 
-A garment states its **places** (head, face, neck, body, hands, legs, feet, back, belt), its **layer** (Underwear, Clothes, Over, Armour; none for one worn only on the back or the belt), and its **kind**, a word such as `coat` that an outfit can ask for. The rule is the design's ([Clothing](../../design/game-systems/colonists/clothing.md#what-can-be-worn-together)): two garments clash when they share a place on one layer, and the back and the belt hold one thing each whatever the layer. A place is stated and never worked out from the pieces. `assets::clashingPlace`, `assets::wornInside`, and `assets::putOn` (`FigureGarments.h`) are the only code that reads places and layers for this: where two garments clash, which of two lies inside, and putting one on a set of garments, which gives back what came off.
+A garment states its **places** (head, face, neck, body, hands, legs, feet, back, belt), its **layer** (Underwear, Clothes, Over, Armour; none for one worn only on the back or the belt), and its **kind**, a word such as `coat` that an outfit can ask for. The rule is the design's ([Clothing](../../design/game-systems/colonists/clothing/slots.md)): two garments clash when they share a place on one layer, and the back and the belt hold one thing each whatever the layer. A place is stated and never worked out from the pieces. `assets::clashingPlace`, `assets::wornInside`, and `assets::putOn` (`FigureGarments.h`) are the only code that reads places and layers for this: where two garments clash, which of two lies inside, and putting one on a set of garments, which gives back what came off.
 
 Piece kinds:
 

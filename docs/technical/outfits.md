@@ -2,7 +2,9 @@
 
 **Status:** the rules are built (`libs/sim/outfits`). Nothing in the game asks them yet: walking to a garment, putting it on, and the outfits screen come after.
 
-What the player asks for and why is [Clothing](../design/game-systems/colonists/clothing.md#outfits), and whose clothes may be used is [Ownership](../design/game-systems/colonists/ownership.md). This page is how the answer is worked out.
+**The design has changed since this was built (2026-12-23).** This page describes the code as it is: ranked sets with conditions inside an outfit. The design now has plain outfits that conditions trigger, chosen by weight, and types ticked slot by slot. The code waits to be reworked.
+
+What the player asks for and why is [Clothing](../design/game-systems/colonists/clothing/outfits.md), and whose clothes may be used is [Ownership](../design/game-systems/colonists/ownership.md). This page is how the answer is worked out.
 
 ## The pieces
 

@@ -3,7 +3,7 @@
 **Status:** ready  
 **Last verified:** 2026-12-22 (RelWithDebInfo): steps 1 to 10 and 12, step 6 also at turns 30 and 300; step 11 on 2026-12-23
 
-A colonist makes a Loom at a Workbench, sets it up where the player places it, and weaves Reed Cloth at it: fetches the Plant Fiber out of storage, weaves standing at the Loom's front, and puts the cloth away, with nobody telling him to. Spec: [clothing.md](../../design/game-systems/colonists/clothing.md#making-clothes) (WOR-1608, A loom that weaves cloth).
+A colonist makes a Loom at a Workbench, sets it up where the player places it, and weaves Reed Cloth at it: fetches the Plant Fiber out of storage, weaves standing at the Loom's front, and puts the cloth away, with nobody telling him to. Spec: [Clothing](../../design/game-systems/colonists/clothing/garments.md#making-clothes) (WOR-1608, A loom that weaves cloth).
 
 ---
 

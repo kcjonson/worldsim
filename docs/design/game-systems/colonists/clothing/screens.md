@@ -1,0 +1,54 @@
+# Clothing screens
+
+Part of [Clothing](./README.md). What the player can do on each. None of them is drawn yet.
+
+## Colonist details, clothing
+
+- See the colonist with their [slots](./slots.md), each on Auto or on the types ticked for it.
+- Take a slot off Auto, which shows the [tree of types](./slots.md#the-tree-of-types) for that slot, and tick what they may wear there. The colonist picks among the ticked ones.
+- Set the slot back to Auto.
+- See what else they own and what they're carrying to swap into.
+- Open this colonist's own conditions.
+
+The tree is types and nothing else: it doesn't say which exist in the colony, how many, or where. The pane doesn't explain what Auto chooses.
+
+## Outfits
+
+- See the list of [outfits](./outfits.md), each one an item in it.
+- Make, name, copy, and delete them.
+- Open one and tick types, slot by slot, from the same tree.
+
+No people, conditions, or ranking here.
+
+## Conditions
+
+A different screen from Outfits.
+
+- See the [conditions](./conditions.md) the player has set up, not every one there is. Each says plainly what sets it off and which outfits it triggers.
+- Add one from the full list, grouped and searchable, since that list can be huge.
+- Set its details where it has any: below 5 °C, between two hours, which work.
+- Choose the outfits it triggers, one or several.
+- Remove one.
+
+## Conditions for one colonist
+
+The Conditions screen opened for one person, from their details or from Conditions.
+
+- See the colony's conditions, with this colonist's differences marked.
+- Change which outfits a condition triggers for them.
+- Add a condition only they have.
+- Put any of it back to what the colony uses.
+
+## Elsewhere
+
+Selecting a garment, on the ground or in a container, shows its owner, and the owner can be changed there ([Ownership](../ownership.md)).
+
+## Decisions
+
+Kevin, 2026-12-23: "the set management and the condition management are two unique interfaces. time, weather, etc and the triggers for the set must be clear". On the outfits screen: "its a list of presets. there are no people involved and each outfit is an item." On the colonist: "the clothing is on the colonist details pane."
+
+Kevin, 2026-12-23, on taking a slot off Auto: "this has nothing to do with what available. its just a list of types".
+
+Older, replaced by the ones above but for the slots starting on Auto:
+
+Kevin, 2026-12-23, on the simple view: "simple mode means that you pick a thing that is on a ground or chest and assign it to a person and they wear it, or they pick their own (opaquely)". And: "simple mode is just an opaque view of advanced where you don't see whats going on", "they're not different functionality." And, with a picture of the figure and its slots: "the base/default mode still looks like this, slots showing. they're all just 'auto' by default, or hard assigned". On Advanced, which showed the sets as columns of a grid: "I have no idea what those columns are in advanced mode".

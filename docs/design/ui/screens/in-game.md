@@ -322,7 +322,7 @@ Trailing muted note: "Relationships deepen as the colony shares meals, work, and
 
 The full paper-doll view. See [equipment.md](../../game-systems/colonists/equipment.md) for the inventory and equipment model that this tab visualizes. The visual structure:
 
-**Paper-doll** — three-column grid (`1fr 96px 1fr`). Left column: worn places, each with its layers ([Clothing](../../game-systems/colonists/clothing.md) has the list and replaces the prototype's six slots). Center column: an SVG stick figure (viewBox 0 0 64 150, circle head + torso + arm + leg paths). Right column: worn slots (Back, Belt) and hand slots.
+**Paper-doll** — three-column grid (`1fr 96px 1fr`). Left column: the clothing slots ([Clothing](../../game-systems/colonists/clothing/slots.md) has the list and replaces the prototype's six slots). Center column: an SVG stick figure (viewBox 0 0 64 150, circle head + torso + arm + leg paths). Right column: worn slots (Back, Belt) and hand slots.
 
 Hand slots: if `HELD.twoHanded` is set, a single "Both Hands" slot spanning the column (slightly amber-tinted border). Otherwise, separate "Left Hand" and "Right Hand" slots. A hand-class chip (`2H` / `1H` / `•`) appears in amber on held items.
 

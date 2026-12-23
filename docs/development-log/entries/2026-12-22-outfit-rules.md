@@ -14,7 +14,7 @@ Given an outfit, one colonist's own changes, what they're doing, what they have 
 ## Related Documentation
 
 - `docs/technical/outfits.md`
-- `docs/design/game-systems/colonists/clothing.md` ("Outfits", "Choosing and changing")
+- `docs/design/game-systems/colonists/clothing/README.md` ("Outfits", "Choosing and changing")
 - `docs/design/game-systems/colonists/ownership.md` ("Letting go")
 
 ## Next Steps
