@@ -140,14 +140,18 @@ TEST(GlobePredicates, CircleMatchesUnlimitedWholeNumbers) {
 TEST(GlobePredicates, SizeIsTheRootRoundedDown) {
 	std::mt19937_64	 random(5);
 	const BigInteger twoPow80 = BigInteger(std::int64_t{1} << 40U) * (std::int64_t{1} << 40U);
+	const auto		 expectRoot = [&twoPow80](const Place& place) {
+		  const BigInteger root = big(size(place));
+		  const BigInteger exact = dot(big(place), big(place)) * twoPow80;
+		  ASSERT_TRUE(root * root <= exact);
+		  ASSERT_TRUE(exact < (root + 1) * (root + 1));
+	};
+	// The double's square root of this one is a whole number too many.
+	expectRoot({std::int64_t{1} << 35U, std::int64_t{1} << 18U, 0});
 	for (const Planet& planet : planets()) {
 		for (int i = 0; i < 2000; ++i) {
-			const Spot		 spot = kSpots[static_cast<std::size_t>(i) % kSpots.size()];
-			const Place		 place = i % 2 == 0 ? placeAnywhere(planet, random) : placeNear(frameAt(planet, spot), random, 0.01);
-			const BigInteger root = big(size(place));
-			const BigInteger exact = dot(big(place), big(place)) * twoPow80;
-			ASSERT_TRUE(root * root <= exact);
-			ASSERT_TRUE(exact < (root + 1) * (root + 1));
+			const Spot spot = kSpots[static_cast<std::size_t>(i) % kSpots.size()];
+			expectRoot(i % 2 == 0 ? placeAnywhere(planet, random) : placeNear(frameAt(planet, spot), random, 0.01));
 		}
 		ASSERT_EQ(size(Place{0, 0, planet.radiusMillimeters()}), Int128::product(planet.radiusMillimeters(), std::int64_t{1} << 40U));
 	}

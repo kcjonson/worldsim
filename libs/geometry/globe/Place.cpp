@@ -1,5 +1,6 @@
 #include "Place.h"
 
+#include "../core/NearestWhole.h"
 #include "../core/Vec2i64.h"
 
 #include <math/DeterministicMath.h>
@@ -13,22 +14,6 @@ namespace geometry::globe {
 
 	namespace {
 
-		// number * radius / largest to the nearest whole number, halves up. The doubles only pick where to start looking;
-		// the whole-number compares settle it.
-		template <typename Whole>
-		std::int64_t scaled(const Whole& number, const Whole& radius, const Whole& largest) {
-			const Whole	 numerator = Whole(2) * number * radius + largest;
-			const Whole	 denominator = Whole(2) * largest;
-			std::int64_t whole = static_cast<std::int64_t>(std::floor(numerator.toDouble() / denominator.toDouble()));
-			while (Whole(whole) * denominator > numerator) {
-				--whole;
-			}
-			while (Whole(whole + 1) * denominator <= numerator) {
-				++whole;
-			}
-			return whole;
-		}
-
 		template <typename Whole>
 		Place rounded(const Planet& planet, const std::array<Whole, 3>& direction) {
 			const Whole largest = std::max({direction[0].magnitude(), direction[1].magnitude(), direction[2].magnitude()});
@@ -36,7 +21,11 @@ namespace geometry::globe {
 				throw std::invalid_argument("placeToward: the direction has no length");
 			}
 			const Whole radius(planet.radiusMillimeters());
-			return {scaled(direction[0], radius, largest), scaled(direction[1], radius, largest), scaled(direction[2], radius, largest)};
+			return {
+				nearestWhole(direction[0] * radius, largest),
+				nearestWhole(direction[1] * radius, largest),
+				nearestWhole(direction[2] * radius, largest),
+			};
 		}
 
 	} // namespace

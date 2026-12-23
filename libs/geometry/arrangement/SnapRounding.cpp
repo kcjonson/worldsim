@@ -72,23 +72,6 @@ namespace geometry {
 
 	} // namespace
 
-	std::int64_t nearestWhole(const Int128& numerator, const Int128& denominator) {
-		assert(denominator.sign() > 0);
-		const Int128 target = numerator + numerator;
-		const auto	 reaches = [&](std::int64_t whole) {
-			  return Int128(2 * whole - 1) * denominator <= target;
-		};
-		// The doubles only pick where to start looking; the whole-number compares settle it.
-		auto whole = static_cast<std::int64_t>(std::floor(numerator.toDouble() / denominator.toDouble() + 0.5));
-		while (!reaches(whole)) {
-			--whole;
-		}
-		while (reaches(whole + 1)) {
-			++whole;
-		}
-		return whole;
-	}
-
 	std::vector<Vec2i64> hotPoints(std::span<const SnapSegment> segments) {
 		std::vector<Vec2i64> hot;
 		std::vector<TreeBox> boxes;

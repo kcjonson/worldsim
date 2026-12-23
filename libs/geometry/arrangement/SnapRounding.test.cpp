@@ -48,6 +48,8 @@ namespace geometry {
 		EXPECT_EQ(nearestWhole(Int128(-5), Int128(2)), -2);
 		EXPECT_EQ(nearestWhole(Int128(-7), Int128(3)), -2);
 		EXPECT_EQ(nearestWhole(Int128(0), Int128(9)), 0);
+		EXPECT_THROW(nearestWhole(Int128(1), Int128(0)), std::invalid_argument);
+		EXPECT_THROW(nearestWhole(Int128(-1), Int128(-2)), std::invalid_argument);
 		// A hair either side of a half, too fine for a double to tell.
 		const Int128 denominator = Int128::product(127'420'000'000, 127'420'000'000);
 		const Int128 half = denominator * Int128(63'709'999'999) + Int128::product(63'710'000'000, 127'420'000'000);

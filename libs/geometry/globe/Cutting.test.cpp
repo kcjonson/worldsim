@@ -1,7 +1,7 @@
 #include "Cutting.h"
 
-#include "../arrangement/SnapRounding.h"
-#include "../core/BigInteger.test.h"
+#include "PlacePredicates.h"
+#include "PlaceSamples.test.h"
 
 #include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
@@ -19,13 +19,15 @@
 #include <numbers>
 #include <random>
 #include <set>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
 namespace geometry::globe {
 	namespace {
 
-		using geometry::testing::BigInteger;
+		using testing::BigInteger;
+		using testing::planets;
 		using Numbers = std::array<std::int64_t, 3>;
 		using Lines = std::vector<GroundLine>;
 
@@ -39,13 +41,8 @@ namespace geometry::globe {
 			return std::max({std::abs(numbers[0]), std::abs(numbers[1]), std::abs(numbers[2])});
 		}
 
-		// A place by the rule Cutting.h counts on: the largest number is the radius.
-		Place gridPlace(const Planet& planet, const Numbers& toward) {
-			const Int128 size(largest(toward));
-			const auto	 scaled = [&](std::int64_t number) {
-				  return nearestWhole(Int128::product(number, planet.radiusMillimeters()), size);
-			};
-			return {scaled(toward[0]), scaled(toward[1]), scaled(toward[2])};
+		glm::i64vec3 vectorOf(const Numbers& numbers) {
+			return {numbers[0], numbers[1], numbers[2]};
 		}
 
 		Int128 along(const Place& a, const Place& b) {
@@ -259,16 +256,16 @@ namespace geometry::globe {
 			return links;
 		}
 
-		int turn(const Place& a, const Place& b, const Place& c) {
-			const Int128 x = Int128::product(a.y, b.z) - Int128::product(a.z, b.y);
-			const Int128 y = Int128::product(a.z, b.x) - Int128::product(a.x, b.z);
-			const Int128 z = Int128::product(a.x, b.y) - Int128::product(a.y, b.x);
-			return (x * Int128(c.x) + y * Int128(c.y) + z * Int128(c.z)).sign();
+		// Whether the two are either side of the line, neither on it.
+		bool astride(const Place& from, const Place& to, const Place& first, const Place& second) {
+			const Side firstSide = sideOf(from, to, first);
+			const Side secondSide = sideOf(from, to, second);
+			return firstSide != Side::On && secondSide != Side::On && firstSide != secondSide;
 		}
 
 		// Links are short beside the planet or on one face, so on the same great circle "between" is a matter of boxes.
 		bool insideLink(const CutLink& link, const Place& place) {
-			if (place == link.from || place == link.to || turn(link.from, link.to, place) != 0) {
+			if (place == link.from || place == link.to || sideOf(link.from, link.to, place) != Side::On) {
 				return false;
 			}
 			const Numbers from = numbersOf(link.from);
@@ -295,8 +292,7 @@ namespace geometry::globe {
 			}
 			return insideLink(first, second.from) || insideLink(first, second.to) || insideLink(second, first.from) ||
 				   insideLink(second, first.to) ||
-				   (turn(first.from, first.to, second.from) * turn(first.from, first.to, second.to) < 0 &&
-					turn(second.from, second.to, first.from) * turn(second.from, second.to, first.to) < 0);
+				   (astride(first.from, first.to, second.from, second.to) && astride(second.from, second.to, first.from, first.to));
 		}
 
 		int crossingsLeft(const CutLines& cut) {
@@ -398,7 +394,7 @@ namespace geometry::globe {
 						number += whole(-reach, reach);
 					}
 				}
-				return largest(out) == 0 ? gridPlace(planet, {1, 0, 0}) : gridPlace(planet, out);
+				return largest(out) == 0 ? placeToward(planet, glm::i64vec3{1, 0, 0}) : placeToward(planet, vectorOf(out));
 			}
 
 			Lines lines() {
@@ -409,7 +405,7 @@ namespace geometry::globe {
 				const auto							 shifted = [&](std::int64_t reach, const Numbers& by, std::int64_t sign) {
 					  const Numbers at = numbersOf(near(middle, reach));
 					  const Numbers moved{at[0] + sign * by[0], at[1] + sign * by[1], at[2] + sign * by[2]};
-					  return largest(moved) == 0 ? gridPlace(planet, middle) : gridPlace(planet, moved);
+					  return largest(moved) == 0 ? placeToward(planet, vectorOf(middle)) : placeToward(planet, vectorOf(moved));
 				};
 				const auto step = [&](std::int64_t reach) {
 					const std::int64_t limit = std::min(reach, radius / 3);
@@ -507,39 +503,19 @@ namespace geometry::globe {
 			ASSERT_EQ(links, awkward.cutRearranged(lines));
 		}
 
-		// ---- Flat ground round a spot. Straight lines on the planet are straight in it.
+		// ---- Flat ground round a spot, in millimetres. Straight lines on the planet are straight in it.
 
-		class Ground {
-		  public:
-			Ground(const Planet& planet, const Numbers& toward)
-				: planet(planet),
-				  middle(real(gridPlace(planet, toward))) {
-				const glm::dvec3 up = glm::normalize(middle);
-				east = glm::normalize(glm::cross(up, glm::normalize(glm::dvec3{3.0, 5.0, 7.0})));
-				north = glm::cross(up, east);
-			}
+		Frame groundAt(const Planet& planet, const Numbers& toward) {
+			return {planet, placeToward(planet, vectorOf(toward))};
+		}
 
-			Place place(const glm::dvec2& millimeters) const {
-				const glm::dvec3 at = middle + east * millimeters.x + north * millimeters.y;
-				const double	 size = std::max({std::abs(at.x), std::abs(at.y), std::abs(at.z)});
-				const auto		 number = [&](double value) {
-					  return roundHalfUp(value / size * static_cast<double>(planet.radiusMillimeters()));
-				};
-				return {number(at.x), number(at.y), number(at.z)};
-			}
+		Place placeAt(const Frame& ground, const glm::dvec2& millimeters) {
+			return ground.toPlace(millimeters / 1000.0);
+		}
 
-			glm::dvec2 flat(const Place& place) const {
-				const glm::dvec3 at = real(place);
-				const glm::dvec3 offset = at * (glm::dot(middle, middle) / glm::dot(at, middle)) - middle;
-				return {glm::dot(offset, east), glm::dot(offset, north)};
-			}
-
-		  private:
-			Planet	   planet;
-			glm::dvec3 middle;
-			glm::dvec3 east{};
-			glm::dvec3 north{};
-		};
+		glm::dvec2 flat(const Frame& ground, const Place& place) {
+			return ground.toMeters(place) * 1000.0;
+		}
 
 		double crossOf(const glm::dvec2& a, const glm::dvec2& b) {
 			return a.x * b.y - a.y * b.x;
@@ -582,10 +558,6 @@ namespace geometry::globe {
 			return nearest;
 		}
 
-		std::vector<Planet> planets() {
-			return {Planet(kEarth / 10), Planet(kEarth), Planet(kLargestPlanetRadiusMillimeters)};
-		}
-
 		// A corner of the cube, two cube edges, the middle of a face, which is a pole, and ordinary ground.
 		constexpr std::array<Numbers, 5> kSpots{{{1, 1, -1}, {1, 1, 0}, {-7, 3, 7}, {0, 0, 1}, {3, -5, 11}}};
 
@@ -615,7 +587,7 @@ namespace geometry::globe {
 			const Planet planet(radius);
 			Awkward		 awkward(planet, 1);
 			const auto	 at = [&](const Numbers& offset) {
-				  return gridPlace(planet, {origin[0] + offset[0], origin[1] + offset[1], origin[2] + offset[2]});
+				  return placeToward(planet, vectorOf(origin) + vectorOf(offset));
 			};
 			Lines lines;
 			for (const auto& [from, to] : offsets) {
@@ -639,7 +611,7 @@ namespace geometry::globe {
 		for (const Planet& planet : planets()) {
 			Awkward awkward(planet, 5);
 			for (const Numbers& spot : kSpots) {
-				const Ground ground(planet, spot);
+				const Frame ground = groundAt(planet, spot);
 				for (int round = 0; round < 20; ++round) {
 					// Half the time a bundle 4 mm wide, where one line's bend could pass to the next.
 					const double heading = awkward.between(0.0, std::numbers::pi);
@@ -647,7 +619,7 @@ namespace geometry::globe {
 					const auto	 end = [&](double side) {
 						  const double out = side * awkward.between(300.0, 20'000.0);
 						  const double off = awkward.between(-width, width);
-						  return ground.place(
+						  return placeAt(ground, 
 							  {out * std::cos(heading) - off * std::sin(heading), out * std::sin(heading) + off * std::cos(heading)}
 						  );
 					};
@@ -666,7 +638,7 @@ namespace geometry::globe {
 						std::erase_if(links, [&](const SimpleLink& link) {
 							return std::any_of(gone.begin(), gone.end(), [&](const GroundLine& line) {
 								return distance(
-										   ground.flat(link.from), ground.flat(link.to), ground.flat(line.from), ground.flat(line.to)
+										   flat(ground, link.from), flat(ground, link.to), flat(ground, line.from), flat(ground, line.to)
 									   ) < 4.0;
 							});
 						});
@@ -691,7 +663,7 @@ namespace geometry::globe {
 		for (const Planet& planet : planets()) {
 			Awkward awkward(planet, 9);
 			for (int round = 0; round < 40; ++round) {
-				const Ground ground(planet, kSpots[static_cast<std::size_t>(round) % kSpots.size()]);
+				const Frame ground = groundAt(planet, kSpots[static_cast<std::size_t>(round) % kSpots.size()]);
 				Lines		 lines;
 				const auto	 addRun = [&lines](const std::vector<Place>& places) {
 					  for (std::size_t i = 0; i + 1 < places.size(); ++i) {
@@ -704,7 +676,7 @@ namespace geometry::globe {
 					for (int step = firstStep; step <= kSteps; ++step) {
 						const double	 side = off + (step == 0 ? 0.0 : awkward.between(-jitter, jitter));
 						const glm::dvec2 ahead{std::cos(heading), std::sin(heading)};
-						places.push_back(ground.place(ahead * (step * 1'000.0) + glm::dvec2{-ahead.y, ahead.x} * side));
+						places.push_back(placeAt(ground, ahead * (step * 1'000.0) + glm::dvec2{-ahead.y, ahead.x} * side));
 					}
 					return places;
 				};
@@ -734,16 +706,16 @@ namespace geometry::globe {
 				for (std::size_t chunk = 0; chunk < 3; ++chunk) {
 					std::vector<glm::dvec2> outline;
 					for (const Place& place : borders[chunk]) {
-						outline.push_back(ground.flat(place));
+						outline.push_back(flat(ground, place));
 					}
 					const std::vector<Place>& back = borders[(chunk + 1) % 3];
 					for (std::size_t i = back.size(); i-- > 1;) {
-						outline.push_back(ground.flat(back[i]));
+						outline.push_back(flat(ground, back[i]));
 					}
 					const auto near = [&](std::vector<SimpleLink> links) {
 						std::erase_if(links, [&](const SimpleLink& link) {
-							const glm::dvec2 from = ground.flat(link.from);
-							const glm::dvec2 to = ground.flat(link.to);
+							const glm::dvec2 from = flat(ground, link.from);
+							const glm::dvec2 to = flat(ground, link.to);
 							const glm::dvec2 middle = (from + to) / 2.0;
 							return std::max(
 									   {distanceFromRing(outline, from, from),
@@ -756,7 +728,7 @@ namespace geometry::globe {
 
 					Lines gathered;
 					for (const GroundLine& line : lines) {
-						if (distanceFromRing(outline, ground.flat(line.from), ground.flat(line.to)) <
+						if (distanceFromRing(outline, flat(ground, line.from), flat(ground, line.to)) <
 							static_cast<double>(kGatherMillimeters)) {
 							gathered.push_back(line);
 						}
@@ -786,18 +758,32 @@ namespace geometry::globe {
 		EXPECT_GT(wrongWithoutNeighbours, 0);
 	}
 
+	TEST(GlobeCutting, WhatCannotBeCutIsRefused) {
+		const Planet	   earth(kEarth);
+		const std::int64_t radius = kEarth;
+		const auto		   refused = [&earth](const Place& from, const Place& to) {
+			  EXPECT_THROW(cutLines(earth, Lines{{from, to, 0}}), std::invalid_argument) << from.x << ' ' << from.y << ' ' << from.z;
+		};
+		refused({radius, 5, 0}, {-radius, -5, 0});
+		refused({radius, 0, 0}, {0, radius, 0});
+		// A smaller planet's places, and a larger one's with a number that is this one's radius.
+		refused({radius / 10, 5, 0}, {radius / 10, 50, 0});
+		refused({radius, 5, 0}, {radius, 10 * radius, 0});
+		refused({radius, 10 * radius, 0}, {radius, 5, 0});
+	}
+
 	// Cutting to nearest places over and over made 9,966 pieces of 13 lines like these.
 	TEST(GlobeCutting, NearlyParallelLinesStayBounded) {
 		for (const Planet& planet : planets()) {
 			Awkward awkward(planet, 13);
 			for (const Numbers& spot : kSpots) {
-				const Ground ground(planet, spot);
+				const Frame ground = groundAt(planet, spot);
 				for (const int count : {5, 13, 30}) {
 					const double heading = awkward.between(0.0, std::numbers::pi);
 					const auto	 end = [&](double side) {
 						  const double out = side * awkward.between(8'000.0, 20'000.0);
 						  const double off = awkward.between(-1.5, 1.5);
-						  return ground.place(
+						  return placeAt(ground, 
 							  {out * std::cos(heading) - off * std::sin(heading), out * std::sin(heading) + off * std::cos(heading)}
 						  );
 					};

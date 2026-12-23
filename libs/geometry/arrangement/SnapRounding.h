@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../core/Int128.h"
+#include "../core/NearestWhole.h"
 #include "../core/Vec2i64.h"
 
 #include <cstddef>
@@ -45,9 +46,5 @@ namespace geometry {
 	// Each segment's chain, from its `from` to its `to`. `hot` holds each point once, and all of hotPoints(segments). It
 	// may hold others, from lines that meet these on another sheet.
 	SnappedChains snapToHotPoints(std::span<const SnapSegment> segments, std::span<const Vec2i64> hot);
-
-	// The whole number nearest numerator / denominator, halves up, for a denominator above zero, an answer under 2^50 in
-	// size, and a numerator and denominator that leave room for the product of the two and four.
-	std::int64_t nearestWhole(const Int128& numerator, const Int128& denominator);
 
 } // namespace geometry

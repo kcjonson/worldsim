@@ -18,6 +18,9 @@
 // What comes back is never cut again: that can move it. To add a line, cut the original lines again with it.
 //
 // Lines under 2.83 mm apart can merge.
+//
+// For a line that crosses a cube edge, which is split and rounded there first, intersectSegments can name another corner
+// than the one cut here: never match one against the other.
 
 namespace geometry::globe {
 
@@ -61,6 +64,8 @@ namespace geometry::globe {
 		bool operator==(const CutLines&) const = default;
 	};
 
+	// Throws std::invalid_argument for an end that isn't a place on this planet, or for ends a quarter of the way round
+	// apart or more.
 	CutLines cutLines(const Planet& planet, std::span<const GroundLine> lines);
 
 } // namespace geometry::globe

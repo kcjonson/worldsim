@@ -1,6 +1,7 @@
 #include "Cutting.h"
 
 #include "../arrangement/SnapRounding.h"
+#include "../core/NearestWhole.h"
 
 #include <algorithm>
 #include <array>
@@ -9,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <stdexcept>
 
 namespace geometry::globe {
 
@@ -20,6 +22,18 @@ namespace geometry::globe {
 
 		Numbers numbersOf(const Place& place) {
 			return {place.x, place.y, place.z};
+		}
+
+		// Whether the numbers are a place on this planet: none beyond the radius, and one of them at it.
+		bool onPlanet(const Planet& planet, const Numbers& numbers) {
+			const std::int64_t radius = planet.radiusMillimeters();
+			const auto		   within = [radius](std::int64_t number) {
+				  return number >= -radius && number <= radius;
+			};
+			const auto at = [radius](std::int64_t number) {
+				return number == radius || number == -radius;
+			};
+			return std::ranges::all_of(numbers, within) && std::ranges::any_of(numbers, at);
 		}
 
 		// A face of the cube, as a flat sheet: the two axes other than its own. Two faces that share an edge measure along it
@@ -198,7 +212,12 @@ namespace geometry::globe {
 		for (const GroundLine& line : lines) {
 			const Numbers from = numbersOf(line.from);
 			const Numbers to = numbersOf(line.to);
-			assert((Int128::product(from[0], to[0]) + Int128::product(from[1], to[1]) + Int128::product(from[2], to[2])).sign() > 0);
+			if (!onPlanet(planet, from) || !onPlanet(planet, to)) {
+				throw std::invalid_argument("cutLines: a line ends at a place that isn't on this planet");
+			}
+			if ((Int128::product(from[0], to[0]) + Int128::product(from[1], to[1]) + Int128::product(from[2], to[2])).sign() <= 0) {
+				throw std::invalid_argument("cutLines: a line's ends are a quarter of the way round apart or more");
+			}
 			if (addToSheet(faces, sheets, from, to, line.line)) {
 				continue;
 			}
@@ -217,9 +236,9 @@ namespace geometry::globe {
 		for (std::size_t index = 0; index < kFaceCount; ++index) {
 			const Sheet&		sheet = sheets[index];
 			const SnappedChains chains = snapToHotPoints(sheet.segments, sheet.hot);
-			const auto			placeAt = [&face = faces[index]](const Vec2i64& point) {
+			const auto			placeAt = [&planet, &face = faces[index]](const Vec2i64& point) {
 				 const Numbers numbers = face.numbers(point);
-				 return Place{numbers[0], numbers[1], numbers[2]};
+				 return placeToward(planet, glm::i64vec3{numbers[0], numbers[1], numbers[2]}); // which leaves it as it is
 			};
 			for (std::size_t segment = 0; segment < sheet.segments.size(); ++segment) {
 				const std::span<const Vec2i64> chain = chains.chain(segment);

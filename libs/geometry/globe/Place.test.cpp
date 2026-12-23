@@ -74,6 +74,12 @@ TEST(GlobePlace, HalvesGoUpWhicheverNumberIsLargest) {
 	EXPECT_EQ(placeToward(planet, glm::i64vec3{1, -1, -2}), (Place{3, -2, -5}));
 }
 
+TEST(GlobePlace, AFloatDirectionKeepsBitsFarBelowItsLargest) {
+	const std::int64_t radius = std::int64_t{1} << 35U;
+	// Just past half a step below zero, by the twentieth bit of the number.
+	EXPECT_EQ(placeToward(Planet(radius), glm::dvec3{1.0, -(0x1p-36 + 0x1p-56), 0.0}), (Place{radius, -1, 0}));
+}
+
 TEST(GlobePlace, WhatHasNoPlaceIsRefused) {
 	const Planet	 earth(kEarthRadiusMillimeters);
 	constexpr double kNotANumber = std::numeric_limits<double>::quiet_NaN();

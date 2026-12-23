@@ -133,6 +133,24 @@ TEST(GlobeFrame, AMoverStaysOnTheGroundAndStandsStill) {
 	}
 }
 
+// Long steps, so that on a face that leans the step's end stands far above or below the cube the new place is on.
+TEST(GlobeFrame, TheRemainderIsTheGroundFromThePlaceToTheStepsEnd) {
+	for (const Planet& planet : planets()) {
+		const double radius = static_cast<double>(planet.radiusMillimeters());
+		for (const Spot& spot : kSpots) {
+			const Frame frame(planet, placeAtLatitudeLongitude(planet, spot.latitude, spot.longitude));
+			for (int way = 0; way < 8; ++way) {
+				const double		turn = 0.2 + way * 0.8;
+				const glm::dvec2	step = glm::dvec2{std::cos(turn), std::sin(turn)} * (radius * 0.5);
+				const MoverPosition mover = moved(planet, {.place = frame.origin()}, step / 1000.0);
+				const glm::dvec3	end = frame.up() * radius + frame.east() * step.x + frame.south() * step.y;
+				const glm::dvec3	gap = (glm::normalize(end) - glm::normalize(glm::dvec3(directionOf(mover.place)))) * radius;
+				ASSERT_LT(glm::length(mover.remainder - gap), 1e-4);
+			}
+		}
+	}
+}
+
 // One number for a long run of frames, places, distances, directions, and steps. Every compiler must get this one; it
 // only changes when the arithmetic is changed on purpose.
 TEST(GlobeFrame, EveryCompilerGetsTheSameBits) {
