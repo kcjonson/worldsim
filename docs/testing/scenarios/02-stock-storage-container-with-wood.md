@@ -158,6 +158,16 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=storage"
 
 31. Fill the storage container (`/api/dev/give?material=Wood&n=2000&where=storage&at=<BX+8>,<BY>`): within a second the "Haul Wood" row leaves the panel, though the storage container still has its rules and the loose heaps are still there.
 
+## Two colonists and one axe
+
+On a fresh launch, no axe on anybody. `<PORT>` as above, needs kept up as in step 12.
+
+32. Spawn Ann beside Bob (`/api/dev/colonist?at=<Bob x+2>,<Bob y>&name=Ann`), a `StorageBox` a few metres off with `/api/dev/storage?at=<BX>,<BY>&item=Wood&min=60&max=100`, and a second one with an axe in it (`/api/dev/give?material=AxePrimitive&n=1&where=storage&at=<BX+4>,<BY>`).
+33. Let time run at `speed=3`: one of them goes to the box with the axe, his task "Cutting ... for Wood" from the first step, takes it, fells a tree, and brings the Wood in. The other is offered no tree meanwhile (`what=colonists`), and one alone ever has the axe.
+34. While the one with the axe has the Wood in hand or is chopping, the other doesn't take it off him. Watch five trees fall: the axe doesn't go back and forth.
+35. Pause, and forbid the one with it `fell_trees` (`/api/dev/work-priority?colonist=<id>&row=fell_trees&set=forbid`). Resume: once he is done with what he carries, the other walks up to him, wherever he goes, takes the axe, and fells. The first has none.
+36. Set the one who has it to Energy 5 (`/api/dev/need?colonist=<id>&need=Energy&value=5`) and the other's `fell_trees` to `on`: he lies down with the axe still on him, and nobody takes it while he sleeps.
+
 ---
 
 ## Expected state
@@ -180,7 +190,8 @@ GET /api/state?what=colonists
 and hauling armfuls. The axe was stowed to belt after at least one fell.
 
 **Fail:** Bob stops acting; storage container inventory does not increase over several real minutes at speed 3;
-or the axe never appears in `belt` (indicating stow-on-fell is broken — cross-check against the
+an axe taken from a sleeper, or from somebody chopping with it or bringing in what he chopped; an axe handed to and fro
+tree by tree; or the axe never appears in `belt` (indicating stow-on-fell is broken — cross-check against the
 belt-stow regression in [../regressions.md](../regressions.md)).
 
 ---
