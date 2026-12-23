@@ -13,6 +13,7 @@
 #include <ecs/components/UniqueItem.h>
 
 #include <algorithm>
+#include <map>
 #include <tuple>
 #include <unordered_map>
 #include <utility>
@@ -50,9 +51,10 @@ namespace world_sim {
 			});
 
 			const assets::AssetRegistry&								  registry = assets::AssetRegistry::Get();
-			std::unordered_map<ecs::EntityID, std::vector<std::string>> thingsAt;
+			using CountOfKinds = std::map<std::pair<std::string, std::string>, std::size_t>; // by definition and material
+			std::unordered_map<ecs::EntityID, CountOfKinds> kindsAt;
 			const auto placeAt = [&](ecs::EntityID holder, ecs::EntityID thing) {
-				thingsAt[holder].push_back(kindLabel(registry, defNameOf(world, thing), materialOf(world, thing)));
+				++kindsAt[holder][{defNameOf(world, thing), materialOf(world, thing)}];
 			};
 			const auto found = [&](ecs::EntityID holder, ecs::EntityID thing) {
 				if (unplaced.erase(thing) > 0) {
@@ -86,10 +88,18 @@ namespace world_sim {
 			}
 
 			OwnedElsewhere owned;
-			for (auto& [holder, things] : thingsAt) {
-				std::ranges::sort(things);
-				owned.total += things.size();
-				owned.places.push_back({.holder = holder, .name = placeName(world, holder), .things = std::move(things)});
+			for (const auto& [holder, kinds] : kindsAt) {
+				OwnedPlace place{.holder = holder, .name = placeName(world, holder)};
+				for (const auto& [kind, count] : kinds) {
+					const auto& [defName, material] = kind;
+					place.things.push_back(
+						{.name = kindLabel(registry, defName, material), .defName = defName, .material = material, .count = count}
+					);
+					place.count += count;
+				}
+				std::ranges::sort(place.things, {}, &OwnedThings::kind);
+				owned.total += place.count;
+				owned.places.push_back(std::move(place));
 			}
 			std::ranges::sort(owned.places, {}, [&](const OwnedPlace& place) {
 				int rank = 1;

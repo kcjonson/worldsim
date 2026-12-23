@@ -621,11 +621,13 @@ namespace world_sim::testing {
 		constexpr float kDialogMaxWidthShare = 0.92F;
 		constexpr float kDialogMaxHeightShare = 0.88F;
 
-		// Makes room in `holder` for `count` axes and puts them there, all `owner`'s.
-		void storeAxesOf(ecs::World& world, ecs::EntityID holder, ecs::EntityID owner, std::uint32_t count) {
+		// Makes room in `holder` for `ofEach` axes of each of `kinds` stones and puts them there, all `owner`'s.
+		void storeAxesOf(ecs::World& world, ecs::EntityID holder, ecs::EntityID owner, std::uint32_t kinds, std::uint32_t ofEach) {
 			ecs::Inventory& store = *world.getComponent<ecs::Inventory>(holder);
-			store.maxCapacity = count;
-			ASSERT_EQ(addItem(world, store, "AxePrimitive", count), count);
+			store.maxCapacity = kinds * ofEach;
+			for (std::uint32_t kind = 0; kind < kinds; ++kind) {
+				ASSERT_TRUE(store.addItem(ecs::makeGoods(world, "AxePrimitive", ofEach, "Stone " + std::to_string(100 + kind))).empty());
+			}
 			for (const ecs::ItemStack& stack : store.items) {
 				ecs::setOwner(world, stack.uniqueItem, owner);
 			}
@@ -1353,8 +1355,7 @@ namespace world_sim::testing {
 		}
 		pack.leftHand = ecs::stackOf(world, "AxePrimitive");
 		pack.rightHand = ecs::ItemStack{.defName = "Granite", .quantity = 1};
-		constexpr std::uint32_t kStored = 400;
-		storeAxesOf(world, scene.entities().storageContainer, colonist, kStored);
+		storeAxesOf(world, scene.entities().storageContainer, colonist, 400, 2);
 		const auto rowsFillTheView = [this] {
 			const float rowHeight = shown("owned_thing")->getSize().y;
 			// All but the place's heading, and a row that only shows in part.
@@ -1373,7 +1374,8 @@ namespace world_sim::testing {
 		const cedar::Rect area = shown("dossier_tab_area")->screenBounds();
 		const cedar::Rect load = shown("inventory_load")->screenBounds();
 		EXPECT_LE(load.y + load.height, area.y + area.height + 0.5F);
-		EXPECT_EQ(static_cast<const sitka::Text*>(shown("owned_total"))->getText(), std::to_string(kStored));
+		EXPECT_EQ(static_cast<const sitka::Text*>(shown("owned_total"))->getText(), "800") << "things, not rows";
+		EXPECT_EQ(textsUnder("owned_thing").back(), "x2");
 
 		sitka::Component* list = shown("owned_list");
 		ASSERT_NE(list, nullptr);
@@ -1422,7 +1424,7 @@ namespace world_sim::testing {
 		ecs::World&			world = scene.ecsWorld();
 		const ecs::EntityID colonist = scene.entities().colonist;
 		const ecs::EntityID store = scene.entities().storageContainer;
-		storeAxesOf(world, store, colonist, 200);
+		storeAxesOf(world, store, colonist, 200, 2);
 		press("tab_dossier_inventory");
 		frame();
 		sitka::Component* list = shown("owned_list");
@@ -1431,12 +1433,24 @@ namespace world_sim::testing {
 		list->scrollTo({0.0F, 50.5F * line});
 		frame();
 
-		// Her own container comes before the others: a heading and three axes over what is read.
+		// One fewer of a kind changes its row's count and moves nothing; the last of one takes its row from over what is read.
+		const std::vector<ecs::ItemStack> stored = world.getComponent<ecs::Inventory>(store)->items;
+		ecs::setOwner(world, stored[0].uniqueItem, ecs::kInvalidEntity);
+		frame();
+		EXPECT_FLOAT_EQ(shown("owned_list")->getScroll().y, 50.5F * line);
+		ecs::setOwner(world, stored[1].uniqueItem, ecs::kInvalidEntity);
+		frame();
+		EXPECT_FLOAT_EQ(shown("owned_list")->getScroll().y, 49.5F * line);
+		ecs::setOwner(world, stored[0].uniqueItem, colonist);
+		frame();
+		EXPECT_FLOAT_EQ(shown("owned_list")->getScroll().y, 50.5F * line);
+
+		// Her own container comes before the others: a heading and three rows over what is read.
 		const ecs::EntityID chest = world.createEntity();
 		world.addComponent<ecs::Appearance>(chest, ecs::Appearance{"StorageBox"});
 		world.addComponent<ecs::Inventory>(chest, ecs::Inventory{});
 		ecs::setOwner(world, chest, colonist);
-		storeAxesOf(world, chest, colonist, 3);
+		storeAxesOf(world, chest, colonist, 3, 2);
 		frame();
 		EXPECT_FLOAT_EQ(shown("owned_list")->getScroll().y, 54.5F * line);
 		world.destroyEntity(chest);
@@ -1445,8 +1459,7 @@ namespace world_sim::testing {
 
 		shown("owned_list")->scrollTo({0.0F, 1.0e6F});
 		frame();
-		const std::vector<ecs::ItemStack> stored = world.getComponent<ecs::Inventory>(store)->items;
-		for (std::size_t index = 40; index < stored.size(); ++index) {
+		for (std::size_t index = 80; index < stored.size(); ++index) {
 			ecs::setOwner(world, stored[index].uniqueItem, ecs::kInvalidEntity);
 		}
 		frame();

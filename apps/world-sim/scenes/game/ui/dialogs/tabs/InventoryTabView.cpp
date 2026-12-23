@@ -183,7 +183,7 @@ namespace world_sim {
 
 			[[nodiscard]] const char* typeName() const override { return "OwnedThingRow"; }
 
-			void show(const std::string& thing) { name.get()->setName({.kind = thing}); }
+			void show(const OwnedThings& things) { name.get()->setName({.kind = things.name}, static_cast<std::uint32_t>(things.count)); }
 
 		  protected:
 			void onMount() override {
@@ -216,7 +216,7 @@ namespace world_sim {
 			void show(const OwnedPlace& place) {
 				caret.get()->setPointing(place.open ? sitka::Chevron::Pointing::Down : sitka::Chevron::Pointing::Right);
 				name.get()->setName({.kind = place.name});
-				count.get()->setText(std::to_string(place.things.size()));
+				count.get()->setText(std::to_string(place.count));
 			}
 
 		  protected:
@@ -247,7 +247,7 @@ namespace world_sim {
 
 	} // namespace
 
-	// The places and, under each open one, what is there. It can run to hundreds of things, so only the lines in view have a
+	// The places and, under each open one, what is there, a line for each kind. It can run to hundreds, so only the lines in view have a
 	// component: a few rows that move to whatever is in view and take its names. Every line is the same height for that.
 	class OwnedList : public sitka::Component {
 	  public:
@@ -268,8 +268,8 @@ namespace world_sim {
 			for (const OwnedPlace& place : places) {
 				lines.push_back({.place = &place});
 				if (place.open) {
-					for (const std::string& thing : place.things) {
-						lines.push_back({.place = &place, .thing = &thing});
+					for (const OwnedThings& things : place.things) {
+						lines.push_back({.place = &place, .things = &things});
 					}
 				}
 			}
@@ -306,18 +306,17 @@ namespace world_sim {
 		}
 
 	  private:
-		// A place's heading, or one of the things there; both are in `places`.
+		// A place's heading, or a kind of thing there; both are in `places`.
 		struct Line {
 			const OwnedPlace*  place;
-			const std::string* thing = nullptr;
+			const OwnedThings* things = nullptr;
 		};
 
 		// The line at the top of a scrolled list, as what it says, to find again in a changed one.
 		struct TopLine {
 			std::size_t				   line;
 			ecs::EntityID			   place;
-			std::optional<std::string> thing; // none for the place's heading
-			std::size_t				   sameBefore = 0; // things of that name over it in its place
+			std::optional<OwnedThings> things; // none for the place's heading
 		};
 
 		[[nodiscard]] std::optional<TopLine> topLine() const {
@@ -325,17 +324,9 @@ namespace world_sim {
 			if (getScroll().y <= 0.0F || line >= lines.size()) {
 				return std::nullopt;
 			}
-			const OwnedPlace& place = *lines[line].place;
-			const std::string* thing = lines[line].thing;
-			if (thing == nullptr) {
-				return TopLine{.line = line, .place = place.holder, .thing = std::nullopt};
-			}
-			const auto firstOfName = std::ranges::lower_bound(place.things, *thing);
+			const Line& top = lines[line];
 			return TopLine{
-				.line = line,
-				.place = place.holder,
-				.thing = *thing,
-				.sameBefore = static_cast<std::size_t>(thing - &*firstOfName),
+				.line = line, .place = top.place->holder, .things = top.things != nullptr ? std::optional(*top.things) : std::nullopt
 			};
 		}
 
@@ -346,13 +337,13 @@ namespace world_sim {
 			if (heading == lines.end()) {
 				return top.line;
 			}
-			const auto				 headingLine = static_cast<std::size_t>(heading - lines.begin());
-			const std::vector<std::string>& things = heading->place->things;
-			if (!top.thing.has_value() || !heading->place->open || things.empty()) {
+			const auto						headingLine = static_cast<std::size_t>(heading - lines.begin());
+			const std::vector<OwnedThings>& things = heading->place->things;
+			if (!top.things.has_value() || !heading->place->open || things.empty()) {
 				return headingLine;
 			}
-			const auto firstOfName = static_cast<std::size_t>(std::ranges::lower_bound(things, *top.thing) - things.begin());
-			return headingLine + 1 + std::min(firstOfName + top.sameBefore, things.size() - 1);
+			const auto same = std::ranges::lower_bound(things, top.things->kind(), {}, &OwnedThings::kind);
+			return headingLine + 1 + std::min(static_cast<std::size_t>(same - things.begin()), things.size() - 1);
 		}
 
 		// Before its first layout it has no height, and may be as tall as the canvas.
@@ -382,7 +373,7 @@ namespace world_sim {
 			std::vector<Shown> inView;
 			std::size_t		   thingsInView = 0;
 			for (std::size_t line = 0; line < lines.size(); ++line) {
-				if (lines[line].thing == nullptr) {
+				if (lines[line].things == nullptr) {
 					inView.push_back({.key = "place " + std::to_string(lines[line].place->holder), .line = line});
 				} else if (line >= shownFirst && line < shownLast) {
 					inView.push_back({.key = "thing " + std::to_string(thingsInView++), .line = line});
@@ -402,7 +393,7 @@ namespace world_sim {
 
 		sitka::Ref<sitka::Component> addLine(const Line& line) {
 			const sitka::Size lineSize{sitka::percent(100.0F), kOwnedRowHeight};
-			if (line.thing == nullptr) {
+			if (line.things == nullptr) {
 				return body.addChild<OwnedPlaceHeading>({
 					.id = "owned_place_" + std::to_string(line.place->holder),
 					.size = lineSize,
@@ -414,10 +405,10 @@ namespace world_sim {
 
 		void showLine(sitka::Component& made, std::size_t index) {
 			made.setPosition({0.0F, static_cast<float>(index) * kOwnedRowHeight});
-			if (const Line& line = lines[index]; line.thing == nullptr) {
+			if (const Line& line = lines[index]; line.things == nullptr) {
 				static_cast<OwnedPlaceHeading&>(made).show(*line.place);
 			} else {
-				static_cast<OwnedThingRow&>(made).show(*line.thing);
+				static_cast<OwnedThingRow&>(made).show(*line.things);
 			}
 		}
 

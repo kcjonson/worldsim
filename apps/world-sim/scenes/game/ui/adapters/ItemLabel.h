@@ -47,7 +47,7 @@ namespace world_sim {
 		};
 	}
 
-	/// itemName on `colonist`'s own page, which only names the owner of what is somebody else's.
+	/// itemName where `colonist`'s own things are listed, which only names the owner of what is somebody else's.
 	inline ItemName
 	itemNameFor(const ecs::World& world, const assets::AssetRegistry& registry, ecs::EntityID colonist, const ecs::ItemStack& stack) {
 		ItemName name = itemName(world, registry, stack);
@@ -57,8 +57,8 @@ namespace world_sim {
 		return name;
 	}
 
-	inline std::string itemLabel(const ecs::World& world, const assets::AssetRegistry& registry, const ecs::ItemStack& stack) {
-		const ItemName name = itemName(world, registry, stack);
+	/// An item's label whole.
+	inline std::string oneLine(const ItemName& name) {
 		return name.kind + (name.owner.empty() ? "" : " " + name.owner);
 	}
 

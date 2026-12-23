@@ -70,8 +70,8 @@ namespace world_sim::test {
 		ecs::Inventory& inventoryOf(ecs::EntityID holder) { return *world.getComponent<ecs::Inventory>(holder); }
 
 		/// A new `defName` in `holder`'s pack or store, `owner`'s.
-		ecs::EntityID put(ecs::EntityID holder, const std::string& defName, ecs::EntityID owner) {
-			ecs::Goods			goods = ecs::makeGoods(world, defName, 1);
+		ecs::EntityID put(ecs::EntityID holder, const std::string& defName, ecs::EntityID owner, const std::string& material = {}) {
+			ecs::Goods			goods = ecs::makeGoods(world, defName, 1, material);
 			const ecs::EntityID item = goods.uniqueItems().front();
 			ecs::setOwner(world, item, owner);
 			EXPECT_TRUE(inventoryOf(holder).addItem(std::move(goods)).empty());
@@ -87,10 +87,14 @@ namespace world_sim::test {
 			world.addComponent<ecs::ResourceStack>(furniture("Axe"), pile);
 		}
 
+		/// Each place's name and its rows, "Axe x2" for two.
 		[[nodiscard]] Places places() const {
 			Places shown;
 			for (const OwnedPlace& place : model.owned().places) {
-				shown.emplace_back(place.name, place.things);
+				std::vector<std::string>& rows = shown.emplace_back(place.name, std::vector<std::string>{}).second;
+				for (const OwnedThings& things : place.things) {
+					rows.push_back(things.name + (things.count > 1 ? " x" + std::to_string(things.count) : ""));
+				}
 			}
 			return shown;
 		}
@@ -134,12 +138,35 @@ namespace world_sim::test {
 			(Places{
 				{"Ada's Storage Box", {"Axe", "Shirt"}},
 				{"Bob's Storage Box", {"Shirt"}},
-				{"Shelf", {"Axe", "Axe"}},
+				{"Shelf", {"Axe x2"}},
 				{"With Bob", {"Axe"}},
 				{"On the ground", {"Axe", "Storage Box", "Straw Bed"}},
 			})
 		);
 		EXPECT_EQ(model.owned().total, 9U);
+	}
+
+	// Alike in one place is one row with a count, down to one and to none; a shirt of another cloth is another row.
+	TEST_F(OwnedElsewhereTest, ThingsAlikeInAPlaceAreOneRowWithACount) {
+		const ecs::EntityID				 shelf = container("Shelf");
+		const std::vector<ecs::EntityID> linen{
+			put(shelf, "Shirt", ada, "Linen"), put(shelf, "Shirt", ada, "Linen"), put(shelf, "Shirt", ada, "Linen")
+		};
+		put(shelf, "Shirt", ada, "Denim");
+		put(container("StorageBox"), "Shirt", ada, "Linen");
+		const auto onTheShelf = [&](std::vector<std::string> rows, std::size_t count) {
+			EXPECT_TRUE(nextFrame());
+			EXPECT_EQ(places(), (Places{{"Shelf", std::move(rows)}, {"Storage Box", {"Shirt, Linen"}}}));
+			EXPECT_EQ(model.owned().places.front().count, count);
+			EXPECT_EQ(model.owned().total, count + 1U) << "things, not rows";
+		};
+		onTheShelf({"Shirt, Denim", "Shirt, Linen x3"}, 4);
+		ecs::setOwner(world, linen[0], bob);
+		onTheShelf({"Shirt, Denim", "Shirt, Linen x2"}, 3);
+		ecs::setOwner(world, linen[1], bob);
+		onTheShelf({"Shirt, Denim", "Shirt, Linen"}, 2);
+		ecs::setOwner(world, linen[2], bob);
+		onTheShelf({"Shirt, Denim"}, 1);
 	}
 
 	// Two shelves are two places, told apart by which they are and not by their name.
@@ -215,7 +242,7 @@ namespace world_sim::test {
 		put(shelf, "Shirt", ada);
 		EXPECT_TRUE(nextFrame());
 		EXPECT_FALSE(model.owned().places[0].open);
-		EXPECT_EQ(model.owned().places[0].things.size(), 2U) << "its count is of all that's there";
+		EXPECT_EQ(model.owned().places[0].count, 2U) << "its count is of all that's there";
 		model.toggle(shelf);
 		EXPECT_TRUE(model.owned().places[0].open);
 

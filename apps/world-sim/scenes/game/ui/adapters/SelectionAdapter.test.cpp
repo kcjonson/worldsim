@@ -78,8 +78,9 @@ namespace world_sim {
 		EXPECT_EQ(content.colonist->moodLabel, "Collapsing");
 	}
 
-	// A shirt says what it is made of and whose it is, in the pack, on the belt, and lying on the ground; a shared one names nobody.
-	TEST_F(SelectionAdapterTest, AUniqueItemNamesItsMaterialAndOwner) {
+	// A shirt says what it is made of, in the pack, on the belt, and lying on the ground, and whose it is when it isn't the
+	// colonist's own; a shared one names nobody.
+	TEST_F(SelectionAdapterTest, AUniqueItemNamesItsMaterialAndAnotherOwner) {
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		registry.loadDefinitionsFromFolder((test_support::repoRoot() / "assets" / "world" / "garments" / "Shirt").string(), assets::AssetChecks::Authoring);
 		ASSERT_NE(registry.getDefinition("Shirt"), nullptr);
@@ -101,9 +102,14 @@ namespace world_sim {
 		ASSERT_TRUE(inventory.addItem(ecs::makeGoods(world, "Shirt", 1, "Leather")).empty());
 		ASSERT_EQ(addItem(world, inventory, "Shirt", 1), 1U);
 		ecs::setOwner(world, inventory.items[0].uniqueItem, colonist);
-		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->backpack, (std::vector<std::string>{"Shirt, Leather (Ada's)", "Shirt"}));
+		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->backpack, (std::vector<std::string>{"Shirt, Leather", "Shirt"}));
+		const ecs::EntityID bob = world.createEntity();
+		world.addComponent<ecs::Colonist>(bob, ecs::Colonist{"Bob"});
+		ecs::setOwner(world, inventory.items[1].uniqueItem, bob);
+		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->backpack, (std::vector<std::string>{"Shirt, Leather", "Shirt (Bob's)"}));
+		ecs::setOwner(world, inventory.items[1].uniqueItem, ecs::kInvalidEntity);
 		ASSERT_TRUE(inventory.stowToBelt(inventory.takeFromSlot(0, 1)).empty());
-		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->belt, (std::vector<std::string>{"Shirt, Leather (Ada's)"}));
+		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->belt, (std::vector<std::string>{"Shirt, Leather"}));
 		EXPECT_FLOAT_EQ(adaptColonistStatus(world, colonist).colonist->carriedKg, 2.0F * registry.getItemMassKg("Shirt")) << "the belt's too";
 
 		const ecs::EntityID pile = world.createEntity();

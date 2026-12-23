@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <tuple>
 #include <unordered_set>
 #include <vector>
 
@@ -20,10 +21,24 @@ namespace ecs {
 
 namespace world_sim {
 
+	/// Things in one place that are alike: of one definition and one material, which is their colour too.
+	struct OwnedThings {
+		std::string name; // "Shirt, Rust Linen"
+		std::string defName;
+		std::string material;
+		std::size_t count = 0;
+
+		/// Whether they are alike, however many there are, and their order in a place: by name.
+		[[nodiscard]] auto kind() const { return std::tie(name, defName, material); }
+
+		bool operator==(const OwnedThings&) const = default;
+	};
+
 	struct OwnedPlace {
 		ecs::EntityID			 holder = ecs::kInvalidEntity; // kInvalidEntity is the ground
 		std::string				 name;						   // "Ana's Storage Box", "Shelf", "With Bob", "On the ground"
-		std::vector<std::string> things;					   // "Shirt, Rust Linen", by name
+		std::vector<OwnedThings> things;					   // an entry for each kind, by name
+		std::size_t				 count = 0;					   // of the things, not the kinds
 		bool					 open = true;
 
 		bool operator==(const OwnedPlace&) const = default;
