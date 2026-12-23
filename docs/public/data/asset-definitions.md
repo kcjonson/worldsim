@@ -70,7 +70,7 @@ Lua generator settings for a procedural asset.
 |---|---|---|---|---|---|---|
 | name | string | - | - | - | - | Child element `<name>`: generator name. |
 | scriptPath | path | - | - | - | - | Child element `<scriptPath>`: the Lua file. A run of it stops with a script error past 500,000,000 Lua instructions, 64 MiB of memory held or 1 GiB allocated in all, 1 MiB in one string, or 5,000,000 vertices. The game's heaviest take about a tenth of the instructions and of the vertices. |
-| params | element list | - | - | - | - | Child element `<params>`: every child element becomes a named string parameter passed to the script. Names belong to the script. |
+| params | element list | - | - | - | - | Child element `<params>`: every child element becomes a named string parameter passed to the script. Names belong to the script, but for `color`: an item's script is given the [`<item>`'s `<color>`](#item) as it, and a `<color>` here as well is a load error. |
 
 ### svgPath
 
@@ -124,7 +124,7 @@ Item category, used for storage matching.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
-| (text) | enum | - | unset | RawMaterial, Food, Tool, Furniture | no | Any other text logs a warning and leaves the category unset. |
+| (text) | enum | - | unset | RawMaterial, Food, Tool, Furniture, Clothing | no | Any other text logs a warning and leaves the category unset. |
 
 ### handsRequired
 
@@ -144,8 +144,9 @@ Properties of the asset when it is carried or stored.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
-| stackSize | integer | - | 1 | - | no | Child element `<stackSize>`: most units in one stack. |
+| stackSize | integer | - | 1 | - | no | Child element `<stackSize>`: most units in one stack. 1 makes each unit its own thing: it never shares a stack, and it keeps its own material and owner wherever it goes. A tool or a garment must be 1. A construction material and furniture must not. |
 | mass | number | kilograms | 1.0 | - | no | Child element `<mass>`: mass of one unit. |
+| color | color | - | none | `#RRGGBB`, with a `name` | no | Child element `<color name="Straw">#C8BB93</color>`: the colour of what is made from it, and what that colour is called. A [garment's material](garments.md#what-it-is-made-of) needs one. A script that draws the item gets it as its `color` parameter; an SVG file is drawn to match by hand. Any other text, or a `name` that is missing or blank, is a load error. |
 | edible | element | - | - | - | no | Child element `<edible>`, with the attributes listed under capabilities. |
 
 ### capabilities
@@ -177,7 +178,7 @@ A storage container. Its rules start as every item in the categories it lists, a
 |---|---|---|---|---|---|---|
 | capacity | integer | stacks | 50 | - | no | How many stacks it holds. |
 | acceptedCategories | element | - | every category | - | no | The item categories it holds, one `<category>` child for each. A storage with no `<acceptedCategories>` holds every category. When the element is there it has at least one `<category>` and no other child, and a storage has at most one of it. |
-| category | string | - | - | RawMaterial, Food, Tool, Furniture | yes | Child of `<acceptedCategories>`: one item category the container holds. |
+| category | string | - | - | RawMaterial, Food, Tool, Furniture, Clothing | yes | Child of `<acceptedCategories>`: one item category the container holds. |
 
 `<storage>` takes no other child element.
 
@@ -223,7 +224,7 @@ Where and how the asset appears in the world. Ground assets have no placement.
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
 | biome | element list | - | - | - | - | One `<biome>` per biome. |
-| groups | element | - | - | - | no | `<group>` children: names this asset belongs to. An empty group is skipped. |
+| groups | element | - | - | - | no | `<group>` children: names this asset belongs to. An empty group is skipped. A garment's [`materialGroup`](garments.md#what-it-is-made-of) is one of these: what it can be made of is every item in the group with a `<color>` in its `<item>`. Whatever else is in the group shares it for placement alone; an item with no `<color>` there is a warning, and a group no item of which has one is an error on the garment. |
 | relationships | element | - | - | - | no | `<affinity>`, `<avoids>`, and `<requires>` children. |
 | scale | element | - | - | - | no | Attributes min and max. |
 | samplePitch | number | metres | - | 1, 2, 4 | no | Spacing of the placement sample grid. Any other text drops the element. |
@@ -446,7 +447,7 @@ for number, part in ipairs(sleeper.parts) do
 end
 ```
 
-`facing`, `on`, `hands`, and `<cover>` are read for a [figure](figures.md); a cutout creature takes the clip and the point only. `x` and `y` move where the creature is drawn, not where it walks to, so they suit a pose that leaves the ground (lying in a bed). To choose where a standing creature works, shape the use area: it stands at the point of the area nearest where it came from, 0.3 m in from the area's edge, so an area 0.7 m wide holds it within 0.05 m of the area's middle. The three use poses the game ships:
+`facing`, `on`, `hands`, and `<cover>` are read for a [figure](figures.md); a cutout creature takes the clip and the point only. `x` and `y` move where the creature is drawn, not where it walks to, so they suit a pose that leaves the ground (lying in a bed). To choose where a standing creature works, shape the use area: it stands at the point of the area nearest where it came from, 0.3 m in from the area's edge, so an area 0.7 m wide holds it within 0.05 m of the area's middle. Use poses the game ships:
 
 ```xml
 <!-- Straw Bed: lying on the mattress, head 0.18 m in from the head end, which is the bed's -x end, under a
@@ -461,6 +462,9 @@ end
 <!-- Workbench: standing where he walked to, facing it, hands on the worktop. Its use area is one colonist wide
      at the middle of its front, so that is where he stands. -->
 <usePose motion="workAtSurface" facing="180" hands="worktop"/>
+
+<!-- Loom: as at the Workbench, hands on the woven cloth. -->
+<usePose motion="workAtSurface" facing="180" hands="cloth"/>
 
 <!-- Wooden Chair: seated on the seat, hips over its middle, facing the chair's front. -->
 <usePose motion="sit" x="0" y="0.06" facing="0" on="seat"/>
@@ -521,7 +525,7 @@ The loader logs these. A message is quoted as in the code, with `%s` for text, `
 | `Missing <AssetDefinitions> root element in %s` | The file's root element has another name. Logged as an error; the file is skipped. |
 | `Skipping asset definition with empty defName` | An AssetDef has no defName. |
 | `Skipping biome placement with empty name` | A `<biome>` has no name attribute. |
-| `Unknown item category '%s' in %s` | category is not one of the four values. |
+| `Unknown item category '%s' in %s` | category is not one of the five values. |
 | `AssetDef '%s' has <harvestable> without valid 'yield' attribute; skipping capability` | harvestable has no yield. |
 | `AssetDef '%s' harvestable: amountMax (%u) < amountMin (%u); swapping values` | amountMax is below amountMin. |
 | `AssetDef '%s' harvestable: totalResourceMax (%u) < totalResourceMin (%u); swapping` | totalResourceMax is below totalResourceMin. |
@@ -530,8 +534,11 @@ The loader logs these. A message is quoted as in the code, with `%s` for text, `
 | `AssetDef '%s' <storage> has more than one <acceptedCategories>` | storage has two or more acceptedCategories elements. Logged as an error and listed in the validation report. |
 | `AssetDef '%s' <acceptedCategories> has an unknown element <%s>` | acceptedCategories has a child other than category; element names are case sensitive. Logged as an error and listed in the validation report. |
 | `AssetDef '%s' <acceptedCategories> lists no <category>; a <storage> without the element holds every category` | acceptedCategories is there with no category in it. Logged as an error and listed in the validation report. |
-| `AssetDef '%s' <storage> accepts an unknown category '%s' (RawMaterial, Food, Tool, Furniture)` | A storage `<category>` is not one of the four values, which the message ends with. Logged as an error and listed in the validation report. |
+| `AssetDef '%s' <storage> accepts an unknown category '%s' (RawMaterial, Food, Tool, Furniture, Clothing)` | A storage `<category>` is not one of the five values, which the message ends with. Logged as an error and listed in the validation report. |
 | `AssetDef '%s' <%s> quality must be a number from 0 to 100, got "%s"; the capability is dropped` | An edible, drinkable, or sleepable quality, or a sittable comfort, is not a number, or is outside 0 to 100. Logged as an error and listed in the validation report; that capability is not loaded. |
+| `AssetDef '%s' <item> <color> must be #RRGGBB, got "%s", in %s` | An item's color is written any other way. Logged as an error and listed in the validation report, naming the file; the item then has no color. |
+| `AssetDef '%s' <item> <color> needs a 'name', what the colour is called, in %s` | The `name` is missing or blank. Logged and listed the same way, and the item has no color. |
+| `AssetDef '%s' its script is given the <item>'s <color>, so <params> has no <color>, in %s` | The color is written twice. Logged and listed the same way. |
 | `AssetDef '%s' <collision><rect> is degenerate (max <= min); ignoring` | The rect has no area. |
 | `AssetDef '%s' <collision><polygon> has fewer than 3 points (%zu); ignoring` | The polygon has under 3 points. |
 | `AssetDef '%s' has <collision> with no valid <rect> or <polygon>; ignoring` | Neither child is present. |
@@ -601,5 +608,7 @@ The asset validator adds these checks, and reports the tree messages above as er
 | `speedModifier must be positive (1.0 = no change)` | speedModifier is zero, negative, infinite, or not a number. |
 | `Unknown rotate; the loader treats it as free` | A warning for an unknown rotate. |
 | `Ground defs are never placed in the world; remove the <biome> rules` | A ground def has biome rules. |
+| `A tool stacks to 1, so that each has its own owner` | An asset of category Tool, or one with a `<toolType>`, has an `<item>` whose `<stackSize>` is over 1. |
+| `Furniture is never an item that stacks to 1; leave out its <item>` | An asset of category Furniture has an `<item>` whose stackSize is 1 or left out. |
 | `Unknown assetType; the loader treats it as Procedural` | A warning. |
 | `Unknown role; the loader treats it as WorldObject` | A warning. |

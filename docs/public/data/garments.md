@@ -2,7 +2,7 @@
 
 ## Summary
 
-A garment is one thing a [figure](figures.md) wears: a shirt, trousers, a coat, a helmet, a pack. Most of a garment is pieces. A piece names a bone and covers it from one fraction along the bone to another, standing off the body by a distance in metres. Because a piece sits on the bone and is offset from the body's own cross-sections, it fits any body without being redrawn.
+A garment is one thing a [figure](figures.md) wears: a shirt, trousers, a coat, a helmet, a pack. It says which places on the body it covers and which layer it is worn on, which decide what it can be worn with and what it is drawn over. Most of a garment is pieces. A piece names a bone and covers it from one fraction along the bone to another, standing off the body by a distance in metres. Because a piece sits on the bone and is offset from the body's own cross-sections, it fits any body without being redrawn. A garment can also be [drawn](#drawings): flat SVG files, one for the front and one for the back of each part of the body it covers, which the game wraps round whoever wears it. The game's own garments are made of pieces.
 
 A garment is an [asset definition](asset-definitions.md) with `<assetType>garment</assetType>`. A figure wears garments through the outfits on its own def.
 
@@ -10,29 +10,223 @@ Lengths are metres and colours are `#RRGGBB`. A garment is loaded whole or not a
 
 ## Where the files live
 
-`assets/world/garments/<DefName>/<DefName>.xml`, one folder a garment: `assets/world/garments/Shirt/Shirt.xml`. The game ships Underclothes, Shirt, Trousers, Shoes, Boots, LongCoat, PaddedJacket, Breastplate, Helmet, and Backpack.
+`assets/world/garments/<DefName>/<DefName>.xml`, one folder a garment: `assets/world/garments/Shirt/Shirt.xml`. A garment's drawings go beside its XML file. The game ships Underclothes, Shirt, Trousers, Shoes, Boots, LongCoat, PaddedJacket, Breastplate, Helmet, and Backpack.
 
 ## Elements
 
 Children of `<AssetDef>`, beside `defName` and `label`.
+
+### category and item
+
+A garment is an item, one thing each, that a colonist can wear, carry in one hand or a pack, and keep in a container that takes clothing. So it needs these [asset definition](asset-definitions.md) elements as well, or it is a validation error and the garment is not loaded:
+
+- `<category>Clothing</category>`
+- `<item>`, with a `<stackSize>` of 1, which is also what one left out is
+
+A `<handsRequired>` is 1 or left out. Give the garment a `<mass>` in kilograms in its `<item>`, and `<capabilities><carryable quantity="1"/></capabilities>` so that colonists can pick it up; one without either is loaded, with a warning. What a colonist wears doesn't count toward what they carry.
 
 ### garment
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
 | fits | string | - | - | a figure def's name | yes | The figure the garment is cut for. Its pieces name that figure's bones. |
-| armor | bool | - | false | true, false | no | `true` takes the whole garment off its wearer while he is asleep, in a bed or on the ground, and puts it back when he gets up. He keeps it on to sit. |
+| kind | string | - | - | lower-case words, one space between two | yes | What sort of garment it is, in a word or two: `coat`, `shirt`, `gloves`. Any word will do. Two garments of one kind are written with the same word. |
+| places | string list | - | - | head, face, neck, body, hands, legs, feet, back, belt | yes | The places it covers, separated by spaces, each named once. The body is the trunk and both arms. |
+| materialGroup | string | - | - | an [item group](asset-definitions.md#placement) with a material in it | yes | What the garment is made of: any material of this group. See [What it is made of](#what-it-is-made-of). |
+| layer | string | - | - | Underwear, Clothes, Over, Armour | yes, unless its places are only back and belt | The layer it is worn on, innermost first. A garment worn on the back or the belt alone has none. An `Armour` garment is off its wearer while he is asleep, in a bed or on the ground, and back on when he gets up. He keeps it on to sit. |
 
-Children: `<color>` (one or more, the first named `main`), and at least one of `<piece>`, `<hang>`, `<cap>`, `<pack>`, `<shell>`, and `<cover>`. A `<garment>` on a def of another type is a load error.
+Children: `<color>` (one or more, the first `<color name="main"/>`), and at least one of `<piece>`, `<hang>`, `<cap>`, `<pack>`, `<shell>`, `<cover>`, and a [drawing](#drawings) in its folder, with a `<slot>` where the drawing needs one. A `<garment>` on a def of another type is a load error.
+
+#### What it is made of
+
+Each garment is made of one item, its material, and takes its main colour from it. A Shirt has `materialGroup="cloth"`, so one Shirt def is a Rust Linen shirt or a Reed Cloth one, and the game lists it as "Shirt, Rust Linen (Ada's)". The garment knows no cloth by name.
+
+A material is any item def in the group, with a `<color>` in its `<item>`. Anything else in the group, such as an ore boulder a mod puts in `metal`, is there for its placement. This file alone is a new cloth, which every cloth garment can be made of. Put it in a folder of its name, `assets/world/materials/TealSilk/TealSilk.xml`:
+
+```xml
+<AssetDefinitions>
+  <AssetDef>
+    <defName>TealSilk</defName>
+    <label>Teal Silk</label>
+    <assetType>procedural</assetType>
+    <generator>
+      <scriptPath>@shared/bolt.lua</scriptPath>
+    </generator>
+    <item>
+      <stackSize>10</stackSize>
+      <mass>0.3</mass>
+      <color name="Teal">#1F7F7A</color>
+    </item>
+    <placement>
+      <groups>
+        <group>cloth</group>
+      </groups>
+    </placement>
+  </AssetDef>
+</AssetDefinitions>
+```
+
+The script draws the item itself, a bolt in the item's `<color>`. To land settlers in the cloth, add it to the figure's [wardrobe](figures.md#wardrobe). The shipped groups:
+
+| Group | Materials | Garments |
+|---|---|---|
+| cloth | Reed Cloth, which colonists weave, and the cloth settlers bring: Rust, Ochre, Sand, and Cream Linen; Slate, Plum, and Brick Cotton; Moss, Charcoal, Brown, and Taupe Wool; Navy, Khaki, and Olive Twill; Blue Denim | Underclothes, Shirt, Trousers, LongCoat, PaddedJacket |
+| leather | Leather | Shoes, Boots |
+| metal | Steel | Breastplate, Helmet |
+| canvas | Canvas | Backpack |
+
+Nothing in the game makes any of these but Reed Cloth yet. They are in `assets/world/materials/`.
+
+Crafting a garment isn't supported yet. A recipe with one as its output loads with a warning in the log, and what it makes has no material, so it is drawn magenta.
+
+#### What can be worn together
+
+Two garments clash when they cover the same place on the same layer, and that is the whole rule. A shirt (`body`, `Clothes`) goes under a jacket (`body`, `Over`), and the jacket under a breastplate (`body legs`, `Armour`). Two coats clash. The back and the belt have no layers: each holds one thing, whatever its layer.
+
+| Layer | Holds |
+|---|---|
+| Underwear | Underclothes, socks |
+| Clothes | Shirts, trousers, dresses, shoes, boots, caps |
+| Over | Coats, jackets, gloves, scarves, wool hats |
+| Armour | Breastplates, helmets |
+
+Putting a garment on takes off every garment it clashes with. An outfit whose garments clash is a load error.
+
+A place is what the garment says, not what its pieces reach. Trousers have a waistband on the torso and cover only the legs; boots reach up the shin and cover only the feet, or they would clash with trousers.
+
+The shipped garments:
+
+| Garment | Kind | Places | Layer |
+|---|---|---|---|
+| Underclothes | underclothes | body, legs | Underwear |
+| Shirt | shirt | body | Clothes |
+| Trousers | trousers | legs | Clothes |
+| Shoes | shoes | feet | Clothes |
+| Boots | boots | feet | Clothes |
+| LongCoat | coat | body, legs | Over |
+| PaddedJacket | jacket | body | Over |
+| Breastplate | breastplate | body, legs | Armour |
+| Helmet | helmet | head | Armour |
+| Backpack | pack | back | none |
+
+#### What is drawn over what
+
+Along one bone only the outermost piece shows, and where no piece covers a bone the skin does. Drawn cloth is painted over the pieces, and what a drawing leaves open shows what is under it.
+
+- A garment on an outer layer is over one on an inner layer. What is worn on the back or the belt alone is over them all, the pack last.
+- On one layer, the garment on the legs is over the one on the body, so a shirt is always tucked in. After the legs come the feet, hands, neck, face, and head, each over the ones before it, so boots are over trousers. A garment that covers several of these counts as the first of them.
+- Within one garment, a piece's `over` decides.
+- A piece or a drawing that overlaps one under it is pushed out until it clears it by 0.005 m, whatever its own `standOff` or `loose` says, so each only has to be right for the garment worn alone.
+- A hang, a cap, a pack, and a shell are each sized from what is worn under them.
 
 ### color
 
-A named colour of the garment, which its pieces and decals use and an outfit may override.
+A named colour of the garment, which its pieces, decals, and drawings use. The first is `<color name="main"/>`, with nothing else: it is the colour of the garment's material. Every other one has a `shade` of main or a fixed `value`, one of the two.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
 | name | string | - | - | unique in the garment | yes | The colour's name. The first is `main`. |
-| value | colour | - | - | `#RRGGBB` | yes | The colour. |
+| value | colour | - | - | `#RRGGBB` | no | A colour that is the same whatever the garment is made of, such as a leather belt's. |
+| shade | number | - | - | above 0, at most 2 | no | Main's colour times this: under 1 darker, over 1 lighter. |
+
+### Drawings
+
+A drawing is an SVG file named for its slot, the part of the body it covers, and for its side. The name, in lower case, is all that connects it to the garment. Every `.svg` file in the garment's folder has to be one of these, and none is read from a folder inside it.
+
+| Slot | Files | viewBox | Marks along it (y) |
+|---|---|---|---|
+| body | `body-front.svg`, `body-back.svg` | 0 0 200 260 | 0 neck base, 50 shoulders, 105 chest, 165 waist, 235 hips, 260 crotch |
+| left-arm, right-arm | `left-arm-front.svg`, `left-arm-back.svg`, and so on | 0 0 100 240 | 30 shoulder joint, 140 elbow, 240 wrist |
+| left-hand, right-hand | `left-hand-front.svg`, `left-hand-back.svg`, and so on | 0 0 100 140 | 0 wrist, 100 to 140 the fingertips; the front is the thumb edge |
+| left-leg, right-leg | `left-leg-front.svg`, `left-leg-back.svg`, and so on | 0 0 100 330 | 30 hip joint, 180 knee, 330 ankle |
+| left-foot, right-foot | `left-foot-top.svg`, `left-foot-sole.svg`, and so on | 0 0 100 180 | 0 heel, 40 ankle, 140 to 180 the toe |
+| legs | `legs-front.svg`, `legs-back.svg` | 0 0 200 300 | 0 hips, 150 knee, 300 ankle |
+| head | `head-front.svg`, `head-back.svg` | 0 0 200 200 | the head seen straight on, its seam a circle of 100 round the middle |
+
+Trousers go on three slots: `left-leg`, `right-leg`, and `body` for the seat and the waistband. `legs` is one cloth that hangs round both legs, as a skirt or a coat's tail does. Its lowest drawn point is the hem, at the same place on a short leg as on a long one, and where it is open or shorter on one side its inside shows, darker, behind the legs. A garment that draws `legs` needs `body` cloth down to 260 above it, on each side that has a skirt, or what is worn under it shows over it at the waist. Tails hang behind only, so they are `legs-back.svg` alone and a `<slot>` with `sides="back"`.
+
+The bottom of `body` lies over the top of `legs`: 235 on `body` is 0 on `legs`, and 260 is about 45. An open coat's front edges therefore meet when they have the same x at those two places. Draw the edge straight down from 235 on `body` and from 0 to 45 on `legs`, at one x, and let it slant or curve below that.
+
+A helmet, a cap, or a headband goes on `head`, and one drawing fits every head. A point's distance from the middle is its angle from straight ahead (or straight behind), 100 to the quarter turn, so the crown is at the top edge and an ear at each side. On the line down the middle the brow is at 72, the eyes at 98, the mouth at 127, and the chin at 171, and on the back the nape is at about 133; the ears are at (0, 104) and (200, 104). What is outside that circle isn't drawn.
+
+- The cloth is painted over the hair and the face. Leave the face open in the front drawing unless it is a mask; a nose guard is a strip in the opening.
+- Hair that stands off the head goes when the place it grows from is covered: a bun at (100, 31) and a bob at (100, 133) on the back, a full beard's bulk at (100, 142) on the front. An ear goes when the front and the back both cover it. Long hair still comes out below.
+- An edge that is level round the head is a curve on the drawing. Above y 100 it is higher on the page at the sides than in the middle, and below y 100 lower. A straight line across bends at the seam.
+- A stroke along the edge of an opening is painted over the edge's outline, and one wider than about 3.5 units hides it.
+- A cap on the Clothes layer goes under a helmet on Armour and shows only in the helmet's opening. A garment on Armour is off while its wearer sleeps.
+- A wide brim can't be drawn: the cloth lies on the head, up to 0.3 m off it all round, and a brim stands out flat. The game has no brims yet.
+
+Until the game's own garments are drawn too, a drawn garment is painted over every one made of pieces, whatever their layers are: a drawn cap under today's Helmet comes out on top of it.
+
+A side is drawn as somebody facing it sees it, so on a front the wearer's left is at the right edge. The left and right edges are the seams where front and back meet. A line that crosses a seam at the same height on both runs on round the body, and one straight across an arm goes round it as a ring. The first 30 units of an arm or a leg climb the ball of the joint, and its whole top edge is one point there, the middle of the ball. A strip left empty at the top shows as a plain disc on the shoulder, and stripes across it become rings round that point.
+
+- `data-color="trim"` on an element or a group gives it one of the garment's colours, the nearest one winning. It replaces the fill, or the stroke of a shape with no fill. A shape without one keeps the colour it is drawn in.
+- `data-lod="48"` is the density it is first drawn at, as `lod` is on a piece.
+- Colours are flat and opaque: no gradient and nothing part transparent. Write them as `#RRGGBB`, `#RGB`, or `rgb(r, g, b)`; of the names only black, white, gray, grey, red, green, blue, yellow, cyan, and magenta are read.
+- A drawing is paths and basic shapes, in groups. Text, images, `<use>`, `<style>`, clip paths, masks, filters, dashes, and `fill-rule="evenodd"` are errors.
+- A drawing stays within 10 units of its viewBox, comes to 4,000 points at most, and has no stroke wider than 40 units. What is past the viewBox isn't drawn. Wrapped on the body it is cut into pieces, whose corners come to 1,400 at most, and the outlined edge of a big shape counts four times, so a ragged edge uses that up soonest; small shapes that only show close up take a `data-lod`.
+- Somebody in many garments all drawn nearly that fine can be too much to draw at the closest zoom: over 65,535 vertices. They are then drawn with the detail of a zoom further out, and the log says so once. Three layers and a hat, all that fine, are about the most that fit.
+- A shape over 12% of the viewBox (5% on `head`) is cloth and gets an outline. A smaller one is a mark on it and gets none.
+
+### slot
+
+What a drawing can't say about its slot. A slot with files and no `<slot>` has the defaults.
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| name | string | - | - | a slot from the table above | yes | The slot. |
+| loose | one or two numbers | metres | 0.012 | each 0 to 0.3 | no | How far the cloth stands off the body, at the slot's start and its end. The start is the neck, shoulder, wrist (of a hand), hip, or heel. `head` takes one. |
+| mirror | string | - | - | the other arm, hand, leg, or foot | no | This side is that one mirrored, its looseness too unless `loose` is given. |
+| back | string | - | - | plain | no | For a slot with a front drawing and no back one: the back is the front's outline in the main colour, with no marks. An opening in the front is in it too, so an open coat needs a back drawing. |
+| sides | string | - | - | front, back | no | Only this side is meant to have a drawing, which turns the warning about the other off. |
+| bare | bool | - | false | true, false | no | This arm, hand, leg, or foot is meant to have no drawing, which turns the warning about it off. |
+
+A jacket's folder holds `Jacket.xml`, `body-front.svg`, `body-back.svg`, `left-arm-front.svg`, and `left-arm-back.svg`:
+
+```xml
+<garment fits="Human" kind="jacket" places="body" layer="Over" materialGroup="cloth">
+  <color name="main"/>
+  <color name="lapel" shade="0.5"/>
+  <slot name="body" loose="0.028"/>
+  <slot name="left-arm" loose="0.024 0.030"/>
+  <slot name="right-arm" mirror="left-arm"/>
+</garment>
+```
+
+Its `left-arm-front.svg`, a sleeve that stops short of the wrist, with a cuff:
+
+```xml
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 240">
+  <path data-color="main" d="M0,0 H100 V226 H0 Z"/>
+  <path data-color="lapel" d="M0,212 H100 V226 H0 Z"/>
+</svg>
+```
+
+A skirt's folder holds `Skirt.xml` and four drawings, with a waistband on `body`. Its hem is just above the knee, at 145:
+
+```xml
+<garment fits="Human" kind="skirt" places="legs" layer="Clothes" materialGroup="cloth">
+  <color name="main"/>
+  <slot name="body" loose="0.014"/>
+  <slot name="legs" loose="0.014 0.05"/>
+</garment>
+```
+
+`legs` starts as loose as `body` ends, here 0.014, and its second number is how far the hem stands out. The two `body` drawings and the two `legs` ones:
+
+```xml
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 260">
+  <path data-color="main" d="M0,165 H200 V260 H0 Z"/>
+</svg>
+```
+
+```xml
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 300">
+  <path data-color="main" d="M0,0 H200 V145 H0 Z"/>
+</svg>
+```
+
+The asset manager's front view of somebody sitting shows the inside of a skirt between the knees. The game looks down and never draws that, so there is nothing to fix.
 
 ### piece
 
@@ -194,12 +388,12 @@ A garment has no simpler version for far zooms. Tag the pieces and decals that s
 
 ### Outfits
 
-An outfit is on the figure's def, not the garment's: an ordered list of garments, innermost first.
+An outfit is on the figure's def, not the garment's: a list of garments that don't clash, in any order. Their layers and places decide [what is drawn over what](#what-is-drawn-over-what), not the order they are written in.
 
 ```xml
 <outfit name="Settler">
   <wear garment="Shirt"/>
-  <wear garment="Trousers"><color name="main" value="#4A443C"/></wear>
+  <wear garment="Trousers" material="CharcoalWool"/>
   <wear garment="Shoes"/>
 </outfit>
 ```
@@ -209,17 +403,11 @@ An outfit is on the figure's def, not the garment's: an ordered list of garments
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
 | garment | string | - | - | a garment def that fits this figure | yes | The garment worn. |
+| material | string | - | from the [wardrobe](figures.md#wardrobe) | a material of the garment's `materialGroup` | no | What it is made of in this outfit. |
 
-Children: any number of `<color name value>`, each replacing one of the garment's named colours for this outfit. The name must be one the garment has.
+An outfit names a garment once, and its garments have one `<pack>` between them at most: two would be the same size and neither would be outside the other. Any number may hang from the hips, each held clear of those under it. The errors an outfit can have are listed with the [figure's](figures.md#validation-errors).
 
-#### What the order means
-
-- Along one bone only the outermost layer shows. A later garment in the outfit is outside an earlier one wherever they overlap on a bone; within one garment, `over` decides. Where no piece covers a bone, the skin shows.
-- A layer that overlaps an earlier one is pushed out until it clears it by 0.005 m, whatever its own `standOff` says. So pieces fit in any order on any body, and `standOff` only has to be right for the garment worn alone.
-- The Settler outfit lists the shirt before the trousers, so the trousers' waist is outside the shirt's hem: the shirt is tucked in.
-- A hang, a cap, a pack, and a shell are each sized from what is worn under them, so each fits wherever in the order its garment is. An outfit names a garment once, and its garments have one `<hang>` and one `<pack>` between them at most: two would be the same size and neither would be outside the other.
-
-Which outfit a new figure starts in, and in what colours, is the figure def's [wardrobe](figures.md#wardrobe).
+Which outfit a new figure starts in, and what its garments are made of, is the figure def's [wardrobe](figures.md#wardrobe).
 
 ## Examples
 
@@ -231,8 +419,16 @@ Which outfit a new figure starts in, and in what colours, is the figure def's [w
     <defName>Trousers</defName>
     <label>Trousers</label>
     <assetType>garment</assetType>
-    <garment fits="Human">
-      <color name="main" value="#465068"/>
+    <category>Clothing</category>
+    <item>
+      <stackSize>1</stackSize>
+      <mass>0.6</mass>
+    </item>
+    <capabilities>
+      <carryable quantity="1"/>
+    </capabilities>
+    <garment fits="Human" kind="trousers" places="legs" layer="Clothes" materialGroup="cloth">
+      <color name="main"/>
       <color name="trim" value="#2B2119"/>
       <piece bone="torso" from="0" to="0.44" standOff="0.01"/>
       <piece bone="thigh" from="0" to="1" standOff="0.012"/>
@@ -245,19 +441,56 @@ Which outfit a new figure starts in, and in what colours, is the figure def's [w
 </AssetDefinitions>
 ```
 
-The last piece is the belt: a narrow band in the trim colour, over the waistband, worn from 24 pixels a metre up. Its patch is the brass buckle, 7 degrees either side of the front, drawn from 48.
+The trim is a fixed brown, so the belt is leather whatever the cloth. The last piece is that belt: a narrow band in the trim colour, over the waistband, worn from 24 pixels a metre up. Its patch is the brass buckle, 7 degrees either side of the front, drawn from 48.
 
 ## Validation errors
 
-These go into the validation report, which the asset manager shows, as errors against the def. The garment is not loaded.
+These go into the validation report, which the asset manager shows, as errors against the def, with the file it is in. The garment is not loaded. The last six are warnings, and the garment is loaded. An error in any def stops the game at the loading screen, which shows its message.
 
 | Message | Cause |
 |---|---|
 | `a garment def (<assetType>garment</assetType>) has a <garment>` | A garment def with no `<garment>`. |
+| `a garment is an item of the category Clothing that stacks to 1 and is held in one hand: %s` | What is wrong follows the colon: no `<item>`, a `<stackSize>` other than 1, no `<category>` or another one, or a `<handsRequired>` other than 1. |
 | `<garment> is for a garment def (<assetType>garment</assetType>)` | `<garment>` on a def of another type. |
 | `%s has an unknown attribute '%s'`, `%s has an unknown element <%s>` | An attribute or element this page does not list. |
-| `<garment> has colours, the first named main` | No `<color>`, or the first has another name. |
-| `<garment> has at least one <piece>, <hang>, <cap>, <pack>, <shell>, or <cover>` | A garment with nothing to wear. |
+| `<garment> needs a '%s'` | No `fits`, `kind`, `places`, or `materialGroup`, or no `layer` on a garment that needs one. |
+| `<garment>: 'kind' is lower-case words, one space between two ('%s')` | A capital letter, or a space too many, in the kind. Only the letters a to z and hyphens make a word. |
+| `<garment>: 'places' has '%s', which is none of head, face, neck, body, hands, legs, feet, back, belt` | A place that does not exist. |
+| `<garment>: 'places' has '%s' twice` | A place named twice. |
+| `<garment>: 'layer' is one of Underwear, Clothes, Over, Armour (%s)` | Another layer. |
+| `<garment>: the back and the belt have no layers, so a garment worn only there has no 'layer' (%s)` | A layer on a pack or a tool belt. |
+| `<garment> has colours, the first <color name="main"/>` | No `<color>`. |
+| `<color name="%s">: the first of a garment's colours is main` | Another colour is written first. |
+| `<color name="main"> is the colour of what the garment is made of, so it has no 'value' and no 'shade'` | A `value` or a `shade` on main. |
+| `%s has text in it (%s), which colours nothing` | A colour written between the tags, `<color name="trim">#445566</color>`, instead of as its `value`. |
+| `<garment> has at least one <piece>, <hang>, <cap>, <pack>, <shell>, or <cover>, or a drawing on a slot` | A garment with nothing to wear. |
+| `<color name="%s"> has a 'shade' of main or a 'value' of its own, one of the two` | Both are written, or neither. |
+| `<color name="%s">: 'shade' is above 0 and at most 2` | Another shade. |
+| `%s is no slot's drawing: one is named for its slot and side, as body-front.svg is` | An SVG file in the folder with another name. |
+| `%s isn't read: a drawing's name is in lower case, %s` | `Body-Front.SVG`. |
+| `%s isn't read: a garment's drawings go beside its XML file, not in a folder of their own` | An SVG file in a folder inside the garment's. |
+| `%s: the viewBox is '%s', and %s's is '%s'` | A drawing of another size than its slot's. |
+| `%s: draws nothing: draw the cloth in it, or delete the file` | A drawing with no shape in it, or none with a fill or a stroke. |
+| `%s: has curves that flatten into %d points, more than 4000` | Too many curves, or curves too long, to read. |
+| `%s: draws only outside its template, 0 0 %d %d, where there is no body: move it inside, or delete the file` | Every shape is in the 10 units past the viewBox. |
+| `%s: draws only outside its template, the circle of radius 100 about 100 100, where there is no head: move it inside, or delete the file` | Every shape of a `head` drawing is in its corners. |
+| `%s:%d: <%s> is not drawn by loadSVG: %s` | Text, an image, `<use>`, `<style>`, or another element a drawing can't have. |
+| `%s:%d: <%s> has a %s, which loadSVG doesn't draw` | A clip path, a mask, a filter, a marker, or dashes. |
+| `%s: <%s> on line %d: fill-rule evenodd, which is filled as nonzero; draw it with nonzero paths` | A shape whose holes would be filled in. |
+| `%s: <%s> on line %d: the %s '%s' can't be read; write it as #RRGGBB` | A colour name or form that isn't in the list above. |
+| `%s: at %g pixels a metre its pieces and edges come to %d corners, and a drawing's have at most 1400: draw it with fewer shapes and plainer edges, or give its small ones a data-lod` | Too much detail to draw on everybody who wears it. The slot is left bare. |
+| `%s: <%s> on line %d: the garment has no colour '%s'; it has %s` | A `data-color` that is none of the garment's colours. |
+| `%s: <%s> on line %d: a gradient; a garment's paint is flat`, `%s: <%s> on line %d: a paint that isn't opaque` | A paint a garment can't have. |
+| `%s: %s` | Anything else wrong in the file: bad XML, a `data-lod` that isn't a number, a shape far outside the viewBox, too many points, too wide a stroke. |
+| `<slot name="%s">: there is no slot '%s'`, `<slot name="%s"> is written twice` | A name that isn't in the table, or is there twice. |
+| `<slot name="%s"> has no drawing, no 'mirror', and is not 'bare'` | A `<slot>` with nothing on it. |
+| `<slot name="%s">: 'loose' is one number, or two for its start and end, from 0 to 0.3 (%s)` | Another count, or a number out of range. |
+| `<slot name="%s">: 'mirror' is the other side's slot (%s)` | A mirror of something else than the other arm, hand, leg, or foot. |
+| `<slot name="%s"> mirrors %s, which has no drawing`, `<slot name="%s"> mirrors %s and has a drawing of its own` | A mirror of nothing, or beside a drawing. |
+| `<slot name="%s">: 'back' is plain (%s)`, `<slot name="%s">: a plain back is for a slot with a front drawing and no back one` | Another word, or a plain back where there is one already. |
+| `<slot name="%s">: 'sides' is front or back (%s)`, `<slot name="%s">: 'sides' says only its %s is drawn, and that is not what its files hold` | Another word, or one the files contradict. |
+| `<slot name="%s">: only an arm, a hand, a leg, or a foot is 'bare'`, `<slot name="%s"> is 'bare' and drawn` | `bare` where it can't be meant. |
+| `<slot name="legs"> starts at %g and <slot name="body"> ends at %g: they meet at the waist, so the two are the same` | Two loosenesses that would leave a step at the waist. |
 | `<hang> has a hem above 0 and no more than 2, a standOff of 0 or more, and a flare of 1 or more` | One of the three is out of range. |
 | `<cap bone="%s">: 'radii' are above 0` | A radius of 0 or less. |
 | `<pack bone="%s">: 'halfWidth' and 'halfDepth' are above 0` | A pack with no size. |
@@ -283,3 +516,18 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `%s: 'width' is above 0` | A line or ring with no width. |
 | `it fits '%s', which is no figure def` | `fits` names nothing, or a def that is not a figure. |
 | `<piece bone="%s">: %s's skeleton has no such bone` | A piece names a bone the figure lacks. |
+| `it is drawn on slots, which are laid on 6 keys of the %s, and %s's has %d` | A drawn garment for a figure whose torso part has another number of keys. |
+| `there is a %s and no %s; <slot name="%s"> says sides="%s" when that is meant` | A front without a back, or a back without a front. |
+| `%s is drawn and %s isn't; <slot name="%s"> says mirror="%s", or bare="true" when that is meant` | One arm, hand, leg, or foot without the other. |
+| `%s has cloth at its top, and %s has none at its bottom: what is worn under it at the waist shows over it` | One side of a skirt or a coat bottom with no cloth over the hips on that side. |
+| `%s starts at y %g: start it at 0, or there is a gap at the waist, or body's cloth hides its top` | A side of `legs` that doesn't begin at the hips. |
+| `a garment has a <mass> in its <item>; with none it is 1 kg` | An `<item>` with no `<mass>`. |
+| `a garment has a <carryable> in its <capabilities>; with none nobody picks it up` | No `<carryable>`. |
+
+What garments are made of is checked once every def is loaded:
+
+| Message | Cause |
+|---|---|
+| `its 'materialGroup' is %s, and nothing in that group is a material: an <item> with a <color name="...">` | An unknown group, or one that no garment can be made of. |
+| `it is in the group %s, which %s is made of, but its <item> has no <color name="...">, so no garment is made of it` | An item in the group with no colour. A warning on the item, since it may be there for its placement alone. |
+| `its colour is named %s, and so is %s's, so an outfit that asks for %s takes either` | Two materials of one group with the same colour name. A warning. |

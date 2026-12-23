@@ -77,7 +77,7 @@ All values live in the external construction config (see Config surface), so tun
 | Minimum area | No micro-foundations | 4 m² |
 | Clearance to other foundations | Either snapped exactly edge-to-edge (zero gap) or at least pathing clearance apart. Never a sliver between buildings | 1.0 m |
 | Holes | Donut foundations not supported | — |
-| Terrain | Buildable ground only (no water, and that includes a stream narrow enough for colonists to wade across: nothing is built in a stream, so walls, stations, and storage refuse it too). Trees, rocks, and loose items don't block placement; they generate clear tasks | — |
+| Terrain | Buildable ground only (no water, and that includes a stream narrow enough for colonists to wade across: nothing is built in a stream, so walls, stations, and storage refuse it too). Trees, rocks, and loose items don't block placement; they generate clear tasks. Nothing is built within 50 km of either pole, furniture included; the tools say "the ground is unbuildable". Two bases begun far apart may still be joined when they meet, though one can be a hair out of square with the other | — |
 
 Concave shapes are fine. L-shapes, U-shapes, long halls: all valid as long as the constraints hold.
 

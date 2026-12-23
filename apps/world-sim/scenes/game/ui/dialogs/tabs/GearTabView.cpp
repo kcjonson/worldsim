@@ -48,17 +48,47 @@ namespace world_sim {
 			return color;
 		}
 
-		// A text that cuts off at its own box, so a long name never runs under its neighbours.
-		sitka::Ref<sitka::Text> clippedText(sitka::Component& row, const sitka::Style& style) {
-			sitka::Ref<sitka::Component> clip = row.addChild<sitka::Component>({
-				.minSize = {0.0F, sitka::kAuto},
-				.layout = {.flexGrow = 1.0F},
-				.overflow = sitka::Overflow::Clip,
-			});
-			return clip.addChild<sitka::Text>({.style = style});
+	} // namespace
+
+	// An item's name on one line. What it is cuts off where the room ends, so a long name
+	// never runs under its neighbours, and whose it is stays whole after it.
+	class GearNameLine : public sitka::Component {
+	  public:
+		struct Args {
+			UI_COMMON_ARGS
+			sitka::Style textStyle;
+		};
+
+		explicit GearNameLine(const Args& args)
+			: textStyle(args.textStyle) {}
+
+		[[nodiscard]] const char* typeName() const override { return "GearNameLine"; }
+
+		void setName(const ItemName& name) {
+			kind.get()->setText(name.kind);
+			owner.get()->setText(name.owner);
+			owner.get()->setVisible(!name.owner.empty());
 		}
 
-	} // namespace
+	  protected:
+		void onMount() override {
+			setMinSize({0.0F, sitka::kAuto});
+			setOverflow(sitka::Overflow::Clip);
+			sitka::Layout line = getLayout();
+			line.display = sitka::Display::Flex;
+			line.gap = getContext()->getTheme().get(tokens::spacing::space1);
+			setLayout(line);
+			sitka::Ref<sitka::Component> clip =
+				addChild<sitka::Component>({.minSize = {0.0F, sitka::kAuto}, .overflow = sitka::Overflow::Clip});
+			kind = clip.addChild<sitka::Text>({.style = textStyle});
+			owner = addChild<sitka::Text>({.visible = false, .layout = {.flexShrink = 0.0F}, .style = textStyle});
+		}
+
+	  private:
+		sitka::Style			textStyle;
+		sitka::Ref<sitka::Text> kind;
+		sitka::Ref<sitka::Text> owner;
+	};
 
 	// A paperdoll slot: a mono kicker over the item's name, or "+ Empty". A filled slot takes an
 	// accent border, and a two-hand item a "2H" chip.
@@ -74,9 +104,9 @@ namespace world_sim {
 
 		[[nodiscard]] const char* typeName() const override { return "GearSlotBox"; }
 
-		void setItem(const std::string& itemName, const std::string& chipText) {
+		void setItem(const ItemName& item, const std::string& chipText) {
 			filled = true;
-			name.get()->setText(itemName);
+			name.get()->setName(item);
 			chipLabel.get()->setText(chipText);
 			chip.get()->setVisible(!chipText.empty());
 			show();
@@ -105,8 +135,9 @@ namespace world_sim {
 			empty = row.addChild<sitka::Text>(
 				{.style = world_sim::text(theme, {.size = tokens::fontSize::fsXs, .color = tokens::color::textFaint}), .text = "+ Empty"}
 			);
-			name = clippedText(*row.get(), world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::textBright}));
-			nameBox = name.get()->parent();
+			name = row.addChild<GearNameLine>(
+				{.layout = {.flexGrow = 1.0F}, .textStyle = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::textBright})}
+			);
 			chip = row.addChild<sitka::Rectangle>({
 				.layout = {.display = sitka::Display::Flex, .padding = {1.0F, theme.get(tokens::spacing::space1)}},
 				.style = {
@@ -138,7 +169,7 @@ namespace world_sim {
 				.borderRadius = theme.get(tokens::radius::rSm),
 			});
 			empty.get()->setVisible(!filled);
-			nameBox.get()->setVisible(filled);
+			name.get()->setVisible(filled);
 			if (!filled) {
 				chip.get()->setVisible(false);
 			}
@@ -147,8 +178,7 @@ namespace world_sim {
 		std::string			   label;
 		bool				   filled = false;
 		sitka::Ref<sitka::Text>	   empty;
-		sitka::Ref<sitka::Component> nameBox;
-		sitka::Ref<sitka::Text>	   name;
+		sitka::Ref<GearNameLine>	   name;
 		sitka::Ref<sitka::Rectangle> chip;
 		sitka::Ref<sitka::Text>	   chipLabel;
 	};
@@ -211,7 +241,7 @@ namespace world_sim {
 		[[nodiscard]] const char* typeName() const override { return "GearStackRow"; }
 
 		void setItem(const GearItem& item) {
-			name.get()->setText(item.name);
+			name.get()->setName(item.name);
 			quantity.get()->setText(item.quantity > 1 ? "x" + std::to_string(item.quantity) : std::string());
 			mass.get()->setText(kg1(item.totalKg) + " kg");
 		}
@@ -224,7 +254,9 @@ namespace world_sim {
 			row.display = sitka::Display::Flex;
 			row.alignItems = sitka::AlignItems::Center;
 			setLayout(row);
-			name = clippedText(*this, world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::text}));
+			name = addChild<GearNameLine>(
+				{.layout = {.flexGrow = 1.0F}, .textStyle = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::text})}
+			);
 			const sitka::Style right{.textAlign = cedar::HorizontalAlign::Right};
 			quantity = addChild<sitka::Text>({
 				.size = {kQtyColumn, sitka::kAuto},
@@ -245,7 +277,7 @@ namespace world_sim {
 		}
 
 	  private:
-		sitka::Ref<sitka::Text> name;
+		sitka::Ref<GearNameLine> name;
 		sitka::Ref<sitka::Text> quantity;
 		sitka::Ref<sitka::Text> mass;
 	};
@@ -378,8 +410,13 @@ namespace world_sim {
 			});
 		}
 
-		std::string itemLabel(const GearItem& item) {
-			return item.quantity > 1 ? item.name + " x" + std::to_string(item.quantity) : item.name;
+		// A slot has no column for the quantity, so it is part of the name.
+		ItemName slotName(const GearItem& item) {
+			ItemName name = item.name;
+			if (item.quantity > 1) {
+				name.kind += " x" + std::to_string(item.quantity);
+			}
+			return name;
 		}
 
 	} // namespace
@@ -412,8 +449,8 @@ namespace world_sim {
 		// Only a pack has a slot, on the back, so the rest of what is worn is a plain list.
 		worn.addChild<GearTextRow>({.left = "Worn", .leftStyle = headingStyle});
 		const sitka::Style wornStyle = world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = tokens::color::text});
-		for (sitka::Ref<GearTextRow>& row : wornRows) {
-			row = worn.addChild<GearTextRow>({.id = "gear_worn_row", .visible = false, .leftStyle = wornStyle});
+		for (sitka::Ref<GearNameLine>& row : wornRows) {
+			row = worn.addChild<GearNameLine>({.id = "gear_worn_row", .visible = false, .textStyle = wornStyle});
 		}
 		wornMoreRow = worn.addChild<GearTextRow>({.visible = false, .leftStyle = captionStyle});
 		wornEmptyRow = worn.addChild<GearTextRow>(
@@ -474,10 +511,10 @@ namespace world_sim {
 		figure.get()->show(gear.person);
 
 		for (size_t i = 0; i < kWornRowPool; ++i) {
-			GearTextRow& row = *wornRows[i].get();
+			GearNameLine& row = *wornRows[i].get();
 			row.setVisible(i < gear.worn.size());
 			if (i < gear.worn.size()) {
-				row.setLeft(gear.worn[i]);
+				row.setName(gear.worn[i]);
 			}
 		}
 		const bool moreWorn = gear.worn.size() > kWornRowPool;
@@ -498,11 +535,11 @@ namespace world_sim {
 		leftHandBox.get()->setVisible(!gear.bothHands);
 		rightHandBox.get()->setVisible(!gear.bothHands);
 		if (gear.bothHands && gear.leftHand.has_value()) {
-			bothHandsBox.get()->setItem(itemLabel(*gear.leftHand), "2H");
+			bothHandsBox.get()->setItem(slotName(*gear.leftHand), "2H");
 		} else {
 			const auto hand = [](GearSlotBox& box, const std::optional<GearItem>& item) {
 				if (item.has_value()) {
-					box.setItem(itemLabel(*item), "");
+					box.setItem(slotName(*item), "");
 				} else {
 					box.setEmpty();
 				}

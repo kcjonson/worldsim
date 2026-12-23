@@ -15,8 +15,10 @@
 
 #include "../ColonyMembership.h"
 #include "../GoalTaskRegistry.h"
+#include "../ItemCounts.test.h"
 #include "../MarkRegistry.h"
 #include "../ShippedConfig.test.h"
+#include "../UniqueItems.h"
 #include "../WorkPriorities.h"
 #include "../World.h"
 #include "../WorldSource.h"
@@ -106,7 +108,7 @@ namespace ecs::test {
 				definition.label = name;
 				definition.category = category;
 				definition.itemProperties = assets::ItemProperties{};
-				definition.itemProperties->stackSize = 100;
+				definition.itemProperties->stackSize = category == assets::ItemCategory::Tool ? 1 : 100;
 				definition.toolType = tool;
 				definition.capabilities.carryable = assets::CarryableCapability{};
 				definitions.registerTestDefinition(std::move(definition));
@@ -174,7 +176,7 @@ namespace ecs::test {
 				const EntityID entity = container({std::move(rule)});
 				setPosition(world, entity, fromLanding(0.0F, 14.0F));
 				world.addComponent<Appearance>(entity, Appearance{"Box"});
-				world.getComponent<Inventory>(entity)->addItem("Wood", quantity);
+				addItem(*world.getComponent<Inventory>(entity), "Wood", quantity);
 				knows(who, "Box", {0.0F, 14.0F});
 				return entity;
 			}
@@ -627,7 +629,7 @@ namespace ecs::test {
 			raiseGoals();
 			EXPECT_EQ(stockedWithWood(), Containers{low});
 			EXPECT_EQ(at(history->table(), "fell_trees").open, 0U) << "the shortage is in the higher one";
-			world.getComponent<Inventory>(high)->addItem("Wood", 2);
+			addItem(*world.getComponent<Inventory>(high), "Wood", 2);
 			EXPECT_EQ(stockedWithWood(), (Containers{critical, low})) << "it is short of three, and two are left";
 
 			auto& highRule = world.getComponent<StorageConfiguration>(high)->rules.front();
@@ -644,12 +646,93 @@ namespace ecs::test {
 			EXPECT_EQ(stockedWithWood(), (Containers{critical, low})) << "with two in hand it wants one of the three";
 			*world.getComponent<Task>(ann) = Task{};
 
-			world.getComponent<Inventory>(low)->addItem("Wood", 5);
+			addItem(*world.getComponent<Inventory>(low), "Wood", 5);
 			highRule.minAmount = 0;
 			world.getComponent<StorageConfiguration>(critical)->rules.front().maxAmount = 3;
 			EXPECT_EQ(stockedWithWood(), (Containers{critical, high})) << "the pile, and the two the low one can spare";
-			world.getComponent<Inventory>(low)->removeItem("Wood", 2);
+			removeItem(*world.getComponent<Inventory>(low), "Wood", 2);
 			EXPECT_EQ(stockedWithWood(), Containers{critical}) << "the low one has its minimum, so it neither gives nor takes";
+		}
+
+		// Somebody's own axe is no stock: none is open for it lying loose, it meets no minimum, and a colonist who has seen only
+		// hers has not seen the shared one there is to haul.
+		TEST_F(WorkHistoryTest, SomebodysOwnThingIsNoStock) {
+			using enum assets::ItemCategory;
+			const EntityID ann = colonist();
+			knows(ann, "Axe", {4.0F, 0.0F});
+			const EntityID hers = world.getComponent<ResourceStack>(pile("Axe", {4.0F, 0.0F}, 1))->uniqueItem;
+			setOwner(world, hers, ann);
+			const EntityID shed = container({{.defName = "Axe", .category = Tool, .priority = StoragePriority::High}});
+			raiseGoals();
+			EXPECT_EQ(at(history->table(), "stock_tools").open, 0U);
+			setOwner(world, hers, kInvalidEntity);
+			EXPECT_EQ(at(history->table(), "stock_tools").open, 1U);
+			setOwner(world, hers, ann);
+
+			knows(ann, "Axe", {12.0F, 0.0F});
+			pile("Axe", {12.0F, 0.0F}, 1);
+			EXPECT_EQ(at(history->table(), "stock_tools").open, 1U);
+			const EntityID bob = colonist();
+			forbid(ann, "hauling");
+			knows(bob, "Axe", {4.0F, 0.0F});
+			puts(bob, ChainEntryKind::Need, "human/sleep");
+			EXPECT_EQ(why("stock_tools").stall, WorkStall::Unseen);
+			const PlaceKey shared = knows(bob, "Axe", {12.0F, 0.0F});
+			EXPECT_EQ(why("stock_tools").stall, WorkStall::EveryoneBusy);
+			world.getComponent<SourceReachMemo>(bob)->recordVerdict(shared, {}, 0);
+			EXPECT_EQ(why("stock_tools").stall, WorkStall::Unreachable) << "the way to hers is no way to it";
+
+			const EntityID low = container({{.defName = "Axe", .category = Tool, .priority = StoragePriority::Low, .minAmount = 1}});
+			raiseGoals();
+			const auto stocked = [&] {
+				std::vector<EntityID> containers;
+				for (const OpenWork& work : countOpenWork(world, library()).work) {
+					containers.push_back(GoalTaskRegistry::Get().getGoal(work.rootGoalId)->destinationEntity);
+				}
+				return containers;
+			};
+			EXPECT_EQ(stocked(), std::vector{low}) << "short of its minimum";
+			Goods		   axe = makeGoods(world, "Axe", 1);
+			const EntityID stored = axe.uniqueItems().front();
+			ASSERT_TRUE(world.getComponent<Inventory>(low)->addItem(std::move(axe)).empty());
+			EXPECT_EQ(stocked(), std::vector{shed});
+			setOwner(world, stored, ann);
+			EXPECT_EQ(stocked(), std::vector{low}) << "hers in it is no part of the minimum";
+		}
+
+		// A thing somebody is on their way for by its id is theirs, though it is nobody's: none is open for it lying loose or in
+		// a storage container, and the others there are left.
+		TEST_F(WorkHistoryTest, AThingClaimedByItsIdIsNoStock) {
+			using enum assets::ItemCategory;
+			const EntityID ann = colonist();
+			const EntityID bob = colonist();
+			const auto	   goesFor = [&](EntityID who, EntityID item) {
+				puts(who, ChainEntryKind::Need, "human/sleep");
+				ASSERT_TRUE(world.getComponent<Task>(who)->claims.push(Claim::use(item)));
+			};
+			container({{.defName = "Axe", .category = Tool, .priority = StoragePriority::High}});
+			knows(ann, "Axe", {4.0F, 0.0F});
+			const EntityID lying = pile("Axe", {4.0F, 0.0F}, 1);
+			const EntityID loose = world.getComponent<ResourceStack>(lying)->uniqueItem;
+			raiseGoals();
+			EXPECT_EQ(at(history->table(), "stock_tools").open, 1U);
+			goesFor(ann, loose);
+			EXPECT_EQ(at(history->table(), "stock_tools").open, 0U);
+			world.destroyEntity(lying);
+			EXPECT_EQ(at(history->table(), "stock_tools").open, 1U) << "gone, and the colony hasn't seen that yet";
+			world.getComponent<Memory>(ann)->forgetWorldEntity(kLanding + glm::vec2{4.0F, 0.0F}, definitions.getDefNameId("Axe"));
+
+			const EntityID low = container({{.defName = "Axe", .category = Tool, .priority = StoragePriority::Low}});
+			setPosition(world, low, fromLanding(0.0F, 14.0F));
+			world.addComponent<Appearance>(low, Appearance{"Box"});
+			knows(ann, "Box", {0.0F, 14.0F});
+			Goods					axes = makeGoods(world, "Axe", 2);
+			const std::vector<EntityID> stored(axes.uniqueItems().begin(), axes.uniqueItems().end());
+			ASSERT_TRUE(world.getComponent<Inventory>(low)->addItem(std::move(axes)).empty());
+			goesFor(ann, stored[0]);
+			EXPECT_EQ(at(history->table(), "stock_tools").open, 1U) << "the other one";
+			goesFor(bob, stored[1]);
+			EXPECT_EQ(at(history->table(), "stock_tools").open, 0U);
 		}
 
 		// Out of work is standing or wandering for want of it: not drafted, not doing anything for a need, not with a need he
@@ -782,7 +865,7 @@ namespace ecs::test {
 			mark("chop", "Tree", {24.0F, 0.0F});
 			puts(ann, ChainEntryKind::Idle, "common/wander");
 			raiseGoals();
-			world.getComponent<Inventory>(colonist())->addItem("Axe", 1);
+			addItem(world, *world.getComponent<Inventory>(colonist()), "Axe", 1);
 			ASSERT_EQ(why("fell_trees").stall, WorkStall::Missing);
 
 			const auto expectNoWayOnceSheHasLooked = [&](const char* where) {
@@ -807,7 +890,7 @@ namespace ecs::test {
 			world.getComponent<Memory>(ann)->forgetWorldEntity(kLanding + glm::vec2{4.0F, 0.0F}, loose.defNameId);
 
 			const EntityID shelf = containerOfWood(ann, 0, {.defName = "Axe", .category = assets::ItemCategory::Tool});
-			world.getComponent<Inventory>(shelf)->addItem("Axe", 1);
+			addItem(world, *world.getComponent<Inventory>(shelf), "Axe", 1);
 			expectNoWayOnceSheHasLooked("in a storage container");
 			fillUp();
 			EXPECT_EQ(why("fell_trees").stall, WorkStall::NoRoom);
@@ -902,7 +985,7 @@ namespace ecs::test {
 				knows(who, "Tree", {20.0F, 0.0F});
 			}
 			for (const EntityID who : {forbidden, blind, asleep}) {
-				world.getComponent<Inventory>(who)->addItem("Axe", 1);
+				addItem(world, *world.getComponent<Inventory>(who), "Axe", 1);
 			}
 			puts(asleep, ChainEntryKind::Need, "human/sleep");
 			mark("chop", "Tree", {20.0F, 0.0F});
@@ -1052,8 +1135,8 @@ namespace ecs::test {
 
 			// Neither was offered any, so each mark is asked about once for each of them, the axe once each, and their last
 			// decisions are read once.
-			world.getComponent<Inventory>(ann)->addItem("Axe", 1);
-			world.getComponent<Inventory>(bob)->addItem("Axe", 1);
+			addItem(world, *world.getComponent<Inventory>(ann), "Axe", 1);
+			addItem(world, *world.getComponent<Inventory>(bob), "Axe", 1);
 			lastFound(ann, 0, OptionStatus::Selected);
 			lastFound(bob, 0, OptionStatus::Selected);
 			const OpenWorkCount count = countOpenWork(world, library());

@@ -110,8 +110,8 @@ namespace world_sim::adapters {
 				return prefix + context;
 			}
 
-			// A Haul names what it takes: each item it names, then each category it takes by its label ("Haul Wood",
-			// "Haul Raw Materials, Food", "Haul Stone, Wood +1").
+			// A Haul names what it takes: the first items it names, then every category it takes by its label ("Haul
+			// Wood", "Haul Stone, Wood +1", "Haul Raw Materials, Food, Clothing").
 			if (goal.type == ecs::GoalType::Haul) {
 				std::vector<std::string> accepted;
 				for (const uint32_t item : goal.acceptedDefNameIds) {
@@ -119,10 +119,11 @@ namespace world_sim::adapters {
 						accepted.push_back(std::move(label));
 					}
 				}
+				std::string taken = joinNames(accepted);
 				for (const assets::ItemCategory category : goal.acceptedCategories) {
-					accepted.emplace_back(assets::itemCategoryLabel(category));
+					taken += (taken.empty() ? "" : ", ") + std::string(assets::itemCategoryLabel(category));
 				}
-				return accepted.empty() ? prefix + context : prefix + " " + joinNames(accepted) + context;
+				return taken.empty() ? prefix + context : prefix + " " + taken + context;
 			}
 
 			// Build umbrella: the whole structure (its children are the Cut/Haul rows).

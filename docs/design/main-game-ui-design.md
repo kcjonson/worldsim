@@ -1048,7 +1048,7 @@ Components need to handle:
 - The ui's implementation: salal's [ui-design.md](https://github.com/kcjonson/salal/blob/main/docs/ui-design.md) and [ui-plan.md](https://github.com/kcjonson/salal/blob/main/docs/ui-plan.md), the record of the ui every app is built on
 - [Colonist Memory System](/docs/design/systems/colonist-memory.md) — Memory mechanics
 - [Needs System](/docs/design/systems/needs-system.md) — Colonist needs affecting UI
-- [Game Start Experience](/docs/design/features/game-start-experience.md) — Pre-gameplay UI flow
+- [Game Start](/docs/design/features/game-start/README.md) — Pre-gameplay flow, story scenes, and tutorial
 - [Entity Placement System](/docs/technical/entity-placement-system.md) — How entities are placed in world
 
 ---

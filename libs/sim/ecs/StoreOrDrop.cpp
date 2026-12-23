@@ -1,5 +1,6 @@
 #include "StoreOrDrop.h"
 
+#include "Ownership.h"
 #include "StorageChanges.h"
 #include "World.h"
 #include "components/Inventory.h"
@@ -18,12 +19,14 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace ecs {
 
 	uint32_t storageRoomFor(
-		const StorageConfiguration& config, const Inventory& inventory, const std::string& defName, assets::ItemCategory category
+		const World& world, const StorageConfiguration& config, const Inventory& inventory, const std::string& defName, assets::ItemCategory category
 	) {
 		if (!config.acceptsItem(defName, category)) {
 			return 0;
@@ -33,21 +36,24 @@ namespace ecs {
 		if (maxAmount == 0) {
 			return physical;
 		}
-		const uint32_t held = inventory.getQuantity(defName);
+		const uint32_t held = sharedQuantity(world, inventory, defName);
 		const uint32_t underMax = maxAmount > held ? maxAmount - held : 0U;
 		return std::min(physical, underMax);
 	}
 
 	uint32_t storeOrDrop(
-		World& world, const std::string& defName, uint32_t quantity, world::WorldPoint position, const DropResourceCallback& drop,
+		World& world, Goods goods, world::WorldPoint position, const DropResourceCallback& drop,
 		const std::function<void(EntityID container)>& stored
 	) {
-		if (quantity == 0) {
+		if (goods.empty()) {
 			return 0;
 		}
 
-		uint32_t remaining = quantity;
-		if (const auto* def = assets::AssetRegistry::Get().getDefinition(defName)) {
+		const std::string defName = goods.defName();
+		const uint32_t	  quantity = goods.quantity();
+		// Somebody's own goes to no shared storage: it is set down, and stays his.
+		const auto* def = !anyOwned(world, goods) ? assets::AssetRegistry::Get().getDefinition(defName) : nullptr;
+		if (def != nullptr) {
 			struct Candidate {
 				float	   distSq = 0.0F;
 				EntityID   entity = kInvalidEntity;
@@ -78,7 +84,7 @@ namespace ecs {
 				if (!walls.empty() && !geometry::hasLineOfSight(fromMm, vision::nearestCopy(vision::millimetersOf(location.point), fromMm), reachMm, walls)) {
 					continue;
 				}
-				const uint32_t room = storageRoomFor(config, inventory, defName, def->category);
+				const uint32_t room = storageRoomFor(world, config, inventory, defName, def->category);
 				if (room > 0) {
 					inReach.push_back({distSq, entity, &inventory, room});
 				}
@@ -87,11 +93,12 @@ namespace ecs {
 				return a.distSq != b.distSq ? a.distSq < b.distSq : a.entity < b.entity;
 			});
 			for (const Candidate& container : inReach) {
-				if (remaining == 0) {
+				if (goods.empty()) {
 					break;
 				}
-				const uint32_t added = container.inventory->addItem(defName, std::min(remaining, container.room));
-				remaining -= added;
+				const uint32_t before = goods.quantity();
+				goods.join(container.inventory->addItem(goods.split(container.room)));
+				const uint32_t added = before - goods.quantity();
 				if (added > 0) {
 					storageChanged(world);
 					if (stored) {
@@ -104,11 +111,13 @@ namespace ecs {
 			}
 		}
 
+		const uint32_t remaining = goods.quantity();
 		if (remaining > 0) {
 			if (drop) {
-				drop(defName, position, remaining, position);
+				drop(std::move(goods), position, position);
 			} else {
 				LOG_WARNING(Engine, "[Action] Cannot drop %u x %s - drop callback not configured (lost)", remaining, defName.c_str());
+				spend(world, std::move(goods));
 			}
 		}
 		return quantity - remaining;

@@ -2,6 +2,7 @@
 // Validates the construction, priority, mood, and memory configuration.
 
 #include "assets/ConfigValidator.h"
+#include "assets/AssetRegistry.h"
 #include "assets/ConstructionRegistry.h"
 #include "assets/MemoryConfig.h"
 #include "assets/MoodConfig.h"
@@ -186,6 +187,14 @@ bool ConfigValidator::validateConstruction() {
                      "Material '" + name + "' flammability must be in [0, 1], got " +
                          std::to_string(mat.flammability),
                      "0.0 = fireproof, 1.0 = highly flammable");
+            valid = false;
+        }
+
+        // A site records deliveries as totals, which would lose which one an item that is its own thing was.
+        if (const AssetDefinition* item = AssetRegistry::Get().getDefinition(name); item != nullptr && item->isUniqueItem()) {
+            addError("ConstructionMaterials",
+                     "Material '" + name + "' is an item with stackSize 1, which a site can't count",
+                     "Give the item a <stackSize> over 1");
             valid = false;
         }
 

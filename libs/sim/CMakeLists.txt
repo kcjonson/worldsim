@@ -57,6 +57,9 @@ add_library(sim
     ecs/FoodServices.cpp
     ecs/GoalTaskRegistry.cpp
     ecs/GoalWorkRow.cpp
+    ecs/Goods.cpp
+    ecs/Ownership.cpp
+    ecs/UniqueItems.cpp
     ecs/MarkRegistry.cpp
     ecs/NeedLevels.cpp
     ecs/PlacedItemIndex.cpp
@@ -65,6 +68,7 @@ add_library(sim
     ecs/StoreOrDrop.cpp
     ecs/ThoughtPruning.cpp
     ecs/ThoughtTypes.cpp
+    ecs/Wearing.cpp
     ecs/WildAnimals.cpp
     ecs/WorkPriorities.cpp
     ecs/WorkRowNeeds.cpp
@@ -112,6 +116,10 @@ add_library(sim
     construction/WallStand.cpp
     nav/NavInputBuilder.cpp
     nav/RouteQueue.cpp
+    outfits/ColonyOutfits.cpp
+    outfits/Outfit.cpp
+    outfits/OutfitLoader.cpp
+    outfits/OutfitResolver.cpp
     queries/Facts.cpp
     queries/QueryEvaluator.cpp
     vision/GeometryIndex.cpp

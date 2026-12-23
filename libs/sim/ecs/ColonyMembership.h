@@ -25,7 +25,7 @@ namespace ecs {
 	/// The tag a member holds.
 	struct ColonyMember {};
 
-	/// He starts from the Everyone column of the work table (WorkPriorities.h), as those there are have it now.
+	/// He starts with what the player set in the Everyone column of the work table (WorkPriorities.h).
 	void joinColony(World& world, EntityID human);
 
 	/// He decides at the AI's next update, where colony work is no longer offered to him.

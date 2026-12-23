@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sand Linen - cloth the crew brought, met only as the clothes they land in.
+     Nothing makes it yet, so it has no category and no carryable: storage doesn't list it and nobody hauls it. -->
+<AssetDefinitions>
+  <AssetDef>
+    <defName>SandLinen</defName>
+    <label>Sand Linen</label>
+    <assetType>procedural</assetType>
+    <generator>
+      <scriptPath>@shared/bolt.lua</scriptPath>
+    </generator>
+    <item>
+      <stackSize>10</stackSize>
+      <mass>0.4</mass>
+      <!-- What is made of it is this colour, which an outfit can ask for by its name. -->
+      <color name="Sand">#B9B08F</color>
+    </item>
+    <placement>
+      <groups>
+        <group>cloth</group>
+      </groups>
+    </placement>
+  </AssetDef>
+</AssetDefinitions>

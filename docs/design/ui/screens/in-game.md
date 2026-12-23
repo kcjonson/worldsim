@@ -231,6 +231,12 @@ Mock notifications:
 
 ---
 
+## Lesson panel
+
+360px wide, centered under the top bar, 12px below it, `--z-panel`. Shown while a [tutorial](../../features/game-start/tutorial.md) lesson is running: title (Chakra Petch), one or two sentences (`--fs-sm`), the goal and its count (mono), and Skip and Skip all as quiet text buttons. It hugs its content's height and covers nothing else. The control or thing the lesson is about has a pulsing amber outline.
+
+---
+
 ## Command bar
 
 Centered, bottom, 12px from the bottom edge, `--z-panel`. A horizontal pill (`--bg-base`, `--line-edge` border, `--shadow-pop`, `--radius-md`, padding `var(--space-2)`).
@@ -263,25 +269,25 @@ Dossier anatomy:
 
 Opened by the info panel's eye button. A `Dialog` (size `lg`, modal) using the design-system Dialog primitive.
 
-> **Implementation status (in-game C++ dossier).** The dialog shell, persistent header, kicker/footer, 8-tab bar, and the Bio / Health / Memory / Tasks tab layouts are built and match the prototype at the element level. Remaining gaps are tracked in Specboard under WOR-674, In-game dossier fidelity (remaining tabs and footer):
+> **Implementation status (in-game C++ dossier).** The dialog shell, persistent header, kicker/footer, tab bar, and the Bio / Health / Memory / Tasks tab layouts are built and match the prototype at the element level. Remaining gaps are tracked in Specboard under WOR-674, In-game dossier fidelity (remaining tabs and footer):
 > - **Gear tab — not implemented to the prototype.** The in-game tab is a sparse hands + inventory readout; the full paper-doll (3-column worn slots + figure + hand slots, weight-based pack, belt slots, carry meter) is **not built**. This is the biggest remaining gap.
 > - **Skills, Social: placeholders.** Rendered as honest "not yet simulated" empty states; no backing systems exist yet (no skills or relationships systems).
 > - **Bio traits** render as plain text, not `Badge` chips. **Tasks** current-task panel is simpler than the prototype (no progress bar / type / distance breakdown). **Memory** entity rows show map coordinates, not distance-from-colonist, and "Threats" is a placeholder category.
 > - **Footer:** Close works, and **Work Priorities** opens the [work table](../../game-systems/colonists/work-priorities.md) at his column; **Draft** is visual-only (no backing system).
-> - Size: the dialog is the prototype's 760 ui px wide, and as tall as its tallest tab needs for that colonist (Tasks and Log aside, see [Tabs](#tabs-8)), measured when it opens and held until it closes, so switching tabs, new data, or pressing the eye button again for the same or another colonist never resizes it; a tab that later outgrows it scrolls. The interface scales to the window ([Interface scaling](../ui-scale-setting.md)). Its height is capped at 86% of the canvas (width 92%) and the tab area scrolls in what's left, so it fits the smallest canvas. The Gear tab's paper doll is the tallest for most colonists (about 480 ui px of tab, a 770 ui px dialog), so the Bio tab sits in more room than the mock's, which sized each tab on its own.
+> - Size: the dialog is the prototype's 760 ui px wide, and as tall as its tallest tab needs for that colonist (Tasks and Log aside, see [Tabs](#tabs-9)), measured when it opens and held until it closes, so switching tabs, new data, or pressing the eye button again for the same or another colonist never resizes it; a tab that later outgrows it scrolls. The interface scales to the window ([Interface scaling](../ui-scale-setting.md)). Its height is capped at 88% of the canvas (width 92%) and the tab area scrolls in what's left, so it fits the smallest canvas. The Gear tab's paper doll is the tallest for most colonists (about 480 ui px of tab, a 770 ui px dialog), so the Bio tab sits in more room than the mock's, which sized each tab on its own.
 > - Not yet stress-tested for text overflow with a **data-rich colonist** (long backstory, full gear, many known entities/tasks); only placeholder data has been exercised.
 
 ### Header area
 
 Avatar (72px, mood-tinted) beside a 2×2 `Stat` grid: Role, Origin, Age (unit "yrs"), Mood (percentage, tone crit if < 0.4, else ok). Dialog kicker: "Personnel File · {role}". Dialog title: colonist name.
 
-### Tabs (8)
+### Tabs (9)
 
-Bio (user), Needs (heart), Skills (hammer), Social (users), Gear (box), Memory (eye), Tasks (list), Log (clock).
+Bio (user), Needs (heart), Skills (hammer), Social (users), Gear (box), Inventory (icon not chosen; not built), Memory (eye), Tasks (list), Log (clock).
 
 The tab set mirrors the real colonist systems (see the data notes in the prototype's `mock.ts`). Needs is the prototype's Health tab, since in-engine health *is* the needs + mood system.
 
-The dialog's height is set by the tabs whose content is bounded: Bio, Needs, Skills, Social, Gear, and Memory, whose categories show at most three rows each. A tab whose content is a list that grows with the colonist (Tasks' known work, Log's thoughts) doesn't count; it fills the tab area the others set and scrolls there. So a colonist with a long log or a lot of known work opens the dialog no taller than one with none, and switching to those tabs never resizes it.
+The dialog's height is set by the tabs whose content is bounded: Bio, Needs, Skills, Social, Gear, Inventory (its lists scroll, so they don't count), and Memory, whose categories show at most three rows each. A tab whose content is a list that grows with the colonist (Tasks' known work, Log's thoughts) doesn't count; it fills the tab area the others set and scrolls there. So a colonist with a long log or a lot of known work opens the dialog no taller than one with none, and switching to those tabs never resizes it.
 
 #### Bio tab
 
@@ -326,9 +332,11 @@ Trailing muted note: "Relationships deepen as the colony shares meals, work, and
 
 #### Gear tab
 
+This is the tab as built. It's to be renamed Equipped (Kevin, 2026-12-23) and keep the clothes and the belt ([Clothing screens](../../game-systems/colonists/clothing/screens.md)), with the hands, the tools on the belt, the pack, and the carry load moved to an [Inventory tab](../../game-systems/colonists/equipment.md#inventory-tab).
+
 The full paper-doll view. See [equipment.md](../../game-systems/colonists/equipment.md) for the inventory and equipment model that this tab visualizes. The visual structure:
 
-**Paper-doll** — three-column grid (`1fr 96px 1fr`). Left column: worn places, each with its layers ([Clothing](../../game-systems/colonists/clothing.md) has the list and replaces the prototype's six slots). Center column: an SVG stick figure (viewBox 0 0 64 150, circle head + torso + arm + leg paths). Right column: worn slots (Back, Belt) and hand slots.
+**Paper-doll** — three-column grid (`1fr 96px 1fr`). Left column: the clothing slots ([Clothing](../../game-systems/colonists/clothing/slots.md) has the list and replaces the prototype's six slots). Center column: an SVG stick figure (viewBox 0 0 64 150, circle head + torso + arm + leg paths). Right column: worn slots (Back, Belt) and hand slots.
 
 Hand slots: if `HELD.twoHanded` is set, a single "Both Hands" slot spanning the column (slightly amber-tinted border). Otherwise, separate "Left Hand" and "Right Hand" slots. A hand-class chip (`2H` / `1H` / `•`) appears in amber on held items.
 
@@ -364,7 +372,7 @@ The colonist's thoughts ([Thoughts](../../game-systems/colonists/thoughts.md)), 
 - The event, the feeling, and the mood adjustment in one line (`--fs-sm`, `--text`): "Slept on the ground. Miserable. -10 mood, 1 day". A stack shows its count and its whole amount ("Bottled up x3. Resigned. -6 mood, 1 day"); one held by a condition reads "while" and its cause ("-6 mood, while soaked"); one with no mood effect has no mood part ("Very hungry. Annoyed.").
 - The quip in quotes, when the thought has one (`--fs-sm`, `--text-dim`).
 
-Durations read in whole units: "45 min", "1 hour 15 min", "6 hours", "1 day". Event and feeling names are the `label`s in `assets/config/thoughts`, and none ends in a period (the loader refuses one). With no thoughts, an empty state reads "No thoughts yet"; with thoughts but none notable, "Nothing notable yet". The tab doesn't set the dialog's height ([Tabs](#tabs-8)): it fills the tab area and scrolls there. The log is built only while the tab is shown, and again only when the record changes.
+Durations read in whole units: "45 min", "1 hour 15 min", "6 hours", "1 day". Event and feeling names are the `label`s in `assets/config/thoughts`, and none ends in a period (the loader refuses one). With no thoughts, an empty state reads "No thoughts yet"; with thoughts but none notable, "Nothing notable yet". The tab doesn't set the dialog's height ([Tabs](#tabs-9)): it fills the tab area and scrolls there. The log is built only while the tab is shown, and again only when the record changes.
 
 ### Dialog footer
 
@@ -380,7 +388,7 @@ A dialog over the running game, opened with P, the bottom bar's Work, or the Pri
 - **Above the rows:** Simple and Detailed, the **Show all work** checkbox, the search field (132 ui px), and the filter button (152), all within the width of the labels and the numbers, so they fit at every window and interface size. With a filter on, the button has an accent border and says what it is ("Open work, Ann"); more than it has room for is cut short, with all of it on hover. Its menu is checkboxes, rows with open work and rows changed from the default over a line, the colonists under it, and stays open while they are checked and as colonists come and go: the name under the pointer stays where it is, or with the pointer elsewhere the one with the keyboard's place, or the first in view. Past nine colonists they scroll.
 - **Each row, left to right:** the label with its fold arrow (190 ui px), its numbers (424), then the cells: Everyone (72) and 64 a colonist.
 - **The numbers:** Open, Done/day in hours, Trend, Allowed, Idle, Status. Zeros are dim (textDisabled), and so are Allowed and Idle on a row with nothing open. The trend is a line of the open count over five days with a dot at now, halfway up while it hasn't changed, and a row that has had nothing open in that time has none. Status is empty while the row moves; Nobody allowed is a red badge, a group's names of the rows nobody may do are red text, trouble the player can act on is orange text, and what is only waiting its turn is quiet text. A status too long for its column is cut short, and its hover has all of it, over each colonist's own reason, one line a colonist. An open hover follows the numbers.
-- **Hovers:** a colonist's cell has his name and the row, then a line each for Last done, Tool, Skill, and Why not, as they apply; his head has his name and what he is doing, or why he is idle. None opens while a menu or the number strip is open, as it would lie over it.
+- **Hovers:** a colonist's cell has his name and the row, then a line each for Last done, Tool, Skill, and Why not, as they apply; his head has his name and what he is doing, or why he is idle. An Everyone cell has one only where a newcomer would get something else than it shows: "A newcomer", "Starts with it on". None opens while a menu or the number strip is open, as it would lie over it.
 - **A cell he can't use** is dimmed: its fill is under half as strong, a check, a "~", and a number up to 5 are textDim, and a cross, a higher number, and the skill are textDisabled.
 - **The row under the pointer** is marked across its label, its numbers, and its cells with the kit's hover colour, which is faint. It lies over the cells, so it shows on the black of a forbidden one. The other rows have no colour of their own.
 - **Scrolling:** the labels, the numbers, and the column heads stay put; the cells go both ways. Moving by the keys keeps the column and the row beside the focused one in view. Rows that join by the colony's work scroll the table so the one under the pointer stays put.
@@ -390,4 +398,4 @@ A dialog over the running game, opened with P, the bottom bar's Work, or the Pri
 
 ## Notes on equipment model
 
-The gear tab visualizes the equipment model; for the underlying rules (hand classes, weight-based pack vs. slot-based belt, two-hand item exclusivity, worn apparel vs. carry capacity) see [equipment.md](../../game-systems/colonists/equipment.md). The summary: `hands = 0` items are pocket items (fit pack or belt pocket), `hands = 1` items are one-hand tools (fit hand slot, pack, or belt slot), `hands = 2` items occupy both hand slots and cannot be stowed.
+The gear tab visualizes the equipment model; for the underlying rules (hand classes, the slots of the pack and the belt, two-hand item exclusivity, worn apparel vs. carry capacity) see [equipment.md](../../game-systems/colonists/equipment.md). The summary: `hands = 0` items are pocket items (fit pack or belt pocket), `hands = 1` items are one-hand tools (fit hand slot, pack, or belt slot), `hands = 2` items occupy both hand slots and cannot be stowed.

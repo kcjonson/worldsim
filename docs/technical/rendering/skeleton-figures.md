@@ -13,7 +13,7 @@ The look was approved on 2026-12-19 from a study outside the repo. Nothing of th
 
 - One figure that stands, walks, works, sits, lies, and carries at any turn, on any furniture, with no art per facing.
 - A body generator: eleven parameters and a beard make a person, and everything else is derived.
-- Garments as data that fit any body by construction, worn as an ordered outfit.
+- Garments as data that fit any body by construction, worn as an outfit whose layers decide what is over what.
 - All of it as XML a modder can write without Lua.
 - Mood shown mainly by posture, identity from behind by hair silhouette.
 - A cost that is measured, bounded by detail level, and paid only when a figure's pose or turn changes.
@@ -22,7 +22,7 @@ The look was approved on 2026-12-19 from a study outside the repo. Nothing of th
 
 - No 3D renderer, depth buffer, or skinned mesh. Parts are convex fills in painter order.
 - No physics, cloth simulation, or inverse kinematics beyond a two-bone reach to a pin.
-- No character creator UI, no worn-equipment gameplay (slots, crafting, warmth). The data model leaves room for them; [clothing.md](../../design/game-systems/colonists/clothing.md) owns that design.
+- No character creator UI, no worn-equipment gameplay (slots, crafting, warmth). The data model leaves room for them; [Clothing](../../design/game-systems/colonists/clothing/README.md) owns that design.
 - No save format. The game has none yet (`PauseMenuDialog.cpp:85`). Section 4.13 says what a save will need to hold.
 - Animals. How they are drawn is undecided (section 6), and the red deer stays on the cutout clip system.
 
@@ -105,7 +105,8 @@ assets/world/creatures/Human/
   <assetType>figure</assetType>
   <figure skeleton="skeleton.xml" body="body.xml" clips="clips.xml" face="face.xml" hair="hair.xml" shade="0.76">
     <tessellation ringPoints="6 6 8 12 16" roundEndRings="0 0 1 2 2" midStations="0 0 0 1 1"
-                  lumpPoints="8 10 16 24 30" coverColumns="8 12 24 40 60" coverRows="1 1 2 3 3"/>
+                  lumpPoints="8 10 16 24 30" coverColumns="8 12 24 40 60" coverRows="1 1 2 3 3"
+                  clothColumns="4 4 4 8 8" clothSteps="0 1 1 2 2" clothCurve="6 6 2.5 0.5 0.5"/>
   </figure>
   <detailLevels>4, 8, 24, 48, 96</detailLevels>
   <outfit name="Settler">
@@ -119,7 +120,7 @@ assets/world/creatures/Human/
 
 `<detailLevels>` and `<tessellation>` are the figure's level of detail (5.13). A figure has no template, so the registry's own per-template levels stay empty for it and the figure keeps the list (`FigureDef::detailLevels`).
 
-Validation: each named file exists and has its root; every name one file uses from another resolves (a clip's channel is a channel the skeleton has, a section's bone is a bone, a clip's expression is one of the face, an outfit's garment is a garment def that fits this figure, a garment's piece names a bone of the figure it fits); every bone has a part; `<detailLevels>` is there and lists 24; each `<tessellation>` list has one whole number a level; every `lod` is 0 or more. An element or attribute the loader does not know is an error, which is how a later stage's elements (`<hang>`, `<fall>`, `seated`) are refused until that stage reads them. A figure or garment with any problem is not loaded at all.
+Validation: each named file exists and has its root; every name one file uses from another resolves (a clip's channel is a channel the skeleton has, a section's bone is a bone, a clip's expression is one of the face, an outfit's garment is a garment def that fits this figure, a garment's piece names a bone of the figure it fits); every bone has a part; `<detailLevels>` is there and lists 24; each `<tessellation>` list has one number a level; every `lod` is 0 or more. An element or attribute the loader does not know is an error, which is how a later stage's elements (`<hang>`, `<fall>`, `seated`) are refused until that stage reads them. A figure or garment with any problem is not loaded at all.
 
 A `figure`-typed def without a `<figure>` is a load error, and so is a `<figure>` on a def of any other type. A figure has no template mesh: `AssetRegistry::templateId` files it a template that holds no mesh and names its def, which is how the mover stream tells a figure from a cutout creature with the one name lookup it always made.
 
@@ -464,32 +465,31 @@ The feature shapes are fixed in code for the first version (a face editor is not
 
 ### 4.7 Garments
 
+This is how the shipped garments are made. A garment can also be drawn, on slots, and [Garments drawn on slots](./garment-slots.md) is the design by which that replaces everything here but caps, packs, and shells.
+
 A garment is pieces. A piece names a bone and covers it from one fraction along it to another, standing off the body by a distance in metres. Because a piece is defined on the bone and offsets the body's own sections, it fits any body.
 
 ```xml
-<AssetDef>
-  <defName>LongCoat</defName>
-  <label>Long Coat</label>
-  <assetType>garment</assetType>
-  <garment fits="Human">
-    <color name="main" value="#6A4F3A"/>
-    <color name="trim" value="#2B2119"/>
-    <color name="lining" value="#3C2C20"/>
+<garment fits="Human" kind="coat" places="body legs" layer="Over" materialGroup="cloth">
+  <color name="main"/>
+  <color name="trim" shade="0.41"/>
+  <color name="lining" shade="0.56"/>
 
-    <piece bone="torso" from="0" to="1" standOff="0.028">
-      <line color="lining" width="0.012" points="1,8 0.85,6 0.7,5 0.55,5 0.4,5 0.2,5 0.05,5"/>
-      <patch color="lining" points="0.99,-30 0.8,4 0.99,34 1,12 1,-10"/>
-    </piece>
-    <hang from="hips" hem="1.3" standOff="0.03" flare="1.12">
-      <line color="lining" width="0.012" points="0.1,5 0.4,4 0.7,4 1,4"/>
-    </hang>
-    <piece bone="upperArm" from="0" to="1" standOff="0.022"/>
-    <piece bone="forearm" from="0" to="0.93" standOff="0.022 0.032"/>
-    <piece bone="neck" from="0" to="0.55" standOff="0.022"/>
-    <piece bone="torso" from="0.4" to="0.47" standOff="0.034" color="trim" over="1"/>
-  </garment>
-</AssetDef>
+  <piece bone="torso" from="0" to="1" standOff="0.028">
+    <line color="lining" width="0.012" points="1,8 0.85,6 0.7,5 0.55,5 0.4,5 0.2,5 0.05,5"/>
+    <patch color="lining" points="0.99,-30 0.8,4 0.99,34 1,12 1,-10"/>
+  </piece>
+  <hang from="hips" hem="1.3" standOff="0.03" flare="1.12">
+    <line color="lining" width="0.012" points="0.1,5 0.4,4 0.7,4 1,4"/>
+  </hang>
+  <piece bone="upperArm" from="0" to="1" standOff="0.022"/>
+  <piece bone="forearm" from="0" to="0.93" standOff="0.022 0.032"/>
+  <piece bone="neck" from="0" to="0.55" standOff="0.022"/>
+  <piece bone="torso" from="0.4" to="0.47" standOff="0.034" color="trim" over="1"/>
+</garment>
 ```
+
+A garment states its **places** (head, face, neck, body, hands, legs, feet, back, belt), its **layer** (Underwear, Clothes, Over, Armour; none for one worn only on the back or the belt), and its **kind**, a word such as `coat` that an outfit can ask for. The rule is the design's ([Clothing](../../design/game-systems/colonists/clothing/slots.md)): two garments clash when they share a place on one layer, and the back and the belt hold one thing each whatever the layer. A place is stated and never worked out from the pieces. `assets::clashingPlace`, `assets::wornInside`, and `assets::putOn` (`FigureGarments.h`) are the only code that reads places and layers for this: where two garments clash, which of two lies inside, and putting one on a set of garments, which gives back what came off.
 
 Piece kinds:
 
@@ -520,7 +520,7 @@ A piece and a decal each take a `lod` (5.13). A decal's is the larger of its own
 </piece>
 ```
 
-`<hang>`, `<cap>`, `<pack>`, `<shell>`, and `<cover>` take a `lod` as a piece does, and a pack's ring and back line come in at its `trimLod`. A garment has at least one of the six elements. In the stage 3 garments: the coat's belt, collar piece, and collar patch are 24 and its seams 48; the jacket's hem band and collar 24 and its quilting 48; the breastplate's skirt and pauldrons 24 and its lines 48; a boot's cuff 24; the helmet's edge line and nose bar 24 and its ridge 48; the pack's straps 24 and its trim 48.
+`<hang>`, `<cap>`, `<pack>`, `<shell>`, and `<cover>` take a `lod` as a piece does, and a pack's ring and back line come in at its `trimLod`. A garment has at least one of the six elements, or a drawing. In the stage 3 garments: the coat's belt, collar piece, and collar patch are 24 and its seams 48; the jacket's hem band and collar 24 and its quilting 48; the breastplate's skirt and pauldrons 24 and its lines 48; a boot's cuff 24; the helmet's edge line and nose bar 24 and its ridge 48; the pack's straps 24 and its trim 48.
 
 The garments and their numbers:
 
@@ -599,19 +599,19 @@ A helmet's cover scales the head ellipsoid by its `scale`, hides the ears and ev
 
 ### 4.8 Outfits
 
-An outfit is an ordered list of garments, innermost first. Order is the layering: a later garment stands outside an earlier one wherever they overlap on a bone. A `<wear>` may override colours.
+An outfit is a list of garments that don't clash, in any order. A `<wear>` may name what its garment is made of. What is worn is always kept innermost first, by `assets::wornInside`: an inner layer inside an outer one, and on one layer by place, body, legs, feet, hands, neck, face, head, so the garment on the legs lies outside the one on the body (shirts are always tucked) and boots outside trousers. A garment that covers several places goes by the first of them; two on one layer never share a place, so no two tie. What is worn only on the belt or the back is outside every layer, the back last.
 
 ```xml
 <outfit name="Guard">
-  <wear garment="Shirt"><color name="main" value="#7B6A55"/><color name="trim" value="#57493A"/></wear>
-  <wear garment="Trousers"><color name="main" value="#4A443C"/></wear>
+  <wear garment="Shirt" material="TaupeWool"/>
+  <wear garment="Trousers" material="CharcoalWool"/>
   <wear garment="Boots"/>
   <wear garment="Breastplate"/>
   <wear garment="Helmet"/>
 </outfit>
 ```
 
-The six outfits of the approved look: Underclothes (Underclothes); Settler (Shirt, Trousers, Shoes); Coat (Shirt, Trousers, Boots, LongCoat); Jacket (Shirt, Trousers, Boots, PaddedJacket); Guard (above); Traveller (Trousers `#6F6048`, Shirt `#B9B08F` trim `#857D62`, Boots, Backpack). An outfit names a garment once, and its garments have one `<hang>` and one `<pack>` between them at most, since two would be sized alike from the same body and tie in the part order; the loader refuses the rest. Within that, the garments fit in any order.
+The six outfits of the approved look: Underclothes (Underclothes); Settler (Shirt, Trousers, Shoes); Coat (Shirt, Trousers, Boots, LongCoat); Jacket (Shirt, Trousers, Boots, PaddedJacket); Guard (above); Traveller (Shirt in Sand Linen, Trousers in Khaki Twill, Boots, Backpack). An outfit's garments don't clash, it names a garment once, and its garments have one `<pack>` between them at most, since two would be sized alike from the same body and tie in the part order; the loader refuses the rest. Any number may hang from the hips ([Garments drawn on slots](./garment-slots.md), section 4).
 
 One outfit at most is written `under="true"` (Underclothes): what a garment shown by itself goes over, on its page in the asset manager and in its picture in the list. In the game nothing reads it.
 
@@ -623,13 +623,14 @@ What a new figure starts in is the def's `<wardrobe>`, beside its outfits:
   <start outfit="Coat" weight="2"/>
   <start outfit="Jacket" weight="2"/>
   <start outfit="Traveller" weight="1"/>
-  <dye garment="Shirt" color="main" shade="trim" shadeFactor="0.62"
-       values="#C8623F #5F8291 #B9A04A #7D5A8A #4F7A55 #B9B08F #8C3F3F #3F6A8C"/>
-  <dye garment="Trousers" color="main" values="#465068 #6F6048 #4A443C #59523F"/>
+  <materials garment="Shirt" values="RustLinen SlateCotton OchreLinen PlumCotton MossWool SandLinen BrickCotton BlueDenim"/>
+  <materials garment="Trousers" values="NavyTwill KhakiTwill CharcoalWool OliveTwill"/>
+  <materials garment="Boots" values="Leather"/>
+  <!-- and a row for each of the other garments -->
 </wardrobe>
 ```
 
-A `<start>` is an outfit a new figure may land in, picked by its `weight` among the starts. An outfit with no start is never rolled: Underclothes and Guard are on the def for the dev verb and for what the game later hands out. A `<dye>` gives one colour of one garment a list to draw from, and `shade` names another of its colours that follows as the drawn colour times `shadeFactor`, 0 to 1 (a shirt's trim). A dye leaves alone a colour the outfit's own `<wear>` sets, so the Traveller's shirt and trousers stay the outfit's. A figure with no `<wardrobe>` starts in its first outfit in the garments' own colours. Both the weights and the lists are this stage's, to be judged by the owner.
+A `<start>` is an outfit a new figure may land in, picked by its `weight` among the starts. An outfit with no start is never rolled: Underclothes and Guard are on the def for the dev verb and for what the game later hands out. A `<materials>` lists what a garment may be made of on somebody new, and the garment's colours follow from it. A material the outfit's own `<wear>` names stands, so the Traveller's shirt and trousers stay the outfit's. A figure with no `<wardrobe>` starts in its first outfit, each garment made of what the outfit says or else the first material of its group by name (`assets::usualMaterial`). Both the weights and the lists are this stage's, to be judged by the owner.
 
 Outfits listed on the figure def are starting sets. What a colonist wears is per-colonist data (4.13).
 
@@ -830,13 +831,13 @@ What a colonist has in both arms is drawn against his chest, in the `carry` clip
 
 | He has | Drawn as | Today that is |
 |---|---|---|
-| a packaged thing he lifted (`Inventory::carryingPackagedEntity`) | the item itself, standing on the Packaging Crate (`assets/world/ui/PackagingCrate`), as it does on the ground, at his turn | a crafted Storage Box, Shelf, Workbench, Wooden Chair, or Straw Bed on its way to where it is placed |
+| a packaged thing he lifted (`Inventory::carryingPackagedEntity`) | the item itself, standing on the Packaging Crate (`assets/world/ui/PackagingCrate`), as it does on the ground, at his turn | a crafted Storage Box, Shelf, Workbench, Loom, Wooden Chair, or Straw Bed on its way to where it is placed |
 | an armful: one two-hand good mirrored in both hands (`ecs::itemIsTwoHand`) | the pile it is on the ground: `pileLayout`'s one to five sprites for its count | Wood, a Carcass |
 | anything else (one hand, the belt, the pack) | not drawn | Small Stone, Stick, Plant Fibre, Berry, Mushroom Stew, the Primitive Axe and other tools |
 
 It is the thing's own drawing, and no generic box. Both turn with him. A pile is at its real size, lies flat, and its sprites are turned about its middle.
 
-**Packaged furniture shows the item.** The item is what the player reads; the crate only says it is packed, portable, and not installed. The Packaging Crate is a pallet: a plank deck 0.96 m wide and 0.66 m deep, flat on the ground, with a post 5 cm square and 0.2 m high at each corner. It has no lid and no sides, so nothing of it is across the item or tall enough to hide it. The item stands on the middle of the deck between the posts, drawn from its own parts def and not from a picture of it: at its placed size when it fits the room between the posts (0.844 by 0.544 m) and under 0.9 m high, and else at the largest uniform scale at which its footprint and its height all fit (`worldview::crateFitPermille`, in thousandths, rounded down, never over 1000). As shipped the Storage Box and the Wooden Chair are at their own size, the Shelf at 0.6, the Workbench at 0.468, and the Straw Bed at 0.422. The smaller item is a parts template of its own (`AssetRegistry::scaledPartsTemplate`): the def's parts as written, every length scaled, resolved again with its drawings mapped onto the smaller faces, so its views are built as any item's and its outlines are the width every item's are; a strip record cannot be scaled as it is drawn, and a scaled view's lines would thin. Crate and item are each drawn by the depth strips of their layouts at one turn (`AssetRegistry::stripLayout`), with the shared lines and face tones, and `worldview::cratedRecords` (`PackagedLayout.h`) merges the two layouts' strips in ascending key: the deck, which is flat and so first, then what is further north before what is further south, so the far posts, the item, and the near posts. That one function writes the records for the crate on the ground, in a colonist's arms, and before a seated one; `cratedUnder` is the one hit test and `cratedItem` the one lookup of how a def stands on the crate, shared by the renderer, the carrier's drawing, and selection. On the ground it stands at turn 0, the sim keeping no turn for a packaged thing; in his arms it is at his mesh's own turn, so it has his turn steps at that detail level and no finer.
+**Packaged furniture shows the item.** The item is what the player reads; the crate only says it is packed, portable, and not installed. The Packaging Crate is a pallet: a plank deck 0.96 m wide and 0.66 m deep, flat on the ground, with a post 5 cm square and 0.2 m high at each corner. It has no lid and no sides, so nothing of it is across the item or tall enough to hide it. The item stands on the middle of the deck between the posts, drawn from its own parts def and not from a picture of it: at its placed size when it fits the room between the posts (0.844 by 0.544 m) and under 0.9 m high, and else at the largest uniform scale at which its footprint and its height all fit (`worldview::crateFitPermille`, in thousandths, rounded down, never over 1000). As shipped the Storage Box and the Wooden Chair are at their own size, the Shelf at 0.6, the Workbench and the Loom at 0.468, and the Straw Bed at 0.422. The smaller item is a parts template of its own (`AssetRegistry::scaledPartsTemplate`): the def's parts as written, every length scaled, resolved again with its drawings mapped onto the smaller faces, so its views are built as any item's and its outlines are the width every item's are; a strip record cannot be scaled as it is drawn, and a scaled view's lines would thin. Crate and item are each drawn by the depth strips of their layouts at one turn (`AssetRegistry::stripLayout`), with the shared lines and face tones, and `worldview::cratedRecords` (`PackagedLayout.h`) merges the two layouts' strips in ascending key: the deck, which is flat and so first, then what is further north before what is further south, so the far posts, the item, and the near posts. That one function writes the records for the crate on the ground, in a colonist's arms, and before a seated one; `cratedUnder` is the one hit test and `cratedItem` the one lookup of how a def stands on the crate, shared by the renderer, the carrier's drawing, and selection. On the ground it stands at turn 0, the sim keeping no turn for a packaged thing; in his arms it is at his mesh's own turn, so it has his turn steps at that detail level and no finer.
 
 The figure's mesh is told only the thing's **box** (`assets::FigureCarried`: half width, half depth, half height): a crated item's is the crate's ground and the taller of the posts and the item as it stands on the deck, a pile's is its sprites' extent, 0.3 of its sprite's lesser side thick.
 
@@ -874,6 +875,9 @@ Seen in the game: from the front the item stands before his chest on the deck, h
 
 <!-- Workbench: he faces the bench from its use area at the middle of its front, his hands on the worktop. -->
 <usePose motion="workAtSurface" facing="180" hands="worktop"/>
+
+<!-- Loom: he faces the loom from the middle of its front, his hands on the woven cloth. -->
+<usePose motion="workAtSurface" facing="180" hands="cloth"/>
 ```
 
 | Attribute | Meaning |
@@ -929,16 +933,18 @@ struct Body {
     std::string hairStyle;   // a style's name in its hair file
     Beard beard;
 };
-struct Worn {
-    struct Garment { std::string defName; std::vector<cedar::Color> colors; };   // every colour of the garment def, in its order
-    std::vector<Garment> garments;   // innermost first
+struct WornLooks {   // ecs/figure/WornLooks.h: how what he has on looks, a value and not a component
+    struct Garment { std::string defName; std::string material; };   // the garment def, and the item it is made of
+    std::vector<Garment> garments;   // innermost first, no two clashing
 };
 ```
 
-- **Rolled** in `GameScene::spawnColonist` from the existing `colonistRng`, after the attribute and trait rolls so those do not change, with `ecs/RandomDraw.h` (`drawUnit`, `drawIndex`), since `std` distributions differ between standard libraries. Same seed, same person, on every platform. The roll is `ecs::rollBody` in `libs/sim/ecs/figure/BodyRoll.h`, in sim and not beside the figure code in assets: it draws with sim's `RandomDraw.h` and makes a sim component, and assets links neither. `ecs::bodyParameters` there turns a `Body` into the `assets::BodyParameters` a figure is built from. `ecs::rollWorn` (`ecs/figure/WornRoll.h`) rolls `Worn` from the figure's `<wardrobe>` (4.8) straight after the body, so no earlier roll moves: one draw for the outfit, then one a dye in the order they are written, whether or not the outfit has the dye's garment, so what is rolled after does not depend on what came up. `ecs::wornOutfit` is an outfit as its def writes it, which `/api/dev/wear` puts on. A `Worn` garment is named by its def name and holds its colours as a list, where this section first had a def name id and four fixed colours: the id is a number of this run's registry and a garment has as many colours as its def says.
+The garments themselves are unique items in his `ecs::Inventory::worn` ([Worn](../physical-stack-inventory.md#worn)); `ecs::wornLooks` reads a `WornLooks` from them.
+
+- **Rolled** in `GameScene::spawnColonist` from the existing `colonistRng`, after the attribute and trait rolls so those do not change, with `ecs/RandomDraw.h` (`drawUnit`, `drawIndex`), since `std` distributions differ between standard libraries. Same seed, same person, on every platform. The roll is `ecs::rollBody` in `libs/sim/ecs/figure/BodyRoll.h`, in sim and not beside the figure code in assets: it draws with sim's `RandomDraw.h` and makes a sim component, and assets links neither. `ecs::bodyParameters` there turns a `Body` into the `assets::BodyParameters` a figure is built from. `ecs::rollWorn` (`ecs/figure/WornRoll.h`) rolls `WornLooks` from the figure's `<wardrobe>` (4.8) straight after the body, so no earlier roll moves: one draw for the outfit, then one for each `<materials>` in the order they are written, whether or not the outfit has its garment, so what is rolled after does not depend on what came up. `ecs::wornOutfit` is an outfit as its def writes it, which `/api/dev/wear` puts on. `ecs::dressIn` makes the garments of a `WornLooks` and puts them on him, after every arrival is spawned, since each takes an entity id and an id is what the next colonist is rolled from. A `WornLooks` garment is its def name and its material's, and `assets::garmentColors` works its colours out from the two; this section first had a def name id and four fixed colours.
 - **Ranges** come from the figure's `body.xml`, as attribute ranges come from `attributes.xml`.
-- **The seed** today is the entity id, so the third colonist spawned is always the same person. That is fine until party select shows people (open question 5); then the body is rolled when the party member is made and carried in `PartyMember` beside the name.
-- **A save** will hold `Body` and `Worn` as plain values. Nothing derived (lengths, sections, meshes) is saved.
+- **The seed** today is the entity id, so the third colonist of a landing is always the same person. One who comes later isn't: garments and everything else made since have taken ids too. That is fine until party select shows people (open question 5); then the body is rolled when the party member is made and carried in `PartyMember` beside the name.
+- **A save** will hold `Body` as plain values, and what he wears as items. Nothing derived (lengths, sections, meshes) is saved.
 - `ecs::Appearance` keeps `defName "Human"`, scale, tint. `scale` stays 1 for a figure; height is the body's.
 
 ## 5. The runtime
@@ -951,12 +957,12 @@ Each frame, per figure, `DynamicEntityRenderSystem` gathers:
 - **Turn.** `pose.turnRadians` when the pose gives one, else `ecs::Rotation` less a quarter turn (a heading down the screen is turn 0). The drawn turn is eased toward it at no more than 540 degrees a second, the short way round, so neither a change of path nor turning to a bush snaps. It is taken at once when the figure is first drawn and when he lies down or gets up, which are not turns on the spot. The eased turn is kept in `ecs::AnimationState` beside the phase (`ecs::easedTurn`).
 - **Posture and expression** from 4.10.
 - **Pins** from `CreaturePose`.
-- **Body and outfit** from `ecs::Body` and `ecs::Worn`.
+- **Body and outfit** from `ecs::Body` and `ecs::Inventory::worn`, read again only when the garments' ids change.
 - **Detail level** from the camera's density.
 
-These make the figure key (`worldview::FigureKey`, `FigureKey.h`, which also has the one way from a key and a look to a mesh, `buildFigureMesh`: the game, the asset manager's preview, and the Gear tab all build by it): (figure, person, clip, posture, phase step, turn step, pins, level, viewpoint (3), and the box of what he carries in millimetres with whether it turns), and for a figure lying on an item the item's cover, the seed of this time he lay down (5.16), and his turn as it is, not a step of one: the mattress under him is drawn at exactly the bed's turn, and a cover turned to the nearest step would lie askew on it by up to 0.13 m at its foot. The person in the key is a number `FigureDrawing` gives each distinct pair of `ecs::Body` and `ecs::Worn` it draws (0 is the def's base body in its first outfit, which an entity with neither component is), so two people, or one person in two outfits, never share a mesh, and two colonists of one body in one outfit and its colours do. An entity with a `Body` and no `Worn` wears the def's first outfit. A mesh is built only for a key no figure has stood at (5.14).
+These make the figure key (`worldview::FigureKey`, `FigureKey.h`, which also has the one way from a key and a look to a mesh, `buildFigureMesh`: the game, the asset manager's preview, and the Gear tab all build by it): (figure, person, clip, posture, phase step, turn step, pins, level, viewpoint (3), and the box of what he carries in millimetres with whether it turns), and for a figure lying on an item the item's cover, the seed of this time he lay down (5.16), and his turn as it is, not a step of one: the mattress under him is drawn at exactly the bed's turn, and a cover turned to the nearest step would lie askew on it by up to 0.13 m at its foot. The person in the key is a number `FigureDrawing` gives each distinct pair of `ecs::Body` and `ecs::WornLooks` it draws (0 is the def's base body in its first outfit, which an entity with neither a `Body` nor an `Inventory` is), so two people, or one person in two outfits, never share a number, and two colonists of one body in one outfit and its colours do. An entity with a `Body` and no `Inventory` wears the def's first outfit; one with an `Inventory` wears what is in it, and nothing if that is nothing. A figure keeps its mesh for as long as its key stays (5.14).
 
-The steps are as coarse as the level's density lets them be, so a far level has few meshes to build and keep: phase in `clamp(bit_ceil(density * 2 / 3), 8, 32)` steps a cycle and turn in `clamp(bit_ceil(density * 4 / 3), 16, 64)` steps a turn (`figurePhaseSteps`, `figureTurnSteps`). That is 8 and 16 at 4 and 8 px/m, 16 and 32 at 24, and 32 and 64 at 48 and at 96, where this section first had 64 and 256 at every level and stage 1 had 64 and 128 at 96. The walk's cycle is 0.73 s, 44 frames at 60 a second, so of 64 phase steps a third were poses no frame showed; and 64 turn steps leave a walker's facing under three degrees off his heading. A foot's swing moves about two pixels a step at the level's own density and a shoulder's arc under one; the eased turn moves nine degrees a frame at 60 frames a second, so a finer turn step is never seen in a turn. At 24 px/m the whole walk is 512 meshes. A clip that holds one pose (every drive's `amp` is 0: `stand`) has one phase step.
+The steps are as coarse as the level's density lets them be, so a far level has few meshes to build: phase in `clamp(bit_ceil(density * 2 / 3), 8, 32)` steps a cycle and turn in `clamp(bit_ceil(density * 4 / 3), 16, 64)` steps a turn (`figurePhaseSteps`, `figureTurnSteps`). That is 8 and 16 at 4 and 8 px/m, 16 and 32 at 24, and 32 and 64 at 48 and at 96, where this section first had 64 and 256 at every level and stage 1 had 64 and 128 at 96. The walk's cycle is 0.73 s, 44 frames at 60 a second, so of 64 phase steps a third were poses no frame showed; and 64 turn steps leave a walker's facing under three degrees off his heading. A foot's swing moves about two pixels a step at the level's own density and a shoulder's arc under one; the eased turn moves nine degrees a frame at 60 frames a second, so a finer turn step is never seen in a turn. A clip that holds one pose (every drive's `amp` is 0: `stand`) has one phase step.
 
 A figure asleep on the ground with no item under him has no pin point: he lies with his hips where he stood, so the mesh, which a lying clip builds about the head, is placed the spine's and neck's length behind them.
 
@@ -1013,8 +1019,8 @@ A part runs from joint `a` to joint `b` (drawn positions). Its axes: `d` along t
 
 Per bone, each piece becomes a layer on that bone's part.
 
-- **Stand-off stacking.** A layer's stand-off is raised so it clears whatever earlier layers overlap it along the bone: `bump = max(0, under + 0.005 - min(standOff))`, with `under` the largest stand-off already on the overlap. This is what makes any outfit order work on any body.
-- **Layer rank.** `10 * (index in the outfit + 1) + over`.
+- **Stand-off stacking.** A layer's stand-off is raised so it clears whatever earlier layers overlap it along the bone: `bump = max(0, under + 0.005 - min(standOff))`, with `under` the largest stand-off already on the overlap. This is what makes any garments fit over each other on any body.
+- **Layer rank.** `10 * (place in what is worn, innermost first (4.8), + 1) + over`.
 - **Visible stretches.** Along one bone only the outermost layer shows. Cut the bone at every layer's `from` and `to`; in each stretch the highest rank wins; merge neighbouring stretches of one layer. Each stretch is lofted on its own (5.4). The bare body is the layer of rank 0 in the skin colour.
 - **A hang** is its own part from 0.02 m above the hips to the midpoint of the two legs at the hem. Three keys: the torso's hip section plus the stand-off (forward shift halved); a ring at the middle that holds both legs at that level; a ring at the hem that holds both legs there, times `flare` (the middle ring by `lerp(1, flare, 0.6)`). The middle ring is at the knees when the hem passes them, else half-way to the hem. "Holds both legs" means half the legs' spread along each axis plus the leg's radius there (with what it wears) plus the stand-off, centred on the legs' midpoint, and then grown, both axes alike, until neither leg's disc is outside the ring's curve: the ring is the trunk's superellipse, whose corners are inside the box those half-sizes make, so at a long stride a knee was outside it without the growth. Its stand-off is at least 0.004 m over whatever the torso wears at the hips. The top ring also holds both thighs where they leave the hips, which a seated figure's stand before his trunk. On a seated figure a hang whose hem is past 1 lies over the lap and falls from the knees: it ends at a ring standing before the knees, as wide as the ring that holds them and from their tops down to `(hem - 1)` thigh lengths under them, whatever the shins do. It covers the thighs (and the shins when the hem is past 1): they leave the part order and are drawn just before it. Where the cloth of a cover hides every limb part it covers, the hang is not drawn either. The rim between the coat's trunk and its skirt is hidden by a masked seam at the hips (5.7).
 - **A cap** is an ellipsoid drawn after its bone's part, as wide at least as the bone is at the joint with what it wears, plus 0.012 m. **A pack** is a part of its own on the torso's bone: three keys of its half-width and half-depth, centred behind the back at the torso's forward shift less its half-depth, less what is worn under it, less the pack's half-depth, plus 0.012 m, so it sits against whatever he wears. In the part order it is of the trunk, as the hang is: an arm is in front of the back and what is on it, or behind both. **A shell** draws only its decals, after the part, standing off whatever the bone wears along its stretch by its own stand-off. A lying figure wears no garment that has a pack (5.16).
@@ -1077,7 +1083,7 @@ Parts are drawn back to front in an order found per build. Each part has **proxi
 
 **Whole arm against the trunk.** The trunk is the torso, a hang, and the two thighs. Each arm (upper arm, forearm, hand) takes one side of the trunk as a whole: the test above is run once between the torso and all three arm parts' proxies together, and its answer orders every part of that arm against every trunk part. Judged part by part, a hand in front of the hip and a forearm behind the ribs chase each other round the torso.
 
-**Covered parts.** Thighs (and shins) under a hang leave the sort and are drawn in the hang's slot, just before it.
+**Covered parts.** Thighs (and shins) under a hang leave the sort and are drawn in the hang's slot, just before it. Cloth drawn on the `legs` slot has a place before them too, for its far side ([Garments drawn on slots](./garment-slots.md), section 4).
 
 **Explicit rules.**
 
@@ -1117,7 +1123,7 @@ The Y-sorted stream stays as it is: one float key, painter order.
 - **Two figures** order by their keys, whole. Limbs of two people standing chest to chest can cross wrongly; that is accepted.
 - **Walls and trees** are in the same stream and need nothing new.
 
-`EntitySprite` gains `const assets::PackedFigureMesh* figureMesh` (the mesh as it is kept, 5.14) and `figureSlice`, the slice of it a record draws (5.9), beside `partTransforms`, which the cutout path keeps. `InstancedEntityRenderer::emitSorted` sends a figure record through the same triangle batch `emitAnimated` uses: flush the open instanced runs, append the mesh's vertices mapped to the screen (`emitFigure`), flush before the next instanced draw. `assets::figureAnchorY` is the free and lying keys, `assets::figureKeyBeside` the key beside a low solid, `worldview::restingDrawKey` the resting one. The mesh build returns `frontGroundY`, the largest ground `y` of its joints, for the lying key.
+`EntitySprite` gains `const assets::FigureMesh* figureMesh` (the mesh the figure holds, 5.14) and `figureSlice`, the slice of it a record draws (5.9), beside `partTransforms`, which the cutout path keeps. `InstancedEntityRenderer::emitSorted` draws a figure record as it draws an item view: one instance of a mesh that is on the GPU, the record's slice being a range of its indices. `assets::figureAnchorY` is the free and lying keys, `assets::figureKeyBeside` the key beside a low solid, `worldview::restingDrawKey` the resting one. The mesh build returns `frontGroundY`, the largest ground `y` of its joints, for the lying key.
 
 ### 5.10 Shadows
 
@@ -1127,7 +1133,7 @@ The game draws no shadow under any entity, and a figure adds none in this design
 
 The mesh build also returns the figure's **outline hulls** when asked (`FigureMeshArgs::outlineHulls`): the rim-grown convex polygons of every segment and lump, in view metres, at the reference level (24 px/m) whatever level is drawn.
 
-`FigureDrawing` is asked by entity, about the figure as its last frame drew it: `placed` (its origin, its record's depth key, its crown), `covers` (is a point of the world on it), and `outlineOf` (the ring round it). A **shape** is the hulls of one figure key, built at the reference level alone (one build, never the drawn level's as well) when something first asks at that key, and kept beside the mesh table: 256 of them, past which those nothing asked for since the frame before are let go. Nothing asks for a figure that is not under a click or selected, so a frame of fifty walkers builds no shape. The game has no hover.
+`FigureDrawing` is asked by entity, about the figure as its last frame drew it: `placed` (its origin, its record's depth key, its crown), `covers` (is a point of the world on it), and `outlineOf` (the ring round it). A **shape** is the hulls of one figure key, built at the reference level alone (one build, never the drawn level's as well) when something first asks at that key, and kept: 256 of them, past which those nothing asked for since the frame before are let go. Nothing asks for a figure that is not under a click or selected, so a frame of fifty walkers builds no shape. The game has no hover.
 
 - **Hit test.** A click hits the figure when it is inside any outline hull (`FigureDrawing::covers`), so his head high above his feet and a raised arm are him and the ground beside his legs is not. The colonist loop pre-culls by distance to his origin, and of several the nearest wins, as before. A figure no frame has drawn has no shape and is not clicked.
 - **Outline.** The union of the hulls (`assets::silhouetteOfShapes`, the one-pass union a parts item's outline uses), made when the selected figure's key is first asked for and kept with the shape, so a selected walker's cycle is unioned once a step. It is one piece at the figure's own depth key with `behindOwner` true: the figure covers the inner half of the line. A figure seated in an item has a piece a slice (`FigureDrawing::slicedOutlineOf`): the reference level's hulls are cut as the mesh is, each tagged with its slice, the union's rings are cut at the same columns, and each run of a ring goes to the slice whose hull it lies along (`sliceOutline`). A piece is open lines at its slice's key with `behindOwner` true, so the chair's back, drawn after the slice it covers, covers that slice's line too.
@@ -1159,7 +1165,7 @@ There is one figure, and no simpler copy of it for far zooms. It is thinned the 
 | A pack's ring and back line; a helmet's edge line, ridge, and nose bar | `trimLod` on `<pack>`; `lod` on `<edgeLine>`, `<ridge>`, `<nasal>` | does not draw it |
 | A decal | `lod` on `<line>`, `<patch>`, `<ring>` | does not draw it |
 
-**Tessellation** is the one thing a tag cannot say, and it comes from the def too. `<tessellation>` inside `<figure>` holds six lists, each one whole number a detail level, in the levels' order:
+**Tessellation** is the one thing a tag cannot say, and it comes from the def too. `<tessellation>` inside `<figure>` holds nine lists, each one number a detail level, in the levels' order:
 
 | List | What it sets | Range |
 |---|---|---|
@@ -1168,6 +1174,7 @@ There is one figure, and no simpler copy of it for far zooms. It is thinned the 
 | `midStations` | stations added between neighbouring keys | 0 to 4 |
 | `lumpPoints` | points round the head's outline and a lump's | 6 to 48 |
 | `coverColumns`, `coverRows` | the hair cover's quads round the head and up it (5.6) | 4 to 90, 1 to 6 |
+| `clothColumns`, `clothSteps`, `clothCurve` | how a garment's drawings are cut ([Garments drawn on slots, section 3](./garment-slots.md#3-cutting-and-wrapping)) | 1 to 16, 0 to 2, 0.5 to 20 |
 
 A list whose length is not the number of detail levels is a load error, as is a figure with no `<detailLevels>` or one that does not list 24, the density the outline hulls are cut at (5.11).
 
@@ -1193,7 +1200,7 @@ The top level is the approved look. The lower rows are this design's and are jud
 | 48 | 7,768 | 9,907 |
 | 96 | 10,428 | 12,801 |
 
-Where the first build's time went, at 24 px/m: over half to seams, a fifth to cutting parts to their visible stretches, and the rest to the head, rims, and fills in that order. A seam clipped every segment of its neighbour against a disc and against each of this part's hulls, and each clip allocated a ring. Now a segment whose box is clear of the disc or the hull is skipped, the clips write into two buffers kept for the build, and a seam under a mask skips the rims; the triangles are the same, and the build at 24 px/m took a little over half the time it had. The rest of the fall at 8 and 24 is data: no rim at 8, and at 24 a limb part lofts from its end keys alone and is drawn in one tone, which took 970 triangles off the figure. At 24 px/m the triangles are 495 of rim, 437 of seam, 568 of fill, 575 of lit tone, and 388 of head before that change.
+Where the first build's time went, at 24 px/m: over half to seams, a fifth to cutting parts to their visible stretches, and the rest to the head, rims, and fills in that order. A seam clipped every segment of its neighbour against a disc and against each of this part's hulls, and each clip allocated a ring. Now a segment whose box is clear of the disc or the hull is skipped, and a seam under a mask skips the rims; the triangles are the same, and the build at 24 px/m took a little over half the time it had. The rest of the fall at 8 and 24 is data: no rim at 8, and at 24 a limb part lofts from its end keys alone and is drawn in one tone, which took 970 triangles off the figure. At 24 px/m the triangles are 495 of rim, 437 of seam, 568 of fill, 575 of lit tone, and 388 of head before that change.
 
 These are above this section's first estimates at the fine levels (3,500 at 48, 7,000 at 96). Every hull is drawn three times (rim, shade, lit) as the estimate assumed, but there are more hulls than the approved look's 377: a station between keys doubles a part's segments at 48 and up, and each seam redraws its neighbour's segments. The largest mesh any shipped key reaches is 14,003 vertices (working, at 96 px/m; a covered sleeper is under 6,600 there, since the parts under the cloth are not drawn), well inside the 65,535 one mesh can index.
 
@@ -1201,12 +1208,12 @@ These are above this section's first estimates at the fine levels (3,500 at 48, 
 
 | Outfit | 4 px/m | 8 | 24 | 48 | 96 |
 |---|---|---|---|---|---|
-| Underclothes | 206 | 224 | 2,439 | 9,324 | 12,115 |
-| Settler | 190 | 208 | 2,484 | 11,173 | 14,306 |
-| Coat | 214 | 232 | 2,563 | 10,156 | 13,058 |
-| Jacket | 206 | 224 | 2,638 | 12,285 | 15,631 |
-| Guard | 252 | 270 | 2,351 | 9,793 | 12,537 |
-| Traveller | 228 | 246 | 2,749 | 12,039 | 15,425 |
+| Underclothes | 210 | 228 | 2,511 | 9,362 | 12,169 |
+| Settler | 194 | 212 | 2,556 | 11,211 | 14,360 |
+| Coat | 218 | 236 | 2,605 | 10,181 | 13,114 |
+| Jacket | 210 | 228 | 2,691 | 12,323 | 15,685 |
+| Guard | 254 | 272 | 2,693 | 9,839 | 12,607 |
+| Traveller | 230 | 248 | 2,757 | 12,075 | 15,466 |
 
 **Each shipped hair style** with a full beard on the base body in the Settler outfit, the most vertices over standing and walking at twelve turns (`FigureHead.test.cpp` prints them and holds each under 65,535):
 
@@ -1229,55 +1236,55 @@ No outfit is a quarter of the way to the limit. A layer costs little where it hi
 | Kept per | What | Rebuilt when |
 |---|---|---|
 | figure def | parsed skeleton, body rules, clips, hair, face | Reload |
-| person: a body and what it wears | lengths, resolved sections, proxy radii, the garments worn and their colours (a look, in `FigureDrawing::looks`, by figure def, `ecs::Body`, and `ecs::Worn`) | never: another body or another outfit is another look, with its own number in the key |
-| figure key (5.1) | the mesh in view metres, the crown, the slices | the key changes, or the view config |
+| person: a body and what it wears | lengths, resolved sections, proxy radii, the garments worn and their colours (a look, in `FigureDrawing::looks`, by figure def, `ecs::Body`, and `ecs::WornLooks`) | never: another body or another outfit is another look, with its own number in the key |
+| figure by the camera | the mesh in view metres, the crown, the slices, and the same on the GPU | its key (5.1) changes, or the view config |
 | figure key, when a click or the selection asks | the outline hulls and their union (5.11) | the key changes |
 
-Meshes are kept by figure key in one table shared by every figure (`FigureDrawing`), so two colonists of one body at one pose, turn step, and level draw one mesh (in the game no two rolled bodies are alike, so that is entities with no `Body`), and a walker's cycle is built once and then read: the per-body cache of walk meshes this section first held back is what the table is, since a build a walker a frame did not fit the budget. It is filled as keys are first drawn by a figure in view, one mesh a frame past a figure's first (5.15). A colonist standing, working at a held pose, sitting, or sleeping costs a copy of his mesh to the screen each frame and nothing else.
+Each figure holds one mesh, the one it draws, and nothing is kept for a pose it has left (`FigureDrawing`). A walker's every step is built as he takes it, on threads of the builder's own (5.15), so there is no table of poses to fill, to bound, or to miss in: twenty colonists hold twenty meshes whichever ways they walk, and the memory follows the figures by the camera and not the colony, its headings, or its moods. A mesh is let go when its figure has another or leaves the ground the camera is near. A colonist standing, working at a held pose, sitting, or sleeping is built once.
 
-**A kept mesh is packed** (`assets::PackedFigureMesh`, `figure/FigurePackedMesh.h`). `buildFigureMesh` returns positions as two floats and a colour as four a vertex, 24 bytes; the table keeps a vertex in 6: its place as two 16-bit counts of 0.2 mm steps from the figure's origin (a fiftieth of a pixel at the nearest zoom, 6.5 m of reach either way; a mesh that reaches further is not kept, and fails as one past 65,535 vertices does), and its colour as a 16-bit place in the mesh's own list of colours, which is a dozen or two long. The indices are as built. The triangle batch reads the packed mesh directly (`emitFigure`): a scale and a shift a vertex, as before, and a look-up of its colour.
+**On the GPU** a mesh is uploaded the first frame it is drawn and drawn from there by index range until the first frame it is not (`InstancedEntityRenderer`, by `FigureMesh::number`, which no two builds share). Its positions are the build's own floats, in metres from the figure's origin.
 
-| Level (px/m) | Vertices | Triangles | Built, KiB | Kept, KiB | Phase x turn steps | A heading's walk cycle | The whole walk, every heading |
-|---|---|---|---|---|---|---|---|
-| 4 | 187 | 131 | 5 | 2 | 8 x 16 | 16 KiB | 0.3 MiB |
-| 8 | 205 | 141 | 6 | 2 | 8 x 16 | 17 KiB | 0.3 MiB |
-| 24 | 2,225 | 1,508 | 61 | 22 | 16 x 32 | 0.35 MiB | 11 MiB |
-| 48 | 10,143 | 7,971 | 284 | 106 | 32 x 64 | 3.3 MiB | 212 MiB |
-| 96 | 13,056 | 10,640 | 368 | 139 | 32 x 64 | 4.3 MiB | 278 MiB |
+| Level (px/m) | Vertices | Triangles | KiB | Phase x turn steps |
+|---|---|---|---|---|
+| 4 | 187 | 131 | 5 | 8 x 16 |
+| 8 | 205 | 141 | 6 | 8 x 16 |
+| 24 | 2,225 | 1,508 | 61 | 16 x 32 |
+| 48 | 10,143 | 7,971 | 284 | 32 x 64 |
+| 96 | 13,056 | 10,640 | 368 | 32 x 64 |
 
-The base human walking in the Settler outfit, one body; the last two columns are kept bytes. Before stage 2's follow-up the whole walk at 96 px/m was 8,192 meshes of 368 KiB, 2.9 GiB.
+The base human walking in the Settler outfit, one mesh. Bodies and outfits differ: over fifty rolled people in the six outfits a mesh at the finest level is 370 KiB on average and 438 KiB at most, so the fifty hold about 18 MiB. The vertex and index lists are their exact size, with no room to grow.
 
-The table is bounded by size, not by count: past 256 MiB (`FigureDrawing::kCacheBytes`) the meshes least lately drawn are let go until it is three quarters full. That is the whole walk at 24 px/m (the default zoom's level) of 23 bodies, or 59 headings' walk cycles at 96 px/m. Everything is dropped when the registry reloads, and every mesh and shape when another view config starts running (a reload of `view.xml` moves `GameViewConfig::revision`): a mesh is built under the height ratio and the outline, so one kept across the change would draw the old view beside items that follow the new one. Garments are part of the figure's mesh, so they follow with it. What is worn is in the key as the person's number (5.1): a change of clothes is another look and another number, the meshes of the old one are let go as any unused mesh is, and a figure is told from last frame's by comparing its components with the look it held, with no copy made. The layers a bone wears are stacked again in each build, as they were with one outfit; that is a few dozen pieces and is not kept.
+Everything is dropped when the registry reloads, and every mesh and shape when another view config starts running (a reload of `view.xml` moves `GameViewConfig::revision`): a mesh is built under the height ratio and the outline, so one kept across the change would draw the old view beside items that follow the new one. What was being built at that moment is dropped with them. A look (a resolved body and its garments) is a few kilobytes; past 256 looks those no figure of the frame has are let go, and a number once given a person is never given another. `/api/state?what=uprights` reads `figures.people`, the distinct people of the frame's figures, beside `heldMeshes` and `heldBytes`.
 
-**What a body each costs.** The key holds the person, so the table holds each colonist's own meshes and nothing is shared between two people: a colony of N walking every way holds N times what one body's walk takes, and a cold table takes N times the builds to fill, one a frame. The bound does not move with N. Up to the default zoom's level the table comes to hold every colonist's whole walk (the table above: 11 MiB a body at 24 px/m), so a colony of twenty walking there stops building once each has walked each way. From 48 px/m up it cannot: one body's whole walk is over 200 MiB, which no bound for a colony is. There the table holds the headings in use (every walker's own, and the fifty-odd last used at 96 px/m), a walker who turns onto a heading the table has let go has its cycle built again, 32 meshes at one a frame, and until then his legs move in fewer steps (5.15). That was so with one shared body too, where every heading of a crowd was built once for all; with a body each it is once a colonist. Fewer bytes a mesh and fewer steps make it rarer and do not end it. What would is a mesh that is not kept a pose: posed on the GPU from one mesh a body, or built off the frame's thread ahead of the walker, neither of which is built. A look (a resolved body and its garments) is a few kilobytes; past 256 looks those no figure of the frame has are let go, and a number once given a person is never given another, so a mesh left in the table is never drawn as someone else. Garments add nothing to this beyond their vertices (5.13): a colonist is still one person with one walk to keep, and only a change of clothes starts another. `/api/state?what=uprights` reads `figures.people`, the distinct people of the frame's figures, beside `cachedMeshes` and `cachedBytes`.
+A change of mood or of clothes is one build for someone holding still, and for a walker none beyond the step he was to take anyway.
 
-**What a mood change costs.** The posture is in the key, so a change of posture is other meshes. A colonist standing, working at a held pose, or sitting needs one, and gets it the frame his posture changes unless that frame's build went to someone else, in which case he draws the mesh he holds, his old stance, for the frames he waits. A walker needs his heading's cycle again in the new posture (16 meshes at 24 px/m, 32 from 48), built one a frame as he reaches each step, as when he turns onto a new heading; while a step waits he draws the nearest step he has or the mesh he holds, so for the first steps of his cycle his walk is still the old stance's. Nothing is dropped: the meshes of the posture he left stay in the table until its bound lets them go, so a colonist who goes back to a posture finds its meshes there. Each posture a colonist has walked in is a walk of its own in the table, so the bodies' count above divides by the postures in use: 11 MiB a body and posture for the whole walk at 24 px/m. The band's margin (4.10) is what keeps a mood at a band's edge from asking for both sets in turn.
+**What carrying costs.** The box is in the key, and `carry` and `hold` are clips of their own, and the frame he takes something up or puts it down his mesh is built in that frame (5.15). A carried crate adds no mesh to the figure's. It is two strip layouts at the carrier's turn, the crate's and the item's, each shared by every carrier of that template at that turn, and each with one reference view the renderer builds at its first want. An item not drawn at its own size is one more parts def and template in the registry (`<defName>@<thousandths>`), made by the game's loading step for every placed item (`worldview::readyCratedItems`, which also fails the load when the crate def is missing, is not a parts def, or has no footprint) and kept until the definitions are cleared: four today. A packaged thing whose def is missing or is not a parts def is a bare crate, logged once, and is picked and outlined as the crate. `FigureDrawing` asks again each frame for the layouts of the turns a carried crate was drawn at in the last 600 frames (96 turns at most), so a carrier walking a curve who comes back through a turn finds its layouts and views kept; without that the registry let each go the frame after he left the turn, and every return worked the two layouts out and built the two views again. Its records are those layouts' strips; a pile's are its sprites.
 
-**What carrying costs.** The box is in the key, and `carry` and `hold` are clips of their own, so a colonist carrying needs other meshes than the same colonist walking: one `hold` mesh a heading he stands at, and a heading's `carry` cycle (16 meshes at 24 px/m, 32 from 48) for each box he carries, in each posture. The boxes in the game today are one for each height of crated item (five: the crate's ground with the Storage Box, the Shelf, the Workbench, the Wooden Chair, and the Straw Bed on it), one for a Carcass, and one for each number of sprites a Wood pile shows. Showing the item costs that: a closed crate was one box for every item. Had the thing been in the mesh the same would be held once a kind and colour of thing, and the mesh would hold its triangles. A carried crate adds no mesh to the figure's. It is two strip layouts at the carrier's turn, the crate's and the item's, each shared by every carrier of that template at that turn, and each with one reference view the renderer builds at its first want. An item not drawn at its own size is one more parts def and template in the registry (`<defName>@<thousandths>`), made by the game's loading step for every placed item (`worldview::readyCratedItems`, which also fails the load when the crate def is missing, is not a parts def, or has no footprint) and kept until the definitions are cleared: three today. A packaged thing whose def is missing or is not a parts def is a bare crate, logged once, and is picked and outlined as the crate. `FigureDrawing` asks again each frame for the layouts of the turns a carried crate was drawn at in the last 600 frames (96 turns at most), so a carrier walking a curve who comes back through a turn finds its layouts and views kept; without that the registry let each go the frame after he left the turn, and every return worked the two layouts out and built the two views again. Its records are those layouts' strips; a pile's are its sprites.
+Only figures by the camera hold meshes. The game hands `FigureDrawing` the ground the camera shows (`Frame::visibleLow`, `visibleHigh`), and a figure is in view while its origin is within one and a half of its heights of that ground. For a quarter of the shown ground's longer side past that, a figure with no mesh has one built ahead and keeps it, whatever step he has gone on to, so a pan finds him with one to draw. Further off he holds none and has no record; he still runs his clip and eases his turn.
 
-Only a figure in view is built for. The game hands `FigureDrawing` the ground the camera shows (`Frame::visibleLow`, `visibleHigh`), and a figure is in view while its origin is within one and a half of its heights of that ground. A figure out of view still runs its clip and eases its turn. It takes its key's mesh when the table has it and otherwise keeps the mesh it holds, never joins the wait for the frame's build, and does not mark what it draws as used, so the table may let that mesh go. One that has no mesh has no record. The frame a figure comes into view with no mesh, one is built whatever else the frame built; with a stale one, it waits its turn as any figure in view does.
-
-A mesh that cannot be built (past 65,535 vertices, or for a sitter past 65,536 colours) is tried once. The key is remembered, with its phase and turn steps left out so the rest of its cycle is not tried either, until the table is cleared; the figure keeps the mesh it holds, or has none, and the try takes none of the frame's builds from the figures waiting. The error is logged once a def.
+A figure with more than 65,535 vertices at its level is drawn as at the finest one under it that fits, with a warning once for each person in each set of clothes. A mesh that cannot be built (past 65,535 vertices at every level) is tried once. The key is remembered, with its phase and turn steps left out so the rest of its cycle is not tried either, until the registry or the view config changes; the figure keeps the mesh it holds, or has none. The error is logged once a person.
 
 Shapes (5.11) are kept 256 at most, and past that the least lately asked for go, down to three quarters, as the cloths do past 512.
 
-Meshes are kept on the CPU and go through the triangle batch every frame, moving or not. This is one route where the cutout colonist switched between two (instanced at rest, batched in motion).
+A figure is drawn by one route, moving or not, where the cutout colonist switched between two (instanced at rest, batched in motion).
 
 ### 5.15 Budget and how it is measured
-
-What the route costs is not known. The triangle batch draws each triangle as an instanced quad (`InstancedEntityRenderer.cpp:818-820`), and [rotatable placed items](./rotatable-placed-items.md) section 9.3 turned the batch down for 200 items at 400,000 to 600,000 vertices a frame. No doc holds a measured per-colonist cost today.
 
 Expected counts: three colonists at the start, the `town` perf view's fifteen (a quarter of its sixty buildings; `test-base` takes `colonists=<n>`), herds of two to six deer. The budget this design sets: **fifty figures on screen at the default zoom inside 1 ms of CPU and with no change the `compare` verdict calls a regression.** At the default zoom that is about 77,000 triangles a frame (1,540 a figure; this section first supposed 1,200); at the near limit three or four figures fit on screen at 10,400 each.
 
 **Read from the counters** in the game, colonists wandering at the default zoom: 3 figures are 4,700 triangles a frame, 15 are 23,000, and 50 are 77,000. No time is written here: none has been taken on an idle machine, and a number from a loaded one is not a baseline (the perf rules below).
 
-A frame builds one mesh (`FigureDrawing::kBuildsPerFrame`) for the figures that hold a mesh to draw meanwhile. A figure whose new mesh is put off draws the mesh it holds, or the step of his cycle either side of his own when the table has that, placed and keyed as that mesh was built, so he misses a step of his walk or keeps the coarser level a frame or more and never blinks or goes missing; a click and the outline read the mesh he draws. The build is made once every figure of the frame is recorded (`FigureDrawing::buildWaiting`) and goes to the figure in view that has waited longest, so fifty walkers on a cold table each get their turn and none slides along frozen behind the others. Until the table has a level's walk (512 meshes at 24 px/m, so some seconds of a crowd walking every way at once) their legs move in fewer steps than they will. Two builds are never put off, for a figure in view: one that holds no mesh (his first frame in view), and one that lies down or gets up, whose held mesh would stand where he lies. So the worst frame is one build over the copy, but for the frame colonists first come into view. The copy is a scale and a shift a vertex. No counter covers the triangle batch's own copy and upload of what it is handed. The route that removes both copies is a mesh uploaded once a key and drawn instanced, as item views are; it is not built.
+**The frame does not build a walker.** `FigureBuilder` has threads of its own: three on a machine of eight hardware threads, five on a larger one, one at least on a smaller. The frame asks for each figure's newest pose, and draws the newest mesh it has been handed, at the place the figure is now. So a walker is drawn a frame behind his pose where the threads keep up. A figure has one build queued or running at most: a newer pose takes the place in the line of the one still queued, and is not asked for while one runs. When there are more walkers than the threads keep up with, each is built in turn, all of them skip steps alike, and none stands frozen, blinks, or goes missing. A click and the outline read the mesh he draws.
 
-**What a build works in.** The rings a build cuts, some hundreds of them, come from a block its thread keeps (`FigureScratch`, 2 MiB, more than the heaviest shipped build takes: a sleeper under a cover with his outline hulls) and are given back together when it ends; a build that takes more has the rest from the heap for as long as it runs. Nothing else is kept from one build to the next, so meshes can be built on several threads at once. Outline hulls are collected only for a build that asks for them or is cut into slices.
+**What a frame does wait for** (`FigureDrawing::buildNeeded`): a figure in view with no mesh, and one that touches the world differently than the mesh he holds, which is one that lies down, sits down, or gets up, whose hands go to a surface or leave it, or whose arms take something up or put it down. A worker shoved by a passer-by changes his reach to the surface by a little, and a reach within 5 mm of his mesh's (a pixel at the nearest zoom) is not waited for. A frame late there would show him standing in his chair or his load beside his hands. They are built together on the same threads, ahead of the line, with the frame's own thread taking part, so the worst frame is a camera jump onto a crowd.
+
+**A build holds what it reads.** The seat's strips and the carried box come from the asset registry, so the frame reads them (`figureBuild`) and the job has its own copy; the look and the cloth are shared with it. A look keeps the garments it wears, their cut drawings with them (`FigureLook::garments`), and has its own copy of the colours their materials gave, so a build asks the registry for neither. A registry reload, another view config, a figure's end, and leaving the scene may all come while it runs: what it makes is dropped. The builder does not use `LevelBuilder`'s threads, which build a batch at a time and whose callers cannot replace what they asked for.
+
+**What a build works in.** The rings a build cuts, some hundreds of them, come from a block its thread keeps (`FigureScratch`, 2 MiB, more than the heaviest shipped build takes: a sleeper under a cover with his outline hulls) and are given back together when it ends; a build that takes more has the rest from the heap for as long as it runs. Nothing else is kept from one build to the next, so meshes are built on several threads at once while what their args point to stays put. Outline hulls are collected only for a build that asks for them or is cut into slices.
 
 The plan, under the repo's perf rules ([testing README](../../testing/README.md), the perf section):
 
-1. Stage 1 adds figure counters to `/api/state?what=uprights`, under `figures`: `drawn`, `meshesRebuilt` this frame, `meshesDeferred` (figures drawn this frame with the mesh they held, their own not built yet), `triangles` and `vertices` (each vertex is copied into the frame's triangles, so the copy costs by this count; it is a count and not a time, since the figures are spread through the sorted stream and timing each would cost a clock read or two a figure), `buildMicroseconds`, `orderLoops`, and the table's `cachedMeshes` and `cachedBytes`.
+1. `/api/state?what=uprights` has the figures' counters under `figures`: `drawn`, `meshesBuilt` (come in this frame), `meshesWaited` (of them, those the frame waited for) with `waitMicroseconds`, `meshesBehind` (figures in view drawn at another key than their pose's: any walker), `buildMicroseconds` over every thread, `uploads`, `gpuBytes`, `triangles`, `orderLoops`, `heldMeshes`, and `heldBytes`. Between two reads `posesDrawnTotal` over `posesTotal` is the share of the poses taken in view that were seen.
 2. A unit bench beside `AssetLoad.bench.cpp` times one build of the base human in the Settler outfit at each level, walking. This number does not need an idle machine to be useful as a ratio between levels.
 3. One capture pair, `main` against the branch, on the `town` view at zooms 3 and 8 with `--no-scroll`, only when `node scripts/machine-load.mjs` reads `idle` or `mostly-idle` before and after. The verdict comes from `node scripts/perf.mjs compare`.
 4. The PR's `Perf:` line says what was measured under which verdict. Worse under load is written as "worse under load, unconfirmed" and left to the nightly batch.
@@ -1286,7 +1293,7 @@ The plan, under the repo's perf rules ([testing README](../../testing/README.md)
 
 A colonist asleep in the Straw Bed lies under its blanket, drawn up to his chest. On the Sleeping Spot or the bare ground he has none. Whether a bed covers its sleeper, and what the cloth looks like, is the bed's data: `<cover>` in its `<usePose>` names a Lua script (4.12). No code names a bed, and no C++ knows what a blanket is: where it is pulled up to, that it hangs, that it has a hem, and how it rises over him are all the script's.
 
-**Where it is drawn.** The cover is part of the sleeper's mesh, built by `buildFigureMesh` from `FigureMeshArgs::cloth`. The other route was a part the bed shows only while someone lies in it, in a record keyed after him. That needs an occupied state in item views, whose meshes are keyed by def, turn, and level alone, a second record a bed, and art for the cloth's rise that could not follow the body under it. In his mesh the cloth follows his own joints, takes the rim and tones his parts take, and rides the figure key and its cache. The bed's own drawing does not change. Its blanket stays painted, folded, on the last 0.63 m of the mattress top and sides; the spread cloth paints over all of it and one blanket shows. Empty, the bed is as it was.
+**Where it is drawn.** The cover is part of the sleeper's mesh, built by `buildFigureMesh` from `FigureMeshArgs::cloth`. The other route was a part the bed shows only while someone lies in it, in a record keyed after him. That needs an occupied state in item views, whose meshes are keyed by def, turn, and level alone, a second record a bed, and art for the cloth's rise that could not follow the body under it. In his mesh the cloth follows his own joints, takes the rim and tones his parts take, and is in the figure key. The bed's own drawing does not change. Its blanket stays painted, folded, on the last 0.63 m of the mattress top and sides; the spread cloth paints over all of it and one blanket shows. Empty, the bed is as it was.
 
 **The script's world.** It runs in the sandboxed Lua host generators and parts scripts use, with the same prelude (`lib.num`, `lib.random`, `lib.color`, ...), and reads these globals, all in metres in the sleeper's own frame before his turn: the origin on the ground under the middle of his head, x across him, +y toward his feet, +z up.
 
@@ -1313,7 +1320,7 @@ It writes with `cloth`. Points are `{x=, y=, z=}`, and a call with a key it does
 
 **What C++ does**, none of it about blankets: poses and dresses the sleeper to make `sleeper` (`assets::coverSleeper`), runs the script (`assets::CoverScript::spread`), and in the mesh build turns and projects the shapes, applies the part outline and two-tone rules where a shape asks for them, takes the cuts, orders the cover against his parts, and adds the lofts' rims to his shape for clicks and the selection line.
 
-**When the script runs.** Once each time a figure lies down on a covered item: the cloth is not in the cache, so `FigureDrawing::clothReady` runs the script and keeps what it wrote (`assets::CoverCloth`). That is the frame he lies down, unless others lay down with him (one a frame, below). Every mesh of him under that cover is cut from the kept cloth: the mesh for the level he is seen at, another level's after a zoom, and his shape for a click. So a zoom builds one mesh and runs no script, and a sleeping crowd runs none and builds none. The kept cloth is keyed by (cover, figure, body, clip, the top he lies on, seed). It is dropped when the asset registry reloads, and past 512 kept cloths the least lately worn go; a view config reload clears the meshes and keeps the cloths, since a cloth does not depend on the view. The bound is a count and not a time so that a dormitory the camera left an hour ago is drawn from kept cloths when it comes back, with no script run. `/api/state?what=uprights` reports `figures.coverScriptRuns`, `coverScriptMicroseconds`, and `coverRunsDeferred` for the frame and `coverScriptRunsTotal` and `meshBuildsTotal` since the game began.
+**When the script runs.** Once each time a figure lies down on a covered item: the cloth is not in the cache, so `FigureDrawing::clothReady` runs the script and keeps what it wrote (`assets::CoverCloth`). That is the frame he lies down, unless others lay down with him (one a frame, below). Every mesh of him under that cover is cut from the kept cloth: the mesh for the level he is seen at, another level's after a zoom, and his shape for a click. So a zoom builds one mesh and runs no script, and a sleeping crowd runs none and builds none. A sleeper who already has a mesh when his script runs is drawn covered the frame after. The kept cloth is keyed by (cover, figure, body, clip, the top he lies on, seed). It is dropped when the asset registry reloads, and past 512 kept cloths the least lately worn go; a view config reload clears the meshes and keeps the cloths, since a cloth does not depend on the view. The bound is a count and not a time so that a dormitory the camera left an hour ago is drawn from kept cloths when it comes back, with no script run. `/api/state?what=uprights` reports `figures.coverScriptRuns`, `coverScriptMicroseconds`, and `coverRunsDeferred` for the frame and `coverScriptRunsTotal` and `meshBuildsTotal` since the game began.
 
 **One run a frame.** A frame runs one cover script at most (`FigureDrawing::kCoverRunsPerFrame`), so a dormitory lying down together is covered a sleeper a frame and no frame pays for more than one run. The run goes to whoever has waited longest, and of two who began waiting in the same frame to the lower seed, so nobody is passed over for a later arrival. A sleeper whose cloth is not spread yet is keyed and drawn as a sleeper with no cover, lying where he will lie; once his cloth is kept he is drawn under it and stays so. `coverRunsDeferred` counts the sleepers a frame left waiting.
 
@@ -1331,7 +1338,7 @@ It writes with `cloth`. Points are `{x=, y=, z=}`, and a call with a key it does
 
 **The shipped blanket** (`blanket.lua`) pulls the cloth up to `upTo` of his spine, 0.10 lower to 0.05 higher by the seed, with its top edge up to 7 degrees off square. It writes the sheet flat on the mattress, the sides hanging down by `hang`, one loft over him whose cross-sections are his parts' sections with the cloth falling away from each at a slope the seed picks for each side, a cut facing his head so his chest shows under the top edge from that side, the hem band from `hemLod`, and one or two crease lines from `foldLod`. Parts wholly under it are hidden. It is flat green cloth at 4 and 8 px/m and gains its rim, lit tone, hem, and creases at 24.
 
-**A pack is put by to lie down, and to sit, and armor to lie down.** A garment with a `<pack>` is not worn by a figure lying or seated (`GarmentDef::wornDuring`): neither the pack nor its strap shell is in his layers or his mesh, in a bed, on the ground, or on a chair, so no pack lies under a sleeper, shows through a cover, or passes through a chair's back, and the cloth is spread over him as he is without it. This is the simplest right thing and not a pack drawn beside the bed: where a pack is put down is an item's business, for when garments are items. A garment that says `armor="true"` (the Helmet and the Breastplate, with its pauldrons, bracers, and greaves) comes off to sleep the same way, helmet included, so a guard's hair shows on the pillow; seated he keeps it on. Clothes, a coat among them, stay on. All of it is back on when he gets up: what he wears never changed, only what is drawn of it.
+**A pack is put by to lie down, and to sit, and armor to lie down.** A garment with a `<pack>` is not worn by a figure lying or seated (`GarmentDef::wornDuring`): neither the pack nor its strap shell is in his layers or his mesh, in a bed, on the ground, or on a chair, so no pack lies under a sleeper, shows through a cover, or passes through a chair's back, and the cloth is spread over him as he is without it. This is the simplest right thing and not a pack drawn beside the bed: where a pack is put down is an item's business, for when garments are items. A garment on the Armour layer (the Helmet and the Breastplate, with its pauldrons, bracers, and greaves) comes off to sleep the same way, helmet included, so a guard's hair shows on the pillow; seated he keeps it on. Clothes, a coat among them, stay on. All of it is back on when he gets up: what he wears never changed, only what is drawn of it.
 
 **Not built.** The cloth does not move as he breathes.
 
@@ -1424,13 +1431,13 @@ A colonist stands, walks, works, and sleeps on the ground or in a bed at any tur
 
 ### Stage 2: the body generator
 
-Built. Every colonist gets a rolled body, skin, and hair colour. `ecs/components/Body.h` and `ecs/figure/BodyRoll.cpp/.h/.test.cpp` in sim (same seed, same body; every draw inside its range). `body.xml` holds the ranges and palettes, `GameScene::spawnColonist` rolls, `FigureDrawing` reads `Body` into the key, `/api/dev/colonist` takes body parameters while the colonists view reports each body. Hair stays Bun for everyone until stage 5. With a body each the mesh table holds N times what it did, so a kept mesh is packed to under two fifths of its bytes, the nearest level's steps are a quarter of what they were, and the bound is 256 MiB (5.1, 5.14); a pinned figure leans until his hands reach (5.3). What reads a figure's size already read it from the figure as drawn (the outline and click shape, the crown a marker stands on, the sleeper a cover is spread over), so each follows the body with no change of its own. Sight is not the body's: every colonist's eye is at the one `kEyeHeightMm`, and a colonist blocks sight as the base body's height does.
+Built. Every colonist gets a rolled body, skin, and hair colour. `ecs/components/Body.h` and `ecs/figure/BodyRoll.cpp/.h/.test.cpp` in sim (same seed, same body; every draw inside its range). `body.xml` holds the ranges and palettes, `GameScene::spawnColonist` rolls, `FigureDrawing` reads `Body` into the key, `/api/dev/colonist` takes body parameters while the colonists view reports each body. Hair stays Bun for everyone until stage 5. Each figure holds one mesh of his own (5.14), so a body each costs no more memory than one body did; a pinned figure leans until his hands reach (5.3). What reads a figure's size already read it from the figure as drawn (the outline and click shape, the crown a marker stands on, the sleeper a cover is spread over), so each follows the body with no change of its own. Sight is not the body's: every colonist's eye is at the one `kEyeHeightMm`, and a colonist blocks sight as the base body's height does.
 
 Scenario `39-colonist-bodies.md`: spawn six colonists; they differ in height, build, and skin; the tallest and shortest stand beside a wall of known height and read right; each one walks, works, and sleeps; a relaunch gives the same six.
 
 ### Stage 3: garments and outfits
 
-Built. The seven garment defs; `figure/FigureGarments.cpp/.h/.test.cpp` (the hang, cap, pack, helmet, and the decals of any layer, which moved there from `FigureMesh.cpp`); `FigureLoft` stacks any number of layers a bone and carries shells; `FigureHead` draws a helmet's cover; `FigureMesh` draws the pack and the hang as parts of their own. `Human.xml` has the six outfits and a `<wardrobe>` (4.8), which this stage added: `ecs::rollWorn` (`ecs/figure/WornRoll.cpp/.h/.test.cpp`) rolls an `ecs::Worn` from it after the body in `GameScene::spawnColonist`. `FigureDrawing` keys a mesh by the person, a body in an outfit (5.1). `/api/dev/wear?colonist=<id>&outfit=<name>` dresses a colonist in an outfit as its def writes it, the colonists view lists `worn` (each garment and its colours), and the Gear tab lists what is worn, outermost first, where it had six empty slots. A pack is not worn lying down (5.16). The plan as it was written:
+Built. The seven garment defs; `figure/FigureGarments.cpp/.h/.test.cpp` (the hang, cap, pack, helmet, and the decals of any layer, which moved there from `FigureMesh.cpp`); `FigureLoft` stacks any number of layers a bone and carries shells; `FigureHead` draws a helmet's cover; `FigureMesh` draws the pack and the hang as parts of their own. `Human.xml` has the six outfits and a `<wardrobe>` (4.8), which this stage added: `ecs::rollWorn` (`ecs/figure/WornRoll.cpp/.h/.test.cpp`) rolls an `ecs::WornLooks` from it after the body in `GameScene::spawnColonist` (the garments are items since 2026-12-23, [Worn](../physical-stack-inventory.md#worn)). `FigureDrawing` keys a mesh by the person, a body in an outfit (5.1). `/api/dev/wear?colonist=<id>&outfit=<name>` dresses a colonist in an outfit as its def writes it, the colonists view lists `worn` (each garment, its material, and its colours), and the Gear tab lists what is worn, outermost first, where it had six empty slots. A pack is not worn lying down (5.16). The plan as it was written:
 
 Create the remaining garment defs (Underclothes, Boots, LongCoat, PaddedJacket, Breastplate, Helmet, Backpack), `figure/FigureGarments.cpp/.h/.test.cpp` (hang, cap, pack, shell, cover, decals; any order of the garments on the lean, heavy, and brawny extremes leaves no layer inside another), `ecs/components/Worn.h`. Change `FigureLoft.cpp` (layers beyond one per bone), `Human.xml` (the six outfits), `GameScene.cpp` (a rolled starting outfit and colours), `GearTabView.cpp` (lists what is worn; stage 8 deleted its fixed silhouette). Touches `FigureLoft` and `FigureHead` (the helmet cover), so it does not run beside stage 5.
 
@@ -1458,7 +1465,7 @@ Scenario 32 gained: at the default zoom a colonist in an episode reads as upset 
 
 ### Stage 7: carrying
 
-Built. `clips.xml` holds `carry` and `hold` (4.9); `FigureLoader.cpp` reads `hands="holding"` and `FigurePose.cpp` draws such arms at their true reach (5.3); `FigureOrder.cpp/.test.cpp` hold the carried rules (`orderCarried`, 5.8); `FigureMesh.cpp` places the thing and cuts the mesh about it (4.11), and `FigurePackedMesh` keeps the cut; `FigureDrawing.cpp` finds what he carries, keys its box, and writes the records, and answers a click on it (5.11); `InstancedEntityRenderer.cpp` draws the two runs; `DynamicEntityRenderSystem.cpp`'s skip is "drawn by its carrier".
+Built. `clips.xml` holds `carry` and `hold` (4.9); `FigureLoader.cpp` reads `hands="holding"` and `FigurePose.cpp` draws such arms at their true reach (5.3); `FigureOrder.cpp/.test.cpp` hold the carried rules (`orderCarried`, 5.8); `FigureMesh.cpp` places the thing and cuts the mesh about it (4.11); `FigureDrawing.cpp` finds what he carries, keys its box, and writes the records, and answers a click on it (5.11); `InstancedEntityRenderer.cpp` draws the two runs; `DynamicEntityRenderSystem.cpp`'s skip is "drawn by its carrier".
 
 Departing from the plan above: the thing is its own records between two runs of the mesh and not a part in it (4.11, 5.14); `hold` was added for standing; the rules are against the whole trunk (5.8); packaged furniture is the item itself, drawn from its own parts at the size that fits, standing on the Packaging Crate, a pallet with corner posts that hides none of it, both drawn by their strip layouts at one turn on the ground and in his arms alike (a closed crate that turned was built first and rejected, since it hid what was in it); what he has and does not hold stands on the ground by him (4.11).
 
@@ -1476,7 +1483,7 @@ What it shows is `world-view/.../FigureStage.cpp/.h/.test.cpp`, which has no ui 
 - **One scale.** The stage fits the largest body the def rolls, over every turn and the clip's cycle in the posture picked, so he does not change size as he turns or as a slider moves. Another clip, posture, or view fits again. It is measured in the def's first outfit and the base body's hair, with a margin for the others: a test holds every shipped outfit and style on that body, standing and facing the viewer.
 - **When it builds.** A step of the cycle is built when it is first shown and kept until a pick changes, so nothing is built while nothing changes, and a clip that has played round once is not built again.
 
-`GearTabView.cpp` draws the colonist's own figure where its fixed silhouette was: his `ecs::Body` and `ecs::Worn`, from the front (5.17), standing, facing the viewer, in no posture and with nothing in his arms, by the same staging, built when he or what he wears changes. One scale for every colonist, so a tall one is taller there. The tab's Back slot names the worn garment that has a `<pack>`, which is then not in the Worn list; with none worn it is empty.
+`GearTabView.cpp` draws the colonist's own figure where its fixed silhouette was: his `ecs::Body` and what he wears, from the front (5.17), standing, facing the viewer, in no posture and with nothing in his arms, by the same staging, built when he or what he wears changes. One scale for every colonist, so a tall one is taller there. The tab's Back slot names the garment worn on the `back` place, a pack or a cape, which is then not in the Worn list; with none worn it is empty.
 
 Two faults of earlier stages showed at this size and are fixed for the game too: scalp at the crown of a style whose cover met the head's edge between two quads (5.6), and a line one pixel wide down a sitter where a chair's strip ran past his cut (5.9).
 
@@ -1499,14 +1506,13 @@ These are open work, each to be fixed or accepted in the stage named.
 | Seen from the front (chair turns near 0), a sitter covers nearly all of his chair: a small seat under a big-headed person, and he can read as crouching | not planned; it is what the view shows |
 | Sitting down and getting up are instant, and he moves from where he stood to the seat in one frame | not planned; as any pose change |
 | Ball pauldrons look like balls: left as they are in stage 3, where they read as shoulder armour at the play zooms and as balls close in. A shaped plate wants a cap kind of its own | not planned |
-| A sleeper keeps his helmet and breastplate on in bed | when garments are items |
 | A coat's skirt is a second tier wider than the trunk above it, so from the front the coat reads as a short jacket over a bell and not one long line | not planned; a top ring that follows the trunk's own shape down past the belt is the fix |
 | Seen from the front, the shade down the right of the trunk narrows in toward the crotch and the thigh's own shade starts outside it, so a lit wedge lies between them | not planned; one tone over the trunk and thighs together is the fix |
 | Seen from the front his hands are mittens with no thumb, and in profile his nose is a round lump that overlaps his eye. Both are the game's parts, too small to tell there | not planned |
 | The enlarged head makes a figure stand taller than its stated height | accepted, or 2 |
 | 7 of 432 sit, lie, and carry cases had a part-order loop on the approved look | 4, 7: none carrying as built (5.8) |
 | A carried crate's deck is as wide as its carrier is tall on the screen: from the front it hides him from the waist down, and from behind it shows past him | accepted, or a smaller pallet (open question 9) |
-| An item too big for the crate is drawn smaller on it than it is installed: the Shelf at 0.6, the Workbench at 0.468, the Straw Bed at 0.422. It grows to its size when it is set up | accepted, or a pallet that follows the item (open question 9) |
+| An item too big for the crate is drawn smaller on it than it is installed: the Shelf at 0.6, the Workbench and the Loom at 0.468, the Straw Bed at 0.422. It grows to its size when it is set up | accepted, or a pallet that follows the item (open question 9) |
 | What a seated colonist has in both arms is drawn before him without looking for a wall or furniture there, so it can be drawn into one | not planned |
 | `AnimationState::clip` names `carry` or `hold` only while the carrier is in view; out of view it is `walk` or `stand`. Nothing saves it or decides by it, so only the phase he comes back into view at differs | not planned |
 | The hands on a carried thing are mostly not seen, and nothing is drawn in one hand | not planned |
@@ -1516,7 +1522,7 @@ These are open work, each to be fixed or accepted in the stage named.
 | The shin's drawn length varies up to 16% through the walk (the reach rule shortens a swinging shin: 0.308 to 0.368 m on the base human) | 1 |
 | A planted foot drifts 3 to 5 cm a step | 1 |
 | The walk was watched in stage 1 as strips of stills only (no leg pops seen); foot drift and shin length were not measured in the game | 2 |
-| From 48 px/m in, a crowd walking every way asks for more meshes than the one a frame builds, so most walkers' legs move in fewer steps than the walk has, for as long as they keep turning (5.14) | not planned; a mesh posed on the GPU from one a body, or built off the frame's thread ahead of the walker |
+| A crowd of about fifty walking close to the camera is more than three or five threads build a frame, so its legs move in fewer steps than the walk has (5.15) | accepted; more threads take from the game's own |
 | At the default zoom `tired` reads from the front and the side; from straight behind it is the narrow shoulders and sunk head only, the weakest of its views. `upset` reads by its elbows from the front and back and less from the side; `hurt` reads as a crouch | accepted |
 | Over a load in the arms, work at a surface, and a seat a posture is the lean, the head, and the face only, so at the default zoom the mood of a carrier, a worker, or a sitter is hard to tell | accepted: the limbs are the clip's |
 | With the head pitched forward (`tired`, `hurt`, and anyone leaning over a surface) the mouth is at or past the head's lower edge and is mostly not seen; the brows and eyes carry the face | not planned; it is where the view puts a lowered face |

@@ -52,6 +52,8 @@
 #include <assets/MoodConfig.h>
 #include <assets/RecipeRegistry.h>
 
+#include "../ItemCounts.test.h"
+
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
 
@@ -453,7 +455,7 @@ namespace ecs::test {
 			world->addComponent<Inventory>(store, Inventory::createForStorage());
 			world->addComponent<StorageConfiguration>(store, StorageConfiguration{});
 			if (count > 0) {
-				world->getComponent<Inventory>(store)->addItem(item, count);
+				addItem(*world->getComponent<Inventory>(store), item, count);
 			}
 			const uint32_t definition = assets::AssetRegistry::Get().getDefNameId("Test_LowMoodStorage");
 			for (const EntityID entity : knownBy) {
@@ -530,12 +532,12 @@ namespace ecs::test {
 
 		/// What the chains set down on the ground, as the game lands it: what, where, and how many.
 		void hearDrops() {
-			world->getSystem<ActionSystem>().setDropResourceCallback([this](const std::string& defName, world::WorldPoint at, uint32_t quantity, world::WorldPoint) {
+			world->getSystem<ActionSystem>().setDropResourceCallback(countedDrops([this](const std::string& defName, world::WorldPoint at, uint32_t quantity, world::WorldPoint) {
 				const glm::vec2 landed = world::offset(kLanding, at);
 				const float		x = landed.x;
 				const float		y = landed.y;
 				drops.push_back({.defName = defName, .at = {x, y}, .quantity = quantity});
-			});
+			}));
 		}
 
 		/// The bio piles within `radius` of `at`.
@@ -952,7 +954,7 @@ namespace ecs::test {
 		load({"human/oversleep"});
 		const EntityID low = colonist(kLowMood);
 		needAt(low, "energy", 50.0F);
-		world->getComponent<Inventory>(low)->addItem("Berry", 3);
+		addItem(*world->getComponent<Inventory>(low), "Berry", 3);
 		world->update(0.016F);
 		lookNow(low);
 		world->update(0.016F);
@@ -2190,7 +2192,7 @@ namespace ecs::test {
 		world->update(0.016F);
 		EXPECT_FALSE(inEpisode(bob)) << "three left is no last of anything";
 
-		world->getComponent<Inventory>(store)->removeItem("Berry", 1);
+		removeItem(*world->getComponent<Inventory>(store), "Berry", 1);
 		storageChanged(*world);
 		lookNow(bob);
 		lookNow(sated);
@@ -2214,7 +2216,7 @@ namespace ecs::test {
 		// Eve carries berries of her own; the last two are stew, and it is the stew she eats.
 		const EntityID eve = colonist(kLowMood, {0.0F, 40.0F});
 		needAt(eve, "hunger", 70.0F);
-		world->getComponent<Inventory>(eve)->addItem("Berry", 3);
+		addItem(*world->getComponent<Inventory>(eve), "Berry", 3);
 		const EntityID last = storeAt({3.0F, 40.0F}, "Test_LowMoodStew", 2, {eve});
 		world->update(0.016F);
 		lookNow(eve);
@@ -2345,7 +2347,7 @@ namespace ecs::test {
 		const EntityID laden = colonist(kLowMood, {0.0F, 40.0F});
 		const EntityID empty = colonist(kLowMood, {0.0F, 80.0F});
 		name(bob, "Bob");
-		world->getComponent<Inventory>(laden)->addItem("Test_LowMoodAnvil", 1);
+		addItem(*world, *world->getComponent<Inventory>(laden), "Test_LowMoodAnvil", 1);
 		const EntityID store = storeAt({3.0F, 0.0F}, "Berry", 60, {bob, laden});
 		accepts(store, "Berry", 50);
 		storeAt({3.0F, 80.0F}, "Berry", 0, {empty});
@@ -2403,9 +2405,9 @@ namespace ecs::test {
 		const EntityID bob = colonist(kLowMood);
 		const EntityID eve = colonist(kLowMood, {0.0F, 40.0F});
 		const EntityID plenty = storeAt({3.0F, 0.0F}, "Test_LowMoodSmallBerry", 300, {bob});
-		world->getComponent<Inventory>(plenty)->addItem("Test_LowMoodStew", 1);
+		addItem(*world->getComponent<Inventory>(plenty), "Test_LowMoodStew", 1);
 		const EntityID few = storeAt({3.0F, 40.0F}, "Test_LowMoodSmallBerry", 100, {eve});
-		world->getComponent<Inventory>(few)->addItem("Test_LowMoodStew", 1);
+		addItem(*world->getComponent<Inventory>(few), "Test_LowMoodStew", 1);
 		world->update(0.016F);
 		lookNow(bob);
 		lookNow(eve);
@@ -2451,13 +2453,13 @@ namespace ecs::test {
 		walking();
 		const EntityID bob = colonist(kLowMood);
 		const EntityID store = storeAt({3.0F, 0.0F}, "Berry", 20, {bob});
-		world->getComponent<Inventory>(store)->addItem("Test_LowMoodStew", 1);
+		addItem(*world->getComponent<Inventory>(store), "Test_LowMoodStew", 1);
 		world->update(0.016F);
 		ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(bob, "human/hoard", store), AIDecisionSystem::EpisodeRefusal::None);
 		updateUntil([&] { return carriedOf(bob, "Test_LowMoodStew") == 1U; }, 400, 0.02F);
 		ASSERT_EQ(carriedOf(bob, "Test_LowMoodStew"), 1U) << "the stew first";
 		ASSERT_EQ(carriedOf(bob, "Berry"), 0U) << "the berries not yet";
-		world->getComponent<Inventory>(store)->removeItem("Berry", 20);
+		removeItem(*world->getComponent<Inventory>(store), "Berry", 20);
 		storageChanged(*world);
 		updateUntil([&] { return !inEpisode(bob); }, 100, 0.2F);
 		EXPECT_FALSE(inEpisode(bob));
@@ -2519,7 +2521,7 @@ namespace ecs::test {
 		const EntityID laden = colonist(kLowMood, {0.0F, 120.0F});
 		name(bob, "Bob");
 		world->getComponent<Appearance>(rin)->defName = std::string(kHumanDefinition);
-		world->getComponent<Inventory>(laden)->addItem("Test_LowMoodAnvil", 1);
+		addItem(*world, *world->getComponent<Inventory>(laden), "Test_LowMoodAnvil", 1);
 		const EntityID store = storeAt({3.0F, 0.0F}, "Test_LowMoodStone", 60, {bob, laden});
 		storeAt({3.0F, 60.0F}, "Test_LowMoodStone", 0, {empty});
 		world->update(0.016F);
@@ -2668,7 +2670,7 @@ namespace ecs::test {
 			ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(taker, taking.behavior, store), AIDecisionSystem::EpisodeRefusal::None)
 				<< taking.behavior;
 			world->update(0.016F);
-			world->getComponent<Inventory>(store)->removeItem(taking.goods, 2);
+			removeItem(*world->getComponent<Inventory>(store), taking.goods, 2);
 			storageChanged(*world);
 			updateUntil([&] { return !inEpisode(taker); }, 200, 0.2F);
 			EXPECT_FALSE(inEpisode(taker)) << taking.behavior;
@@ -2730,7 +2732,7 @@ namespace ecs::test {
 		walking();
 		const EntityID packed = colonist(80.0F);
 		const EntityID empty = colonist(80.0F, {0.0F, 40.0F});
-		world->getComponent<Inventory>(packed)->addItem("Berry", 2);
+		addItem(*world->getComponent<Inventory>(packed), "Berry", 2);
 		const EntityID store = storeAt({4.0F, 0.0F}, "Test_LowMoodStew", 3, {packed});
 		const EntityID other = storeAt({4.0F, 40.0F}, "Test_LowMoodStew", 3, {empty});
 		needAt(packed, "hunger", 40.0F);

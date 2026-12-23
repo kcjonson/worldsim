@@ -5,9 +5,17 @@
     <defName>Trousers</defName>
     <label>Trousers</label>
     <assetType>garment</assetType>
-    <garment fits="Human">
-      <color name="main" value="#465068"/>
-      <color name="trim" value="#2B2119"/>
+    <category>Clothing</category>
+    <item>
+      <stackSize>1</stackSize>
+      <mass>0.6</mass>
+    </item>
+    <capabilities>
+      <carryable quantity="1"/>
+    </capabilities>
+    <garment fits="Human" kind="trousers" places="legs" layer="Clothes" materialGroup="cloth">
+      <color name="main"/>
+      <color name="trim" value="#2B2119"/> <!-- the belt, whatever the cloth -->
       <piece bone="torso" from="0" to="0.44" standOff="0.01"/>
       <piece bone="thigh" from="0" to="1" standOff="0.012"/>
       <piece bone="shin" from="0" to="1" standOff="0.012 0.022"/>

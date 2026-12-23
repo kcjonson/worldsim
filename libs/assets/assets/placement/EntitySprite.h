@@ -17,7 +17,7 @@
 namespace assets {
 
 	struct ItemLayout;
-	struct PackedFigureMesh;
+	struct FigureMesh;
 
 	struct EntitySprite {
 		std::string defName;
@@ -49,10 +49,10 @@ namespace assets {
 		// A skeleton figure's mesh at its pose, in view metres about `position` (skeleton-figures 5.9), drawn as it is:
 		// no template, rotation, scale, or tint. Owned by the producer (worldview::FigureDrawing) until its next frame.
 		// Null for everything else.
-		const PackedFigureMesh* figureMesh = nullptr;
+		const FigureMesh* figureMesh = nullptr;
 		// Which slice of that mesh this record draws, for a figure seated in an item, cut among its strips
-		// (PackedFigureMesh::slices); kWholeFigure draws all of it.
-		// A figure carrying something is two records about the thing's own (PackedFigureMesh::carry): what of him is
+		// (FigureMesh::slices); kWholeFigure draws all of it.
+		// A figure carrying something is two records about the thing's own (FigureMesh::carry): what of him is
 		// painted before it, and what after.
 		static constexpr uint32_t kWholeFigure = 0xFFFFFFFFU;
 		static constexpr uint32_t kUnderCarried = 0xFFFFFFFEU;

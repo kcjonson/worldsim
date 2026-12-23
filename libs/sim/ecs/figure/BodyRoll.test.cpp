@@ -28,6 +28,7 @@ namespace ecs {
 				const std::filesystem::path world = test_support::repoRoot() / "assets" / "world";
 				std::filesystem::copy(world / "creatures" / "Human", temporary.path() / "Human");
 				std::filesystem::copy(world / "garments", temporary.path() / "garments", std::filesystem::copy_options::recursive);
+				std::filesystem::copy(world / "materials", temporary.path() / "materials", std::filesystem::copy_options::recursive);
 				assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 				registry.clear();
 				registry.loadDefinitionsFromFolder(temporary.path().string(), assets::AssetChecks::Authoring);
@@ -142,7 +143,7 @@ namespace ecs {
 			std::mt19937 withHair(seed);
 			std::mt19937 without(seed);
 			Body		 body = rollBody(*figure, withHair);
-			const Worn	 worn = rollWorn(*figure, assets::AssetRegistry::Get(), withHair);
+			const WornLooks worn = rollWorn(*figure, assets::AssetRegistry::Get(), withHair);
 			rollHair(*figure, body, withHair);
 			const Body bare = rollBody(*figure, without);
 			EXPECT_EQ(rollWorn(*figure, assets::AssetRegistry::Get(), without), worn);

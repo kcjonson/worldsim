@@ -26,6 +26,8 @@ A **chunk** is a fixed-size square region of the 2D game world that serves as:
 
 **Chunk Size**: **512 × 512 tiles** (512m × 512m)
 
+This is what the code does today. In [World Coordinates](./world-coordinates.md) section 2.2 a chunk is about 512 m each way, with any number of neighbours.
+
 **Rationale**:
 - Large enough to contain meaningful gameplay (settlements, resources)
 - Covers 2-4 screens at 5K resolution (comfortable for player)
@@ -54,7 +56,7 @@ A **chunk** is a fixed-size square region of the 2D game world that serves as:
 
 ### Chunk Structure
 
-A chunk is found by a `world::ChunkCoordinate`: a sheet, a column, and a row, with no arithmetic of its own; its corner is `WorldPoint(chunk, glm::dvec2(0.0))`, and the chunks around it come from `WorldGrid` ([World Coordinates](./world-coordinates.md) 2.5). The `WorldPosition` in the pseudocode below is the float position `world::WorldPoint` replaced.
+A chunk is found by a `world::ChunkCoordinate`: a sheet, a column, and a row, with no arithmetic of its own; its corner is `WorldPoint(chunk, glm::dvec2(0.0))`, and the chunks around it come from `WorldGrid` ([World Coordinates](./world-coordinates.md) section 2.2 replaces this). The `WorldPosition` in the pseudocode below is the float position `world::WorldPoint` replaced.
 
 ```cpp
 struct Chunk {
@@ -639,7 +641,7 @@ void SynchronizeChunk(ChunkCoordinate coord) {
 
 ### World Wrapping
 
-> **Replaced by [World Coordinates](./world-coordinates.md).** That document defines the world's shape, its wrap, and its poles; what follows in this section is kept for its history only.
+> **Replaced by [World Coordinates](./world-coordinates.md).** That document defines the world's shape and its poles; what follows in this section is kept for its history only.
 
 Since the world is spherical:
 
@@ -658,7 +660,7 @@ ChunkCoordinate NormalizeChunkCoord(ChunkCoordinate coord, int planetCircumferen
 
 ### Poles
 
-> **Replaced by [World Coordinates](./world-coordinates.md).** That document defines the world's shape, its wrap, and its poles; what follows in this section is kept for its history only.
+> **Replaced by [World Coordinates](./world-coordinates.md).** That document defines the world's shape and its poles; what follows in this section is kept for its history only.
 
 Near poles, chunks may be smaller in world space (latitude lines converge). Handle in coordinate transformation:
 

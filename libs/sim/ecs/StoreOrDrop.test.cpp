@@ -9,6 +9,8 @@
 
 #include "assets/AssetRegistry.h"
 
+#include "ItemCounts.test.h"
+
 #include <gtest/gtest.h>
 #include <ecs/LandingPoints.test.h>
 
@@ -55,11 +57,11 @@ TEST_F(StoreOrDropTest, StorageRoomForClampsToConfiguredMax) {
 	config.setRule(StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .maxAmount = 10});
 	Inventory store;
 	store.maxCapacity = 2;
-	store.addItem("Wood", 3);
+	addItem(store, "Wood", 3);
 	ASSERT_EQ(store.addableCount("Wood"), 77U) << "37 left in the stack + one free slot of 40";
 
-	EXPECT_EQ(storageRoomFor(config, store, "Wood", assets::ItemCategory::RawMaterial), 7U);
-	EXPECT_EQ(storageRoomFor(config, store, "Wood", assets::ItemCategory::Food), 0U);
+	EXPECT_EQ(storageRoomFor(world, config, store, "Wood", assets::ItemCategory::RawMaterial), 7U);
+	EXPECT_EQ(storageRoomFor(world, config, store, "Wood", assets::ItemCategory::Food), 0U);
 }
 
 // A crafting station in reach only takes its recipe's bill, so store-first passes it for the storage container.
@@ -69,7 +71,10 @@ TEST_F(StoreOrDropTest, SkipsCraftingStationInReach) {
 	const EntityID container = createStorageContainer({1.2F, 0.0F});
 
 	int		 dropCalls = 0;
-	uint32_t stored = storeOrDrop(world, "Wood", 5, fromLanding(0.0F, 0.0F), [&](const std::string&, world::WorldPoint, uint32_t, world::WorldPoint) { ++dropCalls; });
+	uint32_t stored = storeOrDrop(
+		world, GoodsForTest::of("Wood", 5), fromLanding(0.0F, 0.0F),
+		countedDrops([&](const std::string&, world::WorldPoint, uint32_t, world::WorldPoint) { ++dropCalls; })
+	);
 
 	EXPECT_EQ(stored, 5U);
 	EXPECT_EQ(world.getComponent<Inventory>(station)->getQuantity("Wood"), 0U);

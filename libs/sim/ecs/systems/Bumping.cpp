@@ -57,8 +57,11 @@ namespace ecs {
 				// leave this claim short still. A source whose count is unknown is short of nothing, as the reading reads it
 				// (ecs::sourceAvailability gives it the units wanted when nothing takes it), so it bumps nobody.
 				const std::optional<uint32_t> live =
-					m_loosePiles != nullptr ? takeableUnits(*world, *m_loosePiles, m_registry, target, leavesMinimum(task.chain.goal.rootGoalId))
-											: std::nullopt;
+					m_loosePiles != nullptr
+						? takeableUnits(
+							  *world, *m_loosePiles, m_registry, target, leavesMinimum(task.chain.goal.rootGoalId), {.index = &m_claims, .self = self}
+						  )
+						: std::nullopt;
 				const uint64_t wanted = claim.quantity() + othersClaimed;
 				if (!live.has_value() || wanted <= *live) {
 					continue;

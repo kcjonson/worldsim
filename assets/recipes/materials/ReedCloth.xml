@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Reed Cloth Recipe - Weave Plant Fiber into a bolt of cloth -->
+<!-- workAmount is required. Left out: an input or output count is 1 (a whole number, 1 or more, when given), innate is false (true or false when given). Each thing, and a station other than none, names a definition. -->
+<RecipeDef>
+    <defName>ReedCloth</defName>
+    <label>Reed Cloth</label>
+    <description>A coarse, undyed cloth of reed and grass fiber.</description>
+
+    <!-- Required materials: what the bolt weighs, 0.4 kg of fiber -->
+    <inputs>
+        <input thing="PlantFiber" count="4"/>
+    </inputs>
+
+    <!-- Woven at a loom -->
+    <station>Loom</station>
+
+    <outputs>
+        <output thing="ReedCloth" count="1"/>
+    </outputs>
+
+    <skill>Tailoring</skill>
+    <!-- 1 game hour at 100 work a game minute -->
+    <workAmount>6000</workAmount>
+
+    <!-- All colonists know this from start -->
+    <innate>true</innate>
+</RecipeDef>
