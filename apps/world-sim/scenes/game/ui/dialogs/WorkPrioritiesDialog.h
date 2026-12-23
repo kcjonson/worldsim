@@ -91,9 +91,9 @@ namespace world_sim {
 		// What is filtered for, on the closed button, and that nothing is found.
 		void showWhatIsInForce();
 		void openFilter(int player);
-		// Of the cells, the row that stays where it is as others join; null with none listed.
-		[[nodiscard]] sitka::Component* lineToHold() const;
-		// Empty room under the rows, for a row to be scrolled back to where it was when there are too few to scroll.
+		// Of the cells, the row the player is at: the open strip's, or the one under the pointer. Null with the pointer off them.
+		[[nodiscard]] sitka::Component* lineHeIsAt() const;
+		// Empty room under the rows, for the one he is at to be scrolled back to where it was when there are too few to scroll.
 		void setRoomBelow(float height);
 		void giveUpRoomBelow();
 		// The strip, or a menu.

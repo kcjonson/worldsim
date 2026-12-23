@@ -349,7 +349,11 @@ namespace world_sim {
 			// Rows that join by the colony's work push down none that is looked at.
 			std::optional<HeldPlace> held;
 			if (sized && model.rowsBy() == WorkPrioritiesModel::RowsBy::Work && model.rows().size() != cells.get()->getChildren().size()) {
-				if (const sitka::Component* line = lineToHold()) {
+				const sitka::Component* line = lineHeIsAt();
+				if (line == nullptr) {
+					line = firstInView(*down.get(), *cells.get());
+				}
+				if (line != nullptr) {
 					held.emplace(*down.get(), *line);
 				}
 			}
@@ -392,8 +396,7 @@ namespace world_sim {
 		nothingFound.get()->setVisible(model.rows().empty());
 	}
 
-	// The open strip's row, the one under the pointer, or the first in view.
-	sitka::Component* WorkPrioritiesDialog::lineToHold() const {
+	sitka::Component* WorkPrioritiesDialog::lineHeIsAt() const {
 		const sitka::Context& context = *dialog.get()->getContext();
 		const bool			  picking = strip.get() != nullptr && stripCell.get() != nullptr;
 		for (std::size_t index = 0; index < cells.get()->getChildren().size(); ++index) {
@@ -403,19 +406,20 @@ namespace world_sim {
 				return &line;
 			}
 		}
-		return firstInView(*down.get(), *cells.get());
+		return nullptr;
 	}
 
 	void WorkPrioritiesDialog::setRoomBelow(float height) {
 		rowsBody.get()->setMargin({0.0F, 0.0F, height, 0.0F});
 	}
 
-	// As much of it as he has scrolled up out of view.
+	// As much of it as he has scrolled up out of view, and all of it once he is at no row: the table then scrolls back to where
+	// its rows fill it.
 	void WorkPrioritiesDialog::giveUpRoomBelow() {
 		const float room = rowsBody.get()->getMargin().bottom;
-		const float unseen = down.get()->getScrollMax().y - down.get()->getScroll().y;
-		if (room > 0.0F && unseen > 0.0F) {
-			setRoomBelow(std::max(0.0F, room - unseen));
+		if (room > 0.0F) {
+			const float unseen = down.get()->getScrollMax().y - down.get()->getScroll().y;
+			setRoomBelow(lineHeIsAt() != nullptr ? std::max(0.0F, room - unseen) : 0.0F);
 		}
 	}
 
@@ -527,8 +531,8 @@ namespace world_sim {
 			if (isMenuOpen()) {
 				return {}; // it would lie over the menu
 			}
-			if (what.kind == HoverOf::Kind::Status) {
-				// What keeps each colonist from the row is asked of the world now, so its title is too.
+			if (what.kind == HoverOf::Kind::Status || what.kind == HoverOf::Kind::Cell || what.kind == HoverOf::Kind::Head) {
+				// What keeps a colonist from a row is asked of the world now, so what is said beside it is too.
 				model.readNumbers(*world);
 			}
 			WorkPrioritiesModel::Hover text = hoverText(what);

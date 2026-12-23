@@ -1666,14 +1666,39 @@ namespace world_sim::testing {
 		};
 		const auto top = [this](std::string_view id) { return shown(id)->screenBounds().y; };
 
-		// With fewer rows than it has room for. As the player scrolls back up there is no more below them than before.
+		// With fewer rows than it has room for. As the pointer leaves the rows, or the player scrolls back up, there is no more
+		// below them than before; on the strip of one of them it hasn't left.
 		const cedar::Rect few = shown("cell_hauling_everyone")->screenBounds();
+		const float		  firstRow = top("label_food");
+		const auto		  chooseMode = [&](float across) {
+			   const cedar::Rect choice = shown("work_mode")->screenBounds();
+			   clickAt({choice.x + (choice.width * across), choice.y + (choice.height * 0.5F)});
+		};
+		chooseMode(0.75F);
 		restAt({few.x + 20.0F, few.y + 11.0F});
-		ASSERT_NO_FATAL_FAILURE(worksAt("gather_plants"));
+		ASSERT_NO_FATAL_FAILURE(worksAt("clear_site"));
 		EXPECT_EQ(top("cell_hauling_everyone"), few.y);
+		press("cell_hauling_everyone");
+		frame();
+		ASSERT_NE(shown("level_3"), nullptr);
+		const cedar::Rect level = shown("level_3")->screenBounds();
+		restAt({level.x + 10.0F, level.y + 10.0F});
+		EXPECT_EQ(top("cell_hauling_everyone"), few.y);
+		ASSERT_NE(shown("work_levels"), nullptr);
+		chooseMode(0.25F);
+		frame();
+		frame();
+		EXPECT_EQ(shown("work_levels"), nullptr);
+		EXPECT_EQ(top("label_food"), firstRow);
+		EXPECT_EQ(shown("work_table")->getScrollMax().y, 0.0F);
+
+		const float hauling = top("cell_hauling_everyone");
+		restAt({few.x + 20.0F, hauling + 11.0F});
+		ASSERT_NO_FATAL_FAILURE(worksAt("gather_plants"));
+		EXPECT_EQ(top("cell_hauling_everyone"), hauling);
 		platform->push(
 			{.type = sitka::InputEvent::Type::Scroll,
-			 .position = cedar::Vec2{few.x + 20.0F, few.y + 11.0F} * app->uiLayoutScale(),
+			 .position = cedar::Vec2{few.x + 20.0F, hauling + 11.0F} * app->uiLayoutScale(),
 			 .scroll = {0.0F, 5.0F}}
 		);
 		frame();
@@ -1902,6 +1927,18 @@ namespace world_sim::testing {
 		frame();
 		EXPECT_EQ(hoverWords(), (std::vector<std::string>{"Ada Lovelace", "Zed New"}));
 		EXPECT_EQ(textsUnder(*shown("work_idle")).front()->getText(), "2 idle");
+
+		// A cell's too: she has got an axe since the table was read.
+		const assets::EntryLibrary& entries = ecs::testing::shippedEntries();
+		const ecs::EntityID			grace = scene.entities().newcomer;
+		ecs::setWorkPriority(scene.ecsWorld(), entries.workRows, grace, entries.findWorkRow("fell_trees"), ecs::kWorkForbidden);
+		frame();
+		frame();
+		const cedar::Rect felling = shown("cell_fell_trees_" + std::to_string(grace))->screenBounds();
+		scene.ecsWorld().getComponent<ecs::Inventory>(grace)->addItem("AxePrimitive", 1);
+		restAt({felling.x + 10.0F, felling.y + 10.0F});
+		const std::vector<std::string> words = hoverWords();
+		EXPECT_NE(std::ranges::find(words, "Axe, has one"), words.end());
 	}
 
 	// A name and a reason each longer than its share, each line's two side by side and all of it in the bubble.
