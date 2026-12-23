@@ -22,7 +22,7 @@ This covers interface chrome (panels, readouts, controls). For terrain and world
 
 The pre-game flow then the in-game HUD. See [screens/INDEX.md](./screens/INDEX.md).
 
-Splash → Main Menu → Scenario Select → Party Selection → World Generation → Landing Site → In-Game.
+Splash → Main Menu → Scenario Select → Party Selection → Landing Site → In-Game.
 
 ## Mocks
 
