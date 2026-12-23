@@ -22,7 +22,7 @@ The look was approved on 2026-12-19 from a study outside the repo. Nothing of th
 
 - No 3D renderer, depth buffer, or skinned mesh. Parts are convex fills in painter order.
 - No physics, cloth simulation, or inverse kinematics beyond a two-bone reach to a pin.
-- No character creator UI, no worn-equipment gameplay (slots, crafting, warmth). The data model leaves room for them; [equipment.md](../../design/game-systems/colonists/equipment.md) owns that design.
+- No character creator UI, no worn-equipment gameplay (slots, crafting, warmth). The data model leaves room for them; [clothing.md](../../design/game-systems/colonists/clothing.md) owns that design.
 - No save format. The game has none yet (`PauseMenuDialog.cpp:85`). Section 4.13 says what a save will need to hold.
 - Animals. How they are drawn is undecided (section 6), and the red deer stays on the cutout clip system.
 

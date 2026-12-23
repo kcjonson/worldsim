@@ -70,7 +70,10 @@ Everything about colonist behavior, needs, and mechanics.
 | [Work Priorities](./game-systems/colonists/work-priorities.md) | Work assignment |
 | [Schedules](./game-systems/colonists/schedules.md) | Time-of-day blocks working through work priorities |
 | [Preferences](./game-systems/colonists/preferences.md) | Likes and dislikes, how they form and change |
-| [Equipment & Inventory](./game-systems/colonists/equipment.md) | Worn slots, belt slots, weight-based pack, item size |
+| [Heads](./game-systems/colonists/heads.md) | Head shapes: jaws, chins, and face length, and how colonists get them |
+| [Clothing](./game-systems/colonists/clothing.md) | Places and layers, outfits and their conditions, materials, making and modding garments |
+| [Ownership](./game-systems/colonists/ownership.md) | Whose clothes, tools, beds, and storage a thing is, and what that changes |
+| [Equipment & Inventory](./game-systems/colonists/equipment.md) | Hands, belt slots, weight-based pack, item size |
 
 ### World
 
