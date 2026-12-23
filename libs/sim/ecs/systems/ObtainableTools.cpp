@@ -47,6 +47,16 @@ namespace ecs {
 		});
 	}
 
+	ToolAccess ObtainableTools::accessOf(const std::string& toolType, EntityID colonist, const Memory* memory) {
+		if (toolType.empty() || hasOwn(toolType, colonist)) {
+			return ToolAccess::Own;
+		}
+		if (memory == nullptr || !couldHave(toolType, colonist, *memory)) {
+			return ToolAccess::None;
+		}
+		return othersHaveEach(toolType, colonist, *memory) ? ToolAccess::OthersGet : ToolAccess::CouldGet;
+	}
+
 	bool ObtainableTools::hasOwn(const std::string& toolType, EntityID colonist) {
 		const Kind* kind = kindOf(toolType);
 		return kind != nullptr && std::ranges::find(kind->holders, colonist) != kind->holders.end();

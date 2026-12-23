@@ -20,6 +20,14 @@ namespace ecs {
 	class World;
 	struct Memory;
 
+	/// How a colonist stands to a type of tool, the best last.
+	enum class ToolAccess : uint8_t {
+		None,	   // he has none of his own, and there is none he could get
+		OthersGet, // another is on his way to each there is that he could get, or carrying it as goods
+		CouldGet,  // off the ground, or out of storage
+		Own
+	};
+
 	/// The colony's tools as they are when first asked, each member's packs and the storage containers gone through once
 	/// however many ask: build one for a poll, a refresh, or an update.
 	class ObtainableTools {
@@ -38,16 +46,20 @@ namespace ecs {
 		/// belt slot, or pack slot for it, how far off it is, and whether he has a way to it.
 		[[nodiscard]] bool couldHave(const std::string& toolType, EntityID colonist, const Memory& memory);
 
+		/// How `colonist`, a member of the colony whose memory this is, null for one with none, stands to tools of `toolType` by
+		/// the claims of the last decisions; Own for no tool.
+		[[nodiscard]] ToolAccess accessOf(const std::string& toolType, EntityID colonist, const Memory* memory);
 		/// Whether `colonist`, a member of the colony, has a tool of `toolType` of his own (holdsOwnTool).
 		[[nodiscard]] bool hasOwn(const std::string& toolType, EntityID colonist);
 		/// Whether `colonist`, who could get a tool of `toolType` (couldHave) and holds none, has a hand, belt slot, or pack slot
 		/// for one of them.
 		[[nodiscard]] bool hasRoomForOne(const std::string& toolType, EntityID colonist, const Memory& memory);
+
+	  private:
 		/// Whether each tool of `toolType` that `colonist` could get (couldHave) is one another colonist is on his way to or
 		/// carrying as goods, by the claims of the last decisions, so there is none for him now.
 		[[nodiscard]] bool othersHaveEach(const std::string& toolType, EntityID colonist, const Memory& memory);
 
-	  private:
 		/// The tools of one type the colony has, those lying loose aside.
 		struct Kind {
 			const std::string*	  toolType = nullptr;

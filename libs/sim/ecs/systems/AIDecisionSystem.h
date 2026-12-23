@@ -842,8 +842,7 @@ private:
 		/// walks to), on which a `<work>` is offered only where its guards let it start. Unset when there is none.
 		assets::EntryHandle<assets::ActionEntry> acting;
 		std::optional<assets::StepTarget>		 actingOn;
-		/// The skill its option scores with: the entry's `skill`, else the acting action's (its `<work>`'s rate, else its
-		/// duration's); none when neither names one.
+		/// The skill its option scores with (scoredSkillOf); none for work no skill is used in.
 		const std::string* skill = nullptr;
 		/// The acting `do` cuts the option's source: a take whose action works on harvestables (every member's, for a group). A
 		/// definition he holds no tool to cut is no source of it, and with no source he could cut the entry leaves no row.

@@ -64,6 +64,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 #### December 2026
 
+- [2026-12-23 - Hovers, search, and filters in the work table](./entries/2026-12-23-work-table-search.md)
 - [2026-12-23 - Colonists go and get the tool their work needs](./entries/2026-12-23-fetching-tools.md)
 - [2026-12-23 - The work table's numbers](./entries/2026-12-23-work-table-numbers.md)
 - [2026-12-23 - Work rows: open work, hours done, and why a row isn't moving](./entries/2026-12-23-work-row-stats.md)
@@ -199,7 +200,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 ## Quick Stats
 
-- **Total Entries:** 158 (entry files; the Major Milestones list below highlights notable ones)
+- **Total Entries:** 167 (entry files; the Major Milestones list below highlights notable ones)
 - **Latest Entry:** 2026-12-23
 - **Major Milestones:**
   - Colony orders: mark things to chop, harvest, mine, and hunt, with badges, asset-drawn marks, order tools, and region clears (2026-12-19)

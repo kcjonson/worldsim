@@ -12,8 +12,9 @@
 
 namespace world_sim {
 
-	// Green for 1, plain at the middle, dim at the last: what is wanted first stands out.
-	[[nodiscard]] cedar::Color workLevelColor(const sitka::Theme& theme, int level);
+	// Green for 1, plain at the middle, dim at the last: what is wanted first stands out. `dimmed` is for a cell without its
+	// tool.
+	[[nodiscard]] cedar::Color workLevelColor(const sitka::Theme& theme, int level, bool dimmed = false);
 
 	// Calls `onLevel` for a key that names a choice, and consumes it: 1 to 9, or X with none.
 	void pickWorkLevel(sitka::KeyEvent& event, const std::function<void(std::optional<int>)>& onLevel);

@@ -736,10 +736,10 @@ namespace ecs::test {
 		TEST_F(WorkHistoryTest, AReasonIsWhatHoldsUpThoseWhoMayDoIt) {
 			using enum assets::ItemCategory;
 			const EntityID ann = colonist();
+			const EntityID bob = colonist();
 			for (const char* top : {"food", "crafting", "construction", "gathering", "hauling"}) {
 				forbid(ann, top);
 			}
-			const EntityID bob = colonist();
 			puts(bob, ChainEntryKind::Idle, "common/wander");
 			knows(ann, "Rock", {20.0F, 0.0F});
 			mark("mine", "Rock", {20.0F, 0.0F});
@@ -837,7 +837,17 @@ namespace ecs::test {
 				EXPECT_EQ(each[1].reason.missing, (std::vector<MissingForWork>{{.tool = "Axe"}}));
 				EXPECT_EQ(each[2].reason.stall, WorkStall::Unseen);
 				EXPECT_EQ(each[3].reason.stall, WorkStall::EveryoneBusy);
+				for (const ColonistStall& his : each) {
+					const WorkStallReason ofRow = history->stallsOf(his.colonist)[row(rowId).index];
+					EXPECT_EQ(ofRow.stall, his.reason.stall);
+					EXPECT_EQ(ofRow.missing, his.reason.missing);
+				}
 			}
+			EXPECT_EQ(history->stallsOf(empty)[row("mine").index].stall, WorkStall::None) << "nothing open";
+			for (const EntityID who : {forbidden, blind, asleep}) {
+				EXPECT_EQ(history->onlyToolsMissingFor(who), std::vector<std::string>{});
+			}
+			EXPECT_EQ(history->onlyToolsMissingFor(empty), std::vector<std::string>{"Axe"});
 			const WorkTable table = history->table();
 			EXPECT_FALSE(table.colonists[0].allowed[row("fell_trees").index]);
 			EXPECT_TRUE(table.colonists[0].allowed[row("gathering").index]);

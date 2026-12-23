@@ -71,6 +71,7 @@ add_library(sim
     ecs/Wearing.cpp
     ecs/WildAnimals.cpp
     ecs/WorkPriorities.cpp
+    ecs/WorkRowNeeds.cpp
     ecs/WorkRowStats.cpp
     ecs/WorkServices.cpp
     ecs/SpawnedThings.cpp

@@ -144,6 +144,10 @@ namespace ecs {
 		/// loose or in storage counts for him, one somebody else holds doesn't. So NobodyAllowed is that he isn't allowed any
 		/// of what is open, and EveryoneBusy that he could do some.
 		[[nodiscard]] WorkStallReason of(assets::EntryHandle<assets::WorkRow> row, EntityID colonist);
+		/// The types of tool `colonist` hasn't got and couldn't get, each once, where that is all that keeps him from every piece
+		/// of open work he is allowed; empty where he could do one, or something else keeps him from one. Of the pieces, and
+		/// not the rows: a row's reason is the first of its pieces', and says nothing of the rest.
+		[[nodiscard]] std::vector<std::string> onlyToolsMissingFor(EntityID colonist);
 
 		[[nodiscard]] const Reads& reads() const { return readCount; }
 
@@ -151,8 +155,7 @@ namespace ecs {
 		/// How near a colonist is to doing a piece of work, the nearest last. What keeps it from moving is what holds up the
 		/// one nearest to it. One yet to look may take it up at once, so nobody else's reason is given before his.
 		enum class Standing : uint8_t { Unseen, NoTool, NoWay, NotReady, NoRoom, Able, YetToLook };
-		/// The tool a cut takes: he neither has it nor could get one (ObtainableTools), or other colonists are getting each
-		/// there is, or he could but has nowhere to put it, or he has it or could.
+		/// The tool a cut takes, as ToolAccess has it, but that he could get one and has nowhere to put it.
 		enum class HasTool : uint8_t { No, OthersGet, NoRoom, Yes };
 		struct Colonist {
 			EntityID			   entity = kInvalidEntity;
@@ -177,6 +180,8 @@ namespace ecs {
 		/// The reason of `row` from its pieces', each `judged` by its place in the count.
 		template <typename Judge>
 		[[nodiscard]] WorkStallReason				firstOf(assets::EntryHandle<assets::WorkRow> row, Judge&& judge) const;
+		/// The reason of one piece, by its place in the count, as if the colony were only `colonist`.
+		[[nodiscard]] WorkStallReason				reasonFor(std::size_t index, EntityID colonist);
 		/// Why none of `who`, those allowed it, is on `work`.
 		[[nodiscard]] WorkStallReason				reasonFor(const OpenWork& work, const std::vector<Colonist*>& who);
 		[[nodiscard]] Sighting						sightingOf(Colonist& who, const OpenWork& work, const GoalTask& goal);
