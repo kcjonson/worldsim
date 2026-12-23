@@ -1,12 +1,12 @@
 #pragma once
 
 // The one way the game reads an SVG a def names: parsed, bounded as NanoSVG reads it, and only then flattened by
-// cedar's loadSVG, which checks nothing itself: coordinates near a float's limit crash its tessellator, and an outline
-// of 3,000 points that crosses itself throughout keeps it busy for over a minute. A simple def's drawing (SimpleSvg.h),
-// a ground tile's, and a parts drawing's (both through LodSvg.h) each pass the limits their own scale sets.
+// cedar's loadSVG, which checks nothing itself: a shape whose coordinates pass a float's limit is dropped with only a
+// line in the log, and an outline of 3,000 points that crosses itself throughout keeps the tessellator busy for over a
+// minute. A simple def's drawing (SimpleSvg.h), a ground tile's, and a parts drawing's (both through LodSvg.h) each
+// pass the limits their own scale sets.
 //
-// The limits bound a drawing's size, its numbers, and the time and memory it takes. They don't make it safe: an outline
-// of a few dozen points that lie nearly on one line passes every one of them and can still crash cedar's sweep (SAL-188).
+// The limits bound a drawing's size, its numbers, and the time and memory it takes.
 
 #include <cedar/vector/SVGLoader.h>
 
