@@ -5727,6 +5727,9 @@ namespace ecs::test {
 
 		ASSERT_TRUE(runUntil([&] { return task(colonist).chain.goodsTaken; }));
 		ASSERT_EQ(ecs::availableQuantity(inventory(colonist), "Stick"), 3U);
+		decideAtOnce(colonist);
+		world->update(kTick);
+		EXPECT_EQ(task(colonist).chain.goal.goalId, low.goal) << "turned to the higher one with the load in hand";
 		store.removeItem("Stick", 3);
 		storageChanged(*world);
 		decideAtOnce(colonist);

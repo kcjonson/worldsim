@@ -3462,7 +3462,7 @@ namespace ecs::test {
 		const EntityID bench = storageHolding({4.0F, 0.0F}, "Stone", 10, {colonist}, StoragePriority::Low);
 		setMinimum(bench, "Stone", 12);
 		storageHolding({24.0F, 0.0F}, "Stone", 80, {colonist}, StoragePriority::Low);
-		ruledStorageContainer({10.0F, 0.0F}, storageBoxRules());
+		ruledStorageContainer({10.0F, 0.0F}, storageBoxRules(StoragePriority::High));
 		remember(colonist, {10.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
 		ASSERT_EQ(setsOutOn(colonist), "haul_from_container");
 		EXPECT_GT(getTask(colonist)->chain.goal.quantity, 12U);
