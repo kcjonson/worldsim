@@ -40,6 +40,13 @@ void OrbitCamera::setDistance(float dist) {
     clampPitch();
 }
 
+float OrbitCamera::distanceToFill(float fill, float aspect) {
+    // The field of view is the view's height, so a view narrower than it is tall shows less across.
+    const float halfView = std::tan(glm::radians(kFovDeg * 0.5F)) * std::min(1.0F, aspect);
+    const float halfDisc = std::atan(fill * halfView);
+    return 1.0F / std::sin(halfDisc);
+}
+
 void OrbitCamera::hold() {
     yawVel = 0.0F;
     pitchVel = 0.0F;

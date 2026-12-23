@@ -23,6 +23,9 @@ namespace geometry {
 		std::vector<Vec2i64>	  capFrom;
 		std::vector<Vec2i64>	  capTo;
 		std::vector<std::uint8_t> dropped;
+		/// It inset away to fewer than three edges, a defect. The loops inset each on its own, so no other loop's
+		/// insets matter to it.
+		bool collapsed = false;
 	};
 
 	/// A point of a face that stands straight: where it is on the ground, and how far up it is as a fraction of the
@@ -58,7 +61,7 @@ namespace geometry {
 		/// and the faces before it left, and the cap is the rest of the footprint, so the pieces still tile it, but for
 		/// any piece of that rest under a millimetre thick, which is the cut points' rounding and is dropped.
 		bool clipped = false;
-		/// False when a loop inset away to fewer than three edges: the outline is a defect the caller reports.
+		/// False when a loop collapsed: the outline is a defect the caller reports.
 		bool simple = true;
 		/// Ring points handed to polygon booleans while clipping, 0 for an outline not clipped: the points given, a
 		/// measure of the booleans' input and not of the crossings they find. A face nothing else reaches is placed
