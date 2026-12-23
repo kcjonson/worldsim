@@ -72,8 +72,8 @@ trip is full, he carries what the root still needs, coming back for more later w
 other ready, reachable, unreserved source is known. A top-up
 cut is taken only while the room left fits the smaller of the source's largest yield and what the
 root still wants ([Task Claims](./task-claims.md#batching)). A two-hand armful that no root wants and
-no claim holds is put down where the colonist stands when he next wanders, so it can't block every
-pickup with a full carry.
+no claim holds is put down where the colonist stands when he next wanders or starts work that doesn't move it, so
+it can't block every pickup with a full carry.
 
 A carry gate guards both harvest and craft-fetch: when a pickup of the item would lift nothing now
 (`pickupUnitsThatFit` is 0: no carry weight, no stack or slot headroom, or hands busy with another

@@ -248,6 +248,8 @@ struct ChainOffer {
 	bool stocks = false;
 	/// It works a player's mark: its score gains the mark bonus.
 	bool marked = false;
+	/// A cut whose goods he leaves where he cuts them, being forbidden to carry them in (WorkChains::leaving).
+	bool leavesGoods = false;
 };
 
 /// A need's chain, a player's order, or an episode keeps the colonist's suspended work record, so he goes back to that
@@ -302,6 +304,7 @@ affinityOf(const World& world, EntityID entity, std::span<const assets::Affinity
 
 namespace test {
 class AIDecisionSystemTest;
+class CutAndLeaveTest;
 struct MarkPruning;
 }
 
@@ -324,6 +327,7 @@ class AIDecisionSystem : public ISystem {
 	// Tests drive the private chain-interruption handler directly to assert the real
 	// belt -> backpack -> drop ordering, not a stand-in for it.
 	friend class test::AIDecisionSystemTest;
+	friend class test::CutAndLeaveTest;
 	// A test offers every mark as a decision offers one, to check offerMarkedWork against it.
 	friend struct test::MarkPruning;
 
@@ -502,6 +506,13 @@ public:
 	/// `task` runs a gathering's chain: a work entry whose `gathers` makes a leg toward the task's root (gatheringLegToward).
 	[[nodiscard]] bool runsGathering(const Task& task) const;
 
+	/// `task` runs a cut whose goods are left where they were cut (WorkChains::leaving).
+	[[nodiscard]] bool leavesItsGoods(const Task& task) const;
+
+	/// `task` runs a cut that was to carry its goods in, with none in hand yet from a cut before it, and the player has since
+	/// forbidden `colonist` to carry them there.
+	[[nodiscard]] bool carryingForbiddenSince(EntityID colonist, const Task& task) const;
+
 	/// `task`'s cargo is handed on to a gathering's next leg selected while it runs: a gathering's chain, or a work chain on
 	/// its delivery (onWorkDelivery).
 	[[nodiscard]] bool handsCargoOn(const Task& task) const;
@@ -656,6 +667,10 @@ private:
 	[[nodiscard]] std::optional<world::WorldPoint>
 	askRouteEnd(world::WorldPoint from, geometry::nav::ComponentLabel his, float radius, world::WorldPoint target) const;
 
+	/// Whether a colonist of `radius` on the ground labelled `label` has somewhere to stand to take `goods`, wherever on that
+	/// ground he is: in the use areas of the storage container they are in (`stored`), else NavigationSystem::hasStandPointOn.
+	[[nodiscard]] bool standsBesideGoods(geometry::nav::ComponentLabel label, float radius, world::WorldPoint goods, bool stored) const;
+
 	/// askRouteEnd, answered once per target per decision (m_routeEnds), whichever option or query asks.
 	[[nodiscard]] std::optional<world::WorldPoint>
 	routeEndFor(world::WorldPoint from, geometry::nav::ComponentLabel his, float radius, world::WorldPoint target);
@@ -695,6 +710,22 @@ private:
 	/// no root it knows wants, put it down as a loose pile (the drop path, which merges it into a pile at the spot).
 	/// A carried packaged item is never one.
 	void putDownUnwantedArmful(Inventory& inventory, world::WorldPoint position, const DecisionTrace& trace);
+
+	/// He holds a two-hand armful, a packaged thing aside.
+	[[nodiscard]] bool holdsArmful(const Inventory& inventory) const;
+
+	/// Put the armful he holds (holdsArmful) down where he stands as a loose pile; the units put down.
+	uint32_t putDownArmful(Inventory& inventory, world::WorldPoint position);
+
+	/// Starting `selected`, work that moves no two-hand armful he holds, he puts it down first: a pile anyone can haul,
+	/// where held it would keep a chopper's hands full from one marked tree to the next. A need, an order, and an episode
+	/// leave it to him, as he goes back to his work after.
+	void putDownArmfulFor(const EvaluatedOption& selected, Task& task, Inventory& inventory, world::WorldPoint position);
+
+	/// Set down the goods the player forbids him carrying anywhere (mayCarry), before he decides. A delivery under way keeps
+	/// its goods, a need's or an order's chain what it took, and he his own food and tools. True when he set any down: they
+	/// land at the end of the update, so a decision in this one would take them for goods still wanted.
+	bool setDownForbiddenGoods(EntityID entity, const Task& task, Inventory& inventory, world::WorldPoint position);
 
 	/// Settle the cargo whose claims ended with the colonist still holding it (Task::abandoned): a tool is put
 	/// in storage within reach or set down where he stands, a pile any root can claim, so one lifted for a root
@@ -822,6 +853,8 @@ private:
 		std::optional<GatheringLeg> gatheringLeg;
 		/// Its source query reads storage containers: it withdraws the items a goal's rules name, never its category's.
 		bool withdraws = false;
+		/// The chain a cut runs for a colonist forbidden to carry its goods in; none for an entry that gives none.
+		assets::EntryHandle<assets::ChainEntry> leaving;
 		/// One of its option's texts, and whether the option reads as it whole (the entry gives it) or as it with its target
 		/// and why it waits (the label of the row its category names).
 		struct Text {
@@ -1022,6 +1055,54 @@ private:
 	/// in is offered still (switchedOff), so he goes on with that.
 	[[nodiscard]] bool runsSwitchedOffWork(EntityID colonist, const Task& task) const;
 
+	/// The player forbids him carrying `item` in to `root`: the row its carry-in falls under is off.
+	[[nodiscard]] bool carryingForbidden(const struct WorkPriorities* priorities, const GoalTask& root, uint32_t item) const;
+
+	/// Some row under which `item` could be carried in, to any root, is on in `priorities`.
+	[[nodiscard]] bool mayCarry(const struct WorkPriorities& priorities, uint32_t item) const;
+
+	/// What the cuts for one item are asked to give, and what is already there to meet it. Goods cut and left are on
+	/// their way to no goal, so no goal's need falls as they are cut: a cut for a goal is offered against this instead.
+	struct CutShortfall {
+		uint32_t item = 0;
+		/// What the build sites and crafting stations near him want that nobody is bringing and storage doesn't hold, and
+		/// what the storage containers want toward their minimums that no other has to spare.
+		uint32_t supplying = 0;
+		uint32_t stocking = 0;
+		/// The most the cuts under way whose goods will be left can give, his own aside.
+		uint32_t coming = 0;
+		/// Units lying loose (countLying), counted only for one who would leave what he cuts.
+		std::optional<uint32_t> lying;
+	};
+	/// The shortfall of `item`, worked out once a decision, `lying` aside.
+	CutShortfall& cutShortfallOf(const ChainDecision& decision, uint32_t item);
+	/// Units of the item lying loose that the colony knows of, nobody has claimed, and someone can fetch, and those in
+	/// colonists' arms that no claim of theirs takes anywhere, set down or carried in before long; he sets his own armful
+	/// down before he starts a cut to be left. No more are counted once these and what is coming cover `shortfall`.
+	[[nodiscard]] uint32_t countLying(const ChainDecision& decision, const CutShortfall& shortfall);
+	/// CutShortfall::coming for `item`.
+	[[nodiscard]] uint32_t comingFromCutsLeft(const ChainDecision& decision, uint32_t item) const;
+	/// How much of `item` is still to be cut for `root`. For one who `leaves` his goods, what no goods lying about, stored,
+	/// or being cut to be left would meet; for one who carries his in, everything unless cuts under way to be left meet it.
+	[[nodiscard]] uint32_t stillToCut(const ChainDecision& decision, const GoalTask& root, uint32_t item, bool leaves);
+	/// Units of an item in storage: `all` of them, which a craft or a site may take, and those to `spare` above the
+	/// storage containers' own minimums, which another storage container may (ecs::leavesMinimum).
+	struct StoredUnits {
+		uint32_t all = 0;
+		uint32_t spare = 0;
+	};
+	/// The units of `item` in storage near him that nobody has claimed and someone can fetch (someoneCanFetch).
+	[[nodiscard]] StoredUnits countStored(const ChainDecision& decision, uint32_t item);
+
+	/// Into fetchers, whoever the player lets carry `item` in to anything; the deciding colonist when that is nobody. None
+	/// with no mesh, when nothing is known to be out of reach. Listed once for an item asked about again.
+	void listFetchers(const ChainDecision& decision, uint32_t item);
+	/// One of fetchers can get to the goods filed as `goods` at `at`, as far as is known: there is somewhere on his ground to
+	/// stand beside them (standsBesideGoods), and he holds no verdict on them. A wall splits no component, so goods behind
+	/// one are out only once a fetcher has found no way there, and in again for another who knows of them and hasn't.
+	/// `stored`: in a storage container, which every colonist knows of once one does; a pile he has to know himself.
+	[[nodiscard]] bool someoneCanFetch(const ChainDecision& decision, const PlaceKey& goods, world::WorldPoint at, bool stored);
+
 	/// Offer work entry `workIndex`, whose goals are marks, for the marks nearest the colonist that he could take, as far
 	/// out as a mark could still be the one selected (GoalTaskRegistry::forEachMarkedPlaceNearestFirst).
 	void offerMarkedWork(const ChainDecision& decision, std::size_t workIndex, struct DecisionTrace& trace);
@@ -1144,8 +1225,8 @@ private:
 	void noteReturnTrip(const ChainDecision& decision, const ChainOffer& offer, const queries::QueryCandidate& source);
 
 	/// What the player's priority for `row`, the row of `offer`, is worth in score points. Fetching the goods he is already on
-	/// his way to get, for the same goal, counts for no better a number than the fetch he is on. For a decision with
-	/// priorities.
+	/// his way to get, for the same goal, counts for no better a number than the fetch he is on, unless the player has just
+	/// forbidden that. For a decision with priorities.
 	[[nodiscard]] static float
 	priorityPointsOf(const ChainDecision& decision, const ChainOffer& offer, assets::EntryHandle<assets::WorkRow> row);
 
@@ -1209,6 +1290,8 @@ private:
 	bool reportedNoEpisodeTuning = false;
 	/// Some work entry is a leg of a gathering (WorkChains::gatheringLeg), so a decision ranks the legs.
 	bool gathersAny = false;
+	/// The work entry that carries in what he holds (`source="carried"`), whose rows say what he may carry.
+	assets::EntryHandle<assets::WorkEntry> carryIn;
 	/// The deciding colonist's chains its seeking needs name, with the needs naming each; reused across colonists.
 	std::vector<NamedChain> namedChains;
 	/// The deciding colonist's slot for each of its creature's need chain rows, kNoNeedSlot for a need it lacks; reused.
@@ -1371,6 +1454,23 @@ private:
 		queries::SupplyTrip trip;
 	};
 	std::vector<ReturnTrip> returnTrips;
+
+	/// The deciding colonist's shortfalls (cutShortfallOf), and the piles one has been counted from; reused across colonists.
+	std::vector<CutShortfall>	 cutShortfalls;
+	std::unordered_set<PlaceKey> countedPiles;
+	/// Whoever could fetch `fetchedItem` (listFetchers), 0 before the decision asks.
+	struct Fetcher {
+		const struct SourceReachMemo* reach = nullptr;
+		const struct Memory*		  memory = nullptr;
+		geometry::nav::ComponentLabel label = geometry::nav::kNoComponent;
+		float						  radius = 0.0F;
+	};
+	std::vector<Fetcher> fetchers;
+	uint32_t			 fetchedItem = 0;
+#ifdef DEVELOPMENT_BUILD
+	/// Shortfalls worked out since construction; tests read it to show each is worked out once a decision.
+	uint64_t cutShortfallsCounted = 0;
+#endif
 
 	/// The cuts, piles, and stored goods the deciding colonist could take, as rankGatheringLegs orders them: by
 	/// `weighedPerUnit` (queries::weighedCostPerUnit), `secondsPerUnit` being what one takes him

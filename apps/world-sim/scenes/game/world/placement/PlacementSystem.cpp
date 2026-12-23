@@ -629,12 +629,14 @@ namespace world_sim {
 			 .offThings = offThings(frame, sites, within)},
 			fallback
 		);
+		const uint32_t defNameId = registry.getDefNameId(defName);
 		for (const auto& [index, added] : plan.topUps) {
 			survey.stacks[index]->quantity += added;
+			ecs::rememberLandedPile(*ecsWorld, defNameId, survey.occupants[index].position, fallback);
 		}
-		const uint32_t defNameId = registry.getDefNameId(defName);
 		for (const auto& [point, pileQuantity] : plan.spawns) {
 			ecs::makeLoosePile(*ecsWorld, spawnEntity(defName, point, 0), defNameId, point, pileQuantity);
+			ecs::rememberLandedPile(*ecsWorld, defNameId, point, fallback);
 		}
 		LOG_INFO(
 			Game,

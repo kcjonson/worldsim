@@ -8,6 +8,7 @@
 #include "ActionSystem.h"
 #include "ChainClaims.h"
 #include "ColonyStock.h"
+#include "GoalSystemHelpers.h"
 #include "MarkSystem.h"
 #include "NavigationSystem.h"
 #include "PlacedItemSystem.h"
@@ -20,6 +21,7 @@
 #include "../FoodServices.h"
 #include "../GoalWorkRow.h"
 #include "../InventoryMass.h"
+#include "../LoosePileIndex.h"
 #include "../PointText.h"
 #include "../WorkPriorities.h"
 #include "../WorkServices.h"
@@ -36,6 +38,7 @@
 #include "../components/PlayerControlled.h"
 #include "../components/LowMood.h"
 #include "../components/PlayerOrder.h"
+#include "../components/ResourceStack.h"
 #include "../components/Skills.h"
 #include "../components/SourceReachMemo.h"
 #include "../components/StorageConfiguration.h"
@@ -492,8 +495,10 @@ namespace ecs {
 		// A bush gives over several cuts, and a pile or a storage container may have more to give once he has taken what he
 		// came for. Another take there is the trip's next leg, not the walk in.
 		const bool takesOn = progress.goodsTaken && (offer.gatheringLeg == GatheringLeg::Cut || offer.gatheringLeg == GatheringLeg::Pile);
-		if (sameEntry && !needTargetMoved && !takesOn && progress.goal.goalId == offer.goal.goalId && progress.goal.item == offer.goal.item &&
-			sameChainTarget(progress.source, offer.source) && sameChainTarget(progress.destination, offer.destination)) {
+		// Goods left where they are cut are for whoever wants them, so cutting one plant is one trip whichever goal asks.
+		const bool sameGoal = offer.leavesGoods || (progress.goal.goalId == offer.goal.goalId && sameChainTarget(progress.destination, offer.destination));
+		if (sameEntry && !needTargetMoved && !takesOn && sameGoal && progress.goal.item == offer.goal.item &&
+			sameChainTarget(progress.source, offer.source)) {
 			return true;
 		}
 		return offer.carriesIn && progress.entryKind == ChainEntryKind::Work && progress.goodsTaken &&
@@ -744,6 +749,7 @@ namespace ecs {
 		}
 		namedChains.reserve(mostNeedChains);
 		workChains.clear();
+		carryIn = {};
 		gathersAny = false;
 		for (const assets::WorkEntry& work : entries.work) {
 			const WorkChains::Text label = !work.label.empty() ? WorkChains::Text{work.label.c_str(), true}
@@ -776,6 +782,9 @@ namespace ecs {
 										 : std::nullopt;
 			}
 			gathersAny = gathersAny || leg.has_value();
+			if (leg == GatheringLeg::CarryIn) {
+				carryIn = {static_cast<uint32_t>(workChains.size())};
+			}
 			// Each status's text falls back as WorkChains::Texts says, a `<text>` row's over the entry's.
 			const auto given = [](const std::string& text, WorkChains::Text otherwise) {
 				return text.empty() ? otherwise : WorkChains::Text{text.c_str(), true};
@@ -817,6 +826,7 @@ namespace ecs {
 				.bringsGoods = bringsGoodsIn(entries, work.chain.handle),
 				.gatheringLeg = leg,
 				.withdraws = withdraws,
+				.leaving = cuts && work.chainWithoutHauling.has_value() ? work.chainWithoutHauling->handle : assets::EntryHandle<assets::ChainEntry>{},
 				.texts = texts,
 				.carrying = given(work.carrying, label),
 				.awaiting = given(work.awaiting, label),
@@ -1369,7 +1379,24 @@ namespace ecs {
 	bool AIDecisionSystem::runsGathering(const Task& task) const {
 		const assets::EntryHandle<assets::WorkEntry> work = task.chain.work;
 		return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && work.valid() && work.index < workChains.size() &&
-			   gatheringLegToward(work.index, GoalTaskRegistry::Get().getGoal(task.chain.goal.rootGoalId)).has_value();
+			   !leavesItsGoods(task) && gatheringLegToward(work.index, GoalTaskRegistry::Get().getGoal(task.chain.goal.rootGoalId)).has_value();
+	}
+
+	bool AIDecisionSystem::leavesItsGoods(const Task& task) const {
+		const assets::EntryHandle<assets::WorkEntry> work = task.chain.work;
+		return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && work.valid() && work.index < workChains.size() &&
+			   workChains[work.index].leaving.valid() && task.chain.frames[0].chain == workChains[work.index].leaving;
+	}
+
+	bool AIDecisionSystem::carryingForbiddenSince(EntityID colonist, const Task& task) const {
+		const assets::EntryHandle<assets::WorkEntry> work = task.chain.work;
+		if (!task.chain.active() || task.chain.entryKind != ChainEntryKind::Work || !work.valid() || work.index >= workChains.size() ||
+			!workChains[work.index].leaving.valid() || leavesItsGoods(task) || task.chain.goal.cargo > 0) {
+			return false;
+		}
+		const GoalTask* root = GoalTaskRegistry::Get().getGoal(task.chain.goal.rootGoalId);
+		return root != nullptr && workRootOf(*root).has_value() &&
+			   carryingForbidden(world->getComponent<WorkPriorities>(colonist), *root, task.chain.goal.item);
 	}
 
 	std::optional<GatheringLeg> AIDecisionSystem::gatheringLegToward(std::size_t workIndex, const GoalTask* root) const {
@@ -1527,6 +1554,214 @@ namespace ecs {
 	bool AIDecisionSystem::runsSwitchedOffWork(EntityID colonist, const Task& task) const {
 		return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.row.valid() &&
 			   workPriorityOf(*world, colonist, task.chain.row).setting.forbidden;
+	}
+
+	bool AIDecisionSystem::carryingForbidden(const WorkPriorities* priorities, const GoalTask& root, uint32_t item) const {
+		return priorities != nullptr && !priorities->settings.empty() && carryIn.valid() &&
+			   priorities->settings[workRowOf({.work = carryIn, .goal = root, .root = root, .item = item}).index].forbidden;
+	}
+
+	bool AIDecisionSystem::mayCarry(const WorkPriorities& priorities, uint32_t item) const {
+		if (library == nullptr || !carryIn.valid()) {
+			return true;
+		}
+		const assets::AssetDefinition* carried = m_registry.getDefinitionById(item);
+		assets::WorkTask			   task{.work = carryIn, .item = item};
+		if (carried != nullptr && carried->category != assets::ItemCategory::None) {
+			task.itemCategory = carried->category;
+		}
+		const auto allowed = [&] { return !priorities.settings[assets::workRowOf(*library, task).index].forbidden; };
+		for (std::size_t kind = 0; kind < assets::kWorkRootKinds; ++kind) {
+			task.root = static_cast<assets::WorkRoot>(kind);
+			if (allowed()) {
+				return true;
+			}
+		}
+		// A station's own row may be on under a row for stations that is off.
+		return std::ranges::any_of(library->work[carryIn.index].rowMatches, [&](const assets::WorkRowMatch& match) {
+			task.root = match.root;
+			task.station = match.station;
+			return match.station.has_value() && allowed();
+		});
+	}
+
+	void AIDecisionSystem::listFetchers(const ChainDecision& decision, uint32_t item) {
+		if (fetchedItem == item) {
+			return;
+		}
+		fetchedItem = item;
+		fetchers.clear();
+		if (!decision.haveMesh) {
+			return;
+		}
+		const auto add = [&](EntityID colonist, const SourceReachMemo& reach, const Memory& memory, world::WorldPoint at) {
+			const auto* radius = world->getComponent<AgentRadius>(colonist);
+			fetchers.push_back({
+				.reach = &reach,
+				.memory = &memory,
+				.label = m_navSystem->componentAt(at),
+				.radius = radius != nullptr ? radius->radiusMeters : AgentRadius{}.radiusMeters,
+			});
+		};
+		for (auto [colonist, reach, memory, member, location] : world->view<SourceReachMemo, Memory, ColonyMember, Location>()) {
+			const auto* priorities = world->getComponent<WorkPriorities>(colonist);
+			if (priorities == nullptr || priorities->settings.empty() || mayCarry(*priorities, item)) {
+				add(colonist, reach, memory, location.point);
+			}
+		}
+		if (fetchers.empty()) {
+			add(decision.entity, decision.sourceReach, decision.memory, decision.position);
+		}
+	}
+
+	bool AIDecisionSystem::someoneCanFetch(const ChainDecision& decision, const PlaceKey& goods, world::WorldPoint at, bool stored) {
+		if (!decision.haveMesh) {
+			return true;
+		}
+		const bool tried = std::ranges::any_of(fetchers, [&](const Fetcher& fetcher) { return fetcher.reach->hasVerdict(goods); });
+		return std::ranges::any_of(fetchers, [&](const Fetcher& fetcher) {
+			if (tried && (fetcher.reach->hasVerdict(goods) || (!stored && fetcher.memory->getWorldEntity(goods) == nullptr))) {
+				return false;
+			}
+			return standsBesideGoods(fetcher.label, fetcher.radius, at, stored);
+		});
+	}
+
+	AIDecisionSystem::StoredUnits AIDecisionSystem::countStored(const ChainDecision& decision, uint32_t item) {
+		const ClaimExclusion self = ClaimExclusion::of(decision.currentTask);
+		StoredUnits			 stored;
+		uint64_t			 stamp = 0;
+		for (const queries::KnownStorageContainer& container : storageContainers(stamp)) {
+			if (container.item != item || container.packaged || container.nowhereToStand ||
+				metersApart(decision.position, container.position) > kWorkDistanceLimitMeters) {
+				continue;
+			}
+			const uint32_t claimed = m_claims.sourceClaimed(ClaimTarget::entity(container.storageContainer), item, self);
+			if (container.quantity > claimed && someoneCanFetch(decision, container.key, container.position, true)) {
+				const uint32_t unclaimed = container.quantity - claimed;
+				stored.all += unclaimed;
+				stored.spare += unitsAboveMinimum(*world, m_registry, container.storageContainer, item, unclaimed);
+			}
+		}
+		return stored;
+	}
+
+	uint32_t AIDecisionSystem::comingFromCutsLeft(const ChainDecision& decision, uint32_t item) const {
+		uint32_t coming = 0;
+		// Only a colonist the player has set something for can be on such a cut, so with nothing set this walks nobody.
+		for (auto [other, priorities, task] : world->view<WorkPriorities, Task>()) {
+			const bool lands = other != decision.entity && leavesItsGoods(task) && task.navState != NavState::CantFindWayTo && task.bumpedBy == kInvalidEntity;
+			const assets::AssetDefinition* source = lands ? m_registry.getDefinitionById(task.chain.source.defNameId) : nullptr;
+			if (source != nullptr && source->capabilities.harvestable.has_value() && m_registry.harvestYieldId(task.chain.source.defNameId) == item) {
+				coming += source->capabilities.harvestable->amountMax;
+			}
+		}
+		return coming;
+	}
+
+	AIDecisionSystem::CutShortfall& AIDecisionSystem::cutShortfallOf(const ChainDecision& decision, uint32_t item) {
+		if (const auto counted = std::ranges::find(cutShortfalls, item, &CutShortfall::item); counted != cutShortfalls.end()) {
+			return *counted;
+		}
+#ifdef DEVELOPMENT_BUILD
+		++cutShortfallsCounted;
+#endif
+		CutShortfall		 shortfall{.item = item};
+		const ClaimExclusion self = ClaimExclusion::of(decision.currentTask);
+		shortfall.coming = comingFromCutsLeft(decision, item);
+		listFetchers(decision, item);
+		StoredUnits stored = countStored(decision, item);
+		for (const uint64_t goalId : nearGoals) {
+			const GoalTask* root = GoalTaskRegistry::Get().getGoal(goalId);
+			if (root == nullptr || root->parentGoalId.has_value() || root->type == GoalType::Marked || !workRootOf(*root).has_value() ||
+				root->status == GoalStatus::NowhereToStand) {
+				continue;
+			}
+			if (root->owner != GoalOwner::StorageGoalSystem) {
+				shortfall.supplying += rootAvailable(m_needs.get(*world, goalId, item, NeedBasis::Stock), m_claims, goalId, item, self);
+				continue;
+			}
+			shortfall.stocking += rootAvailable(m_needs.get(*world, goalId, item, NeedBasis::Harvest), m_claims, goalId, item, self);
+			// Goods a colonist is taking to storage are as good as stored there: a hauler lifting a pile makes nobody short.
+			const auto*	   store = world->isAlive(root->destinationEntity) ? world->getComponent<Inventory>(root->destinationEntity) : nullptr;
+			const uint32_t arriving = store != nullptr ? m_claims.inFlight(goalId, item, self) : 0U;
+			if (arriving > 0) {
+				const uint32_t held = store->getQuantity(m_registry.getDefName(item));
+				stored.all += arriving;
+				stored.spare += unitsAboveMinimum(*world, m_registry, root->destinationEntity, item, held + arriving) -
+								unitsAboveMinimum(*world, m_registry, root->destinationEntity, item, held);
+			}
+		}
+		// Crafts and sites have what is stored first, and may take the last unit. A storage container short of its minimum may
+		// draw on any other, whatever their levels, for what that one has to spare.
+		stored.spare -= std::min(stored.spare, shortfall.supplying);
+		shortfall.stocking -= std::min(shortfall.stocking, stored.spare);
+		shortfall.supplying -= std::min(shortfall.supplying, stored.all);
+		cutShortfalls.push_back(shortfall);
+		return cutShortfalls.back();
+	}
+
+	uint32_t AIDecisionSystem::countLying(const ChainDecision& decision, const CutShortfall& shortfall) {
+		const uint32_t	   item = shortfall.item;
+		const std::string& name = m_registry.getDefName(item);
+		const uint32_t	   wanted = shortfall.supplying + shortfall.stocking;
+		uint32_t		   lying = 0;
+		const auto		   covered = [&] { return shortfall.coming + lying >= wanted; };
+		const auto		   armfulOf = [&](const Inventory& inventory) {
+			return holdsArmful(inventory) && inventory.leftHand->defName == name ? ecs::availableQuantity(inventory, name) : 0U;
+		};
+		lying += armfulOf(decision.inventory);
+		for (auto [other, task, inventory, member, location] : world->view<Task, Inventory, ColonyMember, Location>()) {
+			const uint32_t held = other != decision.entity ? armfulOf(inventory) : 0U;
+			if (held > 0 && metersApart(decision.position, location.point) <= kWorkDistanceLimitMeters) {
+				lying += held - std::min(held, cargoClaimed(task, item));
+			}
+		}
+		if (m_loosePiles == nullptr || covered()) {
+			return lying;
+		}
+		listFetchers(decision, item);
+		const ClaimExclusion self = ClaimExclusion::of(decision.currentTask);
+		countedPiles.clear();
+		for (auto [colonist, memory, member] : colonyMemories(*world)) {
+			for (const PlaceKey& key : memory.worldEntitiesOfDef(item)) {
+				if (!countedPiles.insert(key).second) {
+					continue;
+				}
+				const world::WorldPoint at = placeKeyCentre(key);
+				const EntityID			pile = m_loosePiles->find(*world, item, at);
+				if (pile == kInvalidEntity || metersApart(decision.position, at) > kWorkDistanceLimitMeters) {
+					continue;
+				}
+				const uint32_t units = world->getComponent<ResourceStack>(pile)->quantity;
+				const uint32_t claimed = m_claims.sourceClaimed(ClaimTarget::worldKey(key), item, self);
+				if (units <= claimed || !someoneCanFetch(decision, key, at, false)) {
+					continue;
+				}
+				lying += units - claimed;
+				if (covered()) {
+					return lying;
+				}
+			}
+		}
+		return lying;
+	}
+
+	uint32_t AIDecisionSystem::stillToCut(const ChainDecision& decision, const GoalTask& root, uint32_t item, bool leaves) {
+		if (!leaves && comingFromCutsLeft(decision, item) == 0) {
+			return std::numeric_limits<uint32_t>::max();
+		}
+		CutShortfall& shortfall = cutShortfallOf(decision, item);
+		if (leaves && !shortfall.lying.has_value()) {
+			shortfall.lying = countLying(decision, shortfall);
+		}
+		// Crafts and sites have what there is first, as work for them outranks stocking.
+		const uint32_t there = shortfall.coming + (leaves ? *shortfall.lying : 0U);
+		if (root.owner != GoalOwner::StorageGoalSystem) {
+			return shortfall.supplying - std::min(shortfall.supplying, there);
+		}
+		const uint32_t left = there - std::min(there, shortfall.supplying);
+		return shortfall.stocking - std::min(shortfall.stocking, left);
 	}
 
 	void AIDecisionSystem::offerWorkFor(const ChainDecision& decision, std::size_t workIndex, const GoalTask& goal, DecisionTrace& trace) {
@@ -1844,7 +2079,8 @@ namespace ecs {
 			running.goal.item != offer.goal.item) {
 			return points;
 		}
-		return std::min(points, workPriorityPoints(decision.priorities->settings[running.row.index]));
+		const WorkPrioritySetting& fetching = decision.priorities->settings[running.row.index];
+		return fetching.forbidden ? points : std::min(points, workPriorityPoints(fetching));
 	}
 
 	void AIDecisionSystem::noteReturnTrip(const ChainDecision& decision, const ChainOffer& offer, const queries::QueryCandidate& source) {
@@ -1898,20 +2134,46 @@ namespace ecs {
 		if (rootLeft == 0 || switchedOff(decision, workIndex, goal, root, item)) {
 			return;
 		}
-		// His goods toward the root (carriedToward), asked only while the root wants some of the item.
-		const uint32_t cargo = item != 0 ? carriedToward(decision.currentTask, decision.inventory, m_registry, root.id, item) : 0U;
+		const WorkChains& resolved = workChains[workIndex];
+		// A cut whose goods he may not carry in leaves them where he cuts them. A mark's goods go to whatever root wants them,
+		// so he leaves those only when he may carry them to none.
+		const bool	   marked = goal.type == GoalType::Marked;
+		const uint32_t gives = marked ? m_registry.harvestYieldId(goal.destinationDefNameId) : item;
+		const bool	   leaves = resolved.leaving.valid() && decision.priorities != nullptr && gives != 0 &&
+							(marked ? !mayCarry(*decision.priorities, gives) : carryingForbidden(decision.priorities, root, item));
+		// He finishes a delivery he has begun first.
+		if (leaves && taskCargo(decision.currentTask) > 0) {
+			return;
+		}
+		// His goods toward the root (carriedToward), asked only while the root wants some of the item; none when he may not
+		// bring them there, or a spare in his pack would meet a need it can never reach.
+		const uint32_t cargo =
+			item != 0 && !leaves ? carriedToward(decision.currentTask, decision.inventory, m_registry, root.id, item) : 0U;
 		// Work that fetches or cuts goes for what the root still wants beyond his goods on their way; a carry-in delivers
 		// them.
 		if (!work.sourceCarried && netOfOwnCargo(rootLeft, cargo) == 0) {
 			return;
 		}
-		const WorkChains& resolved = workChains[workIndex];
-		ChainOffer offer{.chain = work.chain.handle, .kind = ChainEntryKind::Work, .work = {static_cast<uint32_t>(workIndex)}, .carriesIn = work.sourceCarried};
-		offer.goal = {.goalId = goal.id, .rootGoalId = root.id, .item = item, .quantity = item != 0 ? netOfOwnCargo(rootLeft, cargo) : 1U};
+		uint32_t wanted = item != 0 ? netOfOwnCargo(rootLeft, cargo) : 1U;
+		if (resolved.cutsSource && !marked) {
+			const uint32_t toCut = stillToCut(decision, root, item, leaves);
+			if (toCut == 0) {
+				return;
+			}
+			wanted = std::min(wanted, toCut);
+		}
+		ChainOffer offer{
+			.chain = leaves ? resolved.leaving : work.chain.handle,
+			.kind = ChainEntryKind::Work,
+			.work = {static_cast<uint32_t>(workIndex)},
+			.carriesIn = work.sourceCarried,
+			.leavesGoods = leaves
+		};
+		offer.goal = {.goalId = goal.id, .rootGoalId = root.id, .item = item, .quantity = wanted};
 		offer.ages = work.ages;
 		// A mark a region holds ranks as the region's own work, the player's too: no mark bonus.
 		offer.marked = earnsMarkBonus(goal);
-		offer.gatheringLeg = gatheringLegToward(workIndex, &root);
+		offer.gatheringLeg = leaves ? std::nullopt : gatheringLegToward(workIndex, &root);
 		const bool cuts = offer.gatheringLeg == GatheringLeg::Cut;
 		const bool picksUp = offer.gatheringLeg == GatheringLeg::Pile;
 		// A goal whose destination is a packaged thing has the thing, where it lies, as the option's target, and the spot
@@ -2010,7 +2272,7 @@ namespace ecs {
 		}
 		// What the storage container's minimum still lacks beyond his goods toward it.
 		const uint32_t minimumLeft = toContainer ? netOfOwnCargo(stockingMinimumLeft(*world, m_registry, m_claims, self, root, item), cargo) : 0U;
-		if (cuts) {
+		if (cuts || (leaves && !marked)) {
 			offer.cutRoom = {
 				.carry = gathering ? carryRoom : std::numeric_limits<uint32_t>::max(),
 				.container = room,
@@ -2033,7 +2295,7 @@ namespace ecs {
 			const auto* skills = resolved.cutSkill != nullptr ? world->getComponent<Skills>(decision.entity) : nullptr;
 			offer.supply = queries::SupplyReading{
 				.secondsPerMeter = decision.secondsPerMeter,
-				.wanted = std::max(std::min({need, carryRoom, room}), 1U),
+				.wanted = std::max(std::min({need, leaves ? std::numeric_limits<uint32_t>::max() : carryRoom, room}), 1U),
 				.takeSeconds = resolved.takeSeconds,
 				.cutRate = harvestWorkRate(skills != nullptr ? skills->getLevel(*resolved.cutSkill) : 0.0F),
 				.harvestedLean = assets::PriorityConfig::Get().getHarvestedLean(),
@@ -2447,8 +2709,8 @@ namespace ecs {
 		// While the creature runs this option, the target it chose is asked first and kept while it survives.
 		const ChainProgress& running = decision.currentTask.chain;
 		const bool			 sameEntry = running.active() && running.entryKind == offer.kind &&
-								 running.frames[0].chain == offer.chain && running.work == offer.work && running.goal.goalId == offer.goal.goalId &&
-								 running.goal.item == offer.goal.item;
+								 running.frames[0].chain == offer.chain && running.work == offer.work &&
+								 (offer.leavesGoods || running.goal.goalId == offer.goal.goalId) && running.goal.item == offer.goal.item;
 		const auto keptKey = [sameEntry](const ChainTarget& chosen) -> std::optional<PlaceKey> {
 			const PlaceKey* key = placeKeyOf(chosen.identity);
 			return sameEntry && key != nullptr ? std::optional(*key) : std::nullopt;
