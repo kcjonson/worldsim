@@ -3,7 +3,8 @@
 # Every program in <SHADERS>, a <name>.vert and <name>.frag side by side there, compiled and
 # linked by glslangValidator the way the game loads it: each #include resolved first, as cedar's
 # ShaderPreprocessor does at run time (from the folder of the file that includes it). The
-# assembled stages are written to <DIR>. An error or a warning fails the build.
+# assembled stages are written to <DIR>. An error or a warning fails the build, and so does a stage
+# in a subfolder, which the callers would stage with the rest of the tree but nothing here compiles.
 
 # A script has no policies of its own: without this, CMake before 4 reads while(TRUE) as a variable
 cmake_minimum_required(VERSION 3.25)
@@ -54,7 +55,15 @@ function(assemble file out)
     set(${out} "${assembled}${source}" PARENT_SCOPE)
 endfunction()
 
-file(GLOB stages RELATIVE "${SHADERS}" "${SHADERS}/*.vert" "${SHADERS}/*.frag")
+file(GLOB_RECURSE stages RELATIVE "${SHADERS}" "${SHADERS}/*.vert" "${SHADERS}/*.frag")
+set(deeper ${stages})
+list(FILTER deeper INCLUDE REGEX "/")
+if(deeper)
+    list(JOIN deeper ", " deeper)
+    message(FATAL_ERROR
+        "check-shaders: ${deeper} would be staged unchecked. Only the programs directly in ${SHADERS} are "
+        "checked; move it there.")
+endif()
 set(programs ${stages})
 list(TRANSFORM programs REPLACE "\\.(vert|frag)$" "")
 list(REMOVE_DUPLICATES programs)
