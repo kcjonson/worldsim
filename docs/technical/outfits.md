@@ -14,35 +14,77 @@ The code behind [Outfits](../design/game-systems/colonists/clothing/outfits.md),
 
 ## How a slot gets its answer
 
-Every garment has a worth in metres of walking, and they wear what is worth most together.
+What was asked for is settled first, by its order. Then everything they'd have on is weighed together.
 
-1. **Walking.** A garment 40 m away counts 40 against. Past 100 m it is out.
-2. **Whose it is.** Somebody else's is out, always. A shared one counts 150 against, so of two that are alike their own comes first wherever it is.
-3. **On already.** What they have on counts 75 for, so nobody swaps between two equal shirts.
-4. **Asked for.** What has a say about a slot, in this order: the types ticked by hand, the assigned outfit where it names the slot, then each condition that holds and has an outfit naming the slot, from the top of the list. The first counts 1000 for the types it asks for, the next 450, the next 202, and so on. Types ticked by hand also count 1000 against everything else there, which is what makes them a limit.
-5. **For another time.** A garment nothing asks for now, but a condition that isn't holding does, counts 150 against. That takes the nightshirt off in the morning and the gloves off after felling.
-6. **Bare.** An empty slot counts 1300 against in Tops and Bottoms, 300 in Underwear and Footwear, and nothing elsewhere. So on Auto somebody covers themselves and doesn't pick up a hat.
-7. **Enough.** Only when a condition carries an amount. Everything they'd have on is added up. Each degree short counts 90 against, and each degree past the amount and a tenth more counts 4.
+**Settling what was asked for.** The order is: the types ticked by hand, the assigned outfit, then each condition that holds, from the top of the list. Going down it, each ask for a slot is granted if something in reach meets it along with everything granted above it.
 
-An outfit says nothing about a slot where it has nothing ticked: that slot stays as it was, on Auto and open to other conditions.
+- A slot has one granted ask at most: the highest that can be met. One nobody can meet takes up no place.
+- A garment in several slots can't outbid anything. A nightshirt isn't granted for sleep while a shirt in reach is granted to the assigned outfit, because both go in Tops.
+- Narrow ticks pull: they go and get one. So does an outfit's slot.
+- The whole slot ticked with something unticked, "anything but the straw hat", pulls nothing. It only counts against what is unticked. This is about the slot's own checkbox; ticking every branch under it one by one pulls.
+- Types ticked by hand are a limit too: with no mittens to be had, somebody limited to mittens goes without gloves. In Underwear, Tops, Bottoms, and Footwear, a limit nothing in reach meets is dropped, so nobody goes barefoot because the boots don't exist. With nothing at all ticked the slot is meant to be empty.
+- The outfits of one condition are pooled, slot by slot, so pieces may mix: with a red shirt and trousers in one and blue in the other, a red shirt with blue trousers will do.
 
-The numbers are in `assets/config/outfits/weights.xml`, each with what it means and what it has to stay above or below.
+**Weighing.** Everything is in metres of walking, and they wear what costs least together.
+
+| What | Costs |
+|---|---|
+| Walking | 1 a metre; past 100 m, or somebody else's, is out |
+| Putting something on | 1 |
+| Nobody owns it | 150 |
+| They have it on | 75 the other way |
+| Going without a granted ask, or against a limit | 11000 by hand or assigned, 4000 for a condition |
+| Only for another time | 400 for each slot it goes in |
+| An empty slot | 1000 in Underwear, Tops, Bottoms, and Footwear |
+| Each degree short of the amount and a tenth more | 90, and 1500 past 40 degrees short |
+| Each degree past that | 4 |
+
+A shirt or trousers never comes off with nothing in its place. That is a rule, not a number.
+
+They choose from what is theirs first, and go on from there with what nobody owns. So a coat and sweater of their own that are warm enough stay ahead of a parka on a shelf.
+
+The numbers are in `assets/config/outfits/weights.xml`. The loader refuses a file where one of them breaks a rule above.
+
+## An example
+
+Ana has a shirt and trousers on, 4 degrees each, and a breastplate (0) and a sweater (8) in her pack. Both go in Midlayer. Combat asks for the breastplate and is above "I'm cold", which asks for the sweater. She's fighting, so Midlayer is granted to Combat.
+
+| She needs | In the breastplate | In the sweater |
+|---|---|---|
+| 26, so aims for 28.6 | 20.6 short: 1854 | 12.6 short: 1134, and 4000 for going without the breastplate: 5134 |
+| 48, so aims for 52.8 | 44.8 short: 4032, and 6768 for the 4.8 past 40: 10800 | 36.8 short: 3312, and 4000: 7312 |
+
+She fights in the breastplate at 26 and in the sweater at 48.
+
+**The crossover.** The order holds until they'd be about 42 degrees short in what a condition asks for, and about 47 in what was ticked by hand or assigned. That is for a sweater or a coat. Something with little warmth in it, like gloves, never beats what was ticked by hand or assigned.
+
+## When a condition ends
+
+What is only for another time comes off, if there is something to put in its place or the slot can be bare. That is a garment nothing asks for now and that either
+
+- a condition that isn't so asks for, like the nightshirt by day, or
+- went on for a condition with an amount that is over, like a radiation suit.
+
+`staysOn` in a condition's definition is the exception, for one with an opposite, as cold and heat have. A coat that went on for the cold stays on when the cold ends, even if a logging outfit names it, until something else gives a reason.
+
+For that a garment has to remember what it went on for. `chooseClothes` works it out by choosing again as if the condition weren't so: what is only in the first answer is on for that condition. It says so in `Worn::putOnFor`, the caller keeps it with the garment while it's on, and gives it back in `Candidate::putOnFor`.
 
 ## Choosing
 
 `chooseClothes` starts from what they have on and makes the one change that helps most, again and again, until none helps. A change is one garment put on, with what it clashes with off, or one taken off. If that leaves a slot bare that was covered, the slot is filled again as well as it can be before the change is judged. That is how a dress makes way for a shirt and trousers, and why it doesn't make way for a shirt alone.
 
-A garment in several slots is asked for in each of them. A nightshirt ticked in both Tops and Bottoms counts twice, as a shirt and trousers together would.
+One change at a time finds a good answer and not always the best. Against every combination of 40,000 random wardrobes it missed the best in 164, by about 500 m on average. In 26 of those an ask went unmet that the best answer met, each time with an amount to cover as well. Choosing again with the clothes on never changed the answer.
 
-One change at a time finds a good answer and not always the best. Somebody with nothing warm on, needing 27 degrees, may take the parka where a coat and a sweater would have come closer.
+For each slot the result also says which ask what they'd wear is for, and, when the first ask isn't met, which one that was and why.
 
-**Cost.** It looks only at the garments it is given, never at the world. There is a round for each garment that changes and one more, and a round tries every garment in reach against the few that are on. A change that bares a slot looks through them once more. The caller keeps the list short: one garment of each kind and material, the nearest of theirs and the nearest shared, is as good as all of them.
+**Cost.** It looks only at the garments it is given, never at the world. There is a round for each garment that changes and two more, and a round tries every garment in reach against the few that are on. A change that bares a slot looks through them once more. All of that happens once, and once more for each condition with an amount that holds. The caller keeps the list short: one garment of each kind and material, the nearest of theirs and the nearest shared, is as good as all of them.
 
-## What the caller gives
+## What the caller does
 
-- What the colonist has on, and what they know of nearby, each with its owner and how far it is to walk. A pack isn't clothing and is ignored.
-- For the reasons, the nearest garment of each kind asked for even when it is too far or somebody else's. Left out, the reason is "no gloves in the colony" when there are some.
-- A `Moment`. `readMoment` gives the one that is so. Somebody going to bed, or about to fell trees for a while, dresses for what they are about to do, so the caller sets that in the `Moment` first. A colonist changes for a real stretch of work and not for one tree, and which it is is for the caller to say.
+- It goes through with a choice once they set off, and asks again only for a new reason. The 100 m is from where they stand, so asking again halfway to a shirt can put the trousers out of reach and turn them back.
+- It gives what the colonist has on, with what each went on for, and what they know of nearby, each with its owner and how far it is to walk. A pack isn't clothing and is ignored.
+- For the reasons, it gives the nearest garment of each kind asked for even when it is too far or somebody else's. Left out, the reason is "no gloves in the colony" when there are some.
+- It gives a `Moment`. `readMoment` reads the one that is so. Sleep already holds on the way to bed. Somebody about to fell trees for a while dresses for that, so the caller puts the work in the `Moment` first. A colonist changes for a real stretch of work and not for one tree, and which it is is for the caller to say.
 
 ## Conditions
 
@@ -52,7 +94,7 @@ A definition in `assets/config/outfits/conditions` says what sets it off with a 
 |---|---|
 | `always` | always |
 | `activity` | while they are at the row picked, or any row under it |
-| `sleep` | `asleep` |
+| `sleep` | `bound_for_sleep`: from the choice to sleep until they wake, the walk to bed included |
 | `time` | from one hour up to another, past midnight when the second is the smaller; the planet has one clock |
 
 Radiation would be this, a term each for `irradiated` and `radiation_dose` from whatever senses it, and garments with an `<effect name="radiation">`:
@@ -63,14 +105,13 @@ Radiation would be this, a term each for `irradiated` and `radiation_dose` from 
 </condition>
 ```
 
-- "I'm cold" is the same with warmth: `atLeast`, the degrees of clothing that would make them comfortable. "I'm hot" is `atMost`.
+- "I'm cold" is the same with warmth: `atLeast`, the degrees of clothing that would make them comfortable, and `staysOn="true"`. "I'm hot" is `atMost`, and stays on too.
 - An amount counts whenever its definition holds, whether or not the player has the condition in their list. Colonists dress for the cold in a colony with no outfits.
-- What went on for a condition with an amount is never "for another time". It stays on when the moment is over.
 
 ## The player's setup
 
 - A new condition goes at the bottom, above any that always hold.
-- A condition only one colonist has counts before all the colony's.
+- A condition only one colonist has counts before all the colony's, except one that always holds, which counts after them all.
 - Setting a colonist's outfits for a condition to what the colony has is the same as having no difference. No outfits at all is a difference: they opt out.
 - Assigning an outfit puts the slots it names back on Auto for the outfit to fill. A slot ticked by hand afterwards comes first.
 
@@ -80,6 +121,8 @@ Deleting an outfit:
 |---|---|
 | a condition | stays, without that outfit, even if it now triggers nothing |
 | a colonist assigned it | on Auto |
-| a colonist's change to a condition | loses that outfit; if it was the only one, they do as the colony does |
+| a colonist's change to a condition | loses that outfit; if it was the only one, or what is left is what the colony has, they do as the colony does |
 
 Deleting a condition drops every colonist's changes to it. A condition whose definition is gone, with its mod, never holds.
+
+A colonist who is gone is forgotten: their setup goes, and every later write to them, or copy from them, does nothing.

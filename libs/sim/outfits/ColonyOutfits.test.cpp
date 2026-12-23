@@ -97,13 +97,15 @@ namespace {
 		const OutfitId	  light = colony.createOutfit("Light");
 		const ConditionId work = colony.addCondition(condition("activity", {light}));
 		colony.setOutfits(kAna, work, {heavy});
-		const ConditionId evening = colony.addCondition(kAna, condition("time", {light}));
+		const ConditionId evening = colony.addCondition(kAna, condition("time", {light})).value();
+		const ConditionId uniform = colony.addCondition(kAna, condition("always", {light})).value();
 
 		const std::vector<ColonistCondition> hers = colony.conditionsOf(kAna);
-		ASSERT_EQ(hers.size(), 2U);
+		ASSERT_EQ(hers.size(), 3U);
 		EXPECT_EQ(hers[0].from, ConditionFrom::Colonist);
 		EXPECT_EQ(hers[0].condition->id, evening) << "what is hers alone counts before the colony's";
 		EXPECT_EQ(hers[1].from, ConditionFrom::ColonyChanged);
+		EXPECT_EQ(hers[2].condition->id, uniform) << "but what always holds, after";
 		EXPECT_EQ(triggeredFor(kAna, work), std::vector{heavy});
 		EXPECT_EQ(triggeredFor(kBo, work), std::vector{light});
 
@@ -114,6 +116,9 @@ namespace {
 		EXPECT_EQ(colony.conditionsOf(kAna)[1].from, ConditionFrom::ColonyChanged) << "opting out is one";
 		colony.sameAsColony(kAna, work);
 		EXPECT_EQ(triggeredFor(kAna, work), std::vector{light});
+
+		colony.sameAsColony(kAna, evening);
+		EXPECT_EQ(colony.conditionsOf(kAna).size(), 2U) << "one only she has goes";
 
 		colony.setOutfits(kAna, work, {heavy});
 		colony.sameAsColony(kAna);
@@ -127,7 +132,7 @@ namespace {
 		ticks.set(shirts, true);
 		colony.assign(kAna, guard);
 		colony.setSlot(kAna, ClothingSlot::Tops, ticks);
-		const ConditionId evening = colony.addCondition(kAna, condition("time", {guard}));
+		const ConditionId evening = colony.addCondition(kAna, condition("time", {guard})).value();
 		colony.addCondition(kBo, condition("activity"));
 		colony.copyClothing(kAna, kBo);
 		EXPECT_EQ(colony.clothingOf(kBo).assigned, guard);
@@ -137,6 +142,36 @@ namespace {
 		colony.setHours(kBo, evening, 18.0, 22.0);
 		EXPECT_EQ(colony.conditionsOf(kBo)[0].condition->fromHour, 18.0);
 		EXPECT_EQ(colony.conditionsOf(kAna)[0].condition->fromHour, 0.0) << "a copy is their own";
+	}
+
+	TEST_F(ColonyOutfitsTest, OneWhoIsGoneIsLeftAloneByEveryWrite) {
+		const OutfitId	  guard = colony.createOutfit("Guard");
+		const ConditionId work = colony.addCondition(condition("activity"));
+		colony.assign(kAna, guard);
+		colony.assign(kBo, guard);
+		colony.forget(kAna);
+		EXPECT_FALSE(colony.clothingOf(kAna).assigned.has_value());
+
+		colony.copyClothing(kAna, kBo);
+		EXPECT_EQ(colony.clothingOf(kBo).assigned, guard) << "nothing to copy, so nothing is wiped";
+		colony.copyClothing(kBo, kAna);
+		colony.assign(kAna, guard);
+		colony.setSlot(kAna, ClothingSlot::Tops, TypeTicks{});
+		colony.setOutfits(kAna, work, {guard});
+		EXPECT_FALSE(colony.addCondition(kAna, condition("time")).has_value());
+		EXPECT_FALSE(colony.clothingOf(kAna).assigned.has_value());
+		EXPECT_FALSE(colony.clothingOf(kAna).slots[static_cast<size_t>(ClothingSlot::Tops)].has_value());
+		EXPECT_TRUE(colony.clothingOf(kAna).changes.empty());
+	}
+
+	TEST_F(ColonyOutfitsTest, TheWorkOfAConditionIsSetForTheColonyOrForOneOfTheirOwn) {
+		const ConditionId shared = colony.addCondition(condition("activity"));
+		const ConditionId hers = colony.addCondition(kAna, condition("activity")).value();
+		colony.setWork(shared, "gathering");
+		colony.setWork(kAna, hers, "mine");
+		colony.setWork(kAna, shared, "cook");
+		EXPECT_EQ(colony.conditions()[0].work, "gathering") << "one colonist can't change it for all";
+		EXPECT_EQ(colony.conditionsOf(kAna)[0].condition->work, "mine");
 	}
 
 	TEST_F(ColonyOutfitsTest, AssigningAnOutfitPutsTheSlotsItNamesBackOnAuto) {
@@ -154,7 +189,8 @@ namespace {
 		const OutfitId	  light = colony.createOutfit("Light");
 		const ConditionId work = colony.addCondition(condition("activity", {light}));
 		const ConditionId evening = colony.addCondition(condition("time", {heavy, light}));
-		const ConditionId hers = colony.addCondition(kAna, condition("time", {heavy}));
+		const ConditionId hers = colony.addCondition(kAna, condition("time", {heavy})).value();
+		colony.setOutfits(kAna, evening, {light});
 		colony.setOutfits(kAna, work, {heavy});
 		colony.setOutfits(kBo, work, {});
 		colony.assign(kBo, heavy);
@@ -163,6 +199,9 @@ namespace {
 		EXPECT_EQ(colony.outfit(heavy), nullptr);
 		EXPECT_EQ(colony.conditions().size(), 2U) << "a condition stays, whatever it triggered";
 		EXPECT_EQ(triggeredFor(kBo, evening), std::vector{light});
+		EXPECT_TRUE(colony.clothingOf(kAna).changes.empty()) << "what is left is the same as the colony's";
+		colony.setOutfits(kBo, evening, {heavy});
+		EXPECT_EQ(triggeredFor(kBo, evening), std::vector{light}) << "a deleted outfit is no opting out";
 		EXPECT_EQ(triggeredFor(kAna, hers), std::vector<OutfitId>{});
 		EXPECT_EQ(triggeredFor(kAna, work), std::vector{light}) << "her difference was that outfit alone, so she does as the colony does";
 		EXPECT_EQ(triggeredFor(kBo, work), std::vector<OutfitId>{}) << "he opted out, and still does";

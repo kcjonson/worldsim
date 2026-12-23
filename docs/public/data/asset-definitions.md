@@ -147,7 +147,7 @@ Properties of the asset when it is carried or stored.
 | stackSize | integer | - | 1 | - | no | Child element `<stackSize>`: most units in one stack. 1 makes each unit its own thing: it never shares a stack, and it keeps its own material and owner wherever it goes. A tool or a garment must be 1. A construction material and furniture must not. |
 | mass | number | kilograms | 1.0 | - | no | Child element `<mass>`: mass of one unit. |
 | color | color | - | none | `#RRGGBB`, with a `name` | no | Child element `<color name="Straw">#C8BB93</color>`: the colour of what is made from it, and what that colour is called. A [garment's material](garments.md#what-it-is-made-of) needs one. A script that draws the item gets it as its `color` parameter; an SVG file is drawn to match by hand. Any other text, or a `name` that is missing or blank, is a load error. |
-| effect | element | - | - | - | no | Child elements `<effect name="warmth" factor="1.3"/>`: how many times as much of a [garment's effect](garments.md#effect) it has when it is made of this. `factor` is 0 or more; an effect not named here is unchanged. Without a name or a factor it is a load error. |
+| effect | element | - | - | - | no | Child elements `<effect name="warmth" factor="1.3"/>`: how many times as much of a [garment's effect](garments.md#effect) it has when it is made of this. `factor` is 0 or more; an effect not named here is unchanged. Without a name or a factor, or with a name another has, it is a load error. |
 | edible | element | - | - | - | no | Child element `<edible>`, with the attributes listed under capabilities. |
 
 ### capabilities

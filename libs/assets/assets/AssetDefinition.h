@@ -250,7 +250,7 @@ namespace assets {
 	/// If an entity has ItemProperties, it can exist in inventory.
 	struct ItemProperties {
 		struct Color {
-			std::string	 name; ///< what a player calls it, and what an outfit asks for
+			std::string	 name; ///< what a player calls it
 			cedar::Color value;
 		};
 		struct EffectFactor {

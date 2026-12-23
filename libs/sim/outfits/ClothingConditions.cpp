@@ -17,10 +17,18 @@ namespace outfits {
 
 	namespace {
 
-		std::optional<conditions::Condition>
-		parsed(conditions::ParseResult result, const std::string& where, std::vector<std::string>& errors) {
+		std::optional<conditions::Condition> parsed(
+			conditions::ParseResult					result,
+			const conditions::ConditionVocabulary&	vocabulary,
+			const std::string&						where,
+			std::vector<std::string>&				errors
+		) {
 			if (!result.ok()) {
 				errors.push_back(where + ": " + result.error->describe());
+				return std::nullopt;
+			}
+			if (const std::optional<std::string> name = vocabulary.queryTermIn(result.condition)) {
+				errors.push_back(where + " reads " + *name + ", which nobody asks about clothes with");
 				return std::nullopt;
 			}
 			return std::move(result.condition);
@@ -46,7 +54,7 @@ namespace outfits {
 				errors.push_back(where + " needs an 'id', a 'label', and a 'group'");
 			}
 			if (const pugi::xml_attribute when = node.attribute("when")) {
-				condition.when = parsed(vocabulary.parse(when.value()), where + " 'when'", errors);
+				condition.when = parsed(vocabulary.parse(when.value()), vocabulary, where + " 'when'", errors);
 			}
 			if (const pugi::xml_attribute asks = node.attribute("asks")) {
 				const std::string_view name = asks.value();
@@ -60,13 +68,18 @@ namespace outfits {
 				if (element != "atLeast" && element != "atMost") {
 					continue;
 				}
-				assets::onlyAttributes(amount, {"effect", "amount"}, what + " <" + amount.name() + ">", source, errors);
+				assets::onlyAttributes(amount, {"effect", "amount", "staysOn"}, what + " <" + amount.name() + ">", source, errors);
 				if (condition.amount.has_value() || !condition.when.has_value() || condition.asks != ConditionAsks::Nothing) {
 					errors.push_back(where + ": one amount at most, on a condition with a 'when' and no 'asks'");
 				}
 				std::optional<conditions::Condition> number =
-					parsed(vocabulary.parseNumberTerm(amount.attribute("amount").as_string()), where + " 'amount'", errors);
-				ConditionAmount read{.effect = amount.attribute("effect").as_string(), .amount = {}, .atMost = element == "atMost"};
+					parsed(vocabulary.parseNumberTerm(amount.attribute("amount").as_string()), vocabulary, where + " 'amount'", errors);
+				ConditionAmount read{
+					.effect = amount.attribute("effect").as_string(),
+					.amount = {},
+					.atMost = element == "atMost",
+					.staysOn = amount.attribute("staysOn").as_bool()
+				};
 				if (read.effect.empty()) {
 					errors.push_back(where + " <" + amount.name() + "> needs an 'effect'");
 				}
@@ -76,17 +89,6 @@ namespace outfits {
 				condition.amount = std::move(read);
 			}
 			return errors.size() == errorsBefore ? std::optional(std::move(condition)) : std::nullopt;
-		}
-
-		/// Two conditions that ask the same of one effect count once, as the stricter.
-		void addAmount(std::vector<AmountNow>& amounts, const AmountNow& added) {
-			for (AmountNow& known : amounts) {
-				if (known.effect == added.effect && known.atMost == added.atMost) {
-					known.amount = added.atMost ? std::min(known.amount, added.amount) : std::max(known.amount, added.amount);
-					return;
-				}
-			}
-			amounts.push_back(added);
 		}
 
 	} // namespace
@@ -139,10 +141,7 @@ namespace outfits {
 			}
 			const conditions::TermValue amount = vocabulary.evaluateNumber(definition.amount->amount, context);
 			if (amount.known()) {
-				addAmount(
-					moment.amounts,
-					{.effect = definition.amount->effect, .amount = static_cast<float>(amount.number()), .atMost = definition.amount->atMost}
-				);
+				moment.amounts.push_back({.definition = moment.holds.size() - 1, .amount = static_cast<float>(amount.number())});
 			}
 		}
 		if (const auto* task = world.getComponent<ecs::Task>(colonist); task != nullptr && task->chain.active()) {

@@ -34,6 +34,9 @@ namespace outfits {
 
 		[[nodiscard]] bool nothingTicked() const;
 
+		/// Whether the slot itself is ticked, so what is said is only what was unticked under it: anything but the straw hat.
+		[[nodiscard]] bool wholeSlotTicked() const { return includes({}, {}); }
+
 	  private:
 		struct Mark {
 			TypePath at;

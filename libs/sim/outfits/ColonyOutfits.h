@@ -3,7 +3,7 @@
 // What the player set up about clothes: the colony's outfits, the conditions that trigger them, and each colonist's own
 // slots, assigned outfit, and changes to the conditions. Nothing here chooses; see ChooseClothes.h.
 //
-// An id nothing has is ignored by every write, so a screen may act on something just deleted.
+// A write that names something deleted, or a colonist who is gone, does nothing, so a screen may act on either.
 
 #include "ClothingConditions.h"
 #include "TypeTicks.h"
@@ -20,6 +20,7 @@
 #include <span>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace outfits {
@@ -103,7 +104,7 @@ namespace outfits {
 		// --- One colonist ---
 
 		[[nodiscard]] const ColonistClothing& clothingOf(ecs::EntityID colonist) const;
-		/// Theirs alone first, then the colony's.
+		/// Theirs alone first, then the colony's, then theirs alone that always hold.
 		[[nodiscard]] std::vector<ColonistCondition> conditionsOf(ecs::EntityID colonist) const;
 
 		/// Limits the slot to `ticks`, or puts it on Auto with none.
@@ -111,7 +112,8 @@ namespace outfits {
 		/// Assigns an outfit, or none. The slots it names go back to Auto for it to fill; one set by hand later comes first.
 		void assign(ecs::EntityID colonist, std::optional<OutfitId> outfit);
 
-		ConditionId addCondition(ecs::EntityID colonist, TriggeringCondition condition);
+		/// None when they are gone.
+		std::optional<ConditionId> addCondition(ecs::EntityID colonist, TriggeringCondition condition);
 		/// What a condition triggers for them: one of theirs, or one of the colony's. The same as the colony's is no change.
 		void setOutfits(ecs::EntityID colonist, ConditionId id, std::vector<OutfitId> outfits);
 		void setWork(ecs::EntityID colonist, ConditionId id, std::string work);
@@ -122,16 +124,22 @@ namespace outfits {
 		void sameAsColony(ecs::EntityID colonist);
 		/// Makes `to`'s slots, assigned outfit, and conditions those of `from`.
 		void copyClothing(ecs::EntityID from, ecs::EntityID to);
-		/// For one who is gone.
+		/// For one who is gone: drops their setup, and nothing gives them one again or copies from them.
 		void forget(ecs::EntityID colonist);
 
 	  private:
+		[[nodiscard]] bool holdsAlways(const TriggeringCondition& condition) const;
+		/// The ones there are, each once. None when it named some and all are gone.
+		[[nodiscard]] std::optional<std::vector<OutfitId>> stillThere(std::vector<OutfitId> outfits) const;
 		ConditionId insertCondition(std::vector<TriggeringCondition>& list, TriggeringCondition condition);
+		/// Null for one who is gone.
+		[[nodiscard]] ColonistClothing* clothingToChange(ecs::EntityID colonist);
 
 		const ClothingConditions*							conditionDefinitions;
 		std::vector<Outfit>									outfitList;
 		std::vector<TriggeringCondition>					conditionList;
 		std::unordered_map<ecs::EntityID, ColonistClothing> colonists;
+		std::unordered_set<ecs::EntityID>					forgotten;
 		uint32_t											lastId = 0; ///< of outfits and conditions together
 	};
 

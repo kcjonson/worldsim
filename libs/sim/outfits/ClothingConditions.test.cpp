@@ -4,11 +4,9 @@
 #include "ChooseClothes.h"
 #include "ClothingConditions.h"
 
-#include <ecs/ActionEntries.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/TestPlanetClock.test.h>
 #include <ecs/World.h>
-#include <ecs/components/Action.h>
 #include <ecs/components/Task.h>
 #include <ecs/systems/TimeSystem.h>
 
@@ -16,7 +14,10 @@
 #include <test-support/TempFolder.h>
 
 #include <algorithm>
+#include <array>
 #include <fstream>
+#include <initializer_list>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -54,7 +55,6 @@ namespace {
 		ASSERT_NE(felling, rows.end());
 		world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 		ecs::Task& task = world.addComponent<ecs::Task>(colonist, ecs::Task{});
-		ecs::Action& action = world.addComponent<ecs::Action>(colonist, ecs::Action{});
 
 		const size_t sleepIndex = static_cast<size_t>(sleep - load.conditions.all.data());
 		Moment		 moment = readMoment(load.conditions, vocabulary, world, colonist, rows);
@@ -65,9 +65,7 @@ namespace {
 
 		task.chain.depth = 1;
 		task.chain.row = {static_cast<uint32_t>(felling - rows.begin())};
-		ecs::ActionValues sleeping;
-		sleeping.asleep = true;
-		action.values = &sleeping;
+		task.boundForSleep = true;
 		moment = readMoment(load.conditions, vocabulary, world, colonist, rows);
 		EXPECT_TRUE(moment.holds[sleepIndex]);
 		EXPECT_EQ(moment.work, (std::vector<std::string>{"fell_trees", "gathering"}));
@@ -92,7 +90,8 @@ namespace {
 		ASSERT_EQ(load.errors, std::vector<std::string>{});
 		const Moment moment = readMoment(load.conditions, vocabulary, world, colonist, {});
 		ASSERT_EQ(moment.amounts.size(), 1U);
-		EXPECT_EQ(moment.amounts[0].effect, "radiation");
+		EXPECT_EQ(moment.amounts[0].definition, 0U);
+		EXPECT_FALSE(load.conditions.all[0].amount->staysOn);
 		EXPECT_FLOAT_EQ(moment.amounts[0].amount, 20.0F);
 
 		assets::GarmentDef coat;
@@ -106,7 +105,10 @@ namespace {
 		const OutfitWeightsLoad weights = loadOutfitWeights(ecs::testing::repoConfig() / "outfits" / "weights.xml");
 		ASSERT_EQ(weights.errors, std::vector<std::string>{});
 		const ColonyOutfits colony(load.conditions);
-		EXPECT_EQ(chooseClothes(colony, colonist, moment, around, weights.weights).wear, std::vector<size_t>{1});
+		const ClothesChoice choice = chooseClothes(colony, colonist, moment, around, weights.weights);
+		ASSERT_EQ(choice.wear.size(), 1U);
+		EXPECT_EQ(choice.wear[0].candidate, 1U);
+		EXPECT_EQ(choice.wear[0].putOnFor, "radiation");
 	}
 
 	TEST_F(ClothingConditionsTest, AMistakeIsNamedAndLeftOut) {
@@ -114,6 +116,7 @@ namespace {
 		for (const auto& [text, message] : std::initializer_list<std::pair<const char*, const char*>>{
 				 {R"(<condition id="a" label="A"/>)", "needs an 'id', a 'label', and a 'group'"},
 				 {R"(<condition id="a" label="A" group="G" when="no_such_term"/>)", "'when'"},
+				 {R"(<condition id="a" label="A" group="G" when="distance(self) > 1"/>)", "which nobody asks about clothes with"},
 				 {R"(<condition id="a" label="A" group="G" asks="weather"/>)", "'asks' is work or hours"},
 				 {R"(<condition id="a" label="A" group="G" rank="1"/>)", "unknown attribute 'rank'"},
 				 {R"(<condition id="a" label="A" group="G"><atLeast effect="warmth" amount="mood"/></condition>)", "one amount at most"},
@@ -132,7 +135,30 @@ namespace {
 	TEST_F(ClothingConditionsTest, EveryWeightIsInTheFile) {
 		std::ofstream(folder.path() / "weights.xml") << "<OutfitWeights><farthest>-1</farthest><bare slot=\"Socks\">1</bare><reach>1</reach></OutfitWeights>";
 		const OutfitWeightsLoad load = loadOutfitWeights(folder.path() / "weights.xml");
-		EXPECT_EQ(load.errors.size(), 11U) << "one is below 0, eight are missing, a slot is no slot, and an element is unknown";
+		EXPECT_EQ(load.errors.size(), 13U) << "one is below 0, ten are missing, a slot is no slot, and an element is unknown";
+	}
+
+	TEST_F(ClothingConditionsTest, AWeightThatWouldBreakARuleIsRefused) {
+		std::ifstream	  file(ecs::testing::repoConfig() / "outfits" / "weights.xml");
+		const std::string shipped{std::istreambuf_iterator<char>(file), {}};
+		for (const auto& [from, to, message] : std::initializer_list<std::array<const char*, 3>>{
+				 {"<notTheirs>150<", "<notTheirs>100<", "<notTheirs> must be more"},
+				 {"<forAnotherTime>400<", "<forAnotherTime>325<", "<forAnotherTime> must be more"},
+				 {"<askedByCondition>4000<", "<askedByCondition>3900<", "<askedByCondition> must be more"},
+				 {"<askedOfThem>11000<", "<askedOfThem>4000<", "<askedOfThem> must be more"},
+				 {"<eachExtreme>1500<", "<eachExtreme>90<", "<eachExtreme> must be more"},
+				 {"<bare slot=\"Tops\">1000<", "<bare slot=\"Tops\">400<", "a <bare> must be more"},
+				 {"<margin>", "<margin>0.1</margin><margin>", "<margin> is there twice"},
+				 {"<bare slot=\"Tops\">", "<bare slot=\"Bottoms\">", "<bare> is there twice"},
+			 }) {
+			std::string changed = shipped;
+			ASSERT_NE(changed.find(from), std::string::npos) << from;
+			changed.replace(changed.find(from), std::string(from).size(), to);
+			std::ofstream(folder.path() / "weights.xml", std::ios::binary) << changed;
+			const OutfitWeightsLoad load = loadOutfitWeights(folder.path() / "weights.xml");
+			ASSERT_EQ(load.errors.size(), 1U) << to;
+			EXPECT_NE(load.errors[0].find(message), std::string::npos) << load.errors[0];
+		}
 	}
 
 } // namespace

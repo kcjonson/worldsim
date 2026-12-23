@@ -10,6 +10,7 @@
 
 #include <assets/Entries.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -32,6 +33,7 @@ namespace outfits {
 		std::string			  effect; ///< a garment effect's name (assets::GarmentEffectDef)
 		conditions::Condition amount; ///< a term that gives a number, in the effect's unit
 		bool				  atMost = false;
+		bool				  staysOn = false; ///< what they put on for it is no reason to change back once it is over
 	};
 
 	struct ClothingCondition {
@@ -62,9 +64,8 @@ namespace outfits {
 
 	/// An amount that holds now.
 	struct AmountNow {
-		std::string_view effect; ///< of the definition it came from
-		float			 amount = 0.0F;
-		bool			 atMost = false;
+		size_t definition = 0; ///< an index in ClothingConditions::all; it has an amount
+		float  amount = 0.0F;
 	};
 
 	/// What is so for one colonist right now.

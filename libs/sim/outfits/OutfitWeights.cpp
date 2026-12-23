@@ -18,17 +18,41 @@ namespace outfits {
 
 		constexpr const char* kRoot = "OutfitWeights";
 
-		constexpr std::array<std::pair<const char*, float OutfitWeights::*>, 9> kNumbers = {{
+		constexpr std::array<std::pair<const char*, float OutfitWeights::*>, 11> kNumbers = {{
 			{"farthest", &OutfitWeights::farthest},
 			{"notTheirs", &OutfitWeights::notTheirs},
 			{"alreadyOn", &OutfitWeights::alreadyOn},
-			{"askedFor", &OutfitWeights::askedFor},
-			{"nextAsk", &OutfitWeights::nextAsk},
+			{"askedOfThem", &OutfitWeights::askedOfThem},
+			{"askedByCondition", &OutfitWeights::askedByCondition},
 			{"forAnotherTime", &OutfitWeights::forAnotherTime},
 			{"margin", &OutfitWeights::margin},
 			{"eachShort", &OutfitWeights::eachShort},
+			{"extreme", &OutfitWeights::extreme},
+			{"eachExtreme", &OutfitWeights::eachExtreme},
 			{"eachPast", &OutfitWeights::eachPast},
 		}};
+
+		/// What has to be more than what, for the rules in docs/technical/outfits.md to come out.
+		void refuseOutOfOrder(const OutfitWeights& weights, const std::string& source, std::vector<std::string>& errors) {
+			const float fetching = weights.farthest + weights.notTheirs + weights.alreadyOn;
+			const auto	refuseUnless = [&](bool isSo, const char* what) {
+				if (!isSo) {
+					errors.push_back(source + ": " + what);
+				}
+			};
+			refuseUnless(weights.notTheirs > weights.farthest, "<notTheirs> must be more than <farthest>");
+			refuseUnless(weights.forAnotherTime > fetching, "<forAnotherTime> must be more than <farthest>, <notTheirs>, and <alreadyOn> together");
+			refuseUnless(
+				weights.askedByCondition > weights.extreme * weights.eachShort + fetching,
+				"<askedByCondition> must be more than <extreme> times <eachShort>, with <farthest>, <notTheirs>, and <alreadyOn>"
+			);
+			refuseUnless(weights.askedOfThem > weights.askedByCondition, "<askedOfThem> must be more than <askedByCondition>");
+			refuseUnless(weights.eachExtreme > weights.eachShort, "<eachExtreme> must be more than <eachShort>");
+			refuseUnless(
+				std::ranges::all_of(weights.bare, [&](float bare) { return bare == 0.0F || bare > weights.forAnotherTime; }),
+				"a <bare> must be more than <forAnotherTime>"
+			);
+		}
 
 	} // namespace
 
@@ -49,6 +73,12 @@ namespace outfits {
 		}
 		for (const pugi::xml_node node : root.children()) {
 			const std::string_view element = node.name();
+			for (pugi::xml_node earlier = node.previous_sibling(node.name()); earlier; earlier = earlier.previous_sibling(node.name())) {
+				if (node.type() == pugi::node_element && std::string_view(earlier.attribute("slot").as_string()) == node.attribute("slot").as_string()) {
+					load.errors.push_back(source + ": <" + std::string(element) + "> is there twice");
+					break;
+				}
+			}
 			if (element == "bare") {
 				const std::string_view	   slot = node.attribute("slot").as_string();
 				const auto				   found = std::ranges::find(assets::kClothingSlotNames, slot);
@@ -64,6 +94,9 @@ namespace outfits {
 		}
 		for (std::string& problem : reader.takeProblems()) {
 			load.errors.push_back(std::move(problem));
+		}
+		if (load.errors.empty()) {
+			refuseOutOfOrder(load.weights, source, load.errors);
 		}
 		return load;
 	}

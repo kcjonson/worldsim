@@ -189,7 +189,8 @@ TEST_F(SimTermsTest, TheShippedVocabularyDeclaresEveryTermTheSpecsName) {
 							 "attribute",	   "trait",		   "current_task",	"mid_craft",	  "hours_worked",
 							 "in_a_row",	   "affinity",	   "time_below",	"scarcity",		  "colony_mood",
 							 "hour",		   "is_night",	   "wetness",		"feels_hot",	  "feels_cold",
-							 "count_of",	   "any_need_urgent", "distance",	"human_mood",	  "built_by_self", "asleep"}) {
+							 "count_of",	   "any_need_urgent", "distance",	"human_mood",	  "built_by_self", "asleep",
+							 "bound_for_sleep"}) {
 		EXPECT_TRUE(vocabulary.findTerm(name).has_value()) << name;
 	}
 }
@@ -403,6 +404,12 @@ TEST_F(SimTermsTest, AsleepIsAnAsleepActionUnderWay) {
 	EXPECT_EQ(evaluate("asleep"), Truth::True);
 	action.clear();
 	EXPECT_EQ(evaluate("asleep"), Truth::False) << "awake once it ends";
+
+	EXPECT_EQ(evaluate("bound_for_sleep"), Truth::False) << "no task";
+	ecs::Task& task = world.addComponent<ecs::Task>(colonist, ecs::Task{});
+	EXPECT_EQ(evaluate("bound_for_sleep"), Truth::False);
+	task.boundForSleep = true;
+	EXPECT_EQ(evaluate("bound_for_sleep"), Truth::True) << "on the way there too";
 }
 
 // The test planet lands at 06:00 on the equator at an equinox, so the sun at the landing is up from about 06:00 to 18:00.

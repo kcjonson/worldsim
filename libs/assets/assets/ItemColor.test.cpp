@@ -62,6 +62,7 @@ TEST(ItemEffect, IsANameAndAFactorAndAnythingElseIsALoadError) {
 	writeCloth("Nameless", "<effect factor=\"1.5\"/>");
 	writeCloth("Below", "<effect name=\"warmth\" factor=\"-1\"/>");
 	writeCloth("Blank", "<effect name=\"warmth\"/>");
+	writeCloth("Twice", "<effect name=\"warmth\" factor=\"2\"/><effect name=\"warmth\" factor=\"3\"/>");
 
 	auto& registry = AssetRegistry::Get();
 	registry.clearDefinitions();
@@ -70,7 +71,10 @@ TEST(ItemEffect, IsANameAndAFactorAndAnythingElseIsALoadError) {
 	ASSERT_EQ(effectsOf("Wool").size(), 1U);
 	EXPECT_EQ(effectsOf("Wool")[0].name, "warmth");
 	EXPECT_FLOAT_EQ(effectsOf("Wool")[0].factor, 1.5F);
+	ASSERT_EQ(effectsOf("Twice").size(), 1U);
+	EXPECT_FLOAT_EQ(effectsOf("Twice")[0].factor, 2.0F);
 	const auto& issues = registry.getValidationReport().issues;
+	EXPECT_EQ(std::ranges::count(issues, std::string("Twice"), &ValidationIssue::defName), 1);
 	for (const std::string name : {"Nameless", "Below", "Blank"}) {
 		EXPECT_TRUE(effectsOf(name.c_str()).empty()) << name;
 		EXPECT_EQ(std::ranges::count_if(issues, [&](const ValidationIssue& issue) { return issue.defName == name && issue.field == "effect"; }), 1) << name;

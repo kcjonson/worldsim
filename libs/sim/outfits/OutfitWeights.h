@@ -15,11 +15,13 @@ namespace outfits {
 		float		  farthest = 0.0F;
 		float		  notTheirs = 0.0F;
 		float		  alreadyOn = 0.0F;
-		float		  askedFor = 0.0F;
-		float		  nextAsk = 0.0F;
+		float		  askedOfThem = 0.0F;
+		float		  askedByCondition = 0.0F;
 		float		  forAnotherTime = 0.0F;
 		float		  margin = 0.0F;
 		float		  eachShort = 0.0F;
+		float		  extreme = 0.0F;
+		float		  eachExtreme = 0.0F;
 		float		  eachPast = 0.0F;
 		BySlot<float> bare{};
 	};
@@ -29,7 +31,8 @@ namespace outfits {
 		std::vector<std::string> errors;
 	};
 
-	/// Every number but the slots' must be in the file, and all are 0 or more.
+	/// Every number but the slots' must be in the file once, all are 0 or more, and the ones that only work above or below
+	/// another are refused when they aren't.
 	[[nodiscard]] OutfitWeightsLoad loadOutfitWeights(const std::filesystem::path& file);
 
 } // namespace outfits

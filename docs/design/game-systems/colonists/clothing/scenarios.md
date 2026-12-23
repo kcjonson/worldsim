@@ -22,7 +22,7 @@ Part of [Clothing](./README.md). What a player sets out to do, from basic to adv
 10. **Puts warmth first in the cold.** Colonists already dress warmly once they're cold. The player wants more than that: when it's cold, warm clothes come before armour, or before whatever else they'd have picked. They make "Winter", with sweaters and coats, have "I'm cold" trigger it, and put that above Combat.
 11. **Dresses people for a job.** Makes "Logging" with work gloves, worn while felling trees.
 12. **Nightclothes.** Makes "Sleep", worn while asleep.
-13. **Offers a choice.** Two outfits for the same condition, and colonists wear either.
+13. **Offers a choice.** Two outfits for the same condition, and colonists wear either, or mix pieces from both.
 14. **Two conditions at once.** Felling trees in winter: gloves from one, coat from the other.
 15. **Changes an outfit later.** Adds a hat to "Winter", and it applies to everyone.
 16. **A new danger.** Radiation arrives. The player makes suits, an outfit, and a condition for it.

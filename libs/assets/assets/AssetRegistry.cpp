@@ -1286,8 +1286,9 @@ namespace assets {
 					const std::string		   name = effectNode.attribute("name").as_string();
 					const std::string		   written = effectNode.attribute("factor").as_string();
 					const std::optional<float> factor = parseConfigNumber(written);
-					if (name.empty() || !factor.has_value() || *factor < 0.0F) {
-						const std::string message = "<item> <effect> needs a 'name' and a 'factor' of 0 or more, in " + xmlPath;
+					const bool isRepeated = std::ranges::find(itemProps.effectFactors, name, &ItemProperties::EffectFactor::name) != itemProps.effectFactors.end();
+					if (name.empty() || !factor.has_value() || *factor < 0.0F || isRepeated) {
+						const std::string message = "<item> <effect> needs a 'name' no other has and a 'factor' of 0 or more, in " + xmlPath;
 						LOG_ERROR(Engine, "AssetDef '%s' %s", def.defName.c_str(), message.c_str());
 						m_validationReport.add(Severity::Error, def.defName, "effect", message, written);
 						continue;
