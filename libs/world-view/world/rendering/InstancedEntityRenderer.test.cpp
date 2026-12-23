@@ -17,6 +17,7 @@
 #include <assets/ItemView.h>
 #include <assets/PartsAsset.test.h>
 #include <assets/ViewConfig.h>
+#include <assets/figure/FigureMesh.h>
 #include <assets/placement/DrawBound.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <assets/placement/RenderContext.h>
@@ -167,6 +168,42 @@ TEST_F(ItemFirstFrameTest, TheFirstFrameDrawsEveryItemAtItsLevelWithNothingPendi
 		EXPECT_GE(stats.itemDrawCalls, 1U);
 		EXPECT_EQ(levels.residentViews, density == 24.0F ? 4U : 8U) << "each turn's reference view, and its finer one when zoomed in";
 	}
+}
+
+// A figure's mesh is uploaded the frame it is first drawn, whichever of its slices are, drawn from there while it is the
+// one he has, and let go the frame it is not. Another build where the last one's memory was is another mesh.
+TEST_F(ItemFirstFrameTest, AFiguresMeshIsUploadedOnceAndLetGoWhenItIsNotDrawn) {
+	renderer = std::make_unique<worldview::InstancedEntityRenderer>();
+	assets::FigureMesh mesh;
+	mesh.mesh.vertices = {{0.0F, 0.0F}, {1.0F, 0.0F}, {0.0F, 1.0F}, {1.0F, 1.0F}};
+	mesh.mesh.colors.resize(4);
+	mesh.mesh.indices = {0, 1, 2, 1, 2, 3};
+	mesh.slices.resize(2);
+	mesh.slices[0].indexCount = 3;
+	mesh.slices[1].firstIndex = 3;
+	mesh.slices[1].indexCount = 3;
+	mesh.number = 1;
+	for (uint32_t slice = 0; slice < 2; ++slice) {
+		assets::EntitySprite& record = records.emplace_back();
+		record.anchorY = static_cast<float>(slice);
+		record.figureMesh = &mesh;
+		record.figureSlice = slice;
+	}
+	frame(3.0F);
+	EXPECT_EQ(renderer->levelStats().figureUploads, 1U);
+	const size_t bytes = renderer->levelStats().figureBytes;
+	EXPECT_GT(bytes, 0U);
+	frame(3.0F);
+	EXPECT_EQ(renderer->levelStats().figureUploads, 0U);
+	EXPECT_EQ(renderer->levelStats().figureBytes, bytes);
+
+	mesh.number = 2;
+	frame(3.0F);
+	EXPECT_EQ(renderer->levelStats().figureUploads, 1U);
+	EXPECT_EQ(renderer->levelStats().figureBytes, bytes) << "the last one's is let go";
+	records.clear();
+	frame(3.0F);
+	EXPECT_EQ(renderer->levelStats().figureBytes, 0U);
 }
 
 // A def that breaks rule 12, loaded as the game loads (no rule 12): at a turn past the view vertex limit its view fails
