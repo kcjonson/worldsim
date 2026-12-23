@@ -648,11 +648,11 @@ namespace assets {
 		/// presets, then its pattern blocks through loadPatterns. Replaces what an earlier load held.
 		bool loadMaterials(const std::string& xmlPath);
 
-		/// Reads the pattern blocks of materials.xml into candidates, touching nothing running. A missing key, a
-		/// malformed colour or number, an unknown element, or a seed that is not a whole number from 0 to 4294967295 is a problem.
+		/// Reads the pattern blocks of materials.xml into candidates, touching nothing running. A missing or malformed
+		/// value, one given twice, or an unknown element, attribute, or emitter is a problem.
 		[[nodiscard]] static PatternsRead readPatterns(const std::string& xmlPath);
 
-		/// readPatterns, then ConfigValidator::validatePatterns on the candidates; they run only if both pass, on the
+		/// readPatterns, then, when it found nothing, ConfigValidator::validatePatterns; the candidates run only if both pass, on the
 		/// materials already loaded, moving renderingRevision() when a value changed. Otherwise the running patterns
 		/// stay and patternProblems() holds each problem, which validateConstruction reports. Look only: nothing in
 		/// the sim reads a pattern, so a running game takes them (walls-with-height 17.2).

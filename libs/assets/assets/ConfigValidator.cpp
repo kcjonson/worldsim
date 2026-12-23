@@ -152,8 +152,8 @@ bool ConfigValidator::validateConstruction() {
         // Numeric rates must be positive: a zero workRate yields workTotal 0 (a
         // free instant building) and a zero costRate yields no material
         // requirement at all. beauty is intentionally unchecked (may be 0 or
-        // negative). See ConstructionRegistry.test.cpp Materials_SaneValues for
-        // the contract this enforces.
+        // negative). See ConstructionRegistry.test.cpp
+        // Validation_RejectsMaterialsAndOpeningsOutOfRange for the contract this enforces.
         if (mat.costRatePerSquareMeter <= 0.0F) {
             addError("ConstructionMaterials",
                      "Material '" + name + "' costRatePerSquareMeter must be positive, got " +
@@ -605,9 +605,6 @@ std::vector<ValidationError> ConfigValidator::validatePatterns(const PatternsRea
         }
     };
     const auto checkPattern = [&](const std::string& label, const PatternDef& pattern) {
-        if (!pattern.emitter.empty() && pattern.emitter != kFloorboardsEmitter) {
-            refuse(label + " emitter must be empty or " + kFloorboardsEmitter + ", got '" + pattern.emitter + "'");
-        }
         if (!pattern.floorboards.has_value()) {
             return;
         }
@@ -615,7 +612,6 @@ std::vector<ValidationError> ConfigValidator::validatePatterns(const PatternsRea
         const float width = boards.boardWidthMeters;
         const float stagger = boards.rowStaggerFraction;
         const float jitter = boards.rowJitterFraction;
-        // A value that did not parse is the reader's problem already, and reads here as 0.
         require(width >= 0.05F && width <= 1.0F, label, "boardWidthMeters", width, "from 0.05 to 1");
         require(boards.boardLengthMeters >= 2.0F * width && boards.boardLengthMeters <= 10.0F, label, "boardLengthMeters",
                 boards.boardLengthMeters, "at least twice boardWidthMeters and at most 10");

@@ -413,7 +413,7 @@ TEST_F(ConstructionRegistryTest, PatternsReloadMovesTheRevisionOnlyWhenAValueCha
 }
 
 TEST_F(ConstructionRegistryTest, UnknownEmitterIsRefused) {
-	expectPatternRejected(woodPatterns("<emitter>Pattern1</emitter>"), "Wood floor emitter must be empty or Floorboards, got 'Pattern1'");
+	expectPatternRejected(woodPatterns("<emitter>Pattern1</emitter>"), "<Foundation> <Material name=\"Wood\"> <pattern> emitter must be empty or Floorboards, got \"Pattern1\"");
 }
 
 TEST_F(ConstructionRegistryTest, PatternRejectionRows) {
@@ -433,10 +433,19 @@ TEST_F(ConstructionRegistryTest, PatternRejectionRows) {
 	};
 	// A floor palette of two colours, and a wall material with no palette.
 	expectPatternRejected(woodPatterns(kWoodFloor, "#A8764BFF</color><color>#B07E52FF"), "Wood floor palette must hold exactly one colour");
-	expectPatternRejected(woodPatterns(kWoodFloor, "#A8764BFF", ""), "Wood wall palette must hold one or more colours");
-	expectPatternRejected(woodPatterns(boards("seed", "-1")), "Wood floor seed");
-	expectPatternRejected(woodPatterns(boards("seed", "abc")), "Wood floor seed");
-	expectPatternRejected(woodPatterns(boards("jointColor", "#7A55")), "Wood floor jointColor");
+	expectPatternRejected(woodPatterns(kWoodFloor, "#A8764BFF", ""), "<Wall> <Material name=\"Wood\"> <pattern> palette is missing");
+	expectPatternRejected(woodPatterns(boards("seed", "-1")), "<pattern> seed must be a whole number from 0 to 4294967295, got \"-1\"");
+	expectPatternRejected(woodPatterns(boards("seed", "4294967296")), "<pattern> seed must be a whole number from 0 to 4294967295");
+	expectPatternRejected(woodPatterns(boards("jointColor", "#7A55")), "<pattern> jointColor must be a colour, #RRGGBBAA, got \"#7A55\"");
+	expectPatternRejected(woodPatterns(boards("jointColor", "#7A5536FF</jointColor><jointColor>#7A5536FF")), "<pattern> <jointColor> is given twice");
+	expectPatternRejected(woodPatterns(kWoodFloor, "#A8764BFF</color></palette><palette><color>#A8764BFF"), "<pattern> <palette> is given twice");
+	expectPatternRejected(woodPatterns(std::string(kWoodFloor) + "</pattern><pattern>"), "<Foundation> <Material name=\"Wood\"> <pattern> is given twice");
+	expectPatternRejected(
+		woodPatterns("<emitter>Floorboards</emitter><boardWidthMeters unit=\"cm\">25</boardWidthMeters>"),
+		"<pattern> <boardWidthMeters>: unknown attribute 'unit'"
+	);
+	expectPatternRejected(woodPatterns(kWoodFloor, "#A8764BFF</color><color foo=\"1\">#B07E52FF"), "<palette> <color>: unknown attribute 'foo'");
+	expectPatternRejected(woodPatterns(kWoodFloor, "#A8764BFF</color><color>blue"), "<palette> color must be a colour, #RRGGBBAA, got \"blue\"");
 	expectPatternRejected(woodPatterns(both("0.2", "0.15")), "Wood floor rowJitterFraction");
 	expectPatternRejected(woodPatterns(both("0.8", "0.15")), "Wood floor rowJitterFraction");
 	expectPatternRejected(woodPatterns(boards("boardWidthMeters", "0.04")), "Wood floor boardWidthMeters");
@@ -444,6 +453,18 @@ TEST_F(ConstructionRegistryTest, PatternRejectionRows) {
 	expectPatternRejected(woodPatterns(boards("jointWidthMeters", "0.07")), "Wood floor jointWidthMeters");
 	expectPatternRejected(woodPatterns(boards("rowStaggerFraction", "0.9")), "Wood floor rowStaggerFraction");
 	expectPatternRejected(woodPatterns(boards("rowJitterFraction", "0.35")), "Wood floor rowJitterFraction");
+
+	// A deleted key is the one problem: the ranges that lean on it say nothing.
+	std::string noWidth = kWoodFloor;
+	const std::string width = "<boardWidthMeters>0.25</boardWidthMeters>";
+	noWidth.erase(noWidth.find(width), width.size());
+	const std::string path = writeTempFile(woodPatterns(noWidth), ".xml");
+	const PatternsLoad load = ConstructionRegistry::Get().loadPatterns(path);
+	ASSERT_EQ(load.problems.size(), 1U);
+	EXPECT_EQ(
+		load.problems.front().message,
+		std::filesystem::path(path).filename().string() + ": <Foundation> <Material name=\"Wood\"> <pattern> boardWidthMeters is missing"
+	);
 }
 
 TEST_F(ConstructionRegistryTest, Validation_RejectsConstraintsOutOfRange) {
@@ -769,30 +790,37 @@ TEST_F(ConstructionRegistryTest, ABadFileLoadsNothingAndNamesItsProblems) {
 	const std::string wood = "<Material name=\"Wood\">" + rates + work + "</Material>";
 	EXPECT_EQ(
 		materialProblems(floors("<Material name=\"Wood\">" + rates + "</Material>")),
-		Problems{"<Material name=\"Wood\"> workRatePerSquareMeter is missing"}
+		Problems{"<Foundation> <Material name=\"Wood\"> workRatePerSquareMeter is missing"}
 	) << "an omitted work rate was a free, instant building";
 	EXPECT_EQ(materialProblems(floors("<Material>" + rates + work + "</Material>")), Problems{"<Foundation> <Material> name is missing"});
 	EXPECT_EQ(materialProblems(floors(wood + wood)), Problems{"<Foundation> <Material name=\"Wood\"> is given twice"});
 	EXPECT_EQ(
 		materialProblems(floors("<Material name=\"Wood\">" + rates + work + work + "</Material>")),
-		Problems{"<Material name=\"Wood\"> <workRatePerSquareMeter> is given twice"}
+		Problems{"<Foundation> <Material name=\"Wood\"> <workRatePerSquareMeter> is given twice"}
 	);
 	EXPECT_EQ(materialProblems(floors("")), Problems{"<ConstructionMaterials> has no <Material>"});
 	EXPECT_EQ(
 		materialProblems(floors(wood, "<Wall><Material name=\"Wood\"><hp>40</hp></Material></Wall>")),
-		Problems{"<Material name=\"Wood\">: unknown element <hp>"}
+		Problems{"<Wall> <Material name=\"Wood\">: unknown element <hp>"}
 	) << "a wall of a floor's material has the floor's rates";
+	EXPECT_EQ(
+		materialProblems(floors(wood, "<Wall><Material name=\"Brick\">" + rates + "</Material></Wall>")),
+		Problems{"<Wall> <Material name=\"Brick\"> workRatePerSquareMeter is missing"}
+	) << "a wall material of its own states every rate";
 	EXPECT_EQ(
 		materialProblems(floors(wood, "<Wall><Material name=\"Wood\"><Preset name=\"Thin\"><thicknessMeters>0.1</thicknessMeters>"
 									  "<costMultiplier>1</costMultiplier><workMultiplier>1</workMultiplier></Preset></Material></Wall>")),
-		(Problems{"<Preset name=\"Thin\"> hpMultiplier is missing", "<Preset name=\"Thin\"> insulation is missing"})
+		(Problems{
+			"<Wall> <Material name=\"Wood\"> <Preset name=\"Thin\"> hpMultiplier is missing",
+			"<Wall> <Material name=\"Wood\"> <Preset name=\"Thin\"> insulation is missing"
+		})
 	);
 	EXPECT_EQ(
 		materialProblems(floors(wood, "<Opening><Type name=\"Window\"><material>Wood</material><widthMeters>0.6</widthMeters><pathable>1</pathable>"
 									  "<costItems>2</costItems><workUnits>9</workUnits><headMeters>2</headMeters></Type></Opening>")),
 		(Problems{
-			"<Type name=\"Window\"> pathable must be true or false, got \"1\"", "<Type name=\"Window\"> transparentToSight is missing",
-			"<Type name=\"Window\"> sillMeters is missing"
+			"<Opening> <Type name=\"Window\"> pathable must be true or false, got \"1\"",
+			"<Opening> <Type name=\"Window\"> transparentToSight is missing", "<Opening> <Type name=\"Window\"> sillMeters is missing"
 		})
 	) << "a window with no sill would stand on the ground";
 
@@ -808,8 +836,8 @@ TEST_F(ConstructionRegistryTest, ABadFileLoadsNothingAndNamesItsProblems) {
 		writeTempFile("<ConstructionRendering><RoomShade><fillAlpha>0.3</fillAlpha></RoomShade></ConstructionRendering>", ".xml")
 	);
 	EXPECT_EQ(partial.problems.size(), 7U) << "six blocks, and the shade's colour";
-	expectPatternRejected(woodPatterns(std::string(kWoodFloor) + "<grain>1</grain>"), "Wood floor: <pattern>: unknown element <grain>");
-	expectPatternRejected(woodPatterns("<boardWidthMeters>0.2</boardWidthMeters>"), "Wood floor: <pattern>: unknown element <boardWidthMeters>");
+	expectPatternRejected(woodPatterns(std::string(kWoodFloor) + "<grain>1</grain>"), "<Foundation> <Material name=\"Wood\"> <pattern>: unknown element <grain>");
+	expectPatternRejected(woodPatterns("<boardWidthMeters>0.2</boardWidthMeters>"), "<Foundation> <Material name=\"Wood\"> <pattern>: unknown element <boardWidthMeters>");
 }
 
 TEST_F(ConstructionRegistryTest, MmConversions_Correct) {
@@ -863,7 +891,7 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsMaterialWithEmptyPalette) {
 	ConstructionRegistry::Get().loadSnapping((std::filesystem::path(folder) / "snapping.xml").string());
 
 	EXPECT_FALSE(ConfigValidator::validateConstruction());
-	EXPECT_TRUE(errorMentions("BadWood floor palette must hold exactly one colour"));
+	EXPECT_TRUE(errorMentions("<Material name=\"BadWood\"> <pattern> palette is missing"));
 }
 
 // One rejection per kind of bound on the guide, length, and look keys.

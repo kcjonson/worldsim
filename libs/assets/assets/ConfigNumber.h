@@ -38,12 +38,13 @@ namespace assets {
 	}
 
 	/// A config attribute's whole text as a whole number: a leading '+' allowed, and nothing for empty text,
-	/// trailing characters, or a value too large for int.
-	[[nodiscard]] inline std::optional<int> parseConfigInteger(std::string_view text) {
+	/// trailing characters, or a value outside Integer's range.
+	template <typename Integer = int>
+	[[nodiscard]] std::optional<Integer> parseConfigInteger(std::string_view text) {
 		if (!dropLeadingPlus(text)) {
 			return std::nullopt;
 		}
-		int number = 0;
+		Integer number = 0;
 		const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), number);
 		if (text.empty() || error != std::errc() || end != text.data() + text.size()) {
 			return std::nullopt;
@@ -106,7 +107,11 @@ namespace assets {
 		}
 
 		float childNumber(const pugi::xml_node& parent, const char* parentName, const char* child) {
-			return number(describe(parent, parentName), child, parent.child(child));
+			return labeledChildNumber(describe(parent, parentName), parent, child);
+		}
+
+		float labeledChildNumber(const std::string& label, const pugi::xml_node& parent, const char* child) {
+			return number(label, child, parent.child(child));
 		}
 
 		int childInteger(
@@ -116,7 +121,17 @@ namespace assets {
 			int					  minimum = std::numeric_limits<int>::min(),
 			int					  maximum = std::numeric_limits<int>::max()
 		) {
-			return integer(describe(parent, parentName), child, parent.child(child), minimum, maximum);
+			return labeledChildInteger(describe(parent, parentName), parent, child, minimum, maximum);
+		}
+
+		int labeledChildInteger(
+			const std::string&	  label,
+			const pugi::xml_node& parent,
+			const char*			  child,
+			int					  minimum = std::numeric_limits<int>::min(),
+			int					  maximum = std::numeric_limits<int>::max()
+		) {
+			return integer(label, child, parent.child(child), minimum, maximum);
 		}
 
 		/// An optional true-or-false attribute: nothing when it is left out (the caller gives what that means), and
@@ -143,7 +158,12 @@ namespace assets {
 		}
 
 		void refuseChild(const pugi::xml_node& parent, const char* parentName, const char* child, const std::string& expected) {
-			report(describe(parent, parentName), child, parent.child(child), expected);
+			refuseElement(describe(parent, parentName), child, parent.child(child), expected);
+		}
+
+		/// As refuseChild, for the element itself: one of several children of the same name.
+		void refuseElement(const std::string& label, const char* name, const pugi::xml_node& element, const std::string& expected) {
+			report(label, name, element, expected);
 		}
 
 		static std::string textOf(const pugi::xml_attribute& attribute) { return attribute.as_string(); }

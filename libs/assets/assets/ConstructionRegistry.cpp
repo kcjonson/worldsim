@@ -12,12 +12,13 @@
 #include <pugixml.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <initializer_list>
 #include <iterator>
-#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -42,8 +43,9 @@ namespace assets {
 
 	namespace {
 
+		/// 0 for a NaN, a value ConfigReader has refused.
 		int64_t toMm(float meters) {
-			return static_cast<int64_t>(std::llround(static_cast<double>(meters) * 1000.0));
+			return std::isnan(meters) ? 0 : static_cast<int64_t>(std::llround(static_cast<double>(meters) * 1000.0));
 		}
 
 		/// Whether `text` is "#RRGGBBAA", what the parsers below take.
@@ -73,16 +75,48 @@ namespace assets {
 				: reader(fileReader),
 				  source(std::move(fileName)),
 				  node(element),
-				  name(elementName) {}
+				  blockLabel(ConfigReader::describe(element, elementName)) {}
 
-			float number(const char* key) { return reader.childNumber(node, name, value(key)); }
-			int	  wholeNumber(const char* key) { return reader.childInteger(node, name, value(key)); }
+			/// The block of `element`, inside this one, whose problems name both.
+			ConfigBlock nested(pugi::xml_node element, const char* elementName) const {
+				ConfigBlock inner(reader, source, element, elementName);
+				inner.blockLabel = blockLabel + " " + inner.blockLabel;
+				return inner;
+			}
+
+			/// How a problem names this block, `<Wall> <Material name="Wood">`.
+			const std::string& label() const { return blockLabel; }
+
+			/// The block's own name attribute; empty when it was refused.
+			std::string name() {
+				std::string given = node.attribute("name").as_string();
+				if (given.empty()) {
+					reader.refuseAttribute(blockLabel, node, "name", "a name");
+				}
+				return given;
+			}
+
+			float number(const char* key) { return reader.labeledChildNumber(blockLabel, node, value(key)); }
+			int	  wholeNumber(const char* key) { return reader.labeledChildInteger(blockLabel, node, value(key)); }
+
+			/// A seed that may be left out, and is 0 then.
+			std::uint32_t optionalSeed(const char* key) {
+				const pugi::xml_node found = node.child(value(key));
+				if (!found) {
+					return 0;
+				}
+				const std::optional<std::uint32_t> seed = parseConfigInteger<std::uint32_t>(ConfigReader::textOf(found));
+				if (!seed.has_value()) {
+					refuse(key, "a whole number from 0 to 4294967295");
+				}
+				return seed.value_or(0);
+			}
 
 			bool flag(const char* key) {
 				if (!node.child(value(key))) {
 					refuse(key, "true or false");
 				}
-				return reader.childBoolean(node, name, key).value_or(false);
+				return reader.labeledChildBoolean(blockLabel, node, key).value_or(false);
 			}
 
 			/// A name; empty when it was refused.
@@ -94,14 +128,30 @@ namespace assets {
 				return found;
 			}
 
+			/// Text that may be left out: empty without it.
+			std::string optionalText(const char* key) { return ConfigReader::textOf(node.child(value(key))); }
+
 			/// "#RRGGBBAA"; empty when it was refused.
 			std::string hexColor(const char* key) {
 				std::string found = ConfigReader::textOf(node.child(value(key)));
 				if (isHexColor(found)) {
 					return found;
 				}
-				refuse(key, "a colour, #RRGGBBAA");
+				refuse(key, kColorForm);
 				return {};
+			}
+
+			/// Every `key` element's "#RRGGBBAA", in order, of any number of them.
+			std::vector<std::string> hexColors(const char* key) {
+				keys.push_back({key, Kind::Values});
+				std::vector<std::string> colors;
+				for (const pugi::xml_node element : node.children(key)) {
+					colors.push_back(ConfigReader::textOf(element));
+					if (!isHexColor(colors.back())) {
+						reader.refuseElement(blockLabel, key, element, kColorForm);
+					}
+				}
+				return colors;
 			}
 
 			template <typename Enum>
@@ -138,11 +188,12 @@ namespace assets {
 				return node.children(key);
 			}
 
-			void refuse(const char* key, const std::string& expected) { reader.refuseChild(node, name, key, expected); }
+			void refuse(const char* key, const std::string& expected) {
+				reader.refuseElement(blockLabel, key, node.child(key), expected);
+			}
 
 			void refuseTheRest(std::vector<std::string>& problems, std::initializer_list<std::string_view> attributes = {}) const {
-				const std::string label = ConfigReader::describe(node, name);
-				onlyAttributes(node, attributes, label, source, problems);
+				onlyAttributes(node, attributes, blockLabel, source, problems);
 				for (const pugi::xml_node child : node.children()) {
 					if (child.type() != pugi::node_element) {
 						continue;
@@ -150,22 +201,25 @@ namespace assets {
 					const std::string_view childName = child.name();
 					const auto			   key = std::ranges::find(keys, childName, &Key::name);
 					if (key == keys.end()) {
-						problems.push_back(source + ": " + label + ": unknown element <" + child.name() + ">");
+						problems.push_back(source + ": " + blockLabel + ": unknown element <" + child.name() + ">");
 						continue;
 					}
-					if (key->kind == Kind::Value) {
-						const std::string childLabel = label + " <" + child.name() + ">";
+					if (key->kind == Kind::Value || key->kind == Kind::Values) {
+						const std::string childLabel = blockLabel + " <" + child.name() + ">";
 						onlyAttributes(child, {}, childLabel, source, problems);
 						onlyChildren(child, {}, childLabel, source, problems);
 					}
-					if (key->kind != Kind::Rows && child != node.child(child.name())) {
-						problems.push_back(source + ": " + label + " <" + child.name() + "> is given twice");
+					if ((key->kind == Kind::Value || key->kind == Kind::Block) && child != node.child(child.name())) {
+						problems.push_back(source + ": " + blockLabel + " <" + child.name() + "> is given twice");
 					}
 				}
 			}
 
 		  private:
-			enum class Kind { Value, Block, Rows };
+			/// Values and Rows may be given any number of times; what is in a Block or a Row is its own reader's.
+			enum class Kind { Value, Values, Block, Rows };
+			static constexpr const char* kColorForm = "a colour, #RRGGBBAA";
+
 			struct Key {
 				std::string_view name;
 				Kind			 kind;
@@ -179,11 +233,12 @@ namespace assets {
 			ConfigReader&	 reader;
 			std::string		 source;
 			pugi::xml_node	 node;
-			const char*		 name;
+			std::string		 blockLabel;
 			std::vector<Key> keys;
 		};
 
-		/// A section of rendering.xml, each value read also recorded as "<section> <key>", for telling two reads apart.
+		/// A block of look values, a section of rendering.xml or a material's pattern, each value read also recorded as
+		/// "<name> <key>", for telling two reads apart.
 		class StyleSection {
 		  public:
 			using Values = std::vector<std::pair<std::string, std::string>>;
@@ -197,6 +252,42 @@ namespace assets {
 				const std::string hex = block.hexColor(key);
 				record(key, hex);
 				return hex.empty() ? StyleColor{} : parseStyleColor(hex);
+			}
+
+			PatternColor patternColor(const char* key) {
+				const std::string hex = block.hexColor(key);
+				record(key, hex);
+				return hex.empty() ? PatternColor{} : parseColor(hex);
+			}
+
+			/// The colours of the nested `<palette>`, in order.
+			std::vector<PatternColor> palette(std::vector<std::string>& problems) {
+				std::vector<PatternColor> colors;
+				const pugi::xml_node	  node = block.block("palette");
+				if (!node) {
+					return colors;
+				}
+				ConfigBlock paletteBlock = block.nested(node, "palette");
+				std::string all;
+				for (const std::string& hex : paletteBlock.hexColors("color")) {
+					colors.push_back(isHexColor(hex) ? parseColor(hex) : PatternColor{});
+					all += (all.empty() ? "" : " ") + hex;
+				}
+				paletteBlock.refuseTheRest(problems);
+				record("palette", all);
+				return colors;
+			}
+
+			std::string optionalText(const char* key) {
+				std::string text = block.optionalText(key);
+				record(key, text);
+				return text;
+			}
+
+			std::uint32_t optionalSeed(const char* key) {
+				const std::uint32_t seed = block.optionalSeed(key);
+				record(key, std::to_string(seed));
+				return seed;
 			}
 
 			float number(const char* key) {
@@ -227,6 +318,8 @@ namespace assets {
 				return value;
 			}
 
+			void refuse(const char* key, const std::string& expected) { block.refuse(key, expected); }
+
 			void refuseTheRest(std::vector<std::string>& problems) const { block.refuseTheRest(problems); }
 
 		  private:
@@ -246,6 +339,63 @@ namespace assets {
 			}
 			return problems.empty();
 		}
+
+		/// The reader's problems, then the structural ones, as a look's read reports them.
+		std::vector<ConfigParseError> lookProblems(ConfigReader& reader, std::vector<std::string>& problems) {
+			std::vector<ConfigParseError> all;
+			for (std::string& problem : reader.takeProblems()) {
+				all.push_back({.message = std::move(problem), .context = ""});
+			}
+			for (std::string& problem : problems) {
+				all.push_back({.message = std::move(problem), .context = ""});
+			}
+			return all;
+		}
+
+		PatternDef readPattern(StyleSection& block, std::vector<std::string>& problems) {
+			PatternDef pattern;
+			pattern.emitter = block.optionalText("emitter");
+			pattern.seed = block.optionalSeed("seed");
+			pattern.palette = block.palette(problems);
+			if (pattern.emitter == kFloorboardsEmitter) {
+				FloorboardsLook boards;
+				boards.jointColor = block.patternColor("jointColor");
+				boards.boardWidthMeters = block.number("boardWidthMeters");
+				boards.boardLengthMeters = block.number("boardLengthMeters");
+				boards.jointWidthMeters = block.number("jointWidthMeters");
+				boards.rowStaggerFraction = block.number("rowStaggerFraction");
+				boards.rowJitterFraction = block.number("rowJitterFraction");
+				boards.boardWidthMm = toMm(boards.boardWidthMeters);
+				boards.boardLengthMm = toMm(boards.boardLengthMeters);
+				pattern.floorboards = boards;
+			} else if (!pattern.emitter.empty()) {
+				block.refuse("emitter", std::string("empty or ") + kFloorboardsEmitter);
+				return pattern; // the emitter says which other keys the block takes
+			}
+			block.refuseTheRest(problems);
+			return pattern;
+		}
+
+		/// readPatterns, then the range checks. A value that could not be read has no range to be out of.
+		PatternsRead checkedPatterns(const std::string& xmlPath) {
+			PatternsRead read = ConstructionRegistry::readPatterns(xmlPath);
+			if (read.problems.empty()) {
+				for (const ValidationError& error : ConfigValidator::validatePatterns(read)) {
+					read.problems.push_back({.message = error.message, .context = error.context});
+				}
+			}
+			return read;
+		}
+
+		/// What a floor material states, and a wall material with no floor of its name.
+		constexpr std::array<std::pair<const char*, float MaterialDef::*>, 6> kMaterialRates{{
+			{"costRatePerSquareMeter", &MaterialDef::costRatePerSquareMeter},
+			{"workRatePerSquareMeter", &MaterialDef::workRatePerSquareMeter},
+			{"hp", &MaterialDef::hp},
+			{"flammability", &MaterialDef::flammability},
+			{"beauty", &MaterialDef::beauty},
+			{"speedModifier", &MaterialDef::speedModifier},
+		}};
 
 	} // namespace
 
@@ -283,23 +433,11 @@ namespace assets {
 		}
 
 		const auto blockOf = [&](const pugi::xml_node& node, const char* name) { return ConfigBlock(reader, source, node, name); };
-		// A row's name attribute; empty when it was refused.
-		const auto nameOf = [&](const pugi::xml_node& row, const char* section, const char* rowName) {
-			std::string name = row.attribute("name").as_string();
-			if (name.empty()) {
-				reader.refuseAttribute(std::string("<") + section + "> <" + rowName + ">", row, "name", "a name");
-			}
-			return name;
-		};
 		const auto readRates = [](ConfigBlock& block, MaterialDef& material) {
-			material.costRatePerSquareMeter = block.number("costRatePerSquareMeter");
-			material.workRatePerSquareMeter = block.number("workRatePerSquareMeter");
-			material.hp = block.number("hp");
-			material.flammability = block.number("flammability");
-			material.beauty = block.number("beauty");
-			material.speedModifier = block.number("speedModifier");
+			for (const auto& [key, rate] : kMaterialRates) {
+				material.*rate = block.number(key);
+			}
 		};
-		const auto toMillimeters = [](float meters) { return std::isnan(meters) ? 0 : toMm(meters); }; // a NaN is already refused
 
 		std::unordered_map<std::string, MaterialDef> readMaterials;
 		std::vector<OpeningTypeDef>					 readTypes;
@@ -310,14 +448,14 @@ namespace assets {
 		const pugi::xml_node foundationNode = file.block("Foundation");
 		ConfigBlock			 foundation = blockOf(foundationNode, "Foundation");
 		for (const pugi::xml_node materialNode : foundation.rows("Material")) {
+			ConfigBlock block = foundation.nested(materialNode, "Material");
 			MaterialDef material;
-			material.name = nameOf(materialNode, "Foundation", "Material");
-			ConfigBlock block = blockOf(materialNode, "Material");
+			material.name = block.name();
 			readRates(block, material);
-			block.optionalBlock("pattern"); // readPatterns'
+			block.rows("pattern"); // readPatterns', which refuses a second one
 			block.refuseTheRest(materialProblems, {"name"});
 			if (!material.name.empty() && !readMaterials.emplace(material.name, material).second) {
-				materialProblems.push_back(source + ": <Foundation> <Material name=\"" + material.name + "\"> is given twice");
+				materialProblems.push_back(source + ": " + block.label() + " is given twice");
 			}
 		}
 		foundation.refuseTheRest(materialProblems);
@@ -328,25 +466,25 @@ namespace assets {
 			ConfigBlock				 wall = blockOf(wallNode, "Wall");
 			std::vector<std::string> wallNames;
 			for (const pugi::xml_node materialNode : wall.rows("Material")) {
-				const std::string name = nameOf(materialNode, "Wall", "Material");
+				ConfigBlock		  block = wall.nested(materialNode, "Material");
+				const std::string name = block.name();
 				if (!name.empty() && std::ranges::find(wallNames, name) != wallNames.end()) {
-					materialProblems.push_back(source + ": <Wall> <Material name=\"" + name + "\"> is given twice");
+					materialProblems.push_back(source + ": " + block.label() + " is given twice");
 					continue;
 				}
 				wallNames.push_back(name);
-				ConfigBlock	 block = blockOf(materialNode, "Material");
 				MaterialDef& material = readMaterials[name];
 				if (material.name.empty()) {
 					material.name = name;
 					readRates(block, material);
 				}
 				for (const pugi::xml_node presetNode : block.rows("Preset")) {
+					ConfigBlock		presetBlock = block.nested(presetNode, "Preset");
 					ThicknessPreset preset;
-					preset.name = nameOf(presetNode, "Material", "Preset");
+					preset.name = presetBlock.name();
 					preset.material = name;
-					ConfigBlock presetBlock = blockOf(presetNode, "Preset");
 					preset.thicknessMeters = presetBlock.number("thicknessMeters");
-					preset.thicknessMm = toMillimeters(preset.thicknessMeters);
+					preset.thicknessMm = toMm(preset.thicknessMeters);
 					preset.halfThicknessMm = preset.thicknessMm / 2;
 					preset.costMultiplier = presetBlock.number("costMultiplier");
 					preset.workMultiplier = presetBlock.number("workMultiplier");
@@ -355,7 +493,7 @@ namespace assets {
 					presetBlock.refuseTheRest(materialProblems, {"name"});
 					material.wallThicknesses.push_back(std::move(preset));
 				}
-				block.optionalBlock("pattern"); // readPatterns'
+				block.rows("pattern"); // readPatterns', which refuses a second one
 				block.refuseTheRest(materialProblems, {"name"});
 			}
 			wall.refuseTheRest(materialProblems);
@@ -368,33 +506,33 @@ namespace assets {
 			readDefaultThickness = openingNode.attribute("defaultThickness").as_string();
 			for (const pugi::xml_node thicknessNode : opening.rows("Thickness")) {
 				OpeningThickness thickness;
-				thickness.name = nameOf(thicknessNode, "Opening", "Thickness");
-				ConfigBlock block = blockOf(thicknessNode, "Thickness");
+				ConfigBlock		 block = opening.nested(thicknessNode, "Thickness");
+				thickness.name = block.name();
 				thickness.thicknessMeters = block.number("thicknessMeters");
-				thickness.thicknessMm = toMillimeters(thickness.thicknessMeters);
+				thickness.thicknessMm = toMm(thickness.thicknessMeters);
 				thickness.halfThicknessMm = thickness.thicknessMm / 2;
 				block.refuseTheRest(materialProblems, {"name"});
 				readThicknesses.push_back(std::move(thickness));
 			}
 			for (const pugi::xml_node typeNode : opening.rows("Type")) {
 				OpeningTypeDef type;
-				type.name = nameOf(typeNode, "Opening", "Type");
+				ConfigBlock	   block = opening.nested(typeNode, "Type");
+				type.name = block.name();
 				const bool named = std::ranges::find(readTypes, type.name, &OpeningTypeDef::name) != readTypes.end();
 				if (named && !type.name.empty()) {
-					materialProblems.push_back(source + ": <Opening> <Type name=\"" + type.name + "\"> is given twice");
+					materialProblems.push_back(source + ": " + block.label() + " is given twice");
 				}
-				ConfigBlock block = blockOf(typeNode, "Type");
 				type.material = block.text("material");
 				type.widthMeters = block.number("widthMeters");
-				type.widthMm = toMillimeters(type.widthMeters);
+				type.widthMm = toMm(type.widthMeters);
 				type.pathable = block.flag("pathable");
 				type.transparentToSight = block.flag("transparentToSight");
 				type.costItems = block.number("costItems");
 				type.workUnits = block.number("workUnits");
 				type.sillMeters = block.number("sillMeters");
 				type.headMeters = block.number("headMeters");
-				type.sillMm = toMillimeters(type.sillMeters);
-				type.headMm = toMillimeters(type.headMeters);
+				type.sillMm = toMm(type.sillMeters);
+				type.headMm = toMm(type.headMeters);
 				block.refuseTheRest(materialProblems, {"name"});
 				readTypes.push_back(std::move(type));
 			}
@@ -421,17 +559,12 @@ namespace assets {
 	}
 
 	PatternsRead ConstructionRegistry::readPatterns(const std::string& xmlPath) {
-		PatternsRead	   read;
-		pugi::xml_document doc;
-		if (const pugi::xml_parse_result result = doc.load_file(xmlPath.c_str()); !result) {
-			read.problems.push_back({.message = std::string("materials.xml could not be read: ") + result.description(), .context = xmlPath});
-			return read;
-		}
-		const pugi::xml_node root = doc.child("ConstructionMaterials");
-		if (!root) {
-			read.problems.push_back({.message = "materials.xml has no <ConstructionMaterials> root element", .context = xmlPath});
-			return read;
-		}
+		PatternsRead			 read;
+		const std::string		 source = fileNameOf(xmlPath);
+		ConfigReader			 reader(source);
+		std::vector<std::string> problems;
+		pugi::xml_document		 document;
+		const pugi::xml_node	 root = readRootElement(document, xmlPath, "ConstructionMaterials", source, problems);
 
 		const auto patternsOf = [&read](const std::string& name) -> MaterialPatterns& {
 			for (MaterialPatterns& entry : read.materials) {
@@ -442,132 +575,42 @@ namespace assets {
 			read.materials.push_back({.name = name});
 			return read.materials.back();
 		};
-		// One <pattern> block: `label` is how its keys are named, "Wood floor".
-		const auto readPattern = [&](pugi::xml_node materialNode, const std::string& label, PatternDef& pattern) {
-			const pugi::xml_node node = materialNode.child("pattern");
-			const auto			 record = [&](const char* key, std::string value) { read.values.emplace_back(label + " " + key, std::move(value)); };
-			const auto			 refuse = [&](const char* key, const std::string& expected, const std::string& got) {
-				  read.problems.push_back({.message = label + " " + key + " must be " + expected + ", got '" + got + "'", .context = ""});
-			};
-			const auto color = [&](const char* key, const std::string& hex) {
-				if (!isHexColor(hex)) {
-					refuse(key, "a colour, #RRGGBBAA", hex);
-					return PatternColor{};
+		// `kind` is how the values are recorded, "floor" in "Wood floor palette".
+		const auto readKind = [&](
+								  const char* sectionName, const char* kind, bool MaterialPatterns::*given, PatternDef MaterialPatterns::*pattern
+							  ) {
+			const pugi::xml_node sectionNode = root.child(sectionName);
+			const ConfigBlock	 section(reader, source, sectionNode, sectionName);
+			for (const pugi::xml_node materialNode : sectionNode.children("Material")) {
+				const std::string name = materialNode.attribute("name").as_string();
+				if (name.empty()) {
+					continue; // loadMaterials refuses it
 				}
-				return parseColor(hex);
-			};
-			const auto number = [&](const char* key) {
-				const std::string			text = node.child(key).text().as_string();
-				const std::optional<float> value = parseConfigNumber(text);
-				record(key, text);
-				if (!value.has_value()) {
-					refuse(key, "a number", text);
-					return 0.0F;
+				MaterialPatterns& entry = patternsOf(name);
+				if (entry.*given) {
+					continue; // a duplicate, which loadMaterials refuses
 				}
-				return *value;
-			};
-
-			std::vector<std::string> unknown;
-			onlyAttributes(node, {}, "<pattern>", label, unknown);
-			if (node.child("emitter").text().as_string() == std::string_view(kFloorboardsEmitter)) {
-				onlyChildren(
-					node,
-					{"emitter",
-					 "seed",
-					 "palette",
-					 "jointColor",
-					 "boardWidthMeters",
-					 "boardLengthMeters",
-					 "jointWidthMeters",
-					 "rowStaggerFraction",
-					 "rowJitterFraction"},
-					"<pattern>",
-					label,
-					unknown
-				);
-			} else {
-				onlyChildren(node, {"emitter", "seed", "palette"}, "<pattern>", label, unknown);
-			}
-			onlyAttributes(node.child("palette"), {}, "<palette>", label, unknown);
-			onlyChildren(node.child("palette"), {"color"}, "<palette>", label, unknown);
-			for (std::string& problem : unknown) {
-				read.problems.push_back({.message = std::move(problem), .context = ""});
-			}
-
-			pattern.emitter = node.child("emitter").text().as_string();
-			record("emitter", pattern.emitter);
-
-			// A seed is optional and 0 without one.
-			if (const pugi::xml_node seedNode = node.child("seed")) {
-				const std::string text = seedNode.text().as_string();
-				const bool		  digits = !text.empty() && text.size() <= 10 && text.find_first_not_of("0123456789") == std::string::npos;
-				const std::uint64_t value = digits ? std::strtoull(text.c_str(), nullptr, 10) : 0;
-				if (!digits || value > std::numeric_limits<std::uint32_t>::max()) {
-					refuse("seed", "a whole number from 0 to 4294967295", text);
-				} else {
-					pattern.seed = static_cast<std::uint32_t>(value);
+				entry.*given = true;
+				ConfigBlock material = section.nested(materialNode, "Material");
+				if (const pugi::xml_node node = material.block("pattern")) {
+					if (node.next_sibling("pattern")) {
+						problems.push_back(source + ": " + material.label() + " <pattern> is given twice");
+					}
+					StyleSection block(material.nested(node, "pattern"), name + " " + kind, read.values);
+					entry.*pattern = readPattern(block, problems);
 				}
-				record("seed", text);
-			}
-
-			std::string palette;
-			for (const pugi::xml_node colorNode : node.child("palette").children("color")) {
-				const std::string hex = colorNode.text().as_string();
-				pattern.palette.push_back(color("palette", hex));
-				palette += (palette.empty() ? "" : " ") + hex;
-			}
-			record("palette", palette);
-
-			if (pattern.emitter == kFloorboardsEmitter) {
-				FloorboardsLook	  boards;
-				const std::string jointColor = node.child("jointColor").text().as_string();
-				record("jointColor", jointColor);
-				boards.jointColor = color("jointColor", jointColor);
-				boards.boardWidthMeters = number("boardWidthMeters");
-				boards.boardLengthMeters = number("boardLengthMeters");
-				boards.jointWidthMeters = number("jointWidthMeters");
-				boards.rowStaggerFraction = number("rowStaggerFraction");
-				boards.rowJitterFraction = number("rowJitterFraction");
-				boards.boardWidthMm = toMm(boards.boardWidthMeters);
-				boards.boardLengthMm = toMm(boards.boardLengthMeters);
-				pattern.floorboards = boards;
 			}
 		};
-
-		for (const pugi::xml_node materialNode : root.child("Foundation").children("Material")) {
-			const std::string name = materialNode.attribute("name").as_string();
-			if (name.empty()) {
-				continue; // loadMaterials refuses it
-			}
-			MaterialPatterns& entry = patternsOf(name);
-			if (entry.hasFloor) {
-				continue; // a duplicate, which loadMaterials refuses
-			}
-			entry.hasFloor = true;
-			readPattern(materialNode, name + " floor", entry.floor);
-		}
-		for (const pugi::xml_node materialNode : root.child("Wall").children("Material")) {
-			const std::string name = materialNode.attribute("name").as_string();
-			if (name.empty()) {
-				continue;
-			}
-			MaterialPatterns& entry = patternsOf(name);
-			if (entry.hasWall) {
-				continue;
-			}
-			entry.hasWall = true;
-			readPattern(materialNode, name + " wall", entry.wall);
-		}
+		readKind("Foundation", "floor", &MaterialPatterns::hasFloor, &MaterialPatterns::floor);
+		readKind("Wall", "wall", &MaterialPatterns::hasWall, &MaterialPatterns::wall);
+		read.problems = lookProblems(reader, problems);
 		return read;
 	}
 
 	PatternsLoad ConstructionRegistry::loadPatterns(const std::string& xmlPath) {
-		PatternsRead read = readPatterns(xmlPath);
+		PatternsRead read = checkedPatterns(xmlPath);
 		PatternsLoad load;
 		load.problems = std::move(read.problems);
-		for (const ValidationError& error : ConfigValidator::validatePatterns(read)) {
-			load.problems.push_back({.message = error.message, .context = error.context});
-		}
 		patternErrors = load.problems;
 		if (!load.applied()) {
 			LOG_ERROR(Engine, "Construction material patterns in %s have %zu problem(s); the running patterns stay", xmlPath.c_str(), load.problems.size());
@@ -900,12 +943,7 @@ namespace assets {
 			file.refuseTheRest(problems);
 		}
 
-		for (std::string& problem : reader.takeProblems()) {
-			read.problems.push_back({.message = std::move(problem), .context = ""});
-		}
-		for (std::string& problem : problems) {
-			read.problems.push_back({.message = std::move(problem), .context = ""});
-		}
+		read.problems = lookProblems(reader, problems);
 		return read;
 	}
 
