@@ -101,6 +101,7 @@ struct ChainStart {
 	assets::EntryHandle<assets::WorkEntry>	   work;
 	assets::EntryHandle<assets::OrderEntry>	   order;
 	assets::EntryHandle<assets::BehaviorEntry> lowMood;
+	assets::EntryHandle<assets::WorkRow>	   row;
 	NeedMask								   needs = 0;
 	/// The idle row its option came from; none for every other entry.
 	const assets::IdleRow* idleRow = nullptr;
