@@ -424,6 +424,27 @@ namespace outfits {
 			EXPECT_TRUE(unnamed.steps[0].goesBackLater.empty());
 		}
 
+		TEST_F(OutfitResolverTest, WorkGlovesKeptOnAfterTheWorkDontBecomeTheEverydayPair) {
+			colony({
+				setOf(WhenDoing{kFelling}, {{.spot = kHandsOver, .wear = any(garment("WorkGloves"))}}),
+				setOf(WhenSleeping{}, {{.spot = kHandsOver, .wear = WearNothing{}}}),
+				setOf(WhenAlways{}, {{.spot = kHandsOver, .wear = any(kind("gloves"))}}),
+			});
+			const ecs::EntityID gloves = lying("WorkGloves");
+			const ecs::EntityID mittens = wearing("Mittens");
+			dress();
+			circumstances.activityRows = {kFelling};
+			dress();
+			circumstances = {};
+			dress();
+			EXPECT_TRUE(isOn(gloves));
+			circumstances.sleeping = true;
+			dress();
+			circumstances = {};
+			dress();
+			EXPECT_TRUE(isOn(mittens));
+		}
+
 		TEST_F(OutfitResolverTest, AGarmentOnBeforeItsSetAppliedStaysOnAfterIt) {
 			colony({setOf(WhenDoing{kFelling}, {{.spot = kHead, .wear = anything()}})});
 			const ecs::EntityID cap = wearing("Cap");
@@ -686,6 +707,9 @@ namespace outfits {
 			for (const char* name : {"Shirt", "Shirt", "Dress", "Trousers", "Trousers", "Boots", "Shoes", "Underclothes"}) {
 				lying(name);
 			}
+			wearing("Cap");
+			wearing("Breastplate");
+			circumstances.sleeping = true;
 			const Answer listed = ask();
 			EXPECT_EQ(listed.at(kBody).garment, 1U) << "the first made, all else equal";
 			std::ranges::reverse(garments);
