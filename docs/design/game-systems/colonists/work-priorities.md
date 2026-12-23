@@ -16,7 +16,7 @@ Colonists also have their own likes and dislikes for kinds of work, from their b
 
 ## The table
 
-One screen, opened with **W** or the dossier's Priorities button. Colonists are the columns and work is the rows, so the work list can grow without limit (mods add rows, the colony's stations add rows) while the colony stays a handful of columns wide.
+One screen, opened with **P** (W pans the camera), the bottom bar's Work button, Priorities in a selected colonist's panel, or Work Priorities in the dossier. Colonists are the columns and work is the rows, so the work list can grow without limit (mods add rows, the colony's stations add rows) while the colony stays a handful of columns wide.
 
 ```
  [search............]  [filter v]            Simple | Detailed
@@ -228,4 +228,4 @@ The value behind a cell is a fine-grained priority the sim keeps per colonist pe
 - [Colonist task arbitration](../../../technical/colonist-task-arbitration.md): the rungs priorities sit inside
 - [Queries and chains](../../../technical/queries-and-chains.md): work entries, root goals
 - [Skills](./skills.md): the skill a cell shows
-- [In-game screens](../../ui/screens/in-game.md): the dossier's Priorities button
+- [In-game screens](../../ui/screens/in-game.md): the dossier's Work Priorities button

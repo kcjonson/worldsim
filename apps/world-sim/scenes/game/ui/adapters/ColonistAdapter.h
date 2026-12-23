@@ -59,4 +59,7 @@ struct ColonistActivity {
 /// @note Takes non-const world because ecs::World::view() is not const
 [[nodiscard]] std::vector<ColonistData> getColonists(ecs::World& world);
 
+/// "Ada" of "Ada Lovelace", for a card or a column too narrow for the whole name.
+[[nodiscard]] std::string firstNameOf(const std::string& full);
+
 } // namespace world_sim::adapters

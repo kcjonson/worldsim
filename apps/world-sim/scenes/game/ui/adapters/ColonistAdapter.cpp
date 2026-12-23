@@ -124,4 +124,8 @@ namespace world_sim::adapters {
 		return result;
 	}
 
+	std::string firstNameOf(const std::string& full) {
+		return full.substr(0, full.find(' '));
+	}
+
 } // namespace world_sim::adapters

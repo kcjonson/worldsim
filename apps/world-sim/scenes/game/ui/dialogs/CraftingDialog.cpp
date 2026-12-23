@@ -1,5 +1,7 @@
 #include "CraftingDialog.h"
 
+#include "DialogSize.h"
+
 #include "scenes/shared/SalalUi.h"
 
 #include <ecs/systems/PlacedItemSystem.h>
@@ -16,10 +18,9 @@ namespace world_sim {
 
 	namespace {
 
-		constexpr float kDialogWidth = 620.0F;
-		constexpr float kDialogHeight = 450.0F;
 		constexpr float kColumnGap = 12.0F;
 		constexpr float kLeftColumnWidth = 160.0F;
+		constexpr float kCentreColumnWidth = 224.0F; // the quantity picker's five controls
 		constexpr float kRightColumnWidth = 180.0F;
 		constexpr float kQuantityWidth = 40.0F;
 		constexpr float kSectionGap = 6.0F;
@@ -129,11 +130,13 @@ namespace world_sim {
 			shown->setTitle(title);
 			return;
 		}
+		sized = false;
 		dialog = sitka::Dialog::open(
 			opener,
 			{
+				.id = "crafting_dialog",
 				.title = title,
-				.panelSize = {kDialogWidth, kDialogHeight},
+				.panelSize = {sitka::kAuto, sitka::kAuto},
 				.onClose =
 					[this] {
 						closed();
@@ -172,21 +175,23 @@ namespace world_sim {
 		const sitka::Layout			 scrolling{.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column, .gap = 4.0F};
 
 		// The recipes.
-		const sitka::Ref<sitka::Component> left =
-			columns.addChild<sitka::Component>({.size = {kLeftColumnWidth, sitka::kAuto}, .layout = scrolling, .overflow = sitka::Overflow::Scroll});
-		left.addChild<sitka::Text>({.style = heading(theme), .text = "RECIPES"});
-		recipeList = column(left, 0.0F);
+		recipeColumn = columns.addChild<sitka::Component>(
+			{.id = "crafting_recipes", .size = {kLeftColumnWidth, sitka::kAuto}, .layout = scrolling, .overflow = sitka::Overflow::Scroll}
+		);
+		recipeColumn.addChild<sitka::Text>({.style = heading(theme), .text = "RECIPES"});
+		recipeList = column(recipeColumn, 0.0F);
 
 		// The selected recipe.
 		sitka::Layout centreLayout = scrolling;
 		centreLayout.flexGrow = 1.0F;
-		const sitka::Ref<sitka::Component> centre =
-			columns.addChild<sitka::Component>({.size = {0.0F, sitka::kAuto}, .layout = centreLayout, .overflow = sitka::Overflow::Scroll});
-		noSelection = centre.addChild<sitka::Text>(
+		detailsColumn = columns.addChild<sitka::Component>(
+			{.id = "crafting_details", .size = {kCentreColumnWidth, sitka::kAuto}, .layout = centreLayout, .overflow = sitka::Overflow::Scroll}
+		);
+		noSelection = detailsColumn.addChild<sitka::Text>(
 			{.style = world_sim::text(theme, {.size = tokens::fontSize::fsBase, .color = tokens::color::textDim}),
 			 .text = "Select a recipe"}
 		);
-		details = column(centre, 2.0F);
+		details = column(detailsColumn, 2.0F);
 		recipeName = details.addChild<sitka::Text>(
 			{.style = world_sim::text(theme, {.size = tokens::fontSize::fsMd, .color = tokens::color::textBright}), .wrap = true}
 		);
@@ -229,16 +234,18 @@ namespace world_sim {
 			.onPress = [this] { addToQueue(); },
 		});
 		// A station with nowhere to stand takes no new order (rotatable-placed-items 12): said where the order is given.
-		blockedNote = adding.addChild<sitka::Text>({.style = body(theme, tokens::color::statusWarn), .text = "Blocked: nowhere to stand"});
+		blockedNote = adding.addChild<sitka::Text>(
+			{.id = "crafting_blocked", .style = body(theme, tokens::color::statusWarn), .text = "Blocked: nowhere to stand"}
+		);
 		blockedNote.get()->setVisible(false);
 
 		// The queue.
-		const sitka::Ref<sitka::Component> right = columns.addChild<sitka::Component>(
-			{.size = {kRightColumnWidth, sitka::kAuto}, .layout = scrolling, .overflow = sitka::Overflow::Scroll}
+		queueColumn = columns.addChild<sitka::Component>(
+			{.id = "crafting_queue", .size = {kRightColumnWidth, sitka::kAuto}, .layout = scrolling, .overflow = sitka::Overflow::Scroll}
 		);
-		right.addChild<sitka::Text>({.style = heading(theme), .text = "QUEUE"});
-		emptyQueue = right.addChild<sitka::Text>({.style = body(theme, tokens::color::textDim), .text = "No items queued"});
-		queueList = column(right, 2.0F);
+		queueColumn.addChild<sitka::Text>({.style = heading(theme), .text = "QUEUE"});
+		emptyQueue = queueColumn.addChild<sitka::Text>({.style = body(theme, tokens::color::textDim), .text = "No items queued"});
+		queueList = column(queueColumn, 2.0F);
 
 		details.get()->setVisible(false);
 		showQuantity();
@@ -255,7 +262,7 @@ namespace world_sim {
 		// open dialog follows the colony: an axe picked up undims the row and turns the line green.
 		if (full || detailsChanged) {
 			showRecipes();
-			showDetails();
+			showDetails(model.selectedDetails());
 		}
 		if (full) {
 			showQuantity();
@@ -270,6 +277,27 @@ namespace world_sim {
 		}
 		fresh = false;
 		detailsChanged = false;
+		if (!sized) {
+			sizeToContent(world, registry);
+		}
+	}
+
+	// Every recipe's details in turn, the selected one's last, beside the list and the queue as they are now. The blocked
+	// note is measured whether or not it shows, since the station can become blocked while the dialog is open.
+	void CraftingDialog::sizeToContent(ecs::World& world, const assets::RecipeRegistry& registry) {
+		DialogSize size(*dialog.get());
+		blockedNote.get()->setVisible(true);
+		const auto measure = [&](const SelectedRecipeDetails& recipe) {
+			showDetails(recipe);
+			size.measure({recipeColumn.get(), detailsColumn.get(), queueColumn.get()});
+		};
+		for (const SelectedRecipeDetails& recipe : model.everyRecipesDetails(world, registry)) {
+			measure(recipe);
+		}
+		measure(model.selectedDetails());
+		blockedNote.get()->setVisible(stationBlocked);
+		size.hold();
+		sized = true;
 	}
 
 	void CraftingDialog::showRecipes() {
@@ -283,6 +311,7 @@ namespace world_sim {
 			[](const RecipeListItem& recipe) { return recipe.defName; },
 			[&](const RecipeListItem& recipe) -> sitka::Ref<sitka::Component> {
 				return list->addChild<sitka::ListRow>({
+					.id = "crafting_recipe_" + recipe.defName,
 					.label = recipe.label,
 					.selected = recipe.defName == selected,
 					.dim = !recipe.canCraft,
@@ -298,12 +327,11 @@ namespace world_sim {
 		);
 	}
 
-	void CraftingDialog::showDetails() {
+	void CraftingDialog::showDetails(const SelectedRecipeDetails& recipe) {
 		if (details.get() == nullptr) {
 			return;
 		}
-		const SelectedRecipeDetails& recipe = model.selectedDetails();
-		const bool					 chosen = !recipe.name.empty();
+		const bool chosen = !recipe.name.empty();
 		noSelection.get()->setVisible(!chosen);
 		details.get()->setVisible(chosen);
 		if (!chosen) {

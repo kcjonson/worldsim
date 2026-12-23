@@ -1,7 +1,7 @@
 # Scenario 33: A Storage Box takes every category it holds
 
 **Status:** ready  
-**Last verified:** 2026-12-11, steps 1 to 5 and 7 to 9 on a Quick Start game by dev verbs, step 7 read from a screenshot at 100%; step 6 (berries) is unverified; steps 9 to 11 on 2026-12-22
+**Last verified:** 2026-12-11, steps 1 to 5 and 7 to 9 on a Quick Start game by dev verbs, step 7 read from a screenshot at 100%; step 6 (berries) is unverified; steps 9 to 12 on 2026-12-23
 
 A Storage Box starts with one rule for raw materials and one for food, and loose goods of both are hauled to it with
 no rule added. Spec: [storage-system.md](../../design/features/storage-system.md) (Default Behavior).
@@ -30,7 +30,8 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings` 
 9. Click the Storage Box, then Configure, then Wood in the list: the right column lists one rule, "* All Raw Materials".
 10. Type 200 in Min and click Add Rule, then type 800 and click Add Rule again: the right column lists one Wood rule, "Medium, Min: 800, Unlimited", and `what=storage` one `Wood` rule with min 800.
 11. Click Add All twice: the right column lists that Wood rule and one "* All Raw Materials".
-12. Exit the game (`/api/control?action=exit`).
+12. Click "v Raw Materials", then "> Raw Materials": the list closes and opens, and through steps 9 to 12 the dialog stays the size it opened at, with no scrollbar.
+13. Exit the game (`/api/control?action=exit`).
 
 ---
 
