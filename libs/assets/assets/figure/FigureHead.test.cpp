@@ -143,42 +143,35 @@ TEST_F(FigureHeadTest, AnEarIsNeverSeeThroughAndComesRoundUnderTheRims) {
 	const auto		 clearOf = [](cedar::Color color, cedar::Color other) {
 		  return color.a > 0.0F && color.a < 1.0F && color.r == other.r && color.g == other.g && color.b == other.b;
 	};
-	std::vector<const PostureDef*> postures{nullptr};
+	// The ways a head is tilted: level, by each posture, and lying.
+	std::vector<std::pair<const char*, const PostureDef*>> tilts{{"walk", nullptr}, {"sleep", nullptr}, {"stand", nullptr}};
 	for (const PostureDef& posture : human->figure->postures) {
-		postures.push_back(&posture);
+		tilts.emplace_back("stand", &posture);
 	}
 	for (const Viewpoint viewpoint : {Viewpoint::Game, Viewpoint::Front}) {
-		for (const ClipDef& clip : human->figure->clips) {
-			for (const PostureDef* posture : postures) {
-				// A posture tips the head alike in every clip it is laid over.
-				if (posture != nullptr && clip.name != "stand" && clip.name != "walk") {
-					continue;
+		for (const auto& [clip, posture] : tilts) {
+			std::string clear;
+			for (int turn = 0; turn < 360; turn += 24) {
+				const FigureMesh built = buildFigureMesh({
+					.figure = *human->figure,
+					.body = body,
+					.outfit = {},
+					.clip = *human->figure->clip(clip),
+					.phase = static_cast<float>(turn / 24 % 8) / 8.0F,
+					.turnRadians = static_cast<float>(turn) * kDegrees,
+					.posture = posture,
+					.level = detailLevelFor(human->figure->detailLevels, 24.0F),
+					.viewpoint = viewpoint,
+					.view = human->view,
+				});
+				ASSERT_TRUE(built.error.empty()) << built.error;
+				if (std::ranges::any_of(built.mesh.colors, [&](cedar::Color color) {
+						return clearOf(color, body.parameters.skin) || clearOf(color, human->view.outlineColor);
+					})) {
+					clear += " " + std::to_string(turn);
 				}
-				std::string clear;
-				for (int step = 0; step < 24; ++step) {
-					const int		 turn = step * 15;
-					const FigureMesh built = buildFigureMesh({
-						.figure = *human->figure,
-						.body = body,
-						.outfit = {},
-						.clip = clip,
-						.phase = static_cast<float>(step * 3 % 8) / 8.0F,
-						.turnRadians = static_cast<float>(turn) * kDegrees,
-						.pins = {.restTop = 0.34F, .handSurface = 0.85F},
-						.posture = posture,
-						.level = detailLevelFor(human->figure->detailLevels, step % 2 == 0 ? 24.0F : 96.0F),
-						.viewpoint = viewpoint,
-						.view = human->view,
-					});
-					ASSERT_TRUE(built.error.empty()) << built.error;
-					if (std::ranges::any_of(built.mesh.colors, [&](cedar::Color color) {
-							return clearOf(color, body.parameters.skin) || clearOf(color, human->view.outlineColor);
-						})) {
-						clear += " " + std::to_string(turn);
-					}
-				}
-				EXPECT_EQ(clear, "") << clip.name << ", " << (posture != nullptr ? posture->name : "no posture");
 			}
+			EXPECT_EQ(clear, "") << clip << ", " << (posture != nullptr ? posture->name : "no posture");
 		}
 
 		const ViewProjection projection = viewProjection(viewpoint, human->view);

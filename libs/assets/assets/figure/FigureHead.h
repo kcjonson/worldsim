@@ -37,7 +37,8 @@ namespace assets {
 	[[nodiscard]] std::vector<glm::vec2> outlineOf(const Ellipsoid& volume, int count, const ViewProjection& view);
 
 	/// The outline of what stands out of `volume` of a lump of `radii` on its axes at `direction`, cut flat where the two
-	/// surfaces meet, `count` points or a few more or fewer: over `volume` or under it, it is the same past its outline.
+	/// surfaces meet, about `count` points or up to half as many again: over `volume` or under it, it is the same past
+	/// its outline.
 	[[nodiscard]] std::vector<glm::vec2>
 	outlineOutside(const Ellipsoid& volume, glm::vec3 direction, glm::vec3 radii, int count, const ViewProjection& view);
 

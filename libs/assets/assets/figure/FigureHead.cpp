@@ -118,7 +118,8 @@ namespace assets {
 		const glm::vec3 normal = seenNormal(lump, view);
 		const glm::vec3 pole = outward / along;
 		const float		cut = std::clamp((meets - reach) / along, -1.0F, 1.0F);
-		// Square to the view and to the pole, so both rings have the points where they cross.
+		// Square to the view and to the pole: where the cut is edge-on, the turn at which a lump changes sides, both rings
+		// have the points where they cross.
 		const glm::vec3 helper = std::abs(pole.z) < 0.9F ? glm::vec3{0.0F, 0.0F, 1.0F} : glm::vec3{1.0F, 0.0F, 0.0F};
 		const glm::vec3 crossing = glm::cross(pole, normal);
 		const glm::vec3 side = glm::normalize(glm::length(crossing) > 1.0e-3F ? crossing : glm::cross(pole, helper));
