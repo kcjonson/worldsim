@@ -421,6 +421,8 @@ TEST_F(GeometryIndexTest, OpaqueOpeningLeavesTheWallSolid) {
       <transparentToSight>false</transparentToSight>
       <costItems>2.0</costItems>
       <workUnits>40.0</workUnits>
+      <sillMeters>0</sillMeters>
+      <headMeters>2.0</headMeters>
     </Type>
   )");
 	const test_support::TempFolder temporary("geometry-index");
@@ -479,29 +481,6 @@ TEST_F(GeometryIndexTest, BlueprintSegmentAndOpeningContributeNoCut) {
 	}
 }
 
-// A graph the band offsetter rejects occludes as each wall's untrimmed band.
-TEST_F(GeometryIndexTest, RejectedGraphOccludesAsRawBands) {
-	ConstructionWorld world;
-	// Two sharp corners round a 50 mm wall, which the offsetter rejects (as nav's test).
-	const std::vector<geometry::WallSegment> rejected = {
-		{{19000, 500}, {20000, 0}, 150}, {{20000, 0}, {20050, 0}, 150}, {{20050, 0}, {21050, 500}, 150}};
-	ASSERT_NE(geometry::resolveWallBands(rejected, geometry::kDefaultMiterLimit).status, geometry::OffsetStatus::Ok);
-	for (const geometry::WallSegment& wall : rejected) {
-		buildWall(world, wall.a, wall.b, "Heavy");
-	}
-	GeometryIndex index;
-	index.setConstructionWorld(&world);
-	index.rebuildIfStale();
-	ASSERT_EQ(index.occluderCount(), 12u) << "four edges a wall";
-	for (const GeometryIndex::OccluderRecord& occluder : index.occluders()) {
-		const construction::WallSegment* wall = world.getSegment(occluder.source);
-		ASSERT_NE(wall, nullptr);
-		const geometry::Ring band = geometry::band(construction::test::millimeters(world.getVertex(wall->v0)->point), construction::test::millimeters(world.getVertex(wall->v1)->point), 150);
-		EXPECT_NE(std::find(band.begin(), band.end(), occluder.seg.a), band.end());
-		EXPECT_NE(std::find(band.begin(), band.end(), occluder.seg.b), band.end());
-	}
-}
-
 // --- Bodies -------------------------------------------------------------------
 
 // The shortest wall the tools allow is a soft body: left out of every sight query, so sight passes it
@@ -543,16 +522,15 @@ TEST_F(GeometryIndexTest, WallStubIsSoftAndLeftOutOfSight) {
 	EXPECT_FALSE(facing.empty());
 }
 
-// A graph the offsetter rejects is one body of all its walls' raw bands, its diameter taken over all
-// their corners, so it takes the kind its walls take together: the 50 mm wall in it, a soft stub on
-// its own, occludes with the rest. An accepted graph of the same corner without that wall is within a
-// band's width of its diameter, and away from the threshold both take one kind.
-TEST_F(GeometryIndexTest, RejectedGraphIsOneBodyOfItsWalls) {
-	const std::vector<geometry::WallSegment> rejected = {
+// Walls round a 50 mm piece too short for its corners are one outline, the one they are drawn with, and one body
+// (WOR-1544): the piece, a soft stub on its own, occludes with the rest. The same corner without the piece takes the
+// same kind.
+TEST_F(GeometryIndexTest, WallsRoundAPieceTooShortForItsCornersAreOneBody) {
+	const std::vector<geometry::WallSegment> aroundAPiece = {
 		{{19000, 500}, {20000, 0}, 150}, {{20000, 0}, {20050, 0}, 150}, {{20050, 0}, {21050, 500}, 150}};
-	const std::vector<geometry::WallSegment> accepted = {{{19000, 500}, {20000, 0}, 150}, {{20000, 0}, {21050, 500}, 150}};
-	ASSERT_NE(geometry::resolveWallBands(rejected, geometry::kDefaultMiterLimit).status, geometry::OffsetStatus::Ok);
-	ASSERT_TRUE(geometry::bandsAccepted(geometry::resolveWallBands(accepted, geometry::kDefaultMiterLimit)));
+	const std::vector<geometry::WallSegment> withoutIt = {{{19000, 500}, {20000, 0}, 150}, {{20000, 0}, {21050, 500}, 150}};
+	const geometry::WallBands				 bands = geometry::resolveWallBands(aroundAPiece, geometry::kDefaultMiterLimit);
+	ASSERT_FALSE(geometry::everyCornerFits(bands));
 
 	const auto bodiesOf = [](const std::vector<geometry::WallSegment>& walls, std::int64_t leastMm) {
 		auto world = std::make_unique<ConstructionWorld>();
@@ -565,53 +543,35 @@ TEST_F(GeometryIndexTest, RejectedGraphIsOneBodyOfItsWalls) {
 		index.rebuildIfStale();
 		return index.bodies();
 	};
-	const std::vector<GeometryIndex::WallBody> together = bodiesOf(rejected, 600);
+	const std::vector<GeometryIndex::WallBody> together = bodiesOf(aroundAPiece, 600);
 	ASSERT_EQ(together.size(), 1U);
-	EXPECT_EQ(together[0].edges.size(), 12U) << "four edges a wall";
+	const GeometryIndex::WallBody& body = together[0];
+	std::vector<Vec2i64>		   drawn;
+	for (const geometry::OutlineEdge& edge : geometry::wallPiecesAndOutline(aroundAPiece, {}, bands).outline) {
+		drawn.push_back(edge.from);
+	}
 	std::vector<Vec2i64> corners;
-	for (const geometry::WallSegment& wall : rejected) {
-		const geometry::Ring band = geometry::band(wall.a, wall.b, 150);
-		corners.insert(corners.end(), band.begin(), band.end());
-	}
-	EXPECT_EQ(together[0].diameterSquared, vision::diameterSquared(corners));
-	EXPECT_EQ(together[0].kind, vision::BodyKind::Opaque);
-
-	const std::vector<GeometryIndex::WallBody> joined = bodiesOf(accepted, 600);
-	ASSERT_EQ(joined.size(), 1U);
-	EXPECT_NEAR(static_cast<double>(together[0].diameterMm), static_cast<double>(joined[0].diameterMm), 300.0);
-	EXPECT_EQ(joined[0].kind, vision::BodyKind::Opaque);
-	EXPECT_EQ(bodiesOf(rejected, 3000)[0].kind, vision::BodyKind::Soft);
-	EXPECT_EQ(bodiesOf(accepted, 3000)[0].kind, vision::BodyKind::Soft);
-}
-
-// In a rejected graph two collinear walls' raw bands share their corners where they meet, yet each
-// corner's previous edge is its own band's: walking back from any edge goes round its band.
-TEST_F(GeometryIndexTest, RejectedGraphCornersKeepTheirOwnBandsPreviousEdge) {
-	ConstructionWorld world;
-	for (const geometry::WallSegment& wall : std::vector<geometry::WallSegment>{
-			 {{19000, 500}, {20000, 0}, 150}, {{20000, 0}, {20050, 0}, 150}, {{20050, 0}, {21050, 500}, 150}, {{21050, 500}, {22050, 1000}, 150}}) {
-		buildWall(world, wall.a, wall.b, "Heavy");
-	}
-	GeometryIndex index;
-	index.setConstructionWorld(&world);
-	index.rebuildIfStale();
-	ASSERT_EQ(index.bodies().size(), 1U);
-	const GeometryIndex::WallBody& body = index.bodies()[0];
-	ASSERT_EQ(body.edges.size(), 16U) << "four raw bands";
 	for (std::uint32_t edge = 0; edge < body.edges.size(); ++edge) {
+		corners.push_back(body.edges[edge].a);
 		EXPECT_EQ(body.edges[body.previousEdge[edge]].b, body.edges[edge].a);
-		std::uint32_t walked = edge;
-		for (int step = 0; step < 4; ++step) {
-			walked = body.previousEdge[walked];
-		}
-		EXPECT_EQ(walked, edge) << "edge " << edge << " walks back into another band";
 	}
+	std::sort(drawn.begin(), drawn.end());
+	std::sort(corners.begin(), corners.end());
+	EXPECT_EQ(corners, drawn);
+	EXPECT_EQ(body.diameterSquared, vision::diameterSquared(corners));
+	EXPECT_EQ(body.kind, vision::BodyKind::Opaque);
+
+	const std::vector<GeometryIndex::WallBody> joined = bodiesOf(withoutIt, 600);
+	ASSERT_EQ(joined.size(), 1U);
+	EXPECT_EQ(joined[0].kind, vision::BodyKind::Opaque);
+	EXPECT_EQ(bodiesOf(aroundAPiece, 3000)[0].kind, vision::BodyKind::Soft);
+	EXPECT_EQ(bodiesOf(withoutIt, 3000)[0].kind, vision::BodyKind::Soft);
 }
 
-// A graph the offsetter rejects still passes sight through its doors and windows: a
+// Walls some corner of has no room still pass sight through their doors and windows: a
 // closed room with a door and a window, and a stem outside meeting its south wall 150 mm
 // short of a corner, which leaves a piece shorter than its trims.
-TEST_F(GeometryIndexTest, RejectedGraphPassesSightThroughItsOpenings) {
+TEST_F(GeometryIndexTest, ARoomWithNoRoomForACornerPassesSightThroughItsOpenings) {
 	ConstructionWorld world;
 	buildWall(world, {0, 0}, {4000, 0});
 	buildWall(world, {4000, 0}, {4000, 4000});
@@ -735,11 +695,10 @@ TEST_F(GeometryIndexTest, FacingOccludersKeepBackFacesForAnEyeAlongALoneWallsFac
 	EXPECT_TRUE(culledSightIsTheSame(index, {1467, 595}, 10000, kSnappedRingsMm));
 }
 
-// Occluders that cross keep their back faces: a graph the offsetter rejects (three walls at a
-// corner, one of them 0.48 m long to a fourth), whose raw bands overlap at each joint, two
-// walls of separate graphs whose bands overlap, and the same two walls joined into one graph.
-// Culled, the first polygon loses floor beside the stem that a line of sight over every
-// occluder reaches; the others cut a sliver off along the overlap.
+// Occluders that cross keep their back faces: two walls of separate graphs whose bands overlap,
+// and the same two walls joined into one graph. Culled, the polygons cut a sliver off along the
+// overlap. The first walls, a corner too short for its joins, cross nothing and are drawn joined
+// plainly; their floor beside the stem is in sight either way.
 TEST_F(GeometryIndexTest, FacingOccludersKeepBackFacesWhereLoopsCross) {
 	const auto expectSameSight = [](const ConstructionWorld& world, Vec2i64 eye, std::int64_t sightMm) {
 		GeometryIndex index;

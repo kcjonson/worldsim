@@ -121,16 +121,19 @@ namespace assets {
 		/// After a band's toast for a colonist, the game hours no other band's toast is raised for him unless he drops to a
 		/// worse band than the one announced (`<Bands quietGameHours>`), so one hovering at a band's edge is told once.
 		[[nodiscard]] float bandQuietGameHours() const { return bandQuiet; }
+		/// How far past the edge of the band a colonist holds his mood must be before he is in another (`<Bands edgeHold>`).
+		[[nodiscard]] float bandEdgeHold() const { return edgeHold; }
 		[[nodiscard]] const MoodEpisodes&		   episodes() const { return episodeTuning; }
 
 		/// What the file got wrong: each names the file, the element and the attribute.
 		[[nodiscard]] const std::vector<std::string>& problems() const { return problemList; }
 
-		/// The band holding this mood: the one with the highest `from` at or below it. Valid only for a
-		/// config that passed ConfigValidator::validateMood.
-		[[nodiscard]] const MoodBand& bandFor(float mood) const;
-		/// bandFor's band by its place in bands(), 0 the highest.
+		/// The band whose range this mood is in, by its place in bands(), 0 the highest. Valid only for a config that passed
+		/// ConfigValidator::validateMood.
 		[[nodiscard]] std::size_t bandIndexFor(float mood) const;
+		/// The band of a colonist at `mood` who was in the band at `held`: `held` while mood is within bandEdgeHold() of its
+		/// range, else the band mood is in.
+		[[nodiscard]] std::size_t heldBandIndex(float mood, std::size_t held) const;
 
 	  private:
 		bool					 isLoaded = false;
@@ -138,6 +141,7 @@ namespace assets {
 		NeedPenaltyCurve		 penaltyCurve{};
 		std::vector<MoodBand>	 bandList{};
 		float					 bandQuiet = 0.0F;
+		float					 edgeHold = 0.0F;
 		MoodEpisodes			 episodeTuning{};
 		std::vector<std::string> problemList{};
 	};

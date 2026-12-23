@@ -154,9 +154,9 @@ Static checks, recorded by the loader at parse time:
 - No duplicate `defName`s. The loader overwrites silently; record collisions instead.
 - Documented-but-ignored fields flagged as warnings: `<variation>`, `ParentDef`/inheritance, component/variant SVG references, and the real `variantCount`-nested-in-`<rendering>` drift (the parser reads `variantCount` only as a top-level child, so the nested value in GrassBlade is silently dropped). Silent coercions (bad enum to default, bad number to default) are warnings too, with the raw value in `context`.
 
-A dynamic check run by the tool and CI, not by the loader (it needs GL, and a per-launch render of the whole library would be too slow):
+A dynamic check run by the CLI, not by the loader (building the whole library's geometry at every launch would be too slow). It needs no GL, and CI doesn't run it:
 
-- Render smoke test. Every asset renders without error, and every procedural generator produces a form without error. This is the payoff of the render API: "does the whole library still draw" becomes one command. It runs in `asset-cli validate --render-smoke` and in CI.
+- Render smoke test. Every asset builds geometry, and every procedural generator produces a form without error. "Does the whole library still draw" becomes one command. It runs in `asset-cli validate --render-smoke`.
 
 CLI `validate` exits non-zero on any error so CI can gate on it; warnings do not fail the build.
 
@@ -201,7 +201,7 @@ One primary browser scene composed from existing widgets plus one new layout com
 
 - A top bar: a `TextInput` search box and filter controls (`Select`/`DropdownButton`) for type (simple vs procedural), group, and validation state (for example, "has warnings").
 - A gallery: a new `GridContainer` of thumbnails inside a `ScrollContainer`. Each cell is a faithful thumbnail, the def name, and the type. A procedural asset's gallery thumbnail is one stable representative form (a fixed seed) so the wall does not reshuffle on every visit.
-- A detail pane: the faithful preview and the inspector. For a procedural asset the preview shows around ten sampled forms with a refresh that re-samples; for a simple asset, one drawing; for a figure, the figure with its own controls (clip, posture, turn, body, outfit, hair, and skeleton: [Skeleton figures](../rendering/skeleton-figures.md), stage 8). The inspector shows the parsed def beside the raw file, the resolved resource paths, groups and placement, and this def's validation warnings.
+- A detail pane: the faithful preview and the inspector. For a procedural asset the preview shows around ten sampled forms with a refresh that re-samples; for a simple asset, one drawing; for a figure, the figure with its own controls (clip, posture, turn, front or in-game view, body, outfit, hair, and skeleton: [Skeleton figures](../rendering/skeleton-figures.md), stage 8). The inspector shows the parsed def beside the raw file, the resolved resource paths, groups and placement, and this def's validation warnings.
 - A validation view: the whole-library report, filterable, sharing the exact report the CLI prints.
 - Reload: a refresh action that re-runs the load from disk through `assets::loadAssetSystem` (clear the asset and recipe registries, which drops the template cache, load the definitions, then the recipes against the new id index) so a designer who just edited a def in their own editor sees the change without restarting. This is distinct from the preview's re-sample refresh.
 
@@ -224,12 +224,14 @@ A separate, dependency-light binary. It links `assets renderer foundation`, GLFW
 - `list [--type simple|procedural] [--group G] [--json]`
 - `search <query> [--json]`
 - `inspect <defName> [--json]` — parsed fields, resolved paths, groups, placement, and warnings.
-- `validate [--json] [--render-smoke]` — static validation, plus the optional render smoke test; non-zero exit on any error.
+- `validate [folder ...] [--json] [--render-smoke]` — static validation, plus the optional render smoke test; non-zero exit on any error. Each folder given (`assets/sandbox/items`, say) is loaded and checked on its own; with none, the source tree's `assets/world`. Some references from one def to another are checked against the defs in that folder, and one that isn't there is an error: the figure a garment fits (`assets/world/garments/Shirt` alone fails, since Human isn't in it), the garments a figure's outfits and dyes name, and, once the folder has a ground def, a ground def for every land surface (`assets/world/ground/Grass` alone fails). Nothing else that names a def is checked: `assets/world/flora/BerryBush` alone passes, though its harvest yields Berry, which isn't there, and the same goes for what a hunt yields. Recipes aren't read at all. So passing doesn't mean every reference resolves. The output names each folder read and how many definitions it held (`folders` in `--json`); a folder that doesn't exist fails, and so does one with no definitions. When something stops a folder's check partway, such as a def naming a file in text that isn't UTF-8 on Windows, that is an error of the folder, naming the def when it can, and the other folders are still checked.
 - `render <defName> --out <file.png> --size WxH [--bg <color>] [--seed N] [--samples N]` — render to PNG; `--samples` writes a batch of forms for a procedural asset; a fixed `--seed` is reproducible.
 
-Everything the GUI can show, the CLI returns as JSON (list, search, inspect, validate); render returns a PNG. Argument parsing follows the repo's hand-rolled convention (no shared arg library exists); JSON uses `nlohmann_json`, which is available repo-wide even though the older `worldgen-cli` hand-writes its JSON. Exit codes follow the `worldgen-cli` precedent (0 success, non-zero per failure class).
+Every command reads the source tree the executable is in, else the one the working directory is in (`assets::findSourceAssetsRoot`), not the copy of `assets/` staged beside the executable, so an edit counts without a rebuild. The GUI finds the same tree, but starts on the staged copy and reads the source from the first Reload or switch between World and Sandbox. Shared scripts and config come from that tree whichever folder is validated. Outside a source tree the CLI reads the copy beside the executable and says so on stderr.
 
-The `render` and `validate --render-smoke` commands need the hidden GL context and the minimal init described above. `list`/`search`/`inspect`/`validate` (static) need only the registry and can run with no GL at all, which keeps the common agent and CI operations cheap.
+Everything the GUI can show, the CLI returns as JSON (list, search, inspect, validate); render returns a PNG. Stdout holds only a command's result, always valid UTF-8 JSON with `--json`; log lines and errors go to stderr. Argument parsing follows the repo's hand-rolled convention (no shared arg library exists); JSON uses `nlohmann_json`, which is available repo-wide even though the older `worldgen-cli` hand-writes its JSON. Exit codes follow the `worldgen-cli` precedent (0 success, non-zero per failure class).
+
+Only `render` needs the hidden GL context and the minimal init described above. `list`, `search`, `inspect` and `validate`, `--render-smoke` included, need only the registry and run with no GL at all, which keeps the common agent and CI operations cheap.
 
 ## Build integration
 
@@ -242,7 +244,7 @@ The `render` and `validate --render-smoke` commands need the hidden GL context a
 - Unit tests for each validation rule (missing reference, orphan SVG, folder/name mismatch, duplicate defName, ignored field, coerced value), following existing test patterns in the assets lib.
 - A determinism test: `renderToPixels` with a fixed seed produces identical bytes across runs; different seeds produce different output for a procedural asset.
 - Fit-to-rect tests: bounds and transform math, including degenerate cases (empty mesh, single point).
-- The render smoke test over the whole library, run by `asset-cli validate --render-smoke` and in CI. Like the `RenderToTexture` test, it skips gracefully when GL context creation fails (no display), so it runs where a GPU is present and does not break headless CI where one is not.
+- The render smoke test over the whole library, run by `asset-cli validate --render-smoke`. It builds each asset's geometry on the CPU, so it needs no GPU or display.
 - Async-load tests for the startup refactor: load-complete transition, error-gate transition, and the no-scene-reads-registry-before-done invariant.
 
 ## Traps to avoid
@@ -257,7 +259,7 @@ Named explicitly because each is an easy wrong turn.
 
 ## Risks and open questions
 
-- **Headless GL on CI.** The one real feasibility item. A hidden window works on any box with a GPU or display; a truly displayless runner needs EGL or software GL, which v1 defers. The decision recorded here is to run render checks where a GPU is available and skip otherwise. If CI must always run the render smoke test, that forces a GPU runner or the software-GL fallback, and that is a follow-up.
+- **Headless GL on CI.** The one real feasibility item. A hidden window works on any box with a GPU or display; a truly displayless runner needs EGL or software GL, which v1 defers. The decision recorded here is to run render checks where a GPU is available and skip otherwise. The render smoke test needs no GL, so it isn't held up by this.
 - **Doc and loader drift.** The asset docs describe `<variation>`, inheritance, and component references that the loader does not implement, so the inspector will visibly contradict the docs until they are reconciled. That cleanup, and the decision on whether to ever implement data-driven variation, is tracked separately from this tool.
 - **Async-load surface area.** Making startup asynchronous touches engine bootstrap and the splash. It is specified as its own workstream so it can land and be tested before the GUI depends on it. The registry's population path is not currently structured to report incremental progress; the folder scan can count files up front to give `defsTotal`.
 - **Naming.** `asset-manager` (GUI) and `asset-cli` (CLI) are provisional, settle when built.

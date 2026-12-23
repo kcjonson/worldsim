@@ -1,7 +1,7 @@
 # Skeleton figures: technical design
 
 Created: 2026-12-19
-Status: Stage 1 is built, packages A to E: the game draws colonists as skeleton figures, the old colonist art is deleted, a colonist is clicked and outlined on his drawn shape, and his marker stands on his crown. So are stages 2 (a rolled body each), 3 (garments and outfits), 4 (sitting on chairs), 5 (hair styles and beards), 6 (moods as posture), 7 (carrying), and 8 (the asset manager's figure preview, and the colonist himself in the Gear tab). No stage is left (section 8); section 9 has the known defects and section 10 the open questions.
+Status: Stage 1 is built, packages A to E: the game draws colonists as skeleton figures, the old colonist art is deleted, a colonist is clicked and outlined on his drawn shape, and his marker stands on his crown. So are stages 2 (a rolled body each), 3 (garments and outfits), 4 (sitting on chairs), 5 (hair styles and beards), 6 (moods as posture), 7 (carrying), and 8 (the asset manager's figure preview, and the colonist himself in the Gear tab, both seen from the front: 5.17). No stage is left (section 8); section 9 has the known defects and section 10 the open questions.
 
 How a colonist is defined, posed, dressed, and drawn once the hand-drawn facing views are gone. A colonist is a skeleton of joints in metres, posed by joint angles, wrapped in lofted body parts and garments, and drawn through the same view rule as furniture ([Rotatable placed items](./rotatable-placed-items.md), section 2): the ground plan is undistorted and free to turn, and a point at height `z` is drawn at `screenY = y - z * heightRatio`, with `heightRatio` 0.35 from `assets/config/rendering/view.xml`.
 
@@ -22,7 +22,7 @@ The look was approved on 2026-12-19 from a study outside the repo. Nothing of th
 
 - No 3D renderer, depth buffer, or skinned mesh. Parts are convex fills in painter order.
 - No physics, cloth simulation, or inverse kinematics beyond a two-bone reach to a pin.
-- No character creator UI, no worn-equipment gameplay (slots, crafting, warmth). The data model leaves room for them; [equipment.md](../../design/game-systems/colonists/equipment.md) owns that design.
+- No character creator UI, no worn-equipment gameplay (slots, crafting, warmth). The data model leaves room for them; [clothing.md](../../design/game-systems/colonists/clothing.md) owns that design.
 - No save format. The game has none yet (`PauseMenuDialog.cpp:85`). Section 4.13 says what a save will need to hold.
 - Animals. How they are drawn is undecided (section 6), and the red deer stays on the cutout clip system.
 
@@ -69,8 +69,8 @@ What could not: `buildItemMesh` and everything under it (`visibleFaces`, `partsD
 - **Units.** Lengths in metres, angles in degrees in data and radians in code, colours as hex. No pixels anywhere but detail levels.
 - **Figure frame.** `+x` is the figure's left, `+y` its front, `+z` up. The origin is the point on the ground under the root joint (the hips).
 - **Turn.** Degrees clockwise on screen. At turn 0 the figure faces the viewer, the world's `+y`. A local point `(x, y, z)` is in the world at `(x cos t - y sin t, x sin t + y cos t, z)`. This is the convention a placed item's turn already has, so a figure using an item at the item's turn faces the item's front. From the sim's heading, `turn = Rotation.radians - 90 degrees`.
-- **View rule.** `view(p) = (p.x, p.y - heightRatio * p.z)`. Added in stage 1 as `assets::projectToView(glm::vec3, const ViewConfig&)` in a new `libs/assets/assets/ViewProjection.h`, and the inline sites in `ItemView.cpp` move to it.
-- **View ray.** Depth along the ray is `depth(p) = p.z + heightRatio * p.y`; larger is nearer the viewer. The ray direction used for "is this surface seen" tests is `(0, heightRatio, 1)`.
+- **View rule.** `view(p) = (p.x, groundShare * p.y - heightShare * p.z)`. In the game `groundShare` is 1 and `heightShare` is the view config's `heightRatio`; from the front, level with the ground, they are 0 and 1, so a metre of height is a metre of screen and the ground plan's depth moves nothing. The two are in an `assets::ViewProjection` (`libs/assets/assets/ViewProjection.h`), made by `viewProjection(Viewpoint, const ViewConfig&)` and taken by `projectToView`, `viewRay`, and `viewDepth`. A figure's mesh is built with a `Viewpoint` (`Game` unless it is told `Front`), and "the view" below means the one it was built with. Items and walls are drawn by the game's view only. Numbers in this document are the game's view's unless they say otherwise; what the front view changes is all in 5.17.
+- **View ray.** Depth along the ray is `depth(p) = groundShare * p.z + heightShare * p.y`; larger is nearer the viewer. The ray direction used for "is this surface seen" tests is `(0, heightShare, groundShare)`.
 - **View metres.** A figure's mesh is built in metres after the view rule, relative to its origin. The renderer adds the origin's position and maps to the screen. The turn is baked into the mesh.
 
 ## 4. The data model
@@ -144,9 +144,9 @@ A skeleton is a spine, a head, and limbs. The evaluator knows these three joint 
         bend="back" lowerOutShare="0.4">
     <bone name="thigh" length="thigh" to="knee" seam="thighTop*1.7+0.03" seamLod="24"/>
     <bone name="shin" length="shin" to="ankle" seam="knee+0.03" seamLod="24"/>
-    <bone name="foot" length="foot" to="toe" end="foot" along="0.02" seam="0.07" seamLod="24"/>
+    <bone name="foot" length="foot" to="toe" end="foot" along="0.02" eyeLevelOut="25" seam="0.07" seamLod="24"/>
   </limb>
-  <limb name="arm" joint="shoulder" sides="left right" mount="neck" across="shoulderOffset" up="-0.055"
+  <limb name="arm" joint="shoulder" sides="left right" mount="neck" across="shoulderOffset" up="-0.055" eyeLevelUp="-0.085"
         bend="forward" lowerOutShare="0.3">
     <bone name="upperArm" length="upperArm" to="elbow" seam="armTop*2.1+0.03" seamLod="24"/>
     <bone name="forearm" length="forearm" to="wrist" seam="elbow+0.04" seamLod="24"/>
@@ -164,6 +164,7 @@ Channels a clip can set, all defaulting to 0:
 | Channel | Unit | Meaning |
 |---|---|---|
 | `lean` | degrees | The spine tips forward about the hips |
+| `sway` | degrees | The trunk tips toward his left about the hips, the head and arms with it; the legs stay |
 | `rootHeight` | metres | Hips above the ground. Unset: the lowest ankle or toe sits `footClearance` above the ground |
 | `rootForward` | metres | Hips moved along the figure's front from its origin |
 | `rootPitch` | degrees | The whole figure pitched back about the hips; 90 lies it on its back with the head away from where it faced |
@@ -191,7 +192,7 @@ Eleven numbers and a beard describe a person. The ranges are what the generator 
 | `chest` | 0 to 1 | `u^1.6` | Chest fullness |
 | `head` | 0.92 to 1.12 | even | Head size factor |
 | `skin` | one of the skin palette | even | |
-| `hairStyle` | a hair style name | by the styles' weights, which are even as shipped | |
+| `hairStyle` | a hair style name | by the styles' weights: as shipped bald about 1 in 15, the crest about 1 in 20, the other five even | |
 | `hairColor` | one of the hair palette | even | |
 | `beard` | `none`, `stubble`, `full` | 45% bearded where the style allows, half each | |
 
@@ -377,11 +378,11 @@ Hair is paint on the skull above a lower edge that depends on the bearing round 
   </style>
   <style name="Bob" label="A bob" beard="false">
     <cover edge="bob"/> <shadow lod="48"/> <edgeLine lod="48"/> <shine lod="48"/> <marks kind="whorl" lod="96"/>
-    <mass bearing="180" elevation="-30" reach="0.5" radii="0.14 0.112 0.1" lod="24" blend="true"/>
+    <mass bearing="180" elevation="-30" reach="0.5" radii="0.14 0.112 0.1" eyeLevelRadii="0.15 0.112 0.098" lod="24" blend="true"/>
   </style>
   <style name="Long" label="Long hair">
     <cover edge="long"/> <shadow lod="48"/> <edgeLine lod="48"/> <shine lod="48"/> <marks kind="centre" lod="96"/>
-    <mass bearing="180" elevation="-30" reach="0.45" radii="0.146 0.112 0.1" lod="24" blend="true"/>
+    <mass bearing="180" elevation="-30" reach="0.45" radii="0.146 0.112 0.1" eyeLevelRadii="0.15 0.112 0.098" lod="24" blend="true"/>
     <fall length="0.36" lod="24">
       <key at="0" width="0.118" depth="0.07"/> <key at="0.5" width="0.125" depth="0.05"/> <key at="1" width="0.1" depth="0.032"/>
     </fall>
@@ -395,8 +396,8 @@ Hair is paint on the skull above a lower edge that depends on the bearing round 
   </style>
 
   <beards chance="0.45" fullShare="0.5">
-    <stubble halfWidth="75" top="-6" drop="52" taper="0.2" hairShare="0.4" lod="48"/>
-    <full halfWidth="75" top="-6" drop="57" taper="0.2" lod="24">
+    <stubble halfWidth="75" top="-6" eyeLevelDip="10" drop="52" taper="0.2" hairShare="0.4" lod="48"/>
+    <full halfWidth="75" top="-6" eyeLevelDip="10" drop="57" taper="0.2" lod="24">
       <mass bearing="0" elevation="-38" reach="1.05" radii="0.06 0.045 0.065" lod="24"/>
     </full>
   </beards>
@@ -422,7 +423,7 @@ The `bob` and `long` edges are not the approved look's: its bob came down the si
 Features are drawn on the head's surface at (bearing, elevation). `featureScale` 1.3 enlarges the eyes and brows about their centres; the numbers below are before it, with `f` for the scale so each rule stays visible.
 
 ```xml
-<Face featureScale="1.3" lift="28" tip="6" fringe="52" whiteColor="#F6EEDD" irisColor="#2B1A12" blushColor="#D9765A" mouthColor="#6A2C22">
+<Face featureScale="1.3" lift="28" tip="6" fringe="52" eyeLevelFringe="42" whiteColor="#F6EEDD" irisColor="#2B1A12" blushColor="#D9765A" mouthColor="#6A2C22">
   <!-- The level of detail each feature is first drawn at (5.13); one with no row is drawn at every level. -->
   <feature name="iris" lod="24"/>     <feature name="ears" lod="24"/>
   <feature name="eyeWhite" lod="48"/> <feature name="lash" lod="48"/> <feature name="brow" lod="48"/>
@@ -458,7 +459,7 @@ The feature shapes are fixed in code for the first version (a face editor is not
   - grimace: a white fill through (-11, -24), (0, -22.8), (11, -24), (12, -30), (0, -32), (-12, -30), rimmed 0.007 m; a line through (-11.5, -27), (0, -27.6), (11.5, -27), 0.005 m.
 - **Blush**: per side an ellipse at (`40s`, -15), radii 9.5 by 6.5, 14 points, `mix(skin, blushColor, 0.9)` (0.55 on dark skin), at the expression's opacity.
 - **Nose**: a lump at (0, -7), radii (0.013, 0.019, 0.025) x head scale, skin x 0.93, no rim, one flat tone.
-- **Ears**: lumps at bearing 90 and -90, elevation -4, reach 0.97, radii (0.016, 0.026, 0.036) x head scale, skin, one flat tone.
+- **Ears**: lumps at bearing 90 and -90, elevation -4, reach 1.09, radii (0.016, 0.026, 0.036) x head scale, skin, one flat tone. The approved look had them at 0.97, where only their rims showed past the head's.
 - **Beard**: a band across the jaw whose numbers are `hair.xml`'s `<beards>` (4.5). Its lower edge is `(halfWidth cos t (1 + taper sin t), top + drop sin t)` for `t` from 180 to 360 degrees in 20 steps, its upper edge at the same bearings is `top - dip (1 - (b / halfWidth)^2)`, and the band between is painted in four rows of quads on the head's surface (engine form: the approved look's one 23-point fill, star-shaped about its middle, folded over itself once the jaw turned past the head's edge, which is what was wrong with beards at three-quarter turns; quads are each cut to what is seen, as the hair's cover is). The shipped band is wider and higher than the approved look's (75 either side and from -6, where the look had 60 and -12), so that it reaches the cheek that is toward the viewer at a three-quarter turn. Full: the hair's colour, and its `<mass>` lumps under the chin, drawn behind the head at every turn. Stubble: `mix(skin, hairColor, hairShare)`, no lump.
 
 ### 4.7 Garments
@@ -612,6 +613,8 @@ An outfit is an ordered list of garments, innermost first. Order is the layering
 
 The six outfits of the approved look: Underclothes (Underclothes); Settler (Shirt, Trousers, Shoes); Coat (Shirt, Trousers, Boots, LongCoat); Jacket (Shirt, Trousers, Boots, PaddedJacket); Guard (above); Traveller (Trousers `#6F6048`, Shirt `#B9B08F` trim `#857D62`, Boots, Backpack). An outfit names a garment once, and its garments have one `<hang>` and one `<pack>` between them at most, since two would be sized alike from the same body and tie in the part order; the loader refuses the rest. Within that, the garments fit in any order.
 
+One outfit at most is written `under="true"` (Underclothes): what a garment shown by itself goes over, on its page in the asset manager and in its picture in the list. In the game nothing reads it.
+
 What a new figure starts in is the def's `<wardrobe>`, beside its outfits:
 
 ```xml
@@ -727,20 +730,35 @@ Where the numbers come from: `stand`, `sleep`, `sit`, the leg and trunk rows of 
 
 The walk is this design's, answering open question 1 with bigger steps: the thigh swings 25 degrees each way as a triangle wave, so a planted foot moves back at one speed, and the knee folds only while its foot is in the air. Measured on the base human over 64 frames (`FigurePose.test.cpp`): the planted toe moves back 1.015 m a cycle, which is the clip's stride (1.454 leg lengths of 0.698 m), so at 2 m/s the legs cycle 1.97 times a second; over the frames a foot is the lower one the toe strays 5 mm from that line; the drawn shin runs from 0.303 to 0.368 m (true 0.368 m) under the reach rule. The test holds the written stride within 2% of the measured one, so a change to the walk's angles has to bring its stride along. It has not been judged in motion in the game. The arm swing in `work` and the breath in `sleep` were not in the approved look and are tuned by eye in the stage that adds them.
 
+**The walks of the moods** (`trudge`, `stomp`, `limp`, `bounce`) are clips like any other, named by a posture's `walk` (4.10), and are held to the ground by the same test, each foot in turn. The thigh's triangle is the stride in all of them; a `halfsine` a quarter cycle on is added to the knee, or the thigh, only while the foot is in the air.
+
+| Clip | For | Stride | What it does |
+|---|---|---|---|
+| `trudge` | tired | 1.369 | bent over 13 degrees, the foot lifted half as high as the walk's, the arms hanging and hardly swinging, the head lolling with each step |
+| `stomp` | upset | 1.446 | upright, the knees and feet high, the arms stiff, held out, and swung hard, the chin down |
+| `limp` | hurt | 1.268 | bent over, short steps on a bent left knee, the arms across the middle; the trunk is thrown 17 degrees over the good right leg while that one stands, and comes back past upright on the left |
+| `bounce` | joyful | 1.501 | leaning back, the knees high, the bent arms swinging wide, the head up |
+
+Walking speed is the sim's and a mood does not change it, so a shorter stride is a quicker step: at 2 m/s the limp is 2.3 cycles a second where the walk is 2. A trudge as short as a weary person's would hurry, so what says tired is the bend, the dragging feet, and the arms, and its stride is only a little under the walk's. The arms across the middle are not seen from behind, so there the limp is told from the trudge by its lurch: `sway` tips the trunk, head, and arms and leaves the legs, so the feet stay where they stand.
+
 How today's names map:
 
 | Used by | Name | Becomes |
 |---|---|---|
 | harvest, clear, craft, build, deconstruct, wash (`assets/config/actions/carrying.xml:4,9`, `making.xml:4,7,10`, `behaviors/human/washing.xml:19`) | `work` | `work`, or `workAtSurface` when the target item gives a hand surface (4.12) |
 | `sleeping.xml:27`, `oversleep.xml:40,43`, `SleepingSpot.xml:38`, `StrawBed.xml:68` | `sleep` | `sleep` |
-| moving faster than 0.05 m/s | `walk` | `walk`, or `carry` when both arms are full (4.11) |
+| moving faster than 0.05 m/s | `walk` | `walk`, or the walk of the posture he holds (4.10), or `carry` when both arms are full (4.11) |
 | nothing | (rest pose, instanced) | `stand` |
 | on his feet and not moving, both arms full | (none) | `hold`, whatever motion his action names |
 | the Wooden Chair (`Chair.xml`) | `sit` | `sit` |
 
 ### 4.10 Moods as postures
 
-A posture is a held stance, in `clips.xml` beside the clips: drives with an `offset` (and `perGirth`) and no `fn`, laid over whatever clip plays (`layPosture`, `figure/FigurePose.cpp`). A channel the posture drives takes the posture's value in place of the clip's, not added to it, so a stance reads the same over the stand's own bent elbows as its numbers say; a channel it leaves is the clip's. Over every clip it takes the trunk, head, and shoulder channels (`lean`, `headPitch`, `headRoll`, `headYaw`, `shoulderDrop`, `shoulderForward`). It takes the arm and leg channels only while the clip is the one named `stand` (`kStandClip`), so a walker keeps his stride, a worker his hands on the surface, and a sitter his legs. A lying clip takes none of it. A posture may not drive the root channels, which stay the clip's, and its drives take no wave (`fn`, `amp`, `freq`, `phase`, `power`) and no `side="alternate"`, each refused by name. A posture cannot be named `none` or `mood`: the table says `none` for no posture, and `mood` is the word that gives a forced posture back.
+A posture is a held stance, in `clips.xml` beside the clips: drives with an `offset` (and `perGirth`) and no `fn`, laid over whatever clip plays (`layPosture`, `figure/FigurePose.cpp`). A channel the posture drives takes the posture's value in place of the clip's, not added to it, so a stance reads the same over the stand's own bent elbows as its numbers say; a channel it leaves is the clip's. Over every clip it takes the trunk, head, and shoulder channels (`lean`, `headPitch`, `headRoll`, `headYaw`, `shoulderDrop`, `shoulderForward`). It takes the arm and leg channels only while the clip is the one named `stand` (`kStandClip`), so a worker keeps his hands on the surface and a sitter his legs. A lying clip takes none of it.
+
+A posture may name a **walk** of its own (`walk="trudge"`): the clip he moves by in place of `walk`, played whole with nothing of the posture laid over it, so it says all it has to: lean, head, and arms too. It is a clip with a stride, on its feet and its hands free, which the loader holds it to; a posture that names none walks by `walk` with its trunk and head laid over. A mood that changes mid stride goes on from the same point of the cycle. With both arms full he keeps `carry`, and the posture is laid over that. A limb swings against the spine, so a lean laid over a clip with a stride is added to the legs' swing: they hang as they did, and the planted foot stays put. A modder adds a walk for a new posture with a `<clip>` and that one attribute.
+
+A posture may not drive the root channels, which stay the clip's, nor `sway`, which would take a worker's hands off his bench (the lean that brings pinned hands to a surface is solved upright, so a clip with `hands="pinned"` may not sway either), and its drives take no wave (`fn`, `amp`, `freq`, `phase`, `power`) and no `side="alternate"`, each refused by name. A posture cannot be named `none` or `mood`: the table says `none` for no posture, and `mood` is the word that gives a forced posture back.
 
 ```xml
 <posture name="content" expression="content">
@@ -748,19 +766,19 @@ A posture is a held stance, in `clips.xml` beside the clips: drives with an `off
   <drive channel="arm.bend" side="left" offset="12"/>
   <drive channel="arm.swing" side="right" offset="6"/> <drive channel="arm.bend" side="right" offset="16"/>
 </posture>
-<posture name="tired" expression="tired">
+<posture name="tired" expression="tired" walk="trudge">
   <drive channel="lean" offset="9"/> <drive channel="headPitch" offset="5"/> <drive channel="headRoll" offset="14"/>
   <drive channel="shoulderDrop" offset="0.08"/> <drive channel="shoulderForward" offset="0.10"/>
   <drive channel="leg.swing" offset="6"/> <drive channel="leg.bend" offset="12"/> <drive channel="leg.out" offset="0"/>
   <drive channel="arm.swing" offset="16"/> <drive channel="arm.bend" offset="6"/> <drive channel="arm.out" offset="0" perGirth="6"/>
 </posture>
-<posture name="upset" expression="upset">
+<posture name="upset" expression="upset" walk="stomp">
   <drive channel="lean" offset="4"/> <drive channel="headPitch" offset="4"/> <drive channel="shoulderDrop" offset="-0.025"/>
   <drive channel="leg.out" offset="10"/>
   <drive channel="arm.swing" offset="-15"/> <drive channel="arm.bend" offset="70"/> <drive channel="arm.out" offset="40"/>
   <drive channel="arm.lowerOut" offset="0"/> <drive channel="arm.inward" offset="1.2"/>
 </posture>
-<posture name="hurt" expression="hurt">
+<posture name="hurt" expression="hurt" walk="limp">
   <drive channel="lean" offset="10"/> <drive channel="headPitch" offset="6"/> <drive channel="headRoll" offset="-15"/>
   <drive channel="shoulderDrop" offset="0.01"/> <drive channel="shoulderForward" offset="0.04"/>
   <drive channel="leg.swing" side="left" offset="14"/> <drive channel="leg.bend" side="left" offset="26"/> <drive channel="leg.out" side="left" offset="2"/>
@@ -769,7 +787,7 @@ A posture is a held stance, in `clips.xml` beside the clips: drives with an `off
   <drive channel="arm.swing" side="right" offset="20"/> <drive channel="arm.bend" side="right" offset="88"/> <drive channel="arm.out" side="right" offset="4"/> <drive channel="arm.inward" side="right" offset="1.4"/>
   <drive channel="arm.lowerOut" offset="0"/>
 </posture>
-<posture name="joyful" expression="joyful">
+<posture name="joyful" expression="joyful" walk="bounce">
   <drive channel="lean" offset="-5"/> <drive channel="headPitch" offset="-8"/> <drive channel="headRoll" offset="-6"/>
   <drive channel="leg.out" offset="9"/>
   <drive channel="arm.swing" offset="168"/> <drive channel="arm.out" offset="62"/> <drive channel="arm.lowerOut" offset="70"/>
@@ -783,23 +801,26 @@ Which posture a colonist holds is a table on the creature, read against what the
   <when asleep="true" posture="none"/>          <!-- the sleep clip carries its own face -->
   <when episode="true" posture="upset"/>
   <when band="Collapsing" posture="hurt"/>
+  <when feeling="delighted" withinGameMinutes="30" posture="joyful"/>
   <when band="Very low" posture="tired"/>
   <when band="Low" posture="tired"/>
   <when band="Content" posture="content"/>
 </postures>
 ```
 
-The first row that matches wins, and a row's conditions are all optional (`asleep`, `episode`, `band`); `none` is no posture, and so is no matching row, which is what a creature with no mood gets. A row's posture must be one of the figure's, and a posture's expression one of the face's. A row that can never be reached is refused: the same conditions again, any row after one with no condition, or a narrower row after a wider one. A band that `mood.xml` does not have is refused when the mood config loads (`postureBandProblems`, in `loadWorkConfig`, where the figures and the bands are first both known), and the game does not start with one. `joyful` is defined and no row gives it: nothing in the sim says a colonist is joyful yet (open question 6).
+The first row that matches wins, and a row's conditions are all optional (`asleep`, `episode`, `band`, and `feeling` with its `withinGameMinutes`); `none` is no posture, and so is no matching row, which is what a creature with no mood gets. A row's posture must be one of the figure's, and a posture's expression one of the face's. A row that can never be reached is refused: the same conditions again, any row after one with no condition, or a narrower row after a wider one. A band that `mood.xml` does not have is refused when the mood config loads (`postureBandProblems`, in `loadWorkConfig`, where the figures and the bands are first both known), and the game does not start with one. A feeling the thoughts config does not have is refused the same way when the thought types load (`ecs::postureFeelingProblems`).
 
-The sim decides the posture and the drawing only reads it. `ecs::PostureSystem` (priority 360, after the actions) settles it once a tick for every creature with a mood whose def is a figure (`ecs::settlePosture`, `libs/sim/ecs/figure/MoodPosture.cpp`) and keeps it in the creature's `ecs::Posture`: the name held, the band it goes by, and a forced posture. So a colonist off screen has his posture, the dev views are right the tick a mood is set, and it is settled while the game is paused. `FigureDrawing` looks the name up in the figure, and draws none for a lying clip whatever the sim holds. A creature with no mood holds no posture.
+**A moment of joy** is a thought that delighted him. A row's `feeling` holds for `withinGameMinutes` after a thought that gave him that feeling lands (`ecs::feltLately`), and starts again when one he still holds is repeated. So `joyful` lasts 30 game minutes, about half a minute at 1x: standing, his arms go up; at work, on a seat, or carrying, only his face, head, and lean say so, and what he does is not interrupted. The rows before it win: asleep he has no posture, an episode is upset, and a colonist whose mood is collapsing stays hurt. Which feeling it is and for how long is that one line of `Human.xml`; what gives the feeling is the thoughts' own data (`assets/config/thoughts`). A thought that lands on waking is seen once he is up.
 
-**The band is held at its edge.** The sim's band is `bandIndexFor(value)` with nothing to steady it, and mood eases a few points an hour toward a target that needs and thoughts move, so a mood sitting on a band's edge crosses it back and forth. The posture goes by a band of its own (`ecs::steadyBand`, kept in `Posture::band`): it leaves the band it holds only once mood is 2 points (`kPostureBandMargin`) past that band's edge, either way. A colonist whose stance went tired at 53 stands up again at 57, and one wobbling between 54 and 56 keeps whichever stance he had. The mood panel and the toasts read the sim's band as before, so for those two points either side the panel can say Content over a tired stance. An episode's start and end and falling asleep are events, not thresholds, and are followed at once.
+The sim decides the posture and the drawing only reads it. `ecs::PostureSystem` (priority 360, after the actions) settles it once a tick for every creature with a mood whose def is a figure (`ecs::settlePosture`, `libs/sim/ecs/figure/MoodPosture.cpp`) and keeps it in the creature's `ecs::Posture`: the name held, and a forced posture. So a colonist off screen has his posture, the dev views are right the tick a mood is set, and it is settled while the game is paused. `FigureDrawing` looks the name up in the figure, and draws none for a lying clip whatever the sim holds. A creature with no mood holds no posture.
 
-**A posture can be forced** for testing (`Posture::forced`, set by `/api/dev/posture`): it is held whatever the table says until it is cleared, and is the only way `joyful` is seen. One the figure no longer has, after a reload that took it, is let go at the next tick.
+**The band is held at its edge, by the sim.** Mood eases a few points an hour toward a target that needs and thoughts move, so a mood sitting on a band's edge crosses it back and forth. `MoodSystem` keeps `Mood::band` where it is until mood is 2 points (`mood.xml`'s `<Bands edgeHold>`, `MoodConfig::heldBandIndex`) past that band's edge, either way. A colonist whose stance went tired at 53 stands up again at 57, and one wobbling between 54 and 56 keeps whichever stance he had. The mood panel, the toasts, the dev views, and the posture all read that band and none works one out from the number, so they never disagree. An episode's start and end and falling asleep are events, not thresholds, and are followed at once.
+
+**A posture can be forced** for testing (`Posture::forced`, set by `/api/dev/posture`): it is held whatever the table says until it is cleared. One the figure no longer has, after a reload that took it, is let go at the next tick.
 
 The expression drawn is the clip's own when it has one (`sleep`), else the posture's, else `content`.
 
-The approved look showed moods standing only. Over the other clips the stance was judged in the game in stage 6. Walking: the lean and the hung or tilted head carry it, the stride is the walk's, and nothing breaks at any heading; tired and hurt walk hunched, upset walks head down and scowling. Working at a surface: the hands stay on the surface under every posture (the pinned lean of 5.3 is solved after the posture is laid), and the head and face carry the mood. Seated: the posture's lean replaces the sit's own, the hands stay on the thighs, and the feet stay on the ground. `tired` is a deeper slump than the approved numbers: at the default zoom the approved one could not be told from `content`, and it is the stance most colonists in trouble hold. It leans 9 degrees where it had 6, the shoulders drop and come forward twice as far, the arms hang forward of the body and close to it, and the feet are together, so from the front he is shorter and narrower with his hands before his thighs, from the side he stoops with an arm hanging forward, and from behind his shoulders are narrow and his head sunk. Head pitch for `tired` and `upset` is less than the approved numbers (5 and 4 degrees where both had 9): under this view a head pitched 9 degrees forward turns the mouth out of sight and puts the eyes at the head's lower edge, and the scowl and the lidded eyes are what the face reads by.
+The approved look showed moods standing only. Over the other clips the stance was judged in the game in stage 6. Walking, each mood has its own walk (above). Working at a surface: the hands stay on the surface under every posture (the pinned lean of 5.3 is solved after the posture is laid), and the head and face carry the mood. Seated: the posture's lean replaces the sit's own, the hands stay on the thighs, and the feet stay on the ground. `tired` is a deeper slump than the approved numbers: at the default zoom the approved one could not be told from `content`, and it is the stance most colonists in trouble hold. It leans 9 degrees where it had 6, the shoulders drop and come forward twice as far, the arms hang forward of the body and close to it, and the feet are together, so from the front he is shorter and narrower with his hands before his thighs, from the side he stoops with an arm hanging forward, and from behind his shoulders are narrow and his head sunk. Head pitch for `tired` and `upset` is less than the approved numbers (5 and 4 degrees where both had 9): under this view a head pitched 9 degrees forward turns the mouth out of sight and puts the eyes at the head's lower edge, and the scowl and the lidded eyes are what the face reads by.
 
 ### 4.11 Carried items
 
@@ -815,7 +836,7 @@ What a colonist has in both arms is drawn against his chest, in the `carry` clip
 
 It is the thing's own drawing, and no generic box. Both turn with him. A pile is at its real size, lies flat, and its sprites are turned about its middle.
 
-**Packaged furniture shows the item.** The item is what the player reads; the crate only says it is packed, portable, and not installed. The Packaging Crate is a pallet: a plank deck 0.96 m wide and 0.66 m deep, flat on the ground, with a post 5 cm square and 0.2 m high at each corner. It has no lid and no sides, so nothing of it is across the item or tall enough to hide it. The item stands on the middle of the deck between the posts, drawn from its own parts def and not from a picture of it: at its placed size when it fits the room between the posts (0.844 by 0.544 m) and under 0.9 m high, and else at the largest uniform scale at which its footprint and its height all fit (`worldview::crateFitPermille`, in thousandths, rounded down, never over 1000). As shipped the Storage Box and the Wooden Chair are at their own size, the Shelf at 0.6, the Workbench at 0.468, and the Straw Bed at 0.422. The smaller item is a parts template of its own (`AssetRegistry::scaledPartsTemplate`): the def's parts as written, every length scaled, resolved again with its drawings mapped onto the smaller faces, so its views are built as any item's and its outlines are the width every item's are; a strip record cannot be scaled as it is drawn, and a scaled view's lines would thin. Crate and item are each drawn by the depth strips of their layouts at one turn (`AssetRegistry::stripLayout`), with the shared lines and face tones, and `worldview::cratedRecords` (`PackagedLayout.h`) merges the two layouts' strips in ascending key: the deck, which is flat and so first, then what is further north before what is further south, so the far posts, the item, and the near posts. That one function writes the records for the crate on the ground, in a colonist's arms, and set down beside him; `cratedUnder` is the one hit test and `cratedItem` the one lookup of how a def stands on the crate, shared by the renderer, the carrier's drawing, and selection. On the ground it stands at turn 0, the sim keeping no turn for a packaged thing; in his arms it is at his mesh's own turn, so it has his turn steps at that detail level and no finer.
+**Packaged furniture shows the item.** The item is what the player reads; the crate only says it is packed, portable, and not installed. The Packaging Crate is a pallet: a plank deck 0.96 m wide and 0.66 m deep, flat on the ground, with a post 5 cm square and 0.2 m high at each corner. It has no lid and no sides, so nothing of it is across the item or tall enough to hide it. The item stands on the middle of the deck between the posts, drawn from its own parts def and not from a picture of it: at its placed size when it fits the room between the posts (0.844 by 0.544 m) and under 0.9 m high, and else at the largest uniform scale at which its footprint and its height all fit (`worldview::crateFitPermille`, in thousandths, rounded down, never over 1000). As shipped the Storage Box and the Wooden Chair are at their own size, the Shelf at 0.6, the Workbench at 0.468, and the Straw Bed at 0.422. The smaller item is a parts template of its own (`AssetRegistry::scaledPartsTemplate`): the def's parts as written, every length scaled, resolved again with its drawings mapped onto the smaller faces, so its views are built as any item's and its outlines are the width every item's are; a strip record cannot be scaled as it is drawn, and a scaled view's lines would thin. Crate and item are each drawn by the depth strips of their layouts at one turn (`AssetRegistry::stripLayout`), with the shared lines and face tones, and `worldview::cratedRecords` (`PackagedLayout.h`) merges the two layouts' strips in ascending key: the deck, which is flat and so first, then what is further north before what is further south, so the far posts, the item, and the near posts. That one function writes the records for the crate on the ground, in a colonist's arms, and before a seated one; `cratedUnder` is the one hit test and `cratedItem` the one lookup of how a def stands on the crate, shared by the renderer, the carrier's drawing, and selection. On the ground it stands at turn 0, the sim keeping no turn for a packaged thing; in his arms it is at his mesh's own turn, so it has his turn steps at that detail level and no finer.
 
 The figure's mesh is told only the thing's **box** (`assets::FigureCarried`: half width, half depth, half height): a crated item's is the crate's ground and the taller of the posts and the item as it stands on the deck, a pile's is its sprites' extent, 0.3 of its sprite's lesser side thick.
 
@@ -829,7 +850,9 @@ The figure's mesh is told only the thing's **box** (`assets::FigureCarried`: hal
 
 Seen in the game: from the front the item stands before his chest on the deck, his head and shoulders over it, the near posts in front of it; at a three-quarter turn deck and item are turned as he is and the item shows two of its sides; from the side it is before him; from behind he is drawn over it and it shows past him. The hands are under the deck and are not seen; at a side view an arm shows across a pile.
 
-**Out of his arms.** What a colonist has is never left undrawn. A colonist who collapses to sleep, or lies in a bed, keeps what he carried in the sim: it then stands on the ground beside his hips, on the side away from the viewer, 0.4 m and its own half extent from the line of his body, so it is clear of him whichever way he lies. It keeps the turn he held it at, or his own heading when he came into view already lying, and its records are keyed where it stands as a thing of its own (a crate's and its item's strips by their own keys, a pile's sprites each where it lies), not at his key, so it is not drawn over a bed it is behind. The things set down in a frame are written in the order of their carriers' ids. The same is done before the feet of a sitter with full arms, of a figure whose def has no `carry` and `hold` (logged once a def), and of one whose mesh for the thing could not be built. The loader holds a figure def to `carry` and `hold` together, both with `hands="holding"`.
+**Asleep he has put it down.** As a colonist's sleep starts, in a bed or where he drops from exhaustion, he sets what fills both arms down in the world (`ActionSystem::setDownForSleep`): a packaged thing as the packaged thing it is, by the rule every set-down follows (`PlacementSystem::crateSetDownSpot`), and an armful into storage within reach or onto the ground as a pile. Both keep off walls, furniture, and what already lies there, stay on his side of any built wall, and are clear of every sleeper where he is drawn, on open ground, on a Sleeping Spot, or in a bed: a rectangle 0.7 m wide and as long as he is tall (`PlacementSystem::groundSurvey`). What is kept clear is the rectangle a thing is drawn in. With no free floor left in a small room the thing lies on top of something in it, a sleeper last, before any of it crosses a wall. So nothing is drawn beside him that is not there. The placement he was on is offered again, to him or to anyone, and an armful's delivery ends, the pile being a source like any other. What one hand holds, the belt, and the pack stay on him.
+
+**Out of his arms.** What a colonist has is never left undrawn. Seated with full arms it stands on the ground before his feet, 0.4 m and its own half extent ahead of him. It keeps the turn he held it at, or his own heading when he came into view already seated, and its records are keyed where it stands as a thing of its own (a crate's and its item's strips by their own keys, a pile's sprites each where it lies), not at his key. The things set down in a frame are written in the order of their carriers' ids. The same is done before the feet of a figure whose def has no `carry` and `hold` (logged once a def), and of one whose mesh for the thing could not be built. The loader holds a figure def to `carry` and `hold` together, both with `hands="holding"`.
 
 **Picking up and putting down.** The carried entity's own record stops the tick `Packaged::beingCarried` is set (`DynamicEntityRenderSystem.cpp`), which is the tick `carryingPackagedEntity` is, and a pile leaves the ground the tick it enters the hands, so each frame draws the thing once. A figure whose mesh is cut for another box than he now has (or for none) has the right one built that frame, past the frame's budget, as a figure with no mesh does; a thing is in his arms only in a mesh cut for its own box, and never drawn through one cut for another. When he turns, his mesh at the new turn is held from the frame after it is built, and the crate and its item turn with it then.
 
@@ -924,14 +947,14 @@ struct Worn {
 
 Each frame, per figure, `DynamicEntityRenderSystem` gathers:
 
-- **Clip and phase.** `walk` above 0.05 m/s, else the pose's `motion`, else `stand`; with both arms full and the clip neither lying nor seated, `carry` above that speed and `hold` under it (4.11). Phase advances by time over `period`, or by distance over `stride * (thigh + shin)`, at the player's speed.
+- **Clip and phase.** Above 0.05 m/s `walk`, or the walk of his posture (4.10), else the pose's `motion`, else `stand`; with both arms full and the clip neither lying nor seated, `carry` above that speed and `hold` under it (4.11). Phase advances by time over `period`, or by distance over `stride * (thigh + shin)`, at the player's speed.
 - **Turn.** `pose.turnRadians` when the pose gives one, else `ecs::Rotation` less a quarter turn (a heading down the screen is turn 0). The drawn turn is eased toward it at no more than 540 degrees a second, the short way round, so neither a change of path nor turning to a bush snaps. It is taken at once when the figure is first drawn and when he lies down or gets up, which are not turns on the spot. The eased turn is kept in `ecs::AnimationState` beside the phase (`ecs::easedTurn`).
 - **Posture and expression** from 4.10.
 - **Pins** from `CreaturePose`.
 - **Body and outfit** from `ecs::Body` and `ecs::Worn`.
 - **Detail level** from the camera's density.
 
-These make the figure key (`worldview::FigureKey`, `FigureKey.h`, which also has the one way from a key and a look to a mesh, `buildFigureMesh`: the game, the asset manager's preview, and the Gear tab all build by it): (figure, person, clip, posture, phase step, turn step, pins, level, and the box of what he carries in millimetres with whether it turns), and for a figure lying on an item the item's cover, the seed of this time he lay down (5.16), and his turn as it is, not a step of one: the mattress under him is drawn at exactly the bed's turn, and a cover turned to the nearest step would lie askew on it by up to 0.13 m at its foot. The person in the key is a number `FigureDrawing` gives each distinct pair of `ecs::Body` and `ecs::Worn` it draws (0 is the def's base body in its first outfit, which an entity with neither component is), so two people, or one person in two outfits, never share a mesh, and two colonists of one body in one outfit and its colours do. An entity with a `Body` and no `Worn` wears the def's first outfit. A mesh is built only for a key no figure has stood at (5.14).
+These make the figure key (`worldview::FigureKey`, `FigureKey.h`, which also has the one way from a key and a look to a mesh, `buildFigureMesh`: the game, the asset manager's preview, and the Gear tab all build by it): (figure, person, clip, posture, phase step, turn step, pins, level, viewpoint (3), and the box of what he carries in millimetres with whether it turns), and for a figure lying on an item the item's cover, the seed of this time he lay down (5.16), and his turn as it is, not a step of one: the mattress under him is drawn at exactly the bed's turn, and a cover turned to the nearest step would lie askew on it by up to 0.13 m at its foot. The person in the key is a number `FigureDrawing` gives each distinct pair of `ecs::Body` and `ecs::Worn` it draws (0 is the def's base body in its first outfit, which an entity with neither component is), so two people, or one person in two outfits, never share a mesh, and two colonists of one body in one outfit and its colours do. An entity with a `Body` and no `Worn` wears the def's first outfit. A mesh is built only for a key no figure has stood at (5.14).
 
 The steps are as coarse as the level's density lets them be, so a far level has few meshes to build and keep: phase in `clamp(bit_ceil(density * 2 / 3), 8, 32)` steps a cycle and turn in `clamp(bit_ceil(density * 4 / 3), 16, 64)` steps a turn (`figurePhaseSteps`, `figureTurnSteps`). That is 8 and 16 at 4 and 8 px/m, 16 and 32 at 24, and 32 and 64 at 48 and at 96, where this section first had 64 and 256 at every level and stage 1 had 64 and 128 at 96. The walk's cycle is 0.73 s, 44 frames at 60 a second, so of 64 phase steps a third were poses no frame showed; and 64 turn steps leave a walker's facing under three degrees off his heading. A foot's swing moves about two pixels a step at the level's own density and a shoulder's arc under one; the eased turn moves nine degrees a frame at 60 frames a second, so a finer turn step is never seen in a turn. At 24 px/m the whole walk is 512 meshes. A clip that holds one pose (every drive's `amp` is 0: `stand`) has one phase step.
 
@@ -941,6 +964,7 @@ A figure asleep on the ground with no item under him has no pin point: he lies w
 
 Honest joints, in the figure frame before turning, from the channel values. With `U = (0, sin lean, cos lean)` (the spine's up), `F = (0, cos lean, -sin lean)` (its front), `X = (1, 0, 0)`:
 
+- `sway` turns the trunk's `U` and `X` about `F`: `U cos sway + X sin sway` and `X cos sway - U sin sway`. `neck`, the shoulders, the arms, and the head below use the turned pair, the legs the plain one.
 - `swing(a, out, side) = normalise(-U cos a + F sin a + X * side * sin out)`, `side` +1 left, -1 right.
 - `hips = 0`. `neck = U * spine`.
 - **Leg**: `hip = X * side * hipOffset + U * -0.02`. `knee = hip + swing(leg.swing, leg.out) * thigh`. `ankle = knee + swing(leg.swing - leg.bend, 0.4 * leg.out) * shin`. With `a = leg.swing - leg.bend`, `toe = ankle + (U sin a + F cos a) * foot + shinDirection * 0.02`.
@@ -958,7 +982,7 @@ Honest joints, in the figure frame before turning, from the channel values. With
 - **The lean to a surface.** A worktop does not rise with the body and an arm grows with it by less than a shoulder does, so with the clip's lean alone most bodies' shoulders are further from the hand target than their arms are long: the reach is clamped, the arm is straight along the line from the shoulder to the target, and the hand stops short of it on that line, which is over the top and not on it. So a figure whose arms would be clamped leans from the hips until they are not (`pinnedLean`, `FigurePose.cpp`): the least lean past the clip's at which the shoulder, on its arc about the hips, is within 0.999 of the arm's length of the target, found by halving, and 45 degrees at most. The legs stay where the clip stood them: each leg's swing is given what the lean gained, since a limb swings against the spine. A body that reaches at the clip's lean keeps it. At the Workbench's 0.85 m top with the hands 0.46 m ahead, the bodies of the ranges lean between 10 and 36 degrees where the clip has 5, the tallest the most, and every one's hands are on the top.
 - **Hands holding** (`hands="holding"`): no solve; the clip's arm angles stand, and the item is placed on the arms (4.11).
 
-**The reach rule** makes the figure read at this steep view angle. Each free joint keeps its height and sits `reach` (0.8) as far from its parent along the ground as its true position:
+**The reach rule** makes the figure read at the game's steep view angle, and is not used from the front (5.17). Each free joint keeps its height and sits `reach` (0.8) as far from its parent along the ground as its true position:
 
 ```
 drawn[child] = drawn[parent] + ((true[child] - true[parent]).xy * share, (true[child] - true[parent]).z)
@@ -997,7 +1021,7 @@ Per bone, each piece becomes a layer on that bone's part.
 
 ### 5.6 The head and face as functions of turn
 
-The steep view shows crowns and hides faces. Two cheats bring the face back while the figure faces the viewer, and both ease to nothing as it turns away or lies down.
+The game's steep view shows crowns and hides faces. Two cheats bring the face back while the figure faces the viewer, and both ease to nothing as it turns away or lies down.
 
 - `facing` is the world `y` of the head's front after the turn (1 toward the viewer, -1 away). `upright` is the body up's world `z`, clamped 0 to 1.
 - `strength = smoothstep(-0.3, 0.5, facing) * upright`. `away = (1 - smoothstep(-0.7, 0.1, facing)) * upright`.
@@ -1047,7 +1071,9 @@ Parts are drawn back to front in an order found per build. Each part has **proxi
 2. Each part's screen box is the box of its proxies, each grown to `1.1 r + 0.02`. If the boxes do not overlap, the pair is unordered.
 3. Find the pair of proxies, one from each, that come closest on screen, measured as `distance / (ra + rb)`. Over 1.2, unordered.
 4. The one of that pair further along the view ray is nearer, when their depths differ by more than 0.015 m.
-5. Otherwise the parts' keys decide: the mean of the proxies' `z` plus `heightRatio` times the mean of their `y`, when they differ by more than 0.01. Otherwise unordered.
+5. Otherwise the parts' keys decide: the mean depth of their proxies along the view ray, when they differ by more than 0.01. Otherwise unordered.
+
+**The trunk settles a pair.** When the neck (`OrderPart::spine`) or a part of the trunk (the torso, a thigh, a hang, a pack, a fall) is over one part and under another, the second is over the first whatever steps 2 to 5 said of the two, unless an explicit rule names them, or one is a part of an arm and the other of the trunk, whose side the whole arm took. Each pair is judged by its own closest spheres, so beside the hips of a man walking half turned the torso could be over one thigh and under the other while the thighs' own spheres said the reverse, and beside a seated man leaning forward the forearm on his thigh was over the thigh and under its shin. It changes only orders that were loops.
 
 **Whole arm against the trunk.** The trunk is the torso, a hang, and the two thighs. Each arm (upper arm, forearm, hand) takes one side of the trunk as a whole: the test above is run once between the torso and all three arm parts' proxies together, and its answer orders every part of that arm against every trunk part. Judged part by part, a hand in front of the hip and a forearm behind the ribs chase each other round the torso.
 
@@ -1303,9 +1329,37 @@ It writes with `cloth`. Points are `{x=, y=, z=}`, and a call with a key it does
 
 **The shipped blanket** (`blanket.lua`) pulls the cloth up to `upTo` of his spine, 0.10 lower to 0.05 higher by the seed, with its top edge up to 7 degrees off square. It writes the sheet flat on the mattress, the sides hanging down by `hang`, one loft over him whose cross-sections are his parts' sections with the cloth falling away from each at a slope the seed picks for each side, a cut facing his head so his chest shows under the top edge from that side, the hem band from `hemLod`, and one or two crease lines from `foldLod`. Parts wholly under it are hidden. It is flat green cloth at 4 and 8 px/m and gains its rim, lit tone, hem, and creases at 24.
 
-**A pack is put by to lie down, and to sit.** A garment with a `<pack>` is not worn by a figure lying or seated (`GarmentDef::wornResting`): neither the pack nor its strap shell is in his layers or his mesh, in a bed, on the ground, or on a chair, so no pack lies under a sleeper, shows through a cover, or passes through a chair's back, and the cloth is spread over him as he is without it. This is the simplest right thing and not a pack drawn beside the bed: where a pack is put down is an item's business, for when garments are items. A helmet, a breastplate, and a coat stay on.
+**A pack is put by to lie down, and to sit, and armor to lie down.** A garment with a `<pack>` is not worn by a figure lying or seated (`GarmentDef::wornDuring`): neither the pack nor its strap shell is in his layers or his mesh, in a bed, on the ground, or on a chair, so no pack lies under a sleeper, shows through a cover, or passes through a chair's back, and the cloth is spread over him as he is without it. This is the simplest right thing and not a pack drawn beside the bed: where a pack is put down is an item's business, for when garments are items. A garment that says `armor="true"` (the Helmet and the Breastplate, with its pauldrons, bracers, and greaves) comes off to sleep the same way, helmet included, so a guard's hair shows on the pillow; seated he keeps it on. Clothes, a coat among them, stay on. All of it is back on when he gets up: what he wears never changed, only what is drawn of it.
 
 **Not built.** The cloth does not move as he breathes.
+
+### 5.17 The front view
+
+The Gear tab and the asset manager's preview show a figure from the front: level, from eye height, with no perspective. It is the same figure, built by the same code from the same data. A body part, a garment, a head, and its hair are solids in metres round the bones, and none of them is a flat drawing made for one view, so nothing is stretched to be seen from another side. The whole difference is the `ViewProjection` the mesh is built with. Besides the view rule's two numbers (section 3) it holds:
+
+- `steepCheats`, how much of what a figure does only to read from above it does: 1 in the game, 0 from the front. It is a factor of the reach rule (5.3), and of `strength` and `away` (5.6), so of the head's tip, the face's lift, and the hair edge's raise and lowering. The larger head and the larger eyes are the character's looks and not a cheat of the view, and stay.
+- `light`, the direction a shine is placed under: the game's would put it behind the head's upper edge.
+
+What the steep view hides has to be right at eye level. Each of these applies by `1 - steepCheats`, so it is nothing in the game:
+
+| What | From the front | Where |
+|---|---|---|
+| Shoulders | the arms hang from 0.085 below the neck and not 0.055, where their round tops stood level with the chin | `eyeLevelUp` on the arm (4.2) |
+| Feet | turned out 25 degrees: one that points at the viewer is a disc | `eyeLevelOut` on the foot's bone (4.2) |
+| Hair's edge | across the forehead a high edge comes 0.75 of the way down to elevation 42, or a style is a sliver along the crown, and one lower than that goes up to it, clear of the brows. A helmet keeps its own. Unset, no edge moves | `eyeLevelFringe` (4.6) |
+| Beards | the upper edge dips 10 degrees more under the mouth: at one elevation it is a straight line across the face | `eyeLevelDip` (4.5) |
+| A beard's lower edge | the band runs on to the head's underside, where the game's ends short of the chin, and a full beard's mass is not drawn: so little of it is past the chin that its rim and the head's covered all of that, as a dark blot on the neck | `FigureHead.cpp` |
+| Hair behind the head | the mass of a bob and of long hair is wider, 0.15 across, for the same reason: beside the jaw both rims covered it. What any mass has past the head is painted again over the head's rim and that of a mass in front, so a crest is one shape | `eyeLevelRadii` on a mass (4.5), `FigureMesh.cpp` |
+| The cover's rows | four times as many: they run along the head's seen edge, and their straight sides cut it short | `FigureMesh.cpp` |
+| The lit tone | it reaches the lit side's edge, or a line of shade draws every joint's outline there | `FigureMesh.cpp` |
+| Hip and shoulder seams | 1.2 times the radius | `FigureMesh.cpp` |
+| Thighs | the trunk is after one that points down by more than 0.8 of its length (`OrderPart::after`), or its round top stands over a jacket's hem from behind | `FigureMesh.cpp` |
+| Shins | one that hangs from a thigh that hangs is after it (both by 0.8 of their length), and a limb's bone within 0.2 of square on to the viewer has its outer clothes over its inner ones: which end of the bone was nearer turned on a slight lean, and the trousers' knee lay over a greave's top | `FigureMesh.cpp` |
+| A coat's skirt | starts above the thighs' round tops and not at the hips, where they stood over it | `FigureGarments.cpp` |
+
+In the order (5.8) no part is over another for being higher, so ties are more common and the spine's rule settles them. A back turned to the viewer by less than 0.02 counts as facing (standing edge on, or lying), so a hair fall and a pack take one side. `FigureHead.test.cpp` holds the front view free of loops at 24 turns: on four builds, in every clip and every posture (a mood's walk, which is played whole, once), with a style that has a fall and one that has none, in an outfit of each kind the order tells apart: nothing added, a hang, and a pack.
+
+An item is drawn by the game's view and by no other (its parts are painted in strips made for it), so the front view shows no chair, bench, or crate. He holds the pose the item gives him, on a seat at the seat's height or with his arms round a crate, alone in the picture.
 
 ## 6. Animals
 
@@ -1358,7 +1412,7 @@ A colonist stands, walks, works, and sleeps on the ground or in a bed at any tur
 - **B. Pose and geometry.** Create `ViewProjection.h`, `figure/FigureBody.cpp/.h` (4.3, 4.4), `figure/FigurePose.cpp/.h` (5.2, 5.3), `figure/FigureLoft.cpp/.h` (5.4, 5.5), `figure/FigureHead.cpp/.h` (5.6), `figure/FigureOrder.cpp/.h` (5.8), `figure/FigureMesh.cpp/.h` (5.7, 5.13; returns mesh, outline hulls, crown), each with a test file, and `figure/FigureMesh.bench.cpp`. Lift `appendConvexFill` and `shaded` out of `ItemView.cpp` into a shared header. Tests hold: the base human's lengths and sections (the tables in 4.3 and 4.4); a joint's height unchanged by the reach rule and its ground distance times 0.8; a lying figure true; no order loop over the walk at 24 turns; `strength` 1 facing and 0 away and lying; a mesh under 65,535 vertices at every level; a node tagged for a level absent below it and present at it; a tessellation list of the wrong length a load error; the walk's planted foot still. Built. The signature D builds on is `buildFigureMesh(const FigureMeshArgs&)` in `figure/FigureMesh.h`.
 - **C. Sim.** Change `CreaturePose.h/.cpp` (4.12) and `CreaturePose.test.cpp` (extend: the bed gives a turn and a `RestsOn` with the mattress top; a work target with no `usePose` gives a turn toward it), `AnimationState.h` (the eased turn), `PartsAsset.cpp/.test.cpp` (`facing`, `on`, `hands`; `turns` removed), `StrawBed.xml`, `SleepingSpot.xml`, `Workbench.xml`.
 - **D. Drawing.** Create `world-view/.../FigureDrawing.cpp/.h` (key, cache, records, counters) with a test. Change `DynamicEntityRenderSystem.cpp/.test.cpp` (a figure def goes to `FigureDrawing`; the walk-phase tests at `:372-387` move to it), `EntitySprite.h`, `WorldDepthSort.cpp/.test.cpp` (`:85`, the colonist's key is his origin), `InstancedEntityRenderer.cpp` (emit a figure mesh), `TemplateBounds.h`. Flip `Human.xml` to `<assetType>figure</assetType>` and delete its `svgPath`, `motion`, and `worldHeight`, the four facing defs, the five SVGs, `biped.motion.xml`, and `HumanDirectionalAssets.test.cpp`; then make a `<figure>` on a def of another type a load error. Depends on B's `FigureMesh.h` signature.
-- **E. Readers.** Built. `FigureDrawing` answers for a figure as drawn (5.11), and `SelectionSystem.cpp/.test.cpp` and `EpisodeMarkers.cpp/.test.cpp` ask it. `figure/FigureLook.h` is the one look a figure has until stage 2 (the def's base body in its first outfit), shared by the game and the asset manager. `AssetRegistry::buildMeshes` gives a figure def its mesh standing, facing the viewer (turn 0, where this section first had 30), and a garment def the figure it fits wearing it alone, so thumbnails and a garment's preview draw them as any asset. The clip preview this stage put in the detail pane is stage 8's now.
+- **E. Readers.** Built. `FigureDrawing` answers for a figure as drawn (5.11), and `SelectionSystem.cpp/.test.cpp` and `EpisodeMarkers.cpp/.test.cpp` ask it. `figure/FigureLook.h` is the one look a figure has until stage 2 (the def's base body in its first outfit), shared by the game and the asset manager. `AssetRegistry::buildMeshes` gives a figure def its mesh standing, facing the viewer (turn 0, where this section first had 30), from the front since stage 8, and a garment def the figure it fits wearing it, so thumbnails draw them as any asset. The clip preview this stage put in the detail pane, and a garment's preview, are stage 8's now.
 
 **Docs.** Narrow `creature-motion.md` to animals. Update `docs/public/data/asset-definitions.md` (`usePose`, the `figure` and `garment` types) and add `docs/public/data/figures.md` and `garments.md`. A dev log entry.
 
@@ -1396,7 +1450,7 @@ Scenario 39 gained: twelve colonists from behind are told apart by hair; each st
 
 ### Stage 6: moods as posture
 
-Built. `clips.xml` holds the five postures and `Human.xml` the `<postures>` table (4.10); `face.xml` all six expressions, and `FigureHead.cpp` their eyes and mouths (4.6); `FigureLoader.cpp` reads and checks them; `FigurePose.cpp/.h/.test.cpp` lays a posture over a clip (`layPosture`); `libs/sim/ecs/systems/PostureSystem.cpp/.h` settles each creature's `ecs::Posture` a tick, with `libs/sim/ecs/figure/MoodPosture.cpp/.h/.test.cpp` picking from the table and holding the band at its edge; `WorkConfig.cpp` checks the table's bands against `mood.xml`; `FigureDrawing.cpp` has the posture in the key (5.1, 5.14). `/api/dev/mood` sets a colonist's mood and `/api/dev/posture` forces a posture, and the colonists view reports `posture` and `postureForced`.
+Built. `clips.xml` holds the five postures and `Human.xml` the `<postures>` table (4.10); `face.xml` all six expressions, and `FigureHead.cpp` their eyes and mouths (4.6); `FigureLoader.cpp` reads and checks them; `FigurePose.cpp/.h/.test.cpp` lays a posture over a clip (`layPosture`); `libs/sim/ecs/systems/PostureSystem.cpp/.h` settles each creature's `ecs::Posture` a tick, with `libs/sim/ecs/figure/MoodPosture.cpp/.h/.test.cpp` picking from the table; `WorkConfig.cpp` checks the table's bands against `mood.xml`; `FigureDrawing.cpp` has the posture in the key (5.1, 5.14). `/api/dev/mood` sets a colonist's mood and `/api/dev/posture` forces a posture, and the colonists view reports `posture` and `postureForced`.
 
 Scenario 32 gained: at the default zoom a colonist in an episode reads as upset from his stance alone, before the marker is looked for; zoomed in, his face matches; the stances of the other bands; a mood at a band's edge does not flip the stance.
 
@@ -1410,15 +1464,17 @@ Scenario 01 (craft an axe and a box) gained steps: the packaged Storage Box is s
 
 ### Stage 8: the asset manager's figure preview
 
-Built. `apps/asset-manager/FigurePreview.cpp/.h` is the detail pane of a figure def: clip, posture, outfit, hair style, and beard pickers, a turn slider, a slider for each of the eight numbers `ecs::rollBody` rolls over what the def can roll (a number it rolls one value of is shown with no slider), the detail level, the skeleton as true joints and as drawn joints, and what the mesh is (triangles, vertices, slices, order loops: the shown step's until the clip has played through once, then the most over the clip). `AssetDetailView.cpp` shows it and keeps the picks when another asset is selected and when Reload is clicked; a pick the new data has no name for goes back to the def's own. The figure branch of `AssetThumbnail` is gone.
+Built. `apps/asset-manager/FigurePreview.cpp/.h` is the detail pane of a figure def: clip, posture, outfit, hair style, and beard pickers, a turn slider, a slider for each of the eight numbers `ecs::rollBody` rolls over what the def can roll (a number it rolls one value of is shown with no slider), the detail level, the skeleton as true joints and as drawn joints, which view he is seen in (Front, which it opens on, or In game), and what the mesh is (triangles, vertices, slices, order loops: the shown step's until the clip has played through once, then the most over the clip). `AssetDetailView.cpp` shows it and keeps the picks when another asset is selected and when Reload is clicked; a pick the new data has no name for goes back to the def's own. The figure branch of `AssetThumbnail` is gone.
+
+A garment def's page is the same panel, on the figure the garment `fits`, wearing it over that figure's `under` outfit (4.8), with no outfit to pick. Its picks are kept apart from the figure's, so a garment opens standing, from the front, whatever the figure was left at. The picture of a figure or a garment in the list is from the front as well: from above, the head hides most of what is worn.
 
 What it shows is `world-view/.../FigureStage.cpp/.h/.test.cpp`, which has no ui in it: the options each picker lists, read from the def, so a clip, posture, outfit, or style added in XML is listed with no change of code; the picks and how they settle on a def; and the staging, from picks to a `FigureKey` and what stands by him. It draws by the game's own path: `FigureKey.cpp/.h`, taken out of `FigureDrawing.cpp`, has the key, its steps, the look, and the build.
 
-- **Clips that need something.** `sit` is shown in the first seat by name and `workAtSurface` at the first surface, found by the `<usePose>` that plays the clip, and `carry` and `hold` with the first piece of packaged furniture on its crate, all turning with him. `sleep` is on the ground, about his hips. With no such item in the data the figure is shown alone.
-- **One scale.** The stage fits the largest body the def rolls, over every turn and the clip's cycle in the posture picked, so he does not change size as he turns or as a slider moves. Another clip or posture fits again. It is measured in the def's first outfit and the base body's hair, with a margin for the others: a test holds every shipped outfit and style on that body, standing and facing the viewer.
+- **Clips that need something.** `sit` is shown in the first seat by name and `workAtSurface` at the first surface, found by the `<usePose>` that plays the clip, and `carry` and `hold` with the first piece of packaged furniture on its crate, all turning with him. `sleep` is on the ground, about his hips. With no such item in the data the figure is shown alone. So he is in the front view, in the pose the item gives him (5.17), and the panel names the item and says it is drawn in the in-game view only.
+- **One scale.** The stage fits the largest body the def rolls, over every turn and the clip's cycle in the posture picked, so he does not change size as he turns or as a slider moves. Another clip, posture, or view fits again. It is measured in the def's first outfit and the base body's hair, with a margin for the others: a test holds every shipped outfit and style on that body, standing and facing the viewer.
 - **When it builds.** A step of the cycle is built when it is first shown and kept until a pick changes, so nothing is built while nothing changes, and a clip that has played round once is not built again.
 
-`GearTabView.cpp` draws the colonist's own figure where its fixed silhouette was: his `ecs::Body` and `ecs::Worn`, standing, facing the viewer, in no posture and with nothing in his arms, by the same staging, built when he or what he wears changes. One scale for every colonist, so a tall one is taller there.
+`GearTabView.cpp` draws the colonist's own figure where its fixed silhouette was: his `ecs::Body` and `ecs::Worn`, from the front (5.17), standing, facing the viewer, in no posture and with nothing in his arms, by the same staging, built when he or what he wears changes. One scale for every colonist, so a tall one is taller there. The tab's Back slot names the worn garment that has a `<pack>`, which is then not in the Worn list; with none worn it is empty.
 
 Two faults of earlier stages showed at this size and are fixed for the game too: scalp at the crown of a style whose cover met the head's edge between two quads (5.6), and a line one pixel wide down a sitter where a chair's strip ran past his cut (5.9).
 
@@ -1443,11 +1499,13 @@ These are open work, each to be fixed or accepted in the stage named.
 | Ball pauldrons look like balls: left as they are in stage 3, where they read as shoulder armour at the play zooms and as balls close in. A shaped plate wants a cap kind of its own | not planned |
 | A sleeper keeps his helmet and breastplate on in bed | when garments are items |
 | A coat's skirt is a second tier wider than the trunk above it, so from the front the coat reads as a short jacket over a bell and not one long line | not planned; a top ring that follows the trunk's own shape down past the belt is the fix |
+| Seen from the front, the shade down the right of the trunk narrows in toward the crotch and the thigh's own shade starts outside it, so a lit wedge lies between them | not planned; one tone over the trunk and thighs together is the fix |
+| Seen from the front his hands are mittens with no thumb, and in profile his nose is a round lump that overlaps his eye. Both are the game's parts, too small to tell there | not planned |
 | The enlarged head makes a figure stand taller than its stated height | accepted, or 2 |
 | 7 of 432 sit, lie, and carry cases had a part-order loop on the approved look | 4, 7: none carrying as built (5.8) |
 | A carried crate's deck is as wide as its carrier is tall on the screen: from the front it hides him from the waist down, and from behind it shows past him | accepted, or a smaller pallet (open question 9) |
 | An item too big for the crate is drawn smaller on it than it is installed: the Shelf at 0.6, the Workbench at 0.468, the Straw Bed at 0.422. It grows to its size when it is set up | accepted, or a pallet that follows the item (open question 9) |
-| What a lying or seated colonist has is set down beside him without looking for a wall or furniture there, so it can be drawn into one | not planned |
+| What a seated colonist has in both arms is drawn before him without looking for a wall or furniture there, so it can be drawn into one | not planned |
 | `AnimationState::clip` names `carry` or `hold` only while the carrier is in view; out of view it is `walk` or `stand`. Nothing saves it or decides by it, so only the phase he comes back into view at differs | not planned |
 | The hands on a carried thing are mostly not seen, and nothing is drawn in one hand | not planned |
 | Walking with a thing and without are two clips with their own phase, so the legs jump a step as he picks up or puts down | not planned; as any pose change |
@@ -1458,7 +1516,7 @@ These are open work, each to be fixed or accepted in the stage named.
 | The walk was watched in stage 1 as strips of stills only (no leg pops seen); foot drift and shin length were not measured in the game | 2 |
 | From 48 px/m in, a crowd walking every way asks for more meshes than the one a frame builds, so most walkers' legs move in fewer steps than the walk has, for as long as they keep turning (5.14) | not planned; a mesh posed on the GPU from one a body, or built off the frame's thread ahead of the walker |
 | At the default zoom `tired` reads from the front and the side; from straight behind it is the narrow shoulders and sunk head only, the weakest of its views. `upset` reads by its elbows from the front and back and less from the side; `hurt` reads as a crouch | accepted |
-| Over a walk, work at a surface, and a seat a posture is the lean, the head, and the face only, so at the default zoom a walker's mood is hard to tell | accepted: the limbs are the clip's |
+| Over a load in the arms, work at a surface, and a seat a posture is the lean, the head, and the face only, so at the default zoom the mood of a carrier, a worker, or a sitter is hard to tell | accepted: the limbs are the clip's |
 | With the head pitched forward (`tired`, `hurt`, and anyone leaning over a surface) the mouth is at or past the head's lower edge and is mostly not seen; the brows and eyes carry the face | not planned; it is where the view puts a lowered face |
 | A change of posture is instant, as any pose change | not planned |
 | A pose change (stand to walk, walk to work) is instant | not planned; a short blend of channel values is the fix if it reads badly |
@@ -1470,7 +1528,7 @@ These are open work, each to be fixed or accepted in the stage named.
 3. **At the normal zoom a colonist is about 20 pixels tall**, a quarter of the size the look was approved at. Faces cannot show at that size; they appear as the player zooms in. Is that acceptable, with mood read from stance at the normal zoom? Recommended: yes, and no change to the zoom range.
 4. **The deer stays hand-drawn** for now. Whether animals ever move to a skeleton is undecided (section 6) and no stage here plans it.
 5. **Should the crew-picking screen and the colonist panels show the person** (today they show a disc with initials)? If yes, a person's body is decided when the crew is picked, not when they land. Recommended: yes, as a head-and-shoulders picture, after hair styles are in.
-6. **Which moods get which stance?** Built in stage 6 as recommended: content when mood is fine, tired when low or very low, hurt when collapsing, upset during a low-mood episode (4.10). The joyful stance (arms up) is defined and waits until the game has a moment of joy to show it at.
+6. **Which moods get which stance?** Built in stage 6 as recommended: content when mood is fine, tired when low or very low, hurt when collapsing, upset during a low-mood episode (4.10). The joyful stance (arms up) shows for a moment after a thought that delighted him.
 7. **Two hair styles (the bob and the crest) and beards seen at an angle did not look right.** Settled in stage 5 by fixing them: all seven styles and both beards are rolled (section 8). A style is kept out of the roll by `weight="0"` in `hair.xml`, should one be judged not to read after all.
 8. **Should colonists cast a soft shadow on the ground?** Nothing in the game does today, furniture included. Recommended: not for colonists alone; decide it for furniture and colonists together, later.
 9. **Which carried things show?** Built in stage 7 as recommended: what is hauled in both arms (crafted furniture on its crate, an armful of Wood, a Carcass) is drawn against the chest and turns with him; things held in one hand, on the belt, or in the pack are not drawn (4.11). Settled since: packaged furniture shows the item, and the crate is a pallet under it. Still open: whether the one fixed pallet should follow a long item's proportions so a Workbench or a Straw Bed is drawn larger (a pallet of its own per item, with its own layouts and one more carried box a size), and whether the pallet should be smaller in a colonist's arms than on the ground.

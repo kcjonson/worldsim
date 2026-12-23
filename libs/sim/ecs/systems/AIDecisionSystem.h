@@ -83,7 +83,6 @@ inline void requestDecision(Task& task) {
 /// leg: never straight to a later waypoint, which could cut the corner the route bends round.
 [[nodiscard]] std::vector<world::WorldPoint> joinRoute(std::vector<world::WorldPoint> waypoints, world::WorldPoint at);
 
-
 /// What a storage container offers each item before inbound claims are taken out: the headroom in that
 /// item's partial stacks, its stack size, and the storage container's free slots. None of it depends on who asks, so
 /// each (container, item) is read from the world once per update; every colonist then takes its own claim
@@ -267,11 +266,13 @@ struct ChainOffer {
 /// The chain's first step is a `go` whose query draws every candidate around the creature (QueryEntry::drawsOnlyAround).
 [[nodiscard]] bool firstGoDrawsAPlace(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain);
 
-/// The goal a query of work for `goal` and `item` reads: its id, destination, a storage container destination's priority
-/// for the item, its builder spots, and its foundation's outline in `topology` (none when that is null or holds no
+/// The goal a query of work for `goal` and `item` reads: its id, destination, a storage container destination's rank for the
+/// item, above every level while the work `refills` it (ecs::destinationRank), its builder spots, and its foundation's outline in
+/// `topology` (none when that is null or holds no
 /// foundation for it).
 [[nodiscard]] queries::QueryGoal queryGoalOf(
-	World& world, const assets::AssetRegistry& registry, const construction::ConstructionWorld* topology, const GoalTask& goal, uint32_t item
+	World& world, const assets::AssetRegistry& registry, const construction::ConstructionWorld* topology, const GoalTask& goal, uint32_t item,
+	bool refills
 );
 
 /// The storage containers the colony knows, each with one item it holds, as a query's `<from container>` rows read them, into
@@ -557,10 +558,10 @@ public:
 	/// list does (QueryWorld::storageContainers, storageContainersStamp). Listed again only when something it is listed from has changed.
 	[[nodiscard]] std::span<const queries::KnownStorageContainer> storageContainers(uint64_t& stamp);
 
-	/// storageContainers as work reads them: each storage container's quantity of an item above the minimum its own rules
-	/// keep of it, so work never moves goods out of a storage container below that minimum; one holding no more than its
-	/// minimum is no source. The stamp moves whenever what it lists does.
-	[[nodiscard]] std::span<const queries::KnownStorageContainer> storageContainersAboveMinimum(uint64_t& stamp);
+	/// storageContainers as a chain serving the root goal `rootGoalId` (0 for none) reads them: for one that leaves a storage
+	/// container its minimum (ecs::leavesMinimum), each one's quantity above it, those with nothing above it left out. The
+	/// stamp moves whenever what it lists does, and the two lists never share one.
+	[[nodiscard]] std::span<const queries::KnownStorageContainer> storageContainersFor(uint64_t rootGoalId, uint64_t& stamp);
 
 	/// A storage container changed in place: what it holds, its rules, or where it stands (ecs::storageChanged).
 	void storageChanged() { ++storageRevision; }
@@ -804,8 +805,8 @@ private:
 		/// The acting `do` takes its source and does not cut it: it fetches goods (a pile, a storage container), so it is
 		/// offered only for an item that can be carried.
 		bool fetches = false;
-		/// Game seconds the acting `do` takes to lift goods, and the skill it cuts with, by its action (for a group, the
-		/// first member's of each): what a source's time is worked out from.
+		/// Game seconds the acting `do` takes to lift goods, and the skill it cuts with: what a source's time is worked out
+		/// from.
 		float			   takeSeconds = 0.0F;
 		const std::string* cutSkill = nullptr;
 		/// Its source query weighs `trip_seconds` or `destination_distance`, ranking its sources by the whole trip to the
@@ -1012,21 +1013,31 @@ private:
 		const ChainDecision& decision, std::size_t workIndex, const GoalTask& goal, const GoalTask& root, uint32_t item
 	) const;
 
-	/// The most the player's priority adds to an option of work `workIndex`, over every row it could fall under; none when
-	/// all of them are off.
-	[[nodiscard]] std::optional<float> mostPriorityBonus(const ChainDecision& decision, std::size_t workIndex) const;
+	/// Into markGroups, the groups of the marks of work `workIndex`'s kind on placed things that he could take one of: he
+	/// remembers such a thing, holds the tool a cut of it needs, and has its row switched on. The ones the player's priority
+	/// adds most to come first.
+	void readMarkGroups(const ChainDecision& decision, std::size_t workIndex);
 
-	/// The player switched the work `task` runs off since he took it, and he carries nothing for it: no hold keeps it and no
-	/// interruptable action.
+	/// The player switched the work `task` runs off since he took it: no hold keeps it and no action. What he is bringing
+	/// in is offered still (switchedOff), so he goes on with that.
 	[[nodiscard]] bool runsSwitchedOffWork(EntityID colonist, const Task& task) const;
 
 	/// Offer work entry `workIndex`, whose goals are marks, for the marks nearest the colonist that he could take, as far
 	/// out as a mark could still be the one selected (GoalTaskRegistry::forEachMarkedPlaceNearestFirst).
 	void offerMarkedWork(const ChainDecision& decision, std::size_t workIndex, struct DecisionTrace& trace);
 	/// The most an option of marked work `workIndex` on a placed thing `meters` from him scores, his skill bonus `skill`:
-	/// for `goal`, or with `goal` null, for any mark of the work's kind. `priority` is the player's for its row, or the most
-	/// of any row it could fall under.
+	/// for `goal`, or with `goal` null, for any mark of the work's kind that the player's priority adds `priority` to.
 	[[nodiscard]] float markScoreCeiling(std::size_t workIndex, float skill, float meters, const GoalTask* goal, float priority) const;
+
+	/// Whether a storage container within his work's distance, of a higher level for `item` than `root`'s, would take more of
+	/// it from where the goods lie: the rest of a load brought for a minimum belongs there. `stored` goods, in another storage
+	/// container, go only to one whose rules name the item, since a category rule pulls nothing out of storage; goods lying
+	/// loose, cut, or in his hands go to either.
+	[[nodiscard]] bool higherStorageTakes(const GoalTask& root, uint32_t item, bool stored, ClaimExclusion self);
+	/// The highest level of the storage containers in storageRoots that would take more of `item` (higherStorageTakes);
+	/// nullopt when none would. Worked out once a decision for each item and `stored`, as nothing it reads moves while
+	/// work is offered.
+	[[nodiscard]] std::optional<StoragePriority> highestLevelTaking(uint32_t item, bool stored, ClaimExclusion self);
 
 	/// Offer work entry `workIndex` for `goal` (whose root is `root`) and `item`; nothing when the root wants none of it.
 	void offerWork(
@@ -1117,9 +1128,9 @@ private:
 
 	/// Each gathering option of this decision's work, from `firstOffer` on, takes its rank (gatheringRank) as the
 	/// colonist's task stands toward its root and item. Of the cut, the loose pile, and the stored goods he could take for
-	/// one root and item, the one whose trip costs him least a unit, less what the player's priority for the work is worth
-	/// (queries::weighedCostPerUnit), goes before the others. While he gathers it tops his trip up, unless coming back for
-	/// more once his goods are in would take him less; then he walks in.
+	/// one root and item, the one whose trip costs him least a unit, less what a player's mark and the player's priority for
+	/// the work are worth over the largest of those trips (queries::weighedCostPerUnit), goes before the others. While he
+	/// gathers it tops his trip up, unless coming back for more once his goods are in would take him less; then he walks in.
 	void rankGatheringLegs(const ChainDecision& decision, std::size_t firstOffer, struct DecisionTrace& trace);
 
 	/// What a unit of `item` would cost him were he to walk in what he carries toward `root` and come back empty-handed to
@@ -1132,8 +1143,14 @@ private:
 	/// gather for the offer's root.
 	void noteReturnTrip(const ChainDecision& decision, const ChainOffer& offer, const queries::QueryCandidate& source);
 
+	/// What the player's priority for `row`, the row of `offer`, is worth in score points. Fetching the goods he is already on
+	/// his way to get, for the same goal, counts for no better a number than the fetch he is on. For a decision with
+	/// priorities.
+	[[nodiscard]] static float
+	priorityPointsOf(const ChainDecision& decision, const ChainOffer& offer, assets::EntryHandle<assets::WorkRow> row);
+
 	/// The trip for `source`, which `offer`'s source query ranked, favored by what the player's priority for the work is
-	/// worth in walking; none for a source no trip was worked out for.
+	/// worth in walking beside what the query favors it by (a mark); none for a source no trip was worked out for.
 	[[nodiscard]] std::optional<queries::SupplyTrip>
 	tripFor(const ChainDecision& decision, const ChainOffer& offer, const queries::QueryCandidate& source) const;
 
@@ -1211,20 +1228,32 @@ private:
 	void rankChainOption(EvaluatedOption& option, const Task& currentTask);
 	/// The goals within kWorkDistanceLimitMeters of him, in id order, found once a decision; reused across colonists.
 	std::vector<uint64_t> nearGoals;
+	/// The storage containers' own goals among nearGoals, less those with nowhere to stand; found with them.
+	std::vector<uint64_t> storageRoots;
+	/// What highestLevelTaking has worked out from storageRoots; emptied when they are found.
+	struct HighestLevelTaking {
+		uint32_t					   item = 0;
+		bool						   stored = false;
+		std::optional<StoragePriority> level;
+	};
+	std::vector<HighestLevelTaking> highestLevelsTaking;
 	/// A work entry's goals, in id order; reused across colonists.
 	std::vector<uint64_t> goalOrder;
 	/// The items a work entry is offered for toward one goal (collectWorkItems); reused across goals.
 	std::vector<uint32_t> workItems;
-	/// Whether he holds the tool to cut each kind of thing marked, as offerMarkedWork learns it; reused across work entries.
-	std::vector<std::pair<uint32_t, bool>> cuttableDefinitions;
-	/// The player's setting for a mark on each definition, for each kind of root, as offerMarkedWork learns it; reused
+	/// The groups of marks he could take one of (readMarkGroups), and what the player's priority for each adds; reused
 	/// across work entries.
-	struct MarkSetting {
-		uint32_t						definition = 0;
-		std::optional<assets::WorkRoot> root;
-		WorkPrioritySetting				setting;
+	struct TakenMarkGroup {
+		MarkedPlaceGroup group;
+		float			 priority = 0.0F;
+
+		friend bool operator==(const TakenMarkGroup&, const TakenMarkGroup&) = default;
 	};
-	std::vector<MarkSetting> markSettings;
+	std::vector<TakenMarkGroup> markGroups;
+#ifdef DEVELOPMENT_BUILD
+	/// Marks offerMarkedWork's walks have read since construction; tests read it to show how far a walk goes.
+	uint64_t marksRead = 0;
+#endif
 	/// Into workItems, the items work is offered for toward `goal`: for a carry-in (`carriesIn`), each item he carries;
 	/// else each item it names once, and toward a storage container with a category rule, each item of the category he
 	/// remembers (a pickup).
@@ -1272,8 +1301,8 @@ private:
 	uint64_t					   knownStorageContainersStamp = 0;
 	bool						   knownStorageContainersBuilt = false;
 	StorageContainerListInputs	   knownStorageContainersFrom;
-	/// knownStorageContainers with each one's quantity above the minimum its own rules keep of the item, those with none
-	/// above it left out (storageContainersAboveMinimum); listed again whenever knownStorageContainers is.
+	/// knownStorageContainers with each one's quantity above the minimum its own rules set for the item, those with none
+	/// above it left out (storageContainersFor); listed again whenever knownStorageContainers is.
 	std::vector<queries::KnownStorageContainer> storageAboveMinimum;
 	uint64_t									storageAboveMinimumStamp = 0;
 	bool										storageAboveMinimumBuilt = false;
@@ -1313,6 +1342,9 @@ private:
 	/// Candidates a need chain's query has visited since construction. Tests read it to show a need looks at the
 	/// nearest few, not the size of the memory.
 	uint64_t needSourceVisits = 0;
+	/// Goals highestLevelTaking has read since construction. Tests read it to show it reads storage containers' alone, and
+	/// each no more than once a decision for an item and where it lies.
+	uint64_t higherStorageReads = 0;
 #endif
 
 	/// Where a route from the deciding colonist to each target asked about in this decision ends (nullopt:
@@ -1331,26 +1363,26 @@ private:
 	/// Each station's craft reading this update, read once whichever colonist asks first; cleared as each update starts.
 	std::vector<std::pair<EntityID, CraftStationReading>> m_craftStations;
 
-	/// The return trip that ranks first of those the deciding colonist has seen for each root and item he gathers for
-	/// (noteReturnTrip), reused across colonists. Trips are ranked by `weighedPerUnit` (queries::weighedCostPerUnit);
-	/// `secondsPerUnit` is what one takes him (queries::tripCostPerUnit), as in SupplyLeg.
+	/// The return trips to the sources the deciding colonist has seen for the roots and items he gathers for
+	/// (noteReturnTrip), reused across colonists.
 	struct ReturnTrip {
-		uint64_t root = 0;
-		uint32_t item = 0;
-		float	 weighedPerUnit = 0.0F;
-		float	 secondsPerUnit = 0.0F;
+		uint64_t			root = 0;
+		uint32_t			item = 0;
+		queries::SupplyTrip trip;
 	};
 	std::vector<ReturnTrip> returnTrips;
 
-	/// The cuts, piles, and stored goods the deciding colonist could take, as rankGatheringLegs orders them; `option` is
-	/// each one's place in the trace. Reused across colonists.
+	/// The cuts, piles, and stored goods the deciding colonist could take, as rankGatheringLegs orders them: by
+	/// `weighedPerUnit` (queries::weighedCostPerUnit), `secondsPerUnit` being what one takes him
+	/// (queries::tripCostPerUnit). `option` is each one's place in the trace. Reused across colonists.
 	struct SupplyLeg {
-		uint64_t	root = 0;
-		uint32_t	item = 0;
-		float		weighedPerUnit = 0.0F;
-		float		secondsPerUnit = 0.0F;
-		bool		cuts = false;
-		std::size_t option = 0;
+		uint64_t			root = 0;
+		uint32_t			item = 0;
+		queries::SupplyTrip trip;
+		float				secondsPerUnit = 0.0F;
+		float				weighedPerUnit = 0.0F;
+		bool				cuts = false;
+		std::size_t			option = 0;
 	};
 	std::vector<SupplyLeg> supplyLegs;
 

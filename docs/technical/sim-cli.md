@@ -101,7 +101,7 @@ trips the one-session assert.
 | `construction::ConstructionWorld` (ownership only in phase 1) | `DrawingSystem` (`DrawingSystem::world()`) |
 | Pending entity removals and pending spawns, and their drains | `GameScene::update`, after the ECS update (`m_pendingEntityRemoval`, `m_pendingSpawns`) |
 | Colony origin and the landing clearing | `GameScene::initializeECS` (the origin), `prepareLandingClearing`, `clearLandingArea` |
-| `EntityFactory` | `GameScene::spawnColonist`, `PlacementSystem::spawnEntity`, `GameScene::dropResourcePiles` |
+| `EntityFactory` | `GameScene::spawnColonist`, `PlacementSystem::spawnEntity`, `PlacementSystem::dropPiles` |
 | The session seed and the per-system seeds derived from it | `GameScene::initializeECS` (`ecs::deriveSystemSeeds` in SystemSeeds.h) |
 | An event ring (see [Views](#views)) and per-system timing accumulators | none |
 
@@ -210,7 +210,7 @@ the landing, the shared commands, and the game's placement tool:
 - `placeStatic(def, position, rotation, resources)` (new): insert a static entity into a processed
   chunk's placement index, the way world generation does, and seed its resource count (rolled from
   the def's range by position, as `spawnEntity` rolls it today, unless `resources` is given).
-- `dropResourcePiles(def, position, quantity)`: today's `GameScene::dropResourcePiles`, the one
+- `dropResourcePiles(def, position, quantity)`: today's `PlacementSystem::dropPiles`, the one
   ground-pile path.
 - `createPackaged(def, position)`: the packaged branch of the spawn drain, a crate set down with no target (`PlacementSystem::spawnCrate`).
 
@@ -840,7 +840,7 @@ independent of each other.
    blob says.
 6. EntityFactory. libs/sim/session/EntityFactory.{h,cpp} with its operations, the `PlacementExecutor`
    insert (rejecting unprocessed chunks) and edit epoch. Delete `GameScene::spawnColonist`,
-   `PlacementSystem::spawnEntity`, and `GameScene::dropResourcePiles`; their callers use the factory. The
+   `PlacementSystem::spawnEntity`, and `PlacementSystem::dropPiles`; their callers use the factory. The
    dev `spawn` verb routes static defs to `placeStatic`, and the ECS harvestable scans and the harvestable-pool
    branch are deleted. Tests: sim-tests cases for `placeStatic` (the inserted tree is a nav obstacle after
    a rebuild; an insert into an unprocessed chunk is refused) and pile splitting, checking for

@@ -119,6 +119,17 @@ namespace ecs {
 		EXPECT_EQ(read(kEveryone, kFellTrees), workPriorityAt(1));
 	}
 
+	TEST_F(WorkPrioritiesTest, ForgettingTheTableLeavesNoColumn) {
+		set(kEveryone, kStock, kWorkForbidden);
+		set(ann, kFellTrees, workPriorityAt(1));
+		const uint64_t before = workPrioritiesRevision(world);
+		forgetWorkPriorities(world);
+		EXPECT_GT(workPrioritiesRevision(world), before);
+		EXPECT_FALSE(world.hasComponent<WorkPriorities>(ann));
+		EXPECT_FALSE(world.hasComponent<WorkPriorities>(bob));
+		EXPECT_EQ(read(colonist(), kStock), workPriorityOn()) << "Everyone's too";
+	}
+
 	TEST_F(WorkPrioritiesTest, TheRevisionMovesOnEveryWriteAndWithTheColonists) {
 		uint64_t   last = workPrioritiesRevision(world);
 		const auto moved = [&] {
@@ -147,7 +158,10 @@ namespace ecs {
 		EXPECT_EQ(workLevelOf(kWorkForbidden), std::nullopt);
 		EXPECT_EQ(workLevelOf({.value = 730}), 3);
 		set(ann, kStock, {.value = 5000});
+		EXPECT_EQ(read(ann, kStock), WorkPrioritySetting{.value = assets::kTopWorkValue});
 		EXPECT_EQ(workLevelOf(read(ann, kStock)), 1);
+		set(ann, kStock, {.value = -200});
+		EXPECT_EQ(read(ann, kStock), WorkPrioritySetting{});
 		set(ann, kStock, {.value = 700, .forbidden = true});
 		EXPECT_EQ(read(ann, kStock), kWorkForbidden);
 	}

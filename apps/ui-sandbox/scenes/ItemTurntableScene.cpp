@@ -261,7 +261,7 @@ namespace {
 			if (!construction.loadSnapping(cedar::findResourceString(kSnappingFile))) {
 				LOG_WARNING(UI, "Item turntable: %s didn't load; stepping by its default", kSnappingFile);
 			}
-			// The overlays' look; a missing file keeps the built-in one.
+			// The overlays' look; a refused file keeps the running one.
 			construction.loadRendering(cedar::findResourceString(kRenderingFile));
 			stepQuanta = assets::turnQuantaFromDegrees(construction.snapping().angleIncrementDegrees);
 

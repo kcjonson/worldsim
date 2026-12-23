@@ -33,6 +33,7 @@ namespace assets {
 	/// A clip's channel values at one phase: angles in degrees, lengths in metres.
 	struct FigureChannels {
 		float				 lean = 0.0F;
+		float				 sway = 0.0F;
 		std::optional<float> rootHeight; ///< unset: the lower foot stands on the ground
 		float				 rootForward = 0.0F;
 		float				 rootPitch = 0.0F;
@@ -50,9 +51,10 @@ namespace assets {
 	/// `channels`, which are `clip`'s, with `posture` laid over them for a body of `girth` (section 4.10): each
 	/// channel the posture drives takes the posture's value in place of the clip's. The trunk, head, and shoulder
 	/// channels are laid over every clip, and a limb's only over the clip named kStandClip, so a walk keeps its stride and a
-	/// worker his hands. A lying clip takes none of it.
+	/// worker his hands. A walker's legs hang as they did from a trunk the posture leans, so his feet keep the ground. A
+	/// lying clip takes none of it, and neither does the posture's own walk.
 	[[nodiscard]] FigureChannels
-	layPosture(const ClipDef& clip, FigureChannels channels, const PostureDef& posture, float girth);
+	layPosture(const FigureDef& figure, const ClipDef& clip, FigureChannels channels, const PostureDef& posture, float girth);
 
 	/// What a pose is fixed to in the world.
 	struct FigurePins {
@@ -86,9 +88,16 @@ namespace assets {
 		float				   rootHeight = 0.0F;
 	};
 
-	/// The pose `channels` give `body`, turned by `turnRadians`. `clip` says which pins and reach exceptions apply.
+	/// The pose `channels` give `body`, turned by `turnRadians`. `clip` says which pins and reach exceptions apply, and
+	/// `steepCheats` how much of the reach rule and the face cheats does (ViewProjection's).
 	[[nodiscard]] FigurePose poseFigure(
-		const FigureDef& figure, const FigureBody& body, const ClipDef& clip, const FigureChannels& channels, const FigurePins& pins, float turnRadians
+		const FigureDef&	  figure,
+		const FigureBody&	  body,
+		const ClipDef&		  clip,
+		const FigureChannels& channels,
+		const FigurePins&	  pins,
+		float				  turnRadians,
+		float				  steepCheats = 1.0F
 	);
 
 	/// A bone's part between two drawn joints.

@@ -1,7 +1,7 @@
 # Scenario 06: asset-manager browse
 
 **Status:** draft  
-**Last verified:** 2026-12-22 (Debug), steps 54 to 73 in one pass by injected input, all pass, the look read from screenshots: the turns at eight or nine headings each, walking at a few moments of the stride, and step 73 at 1280 by 750 with step 72's picks. Steps 1 to 53 never
+**Last verified:** 2026-12-22 (Debug), steps 1 to 73 by injected input, the look read from screenshots. The wheel didn't scroll the Bake pane in steps 10 and 11 (its scrollbar did). The garment pages, separately: steps 74 to 77 by injected input, all pass. Step 78: the lint at both sizes, though the window stopped at its smallest size, 1582 by 891; the small size was run before the garment pages changed. 2026-12-23 (Debug): step 8 with Shift held; of steps 52 and 53, the names and paths wrapping, the summaries and the lint, not the active row or the mark
 
 asset-manager on salal's ui: the tree, search, selection and the detail pane.
 
@@ -17,9 +17,9 @@ Launch `asset-manager`; the dev server is on its usual port.
 4. Click an asset row: the row shows selected and the right pane fills with its kicker, name, badge, preview and XML. The preview shows the asset, not an empty frame, with the collider outlined in cyan over it, or "no collider" in its corner.
 5. Pick a procedural asset: six variant previews under Randomize, every one drawn; click Randomize and the previews change.
 6. Pick Groundcover_Grass, whose XML is long: the top bar keeps its height with search and Reload inside it, and `/api/ui/lint` is `"count":0`.
-7. Type part of a name in search: the tree narrows to matching assets.
-8. Scroll the XML well and the tree: both scroll on their own, the XML sideways too, since its lines don't wrap.
-9. Click Reload: the summary and tree rebuild, the selection kept when it still exists.
+7. Type part of a name in search: the tree narrows to matching assets. Type `zzz`: the tree reads `No assets match` and `/api/ui/lint` is `"count":0`, on World and after clicking Sandbox. Click World and empty the search: the whole tree is back.
+8. Scroll the XML well and the tree: both scroll on their own, the XML sideways too with Shift held (`ev=keydown,shift` before the scroll, `ev=keyup,shift` after), since its lines don't wrap.
+9. Click Reload: the summary and tree rebuild, the selection kept when it still exists. Select TestPartsBox, change `heightRatio` in `assets/config/rendering/view.xml` to 0.7 and click Reload: the box's front is drawn twice as tall. Put it back and click Reload.
 10. Close asset-manager, delete `%LOCALAPPDATA%\kcjonson\world-sim\cache\ground\` (the game's ground bake cache, which asset-manager shares) and launch it again. Select Ground_Grass and pick Bake: the log says `no bake of Ground_Grass under its current key`, the status counts through generating and baking the variants, then the pane shows the mips, the zoom strip and the report; the log's `Ground bake Ground_Grass` line gives the time and the paths, render and filter split.
 11. Close and relaunch, open Ground_Grass's Bake again: it shows at once, and the log line says `from the cache`.
 12. Add a comment line to `assets/shared/scripts/ground_grass.lua`, click Reload: the log says there's no bake of Ground_Grass under its current key, and it bakes again; the cache folder now holds two `Ground_Grass-` files. Take the comment out and click Reload: Ground_Grass's Bake shows at once, from the first file. Keep the file's line endings when editing (a Windows checkout with `core.autocrlf` has CRLF): the key hashes the script's bytes, so an editor that rewrites them as LF makes a third key and a fresh bake.
@@ -67,30 +67,35 @@ Preconditions: asset-manager running with World selected and the search box empt
 49. Read VALIDATION: the proportion error is listed under `carcass`, and nothing else is listed.
 50. Put `carcass-front.svg` back and click Reload: `0 errors`.
 51. Click the `part` row reading `vise` (`am_part_2`): it is the one active row and the vise is marked.
-52. In the sandbox's `Workbench.xml`, delete the `carcass` part and its `<place part="carcass"/>`, then click Reload: the list starts at `worktop`, the `part` row reading `vise` is now `am_part_1` and is still the one active row, and the vise is still marked. The summary reads `0 errors, 3 warnings`, the carcass's three drawings now unused.
-53. Put `Workbench.xml` back and click Reload: `0 errors, 0 warnings`, the `part` row reading `vise` is `am_part_2` again, still the one active row, and the vise still marked.
+52. In the sandbox's `Workbench.xml`, delete the `carcass` part and its `<place part="carcass"/>`, then click Reload: the list starts at `worktop`, the `part` row reading `vise` is now `am_part_1` and is still the one active row, and the vise is still marked. The summary reads `0 errors, 3 warnings`, the carcass's three drawings now unused; their paths wrap inside the tree under LIBRARY, and `/api/ui/lint` is `"count":0`.
+53. Put `Workbench.xml` back, give the vise a 60-character name with no spaces (its `<part>` and its `<place>`) and click Reload: the name breaks onto more lines inside its column in PARTS and VALIDATION, and `/api/ui/lint` is `"count":0`. Put the file back and click Reload: `0 errors, 0 warnings`, the `part` row reading `vise` is `am_part_2` again, still the one active row, and the vise still marked.
 
 ## Figures
 
 Preconditions: asset-manager running with World selected, a fresh launch, and the search box empty.
 
-54. Search `Human` and click it: the badge reads FIGURE, and he stands in the middle of the view facing you, in a shirt, trousers, and shoes, hair in a bun.
+54. Search `Human` and click it: the badge reads FIGURE, the view picker reads `Front`, and he stands in the middle of the view facing you, seen level from head to feet, in a shirt, trousers, and shoes, hair in a bun.
 55. Read the right column: LOOK with outfit, hair, and beard, BODY with eight sliders, each its value beside it, and FIGURE with triangles, vertices, and `order loops  0`.
-56. Drag the turn slider from end to end: he turns clockwise through a full turn, the same size at every heading and never past the view's edge.
-57. Set turn back to 0, then drag every body slider to its left end: he is slight and short.
-58. Drag every body slider to its right end: he is broad and tall, and still inside the view.
-59. Click Base body: he is as he was in step 54.
-60. Open the outfit picker: Settler, Underclothes, Coat, Jacket, Guard, and Traveller. Pick each but Settler in turn: a chest band and shorts on bare skin, a long coat, a quilted jacket, plate and a helmet, and straps down his chest with the pack behind him.
-61. Pick Settler, then each hair style: the hair changes, and with the bun, the short parted hair, the bob, and the long hair no scalp shows above the hair.
-62. Pick beard `stubble`, then `full`: a shadow on the jaw, then a beard under his chin. Pick `none`.
-63. Pick each posture: content, tired (slumped), upset (hands on hips, scowling), hurt (doubled over), and joyful (arms up, all of both hands inside the view). Pick `none`.
-64. Pick clip `walk`: he walks on the spot. Untick Play: he stops mid-stride. Tick it: he goes on.
-65. Pick `workAtSurface`: he leans over a Workbench. Set turn to about 135: his hands are on its top. Set it back to 0.
-66. Pick `sit` and turn him through a full turn: he sits on a Wooden Chair that turns with him, its back before him when he faces away, with no line down his body.
-67. Pick `carry`, then `hold`: he has a crated chair against his chest, walking, then standing.
-68. Pick `sleep`: he lies on his back, and the posture picker is greyed.
-69. Pick `stand`, set turn to about 45, and tick True joints and Drawn joints: a cyan and a pink skeleton lie over him, a little apart at the hands and feet.
-70. Click `4 PX/M`, then each level up to `96 PX/M`: he goes from flat shapes to full detail at one size, and the triangle count rises.
-71. Pick outfit Jacket and click Reload: he is still in the Jacket at the same turn, with both skeletons on.
-72. Select LongCoat, then Human again: the coat is on a bare figure under a GARMENT badge, and Human comes back as step 71 left him.
-73. `/api/ui/lint`: `"count":0`. Make the window about 1280 by 750: the controls and the view still fit, and the count is still 0.
+56. Pick `In game`: he is seen from above, big-headed and short-legged, as a colonist in the game is. Pick `Front`: he is as he was in step 54.
+57. Drag the turn slider from end to end: he turns clockwise through a full turn, the same size at every heading and never past the view's edge.
+58. Set turn back to 0, then drag every body slider to its left end: he is slight and short.
+59. Drag every body slider to its right end: he is broad and tall, and still inside the view.
+60. Click Base body: he is as he was in step 54.
+61. Open the outfit picker: Settler, Underclothes, Coat, Jacket, Guard, and Traveller. Pick each but Settler in turn: a chest band and shorts on bare skin, a long coat, a quilted jacket, plate and a helmet, and straps at his shoulders with the pack behind him.
+62. Pick Settler, then each hair style: the hair changes, and with the bun, the short parted hair, the bob, and the long hair no scalp shows above the hair.
+63. Pick beard `stubble`, then `full`: a shadow on the jaw, then a beard under his chin. Pick `none`.
+64. Pick each posture: content, tired (slumped), upset (hands on hips, scowling), hurt (doubled over), and joyful (arms up, all of both hands inside the view). Pick `none`.
+65. Pick clip `walk`: he walks on the spot. Untick Play: he stops mid-stride. Tick it: he goes on.
+66. Pick `workAtSurface`, then `sit`, `carry`, and `hold`: he takes each pose alone, and `shown with` names the item and says it is drawn in the in-game view only. Pick `In game` for the next three steps.
+67. Pick `workAtSurface`: he leans over a Workbench. Set turn to about 135: his hands are on its top. Set it back to 0.
+68. Pick `sit` and turn him through a full turn: he sits on a Wooden Chair that turns with him, its back before him when he faces away, with no line down his body.
+69. Pick `carry`, then `hold`: he has a crated chair against his chest, walking, then standing.
+70. Pick `Front`, then `sleep`: he lies on his back, and the posture picker is greyed.
+71. Pick `stand`, set turn to about 45, and tick True joints and Drawn joints: a pink skeleton lies over him, on top of the cyan one. Pick `In game`: the two are a little apart at the hands and feet. Pick `Front`.
+72. Click `4 PX/M`, then each level up to `96 PX/M`: he goes from flat shapes to full detail at one size, and the triangle count rises.
+73. Pick outfit Jacket and click Reload: he is still in the Jacket at the same turn, with both skeletons on.
+74. Select LongCoat: under a GARMENT badge the coat is on a standing figure over underclothes, seen from the front with room round him, in the same view, whatever Human was left at. LOOK has hair and beard and no outfit, and FIGURE reads `fits  Human`.
+75. Turn him about 90, pick `In game`, then `Front`: he turns, is seen from above, and is seen from the front again.
+76. Select each other garment: each is worn over the underclothes at the turn and view step 75 left, and its small picture in the tree is from the front.
+77. Select Human again: he is as step 73 left him.
+78. `/api/ui/lint`: `"count":0`. Make the window about 1280 by 750: the controls and the view still fit, and the count is still 0.

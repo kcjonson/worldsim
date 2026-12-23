@@ -44,10 +44,13 @@ namespace ecs {
   <row id="materials" label="Materials"><match work="haul" root="storage" itemCategory="RawMaterial"/></row>
   <row id="bench" label="Bench"><match work="haul" root="craft" station="Bench"/></row>
   <row id="build_sites" label="Build sites"><match work="haul" root="build"/></row>
+  <row id="felled" label="Felled"><match work="haul" cut="chop"/></row>
+  <row id="benches" label="Benches"><match work="haul" item="Bench"/></row>
   <work id="haul" goal="haul" category="hauling" rung="opportunistic_work"><chain id="walk"/></work>
   <work id="craft" goal="craft" category="crafting" rung="committed_work"><chain id="walk"/></work>
   <chain id="walk"><go to="destination"/></chain>
 </colonyWork>)");
+			entries.write("orders/marks.xml", R"(<orders><mark id="chop" label="Chop" icon="axe" colour="mark-chop" on="harvestable"/></orders>)");
 			loaded = entries.load();
 			ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
 		}
@@ -67,11 +70,11 @@ namespace ecs {
 			return goal;
 		}
 
-		std::string rowOf(const char* work, const GoalTask& root) {
+		std::string rowOf(const char* work, const GoalTask& root, const char* item = "Stick") {
 			const auto& definitions = assets::AssetRegistry::Get();
 			const auto	row = goalWorkRow(
 				 {.world = world, .library = loaded.library, .definitions = definitions, .recipes = assets::RecipeRegistry::Get()},
-				 {.work = loaded.library.findWork(work), .goal = root, .root = root, .item = definitions.getDefNameId("Stick")}
+				 {.work = loaded.library.findWork(work), .goal = root, .root = root, .item = item != nullptr ? definitions.getDefNameId(item) : 0U}
 			 );
 			return loaded.library.workRows[row.index].id;
 		}
@@ -97,6 +100,24 @@ namespace ecs {
 		site.type = GoalType::Build;
 		site.owner = GoalOwner::ConstructionGoalSystem;
 		EXPECT_EQ(rowOf("haul", site), "build_sites");
+	}
+
+	// Stick is no harvestable, so only the mark says what kind of cut this is.
+	TEST_F(GoalWorkRowTest, AMarkedThingsCutIsOfTheMarksKind) {
+		GoalTask marked;
+		marked.type = GoalType::Marked;
+		marked.marked = MarkedThing{.kind = loaded.library.findMark("chop")};
+		marked.destinationDefNameId = assets::AssetRegistry::Get().getDefNameId("Stick");
+		EXPECT_EQ(rowOf("haul", marked, nullptr), "felled");
+	}
+
+	TEST_F(GoalWorkRowTest, APlacingsItemIsTheThingPlaced) {
+		GoalTask placing;
+		placing.type = GoalType::PlacePackaged;
+		placing.owner = GoalOwner::BuildGoalSystem;
+		placing.destinationEntity = world.createEntity();
+		world.addComponent<Appearance>(placing.destinationEntity, Appearance{"Bench"});
+		EXPECT_EQ(rowOf("haul", placing, nullptr), "benches");
 	}
 
 } // namespace ecs

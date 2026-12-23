@@ -99,7 +99,7 @@ namespace world_sim {
 		const worldgen::LandingSite* landing = nullptr; // the origin, its tile, and the raw drop, for the landing view
 
 		std::function<ecs::EntityID(world::WorldPoint, const std::string&)> spawnColonist;
-		// GameScene::dropResourcePiles: the one loose-ground drop path (merge, then stack-capped piles).
+		// PlacementSystem::dropPiles: the one loose-ground drop path (merge, then stack-capped piles).
 		std::function<void(const std::string& defName, world::WorldPoint at, uint32_t quantity)> dropLoose;
 		// GameScene::setWallLook: the wall view, as the GameplayBar's button sets it.
 		std::function<void(worldview::WallLook)> setWallLook;

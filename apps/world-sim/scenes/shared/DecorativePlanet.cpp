@@ -18,9 +18,8 @@ namespace world_sim {
 
 namespace {
 
-	// Orbit distance (planet radii) that keeps the whole disc inside the render
-	// rect with a margin (disc fills ~82% of the rect height at 45 deg FOV).
-	constexpr float kViewDistance = 3.1F;
+	// How much of the rect's shorter side the disc fills: all of it shows, with a margin.
+	constexpr float kDiscFill = 0.82F;
 	constexpr float kFadeSeconds = 0.6F;
 	// Prototype: planet opacity 0.95, scrim linear-gradient(bg_void 26%, transparent 68%).
 	constexpr float kDiscOpacity = 0.95F;
@@ -67,7 +66,6 @@ void DecorativePlanet::update(float dt) {
 		if (loadDone) {
 			if (cachedPlanet) {
 				globe.setWorld(cachedPlanet);
-				globe.setViewDistance(kViewDistance);
 				worldSet = true;
 			} else {
 				planetAbsent = true; // stop taking the lock every frame
@@ -89,6 +87,7 @@ void DecorativePlanet::render(const cedar::Rect& rect, const cedar::Viewport& wi
 	// scrim and all foreground UI batch after it and composite on top. Render
 	// even at fade 0 so the colorizer's async uploads keep pumping.
 	cedar::Primitives::flush();
+	globe.fitDisc(rect, kDiscFill);
 	globe.render(rect, window, fade * kDiscOpacity);
 
 	if (fade <= 0.0F) return;

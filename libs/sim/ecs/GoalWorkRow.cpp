@@ -29,10 +29,16 @@ namespace ecs {
 		uint32_t		 item = work.item;
 		const uint32_t	 source = goal.marked.has_value() ? goal.destinationDefNameId : work.source;
 		assets::WorkTask task{.work = work.work, .root = workRootOf(root)};
+		const auto definitionOf = [&](EntityID entity) -> std::optional<uint32_t> {
+			const auto* appearance = reading.world.isAlive(entity) ? reading.world.getComponent<Appearance>(entity) : nullptr;
+			return appearance != nullptr ? std::optional(reading.definitions.getDefNameId(appearance->defName)) : std::nullopt;
+		};
+		// A placing's goal brings no goods: its item is the packaged thing itself.
+		if (goal.type == GoalType::PlacePackaged) {
+			item = definitionOf(goal.destinationEntity).value_or(0U);
+		}
 		if (task.root == assets::WorkRoot::Craft && reading.world.isAlive(root.destinationEntity)) {
-			if (const auto* station = reading.world.getComponent<Appearance>(root.destinationEntity)) {
-				task.station = reading.definitions.getDefNameId(station->defName);
-			}
+			task.station = definitionOf(root.destinationEntity);
 			const auto*		   queue = reading.world.getComponent<WorkQueue>(root.destinationEntity);
 			const CraftingJob* job = queue != nullptr ? queue->getNextJob() : nullptr;
 			task.recipe = job != nullptr ? reading.recipes.getRecipe(job->recipeDefName) : nullptr;

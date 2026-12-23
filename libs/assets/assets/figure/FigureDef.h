@@ -177,6 +177,7 @@ namespace assets {
 		std::string toJoint;
 		BoneEnd		end = BoneEnd::Bend;
 		float		along = 0.0F; ///< a foot's end is this much further along the bone before it
+		float		eyeLevelOut = 0.0F; ///< degrees a foot turns out seen at eye level, where one pointing at the viewer is a disc
 		/// The radius round the joint this bone starts at, inside which a same-coloured neighbour hides the rim
 		/// between them (section 5.7).
 		BodyTerm seam;
@@ -190,6 +191,7 @@ namespace assets {
 		std::string					   mount; ///< the root joint or the spine's top
 		std::string					   across; ///< a body length's name: how far to the side the mount point is
 		float						   up = 0.0F;
+		std::optional<float>		   eyeLevelUp; ///< `up` seen at eye level; unset is the same
 		LimbBend					   bend = LimbBend::Back;
 		float						   lowerOutShare = 0.0F;
 		std::array<SkeletonBoneDef, 3> bones;
@@ -247,6 +249,7 @@ namespace assets {
 
 	enum class FigureChannel : uint8_t {
 		Lean,
+		Sway,
 		RootHeight,
 		RootForward,
 		RootPitch,
@@ -302,9 +305,11 @@ namespace assets {
 	};
 
 	/// A mood's stance (section 4.10): drives laid over whatever clip plays, each replacing the clip's own value on
-	/// its channel. The trunk, head, and shoulder drives hold over every clip; a limb's only while the figure stands.
+	/// its channel. The trunk, head, and shoulder drives hold over every clip but `walk`; a limb's only while the
+	/// figure stands.
 	struct PostureDef {
 		std::string			   name;
+		std::string			   walk; ///< the clip it walks by in place of `walk`, played whole; empty for `walk`
 		std::string			   expression; ///< the face that goes with it; empty for the clip's own or content
 		std::vector<ClipDrive> drives;
 	};
@@ -315,6 +320,8 @@ namespace assets {
 		std::optional<bool> asleep;
 		std::optional<bool> episode;
 		std::string			band;	 ///< a mood band's name; empty for any
+		std::string			feeling; ///< a thought that felt this landed no more than withinGameMinutes ago; empty for any
+		float				withinGameMinutes = 0.0F;
 		std::string			posture; ///< empty for none: the clip alone
 	};
 
@@ -345,6 +352,9 @@ namespace assets {
 		float					   lift = 0.0F;
 		float					   tip = 0.0F;
 		float					   fringe = 0.0F;
+		/// Where a hair edge across the forehead goes seen at eye level: clear of the brows, and not over the crown.
+		/// Unset leaves it where the style has it.
+		std::optional<float>	   eyeLevelFringe;
 		cedar::Color			   whiteColor;
 		cedar::Color			   irisColor;
 		cedar::Color			   blushColor;
@@ -379,6 +389,7 @@ namespace assets {
 		float	  elevation = 0.0F;
 		float	  reach = 1.0F;
 		glm::vec3 radii{0.0F}; ///< across, front, up, before the body's head scale
+		glm::vec3 eyeLevelRadii{0.0F}; ///< seen at eye level, where one behind the head shows past it at the sides alone
 		float	  lod = 0.0F;
 		bool	  blend = false; ///< it runs into the hair on the skull: no rim where it lies over the head
 	};
@@ -431,11 +442,12 @@ namespace assets {
 		float					 halfWidth = 0.0F;
 		float					 top = 0.0F;
 		float					 dip = 0.0F;   ///< how far the upper edge drops at the middle, under the mouth
+		float					 eyeLevelDip = 0.0F; ///< so much more seen at eye level, where an edge at one elevation is a straight line
 		float					 drop = 0.0F;
 		float					 taper = 0.0F; ///< how much narrower it is at the chin, as a share
 		float					 hairShare = 1.0F;
 		float					 lod = 0.0F;
-		std::vector<HairMassDef> masses; ///< hung under the chin, drawn behind the head
+		std::vector<HairMassDef> masses; ///< hung under the chin, drawn behind the head, and not at eye level
 	};
 
 	/// <beards>: how often a rolled body has one, and the two a body can have.
@@ -575,6 +587,7 @@ namespace assets {
 
 	struct GarmentDef {
 		std::string					 fits; ///< the figure def it is cut for
+		bool						 armor = false; ///< taken off to sleep
 		std::vector<GarmentColorDef> colors; ///< `main` first
 		std::vector<GarmentPieceDef> pieces;
 		std::vector<GarmentHangDef>	 hangs;
@@ -583,8 +596,11 @@ namespace assets {
 		std::vector<GarmentShellDef> shells;
 		std::optional<GarmentCoverDef> cover;
 
-		/// Whether it stays on a figure that lies down: a pack is put by, since its wearer would lie on it.
-		[[nodiscard]] bool wornResting() const { return packs.empty(); }
+		/// Whether it stays on a figure playing `clip`: a pack is put by to lie down and to sit, since its wearer would
+		/// be on it, and armor to lie down.
+		[[nodiscard]] bool wornDuring(const ClipDef& clip) const {
+			return !(armor && clip.lying) && (packs.empty() || !(clip.lying || clip.seated));
+		}
 
 		[[nodiscard]] std::optional<size_t> colorIndex(std::string_view name) const {
 			for (size_t index = 0; index < colors.size(); ++index) {
@@ -605,6 +621,7 @@ namespace assets {
 	struct OutfitDef {
 		std::string				   name;
 		std::vector<OutfitWearDef> wears;
+		bool					   under = false; ///< what a garment shown by itself goes over; one outfit's at most
 	};
 
 	/// One of the outfits a figure may start in, and how often against the others.

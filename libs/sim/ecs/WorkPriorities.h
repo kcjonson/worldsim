@@ -65,8 +65,9 @@ namespace ecs {
 	branchIsMixed(const World& world, std::span<const assets::WorkRow> rows, EntityID column, assets::EntryHandle<assets::WorkRow> row);
 
 	/// What the Everyone column shows: the setting every colonist has in `row` and in all the rows under it, or none where
-	/// two of them differ, which is its mixed marker. With no colonists it is Everyone's own. It can differ from
-	/// workPriorityOf(kEveryone): three colonists each switched off show off here, and a newcomer still starts on.
+	/// two of them differ, which is its mixed marker. With no colonists it is Everyone's own. A write to a colonist's column
+	/// leaves Everyone's as it is, so after each is switched off this is off and workPriorityOf(kEveryone), a newcomer's
+	/// start, is not: the table the player edits keeps the two in step.
 	[[nodiscard]] std::optional<WorkPrioritySetting>
 	sharedWorkPriority(const World& world, std::span<const assets::WorkRow> rows, assets::EntryHandle<assets::WorkRow> row);
 
@@ -93,5 +94,8 @@ namespace ecs {
 
 	/// Make column `to` the same as column `from`, forgetting what `to` had.
 	void copyWorkPriorities(World& world, EntityID from, EntityID to);
+
+	/// Forget every column, Everyone's too: the rows they name are of a config being replaced.
+	void forgetWorkPriorities(World& world);
 
 } // namespace ecs

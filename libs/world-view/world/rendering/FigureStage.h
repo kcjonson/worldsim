@@ -1,10 +1,11 @@
 #pragma once
 
-// A figure def staged for looking at outside the game: the asset manager's figure preview (skeleton-figures.md,
-// section 8, stage 8). What there is to pick is read from the def, so a clip, posture, outfit, or hair style a mod adds
-// is there to pick with nothing changed here. A set of picks becomes the key the game would build that figure's mesh
-// for (FigureKey.h), with the item its clip needs: a seated clip's seat, a pinned clip's surface, a holding clip's
-// crate, each the first such thing the loaded data holds, placed about him as the game places it.
+// A figure def, or a garment def on the figure it fits, staged for looking at outside the game: the asset manager's
+// figure preview (skeleton-figures.md, section 8, stage 8). What there is to pick is read from the def, so a clip,
+// posture, outfit, or hair style a mod adds is there to pick with nothing changed here. A set of picks becomes the key
+// the game would build that figure's mesh for (FigureKey.h), with the item its clip needs: a seated clip's seat, a
+// pinned clip's surface, a holding clip's crate, each the first such thing the loaded data holds, placed about him as
+// the game places it.
 
 #include "world/rendering/FigureKey.h"
 
@@ -29,6 +30,10 @@
 
 namespace worldview {
 
+	/// The def of the figure `defName` is shown on: itself for a figure def, and the one it fits for a garment def. Null
+	/// for any other, and for a garment whose figure is not loaded.
+	[[nodiscard]] const assets::AssetDefinition* shownFigure(const std::string& defName);
+
 	/// One entry of a picker: what a pick of it holds, and what it is called.
 	struct FigureOption {
 		std::string value;
@@ -50,12 +55,13 @@ namespace worldview {
 		std::string outfit;
 		ecs::Body	body{};
 		float		turnRadians = 0.0F;
+		assets::Viewpoint	   viewpoint = assets::Viewpoint::Front;
 		std::optional<uint8_t> level; ///< unset: the finest
 		bool		operator==(const FigurePicks&) const = default;
 	};
 
-	/// The def's base body standing in its first outfit, facing the viewer. A base skin or hair colour that is not in the
-	/// def's palette is the palette's nearest.
+	/// The def's base body standing in its first outfit, facing the viewer and seen from the front. A base skin or hair
+	/// colour that is not in the def's palette is the palette's nearest.
 	[[nodiscard]] FigurePicks openingPicks(const assets::FigureDef& figure);
 
 	/// `picks` as `figure` can show them: a name it does not have, a level past its last, or a number outside its range
@@ -72,6 +78,10 @@ namespace worldview {
 
 	/// The body at the most of every range the def rolls from, which no person of it outgrows.
 	[[nodiscard]] ecs::Body largestBody(const assets::FigureDef& figure);
+
+	/// How the figure `defName` is shown on looks at `picks`, settled for it: the picked body, in the picked outfit for a
+	/// figure def, and in the garment and what it is shown over for a garment def.
+	[[nodiscard]] assets::FigureLook shownLook(const std::string& defName, const FigurePicks& picks);
 
 	/// What a clip needs by the figure.
 	struct StageItem {
@@ -91,6 +101,9 @@ namespace worldview {
 		std::optional<StageItem> item;
 		glm::vec2				 itemFromFigure{0.0F}; ///< a seat's or a surface's pivot from the figure's origin
 		uint32_t				 itemTurnQuanta = 0;
+
+		/// Items are drawn by the game's view only: seen from the front he holds the pose the item gives him without it.
+		[[nodiscard]] bool drawsItem() const { return item.has_value() && key.viewpoint == assets::Viewpoint::Game; }
 	};
 
 	/// The staging of `picks`, settled for `figure`, at `phase` of the clip.
@@ -101,7 +114,7 @@ namespace worldview {
 		/// The figure and its item in painting order, in view metres from the middle of the stage: the point that stays
 		/// where it is as he turns.
 		std::vector<cedar::TessellatedMesh> pieces;
-		glm::vec2							figureOrigin{0.0F}; ///< his origin from there
+		glm::vec2							figureOrigin{0.0F}; ///< his origin from there, on the screen
 		glm::vec2							low{0.0F}; ///< the box of the pieces
 		glm::vec2							high{0.0F};
 		assets::FigurePose					pose;
@@ -149,14 +162,17 @@ namespace worldview {
 	/// Turns enough for a StageBox that holds a figure at any turn.
 	inline constexpr int kEveryTurn = 8;
 
-	/// The box that holds `clip` in `posture` (empty for none) played by the largest body of `def`, from the middle of
-	/// the stage, at `turns` turns round from facing the viewer: one scale for every body. Measured in the first outfit and
-	/// the base body's hair, with a margin for the others.
+	/// The box that holds `clip` in `posture` (empty for none) played by the largest body of `def`, seen from `viewpoint`,
+	/// from the middle of the stage, at `turns` turns round from facing the viewer: one scale for every body. Measured in
+	/// the first outfit and the base body's hair, with a margin for the others.
 	struct StageBox {
 		glm::vec2 low{0.0F};
 		glm::vec2 high{0.0F};
 	};
-	[[nodiscard]] StageBox stageBox(const assets::AssetDefinition& def, const std::string& clip, const std::string& posture, int turns = kEveryTurn);
+	[[nodiscard]] StageBox stageBox(
+		const assets::AssetDefinition& def, const std::string& clip, const std::string& posture, assets::Viewpoint viewpoint,
+		int turns = kEveryTurn
+	);
 
 	/// The skeleton's lines: pairs of joints of a FigurePose, the limbs' mount points joined to the spine.
 	[[nodiscard]] std::vector<std::pair<size_t, size_t>> skeletonLines(const assets::SkeletonDef& skeleton);

@@ -13,6 +13,7 @@
 #include <initializer_list>
 #include <optional>
 #include <set>
+#include <span>
 #include <string_view>
 
 namespace assets {
@@ -288,13 +289,21 @@ namespace assets {
 
 			for (const pugi::xml_node limbNode : root.children("limb")) {
 				SkeletonLimbDef limb;
-				checkAttributes(limbNode, {"name", "joint", "sides", "mount", "across", "up", "bend", "lowerOutShare"}, problems);
+				checkAttributes(
+					limbNode, {"name", "joint", "sides", "mount", "across", "up", "eyeLevelUp", "bend", "lowerOutShare"}, problems
+				);
 				checkChildren(limbNode, {"bone"}, problems);
 				limb.name = text(limbNode, "name", problems);
 				limb.joint = text(limbNode, "joint", problems);
 				limb.mount = text(limbNode, "mount", problems);
 				limb.across = bodyLength(limbNode, "across", problems);
 				limb.up = number(limbNode, "up", 0.0F, problems);
+				if (limbNode.attribute("eyeLevelUp")) {
+					limb.eyeLevelUp = number(limbNode, "eyeLevelUp", std::nullopt, problems);
+					if (limb.mount != skeleton.spineTopJoint) {
+						problems.add(describe(limbNode) + ": 'eyeLevelUp' is for a limb on the spine's top joint");
+					}
+				}
 				limb.lowerOutShare = number(limbNode, "lowerOutShare", 0.0F, problems);
 				if (limb.mount != skeleton.rootJoint && limb.mount != skeleton.spineTopJoint) {
 					problems.add(describe(limbNode) + " mounts on the root joint or the spine's top joint");
@@ -315,17 +324,21 @@ namespace assets {
 						break;
 					}
 					SkeletonBoneDef& bone = limb.bones[count++];
-					checkAttributes(boneNode, {"name", "length", "to", "end", "along", "seam", "seamLod"}, problems);
+					checkAttributes(boneNode, {"name", "length", "to", "end", "along", "eyeLevelOut", "seam", "seamLod"}, problems);
 					bone.seamLod = lodTag(boneNode, "seamLod", problems);
 					bone.name = text(boneNode, "name", problems);
 					bone.length = bodyLength(boneNode, "length", problems);
 					bone.toJoint = text(boneNode, "to", problems);
 					bone.along = number(boneNode, "along", 0.0F, problems);
+					bone.eyeLevelOut = number(boneNode, "eyeLevelOut", 0.0F, problems);
 					bone.seam = bodyTerm(boneNode, "seam", problems);
 					const std::string_view end = boneNode.attribute("end").value();
 					const bool			   last = count == limb.bones.size();
 					if (last ? (end != "foot" && end != "straight") : !end.empty()) {
 						problems.add(describe(boneNode) + ": a limb's third bone has 'end' foot or straight, and its first two none");
+					}
+					if (boneNode.attribute("eyeLevelOut") && end != "foot") {
+						problems.add(describe(boneNode) + ": 'eyeLevelOut' is for a bone whose 'end' is foot");
 					}
 					bone.end = end == "foot" ? BoneEnd::Foot : end == "straight" ? BoneEnd::Straight : BoneEnd::Bend;
 				}
@@ -676,8 +689,9 @@ namespace assets {
 			FigureChannel	 channel;
 		};
 
-		constexpr std::array<ChannelName, 9> kBodyChannels = {{
+		constexpr std::array<ChannelName, 10> kBodyChannels = {{
 			{"lean", FigureChannel::Lean},
+			{"sway", FigureChannel::Sway},
 			{"rootHeight", FigureChannel::RootHeight},
 			{"rootForward", FigureChannel::RootForward},
 			{"rootPitch", FigureChannel::RootPitch},
@@ -790,7 +804,11 @@ namespace assets {
 				clip.hands = hands == "pinned" ? ClipHands::Pinned : hands == "holding" ? ClipHands::Holding : ClipHands::Free;
 				clip.expression = node.attribute("expression").as_string();
 				for (const pugi::xml_node driveNode : node.children("drive")) {
-					clip.drives.push_back(readDrive(driveNode, skeleton, where, problems));
+					const ClipDrive drive = readDrive(driveNode, skeleton, where, problems);
+					if (drive.channel == FigureChannel::Sway && clip.hands == ClipHands::Pinned) {
+						problems.add(where + ": a clip with its hands pinned has no sway, which would take them off the worktop");
+					}
+					clip.drives.push_back(drive);
 				}
 				if (std::ranges::any_of(clips, [&](const ClipDef& other) { return other.name == clip.name; })) {
 					problems.add(where + " is named twice");
@@ -803,18 +821,26 @@ namespace assets {
 			return clips;
 		}
 
-		std::vector<PostureDef> readPostures(pugi::xml_node root, const SkeletonDef& skeleton, Problems& problems) {
+		std::vector<PostureDef>
+		readPostures(pugi::xml_node root, const SkeletonDef& skeleton, std::span<const ClipDef> clips, Problems& problems) {
 			std::vector<PostureDef> postures;
 			for (const pugi::xml_node node : root.children("posture")) {
 				PostureDef posture;
-				checkAttributes(node, {"name", "expression"}, problems);
+				checkAttributes(node, {"name", "expression", "walk"}, problems);
 				checkChildren(node, {"drive"}, problems);
 				posture.name = text(node, "name", problems);
+				posture.walk = node.attribute("walk").as_string();
 				posture.expression = node.attribute("expression").as_string();
 				const std::string where = describe(node);
 				// A <when> row says none for no posture, and a forced posture is given back by the word mood.
 				if (posture.name == "none" || posture.name == "mood") {
 					problems.add(where + ": none and mood are not names a posture can have (none is a <when> row's no posture, mood gives a forced one back)");
+				}
+				const bool walks = std::ranges::any_of(clips, [&](const ClipDef& clip) {
+					return clip.name == posture.walk && clip.stride > 0.0F && clip.hands == ClipHands::Free && !clip.lying && !clip.seated;
+				});
+				if (node.attribute("walk") && !walks) {
+					problems.add(where + ": 'walk' is a clip with a stride, on its feet and its hands free (" + posture.walk + ")");
 				}
 				for (const pugi::xml_node driveNode : node.children("drive")) {
 					// A posture is held: a wave has nothing to run on, and alternate is a wave's half cycle between the sides.
@@ -837,6 +863,9 @@ namespace assets {
 					if (drive.channel == FigureChannel::RootHeight || drive.channel == FigureChannel::RootForward || drive.channel == FigureChannel::RootPitch) {
 						problems.add(where + ": a posture leaves the root to the clip it is laid over");
 					}
+					if (drive.channel == FigureChannel::Sway) {
+						problems.add(where + ": a posture has no sway, which would take the hands off a worktop; its walk may have");
+					}
 					posture.drives.push_back(drive);
 				}
 				if (std::ranges::any_of(postures, [&](const PostureDef& other) { return other.name == posture.name; })) {
@@ -851,7 +880,11 @@ namespace assets {
 
 		FaceDef readFace(pugi::xml_node root, Problems& problems) {
 			FaceDef face;
-			checkAttributes(root, {"featureScale", "lift", "tip", "fringe", "whiteColor", "irisColor", "blushColor", "mouthColor"}, problems);
+			checkAttributes(
+				root,
+				{"featureScale", "lift", "tip", "fringe", "eyeLevelFringe", "whiteColor", "irisColor", "blushColor", "mouthColor"},
+				problems
+			);
 			checkChildren(root, {"feature", "expression"}, problems);
 			for (const pugi::xml_node node : root.children("feature")) {
 				checkAttributes(node, {"name", "lod"}, problems);
@@ -866,6 +899,9 @@ namespace assets {
 			face.lift = number(root, "lift", std::nullopt, problems);
 			face.tip = number(root, "tip", std::nullopt, problems);
 			face.fringe = number(root, "fringe", std::nullopt, problems);
+			if (root.attribute("eyeLevelFringe")) {
+				face.eyeLevelFringe = number(root, "eyeLevelFringe", std::nullopt, problems);
+			}
 			face.whiteColor = color(root, "whiteColor", problems);
 			face.irisColor = color(root, "irisColor", problems);
 			face.blushColor = color(root, "blushColor", problems);
@@ -909,10 +945,13 @@ namespace assets {
 			HairDef hair;
 			checkChildren(root, {"edge", "style", "beards"}, problems);
 			const auto readMass = [&](pugi::xml_node massNode, pugi::xml_node owner) {
-				checkAttributes(massNode, {"bearing", "elevation", "reach", "radii", "lod", "blend"}, problems);
+				checkAttributes(massNode, {"bearing", "elevation", "reach", "radii", "eyeLevelRadii", "lod", "blend"}, problems);
 				const std::vector<float> radii = numbers(massNode, "radii", 3, problems);
+				const std::vector<float> eyeLevelRadii =
+					massNode.attribute("eyeLevelRadii") ? numbers(massNode, "eyeLevelRadii", 3, problems) : radii;
 				const float				 reach = number(massNode, "reach", 1.0F, problems);
-				if (!(radii[0] > 0.0F && radii[1] > 0.0F && radii[2] > 0.0F)) {
+				const auto				 aboveZero = [](float radius) { return radius > 0.0F; };
+				if (!std::ranges::all_of(radii, aboveZero) || !std::ranges::all_of(eyeLevelRadii, aboveZero)) {
 					problems.add(describe(owner) + ": a <mass>'s three radii are above 0");
 				}
 				if (!(reach > 0.0F)) {
@@ -923,6 +962,7 @@ namespace assets {
 					.elevation = number(massNode, "elevation", std::nullopt, problems),
 					.reach = reach,
 					.radii = {radii[0], radii[1], radii[2]},
+					.eyeLevelRadii = {eyeLevelRadii[0], eyeLevelRadii[1], eyeLevelRadii[2]},
 					.lod = lodTag(massNode, "lod", problems),
 					.blend = flag(massNode, "blend", problems),
 				};
@@ -1058,11 +1098,12 @@ namespace assets {
 					problems.add(std::string("<beards> has a <") + element + ">");
 					return;
 				}
-				checkAttributes(node, {"halfWidth", "top", "dip", "drop", "taper", "hairShare", "lod"}, problems);
+				checkAttributes(node, {"halfWidth", "top", "dip", "eyeLevelDip", "drop", "taper", "hairShare", "lod"}, problems);
 				checkChildren(node, {"mass"}, problems);
 				beard.halfWidth = number(node, "halfWidth", std::nullopt, problems);
 				beard.top = number(node, "top", std::nullopt, problems);
 				beard.dip = number(node, "dip", 0.0F, problems);
+				beard.eyeLevelDip = number(node, "eyeLevelDip", 0.0F, problems);
 				beard.drop = number(node, "drop", std::nullopt, problems);
 				beard.taper = number(node, "taper", 0.0F, problems);
 				beard.hairShare = number(node, "hairShare", 1.0F, problems);
@@ -1074,9 +1115,12 @@ namespace assets {
 					problems.add(describe(node) + ": 'taper' is from 0 to under 1 and 'hairShare' from 0 to 1");
 				}
 				for (const pugi::xml_node massNode : node.children("mass")) {
-					// A beard's mass is drawn behind the head at every turn, where a blended rim means nothing.
-					if (massNode.attribute("blend")) {
-						problems.add(describe(node) + ": a beard's <mass> takes no 'blend'");
+					// A beard's mass is drawn behind the head at every turn, where a blended rim means nothing, and not at all
+					// at eye level.
+					for (const char* unread : {"blend", "eyeLevelRadii"}) {
+						if (massNode.attribute(unread)) {
+							problems.add(describe(node) + ": a beard's <mass> takes no '" + unread + "'");
+						}
 					}
 					beard.masses.push_back(readMass(massNode, node));
 				}
@@ -1389,7 +1433,7 @@ namespace assets {
 			return nullptr;
 		}
 		figure->clips = readClips(readFile(2), figure->skeleton, problems);
-		figure->postures = readPostures(readFile(2), figure->skeleton, problems);
+		figure->postures = readPostures(readFile(2), figure->skeleton, figure->clips, problems);
 		figure->face = readFace(readFile(3), problems);
 		figure->hair = readHair(readFile(4), problems);
 		problems.file.clear();
@@ -1401,9 +1445,13 @@ namespace assets {
 		problems.field = "outfit";
 		for (const pugi::xml_node outfitNode : defNode.children("outfit")) {
 			OutfitDef outfit;
-			checkAttributes(outfitNode, {"name"}, problems);
+			checkAttributes(outfitNode, {"name", "under"}, problems);
 			checkChildren(outfitNode, {"wear"}, problems);
 			outfit.name = text(outfitNode, "name", problems);
+			outfit.under = flag(outfitNode, "under", problems);
+			if (outfit.under && std::ranges::any_of(figure->outfits, &OutfitDef::under)) {
+				problems.add(describe(outfitNode) + ": one outfit has 'under' at most");
+			}
 			for (const pugi::xml_node wearNode : outfitNode.children("wear")) {
 				checkAttributes(wearNode, {"garment"}, problems);
 				checkChildren(wearNode, {"color"}, problems);
@@ -1427,13 +1475,21 @@ namespace assets {
 			checkAttributes(table, {}, problems);
 			checkChildren(table, {"when"}, problems);
 			for (const pugi::xml_node node : table.children("when")) {
-				checkAttributes(node, {"asleep", "episode", "band", "posture"}, problems);
+				checkAttributes(node, {"asleep", "episode", "band", "feeling", "withinGameMinutes", "posture"}, problems);
 				std::string row = "<when";
 				for (const pugi::xml_attribute attribute : node.attributes()) {
 					row += std::string(" ") + attribute.name() + "=\"" + attribute.value() + "\"";
 				}
 				row += ">";
-				PostureRuleDef rule{.band = node.attribute("band").as_string(), .posture = node.attribute("posture").as_string()};
+				PostureRuleDef rule{
+					.band = node.attribute("band").as_string(),
+					.feeling = node.attribute("feeling").as_string(),
+					.withinGameMinutes = number(node, "withinGameMinutes", 0.0F, problems),
+					.posture = node.attribute("posture").as_string(),
+				};
+				if (rule.feeling.empty() ? static_cast<bool>(node.attribute("withinGameMinutes")) : !(rule.withinGameMinutes > 0.0F)) {
+					problems.add(row + " has a 'feeling' and a 'withinGameMinutes' above 0, or neither");
+				}
 				if (node.attribute("asleep")) {
 					rule.asleep = flag(node, "asleep", problems);
 				}
@@ -1451,7 +1507,8 @@ namespace assets {
 				// row again, or any row after one with no condition.
 				const bool reached = std::ranges::none_of(figure->postureRules, [&](const PostureRuleDef& before) {
 					return (!before.asleep.has_value() || before.asleep == rule.asleep) && (!before.episode.has_value() || before.episode == rule.episode) &&
-						   (before.band.empty() || before.band == rule.band);
+						   (before.band.empty() || before.band == rule.band) &&
+						   (before.feeling.empty() || (before.feeling == rule.feeling && before.withinGameMinutes >= rule.withinGameMinutes));
 				});
 				if (!reached) {
 					problems.add(row + " is never reached: a <when> before it matches whenever it would");
@@ -1518,9 +1575,10 @@ namespace assets {
 			return nullptr;
 		}
 		auto garment = std::make_shared<GarmentDef>();
-		checkAttributes(garmentNode, {"fits"}, problems);
+		checkAttributes(garmentNode, {"fits", "armor"}, problems);
 		checkChildren(garmentNode, {"color", "piece", "hang", "cap", "pack", "shell", "cover"}, problems);
 		garment->fits = text(garmentNode, "fits", problems);
+		garment->armor = flag(garmentNode, "armor", problems);
 		garment->colors = readColors(garmentNode, problems);
 		if (garment->colors.empty() || garment->colors.front().name != "main") {
 			problems.add("<garment> has colours, the first named main");

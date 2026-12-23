@@ -36,6 +36,12 @@ namespace ecs {
 
 	} // namespace
 
+	std::optional<MarkedPlaceGroup> MarkedPlaceGroup::of(const GoalTask& goal) {
+		const auto* place = goal.marked.has_value() ? std::get_if<PlaceKey>(&goal.marked->key) : nullptr;
+		return place != nullptr ? std::optional(MarkedPlaceGroup{.defNameId = place->defNameId, .regions = goal.parentGoalId.has_value()})
+								: std::nullopt;
+	}
+
 	uint32_t craftStationNeed(World& world, EntityID station, uint32_t itemDefNameId) {
 		const auto*		   queue = world.getComponent<WorkQueue>(station);
 		const CraftingJob* job = queue != nullptr ? queue->getNextJob() : nullptr;
@@ -555,9 +561,13 @@ namespace ecs {
 
 		if (goal.marked.has_value()) {
 			if (const auto* place = std::get_if<PlaceKey>(&goal.marked->key)) {
-				MarkedPlaces& places = markedPlaces[goal.marked->kind.index];
-				places.points.insert(goal.id, placeKeyCentre(*place));
-				++places.definitions[place->defNameId];
+				std::vector<MarkedPlaces>& places = markedPlaces[goal.marked->kind.index];
+				const MarkedPlaceGroup	   group = *MarkedPlaceGroup::of(goal);
+				auto					   held = std::ranges::find(places, group, &MarkedPlaces::group);
+				if (held == places.end()) {
+					held = places.insert(held, {.group = group});
+				}
+				held->points.insert(goal.id, placeKeyCentre(*place));
 			} else {
 				markedCreatures.insert(goal.id);
 			}
@@ -604,10 +614,12 @@ namespace ecs {
 		if (goal.marked.has_value()) {
 			if (const auto* place = std::get_if<PlaceKey>(&goal.marked->key)) {
 				if (const auto places = markedPlaces.find(goal.marked->kind.index); places != markedPlaces.end()) {
-					places->second.points.erase(goal.id, placeKeyCentre(*place));
-					if (const auto definition = places->second.definitions.find(place->defNameId);
-						definition != places->second.definitions.end() && --definition->second == 0) {
-						places->second.definitions.erase(definition);
+					const auto held = std::ranges::find(places->second, *MarkedPlaceGroup::of(goal), &MarkedPlaces::group);
+					if (held != places->second.end()) {
+						held->points.erase(goal.id, placeKeyCentre(*place));
+						if (held->points.empty()) {
+							places->second.erase(held);
+						}
 					}
 				}
 			} else {

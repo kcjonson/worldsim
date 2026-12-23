@@ -65,7 +65,7 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 23. Pick Build, then Foundation (Freeform opens, the tool picked in step 7), then Rectangle in the strip's picker, and move to (46.37, 8.21): `snap.kind` is `None` and `snap.point` is (46.37, 8.21), where the pointer is. Click, then move to (50.81, 12.43): `snap.kind` is `None` (Round lengths is off) and `rectangle.sizeLabel` reads about 4.44 m x 4.22 m (the click lands on a pixel, 0.04 m at this zoom, so the digits after the first decimal can differ; the label prints to the millimetre). Press Esc.
 24. Pick Freeform and click (40, 12), then move to (46.37, 12.31): `snap.lengthSnap` is `None` and `snap.segmentLengthMeters` is not a multiple of 0.1.
 25. Move to (41.5, 10), on the line from the point parallel to the triangle's slanting edge: `snap.guides[0].source` is `NearbyStructure` and its `relation` is `Parallel`; a guide line shows. Press Esc twice: `tool` is `none`.
-26. Open the top bar's Menu, then pick Settings: the Drawing Settings section shows.
+26. Open the top bar's Menu, then pick Settings: the Settings screen replaces the game view again, with the Drawing Settings section on it.
 27. Switch Align to existing buildings off, and Guides from the world axes, Crossings, Common lengths, Guide distances and Angle readout on: each reads as set. Leave Round lengths off (step 29's exact 6.500 needs it).
 28. Pick Back, then Main Menu, then Quick Start: a new game shows, and `settings.guidesFromWorldAxes` is true and `settings.roundLengths` is still false.
 29. Centre the camera again, then pick Build, Foundation (Freeform opens, step 24's pick). Click (36, 8), then move to (36.1, 14.5): `snap.guides[0].source` is `WorldAxes` and its `distanceFromNodeMeters` is 6.500, and a number reading `6.50 m` sits on the guide.
@@ -169,7 +169,7 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 125. Move to (-32.974, -15.896), inside ROOM 0.35 m from its north inset corner: `snap.kind` is "Vertex" at the inset corner (-32.845, -15.575), `lengthSnap` is "None", and `segmentLengthMeters` reads 4.396 or 4.397, not 4.451. Click, then press Enter.
 126. Click (-35.95, -22.5) and (-38.18, -18.6), which lands on (-38.082, -18.598), then move to (-32.9, -15.5): `snap.kind` is "WallEndpoint" at the inset corner (-32.845, -15.575), the end of step 125's wall, and `verdict.valid` is true. Click, then press Enter: `?what=construction` lists four walls on ROOM, meeting at its four inset corners.
 127. In a fresh game, do steps 121 and 122, add `/api/dev/foundation?pts=-36,-13;-32.491,-11.079;-33.932,-8.448;-37.441,-10.369&material=Wood`, pick Wall at zoom 20 (centre the camera on each point before moving to it), and click (-35.884, -22.406) and (-30.734, -19.433), 10 cm short of the next inset corner, which lands on (-30.774, -19.456). Move to (-32.798, -15.663), 10 cm short of the north inset corner: the snap point is that corner, (-32.845, -15.575), with `lengthSnap` "None" (a rounded 4.3 m would stop 0.097 m short, where a wall along the next edge would overlap it). Click (-37.995, -18.548), then the first point: four walls commit.
-128. In a fresh game, do steps 121 and 122, pick Wall at zoom 20, click (-38.082, -18.598), (-35.884, -22.406), and (-30.647, -19.383), press Enter, then click (-38.082, -18.598) and (-32.845, -15.575). Move anywhere within 14 cm of (-30.647, -19.383) along the line from (-32.845, -15.575), up to 3 cm either side of it: wherever `snap.point` is on ROOM, `verdict.valid` is true, and within about 10 cm of that corner `snap.kind` is "WallEndpoint" at the corner itself. Do the same at zoom 12.
+128. In a fresh game, do steps 121 and 122, pick Wall at zoom 20, click (-38.082, -18.598), (-35.884, -22.406), and (-30.647, -19.383), press Enter, then click (-38.082, -18.598) and (-32.845, -15.575). Move anywhere within 14 cm of (-30.647, -19.383) along the line from (-32.845, -15.575), up to 3 cm either side of it: `snap.kind` is "WallEndpoint" at the corner itself and `verdict.valid` is true. Do the same at zoom 12.
 129. In a fresh game, do step 121, pick Wall at zoom 12, and click ROOM's inset corners (-35.884, -22.406), (-30.647, -19.383), (-32.845, -15.575), and (-38.082, -18.598), then the first again: a toast reads "Wall placed" with "4 segments (Wood)", and `?what=construction` lists four walls on ROOM.
 130. Click (-33.684, -21.136) on the south-east wall and (-35.882, -17.328) on the north-west wall, then press Enter: `verdict.valid` is true at each, a toast reads "Wall placed" with "5 segments (Wood)", and `?what=construction` lists seven walls on ROOM: the partition, the two short walls, and each long wall split in two where the partition meets it.
 131. Click (-34.6, -20.0), between the corner and the partition, and move to (-33.0, -18.9), across the partition: `verdict.valid` is false, and "walls can't cross" shows beside the pointer and in the strip. Press Esc.
@@ -340,9 +340,12 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 296. Press Esc until `tool` is `none`: `?what=construction` lists four new walls, each `Blueprint`, on the foundation, one along each of its edges, the last ending where the first starts.
 297. Open the Menu, then Settings, pick Freeform with helpers, then Back and Resume.
 298. Pick Build, then Foundation, then Rectangle in the strip's picker: `settings.foundationTool` is `Rectangle`. Press Esc until `tool` is `none`.
-299. In a fresh game, make a foundation and a corner of two walls on it: `/api/dev/foundation?pts=38,3;44,3;44,9;38,9&material=Wood&built=1`, note its id, CORNER_ID, then `/api/dev/walls?pts=39,6;42,6;42,8&material=Wood&thickness=Standard&host=<CORNER_ID>&built=1&close=0`. Pick Wall at zoom 12, click (41.75, 6), 0.25 m from the corner, and move to (42.811, 4.939), 45 degrees off the wall on the side away from the other: `verdict.valid` is false with the reason "too close to another join". Press Esc once.
+299. In a fresh game, open the Menu, then Settings, pick Basic, then Back and Resume. Make a foundation and a corner of two walls on it: `/api/dev/foundation?pts=38,3;44,3;44,9;38,9&material=Wood&built=1`, note its id, CORNER_ID, then `/api/dev/walls?pts=39,6;42,6;42,8&material=Wood&thickness=Standard&host=<CORNER_ID>&built=1&close=0`. Pick Wall at zoom 12, click (41.75, 6), 0.25 m from the corner, and move to (42.811, 4.939), 45 degrees off the wall on the side away from the other: `verdict.valid` is false with the reason "too close to another join". Press Esc once.
 300. Click (41.25, 6), 0.75 m from the corner, and move to (42.311, 4.939): `verdict.valid` is true. Press Esc until `tool` is `none`.
-301. Put step 299's wall in with the dev verb, which doesn't check it: `/api/dev/walls?pts=41.75,6;42.811,4.939&material=Wood&thickness=Standard&host=<CORNER_ID>&built=1&close=0`. Pick Build, then Door, and move to (40.5, 6): `verdict.valid` is false with the reason "a joined wall is too short". Press Esc until `tool` is `none`.
+301. Put step 299's wall in with the dev verb, which doesn't check it: `/api/dev/walls?pts=41.75,6;42.811,4.939&material=Wood&thickness=Standard&host=<CORNER_ID>&built=1&close=0`. Pick Build, then Door, and move to (40.5, 6): `verdict.valid` is true. All the walls stand solid, none a bare line. Press Esc until `tool` is `none`.
+302. Plan a wall at that corner, `/api/dev/walls?pts=42,6;43.5,6&material=Wood&thickness=Standard&host=<CORNER_ID>&built=0&close=0`, click it at (43, 6) and pick Cancel: it goes, and the walls left stand solid, none a bare line.
+303. Make a second foundation, `/api/dev/foundation?pts=46,3;52,3;52,9;46,9&material=Wood&built=1`, note its id, SHORT_ID, and plan two walls on it: `/api/dev/walls?pts=47.751,6.471;49.743,6.703&material=Wood&thickness=Standard&host=<SHORT_ID>&built=0&close=0`, then the same with `pts=48,6.5;47.768,8.492` and `thickness=Light`. Click the first at (49, 6.616) and pick Cancel, then the second at (47.86, 7.7) and pick Cancel: one planned wall 0.25 m long is left.
+304. Add walls at both its ends with the same verb: `pts=47.621,7.694;47.751,6.471` Standard and `pts=48,6.5;50.5,7.2` Light, both `built=1`, then `pts=47.751,6.471;49.9,3.9` Heavy, `built=0`. The two built walls stand solid and the planned ones are wireframes, none a bare line.
 
 ---
 
@@ -351,9 +354,9 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 ```
 GET /api/state?what=drawing
   -> tool == "none"
-  -> every helper true (step 297's Freeform with helpers), settings.roundLengths == true
+  -> every helper false (step 299's Basic), settings.roundLengths == true
   -> settings.showKeyGuide == true
-  -> settings.foundationTool == "Rectangle" (step 298's pick)
+  -> settings.foundationTool == "Rectangle" (step 299's Basic)
 ```
 
 ---

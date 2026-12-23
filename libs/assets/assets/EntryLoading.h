@@ -367,7 +367,7 @@ namespace assets::entry_loading {
 		std::optional<LowMoodEntry>	   lowMood(pugi::xml_node node, const std::string& behaviorLabel);
 		/// A `<row>` and every row nested in it, into `entries.rows`.
 		void						   workRow(pugi::xml_node node, const std::string& parent, bool nested);
-		std::optional<WrittenMatch>	   workRowMatch(pugi::xml_node node, const std::string& label);
+		WrittenMatch				   workRowMatch(pugi::xml_node node, const std::string& label);
 		std::optional<WorkEntry>	   workEntry(pugi::xml_node node);
 		std::optional<OrderEntry>	   order(pugi::xml_node node);
 		std::optional<MarkEntry>	   mark(pugi::xml_node node);

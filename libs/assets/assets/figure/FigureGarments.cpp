@@ -15,7 +15,8 @@ namespace assets {
 
 	namespace {
 
-		// A hang starts this far above the joint it hangs from, and stands this far at least over what the trunk wears there.
+		// A hang starts this far above the joint it hangs from, and at eye level over the round tops of the limbs in it,
+		// which would show above it; it stands this far at least over what the trunk wears there.
 		constexpr float kHangRise = 0.02F;
 		constexpr float kHangClearance = 0.004F;
 		// How much of the hem's flare the middle ring has.
@@ -100,13 +101,14 @@ namespace assets {
 			hang.color = worn.colors[def.color];
 			hang.limb = limb;
 			hang.coversSecond = def.hem > 1.0F;
-			hang.start = pose.joints[kRootJoint] + pose.up * kHangRise;
 			const std::array<LimbPoint, 2> hips = {limbAt(kLeftSide, 0.0F), limbAt(kRightSide, 0.0F)};
+			hang.start =
+				pose.joints[kRootJoint] + pose.up * (kHangRise + std::max(hips[0].radius, hips[1].radius) * (1.0F - args.steepCheats));
 			const std::array<LimbPoint, 2> knees = {limbAt(kLeftSide, 1.0F), limbAt(kRightSide, 1.0F)};
 			const std::array<LimbPoint, 2> hem = {limbAt(kLeftSide, def.hem), limbAt(kRightSide, def.hem)};
 			// Over a seated lap a hang past the knees lies along the thighs and falls from the knees, whatever the
 			// shins do: its last ring stands before the knees, from their tops down to the hem.
-			const bool	draped = args.seated && hang.coversSecond;
+			const bool	draped = args.clip.seated && hang.coversSecond;
 			const float kneeReach = std::max(knees[0].radius, knees[1].radius) + standOff;
 			const float fall = (def.hem - 1.0F) * firstLength;
 			if (draped) {
@@ -208,7 +210,7 @@ namespace assets {
 		FigureGarments	   garments;
 		for (const FigureWorn& worn : args.outfit) {
 			const GarmentDef& garment = *worn.garment;
-			if (args.resting && !garment.wornResting()) {
+			if (!garment.wornDuring(args.clip)) {
 				continue;
 			}
 			for (const GarmentHangDef& def : garment.hangs) {
@@ -252,10 +254,10 @@ namespace assets {
 		return garments;
 	}
 
-	std::optional<HeadHelmet> helmetOf(const FigureDef& figure, std::span<const FigureWorn> outfit, float pixelsPerMeter) {
+	std::optional<HeadHelmet> helmetOf(const FigureDef& figure, std::span<const FigureWorn> outfit, float pixelsPerMeter, const ClipDef& clip) {
 		std::optional<HeadHelmet> helmet;
 		for (const FigureWorn& worn : outfit) {
-			if (!worn.garment->cover.has_value() || !drawnAt(worn.garment->cover->lod, pixelsPerMeter)) {
+			if (!worn.garment->cover.has_value() || !worn.garment->wornDuring(clip) || !drawnAt(worn.garment->cover->lod, pixelsPerMeter)) {
 				continue;
 			}
 			const GarmentCoverDef& cover = *worn.garment->cover;

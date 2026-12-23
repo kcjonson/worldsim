@@ -492,17 +492,26 @@ namespace ecs::test {
 		}
 
 		/// markScoreCeiling for `colonist`, his skill read as offerMarkedWork reads it, and the player's priority: that of
-		/// `goal`'s row, `row`, or with no goal the most of any.
+		/// `goal`'s row, `row`, or with no goal the most of any mark he could take.
 		static float ceiling(
 			World& world, EntityID colonist, std::size_t workIndex, float meters, const GoalTask* goal, assets::EntryHandle<assets::WorkRow> row = {}
 		) {
-			const AIDecisionSystem& system = world.getSystem<AIDecisionSystem>();
-			const std::string*		skill = system.workChains[workIndex].skill;
+			AIDecisionSystem&  system = world.getSystem<AIDecisionSystem>();
+			const std::string* skill = system.workChains[workIndex].skill;
 			const float bonus = skill != nullptr ? static_cast<float>(SkillBonus::of(world.getComponent<Skills>(colonist), *skill).bonus) : 0.0F;
-			const float priority = goal != nullptr ? workPriorityPoints(workPriorityOf(world, colonist, row).setting)
-												   : system.mostPriorityBonus(decisionOf(world, colonist), workIndex).value_or(0.0F);
+			float		priority = 0.0F;
+			if (goal != nullptr) {
+				priority = workPriorityPoints(workPriorityOf(world, colonist, row).setting);
+			} else {
+				system.readMarkGroups(decisionOf(world, colonist), workIndex);
+				priority = system.markGroups.empty() ? 0.0F : system.markGroups.front().priority;
+			}
 			return system.markScoreCeiling(workIndex, bonus, meters, goal, priority);
 		}
+
+#ifdef DEVELOPMENT_BUILD
+		static uint64_t marksRead(World& world) { return world.getSystem<AIDecisionSystem>().marksRead; }
+#endif
 
 		static void setElapsedTime(World& world, float seconds) { world.getSystem<AIDecisionSystem>().m_elapsedTime = seconds; }
 	};
@@ -872,8 +881,8 @@ namespace ecs::test {
 	}
 
 	// The walk over the marks goes on while one farther off could still win by the player's priority for its row: clearing a
-	// site at 1 beats the felling 22 m nearer that he is on his way to. Switched off, a mark is never offered, and one tree's row is by what its
-	// mark is for: with Clear site off the same kind of tree is still felled.
+	// site at 1 beats the felling 22 m nearer that he is on his way to. Switched off, a mark is never offered, and one
+	// tree's row is by what its mark is for: with Clear site off the same kind of tree is still felled.
 	TEST_F(MarkedWorkTest, AMarksRowDecidesWhetherItIsOfferedAndHowFarItIsWorthWalking) {
 		const glm::vec2 playerTree{14.0F, 10.0F};
 		const glm::vec2 siteTree{36.0F, 10.0F};
@@ -896,6 +905,83 @@ namespace ecs::test {
 		EXPECT_TRUE(picks(siteTree));
 		EXPECT_EQ(markOptions(colonist), 1);
 	}
+
+	// Two things marked alike fall under rows of their own: Foraging off leaves the reeds, Gather plants off the berries.
+	TEST_F(MarkedWorkTest, TwoThingsMarkedAlikeAreEachUnderTheirOwnRow) {
+		auto& registry = assets::AssetRegistry::Get();
+		for (const auto& [plant, yield] : {std::pair{"MarkTestBerries", "Carcass"}, std::pair{"MarkTestReed", "Wood"}}) {
+			assets::AssetDefinition definition;
+			definition.defName = plant;
+			definition.label = plant;
+			definition.capabilities.harvestable = assets::HarvestableCapability{};
+			definition.capabilities.harvestable->orderKind = "harvest";
+			definition.capabilities.harvestable->yieldDefName = yield; // the carcass is the food here
+			registry.registerTestDefinition(std::move(definition));
+		}
+		const glm::vec2 berries{14.0F, 10.0F};
+		const glm::vec2 reed{10.0F, 14.0F};
+		plantThings({{berries, "MarkTestBerries"}, {reed, "MarkTestReed"}});
+		const EntityID colonist = createColonist({10.0F, 10.0F}, {berries}, "MarkTestBerries");
+		const uint32_t reedId = registry.getDefNameId("MarkTestReed");
+		world->getComponent<Memory>(colonist)->rememberWorldEntity(kLanding + reed, reedId, registry.getCapabilityMask(reedId));
+		const uint64_t berriesGoal = markTree(berries, "harvest", "MarkTestBerries").goalId;
+		const uint64_t reedGoal = markTree(reed, "harvest", "MarkTestReed").goalId;
+		const auto	   picks = [&](uint64_t goal) { return runUntil([&] { return selectedGoal(colonist) == goal; }, 60, colonist); };
+
+		setPriority(colonist, "foraging", kWorkForbidden);
+		EXPECT_TRUE(picks(reedGoal));
+		EXPECT_EQ(markOptions(colonist), 1);
+		setPriority(colonist, "foraging", workPriorityOn());
+		setPriority(colonist, "gather_plants", kWorkForbidden);
+		EXPECT_TRUE(picks(berriesGoal));
+		EXPECT_EQ(markOptions(colonist), 1);
+	}
+
+#ifdef DEVELOPMENT_BUILD
+	// Of a forest of marks he reads the few nearest him whatever his priorities, and none whose row is off, a site to clear
+	// among them or not: a priority for work nobody has marked is no reason to read on.
+	TEST_F(MarkedWorkTest, PrioritiesDoNotMakeADecisionReadTheWholeForest) {
+		std::vector<glm::vec2> forest;
+		for (int column = 0; column < 40; ++column) {
+			for (int row = 0; row < 50; ++row) {
+				forest.push_back({10.0F + 4.0F * static_cast<float>(column), 10.0F + 4.0F * static_cast<float>(row)});
+			}
+		}
+		std::vector<glm::vec2> trees = forest;
+		const glm::vec2		   siteTree{88.0F, 48.0F};
+		trees.push_back(siteTree);
+		plantTrees(trees);
+		const EntityID colonist = createColonist({47.0F, 47.5F}, trees);
+		for (const glm::vec2& tree : forest) {
+			markTree(tree);
+		}
+		// The most marks one decision reads, of those made in a while with `row` set and then put back.
+		const auto mostRead = [&](const char* row, WorkPrioritySetting setting) {
+			setPriority(colonist, row, setting);
+			uint64_t most = 0;
+			int		 decisions = 0;
+			for (int frame = 0; frame < 30; ++frame) {
+				const uint64_t before = MarkPruning::marksRead(*world);
+				const float	   decided = world->getComponent<DecisionTrace>(colonist)->lastEvaluationTime;
+				world->update(0.1F);
+				decisions += world->getComponent<DecisionTrace>(colonist)->lastEvaluationTime != decided;
+				most = std::max(most, MarkPruning::marksRead(*world) - before);
+			}
+			EXPECT_GT(decisions, 2) << row;
+			setPriority(colonist, row, workPriorityOn());
+			return most;
+		};
+		EXPECT_LE(mostRead("gathering", workPriorityOn()), 4U);
+		EXPECT_EQ(mostRead("gathering", kWorkForbidden), 0U);
+		EXPECT_EQ(mostRead("fell_trees", kWorkForbidden), 0U);
+		EXPECT_LE(mostRead("clear_site", workPriorityAt(1)), 4U);
+		EXPECT_LE(mostRead("fell_trees", workPriorityAt(9)), 4U);
+
+		clearTreeForASite(siteTree);
+		EXPECT_EQ(mostRead("gathering", kWorkForbidden), 1U) << "the site's tree alone";
+		EXPECT_LE(mostRead("clear_site", workPriorityAt(1)), 4U) << "the site's tree, 41 m off, before those by him";
+	}
+#endif
 
 	// A creature's marks are offered whatever their distance, the hunt's alone, and only to its own work; a mark on a thing
 	// he has never seen is offered to no one's decision.

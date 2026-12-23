@@ -218,7 +218,7 @@ namespace world_sim {
 		const auto* mood = world.getComponent<ecs::Mood>(colonistId);
 		assert(mood != nullptr && "Every colonist is given a Mood at spawn");
 		bioData.mood = mood->value;
-		bioData.moodLabel = assets::MoodConfig::Get().bandFor(bioData.mood).name;
+		bioData.moodLabel = assets::MoodConfig::Get().bands()[mood->band].name;
 
 		const auto& decision = world.getSystem<ecs::AIDecisionSystem>();
 		bioData.tendencies = tendencyLinesOf(decision.affinitiesOf(colonistId));
@@ -302,7 +302,7 @@ namespace world_sim {
 		const auto* mood = world.getComponent<ecs::Mood>(colonistId);
 		assert(mood != nullptr && "Every colonist is given a Mood at spawn");
 		needsData.mood = mood->value;
-		needsData.moodLabel = assets::MoodConfig::Get().bandFor(needsData.mood).name;
+		needsData.moodLabel = assets::MoodConfig::Get().bands()[mood->band].name;
 		needsData.moodBreakdown = moodBreakdown(
 			world.getSystem<ecs::ThoughtSystem>().types(),
 			world.getComponent<ecs::Thoughts>(colonistId),
@@ -320,7 +320,7 @@ namespace world_sim {
 	bool ColonistDetailsModel::extractGearData(const ecs::World& world, ecs::EntityID colonistId) {
 		const auto& registry = assets::AssetRegistry::Get();
 		// Compared where they are: the dialog refreshes every frame, whatever tab it shows.
-		gearData = GearData{.person = std::move(gearData.person), .worn = std::move(gearData.worn)};
+		gearData = GearData{.person = std::move(gearData.person), .worn = std::move(gearData.worn), .back = std::move(gearData.back)};
 		GearPerson&				 person = gearData.person;
 		const auto*				 appearance = world.getComponent<ecs::Appearance>(colonistId);
 		const auto*				 worn = world.getComponent<ecs::Worn>(colonistId);
@@ -333,9 +333,16 @@ namespace world_sim {
 		if (copyIfChanged(person.worn, worn)) {
 			personChanged = true;
 			gearData.worn.clear();
+			gearData.back.reset();
 			if (worn != nullptr) {
 				for (const ecs::Worn::Garment& garment : std::views::reverse(worn->garments)) {
-					gearData.worn.push_back(registry.labelOf(garment.defName));
+					const assets::AssetDefinition* def = registry.getDefinition(garment.defName);
+					const bool					   isPack = def != nullptr && def->garment != nullptr && !def->garment->packs.empty();
+					if (isPack && !gearData.back.has_value()) {
+						gearData.back = registry.labelOf(garment.defName);
+					} else {
+						gearData.worn.push_back(registry.labelOf(garment.defName));
+					}
 				}
 			}
 		}

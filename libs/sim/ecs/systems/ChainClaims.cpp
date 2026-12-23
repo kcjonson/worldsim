@@ -38,6 +38,17 @@ namespace ecs {
 		return cargo;
 	}
 
+	uint32_t promisedBeyondCargo(const Task& task, uint64_t rootGoalId, uint32_t itemDefNameId) {
+		uint32_t promised = 0;
+		for (const Claim& claim : task.claims) {
+			if (claim.kind() == ClaimKind::InFlight && claim.itemDefNameId() == itemDefNameId && claim.target().goalId() == rootGoalId) {
+				promised += claim.quantity();
+			}
+		}
+		const uint32_t cargo = cargoOnClaims(task.claims, rootGoalId, itemDefNameId);
+		return promised > cargo ? promised - cargo : 0U;
+	}
+
 	bool carriedAsOwn(const assets::AssetDefinition* definition) {
 		return definition != nullptr && (definition->isEdible() || definition->category == assets::ItemCategory::Tool);
 	}
@@ -223,14 +234,14 @@ namespace ecs {
 	}
 
 	std::optional<uint32_t>
-	takeableUnits(const World& world, const LoosePileIndex& piles, const assets::AssetRegistry& registry, const ChainTarget& target, bool work) {
+	takeableUnits(const World& world, const LoosePileIndex& piles, const assets::AssetRegistry& registry, const ChainTarget& target, bool keepsMinimum) {
 		if (target.kind() == ChainTarget::Kind::StorageContainer) {
 			const auto* store = world.isAlive(target.entity()) ? world.getComponent<Inventory>(target.entity()) : nullptr;
 			if (store == nullptr) {
 				return std::nullopt;
 			}
 			const uint32_t held = store->getQuantity(registry.getDefName(target.item));
-			return work ? unitsAboveMinimum(world, registry, target.entity(), target.item, held) : held;
+			return keepsMinimum ? unitsAboveMinimum(world, registry, target.entity(), target.item, held) : held;
 		}
 		const EntityID pile = piles.find(world, target.item, target.position);
 		if (pile == kInvalidEntity) {

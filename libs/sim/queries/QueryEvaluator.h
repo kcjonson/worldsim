@@ -84,8 +84,8 @@ namespace queries {
 		ecs::EntityID			   destination = ecs::kInvalidEntity;
 		world::WorldPoint		   destinationPosition;
 		uint32_t				   item = 0;
-		/// A storage container destination's priority for the item; none for any other destination.
-		std::optional<uint8_t> destinationPriority;
+		/// A storage container destination's rank for the item (ecs::destinationRank); none for any other destination.
+		std::optional<uint8_t> destinationRank;
 		/// A foundation's builder spots, each a numbered slot on the destination.
 		std::span<const world::WorldPoint> builderSpots;
 		/// The foundation's outline, which a lone spot's stand point is judged against; none when it is not known.
@@ -224,6 +224,8 @@ namespace queries {
 		/// kept target is.
 		std::optional<uint16_t> keepSpot;
 		DefinitionGate			gate{};
+		/// The room `gate` goes by, so that a wait recorded with one room is never replayed for another; 0 for none.
+		uint64_t gateStamp = 0;
 		/// Asked in a decision: a `place="around"` row draws its points once a decision for this creature, query, and spot,
 		/// and the query asked again in the decision answers from the same points, so sibling chains asking one query tie.
 		bool decisionDraws = false;

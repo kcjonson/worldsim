@@ -1,5 +1,6 @@
 #include "ItemClearance.h"
 
+#include "OpeningGeometry.h"
 #include "SeamClosure.h"
 #include "StructureFrame.h"
 
@@ -15,6 +16,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
+#include <unordered_map>
 
 namespace construction {
 
@@ -135,10 +138,30 @@ namespace construction {
 			return ring;
 		}
 
+		/// Walls as the offsetter takes them, the id of each, and the world's openings.
+		struct StandingWalls {
+			std::vector<geometry::WallSegment>		   segments;
+			std::vector<SegmentId>					   ids;
+			std::unordered_map<SegmentId, OpeningGaps> openings;
+
+			/// The bands of the walls `graph` indexes, connected through shared ends.
+			[[nodiscard]] geometry::WallBands bandsOf(const std::vector<std::size_t>& graph) const {
+				std::vector<geometry::WallSegment> members;
+				std::vector<SegmentId>			   memberIds;
+				members.reserve(graph.size());
+				memberIds.reserve(graph.size());
+				for (const std::size_t index : graph) {
+					members.push_back(segments[index]);
+					memberIds.push_back(ids[index]);
+				}
+				return wallBandsClearOfOpenings(members, memberIds, openings);
+			}
+		};
+
 		// Every wall segment of `structure` with a thickness that `which` takes, as the offsetter takes it, in its
 		// frame's millimetres.
-		std::vector<geometry::WallSegment> wallSegmentsOf(const ConstructionWorld& world, const StructureGroup& structure, WallsOf which) {
-			std::vector<geometry::WallSegment> segments;
+		StandingWalls wallSegmentsOf(const ConstructionWorld& world, const StructureGroup& structure, WallsOf which) {
+			StandingWalls walls{.segments = {}, .ids = {}, .openings = openingGapsBySegment(world, {})};
 			for (const WallSegment& segment : world.segments()) {
 				if ((which == WallsOf::Built && !isBuilt(segment)) || !structure.holdsWall(segment.id)) {
 					continue;
@@ -149,9 +172,10 @@ namespace construction {
 				if (!first || !second || preset == nullptr || preset->halfThicknessMm <= 0 || *first == *second) {
 					continue;
 				}
-				segments.push_back({*first, *second, preset->halfThicknessMm});
+				walls.segments.push_back({*first, *second, preset->halfThicknessMm});
+				walls.ids.push_back(segment.id);
 			}
-			return segments;
+			return walls;
 		}
 
 		// What moves millimetres in `from` into `to`'s: whole chunks, exact. Nothing when `to` does not reach `from`'s anchor.
@@ -222,6 +246,121 @@ namespace construction {
 			});
 		}
 
+		// A convex ring's corners, counter-clockwise, and each one's inward normal on the edge it starts.
+		constexpr std::size_t kMaxConvexCorners = 8;
+		struct ConvexRing {
+			std::array<glm::vec2, kMaxConvexCorners> corners;
+			std::array<glm::vec2, kMaxConvexCorners> inward;
+			std::size_t								 count = 0;
+
+			/// How deep inside every edge `point` is; below 0 outside one.
+			[[nodiscard]] float depth(glm::vec2 point) const {
+				float least = std::numeric_limits<float>::max();
+				for (std::size_t i = 0; i < count; ++i) {
+					least = std::min(least, glm::dot(point - corners[i], inward[i]));
+				}
+				return least;
+			}
+		};
+
+		// Nothing for a ring that is not plainly convex, or has more corners than kMaxConvexCorners.
+		std::optional<ConvexRing> convexRing(const std::vector<glm::vec2>& ring) {
+			if (ring.size() < 3 || ring.size() > kMaxConvexCorners) {
+				return std::nullopt;
+			}
+			ConvexRing convex;
+			convex.count = ring.size();
+			float area = 0.0F;
+			for (std::size_t i = 0; i < ring.size(); ++i) {
+				const glm::vec2 from = ring[i] - ring[0];
+				const glm::vec2 to = ring[(i + 1) % ring.size()] - ring[0];
+				area += from.x * to.y - to.x * from.y;
+			}
+			for (std::size_t i = 0; i < ring.size(); ++i) {
+				convex.corners[i] = area > 0.0F ? ring[i] : ring[ring.size() - 1 - i];
+			}
+			constexpr float kShortestEdge = 1e-3F;
+			constexpr float kLeastTurn = 1e-3F; // the sine of it
+			int				turnsBack = 0;
+			for (std::size_t i = 0; i < convex.count; ++i) {
+				const glm::vec2 along = convex.corners[(i + 1) % convex.count] - convex.corners[i];
+				const float		length = glm::length(along);
+				if (length < kShortestEdge) {
+					return std::nullopt;
+				}
+				convex.inward[i] = glm::vec2{-along.y, along.x} / length;
+			}
+			for (std::size_t i = 0; i < convex.count; ++i) {
+				const glm::vec2 here = convex.inward[i];
+				const glm::vec2 next = convex.inward[(i + 1) % convex.count];
+				if (here.x * next.y - here.y * next.x < kLeastTurn) {
+					return std::nullopt;
+				}
+				turnsBack += (here.x > 0.0F) != (next.x > 0.0F) ? 1 : 0;
+			}
+			// More than once round is a star, which crosses itself.
+			return turnsBack <= 2 ? std::optional(convex) : std::nullopt;
+		}
+
+		// Whether two convex rings meet (ringsMeet), when it is plain without the exact test: an edge of one has the other
+		// wholly beyond it, or the middle of what they share is well past the tolerance inside both.
+		std::optional<bool> convexRingsMeet(const std::vector<glm::vec2>& first, const std::vector<glm::vec2>& second) {
+			constexpr float					kPlainlyApart = 1e-4F;
+			constexpr float					kPlainlyInside = 5e-3F;
+			const std::optional<ConvexRing> one = convexRing(first);
+			const std::optional<ConvexRing> other = one.has_value() ? convexRing(second) : std::nullopt;
+			if (!other.has_value()) {
+				return std::nullopt;
+			}
+			const auto beyondAnEdge = [](const ConvexRing& ring, const ConvexRing& past) {
+				for (std::size_t edge = 0; edge < ring.count; ++edge) {
+					float nearest = std::numeric_limits<float>::lowest();
+					for (std::size_t i = 0; i < past.count; ++i) {
+						nearest = std::max(nearest, glm::dot(past.corners[i] - ring.corners[edge], ring.inward[edge]));
+					}
+					if (nearest < -kPlainlyApart) {
+						return true;
+					}
+				}
+				return false;
+			};
+			if (beyondAnEdge(*one, *other) || beyondAnEdge(*other, *one)) {
+				return false;
+			}
+			// What they share: the one cut by each edge of the other.
+			std::array<glm::vec2, 2 * kMaxConvexCorners> shared{};
+			std::size_t									 count = one->count;
+			std::copy_n(one->corners.begin(), count, shared.begin());
+			for (std::size_t edge = 0; edge < other->count && count > 0; ++edge) {
+				std::array<glm::vec2, 2 * kMaxConvexCorners> kept{};
+				std::size_t									 keptCount = 0;
+				const auto inside = [&](glm::vec2 point) { return glm::dot(point - other->corners[edge], other->inward[edge]); };
+				for (std::size_t i = 0; i < count; ++i) {
+					const glm::vec2 here = shared[i];
+					const glm::vec2 next = shared[(i + 1) % count];
+					const float		hereInside = inside(here);
+					const float		nextInside = inside(next);
+					if (hereInside >= 0.0F && keptCount < kept.size()) {
+						kept[keptCount++] = here;
+					}
+					if ((hereInside >= 0.0F) != (nextInside >= 0.0F) && keptCount < kept.size()) {
+						kept[keptCount++] = here + (next - here) * (hereInside / (hereInside - nextInside));
+					}
+				}
+				shared = kept;
+				count = keptCount;
+			}
+			if (count == 0) {
+				return std::nullopt;
+			}
+			glm::vec2 middle{0.0F, 0.0F};
+			for (std::size_t i = 0; i < count; ++i) {
+				middle += (shared[i] - shared[0]) / static_cast<float>(count);
+			}
+			middle += shared[0];
+			return std::min(one->depth(middle), other->depth(middle)) > kPlainlyInside ? std::optional(true) : std::nullopt;
+		}
+
 		std::vector<const ecs::PlacedItemIndex::Entry*>
 		othersNear(const ecs::PlacedItemIndex& items, const world::Frame& frame, const ecs::ItemOutlines& held, ecs::EntityID ignore) {
 			std::vector<const ecs::PlacedItemIndex::Entry*> near;
@@ -279,6 +418,9 @@ namespace construction {
 		if (first.empty() || second.empty() || !boxOf(first).meets(boxOf(second))) {
 			return false;
 		}
+		if (const std::optional<bool> plain = convexRingsMeet(first, second)) {
+			return *plain;
+		}
 		const std::optional<geometry::Ring> firstLattice = toLattice(first);
 		const std::optional<geometry::Ring> secondLattice = toLattice(second);
 		if (!firstLattice.has_value() || !secondLattice.has_value()) {
@@ -311,23 +453,14 @@ namespace construction {
 			return;
 		}
 		const geometry::Vec2i64					 offset = *shift;
-		const std::vector<geometry::WallSegment> segments = wallSegmentsOf(world, structure, which);
-		for (const std::vector<std::size_t>& graph : geometry::connectedWallGraphs(segments)) {
-			std::vector<geometry::WallSegment> members;
-			members.reserve(graph.size());
-			for (const std::size_t index : graph) {
-				members.push_back(segments[index]);
-			}
-			const geometry::WallBands bands = geometry::resolveWallBands(members, geometry::kDefaultMiterLimit);
-			if (!geometry::bandsAccepted(bands)) {
-				for (const geometry::WallSegment& member : members) {
-					outlines.push_back(millimetersToMeters(geometry::band(member.a, member.b, member.halfThicknessMm), offset));
-				}
-				continue;
-			}
+		const StandingWalls walls = wallSegmentsOf(world, structure, which);
+		for (const std::vector<std::size_t>& graph : geometry::connectedWallGraphs(walls.segments)) {
+			const geometry::WallBands bands = walls.bandsOf(graph);
 			for (const std::vector<geometry::Ring>* rings : {&bands.bands, &bands.junctions}) {
 				for (const geometry::Ring& ring : *rings) {
-					outlines.push_back(millimetersToMeters(ring, offset));
+					if (!ring.empty()) {
+						outlines.push_back(millimetersToMeters(ring, offset));
+					}
 				}
 			}
 		}
@@ -342,31 +475,27 @@ namespace construction {
 		if (chain.size() < 2 || halfThicknessMm <= 0 || chain[chain.size() - 2] == chain.back()) {
 			return {};
 		}
-		std::vector<geometry::WallSegment> segments = wallSegmentsOf(world, piecesInReach(world, frame), WallsOf::Every);
+		StandingWalls walls = wallSegmentsOf(world, piecesInReach(world, frame), WallsOf::Every);
 		for (std::size_t index = 0; index + 1 < chain.size(); ++index) {
 			const geometry::Vec2i64 from = chain[index];
 			const geometry::Vec2i64 to = chain[index + 1];
 			if (from != to) {
-				segments.push_back({from, to, halfThicknessMm});
+				walls.segments.push_back({from, to, halfThicknessMm});
+				walls.ids.push_back(kInvalidSegment);
 			}
 		}
-		const std::size_t drawn = segments.size() - 1;
-		for (const std::vector<std::size_t>& graph : geometry::connectedWallGraphs(segments)) {
+		const std::size_t drawn = walls.segments.size() - 1;
+		for (const std::vector<std::size_t>& graph : geometry::connectedWallGraphs(walls.segments)) {
 			const auto found = std::ranges::find(graph, drawn);
 			if (found == graph.end()) {
 				continue;
 			}
-			const auto						   position = static_cast<std::size_t>(found - graph.begin());
-			std::vector<geometry::WallSegment> members;
-			members.reserve(graph.size());
-			for (const std::size_t index : graph) {
-				members.push_back(segments[index]);
+			const auto							position = static_cast<std::size_t>(found - graph.begin());
+			const geometry::WallBands			bands = walls.bandsOf(graph);
+			std::vector<std::vector<glm::vec2>> outline;
+			if (!bands.bands[position].empty()) {
+				outline.push_back(millimetersToMeters(bands.bands[position]));
 			}
-			const geometry::WallBands bands = geometry::resolveWallBands(members, geometry::kDefaultMiterLimit);
-			if (!geometry::bandsAccepted(bands)) {
-				return {millimetersToMeters(geometry::band(segments[drawn].a, segments[drawn].b, segments[drawn].halfThicknessMm))};
-			}
-			std::vector<std::vector<glm::vec2>> outline{millimetersToMeters(bands.bands[position])};
 			for (std::size_t junction = 0; junction < bands.junctions.size(); ++junction) {
 				if (std::ranges::find(bands.junctionSegments[junction], position) != bands.junctionSegments[junction].end()) {
 					outline.push_back(millimetersToMeters(bands.junctions[junction]));

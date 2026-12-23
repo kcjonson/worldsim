@@ -689,20 +689,20 @@ namespace queries {
 				}
 			}
 			placesRankBelow = placeClassKnown && placeBeyondSomeLine;
-			// What the wait must be asked with again: the goal, the claim reading's kinds, tiers, and bumping, and the traits. Not
-			// the units wanted: a candidate is passed over for claims only when nothing is left once the takers' claims
-			// are counted, which reads quantities, never the units. Not the kept target: a wait holds only a walk that
-			// passed everything over, the kept one included. The exclusion is read with the claims, so the wait stamps
-			// it with them (claimsNow), only when a candidate was passed over as taken.
+			// What the wait must be asked with again: the goal, the claim reading's kinds, tiers, and bumping, the traits, and
+			// the gate's stamp. Not the units wanted: a candidate is passed over for claims only when nothing is left once the
+			// takers' claims are counted, which reads quantities, never the units. Not the kept target: a wait holds only a
+			// walk that passed everything over, the kept one included. The exclusion is read with the claims, so the wait
+			// stamps it with them (claimsNow), only when a candidate was passed over as taken.
 			const ClaimReading& reading = request.claims;
-			uint64_t			stamp = combined(traits, reading.kinds);
+			uint64_t			stamp = combined(combined(traits, reading.kinds), request.gateStamp);
 			stamp = combined(stamp, uint64_t{reading.needs} | (uint64_t{reading.tier} << 16) | (uint64_t{reading.bumps} << 24));
 			if (request.goal != nullptr) {
 				const QueryGoal& goal = *request.goal;
 				stamp = combined(stamp, goal.goalId);
 				stamp = combined(stamp, goal.destination);
 				stamp = combined(stamp, std::hash<world::WorldPoint>{}(goal.destinationPosition));
-				stamp = combined(stamp, (uint64_t{goal.item} << 8) | goal.destinationPriority.value_or(0xFFU));
+				stamp = combined(stamp, (uint64_t{goal.item} << 8) | goal.destinationRank.value_or(0xFFU));
 				if (goal.marked.has_value()) {
 					const auto* creature = std::get_if<ecs::MoverKey>(&*goal.marked);
 					stamp = combined(
@@ -864,6 +864,14 @@ namespace queries {
 			};
 		}
 
+		/// Of `wanted`, what one pickup of a loose thing of `definition` lifts when nobody has counted it; all of it for a
+		/// thing with no carryable, which the take sets no limit on.
+		[[nodiscard]] uint32_t uncountedUnits(uint32_t definition, uint32_t wanted) const {
+			const assets::AssetDefinition* def = evaluator.registry.getDefinitionById(definition);
+			return def != nullptr && def->capabilities.carryable.has_value() ? std::min(wanted, std::max(def->capabilities.carryable->quantity, 1U))
+																			  : wanted;
+		}
+
 		/// The trip for `candidate` as request.supply makes it. The walk to the source is worked out here alone.
 		[[nodiscard]] SupplyTrip tripTo(const QueryCandidate& candidate) const {
 			const SupplyReading& supply = *request.supply;
@@ -930,9 +938,10 @@ namespace queries {
 			}
 			if (factIndex == fact::kBelowDestination) {
 				const KnownStorageContainer* container = storageContainerOf(candidate);
-				// Goods in storage are for use, so anything that is no storage container takes from one of any priority.
-				return container != nullptr && request.goal != nullptr &&
-							   (!request.goal->destinationPriority.has_value() || container->priority < *request.goal->destinationPriority)
+				// Goods in storage are for use, so anything that is no storage container takes from one of any priority. The
+				// destination's rank may stand above its own priority, and it is no source for itself.
+				return container != nullptr && request.goal != nullptr && container->storageContainer != request.goal->destination &&
+							   (!request.goal->destinationRank.has_value() || container->priority < *request.goal->destinationRank)
 						   ? 1.0F
 						   : 0.0F;
 			}
@@ -1117,7 +1126,9 @@ namespace queries {
 					});
 					claimed = claims->sourceClaimed(*candidate.claimTarget, candidate.item, reading.self);
 				}
-				const ecs::SourceAvailability availability = ecs::sourceAvailability(live, taken.quantity, claimed, candidate.wanted);
+				// Claiming more of an uncounted thing than one pickup lifts would tell the others more is on its way than is.
+				const uint32_t				  wanted = live.has_value() ? candidate.wanted : uncountedUnits(candidate.defNameId, candidate.wanted);
+				const ecs::SourceAvailability availability = ecs::sourceAvailability(live, taken.quantity, claimed, wanted);
 				candidate.left = availability.left;
 				candidate.held = availability.held ? 1.0F : 0.0F;
 				candidate.claimQuantity = std::min(candidate.wanted, candidate.left);
@@ -1329,6 +1340,9 @@ namespace queries {
 				}
 				score += std::max(margin, 0.0F);
 			}
+			if (candidate.trip.has_value() && tripWeight < 0.0F) {
+				candidate.trip->favoredSeconds = apartFromDistance / -tripWeight;
+			}
 			candidate.score = score;
 			candidate.apartFromDistance = apartFromDistance;
 			candidate.preferClass = below ? 1 : 0;
@@ -1474,7 +1488,6 @@ namespace queries {
 		[[nodiscard]] float seedHorizon(const Seed& seed, bool fallbackPhase) const {
 			return horizon(seed.bound, seed.meterWeight, thresholdFor(fallbackPhase, !fallbackPhase && seed.terms->preferredBelow));
 		}
-
 
 		/// Whether `candidate` is a source past the request's reach. Which of them is depends on where he stands, so a wait is
 		/// good for that spot alone.

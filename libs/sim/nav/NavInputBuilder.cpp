@@ -293,11 +293,8 @@ namespace nav {
 			outDoors.push_back({static_cast<std::int64_t>(op.id), jambA, jambB, type->widthMm});
 		}
 
-		// Each connected wall graph is resolved on its own, so a graph the offsetter rejects
-		// (a wall its corners cut away, or a degenerate band) changes no other. Its walls are their
-		// raw bands, untrimmed and with no junctions, which overlap at the corners: blocked ground
-		// is safer than a hole in the navmesh. Their doors are cut out all the same, as sight cuts
-		// them. Bands come out in segment order, then the junctions.
+		// Each connected wall graph is resolved on its own, as it is drawn. Bands come out in segment order, then the
+		// junctions, which hold any wall too short to have a band.
 		struct Junction {
 			geometry::Ring						 ring;
 			construction::VertexId				 vertex = construction::kInvalidVertex;
@@ -305,19 +302,17 @@ namespace nav {
 		};
 		std::vector<std::vector<gnav::NavInputPolygon>> polygonsOfSegment(geoSegments.size());
 		std::vector<Junction>							junctions;
+		const std::unordered_map<construction::SegmentId, construction::OpeningGaps> openings = construction::openingGapsBySegment(world, {});
 		for (const std::vector<std::size_t>& graph : geometry::connectedWallGraphs(geoSegments)) {
-			std::vector<geometry::WallSegment> members;
+			std::vector<geometry::WallSegment>	 members;
+			std::vector<construction::SegmentId> memberIds;
 			members.reserve(graph.size());
+			memberIds.reserve(graph.size());
 			for (const std::size_t i : graph) {
 				members.push_back(geoSegments[i]);
+				memberIds.push_back(segmentIds[i]);
 			}
-			geometry::WallBands bands = geometry::resolveWallBands(members, geometry::kDefaultMiterLimit);
-			if (!geometry::bandsAccepted(bands)) {
-				bands = {.trimAtA = std::vector<std::int64_t>(members.size(), 0), .trimAtB = std::vector<std::int64_t>(members.size(), 0)};
-				for (const geometry::WallSegment& member : members) {
-					bands.bands.push_back(geometry::band(member.a, member.b, member.halfThicknessMm));
-				}
-			}
+			const geometry::WallBands bands = construction::wallBandsClearOfOpenings(members, memberIds, openings);
 
 			// A segment hosting doors is its trimmed band in spans: the door spans are blocked faces
 			// carrying their opening (truth -> walkable, belief -> gated at query time), the solid
@@ -354,21 +349,21 @@ namespace nav {
 				}
 			}
 
-			// Each junction is named by the vertex its walls meet at and lists every wall meeting there.
+			// Each junction is named by the vertex its walls meet at, the first of them where it covers several, and lists
+			// every wall meeting there.
 			for (std::size_t junctionIndex = 0; junctionIndex < bands.junctions.size(); ++junctionIndex) {
 				if (bands.junctions[junctionIndex].size() < 3) {
 					continue;
 				}
 				// resolveWallBands makes a junction only where two or more segments meet.
 				assert(junctionIndex < bands.junctionSegments.size() && bands.junctionSegments[junctionIndex].size() >= 2);
-				const std::vector<std::size_t>&				 incident = bands.junctionSegments[junctionIndex];
-				const std::array<construction::VertexId, 2>& first	  = segmentEnds[graph[incident[0]]];
-				const std::array<construction::VertexId, 2>& second	  = segmentEnds[graph[incident[1]]];
-				const bool startMeets = (first[0] == second[0]) || (first[0] == second[1]);
-				assert(startMeets || (first[1] == second[0]) || (first[1] == second[1]));
-				Junction junction{.ring = bands.junctions[junctionIndex], .vertex = startMeets ? first[0] : first[1]};
-				for (const std::size_t k : incident) {
-					junction.walls.push_back(segmentIds[graph[k]]);
+				const geometry::Vec2i64 meetingPoint = bands.junctionVertices[junctionIndex].front();
+				Junction				junction{.ring = bands.junctions[junctionIndex]};
+				for (const std::size_t k : bands.junctionSegments[junctionIndex]) {
+					junction.walls.push_back(memberIds[k]);
+					if (members[k].a == meetingPoint || members[k].b == meetingPoint) {
+						junction.vertex = segmentEnds[graph[k]][members[k].a == meetingPoint ? 0 : 1];
+					}
 				}
 				junctions.push_back(std::move(junction));
 			}

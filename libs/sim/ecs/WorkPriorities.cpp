@@ -181,4 +181,19 @@ namespace ecs {
 		}
 	}
 
+	void forgetWorkPriorities(World& world) {
+		std::vector<EntityID> columns;
+		world.visitEach<WorkPriorities>([&](EntityID entity, const WorkPriorities&) {
+			columns.push_back(entity);
+			return true;
+		});
+		if (columns.empty()) {
+			return;
+		}
+		for (const EntityID column : columns) {
+			world.removeComponent<WorkPriorities>(column);
+		}
+		++world.getComponent<EveryonesColumn>(everyonesEntity(world))->revision;
+	}
+
 } // namespace ecs

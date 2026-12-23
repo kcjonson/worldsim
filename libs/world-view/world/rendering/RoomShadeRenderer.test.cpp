@@ -9,6 +9,7 @@
 #include <assets/ConstructionRegistry.h>
 #include <cedar/backend/NullBackend.h>
 #include <cedar/primitives/Primitives.h>
+#include <test-support/RepoRoot.h>
 #include <test-support/TempFolder.h>
 
 #include <glm/common.hpp>
@@ -20,6 +21,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <span>
@@ -80,8 +82,14 @@ namespace {
 		}
 
 		void loadStrength(const std::string& fillAlpha) {
+			std::ifstream	  shipped(test_support::repoRoot() / "assets" / "config" / "construction" / "rendering.xml");
+			std::string		  style((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
+			const std::string open = "<fillAlpha>";
+			const std::size_t from = style.find(open, style.find("<RoomShade>"));
+			ASSERT_NE(from, std::string::npos);
+			style.replace(from + open.size(), style.find('<', from + open.size()) - from - open.size(), fillAlpha);
 			const std::filesystem::path file = folder.path() / "rendering.xml";
-			std::ofstream(file) << "<ConstructionRendering><RoomShade><fillAlpha>" << fillAlpha << "</fillAlpha></RoomShade></ConstructionRendering>";
+			std::ofstream(file) << style;
 			ASSERT_TRUE(assets::ConstructionRegistry::Get().loadRendering(file.string()).applied());
 		}
 
