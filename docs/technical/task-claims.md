@@ -456,8 +456,10 @@ has left once others' source claims are taken out, so a colonist already carryin
 more of a pile than he takes off it. Q for a storage-to-storage pull is the smallest of the source storage container's
 drainable quantity (stock above its own minimum) less others' source claims, the destination's want
 and room, and what a withdraw would lift now; the pull is offered only while that is at least one
-unit. Two pulls cannot drain a storage container below its minimum together. A work chain's pull reads the
-same stock (`AIDecisionSystem::storageContainersAboveMinimum`), claims the source storage container by entity, and
+unit. Two pulls cannot drain a storage container below its minimum together. A fetch for a craft or a
+build site is sized the same way, except that the source's minimum keeps nothing back from it
+(`ecs::leavesMinimum`): its Q comes out of everything the storage container holds. A work chain's query reads the
+stock its goal may take (`AIDecisionSystem::storageContainersFor`), claims the source storage container by entity, and
 its withdraw rewrites Inbound and In-flight to the units lifted, capped at Q, the destination's need not read
 again (`ActionSystem::doStepDone`).
 

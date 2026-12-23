@@ -102,8 +102,8 @@ still lacks, and neither knows what a source is. How much is still wanted is the
 `remainingNeed`. Each item resolves against colony knowledge (any colonist's memory), one child of the
 root per way of getting it, re-resolved on every poll:
 
-- **known stock** to a **Haul**: a loose pile, or goods in a storage container the colony knows, above the
-  minimum its own rules keep,
+- **known stock** to a **Haul**: a loose pile, or goods in a storage container the colony knows, whatever
+  its minimum,
 - **known harvestable source** to a **Harvest**,
 - **both** to both, so a bush that is regrowing or reserved never hides a known pile of the item
   (fell overflow, goods dropped by an interruption). The colonist picks between them by what the whole
@@ -127,7 +127,7 @@ the colony (`collectObtainableMaterials` in `CraftingAdapter`), taken again ever
 open dialog follows it. An input is obtainable when it is
 
 - in stock: a loose pile a colony member remembers, or goods in a storage container the colony knows,
-  above that storage container's minimum. This is the reading the Haul is opened from
+  whatever that storage container's minimum. This is the reading the Haul is opened from
   (`collectColonyStock`, `libs/sim/ecs/systems/ColonyStock.h`),
 - carried by a colony member who would bring it (`cargoToward`): not their own food and tools, nor what
   is claimed for another station, a building site, or a storage container,

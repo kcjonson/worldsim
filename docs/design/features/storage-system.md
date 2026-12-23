@@ -25,6 +25,8 @@ Produce in a container is measured by mass in kilograms, and an entry of Berries
 
 **Rules:** An item has at most one rule in a container, and so does a category. Adding a rule for an item that already has one replaces it, priority, minimum, and maximum together; nothing adds up. A rule naming an item governs that item alone, and the category's rule governs the rest of the category. In the storage dialog, Add Rule for an item also removes its category's rule, so the container takes only what is named; Add All puts the category's rule back beside the named ones.
 
+**Minimums:** A minimum is the level the colony refills a container to. It keeps nothing back from work: a craft or a construction site takes what it needs from a container down to its last item. A container that falls short of a minimum is then filled up again with no order from the player, usually by someone other than the colonist who took the goods. While it is short, filling it ranks one priority level higher than the rule's own, so it goes ahead of ordinary stocking of the same level wherever each container stands, and level with stocking a container one level above. That covers hauling loose goods in, pulling from another container, and cutting. It never goes ahead of a craft, a construction site, or a need. Goods others are already bringing count as there, so a container about to reach its minimum draws nobody else, and a colonist already filling one goes on though it reaches its minimum on his way. Pulling is the one thing that leaves a container its minimum: another container takes only what stands above it, or two containers would empty each other for ever.
+
 **Minimums and sources:** Colonists cut only for a rule that names an item and has a minimum above 0, and only until the container holds it or has no room for more. A minimum above the rule's maximum counts as the maximum. Any other rule takes what turns up: loose items colonists know of, and stock in containers of lower priority. The storage dialog says under each rule that names an item where the item can come from:
 
 - "Source known [OK]": there is some to haul in, or, short of the minimum, some to cut.
@@ -57,6 +59,8 @@ Higher priority containers "pull" items from lower priority ones.
 3. System creates haul task: move wood from A to B
 4. Result: All wood moves to Crate B
 
+Goods leave Crate A only down to its own minimum for wood.
+
 **With Max Amounts:**
 1. Crate A has 10 wood at Medium
 2. Crate B set to High priority, max 15 wood
@@ -64,7 +68,7 @@ Higher priority containers "pull" items from lower priority ones.
 4. Only 5 wood moves (hits max of 15)
 5. Remaining 5 stays in Crate A
 
-**Crafting and building take from storage:** a colonist provisioning a craft or a construction site fetches its materials from any container the colony knows, whatever the container's priority, and leaves the container its minimum. A minimum is how a player keeps goods back from crafts and sites. The colonist picks between stored goods, loose ones, and a fresh cut as a person would, by how long the whole trip takes him: a bush beside him goes before a Stick across the map, and a full box a short walk off goes before four slow cuts. Goods already harvested win a close call ([What a source costs](../../technical/queries-and-chains.md#what-a-source-costs)).
+**Crafting and building take from storage:** a colonist provisioning a craft or a construction site fetches its materials from any container the colony knows, whatever the container's priority and whatever its minimum, down to nothing. The colonist picks between stored goods, loose ones, and a fresh cut as a person would, by how long the whole trip takes him: a bush beside him goes before a Stick across the map, and a full box a short walk off goes before four slow cuts. Goods already harvested win a close call ([What a source costs](../../technical/queries-and-chains.md#what-a-source-costs)).
 
 ## Allowed vs Not Allowed
 

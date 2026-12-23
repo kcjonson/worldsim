@@ -1,11 +1,12 @@
 # Scenario 24: Pull between storage containers
 
 **Status:** ready  
-**Last verified:** 2026-12-22, steps 8 to 10. 2026-12-11, steps 1 to 7
+**Last verified:** 2026-12-22, steps 8 to 12. 2026-12-11, steps 1 to 7
 
 A colonist moves stored goods from a storage container to one that ranks the item at a strictly higher priority,
 up to the higher storage container's limit, never below the lower storage container's own minimum, and never sideways or down.
-A build site takes what it needs from a storage container of any priority, above that minimum.
+A build site takes what it needs from a storage container of any priority, its minimum included, and the storage container
+is then filled up again.
 Spec: [storage-system.md](../../design/features/storage-system.md#priority-based-movement).
 
 ---
@@ -49,9 +50,11 @@ Storage container A is the one at `BX+4`, storage container B the one at `BX+8`.
 6. Give A a minimum and B more room (`/api/dev/storage?at=<BX+4>,<BY>&item=Wood&priority=Low&min=8&max=0`, then `/api/dev/storage?at=<BX+8>,<BY>&item=Wood&priority=High&min=0&max=20`): Bob carries 2, A reads 8 and B 12, and they stay so.
 7. Raise A above B (`/api/dev/storage?at=<BX+4>,<BY>&item=Wood&priority=Critical&min=0&max=0`): Bob carries B's 12 into A in one or two trips, A reads 20 and B is empty, and nothing goes back to B over the next 10 s.
 8. A build site takes from any priority. Find a clear 2.5 m square near him (`/api/dev/flora?rect=<X>,<Y>,<X+2.5>,<Y+2.5>` reads `"trees":0`, `ground` reads `buildableNow` true) and blueprint it: `/api/dev/foundation?pts=<X>,<Y>;<X+2.5>,<Y>;<X+2.5>,<Y+2.5>;<X>,<Y+2.5>&material=Wood&built=0`. Bob's task in `what=colonists` reads "Fetching Wood from storage for a build site", A drops from 20 to 7, the foundation in `what=construction` reads `delivered` `{"Wood":13}` and starts building, and A stays at 7. While he carries the Wood in, open Tasks: "Haul Wood (for building)" reads "Working - Bob; 13 on the way" and "Build structure" reads "Needs materials - Bob".
-9. Give A a minimum of 7 (`/api/dev/storage?at=<BX+4>,<BY>&item=Wood&priority=Critical&min=7&max=0`) and blueprint a second clear square: for 10 s A stays at 7 and the site at nothing delivered.
-10. Take the minimum off (`min=0`). Once Bob carries the Wood, select the second foundation and click Cancel: he takes the Wood back, and A reads 7 again.
-11. Exit the game (`/api/control?action=exit`).
+9. Give A a minimum of 7 (`/api/dev/storage?at=<BX+4>,<BY>&item=Wood&priority=Critical&min=7&max=0`) and blueprint a second clear square: Bob takes all 7, and A reads 0. Once he carries them, select the second foundation and click Cancel: he takes the Wood back, and A reads 7 again.
+10. Blueprint the second square again and let him deliver the 7: A reads 0, and in Tasks a "Cut for Wood" row for A appears, "Blocked: needs a tool - Axe" with "needs 7" (Bob has no axe).
+11. Cancel the second foundation, so its 7 Wood lies on the ground: with no click on A, Bob hauls it into A, which reads 7 again, and the "Cut for Wood" row is gone.
+12. Filling up to a minimum goes first. Set both to Medium, B short of a minimum (`/api/dev/storage?at=<BX+4>,<BY>&item=Wood&priority=Medium&min=0&max=0`, then `/api/dev/storage?at=<BX+8>,<BY>&item=Wood&priority=Medium&min=7&max=0`, with B empty) and drop 10 Wood on the far side of A (`/api/dev/give?material=Wood&n=10&where=loose&at=<BX+2.5>,<BY+1.5>`): Bob carries it past A into B. Drop 10 more there: B is above its minimum, so they go into A.
+13. Exit the game (`/api/control?action=exit`).
 
 ---
 
@@ -59,8 +62,9 @@ Storage container A is the one at `BX+4`, storage container B the one at `BX+8`.
 
 **Pass:** wood moves only from the lower-priority storage container to the higher one, stops at the higher storage container's
 max, leaves the lower storage container its minimum, and reverses direction only when the priorities do; a build site takes
-what it needs from a storage container of any priority, never into its minimum.
+what it needs from a storage container of any priority, down to nothing, and the storage container is filled up to its
+minimum again.
 
-**Fail:** wood moves between same-priority storage containers; the higher storage container goes past its max; the lower storage container
-drops below its minimum; wood goes from the higher storage container to the lower one; Bob stands idle for 10 s with
+**Fail:** wood moves between same-priority storage containers; the higher storage container goes past its max; a pull takes the lower storage container
+below its minimum; a site waits for goods a storage container holds at its minimum; wood goes from the higher storage container to the lower one; Bob stands idle for 10 s with
 a pull open.

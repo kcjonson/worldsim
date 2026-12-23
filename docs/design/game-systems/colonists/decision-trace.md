@@ -73,7 +73,7 @@ Options are sorted by a lexicographic key (see [Priority Config](./priority-conf
 
 1. `tier`, lower first: the position of the option's rung in the `<ladder>` of `priority-tuning.xml`, set when the option is offered. A need below its critical threshold is on `critical_need`, any other need below its seek threshold on `ordinary_need`, a craft, a build, a teardown, and provisioning that serves an active work order (or furniture already carried) on `committed_work`, other hauls, harvests, and placements on `opportunistic_work`, and the idle rows (gathering food, then wandering) and a satisfied need on `idle`.
 2. `gatheringRank`, higher first (a source that tops up a gathering trip, and last a source another one beats).
-3. `score`, higher first, compared only within a tier: `distanceFactor + skillBonus + taskAgeBonus + hysteresisBonus + storagePriorityBias`.
+3. `score`, higher first, compared only within a tier: `distanceFactor + skillBonus + taskAgeBonus + hysteresisBonus + storagePriorityBias + belowMinimumBonus + markBonus`.
 4. `tiebreakId`, lower first, so equal options resolve the same way on every machine.
 
 No score can lift an option across a tier boundary, so a hungry colonist (`ordinary_need`) finishes a work-order delivery (`committed_work`) before eating, and a critically hungry one (`critical_need`) stops for food.
