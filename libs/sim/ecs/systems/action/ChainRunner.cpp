@@ -500,6 +500,9 @@ namespace ecs {
 		// for a root settles them the way a chain the decision replaces does.
 		actor.task.abandonCargo();
 		actor.task.claims.clear();
+		// No longer bound for sleep, he holds the work he put down again: its claims go back in the index here, or it is without
+		// them until he next takes something up.
+		actor.task.boundForSleep = false;
 		fileClaims(actor);
 		actor.task.clear();
 		actor.task.timeSinceEvaluation = 0.0F;
