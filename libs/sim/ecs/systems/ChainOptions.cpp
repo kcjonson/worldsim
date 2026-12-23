@@ -1561,7 +1561,7 @@ namespace ecs {
 					 .source = offer.source.resolved() ? offer.source.defNameId : option.targetDefNameId.value_or(0U)}
 				);
 				if (decision.priorities != nullptr) {
-					option.workPriorityBonus = workPriorityPoints(decision.priorities->settings[option.row.index]);
+					option.workPriorityBonus = priorityPointsOf(decision, offer, option.row);
 				}
 			}
 		};
@@ -1828,16 +1828,23 @@ namespace ecs {
 			  .item = offer.goal.item,
 			  .source = source.defNameId}
 		 );
-		float points = workPriorityPoints(decision.priorities->settings[row.index]);
+		trip->favoredSeconds += metersWorth(priorityPointsOf(decision, offer, row)) * decision.secondsPerMeter;
+		return trip;
+	}
+
+	float AIDecisionSystem::priorityPointsOf(
+		const ChainDecision& decision, const ChainOffer& offer, assets::EntryHandle<assets::WorkRow> row
+	) {
+		const float points = workPriorityPoints(decision.priorities->settings[row.index]);
 		// On his way to a source he turns to another for the same goods only for a cheaper trip, never for a better number, or
 		// two colonists would go on taking up what the other lets go of: each covers the shortfall the other set out for.
-		const auto& running = decision.currentTask.chain;
-		if (running.active() && running.row.valid() && !running.goodsTaken && !running.goal.carried &&
-			running.goal.rootGoalId == offer.goal.rootGoalId && running.goal.item == offer.goal.item) {
-			points = std::min(points, workPriorityPoints(decision.priorities->settings[running.row.index]));
+		const ChainProgress& running = decision.currentTask.chain;
+		const bool onHisWay = running.active() && running.row.valid() && !running.goodsTaken && !running.goal.carried;
+		if (!onHisWay || offer.goal.carried || running.goal.item == 0 || running.goal.rootGoalId != offer.goal.rootGoalId ||
+			running.goal.item != offer.goal.item) {
+			return points;
 		}
-		trip->favoredSeconds += metersWorth(points) * decision.secondsPerMeter;
-		return trip;
+		return std::min(points, workPriorityPoints(decision.priorities->settings[running.row.index]));
 	}
 
 	void AIDecisionSystem::noteReturnTrip(const ChainDecision& decision, const ChainOffer& offer, const queries::QueryCandidate& source) {

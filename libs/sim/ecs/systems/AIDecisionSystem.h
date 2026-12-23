@@ -1143,6 +1143,12 @@ private:
 	/// gather for the offer's root.
 	void noteReturnTrip(const ChainDecision& decision, const ChainOffer& offer, const queries::QueryCandidate& source);
 
+	/// What the player's priority for `row`, the row of `offer`, is worth in score points. Fetching the goods he is already on
+	/// his way to get, for the same goal, counts for no better a number than the fetch he is on. For a decision with
+	/// priorities.
+	[[nodiscard]] static float
+	priorityPointsOf(const ChainDecision& decision, const ChainOffer& offer, assets::EntryHandle<assets::WorkRow> row);
+
 	/// The trip for `source`, which `offer`'s source query ranked, favored by what the player's priority for the work is
 	/// worth in walking beside what the query favors it by (a mark); none for a source no trip was worked out for.
 	[[nodiscard]] std::optional<queries::SupplyTrip>

@@ -7868,6 +7868,83 @@ namespace ecs::test {
 		EXPECT_LE(turns, 6);
 	}
 
+	// A pull is weighed against a cut by score, not by trip, and holds the same way. The box is short of its minimum and he is
+	// on his way to one of its level when he learns of a rock beside it. Where both wait for him he cuts.
+	TEST_F(WorkTableDecisionTest, ABetterNumberTurnsNobodyFromAPullToACut) {
+		for (const bool onHisWay : {true, false}) {
+			SCOPED_TRACE(onHisWay ? "on the pull" : "both wait");
+			startOver();
+			registerHarvestable("StoneRock", "Stone", 3, 3, /*durability=*/10.0F);
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			setMinimum(ruledStorageContainer({0.0F, 5.0F}, storageBoxRules()), "Stone", 3);
+			storageHolding({20.0F, 0.0F}, "Stone", 8, {colonist});
+			set(colonist, "hauling", workPriorityAt(9));
+			set(colonist, "gathering", workPriorityAt(1));
+			if (onHisWay) {
+				ASSERT_EQ(setsOutOn(colonist), "haul_from_container");
+			}
+			remember(colonist, {20.0F, 1.0F}, "StoneRock", assets::CapabilityType::Harvestable);
+			EXPECT_EQ(runStill([&] { return cutting(colonist); }), !onHisWay);
+			EXPECT_GT(optionsOn(colonist, "cut_and_carry_in"), 0U) << "the rock was a choice";
+		}
+	}
+
+	// Of two boxes short of their minimums at one level, his numbers pick: Hauling at 1 and Gathering at 9, he brings the
+	// pile. Short of nothing, the pile's box waits behind the rock's, though it stands a level higher.
+	TEST_F(WorkTableDecisionTest, AShortStorageContainerGoesBeforeOneALevelHigherWhateverHisNumbers) {
+		for (const bool pilesBoxShort : {true, false}) {
+			SCOPED_TRACE(pilesBoxShort ? "both short" : "the rock's alone short");
+			startOver();
+			registerItem("Pebble", 1, 1.0F);
+			registerHarvestable("PebbleRock", "Pebble", 3, 3, /*durability=*/10.0F);
+			const auto boxFor = [&](glm::vec2 at, const char* item, StoragePriority level, uint32_t minimum) {
+				const StorageRule rule{
+					.defName = item, .category = assets::ItemCategory::RawMaterial, .priority = level, .minAmount = minimum
+				};
+				ruledStorageContainer(at, {rule});
+			};
+			boxFor({-5.0F, 5.0F}, "Stone", pilesBoxShort ? StoragePriority::Medium : StoragePriority::High, pilesBoxShort ? 3 : 0);
+			boxFor({5.0F, 5.0F}, "Pebble", StoragePriority::Medium, 3);
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			set(colonist, "hauling", workPriorityAt(1));
+			set(colonist, "gathering", workPriorityAt(9));
+			makePile({-10.0F, 0.0F}, stoneId, 6);
+			remember(colonist, {-10.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+			remember(colonist, {10.0F, 0.0F}, "PebbleRock", assets::CapabilityType::Harvestable);
+			EXPECT_EQ(setsOutOn(colonist), pilesBoxShort ? "haul_from_pile" : "cut_and_carry_in");
+			EXPECT_GT(optionsOn(colonist, "haul_from_pile"), 0U);
+			EXPECT_GT(optionsOn(colonist, "cut_and_carry_in"), 0U);
+		}
+	}
+
+	// A box short of its minimum is filled by whichever way is left to him. Who may only cut brings his cuts in, up to the
+	// minimum, and leaves the pile and the other box; who may only haul brings the pile and leaves the rock.
+	TEST_F(WorkTableDecisionTest, AShortStorageContainerIsFilledByTheWorkLeftOnForHim) {
+		for (const char* off : {"hauling", "gathering"}) {
+			SCOPED_TRACE(off);
+			startOver();
+			registerHarvestable("StoneRock", "Stone", 3, 3, /*durability=*/10.0F);
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			const EntityID box = ruledStorageContainer({0.0F, 5.0F}, storageBoxRules());
+			setMinimum(box, "Stone", 6);
+			const EntityID other = storageHolding({10.0F, 0.0F}, "Stone", 4, {colonist});
+			set(colonist, off, kWorkForbidden);
+			makePile({-3.0F, 0.0F}, stoneId, 9);
+			remember(colonist, {-3.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+			remember(colonist, {4.0F, 0.0F}, "StoneRock", assets::CapabilityType::Harvestable);
+			const bool onlyCuts = std::string_view(off) == "hauling";
+			const auto doesWhatIsOff = [&] {
+				return onlyCuts ? running(colonist, "haul_from_pile") || running(colonist, "haul_from_container")
+								: running(colonist, "cut_and_carry_in");
+			};
+			ASSERT_TRUE(runUntil([&] { return doesWhatIsOff() || stored(box, "Stone") >= 6; }));
+			EXPECT_FALSE(runUntil([&] { return doesWhatIsOff() || cutting(colonist); }, 600)) << "or cuts past the minimum";
+			EXPECT_EQ(stored(box, "Stone"), onlyCuts ? 6U : 9U);
+			EXPECT_EQ(stored(other, "Stone"), 4U);
+			EXPECT_EQ(carried(colonist, "Stone"), 0U);
+		}
+	}
+
 	// Every row on one number is no preference: he goes for what he goes for with nothing set. The box is two Sticks short, so
 	// the tree and the pile of twelve are both weighed for two, and three steps the other way are enough to turn him.
 	TEST_F(WorkTableDecisionTest, EveryRowOnOneNumberPicksWhatNothingSetPicks) {
