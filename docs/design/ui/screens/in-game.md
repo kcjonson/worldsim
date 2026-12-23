@@ -130,7 +130,7 @@ The colonist's thoughts, the same list as the dossier's [Log tab](#log-tab-1): t
 
 ### Actions row
 
-Below the tab body, a hairline top border, then three small buttons: Draft (data tone, icon `bolt`), Go to (secondary, icon `crosshair`), Priorities (ghost, icon `list`).
+Below the tab body, a hairline top border, then three small buttons: Draft (data tone, icon `bolt`), Go to (secondary, icon `crosshair`), Priorities (ghost, icon `list`), which opens the [work table](../../game-systems/colonists/work-priorities.md) at his column.
 
 ---
 
@@ -261,7 +261,7 @@ Opened by double-clicking a colonist card (roster or info panel eye button). A `
 > - **Gear tab — not implemented to the prototype.** The in-game tab is a sparse hands + inventory readout; the full paper-doll (3-column worn slots + figure + hand slots, weight-based pack, belt slots, carry meter) is **not built**. This is the biggest remaining gap.
 > - **Skills, Social: placeholders.** Rendered as honest "not yet simulated" empty states; no backing systems exist yet (no skills or relationships systems).
 > - **Bio traits** render as plain text, not `Badge` chips. **Tasks** current-task panel is simpler than the prototype (no progress bar / type / distance breakdown). **Memory** entity rows show map coordinates, not distance-from-colonist, and "Threats" is a placeholder category.
-> - **Footer:** Close works; **Work Priorities** and **Draft** are visual-only (no backing systems).
+> - **Footer:** Close works, and **Work Priorities** opens the [work table](../../game-systems/colonists/work-priorities.md) at his column; **Draft** is visual-only (no backing system).
 > - Size: the dialog is the prototype's 760 ui px wide, and as tall as its tallest tab needs for that colonist (Tasks and Log aside, see [Tabs](#tabs-8)), measured when it opens and held until it closes, so switching tabs, new data, or pressing the eye button again for the same or another colonist never resizes it; a tab that later outgrows it scrolls. The interface scales to the window ([Interface scaling](../ui-scale-setting.md)). Its height is capped at 86% of the canvas (width 92%) and the tab area scrolls in what's left, so it fits the smallest canvas. The Gear tab's paper doll is the tallest for most colonists (about 480 ui px of tab, a 770 ui px dialog), so the Bio tab sits in more room than the mock's, which sized each tab on its own.
 > - Not yet stress-tested for text overflow with a **data-rich colonist** (long backstory, full gear, many known entities/tasks); only placeholder data has been exercised.
 
@@ -348,7 +348,7 @@ Trailing muted note: memory is personal (not the colony's shared map) and goes s
 
 The colonist's work, drawn from the colony goal registry. A prominent **Currently** panel (amber left border) shows the active, self-assigned task: type (Chakra Petch), target, nav state + distance (mono), and a progress `Meter`. Below a "Known Work" `Divider`, the Tasks panel's rows for the goals the colonist works or its last decision offered work toward (a craft or build counts as well as a cut or haul), distances measured from the colonist; "No known work nearby." when there are none, and a "+N more" line past 40. Each row: the goal over its detail (the panel's detail, e.g. "Idris; needs 12, 4 on the way"), the distance, and the status as a `Badge`: Working (`data`), Available (`ok`), Blocked (`crit`), either Waiting (`warn`), anything else plain.
 
-Trailing muted note: colonists pick the highest-priority job they know about on their own; per-colonist preferences live under Work Priorities (the planned control wired to the footer button).
+Trailing muted note: colonists pick the highest-priority job they know about on their own; what the player wants each one to favour is set in the [work table](../../game-systems/colonists/work-priorities.md), which the footer's Work Priorities opens.
 
 #### Log tab
 
