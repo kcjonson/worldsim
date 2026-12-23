@@ -219,6 +219,11 @@ namespace assets {
 		static constexpr size_t kNeckBone = 1;
 		[[nodiscard]] size_t	boneCount() const { return 2 + limbs.size() * 3; }
 		[[nodiscard]] static constexpr size_t limbBone(size_t limb, size_t bone) { return 2 + limb * 3 + bone; }
+		/// Parts are numbered spine, neck, then each side's limbs, a limb's three bones in order: the spine's and the
+		/// neck's part numbers are their bones'.
+		[[nodiscard]] size_t				  partCount() const { return 2 + limbs.size() * 6; }
+		[[nodiscard]] size_t				  limbPart(size_t limb, size_t side, size_t bone) const { return 2 + (side * limbs.size() + limb) * 3 + bone; }
+		[[nodiscard]] size_t				  partBone(size_t part) const { return part < 2 ? part : 2 + (part - 2) % (limbs.size() * 3); }
 		[[nodiscard]] std::optional<size_t>	  boneIndex(std::string_view name) const {
 			  if (name == spineBone) {
 				  return kSpineBone;

@@ -98,7 +98,7 @@ namespace assets {
 				const glm::vec3 to = pose.joints[limbJoint(limb, side, onFirst ? 1 : 2)];
 				return LimbPoint{
 					.point = glm::mix(from, to, fraction),
-					.radius = reachOf(sectionAt(args.body.sections[bone], fraction)) + args.dressed[bone].wornBetween(fraction - 0.01F, fraction + 0.01F),
+					.radius = reachOf(sectionAt(args.body.sections[bone], fraction)) + args.dressed[skeleton.limbPart(limb, side, onFirst ? 0 : 1)].wornBetween(fraction - 0.01F, fraction + 0.01F),
 				};
 			};
 
@@ -261,14 +261,14 @@ namespace assets {
 				if (!bone.has_value() || !drawnAt(def.lod, args.pixelsPerMeter)) {
 					continue;
 				}
-				// As wide at least as the bone is at the joint with what it wears, its shape kept.
-				const float needed = reachOf(sectionAt(args.body.sections[*bone], 0.0F)) + args.dressed[*bone].wornBetween(0.0F, 0.01F) + kCapClearance;
-				const float growth = std::max(1.0F, needed / std::min(def.radii.x, def.radii.y));
 				for (size_t part = 0; part < args.spans.size(); ++part) {
 					const FigurePartSpan& span = args.spans[part];
 					if (span.bone != *bone) {
 						continue;
 					}
+					// As wide at least as the bone is at the joint with what it wears, its shape kept.
+					const float needed = reachOf(sectionAt(args.body.sections[*bone], 0.0F)) + args.dressed[part].wornBetween(0.0F, 0.01F) + kCapClearance;
+					const float growth = std::max(1.0F, needed / std::min(def.radii.x, def.radii.y));
 					const float side = span.limb.has_value() && span.side == kRightSide ? -1.0F : 1.0F;
 					garments.caps.push_back({
 						.volume =

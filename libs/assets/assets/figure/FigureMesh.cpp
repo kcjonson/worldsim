@@ -373,7 +373,7 @@ namespace assets {
 			std::vector<Part>	  parts;
 			std::vector<Seam>	  seams;
 			FigurePose			  pose;
-			std::vector<DressedBone> dressed;
+			std::vector<DressedBone> dressed; ///< by part
 			std::vector<OrderPart> order; ///< the parts, then the head, a cover, and what he carries
 			std::vector<size_t>	  drawOrder; ///< of `order`, back to front, without the parts under a hang
 			size_t				  headIndex = 0;
@@ -1083,8 +1083,8 @@ namespace assets {
 					});
 				}
 			}
-			for (Part& part : parts) {
-				part.dressed = &dressed[part.bone];
+			for (size_t index = 0; index < parts.size(); ++index) {
+				parts[index].dressed = &dressed[index];
 			}
 
 			// What the outfit adds to the parts: caps on joints, a pack on the back, a hang over the legs.

@@ -222,8 +222,8 @@ TEST_F(FigureGarmentsTest, AHangHoldsBothLegsThroughTheWalk) {
 					float			  radius;
 					const SectionKey& ring;
 				} levels[] = {
-					{knee, reachOf(sectionAt(body.sections[thigh], 1.0F)) + dressed.bones[thigh].wornBetween(0.99F, 1.0F), hang.keys[1]},
-					{glm::mix(knee, ankle, past), reachOf(sectionAt(body.sections[shin], past)) + dressed.bones[shin].wornBetween(past - 0.01F, past + 0.01F),
+					{knee, reachOf(sectionAt(body.sections[thigh], 1.0F)) + dressed.bones[human->figure->skeleton.limbPart(hang.limb, side, 0)].wornBetween(0.99F, 1.0F), hang.keys[1]},
+					{glm::mix(knee, ankle, past), reachOf(sectionAt(body.sections[shin], past)) + dressed.bones[human->figure->skeleton.limbPart(hang.limb, side, 1)].wornBetween(past - 0.01F, past + 0.01F),
 					 hang.keys[2]},
 				};
 				for (const auto& level : levels) {
@@ -255,10 +255,10 @@ TEST_F(FigureGarmentsTest, ACapSitsOnEachSidesJointAndIsWiderThanTheArmUnderIt) 
 		const FigureBody body = human->built(build.girth, build.muscle);
 		const Dressed	 dressed = dress(body, guard, "stand", 0.0F);
 		ASSERT_EQ(dressed.garments.caps.size(), 2U) << build.name;
-		const float under = reachOf(sectionAt(body.sections[upperArm], 0.0F)) + dressed.bones[upperArm].wornBetween(0.0F, 0.01F);
 		float		sides = 1.0F;
 		for (const FigureCap& cap : dressed.garments.caps) {
 			EXPECT_EQ(dressed.spans[cap.part].bone, upperArm);
+			const float under = reachOf(sectionAt(body.sections[upperArm], 0.0F)) + dressed.bones[cap.part].wornBetween(0.0F, 0.01F);
 			EXPECT_GT(std::min(cap.volume.radii.x, cap.volume.radii.y), under) << build.name;
 			sides *= glm::dot(cap.volume.centre - dressed.pose.joints[kSpineTopJoint], dressed.pose.across);
 		}

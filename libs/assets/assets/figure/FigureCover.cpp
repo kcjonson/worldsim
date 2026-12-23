@@ -53,7 +53,7 @@ namespace assets {
 					spec.roundEnd = def.roundEnd;
 				}
 			}
-			const float worn = dressed[span.bone].wornBetween(0.0F, 1.0F);
+			const float worn = dressed[index].wornBetween(0.0F, 1.0F);
 			const LoftGeometry geometry = loftGeometry(spec, 0.0F, 1.0F, {.from = 0.0F, .to = 1.0F, .start = worn, .end = worn}, detail);
 			for (size_t ring = 0; ring < geometry.rings.size(); ++ring) {
 				CoverSection& section = part.sections.emplace_back();

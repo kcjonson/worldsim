@@ -170,12 +170,12 @@ Measured pieces hide what's under them (`PartStretch` shows only the highest ran
 
 ### Painting one part
 
-1. Every layer's outline, the skin's and each cloth's, in the outline colour (section 5).
-2. The skin.
+1. Every slot layer's outline, in the outline colour (section 5).
+2. The skin and the measured pieces, each stretch's outline and then its fill, as today. A measured hem or cuff keeps its line, which is only there because its outline is painted over the stretch beside it.
 3. Each cloth layer, innermost first. Its pieces in their colour times the figure's `shade`; then the pieces again in full colour, clipped to the convex hull of the part's lit rings at that layer's stand-off. A piece wholly inside the hull is painted once, in full colour. A level that doesn't draw the part's tone paints one flat tone.
 4. Shells, then caps, as today.
 
-All outlines come before all fills because an outline reaches past its shape. Painted in turn, a jacket's would run across the shirt in its opening.
+Slot cloth's outlines come before its fills because an outline reaches past its shape. Painted in turn, a jacket's would run across the shirt in its opening.
 
 ### Across a joint
 
@@ -364,7 +364,7 @@ Changes: `FigureDef.h` (`GarmentSlotDef`, `shade`, the three tessellation lists)
 
 Steps, each a commit:
 
-1. `dressFigure` by part, and all of a part's outlines before its fills. The shipped outfits keep their triangle counts.
+1. `dressFigure` by part. The shipped outfits draw as they did, triangle for triangle.
 2. Load, cut, and report. Nothing is drawn yet.
 3. Wrap and paint.
 4. Leave out what's covered.

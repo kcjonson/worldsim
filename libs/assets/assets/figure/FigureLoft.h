@@ -102,6 +102,7 @@ namespace assets {
 		float  to = 1.0F;
 	};
 
+	/// What one part wears: each side of a limb has its own.
 	struct DressedBone {
 		std::vector<PartLayer>	 layers; ///< the bare body first
 		std::vector<PartStretch> stretches; ///< in order along the bone
@@ -112,8 +113,9 @@ namespace assets {
 		[[nodiscard]] float wornBetween(float from, float to) const;
 	};
 
-	/// Every bone's layers and visible stretches under `outfit` (innermost garment first), with the pieces a level of
-	/// `pixelsPerMeter` draws, but for the garments put by during `clip` (GarmentDef::wornDuring).
+	/// Every part's layers and visible stretches (SkeletonDef's part numbers) under `outfit` (innermost garment first),
+	/// with the pieces a level of `pixelsPerMeter` draws, but for the garments put by during `clip`
+	/// (GarmentDef::wornDuring).
 	[[nodiscard]] std::vector<DressedBone>
 	dressFigure(const FigureDef& figure, std::span<const FigureWorn> outfit, cedar::Color skin, float pixelsPerMeter, const ClipDef& clip);
 

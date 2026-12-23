@@ -161,9 +161,9 @@ namespace assets {
 	}
 
 	std::vector<DressedBone> dressFigure(const FigureDef& figure, std::span<const FigureWorn> outfit, cedar::Color skin, float pixelsPerMeter, const ClipDef& clip) {
-		std::vector<DressedBone> bones(figure.skeleton.boneCount());
-		for (DressedBone& bone : bones) {
-			bone.layers.push_back({.standOff = {}, .color = skin, .rank = 0, .worn = nullptr, .decals = nullptr});
+		std::vector<DressedBone> parts(figure.skeleton.partCount());
+		for (DressedBone& part : parts) {
+			part.layers.push_back({.standOff = {}, .color = skin, .rank = 0, .worn = nullptr, .decals = nullptr});
 		}
 		for (size_t index = 0; index < outfit.size(); ++index) {
 			const FigureWorn& worn = outfit[index];
@@ -175,17 +175,21 @@ namespace assets {
 				if (!boneIndex.has_value() || !drawnAt(piece.lod, pixelsPerMeter)) {
 					continue;
 				}
-				DressedBone& bone = bones[*boneIndex];
-				// It stands clear of the largest stand-off already on the stretch it covers.
-				const float under = bone.wornBetween(piece.from, piece.to);
-				const float bump = std::max(0.0F, under + kLayerClearance - std::min(piece.standOffStart, piece.standOffEnd));
-				bone.layers.push_back({
-					.standOff = {.from = piece.from, .to = piece.to, .start = piece.standOffStart + bump, .end = piece.standOffEnd + bump},
-					.color = worn.colors[piece.color],
-					.rank = static_cast<int>(index + 1) * 10 + piece.over,
-					.worn = &worn,
-					.decals = &piece.decals,
-				});
+				for (size_t part = 0; part < parts.size(); ++part) {
+					if (figure.skeleton.partBone(part) != *boneIndex) {
+						continue;
+					}
+					// It stands clear of the largest stand-off already on the stretch it covers.
+					const float under = parts[part].wornBetween(piece.from, piece.to);
+					const float bump = std::max(0.0F, under + kLayerClearance - std::min(piece.standOffStart, piece.standOffEnd));
+					parts[part].layers.push_back({
+						.standOff = {.from = piece.from, .to = piece.to, .start = piece.standOffStart + bump, .end = piece.standOffEnd + bump},
+						.color = worn.colors[piece.color],
+						.rank = static_cast<int>(index + 1) * 10 + piece.over,
+						.worn = &worn,
+						.decals = &piece.decals,
+					});
+				}
 			}
 		}
 		// A shell lies on everything the outfit puts on its stretch, whatever the order they are worn in.
@@ -198,19 +202,23 @@ namespace assets {
 				if (!boneIndex.has_value() || !drawnAt(shell.lod, pixelsPerMeter)) {
 					continue;
 				}
-				DressedBone& bone = bones[*boneIndex];
-				const float	 off = bone.wornBetween(shell.from, shell.to) + shell.standOff;
-				bone.shells.push_back({
-					.standOff = {.from = shell.from, .to = shell.to, .start = off, .end = off},
-					.color = {},
-					.rank = 0,
-					.worn = &worn,
-					.decals = &shell.decals,
-				});
+				for (size_t part = 0; part < parts.size(); ++part) {
+					if (figure.skeleton.partBone(part) != *boneIndex) {
+						continue;
+					}
+					const float off = parts[part].wornBetween(shell.from, shell.to) + shell.standOff;
+					parts[part].shells.push_back({
+						.standOff = {.from = shell.from, .to = shell.to, .start = off, .end = off},
+						.color = {},
+						.rank = 0,
+						.worn = &worn,
+						.decals = &shell.decals,
+					});
+				}
 			}
 		}
 
-		for (DressedBone& bone : bones) {
+		for (DressedBone& bone : parts) {
 			std::vector<float> cuts;
 			for (const PartLayer& layer : bone.layers) {
 				cuts.push_back(layer.standOff.from);
@@ -235,7 +243,7 @@ namespace assets {
 				}
 			}
 		}
-		return bones;
+		return parts;
 	}
 
 } // namespace assets
