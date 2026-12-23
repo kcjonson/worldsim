@@ -20,19 +20,20 @@ namespace world_sim {
 		/// A piece of furniture or a station, in its crate or out of it: one entity whichever it is.
 		template <typename Item>
 		Selection liveItem(const Item& item, const ecs::World& entities) {
-			if (!entities.isAlive(item.entityId)) {
+			const ItemState state = itemState(entities, item.entityId);
+			if (state == ItemState::Gone) {
 				return NoSelection{};
 			}
 			const ecs::Location*	location = entities.getComponent<ecs::Location>(item.entityId);
 			const world::WorldPoint point = location != nullptr ? location->point : item.point;
-			if (ecs::isWorkingStation(entities, item.entityId)) {
+			if (state == ItemState::Station) {
 				return CraftingStationSelection{.entityId = item.entityId, .defName = item.defName, .point = point};
 			}
 			return FurnitureSelection{
 				.entityId = item.entityId,
 				.defName = item.defName,
 				.point = point,
-				.isPackaged = entities.hasComponent<ecs::Packaged>(item.entityId),
+				.isPackaged = state == ItemState::Crated,
 			};
 		}
 
@@ -40,6 +41,16 @@ namespace world_sim {
 		inline constexpr bool kUnhandled = false;
 
 	} // namespace
+
+	ItemState itemState(const ecs::World& entities, ecs::EntityID item) {
+		if (!entities.isAlive(item)) {
+			return ItemState::Gone;
+		}
+		if (entities.hasComponent<ecs::Packaged>(item)) {
+			return ItemState::Crated;
+		}
+		return ecs::isWorkingStation(entities, item) ? ItemState::Station : ItemState::Furniture;
+	}
 
 	Selection liveSelection(const Selection& selection, const SelectableWorld& world) {
 		return std::visit(

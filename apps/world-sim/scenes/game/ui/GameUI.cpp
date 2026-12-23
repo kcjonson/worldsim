@@ -1,5 +1,6 @@
 #include "GameUI.h"
 
+#include "scenes/game/world/selection/LiveSelection.h"
 #include "scenes/shared/SalalUi.h"
 
 #include <ecs/ColonyMembership.h>
@@ -286,6 +287,13 @@ namespace world_sim {
 		}
 		if (colonistDetailsDialog->isOpen()) {
 			colonistDetailsDialog->update(ecsWorld, deltaTime);
+		}
+		// A dialog closes with its thing, whatever took it, and when it is packed up: a crate takes no orders and no rules.
+		if (craftingDialog->isOpen() && itemState(ecsWorld, craftingDialog->getStationId()) != ItemState::Station) {
+			hideCraftingDialog();
+		}
+		if (storageConfigDialog->isOpen() && itemState(ecsWorld, storageConfigDialog->getContainerId()) != ItemState::Furniture) {
+			hideStorageConfigDialog();
 		}
 		if (craftingDialog->isOpen()) {
 			craftingDialog->update(ecsWorld, recipeRegistry);

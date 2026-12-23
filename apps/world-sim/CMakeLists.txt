@@ -47,6 +47,7 @@ add_library(world-sim-game STATIC
     scenes/game/ui/dialogs/ColonistDetailsModel.cpp
     scenes/game/ui/dialogs/CraftingDialog.cpp
     scenes/game/ui/dialogs/CraftingDialogModel.cpp
+    scenes/game/ui/dialogs/DialogSize.cpp
     scenes/game/ui/dialogs/PauseMenuDialog.cpp
     scenes/game/ui/dialogs/StorageConfigDialog.cpp
     scenes/game/ui/dialogs/StorageConfigDialogModel.cpp

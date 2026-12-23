@@ -21,6 +21,8 @@
 #include <assets/ConstructionRegistry.h>
 #include <assets/RecipeRegistry.h>
 #include <assets/TraitRegistry.h>
+#include <ecs/ChunkHolding.h>
+#include <ecs/ColliderEntityIndex.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/LandingPoints.test.h>
@@ -32,13 +34,17 @@
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Needs.h>
+#include <ecs/components/Packaged.h>
+#include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Transform.h>
+#include <ecs/components/WorkQueue.h>
 #include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/ActionSystem.h>
 #include <ecs/systems/ChainWiring.test.h>
 #include <ecs/systems/MoodSystem.h>
+#include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
 #include <test-support/TempFolder.h>
@@ -46,6 +52,7 @@
 #include <sitka/components/Dialog.h>
 #include <sitka/components/DropdownButton.h>
 #include <sitka/components/TabBar.h>
+#include <sitka/components/TextInput.h>
 #include <sitka/components/Toast.h>
 #include <sitka/components/Toggle.h>
 #include <sitka/shapes/Text.h>
@@ -404,10 +411,27 @@ namespace world_sim::testing {
 				return *scene;
 			}
 
-			// The open dossier's panel.
-			[[nodiscard]] sitka::Ref<sitka::Rectangle> dossierPanel() const {
-				const auto* dossier = static_cast<const sitka::Dialog*>(shown("colonist_dossier"));
-				return dossier != nullptr ? dossier->panel() : sitka::Ref<sitka::Rectangle>{};
+			// The panel of the open dialog `id`.
+			[[nodiscard]] sitka::Ref<sitka::Rectangle> dialogPanel(std::string_view id) const {
+				const auto* dialog = static_cast<const sitka::Dialog*>(shown(id));
+				return dialog != nullptr ? dialog->panel() : sitka::Ref<sitka::Rectangle>{};
+			}
+			[[nodiscard]] sitka::Ref<sitka::Rectangle> dossierPanel() const { return dialogPanel("colonist_dossier"); }
+
+			// The part of a dialog's column its content leaves empty; under 0, the column scrolls by that much.
+			[[nodiscard]] float emptyUnder(const sitka::Component& column) const {
+				float bottom = 0.0F;
+				for (const sitka::Component* child : childrenOf(column)) {
+					if (child->isVisible()) {
+						bottom = std::max(bottom, child->getBounds().y + child->getBounds().height);
+					}
+				}
+				return column.getSize().y - bottom;
+			}
+			[[nodiscard]] float emptyUnder(std::string_view columnId) const {
+				const sitka::Component* column = shown(columnId);
+				EXPECT_NE(column, nullptr) << columnId;
+				return column != nullptr ? emptyUnder(*column) : 0.0F;
 			}
 
 			// The key guide as it shows: its panel, or its chip while collapsed.
@@ -565,9 +589,9 @@ namespace world_sim::testing {
 		// scrolling from this canvas height at the default interface size.
 		constexpr float kSettingsListFitsFromCanvasHeight = 1080.0F;
 
-		// The prototype modal's cap, which the dossier's panel keeps to.
-		constexpr float kDossierMaxWidthShare = 0.92F;
-		constexpr float kDossierMaxHeightShare = 0.86F;
+		// The prototype modal's cap, which a dialog sized to its content keeps to.
+		constexpr float kDialogMaxWidthShare = 0.92F;
+		constexpr float kDialogMaxHeightShare = 0.86F;
 
 	} // namespace
 
@@ -1028,15 +1052,15 @@ namespace world_sim::testing {
 		const sitka::Ref<sitka::Rectangle> panel = dossierPanel();
 		ASSERT_NE(panel.get(), nullptr);
 		const float held = panel.get()->getSize().y;
-		EXPECT_LT(held, kDossierMaxHeightShare * app->scenes().top()->ui().getCanvas().y) << "pinned to the cap on the reference";
-		const ExpectedScrollbar tabScrolls{.id = "dossier_tab_area", .belowCanvasHeight = held / kDossierMaxHeightShare};
+		EXPECT_LT(held, kDialogMaxHeightShare * app->scenes().top()->ui().getCanvas().y) << "pinned to the cap on the reference";
+		const ExpectedScrollbar tabScrolls{.id = "dossier_tab_area", .belowCanvasHeight = held / kDialogMaxHeightShare};
 		const auto				panelSizes = [this, &panel] {
 			 return everywhere([this, &panel](const WindowSize& window) {
 				 (void)app::lintAt(*app, *platform, window.width, window.height);
 				 const cedar::Vec2	  canvas = app->scenes().top()->ui().getCanvas();
 				 const cedar::Vec2	  size = panel.get()->getSize();
 				 std::vector<std::string> lines{std::format("{:g}x{:g}", size.x, size.y)};
-				 if (size.x > (kDossierMaxWidthShare * canvas.x) + 0.5F || size.y > (kDossierMaxHeightShare * canvas.y) + 0.5F) {
+				 if (size.x > (kDialogMaxWidthShare * canvas.x) + 0.5F || size.y > (kDialogMaxHeightShare * canvas.y) + 0.5F) {
 					 lines.push_back(std::format("past the cap on a {:g}x{:g} canvas", canvas.x, canvas.y));
 				 }
 				 return lines;
@@ -1251,6 +1275,196 @@ namespace world_sim::testing {
 		EXPECT_EQ(lintEverywhere(), "");
 		EXPECT_EQ(unexpectedScrollbars({}), "");
 		EXPECT_TRUE(scene.hud().isStorageConfigVisible());
+	}
+
+	// As tall as its tallest recipe needs with the blocked note under it, and no taller, it keeps that size when its station
+	// becomes blocked, whichever recipe is chosen, and however long the queue gets, the queue scrolling; opened again, it is
+	// measured again.
+	TEST_F(SceneLayout, TheCraftingDialogIsSizedByItsTallestRecipeAndHoldsIt) {
+		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showCraftingDialog(opened.entities().station, "CraftingArea"); });
+		const sitka::Ref<sitka::Rectangle> panel = dialogPanel("crafting_dialog");
+		ASSERT_NE(panel.get(), nullptr);
+		const cedar::Vec2 opened = panel.get()->getSize();
+		const auto		  recipes = assets::RecipeRegistry::Get().getRecipesForStation("CraftingArea");
+		ASSERT_GT(recipes.size(), 1U);
+
+		EXPECT_EQ(shown("crafting_blocked"), nullptr);
+		const ecs::EntityID		 station = scene.entities().station;
+		ecs::ColliderEntityIndex obstacles;
+		static_cast<void>(obstacles.refresh(scene.ecsWorld(), assets::AssetRegistry::Get()));
+		ecs::PlacedItemIndex& placedItems = scene.ecsWorld().registerSystem<ecs::PlacedItemSystem>().items();
+		placedItems.refresh(obstacles, scene.ecsWorld(), assets::AssetRegistry::Get());
+		placedItems.setUse(station, false, ecs::UseState::Blocked, {}, false);
+		ASSERT_TRUE(ecs::nowhereToStand(scene.ecsWorld(), station));
+		frame();
+
+		float leastEmpty = std::numeric_limits<float>::infinity();
+		for (const assets::RecipeDef* recipe : recipes) {
+			press("crafting_recipe_" + recipe->defName);
+			frame();
+			EXPECT_EQ(panel.get()->getSize().x, opened.x) << recipe->defName;
+			EXPECT_EQ(panel.get()->getSize().y, opened.y) << recipe->defName;
+			for (const char* column : {"crafting_recipes", "crafting_details", "crafting_queue"}) {
+				leastEmpty = std::min(leastEmpty, emptyUnder(column));
+			}
+			const sitka::Component* note = shown("crafting_blocked");
+			ASSERT_NE(note, nullptr) << recipe->defName;
+			const cedar::Rect noteBounds = note->screenBounds();
+			const cedar::Rect column = shown("crafting_details")->screenBounds();
+			EXPECT_GE(noteBounds.y, column.y) << recipe->defName;
+			EXPECT_LE(noteBounds.y + noteBounds.height, column.y + column.height + 0.5F) << recipe->defName << ": the note is cut off";
+			EXPECT_EQ(shown("crafting_details")->getScroll().y, 0.0F) << recipe->defName;
+		}
+		EXPECT_NEAR(leastEmpty, 0.0F, 0.5F) << "with the note, the tallest column fills the dialog and doesn't scroll";
+
+		auto* queue = scene.ecsWorld().getComponent<ecs::WorkQueue>(scene.entities().station);
+		ASSERT_NE(queue, nullptr);
+		constexpr int kLongQueue = 30;
+		for (int job = 0; job < kLongQueue; ++job) {
+			queue->addJob("Recipe_Queued" + std::to_string(job));
+		}
+		frame();
+		frame();
+		EXPECT_LT(emptyUnder("crafting_queue"), 0.0F) << "the long queue scrolls";
+		EXPECT_EQ(panel.get()->getSize().x, opened.x);
+		EXPECT_EQ(panel.get()->getSize().y, opened.y) << "with a long queue";
+		EXPECT_EQ(lintEverywhere(), "");
+
+		scene.hud().hideCraftingDialog();
+		frame();
+		scene.hud().showCraftingDialog(scene.entities().station, "CraftingArea");
+		frame();
+		const sitka::Ref<sitka::Rectangle> reopened = dialogPanel("crafting_dialog");
+		ASSERT_NE(reopened.get(), nullptr);
+		EXPECT_GT(reopened.get()->getSize().y, opened.y) << "measured with the long queue";
+	}
+
+	// A station with more recipes than any window has room for: the dialog stops at the cap and its list scrolls.
+	TEST_F(SceneLayout, TheCraftingDialogStopsAtTheCapWithItsListScrolling) {
+		struct ShippedRecipesAgain {
+			~ShippedRecipesAgain() {
+				assets::RecipeRegistry::Get().clear();
+				assets::RecipeRegistry::Get().loadRecipesFromFolder(test_support::repoRoot() / "assets" / "recipes");
+			}
+		};
+		const ShippedRecipesAgain shippedAgain;
+		constexpr int			  kManyRecipes = 80;
+		for (int extra = 0; extra < kManyRecipes; ++extra) {
+			assets::RecipeDef recipe;
+			recipe.defName = "Recipe_Extra" + std::to_string(extra);
+			recipe.label = "Extra " + std::to_string(extra);
+			recipe.stationDefName = "CraftingArea";
+			recipe.innate = true;
+			assets::RecipeRegistry::Get().registerTestRecipe(recipe);
+		}
+		openHud([](HudScene& opened) { opened.hud().showCraftingDialog(opened.entities().station, "CraftingArea"); });
+		const sitka::Ref<sitka::Rectangle> panel = dialogPanel("crafting_dialog");
+		ASSERT_NE(panel.get(), nullptr);
+		EXPECT_EQ(
+			everywhere([this, &panel](const WindowSize& window) {
+				(void)app::lintAt(*app, *platform, window.width, window.height);
+				std::vector<std::string> wrong;
+				const float				 cap = kDialogMaxHeightShare * app->scenes().top()->ui().getCanvas().y;
+				if (std::abs(panel.get()->getSize().y - cap) > 0.5F) {
+					wrong.push_back(std::format("{:g} tall, not the cap's {:g}", panel.get()->getSize().y, cap));
+				}
+				if (emptyUnder("crafting_recipes") >= 0.0F) {
+					wrong.emplace_back("the list doesn't scroll");
+				}
+				return wrong;
+			}),
+			""
+		);
+		EXPECT_EQ(lintEverywhere(), "");
+	}
+
+	// As tall as the item list with every category open or the form needs, it keeps that size as an item is chosen, a
+	// category is closed and opened again, and rules are added; nothing it can show then scrolls.
+	TEST_F(SceneLayout, TheStorageDialogIsSizedByItsOpenListAndItsFormAndHoldsIt) {
+		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showStorageConfigDialog(opened.entities().storageContainer, "StorageBox"); });
+		const sitka::Ref<sitka::Rectangle> panel = dialogPanel("storage_dialog");
+		ASSERT_NE(panel.get(), nullptr);
+		const cedar::Vec2 opened = panel.get()->getSize();
+		const auto		  holds = [&](const char* after) {
+			   frame();
+			   EXPECT_EQ(panel.get()->getSize().x, opened.x) << after;
+			   EXPECT_EQ(panel.get()->getSize().y, opened.y) << after;
+			   EXPECT_EQ(unexpectedScrollbars({}), "") << after;
+		};
+		holds("as it opened");
+		press("storage_item_Wood");
+		holds("with an item chosen");
+		const sitka::Component& items = *shown("storage_category_0")->parent().get();
+		EXPECT_NEAR(std::min(emptyUnder("storage_form"), emptyUnder(items)), 0.0F, 0.5F) << "the taller column fills the dialog";
+		press("storage_category_0");
+		EXPECT_EQ(shown("storage_item_Wood"), nullptr);
+		holds("with a category closed");
+		press("storage_category_0");
+		holds("with the category open again");
+
+		press("storage_add_rule");
+		const auto& rules = scene.ecsWorld().getComponent<ecs::StorageConfiguration>(scene.entities().storageContainer)->rules;
+		ASSERT_TRUE(std::ranges::any_of(rules, [](const ecs::StorageRule& rule) { return rule.defName == "Wood"; }));
+		holds("with a rule added");
+		EXPECT_EQ(lintEverywhere(), "");
+	}
+
+	// Packed into its crate or destroyed, a station or a storage container takes the dialog open on it the same frame,
+	// and the menu open from it, the focus in it and the number half typed in it go too.
+	TEST_F(SceneLayout, ACraftingOrStorageDialogClosesWithItsThing) {
+		HudScene&				scene = openHud();
+		ecs::World&				world = scene.ecsWorld();
+		sitka::Context&			context = app->scenes().top()->ui();
+		const std::size_t		overlaysBefore = context.overlays().size();
+		const world::WorldPoint back = ecs::test::pointFromLanding(glm::vec2{4.0F, 6.0F});
+		const auto				crated = [&world](ecs::EntityID thing) { ecs::package(world, thing, ecs::Packaged{}); };
+		const auto				destroyed = [&world](ecs::EntityID thing) { world.destroyEntity(thing); };
+
+		const ecs::EntityID station = scene.entities().station;
+		const auto			openCrafting = [&] {
+			 scene.hud().showCraftingDialog(station, "CraftingArea");
+			 frame();
+			 ASSERT_TRUE(scene.hud().isCraftingDialogVisible());
+			 ASSERT_NE(context.focused().get(), nullptr);
+		};
+		const auto craftingEndsWhen = [&](const auto& taken) {
+			openCrafting();
+			taken(station);
+			frame();
+			EXPECT_FALSE(scene.hud().isCraftingDialogVisible());
+			EXPECT_EQ(shown("crafting_dialog"), nullptr);
+			EXPECT_EQ(context.overlays().size(), overlaysBefore);
+			EXPECT_EQ(context.focused().get(), nullptr);
+		};
+		craftingEndsWhen(crated);
+		ecs::install(world, station, back, std::nullopt);
+		craftingEndsWhen(destroyed);
+
+		const ecs::EntityID container = scene.entities().storageContainer;
+		const auto			storageEndsWhen = [&](const auto& taken) {
+			 scene.hud().showStorageConfigDialog(container, "StorageBox");
+			 frame();
+			 press("storage_item_Wood");
+			 const auto* minimum = static_cast<const sitka::TextInput*>(shown("storage_min"));
+			 ASSERT_NE(minimum, nullptr);
+			 EXPECT_EQ(minimum->getText(), "0") << "left from the last time it was open";
+			 press("storage_min");
+			 platform->push({.type = sitka::InputEvent::Type::Char, .codepoint = U'7'});
+			 frame();
+			 ASSERT_NE(minimum->getText(), "0");
+			 press("storage_priority");
+			 ASSERT_GT(context.overlays().size(), overlaysBefore + 1) << "the priority menu over the dialog";
+			 taken(container);
+			 frame();
+			 EXPECT_FALSE(scene.hud().isStorageConfigVisible());
+			 EXPECT_EQ(shown("storage_dialog"), nullptr);
+			 EXPECT_EQ(context.overlays().size(), overlaysBefore);
+			 EXPECT_EQ(context.focused().get(), nullptr);
+		};
+		storageEndsWhen(crated);
+		ecs::install(world, container, back, std::nullopt);
+		storageEndsWhen(destroyed);
+		EXPECT_EQ(lintEverywhere(), "");
 	}
 
 	TEST_F(SceneLayout, TheLoadFailureViewShowsTheFirstMessagesWrappedAndCountsTheRest) {
