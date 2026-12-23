@@ -50,7 +50,7 @@ So a padded jacket goes under a breastplate, a cap stays on under a helmet, and 
 
 A place is something the garment states. It isn't worked out from the shape: boots reach up the shin but only cover the feet, or they'd clash with trousers.
 
-Layers also decide what's drawn outside what. Where two garments on one layer meet, the one on the legs lies outside: shirts are always tucked into the waistband. The Traveller outfit's shirt hangs loose today and changes with this.
+Layers also decide what's drawn outside what. Where two garments on one layer meet, the one on the legs lies outside: shirts are always tucked into the waistband.
 
 ## Outfits
 

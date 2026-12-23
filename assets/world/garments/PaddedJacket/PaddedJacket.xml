@@ -5,7 +5,7 @@
     <defName>PaddedJacket</defName>
     <label>Padded Jacket</label>
     <assetType>garment</assetType>
-    <garment fits="Human">
+    <garment fits="Human" kind="jacket" places="body" layer="Over">
       <color name="main" value="#5F8291"/>
       <color name="trim" value="#3D5661"/>
       <piece bone="torso" from="0.2" to="1" standOff="0.042">

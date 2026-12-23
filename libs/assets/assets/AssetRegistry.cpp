@@ -1594,9 +1594,11 @@ namespace assets {
 			}
 
 			if (def.assetType == AssetType::Garment) {
-				def.garment = loadGarment(defNode, def.defName, m_validationReport);
+				def.garment = loadGarment(defNode, xmlPath, def.defName, m_validationReport);
 			} else if (defNode.child("garment")) {
-				m_validationReport.add(Severity::Error, def.defName, "garment", "<garment> is for a garment def (<assetType>garment</assetType>)");
+				m_validationReport.add(
+					Severity::Error, def.defName, "garment", "<garment> is for a garment def (<assetType>garment</assetType>)", xmlPath
+				);
 			}
 			if (def.assetType == AssetType::Figure) {
 				if (defNode.child("figure")) {

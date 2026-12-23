@@ -5,7 +5,7 @@
     <defName>Breastplate</defName>
     <label>Breastplate</label>
     <assetType>garment</assetType>
-    <garment fits="Human" armor="true">
+    <garment fits="Human" kind="breastplate" places="body legs" layer="Armour">
       <color name="main" value="#9AA4AC"/>
       <color name="trim" value="#6A737B"/>
       <color name="strap" value="#4A3424"/>

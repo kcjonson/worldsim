@@ -5,7 +5,7 @@
     <defName>Underclothes</defName>
     <label>Underclothes</label>
     <assetType>garment</assetType>
-    <garment fits="Human">
+    <garment fits="Human" kind="underclothes" places="body legs" layer="Underwear">
       <color name="main" value="#D9D2BD"/>
       <piece bone="torso" from="0" to="0.34" standOff="0.006"/>
       <piece bone="thigh" from="0" to="0.3" standOff="0.006"/>

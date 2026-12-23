@@ -5,7 +5,7 @@
     <defName>Trousers</defName>
     <label>Trousers</label>
     <assetType>garment</assetType>
-    <garment fits="Human">
+    <garment fits="Human" kind="trousers" places="legs" layer="Clothes">
       <color name="main" value="#465068"/>
       <color name="trim" value="#2B2119"/>
       <piece bone="torso" from="0" to="0.44" standOff="0.01"/>

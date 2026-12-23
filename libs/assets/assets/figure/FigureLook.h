@@ -27,8 +27,8 @@ namespace assets {
 		std::vector<FigureWorn>						   outfit;	 ///< innermost first
 	};
 
-	/// Puts `garment` on `look` over what it wears, in `colors` when they are as many as the garment's own, else in its
-	/// own. A name that is no garment def is left off.
+	/// Puts `garment` on `look` (putOn, FigureGarments.h), in `colors` when they are as many as the garment's own, else
+	/// in its own. A name that is no garment def is left off.
 	void wearGarment(FigureLook& look, const AssetRegistry& registry, std::string_view garment, std::span<const cedar::Color> colors);
 
 	/// A figure def's look: its base body in its first outfit. A garment def's: the figure it fits, wearing it and
