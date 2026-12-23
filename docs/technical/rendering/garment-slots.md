@@ -42,8 +42,8 @@ Inside a drawing:
 ### XML
 
 ```xml
-<garment fits="Human" kind="coat" places="body legs" layer="Over">
-  <color name="main" value="#6A4F3A"/>
+<garment fits="Human" kind="coat" places="body legs" layer="Over" materialGroup="cloth">
+  <color name="main"/>
   <color name="lapel" shade="0.6"/>
   <color name="buckle" value="#B9A04A"/>
   <slot name="body" loose="0.028"/>
@@ -53,7 +53,7 @@ Inside a drawing:
 </garment>
 ```
 
-**`<color>`**: `main` comes first and has a `value`, which is its colour until a garment has a material (WOR-1600 "A garment's material decides its colour, and settlers land owning their clothes"). Every other colour has exactly one of `value`, fixed, or `shade`, main's colour times a number above 0 and at most 2. A `shade` is worked out from main as worn, after an outfit's or a dye's override.
+**`<color>`**: `main` comes first and has neither: it is the colour of the material the garment was made of. Every other colour has exactly one of `value`, fixed, or `shade`, main's colour times a number above 0 and at most 2. A `shade` is worked out from main as worn, so it follows the material.
 
 **`<slot>`**: optional. A slot with files and no row has the defaults.
 
@@ -338,7 +338,6 @@ Every message names the def and the file, and inside a drawing the element and i
 | `body-front.svg`: draws nothing, or only past the template (on `head`, outside its circle) | error |
 | `body-front.svg`, an element: text, an image, `<use>`, `<style>`, a clip path, a mask, a filter, dashes, `evenodd`, or a colour the reader doesn't know | error |
 | `body-front.svg`: more than 1,400 corners once cut | error, from `cutGarments`, and the slot is left bare |
-| `<dye>`: its colour is a `shade` of main, which it would not change | error, from `checkFigureReferences` |
 | `body-front.svg`, an element: the garment has no colour `lapell`, and the ones it has | error |
 | `body-front.svg`, an element: a gradient, or a paint that isn't opaque | error |
 | `body-front.svg`: a bad `data-lod`, bad XML, or past the limits | error, in `readLodSvg`'s words |
@@ -372,14 +371,13 @@ Each with the smallest check. A failed check changes this doc before the work go
 
 ## 12. What is deleted, and what stays
 
-All in the redraw, in one change with the redrawn garments.
+All in the redraw, in one change with the redrawn garments. The wardrobe's `<dye>`, with its `shade` and `shadeFactor`, went before it, when the material came to decide a garment's colour.
 
-**XML**: `<dye>`'s `shade` and `shadeFactor`, which a colour's own `shade` says for every way main changes; `<piece>` and its `over`; `<hang>`; `<cover>` with `<edgeLine>`, `<ridge>`, and `<nasal>`; the `<patch>` and `<ring>` decals and the `skin` decal colour; the `helmet` edge in `hair.xml`.
+**XML**: `<piece>` and its `over`; `<hang>`; `<cover>` with `<edgeLine>`, `<ridge>`, and `<nasal>`; the `<patch>` and `<ring>` decals and the `skin` decal colour; the `helmet` edge in `hair.xml`.
 
 **Code**:
 
 - `FigureDef.h`: `GarmentPieceDef`, `GarmentHangDef`, `GarmentCoverDef`, `DecalKind::Patch`, `DecalColorSource::Skin`, and `GarmentDef`'s `pieces`, `hangs`, and `cover`.
-- `WardrobeDyeDef::shade` and `shadeFactor`, their reader and checks, and the branch in `WornRoll.cpp`. Shirt's `trim` becomes a `shade` of its main.
 - `FigureLoader.cpp`: their readers, and the checks of a piece's bone and a cover's edge.
 - `FigureGarments`: `helmetOf`, the patch branch of `placeDecals`, `FigureHang::def`, and `flare` in `hangOf`.
 - `FigureHead`: `HeadHelmet` and everything under `helmet != nullptr`.

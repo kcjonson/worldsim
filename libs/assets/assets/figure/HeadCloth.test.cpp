@@ -4,6 +4,7 @@
 #include "assets/figure/HeadCloth.h"
 
 #include "assets/DetailLevels.h"
+#include "assets/PartsAsset.h"
 #include "assets/figure/Figure.test.h"
 #include "assets/figure/FigureHead.h"
 #include "assets/figure/FigureMesh.h"
@@ -48,7 +49,7 @@ namespace {
 		[[nodiscard]] static std::vector<FigureWorn> wearing(std::initializer_list<const char*> names) {
 			std::vector<FigureWorn> outfit;
 			for (const char* name : names) {
-				putOn(outfit, wornGarment(*human->garments.at(name), {.garment = name, .colors = {}}));
+				putOn(outfit, human->worn(name));
 			}
 			return outfit;
 		}
@@ -96,11 +97,12 @@ namespace {
 			test_support::TempFolder folder{"head-cloth-hat"};
 			ValidationReport		 report;
 			const std::string		 element = std::string("<garment fits=\"Human\" kind=\"") + name + "\" places=\"head\" layer=\"" + layer +
-										   "\"><color name=\"main\" value=\"#2255CC\"/><slot name=\"head\" " + slot + "/></garment>";
-			const auto loaded = loadTestGarment(folder.path(), {.name = name, .garment = element, .drawings = drawings}, report);
+										   "\" materialGroup=\"cloth\"><color name=\"main\"/><slot name=\"head\" " + slot + "/></garment>";
+			const auto loaded = loadTestGarment(folder.path(), {.name = name, .main = "#2255CC", .garment = element, .drawings = drawings}, report);
 			EXPECT_TRUE(report.issues.empty()) << report.issues.front().message;
 			human->garments[name] = cutForHim(*human, *loaded);
-			return wornGarment(*human->garments[name], {.garment = name, .colors = {}});
+			human->mains[name] = *parseRgbHexColor("#2255CC");
+			return human->worn(name);
 		}
 
 		static HumanFigure* human;

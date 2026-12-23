@@ -80,17 +80,14 @@ namespace assets {
 	/// toward the figure's left), lifted off it by `lift`.
 	[[nodiscard]] SurfacePoint surfaceAt(const LoftSpec& spec, const StandOff& standOff, float fraction, float bearingDegrees, float lift);
 
-	/// A garment as one figure wears it: its def and its colours with the wear's overrides applied.
+	/// A garment as one figure wears it: its def and its colours, main the colour of what it is made of.
 	struct FigureWorn {
 		const GarmentDef*		  garment = nullptr;
 		std::vector<cedar::Color> colors;
 	};
 
-	/// Sets each colour that has a `shade` from main as it is in `colors`, but for those `overrides` name.
-	void followMain(const GarmentDef& garment, std::span<const GarmentColorDef> overrides, std::vector<cedar::Color>& colors);
-
-	/// `garment` as `wear` wears it.
-	[[nodiscard]] FigureWorn wornGarment(const GarmentDef& garment, const OutfitWearDef& wear);
+	/// `garment` made of something of the colour `main`.
+	[[nodiscard]] FigureWorn wornGarment(const GarmentDef& garment, cedar::Color main);
 
 	/// One layer on a bone's part: the bare body (no garment), a garment's piece, or a shell, which shows only its marks.
 	struct PartLayer {

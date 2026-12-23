@@ -13,10 +13,10 @@
     <capabilities>
       <carryable quantity="1"/>
     </capabilities>
-    <garment fits="Human" kind="coat" places="body legs" layer="Over">
-      <color name="main" value="#6A4F3A"/>
-      <color name="trim" value="#2B2119"/>
-      <color name="lining" value="#3C2C20"/>
+    <garment fits="Human" kind="coat" places="body legs" layer="Over" materialGroup="cloth">
+      <color name="main"/>
+      <color name="trim" shade="0.41"/>
+      <color name="lining" shade="0.56"/>
       <piece bone="torso" from="0" to="1" standOff="0.028">
         <line color="lining" width="0.012" points="1,8 0.85,6 0.7,5 0.55,5 0.4,5 0.2,5 0.05,5" lod="48"/>
         <patch color="lining" points="0.99,-30 0.8,4 0.99,34 1,12 1,-10" lod="24"/>

@@ -91,6 +91,8 @@ TEST(GiveShortfallTest, OnlyAUniqueItemIsMadeOfSomething) {
 	EXPECT_EQ(world_sim::giveMadeOfRefusal(wood, nullptr, ""), "");
 	EXPECT_EQ(world_sim::giveMadeOfRefusal(wood, &wood, "Wood"), "madeOf= is for an item with stackSize 1, and Wood is counted");
 	EXPECT_EQ(world_sim::giveMadeOfRefusal(axe, nullptr, "Wod"), "unknown asset 'Wod'");
+	EXPECT_EQ(world_sim::materialGiven("Axe", "Wood"), "Wood");
+	EXPECT_EQ(world_sim::materialGiven("Axe", ""), "") << "only a garment has something it usually is made of";
 }
 
 // A storage container takes a unit or a rule only for a category its definition holds, and the refusal names the

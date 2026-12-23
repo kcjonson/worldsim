@@ -1359,29 +1359,37 @@ namespace assets {
 			}
 		}
 
-		/// The colours a garment has, or those an outfit's wear overrides, which have a value each.
-		std::vector<GarmentColorDef> readColors(pugi::xml_node parent, bool ofGarment, Problems& problems) {
+		std::vector<GarmentColorDef> readColors(pugi::xml_node garmentNode, Problems& problems) {
 			std::vector<GarmentColorDef> colors;
-			for (const pugi::xml_node node : parent.children("color")) {
+			for (const pugi::xml_node node : garmentNode.children("color")) {
+				checkAttributes(node, {"name", "value", "shade"}, problems);
+				if (!node.text().empty()) {
+					problems.add(describe(node) + " has text in it (" + node.text().as_string() + "), which colours nothing");
+				}
 				GarmentColorDef named{.name = text(node, "name", problems), .value = {}, .shade = std::nullopt};
-				if (!ofGarment || !node.attribute("shade")) {
-					checkAttributes(node, {"name", "value"}, problems);
-					named.value = color(node, "value", problems);
-				} else {
-					checkAttributes(node, {"name", "value", "shade"}, problems);
+				if (colors.empty()) {
+					if (named.name != "main") {
+						problems.add(describe(node) + ": the first of a garment's colours is main");
+					} else if (node.attribute("value") || node.attribute("shade")) {
+						problems.add(describe(node) + " is the colour of what the garment is made of, so it has no 'value' and no 'shade'");
+					}
+				} else if (static_cast<bool>(node.attribute("value")) == static_cast<bool>(node.attribute("shade"))) {
+					problems.add(describe(node) + " has a 'shade' of main or a 'value' of its own, one of the two");
+				} else if (node.attribute("shade")) {
 					named.shade = number(node, "shade", std::nullopt, problems);
-					if (node.attribute("value")) {
-						problems.add(describe(node) + " has a 'value' or a 'shade', not both");
-					} else if (colors.empty()) {
-						problems.add(describe(node) + ": the first colour is main, which has a 'value'; a 'shade' is of it");
-					} else if (!(*named.shade > 0.0F) || *named.shade > 2.0F) {
+					if (!(*named.shade > 0.0F) || *named.shade > 2.0F) {
 						problems.add(describe(node) + ": 'shade' is above 0 and at most 2");
 					}
+				} else {
+					named.value = color(node, "value", problems);
 				}
 				if (std::ranges::any_of(colors, [&](const GarmentColorDef& other) { return other.name == named.name; })) {
 					problems.add(describe(node) + " is named twice");
 				}
 				colors.push_back(std::move(named));
+			}
+			if (colors.empty()) {
+				problems.add("<garment> has colours, the first <color name=\"main\"/>");
 			}
 			return colors;
 		}
@@ -1814,9 +1822,12 @@ namespace assets {
 			checkChildren(outfitNode, {"wear"}, problems);
 			outfit.name = text(outfitNode, "name", problems);
 			for (const pugi::xml_node wearNode : outfitNode.children("wear")) {
-				checkAttributes(wearNode, {"garment"}, problems);
-				checkChildren(wearNode, {"color"}, problems);
-				OutfitWearDef wear{.garment = text(wearNode, "garment", problems), .colors = readColors(wearNode, false, problems)};
+				checkAttributes(wearNode, {"garment", "material"}, problems);
+				checkChildren(wearNode, {}, problems);
+				if (const pugi::xml_attribute material = wearNode.attribute("material"); material && *material.value() == '\0') {
+					problems.add(describe(wearNode) + " has an empty 'material'; leave it out for the usual one");
+				}
+				OutfitWearDef wear{.garment = text(wearNode, "garment", problems), .material = wearNode.attribute("material").as_string()};
 				if (std::ranges::any_of(outfit.wears, [&](const OutfitWearDef& earlier) { return earlier.garment == wear.garment; })) {
 					problems.add(describe(outfitNode) + " wears " + wear.garment + " twice");
 				}
@@ -1885,7 +1896,7 @@ namespace assets {
 		}
 		if (const pugi::xml_node wardrobe = defNode.child("wardrobe")) {
 			checkAttributes(wardrobe, {}, problems);
-			checkChildren(wardrobe, {"start", "dye"}, problems);
+			checkChildren(wardrobe, {"start", "materials"}, problems);
 			for (const pugi::xml_node node : wardrobe.children("start")) {
 				checkAttributes(node, {"outfit", "weight"}, problems);
 				WardrobeStartDef start{.outfit = text(node, "outfit", problems), .weight = number(node, "weight", 1.0F, problems)};
@@ -1897,32 +1908,17 @@ namespace assets {
 				}
 				figure->wardrobe.starts.push_back(std::move(start));
 			}
-			for (const pugi::xml_node node : wardrobe.children("dye")) {
-				checkAttributes(node, {"garment", "color", "shade", "shadeFactor", "values"}, problems);
-				WardrobeDyeDef dye{
-					.garment = text(node, "garment", problems),
-					.color = text(node, "color", problems),
-					.shade = node.attribute("shade").as_string(),
-					.shadeFactor = number(node, "shadeFactor", 1.0F, problems),
-					.values = {},
-				};
-				for (const std::string& value : splitNames(node.attribute("values").as_string())) {
-					const std::optional<cedar::Color> parsed = parseRgbHexColor(value);
-					if (!parsed.has_value()) {
-						problems.add("<dye garment=\"" + dye.garment + "\">: '" + value + "' is not #RRGGBB");
-					}
-					dye.values.push_back(parsed.value_or(cedar::Color{}));
+			for (const pugi::xml_node node : wardrobe.children("materials")) {
+				checkAttributes(node, {"garment", "values"}, problems);
+				WardrobeMaterialsDef materials{.garment = text(node, "garment", problems), .values = splitNames(node.attribute("values").as_string())};
+				const std::string	 where = "<materials garment=\"" + materials.garment + "\">";
+				if (materials.values.empty()) {
+					problems.add(where + " has 'values', one item or more");
 				}
-				if (dye.shadeFactor < 0.0F || dye.shadeFactor > 1.0F) {
-					problems.add("<dye garment=\"" + dye.garment + "\">: 'shadeFactor' is from 0 to 1");
+				if (std::ranges::any_of(figure->wardrobe.materials, [&](const WardrobeMaterialsDef& other) { return other.garment == materials.garment; })) {
+					problems.add(where + " is there twice");
 				}
-				if (!dye.shade.empty() && dye.shade == dye.color) {
-					problems.add("<dye garment=\"" + dye.garment + "\">: 'shade' is another colour than 'color'");
-				}
-				if (dye.values.empty()) {
-					problems.add("<dye garment=\"" + dye.garment + "\"> has 'values', one colour or more");
-				}
-				figure->wardrobe.dyes.push_back(std::move(dye));
+				figure->wardrobe.materials.push_back(std::move(materials));
 			}
 		}
 		return problems.count == 0 ? figure : nullptr;
@@ -1967,20 +1963,12 @@ namespace assets {
 		}
 		checkGarmentItem(defNode, problems);
 		auto garment = std::make_shared<GarmentDef>();
-		checkAttributes(garmentNode, {"fits", "kind", "places", "layer"}, problems);
+		checkAttributes(garmentNode, {"fits", "kind", "places", "layer", "materialGroup"}, problems);
 		checkChildren(garmentNode, {"color", "piece", "hang", "cap", "pack", "shell", "cover", "slot"}, problems);
 		garment->fits = text(garmentNode, "fits", problems);
 		readWhereWorn(garmentNode, *garment, problems);
-		garment->colors = readColors(garmentNode, true, problems);
-		if (garment->colors.empty() || garment->colors.front().name != "main") {
-			problems.add("<garment> has colours, the first named main");
-		}
-		std::vector<cedar::Color> values;
-		std::ranges::transform(garment->colors, std::back_inserter(values), &GarmentColorDef::value);
-		followMain(*garment, {}, values);
-		for (size_t index = 0; index < values.size(); ++index) {
-			garment->colors[index].value = values[index];
-		}
+		garment->materialGroup = text(garmentNode, "materialGroup", problems);
+		garment->colors = readColors(garmentNode, problems);
 		readSlots(garmentNode, file.parent_path(), *garment, problems);
 		for (const pugi::xml_node pieceNode : garmentNode.children("piece")) {
 			GarmentPieceDef piece;
@@ -2187,7 +2175,72 @@ namespace assets {
 		return problems.count == 0 ? garment : nullptr;
 	}
 
+	namespace {
+		// The registry loads a def from the file of its folder's name.
+		std::string fileOf(const AssetDefinition& def) {
+			return (def.baseFolder / (def.baseFolder.filename().string() + ".xml")).string();
+		}
+
+		/// Every garment's material group has a material in it. Of what else is in the group, an item with no colour is
+		/// likely a material that lacks one, and anything that is no item is there for its placement.
+		void checkMaterials(const std::unordered_map<std::string, AssetDefinition>& definitions, ValidationReport& report) {
+			std::map<std::string, std::vector<const AssetDefinition*>> garmentsByGroup;
+			for (const auto& [name, def] : definitions) {
+				if (def.garment != nullptr) {
+					garmentsByGroup[def.garment->materialGroup].push_back(&def);
+				}
+			}
+			for (auto& [group, garments] : garmentsByGroup) {
+				std::ranges::sort(garments, {}, &AssetDefinition::defName);
+				std::vector<const AssetDefinition*> materials;
+				std::vector<const AssetDefinition*> uncolored;
+				for (const auto& [name, def] : definitions) {
+					if (def.isMaterialOf(group)) {
+						materials.push_back(&def);
+					} else if (def.itemProperties.has_value() && std::ranges::find(def.placement.groups, group) != def.placement.groups.end()) {
+						uncolored.push_back(&def);
+					}
+				}
+				if (materials.empty()) {
+					for (const AssetDefinition* garment : garments) {
+						report.add(
+							Severity::Error, garment->defName, "garment",
+							"its 'materialGroup' is " + group + ", and nothing in that group is a material: an <item> with a <color name=\"...\">",
+							fileOf(*garment)
+						);
+					}
+					continue;
+				}
+				std::ranges::sort(uncolored, {}, &AssetDefinition::defName);
+				for (const AssetDefinition* item : uncolored) {
+					report.add(
+						Severity::Warning, item->defName, "color",
+						"it is in the group " + group + ", which " + garments.front()->defName +
+							" is made of, but its <item> has no <color name=\"...\">, so no garment is made of it",
+						fileOf(*item)
+					);
+				}
+				std::ranges::sort(materials, {}, &AssetDefinition::defName);
+				std::map<std::string, const AssetDefinition*> byColorName;
+				for (const AssetDefinition* material : materials) {
+					if (const auto [first, added] = byColorName.emplace(material->itemProperties->color->name, material); !added) {
+						report.add(
+							Severity::Warning, material->defName, "color",
+							"its colour is named " + first->first + ", and so is " + first->second->defName + "'s, so an outfit that asks for " + first->first + " takes either",
+							fileOf(*material)
+						);
+					}
+				}
+			}
+		}
+	} // namespace
+
 	void checkFigureReferences(const std::unordered_map<std::string, AssetDefinition>& definitions, ValidationReport& report) {
+		checkMaterials(definitions, report);
+		const auto isMaterialOf = [&](const std::string& item, const std::string& group) {
+			const auto found = definitions.find(item);
+			return found != definitions.end() && found->second.isMaterialOf(group);
+		};
 		// In name order, so the report reads the same whatever order the defs loaded in.
 		std::vector<const AssetDefinition*> ordered;
 		for (const auto& [name, def] : definitions) {
@@ -2196,8 +2249,6 @@ namespace assets {
 			}
 		}
 		std::ranges::sort(ordered, {}, &AssetDefinition::defName);
-		// The registry loads a def from the file of its folder's name.
-		const auto fileOf = [](const AssetDefinition& def) { return (def.baseFolder / (def.baseFolder.filename().string() + ".xml")).string(); };
 
 		for (const AssetDefinition* def : ordered) {
 			if (def->garment == nullptr) {
@@ -2289,31 +2340,27 @@ namespace assets {
 					if (worn->second.garment->fits != def->defName) {
 						problem(wear.garment + " fits " + worn->second.garment->fits + ", not this figure");
 					}
-					for (const GarmentColorDef& override : wear.colors) {
-						if (!worn->second.garment->colorIndex(override.name).has_value()) {
-							problem(wear.garment + " has no colour named '" + override.name + "'");
-						}
+					if (const std::string& group = worn->second.garment->materialGroup; !wear.material.empty() && !isMaterialOf(wear.material, group)) {
+						problem(wear.garment + " is made of a material of the group " + group + ", and '" + wear.material + "' is none");
 					}
 				}
 			}
-			for (const WardrobeDyeDef& dye : def->figure->wardrobe.dyes) {
-				const std::string where = "<dye garment=\"" + dye.garment + "\">: ";
-				const auto		  dyed = definitions.find(dye.garment);
-				if (dyed == definitions.end() || dyed->second.garment == nullptr) {
-					report.add(Severity::Error, def->defName, "wardrobe", where + "it is no garment def");
+			for (const WardrobeMaterialsDef& materials : def->figure->wardrobe.materials) {
+				const auto problem = [&](const std::string& message) {
+					report.add(Severity::Error, def->defName, "wardrobe", "<materials garment=\"" + materials.garment + "\">: " + message, file);
+				};
+				const auto made = definitions.find(materials.garment);
+				if (made == definitions.end() || made->second.garment == nullptr) {
+					problem("it is no garment def");
 					continue;
 				}
-				const GarmentDef& garment = *dyed->second.garment;
-				for (const std::string& name : {dye.color, dye.shade}) {
-					if (!name.empty() && !garment.colorIndex(name).has_value()) {
-						report.add(Severity::Error, def->defName, "wardrobe", where + dye.garment + " has no colour named '" + name + "'");
-					}
+				if (made->second.garment->fits != def->defName) {
+					problem("it fits " + made->second.garment->fits + ", not this figure");
 				}
-				if (const std::optional<size_t> color = garment.colorIndex(dye.color); color.has_value() && garment.colors[*color].shade.has_value()) {
-					report.add(
-						Severity::Error, def->defName, "wardrobe",
-						where + dye.garment + "'s '" + dye.color + "' is a shade of its main colour and takes no dye: dye 'main', and it follows"
-					);
+				for (const std::string& material : materials.values) {
+					if (const std::string& group = made->second.garment->materialGroup; !isMaterialOf(material, group)) {
+						problem("it is made of a material of the group " + group + ", and '" + material + "' is none");
+					}
 				}
 			}
 		}

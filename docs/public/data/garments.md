@@ -32,9 +32,52 @@ A `<handsRequired>` is 1 or left out. Give the garment a `<mass>` in kilograms i
 | fits | string | - | - | a figure def's name | yes | The figure the garment is cut for. Its pieces name that figure's bones. |
 | kind | string | - | - | lower-case words, one space between two | yes | What sort of garment it is, in a word or two: `coat`, `shirt`, `gloves`. Any word will do. Two garments of one kind are written with the same word. |
 | places | string list | - | - | head, face, neck, body, hands, legs, feet, back, belt | yes | The places it covers, separated by spaces, each named once. The body is the trunk and both arms. |
+| materialGroup | string | - | - | an [item group](asset-definitions.md#placement) with a material in it | yes | What the garment is made of: any material of this group. See [What it is made of](#what-it-is-made-of). |
 | layer | string | - | - | Underwear, Clothes, Over, Armour | yes, unless its places are only back and belt | The layer it is worn on, innermost first. A garment worn on the back or the belt alone has none. An `Armour` garment is off its wearer while he is asleep, in a bed or on the ground, and back on when he gets up. He keeps it on to sit. |
 
-Children: `<color>` (one or more, the first named `main`), and at least one of `<piece>`, `<hang>`, `<cap>`, `<pack>`, `<shell>`, `<cover>`, and a [drawing](#drawings) in its folder, with a `<slot>` where the drawing needs one. A `<garment>` on a def of another type is a load error.
+Children: `<color>` (one or more, the first `<color name="main"/>`), and at least one of `<piece>`, `<hang>`, `<cap>`, `<pack>`, `<shell>`, `<cover>`, and a [drawing](#drawings) in its folder, with a `<slot>` where the drawing needs one. A `<garment>` on a def of another type is a load error.
+
+#### What it is made of
+
+Each garment is made of one item, its material, and takes its main colour from it. A Shirt has `materialGroup="cloth"`, so one Shirt def is a Rust Linen shirt or a Reed Cloth one, and the game lists it as "Shirt, Rust Linen (Ada's)". The garment knows no cloth by name.
+
+A material is any item def in the group, with a `<color>` in its `<item>`. Anything else in the group, such as an ore boulder a mod puts in `metal`, is there for its placement. This file alone is a new cloth, which every cloth garment can be made of. Put it in a folder of its name, `assets/world/materials/TealSilk/TealSilk.xml`:
+
+```xml
+<AssetDefinitions>
+  <AssetDef>
+    <defName>TealSilk</defName>
+    <label>Teal Silk</label>
+    <assetType>procedural</assetType>
+    <generator>
+      <scriptPath>@shared/bolt.lua</scriptPath>
+    </generator>
+    <item>
+      <stackSize>10</stackSize>
+      <mass>0.3</mass>
+      <color name="Teal">#1F7F7A</color>
+    </item>
+    <placement>
+      <groups>
+        <group>cloth</group>
+      </groups>
+    </placement>
+  </AssetDef>
+</AssetDefinitions>
+```
+
+The script draws the item itself, a bolt in the item's `<color>`. To land settlers in the cloth, add it to the figure's [wardrobe](figures.md#wardrobe). The shipped groups:
+
+| Group | Materials | Garments |
+|---|---|---|
+| cloth | Reed Cloth, which colonists weave, and the cloth settlers bring: Rust, Ochre, Sand, and Cream Linen; Slate, Plum, and Brick Cotton; Moss, Charcoal, Brown, and Taupe Wool; Navy, Khaki, and Olive Twill; Blue Denim | Underclothes, Shirt, Trousers, LongCoat, PaddedJacket |
+| leather | Leather | Shoes, Boots |
+| metal | Steel | Breastplate, Helmet |
+| canvas | Canvas | Backpack |
+
+Nothing in the game makes any of these but Reed Cloth yet. They are in `assets/world/materials/`.
+
+Crafting a garment isn't supported yet. A recipe with one as its output loads with a warning in the log, and what it makes has no material, so it is drawn magenta.
 
 #### What can be worn together
 
@@ -78,13 +121,13 @@ Along one bone only the outermost piece shows, and where no piece covers a bone 
 
 ### color
 
-A named colour of the garment, which its pieces, decals, and drawings use and an outfit may override.
+A named colour of the garment, which its pieces, decals, and drawings use. The first is `<color name="main"/>`, with nothing else: it is the colour of the garment's material. Every other one has a `shade` of main or a fixed `value`, one of the two.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
 | name | string | - | - | unique in the garment | yes | The colour's name. The first is `main`. |
-| value | colour | - | - | `#RRGGBB` | yes, unless it has a `shade` | The colour. |
-| shade | number | - | - | above 0, at most 2 | no | In place of `value`, on any colour but the first: main's colour times this. It follows main when an outfit or a dye changes it. |
+| value | colour | - | - | `#RRGGBB` | no | A colour that is the same whatever the garment is made of, such as a leather belt's. |
+| shade | number | - | - | above 0, at most 2 | no | Main's colour times this: under 1 darker, over 1 lighter. |
 
 ### Drawings
 
@@ -140,8 +183,8 @@ What a drawing can't say about its slot. A slot with files and no `<slot>` has t
 A jacket's folder holds `Jacket.xml`, `body-front.svg`, `body-back.svg`, `left-arm-front.svg`, and `left-arm-back.svg`:
 
 ```xml
-<garment fits="Human" kind="jacket" places="body" layer="Over">
-  <color name="main" value="#343B4E"/>
+<garment fits="Human" kind="jacket" places="body" layer="Over" materialGroup="cloth">
+  <color name="main"/>
   <color name="lapel" shade="0.5"/>
   <slot name="body" loose="0.028"/>
   <slot name="left-arm" loose="0.024 0.030"/>
@@ -161,8 +204,8 @@ Its `left-arm-front.svg`, a sleeve that stops short of the wrist, with a cuff:
 A skirt's folder holds `Skirt.xml` and four drawings, with a waistband on `body`. Its hem is just above the knee, at 145:
 
 ```xml
-<garment fits="Human" kind="skirt" places="legs" layer="Clothes">
-  <color name="main" value="#7C6A9C"/>
+<garment fits="Human" kind="skirt" places="legs" layer="Clothes" materialGroup="cloth">
+  <color name="main"/>
   <slot name="body" loose="0.014"/>
   <slot name="legs" loose="0.014 0.05"/>
 </garment>
@@ -349,7 +392,7 @@ An outfit is on the figure's def, not the garment's: a list of garments that don
 ```xml
 <outfit name="Settler">
   <wear garment="Shirt"/>
-  <wear garment="Trousers"><color name="main" value="#4A443C"/></wear>
+  <wear garment="Trousers" material="CharcoalWool"/>
   <wear garment="Shoes"/>
 </outfit>
 ```
@@ -359,12 +402,11 @@ An outfit is on the figure's def, not the garment's: a list of garments that don
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
 | garment | string | - | - | a garment def that fits this figure | yes | The garment worn. |
-
-Children: any number of `<color name value>`, each replacing one of the garment's named colours for this outfit. The name must be one the garment has.
+| material | string | - | from the [wardrobe](figures.md#wardrobe) | a material of the garment's `materialGroup` | no | What it is made of in this outfit. |
 
 An outfit names a garment once, and its garments have one `<pack>` between them at most: two would be the same size and neither would be outside the other. Any number may hang from the hips, each held clear of those under it. The errors an outfit can have are listed with the [figure's](figures.md#validation-errors).
 
-Which outfit a new figure starts in, and in what colours, is the figure def's [wardrobe](figures.md#wardrobe).
+Which outfit a new figure starts in, and what its garments are made of, is the figure def's [wardrobe](figures.md#wardrobe).
 
 ## Examples
 
@@ -384,8 +426,8 @@ Which outfit a new figure starts in, and in what colours, is the figure def's [w
     <capabilities>
       <carryable quantity="1"/>
     </capabilities>
-    <garment fits="Human" kind="trousers" places="legs" layer="Clothes">
-      <color name="main" value="#465068"/>
+    <garment fits="Human" kind="trousers" places="legs" layer="Clothes" materialGroup="cloth">
+      <color name="main"/>
       <color name="trim" value="#2B2119"/>
       <piece bone="torso" from="0" to="0.44" standOff="0.01"/>
       <piece bone="thigh" from="0" to="1" standOff="0.012"/>
@@ -398,7 +440,7 @@ Which outfit a new figure starts in, and in what colours, is the figure def's [w
 </AssetDefinitions>
 ```
 
-The last piece is the belt: a narrow band in the trim colour, over the waistband, worn from 24 pixels a metre up. Its patch is the brass buckle, 7 degrees either side of the front, drawn from 48.
+The trim is a fixed brown, so the belt is leather whatever the cloth. The last piece is that belt: a narrow band in the trim colour, over the waistband, worn from 24 pixels a metre up. Its patch is the brass buckle, 7 degrees either side of the front, drawn from 48.
 
 ## Validation errors
 
@@ -407,19 +449,21 @@ These go into the validation report, which the asset manager shows, as errors ag
 | Message | Cause |
 |---|---|
 | `a garment def (<assetType>garment</assetType>) has a <garment>` | A garment def with no `<garment>`. |
-| `a garment is an item of the category Clothing that stacks to 1 and is held in one hand: %s` | What is wrong follows the colon: no `<item>`, a `<stackSize>` over 1, no `<category>` or another one, or a `<handsRequired>` other than 1. |
+| `a garment is an item of the category Clothing that stacks to 1 and is held in one hand: %s` | What is wrong follows the colon: no `<item>`, a `<stackSize>` other than 1, no `<category>` or another one, or a `<handsRequired>` other than 1. |
 | `<garment> is for a garment def (<assetType>garment</assetType>)` | `<garment>` on a def of another type. |
 | `%s has an unknown attribute '%s'`, `%s has an unknown element <%s>` | An attribute or element this page does not list. |
-| `<garment> needs a '%s'` | No `fits`, `kind`, or `places`, or no `layer` on a garment that needs one. |
+| `<garment> needs a '%s'` | No `fits`, `kind`, `places`, or `materialGroup`, or no `layer` on a garment that needs one. |
 | `<garment>: 'kind' is lower-case words, one space between two ('%s')` | A capital letter, or a space too many, in the kind. Only the letters a to z and hyphens make a word. |
 | `<garment>: 'places' has '%s', which is none of head, face, neck, body, hands, legs, feet, back, belt` | A place that does not exist. |
 | `<garment>: 'places' has '%s' twice` | A place named twice. |
 | `<garment>: 'layer' is one of Underwear, Clothes, Over, Armour (%s)` | Another layer. |
 | `<garment>: the back and the belt have no layers, so a garment worn only there has no 'layer' (%s)` | A layer on a pack or a tool belt. |
-| `<garment> has colours, the first named main` | No `<color>`, or the first has another name. |
+| `<garment> has colours, the first <color name="main"/>` | No `<color>`. |
+| `<color name="%s">: the first of a garment's colours is main` | Another colour is written first. |
+| `<color name="main"> is the colour of what the garment is made of, so it has no 'value' and no 'shade'` | A `value` or a `shade` on main. |
+| `%s has text in it (%s), which colours nothing` | A colour written between the tags, `<color name="trim">#445566</color>`, instead of as its `value`. |
 | `<garment> has at least one <piece>, <hang>, <cap>, <pack>, <shell>, or <cover>, or a drawing on a slot` | A garment with nothing to wear. |
-| `<color name="%s"> has a 'value' or a 'shade', not both` | Both are written. |
-| `<color name="%s">: the first colour is main, which has a 'value'; a 'shade' is of it` | A `shade` on the first colour. |
+| `<color name="%s"> has a 'shade' of main or a 'value' of its own, one of the two` | Both are written, or neither. |
 | `<color name="%s">: 'shade' is above 0 and at most 2` | Another shade. |
 | `%s is no slot's drawing: one is named for its slot and side, as body-front.svg is` | An SVG file in the folder with another name. |
 | `%s isn't read: a drawing's name is in lower case, %s` | `Body-Front.SVG`. |
@@ -477,3 +521,11 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `%s starts at y %g: start it at 0, or there is a gap at the waist, or body's cloth hides its top` | A side of `legs` that doesn't begin at the hips. |
 | `a garment has a <mass> in its <item>; with none it is 1 kg` | An `<item>` with no `<mass>`. |
 | `a garment has a <carryable> in its <capabilities>; with none nobody picks it up` | No `<carryable>`. |
+
+What garments are made of is checked once every def is loaded:
+
+| Message | Cause |
+|---|---|
+| `its 'materialGroup' is %s, and nothing in that group is a material: an <item> with a <color name="...">` | An unknown group, or one that no garment can be made of. |
+| `it is in the group %s, which %s is made of, but its <item> has no <color name="...">, so no garment is made of it` | An item in the group with no colour. A warning on the item, since it may be there for its placement alone. |
+| `its colour is named %s, and so is %s's, so an outfit that asks for %s takes either` | Two materials of one group with the same colour name. A warning. |

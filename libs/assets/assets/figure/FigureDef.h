@@ -587,11 +587,12 @@ namespace assets {
 		float		nasalTrimWidth = 0.0F;
 	};
 
+	/// One of a garment's colours. `main` is the first, and is what the garment is made of: it has neither a value nor
+	/// a shade here (wornGarment, FigureLoft.h).
 	struct GarmentColorDef {
-		std::string	 name;
-		cedar::Color value; ///< for one with a `shade`, main's value times it
-		/// Set for a colour that follows main as it is worn: this many times it (followMain).
-		std::optional<float> shade;
+		std::string			 name;
+		cedar::Color		 value; ///< a fixed colour's
+		std::optional<float> shade; ///< set for one that is main this many times as light
 	};
 
 	[[nodiscard]] inline std::optional<size_t> colorIndex(std::span<const GarmentColorDef> colors, std::string_view name) {
@@ -703,6 +704,7 @@ namespace assets {
 		std::string					 kind; ///< what an outfit can ask for any of: coat, shirt, gloves
 		std::vector<GarmentPlace>	 places; ///< one at least, each once
 		std::optional<GarmentLayer>	 layer; ///< none for one worn only on the back or the belt
+		std::string					 materialGroup; ///< the item group of what it is made of: cloth, leather
 		std::vector<GarmentColorDef> colors; ///< `main` first
 		std::vector<GarmentPieceDef> pieces;
 		std::vector<GarmentHangDef>	 hangs;
@@ -722,8 +724,8 @@ namespace assets {
 	};
 
 	struct OutfitWearDef {
-		std::string					 garment; ///< a garment def's name
-		std::vector<GarmentColorDef> colors; ///< the colours this wear overrides
+		std::string garment;  ///< a garment def's name
+		std::string material; ///< the item it is made of; empty for one the outfit doesn't say (usualMaterial, FigureLook.h)
 	};
 
 	/// Garments that can be worn together, in any order: their layers and places say what lies over what.
@@ -738,19 +740,16 @@ namespace assets {
 		float		weight = 1.0F;
 	};
 
-	/// The colours one of a garment's colours is drawn from when a figure is dressed at its start.
-	struct WardrobeDyeDef {
-		std::string				  garment;
-		std::string				  color; ///< the colour of the garment that is dyed
-		std::string				  shade; ///< another of its colours, set to the dye times `shadeFactor`; empty for none
-		float					  shadeFactor = 1.0F;
-		std::vector<cedar::Color> values;
+	/// The items a garment may be made of when a figure is dressed at its start.
+	struct WardrobeMaterialsDef {
+		std::string				 garment;
+		std::vector<std::string> values;
 	};
 
 	/// What a figure is dressed from when it is made (<wardrobe>): empty for a figure that always starts in its first outfit.
 	struct WardrobeDef {
-		std::vector<WardrobeStartDef> starts;
-		std::vector<WardrobeDyeDef>	  dyes;
+		std::vector<WardrobeStartDef>	  starts;
+		std::vector<WardrobeMaterialsDef> materials;
 	};
 
 	// ─── The figure ──────────────────────────────────────────────────────────────────────────────────────

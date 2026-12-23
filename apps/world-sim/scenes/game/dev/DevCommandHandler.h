@@ -165,6 +165,8 @@ namespace world_sim {
 		DevRefusal devAttribute(const DevCall& cmd);
 		/// wear?colonist=&outfit=: dresses one colonist in one of the human's outfits as its def writes it, in place of
 		/// what they wore, which is gone. wear?colonist=&item=: puts on that one garment (wearGarmentItem).
+		/// wear?colonist=&garment=&madeOf=: puts on a new one of `garment`, made of `madeOf` or else of what it usually is
+		/// (wearNewGarment).
 		DevRefusal devWear(const DevCall& cmd);
 		/// stow?item=&in=: puts one garment in a colonist's pack or a storage container (stowGarmentItem).
 		DevRefusal devStow(const DevCall& cmd);

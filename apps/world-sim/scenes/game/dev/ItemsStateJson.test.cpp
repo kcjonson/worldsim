@@ -3,16 +3,18 @@
 #include <ecs/ItemCounts.test.h>
 #include <ecs/UniqueItems.h>
 #include <ecs/World.h>
-#include <ecs/components/GarmentColors.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/UniqueItem.h>
 
 #include <assets/AssetRegistry.h>
+#include <assets/figure/FigureDef.h>
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
+#include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -23,7 +25,18 @@ TEST(ItemsStateJson, ListsEachItemWithItsPlaceAndTheFaults) {
 	coat.defName = "Coat";
 	coat.itemProperties = assets::ItemProperties{};
 	coat.itemProperties->stackSize = 1;
+	auto cut = std::make_shared<assets::GarmentDef>();
+	cut->colors = {{.name = "main", .value = {}, .shade = std::nullopt}, {.name = "trim", .value = {}, .shade = 0.5F}, {.name = "belt", .value = {1.0F, 1.0F, 1.0F, 1.0F}, .shade = std::nullopt}};
+	coat.garment = cut;
 	assets::AssetRegistry::Get().registerTestDefinition(std::move(coat));
+	assets::AssetDefinition leather;
+	leather.defName = "Leather";
+	leather.itemProperties = assets::ItemProperties{.color = assets::ItemProperties::Color{.name = "Blue", .value = {0.0F, 0.2F, 1.0F, 1.0F}}};
+	assets::AssetRegistry::Get().registerTestDefinition(std::move(leather));
+	assets::AssetDefinition axe;
+	axe.defName = "Axe";
+	axe.itemProperties = assets::ItemProperties{};
+	assets::AssetRegistry::Get().registerTestDefinition(std::move(axe));
 
 	ecs::World			world;
 	const ecs::EntityID colonist = world.createEntity();
@@ -34,7 +47,6 @@ TEST(ItemsStateJson, ListsEachItemWithItsPlaceAndTheFaults) {
 	ecs::Goods coats = ecs::makeGoods(world, "Coat", 3, "Leather");
 	const std::vector<ecs::EntityID> ids(coats.uniqueItems().begin(), coats.uniqueItems().end());
 	ecs::setOwner(world, ids[0], colonist);
-	world.addComponent<ecs::GarmentColors>(ids[0], ecs::GarmentColors{{{0.0F, 0.2F, 1.0F, 1.0F}, {1.0F, 1.0F, 1.0F, 1.0F}}});
 	EXPECT_TRUE(world.getComponent<ecs::Inventory>(colonist)->pickUp(coats.split(1)).empty());
 	EXPECT_TRUE(world.getComponent<ecs::Inventory>(box)->addItem(coats.split(1)).empty());
 
@@ -45,26 +57,28 @@ TEST(ItemsStateJson, ListsEachItemWithItsPlaceAndTheFaults) {
 	EXPECT_EQ(held.at("id").get<ecs::EntityID>(), ids[0]);
 	EXPECT_EQ(held.at("defName"), "Coat");
 	EXPECT_EQ(held.at("material"), "Leather");
-	EXPECT_EQ(held.at("colors"), (std::vector<std::string>{"#0033FF", "#FFFFFF"}));
+	EXPECT_EQ(held.at("colors"), (std::vector<std::string>{"#0033FF", "#001A80", "#FFFFFF"})) << "main is the leather's, the trim half of it, and the belt its own";
 	EXPECT_EQ(held.at("owner").get<ecs::EntityID>(), colonist);
 	EXPECT_EQ(held.at("places").at(0).at("place"), "right hand");
 	EXPECT_EQ(held.at("places").at(0).at("holder").get<ecs::EntityID>(), colonist);
 	const auto& stored = json.at("items").at(1);
 	EXPECT_TRUE(stored.at("owner").is_null());
-	EXPECT_TRUE(stored.at("colors").empty());
+	EXPECT_EQ(stored.at("colors"), held.at("colors"));
 	EXPECT_EQ(stored.at("places").at(0).at("place"), "storage container");
 	EXPECT_EQ(json.at("items").at(2).at("places").at(0).at("place"), "on its way");
 
 	json = nlohmann::json::parse(world_sim::itemsStateJson(world, {}));
 	EXPECT_TRUE(json.at("items").at(2).at("places").empty());
 	EXPECT_EQ(json.at("faults").size(), 1U);
-	ecs::Goods another = ecs::makeGoods(world, "Coat", 1);
+	ecs::Goods another = ecs::makeGoods(world, "Coat", 1, "Leather");
 	const std::string anothersId = std::to_string(another.uniqueItems().front());
 	ecs::Inventory	  wearer = ecs::Inventory::createForColonist();
 	EXPECT_EQ(world_sim::wornJson(world, wearer), "[]");
-	world.addComponent<ecs::GarmentColors>(another.uniqueItems().front(), ecs::GarmentColors{{{0.0F, 0.2F, 1.0F, 1.0F}}});
 	wearer.worn.push_back({.defName = "Coat", .quantity = 1, .uniqueItem = another.uniqueItems().front()});
-	EXPECT_EQ(world_sim::wornJson(world, wearer), R"([{"garment":"Coat","id":)" + anothersId + R"(,"colors":["#0033FF"]}])");
+	EXPECT_EQ(world_sim::wornJson(world, wearer), R"([{"garment":"Coat","id":)" + anothersId + R"(,"material":"Leather","colors":["#0033FF","#001A80","#FFFFFF"]}])");
+	ecs::Goods tool = ecs::makeGoods(world, "Axe", 1, "Leather");
+	EXPECT_EQ(world_sim::garmentColorsJson(world, tool.uniqueItems().front()), "[]") << "a tool has none";
+	ecs::spend(world, std::move(tool));
 	ecs::spend(world, std::move(another));
 	ecs::spend(world, std::move(coats));
 	assets::AssetRegistry::Get().clearDefinitions();

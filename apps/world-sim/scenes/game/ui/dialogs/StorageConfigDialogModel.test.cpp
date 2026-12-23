@@ -457,7 +457,7 @@ namespace world_sim {
 				ASSERT_EQ(addItem(world, *world.getComponent<ecs::Inventory>(holder), kAxe, 1), 1U);
 			}
 			const auto listed = [&] {
-				return std::ranges::any_of(adapters::getStorageResources(world, registry).rows, [](const adapters::ResourceRowData& row) { return row.defName == kAxe; });
+				return std::ranges::any_of(adapters::getStorageResources(world, registry).rows, [](const adapters::ResourceRowData& row) { return row.key == kAxe; });
 			};
 			EXPECT_TRUE(listed());
 			const ecs::EntityID stored = world.getComponent<ecs::Inventory>(container)->items.back().uniqueItem;

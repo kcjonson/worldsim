@@ -2,11 +2,13 @@
 
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
+#include <assets/figure/FigureLook.h>
 #include <ecs/InventoryMass.h>
 #include <ecs/components/Inventory.h>
 
 #include <algorithm>
 #include <string>
+#include <vector>
 
 namespace world_sim {
 
@@ -58,7 +60,17 @@ namespace world_sim {
 		if (!definition.isUniqueItem()) {
 			return "madeOf= is for an item with stackSize 1, and " + definition.defName + " is counted";
 		}
-		return giveMaterialRefusal(madeOf, name);
+		if (std::string refusal = giveMaterialRefusal(madeOf, name); !refusal.empty()) {
+			return refusal;
+		}
+		if (definition.garment != nullptr && !madeOf->isMaterialOf(definition.garment->materialGroup)) {
+			return definition.defName + " is made of a material of the group " + definition.garment->materialGroup + ", and " + name + " is none";
+		}
+		return {};
+	}
+
+	std::string materialGiven(const std::string& defName, const std::string& madeOf) {
+		return madeOf.empty() ? assets::usualMaterial(assets::AssetRegistry::Get(), defName) : madeOf;
 	}
 
 	std::string giveMaterialRefusal(const assets::AssetDefinition* definition, const std::string& material) {

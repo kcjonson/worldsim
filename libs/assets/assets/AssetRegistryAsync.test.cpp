@@ -79,7 +79,15 @@ TEST(AssetRegistryAsyncTest, AsyncBootstrapLoadsDefinitionsThenRecipes) {
 	const AssetDefinition* woven = reg.getDefinition(cloth->outputs[0].defName);
 	ASSERT_TRUE(woven != nullptr && woven->itemProperties.has_value());
 	EXPECT_TRUE(woven->itemProperties->color.has_value());
-	EXPECT_EQ(reg.getGroupMembers("cloth"), std::vector<std::string>{"ReedCloth"});
+	EXPECT_EQ(std::ranges::count(reg.getGroupMembers("cloth"), "ReedCloth"), 1);
+	// The other cloths came with the crew: nothing makes one, and storage lists none.
+	for (const std::string& name : reg.getGroupMembers("cloth")) {
+		const bool made = std::ranges::any_of(recipes.allRecipes(), [&](const auto& entry) {
+			return std::ranges::any_of(entry.second.outputs, [&](const RecipeOutput& output) { return output.defName == name; });
+		});
+		EXPECT_EQ(made, name == "ReedCloth") << name;
+		EXPECT_EQ(reg.getDefinition(name)->capabilities.carryable.has_value(), made) << name;
+	}
 	for (const auto& [name, recipe] : recipes.allRecipes()) {
 		ASSERT_FALSE(recipe.inputs.empty() && recipe.outputs.empty()) << name;
 		for (const RecipeInput& input : recipe.inputs) {
