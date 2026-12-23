@@ -138,7 +138,7 @@ Until the game has air temperature, as-needed clothes that are on stay on, and n
 
 ## Choosing and changing
 
-Colonists pick from the clothes that satisfy the entry. Among those, two things weigh heavily: whether it's **theirs**, and how **near** it is. A garment that belongs to someone else is never picked. There's a limit on how far anyone goes for clothes, 100 m to start with, and it holds for their own as well; nobody crosses the map for a hat.
+Colonists pick from the clothes that satisfy the entry. Among those, two things weigh heavily: whether it's **theirs**, and how **near** it is. A garment that belongs to someone else is never picked. There's a limit on how far anyone goes for clothes, 100 m to start with, and it holds for their own as well; nobody crosses the map for a hat. A garment the player gave them is the exception: they go and get it.
 
 Later terms join the same choice as their systems arrive: warmth against the day's temperature, wear, quality, and the colonist's own taste as a small pull ([Preferences](./preferences.md)).
 
@@ -150,9 +150,13 @@ Changing happens between jobs, never in the middle of one. Each garment takes a 
 
 ## What the player sees
 
-- **Outfits screen.** The outfits, who follows each, and the sets in order. It opens showing the plain Everyday set; adding conditions is an advanced pane behind it. The entry picker is the hard part of this screen: it has to make "a coat" one click and still reach "this exact coat". It needs a mock before it's built.
-- **Gear tab.** Each place on the figure, with what's worn there by layer, the colonist seen from the front, and the Back slot holding the pack. The player can change that colonist's entries from here.
-- **Reasons.** Hovering a spot says why it is as it is: "Long Coat left off: too warm", "No gloves within reach", "Wearing Work Gloves for Fell trees". RimWorld never says, and there are mods whose main job is to.
+- **Outfits screen.** Two views of the same outfits. It opens in Simple.
+  - **Simple** lists the colonists, shows one of them with what they have on, and lists the clothes nobody is wearing, on the ground or in storage. Click one and that colonist wears it from then on; a button beside it takes it back. Everything else they choose themselves, and the view doesn't say how or why: no spots, layers, sets, kinds, as needed, warnings, or reasons.
+  - **Advanced** shows what's going on underneath: the outfits, who follows each, the sets in order with their conditions, and what each spot asks for.
+
+  They aren't different systems. Giving someone a coat in Simple is the entry "this one" in their own version of the set that always applies, and Advanced shows it there.
+- **Gear tab.** Each place on the figure, with what's worn there by layer, the colonist seen from the front, and the Back slot holding the pack.
+- **Reasons.** In Advanced, hovering a spot says why it is as it is: "Long Coat left off: too warm", "No gloves within reach", "Wearing Work Gloves for Fell trees". RimWorld never says, and there are mods whose main job is to.
 
 ## A garment is a thing
 
@@ -440,6 +444,8 @@ Kevin, 2026-12-22, on the default: "I don't want colonists stripping down as the
 Kevin, 2026-12-22, on entries: they need to run from "a coat" to "only this exact coat". "this will be a UI challenge mostly, but the code will need to support it".
 
 Kevin, 2026-12-23, on limiting an entry by material and colour, from the mock of the outfits screen: "no on material and color. too complicated."
+
+Kevin, 2026-12-23, on the simple view: "simple mode means that you pick a thing that is on a ground or chest and assign it to a person and they wear it, or they pick their own (opaquely)". And: "simple mode is just an opaque view of advanced where you don't see whats going on", "they're not different functionality."
 
 Kevin, 2026-12-22, on sets: "a set should only fill the places it names. so if you had a set with a hat, when that set activates it would not remove everything else. actually we can make this a property of the set 'only' or 'exclusive' sets would remove everything else". The list is ordered, and the order is the priority.
 
