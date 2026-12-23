@@ -1,7 +1,7 @@
 # Scenario 10: World creator coasts
 
 **Status:** ready  
-**Last verified:** 2026-12-12, steps 1 to 7 run in full, then 4 to 6 again on the settled-spin readout; steps 8 to 10 not rerun since the readout landed
+**Last verified:** 2026-12-12, steps 1 to 7 run in full, then 4 to 6 again on the settled-spin readout; 2026-12-23, steps 1, 2 and 7 without the resize, and the wheel in step 8 with and without Shift; the coasts in step 8 and steps 9 and 10 not rerun since the readout landed
 
 New Game generates a random planet, and its coasts read right from orbit. Quick Start's planet is pre-generated, so it doesn't exercise worldgen changes; use this.
 
