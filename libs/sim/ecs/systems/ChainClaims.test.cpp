@@ -2445,8 +2445,8 @@ namespace ecs::test {
 	}
 
 	// A deposit never destroys goods. Sticks carried in both hands with the pack full, a storage container that takes
-	// one of the two: the other goes back to the hand it left.
-	TEST_F(ChainClaimsTest, WhatAStorageContainerDoesNotTakeGoesBackToTheHands) {
+	// one of the two: the other never leaves its hand.
+	TEST_F(ChainClaimsTest, WhatAStorageContainerDoesNotTakeStaysInTheHand) {
 		uint32_t   dropped = 0;
 		const auto countDrops = [&](const std::string& item, world::WorldPoint, uint32_t quantity, world::WorldPoint) {
 			dropped += item == "Stick" ? quantity : 0U;
@@ -2483,11 +2483,11 @@ namespace ecs::test {
 		const uint32_t stored = world->getComponent<Inventory>(container)->getQuantity("Stick");
 		EXPECT_EQ(stored, 1U);
 		EXPECT_EQ(stored + ecs::availableQuantity(inventory, "Stick") + dropped, 2U) << "no stick is lost";
-		EXPECT_EQ(ecs::handHeldQuantity(inventory, "Stick"), 1U) << "the one it left is back in a hand";
+		EXPECT_EQ(ecs::handHeldQuantity(inventory, "Stick"), 1U) << "the one it did not take is still in its hand";
 	}
 
 	// The same at a crafting station whose store takes none of the two sticks he brings.
-	TEST_F(ChainClaimsTest, WhatACraftingStationDoesNotTakeGoesBackToTheHands) {
+	TEST_F(ChainClaimsTest, WhatACraftingStationDoesNotTakeStaysInTheHands) {
 		uint32_t   dropped = 0;
 		const auto countDrops = [&](const std::string& item, world::WorldPoint, uint32_t quantity, world::WorldPoint) {
 			dropped += item == "Stick" ? quantity : 0U;
@@ -2514,7 +2514,7 @@ namespace ecs::test {
 		const uint32_t stored = world->getComponent<Inventory>(station)->getQuantity("Stick");
 		EXPECT_EQ(stored, 0U);
 		EXPECT_EQ(stored + ecs::availableQuantity(inventory, "Stick") + dropped, 2U) << "no stick is lost";
-		EXPECT_EQ(ecs::handHeldQuantity(inventory, "Stick"), 2U) << "both are back in the hands";
+		EXPECT_EQ(ecs::handHeldQuantity(inventory, "Stick"), 2U) << "both are still in the hands";
 	}
 
 	// Goods a colonist holds in a hand are counted as carried, so a deposit takes them from there.

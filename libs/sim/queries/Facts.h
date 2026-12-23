@@ -92,8 +92,8 @@ namespace queries {
 		{.name = "mood_source", .scope = FactScope::Item, .low = -1.0F, .high = 1.0F, .answered = true, .describes = describes::kMover},
 		{.name = "human_mood", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = true, .describes = describes::kMover},
 		{.name = "owner_opinion", .scope = FactScope::Item, .low = -1.0F, .high = 1.0F, .answered = false, .describes = describes::kItems},
-		{.name = "has_owner", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = false, .describes = describes::kItems},
-		{.name = "owned_by_self", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = false, .describes = describes::kItems},
+		{.name = "has_owner", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = true, .describes = describes::kItems},
+		{.name = "owned_by_self", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = true, .describes = describes::kItems},
 		{.name = "owner_present", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = false, .describes = describes::kItems},
 		{.name = "built_by_self", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = false, .describes = describes::kItems},
 		{.name = "flammable", .scope = FactScope::Definition, .low = 0.0F, .high = 1.0F, .answered = false, .describes = describes::kItems},
@@ -141,6 +141,8 @@ namespace queries {
 		inline constexpr uint16_t kComfort = factIndex("comfort");
 		inline constexpr uint16_t kMoodSource = factIndex("mood_source");
 		inline constexpr uint16_t kHumanMood = factIndex("human_mood");
+		inline constexpr uint16_t kHasOwner = factIndex("has_owner");
+		inline constexpr uint16_t kOwnedBySelf = factIndex("owned_by_self");
 		inline constexpr uint16_t kColonyStock = factIndex("colony_stock");
 		inline constexpr uint16_t kDestinationDistance = factIndex("destination_distance");
 		inline constexpr uint16_t kSleeping = factIndex("sleeping");

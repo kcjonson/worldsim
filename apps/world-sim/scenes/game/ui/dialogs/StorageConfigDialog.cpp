@@ -94,6 +94,7 @@ namespace world_sim {
 				case SourceState::NoRoom:
 					return tokens::color::textDim;
 				case SourceState::NeedsTool:
+				case SourceState::Owned:
 				case SourceState::Unknown:
 					break;
 			}

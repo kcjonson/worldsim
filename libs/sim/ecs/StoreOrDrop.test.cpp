@@ -60,8 +60,8 @@ TEST_F(StoreOrDropTest, StorageRoomForClampsToConfiguredMax) {
 	addItem(store, "Wood", 3);
 	ASSERT_EQ(store.addableCount("Wood"), 77U) << "37 left in the stack + one free slot of 40";
 
-	EXPECT_EQ(storageRoomFor(config, store, "Wood", assets::ItemCategory::RawMaterial), 7U);
-	EXPECT_EQ(storageRoomFor(config, store, "Wood", assets::ItemCategory::Food), 0U);
+	EXPECT_EQ(storageRoomFor(world, config, store, "Wood", assets::ItemCategory::RawMaterial), 7U);
+	EXPECT_EQ(storageRoomFor(world, config, store, "Wood", assets::ItemCategory::Food), 0U);
 }
 
 // A crafting station in reach only takes its recipe's bill, so store-first passes it for the storage container.

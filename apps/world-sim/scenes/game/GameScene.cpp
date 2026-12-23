@@ -328,6 +328,12 @@ namespace {
 								 ecsWorld->getSystem<ecs::TimeSystem>().simulationSeconds()
 							 );
 						 }},
+				.onOwnerChosen =
+					[this](ecs::EntityID item, ecs::EntityID colonist) {
+						if (ecsWorld->isAlive(item) && (colonist == ecs::kInvalidEntity || ecsWorld->hasComponent<ecs::Colonist>(colonist))) {
+							ecs::setOwner(*ecsWorld, item, colonist);
+						}
+					},
 				.onStructureSelected =
 					[this](const std::string& structure) {
 						if (!m_drawingSystem) {

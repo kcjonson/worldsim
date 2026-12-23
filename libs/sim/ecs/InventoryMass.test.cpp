@@ -4,6 +4,7 @@
 #include "assets/AssetRegistry.h"
 
 #include "ItemCounts.test.h"
+#include "Ownership.h"
 #include "World.h"
 
 #include <gtest/gtest.h>
@@ -419,23 +420,24 @@ TEST_F(HandsTest, OneHandPair_RemoveFromHandsTakesOneUnitAtATime) {
 	EXPECT_FALSE(inv.rightHand.has_value());
 }
 
-TEST_F(HandsTest, RemoveAvailableTakesThePackBeforeTheHands) {
+TEST_F(HandsTest, RemoveSharedTakesThePackBeforeTheHands) {
+	World	  world;
 	Inventory inv;
 	inv.rightHand = ItemStack{"Stick", 1};
 	addItem(inv, "Stick", 2);
-	EXPECT_EQ(unitsOf(removeAvailable(inv, "Stick", 2)), 2U);
+	EXPECT_EQ(unitsOf(removeShared(world, inv, "Stick", 2)), 2U);
 	EXPECT_EQ(inv.getQuantity("Stick"), 0U);
 	EXPECT_EQ(handHeldQuantity(inv, "Stick"), 1U) << "the unit in the hand goes last";
-	EXPECT_EQ(unitsOf(removeAvailable(inv, "Stick", 0)), 0U);
+	EXPECT_EQ(unitsOf(removeShared(world, inv, "Stick", 0)), 0U);
 	EXPECT_EQ(handHeldQuantity(inv, "Stick"), 1U);
-	EXPECT_EQ(unitsOf(removeAvailable(inv, "Stick", 5)), 1U);
+	EXPECT_EQ(unitsOf(removeShared(world, inv, "Stick", 5)), 1U);
 	EXPECT_EQ(availableQuantity(inv, "Stick"), 0U);
 
 	// A two-hand armful is one stack mirrored across both hands, and comes off both together.
 	inv.leftHand = ItemStack{"Log", 3};
 	inv.rightHand = ItemStack{"Log", 3};
-	EXPECT_EQ(unitsOf(removeAvailable(inv, "Log", 0)), 0U);
-	EXPECT_EQ(unitsOf(removeAvailable(inv, "Log", 2)), 2U);
+	EXPECT_EQ(unitsOf(removeShared(world, inv, "Log", 0)), 0U);
+	EXPECT_EQ(unitsOf(removeShared(world, inv, "Log", 2)), 2U);
 	ASSERT_TRUE(inv.leftHand.has_value());
 	ASSERT_TRUE(inv.rightHand.has_value());
 	EXPECT_EQ(inv.leftHand->quantity, 1U);
@@ -443,7 +445,7 @@ TEST_F(HandsTest, RemoveAvailableTakesThePackBeforeTheHands) {
 	EXPECT_EQ(availableQuantity(inv, "Log"), 1U);
 	// One in the pack all the same (addItem does not check the hand class) is counted, and goes first.
 	addItem(inv, "Log", 1);
-	EXPECT_EQ(unitsOf(removeAvailable(inv, "Log", 1)), 1U);
+	EXPECT_EQ(unitsOf(removeShared(world, inv, "Log", 1)), 1U);
 	EXPECT_EQ(inv.getQuantity("Log"), 0U);
 	EXPECT_EQ(handHeldQuantity(inv, "Log"), 1U);
 }

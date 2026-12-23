@@ -6,6 +6,7 @@
 #include "../AIDecisionSystem.h"
 #include <construction/ConstructionPoints.test.h>
 #include "../ActionSystem.h"
+#include "../ChainClaims.h"
 #include "../ChainWiring.test.h"
 #include "../../ColonyMembership.h"
 #include "../FootprintRectangle.test.h"
@@ -22,14 +23,18 @@
 #include "../../ChainEntries.h"
 #include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"
+#include "../../Ownership.h"
 #include "../../ShippedConfig.test.h"
 #include "../../StorageChanges.h"
 #include "../../SyntheticEntries.test.h"
 #include "../../ThoughtTesting.test.h"
+#include "../../UniqueItems.h"
+#include "../../Wearing.h"
 #include "../../World.h"
 #include "../../components/Action.h"
 #include "../../components/AgentRadius.h"
 #include "../../components/Appearance.h"
+#include "../../components/Colonist.h"
 #include "../../components/DecisionTrace.h"
 #include "../../components/Inventory.h"
 #include "../../components/Location.h"
@@ -63,11 +68,13 @@
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstdint>
 #include <cmath>
 #include <functional>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -97,6 +104,7 @@ namespace ecs::test {
   <action id="linger" label="Linger" seconds="1800" interruptable="false"><restore need="recreation" amount="5"/></action>
   <action id="snooze" label="Snooze" seconds="60" interruptable="false"><restore need="energy" amount="40" scaleBy="sleep_quality"/></action>
   <action id="mark" label="Mark" seconds="60" interruptable="false"><spawn def="Misc_BioPile"/></action>
+  <action id="slumber" label="Slumber" seconds="60" interruptable="false" asleep="true"><restore need="energy" amount="10"/></action>
 
   <chain id="drink"><go query="water"/><do action="sip"/></chain>
   <chain id="drink_and_rinse"><go query="water"/><do action="sip"/><do action="rinse"/></chain>
@@ -121,6 +129,7 @@ namespace ecs::test {
   <chain id="fetch_berry"><go to="source"/><do action="pickup" claims="source_quantity"/></chain>
   <chain id="have_berry"><have item="Berry" fetch="fetch_berry"/><do action="snack"/></chain>
   <chain id="run_drink"><run chain="drink"/><need id="hunger" change="5"/></chain>
+  <chain id="slumber"><do action="slumber"/></chain>
   <chain id="sip_then_leave"><do action="sip"/><leave_colony/></chain>
   <chain id="deliver"><go to="source"/><do action="pickup" claims="source_quantity"/><go to="destination"/><do action="deposit" claims="inbound in_flight" amount="carried"/></chain>
   <chain id="build"><go to="destination"/><do action="build" claims="slot"/></chain>
@@ -146,6 +155,8 @@ namespace ecs::test {
   <chain id="nap"><go query="beds"/><do action="doze" claims="use"/></chain>
   <query id="stick_containers"><from container="Stick"/><weigh fact="distance" by="-1"/></query>
   <chain id="raid"><go query="stick_containers"/><do action="take" claims="source_quantity"/></chain>
+  <query id="nearby_hatchet"><from pile="Hatchet"/><from container="Hatchet"/><weigh fact="distance" by="-1"/><weigh fact="owned_by_self" by="20"/></query>
+  <chain id="fetch_hatchet"><go query="nearby_hatchet"/><do action="take" claims="use source_quantity"/></chain>
   <chain id="go_to_destination"><go to="destination"/><do action="linger"/></chain>
 </behavior>)";
 
@@ -602,6 +613,14 @@ namespace ecs::test {
 					.yieldDefName = "Pebble", .amountMin = 3, .amountMax = 3, .durability = 10.0F, .destructive = true
 				};
 				registry.registerTestDefinition(std::move(pebbleRock));
+				assets::AssetDefinition hatchet;
+				hatchet.defName = "Hatchet";
+				hatchet.label = "Hatchet";
+				hatchet.itemProperties = assets::ItemProperties{};
+				hatchet.itemProperties->stackSize = 1;
+				hatchet.itemProperties->massKg = 1.0F;
+				hatchet.capabilities.carryable = assets::CarryableCapability{.quantity = 1};
+				registry.registerTestDefinition(std::move(hatchet));
 				assets::AssetDefinition bed;
 				bed.defName = "Bed";
 				bed.capabilities.sleepable = assets::SleepableCapability{.quality = 70.0F};
@@ -985,8 +1004,9 @@ namespace ecs::test {
 				}
 				world->addComponent<Inventory>(container, std::move(store));
 				StorageConfiguration config;
+				const auto*			 definition = assets::AssetRegistry::Get().getDefinition(item);
 				config.setRule(
-					StorageRule{.defName = item, .category = assets::ItemCategory::None, .priority = priority, .minAmount = minimum, .maxAmount = maximum}
+					StorageRule{.defName = item, .category = definition != nullptr ? definition->category : assets::ItemCategory::None, .priority = priority, .minAmount = minimum, .maxAmount = maximum}
 				);
 				world->addComponent<StorageConfiguration>(container, std::move(config));
 				remember(colonist, where, "StorageContainer", assets::CapabilityType::Storage);
@@ -5942,6 +5962,438 @@ namespace ecs::test {
 		ASSERT_TRUE(runUntil([&] { return deliveredTo(site, "Stick") >= 3U; }, 30.0F));
 		run(1.0F);
 		EXPECT_EQ(deliveredTo(site, "Stick"), 3U);
+	}
+
+	// --- Whose a thing is ------------------------------------------------------------------------------------------
+
+	/// ChainPullTest whose colonists have hatchets, some of them owned: a hatchet is an item that is its own thing.
+	class ChainOwnerTest : public ChainPullTest {
+	  protected:
+		void SetUp() override {
+			// Before the queries are compiled: a folder load gives every definition a new id.
+			assets::AssetRegistry::Get().loadDefinitionsFromFolder(
+				(test_support::repoRoot() / "assets" / "world" / "garments" / "Shirt").string(), assets::AssetChecks::Authoring
+			);
+			ASSERT_NE(assets::AssetRegistry::Get().getDefinition("Shirt"), nullptr);
+			ChainPullTest::SetUp();
+			followDestroyedHoldersAndOwners(*world);
+			assets::AssetDefinition hatchet = *assets::AssetRegistry::Get().getDefinition("Hatchet");
+			hatchet.category = assets::ItemCategory::Tool;
+			hatchet.toolType = "Hatchet";
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(hatchet));
+			ana = createWanderer({0.0F, 0.0F}, "Ana");
+			bo = createWanderer({0.0F, 1.0F}, "Bo");
+		}
+
+		EntityID createWanderer(glm::vec2 at, const char* name) {
+			const EntityID entity = createColonist(at);
+			world->addComponent<Colonist>(entity, Colonist{name});
+			return entity;
+		}
+
+		/// A hatchet of `owner`'s on the ground at `at`, which both of them remember; its id.
+		EntityID hatchetAt(glm::vec2 at, EntityID owner) {
+			EntityID pile = kInvalidEntity;
+			pileAt(ana, at, "Hatchet", 1, 1, &pile);
+			remember(bo, at, "Hatchet", assets::CapabilityType::Carryable);
+			const EntityID hatchet = world->getComponent<ResourceStack>(pile)->uniqueItem;
+			setOwner(*world, hatchet, owner);
+			return hatchet;
+		}
+
+		/// A storage container at `at`, which both remember, holding a hatchet for each of `owners`; their ids.
+		std::vector<EntityID> hatchetsStoredAt(glm::vec2 at, const std::vector<EntityID>& owners, EntityID& container) {
+			container = ruledContainer(ana, at, "Hatchet", 0, StoragePriority::Low);
+			remember(bo, at, "StorageContainer", assets::CapabilityType::Storage);
+			std::vector<EntityID> hatchets;
+			for (const EntityID owner : owners) {
+				Goods hatchet = makeGoods(*world, "Hatchet", 1);
+				hatchets.push_back(hatchet.uniqueItems().front());
+				setOwner(*world, hatchets.back(), owner);
+				EXPECT_TRUE(inventory(container).addItem(std::move(hatchet)).empty());
+			}
+			storageChanged(*world);
+			return hatchets;
+		}
+
+		/// A hatchet of `owner`'s on the ground at `at` that `colonist` alone knows of, as the fixture's placed world has
+		/// more of anything remembered; its id.
+		EntityID hatchetKnownTo(EntityID colonist, glm::vec2 at, EntityID owner) {
+			EntityID pile = kInvalidEntity;
+			pileAt(colonist, at, "Hatchet", 1, 1, &pile);
+			const EntityID hatchet = world->getComponent<ResourceStack>(pile)->uniqueItem;
+			setOwner(*world, hatchet, owner);
+			return hatchet;
+		}
+
+		/// What the decision has a colonist set down is kept, by id, and leaves the world.
+		void keepWhatIsSetDown() {
+			ai->setDropResourceCallback([this](Goods goods, world::WorldPoint, world::WorldPoint) {
+				setDown.insert(setDown.end(), goods.uniqueItems().begin(), goods.uniqueItems().end());
+				spend(*world, std::move(goods));
+			});
+		}
+
+		/// The hatchet `colonist` ends a fetch with; kInvalidEntity for a fetch that found none for them.
+		EntityID fetched(EntityID colonist) {
+			if (!startChainAt(colonist, "fetch_hatchet", 0, {})) {
+				return kInvalidEntity;
+			}
+			EXPECT_TRUE(runUntil([&] { return !running(colonist, "fetch_hatchet"); }));
+			return hatchetOf(colonist);
+		}
+
+		/// The hatchet in `colonist`'s hands or pack; kInvalidEntity with none.
+		[[nodiscard]] EntityID hatchetOf(EntityID colonist) {
+			if (const EntityID held = inHand(colonist); held != kInvalidEntity) {
+				return held;
+			}
+			for (const ItemStack& slot : inventory(colonist).items) {
+				if (slot.defName == "Hatchet") {
+					return slot.uniqueItem;
+				}
+			}
+			return kInvalidEntity;
+		}
+
+		[[nodiscard]] EntityID inHand(EntityID colonist) {
+			for (const auto& hand : {inventory(colonist).rightHand, inventory(colonist).leftHand}) {
+				if (hand.has_value() && hand->defName == "Hatchet") {
+					return hand->uniqueItem;
+				}
+			}
+			return kInvalidEntity;
+		}
+
+		/// A shared hatchet, or another unique item, put in `colonist`'s pack; its id.
+		EntityID stackInPack(EntityID colonist, const std::string& defName = "Hatchet") {
+			Goods		   thing = makeGoods(*world, defName, 1);
+			const EntityID item = thing.uniqueItems().front();
+			EXPECT_TRUE(inventory(colonist).addItem(std::move(thing)).empty());
+			return item;
+		}
+
+		EntityID			  ana = kInvalidEntity;
+		EntityID			  bo = kInvalidEntity;
+		std::vector<EntityID> setDown;
+	};
+
+	// Ana's lies past the shared one and she walks to it; Bo passes the nearer one, hers, by for the shared one. Her own is
+	// worth 20 m of walking and no more.
+	TEST_F(ChainOwnerTest, EachReachesForTheirOwnAndLeavesSomebodyElses) {
+		const EntityID shared = hatchetAt({6.0F, 0.0F}, kInvalidEntity);
+		const EntityID hers = hatchetAt({8.0F, 0.0F}, ana);
+		EXPECT_EQ(fetched(ana), hers);
+		EXPECT_EQ(fetched(bo), shared);
+
+		const EntityID second = hatchetAt({3.0F, 0.0F}, ana);
+		const EntityID bystander = createWanderer({0.0F, 0.0F}, "Cy");
+		remember(bystander, {3.0F, 0.0F}, "Hatchet", assets::CapabilityType::Carryable);
+		EXPECT_EQ(fetched(bystander), kInvalidEntity) << "the only one there is Ana's";
+		EXPECT_EQ(ownerOf(*world, second), ana);
+
+		const EntityID dee = createWanderer({0.0F, 20.0F}, "Dee");
+		const EntityID atHand = hatchetKnownTo(dee, {2.0F, 20.0F}, kInvalidEntity);
+		hatchetKnownTo(dee, {40.0F, 20.0F}, dee);
+		EXPECT_EQ(fetched(dee), atHand) << "her own is too far to be worth it";
+		EXPECT_TRUE(uniqueItemFaults(*world).empty());
+	}
+
+	// A take of her own holds that item and no share of the container, so the shared ones beside it stay open to Bo.
+	TEST_F(ChainOwnerTest, HerOwnComesOutOfAContainerByItsIdWithAClaimOnItAlone) {
+		EntityID					container = kInvalidEntity;
+		const std::vector<EntityID> hatchets = hatchetsStoredAt({5.0F, 0.0F}, {kInvalidEntity, ana}, container);
+		ASSERT_TRUE(startChainAt(ana, "fetch_hatchet", 0, {}));
+		EXPECT_EQ(task(ana).chain.stepTarget.uniqueItem, hatchets[1]);
+		ASSERT_EQ(task(ana).claims.size(), 1U);
+		EXPECT_EQ(task(ana).claims.begin()->kind(), ClaimKind::Use);
+		EXPECT_EQ(task(ana).claims.begin()->target(), ClaimTarget::entity(hatchets[1]));
+		ASSERT_TRUE(startChainAt(bo, "fetch_hatchet", 0, {}));
+		EXPECT_EQ(task(bo).chain.stepTarget.uniqueItem, kInvalidEntity);
+		EXPECT_EQ(claimed(task(bo), ClaimKind::SourceQuantity), 1U);
+		ASSERT_TRUE(runUntil([&] { return !running(ana, "fetch_hatchet") && !running(bo, "fetch_hatchet"); }));
+		EXPECT_EQ(hatchetOf(ana), hatchets[1]);
+		EXPECT_EQ(hatchetOf(bo), hatchets[0]);
+		EXPECT_TRUE(task(ana).claims.empty());
+		EXPECT_TRUE(uniqueItemFaults(*world).empty());
+	}
+
+	// Taken from her while she walks to it, or as she bends down: she ends without it.
+	TEST_F(ChainOwnerTest, AThingGivenToAnotherOnTheWayIsNotTaken) {
+		const EntityID shared = hatchetAt({6.0F, 0.0F}, kInvalidEntity);
+		ASSERT_TRUE(startChainAt(ana, "fetch_hatchet", 0, {}));
+		run(0.5F);
+		ASSERT_FALSE(action(ana).isActive());
+		setOwner(*world, shared, bo);
+		ASSERT_TRUE(runUntil([&] { return !running(ana, "fetch_hatchet"); }));
+		EXPECT_EQ(hatchetOf(ana), kInvalidEntity);
+
+		const EntityID hers = hatchetAt({4.0F, 0.0F}, ana);
+		ASSERT_TRUE(startChainAt(ana, "fetch_hatchet", 0, {}));
+		ASSERT_TRUE(runUntil([&] { return action(ana).isActive(); }));
+		setOwner(*world, hers, bo);
+		ASSERT_TRUE(runUntil([&] { return !running(ana, "fetch_hatchet"); }));
+		EXPECT_EQ(hatchetOf(ana), kInvalidEntity);
+
+		EXPECT_EQ(fetched(bo), hers) << "the nearer of his two";
+		EXPECT_EQ(ownerOf(*world, shared), bo);
+		EXPECT_TRUE(uniqueItemFaults(*world).empty());
+	}
+
+	// One item by its id, wherever it is: on the ground, in a container, in his own pack, on his belt.
+	TEST_F(ChainOwnerTest, OneItemIsFetchedByItsIdWhereverItLies) {
+		const auto& registry = assets::AssetRegistry::Get();
+		const auto	fetchItself = [&](EntityID colonist, EntityID item) {
+			 const std::optional<ChainTarget> target = targetOfItem(*world, registry, colonist, item);
+			 ASSERT_TRUE(target.has_value());
+			 ASSERT_TRUE(startChainAt(colonist, "take_target", 0, *target));
+			 ASSERT_TRUE(running(colonist, "take_target"));
+			 ASSERT_EQ(task(colonist).claims.size(), 1U) << "the item, and no share of where it lies";
+			 EXPECT_EQ(task(colonist).claims[0].kind(), ClaimKind::Use);
+			 EXPECT_EQ(task(colonist).claims[0].target(), ClaimTarget::entity(item));
+			 ASSERT_TRUE(runUntil([&] { return !running(colonist, "take_target"); }));
+			 EXPECT_TRUE(holdsItem(inventory(colonist), item));
+		};
+		hatchetAt({3.0F, 0.0F}, kInvalidEntity);
+		fetchItself(ana, hatchetAt({3.0F, 2.0F}, ana));
+		EntityID					container = kInvalidEntity;
+		const std::vector<EntityID> stored = hatchetsStoredAt({5.0F, 3.0F}, {kInvalidEntity, kInvalidEntity, kInvalidEntity}, container);
+		fetchItself(bo, stored[1]);
+		EXPECT_TRUE(holdsItem(inventory(container), stored[0])) << "that one and no other";
+		EXPECT_TRUE(holdsItem(inventory(container), stored[2]));
+
+		const EntityID				cy = createWanderer({0.0F, 5.0F}, "Cy");
+		const std::vector<EntityID> packed = {stackInPack(cy), stackInPack(cy)};
+		setOwner(*world, packed[0], cy);
+		fetchItself(cy, packed[0]);
+		EXPECT_EQ(inHand(cy), packed[0]) << "out of the pack";
+		EXPECT_TRUE(holdsItem(inventory(cy), packed[1]));
+		ASSERT_TRUE(inventory(cy).stowToBelt(takeItem(inventory(cy), packed[1])).empty());
+		ASSERT_TRUE(inventory(cy).stowToBackpack(inventory(cy).rightHand));
+		ASSERT_EQ(inHand(cy), kInvalidEntity);
+		fetchItself(cy, packed[1]);
+		EXPECT_EQ(inHand(cy), packed[1]) << "off the belt";
+
+		EXPECT_FALSE(targetOfItem(*world, registry, ana, packed[1]).has_value()) << "in another colonist's hands";
+		EXPECT_FALSE(targetOfItem(*world, registry, ana, packed[0]).has_value()) << "somebody else's";
+		EXPECT_TRUE(uniqueItemFaults(*world).empty());
+	}
+
+	// Two hatchets in a storage container, each claimed by its id: nobody is sent for one by name. With one let go, a take
+	// by name gets that one, though a take by name starts from the other.
+	TEST_F(ChainOwnerTest, AnItemClaimedByItsIdIsNotTakenByName) {
+		EntityID					container = kInvalidEntity;
+		const std::vector<EntityID> stored = hatchetsStoredAt({5.0F, 0.0F}, {kInvalidEntity, kInvalidEntity}, container);
+		const EntityID				cy = createWanderer({-20.0F, 0.0F}, "Cy");
+		const auto					goFor = [&](EntityID colonist, EntityID item) {
+			 return startChainAt(colonist, "take_target", 0, *targetOfItem(*world, assets::AssetRegistry::Get(), colonist, item));
+		};
+		ASSERT_TRUE(goFor(cy, stored[1]));
+		ASSERT_TRUE(goFor(ana, stored[0]));
+		world->update(kTick);
+		EXPECT_FALSE(startChainAt(bo, "fetch_hatchet", 0, {}));
+		task(ana).clear();
+		world->update(kTick);
+		EXPECT_EQ(fetched(bo), stored[0]);
+		ASSERT_TRUE(runUntil([&] { return !running(cy, "take_target"); }));
+		EXPECT_EQ(hatchetOf(cy), stored[1]);
+
+		// The same on the ground: Cy, from farther off, sets out for the one Bo was walking to, and Bo goes without.
+		const EntityID loose = hatchetKnownTo(bo, {12.0F, 0.0F}, kInvalidEntity);
+		remember(cy, {12.0F, 0.0F}, "Hatchet", assets::CapabilityType::Carryable);
+		inventory(bo) = Inventory::createForColonist();
+		ASSERT_TRUE(startChainAt(bo, "fetch_hatchet", 0, {}));
+		ASSERT_TRUE(goFor(cy, loose));
+		ASSERT_TRUE(runUntil([&] { return !running(cy, "take_target") && !running(bo, "fetch_hatchet"); }));
+		EXPECT_EQ(hatchetOf(bo), kInvalidEntity);
+		EXPECT_TRUE(holdsItem(inventory(cy), loose));
+	}
+
+	// Storage that wants hatchets gets the shared ones from the ground and from a lower storage container, and none of
+	// Ana's from anywhere, her pack included, until they are nobody's.
+	TEST_F(ChainOwnerTest, StorageNeverPullsWhatIsSomebodys) {
+		const EntityID				hauler = createTester({0.0F, 2.0F});
+		const EntityID				shared = hatchetKnownTo(hauler, {3.0F, 0.0F}, kInvalidEntity);
+		const EntityID				hers = hatchetKnownTo(hauler, {2.0F, 0.0F}, ana);
+		const EntityID				hisLoose = hatchetKnownTo(hauler, {1.0F, 0.0F}, hauler);
+		EntityID					low = kInvalidEntity;
+		const std::vector<EntityID> stored = hatchetsStoredAt({5.0F, 0.0F}, {ana, kInvalidEntity, hauler}, low);
+		remember(hauler, {5.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		const EntityID	  his = stackInPack(hauler);
+		const StorageRoot high = ruledRoot(hauler, {0.0F, 8.0F}, "Hatchet", 0, StoragePriority::High);
+		setOwner(*world, his, hauler);
+		const auto stocked = [&](EntityID hatchet) { return holdsItem(inventory(high.container), hatchet); };
+		ASSERT_TRUE(runUntil([&] { return stocked(shared) && stocked(stored[1]); }, 60.0F));
+		run(20.0F);
+		EXPECT_FALSE(stocked(hers));
+		EXPECT_FALSE(stocked(stored[0]));
+		EXPECT_FALSE(stocked(hisLoose)) << "his own is no stock either";
+		EXPECT_FALSE(stocked(stored[2]));
+		EXPECT_TRUE(holdsItem(inventory(hauler), his)) << "his spare stays in his pack";
+		EXPECT_EQ(offeredToward(hauler, high.goal), 0);
+
+		// She dies, and the two she had are anybody's to put away.
+		world->destroyEntity(ana);
+		EXPECT_TRUE(runUntil([&] { return stocked(hers) && stocked(stored[0]); }, 60.0F));
+		EXPECT_TRUE(uniqueItemFaults(*world).empty());
+	}
+
+	// Of two shirts in his pack the shared one goes to a storage container that takes shirts, and his own stays with him.
+	TEST_F(ChainOwnerTest, HisOwnShirtStaysInHisPackWhenStorageTakesClothes) {
+		const EntityID shared = stackInPack(bo, "Shirt");
+		const EntityID his = stackInPack(bo, "Shirt");
+		setOwner(*world, his, bo);
+		const StorageRoot box = ruledRoot(bo, {0.0F, 8.0F}, "Shirt", 0, StoragePriority::High);
+		ASSERT_TRUE(runUntil([&] { return holdsItem(inventory(box.container), shared); }, 60.0F));
+		run(20.0F);
+		EXPECT_TRUE(holdsItem(inventory(bo), his));
+		EXPECT_EQ(offeredToward(bo, box.goal), 0);
+		EXPECT_TRUE(uniqueItemFaults(*world).empty());
+	}
+
+	// Clothes given away stay on whoever wears them, and nobody is sent for them. Off, they are set down like anything else.
+	TEST_F(ChainOwnerTest, NobodyTakesOffAShirtBecauseItWasGivenAway) {
+		keepWhatIsSetDown();
+		Goods		   goods = makeGoods(*world, "Shirt", 1);
+		const EntityID shirt = goods.uniqueItems().front();
+		ASSERT_TRUE(putOn(*world, bo, std::move(goods)).empty());
+		const auto& registry = assets::AssetRegistry::Get();
+		EXPECT_FALSE(targetOfItem(*world, registry, bo, shirt).has_value()) << "he has it on: there is nothing to fetch";
+		setOwner(*world, shirt, ana);
+		run(2.0F);
+		EXPECT_EQ(wornItems(inventory(bo)), std::vector<EntityID>{shirt});
+		EXPECT_EQ(ownerOf(*world, shirt), ana);
+		EXPECT_FALSE(targetOfItem(*world, registry, ana, shirt).has_value());
+
+		ASSERT_TRUE(inventory(bo).addItem(takeOff(*world, bo, shirt)).empty());
+		ASSERT_TRUE(runUntil([&] { return !setDown.empty(); }));
+		EXPECT_EQ(setDown, std::vector<EntityID>{shirt});
+	}
+
+	// Two shared ones to haul: one is given away while he walks to it, and Ana, who owns one where he goes next, dies as he
+	// walks there. He leaves the first and takes the second, one at a time.
+	TEST_F(ChainOwnerTest, AHaulFollowsWhoOwnsWhatWhileHeWalks) {
+		const EntityID	  hauler = bo;
+		const EntityID	  loose = hatchetKnownTo(hauler, {8.0F, 0.0F}, kInvalidEntity);
+		const StorageRoot high = ruledRoot(hauler, {0.0F, 8.0F}, "Hatchet", 0, StoragePriority::High);
+		const auto		  stocked = [&](EntityID hatchet) { return holdsItem(inventory(high.container), hatchet); };
+		ASSERT_TRUE(runUntil([&] { return running(hauler, "haul_from_pile"); }));
+		run(0.5F);
+		ASSERT_FALSE(action(hauler).isActive());
+		setOwner(*world, loose, createWanderer({0.0F, -10.0F}, "Cy"));
+		run(15.0F);
+		EXPECT_EQ(hatchetOf(hauler), kInvalidEntity);
+		EXPECT_FALSE(stocked(loose));
+
+		EntityID					low = kInvalidEntity;
+		const std::vector<EntityID> stored = hatchetsStoredAt({8.0F, 4.0F}, {kInvalidEntity, ana}, low);
+		ASSERT_TRUE(startChainAt(ana, "fetch_hatchet", 0, {}));
+		ASSERT_EQ(task(ana).chain.stepTarget.uniqueItem, stored[1]);
+		decideAtOnce(hauler);
+		ASSERT_TRUE(runUntil([&] { return running(hauler, "withdraw_from_container"); }));
+		ASSERT_TRUE(running(ana, "fetch_hatchet"));
+		world->destroyEntity(ana);
+		EXPECT_EQ(ownerOf(*world, stored[1]), kInvalidEntity);
+		ASSERT_TRUE(runUntil([&] { return hatchetOf(hauler) != kInvalidEntity; }));
+		EXPECT_EQ(sharedQuantity(*world, inventory(hauler), "Hatchet"), 1U) << "what he set out for and no more";
+		EXPECT_TRUE(runUntil([&] { return stocked(stored[0]) && stocked(stored[1]); }, 60.0F));
+		EXPECT_TRUE(uniqueItemFaults(*world).empty());
+	}
+
+	// Of two hatchets he has, one is his own kit and one is on its way to storage. Given the one he hauls, he sets it down,
+	// his haul is over, and his kit stays his; given the kit instead, the haul goes on.
+	TEST_F(ChainOwnerTest, GivingAwayWhatAHaulerCarriesEndsOnlyThatHaul) {
+		keepWhatIsSetDown();
+		for (const bool kitGiven : {false, true}) {
+			SCOPED_TRACE(kitGiven ? "his kit is given away" : "what he hauls is given away");
+			setDown.clear();
+			const float		  north = kitGiven ? 40.0F : 0.0F;
+			const EntityID	  hauler = createTester({0.0F, north});
+			Goods			  hatchet = makeGoods(*world, "Hatchet", 1);
+			const EntityID	  kit = hatchet.uniqueItems().front();
+			ASSERT_TRUE(inventory(hauler).pickUp(std::move(hatchet)).empty());
+			const EntityID	  hauled = hatchetKnownTo(hauler, {3.0F, north}, kInvalidEntity);
+			const StorageRoot high = ruledRoot(hauler, {0.0F, north + 8.0F}, "Hatchet", 0, StoragePriority::High);
+			ASSERT_TRUE(runUntil([&] { return holdsItem(inventory(hauler), hauled) && !action(hauler).isActive(); }));
+			ASSERT_EQ(ai->claimIndex().inFlight(high.goal, id("Hatchet"), {}), 1U);
+			setOwner(*world, kitGiven ? kit : hauled, ana);
+			world->update(kTick);
+			EXPECT_EQ(setDown, (std::vector<EntityID>{kitGiven ? kit : hauled}));
+			EXPECT_EQ(ai->claimIndex().inFlight(high.goal, id("Hatchet"), {}), kitGiven ? 1U : 0U);
+			EXPECT_EQ(running(hauler, "haul_from_pile"), kitGiven) << "nobody walks to the container with nothing for it";
+			run(20.0F);
+			EXPECT_EQ(holdsItem(inventory(hauler), kit), !kitGiven);
+			EXPECT_EQ(holdsItem(inventory(high.container), hauled), kitGiven);
+			EXPECT_FALSE(holdsItem(inventory(high.container), kit));
+		}
+	}
+
+	// Given to Ana while Bo has it: it is hers at once, and he sets it down where he stands once he is awake and between
+	// actions. Until then nobody is sent to him for it.
+	TEST_F(ChainOwnerTest, WhoeverHoldsAThingGivenToAnotherSetsItDownBetweenActions) {
+		keepWhatIsSetDown();
+		const EntityID kept = stackInPack(bo);
+		const EntityID given = stackInPack(bo);
+		run(1.0F);
+		EXPECT_TRUE(setDown.empty());
+		ASSERT_TRUE(startChainAt(bo, "slumber", 0, {}));
+		ASSERT_TRUE(runUntil([&] { return action(bo).asleep(); }));
+		setOwner(*world, given, ana);
+		setOwner(*world, kept, bo);
+		world->update(kTick);
+		ASSERT_TRUE(action(bo).asleep());
+		EXPECT_TRUE(setDown.empty()) << "not in his sleep";
+		EXPECT_EQ(ownerOf(*world, given), ana);
+		EXPECT_FALSE(targetOfItem(*world, assets::AssetRegistry::Get(), ana, given).has_value());
+		EXPECT_FALSE(startChainAt(ana, "fetch_hatchet", 0, {}));
+
+		ASSERT_TRUE(runUntil([&] { return !action(bo).isActive(); }, 600.0F));
+		world->update(kTick);
+		EXPECT_EQ(setDown, (std::vector<EntityID>{given}));
+		EXPECT_TRUE(holdsItem(inventory(bo), kept));
+	}
+
+	// The hatchet a craft needs is given away while he works: it makes nothing, the hatchet stays, and the job keeps its work.
+	TEST_F(ChainOwnerTest, ACraftWhoseInputIsGivenAwayMakesNothing) {
+		assets::RecipeDef recipe;
+		recipe.defName = "Recipe_FromHatchet";
+		recipe.inputs = {{.defName = "Hatchet", .count = 1}};
+		recipe.outputs = {{.defName = "Stick", .count = 1}};
+		recipe.workAmount = 500.0F;
+		assets::RecipeRegistry::Get().registerTestRecipe(recipe);
+		const EntityID station = world->createEntity();
+		ecs::setPosition(*world, station, fromLanding(1.0F, 0.0F));
+		world->addComponent<Inventory>(station, Inventory::createForStorage());
+		const EntityID input = stackInPack(station);
+		world->addComponent<WorkQueue>(station).addJob(recipe.defName, 1);
+		ASSERT_TRUE(startChainAt(bo, "craft", 0, {}, {.destination = entityTarget(station, {1.0F, 0.0F})}));
+		ASSERT_TRUE(runUntil([&] { return action(bo).isActive(); }));
+		run(1.0F);
+		ASSERT_TRUE(action(bo).isActive());
+		setOwner(*world, input, ana);
+		ASSERT_TRUE(runUntil([&] { return !running(bo, "craft"); }, 60.0F));
+		EXPECT_EQ(availableQuantity(inventory(bo), "Stick"), 0U);
+		EXPECT_TRUE(holdsItem(inventory(station), input));
+		ASSERT_NE(world->getComponent<WorkQueue>(station)->getNextJob(), nullptr);
+		EXPECT_EQ(world->getComponent<WorkQueue>(station)->getNextJob()->completed, 0U);
+		EXPECT_FLOAT_EQ(world->getComponent<WorkQueue>(station)->getNextJob()->workDone, 500.0F);
+	}
+
+	// With no room to carry anything, a colonist who knows only of Ana's hatchet has nothing to say of fetching it; one who
+	// knows of a shared one says there is no room.
+	TEST_F(ChainOwnerTest, NoRoomIsSaidOnlyOfAPileThatIsShared) {
+		const EntityID hauler = createTester({0.0F, 2.0F});
+		inventory(hauler).maxCapacity = 0;
+		const EntityID	  hers = hatchetKnownTo(hauler, {3.0F, 0.0F}, ana);
+		const StorageRoot high = ruledRoot(hauler, {0.0F, 8.0F}, "Hatchet", 0, StoragePriority::High);
+		world->update(kTick);
+		EXPECT_TRUE(optionsOf(hauler, "stock_pile", high.goal).empty());
+		setOwner(*world, hers, kInvalidEntity);
+		decideAtOnce(hauler);
+		world->update(kTick);
+		const std::vector<EvaluatedOption> options = optionsOf(hauler, "stock_pile", high.goal);
+		ASSERT_EQ(options.size(), 1U);
+		EXPECT_EQ(options.front().status, OptionStatus::NoRoom);
 	}
 
 	// A colonist's own food and tool are never cargo: no carry-in is offered for them toward storage containers that want

@@ -1,7 +1,7 @@
 #include "WorkServices.h"
 
 #include "GoalTaskRegistry.h"
-#include "InventoryMass.h"
+#include "Ownership.h"
 #include "World.h"
 #include "components/Inventory.h"
 #include "components/StorageConfiguration.h"
@@ -12,8 +12,9 @@
 
 namespace ecs {
 
-	uint32_t carriedToward(const Task& task, const Inventory& inventory, const assets::AssetRegistry& registry, uint64_t root, uint32_t item) {
-		const uint32_t held = ecs::availableQuantity(inventory, registry.getDefName(item));
+	uint32_t
+	carriedToward(const World& world, const Task& task, const Inventory& inventory, const assets::AssetRegistry& registry, uint64_t root, uint32_t item) {
+		const uint32_t held = sharedQuantity(world, inventory, registry.getDefName(item));
 		if (held == 0) {
 			return 0;
 		}
@@ -31,7 +32,7 @@ namespace ecs {
 		}
 		const std::string& name = registry.getDefName(item);
 		const uint32_t	   minimum = config->getNamedMinAmountFor(name, def->category);
-		const uint32_t	   held = store->getQuantity(name);
+		const uint32_t	   held = sharedQuantity(world, *store, name);
 		return rootAvailable(minimum > held ? minimum - held : 0U, claims, root.id, item, self);
 	}
 

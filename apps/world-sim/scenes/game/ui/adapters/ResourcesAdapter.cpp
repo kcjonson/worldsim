@@ -1,6 +1,7 @@
 #include "ResourcesAdapter.h"
 
 #include <assets/AssetRegistry.h>
+#include <ecs/Ownership.h>
 #include <ecs/World.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Location.h>
@@ -34,8 +35,9 @@ StorageResourcesData getStorageResources(ecs::World& world, const assets::AssetR
 		(void)location;
 		++data.containerCount;
 		for (const auto& stack : inventory.items) {
-			if (stack.defName.empty() || stack.quantity == 0) {
-				continue; // never surface a blank or zero-count HUD row
+			// Never a blank or zero-count HUD row, and what is somebody's is no stock of the colony's.
+			if (stack.defName.empty() || stack.quantity == 0 || !ecs::mayTake(world, ecs::kInvalidEntity, stack.uniqueItem)) {
+				continue;
 			}
 			totals[stack.defName] += stack.quantity;
 		}

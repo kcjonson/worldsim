@@ -11,6 +11,7 @@
 #include <assets/AssetRegistry.h>
 #include <assets/figure/FigureGarments.h>
 
+#include <algorithm>
 #include <map>
 #include <optional>
 
@@ -24,8 +25,7 @@ namespace ecs {
 			if (!inventory.carryingPackagedEntity.has_value()) {
 				const std::optional<ItemStack>& left = inventory.leftHand;
 				const std::optional<ItemStack>& right = inventory.rightHand;
-				if (left.has_value() && right.has_value() && left->defName == right->defName && left->uniqueItem == right->uniqueItem &&
-					itemIsTwoHand(assets::AssetRegistry::Get(), left->defName)) {
+				if (inventory.handsHoldOneItem()) {
 					show(ItemPlace::BothHands, *left);
 				} else {
 					if (left.has_value()) {
@@ -47,6 +47,17 @@ namespace ecs {
 			for (const ItemStack& stack : inventory.items) {
 				show(ItemPlace::Pack, stack);
 			}
+		}
+
+		std::vector<EntityID> ownedBy(const World& world, EntityID colonist) {
+			std::vector<EntityID> owned;
+			world.visitEach<Owner>([&](EntityID thing, const Owner& owner) {
+				if (owner.colonist == colonist) {
+					owned.push_back(thing);
+				}
+				return true;
+			});
+			return owned;
 		}
 
 		std::string named(EntityID entity) {
@@ -75,17 +86,25 @@ namespace ecs {
 		}
 	}
 
+	void shareLeftBehind(World& world, EntityID colonist) {
+		std::vector<EntityID> onThem;
+		if (const auto* inventory = world.getComponent<Inventory>(colonist)) {
+			forEachStackIn(colonist, *inventory, [&onThem](const PlacedStack& stack) { onThem.push_back(stack.uniqueItem); });
+			if (inventory->carryingPackagedEntity.has_value()) {
+				onThem.push_back(static_cast<EntityID>(*inventory->carryingPackagedEntity));
+			}
+		}
+		for (const EntityID thing : ownedBy(world, colonist)) {
+			if (std::ranges::find(onThem, thing) == onThem.end()) {
+				world.removeComponent<Owner>(thing);
+			}
+		}
+	}
+
 	void followDestroyedHoldersAndOwners(World& world) {
 		world.addDestroyObserver([&world](EntityID holder) {
 			if (world.hasComponent<Colonist>(holder)) {
-				std::vector<EntityID> owned;
-				world.visitEach<Owner>([&](EntityID thing, const Owner& owner) {
-					if (owner.colonist == holder) {
-						owned.push_back(thing);
-					}
-					return true;
-				});
-				for (const EntityID thing : owned) {
+				for (const EntityID thing : ownedBy(world, holder)) {
 					world.removeComponent<Owner>(thing);
 				}
 			}

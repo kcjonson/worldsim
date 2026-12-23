@@ -14,8 +14,10 @@
 #include <construction/ConstructionValidator.h>
 #include <construction/StructureFrame.h>
 #include <core/Vec2i64.h>
+#include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/InventoryMass.h>
+#include <ecs/Ownership.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
@@ -263,10 +265,39 @@ namespace world_sim {
 		return content;
 	}
 
+	namespace {
+		constexpr const char* kSharedLabel = "Shared";
+
+		/// Whose `item` is, and everyone it can be given to: the colony's colonists, and its owner if they have left it.
+		ChoiceSlot ownerChoice(const ecs::World& world, ecs::EntityID item, const OwnerChosenCallback& onOwnerChosen) {
+			const ecs::EntityID owner = ecs::ownerOf(world, item);
+			const auto			valueOf = [](ecs::EntityID colonist) {
+				 return colonist != ecs::kInvalidEntity ? std::to_string(static_cast<uint64_t>(colonist)) : std::string{};
+			};
+			ChoiceSlot choice{.label = "Owner", .options = {{.label = kSharedLabel, .value = valueOf(ecs::kInvalidEntity)}}, .value = valueOf(owner)};
+			std::vector<ecs::EntityID> colonists;
+			world.visitEach<ecs::Colonist>([&](ecs::EntityID entity, const ecs::Colonist&) {
+				if (entity == owner || ecs::isColonyMember(world, entity)) {
+					colonists.push_back(entity);
+				}
+				return true;
+			});
+			std::ranges::sort(colonists);
+			for (const ecs::EntityID colonist : colonists) {
+				choice.options.push_back({.label = world.getComponent<ecs::Colonist>(colonist)->name, .value = valueOf(colonist)});
+			}
+			choice.onChoose = [onOwnerChosen, item](const std::string& value) {
+				onOwnerChosen(item, value.empty() ? ecs::kInvalidEntity : static_cast<ecs::EntityID>(std::stoull(value)));
+			};
+			return choice;
+		}
+	} // namespace
+
 	PanelContent adaptResourcePile(
 		const ecs::World&			 world,
 		const assets::AssetRegistry& registry,
-		const ResourcePileSelection& selection
+		const ResourcePileSelection& selection,
+		const OwnerChosenCallback&	 onOwnerChosen
 	) {
 		PanelContent content;
 		const auto*	 def = registry.getDefinition(selection.defName);
@@ -279,8 +310,8 @@ namespace world_sim {
 			if (std::string material = materialLabel(world, registry, stack->uniqueItem); !material.empty()) {
 				content.slots.push_back(TextSlot{"Made of", std::move(material)});
 			}
-			if (std::string owner = ownerName(world, stack->uniqueItem); !owner.empty()) {
-				content.slots.push_back(TextSlot{"Owner", std::move(owner)});
+			if (stack->uniqueItem != ecs::kInvalidEntity && ecs::canHaveOwner(def) && onOwnerChosen) {
+				content.slots.push_back(ownerChoice(world, stack->uniqueItem, onOwnerChosen));
 			}
 		}
 
