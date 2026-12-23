@@ -113,8 +113,8 @@ Its noise reads the sheet point a frame millimetre names, and its lattices (pins
 bake texels) divide a chunk, so two chunks that see the same water build the same shore.
 
 That is what is built. [World coordinates](../world-coordinates.md) section 2 replaces the square chunk, the
-yes-or-no water tiles, and the pin lattice: the shore is traced from a smooth amount of water, and kept
-points are picked by a hash of their own position.
+yes-or-no water tiles, and the pin lattice: the sea's shore is traced from a smooth amount, rivers and ponds
+stay drawn outlines joined with it into one, and kept points are picked by a hash of their own position.
 
 ### D3: Module placement
 

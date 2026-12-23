@@ -937,7 +937,7 @@ period (entry 121), the sim's book-keeping and routes on world points (entry 122
 nav's queries beside the float ones (entry 123), which world coordinates step 16 deletes.
 
 This is what is built, for a flat map that wraps. [World coordinates](./world-coordinates.md) section 6
-replaces it: mesh corners become places on the globe, nothing wraps, and the period goes (section 13, steps 4 and 13).
+replaces it: mesh corners become places on the globe, nothing wraps, and the period goes (section 13, steps 4, 11, and 12).
 The step numbers and "section 4", "section 5", and "section 6" below are those of the plan this was built under. The mesh stays in `libs/geometry` as `Vec2i64` millimetres and learns one
 number, its period `P` in millimetres: zero for a plane, and the main sheet's width once the game
 runs on the planet's sheet (world coordinates step 17). Until then the game passes zero, and with

@@ -393,7 +393,7 @@ Position 600m from boundary (inside Tile B):
 - North is always up, and the camera stops a little short of each pole, with the Polar Rock near the top of the screen at any zoom (near the bottom at the south pole)
 - Within 50 km of a pole the player can't land, and no floor, wall, furniture, or field can be placed: "the ground is unbuildable". Colonists can walk there and drop things
 - The Polar Rock, slightly funny, stands at each exact pole, and nothing else spawns on it. Its look is proposed: plain grey, about 2 m across
-- The ground at a pole is whatever the planet has there. If that is water, the rock stands out of it
+- The ground at a pole is whatever the planet has there. If that is water, the rock stands out of it. In open sea it stays under unexplored ground, because no colonist can walk there
 
 **Example**: The ground at 89°N (near North Pole)
 - Tile data: Arctic tundra, -30°C, permanent ice
@@ -419,7 +419,7 @@ Position 600m from boundary (inside Tile B):
 
 ## Data Persistence
 
-**Save Game**: Stores player's position on sphere (lat/lon) and game state
+**Save Game** (not built): Stores where things are as places, three whole numbers from the planet's centre, with the planet's radius and the game state ([World coordinates](../../../technical/world-coordinates.md) sections 3 and 10.3). Latitude and longitude are worked out from a place, never stored
 
 **World Data**: Stored separately from save game
 - Can generate new colony on same world (different landing site)
