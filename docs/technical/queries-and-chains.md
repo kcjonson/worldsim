@@ -1798,8 +1798,9 @@ row decides whether its work is offered and adds to its score
 
 How much of a row's work is open can't be read from the options, as a forbidden row has none. `countOpenWork`
 (libs/sim/ecs/WorkRowStats.h) counts it from the goals and gives each piece its row through `goalWorkRow`, and
-`WorkHistorySystem` keeps the hours put into each row, sampled from `ChainProgress::row` once a game minute. Both name rows
-by index, so both are forgotten when the library is replaced, as the player's settings are.
+`WorkHistorySystem` keeps the hours put into each row, sampled from `ChainProgress::row` once a game minute. Its
+`table()` is a full count, which the work table on screen asks for at most once a real second while it is open. Both name
+rows by index, so both are forgotten when the library is replaced, as the player's settings are.
 
 ### Engine services
 

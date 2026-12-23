@@ -100,6 +100,7 @@ namespace ecs {
 	enum class WorkStall : uint8_t {
 		None,
 		NobodyAllowed,
+		YetToLook,	 // one allowed it who is out of work hasn't decided since the player last changed what he may do, or ever
 		Missing,	 // a tool nobody allowed it who knows of it has or could get, or an input the colony hasn't got
 		NotReady,	 // waits on other work or on time: ground to clear, inputs still to be carried in, a plant to ripen
 		NoRoom,		 // those allowed it who are out of work can't carry any, or its storage container hasn't room for a cut
@@ -139,13 +140,17 @@ namespace ecs {
 
 		/// The reason for `row`, and what is under it, when nobody is on it (WorkStall); None for a row with nothing open.
 		[[nodiscard]] WorkStallReason of(assets::EntryHandle<assets::WorkRow> row);
+		/// What keeps one colonist from the open work of `row`: the same, judged as if the colony were only him. A tool lying
+		/// loose or in storage counts for him, one somebody else holds doesn't. So NobodyAllowed is that he isn't allowed any
+		/// of what is open, and EveryoneBusy that he could do some.
+		[[nodiscard]] WorkStallReason of(assets::EntryHandle<assets::WorkRow> row, EntityID colonist);
 
 		[[nodiscard]] const Reads& reads() const { return readCount; }
 
 	  private:
 		/// How near a colonist is to doing a piece of work, the nearest last. What keeps it from moving is what holds up the
-		/// one nearest to it.
-		enum class Standing : uint8_t { Unseen, NoTool, NoWay, NotReady, NoRoom, Able };
+		/// one nearest to it. One yet to look may take it up at once, so nobody else's reason is given before his.
+		enum class Standing : uint8_t { Unseen, NoTool, NoWay, NotReady, NoRoom, Able, YetToLook };
 		/// The tool a cut takes: he neither has it nor could get one (ObtainableTools), or he could but has nowhere to put it,
 		/// or he has it or could.
 		enum class HasTool : uint8_t { No, NoRoom, Yes };
@@ -154,6 +159,9 @@ namespace ecs {
 			const Memory*		   memory = nullptr;
 			const SourceReachMemo* reach = nullptr;
 			bool				   foundNoWork = false;
+			/// He is out of work by a decision made with other rows forbidden than are now, or by none, so what he wasn't
+			/// offered says nothing.
+			bool yetToLook = false;
 			/// What his last decision made of each goal it offered him.
 			std::unordered_map<uint64_t, std::vector<const EvaluatedOption*>> options;
 			/// How he stands to the tool a cut of each definition takes.
@@ -166,8 +174,11 @@ namespace ecs {
 		};
 
 		[[nodiscard]] const std::vector<Colonist*>& allowedOn(assets::EntryHandle<assets::WorkRow> row);
-		[[nodiscard]] const WorkStallReason&		judge(std::size_t index);
-		[[nodiscard]] WorkStallReason				reasonFor(const OpenWork& work);
+		/// The reason of `row` from its pieces', each `judged` by its place in the count.
+		template <typename Judge>
+		[[nodiscard]] WorkStallReason				firstOf(assets::EntryHandle<assets::WorkRow> row, Judge&& judge) const;
+		/// Why none of `who`, those allowed it, is on `work`.
+		[[nodiscard]] WorkStallReason				reasonFor(const OpenWork& work, const std::vector<Colonist*>& who);
 		[[nodiscard]] Sighting						sightingOf(Colonist& who, const OpenWork& work, const GoalTask& goal);
 		[[nodiscard]] Standing						lastDecisionOn(const Colonist& who, const OpenWork& work, const GoalTask& goal, HasTool tool) const;
 		[[nodiscard]] HasTool						toolFor(Colonist& who, uint32_t definition);

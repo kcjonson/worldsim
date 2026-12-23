@@ -131,6 +131,7 @@ namespace ecs::test {
 				world.addComponent<Inventory>(entity, Inventory::createForColonist());
 				world.addComponent<Task>(entity, Task{});
 				world.addComponent<DecisionTrace>(entity, DecisionTrace{});
+				findsNothing(entity);
 				world.addComponent<SourceReachMemo>(entity, SourceReachMemo{});
 				joinColony(world, entity);
 				return entity;
@@ -229,6 +230,13 @@ namespace ecs::test {
 				ASSERT_TRUE(task.claims.push(Claim::inFlight(goalOf(destination), held, units)));
 			}
 
+			/// `who` decides, with the rows he has forbidden now, and is offered nothing.
+			void findsNothing(EntityID who) {
+				DecisionTrace& trace = *world.getComponent<DecisionTrace>(who);
+				trace.clear();
+				trace.rowsOff = forbiddenWorkRows(world, who);
+			}
+
 			/// What `who` made of `goalId`, as the only option of his last decision.
 			void lastFound(EntityID who, uint64_t goalId, OptionStatus status, uint32_t brings = 0, std::optional<world::WorldPoint> at = {}) {
 				EvaluatedOption option;
@@ -236,6 +244,7 @@ namespace ecs::test {
 				option.chainItem = brings;
 				option.status = status;
 				option.targetPosition = at;
+				findsNothing(who);
 				world.getComponent<DecisionTrace>(who)->options = {option};
 			}
 
@@ -571,20 +580,9 @@ namespace ecs::test {
 			EXPECT_EQ(at(table, "construction").stalled.stall, WorkStall::EveryoneBusy) << "one of its two could be done";
 			EXPECT_EQ(at(table, "gathering").stalled.stall, WorkStall::Missing) << "the player let somebody do some of it";
 			EXPECT_EQ(at(table, "hauling").stalled.stall, WorkStall::None) << "nothing open";
-			// An axe on somebody else is his. With her own she is busy, and out of work and not offered the cut she has no way.
-			const EntityID holder = colonist();
-			forbid(holder, "fell_trees");
-			world.getComponent<Inventory>(holder)->addItem("Axe", 1);
-			EXPECT_EQ(why("fell_trees").missing, (std::vector<MissingForWork>{{.tool = "Axe"}}));
-			world.getComponent<Inventory>(ann)->addItem("Axe", 1);
-			EXPECT_EQ(why("fell_trees").stall, WorkStall::EveryoneBusy);
-			puts(ann, ChainEntryKind::Idle, "common/wander");
-			EXPECT_EQ(why("fell_trees").stall, WorkStall::Unreachable);
-			world.getComponent<Inventory>(ann)->removeItem("Axe", 1);
-			world.destroyEntity(holder);
-
 			// Awake with nothing to do, she was offered the crate or she can't get to it.
 			puts(ann, ChainEntryKind::Idle, "common/wander");
+			findsNothing(ann);
 			table = history->table();
 			EXPECT_EQ(at(table, "furniture_install").stalled.stall, WorkStall::Unreachable);
 			EXPECT_EQ(table.colonists.front().noWork, NoWorkReason::NothingAllowedWithinReach);
@@ -613,7 +611,7 @@ namespace ecs::test {
 		}
 
 		// Out of work, she was offered no felling though there is an axe she could get: she has no way to it, or nowhere to put
-		// it. One lying out of her knowledge or in somebody's hands is missing.
+		// it, once she has decided with the row on. One out of her knowledge or in somebody's hands is missing.
 		TEST_F(WorkHistoryTest, ACutWhoseToolSheCouldGetHasNoWayToItOrNoRoomForIt) {
 			const EntityID ann = colonist();
 			knows(ann, "Tree", {24.0F, 0.0F});
@@ -623,8 +621,17 @@ namespace ecs::test {
 			world.getComponent<Inventory>(colonist())->addItem("Axe", 1);
 			ASSERT_EQ(why("fell_trees").stall, WorkStall::Missing);
 
+			const auto expectNoWayOnceSheHasLooked = [&](const char* where) {
+				SCOPED_TRACE(where);
+				forbid(ann, "fell_trees");
+				findsNothing(ann);
+				setWorkPriority(world, library().workRows, ann, row("fell_trees"), workPriorityOn());
+				EXPECT_EQ(why("fell_trees").stall, WorkStall::YetToLook);
+				findsNothing(ann);
+				EXPECT_EQ(why("fell_trees").stall, WorkStall::Unreachable);
+			};
 			const PlaceKey loose = knows(ann, "Axe", {4.0F, 0.0F});
-			EXPECT_EQ(why("fell_trees").stall, WorkStall::Unreachable) << "lying loose";
+			expectNoWayOnceSheHasLooked("lying loose");
 			const auto fillUp = [&] {
 				auto& hers = *world.getComponent<Inventory>(ann);
 				hers.leftHand = hers.rightHand = hers.belt[0] = hers.belt[1] = ItemStack{"Berry", 1};
@@ -637,7 +644,7 @@ namespace ecs::test {
 
 			const EntityID shelf = containerOfWood(ann, 0, {.defName = "Axe", .category = assets::ItemCategory::Tool});
 			world.getComponent<Inventory>(shelf)->addItem("Axe", 1);
-			EXPECT_EQ(why("fell_trees").stall, WorkStall::Unreachable) << "in a storage container";
+			expectNoWayOnceSheHasLooked("in a storage container");
 			fillUp();
 			EXPECT_EQ(why("fell_trees").stall, WorkStall::NoRoom);
 		}
@@ -719,6 +726,77 @@ namespace ecs::test {
 			setWorkPriority(world, library().workRows, bob, row("hauling"), workPriorityOn());
 			puts(bob, ChainEntryKind::Need, "human/sleep");
 			EXPECT_EQ(why("supply").stall, WorkStall::EveryoneBusy);
+		}
+
+		// Each judged alone, whatever holds the row up for the colony.
+		TEST_F(WorkHistoryTest, EachColonistHasHisOwnReason) {
+			const EntityID forbidden = colonist();
+			const EntityID empty = colonist();
+			const EntityID blind = colonist();
+			const EntityID asleep = colonist();
+			for (const EntityID who : {forbidden, empty, asleep}) {
+				knows(who, "Tree", {20.0F, 0.0F});
+			}
+			for (const EntityID who : {forbidden, blind, asleep}) {
+				world.getComponent<Inventory>(who)->addItem("Axe", 1);
+			}
+			puts(asleep, ChainEntryKind::Need, "human/sleep");
+			mark("chop", "Tree", {20.0F, 0.0F});
+			forbid(forbidden, "fell_trees");
+
+			for (const char* rowId : {"fell_trees", "gathering"}) {
+				SCOPED_TRACE(rowId);
+				const std::vector<ColonistStall> each = history->stallsByColonist(row(rowId));
+				ASSERT_EQ(each.size(), 4U);
+				EXPECT_EQ(each[0].colonist, forbidden);
+				EXPECT_EQ(each[0].reason.stall, WorkStall::NobodyAllowed) << "though he may do other work of the group";
+				EXPECT_EQ(each[1].reason.stall, WorkStall::Missing);
+				EXPECT_EQ(each[1].reason.missing, (std::vector<MissingForWork>{{.tool = "Axe"}}));
+				EXPECT_EQ(each[2].reason.stall, WorkStall::Unseen);
+				EXPECT_EQ(each[3].reason.stall, WorkStall::EveryoneBusy);
+			}
+			const WorkTable table = history->table();
+			EXPECT_FALSE(table.colonists[0].allowed[row("fell_trees").index]);
+			EXPECT_TRUE(table.colonists[0].allowed[row("gathering").index]);
+			EXPECT_TRUE(table.colonists[1].allowed[row("fell_trees").index]);
+		}
+
+		// What he wasn't offered counts only from a decision made with the rows he is forbidden now: until he makes one
+		// nobody knows whether he could.
+		TEST_F(WorkHistoryTest, WhatAColonistWasNotOfferedSaysNothingOnceTheRowsHeMayDoChange) {
+			const EntityID ann = colonist();
+			knows(ann, "Rock", {20.0F, 0.0F});
+			const uint64_t rock = mark("mine", "Rock", {20.0F, 0.0F}).goalId;
+			puts(ann, ChainEntryKind::Idle, "common/wander");
+			const auto hers = [&] { return history->stallsByColonist(row("mine")).front().reason.stall; };
+			forbid(ann, "mine");
+			findsNothing(ann);
+			setWorkPriority(world, library().workRows, ann, row("mine"), workPriorityOn());
+			EXPECT_EQ(why("mine").stall, WorkStall::YetToLook);
+			EXPECT_EQ(why("gathering").stall, WorkStall::YetToLook);
+			EXPECT_EQ(hers(), WorkStall::YetToLook);
+			findsNothing(ann);
+			EXPECT_EQ(why("mine").stall, WorkStall::Unreachable);
+			EXPECT_EQ(hers(), WorkStall::Unreachable);
+			setWorkPriority(world, library().workRows, ann, row("mine"), workPriorityAt(2));
+			EXPECT_EQ(why("mine").stall, WorkStall::Unreachable) << "a number offers him no more than he was";
+
+			// What he may carry in decides what room he needs.
+			lastFound(ann, rock, OptionStatus::NoRoom);
+			EXPECT_EQ(why("mine").stall, WorkStall::NoRoom);
+			forbid(ann, "hauling");
+			EXPECT_EQ(why("mine").stall, WorkStall::YetToLook);
+			findsNothing(ann);
+
+			// A newcomer who hasn't decided could take it up at once, whatever holds up another, or if another is only busy.
+			const EntityID bob = colonist();
+			knows(bob, "Rock", {20.0F, 0.0F});
+			world.getComponent<DecisionTrace>(bob)->clear();
+			EXPECT_EQ(why("mine").stall, WorkStall::YetToLook);
+			puts(ann, ChainEntryKind::Need, "human/sleep");
+			EXPECT_EQ(why("mine").stall, WorkStall::YetToLook);
+			*world.getComponent<Memory>(bob) = Memory{};
+			EXPECT_EQ(why("mine").stall, WorkStall::EveryoneBusy) << "he hasn't seen it, which takes no decision to know";
 		}
 
 		TEST_F(WorkHistoryTest, HoursAreSampledFromTheRowEachColonistIsOnAndForgottenWithTheConfig) {

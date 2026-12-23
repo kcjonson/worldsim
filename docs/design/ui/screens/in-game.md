@@ -366,6 +366,19 @@ Three buttons: Close (ghost, sm), Work Priorities (secondary, sm, icon `list`), 
 
 ---
 
+## Work table
+
+A dialog over the running game, opened with P, the bottom bar's Work, or the Priorities buttons above: a row per kind of work and a column per colonist, Everyone first. What it holds and why is in [Work priorities](../../game-systems/colonists/work-priorities.md); this is how it is laid out.
+
+- **Header:** the title, and at the right the colony's idle count, "3 idle", whose hover names them.
+- **Above the rows:** Simple and Detailed, then the **Show all work** checkbox.
+- **Each row, left to right:** the label with its fold arrow (190 ui px), its numbers (424), then the cells: Everyone (72) and 64 a colonist.
+- **The numbers:** Open, Done/day in hours, Trend, Allowed, Idle, Status. Zeros are dim, and so are Allowed and Idle on a row with nothing open. The trend is a line of the open count over five days with a dot at now, halfway up while it hasn't changed, and a row that has had nothing open in that time has none. Status is empty while the row moves; Nobody allowed is a red badge, a group's names of the rows nobody may do are red text, trouble the player can act on is orange text, and what is only waiting its turn is quiet text. A status too long for its column is cut short, and its hover has all of it, over each colonist's own reason, one line a colonist. An open hover follows the numbers.
+- **Scrolling:** the labels, the numbers, and the column heads stay put; the cells go both ways. Moving by the keys keeps the column and the row beside the focused one in view.
+- **Size:** measured from the rows listed and the colonists as it opens, with room for twelve rows at least, and held until it closes, up to 92% x 86% of the window. At 1280 x 720 that is all but the last of the 27 rows, and eleven colonists.
+
+---
+
 ## Notes on equipment model
 
 The gear tab visualizes the equipment model; for the underlying rules (hand classes, weight-based pack vs. slot-based belt, two-hand item exclusivity, worn apparel vs. carry capacity) see [equipment.md](../../game-systems/colonists/equipment.md). The summary: `hands = 0` items are pocket items (fit pack or belt pocket), `hands = 1` items are one-hand tools (fit hand slot, pack, or belt slot), `hands = 2` items occupy both hand slots and cannot be stowed.
