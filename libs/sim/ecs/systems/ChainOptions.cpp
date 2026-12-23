@@ -607,7 +607,7 @@ namespace ecs {
 			uint64_t   mixed = knownStamp;
 			const auto mix = [&mixed](uint64_t value) { mixed = (mixed ^ value) * 0x100000001B3ULL; };
 			for (const queries::KnownStorageContainer& container : known) {
-				const uint32_t spare = unitsAboveMinimum(*world, m_registry, container);
+				const uint32_t spare = unitsAboveMinimum(*world, m_registry, container.storageContainer, container.item, container.quantity);
 				if (spare == 0) {
 					continue;
 				}

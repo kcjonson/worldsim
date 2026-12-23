@@ -1,6 +1,7 @@
 #include "assets/lua/ScriptState.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <initializer_list>
 #include <stdexcept>
@@ -37,6 +38,23 @@ namespace assets {
 
 		// The longest list a run's memory holds, at the 16 bytes Lua takes for an entry.
 		constexpr size_t kLongestList = ScriptState::kRunBytes / 16;
+
+		// The most a binding takes at once is 14, in addUseArea.
+		constexpr size_t kFreeReferences = 64;
+
+		// Leaves free slots in the registry, so taking a reference in a run needs no memory. sol2 takes them in noexcept
+		// code, and on Windows a memory error that leaves such code can end the process. It covers references only: sol2's
+		// push_type_panic_string is noexcept too and makes a string, which is safe only while it isn't inlined.
+		void reserveReferences(lua_State* state) {
+			std::array<int, kFreeReferences> references{};
+			for (int& reference : references) {
+				lua_pushboolean(state, 1);
+				reference = luaL_ref(state, LUA_REGISTRYINDEX);
+			}
+			for (const int reference : references) {
+				luaL_unref(state, LUA_REGISTRYINDEX, reference);
+			}
+		}
 
 		std::string heldTooMuch() {
 			return "the script held more than its budget of " + std::to_string(ScriptState::kRunBytes / kMebibyte) + " MiB";
@@ -259,6 +277,7 @@ namespace assets {
 	ScriptState::Run::Run(ScriptState& state, int instructions)
 		: script(state) {
 		Usage& use = *script.usage;
+		reserveReferences(use.state);
 		use.mostHeld = use.held + kRunBytes;
 		use.longestString = kStringBytes;
 		use.allocatable = kRunAllocatedBytes;

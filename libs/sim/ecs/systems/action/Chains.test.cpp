@@ -4294,7 +4294,7 @@ namespace ecs::test {
 		EXPECT_EQ(all.find("craft_here"), std::string::npos) << "a craft for a craft goal may wait: " << all;
 	}
 
-	// A withdraw from a storage container is no leg of a gathering, whatever its entry says: while he gathers for the root it
+	// A withdraw toward a storage container is no leg of a gathering, whatever its entry says: while he gathers for the root it
 	// does not rank as a pile does.
 	TEST_F(ChainGatheringTest, AWithdrawFromAStorageContainerIsNoLegOfAGathering) {
 		const StorageRoot destination = storageRoot({30.0F, 0.0F}, 4, 0);
@@ -4362,8 +4362,8 @@ namespace ecs::test {
 
 	// --- Legs that are none, hand-overs that do not run, and takes that lift nothing ---
 
-	// A source query reading storage containers beside piles makes no leg of a gathering, whatever its entry says: a pile
-	// it picks ranks as no leg, and its take is an ordinary one, its claims capped at the need the root has where it lands.
+	// Toward a build site a source query reading storage containers beside piles makes no leg of a gathering, whatever its
+	// entry says: a pile it picks ranks as no leg, and its take is an ordinary one, its claims capped at the need the root has where it lands.
 	TEST_F(ChainEitherSourceTest, AQueryReadingStorageContainersBesidePilesMakesNoLeg) {
 		const EntityID colonist = createTester();
 		const Root	   site = gatheringSite("Stick", 4, {60.0F, 0.0F});
@@ -5434,6 +5434,33 @@ namespace ecs::test {
 		EXPECT_EQ(world->getComponent<Inventory>(low)->getQuantity("Stick"), 6U) << "withdrew below the source's minimum";
 		EXPECT_EQ(ecs::availableQuantity(inventory(colonist), "Stick"), 0U);
 		EXPECT_EQ(ai->claimIndex().inFlight(high.goal, id("Stick"), {}), 0U);
+	}
+
+	// A source that keeps more by the time a pull takes from it, on the walk or during the withdraw, gives only what is above.
+	TEST_F(ChainPullTest, APullKeepsAMinimumRaisedOnTheWayOrDuringTheWithdraw) {
+		const EntityID	  colonist = createTester();
+		const EntityID	  low = ruledContainer(colonist, {8.0F, 0.0F}, "Stick", 6, StoragePriority::Low);
+		const StorageRoot high = ruledRoot(colonist, {0.0F, 8.0F}, "Stick", 0, StoragePriority::High);
+		const auto		  left = [&] {
+			 return world->getComponent<Inventory>(low)->getQuantity("Stick");
+		};
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "pull_from_container"));
+		setMinimum(low, 4);
+		ASSERT_TRUE(runUntil([&] { return task(colonist).chain.goodsTaken; }));
+		EXPECT_EQ(left(), 4U);
+		EXPECT_EQ(claimed(task(colonist), ClaimKind::Inbound), 2U);
+		EXPECT_EQ(ai->claimIndex().inFlight(high.goal, id("Stick"), {}), 2U);
+
+		setMinimum(low, 0);
+		ASSERT_TRUE(runUntil([&] {
+			const auto& action = *world->getComponent<Action>(colonist);
+			return world->getComponent<Inventory>(high.container)->getQuantity("Stick") == 2 && action.isActive() && action.hasTakeSource();
+		}));
+		setMinimum(low, 3);
+		run(60.0F);
+		EXPECT_EQ(left(), 3U);
+		EXPECT_EQ(world->getComponent<Inventory>(high.container)->getQuantity("Stick"), 3U);
 	}
 
 	// A goal naming an item twice offers one pull of it, and none of an item that cannot be carried.

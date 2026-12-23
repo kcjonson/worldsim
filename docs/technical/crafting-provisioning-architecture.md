@@ -105,9 +105,10 @@ root per way of getting it, re-resolved on every poll:
   minimum its own rules keep,
 - **known harvestable source** to a **Harvest**,
 - **both** to both, so a bush that is regrowing or reserved never hides a known pile of the item
-  (fell overflow, goods dropped by an interruption). Known stock always comes first: while a pile or a
+  (fell overflow, goods dropped by an interruption). For now known stock goes first: while a pile or a
   stored supply is offered, a fresh cut for the same root and item ranks below every other option in
-  its tier, whatever the two trips. Between a pile and a storage container the shorter whole trip wins,
+  its tier. The follow-up in section 6 replaces that order. Between a pile and a storage container the
+  shorter whole trip wins,
 - **neither** to a `NoSource` "waiting (none found)" need that re-resolves to Cut/Haul once a
   colonist discovers a source (`GoalStatus::NoSource`).
 
@@ -122,7 +123,8 @@ open dialog follows it. An input is obtainable when it is
 - in stock: a loose pile a colony member remembers, or goods in a storage container the colony knows,
   above that storage container's minimum. This is the reading the Haul is opened from
   (`collectColonyStock`, `libs/sim/ecs/systems/ColonyStock.h`),
-- carried by a colony member who would bring it (`carriedToward`): not their own food and tools,
+- carried by a colony member who would bring it (`cargoToward`): not their own food and tools, nor what
+  is claimed for another station, a building site, or a storage container,
 - all in the station's own store already, or
 - the yield of a harvestable that one colony member both remembers and holds the tool to cut, in a
   hand, on the belt, or in the pack (`inventoryHoldsToolType` on that member's inventory). These are
@@ -203,10 +205,11 @@ Single-colonist crafting was made reliable by fixing the blockers that let a que
 
 ## 6. Open follow-ups
 
-- **Prefer-nearest-source provisioning** (efficiency, not correctness): with natural ground-scatter
-  everywhere, a craft prefers fetching far stock over cutting an adjacent source, now by
-  rule (a known pile, or stored goods, demote the cut). Completion is guaranteed by tier 4 plus re-resolve; the
-  round-trips are just long. Whether stock should win at any distance is for the owner to confirm.
+- **Weigh walk and work time across sources** (WOR-1570; efficiency, not correctness): a craft fetches far
+  stock while a source to cut stands beside the colonist, since a known pile, or stored goods, demote the
+  cut. Completion is guaranteed by tier 4 plus re-resolve; the round-trips are just long. Decided
+  2026-12-22: the whole cost of each source, the walk and the time to harvest, picks between them, with a
+  small lean toward goods already harvested.
 - **Consolidate all item-add sites onto `giveItemToColonist`** (harvest-yield and pickup still add
   directly).
 - **Multi-colonist crafting** is a deferred spec ([multi-colonist-crafting.md](../design/multi-colonist-crafting.md)).

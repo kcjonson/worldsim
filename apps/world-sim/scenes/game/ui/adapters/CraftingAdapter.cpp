@@ -4,11 +4,12 @@
 #include <assets/AssetRegistry.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
-#include <ecs/WorkServices.h>
+#include <ecs/InventoryMass.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/WorkQueue.h>
+#include <ecs/systems/ChainClaims.h>
 #include <ecs/systems/ColonyHarvest.h>
 #include <ecs/systems/ColonyStock.h>
 
@@ -29,7 +30,10 @@ ObtainableMaterials collectObtainableMaterials(ecs::World& world, ecs::EntityID 
 	for (auto [colonist, member, task, inventory] : world.view<ecs::ColonyMember, ecs::Task, ecs::Inventory>()) {
 		const auto note = [&](const ecs::ItemStack& stack) {
 			const uint32_t item = registry.getDefNameId(stack.defName);
-			if (item != 0 && ecs::carriedToward(task, inventory, registry, root, item) > 0) {
+			const uint32_t held = ecs::availableQuantity(inventory, stack.defName);
+			const uint32_t boundElsewhere = ecs::cargoClaimed(task, item) - ecs::claimedCargo(task, root, item);
+			const uint32_t left = held > boundElsewhere ? held - boundElsewhere : 0U;
+			if (item != 0 && ecs::cargoToward(task, root, item, left, ecs::carriedAsOwn(registry.getDefinitionById(item))) > 0) {
 				materials.obtainable.insert(item);
 			}
 		};

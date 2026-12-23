@@ -5,6 +5,7 @@
 #include "scenes/game/ui/adapters/CraftingAdapter.h"
 
 #include <ecs/EntityPosition.h>
+#include <ecs/GoalTaskRegistry.h>
 #include <assets/AssetRegistry.h>
 #include <assets/RecipeRegistry.h>
 #include <ecs/ColonyMembership.h>
@@ -97,6 +98,7 @@ namespace world_sim {
 			}
 
 			void TearDown() override {
+				ecs::GoalTaskRegistry::Get().clear();
 				assets::RecipeRegistry::Get().clear();
 				assets::AssetRegistry::Get().clearDefinitions();
 			}
@@ -155,6 +157,23 @@ namespace world_sim {
 			ecs::EntityID store(const char* defName, uint32_t quantity) {
 				remember(colonist, kStorageContainer, kStorageAt);
 				return storeUnseen(defName, quantity);
+			}
+
+			/// `who`'s task claims `quantity` of the `defName` he holds for `crafter`'s craft, and nothing else.
+			void claimToward(ecs::EntityID who, ecs::EntityID crafter, const char* defName, uint32_t quantity) {
+				auto& goals = ecs::GoalTaskRegistry::Get();
+				if (goals.getGoalByDestination(crafter) == nullptr) {
+					ecs::GoalTask craft;
+					craft.type = ecs::GoalType::Craft;
+					craft.owner = ecs::GoalOwner::CraftingGoalSystem;
+					craft.destinationEntity = crafter;
+					goals.createGoal(std::move(craft));
+				}
+				const uint32_t item = assets::AssetRegistry::Get().getDefNameId(defName);
+				ecs::ClaimList& claims = world.getComponent<ecs::Task>(who)->claims;
+				claims.clear();
+				ASSERT_TRUE(claims.push(ecs::Claim::inbound(static_cast<uint64_t>(crafter), item, quantity)));
+				ASSERT_TRUE(claims.push(ecs::Claim::inFlight(goals.getGoalByDestination(crafter)->id, item, quantity)));
 			}
 
 			void giveAxe(ecs::EntityID who) { world.getComponent<ecs::Inventory>(who)->addItem(kAxe, 1); }
@@ -417,6 +436,26 @@ namespace world_sim {
 			EXPECT_TRUE(details().canCraft) << "a member's pack";
 			ecs::leaveColony(world, stranger);
 			EXPECT_FALSE(details().canCraft) << "he took it with him";
+		}
+
+		// He would bring what he carries, unless it is on its way somewhere else.
+		TEST_F(CraftingDialogModelTest, CarriedWoodIsStockUnlessClaimedForElsewhere) {
+			queueWoodRecipe(90.0F);
+			auto& pack = *world.getComponent<ecs::Inventory>(colonist);
+			pack.addItem(kWood, kWoodNeeded);
+			EXPECT_TRUE(details().canCraft) << "unclaimed";
+			EXPECT_TRUE(panelBlocked().empty());
+
+			claimToward(colonist, station, kWood, kWoodNeeded);
+			EXPECT_TRUE(details().canCraft) << "claimed for here";
+			EXPECT_TRUE(panelBlocked().empty());
+
+			claimToward(colonist, world.createEntity(), kWood, kWoodNeeded);
+			EXPECT_FALSE(details().canCraft) << "claimed for elsewhere";
+			EXPECT_EQ(panelBlocked(), "no materials found nearby");
+
+			pack.addItem(kWood, 1);
+			EXPECT_TRUE(details().canCraft) << "one more than is claimed for elsewhere";
 		}
 
 		TEST_F(CraftingDialogModelTest, WoodNobodyHasSeenASourceOfNamesNoTool) {
