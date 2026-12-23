@@ -83,7 +83,7 @@ namespace ecs {
 	/// has not chosen to walk them in? Once he has, he is delivering them, not gathering.
 	[[nodiscard]] bool gathersFor(const Task& task, uint64_t root, uint32_t item);
 
-	/// The legs of a gathering (task-claims.md, Batching).
+	/// The legs of a gathering (task-claims.md, Batching). A craft's fetch from a storage container is a Pile.
 	enum class GatheringLeg : uint8_t { Cut, Pile, CarryIn };
 
 	/// Where an option stands in a gathering, within its rung (EvaluatedOption::gatheringRank).

@@ -151,6 +151,10 @@ namespace ecs {
 		/// quantity) instead of touching a ground entity; the pile/pool/single-shot ground paths are bypassed. 0 for a
 		/// take from the ground.
 		uint64_t sourceStorageId = 0;
+
+		/// The take is colony work's, which leaves a storage container the minimum its own rules keep of the item, as they
+		/// stand when it lands.
+		bool leavesMinimum = false;
 	};
 
 	/// The blueprint a `<work>` row works on (Build, Deconstruct).

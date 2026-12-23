@@ -1,14 +1,15 @@
 # Scenario 29: Crafting dialog
 
 **Status:** ready  
-**Last verified:** 2026-12-22 (steps 3 to 5 with the game paused, and 12 to 16; the rest 2026-12-03)
+**Last verified:** 2026-12-22 (steps 3 to 5 with the game paused, and 12 to 16; the rest 2026-12-03; 17 to 20 2026-12-22)
 
 The crafting dialog shows a recipe's work time in game time. A material known only through sources
 whose tool none of the colonists who know them carries reads as blocked with the tool's name, here
 and in the storage dialog: on the material's line, over the job in the dialog's queue, and on the
 station's panel.
 A tool on the ground or in a storage container is not fetched, so it unblocks nothing; one a colonist
-carries does, and an open dialog shows the change without being touched. Spec:
+carries does, and an open dialog shows the change without being touched. A material in a storage container
+the colony knows reads as available, and a colonist fetches it from there. Spec:
 [crafting-provisioning-architecture.md](../../technical/crafting-provisioning-architecture.md#5-provisioning-model-goal-driven-availability-resolved).
 
 ---
@@ -47,7 +48,12 @@ the window.
 13. `spawn?def=StorageBox&at=<CX>,<CY>&n=1&scatter=0`. Click Tasks, then this box, then Configure, then Wood. (Open Tasks first: a click on it while the dialog is open only closes the dialog. Its rows show, dimmed, beside the dialog.) Click Add Rule with Min left at 0: the rule reads a grey "None to haul yet" (a green "Source known [OK]" if Bob has seen loose Wood) and no toast comes.
 14. Type 10 in Min and click Add Rule: the rule reads "Medium, Min: 10, Unlimited" over a red "Needs a tool [no Axe]", a toast reads "Needs a tool" over "Wood: Axe", and in Tasks one "Cut for Wood" row reads "Blocked: needs a tool - Axe; needs 10".
 15. With the dialog open, `give?material=AxePrimitive&n=1&where=colonist`: with no click, the rule reads a green "Source known [OK]", and within a second or two the row no longer reads "Blocked". Type 0 in Min and click Add Rule: the rule reads "None to haul yet" again, axe or not.
-16. Exit the game (`curl.exe "http://127.0.0.1:<PORT>/api/control?action=exit"`).
+16. Relaunch, set up as in the preconditions, pause, and `spawn?def=StorageBox&at=<CX+5>,<CY>&n=1&scatter=0`. Put a Workbench's materials in it with `give?material=<item>&n=<count>&where=storage&at=<CX+5>,<CY>`: Wood 6, Stick 4, PlantFiber 4. `craft?recipe=Workbench&n=1&at=<CX>,<CY>`.
+17. Resume at `time?speed=1`: once Bob is done with any food gathering he was on, his card reads "Hauling" and the task in his selection panel "Fetching Wood from storage for crafting"; he brings all three from the Storage Box and cuts nothing, `what=stations` shows Wood 6, Stick 4, PlantFiber 4 in the store, and nothing goes back into the box.
+18. While he crafts, the dialog's Workbench reads "6x Wood [OK]". `time?speed=3` until the job is done; then Wood reads "6x Wood [no Axe]" again.
+19. Pause, put Wood 3, Stick 4, PlantFiber 4 in the box and `give?material=Wood&n=3&where=loose&at=<CX-3>,<CY-3>`, queue another Workbench, and resume at speed 1: he takes both the loose and the stored Wood, 6 in all.
+20. Queue a third with Wood 6 and Stick 4 in the box, and once he walks toward the box remove it (`kill?colonist=<box id>`, the id from `what=storage`): his task changes at once, he carries nothing from it, and he goes on to another source or other work.
+21. Exit the game (`curl.exe "http://127.0.0.1:<PORT>/api/control?action=exit"`).
 
 ---
 
@@ -57,8 +63,9 @@ the window.
 with no axe carried the Workbench reads blocked on Wood for want of an Axe on its material line,
 in the queue, and on the panel, and a Wood minimum on a storage container reads blocked for the
 same reason in its dialog and in the Tasks panel; a full storage container asks for nothing; a loose axe changes none of them; an axe in Bob's pack clears all
-three in the open dialog and on the panel, and he crafts the Workbench.
+three in the open dialog and on the panel, and he crafts the Workbench; stored material reads as available
+and is fetched, alone or beside loose material.
 
 **Fail:** a work time in seconds or under a minute; the Workbench shown as craftable while no
 colonist carries an axe; a blocked order under "In Progress:" or at 0/1 with no Blocked line on the
-panel; a line that stays red, or a row that stays dim, in the open dialog once Bob carries an axe.
+panel; a material read as "[OK]" that nobody fetches; fetched goods hauled back to storage; a line that stays red, or a row that stays dim, in the open dialog once Bob carries an axe.

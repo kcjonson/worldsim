@@ -2583,10 +2583,12 @@ namespace queries::test {
 			 .priority = 0},
 		};
 		world.storageContainers = containers;
-		const QueryGoal goal{.goalId = 9, .destination = 60, .destinationPosition = fromLanding(20.0F, 0.0F), .item = berry, .destinationPriority = 2};
-		QueryRequest	asked = request("pull");
+		QueryGoal	 goal{.goalId = 9, .destination = 60, .destinationPosition = fromLanding(20.0F, 0.0F), .item = berry, .destinationPriority = 2};
+		QueryRequest asked = request("pull");
 		asked.goal = &goal;
 		EXPECT_EQ(pickOf(run(asked)).entity(), 51U) << "only a storage container strictly below the destination's priority is pulled from";
+		goal.destinationPriority.reset();
+		EXPECT_EQ(pickOf(run(asked)).entity(), 50U) << "a destination that is no storage container takes from the nearest, whatever its priority";
 	}
 
 } // namespace queries::test

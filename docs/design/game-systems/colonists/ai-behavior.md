@@ -69,7 +69,7 @@ A craft whose part-done unit the colonist holds; see the ladder table in [Interr
 
 A queued craft or build order and its entire provisioning chain (haul, harvest). The colonist commits to this work and will not switch to a same- or lower-rung task without a large score advantage. A need only past its seek threshold (`ordinary_need`) never interrupts it; one past its urgent threshold (`urgent_need`) or its critical one (`critical_need`) does, besides a mood episode or a player's order, and the colonist returns to finish afterwards, the work kept ([An urgent-need rung](../../../technical/queries-and-chains.md#an-urgent-need-rung)).
 
-This rung is the mechanism that implements the "finishing is very high priority" invariant from [Multi-colonist Crafting](../../multi-colonist-crafting.md). Chain steps (provisioning hauls and harvests that serve an active work order) are on `committed_work`, not `opportunistic_work`, so they stay bound to the parent order.
+This rung is the mechanism that implements the "finishing is very high priority" invariant from [Multi-colonist Crafting](../../multi-colonist-crafting.md). Chain steps (provisioning hauls and harvests that serve an active work order) are on `committed_work`, not `opportunistic_work`, so they stay bound to the parent order. A craft's materials are fetched from loose piles and from storage containers the colony knows, the shorter trip first, and are cut fresh only when neither has any.
 
 
 ### `ordinary_need`

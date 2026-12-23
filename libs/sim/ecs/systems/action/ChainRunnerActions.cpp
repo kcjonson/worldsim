@@ -22,6 +22,7 @@
 #include "../../components/Transform.h"
 #include "../../components/WorkQueue.h"
 #include "../ChainClaims.h"
+#include "../ColonyStock.h"
 
 #include <assets/AssetRegistry.h>
 
@@ -286,9 +287,13 @@ namespace ecs {
 				);
 				return DoStart::Ended;
 			}
+			const bool work = progress.entryKind == ChainEntryKind::Work;
 			const auto sizedFor = [&](uint32_t item) {
-				return sizedHere ? sizeHere(item, world->getComponent<Inventory>(target.entity())->getQuantity(registry.getDefName(item)))
-								 : amountOf(item);
+				const uint32_t held = world->getComponent<Inventory>(target.entity())->getQuantity(registry.getDefName(item));
+				if (sizedHere) {
+					return sizeHere(item, held);
+				}
+				return work ? std::min(amountOf(item), unitsAboveMinimum(*world, registry, target.entity(), item, held)) : amountOf(item);
 			};
 			uint32_t quantity = sizedFor(target.item);
 			// An `every` take whose next item went while he took the last goes on to the one after; with none left, what it
@@ -309,6 +314,11 @@ namespace ecs {
 				);
 				return DoStart::Ended;
 			}
+			// Work whose source has nothing left to give lifts nothing, and goes on only with what it already carries.
+			if (work && quantity == 0) {
+				alreadyHeld = {.item = target.item, .quantity = 0};
+				return DoStart::AlreadyHeld;
+			}
 			if (step.amount == assets::StepAmount::Meal || step.amount == assets::StepAmount::Full) {
 				makeRoomToEat(*world, actor.inventory, task, item, quantity, actor.position, m_onDropResource);
 			}
@@ -319,6 +329,7 @@ namespace ecs {
 			withdraw.sourceDefName = item;
 			withdraw.destroySource = false;
 			withdraw.sourceStorageId = static_cast<uint64_t>(target.entity());
+			withdraw.leavesMinimum = work;
 			started.rowTarget =withdraw;
 			return DoStart::Started;
 		}

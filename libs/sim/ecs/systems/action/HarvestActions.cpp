@@ -1,4 +1,5 @@
 #include "../ActionSystem.h"
+#include "../ColonyStock.h"
 #include "../MarkSystem.h"
 
 #include "../../InventoryMass.h"
@@ -126,11 +127,11 @@ namespace ecs {
 		};
 
 		// A take from a storage container (a withdraw): take the item OUT of the source storage container's
-		// Inventory, not a ground entity. removeItem clamps to the storage container's live quantity, so a concurrent
-		// second colonist that beat us to it just withdraws less and the AI re-evaluates next tick -- the
-		// same self-correcting race handling the loose pickup relies on. Add exactly what we removed to
-		// the colonist (sized by pickupUnitsThatFit via `wanted`). This intercepts before every ground
-		// path; a Withdraw never touches a pile, pool, or single-shot source.
+		// Inventory, not a ground entity. It is held to the storage container's live quantity, less for work the minimum
+		// its rules keep now, so a concurrent second colonist that beat us to it, or a minimum raised meanwhile, just
+		// withdraws less and the AI re-evaluates next tick -- the same self-correcting race handling the loose pickup
+		// relies on. Add exactly what we removed to the colonist (sized by pickupUnitsThatFit via `wanted`). This
+		// intercepts before every ground path; a Withdraw never touches a pile, pool, or single-shot source.
 		if (source.sourceStorageId != 0) {
 			const auto sourceContainer = static_cast<EntityID>(source.sourceStorageId);
 			auto*	   sourceInv = world != nullptr ? world->getComponent<Inventory>(sourceContainer) : nullptr;
@@ -142,7 +143,15 @@ namespace ecs {
 				);
 				return false;
 			}
-			const uint32_t removed = sourceInv->removeItem(source.itemDefName, wanted);
+			const uint32_t held = sourceInv->getQuantity(source.itemDefName);
+			const uint32_t takeable =
+				source.leavesMinimum
+					? unitsAboveMinimum(*world, harvestRegistry, sourceContainer, harvestRegistry.getDefNameId(source.itemDefName), held)
+					: held;
+			const uint32_t removed = sourceInv->removeItem(source.itemDefName, std::min(wanted, takeable));
+			if (removed == 0) {
+				return false;
+			}
 			// A two-hand good (wood) can't ride in the pack: it must seat into the hands as a
 			// weight-limited armful, mirroring the loose-pile and single-shot branches above/below.
 			// Stow any held one-hand tool first so it doesn't block the lift. addItem would silently
@@ -159,9 +168,7 @@ namespace ecs {
 				// weight cap): put the remainder back in the source storage container so nothing is lost.
 				sourceInv->addItem(source.itemDefName, removed - added);
 			}
-			if (removed > 0) {
-				storageChanged(*world);
-			}
+			storageChanged(*world);
 			LOG_INFO(
 				Engine,
 				"[Action] Withdrew %u x %s from storage container %llu (now carrying %u)",
