@@ -1,10 +1,14 @@
 #include "AssetMarks.h"
 
 #include "AssetDefinition.h"
+#include "CheckedSvg.h"
 
 #include <pugixml.hpp>
 
 #include <algorithm>
+#include <optional>
+#include <span>
+#include <string>
 
 namespace assets {
 
@@ -40,7 +44,8 @@ namespace assets {
 	SvgMarks svgMarks(const std::filesystem::path& path) {
 		SvgMarks		   marks;
 		pugi::xml_document document;
-		if (!document.load_file(path.c_str())) {
+		const std::optional<std::string> bytes = readSvgFile(path);
+		if (!bytes.has_value() || parseSvg(std::as_bytes(std::span(*bytes)), document).has_value()) {
 			return marks;
 		}
 		collectMarks(document, {}, marks);

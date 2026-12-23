@@ -56,13 +56,30 @@ namespace assets {
 	/// storage priority DOMINATES distance within that rung (a Critical storage container farther away beats a Low one
 	/// nearer). It can never cross a tier boundary: tier is compared first, lexicographically.
 	struct StoragePriorityConfig {
-		int16_t weight = 0; // Per-priority-rank score weight (rank 0..3 * weight)
+		int16_t weight = 0; // Per-priority-rank score weight (rank 0..3 * weight, 4..7 while short of its minimum)
 	};
 
 	/// Marked work (colony-orders.md): a player mark adds `bonus` to its work option's within-rung score.
 	struct MarkBonusConfig {
 		int16_t bonus = 0;
 	};
+
+	/// The lean toward goods already harvested when a colonist weighs where to get them (queries::SupplyTrip): `share` is how
+	/// much less than its time their trip costs him, from 0 to below 1.
+	struct HarvestedLeanConfig {
+		float share = 0.0F;
+	};
+
+	/// A colonist's work priorities (work-priorities.md): what a cell of the work table comes to. The player reads 1 to 9, 1
+	/// first; the sim keeps a value from 0 to kTopWorkValue, `valuePerStep` apart from one shown number to the next.
+	struct WorkPriorityConfig {
+		int pointsPerStep = 0; // Within-rung score one shown number is worth
+		int valuePerStep = 1;
+		int onLevel = 1; // The shown number a row nobody has set has, and simple mode's "on"
+	};
+
+	inline constexpr int kTopWorkValue = 1000;
+	inline constexpr int kLowestWorkLevel = 9;
 
 	/// The rungs the decision ranks its options on, each as its position in the ladder (0 the top), the
 	/// handle a work entry's rung is too: a lower position outranks a higher one.
@@ -131,6 +148,22 @@ namespace assets {
 		/// The within-rung score a player mark adds to its work option.
 		[[nodiscard]] int16_t getMarkBonus() const { return markBonusConfig.bonus; }
 
+		/// How much less than its time a trip for goods already harvested costs, as a share of it.
+		[[nodiscard]] float getHarvestedLean() const { return harvestedLeanConfig.share; }
+
+		/// The value behind the shown number `level`, 1 to kLowestWorkLevel.
+		[[nodiscard]] int workValueAt(int level) const { return kTopWorkValue - level * workPriorityConfig.valuePerStep; }
+
+		/// The shown number nearest `value`.
+		[[nodiscard]] int workLevelOf(int value) const;
+
+		/// The value of a row nobody has set, which scores nothing.
+		[[nodiscard]] int workValueOn() const { return workValueAt(workPriorityConfig.onLevel); }
+
+		/// The within-rung score of a work priority: pointsPerStep for each shown number above the "on" one, and as much less
+		/// below it.
+		[[nodiscard]] float calculateWorkPriorityBonus(int value) const;
+
 		/// Calculate task age bonus
 		/// @param taskAge Age of task in seconds
 		/// @return Age bonus
@@ -171,6 +204,8 @@ namespace assets {
 		InProgressBonusConfig inProgressConfig;
 		StoragePriorityConfig storagePriorityConfig;
 		MarkBonusConfig		  markBonusConfig;
+		HarvestedLeanConfig	  harvestedLeanConfig;
+		WorkPriorityConfig	  workPriorityConfig;
 		TaskAgeBonusConfig	  taskAgeConfig;
 
 		std::vector<std::string> problemList;

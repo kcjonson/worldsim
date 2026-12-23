@@ -8,18 +8,8 @@ namespace world_sim {
 PlacementMode::PlacementMode(const Args& args)
 	: m_onPlace(args.onPlace) {}
 
-void PlacementMode::enterMenu() {
-	if (m_state != PlacementState::None) {
-		return;
-	}
-	m_state = PlacementState::MenuOpen;
-	m_selectedDefName.clear();
-	LOG_DEBUG(Game, "PlacementMode: entered menu");
-}
-
 void PlacementMode::selectItem(const std::string& defName, uint32_t turnQuanta) {
-	// Allow selection from None (direct dropdown) or MenuOpen (build menu flow)
-	if (m_state != PlacementState::None && m_state != PlacementState::MenuOpen) {
+	if (m_state != PlacementState::None) {
 		return;
 	}
 	if (defName.empty()) {
@@ -37,7 +27,7 @@ void PlacementMode::cancel() {
 	if (m_state == PlacementState::None) {
 		return;
 	}
-	LOG_DEBUG(Game, "PlacementMode: cancelled from state %d", static_cast<int>(m_state));
+	LOG_DEBUG(Game, "PlacementMode: cancelled");
 	m_state = PlacementState::None;
 	m_selectedDefName.clear();
 	m_isValidPlacement = false;

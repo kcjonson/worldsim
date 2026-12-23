@@ -270,7 +270,7 @@ function computeKeys(graph, tests, allTests, rev) {
 		if (!target) fail(`${test.name}: its command ${test.command[0]} is no CMake target's artifact, so its inputs are unknown; add_test(COMMAND <target>)`);
 		const members = closure(targets, target.id);
 		const ownDirs = members.map((m) => m.dir).filter((d) => d && d !== ".");
-		// An include root wider than every closure target's own dir (planet-view exports libs/) reaches
+		// An include root wider than every closure target's own dir (a library exporting libs/) reaches
 		// headers of libraries the exe never links, so it is keyed whole.
 		const includeDirs = [...new Set(members.flatMap((m) => m.includes))]
 			.filter((inc) => !ownDirs.some((d) => isUnder(inc, d)))

@@ -31,16 +31,10 @@ namespace worldview {
 	/// How far inside the crate's posts an item's footprint keeps.
 	inline constexpr float kCrateRoomGapMeters = 0.008F;
 
-	/// The middle of a packaged entity's ground, where its crate stands (its parts pivot), and that ground as a circle
-	/// (center, radius) for keeping ground drops clear of it.
+	/// The middle of a packaged entity's ground, where its crate stands (its parts pivot).
 	[[nodiscard]] inline glm::vec2 packagedFootprintCenter(glm::vec2 posValue) {
 		return {posValue.x, posValue.y - kPackagedGroundDepth * 0.5F};
 	}
-	inline constexpr float kPackagedFootprintRadius = 0.625F; // half the ground's diagonal
-	static_assert(
-		kPackagedFootprintRadius * kPackagedFootprintRadius
-		== (kPackagedGroundWidth * 0.5F) * (kPackagedGroundWidth * 0.5F) + (kPackagedGroundDepth * 0.5F) * (kPackagedGroundDepth * 0.5F)
-	);
 
 	/// The thousandths of its size an item `size` (width, depth, height) is drawn at in `room`: its own size when it
 	/// fits, else the largest uniform scale at which it does, rounded down. Never more than 1000.

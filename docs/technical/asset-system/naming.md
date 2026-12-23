@@ -4,7 +4,7 @@ How a definition's display name and its `defName` are chosen, and how its files 
 
 ## Display name
 
-The display name is what the player reads: in the build menu, the info panel, the crafting and storage dialogs, toasts, and task rows.
+The display name is what the player reads: in the Production menu, the info panel, the crafting and storage dialogs, toasts, and task rows.
 
 - The name a person would call the thing.
 - Every word capitalised, short ones too (Charcoal From Bone), and the words separated by spaces.
@@ -43,7 +43,7 @@ An SVG's own mark is a group with the id `mark-<kind>`, the kind as marks.xml na
 
 ## Test assets
 
-A def made for testing is named `Test...` (`TestPartsBox`, `TestTallBox`) and is never shown to a player: it has no recipe and no `<placement>`, so it is in no build menu and the world never places it; only the dev verbs spawn it.
+A def made for testing is named `Test...` (`TestPartsBox`, `TestTallBox`) and is never shown to a player: it has no recipe and no `<placement>`, so it is in no menu and the world never places it; only the dev verbs spawn it.
 
 ## Units
 

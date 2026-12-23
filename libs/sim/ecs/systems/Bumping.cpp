@@ -4,6 +4,7 @@
 #include "AIDecisionSystem.h"
 
 #include "ChainClaims.h"
+#include "ColonyStock.h"
 
 #include "../World.h"
 #include "../components/LowMood.h"
@@ -55,9 +56,12 @@ namespace ecs {
 				// bumpable shares cannot cover (the count fell since the reading) bumps nobody: it would strip them all and
 				// leave this claim short still. A source whose count is unknown is short of nothing, as the reading reads it
 				// (ecs::sourceAvailability gives it the units wanted when nothing takes it), so it bumps nobody.
-				const bool					  work = task.chain.entryKind == ChainEntryKind::Work;
 				const std::optional<uint32_t> live =
-					m_loosePiles != nullptr ? takeableUnits(*world, *m_loosePiles, m_registry, target, work, {.index = &m_claims, .self = self}) : std::nullopt;
+					m_loosePiles != nullptr
+						? takeableUnits(
+							  *world, *m_loosePiles, m_registry, target, leavesMinimum(task.chain.goal.rootGoalId), {.index = &m_claims, .self = self}
+						  )
+						: std::nullopt;
 				const uint64_t wanted = claim.quantity() + othersClaimed;
 				if (!live.has_value() || wanted <= *live) {
 					continue;

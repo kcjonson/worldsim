@@ -57,14 +57,41 @@ class ConstructionRegistryTest : public ::testing::Test {
 		return path.string();
 	}
 
-	// Loads the real materials and constraints with `snappingXml` as snapping.xml.
-	bool validateWithSnapping(const std::string& snappingXml) {
-		ConstructionRegistry::Get().clear(); // a second materials load is all duplicates
-		EXPECT_TRUE(ConstructionRegistry::Get().loadSnapping(writeTempFile(snappingXml, ".xml")));
+	// The shipped `file` with each element of `elements` in place of the one of that name under `section`, itself under
+	// the root (the root when empty), or beside the others where there is none; written to a temp file.
+	std::string shippedWith(const std::string& file, const std::string& elements, const std::string& section = "") {
+		pugi::xml_document shipped;
+		pugi::xml_document changes;
+		EXPECT_TRUE(shipped.load_file((constructionConfigFolder() / file).c_str()));
+		EXPECT_TRUE(changes.load_string(("<changes>" + elements + "</changes>").c_str()));
+		pugi::xml_node parent = shipped.document_element();
+		if (!section.empty()) {
+			parent = parent.child(section.c_str());
+		}
+		EXPECT_TRUE(parent) << section;
+		for (const pugi::xml_node change : changes.document_element().children()) {
+			parent.remove_child(change.name());
+			parent.append_copy(change);
+		}
+		const std::filesystem::path path = temporary.path() / ("shipped-" + std::to_string(filesWritten++)) / file;
+		std::filesystem::create_directories(path.parent_path());
+		EXPECT_TRUE(shipped.save_file(path.c_str()));
+		return path.string();
+	}
 
-		const std::filesystem::path folder = constructionConfigFolder();
-		ConstructionRegistry::Get().loadMaterials((folder / "materials.xml").string());
-		ConstructionRegistry::Get().loadConstraints((folder / "constraints.xml").string());
+	// Loads the shipped files, but for those whose path is given, and validates them.
+	struct Files {
+		std::string materials = (constructionConfigFolder() / "materials.xml").string();
+		std::string constraints = (constructionConfigFolder() / "constraints.xml").string();
+		std::string snapping = (constructionConfigFolder() / "snapping.xml").string();
+	};
+	static bool validates(const Files& files) {
+		ConstructionRegistry& registry = ConstructionRegistry::Get();
+		registry.clear();
+		ConfigValidator::clearErrors();
+		EXPECT_TRUE(registry.loadMaterials(files.materials)) << ::testing::PrintToString(registry.problems());
+		EXPECT_TRUE(registry.loadConstraints(files.constraints)) << ::testing::PrintToString(registry.problems());
+		EXPECT_TRUE(registry.loadSnapping(files.snapping)) << ::testing::PrintToString(registry.problems());
 		return ConfigValidator::validateConstruction();
 	}
 
@@ -79,22 +106,27 @@ class ConstructionRegistryTest : public ::testing::Test {
 	}
 
 	// Validation must fail with an error naming `key`; leaves the error list clean.
-	void expectSnappingRejected(const std::string& element, const std::string& key) {
-		const std::string xml = "<?xml version=\"1.0\"?>\n<ConstructionSnapping>" + element + "</ConstructionSnapping>";
-		EXPECT_FALSE(validateWithSnapping(xml)) << key;
+	static void expectRefused(const Files& files, const std::string& key) {
+		EXPECT_FALSE(validates(files)) << key;
 		EXPECT_TRUE(errorMentions(key)) << "no validation error names " << key;
 		ConfigValidator::clearErrors();
 	}
 
-	// Loads the real files, then `element` inside the `section` block of rendering.xml, which must be refused with
-	// the running look kept; validation must then name `key`.
+	void expectSnappingRejected(const std::string& elements, const std::string& key) {
+		expectRefused({.snapping = shippedWith("snapping.xml", elements)}, key);
+	}
+
+	void expectConstraintsRejected(const std::string& elements, const std::string& key) {
+		expectRefused({.constraints = shippedWith("constraints.xml", elements)}, key);
+	}
+
+	// Loads the real files, then rendering.xml with `element` in its `section` block, which must be refused with the
+	// running look kept; validation must then name `key`.
 	void expectLookRejected(const std::string& element, const std::string& key, const std::string& section = "Preview") {
 		ConstructionRegistry::Get().clear();
 		ASSERT_TRUE(ConstructionRegistry::Get().load(constructionConfigFolder().string()));
 		const std::uint64_t revision = ConstructionRegistry::Get().renderingRevision();
-		const std::string	xml = "<?xml version=\"1.0\"?>\n<ConstructionRendering><" + section + ">" + element + "</" + section +
-								">" + "</ConstructionRendering>";
-		EXPECT_FALSE(ConstructionRegistry::Get().loadRendering(writeTempFile(xml, ".xml")).applied()) << key;
+		EXPECT_FALSE(ConstructionRegistry::Get().loadRendering(shippedWith("rendering.xml", element, section)).applied()) << key;
 		EXPECT_EQ(ConstructionRegistry::Get().renderingRevision(), revision) << key;
 		EXPECT_FALSE(ConfigValidator::validateConstruction()) << key;
 		EXPECT_TRUE(errorMentions(key)) << "no validation error names " << key;
@@ -221,45 +253,16 @@ TEST_F(ConstructionRegistryTest, Rendering_RealFileValues) {
 	EXPECT_NEAR(r.opening.glassColor.a, 0.72F, 0.01F);
 }
 
-TEST_F(ConstructionRegistryTest, Rendering_MissingFile_KeepsDefaults) {
-	// A missing/unreadable file is tolerated: the built-in defaults are a complete,
-	// valid style, so the renderer always has something to draw with.
-	EXPECT_TRUE(ConstructionRegistry::Get().loadRendering("/no/such/path/rendering.xml").applied());
-	EXPECT_TRUE(ConstructionRegistry::Get().renderingLoaded());
-
-	const auto& r = ConstructionRegistry::Get().rendering();
-	EXPECT_FLOAT_EQ(r.foundation.progressAlphaMax, 0.85F);
-	EXPECT_FLOAT_EQ(r.opening.jambWidth, 0.11F);
-}
-
-TEST_F(ConstructionRegistryTest, Rendering_ParsesOverridesKeepsOtherDefaults) {
-	const std::string xml = "<?xml version=\"1.0\"?>\n"
-							"<ConstructionRendering>\n"
-							"  <Blueprint>\n"
-							"    <lineColor>#FF0000FF</lineColor>\n"
-							"    <lineWidth>3.5</lineWidth>\n"
-							"  </Blueprint>\n"
-							"  <Opening>\n"
-							"    <jambWidth>0.20</jambWidth>\n"
-							"  </Opening>\n"
-							"  <RoomShade>\n"
-							"    <fillAlpha>0.3</fillAlpha>\n"
-							"  </RoomShade>\n"
-							"</ConstructionRendering>\n";
-	const std::string path = writeTempFile(xml, ".xml");
-	ASSERT_TRUE(ConstructionRegistry::Get().loadRendering(path).applied());
-
-	const auto& r = ConstructionRegistry::Get().rendering();
-	// Overridden fields take the file's values.
-	EXPECT_FLOAT_EQ(r.blueprint.lineWidth, 3.5F);
-	EXPECT_NEAR(r.blueprint.lineColor.r, 1.0F, 0.01F);
-	EXPECT_NEAR(r.blueprint.lineColor.g, 0.0F, 0.01F);
-	EXPECT_FLOAT_EQ(r.opening.jambWidth, 0.20F);
-	EXPECT_FLOAT_EQ(r.roomShade.fillAlpha, 0.3F);
-	// Unspecified fields keep their built-in defaults.
-	EXPECT_FLOAT_EQ(r.foundation.progressAlphaMax, 0.85F);
-	EXPECT_FLOAT_EQ(r.blueprint.lineAlpha, 0.65F);
-	EXPECT_FLOAT_EQ(r.preview.vertexRadiusPx, 4.0F);
+TEST_F(ConstructionRegistryTest, Rendering_MissingFile_FailsValidationNamingIt) {
+	const std::filesystem::path folder = temporary.path() / "no-rendering";
+	std::filesystem::create_directories(folder);
+	for (const char* file : {"materials.xml", "constraints.xml", "snapping.xml"}) {
+		std::filesystem::copy_file(constructionConfigFolder() / file, folder / file);
+	}
+	ASSERT_TRUE(ConstructionRegistry::Get().load(folder.string()));
+	EXPECT_FALSE(ConstructionRegistry::Get().renderingLoaded());
+	EXPECT_FALSE(ConfigValidator::validateConstruction());
+	EXPECT_TRUE(errorMentions("rendering.xml: not readable XML"));
 }
 
 TEST_F(ConstructionRegistryTest, Rendering_MalformedRoot_Fails) {
@@ -285,11 +288,9 @@ TEST_F(ConstructionRegistryTest, Rendering_RevisionMovesOnlyWhenAValueChanges) {
 	EXPECT_TRUE(again.changed.empty());
 	EXPECT_EQ(ConstructionRegistry::Get().renderingRevision(), loaded);
 
-	const std::string	changedXml = "<?xml version=\"1.0\"?>\n<ConstructionRendering><Blueprint><lineWidth>3</lineWidth>"
-									 "</Blueprint></ConstructionRendering>";
-	const RenderingLoad changed = ConstructionRegistry::Get().loadRendering(writeTempFile(changedXml, ".xml"));
+	const RenderingLoad changed = ConstructionRegistry::Get().loadRendering(shippedWith("rendering.xml", "<lineWidth>3</lineWidth>", "Blueprint"));
 	ASSERT_TRUE(changed.applied());
-	EXPECT_NE(std::find(changed.changed.begin(), changed.changed.end(), "Blueprint lineWidth"), changed.changed.end());
+	EXPECT_EQ(changed.changed, std::vector<std::string>{"Blueprint lineWidth"});
 	EXPECT_EQ(ConstructionRegistry::Get().renderingRevision(), loaded + 1);
 }
 
@@ -311,17 +312,52 @@ TEST_F(ConstructionRegistryTest, Materials_WoodPresentStoneAbsent) {
 	EXPECT_EQ(ConstructionRegistry::Get().getMaterial("Stone"), nullptr);
 }
 
-TEST_F(ConstructionRegistryTest, Materials_SaneValues) {
+TEST_F(ConstructionRegistryTest, Materials_ShippedValuesArePinned) {
 	ASSERT_TRUE(ConstructionRegistry::Get().load(constructionConfigFolder().string()));
 
 	const auto* wood = ConstructionRegistry::Get().getMaterial("Wood");
 	ASSERT_NE(wood, nullptr);
-	EXPECT_GT(wood->costRatePerSquareMeter, 0.0F);
-	EXPECT_GT(wood->workRatePerSquareMeter, 0.0F);
-	EXPECT_GT(wood->hp, 0.0F);
-	EXPECT_GE(wood->flammability, 0.0F);
-	EXPECT_LE(wood->flammability, 1.0F);
-	EXPECT_GT(wood->speedModifier, 0.0F);
+	EXPECT_FLOAT_EQ(wood->costRatePerSquareMeter, 2.0F);
+	EXPECT_FLOAT_EQ(wood->workRatePerSquareMeter, 540.0F);
+	EXPECT_FLOAT_EQ(wood->hp, 40.0F);
+	EXPECT_FLOAT_EQ(wood->flammability, 0.8F);
+	EXPECT_FLOAT_EQ(wood->beauty, 1.0F);
+	EXPECT_FLOAT_EQ(wood->speedModifier, 1.15F);
+
+	const struct {
+		const char* name;
+		float		thickness;
+		float		cost;
+		float		work;
+		float		hp;
+		float		insulation;
+	} presets[] = {
+		{"Light", 0.15F, 0.75F, 4.5F, 0.75F, 0.2F},
+		{"Standard", 0.20F, 1.0F, 6.0F, 1.0F, 0.4F},
+		{"Heavy", 0.30F, 1.5F, 9.0F, 1.4F, 0.6F},
+	};
+	ASSERT_EQ(wood->wallThicknesses.size(), std::size(presets));
+	for (std::size_t index = 0; index < std::size(presets); ++index) {
+		const ThicknessPreset& preset = wood->wallThicknesses[index];
+		SCOPED_TRACE(presets[index].name);
+		EXPECT_EQ(preset.name, presets[index].name);
+		EXPECT_FLOAT_EQ(preset.thicknessMeters, presets[index].thickness);
+		EXPECT_FLOAT_EQ(preset.costMultiplier, presets[index].cost);
+		EXPECT_FLOAT_EQ(preset.workMultiplier, presets[index].work);
+		EXPECT_FLOAT_EQ(preset.hpMultiplier, presets[index].hp);
+		EXPECT_FLOAT_EQ(preset.insulation, presets[index].insulation);
+	}
+
+	const auto* door = ConstructionRegistry::Get().getOpeningType("Door");
+	const auto* window = ConstructionRegistry::Get().getOpeningType("Window");
+	ASSERT_NE(door, nullptr);
+	ASSERT_NE(window, nullptr);
+	EXPECT_FLOAT_EQ(door->costItems, 3.0F);
+	EXPECT_FLOAT_EQ(door->workUnits, 1944.0F);
+	EXPECT_TRUE(door->transparentToSight);
+	EXPECT_FLOAT_EQ(window->costItems, 2.0F);
+	EXPECT_FLOAT_EQ(window->workUnits, 1296.0F);
+	EXPECT_TRUE(window->transparentToSight);
 }
 
 TEST_F(ConstructionRegistryTest, FloorAndWallPatternsAreSeparate) {
@@ -378,7 +414,7 @@ TEST_F(ConstructionRegistryTest, PatternsReloadMovesTheRevisionOnlyWhenAValueCha
 }
 
 TEST_F(ConstructionRegistryTest, UnknownEmitterIsRefused) {
-	expectPatternRejected(woodPatterns("<emitter>Pattern1</emitter>"), "Wood floor emitter must be empty or Floorboards, got 'Pattern1'");
+	expectPatternRejected(woodPatterns("<emitter>Pattern1</emitter>"), "<Foundation> <Material name=\"Wood\"> <pattern> emitter must be empty or Floorboards, got \"Pattern1\"");
 }
 
 TEST_F(ConstructionRegistryTest, PatternRejectionRows) {
@@ -398,10 +434,19 @@ TEST_F(ConstructionRegistryTest, PatternRejectionRows) {
 	};
 	// A floor palette of two colours, and a wall material with no palette.
 	expectPatternRejected(woodPatterns(kWoodFloor, "#A8764BFF</color><color>#B07E52FF"), "Wood floor palette must hold exactly one colour");
-	expectPatternRejected(woodPatterns(kWoodFloor, "#A8764BFF", ""), "Wood wall palette must hold one or more colours");
-	expectPatternRejected(woodPatterns(boards("seed", "-1")), "Wood floor seed");
-	expectPatternRejected(woodPatterns(boards("seed", "abc")), "Wood floor seed");
-	expectPatternRejected(woodPatterns(boards("jointColor", "#7A55")), "Wood floor jointColor");
+	expectPatternRejected(woodPatterns(kWoodFloor, "#A8764BFF", ""), "<Wall> <Material name=\"Wood\"> <pattern> palette is missing");
+	expectPatternRejected(woodPatterns(boards("seed", "-1")), "<pattern> seed must be a whole number from 0 to 4294967295, got \"-1\"");
+	expectPatternRejected(woodPatterns(boards("seed", "4294967296")), "<pattern> seed must be a whole number from 0 to 4294967295");
+	expectPatternRejected(woodPatterns(boards("jointColor", "#7A55")), "<pattern> jointColor must be a colour, #RRGGBBAA, got \"#7A55\"");
+	expectPatternRejected(woodPatterns(boards("jointColor", "#7A5536FF</jointColor><jointColor>#7A5536FF")), "<pattern> <jointColor> is given twice");
+	expectPatternRejected(woodPatterns(kWoodFloor, "#A8764BFF</color></palette><palette><color>#A8764BFF"), "<pattern> <palette> is given twice");
+	expectPatternRejected(woodPatterns(std::string(kWoodFloor) + "</pattern><pattern>"), "<Foundation> <Material name=\"Wood\"> <pattern> is given twice");
+	expectPatternRejected(
+		woodPatterns("<emitter>Floorboards</emitter><boardWidthMeters unit=\"cm\">25</boardWidthMeters>"),
+		"<pattern> <boardWidthMeters>: unknown attribute 'unit'"
+	);
+	expectPatternRejected(woodPatterns(kWoodFloor, "#A8764BFF</color><color foo=\"1\">#B07E52FF"), "<palette> <color>: unknown attribute 'foo'");
+	expectPatternRejected(woodPatterns(kWoodFloor, "#A8764BFF</color><color>blue"), "<palette> color must be a colour, #RRGGBBAA, got \"blue\"");
 	expectPatternRejected(woodPatterns(both("0.2", "0.15")), "Wood floor rowJitterFraction");
 	expectPatternRejected(woodPatterns(both("0.8", "0.15")), "Wood floor rowJitterFraction");
 	expectPatternRejected(woodPatterns(boards("boardWidthMeters", "0.04")), "Wood floor boardWidthMeters");
@@ -409,27 +454,31 @@ TEST_F(ConstructionRegistryTest, PatternRejectionRows) {
 	expectPatternRejected(woodPatterns(boards("jointWidthMeters", "0.07")), "Wood floor jointWidthMeters");
 	expectPatternRejected(woodPatterns(boards("rowStaggerFraction", "0.9")), "Wood floor rowStaggerFraction");
 	expectPatternRejected(woodPatterns(boards("rowJitterFraction", "0.35")), "Wood floor rowJitterFraction");
+
+	// A deleted key is the one problem: the ranges that lean on it say nothing.
+	std::string noWidth = kWoodFloor;
+	const std::string width = "<boardWidthMeters>0.25</boardWidthMeters>";
+	noWidth.erase(noWidth.find(width), width.size());
+	const std::string path = writeTempFile(woodPatterns(noWidth), ".xml");
+	const PatternsLoad load = ConstructionRegistry::Get().loadPatterns(path);
+	ASSERT_EQ(load.problems.size(), 1U);
+	EXPECT_EQ(
+		load.problems.front().message,
+		std::filesystem::path(path).filename().string() + ": <Foundation> <Material name=\"Wood\"> <pattern> boardWidthMeters is missing"
+	);
 }
 
-TEST_F(ConstructionRegistryTest, Validation_RejectsFloorConstraintsOutOfRange) {
-	const std::pair<const char*, const char*> rows[] = {
-		{"foundationHeightMeters", "0"},
-		{"foundationHeightMeters", "0.31"},
-		{"floorDirectionToleranceMeters", "1.1"},
-		{"floorDirectionMinimumRunMeters", "-1"},
-	};
-	for (const auto& [key, value] : rows) {
-		ConstructionRegistry::Get().clear();
-		const std::string xml =
-			std::string("<?xml version=\"1.0\"?>\n<ConstructionConstraints><") + key + ">" + value + "</" + key + "></ConstructionConstraints>";
-		ASSERT_TRUE(ConstructionRegistry::Get().loadConstraints(writeTempFile(xml, ".xml")));
-		const std::filesystem::path folder = constructionConfigFolder();
-		ConstructionRegistry::Get().loadMaterials((folder / "materials.xml").string());
-		ConstructionRegistry::Get().loadSnapping((folder / "snapping.xml").string());
-		EXPECT_FALSE(ConfigValidator::validateConstruction()) << key << " " << value;
-		EXPECT_TRUE(errorMentions(key)) << key << " " << value;
-		ConfigValidator::clearErrors();
-	}
+TEST_F(ConstructionRegistryTest, Validation_RejectsConstraintsOutOfRange) {
+	expectConstraintsRejected("<foundationHeightMeters>0</foundationHeightMeters>", "foundationHeightMeters");
+	expectConstraintsRejected("<foundationHeightMeters>0.31</foundationHeightMeters>", "foundationHeightMeters");
+	expectConstraintsRejected("<floorDirectionToleranceMeters>1.1</floorDirectionToleranceMeters>", "floorDirectionToleranceMeters");
+	expectConstraintsRejected("<floorDirectionMinimumRunMeters>-1</floorDirectionMinimumRunMeters>", "floorDirectionMinimumRunMeters");
+	expectConstraintsRejected("<wallHeightMeters>0</wallHeightMeters>", "wallHeightMeters");
+	expectConstraintsRejected("<wallHeightMeters>-1</wallHeightMeters>", "wallHeightMeters");
+	expectConstraintsRejected("<wallHeightMeters>10.5</wallHeightMeters>", "wallHeightMeters");
+	expectConstraintsRejected("<pathingClearanceMeters>1.5</pathingClearanceMeters>", "must be <= segmentClearanceMeters");
+	expectConstraintsRejected("<maxPoints>2</maxPoints>", "maxPoints");
+	expectConstraintsRejected("<builderSpotMinSpacingMeters>0</builderSpotMinSpacingMeters>", "builderSpotMinSpacingMeters");
 }
 
 // A site counts what it is brought, so a material whose item stacks to 1 is refused.
@@ -448,23 +497,10 @@ TEST_F(ConstructionRegistryTest, Materials_StackPastOne) {
 	AssetRegistry::Get().clearDefinitions();
 }
 
-TEST_F(ConstructionRegistryTest, Constraints_Parsed) {
+// The initializers are the shipped values, which this pins for the file and the code alike.
+TEST_F(ConstructionRegistryTest, Constraints_ShippedValuesAreTheInitializers) {
 	ASSERT_TRUE(ConstructionRegistry::Get().load(constructionConfigFolder().string()));
-
-	const auto& c = ConstructionRegistry::Get().constraints();
-	EXPECT_FLOAT_EQ(c.pathingClearanceMeters, 0.7F);
-	EXPECT_GT(c.minCornerAngleDegrees, 0.0F);
-	EXPECT_GT(c.minVertexSpacingMeters, 0.0F);
-	EXPECT_GT(c.segmentClearanceMeters, 0.0F);
-	EXPECT_GT(c.minAreaSquareMeters, 0.0F);
-	EXPECT_GT(c.maxAreaSquareMeters, c.minAreaSquareMeters);
-	EXPECT_GE(c.maxPoints, 3);
-	EXPECT_GT(c.openingMarginMeters, 0.0F);
-	EXPECT_GE(c.refundPercent, 0.0F);
-	EXPECT_LE(c.refundPercent, 100.0F);
-	EXPECT_GE(c.builderCapBase, 1);
-	EXPECT_GT(c.builderCapPerSquareMeter, 0.0F);
-	EXPECT_FLOAT_EQ(c.builderSpotMinSpacingMeters, 1.0F);
+	EXPECT_TRUE(ConstructionRegistry::Get().constraints() == ConstraintConfig{});
 }
 
 TEST_F(ConstructionRegistryTest, Snapping_Parsed) {
@@ -516,34 +552,7 @@ TEST_F(ConstructionRegistryTest, Snapping_Parsed) {
 	EXPECT_FLOAT_EQ(s.doubleClickSeconds, 0.4F);
 	EXPECT_FLOAT_EQ(s.doubleClickDistancePx, 4.0F);
 
-	// The shipped XML and the in-code defaults are two copies of the player's starting settings; they must not drift.
-	const DrawingSettingsDefaults& d = s.drawingSettingsDefaults;
-	const DrawingSettingsDefaults  inCode;
-	EXPECT_EQ(d.angleSteps, inCode.angleSteps);
-	EXPECT_EQ(d.guidesFromShape, inCode.guidesFromShape);
-	EXPECT_EQ(d.alignToExistingBuildings, inCode.alignToExistingBuildings);
-	EXPECT_EQ(d.guidesFromWorldAxes, inCode.guidesFromWorldAxes);
-	EXPECT_EQ(d.guideCrossings, inCode.guideCrossings);
-	EXPECT_EQ(d.commonLengths, inCode.commonLengths);
-	EXPECT_EQ(d.guideDistances, inCode.guideDistances);
-	EXPECT_EQ(d.angleReadout, inCode.angleReadout);
-	EXPECT_EQ(d.roundLengths, inCode.roundLengths);
-	EXPECT_EQ(d.showKeyGuide, inCode.showKeyGuide);
-	EXPECT_EQ(d.foundationTool, inCode.foundationTool);
-}
-
-// The click limits are the designer's to tune in the file: the shipped snapping.xml sets them, so
-// the values in use are the file's and not the loader's defaults.
-TEST_F(ConstructionRegistryTest, Snapping_ShipsTheClickLimitsInTheFile) {
-	pugi::xml_document shipped;
-	ASSERT_TRUE(shipped.load_file((constructionConfigFolder() / "snapping.xml").c_str()));
-	const pugi::xml_node seconds = shipped.child("ConstructionSnapping").child("doubleClickSeconds");
-	const pugi::xml_node distance = shipped.child("ConstructionSnapping").child("doubleClickDistancePx");
-	ASSERT_TRUE(seconds) << "snapping.xml sets doubleClickSeconds";
-	ASSERT_TRUE(distance) << "snapping.xml sets doubleClickDistancePx";
-	ASSERT_TRUE(ConstructionRegistry::Get().load(constructionConfigFolder().string()));
-	EXPECT_FLOAT_EQ(ConstructionRegistry::Get().snapping().doubleClickSeconds, seconds.text().as_float());
-	EXPECT_FLOAT_EQ(ConstructionRegistry::Get().snapping().doubleClickDistancePx, distance.text().as_float());
+	EXPECT_TRUE(s == SnappingConfig{}) << "the initializers are the shipped values, for a config built in code";
 }
 
 // A new player meets the Rectangle tool and every helper on, as the prototype's Freeform with
@@ -564,8 +573,7 @@ TEST_F(ConstructionRegistryTest, Snapping_ShipsTheDesignedPlayerDefaults) {
 	EXPECT_EQ(shipped.foundationTool, FoundationTool::Rectangle);
 }
 
-// Every key the drawing-tools change added or renamed, set away from its default, so a
-// misspelled tag in the loader or the shipped XML can't pass by keeping the default.
+// Every key set away from its shipped value, so one read into another's field can't pass.
 TEST_F(ConstructionRegistryTest, Snapping_EveryNewKeyParses) {
 	const std::string xml = R"(<?xml version="1.0"?>
 <ConstructionSnapping>
@@ -617,7 +625,7 @@ TEST_F(ConstructionRegistryTest, Snapping_EveryNewKeyParses) {
     <foundationTool>freeform</foundationTool>
   </DrawingSettingsDefaults>
 </ConstructionSnapping>)";
-	ASSERT_TRUE(validateWithSnapping(xml)) << "a non-default set that fails validation proves nothing";
+	ASSERT_TRUE(validates({.snapping = writeTempFile(xml, ".xml")})) << "a non-default set that fails validation proves nothing";
 
 	const auto& s = ConstructionRegistry::Get().snapping();
 	EXPECT_FLOAT_EQ(s.angleIncrementDegrees, 10.0F);
@@ -675,9 +683,7 @@ TEST_F(ConstructionRegistryTest, Snapping_EveryNewKeyParses) {
 }
 
 TEST_F(ConstructionRegistryTest, Rendering_EveryNewPreviewKeyParses) {
-	const std::string xml = R"(<?xml version="1.0"?>
-<ConstructionRendering>
-  <Preview>
+	const std::string elements = R"(
     <guideWidth>2.5</guideWidth>
     <guideLineStyle>solid</guideLineStyle>
     <guideDashPx>3.0</guideDashPx>
@@ -694,11 +700,9 @@ TEST_F(ConstructionRegistryTest, Rendering_EveryNewPreviewKeyParses) {
     <angleReadoutDecimals>2</angleReadoutDecimals>
     <rightAngleMarkerPx>10.0</rightAngleMarkerPx>
     <guideCrossingDotPx>5.0</guideCrossingDotPx>
-    <cursorRadiusPx>9.0</cursorRadiusPx>
-  </Preview>
-</ConstructionRendering>)";
+    <cursorRadiusPx>9.0</cursorRadiusPx>)";
 	ASSERT_TRUE(ConstructionRegistry::Get().load(constructionConfigFolder().string()));
-	ASSERT_TRUE(ConstructionRegistry::Get().loadRendering(writeTempFile(xml, ".xml")).applied());
+	ASSERT_TRUE(ConstructionRegistry::Get().loadRendering(shippedWith("rendering.xml", elements, "Preview")).applied());
 	EXPECT_TRUE(ConfigValidator::validateConstruction()) << "a non-default set that fails validation proves nothing";
 
 	const auto& p = ConstructionRegistry::Get().rendering().preview;
@@ -728,33 +732,138 @@ TEST_F(ConstructionRegistryTest, Rendering_EveryNewPreviewKeyParses) {
 	EXPECT_FLOAT_EQ(p.cursorRadiusPx, 9.0F);
 }
 
-// An enum token naming no listed value keeps the default and fails validation, naming the
-// key and the token; an absent element just takes the default.
-TEST_F(ConstructionRegistryTest, Validation_RejectsUnknownEnumTokens) {
-	expectSnappingRejected("<priorityRule>nearest</priorityRule>", "priorityRule has unknown value 'nearest'");
-	EXPECT_EQ(ConstructionRegistry::Get().snapping().priorityRule, GuidePriorityRule::SourceFirst);
-	expectSnappingRejected(
-		"<lengthRoundingOnGuides>rounded</lengthRoundingOnGuides>", "lengthRoundingOnGuides has unknown value 'rounded'"
+// Any problem in a file loads nothing from it, and problems() names the file, the element by its instance, and the key.
+TEST_F(ConstructionRegistryTest, ABadFileLoadsNothingAndNamesItsProblems) {
+	ConstructionRegistry& registry = ConstructionRegistry::Get();
+	using Problems = std::vector<std::string>;
+	const auto constraintProblems = [&](const std::string& elements) {
+		EXPECT_FALSE(registry.loadConstraints(shippedWith("constraints.xml", elements))) << elements;
+		EXPECT_FALSE(registry.constraintsLoaded()) << elements;
+		return registry.problems();
+	};
+	EXPECT_EQ(constraintProblems("<maxPoints>32.5</maxPoints>"), Problems{"constraints.xml: <ConstructionConstraints> maxPoints must be a whole number, got \"32.5\""});
+	EXPECT_EQ(
+		constraintProblems("<refundPercent>50abc</refundPercent>"),
+		Problems{"constraints.xml: <ConstructionConstraints> refundPercent must be a number, got \"50abc\""}
 	);
-	EXPECT_EQ(ConstructionRegistry::Get().snapping().lengthRoundingOnGuides, GuideRounding::GuideDistance);
-	expectSnappingRejected(
-		"<DrawingSettingsDefaults><foundationTool>wall</foundationTool></DrawingSettingsDefaults>",
-		"foundationTool has unknown value 'wall'"
+	EXPECT_EQ(constraintProblems("<refundPercents>50</refundPercents>"), Problems{"constraints.xml: <ConstructionConstraints>: unknown element <refundPercents>"});
+	EXPECT_EQ(
+		constraintProblems("<refundPercent unit=\"percent\">50</refundPercent>"),
+		Problems{"constraints.xml: <ConstructionConstraints> <refundPercent>: unknown attribute 'unit'"}
 	);
-	EXPECT_EQ(ConstructionRegistry::Get().snapping().drawingSettingsDefaults.foundationTool, FoundationTool::Rectangle);
+	registry.clear();
 
-	expectLookRejected("<guideLineStyle>wavy</guideLineStyle>", "guideLineStyle has unknown value 'wavy'");
-	EXPECT_EQ(ConstructionRegistry::Get().rendering().preview.guideLineStyle, GuideLineStyle::Dotted);
-	expectLookRejected("<guideColorMode>rainbow</guideColorMode>", "guideColorMode has unknown value 'rainbow'");
-	EXPECT_EQ(ConstructionRegistry::Get().rendering().preview.guideColorMode, GuideColorMode::One);
+	const auto snappingProblems = [&](const std::string& elements, const std::string& section = "") {
+		EXPECT_FALSE(registry.loadSnapping(shippedWith("snapping.xml", elements, section))) << elements;
+		EXPECT_FALSE(registry.snappingLoaded()) << elements;
+		return registry.problems();
+	};
+	EXPECT_EQ(
+		snappingProblems("<tieAngleWindowToStep>yes</tieAngleWindowToStep>"),
+		Problems{"snapping.xml: <ConstructionSnapping> tieAngleWindowToStep must be true or false, got \"yes\""}
+	);
+	EXPECT_EQ(
+		snappingProblems("<priorityRule>nearest</priorityRule>"),
+		Problems{"snapping.xml: <ConstructionSnapping> priorityRule must be one of sourceFirst, closest, got \"nearest\""}
+	);
+	EXPECT_EQ(
+		snappingProblems("<foundationTool>wall</foundationTool>", "DrawingSettingsDefaults"),
+		Problems{"snapping.xml: <DrawingSettingsDefaults> foundationTool must be one of rectangle, freeform, got \"wall\""}
+	);
+	EXPECT_EQ(
+		snappingProblems("<lengthIncrementBands><band incrementMeters=\"0.1\"/></lengthIncrementBands>"),
+		Problems{"snapping.xml: <lengthIncrementBands> band 1 fromPixelsPerMeter is missing"}
+	);
+	std::string nineBands;
+	for (int band = 0; band < 9; ++band) {
+		nineBands += "<band incrementMeters=\"0.1\" fromPixelsPerMeter=\"" + std::to_string(band) + "\"/>";
+	}
+	EXPECT_EQ(
+		snappingProblems("<lengthIncrementBands>" + nineBands + "</lengthIncrementBands>"),
+		Problems{"snapping.xml: <lengthIncrementBands> has 9 <band> rows; it takes at most 8"}
+	);
 
-	EXPECT_TRUE(validateWithSnapping("<?xml version=\"1.0\"?>\n<ConstructionSnapping></ConstructionSnapping>"));
-	EXPECT_EQ(ConstructionRegistry::Get().snapping().priorityRule, GuidePriorityRule::SourceFirst);
+	registry.clear();
+	const auto materialProblems = [&](const std::string& xml) {
+		const std::string path = writeTempFile(xml, ".xml");
+		const std::string source = std::filesystem::path(path).filename().string() + ": ";
+		EXPECT_FALSE(registry.loadMaterials(path)) << xml;
+		EXPECT_FALSE(registry.materialsLoaded()) << xml;
+		EXPECT_TRUE(registry.getAllMaterials().empty()) << xml;
+		EXPECT_TRUE(registry.openingTypes().empty()) << xml;
+		Problems problems = registry.problems();
+		for (std::string& problem : problems) {
+			EXPECT_TRUE(problem.starts_with(source)) << problem;
+			problem.erase(0, source.size());
+		}
+		return problems;
+	};
+	const std::string rates = "<costRatePerSquareMeter>2</costRatePerSquareMeter><hp>40</hp><flammability>0.8</flammability><beauty>1</beauty>"
+							  "<speedModifier>1.15</speedModifier>";
+	const std::string work = "<workRatePerSquareMeter>540</workRatePerSquareMeter>";
+	const auto		  floors = [](const std::string& inside, const std::string& rest = "") {
+		   return "<ConstructionMaterials><Foundation>" + inside + "</Foundation>" + rest + "</ConstructionMaterials>";
+	};
+	const std::string wood = "<Material name=\"Wood\">" + rates + work + "</Material>";
+	EXPECT_EQ(
+		materialProblems(floors("<Material name=\"Wood\">" + rates + "</Material>")),
+		Problems{"<Foundation> <Material name=\"Wood\"> workRatePerSquareMeter is missing"}
+	) << "an omitted work rate was a free, instant building";
+	EXPECT_EQ(materialProblems(floors("<Material>" + rates + work + "</Material>")), Problems{"<Foundation> <Material> name is missing"});
+	EXPECT_EQ(materialProblems(floors(wood + wood)), Problems{"<Foundation> <Material name=\"Wood\"> is given twice"});
+	EXPECT_EQ(
+		materialProblems(floors("<Material name=\"Wood\">" + rates + work + work + "</Material>")),
+		Problems{"<Foundation> <Material name=\"Wood\"> <workRatePerSquareMeter> is given twice"}
+	);
+	EXPECT_EQ(materialProblems(floors("")), Problems{"<ConstructionMaterials> has no <Material>"});
+	EXPECT_EQ(
+		materialProblems(floors(wood, "<Wall><Material name=\"Wood\"><hp>40</hp></Material></Wall>")),
+		Problems{"<Wall> <Material name=\"Wood\">: unknown element <hp>"}
+	) << "a wall of a floor's material has the floor's rates";
+	EXPECT_EQ(
+		materialProblems(floors(wood, "<Wall><Material name=\"Wod\"/></Wall>")),
+		Problems{"<Wall> <Material name=\"Wod\"> has no <Foundation> material of that name and states no rates of its own"}
+	);
+	EXPECT_EQ(materialProblems(floors(wood, "<Wall><Material/></Wall>")), Problems{"<Wall> <Material> name is missing"});
+	EXPECT_EQ(
+		materialProblems(floors("<Material>" + rates + work + "</Material>", "<Wall><Material name=\"Wood\"/></Wall>")),
+		Problems{"<Foundation> <Material> name is missing"}
+	) << "the wall is right, and its floor the one to fix";
+	EXPECT_EQ(
+		materialProblems(floors(wood, "<Wall><Material name=\"Brick\">" + rates + "</Material></Wall>")),
+		Problems{"<Wall> <Material name=\"Brick\"> workRatePerSquareMeter is missing"}
+	) << "a wall material of its own states every rate";
+	EXPECT_EQ(
+		materialProblems(floors(wood, "<Wall><Material name=\"Wood\"><Preset name=\"Thin\"><thicknessMeters>0.1</thicknessMeters>"
+									  "<costMultiplier>1</costMultiplier><workMultiplier>1</workMultiplier></Preset></Material></Wall>")),
+		(Problems{
+			"<Wall> <Material name=\"Wood\"> <Preset name=\"Thin\"> hpMultiplier is missing",
+			"<Wall> <Material name=\"Wood\"> <Preset name=\"Thin\"> insulation is missing"
+		})
+	);
+	EXPECT_EQ(
+		materialProblems(floors(wood, "<Opening><Type name=\"Window\"><material>Wood</material><widthMeters>0.6</widthMeters><pathable>1</pathable>"
+									  "<costItems>2</costItems><workUnits>9</workUnits><headMeters>2</headMeters></Type></Opening>")),
+		(Problems{
+			"<Opening> <Type name=\"Window\"> pathable must be true or false, got \"1\"",
+			"<Opening> <Type name=\"Window\"> transparentToSight is missing", "<Opening> <Type name=\"Window\"> sillMeters is missing"
+		})
+	) << "a window with no sill would stand on the ground";
 
-	// A band list with no band keeps the default bands, so the finest increment Settings reads is still 0.1 m.
-	EXPECT_TRUE(validateWithSnapping("<?xml version=\"1.0\"?>\n<ConstructionSnapping><lengthIncrementBands/></ConstructionSnapping>"));
-	EXPECT_EQ(ConstructionRegistry::Get().snapping().lengthIncrementBandCount, 4U);
-	EXPECT_FLOAT_EQ(lengthIncrementAt(ConstructionRegistry::Get().snapping(), std::numeric_limits<float>::infinity()), 0.1F);
+	// A look problem leaves the running look, and stops a game load through validation.
+	expectLookRejected("<guideLineStyle>wavy</guideLineStyle>", "guideLineStyle must be one of solid, dashed, dotted, got \"wavy\"");
+	EXPECT_EQ(registry.rendering().preview.guideLineStyle, GuideLineStyle::Dotted);
+	expectLookRejected("<guideColorMode>rainbow</guideColorMode>", "guideColorMode must be one of one, bySource");
+	expectLookRejected("<guideDistanceDecimals>2.5</guideDistanceDecimals>", "guideDistanceDecimals must be a whole number");
+	expectLookRejected("<cursorRadius>6</cursorRadius>", "<Preview>: unknown element <cursorRadius>");
+	expectLookRejected("<hatchSpacingMeters>0</hatchSpacingMeters>", "hatchSpacingMeters must be above 0", "ItemOverlays");
+	ASSERT_TRUE(registry.load(constructionConfigFolder().string()));
+	const RenderingLoad partial = registry.loadRendering(
+		writeTempFile("<ConstructionRendering><RoomShade><fillAlpha>0.3</fillAlpha></RoomShade></ConstructionRendering>", ".xml")
+	);
+	EXPECT_EQ(partial.problems.size(), 7U) << "six blocks, and the shade's colour";
+	expectPatternRejected(woodPatterns(std::string(kWoodFloor) + "<grain>1</grain>"), "<Foundation> <Material name=\"Wood\"> <pattern>: unknown element <grain>");
+	expectPatternRejected(woodPatterns("<boardWidthMeters>0.2</boardWidthMeters>"), "<Foundation> <Material name=\"Wood\"> <pattern>: unknown element <boardWidthMeters>");
 }
 
 TEST_F(ConstructionRegistryTest, MmConversions_Correct) {
@@ -808,158 +917,12 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsMaterialWithEmptyPalette) {
 	ConstructionRegistry::Get().loadSnapping((std::filesystem::path(folder) / "snapping.xml").string());
 
 	EXPECT_FALSE(ConfigValidator::validateConstruction());
-	EXPECT_TRUE(errorMentions("BadWood floor palette must hold exactly one colour"));
-}
-
-TEST_F(ConstructionRegistryTest, Validation_RejectsZeroWorkRate) {
-	// workRatePerSquareMeter omitted -> parses as 0 -> workTotal 0 -> a free
-	// instant building. The validator must reject this, not let it through.
-	std::string xml = R"(<?xml version="1.0"?>
-<ConstructionMaterials>
-  <Foundation>
-    <Material name="FreeWood">
-      <costRatePerSquareMeter>2.0</costRatePerSquareMeter>
-      <!-- workRatePerSquareMeter intentionally omitted -->
-      <hp>40.0</hp>
-      <flammability>0.8</flammability>
-      <beauty>1.0</beauty>
-      <speedModifier>1.15</speedModifier>
-      <pattern>
-        <seed>999</seed>
-        <palette>
-          <color>#C8915AFF</color>
-        </palette>
-      </pattern>
-    </Material>
-  </Foundation>
-</ConstructionMaterials>)";
-
-	std::string path = writeTempFile(xml, ".xml");
-	ASSERT_TRUE(ConstructionRegistry::Get().loadMaterials(path));
-
-	std::string folder = constructionConfigFolder().string();
-	ConstructionRegistry::Get().loadConstraints((std::filesystem::path(folder) / "constraints.xml").string());
-	ConstructionRegistry::Get().loadSnapping((std::filesystem::path(folder) / "snapping.xml").string());
-
-	EXPECT_FALSE(ConfigValidator::validateConstruction());
-	EXPECT_GT(ConfigValidator::getErrorCount(), 0);
-}
-
-TEST_F(ConstructionRegistryTest, Validation_RejectsInconsistentClearance) {
-	// pathingClearance > segmentClearance is invalid
-	std::string xml = R"(<?xml version="1.0"?>
-<ConstructionConstraints>
-  <pathingClearanceMeters>1.5</pathingClearanceMeters>
-  <minCornerAngleDegrees>30.0</minCornerAngleDegrees>
-  <minVertexSpacingMeters>0.5</minVertexSpacingMeters>
-  <segmentClearanceMeters>0.5</segmentClearanceMeters>
-  <minAreaSquareMeters>4.0</minAreaSquareMeters>
-  <maxAreaSquareMeters>2500.0</maxAreaSquareMeters>
-  <maxPoints>32</maxPoints>
-  <openingMarginMeters>0.3</openingMarginMeters>
-  <refundPercent>50</refundPercent>
-  <builderCapBase>1</builderCapBase>
-  <builderCapPerSquareMeter>0.1</builderCapPerSquareMeter>
-</ConstructionConstraints>)";
-
-	std::string path = writeTempFile(xml, ".xml");
-	ASSERT_TRUE(ConstructionRegistry::Get().loadConstraints(path));
-
-	// Load valid materials and snapping
-	std::string folder = constructionConfigFolder().string();
-	ConstructionRegistry::Get().loadMaterials((std::filesystem::path(folder) / "materials.xml").string());
-	ConstructionRegistry::Get().loadSnapping((std::filesystem::path(folder) / "snapping.xml").string());
-
-	EXPECT_FALSE(ConfigValidator::validateConstruction());
-	EXPECT_GT(ConfigValidator::getErrorCount(), 0);
-}
-
-TEST_F(ConstructionRegistryTest, Validation_RejectsMaxPointsTooLow) {
-	std::string xml = R"(<?xml version="1.0"?>
-<ConstructionConstraints>
-  <pathingClearanceMeters>0.7</pathingClearanceMeters>
-  <minCornerAngleDegrees>30.0</minCornerAngleDegrees>
-  <minVertexSpacingMeters>0.5</minVertexSpacingMeters>
-  <segmentClearanceMeters>1.0</segmentClearanceMeters>
-  <minAreaSquareMeters>4.0</minAreaSquareMeters>
-  <maxAreaSquareMeters>2500.0</maxAreaSquareMeters>
-  <maxPoints>2</maxPoints>
-  <openingMarginMeters>0.3</openingMarginMeters>
-  <refundPercent>50</refundPercent>
-  <builderCapBase>1</builderCapBase>
-  <builderCapPerSquareMeter>0.1</builderCapPerSquareMeter>
-</ConstructionConstraints>)";
-
-	std::string path = writeTempFile(xml, ".xml");
-	ASSERT_TRUE(ConstructionRegistry::Get().loadConstraints(path));
-
-	std::string folder = constructionConfigFolder().string();
-	ConstructionRegistry::Get().loadMaterials((std::filesystem::path(folder) / "materials.xml").string());
-	ConstructionRegistry::Get().loadSnapping((std::filesystem::path(folder) / "snapping.xml").string());
-
-	EXPECT_FALSE(ConfigValidator::validateConstruction());
-	EXPECT_GT(ConfigValidator::getErrorCount(), 0);
-}
-
-TEST_F(ConstructionRegistryTest, Validation_RejectsNonPositiveBuilderSpotSpacing) {
-	std::string xml = R"(<?xml version="1.0"?>
-<ConstructionConstraints>
-  <pathingClearanceMeters>0.7</pathingClearanceMeters>
-  <minCornerAngleDegrees>30.0</minCornerAngleDegrees>
-  <minVertexSpacingMeters>0.5</minVertexSpacingMeters>
-  <segmentClearanceMeters>1.0</segmentClearanceMeters>
-  <minAreaSquareMeters>4.0</minAreaSquareMeters>
-  <maxAreaSquareMeters>2500.0</maxAreaSquareMeters>
-  <maxPoints>32</maxPoints>
-  <openingMarginMeters>0.3</openingMarginMeters>
-  <refundPercent>50</refundPercent>
-  <builderCapBase>1</builderCapBase>
-  <builderCapPerSquareMeter>0.1</builderCapPerSquareMeter>
-  <builderSpotMinSpacingMeters>0</builderSpotMinSpacingMeters>
-</ConstructionConstraints>)";
-
-	std::string path = writeTempFile(xml, ".xml");
-	ASSERT_TRUE(ConstructionRegistry::Get().loadConstraints(path));
-
-	std::string folder = constructionConfigFolder().string();
-	ConstructionRegistry::Get().loadMaterials((std::filesystem::path(folder) / "materials.xml").string());
-	ConstructionRegistry::Get().loadSnapping((std::filesystem::path(folder) / "snapping.xml").string());
-
-	EXPECT_FALSE(ConfigValidator::validateConstruction());
-	EXPECT_GT(ConfigValidator::getErrorCount(), 0);
-}
-
-TEST_F(ConstructionRegistryTest, Validation_RejectsWallHeightOutOfRange) {
-	for (const char* height : {"0", "-1", "10.5"}) {
-		ConstructionRegistry::Get().clear();
-		const std::string xml =
-			std::string("<?xml version=\"1.0\"?>\n<ConstructionConstraints><wallHeightMeters>") + height + "</wallHeightMeters></ConstructionConstraints>";
-		ASSERT_TRUE(ConstructionRegistry::Get().loadConstraints(writeTempFile(xml, ".xml")));
-		const std::filesystem::path folder = constructionConfigFolder();
-		ConstructionRegistry::Get().loadMaterials((folder / "materials.xml").string());
-		ConstructionRegistry::Get().loadSnapping((folder / "snapping.xml").string());
-		EXPECT_FALSE(ConfigValidator::validateConstruction()) << height;
-		EXPECT_TRUE(errorMentions("wallHeightMeters")) << height;
-		ConfigValidator::clearErrors();
-	}
-}
-
-TEST_F(ConstructionRegistryTest, Validation_RejectsNegativeSnapRadius) {
-	std::string xml = R"(<?xml version="1.0"?>
-<ConstructionSnapping>
-  <angleIncrementDegrees>15.0</angleIncrementDegrees>
-  <vertexSnapRadiusPx>-4</vertexSnapRadiusPx>
-  <edgeSnapRadiusPx>12</edgeSnapRadiusPx>
-  <guideRangeMeters>8.0</guideRangeMeters>
-  <originCloseRadiusPx>20</originCloseRadiusPx>
-</ConstructionSnapping>)";
-
-	EXPECT_FALSE(validateWithSnapping(xml));
-	EXPECT_GT(ConfigValidator::getErrorCount(), 0);
+	EXPECT_TRUE(errorMentions("<Material name=\"BadWood\"> <pattern> palette is missing"));
 }
 
 // One rejection per kind of bound on the guide, length, and look keys.
 TEST_F(ConstructionRegistryTest, Validation_RejectsOutOfRangeGuideAndLengthKeys) {
+	expectSnappingRejected("<vertexSnapRadiusPx>-4</vertexSnapRadiusPx>", "vertexSnapRadiusPx");
 	expectSnappingRejected("<guideTolerancePx>0</guideTolerancePx>", "guideTolerancePx");
 	expectSnappingRejected("<commonLengthCatchPx>-1</commonLengthCatchPx>", "commonLengthCatchPx");
 	expectSnappingRejected(
@@ -970,9 +933,7 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsOutOfRangeGuideAndLengthKeys)
 	expectSnappingRejected("<commonLengthMergeMeters>0.6</commonLengthMergeMeters>", "commonLengthMergeMeters");
 	// Past the most lengths the snap engine reports, a kept length could catch with no label.
 	expectSnappingRejected("<commonLengthMaxCount>17</commonLengthMaxCount>", "commonLengthMaxCount must be in [0, 16]");
-	EXPECT_TRUE(validateWithSnapping(
-		"<?xml version=\"1.0\"?>\n<ConstructionSnapping><commonLengthMaxCount>16</commonLengthMaxCount></ConstructionSnapping>"
-	));
+	EXPECT_TRUE(validates({.snapping = shippedWith("snapping.xml", "<commonLengthMaxCount>16</commonLengthMaxCount>")}));
 	ConfigValidator::clearErrors();
 	// With the angle window tied to the 15 degree step it is 7.5, so 8 is not below it.
 	expectSnappingRejected("<guideDirectionToleranceDegrees>8</guideDirectionToleranceDegrees>", "guideDirectionToleranceDegrees");
@@ -983,6 +944,7 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsOutOfRangeGuideAndLengthKeys)
 	expectSnappingRejected("<doubleClickSeconds>-0.25</doubleClickSeconds>", "doubleClickSeconds");
 	// The rounding bands: out of order, coarser as the zoom closes in, an increment outside the set, and not ending on 0.1 m.
 	const std::string bandsKey = "lengthIncrementBands must start from 0";
+	expectSnappingRejected("<lengthIncrementBands/>", bandsKey);
 	expectSnappingRejected(
 		"<lengthIncrementBands><band incrementMeters=\"5\" fromPixelsPerMeter=\"0\"/><band incrementMeters=\"0.1\" "
 		"fromPixelsPerMeter=\"48\"/>"
@@ -1054,14 +1016,6 @@ TEST_F(ConstructionRegistryTest, Clear_ResetsState) {
 // Wall thickness preset tests
 // ---------------------------------------------------------------------------
 
-TEST_F(ConstructionRegistryTest, WallPresets_WoodHasThreePresets) {
-	ASSERT_TRUE(ConstructionRegistry::Get().load(constructionConfigFolder().string()));
-
-	const auto* wood = ConstructionRegistry::Get().getMaterial("Wood");
-	ASSERT_NE(wood, nullptr);
-	EXPECT_EQ(wood->wallThicknesses.size(), 3u);
-}
-
 TEST_F(ConstructionRegistryTest, WallPresets_StandardMmConversion) {
 	// Standard preset is 0.20 m → 200 mm → 100 half
 	ASSERT_TRUE(ConstructionRegistry::Get().load(constructionConfigFolder().string()));
@@ -1093,19 +1047,6 @@ TEST_F(ConstructionRegistryTest, WallPresets_HeavyMmConversion) {
 	EXPECT_FLOAT_EQ(preset->thicknessMeters, 0.30F);
 	EXPECT_EQ(preset->thicknessMm, 300);
 	EXPECT_EQ(preset->halfThicknessMm, 150);
-}
-
-TEST_F(ConstructionRegistryTest, WallPresets_MultipliersPositive) {
-	ASSERT_TRUE(ConstructionRegistry::Get().load(constructionConfigFolder().string()));
-
-	const auto* wood = ConstructionRegistry::Get().getMaterial("Wood");
-	ASSERT_NE(wood, nullptr);
-	for (const auto& preset : wood->wallThicknesses) {
-		EXPECT_GT(preset.costMultiplier, 0.0F) << "preset: " << preset.name;
-		EXPECT_GT(preset.workMultiplier, 0.0F) << "preset: " << preset.name;
-		EXPECT_GT(preset.hpMultiplier, 0.0F) << "preset: " << preset.name;
-		EXPECT_GE(preset.insulation, 0.0F) << "preset: " << preset.name;
-	}
 }
 
 TEST_F(ConstructionRegistryTest, WallPresets_GetThicknessPreset_Hit) {
@@ -1143,24 +1084,6 @@ TEST_F(ConstructionRegistryTest, WallPresets_GetWallMaterial_MissNoPresets) {
 // ---------------------------------------------------------------------------
 // Wall constraint tests
 // ---------------------------------------------------------------------------
-
-TEST_F(ConstructionRegistryTest, WallConstraints_Parsed) {
-	ASSERT_TRUE(ConstructionRegistry::Get().load(constructionConfigFolder().string()));
-
-	const auto& c = ConstructionRegistry::Get().constraints();
-	EXPECT_FLOAT_EQ(c.minSegmentLengthMeters, 0.5F);
-	EXPECT_FLOAT_EQ(c.minWallJunctionAngleDegrees, 30.0F);
-	EXPECT_FLOAT_EQ(c.minParallelClearanceMeters, 0.8F);
-}
-
-TEST_F(ConstructionRegistryTest, WallConstraints_MmMirrors) {
-	// 0.5 m → 500 mm, 0.8 m → 800 mm
-	ASSERT_TRUE(ConstructionRegistry::Get().load(constructionConfigFolder().string()));
-
-	const auto& c = ConstructionRegistry::Get().constraints();
-	EXPECT_EQ(c.minSegmentLengthMm, 500);
-	EXPECT_EQ(c.minParallelClearanceMm, 800);
-}
 
 TEST_F(ConstructionRegistryTest, WallConstraints_ParallelClearanceGePathingClearance) {
 	// minParallelClearance must be >= pathingClearance (0.7) or else colonists can't pass.
@@ -1309,9 +1232,9 @@ TEST_F(ConstructionRegistryTest, WallHeightUnderAHeadIsRefused) {
 		 }
 		 ConstructionRegistry::Get().clear();
 		 ASSERT_TRUE(ConstructionRegistry::Get().loadMaterials(writeTempFile(xml, ".xml"))) << key;
-		 ASSERT_TRUE(ConstructionRegistry::Get().loadConstraints(writeTempFile(
-			 "<?xml version=\"1.0\"?>\n<ConstructionConstraints><wallHeightMeters>" + wallHeight + "</wallHeightMeters></ConstructionConstraints>", ".xml"
-		 )));
+		 ASSERT_TRUE(ConstructionRegistry::Get().loadConstraints(
+			 shippedWith("constraints.xml", "<wallHeightMeters>" + wallHeight + "</wallHeightMeters>")
+		 ));
 		 ConstructionRegistry::Get().loadSnapping((folder / "snapping.xml").string());
 		 EXPECT_FALSE(ConfigValidator::validateConstruction()) << key;
 		 EXPECT_TRUE(errorMentions(key)) << "no validation error names " << key;
@@ -1322,19 +1245,9 @@ TEST_F(ConstructionRegistryTest, WallHeightUnderAHeadIsRefused) {
 	refused("2.5", "<sillMeters>0.9</sillMeters>", "<sillMeters>-0.1</sillMeters>", "'Window' sillMeters must be 0 or more");
 	refused("2.5", "<sillMeters>0.9</sillMeters>", "<sillMeters>2.0</sillMeters>", "'Window' headMeters must be above its sillMeters");
 	refused("2.5", "<headMeters>2.0</headMeters>", "<headMeters>0</headMeters>", "'Door' headMeters must be above its sillMeters");
-	// A type that leaves one out is refused, a door's sill of 0 included: a window with no sill would stand on the ground.
-	refused("2.5", "<sillMeters>0.9</sillMeters>", "", "'Window' has no sillMeters");
-	refused("2.5", "<sillMeters>0</sillMeters>", "", "'Door' has no sillMeters");
-	refused("2.5", "<sillMeters>0</sillMeters>\n      <headMeters>2.0</headMeters>", "<sillMeters>0</sillMeters>", "'Door' has no headMeters");
 
 	// A wall exactly as tall as the heads takes them.
-	ConstructionRegistry::Get().clear();
-	ASSERT_TRUE(ConstructionRegistry::Get().loadMaterials((folder / "materials.xml").string()));
-	ASSERT_TRUE(ConstructionRegistry::Get().loadConstraints(writeTempFile(
-		"<?xml version=\"1.0\"?>\n<ConstructionConstraints><wallHeightMeters>2.0</wallHeightMeters></ConstructionConstraints>", ".xml"
-	)));
-	ConstructionRegistry::Get().loadSnapping((folder / "snapping.xml").string());
-	EXPECT_TRUE(ConfigValidator::validateConstruction());
+	EXPECT_TRUE(validates({.constraints = shippedWith("constraints.xml", "<wallHeightMeters>2.0</wallHeightMeters>")}));
 }
 
 TEST_F(ConstructionRegistryTest, Openings_ListHasTwoTypesInOrder) {
@@ -1402,89 +1315,20 @@ TEST_F(ConstructionRegistryTest, Openings_ClearedOnClear) {
 	EXPECT_EQ(ConstructionRegistry::Get().getOpeningType("Door"), nullptr);
 }
 
-TEST_F(ConstructionRegistryTest, Validation_RejectsOpeningWithMissingMaterial) {
-	// An opening type referencing a material that does not exist must fail
-	// validation (fail-fast on a dangling config reference).
-	std::string xml = R"(<?xml version="1.0"?>
-<ConstructionMaterials>
-  <Foundation>
-    <Material name="Wood">
-      <costRatePerSquareMeter>2.0</costRatePerSquareMeter>
-      <workRatePerSquareMeter>12.0</workRatePerSquareMeter>
-      <hp>40.0</hp>
-      <flammability>0.8</flammability>
-      <beauty>1.0</beauty>
-      <speedModifier>1.15</speedModifier>
-      <pattern>
-        <seed>1001</seed>
-        <palette>
-          <color>#C8915AFF</color>
-        </palette>
-      </pattern>
-    </Material>
-  </Foundation>
-  <Opening>
-    <Type name="GhostDoor">
-      <!-- references a material that was never defined -->
-      <material>Adamantium</material>
-      <widthMeters>0.9</widthMeters>
-      <pathable>true</pathable>
-      <costItems>3.0</costItems>
-      <workUnits>60.0</workUnits>
-    </Type>
-  </Opening>
-</ConstructionMaterials>)";
-
-	std::string path = writeTempFile(xml, ".xml");
-	ASSERT_TRUE(ConstructionRegistry::Get().loadMaterials(path));
-
-	std::string folder = constructionConfigFolder().string();
-	ConstructionRegistry::Get().loadConstraints((std::filesystem::path(folder) / "constraints.xml").string());
-	ConstructionRegistry::Get().loadSnapping((std::filesystem::path(folder) / "snapping.xml").string());
-
-	EXPECT_FALSE(ConfigValidator::validateConstruction());
-	EXPECT_GT(ConfigValidator::getErrorCount(), 0);
-}
-
-TEST_F(ConstructionRegistryTest, Validation_RejectsOpeningWithZeroWidth) {
-	std::string xml = R"(<?xml version="1.0"?>
-<ConstructionMaterials>
-  <Foundation>
-    <Material name="Wood">
-      <costRatePerSquareMeter>2.0</costRatePerSquareMeter>
-      <workRatePerSquareMeter>12.0</workRatePerSquareMeter>
-      <hp>40.0</hp>
-      <flammability>0.8</flammability>
-      <beauty>1.0</beauty>
-      <speedModifier>1.15</speedModifier>
-      <pattern>
-        <seed>1001</seed>
-        <palette>
-          <color>#C8915AFF</color>
-        </palette>
-      </pattern>
-    </Material>
-  </Foundation>
-  <Opening>
-    <Type name="NoWidthDoor">
-      <material>Wood</material>
-      <!-- width omitted -> 0 -> invalid -->
-      <pathable>true</pathable>
-      <costItems>3.0</costItems>
-      <workUnits>60.0</workUnits>
-    </Type>
-  </Opening>
-</ConstructionMaterials>)";
-
-	std::string path = writeTempFile(xml, ".xml");
-	ASSERT_TRUE(ConstructionRegistry::Get().loadMaterials(path));
-
-	std::string folder = constructionConfigFolder().string();
-	ConstructionRegistry::Get().loadConstraints((std::filesystem::path(folder) / "constraints.xml").string());
-	ConstructionRegistry::Get().loadSnapping((std::filesystem::path(folder) / "snapping.xml").string());
-
-	EXPECT_FALSE(ConfigValidator::validateConstruction());
-	EXPECT_GT(ConfigValidator::getErrorCount(), 0);
+// A material no block defines, and values that parse but can't be built with.
+TEST_F(ConstructionRegistryTest, Validation_RejectsMaterialsAndOpeningsOutOfRange) {
+	const auto withReplaced = [this](const std::string& before, const std::string& after) {
+		std::ifstream	  shipped(constructionConfigFolder() / "materials.xml");
+		std::string		  xml((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
+		const std::size_t found = xml.find(before);
+		EXPECT_NE(found, std::string::npos) << before;
+		xml.replace(found, before.size(), after);
+		return writeTempFile(xml, ".xml");
+	};
+	const std::string rate = "<workRatePerSquareMeter>540.0</workRatePerSquareMeter>";
+	expectRefused({.materials = withReplaced(rate, "<workRatePerSquareMeter>0</workRatePerSquareMeter>")}, "workRatePerSquareMeter must be positive");
+	expectRefused({.materials = withReplaced("<material>Wood</material>", "<material>Adamantium</material>")}, "references unknown material 'Adamantium'");
+	expectRefused({.materials = withReplaced("<widthMeters>0.9</widthMeters>", "<widthMeters>0</widthMeters>")}, "'Door' widthMeters must be positive");
 }
 
 TEST_F(ConstructionRegistryTest, Validation_RejectsDuplicateWallPresetNames) {

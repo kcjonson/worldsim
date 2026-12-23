@@ -471,6 +471,7 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `%s isn't read: a garment's drawings go beside its XML file, not in a folder of their own` | An SVG file in a folder inside the garment's. |
 | `%s: the viewBox is '%s', and %s's is '%s'` | A drawing of another size than its slot's. |
 | `%s: draws nothing: draw the cloth in it, or delete the file` | A drawing with no shape in it, or none with a fill or a stroke. |
+| `%s: has curves that flatten into %d points, more than 4000` | Too many curves, or curves too long, to read. |
 | `%s: draws only outside its template, 0 0 %d %d, where there is no body: move it inside, or delete the file` | Every shape is in the 10 units past the viewBox. |
 | `%s: draws only outside its template, the circle of radius 100 about 100 100, where there is no head: move it inside, or delete the file` | Every shape of a `head` drawing is in its corners. |
 | `%s:%d: <%s> is not drawn by loadSVG: %s` | Text, an image, `<use>`, `<style>`, or another element a drawing can't have. |

@@ -11,6 +11,7 @@
 #include "../PointText.h"
 #include "../SetDown.h"
 #include "../StoreOrDrop.h"
+#include "../WorkPriorities.h"
 #include "../WorkServices.h"
 #include "../EntityPosition.h"
 #include "../World.h"
@@ -154,7 +155,7 @@ namespace ecs {
 
 		/// Populate the within-tier score of an evaluated option, whose tier (its rung's ladder position) was set when it
 		/// was offered: the score breakdown (distanceFactor, taskAgeBonus, hysteresisBonus), then option.score.
-		/// skillBonus is set by the evaluators.
+		/// skillBonus and workPriorityBonus are set by the evaluators.
 		/// @param world ECS world (to read a stocking option's destination storage container priority)
 		/// @param containers This update's storage container cache, holding each (container, item)'s priority
 		/// @param option The option to populate (skillBonus already set by its evaluator)
@@ -192,17 +193,17 @@ namespace ecs {
 			// only set: an option the walk moves to another source loses it.
 			option.hysteresisBonus = hysteresisBonusOf(option, currentTask, offers);
 
-			// Storage-priority within-tier bias: work stocking a storage container (a pile pickup, a pull from a
-			// lower-priority storage container, a carry-in, or a cut toward a storage root) is ordered within its rung by
-			// its DESTINATION storage container's priority for the item. Rank the dest storage container's StoragePriority (Low=0..Critical=3)
-			// and weight it to dominate distance, so a Critical storage container farther away beats a Low storage container nearer, and
+			// Storage-priority within-tier bias: work stocking a storage container (a pile pickup, a pull from another storage
+			// container, a carry-in, or a cut toward a storage root) is ordered within its rung by its DESTINATION storage
+			// container's rank for the item (ecs::destinationRank: Low=0..Critical=3, above all of those while it is short of its minimum),
+			// weighted to dominate distance, so a Critical storage container farther away beats a Low storage container nearer, and
 			// goods never go first to a storage container a higher one would pull them from. Tier is compared first, so
 			// this never lets stocking preempt an ordinary need or committed work. 0 for every non-stocking option.
 			const ChainOffer* stockingChain = option.chainOffer < offers.size() && offers[option.chainOffer].stocks ? &offers[option.chainOffer] : nullptr;
 			if (stockingChain != nullptr && stockingChain->destination.entity() != kInvalidEntity) {
 				if (const auto destPriority =
 						containers.priority(world, registry, stockingChain->destination.entity(), stockingChain->goal.item)) {
-					const auto rank = static_cast<int16_t>(static_cast<uint8_t>(*destPriority)); // 0..3
+					const uint8_t rank = destinationRank(*destPriority, stockingChain->goal.refills);
 					option.storagePriorityBias = static_cast<int16_t>(rank * priorityConfig.getStoragePriorityWeight());
 				}
 			}
@@ -242,7 +243,7 @@ namespace ecs {
 	} // namespace
 
 	// Beside populatePriorityBonuses, whose terms it bounds: a term added there is added here.
-	float AIDecisionSystem::markScoreCeiling(std::size_t workIndex, float skill, float meters, const GoalTask* goal) const {
+	float AIDecisionSystem::markScoreCeiling(std::size_t workIndex, float skill, float meters, const GoalTask* goal, float priority) const {
 		const assets::PriorityConfig& tuning = assets::PriorityConfig::Get();
 		const assets::WorkEntry&	  work = library->work[workIndex];
 		// The thing stands within kPlaceKeyCentreReachMeters of its key cell's centre, which `meters` is measured to.
@@ -254,7 +255,7 @@ namespace ecs {
 		const float mark = goal == nullptr ? std::max(0.0F, bonus) : (earnsMarkBonus(*goal) ? bonus : 0.0F);
 		// No mark's option stocks a storage container, and the in-progress margin is the running mark's, offered before any
 		// is read.
-		return distance + skill + age + mark;
+		return distance + skill + age + mark + priority;
 	}
 
 	SkillBonus SkillBonus::of(const Skills* skills, const std::string& skillName) {
@@ -642,6 +643,10 @@ namespace ecs {
 			auto* sourceReach = world->getComponent<SourceReachMemo>(entity);
 			if (trace != nullptr && sourceReach != nullptr) {
 				ensureClaimIndex();
+				if (setDownForbiddenGoods(entity, task, inventory, location.point)) {
+					requestDecision(task);
+					continue;
+				}
 
 				// Build full decision trace (always, for UI updates)
 				const ChainDecision decision = buildDecisionTrace(entity, location.point, needs, memory, task, inventory, *sourceReach, *trace);
@@ -688,8 +693,11 @@ namespace ecs {
 				// A craft no option of this decision names holds nothing: its next decision picks freely, on any rung.
 				const bool crafts = task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.work.valid() &&
 									task.chain.work.index < workChains.size() && workChains[task.chain.work.index].crafts;
+				// Work the player has switched off since he took it holds nothing either: it ends at once, a cut under way
+				// included, as when its mark is taken off.
+				const bool switchedOffNow = runsSwitchedOffWork(entity, task);
 				const bool unofferedChainHolds =
-					!leftColonyWork && !rootGone && !withdrawn && !crafts && task.bumpedBy == kInvalidEntity && task.chain.active() &&
+					!leftColonyWork && !switchedOffNow && !rootGone && !withdrawn && !crafts && task.bumpedBy == kInvalidEntity && task.chain.active() &&
 					task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
 					!runsAnOrderOrEpisodeNotHeld(entity, task) && !placementWithdrawn(*world, task, installsWork(task)) && !workRefused(task) &&
 					std::none_of(chainOffers.begin(), chainOffers.end(), [&task](const ChainOffer& offer) { return chainMatches(offer, task); }) &&
@@ -824,7 +832,8 @@ namespace ecs {
 				// non-interruptable block.
 				// A bumped holder was walking when bumped (bumpable), so an action he is in began after, on a target no longer
 				// his: it goes with the task, however uninterruptable.
-				if (shouldSwitch && !leftColonyWork && !bumped && !withdrawn && hasActiveAction &&
+				// Work the player switched off ends the same way.
+				if (shouldSwitch && !leftColonyWork && !bumped && !withdrawn && !switchedOffNow && hasActiveAction &&
 					previousState == TaskState::Arrived) {
 					// Work under way (a craft at its station, an order's work) ranks on own_unfinished_work: no other work
 					// order takes him off it, only what outranks finishing (an urgent or critical need, a new order, a mood
@@ -835,8 +844,8 @@ namespace ecs {
 						shouldSwitch = false;
 						task.timeSinceEvaluation = 0.0F; // Reset timer, we did evaluate
 					} else if (newTier > runningTier && !servesNowhereToStand(*world, task) && !runsAnOrderOrEpisodeNotHeld(entity, task)) {
-						// A lower-tier challenger never preempts in-progress work, unless that work's item has
-						// nowhere to stand, or it is an order or an episode he no longer holds. (A higher tier always interrupts; a same-tier winner already beat the
+						// A lower-tier challenger never preempts in-progress work, unless its item has nowhere to stand,
+						// or it is an order or an episode he no longer holds. (A higher tier always interrupts; a same-tier winner already beat the
 						// hysteresis margin at selection, so it is honored.)
 						shouldSwitch = false;
 						task.timeSinceEvaluation = 0.0F; // Reset timer, we did evaluate
@@ -877,6 +886,9 @@ namespace ecs {
 					task.timeSinceEvaluation = 0.0F;
 					const bool idles = selected == nullptr || selected->tier == m_rungs.idle;
 					if (selected != nullptr) {
+						if (!handedCargo) {
+							putDownArmfulFor(*selected, task, inventory, location.point);
+						}
 						startChainOption(entity, task, movementTarget, *selected, location.point, memory, handedCargo);
 					} else {
 						holdWithNoOption(task, movementTarget);
@@ -1081,7 +1093,9 @@ namespace ecs {
 			.offers = chainOffers,
 		};
 		chainOffers.clear();
-		m_offeredPiles.clear();
+		returnTrips.clear();
+		cutShortfalls.clear();
+		fetchedItem = 0;
 
 		// The chains the colonist's needs, its idle rows, and the colony's work entries name.
 		ChainDecision chainDecision{
@@ -1399,6 +1413,15 @@ namespace ecs {
 		return routeEndAt(*m_navSystem, itemUsedAt(*world, target), from, his, radius, target);
 	}
 
+	bool AIDecisionSystem::standsBesideGoods(geometry::nav::ComponentLabel label, float radius, world::WorldPoint goods, bool stored) const {
+		const PlacedItemIndex::Entry* container = stored ? itemUsedAt(*world, goods) : nullptr;
+		if (container != nullptr) {
+			return label != geometry::nav::kNoComponent &&
+				   standPointIn(*m_navSystem, container->frame, container->standing, goods, label).has_value();
+		}
+		return m_navSystem->hasStandPointOn(label, goods, radius);
+	}
+
 	std::optional<world::WorldPoint>
 	AIDecisionSystem::routeEndFor(world::WorldPoint from, geometry::nav::ComponentLabel his, float radius, world::WorldPoint target) {
 		for (const auto& [asked, end] : m_routeEnds) {
@@ -1523,8 +1546,8 @@ namespace ecs {
 		// chain, or of any work chain on its delivery (a pull past its withdraw). A site clear brings nothing toward a need,
 		// so it is never a leg.
 		const ChainOffer& offer = chainOffers[selected.chainOffer];
-		const bool		  pileLeg = offer.gatheringLeg == GatheringLeg::Pile && selected.gatheringRank == kGatheringRankLoosePile;
-		const bool		  leg = offer.gatheringLeg.has_value() && (pileLeg || offer.gatheringLeg != GatheringLeg::Pile);
+		const bool		  leg = offer.gatheringLeg.has_value() &&
+						 (offer.gatheringLeg != GatheringLeg::Pile || gathersFor(task, offer.goal.rootGoalId, offer.goal.item));
 		if (!leg || !handsCargoOn(task)) {
 			return std::nullopt;
 		}
@@ -1783,29 +1806,90 @@ namespace ecs {
 	}
 
 	void AIDecisionSystem::putDownUnwantedArmful(Inventory& inventory, world::WorldPoint position, const DecisionTrace& trace) {
-		if (inventory.carryingPackagedEntity.has_value() || !inventory.leftHand.has_value() ||
-			!ecs::itemIsTwoHand(m_registry, inventory.leftHand->defName)) {
+		if (!holdsArmful(inventory)) {
 			return;
 		}
 		// An armful fills the carry, so every haul and cut would read no room: one that no root he knows
 		// wants is put down where he stands, a pile any colonist can haul once a root wants it. A carry-in he
 		// believes he cannot reach is not offered, so it wants nothing of him.
-		const std::string name = inventory.leftHand->defName;
-		const uint32_t	  item = m_registry.getDefNameId(name);
-		const bool		  wanted = std::any_of(trace.options.begin(), trace.options.end(), [this, item](const EvaluatedOption& option) {
-			   return carriesIn(option, item) && option.status == OptionStatus::Available;
-		   });
-		if (wanted) {
+		const uint32_t item = m_registry.getDefNameId(inventory.leftHand->defName);
+		const bool	   wanted = std::any_of(trace.options.begin(), trace.options.end(), [this, item](const EvaluatedOption& option) {
+			return carriesIn(option, item) && option.status == OptionStatus::Available;
+		});
+		if (!wanted) {
+			putDownArmful(inventory, position);
+		}
+	}
+
+	bool AIDecisionSystem::holdsArmful(const Inventory& inventory) const {
+		return !inventory.carryingPackagedEntity.has_value() && inventory.leftHand.has_value() &&
+			   ecs::itemIsTwoHand(m_registry, inventory.leftHand->defName);
+	}
+
+	uint32_t AIDecisionSystem::putDownArmful(Inventory& inventory, world::WorldPoint position) {
+		// Put down only when it can land: with no drop callback the goods would leave the world.
+		if (!onDropResource) {
+			return 0;
+		}
+		Goods		   dropped = inventory.putDown(std::string(inventory.leftHand->defName));
+		const uint32_t shared = anyOwned(*world, dropped) ? 0U : dropped.quantity();
+		LOG_DEBUG(Engine, "[AI] Put down %u x %s", dropped.quantity(), dropped.defName().c_str());
+		onDropResource(std::move(dropped), position, position);
+		return shared;
+	}
+
+	void AIDecisionSystem::putDownArmfulFor(const EvaluatedOption& selected, Task& task, Inventory& inventory, world::WorldPoint position) {
+		const ChainOffer& offer = chainOffers[selected.chainOffer];
+		if (offer.kind != ChainEntryKind::Work || !holdsArmful(inventory)) {
 			return;
 		}
-		Goods dropped = inventory.putDown(name);
-		if (onDropResource) {
-			LOG_DEBUG(Engine, "[AI] Put down %u x %s nobody wants", dropped.quantity(), name.c_str());
-			onDropResource(std::move(dropped), position, position);
-		} else {
-			LOG_WARNING(Engine, "[AI] Cannot drop %u x %s - drop callback not configured (lost)", dropped.quantity(), name.c_str());
-			spend(*world, std::move(dropped));
+		const uint32_t item = m_registry.getDefNameId(inventory.leftHand->defName);
+		// Goods fetched or cut toward a goal are carried in with what he holds of them.
+		const bool moved = offer.goal.item == item && !offer.leavesGoods && workChains[offer.work.index].bringsGoods;
+		if (!moved) {
+			carryAbandonedOn(task, item, putDownArmful(inventory, position));
 		}
+	}
+
+	bool AIDecisionSystem::setDownForbiddenGoods(EntityID entity, const Task& task, Inventory& inventory, world::WorldPoint position) {
+		const auto* priorities = world->getComponent<WorkPriorities>(entity);
+		if (priorities == nullptr || priorities->settings.empty() || inventory.carryingPackagedEntity.has_value() || !onDropResource ||
+			!isColonyMember(*world, entity)) {
+			return false;
+		}
+		std::vector<std::string> forbidden;
+		const auto				 consider = [&](const ItemStack& stack) {
+			const uint32_t item = m_registry.getDefNameId(stack.defName);
+			if (item != 0 && std::ranges::find(forbidden, stack.defName) == forbidden.end() && !carriedAsOwn(m_registry.getDefinitionById(item)) &&
+				!mayCarry(*priorities, item)) {
+				forbidden.push_back(stack.defName);
+			}
+		};
+		for (const std::optional<ItemStack>& hand : {inventory.leftHand, inventory.rightHand}) {
+			if (hand.has_value()) {
+				consider(*hand);
+			}
+		}
+		for (const ItemStack& stack : inventory.items) {
+			consider(stack);
+		}
+		bool any = false;
+		for (const std::string& name : forbidden) {
+			const uint32_t item = m_registry.getDefNameId(name);
+			const bool	   chainTook = task.chain.active() && task.chain.entryKind != ChainEntryKind::Work && task.chain.takenItem == item;
+			const uint32_t kept = cargoClaimed(task, item) + (chainTook ? task.chain.takenQuantity : 0U);
+			const uint32_t held = sharedQuantity(*world, inventory, name);
+			Goods		   goods = removeShared(*world, inventory, name, held - std::min(held, kept));
+			const uint32_t setDown = goods.quantity();
+			if (setDown > 0) {
+				any = true;
+				ecs::storeOrDrop(*world, std::move(goods), position, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
+				LOG_INFO(
+					Engine, "[AI] Entity %llu: set down %u x %s he may not carry", static_cast<unsigned long long>(entity), setDown, name.c_str()
+				);
+			}
+		}
+		return any;
 	}
 
 	void AIDecisionSystem::storageContainerChanged(EntityID container) {

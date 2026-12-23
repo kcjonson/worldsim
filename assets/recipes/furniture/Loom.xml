@@ -21,6 +21,7 @@
         <output thing="Loom" count="1"/>
     </outputs>
 
+    <skill>Woodworking</skill>
     <!-- 2 game hours at 100 work a game minute -->
     <workAmount>12000</workAmount>
 

@@ -613,7 +613,6 @@ Interior and functional items:
 
 Every gameplay bar action should have a hotkey:
 - `A` — Open Actions menu
-- `B` — Open Build menu
 - `Q` — Quick-access last used item
 - `R` — Rotate placement
 - `Escape` — Cancel current action
@@ -641,21 +640,9 @@ It stays in place whatever is selected; the Inspect Panel at the bottom left nev
 
 Accessed via hotkeys or menu buttons. These replace the game view temporarily.
 
-### 11.1 Work Priorities (`W`)
+### 11.1 Work Priorities (`P`)
 
-Grid showing all colonists vs. all work types:
-
-```
-           Mining  Hauling  Cooking  Crafting  Research  ...
-Sarah        3        4        —         1         2
-Marcus       1        2        4         —         —
-Elena        —        3        1         2         —
-```
-
-- Numbers 1-4 indicate priority (1 = highest)
-- `—` means disabled for that colonist
-- Click to cycle priority, right-click to disable
-- Toggle between simple (on/off) and priority (1-4) modes
+A dialog over the game, not a full screen: a table with a row per kind of work and a column per colonist. See [Work priorities](./game-systems/colonists/work-priorities.md).
 
 ### 11.2 Schedule (`S`)
 
@@ -1102,6 +1089,7 @@ Components need to handle:
 |-----|--------|
 | Space | Pause/Unpause |
 | 1/2/3 | Game speed |
+| P | Open or close the work table |
 | Escape | Take one thing back, in the order below; with nothing left, the pause menu |
 | ` | Toggle dev console |
 
@@ -1149,7 +1137,6 @@ are off. The world's hotkeys read only the keys the ui didn't use.
 | Key | Action |
 |-----|--------|
 | A | Actions menu |
-| B | Build menu |
 | Q | Last used item |
 | R | Rotate placement |
 

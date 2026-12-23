@@ -59,12 +59,12 @@ corner at (-46, -16). Every coordinate below is written as an offset from it, `F
    - Point the camera at it (`/api/control?action=camera&x=<FX+7>&y=<FY+10>`), read `what=camera`, and
      turn the door's position into a window pixel with the formulas in
      [the camera view](../README.md#the-camera-view).
-   - Click it (`/api/input?ev=click,<px>,<py>`). In `/api/ui/tree` find the `Text` node whose content is
-     `Demolish` and click the middle of the `Button` that holds it, its `screenBounds` times `layoutScale`
+   - Click it (`/api/input?ev=click,<px>,<py>`). In `/api/ui/tree` find
+     `entity_action_demolish_opening`, labelled Demolish, and click its middle, its `screenBounds` times `layoutScale`
      from `/api/state?what=uiscale`. Don't send Escape with no tool active and nothing selected: it opens the pause menu.
    - Set `time?speed=3`: within about 50 s `<DOOR_OPEN>` is gone from `what=construction`.
-5. Demolish the open wall the same way, clicking it at (`FX+4`, `FY+10`) and then the `Button` holding
-   `Demolish segment`: within about 1.5 minutes (10 m of Standard wall is 10 game hours)
+5. Demolish the open wall the same way, clicking it at (`FX+4`, `FY+10`) and then
+   `entity_action_demolish_segment`: within about 1.5 minutes (10 m of Standard wall is 10 game hours)
    `<SEG_OPEN>` is gone from `what=construction`. This shows a built wall taken down from beside it;
    both its sides are open ground.
 6. A door from storage. Set `time?speed=0`, spawn a storage container (`/api/dev/spawn?def=StorageBox&at=<FX+14>,<FY+8>&n=1&scatter=0`) and put 10 Wood in it

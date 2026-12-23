@@ -1,5 +1,6 @@
 #include "GameUI.h"
 
+#include "scenes/game/world/selection/LiveSelection.h"
 #include "scenes/shared/SalalUi.h"
 
 #include <ecs/ColonyMembership.h>
@@ -18,7 +19,6 @@ namespace world_sim {
 		constexpr float kDockBottom = 12.0F;	  // the gameplay bar's distance from the bottom
 		// The dock's box spans the bottom edge under the corner panels on purpose; only its children take the pointer.
 		constexpr int kDockLayer = -1;
-		constexpr float kBuildMenuBottom = 70.0F; // above the gameplay bar
 		constexpr float kTaskListRoom = 100.0F;	  // the viewport height the task list leaves free
 		// Toasts stack up from the bottom right, above the zoom column, which owns the corner.
 		constexpr float kToastBottom = 130.0F;
@@ -91,15 +91,9 @@ namespace world_sim {
 			.onOrderSelected = args.onOrderSelected,
 			.onProductionSelected = args.onProductionSelected,
 			.onStructureSelected = args.onStructureSelected,
+			.onWork = [this] { showWorkPriorities(); },
 			.onRoomsToggle = args.onRoomsToggle,
 			.onWallViewStep = args.onWallViewStep,
-		});
-		buildMenu = root.addChild<BuildMenu>({
-			.id = "build_menu",
-			.visible = false,
-			.layout = absolute({.bottom = kBuildMenuBottom, .left = 0.0F}),
-			.onSelect = args.onBuildItemSelected,
-			.onClose = [this] { hideBuildMenu(); },
 		});
 
 		colonistList = root.addChild<ColonistListView>({
@@ -131,6 +125,7 @@ namespace world_sim {
 				},
 			.onToggleControl = args.onColonistControlToggle,
 			.onGoTo = args.onColonistFollowed, // the roster's double-click follow
+			.onPriorities = [this](ecs::EntityID colonist) { showWorkPriorities(colonist); },
 			.onOpenCraftingDialog = args.onOpenCraftingDialog,
 			.onPlace = args.onPlaceFurniture,
 			.onMoveFurniture = args.onMoveFurniture,
@@ -169,8 +164,11 @@ namespace world_sim {
 			 .toastWidth = 300.0F}
 		);
 
-		colonistDetailsDialog =
-			std::make_unique<ColonistDetailsDialog>(ColonistDetailsDialog::Args{.traits = args.traits, .onClose = [this] { hideColonistDetails(); }});
+		colonistDetailsDialog = std::make_unique<ColonistDetailsDialog>(ColonistDetailsDialog::Args{
+			.traits = args.traits,
+			.onClose = [this] { hideColonistDetails(); },
+			.onWorkPriorities = [this](ecs::EntityID colonist) { showWorkPriorities(colonist); },
+		});
 		craftingDialog = std::make_unique<CraftingDialog>(CraftingDialog::Args{
 			.onClose = [this] { hideCraftingDialog(); }, .onQueueRecipe = args.onQueueRecipe, .onCancelJob = args.onCancelJob
 		});
@@ -179,6 +177,11 @@ namespace world_sim {
 			.onNotify = [this](
 							const std::string& title, const std::string& message
 						) { pushNotification(title, message, sitka::ToastSeverity::Warning); },
+		});
+		workPrioritiesDialog = std::make_unique<WorkPrioritiesDialog>(WorkPrioritiesDialog::Args{
+			.entries = args.entries,
+			.onClose = [this] { hideWorkPriorities(); },
+			.onOpenColonist = [this](ecs::EntityID colonist) { showColonistDetails(colonist); },
 		});
 		pauseMenuDialog = std::make_unique<PauseMenuDialog>(PauseMenuDialog::Args{
 			.onClose = args.onPauseMenuClosed,
@@ -194,6 +197,7 @@ namespace world_sim {
 		colonistDetailsDialog->close();
 		craftingDialog->close();
 		storageConfigDialog->close();
+		workPrioritiesDialog->close();
 		pauseMenuDialog->close();
 	}
 
@@ -203,9 +207,6 @@ namespace world_sim {
 		}
 		fittedViewport = viewport;
 		taskListPanel.get()->setMaxSize({sitka::kAuto, std::min(TaskListView::kMaxHeight, viewport.y - kTaskListRoom)});
-		sitka::Layout menu = buildMenu.get()->getLayout();
-		menu.inset.left = (viewport.x - BuildMenu::kWidth) * 0.5F;
-		buildMenu.get()->setLayout(menu);
 	}
 
 	void GameUI::setMinimapContext(world::WorldPoint crashSite, double latDeg, double lonDeg, float pixelsPerMeter) {
@@ -288,11 +289,21 @@ namespace world_sim {
 		if (colonistDetailsDialog->isOpen()) {
 			colonistDetailsDialog->update(ecsWorld, deltaTime);
 		}
+		// A dialog closes with its thing, whatever took it, and when it is packed up: a crate takes no orders and no rules.
+		if (craftingDialog->isOpen() && itemState(ecsWorld, craftingDialog->getStationId()) != ItemState::Station) {
+			hideCraftingDialog();
+		}
+		if (storageConfigDialog->isOpen() && itemState(ecsWorld, storageConfigDialog->getContainerId()) != ItemState::Furniture) {
+			hideStorageConfigDialog();
+		}
 		if (craftingDialog->isOpen()) {
 			craftingDialog->update(ecsWorld, recipeRegistry);
 		}
 		if (storageConfigDialog->isOpen()) {
 			storageConfigDialog->update(ecsWorld, assetRegistry);
+		}
+		if (workPrioritiesDialog->isOpen()) {
+			workPrioritiesDialog->update(ecsWorld);
 		}
 	}
 
@@ -338,19 +349,6 @@ namespace world_sim {
 
 	void GameUI::toggleStoragePanel() {
 		resourcesPanel.get()->toggle();
-	}
-
-	void GameUI::showBuildMenu(const std::vector<BuildMenuItem>& items) {
-		buildMenu.get()->setItems(items);
-		buildMenu.get()->setVisible(true);
-	}
-
-	void GameUI::hideBuildMenu() {
-		buildMenu.get()->setVisible(false);
-	}
-
-	bool GameUI::isBuildMenuVisible() const {
-		return buildMenu.get()->isVisible();
 	}
 
 	void GameUI::showOrders(const std::vector<assets::MarkEntry>& kinds) {
@@ -421,7 +419,7 @@ namespace world_sim {
 	}
 
 	void GameUI::showColonistDetails(ecs::EntityID colonistId) {
-		colonistDetailsDialog->open(*root.get(), colonistId);
+		colonistDetailsDialog->open(*root.get(), colonistId, workPrioritiesDialog->isOpen());
 	}
 
 	void GameUI::hideColonistDetails() {
@@ -450,6 +448,21 @@ namespace world_sim {
 
 	bool GameUI::isStorageConfigVisible() const {
 		return storageConfigDialog->isOpen();
+	}
+
+	void GameUI::showWorkPriorities(std::optional<ecs::EntityID> colonist) {
+		if (workPrioritiesDialog->isOpen()) {
+			hideColonistDetails(); // asked for from the dossier over it
+		}
+		workPrioritiesDialog->open(*root.get(), colonist);
+	}
+
+	void GameUI::hideWorkPriorities() {
+		workPrioritiesDialog->close();
+	}
+
+	bool GameUI::isWorkPrioritiesVisible() const {
+		return workPrioritiesDialog->isOpen();
 	}
 
 	void GameUI::showPauseMenu() {

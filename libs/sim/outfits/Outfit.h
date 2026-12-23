@@ -88,8 +88,7 @@ namespace outfits {
 	/// What a colonist is doing, as far as any condition asks. A new kind of condition adds what it reads here, an
 	/// alternative to Condition, and its case in `holds` and in the loader.
 	struct Circumstances {
-		/// The work table's rows the activity falls under, by id: its own row and every row above it. Until the table's
-		/// rows are in the game, its one work category.
+		/// The work table's rows the activity falls under, by id: its own row and every row above it.
 		std::vector<std::string> activityRows;
 		bool					 sleeping = false;
 	};

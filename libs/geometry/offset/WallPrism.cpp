@@ -109,6 +109,7 @@ namespace geometry {
 			loop.capTo.assign(count, Vec2i64{});
 			loop.dropped.assign(count, 0);
 			if (count < 3) {
+				loop.collapsed = true;
 				outline.simple = false;
 				outline.loops.push_back(std::move(loop));
 				continue;
@@ -172,7 +173,7 @@ namespace geometry {
 					break;
 				}
 				if (active.size() <= 3) {
-					outline.simple = false;
+					loop.collapsed = true;
 					break;
 				}
 				active.erase(active.begin() + static_cast<std::ptrdiff_t>(*worst));
@@ -208,10 +209,11 @@ namespace geometry {
 			// sharp join (section 5.3 step 4): it is clipped to the footprint below.
 			const Ring cap = capRing(loop);
 			if (cap.size() < 3) {
-				outline.simple = false;
+				loop.collapsed = true;
 			} else if (!isSimple(cap).pass || signedAreaDoubled(cap).sign() != signedAreaDoubled(base).sign()) {
 				outline.clipped = true;
 			}
+			outline.simple = outline.simple && !loop.collapsed;
 			outline.loops.push_back(std::move(loop));
 		}
 		if (!outline.simple) {

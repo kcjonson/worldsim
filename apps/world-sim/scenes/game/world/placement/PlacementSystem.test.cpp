@@ -5,6 +5,7 @@
 #include "scenes/game/world/CreekWorldFixture.test.h"
 #include "scenes/game/world/PlayerVisibilityFixture.test.h"
 
+#include <ecs/ColonyMembership.h>
 #include <ecs/EntityPosition.h>
 #include <assets/AssetRegistry.h>
 #include <assets/AssetRegistry.test.h>
@@ -21,6 +22,7 @@
 #include <ecs/components/Action.h>
 #include <ecs/components/AgentRadius.h>
 #include <ecs/components/Appearance.h>
+#include <ecs/components/Body.h>
 #include <ecs/components/Location.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Packaged.h>
@@ -38,6 +40,8 @@
 #include <ecs/components/ChunkHolder.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 #include <world/rendering/PackagedLayout.h>
+#include <world/rendering/PileLayout.h>
+#include <world/rendering/TemplateBounds.h>
 
 #include <ecs/ItemCounts.test.h>
 
@@ -199,7 +203,7 @@ namespace {
 		void SetUp() override {
 			assets::AssetRegistry::Get().registerTestDefinition(partsSquare(kBox, kBoxHalfExtent));
 
-			navigation = &world_sim::testing::meshCreekWorld(seen.world, emptyPlacement);
+			navigation = &meshWorld();
 			// 40 px per metre, where the screen-pixel catch distances are the metres these cases were written for.
 			seen.camera.setZoom(assets::kSnapTuningPixelsPerMeter / world_sim::testing::kPixelsPerMeter);
 			placement = std::make_unique<world_sim::PlacementSystem>(world_sim::PlacementSystem::Args{
@@ -208,6 +212,8 @@ namespace {
 			placement->selectBuildItem(kBox);
 		}
 		void TearDown() override { assets::AssetRegistry::Get().clearDefinitions(); }
+
+		virtual ecs::NavigationSystem& meshWorld() { return world_sim::testing::meshCreekWorld(seen.world, emptyPlacement); }
 
 		void hover(glm::vec2 meters) {
 			const glm::vec2 screen = seen.screenOf(meters);
@@ -676,6 +682,46 @@ TEST_F(PlacementFordTest, ReleaseWithoutAMoveSeesTheClickOrTheTurn) {
 	EXPECT_EQ(placement->ghostTurnQuanta(), assets::turnQuantaFromDegrees(270.0)) << "the turn stays";
 }
 
+// A pick takes over from the item being placed: the ghost is the new item's, and the click places that one alone.
+TEST_F(PlacementFordTest, PickingAnotherItemWhileOneIsBeingPlacedPlacesTheNewOne) {
+	loadTestPartsBox();
+	ASSERT_EQ(placement->selectedDefName(), kBox);
+	placement->selectBuildItem("TestPartsBox");
+	EXPECT_EQ(placement->selectedDefName(), "TestPartsBox");
+	hover({10.0F, kCreekY + 3.0F});
+	ASSERT_TRUE(release());
+	EXPECT_NE(placedRotation(seen.world, "TestPartsBox"), nullptr);
+	EXPECT_EQ(placedRotation(seen.world, kBox), nullptr);
+}
+
+// A pick during an item's move takes over too, and leaves the item as Escape does: a crate with no target. The
+// click that places the new item sets none.
+TEST_F(PlacementFordTest, PickingAnItemDuringAMoveLeavesTheMovedOneAsEscapeDoes) {
+	loadTestPartsBox();
+	const auto beginMove = [this](glm::vec2 meters) {
+		const ecs::EntityID item = seen.world.createEntity();
+		ecs::setPosition(seen.world, item, ecs::test::pointFromLanding(meters));
+		seen.world.addComponent<ecs::Packaged>(item, ecs::Packaged{std::nullopt, false});
+		placement->beginRelocation(item, kBox);
+		return item;
+	};
+	const ecs::EntityID escaped = beginMove({10.0F, kCreekY + 6.0F});
+	placement->cancel();
+	const ecs::EntityID left = beginMove({14.0F, kCreekY + 6.0F});
+	placement->selectBuildItem("TestPartsBox");
+	EXPECT_EQ(placement->selectedDefName(), "TestPartsBox");
+	hover({10.0F, kCreekY + 3.0F});
+	ASSERT_TRUE(release());
+	EXPECT_NE(placedRotation(seen.world, "TestPartsBox"), nullptr) << "a new item, not the moved one's target";
+	for (const ecs::EntityID item : {escaped, left}) {
+		const ecs::Packaged* packaged = seen.world.getComponent<ecs::Packaged>(item);
+		ASSERT_NE(packaged, nullptr);
+		EXPECT_FALSE(packaged->targetPosition.has_value());
+		EXPECT_FALSE(packaged->targetRotation.has_value());
+		EXPECT_FALSE(packaged->beingCarried);
+	}
+}
+
 // Relocation starts from the item's own turn, and the turn given goes onto the crate's target.
 TEST_F(PlacementFordTest, MovingATurnedItemStartsAtItsTurnAndCarriesTheNewOne) {
 	loadTestPartsBox();
@@ -826,9 +872,9 @@ TEST_F(PlacementFordTest, AStorageDefWithNoPartsIsALoadErrorAndIsNotPlaceable) {
 	}));
 
 	EXPECT_FALSE(world_sim::PlacementSystem::isPartsDef("OldBox"));
-	placement->cancel();
+	ASSERT_EQ(placement->selectedDefName(), kBox);
 	placement->selectBuildItem("OldBox");
-	EXPECT_NE(placement->state(), world_sim::PlacementState::Placing);
+	EXPECT_NE(placement->state(), world_sim::PlacementState::Placing) << "a refused pick still ends what was being placed";
 	EXPECT_TRUE(
 		placement->refusalAt("OldBox", pointFromLanding({10.0F, kCreekY + 3.0F}), 0, ecs::kInvalidEntity, world_sim::PlacementSystem::PlacementRules::Player).has_value()
 	);
@@ -1025,10 +1071,7 @@ TEST_F(PlacementFordTest, ACraftedRunOfCratesSitsApartOffTheStationAndWaitsToBeP
 		}
 		EXPECT_FALSE(meetsAny(box, stationOutlines.reserved)) << "crate " << i << " on the station or its clearance";
 		for (std::size_t j = 0; j < i; ++j) {
-			EXPECT_GE(
-				glm::distance(center, centers[j]), 2.0F * worldview::kPackagedFootprintRadius + ecs::kGroundClearanceGap - 0.001F
-			) << "crates "
-			  << j << " and " << i << " overlap";
+			EXPECT_FALSE(construction::ringsMeet(box, groundBox(centers[j]))) << "crates " << j << " and " << i << " overlap";
 		}
 	}
 
@@ -1155,11 +1198,12 @@ namespace {
 			placement->cancel();
 		}
 
-		// Someone asleep at `at`, on the item `defName` set down round `itemAt` when there is one.
-		void sleeperAt(glm::vec2 at, const char* defName = nullptr, glm::vec2 itemAt = {}) {
-			const ecs::EntityID sleeper = seen.world.createEntity();
+		// Someone asleep at `at`, his feet the way of `heading`, on the item `defName` set down round `itemAt` when there is one.
+		void sleeperAt(glm::vec2 at, const char* defName = nullptr, glm::vec2 itemAt = {}, float heading = std::numbers::pi_v<float> * 0.5F) {
+			sleeper = seen.world.createEntity();
 			ecs::setPosition(seen.world, sleeper, pointFromLanding(at));
-			seen.world.addComponent<ecs::Rotation>(sleeper, ecs::Rotation{std::numbers::pi_v<float> * 0.5F}); // feet toward +y
+			seen.world.addComponent<ecs::Rotation>(sleeper, ecs::Rotation{heading}); // feet toward +y unless told
+			seen.world.addComponent<ecs::Body>(sleeper, ecs::Body{.height = 1.76F, .legs = 0.5F, .shoulders = 0.2F});
 			sleeping.asleep = true;
 			sleeping.motion = "sleep";
 			seen.world.addComponent<ecs::Action>(sleeper, ecs::Action{}).values = &sleeping;
@@ -1203,6 +1247,55 @@ namespace {
 
 		static constexpr float kWoodHalfLength = 0.5F;
 		ecs::ActionValues	   sleeping;
+		ecs::EntityID		   sleeper = ecs::kInvalidEntity;
+
+		// The rectangle a pile of `quantity` Wood is drawn in, lying at `spot`.
+		static std::vector<glm::vec2> woodRectangle(glm::vec2 spot, uint32_t quantity) {
+			assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+			const cedar::Rect	   logBounds = worldview::templateBounds(registry.getTemplate("Wood", {}));
+			const cedar::Rect	   drawn = worldview::pileBounds(logBounds, 1.0F, worldview::pileItem(registry.getDefinition("Wood")), quantity);
+			const glm::vec2		   low = spot + glm::vec2{drawn.x, drawn.y};
+			return {low, {low.x + drawn.width, low.y}, {low.x + drawn.width, low.y + drawn.height}, {low.x, low.y + drawn.height}};
+		}
+
+		// The ground a sleeper takes, his hips at `hips`, less the 5 cm at his edges a pile may be over with nowhere else to lie.
+		static std::vector<glm::vec2> bodyRectangle(glm::vec2 hips, float heading) {
+			const glm::vec2 along = glm::vec2{std::cos(heading), std::sin(heading)} * 0.83F;
+			const glm::vec2 across = glm::vec2{-std::sin(heading), std::cos(heading)} * 0.3F;
+			return {hips - along - across, hips + along - across, hips + along + across, hips - along + across};
+		}
+
+		void squareRoom(glm::vec2 center) {
+			buildRoom(
+				{{center.x - 1.5F, center.y - 1.5F}, {center.x + 1.5F, center.y - 1.5F}, {center.x + 1.5F, center.y + 1.5F}, {center.x - 1.5F, center.y + 1.5F}}
+			);
+		}
+
+		// Drops `quantity` Wood at `at` in the room about `center`, and expects each pile's drawn rectangle, and a crate set
+		// down there, inside it and off its walls; and off `body` when there is one.
+		void expectInTheRoom(glm::vec2 center, glm::vec2 at, uint32_t quantity, const std::vector<glm::vec2>& body) {
+			const std::vector<std::vector<glm::vec2>> wallRings = construction::wallOutlines(walls, construction::test::landingFrame());
+			const auto								  expectKept = [&](const std::vector<glm::vec2>& box, const char* what) {
+				  const glm::vec2 middle = (box[0] + box[2]) * 0.5F;
+				  EXPECT_TRUE(std::abs(middle.x - center.x) < 1.5F && std::abs(middle.y - center.y) < 1.5F)
+					  << what << " outside, at (" << middle.x - center.x << ", " << middle.y - center.y << ")";
+				  EXPECT_FALSE(meetsAny(box, wallRings))
+					  << what << " in a wall, at (" << middle.x - center.x << ", " << middle.y - center.y << ")";
+				  EXPECT_TRUE(body.empty() || !construction::ringsMeet(box, body))
+					  << what << " on the sleeper, at (" << middle.x - center.x << ", " << middle.y - center.y << ")";
+			};
+			expectKept(groundBox(worldview::packagedFootprintCenter(metersFromSheetZero(placement->crateSetDownSpot(pointFromLanding(at))))), "crate");
+			placement->dropPiles(ecs::GoodsForTest::of("Wood", quantity), pointFromLanding(at), pointFromLanding(at));
+			std::vector<ecs::EntityID> piles;
+			for (auto [entity, location, stack] : seen.world.view<ecs::Location, ecs::ResourceStack>()) {
+				expectKept(woodRectangle(metersFromSheetZero(location.point), stack.quantity), "wood");
+				piles.push_back(entity);
+			}
+			EXPECT_EQ(piles.size(), 1U);
+			for (const ecs::EntityID pile : piles) {
+				seen.world.destroyEntity(pile);
+			}
+		}
 	};
 
 } // namespace
@@ -1265,13 +1358,29 @@ TEST_F(DropBySleeperTest, ByABedItLiesOffTheBedAndWhereOneStandsToUseIt) {
 		<< "wood at (" << wood.x << ", " << wood.y << ")";
 }
 
+// Whoever sets goods down knows of the pile at once, a new one or one they top up.
+TEST_F(DropBySleeperTest, WhoeverSetsGoodsDownKnowsOfThePile) {
+	const glm::vec2		at{10.0F, kCreekY + 8.0F};
+	const ecs::EntityID colonist = seen.world.createEntity();
+	ecs::setPosition(seen.world, colonist, pointFromLanding(at));
+	seen.world.addComponent<ecs::ColonyMember>(colonist);
+	auto&		   memory = seen.world.addComponent<ecs::Memory>(colonist);
+	const uint32_t wood = assets::AssetRegistry::Get().getDefNameId("Wood");
+	for (const char* pile : {"new", "topped up"}) {
+		droppedWood(at);
+		const std::vector<ecs::PlaceKey> known(memory.worldEntitiesOfDef(wood).begin(), memory.worldEntitiesOfDef(wood).end());
+		EXPECT_EQ(known.size(), 1U) << pile;
+		for (const ecs::PlaceKey& key : known) {
+			memory.forgetWorldEntity(ecs::placeKeyCentre(key), wood);
+		}
+	}
+}
+
 // A 3 m room with a sleeper by one wall: the pile is inside, its whole footprint off the walls, and tops up no pile across
 // one. With the floor full, the next lies on top of something inside.
 TEST_F(DropBySleeperTest, InASmallRoomItStaysInsideAndOffTheWalls) {
 	const glm::vec2 center{10.0F, kCreekY + 8.0F};
-	ASSERT_NO_FATAL_FAILURE(buildRoom(
-		{{center.x - 1.5F, center.y - 1.5F}, {center.x + 1.5F, center.y - 1.5F}, {center.x + 1.5F, center.y + 1.5F}, {center.x - 1.5F, center.y + 1.5F}}
-	));
+	ASSERT_NO_FATAL_FAILURE(squareRoom(center));
 	const auto inside = [&](glm::vec2 point) { return std::abs(point.x - center.x) < 1.5F && std::abs(point.y - center.y) < 1.5F; };
 	const glm::vec2 at{center.x - 0.9F, center.y};
 	const glm::vec2 outside{center.x - 1.8F, center.y};
@@ -1328,6 +1437,73 @@ TEST_F(DropBySleeperTest, UniqueItemsDroppedTogetherLieInAPileEach) {
 	std::ranges::sort(lying);
 	EXPECT_EQ(lying, items) << "made in id order";
 	EXPECT_TRUE(ecs::uniqueItemFaults(seen.world).empty());
+}
+
+// Wherever and however he lies in a 3 m room, the log beside him keeps its whole length off the walls, and off him.
+TEST_F(DropBySleeperTest, InASmallRoomTheDrawnPileIsOffTheWallsHoweverHeLies) {
+	const glm::vec2 center{10.0F, kCreekY + 8.0F};
+	ASSERT_NO_FATAL_FAILURE(squareRoom(center));
+	for (const glm::vec2 from : {glm::vec2{0.0F, 0.0F}, glm::vec2{0.5F, 0.0F}, glm::vec2{-0.9F, 0.1F}, glm::vec2{0.3F, -0.6F}, glm::vec2{-0.4F, 0.5F}}) {
+		for (const float degrees : {0.0F, 30.0F, 90.0F, 100.0F, 135.0F, 180.0F, 250.0F, 270.0F}) {
+			SCOPED_TRACE(testing::Message() << "hips (" << from.x << ", " << from.y << "), feet toward " << degrees);
+			const float heading = degrees * std::numbers::pi_v<float> / 180.0F;
+			sleeperAt(center + from, nullptr, {}, heading);
+			expectInTheRoom(center, center + from, 4, bodyRectangle(center + from, heading));
+			seen.world.destroyEntity(sleeper);
+		}
+	}
+}
+
+// Eight crates and a sleeper: a pile goes on top of a crate before it goes through a wall.
+TEST_F(DropBySleeperTest, InARoomFullOfCratesTheDrawnPileIsOffTheWalls) {
+	const glm::vec2 center{10.0F, kCreekY + 8.0F};
+	ASSERT_NO_FATAL_FAILURE(squareRoom(center));
+	for (const float x : {-0.94F, 0.0F, 0.94F}) {
+		for (const float y : {-0.95F, -0.4F, 0.3F}) {
+			if (x > -0.9F || y > -0.9F) {
+				crateAt(center + glm::vec2{x, y});
+			}
+		}
+	}
+	for (const glm::vec2 from : {glm::vec2{0.1F, 0.9F}, glm::vec2{-0.8F, 1.0F}, glm::vec2{0.0F, 0.0F}}) {
+		SCOPED_TRACE(testing::Message() << "hips (" << from.x << ", " << from.y << ")");
+		sleeperAt(center + from);
+		// Lying among the crates, he leaves the strip by the south wall free but for his feet.
+		expectInTheRoom(center, center + from, 4, from.y == 0.0F ? bodyRectangle(center + from, std::numbers::pi_v<float> * 0.5F) : std::vector<glm::vec2>{});
+		expectInTheRoom(center, center + from, 40, {});
+		seen.world.destroyEntity(sleeper);
+	}
+}
+
+namespace {
+
+	// The creek 3.6 m wide: too deep to wade, so its banks are not joined.
+	class DropByDeepWaterTest : public DropBySleeperTest {
+	  protected:
+		static constexpr float		  kDeepHalfWidth = 1.8F;
+		ecs::NavigationSystem& meshWorld() override {
+			static const std::unique_ptr<world::ChunkManager> chunks = world_sim::testing::streamChunks(kDeepHalfWidth, 1);
+			return world_sim::testing::meshWorldOver(seen.world, emptyPlacement, chunks.get());
+		}
+	};
+
+} // namespace
+
+// A strip of bank with walls on three sides and deep water on the fourth, all but covered by a sleeper: a crate set down
+// there lies over him, not on the clear bank he cannot reach. The walls stop at the water, since the ground under a wall
+// is ground.
+TEST_F(DropByDeepWaterTest, ACrateLiesOverASleeperBeforeItCrossesDeepWater) {
+	ASSERT_NO_FATAL_FAILURE(
+		buildRoom({{8.5F, 17.2F}, {11.5F, 17.2F}, {11.5F, 18.5F}, {12.5F, 18.5F}, {12.5F, 16.0F}, {7.5F, 16.0F}, {7.5F, 18.5F}, {8.5F, 18.5F}})
+	);
+	const glm::vec2 hips{10.0F, 17.85F};
+	const glm::vec2 across{10.0F, 22.5F};
+	ASSERT_TRUE(navigation->isValidPosition(pointFromLanding(across)));
+	ASSERT_FALSE(navigation->connected(pointFromLanding(hips), pointFromLanding(across))) << "deep water between them";
+	sleeperAt(hips, nullptr, {}, 0.0F);
+	const glm::vec2 spot = worldview::packagedFootprintCenter(metersFromSheetZero(placement->crateSetDownSpot(pointFromLanding(hips))));
+	EXPECT_LT(spot.y, kCreekY) << "crate at (" << spot.x << ", " << spot.y << ")";
+	EXPECT_FALSE(meetsAny(groundBox(spot), construction::wallOutlines(walls, construction::test::landingFrame())));
 }
 
 // A room 4 m long and 2.2 m deep, its crate set down by its east wall with crates already down at the two inside spots

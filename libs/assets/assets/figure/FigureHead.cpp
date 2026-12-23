@@ -21,9 +21,8 @@ namespace assets {
 		constexpr float kRidgeStep = 15.0F;
 		// How much of the way to the face's eyeLevelFringe a higher edge comes down at eye level, so styles still differ.
 		constexpr float kFringeDrop = 0.75F;
-		// An ear's reach at eye level, where it stands out from the side of the head and is not seen over it.
-		constexpr float kEarReach = 0.97F;
-		constexpr float kEyeLevelEarReach = 1.09F;
+		// How far out an ear's middle is, in head radii: within the head, only its rim shows past the head's own.
+		constexpr float kEarReach = 1.09F;
 		// A beard is painted in this many columns round the jaw, each this many quads from its upper edge to its lower.
 		constexpr int kBeardColumns = 20;
 		constexpr int kBeardRows = 4;
@@ -516,7 +515,7 @@ namespace assets {
 					continue;
 				}
 				head.lumps.push_back({
-					.direction = grows * std::lerp(kEyeLevelEarReach, kEarReach, args.steepCheats),
+					.direction = grows * kEarReach,
 					.radii = glm::vec3{0.016F, 0.026F, 0.036F} * headScale,
 					.color = skin,
 					.showFrom = 0.3F,

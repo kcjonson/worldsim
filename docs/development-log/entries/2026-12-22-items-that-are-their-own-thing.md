@@ -24,7 +24,7 @@ Each is a row of its own in the selection panel and the personnel file, named wi
 
 - `docs/technical/physical-stack-inventory.md` ("Items that are their own thing")
 - `docs/public/data/asset-definitions.md` (`stackSize`)
-- `docs/testing/scenarios/44-items-that-are-their-own-thing.md`
+- `docs/testing/scenarios/46-items-that-are-their-own-thing.md`
 
 ## Next Steps
 

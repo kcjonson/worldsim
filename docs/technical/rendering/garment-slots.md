@@ -353,7 +353,7 @@ Every message names the def and the file, and inside a drawing the element and i
 | a side of `legs` has cloth at its top where that side of `body` stops short of 260 | warning |
 | a side of `legs` starts below its top | warning |
 
-The limits (`LodSvgLimits`): a drawing stays within 10 units of its template, flattens to at most 4,000 points, and has no stroke wider than 40 units.
+The limits (`SvgLimits`, and those every SVG has: `asset-definitions.md`): a drawing stays within 10 units of its template, flattens to at most 4,000 points, and has no stroke wider than 40 units.
 
 ## 11. What can't be settled on paper
 

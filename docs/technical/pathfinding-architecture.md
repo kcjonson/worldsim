@@ -170,7 +170,8 @@ mesh's components read every wall open), buildable now (off water and fords), it
 unbuilt sites, walls planned or built, and every placed
 item's body, clearance, flat footprint, and use areas. A reachable spot further out is taken over
 an unreachable near one; with no buildable ground in reach it takes reachable clear ground, then on
-top of what lies there, then any clear ground on his side of the walls. The dev spawn snaps a point to the nearest clear ground with
+top of what lies there, a sleeper last, then over a wall's edge, and only with no reachable ground at
+all any clear ground on his side of the walls. The dev spawn snaps a point to the nearest clear ground with
 `nearestPathablePoint`. No occupancy is modeled beyond what each search keeps off: the mesh holds
 obstacles as not-walkable.
 

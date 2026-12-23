@@ -3,8 +3,9 @@
 // StorageConfigDialog - a storage container's rules, a modal sitka::Dialog in three columns: the items it
 // can hold, grouped by category (expand and collapse, with counts), a form for a new rule (priority, min
 // and max, and the add buttons), and the selected item's rules, each with a delete. A change takes
-// effect at once; there is no Apply. The game runs on while it is open, and update() feeds it from the
-// world every frame.
+// effect at once; there is no Apply. It is as wide as its columns and as tall as the taller of the item
+// list with every category open and the form, measured when it opens and held until it closes. The game
+// runs on while it is open, and update() feeds it from the world every frame.
 
 #include "StorageConfigDialogModel.h"
 
@@ -43,7 +44,7 @@ namespace world_sim {
 		StorageConfigDialog& operator=(StorageConfigDialog&&) = delete;
 		~StorageConfigDialog() = default;
 
-		// Opens it from `opener` on a container; already open, it moves to that container.
+		// Opens it from `opener` on a container; already open, it moves to that container at the size it has.
 		void open(sitka::Component& opener, ecs::EntityID containerId, const std::string& containerDefName, int player = 0);
 		void close();
 
@@ -56,8 +57,9 @@ namespace world_sim {
 	  private:
 		void build(sitka::Dialog& shown);
 		void showItems();
-		void showForm();
+		void showForm(const AvailableItem* item);
 		void showRules();
+		void sizeToContent();
 		void closed();
 
 		void toggleCategory(int categoryIndex);
@@ -75,12 +77,15 @@ namespace world_sim {
 		ecs::World*				 world = nullptr; // from update, for the controls' handlers
 		std::vector<int>		 expandedCategories;
 		bool					 fresh = false; // opened or moved, so everything shows after the next refresh
+		bool					 sized = false; // this opening's size is worked out
 		// A control changed the rules or the selection; the item counts and rules show after the next
 		// refresh, which reads them from the world.
 		bool stale = false;
 
 		sitka::Ref<sitka::Dialog>	   dialog;
 		sitka::Ref<sitka::Component> itemList;
+		sitka::Ref<sitka::Component> formColumn;
+		sitka::Ref<sitka::Component> rulesColumn;
 		sitka::Ref<sitka::Text>	   noSelection;
 		sitka::Ref<sitka::Component> form;
 		sitka::Ref<sitka::Text>	   itemName;

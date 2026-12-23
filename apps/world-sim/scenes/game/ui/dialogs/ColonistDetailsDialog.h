@@ -37,6 +37,7 @@ namespace world_sim {
 			const assets::TraitRegistry& traits;
 			// The player closed it: its close button, cancel or the footer's Close. Not called by close().
 			std::function<void()> onClose;
+			std::function<void(ecs::EntityID)> onWorkPriorities; // the footer's, for the colonist shown
 		};
 
 		explicit ColonistDetailsDialog(const Args& args);
@@ -48,8 +49,9 @@ namespace world_sim {
 		ColonistDetailsDialog& operator=(ColonistDetailsDialog&&) = delete;
 		~ColonistDetailsDialog() = default;
 
-		// Opens it from `opener` on a colonist's Bio tab; already open, it moves to that colonist at the size it has.
-		void open(sitka::Component& opener, ecs::EntityID colonistId, int player = 0);
+		// Opens it from `opener` on a colonist's Bio tab; already open, it moves to that colonist at the size it has. Over
+		// a modal dialog (`overDialog`) it is one itself, so the keys are its own and go back to the other as it closes.
+		void open(sitka::Component& opener, ecs::EntityID colonistId, bool overDialog = false, int player = 0);
 		void close();
 
 		[[nodiscard]] bool			isOpen() const { return dialog.get() != nullptr; }
@@ -68,6 +70,7 @@ namespace world_sim {
 		void closed();
 
 		std::function<void()> onClose;
+		std::function<void(ecs::EntityID)> onWorkPriorities;
 		ecs::EntityID		  colonistId{0};
 		std::string			  currentTab;
 		std::string			  avatarSeed;

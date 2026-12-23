@@ -1,10 +1,11 @@
 #pragma once
 
-// A figure def staged for looking at outside the game: the asset manager's figure preview (skeleton-figures.md,
-// section 8, stage 8). What there is to pick is read from the def, so a clip, posture, outfit, or hair style a mod adds
-// is there to pick with nothing changed here. A set of picks becomes the key the game would build that figure's mesh
-// for (FigureKey.h), with the item its clip needs: a seated clip's seat, a pinned clip's surface, a holding clip's
-// crate, each the first such thing the loaded data holds, placed about him as the game places it.
+// A figure def, or a garment def on the figure it fits, staged for looking at outside the game: the asset manager's
+// figure preview (skeleton-figures.md, section 8, stage 8). What there is to pick is read from the def, so a clip,
+// posture, outfit, or hair style a mod adds is there to pick with nothing changed here. A set of picks becomes the key
+// the game would build that figure's mesh for (FigureKey.h), with the item its clip needs: a seated clip's seat, a
+// pinned clip's surface, a holding clip's crate, each the first such thing the loaded data holds, placed about him as
+// the game places it.
 
 #include "world/rendering/FigureKey.h"
 
@@ -28,6 +29,10 @@
 #include <vector>
 
 namespace worldview {
+
+	/// The def of the figure `defName` is shown on: itself for a figure def, and the one it fits for a garment def. Null
+	/// for any other, and for a garment whose figure is not loaded.
+	[[nodiscard]] const assets::AssetDefinition* shownFigure(const std::string& defName);
 
 	/// One entry of a picker: what a pick of it holds, and what it is called.
 	struct FigureOption {
@@ -73,6 +78,10 @@ namespace worldview {
 
 	/// The body at the most of every range the def rolls from, which no person of it outgrows.
 	[[nodiscard]] ecs::Body largestBody(const assets::FigureDef& figure);
+
+	/// How the figure `defName` is shown on looks at `picks`, settled for it: the picked body, in the picked outfit for a
+	/// figure def, and in the garment and what it is shown over for a garment def.
+	[[nodiscard]] assets::FigureLook shownLook(const std::string& defName, const FigurePicks& picks);
 
 	/// What a clip needs by the figure.
 	struct StageItem {

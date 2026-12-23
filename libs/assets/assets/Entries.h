@@ -59,7 +59,7 @@ namespace assets {
 		std::string_view tuning;
 	};
 
-	inline constexpr std::array<FactDeclaration, 33> kFacts = {{
+	inline constexpr std::array<FactDeclaration, 34> kFacts = {{
 		{.name = "distance", .takesArgument = false, .tuning = {}},
 		{.name = "held", .takesArgument = false, .tuning = {}},
 		{.name = "on_shore", .takesArgument = false, .tuning = "within"},
@@ -93,6 +93,7 @@ namespace assets {
 		{.name = "latest_target", .takesArgument = false, .tuning = {}},
 		{.name = "gave_up_on", .takesArgument = false, .tuning = {}},
 		{.name = "marked", .takesArgument = false, .tuning = {}},
+		{.name = "trip_seconds", .takesArgument = false, .tuning = {}},
 	}};
 
 	/// The providers the sim implements that set a need's level each tick (`<setBy provider>`).
@@ -524,14 +525,6 @@ namespace assets {
 
 	// --- Colony work and orders ------------------------------------------------------------------------
 
-	struct CategoryEntry {
-		std::string id;
-		std::string file;
-		std::string label;
-		int			order = 0;
-		bool		canDisable = true;
-	};
-
 	enum class WorkGoal : uint8_t { Haul, Harvest, Craft, Build, Deconstruct, PlacePackaged, Marked, Care, Root };
 
 	/// The kind of root goal a work option serves, which a `<text root>` row names: a build site, a crafting station, or
@@ -543,17 +536,15 @@ namespace assets {
 	/// item the goal wants. Any other `{...}` in a work or idle text is a load error.
 	inline constexpr std::array<std::string_view, 3> kWorkTextPlaceholders = {"{}", "{source}", "{item}"};
 
-	/// A `<text root>` row: the option's text for goals whose root is of its kind, and the category its work falls under
-	/// there (work-priorities.md, Rows: the row comes from what the work serves). Each one left out reads as the entry's.
+	/// A `<text root>` row: the option's text for goals whose root is of its kind. Each one left out reads as the entry's.
 	struct WorkRootText {
-		WorkRoot									 root = WorkRoot::Build;
-		std::string									 label;
-		std::string									 noRoom;
-		std::optional<EntryReference<CategoryEntry>> category;
+		WorkRoot	root = WorkRoot::Build;
+		std::string label;
+		std::string noRoom;
 	};
 
-	/// A kind of mark the player puts on a thing (assets/config/orders/marks.xml): the capability it takes, how its badge
-	/// looks, and the row of the work-priorities table its work falls under. A harvestable names its kind (`order`); the
+	/// A kind of mark the player puts on a thing (assets/config/orders/marks.xml): the capability it takes and how its
+	/// badge looks. A harvestable names its kind (`order`), which is also the kind of cut the work table's rows match; the
 	/// work entry that does it (`mark`) holds its text and its chain.
 	struct MarkEntry {
 		std::string	   id;
@@ -562,24 +553,61 @@ namespace assets {
 		std::string	   icon;
 		std::string	   colour;
 		CapabilityType on = CapabilityType::Harvestable;
-		std::string	   row;
+	};
+
+	/// A row of the player's work table (work-priorities.md). EntryLibrary::workRows holds them in display order, each
+	/// directly before the rows under it, so a row's branch is the range from its own index up to `branchEnd`. An index is
+	/// good for one load of the config.
+	struct WorkRow {
+		std::string			 id;
+		std::string			 file;
+		std::string			 label;
+		/// The row it is under; none for a top-level row.
+		EntryHandle<WorkRow> parent;
+		uint32_t			 depth = 0;
+		/// One past the last row of its branch: its own index plus one for a row with none under it.
+		uint32_t			 branchEnd = 0;
+	};
+
+	/// A `<match work>` as one work entry holds it: what a task must be to fall under `row`. A field left empty is not
+	/// asked. Declared narrowest first, which is the order that decides between two that fit (WorkRows.h).
+	struct WorkRowMatch {
+		EntryHandle<WorkRow>		row;
+		std::string					recipe;
+		std::optional<uint32_t>		station;
+		std::optional<uint32_t>		item;
+		std::string					skill;
+		std::optional<WorkRoot>		root;
+		std::optional<ItemCategory> itemCategory;
+		EntryHandle<MarkEntry>		cut;
+	};
+
+	/// A `<match chain need>`: the need options that fall under `row`.
+	struct NeedRowMatch {
+		EntryHandle<WorkRow>	row;
+		EntryHandle<ChainEntry> chain;
+		std::optional<NeedId>	need;
 	};
 
 	struct WorkEntry {
-		std::string					  id;
-		std::string					  file;
-		WorkGoal					  goal = WorkGoal::Haul;
-		std::optional<NeedId>		  need;
-		EntryReference<CategoryEntry> category;
+		std::string			  id;
+		std::string			  file;
+		WorkGoal			  goal = WorkGoal::Haul;
+		std::optional<NeedId> need;
+		/// The work table's row its tasks fall under when no `<match>` fits them.
+		EntryReference<WorkRow> category;
 		/// The entry's base rung, as its position in the arbitration ladder.
 		uint8_t									  rung = 0;
 		bool									  gathers = false;
 		std::optional<EntryReference<QueryEntry>> source;
 		bool									  sourceCarried = false;
 		EntryReference<ChainEntry>				  chain;
+		/// The chain a cut runs in place of `chain` for a colonist forbidden to carry its goods (`withoutHauling`): it sets
+		/// them down where he cut. Left out, he runs `chain`.
+		std::optional<EntryReference<ChainEntry>> chainWithoutHauling;
 		/// What the player reads the entry's option as, whatever its status but those below; `{}` names the thing the goal
 		/// works on, `{source}` the source its query picked, and `{item}` the item the goal wants. Left out, the option reads
-		/// as its category's label and its target.
+		/// as the label of its category's row and its target.
 		std::string label;
 		/// What the player reads it as while the creature carries the goal's packaged thing; left out, `label`.
 		std::string carrying;
@@ -613,6 +641,8 @@ namespace assets {
 		std::string skill;
 		/// The kind of mark a `marked` entry works; set exactly when its goal is `marked`.
 		std::optional<EntryReference<MarkEntry>> mark;
+		/// The rows its tasks fall under, narrowest match first; a task none fits falls under `category`.
+		std::vector<WorkRowMatch> rowMatches;
 	};
 
 	struct OrderTarget {
@@ -691,8 +721,10 @@ namespace assets {
 		std::vector<ChainEntry>	   chains;
 		std::vector<QueryEntry>	   queries;
 		std::vector<ActionEntry>   actions;
-		std::vector<CategoryEntry> categories;
 		std::vector<WorkEntry>	   work;
+		std::vector<WorkRow>	   workRows;
+		/// Narrowest match first.
+		std::vector<NeedRowMatch>  needRowMatches;
 		std::vector<OrderEntry>	   orders;
 		std::vector<MarkEntry>	   marks;
 		std::vector<CreatureEntry> creatures;
@@ -703,8 +735,8 @@ namespace assets {
 		[[nodiscard]] EntryHandle<ChainEntry>	 findChain(std::string_view id) const { return find<ChainEntry>(chainIds, id); }
 		[[nodiscard]] EntryHandle<QueryEntry>	 findQuery(std::string_view id) const { return find<QueryEntry>(queryIds, id); }
 		[[nodiscard]] EntryHandle<ActionEntry>	 findAction(std::string_view id) const { return find<ActionEntry>(actionIds, id); }
-		[[nodiscard]] EntryHandle<CategoryEntry> findCategory(std::string_view id) const { return find<CategoryEntry>(categoryIds, id); }
 		[[nodiscard]] EntryHandle<WorkEntry>	 findWork(std::string_view id) const { return find<WorkEntry>(workIds, id); }
+		[[nodiscard]] EntryHandle<WorkRow>		 findWorkRow(std::string_view id) const { return find<WorkRow>(workRowIds, id); }
 		[[nodiscard]] EntryHandle<OrderEntry>	 findOrder(std::string_view id) const { return find<OrderEntry>(orderIds, id); }
 		[[nodiscard]] EntryHandle<MarkEntry>	 findMark(std::string_view id) const { return find<MarkEntry>(markIds, id); }
 		[[nodiscard]] const CreatureEntry*		 findCreature(std::string_view name) const;
@@ -721,8 +753,8 @@ namespace assets {
 		IdIndex chainIds;
 		IdIndex queryIds;
 		IdIndex actionIds;
-		IdIndex categoryIds;
 		IdIndex workIds;
+		IdIndex workRowIds;
 		IdIndex orderIds;
 		IdIndex markIds;
 		IdIndex needIndex;
