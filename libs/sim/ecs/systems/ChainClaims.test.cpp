@@ -12,6 +12,7 @@
 #include "../ShippedConfig.test.h"
 #include "../StorageChanges.h"
 #include "../WorkPriorities.h"
+#include "../WorkRowStats.h"
 #include "../World.h"
 #include "../WorldSource.h"
 #include "../components/Action.h"
@@ -318,6 +319,27 @@ namespace ecs::test {
 			child.yieldDefNameId = type == GoalType::Harvest ? item : 0;
 			child.parentGoalId = root;
 			return GoalTaskRegistry::Get().createGoal(std::move(child));
+		}
+
+		// Built walls around [min, max] (millimetres) that `colonist` knows. Returns the west side's segments.
+		std::vector<construction::SegmentId> wallIn(construction::ConstructionWorld& walls, geometry::Vec2i64 min, geometry::Vec2i64 max, EntityID colonist) {
+			const std::array<geometry::Vec2i64, 4> corners{{{max.x, min.y}, max, {min.x, max.y}, min}};
+			std::vector<construction::SegmentId>	 west;
+			geometry::Vec2i64						 from = min;
+			for (const geometry::Vec2i64 to : corners) {
+				const auto commit =
+					walls.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", "Standard", construction::kInvalidFoundation, walls.version());
+				EXPECT_TRUE(commit.ok());
+				for (const auto id : commit.createdSegments) {
+					walls.setSegmentState(id, construction::FoundationState::Built);
+					world->getComponent<Memory>(colonist)->rememberSegment(static_cast<std::uint64_t>(id));
+					if (to == min) {
+						west.push_back(id);
+					}
+				}
+				from = to;
+			}
+			return west;
 		}
 
 		/// One AI update, forcing `colonist` to decide now, after the placement goals are kept up as each frame keeps them.
@@ -6929,27 +6951,6 @@ namespace ecs::test {
 			assets::ConstructionRegistry::Get().clear();
 		}
 
-		// Built walls around [min, max] (millimetres) that `colonist` knows. Returns the west side's segments.
-		std::vector<construction::SegmentId> wallIn(geometry::Vec2i64 min, geometry::Vec2i64 max, EntityID colonist) {
-			const std::array<geometry::Vec2i64, 4> corners{{{max.x, min.y}, max, {min.x, max.y}, min}};
-			std::vector<construction::SegmentId>	 west;
-			geometry::Vec2i64						 from = min;
-			for (const geometry::Vec2i64 to : corners) {
-				const auto commit =
-					construction.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", "Standard", construction::kInvalidFoundation, construction.version());
-				EXPECT_TRUE(commit.ok());
-				for (const auto id : commit.createdSegments) {
-					construction.setSegmentState(id, construction::FoundationState::Built);
-					world->getComponent<Memory>(colonist)->rememberSegment(static_cast<std::uint64_t>(id));
-					if (to == min) {
-						west.push_back(id);
-					}
-				}
-				from = to;
-			}
-			return west;
-		}
-
 		size_t carried(EntityID colonist, const char* item) {
 			return ecs::availableQuantity(*world->getComponent<Inventory>(colonist), item);
 		}
@@ -7028,7 +7029,7 @@ namespace ecs::test {
 		const EntityID hauler = haulerWalking(station, stoneId, 3);
 		ASSERT_FALSE(HasFailure());
 
-		const auto west = wallIn({6000, -2000}, {10000, 2000}, hauler);
+		const auto west = wallIn(construction, {6000, -2000}, {10000, 2000}, hauler);
 		ASSERT_FALSE(west.empty());
 		runUntilHeLetsTheDeliveryGo(hauler, station, stoneId);
 		ASSERT_FALSE(HasFailure());
@@ -7063,7 +7064,7 @@ namespace ecs::test {
 		const EntityID hauler = haulerWalking(station, stoneId, 3);
 		ASSERT_FALSE(HasFailure());
 
-		const auto west = wallIn({6000, -2000}, {10000, 2000}, hauler);
+		const auto west = wallIn(construction, {6000, -2000}, {10000, 2000}, hauler);
 		runUntilHeLetsTheDeliveryGo(hauler, station, stoneId);
 		ASSERT_FALSE(HasFailure());
 		ASSERT_EQ(ai->claimIndex().inFlight(root, stoneId, {}), 0U);
@@ -7110,7 +7111,7 @@ namespace ecs::test {
 		const EntityID	hauler = haulerWalking(site.blueprint, woodId, 4);
 		ASSERT_FALSE(HasFailure());
 
-		wallIn({6000, -2000}, {10000, 2000}, hauler);
+		wallIn(construction, {6000, -2000}, {10000, 2000}, hauler);
 		runUntilHeLetsTheDeliveryGo(hauler, site.blueprint, woodId);
 		ASSERT_FALSE(HasFailure());
 
@@ -7366,7 +7367,7 @@ namespace ecs::test {
 		const uint32_t	berryId = assets::AssetRegistry::Get().getDefNameId("Berry");
 		const EntityID	colonist = createColonist({1.0F, 1.0F});
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
-		wallIn({-2000, -2000}, {2000, 2000}, colonist);
+		wallIn(construction, {-2000, -2000}, {2000, 2000}, colonist);
 		// 1 cm from both faces: where the walls hold him, 0.4 m out from each, is 0.41 m from it, past his reach.
 		const glm::vec2 inTheCorner{2.0F - 0.10F - 0.01F, 2.0F - 0.10F - 0.01F};
 		EntityID		cornerPile = kInvalidEntity;
@@ -7441,7 +7442,7 @@ namespace ecs::test {
 				}
 			}
 		} else if (wood.walledIn) {
-			wallIn({10000, -4000}, {18000, 4000}, hauler);
+			wallIn(construction, {10000, -4000}, {18000, 4000}, hauler);
 			for (const auto& wall : construction.segments()) {
 				world->getComponent<Memory>(unaware)->rememberSegment(static_cast<std::uint64_t>(wall.id));
 			}
@@ -8909,12 +8910,6 @@ namespace ecs::test {
 			return shelf;
 		}
 
-		void fallAsleep(EntityID colonist) {
-			const auto sleep = ecs::testing::shippedEntries().findAction("human/sleep");
-			world->getComponent<Action>(colonist)->values = &ecs::testing::shippedActions().of(sleep);
-			ASSERT_TRUE(world->getComponent<Action>(colonist)->asleep());
-		}
-
 		/// Where he is walking, from the landing.
 		glm::vec2 heading(EntityID colonist) { return world::offset(kLanding, getTask(colonist)->chain.stepTarget.position); }
 
@@ -8922,6 +8917,12 @@ namespace ecs::test {
 		glm::vec2 tree(EntityID colonist) { return world::offset(kLanding, getTask(colonist)->chain.source.position); }
 
 		[[nodiscard]] bool fetching(EntityID colonist) { return running(colonist, "get_tool"); }
+
+		/// Why nobody fells.
+		WorkStall whyNotFelled() {
+			const OpenWorkCount open = countOpenWork(*world, ecs::testing::shippedEntries());
+			return WorkStalls(*world, ecs::testing::shippedEntries(), open).of(rowNamed("fell_trees")).stall;
+		}
 
 		/// The axes in his hands, on his belt, and in his pack.
 		uint32_t axesOn(EntityID colonist) {
@@ -9120,14 +9121,18 @@ namespace ecs::test {
 	}
 
 	// An axe goes in a hand, on the belt, or in the pack, whatever he carries weighs; with all three full he is offered no
-	// tree. Nor is he where the axe is past the distance anyone works at.
+	// tree. Nor is he where the axe, or the walk by way of it to the tree, is past the distance anyone works at.
 	TEST_F(FetchToolTest, HeGoesOnlyForAnAxeHeCouldTake) {
 		wantWood(20);
 		const EntityID feller = createFeller({0.0F, 0.0F}, {{10.0F, 0.0F}});
 		registerItem("Brick", 1, 30.0F, 1, false, assets::ItemCategory::Tool);
 		auto& inventory = *world->getComponent<Inventory>(feller);
-		looseAxe({kWorkDistanceLimitMeters + 10.0F, 0.0F}, {feller});
+		looseAxe({kWorkDistanceLimitMeters + 500.0F, 0.0F}, {feller});
 		EXPECT_FALSE(runStill([&] { return running(feller, "cut_and_carry_in"); }));
+		EXPECT_EQ(whyNotFelled(), WorkStall::Unreachable);
+		looseAxe({-(kWorkDistanceLimitMeters - 100.0F), 0.0F}, {feller});
+		EXPECT_FALSE(runStill([&] { return running(feller, "cut_and_carry_in"); })) << "the tree is the other way";
+		EXPECT_EQ(whyNotFelled(), WorkStall::Unreachable);
 		looseAxe({5.0F, 0.0F}, {feller});
 		inventory.leftHand = ItemStack{"Brick", 1};
 		inventory.rightHand = ItemStack{"Brick", 1};
@@ -9138,8 +9143,56 @@ namespace ecs::test {
 		}
 		ASSERT_FALSE(roomForTool(inventory, assets::AssetRegistry::Get(), axeId));
 		EXPECT_FALSE(runStill([&] { return running(feller, "cut_and_carry_in"); }));
+		EXPECT_EQ(whyNotFelled(), WorkStall::NoRoom);
 		inventory.leftHand.reset();
 		EXPECT_TRUE(runStill([&] { return fetching(feller); }));
+	}
+
+	class FetchToolOnRealGroundTest : public FetchToolTest {
+	  protected:
+		EmptyPlacement				   emptyPlacement;
+		construction::ConstructionWorld construction;
+
+		void SetUp() override {
+			assets::ConstructionRegistry::Get().clear();
+			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+			construction = {};
+			FetchToolTest::SetUp();
+		}
+
+		void TearDown() override {
+			FetchToolTest::TearDown();
+			assets::ConstructionRegistry::Get().clear();
+		}
+	};
+
+	// The one axe behind walls, loose or in storage: nobody can get to it, and that is what the row says.
+	TEST_F(FetchToolOnRealGroundTest, AnAxeWalledOffLeavesNobodyAWayToTheCut) {
+		for (const bool stored : {false, true}) {
+			SCOPED_TRACE(stored ? "in storage" : "loose");
+			startOver();
+			NavigationSystem& nav = world->registerSystem<NavigationSystem>();
+			nav.setChunkManager(ecs::testing::openLandChunks());
+			nav.setPlacementData(&emptyPlacement.executor);
+			nav.setConstructionWorld(&construction);
+			ai->setNavigationSystem(&nav);
+			wantWood(20);
+			const EntityID feller = createFeller({-7.0F, 0.0F}, {{-12.0F, 0.0F}});
+			set(feller, "stock_tools", kWorkForbidden);
+			if (stored) {
+				axeShelf({8.0F, 0.0F}, 1, 0, feller);
+			} else {
+				looseAxe({8.0F, 0.0F}, {feller});
+			}
+			wallIn(construction, {6000, -2000}, {10000, 2000}, feller);
+			nav.finishPendingBuilds();
+			for (int frame = 0; frame < 600; ++frame) {
+				update(0.1F);
+			}
+			EXPECT_FALSE(running(feller, "cut_and_carry_in"));
+			EXPECT_EQ(axesOn(feller), 0U);
+			EXPECT_EQ(whyNotFelled(), WorkStall::Unreachable);
+		}
 	}
 
 	// He takes the one axe, cuts with it, and brings the wood in, all in the task he set out in, and keeps the axe.
