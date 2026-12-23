@@ -3,9 +3,9 @@
 // Options screen: a title, then the interface size, the landing settings, and the drawing settings, each
 // under its kicker, one switch (or choice) each, the drawing settings led by three one-shot presets that set
 // the helper switches and the foundation tool together. Every change applies at once and is saved to the settings
-// file as it changes: the interface size is the App's ui.scale, the rest world_sim::UserSettings. Opened over the
-// main menu or the paused game, ESC or Back pops it; reached by name (--scene, the dev server's control),
-// with nothing under it, they go to the main menu.
+// file as it changes: the interface size is the App's ui.scale, the rest world_sim::UserSettings. A save that fails
+// shows a line over Back until one works. Opened over the main menu or the paused game, ESC or Back pops it;
+// reached by name (--scene, the dev server's control), with nothing under it, they go to the main menu.
 
 #include "SettingsScene.h"
 
@@ -111,7 +111,13 @@ namespace {
 			}
 		}
 
-		void saveSettings() { world_sim::UserSettings::Get().save(owner->settings()); }
+		void saveSettings() { showWhetherSaved(world_sim::UserSettings::Get().save(owner->settings())); }
+
+		void showWhetherSaved(bool saved) {
+			if (sitka::Text* line = saveError.get()) {
+				line->setVisible(!saved);
+			}
+		}
 
 		void applyPreset(world_sim::DrawingPreset preset, const char* label) {
 			world_sim::DrawingSettings& drawing = world_sim::UserSettings::Get().drawing;
@@ -336,6 +342,13 @@ namespace {
 				drawing.showKeyGuide
 			);
 
+			saveError = column.addChild<sitka::Text>({
+				.id = "settings_save_error",
+				.visible = false,
+				.layout = {.flexShrink = 0.0F},
+				.style = world_sim::text(theme, {.size = tokens::fontSize::fsMd, .color = tokens::color::statusCrit}),
+				.text = "Your settings couldn't be saved.",
+			});
 			column.addChild<sitka::Button>({
 				.id = "settings_back",
 				.layout = {.flexShrink = 0.0F},
@@ -359,15 +372,18 @@ namespace {
 			if (sitka::Button* reset = sizeReset.get()) {
 				reset->setEnabled(owner->uiScale() != theme::kDefaultInterfaceSize);
 			}
-			if (!owner->settings().save()) {
+			const bool saved = owner->settings().save();
+			if (!saved) {
 				LOG_ERROR(Game, "SettingsScene: the settings file couldn't be saved");
 			}
+			showWhetherSaved(saved);
 		}
 
 		bool											   overAnotherScene;
 		app::App*										   owner = nullptr;
 		sitka::Ref<sitka::SegmentedControl>					   sizeChoice;
 		sitka::Ref<sitka::Button>								   sizeReset;
+		sitka::Ref<sitka::Text>								   saveError;
 		std::vector<std::pair<bool*, sitka::Ref<sitka::Toggle>>> drawingToggles;
 	};
 

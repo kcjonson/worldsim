@@ -65,8 +65,9 @@ namespace world_sim {
 			return instance;
 		}
 
-		/// Starts from snapping.xml's DrawingSettingsDefaults as the registry holds them when this
-		/// singleton is first touched.
+		/// load() starts these from the construction registry's DrawingSettingsDefaults. At launch those are the
+		/// struct's own values, since snapping.xml isn't read until a game loads; the load after that starts from
+		/// the file's.
 		DrawingSettings drawing;
 		/// Off until the player turns a switch on; no config file sets these defaults.
 		LandingSettings landing;
@@ -76,8 +77,8 @@ namespace world_sim {
 		void load(const app::Settings& file);
 		/// Writes every value into the file's in-memory settings; the caller saves the file.
 		void store(app::Settings& file) const;
-		/// store(), then the file saved to disk, logging an error when it can't be.
-		void save(app::Settings& file) const;
+		/// store(), then the file saved to disk; false, logged, when it can't be.
+		bool save(app::Settings& file) const;
 
 		/// The engine-facing part of `drawing`.
 		[[nodiscard]] construction::DrawingAids drawingAids() const {
