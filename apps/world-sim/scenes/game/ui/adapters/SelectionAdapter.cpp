@@ -17,6 +17,7 @@
 #include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/InventoryMass.h>
+#include <ecs/Ownership.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
@@ -309,8 +310,7 @@ namespace world_sim {
 			if (std::string material = materialLabel(world, registry, stack->uniqueItem); !material.empty()) {
 				content.slots.push_back(TextSlot{"Made of", std::move(material)});
 			}
-			const bool isOwnable = def != nullptr && (def->garment != nullptr || !def->toolType.empty());
-			if (stack->uniqueItem != ecs::kInvalidEntity && isOwnable && onOwnerChosen) {
+			if (stack->uniqueItem != ecs::kInvalidEntity && ecs::canHaveOwner(def) && onOwnerChosen) {
 				content.slots.push_back(ownerChoice(world, stack->uniqueItem, onOwnerChosen));
 			}
 		}

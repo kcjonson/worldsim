@@ -82,7 +82,7 @@ namespace world_sim {
 	// A coat says what it is made of and whose it is, in the pack, on the belt, and lying on the ground; a shared one names nobody.
 	TEST_F(SelectionAdapterTest, AUniqueItemNamesItsMaterialAndOwner) {
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-		for (const char* name : {"Coat", "Leather", "Carcass"}) {
+		for (const char* name : {"Coat", "Leather", "Carcass", "Axe"}) {
 			assets::AssetDefinition definition;
 			definition.defName = name;
 			definition.label = name;
@@ -90,6 +90,9 @@ namespace world_sim {
 			definition.itemProperties->stackSize = 1;
 			if (definition.defName == "Coat") {
 				definition.garment = std::make_shared<assets::GarmentDef>();
+			}
+			if (definition.defName == "Axe") {
+				definition.toolType = "Axe";
 			}
 			registry.registerTestDefinition(std::move(definition));
 		}
@@ -149,6 +152,12 @@ namespace world_sim {
 		owner->onChoose(owner->options[0].value);
 		EXPECT_EQ(ecs::ownerOf(world, pile), ecs::kInvalidEntity);
 		EXPECT_EQ(choiceOf(pile, "Coat")->value, choiceOf(pile, "Coat")->options[0].value);
+
+		const ecs::EntityID axe = world.createEntity();
+		ecs::layOnPile(world.addComponent<ecs::ResourceStack>(axe), ecs::makeGoods(world, "Axe", 1));
+		ASSERT_TRUE(choiceOf(axe, "Axe").has_value());
+		choiceOf(axe, "Axe")->onChoose(std::to_string(static_cast<uint64_t>(bo)));
+		EXPECT_EQ(ecs::ownerOf(world, axe), bo);
 
 		const ecs::EntityID carcass = world.createEntity();
 		ecs::layOnPile(world.addComponent<ecs::ResourceStack>(carcass), ecs::makeGoods(world, "Carcass", 1));

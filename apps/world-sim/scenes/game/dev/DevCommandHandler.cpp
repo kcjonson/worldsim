@@ -46,6 +46,7 @@
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/InventoryMass.h>
+#include <ecs/Ownership.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/StorageChanges.h>
 #include <ecs/UniqueItems.h>
@@ -615,12 +616,11 @@ namespace world_sim {
 	DevRefusal DevCommandHandler::devOwner(const DevCall& cmd) {
 		const ecs::EntityID entity = parseEntity(param(cmd, "thing"));
 		const ecs::EntityID thing = ecs::ownedThing(*m_ctx.world, entity);
+		const auto*			item = m_ctx.world->getComponent<ecs::UniqueItem>(thing);
 		const auto*			appearance = m_ctx.world->getComponent<ecs::Appearance>(thing);
-		const auto* def = appearance != nullptr ? assets::AssetRegistry::Get().getDefinition(appearance->defName) : nullptr;
-		if (!m_ctx.world->isAlive(thing) ||
-			(!m_ctx.world->hasComponent<ecs::UniqueItem>(thing) && !m_ctx.world->hasComponent<ecs::StorageConfiguration>(thing) &&
-			 (def == nullptr || !def->capabilities.sleepable.has_value()))) {
-			return refuse("owner: #" + param(cmd, "thing") + " is no unique item, bed, or storage container");
+		const std::string	defName = item != nullptr ? item->defName : appearance != nullptr ? appearance->defName : std::string{};
+		if (!m_ctx.world->isAlive(thing) || !ecs::canHaveOwner(assets::AssetRegistry::Get().getDefinition(defName))) {
+			return refuse("owner: #" + param(cmd, "thing") + " is no tool, garment, bed, or storage container");
 		}
 		const ecs::EntityID colonist = hasParam(cmd, "colonist") ? parseEntity(param(cmd, "colonist")) : ecs::kInvalidEntity;
 		if (hasParam(cmd, "colonist") && !m_ctx.world->hasComponent<ecs::Colonist>(colonist)) {

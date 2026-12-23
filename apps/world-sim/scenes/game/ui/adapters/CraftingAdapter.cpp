@@ -51,7 +51,9 @@ ObtainableMaterials collectObtainableMaterials(ecs::World& world, ecs::EntityID 
 	}
 	if (const auto* store = world.getComponent<ecs::Inventory>(station); store != nullptr) {
 		for (const auto& stack : store->items) {
-			materials.staged[registry.getDefNameId(stack.defName)] += stack.quantity;
+			if (ecs::mayTake(world, ecs::kInvalidEntity, stack.uniqueItem)) {
+				materials.staged[registry.getDefNameId(stack.defName)] += stack.quantity;
+			}
 		}
 	}
 	std::erase_if(materials.missingTool, [&](const auto& entry) { return materials.obtainable.contains(entry.first); });

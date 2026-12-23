@@ -2,6 +2,8 @@
 
 #include "StorageConfigDialogModel.h"
 
+#include "scenes/game/ui/adapters/ResourcesAdapter.h"
+
 #include <ecs/EntityPosition.h>
 #include <assets/AssetRegistry.h>
 #include <assets/RecipeRegistry.h>
@@ -15,14 +17,18 @@
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Packaged.h>
+#include <ecs/components/ResourceStack.h>
 #include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/AIDecisionSystem.h>
+#include <ecs/systems/ActionSystem.h>
+#include <ecs/systems/ColonyStock.h>
 
 #include <ecs/ItemCounts.test.h>
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <utility>
 #include <vector>
@@ -335,6 +341,105 @@ namespace world_sim {
 			ecs::setOwner(world, stored.items.back().uniqueItem, ana);
 			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Inventory) << "the open dialog shows it";
 			EXPECT_EQ(model.selectedItemData()->currentCount, 1U);
+		}
+
+		// Ana's axe is known of and is no source: the rule says whose it is, and nobody is told no colonist has seen one.
+		TEST_F(StorageConfigDialogModelTest, AMinimumOnlySomebodysToolCouldMeetSaysWhoseItIs) {
+			auto&					registry = assets::AssetRegistry::Get();
+			assets::AssetDefinition axe;
+			axe.defName = kAxe;
+			axe.label = "Axe";
+			axe.category = assets::ItemCategory::Tool;
+			axe.toolType = "Axe";
+			axe.capabilities.carryable = assets::CarryableCapability{1};
+			axe.itemProperties = assets::ItemProperties{};
+			axe.itemProperties->stackSize = 1;
+			registry.registerTestDefinition(std::move(axe));
+			const auto named = [this](const char* name) {
+				const ecs::EntityID entity = world.createEntity();
+				world.addComponent<ecs::Colonist>(entity, ecs::Colonist{name});
+				world.addComponent<ecs::Inventory>(entity, ecs::Inventory::createForColonist());
+				ecs::joinColony(world, entity);
+				return entity;
+			};
+			auto&				piles = world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 7U).loosePiles();
+			const ecs::EntityID ana = named("Ana");
+			const ecs::EntityID bo = named("Bo");
+			(void)refresh();
+			model.selectItem(kAxe);
+			model.setMinAmount(1);
+			ASSERT_TRUE(model.addRule(world));
+			(void)refresh();
+			EXPECT_EQ(sourceLine(), "No known source [X]");
+			ASSERT_EQ(model.newlyUnobtainableItems().size(), 1U);
+
+			// Lying where nobody has looked, it is as unknown as before.
+			const auto			layAxe = [&](glm::vec2 at, ecs::EntityID owner) {
+				 const ecs::EntityID pile = world.createEntity();
+				 ecs::setPosition(world, pile, ecs::test::pointFromLanding(at));
+				 world.addComponent<ecs::Appearance>(pile, ecs::Appearance{kAxe});
+				 ecs::layOnPile(world.addComponent<ecs::ResourceStack>(pile), ecs::makeGoods(world, kAxe, 1));
+				 ecs::setOwner(world, pile, owner);
+				 piles.add(pile, registry.getDefNameId(kAxe), ecs::test::pointFromLanding(at));
+			};
+			layAxe({5.0F, 5.0F}, ana);
+			(void)refresh();
+			EXPECT_EQ(sourceLine(), "No known source [X]");
+			remember(kAxe);
+			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Rules) << "an open dialog follows it";
+			EXPECT_EQ(sourceLine(), "The only Axe is Ana's");
+			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
+
+			// Another of hers in the storage container itself, then one on Bo.
+			ecs::Goods second = ecs::makeGoods(world, kAxe, 1);
+			ecs::setOwner(world, second.uniqueItems().front(), ana);
+			ASSERT_TRUE(world.getComponent<ecs::Inventory>(container)->addItem(std::move(second)).empty());
+			(void)refresh();
+			EXPECT_EQ(sourceLine(), "Every Axe is Ana's");
+			ecs::Goods third = ecs::makeGoods(world, kAxe, 1);
+			ecs::setOwner(world, third.uniqueItems().front(), bo);
+			ASSERT_TRUE(world.getComponent<ecs::Inventory>(bo)->addItem(std::move(third)).empty());
+			(void)refresh();
+			EXPECT_EQ(sourceLine(), "Every Axe is somebody's");
+			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
+
+			// A shared one that no hauler may take, on Bo's belt, and it is no longer true of every one.
+			ecs::Goods fourth = ecs::makeGoods(world, kAxe, 1);
+			ASSERT_TRUE(world.getComponent<ecs::Inventory>(bo)->stowToBelt(std::move(fourth)).empty());
+			EXPECT_TRUE(ecs::ownersOfEveryKnown(world, registry, registry.getDefNameId(kAxe)).empty());
+		}
+
+		// The Storage panel and the crafting panel leave Ana's axe out too: in a storage container, and staged at a station.
+		TEST_F(StorageConfigDialogModelTest, TheStorageAndCraftingPanelsLeaveOutWhatSomebodyOwns) {
+			auto&					registry = assets::AssetRegistry::Get();
+			assets::AssetDefinition axe;
+			axe.defName = kAxe;
+			axe.label = "Axe";
+			axe.category = assets::ItemCategory::Tool;
+			axe.toolType = "Axe";
+			axe.capabilities.carryable = assets::CarryableCapability{1};
+			axe.itemProperties = assets::ItemProperties{};
+			axe.itemProperties->stackSize = 1;
+			registry.registerTestDefinition(std::move(axe));
+			const ecs::EntityID ana = world.createEntity();
+			world.addComponent<ecs::Colonist>(ana, ecs::Colonist{"Ana"});
+			const ecs::EntityID station = world.createEntity();
+			world.addComponent<ecs::Inventory>(station, ecs::Inventory::createForStorage());
+			for (const ecs::EntityID holder : {container, station}) {
+				ASSERT_EQ(addItem(world, *world.getComponent<ecs::Inventory>(holder), kAxe, 1), 1U);
+			}
+			const auto listed = [&] {
+				return std::ranges::any_of(adapters::getStorageResources(world, registry).rows, [](const adapters::ResourceRowData& row) { return row.defName == kAxe; });
+			};
+			EXPECT_TRUE(listed());
+			const ecs::EntityID stored = world.getComponent<ecs::Inventory>(container)->items.back().uniqueItem;
+			ecs::setOwner(world, stored, ana);
+			EXPECT_FALSE(listed());
+			EXPECT_TRUE(isMaterialObtainable(collectObtainableMaterials(world, station), kAxe, 1)) << "the shared one waiting at the station";
+			ecs::setOwner(world, world.getComponent<ecs::Inventory>(station)->items.back().uniqueItem, ana);
+			EXPECT_FALSE(isMaterialObtainable(collectObtainableMaterials(world, station), kAxe, 1));
+			ecs::setOwner(world, stored, ecs::kInvalidEntity);
+			EXPECT_TRUE(isMaterialObtainable(collectObtainableMaterials(world, station), kAxe, 1)) << "the shared one in storage";
 		}
 
 		// The dialog offers the categories the storage container's definition lists and no others, so nothing the
