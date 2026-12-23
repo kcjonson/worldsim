@@ -90,7 +90,9 @@ TEST_F(LooseItemTest, AHeapDoesNotLineUpAndTwoAlikeShareAMesh) {
 	}
 	ASSERT_EQ(turns.size(), 6U);
 	EXPECT_EQ(meshes, (std::set<uint32_t>{registry.garmentTemplate("Shirt", "RustLinen"), registry.garmentTemplate("Shirt", "BlueDenim")}));
-	EXPECT_EQ(std::set<float>(turns.begin(), turns.end()).size(), 6U);
+	for (size_t i = 1; i < turns.size(); ++i) {
+		EXPECT_GT(std::abs(turns[i] - turns[i - 1]), 0.15F) << "shirts dropped one after another";
+	}
 
 	world.update(0.016F);
 	for (size_t i = 0; i < turns.size(); ++i) {

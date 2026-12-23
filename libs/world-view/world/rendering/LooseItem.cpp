@@ -2,7 +2,6 @@
 
 #include <assets/AssetRegistry.h>
 #include <ecs/components/UniqueItem.h>
-#include <utils/WorldHash.h>
 
 namespace worldview {
 
@@ -19,8 +18,9 @@ namespace worldview {
 			return {.templateId = registry.templateId(defName, traits)};
 		}
 		const auto*	   item = world.getComponent<ecs::UniqueItem>(uniqueItem);
-		constexpr auto kSteps = uint64_t{1024};
-		const float	   share = static_cast<float>(foundation::hashCombine(uniqueItem, 0) % kSteps) / static_cast<float>(kSteps - 1);
+		// Steps of the golden ratio, so things made one after another, which are what lies in a heap, are far apart.
+		const uint64_t step = static_cast<uint64_t>(uniqueItem) * 0x9E3779B97F4A7C15ULL;
+		const float	   share = static_cast<float>(step >> 40U) / static_cast<float>(1U << 24U);
 		return {
 			.templateId = registry.garmentTemplate(defName, item != nullptr ? item->material : std::string()),
 			.turnRadians = (2.0F * share - 1.0F) * kMostTurn,
