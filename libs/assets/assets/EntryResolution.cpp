@@ -92,14 +92,14 @@ namespace assets {
 		}
 
 		/// The first action a chain does, in its own steps or in a chain it runs, which decides what the work is, and where the
-		/// walk before it went: a group is no one action, and getting the tool for the work is no part of it. It walks the runs,
-		/// so no chain may run itself.
+		/// walk before it went, in whichever of those chains it is: a group is no one action, and getting the tool for the work
+		/// is no part of it. With no action, where the chain's own walks end. It walks the runs, so no chain may run itself.
 		struct FirstAction {
 			const ActionEntry*		  action = nullptr;
 			std::optional<StepTarget> at;
 		};
-		FirstAction firstActionOf(const EntryLibrary& library, uint32_t chain) {
-			FirstAction first;
+		FirstAction firstActionOf(const EntryLibrary& library, uint32_t chain, std::optional<StepTarget> startsAt = {}) {
+			FirstAction first{.at = startsAt};
 			for (const ChainStep& step : library.chains[chain].steps) {
 				if (const auto* go = std::get_if<GoStep>(&step.step)) {
 					first.at = go->to;
@@ -110,13 +110,18 @@ namespace assets {
 					}
 				} else if (const auto* have = std::get_if<HaveStep>(&step.step); have == nullptr || !have->sourceTool) {
 					if (const EntryHandle<ChainEntry> nested = nestedChain(step); nested.valid()) {
-						if (const FirstAction found = firstActionOf(library, nested.index); found.action != nullptr) {
+						const FirstAction found = firstActionOf(library, nested.index, first.at);
+						if (found.action != nullptr) {
 							return found;
+						}
+						// A fetch is skipped when its `have` is met.
+						if (have == nullptr) {
+							first.at = found.at;
 						}
 					}
 				}
 			}
-			return {};
+			return first;
 		}
 
 		bool cuts(const FirstAction& first) {

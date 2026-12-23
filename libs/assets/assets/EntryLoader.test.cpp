@@ -1394,6 +1394,16 @@ TEST_F(WorkLoaderTest, ACutBeginsByHavingTheToolItsSourceTakes) {
 	EXPECT_EQ(toolStepOf(library, library.findChain("get_tool")), nullptr);
 	EXPECT_TRUE(library.queries[library.findQuery("tool_to_get").index].from.front().asksForTool());
 
+	// The walk or the harvest may be in a chain it runs.
+	const auto cutRunning = [](const std::string& steps, const std::string& ran) {
+		return R"(<work id="v" goal="harvest" category="farming" rung="committed_work"><source query="q"/><chain id="other"/></work>)"
+			   R"(<chain id="other"><have tool="source" fetch="get_tool"/>)" + steps + R"(</chain><chain id="part">)" + ran + "</chain>";
+	};
+	written({.more = cutRunning(R"(<go to="source"/><run chain="part"/>)", R"(<do action="harvest" claims="use"/>)")});
+	clean();
+	written({.more = cutRunning(R"(<run chain="part"/><do action="harvest" claims="use"/>)", R"(<go to="source"/>)")});
+	clean();
+
 	struct Mistake {
 		Parts		parts;
 		std::string expected;
@@ -1437,6 +1447,8 @@ TEST_F(WorkLoaderTest, ACutBeginsByHavingTheToolItsSourceTakes) {
 		 "<work id=\"v\"> chain \"other\"" + cutsItsSource},
 		{{.more = R"(<work id="v" goal="haul" category="farming" rung="committed_work"><source query="q"/><chain id="other"/></work>)"
 				  R"(<chain id="other"><have tool="source" fetch="get_tool"/><go to="destination"/><do action="harvest" claims="use"/></chain>)"},
+		 "<work id=\"v\"> chain \"other\"" + cutsItsSource},
+		{{.more = cutRunning(R"(<go to="source"/><run chain="part"/><do action="harvest" claims="use"/>)", R"(<go to="destination"/>)")},
 		 "<work id=\"v\"> chain \"other\"" + cutsItsSource},
 		{{.more = R"(<work id="v" goal="haul" category="farming" rung="committed_work"><chain id="other"/></work>)"
 				  R"(<chain id="other"><go query="tool_to_get"/></chain>)"},
