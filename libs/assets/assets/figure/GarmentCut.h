@@ -46,12 +46,16 @@ namespace assets {
 	[[nodiscard]] ClothSide
 	cutSide(std::span<const DrawnShape> shapes, std::span<const DrawnShape> otherSide, GarmentSlot slot, const ClothGrid& grid, float pixelsPerMeter);
 
-	/// The corners of a side's pieces and lines, which is what drawing it costs.
+	/// The corners of a side's pieces, and four for each point of its lines: about what drawing it costs.
 	[[nodiscard]] size_t cornersOf(const ClothSide& side);
 
-	/// The most corners a drawing is cut into at one level. A mesh holds 65,535 vertices and drawn cloth takes under two
-	/// for each corner, half of it facing away, so a figure in it from neck to foot fits with every drawing this fine.
-	inline constexpr size_t kMostClothCorners = 2000;
+	/// Whether a cut goes all the way round from its template's top to `hem`, the lowest it is drawn, with no gap.
+	[[nodiscard]] bool closedRound(const ClothCut& cut, float hem);
+
+	/// The most corners a drawing is cut into at one level, by cornersOf. A figure is one mesh of 65,535 vertices or isn't
+	/// drawn: in three layers from neck to foot, with every drawing nearly this fine, it takes about 60,000 of them, which
+	/// leaves room for a hat. A fourth layer as fine doesn't fit.
+	inline constexpr size_t kMostClothCorners = 1400;
 
 	/// What is wrong with a drawing once it is cut.
 	struct DrawingIssue {

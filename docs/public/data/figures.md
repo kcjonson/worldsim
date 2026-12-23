@@ -749,7 +749,6 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `<outfit name="%s">: %s and %s clash: both cover the %s on the %s layer`, `<outfit name="%s">: %s and %s clash: both are worn on the %s` | Two of its garments cover one place on one layer, or both are on the back or the belt. |
 | `<outfit name="%s"> wears %s twice` | An outfit names a garment once. |
 | `<wear> has an empty 'material'; leave it out for the usual one` | `material=""`. |
-| `<outfit name="%s">: its garments have more than one <hang>` | One hang an outfit, whichever garments they are in. |
 | `<outfit name="%s">: its garments have more than one <pack>` | One pack an outfit. |
 | `<figure> has one <wardrobe> at most` | Two wardrobes. |
 | `<start outfit="%s"> is none of the figure's outfits` | A wardrobe start names no outfit of the def. |

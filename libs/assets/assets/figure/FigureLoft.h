@@ -118,12 +118,18 @@ namespace assets {
 		std::vector<PartLayer>	 layers; ///< the bare body first
 		std::vector<PartStretch> stretches; ///< in order along the bone, without the skin that cloth hides
 		std::vector<ClothLayer>	 cloth;		///< innermost first; all of it is painted, over the stretches
+		/// The torso's: the cloth that hangs from it round the legs (`legs`), innermost first. Its stand-off runs from
+		/// its top to its hem.
+		std::vector<ClothLayer>	 hanging;
 		/// Shells, each standing off whatever the bone wears along its stretch: their marks are drawn over the part.
 		std::vector<PartLayer> shells;
 
 		/// The largest stand-off any layer or cloth has between two fractions of the bone; 0 on the bare body.
 		[[nodiscard]] float wornBetween(float from, float to) const;
 	};
+
+	/// The fraction along the torso its root joint, the hips, is at.
+	[[nodiscard]] float hipsOnTorso(const SkeletonDef& skeleton, const FigureBody& body);
 
 	/// Every part's layers and visible stretches (SkeletonDef's part numbers) under `outfit` (innermost garment first),
 	/// with the pieces a level of `pixelsPerMeter` draws, but for the garments put by during `clip`

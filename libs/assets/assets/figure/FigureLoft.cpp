@@ -79,6 +79,10 @@ namespace assets {
 		return {.width = spline(&SectionKey::width), .depth = spline(&SectionKey::depth), .forward = spline(&SectionKey::forward)};
 	}
 
+	float hipsOnTorso(const SkeletonDef& skeleton, const FigureBody& body) {
+		return skeleton.spineBelow / (skeleton.spineBelow + body.boneLengths[SkeletonDef::kSpineBone]);
+	}
+
 	float StandOff::at(float fraction) const {
 		return std::lerp(start, end, std::clamp((fraction - from) / (to - from), 0.0F, 1.0F));
 	}
@@ -174,14 +178,23 @@ namespace assets {
 		// A drawing that ends on a bone's round end still covers this much of the bone.
 		constexpr float kLeastCloth = 0.01F;
 
-		/// Adds a slot's cloth to the parts its drawings reach. It is pushed out as one, so a sleeve has no step at the elbow.
-		void wearSlot(
-			const GarmentSlotDef& slot, const FigureWorn& worn, const SkeletonDef& skeleton, const FigureBody& body, uint8_t level, std::vector<DressedPart>& parts
+		/// A slot's cloth on the parts its drawings reach, not yet pushed out.
+		struct SlotWear {
+			std::vector<std::pair<size_t, ClothLayer>> layers;
+			/// How far it goes out to clear what is under it. It is pushed out as one, so a sleeve has no step at the elbow.
+			float bump = 0.0F;
+		};
+
+		bool drawnCloth(const GarmentSlotDef& slot, uint8_t level) {
+			return level < slot.cuts.size() && std::ranges::any_of(slot.cuts[level]->sides, [](const ClothSide& side) { return !side.pieces.empty(); });
+		}
+
+		SlotWear slotWear(
+			const GarmentSlotDef& slot, const FigureWorn& worn, const SkeletonDef& skeleton, const FigureBody& body, uint8_t level, std::span<const DressedPart> parts
 		) {
 			const std::optional<SlotBones> bones = slotBones(slot.slot, skeleton, body);
-			if (!bones.has_value() || level >= slot.cuts.size() ||
-				std::ranges::all_of(slot.cuts[level]->sides, [](const ClothSide& side) { return side.pieces.empty(); })) {
-				return;
+			if (!bones.has_value() || !drawnCloth(slot, level)) {
+				return {};
 			}
 			const float height = slotSize(slot.slot).y;
 			const auto	looseAt = [&](float y) { return std::lerp(slot.looseStart, slot.looseEnd, y / height); };
@@ -206,13 +219,62 @@ namespace assets {
 				layers.push_back({part, {.slot = &slot, .worn = &worn, .bone = bone, .standOff = standOff, .covered = {}}});
 			}
 			const float bump = std::max(0.0F, under + kLayerClearance - std::min(looseAt(slot.drawnFrom), looseAt(slot.drawnTo)));
-			for (auto& [part, layer] : layers) {
-				layer.looseStart = slot.looseStart + bump;
-				layer.looseEnd = slot.looseEnd + bump;
-				layer.standOff.start += bump;
-				layer.standOff.end += bump;
-				parts[part].cloth.push_back(std::move(layer));
+			return {.layers = std::move(layers), .bump = bump};
+		}
+
+		/// The cloth of `legs`, which hangs from the torso and stands off what that wears at the hips. What the legs wear
+		/// is held by the rings it hangs in (hangOf).
+		SlotWear hangWear(const GarmentSlotDef& slot, const FigureWorn& worn, const SkeletonDef& skeleton, const FigureBody& body, uint8_t level, const DressedPart& torso) {
+			if (!drawnCloth(slot, level)) {
+				return {};
 			}
+			const float hips = hipsOnTorso(skeleton, body);
+			float		under = torso.wornBetween(hips - 0.01F, hips + 0.01F);
+			for (const ClothLayer& inner : torso.hanging) {
+				under = std::max(under, inner.standOff.start);
+			}
+			SlotWear wear{.layers = {}, .bump = std::max(0.0F, under + kLayerClearance - slot.looseStart)};
+			wear.layers.push_back(
+				{SkeletonDef::kSpineBone, {.slot = &slot, .worn = &worn, .standOff = {.from = 0.0F, .to = 1.0F, .start = slot.looseStart, .end = slot.looseEnd}, .covered = {}}}
+			);
+			return wear;
+		}
+
+		/// Puts a garment's drawn cloth on. Its `body` and `legs` go out together, so there is no step at the waist.
+		void wearSlots(const FigureWorn& worn, const SkeletonDef& skeleton, const FigureBody& body, uint8_t level, std::vector<DressedPart>& parts) {
+			std::vector<SlotWear> wears;
+			float				  waist = 0.0F;
+			for (const GarmentSlotDef& slot : worn.garment->slots) {
+				const bool hangs = slot.slot == GarmentSlot::Legs;
+				wears.push_back(hangs ? hangWear(slot, worn, skeleton, body, level, parts[SkeletonDef::kSpineBone]) : slotWear(slot, worn, skeleton, body, level, parts));
+				if (hangs || slot.slot == GarmentSlot::Body) {
+					waist = std::max(waist, wears.back().bump);
+				}
+			}
+			for (SlotWear& wear : wears) {
+				for (auto& [part, layer] : wear.layers) {
+					const GarmentSlotDef& slot = *layer.slot;
+					const bool			  hangs = slot.slot == GarmentSlot::Legs;
+					const float			  bump = hangs || slot.slot == GarmentSlot::Body ? waist : wear.bump;
+					layer.looseStart = slot.looseStart + bump;
+					layer.looseEnd = slot.looseEnd + bump;
+					layer.standOff.start += bump;
+					layer.standOff.end += bump;
+					(hangs ? parts[part].hanging : parts[part].cloth).push_back(std::move(layer));
+				}
+			}
+		}
+
+		/// Marks the cloth in a list of layers, innermost first, that the cloth over it hides.
+		std::vector<WornCut> markCovered(std::vector<ClothLayer>& layers, uint8_t level) {
+			std::vector<WornCut> cuts;
+			for (const ClothLayer& layer : layers) {
+				cuts.push_back({.cut = layer.slot->cuts[level].get(), .mirrored = layer.slot->mirrorOf.has_value()});
+			}
+			for (size_t layer = 0; layer < cuts.size(); ++layer) {
+				layers[layer].covered = coveredCells(cuts[layer], std::span(cuts).subspan(layer + 1));
+			}
+			return cuts;
 		}
 
 		/// Marks the cloth on a part that cloth over it hides, and takes the skin it all hides out of the stretches.
@@ -220,13 +282,7 @@ namespace assets {
 			if (part.cloth.empty()) {
 				return;
 			}
-			std::vector<WornCut> cuts;
-			for (const ClothLayer& layer : part.cloth) {
-				cuts.push_back({.cut = layer.slot->cuts[level].get(), .mirrored = layer.slot->mirrorOf.has_value()});
-			}
-			for (size_t layer = 0; layer < cuts.size(); ++layer) {
-				part.cloth[layer].covered = coveredCells(cuts[layer], std::span(cuts).subspan(layer + 1));
-			}
+			const std::vector<WornCut> cuts = markCovered(part.cloth, level);
 
 			// A part is under one slot, so its layers share the slot's bones and marks.
 			const ClothLayer&		 first = part.cloth.front();
@@ -310,9 +366,7 @@ namespace assets {
 					});
 				}
 			}
-			for (const GarmentSlotDef& slot : worn.garment->slots) {
-				wearSlot(slot, worn, figure.skeleton, body, level, parts);
-			}
+			wearSlots(worn, figure.skeleton, body, level, parts);
 		}
 		// A shell lies on everything the outfit puts on its stretch, whatever the order they are worn in.
 		for (const FigureWorn& worn : outfit) {
@@ -365,6 +419,7 @@ namespace assets {
 				}
 			}
 			leaveOutCovered(bone, figure.skeleton, body, level);
+			markCovered(bone.hanging, level);
 		}
 		return parts;
 	}

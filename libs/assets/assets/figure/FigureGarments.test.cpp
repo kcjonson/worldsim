@@ -7,9 +7,11 @@
 
 #include "assets/DetailLevels.h"
 #include "assets/figure/Figure.test.h"
+#include "assets/figure/GarmentDrawings.test.h"
 #include "assets/figure/FigureMesh.h"
 
 #include <gtest/gtest.h>
+#include <test-support/TempFolder.h>
 
 #include <algorithm>
 #include <array>
@@ -128,6 +130,68 @@ namespace {
 	}
 
 } // namespace
+
+// A drawn hem is a place on the body, not a length: at the ankle, or the same share of the way down any shin.
+TEST_F(FigureGarmentsTest, ADrawnHemIsAtThePlaceOnTheLegItIsDrawnAt) {
+	HumanFigure				 drawn = *human;
+	test_support::TempFolder folder{"figure-garments-hem"};
+	addTestGarments(drawn, folder.path());
+	const size_t legs = 0;
+	ASSERT_EQ(human->figure->skeleton.limbs[legs].mount, human->figure->skeleton.rootJoint);
+	for (const float shins : {0.7F, 1.0F, 1.3F}) {
+		FigureBody body = human->body;
+		body.boneLengths[SkeletonDef::limbBone(legs, 1)] *= shins;
+		for (const auto& [name, down] : {std::pair{"SlotDress", 1.0F}, std::pair{"OpenCoat", 0.6F}}) {
+			const std::vector<FigureWorn> worn = {drawn.worn(name)};
+			const Dressed				  dressed = dress(body, worn, "walk", 0.1F);
+			ASSERT_EQ(dressed.garments.hangs.size(), 1U);
+			glm::vec3 hem{0.0F};
+			for (const size_t side : {kLeftSide, kRightSide}) {
+				hem += glm::mix(dressed.pose.joints[limbJoint(legs, side, 1)], dressed.pose.joints[limbJoint(legs, side, 2)], down) / 2.0F;
+			}
+			EXPECT_LT(glm::distance(dressed.garments.hangs.front().end, hem), 1.0e-3F) << name << " on shins of " << shins;
+		}
+	}
+}
+
+// Of two hanging garments the outer holds the inner, down to whichever hem is higher, drawn or measured.
+TEST_F(FigureGarmentsTest, AnOuterHangHoldsTheOneUnderIt) {
+	HumanFigure				 drawn = *human;
+	test_support::TempFolder folder{"figure-garments-hangs"};
+	addTestGarments(drawn, folder.path());
+	const float exponent = std::ranges::find(human->figure->body.parts, std::string("torso"), &BodyPartDef::bone)->exponent;
+	for (const char* outer : {"OpenCoat", "LongCoat"}) {
+		const std::vector<FigureWorn> worn = {
+			drawn.worn("SlotDress"), drawn.worn(outer)
+		};
+		for (const Build& build : kBuilds) {
+			for (const char* clip : {"walk", "work", "sit", "sleep"}) {
+				for (const float phase : {0.0F, 0.25F, 0.6F}) {
+					const Dressed dressed = dress(human->built(build.girth, build.muscle), worn, clip, phase);
+					ASSERT_EQ(dressed.garments.hangs.size(), 2U);
+					const FigureHang& over = dressed.garments.hangs[1];
+					const LoftSpec	  under = loftOf(dressed.garments.hangs[0], dressed.pose, exponent);
+					const LoftSpec	  holder = loftOf(over, dressed.pose, exponent);
+					float			  most = 0.0F;
+					for (int step = 0; step < 16 * 13; ++step) {
+						const float		bearing = static_cast<float>(step % 16) * 22.5F;
+						const glm::vec3 point = surfaceAt(under, {}, static_cast<float>(step / 16) / 12.0F, bearing, 0.0F).point;
+						const glm::vec3 offset = point - holder.start;
+						const float		at = glm::dot(offset, holder.along) / holder.length;
+						// The underside of a lap is out of sight.
+						if (at > 1.0F || (over.fallsTo.has_value() && (point.z < *over.fallsTo || (bearing > 90.0F && bearing < 270.0F)))) {
+							continue;
+						}
+						const LoftSection section = sectionAt(holder.keys, std::max(at, 0.0F));
+						most = std::max(most, std::pow(std::abs(glm::dot(offset, holder.across)) / section.width, exponent) +
+												  std::pow(std::abs(glm::dot(offset, holder.front) - section.forward) / section.depth, exponent));
+					}
+					EXPECT_LE(most, 1.0F) << outer << ", " << build.name << ", " << clip << " at " << phase;
+				}
+			}
+		}
+	}
+}
 
 TEST_F(FigureGarmentsTest, TwoGarmentsClashOnlyWhereTheyShareAPlaceOnOneLayer) {
 	const auto shipped = [](const char* first, const char* second) { return clashingPlace(*human->garments.at(first), *human->garments.at(second)); };

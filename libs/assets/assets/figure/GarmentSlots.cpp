@@ -15,10 +15,10 @@ namespace assets {
 	namespace {
 
 		/// The template's marks along a body: the torso's keys, the last first.
-		constexpr std::array<float, kBodySlotKeys> kBodyMarks = {0.0F, 50.0F, 105.0F, 165.0F, 235.0F, 260.0F};
+		constexpr std::array<float, kBodySlotKeys> kBodyMarks = {0.0F, 50.0F, 105.0F, 165.0F, kBodyHips, kBodyCrotch};
 
 		// Rows at step 0, where a slot bends, and at step 1, at every mark and bend.
-		constexpr std::array<float, 4> kBodyJoints = {0.0F, 50.0F, 165.0F, 260.0F};
+		constexpr std::array<float, 4> kBodyJoints = {0.0F, 50.0F, 165.0F, kBodyCrotch};
 		constexpr std::array<float, 4> kArmJoints = {0.0F, 30.0F, 140.0F, 240.0F};
 		constexpr std::array<float, 7> kArmMarks = {0.0F, 15.0F, 30.0F, 126.0F, 140.0F, 154.0F, 240.0F};
 		constexpr std::array<float, 3> kHandJoints = {0.0F, 100.0F, 140.0F};
@@ -27,8 +27,8 @@ namespace assets {
 		constexpr std::array<float, 7> kLegMarks = {0.0F, 15.0F, 30.0F, 166.0F, 180.0F, 194.0F, 330.0F};
 		constexpr std::array<float, 4> kFootJoints = {0.0F, 40.0F, 140.0F, 180.0F};
 		constexpr std::array<float, 6> kFootMarks = {0.0F, 20.0F, 40.0F, 140.0F, 160.0F, 180.0F};
-		constexpr std::array<float, 3> kLegsJoints = {0.0F, 150.0F, 300.0F};
-		constexpr std::array<float, 5> kLegsMarks = {0.0F, 75.0F, 150.0F, 225.0F, 300.0F};
+		constexpr std::array<float, 3> kLegsJoints = {0.0F, kLegsKnee, kLegsAnkle};
+		constexpr std::array<float, 5> kLegsMarks = {0.0F, kLegsMidThigh, kLegsKnee, kLegsMidShin, kLegsAnkle};
 		constexpr std::array<float, 3> kHeadJoints = {0.0F, 100.0F, 200.0F};
 
 		struct Slot {
@@ -212,17 +212,7 @@ namespace assets {
 		return around - 4.0F * std::floor(around / 4.0F);
 	}
 
-	SlotSurface::SlotSurface(GarmentSlot newSlot, const SlotBones& newBones, std::span<const LoftSpec> newSpecs, Looseness newLoose)
-		: slot(newSlot),
-		  bones(newBones),
-		  specs(newSpecs.begin(), newSpecs.end()),
-		  loose(newLoose) {
-		for (size_t bone = 0; bone < specs.size(); ++bone) {
-			quarters[bone] = &quarterOf(specs[bone].exponent);
-		}
-	}
-
-	const SlotSurface::Quarter& SlotSurface::quarterOf(float exponent) {
+	const ClothRing::Quarter& ClothRing::quarterOf(float exponent) {
 		// A figure has a few exponents, and every layer of every build asks for them. Figures are built on more than one thread.
 		thread_local std::map<float, Quarter> kept;
 		const auto [entry, added] = kept.try_emplace(exponent);
@@ -238,7 +228,41 @@ namespace assets {
 		return quarter;
 	}
 
-	SlotSurface::Ring SlotSurface::ringOn(size_t bone, float y, float weight) const {
+	ClothRing::ClothRing(glm::vec3 newCentre, glm::vec3 newAcross, glm::vec3 newFront, glm::vec2 newHalf, float exponent)
+		: centre(newCentre),
+		  across(newAcross),
+		  front(newFront),
+		  half(newHalf),
+		  quarter(&quarterOf(exponent)) {
+		for (size_t step = 1; step <= kQuarterSteps; ++step) {
+			run[step] = run[step - 1] + glm::length(((*quarter)[step] - (*quarter)[step - 1]) * half);
+		}
+	}
+
+	glm::vec3 ClothRing::point(float around) const {
+		// The four quarters are one, read forward or back and turned about.
+		const float which = std::min(3.0F, std::floor(around));
+		const float share = around - which;
+		const bool	back = which == 1.0F || which == 3.0F;
+		const float acrossSign = which < 2.0F ? 1.0F : -1.0F;
+		const float frontSign = which == 0.0F || which == 3.0F ? 1.0F : -1.0F;
+		const float want = (back ? 1.0F - share : share) * run.back();
+		size_t		step = 1;
+		while (step < kQuarterSteps && run[step] < want) {
+			++step;
+		}
+		const float		along = run[step] > run[step - 1] ? (want - run[step - 1]) / (run[step] - run[step - 1]) : 0.0F;
+		const glm::vec2 at = glm::mix((*quarter)[step - 1], (*quarter)[step], along) * half;
+		return centre + across * (at.x * acrossSign) + front * (at.y * frontSign);
+	}
+
+	SlotSurface::SlotSurface(GarmentSlot newSlot, const SlotBones& newBones, std::span<const LoftSpec> newSpecs, Looseness newLoose)
+		: slot(newSlot),
+		  bones(newBones),
+		  specs(newSpecs.begin(), newSpecs.end()),
+		  loose(newLoose) {}
+
+	ClothRing SlotSurface::ringOn(size_t bone, float y) const {
 		const LoftSpec& spec = specs[bone];
 		const float		at = bones.fraction(bone, y);
 		const float		off = std::lerp(loose.start, loose.end, y / slotSize(slot).y);
@@ -254,70 +278,70 @@ namespace assets {
 		const LoftSection section = sectionAt(spec.keys, at);
 		const glm::vec2	  half{section.width + off, section.depth + off};
 		const float		  angle = glm::radians(turn);
-		Ring			  ring{
-						 .centre = spec.start + spec.along * (at * spec.length + std::sin(angle) * (half.x + half.y) / 2.0F) + spec.front * section.forward,
-						 .across = spec.across,
-						 .front = spec.front,
-						 .half = half * std::max(0.0F, std::cos(angle)),
-						 .run = {},
-						 .bone = bone,
-						 .weight = weight,
-		 };
-		const Quarter& quarter = *quarters[bone];
-		for (size_t step = 1; step <= kQuarterSteps; ++step) {
-			ring.run[step] = ring.run[step - 1] + glm::length((quarter[step] - quarter[step - 1]) * ring.half);
-		}
-		return ring;
+		return ClothRing(
+			spec.start + spec.along * (at * spec.length + std::sin(angle) * (half.x + half.y) / 2.0F) + spec.front * section.forward, spec.across, spec.front,
+			half * std::max(0.0F, std::cos(angle)), spec.exponent
+		);
 	}
 
-	const SlotSurface::Row& SlotSurface::rowAt(float y) {
-		for (size_t kept = 0; kept < rowCount; ++kept) {
-			if (rows[kept].y == y) {
-				return rows[kept];
-			}
-		}
-		Row& row = rows[nextRow];
-		nextRow = (nextRow + 1) % rows.size();
-		rowCount = std::min(rowCount + 1, rows.size());
-		row.y = y;
+	RingMix SlotSurface::rowAt(float y) const {
+		RingMix		row;
 		const float joint = bones.marks[1];
 		if (bones.boneCount == 2 && std::abs(y - joint) < kBend) {
 			// The quadratic curve from the first bone's ring to the second's that is half-way at the mean of the two at the joint.
 			const float share = (y - (joint - kBend)) / (2.0F * kBend);
 			const float middle = 2.0F * share * (1.0F - share);
 			row.count = 4;
-			row.rings[0] = ringOn(0, joint - kBend, (1.0F - share) * (1.0F - share) - middle / 2.0F);
-			row.rings[1] = ringOn(0, joint, middle);
-			row.rings[2] = ringOn(1, joint, middle);
-			row.rings[3] = ringOn(1, joint + kBend, share * share - middle / 2.0F);
+			row.rings = {ringOn(0, joint - kBend), ringOn(0, joint), ringOn(1, joint), ringOn(1, joint + kBend)};
+			row.weights = {(1.0F - share) * (1.0F - share) - middle / 2.0F, middle, middle, share * share - middle / 2.0F};
 			return row;
 		}
 		row.count = 1;
-		row.rings[0] = ringOn(bones.boneAt(y), y, 1.0F);
+		row.rings[0] = ringOn(bones.boneAt(y), y);
+		row.weights[0] = 1.0F;
 		return row;
 	}
 
 	glm::vec3 SlotSurface::point(float around, float y) {
-		const Row& row = rowAt(y);
-		// The four quarters are one, read forward or back and turned about.
-		const float quarter = std::min(3.0F, std::floor(around));
-		const float share = around - quarter;
-		const bool	back = quarter == 1.0F || quarter == 3.0F;
-		const float acrossSign = quarter < 2.0F ? 1.0F : -1.0F;
-		const float frontSign = quarter == 0.0F || quarter == 3.0F ? 1.0F : -1.0F;
-		glm::vec3	sum{0.0F};
+		const RingMix& row = rows.at(y, [this](float at) { return rowAt(at); });
+		glm::vec3	   sum{0.0F};
 		for (size_t index = 0; index < row.count; ++index) {
-			const Ring& ring = row.rings[index];
-			const float want = (back ? 1.0F - share : share) * ring.run.back();
-			size_t		step = 1;
-			while (step < kQuarterSteps && ring.run[step] < want) {
-				++step;
-			}
-			const float		along = ring.run[step] > ring.run[step - 1] ? (want - ring.run[step - 1]) / (ring.run[step] - ring.run[step - 1]) : 0.0F;
-			const glm::vec2 at = glm::mix((*quarters[ring.bone])[step - 1], (*quarters[ring.bone])[step], along) * ring.half;
-			sum += (ring.centre + ring.across * (at.x * acrossSign) + ring.front * (at.y * frontSign)) * ring.weight;
+			sum += row.rings[index].point(around) * row.weights[index];
 		}
 		return sum;
+	}
+
+	HangSurface::HangSurface(const LoftSpec& newSpec, const std::array<float, 3>& newMarks, const std::optional<ClothRing>& newWaist)
+		: spec(newSpec),
+		  marks(newMarks),
+		  waist(newWaist),
+		  topAt(newSpec.keys.front().at) {
+		if (waist.has_value()) {
+			topAt = glm::dot((waist->point(1.0F) + waist->point(3.0F)) / 2.0F - spec.start, spec.along) / spec.length;
+		}
+	}
+
+	glm::vec3 HangSurface::point(float around, float y) {
+		const glm::vec3 hung = rows
+			.at(y,
+				[this](float row) {
+					const size_t	  above = row > marks[1] ? 1 : 0;
+					const float		  at = std::lerp(above == 0 ? topAt : spec.keys[above].at, spec.keys[above + 1].at, (row - marks[above]) / (marks[above + 1] - marks[above]));
+					const LoftSection section = sectionAt(spec.keys, at);
+					return ClothRing(
+						spec.start + spec.along * (at * spec.length) + spec.front * section.forward, spec.across, spec.front, {section.width, section.depth},
+						spec.exponent
+					);
+				})
+			.point(around);
+		// It has come from the waist to its own loft by the middle of the thigh.
+		const float share = y / std::min(kLegsMidThigh, marks[1]);
+		if (!waist.has_value() || share >= 1.0F) {
+			return hung;
+		}
+		// The waist's ring comes down with the cloth, so only the shape changes on the way.
+		const float fallen = (spec.keys[1].at - topAt) * spec.length * y / marks[1];
+		return glm::mix(waist->point(around) + spec.along * fallen, hung, share);
 	}
 
 } // namespace assets

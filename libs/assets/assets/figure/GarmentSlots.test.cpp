@@ -126,6 +126,29 @@ TEST_F(GarmentSlotsTest, TheFrontAndTheBackMeetAtBothSeams) {
 	}
 }
 
+// Hanging cloth leaves the body at the waist, is on its loft's rings at their marks, and goes on straight below the hem.
+TEST_F(GarmentSlotsTest, HangingClothRunsFromTheWaistThroughItsRings) {
+	const std::vector<SectionKey> keys = {{.at = 0.0F, .width = 0.2F, .depth = 0.15F}, {.at = 0.5F, .width = 0.22F, .depth = 0.2F}, {.at = 1.0F, .width = 0.3F, .depth = 0.25F}};
+	LoftSpec spec = makeLoftSpec({0.0F, 0.0F, 1.0F}, {0.0F, 0.0F, 0.2F}, {1.0F, 0.0F, 0.0F}, {0.0F, 1.0F, 0.0F}, false);
+	spec.keys = keys;
+	const ClothRing waist({0.0F, 0.0F, 0.9F}, spec.across, spec.front, {0.15F, 0.1F}, spec.exponent);
+	HangSurface		joined(spec, {0.0F, 150.0F, 240.0F}, waist);
+	HangSurface		loose(spec, {0.0F, 150.0F, 240.0F}, std::nullopt);
+	const auto		near = [](glm::vec3 point, glm::vec3 wanted) { EXPECT_LT(glm::distance(point, wanted), 1.0e-4F) << point.x << ", " << point.y << ", " << point.z; };
+	near(joined.point(1.0F, 0.0F), waist.point(1.0F));
+	near(loose.point(1.0F, 0.0F), {0.2F, 0.0F, 1.0F});
+	for (HangSurface* surface : {&joined, &loose}) {
+		near(surface->point(1.0F, 150.0F), {0.22F, 0.0F, 0.6F});
+		near(surface->point(1.0F, 240.0F), {0.3F, 0.0F, 0.2F});
+		near(surface->point(3.0F, 285.0F), {-0.3F, 0.0F, 0.0F});
+	}
+	// From the waist to the knee it comes down evenly, and is wider all the way.
+	for (float y = 15.0F; y <= 150.0F; y += 15.0F) {
+		EXPECT_NEAR(joined.point(1.0F, y).z, 0.9F - 0.3F * y / 150.0F, 1.0e-4F) << y;
+		EXPECT_GT(joined.point(1.0F, y).x, joined.point(1.0F, y - 15.0F).x) << y;
+	}
+}
+
 TEST_F(GarmentSlotsTest, AMirroredPointIsTheMirrorImage) {
 	const auto specsAt = [&](float side) {
 		const std::array<glm::vec3, 3> joints = {glm::vec3{side * 0.2F, 0.0F, 1.4F}, glm::vec3{side * 0.3F, -0.1F, 1.1F}, glm::vec3{side * 0.25F, 0.2F, 1.0F}};

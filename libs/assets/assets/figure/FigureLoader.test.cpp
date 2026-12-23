@@ -494,7 +494,11 @@ TEST_F(FigureLoaderTest, EachFaultOfASlotGarmentIsReportedOnce) {
 		 "<slot name=\"legs\"> starts at 0.02 and <slot name=\"body\"> ends at 0.014"},
 		{main, good.drawings, "left-arm is drawn and right-arm isn't", "Vest.xml", Severity::Warning},
 		{main + mirrored, without("body-back.svg"), "there is a body-front.svg and no body-back.svg", "Vest.xml", Severity::Warning},
-		{main + mirrored, with({{"legs-front.svg", kLegsSize, cloth}, {"legs-back.svg", kLegsSize, cloth}}), "legs has cloth at its top", "Vest.xml", Severity::Warning},
+		{main + mirrored, with({{"legs-front.svg", kLegsSize, cloth}, {"legs-back.svg", kLegsSize, cloth}}),
+		 "legs-front.svg has cloth at its top, and body-front.svg has none at its bottom", "Vest.xml", Severity::Warning},
+		{main + mirrored, with({{"legs-front.svg", kLegsSize, cloth}, {"legs-back.svg", kLegsSize, cloth}, {"body-front.svg", kBodySize, "<path d=\"M0,0 H200 V260 H0 Z\"/>"}}),
+		 "legs-back.svg has cloth at its top, and body-back.svg has none at its bottom", "Vest.xml", Severity::Warning},
+		{main + mirrored, with({{"legs-front.svg", kLegsSize, cloth}, {"legs-back.svg", kLegsSize, "<path d=\"M0,20 H100 V200 H0 Z\"/>"}}), "legs-back.svg starts at y 20", "Vest.xml", Severity::Warning},
 		{main + mirrored, with({{"head-front.svg", kHeadSize, cloth}, {"head-back.svg", kHeadSize, cloth}}), "head isn't drawn on a figure yet", "Vest.xml", Severity::Warning},
 	};
 	for (const Fault& fault : faults) {
@@ -512,6 +516,27 @@ TEST_F(FigureLoaderTest, EachFaultOfASlotGarmentIsReportedOnce) {
 		}
 		EXPECT_EQ(said, 1U) << fault.message << "\n" << all;
 	}
+	// A drawing that can't be read says nothing of where its cloth is, and a plain back has no file to name.
+	const auto waistWarnings = [&](const std::string& children, std::vector<TestDrawing> drawings) {
+		(void)load(children, std::move(drawings));
+		std::string all;
+		for (const ValidationIssue& issue : report.issues) {
+			if (issue.message.find("start it at 0") != std::string::npos || issue.message.find("at the waist shows") != std::string::npos) {
+				all += issue.message + "\n";
+			}
+		}
+		return all;
+	};
+	const std::string whole = "<path d=\"M0,0 H200 V260 H0 Z\"/>";
+	const std::string low = "<path d=\"M0,20 H100 V200 H0 Z\"/>";
+	EXPECT_EQ(waistWarnings(main + mirrored, with({{"legs-front.svg", kLegsSize, ""}, {"legs-back.svg", kLegsSize, cloth}, {"body-back.svg", kBodySize, whole}})), "");
+	EXPECT_EQ(waistWarnings(main + mirrored, with({{"legs-front.svg", kLegsSize, cloth}, {"legs-back.svg", kLegsSize, cloth}, {"body-front.svg", kBodySize, ""}, {"body-back.svg", kBodySize, whole}})), "");
+	const std::string plain = waistWarnings(
+		main + "<slot name=\"legs\" back=\"plain\"/>" + mirrored, with({{"legs-front.svg", kLegsSize, low}, {"body-front.svg", kBodySize, whole}, {"body-back.svg", kBodySize, whole}})
+	);
+	EXPECT_EQ(plain.find("legs-front.svg starts at y 20"), 0U) << plain;
+	EXPECT_EQ(plain.find("legs-", 1), std::string::npos) << "said once: " << plain;
+
 	// Each warning goes when the garment says it is meant.
 	EXPECT_NE(load(main + "<slot name=\"right-arm\" bare=\"true\"/><slot name=\"body\" sides=\"front\"/>", without("body-back.svg")), nullptr);
 	EXPECT_TRUE(report.issues.empty()) << report.issues.front().message;
@@ -678,7 +703,7 @@ TEST_F(FigureLoaderTest, GarmentsAndOutfitsResolveAcrossDefs) {
 	definitions["Trousers"].defName = "Trousers";
 	definitions["Trousers"].baseFolder = "garments/Trousers";
 	definitions["Trousers"].garment = garment(std::string("<garment fits=\"Cow\" kind=\"trousers\" places=\"body legs\" layer=\"Clothes\" materialGroup=\"cloth\">") + piece, report);
-	// One hang and one pack an outfit, whichever of its garments they are in.
+	// One pack an outfit, whichever of its garments it is in, and as many hangs as it likes.
 	const std::string hang = "<garment fits=\"Human\" kind=\"skirt\" places=\"legs\" layer=\"Over\" materialGroup=\"cloth\"><color name=\"main\"/><hang from=\"hips\" hem=\"1.3\" standOff=\"0.03\"/></garment>";
 	const std::string pack = "<garment fits=\"Human\" kind=\"pack\" places=\"back\" materialGroup=\"cloth\"><color name=\"main\"/><color name=\"trim\" value=\"#112233\"/>"
 							 "<pack bone=\"torso\" from=\"0.4\" to=\"0.9\" halfWidth=\"0.15\" halfDepth=\"0.08\" squareness=\"3\" capTone=\"1.2\"/></garment>";
@@ -708,9 +733,10 @@ TEST_F(FigureLoaderTest, GarmentsAndOutfitsResolveAcrossDefs) {
 	EXPECT_NE(all.find("Trousers: it fits 'Cow', which is no figure def"), std::string::npos) << all;
 	EXPECT_NE(all.find("Human: <outfit name=\"Settler\">: Trousers fits Cow, not this figure"), std::string::npos) << all;
 	EXPECT_NE(all.find("Human: <outfit name=\"Settler\">: 'Shoes' is no garment def"), std::string::npos) << all;
-	EXPECT_NE(all.find("Human: <outfit name=\"Coat\">: its garments have more than one <hang>"), std::string::npos) << all;
 	EXPECT_NE(all.find("Human: <outfit name=\"Guard\">: its garments have more than one <pack>"), std::string::npos) << all;
-	EXPECT_EQ(all.find("Human: <outfit name=\"Jacket\">: its garments have more than one"), std::string::npos) << all;
+	for (const char* outfit : {"Coat", "Jacket"}) {
+		EXPECT_EQ(all.find("Human: <outfit name=\"" + std::string(outfit) + "\">: its garments have more than one"), std::string::npos) << all;
+	}
 }
 
 // Through the registry the shipped Human is a figure def with its figure and no template, and a <figure> on a def of

@@ -54,6 +54,8 @@ namespace assets {
 		const std::string coatArm = R"(<path data-color="main" d="M0,0 H100 V232 H0 Z"/><path data-color="trim" d="M0,212 H100 V232 H0 Z"/>)";
 		const std::string dressBody = R"(<path data-color="main" d="M0,0 H200 V260 H0 Z"/><path data-color="trim" d="M0,160 H200 V176 H0 Z"/>)";
 		const std::string dressLegs = R"(<path data-color="main" d="M0,0 H200 V300 H0 Z"/><path data-color="trim" d="M0,262 H200 V282 H0 Z"/>)";
+		const std::string skirtBody = R"(<path data-color="main" d="M0,165 H200 V260 H0 Z"/>)";
+		const std::string skirtLegs = R"(<path data-color="main" d="M0,0 H200 V145 H0 Z"/>)";
 		const std::string band = R"(<path data-color="main" d="M0,54 H200 V72 H0 Z"/>)";
 		return {
 			{
@@ -61,7 +63,7 @@ namespace assets {
 				"#F3EFE6",
 				R"(<garment fits="Human" kind="shirt" places="body" layer="Clothes" materialGroup="cloth">
 					<color name="main"/><color name="tie" value="#8E2430"/><color name="fold" shade="0.85"/>
-					<slot name="body" loose="0.012"/><slot name="left-arm" loose="0.011 0.014"/><slot name="right-arm" mirror="left-arm"/></garment>)",
+					<slot name="body" loose="0.012"/><slot name="left-arm" loose="0.011 0.014" back="plain"/><slot name="right-arm" mirror="left-arm"/></garment>)",
 				{
 					{"body-front.svg", kBodySize,
 					 R"(<path data-color="main" d="M0,0 H200 V178 H0 Z"/>
@@ -71,15 +73,14 @@ namespace assets {
 						<circle data-lod="48" fill="#6C1822" cx="100" cy="27" r="5"/>)"},
 					{"body-back.svg", kBodySize, R"(<path data-color="main" d="M0,0 H200 V178 H0 Z"/>)"},
 					{"left-arm-front.svg", kArmSize, R"(<path data-color="main" d="M0,0 H100 V238 H0 Z"/>)"},
-					{"left-arm-back.svg", kArmSize, R"(<path data-color="main" d="M0,0 H100 V238 H0 Z"/>)"},
 				},
 			},
 			{
 				"TuxedoJacket",
 				"#343B4E",
-				R"(<garment fits="Human" kind="jacket" places="body" layer="Over" materialGroup="cloth">
+				R"(<garment fits="Human" kind="jacket" places="body legs" layer="Over" materialGroup="cloth">
 					<color name="main"/><color name="lapel" value="#171B27"/><color name="seam" shade="0.6"/>
-					<slot name="body" loose="0.028"/><slot name="left-arm" loose="0.024 0.030"/><slot name="right-arm" mirror="left-arm"/></garment>)",
+					<slot name="body" loose="0.028"/><slot name="legs" loose="0.028 0.034" sides="back"/><slot name="left-arm" loose="0.024 0.030"/><slot name="right-arm" mirror="left-arm"/></garment>)",
 				{
 					{"body-front.svg", kBodySize,
 					 R"(<g data-color="main"><path d="M0,0 L68,0 Q80,80 97,146 Q84,176 44,196 L0,206 Z"/><path d="M200,0 L132,0 Q120,80 103,146 Q116,176 156,196 L200,206 Z"/></g>
@@ -87,9 +88,12 @@ namespace assets {
 						<path data-lod="48" fill="#F3EFE6" d="M160,92 L176,88 L178,98 L162,101 Z"/>
 						<g data-lod="48" fill="#C9A24A"><circle cx="84" cy="150" r="4"/><circle cx="116" cy="150" r="4"/><circle cx="78" cy="166" r="4"/><circle cx="122" cy="166" r="4"/></g>)"},
 					{"body-back.svg", kBodySize,
-					 R"(<path data-color="main" d="M0,0 L200,0 L200,206 L180,240 L20,240 L0,206 Z"/><path data-color="lapel" d="M20,0 L180,0 L150,16 L50,16 Z"/>
-						<g data-lod="48" data-color="seam" fill="none" stroke="#000000" stroke-width="3"><path d="M100,16 L100,240"/><path d="M22,60 Q66,110 62,240"/><path d="M178,60 Q134,110 138,240"/></g>
+					 R"(<path data-color="main" d="M0,0 L200,0 L200,206 L164,214 L164,260 L36,260 L36,214 L0,206 Z"/><path data-color="lapel" d="M20,0 L180,0 L150,16 L50,16 Z"/>
+						<g data-lod="48" data-color="seam" fill="none" stroke="#000000" stroke-width="3"><path d="M100,16 L100,260"/><path d="M22,60 Q66,110 62,260"/><path d="M178,60 Q134,110 138,260"/></g>
 						<g data-lod="48" fill="#C9A24A"><circle cx="72" cy="214" r="5"/><circle cx="128" cy="214" r="5"/></g>)"},
+					{"legs-back.svg", kLegsSize,
+					 R"(<g data-color="main"><path d="M36,0 L99,0 Q97,90 86,300 L60,300 Q46,150 36,0 Z"/><path d="M164,0 L101,0 Q103,90 114,300 L140,300 Q154,150 164,0 Z"/></g>
+						<g data-lod="48" data-color="seam" fill="none" stroke="#000000" stroke-width="3"><path d="M62,0 L74,290"/><path d="M138,0 L126,290"/></g>)"},
 					{"left-arm-front.svg", kArmSize, jacketArm},
 					{"left-arm-back.svg", kArmSize, jacketArm + R"(<g data-lod="48" fill="#C9A24A"><circle cx="22" cy="204" r="4"/><circle cx="22" cy="192" r="4"/></g>)"},
 				},
@@ -153,17 +157,29 @@ namespace assets {
 				},
 			},
 			{
+				"SlotSkirt",
+				"#7C6A9C",
+				R"(<garment fits="Human" kind="skirt" places="legs" layer="Clothes" materialGroup="cloth"><color name="main"/><slot name="body" loose="0.014"/><slot name="legs" loose="0.014 0.05"/></garment>)",
+				{
+					{"body-front.svg", kBodySize, skirtBody},
+					{"body-back.svg", kBodySize, skirtBody},
+					{"legs-front.svg", kLegsSize, skirtLegs},
+					{"legs-back.svg", kLegsSize, skirtLegs},
+				},
+			},
+			{
 				"OpenCoat",
 				"#46584A",
 				R"(<garment fits="Human" kind="coat" places="body legs" layer="Over" materialGroup="cloth">
 					<color name="main"/><color name="trim" value="#2C3A30"/>
-					<slot name="body" loose="0.028"/><slot name="legs" loose="0.028 0.06" back="plain"/><slot name="left-arm" loose="0.022 0.030"/><slot name="right-arm" mirror="left-arm"/></garment>)",
+					<slot name="body" loose="0.028"/><slot name="legs" loose="0.028 0.06"/><slot name="left-arm" loose="0.022 0.030"/><slot name="right-arm" mirror="left-arm"/></garment>)",
 				{
 					{"body-front.svg", kBodySize,
 					 R"(<g data-color="main"><path d="M0,0 L62,0 L76,120 L76,260 L0,260 Z"/><path d="M200,0 L138,0 L124,120 L124,260 L200,260 Z"/></g>
 						<g data-color="trim"><path d="M62,0 L42,0 L52,90 L76,120 Z"/><path d="M138,0 L158,0 L148,90 L124,120 Z"/></g>)"},
 					{"body-back.svg", kBodySize, R"(<path data-color="main" d="M0,0 H200 V260 H0 Z"/><path data-color="trim" d="M0,165 H200 V178 H0 Z"/>)"},
-					{"legs-front.svg", kLegsSize, R"(<g data-color="main"><path d="M0,0 L76,0 L66,240 L0,240 Z"/><path d="M200,0 L124,0 L134,240 L200,240 Z"/></g>)"},
+					{"legs-front.svg", kLegsSize, R"(<g data-color="main"><path d="M0,0 L76,0 L76,45 L66,240 L0,240 Z"/><path d="M200,0 L124,0 L124,45 L134,240 L200,240 Z"/></g>)"},
+					{"legs-back.svg", kLegsSize, R"(<path data-color="main" d="M0,0 H200 V240 H0 Z"/>)"},
 					{"left-arm-front.svg", kArmSize, coatArm},
 					{"left-arm-back.svg", kArmSize, coatArm},
 				},
@@ -201,6 +217,25 @@ namespace assets {
 
 	inline std::string drawingText(const TestDrawing& drawing) {
 		return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 " + drawing.viewBox + "\">" + drawing.shapes + "</svg>";
+	}
+
+	/// Two bands down a drawing with both edges of each toothed: of what a drawing can hold, what takes the most vertices.
+	inline std::string raggedBands(float width, float height, int teeth) {
+		std::string shapes;
+		for (const bool right : {false, true}) {
+			std::string down;
+			std::string up;
+			for (int tooth = 0; tooth <= teeth; ++tooth) {
+				const float in = tooth % 2 == 0 ? 0.0F : 0.06F;
+				const auto	corner = [&](float across) {
+					 return std::to_string(width * (right ? 1.0F - across : across)) + "," + std::to_string(height * static_cast<float>(tooth) / static_cast<float>(teeth)) + " ";
+				};
+				down += corner(0.40F + in);
+				up.insert(0, corner(0.04F + in));
+			}
+			shapes += "<path data-color=\"main\" d=\"M" + down + up + "Z\"/>";
+		}
+		return shapes;
 	}
 
 	/// What every garment's def has beside its <garment>.
