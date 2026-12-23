@@ -149,6 +149,10 @@ namespace world_sim::testing {
 			}
 			// What the strip's tool picker asked for, in order.
 			[[nodiscard]] const std::vector<assets::FoundationTool>& foundationToolPicks() const { return pickedFoundationTools; }
+			// What the gameplay bar's menus and the selection panel's demolish buttons called, in order.
+			std::vector<std::string> calls;
+			// What the panel shows; the colonist when unset.
+			std::optional<Selection> selection;
 
 			void onEnter(app::App& /*app*/) override {
 				theme::apply(ui());
@@ -156,6 +160,9 @@ namespace world_sim::testing {
 					.root = root(),
 					.traits = traits,
 					.entries = ecs::testing::shippedEntries(),
+					.onOpenStorageConfig = [this](ecs::EntityID /*container*/, const std::string& /*defName*/) { calls.emplace_back("configure"); },
+					.onDemolishFoundation = [this] { calls.emplace_back("demolish foundation"); },
+					.onDemolishBuilding = [this] { calls.emplace_back("demolish building"); },
 					.onFoundationToolSelected =
 						[this](assets::FoundationTool tool) {
 							pickedFoundationTools.push_back(tool);
@@ -165,9 +172,9 @@ namespace world_sim::testing {
 					.onKeyGuideOpened = [this] { drawingSystem->toggleKeyGuide(); },
 				};
 				if (wireBarCallbacks) {
-					args.onStructureSelected = [](const std::string& /*structure*/) {};
-					args.onOrderSelected = [](const std::string& /*kind*/) {};
-					args.onProductionSelected = [](const std::string& /*defName*/) {};
+					args.onStructureSelected = [this](const std::string& structure) { calls.push_back("build " + structure); };
+					args.onOrderSelected = [this](const std::string& kind) { calls.push_back("order " + kind); };
+					args.onProductionSelected = [this](const std::string& defName) { calls.push_back("place " + defName); };
 					args.onRoomsToggle = [] {};
 					// GameScene's stepWallLook and setWallLook: the scene holds the view, steps it with the step the game
 					// uses, and names it on the bar's button.
@@ -201,10 +208,6 @@ namespace world_sim::testing {
 				placement = std::make_unique<PlacementSystem>(PlacementSystem::Args{
 					.world = &world,
 					.camera = &camera,
-					.callbacks = {
-						.onShowBuildMenu = [this](const std::vector<BuildMenuItem>& items) { gameUI->showBuildMenu(items); },
-						.onHideBuildMenu = [this] { gameUI->hideBuildMenu(); }
-					},
 				});
 				spawned.station = placement->spawnEntity("CraftingArea", ecs::test::pointFromLanding({4.0F, 0.0F}), 0);
 				spawned.storageContainer = placement->spawnEntity("StorageBox", ecs::test::pointFromLanding({-4.0F, 0.0F}), 0);
@@ -224,7 +227,8 @@ namespace world_sim::testing {
 					world,
 					assets::AssetRegistry::Get(),
 					assets::RecipeRegistry::Get(),
-					ColonistSelection{.entityId = spawned.colonist}
+					selection.value_or(ColonistSelection{.entityId = spawned.colonist}),
+					&drawingSystem->world()
 				);
 			}
 
@@ -234,8 +238,6 @@ namespace world_sim::testing {
 				gameUI.reset();
 				ecs::GoalTaskRegistry::Get().clear();
 			}
-
-			void openBuildMenu() { placement->toggleBuildMenu(); }
 
 			// The Drawing Settings the key guide reads, as GameScene reads the player's.
 			DrawingSettings drawingSettings{.showKeyGuide = true};
@@ -870,10 +872,98 @@ namespace world_sim::testing {
 		EXPECT_TRUE(shown("wall_view_toggle")->isEnabledInTree());
 	}
 
-	// The build menu, both task lists and a stack of toasts, everything that grows over the play area at once.
+	// Each entry of the bar's menus is found by an id that says what it does, and a click on it does that.
+	TEST_F(SceneLayout, AnEntryOfTheGameplayBarsMenusIsPickedByItsId) {
+		struct Entry {
+			const char* dropdown;
+			const char* id;
+			const char* call;
+		};
+		HudScene& scene = openHud({}, true);
+		for (const Entry& entry :
+			 {Entry{"orders_dropdown", "orders_menu_chop", "order chop"},
+			  Entry{"orders_dropdown", "orders_menu_cancel", "order "},
+			  Entry{"build_dropdown", "build_menu_foundation", "build foundation"},
+			  Entry{"build_dropdown", "build_menu_wall", "build wall"},
+			  Entry{"build_dropdown", "build_menu_door", "build door"},
+			  Entry{"build_dropdown", "build_menu_window", "build window"},
+			  Entry{"production_dropdown", "production_menu_CraftingArea", "place CraftingArea"},
+			  Entry{"production_dropdown", "production_menu_SleepingSpot", "place SleepingSpot"}}) {
+			scene.calls.clear();
+			press(entry.dropdown);
+			press(entry.id);
+			EXPECT_EQ(scene.calls, std::vector<std::string>{entry.call}) << entry.id;
+		}
+		press("zones_dropdown");
+		for (const char* id : {"zones_menu_stockpile", "zones_menu_growing", "zones_menu_dumping"}) {
+			EXPECT_NE(shown(id), nullptr) << id;
+		}
+	}
+
+	// The selection panel's action buttons are found by what they do. A label that changes in place (a blueprint's Cancel
+	// once work goes into it) leaves the id; an action that changes in place (Demolish building, once walls stand) brings
+	// its own, with no other row built again.
+	TEST_F(SceneLayout, TheSelectionPanelsActionButtonsAreFoundByWhatTheyDo) {
+		HudScene&						 scene = openHud();
+		construction::ConstructionWorld& topology = scene.drawing().world();
+		const auto						 floor =
+			topology.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{20.0F, 0.0F}, {28.0F, 0.0F}, {28.0F, 8.0F}, {20.0F, 8.0F}}), "Wood");
+		ASSERT_TRUE(floor.ok());
+		const ecs::EntityID entity = scene.ecsWorld().createEntity();
+		scene.ecsWorld().addComponent<ecs::StructureBlueprint>(entity, ecs::StructureBlueprint{.workTotal = 10.0F});
+		topology.setEntity(floor.id, entity);
+		const auto labelOf = [this](const char* id) {
+			const auto* button = static_cast<const sitka::Button*>(shown(id));
+			return button != nullptr ? button->getLabel() : std::string{"(none)"};
+		};
+
+		scene.selection = FoundationSelection{floor.id};
+		frame();
+		ASSERT_EQ(labelOf("entity_action_demolish_foundation"), "Cancel");
+		const sitka::Component* const demolish = shown("entity_action_demolish_foundation");
+		const sitka::ComponentId firstRow = shown("entity_info_slots")->getChildren().front();
+
+		scene.ecsWorld().getComponent<ecs::StructureBlueprint>(entity)->workDone = 1.0F;
+		frame();
+		EXPECT_EQ(labelOf("entity_action_demolish_foundation"), "Demolish foundation");
+		EXPECT_EQ(shown("entity_action_demolish_foundation"), demolish) << "the same button, relabelled";
+		press("entity_action_demolish_foundation");
+		EXPECT_EQ(scene.calls, std::vector<std::string>{"demolish foundation"});
+
+		ASSERT_TRUE(topology.commitSegment(construction::test::at({21000, 1000}), construction::test::at({25000, 1000}), "Wood", "Standard", floor.id, topology.version()).ok());
+		frame();
+		EXPECT_EQ(labelOf("entity_action_demolish_building"), "Demolish building");
+		EXPECT_EQ(shown("entity_action_demolish_foundation"), nullptr);
+		EXPECT_TRUE(shown("entity_info_slots")->getChildren().front() == firstRow) << "the panel was not built again";
+		press("entity_action_demolish_building");
+		EXPECT_EQ(scene.calls, (std::vector<std::string>{"demolish foundation", "demolish building"}));
+
+		const auto actions = [this] {
+			std::vector<std::string> ids;
+			for (const sitka::ComponentId child : shown("entity_info_slots")->getChildren()) {
+				if (const std::string& id = app->scenes().top()->ui().find(child)->getId(); !id.empty()) {
+					ids.push_back(id);
+				}
+			}
+			return ids;
+		};
+		scene.selection = CraftingStationSelection{.entityId = scene.entities().station, .defName = "CraftingArea", .point = {}};
+		frame();
+		EXPECT_EQ(actions(), std::vector<std::string>{"entity_action_open_crafting"});
+		FurnitureSelection box{.entityId = scene.entities().storageContainer, .defName = "StorageBox", .point = {}, .isPackaged = false};
+		scene.selection = box;
+		frame();
+		EXPECT_EQ(actions(), (std::vector<std::string>{"entity_action_configure", "entity_action_move"}));
+		box.isPackaged = true;
+		scene.selection = box;
+		frame();
+		EXPECT_EQ(actions(), std::vector<std::string>{"entity_action_place"});
+	}
+
+	// Both task lists and a stack of toasts, everything that grows over the play area at once, under each of the
+	// gameplay bar's menus in turn.
 	TEST_F(SceneLayout, TheHudHoldsTogetherWithItsPopupsOpen) {
 		HudScene& scene = openHud([](HudScene& opened) {
-			opened.openBuildMenu();
 			for (const sitka::ToastSeverity severity :
 				 {sitka::ToastSeverity::Critical,
 				  sitka::ToastSeverity::Warning,
@@ -884,11 +974,10 @@ namespace world_sim::testing {
 					"Ada Lovelace is starving", "She has nothing to eat within reach of the colony.", severity, 0.0F
 				);
 			}
-		});
+		}, true);
 		press("tasks_header");
 		scene.hud().toggleTaskList();
 		frame();
-		ASSERT_TRUE(scene.hud().isBuildMenuVisible());
 		const sitka::Component* globalTasks = shown("tasks_scroll");
 		ASSERT_NE(globalTasks, nullptr);
 		ASSERT_FALSE(globalTasks->getChildren().empty());
@@ -899,12 +988,19 @@ namespace world_sim::testing {
 		const sitka::Component* queue = shown("task_list_content");
 		ASSERT_NE(queue, nullptr);
 		ASSERT_FALSE(queue->getChildren().empty());
-		EXPECT_EQ(lintEverywhere(), "");
+		for (const char* id : {"orders_dropdown", "build_dropdown", "production_dropdown", "zones_dropdown"}) {
+			press(id);
+			auto* dropdown = static_cast<sitka::DropdownButton*>(shown(id));
+			ASSERT_NE(dropdown, nullptr) << id;
+			ASSERT_TRUE(dropdown->isOpen()) << id;
+			EXPECT_EQ(lintEverywhere(), "") << id;
+			EXPECT_TRUE(dropdown->isOpen()) << id << " is still open after every window size and interface size";
+			dropdown->closeMenu();
+		}
 		// The colony's task list is a fixed-height box whose rows scroll.
 		EXPECT_EQ(unexpectedScrollbars({{.id = "tasks_scroll"}}), "");
 		EXPECT_EQ(debugReadoutCrowding(), "");
 		// Still open after every window size and interface size, so none drops out of the later ones unnoticed.
-		EXPECT_TRUE(scene.hud().isBuildMenuVisible());
 		EXPECT_NE(shown("task_list"), nullptr);
 		EXPECT_NE(shown("tasks_scroll"), nullptr);
 		EXPECT_NE(shown("toast_stack"), nullptr);
