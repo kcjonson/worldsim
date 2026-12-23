@@ -64,6 +64,8 @@
 #include <assets/RecipeRegistry.h>
 #include <assets/ShippedEntries.test.h>
 
+#include "../ItemCounts.test.h"
+
 #include <benchmark/benchmark.h>
 #include <test-support/RepoRoot.h>
 #include <test-support/TempFolder.h>
@@ -287,7 +289,7 @@ namespace {
 			world.addComponent<ecs::WorkQueue>(station).addJob(kSmallRecipe, 1);
 			ecs::Inventory store = ecs::Inventory::createForStorage();
 			if (index % 2 == 0) {
-				store.addItem(kWoodDef, 2);
+				addItem(store, kWoodDef, 2);
 			}
 			world.addComponent<ecs::Inventory>(station, std::move(store));
 			ecs::GoalTask craft;

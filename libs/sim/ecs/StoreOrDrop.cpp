@@ -18,6 +18,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace ecs {
@@ -39,14 +41,15 @@ namespace ecs {
 	}
 
 	uint32_t storeOrDrop(
-		World& world, const std::string& defName, uint32_t quantity, world::WorldPoint position, const DropResourceCallback& drop,
+		World& world, Goods goods, world::WorldPoint position, const DropResourceCallback& drop,
 		const std::function<void(EntityID container)>& stored
 	) {
-		if (quantity == 0) {
+		if (goods.empty()) {
 			return 0;
 		}
 
-		uint32_t remaining = quantity;
+		const std::string defName = goods.defName();
+		const uint32_t	  quantity = goods.quantity();
 		if (const auto* def = assets::AssetRegistry::Get().getDefinition(defName)) {
 			struct Candidate {
 				float	   distSq = 0.0F;
@@ -87,11 +90,12 @@ namespace ecs {
 				return a.distSq != b.distSq ? a.distSq < b.distSq : a.entity < b.entity;
 			});
 			for (const Candidate& container : inReach) {
-				if (remaining == 0) {
+				if (goods.empty()) {
 					break;
 				}
-				const uint32_t added = container.inventory->addItem(defName, std::min(remaining, container.room));
-				remaining -= added;
+				const uint32_t before = goods.quantity();
+				goods.join(container.inventory->addItem(goods.split(container.room)));
+				const uint32_t added = before - goods.quantity();
 				if (added > 0) {
 					storageChanged(world);
 					if (stored) {
@@ -104,11 +108,13 @@ namespace ecs {
 			}
 		}
 
+		const uint32_t remaining = goods.quantity();
 		if (remaining > 0) {
 			if (drop) {
-				drop(defName, position, remaining, position);
+				drop(std::move(goods), position, position);
 			} else {
 				LOG_WARNING(Engine, "[Action] Cannot drop %u x %s - drop callback not configured (lost)", remaining, defName.c_str());
+				spend(world, std::move(goods));
 			}
 		}
 		return quantity - remaining;

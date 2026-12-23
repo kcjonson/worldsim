@@ -12,6 +12,7 @@
 #include <assets/placement/PlacementExecutor.h>
 
 #include <algorithm>
+#include <utility>
 
 namespace ecs {
 
@@ -19,11 +20,22 @@ namespace ecs {
 		return placement.regrowthReadyAt(at, defNameId, now);
 	}
 
-	void makeLoosePile(World& world, EntityID entity, uint32_t defNameId, world::WorldPoint position, uint32_t quantity) {
-		world.addComponent<ResourceStack>(entity, ResourceStack{quantity});
+	void makeLoosePile(World& world, EntityID entity, world::WorldPoint position, Goods goods) {
+		const uint32_t defNameId = assets::AssetRegistry::Get().getDefNameId(goods.defName());
+		layOnPile(world.addComponent<ResourceStack>(entity, ResourceStack{}), std::move(goods));
 		if (auto* actions = world.tryGetSystem<ActionSystem>()) {
 			actions->loosePiles().add(entity, defNameId, position);
 		}
+	}
+
+	Goods liftFromPile(ResourceStack& pile, const std::string& defName, uint32_t quantity) {
+		const uint32_t lifted = std::min(quantity, pile.quantity);
+		pile.quantity -= lifted;
+		return Goods::lifted(defName, lifted);
+	}
+
+	void layOnPile(ResourceStack& pile, Goods goods) {
+		pile.quantity += goods.handOver(goods.quantity());
 	}
 
 	void destroyWorldEntity(World& world, EntityID entity) {

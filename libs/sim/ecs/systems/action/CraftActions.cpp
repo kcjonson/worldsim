@@ -73,7 +73,7 @@ namespace ecs {
 			return false;
 		}
 		for (const auto& [itemName, count] : craft.inputs) {
-			stationInv->removeItem(itemName, count);
+			spend(*world, stationInv->removeItem(itemName, count));
 		}
 
 		// Route each output by category. FURNITURE (shelves, storage containers, stations) is never seated in
@@ -107,11 +107,11 @@ namespace ecs {
 			}
 
 			const uint32_t carried = ecs::giveItemToColonist(
-				inventory, assetRegistry, itemName, count,
-				[&](const std::string& def, uint32_t qty) {
+				inventory, assetRegistry, makeGoods(*world, itemName, count),
+				[&](Goods goods) {
 					// Overflow goes into storage within reach, else a loose ground pile at the
 					// colonist's position -- which is on the mesh, so the pile is reachable/haulable.
-					ecs::storeOrDrop(*world, def, qty, dropPos, m_onDropResource);
+					ecs::storeOrDrop(*world, std::move(goods), dropPos, m_onDropResource);
 				}
 			);
 			const uint32_t dropped = count - carried;

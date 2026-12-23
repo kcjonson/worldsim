@@ -17,6 +17,8 @@
 #include <ecs/components/Transform.h>
 #include <ecs/systems/AIDecisionSystem.h>
 
+#include <ecs/ItemCounts.test.h>
+
 #include <gtest/gtest.h>
 
 #include <cstdint>
@@ -56,7 +58,7 @@ namespace world_sim {
 				ecs::setPosition(world, container, ecs::test::pointFromLanding(glm::vec2{0.0F, 0.0F}));
 				world.addComponent<ecs::Appearance>(container, ecs::Appearance{kStorageContainer});
 				ecs::Inventory inventory = ecs::Inventory::createForStorage();
-				inventory.addItem(kStone, 4);
+				addItem(inventory, kStone, 4);
 				world.addComponent<ecs::Inventory>(container, std::move(inventory));
 				world.addComponent<ecs::StorageConfiguration>(container, ecs::StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial}));
 
@@ -209,7 +211,7 @@ namespace world_sim {
 			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::None);
 			EXPECT_TRUE(model.newlyUnobtainableItems().empty()) << "one toast for one reason";
 
-			world.getComponent<ecs::Inventory>(colonist)->addItem(kAxe, 1);
+			addItem(*world.getComponent<ecs::Inventory>(colonist), kAxe, 1);
 			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Rules);
 			EXPECT_EQ(sourceLine(), "Source known [OK]");
 			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
@@ -224,7 +226,7 @@ namespace world_sim {
 			EXPECT_EQ(sourceLine(), "None to haul yet") << "a known tree and no axe";
 			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
 
-			world.getComponent<ecs::Inventory>(colonist)->addItem(kAxe, 1);
+			addItem(*world.getComponent<ecs::Inventory>(colonist), kAxe, 1);
 			(void)refresh();
 			EXPECT_EQ(sourceLine(), "None to haul yet") << "an axe nobody will swing for it";
 			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
@@ -237,14 +239,14 @@ namespace world_sim {
 		TEST_F(StorageConfigDialogModelTest, AMetMinimumWarnsOfNothingUntilItIsShortAgain) {
 			selectWood(/*treeKnown=*/true);
 			ecs::Inventory& stored = *world.getComponent<ecs::Inventory>(container);
-			ASSERT_EQ(stored.addItem(kWood, 3), 3U);
+			ASSERT_EQ(addItem(stored, kWood, 3), 3U);
 			model.setMinAmount(3);
 			ASSERT_TRUE(model.addRule(world));
 			(void)refresh();
 			EXPECT_EQ(sourceLine(), "None to haul yet");
 			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
 
-			stored.removeItem(kWood, 1);
+			removeItem(stored, kWood, 1);
 			(void)refresh();
 			EXPECT_EQ(sourceLine(), "Needs a tool [no Axe]");
 			EXPECT_EQ(model.newlyUnobtainableItems().size(), 1U);
@@ -281,7 +283,7 @@ namespace world_sim {
 		TEST_F(StorageConfigDialogModelTest, AMinimumAboveTheMaximumCountsAsTheMaximum) {
 			selectWood(/*treeKnown=*/true);
 			ecs::Inventory& stored = *world.getComponent<ecs::Inventory>(container);
-			ASSERT_EQ(stored.addItem(kWood, 2), 2U);
+			ASSERT_EQ(addItem(stored, kWood, 2), 2U);
 			model.setMinAmount(10);
 			model.setUnlimited(false);
 			model.setMaxAmount(3);
@@ -291,7 +293,7 @@ namespace world_sim {
 			EXPECT_EQ(model.rulesForSelectedItem().front().minAmount, 3U);
 			EXPECT_EQ(sourceLine(), "Needs a tool [no Axe]") << "one short of the maximum";
 
-			ASSERT_EQ(stored.addItem(kWood, 1), 1U);
+			ASSERT_EQ(addItem(stored, kWood, 1), 1U);
 			(void)refresh();
 			EXPECT_EQ(sourceLine(), "No room for more") << "at the maximum, though the minimum typed is higher";
 			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
@@ -299,7 +301,7 @@ namespace world_sim {
 
 		TEST_F(StorageConfigDialogModelTest, TheItemListCountsEveryStack) {
 			ecs::Inventory& stored = *world.getComponent<ecs::Inventory>(container);
-			ASSERT_EQ(stored.addItem(kStone, 56), 56U);
+			ASSERT_EQ(addItem(stored, kStone, 56), 56U);
 			ASSERT_EQ(stored.items.size(), 2U) << "a stack of 50 and one of 10";
 			(void)refresh();
 			ASSERT_NE(model.selectedItemData(), nullptr);

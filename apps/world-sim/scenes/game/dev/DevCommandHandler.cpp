@@ -125,6 +125,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 
 namespace world_sim {
 
@@ -537,7 +538,7 @@ namespace world_sim {
 			if (const std::string refusal = putDownRefusal(m_ctx.navigation, *point.point); !refusal.empty()) {
 				return reject(refusal);
 			}
-			m_ctx.dropLoose(material, *point.point, n);
+			m_ctx.dropLoose(ecs::makeGoods(*m_ctx.world, material, n), *point.point);
 			return answer(n, "the ground", {});
 		}
 
@@ -566,23 +567,17 @@ namespace world_sim {
 			// where=colonist takes slot=pack|hands|belt (default pack) so every gear
 			// surface can be filled for testing. hands respects the two-hand mirror.
 			const std::string slot = where == "colonist" ? param(cmd, "slot", "pack") : "pack";
-			uint32_t		  added = 0;
+			ecs::Goods		  goods = ecs::makeGoods(*m_ctx.world, material, n);
 			if (slot == "hands") {
 				const auto& registry = assets::AssetRegistry::Get();
-				if (ecs::itemIsTwoHand(registry, material)) {
-					added = ecs::addArmful(*inventory, registry, material, n);
-				} else {
-					while (added < n && inventory->pickUp(material)) {
-						++added;
-					}
-				}
+				goods = ecs::itemIsTwoHand(registry, material) ? ecs::addArmful(*inventory, registry, std::move(goods))
+															   : inventory->pickUp(std::move(goods));
 			} else if (slot == "belt") {
-				while (added < n && inventory->stowToBelt(material)) {
-					++added;
-				}
+				goods = inventory->stowToBelt(std::move(goods));
 			} else {
-				added = inventory->addItem(material, n);
+				goods = inventory->addItem(std::move(goods));
 			}
+			const uint32_t added = n - ecs::spend(*m_ctx.world, std::move(goods));
 			if (where == "storage" && added > 0) {
 				ecs::storageChanged(*m_ctx.world);
 			}

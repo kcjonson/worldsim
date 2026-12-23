@@ -24,6 +24,8 @@
 #include <assets/RecipeDef.h>
 #include <assets/RecipeRegistry.h>
 
+#include "../ItemCounts.test.h"
+
 #include <gtest/gtest.h>
 #include <ecs/LandingPoints.test.h>
 
@@ -340,7 +342,7 @@ TEST_F(MultiSystemGoalTest, PrestagedStoreMaterialsCreateNoChildGoalsAndUnblockC
 	// A station whose store ALREADY holds the full recipe input (2 Sticks).
 	auto  station = createCraftingStation({0.0F, 0.0F}, "RecipeWithInputs");
 	auto& store = world->addComponent<Inventory>(station, Inventory::createForStorage());
-	store.addItem("Stick", 2);
+	addItem(store, "Stick", 2);
 
 	runUpdates(60);
 
@@ -383,7 +385,7 @@ TEST_F(MultiSystemGoalTest, MultiUnitCraftReprovisionsBetweenUnitsAndCompletesAl
 	// exactly as ActionSystem::applyCraft does on a finished craft.
 	auto craftOneUnit = [&]() {
 		for (const auto& input : recipe.inputs) {
-			store.removeItem(input.defName, input.count);
+			removeItem(store, input.defName, input.count);
 		}
 		auto* job = queue.getNextJob();
 		ASSERT_NE(job, nullptr);
@@ -394,7 +396,7 @@ TEST_F(MultiSystemGoalTest, MultiUnitCraftReprovisionsBetweenUnitsAndCompletesAl
 	uint32_t unitsCrafted = 0;
 	for (int unit = 0; unit < 3; ++unit) {
 		// Stage materials for this unit (a colonist hauling them in -> store holds 2 Sticks).
-		store.addItem("Stick", 2);
+		addItem(store, "Stick", 2);
 		runUpdates(60);
 
 		const auto* craft = registry.getGoalByDestination(station);
@@ -519,7 +521,7 @@ TEST_F(MultiSystemGoalTest, LeftoverInOtherStationStoreDoesNotBlockHarvest) {
 	// it is an Inventory-bearing entity, but it is not a colonist, so its store is not deliverable.
 	auto  otherStation = createCraftingStation({50.0F, 50.0F}, ""); // no job
 	auto& otherStore = world->addComponent<Inventory>(otherStation, Inventory::createForStorage());
-	otherStore.addItem("Wood", 5);
+	addItem(otherStore, "Wood", 5);
 
 	// The station that actually needs Wood.
 	createCraftingStation({0.0F, 0.0F}, "WoodRecipe");
@@ -914,7 +916,7 @@ TEST_F(MultiSystemGoalTest, MetMinimumEmitsNoHarvest) {
 	giveColonistKnownTree(*world, {5.0F, 5.0F});
 	auto storage = createStorageWithMin(*world, {0.0F, 0.0F}, "Wood", assets::ItemCategory::RawMaterial, 10);
 	// Pre-stock the storage container to its minimum.
-	world->getComponent<Inventory>(storage)->addItem("Wood", 10);
+	addItem(*world->getComponent<Inventory>(storage), "Wood", 10);
 
 	runUpdates(60);
 
@@ -936,7 +938,7 @@ TEST_F(MultiSystemGoalTest, StockingHarvestRetiresWhenStorageContainerReachesMin
 	ASSERT_EQ(registry.goalCount(GoalType::Harvest), 1U) << "shortfall drives a stocking Harvest";
 
 	// The storage container fills to its minimum by other means (a hauled-in delivery, simulated directly).
-	world->getComponent<Inventory>(storage)->addItem("Wood", 10);
+	addItem(*world->getComponent<Inventory>(storage), "Wood", 10);
 
 	runUpdates(60); // reconcile pass sees the met minimum
 
@@ -969,7 +971,7 @@ TEST_F(MultiSystemGoalTest, AFullStorageContainerKeepsItsUmbrella) {
 	const uint64_t umbrellaId = umbrella->id;
 
 	auto& inventory = *world->getComponent<Inventory>(container);
-	inventory.addItem("Stick", inventory.addableCount("Stick"));
+	addItem(inventory, "Stick", inventory.addableCount("Stick"));
 	ASSERT_EQ(inventory.addableCount("Stick"), 0U);
 	runUpdates(60);
 	ASSERT_NE(registry.getGoalByDestination(container), nullptr) << "full, it keeps its umbrella";
@@ -977,7 +979,7 @@ TEST_F(MultiSystemGoalTest, AFullStorageContainerKeepsItsUmbrella) {
 	EXPECT_EQ(registry.remainingNeed(*world, umbrellaId, assets::AssetRegistry::Get().getDefNameId("Stick"), NeedBasis::Stock), 0U)
 		<< "and wants nothing";
 
-	inventory.removeItem("Stick", 5);
+	removeItem(inventory, "Stick", 5);
 	runUpdates(60);
 	ASSERT_NE(registry.getGoalByDestination(container), nullptr);
 	EXPECT_EQ(registry.getGoalByDestination(container)->id, umbrellaId) << "the same root once room returns";
@@ -1047,7 +1049,7 @@ TEST_F(MultiSystemGoalTest, ACutNobodyHoldsTheToolForStaysOpen) {
 	const auto	   holdsAxe = member();
 	const uint32_t treeId = assetReg.getDefNameId("TestAxeTree");
 	world->getComponent<Memory>(knowsTree)->rememberWorldEntity(fromLanding(5.0F, 5.0F), treeId, assetReg.getCapabilityMask(treeId));
-	world->getComponent<Inventory>(holdsAxe)->addItem("TestAxe", 1);
+	addItem(*world->getComponent<Inventory>(holdsAxe), "TestAxe", 1);
 
 	createStorageWithMin(*world, {0.0F, 0.0F}, "Wood", assets::ItemCategory::RawMaterial, 10);
 	createCraftingStation({9.0F, 0.0F}, "WoodRecipe");
@@ -1062,10 +1064,10 @@ TEST_F(MultiSystemGoalTest, ACutNobodyHoldsTheToolForStaysOpen) {
 	};
 	expectBothCutsWaitOn("Axe", "the one who knows the tree has no axe, and the one with the axe knows no tree");
 
-	world->getComponent<Inventory>(knowsTree)->addItem("TestAxe", 1);
+	addItem(*world->getComponent<Inventory>(knowsTree), "TestAxe", 1);
 	expectBothCutsWaitOn("", "one colonist both knows the tree and holds the axe");
 
-	world->getComponent<Inventory>(knowsTree)->removeItem("TestAxe", 1);
+	removeItem(*world->getComponent<Inventory>(knowsTree), "TestAxe", 1);
 	expectBothCutsWaitOn("Axe", "he put it down");
 }
 

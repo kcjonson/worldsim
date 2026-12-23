@@ -46,6 +46,8 @@
 #include <ecs/systems/ConstructionSystem.h>
 
 #include <glm/geometric.hpp>
+#include <ecs/ItemCounts.test.h>
+
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
 #include <test-support/TempFolder.h>
@@ -2014,9 +2016,9 @@ namespace {
 			DrawingCloseTest::SetUp();
 			auto& construction = seen.world.getSystem<ecs::ConstructionSystem>();
 			construction.setConstructionWorld(&drawing->world());
-			construction.setDropResourceCallback([this](const std::string& defName, world::WorldPoint at, uint32_t quantity, world::WorldPoint) {
+			construction.setDropResourceCallback(ecs::countedDrops([this](const std::string& defName, world::WorldPoint at, uint32_t quantity, world::WorldPoint) {
 				drops.push_back({defName, quantity, ecs::test::metersFromSheetZero(at)});
-			});
+			}));
 			construction.setStructureDeconstructedCallback([this](ecs::EntityID entity) {
 				const auto* structure = seen.world.getComponent<ecs::Structure>(entity);
 				if (structure->kind == ecs::StructureKind::Wall) {

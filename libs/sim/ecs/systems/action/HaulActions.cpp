@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <string>
 #include <utility>
 
 namespace ecs {
@@ -40,24 +41,16 @@ namespace ecs {
 		// What the target does not take goes back to the colonist and never out of the world: to the hands it
 		// left, then the pack, then any free hand, and what fits nowhere on him is put in storage within reach or
 		// dropped where he stands.
-		const auto giveBack = [&](uint32_t leftover) {
-			uint32_t returned = 0;
+		const auto giveBack = [&](Goods leftover) {
 			if (twoHand) {
-				returned = ecs::addArmful(inventory, registry, receiver.itemDefName, leftover);
+				leftover = ecs::addArmful(inventory, registry, std::move(leftover));
 			} else {
 				const uint32_t inHandsNow = ecs::handHeldQuantity(inventory, receiver.itemDefName);
-				const uint32_t toHands = std::min(leftover, inHandsBefore > inHandsNow ? inHandsBefore - inHandsNow : 0U);
-				while (returned < toHands && inventory.pickUp(receiver.itemDefName)) {
-					++returned;
-				}
-				returned += inventory.addItem(receiver.itemDefName, leftover - returned);
-				while (returned < leftover && inventory.pickUp(receiver.itemDefName)) {
-					++returned;
-				}
+				leftover.join(inventory.pickUp(leftover.split(inHandsBefore > inHandsNow ? inHandsBefore - inHandsNow : 0U)));
+				leftover = inventory.addItem(std::move(leftover));
+				leftover = inventory.pickUp(std::move(leftover));
 			}
-			if (returned < leftover) {
-				ecs::storeOrDrop(*world, receiver.itemDefName, leftover - returned, colonistPosition, m_onDropResource);
-			}
+			ecs::storeOrDrop(*world, std::move(leftover), colonistPosition, m_onDropResource);
 		};
 
 		// Craft-material delivery, mirroring the build-site path: the material is MOVED from the
@@ -94,7 +87,8 @@ namespace ecs {
 					static_cast<unsigned long long>(stationEntity), receiver.itemDefName.c_str());
 				return false;
 			}
-			const uint32_t removed = ecs::removeAvailable(inventory, receiver.itemDefName, toDeposit);
+			Goods		   goods = ecs::removeAvailable(inventory, receiver.itemDefName, toDeposit);
+			const uint32_t removed = goods.quantity();
 			if (removed == 0) {
 				LOG_WARNING(Engine, "[Action] Craft deposit failed: %s not in inventory", receiver.itemDefName.c_str());
 				return false;
@@ -102,10 +96,11 @@ namespace ecs {
 
 			// removed is already capped to the remaining recipe need, so the store has room for all
 			// of it (createForStorage gives ample slots); add and credit exactly that.
-			uint32_t added = stationInv->addItem(receiver.itemDefName, removed);
+			goods = stationInv->addItem(std::move(goods));
+			const uint32_t added = removed - goods.quantity();
 			if (added < removed) {
 				// Defensive: store slot-limited below the metered amount. Keep the surplus carried.
-				giveBack(removed - added);
+				giveBack(std::move(goods));
 				LOG_WARNING(Engine, "[Action] Craft station full: deposited %u of %u x %s", added, removed, receiver.itemDefName.c_str());
 			}
 
@@ -121,7 +116,8 @@ namespace ecs {
 
 		// The goods come from wherever the colonist carries them, the pack before the hands: every reader that
 		// sized this deposit counted both (availableQuantity).
-		const uint32_t removed = ecs::removeAvailable(inventory, receiver.itemDefName, receiver.quantity);
+		Goods		   goods = ecs::removeAvailable(inventory, receiver.itemDefName, receiver.quantity);
+		const uint32_t removed = goods.quantity();
 		if (removed == 0) {
 			LOG_WARNING(Engine, "[Action] Deposit failed: %s not in inventory", receiver.itemDefName.c_str());
 			return false;
@@ -132,11 +128,11 @@ namespace ecs {
 		// the blueprint's delivered[] manifest, capped at its requirement. A storage container
 		// owns an Inventory and the goods land there. These are the only two deposit targets.
 		if (auto* blueprint = world->getComponent<StructureBlueprint>(storageEntity)) {
-			const uint32_t recorded = blueprint->recordDelivery(receiver.itemDefName, removed);
+			const uint32_t recorded = goods.handOver(blueprint->recordDelivery(receiver.itemDefName, removed));
 			if (recorded < removed) {
 				// Over the requirement: bounce the surplus back to the colonist rather than overfilling
 				// the manifest.
-				giveBack(removed - recorded);
+				giveBack(std::move(goods));
 			}
 			LOG_INFO(
 				Engine,
@@ -158,12 +154,13 @@ namespace ecs {
 					storageRoomFor(*config, *storageInv, receiver.itemDefName, itemDef != nullptr ? itemDef->category : assets::ItemCategory::None)
 				);
 			}
-			const uint32_t added = storageInv->addItem(receiver.itemDefName, takes);
+			goods.join(storageInv->addItem(goods.split(takes)));
+			const uint32_t added = removed - goods.quantity();
 			if (added > 0) {
 				storageChanged(*world);
 			}
 			if (added < removed) {
-				giveBack(removed - added);
+				giveBack(std::move(goods));
 				LOG_DEBUG(Engine, "[Action] Storage took %u of %u x %s; the rest stays carried", added, removed, receiver.itemDefName.c_str());
 			} else {
 				LOG_INFO(
@@ -177,7 +174,7 @@ namespace ecs {
 			return added > 0;
 		}
 		// Target is neither a build site nor a storage container (destroyed/gone): put the items back.
-		giveBack(removed);
+		giveBack(std::move(goods));
 		LOG_WARNING(
 			Engine, "[Action] Deposit target %llu not found, items returned to inventory", static_cast<unsigned long long>(receiver.receiverEntityId)
 		);
@@ -279,38 +276,36 @@ namespace ecs {
 			return;
 		}
 
-		const auto& itemName = handSlot->defName;
-		uint32_t	quantity = handSlot->quantity;
-
 		// Check if item can go in backpack (1-handed items only)
-		bool canBackpack = !ecs::itemIsTwoHand(assets::AssetRegistry::Get(), itemName);
+		const std::string itemName = handSlot->defName;
+		const bool		  canBackpack = !ecs::itemIsTwoHand(assets::AssetRegistry::Get(), itemName);
+		Goods			  held = liftFrom(handSlot, handSlot->quantity);
+		const uint32_t	  quantity = held.quantity();
 
 		if (canBackpack) {
 			// One-hand item: try the belt first (quick-draw tool slot), then the backpack, then drop.
 			// A single belt slot holds one item; only attempt it for the common quantity-1 hand stack.
-			if (quantity == 1 && inventory.stowToBelt(itemName)) {
-				LOG_DEBUG(Engine, "[Action] Stowed %s from %s hand to belt", itemName.c_str(), handName);
-				handSlot.reset();
-				return;
+			if (quantity == 1) {
+				held = inventory.stowToBelt(std::move(held));
+				if (held.empty()) {
+					LOG_DEBUG(Engine, "[Action] Stowed %s from %s hand to belt", itemName.c_str(), handName);
+					return;
+				}
 			}
 
 			// Try to stow in backpack
-			uint32_t added = inventory.addItem(itemName, quantity);
-			if (added == quantity) {
+			held = inventory.addItem(std::move(held));
+			if (held.empty()) {
 				LOG_DEBUG(Engine, "[Action] Stowed %u x %s from %s hand to backpack", quantity, itemName.c_str(), handName);
-			} else {
-				// Backpack full - put away or drop what couldn't fit
-				const uint32_t toDispose = quantity - added;
-				ecs::storeOrDrop(*world, itemName, toDispose, dropPosition, m_onDropResource);
-				LOG_DEBUG(Engine, "[Action] Got rid of %u x %s from %s hand (backpack full)", toDispose, itemName.c_str(), handName);
+				return;
 			}
-		} else {
-			// 2-handed item in hand - can't be packed, so put away or drop
-			ecs::storeOrDrop(*world, itemName, quantity, dropPosition, m_onDropResource);
-			LOG_DEBUG(Engine, "[Action] Got rid of %u x %s from %s hand (2-handed item)", quantity, itemName.c_str(), handName);
 		}
-
-		handSlot.reset();
+		// The backpack is full, or a 2-handed item that can't be packed: put away or drop what is left
+		LOG_DEBUG(
+			Engine, "[Action] Got rid of %u x %s from %s hand (%s)", held.quantity(), itemName.c_str(), handName,
+			canBackpack ? "backpack full" : "2-handed item"
+		);
+		ecs::storeOrDrop(*world, std::move(held), dropPosition, m_onDropResource);
 	}
 
 	void ActionSystem::stowHeldToolsForArmful(Inventory& inventory, world::WorldPoint dropPosition) {
@@ -320,8 +315,8 @@ namespace ecs {
 		ecs::stowHeldOneHandItemsToFreeHands(
 			inventory,
 			assets::AssetRegistry::Get(),
-			[this, dropPosition](const std::string& defName, uint32_t count) {
-				ecs::storeOrDrop(*world, defName, count, dropPosition, m_onDropResource);
+			[this, dropPosition](Goods goods) {
+				ecs::storeOrDrop(*world, std::move(goods), dropPosition, m_onDropResource);
 			}
 		);
 	}
@@ -333,12 +328,9 @@ namespace ecs {
 		if (!inventory.leftHand.has_value() || !ecs::itemIsTwoHand(registry, inventory.leftHand->defName)) {
 			return;
 		}
-		const std::optional<ItemStack> armful = inventory.putDown(inventory.leftHand->defName);
-		if (!armful.has_value()) {
-			return;
-		}
-		ecs::storeOrDrop(*world, armful->defName, armful->quantity, actor.position, m_onDropResource);
-		if (actor.task.suspended && actor.task.suspended->itemDefNameId == registry.getDefNameId(armful->defName)) {
+		const std::string armful = inventory.leftHand->defName;
+		ecs::storeOrDrop(*world, inventory.putDown(armful), actor.position, m_onDropResource);
+		if (actor.task.suspended && actor.task.suspended->itemDefNameId == registry.getDefNameId(armful)) {
 			actor.task.discardSuspended();
 		}
 	}
@@ -350,11 +342,7 @@ namespace ecs {
 		if (inventory.leftHand.has_value() && inventory.rightHand.has_value()
 			&& inventory.leftHand->defName == inventory.rightHand->defName
 			&& ecs::itemIsTwoHand(assets::AssetRegistry::Get(), inventory.leftHand->defName)) {
-			const std::string defName  = inventory.leftHand->defName;
-			const uint32_t	  quantity = inventory.leftHand->quantity;
-			ecs::storeOrDrop(*world, defName, quantity, dropPosition, m_onDropResource);
-			inventory.leftHand.reset();
-			inventory.rightHand.reset();
+			ecs::storeOrDrop(*world, inventory.putDown(), dropPosition, m_onDropResource);
 			return;
 		}
 		clearHandItem(inventory.leftHand, inventory, dropPosition, "left");

@@ -24,6 +24,8 @@
 #include <polygon/Polygon.h>
 #include <predicates/Predicates.h>
 
+#include "../ItemCounts.test.h"
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -413,7 +415,7 @@ namespace {
 			auto entity = world->createEntity();
 			world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 			auto inv = Inventory::createForColonist();
-			inv.addItem("Wood", woodCarried); // 10 slots x 40 stack holds well over one trip's worth
+			addItem(inv, "Wood", woodCarried); // 10 slots x 40 stack holds well over one trip's worth
 			world->addComponent<Inventory>(entity, std::move(inv));
 			return entity;
 		}
@@ -657,12 +659,12 @@ TEST_F(ConstructionGoalEmissionTest, CancelledPartiallyDeliveredSiteDumpsDeliver
 	// Capture ground-pile drops the system requests, and accept the no-work removal so the branch
 	// runs to completion (a null deconstructed callback would only warn).
 	std::vector<std::tuple<std::string, float, float, uint32_t>> drops;
-	construction->setDropResourceCallback([&](const std::string& defName, world::WorldPoint at, uint32_t qty, world::WorldPoint) {
+	construction->setDropResourceCallback(countedDrops([&](const std::string& defName, world::WorldPoint at, uint32_t qty, world::WorldPoint) {
 				const glm::vec2 landed = world::offset(kLanding, at);
 				const float		x = landed.x;
 				const float		y = landed.y;
 		drops.emplace_back(defName, x, y, qty);
-	});
+	}));
 	bool removed = false;
 	construction->setStructureDeconstructedCallback([&](EntityID e) {
 		if (e == foundation) {
@@ -727,12 +729,12 @@ TEST_F(ConstructionGoalEmissionTest, BuiltStructureDemolishDoesNotDropSalvageAtO
 	auto foundation = createBuiltDemolishing(StructureKind::Foundation); // built, delivered Wood 30
 
 	std::vector<std::tuple<std::string, float, float, uint32_t>> drops;
-	construction->setDropResourceCallback([&](const std::string& defName, world::WorldPoint at, uint32_t qty, world::WorldPoint) {
+	construction->setDropResourceCallback(countedDrops([&](const std::string& defName, world::WorldPoint at, uint32_t qty, world::WorldPoint) {
 				const glm::vec2 landed = world::offset(kLanding, at);
 				const float		x = landed.x;
 				const float		y = landed.y;
 		drops.emplace_back(defName, x, y, qty);
-	});
+	}));
 
 	refresh();
 
@@ -1021,7 +1023,7 @@ TEST_F(OpeningHostGateTest, CancellingABlueprintWallCancelsItsOpeningBlueprintAn
 	world->addComponent<StructureBlueprint>(wallEntity, wallBlueprint);
 
 	std::vector<std::pair<std::string, uint32_t>> drops;
-	construction->setDropResourceCallback([&](const std::string& defName, world::WorldPoint, uint32_t qty, world::WorldPoint) { drops.emplace_back(defName, qty); });
+	construction->setDropResourceCallback(countedDrops([&](const std::string& defName, world::WorldPoint, uint32_t qty, world::WorldPoint) { drops.emplace_back(defName, qty); }));
 	std::vector<EntityID> removed;
 	construction->setStructureDeconstructedCallback([&](EntityID entity) { removed.push_back(entity); });
 
@@ -1053,7 +1055,7 @@ TEST_F(OpeningHostGateTest, ADemolishedWorkedWallMarksAnOpeningAndLeavesItsMater
 	auto wallEntity = createBuiltDemolishing(StructureKind::Wall, hostSegment);
 
 	std::vector<std::pair<std::string, uint32_t>> drops;
-	construction->setDropResourceCallback([&](const std::string& defName, world::WorldPoint, uint32_t qty, world::WorldPoint) { drops.emplace_back(defName, qty); });
+	construction->setDropResourceCallback(countedDrops([&](const std::string& defName, world::WorldPoint, uint32_t qty, world::WorldPoint) { drops.emplace_back(defName, qty); }));
 	std::vector<EntityID> removed;
 	construction->setStructureDeconstructedCallback([&](EntityID entity) { removed.push_back(entity); });
 
@@ -1091,9 +1093,9 @@ TEST_F(OpeningHostGateTest, CancelBlueprintRemovesAWallAndItsOpeningsAtOnce) {
 	topology.setSegmentEntity(hostSegment, wallEntity);
 
 	std::vector<std::pair<std::string, uint32_t>> drops;
-	construction->setDropResourceCallback([&](const std::string& defName, world::WorldPoint, uint32_t qty, world::WorldPoint) {
+	construction->setDropResourceCallback(countedDrops([&](const std::string& defName, world::WorldPoint, uint32_t qty, world::WorldPoint) {
 		drops.emplace_back(defName, qty);
-	});
+	}));
 	// What GameScene's deconstructed callback does with the topology; the entities stay alive, as they do
 	// until the deferred destroy.
 	std::vector<EntityID> removed;
@@ -1129,13 +1131,13 @@ TEST_F(OpeningHostGateTest, DropDeliveredBeyondRequiredKeepsTheNeedAndDropsTheRe
 	blueprint->required = {{"Wood", 6}};
 	std::vector<std::pair<std::string, uint32_t>> drops;
 	glm::vec2									  droppedAt{0.0F, 0.0F};
-	construction->setDropResourceCallback([&](const std::string& defName, world::WorldPoint at, uint32_t qty, world::WorldPoint) {
+	construction->setDropResourceCallback(countedDrops([&](const std::string& defName, world::WorldPoint at, uint32_t qty, world::WorldPoint) {
 				const glm::vec2 landed = world::offset(kLanding, at);
 				const float		x = landed.x;
 				const float		y = landed.y;
 		drops.emplace_back(defName, qty);
 		droppedAt = {x, y};
-	});
+	}));
 
 	construction->dropDeliveredBeyondRequired(site, fromLanding(5.0F, 7.0F));
 	EXPECT_EQ(drops, (std::vector<std::pair<std::string, uint32_t>>{{"Wood", 4}}));
@@ -1206,12 +1208,12 @@ TEST_F(OpeningHostGateTest, AFloorRemovalWaitsOnTheWallsOverItsPartThenClearsIt)
 	const EntityID order = createBuiltDemolishing(StructureKind::FloorRemoval, removal.id, {8.5F, 2.0F});
 
 	std::vector<std::pair<std::string, glm::vec2>> drops;
-	construction->setDropResourceCallback([&](const std::string& defName, world::WorldPoint at, uint32_t, world::WorldPoint) {
+	construction->setDropResourceCallback(countedDrops([&](const std::string& defName, world::WorldPoint at, uint32_t, world::WorldPoint) {
 				const glm::vec2 landed = world::offset(kLanding, at);
 				const float		x = landed.x;
 				const float		y = landed.y;
 		drops.emplace_back(defName, glm::vec2{x, y});
-	});
+	}));
 	std::vector<glm::vec2> setDowns;
 	construction->setPackagedSetDownCallback([&](world::WorldPoint at) {
 		setDowns.push_back(world::offset(kLanding, at));
@@ -1268,7 +1270,7 @@ TEST_F(OpeningHostGateTest, AFloorRemovalWithNoWorkStillWaitsOnItsWall) {
 	std::vector<EntityID> completed;
 	std::size_t			  drops = 0;
 	construction->setStructureDeconstructedCallback([&](EntityID entity) { completed.push_back(entity); });
-	construction->setDropResourceCallback([&](const std::string&, world::WorldPoint, uint32_t, world::WorldPoint) { ++drops; });
+	construction->setDropResourceCallback(countedDrops([&](const std::string&, world::WorldPoint, uint32_t, world::WorldPoint) { ++drops; }));
 
 	refresh();
 	EXPECT_TRUE(completed.empty()) << "the wall over the part goes first";

@@ -28,6 +28,8 @@
 #include <assets/EntryLoader.h>
 #include <assets/RecipeRegistry.h>
 
+#include "../ItemCounts.test.h"
+
 #include <gtest/gtest.h>
 
 #include <map>
@@ -331,7 +333,7 @@ namespace ecs::test {
 			}
 		};
 
-		inventory(bob).addItem("Berry", 3);
+		addItem(inventory(bob), "Berry", 3);
 		start(bob, Action::fromEntry(values("savor")));
 		advance(2.0F);
 		EXPECT_EQ(inventory(bob).getQuantity("Berry"), 3U) << "nothing to consume toward, so no round";
@@ -360,7 +362,7 @@ namespace ecs::test {
 
 		// From what the action consumes: the unit's nutrition times the scale.
 		setNeed(bob, "hunger", 20.0F);
-		inventory(bob).addItem("Berry", 3);
+		addItem(inventory(bob), "Berry", 3);
 		start(bob, Action::fromEntry(values("snack")));
 		advance(1.0F);
 		EXPECT_FLOAT_EQ(need(bob, "hunger"), 35.0F);
@@ -388,7 +390,7 @@ namespace ecs::test {
 	TEST_F(ActionEffectsTest, ConsumeUsesUpItsCountAndAConsumeThatFindsNothingStopsTheRowsAfterIt) {
 		ASSERT_NO_FATAL_FAILURE(load());
 		const EntityID bob = createColonist();
-		inventory(bob).addItem("Berry", 3);
+		addItem(inventory(bob), "Berry", 3);
 		setNeed(bob, "hunger", 20.0F);
 		start(bob, Action::fromEntry(values("snack")));
 		advance(1.0F);
@@ -397,14 +399,14 @@ namespace ecs::test {
 
 		// Effects apply in the order written: the consume finds nothing, so the restore after it does not apply and
 		// the action does not finish.
-		inventory(bob).removeItem("Berry", 2);
+		removeItem(inventory(bob), "Berry", 2);
 		setNeed(bob, "hygiene", 50.0F);
 		start(bob, Action::fromEntry(values("tidy")));
 		advance(1.0F);
 		EXPECT_FLOAT_EQ(need(bob, "hygiene"), 50.0F);
 		EXPECT_EQ(finished[bob], 1);
 
-		inventory(bob).addItem("Berry", 1);
+		addItem(inventory(bob), "Berry", 1);
 		start(bob, Action::fromEntry(values("tidy")));
 		advance(1.0F);
 		EXPECT_FLOAT_EQ(need(bob, "hygiene"), 60.0F);
@@ -418,7 +420,7 @@ namespace ecs::test {
 		const EntityID container = world->createEntity();
 		ecs::setPosition(*world, container, fromLanding(0.5F, 0.0F));
 		Inventory store = Inventory::createForStorage();
-		store.addItem("Berry", 5);
+		addItem(store, "Berry", 5);
 		world->addComponent<Inventory>(container, std::move(store));
 
 		Action	   lift = Action::fromEntry(values("lift"));
@@ -535,8 +537,8 @@ namespace ecs::test {
 		queue.addJob("Recipe_Test", 2);
 		world->addComponent<WorkQueue>(station, queue);
 		Inventory store = Inventory::createForStorage();
-		store.addItem("Stick", 2);
-		store.addItem("Stone", 1);
+		addItem(store, "Stick", 2);
+		addItem(store, "Stone", 1);
 		world->addComponent<Inventory>(station, std::move(store));
 
 		const auto crafting = [&](const ActionValues& values) {
@@ -562,7 +564,7 @@ namespace ecs::test {
 		EXPECT_EQ(finished[bob], 1);
 
 		// Checked again at completion: a store short of an input makes and spends nothing.
-		world->getComponent<Inventory>(station)->addItem("Stick", 2);
+		addItem(*world->getComponent<Inventory>(station), "Stick", 2);
 		start(bob, crafting(values("make")));
 		advance(1.0F);
 		EXPECT_EQ(world->getComponent<Inventory>(station)->getQuantity("Stick"), 2U);
@@ -754,7 +756,7 @@ namespace ecs::test {
 	TEST_F(ActionEffectsTest, AnOpenEndedConsumeEatsAUnitARoundUntilItsNeedReachesUpTo) {
 		ASSERT_NO_FATAL_FAILURE(load());
 		const EntityID bob = createColonist();
-		inventory(bob).addItem("Berry", 3);
+		addItem(inventory(bob), "Berry", 3);
 		setNeed(bob, "hunger", 60.0F);
 		start(bob, Action::fromEntry(values("feast")));
 		advance(1.0F);
@@ -778,7 +780,7 @@ namespace ecs::test {
 		EXPECT_EQ(finished[bob], 2);
 
 		// Already there: it ends at once and finishes nothing.
-		inventory(bob).addItem("Berry", 1);
+		addItem(inventory(bob), "Berry", 1);
 		setNeed(bob, "hunger", 96.0F);
 		start(bob, Action::fromEntry(values("feast")));
 		advance(2.0F);
@@ -790,8 +792,8 @@ namespace ecs::test {
 	TEST_F(ActionEffectsTest, AConsumeChoosesEachRoundsUnitByCapabilityAndCreditsItsNutrition) {
 		ASSERT_NO_FATAL_FAILURE(load());
 		const EntityID bob = createColonist();
-		inventory(bob).addItem("Bread", 2);
-		inventory(bob).addItem("Berry", 1);
+		addItem(inventory(bob), "Bread", 2);
+		addItem(inventory(bob), "Berry", 1);
 		setNeed(bob, "hunger", 10.0F);
 		start(bob, Action::fromEntry(values("feast")));
 		advance(2.0F);
@@ -807,7 +809,7 @@ namespace ecs::test {
 	TEST_F(ActionEffectsTest, AnOpenEndedConsumeInterruptedKeepsWhatItAteAndFinishesNothing) {
 		ASSERT_NO_FATAL_FAILURE(load());
 		const EntityID bob = createColonist();
-		inventory(bob).addItem("Berry", 3);
+		addItem(inventory(bob), "Berry", 3);
 		setNeed(bob, "hunger", 10.0F);
 		start(bob, Action::fromEntry(values("feast")));
 		advance(4.0F);

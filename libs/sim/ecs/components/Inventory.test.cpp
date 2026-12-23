@@ -3,6 +3,8 @@
 #include "assets/AssetDefinition.h"
 #include "assets/AssetRegistry.h"
 
+#include "../ItemCounts.test.h"
+
 #include <gtest/gtest.h>
 
 using namespace ecs;
@@ -28,7 +30,7 @@ TEST(InventoryTests, DefaultConstruction) {
 
 TEST(InventoryTests, AddSingleItem) {
 	Inventory inv;
-	uint32_t added = inv.addItem("Berry", 5);
+	uint32_t added = addItem(inv, "Berry", 5);
 
 	EXPECT_EQ(added, 5);
 	EXPECT_FALSE(inv.isEmpty());
@@ -39,9 +41,9 @@ TEST(InventoryTests, AddSingleItem) {
 
 TEST(InventoryTests, AddMultipleItemTypes) {
 	Inventory inv;
-	inv.addItem("Berry", 10);
-	inv.addItem("Stick", 5);
-	inv.addItem("Stone", 3);
+	addItem(inv, "Berry", 10);
+	addItem(inv, "Stick", 5);
+	addItem(inv, "Stone", 3);
 
 	EXPECT_EQ(inv.getSlotCount(), 3);
 	EXPECT_EQ(inv.getQuantity("Berry"), 10);
@@ -52,27 +54,12 @@ TEST(InventoryTests, AddMultipleItemTypes) {
 TEST(InventoryTests, AddToExistingStackUnbounded) {
 	// No registry: one unbounded slot soaks up the whole amount.
 	Inventory inv;
-	inv.addItem("Berry", 5);
-	uint32_t added = inv.addItem("Berry", 10);
+	addItem(inv, "Berry", 5);
+	uint32_t added = addItem(inv, "Berry", 10);
 
 	EXPECT_EQ(added, 10);
 	EXPECT_EQ(inv.getSlotCount(), 1); // still one slot, no cap reached
 	EXPECT_EQ(inv.getQuantity("Berry"), 15);
-}
-
-TEST(InventoryTests, ClearInventory) {
-	Inventory inv;
-	inv.addItem("Berry", 10);
-	inv.addItem("Stick", 5);
-
-	EXPECT_FALSE(inv.isEmpty());
-
-	inv.clear();
-
-	EXPECT_TRUE(inv.isEmpty());
-	EXPECT_EQ(inv.getSlotCount(), 0);
-	EXPECT_FALSE(inv.hasItem("Berry"));
-	EXPECT_FALSE(inv.hasItem("Stick"));
 }
 
 // ============================================================================
@@ -87,8 +74,8 @@ TEST(InventoryTests, HasSpaceWhenEmpty) {
 TEST(InventoryTests, HasSpaceWhenPartiallyFull) {
 	Inventory inv;
 	inv.maxCapacity = 3;
-	inv.addItem("Berry", 1);
-	inv.addItem("Stick", 1);
+	addItem(inv, "Berry", 1);
+	addItem(inv, "Stick", 1);
 
 	EXPECT_TRUE(inv.hasSpace());
 }
@@ -96,43 +83,43 @@ TEST(InventoryTests, HasSpaceWhenPartiallyFull) {
 TEST(InventoryTests, HasSpaceWhenFull) {
 	Inventory inv;
 	inv.maxCapacity = 2;
-	inv.addItem("Berry", 1);
-	inv.addItem("Stick", 1);
+	addItem(inv, "Berry", 1);
+	addItem(inv, "Stick", 1);
 
 	EXPECT_FALSE(inv.hasSpace());
 }
 
 TEST(InventoryTests, HasItemReturnsTrue) {
 	Inventory inv;
-	inv.addItem("Berry", 5);
+	addItem(inv, "Berry", 5);
 
 	EXPECT_TRUE(inv.hasItem("Berry"));
 }
 
 TEST(InventoryTests, HasItemReturnsFalse) {
 	Inventory inv;
-	inv.addItem("Berry", 5);
+	addItem(inv, "Berry", 5);
 
 	EXPECT_FALSE(inv.hasItem("Stick"));
 }
 
 TEST(InventoryTests, HasQuantityExact) {
 	Inventory inv;
-	inv.addItem("Berry", 10);
+	addItem(inv, "Berry", 10);
 
 	EXPECT_TRUE(inv.hasQuantity("Berry", 10));
 }
 
 TEST(InventoryTests, HasQuantityLessThanActual) {
 	Inventory inv;
-	inv.addItem("Berry", 10);
+	addItem(inv, "Berry", 10);
 
 	EXPECT_TRUE(inv.hasQuantity("Berry", 5));
 }
 
 TEST(InventoryTests, HasQuantityMoreThanActual) {
 	Inventory inv;
-	inv.addItem("Berry", 10);
+	addItem(inv, "Berry", 10);
 
 	EXPECT_FALSE(inv.hasQuantity("Berry", 15));
 }
@@ -158,8 +145,8 @@ TEST(InventoryTests, GetAllItemsEmpty) {
 
 TEST(InventoryTests, GetAllItemsMultiple) {
 	Inventory inv;
-	inv.addItem("Berry", 10);
-	inv.addItem("Stick", 5);
+	addItem(inv, "Berry", 10);
+	addItem(inv, "Stick", 5);
 
 	auto items = inv.getAllItems();
 
@@ -191,14 +178,14 @@ TEST(InventoryTests, CanAddNewItemWithSpace) {
 TEST(InventoryTests, CanAddNewItemNoSpace) {
 	Inventory inv;
 	inv.maxCapacity = 1;
-	inv.addItem("Stick", 1);
+	addItem(inv, "Stick", 1);
 
 	EXPECT_FALSE(inv.canAdd("Berry", 5)); // no free slot for a new type
 }
 
 TEST(InventoryTests, CanAddToExistingUnboundedStack) {
 	Inventory inv;
-	inv.addItem("Berry", 10);
+	addItem(inv, "Berry", 10);
 
 	EXPECT_TRUE(inv.canAdd("Berry", 5)); // unbounded stack always has room
 }
@@ -210,9 +197,9 @@ TEST(InventoryTests, CanAddToExistingUnboundedStack) {
 TEST(InventoryTests, AddItemNoSlotAvailable) {
 	Inventory inv;
 	inv.maxCapacity = 1;
-	inv.addItem("Berry", 5);
+	addItem(inv, "Berry", 5);
 
-	uint32_t added = inv.addItem("Stick", 5);
+	uint32_t added = addItem(inv, "Stick", 5);
 
 	EXPECT_EQ(added, 0);
 	EXPECT_FALSE(inv.hasItem("Stick"));
@@ -223,13 +210,13 @@ TEST(InventoryTests, FullContainerRefusesNewType) {
 	// existing unbounded stack would still accept more Berry.
 	Inventory inv;
 	inv.maxCapacity = 2;
-	inv.addItem("Berry", 5);
-	inv.addItem("Stick", 5);
+	addItem(inv, "Berry", 5);
+	addItem(inv, "Stick", 5);
 
 	EXPECT_FALSE(inv.hasSpace());
-	EXPECT_EQ(inv.addItem("Stone", 1), 0U) << "no free slot for a third type";
+	EXPECT_EQ(addItem(inv, "Stone", 1), 0U) << "no free slot for a third type";
 	EXPECT_EQ(inv.addableCount("Stone"), 0U);
-	EXPECT_GT(inv.addItem("Berry", 1), 0U) << "existing stacks still accept their own type";
+	EXPECT_GT(addItem(inv, "Berry", 1), 0U) << "existing stacks still accept their own type";
 }
 
 // ============================================================================
@@ -238,9 +225,9 @@ TEST(InventoryTests, FullContainerRefusesNewType) {
 
 TEST(InventoryTests, RemoveItemFully) {
 	Inventory inv;
-	inv.addItem("Berry", 10);
+	addItem(inv, "Berry", 10);
 
-	uint32_t removed = inv.removeItem("Berry", 10);
+	uint32_t removed = removeItem(inv, "Berry", 10);
 
 	EXPECT_EQ(removed, 10);
 	EXPECT_FALSE(inv.hasItem("Berry"));
@@ -249,9 +236,9 @@ TEST(InventoryTests, RemoveItemFully) {
 
 TEST(InventoryTests, RemoveItemPartially) {
 	Inventory inv;
-	inv.addItem("Berry", 10);
+	addItem(inv, "Berry", 10);
 
-	uint32_t removed = inv.removeItem("Berry", 3);
+	uint32_t removed = removeItem(inv, "Berry", 3);
 
 	EXPECT_EQ(removed, 3);
 	EXPECT_TRUE(inv.hasItem("Berry"));
@@ -260,9 +247,9 @@ TEST(InventoryTests, RemoveItemPartially) {
 
 TEST(InventoryTests, RemoveItemMoreThanAvailable) {
 	Inventory inv;
-	inv.addItem("Berry", 5);
+	addItem(inv, "Berry", 5);
 
-	uint32_t removed = inv.removeItem("Berry", 10);
+	uint32_t removed = removeItem(inv, "Berry", 10);
 
 	EXPECT_EQ(removed, 5);
 	EXPECT_FALSE(inv.hasItem("Berry"));
@@ -271,16 +258,16 @@ TEST(InventoryTests, RemoveItemMoreThanAvailable) {
 TEST(InventoryTests, RemoveItemNotPresent) {
 	Inventory inv;
 
-	uint32_t removed = inv.removeItem("Berry", 5);
+	uint32_t removed = removeItem(inv, "Berry", 5);
 
 	EXPECT_EQ(removed, 0);
 }
 
 TEST(InventoryTests, RemoveItemZeroQuantity) {
 	Inventory inv;
-	inv.addItem("Berry", 10);
+	addItem(inv, "Berry", 10);
 
-	uint32_t removed = inv.removeItem("Berry", 0);
+	uint32_t removed = removeItem(inv, "Berry", 0);
 
 	EXPECT_EQ(removed, 0);
 	EXPECT_EQ(inv.getQuantity("Berry"), 10);
@@ -327,12 +314,12 @@ TEST(InventoryTests, ZeroCapacity) {
 	inv.maxCapacity = 0;
 
 	EXPECT_FALSE(inv.hasSpace());
-	EXPECT_EQ(inv.addItem("Berry", 5), 0);
+	EXPECT_EQ(addItem(inv, "Berry", 5), 0);
 }
 
 TEST(InventoryTests, EmptyStringDefName) {
 	Inventory inv;
-	inv.addItem("", 5);
+	addItem(inv, "", 5);
 
 	EXPECT_TRUE(inv.hasItem(""));
 	EXPECT_EQ(inv.getQuantity(""), 5);
@@ -341,7 +328,7 @@ TEST(InventoryTests, EmptyStringDefName) {
 TEST(InventoryTests, LargeQuantities) {
 	// Unbounded fallback: a single slot holds an arbitrarily large quantity.
 	Inventory inv;
-	uint32_t added = inv.addItem("Berry", 1000000);
+	uint32_t added = addItem(inv, "Berry", 1000000);
 
 	EXPECT_EQ(added, 1000000);
 	EXPECT_EQ(inv.getQuantity("Berry"), 1000000);
@@ -352,9 +339,9 @@ TEST(InventoryTests, FillToExactCapacity) {
 	Inventory inv;
 	inv.maxCapacity = 3;
 
-	inv.addItem("Berry", 1);
-	inv.addItem("Stick", 1);
-	inv.addItem("Stone", 1);
+	addItem(inv, "Berry", 1);
+	addItem(inv, "Stick", 1);
+	addItem(inv, "Stone", 1);
 
 	EXPECT_FALSE(inv.hasSpace());
 	EXPECT_EQ(inv.getSlotCount(), 3);
@@ -368,7 +355,7 @@ TEST(InventoryTests, FillToExactCapacity) {
 TEST(InventoryTests, AddableCount_NewItemNoFreeSlotIsZero) {
 	Inventory inv;
 	inv.maxCapacity = 1;
-	inv.addItem("Wood", 1);
+	addItem(inv, "Wood", 1);
 	EXPECT_EQ(inv.addableCount("Stone"), 0U); // no slot left for a new type
 }
 
@@ -380,7 +367,7 @@ TEST(InventoryTests, AddableCount_UnboundedNewItemSaturates) {
 
 TEST(InventoryTests, AddItemZeroIsNoOp) {
 	Inventory inv;
-	EXPECT_EQ(inv.addItem("Wood", 0), 0U);
+	EXPECT_EQ(addItem(inv, "Wood", 0), 0U);
 	EXPECT_FALSE(inv.hasItem("Wood")); // no zero-quantity slot created
 	EXPECT_EQ(inv.getSlotCount(), 0U);
 }
@@ -416,7 +403,7 @@ class InventoryStackTest : public ::testing::Test {
 TEST_F(InventoryStackTest, AddSpillsAcrossStacksAtTheStackSize) {
 	// 50 Wood at a 40 stack size => a full stack of 40 plus a stack of 10 (two slots).
 	Inventory inv;
-	const uint32_t added = inv.addItem("Wood", 50);
+	const uint32_t added = addItem(inv, "Wood", 50);
 
 	EXPECT_EQ(added, 50U);
 	EXPECT_EQ(inv.getQuantity("Wood"), 50U) << "getQuantity sums across both stacks";
@@ -428,8 +415,8 @@ TEST_F(InventoryStackTest, AddSpillsAcrossStacksAtTheStackSize) {
 
 TEST_F(InventoryStackTest, AddTopsUpExistingStackBeforeOpeningNew) {
 	Inventory inv;
-	inv.addItem("Wood", 30);		   // one stack of 30
-	const uint32_t added = inv.addItem("Wood", 25); // tops the first to 40, then 15 in a new slot
+	addItem(inv, "Wood", 30);		   // one stack of 30
+	const uint32_t added = addItem(inv, "Wood", 25); // tops the first to 40, then 15 in a new slot
 
 	EXPECT_EQ(added, 25U);
 	EXPECT_EQ(inv.getQuantity("Wood"), 55U);
@@ -442,7 +429,7 @@ TEST_F(InventoryStackTest, AddStopsWhenSlotsRunOut) {
 	// 2 slots, 40 stack => capacity 80. Adding 100 takes 80 and reports the shortfall.
 	Inventory inv;
 	inv.maxCapacity = 2;
-	const uint32_t added = inv.addItem("Wood", 100);
+	const uint32_t added = addItem(inv, "Wood", 100);
 
 	EXPECT_EQ(added, 80U) << "two 40-stacks is all that fits";
 	EXPECT_EQ(inv.getQuantity("Wood"), 80U);
@@ -451,10 +438,10 @@ TEST_F(InventoryStackTest, AddStopsWhenSlotsRunOut) {
 
 TEST_F(InventoryStackTest, RemoveDrainsAcrossStacks) {
 	Inventory inv;
-	inv.addItem("Wood", 90); // stacks: 40, 40, 10 (three slots)
+	addItem(inv, "Wood", 90); // stacks: 40, 40, 10 (three slots)
 	ASSERT_EQ(inv.getSlotCount(), 3U);
 
-	const uint32_t removed = inv.removeItem("Wood", 55); // drains 10 + 40 + 5 from the back
+	const uint32_t removed = removeItem(inv, "Wood", 55); // drains 10 + 40 + 5 from the back
 
 	EXPECT_EQ(removed, 55U);
 	EXPECT_EQ(inv.getQuantity("Wood"), 35U);
@@ -467,10 +454,10 @@ TEST_F(InventoryStackTest, RemoveLeavesTheFrontStackAsThePartial) {
 	// shaving the front one to 35. The single survivor is slot 0 at 35 — proof the drain ran
 	// strictly from the back and didn't re-pack the remainder into a fresh slot.
 	Inventory inv;
-	inv.addItem("Wood", 90); // stacks: 40, 40, 10
+	addItem(inv, "Wood", 90); // stacks: 40, 40, 10
 	ASSERT_EQ(inv.items.size(), 3U);
 
-	inv.removeItem("Wood", 55);
+	removeItem(inv, "Wood", 55);
 
 	ASSERT_EQ(inv.items.size(), 1U) << "two rear stacks erased, the front one survives";
 	EXPECT_EQ(inv.items[0].quantity, 35U) << "front stack shaved last, drained strictly from the back";
@@ -478,10 +465,10 @@ TEST_F(InventoryStackTest, RemoveLeavesTheFrontStackAsThePartial) {
 
 TEST_F(InventoryStackTest, RemoveErasesEmptiedSlotsExactly) {
 	Inventory inv;
-	inv.addItem("Wood", 80); // two full stacks
+	addItem(inv, "Wood", 80); // two full stacks
 	ASSERT_EQ(inv.getSlotCount(), 2U);
 
-	EXPECT_EQ(inv.removeItem("Wood", 80), 80U);
+	EXPECT_EQ(removeItem(inv, "Wood", 80), 80U);
 	EXPECT_TRUE(inv.isEmpty()) << "draining everything leaves no empty slots behind";
 	EXPECT_EQ(inv.getSlotCount(), 0U);
 }
@@ -490,7 +477,7 @@ TEST_F(InventoryStackTest, AddableCountSumsStackHeadroomPlusFreeSlots) {
 	// 4 slots. One Wood stack at 30 (10 headroom). 3 free slots * 40 = 120. Total 130.
 	Inventory inv;
 	inv.maxCapacity = 4;
-	inv.addItem("Wood", 30);
+	addItem(inv, "Wood", 30);
 
 	EXPECT_EQ(inv.addableCount("Wood"), 10U + 3U * 40U);
 }
@@ -498,7 +485,7 @@ TEST_F(InventoryStackTest, AddableCountSumsStackHeadroomPlusFreeSlots) {
 TEST_F(InventoryStackTest, AddableCountIsZeroWhenStacksFullAndNoFreeSlot) {
 	Inventory inv;
 	inv.maxCapacity = 1;
-	inv.addItem("Wood", 40); // single slot at the cap, no headroom, no free slot
+	addItem(inv, "Wood", 40); // single slot at the cap, no headroom, no free slot
 
 	EXPECT_EQ(inv.addableCount("Wood"), 0U);
 	EXPECT_FALSE(inv.canAdd("Wood", 1));
@@ -509,10 +496,10 @@ TEST_F(InventoryStackTest, AddableCountBoundsActualAdd) {
 	// so a withdrawal from a finite pool is conserved.
 	Inventory inv;
 	inv.maxCapacity = 2;
-	inv.addItem("Wood", 75); // stacks: 40, 35 -> headroom 5, no free slot
+	addItem(inv, "Wood", 75); // stacks: 40, 35 -> headroom 5, no free slot
 	const uint32_t want = std::min(20U, inv.addableCount("Wood")); // 5
 	EXPECT_EQ(want, 5U);
-	EXPECT_EQ(inv.addItem("Wood", want), want); // nothing lost
+	EXPECT_EQ(addItem(inv, "Wood", want), want); // nothing lost
 }
 
 TEST_F(InventoryStackTest, MaterialsCompeteForAFiniteSlotPool) {
@@ -520,22 +507,22 @@ TEST_F(InventoryStackTest, MaterialsCompeteForAFiniteSlotPool) {
 	// can only land what fits in the one remaining slot, and a full pool refuses the rest.
 	Inventory inv;
 	inv.maxCapacity = 4;
-	ASSERT_EQ(inv.addItem("Wood", 90), 90U); // 40, 40, 10 -> 3 slots
+	ASSERT_EQ(addItem(inv, "Wood", 90), 90U); // 40, 40, 10 -> 3 slots
 	ASSERT_EQ(inv.getSlotCount(), 3U);
 
-	EXPECT_EQ(inv.addItem("Stone", 25), 10U) << "one Stone stack fills the last slot, the rest spills";
+	EXPECT_EQ(addItem(inv, "Stone", 25), 10U) << "one Stone stack fills the last slot, the rest spills";
 	EXPECT_EQ(inv.getQuantity("Stone"), 10U);
 	EXPECT_EQ(inv.getSlotCount(), 4U);
 	EXPECT_FALSE(inv.hasSpace());
 
-	EXPECT_EQ(inv.addItem("Stone", 5), 0U) << "no slot left, even for the same material";
+	EXPECT_EQ(addItem(inv, "Stone", 5), 0U) << "no slot left, even for the same material";
 }
 
 TEST_F(InventoryStackTest, GetAllItemsAggregatesStacksPerType) {
 	// Display must show one row per material with the summed quantity, not one per slot.
 	Inventory inv;
-	inv.addItem("Wood", 90);  // 3 stacks
-	inv.addItem("Stone", 15); // 2 stacks
+	addItem(inv, "Wood", 90);  // 3 stacks
+	addItem(inv, "Stone", 15); // 2 stacks
 
 	auto display = inv.getAllItems();
 	ASSERT_EQ(display.size(), 2U) << "two materials, two display rows (not five stacks)";
@@ -557,7 +544,7 @@ TEST_F(InventoryStackTest, GetAllItemsAggregatesStacksPerType) {
 TEST_F(InventoryStackTest, UnregisteredMaterialStaysUnbounded) {
 	// A defName with no asset def is not stack-limited: one slot, arbitrary quantity.
 	Inventory inv;
-	EXPECT_EQ(inv.addItem("Mystery", 5000), 5000U);
+	EXPECT_EQ(addItem(inv, "Mystery", 5000), 5000U);
 	EXPECT_EQ(inv.getSlotCount(), 1U);
 	EXPECT_EQ(inv.getQuantity("Mystery"), 5000U);
 }
@@ -576,7 +563,7 @@ TEST(InventoryTests, BeltEmptyByDefault) {
 
 TEST(InventoryTests, BeltStowSeatsQuantityOne) {
 	Inventory inv;
-	EXPECT_TRUE(inv.stowToBelt("Axe"));
+	EXPECT_TRUE(stowToBelt(inv, "Axe"));
 	EXPECT_TRUE(inv.belt[0].has_value());
 	EXPECT_EQ(inv.belt[0]->defName, "Axe");
 	EXPECT_EQ(inv.belt[0]->quantity, 1U);
@@ -584,43 +571,18 @@ TEST(InventoryTests, BeltStowSeatsQuantityOne) {
 
 TEST(InventoryTests, BeltFillsBothSlotsThenRejectsThird) {
 	Inventory inv;
-	EXPECT_TRUE(inv.stowToBelt("Axe"));
-	EXPECT_TRUE(inv.stowToBelt("Hammer"));
+	EXPECT_TRUE(stowToBelt(inv, "Axe"));
+	EXPECT_TRUE(stowToBelt(inv, "Hammer"));
 	EXPECT_FALSE(inv.beltHasFreeSlot());
-	EXPECT_FALSE(inv.stowToBelt("Knife")); // no free slot left
-}
-
-TEST(InventoryTests, BeltTakeRoundTrips) {
-	Inventory inv;
-	inv.stowToBelt("Axe");
-	EXPECT_TRUE(inv.takeFromBelt("Axe"));
-	EXPECT_TRUE(inv.beltHasFreeSlot());
-	EXPECT_FALSE(inv.belt[0].has_value());
-	EXPECT_FALSE(inv.belt[1].has_value());
-}
-
-TEST(InventoryTests, BeltTakeMissingItemReturnsFalse) {
-	Inventory inv;
-	inv.stowToBelt("Axe");
-	EXPECT_FALSE(inv.takeFromBelt("Hammer")); // not on the belt
-	EXPECT_TRUE(inv.belt[0].has_value());	   // Axe untouched
-}
-
-TEST(InventoryTests, BeltTakeRemovesFirstMatch) {
-	Inventory inv;
-	inv.stowToBelt("Axe");
-	inv.stowToBelt("Axe");
-	EXPECT_TRUE(inv.takeFromBelt("Axe"));
-	EXPECT_FALSE(inv.belt[0].has_value()); // first slot cleared
-	EXPECT_TRUE(inv.belt[1].has_value());  // second still held
+	EXPECT_FALSE(stowToBelt(inv, "Knife")); // no free slot left
 }
 
 TEST(InventoryTests, BeltCountsTowardCompletelyEmpty) {
 	Inventory inv;
 	EXPECT_TRUE(inv.isCompletelyEmpty());
-	inv.stowToBelt("Axe");
+	stowToBelt(inv, "Axe");
 	EXPECT_FALSE(inv.isCompletelyEmpty()); // belted item is not empty
-	inv.takeFromBelt("Axe");
+	inv.belt[0].reset();
 	EXPECT_TRUE(inv.isCompletelyEmpty());
 }
 
@@ -651,48 +613,48 @@ class InventoryHandsTest : public ::testing::Test {
 
 TEST_F(InventoryHandsTest, PutDownOneHandPairKeepsTheOtherUnit) {
 	Inventory inv;
-	ASSERT_TRUE(inv.pickUp("Stick"));
-	ASSERT_TRUE(inv.pickUp("Stick"));
-	const auto dropped = inv.putDown("Stick");
-	ASSERT_TRUE(dropped.has_value());
-	EXPECT_EQ(dropped->quantity, 1U);
+	ASSERT_TRUE(pickUp(inv, "Stick"));
+	ASSERT_TRUE(pickUp(inv, "Stick"));
+	Goods dropped = inv.putDown("Stick");
+	EXPECT_EQ(dropped.defName(), "Stick");
+	EXPECT_EQ(unitsOf(std::move(dropped)), 1U);
 	EXPECT_NE(inv.leftHand.has_value(), inv.rightHand.has_value()) << "exactly one Stick still held";
-	const auto second = inv.putDown("Stick");
-	ASSERT_TRUE(second.has_value());
-	EXPECT_EQ(second->quantity, 1U);
+	Goods second = inv.putDown("Stick");
+	EXPECT_EQ(second.defName(), "Stick");
+	EXPECT_EQ(unitsOf(std::move(second)), 1U);
 	EXPECT_FALSE(inv.leftHand.has_value());
 	EXPECT_FALSE(inv.rightHand.has_value());
 }
 
 TEST_F(InventoryHandsTest, PutDownEverythingOneHandPairKeepsTheOtherUnit) {
 	Inventory inv;
-	inv.pickUp("Stick");
-	inv.pickUp("Stick");
-	const auto first = inv.putDown();
-	ASSERT_TRUE(first.has_value());
-	EXPECT_EQ(first->quantity, 1U);
+	pickUp(inv, "Stick");
+	pickUp(inv, "Stick");
+	Goods first = inv.putDown();
+	EXPECT_EQ(first.defName(), "Stick");
+	EXPECT_EQ(unitsOf(std::move(first)), 1U);
 	EXPECT_NE(inv.leftHand.has_value(), inv.rightHand.has_value()) << "one Stick still held";
-	const auto second = inv.putDown();
-	ASSERT_TRUE(second.has_value());
-	EXPECT_EQ(second->quantity, 1U);
+	Goods second = inv.putDown();
+	EXPECT_EQ(second.defName(), "Stick");
+	EXPECT_EQ(unitsOf(std::move(second)), 1U);
 	EXPECT_FALSE(inv.leftHand.has_value());
 	EXPECT_FALSE(inv.rightHand.has_value());
 }
 
 TEST_F(InventoryHandsTest, PutDownTwoHandItemClearsBothHandsAsOneItem) {
 	Inventory inv;
-	ASSERT_TRUE(inv.pickUp("Log", 2));
-	const auto dropped = inv.putDown("Log");
-	ASSERT_TRUE(dropped.has_value());
-	EXPECT_EQ(dropped->quantity, 1U);
+	ASSERT_TRUE(pickUp(inv, "Log", 2));
+	Goods dropped = inv.putDown("Log");
+	EXPECT_EQ(dropped.defName(), "Log");
+	EXPECT_EQ(unitsOf(std::move(dropped)), 1U);
 	EXPECT_FALSE(inv.leftHand.has_value());
 	EXPECT_FALSE(inv.rightHand.has_value());
 }
 
 TEST_F(InventoryHandsTest, StowToBackpackTakesOneStickFromAPair) {
 	Inventory inv;
-	inv.pickUp("Stick");
-	inv.pickUp("Stick");
+	pickUp(inv, "Stick");
+	pickUp(inv, "Stick");
 	EXPECT_TRUE(inv.stowToBackpack("Stick"));
 	EXPECT_EQ(inv.getQuantity("Stick"), 1U);
 	EXPECT_NE(inv.leftHand.has_value(), inv.rightHand.has_value());
@@ -700,7 +662,7 @@ TEST_F(InventoryHandsTest, StowToBackpackTakesOneStickFromAPair) {
 
 TEST_F(InventoryHandsTest, StowToBackpackRefusesATwoHandItem) {
 	Inventory inv;
-	inv.pickUp("Log", 2);
+	pickUp(inv, "Log", 2);
 	EXPECT_FALSE(inv.stowToBackpack("Log"));
 	EXPECT_TRUE(inv.leftHand.has_value());
 	EXPECT_TRUE(inv.rightHand.has_value());
