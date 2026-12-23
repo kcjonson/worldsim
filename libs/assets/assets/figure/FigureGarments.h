@@ -12,6 +12,7 @@
 #include "assets/figure/FigureLoft.h"
 #include "assets/figure/FigureOrder.h"
 #include "assets/figure/FigurePose.h"
+#include "assets/figure/GarmentSlots.h"
 
 #include <cedar/graphics/Color.h>
 
@@ -83,6 +84,13 @@ namespace assets {
 
 	/// The loft a hang is, on the torso's `exponent`. Its keys are the hang's own, which has to outlive it.
 	[[nodiscard]] LoftSpec loftOf(const FigureHang& hang, const FigurePose& pose, float exponent);
+
+	/// What a drawn hang's cloth lies on, `loft` its loftOf. It comes off `torso` at the hips; null for one over a seated lap,
+	/// whose top ring stands upright before the trunk, whose own lies flat.
+	[[nodiscard]] HangSurface surfaceOf(const FigureHang& hang, const LoftSpec& loft, const LoftSpec* torso, const FigureDef& figure, const FigureBody& body);
+
+	/// How far down the template of `legs` the bottom of `body` is on a hang.
+	[[nodiscard]] float bodyFootOn(const FigureHang& hang, const FigureDef& figure, const FigureBody& body);
 
 	/// A cap on one side's joint.
 	struct FigureCap {

@@ -631,10 +631,6 @@ TEST_F(FigureLoaderTest, AWardrobesStartsAndMaterialsAreChecked) {
 	report = {};
 	expectProblem("has an empty 'material'; leave it out for the usual one");
 	edit("Human.xml", "<wear garment=\"PaddedJacket\" material=\"\"/>", "<wear garment=\"PaddedJacket\"/>");
-	edit("Human.xml", "<outfit name=\"Settler\">", "<outfit name=\"Settler\" under=\"true\">");
-	report = {};
-	expectProblem("one outfit has 'under' at most");
-	edit("Human.xml", "<outfit name=\"Settler\" under=\"true\">", "<outfit name=\"Settler\">");
 }
 
 // What a garment is made of: its group has a material in it, an item with a colour, and what an outfit or the wardrobe

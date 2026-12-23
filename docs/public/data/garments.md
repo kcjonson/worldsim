@@ -109,6 +109,10 @@ The shipped garments:
 | Helmet | helmet | head | Armour |
 | Backpack | pack | back | none |
 
+#### On the ground
+
+A garment with nobody in it, on the ground and in the asset manager, is drawn from the same drawings or pieces: seen from the front on the figure's base body, the arms held out a little, with nothing to draw or write for it. Through an open collar, an open coat, or a helmet's face shows the inside of its back, a good deal darker than the outside, so draw the back of anything that opens. A garment that is only a pack is seen from behind.
+
 #### What is drawn over what
 
 Along one bone only the outermost piece shows, and where no piece covers a bone the skin does. Drawn cloth is painted over the pieces, and what a drawing leaves open shows what is under it.

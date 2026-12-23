@@ -85,34 +85,15 @@ namespace assets {
 	}
 
 	std::optional<FigureLook> figureLook(const AssetDefinition& def, const AssetRegistry& registry) {
-		FigureLook look;
-		const auto wear = [&](const std::string& garment, const std::string& material) {
-			wearGarment(look, registry, garment, material.empty() ? usualMaterial(registry, garment) : material);
-		};
-		if (def.figure != nullptr) {
-			look.figure = def.figure;
-			if (!def.figure->outfits.empty()) {
-				for (const OutfitWearDef& worn : def.figure->outfits.front().wears) {
-					wear(worn.garment, worn.material);
-				}
-			}
-		} else if (def.garment != nullptr) {
-			const AssetDefinition* fits = registry.getDefinition(def.garment->fits);
-			if (fits == nullptr || fits->figure == nullptr) {
-				return std::nullopt;
-			}
-			look.figure = fits->figure;
-			const auto under = std::ranges::find_if(look.figure->outfits, &OutfitDef::under);
-			if (under != look.figure->outfits.end()) {
-				for (const OutfitWearDef& worn : under->wears) {
-					if (worn.garment != def.defName) {
-						wear(worn.garment, worn.material);
-					}
-				}
-			}
-			wear(def.defName, {});
-		} else {
+		if (def.figure == nullptr) {
 			return std::nullopt;
+		}
+		FigureLook look;
+		look.figure = def.figure;
+		if (!def.figure->outfits.empty()) {
+			for (const OutfitWearDef& worn : def.figure->outfits.front().wears) {
+				wearGarment(look, registry, worn.garment, worn.material.empty() ? usualMaterial(registry, worn.garment) : worn.material);
+			}
 		}
 		look.body = resolveBody(*look.figure, look.figure->body.base);
 		return look;
