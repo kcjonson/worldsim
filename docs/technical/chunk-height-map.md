@@ -42,7 +42,7 @@ This spec builds on [world-coordinates.md](./world-coordinates.md). What that me
 - **One kind of length.** Everything is in true metres on the ground, planet features and game-scale ones alike, at every latitude. Slope needs no correction.
 - **Lattices and cells.** Noise reads the place in three dimensions, so it has no lattice on the ground. The 2 m node lattice and the 1024 m world cells below were designed for square chunks on a flat map. How they are laid out on the globe is open, and has to be settled before this is built. Where the text below gives their layout, it gives that earlier design.
 - **Seeds and cell ids** hash a cell's own identity with the world seed, in 64 bits, and never the landing.
-- **When.** All of it is built after chunks change shape (world-coordinates.md section 13, step 12).
+- **When.** All of it is built after chunks change shape (world-coordinates.md section 13, once its step 15 has merged).
 
 ## Layers and how they combine
 
