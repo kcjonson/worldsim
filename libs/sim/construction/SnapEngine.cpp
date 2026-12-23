@@ -6,6 +6,7 @@
 #include "SnapGuidesDetail.h"
 #include "SnapLengthsDetail.h"
 #include "StructureFrame.h"
+#include "WallJoin.h"
 #include "WallStand.h"
 
 #include <assets/ConstructionRegistry.h>
@@ -62,6 +63,10 @@ namespace construction {
 
 		::cedar::Vec2 toVec2(Vec2d point) {
 			return {static_cast<float>(point.x), static_cast<float>(point.y)};
+		}
+
+		double millimetersToMeters(std::int64_t millimeters) {
+			return static_cast<double>(millimeters) / kMillimetersPerMeter;
 		}
 
 		// `result` built at `pointMeters` (frame metres) from the millimetre point `from`.
@@ -287,6 +292,8 @@ namespace construction {
 			std::int64_t		 minimumSegmentMm = 0;
 			double				 sharpestAngleDegrees = 0.0;
 			std::int64_t		 halfThicknessMm = 0;
+			double				 edgeCatchMeters = 0.0;
+			double				 clearanceMeters = 0.0;
 		};
 
 		using BandCorners = std::array<Vec2d, 4>;
@@ -642,10 +649,13 @@ namespace construction {
 			return result;
 		}
 
-		// A wall end within the new wall's half thickness of an existing wall vertex (a free end, a room
-		// corner, a T's junction) on the same foundation, and not on it, can't be meant: its band overlaps
-		// that wall's, or the two leave a gap narrower than half a wall between them. So it goes onto that
-		// vertex. The previous point is never the one.
+		// A wall end just short of an existing wall vertex (a free end, a room corner, a T's junction) on the
+		// same foundation can't be meant: its band overlaps that wall's, or leaves a crack the clearance refuses. So
+		// where the two bands would touch, or miss by no more than an edge catches from, it goes onto that vertex.
+		// Never from past the clearance, beyond which the end may stand on its own: zoomed out, an edge catches from
+		// farther than that. Two cases take a vertex only inside the new wall's own band: an end resting on a wall, which
+		// joins it, and a vertex the new wall could reach only by crossing a wall or lying along one, where it is always
+		// refused (the far end of the wall it starts from). The previous point is never the one.
 		SnapResult ontoNearbyWallEnd(const ConstructionWorld& world, SnapResult result, const BandLimits& limits) {
 			if (limits.halfThicknessMm <= 0) {
 				return result;
@@ -657,7 +667,21 @@ namespace construction {
 			const world::Frame&			 frame = *limits.frame;
 			const std::optional<Vec2i64> previous = limits.previous ? std::optional<Vec2i64>(nearestMillimeter(*limits.previous)) : std::nullopt;
 			const Vec2d	  point = constructedPoint(result);
-			double		  best = static_cast<double>(limits.halfThicknessMm) / static_cast<double>(geometry::kMillimetersPerMeter);
+			const double  ownHalf = millimetersToMeters(limits.halfThicknessMm);
+			const bool	  joinsAWall = wallUnderEnd(world, frame, committedPoint(result)) != kInvalidSegment;
+			const auto	  reachOf = [&](const Vertex& vertex) {
+				 std::int64_t thickestHalfMm = 0;
+				 for (const SegmentId segment : vertex.segments) {
+					 thickestHalfMm = std::max(thickestHalfMm, halfThicknessMm(*world.getSegment(segment)));
+				 }
+				 return std::min(ownHalf + millimetersToMeters(thickestHalfMm) + limits.edgeCatchMeters, limits.clearanceMeters);
+			};
+			const auto reachesCleanly = [&](const Vec2i64& position) {
+				return !previous || std::ranges::none_of(meetWalls(world, frame, *previous, position), [](const WallContact& contact) {
+					return contact.meeting == WallMeeting::Overlapping || contact.meeting == WallMeeting::Crossing;
+				});
+			};
+			double		  best = std::numeric_limits<double>::max();
 			const Vertex* nearest = nullptr;
 			Vec2i64		  nearestPosition;
 			for (const Vertex& vertex : world.vertices()) {
@@ -666,7 +690,8 @@ namespace construction {
 					continue;
 				}
 				const double distance = snap_guides::distanceBetween(metersOf(*position), point);
-				if (distance < best && world.vertexOnFoundation(vertex, foundation)) {
+				if (distance < best && distance < (joinsAWall ? ownHalf : reachOf(vertex)) && world.vertexOnFoundation(vertex, foundation) &&
+					(distance < ownHalf || reachesCleanly(*position))) {
 					best = distance;
 					nearest = &vertex;
 					nearestPosition = *position;
@@ -1514,6 +1539,8 @@ namespace construction {
 			.minimumSegmentMm = input.minSegmentLengthMm,
 			.sharpestAngleDegrees = static_cast<double>(std::min(input.minCornerAngleDegrees, input.minWallJunctionAngleDegrees)),
 			.halfThicknessMm = insetMm,
+			.edgeCatchMeters = static_cast<double>(snapping_->edgeSnapRadiusMeters),
+			.clearanceMeters = millimetersToMeters(input.minParallelClearanceMm),
 		};
 		if (const auto corner = nearestCornerOn(*world_, frame_, cursor, snapping_->vertexSnapRadiusMeters, input.wallFoundation)) {
 			const geometry::Ring ring = *inFrame(frame_, world_->get(corner->foundation)->ring);
