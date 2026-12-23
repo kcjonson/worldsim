@@ -1624,21 +1624,25 @@ namespace assets {
 					));
 				}
 			}
-			// A plain back is as its front is.
+			// A plain back is as its front is, and what the front is told isn't said of it again.
 			const auto drawingOf = [](const GarmentSlotDef& slot, SlotSide side) -> const std::optional<SlotDrawing>& {
 				return slot.drawings[slot.plainBack ? 0 : static_cast<size_t>(side)];
 			};
+			const auto unread = [](const std::optional<SlotDrawing>& drawing) { return drawing.has_value() && drawing->drawnFrom > drawing->drawnTo; };
 			for (const SlotSide side : {SlotSide::Front, SlotSide::Back}) {
 				const std::optional<SlotDrawing>& skirt = drawingOf(legs, side);
 				const std::optional<SlotDrawing>& waist = drawingOf(body, side);
-				if (!skirt.has_value()) {
+				const bool						  plain = side == SlotSide::Back && legs.plainBack;
+				if (!skirt.has_value() || unread(skirt)) {
 					continue;
 				}
 				if (skirt->drawnFrom >= kAtEdge) {
-					problems.warn(std::format("{} starts at y {:g}: start it at 0, or there is a gap at the waist, or body's cloth hides its top", slotFile(legs.slot, side), skirt->drawnFrom));
-				} else if (!waist.has_value() || waist->drawnTo <= kBodyCrotch - kAtEdge) {
+					if (!plain) {
+						problems.warn(std::format("{} starts at y {:g}: start it at 0, or there is a gap at the waist, or body's cloth hides its top", skirt->file, skirt->drawnFrom));
+					}
+				} else if (!unread(waist) && (!waist.has_value() || waist->drawnTo <= kBodyCrotch - kAtEdge) && !(plain && (body.plainBack || !isDrawn(body)))) {
 					problems.warn(
-						slotFile(legs.slot, side) + " has cloth at its top, and " + slotFile(body.slot, side) +
+						skirt->file + " has cloth at its top, and " + (waist.has_value() ? waist->file : slotFile(body.slot, side)) +
 						" has none at its bottom: what is worn under it at the waist shows over it"
 					);
 				}

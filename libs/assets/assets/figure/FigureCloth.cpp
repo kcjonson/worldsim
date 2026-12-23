@@ -28,6 +28,8 @@ namespace assets {
 		constexpr float kBesideBare = 0.25F;
 		// A shape's row is painted whole when its pieces cover this share of the shape round them.
 		constexpr float kWholeRow = 0.9F;
+		// View metres: two pieces this near each other touch.
+		constexpr float kTouching = 1.0e-4F;
 
 		/// A place on the cloth as the viewer has it.
 		struct Seen {
@@ -265,6 +267,60 @@ namespace assets {
 			return left || right;
 		}
 
+		/// Whether a corner of `ring` is on or inside a hull.
+		bool touches(std::span<const glm::vec2> hull, std::span<const glm::vec2> ring) {
+			const float turn = signedArea(hull) < 0.0F ? -1.0F : 1.0F;
+			return std::ranges::any_of(ring, [&](glm::vec2 point) {
+				for (size_t corner = 0; corner < hull.size(); ++corner) {
+					const glm::vec2 edge = hull[(corner + 1) % hull.size()] - hull[corner];
+					const glm::vec2 to = point - hull[corner];
+					if (turn * (edge.x * to.y - edge.y * to.x) < -kTouching * glm::length(edge)) {
+						return false;
+					}
+				}
+				return true;
+			});
+		}
+
+		/// Hulls round a shape's patches in a row, few of them, and none across a slit, or across a hollow deeper than
+		/// `hollow` on the whole, as under a hem that bends. Away from the shape's edge a hollow has the next row's cloth
+		/// in it.
+		void outlinePatches(std::span<const ClothPatch> patches, float hollow, std::vector<std::vector<glm::vec2>>& hulls) {
+			struct Outline {
+				std::vector<glm::vec2> hull;
+				float				   cloth = 0.0F; ///< the area of the patches in it
+				bool				   atEdge = false;
+			};
+			std::vector<Outline> outlines;
+			for (const ClothPatch& patch : patches) {
+				const float area = std::abs(signedArea(patch.ring));
+				const bool	joined = std::ranges::any_of(outlines, [&](Outline& outline) {
+					 if (!touches(outline.hull, patch.ring) && !touches(patch.ring, outline.hull)) {
+						 return false;
+					 }
+					 std::vector<glm::vec2> both = outline.hull;
+					 both.insert(both.end(), patch.ring.begin(), patch.ring.end());
+					 both = convexHull(std::move(both));
+					 float length = 0.0F;
+					 for (const glm::vec2 corner : both) {
+						 length = std::max(length, glm::distance(corner, both.front()));
+					 }
+					 const bool atEdge = outline.atEdge || patch.atEdge;
+					 if (atEdge && std::abs(signedArea(both)) - outline.cloth - area > hollow * length) {
+						 return false;
+					 }
+					 outline = {.hull = std::move(both), .cloth = outline.cloth + area, .atEdge = atEdge};
+					 return true;
+				 });
+				if (!joined) {
+					outlines.push_back({.hull = patch.ring, .cloth = area, .atEdge = patch.atEdge});
+				}
+			}
+			for (Outline& outline : outlines) {
+				hulls.push_back(std::move(outline.hull));
+			}
+		}
+
 		/// One drawing's pieces in one row, painted shape by shape.
 		void wrapRow(
 			const ClothWrapArgs& args, const FaceArgs& face, const SeenCorners& corners, SlotSide side, std::span<const ClothPiece* const> pieces, ClothFace& out
@@ -272,7 +328,7 @@ namespace assets {
 			std::vector<Seen>	   ring;
 			std::vector<glm::vec2> part;
 			// Bent, a convex piece can be a little dented.
-			const auto addPart = [&](const ClothShape& shape) {
+			const auto addPart = [&](const ClothShape& shape, bool atEdge) {
 				keptPart(std::span<const Seen>(ring), &Seen::at, [&](const Seen& corner) { return face.sign * corner.facing; }, part);
 				if (part.size() < 3) {
 					return;
@@ -282,13 +338,12 @@ namespace assets {
 					return;
 				}
 				const cedar::Color color = shape.color.garmentColor.has_value() ? args.colors[*shape.color.garmentColor] : shape.color.fixed;
-				out.patches.push_back({.ring = std::move(whole), .color = color, .big = shape.big});
+				out.patches.push_back({.ring = std::move(whole), .color = color, .big = shape.big, .atEdge = atEdge});
 			};
 			for (size_t first = 0; first < pieces.size();) {
 				const uint32_t	  index = pieces[first]->shape;
 				const ClothShape& shape = args.cut.sides[static_cast<size_t>(side)].shapes[index];
 				const size_t	  firstPatch = out.patches.size();
-				std::vector<std::pair<uint32_t, size_t>> columns; ///< with the patch there
 				size_t			  end = first;
 				for (; end < pieces.size() && pieces[end]->shape == index; ++end) {
 					if (isLeftOut(args, face, side, pieces[end]->row, pieces[end]->column)) {
@@ -298,37 +353,22 @@ namespace assets {
 					for (const glm::vec2 corner : pieces[end]->ring) {
 						ring.push_back(corners.place(side, pieces[end]->row, pieces[end]->column, corner));
 					}
-					const size_t before = out.patches.size();
-					addPart(shape);
-					if (shape.big && out.patches.size() > before) {
-						columns.emplace_back(pieces[end]->column, before);
-					}
+					addPart(shape, pieces[end]->atEdge);
 				}
 				first = end;
 				const std::span<const ClothPatch> patches = std::span<const ClothPatch>(out.patches).subspan(firstPatch);
-				// A stroke's pieces lie over each other, so their areas don't say how much of a row it covers.
-				const bool whole = args.wholeRows && !shape.stroke && patches.size() > 1;
-				if (patches.empty() || (!shape.big && !whole)) {
-					continue;
+				if (shape.big) {
+					outlinePatches(patches, args.hollow, out.hulls);
 				}
-				// Seen square on, a coat's back shows at both sides of him, and one hull would run across its opening.
-				std::ranges::sort(columns);
-				std::vector<glm::vec2> run;
-				for (size_t index = 0; index < columns.size(); ++index) {
-					const std::vector<glm::vec2>& patch = out.patches[columns[index].second].ring;
-					run.insert(run.end(), patch.begin(), patch.end());
-					if (index + 1 == columns.size() || columns[index + 1].first > columns[index].first + 1) {
-						out.hulls.push_back(convexHull(std::exchange(run, {})));
-					}
+				// A stroke's pieces lie over each other, so their areas don't say how much of a row it covers.
+				if (!args.wholeRows || shape.stroke || patches.size() < 2) {
+					continue;
 				}
 				std::vector<glm::vec2> all;
 				float				   area = 0.0F;
 				for (const ClothPatch& patch : patches) {
 					all.insert(all.end(), patch.ring.begin(), patch.ring.end());
 					area += std::abs(signedArea(patch.ring));
-				}
-				if (!whole) {
-					continue;
 				}
 				std::vector<glm::vec2> hull = convexHull(std::move(all));
 				if (area >= kWholeRow * std::abs(signedArea(hull))) {

@@ -289,7 +289,7 @@ TEST_F(GarmentCutTest, ADrawingInTooManyPiecesIsSaidOnceAndLeftOff) {
 	EXPECT_TRUE(cutGarment(garment, *human->figure, issues)->slots.front().cuts.empty());
 	ASSERT_EQ(issues.size(), 1U);
 	EXPECT_EQ(issues.front().file, "body-front.svg");
-	EXPECT_NE(issues.front().message.find("at most 1500"), std::string::npos) << issues.front().message;
+	EXPECT_NE(issues.front().message.find("at most 1400"), std::string::npos) << issues.front().message;
 
 	// A drawn edge takes more of a mesh than a piece does, so far fewer pieces are too many when their edges are ragged.
 	const auto cutTeeth = [&](int teeth) {

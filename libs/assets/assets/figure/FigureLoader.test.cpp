@@ -488,6 +488,27 @@ TEST_F(FigureLoaderTest, EachFaultOfASlotGarmentIsReportedOnce) {
 		}
 		EXPECT_EQ(said, 1U) << fault.message << "\n" << all;
 	}
+	// A drawing that can't be read says nothing of where its cloth is, and a plain back has no file to name.
+	const auto waistWarnings = [&](const std::string& children, std::vector<TestDrawing> drawings) {
+		(void)load(children, std::move(drawings));
+		std::string all;
+		for (const ValidationIssue& issue : report.issues) {
+			if (issue.message.find("start it at 0") != std::string::npos || issue.message.find("at the waist shows") != std::string::npos) {
+				all += issue.message + "\n";
+			}
+		}
+		return all;
+	};
+	const std::string whole = "<path d=\"M0,0 H200 V260 H0 Z\"/>";
+	const std::string low = "<path d=\"M0,20 H100 V200 H0 Z\"/>";
+	EXPECT_EQ(waistWarnings(main + mirrored, with({{"legs-front.svg", kLegsSize, ""}, {"legs-back.svg", kLegsSize, cloth}, {"body-back.svg", kBodySize, whole}})), "");
+	EXPECT_EQ(waistWarnings(main + mirrored, with({{"legs-front.svg", kLegsSize, cloth}, {"legs-back.svg", kLegsSize, cloth}, {"body-front.svg", kBodySize, ""}, {"body-back.svg", kBodySize, whole}})), "");
+	const std::string plain = waistWarnings(
+		main + "<slot name=\"legs\" back=\"plain\"/>" + mirrored, with({{"legs-front.svg", kLegsSize, low}, {"body-front.svg", kBodySize, whole}, {"body-back.svg", kBodySize, whole}})
+	);
+	EXPECT_EQ(plain.find("legs-front.svg starts at y 20"), 0U) << plain;
+	EXPECT_EQ(plain.find("legs-", 1), std::string::npos) << "said once: " << plain;
+
 	// Each warning goes when the garment says it is meant.
 	EXPECT_NE(load(main + "<slot name=\"right-arm\" bare=\"true\"/><slot name=\"body\" sides=\"front\"/>", without("body-back.svg")), nullptr);
 	EXPECT_TRUE(report.issues.empty()) << report.issues.front().message;

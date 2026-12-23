@@ -61,6 +61,8 @@ namespace assets {
 		constexpr float kClothEdgeLod = 48.0F;
 		// Below this density a row of cloth is painted whole, not cell by cell.
 		constexpr float kClothCellsLod = 24.0F;
+		// Pixels: hanging cloth is outlined over the legs, and a hollow this deep in its edge is not seen filled in.
+		constexpr float kOutlineHollow = 0.15F;
 		// Cloth is at a joint when it comes this near it, as a share of the bone.
 		constexpr float kAtJoint = 0.03F;
 		// A rim's corner that turns more than 60 degrees (the cosine of the turn under this) is rounded, not mitred, so
@@ -288,7 +290,6 @@ namespace assets {
 			Ring			  lit; ///< what is in the full colour
 			std::vector<Ring> rims;
 			std::optional<size_t> skirt; ///< of `parts`: the hang its garment goes on as, when its foot lies on that
-			Ring			  seat; ///< with a skirt, what is on the screen of the trunk below the hips and of this there
 		};
 
 		struct Part {
@@ -369,6 +370,7 @@ namespace assets {
 			void				  cutWhole(Part& part, const PartLayer& layer, float from, float to);
 			void				  wrapSlots(Part& part);
 			void				  wrapHang(Part& part);
+			[[nodiscard]] float	  bodyFootOn(const FigureHang& hang) const;
 			[[nodiscard]] HangSurface surfaceOf(const Part& hang) const;
 			[[nodiscard]] LoftGeometry hangRings(HangSurface& surface, float to) const;
 			void				  addCloth(Part& part, const ClothLayer& layer, WrappedCloth wrapped);
@@ -378,7 +380,7 @@ namespace assets {
 			void				  outlineFarSides();
 			void				  drawFarSide(const Part& part);
 			void				  drawClothEdges(const ClothFace& face, const Ring* within = nullptr);
-			void				  paintSkirtOver(const PartCloth& cloth, bool rimmed);
+			void				  paintSkirtOver(const Part& part, const PartCloth& cloth, bool rimmed);
 			void				  paintHangOutlines(const Ring* within);
 			void				  paintHangsOver(const Ring& region);
 			[[nodiscard]] bool	  wornAt(const Part& part, const ClothLayer& layer, glm::vec3 joint) const;
@@ -671,7 +673,7 @@ namespace assets {
 					skirt = surfaceOf(parts[*ownHang]);
 				}
 				// How far down `legs` the bottom of `body` is.
-				const float overlap = skirt.has_value() ? kLegsKnee * skeleton.spineBelow / args.body.boneLengths[SkeletonDef::limbBone(parts[*ownHang].hang->limb, 0)] : 0.0F;
+				const float overlap = skirt.has_value() ? bodyFootOn(*parts[*ownHang].hang) : 0.0F;
 				addCloth(part, layer, wrapCloth({
 					.cut = cut,
 					.firstRow = layer.bone == 0 ? 0 : jointRow,
@@ -687,22 +689,20 @@ namespace assets {
 					.wholeRows = !draws(kClothCellsLod),
 				}));
 				if (skirt.has_value()) {
-					const float		   hips = hipsOnTorso(skeleton, args.body);
-					const LoftGeometry foot = hangRings(*skirt, overlap);
-					PartCloth&		   cloth = part.cloths.back();
-					cloth.skirt = *ownHang;
-					for (const LoftGeometry& seat : {loftGeometry(part.spec, 0.0F, hips, layer.standOff, detail), foot}) {
-						for (const Segment& segment : segmentsOf(seat)) {
-							cloth.seat.insert(cloth.seat.end(), segment.hull.begin(), segment.hull.end());
-						}
+					part.cloths.back().skirt = *ownHang;
+				}
+				if (draws(part.def->toneLod)) {
+					lightCloth(part, loftGeometry(part.spec, skirt.has_value() ? hipsOnTorso(skeleton, args.body) : 0.0F, 1.0F, layer.standOff, detail));
+					if (skirt.has_value()) {
+						lightCloth(part, hangRings(*skirt, overlap));
 					}
-					cloth.seat = grown(convexHull(std::move(cloth.seat)), rimWidth);
-					lightCloth(part, loftGeometry(part.spec, hips, 1.0F, layer.standOff, detail));
-					lightCloth(part, foot);
-				} else {
-					lightCloth(part, loftGeometry(part.spec, 0.0F, 1.0F, layer.standOff, detail));
 				}
 			}
+		}
+
+		/// How far down the template of `legs` the bottom of `body` is.
+		float Builder::bodyFootOn(const FigureHang& hang) const {
+			return kLegsKnee * args.figure.skeleton.spineBelow / args.body.boneLengths[SkeletonDef::limbBone(hang.limb, 0)];
 		}
 
 		/// What a drawn hang's cloth lies on.
@@ -756,8 +756,11 @@ namespace assets {
 				.leftOut = &layer.covered,
 				.keepFarSide = part.insideSeen,
 				.wholeRows = !draws(kClothCellsLod),
+				.hollow = kOutlineHollow / pixelsPerMeter,
 			}));
-			lightCloth(part, hangRings(surface, part.hang->marks.back()));
+			if (draws(part.def->toneLod)) {
+				lightCloth(part, hangRings(surface, part.hang->marks.back()));
+			}
 		}
 
 		void Builder::addCloth(Part& part, const ClothLayer& layer, WrappedCloth wrapped) {
@@ -772,9 +775,6 @@ namespace assets {
 		/// Has the cloth last put on a part in its full colour where the light falls on `geometry`, and wherever it did
 		/// already.
 		void Builder::lightCloth(Part& part, const LoftGeometry& geometry) const {
-			if (!draws(part.def->toneLod)) {
-				return;
-			}
 			PartCloth& cloth = part.cloths.back();
 			for (const Segment& segment : segmentsOf(geometry)) {
 				cloth.lit.insert(cloth.lit.end(), segment.lit.begin(), segment.lit.end());
@@ -956,16 +956,24 @@ namespace assets {
 
 		/// The trunk is painted after hanging cloth, and lying down it is behind it: the seat, and what is worn there, go
 		/// under the skirt of a garment over them again.
-		void Builder::paintSkirtOver(const PartCloth& cloth, bool rimmed) {
+		void Builder::paintSkirtOver(const Part& part, const PartCloth& cloth, bool rimmed) {
 			const Part& skirt = parts[*cloth.skirt];
 			if (!skirt.drawn) {
 				return;
 			}
+			HangSurface surface = surfaceOf(skirt);
+			Ring		seat;
+			for (const LoftGeometry& below : {loftGeometry(part.spec, 0.0F, hipsOnTorso(args.figure.skeleton, args.body), cloth.layer->standOff, detail), hangRings(surface, bodyFootOn(*skirt.hang))}) {
+				for (const Segment& segment : segmentsOf(below)) {
+					seat.insert(seat.end(), segment.hull.begin(), segment.hull.end());
+				}
+			}
+			seat = grown(convexHull(std::move(seat)), rimWidth);
 			for (const PartCloth& hanging : skirt.cloths) {
 				if (rimmed) {
-					drawClothEdges(hanging.wrapped.nearSide, &cloth.seat);
+					drawClothEdges(hanging.wrapped.nearSide, &seat);
 				}
-				paintCloth(skirt, hanging, &cloth.seat);
+				paintCloth(skirt, hanging, &seat);
 			}
 		}
 
@@ -1171,7 +1179,7 @@ namespace assets {
 			for (PartCloth& cloth : part.cloths) {
 				// With no skin there and nothing worn inside it, there is no seat to cover.
 				if (cloth.skirt.has_value() && (!part.chunks.empty() || &cloth != &part.cloths.front())) {
-					paintSkirtOver(cloth, rimmed);
+					paintSkirtOver(part, cloth, rimmed);
 				}
 				if (rimmed) {
 					drawClothEdges(cloth.wrapped.nearSide);
