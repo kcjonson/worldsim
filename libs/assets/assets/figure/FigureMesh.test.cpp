@@ -861,11 +861,9 @@ TEST_F(FigureMeshTest, DrawnGarmentsAreOneMeshWithinTheirCeiling) {
 }
 
 // Three layers from neck to foot, boots, gloves, and a hat, each drawing close under the most it is cut into and all of
-// them the costliest kind, are one mesh, over the costliest hair too. A figure past the limit isn't drawn at all, and a
-// second hat this fine can take it there.
+// them the costliest kind, are one mesh at the finest level. With two more such hats over the costliest hair they are too
+// many vertices for one in some poses, and the figure is drawn as at the finest level under it that fits.
 TEST_F(FigureMeshTest, TheFinestDrawingsInThreeLayersAreOneMesh) {
-	// Over 24 headings, four moments, and five builds the most was 64,986, about 40 more than here.
-	constexpr size_t		 kOtherCases = 300;
 	HumanFigure				 dressed = loadHumanFigure();
 	test_support::TempFolder folder{"figure-mesh-finest"};
 	const auto				 finest = static_cast<uint8_t>(dressed.figure->detailLevels.size() - 1);
@@ -938,28 +936,51 @@ TEST_F(FigureMeshTest, TheFinestDrawingsInThreeLayersAreOneMesh) {
 		putOn(worn, wornGarment(*garment, {0.5F, 0.25F, 0.25F, 1.0F}));
 	}
 	ASSERT_EQ(worn.size(), 6U);
-	size_t most = 0;
+	const auto drawn = [&](const FigureBody& body, const std::vector<FigureWorn>& outfit, int turn, float phase, uint8_t level) {
+		return buildFigureMesh({
+			.figure = *dressed.figure,
+			.body = body,
+			.outfit = outfit,
+			.clip = *dressed.figure->clip("trudge"),
+			.phase = phase,
+			.turnRadians = static_cast<float>(turn) * std::numbers::pi_v<float> / 4.0F,
+			.level = level,
+			.view = dressed.view,
+		});
+	};
 	for (const auto& [weight, muscle] : {std::pair{0.0F, 0.0F}, std::pair{1.0F, 0.0F}, std::pair{1.0F, 1.0F}}) {
-		BodyParameters parameters = dressed.built(weight, muscle).parameters;
-		parameters.hairStyle = "Crest";
-		parameters.beard = Beard::Full;
-		const FigureBody body = resolveBody(*dressed.figure, parameters);
+		const FigureBody body = dressed.built(weight, muscle);
 		for (int turn = 0; turn < 8; ++turn) {
-			const FigureMesh built = buildFigureMesh({
-				.figure = *dressed.figure,
-				.body = body,
-				.outfit = worn,
-				.clip = *dressed.figure->clip("trudge"),
-				.phase = 0.0F,
-				.turnRadians = static_cast<float>(turn) * std::numbers::pi_v<float> / 4.0F,
-				.level = finest,
-				.view = dressed.view,
-			});
+			const FigureMesh built = drawn(body, worn, turn, 0.0F, finest);
 			ASSERT_TRUE(built.error.empty()) << built.error;
-			most = std::max(most, built.mesh.vertices.size());
+			EXPECT_EQ(built.level, finest) << "weight " << weight << ", muscle " << muscle << ", turn " << turn;
 		}
 	}
-	EXPECT_LT(most, 65535U - kOtherCases);
+
+	const GarmentDef capUnder = inLayer(*hat, GarmentLayer::Underwear);
+	const GarmentDef hood = inLayer(*hat, GarmentLayer::Over);
+	putOn(worn, wornGarment(capUnder, {0.5F, 0.25F, 0.25F, 1.0F}));
+	putOn(worn, wornGarment(hood, {0.5F, 0.25F, 0.25F, 1.0F}));
+	ASSERT_EQ(worn.size(), 8U);
+	BodyParameters parameters = dressed.built(1.0F, 1.0F).parameters;
+	parameters.hairStyle = "Crest";
+	parameters.beard = Beard::Full;
+	const FigureBody body = resolveBody(*dressed.figure, parameters);
+	bool steppedDown = false;
+	for (int pose = 0; pose < 16 && !steppedDown; ++pose) {
+		const int		 turn = pose % 8;
+		const float		 phase = pose < 8 ? 0.0F : 0.25F;
+		const FigureMesh built = drawn(body, worn, turn, phase, finest);
+		ASSERT_TRUE(built.error.empty()) << built.error;
+		ASSERT_FALSE(built.mesh.vertices.empty());
+		if (built.level != finest) {
+			steppedDown = true;
+			const FigureMesh nextLevel = drawn(body, worn, turn, phase, finest - 1);
+			EXPECT_EQ(built.level, nextLevel.level);
+			EXPECT_EQ(built.mesh.vertices.size(), nextLevel.mesh.vertices.size());
+		}
+	}
+	EXPECT_TRUE(steppedDown);
 }
 
 // Hanging cloth is painted in two goes: the side turned away behind the legs, the outermost first, and the near side over

@@ -357,6 +357,7 @@ namespace worldview {
 		std::unordered_map<ClothKey, CoverWait, ClothKeyHash>		 coverWaits;
 		std::unordered_map<const assets::UseCover*, assets::CoverScript> coverScripts; ///< each cover's, readied at its first run
 		std::vector<std::pair<const assets::FigureDef*, uint32_t>>	 refused; ///< each def's people whose mesh failed, each logged once
+		std::vector<std::pair<const assets::FigureDef*, uint32_t>>	 coarsened; ///< and whose mesh was too big at its level, each logged once; in other clothes he has another number
 		std::vector<const assets::UseCover*>						 failedCovers; ///< covers whose script failed, each logged once
 	};
 

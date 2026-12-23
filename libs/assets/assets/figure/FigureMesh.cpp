@@ -67,6 +67,8 @@ namespace assets {
 		constexpr float kClothCellsLod = 24.0F;
 		// Pixels: hanging cloth is outlined over the legs, and a hollow in its edge this deep on average is not seen filled in.
 		constexpr float kOutlineHollow = 0.15F;
+		// Square pixels: one outline round all of a hat may cover this much past the skull that its pieces' own don't.
+		constexpr float kOutlineSpill = 1.0F;
 		// Cloth is at a joint when it comes this near it, as a share of the bone.
 		constexpr float kAtJoint = 0.03F;
 		// A rim's corner that turns more than 60 degrees (the cosine of the turn under this) is rounded, not mitred, so
@@ -185,6 +187,18 @@ namespace assets {
 					pieces.push_back(std::move(outside));
 				}
 				subject = clipToLine(subject, from, to, sign);
+			}
+			return pieces;
+		}
+
+		/// The convex `pieces` less every one of the convex `holes`.
+		std::vector<Ring> convexDifference(std::vector<Ring> pieces, const std::vector<Ring>& holes) {
+			for (const Ring& hole : holes) {
+				std::vector<Ring> left;
+				for (Ring& piece : pieces) {
+					std::ranges::move(convexDifference(std::move(piece), hole), std::back_inserter(left));
+				}
+				pieces = std::move(left);
 			}
 			return pieces;
 		}
@@ -1275,9 +1289,11 @@ namespace assets {
 			}
 		}
 
-		/// The drawn cloth on the head, innermost first. Each has one outline, round all of it that shows.
+		/// The drawn cloth on the head, innermost first, with the outlines of what of it reaches past the skull.
 		std::vector<PartCloth> Builder::wrapHead(const Ellipsoid& head) const {
 			const float			   tip = headTip(args.figure.face, pose.strength);
+			const Ring			   skull = outlineOf(head, args.figure.tessellation.lumpPoints[level], projection);
+			const float			   skullTurn = turnOf(skull);
 			std::vector<PartCloth> cloths;
 			for (const HeadClothLayer& layer : headCloth) {
 				Ellipsoid surface = head;
@@ -1294,6 +1310,7 @@ namespace assets {
 					.leftOut = &layer.covered,
 					.wholeRows = !draws(kClothCellsLod),
 					.ball = true,
+					.hollow = kOutlineHollow / pixelsPerMeter,
 				});
 				if (draws(args.figure.body.headToneLod)) {
 					const Ring outline = outlineOf(surface, args.figure.tessellation.lumpPoints[level], projection);
@@ -1303,8 +1320,24 @@ namespace assets {
 				for (const ClothPatch& patch : cloth.wrapped.nearSide.patches) {
 					all.insert(all.end(), patch.ring.begin(), patch.ring.end());
 				}
-				if (Ring hull = convexHull(std::move(all)); hull.size() >= 3) {
-					cloth.rims.push_back(grown(hull, rimWidth));
+				Ring whole = convexHull(std::move(all));
+				if (whole.size() < 3) {
+					continue;
+				}
+				whole = grown(whole, rimWidth);
+				for (const Ring& hull : cloth.wrapped.nearSide.hulls) {
+					Ring rim = grown(hull, rimWidth);
+					if (!std::ranges::all_of(rim, [&](glm::vec2 point) { return insideConvex(skull, skullTurn, point); })) {
+						cloth.rims.push_back(std::move(rim));
+					}
+				}
+				// Round all of it is one shape to paint, but where an opening is at the skull's edge it would be filled in.
+				float spill = 0.0F;
+				for (const Ring& piece : convexDifference(convexDifference(whole, skull), cloth.rims)) {
+					spill += std::abs(signedArea(piece));
+				}
+				if (spill * pixelsPerMeter * pixelsPerMeter < kOutlineSpill) {
+					cloth.rims.assign(1, std::move(whole));
 				}
 			}
 			return cloths;
@@ -1486,11 +1519,7 @@ namespace assets {
 					}
 					std::vector<Ring> past = convexDifference(grown(placed.outline, -rimInset), outline);
 					for (const PartCloth& cloth : cloths) {
-						std::vector<Ring> left;
-						for (Ring& piece : past) {
-							std::ranges::move(convexDifference(std::move(piece), cloth.rims.empty() ? Ring{} : cloth.rims.front()), std::back_inserter(left));
-						}
-						past = std::move(left);
+						past = convexDifference(std::move(past), cloth.rims);
 					}
 					for (const Ring& piece : past) {
 						fillLump(placed.outline, piece, placed.lump->color, placed.lump->flat, figure.body.headToneLod);
@@ -2035,6 +2064,11 @@ namespace assets {
 			result.slices = std::move(cut.slices);
 			result.hullSlices = std::move(cut.hullSlices);
 		} else if (builder.work.positions.size() > std::numeric_limits<uint16_t>::max()) {
+			if (args.level > 0) {
+				FigureMeshArgs coarser = args;
+				--coarser.level;
+				return buildFigureMesh(coarser);
+			}
 			result.error = "the figure's mesh has " + std::to_string(builder.work.positions.size()) + " vertices, past the 65,535 one mesh holds";
 			return result;
 		}
@@ -2058,6 +2092,7 @@ namespace assets {
 			result.maxX = std::max(result.maxX, vertex.x);
 		}
 		result.orderLoops = builder.loops;
+		result.level = args.level;
 		result.paintsPastOutline = builder.paintsPastOutline;
 		if (args.outlineHulls) {
 			const uint8_t reference = referenceDetailLevel(args.figure.detailLevels);

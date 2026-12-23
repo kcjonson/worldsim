@@ -52,9 +52,9 @@ namespace assets {
 	/// Whether a cut goes all the way round from its template's top to `hem`, the lowest it is drawn, with no gap.
 	[[nodiscard]] bool closedRound(const ClothCut& cut, float hem);
 
-	/// The most corners a drawing is cut into at one level, by cornersOf. A figure is one mesh of 65,535 vertices or isn't
-	/// drawn: in three layers from neck to foot and a hat, with every drawing nearly this fine, it takes at most about 65,000
-	/// of them. A second hat, or a fourth layer, as fine may not fit.
+	/// The most corners a drawing is cut into at one level, by cornersOf. A figure is one mesh of 65,535 vertices, and
+	/// one of more is drawn at a coarser level that fits. In three layers from neck to foot and a hat, with every drawing nearly
+	/// this fine, it takes about that many.
 	inline constexpr size_t kMostClothCorners = 1400;
 
 	/// What is wrong with a drawing once it is cut.
@@ -64,7 +64,7 @@ namespace assets {
 	};
 
 	/// `garment` with its drawings cut for every detail level of the figure it fits. A slot with a drawing past
-	/// its most corners is left without cloth, and said in `issues`.
+	/// `kMostClothCorners` is left without cloth, and said in `issues`.
 	[[nodiscard]] std::shared_ptr<const GarmentDef> cutGarment(const GarmentDef& garment, const FigureDef& figure, std::vector<DrawingIssue>& issues);
 
 	/// Cuts every garment def that has drawings, once checkFigureReferences has reported on them all.

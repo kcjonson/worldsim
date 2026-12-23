@@ -286,8 +286,8 @@ namespace assets {
 		}
 
 		/// Hulls round a shape's patches in a row, few of them, and none across a slit, or across a hollow whose mean
-		/// depth (its area over the hull's length) is more than `hollow`, as under a hem that bends. Away from the shape's edge a hollow has the next row's cloth
-		/// in it.
+		/// depth (its area over the hull's length) is more than `hollow`, as under a hem that bends. Away from the
+		/// shape's edge a hollow has the next row's cloth in it.
 		void outlinePatches(std::span<const ClothPatch> patches, float hollow, std::vector<std::vector<glm::vec2>>& hulls) {
 			struct Outline {
 				std::vector<glm::vec2> hull;
