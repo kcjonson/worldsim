@@ -46,7 +46,7 @@ A fresh launch, time stopped. Everyone's needs kept up. Keep Bob and Cid near th
 20. While she chops, forbid Ann `hauling`, `crafting`, and `construction`; Bob `food`, `gathering`, `crafting`, `construction`, and `supply`; Cid `food`, `gathering`, `construction`, and `hauling`, then set his `supply_workbenches` on. Ann chops on without starting again.
 21. The tree falls and all its Wood lies at the stump. Ann goes to the next tree with nothing in her hands; Bob carries the Wood to the box.
 22. Ann stops when the box and the ground together hold 60, no more than one tree over. The box fills; she never holds Wood.
-23. Queue 10 Chairs. Cid takes the Wood from the box beside him, though it holds no more than its minimum, and makes them all without waiting for a tree. Ann goes back to cutting only once the box is short, and stops as in step 22.
+23. Queue 10 Chairs. Cid takes the Wood from the box beside him, though it holds no more than its minimum, and makes them all without waiting for a tree, from each Chair straight to the next one's Wood, also with his Recreation at 45. Ann goes back to cutting only once the box is short, and stops as in step 22.
 24. Mark two trees: Ann fells both before anything else, each mark goes as its tree falls, and Bob hauls the Wood.
 25. Forbid Cid `crafting`, set his `construction` and `supply_build_sites` on, and draw a small foundation on ground with nothing to clear: he carries its Wood from the box in one trip and builds it.
 26. Set Ann's `hauling` on, the box's maximum to 400, and mark three trees. She sets an armful down before each next tree and fells it empty-handed. After the last she carries Wood to the box.
@@ -62,4 +62,4 @@ A fresh launch with `colonist?at=-30,-27&name=Ann` and `colonist?at=-20,-26&name
 31. In the table, set Cid's Recreation to 5: he goes at once. Once he is at it, a cross again: he sees it through, about two game hours, and doesn't go again.
 32. Set Bob's to 9 while he is at it: he goes on. Teleport him with his Recreation at 25: he wanders. At 19 he goes.
 33. Ann's Recreation at 50 and Energy at 25, and teleport her: she sleeps the whole eight hours, and goes to enjoy nature once she wakes.
-34. Bob and Cid forbidden `crafting` and `hauling`. A `Workbench` at -32,-30, 20 loose Wood at -28,-24, and three Chairs ordered, Ann beside it with her Recreation at 62.4: she passes 62 on the way and leaves no chair half made. Between two chairs she may set off for a moment, until the next one is on offer, and turns back to it. With all three made she goes and stays.
+34. Bob and Cid forbidden `crafting` and `hauling`. A `Workbench` at -32,-30, 20 loose Wood at -28,-24, and three Chairs ordered, Ann beside it with her Recreation at 62.4: she passes 62 on the way and leaves no chair half made. Between two chairs she goes straight for the next one's Wood and never sets off elsewhere. With all three made she goes and stays.

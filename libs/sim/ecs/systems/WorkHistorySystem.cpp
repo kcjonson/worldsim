@@ -238,4 +238,8 @@ namespace ecs {
 		return WorkStalls(*world, *entries, count).onlyToolsMissingFor(colonist);
 	}
 
+	RefillWaits WorkHistorySystem::refillWaits(const ClaimIndex& claims) const {
+		return entries != nullptr ? ecs::refillWaits(*world, *entries, claims) : RefillWaits{};
+	}
+
 } // namespace ecs
