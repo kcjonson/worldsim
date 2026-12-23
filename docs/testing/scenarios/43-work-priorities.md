@@ -1,7 +1,7 @@
 # Scenario 43: Work priorities
 
 **Status:** ready  
-**Last verified:** 2026-12-22 (RelWithDebInfo): every step, by dev verbs and `/api/state`
+**Last verified:** 2026-12-22 (RelWithDebInfo): every step, by dev verbs and `/api/state`; steps 1 to 5 of the chopper, hauler, and crafter again on 2026-12-23
 
 The player turns a kind of work off for a colonist, or ranks it 1 to 9, and he follows it. There is no screen for it yet; the dev verb `work-priority` sets what the table will.
 
