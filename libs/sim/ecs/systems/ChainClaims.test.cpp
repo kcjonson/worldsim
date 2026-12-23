@@ -7094,6 +7094,7 @@ namespace ecs::test {
 		const char* name;
 		const char* row;
 		const char* chain;
+		bool		begun = false; // he is there and at it, not on his way
 	};
 
 	class SwitchedOffWorkTest : public WorkTableDecisionTest, public ::testing::WithParamInterface<SwitchedOffWork> {};
@@ -7119,6 +7120,10 @@ namespace ecs::test {
 			remember(colonist, {5.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
 		}
 		ASSERT_TRUE(runStill([&] { return running(colonist, work.chain); }));
+		if (work.begun) {
+			arriveEveryone();
+			ASSERT_TRUE(runStill([&] { return world->getComponent<Action>(colonist)->isActive(); }));
+		}
 
 		set(colonist, work.row, kWorkForbidden);
 		ASSERT_TRUE(runStill([&] { return !running(colonist, work.chain); })) << "he went on with work switched off";
@@ -7140,8 +7145,9 @@ namespace ecs::test {
 		SwitchedOffWorkTest,
 		::testing::Values(
 			SwitchedOffWork{"cut", "fell_trees", "cut_and_carry_in"},
+			SwitchedOffWork{"cut_begun", "fell_trees", "cut_and_carry_in", true},
 			SwitchedOffWork{"haul", "stock_materials", "haul_from_pile"},
-			SwitchedOffWork{"craft", "crafting", "craft_at_station"},
+			SwitchedOffWork{"craft", "crafting", "craft_at_station", true},
 			SwitchedOffWork{"build", "raise_structures", "build"}
 		),
 		[](const ::testing::TestParamInfo<SwitchedOffWork>& info) { return std::string(info.param.name); }
@@ -7170,18 +7176,19 @@ namespace ecs::test {
 	// A cut's row isn't known until a plant is picked: with Gathering off he still forages, which is under Food, and with
 	// Food off he still gathers.
 	TEST_F(WorkTableDecisionTest, ForagingIsItsOwnWhileGatheringIsOff) {
-		registerTree("BerryPlant", "Berry", 2, "harvest");
+		registerItem("Root", 1, 0.1F, 1, /*edible=*/true, assets::ItemCategory::Food);
+		registerTree("RootPlant", "Root", 2, "harvest");
 		registerTree("StickPlant", "Stick", 2, "harvest");
-		makeStation({0.0F, 6.0F}, {{"Berry", 0, 2}, {"Stick", 0, 2}}, 1);
+		makeStation({0.0F, 6.0F}, {{"Root", 0, 2}, {"Stick", 0, 2}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
-		remember(colonist, {20.0F, 0.0F}, "BerryPlant", assets::CapabilityType::Harvestable);
+		remember(colonist, {20.0F, 0.0F}, "RootPlant", assets::CapabilityType::Harvestable);
 		remember(colonist, {5.0F, 0.0F}, "StickPlant", assets::CapabilityType::Harvestable);
 		const auto cutsAt = [&](float east) {
 			return runStill([&] { return cutting(colonist) && world::offset(kLanding, getTask(colonist)->chain.source.position).x == east; });
 		};
 		ASSERT_TRUE(cutsAt(5.0F));
 		set(colonist, "gathering", kWorkForbidden);
-		EXPECT_TRUE(cutsAt(20.0F)) << "the berries";
+		EXPECT_TRUE(cutsAt(20.0F)) << "the roots";
 		set(colonist, "gathering", workPriorityOn());
 		set(colonist, "food", kWorkForbidden);
 		EXPECT_TRUE(cutsAt(5.0F)) << "the sticks";

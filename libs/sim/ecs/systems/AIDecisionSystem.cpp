@@ -684,7 +684,8 @@ namespace ecs {
 				// A craft no option of this decision names holds nothing: its next decision picks freely, on any rung.
 				const bool crafts = task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.work.valid() &&
 									task.chain.work.index < workChains.size() && workChains[task.chain.work.index].crafts;
-				// Work the player has switched off since he took it holds nothing either, and stops where it can be put down.
+				// Work the player has switched off since he took it holds nothing either: it ends at once, a cut under way
+				// included, as when its mark is taken off.
 				const bool switchedOffNow = runsSwitchedOffWork(entity, task);
 				const bool unofferedChainHolds =
 					!leftColonyWork && !switchedOffNow && !rootGone && !withdrawn && !crafts && task.bumpedBy == kInvalidEntity && task.chain.active() &&
@@ -822,7 +823,8 @@ namespace ecs {
 				// non-interruptable block.
 				// A bumped holder was walking when bumped (bumpable), so an action he is in began after, on a target no longer
 				// his: it goes with the task, however uninterruptable.
-				if (shouldSwitch && !leftColonyWork && !bumped && !withdrawn && hasActiveAction &&
+				// Work the player switched off ends the same way.
+				if (shouldSwitch && !leftColonyWork && !bumped && !withdrawn && !switchedOffNow && hasActiveAction &&
 					previousState == TaskState::Arrived) {
 					// Work under way (a craft at its station, an order's work) ranks on own_unfinished_work: no other work
 					// order takes him off it, only what outranks finishing (an urgent or critical need, a new order, a mood
@@ -832,10 +834,9 @@ namespace ecs {
 						// A non-interruptable action (an eat, a drink, a relief) runs to its end
 						shouldSwitch = false;
 						task.timeSinceEvaluation = 0.0F; // Reset timer, we did evaluate
-					} else if (newTier > runningTier && !switchedOffNow && !servesNowhereToStand(*world, task) &&
-							   !runsAnOrderOrEpisodeNotHeld(entity, task)) {
-						// A lower-tier challenger never preempts in-progress work, unless the player switched that work
-						// off, its item has nowhere to stand, or it is an order or an episode he no longer holds. (A higher tier always interrupts; a same-tier winner already beat the
+					} else if (newTier > runningTier && !servesNowhereToStand(*world, task) && !runsAnOrderOrEpisodeNotHeld(entity, task)) {
+						// A lower-tier challenger never preempts in-progress work, unless its item has nowhere to stand,
+						// or it is an order or an episode he no longer holds. (A higher tier always interrupts; a same-tier winner already beat the
 						// hysteresis margin at selection, so it is honored.)
 						shouldSwitch = false;
 						task.timeSinceEvaluation = 0.0F; // Reset timer, we did evaluate
