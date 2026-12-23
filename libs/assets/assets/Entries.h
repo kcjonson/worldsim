@@ -59,7 +59,7 @@ namespace assets {
 		std::string_view tuning;
 	};
 
-	inline constexpr std::array<FactDeclaration, 33> kFacts = {{
+	inline constexpr std::array<FactDeclaration, 34> kFacts = {{
 		{.name = "distance", .takesArgument = false, .tuning = {}},
 		{.name = "held", .takesArgument = false, .tuning = {}},
 		{.name = "on_shore", .takesArgument = false, .tuning = "within"},
@@ -93,6 +93,7 @@ namespace assets {
 		{.name = "latest_target", .takesArgument = false, .tuning = {}},
 		{.name = "gave_up_on", .takesArgument = false, .tuning = {}},
 		{.name = "marked", .takesArgument = false, .tuning = {}},
+		{.name = "trip_seconds", .takesArgument = false, .tuning = {}},
 	}};
 
 	/// The providers the sim implements that set a need's level each tick (`<setBy provider>`).

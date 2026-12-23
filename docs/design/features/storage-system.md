@@ -64,7 +64,7 @@ Higher priority containers "pull" items from lower priority ones.
 4. Only 5 wood moves (hits max of 15)
 5. Remaining 5 stays in Crate A
 
-**Crafting and building take from storage:** a colonist provisioning a craft or a construction site fetches its materials from any container the colony knows, whatever the container's priority, and leaves the container its minimum. A minimum is how a player keeps goods back from crafts and sites. For now goods already gathered, loose or stored, go before a fresh cut, however far off, the shorter trip first; weighing the walk against the harvest time will replace that order ([follow-up](../../technical/crafting-provisioning-architecture.md#6-open-follow-ups)).
+**Crafting and building take from storage:** a colonist provisioning a craft or a construction site fetches its materials from any container the colony knows, whatever the container's priority, and leaves the container its minimum. A minimum is how a player keeps goods back from crafts and sites. The colonist picks between stored goods, loose ones, and a fresh cut as a person would, by how long the whole trip takes him: a bush beside him goes before a Stick across the map, and a full box a short walk off goes before four slow cuts. Goods already harvested win a close call ([What a source costs](../../technical/queries-and-chains.md#what-a-source-costs)).
 
 ## Allowed vs Not Allowed
 
@@ -103,9 +103,13 @@ A colonist who has to put down what it's holding (to free its hands, or because 
 
 ## No Forbidden State
 
-Unlike some games, items are never "forbidden." All items on the ground are fair game for hauling.
+Unlike some games, items are never "forbidden." All items on the ground are fair game for hauling, except things that belong to somebody ([Owned containers](#owned-containers)).
 
 **Rationale:** Simplifies the system. If you don't want something hauled, don't have storage that accepts it.
+
+## Owned Containers
+
+A container can belong to one colonist: a personal storage box. Only its owner's things go in, and only its owner puts them in or takes them out. Owned things anywhere are left out of hauling. See [Ownership](../game-systems/colonists/ownership.md).
 
 ## Storage Types
 
@@ -117,6 +121,7 @@ Different containers hold different item categories:
 | Crate | General goods | Enclosed, protected |
 | Food Storage | Edibles | May have preservation |
 | Textile Bin | Cloth, leather | |
+| Wardrobe | Clothing | A Storage Box takes clothing too |
 | Material Rack | Wood, stone, metal | |
 
 ## MVP Scope

@@ -1023,6 +1023,7 @@ Number of one target, else the load refuses it. [Low-mood behaviors](#low-mood-b
 | `flammable` | definition | 0 or 1 | the thing burns |
 | `colony_stock` | definition | 0 and up | how many of this definition the colony knows it holds |
 | `destination_distance` | item | 0 m and up | straight-line metres from the candidate to the destination of the goal the work serves, so `distance` and this weighed alike rank by the whole trip; 0 outside work |
+| `trip_seconds` | item | 0 and up | for work that fetches the goal's item, what getting it from the candidate costs, in game seconds, walk and work together ([What a source costs](#what-a-source-costs)); 0 for any other asker |
 
 Context goes into facts, not branching. Eggs in the morning is a `meal` tag on the egg's definition and
 one fact, `fits_meal_time`; no query asks what hour it is.
@@ -1052,11 +1053,66 @@ whatever the row's `when`. A query takes at most 64 rows with a `when`; more is 
 
 A query weighs `distance` with a negative weight or excludes it above a bound, on a row with no `when`;
 one that does neither is a load error, since nothing would end its search (see
-[Evaluation](#evaluation)). A query only counted (`count_of`), which no `go` step, work `<source>`, or
+[Evaluation](#evaluation)). Weighing `trip_seconds` with a negative weight does as well for a query that only
+work sources name, each of work whose first action takes from its source: any other asker has no trip to cost, so
+naming one there is a load error too. A query only counted (`count_of`), which no `go` step, work `<source>`, or
 low-mood `<target>` names, ranks nothing and is exempt.
 
 `<prefer fact="held"/>` is the food rule of [Task claims](./task-claims.md#need-chains-claims): free
 food first at any distance, held food only when no free food is known, and food that is taken never.
+
+### What a source costs
+
+A colonist picks where to get goods as a person would, by the walk and the work together. One sum,
+`queries::tripCostSeconds` (`libs/sim/queries/SupplyTrip.h`), prices every source of an item for a goal. The
+source queries score their candidates by it, as the fact `trip_seconds`, and the decision compares a cut, a loose
+pile, and stored goods by it ([Batching](./task-claims.md#batching)).
+
+    gives   = min(wanted, what the source holds)
+    out     = walk to the source + takes needed for `gives` * time a take takes
+    seconds = (out * wanted / gives + walk in) - walk straight in, when he already carries some
+    cost    = seconds * (1 - lean) for goods already harvested, seconds for a cut
+
+- `wanted` is what the goal still needs, no more than he can carry or the storage container has room for. While a
+  storage container's minimum is short, every source for it is weighed for the shortfall, though a pile he picks is
+  still taken whole: a cut goes for no more than the minimum, and a pile's walk spread over all the room would pass
+  for the cheaper trip.
+- The shortfall is net of what others are bringing, so it drops when one of them sets out. A colonist on his way to a
+  source weighs his choices for no less than he has promised and has yet to lift (`promisedBeyondCargo`), whichever
+  work he runs: a cut, a pile's haul, or a pull. Two colonists filling one minimum would otherwise reprice each other's
+  trips and turn back at every decision. While he is on a haul, a cut is still weighed for the shortfall alone, all it
+  would bring.
+- A source with less than that is charged as if the rest took more like it, so one stray log does not pass for a
+  full load.
+- A pile holds what is on it, and a storage container what stands above its minimum, less what others have
+  claimed. A loose thing he remembers that nobody has counted, a stone the world scattered, holds the one unit (its
+  `<carryable quantity>`) a pickup lifts. A plant holds the mean of its pool (`totalResource`), or one cut's mean yield when it has none: a
+  colonist knows what a Woody Bush gives, not what is left on this one.
+- He claims of an uncounted thing no more than the one unit, so a second colonist sees the rest still wanted.
+- A pickup or a withdraw takes its action's seconds. A cut takes the plant's durability at his own work rate, so a
+  skilled woodcutter walks past a pile sooner.
+- Walks are straight lines, at his speed, in game seconds: 30 a metre at 2 m a second.
+- With goods in hand for the same goal, the walk he makes anyway is taken off, so a source on the way costs next to
+  nothing.
+- The lean is `<HarvestedLean><share>` in `priority-tuning.xml`, 0.2: harvested goods count a fifth less than their
+  time, so they win a close call and nothing more.
+
+For a colonist with no skill, goods wanted where he stands, and a Woody Bush (one Stick a cut, 240 s, 3 to 5 on it):
+
+| Choice | Wanted | Goods already harvested | The cut | Takes |
+|---|---|---|---|---|
+| a pile of 4 at 20 m, a bush at 5 m | 1 | 984 | 540 | the bush |
+| the same | 4 | 984 | 1,260 | the pile |
+| one Stick at 5 km, a bush at 1 m | 1 | 240,024 | 300 | the bush |
+| one loose Wood at 5 m, a tree at 20 m | 4 | 696 | 12,000 | the loose Wood |
+| a pile of 4 at 120 m, a bush at 50 m | 4 | 5,784 | 3,960 | the bush |
+
+A source farther from him than the work distance limit (2 km, `ecs::kWorkDistanceLimitMeters`) is none of his,
+whatever it holds.
+
+What else a source query weighs counts between a cut, a pile, and stored goods as it does within the query: a marked
+tree is worth 9,000 seconds of trip against a pile as it is against another tree. It is no time he saves, so with goods
+in hand he sets the bare trip against the bare trip back for the source he would then come back for.
 
 ### Picking: the best, or a weighted draw
 
@@ -1099,7 +1155,10 @@ The case to design for is a creature that knows 10,000 edible items (`Memory::kM
    from distance: its cached definition terms plus, for each item-scoped fact, the larger of the weight
    times the range's ends (a place fact reads 0 on a thing, so it adds nothing). That bound less the best
    score found so far, divided by the distance weight's size, is the farthest an item of that definition
-   could still win from. The walk passes over an item beyond its definition's horizon and ends when the next
+   could still win from. A query that weighs `trip_seconds` is bounded the same way: the definition's yield, pool,
+   and cut time give the least a trip to one of its items could cost with no walk, and the least a metre adds. What a
+   pile holds is known only once it is read, so the bound takes every pile for a full load, and many tiny piles widen
+   the search. The walk passes over an item beyond its definition's horizon and ends when the next
    candidate is beyond every horizon. A definition with few occupied cells has them all opened at once; one
    with more is walked outward from the creature in rings of cells, until looking costs more than opening
    every occupied cell left. A prefer row's lower class is walked only until the upper class has a
@@ -1112,10 +1171,11 @@ The case to design for is a creature that knows 10,000 edible items (`Memory::kM
    again at every decision that keeps the task, and its source claim follows. When a query is run with
    the target the creature heads for, that target is asked first and taken alone when it survives in the
    upper prefer class, or in the lower class when nothing of the upper class survives. A work entry's sources
-   are the exception. A cut's tree he heads for is asked first with the in-progress margin added (the margin's
-   worth in metres of the distance factor, as the query scores a metre), and the walk goes on, so another tree
+   are the exception. A cut's tree he heads for is asked first as if it stood nearer by the in-progress margin (the
+   margin's worth in metres of the distance factor, 10 m), and the walk goes on, so another tree
    takes the cut only by beating it by more than the margin. A pickup's pile and a withdraw's storage container
-   are picked afresh at each decision. A blocker and a builder spot are kept.
+   are picked afresh at each decision. Between a cut, a pile, and stored goods, the leg he is walking to has the
+   same margin. A blocker and a builder spot are kept.
 5. Straight-line distance for scoring. Reach is the component-label compare; a route is asked only for
    the winner, or, for a need, for the nearest few survivors at once through the nearest-of route
    request. The request names only candidates in the winner's prefer class whose score apart from distance
@@ -1127,15 +1187,16 @@ The case to design for is a creature that knows 10,000 edible items (`Memory::kM
    the creature's memory, the earliest regrowing source ready, a storage container or what it holds, the creature's
    verdicts, the request, the colony's claims when a candidate was passed over as taken by one, the mesh's
    connectivity when a candidate was passed over as not joined, and where the creature stands (its exact
-   position when the query has place rows or an `exclude` row on distance, else the connectivity component
-   it stands on). The request it reads is the goal (its id, destination and the destination's position,
+   position when the query has place rows or an `exclude` row on distance, or left something out for being past
+   the work distance limit, else the connectivity component it stands on). The request it reads is the goal (its id, destination and the destination's position,
    item, priority, and spots), the claim reading's kinds, tiers, and the creature's own excluded claims, the
    traits, and the kept target. It does not read the units the step wants: a candidate is passed over for
    claims only when nothing is left once the takers' claims are counted, which reads quantities and claims,
    never the units wanted. No wait is recorded when the query has a `<from kind>` row naming a mover (a
    sighting moves no memory version), when a passed-over candidate was a pile read by its live count, when
    an exclusion on `held` removed a candidate, or when a work gate turned a definition away, since no stamp
-   covers those.
+   covers those. The room a work gate goes by is part of the request, so a wait recorded for a cut asked as with
+   empty hands is not taken for the answer once his hands are full.
 7. Answer once per decision. A source's reach answer is shared by every query and work entry that asks
    in the same decision; each pile is offered to one goal only per decision; the colony's storage
    containers are listed once, and listed again only when something the list reads has changed: a
@@ -1724,7 +1785,7 @@ take toward a meal makes room in a full pack, never at the cost of a tool or foo
 - A chain's next leg is the same task: a step completing advances the chain in place, so a pickup
   becomes its deposit leg and a landed cut its carry-in.
 - A gathering moves its cargo from task to task: a landed cut or a gathering pickup goes on as its own
-  delivery leg and asks for a decision at once, and the next leg's option, when the decision selects
+  delivery leg and asks for a decision at once (a first pickup only when it leaves him short with room for more), and the next leg's option, when the decision selects
   one, adopts the cargo under the same instance id, its claims sized from that cargo: a cut adds use and
   raises in-flight by its expected yield; a pile adds source quantity Q and raises inbound and in-flight
   to the cargo plus Q. The option counts the cargo from the decision that offers it, so a `have` is met
@@ -1745,12 +1806,11 @@ take toward a meal makes room in a full pack, never at the cost of a tool or foo
 - A delivery the decision keeps or selects is chosen, and nothing on its rung turns it back until the
   deposit ([Batching](./task-claims.md#batching)).
 - Entries with `gathers="true"` (the cut, the pile pickup, and the carry-in toward one root and item)
-  form a gathering: the creature fills its trip before walking, a known pile comes before a fresh cut,
+  form a gathering: the creature fills its trip before walking, the source whose trip costs least comes first
+  ([What a source costs](#what-a-source-costs)),
   a top-up cut is taken only when its yield fits, a top-up pile only when all it gives him fits (one
   that does not is passed over for the next, in its query's rank order, that does), and the cargo
-  moves from task to task under one instance id ([Batching](./task-claims.md#batching)). A pile holds
-  a fresh cut back when any pile its leg would take, in rank order, is connected to him, its start
-  refused or not.
+  moves from task to task under one instance id ([Batching](./task-claims.md#batching)).
 - A need between legs leaves the suspended record ([What survives an interruption](#what-survives-an-interruption)).
 
 #### Builder spots and station slots
@@ -1818,14 +1878,12 @@ builder stand changes with nothing a wait stamps. The spots, their stand points,
 
   <query id="pile_for_goal">
     <from pile="goal"/>
-    <weigh fact="distance" by="-1"/>
-    <weigh fact="destination_distance" by="-1"/>
+    <weigh fact="trip_seconds" by="-1"/>
   </query>
   <query id="container_to_pull_from">
     <from container="goal"/>
     <exclude fact="below_destination" below="1"/>
-    <weigh fact="distance" by="-1"/>
-    <weigh fact="destination_distance" by="-1"/>
+    <weigh fact="trip_seconds" by="-1"/>
   </query>
 </colonyWork>
 ```
@@ -1838,8 +1896,8 @@ wins.
 
 A craft and a build site take their materials from a storage container by the same entry. Neither has a
 priority to compare, so a source of any priority serves, still only one the colony knows and never
-below its minimum. That fetch is a leg of the gathering as a loose pile's pickup is: loose and stored
-goods rank by the same whole trip, either holds a fresh cut back, and either tops a trip up. Nothing
+below its minimum. That fetch is a leg of the gathering as a loose pile's pickup is: loose goods, stored
+goods, and a cut are weighed against each other by what the whole trip costs, and any of them tops a trip up. Nothing
 is ever taken out of a station's store or a site, so what was fetched is not hauled back.
 
 A work entry's queries read each storage container's stock of an item above the minimum its own rules
@@ -1847,8 +1905,7 @@ keep of it, one holding no more being no source, and others' source claims count
 so two pulls never drain a storage container below its minimum together. A work withdraw takes no more than
 stands above the minimum as it starts and again as it lands, so one raised, or stock taken, since the
 fetch was planned holds; left with nothing it lifts nothing, and he goes on with what he already carries.
-A pull between storage containers is no leg of a gathering: it takes no gathering rank and holds no cut
-back. A pull's withdraw commits what it lifted, no more than its claims named, without reading the destination's need again, as the pull was sized to
+A pull between storage containers is no leg of a gathering: it takes no gathering rank. A pull's withdraw commits what it lifted, no more than its claims named, without reading the destination's need again, as the pull was sized to
 it. A source storage container another holds, ranking ahead of the one picked, is its own Reserved
 row naming the holder. A need that interrupts a pull keeps its goods as a chain's suspended record,
 which the carry-in takes on.
@@ -1869,14 +1926,14 @@ which the carry-in takes on.
   </chain>
   <query id="cut_for_goal">
     <from yields="goal"/>
-    <weigh fact="distance" by="-1"/>
-    <weigh fact="destination_distance" by="-1"/>
+    <weigh fact="trip_seconds" by="-1"/>
+    <weigh fact="marked" by="9000"/>
   </query>
 </colonyWork>
 ```
 
-The sources of the cut, the pile pickup, and the pull rank by the whole trip: the walk to the source and the walk
-from it to the goal's destination.
+The sources of the cut, the pile pickup, and the pull rank by [what the whole trip costs](#what-a-source-costs). A
+marked plant wins over an unmarked one up to 9,000 s dearer, which is 300 m of walk.
 
 The inbound and in-flight on the deposit are sized at selection from the cut's expected yield, and
 rewritten when the cut lands to what it landed, capped at the root's need: the in-flight is what keeps
@@ -2304,9 +2361,10 @@ whatever code they drive.
     delivery go, puts its armful down, and takes it up once the way opens
     (`HaulWhoseDepositIsNotConnectedIsNotPicked`,
     `AWalledOffHaulerLetsTheDeliveryGoAndTakesItUpOnceTheWayOpens`, `AWalledOffHaulerPutsHisArmfulDown`).
-25. A gatherer fills its trip before walking, takes a known pile before a fresh cut, and delivers when
-    no other source is free (`AColonistFillsItsTripBeforeWalking`,
-    `AFellsOverflowIsFetchedBeforeAnotherTreeFalls`, `APartlyFullTripIsDeliveredWhenNoOtherSourceIsFree`,
+25. A gatherer fills its trip before walking, takes the source whose trip costs least, walks his goods in first when
+    coming back costs less than a detour, and delivers when no other source is free (`AColonistFillsItsTripBeforeWalking`,
+    `AFellsOverflowIsFetchedBeforeAnotherTreeFalls`, `TheDearerSourceOfTheSameRootAndItemRanksLast`,
+    `HeWalksHisGoodsInFirstWhenComingBackCostsLessThanADetour`, `APartlyFullTripIsDeliveredWhenNoOtherSourceIsFree`,
     `ABuildSiteClearIsNeverTheNextLegOfAGathering`).
 26. A builder keeps its spot across decisions, and a need that replaces a build frees the spot
     (`ABuilderDecidingAgainKeepsItsSpot`, `ANeedReplacingABuildFreesItsSpotForAnother`,
@@ -3430,7 +3488,7 @@ Made in closing the gathering's and the pull's engine pieces before their entrie
 - 2026-12-04: A work entry's queries read each storage container's stock above the minimum its own rules keep; others' source claims count against that stock.
 - 2026-12-04: A withdraw from a storage container commits what it lifted, no more than its claims named, with the destination's need not read again, gathering or not.
 - 2026-12-04: A source storage container held by another ahead of the pick is its own Reserved row, as a remembered thing is.
-- 2026-12-04: While he gathers, a pile too big for his carry is passed over for the next pile, in rank order, that fits; a pile holds a fresh cut back when any pile the leg would take is connected to him, a refused start included.
+- 2026-12-04: While he gathers, a pile too big for his carry is passed over for the next pile, in rank order, that fits; a pile holds a fresh cut back when any pile the leg would take is connected to him, a refused start included. The second half replaced 2026-12-22: no pile holds a cut back, the cheaper whole trip goes first.
 - 2026-12-04: A gathering's pickup with no room to carry is a NoRoom row only when he knows a pile of the item; knowing none, it leaves no row.
 - 2026-12-04: Work that brings goods is offered for a root waiting on its materials, not for a child goal waiting; nothing is offered for a goal whose root has nowhere to stand.
 - 2026-12-04: Work on its delivery of goods (past its take, a pull's withdraw included) is a delivery a decision that keeps it chooses, and until then a gathering's next leg toward the same root takes its cargo on, as a hand-written haul past its pickup does; a chain's delivery ranks no hand-written carry-in.

@@ -2030,18 +2030,11 @@ namespace worldview {
 		  private:
 			[[nodiscard]] bool standsHere(std::size_t segment) const { return std::binary_search(standing.begin(), standing.end(), segment); }
 
-			/// The prism of `outline`: its edges joined, each given its inset, and the cap and faces from them. An outline
-			/// with a part narrower than its insets (what is left of a short wall, at a join) can inset away to a defect:
-			/// this region's walls then stand straight, with no taper. False when it is a defect even so.
-			[[nodiscard]] bool inset(const std::vector<std::vector<geometry::RegionEdge>>& outline) {
-				if (!insetByTapers(outline)) {
-					taperMm.assign(taperMm.size(), 0);
-					return insetByTapers(outline);
-				}
-				return true;
-			}
-
-			[[nodiscard]] bool insetByTapers(std::vector<std::vector<geometry::RegionEdge>> outline) {
+			/// The prism of `outline`: its edges joined, each given its inset, and the cap and faces from them. A loop with
+			/// a part narrower than its insets (what is left of a short wall, at a join) can inset away to a defect: that
+			/// loop then stands straight, with no taper, and the region's others keep theirs. False when it is a defect
+			/// even so.
+			[[nodiscard]] bool inset(std::vector<std::vector<geometry::RegionEdge>> outline) {
 				const construction::WallGraphShape& shape = build.shape;
 				loops = std::move(outline);
 				std::vector<std::vector<std::int64_t>> tapers = geometry::edgeTapersMm(shape.geometrySegments, shape.bands, loops, taperMm);
@@ -2055,8 +2048,21 @@ namespace worldview {
 						insetsMm[loop].push_back(heldInsetMm(normalY, tapers[loop][edge], liftMeters, faceMinimum));
 					}
 				}
-				// An opening spans the cap as drawn: its wall's largest inset, the held one included.
+				prism = geometry::insetOutline(points, insetsMm);
 				segmentInsetMm = taperMm;
+				if (!prism.simple) {
+					for (std::size_t loop = 0; loop < loops.size(); ++loop) {
+						if (prism.loops[loop].collapsed) {
+							insetsMm[loop].assign(loops[loop].size(), 0);
+							for (const geometry::RegionEdge& edge : loops[loop]) {
+								segmentInsetMm[edge.index] = 0;
+							}
+						}
+					}
+					prism = geometry::insetOutline(points, insetsMm);
+				}
+				work.booleanPoints += prism.booleanPoints;
+				// An opening spans the cap as drawn: its wall's largest inset, the held one included.
 				for (std::size_t loop = 0; loop < loops.size(); ++loop) {
 					for (std::size_t edge = 0; edge < loops[loop].size(); ++edge) {
 						if (loops[loop][edge].kind != geometry::RegionEdgeKind::Seam) {
@@ -2065,8 +2071,6 @@ namespace worldview {
 						}
 					}
 				}
-				prism = geometry::insetOutline(points, insetsMm);
-				work.booleanPoints += prism.booleanPoints;
 				return prism.simple;
 			}
 

@@ -625,6 +625,8 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		// Queries.
 		{R"(<chain id="c"><go query="q"/></chain><query id="q"><from place="here"/></query>)",
 		 "<query id=\"q\"> neither weighs distance by a negative number nor excludes it above a bound, so nothing ends its search"},
+		{R"(<chain id="c"><go query="q"/></chain><query id="q"><from item="Berry"/><weigh fact="trip_seconds" by="-1"/></query>)",
+		 "<query id=\"q\"> neither weighs distance by a negative number nor excludes it above a bound, so nothing ends its search"},
 		{R"(<query id="q" pick="weighted"><from place="here"/><weigh fact="distance" by="-1"/></query>)",
 		 "<query id=\"q\"> picks weighted but excludes no distance above a bound, so its draw has no bound"},
 		{R"(<query id="q"><weigh fact="distance" by="-1"/></query>)", "<query id=\"q\"> has no <from> row, so it has no candidates"},

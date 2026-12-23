@@ -72,7 +72,7 @@ struct DecisionTrace {
 Options are sorted by a lexicographic key (see [Priority Config](./priority-config.md)), `EvaluatedOption::higherPriority`:
 
 1. `tier`, lower first: the position of the option's rung in the `<ladder>` of `priority-tuning.xml`, set when the option is offered. A need below its critical threshold is on `critical_need`, any other need below its seek threshold on `ordinary_need`, a craft, a build, a teardown, and provisioning that serves an active work order (or furniture already carried) on `committed_work`, other hauls, harvests, and placements on `opportunistic_work`, and the idle rows (gathering food, then wandering) and a satisfied need on `idle`.
-2. `gatheringRank`, higher first (a cut that continues a gathering trip).
+2. `gatheringRank`, higher first (a source that tops up a gathering trip, and last a source another one beats).
 3. `score`, higher first, compared only within a tier: `distanceFactor + skillBonus + taskAgeBonus + hysteresisBonus + storagePriorityBias`.
 4. `tiebreakId`, lower first, so equal options resolve the same way on every machine.
 
