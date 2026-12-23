@@ -347,7 +347,9 @@ namespace assets {
 		float					   lift = 0.0F;
 		float					   tip = 0.0F;
 		float					   fringe = 0.0F;
-		float					   eyeLevelFringe = 0.0F; ///< where a hair edge across the forehead goes seen at eye level: clear of the brows, and not over the crown
+		/// Where a hair edge across the forehead goes seen at eye level: clear of the brows, and not over the crown.
+		/// Unset leaves it where the style has it.
+		std::optional<float>	   eyeLevelFringe;
 		cedar::Color			   whiteColor;
 		cedar::Color			   irisColor;
 		cedar::Color			   blushColor;

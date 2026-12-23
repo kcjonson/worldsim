@@ -185,6 +185,15 @@ TEST_F(FigureLoaderTest, ASectionNamesOnlyWhatIsNamedBeforeIt) {
 	expectProblem("names 'girdle', which is no body length and no value named before it");
 }
 
+TEST_F(FigureLoaderTest, AnEyeLevelAttributeIsRefusedWhereItDoesNothing) {
+	edit("skeleton.xml", "across=\"hipOffset\" up=\"-0.02\"", "across=\"hipOffset\" up=\"-0.02\" eyeLevelUp=\"-0.05\"");
+	expectProblem("'eyeLevelUp' is for a limb on the spine's top joint");
+	report = {};
+	edit("skeleton.xml", " eyeLevelUp=\"-0.05\"", "");
+	edit("skeleton.xml", "<bone name=\"shin\"", "<bone eyeLevelOut=\"25\" name=\"shin\"");
+	expectProblem("'eyeLevelOut' is for a bone whose 'end' is foot");
+}
+
 TEST_F(FigureLoaderTest, EveryBoneHasAPart) {
 	edit("body.xml", "<part bone=\"hand\"", "<part bone=\"paw\"");
 	expectProblem("the bone 'hand' has no <part>");
@@ -404,7 +413,9 @@ TEST_F(FigureLoaderTest, AFallsKeysAndTheBeardsSharesAreChecked) {
 	edit("hair.xml", "<mass bearing=\"0\" elevation=\"-38\"", "<mass blend=\"true\" bearing=\"0\" elevation=\"-38\"");
 	expectProblem("a beard's <mass> takes no 'blend'");
 	report = {};
-	edit("hair.xml", "<mass blend=\"true\" bearing=\"0\" elevation=\"-38\"", "<mass eyeLevelRadii=\"1 1 1\" bearing=\"0\" elevation=\"-38\"");
+	edit(
+		"hair.xml", "<mass blend=\"true\" bearing=\"0\" elevation=\"-38\"", "<mass eyeLevelRadii=\"1 1 1\" bearing=\"0\" elevation=\"-38\""
+	);
 	expectProblem("a beard's <mass> takes no 'eyeLevelRadii'");
 }
 

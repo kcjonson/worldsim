@@ -288,7 +288,9 @@ namespace assets {
 
 			for (const pugi::xml_node limbNode : root.children("limb")) {
 				SkeletonLimbDef limb;
-				checkAttributes(limbNode, {"name", "joint", "sides", "mount", "across", "up", "eyeLevelUp", "bend", "lowerOutShare"}, problems);
+				checkAttributes(
+					limbNode, {"name", "joint", "sides", "mount", "across", "up", "eyeLevelUp", "bend", "lowerOutShare"}, problems
+				);
 				checkChildren(limbNode, {"bone"}, problems);
 				limb.name = text(limbNode, "name", problems);
 				limb.joint = text(limbNode, "joint", problems);
@@ -297,6 +299,9 @@ namespace assets {
 				limb.up = number(limbNode, "up", 0.0F, problems);
 				if (limbNode.attribute("eyeLevelUp")) {
 					limb.eyeLevelUp = number(limbNode, "eyeLevelUp", std::nullopt, problems);
+					if (limb.mount != skeleton.spineTopJoint) {
+						problems.add(describe(limbNode) + ": 'eyeLevelUp' is for a limb on the spine's top joint");
+					}
 				}
 				limb.lowerOutShare = number(limbNode, "lowerOutShare", 0.0F, problems);
 				if (limb.mount != skeleton.rootJoint && limb.mount != skeleton.spineTopJoint) {
@@ -330,6 +335,9 @@ namespace assets {
 					const bool			   last = count == limb.bones.size();
 					if (last ? (end != "foot" && end != "straight") : !end.empty()) {
 						problems.add(describe(boneNode) + ": a limb's third bone has 'end' foot or straight, and its first two none");
+					}
+					if (boneNode.attribute("eyeLevelOut") && end != "foot") {
+						problems.add(describe(boneNode) + ": 'eyeLevelOut' is for a bone whose 'end' is foot");
 					}
 					bone.end = end == "foot" ? BoneEnd::Foot : end == "straight" ? BoneEnd::Straight : BoneEnd::Bend;
 				}
@@ -855,7 +863,11 @@ namespace assets {
 
 		FaceDef readFace(pugi::xml_node root, Problems& problems) {
 			FaceDef face;
-			checkAttributes(root, {"featureScale", "lift", "tip", "fringe", "eyeLevelFringe", "whiteColor", "irisColor", "blushColor", "mouthColor"}, problems);
+			checkAttributes(
+				root,
+				{"featureScale", "lift", "tip", "fringe", "eyeLevelFringe", "whiteColor", "irisColor", "blushColor", "mouthColor"},
+				problems
+			);
 			checkChildren(root, {"feature", "expression"}, problems);
 			for (const pugi::xml_node node : root.children("feature")) {
 				checkAttributes(node, {"name", "lod"}, problems);
@@ -870,7 +882,9 @@ namespace assets {
 			face.lift = number(root, "lift", std::nullopt, problems);
 			face.tip = number(root, "tip", std::nullopt, problems);
 			face.fringe = number(root, "fringe", std::nullopt, problems);
-			face.eyeLevelFringe = number(root, "eyeLevelFringe", face.fringe, problems);
+			if (root.attribute("eyeLevelFringe")) {
+				face.eyeLevelFringe = number(root, "eyeLevelFringe", std::nullopt, problems);
+			}
 			face.whiteColor = color(root, "whiteColor", problems);
 			face.irisColor = color(root, "irisColor", problems);
 			face.blushColor = color(root, "blushColor", problems);

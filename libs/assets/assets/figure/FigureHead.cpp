@@ -174,10 +174,11 @@ namespace assets {
 				low -= style->partDrop * std::sin(glm::radians(std::clamp(side, -90.0F, 90.0F))) * (1.0F - smoothStep(60.0F, 100.0F, std::abs(side)));
 			}
 			const float front = 1.0F - smoothStep(35.0F, 80.0F, foldBearing(bearing));
-			if (helmet == nullptr) {
+			if (helmet == nullptr && face.eyeLevelFringe.has_value()) {
 				// At eye level a high edge comes down to show some hair, and one over the brows goes up clear of them.
-				const float fringeShare = low > face.eyeLevelFringe ? kFringeDrop * front : 1.0F - smoothStep(30.0F, 60.0F, foldBearing(bearing));
-				low = std::lerp(low, face.eyeLevelFringe, fringeShare * (1.0F - args.steepCheats));
+				const float fringeShare =
+					low > *face.eyeLevelFringe ? kFringeDrop * front : 1.0F - smoothStep(30.0F, 60.0F, foldBearing(bearing));
+				low = std::lerp(low, *face.eyeLevelFringe, fringeShare * (1.0F - args.steepCheats));
 			}
 			return std::lerp(std::lerp(low, std::max(low, face.fringe), args.strength * front), std::min(low, 26.0F), args.away * front);
 		};
