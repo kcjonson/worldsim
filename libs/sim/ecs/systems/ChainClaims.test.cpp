@@ -11,6 +11,7 @@
 #include "../MarkRegistry.h"
 #include "../ShippedConfig.test.h"
 #include "../StorageChanges.h"
+#include "../WorkPriorities.h"
 #include "../World.h"
 #include "../WorldSource.h"
 #include "../components/Action.h"
@@ -7042,6 +7043,225 @@ namespace ecs::test {
 			return claim.kind() == ClaimKind::InFlight && claim.target().goalId() == other && claim.itemDefNameId() == stoneId;
 		});
 		EXPECT_TRUE(otherKept) << "an InFlight toward another root stays where it was";
+	}
+
+	// =============================================================================
+	// The player's work table in the decision (ecs/WorkPriorities.h): a row switched off is not offered, and a row's
+	// priority weighs its work against the rest of its rung and one source of goods against another.
+	// =============================================================================
+
+	class WorkTableDecisionTest : public CraftFromStorageTest {
+	  protected:
+		static assets::EntryHandle<assets::WorkRow> rowNamed(std::string_view id) {
+			const auto row = ecs::testing::shippedEntries().findWorkRow(id);
+			EXPECT_TRUE(row.valid()) << id;
+			return row;
+		}
+
+		void set(EntityID colonist, std::string_view row, WorkPrioritySetting setting) {
+			setWorkPriority(*world, ecs::testing::shippedEntries().workRows, colonist, rowNamed(row), setting);
+		}
+
+		[[nodiscard]] std::size_t optionsOn(EntityID colonist, std::string_view chain) const {
+			return static_cast<std::size_t>(std::ranges::count(
+				world->getComponent<DecisionTrace>(colonist)->options, ecs::testing::shippedEntries().findChain(chain), &EvaluatedOption::chain
+			));
+		}
+
+		void registerTree(const std::string& name, const std::string& yield, uint32_t amount = 2) {
+			assets::AssetDefinition def;
+			def.defName = name;
+			def.label = name;
+			def.capabilities.harvestable = assets::HarvestableCapability{};
+			def.capabilities.harvestable->yieldDefName = yield;
+			def.capabilities.harvestable->amountMin = amount;
+			def.capabilities.harvestable->amountMax = amount;
+			def.capabilities.harvestable->durability = 100.0F;
+			def.capabilities.harvestable->orderKind = "chop";
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(def));
+		}
+
+		/// Run frames, nobody arriving, until `done` holds.
+		template <typename Done> bool runStill(Done done, int maxFrames = 200) {
+			for (int frame = 0; frame < maxFrames && !done(); ++frame) {
+				world->update(0.016F);
+			}
+			return done();
+		}
+	};
+
+	struct SwitchedOffWork {
+		const char* name;
+		const char* row;
+		const char* chain;
+	};
+
+	class SwitchedOffWorkTest : public WorkTableDecisionTest, public ::testing::WithParamInterface<SwitchedOffWork> {};
+
+	// Work under way stops within a decision of its row being switched off, the row itself or one above it, and is not
+	// offered again until the player switches it back on.
+	TEST_P(SwitchedOffWorkTest, SwitchedOffWorkStopsAndIsNotOffered) {
+		const SwitchedOffWork& work = GetParam();
+		const std::string	   name = work.name;
+		registerTree("StickTree", "Stick");
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		if (name == "build") {
+			buildSite({10.0F, 0.0F}, {{8.0F, 0.0F}});
+		} else if (name == "craft") {
+			const EntityID station = makeStation({10.0F, 0.0F}, {{"Stone", 0, 1}}, 1);
+			world->getComponent<Inventory>(station)->addItem("Stone", 1);
+		} else if (name == "haul") {
+			ruledStorageContainer({10.0F, 0.0F}, storageBoxRules());
+			makePile({5.0F, 0.0F}, stoneId, 3);
+			remember(colonist, {5.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+		} else {
+			makeStation({10.0F, 0.0F}, {{"Stick", 0, 2}}, 1);
+			remember(colonist, {5.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
+		}
+		ASSERT_TRUE(runStill([&] { return running(colonist, work.chain); }));
+
+		set(colonist, work.row, kWorkForbidden);
+		ASSERT_TRUE(runStill([&] { return !running(colonist, work.chain); })) << "he went on with work switched off";
+		EXPECT_EQ(optionsOn(colonist, work.chain), 0U);
+		clearWorkPriority(*world, ecs::testing::shippedEntries().workRows, colonist, rowNamed(work.row));
+		EXPECT_TRUE(runStill([&] { return running(colonist, work.chain); }));
+
+		const auto& rows = ecs::testing::shippedEntries().workRows;
+		auto		top = rowNamed(work.row);
+		while (rows[top.index].parent.valid()) {
+			top = rows[top.index].parent;
+		}
+		set(colonist, rows[top.index].id, kWorkForbidden);
+		EXPECT_TRUE(runStill([&] { return !running(colonist, work.chain); })) << "switched off by the group above";
+	}
+
+	INSTANTIATE_TEST_SUITE_P(
+		EachWork,
+		SwitchedOffWorkTest,
+		::testing::Values(
+			SwitchedOffWork{"cut", "fell_trees", "cut_and_carry_in"},
+			SwitchedOffWork{"haul", "stock_materials", "haul_from_pile"},
+			SwitchedOffWork{"craft", "crafting", "craft_at_station"},
+			SwitchedOffWork{"build", "raise_structures", "build"}
+		),
+		[](const ::testing::TestParamInfo<SwitchedOffWork>& info) { return std::string(info.param.name); }
+	);
+
+	// A cut's row is by the plant, which the source query picks: it passes over the kinds switched off, whether the kind's
+	// own row is or all but it.
+	TEST_F(WorkTableDecisionTest, ACutPassesOverOnlyThePlantsSwitchedOff) {
+		registerTree("StickTree", "Stick");
+		registerHarvestable("StickReed", "Stick", 2, 2, 100.0F);
+		makeStation({0.0F, 6.0F}, {{"Stick", 0, 2}}, 1);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		remember(colonist, {5.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
+		remember(colonist, {20.0F, 0.0F}, "StickReed", assets::CapabilityType::Harvestable);
+		const auto cutsAt = [&](float east) {
+			return runStill([&] { return cutting(colonist) && world::offset(kLanding, getTask(colonist)->chain.source.position).x == east; });
+		};
+		ASSERT_TRUE(cutsAt(5.0F));
+		set(colonist, "fell_trees", kWorkForbidden);
+		EXPECT_TRUE(cutsAt(20.0F)) << "the reed, with trees off";
+		set(colonist, "gathering", kWorkForbidden);
+		set(colonist, "fell_trees", workPriorityOn());
+		EXPECT_TRUE(cutsAt(5.0F)) << "the tree, with all other gathering off";
+	}
+
+	// Goods on their way are delivered though their row is switched off, ahead of other work of their rung, and then no more
+	// are fetched.
+	TEST_F(WorkTableDecisionTest, ADeliveryUnderWayIsFinished) {
+		const EntityID container = ruledStorageContainer({30.0F, 0.0F}, storageBoxRules());
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		for (const float north : {0.0F, 2.0F}) {
+			makePile({5.0F, north}, stoneId, 3);
+			remember(colonist, {5.0F, north}, "Stone", assets::CapabilityType::Carryable);
+		}
+		remember(colonist, {4.0F, 0.0F}, "StickBush", assets::CapabilityType::Harvestable);
+		ASSERT_TRUE(runStill([&] { return running(colonist, "haul_from_pile"); }));
+		for (int frame = 0; frame < 500 && carried(colonist, "Stone") < 3; ++frame) {
+			arriveEveryone();
+			world->update(0.016F);
+		}
+		const uint32_t inHand = carried(colonist, "Stone");
+		ASSERT_GT(inHand, 0U);
+		set(colonist, "hauling", kWorkForbidden);
+		setMinimum(container, "Stick", 5); // a cut on the same rung, right beside him
+		EXPECT_FALSE(runStill([&] { return cutting(colonist); }, 100)) << "he left his goods for a cut";
+		ASSERT_TRUE(runUntil([&] { return stored(container, "Stone") > 0; }));
+		EXPECT_EQ(stored(container, "Stone"), inHand);
+		EXPECT_FALSE(runUntil([&] { return carried(colonist, "Stone") > 0; }, 600)) << "the second pile";
+	}
+
+	// Within a rung a step is worth 12 m of walking: Crafting at 1 takes him past a haul 25 m nearer. A rung is never
+	// crossed: with Stock at 1 and Crafting at 9 he still crafts before he stocks.
+	TEST_F(WorkTableDecisionTest, APriorityOutweighsDistanceWithinItsRungAndNeverCrossesIt) {
+		const EntityID station = makeStation({30.0F, 0.0F}, {{"Stone", 0, 1}}, 1);
+		world->getComponent<Inventory>(station)->addItem("Stone", 1);
+		constructionSite({-5.0F, 0.0F}, "Stone", 3);
+		ruledStorageContainer({-4.0F, 0.0F}, storageBoxRules(StoragePriority::Critical));
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		makePile({-3.0F, 0.0F}, stoneId, 3);
+		remember(colonist, {-3.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+		ASSERT_TRUE(runStill([&] { return running(colonist, "haul_from_pile"); }));
+		ASSERT_EQ(getTask(colonist)->priorityTier, rungNamed("committed_work"));
+
+		set(colonist, "crafting", workPriorityAt(1));
+		EXPECT_TRUE(runStill([&] { return running(colonist, "craft_at_station"); }));
+
+		set(colonist, "supply", kWorkForbidden);
+		set(colonist, "stock", workPriorityAt(1));
+		set(colonist, "crafting", workPriorityAt(9));
+		EXPECT_FALSE(runStill([&] { return !running(colonist, "craft_at_station"); }));
+	}
+
+	// Where his goods come from is weighed by the same steps: with felling last and supplying first he fetches the stored
+	// Sticks 40 m off, a tree standing beside him.
+	TEST_F(WorkTableDecisionTest, AStoredSourceIsTakenOverANearerTreeByPriority) {
+		registerTree("StickTree", "Stick");
+		makeStation({0.0F, 6.0F}, {{"Stick", 0, 2}}, 1);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		storageHolding({40.0F, 0.0F}, "Stick", 4, {colonist});
+		remember(colonist, {0.0F, 1.0F}, "StickTree", assets::CapabilityType::Harvestable);
+		EXPECT_EQ(setsOutOn(colonist), "cut_and_carry_in");
+		set(colonist, "fell_trees", workPriorityAt(9));
+		set(colonist, "supply", workPriorityAt(1));
+		EXPECT_TRUE(runStill([&] { return running(colonist, "haul_from_container"); }));
+	}
+
+	// A table with every row set to the middle is a table nobody has touched: the same options, in the same order, at the
+	// same scores.
+	TEST_F(WorkTableDecisionTest, EveryRowAtTheMiddleChangesNothing) {
+		registerTree("StickTree", "Stick");
+		makeStation({0.0F, 6.0F}, {{"Stick", 0, 2}, {"Stone", 0, 2}}, 1);
+		buildSite({12.0F, 0.0F}, {{10.0F, 0.0F}});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		storageHolding({20.0F, 0.0F}, "Stick", 4, {colonist});
+		makePile({-7.0F, 0.0F}, stoneId, 3);
+		remember(colonist, {-7.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+		remember(colonist, {0.0F, 9.0F}, "StickTree", assets::CapabilityType::Harvestable);
+		remember(colonist, {0.0F, 12.0F}, "StickBush", assets::CapabilityType::Harvestable);
+		ASSERT_TRUE(runStill([&] { return getTask(colonist)->chain.entryKind == ChainEntryKind::Work && getTask(colonist)->chain.active(); }));
+		decide(colonist);
+		const std::vector<EvaluatedOption> untouched = world->getComponent<DecisionTrace>(colonist)->options;
+		for (const assets::WorkRow& row : ecs::testing::shippedEntries().workRows) {
+			if (!row.parent.valid()) {
+				set(colonist, row.id, workPriorityOn());
+			}
+		}
+		ASSERT_FALSE(world->getComponent<WorkPriorities>(colonist)->settings.empty());
+		decide(colonist);
+		const std::vector<EvaluatedOption>& set = world->getComponent<DecisionTrace>(colonist)->options;
+		ASSERT_EQ(set.size(), untouched.size());
+		ASSERT_GT(set.size(), 4U);
+		for (std::size_t at = 0; at < set.size(); ++at) {
+			SCOPED_TRACE(set[at].reason);
+			EXPECT_EQ(set[at].chain, untouched[at].chain);
+			EXPECT_EQ(set[at].row, untouched[at].row);
+			EXPECT_EQ(set[at].status, untouched[at].status);
+			EXPECT_EQ(set[at].tier, untouched[at].tier);
+			EXPECT_EQ(set[at].gatheringRank, untouched[at].gatheringRank);
+			EXPECT_EQ(set[at].score, untouched[at].score);
+		}
 	}
 
 } // namespace ecs::test

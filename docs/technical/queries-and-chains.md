@@ -1099,6 +1099,14 @@ For a colonist with no skill, goods wanted where he stands, and a Woody Bush (on
 A source farther from him than the work distance limit (2 km, `ecs::kWorkDistanceLimitMeters`) is none of his,
 whatever it holds.
 
+Between a cut, a pile, and stored goods, the player's [priority](../design/game-systems/colonists/priority-config.md#work-priority)
+for each one's row counts too: the points it is worth in the score, as the walk they are worth there, come off the
+finished cost (`queries::weighedCostPerUnit`). One step is 12 m, 360 game seconds at 2 m a second. So a crafter with
+Fell trees at 9 and Supply at 1 fetches stored Wood with a tree up to 96 m nearer. It is taken off once, never inside the
+sum, where it would count again for every source the trip needs, and it is left out of whether to add one more source
+before walking in, which is only about time. Two plants of different rows giving one item inside one query are passed over
+when forbidden but not weighed by priority; no item has two such sources today.
+
 ### Picking: the best, or a weighted draw
 
 A query picks in one of two ways, stated on the entry.
@@ -1738,8 +1746,9 @@ A mod adds a row with a top-level `<row>` naming its `parent`, which shows after
 `branchEnd`, so everything under a row is the range from it to there. `assets::workRowOf` (WorkRows.h) finds a task's row, and
 `goalWorkRow` (libs/sim/ecs/GoalWorkRow.h) reads the task from a goal, its root, the item, and the source. The decision sets
 `EvaluatedOption::row` once a source is picked, as a cut's row is by what is cut, and a task keeps the row it was picked under
-(`ChainProgress::row`). A cut with no source to name (no room for any) falls under its category. Nothing scores or refuses by
-row yet.
+(`ChainProgress::row`). A cut with no source to name (no room for any) falls under its category. The player's setting for a
+row decides whether its work is offered and adds to its score
+([Within-tier score](./colonist-task-arbitration.md#4-within-tier-score)).
 
 ### Engine services
 

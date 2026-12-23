@@ -151,7 +151,7 @@ namespace ecs {
 
 		/// Populate the within-tier score of an evaluated option, whose tier (its rung's ladder position) was set when it
 		/// was offered: the score breakdown (distanceFactor, taskAgeBonus, hysteresisBonus), then option.score.
-		/// skillBonus is set by the evaluators.
+		/// skillBonus and workPriorityBonus are set by the evaluators.
 		/// @param world ECS world (to read a stocking option's destination storage container priority)
 		/// @param containers This update's storage container cache, holding each (container, item)'s priority
 		/// @param option The option to populate (skillBonus already set by its evaluator)
@@ -239,7 +239,7 @@ namespace ecs {
 	} // namespace
 
 	// Beside populatePriorityBonuses, whose terms it bounds: a term added there is added here.
-	float AIDecisionSystem::markScoreCeiling(std::size_t workIndex, float skill, float meters, const GoalTask* goal) const {
+	float AIDecisionSystem::markScoreCeiling(std::size_t workIndex, float skill, float meters, const GoalTask* goal, float priority) const {
 		const assets::PriorityConfig& tuning = assets::PriorityConfig::Get();
 		const assets::WorkEntry&	  work = library->work[workIndex];
 		// The thing stands within kPlaceKeyCentreReachMeters of its key cell's centre, which `meters` is measured to.
@@ -251,7 +251,7 @@ namespace ecs {
 		const float mark = goal == nullptr ? std::max(0.0F, bonus) : (earnsMarkBonus(*goal) ? bonus : 0.0F);
 		// No mark's option stocks a storage container, and the in-progress margin is the running mark's, offered before any
 		// is read.
-		return distance + skill + age + mark;
+		return distance + skill + age + mark + priority;
 	}
 
 	SkillBonus SkillBonus::of(const Skills* skills, const std::string& skillName) {
@@ -684,8 +684,10 @@ namespace ecs {
 				// A craft no option of this decision names holds nothing: its next decision picks freely, on any rung.
 				const bool crafts = task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.work.valid() &&
 									task.chain.work.index < workChains.size() && workChains[task.chain.work.index].crafts;
+				// Work the player has switched off since he took it holds nothing either, and stops where it can be put down.
+				const bool switchedOffNow = runsSwitchedOffWork(entity, task);
 				const bool unofferedChainHolds =
-					!leftColonyWork && !rootGone && !withdrawn && !crafts && task.bumpedBy == kInvalidEntity && task.chain.active() &&
+					!leftColonyWork && !switchedOffNow && !rootGone && !withdrawn && !crafts && task.bumpedBy == kInvalidEntity && task.chain.active() &&
 					task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
 					!runsAnOrderOrEpisodeNotHeld(entity, task) && !placementWithdrawn(*world, task, installsWork(task)) && !workRefused(task) &&
 					std::none_of(chainOffers.begin(), chainOffers.end(), [&task](const ChainOffer& offer) { return chainMatches(offer, task); }) &&
@@ -830,9 +832,10 @@ namespace ecs {
 						// A non-interruptable action (an eat, a drink, a relief) runs to its end
 						shouldSwitch = false;
 						task.timeSinceEvaluation = 0.0F; // Reset timer, we did evaluate
-					} else if (newTier > runningTier && !servesNowhereToStand(*world, task) && !runsAnOrderOrEpisodeNotHeld(entity, task)) {
-						// A lower-tier challenger never preempts in-progress work, unless that work's item has
-						// nowhere to stand, or it is an order or an episode he no longer holds. (A higher tier always interrupts; a same-tier winner already beat the
+					} else if (newTier > runningTier && !switchedOffNow && !servesNowhereToStand(*world, task) &&
+							   !runsAnOrderOrEpisodeNotHeld(entity, task)) {
+						// A lower-tier challenger never preempts in-progress work, unless the player switched that work
+						// off, its item has nowhere to stand, or it is an order or an episode he no longer holds. (A higher tier always interrupts; a same-tier winner already beat the
 						// hysteresis margin at selection, so it is honored.)
 						shouldSwitch = false;
 						task.timeSinceEvaluation = 0.0F; // Reset timer, we did evaluate

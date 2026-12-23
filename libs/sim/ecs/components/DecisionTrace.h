@@ -105,7 +105,7 @@ namespace ecs {
 		// kUnrankedTier is never compared (higherPriority asserts it), and would rank below every rung.
 		// score: orders options WITHIN one tier only; never crosses a tier boundary.
 		uint8_t tier = kUnrankedTier;
-		float	score = 0.0F; // = distanceFactor + skillBonus + taskAgeBonus + hysteresisBonus
+		float	score = 0.0F; // = distanceFactor + skillBonus + taskAgeBonus + hysteresisBonus + the biases below
 
 		// Skill-related fields (for work tasks with skill requirements)
 		float	skillLevel = 0.0F; // Colonist's skill level for this work
@@ -127,6 +127,10 @@ namespace ecs {
 		// step, so a marked job wins over other work of its rung at a similar distance and loses to work right beside him. 0 for everything
 		// else.
 		int16_t markBonus = 0;
+
+		// Work only: what the player's priority for its row is worth (WorkPriorities.h), 0 for a row nobody has set. Set as
+		// the row is, beside skillBonus. 0 for everything else.
+		float workPriorityBonus = 0.0F;
 
 		// Stable tiebreak key for deterministic option ordering. When two options have the same
 		// (tier, score) (e.g. two equidistant, equal-skill build sites), the sort must not fall back
@@ -164,7 +168,7 @@ namespace ecs {
 		/// distanceFactor dominates; skill and age refine; hysteresis sticks the in-progress option.
 		[[nodiscard]] float computeScore() const {
 			return distanceFactor + static_cast<float>(skillBonus) + static_cast<float>(taskAgeBonus) + static_cast<float>(hysteresisBonus) +
-				   static_cast<float>(storagePriorityBias) + static_cast<float>(markBonus);
+				   static_cast<float>(storagePriorityBias) + static_cast<float>(markBonus) + workPriorityBonus;
 		}
 
 		/// Lexicographic (tier, score) ordering: returns true if `a` is HIGHER priority than `b`.

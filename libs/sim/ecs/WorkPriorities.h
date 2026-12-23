@@ -42,6 +42,10 @@ namespace ecs {
 	/// The number, 1 to 9, a setting shows as; none for a forbidden one.
 	[[nodiscard]] std::optional<int> workLevelOf(const WorkPrioritySetting& setting);
 
+	/// The points a setting is worth in the decision's score: none at the middle value, and none for a forbidden one, which
+	/// only work he is finishing still has.
+	[[nodiscard]] float workPriorityPoints(const WorkPrioritySetting& setting);
+
 	// --- Reading ---
 
 	/// A cell.

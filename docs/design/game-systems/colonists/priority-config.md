@@ -26,7 +26,10 @@ The player sets, per colonist, a priority for each row of the work tree, or forb
 - Forbid removes the row's options from that colonist's selection at every work rung
 - A priority is a score term within the rung the option is on (`committed_work`, `opportunistic_work`); it never moves an option between rungs
 - The colonist's own [preferences](./preferences.md) (likes and dislikes) add a smaller term in the same place
-- Not implemented yet: no colonist carries a priority or a preference and nothing reads one
+- Setting a row sets everything under it; a row with nothing set reads the nearest one above it that has something, and with nothing set anywhere it is on at the middle, 5, which is worth 0 points
+- What a colonist has on their way when their row is forbidden is still delivered
+- The table in code is `ecs/WorkPriorities.h`; the dev verb `work-priority` sets it, there is no screen yet
+- Preferences aren't built: no colonist has one and nothing reads one
 
 ### 2. Goal Priority (Buildings/Entities)
 
@@ -70,6 +73,7 @@ score = distanceFactor      // dominant: 300 * max(0, 1 - d/60), nearest source 
       + taskAgeBonus        // 0 to +100 (old tasks rise)
       + hysteresisBonus     // +50 applied to the in-progress option only (same tier)
       + storagePriorityBias // stocking only: the destination storage container's priority rank (0..3) * 300
+      + workPriorityBonus   // work only: the player's priority for its row, 60 a step from the middle: +240 at 1, -240 at 9
 ```
 
 `chainBonus` (+2000) is gone; a chain step is classified on `committed_work` (active work order), not scored higher within `opportunistic_work`. `inProgressBonus` is gone; it is replaced by the `hysteresisBonus` (50) applied within the same tier only. `kWorkOrderProvisionFloor` and `kStorageStockingFloor` are deleted; tiers make them unnecessary.
@@ -88,6 +92,7 @@ score = distanceFactor      // dominant: 300 * max(0, 1 - d/60), nearest source 
 | `<Bonuses><HarvestedLean><share>` (0.2) | `getHarvestedLean` | how much less than their time goods already harvested count when a colonist picks where to get them |
 | `<Bonuses><TaskAge>` (1 per minute, at most 100) | `calculateTaskAgeBonus` | the task-age term |
 | `<Bonuses><StoragePriority><weight>` (300) | `getStoragePriorityWeight` | the storage-priority term |
+| `<Bonuses><WorkPriority>` (`pointsPerStep` 60, `valuePerStep` 100, `onLevel` 5) | `calculateWorkPriorityBonus`, `workValueAt`, `workLevelOf` | the work-priority term, how far apart the values behind two shown numbers are, and which number simple mode's "on" is |
 
 ---
 
@@ -128,6 +133,12 @@ Chain steps are kept together by tier classification, not score inflation. Any w
 
 **Effect:** A colonist finishing a provisioning haul cannot be pulled away by a need short of its urgent threshold or an opportunistic task, because the chain step is on `committed_work` and those alternatives are on `ordinary_need` or `opportunistic_work`.
 
+### Work priority
+
+A shown step is worth 60 points, which is 12 m of the distance factor, so Crafting at 1 takes a colonist past a haul at 5 up to 48 m nearer. It says the same thing wherever two kinds of work are compared: a cut, a loose pile, and stored goods for one goal are weighed by what each trip costs, and there a step takes off what walking 12 m takes ([What a source costs](../../../technical/queries-and-chains.md#what-a-source-costs)).
+
+A storage container's priority is worth 300 a level, so between two stocking jobs the containers decide before the colonist's own numbers do.
+
 ### Task Age Bonus
 
 Prevents low-priority tasks from being starved forever.
@@ -157,7 +168,8 @@ The "hauling problem" (from RimWorld) is colonists hauling everything before oth
    - skill bonus, `min(skillLevel * 10, 100)`;
    - task age, for a Haul or Harvest option with a goal whose status is Available only, and the same for every such option today (see Task Age Bonus);
    - hysteresis, +50 on the option the colonist is already doing;
-   - storage priority, for a stocking option only: the destination storage container's priority for the item (Low 0 to Critical 3) times `<StoragePriority><weight>` (300), so a higher-priority storage container beats a nearer lower one.
+   - storage priority, for a stocking option only: the destination storage container's priority for the item (Low 0 to Critical 3) times `<StoragePriority><weight>` (300), so a higher-priority storage container beats a nearer lower one;
+   - work priority, the player's for the row the option falls under, 0 for a row at the middle. A row they forbade is not offered at all.
 4. **Ties** break on `tiebreakId`, a stable id, never container order.
 
 ---
@@ -225,6 +237,12 @@ The skill bonus is `min(skillLevel * 10, 100)`, fixed in AIDecisionSystem; `prio
 **Symptom:** A higher-priority storage container is stocked after a nearer lower-priority one, or the reverse is wanted.
 
 **Fix:** `<StoragePriority><weight>` at or above `maxFactor` makes storage container priority beat distance within `opportunistic_work`; below it, a much nearer lower storage container can win.
+
+### When to change the work priority step
+
+**Symptom:** A colonist set to favor a kind of work still takes whatever is nearest, or crosses the whole base for it.
+
+**Fix:** Raise or lower `<WorkPriority><pointsPerStep>`. Divide by 5 for the metres a step is worth.
 
 ### Chain continuation (no score to tune)
 
