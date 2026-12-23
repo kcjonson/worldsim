@@ -229,6 +229,7 @@ namespace {
 			gameUI = std::make_unique<world_sim::GameUI>(world_sim::GameUI::Args{
 				.root = root(),
 				.traits = *colonistRules.traits,
+				.entries = entries,
 				.onZoomIn = [this]() { m_camera->zoomIn(); },
 				.onZoomOut = [this]() { m_camera->zoomOut(); },
 				.onZoomReset = [this]() { m_camera->setZoomIndex(world::kDefaultZoomIndex); },
@@ -1587,6 +1588,9 @@ namespace {
 					return true;
 				case sitka::Key::R: // the rooms overlay, through the method the GameplayBar's Rooms button uses
 					setRoomOverlayActive(!m_roomOverlay->isActive());
+					return true;
+				case sitka::Key::P: // the work table, which closes itself on the same key
+					gameUI->showWorkPriorities();
 					return true;
 				case sitka::Key::N: // the nav debug overlay: navmesh wireframe and agent routes
 					setNavOverlayActive(!m_navOverlay->isActive());

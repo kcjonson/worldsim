@@ -89,7 +89,8 @@ namespace world_sim {
 		  onClose(args.onClose),
 		  onDetails(args.onDetails),
 		  onToggleControl(args.onToggleControl),
-		  onGoTo(args.onGoTo) {}
+		  onGoTo(args.onGoTo),
+		  onPriorities(args.onPriorities) {}
 
 	void EntityInfoView::onMount() {
 		if (getSizeSpec().width.isAuto()) {
@@ -270,10 +271,9 @@ namespace world_sim {
 		});
 
 		actionRow = root.addChild<sitka::Component>({.id = "entity_info_actions", .layout = {.display = sitka::Display::Flex, .gap = gap}});
-		const auto actionButton = [&](const char* id, const char* label, bool enabled, std::function<void()> press) {
+		const auto actionButton = [&](const char* id, const char* label, std::function<void()> press) {
 			return actionRow.addChild<sitka::Button>({
 				.id = id,
-				.enabled = enabled,
 				.size = {sitka::kAuto, kActionButtonHeight},
 				.layout = {.flexGrow = 1.0F},
 				.label = label,
@@ -281,17 +281,21 @@ namespace world_sim {
 				.onPress = std::move(press),
 			});
 		};
-		draftButton = actionButton("entity_info_draft", "Draft", true, [this]() {
+		draftButton = actionButton("entity_info_draft", "Draft", [this]() {
 			if (onToggleControl && selectedColonistId != ecs::EntityID{0}) {
 				onToggleControl(selectedColonistId);
 			}
 		});
-		actionButton("entity_info_goto", "Go to", true, [this]() {
+		actionButton("entity_info_goto", "Go to", [this]() {
 			if (onGoTo && selectedColonistId != ecs::EntityID{0}) {
 				onGoTo(selectedColonistId);
 			}
 		});
-		actionButton("entity_info_priorities", "Priorities", false, {});
+		actionButton("entity_info_priorities", "Priorities", [this]() {
+			if (onPriorities && selectedColonistId != ecs::EntityID{0}) {
+				onPriorities(selectedColonistId);
+			}
+		});
 
 		slotsBody = root.addChild<sitka::Component>({.id = "entity_info_slots", .visible = false, .layout = column(gap)});
 	}

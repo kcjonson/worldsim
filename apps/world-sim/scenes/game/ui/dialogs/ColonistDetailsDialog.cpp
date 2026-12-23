@@ -56,6 +56,7 @@ namespace world_sim {
 
 	ColonistDetailsDialog::ColonistDetailsDialog(const Args& args)
 		: onClose(args.onClose),
+		  onWorkPriorities(args.onWorkPriorities),
 		  model(args.traits) {}
 
 	void ColonistDetailsDialog::open(sitka::Component& opener, ecs::EntityID newColonistId, int player) {
@@ -87,6 +88,12 @@ namespace world_sim {
 				shown->panel().get()->setMaxSize({sitka::percent(kDialogMaxWidthPercent), sitka::percent(kDialogMaxHeightPercent)});
 				build(*shown);
 			}
+		} else {
+			dialog.get()->getContext()->bringToFront(dialog);
+		}
+		if (sitka::Dialog* shown = dialog.get()) {
+			// Over the work table, Escape closes the dossier first: the scene closes the topmost dialog when no focus is left.
+			shown->getContext()->clearFocus(player);
 		}
 		if (sitka::TabBar* bar = tabBar.get()) {
 			bar->setSelectedId(kTabBio);
@@ -176,10 +183,14 @@ namespace world_sim {
 				}
 			},
 		});
-		// Work Priorities and Draft wait on their systems.
-		footer.addChild<sitka::Button>(
-			{.enabled = false, .label = "Work Priorities", .variant = sitka::ButtonVariant::Secondary, .controlSize = sitka::ControlSize::Sm}
-		);
+		footer.addChild<sitka::Button>({
+			.id = "dossier_work_priorities",
+			.label = "Work Priorities",
+			.variant = sitka::ButtonVariant::Secondary,
+			.controlSize = sitka::ControlSize::Sm,
+			.onPress = [this] { onWorkPriorities(colonistId); },
+		});
+		// Draft waits on its system.
 		footer.addChild<sitka::Button>(
 			{.enabled = false, .label = "Draft", .variant = sitka::ButtonVariant::Primary, .controlSize = sitka::ControlSize::Sm}
 		);

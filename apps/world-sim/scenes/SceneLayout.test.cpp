@@ -68,6 +68,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -142,6 +143,7 @@ namespace world_sim::testing {
 				GameUI::Args args{
 					.root = root(),
 					.traits = traits,
+					.entries = ecs::testing::shippedEntries(),
 					.onFoundationToolSelected =
 						[this](assets::FoundationTool tool) {
 							pickedFoundationTools.push_back(tool);
@@ -635,7 +637,7 @@ namespace world_sim::testing {
 	}
 
 	// A dropdown added to the bar has to come through here, so one cannot arrive without something behind it.
-	TEST_F(SceneLayout, TheGameplayBarOffersOnlyOrdersBuildProductionZonesRoomsAndTheWallView) {
+	TEST_F(SceneLayout, TheGameplayBarOffersOnlyOrdersBuildProductionZonesWorkRoomsAndTheWallView) {
 		openHud();
 		const sitka::Component* bar = shown("gameplay_bar");
 		ASSERT_NE(bar, nullptr);
@@ -647,7 +649,9 @@ namespace world_sim::testing {
 		}
 		EXPECT_EQ(
 			ids,
-			(std::vector<std::string>{"orders_dropdown", "build_dropdown", "production_dropdown", "zones_dropdown", "rooms_toggle", "wall_view"})
+			(std::vector<std::string>{
+				"orders_dropdown", "build_dropdown", "production_dropdown", "zones_dropdown", "work_button", "rooms_toggle", "wall_view"
+			})
 		);
 		// The wall view's cell: a button for each view's label, which only size it, and the button itself.
 		const sitka::Component* cell = shown("wall_view");
@@ -1205,6 +1209,32 @@ namespace world_sim::testing {
 		EXPECT_EQ(lintEverywhere(), "");
 		EXPECT_EQ(unexpectedScrollbars({}), "");
 		EXPECT_TRUE(scene.hud().isStorageConfigVisible());
+	}
+
+	// A colony of 20 is wider than the smallest canvas, so there it scrolls both ways.
+	TEST_F(SceneLayout, TheWorkTableHoldsTogether) {
+		HudScene& scene = openHud([](HudScene& opened) {
+			for (int index = 0; index < 18; ++index) {
+				const ecs::EntityID colonist = opened.ecsWorld().createEntity();
+				opened.ecsWorld().addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Bartholomew Okafor"});
+				ecs::joinColony(opened.ecsWorld(), colonist);
+				opened.ecsWorld().addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
+				opened.ecsWorld().getSystem<ecs::MoodSystem>().startMood(colonist);
+			}
+			opened.hud().showWorkPriorities();
+		});
+		ASSERT_TRUE(scene.hud().isWorkPrioritiesVisible());
+		ASSERT_NE(shown("cell_supply_workbenches_everyone"), nullptr);
+		// The table's own: a roster this long runs under the selected colonist's panel behind it.
+		std::string		   found;
+		std::istringstream lines(lintEverywhere());
+		for (std::string line; std::getline(lines, line);) {
+			if (line.find("work_priorities") != std::string::npos) {
+				found += line + "\n";
+			}
+		}
+		EXPECT_EQ(found, "");
+		EXPECT_TRUE(scene.hud().isWorkPrioritiesVisible());
 	}
 
 	TEST_F(SceneLayout, TheLoadFailureViewShowsTheFirstMessagesWrappedAndCountsTheRest) {

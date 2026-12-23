@@ -91,6 +91,7 @@ namespace world_sim {
 			.onOrderSelected = args.onOrderSelected,
 			.onProductionSelected = args.onProductionSelected,
 			.onStructureSelected = args.onStructureSelected,
+			.onWork = [this] { showWorkPriorities(); },
 			.onRoomsToggle = args.onRoomsToggle,
 			.onWallViewStep = args.onWallViewStep,
 		});
@@ -131,6 +132,7 @@ namespace world_sim {
 				},
 			.onToggleControl = args.onColonistControlToggle,
 			.onGoTo = args.onColonistFollowed, // the roster's double-click follow
+			.onPriorities = [this](ecs::EntityID colonist) { showWorkPriorities(colonist); },
 			.onOpenCraftingDialog = args.onOpenCraftingDialog,
 			.onPlace = args.onPlaceFurniture,
 			.onMoveFurniture = args.onMoveFurniture,
@@ -168,8 +170,11 @@ namespace world_sim {
 			 .toastWidth = 300.0F}
 		);
 
-		colonistDetailsDialog =
-			std::make_unique<ColonistDetailsDialog>(ColonistDetailsDialog::Args{.traits = args.traits, .onClose = [this] { hideColonistDetails(); }});
+		colonistDetailsDialog = std::make_unique<ColonistDetailsDialog>(ColonistDetailsDialog::Args{
+			.traits = args.traits,
+			.onClose = [this] { hideColonistDetails(); },
+			.onWorkPriorities = [this](ecs::EntityID colonist) { showWorkPriorities(colonist); },
+		});
 		craftingDialog = std::make_unique<CraftingDialog>(CraftingDialog::Args{
 			.onClose = [this] { hideCraftingDialog(); }, .onQueueRecipe = args.onQueueRecipe, .onCancelJob = args.onCancelJob
 		});
@@ -178,6 +183,11 @@ namespace world_sim {
 			.onNotify = [this](
 							const std::string& title, const std::string& message
 						) { pushNotification(title, message, sitka::ToastSeverity::Warning); },
+		});
+		workPrioritiesDialog = std::make_unique<WorkPrioritiesDialog>(WorkPrioritiesDialog::Args{
+			.entries = args.entries,
+			.onClose = [this] { hideWorkPriorities(); },
+			.onOpenColonist = [this](ecs::EntityID colonist) { showColonistDetails(colonist); },
 		});
 		pauseMenuDialog = std::make_unique<PauseMenuDialog>(PauseMenuDialog::Args{
 			.onClose = args.onPauseMenuClosed,
@@ -193,6 +203,7 @@ namespace world_sim {
 		colonistDetailsDialog->close();
 		craftingDialog->close();
 		storageConfigDialog->close();
+		workPrioritiesDialog->close();
 		pauseMenuDialog->close();
 	}
 
@@ -292,6 +303,9 @@ namespace world_sim {
 		}
 		if (storageConfigDialog->isOpen()) {
 			storageConfigDialog->update(ecsWorld, assetRegistry);
+		}
+		if (workPrioritiesDialog->isOpen()) {
+			workPrioritiesDialog->update(ecsWorld);
 		}
 	}
 
@@ -449,6 +463,18 @@ namespace world_sim {
 
 	bool GameUI::isStorageConfigVisible() const {
 		return storageConfigDialog->isOpen();
+	}
+
+	void GameUI::showWorkPriorities(std::optional<ecs::EntityID> colonist) {
+		workPrioritiesDialog->open(*root.get(), colonist);
+	}
+
+	void GameUI::hideWorkPriorities() {
+		workPrioritiesDialog->close();
+	}
+
+	bool GameUI::isWorkPrioritiesVisible() const {
+		return workPrioritiesDialog->isOpen();
 	}
 
 	void GameUI::showPauseMenu() {
