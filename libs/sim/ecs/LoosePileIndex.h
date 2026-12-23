@@ -19,8 +19,9 @@ namespace ecs {
 
 	class LoosePileIndex {
 	  public:
-		/// File `pile` under its world key. The drop path keeps piles a clearance gap apart, so two in
-		/// one 0.1 m cell are rare, but nothing forbids them: both stay filed, and Memory, which keys
+		/// File `pile` under its world key. The drop path keeps piles a clearance gap apart, and on a
+		/// full floor kStackedPileSpacing between centres, so two in one 0.1 m cell are rare: ground with no such spot
+		/// is all that puts them there, and nothing forbids them: both stay filed, and Memory, which keys
 		/// the cell once, is served by each in turn until both drain.
 		void add(EntityID pile, uint32_t defNameId, world::WorldPoint position) {
 			const PlaceKey key = placeKey(position, defNameId);

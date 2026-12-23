@@ -804,7 +804,11 @@ namespace assets {
 				clip.hands = hands == "pinned" ? ClipHands::Pinned : hands == "holding" ? ClipHands::Holding : ClipHands::Free;
 				clip.expression = node.attribute("expression").as_string();
 				for (const pugi::xml_node driveNode : node.children("drive")) {
-					clip.drives.push_back(readDrive(driveNode, skeleton, where, problems));
+					const ClipDrive drive = readDrive(driveNode, skeleton, where, problems);
+					if (drive.channel == FigureChannel::Sway && clip.hands == ClipHands::Pinned) {
+						problems.add(where + ": a clip with its hands pinned has no sway, which would take them off the worktop");
+					}
+					clip.drives.push_back(drive);
 				}
 				if (std::ranges::any_of(clips, [&](const ClipDef& other) { return other.name == clip.name; })) {
 					problems.add(where + " is named twice");
@@ -858,6 +862,9 @@ namespace assets {
 					// What places the figure is the clip's: a posture that set the root would lift a sitter off his seat.
 					if (drive.channel == FigureChannel::RootHeight || drive.channel == FigureChannel::RootForward || drive.channel == FigureChannel::RootPitch) {
 						problems.add(where + ": a posture leaves the root to the clip it is laid over");
+					}
+					if (drive.channel == FigureChannel::Sway) {
+						problems.add(where + ": a posture has no sway, which would take the hands off a worktop; its walk may have");
 					}
 					posture.drives.push_back(drive);
 				}

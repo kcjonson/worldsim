@@ -526,7 +526,9 @@ TEST_F(FigureLoaderTest, PosturesAndTheirTableAreChecked) {
 	report = {};
 	edit("clips.xml", "<drive channel=\"headRoll\" offset=\"14\"/>", "<drive channel=\"rootHeight\" offset=\"0.2\"/>");
 	expectProblem("a posture leaves the root to the clip it is laid over");
-	edit("clips.xml", "<drive channel=\"rootHeight\" offset=\"0.2\"/>", "<drive channel=\"headRoll\" offset=\"14\"/>");
+	edit("clips.xml", "<drive channel=\"rootHeight\" offset=\"0.2\"/>", "<drive channel=\"sway\" offset=\"9\"/>");
+	expectProblem("a posture has no sway");
+	edit("clips.xml", "<drive channel=\"sway\" offset=\"9\"/>", "<drive channel=\"headRoll\" offset=\"14\"/>");
 	report = {};
 	edit("clips.xml", "<drive channel=\"leg.out\" offset=\"0\"/>", "<drive channel=\"leg.out\" side=\"alternate\" offset=\"0\"/>");
 	expectProblem("a posture's drive is for the left, the right, or both, not alternate");

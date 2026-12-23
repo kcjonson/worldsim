@@ -213,7 +213,9 @@ first). Not code — engine touch-points are named so the work is concrete.
   spot), then rings a quarter as far apart around the fallback. It runs first for a spot with room
   for the whole footprint, off walls and unbuilt sites and off every placed item's body, clearance,
   flat footprint, and use areas (`footprintKeepOff`, a crate's rule too), then for one whose centre
-  is clear, then for ground on top of what lies there, which is better than ground beyond a wall.
+  is clear, then for ground on top of what lies there, which is better than ground beyond a wall: off every
+  sleeper and 0.3 m from every other centre, so that no two are drawn as one, and only when that
+  fails without either limit.
   Only past all of those does clearance alone decide, from the fallback, so a drop where no mesh is
   loaded still lands. `ResourceStack.h` holds only
   the merge radius, the gap, and the ring count; tuning is deferred. Deterministic, no RNG.

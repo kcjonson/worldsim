@@ -487,7 +487,7 @@ namespace world_sim {
 				hips = *pose.point + toFeet * kSleeperHeadToHips;
 			}
 			for (const float along : {-kSleeperSpacing, 0.0F, kSleeperSpacing}) {
-				survey.occupants.push_back({hips + toFeet * along, kSleeperRadius, 0, false});
+				survey.occupants.push_back({hips + toFeet * along, kSleeperRadius, 0, false, true});
 			}
 		}
 		if (!dropDef.empty()) {
@@ -593,33 +593,27 @@ namespace world_sim {
 		const auto buildable = [&](glm::vec2 center) {
 			return navigation != nullptr && navigation->isAreaBuildableNow(pointsOf(frame, construction::takenIn(boxAround(center, halfGround))));
 		};
-		const auto roomyBuildable = [&](glm::vec2 center) { return !keptOff(center) && buildable(center) && reachable(center); };
+		const auto reachableBuildable = [&](glm::vec2 center) { return reachable(center) && buildable(center); };
 		const glm::vec2 center = worldview::packagedFootprintCenter(at);
 
-		const auto search = [&](const std::function<bool(glm::vec2)>& ground) {
+		const auto spotOn = [&](const std::function<bool(glm::vec2)>& ground, ecs::DropSearch search) -> std::optional<glm::vec2> {
 			const ecs::PileDropPlan plan = ecs::resourcePileDrops(
 				1, 1, frame.point(center), worldview::kPackagedFootprintRadius, occupants,
 				[&](world::WorldPoint point) { return ground(frame.meters(point)); },
 				[&](world::WorldPoint point) { return ecs::anyFootprintContains(sites, point); }, std::nullopt,
-				[&](world::WorldPoint point) { return !keptOff(frame.meters(point)); }
+				[&](world::WorldPoint point) { return !keptOff(frame.meters(point)); }, search
 			);
-			return frame.meters(plan.spawns.front().first);
+			return plan.spawns.empty() ? std::nullopt : std::optional<glm::vec2>(frame.meters(plan.spawns.front().first));
 		};
-		const auto offOthers = [&](glm::vec2 point) {
-			return std::ranges::none_of(occupants, [&](const ecs::GroundOccupant& other) {
-				return glm::distance(frame.meters(other.position), point) < other.radius + worldview::kPackagedFootprintRadius;
-			});
-		};
-		// Each search ends on top of something, then by clearance alone. Buildable ground is given up before either, and
-		// the ground he can reach only when there is none.
-		glm::vec2 spot = search(roomyBuildable);
-		if (!roomyBuildable(spot) || !offOthers(spot)) {
-			spot = search(reachable);
-			if (!reachable(spot)) {
-				spot = search(clearGround);
-			}
+		// Buildable ground is given up before anything is lain on, and the ground he can reach only when there is none.
+		std::optional<glm::vec2> spot = spotOn(reachableBuildable, ecs::DropSearch::Roomy);
+		if (!spot.has_value()) {
+			spot = spotOn(reachable, ecs::DropSearch::OnGround);
 		}
-		return frame.point(at + (spot - center));
+		if (!spot.has_value()) {
+			spot = spotOn(clearGround, ecs::DropSearch::Anywhere);
+		}
+		return frame.point(at + (spot.value_or(center) - center));
 	}
 
 	ecs::EntityID PlacementSystem::spawnCrate(const std::string& defName, world::WorldPoint station) {

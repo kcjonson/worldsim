@@ -25,6 +25,7 @@ struct MeterOccupant {
 	float	  radius = 0.0F;
 	uint32_t  quantity = 0;
 	bool	  sameDef = false;
+	bool	  body = false;
 };
 
 struct MeterPlan {
@@ -45,7 +46,7 @@ MeterPlan drops(
 ) {
 	std::vector<GroundOccupant> occupants;
 	for (const MeterOccupant& occupant : nearby) {
-		occupants.push_back({kLanding + occupant.position, occupant.radius, occupant.quantity, occupant.sameDef});
+		occupants.push_back({kLanding + occupant.position, occupant.radius, occupant.quantity, occupant.sameDef, occupant.body});
 	}
 	const auto meters = [](const std::function<bool(glm::vec2)>& test) {
 		return test ? std::function<bool(world::WorldPoint)>([test](world::WorldPoint point) { return test(world::offset(kLanding, point)); })
@@ -320,7 +321,6 @@ TEST(ResourcePileDropsTests, NeverTopsUpAPileOffGround) {
 	expectOnGroundOffSites(plan, isGround, [](glm::vec2) { return false; });
 }
 
-// A 3 m room with someone asleep near one wall: the free ground beside him is between the wide rings.
 // The whole footprint clear is asked for first, the fallback's close rings included, then a clear centre, then ground on
 // top of something: a pile never leaves the ground to find a clear spot.
 TEST(ResourcePileDropsTests, RoomThenAClearCentreThenGroundOnTopOfThings) {
@@ -333,6 +333,31 @@ TEST(ResourcePileDropsTests, RoomThenAClearCentreThenGroundOnTopOfThings) {
 	EXPECT_TRUE(room(planWith({{{0.0F, 0.0F}, 3.0F, 0, false}}, 9.0F))) << "on top of what fills the room";
 }
 
+// On a full floor: off the body and apart from every other centre, this drop's own piles too; on the body only when it
+// covers all the ground there is.
+TEST(ResourcePileDropsTests, OnAFullFloorPilesStayApartAndOffABody) {
+	const auto room = [](glm::vec2 p) { return std::abs(p.x) < 1.5F && std::abs(p.y) < 1.5F; };
+	const std::vector<MeterOccupant> nearby{
+		{{-0.9F, 0.0F}, 0.35F, 0, false, true}, {{0.8F, 0.0F}, 0.9F, 0, false}, {{0.8F, 1.0F}, 0.9F, 0, false}, {{0.8F, -1.0F}, 0.9F, 0, false}
+	};
+	const auto plan = drops(40, 120, {-0.9F, 0.0F}, kWoodRadius, nearby, room);
+	ASSERT_EQ(plan.spawns.size(), 3U);
+	for (size_t i = 0; i < plan.spawns.size(); ++i) {
+		const glm::vec2 at = plan.spawns[i].first;
+		EXPECT_TRUE(room(at));
+		EXPECT_GE(dist(at, nearby[0].position), 0.35F + kWoodRadius) << "pile " << i << " on the body";
+		for (size_t j = 1; j < nearby.size(); ++j) {
+			EXPECT_GE(dist(at, nearby[j].position), kStackedPileSpacing - 1e-3F);
+		}
+		for (size_t j = 0; j < i; ++j) {
+			EXPECT_GE(dist(at, plan.spawns[j].first), kStackedPileSpacing - 1e-3F) << "piles " << i << " and " << j;
+		}
+	}
+	const auto underHim = [](glm::vec2 p) { return dist(p, {-0.9F, 0.0F}) < 0.3F; };
+	EXPECT_TRUE(underHim(drops(40, 4, {-0.9F, 0.0F}, kWoodRadius, nearby, underHim).spawns.at(0).first)) << "no other ground";
+}
+
+// A 3 m room with someone asleep near one wall: the free ground beside him is between the wide rings.
 TEST(ResourcePileDropsTests, SmallRoomKeepsThePileInside) {
 	const auto inRoom = [](glm::vec2 p) { return p.x > -0.4F && p.x < 2.4F && p.y > -1.4F && p.y < 1.4F; };
 	const auto plan = drops(40, 4, {0.0F, 0.0F}, kWoodRadius, {{{0.0F, 0.0F}, 0.95F, 0, false}}, inRoom);

@@ -479,7 +479,7 @@ A drive's value is `offset + amp * fn(freq * phase + phase offset) + perGirth * 
 | Channel | Unit | Meaning |
 |---|---|---|
 | `lean` | degrees | The spine tips forward about the hips. |
-| `sway` | degrees | The trunk tips toward his left about the hips, with the head and arms. The legs stay as they are. |
+| `sway` | degrees | The trunk tips toward his left about the hips, with the head and arms. The legs stay as they are. Not for a posture, nor a clip with `hands="pinned"`. |
 | `rootHeight` | metres | Hips above the ground. Not set: the lowest foot stands `footClearance` above the ground. |
 | `rootForward` | metres | Hips moved along the figure's front. |
 | `rootPitch` | degrees | The whole figure pitched back about the hips; 90 lies it on its back. |
@@ -724,6 +724,8 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `[%s] <postures>: <when feeling="%s"> names no feeling, so it never matches` | A feeling the thoughts config lacks; reported with the config's errors. |
 | `<when ...> has a 'feeling' and a 'withinGameMinutes' above 0, or neither` | One without the other, or no time. |
 | `%s: a posture leaves the root to the clip it is laid over` | A posture drives a root channel. |
+| `%s: a posture has no sway, which would take the hands off a worktop; its walk may have` | A posture drives `sway`. |
+| `%s: a clip with its hands pinned has no sway, which would take them off the worktop` | A clip with `hands="pinned"` drives `sway`. |
 | `<when posture="%s"> is none, or a <posture> of the figure's clips` | A row of the def's table names a posture the clips file lacks. |
 | `<figure> has one <postures> at most` | A second table. |
 | `'eye' is open, closed, happy, lidded, angry, or shut (%s)`, `'mouth' is smile, small, open, flat, frown, or grimace (%s)` | An unknown eye or mouth shape. |

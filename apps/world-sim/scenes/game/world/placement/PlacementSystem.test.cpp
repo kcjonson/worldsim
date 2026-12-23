@@ -1295,6 +1295,14 @@ TEST_F(DropBySleeperTest, InASmallRoomItStaysInsideAndOffTheWalls) {
 	piles = woodPiles();
 	ASSERT_EQ(piles.size(), 3U);
 	EXPECT_TRUE(inside(piles.back())) << "wood at (" << piles.back().x << ", " << piles.back().y << ") through a wall";
+	// He lies along y, his hips where he stood.
+	const auto offHim = [&](glm::vec2 point) {
+		return glm::distance(point, glm::vec2{at.x, std::clamp(point.y, at.y - 0.9F, at.y + 0.9F)}) > kWoodHalfLength;
+	};
+	EXPECT_TRUE(offHim(piles.back())) << "wood at (" << piles.back().x << ", " << piles.back().y << ") on the sleeper";
+	EXPECT_GE(glm::distance(piles.back(), piles[1]), ecs::kStackedPileSpacing - 0.001F);
+	const glm::vec2 crate = worldview::packagedFootprintCenter(metersFromSheetZero(placement->crateSetDownSpot(pointFromLanding(at))));
+	EXPECT_TRUE(inside(crate) && offHim(crate)) << "crate at (" << crate.x << ", " << crate.y << ")";
 }
 
 // A room 4 m long and 2.2 m deep, its crate set down by its east wall with crates already down at the two inside spots
