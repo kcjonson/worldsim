@@ -102,7 +102,7 @@ namespace world_sim {
 			}
 		}
 
-		// Gear: hands line, belt chips, backpack lines, carry mass
+		// Gear: hands line, belt lines, backpack lines, carry mass
 		auto* inventory = world.getComponent<ecs::Inventory>(entityId);
 		if (inventory != nullptr) {
 			const bool hasLeft = inventory->leftHand.has_value();

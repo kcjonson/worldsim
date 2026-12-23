@@ -11,6 +11,7 @@
 #include <type_traits>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace world_sim {
 
@@ -22,7 +23,17 @@ namespace world_sim {
 		constexpr float kSlotButtonHeight = 28.0F;
 		constexpr float kLogMaxHeight = 240.0F;
 		constexpr float kScrollbarReserve = 10.0F;
-		constexpr int	kBeltSlots = 2;
+
+		/// `title` over a line for each item, or "(empty)" beside it.
+		std::string itemLines(std::string title, const std::vector<std::string>& items) {
+			if (items.empty()) {
+				return title + " (empty)";
+			}
+			for (const std::string& item : items) {
+				title += "\n" + item;
+			}
+			return title;
+		}
 
 		// One row of a generic selection's slots. A TextListSlot is its header row and a row per item; a
 		// key always names the same kind, so an update knows the component it gets.
@@ -229,19 +240,7 @@ namespace world_sim {
 		);
 		gearHands =
 			gearBody.addChild<sitka::Text>({.id = "entity_info_gear_hands", .style = bodyText, .text = "Armed: (empty)", .wrap = true});
-		sitka::Ref<sitka::Component> belt = gearBody.addChild<sitka::Component>({
-			.id = "entity_info_belt",
-			.layout =
-				{.display = sitka::Display::Flex, .flexWrap = sitka::FlexWrap::Wrap, .gap = tight, .alignItems = sitka::AlignItems::Center},
-		});
-		belt.addChild<sitka::Text>({.id = "entity_info_belt_label", .style = dimText, .text = "Belt:"});
-		beltChips.clear();
-		for (int i = 0; i < kBeltSlots; ++i) {
-			beltChips.push_back(
-				belt.addChild<sitka::Badge>({.id = "entity_info_belt_chip_" + std::to_string(i), .visible = false, .tone = sitka::Tone::Info})
-			);
-		}
-		beltEmpty = belt.addChild<sitka::Text>({.id = "entity_info_belt_empty", .style = dimText, .text = "(empty)"});
+		gearBelt = gearBody.addChild<sitka::Text>({.id = "entity_info_gear_belt", .style = dimText, .text = "Belt: (empty)", .wrap = true});
 		carryBar = gearBody.addChild<sitka::ProgressBar>({
 			.id = "entity_info_carry",
 			.value = 0.0F,
@@ -389,15 +388,7 @@ namespace world_sim {
 		bioMood.get()->setText(std::format("Mood: {}% {}", static_cast<int>(data.moodValue), data.moodLabel));
 
 		gearHands.get()->setText("Armed: " + data.hands);
-		for (std::size_t i = 0; i < beltChips.size(); ++i) {
-			sitka::Badge* chip = beltChips[i].get();
-			const bool has = i < data.belt.size();
-			chip->setVisible(has);
-			if (has) {
-				chip->setLabel(data.belt[i]);
-			}
-		}
-		beltEmpty.get()->setVisible(data.belt.empty());
+		gearBelt.get()->setText(itemLines("Belt:", data.belt));
 
 		const float ratio = data.capacityKg > 0.0F ? data.carriedKg / data.capacityKg : 0.0F;
 		carryBar.get()->setValue(ratio);
@@ -405,14 +396,7 @@ namespace world_sim {
 			std::format("{} / {} kg", static_cast<int>(data.carriedKg + 0.5F), static_cast<int>(data.capacityKg + 0.5F))
 		);
 
-		std::string pack = "Backpack:";
-		if (data.backpack.empty()) {
-			pack += " (empty)";
-		}
-		for (const std::string& line : data.backpack) {
-			pack += "\n" + line;
-		}
-		gearPack.get()->setText(std::move(pack));
+		gearPack.get()->setText(itemLines("Backpack:", data.backpack));
 
 		draftButton.get()->setLabel(data.controlled ? "Release" : "Draft");
 
