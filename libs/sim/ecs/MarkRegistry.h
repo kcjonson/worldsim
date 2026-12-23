@@ -35,7 +35,7 @@ namespace ecs {
 	enum class MarkWait : uint8_t {
 		None,
 		Unseen,		 // no colonist knows the thing
-		NeedsTool,	 // no colonist who knows it holds the tool its cut names or could get one
+		NeedsTool,	 // nobody who knows it and may cut it, or knows it while none of them may, has the tool its cut names or could get one
 		NotRipe,	 // it regrows from a harvest
 		Unreachable, // every colonist who knows it has found no way to it
 	};

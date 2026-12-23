@@ -19,9 +19,10 @@ namespace ecs {
 
 	/// The items the colony's known harvestables yield, by defNameId. A harvestable offers its yield only through a colony
 	/// member who remembers it and holds the tool its cut needs, or could go and get one (ObtainableTools), as a cut is
-	/// offered to the colonist deciding it. Not asked: whether the player lets him do that work, and what changes from one
-	/// decision to the next: whether the yield fits what he can carry, whether he can reach the thing, and whether it is
-	/// regrowing or claimed.
+	/// offered to the colonist deciding it. Not asked: what changes from one decision to the next (whether the yield fits
+	/// what he can carry, whether he can reach the thing, and whether it is regrowing or claimed), and whether the player
+	/// lets him do that work, which a mark's wait (MarkSystem) and the work table's reasons (WorkStalls) do ask. With the only
+	/// axe on somebody who may not fell, this has the wood cuttable where those are missing the axe.
 	struct ColonyHarvest {
 		std::unordered_set<uint32_t> cuttable;
 		/// Items none of that offers, though a member remembers a harvestable that yields them: the tool type ("Axe") none of

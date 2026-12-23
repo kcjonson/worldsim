@@ -14,6 +14,7 @@
 #include "../SpawnedThings.h"
 #include "ObtainableTools.h"
 
+#include <assets/Entries.h>
 #include <assets/placement/RemovalCursor.h>
 
 #include <world/chunk/ChunkCoordinate.h>
@@ -28,7 +29,6 @@
 
 namespace assets {
 	class PlacementExecutor;
-	struct EntryLibrary;
 } // namespace assets
 
 namespace ecs {
@@ -112,12 +112,27 @@ namespace ecs {
 
 		/// The colonists into `colony`, by entity, each keeping the change logs the waits read.
 		void gatherColony();
+		/// The row of the work table marks alike fall under, by their kind, their thing, and whether a region owns them.
+		struct MarkRow {
+			assets::EntryHandle<assets::MarkEntry> kind;
+			uint32_t							   defNameId = 0;
+			bool								   region = false;
+			assets::EntryHandle<assets::WorkRow>   row;
+			/// Which of `colony` the player lets do its work.
+			std::vector<bool> may;
+			/// `may` is not what the waits were last read against.
+			bool changed = false;
+		};
+		/// The row of `mark`, worked out the first time one like it is asked about; null with no entries.
+		[[nodiscard]] const MarkRow* rowOf(const Mark& mark);
+		/// Which of `colony`, in its order, may do the work of `row`.
+		[[nodiscard]] std::vector<bool> whoMayWork(assets::EntryHandle<assets::WorkRow> row) const;
 		/// Which of `colony`, in its order, could have a tool of `toolType` (ObtainableTools::couldHave).
 		[[nodiscard]] std::vector<bool> whoCouldHave(ObtainableTools& tools, const std::string& toolType) const;
 		[[nodiscard]] MarkWait			waitOf(const Mark& mark, double now, ObtainableTools& tools);
 		/// Read the waits of the marks in `unread`, and of those a change since the last reading reaches: in a colonist's
-		/// memory, sightings, or route verdicts, in who could have the tools their cuts take, a regrowth running out, or the
-		/// colonists themselves (every mark then).
+		/// memory, sightings, or route verdicts, in who could have the tools their cuts take or may do their work, a regrowth
+		/// running out, or the colonists themselves (every mark then).
 		void readWaits(const std::vector<MarkTarget>& unread);
 		/// The creatures' marks: the tail of the registry's map.
 		[[nodiscard]] auto creatureMarks() const {
@@ -146,9 +161,12 @@ namespace ecs {
 		std::set<PlaceKey> heldBySpawned;
 
 		/// What the waits were last read against: the colonists, who of them could have a tool of each type a wait has asked
-		/// (whoCouldHave), each not-ripe mark by when it ripens, and the placement index.
+		/// (whoCouldHave) and may do each row of work a wait on a tool has asked about, each not-ripe mark by when it ripens, and
+		/// the placement index.
 		std::vector<MemberSeen>							   membersSeen;
 		std::unordered_map<std::string, std::vector<bool>> couldHaveTool;
+		std::vector<MarkRow>							   markRows;
+		uint64_t										   prioritiesSeen = 0; // workPrioritiesRevision
 		/// This update's colonists, kept to reuse its storage.
 		std::vector<Member>						colony;
 		std::set<std::pair<double, MarkTarget>> ripening;

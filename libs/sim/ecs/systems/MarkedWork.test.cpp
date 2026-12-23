@@ -360,14 +360,14 @@ namespace ecs::test {
 			}
 
 			/// A build site clearing the tree at `at`: its region marks it.
-			void clearTreeForASite(glm::vec2 at) {
+			void clearTreeForASite(glm::vec2 at, const char* def = kTree) {
 				GoalTask site;
 				site.type = GoalType::Build;
 				site.owner = GoalOwner::ConstructionGoalSystem;
 				const uint64_t	  root = GoalTaskRegistry::Get().createGoal(std::move(site));
 				const RegionThing thing{
 					.kind = ecs::testing::shippedEntries().findMark("chop"),
-					.defNameId = assets::AssetRegistry::Get().getDefNameId(kTree),
+					.defNameId = assets::AssetRegistry::Get().getDefNameId(def),
 					.position = kLanding + at
 				};
 				marks->registry().keepRegion(
@@ -1201,6 +1201,54 @@ namespace ecs::test {
 		ecs::storageChanged(*world);
 		world->update(0.016F);
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::NeedsTool) << "it was taken out";
+	}
+
+	// The one axe is on somebody who may not fell: the mark waits for a tool, as the work table says, until he may again. It
+	// reads by the row the mark falls under, and only the marks the change reaches are read. With everybody who knows the tree
+	// forbidden the tool isn't what is wrong, and it doesn't say so.
+	TEST_F(MarkedWorkTest, AnAxeOnSomebodyWhoMayNotFellIsNoAxeForTheMark) {
+		const glm::vec2 tree{6.0F, 0.0F};
+		const glm::vec2 siteTree{12.0F, 0.0F};
+		const glm::vec2 plain{9.0F, 0.0F};
+		plantThings({{tree, kAxeTree}, {siteTree, kAxeTree}, {plain, kTree}});
+		const EntityID holder = createColonist({0.0F, 0.0F}, {tree, siteTree}, kAxeTree);
+		const EntityID other = createColonist({0.0F, 2.0F}, {tree, siteTree}, kAxeTree);
+		world->getComponent<Memory>(other)->rememberWorldEntity(
+			kLanding + plain, assets::AssetRegistry::Get().getDefNameId(kTree), static_cast<uint16_t>(1U << static_cast<std::size_t>(assets::CapabilityType::Harvestable))
+		);
+		world->getComponent<Inventory>(holder)->addItem("TestAxe", 1);
+		clearTreeForASite(siteTree, kAxeTree);
+		markTree(tree, "chop", kAxeTree);
+		markTree(plain, "chop", kTree);
+		const auto readsIn = [&] {
+			const uint64_t before = marks->reads().waits;
+			marks->update(0.016F);
+			return marks->reads().waits - before;
+		};
+		marks->update(0.016F);
+		ASSERT_EQ(markOn(siteTree, kAxeTree).owner(), MarkOwner::Region);
+		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::None);
+
+		setPriority(holder, "fell_trees", kWorkForbidden);
+		EXPECT_EQ(readsIn(), 1U);
+		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::NeedsTool);
+		EXPECT_EQ(markOn(siteTree, kAxeTree).wait, MarkWait::None) << "clearing a site is another row";
+		EXPECT_EQ(markOn(plain, kTree).wait, MarkWait::None) << "it takes no tool";
+		setPriority(other, "stock_tools", kWorkForbidden);
+		setPriority(other, "fell_trees", workPriorityAt(1));
+		EXPECT_EQ(readsIn(), 0U) << "nobody may do more or less";
+		setPriority(other, "fell_trees", kWorkForbidden);
+		EXPECT_EQ(readsIn(), 1U);
+		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::None) << "nobody who knows it may fell";
+		setPriority(holder, "fell_trees", workPriorityOn());
+		EXPECT_EQ(readsIn(), 1U);
+		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::None);
+		world->getComponent<Inventory>(holder)->removeItem("TestAxe", 1);
+		marks->update(0.016F);
+		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::NeedsTool);
+		setPriority(holder, "fell_trees", kWorkForbidden);
+		marks->update(0.016F);
+		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::NeedsTool) << "forbidden or not, there is none";
 	}
 
 	// A tool somebody could have now, or could have no longer, reads only the marks that can change: a second colonist seeing

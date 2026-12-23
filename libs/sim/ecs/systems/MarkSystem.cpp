@@ -3,7 +3,9 @@
 #include "TimeSystem.h"
 
 #include "../ColonyMembership.h"
+#include "../GoalWorkRow.h"
 #include "../InventoryMass.h"
+#include "../WorkPriorities.h"
 #include "../World.h"
 #include "../WorldSource.h"
 #include "../components/Inventory.h"
@@ -13,6 +15,7 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/Entries.h>
+#include <assets/RecipeRegistry.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <cedar/utils/Log.h>
 
@@ -215,9 +218,44 @@ namespace ecs {
 		return could;
 	}
 
+	std::vector<bool> MarkSystem::whoMayWork(assets::EntryHandle<assets::WorkRow> row) const {
+		std::vector<bool> may;
+		may.reserve(colony.size());
+		for (const Member& member : colony) {
+			may.push_back(!workPriorityOf(*world, member.entity, row).setting.forbidden);
+		}
+		return may;
+	}
+
+	const MarkSystem::MarkRow* MarkSystem::rowOf(const Mark& mark) {
+		const bool region = mark.owner() == MarkOwner::Region;
+		const auto known = std::ranges::find_if(markRows, [&](const MarkRow& each) {
+			return each.kind == mark.kind && each.defNameId == mark.defNameId && each.region == region;
+		});
+		if (known != markRows.end()) {
+			return &*known;
+		}
+		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
+		const GoalTask*			goal = goals.getGoal(mark.goalId);
+		if (entries == nullptr || goal == nullptr) {
+			return nullptr;
+		}
+		const auto work = std::ranges::find_if(entries->work, [&](const assets::WorkEntry& each) {
+			return each.goal == assets::WorkGoal::Marked && each.mark.has_value() && each.mark->handle == mark.kind;
+		});
+		if (work == entries->work.end()) {
+			return nullptr;
+		}
+		const auto row = goalWorkRow(
+			{.world = *world, .library = *entries, .definitions = assets::AssetRegistry::Get(), .recipes = assets::RecipeRegistry::Get()},
+			{.work = {static_cast<uint32_t>(work - entries->work.begin())}, .goal = *goal, .root = *goals.getGoal(goals.rootOf(goal->id))}
+		);
+		return &markRows.emplace_back(MarkRow{.kind = mark.kind, .defNameId = mark.defNameId, .region = region, .row = row, .may = whoMayWork(row)});
+	}
+
 	// Each wait is the decision's own gate, asked of every colonist who knows the thing: the tool gate (toolToCut, held or to
-	// be got, as ObtainableTools reads it), regrowth (worldSourceRegrowingUntil), and the reach verdict
-	// (SourceReachMemo::hasVerdict). A creature waits to be seen and for a way to it, its verdict under its own key
+	// be got, as ObtainableTools reads it, by one the player lets do the mark's work), regrowth (worldSourceRegrowingUntil),
+	// and the reach verdict (SourceReachMemo::hasVerdict). A creature waits to be seen and for a way to it, its verdict under its own key
 	// (creatureVerdictKey); no tool hunts it yet, and it regrows nothing.
 	MarkWait MarkSystem::waitOf(const Mark& mark, double now, ObtainableTools& tools) {
 		++readCount.waits;
@@ -236,7 +274,13 @@ namespace ecs {
 		const PlaceKey&	   target = std::get<PlaceKey>(mark.target);
 		const std::string& tool = toolToCut(assets::AssetRegistry::Get().getDefinitionById(mark.defNameId));
 		const std::vector<bool>* equipped = nullptr;
+		const std::vector<bool>* may = nullptr;
 		if (!tool.empty()) {
+			// With everybody who knows it forbidden, the tool isn't what is wrong.
+			const MarkRow* row = rowOf(mark);
+			for (std::size_t index = 0; may == nullptr && row != nullptr && index < colony.size(); ++index) {
+				may = row->may[index] && colony[index].memory->getWorldEntity(target) != nullptr ? &row->may : nullptr;
+			}
 			const auto [asked, first] = couldHaveTool.try_emplace(tool);
 			if (first) {
 				asked->second = whoCouldHave(tools, tool);
@@ -252,7 +296,7 @@ namespace ecs {
 				continue;
 			}
 			known = true;
-			if (equipped != nullptr && !(*equipped)[index]) {
+			if ((equipped != nullptr && !(*equipped)[index]) || (may != nullptr && !(*may)[index])) {
 				continue;
 			}
 			couldCut = true;
@@ -352,6 +396,18 @@ namespace ecs {
 		ObtainableTools				 tools(*world, registry);
 		if (readAll) {
 			couldHaveTool.clear();
+			markRows.clear();
+		}
+		const uint64_t priorities = workPrioritiesRevision(*world);
+		bool		   permissionsChanged = false;
+		if (priorities != prioritiesSeen) {
+			prioritiesSeen = priorities;
+			for (MarkRow& row : markRows) {
+				std::vector<bool> may = whoMayWork(row.row);
+				row.changed = may != row.may;
+				row.may = std::move(may);
+				permissionsChanged = permissionsChanged || row.changed;
+			}
 		}
 		struct ToolChange {
 			const std::string* tool;
@@ -371,12 +427,16 @@ namespace ecs {
 			}
 			could = std::move(now);
 		}
-		if (!toolChanges.empty()) {
+		if (!toolChanges.empty() || permissionsChanged) {
 			for (const auto& [target, mark] : marks.all()) {
-				if (mark.wait == MarkWait::Unseen) {
+				const std::string& tool = toolToCut(registry.getDefinitionById(mark.defNameId));
+				if (mark.wait == MarkWait::Unseen || tool.empty()) {
 					continue;
 				}
-				const std::string& tool = toolToCut(registry.getDefinitionById(mark.defNameId));
+				if (const MarkRow* row = permissionsChanged ? rowOf(mark) : nullptr; row != nullptr && row->changed) {
+					toRead.push_back(target);
+					continue;
+				}
 				const auto		   change = std::ranges::find_if(toolChanges, [&](const ToolChange& each) { return *each.tool == tool; });
 				if (change == toolChanges.end()) {
 					continue;
@@ -386,6 +446,10 @@ namespace ecs {
 					toRead.push_back(target);
 				}
 			}
+		}
+
+		for (MarkRow& row : markRows) {
+			row.changed = false;
 		}
 
 		std::vector<std::pair<MarkTarget, MarkWait>> waits;
