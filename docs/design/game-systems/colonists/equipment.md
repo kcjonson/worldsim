@@ -108,13 +108,22 @@ the axe can be drawn back from the belt.
 
 Designed in the React prototype (`docs/ui-prototype`), in-game HUD:
 
-- **Full dossier (Gear tab):** a head-to-toe paper-doll of worn slots, the held
-  item shown as a single "Both Hands" box when two-handed, a weight meter + stacked
-  item list for the pack, and a row of discrete cells for the belt slots. Each item
-  shows its hand class; containers state what they accept.
+- **Colonist details:** what they wear is on the Gear tab ([Clothing screens](./clothing/screens.md)), and everything else is on the Inventory tab, below.
 - **Quick panel (selected colonist):** the armed item with its class ("Breaker Bar ·
   2H · both hands"), a row of belt tools, a carry-weight meter, and the pack contents
   as compact chips.
+
+### Inventory tab
+
+A tab of its own in the colonist's details, beside Gear. Kevin, 2026-12-23: "we need an inventory tab for sure". Not built: today the hands, belt, pack, and carry load are on the Gear tab, and they move here.
+
+- **Hands:** left and right, or one box for something that takes both.
+- **Belt:** its two tool slots.
+- **Pack:** named for what's on their back, how many of its slots are used, and a row for each stack with its amount and weight. Clothes they carry to swap into are rows here too. With nothing on their back there's no pack to list.
+- **Owned, kept elsewhere:** what they [own](./ownership.md) but don't have on them, each with where it is: the storage container it's in, or the ground.
+- **Carrying:** the weight they carry against what they can. Tools don't count, as now.
+
+Nothing they're wearing is listed; that's Gear. The player only looks here, there's nothing to set.
 
 ## Relationship to current code
 

@@ -1,6 +1,6 @@
 # Clothing screens
 
-Part of [Clothing](./README.md). What the player can do on each. None of them is drawn yet.
+Part of [Clothing](./README.md). What the player can do on each. None of them is built yet.
 
 ## Colonist details, Gear tab
 
@@ -11,7 +11,7 @@ Part of [Clothing](./README.md). What the player can do on each. None of them is
 - Open this colonist's own conditions.
 - Copy this colonist's slots and conditions to others.
 
-The Gear tab is clothing only. The pack, the belt, what's in their hands, and anything else they carry or own are on an Inventory tab beside it. Today all of that is on Gear.
+The Gear tab is clothing only. What they carry, and what they own but aren't wearing, is on the [Inventory tab](../equipment.md#inventory-tab) beside it.
 
 The tree is types and nothing else: it doesn't say which exist in the colony, how many, or where. The pane doesn't explain what Auto chooses. It does say why when an outfit asks for something in a slot and they aren't wearing it, in a few words: "no gloves in the colony".
 
