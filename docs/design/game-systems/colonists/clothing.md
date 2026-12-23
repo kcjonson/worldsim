@@ -50,7 +50,7 @@ So a padded jacket goes under a breastplate, a cap stays on under a helmet, and 
 
 A place is something the garment states. It isn't worked out from the shape: boots reach up the shin but only cover the feet, or they'd clash with trousers.
 
-Layers also decide what's drawn outside what. Where two garments on one layer meet, the one on the body lies outside: a shirt hangs over the waistband. There's no tucking in.
+Layers also decide what's drawn outside what. Where two garments on one layer meet, the one on the legs lies outside: shirts are always tucked into the waistband.
 
 ## Outfits
 
@@ -437,7 +437,7 @@ Kevin, 2026-12-22, on helmets: agreed, from a sketch of one helmet on six heads,
 
 Kevin, 2026-12-22: how a colonist learns better clothing is left for later. [Skills](./skills.md) and [Technology discovery](./technology-discovery.md) disagree on it.
 
-Kevin, 2026-12-22, on the rules still marked draft: "Continue as you see fit". The rest were settled on that word as written, all but two, answered the same day. Tucked or loose shirts: "Too much detail. No". A separate order to wear one garment: "There is a whole system of controls for how outfits work planned. This is included in those requirements". So it's an outfit entry for that exact garment and nothing more.
+Kevin, 2026-12-22, on the rules still marked draft: "Continue as you see fit". The rest were settled on that word as written, all but two, answered the same day. A choice of tucked or loose shirts: "Too much detail. No", and then "Shirts are always tucked." A separate order to wear one garment: "There is a whole system of controls for how outfits work planned. This is included in those requirements". So it's an outfit entry for that exact garment and nothing more.
 
 ## Addendum: prior work
 
