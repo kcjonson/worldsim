@@ -10072,6 +10072,11 @@ namespace ecs::test {
 
 		void writeEntries(const ecs::testing::SyntheticEntries& written) override {
 			written.write("creatures/Tester/Tester.xml", kNatureLover);
+			written.write(
+				"work/rows.xml",
+				R"(<colonyWork><row id="recreation" label="Recreation"><match need="recreation"/>)"
+				R"(<row id="enjoy_nature" label="Enjoy nature"><match chain="human/enjoy_nature"/></row></row></colonyWork>)"
+			);
 		}
 
 		/// The decision's option for his Recreation, from the last decision's trace.
@@ -10115,6 +10120,7 @@ namespace ecs::test {
 		const std::optional<glm::vec2> spot = walkOutToEnjoyNature(colonist);
 		ASSERT_TRUE(spot.has_value()) << "never went out to enjoy nature";
 		EXPECT_LE(glm::distance(*spot, kStart), 30.0F) << "went further than the query's 30 m";
+		EXPECT_EQ(getTask(colonist)->chain.row, library.findWorkRow("enjoy_nature")) << "a need the work table lists falls under its row";
 		const float atStart = recreation(colonist);
 
 		for (int i = 0; i < kHalfGameHourTicks; ++i) {

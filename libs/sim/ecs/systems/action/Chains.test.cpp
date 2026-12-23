@@ -287,7 +287,7 @@ namespace ecs::test {
 
 		/// Work the colony's goals offer as chain options: sticks fetched from a pile to a site that wants them.
 		constexpr const char* kSupplyWork = R"(<colonyWork>
-  <category id="hauling" label="Hauling" order="1"/>
+  <row id="hauling" label="Hauling"/>
   <work id="supply_site" goal="build" category="hauling" rung="opportunistic_work"><source query="pile_for_goal"/><chain id="haul_from_pile"/></work>
   <work id="cut_for_site" goal="build" category="hauling" rung="opportunistic_work"><source query="cut_for_goal"/><chain id="test/cut_and_deliver"/></work>
   <query id="pile_for_goal"><from pile="goal"/><weigh fact="distance" by="-1"/></query>
@@ -303,7 +303,7 @@ namespace ecs::test {
 		/// carry-in of what a colonist carries toward any root, a pile pickup stocking a storage container (on
 		/// committed_work, so it outranks the hand-written haul the same storage goal offers), and a build that brings no goods.
 		constexpr const char* kGatheringWork = R"(<colonyWork>
-  <category id="gathering" label="Gathering" order="2"/>
+  <row id="gathering" label="Gathering"/>
   <work id="gather_cut" goal="build" category="gathering" rung="opportunistic_work" gathers="true"><source query="gathered_cut"/><chain id="test/cut_and_deliver"/></work>
   <work id="gather_pile" goal="build" category="gathering" rung="opportunistic_work" gathers="true"><source query="gathered_pile"/><chain id="haul_from_pile"/></work>
   <work id="gather_in" goal="root" source="carried" category="gathering" rung="opportunistic_work" gathers="true"><chain id="test/deliver_carried"/></work>
@@ -323,7 +323,7 @@ namespace ecs::test {
 		/// priority than the destination, and a gathering's carry-in; both on committed_work, so they outrank the
 		/// hand-written pull and carry-in the same storage goal offers.
 		constexpr const char* kPullWork = R"(<colonyWork>
-  <category id="pulling" label="Pulling" order="3"/>
+  <row id="pulling" label="Pulling"/>
   <work id="pull_up" goal="haul" category="pulling" rung="committed_work"><source query="lower_container"/><chain id="pull_from_container"/></work>
   <work id="carry_up" goal="root" source="carried" category="pulling" rung="committed_work" gathers="true"><chain id="test/deliver_carried"/></work>
   <work id="cut_to_stock" goal="haul" category="pulling" rung="committed_work" gathers="true"><source query="cut_yield"/><chain id="test/cut_and_deliver"/></work>
@@ -337,7 +337,7 @@ namespace ecs::test {
 
 		/// A fetch for a build site with `gathers` whose source query reads storage containers beside piles.
 		constexpr const char* kEitherSourceWork = R"(<colonyWork>
-  <category id="fetching" label="Fetching" order="3"/>
+  <row id="fetching" label="Fetching"/>
   <work id="fetch_either" goal="build" category="fetching" rung="committed_work" gathers="true"><source query="pile_or_container"/><chain id="haul_either"/></work>
   <query id="pile_or_container"><from pile="goal"/><from container="goal"/><weigh fact="distance" by="-1"/></query>
   <chain id="take_either"><go to="source"/><do action="take" claims="source_quantity"/></chain>
@@ -347,7 +347,7 @@ namespace ecs::test {
 		/// A gathering's cut stocking a storage container, and a carry-in whose chain finishes where the destination is: a
 		/// hand-over that does not run.
 		constexpr const char* kHandOverWork = R"(<colonyWork>
-  <category id="handing" label="Handing" order="3"/>
+  <row id="handing" label="Handing"/>
   <work id="stock_cut_on" goal="haul" category="handing" rung="committed_work" gathers="true"><source query="any_cut"/><chain id="test/cut_and_deliver"/></work>
   <work id="arrive_in" goal="root" source="carried" category="handing" rung="committed_work" gathers="true"><chain id="arrive_at_destination"/></work>
   <query id="any_cut"><from yields="goal"/><weigh fact="distance" by="-1"/></query>
@@ -356,7 +356,7 @@ namespace ecs::test {
 
 		/// A pull whose walk to its source is picked by its query, which a walking chain asks again when its source is taken.
 		constexpr const char* kRequeryPullWork = R"(<colonyWork>
-  <category id="pulling" label="Pulling" order="3"/>
+  <row id="pulling" label="Pulling"/>
   <work id="pull_by_query" goal="haul" category="pulling" rung="committed_work"><chain id="pull_picked_on_the_way"/></work>
   <query id="lower_container_go"><from container="goal"/><exclude fact="below_destination" below="1"/><weigh fact="distance" by="-1"/></query>
   <chain id="withdraw_where_picked"><go query="lower_container_go"/><do action="withdraw" claims="source_quantity"/></chain>
@@ -367,7 +367,7 @@ namespace ecs::test {
 		/// root: a cut for a harvest goal, a pile pickup for a haul goal (a craft's fetch or a storage container's), a pile
 		/// pickup for a build site, the carry-in toward any root, and the pull. All on committed_work.
 		constexpr const char* kTextWork = R"xml(<colonyWork>
-  <category id="texts" label="Texts" order="3"/>
+  <row id="texts" label="Texts"/>
   <work id="text_cut" goal="harvest" category="texts" rung="committed_work" gathers="true" label="Cutting {source} for {item}"
         noRoom="Cutting for {item} (no room to carry it)" noRoomForCut="Cutting for {item} (too little room left for another cut)"
         noContainerRoomForCut="Cutting for {item} (too little room in the storage container for another cut)"
@@ -1182,7 +1182,7 @@ namespace ecs::test {
 		/// alone, a cut with `label` and `noRoom`, a pickup whose storage `<text>` row leaves out `noRoom`, and a pickup on
 		/// the opportunistic rung beside one on committed work.
 		constexpr const char* kTextFallbackWork = R"xml(<colonyWork>
-  <category id="fallbacks" label="Fallbacks" order="3"/>
+  <row id="fallbacks" label="Fallbacks"/>
   <work id="cut_label_only" goal="harvest" category="fallbacks" rung="committed_work" gathers="true" label="Cut for {item}">
     <source query="fallback_cut_source"/><chain id="test/cut_and_deliver"/>
   </work>
@@ -2804,7 +2804,7 @@ namespace ecs::test {
 	// decision. One acting on its destination loads.
 	TEST_F(ChainsTest, TheLoadRefusesAWorkEntryWhoseWorkActsOnNoTargetItsOptionNames) {
 		entries->write("work/test_teardowns.xml", R"(<colonyWork>
-  <category id="tearing" label="Tearing" order="5"/>
+  <row id="tearing" label="Tearing"/>
   <work id="tear_at_pick" goal="deconstruct" category="tearing" rung="committed_work"><chain id="tear_at_pick"/></work>
   <work id="tear_at_source" goal="deconstruct" category="tearing" rung="committed_work"><chain id="tear_at_source"/></work>
   <work id="tear_at_destination" goal="deconstruct" category="tearing" rung="committed_work"><chain id="tear_at_destination"/></work>
@@ -4373,7 +4373,7 @@ namespace ecs::test {
 	// A craft's waiting texts belong to a craft, and a craft to a craft goal.
 	TEST_F(ChainsTest, TheLoadRefusesACraftsTextsOnOtherWorkAndACraftForAnotherGoal) {
 		entries->write("work/test_crafting.xml", R"xml(<colonyWork>
-  <category id="crafting" label="Crafting" order="4"/>
+  <row id="crafting" label="Crafting"/>
   <work id="craft_here" goal="craft" category="crafting" rung="committed_work" awaiting="Waiting" unexplored="Unseen"><chain id="test/craft"/></work>
   <work id="cut_waiting" goal="harvest" category="crafting" rung="committed_work" awaiting="Waiting"><source query="yields_here"/><chain id="test/cut_and_deliver"/></work>
   <work id="craft_for_haul" goal="haul" category="crafting" rung="committed_work"><chain id="test/craft"/></work>
@@ -4991,7 +4991,7 @@ namespace ecs::test {
 
 	/// A pile pickup for a storage container that takes only a pile within ten metres of him.
 	constexpr const char* kNearPileWork = R"(<colonyWork>
-  <category id="near" label="Near" order="3"/>
+  <row id="near" label="Near"/>
   <work id="near_pile" goal="haul" category="near" rung="committed_work"><source query="near_pile_source"/><chain id="haul_from_pile"/></work>
   <query id="near_pile_source"><from pile="goal"/><exclude fact="distance" above="10"/><weigh fact="distance" by="-1"/></query>
 </colonyWork>)";

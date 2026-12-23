@@ -10,7 +10,7 @@
   /docs/technical/queries-and-chains.md (What a source costs, A work entry, Legs, The haul, The harvest for a goal).
 -->
 <colonyWork>
-  <work id="cut_for_goal" goal="harvest" category="hauling" rung="opportunistic_work" gathers="true" skill="Farming"
+  <work id="cut_for_goal" goal="harvest" category="gathering" rung="opportunistic_work" gathers="true" skill="Farming"
         label="Cutting {source} for {item}" noRoom="Cutting for {item} (no room to carry it)"
         noRoomForCut="Cutting for {item} (too little room left for another cut)"
         noContainerRoomForCut="Cutting for {item} (too little room in the storage container for another cut)"

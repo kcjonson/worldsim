@@ -4,19 +4,76 @@
 
 namespace assets::entry_loading {
 
-	std::optional<CategoryEntry> FileReader::category(pugi::xml_node node) {
-		const std::string shortId = declaredId(node, "category");
-		const std::string label = entryLabel("category", shortId);
-		attributesOnly(node, {"id", "label", "order", "canDisable", "script"}, label);
-		childrenOnly(node, {}, label);
-		reserveScript(node, label);
-		CategoryEntry entry{.id = shortId, .file = source, .label = required(node, "label", label)};
-		entry.order = reader.labeledInteger(label, node, "order", 0, std::numeric_limits<int>::max());
-		entry.canDisable = boolean(node, "canDisable", label).value_or(true);
-		if (shortId.empty()) {
-			return std::nullopt;
+	std::optional<WrittenMatch> FileReader::workRowMatch(pugi::xml_node node, const std::string& label) {
+		const std::string where = label + " <match>";
+		attributesOnly(node, {"work", "recipe", "station", "item", "skill", "root", "itemCategory", "cut", "chain", "need"}, where);
+		childrenOnly(node, {}, where);
+		const auto	 given = [&](const char* attribute) { return !node.attribute(attribute).empty(); };
+		WrittenMatch written;
+		// A need's options are no colony work, so a match is of one or the other.
+		if (given("chain") || given("need")) {
+			for (const char* attribute : {"work", "recipe", "station", "item", "skill", "root", "itemCategory", "cut"}) {
+				if (given(attribute)) {
+					refuse(where, node, attribute, "left out; a match naming a need or its chain names no work");
+				}
+			}
+			if (given("chain")) {
+				written.chain = reference<ChainEntry>(node, "chain", where);
+			}
+			if (given("need")) {
+				written.need = needName(node, "need", where);
+			}
+			return written;
 		}
-		return entry;
+		written.work = splitNames(required(node, "work", where).c_str());
+		if (given("recipe")) {
+			written.match.recipe = required(node, "recipe", where);
+		}
+		if (given("station")) {
+			written.match.station = definition(node, "station", where);
+		}
+		if (given("item")) {
+			written.match.item = definition(node, "item", where);
+		}
+		if (given("skill")) {
+			written.match.skill = required(node, "skill", where);
+		}
+		if (const std::optional<std::size_t> root = choice(node, "root", where, kWorkRootNames, false)) {
+			written.match.root = static_cast<WorkRoot>(*root);
+		}
+		if (const std::optional<std::size_t> category = choice(node, "itemCategory", where, kItemCategoryNames, false)) {
+			// The names start after None.
+			written.match.itemCategory = static_cast<ItemCategory>(*category + 1);
+		}
+		if (given("cut")) {
+			written.cut = reference<MarkEntry>(node, "cut", where);
+		}
+		return written;
+	}
+
+	void FileReader::workRow(pugi::xml_node node, const std::string& parent, bool nested) {
+		const std::string shortId = declaredId(node, "row");
+		const std::string label = entryLabel("row", shortId);
+		attributesOnly(node, {"id", "label", "parent", "script"}, label);
+		childrenOnly(node, {"row", "match"}, label);
+		reserveScript(node, label);
+		WrittenRow row{.id = shortId, .file = source, .label = required(node, "label", label), .parent = parent, .nested = nested};
+		if (!node.attribute("parent").empty()) {
+			if (nested) {
+				refuse(label, node, "parent", "left out; the row is written inside the one it is under");
+			} else {
+				row.parent = required(node, "parent", label);
+			}
+		}
+		for (const pugi::xml_node match : node.children("match")) {
+			if (std::optional<WrittenMatch> written = workRowMatch(match, label)) {
+				row.matches.push_back(std::move(*written));
+			}
+		}
+		entries.rows.push_back(std::move(row));
+		for (const pugi::xml_node child : node.children("row")) {
+			workRow(child, shortId, true);
+		}
 	}
 
 	std::optional<WorkEntry> FileReader::workEntry(pugi::xml_node node) {
@@ -70,7 +127,7 @@ namespace assets::entry_loading {
 		optional(node, "deliveringCard", entry.deliveringCard, label);
 		for (const pugi::xml_node row : node.children("text")) {
 			const std::string where = label + " <text>";
-			attributesOnly(row, {"root", "label", "noRoom", "category"}, where);
+			attributesOnly(row, {"root", "label", "noRoom"}, where);
 			childrenOnly(row, {}, where);
 			const std::optional<std::size_t> root = choice(row, "root", where, kWorkRootNames, true);
 			if (!root) {
@@ -83,9 +140,6 @@ namespace assets::entry_loading {
 			}
 			optional(row, "label", text.label, where);
 			optional(row, "noRoom", text.noRoom, where);
-			if (!row.attribute("category").empty()) {
-				text.category = reference<CategoryEntry>(row, "category", where);
-			}
 			entry.rootTexts.push_back(std::move(text));
 		}
 		optional(node, "skill", entry.skill, label);
@@ -107,7 +161,7 @@ namespace assets::entry_loading {
 		} else if (goal && !node.attribute("mark").empty()) {
 			refuse(label, node, "mark", "left out; it names the kind of mark a marked goal's work works");
 		}
-		entry.category = reference<CategoryEntry>(node, "category", label);
+		entry.category = reference<WorkRow>(node, "category", label);
 		const std::string rung = required(node, "rung", label);
 		if (rung == kReservedRung) {
 			refuse(label, node, "rung", "a rung other than survival, which is reserved");
@@ -176,13 +230,11 @@ namespace assets::entry_loading {
 
 	void FileReader::readWork(pugi::xml_node root) {
 		attributesOnly(root, {}, "<colonyWork>");
-		childrenOnly(root, {"category", "work", "chain", "query", "action"}, "<colonyWork>");
+		childrenOnly(root, {"row", "work", "chain", "query", "action"}, "<colonyWork>");
 		for (const pugi::xml_node child : root.children()) {
 			const std::string_view element = child.name();
-			if (element == "category") {
-				if (std::optional<CategoryEntry> parsed = category(child)) {
-					entries.categories.push_back(std::move(*parsed));
-				}
+			if (element == "row") {
+				workRow(child, "", false);
 			} else if (element == "work") {
 				if (std::optional<WorkEntry> parsed = workEntry(child)) {
 					entries.work.push_back(std::move(*parsed));
@@ -228,7 +280,7 @@ namespace assets::entry_loading {
 	std::optional<MarkEntry> FileReader::mark(pugi::xml_node node) {
 		const std::string shortId = declaredId(node, "mark");
 		const std::string label = entryLabel("mark", shortId);
-		attributesOnly(node, {"id", "label", "icon", "colour", "on", "row"}, label);
+		attributesOnly(node, {"id", "label", "icon", "colour", "on"}, label);
 		childrenOnly(node, {}, label);
 		MarkEntry entry{.id = shortId, .file = source, .label = required(node, "label", label)};
 		entry.icon = required(node, "icon", label);
@@ -239,7 +291,6 @@ namespace assets::entry_loading {
 		} else if (!on.empty()) {
 			refuse(label, node, "on", "a capability (" + capabilityNames() + ")");
 		}
-		entry.row = required(node, "row", label);
 		if (shortId.empty()) {
 			return std::nullopt;
 		}

@@ -6,7 +6,9 @@
 #include "assets/AssetRegistry.test.h"
 
 #include "assets/PriorityConfig.h"
+#include "assets/RecipeDef.h"
 #include "assets/ShippedEntries.test.h"
+#include "assets/WorkRows.h"
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
@@ -20,6 +22,7 @@
 #include <iterator>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -503,7 +506,7 @@ TEST_F(BehaviorLoaderTest, AFolderEntryHidingATopLevelOneLoadsWithAWarningAndWin
 	write("config/actions/more.xml", R"(<actions><action id="deposit" seconds="1" interruptable="false"><put/></action></actions>)");
 	write(
 		"config/work/w.xml",
-		R"(<colonyWork><category id="k" label="K" order="1"/>
+		R"(<colonyWork><row id="k" label="K"/>
   <work id="w" goal="haul" category="k" rung="opportunistic_work"><source query="q"/><chain id="c"/></work>
   <chain id="c"><go to="destination"/></chain>
   <query id="q"><from pile="goal"/><weigh fact="distance" by="-1"/></query></colonyWork>)"
@@ -1077,7 +1080,7 @@ TEST_F(ActionLoaderTest, GroupAndFolderMistakesNameTheFileAndTheEntry) {
 
 TEST_F(WorkLoaderTest, AWorkEntryGivesItsOptionsTextAndItsCardOrLeavesThemOut) {
 	write("config/work/placing.xml", R"xml(<colonyWork>
-  <category id="hauling" label="Hauling" order="6"/>
+  <row id="hauling" label="Hauling"/>
   <work id="place" goal="place_packaged" category="hauling" rung="opportunistic_work" label="Placing {}" carrying="Delivering {}" card="Placing" ages="false">
     <chain id="walk"/>
   </work>
@@ -1105,14 +1108,13 @@ TEST_F(WorkLoaderTest, AWorkEntryGivesItsOptionsTextAndItsCardOrLeavesThemOut) {
 
 TEST_F(WorkLoaderTest, AWorkEntrysTextsAreReadByStatusAndByTheKindOfRootAndAKindGivenTwiceIsRefused) {
 	write("config/work/cutting.xml", R"xml(<colonyWork>
-  <category id="hauling" label="Hauling" order="6"/>
-  <category id="construction" label="Construction" order="5"/>
+  <row id="hauling" label="Hauling"/>
   <work id="cut" goal="harvest" category="hauling" rung="opportunistic_work" label="Cutting {source} for {item}"
         noRoom="Cutting for {item} (no room to carry it)" noRoomForCut="Cutting for {item} (too little room left for another cut)"
         noContainerRoomForCut="Cutting for {item} (too little room in the storage container for another cut)"
         regrowing="Cutting {source} for {item} (regrowing)" card="Harvesting" delivering="Delivering {item}" deliveringCard="Hauling">
     <text root="storage" label="Hauling {item} to storage" noRoom="Hauling to storage ({item}: no room to carry it)"/>
-    <text root="build" label="Fetching {item} for a build site" category="construction"/>
+    <text root="build" label="Fetching {item} for a build site"/>
     <source query="spot"/>
     <chain id="walk"/>
   </work>
@@ -1135,15 +1137,11 @@ TEST_F(WorkLoaderTest, AWorkEntrysTextsAreReadByStatusAndByTheKindOfRootAndAKind
 	EXPECT_EQ(cut.rootTexts[0].noRoom, "Hauling to storage ({item}: no room to carry it)");
 	EXPECT_EQ(cut.rootTexts[1].root, WorkRoot::Build);
 	EXPECT_TRUE(cut.rootTexts[1].noRoom.empty()) << "a text the row leaves out reads as the entry's";
-	EXPECT_FALSE(cut.rootTexts[0].category.has_value()) << "a row naming no category falls under the entry's";
-	ASSERT_TRUE(cut.rootTexts[1].category.has_value());
-	EXPECT_EQ(cut.rootTexts[1].category->handle, library.findCategory("construction"))
-		<< "work for a build falls under the build's category";
 
 	const auto written = [&](const char* rows) {
 		write(
 			"config/work/cutting.xml",
-			std::string(R"(<colonyWork><category id="hauling" label="Hauling" order="6"/><chain id="walk"><go to="destination"/></chain>)"
+			std::string(R"(<colonyWork><row id="hauling" label="Hauling"/><chain id="walk"><go to="destination"/></chain>)"
 						R"(<work id="cut" goal="harvest" category="hauling" rung="opportunistic_work">)") +
 				rows + R"(<chain id="walk"/></work></colonyWork>)"
 		);
@@ -1158,7 +1156,7 @@ TEST_F(WorkLoaderTest, AWorkOrIdleTextNamesOnlyThePlaceholdersItCanFill) {
 	const auto written = [&](const std::string& attributes, const char* source) {
 		write(
 			"config/work/cutting.xml",
-			std::string(R"(<colonyWork><category id="hauling" label="Hauling" order="6"/><chain id="walk"><go to="destination"/></chain>)"
+			std::string(R"(<colonyWork><row id="hauling" label="Hauling"/><chain id="walk"><go to="destination"/></chain>)"
 						R"(<query id="spot"><from pile="goal"/><weigh fact="distance" by="-1"/></query>)"
 						R"(<work id="cut" goal="harvest" category="hauling" rung="opportunistic_work" )") +
 				attributes + ">" + source + R"(<chain id="walk"/></work></colonyWork>)"
@@ -1191,8 +1189,8 @@ TEST_F(WorkLoaderTest, AWorkOrIdleTextNamesOnlyThePlaceholdersItCanFill) {
 TEST_F(WorkLoaderTest, TheSpecsHaulAndACareEntryLoadWithTheirRungsAndSources) {
 	write("config/actions/shared.xml", kSharedActions);
 	write("config/work/hauling.xml", R"(<colonyWork>
-  <category id="hauling" label="Hauling" order="6"/>
-  <category id="emergency" label="Emergency" order="1" canDisable="false"/>
+  <row id="hauling" label="Hauling"/>
+  <row id="emergency" label="Emergency"/>
   <work id="haul_pile" goal="haul" category="hauling" rung="opportunistic_work" gathers="true">
     <source query="pile_for_goal"/>
     <chain id="haul_from_pile"/>
@@ -1253,7 +1251,7 @@ TEST_F(WorkLoaderTest, TheSpecsHaulAndACareEntryLoadWithTheirRungsAndSources) {
 	ASSERT_TRUE(pile.source.has_value());
 	EXPECT_EQ(pile.source->handle, library.findQuery("pile_for_goal"));
 	EXPECT_EQ(pile.chain.handle, library.findChain("haul_from_pile"));
-	EXPECT_EQ(pile.category.handle, library.findCategory("hauling"));
+	EXPECT_EQ(pile.category.handle, library.findWorkRow("hauling"));
 	ASSERT_TRUE(library.findWork("carry_in").valid());
 	const WorkEntry& carry = library.work[library.findWork("carry_in").index];
 	EXPECT_EQ(carry.goal, WorkGoal::Root);
@@ -1268,10 +1266,6 @@ TEST_F(WorkLoaderTest, TheSpecsHaulAndACareEntryLoadWithTheirRungsAndSources) {
 	const QueryEntry& spots = library.queries[library.findQuery("builder_spot").index];
 	ASSERT_EQ(spots.from.size(), 1U);
 	EXPECT_EQ(spots.from.front().source, CandidateSource::GoalSpots);
-	ASSERT_TRUE(library.findCategory("hauling").valid() && library.findCategory("emergency").valid());
-	EXPECT_EQ(library.categories[library.findCategory("hauling").index].order, 6);
-	EXPECT_TRUE(library.categories[library.findCategory("hauling").index].canDisable);
-	EXPECT_FALSE(library.categories[library.findCategory("emergency").index].canDisable);
 	ASSERT_TRUE(library.findWork("milk").valid());
 	const WorkEntry& milk = library.work[library.findWork("milk").index];
 	ASSERT_TRUE(milk.need.has_value());
@@ -1303,13 +1297,11 @@ TEST_F(WorkLoaderTest, WorkMistakesNameTheEntryAndTheAttribute) {
 		 "own_unfinished_work, "
 		 "committed_work, ordinary_need, opportunistic_work, idle), got \"work\""},
 		{R"(<work id="w" goal="haul" category="farm" rung="committed_work"><chain id="c"/></work>)",
-		 "<work id=\"w\"> category \"farm\" names no category"},
+		 "<work id=\"w\"> category \"farm\" names no row"},
 		{R"(<work id="w" goal="haul" category="farming" rung="committed_work"><chain id="c"/><chain id="c"/></work>)",
 		 "<work id=\"w\"> has 2 <chain> rows; it names exactly one"},
 		{R"(<work id="w" goal="root" source="carried" category="farming" rung="committed_work"><source query="q"/><chain id="c"/></work>)",
 		 "<work id=\"w\"> gives both source=\"carried\" and a <source> row; give one"},
-		{R"(<category id="hauling" label="Hauling" order="first"/>)",
-		 "<category id=\"hauling\"> order must be a whole number from 0 to 2147483647, got \"first\""},
 		{R"(<work id="w" goal="haul" category="farming" rung="opportunistic_work"><source query="q"/><chain id="c"/></work><query id="q"><from pile="goal"/></query>)",
 		 "<query id=\"q\"> neither weighs distance by a negative number nor excludes it above a bound, so nothing ends its search"},
 	};
@@ -1317,7 +1309,7 @@ TEST_F(WorkLoaderTest, WorkMistakesNameTheEntryAndTheAttribute) {
 		SCOPED_TRACE(entry.written);
 		write(
 			"config/work/w.xml",
-			"<colonyWork><category id=\"farming\" label=\"Farming\" order=\"3\"/><chain id=\"c\"><go to=\"destination\"/></chain>" +
+			"<colonyWork><row id=\"farming\" label=\"Farming\"/><chain id=\"c\"><go to=\"destination\"/></chain>" +
 				entry.written + "</colonyWork>"
 		);
 		EXPECT_EQ(onlyError(), "[work] w.xml: " + entry.expected);
@@ -1326,56 +1318,121 @@ TEST_F(WorkLoaderTest, WorkMistakesNameTheEntryAndTheAttribute) {
 
 // A marked goal's work is ranked by score alone, so it may not be a leg of a gathering, which ranks ahead of the score.
 TEST_F(WorkLoaderTest, MarkedWorkIsNoLegOfAGathering) {
-	write("config/orders/marks.xml", R"(<orders><mark id="chop" label="Chop" icon="axe" colour="mark-chop" on="harvestable" row="fell_trees"/></orders>)");
+	write("config/orders/marks.xml", R"(<orders><mark id="chop" label="Chop" icon="axe" colour="mark-chop" on="harvestable"/></orders>)");
 	write(
 		"config/work/w.xml",
-		R"(<colonyWork><category id="farming" label="Farming" order="3"/><chain id="c"><go to="destination"/></chain>)"
+		R"(<colonyWork><row id="farming" label="Farming"/><chain id="c"><go to="destination"/></chain>)"
 		R"(<work id="w" goal="marked" mark="chop" gathers="true" category="farming" rung="committed_work"><chain id="c"/></work></colonyWork>)"
 	);
 	EXPECT_EQ(onlyError(), "[work] w.xml: <work id=\"w\"> gathers must be left out; a marked goal's work is no leg of a gathering, got \"true\"");
 }
 
-TEST_F(WorkLoaderTest, ACategoryHoldsItsLabelOrderAndCanDisableAndTheWorkNamingIt) {
-	write("config/actions/shared.xml", kSharedActions);
-	write("config/work/hauling.xml", R"(<colonyWork>
-  <category id="hauling" label="Hauling" order="6" canDisable="true"/>
-  <work id="carry_in" goal="root" source="carried" category="hauling" rung="opportunistic_work"><chain id="carry_in"/></work>
-  <chain id="carry_in"><go to="destination"/><do action="deposit" claims="inbound in_flight" amount="carried"/></chain>
+// The mod's file is read before the shipped one, and its row still shows after the parent's own.
+TEST_F(WorkLoaderTest, RowsNestInTheOrderWrittenAndAnotherFilesRowGoesUnderItsParentAfterThem) {
+	write("config/work/tree.xml", R"(<colonyWork>
+  <row id="hauling" label="Hauling">
+    <row id="stock" label="Stock"><row id="stock_food" label="Food"/></row>
+    <row id="supply" label="Supply"><row id="supply_sites" label="Build sites"/></row>
+  </row>
+  <row id="recreation" label="Recreation"/>
+</colonyWork>)");
+	write("config/work/a_mod.xml", R"(<colonyWork>
+  <row id="supply_kiln" parent="supply" label="Kiln"><row id="supply_kiln_fuel" label="Fuel"/></row>
 </colonyWork>)");
 
 	const EntryLibrary library = clean().library;
-	EXPECT_EQ(library.categories.size(), 1U);
-	EXPECT_EQ(library.work.size(), 1U);
-	const EntryHandle<CategoryEntry> hauling = library.findCategory("hauling");
-	ASSERT_TRUE(hauling.valid());
-	const CategoryEntry& category = library.categories[hauling.index];
-	EXPECT_EQ(category.label, "Hauling");
-	EXPECT_EQ(category.order, 6);
-	EXPECT_TRUE(category.canDisable);
-	EXPECT_EQ(std::ranges::count_if(library.work, [&](const WorkEntry& work) { return work.category.handle == hauling; }), 1);
+	std::vector<std::string> shown;
+	for (const WorkRow& row : library.workRows) {
+		shown.push_back(std::string(2UL * row.depth, ' ') + row.label);
+		EXPECT_EQ(row.parent.valid(), row.depth > 0) << row.id;
+	}
+	EXPECT_EQ(
+		shown,
+		(std::vector<std::string>{"Hauling", "  Stock", "    Food", "  Supply", "    Build sites", "    Kiln", "      Fuel", "Recreation"})
+	);
+	const EntryHandle<WorkRow> supply = library.findWorkRow("supply");
+	const EntryHandle<WorkRow> kiln = library.findWorkRow("supply_kiln");
+	ASSERT_TRUE(supply.valid() && kiln.valid());
+	EXPECT_EQ(library.workRows[kiln.index].parent, supply);
+	EXPECT_EQ(library.workRows[supply.index].branchEnd, supply.index + 4) << "its own row, two under it, and one under those";
+	EXPECT_EQ(library.workRows[library.findWorkRow("stock_food").index].branchEnd, library.findWorkRow("stock_food").index + 1);
 }
 
-TEST_F(WorkLoaderTest, CategoryMistakesNameTheCategoryAndTheAttribute) {
+TEST_F(WorkLoaderTest, ATaskFallsUnderTheNarrowestMatchThatFitsItElseItsEntrysCategory) {
+	write("config/work/w.xml", R"(<colonyWork>
+  <row id="hauling" label="Hauling"/>
+  <row id="crafting" label="Crafting"/>
+  <row id="any_food" label="Any food"><match work="haul" itemCategory="Food"/></row>
+  <row id="stock" label="Stock"><match work="haul" root="storage"/></row>
+  <row id="stock_food" label="Food"><match work="haul" root="storage" itemCategory="Food"/></row>
+  <row id="supply" label="Supply"><match work="haul" root="craft"/></row>
+  <row id="berries" label="Berries"><match work="haul" item="Berry"/></row>
+  <row id="to_piles" label="Bio pile"><match work="haul craft" station="Misc_BioPile"/></row>
+  <row id="woodworking" label="Woodworking"><match work="craft" skill="Woodworking"/></row>
+  <row id="axes" label="Axes"><match work="craft" recipe="Axe"/></row>
+  <work id="haul" goal="haul" category="hauling" rung="opportunistic_work"><chain id="c"/></work>
+  <work id="craft" goal="craft" category="crafting" rung="committed_work"><chain id="c"/></work>
+  <chain id="c"><go to="destination"/></chain>
+</colonyWork>)");
+	const EntryLibrary library = clean().library;
+	const auto		   rowOf = [&](std::string_view work, WorkTask task) {
+		task.work = library.findWork(work);
+		return library.workRows[workRowOf(library, task).index].id;
+	};
+	constexpr uint32_t kBerry = 11;
+	constexpr uint32_t kBioPile = 12;
+	EXPECT_EQ(rowOf("haul", {}), "hauling") << "nothing fits";
+	EXPECT_EQ(rowOf("haul", {.root = WorkRoot::Build, .itemCategory = ItemCategory::Tool}), "hauling") << "nothing fits";
+	EXPECT_EQ(rowOf("haul", {.root = WorkRoot::Build, .itemCategory = ItemCategory::Food}), "any_food");
+	EXPECT_EQ(rowOf("haul", {.root = WorkRoot::Craft, .itemCategory = ItemCategory::Food}), "supply") << "root before item category";
+	EXPECT_EQ(rowOf("haul", {.root = WorkRoot::Storage, .itemCategory = ItemCategory::Food}), "stock_food") << "both before root";
+	EXPECT_EQ(rowOf("haul", {.root = WorkRoot::Storage, .item = kBerry, .itemCategory = ItemCategory::Food}), "berries")
+		<< "the item before root and category together";
+	EXPECT_EQ(rowOf("haul", {.root = WorkRoot::Craft, .station = kBioPile, .item = kBerry}), "to_piles") << "station before item";
+	RecipeDef axe;
+	axe.defName = "Axe";
+	axe.skillDefName = "Woodworking";
+	RecipeDef chair = axe;
+	chair.defName = "Chair";
+	EXPECT_EQ(rowOf("craft", {.recipe = &chair}), "woodworking");
+	EXPECT_EQ(rowOf("craft", {.station = kBioPile, .recipe = &chair}), "to_piles") << "station before skill";
+	EXPECT_EQ(rowOf("craft", {.station = kBioPile, .recipe = &axe}), "axes") << "recipe before station";
+	EXPECT_EQ(rowOf("craft", {}), "crafting");
+}
+
+TEST_F(WorkLoaderTest, RowMistakesNameTheRowAndWhatIsWrong) {
 	const std::vector<Case> cases = {
-		{R"(<category id="medical" label="Medical"/>)", "<category id=\"medical\"> order is missing"},
-		{R"(<category id="medical" label="Medical" order="second"/>)",
-		 "<category id=\"medical\"> order must be a whole number from 0 to 2147483647, got \"second\""},
-		{R"(<category id="medical" label="Medical" order="-1"/>)",
-		 "<category id=\"medical\"> order must be a whole number from 0 to 2147483647, got \"-1\""},
-		{R"(<category id="medical" order="2"/>)", "<category id=\"medical\"> label is missing"},
-		{R"(<category label="Medical" order="2"/>)", "<category> id is missing"},
-		{R"(<category id="medical" label="Medical" order="2" tier="2"/>)", "<category id=\"medical\">: unknown attribute 'tier'"},
-		{R"(<category id="medical" label="Medical" order="2" canDisable="no"/>)",
-		 "<category id=\"medical\"> canDisable must be true or false, got \"no\""},
-		{R"(<category id="medical" label="Medical" order="2" canDisable="ture"/>)",
-		 "<category id=\"medical\"> canDisable must be true or false, got \"ture\""},
-		{R"(<category id="medical" label="Medical" order="2"><work/></category>)", "<category id=\"medical\">: unknown element <work>"},
-		{R"(<category id="farming" label="Farming again" order="4"/>)",
-		 "<category id=\"farming\"> category \"farming\" is defined twice, first in [work] w.xml"},
+		{R"(<row id="b"/>)", "<row id=\"b\"> label is missing"},
+		{R"(<row id="farming" label="Again"/>)", "<row id=\"farming\"> row \"farming\" is defined twice, first in [work] w.xml"},
+		{R"(<row id="b" label="B" parent="farm"/>)", "<row id=\"b\"> parent \"farm\" names no row"},
+		{R"(<row id="a" label="A"><row id="b" label="B" parent="farming"/></row>)",
+		 "<row id=\"b\"> parent must be left out; the row is written inside the one it is under, got \"farming\""},
+		{R"(<row id="b" label="B" parent="c"/><row id="a" label="A" parent="b"><row id="c" label="C"/></row>)",
+		 "<row id=\"b\"> is under itself: \"b\" -> \"c\" -> \"a\" -> \"b\""},
+		{R"(<row id="b" label="B"><match root="craft"/></row>)", "<row id=\"b\"> <match> work is missing"},
+		{R"(<row id="b" label="B"><match work="w x"/></row>)", "<row id=\"b\"> <match> work \"x\" names no work entry"},
+		{R"(<row id="b" label="B"><match work="w" cut="chop"/></row>)", "<row id=\"b\"> <match> cut \"chop\" names no mark"},
+		{R"(<row id="b" label="B"><match work="w" itemCategory="Wood"/></row>)",
+		 "<row id=\"b\"> <match> itemCategory must be one of RawMaterial, Food, Tool, Furniture, got \"Wood\""},
+		{R"(<row id="b" label="B"><match work="w" chain="c"/></row>)",
+		 "<row id=\"b\"> <match> work must be left out; a match naming a need or its chain names no work, got \"w\""},
+		{R"(<row id="b" label="B"><match need="thirst"/></row>)",
+		 "<row id=\"b\"> <match> need \"thirst\" names no need of any behavior or creature"},
+		{R"(<row id="a" label="A"><match work="w" root="craft"/></row><row id="b" label="B"><match root="craft" work="w"/></row>)",
+		 "<row id=\"b\"> <match> asks the same of \"w\" as [work] w.xml: <row id=\"a\"> <match>, so neither is narrower; give one of "
+		 "them more to ask"},
+		{R"(<row id="a" label="A"><match chain="c"/></row><row id="b" label="B"><match chain="c"/></row>)",
+		 "<row id=\"b\"> <match> asks the same of a need as [work] w.xml: <row id=\"a\"> <match>, so neither is narrower; give one of "
+		 "them more to ask"},
 	};
 	for (const Case& entry : cases) {
 		SCOPED_TRACE(entry.written);
-		write("config/work/w.xml", "<colonyWork><category id=\"farming\" label=\"Farming\" order=\"3\"/>" + entry.written + "</colonyWork>");
+		write(
+			"config/work/w.xml",
+			"<colonyWork><row id=\"farming\" label=\"Farming\"/><chain id=\"c\"><go to=\"destination\"/></chain>"
+			"<work id=\"w\" goal=\"haul\" category=\"farming\" rung=\"opportunistic_work\"><chain id=\"c\"/></work>" +
+				entry.written + "</colonyWork>"
+		);
 		EXPECT_EQ(onlyError(), "[work] w.xml: " + entry.expected);
 	}
 }
@@ -1944,6 +2001,7 @@ TEST_F(ShippedEntriesTest, EveryShippedHarvestableNamesAMarkKindThatTakesIt) {
 	const ClearedAfter clearedAfter(registry);
 	ASSERT_TRUE(loadShipped(registry));
 	std::map<std::string, std::string> kindOf;
+	std::map<std::string, std::string> rowOf;
 	for (const std::string& name : registry.getDefinitionNames()) {
 		const AssetDefinition* definition = registry.getDefinition(name);
 		if (definition == nullptr || !definition->capabilities.harvestable.has_value()) {
@@ -1953,49 +2011,94 @@ TEST_F(ShippedEntriesTest, EveryShippedHarvestableNamesAMarkKindThatTakesIt) {
 		const EntryHandle<MarkEntry> mark = library.findMark(order);
 		EXPECT_TRUE(mark.valid() && library.marks[mark.index].on == CapabilityType::Harvestable) << name << " names \"" << order << "\"";
 		kindOf[name] = order;
+		const AssetDefinition* yield = registry.getDefinitionById(registry.harvestYieldId(registry.getDefNameId(name)));
+		ASSERT_NE(yield, nullptr) << name;
+		const EntryHandle<WorkRow> row = workRowOf(library, {.work = library.findWork("cut_for_goal"), .itemCategory = yield->category, .cut = mark});
+		rowOf[name] = library.workRows[row.index].id;
+		EXPECT_NE(rowOf[name], "gathering") << name << " is cut under no row of its own";
 	}
 	EXPECT_GE(kindOf.size(), 29U);
 	EXPECT_EQ(kindOf["Flora_TreeOak"], "chop");
 	EXPECT_EQ(kindOf["Granite"], "mine");
 	EXPECT_EQ(kindOf["Flora_BerryBush"], "harvest");
+	EXPECT_EQ(rowOf["Flora_TreeOak"], "fell_trees");
+	EXPECT_EQ(rowOf["Granite"], "mine");
+	EXPECT_EQ(rowOf["Flora_BerryBush"], "foraging");
+	EXPECT_EQ(rowOf["Flora_Reed"], "gather_plants") << "fiber is no food";
 }
 
-TEST_F(ShippedEntriesTest, TheShippedWorkCategoriesKeepTheirLabelsOrderAndWhichCanBeTurnedOff) {
+// Every shipped work entry's rows, by what its task is: a new entry fails here until it says where it falls.
+TEST_F(ShippedEntriesTest, EveryShippedWorkEntryFallsUnderTheRowItsTaskBelongsTo) {
 	const std::filesystem::path config = test_support::repoRoot() / "assets" / "config";
 	ASSERT_TRUE(PriorityConfig::Get().loadFromFile(config / "arbitration", "priority-tuning.xml"));
 	const EntryLoad loaded = loadEntries(assets::testing::shippedEntrySources(PriorityConfig::Get().rungs()).sources);
 	ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
+	const EntryLibrary& library = loaded.library;
+	const auto			station = [](std::string_view name) { return assets::testing::shippedDefinitionNames().find(name)->second; };
 
-	struct Shipped {
-		std::string id;
-		std::string label;
-		int			order;
+	RecipeDef woodwork;
+	woodwork.skillDefName = "Woodworking";
+	const RecipeDef unskilled;
+	const auto		chop = library.findMark("chop");
+	const auto		mine = library.findMark("mine");
+	const auto		harvest = library.findMark("harvest");
+	struct Expected {
+		std::vector<std::string> work;
+		WorkTask				 task;
+		std::string				 row;
 	};
-	const std::vector<Shipped> shipped = {
-		{"emergency", "Emergency", 1},
-		{"medical", "Medical", 2},
-		{"farming", "Farming", 3},
-		{"crafting", "Crafting", 4},
-		{"construction", "Construction", 5},
-		{"hauling", "Hauling", 6},
-		{"cleaning", "Cleaning", 7},
-		{"gathering", "Gathering", 8},
-		{"food", "Food", 9},
+	const std::vector<std::string> hauls = {"haul_pile", "carry_in", "pull_from_container"};
+	const std::vector<Expected>	   expected = {
+		{{"build"}, {.root = WorkRoot::Build}, "raise_structures"},
+		{{"deconstruct"}, {}, "deconstruct"},
+		{{"place_packaged"}, {}, "furniture_install"},
+		{{"hunt_marked"}, {.cut = library.findMark("hunt")}, "hunting"},
+		{{"craft"}, {.root = WorkRoot::Craft, .recipe = &woodwork}, "woodworking"},
+		{{"craft"}, {.root = WorkRoot::Craft, .recipe = &unskilled}, "crafting"},
+		{{"chop_marked"}, {.itemCategory = ItemCategory::RawMaterial, .cut = chop}, "fell_trees"},
+		{{"mine_marked"}, {.itemCategory = ItemCategory::RawMaterial, .cut = mine}, "mine"},
+		{{"harvest_marked"}, {.itemCategory = ItemCategory::Food, .cut = harvest}, "foraging"},
+		{{"harvest_marked"}, {.itemCategory = ItemCategory::RawMaterial, .cut = harvest}, "gather_plants"},
+		{{"chop_marked"}, {.root = WorkRoot::Build, .itemCategory = ItemCategory::RawMaterial, .cut = chop}, "clear_site"},
+		{{"mine_marked"}, {.root = WorkRoot::Build, .itemCategory = ItemCategory::RawMaterial, .cut = mine}, "clear_site"},
+		{{"harvest_marked"}, {.root = WorkRoot::Build, .itemCategory = ItemCategory::Food, .cut = harvest}, "clear_site"},
+		{hauls, {.root = WorkRoot::Storage, .itemCategory = ItemCategory::Food}, "stock_food"},
+		{hauls, {.root = WorkRoot::Storage, .itemCategory = ItemCategory::RawMaterial}, "stock_materials"},
+		{hauls, {.root = WorkRoot::Storage, .itemCategory = ItemCategory::Tool}, "stock_tools"},
+		{hauls, {.root = WorkRoot::Storage, .itemCategory = ItemCategory::Furniture}, "stock"},
+		{hauls, {.root = WorkRoot::Build, .itemCategory = ItemCategory::RawMaterial}, "supply_build_sites"},
+		{hauls, {.root = WorkRoot::Craft, .station = station("CraftingArea"), .itemCategory = ItemCategory::RawMaterial}, "supply_crafting_area"},
+		{hauls, {.root = WorkRoot::Craft, .station = station("Workbench"), .itemCategory = ItemCategory::RawMaterial}, "supply_workbench"},
+		{hauls, {.root = WorkRoot::Craft, .station = station("TestPartsStation"), .itemCategory = ItemCategory::RawMaterial}, "supply_workbenches"},
 	};
-	ASSERT_EQ(loaded.library.categories.size(), shipped.size());
-	for (const Shipped& expected : shipped) {
-		const EntryHandle<CategoryEntry> found = loaded.library.findCategory(expected.id);
-		ASSERT_TRUE(found.valid()) << expected.id;
-		EXPECT_EQ(loaded.library.categories[found.index].label, expected.label) << expected.id;
-		EXPECT_EQ(loaded.library.categories[found.index].order, expected.order) << expected.id;
+	std::set<std::string> listed = {"cut_for_goal"};
+	const auto			  rowOf = [&](const std::string& work, WorkTask task) {
+		task.work = library.findWork(work);
+		return task.work.valid() ? library.workRows[workRowOf(library, task).index].id : "no work entry";
+	};
+	for (const Expected& one : expected) {
+		for (const std::string& work : one.work) {
+			EXPECT_EQ(rowOf(work, one.task), one.row) << work;
+			listed.insert(work);
+		}
 	}
-	EXPECT_FALSE(loaded.library.categories[loaded.library.findCategory("emergency").index].canDisable);
-	EXPECT_TRUE(loaded.library.categories[loaded.library.findCategory("hauling").index].canDisable)
-		<< "canDisable left out means it can be turned off";
+	// What a cut is for never makes it hauling.
+	for (const WorkRoot root : {WorkRoot::Build, WorkRoot::Craft, WorkRoot::Storage}) {
+		EXPECT_EQ(rowOf("cut_for_goal", {.root = root, .itemCategory = ItemCategory::RawMaterial, .cut = chop}), "fell_trees");
+		EXPECT_EQ(rowOf("cut_for_goal", {.root = root, .itemCategory = ItemCategory::RawMaterial, .cut = mine}), "mine");
+		EXPECT_EQ(rowOf("cut_for_goal", {.root = root, .itemCategory = ItemCategory::RawMaterial, .cut = harvest}), "gather_plants");
+		EXPECT_EQ(rowOf("cut_for_goal", {.root = root, .itemCategory = ItemCategory::Food, .cut = harvest}), "foraging");
+	}
+	for (const WorkEntry& work : library.work) {
+		EXPECT_TRUE(listed.contains(work.id)) << work.id << " has no row expected of it";
+	}
 
-	std::vector<CategoryEntry> byOrder = loaded.library.categories;
-	std::ranges::sort(byOrder, {}, &CategoryEntry::order);
-	EXPECT_EQ(byOrder.front().id, "emergency");
-	EXPECT_EQ(byOrder[5].id, "hauling");
-	EXPECT_EQ(byOrder.back().id, "food");
+	const auto needRow = [&](std::string_view need, std::string_view chain) {
+		const EntryHandle<WorkRow> row = needRowOf(library, *library.findNeed(need), library.findChain(chain));
+		return row.valid() ? library.workRows[row.index].id : "none";
+	};
+	ASSERT_TRUE(library.findChain("human/enjoy_nature").valid());
+	EXPECT_EQ(needRow("recreation", "human/enjoy_nature"), "enjoy_nature");
+	EXPECT_EQ(needRow("recreation", "none"), "recreation") << "another recreation";
+	EXPECT_EQ(needRow("hunger", "none"), "none") << "eating is no row of the table";
 }
