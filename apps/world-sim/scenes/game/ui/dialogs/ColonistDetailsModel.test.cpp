@@ -130,7 +130,7 @@ namespace world_sim::test {
 
 		const ecs::Body body{.height = 1.6F, .girth = 0.8F, .skin = 2, .hairColor = 1, .hairStyle = "Bob"};
 		const cedar::Color blue{0.2F, 0.4F, 0.6F, 1.0F};
-		const ecs::WornLooks	   worn{{{.defName = "Shirt", .colors = {blue, blue}}, {.defName = "LongCoat", .colors = {blue, blue}}}};
+		const ecs::WornLooks worn{{{.defName = "Shirt", .colors = {blue, blue}}, {.defName = "LongCoat", .colors = {blue, blue}}}};
 		world.addComponent<ecs::Body>(colonist, body);
 		givenAnInventory();
 		ecs::dressIn(world, colonist, worn);

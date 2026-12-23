@@ -35,8 +35,8 @@ namespace world_sim {
 
 	// Who the paperdoll draws: a figure def, and the person of it. None of a body or of worn is the def's own.
 	struct GearPerson {
-		std::string				 defName;
-		std::optional<ecs::Body> body;
+		std::string					  defName;
+		std::optional<ecs::Body>	  body;
 		std::optional<ecs::WornLooks> worn;
 
 		bool operator==(const GearPerson&) const = default;

@@ -83,7 +83,7 @@ namespace ecs::test {
 	TEST_F(WearingTest, AGarmentKeepsItsIdAndColoursWhereverItGoes) {
 		const cedar::Color main = *assets::parseRgbHexColor("#224466");
 		const cedar::Color trim = *assets::parseRgbHexColor("#112233");
-		const WornLooks		   looks{{{.defName = "Shirt", .colors = {main, trim}}, {.defName = "Boots", .colors = {main}}}};
+		const WornLooks	   looks{{{.defName = "Shirt", .colors = {main, trim}}, {.defName = "Boots", .colors = {main}}}};
 		dressIn(world, ada, looks);
 		EXPECT_EQ(wornLooks(world, of(ada)), looks);
 		const EntityID shirt = wornItems(of(ada)).front();

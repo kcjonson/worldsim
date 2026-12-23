@@ -65,7 +65,7 @@ namespace ecs {
 	TEST_F(WornRollTest, OneSeedIsOneOutfitInOneSetOfColours) {
 		std::mt19937 first(7);
 		std::mt19937 again(7);
-		const WornLooks	 worn = rollWorn(*figure, registry, first);
+		const WornLooks worn = rollWorn(*figure, registry, first);
 		EXPECT_EQ(worn, rollWorn(*figure, registry, again));
 		EXPECT_FALSE(worn.garments.empty());
 		// One draw for the outfit and one a dye, whatever came up, so what is rolled after does not depend on it.
@@ -82,7 +82,7 @@ namespace ecs {
 		const cedar::Color			 travellersShirt = *assets::parseRgbHexColor("#B9B08F");
 		for (uint32_t seed = 0; seed < 2000; ++seed) {
 			std::mt19937	  rng(seed);
-			const WornLooks		  worn = rollWorn(*figure, registry, rng);
+			const WornLooks	  worn = rollWorn(*figure, registry, rng);
 			const std::string outfit = outfitOf(worn);
 			ASSERT_FALSE(outfit.empty()) << "seed " << seed;
 			++outfits[outfit];
@@ -130,8 +130,8 @@ namespace ecs {
 		EXPECT_NEAR(garmentOf(guard, "Trousers")->colors[1].g, assets::parseRgbHexColor("#4A443C")->g / 2.0F, 1.0e-5F);
 		std::set<float> mains;
 		for (uint32_t seed = 0; seed < 32; ++seed) {
-			std::mt19937		 rng(seed);
-			const WornLooks			 worn = rollWorn(*figure, registry, rng);
+			std::mt19937			  rng(seed);
+			const WornLooks			  worn = rollWorn(*figure, registry, rng);
 			const WornLooks::Garment* trousers = garmentOf(worn, "Trousers");
 			ASSERT_NE(trousers, nullptr);
 			mains.insert(trousers->colors[0].b);

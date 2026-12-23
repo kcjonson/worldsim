@@ -117,7 +117,7 @@ An item whose definition says `<stackSize>1</stackSize>` is a **unique item**. I
 
 Shipped definitions that qualify today are AxePrimitive, Carcass, and every garment. A Carcass gains nothing yet, but one rule with no exceptions is simpler than a list of categories, and freshness can use it later.
 
-The validator refuses a garment with no `<item>` or outside the Clothing category, a tool or a garment whose `stackSize` is over 1, since it couldn't have an owner, and a construction material whose `stackSize` is 1, since a site records deliveries as totals.
+The validator refuses a tool whose `stackSize` isn't 1, since it couldn't have an owner, and a construction material whose `stackSize` is 1, since a site records deliveries as totals. The garment loader (`loadGarment`) refuses a garment that isn't an item of the Clothing category, stacking to 1 and held in one hand.
 
 ### What it is
 

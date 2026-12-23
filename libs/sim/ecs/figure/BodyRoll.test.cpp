@@ -142,7 +142,7 @@ namespace ecs {
 			std::mt19937 withHair(seed);
 			std::mt19937 without(seed);
 			Body		 body = rollBody(*figure, withHair);
-			const WornLooks	 worn = rollWorn(*figure, assets::AssetRegistry::Get(), withHair);
+			const WornLooks worn = rollWorn(*figure, assets::AssetRegistry::Get(), withHair);
 			rollHair(*figure, body, withHair);
 			const Body bare = rollBody(*figure, without);
 			EXPECT_EQ(rollWorn(*figure, assets::AssetRegistry::Get(), without), worn);

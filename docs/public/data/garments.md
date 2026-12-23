@@ -370,7 +370,7 @@ These go into the validation report, which the asset manager shows, as errors ag
 | Message | Cause |
 |---|---|
 | `a garment def (<assetType>garment</assetType>) has a <garment>` | A garment def with no `<garment>`. |
-| `a garment is an item of the category Clothing that stacks to 1 and is held in one hand: %s` | What is wrong follows the colon: no `<item>`, a `<stackSize>` over 1, no `<category>` or another one, or a `<handsRequired>` other than 1. |
+| `a garment is an item of the category Clothing that stacks to 1 and is held in one hand: %s` | What is wrong follows the colon: no `<item>`, a `<stackSize>` other than 1, no `<category>` or another one, or a `<handsRequired>` other than 1. |
 | `<garment> is for a garment def (<assetType>garment</assetType>)` | `<garment>` on a def of another type. |
 | `%s has an unknown attribute '%s'`, `%s has an unknown element <%s>` | An attribute or element this page does not list. |
 | `<garment> needs a '%s'` | No `fits`, `kind`, or `places`, or no `layer` on a garment that needs one. |

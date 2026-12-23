@@ -470,28 +470,23 @@ This is how the shipped garments are made. A garment can also be drawn, on slots
 A garment is pieces. A piece names a bone and covers it from one fraction along it to another, standing off the body by a distance in metres. Because a piece is defined on the bone and offsets the body's own sections, it fits any body.
 
 ```xml
-<AssetDef>
-  <defName>LongCoat</defName>
-  <label>Long Coat</label>
-  <assetType>garment</assetType>
-  <garment fits="Human" kind="coat" places="body legs" layer="Over">
-    <color name="main" value="#6A4F3A"/>
-    <color name="trim" value="#2B2119"/>
-    <color name="lining" value="#3C2C20"/>
+<garment fits="Human" kind="coat" places="body legs" layer="Over">
+  <color name="main" value="#6A4F3A"/>
+  <color name="trim" value="#2B2119"/>
+  <color name="lining" value="#3C2C20"/>
 
-    <piece bone="torso" from="0" to="1" standOff="0.028">
-      <line color="lining" width="0.012" points="1,8 0.85,6 0.7,5 0.55,5 0.4,5 0.2,5 0.05,5"/>
-      <patch color="lining" points="0.99,-30 0.8,4 0.99,34 1,12 1,-10"/>
-    </piece>
-    <hang from="hips" hem="1.3" standOff="0.03" flare="1.12">
-      <line color="lining" width="0.012" points="0.1,5 0.4,4 0.7,4 1,4"/>
-    </hang>
-    <piece bone="upperArm" from="0" to="1" standOff="0.022"/>
-    <piece bone="forearm" from="0" to="0.93" standOff="0.022 0.032"/>
-    <piece bone="neck" from="0" to="0.55" standOff="0.022"/>
-    <piece bone="torso" from="0.4" to="0.47" standOff="0.034" color="trim" over="1"/>
-  </garment>
-</AssetDef>
+  <piece bone="torso" from="0" to="1" standOff="0.028">
+    <line color="lining" width="0.012" points="1,8 0.85,6 0.7,5 0.55,5 0.4,5 0.2,5 0.05,5"/>
+    <patch color="lining" points="0.99,-30 0.8,4 0.99,34 1,12 1,-10"/>
+  </piece>
+  <hang from="hips" hem="1.3" standOff="0.03" flare="1.12">
+    <line color="lining" width="0.012" points="0.1,5 0.4,4 0.7,4 1,4"/>
+  </hang>
+  <piece bone="upperArm" from="0" to="1" standOff="0.022"/>
+  <piece bone="forearm" from="0" to="0.93" standOff="0.022 0.032"/>
+  <piece bone="neck" from="0" to="0.55" standOff="0.022"/>
+  <piece bone="torso" from="0.4" to="0.47" standOff="0.034" color="trim" over="1"/>
+</garment>
 ```
 
 A garment states its **places** (head, face, neck, body, hands, legs, feet, back, belt), its **layer** (Underwear, Clothes, Over, Armour; none for one worn only on the back or the belt), and its **kind**, a word such as `coat` that an outfit can ask for. The rule is the design's ([Clothing](../../design/game-systems/colonists/clothing.md#what-can-be-worn-together)): two garments clash when they share a place on one layer, and the back and the belt hold one thing each whatever the layer. A place is stated and never worked out from the pieces. `assets::clashingPlace`, `assets::wornInside`, and `assets::putOn` (`FigureGarments.h`) are the only code that reads places and layers for this: where two garments clash, which of two lies inside, and putting one on a set of garments, which gives back what came off.

@@ -134,7 +134,7 @@ namespace asset_manager {
 		}
 		if (!look.has_value()) {
 			const assets::OutfitDef* outfit = figure.outfit(picks.outfit); // none for a figure with no outfits
-			const ecs::WornLooks			 worn = outfit != nullptr ? ecs::wornOutfit(*outfit, assets::AssetRegistry::Get()) : ecs::WornLooks{};
+			const ecs::WornLooks worn = outfit != nullptr ? ecs::wornOutfit(*outfit, assets::AssetRegistry::Get()) : ecs::WornLooks{};
 			look = worldview::personLook(*def, &picks.body, &worn);
 		}
 		if (!box.has_value()) {
