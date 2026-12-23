@@ -7,11 +7,13 @@
 // Landing selection lives in Reviewing: pick on the globe, then Confirm
 // Landing Site opens a Commit to Descent dialog gating the actual landing.
 
+#include "GameContext.h"
 #include "GameStartConfig.h"
 #include "NewGameSetup.h"
 #include "SceneTypes.h"
 #include "UserSettings.h"
 #include "WorldCreatorModel.h"
+#include "WorldSaver.h"
 #include "scenes/landing/LandingSiteDetailsModel.h"
 #include "scenes/landing/LandingSiteDetailsPanel.h"
 #include "scenes/shared/GlobeView.h"
@@ -24,7 +26,6 @@
 
 #include <worldgen/data/PlanetParams.h>
 #include <worldgen/data/WorldData.h>
-#include <worldgen/io/PlanetIO.h>
 #include <worldgen/orbit/PlanetOrbit.h>
 #include <worldgen/sampling/LandingSite.h>
 
@@ -1085,16 +1086,6 @@ namespace {
 				selectedLanding->origin.lonDeg
 			);
 
-			// Persist the accepted world: reloadable without regeneration, stable
-			// artifact for sharing and determinism checks. Best-effort; starting
-			// the game must not be blocked by a failed write.
-			std::string planetPath = std::format("planets/planet-{}.wsplanet", result->params.seed);
-			if (worldgen::savePlanet(*result, planetPath)) {
-				LOG_INFO(Game, "WorldCreatorScene: saved planet to %s", planetPath.c_str());
-			} else {
-				LOG_ERROR(Game, "WorldCreatorScene: failed to save planet to %s", planetPath.c_str());
-			}
-
 			auto config = std::make_unique<world_sim::GameStartConfig>();
 			config->source = world_sim::GameStartConfig::Source::NewGame;
 			config->world = result;
@@ -1102,6 +1093,11 @@ namespace {
 			config->party = world_sim::NewGameSetup::Get().party;
 			world_sim::GameStartConfig::SetPending(std::move(config));
 			owner->scenes().switchTo(world_sim::scenes::GameLoading.name);
+
+			// Last, so that nothing in a save can keep the game from starting
+			if (world_sim::WorldSaver* const saver = owner->context<world_sim::GameContext>().worldSaver; saver != nullptr) {
+				saver->save(std::move(result));
+			}
 		}
 
 		void goBackToParty() {
