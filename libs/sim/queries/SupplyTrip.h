@@ -87,9 +87,11 @@ namespace queries {
 		return tripCostSeconds(trip, marginSeconds) / trip.wanted;
 	}
 
-	/// What a source ranks by against the others for the same goods: tripCostPerUnit, less what the source is favored by.
-	[[nodiscard]] inline float weighedCostPerUnit(const SupplyTrip& trip, float marginSeconds = 0.0F) {
-		return tripCostPerUnit(trip, marginSeconds) - (trip.favoredSeconds / trip.wanted);
+	/// What a source ranks by against the others for the same goods: `costPerUnit`, its trip's own, less what it is favored
+	/// by, spread over `mostWanted`, the most any trip ranked with it is for. One divisor for them all, so sources favored
+	/// alike rank by their costs though their trips are for different amounts.
+	[[nodiscard]] inline float weighedCostPerUnit(const SupplyTrip& trip, float costPerUnit, float mostWanted) {
+		return costPerUnit - (trip.favoredSeconds / mostWanted);
 	}
 
 	/// The trip to the source of `trip` for one who first walks in what he carries and comes back for `wanted`: from the
