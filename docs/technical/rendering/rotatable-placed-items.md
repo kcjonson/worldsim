@@ -403,7 +403,7 @@ A parts def's `<detailLevels>` lists the screen densities its views are built fo
 
 ### 6.9 The template
 
-`AssetRegistry::getTemplate` for a parts def returns its view at turn 0 and the reference level, its strips joined into one mesh. It carries no `MeshPart`s: a view's triangles are clipped and regrouped by strip, so the per-shape ranges `appendShapeMesh` tags don't survive, and a parts def is never animated, so nothing would read them. Every consumer of a template (the asset manager's thumbnails, the build menu) gets the item front-down with no change. Its size is checked by validation rule 12 where assets are authored, which includes turn 0.
+`AssetRegistry::getTemplate` for a parts def returns its view at turn 0 and the reference level, its strips joined into one mesh. It carries no `MeshPart`s: a view's triangles are clipped and regrouped by strip, so the per-shape ranges `appendShapeMesh` tags don't survive, and a parts def is never animated, so nothing would read them. Every consumer of a template (the asset manager's thumbnails, a packaged crate) gets the item front-down with no change. Its size is checked by validation rule 12 where assets are authored, which includes turn 0.
 
 The cull reach of a parts def covers every turn: when it files the def's template, the registry raises `maxReachMeters` with the def's largest `|p| + top * heightRatio` over every placed part's footprint vertex `p` and its `top`, plus the outline's half width. A turned item's top can reach further from its pivot than the turn-0 template does, so the template's reach alone would cull a turned item at the edge of the view.
 
