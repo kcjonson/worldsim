@@ -755,23 +755,6 @@ namespace ecs {
 									});
 			const bool takes = acting.has_value() && acting->on == assets::StepTarget::Source && performs<assets::TakeEffect>(entries, acting->action);
 			const bool cuts = takes && worksOnHarvestables(entries, acting->action);
-			// How long a take takes and what skill a cut runs on: the acting action's, or for a group the first member's of each.
-			float			   takeSeconds = 0.0F;
-			const std::string* cutSkill = nullptr;
-			const auto		   readTake = [&](const assets::ActionEntry& action) {
-				if (action.duration == assets::ActionDuration::Seconds && takeSeconds == 0.0F) {
-					takeSeconds = action.seconds;
-				} else if (action.duration == assets::ActionDuration::FromDurability && cutSkill == nullptr) {
-					cutSkill = &action.skill;
-				}
-			};
-			if (takes && !actingEntry->group) {
-				readTake(*actingEntry);
-			} else if (takes) {
-				for (const assets::EntryReference<assets::ActionEntry>& member : actingEntry->members) {
-					readTake(entries.actions[member.handle.index]);
-				}
-			}
 			// A source query reading storage containers beside piles may pick either, so it counts as a withdraw.
 			const bool withdraws = source != nullptr && std::ranges::any_of(source->from, [](const assets::FromRow& row) {
 									   return row.source == assets::CandidateSource::StorageContainer;
@@ -825,8 +808,8 @@ namespace ecs {
 				.skill = skill != nullptr && !skill->empty() ? skill : nullptr,
 				.cutsSource = cuts,
 				.fetches = takes && !cuts,
-				.takeSeconds = takeSeconds,
-				.cutSkill = cutSkill,
+				.takeSeconds = takes && actingEntry->duration == assets::ActionDuration::Seconds ? actingEntry->seconds : 0.0F,
+				.cutSkill = takes && actingEntry->duration == assets::ActionDuration::FromDurability ? &actingEntry->skill : nullptr,
 				.ranksByTrip = weighsTrip,
 				.bringsGoods = bringsGoodsIn(entries, work.chain.handle),
 				.gatheringLeg = leg,
@@ -1847,19 +1830,23 @@ namespace ecs {
 		if (picksUp && gathering && carryRoom > 0) {
 			offer.topUpCarry = carryRoom;
 		}
+		// What the storage container's minimum still lacks beyond his goods toward it.
+		const uint32_t minimumLeft = toContainer ? netOfOwnCargo(stockingMinimumLeft(*world, m_registry, m_claims, self, root, item), cargo) : 0U;
 		if (cuts) {
 			offer.cutRoom = {
 				.carry = gathering ? carryRoom : std::numeric_limits<uint32_t>::max(),
 				.container = room,
-				.asks = toContainer ? netOfOwnCargo(stockingMinimumLeft(*world, m_registry, m_claims, self, root, item), cargo)
-									: std::numeric_limits<uint32_t>::max(),
+				.asks = toContainer ? minimumLeft : std::numeric_limits<uint32_t>::max(),
 			};
 		}
 		if (weighsSources) {
+			// A cut toward a storage container goes for its minimum alone, a pile for all its room. While the minimum is short
+			// both are weighed for that much, or the pile's walk would be spread over units nobody is short of.
+			const uint32_t need = minimumLeft > 0 ? std::min(offer.goal.quantity, minimumLeft) : offer.goal.quantity;
 			const auto* skills = resolved.cutSkill != nullptr ? world->getComponent<Skills>(decision.entity) : nullptr;
 			offer.supply = queries::SupplyReading{
 				.secondsPerMeter = decision.secondsPerMeter,
-				.wanted = std::max(std::min({offer.goal.quantity, carryRoom, room}), 1U),
+				.wanted = std::max(std::min({need, carryRoom, room}), 1U),
 				.takeSeconds = resolved.takeSeconds,
 				.cutRate = harvestWorkRate(skills != nullptr ? skills->getLevel(*resolved.cutSkill) : 0.0F),
 				.harvestedLean = assets::PriorityConfig::Get().getHarvestedLean(),
@@ -1867,7 +1854,7 @@ namespace ecs {
 			};
 			if (gathering) {
 				// Once his goods are down his hands hold as much as they now have room for and these goods besides.
-				offer.returnWanted = std::max(std::min({offer.goal.quantity, carryRoom + cargo, room}), 1U);
+				offer.returnWanted = std::max(std::min({need, carryRoom + cargo, room}), 1U);
 			}
 		}
 		const assets::WorkEffect* works = workOf(*library, resolved.acting);

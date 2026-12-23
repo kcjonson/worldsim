@@ -55,7 +55,9 @@ the window.
 20. Queue a third with Wood 6 and Stick 4 in the box, and once he walks toward the box remove it (`kill?colonist=<box id>`, the id from `what=storage`): his task changes at once, he carries nothing from it, and he goes on to another source or other work.
 21. Relaunch, set up as in the preconditions, pause, and spawn three Woody Bushes and four Reeds a few metres from Bob (`spawn?def=Flora_WoodyBush&at=<BX+2>,<BY+2>&n=3&scatter=1`, `spawn?def=Flora_Reed` the same way). `spawn?def=StorageBox` 60 m off with 1 Stick in it (`give?material=Stick&n=1&where=storage`), queue a Storage Box (`craft?recipe=StorageBox&n=1&at=<CX>,<CY>`), and resume: he cuts reeds, then the bushes, several cuts from each, and carries all 8 Sticks in at once; he never walks to the box, and `what=storage` still shows its 1 Stick when the job is done.
 22. The same again with the box 20 m off holding 8 Sticks: he fetches all 8 in one trip and cuts no bush.
-23. Exit the game (`curl.exe "http://127.0.0.1:<PORT>/api/control?action=exit"`).
+23. The same again with no bushes, 1 Stick in a box 8 m off, and 10 in a second box 40 m off the same way, teleporting Bob past both first so he has seen them: he takes the 1, goes straight on for 7 more, and carries all 8 in at once. Same at speed 3.
+24. Relaunch, no Crafting Area. Drop 10 loose Sticks about 80 m from Bob (`give?material=Stick&n=10&where=loose`), spawn four Woody Bushes about 8 m from him, show him both, then spawn a box at his side and give it a Stick minimum of 8 and no maximum (`storage?at=<X>,<Y>&item=Stick&priority=High&min=8&max=0`): he cuts the bushes and carries in at least 8 before he goes near the loose Sticks.
+25. Exit the game (`curl.exe "http://127.0.0.1:<PORT>/api/control?action=exit"`).
 
 ---
 

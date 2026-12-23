@@ -312,8 +312,6 @@ namespace queries {
 		std::optional<ecs::ClaimTarget> claimTarget;
 		assets::ClaimKind claimKind = assets::ClaimKind::Use;
 		uint32_t		  claimQuantity = 1;
-		/// A remembered loose thing with no live count: `left` is then what the asker wants, not what lies there.
-		bool uncounted = false;
 		/// The trip for it, as its request's supply costs it once its claims are read; none without one.
 		std::optional<SupplyTrip> trip;
 

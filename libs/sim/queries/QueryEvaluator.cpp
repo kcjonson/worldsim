@@ -864,11 +864,12 @@ namespace queries {
 			};
 		}
 
-		/// Units one pickup of a loose thing of `definition` lifts when nobody has counted it; 0 for no limit, as the take has
-		/// none for a thing with no carryable.
-		[[nodiscard]] uint32_t uncountedUnits(uint32_t definition) const {
+		/// Of `wanted`, what one pickup of a loose thing of `definition` lifts when nobody has counted it; all of it for a
+		/// thing with no carryable, which the take sets no limit on.
+		[[nodiscard]] uint32_t uncountedUnits(uint32_t definition, uint32_t wanted) const {
 			const assets::AssetDefinition* def = evaluator.registry.getDefinitionById(definition);
-			return def != nullptr && def->capabilities.carryable.has_value() ? std::max(def->capabilities.carryable->quantity, 1U) : 0U;
+			return def != nullptr && def->capabilities.carryable.has_value() ? std::min(wanted, std::max(def->capabilities.carryable->quantity, 1U))
+																			  : wanted;
 		}
 
 		/// The trip for `candidate` as request.supply makes it. The walk to the source is worked out here alone.
@@ -885,10 +886,9 @@ namespace queries {
 				.wanted = wanted,
 				.harvestedLean = supply.harvestedLean,
 			};
-			const uint32_t units = candidate.uncounted ? uncountedUnits(candidate.defNameId) : candidate.claimQuantity;
 			// With nothing left of it for him it is only shown, at what it would cost were the holder not there.
-			if (harvested && units > 0) {
-				trip.source.holds = static_cast<float>(units);
+			if (harvested && candidate.claimQuantity > 0) {
+				trip.source.holds = static_cast<float>(candidate.claimQuantity);
 			}
 			if (request.goal != nullptr) {
 				trip.walkInSeconds = walk(candidate.position, request.goal->destinationPosition);
@@ -1115,7 +1115,6 @@ namespace queries {
 						liveCountRead = true;
 					}
 				}
-				candidate.uncounted = !live.has_value();
 				ecs::ClaimIndex::SourceShare taken;
 				uint32_t					 claimed = 0;
 				if (claims != nullptr) {
@@ -1126,7 +1125,9 @@ namespace queries {
 					});
 					claimed = claims->sourceClaimed(*candidate.claimTarget, candidate.item, reading.self);
 				}
-				const ecs::SourceAvailability availability = ecs::sourceAvailability(live, taken.quantity, claimed, candidate.wanted);
+				// Claiming more of an uncounted thing than one pickup lifts would tell the others more is on its way than is.
+				const uint32_t				  wanted = live.has_value() ? candidate.wanted : uncountedUnits(candidate.defNameId, candidate.wanted);
+				const ecs::SourceAvailability availability = ecs::sourceAvailability(live, taken.quantity, claimed, wanted);
 				candidate.left = availability.left;
 				candidate.held = availability.held ? 1.0F : 0.0F;
 				candidate.claimQuantity = std::min(candidate.wanted, candidate.left);

@@ -4061,6 +4061,37 @@ namespace ecs::test {
 		EXPECT_EQ(deliveredTo(site, "Stick"), 3U) << "walked in with part of what the bush holds";
 	}
 
+	// A trip's first pickup asks what every later one does, add more or walk in, at once and not at the next periodic
+	// decision, by when he may be home: one stick of the eight wanted, and seven more lie beyond it.
+	TEST_F(ChainGatheringTest, AFirstPickupThatLeavesMoreToFetchDecidesAtOnce) {
+		const EntityID colonist = createTester();
+		gatheringSite("Stick", 8, {2.0F, 0.0F});
+		pileAt(colonist, {0.0F, 0.0F}, "Stick", 1, 1);
+		pileAt(colonist, {-10.0F, 0.0F}, "Stick", 7, 7);
+		ASSERT_TRUE(runUntil([&] { return task(colonist).chain.goodsTaken; }));
+		ASSERT_EQ(world::offset(kLanding, task(colonist).chain.source.position).x, 0.0F);
+		const uint64_t instance = task(colonist).instanceId;
+		world->update(kTick);
+		EXPECT_EQ(world::offset(kLanding, task(colonist).chain.source.position).x, -10.0F) << "walked in with one stick of eight";
+		EXPECT_EQ(task(colonist).instanceId, instance);
+		EXPECT_EQ(claimed(task(colonist), ClaimKind::InFlight), 8U);
+	}
+
+	// With the need covered, or his hands full, there is nothing to ask.
+	TEST_F(ChainGatheringTest, AFirstPickupThatCoversTheNeedOrFillsHisHandsAsksForNoDecision) {
+		const auto asksAfter = [&](float row, uint32_t needed, uint32_t pile, float capacityKg) {
+			gatheringSite("Pebble", needed, {20.0F, row});
+			const EntityID colonist = createTester({0.0F, row});
+			inventory(colonist).carryCapacityKg = capacityKg;
+			pileAt(colonist, {1.0F, row}, "Pebble", pile, pile);
+			EXPECT_TRUE(runUntil([&] { return task(colonist).chain.goodsTaken; }));
+			return task(colonist).timeSinceEvaluation > 1.0F;
+		};
+		EXPECT_TRUE(asksAfter(0.0F, 4, 3, 35.0F)) << "one more is wanted";
+		EXPECT_FALSE(asksAfter(200.0F, 3, 3, 35.0F));
+		EXPECT_FALSE(asksAfter(400.0F, 4, 4, 2.0F)) << "he can carry no more";
+	}
+
 	// Of the known sources of one item for one root the dearer trip ranks last: the pile's costs 330 game seconds, leaned to
 	// 264, the nearer tree's 360.
 	TEST_F(ChainGatheringTest, TheDearerSourceOfTheSameRootAndItemRanksLast) {
@@ -4116,6 +4147,27 @@ namespace ecs::test {
 		const std::vector<EvaluatedOption> stones = optionsOf(colonist, "gather_pile", site.goal);
 		ASSERT_EQ(stones.size(), 1U);
 		EXPECT_EQ(stones.front().gatheringRank, kGatheringRankDearerSource);
+	}
+
+	// Nor does he claim more of it than that one, or the others would think all that is wanted on its way: a second colonist
+	// goes for the next stone.
+	TEST_F(ChainGatheringTest, ALoneStoneNobodyCountedIsClaimedAsTheOneItIs) {
+		const Root					  site = gatheringSite("Pebble", 2, {0.0F, 0.0F});
+		const std::array<EntityID, 2> colonists{createTester(), createTester({0.0F, 1.0F})};
+		for (const EntityID colonist : colonists) {
+			world->getComponent<MovementTarget>(colonist)->speed = 0.0F;
+			remember(colonist, {3.0F, 0.0F}, "Pebble", assets::CapabilityType::Carryable);
+			remember(colonist, {6.0F, 0.0F}, "Pebble", assets::CapabilityType::Carryable);
+		}
+		world->update(kTick);
+		float walked = 0.0F;
+		for (const EntityID colonist : colonists) {
+			ASSERT_TRUE(running(colonist, "haul_from_pile"));
+			EXPECT_EQ(claimed(task(colonist), ClaimKind::SourceQuantity), 1U);
+			EXPECT_EQ(claimed(task(colonist), ClaimKind::InFlight), 1U);
+			walked += world::offset(kLanding, task(colonist).chain.source.position).x;
+		}
+		EXPECT_FLOAT_EQ(walked, 9.0F) << "both went for one stone";
 	}
 
 	// A mark makes a tree worth a longer trip against a pile as it does against another tree: marking the far one takes him to

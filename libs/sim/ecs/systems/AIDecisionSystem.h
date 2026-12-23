@@ -800,8 +800,8 @@ private:
 		/// The acting `do` takes its source and does not cut it: it fetches goods (a pile, a storage container), so it is
 		/// offered only for an item that can be carried.
 		bool fetches = false;
-		/// Game seconds the acting `do` takes to lift goods, and the skill it cuts with, by its action (for a group, the
-		/// first member's of each): what a source's time is worked out from.
+		/// Game seconds the acting `do` takes to lift goods, and the skill it cuts with: what a source's time is worked out
+		/// from.
 		float			   takeSeconds = 0.0F;
 		const std::string* cutSkill = nullptr;
 		/// Its source query weighs `trip_seconds` or `destination_distance`, ranking its sources by the whole trip to the

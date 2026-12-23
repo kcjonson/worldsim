@@ -397,7 +397,8 @@ gathers for (1), then every other option, the carry-in it has not chosen yet and
 trip included (0), then last a source that another known one for the same root and item beats (-1). A pile is
 offered for every root that wants the item, construction sites included. A pile known unreachable (a "no known
 way" verdict in `SourceReachMemo`, or ground not connected to him) is no source and holds nothing back. A pickup
-that continues a gathering is decided again at once, like a landed cut.
+is decided again at once, like a landed cut, the trip's first included, as the price of a small source counts on
+adding to it on the way. A first pickup that covers the need or fills his hands leaves nothing to decide.
 
 With goods in hand he adds a source only when a unit from it costs him no more now, as a detour on the way in,
 than it would if he walked his goods in first and came back for as much as he could then carry, from the best

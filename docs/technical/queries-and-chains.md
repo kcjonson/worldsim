@@ -1073,13 +1073,17 @@ pile, and stored goods by it ([Batching](./task-claims.md#batching)).
     seconds = (out * wanted / gives + walk in) - walk straight in, when he already carries some
     cost    = seconds * (1 - lean) for goods already harvested, seconds for a cut
 
-- `wanted` is what the goal still needs, no more than he can carry or the storage container has room for.
+- `wanted` is what the goal still needs, no more than he can carry or the storage container has room for. While a
+  storage container's minimum is short, every source for it is weighed for the shortfall, though a pile he picks is
+  still taken whole: a cut goes for no more than the minimum, and a pile's walk spread over all the room would pass
+  for the cheaper trip.
 - A source with less than that is charged as if the rest took more like it, so one stray log does not pass for a
   full load.
 - A pile holds what is on it, and a storage container what stands above its minimum, less what others have
   claimed. A loose thing he remembers that nobody has counted, a stone the world scattered, holds the one unit (its
   `<carryable quantity>`) a pickup lifts. A plant holds the mean of its pool (`totalResource`), or one cut's mean yield when it has none: a
   colonist knows what a Woody Bush gives, not what is left on this one.
+- He claims of an uncounted thing no more than the one unit, so a second colonist sees the rest still wanted.
 - A pickup or a withdraw takes its action's seconds. A cut takes the plant's durability at his own work rate, so a
   skilled woodcutter walks past a pile sooner.
 - Walks are straight lines, at his speed, in game seconds: 30 a metre at 2 m a second.
@@ -1776,7 +1780,7 @@ take toward a meal makes room in a full pack, never at the cost of a tool or foo
 - A chain's next leg is the same task: a step completing advances the chain in place, so a pickup
   becomes its deposit leg and a landed cut its carry-in.
 - A gathering moves its cargo from task to task: a landed cut or a gathering pickup goes on as its own
-  delivery leg and asks for a decision at once, and the next leg's option, when the decision selects
+  delivery leg and asks for a decision at once (a first pickup only when it leaves him short with room for more), and the next leg's option, when the decision selects
   one, adopts the cargo under the same instance id, its claims sized from that cargo: a cut adds use and
   raises in-flight by its expected yield; a pile adds source quantity Q and raises inbound and in-flight
   to the cargo plus Q. The option counts the cargo from the decision that offers it, so a `have` is met
