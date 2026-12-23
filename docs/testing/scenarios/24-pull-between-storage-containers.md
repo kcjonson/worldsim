@@ -4,8 +4,8 @@
 **Last verified:** 2026-12-22, steps 8 to 13. 2026-12-11, steps 1 to 7
 
 A colonist moves stored goods from a storage container to one that ranks the item at a strictly higher priority,
-up to the higher storage container's limit, never below the lower storage container's own minimum, and never down. It moves
-sideways only into a storage container short of its minimum, which counts as one level higher.
+up to the higher storage container's limit, never below the lower storage container's own minimum, and never sideways or
+down, except into a storage container short of its minimum, which ranks above every one that isn't.
 A build site takes what it needs from a storage container of any priority, its minimum included, and the storage container
 is then filled up again.
 Spec: [storage-system.md](../../design/features/storage-system.md#priority-based-movement).
@@ -55,18 +55,19 @@ Storage container A is the one at `BX+4`, storage container B the one at `BX+8`.
 10. Blueprint the second square again and let him deliver the 7: A reads 0, and in Tasks a "Cut for Wood" row for A appears, "Blocked: needs a tool - Axe" with "needs 7" (Bob has no axe).
 11. Cancel the second foundation, so its 7 Wood lies on the ground: with no click on A, Bob hauls it into A, which reads 7 again, and the "Cut for Wood" row is gone.
 12. A storage container short of its minimum is filled from one of its level. With A at 7 and B empty, set both to Medium, B with a minimum of 3 (`/api/dev/storage?at=<BX+4>,<BY>&item=Wood&priority=Medium&min=2&max=0`, then `/api/dev/storage?at=<BX+8>,<BY>&item=Wood&priority=Medium&min=3&max=0`): Bob carries 5, a full load less A's own minimum, so A reads 2 and B 5, and they stay so for 10 s.
-13. Filling up to a minimum goes first. Raise B's minimum to 10 (`/api/dev/storage?at=<BX+8>,<BY>&item=Wood&priority=Medium&min=10&max=0`) and drop 10 Wood on the far side of A (`/api/dev/give?material=Wood&n=10&where=loose&at=<BX+2.5>,<BY+1.5>`): Bob carries it past A into B. Drop 10 more there: B is above its minimum, so they go into A.
-14. Exit the game (`/api/control?action=exit`).
+13. Filling up to a minimum goes first, before a nearer storage container of a higher priority. Raise B's minimum to 10, then A to High (`/api/dev/storage?at=<BX+8>,<BY>&item=Wood&priority=Medium&min=10&max=0`, then `/api/dev/storage?at=<BX+4>,<BY>&item=Wood&priority=High&min=2&max=0`) and drop 10 Wood on the far side of A (`/api/dev/give?material=Wood&n=10&where=loose&at=<BX+2.5>,<BY+1.5>`): Bob carries 5, all B is short, past A into B, which reads 10, and the other 5 into A, which reads 7. Drop 10 more there: B has its minimum, so they all go into A, which reads 17.
+14. A storage container short of its minimum draws on a higher one. Raise B's minimum to 14 (`/api/dev/storage?at=<BX+8>,<BY>&item=Wood&priority=Medium&min=14&max=0`): Bob carries 4 out of A into B, so A reads 13 and B 14, and they stay so for 10 s.
+15. Exit the game (`/api/control?action=exit`).
 
 ---
 
 ## Pass / fail
 
-**Pass:** wood moves only from the lower-priority storage container to the higher one, or into one of the same priority that is short of its minimum, stops at the higher storage container's
+**Pass:** wood moves only from the lower-priority storage container to the higher one, or into one of any priority that is short of its minimum, stops at the higher storage container's
 max, leaves the lower storage container its minimum, and reverses direction only when the priorities do; a build site takes
 what it needs from a storage container of any priority, down to nothing, and the storage container is filled up to its
 minimum again.
 
 **Fail:** wood moves between same-priority storage containers that both hold their minimum, or goes back to the one it came from; the higher storage container goes past its max; a pull takes the lower storage container
-below its minimum; a site waits for goods a storage container holds at its minimum; wood goes from the higher storage container to the lower one; Bob stands idle for 10 s with
+below its minimum; a site waits for goods a storage container holds at its minimum; wood goes from the higher storage container to a lower one that holds its minimum; Bob stands idle for 10 s with
 a pull open.

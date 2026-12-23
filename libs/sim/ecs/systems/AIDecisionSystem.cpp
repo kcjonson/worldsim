@@ -191,7 +191,7 @@ namespace ecs {
 
 			// Storage-priority within-tier bias: work stocking a storage container (a pile pickup, a pull from another storage
 			// container, a carry-in, or a cut toward a storage root) is ordered within its rung by its DESTINATION storage
-			// container's rank for the item (ecs::destinationRank: Low=0..Critical=3, one more while it is short of its minimum),
+			// container's rank for the item (ecs::destinationRank: Low=0..Critical=3, above all of those while it is short of its minimum),
 			// weighted to dominate distance, so a Critical storage container farther away beats a Low storage container nearer, and
 			// goods never go first to a storage container a higher one would pull them from. Tier is compared first, so
 			// this never lets stocking preempt an ordinary need or committed work. 0 for every non-stocking option.

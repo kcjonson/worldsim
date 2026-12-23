@@ -250,8 +250,8 @@ namespace world_sim {
 			EXPECT_EQ(model.newlyUnobtainableItems().size(), 1U);
 		}
 
-		// Short of its minimum a container takes from one of its own level, and says so; at its minimum it does not.
-		TEST_F(StorageConfigDialogModelTest, AFullContainerOfItsLevelIsASourceUntilTheMinimumIsMet) {
+		// Short of its minimum a container takes from one of a higher level, and says so; at its minimum it does not.
+		TEST_F(StorageConfigDialogModelTest, AHigherContainerIsASourceUntilTheMinimumIsMet) {
 			const ecs::EntityID full = world.createEntity();
 			const auto			at = ecs::test::pointFromLanding(glm::vec2{8.0F, 0.0F});
 			ecs::setPosition(world, full, at);
@@ -260,6 +260,7 @@ namespace world_sim {
 			inventory.addItem(kStone, 50);
 			world.addComponent<ecs::Inventory>(full, std::move(inventory));
 			world.addComponent<ecs::StorageConfiguration>(full, ecs::StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial}));
+			world.getComponent<ecs::StorageConfiguration>(full)->rules[0].priority = ecs::StoragePriority::Critical;
 			const auto& registry = assets::AssetRegistry::Get();
 			const uint32_t containerId = registry.getDefNameId(kStorageContainer);
 			world.getComponent<ecs::Memory>(colonist)->rememberWorldEntity(at, containerId, registry.getCapabilityMask(containerId));

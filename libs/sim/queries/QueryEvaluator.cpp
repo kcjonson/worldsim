@@ -938,8 +938,9 @@ namespace queries {
 			}
 			if (factIndex == fact::kBelowDestination) {
 				const KnownStorageContainer* container = storageContainerOf(candidate);
-				// Goods in storage are for use, so anything that is no storage container takes from one of any priority.
-				return container != nullptr && request.goal != nullptr &&
+				// Goods in storage are for use, so anything that is no storage container takes from one of any priority. The
+				// destination's rank may stand above its own priority, and it is no source for itself.
+				return container != nullptr && request.goal != nullptr && container->storageContainer != request.goal->destination &&
 							   (!request.goal->destinationRank.has_value() || container->priority < *request.goal->destinationRank)
 						   ? 1.0F
 						   : 0.0F;

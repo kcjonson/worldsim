@@ -266,7 +266,7 @@ struct ChainOffer {
 [[nodiscard]] bool firstGoDrawsAPlace(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain);
 
 /// The goal a query of work for `goal` and `item` reads: its id, destination, a storage container destination's rank for the
-/// item, raised while the work `refills` it (ecs::destinationRank), its builder spots, and its foundation's outline in
+/// item, above every level while the work `refills` it (ecs::destinationRank), its builder spots, and its foundation's outline in
 /// `topology` (none when that is null or holds no
 /// foundation for it).
 [[nodiscard]] queries::QueryGoal queryGoalOf(
@@ -1006,8 +1006,9 @@ private:
 	/// for `goal`, or with `goal` null, for any mark of the work's kind.
 	[[nodiscard]] float markScoreCeiling(std::size_t workIndex, float skill, float meters, const GoalTask* goal) const;
 
-	/// Whether a storage container within his work's distance, of a higher level for `item` than `root`'s, would take more of
-	/// it, net of what the tasks `self` leaves out are bringing.
+	/// Whether a storage container among storageRoots, of a higher level for `item` than `root`'s, would pull more of it out of
+	/// other storage, net of what the tasks `self` leaves out are bringing: one whose rules name the item, as a category
+	/// rule pulls nothing (collectWorkItems).
 	[[nodiscard]] bool higherStorageTakes(const GoalTask& root, uint32_t item, ClaimExclusion self);
 
 	/// Offer work entry `workIndex` for `goal` (whose root is `root`) and `item`; nothing when the root wants none of it.
@@ -1185,6 +1186,8 @@ private:
 	void rankChainOption(EvaluatedOption& option, const Task& currentTask);
 	/// The goals within kWorkDistanceLimitMeters of him, in id order, found once a decision; reused across colonists.
 	std::vector<uint64_t> nearGoals;
+	/// The storage containers' own goals among nearGoals, less those with nowhere to stand; found with them.
+	std::vector<uint64_t> storageRoots;
 	/// A work entry's goals, in id order; reused across colonists.
 	std::vector<uint64_t> goalOrder;
 	/// The items a work entry is offered for toward one goal (collectWorkItems); reused across goals.
@@ -1279,6 +1282,8 @@ private:
 	/// Candidates a need chain's query has visited since construction. Tests read it to show a need looks at the
 	/// nearest few, not the size of the memory.
 	uint64_t needSourceVisits = 0;
+	/// Goals higherStorageTakes has read since construction. Tests read it to show it reads storage containers' alone.
+	uint64_t higherStorageReads = 0;
 #endif
 
 	/// Where a route from the deciding colonist to each target asked about in this decision ends (nullopt:

@@ -61,6 +61,7 @@
 #include <bit>
 #include <cassert>
 #include <cstdlib>
+#include <iterator>
 #include <limits>
 #include <span>
 #include <tuple>
@@ -1423,6 +1424,12 @@ namespace ecs {
 		}
 		std::ranges::sort(nearGoals);
 		nearGoals.erase(std::ranges::unique(nearGoals).begin(), nearGoals.end());
+		storageRoots.clear();
+		std::ranges::copy_if(nearGoals, std::back_inserter(storageRoots), [&](uint64_t goalId) {
+			const GoalTask* goal = goals.getGoal(goalId);
+			return goal != nullptr && goal->owner == GoalOwner::StorageGoalSystem && !goal->parentGoalId.has_value() &&
+				   goal->status != GoalStatus::NowhereToStand;
+		});
 		for (std::size_t workIndex = 0; workIndex < library->work.size(); ++workIndex) {
 			const assets::WorkEntry& work = library->work[workIndex];
 			const WorkChains&		 resolved = workChains[workIndex];
@@ -1744,10 +1751,12 @@ namespace ecs {
 
 	bool AIDecisionSystem::higherStorageTakes(const GoalTask& root, uint32_t item, ClaimExclusion self) {
 		const auto level = m_storageContainerRooms.priority(*world, m_registry, root.destinationEntity, item);
-		return std::ranges::any_of(nearGoals, [&](uint64_t goalId) {
+		return std::ranges::any_of(storageRoots, [&](uint64_t goalId) {
+#ifdef DEVELOPMENT_BUILD
+			++higherStorageReads;
+#endif
 			const GoalTask* goal = GoalTaskRegistry::Get().getGoal(goalId);
-			return goal != nullptr && goal->owner == GoalOwner::StorageGoalSystem && !goal->parentGoalId.has_value() &&
-				   goal->status != GoalStatus::NowhereToStand &&
+			return goal != nullptr && std::ranges::find(goal->acceptedDefNameIds, item) != goal->acceptedDefNameIds.end() &&
 				   m_storageContainerRooms.priority(*world, m_registry, goal->destinationEntity, item) > level &&
 				   rootAvailable(m_needs.get(*world, goalId, item, NeedBasis::Stock), m_claims, goalId, item, self) > 0;
 		});
@@ -1813,17 +1822,18 @@ namespace ecs {
 		const bool	   toContainer = root.owner == GoalOwner::StorageGoalSystem && item != 0;
 		const auto	   containerRoom = [&] { return m_storageContainerRooms.roomNetOfInbound(*world, m_registry, m_claims, self, root.destinationEntity, item); };
 		uint32_t	   room = std::numeric_limits<uint32_t>::max();
-		// A storage container short of its minimum ranks a level higher (destinationRank). Work begun for that keeps it, and its
-		// size, though others fill the storage container meanwhile, so nobody turns back halfway.
+		// A storage container short of its minimum ranks above every one that is not (destinationRank). Work begun for that keeps
+		// its rank, and its size, though others fill the storage container meanwhile, so nobody turns back halfway.
+		uint32_t			 refill = 0;
+		const ChainProgress& running = decision.currentTask.chain;
+		const bool			 refilling = running.goal.refills && running.goal.rootGoalId == root.id && running.goal.item == item;
 		if (toContainer) {
-			const uint32_t		 left = refillLeft(*world, m_registry, m_claims, self, root, item);
-			const ChainProgress& running = decision.currentTask.chain;
-			const bool			 atIt = running.goal.refills && running.goal.rootGoalId == root.id && running.goal.item == item &&
-							   (work.sourceCarried || running.work == offer.work);
+			const uint32_t left = refillLeft(*world, m_registry, m_claims, self, root, item);
+			const bool	   atIt = refilling && (work.sourceCarried || running.work == offer.work);
 			offer.goal.refills = atIt || left > 0;
+			refill = std::max(netOfOwnCargo(left, cargo), atIt && !running.goodsTaken ? running.goal.quantity : 0U);
 			// What a load brings past the minimum a higher storage container would only haul out again.
-			if (offer.goal.refills && !work.sourceCarried && !cuts && higherStorageTakes(root, item, self)) {
-				const uint32_t refill = std::max(netOfOwnCargo(left, cargo), atIt && !running.goodsTaken ? running.goal.quantity : 0U);
+			if (offer.goal.refills && !work.sourceCarried && higherStorageTakes(root, item, self)) {
 				if (refill == 0) {
 					return;
 				}
@@ -1872,12 +1882,13 @@ namespace ecs {
 		if (weighsSources) {
 			// A cut toward a storage container goes for its minimum alone, a pile for all its room. While the minimum is short
 			// both are weighed for that much, or the pile's walk would be spread over units nobody is short of.
-			uint32_t need = offer.goal.quantity;
-			if (minimumLeft > 0) {
-				// Others' promises lower the shortfall. The trip he is on stays priced for what it promised, and a pile beside it
+			uint32_t	   need = offer.goal.quantity;
+			const uint32_t promised = minimumLeft > 0 || refilling ? promisedBeyondCargo(decision.currentTask, root.id, item) : 0U;
+			if (minimumLeft > 0 || promised > 0) {
+				// Others' promises lower the shortfall, to nothing at times. The trip he is on stays priced for what it promised, and a pile beside it
 				// for as much, or two colonists would go on repricing each other's trips and turning back. Any other cut brings no
 				// more than the shortfall, whatever his pile was to give.
-				const uint32_t pricedFor = std::max(minimumLeft, promisedBeyondCargo(decision.currentTask, root.id, item));
+				const uint32_t pricedFor = std::max(minimumLeft, promised);
 				const bool	   onACut = decision.currentTask.chain.goal.expectedYield > 0;
 				need = cuts && onACut ? pricedFor : std::min(need, pricedFor);
 			}
@@ -2007,6 +2018,18 @@ namespace ecs {
 			trace.options.pop_back();
 			chainOffers.pop_back();
 			return;
+		}
+		// Out of a storage container of a higher level comes the shortage alone, full as that one may be: what lies past a
+		// minimum belongs with the higher of the two.
+		if (chainOffers.back().goal.refills && resolved.withdraws && chainOffers.back().source.kind() == ChainTarget::Kind::StorageContainer &&
+			m_storageContainerRooms.priority(*world, m_registry, chainOffers.back().source.entity(), item) >
+				m_storageContainerRooms.priority(*world, m_registry, root.destinationEntity, item)) {
+			if (refill == 0) {
+				trace.options.pop_back();
+				chainOffers.pop_back();
+				return;
+			}
+			chainOffers.back().goal.quantity = std::min(chainOffers.back().goal.quantity, refill);
 		}
 		if (item != 0 && !work.sourceCarried) {
 			sizeWorkOption(decision, item, room, trace.options.back(), chainOffers.back());

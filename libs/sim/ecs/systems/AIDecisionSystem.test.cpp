@@ -281,6 +281,9 @@ namespace ecs::test {
 
 		/// Times the storage container list has been built so far.
 		uint64_t storageContainerListBuilds() { return world->getSystem<AIDecisionSystem>().storageContainerListBuilds; }
+
+		/// Goals read so far to learn whether a higher storage container would pull a refill out again.
+		uint64_t higherStorageReads() { return world->getSystem<AIDecisionSystem>().higherStorageReads; }
 #endif
 
 		/// An entity at `at` as a work chain's destination: a station a craft is switched to.
@@ -2421,8 +2424,8 @@ namespace ecs::test {
 		ASSERT_NE(trace, nullptr);
 		const auto* harvestOption = findOption(*trace, [](const EvaluatedOption& o) { return onChain(o, "cut_and_carry_in"); });
 		ASSERT_NE(harvestOption, nullptr) << "a stocking harvest option should be present";
-		EXPECT_EQ(harvestOption->storagePriorityBias, 2 * assets::PriorityConfig::Get().getStoragePriorityWeight())
-			<< "not ranked as stocking a Medium storage container short of its minimum, a level above its own";
+		EXPECT_EQ(harvestOption->storagePriorityBias, 5 * assets::PriorityConfig::Get().getStoragePriorityWeight())
+			<< "not ranked as stocking a Medium storage container short of its minimum, above every level";
 		EXPECT_EQ(harvestOption->tier, rungNamed("opportunistic_work")) << "a stocking harvest classifies on opportunistic_work";
 	}
 
@@ -2491,9 +2494,39 @@ namespace ecs::test {
 		EXPECT_EQ(getTask(colonist)->chain.source.entity(), lowStorageContainer);
 		EXPECT_EQ(getTask(colonist)->chain.destination.entity(), highStorageContainer);
 		// Stocking work is ordered by its destination's priority within its rung.
-		EXPECT_EQ(pull->storagePriorityBias, 3 * assets::PriorityConfig::Get().getStoragePriorityWeight())
-			<< "not ranked as stocking a High storage container short of its minimum, a level above its own";
+		EXPECT_EQ(pull->storagePriorityBias, 6 * assets::PriorityConfig::Get().getStoragePriorityWeight())
+			<< "not ranked as stocking a High storage container short of its minimum, above every level";
 	}
+
+#ifdef DEVELOPMENT_BUILD
+	// How much a refill may bring is asked of the storage containers alone, however many marks stand about.
+	TEST_F(AIDecisionSystemTest, WhatARefillMayBringIsAskedOfNoMark) {
+		auto&		   registry = assets::AssetRegistry::Get();
+		const uint32_t woodId = registerPullItem(registry, "Wood");
+		registerStorageDef(registry, "StorageContainer");
+		for (int index = 0; index < 5; ++index) {
+			const glm::vec2 at{static_cast<float>(index) * 4.0F, 10.0F};
+			makeUmbrellaGoal(makeStorageContainer(at, "StorageContainer", "Wood", ecs::StoragePriority::Medium, /*qty=*/0, /*minAmount=*/5), at, woodId);
+		}
+		const auto colonist = createHuman({0.0F, 0.0F});
+		satisfyAllNeeds(*getNeeds(colonist));
+		addKnownEntity(colonist, {-5.0F, 0.0F}, woodId, assets::CapabilityType::Carryable);
+		const auto readsInADecision = [&] {
+			const uint64_t before = higherStorageReads();
+			getTask(colonist)->clear();
+			requestDecision(*getTask(colonist));
+			world->update(0.016F);
+			return higherStorageReads() - before;
+		};
+		const uint64_t reads = readsInADecision();
+		EXPECT_GT(reads, 0U);
+		for (int index = 0; index < 50; ++index) {
+			const glm::vec2 at{static_cast<float>(index), 20.0F};
+			regionMark(woodId, at, "chop", FootprintBounds{world::PointRing{}}, kLanding + at);
+		}
+		EXPECT_EQ(readsInADecision(), reads);
+	}
+#endif
 
 	// 2. Never from same: two Medium storage containers both holding Wood -> NO pull between them (strict-< gate).
 	TEST_F(AIDecisionSystemTest, NoPullBetweenSamePriorityStorageContainers) {

@@ -49,8 +49,8 @@ struct ObtainableMaterials {
 [[nodiscard]] ObtainableMaterials collectObtainableMaterials(ecs::World& world, ecs::EntityID station);
 
 /// True iff the colony knows `itemDefName` lying somewhere a colonist would haul it into
-/// `destinationContainer` from: a loose pile, or a storage container whose level for it is below the destination's rank,
-/// one level higher while that is short of its minimum (ecs::destinationRank).
+/// `destinationContainer` from: a loose pile, or another storage container of a lower level for it, or of any level while the
+/// destination is short of its minimum (ecs::destinationRank).
 /// Cutting is not asked about. `looseSources` is ecs::collectLooseSources(world) and `stores`
 /// ecs::collectPullableStores(world): a caller asking about several items builds both once.
 [[nodiscard]] bool isHaulSourceKnown(

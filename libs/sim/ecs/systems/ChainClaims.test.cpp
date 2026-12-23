@@ -3216,7 +3216,7 @@ namespace ecs::test {
 		decide(colonist);
 		const auto& options = world->getComponent<DecisionTrace>(colonist)->options;
 		ASSERT_TRUE(std::ranges::any_of(options, [](const EvaluatedOption& option) {
-			return option.storagePriorityBias == 4 * assets::PriorityConfig::Get().getStoragePriorityWeight();
+			return option.storagePriorityBias == 7 * assets::PriorityConfig::Get().getStoragePriorityWeight();
 		}));
 		ASSERT_TRUE(runUntil([&] { return crafted(station) || stored(container, "Stick") > 0 || carried(colonist, "Stick") > 0; }));
 		EXPECT_TRUE(crafted(station)) << "he stocked the storage container first";
@@ -3417,6 +3417,26 @@ namespace ecs::test {
 		remember(hauler, {0.0F, 8.0F}, "Stick", assets::CapabilityType::Carryable);
 		ASSERT_EQ(setsOutOn(hauler), "haul_from_pile");
 		ASSERT_EQ(claimedUnits(hauler, ClaimKind::InFlight), 4U);
+		decide(puller);
+		ASSERT_TRUE(running(puller, "haul_from_container"));
+		EXPECT_EQ(getTask(puller)->chain.source.entity(), five);
+	}
+
+	// Another's haul covers the whole shortage while he walks to the near box of five. Weighed for all the room there is, the
+	// far box of sixty would turn him, and the other's trip would be weighed afresh in its turn.
+	TEST_F(CraftFromStorageTest, APullHeIsOnKeepsItsSourceWhenAnotherCoversTheWholeShortage) {
+		const EntityID puller = createColonist({0.0F, 0.0F});
+		const EntityID stocked = storageHolding({0.0F, 0.0F}, "Stick", 0, {puller}, StoragePriority::High);
+		setMinimum(stocked, "Stick", 5);
+		const EntityID five = storageHolding({20.0F, 0.0F}, "Stick", 5, {puller}, StoragePriority::Low);
+		storageHolding({-30.0F, 0.0F}, "Stick", 60, {puller}, StoragePriority::Low);
+		ASSERT_EQ(setsOutOn(puller), "haul_from_container");
+		ASSERT_EQ(getTask(puller)->chain.source.entity(), five);
+		const EntityID hauler = createColonist({0.0F, 8.0F});
+		makePile({0.0F, 8.0F}, stickId, 5);
+		remember(hauler, {0.0F, 8.0F}, "Stick", assets::CapabilityType::Carryable);
+		ASSERT_EQ(setsOutOn(hauler), "haul_from_pile");
+		ASSERT_EQ(claimedUnits(hauler, ClaimKind::InFlight), 5U);
 		decide(puller);
 		ASSERT_TRUE(running(puller, "haul_from_container"));
 		EXPECT_EQ(getTask(puller)->chain.source.entity(), five);

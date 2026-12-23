@@ -4,7 +4,7 @@
   trip costs him (`trip_seconds`), so a fuller one beats one a little nearer. A build site or a crafting station takes
   its materials from one of any priority, down to nothing, and that fetch is a leg of a gathering as a loose pile's is.
   A storage container takes only from one of strictly lower priority for the item, or, while it is short of its own
-  minimum, of its own priority too; never below that one's minimum and never past its own maximum, so pulls never form a
+  minimum, of any priority; never below that one's minimum and never past its own maximum, so pulls never form a
   cycle, and that pull is no leg. See
   /docs/technical/queries-and-chains.md (The haul).
 -->

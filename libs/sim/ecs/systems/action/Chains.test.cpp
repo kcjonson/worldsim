@@ -4520,12 +4520,12 @@ namespace ecs::test {
 		EXPECT_LT(stickBias(near.goal), stickBias(far.goal));
 	}
 
-	// Filling a storage container up to its minimum goes before ordinary stocking of the same level, however much nearer that
-	// is, until what is on its way covers the minimum.
-	TEST_F(ChainPullTest, AStorageContainerShortOfItsMinimumIsFilledBeforeANearerOneOfItsLevel) {
+	// Filling a storage container up to its minimum goes before stocking one of a higher level that has its own, however much
+	// nearer that is, until what is on its way covers the minimum.
+	TEST_F(ChainPullTest, AStorageContainerShortOfItsMinimumIsFilledBeforeANearerHigherOne) {
 		const EntityID	  first = createTester();
 		const EntityID	  second = createTester({0.0F, 1.0F});
-		const StorageRoot near = ruledRoot(first, {4.0F, 0.0F}, "Pebble", 4, StoragePriority::Medium, 4);
+		const StorageRoot near = ruledRoot(first, {4.0F, 0.0F}, "Pebble", 4, StoragePriority::High, 4);
 		const StorageRoot far = ruledRoot(first, {40.0F, 0.0F}, "Pebble", 0, StoragePriority::Medium, 3);
 		for (const glm::vec2 at : {glm::vec2{4.0F, 0.0F}, glm::vec2{40.0F, 0.0F}}) {
 			remember(second, at, "StorageContainer", assets::CapabilityType::Storage);
@@ -5581,10 +5581,7 @@ namespace ecs::test {
 		const EntityID	  colonist = createTester();
 		const StorageRoot bench = ruledRoot(colonist, {0.0F, 8.0F}, "Stick", 0, StoragePriority::Medium, 3);
 		const StorageRoot full = ruledRoot(colonist, {4.0F, 0.0F}, "Stick", 10, StoragePriority::Medium, 2);
-		const StorageRoot low = ruledRoot(colonist, {0.0F, -8.0F}, "Pebble", 0, StoragePriority::Low, 3);
-		ruledContainer(colonist, {-4.0F, 0.0F}, "Pebble", 6, StoragePriority::Medium);
 		world->update(kTick);
-		EXPECT_FALSE(offeredOf(colonist, "pull_up", low.goal).has_value()) << "one level higher does not reach the level above";
 		ASSERT_TRUE(running(colonist, "pull_from_container")) << "left empty beside a full one";
 		EXPECT_EQ(task(colonist).chain.goal.goalId, bench.goal);
 		EXPECT_EQ(task(colonist).chain.goal.quantity, 8U) << "a full load, less the source's own minimum";
@@ -5595,8 +5592,60 @@ namespace ecs::test {
 		EXPECT_EQ(held(bench), 8U) << "goods went back";
 	}
 
+	// Another hauls the storage container he is filling past its minimum as he walks. It keeps its rank for him, and it is
+	// nearer than his source, but he doesn't take out of it to put back in.
+	TEST_F(ChainPullTest, AStorageContainerIsNeverItsOwnSource) {
+		const EntityID	  colonist = createTester();
+		const StorageRoot bench = ruledRoot(colonist, {4.0F, 0.0F}, "Stick", 0, StoragePriority::Medium, 3);
+		const EntityID	  full = ruledContainer(colonist, {-12.0F, 0.0F}, "Stick", 10, StoragePriority::Medium);
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "pull_from_container"));
+		ASSERT_EQ(task(colonist).chain.source.entity(), full);
+		world->getComponent<Inventory>(bench.container)->addItem("Stick", 9);
+		storageChanged(*world);
+		decideAtOnce(colonist);
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "pull_from_container"));
+		EXPECT_EQ(task(colonist).chain.source.entity(), full);
+	}
+
+	// A storage container short of its minimum draws on one of any level, a full one of a higher level too, and takes from
+	// that one its shortage alone: the higher one has room for the rest again as soon as it gives, and never takes back what
+	// lies within the other's minimum.
+	TEST_F(ChainPullTest, AShortStorageContainerDrawsItsShortageAloneFromAHigherOne) {
+		const EntityID	  colonist = createTester();
+		const StorageRoot low = ruledRoot(colonist, {0.0F, 8.0F}, "Stick", 0, StoragePriority::Low, 3);
+		const StorageRoot high = ruledRoot(colonist, {4.0F, 0.0F}, "Stick", 10, StoragePriority::High, 0, 10);
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "pull_from_container"));
+		EXPECT_EQ(task(colonist).chain.goal.goalId, low.goal);
+		EXPECT_EQ(task(colonist).chain.goal.quantity, 3U);
+		const auto held = [&](const StorageRoot& root) { return world->getComponent<Inventory>(root.container)->getQuantity("Stick"); };
+		ASSERT_TRUE(runUntil([&] { return task(colonist).chain.goodsTaken; }));
+		world->getComponent<StorageConfiguration>(high.container)->rules.front().maxAmount = 7;
+		storageChanged(*world);
+		decideAtOnce(colonist);
+		world->update(kTick);
+		EXPECT_TRUE(optionsOf(colonist, "pull_up", low.goal).empty()) << "offered more than the shortage he carries, the higher one full";
+		ASSERT_TRUE(runUntil([&] { return held(low) == 3U; }));
+		run(3.0F);
+		EXPECT_EQ(held(low), 3U);
+		EXPECT_EQ(held(high), 7U);
+	}
+
+	// Neither of two short storage containers has anything above its minimum to give the other.
+	TEST_F(ChainPullTest, TwoShortStorageContainersTakeNothingFromEachOther) {
+		const EntityID	  colonist = createTester();
+		const StorageRoot low = ruledRoot(colonist, {0.0F, 8.0F}, "Stick", 5, StoragePriority::Low, 10);
+		const StorageRoot high = ruledRoot(colonist, {4.0F, 0.0F}, "Stick", 5, StoragePriority::High, 10);
+		world->update(kTick);
+		EXPECT_FALSE(offeredOf(colonist, "pull_up", low.goal).has_value());
+		EXPECT_FALSE(offeredOf(colonist, "pull_up", high.goal).has_value());
+	}
+
 	// A storage container's own hauler does not count toward its minimum, so while he brings the last of it another way to
-	// fill it still ranks a level higher for him; for anyone else it has all it lacks.
+	// fill it still ranks above the rest for him; for anyone else it has all it lacks. Once it holds its minimum the rank is
+	// kept for the work he is on alone: he is sent to no equal for more.
 	TEST_F(ChainPullTest, HisOwnLoadDoesNotFillTheMinimumAndAnothersDoes) {
 		const EntityID	  first = createTester();
 		const EntityID	  second = createTester({0.0F, 1.0F});
@@ -5611,10 +5660,18 @@ namespace ecs::test {
 		ASSERT_TRUE(running(first, "haul_from_pile"));
 		EXPECT_TRUE(offeredOf(first, "pull_up", bench.goal).has_value()) << "his own load counted as there";
 		EXPECT_FALSE(offeredOf(second, "pull_up", bench.goal).has_value()) << "another's load did not count";
+
+		world->getComponent<Inventory>(bench.container)->addItem("Stick", 3);
+		storageChanged(*world);
+		decideAtOnce(first);
+		world->update(kTick);
+		ASSERT_TRUE(running(first, "haul_from_pile"));
+		EXPECT_FALSE(offeredOf(first, "pull_up", bench.goal).has_value()) << "offered a pull nothing is short for";
 	}
 
-	// A refilling load past the minimum would only be hauled out again by a higher storage container, so while one has room
-	// it is the shortage alone; with that one full, or none, it is a full load.
+	// A refilling load past the minimum would only be hauled out again by a higher storage container, so while one would do
+	// that it is the shortage alone. One that takes the item by its category's rule pulls nothing, nor does one with nowhere to
+	// stand, nor a full one: beside those it is a full load.
 	TEST_F(ChainPullTest, ARefillingLoadIsTheShortageAloneWhileAHigherStorageContainerTakesTheRest) {
 		const EntityID	  colonist = createTester();
 		const StorageRoot low = ruledRoot(colonist, {4.0F, 0.0F}, "Stick", 0, StoragePriority::Low, 3);
@@ -5625,13 +5682,57 @@ namespace ecs::test {
 		ASSERT_EQ(task(colonist).chain.goal.goalId, low.goal);
 		EXPECT_EQ(task(colonist).chain.goal.quantity, 3U) << "what is past the minimum would be hauled out again";
 
-		task(colonist).clear();
+		const auto loadBeside = [&](std::string_view higher) {
+			task(colonist).clear();
+			storageChanged(*world);
+			decideAtOnce(colonist);
+			world->update(kTick);
+			EXPECT_EQ(task(colonist).chain.goal.goalId, low.goal) << higher;
+			return task(colonist).chain.goal.quantity;
+		};
+		GoalTaskRegistry& goals = GoalTaskRegistry::Get();
+		goals.updateGoal(medium.goal, [](GoalTask& goal) { goal.status = GoalStatus::NowhereToStand; });
+		EXPECT_EQ(loadBeside("nowhere to stand"), 12U) << "nobody can stand at the higher one";
+		goals.updateGoal(medium.goal, [](GoalTask& goal) { goal.status = GoalStatus::Available; });
 		world->getComponent<Inventory>(medium.container)->addItem("Stick", 16);
+		EXPECT_EQ(loadBeside("full"), 12U) << "the higher one is full";
+		world->getComponent<Inventory>(medium.container)->removeItem("Stick", 16);
+		EXPECT_EQ(loadBeside("room again"), 3U);
+		world->getComponent<StorageConfiguration>(medium.container)->rules[0].defName = "*";
+		goals.updateGoal(medium.goal, [](GoalTask& goal) {
+			goal.acceptedDefNameIds.clear();
+			goal.acceptedCategories = {assets::ItemCategory::None};
+		});
+		EXPECT_EQ(loadBeside("a category rule"), 12U) << "the higher one takes no Stick out of storage";
+	}
+
+	// Others meet the shortage as he walks: he goes on for the three he set out for, beside a storage container that takes the
+	// rest. With the three in hand he is offered no more of the pile, short though the storage container is without them.
+	TEST_F(ChainPullTest, ARefillKeepsItsSizeOnTheWayAndIsNotAddedToOnceTaken) {
+		const EntityID	  colonist = createTester();
+		const StorageRoot low = ruledRoot(colonist, {4.0F, 0.0F}, "Stick", 0, StoragePriority::Low, 3);
+		ruledRoot(colonist, {8.0F, 0.0F}, "Stick", 0, StoragePriority::Medium, 0, 20);
+		pileAt(colonist, {-6.0F, 0.0F}, "Stick", 12, 12);
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "haul_from_pile"));
+		ASSERT_EQ(task(colonist).chain.goal.goalId, low.goal);
+		const uint64_t instance = task(colonist).instanceId;
+		Inventory&	   store = *world->getComponent<Inventory>(low.container);
+		store.addItem("Stick", 3);
 		storageChanged(*world);
 		decideAtOnce(colonist);
 		world->update(kTick);
-		ASSERT_EQ(task(colonist).chain.goal.goalId, low.goal);
-		EXPECT_EQ(task(colonist).chain.goal.quantity, 12U) << "the higher one is full";
+		EXPECT_EQ(task(colonist).instanceId, instance) << "turned round";
+		EXPECT_EQ(task(colonist).chain.goal.quantity, 3U);
+
+		ASSERT_TRUE(runUntil([&] { return task(colonist).chain.goodsTaken; }));
+		ASSERT_EQ(ecs::availableQuantity(inventory(colonist), "Stick"), 3U);
+		store.removeItem("Stick", 3);
+		storageChanged(*world);
+		decideAtOnce(colonist);
+		world->update(kTick);
+		EXPECT_TRUE(optionsOf(colonist, "stock_pile", low.goal).empty());
+		ASSERT_TRUE(runUntil([&] { return store.getQuantity("Stick") == 3U; }));
 	}
 
 	// Nothing is pulled between storage containers of the same priority, or from one of higher priority.
@@ -6017,13 +6118,14 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(world::offset(kLanding, *pile->targetPosition).x, 108.0F) << "took the nearer pile on the longer trip";
 	}
 
-	// The runner's own query of a work chain reads storage containers above their minimum: a walking pull whose source
-	// falls to its minimum asks again and goes to the next source above its minimum.
+	// The runner's own query of a work chain reads storage containers above their minimum, and the destination's level as the
+	// decision does, one higher while it is short: a walking pull whose source falls to its minimum asks again and goes to the
+	// next source above its minimum, one of the destination's own level.
 	TEST_F(ChainRequeryPullTest, AWalkingPullAsksAgainForASourceAboveItsMinimum) {
 		const EntityID	  colonist = createTester();
 		const EntityID	  first = ruledContainer(colonist, {10.0F, 0.0F}, "Stick", 6, StoragePriority::Low);
-		const EntityID	  second = ruledContainer(colonist, {-14.0F, 0.0F}, "Stick", 6, StoragePriority::Low);
-		ruledRoot(colonist, {0.0F, 8.0F}, "Stick", 0, StoragePriority::High);
+		const EntityID	  second = ruledContainer(colonist, {-14.0F, 0.0F}, "Stick", 6, StoragePriority::Medium);
+		ruledRoot(colonist, {0.0F, 8.0F}, "Stick", 0, StoragePriority::Medium, 3);
 		world->update(kTick);
 		ASSERT_TRUE(running(colonist, "pull_picked_on_the_way"));
 		ASSERT_EQ(task(colonist).chain.stepTarget.entity(), first);
