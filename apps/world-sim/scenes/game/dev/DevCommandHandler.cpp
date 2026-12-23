@@ -2618,6 +2618,51 @@ namespace world_sim {
 			if (const auto* action = m_ctx.world->getComponent<ecs::Action>(entity)) {
 				out << ",\"action\":\"" << ecs::actionName(*action) << "\"";
 			}
+			// Where he last slept, ate, and worked, and which of them, or none, he idles about.
+			if (const auto* memory = m_ctx.world->getComponent<ecs::Memory>(entity)) {
+				const ecs::LastPlaces& last = memory->lastPlaces;
+				const auto			   pointOrNull = [&](const std::optional<world::WorldPoint>& place) {
+					if (place.has_value()) {
+						const glm::vec2 at(devMetersFromLanding(*place));
+						out << "[" << at.x << "," << at.y << "]";
+					} else {
+						out << "null";
+					}
+				};
+				out << ",\"lastPlaces\":{\"slept\":";
+				pointOrNull(last.slept);
+				out << ",\"ate\":";
+				pointOrNull(last.ate);
+				out << ",\"worked\":";
+				pointOrNull(last.worked);
+				out << "},\"idlesAbout\":";
+				if (last.idle.has_value()) {
+					const std::optional<assets::CandidateSource>& source = last.idle->drawnFrom;
+					out << "{\"at\":";
+					pointOrNull(last.idle->position);
+					out << ",\"drawn\":"
+						<< (source == assets::CandidateSource::PlaceSlept	 ? "\"slept\""
+							: source == assets::CandidateSource::PlaceAte	 ? "\"ate\""
+							: source == assets::CandidateSource::PlaceWorked ? "\"worked\""
+																			 : "null")
+						<< "}";
+				} else {
+					out << "null";
+				}
+			}
+			// The urgent needs he knows no source of, whatever he is doing.
+			const auto* trace = m_ctx.world->getComponent<ecs::DecisionTrace>(entity);
+			if (trace != nullptr) {
+				out << ",\"needsWithNoSource\":[";
+				const char* separator = "";
+				for (std::size_t slot = 0; slot < needs.all().size(); ++slot) {
+					if ((trace->needsWithNoSource & ecs::slotBit(slot)) != 0) {
+						out << separator << "\"" << jsonEscape(needs.nameOf(slot)) << "\"";
+						separator = ",";
+					}
+				}
+				out << "]";
+			}
 			// Where his task sends him and what it works on there (a stand point beside its target, or the target itself),
 			// and a running chain by its chain id and the step it is on, the outermost chain's.
 			if (const auto* task = m_ctx.world->getComponent<ecs::Task>(entity); task != nullptr && task->isActive()) {

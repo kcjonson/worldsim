@@ -26,6 +26,7 @@
 
 namespace ecs {
 
+	class ClaimIndex;
 	struct EvaluatedOption;
 	struct GoalTask;
 	struct Inventory;
@@ -144,6 +145,8 @@ namespace ecs {
 		/// loose or in storage counts for him, one somebody else holds doesn't. So NobodyAllowed is that he isn't allowed any
 		/// of what is open, and EveryoneBusy that he could do some.
 		[[nodiscard]] WorkStallReason of(assets::EntryHandle<assets::WorkRow> row, EntityID colonist);
+		/// The reason for one piece of the count, by its place in it, for all those allowed it.
+		[[nodiscard]] const WorkStallReason& ofPiece(std::size_t index);
 		/// The types of tool `colonist` hasn't got and couldn't get, each once, where that is all that keeps him from every piece
 		/// of open work he is allowed; empty where he could do one, or something else keeps him from one. Of the pieces, and
 		/// not the rows: a row's reason is the first of its pieces', and says nothing of the rest.
@@ -197,6 +200,24 @@ namespace ecs {
 		std::unordered_map<uint32_t, std::vector<Colonist*>> allowed;
 		Reads												 readCount;
 	};
+
+	/// An item a storage container is short of its minimum of, and what would keep it from coming.
+	struct RefillWait {
+		uint32_t item = 0;
+		/// How many beyond what is on its way; for its cut, beyond the known stock too.
+		uint32_t units = 0;
+		/// None while no member knows of any to be had.
+		std::optional<WorkStallReason> reason;
+	};
+	/// By goal; of a goal's items, those there are first.
+	using RefillWaits = std::unordered_map<uint64_t, std::vector<RefillWait>>;
+
+	/// What the storage containers short of a minimum wait on, by the goal that would bring it: the container's own for goods
+	/// lying loose, for goods in another container, and for goods nobody knows of; its cut for what is still short after
+	/// those. One with all of its minimums, or on their way, has none. One nobody can stand at has its own alone. Whether
+	/// somebody is offered an item already isn't asked. Each container is asked as if the stock were for it alone. A minimum
+	/// is what the player asked for; a rule without one takes what turns up, and waits on nothing.
+	[[nodiscard]] RefillWaits refillWaits(World& world, const assets::EntryLibrary& library, const ClaimIndex& claims);
 
 	/// The rows work or a need can fall under, by index. A row over others takes some itself only where they leave any over
 	/// (Crafting, a recipe of a skill with no row); with none left over (Gathering, every kind of cut having its row) its

@@ -170,6 +170,9 @@ struct SuspendedWork {
 	/// The row of the work table the work was done under (ChainProgress::row).
 	assets::EntryHandle<assets::WorkRow> row;
 	BasicClaimList<2>					 claims;
+	/// He is out searching for a need's source, which may take hours, so the record holds its goods for no one until another
+	/// chain starts. On the record, not read off the running chain, so it lasts from one leg of a search to the next.
+	bool letGo = false;
 };
 
 /// Goods a colonist still holds that a task or a suspended record carried for a root when its claims
@@ -279,6 +282,13 @@ struct Task {
 	// timer; a decision while the snap does not hold him resets it.
 	std::uint8_t snapWaitDecisions = 0;
 	static constexpr std::uint8_t kSnapWaitDecisions = 4;
+	// Tries in a row to look for a need's source that came to nothing: no point drawn would do, or no known way led to the
+	// one that did. From kSearchTries on, each gives the search up until searchAgainAt (AIDecisionSystem's elapsed time),
+	// and he does what ranks below it; a way found starts the count over. Both survive clear().
+	std::uint8_t searchMisses = 0;
+	static constexpr std::uint8_t kSearchTries = 4;
+	static constexpr float kSearchRestSeconds = 15.0F;
+	float searchAgainAt = 0.0F;
 	// The target itself when targetPosition is the stand point beside the placed obstacle it lies in (a
 	// pile at a source's centre), or beside the built wall it lies in (an opening, or the wall itself);
 	// nullopt when targetPosition is the target. Arrival is judged at targetPosition, the work done on this.
@@ -356,8 +366,8 @@ struct Task {
 	/// The cargo whose claims ended with nothing delivering it, one entry an item: what clear() found on the
 	/// task's claims, abandonSuspended() on the record's, and the chain runner on an ended chain's. Survives
 	/// clear(). The AI settles it at the start of its next update: a tool is set down, so it never passes for
-	/// the colonist's equipment, and anything else stays carried, food as provisions and the rest as cargo for
-	/// any root (task-claims.md, Cargo whose delivery ends).
+	/// the colonist's equipment, and food stays his as provisions. A material stays noted until a carry-in takes
+	/// it on or a decision finds nothing that takes it (task-claims.md, Cargo whose delivery ends).
 	std::vector<AbandonedCargo> abandoned;
 
 	/// Check if a task is currently assigned: a chain runs
@@ -372,6 +382,9 @@ struct Task {
 			const bool keyed = placeKeyOf(chain.stepTarget.identity) != nullptr;
 		return chain.active() && chain.needs != 0 && keyed ? &chain.stepTarget : nullptr;
 	}
+
+	/// He has suspended work whose record counts for its goods: not while he sleeps or searches, when another may bring them.
+	[[nodiscard]] bool suspendedHoldsGoods() const { return suspended.has_value() && !boundForSleep && !suspended->letGo; }
 
 	/// The record goes with nothing left to settle: another task took its cargo on, or the goods are gone.
 	void discardSuspended() { suspended.reset(); }

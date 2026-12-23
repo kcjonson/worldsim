@@ -148,8 +148,11 @@ namespace ecs {
 		assets::EntryHandle<assets::WorkRow> row;
 		/// For an idle row's chain, the row as the wired library holds it (its card text); none for every other entry.
 		const assets::IdleRow* idleRow = nullptr;
-		/// The needs the option serves, a bit per slot of the colonist's need list; none for work, idle, and orders.
+		/// The needs the option serves, or searches for a source of, a bit per slot of the colonist's need list; none for work,
+		/// idle, and orders.
 		NeedMask needs = 0;
+		/// It looks for a source of `needs` rather than meeting them.
+		[[nodiscard]] bool searches() const { return idleRow != nullptr && needs != 0; }
 		/// The option's targets, which `<go to>` and `<do on>` name.
 		ChainTarget target;
 		ChainTarget source;

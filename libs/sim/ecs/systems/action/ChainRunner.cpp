@@ -105,6 +105,24 @@ namespace ecs {
 			return values.bound == ActionBound::Work;
 		}
 
+		/// An action starts at `at`: a sleep, a meal, or a step of the work table's work is where he last did it. A need's row
+		/// in the table (recreation) is no work.
+		void noteLastPlaces(LastPlaces& last, const ChainProgress& chain, const ActionValues& values, world::WorldPoint at) {
+			if (values.asleep) {
+				last.note(assets::CandidateSource::PlaceSlept, at);
+			}
+			const bool eats = std::ranges::any_of(values.effects, [](const auto& effect) {
+				const auto* consumes = std::get_if<ConsumeRow>(&effect);
+				return consumes != nullptr && consumes->capability == assets::CapabilityType::Edible;
+			});
+			if (eats) {
+				last.note(assets::CandidateSource::PlaceAte, at);
+			}
+			if (chain.row.valid() && chain.entryKind != ChainEntryKind::Need) {
+				last.note(assets::CandidateSource::PlaceWorked, at);
+			}
+		}
+
 		/// How often a burst's walk is looked at, and how much nearer a minute's walking must bring him to the colonist he
 		/// walks after: a colonist standing still is closed on at his full pace (2 m a game minute), one walking off at it
 		/// not at all. A wait for someone to see a spell begin is as long.
@@ -267,6 +285,10 @@ namespace ecs {
 		// Bound for sleep from the choice on, the walk to a bed and the laying by of gear included, so the record holds
 		// nothing from the decision.
 		task->boundForSleep = sleepsAhead(*task);
+		// Of the idle rows' chains only a search is started with work suspended: any other abandons it (keepsSuspendedWork).
+		if (task->suspended) {
+			task->suspended->letGo = start.idleRow != nullptr;
+		}
 
 		// The claims of every step whose target the option already has are taken now, in its own steps and in the chains
 		// its unmet `have` steps run; a step whose target a query finds later takes its claims when it is found. The
@@ -907,8 +929,9 @@ namespace ecs {
 			if (task.state != TaskState::Arrived) {
 				return;
 			}
-			// What started a need's trip is asked again where it ends, before the action after it starts.
-			AIDecisionSystem*				ai = task.chain.entryKind == ChainEntryKind::Need ? decisionSystem() : nullptr;
+			// What started a need's trip is asked again where it ends, before the action after it starts. A search for its
+			// source meets no need where it ends.
+			AIDecisionSystem* ai = task.chain.entryKind == ChainEntryKind::Need && task.chain.idleRow == nullptr ? decisionSystem() : nullptr;
 			const AIDecisionSystem::Arrival arrival = ai != nullptr ? ai->reconsiderOnArrival(actor.entity) : AIDecisionSystem::Arrival::GoesOn;
 			if (arrival == AIDecisionSystem::Arrival::NotNeeded) {
 				endChain(actor, "no need it serves is below seek where its walk ended");
@@ -951,6 +974,7 @@ namespace ecs {
 						setDownForSleep(actor);
 					}
 					markEpisodeAct(actor.entity, task);
+					noteLastPlaces(actor.memory.lastPlaces, task.chain, *action.values, actor.position);
 					actionStarted(actor.entity, task, action, actor.memory);
 					break;
 			}
@@ -990,6 +1014,15 @@ namespace ecs {
 			const uint32_t heldAfterPut = ecs::availableQuantity(actor.inventory, *putting);
 			cargoGone(task, assets::AssetRegistry::Get().getDefNameId(*putting), heldBeforePut > heldAfterPut ? heldBeforePut - heldAfterPut : 0U);
 			task.abandonCargo();
+			// The rest he holds of a material is noted with it, less what is somebody's own: a cut gives by its yield, not by
+			// what was wanted.
+			const uint32_t item = assets::AssetRegistry::Get().getDefNameId(*putting);
+			if (!carriedAsOwn(assets::AssetRegistry::Get().getDefinitionById(item))) {
+				const auto	   noted = std::ranges::find(task.abandoned, item, &AbandonedCargo::itemDefNameId);
+				const uint32_t spokenFor = noted != task.abandoned.end() ? noted->quantity : 0U;
+				const uint32_t shared = sharedQuantity(*world, actor.inventory, *putting);
+				task.abandon(item, shared - std::min(shared, spokenFor));
+			}
 		}
 		// A tool may go on his belt, which counts toward nothing he carries.
 		const bool		   seatedTool = lifting != nullptr && action.takeSource().asEquipment && took;
@@ -1004,6 +1037,12 @@ namespace ecs {
 		if (!took && !takes) {
 			endChain(actor, "its action's effect did not take");
 			return;
+		}
+		// A material is noted as his work lifts it, since a marked cut has no claim on its goods and no put to note them at.
+		// What the chain's claims carry is taken off the note before anyone sets it down (setDownAbandonedCargo).
+		if (task.chain.entryKind == ChainEntryKind::Work && lifted.quantity > 0 &&
+			!carriedAsOwn(assets::AssetRegistry::Get().getDefinitionById(lifted.item))) {
+			task.abandon(lifted.item, lifted.quantity);
 		}
 		if (doStepDone(actor, *doStep, lifted, takes)) {
 			// The step runs again on the next item its `every` names, at the next update, as any action starts.

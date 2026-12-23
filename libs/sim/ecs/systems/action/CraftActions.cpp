@@ -1,4 +1,5 @@
 #include "../ActionSystem.h"
+#include "../CraftingGoalSystem.h"
 #include "../TimeSystem.h"
 
 #include "../../InventoryMass.h"
@@ -159,6 +160,9 @@ namespace ecs {
 				);
 				// Clean up completed jobs
 				workQueue->cleanupCompleted();
+			}
+			if (auto* craftingGoals = world->tryGetSystem<CraftingGoalSystem>()) {
+				craftingGoals->craftEnded(static_cast<EntityID>(craft.stationEntityId));
 			}
 		}
 		return true;

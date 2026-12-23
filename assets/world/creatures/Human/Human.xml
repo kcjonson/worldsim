@@ -92,7 +92,7 @@
       <behavior id="human/enjoying_nature"/>
       <behavior id="human/dressing"/>
       <behavior id="human/temperature"/>
-      <behavior id="common/wandering"/>
+      <behavior id="human/idling"/>
       <behavior id="human/hold_it_together"/>
       <behavior id="human/dawdle"/>
       <behavior id="human/wander_off"/>

@@ -21,6 +21,7 @@
 #include <deque>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace ecs {
@@ -104,6 +105,9 @@ namespace ecs {
 		/// The types of tool that are all one colonist lacks now for the open work he is allowed
 		/// (WorkStalls::onlyToolsMissingFor), from one count.
 		[[nodiscard]] std::vector<std::string> onlyToolsMissingFor(EntityID colonist);
+		/// What the storage containers short of a minimum wait on now, by goal (ecs::refillWaits). `claims` is as of now. It
+		/// reads what the colony has in stock once some container is short, or has a minimum for a category.
+		[[nodiscard]] RefillWaits refillWaits(const ClaimIndex& claims) const;
 
 	  private:
 		using HourOfWork = std::vector<float>; // colonist-hours by row

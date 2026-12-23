@@ -747,7 +747,7 @@ namespace ecs::test {
 		world->addComponent<Task>(eatingInside, eat);
 		const EntityID leaving = colonistAt({2.0F, 1.0F}, false);
 		Task walkOut;
-		ASSERT_TRUE(ecs::testing::holdChain(walkOut, ecs::testing::shippedEntries(), "common/wander"));
+		ASSERT_TRUE(ecs::testing::holdChain(walkOut, ecs::testing::shippedEntries(), "human/stroll"));
 		walkOut.chain.entryKind = ChainEntryKind::Idle;
 		walkOut.state = TaskState::Moving;
 		walkOut.targetPosition = fromLanding(2.0F, -3.0F);
@@ -769,7 +769,7 @@ namespace ecs::test {
 		const EntityID blueprint = wallSite(closingWallOfASquare());
 		const EntityID stuck = colonistAt({1.0F, 2.0F}, false);
 		Task walkOut;
-		ASSERT_TRUE(ecs::testing::holdChain(walkOut, ecs::testing::shippedEntries(), "common/wander"));
+		ASSERT_TRUE(ecs::testing::holdChain(walkOut, ecs::testing::shippedEntries(), "human/stroll"));
 		walkOut.chain.entryKind = ChainEntryKind::Idle;
 		walkOut.state = TaskState::Moving;
 		walkOut.navState = NavState::CantFindWayTo;

@@ -229,7 +229,8 @@ namespace queries {
 		/// where the place is.
 		[[nodiscard]] std::optional<float> placeConstant(uint16_t factIndex, const assets::EntryLibrary& library) {
 			if (factIndex == fact::kDistance || factIndex == fact::kDestinationDistance || factIndex == fact::kOnShore ||
-				factIndex == fact::kWasteNearby || factIndex == fact::kFoodNearby || factIndex == fact::kTripSeconds) {
+				factIndex == fact::kWasteNearby || factIndex == fact::kFoodNearby || factIndex == fact::kTripSeconds ||
+				factIndex == fact::kIdlePlaceDistance) {
 				return std::nullopt;
 			}
 			if (factIndex == fact::kIsPlace) {
@@ -324,6 +325,7 @@ namespace queries {
 
 		for (const assets::FromRow& from : entry.from) {
 			SourcePlan source{.source = from.source, .row = from.row, .fallback = from.fallback};
+			source.weight = from.weight;
 			source.asksForTool = from.asksForTool();
 			const bool goalItem = from.item.kind == assets::ItemArgument::Kind::Goal;
 			switch (from.source) {
@@ -376,7 +378,11 @@ namespace queries {
 					break;
 				case assets::CandidateSource::PlaceHere:
 				case assets::CandidateSource::PlaceAround:
+				case assets::CandidateSource::PlaceSlept:
+				case assets::CandidateSource::PlaceAte:
+				case assets::CandidateSource::PlaceWorked:
 					plan.hasPlaceRows = true;
+					source.within = from.within;
 					source.radius = from.radius;
 					source.minRadius = from.minRadius;
 					source.count = from.count;
@@ -942,6 +948,12 @@ namespace queries {
 			}
 			if (factIndex == fact::kDestinationDistance) {
 				return request.goal != nullptr ? glm::length(world::offset(request.goal->destinationPosition, candidate.position)) : 0.0F;
+			}
+			if (factIndex == fact::kIdlePlaceDistance) {
+				// The place he idles about moves with no stamp a wait keeps.
+				waitable = false;
+				const std::optional<ecs::IdlePlace>& idle = memory.lastPlaces.idle;
+				return idle.has_value() ? glm::length(world::offset(idle->position, candidate.position)) : 0.0F;
 			}
 			if (factIndex == fact::kTripSeconds) {
 				return request.supply.has_value() ? tripCostSeconds(tripTo(candidate)) : 0.0F;
@@ -2106,6 +2118,19 @@ namespace queries {
 				consider(directCandidate(ecs::PointPlace{}, source, fallbackPhase, request.position), nullptr);
 				return;
 			}
+			if (assets::isLastPlace(source.source)) {
+				// None of the three is stamped, so a query that passed one over does not wait on it.
+				waitable = false;
+				const std::optional<world::WorldPoint>& last = memory.lastPlaces.of(source.source);
+				if (!last.has_value() || glm::length(world::offset(request.position, *last)) > source.within) {
+					return;
+				}
+				// What has since been built where he stood is stepped round, as at any target.
+				if (const std::optional<world::WorldPoint> stand = routeEnd(*last)) {
+					consider(directCandidate(ecs::DrawIndex{source.row}, source, fallbackPhase, *stand), nullptr);
+				}
+				return;
+			}
 			// An angle, then a distance, for each point; a point whose disc does not fit is skipped. Counting draws
 			// nothing.
 			if (world.generator == nullptr || counting) {
@@ -2346,6 +2371,9 @@ namespace queries {
 						break;
 					case assets::CandidateSource::PlaceHere:
 					case assets::CandidateSource::PlaceAround:
+					case assets::CandidateSource::PlaceSlept:
+					case assets::CandidateSource::PlaceAte:
+					case assets::CandidateSource::PlaceWorked:
 						if (fallbackPhase || placesRankBelow == placesBelow) {
 							considerPlaces(source, fallbackPhase);
 						}
@@ -2432,14 +2460,15 @@ namespace queries {
 			for (std::size_t index = 1; index < pool; ++index) {
 				lowest = std::min(lowest, chosen[index].score);
 			}
-			float total = 0.0F;
+			const auto chance = [&](const QueryCandidate& candidate) { return (candidate.score - lowest + 1.0F) * sourceOf(candidate).weight; };
+			float	   total = 0.0F;
 			for (std::size_t index = 0; index < pool; ++index) {
-				total += chosen[index].score - lowest + 1.0F;
+				total += chance(chosen[index]);
 			}
 			const float draw = unitDraw(*world.generator) * total;
 			float		reached = 0.0F;
 			for (std::size_t index = 0; index < pool; ++index) {
-				reached += chosen[index].score - lowest + 1.0F;
+				reached += chance(chosen[index]);
 				if (draw < reached) {
 					return index;
 				}
