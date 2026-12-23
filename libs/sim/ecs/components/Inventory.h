@@ -19,11 +19,15 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "../EntityID.h"
+#include "../Goods.h"
 
 #include "assets/AssetDefinition.h"
 #include "assets/AssetRegistry.h"
@@ -34,7 +38,36 @@ namespace ecs {
 	struct ItemStack {
 		std::string defName;
 		uint32_t	quantity = 0;
+		EntityID	uniqueItem = kInvalidEntity; ///< the item itself, when its definition stacks to 1 (UniqueItem)
 	};
+
+	/// Up to `quantity` units out of `stack`; whoever holds the stack removes one left at zero.
+	inline Goods liftFrom(ItemStack& stack, uint32_t quantity) {
+		const uint32_t lifted = std::min(quantity, stack.quantity);
+		stack.quantity -= lifted;
+		if (lifted == 0 || stack.uniqueItem == kInvalidEntity) {
+			return Goods{stack.defName, lifted};
+		}
+		return Goods{stack.defName, lifted, {std::exchange(stack.uniqueItem, kInvalidEntity)}};
+	}
+
+	/// Up to `quantity` units out of a hand or a belt slot, which is emptied at zero.
+	inline Goods liftFrom(std::optional<ItemStack>& slot, uint32_t quantity) {
+		if (!slot.has_value()) {
+			return {};
+		}
+		Goods lifted = liftFrom(*slot, quantity);
+		if (slot->quantity == 0) {
+			slot.reset();
+		}
+		return lifted;
+	}
+
+	/// Up to `quantity` units of `goods` as a stack of their own.
+	[[nodiscard]] inline ItemStack stackFrom(Goods& goods, uint32_t quantity) {
+		const HandedOver handed = goods.handOver(quantity);
+		return ItemStack{goods.defName(), handed.quantity, handed.uniqueItem};
+	}
 
 	/// True if `defName` must be carried in both hands (so it lives in the hands, not the pack). A
 	/// two-hand item sits mirrored across both hands as one stack; the same def in both hands is two
@@ -50,11 +83,12 @@ namespace ecs {
 		return def != nullptr && def->handsRequired >= 2;
 	}
 
-	/// Inventory component - stores items as physical stacks, with hand slots and a belt.
+	/// Inventory component - stores items as physical stacks, with hand slots, a belt, and what is worn.
 	///
 	/// Colonists have:
 	/// - 2 hand slots (leftHand, rightHand) for actively held items
 	/// - Backpack (items list) for stored stacks
+	/// - Worn garments, which are not carried
 	///
 	/// Carrying rules:
 	/// - 1-hand items: can be held in hand OR stored in backpack
@@ -80,6 +114,14 @@ namespace ecs {
 		std::array<std::optional<ItemStack>, 2> belt;
 
 		// ============================================================================
+		// Worn
+		// ============================================================================
+
+		/// The garments on, innermost first and none clashing, one unique item a stack. Changed only by putOn and takeOff
+		/// (Wearing.h). Clothes on the body are not carried: no count, slot, mass, or hand below includes them.
+		std::vector<ItemStack> worn;
+
+		// ============================================================================
 		// Large Entity Carrying
 		// ============================================================================
 
@@ -100,8 +142,8 @@ namespace ecs {
 		/// Number of slots: how many distinct stacks the backpack can hold.
 		uint32_t maxCapacity = 10;
 
-		/// Max cargo weight this entity can carry, kilograms. Tools (equipment) don't count
-		/// against it; see ecs::carriedCargoMassKg. Caps how much a colonist hauls per trip.
+		/// Max cargo weight this entity can carry, kilograms. Tools (equipment) and worn clothes don't
+		/// count against it; see ecs::carriedCargoMassKg. Caps how much a colonist hauls per trip.
 		float carryCapacityKg = 35.0F;
 
 		/// Per-stack cap for `defName`: the item's stackSize, or unbounded (UINT32_MAX) when
@@ -187,12 +229,12 @@ namespace ecs {
 		}
 
 		/// Get all items for UI display, aggregated to ONE ItemStack per material (summed),
-		/// so the gear panel shows "Wood x46" rather than one row per slot.
+		/// so the gear panel shows "Wood x46" rather than one row per slot. Each unique item is one of its own.
 		[[nodiscard]] std::vector<ItemStack> getAllItems() const {
 			std::vector<ItemStack> result;
 			for (const auto& stack : items) {
 				auto existing = std::find_if(result.begin(), result.end(), [&](const ItemStack& s) { return s.defName == stack.defName; });
-				if (existing != result.end()) {
+				if (existing != result.end() && stack.uniqueItem == kInvalidEntity) {
 					existing->quantity += stack.quantity;
 				} else {
 					result.push_back(stack);
@@ -207,7 +249,7 @@ namespace ecs {
 		/// Check if backpack is empty.
 		[[nodiscard]] bool isEmpty() const { return items.empty(); }
 
-		/// Check if completely empty (no items in hands, belt, backpack, or carrying entity)
+		/// Check if nothing is carried (no items in hands, belt, backpack, or carrying entity)
 		[[nodiscard]] bool isCompletelyEmpty() const {
 			const bool beltEmpty = !belt[0].has_value() && !belt[1].has_value();
 			return items.empty() && !leftHand.has_value() && !rightHand.has_value() && beltEmpty &&
@@ -238,6 +280,12 @@ namespace ecs {
 			return (leftHand.has_value() && leftHand->defName == defName) || (rightHand.has_value() && rightHand->defName == defName);
 		}
 
+		/// Whether the hands hold one two-hand item between them, which shows in each as the same stack
+		[[nodiscard]] bool handsHoldOneItem() const {
+			return leftHand.has_value() && rightHand.has_value() && leftHand->defName == rightHand->defName &&
+				   leftHand->uniqueItem == rightHand->uniqueItem && itemIsTwoHand(assets::AssetRegistry::Get(), leftHand->defName);
+		}
+
 		/// Get item held in left hand (nullptr if empty)
 		[[nodiscard]] const ItemStack* getLeftHand() const { return leftHand.has_value() ? &leftHand.value() : nullptr; }
 
@@ -248,198 +296,107 @@ namespace ecs {
 		// Mutation Methods
 		// ============================================================================
 
-		/// Add items to inventory: top up existing non-full stacks of `defName` to its stackSize,
-		/// then open new slots (each a stack <= stackSize) while a free slot remains.
-		/// @return Amount actually added (may be < quantity when out of slots).
-		uint32_t addItem(const std::string& defName, uint32_t quantity) {
-			if (quantity == 0) {
-				return 0; // adding nothing is a no-op (never create a zero-quantity slot)
-			}
-			const uint32_t cap = itemStackSize(defName);
+		/// Put goods in the pack: top up existing non-full stacks of the item to its stackSize, then open new slots
+		/// (each a stack <= stackSize) while a free slot remains.
+		/// @return What didn't fit.
+		Goods addItem(Goods goods) {
+			const uint32_t cap = itemStackSize(goods.defName());
 			if (cap == 0) {
-				return 0; // an unstackable-at-zero item can never be held
+				return goods; // an unstackable-at-zero item can never be held
 			}
-			uint32_t remaining = quantity;
 
 			// Top up existing stacks of this material first.
 			for (auto& stack : items) {
-				if (remaining == 0) {
+				if (goods.empty()) {
 					break;
 				}
-				if (stack.defName == defName && stack.quantity < cap) {
-					const uint32_t room = cap - stack.quantity;
-					const uint32_t toAdd = std::min(remaining, room);
-					stack.quantity += toAdd;
-					remaining -= toAdd;
+				if (stack.defName == goods.defName() && stack.quantity < cap) {
+					stack.quantity += goods.handOver(cap - stack.quantity).quantity;
 				}
 			}
 
 			// Spill the rest into new slots.
-			while (remaining > 0 && hasSpace()) {
-				const uint32_t toAdd = std::min(remaining, cap);
-				items.push_back(ItemStack{defName, toAdd});
-				remaining -= toAdd;
+			while (!goods.empty() && hasSpace()) {
+				items.push_back(stackFrom(goods, cap));
 			}
-
-			return quantity - remaining;
+			return goods;
 		}
 
-		/// Remove items from inventory, draining across this material's stacks (last slot first)
+		/// Take items out of the pack, draining across this material's stacks (last slot first)
 		/// and erasing emptied slots.
-		/// @return Amount actually removed (may be less if not enough).
-		uint32_t removeItem(const std::string& defName, uint32_t quantity) {
-			if (quantity == 0) {
-				return 0;
-			}
-			uint32_t remaining = quantity;
-			// Drain from the back so erasing emptied slots doesn't disturb the iteration.
-			for (auto it = items.rbegin(); it != items.rend() && remaining > 0;) {
-				if (it->defName == defName) {
-					const uint32_t toRemove = std::min(remaining, it->quantity);
-					it->quantity -= toRemove;
-					remaining -= toRemove;
-					if (it->quantity == 0) {
-						// Convert reverse iterator to the forward iterator it refers to, then erase.
-						it = std::reverse_iterator(items.erase(std::next(it).base()));
-						continue;
-					}
+		/// @return What was taken (may be less if not enough).
+		Goods removeItem(const std::string& defName, uint32_t quantity) {
+			Goods taken;
+			// From the back, so erasing emptied slots doesn't disturb the iteration.
+			for (size_t slot = items.size(); slot-- > 0 && taken.quantity() < quantity;) {
+				if (items[slot].defName == defName) {
+					taken.join(takeFromSlot(slot, quantity - taken.quantity()));
 				}
-				++it;
 			}
-			return quantity - remaining;
+			return taken;
 		}
 
-		/// Clear all items from inventory (backpack only)
-		void clear() { items.clear(); }
+		/// Up to `quantity` units out of pack slot `slot`, erased once empty.
+		Goods takeFromSlot(size_t slot, uint32_t quantity) {
+			Goods taken = liftFrom(items[slot], quantity);
+			if (items[slot].quantity == 0) {
+				items.erase(items.begin() + static_cast<std::ptrdiff_t>(slot));
+			}
+			return taken;
+		}
 
 		// ============================================================================
 		// Hand Mutation Methods
 		// ============================================================================
 
-		/// Pick up an item into hands
-		/// @param defName Item definition name
-		/// @param handsRequired How many hands needed (1 or 2)
-		/// @return true if successfully picked up
-		bool pickUp(const std::string& defName, uint8_t handsRequired = 1) {
+		/// Take goods into free hands
+		/// @param handsRequired How many hands a unit needs (1 or 2)
+		/// @return What the hands didn't take: a one-hand item fills each free hand with one unit, a
+		///         two-hand one takes both hands for one unit
+		Goods pickUp(Goods goods, uint8_t handsRequired = 1) {
 			if (handsRequired == 2) {
 				// Two-handed: need both hands free
-				if (leftHand.has_value() || rightHand.has_value()) {
-					return false;
+				if (!goods.empty() && hasHandsFree(2)) {
+					// In both hands (one item, mirrored)
+					leftHand = stackFrom(goods, 1);
+					rightHand = leftHand;
 				}
-				// Put in both hands (same item reference)
-				leftHand = ItemStack{defName, 1};
-				rightHand = ItemStack{defName, 1};
-				return true;
+				return goods;
 			}
 
-			// One-handed: find a free hand
-			if (!rightHand.has_value()) {
-				rightHand = ItemStack{defName, 1};
-				return true;
+			for (auto* hand : {&rightHand, &leftHand}) {
+				if (!goods.empty() && !hand->has_value()) {
+					*hand = stackFrom(goods, 1);
+				}
 			}
-			if (!leftHand.has_value()) {
-				leftHand = ItemStack{defName, 1};
-				return true;
-			}
-			return false; // No free hands
+			return goods;
 		}
 
 		/// Put down item(s) from hands. A two-hand item clears both hands (one mirrored stack); a
 		/// one-hand item clears one hand, so a second unit in the other hand stays held.
 		/// @param defName If specified, only put down this item; otherwise put down what the right
 		///        hand holds (the left if the right is empty)
-		/// @return The item that was put down (nullopt if nothing)
-		std::optional<ItemStack> putDown(const std::string& defName = "") {
-			if (defName.empty()) {
-				// No name: the right hand first
-				if (rightHand.has_value()) {
-					auto item = rightHand.value();
-					if (leftHand.has_value() && leftHand->defName == item.defName && itemIsTwoHand(assets::AssetRegistry::Get(), item.defName)) {
-						leftHand.reset();
-					}
-					rightHand.reset();
-					return item;
+		/// @return What was put down (empty if nothing)
+		Goods putDown(const std::string& defName = "") {
+			for (auto* hand : {&rightHand, &leftHand}) {
+				if (!hand->has_value() || (!defName.empty() && (*hand)->defName != defName)) {
+					continue;
 				}
-				if (leftHand.has_value()) {
-					auto item = leftHand.value();
-					leftHand.reset();
-					return item;
-				}
-				return std::nullopt;
-			}
-
-			// Put down specific item
-			if (rightHand.has_value() && rightHand->defName == defName) {
-				auto item = rightHand.value();
-				if (leftHand.has_value() && leftHand->defName == defName && itemIsTwoHand(assets::AssetRegistry::Get(), defName)) {
+				if (hand == &rightHand && handsHoldOneItem()) {
 					leftHand.reset();
 				}
-				rightHand.reset();
-				return item;
+				return liftFrom(*hand, (*hand)->quantity);
 			}
-			if (leftHand.has_value() && leftHand->defName == defName) {
-				auto item = leftHand.value();
-				leftHand.reset();
-				return item;
-			}
-			return std::nullopt;
+			return {};
 		}
 
-		/// Stow item from hands to backpack
-		/// @param defName Item to stow (must be in hands)
-		/// @return true if successfully stowed
-		/// @note Two-handed items (held in both hands) cannot be stowed - they must be
-		///       placed on the ground. This is intentional as large items like furniture
-		///       shouldn't fit in a backpack.
-		bool stowToBackpack(const std::string& defName) {
-			// Check if we're holding this item
-			bool inRight = rightHand.has_value() && rightHand->defName == defName;
-			bool inLeft = leftHand.has_value() && leftHand->defName == defName;
-
-			if (!inRight && !inLeft) {
-				return false; // Not holding this item
-			}
-
-			// Two-handed items can't go in backpack
-			if (inRight && inLeft && itemIsTwoHand(assets::AssetRegistry::Get(), defName)) {
+		/// Stow one unit out of `hand`, one of this inventory's two, in the pack; false with the hand empty or no room. A
+		/// two-hand item never goes in the pack.
+		bool stowToBackpack(std::optional<ItemStack>& hand) {
+			if (!hand.has_value() || handsHoldOneItem() || !canAdd(hand->defName, 1)) {
 				return false;
 			}
-
-			// Check if backpack has room
-			if (!canAdd(defName, 1)) {
-				return false;
-			}
-
-			// Move to backpack
-			addItem(defName, 1);
-
-			// Remove from hand
-			if (inRight) {
-				rightHand.reset();
-			} else {
-				leftHand.reset();
-			}
-			return true;
-		}
-
-		/// Take item from backpack to hands
-		/// @param defName Item to take
-		/// @param handsRequired How many hands needed
-		/// @return true if successfully taken
-		bool takeFromBackpack(const std::string& defName, uint8_t handsRequired = 1) {
-			// Check if item is in backpack
-			if (!hasItem(defName)) {
-				return false;
-			}
-
-			// Try to pick up
-			if (!pickUp(defName, handsRequired)) {
-				return false;
-			}
-
-			// Remove from backpack
-			removeItem(defName, 1);
-			return true;
+			return addItem(liftFrom(hand, 1)).empty();
 		}
 
 		// ============================================================================
@@ -449,32 +406,17 @@ namespace ecs {
 		/// Check if the belt has a free quick-draw slot
 		[[nodiscard]] bool beltHasFreeSlot() const { return !belt[0].has_value() || !belt[1].has_value(); }
 
-		/// Stow a one-hand item into the first free belt slot
-		/// @param defName Item to stow (one slot holds exactly one, quantity 1)
-		/// @return true if seated, false if the belt is full
+		/// Stow a one-hand item into the free belt slots, one unit to a slot
+		/// @return What the belt had no slot for
 		/// @note The belt only accepts one-hand items; this does not check hand class, so the
-		///       CALLER must guarantee `defName` is one-hand.
-		bool stowToBelt(const std::string& defName) {
+		///       CALLER must guarantee the item is one-hand.
+		Goods stowToBelt(Goods goods) {
 			for (auto& slot : belt) {
-				if (!slot.has_value()) {
-					slot = ItemStack{defName, 1};
-					return true;
+				if (!goods.empty() && !slot.has_value()) {
+					slot = stackFrom(goods, 1);
 				}
 			}
-			return false; // No free belt slot
-		}
-
-		/// Take an item off the belt by defName (first matching slot)
-		/// @param defName Item to remove
-		/// @return true if a matching belt item was removed
-		bool takeFromBelt(const std::string& defName) {
-			for (auto& slot : belt) {
-				if (slot.has_value() && slot->defName == defName) {
-					slot.reset();
-					return true;
-				}
-			}
-			return false; // Not on the belt
+			return goods;
 		}
 
 		// ============================================================================

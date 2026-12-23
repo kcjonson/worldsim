@@ -156,6 +156,7 @@ namespace world_sim {
 			.onDemolishOpening = args.onDemolishOpening,
 			.onCancelRemoval = args.onCancelRemoval,
 			.markOrders = args.markOrders,
+			.onOwnerChosen = args.onOwnerChosen,
 		});
 
 		// The right: the minimap, the resources and the global task list, restacking as they grow.

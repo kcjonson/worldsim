@@ -8,7 +8,7 @@ Region anatomy:
 
 Step 02 of 03 in the new-game setup. The player reads through the survivors who walked away from the wreck — their backgrounds, skills, and traits — before committing to the expedition. The screen is read-only; the crew is fixed by the chosen scenario.
 
-Decided 2026-12-22, not designed here yet: the player chooses each settler's starting clothes in this pane, and they land in them ([Clothing](../../game-systems/colonists/clothing.md#starting-clothes)).
+Decided 2026-12-22, not designed here yet: the player chooses each settler's starting clothes in this pane, and they land in them ([Clothing](../../game-systems/colonists/clothing/garments.md#starting-clothes)).
 
 ## Purpose & flow
 

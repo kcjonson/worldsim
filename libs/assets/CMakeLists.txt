@@ -33,6 +33,7 @@ add_library(assets
     assets/SilhouettePrewarm.cpp
     assets/ViewConfig.cpp
     assets/figure/FigureBody.cpp
+    assets/figure/FigureCloth.cpp
     assets/figure/FigureCover.cpp
     assets/figure/FigureGarments.cpp
     assets/figure/FigureHead.cpp
@@ -41,9 +42,11 @@ add_library(assets
     assets/figure/FigureLook.cpp
     assets/figure/FigureMesh.cpp
     assets/figure/FigureOrder.cpp
-    assets/figure/FigurePackedMesh.cpp
     assets/figure/FigurePose.cpp
     assets/figure/FigureSlices.cpp
+    assets/figure/GarmentCut.cpp
+    assets/figure/GarmentSlots.cpp
+    assets/figure/HeadCloth.cpp
     assets/GroundTint.cpp
     assets/GroundTransition.cpp
     assets/TessellatedPaths.cpp

@@ -156,6 +156,9 @@ namespace ecs {
 		/// take from the ground.
 		uint64_t sourceStorageId = 0;
 
+		/// The one item to take, by its id: that item or nothing. kInvalidEntity takes shared units by name.
+		EntityID uniqueItem = kInvalidEntity;
+
 		/// The take leaves the storage container the minimum its own rules set for the item, as they stand when it lands:
 		/// one bound for another storage container (ecs::leavesMinimum).
 		bool leavesMinimum = false;

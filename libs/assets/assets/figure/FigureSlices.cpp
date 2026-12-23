@@ -143,26 +143,18 @@ namespace assets {
 		};
 
 		/// What is drawn at one place among the item's strips. A part is filled in fans that run its whole width, so
-		/// many of its triangles are cut, and the vertices the cut ones share along a cut are kept once. Its triangles
-		/// are in runs of no more vertices than a slice holds, each a slice of its own.
+		/// many of its triangles are cut, and the vertices the cut ones share along a cut are kept once.
 		struct Bucket {
-			struct Run {
-				TriangleWork								 work;
-				std::unordered_map<Weld, uint32_t, WeldHash> welded;
-			};
-			FigureSlice		  slice;
-			std::vector<Run>  runs;
-			std::vector<Ring> hulls;
+			FigureSlice									 slice;
+			TriangleWork								 work;
+			std::unordered_map<Weld, uint32_t, WeldHash> welded;
+			std::vector<Ring>							 hulls;
 
-			void fill(const std::vector<Corner>& fan, size_t mostVertices) {
-				if (runs.empty() || runs.back().work.positions.size() + fan.size() > mostVertices) {
-					runs.emplace_back();
-				}
-				Run&	   run = runs.back();
-				const auto vertex = [&run](const Corner& corner) {
-					const auto [place, added] = run.welded.try_emplace(Weld(corner.position, corner.color), static_cast<uint32_t>(run.work.positions.size()));
+			void fill(const std::vector<Corner>& fan) {
+				const auto vertex = [this](const Corner& corner) {
+					const auto [place, added] = welded.try_emplace(Weld(corner.position, corner.color), static_cast<uint32_t>(work.positions.size()));
 					if (added) {
-						run.work.add(corner.position, corner.color);
+						work.add(corner.position, corner.color);
 					}
 					return place->second;
 				};
@@ -170,7 +162,7 @@ namespace assets {
 				uint32_t	   previous = vertex(fan[1]);
 				for (size_t i = 2; i < fan.size(); ++i) {
 					const uint32_t current = vertex(fan[i]);
-					run.work.indices.insert(run.work.indices.end(), {base, previous, current});
+					work.indices.insert(work.indices.end(), {base, previous, current});
 					previous = current;
 				}
 			}
@@ -269,7 +261,7 @@ namespace assets {
 
 	SlicedFigure sliceFigure(
 		const TriangleWork& work, std::span<const std::vector<glm::vec2>> hulls, std::span<const SlicePiece> pieces, const FigureSeat& seat,
-		const ViewProjection& view, size_t mostSliceVertices
+		const ViewProjection& view
 	) {
 		const std::vector<float> cuts = cutsOf(seat);
 		const size_t			 stretches = cuts.size() + 1;
@@ -402,9 +394,7 @@ namespace assets {
 					continue;
 				}
 				const auto [first, last] = stretchesOf(shape);
-				cutInto(std::move(shape), first, last, kCutOverlap, [mostSliceVertices](Bucket& bucket, const std::vector<Corner>& fan) {
-					bucket.fill(fan, mostSliceVertices);
-				});
+				cutInto(std::move(shape), first, last, kCutOverlap, [](Bucket& bucket, const std::vector<Corner>& fan) { bucket.fill(fan); });
 			}
 			for (size_t hull = piece.firstHull; hull < piece.firstHull + piece.hullCount; ++hull) {
 				if (hulls[hull].size() < 3) {
@@ -426,7 +416,7 @@ namespace assets {
 
 		// A place that holds only an outline's rim, past the fill, gives it to the place drawn before it.
 		for (size_t place = places; place-- > 1;) {
-			if (buckets[place].runs.empty() && !buckets[place].hulls.empty()) {
+			if (buckets[place].work.indices.empty() && !buckets[place].hulls.empty()) {
 				std::ranges::move(buckets[place].hulls, std::back_inserter(buckets[place - 1].hulls));
 				buckets[place].hulls.clear();
 			}
@@ -439,16 +429,18 @@ namespace assets {
 				sliced.hulls.push_back(std::move(hull));
 				sliced.hullSlices.push_back(slice);
 			}
-			for (Bucket::Run& run : bucket.runs) {
-				bucket.slice.firstVertex = static_cast<uint32_t>(sliced.work.positions.size());
-				bucket.slice.vertexCount = static_cast<uint32_t>(run.work.positions.size());
-				bucket.slice.firstIndex = static_cast<uint32_t>(sliced.work.indices.size());
-				bucket.slice.indexCount = static_cast<uint32_t>(run.work.indices.size());
-				sliced.work.positions.insert(sliced.work.positions.end(), run.work.positions.begin(), run.work.positions.end());
-				sliced.work.colors.insert(sliced.work.colors.end(), run.work.colors.begin(), run.work.colors.end());
-				sliced.work.indices.insert(sliced.work.indices.end(), run.work.indices.begin(), run.work.indices.end());
-				sliced.slices.push_back(bucket.slice);
+			if (bucket.work.indices.empty()) {
+				continue;
 			}
+			const auto firstVertex = static_cast<uint32_t>(sliced.work.positions.size());
+			bucket.slice.firstIndex = static_cast<uint32_t>(sliced.work.indices.size());
+			bucket.slice.indexCount = static_cast<uint32_t>(bucket.work.indices.size());
+			sliced.work.positions.insert(sliced.work.positions.end(), bucket.work.positions.begin(), bucket.work.positions.end());
+			sliced.work.colors.insert(sliced.work.colors.end(), bucket.work.colors.begin(), bucket.work.colors.end());
+			for (const uint32_t index : bucket.work.indices) {
+				sliced.work.indices.push_back(firstVertex + index);
+			}
+			sliced.slices.push_back(bucket.slice);
 		}
 		// A figure with no triangle has no slice, and so no outline to share out.
 		if (sliced.slices.empty()) {

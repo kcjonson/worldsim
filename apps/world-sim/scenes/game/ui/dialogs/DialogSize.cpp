@@ -9,7 +9,7 @@ namespace world_sim {
 	namespace {
 
 		constexpr float kMaxWidthPercent = 92.0F;
-		constexpr float kMaxHeightPercent = 86.0F;
+		constexpr float kMaxHeightPercent = 88.0F;
 
 	} // namespace
 

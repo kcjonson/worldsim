@@ -8,6 +8,7 @@
 #include "../../FoodServices.h"
 #include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"
+#include "../../Ownership.h"
 #include "../../WorkServices.h"
 #include "../../World.h"
 #include "../../components/Action.h"
@@ -74,8 +75,8 @@ namespace ecs {
 	uint32_t ActionSystem::carriedForChain(const ChainActor& actor, uint32_t item) const {
 		const auto&	   registry = assets::AssetRegistry::Get();
 		const uint64_t root = actor.task.chain.goal.rootGoalId;
-		return root != 0 ? carriedToward(actor.task, actor.inventory, registry, root, item)
-						 : ecs::availableQuantity(actor.inventory, registry.getDefName(item));
+		return root != 0 ? carriedToward(*world, actor.task, actor.inventory, registry, root, item)
+						 : sharedQuantity(*world, actor.inventory, registry.getDefName(item));
 	}
 
 	ActionSystem::DoStart ActionSystem::startChainAction(const ChainActor& actor, const assets::DoStep& step, ChainLift& alreadyHeld) {
@@ -235,7 +236,13 @@ namespace ecs {
 		// The goods already carried beyond what the chain was handed, what he held when the work was offered, and what it
 		// has taken: the take is done as having lifted them, before anything about the source is asked. A chain whose goal
 		// wants no item (a site clear) carries nothing toward it, so whatever it holds is never its take.
-		if (progress.goal.rootGoalId != 0 && progress.goal.item != 0 && target.item != 0) {
+		if (target.uniqueItem != kInvalidEntity) {
+			const auto isInHand = [&target](const std::optional<ItemStack>& hand) { return hand.has_value() && hand->uniqueItem == target.uniqueItem; };
+			if (isInHand(actor.inventory.leftHand) || isInHand(actor.inventory.rightHand)) {
+				alreadyHeld = {.item = target.item, .quantity = 1, .uniqueItem = target.uniqueItem};
+				return DoStart::AlreadyHeld;
+			}
+		} else if (progress.goal.rootGoalId != 0 && progress.goal.item != 0 && target.item != 0) {
 			const uint32_t taken = progress.takenItem == target.item ? progress.takenQuantity : 0U;
 			const uint32_t carried = carriedForChain(actor, target.item);
 			const uint32_t before = std::max(progress.goal.cargo, progress.goal.heldAtOffer) + taken;
@@ -291,8 +298,11 @@ namespace ecs {
 			}
 			const bool work = progress.entryKind == ChainEntryKind::Work;
 			const bool keepsMinimum = leavesMinimum(rootTakenFor(task));
-			const auto sizedFor = [&](uint32_t item) {
-				const uint32_t held = world->getComponent<Inventory>(target.entity())->getQuantity(registry.getDefName(item));
+			const auto sizedFor = [&](uint32_t item) -> uint32_t {
+				if (target.uniqueItem != kInvalidEntity) {
+					return !keepsMinimum || isBeyondMinimum(*world, registry, target.entity(), target.uniqueItem) ? 1U : 0U;
+				}
+				const uint32_t held = sharedQuantity(*world, *world->getComponent<Inventory>(target.entity()), registry.getDefName(item), claimedItems());
 				if (sizedHere) {
 					return sizeHere(item, held);
 				}
@@ -333,6 +343,7 @@ namespace ecs {
 			withdraw.sourceDefName = item;
 			withdraw.destroySource = false;
 			withdraw.sourceStorageId = static_cast<uint64_t>(target.entity());
+			withdraw.uniqueItem = target.uniqueItem;
 			withdraw.leavesMinimum = keepsMinimum;
 			withdraw.asEquipment = tool;
 			started.rowTarget =withdraw;
@@ -397,7 +408,7 @@ namespace ecs {
 		} else {
 			// A pile of unknown count is bounded by him alone, and the collection lifts what it holds as it lands.
 			const uint32_t quantity =
-				sizedHere ? sizeHere(known->defNameId, takeableUnits(*world, m_loosePiles, registry, target, false).value_or(std::numeric_limits<uint32_t>::max()))
+				sizedHere ? sizeHere(known->defNameId, takeableUnits(*world, m_loosePiles, registry, target, false, claimedItems()).value_or(std::numeric_limits<uint32_t>::max()))
 						  : amountOf(known->defNameId);
 			if (sizedHere && quantity == 0) {
 				LOG_DEBUG(Engine, "[Chain] Its take would lift nothing from the pile");
@@ -407,7 +418,8 @@ namespace ecs {
 				makeRoomToEat(*world, actor.inventory, task, def->defName, quantity, actor.position, m_onDropResource);
 			}
 			collection.itemDefName = def->defName;
-			collection.quantity = quantity;
+			collection.quantity = target.uniqueItem != kInvalidEntity ? 1U : quantity;
+			collection.uniqueItem = target.uniqueItem;
 			collection.destroySource = true;
 			collection.asEquipment = tool;
 		}

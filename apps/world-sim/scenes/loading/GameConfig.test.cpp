@@ -92,7 +92,7 @@ namespace {
 			std::filesystem::copy(
 				test_support::repoRoot() / "assets" / "config", root / "config", std::filesystem::copy_options::recursive
 			);
-			for (const char* defName : {"Misc_BioPile", "CraftingArea", "Workbench"}) {
+			for (const char* defName : {"Misc_BioPile", "CraftingArea", "Workbench", "Loom"}) {
 				assets::AssetDefinition definition;
 				definition.defName = defName;
 				assets::AssetRegistry::Get().registerTestDefinition(std::move(definition));

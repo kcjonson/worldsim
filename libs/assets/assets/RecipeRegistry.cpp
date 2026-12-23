@@ -141,6 +141,19 @@ namespace assets {
 			}
 		}
 
+		/// A craft gives its output no material, and a garment takes its colour from one.
+		void warnOfGarments(const RecipeDef& recipe, const std::string& source) {
+			for (const RecipeOutput& output : recipe.outputs) {
+				const AssetDefinition* made = AssetRegistry::Get().getDefinitionById(output.defNameId);
+				if (made != nullptr && made->garment != nullptr) {
+					LOG_WARNING(
+						Engine, "%s: <RecipeDef defName=\"%s\"> makes the garment %s, and a crafted garment has no material, so it is drawn magenta",
+						source.c_str(), recipe.defName.c_str(), output.defName.c_str()
+					);
+				}
+			}
+		}
+
 	} // namespace
 
 	RecipeRegistry& RecipeRegistry::Get() {
@@ -163,6 +176,7 @@ namespace assets {
 				continue;
 			}
 			resolveNames(*recipe, source, m_problems);
+			warnOfGarments(*recipe, source);
 			const std::string defName = recipe->defName;
 			if (!m_recipes.emplace(defName, std::move(*recipe)).second) {
 				m_problems.push_back(source + ": <RecipeDef defName=\"" + defName + "\"> is declared in another file too");

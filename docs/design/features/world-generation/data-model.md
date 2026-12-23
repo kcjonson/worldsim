@@ -285,7 +285,7 @@ Players can terraform (flatten ground, build foundations, construct roads). The 
 **Infinite World Experience**:
 - Chunks load on-demand from spherical data
 - Walking east/west: Eventually wrap around planet (return to start)
-- Walking north/south: Reach poles and can't go farther
+- Walking north/south: Reach a pole, go round the Polar Rock, and carry on down the other side
 - World is finite (planet has limited surface area) but feels infinite due to scale
 
 **Technical Implementation**: See [Chunk Management System](/docs/technical/chunk-management-system.md) and [3D to 2D Sampling](/docs/technical/3d-to-2d-sampling.md) for complete technical design.
@@ -388,17 +388,17 @@ Position 600m from boundary (inside Tile B):
 
 ### Poles and Extreme Latitudes
 
-**Challenge**: Spherical projection to 2D distorts near poles
+**Handling** ([World coordinates](../../../technical/world-coordinates.md) has the design):
+- Distances are true and things are their usual size at every latitude
+- North is always up, and the camera stops a little short of each pole, with the Polar Rock near the top of the screen at any zoom (near the bottom at the south pole)
+- Within 50 km of a pole the player can't land, and no floor, wall, furniture, or field can be placed: "the ground is unbuildable". Colonists can walk there and drop things
+- Each exact pole is a thing of its own in data, North Pole or South Pole, and nothing else spawns on it. It currently looks like a plain grey rock, about 2 m across, and has a funny note in the inspector
+- The ground at a pole is whatever the planet has there. If that is water, the rock stands out of it. In open sea it stays under unexplored ground, because no colonist can walk there
 
-**Handling**:
-- Tiles near poles are smaller in spherical terms (latitude lines converge)
-- 2D game may adjust tile size to compensate
-- Polar regions playable but may feel different (intentional - they ARE different)
-
-**Example**: Landing at 89°N (near North Pole)
+**Example**: The ground at 89°N (near North Pole)
 - Tile data: Arctic tundra, -30°C, permanent ice
 - 2D game: Renders icy, barren landscape
-- If player walks in circle, returns to start quickly (near pole, circumference small)
+- A colonist who walks a lap round the pole is back quickly (the circle is small)
 
 ## World Wrapping
 
@@ -407,19 +407,19 @@ Position 600m from boundary (inside Tile B):
 - Spherical longitude wraps: 179.9°E → 180° → -179.9°W → ... → 0° → back to start
 - 2D game: Seamless transition (player doesn't notice teleport)
 
-**North-South Boundaries**:
-- Walking north → reach North Pole (90°N), can't go farther
-- Walking south → reach South Pole (90°S), can't go farther
-- Poles are boundaries, not wrappable
+**Over the Poles**:
+- Walking north → reach the North Pole (90°N), go round the Polar Rock, and carry on south down the other side
+- The South Pole is the same
+- The camera doesn't cross: it stops short, and the player pans round or jumps to a colonist on the far side
 
 **Implications**:
 - Planet feels infinite when traveling along latitude
-- Planet has clear "top" and "bottom" (poles)
+- Planet has a clear "top" and "bottom", and north is always up on screen
 - Realistic for spherical world
 
 ## Data Persistence
 
-**Save Game**: Stores player's position on sphere (lat/lon) and game state
+**Save Game** (not built): Stores where things are as places, three whole numbers from the planet's centre, with the planet's radius and the game state ([World coordinates](../../../technical/world-coordinates.md) sections 3 and 10.3). Latitude and longitude are worked out from a place, never stored
 
 **World Data**: Stored separately from save game
 - A world is kept when the player lands on it, not on every Generate, as one file in `worlds/` in the game's user data folder (`%LOCALAPPDATA%\kcjonson\world-sim\worlds` on Windows)
@@ -613,7 +613,8 @@ Player moves to new area:
 **Scenario**: Player lands at 85°N
 
 **Implications**:
-- Very small circumference (short distance to wrap around)
+- Only just legal on the smallest planet (0.1 Earth radii). 85°N there is 56 km from the pole, and landing is refused within 50 km. On an Earth-size planet it is 556 km away
+- Short way round the planet: 349 km on the smallest, 3,490 km on an Earth-size one
 - Extreme cold (Arctic climate)
 - Polar day/night (sun may not set in summer, not rise in winter - if modeled)
 

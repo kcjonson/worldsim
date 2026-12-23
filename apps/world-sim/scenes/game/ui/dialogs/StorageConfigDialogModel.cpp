@@ -2,7 +2,9 @@
 
 #include <assets/AssetRegistry.h>
 #include <ecs/GoalTaskRegistry.h>
+#include <ecs/Ownership.h>
 #include <ecs/StorageChanges.h>
+#include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/StorageConfiguration.h>
 #include <ecs/systems/ColonyHarvest.h>
@@ -22,6 +24,13 @@ namespace {
 		return {.defName = "*", .category = category};
 	}
 
+	// Whose every item of a kind is: "The only Axe is Ana's", "Every Axe is Ana's", or "Every Axe is somebody's".
+	std::string ownedText(const ecs::World& world, const std::string& label, const std::vector<ecs::EntityID>& owners) {
+		const auto* colonist = world.getComponent<ecs::Colonist>(owners.front());
+		const bool	oneOwner = colonist != nullptr && std::ranges::all_of(owners, [&](ecs::EntityID owner) { return owner == owners.front(); });
+		return (owners.size() == 1 ? "The only " : "Every ") + label + " is " + (oneOwner ? colonist->name : "somebody") + "'s";
+	}
+
 } // namespace
 
 std::string sourceLineText(const ItemSource& source) {
@@ -34,6 +43,8 @@ std::string sourceLineText(const ItemSource& source) {
 			return "Needs a tool [no " + source.missingTool + "]";
 		case SourceState::NoRoom:
 			return "No room for more";
+		case SourceState::Owned:
+			return source.owned;
 		case SourceState::Unknown:
 			break;
 	}
@@ -69,7 +80,7 @@ void StorageConfigDialogModel::setContainer(ecs::EntityID containerId,
 
 	// Reset change detection
 	prevRuleCount = 0;
-	prevTotalItems = 0;
+	prevCounts.clear();
 }
 
 void StorageConfigDialogModel::clear() {
@@ -130,17 +141,13 @@ StorageConfigDialogModel::UpdateType StorageConfigDialogModel::refresh(
 		return UpdateType::Rules;
 	}
 
-	// Check for inventory changes
-	const auto* inventory = world.getComponent<ecs::Inventory>(currentContainerId);
-	if (inventory != nullptr) {
-		uint32_t totalItems = 0;
-		for (const auto& stack : inventory->items) {
-			totalItems += stack.quantity;
+	// The counts change as things come and go, and as one inside is given to somebody or shared
+	if (!std::ranges::equal(items, prevCounts, {}, &AvailableItem::currentCount)) {
+		prevCounts.clear();
+		for (const AvailableItem& item : items) {
+			prevCounts.push_back(item.currentCount);
 		}
-		if (totalItems != prevTotalItems) {
-			prevTotalItems = totalItems;
-			return UpdateType::Inventory;
-		}
+		return UpdateType::Inventory;
 	}
 
 	return UpdateType::None;
@@ -323,7 +330,7 @@ void StorageConfigDialogModel::updateInventoryCounts(const ecs::World& world) {
 	const auto* inventory = world.getComponent<ecs::Inventory>(currentContainerId);
 	if (inventory != nullptr) {
 		for (auto& item : items) {
-			item.currentCount = inventory->getQuantity(item.defName);
+			item.currentCount = ecs::sharedQuantity(world, *inventory, item.defName);
 		}
 	}
 
@@ -380,7 +387,12 @@ void StorageConfigDialogModel::updateKnownSources(ecs::World& world) {
 			return {.state = SourceState::Known};
 		}
 		const std::string& tool = harvest->missingToolFor(item);
-		return {.state = tool.empty() ? SourceState::Unknown : SourceState::NeedsTool, .missingTool = tool};
+		if (!tool.empty()) {
+			return {.state = SourceState::NeedsTool, .missingTool = tool};
+		}
+		const std::vector<ecs::EntityID> owners = ecs::ownersOfEveryKnown(world, registry, item);
+		return owners.empty() ? ItemSource{.state = SourceState::Unknown}
+							  : ItemSource{.state = SourceState::Owned, .owned = ownedText(world, registry.labelOf(rule.defName), owners)};
 	};
 
 	for (const auto& rule : config->rules) {

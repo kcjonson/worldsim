@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Steel - what armour is made of.
+     Nothing makes it yet, so it has no category and no carryable: storage doesn't list it and nobody hauls it. -->
+<AssetDefinitions>
+  <AssetDef>
+    <defName>Steel</defName>
+    <label>Steel</label>
+    <assetType>simple</assetType>
+    <svgPath>plates.svg</svgPath>
+    <worldHeight>0.3</worldHeight>
+    <item>
+      <stackSize>10</stackSize>
+      <mass>5.0</mass>
+      <!-- What is made of it is this colour, which an outfit can ask for by its name. -->
+      <color name="Steel">#9AA4AC</color>
+    </item>
+    <placement>
+      <groups>
+        <group>metal</group>
+      </groups>
+    </placement>
+  </AssetDef>
+</AssetDefinitions>

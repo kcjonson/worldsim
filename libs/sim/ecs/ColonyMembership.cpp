@@ -1,5 +1,6 @@
 #include "ColonyMembership.h"
 
+#include "UniqueItems.h"
 #include "WorkPriorities.h"
 #include "World.h"
 #include "components/Colonist.h"
@@ -22,6 +23,7 @@ namespace ecs {
 			return;
 		}
 		world.removeComponent<ColonyMember>(human);
+		shareLeftBehind(world, human);
 		if (Task* task = world.getComponent<Task>(human)) {
 			requestDecision(*task);
 		}

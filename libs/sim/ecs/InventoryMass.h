@@ -13,10 +13,13 @@
 #include <algorithm>
 #include <cmath>
 #include <initializer_list>
+#include <optional>
 #include <string>
+#include <utility>
 
 #include "assets/AssetDefinition.h"
 #include "assets/AssetRegistry.h"
+#include "Goods.h"
 #include "components/Inventory.h"
 
 namespace ecs {
@@ -45,7 +48,7 @@ namespace ecs {
 	}
 
 	/// Mass of everything the inventory carries that counts as cargo, kilograms.
-	/// Excludes tools (equipment). Hand slots and backpack are both summed.
+	/// Excludes tools (equipment) and worn clothes. Hand slots and backpack are both summed.
 	[[nodiscard]] inline float carriedCargoMassKg(const Inventory& inv, const assets::AssetRegistry& registry) {
 		float total = 0.0F;
 
@@ -64,10 +67,7 @@ namespace ecs {
 		if (inv.leftHand.has_value()) {
 			addStack(inv.leftHand->defName, inv.leftHand->quantity);
 		}
-		// A two-handed item shows in both hands as the same stack; counting both double-
-		// counts it. Skip the right hand when it mirrors the left.
-		if (inv.rightHand.has_value() &&
-			!(inv.leftHand.has_value() && inv.leftHand->defName == inv.rightHand->defName && itemIsTwoHand(registry, inv.rightHand->defName))) {
+		if (inv.rightHand.has_value() && !inv.handsHoldOneItem()) {
 			addStack(inv.rightHand->defName, inv.rightHand->quantity);
 		}
 		for (const auto& stack : inv.items) {
@@ -84,26 +84,32 @@ namespace ecs {
 		return massUnitsThatFit(remaining, registry.getItemMassKg(defName), UINT32_MAX);
 	}
 
-	/// Visit the def name of each item the inventory holds, as a tool counts held: in a hand, on the belt, or stowed in
-	/// the backpack (a stack of at least one), until `visit` returns false. Whether it ran to the end.
+	/// Visit each stack the inventory holds, as a tool counts held: in a hand, on the belt, or stowed in the backpack (a
+	/// stack of at least one), until `visit` returns false. Whether it ran to the end.
 	template <typename Visit>
-	bool forEachHeldItem(const Inventory& inv, Visit&& visit) {
+	bool forEachHeldStack(const Inventory& inv, Visit&& visit) {
 		for (const auto* hand : {&inv.leftHand, &inv.rightHand}) {
-			if (hand->has_value() && !visit((*hand)->defName)) {
+			if (hand->has_value() && !visit(**hand)) {
 				return false;
 			}
 		}
 		for (const auto& slot : inv.belt) {
-			if (slot.has_value() && !visit(slot->defName)) {
+			if (slot.has_value() && !visit(*slot)) {
 				return false;
 			}
 		}
 		for (const auto& stack : inv.items) {
-			if (stack.quantity > 0 && !visit(stack.defName)) {
+			if (stack.quantity > 0 && !visit(stack)) {
 				return false;
 			}
 		}
 		return true;
+	}
+
+	/// forEachHeldStack by the item def name.
+	template <typename Visit>
+	bool forEachHeldItem(const Inventory& inv, Visit&& visit) {
+		return forEachHeldStack(inv, [&visit](const ItemStack& stack) { return visit(stack.defName); });
 	}
 
 	/// Does the inventory hold an item that provides `toolType` (e.g. "Axe")? Empty toolType always passes (the work
@@ -147,67 +153,51 @@ namespace ecs {
 	// look at the hands, not just `items`. A two-hand armful occupies BOTH hands as the same
 	// logical stack (equal quantity, same defName); these helpers preserve that mirror.
 
-	/// Quantity of `defName` held in the hands. A two-hand item mirrors across both hands; it is
-	/// counted once (right skipped when it mirrors the left), matching carriedCargoMassKg.
-	[[nodiscard]] inline uint32_t handHeldQuantity(const Inventory& inv, const std::string& defName) {
-		uint32_t qty = 0;
-		if (inv.leftHand.has_value() && inv.leftHand->defName == defName) {
-			qty += inv.leftHand->quantity;
+	/// Units in the hands of the stacks `accept` takes; an armful, in both hands as one stack, counts once.
+	template <typename Accept>
+	[[nodiscard]] uint32_t unitsInHands(const Inventory& inv, Accept&& accept) {
+		uint32_t units = inv.leftHand.has_value() && accept(*inv.leftHand) ? inv.leftHand->quantity : 0U;
+		if (inv.rightHand.has_value() && !inv.handsHoldOneItem() && accept(*inv.rightHand)) {
+			units += inv.rightHand->quantity;
 		}
-		if (inv.rightHand.has_value() && inv.rightHand->defName == defName &&
-			!(inv.leftHand.has_value() && inv.leftHand->defName == defName && itemIsTwoHand(assets::AssetRegistry::Get(), defName))) {
-			qty += inv.rightHand->quantity;
-		}
-		return qty;
+		return units;
 	}
 
-	/// Total `defName` a colonist can draw on: backpack plus hands. Callers that read materials
-	/// (craft input, haul, deposit) must use this so hand-carried two-hand goods are seen.
+	/// Up to `quantity` units out of the hands, of the stacks `accept` takes: an armful out of both hands together, one-hand
+	/// units out of the right hand and then the left.
+	template <typename Accept>
+	Goods takeFromHands(Inventory& inv, uint32_t quantity, Accept&& accept) {
+		if (inv.handsHoldOneItem()) {
+			if (!accept(*inv.leftHand)) {
+				return {};
+			}
+			Goods taken = liftFrom(inv.leftHand, quantity);
+			inv.rightHand = inv.leftHand;
+			return taken;
+		}
+		Goods taken;
+		for (std::optional<ItemStack>* hand : {&inv.rightHand, &inv.leftHand}) {
+			if (hand->has_value() && accept(**hand)) {
+				taken.join(liftFrom(*hand, quantity - taken.quantity()));
+			}
+		}
+		return taken;
+	}
+
+	/// Quantity of `defName` held in the hands.
+	[[nodiscard]] inline uint32_t handHeldQuantity(const Inventory& inv, const std::string& defName) {
+		return unitsInHands(inv, [&defName](const ItemStack& stack) { return stack.defName == defName; });
+	}
+
+	/// All of `defName` in the backpack and the hands, whoever's it is: what a lift or a put moved is read with this.
+	/// What work may draw on is sharedQuantity (Ownership.h).
 	[[nodiscard]] inline uint32_t availableQuantity(const Inventory& inv, const std::string& defName) {
 		return inv.getQuantity(defName) + handHeldQuantity(inv, defName);
 	}
 
-	/// Remove up to `quantity` of `defName` from the hands. A two-hand item mirrors across both hands
-	/// (both decrement together and clear together); one-hand units drain from each hand in turn, so a
-	/// unit in each hand is two units. Returns the amount removed.
-	inline uint32_t removeFromHands(Inventory& inv, const std::string& defName, uint32_t quantity) {
-		const bool inLeft = inv.leftHand.has_value() && inv.leftHand->defName == defName;
-		const bool inRight = inv.rightHand.has_value() && inv.rightHand->defName == defName;
-		if (!inLeft && !inRight) {
-			return 0;
-		}
-		if (inLeft && inRight && itemIsTwoHand(assets::AssetRegistry::Get(), defName)) {
-			const uint32_t toRemove = std::min(quantity, inv.leftHand->quantity);
-			inv.leftHand->quantity -= toRemove;
-			inv.rightHand->quantity = inv.leftHand->quantity; // stay mirrored
-			if (inv.leftHand->quantity == 0) {
-				inv.leftHand.reset();
-				inv.rightHand.reset();
-			}
-			return toRemove;
-		}
-		uint32_t removed = 0;
-		for (auto* hand : {&inv.rightHand, &inv.leftHand}) {
-			if (removed >= quantity || !hand->has_value() || (*hand)->defName != defName) {
-				continue;
-			}
-			const uint32_t toRemove = std::min(quantity - removed, (*hand)->quantity);
-			(*hand)->quantity -= toRemove;
-			removed += toRemove;
-			if ((*hand)->quantity == 0) {
-				hand->reset();
-			}
-		}
-		return removed;
-	}
-
-	/// Remove up to `quantity` of `defName` from what availableQuantity counts: the pack first, then the
-	/// hands, so a unit held ready is the last to go. A two-hand armful comes off both hands as one stack
-	/// (removeFromHands); Inventory::addItem does not refuse a two-hand good, so one a caller put in the pack
-	/// is counted and removed like any other. Returns the amount removed.
-	inline uint32_t removeAvailable(Inventory& inv, const std::string& defName, uint32_t quantity) {
-		const uint32_t fromPack = inv.removeItem(defName, quantity);
-		return fromPack < quantity ? fromPack + removeFromHands(inv, defName, quantity - fromPack) : fromPack;
+	/// Up to `quantity` of `defName` out of the hands, whoever's it is.
+	inline Goods removeFromHands(Inventory& inv, const std::string& defName, uint32_t quantity) {
+		return takeFromHands(inv, quantity, [&defName](const ItemStack& stack) { return stack.defName == defName; });
 	}
 
 	/// Units of `defName` an armful of it in the hands has room for, by weight and stack cap; whether
@@ -227,25 +217,26 @@ namespace ecs {
 
 	/// Add a weight-limited armful of a two-hand material to the hands: grow an armful of the
 	/// same material already held, or seat a new one (which needs both hands free). Clamps to
-	/// armfulRoom and keeps the two-hand mirror in sync. Returns the amount lifted.
-	inline uint32_t addArmful(Inventory& inv, const assets::AssetRegistry& registry, const std::string& defName, uint32_t quantity) {
-		const uint32_t lifted = std::min(quantity, armfulRoom(inv, registry, defName, carriedCargoMassKg(inv, registry)));
-		if (lifted == 0) {
-			return 0;
+	/// armfulRoom and keeps the two-hand mirror in sync. Returns what wasn't lifted.
+	inline Goods addArmful(Inventory& inv, const assets::AssetRegistry& registry, Goods goods) {
+		const uint32_t room = armfulRoom(inv, registry, goods.defName(), carriedCargoMassKg(inv, registry));
+		if (goods.empty() || room == 0) {
+			return goods;
 		}
-		if (inv.leftHand.has_value() && inv.leftHand->defName == defName) {
+		if (inv.leftHand.has_value() && inv.leftHand->defName == goods.defName()) {
+			const uint32_t lifted = goods.handOver(room).quantity;
 			inv.leftHand->quantity += lifted;
-			if (inv.rightHand.has_value() && inv.rightHand->defName == defName) {
+			if (inv.rightHand.has_value() && inv.rightHand->defName == goods.defName()) {
 				inv.rightHand->quantity += lifted;
 			}
-			return lifted;
+			return goods;
 		}
 		if (!inv.hasHandsFree(2)) {
-			return 0;
+			return goods;
 		}
-		inv.leftHand = ItemStack{defName, lifted};
-		inv.rightHand = ItemStack{defName, lifted};
-		return lifted;
+		inv.leftHand = stackFrom(goods, room);
+		inv.rightHand = inv.leftHand;
+		return goods;
 	}
 
 	/// How many units of `defName` a pickup could lift right now: a two-hand good as an armful (growing
@@ -297,7 +288,7 @@ namespace ecs {
 	/// A two-hand item already in the hands (an existing armful mirrored across both hands) is left
 	/// alone -- it can't be stowed anywhere, and a fresh two-hand pickup grows it rather than needing
 	/// free hands. A stowed tool (an axe) stays valid for the harvest tool-check once belted/packed, so
-	/// the colonist keeps working after stowing. `onDrop(defName, count)` performs the loose-ground drop
+	/// the colonist keeps working after stowing. `onDrop(goods)` performs the loose-ground drop
 	/// for whatever neither the belt nor the pack can take.
 	template <typename DropFn>
 	inline void stowHeldOneHandItemsToFreeHands(Inventory& inv, const assets::AssetRegistry& registry, DropFn&& onDrop) {
@@ -305,29 +296,26 @@ namespace ecs {
 			if (!hand.has_value()) {
 				return;
 			}
-			const std::string defName  = hand->defName;
-			const uint32_t	  quantity = hand->quantity;
 			// A two-hand item occupies both hands as one mirrored stack; it can't go to belt/pack and
 			// must not be dropped here (it's not in the way of itself). Leave it for addArmful to grow.
-			if (ecs::itemIsTwoHand(registry, defName)) {
+			if (ecs::itemIsTwoHand(registry, hand->defName)) {
 				return;
 			}
+			// Read while the hand still holds them, so they count against the cap they have to fit under.
+			const uint32_t fits = ecs::cargoUnitsThatFit(inv, registry, hand->defName);
+			const auto*	   def = registry.getDefinition(hand->defName);
+			const bool	   tool = def != nullptr && def->category == assets::ItemCategory::Tool;
+			Goods		   held = liftFrom(hand, hand->quantity);
 			// 1. Belt: one one-hand item per slot, quantity 1 (the common held-tool case).
-			if (quantity == 1 && inv.stowToBelt(defName)) {
-				hand.reset();
-				return;
+			if (held.quantity() == 1) {
+				held = inv.stowToBelt(std::move(held));
 			}
 			// 2. Pack: only as many units as fit under the cargo cap, which a tool, being equipment, is no part of.
-			const auto*	   def = registry.getDefinition(defName);
-			const bool	   tool = def != nullptr && def->category == assets::ItemCategory::Tool;
-			const uint32_t toPack = tool ? quantity : std::min(quantity, ecs::cargoUnitsThatFit(inv, registry, defName));
-			const uint32_t packed = toPack > 0 ? inv.addItem(defName, toPack) : 0U;
+			held.join(inv.addItem(held.split(tool ? held.quantity() : fits)));
 			// 3. Ground: whatever the belt and pack couldn't take drops at the colonist's feet.
-			const uint32_t dropped = quantity - packed;
-			if (dropped > 0) {
-				onDrop(defName, dropped);
+			if (!held.empty()) {
+				onDrop(std::move(held));
 			}
-			hand.reset();
 		};
 		stowOne(inv.leftHand);
 		stowOne(inv.rightHand);
@@ -340,18 +328,12 @@ namespace ecs {
 		return !itemIsTwoHand(registry, defName) && (inv.freeHandCount() > 0 || inv.beltHasFreeSlot() || inv.addableCount(defName) > 0);
 	}
 
-	/// Seat `quantity` units of a one-hand item where a colonist keeps what he is given, whatever they weigh: an empty hand,
-	/// then a free belt slot, then the pack. Returns the units seated.
-	inline uint32_t seatOneHandItem(Inventory& inv, const std::string& defName, uint32_t quantity) {
-		uint32_t seated = 0;
-		while (seated < quantity && inv.freeHandCount() > 0) {
-			(inv.rightHand.has_value() ? inv.leftHand : inv.rightHand) = ItemStack{defName, 1};
-			++seated;
-		}
-		while (seated < quantity && inv.stowToBelt(defName)) {
-			++seated;
-		}
-		return seated < quantity ? seated + inv.addItem(defName, quantity - seated) : seated;
+	/// Seat `goods`, a one-hand item, where a colonist keeps what he is given, whatever they weigh: an empty hand, then a free
+	/// belt slot, then the pack. Returns what didn't fit.
+	inline Goods seatOneHandItem(Inventory& inv, Goods goods) {
+		goods = inv.pickUp(std::move(goods));
+		goods = inv.stowToBelt(std::move(goods));
+		return inv.addItem(std::move(goods));
 	}
 
 	/// Canonical "give an item to a colonist" cascade, weight-respecting at every step.
@@ -364,31 +346,25 @@ namespace ecs {
 	/// A TWO-hand item can only ride in the hands (addArmful) or drop; it never enters belt/backpack.
 	/// Weight binds throughout: cargoUnitsThatFit gates how many units may be carried before the
 	/// carry-weight cap, so an over-weight colonist's output drops rather than exceeding the cap.
-	/// `onDrop(defName, count)` performs the loose-ground drop (the harvest overflow mechanism).
+	/// `onDrop(goods)` performs the loose-ground drop (the harvest overflow mechanism).
 	/// Returns the number of units that ended up carried (hands + belt + backpack); the rest dropped.
 	template <typename DropFn>
-	inline uint32_t giveItemToColonist(
-		Inventory& inv, const assets::AssetRegistry& registry, const std::string& defName, uint32_t quantity, DropFn&& onDrop
-	) {
-		if (quantity == 0) {
+	inline uint32_t giveItemToColonist(Inventory& inv, const assets::AssetRegistry& registry, Goods goods, DropFn&& onDrop) {
+		const uint32_t given = goods.quantity();
+		if (given == 0) {
 			return 0;
 		}
 
-		// Two-hand bulk goods live in the hands only; whatever weight/hands can't take drops.
-		if (ecs::itemIsTwoHand(registry, defName)) {
-			const uint32_t carried	 = ecs::addArmful(inv, registry, defName, quantity);
-			const uint32_t remainder = quantity - carried;
-			if (remainder > 0) {
-				onDrop(defName, remainder);
-			}
-			return carried;
+		if (ecs::itemIsTwoHand(registry, goods.defName())) {
+			// Two-hand bulk goods live in the hands only; whatever weight/hands can't take drops.
+			goods = ecs::addArmful(inv, registry, std::move(goods));
+		} else {
+			goods.join(ecs::seatOneHandItem(inv, goods.split(ecs::cargoUnitsThatFit(inv, registry, goods.defName()))));
 		}
 
-		const uint32_t carried = ecs::seatOneHandItem(inv, defName, std::min(quantity, ecs::cargoUnitsThatFit(inv, registry, defName)));
-
-		const uint32_t dropped = quantity - carried;
-		if (dropped > 0) {
-			onDrop(defName, dropped);
+		const uint32_t carried = given - goods.quantity();
+		if (!goods.empty()) {
+			onDrop(std::move(goods));
 		}
 		return carried;
 	}

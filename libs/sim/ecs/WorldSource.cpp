@@ -14,6 +14,7 @@
 #include <assets/placement/PlacementExecutor.h>
 
 #include <algorithm>
+#include <utility>
 
 namespace ecs {
 
@@ -21,11 +22,33 @@ namespace ecs {
 		return placement.regrowthReadyAt(at, defNameId, now);
 	}
 
-	void makeLoosePile(World& world, EntityID entity, uint32_t defNameId, world::WorldPoint position, uint32_t quantity) {
-		world.addComponent<ResourceStack>(entity, ResourceStack{quantity});
+	void makeLoosePile(World& world, EntityID entity, world::WorldPoint position, Goods goods) {
+		const uint32_t defNameId = assets::AssetRegistry::Get().getDefNameId(goods.defName());
+		layOnPile(world.addComponent<ResourceStack>(entity, ResourceStack{}), std::move(goods));
 		if (auto* actions = world.tryGetSystem<ActionSystem>()) {
 			actions->loosePiles().add(entity, defNameId, position);
 		}
+	}
+
+	Goods liftFromPile(ResourceStack& pile, const std::string& defName, uint32_t quantity) {
+		const uint32_t lifted = std::min(quantity, pile.quantity);
+		pile.quantity -= lifted;
+		if (lifted == 0 || pile.uniqueItem == kInvalidEntity) {
+			return Goods{defName, lifted};
+		}
+		return Goods{defName, lifted, {std::exchange(pile.uniqueItem, kInvalidEntity)}};
+	}
+
+	void layOnPile(ResourceStack& pile, Goods goods) {
+		if (goods.empty()) {
+			return;
+		}
+		if (!goods.uniqueItems().empty() && pile.quantity > 0) {
+			return; // it needs a pile of its own; the goods log what is lost
+		}
+		const HandedOver laid = goods.handOver(goods.quantity());
+		pile.quantity += laid.quantity;
+		pile.uniqueItem = laid.uniqueItem;
 	}
 
 	void rememberLandedPile(World& world, uint32_t defNameId, world::WorldPoint position, world::WorldPoint droppedFrom) {
