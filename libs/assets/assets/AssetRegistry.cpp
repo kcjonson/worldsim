@@ -842,18 +842,6 @@ namespace assets {
 		LOG_DEBUG(Engine, "Set shared scripts path: %s", path.string().c_str());
 	}
 
-	namespace {
-
-		PartsLoadConfig partsLoadConfig(const ViewConfig& view) {
-			return {
-				.aspectToleranceRelative = view.aspectToleranceRelative,
-				.curveToleranceMeters = view.curveToleranceMeters,
-				.overflowMeters = view.overflowMeters,
-			};
-		}
-
-	} // namespace
-
 	bool AssetRegistry::mayOpen(const std::string& defName, const char* field, const NamedFiles::Args& named) {
 		const std::string problem = namedFiles.resolve(named).problem;
 		if (problem.empty()) {
@@ -886,7 +874,7 @@ namespace assets {
 				return;
 			}
 		}
-		ResolvedParts resolved = resolveParts(authored, folder, def.defName, partsLoadConfig(view.config()), m_validationReport);
+		ResolvedParts resolved = resolveParts(authored, folder, def.defName, {.view = view.config()}, m_validationReport);
 		partsSources.insert_or_assign(def.defName, PartsSource{.authored = std::move(authored), .folder = folder});
 		def.parts = std::make_shared<const PartsAsset>(std::move(resolved.asset));
 		def.partsColliders = std::move(resolved.colliders);
@@ -2183,7 +2171,7 @@ namespace assets {
 				authored.clearance.reset();
 				authored.usePose.reset();
 				ValidationReport report;
-				ResolvedParts	 resolved = resolveParts(authored, source->second.folder, name, partsLoadConfig(GameViewConfig::Get().config()), report);
+				ResolvedParts	 resolved = resolveParts(authored, source->second.folder, name, {.view = GameViewConfig::Get().config()}, report);
 				if (report.hasErrors()) {
 					const auto first = std::ranges::find(report.issues, Severity::Error, &ValidationIssue::severity);
 					LOG_ERROR(Engine, "%s does not resolve: %s", name.c_str(), first->message.c_str());

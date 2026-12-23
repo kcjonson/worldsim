@@ -1944,7 +1944,7 @@ TEST_F(ItemViewTest, Rule12RefusesAViewOverTheVertexLimitAtAStop) {
 	std::string squares;
 	for (int column = 0; column < 10; ++column) {
 		for (int row = 0; row < 1300; ++row) {
-			squares += row % 325 == 0 ? "\"/><path fill=\"#808080\" d=\"" : "";
+			squares += row % 65 == 0 ? "\"/><path fill=\"#808080\" d=\"" : "";
 			squares += "M" + std::to_string(column * 5) + " " + std::to_string(row * 3 / 4) + "." + std::to_string(row * 3 % 4 * 25) + "h0.4v0.4h-0.4z";
 		}
 	}

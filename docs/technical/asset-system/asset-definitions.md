@@ -288,7 +288,7 @@ Every kind of drawing is held to these:
 | Drawn elements times gradients and stops, the file | 1,000,000 | none |
 | Points once flattened, a shape | 8,192 | 427, the whole drawing |
 | Vertices, the file: its flattened points, 7 for each point of a stroke, and one for each crossing of a filled outline with itself | 65,535, what one mesh holds; 1,000,000 for a ground tile, which the bake spreads over as many meshes as it needs | 556 |
-| Steps to fill, the file: for each filled shape, its points times its points and crossings together | 134,217,728, two shapes of the most points; a ninth of it for a ground tile, whose bake may draw a shape 9 times where it wraps | |
+| Steps to fill, the file: for each filled shape, its points times its points and crossings together | 134,217,728, two shapes of the most points; a ninth of it for a ground tile, whose bake may draw a shape 9 times where it wraps; for a parts drawing, that over the times rule 12's views fill it | 0.1% of its share |
 
 Gradients, stops, and drawn elements are counted in the text NanoSVG is given: for a simple def the file's own, comments included, since NanoSVG reads some of what they hold; for the others the drawing written out again, in UTF-8 and without comments. A crossing, for the steps, is also an end of one edge that lies on another. How far a drawing may reach depends on the kind:
 

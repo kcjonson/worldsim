@@ -31,6 +31,8 @@ namespace pugi {
 
 namespace assets {
 
+	struct ViewConfig;
+
 	// ─── As written: the XML, which the parts script may add to ───────────────────────────────────────────
 
 	struct AuthoredFootprint {
@@ -248,10 +250,7 @@ namespace assets {
 
 	/// The tunables loading reads (rotatable-placed-items.md, section 18).
 	struct PartsLoadConfig {
-		/// `drawings aspectTolerance`, `curveToleranceMeters`, and `overflowMeters` in the view config (ViewConfig.h).
-		float aspectToleranceRelative = 0.0F;
-		float curveToleranceMeters = 0.0F;
-		float overflowMeters = 0.0F;
+		const ViewConfig& view;
 		/// The default use area's distance: `pathingClearanceMeters` in assets/config/construction/constraints.xml,
 		/// which ConstructionRegistry reads after the definitions load, so its value is held here.
 		float defaultUseDistanceMeters = 0.7F;

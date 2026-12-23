@@ -1,6 +1,7 @@
 #include "assets/PartsAsset.h"
 
 #include "assets/AssetMarks.h"
+#include "assets/ItemView.h"
 #include "assets/LodSvg.h"
 #include "assets/NamedFiles.h"
 #include "assets/PointTurn.h"
@@ -420,6 +421,7 @@ namespace assets {
 			std::optional<uint32_t>	 face; ///< for a face's drawing, which of its part's faces
 			std::string				 partName;
 			DrawingUseCheck::Kind	 kind = DrawingUseCheck::Kind::Face;
+			size_t					 fills = 1; ///< how many times it is filled: a top or face, once a placement in each of rule 12's views showing it
 		};
 
 		std::string withoutSpaces(std::string_view text) {
@@ -674,6 +676,7 @@ namespace assets {
 					// What every use allows, in viewBox units from its corner: points no further than the limit past what it
 					// covers, and strokes no wider than the limit.
 					float		 finestScale = 0.0F;
+					size_t		 fills = 0;
 					SvgLimits	 limits{
 						.low = {std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest()},
 						.high = {std::numeric_limits<float>::max(), std::numeric_limits<float>::max()},
@@ -681,6 +684,7 @@ namespace assets {
 					};
 					for (const DrawingUse* use : fileUses) {
 						const glm::vec2 scale = use->coversMeters / viewBoxSize;
+						fills += use->fills;
 						finestScale = std::max({finestScale, scale.x, scale.y});
 						for (int axis = 0; axis < 2; ++axis) {
 							limits.low[axis] = std::max(limits.low[axis], -kLargestPartsLengthMeters / scale[axis]);
@@ -688,6 +692,7 @@ namespace assets {
 						}
 						limits.widestStroke = std::min(limits.widestStroke, kLargestPartsLengthMeters / std::sqrt(scale.x * scale.y));
 					}
+					limits.mostSweepSteps /= std::max<size_t>(fills, 1);
 					// Rule 6: the engine's art check, what loadSVG would drop or draw as plain geometry.
 					std::vector<cedar::svg::Problem> problems;
 					cedar::svg::checkArt(file, bytes, problems);
@@ -717,7 +722,7 @@ namespace assets {
 					};
 					const LodSvg svg = readLodSvg(
 						{.svg = std::as_bytes(std::span(bytes)),
-						 .curveTolerance = config.curveToleranceMeters / finestScale,
+						 .curveTolerance = config.view.curveToleranceMeters / finestScale,
 						 .name = resolved.string(),
 						 .onElement = checkElement,
 						 .limits = limits},
@@ -740,11 +745,13 @@ namespace assets {
 							"drawing " + inQuotes(file) + " has " + problem + ", on " + fileUses.front()->what + moreUses(fileUses.size() - 1) +
 								formatted(
 									"; mapped, a drawing reaches at most %g m past what it covers, its strokes are at most %g m wide, "
-									"each shape flattens into at most %zu points, and it tessellates into at most %zu vertices",
+									"each shape flattens into at most %zu points, it tessellates into at most %zu vertices, and its time to fill is "
+									"shared by the %zu times the item's views do",
 									static_cast<double>(kLargestPartsLengthMeters),
 									static_cast<double>(kLargestPartsLengthMeters),
 									kMostShapePoints,
-									kMostDrawingVertices
+									kMostDrawingVertices,
+									fills
 								),
 							resolved.string(),
 							fileParts
@@ -787,7 +794,7 @@ namespace assets {
 						DrawingUseCheck& check = checks.emplace_back(checkOf(*use));
 						check.viewBoxSize = viewBoxSize;
 						check.aspectDifference = aspectDifference(viewBoxSize, use->coversMeters);
-						check.verdict = sameAspect(viewBoxSize, use->coversMeters, config.aspectToleranceRelative) ? DrawingUseCheck::Verdict::Matches
+						check.verdict = sameAspect(viewBoxSize, use->coversMeters, config.view.aspectToleranceRelative) ? DrawingUseCheck::Verdict::Matches
 																												   : DrawingUseCheck::Verdict::Mismatch;
 						if (check.verdict == DrawingUseCheck::Verdict::Mismatch) {
 							use->failed = true;
@@ -875,7 +882,7 @@ namespace assets {
 		  private:
 			/// Rule 8: art past the viewBox by more than overflowMeters is lost to the face's clip; a warning.
 			void checkOverflow(const ItemDrawing& drawing, const std::string& what, const std::string& partName) {
-				const float limit = config.overflowMeters;
+				const float limit = config.view.overflowMeters;
 				for (const ItemDrawingShape& item : drawing.shapes) {
 					const float halfStroke = item.shape.hasStroke ? item.shape.strokeWidth * 0.5F : 0.0F;
 					for (const cedar::VectorPath& path : item.shape.paths) {
@@ -1725,14 +1732,14 @@ namespace assets {
 						if (shape.distanceMeters < 0.0F) {
 							error(field, where + formatted(" grows the collider by %g m; the distance can't be negative", static_cast<double>(shape.distanceMeters)));
 						} else {
-							appendGrown(aroundBase, shape.distanceMeters, config.curveToleranceMeters, pending.groups);
+							appendGrown(aroundBase, shape.distanceMeters, config.view.curveToleranceMeters, pending.groups);
 						}
 						break;
 					case AuthoredAreaShape::Kind::Circle:
 						if (!(shape.radius > 0.0F)) {
 							error(field, where + " has a circle with no radius; it needs a radius over 0");
 						} else {
-							pending.groups.push_back({disc({shape.x, shape.y}, shape.radius, config.curveToleranceMeters)});
+							pending.groups.push_back({disc({shape.x, shape.y}, shape.radius, config.view.curveToleranceMeters)});
 						}
 						break;
 					case AuthoredAreaShape::Kind::Rect:
@@ -1808,6 +1815,25 @@ namespace assets {
 			queueAreaDrawings(*authored.clearance, *pendingClearance, "the clearance");
 		}
 
+		// Rule 12's turns hang on which faces have a drawing, so each that names one counts as having it here.
+		for (const DrawingUse& use : uses) {
+			if (use.target != nullptr) {
+				*use.target = 0;
+			}
+		}
+		const std::vector<uint32_t> turns = rule12Turns(asset, config.view);
+		for (DrawingUse& use : uses) {
+			if (use.target == nullptr) {
+				continue;
+			}
+			use.target->reset();
+			use.fills = 0;
+			for (size_t placement = 0; placement < asset.placements.size(); ++placement) {
+				if (asset.placements[placement].part == use.part) {
+					use.fills += use.face.has_value() ? turnsShowingArt(asset, placement, *use.face, turns, config.view) : turns.size();
+				}
+			}
+		}
 		resolver.loadDrawings(uses, asset.drawings, asset.drawingChecks);
 
 		for (PendingArea& pending : pendingUse) {

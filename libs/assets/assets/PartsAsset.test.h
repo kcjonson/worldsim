@@ -92,13 +92,14 @@ namespace assets::parts_fixtures {
 			return ::testing::AssertionFailure() << "no issue containing '" << part << "' for " << defName << "; got:" << all;
 		}
 
-		// An SVG of `columns` x `rows` 2-unit squares, `across` and `down` units apart, a filled path a column: four vertices a
-		// square, so a face's vertex count is set by its square count.
+		// An SVG of `columns` x `rows` 2-unit squares, `across` and `down` units apart, a filled path every 26 down a column: four
+		// vertices a square, so a face's vertex count is set by its square count, in paths small enough to fill quickly.
 		static std::string squaresSvg(int width, int height, int columns, int rows, int across, int down) {
 			std::string paths;
 			for (int column = 0; column < columns; ++column) {
 				paths += "<path fill=\"#808080\" d=\"";
 				for (int row = 0; row < rows; ++row) {
+					paths += row > 0 && row % 26 == 0 ? "\"/><path fill=\"#808080\" d=\"" : "";
 					paths += "M" + std::to_string(column * across) + " " + std::to_string(row * down) + "h2v2h-2z";
 				}
 				paths += "\"/>";
