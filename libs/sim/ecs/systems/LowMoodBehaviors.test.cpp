@@ -184,7 +184,7 @@ namespace ecs::test {
 		}
 
 		/// The shipped behaviors, actions, and gathering work (hauling piles in) with the tests' order, and the creature
-		/// Moody, who includes eating, sleeping, wandering, and the shipped `behaviors` (low-mood ones, and enjoying nature
+		/// Moody, who includes eating, sleeping, dressing, wandering, and the shipped `behaviors` (low-mood ones, and enjoying nature
 		/// for a need of Recreation); wired into the world with the shipped mood thoughts. Work is offered only for the goals a test makes.
 		void load(const std::vector<std::string>& behaviors) {
 			std::string included;
@@ -212,7 +212,7 @@ namespace ecs::test {
 			entries->write(
 				"creatures/Moody/Moody.xml",
 				R"(<AssetDefinitions><AssetDef><defName>Moody</defName><assetType>simple</assetType><creature mood="true">)"
-				R"(<behavior id="human/eating"/><behavior id="human/sleeping"/><behavior id="common/wandering"/>)" + included +
+				R"(<behavior id="human/eating"/><behavior id="human/sleeping"/><behavior id="human/dressing"/><behavior id="common/wandering"/>)" + included +
 					R"(<moodCost need="hunger" cost="25"/><moodCost need="energy" cost="20"/></creature></AssetDef></AssetDefinitions>)"
 			);
 			loaded = entries->load();
