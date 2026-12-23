@@ -632,25 +632,30 @@ namespace assets {
 			return {};
 		}
 
+		struct SvgCollider {
+			std::optional<CollisionShape> shape;
+			std::string					  problem; ///< why what is authored is no shape, worded to follow the drawing's name
+		};
+
 		/// The collider a simple def's drawing authors in its <metadata><collision>, in SVG user units, moved into the def's
-		/// pivot frame as its mesh is, so it lands on the art. None when there is no such metadata, or, with a warning, when
-		/// what it says is no shape.
-		std::optional<CollisionShape> collisionFromSvgMetadata(const SimpleSvg& svg, const std::string& absoluteSvgPath) {
+		/// pivot frame as its mesh is, so it lands on the art. Neither a shape nor a problem when there is no such metadata.
+		SvgCollider collisionFromSvgMetadata(const SimpleSvg& svg) {
+			const auto refuse = [](const std::string& problem) { return SvgCollider{.shape = std::nullopt, .problem = "has a <collision> " + problem}; };
+			const std::string pastReach = "reaching past " + std::to_string(static_cast<int>(kFarthestSimpleSvgMeters)) + " m";
+
 			const pugi::xml_node collisionNode = svg.document.child("svg").child("metadata").child("collision");
 			if (!collisionNode) {
-				return std::nullopt;
+				return {};
 			}
 
 			pugi::xml_node shapeNode = collisionNode.child("shape");
 			if (!shapeNode) {
-				LOG_WARNING(Engine, "SVG collision metadata in '%s' has no <shape>; ignoring", absoluteSvgPath.c_str());
-				return std::nullopt;
+				return refuse("with no <shape>");
 			}
 
 			const SvgMeterFrame& frame = svg.frame;
 			if (!frame.valid) {
-				LOG_WARNING(Engine, "SVG '%s' has zero-height vertex bbox; ignoring collision metadata", absoluteSvgPath.c_str());
-				return std::nullopt;
+				return refuse("and no height to scale it by");
 			}
 
 			auto toLocalMeters = [&](const glm::vec2& p) -> glm::vec2 { return frame.toPivotMeters(p); };
@@ -662,15 +667,13 @@ namespace assets {
 				glm::vec2 svgMax;
 				if (!parseVec2(shapeNode.attribute("min").as_string(), svgMin) ||
 					!parseVec2(shapeNode.attribute("max").as_string(), svgMax)) {
-					LOG_WARNING(Engine, "SVG collision <shape type=\"aabb\"> in '%s' has malformed min/max; ignoring", absoluteSvgPath.c_str());
-					return std::nullopt;
+					return refuse("aabb whose min or max isn't \"x,y\"");
 				}
 
 				const glm::vec2 localMin = toLocalMeters(svgMin);
 				const glm::vec2 localMax = toLocalMeters(svgMax);
 				if (!withinSimpleSvgReach(localMin) || !withinSimpleSvgReach(localMax)) {
-					LOG_WARNING(Engine, "SVG collision aabb in '%s' reaches past %.0f m; ignoring", absoluteSvgPath.c_str(), kFarthestSimpleSvgMeters);
-					return std::nullopt;
+					return refuse("aabb " + pastReach);
 				}
 
 				CollisionShape shape;
@@ -679,10 +682,9 @@ namespace assets {
 				shape.halfExtentsMeters = {std::abs(localMax.x - localMin.x) * 0.5F, std::abs(localMax.y - localMin.y) * 0.5F};
 
 				if (shape.halfExtentsMeters.x <= 0.0F || shape.halfExtentsMeters.y <= 0.0F) {
-					LOG_WARNING(Engine, "SVG collision aabb in '%s' is degenerate (zero extent); ignoring", absoluteSvgPath.c_str());
-					return std::nullopt;
+					return refuse("aabb with no area");
 				}
-				return shape;
+				return {.shape = std::move(shape), .problem = {}};
 			}
 
 			if (type == "polygon") {
@@ -692,25 +694,21 @@ namespace assets {
 				while (ss >> token) {
 					glm::vec2 pt;
 					if (!parseVec2(token, pt)) {
-						LOG_WARNING(Engine, "SVG collision polygon in '%s' has malformed vertex '%s'; ignoring", absoluteSvgPath.c_str(), token.c_str());
-						return std::nullopt;
+						return refuse("polygon with the vertex '" + token + "', which isn't \"x,y\"");
 					}
 					shape.pointsMeters.push_back(toLocalMeters(pt));
 					if (!withinSimpleSvgReach(shape.pointsMeters.back())) {
-						LOG_WARNING(Engine, "SVG collision polygon in '%s' reaches past %.0f m; ignoring", absoluteSvgPath.c_str(), kFarthestSimpleSvgMeters);
-						return std::nullopt;
+						return refuse("polygon " + pastReach);
 					}
 				}
 				if (shape.pointsMeters.size() < 3) {
-					LOG_WARNING(Engine, "SVG collision polygon in '%s' has fewer than 3 points; ignoring", absoluteSvgPath.c_str());
-					return std::nullopt;
+					return refuse("polygon of fewer than 3 points");
 				}
 				shape.type = CollisionShapeType::Polygon;
-				return shape;
+				return {.shape = std::move(shape), .problem = {}};
 			}
 
-			LOG_WARNING(Engine, "SVG collision <shape> in '%s' has unknown type '%s'; ignoring", absoluteSvgPath.c_str(), type.c_str());
-			return std::nullopt;
+			return refuse("<shape> of the type '" + type + "', which is neither aabb nor polygon");
 		}
 
 	} // namespace
@@ -1646,18 +1644,29 @@ namespace assets {
 				m_validationReport.add(Severity::Error, def.defName, "svgPath", def.svgPaths.front() + " " + svg.problem, file.string());
 				continue;
 			}
-			if (auto shape = collisionFromSvgMetadata(svg, file.string())) {
-				def.setCollisionAllClasses(*shape);
+			const SvgCollider collider = collisionFromSvgMetadata(svg);
+			if (!collider.problem.empty()) {
+				m_validationReport.add(Severity::Error, def.defName, "collision", def.svgPaths.front() + " " + collider.problem, file.string());
+			}
+			if (collider.shape.has_value()) {
+				def.setCollisionAllClasses(*collider.shape);
 			}
 		}
 
-		// Eager motion resolution (simple assets declaring a <motion> file): resolve + cache + log
-		// now, so the animation system finds it ready and any parse/pivot problems surface at load.
+		// Eager motion resolution (simple assets declaring a <motion> file): resolve and cache now, so the animation system
+		// finds it ready and what is wrong in it is an error of the load.
 		for (size_t n = firstNew; n < loadedNames.size(); ++n) {
 			auto it = definitions.find(loadedNames[n]);
-			if (it != definitions.end() && !it->second.motionPath.empty()) {
-				getMotion(it->first);
+			if (it == definitions.end() || it->second.motionPath.empty()) {
+				continue;
 			}
+			std::vector<std::string> problems;
+			MotionDef				 motion = resolveMotion(it->second, problems);
+			for (const std::string& problem : problems) {
+				m_validationReport.add(Severity::Error, it->first, "motion", it->second.motionPath + " " + problem);
+			}
+			std::lock_guard<std::mutex> lock(m_motionCacheMutex);
+			m_motionCache.insert_or_assign(it->first, std::move(motion));
 		}
 
 		// Every shape set so far counts now, so no later early return in a load leaves the reach short;
@@ -2019,7 +2028,6 @@ namespace assets {
 			const SimpleSvg svg = readSimpleSvg(def.resolvePath(def.svgPaths.front()), def.worldHeight);
 			if (!svg.problem.empty()) {
 				out.error = def.defName + "'s " + def.svgPaths.front() + " " + svg.problem;
-				LOG_ERROR(Engine, "%s", out.error.c_str());
 				return out;
 			}
 			LOG_INFO(Engine, "SVG '%s': worldHeight=%.2f, scaleFactor=%.4f", def.defName.c_str(), def.worldHeight, svg.frame.scaleFactor);
@@ -2991,129 +2999,136 @@ namespace assets {
 			}
 		}
 
-		MotionDef			   resolved; // stays empty unless resolution fully succeeds
-		const AssetDefinition* def = getDefinition(defName);
-		if (def != nullptr && !def->motionPath.empty() && def->assetType == AssetType::Simple && !def->svgPaths.empty()) {
-			// Resolve the motion file path (@shared/<...> or relative to the asset folder).
-			std::filesystem::path motionFile;
-			const std::string&	  motionPath = def->motionPath;
-			const std::string_view sharedPrefix = kSharedFilePrefix;
-			if (motionPath.starts_with(sharedPrefix) && !m_sharedScriptsPath.empty()) {
-				motionFile = m_sharedScriptsPath.parent_path() / motionPath.substr(sharedPrefix.size());
-			} else {
-				motionFile = def->resolvePath(motionPath);
-			}
-
-			MotionDef parsed;
-			if (!parseMotionXml(motionFile.string(), parsed)) {
-				LOG_WARNING(Engine, "[Motion] %s: failed to parse %s", defName.c_str(), motionFile.string().c_str());
-			} else {
-				// Load the SVG for the meter frame (scaleFactor) and the authored node coordinates.
-				const SimpleSvg		 svg = readSimpleSvg(def->resolvePath(def->svgPaths.front()), def->worldHeight);
-				const SvgMeterFrame& frame = svg.frame;
-				if (!svg.problem.empty() || !frame.valid) {
-					LOG_WARNING(Engine, "[Motion] %s: SVG load/frame failed; motion unresolved", defName.c_str());
-				} else {
-					const float							 scaleFactor = frame.scaleFactor;
-					const pugi::xml_node				 svgRoot = svg.document.child("svg");
-					std::unordered_map<std::string, std::vector<glm::vec2>> partNodes;
-					auto nodesFor = [&](const std::string& part) -> const std::vector<glm::vec2>& {
-						auto found = partNodes.find(part);
-						if (found == partNodes.end()) {
-							// A path's own numbers, before the transforms the drawing's limits are checked after.
-							std::vector<glm::vec2> nodes = parseSvgPathNodes(findPartFirstPathD(svgRoot, part));
-							if (!std::ranges::all_of(nodes, [&frame](glm::vec2 node) { return withinSimpleSvgReach(frame.toPivotMeters(node)); })) {
-								LOG_WARNING(Engine, "[Motion] %s: part '%s' has a node past %.0f m; none is a pivot", defName.c_str(), part.c_str(), kFarthestSimpleSvgMeters);
-								nodes.clear();
-							}
-							found = partNodes.emplace(part, std::move(nodes)).first;
-						}
-						return found->second;
-					};
-
-					// A drive of part="*" is one drive of every part of the drawing, in the drawing's order.
-					std::vector<std::string> everyPart;
-					for (const cedar::LoadedSVGShape& shape : svg.shapes) {
-						if (!shape.id.empty() && std::ranges::find(everyPart, shape.id) == everyPart.end()) {
-							everyPart.push_back(shape.id);
-						}
-					}
-
-					int count = 0;
-					for (auto& clip : parsed.clips) {
-						std::vector<MotionDriver> drivers;
-						for (const MotionDriver& written : clip.drivers) {
-							const bool moves = written.channel == MotionChannel::PosX || written.channel == MotionChannel::PosY;
-							if (written.part == "*" && !moves && written.pivotPart.empty()) {
-								LOG_WARNING(
-									Engine,
-									"[Motion] %s '%s': a part=\"*\" rotation or scale drive has no pivotPart, so each part turns about its own node",
-									defName.c_str(),
-									clip.name.c_str()
-								);
-							}
-							const std::vector<std::string> targets = written.part == "*" ? everyPart : std::vector<std::string>{written.part};
-							for (const std::string& target : targets) {
-								// One motion file serves every facing of a creature, and a facing need not draw every part (a back view has no eyes).
-								if (std::ranges::find(everyPart, target) == everyPart.end()) {
-									LOG_DEBUG(Engine, "[Motion] %s '%s': no part '%s' in the drawing; drive skipped", defName.c_str(), clip.name.c_str(), target.c_str());
-									continue;
-								}
-								MotionDriver driver = written;
-								driver.wholeBody = written.part == "*";
-								driver.part = target;
-								const std::string& pivotPart = driver.pivotPart.empty() ? driver.part : driver.pivotPart;
-								const auto&		   nodes = nodesFor(pivotPart);
-								if (driver.node >= 0 && static_cast<size_t>(driver.node) < nodes.size()) {
-									driver.pivot = frame.toPivotMeters(nodes[static_cast<size_t>(driver.node)]);
-								} else if (driver.channel != MotionChannel::PosX && driver.channel != MotionChannel::PosY) {
-									LOG_WARNING(
-										Engine,
-										"[Motion] %s: part '%s' node %d out of range (%zu nodes)",
-										defName.c_str(),
-										pivotPart.c_str(),
-										driver.node,
-										nodes.size()
-									);
-								}
-								// Bring values into runtime units: rotation -> radians, pos -> meters.
-								constexpr float kDegToRad = 3.14159265358979323846F / 180.0F;
-								if (driver.channel == MotionChannel::Rotation) {
-									driver.offset *= kDegToRad;
-									driver.amp *= kDegToRad;
-								} else if (driver.channel == MotionChannel::PosX || driver.channel == MotionChannel::PosY) {
-									driver.offset *= scaleFactor;
-									driver.amp *= scaleFactor;
-								}
-								++count;
-								LOG_DEBUG(
-									Engine,
-									"[Motion] %s '%s' part=%s node=%d pivot=(%.4f,%.4f) offset=%.4f amp=%.4f freq=%.2f phase=%.2f",
-									defName.c_str(),
-									clip.name.c_str(),
-									driver.part.c_str(),
-									driver.node,
-									driver.pivot.x,
-									driver.pivot.y,
-									driver.offset,
-									driver.amp,
-									driver.freq,
-									driver.phaseOffset
-								);
-								drivers.push_back(std::move(driver));
-							}
-						}
-						clip.drivers = std::move(drivers);
-					}
-					resolved = std::move(parsed);
-					LOG_INFO(Engine, "[Motion] %s resolved %d driver(s), scaleFactor=%.5f", defName.c_str(), count, scaleFactor);
-				}
-			}
+		// The load resolved it and reported what was wrong; this is after a cache clear.
+		MotionDef				 resolved;
+		std::vector<std::string> reported;
+		if (const AssetDefinition* def = getDefinition(defName); def != nullptr) {
+			resolved = resolveMotion(*def, reported);
 		}
-
 		std::lock_guard<std::mutex> lk(m_motionCacheMutex);
 		auto						emplaced = m_motionCache.emplace(defName, std::move(resolved));
 		return emplaced.first->second.empty() ? nullptr : &emplaced.first->second;
+	}
+
+	MotionDef AssetRegistry::resolveMotion(const AssetDefinition& def, std::vector<std::string>& problems) const {
+		if (def.motionPath.empty() || def.assetType != AssetType::Simple || def.svgPaths.empty()) {
+			return {};
+		}
+		const auto report = [&problems](std::string problem) {
+			if (std::ranges::find(problems, problem) == problems.end()) {
+				problems.push_back(std::move(problem));
+			}
+		};
+		// Resolve the motion file path (@shared/<...> or relative to the asset folder).
+		std::filesystem::path	   motionFile;
+		const std::string_view	   sharedPrefix = kSharedFilePrefix;
+		if (def.motionPath.starts_with(sharedPrefix) && !m_sharedScriptsPath.empty()) {
+			motionFile = m_sharedScriptsPath.parent_path() / def.motionPath.substr(sharedPrefix.size());
+		} else {
+			motionFile = def.resolvePath(def.motionPath);
+		}
+
+		MotionDef parsed;
+		if (!parseMotionXml(motionFile.string(), parsed)) {
+			report("is missing or isn't well-formed XML");
+			return {};
+		}
+		// Load the SVG for the meter frame (scaleFactor) and the authored node coordinates.
+		const SimpleSvg		 svg = readSimpleSvg(def.resolvePath(def.svgPaths.front()), def.worldHeight);
+		const SvgMeterFrame& frame = svg.frame;
+		if (!svg.problem.empty()) {
+			return {};
+		}
+		if (!frame.valid) {
+			report("has no pivots: the drawing has no height to scale them by");
+			return {};
+		}
+		const pugi::xml_node									svgRoot = svg.document.child("svg");
+		std::unordered_map<std::string, std::vector<glm::vec2>> partNodes;
+		auto nodesFor = [&](const std::string& part) -> const std::vector<glm::vec2>& {
+			auto found = partNodes.find(part);
+			if (found == partNodes.end()) {
+				found = partNodes.emplace(part, parseSvgPathNodes(findPartFirstPathD(svgRoot, part))).first;
+			}
+			return found->second;
+		};
+
+		// A drive of part="*" is one drive of every part of the drawing, in the drawing's order.
+		std::vector<std::string> everyPart;
+		for (const cedar::LoadedSVGShape& shape : svg.shapes) {
+			if (!shape.id.empty() && std::ranges::find(everyPart, shape.id) == everyPart.end()) {
+				everyPart.push_back(shape.id);
+			}
+		}
+
+		int count = 0;
+		for (auto& clip : parsed.clips) {
+			std::vector<MotionDriver> drivers;
+			for (const MotionDriver& written : clip.drivers) {
+				const bool moves = written.channel == MotionChannel::PosX || written.channel == MotionChannel::PosY;
+				if (written.part == "*" && !moves && written.pivotPart.empty()) {
+					LOG_WARNING(
+						Engine,
+						"[Motion] %s '%s': a part=\"*\" rotation or scale drive has no pivotPart, so each part turns about its own node",
+						def.defName.c_str(),
+						clip.name.c_str()
+					);
+				}
+				const std::vector<std::string> targets = written.part == "*" ? everyPart : std::vector<std::string>{written.part};
+				for (const std::string& target : targets) {
+					// One motion file serves every facing of a creature, and a facing need not draw every part (a back view has no eyes).
+					if (std::ranges::find(everyPart, target) == everyPart.end()) {
+						LOG_DEBUG(Engine, "[Motion] %s '%s': no part '%s' in the drawing; drive skipped", def.defName.c_str(), clip.name.c_str(), target.c_str());
+						continue;
+					}
+					MotionDriver driver = written;
+					driver.wholeBody = written.part == "*";
+					driver.part = target;
+					const std::string& pivotPart = driver.pivotPart.empty() ? driver.part : driver.pivotPart;
+					const auto&		   nodes = nodesFor(pivotPart);
+					const bool		   hasNode = driver.node >= 0 && static_cast<size_t>(driver.node) < nodes.size();
+					// The path's own numbers, before the transforms the drawing's limits are checked after.
+					const glm::vec2 pivot = hasNode ? frame.toPivotMeters(nodes[static_cast<size_t>(driver.node)]) : glm::vec2{0.0F};
+					if (hasNode && withinSimpleSvgReach(pivot)) {
+						driver.pivot = pivot;
+					} else if (!moves) {
+						const std::string drive = "has a drive of '" + clip.name + "' about node " + std::to_string(driver.node) + " of the part '" + pivotPart + "', which ";
+						report(
+							hasNode ? drive + "is past " + std::to_string(static_cast<int>(kFarthestSimpleSvgMeters)) + " m"
+									: drive + "has " + std::to_string(nodes.size()) + " nodes"
+						);
+					}
+					// Bring values into runtime units: rotation -> radians, pos -> meters.
+					constexpr float kDegToRad = 3.14159265358979323846F / 180.0F;
+					if (driver.channel == MotionChannel::Rotation) {
+						driver.offset *= kDegToRad;
+						driver.amp *= kDegToRad;
+					} else if (moves) {
+						driver.offset *= frame.scaleFactor;
+						driver.amp *= frame.scaleFactor;
+					}
+					++count;
+					LOG_DEBUG(
+						Engine,
+						"[Motion] %s '%s' part=%s node=%d pivot=(%.4f,%.4f) offset=%.4f amp=%.4f freq=%.2f phase=%.2f",
+						def.defName.c_str(),
+						clip.name.c_str(),
+						driver.part.c_str(),
+						driver.node,
+						driver.pivot.x,
+						driver.pivot.y,
+						driver.offset,
+						driver.amp,
+						driver.freq,
+						driver.phaseOffset
+					);
+					drivers.push_back(std::move(driver));
+				}
+			}
+			clip.drivers = std::move(drivers);
+		}
+		LOG_INFO(Engine, "[Motion] %s resolved %d driver(s), scaleFactor=%.5f", def.defName.c_str(), count, frame.scaleFactor);
+		return parsed;
 	}
 
 	std::filesystem::path AssetRegistry::resolveScriptPath(const AssetDefinition& def) const {

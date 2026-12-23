@@ -6,9 +6,11 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <numbers>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 using namespace assets;
 
@@ -125,6 +127,50 @@ TEST_F(MotionFileTest, AClipIsPacedByTravelOrByTime) {
 	EXPECT_FLOAT_EQ(walk->stride, 0.8F);
 	EXPECT_TRUE(sleep->timed());
 	EXPECT_FLOAT_EQ(sleep->period, 4.0F);
+}
+
+TEST(MotionDefTest, APivotTheDrawingDoesNotHaveIsAnErrorOfTheLoad) {
+	TempAssetFolder folder;
+	// The arm's node 1 is 1,000 m off once its transform is left out, though it draws within reach.
+	folder.write(
+		"Mover/mover.svg",
+		"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 60 100\">"
+		"<g id=\"arm\" transform=\"translate(-100000 0)\"><path d=\"M100000,0 L100060,0 L100060,100 L100000,100 Z\" fill=\"#403a45\"/></g>"
+		"<g id=\"leg\"><path d=\"M0,0 L60,0 L60,100 L0,100 Z\" fill=\"#808080\"/></g></svg>"
+	);
+	folder.write(
+		"Mover/mover.motion.xml",
+		"<Motion><clip name=\"walk\" stride=\"0.8\">"
+		"<drive part=\"arm\" channel=\"rotation\" node=\"1\" amp=\"14\"/><drive part=\"arm\" channel=\"rotation\" node=\"1\" amp=\"3\"/>"
+		"<drive part=\"arm\" channel=\"posY\" node=\"1\" amp=\"1\"/>"
+		"<drive part=\"leg\" channel=\"rotation\" node=\"2\" amp=\"14\"/><drive part=\"leg\" channel=\"rotation\" node=\"40\" amp=\"14\"/>"
+		"</clip></Motion>"
+	);
+	folder.write("Broken/mover.svg", "<svg viewBox=\"0 0 1 1\"><rect id=\"leg\" width=\"1\" height=\"1\"/></svg>");
+	folder.write("Broken/mover.motion.xml", "<Motion><clip></Motion>");
+	for (const std::string name : {"Mover", "Broken"}) {
+		folder.write(
+			name + "/" + name + ".xml",
+			"<?xml version=\"1.0\"?><AssetDefinitions><AssetDef><defName>" + name + "</defName><assetType>simple</assetType>"
+			"<svgPath>mover.svg</svgPath><motion>mover.motion.xml</motion><worldHeight>1.0</worldHeight></AssetDef></AssetDefinitions>"
+		);
+	}
+	AssetRegistry& registry = AssetRegistry::Get();
+	registry.clearDefinitions();
+	registry.loadDefinitionsFromFolder(folder.root.string(), AssetChecks::Game);
+	std::vector<std::string> errors;
+	for (const ValidationIssue& issue : registry.getValidationReport().issues) {
+		if (issue.severity == Severity::Error) {
+			errors.push_back(issue.defName + " " + issue.field + ": " + issue.message);
+		}
+	}
+	std::ranges::sort(errors);
+	EXPECT_EQ(errors, (std::vector<std::string>{
+		"Broken motion: mover.motion.xml is missing or isn't well-formed XML",
+		"Mover motion: mover.motion.xml has a drive of 'walk' about node 1 of the part 'arm', which is past 100 m",
+		"Mover motion: mover.motion.xml has a drive of 'walk' about node 40 of the part 'leg', which has 4 nodes",
+	}));
+	registry.clearDefinitions();
 }
 
 TEST_F(MotionFileTest, AStarDriveIsOneOfEveryPartAboutTheNamedPartsNode) {

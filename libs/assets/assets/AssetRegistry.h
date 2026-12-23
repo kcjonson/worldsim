@@ -626,6 +626,10 @@ namespace assets {
 		std::unordered_map<std::string, MotionDef> m_motionCache;
 		mutable std::mutex						   m_motionCacheMutex;
 
+		/// The def's motion with its pivots found in its drawing; empty when it has none or the drawing can't be read (an
+		/// error of its svgPath). `problems` gets each thing wrong in it once, worded to follow the motion file's name.
+		[[nodiscard]] MotionDef resolveMotion(const AssetDefinition& def, std::vector<std::string>& problems) const;
+
 		// Lazily-computed selection silhouette per template id. Guarded separately; the union of the
 		// template mesh's triangles runs off-lock (like getMotion), the cache lock is held only
 		// to check/insert.
