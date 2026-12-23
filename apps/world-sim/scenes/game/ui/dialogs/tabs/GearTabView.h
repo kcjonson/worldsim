@@ -45,7 +45,8 @@ namespace world_sim {
 	struct GearData {
 		GearPerson person;
 
-		// What is worn, by each garment's label, outermost first, but for the pack on the back.
+		// What is worn, by each garment's label with what it is made of and whose it is, outermost first, but for the
+		// pack on the back.
 		std::vector<std::string>   worn;
 		std::optional<std::string> back;
 

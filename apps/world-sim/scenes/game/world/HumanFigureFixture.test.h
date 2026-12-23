@@ -27,6 +27,7 @@ namespace world_sim::testing {
 			const std::filesystem::path repo = test_support::repoRoot() / "assets";
 			std::filesystem::copy(repo / "world" / "creatures" / "Human", temporary.path() / "Human");
 			std::filesystem::copy(repo / "world" / "garments", temporary.path() / "garments", std::filesystem::copy_options::recursive);
+			std::filesystem::copy(repo / "world" / "materials", temporary.path() / "materials", std::filesystem::copy_options::recursive);
 			assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 			registry.clear();
 			registry.loadDefinitionsFromFolder(temporary.path().string(), assets::AssetChecks::Authoring);

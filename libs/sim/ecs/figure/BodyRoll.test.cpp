@@ -28,6 +28,7 @@ namespace ecs {
 				const std::filesystem::path world = test_support::repoRoot() / "assets" / "world";
 				std::filesystem::copy(world / "creatures" / "Human", temporary.path() / "Human");
 				std::filesystem::copy(world / "garments", temporary.path() / "garments", std::filesystem::copy_options::recursive);
+				std::filesystem::copy(world / "materials", temporary.path() / "materials", std::filesystem::copy_options::recursive);
 				assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 				registry.clear();
 				registry.loadDefinitionsFromFolder(temporary.path().string(), assets::AssetChecks::Authoring);

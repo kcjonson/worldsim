@@ -1,5 +1,7 @@
 #include "ResourcesAdapter.h"
 
+#include "ItemLabel.h"
+
 #include <assets/AssetRegistry.h>
 #include <ecs/World.h>
 #include <ecs/components/Inventory.h>
@@ -8,26 +10,16 @@
 #include <ecs/components/Transform.h>
 
 #include <algorithm>
-#include <unordered_map>
+#include <map>
+#include <string>
+#include <utility>
 
 namespace world_sim::adapters {
-
-namespace {
-
-std::string displayNameFor(const std::string& defName, const assets::AssetRegistry& registry) {
-	const auto* def = registry.getDefinition(defName);
-	if (def != nullptr && !def->label.empty()) {
-		return def->label;
-	}
-	return defName;
-}
-
-} // namespace
 
 StorageResourcesData getStorageResources(ecs::World& world, const assets::AssetRegistry& registry) {
 	StorageResourcesData data;
 
-	std::unordered_map<std::string, uint32_t> totals;
+	std::map<std::pair<std::string, std::string>, uint32_t> totals; // by defName and what it is made of
 	for (auto [entity, storageConfig, location, inventory] : world.view<ecs::StorageConfiguration, ecs::Location, ecs::Inventory>()) {
 		(void)entity;
 		(void)storageConfig;
@@ -37,13 +29,14 @@ StorageResourcesData getStorageResources(ecs::World& world, const assets::AssetR
 			if (stack.defName.empty() || stack.quantity == 0) {
 				continue; // never surface a blank or zero-count HUD row
 			}
-			totals[stack.defName] += stack.quantity;
+			totals[{stack.defName, materialOf(world, stack.uniqueItem)}] += stack.quantity;
 		}
 	}
 
 	data.rows.reserve(totals.size());
-	for (const auto& [defName, count] : totals) {
-		data.rows.push_back(ResourceRowData{defName, displayNameFor(defName, registry), count});
+	for (const auto& [kind, count] : totals) {
+		const auto& [defName, material] = kind;
+		data.rows.push_back(ResourceRowData{defName + (material.empty() ? "" : "." + material), kindLabel(registry, defName, material), count});
 	}
 	std::sort(data.rows.begin(), data.rows.end(), [](const ResourceRowData& a, const ResourceRowData& b) {
 		if (a.count != b.count) {

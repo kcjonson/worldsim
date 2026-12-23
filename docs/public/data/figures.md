@@ -104,13 +104,14 @@ Children: `<wear>`, in any order. See [Garments](garments.md#outfits) for `<wear
 
 #### wardrobe
 
-What a new figure of this def is dressed in. Optional, one a def; a second is refused. Children: `<start>` and `<dye>`, any number of each.
+What a new figure of this def is dressed in. Optional, one a def; a second is refused. Children: `<start>` and `<materials>`, any number of each.
 
 ```xml
 <wardrobe>
   <start outfit="Settler" weight="5"/>
   <start outfit="Coat" weight="2"/>
-  <dye garment="Shirt" color="main" shade="trim" shadeFactor="0.62" values="#C8623F #5F8291 #B9A04A"/>
+  <materials garment="Shirt" values="RustLinen SlateCotton OchreLinen"/>
+  <materials garment="Boots" values="Leather"/>
 </wardrobe>
 ```
 
@@ -121,15 +122,12 @@ A `<start>` is an outfit a new figure may start in. One is picked by weight; an 
 | outfit | string | - | - | one of the def's outfits | yes | The outfit. |
 | weight | number | - | 1 | above 0 | no | Its share among the starts. |
 
-A `<dye>` gives one colour of one garment a list to be drawn from, whichever outfit the garment is in. A colour the outfit's own `<wear>` sets is left as the outfit has it.
+A `<materials>` lists what one garment may be made of on a new figure, whichever outfit it is in, one row a garment. Each is as likely as the next, and one listed twice is twice as likely. A material the outfit's own `<wear>` names stands. The first listed is also what the garment is made of where nobody rolls: in an outfit put on whole, and for the `give` and `wear` dev verbs. A garment with no row is made of the first item of its `materialGroup`, by name.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
-| garment | string | - | - | a garment def | yes | The garment dyed. |
-| color | string | - | - | one of the garment's colour names | yes | The colour that is drawn from `values`. Not one with a `shade`: that follows `main`. |
-| values | colour list | - | - | one or more `#RRGGBB`, space separated | yes | The colours to draw from. |
-| shade | string | - | none | one of the garment's colour names, not `color` | no | Another colour of the garment, set to the drawn colour times `shadeFactor`: a shirt's trim. |
-| shadeFactor | number | - | 1 | 0 to 1 | no | How much darker the shade is: 1 the same colour, 0 black. |
+| garment | string | - | - | a garment def | yes | The garment. |
+| values | string list | - | - | one or more items of the garment's `materialGroup`, space separated | yes | What it may be made of. |
 
 #### postures
 
@@ -747,18 +745,15 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `%s: 'halfWidth' is above 0 and no more than 120, and 'drop' is above 0`, `%s: 'taper' is from 0 to under 1 and 'hairShare' from 0 to 1` | A beard's numbers out of range. |
 | `<outfit name="%s">: '%s' is no garment def` | A `<wear>` names something that is not a garment. |
 | `<outfit name="%s">: %s fits %s, not this figure` | The garment fits another figure. |
-| `<outfit name="%s">: %s has no colour named '%s'` | A colour override names a colour the garment lacks. |
+| `<outfit name="%s">: %s is made of something of the group %s, and '%s' is none` | A `<wear>`'s `material` is no item of the garment's `materialGroup`. |
 | `<outfit name="%s">: %s and %s clash: both cover the %s on the %s layer`, `<outfit name="%s">: %s and %s clash: both are worn on the %s` | Two of its garments cover one place on one layer, or both are on the back or the belt. |
 | `<outfit name="%s"> wears %s twice` | An outfit names a garment once. |
 | `<outfit name="%s">: its garments have more than one <hang>` | One hang an outfit, whichever garments they are in. |
 | `<outfit name="%s">: its garments have more than one <pack>` | One pack an outfit. |
 | `<figure> has one <wardrobe> at most` | Two wardrobes. |
-| `<dye garment="%s">: 'shadeFactor' is from 0 to 1` | A factor that could take a colour out of range. |
-| `<dye garment="%s">: 'shade' is another colour than 'color'` | The shade names the dyed colour itself. |
-| `%s's '%s' is a shade of its main colour and takes no dye: dye 'main', and it follows` | The dye's `color` has a `shade` in the garment, so the dye would change nothing. |
 | `<start outfit="%s"> is none of the figure's outfits` | A wardrobe start names no outfit of the def. |
 | `<start outfit="%s">: 'weight' is above 0` | A weight of 0 or less. |
-| `<dye garment="%s">: '%s' is not #RRGGBB` | A value that is no colour. |
-| `<dye garment="%s"> has 'values', one colour or more` | A dye with nothing to draw from. |
-| `<dye garment="%s">: it is no garment def` | The dye's garment is not a garment. |
-| `<dye garment="%s">: %s has no colour named '%s'` | Its `color` or `shade` is not one of the garment's colours. |
+| `<materials garment="%s"> has 'values', one item or more` | No materials to draw from. |
+| `<materials garment="%s"> is there twice` | Two rows for one garment. |
+| `<materials garment="%s">: it is no garment def` | Its garment is not a garment. |
+| `<materials garment="%s">: it is made of something of the group %s, and '%s' is none` | A value that is no item of the garment's `materialGroup`. |

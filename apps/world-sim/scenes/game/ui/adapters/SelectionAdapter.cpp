@@ -276,8 +276,8 @@ namespace world_sim {
 		const uint32_t quantity = (stack != nullptr) ? stack->quantity : 0U;
 		content.slots.push_back(TextSlot{"Quantity", std::to_string(quantity)});
 		if (stack != nullptr) {
-			if (std::string material = materialLabel(world, registry, stack->uniqueItem); !material.empty()) {
-				content.slots.push_back(TextSlot{"Made of", std::move(material)});
+			if (const std::string material = materialOf(world, stack->uniqueItem); !material.empty()) {
+				content.slots.push_back(TextSlot{"Made of", registry.labelOf(material)});
 			}
 			if (std::string owner = ownerName(world, stack->uniqueItem); !owner.empty()) {
 				content.slots.push_back(TextSlot{"Owner", std::move(owner)});

@@ -6,7 +6,6 @@
 #include "assets/figure/FigureGarments.h"
 
 #include "assets/DetailLevels.h"
-#include "assets/PartsAsset.h"
 #include "assets/figure/Figure.test.h"
 #include "assets/figure/FigureMesh.h"
 
@@ -79,7 +78,7 @@ namespace {
 		[[nodiscard]] static std::vector<FigureWorn> wearing(const std::vector<std::string>& names) {
 			std::vector<FigureWorn> worn;
 			for (const std::string& name : names) {
-				putOn(worn, wornGarment(*human->garments.at(name), {.garment = name, .colors = {}}));
+				putOn(worn, human->worn(name));
 			}
 			return worn;
 		}
@@ -106,8 +105,7 @@ namespace {
 			});
 		}
 
-		[[nodiscard]] static bool hasColor(const FigureMesh& built, const char* hex) {
-			const cedar::Color color = *parseRgbHexColor(hex);
+		[[nodiscard]] static bool hasColor(const FigureMesh& built, cedar::Color color) {
 			return std::ranges::any_of(built.mesh.colors, [&](const cedar::Color& vertex) {
 				return std::abs(vertex.r - color.r) < 1.0e-4F && std::abs(vertex.g - color.g) < 1.0e-4F && std::abs(vertex.b - color.b) < 1.0e-4F;
 			});
@@ -166,7 +164,7 @@ TEST_F(FigureGarmentsTest, AnInnerLayerIsInsideThenTheFirstOfAGarmentsPlacesDeci
 
 TEST_F(FigureGarmentsTest, PuttingAGarmentOnTakesOffWhatItClashesWith) {
 	const auto put = [](std::vector<FigureWorn>& worn, const char* name) {
-		return namesOf(putOn(worn, wornGarment(*human->garments.at(name), {.garment = name, .colors = {}})));
+		return namesOf(putOn(worn, human->worn(name)));
 	};
 	using Names = std::vector<std::string>;
 	std::vector<FigureWorn> worn = human->wearing("Coat");
@@ -308,13 +306,13 @@ TEST_F(FigureGarmentsTest, APackSitsBehindWhatTheBackWearsAndIsPutByLyingDown) {
 		}
 	}
 	const std::vector<FigureWorn> traveller = human->wearing("Traveller");
-	EXPECT_TRUE(hasColor(mesh(human->body, traveller, "stand", 0.0F, 180.0F, kFinest), "#8A7A4A"));
-	EXPECT_FALSE(hasColor(mesh(human->body, traveller, "sleep", 0.0F, 0.0F, kFinest), "#8A7A4A"));
-	EXPECT_FALSE(hasColor(mesh(human->body, traveller, "sleep", 0.0F, 0.0F, kFinest), "#3F3620")) << "its straps";
+	EXPECT_TRUE(hasColor(mesh(human->body, traveller, "stand", 0.0F, 180.0F, kFinest), human->colorOf("Backpack", "main")));
+	EXPECT_FALSE(hasColor(mesh(human->body, traveller, "sleep", 0.0F, 0.0F, kFinest), human->colorOf("Backpack", "main")));
+	EXPECT_FALSE(hasColor(mesh(human->body, traveller, "sleep", 0.0F, 0.0F, kFinest), human->colorOf("Backpack", "strap"))) << "its straps";
 	// The straps are on his front and the pack's trim on its back; the trim's lod is 48.
-	EXPECT_TRUE(hasColor(mesh(human->body, traveller, "stand", 0.0F, 0.0F, kFinest), "#3F3620"));
-	EXPECT_TRUE(hasColor(mesh(human->body, traveller, "stand", 0.0F, 180.0F, 48.0F), "#5D5231"));
-	EXPECT_FALSE(hasColor(mesh(human->body, traveller, "stand", 0.0F, 180.0F, 24.0F), "#5D5231"));
+	EXPECT_TRUE(hasColor(mesh(human->body, traveller, "stand", 0.0F, 0.0F, kFinest), human->colorOf("Backpack", "strap")));
+	EXPECT_TRUE(hasColor(mesh(human->body, traveller, "stand", 0.0F, 180.0F, 48.0F), human->colorOf("Backpack", "trim")));
+	EXPECT_FALSE(hasColor(mesh(human->body, traveller, "stand", 0.0F, 180.0F, 24.0F), human->colorOf("Backpack", "trim")));
 }
 
 // Asleep, a guard has his armor off, helmet, plates, and pauldrons, and is in the clothes he had under it: the very
@@ -399,8 +397,8 @@ TEST_F(FigureGarmentsTest, AHelmetCoversTheHeadAndItsMarksComeInByLevel) {
 			return std::abs(vertex.r - hair.r) < 1.0e-4F && std::abs(vertex.g - hair.g) < 1.0e-4F && std::abs(vertex.b - hair.b) < 1.0e-4F;
 		});
 	};
-	EXPECT_TRUE(hasColor(helmeted, "#9AA4AC"));
-	EXPECT_FALSE(hasColor(bareheaded, "#9AA4AC"));
+	EXPECT_TRUE(hasColor(helmeted, human->colorOf("Helmet", "main")));
+	EXPECT_FALSE(hasColor(bareheaded, human->colorOf("Helmet", "main")));
 	EXPECT_TRUE(inHair(bareheaded));
 	EXPECT_FALSE(inHair(helmeted)) << "from behind, the helmet is over all his hair";
 }
@@ -409,9 +407,9 @@ TEST_F(FigureGarmentsTest, AHelmetCoversTheHeadAndItsMarksComeInByLevel) {
 // behind, on the skirt as on the trunk.
 TEST_F(FigureGarmentsTest, AMarkIsDrawnOnlyWhereItsSideFacesTheViewer) {
 	const std::vector<FigureWorn> coat = human->wearing("Coat");
-	EXPECT_TRUE(hasColor(mesh(human->body, coat, "stand", 0.0F, 0.0F, kFinest), "#3C2C20"));
-	EXPECT_FALSE(hasColor(mesh(human->body, coat, "stand", 0.0F, 180.0F, kFinest), "#3C2C20"));
-	EXPECT_FALSE(hasColor(mesh(human->body, coat, "stand", 0.0F, 0.0F, 8.0F), "#3C2C20")) << "the seam's lod is 48 and the collar's 24";
+	EXPECT_TRUE(hasColor(mesh(human->body, coat, "stand", 0.0F, 0.0F, kFinest), human->colorOf("LongCoat", "lining")));
+	EXPECT_FALSE(hasColor(mesh(human->body, coat, "stand", 0.0F, 180.0F, kFinest), human->colorOf("LongCoat", "lining")));
+	EXPECT_FALSE(hasColor(mesh(human->body, coat, "stand", 0.0F, 0.0F, 8.0F), human->colorOf("LongCoat", "lining"))) << "the seam's lod is 48 and the collar's 24";
 }
 
 // Every shipped outfit on every build is one mesh inside 16-bit indices at every level, in a clean order at every

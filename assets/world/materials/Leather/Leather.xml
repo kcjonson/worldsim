@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Leather - what boots and shoes are made of.
+     Nothing makes it yet, so it has no category and no carryable: storage doesn't list it and nobody hauls it. -->
+<AssetDefinitions>
+  <AssetDef>
+    <defName>Leather</defName>
+    <label>Leather</label>
+    <assetType>procedural</assetType>
+    <generator>
+      <scriptPath>@shared/bolt.lua</scriptPath>
+      <params>
+        <color>#553B2A</color>
+        <fringe>0</fringe>
+      </params>
+    </generator>
+    <variantCount>1</variantCount>
+    <item>
+      <stackSize>10</stackSize>
+      <mass>2.0</mass>
+      <!-- What is made of it is this colour, which an outfit can ask for by its name. -->
+      <color name="Brown">#553B2A</color>
+    </item>
+    <placement>
+      <groups>
+        <group>leather</group>
+      </groups>
+    </placement>
+  </AssetDef>
+</AssetDefinitions>

@@ -18,7 +18,7 @@ namespace world_sim {
 	/// The colours of a garment, a unique item, as `["#RRGGBB",...]`; empty for any other item.
 	std::string garmentColorsJson(const ecs::World& world, ecs::EntityID garment);
 
-	/// What `inventory` has on, innermost first, as `[{"garment","id","colors"},...]`: `worn` in `what=colonists`.
+	/// What `inventory` has on, innermost first, as `[{"garment","id","material","colors"},...]`: `worn` in `what=colonists`.
 	std::string wornJson(const ecs::World& world, const ecs::Inventory& inventory);
 
 	/// `onTheirWay` are the items in drops waiting for the end of the tick.

@@ -75,7 +75,7 @@ namespace {
 				state.SkipWithError("a drawn garment did not load");
 				return;
 			}
-			outfit.push_back(assets::wornGarment(*human.garments.at(name), {.garment = name, .colors = {}}));
+			outfit.push_back(human.worn(name));
 		}
 		buildWalker(state, human, outfit);
 	}

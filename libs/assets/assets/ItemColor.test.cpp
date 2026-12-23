@@ -1,4 +1,4 @@
-// Tests for an item's <color>: the colour of what is made from it, as its XML gives it.
+// Tests for an item's <color>: the colour of what is made from it and what that colour is called, as its XML gives them.
 
 #include "assets/AssetRegistry.test.h"
 
@@ -9,7 +9,7 @@
 
 using namespace assets;
 
-TEST(ItemColor, IsReadAsHexAndAnythingElseIsALoadErrorNamingTheFile) {
+TEST(ItemColor, IsHexWithANameAndAnythingElseIsALoadErrorNamingTheFile) {
 	const TempAssetFolder folder;
 	const auto writeCloth = [&](const std::string& name, const std::string& color) {
 		folder.write(
@@ -18,10 +18,11 @@ TEST(ItemColor, IsReadAsHexAndAnythingElseIsALoadErrorNamingTheFile) {
 				"</defName><assetType>simple</assetType><item>" + color + "</item></AssetDef></AssetDefinitions>"
 		);
 	};
-	writeCloth("Blue", "<color>#102030</color>");
+	writeCloth("Blue", "<color name=\"Ink\">#102030</color>");
 	writeCloth("Plain", "");
-	writeCloth("Named", "<color>blue</color>");
+	writeCloth("Named", "<color name=\"Ink\">blue</color>");
 	writeCloth("Blank", "<color/>");
+	writeCloth("Nameless", "<color>#102030</color>");
 
 	auto& registry = AssetRegistry::Get();
 	registry.clearDefinitions();
@@ -29,17 +30,18 @@ TEST(ItemColor, IsReadAsHexAndAnythingElseIsALoadErrorNamingTheFile) {
 
 	const auto colorOf = [&](const char* name) { return registry.getDefinition(name)->itemProperties->color; };
 	ASSERT_TRUE(colorOf("Blue").has_value());
-	EXPECT_NEAR(colorOf("Blue")->b, 48.0F / 255.0F, 1.0e-4F);
+	EXPECT_NEAR(colorOf("Blue")->value.b, 48.0F / 255.0F, 1.0e-4F);
+	EXPECT_EQ(colorOf("Blue")->name, "Ink");
 	EXPECT_FALSE(colorOf("Plain").has_value());
 
 	const auto& issues = registry.getValidationReport().issues;
-	for (const std::string name : {"Named", "Blank"}) {
+	for (const std::string name : {"Named", "Blank", "Nameless"}) {
 		EXPECT_FALSE(colorOf(name.c_str()).has_value()) << name;
 		EXPECT_EQ(std::ranges::count_if(issues, [&](const ValidationIssue& issue) {
 			return issue.severity == Severity::Error && issue.defName == name && issue.field == "color" &&
 				   issue.message.find(name + ".xml") != std::string::npos;
 		}), 1) << name;
 	}
-	EXPECT_EQ(std::ranges::count_if(issues, [](const ValidationIssue& issue) { return issue.field == "color"; }), 2);
+	EXPECT_EQ(std::ranges::count_if(issues, [](const ValidationIssue& issue) { return issue.field == "color"; }), 3);
 	registry.clearDefinitions();
 }

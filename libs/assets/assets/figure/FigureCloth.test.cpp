@@ -129,7 +129,7 @@ TEST_F(FigureClothTest, ALaterLayerClearsTheOnesUnderItOnEveryPartOfItsSlot) {
 	const SkeletonDef&			   skeleton = human->figure->skeleton;
 	std::vector<FigureWorn>		   outfit;
 	for (const char* name : {"TuxedoShirt", "TuxedoJacket"}) {
-		outfit.push_back(wornGarment(*human->garments.at(name), {.garment = name, .colors = {}}));
+		outfit.push_back(human->worn(name));
 	}
 	const std::vector<DressedPart> dressed = dressFigure(*human->figure, human->body, outfit, 24.0F, *human->figure->clip("stand"));
 	const SlotBones				   arm = *slotBones(GarmentSlot::RightArm, skeleton, human->body);
@@ -144,7 +144,7 @@ TEST_F(FigureClothTest, ALaterLayerClearsTheOnesUnderItOnEveryPartOfItsSlot) {
 	EXPECT_FLOAT_EQ(dressed[arm.part(skeleton, 0)].cloth[1].looseEnd, dressed[arm.part(skeleton, 1)].cloth[1].looseEnd) << "pushed out as one";
 
 	// One sleeve is one arm.
-	const std::vector<FigureWorn> striped = {wornGarment(*human->garments.at("StripedShirt"), {.garment = "StripedShirt", .colors = {}})};
+	const std::vector<FigureWorn> striped = {human->worn("StripedShirt")};
 	const std::vector<DressedPart> bare = dressFigure(*human->figure, human->body, striped, 24.0F, *human->figure->clip("stand"));
 	const SlotBones				   left = *slotBones(GarmentSlot::LeftArm, skeleton, human->body);
 	EXPECT_EQ(bare[arm.part(skeleton, 0)].cloth.size(), 1U);
@@ -156,7 +156,7 @@ TEST_F(FigureClothTest, ALaterLayerClearsTheOnesUnderItOnEveryPartOfItsSlot) {
 TEST_F(FigureClothTest, AnOpenJacketKeepsTheShirtInItsOpeningAndAClosedOneDropsItAndTheSkin) {
 	const auto dressedIn = [&](std::initializer_list<const char*> names, std::vector<FigureWorn>& outfit) {
 		for (const char* name : names) {
-			outfit.push_back(wornGarment(*human->garments.at(name), {.garment = name, .colors = {}}));
+			outfit.push_back(human->worn(name));
 		}
 		return dressFigure(*human->figure, human->body, outfit, 24.0F, *human->figure->clip("stand"));
 	};

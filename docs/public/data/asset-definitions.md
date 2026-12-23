@@ -146,7 +146,7 @@ Properties of the asset when it is carried or stored.
 |---|---|---|---|---|---|---|
 | stackSize | integer | - | 1 | - | no | Child element `<stackSize>`: most units in one stack. 1 makes each unit its own thing: it never shares a stack, and it keeps its own material and owner wherever it goes. A tool or a garment must be 1. A construction material and furniture must not. |
 | mass | number | kilograms | 1.0 | - | no | Child element `<mass>`: mass of one unit. |
-| color | color | - | none | `#RRGGBB` | no | Child element `<color>`: the colour of what is made from it. A cloth gives one. It is read but not used yet. It does not colour the item's own drawing: draw that to match. Any other text is a load error. |
+| color | color | - | none | `#RRGGBB`, with a `name` | no | Child element `<color name="Straw">#C8BB93</color>`: the colour of what is made from it, and what that colour is called. A [garment's material](garments.md#what-it-is-made-of) needs one. It does not colour the item's own drawing: draw that to match. Any other text, or no `name`, is a load error. |
 | edible | element | - | - | - | no | Child element `<edible>`, with the attributes listed under capabilities. |
 
 ### capabilities
@@ -537,6 +537,7 @@ The loader logs these. A message is quoted as in the code, with `%s` for text, `
 | `AssetDef '%s' <storage> accepts an unknown category '%s' (RawMaterial, Food, Tool, Furniture, Clothing)` | A storage `<category>` is not one of the five values, which the message ends with. Logged as an error and listed in the validation report. |
 | `AssetDef '%s' <%s> quality must be a number from 0 to 100, got "%s"; the capability is dropped` | An edible, drinkable, or sleepable quality, or a sittable comfort, is not a number, or is outside 0 to 100. Logged as an error and listed in the validation report; that capability is not loaded. |
 | `AssetDef '%s' <item> <color> must be #RRGGBB, got "%s", in %s` | An item's color is written any other way. Logged as an error and listed in the validation report, naming the file; the item then has no color. |
+| `AssetDef '%s' <item> <color> needs a 'name', what the colour is called, in %s` | The `name` is missing or empty. Logged and listed the same way, and the item has no color. |
 | `AssetDef '%s' <collision><rect> is degenerate (max <= min); ignoring` | The rect has no area. |
 | `AssetDef '%s' <collision><polygon> has fewer than 3 points (%zu); ignoring` | The polygon has under 3 points. |
 | `AssetDef '%s' has <collision> with no valid <rect> or <polygon>; ignoring` | Neither child is present. |

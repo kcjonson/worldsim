@@ -249,11 +249,16 @@ namespace assets {
 	/// Item properties for entities that can be carried/stored in inventory
 	/// If an entity has ItemProperties, it can exist in inventory.
 	struct ItemProperties {
+		struct Color {
+			std::string	 name; ///< what a player calls it, and what an outfit asks for
+			cedar::Color value;
+		};
+
 		uint32_t stackSize = 1;	   // Max stack size in inventory
 		float	 massKg = 1.0F;	   // Mass of one unit, kilograms (drives carry-weight limits)
 
 		/// The colour of what is made from it (a cloth's garments); unset for an item that gives none.
-		std::optional<cedar::Color> color;
+		std::optional<Color> color;
 
 		/// Edible properties (if item can be eaten from inventory)
 		std::optional<EdibleCapability> edible;

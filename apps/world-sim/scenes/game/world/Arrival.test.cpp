@@ -1,5 +1,7 @@
 #include "scenes/game/world/Arrival.h"
 
+#include "scenes/game/ui/adapters/ItemLabel.h"
+
 #include <assets/AssetRegistry.h>
 #include <ecs/UniqueItems.h>
 #include <ecs/Wearing.h>
@@ -15,16 +17,19 @@
 #include <cstdint>
 #include <filesystem>
 #include <random>
+#include <string>
 #include <vector>
 
 namespace world_sim::test {
 
-	// A crew's ids follow one another, with no garment's between them, so each one's looks are those of their place in it.
+	// A crew's ids follow one another, with no garment's between them, so each one's looks are those of their place in it,
+	// and each garment says what it is made of and whose it is.
 	TEST(ArrivalTest, ACrewIsSpawnedBeforeAnyOfItIsDressed) {
 		const std::filesystem::path	   assets = test_support::repoRoot() / "assets" / "world";
 		const test_support::TempFolder folder("arrival");
 		std::filesystem::copy(assets / "creatures" / "Human", folder.path() / "Human");
 		std::filesystem::copy(assets / "garments", folder.path() / "garments", std::filesystem::copy_options::recursive);
+		std::filesystem::copy(assets / "materials", folder.path() / "materials", std::filesystem::copy_options::recursive);
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		registry.clear();
 		registry.loadDefinitionsFromFolder(folder.path().string(), assets::AssetChecks::Authoring);
@@ -51,6 +56,10 @@ namespace world_sim::test {
 			const ecs::Inventory& inventory = *world.getComponent<ecs::Inventory>(spawned[i]);
 			EXPECT_FALSE(inventory.worn.empty());
 			EXPECT_EQ(ecs::wornLooks(world, inventory), rolledFrom(spawned[i])) << crew[i].name;
+			for (const ecs::ItemStack& garment : inventory.worn) {
+				const std::string label = itemLabel(world, registry, garment);
+				EXPECT_TRUE(label.starts_with(registry.labelOf(garment.defName) + ", ") && label.ends_with(" (" + crew[i].name + "'s)")) << label;
+			}
 		}
 		EXPECT_TRUE(ecs::uniqueItemFaults(world).empty());
 		registry.clear();

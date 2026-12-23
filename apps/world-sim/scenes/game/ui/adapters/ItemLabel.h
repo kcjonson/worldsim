@@ -20,17 +20,19 @@ namespace world_sim {
 		return owner != nullptr ? owner->name : std::string{};
 	}
 
-	/// The label of what the unique item `item` is made of; empty for one made of several things, and for no item.
-	inline std::string materialLabel(const ecs::World& world, const assets::AssetRegistry& registry, ecs::EntityID item) {
+	/// The defName of what the unique item `item` is made of; empty for one made of several things, and for no item.
+	inline std::string materialOf(const ecs::World& world, ecs::EntityID item) {
 		const auto* data = world.getComponent<ecs::UniqueItem>(item);
-		return data != nullptr && !data->material.empty() ? registry.labelOf(data->material) : std::string{};
+		return data != nullptr ? data->material : std::string{};
+	}
+
+	/// "Shirt, Reed Cloth": a `defName` made of `material`, or the definition's label alone for no material.
+	inline std::string kindLabel(const assets::AssetRegistry& registry, const std::string& defName, const std::string& material) {
+		return registry.labelOf(defName) + (material.empty() ? "" : ", " + registry.labelOf(material));
 	}
 
 	inline std::string itemLabel(const ecs::World& world, const assets::AssetRegistry& registry, const ecs::ItemStack& stack) {
-		std::string label = registry.labelOf(stack.defName);
-		if (const std::string material = materialLabel(world, registry, stack.uniqueItem); !material.empty()) {
-			label += ", " + material;
-		}
+		std::string label = kindLabel(registry, stack.defName, materialOf(world, stack.uniqueItem));
 		if (const std::string owner = ownerName(world, stack.uniqueItem); !owner.empty()) {
 			label += " (" + owner + "'s)";
 		}

@@ -1298,12 +1298,19 @@ namespace assets {
 				itemProps.stackSize = itemNode.child("stackSize").text().as_uint(1);
 				itemProps.massKg = itemNode.child("mass").text().as_float(1.0F);
 				if (const pugi::xml_node colorNode = itemNode.child("color")) {
-					const std::string written = colorNode.text().as_string();
-					itemProps.color = parseRgbHexColor(written);
-					if (!itemProps.color.has_value()) {
-						const std::string message = "<item> <color> must be #RRGGBB, got \"" + written + "\", in " + xmlPath;
-						LOG_ERROR(Engine, "AssetDef '%s' %s", def.defName.c_str(), message.c_str());
-						m_validationReport.add(Severity::Error, def.defName, "color", message, written);
+					const std::string				  written = colorNode.text().as_string();
+					const std::string				  name = colorNode.attribute("name").as_string();
+					const std::optional<cedar::Color> value = parseRgbHexColor(written);
+					const auto						  refuseColor = [&](const std::string& message) {
+						 LOG_ERROR(Engine, "AssetDef '%s' %s", def.defName.c_str(), message.c_str());
+						 m_validationReport.add(Severity::Error, def.defName, "color", message, written);
+					};
+					if (!value.has_value()) {
+						refuseColor("<item> <color> must be #RRGGBB, got \"" + written + "\", in " + xmlPath);
+					} else if (name.empty()) {
+						refuseColor("<item> <color> needs a 'name', what the colour is called, in " + xmlPath);
+					} else {
+						itemProps.color = ItemProperties::Color{.name = name, .value = *value};
 					}
 				}
 

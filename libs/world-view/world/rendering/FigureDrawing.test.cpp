@@ -61,6 +61,7 @@ namespace {
 			const std::filesystem::path repo = test_support::repoRoot() / "assets";
 			std::filesystem::copy(repo / "world" / "creatures" / "Human", temporary.path() / "Human");
 			std::filesystem::copy(repo / "world" / "garments", temporary.path() / "garments", std::filesystem::copy_options::recursive);
+			std::filesystem::copy(repo / "world" / "materials", temporary.path() / "materials", std::filesystem::copy_options::recursive);
 			std::filesystem::copy(repo / "world" / "beds" / "StrawBed", temporary.path() / "StrawBed");
 			std::filesystem::copy(repo / "world" / "furniture" / "Chair", temporary.path() / "Chair");
 			std::filesystem::copy(repo / "world" / "flora" / "BerryBush", temporary.path() / "BerryBush");
@@ -276,17 +277,17 @@ TEST_F(FigureDrawingTest, ADrawnFigureIsFoundClickedAndOutlinedOnItsShape) {
 	EXPECT_EQ(figures.outlineOf(undrawn), nullptr);
 }
 
-// A <wear>'s colour override is the colour he is drawn in: the def's outfit reaches the mesh, not the garment's own.
-TEST_F(FigureDrawingTest, AnOutfitsColourOverrideIsDrawn) {
+// A figure nothing dressed is drawn in what its def's first outfit says each garment is made of.
+TEST_F(FigureDrawingTest, WhatAnOutfitsGarmentIsMadeOfIsDrawn) {
 	const auto drawnIn = [](const assets::EntitySprite& sprite, const char* hex) {
 		const cedar::Color color = *assets::parseRgbHexColor(hex);
 		return std::ranges::any_of(sprite.figureMesh->palette, [&](const cedar::Color& vertex) {
 			return std::abs(vertex.r - color.r) < 1.0e-4F && std::abs(vertex.g - color.g) < 1.0e-4F && std::abs(vertex.b - color.b) < 1.0e-4F;
 		});
 	};
-	EXPECT_TRUE(drawnIn(frame(), "#C8623F")) << "the Shirt's own main colour";
+	EXPECT_TRUE(drawnIn(frame(), "#C8623F")) << "Rust Linen, the first the wardrobe lists";
 
-	rewrite("Human/Human.xml", "<wear garment=\"Shirt\"/>", "<wear garment=\"Shirt\"><color name=\"main\" value=\"#3F6A8C\"/></wear>");
+	rewrite("Human/Human.xml", "<wear garment=\"Shirt\"/>", "<wear garment=\"Shirt\" material=\"BlueDenim\"/>");
 	const assets::EntitySprite& worn = frame();
 	EXPECT_TRUE(drawnIn(worn, "#3F6A8C"));
 	EXPECT_FALSE(drawnIn(worn, "#C8623F"));
@@ -358,7 +359,7 @@ TEST_F(FigureDrawingTest, AFigureIsDrawnAsItsOwnBody) {
 }
 
 // A colonist is drawn in what he wears (section 4.13): two outfits on one body at one pose are two meshes, two
-// colonists in one outfit and its colours share theirs, and a change of clothes is drawn the frame after it.
+// colonists in one outfit of the same cloths share theirs, and a change of clothes is drawn the frame after it.
 TEST_F(FigureDrawingTest, AFigureIsDrawnInWhatItWears) {
 	const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 	const auto					 drawnIn = [](const assets::EntitySprite& sprite, const char* hex) {
@@ -368,8 +369,8 @@ TEST_F(FigureDrawingTest, AFigureIsDrawnInWhatItWears) {
 		  });
 	};
 	const ecs::WornLooks coat = ecs::wornOutfit(*human->figure->outfit("Coat"), registry);
-	ecs::WornLooks		dyed = coat;
-	dyed.garments.back().colors[0] = *assets::parseRgbHexColor("#224466");
+	ecs::WornLooks		navy = coat;
+	navy.garments.back().material = "NavyTwill";
 	const ecs::EntityID first = add({3.0F, 0.0F});
 	const ecs::EntityID alike = add({6.0F, 0.0F});
 	const ecs::EntityID other = add({9.0F, 0.0F});
@@ -380,20 +381,20 @@ TEST_F(FigureDrawingTest, AFigureIsDrawnInWhatItWears) {
 	};
 	dressed(first, coat);
 	dressed(alike, coat);
-	dressed(other, dyed);
+	dressed(other, navy);
 	world.update(kFrameSeconds);
-	EXPECT_EQ(render.figureCounters().meshesRebuilt, 3U) << "the def's first outfit, the coat, and the coat in another colour";
+	EXPECT_EQ(render.figureCounters().meshesRebuilt, 3U) << "the def's first outfit, the coat, and the coat of another cloth";
 	EXPECT_EQ(render.figureCounters().people, 3U);
 	ASSERT_EQ(render.getRenderData().size(), 4U);
-	EXPECT_EQ(render.getRenderData()[1].figureMesh, render.getRenderData()[2].figureMesh) << "one outfit in one set of colours, one mesh";
+	EXPECT_EQ(render.getRenderData()[1].figureMesh, render.getRenderData()[2].figureMesh) << "one outfit of the same cloths, one mesh";
 	EXPECT_NE(render.getRenderData()[0].figureMesh, render.getRenderData()[1].figureMesh);
 	EXPECT_NE(render.getRenderData()[1].figureMesh, render.getRenderData()[3].figureMesh);
-	EXPECT_TRUE(drawnIn(render.getRenderData()[1], "#6A4F3A")) << "the Long Coat's own colour";
+	EXPECT_TRUE(drawnIn(render.getRenderData()[1], "#6A4F3A")) << "the Long Coat is Brown Wool";
 	EXPECT_FALSE(drawnIn(render.getRenderData()[0], "#6A4F3A"));
-	EXPECT_TRUE(drawnIn(render.getRenderData()[3], "#224466"));
+	EXPECT_TRUE(drawnIn(render.getRenderData()[3], "#465068"));
 
 	for (const ecs::WornLooks::Garment& garment : ecs::wornOutfit(*human->figure->outfit("Guard"), registry).garments) {
-		for (ecs::Goods& off : ecs::putOn(world, first, ecs::makeGoods(world, garment.defName, 1))) {
+		for (ecs::Goods& off : ecs::putOn(world, first, ecs::makeGoods(world, garment.defName, 1, garment.material))) {
 			ecs::spend(world, std::move(off));
 		}
 	}

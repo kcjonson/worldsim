@@ -17,6 +17,10 @@ namespace world_sim {
 	/// with goes in their pack. What stood in the way, and then nothing moved; empty when it is on.
 	std::string wearGarmentItem(ecs::World& world, ecs::EntityID colonist, ecs::EntityID garment);
 
+	/// `colonist` puts on a new `garment` (a garment def's name) made of `madeOf`, or of its usual material with none;
+	/// what it clashes with goes in their pack. What stood in the way, and then nothing was made; empty when it is on.
+	std::string wearNewGarment(ecs::World& world, ecs::EntityID colonist, const std::string& garment, const std::string& madeOf);
+
 	/// `garment`, from the same places, goes in `holder`: a colonist's pack or a storage container. What stood in the
 	/// way, and then nothing moved; empty when it is in.
 	std::string stowGarmentItem(ecs::World& world, ecs::EntityID garment, ecs::EntityID holder);

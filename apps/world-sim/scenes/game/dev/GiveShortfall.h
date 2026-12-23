@@ -24,9 +24,12 @@ namespace world_sim {
 	/// How many of `material` `inventory` takes through `slot` right now: the give verb makes no more than that.
 	std::uint32_t giveRoom(const ecs::Inventory& inventory, const std::string& material, const std::string& slot);
 
-	/// Why `material` can't be made of `madeOf`: it is counted, or `madeOf` is no item. Empty when it can, and for no
-	/// `madeOf`.
+	/// Why `definition` can't be made of `madeOf`, the item `name`: it is counted, `madeOf` is no item, or it is a garment
+	/// and `madeOf` isn't of its material group. Empty when it can, and for no `name`.
 	std::string giveMadeOfRefusal(const assets::AssetDefinition& definition, const assets::AssetDefinition* madeOf, const std::string& name);
+
+	/// What a dev verb makes a `defName` of: `madeOf`, or with none what a garment usually is (assets::startingMaterials).
+	std::string materialGiven(const std::string& defName, const std::string& madeOf);
 
 	/// Why `material` is given nowhere: empty for an item, else that its registry `definition` is
 	/// missing (an unknown name, which an inventory would take as it takes any string) or is not an

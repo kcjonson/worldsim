@@ -4,20 +4,14 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/figure/FigureGarments.h>
+#include <assets/figure/FigureLook.h>
 
 #include <algorithm>
-#include <optional>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace ecs {
-
-	namespace {
-
-		bool overrides(const assets::OutfitWearDef& wear, const std::string& color) {
-			return std::ranges::any_of(wear.colors, [&](const assets::GarmentColorDef& override) { return override.name == color; });
-		}
-
-	} // namespace
 
 	WornLooks wornOutfit(const assets::OutfitDef& outfit, const assets::AssetRegistry& registry) {
 		WornLooks worn;
@@ -26,7 +20,11 @@ namespace ecs {
 			if (def == nullptr || def->garment == nullptr) {
 				continue; // reported when the defs loaded (checkFigureReferences)
 			}
-			WornLooks::Garment garment{.defName = wear.garment, .colors = assets::wornGarment(*def->garment, wear).colors};
+			WornLooks::Garment garment{.defName = wear.garment, .material = wear.material};
+			if (garment.material.empty()) {
+				const std::vector<std::string> materials = assets::startingMaterials(registry, wear.garment);
+				garment.material = materials.empty() ? std::string{} : materials.front();
+			}
 			// What comes off is dropped: only an outfit whose garments clash, a load error, has any, and its later garment wins.
 			static_cast<void>(assets::putOn(worn.garments, std::move(garment), [&](const WornLooks::Garment& other) {
 				return registry.getDefinition(other.defName)->garment.get();
@@ -55,23 +53,11 @@ namespace ecs {
 			outfit = figure.outfit(picked->outfit);
 		}
 		WornLooks worn = outfit != nullptr ? wornOutfit(*outfit, registry) : WornLooks{};
-		for (const assets::WardrobeDyeDef& dye : wardrobe.dyes) {
-			const cedar::Color value = dye.values[drawIndex(rng, dye.values.size())];
-			const auto		   garment = std::ranges::find(worn.garments, dye.garment, &WornLooks::Garment::defName);
-			if (garment == worn.garments.end()) {
-				continue;
-			}
-			const assets::OutfitWearDef& wear = *std::ranges::find(outfit->wears, dye.garment, &assets::OutfitWearDef::garment);
-			const assets::GarmentDef&	 def = *registry.getDefinition(dye.garment)->garment;
-			const std::optional<size_t>	 color = def.colorIndex(dye.color);
-			const std::optional<size_t>	 shade = dye.shade.empty() ? std::nullopt : def.colorIndex(dye.shade);
-			if (!color.has_value() || overrides(wear, dye.color)) {
-				continue;
-			}
-			garment->colors[*color] = value;
-			assets::followMain(def, wear.colors, garment->colors);
-			if (shade.has_value() && !overrides(wear, dye.shade)) {
-				garment->colors[*shade] = {value.r * dye.shadeFactor, value.g * dye.shadeFactor, value.b * dye.shadeFactor, value.a};
+		for (const assets::WardrobeMaterialsDef& materials : wardrobe.materials) {
+			const std::string& material = materials.values[materials.values.size() > 1 ? drawIndex(rng, materials.values.size()) : 0];
+			const auto		   garment = std::ranges::find(worn.garments, materials.garment, &WornLooks::Garment::defName);
+			if (garment != worn.garments.end() && std::ranges::find(outfit->wears, materials.garment, &assets::OutfitWearDef::garment)->material.empty()) {
+				garment->material = material;
 			}
 		}
 		return worn;

@@ -227,8 +227,8 @@ TEST_F(FigureMeshTest, ANodeAppearsAtTheLevelItsLodNames) {
 	// The iris (lod 24), the shirt's button line in its trim colour (48), and the belt's buckle (48).
 	EXPECT_FALSE(hasColor(build("stand", 0.0F, 0.0F, 8.0F), "#2B1A12"));
 	EXPECT_TRUE(hasColor(build("stand", 0.0F, 0.0F, 24.0F), "#2B1A12"));
-	EXPECT_FALSE(hasColor(build("stand", 0.0F, 0.0F, 24.0F), "#7D3A24"));
-	EXPECT_TRUE(hasColor(build("stand", 0.0F, 0.0F, 48.0F), "#7D3A24"));
+	EXPECT_FALSE(hasColor(build("stand", 0.0F, 0.0F, 24.0F), human->colorOf("Shirt", "trim")));
+	EXPECT_TRUE(hasColor(build("stand", 0.0F, 0.0F, 48.0F), human->colorOf("Shirt", "trim")));
 	EXPECT_FALSE(hasColor(build("stand", 0.0F, 0.0F, 24.0F), "#C9A44A"));
 	EXPECT_TRUE(hasColor(build("stand", 0.0F, 0.0F, 48.0F), "#C9A44A"));
 	// The belt is a piece with a lod of its own (24), and no part has a rim below 24, where its least width on the
@@ -241,9 +241,9 @@ TEST_F(FigureMeshTest, ANodeAppearsAtTheLevelItsLodNames) {
 	// Every level wears the whole outfit and has its hair.
 	for (const float density : human->figure->detailLevels) {
 		const FigureMesh built = build("stand", 0.0F, 0.0F, density);
-		EXPECT_TRUE(hasColor(built, "#C8623F")) << density;
-		EXPECT_TRUE(hasColor(built, "#465068")) << density;
-		EXPECT_TRUE(hasColor(built, "#5B4130")) << density;
+		EXPECT_TRUE(hasColor(built, human->colorOf("Shirt", "main"))) << density;
+		EXPECT_TRUE(hasColor(built, human->colorOf("Trousers", "main"))) << density;
+		EXPECT_TRUE(hasColor(built, human->colorOf("Shoes", "main"))) << density;
 		EXPECT_TRUE(hasColor(built, "#6B3D22")) << density;
 	}
 }
@@ -330,7 +330,7 @@ TEST_F(FigureMeshTest, TheBareBodyDrawsNoGarment) {
 		.figure = *human->figure, .body = human->body, .outfit = {}, .clip = *human->figure->clip("stand"), .level = 4, .view = human->view
 	});
 	EXPECT_TRUE(bare.error.empty());
-	EXPECT_FALSE(hasColor(bare, "#C8623F"));
+	EXPECT_FALSE(hasColor(bare, human->colorOf("Shirt", "main")));
 	EXPECT_TRUE(hasColor(bare, "#E3AB7C"));
 }
 
@@ -809,7 +809,7 @@ TEST_F(FigureMeshTest, DrawnGarmentsAreOneMeshWithinTheirCeiling) {
 	for (const std::vector<const char*>& names : outfits) {
 		std::vector<FigureWorn> worn;
 		for (const char* name : names) {
-			worn.push_back(wornGarment(*dressed.garments.at(name), {.garment = name, .colors = {}}));
+			worn.push_back(dressed.worn(name));
 		}
 		for (const char* clip : {"walk", "work", "sit", "sleep"}) {
 			for (int turn = 0; turn < 24; ++turn) {
@@ -824,7 +824,7 @@ TEST_F(FigureMeshTest, DrawnGarmentsAreOneMeshWithinTheirCeiling) {
 	}
 	std::vector<FigureWorn> tuxedo;
 	for (const char* name : outfits.front()) {
-		tuxedo.push_back(wornGarment(*dressed.garments.at(name), {.garment = name, .colors = {}}));
+		tuxedo.push_back(dressed.worn(name));
 	}
 	for (int turn = 0; turn < 24; ++turn) {
 		const FigureMesh built = meshOf(tuxedo, "walk", turn, detailLevelFor(dressed.figure->detailLevels, 24.0F));
@@ -839,7 +839,7 @@ TEST_F(FigureMeshTest, DrawnClothIsPaintedInTwoTonesOverABentElbow) {
 	addTestGarments(dressed, folder.path());
 	std::vector<FigureWorn> worn;
 	for (const char* name : {"StripedShirt", "SlotTrousers"}) {
-		worn.push_back(wornGarment(*dressed.garments.at(name), {.garment = name, .colors = {}}));
+		worn.push_back(dressed.worn(name));
 	}
 	const cedar::Color main = worn.front().colors[0];
 	const cedar::Color stripe = worn.front().colors[1];
