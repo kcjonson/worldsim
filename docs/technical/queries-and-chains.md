@@ -2044,9 +2044,9 @@ Whoever may haul carries them from there.
   while nobody is bringing them, and a crafter with the same goods in a box beside him would wait for the tree.
 - **How much is cut.** With nothing in flight the root goes on reading short, so a cut to be left is offered only against
   what is short past the goods at hand (`AIDecisionSystem::cutShortfallOf`, worked out once an item a decision): what every
-  goal near him wants, less what is stored that those goals may take or is on its way to storage, less the unclaimed units lying loose that anyone in
-  the colony remembers, less the most the other cuts under way to be left can give. Crafts and sites have the goods first,
-  storage containers what is over. So a bench beside a full box is never his to cut for, and two choppers together never
+  goal near him wants, less what is stored that those goals may take or is on its way to storage, less the unclaimed units
+  lying loose that anyone in the colony remembers, less the most the other cuts under way to be left can give. Crafts and
+  sites have the goods first, storage containers what is over. So a bench beside a full box is never his to cut for, and two choppers together never
   pass the need by more than one plant. A colonist who carries his own cuts in counts only the cuts under way to be left.
 - **Only goods someone can fetch count** (`AIDecisionSystem::someoneCanFetch`). Storage containers and piles past
   `kWorkDistanceLimitMeters` of him are out, as the goals there are. So are goods nobody can get to, or a room walled shut
@@ -2055,7 +2055,8 @@ Whoever may haul carries them from there.
   goods, the test every option passes. The mesh has no split at a wall, so a walled-off pile is out once one of them has
   looked for a way and found none (his `SourceReachMemo`), and in again if another who knows of it hasn't. With nobody to
   carry it the chopper's own reach is asked. Each pile and storage container with unclaimed goods costs a lookup in each
-  carrier's memo and, once a decision, one search for where to stand; no route is asked for.
+  carrier's memo and one search for where to stand, kept for the decision, with another for a carrier on ground not joined
+  to the chopper's. No route is asked for.
 - **What is stored is summed once** an item a decision, by the level of the storage container it is in, so a colony with
   many storage containers short of the item reads them all once and not once for each.
 - **He finishes the plant.** Goods left are for whoever wants them, so the goal he cut for being met, or another being
