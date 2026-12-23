@@ -1,6 +1,5 @@
 #include "UniqueItems.h"
 
-#include "Ownership.h"
 #include "World.h"
 #include "components/Appearance.h"
 #include "components/Colonist.h"
@@ -10,7 +9,9 @@
 #include "components/UniqueItem.h"
 
 #include <assets/AssetRegistry.h>
+#include <assets/figure/FigureGarments.h>
 
+#include <algorithm>
 #include <map>
 #include <optional>
 
@@ -39,6 +40,9 @@ namespace ecs {
 				if (slot.has_value()) {
 					show(ItemPlace::Belt, *slot);
 				}
+			}
+			for (const ItemStack& garment : inventory.worn) {
+				show(ItemPlace::Worn, garment);
 			}
 			for (const ItemStack& stack : inventory.items) {
 				show(ItemPlace::Pack, stack);
@@ -83,10 +87,15 @@ namespace ecs {
 	}
 
 	void shareLeftBehind(World& world, EntityID colonist) {
-		const auto* inventory = world.getComponent<Inventory>(colonist);
+		std::vector<EntityID> onThem;
+		if (const auto* inventory = world.getComponent<Inventory>(colonist)) {
+			forEachStackIn(colonist, *inventory, [&onThem](const PlacedStack& stack) { onThem.push_back(stack.uniqueItem); });
+			if (inventory->carryingPackagedEntity.has_value()) {
+				onThem.push_back(static_cast<EntityID>(*inventory->carryingPackagedEntity));
+			}
+		}
 		for (const EntityID thing : ownedBy(world, colonist)) {
-			const bool carried = inventory != nullptr && (holdsItem(*inventory, thing) || inventory->carryingPackagedEntity == static_cast<uint64_t>(thing));
-			if (!carried) {
+			if (std::ranges::find(onThem, thing) == onThem.end()) {
 				world.removeComponent<Owner>(thing);
 			}
 		}
@@ -127,6 +136,8 @@ namespace ecs {
 				return "both hands";
 			case ItemPlace::Belt:
 				return "belt";
+			case ItemPlace::Worn:
+				return "worn";
 			case ItemPlace::Pack:
 				return "pack";
 			case ItemPlace::Pile:
@@ -166,9 +177,23 @@ namespace ecs {
 		}
 
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		std::map<EntityID, std::vector<const assets::AssetDefinition*>> wornBy;
 		forEachPlacedStack(world, [&](const PlacedStack& stack) {
 			const std::string where = stack.defName + " in " + named(stack.holder) + "'s " + itemPlaceName(stack.place);
 			const auto*		  definition = registry.getDefinition(stack.defName);
+			if (stack.place == ItemPlace::Worn) {
+				if (definition == nullptr || definition->garment == nullptr) {
+					faults.push_back(stack.defName + " is worn by " + named(stack.holder) + " and is no garment");
+				} else {
+					std::vector<const assets::AssetDefinition*>& worn = wornBy[stack.holder];
+					for (const assets::AssetDefinition* other : worn) {
+						if (assets::clashingPlace(*other->garment, *definition->garment).has_value()) {
+							faults.push_back(other->defName + " and " + stack.defName + " clash, and " + named(stack.holder) + " wears both");
+						}
+					}
+					worn.push_back(definition);
+				}
+			}
 			const bool		  unique = definition != nullptr && definition->isUniqueItem();
 			if (stack.uniqueItem != kInvalidEntity) {
 				++placesOf[stack.uniqueItem];

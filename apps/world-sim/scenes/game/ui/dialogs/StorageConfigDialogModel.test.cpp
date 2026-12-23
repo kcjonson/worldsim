@@ -11,6 +11,7 @@
 #include <ecs/LandingPoints.test.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/UniqueItems.h>
+#include <ecs/Wearing.h>
 #include <ecs/World.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Colonist.h>
@@ -27,9 +28,11 @@
 #include <ecs/ItemCounts.test.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <algorithm>
 #include <cstdint>
+#include <filesystem>
 #include <utility>
 #include <vector>
 
@@ -407,6 +410,20 @@ namespace world_sim {
 			ecs::Goods fourth = ecs::makeGoods(world, kAxe, 1);
 			ASSERT_TRUE(world.getComponent<ecs::Inventory>(bo)->stowToBelt(std::move(fourth)).empty());
 			EXPECT_TRUE(ecs::ownersOfEveryKnown(world, registry, registry.getDefNameId(kAxe)).empty());
+		}
+
+		// The only shirt anybody knows of is the one on Ana's back.
+		TEST_F(StorageConfigDialogModelTest, AGarmentSomebodyWearsIsKnownAndTheirs) {
+			auto& registry = assets::AssetRegistry::Get();
+			registry.loadDefinitionsFromFolder((test_support::repoRoot() / "assets" / "world" / "garments" / "Shirt").string(), assets::AssetChecks::Authoring);
+			const ecs::EntityID ana = world.createEntity();
+			world.addComponent<ecs::Colonist>(ana, ecs::Colonist{"Ana"});
+			world.addComponent<ecs::Inventory>(ana, ecs::Inventory::createForColonist());
+			ecs::joinColony(world, ana);
+			const uint32_t shirt = registry.getDefNameId("Shirt");
+			EXPECT_TRUE(ecs::ownersOfEveryKnown(world, registry, shirt).empty());
+			ASSERT_TRUE(ecs::putOn(world, ana, ecs::makeGoods(world, "Shirt", 1)).empty());
+			EXPECT_EQ(ecs::ownersOfEveryKnown(world, registry, shirt), std::vector<ecs::EntityID>{ana});
 		}
 
 		// The Storage panel and the crafting panel leave Ana's axe out too: in a storage container, and staged at a station.

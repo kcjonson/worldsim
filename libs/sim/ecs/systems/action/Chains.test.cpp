@@ -29,6 +29,7 @@
 #include "../../SyntheticEntries.test.h"
 #include "../../ThoughtTesting.test.h"
 #include "../../UniqueItems.h"
+#include "../../Wearing.h"
 #include "../../World.h"
 #include "../../components/Action.h"
 #include "../../components/AgentRadius.h"
@@ -73,6 +74,7 @@
 #include <cstdint>
 #include <cmath>
 #include <functional>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -5974,6 +5976,10 @@ namespace ecs::test {
 			hatchet.category = assets::ItemCategory::Tool;
 			hatchet.toolType = "Hatchet";
 			assets::AssetRegistry::Get().registerTestDefinition(std::move(hatchet));
+			assets::AssetRegistry::Get().loadDefinitionsFromFolder(
+				(test_support::repoRoot() / "assets" / "world" / "garments" / "Shirt").string(), assets::AssetChecks::Authoring
+			);
+			ASSERT_NE(assets::AssetRegistry::Get().getDefinition("Shirt"), nullptr);
 			ana = createWanderer({0.0F, 0.0F}, "Ana");
 			bo = createWanderer({0.0F, 1.0F}, "Bo");
 		}
@@ -6058,11 +6064,11 @@ namespace ecs::test {
 			return kInvalidEntity;
 		}
 
-		/// A shared hatchet put in `colonist`'s pack; its id.
-		EntityID stackInPack(EntityID colonist) {
-			Goods		   hatchet = makeGoods(*world, "Hatchet", 1);
-			const EntityID item = hatchet.uniqueItems().front();
-			EXPECT_TRUE(inventory(colonist).addItem(std::move(hatchet)).empty());
+		/// A shared hatchet, or another unique item, put in `colonist`'s pack; its id.
+		EntityID stackInPack(EntityID colonist, const std::string& defName = "Hatchet") {
+			Goods		   thing = makeGoods(*world, defName, 1);
+			const EntityID item = thing.uniqueItems().front();
+			EXPECT_TRUE(inventory(colonist).addItem(std::move(thing)).empty());
 			return item;
 		}
 
@@ -6229,6 +6235,38 @@ namespace ecs::test {
 		world->destroyEntity(ana);
 		EXPECT_TRUE(runUntil([&] { return stocked(hers) && stocked(stored[0]); }, 60.0F));
 		EXPECT_TRUE(uniqueItemFaults(*world).empty());
+	}
+
+	// Of two shirts in his pack the shared one goes to a storage container that takes shirts, and his own stays with him.
+	TEST_F(ChainOwnerTest, HisOwnShirtStaysInHisPackWhenStorageTakesClothes) {
+		const EntityID shared = stackInPack(bo, "Shirt");
+		const EntityID his = stackInPack(bo, "Shirt");
+		setOwner(*world, his, bo);
+		const StorageRoot box = ruledRoot(bo, {0.0F, 8.0F}, "Shirt", 0, StoragePriority::High);
+		ASSERT_TRUE(runUntil([&] { return holdsItem(inventory(box.container), shared); }, 60.0F));
+		run(20.0F);
+		EXPECT_TRUE(holdsItem(inventory(bo), his));
+		EXPECT_EQ(offeredToward(bo, box.goal), 0);
+		EXPECT_TRUE(uniqueItemFaults(*world).empty());
+	}
+
+	// Clothes given away stay on whoever wears them, and nobody is sent for them. Off, they are set down like anything else.
+	TEST_F(ChainOwnerTest, NobodyTakesOffAShirtBecauseItWasGivenAway) {
+		keepWhatIsSetDown();
+		Goods		   goods = makeGoods(*world, "Shirt", 1);
+		const EntityID shirt = goods.uniqueItems().front();
+		ASSERT_TRUE(putOn(*world, bo, std::move(goods)).empty());
+		const auto& registry = assets::AssetRegistry::Get();
+		EXPECT_FALSE(targetOfItem(*world, registry, bo, shirt).has_value()) << "he has it on: there is nothing to fetch";
+		setOwner(*world, shirt, ana);
+		run(2.0F);
+		EXPECT_EQ(wornItems(inventory(bo)), std::vector<EntityID>{shirt});
+		EXPECT_EQ(ownerOf(*world, shirt), ana);
+		EXPECT_FALSE(targetOfItem(*world, registry, ana, shirt).has_value());
+
+		ASSERT_TRUE(inventory(bo).addItem(takeOff(*world, bo, shirt)).empty());
+		ASSERT_TRUE(runUntil([&] { return !setDown.empty(); }));
+		EXPECT_EQ(setDown, std::vector<EntityID>{shirt});
 	}
 
 	// Two shared ones to haul: one is given away while he walks to it, and Ana, who owns one where he goes next, dies as he

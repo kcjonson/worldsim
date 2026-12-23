@@ -19,28 +19,23 @@ namespace ecs {
 
 	} // namespace
 
-	std::vector<Worn::Garment> putOn(Worn& worn, Worn::Garment garment, const assets::AssetRegistry& registry) {
-		return assets::putOn(worn.garments, std::move(garment), [&](const Worn::Garment& other) -> const assets::GarmentDef* {
-			const assets::AssetDefinition* def = registry.getDefinition(other.defName);
-			return def != nullptr ? def->garment.get() : nullptr;
-		});
-	}
-
-	Worn wornOutfit(const assets::OutfitDef& outfit, const assets::AssetRegistry& registry) {
-		Worn worn;
+	WornLooks wornOutfit(const assets::OutfitDef& outfit, const assets::AssetRegistry& registry) {
+		WornLooks worn;
 		for (const assets::OutfitWearDef& wear : outfit.wears) {
 			const assets::AssetDefinition* def = registry.getDefinition(wear.garment);
 			if (def == nullptr || def->garment == nullptr) {
 				continue; // reported when the defs loaded (checkFigureReferences)
 			}
-			Worn::Garment garment{.defName = wear.garment, .colors = assets::wornGarment(*def->garment, wear).colors};
+			WornLooks::Garment garment{.defName = wear.garment, .colors = assets::wornGarment(*def->garment, wear).colors};
 			// What comes off is dropped: only an outfit whose garments clash, a load error, has any, and its later garment wins.
-			static_cast<void>(putOn(worn, std::move(garment), registry));
+			static_cast<void>(assets::putOn(worn.garments, std::move(garment), [&](const WornLooks::Garment& other) {
+				return registry.getDefinition(other.defName)->garment.get();
+			}));
 		}
 		return worn;
 	}
 
-	Worn rollWorn(const assets::FigureDef& figure, const assets::AssetRegistry& registry, std::mt19937& rng) {
+	WornLooks rollWorn(const assets::FigureDef& figure, const assets::AssetRegistry& registry, std::mt19937& rng) {
 		const assets::WardrobeDef& wardrobe = figure.wardrobe;
 		const assets::OutfitDef*   outfit = figure.outfits.empty() ? nullptr : &figure.outfits.front();
 		if (!wardrobe.starts.empty()) {
@@ -59,10 +54,10 @@ namespace ecs {
 			}
 			outfit = figure.outfit(picked->outfit);
 		}
-		Worn worn = outfit != nullptr ? wornOutfit(*outfit, registry) : Worn{};
+		WornLooks worn = outfit != nullptr ? wornOutfit(*outfit, registry) : WornLooks{};
 		for (const assets::WardrobeDyeDef& dye : wardrobe.dyes) {
 			const cedar::Color value = dye.values[drawIndex(rng, dye.values.size())];
-			const auto		   garment = std::ranges::find(worn.garments, dye.garment, &Worn::Garment::defName);
+			const auto		   garment = std::ranges::find(worn.garments, dye.garment, &WornLooks::Garment::defName);
 			if (garment == worn.garments.end()) {
 				continue;
 			}

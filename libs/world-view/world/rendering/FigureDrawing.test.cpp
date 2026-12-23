@@ -14,16 +14,18 @@
 #include <ecs/ColliderEntityIndex.h>
 #include <ecs/EntityPosition.h>
 #include <ecs/TestPlanetClock.test.h>
+#include <ecs/Wearing.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/AnimationState.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Body.h>
+#include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/Posture.h>
-#include <ecs/components/Worn.h>
+#include <ecs/figure/WornLooks.h>
 #include <ecs/figure/WornRoll.h>
 #include <ecs/components/Movement.h>
 #include <ecs/components/Task.h>
@@ -365,15 +367,20 @@ TEST_F(FigureDrawingTest, AFigureIsDrawnInWhatItWears) {
 			  return std::abs(vertex.r - color.r) < 1.0e-4F && std::abs(vertex.g - color.g) < 1.0e-4F && std::abs(vertex.b - color.b) < 1.0e-4F;
 		  });
 	};
-	const ecs::Worn		coat = ecs::wornOutfit(*human->figure->outfit("Coat"), registry);
-	ecs::Worn			dyed = coat;
+	const ecs::WornLooks coat = ecs::wornOutfit(*human->figure->outfit("Coat"), registry);
+	ecs::WornLooks		dyed = coat;
 	dyed.garments.back().colors[0] = *assets::parseRgbHexColor("#224466");
 	const ecs::EntityID first = add({3.0F, 0.0F});
 	const ecs::EntityID alike = add({6.0F, 0.0F});
 	const ecs::EntityID other = add({9.0F, 0.0F});
-	world.addComponent<ecs::Worn>(first, coat);
-	world.addComponent<ecs::Worn>(alike, coat);
-	world.addComponent<ecs::Worn>(other, dyed);
+	const auto dressed = [&](ecs::EntityID colonist, const ecs::WornLooks& looks) {
+		world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{});
+		world.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist());
+		ecs::dressIn(world, colonist, looks);
+	};
+	dressed(first, coat);
+	dressed(alike, coat);
+	dressed(other, dyed);
 	world.update(kFrameSeconds);
 	EXPECT_EQ(render.figureCounters().meshesRebuilt, 3U) << "the def's first outfit, the coat, and the coat in another colour";
 	EXPECT_EQ(render.figureCounters().people, 3U);
@@ -385,11 +392,21 @@ TEST_F(FigureDrawingTest, AFigureIsDrawnInWhatItWears) {
 	EXPECT_FALSE(drawnIn(render.getRenderData()[0], "#6A4F3A"));
 	EXPECT_TRUE(drawnIn(render.getRenderData()[3], "#224466"));
 
-	*world.getComponent<ecs::Worn>(first) = ecs::wornOutfit(*human->figure->outfit("Guard"), registry);
+	for (const ecs::WornLooks::Garment& garment : ecs::wornOutfit(*human->figure->outfit("Guard"), registry).garments) {
+		for (ecs::Goods& off : ecs::putOn(world, first, ecs::makeGoods(world, garment.defName, 1))) {
+			ecs::spend(world, std::move(off));
+		}
+	}
 	world.update(kFrameSeconds);
 	EXPECT_NE(render.getRenderData()[1].figureMesh, render.getRenderData()[2].figureMesh);
 	EXPECT_TRUE(drawnIn(render.getRenderData()[1], "#9AA4AC")) << "the Breastplate's steel";
 	EXPECT_TRUE(drawnIn(render.getRenderData()[2], "#6A4F3A")) << "the other still in his coat";
+
+	for (const ecs::EntityID garment : ecs::wornItems(*world.getComponent<ecs::Inventory>(alike))) {
+		ecs::spend(world, ecs::takeOff(world, alike, garment));
+	}
+	world.update(kFrameSeconds);
+	EXPECT_FALSE(drawnIn(render.getRenderData()[2], "#6A4F3A")) << "bare once it is off";
 }
 
 // A frame builds one mesh for figures that have one to draw meanwhile: the rest keep the mesh they held, none goes

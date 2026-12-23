@@ -11,7 +11,6 @@
 #include <assets/ConstructionRegistry.h>
 #include <assets/MoodConfig.h>
 #include <assets/RecipeRegistry.h>
-#include <assets/figure/FigureDef.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/ItemCounts.test.h>
@@ -79,18 +78,17 @@ namespace world_sim {
 		EXPECT_EQ(content.colonist->moodLabel, "Collapsing");
 	}
 
-	// A coat says what it is made of and whose it is, in the pack, on the belt, and lying on the ground; a shared one names nobody.
+	// A shirt says what it is made of and whose it is, in the pack, on the belt, and lying on the ground; a shared one names nobody.
 	TEST_F(SelectionAdapterTest, AUniqueItemNamesItsMaterialAndOwner) {
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-		for (const char* name : {"Coat", "Leather", "Carcass", "Axe"}) {
+		registry.loadDefinitionsFromFolder((test_support::repoRoot() / "assets" / "world" / "garments" / "Shirt").string(), assets::AssetChecks::Authoring);
+		ASSERT_NE(registry.getDefinition("Shirt"), nullptr);
+		for (const char* name : {"Leather", "Carcass", "Axe"}) {
 			assets::AssetDefinition definition;
 			definition.defName = name;
 			definition.label = name;
 			definition.itemProperties = assets::ItemProperties{};
 			definition.itemProperties->stackSize = 1;
-			if (definition.defName == "Coat") {
-				definition.garment = std::make_shared<assets::GarmentDef>();
-			}
 			if (definition.defName == "Axe") {
 				definition.toolType = "Axe";
 			}
@@ -100,12 +98,12 @@ namespace world_sim {
 		world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Ada"});
 		world.addComponent<ecs::Mood>(colonist, ecs::Mood{});
 		auto& inventory = world.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist());
-		ASSERT_TRUE(inventory.addItem(ecs::makeGoods(world, "Coat", 1, "Leather")).empty());
-		ASSERT_EQ(addItem(world, inventory, "Coat", 1), 1U);
+		ASSERT_TRUE(inventory.addItem(ecs::makeGoods(world, "Shirt", 1, "Leather")).empty());
+		ASSERT_EQ(addItem(world, inventory, "Shirt", 1), 1U);
 		ecs::setOwner(world, inventory.items[0].uniqueItem, colonist);
-		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->backpack, (std::vector<std::string>{"Coat, Leather (Ada's)", "Coat"}));
+		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->backpack, (std::vector<std::string>{"Shirt, Leather (Ada's)", "Shirt"}));
 		ASSERT_TRUE(inventory.stowToBelt(inventory.takeFromSlot(0, 1)).empty());
-		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->belt, (std::vector<std::string>{"Coat, Leather (Ada's)"}));
+		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->belt, (std::vector<std::string>{"Shirt, Leather (Ada's)"}));
 
 		const ecs::EntityID pile = world.createEntity();
 		ecs::layOnPile(world.addComponent<ecs::ResourceStack>(pile), ecs::liftFrom(inventory.belt[0], 1));
@@ -121,7 +119,7 @@ namespace world_sim {
 			}
 			return std::nullopt;
 		};
-		EXPECT_EQ(std::get<TextSlot>(slotsOf(pile, "Coat")[1]).value, "Leather");
+		EXPECT_EQ(std::get<TextSlot>(slotsOf(pile, "Shirt")[1]).value, "Leather");
 
 		// Its owner is a choice of the colony's colonists and Shared, which the player changes there.
 		const auto colonistNamed = [this](const char* name) {
@@ -139,7 +137,7 @@ namespace world_sim {
 			}
 			return names;
 		};
-		std::optional<ChoiceSlot> owner = choiceOf(pile, "Coat");
+		std::optional<ChoiceSlot> owner = choiceOf(pile, "Shirt");
 		ASSERT_TRUE(owner.has_value());
 		EXPECT_EQ(owner->label, "Owner");
 		EXPECT_EQ(labels(*owner), (std::vector<std::string>{"Shared", "Ada", "Bo"})) << "Ada left the colony and is still its owner";
@@ -147,11 +145,11 @@ namespace world_sim {
 
 		owner->onChoose(owner->options[2].value);
 		EXPECT_EQ(ecs::ownerOf(world, pile), bo);
-		owner = choiceOf(pile, "Coat");
+		owner = choiceOf(pile, "Shirt");
 		EXPECT_EQ(labels(*owner), (std::vector<std::string>{"Shared", "Bo"}));
 		owner->onChoose(owner->options[0].value);
 		EXPECT_EQ(ecs::ownerOf(world, pile), ecs::kInvalidEntity);
-		EXPECT_EQ(choiceOf(pile, "Coat")->value, choiceOf(pile, "Coat")->options[0].value);
+		EXPECT_EQ(choiceOf(pile, "Shirt")->value, choiceOf(pile, "Shirt")->options[0].value);
 
 		const ecs::EntityID axe = world.createEntity();
 		ecs::layOnPile(world.addComponent<ecs::ResourceStack>(axe), ecs::makeGoods(world, "Axe", 1));

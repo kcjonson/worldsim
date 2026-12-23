@@ -5,6 +5,14 @@
     <defName>Backpack</defName>
     <label>Backpack</label>
     <assetType>garment</assetType>
+    <category>Clothing</category>
+    <item>
+      <stackSize>1</stackSize>
+      <mass>1.2</mass>
+    </item>
+    <capabilities>
+      <carryable quantity="1"/>
+    </capabilities>
     <garment fits="Human" kind="pack" places="back">
       <color name="main" value="#8A7A4A"/>
       <color name="trim" value="#5D5231"/>

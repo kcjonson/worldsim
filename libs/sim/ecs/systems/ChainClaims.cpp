@@ -241,7 +241,7 @@ namespace ecs {
 			}
 		});
 		const auto* at = world.getComponent<Location>(holder);
-		if (at == nullptr || (holder != colonist && world.hasComponent<Colonist>(holder))) {
+		if (at == nullptr || place == ItemPlace::Worn || (holder != colonist && world.hasComponent<Colonist>(holder))) {
 			return std::nullopt;
 		}
 		ChainTarget target;

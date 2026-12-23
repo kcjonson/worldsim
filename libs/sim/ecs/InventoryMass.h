@@ -48,7 +48,7 @@ namespace ecs {
 	}
 
 	/// Mass of everything the inventory carries that counts as cargo, kilograms.
-	/// Excludes tools (equipment). Hand slots and backpack are both summed.
+	/// Excludes tools (equipment) and worn clothes. Hand slots and backpack are both summed.
 	[[nodiscard]] inline float carriedCargoMassKg(const Inventory& inv, const assets::AssetRegistry& registry) {
 		float total = 0.0F;
 

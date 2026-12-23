@@ -104,13 +104,14 @@ namespace ecs {
 						putAway(inventory.takeFromSlot(*index, inventory.items[*index].quantity));
 						continue;
 					}
-					// Only tools hold the pack's slots: one moved to the belt or a free hand frees a slot
-					// and keeps the tool. A tool a suspended record carries goes only when no other will do,
+					// Only tools and what is somebody's hold the pack's slots: one moved to the belt or a free hand
+					// frees a slot and keeps the thing. A tool a suspended record carries goes only when no other will do,
 					// and then to a free hand before the belt: carried goods are counted in the hands and the
 					// pack, so on the belt it is lost to its record. With no hand free it takes the belt all
 					// the same, since eating comes before the delivery.
 					const auto movable = [&](const ItemStack& stack) {
-						return stack.quantity == 1 && isTool(stack.defName) && !ecs::itemIsTwoHand(registry, stack.defName);
+						return stack.quantity == 1 && (isTool(stack.defName) || !mayTake(world, kInvalidEntity, stack.uniqueItem)) &&
+							   !ecs::itemIsTwoHand(registry, stack.defName);
 					};
 					auto tool = std::find_if(inventory.items.rbegin(), inventory.items.rend(), [&](const ItemStack& stack) {
 						return movable(stack) && !underClaim(stack.defName);

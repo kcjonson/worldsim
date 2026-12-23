@@ -33,8 +33,8 @@ namespace ecs {
 	/// Once for each world, before it holds any.
 	void followDestroyedHoldersAndOwners(World& world);
 
-	/// Where an item is: a slot of an inventory, or a pile. A two-hand item is in BothHands once.
-	enum class ItemPlace : std::uint8_t { LeftHand, RightHand, BothHands, Belt, Pack, Pile };
+	/// Where an item is: a slot of an inventory, on the body, or a pile. A two-hand item is in BothHands once.
+	enum class ItemPlace : std::uint8_t { LeftHand, RightHand, BothHands, Belt, Worn, Pack, Pile };
 
 	/// "left hand", "pack", ...
 	[[nodiscard]] const char* itemPlaceName(ItemPlace place);

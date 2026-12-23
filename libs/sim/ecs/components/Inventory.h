@@ -83,11 +83,12 @@ namespace ecs {
 		return def != nullptr && def->handsRequired >= 2;
 	}
 
-	/// Inventory component - stores items as physical stacks, with hand slots and a belt.
+	/// Inventory component - stores items as physical stacks, with hand slots, a belt, and what is worn.
 	///
 	/// Colonists have:
 	/// - 2 hand slots (leftHand, rightHand) for actively held items
 	/// - Backpack (items list) for stored stacks
+	/// - Worn garments, which are not carried
 	///
 	/// Carrying rules:
 	/// - 1-hand items: can be held in hand OR stored in backpack
@@ -113,6 +114,14 @@ namespace ecs {
 		std::array<std::optional<ItemStack>, 2> belt;
 
 		// ============================================================================
+		// Worn
+		// ============================================================================
+
+		/// The garments on, innermost first and none clashing, one unique item a stack. Changed only by putOn and takeOff
+		/// (Wearing.h). Clothes on the body are not carried: no count, slot, mass, or hand below includes them.
+		std::vector<ItemStack> worn;
+
+		// ============================================================================
 		// Large Entity Carrying
 		// ============================================================================
 
@@ -133,8 +142,8 @@ namespace ecs {
 		/// Number of slots: how many distinct stacks the backpack can hold.
 		uint32_t maxCapacity = 10;
 
-		/// Max cargo weight this entity can carry, kilograms. Tools (equipment) don't count
-		/// against it; see ecs::carriedCargoMassKg. Caps how much a colonist hauls per trip.
+		/// Max cargo weight this entity can carry, kilograms. Tools (equipment) and worn clothes don't
+		/// count against it; see ecs::carriedCargoMassKg. Caps how much a colonist hauls per trip.
 		float carryCapacityKg = 35.0F;
 
 		/// Per-stack cap for `defName`: the item's stackSize, or unbounded (UINT32_MAX) when
@@ -240,7 +249,7 @@ namespace ecs {
 		/// Check if backpack is empty.
 		[[nodiscard]] bool isEmpty() const { return items.empty(); }
 
-		/// Check if completely empty (no items in hands, belt, backpack, or carrying entity)
+		/// Check if nothing is carried (no items in hands, belt, backpack, or carrying entity)
 		[[nodiscard]] bool isCompletelyEmpty() const {
 			const bool beltEmpty = !belt[0].has_value() && !belt[1].has_value();
 			return items.empty() && !leftHand.has_value() && !rightHand.has_value() && beltEmpty &&

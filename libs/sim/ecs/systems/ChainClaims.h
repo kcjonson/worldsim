@@ -101,8 +101,8 @@ namespace ecs {
 	[[nodiscard]] bool adoptsSuspended(const SuspendedWork& record, const ChainGoal& goal, EntityID destination);
 
 	/// The target a chain walks to and takes from to fetch `item` itself, wherever it is: a pile, a storage container, a
-	/// station's store, or `colonist`'s own pack or belt, from which a take draws it into his hand. None while another
-	/// colonist holds it, or when it is another's or gone.
+	/// station's store, or `colonist`'s own pack or belt, from which a take draws it into his hand. None while
+	/// somebody wears it or another colonist holds it, or when it is another's or gone.
 	[[nodiscard]] std::optional<ChainTarget>
 	targetOfItem(const World& world, const assets::AssetRegistry& registry, EntityID colonist, EntityID item);
 

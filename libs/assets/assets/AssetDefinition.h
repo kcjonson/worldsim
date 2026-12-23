@@ -100,11 +100,12 @@ namespace assets {
 		Food,		 // Berries, meals
 		Tool,		 // Axes, hammers, weapons
 		Furniture,	 // Storage containers, crafting stations
+		Clothing,	 // Garments
 		Count
 	};
 
 	/// Each item category's name in a definition's <category>, by ItemCategory after None, which has no name.
-	inline constexpr std::array<const char*, 4> kItemCategoryNames = {"RawMaterial", "Food", "Tool", "Furniture"};
+	inline constexpr std::array<const char*, 5> kItemCategoryNames = {"RawMaterial", "Food", "Tool", "Furniture", "Clothing"};
 	static_assert(kItemCategoryNames.size() == static_cast<std::size_t>(ItemCategory::Count) - 1, "a name for every ItemCategory but None");
 
 	/// The category's name; "None" for the one that has none.
@@ -114,7 +115,7 @@ namespace assets {
 	}
 
 	/// Each item category's label as the player reads it, by ItemCategory after None.
-	inline constexpr std::array<const char*, 4> kItemCategoryLabels = {"Raw Materials", "Food", "Tools", "Furniture"};
+	inline constexpr std::array<const char*, 5> kItemCategoryLabels = {"Raw Materials", "Food", "Tools", "Furniture", "Clothing"};
 	static_assert(kItemCategoryLabels.size() == kItemCategoryNames.size(), "a label for every ItemCategory but None");
 
 	/// The category's label as the player reads it; "Items" for None.
@@ -132,7 +133,7 @@ namespace assets {
 		return static_cast<ItemCategory>(found - kItemCategoryNames.begin() + 1);
 	}
 
-	/// Every category's name in one line, "RawMaterial, Food, Tool, Furniture", for a message about a wrong one.
+	/// Every category's name in one line, "RawMaterial, Food, ...", for a message about a wrong one.
 	[[nodiscard]] inline std::string itemCategoryNameList() {
 		std::string list;
 		for (const char* name : kItemCategoryNames) {

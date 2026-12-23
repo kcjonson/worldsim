@@ -40,7 +40,7 @@
 #include <ecs/CreaturePose.h>
 #include <ecs/EntityID.h>
 #include <ecs/components/Body.h>
-#include <ecs/components/Worn.h>
+#include <ecs/figure/WornLooks.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <cstddef>
@@ -175,11 +175,11 @@ namespace worldview {
 
 	  private:
 		/// One person of a figure def: no body is the def's base body, which a figure with no ecs::Body is drawn as,
-		/// and no worn is the def's first outfit, which a figure with no ecs::Worn wears.
+		/// and no worn is the def's first outfit, which a figure with no ecs::Inventory wears.
 		struct Person {
 			const assets::FigureDef* figure = nullptr;
 			std::optional<ecs::Body> body;
-			std::optional<ecs::Worn> worn;
+			std::optional<ecs::WornLooks> worn;
 			bool					 operator==(const Person&) const = default;
 		};
 		struct PersonHash {
@@ -232,6 +232,7 @@ namespace worldview {
 			FigureKey								  wanted;			///< its pose's key, while it waits
 			uint64_t								  waitingSince = 0; ///< the frame its build was first put off; 0 when it draws its own
 			const Look*								  look = nullptr;
+			std::vector<ecs::EntityID>				  worn; ///< the garments `look` was made from
 			/// The look its mesh was built from: not `look` while it waits in the clothes it had for the ones it has.
 			const Look* meshLook = nullptr;
 			glm::vec2								  ground{0.0F};		///< where its pose or its Location puts it
@@ -295,9 +296,9 @@ namespace worldview {
 			uint64_t							   usedFrame = 0;
 		};
 
-		/// The look of `entity`, a figure of `def` with `body` in `worn`: the def's base body for no body, its first
-		/// outfit for no worn.
-		[[nodiscard]] const Look* lookOf(ecs::EntityID entity, const assets::AssetDefinition& def, const ecs::Body* body, const ecs::Worn* worn);
+		/// The look of `entity`, a figure of `def`, in what it has on: the def's base body for one with no Body, its first
+		/// outfit for one with no Inventory. `mine` keeps the look and the garments it was read from.
+		[[nodiscard]] const Look* lookOf(const ecs::World& world, ecs::EntityID entity, const assets::AssetDefinition& def, Held& mine);
 		/// Null, and remembered so, when the mesh cannot be built.
 		[[nodiscard]] std::shared_ptr<const assets::PackedFigureMesh> built(const FigureKey& key, const Look& look);
 		[[nodiscard]] Shape*									shapeOf(ecs::EntityID entity);

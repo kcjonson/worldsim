@@ -36,7 +36,6 @@
 #include <ecs/systems/ShippedPriorityConfig.test.h>
 
 #include <assets/AssetRegistry.h>
-#include <assets/figure/FigureDef.h>
 
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
@@ -45,12 +44,14 @@
 #include "../ecs/ItemCounts.test.h"
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <glm/geometric.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
 #include <memory>
 #include <new>
 #include <numbers>
@@ -1207,34 +1208,31 @@ namespace queries::test {
 	// A thing somebody owns is only a candidate for them, taken as the one item it is; for anybody else, and for the
 	// colony's work, there is nothing there to take. A pile of his own beside a shared one is his first.
 	TEST_F(QueriesTest, AnOwnedPileIsItsOwnersAloneAndNoWorkTakesIt) {
-		assets::AssetDefinition coatDefinition;
-		coatDefinition.defName = "Coat";
-		coatDefinition.garment = std::make_shared<assets::GarmentDef>();
-		coatDefinition.capabilities.carryable = assets::CarryableCapability{1};
-		coatDefinition.itemProperties = assets::ItemProperties{};
-		coatDefinition.itemProperties->stackSize = 1;
-		assets::AssetRegistry::Get().registerTestDefinition(std::move(coatDefinition));
-		load(R"(<query id="coat"><from pile="Coat"/><weigh fact="distance" by="-1"/><weigh fact="owned_by_self" by="10"/></query>
-			<query id="any_coat"><from pile="Coat"/><weigh fact="distance" by="-1"/><weigh fact="has_owner" by="-1"/></query>
-			<query id="own_coat"><from pile="Coat"/><weigh fact="distance" by="-1"/><weigh fact="owned_by_self" by="60"/></query>)");
-		const uint32_t		coat = assets::AssetRegistry::Get().getDefNameId("Coat");
+		assets::AssetRegistry::Get().loadDefinitionsFromFolder(
+			(test_support::repoRoot() / "assets" / "world" / "garments" / "Shirt").string(), assets::AssetChecks::Authoring
+		);
+		ASSERT_NE(assets::AssetRegistry::Get().getDefinition("Shirt"), nullptr);
+		load(R"(<query id="shirt"><from pile="Shirt"/><weigh fact="distance" by="-1"/><weigh fact="owned_by_self" by="10"/></query>
+			<query id="any_shirt"><from pile="Shirt"/><weigh fact="distance" by="-1"/><weigh fact="has_owner" by="-1"/></query>
+			<query id="own_shirt"><from pile="Shirt"/><weigh fact="distance" by="-1"/><weigh fact="owned_by_self" by="60"/></query>)");
+		const uint32_t		shirt = assets::AssetRegistry::Get().getDefNameId("Shirt");
 		ecs::World			pileWorld;
 		ecs::LoosePileIndex piles;
 		world.world = &pileWorld;
 		world.piles = &piles;
 		const ecs::EntityID ana = pileWorld.createEntity();
 		const ecs::EntityID bo = pileWorld.createEntity();
-		const auto			layCoat = [&](glm::vec2 at, ecs::EntityID owner) {
-			 ecs::Goods			 goods = ecs::makeGoods(pileWorld, "Coat", 1);
+		const auto			layShirt = [&](glm::vec2 at, ecs::EntityID owner) {
+			 ecs::Goods			 goods = ecs::makeGoods(pileWorld, "Shirt", 1);
 			 const ecs::EntityID item = goods.uniqueItems().front();
 			 const ecs::EntityID pile = pileWorld.createEntity();
 			 ecs::layOnPile(pileWorld.addComponent<ecs::ResourceStack>(pile), std::move(goods));
-			 piles.add(pile, coat, kLanding + at);
-			 remember(at, coat, assets::CapabilityType::Carryable);
+			 piles.add(pile, shirt, kLanding + at);
+			 remember(at, shirt, assets::CapabilityType::Carryable);
 			 ecs::setOwner(pileWorld, item, owner);
 			 return item;
 		};
-		const ecs::EntityID hers = layCoat({5.0F, 0.0F}, ana);
+		const ecs::EntityID hers = layShirt({5.0F, 0.0F}, ana);
 		const auto			ask = [&](std::string_view name, ecs::EntityID creature, bool sharedOnly = false) {
 			 QueryRequest asked = request(name);
 			 asked.creature = creature;
@@ -1242,39 +1240,39 @@ namespace queries::test {
 			 asked.claims = readingAt(kUseClaim | kSourceClaim, "ordinary_need");
 			 return run(asked);
 		};
-		const QueryCandidate& own = pickOf(ask("coat", ana));
+		const QueryCandidate& own = pickOf(ask("shirt", ana));
 		EXPECT_EQ(own.uniqueItem, hers);
 		EXPECT_EQ(own.claimKind, assets::ClaimKind::Use);
 		EXPECT_EQ(own.claimTarget, ecs::ClaimTarget::entity(hers));
 		EXPECT_FLOAT_EQ(own.score, 5.0F);
 		for (const bool forWork : {false, true}) {
-			const QueryResult passed = ask("coat", forWork ? ana : bo, forWork);
+			const QueryResult passed = ask("shirt", forWork ? ana : bo, forWork);
 			EXPECT_EQ(passed.outcome, QueryOutcome::AllPassedOver);
 			EXPECT_EQ(passed.waitingOnReason, PassOverReason::Owned);
 		}
-		QueryRequest counted = request("coat");
+		QueryRequest counted = request("shirt");
 		counted.creature = bo;
 		EXPECT_EQ(evaluator->count(counted, world).survivors, 0U);
 
-		const ecs::EntityID sharedCoat = layCoat({3.0F, 0.0F}, ecs::kInvalidEntity);
-		EXPECT_EQ(pickOf(ask("coat", ana)).uniqueItem, hers) << "2 m farther, and hers";
-		EXPECT_EQ(pickOf(ask("coat", bo)).uniqueItem, ecs::kInvalidEntity);
-		EXPECT_FLOAT_EQ(pickOf(ask("any_coat", ana)).score, -3.0F);
+		const ecs::EntityID sharedShirt = layShirt({3.0F, 0.0F}, ecs::kInvalidEntity);
+		EXPECT_EQ(pickOf(ask("shirt", ana)).uniqueItem, hers) << "2 m farther, and hers";
+		EXPECT_EQ(pickOf(ask("shirt", bo)).uniqueItem, ecs::kInvalidEntity);
+		EXPECT_FLOAT_EQ(pickOf(ask("any_shirt", ana)).score, -3.0F);
 
 		// Hers no longer, it is a shared one like the other, and the facts read so at once.
 		ecs::setOwner(pileWorld, hers, ecs::kInvalidEntity);
-		EXPECT_FLOAT_EQ(pickOf(ask("coat", ana)).score, -3.0F);
+		EXPECT_FLOAT_EQ(pickOf(ask("shirt", ana)).score, -3.0F);
 
 		// One of hers too far off for the walk alone to look: her own could still be worth it there, and a shared one never.
-		const ecs::EntityID far = layCoat({50.0F, 0.0F}, ana);
-		EXPECT_EQ(pickOf(ask("own_coat", ana)).uniqueItem, far);
-		EXPECT_FLOAT_EQ(pickOf(ask("own_coat", bo)).score, -3.0F);
+		const ecs::EntityID far = layShirt({50.0F, 0.0F}, ana);
+		EXPECT_EQ(pickOf(ask("own_shirt", ana)).uniqueItem, far);
+		EXPECT_FLOAT_EQ(pickOf(ask("own_shirt", bo)).score, -3.0F);
 
 		// The shared ones by name are left to whoever has claimed them by their ids.
-		holdClaim(ecs::Claim::use(sharedCoat), Holding::Work, "critical_need");
-		EXPECT_FLOAT_EQ(pickOf(ask("coat", bo)).score, -5.0F);
+		holdClaim(ecs::Claim::use(sharedShirt), Holding::Work, "critical_need");
+		EXPECT_FLOAT_EQ(pickOf(ask("shirt", bo)).score, -5.0F);
 		holdClaim(ecs::Claim::use(hers), Holding::Work, "critical_need");
-		const QueryResult passed = ask("coat", bo);
+		const QueryResult passed = ask("shirt", bo);
 		EXPECT_EQ(passed.outcome, QueryOutcome::AllPassedOver);
 		EXPECT_EQ(passed.waitingOnReason, PassOverReason::Claimed);
 	}

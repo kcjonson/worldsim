@@ -65,6 +65,7 @@ add_library(sim
     ecs/StoreOrDrop.cpp
     ecs/ThoughtPruning.cpp
     ecs/ThoughtTypes.cpp
+    ecs/Wearing.cpp
     ecs/WildAnimals.cpp
     ecs/WorkServices.cpp
     ecs/SpawnedThings.cpp

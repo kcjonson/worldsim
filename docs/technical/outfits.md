@@ -47,7 +47,7 @@ What's wanted only because its spot would be bare comes last in both. So boots w
 
 A garment that comes off because another takes its spot comes off in the same step.
 
-What clashes, and what comes off for what, is `assets::clashingPlace` and `assets::putOn`, the rules the figure is dressed by.
+What clashes, and what comes off for what, is `assets::clashingPlace` and `assets::putOn`, the rules a colonist is dressed by (`ecs::putOn` and `ecs::takeOff`, [Worn](physical-stack-inventory.md#worn)).
 
 ### Which garment
 

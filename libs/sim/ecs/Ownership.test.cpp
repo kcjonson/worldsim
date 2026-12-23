@@ -10,6 +10,7 @@
 #include "LoosePileIndex.h"
 #include "StoreOrDrop.h"
 #include "UniqueItems.h"
+#include "Wearing.h"
 #include "World.h"
 #include "components/Appearance.h"
 #include "components/Colonist.h"
@@ -25,18 +26,24 @@
 #include <assets/RecipeDef.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
+#include <filesystem>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace ecs::test {
 
-	/// Ana, Bo, and coats: some Ana's, some shared.
+	/// Ana, Bo, and shirts: some Ana's, some shared.
 	class OwnershipTest : public ::testing::Test {
 	  protected:
 		void SetUp() override {
 			assets::AssetRegistry::Get().clearDefinitions();
-			registerItem("Coat", 1, 1);
+			assets::AssetRegistry::Get().loadDefinitionsFromFolder(
+				(test_support::repoRoot() / "assets" / "world" / "garments" / "Shirt").string(), assets::AssetChecks::Authoring
+			);
+			ASSERT_NE(assets::AssetRegistry::Get().getDefinition("Shirt"), nullptr);
 			registerItem("Carcass", 1, 2);
 			registerItem("Stick", 40, 1);
 			registerItem("Berry", 20, 1);
@@ -68,18 +75,26 @@ namespace ecs::test {
 
 		Inventory& carried(EntityID colonist) { return *world.getComponent<Inventory>(colonist); }
 
-		/// A coat of `owner`'s, a shared one for kInvalidEntity.
-		Goods coatOf(EntityID owner) {
-			Goods coat = makeGoods(world, "Coat", 1);
-			setOwner(world, coat.uniqueItems().front(), owner);
-			return coat;
+		/// A shirt of `owner`'s, a shared one for kInvalidEntity.
+		Goods shirtOf(EntityID owner) {
+			Goods shirt = makeGoods(world, "Shirt", 1);
+			setOwner(world, shirt.uniqueItems().front(), owner);
+			return shirt;
 		}
 
-		/// A coat of `owner`'s in `inventory`'s pack; its id.
-		EntityID packCoat(Inventory& inventory, EntityID owner) {
-			Goods		   coat = coatOf(owner);
-			const EntityID item = coat.uniqueItems().front();
-			EXPECT_TRUE(inventory.addItem(std::move(coat)).empty());
+		/// A shirt of `owner`'s in `inventory`'s pack; its id.
+		EntityID packShirt(Inventory& inventory, EntityID owner) {
+			Goods		   shirt = shirtOf(owner);
+			const EntityID item = shirt.uniqueItems().front();
+			EXPECT_TRUE(inventory.addItem(std::move(shirt)).empty());
+			return item;
+		}
+
+		/// A new shirt on `colonist`; its id.
+		EntityID putOnShirt(EntityID colonist) {
+			Goods		   shirt = makeGoods(world, "Shirt", 1);
+			const EntityID item = shirt.uniqueItems().front();
+			EXPECT_TRUE(putOn(world, colonist, std::move(shirt)).empty());
 			return item;
 		}
 
@@ -96,36 +111,38 @@ namespace ecs::test {
 	};
 
 	TEST_F(OwnershipTest, OnlyItsOwnerMayTakeAThingAndAnyoneASharedOne) {
-		Goods		   coat = coatOf(ana);
-		const EntityID item = coat.uniqueItems().front();
+		Goods		   shirt = shirtOf(ana);
+		const EntityID item = shirt.uniqueItems().front();
 		EXPECT_TRUE(mayTake(world, ana, item));
 		EXPECT_FALSE(mayTake(world, bo, item));
 		EXPECT_FALSE(mayTake(world, kInvalidEntity, item)) << "the colony's work takes only what is shared";
-		EXPECT_TRUE(anyOwned(world, coat));
+		EXPECT_TRUE(anyOwned(world, shirt));
 
 		setOwner(world, item, kInvalidEntity);
 		EXPECT_TRUE(mayTake(world, bo, item));
 		EXPECT_TRUE(mayTake(world, kInvalidEntity, item));
-		EXPECT_FALSE(anyOwned(world, coat));
+		EXPECT_FALSE(anyOwned(world, shirt));
 		EXPECT_TRUE(mayTake(world, kInvalidEntity, kInvalidEntity)) << "a counted good is nobody's";
-		spend(world, std::move(coat));
+		spend(world, std::move(shirt));
 	}
 
 	// By name is shared goods, even for the owner: what is his stays where it is until he takes that very one.
 	TEST_F(OwnershipTest, ByNameCountsAndTakesOnlyWhatIsShared) {
 		Inventory&	   pack = carried(ana);
-		const EntityID shared = packCoat(pack, kInvalidEntity);
-		const EntityID hers = packCoat(pack, ana);
-		pack.rightHand = stackOf(world, "Coat");
+		const EntityID shared = packShirt(pack, kInvalidEntity);
+		const EntityID hers = packShirt(pack, ana);
+		pack.rightHand = stackOf(world, "Shirt");
 		const EntityID inHand = pack.rightHand->uniqueItem;
-		ASSERT_TRUE(stowToBelt(world, pack, "Coat"));
-		EXPECT_EQ(availableQuantity(pack, "Coat"), 3U) << "in her pack and hands, whoever's";
-		EXPECT_EQ(sharedQuantity(world, pack, "Coat"), 2U);
+		ASSERT_TRUE(stowToBelt(world, pack, "Shirt"));
+		const EntityID worn = putOnShirt(ana);
+		setOwner(world, worn, kInvalidEntity);
+		EXPECT_EQ(availableQuantity(pack, "Shirt"), 3U) << "in her pack and hands, whoever's";
+		EXPECT_EQ(sharedQuantity(world, pack, "Shirt"), 2U);
 
-		Goods first = removeShared(world, pack, "Coat", 1);
+		Goods first = removeShared(world, pack, "Shirt", 1);
 		ASSERT_EQ(first.quantity(), 1U);
 		EXPECT_EQ(first.uniqueItems().front(), shared) << "her own is passed over though it is in the last slot";
-		Goods rest = removeShared(world, pack, "Coat", 5);
+		Goods rest = removeShared(world, pack, "Shirt", 5);
 		ASSERT_EQ(rest.quantity(), 1U);
 		EXPECT_EQ(rest.uniqueItems().front(), inHand);
 		EXPECT_TRUE(holdsItem(pack, hers));
@@ -137,6 +154,7 @@ namespace ecs::test {
 		EXPECT_TRUE(takeItem(pack, hers).empty()) << "it is there no longer";
 		first.join(std::move(rest));
 		first.join(std::move(own));
+		EXPECT_EQ(wornItems(pack), std::vector<EntityID>{worn}) << "nothing by name comes off her back, shared or not";
 		EXPECT_TRUE(uniqueItemFaults(world, first.uniqueItems()).empty());
 		spend(world, std::move(first));
 	}
@@ -155,11 +173,11 @@ namespace ecs::test {
 		EXPECT_TRUE(uniqueItemFaults(world).empty());
 	}
 
-	// Somebody is on his way for one coat of the two: a take by name leaves him that one.
+	// Somebody is on his way for one shirt of the two: a take by name leaves him that one.
 	TEST_F(OwnershipTest, ByNameLeavesAnItemClaimedByItsId) {
 		Inventory	   store = Inventory::createForStorage();
-		const EntityID other = packCoat(store, kInvalidEntity);
-		const EntityID claimed = packCoat(store, kInvalidEntity);
+		const EntityID other = packShirt(store, kInvalidEntity);
+		const EntityID claimed = packShirt(store, kInvalidEntity);
 		Task&		   task = world.addComponent<Task>(bo, Task{});
 		task.chain.depth = 1;
 		task.instanceId = task.claimSeq = 1;
@@ -167,7 +185,7 @@ namespace ecs::test {
 		ClaimIndex claims;
 		claims.rebuild(world);
 
-		Goods taken = removeShared(world, store, "Coat", 2, {.index = &claims, .self = {}});
+		Goods taken = removeShared(world, store, "Shirt", 2, {.index = &claims, .self = {}});
 		ASSERT_EQ(taken.quantity(), 1U);
 		EXPECT_EQ(taken.uniqueItems().front(), other);
 		EXPECT_TRUE(holdsItem(store, claimed));
@@ -175,23 +193,23 @@ namespace ecs::test {
 		spend(world, takeItem(store, claimed));
 	}
 
-	// Two coats lie at one spot, Ana's and a shared one.
+	// Two shirts lie at one spot, Ana's and a shared one.
 	TEST_F(OwnershipTest, APileIsFoundForWhoMayTakeIt) {
-		const uint32_t coatId = assets::AssetRegistry::Get().getDefNameId("Coat");
-		const EntityID hers = pileOf(coatOf(ana));
-		const EntityID herCoat = world.getComponent<ResourceStack>(hers)->uniqueItem;
+		const uint32_t shirtId = assets::AssetRegistry::Get().getDefNameId("Shirt");
+		const EntityID hers = pileOf(shirtOf(ana));
+		const EntityID herShirt = world.getComponent<ResourceStack>(hers)->uniqueItem;
 		LoosePileIndex piles;
-		piles.add(hers, coatId, kLanding);
-		EXPECT_EQ(piles.find(world, coatId, kLanding), kInvalidEntity);
-		EXPECT_EQ(piles.find(world, coatId, kLanding, bo), kInvalidEntity);
-		EXPECT_EQ(piles.any(world, coatId, kLanding), hers) << "something lies there all the same";
+		piles.add(hers, shirtId, kLanding);
+		EXPECT_EQ(piles.find(world, shirtId, kLanding), kInvalidEntity);
+		EXPECT_EQ(piles.find(world, shirtId, kLanding, bo), kInvalidEntity);
+		EXPECT_EQ(piles.any(world, shirtId, kLanding), hers) << "something lies there all the same";
 
-		const EntityID shared = pileOf(coatOf(kInvalidEntity));
-		piles.add(shared, coatId, kLanding);
-		EXPECT_EQ(piles.find(world, coatId, kLanding), shared);
-		EXPECT_EQ(piles.find(world, coatId, kLanding, bo), shared);
-		EXPECT_EQ(piles.find(world, coatId, kLanding, ana), hers) << "her own first";
-		EXPECT_EQ(piles.holding(world, coatId, kLanding, herCoat), hers);
+		const EntityID shared = pileOf(shirtOf(kInvalidEntity));
+		piles.add(shared, shirtId, kLanding);
+		EXPECT_EQ(piles.find(world, shirtId, kLanding), shared);
+		EXPECT_EQ(piles.find(world, shirtId, kLanding, bo), shared);
+		EXPECT_EQ(piles.find(world, shirtId, kLanding, ana), hers) << "her own first";
+		EXPECT_EQ(piles.holding(world, shirtId, kLanding, herShirt), hers);
 	}
 
 	TEST_F(OwnershipTest, StorageCountsAndTakesInOnlySharedThings) {
@@ -199,16 +217,16 @@ namespace ecs::test {
 		setPosition(world, container, kLanding);
 		world.addComponent<Inventory>(container, Inventory::createForStorage());
 		StorageConfiguration config;
-		config.setRule(StorageRule{.defName = "Coat", .category = assets::ItemCategory::RawMaterial, .maxAmount = 2});
+		config.setRule(StorageRule{.defName = "Shirt", .category = assets::ItemCategory::Clothing, .maxAmount = 2});
 		world.addComponent<StorageConfiguration>(container, config);
 		Inventory& store = carried(container);
-		packCoat(store, ana);
-		EXPECT_EQ(storageRoomFor(world, config, store, "Coat", assets::ItemCategory::RawMaterial), 2U) << "her coat is no part of the most it holds";
+		packShirt(store, ana);
+		EXPECT_EQ(storageRoomFor(world, config, store, "Shirt", assets::ItemCategory::Clothing), 2U) << "her shirt is no part of the most it holds";
 
 		Goods	   dropped;
 		const auto drop = [&dropped](Goods goods, world::WorldPoint, world::WorldPoint) { dropped = std::move(goods); };
-		EXPECT_EQ(storeOrDrop(world, coatOf(kInvalidEntity), kLanding, drop), 1U);
-		EXPECT_EQ(storeOrDrop(world, coatOf(ana), kLanding, drop), 0U) << "hers goes into no shared storage";
+		EXPECT_EQ(storeOrDrop(world, shirtOf(kInvalidEntity), kLanding, drop), 1U);
+		EXPECT_EQ(storeOrDrop(world, shirtOf(ana), kLanding, drop), 0U) << "hers goes into no shared storage";
 		ASSERT_EQ(dropped.quantity(), 1U);
 		EXPECT_EQ(ownerOf(world, dropped.uniqueItems().front()), ana);
 		spend(world, std::move(dropped));
@@ -216,20 +234,20 @@ namespace ecs::test {
 
 	TEST_F(OwnershipTest, ACraftsInputsAreSharedOnes) {
 		assets::RecipeDef recipe;
-		recipe.inputs.push_back({"Coat", 0, 1});
+		recipe.inputs.push_back({"Shirt", 0, 1});
 		Inventory	   store = Inventory::createForStorage();
-		const EntityID coat = packCoat(store, ana);
+		const EntityID shirt = packShirt(store, ana);
 		EXPECT_FALSE(ActionSystem::craftInputsHeld(world, &store, recipe));
-		setOwner(world, coat, kInvalidEntity);
+		setOwner(world, shirt, kInvalidEntity);
 		EXPECT_TRUE(ActionSystem::craftInputsHeld(world, &store, recipe));
-		spend(world, takeItem(store, coat));
+		spend(world, takeItem(store, shirt));
 	}
 
 	TEST_F(OwnershipTest, MakingRoomToEatLeavesWhatIsHisInThePack) {
 		Inventory& pack = carried(ana);
 		pack.maxCapacity = 2;
-		const EntityID hers = packCoat(pack, ana);
-		const EntityID shared = packCoat(pack, kInvalidEntity);
+		const EntityID hers = packShirt(pack, ana);
+		const EntityID shared = packShirt(pack, kInvalidEntity);
 		Goods		   putDown;
 		makeRoomToEat(world, pack, Task{}, "Berry", 1, kLanding, [&](Goods goods, world::WorldPoint, world::WorldPoint) { putDown = std::move(goods); });
 		ASSERT_EQ(putDown.quantity(), 1U);
@@ -238,19 +256,38 @@ namespace ecs::test {
 		spend(world, std::move(putDown));
 	}
 
-	// She goes, and what she has on her goes with her, the crate in her arms included; what she left behind is the colony's.
+	// Nothing in his pack but his own shirts: one goes on the belt, as a tool would, and none is put down.
+	TEST_F(OwnershipTest, APackOfHisOwnClothesMovesOneToTheBeltToEat) {
+		Inventory& pack = carried(ana);
+		pack.maxCapacity = 2;
+		packShirt(pack, ana);
+		const EntityID last = packShirt(pack, ana);
+		bool		   putDown = false;
+		makeRoomToEat(world, pack, Task{}, "Berry", 1, kLanding, [&](Goods goods, world::WorldPoint, world::WorldPoint) {
+			putDown = true;
+			spend(world, std::move(goods));
+		});
+		EXPECT_FALSE(putDown);
+		EXPECT_EQ(pack.items.size(), 1U);
+		ASSERT_TRUE(pack.belt[0].has_value());
+		EXPECT_EQ(pack.belt[0]->uniqueItem, last);
+	}
+
+	// She goes, and what she has on her goes with her, her clothes and the crate in her arms included; what she left behind is the colony's.
 	TEST_F(OwnershipTest, WhatAColonistLeavesBehindIsShared) {
 		const EntityID crate = world.createEntity();
 		setOwner(world, crate, ana);
 		carried(ana).carryingPackagedEntity = static_cast<uint64_t>(crate);
-		const EntityID worn = packCoat(carried(ana), ana);
-		const EntityID left = pileOf(coatOf(ana));
-		const EntityID boCoat = packCoat(carried(bo), bo);
+		const EntityID worn = putOnShirt(ana);
+		const EntityID packed = packShirt(carried(ana), ana);
+		const EntityID left = pileOf(shirtOf(ana));
+		const EntityID boShirt = packShirt(carried(bo), bo);
 		leaveColony(world, ana);
 		EXPECT_EQ(ownerOf(world, worn), ana);
+		EXPECT_EQ(ownerOf(world, packed), ana);
 		EXPECT_EQ(ownerOf(world, crate), ana);
 		EXPECT_EQ(ownerOf(world, left), kInvalidEntity);
-		EXPECT_EQ(ownerOf(world, boCoat), bo);
+		EXPECT_EQ(ownerOf(world, boShirt), bo);
 	}
 
 } // namespace ecs::test

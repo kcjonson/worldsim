@@ -61,6 +61,7 @@ add_library(world-sim-game STATIC
     # Game scene UI - main container
     scenes/game/ui/GameUI.cpp
     # Game scene - world subsystems
+    scenes/game/world/Arrival.cpp
     scenes/game/world/MoveOrderGoal.cpp
     scenes/game/world/WorldPointer.cpp
     scenes/game/world/mood/EpisodeMarkers.cpp
@@ -117,6 +118,7 @@ add_library(world-sim-game STATIC
     scenes/game/dev/RoomStateJson.cpp
     scenes/game/dev/SightJson.cpp
     scenes/game/dev/DrawingStateJson.cpp
+    scenes/game/dev/GarmentMoves.cpp
     scenes/game/dev/GiveShortfall.cpp
     scenes/game/dev/GpuHold.cpp
     scenes/game/dev/GpuHoldCommand.cpp
@@ -196,6 +198,7 @@ if(BUILD_TESTING)
         scenes/game/dev/DevWorldRefusal.test.cpp
         scenes/game/dev/DrawingStateJson.test.cpp
         scenes/game/dev/EpisodeJson.test.cpp
+        scenes/game/dev/GarmentMoves.test.cpp
         scenes/game/dev/GiveShortfall.test.cpp
         scenes/game/dev/ItemsStateJson.test.cpp
         scenes/game/dev/GpuHoldCommand.test.cpp
@@ -207,6 +210,7 @@ if(BUILD_TESTING)
         scenes/game/dev/ViewConfigCommand.test.cpp
         scenes/game/dev/WallViewCommand.test.cpp
         scenes/game/GameSceneEntry.test.cpp
+        scenes/game/world/Arrival.test.cpp
         scenes/game/world/EscapeKey.test.cpp
         scenes/game/world/MoveOrderGoal.test.cpp
         scenes/game/world/WorldPointer.test.cpp

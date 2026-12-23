@@ -43,7 +43,7 @@ namespace ecs {
 	};
 
 	/// Shared units of `defName` in the pack and the hands, or in a storage container's or a station's store, less those in
-	/// `claimed`. The belt is equipment and isn't counted.
+	/// `claimed`. The belt is equipment and what is worn isn't carried, so neither is counted.
 	[[nodiscard]] uint32_t
 	sharedQuantity(const World& world, const Inventory& inventory, const std::string& defName, const ItemsClaimed& claimed = {});
 
@@ -51,7 +51,7 @@ namespace ecs {
 	/// go.
 	Goods removeShared(const World& world, Inventory& inventory, const std::string& defName, uint32_t quantity, const ItemsClaimed& claimed = {});
 
-	/// Whether `item` is in the hands, on the belt, or in the pack.
+	/// Whether `item` is in the hands, on the belt, or in the pack; one that is worn is in none of them.
 	[[nodiscard]] bool holdsItem(const Inventory& inventory, EntityID item);
 
 	/// `item` itself out of the hands, the belt, or the pack; empty when it isn't there.

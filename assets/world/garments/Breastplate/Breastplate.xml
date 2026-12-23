@@ -5,6 +5,14 @@
     <defName>Breastplate</defName>
     <label>Breastplate</label>
     <assetType>garment</assetType>
+    <category>Clothing</category>
+    <item>
+      <stackSize>1</stackSize>
+      <mass>10.0</mass>
+    </item>
+    <capabilities>
+      <carryable quantity="1"/>
+    </capabilities>
     <garment fits="Human" kind="breastplate" places="body legs" layer="Armour">
       <color name="main" value="#9AA4AC"/>
       <color name="trim" value="#6A737B"/>
