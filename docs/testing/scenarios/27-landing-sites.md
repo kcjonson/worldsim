@@ -24,7 +24,7 @@ Launch `world-sim --background --no-settings` (RelWithDebInfo); the dev server i
 11. Note `pickLatDeg`, `pickLonDeg`, and `suggestedIndex`, then drag the globe from a point on water (`ev=move,x,y&ev=down,x,y&ev=move,x+20,y&ev=move,x+50,y&ev=up,x+50,y`): the globe turns, the three read the same as before, and no "Select a land tile" hint appears.
 12. Scroll over the globe (`ev=move,x,y&ev=scroll,x,y,3`): `cameraMoving` reads true at once and false again within about a second.
 13. Drag the globe until a site's `onScreen` reads false: no marker is drawn for it, and its `x`, `y` read null if it went round to the far side.
-14. Read until `cameraMoving` is false, click a shown marker, then Confirm Landing Site (`btn_wc_accept`) and Begin Descent (`btn_begin_descent`): the game loads.
+14. Read until `cameraMoving` is false, click a shown marker, then Confirm Landing Site (`btn_wc_accept`) and Begin Descent (`btn_begin_descent`): the game loads, and `%LOCALAPPDATA%\kcjonson\world-sim\worlds` holds what it held before (or still isn't there), since a `--no-settings` launch keeps no world.
 15. Read `landing`: `feature` is the marker's kind, `river` or `lake`, `featureDistanceMeters` is between 27 and 33, and the water is in sight of the crew, who stand back from its bank on dry ground.
 16. Exit, relaunch with `--no-settings`, and click Quick Start (`btn_enter_expedition`, then `menu_quick_start`): the world creator is not involved, `landing` reads `biome` TemperateDeciduousForest, `feature` `river`, and `landingLatDeg`, `landingLonDeg`, `spawnXMeters`, `spawnYMeters`, and `featureDistanceMeters` match the table in the spec's [section 8](../../technical/landing-sites.md#8-quick-starts-landing).
 17. Turn reveal on: `/api/dev/reveal?on=1`.

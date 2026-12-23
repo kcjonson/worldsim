@@ -1,0 +1,202 @@
+// The worlds folder: what a save adds to it, and which files it takes away.
+
+#include "WorldSaver.h"
+
+#include <test-support/TempFolder.h>
+#include <worldgen/data/WorldData.h>
+#include <worldgen/io/PlanetIO.h>
+
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <memory>
+#include <set>
+#include <string>
+
+namespace {
+
+	using world_sim::kKeptWorldCount;
+	using world_sim::saveWorld;
+	using world_sim::worldFileName;
+
+	// A planet of a few tiles with one field, so a file loads back.
+	worldgen::GeneratedWorld tinyWorld(std::uint64_t seed) {
+		worldgen::GeneratedWorld world;
+		world.params.seed = seed;
+		world.params.gridSubdivision = worldgen::kMinGridSubdivision;
+		const std::size_t tileCount = 10U * world.params.gridSubdivision * world.params.gridSubdivision + 2U;
+		world.data.elevation.assign(tileCount, static_cast<float>(seed));
+		world.validFields = static_cast<std::uint32_t>(worldgen::WorldField::Elevation);
+		world.worldHash = worldgen::computeWorldDataHash(world.validFields, world.data);
+		return world;
+	}
+
+	class WorldSaverTest : public ::testing::Test {
+	  protected:
+		void addFile(const std::string& name, std::chrono::hours age) const {
+			std::filesystem::create_directories(folder);
+			std::ofstream(folder / name) << "world";
+			setAge(name, age);
+		}
+
+		void setAge(const std::string& name, std::chrono::hours age) const {
+			std::filesystem::last_write_time(folder / name, now - age);
+		}
+
+		std::string addWorld(std::uint64_t seed, std::chrono::hours age) const {
+			std::string name = worldFileName(tinyWorld(seed));
+			addFile(name, age);
+			return name;
+		}
+
+		// Worlds 1 to `count`, an hour apart, world 1 the oldest.
+		void fill(std::size_t count) const {
+			for (std::size_t seed = 1; seed <= count; ++seed) {
+				addWorld(seed, std::chrono::hours(count + 1 - seed));
+			}
+		}
+
+		[[nodiscard]] bool holds(const std::string& name) const { return std::filesystem::exists(folder / name); }
+
+		[[nodiscard]] std::set<std::string> names() const {
+			std::set<std::string> found;
+			for (const auto& entry : std::filesystem::directory_iterator(folder)) {
+				found.insert(entry.path().filename().string());
+			}
+			return found;
+		}
+
+		test_support::TempFolder				temporary{"world-saver"};
+		std::filesystem::path					folder = temporary.path() / "worlds";
+		const std::filesystem::file_time_type now = std::filesystem::file_time_type::clock::now();
+	};
+
+	TEST_F(WorldSaverTest, TheEleventhWorldDropsTheOldest) {
+		fill(kKeptWorldCount);
+		const worldgen::GeneratedWorld world = tinyWorld(100);
+
+		ASSERT_TRUE(saveWorld(world, folder));
+
+		EXPECT_EQ(names().size(), kKeptWorldCount);
+		EXPECT_FALSE(holds(worldFileName(tinyWorld(1))));
+		EXPECT_TRUE(holds(worldFileName(tinyWorld(2))));
+		EXPECT_NE(worldgen::loadPlanet(folder / worldFileName(world)), nullptr);
+	}
+
+	TEST_F(WorldSaverTest, OneSeedWithAnotherHashIsAnotherWorld) {
+		worldgen::GeneratedWorld world = tinyWorld(5);
+		ASSERT_TRUE(saveWorld(world, folder));
+		world.data.elevation.front() += 1.0F;
+		world.worldHash = worldgen::computeWorldDataHash(world.validFields, world.data);
+		ASSERT_TRUE(saveWorld(world, folder));
+
+		EXPECT_EQ(names().size(), 2U);
+	}
+
+	TEST_F(WorldSaverTest, SavingAWorldAgainMakesItTheNewest) {
+		fill(kKeptWorldCount);
+
+		ASSERT_TRUE(saveWorld(tinyWorld(1), folder));
+		EXPECT_EQ(names().size(), kKeptWorldCount) << "no second file, and nothing to drop";
+
+		ASSERT_TRUE(saveWorld(tinyWorld(100), folder));
+		EXPECT_TRUE(holds(worldFileName(tinyWorld(1))));
+		EXPECT_FALSE(holds(worldFileName(tinyWorld(2)))) << "the oldest now";
+	}
+
+	TEST_F(WorldSaverTest, OnlyFilesNamedAsWorldsAreCountedOrDeleted) {
+		constexpr std::chrono::hours kOld{1000};
+		const std::set<std::string>	 strangers{
+			"notes.txt",
+			"planet-7.wsplanet",
+			"planet-7-0123456789abcde.wsplanet",
+			"planet-7-0123456789ABCDEF.wsplanet",
+			"planet-07-0123456789abcdef.wsplanet",
+			"planet-7-0123456789abcdef.wsplanet.bak",
+			"my-planet-7-0123456789abcdef.wsplanet",
+			"planet-99999999999999999999-0123456789abcdef.wsplanet",
+		};
+		for (const std::string& stranger : strangers) {
+			addFile(stranger, kOld);
+		}
+		const std::string subfolder = "planet-8-0123456789abcdef.wsplanet";
+		std::filesystem::create_directories(folder / subfolder);
+		std::ofstream(folder / subfolder / worldFileName(tinyWorld(9))) << "world";
+		std::filesystem::last_write_time(folder / subfolder, now - kOld);
+		fill(kKeptWorldCount + 3);
+
+		ASSERT_TRUE(saveWorld(tinyWorld(100), folder));
+
+		for (const std::string& stranger : strangers) {
+			EXPECT_TRUE(holds(stranger)) << stranger;
+		}
+		EXPECT_TRUE(holds(subfolder + "/" + worldFileName(tinyWorld(9))));
+		EXPECT_EQ(names().size(), kKeptWorldCount + strangers.size() + 1U);
+	}
+
+	TEST_F(WorldSaverTest, AFailedSaveDeletesNothing) {
+		fill(kKeptWorldCount + 3);
+		const std::string partial = worldFileName(tinyWorld(50)) + ".tmp";
+		addFile(partial, std::chrono::hours(1000));
+		const std::set<std::string> before = names();
+		worldgen::GeneratedWorld	 broken = tinyWorld(100);
+		broken.data.elevation.pop_back();
+
+		EXPECT_FALSE(saveWorld(broken, folder));
+
+		EXPECT_EQ(names(), before);
+	}
+
+	// Every other world dated after the save, and all alike: the saved one stays, and the names settle the rest.
+	TEST_F(WorldSaverTest, TheWorldJustSavedStaysWhateverTheTimes) {
+		constexpr std::chrono::hours kAhead{-5};
+		std::set<std::string>		 sameAge;
+		for (std::uint64_t seed = 1; seed <= kKeptWorldCount + 2; ++seed) {
+			sameAge.insert(addWorld(seed, kAhead));
+		}
+		const worldgen::GeneratedWorld world = tinyWorld(100);
+
+		ASSERT_TRUE(saveWorld(world, folder));
+
+		std::set<std::string> expected{worldFileName(world)};
+		for (const std::string& name : sameAge) {
+			if (expected.size() < kKeptWorldCount) {
+				expected.insert(name);
+			}
+		}
+		EXPECT_EQ(names(), expected);
+	}
+
+	TEST_F(WorldSaverTest, OnlyAnAbandonedPartialFileIsDeleted) {
+		const std::string abandoned = worldFileName(tinyWorld(1)) + ".tmp";
+		const std::string beingWritten = worldFileName(tinyWorld(2)) + ".tmp";
+		addFile(abandoned, std::chrono::hours(2));
+		addFile(beingWritten, std::chrono::hours(0));
+		addFile("notes.tmp", std::chrono::hours(1000));
+
+		ASSERT_TRUE(saveWorld(tinyWorld(100), folder));
+
+		EXPECT_FALSE(holds(abandoned));
+		EXPECT_TRUE(holds(beingWritten));
+		EXPECT_TRUE(holds("notes.tmp"));
+	}
+
+	TEST_F(WorldSaverTest, ClosingTheSaverFinishesEverySave) {
+		{
+			world_sim::WorldSaver saver(folder);
+			for (std::uint64_t seed = 1; seed <= 3; ++seed) {
+				saver.save(std::make_shared<const worldgen::GeneratedWorld>(tinyWorld(seed)));
+			}
+		}
+		for (std::uint64_t seed = 1; seed <= 3; ++seed) {
+			EXPECT_NE(worldgen::loadPlanet(folder / worldFileName(tinyWorld(seed))), nullptr) << seed;
+		}
+		EXPECT_EQ(names().size(), 3U);
+	}
+
+} // namespace
