@@ -3278,8 +3278,8 @@ namespace assets {
 			return false;
 		}
 
-		// A figure has a mesh a pose and no template: it stands facing the viewer in its first outfit, and a garment is
-		// shown on the figure it fits.
+		// A figure has a mesh a pose and no template: it stands facing the viewer in its first outfit, seen from the
+		// front, and a garment is shown on the figure it fits.
 		if (def->assetType == AssetType::Figure || def->assetType == AssetType::Garment) {
 			const std::optional<FigureLook> look = figureLook(*def, *this);
 			const ClipDef*					stand = look.has_value() ? look->figure->clip("stand") : nullptr;
@@ -3292,6 +3292,7 @@ namespace assets {
 				.outfit = look->outfit,
 				.clip = *stand,
 				.level = detailLevelFor(look->figure->detailLevels, pixelsPerMeter),
+				.viewpoint = Viewpoint::Front,
 				.view = GameViewConfig::Get().config(),
 			});
 			if (!standing.error.empty() || standing.mesh.vertices.empty()) {

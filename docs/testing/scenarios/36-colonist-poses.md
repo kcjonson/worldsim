@@ -35,7 +35,7 @@ Steps 1 to 4 are the asset manager (`asset-manager --background`, port 8070).
 ### Asset manager
 
 1. Search `Human`: one row, `Human`, drawn as a dressed person. There is no `Human_down`, `Human_up`, `Human_left`, or `Human_right`.
-2. Click it: a `FIGURE` badge, a clip picker on `stand` that lists his clips as `clips.xml` names them (`stand`, `walk`, `work`, `workAtSurface`, `sleep`, `sit`, `carry`, `hold`), and he stands facing you in a shirt, trousers, and shoes. The summary counts no error for him.
+2. Click it: a `FIGURE` badge, a clip picker on `stand` that lists his clips as `clips.xml` names them (`stand`, `walk`, `trudge`, `stomp`, `limp`, `bounce`, `work`, `workAtSurface`, `sleep`, `sit`, `carry`, `hold`), and he stands facing you in a shirt, trousers, and shoes. The summary counts no error for him.
 3. Pick `walk`: he walks on the spot, facing you, legs and arms swinging, and stays inside the preview. Pick `sleep`: he lies on his back.
 4. Search `Shirt`: one row under Garments, its thumbnail a person. Click it: a `GARMENT` badge, and the preview shows the figure wearing the shirt and nothing else.
 

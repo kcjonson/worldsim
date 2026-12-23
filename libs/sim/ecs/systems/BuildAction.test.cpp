@@ -511,7 +511,7 @@ namespace ecs::test {
 	}
 
 	// A BUILT structure's salvage is dropped at tear-down COMPLETION, not at the demolish-order
-	// tick. The drop itself is GameScene's job (dropResourcePiles lives there), but it reads the
+	// tick. The drop itself is PlacementSystem's job (dropPiles), but it reads the
 	// blueprint's delivered[] inside the structure-deconstructed callback. This test pins the
 	// engine-side contract that makes that possible: when the Deconstruct WORK completes, the
 	// callback fires exactly once and delivered[] is still intact at that moment, so refundPercent%

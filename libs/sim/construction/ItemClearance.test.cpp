@@ -27,6 +27,7 @@
 #include <memory>
 #include <numbers>
 #include <optional>
+#include <random>
 #include <test-support/RepoRoot.h>
 #include <utility>
 #include <vector>
@@ -473,6 +474,92 @@ TEST_F(ItemClearanceTest, TurnedTallItemReachingIntoARoomIsRefused) {
 	EXPECT_EQ(indoors(held(kBench, beside), 3.0F), std::nullopt);
 	EXPECT_EQ(indoors(held(kBench, beside, kPi / 2.0F), 3.0F), PlacementRefusal::TooTallIndoors);
 	EXPECT_EQ(refusal(kBench, beside, kPi / 2.0F), PlacementRefusal::WallInTheWay);
+}
+
+// A corner added on a side changes no shape, and takes a convex ring through the exact test: near, apart, and across each
+// other, two rectangles meet the same both ways.
+TEST(RingsMeetTest, TheSameAnswerForAConvexRingWithACornerOnASide) {
+	std::mt19937						  random(7);
+	std::uniform_real_distribution<float> unit(0.0F, 1.0F);
+	const auto							  rectangle = [&](glm::vec2 center) {
+		   const float	   turn = unit(random) < 0.5F ? 0.0F : unit(random) * std::numbers::pi_v<float>;
+		   const glm::vec2 along = glm::vec2{std::cos(turn), std::sin(turn)} * (0.01F + unit(random));
+		   const glm::vec2 across = glm::vec2{-std::sin(turn), std::cos(turn)} * (0.01F + 0.5F * unit(random));
+		   return std::vector<glm::vec2>{center - along - across, center + along - across, center + along + across, center - along + across};
+	};
+	int meeting = 0;
+	for (int i = 0; i < 400; ++i) {
+		const std::vector<glm::vec2> first = rectangle({30.0F, 20.0F});
+		std::vector<glm::vec2>		 second = rectangle({30.0F + 2.0F * unit(random), 20.0F + unit(random)});
+		const bool					 meet = ringsMeet(first, second);
+		meeting += meet ? 1 : 0;
+		second.insert(second.begin() + 1, (second[0] + second[1]) * 0.5F);
+		EXPECT_EQ(ringsMeet(first, second), meet) << "pair " << i;
+	}
+	EXPECT_GT(meeting, 80);
+	EXPECT_LT(meeting, 320);
+}
+
+// Shapes meet when they share ground deeper than 2 mm (kFlushToleranceMm), near it as well as far from it, whichever is
+// first and whichever way either is wound.
+TEST(RingsMeetTest, MeetsPastTwoMillimeters) {
+	using Ring = std::vector<glm::vec2>;
+	const auto box = [](float x, float y) { return Ring{{x, y}, {x + 1.0F, y}, {x + 1.0F, y + 1.0F}, {x, y + 1.0F}}; };
+	const Ring triangle{{0.0F, 1.0F}, {1.0F, 1.0F}, {0.5F, 2.0F}};
+	const Ring octagon{{0.25F, 1.0F}, {0.75F, 1.0F}, {1.0F, 1.25F}, {1.0F, 1.75F}, {0.75F, 2.0F}, {0.25F, 2.0F}, {0.0F, 1.75F}, {0.0F, 1.25F}};
+	// `second` flush against the unit box at the origin, and the way it moves off.
+	struct Pair {
+		const char* name;
+		Ring		second;
+		glm::vec2	away;
+		glm::vec2	offset{0.0F, 0.0F};
+		float		turn = 0.0F;
+	};
+	const std::vector<Pair> pairs{
+		{"an edge", box(1.0F, 0.0F), {1.0F, 0.0F}},
+		{"a corner", box(1.0F, 1.0F), {1.0F, 1.0F}},
+		{"a triangle", triangle, {0.0F, 1.0F}},
+		{"an octagon", octagon, {0.0F, 1.0F}},
+		{"an edge, turned", box(1.0F, 0.0F), {1.0F, 0.0F}, {}, 0.5F},
+		{"a corner, turned", box(1.0F, 1.0F), {1.0F, 1.0F}, {}, 0.5F},
+		{"an edge, far out", box(1.0F, 0.0F), {1.0F, 0.0F}, {300.0F, -400.0F}},
+	};
+	for (const Pair& pair : pairs) {
+		const bool exact = pair.turn == 0.0F && pair.offset == glm::vec2{0.0F, 0.0F};
+		const auto placed = [&](Ring ring, glm::vec2 moved) {
+			for (glm::vec2& point : ring) {
+				const glm::vec2 at = point + moved;
+				const float		cosine = std::cos(pair.turn);
+				const float		sine = std::sin(pair.turn);
+				point = pair.offset + glm::vec2{at.x * cosine - at.y * sine, at.x * sine + at.y * cosine};
+			}
+			return ring;
+		};
+		for (const float gapMm : {-5.0F, -3.0F, -2.0F, -1.0F, 0.0F, 0.2F}) {
+			if (gapMm == -2.0F && !exact) {
+				continue; // rounded either side of the tolerance
+			}
+			const Ring first = placed(box(0.0F, 0.0F), {0.0F, 0.0F});
+			const Ring second = placed(pair.second, pair.away * (gapMm * 0.001F));
+			const Ring firstReversed(first.rbegin(), first.rend());
+			const Ring secondReversed(second.rbegin(), second.rend());
+			const bool meet = gapMm < -2.0F;
+			EXPECT_EQ(ringsMeet(first, second), meet) << pair.name << ", " << gapMm << " mm";
+			EXPECT_EQ(ringsMeet(second, first), meet) << pair.name << ", " << gapMm << " mm, the other first";
+			EXPECT_EQ(ringsMeet(firstReversed, second), meet) << pair.name << ", " << gapMm << " mm, the first reversed";
+			EXPECT_EQ(ringsMeet(first, secondReversed), meet) << pair.name << ", " << gapMm << " mm, the second reversed";
+		}
+	}
+
+	// A five-pointed star drawn in one stroke crosses itself, so it meets what is only in the notch between two points.
+	Ring star;
+	for (int point = 0; point < 5; ++point) {
+		const float angle = std::numbers::pi_v<float> * (0.5F + 0.8F * static_cast<float>(point));
+		star.emplace_back(std::cos(angle), std::sin(angle));
+	}
+	const Ring inTheNotch{{0.5F, 0.6F}, {0.6F, 0.6F}, {0.6F, 0.7F}, {0.5F, 0.7F}};
+	EXPECT_TRUE(ringsMeet(star, inTheNotch));
+	EXPECT_TRUE(ringsMeet(inTheNotch, star));
 }
 
 // The rule is the placement check's alone. Walls drawn and built round a tall item already standing are not refused for

@@ -123,7 +123,7 @@ namespace {
 		// A bad colour is refused by name and the running patterns stay.
 		writeMaterials("#3060");
 		const world_sim::ViewConfigAnswer refused = world_sim::reloadViewConfigs(temporary.path());
-		EXPECT_NE(refused.refusal.find("Wood floor palette"), std::string::npos) << refused.refusal;
+		EXPECT_NE(refused.refusal.find("<Material name=\"Wood\"> <pattern> <palette> color must be a colour"), std::string::npos) << refused.refusal;
 		EXPECT_NE(refused.refusal.find("construction/materials.xml kept its running patterns"), std::string::npos) << refused.refusal;
 		EXPECT_EQ(assets::ConstructionRegistry::Get().floorPatternRevision(), floorRevision + 1);
 		EXPECT_EQ(wood()->floorPattern.palette.front().b, 0xC0);

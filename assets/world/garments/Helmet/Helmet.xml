@@ -5,7 +5,7 @@
     <defName>Helmet</defName>
     <label>Helmet</label>
     <assetType>garment</assetType>
-    <garment fits="Human">
+    <garment fits="Human" armor="true">
       <color name="main" value="#9AA4AC"/>
       <color name="trim" value="#6A737B"/>
       <!-- The head's cover along the hair file's helmet edge, the head under it a little larger. -->
