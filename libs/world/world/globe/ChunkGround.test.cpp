@@ -182,6 +182,30 @@ TEST_P(ChunkGroundTests, NeighboursHaveTheSameBorder) {
 	EXPECT_GE(shoreCrossings, 8U);
 }
 
+// The slope is worked out for a block of a row at a time, of which the values it goes by may not all be there yet.
+TEST(ChunkGroundSlopes, AreOnlyWorkedOutFromWhatIsReady) {
+	for (const auto& [radius, one, other] :
+		 {std::tuple(4'650'000, ChunkName{.band = -11, .number = 11}, ChunkName{.band = -11, .number = 12}),
+		  std::tuple(40'000'000, ChunkName{.band = -28, .number = 407}, ChunkName{.band = -28, .number = 408})}) {
+		SCOPED_TRACE(radius);
+		const Planet						planet{radius};
+		const GroundChunks					chunks{planet};
+		const worldgen::globe::PlanetBiomes biomes{test_support::makePatchwork(planet)};
+		const ChunkGround					mine = makeChunkGround({.chunks = chunks, .planet = biomes, .water = {}, .name = one});
+		const ChunkGround					theirs = makeChunkGround({.chunks = chunks, .planet = biomes, .water = {}, .name = other});
+		std::size_t							shared = 0;
+		for (const MeshPoint& point : chunks.border(one)) {
+			if (theirs.points.has(point)) {
+				++shared;
+				const auto* amounts = &mine.amounts[mine.points.number(point) * kGrounds];
+				ASSERT_TRUE(std::equal(amounts, amounts + kGrounds, &theirs.amounts[theirs.points.number(point) * kGrounds]))
+					<< "row " << point.row << " index " << point.index;
+			}
+		}
+		EXPECT_GE(shared, 100U);
+	}
+}
+
 // More water than it needs, in another order, changes nothing. At a pole, where a wedge is reached from all sides.
 TEST_P(ChunkGroundTests, OnlyWaterNearAChunkMatters) {
 	const ChunkName			 name{.band = chunks.firstBand(), .number = 1};
@@ -215,7 +239,8 @@ TEST_P(ChunkGroundTests, OnlyWaterNearAChunkMatters) {
 // Rivers and a pond all over the planet, the far side of it included.
 TEST_P(ChunkGroundTests, WaterRightRoundThePlanetChangesNothing) {
 	std::vector<GroundPatch>						   far;
-	constexpr std::array<std::pair<double, double>, 5> kPlaces = {{{50.0, 20.0}, {-50.0, -160.0}, {0.0, 110.0}, {-89.0, 0.0}, {10.0, -70.0}}
+	constexpr std::array<std::pair<double, double>, 5> kPlaces = {
+		{{50.0, 20.0}, {-50.0, -160.0}, {0.0, 110.0}, {-89.0, 0.0}, {10.0, -70.0}}
 	};
 	for (const auto& [latitude, longitude] : kPlaces) {
 		const auto river = test_support::makeRiver({.planet = planet, .middle = placeAtLatitudeLongitude(planet, latitude, longitude)});
@@ -326,12 +351,12 @@ TEST(ChunkGroundWater, WhatCanBeWadedIsToldApart) {
 	const GroundChunks					chunks{planet};
 	const worldgen::globe::PlanetBiomes biomes{test_support::makePatchwork(planet)};
 	const auto							make = [&](ChunkName name, std::span<const GroundPatch> water) {
-		return makeChunkGround({.chunks = chunks, .planet = biomes, .water = water, .name = name});
+		 return makeChunkGround({.chunks = chunks, .planet = biomes, .water = water, .name = name});
 	};
-	const ChunkName			 name = test_support::nextShoreChunk(chunks, biomes, world::globe::testing::chunkSamples(chunks).front());
-	const Place				 middle = chunks.frame(name).origin();
-	const auto				 river = test_support::makeRiver({.planet = planet, .middle = middle, .lengthMeters = 300.0});
-	const auto				 stream =
+	const ChunkName name = test_support::nextShoreChunk(chunks, biomes, world::globe::testing::chunkSamples(chunks).front());
+	const Place		middle = chunks.frame(name).origin();
+	const auto		river = test_support::makeRiver({.planet = planet, .middle = middle, .lengthMeters = 300.0});
+	const auto		stream =
 		test_support::makeRiver({.planet = planet, .middle = middle, .lengthMeters = 300.0, .widthMeters = 1.0, .heading = 2.0});
 	std::vector<GroundPatch> both = river;
 	both.insert(both.end(), stream.begin(), stream.end());

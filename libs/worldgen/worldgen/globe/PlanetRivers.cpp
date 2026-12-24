@@ -143,8 +143,9 @@ namespace worldgen::globe {
 
 			// How much of the ground at a spot is water's.
 			double waterShareAt(const glm::dvec3& direction) const {
-				double land = 0.0;
-				for (const BiomeShare& entry : biomes.at(direction).all()) {
+				double			  land = 0.0;
+				const BiomeShares shares = biomes.at(direction);
+				for (const BiomeShare& entry : shares.all()) {
 					land += isWater(entry.biome) ? 0.0 : static_cast<double>(entry.share);
 				}
 				return 1.0 - land;

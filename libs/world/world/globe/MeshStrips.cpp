@@ -8,12 +8,13 @@ namespace world::globe {
 
 	using StripArgs = GroundMesh::StripArgs;
 
+	std::int64_t northJoinedTo(std::int64_t south, std::int64_t i, std::int64_t north) {
+		return north == 1 ? 0 : geometry::ceilDiv((2 * i + 1) * north - south, 2 * south);
+	}
+
 	namespace {
 
-		// The other row's point that the mesh joins to a point just before the step from it: as many as have stepped already.
-		std::int64_t northJoinedTo(std::int64_t south, std::int64_t i, std::int64_t north) {
-			return north == 1 ? 0 : geometry::ceilDiv((2 * i + 1) * north - south, 2 * south);
-		}
+		// The same the other way.
 		std::int64_t southJoinedTo(std::int64_t south, std::int64_t j, std::int64_t north) {
 			return south == 1 ? 0 : geometry::floorDiv((2 * j + 1) * south - north, 2 * north) + 1;
 		}
