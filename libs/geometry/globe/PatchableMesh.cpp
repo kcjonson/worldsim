@@ -429,7 +429,7 @@ namespace geometry::globe {
 		// Makes `chain` what the line runs through now: as it was away from the edited lines, and as just cut near them.
 		void keepFarOff(std::span<const Place> before, std::span<const NearEdit> edits) {
 			const auto isNear = [&](const Place& place) {
-				const glm::dvec3 spot = spotOf(mesh.planet, place);
+				const PlainVector3 spot = spotOf(mesh.planet, place);
 				return std::ranges::any_of(edits, [&](const NearEdit& near) {
 					return edited[index(near.edit)].distanceTo(spot) <= kChangedMillimeters;
 				});

@@ -1,10 +1,8 @@
 #pragma once
 
 #include "Place.h"
+#include "PlainVector.h"
 #include "SpaceGrid.h"
-
-#include <glm/geometric.hpp>
-#include <glm/vec3.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -18,43 +16,43 @@
 namespace geometry::globe {
 
 	// Where a place is, in millimetres from the planet's centre: good to a hundred-thousandth of one on the largest planet.
-	inline glm::dvec3 spotOf(const Planet& planet, const Place& place) {
-		const glm::dvec3 direction(directionOf(place));
-		return direction * (static_cast<double>(planet.radiusMillimeters()) / std::sqrt(glm::dot(direction, direction)));
+	inline PlainVector3 spotOf(const Planet& planet, const Place& place) {
+		const PlainVector3 direction(directionOf(place));
+		return direction * (static_cast<double>(planet.radiusMillimeters()) / lengthOf(direction));
 	}
 
 	// The shortest line on the ground between two spots.
 	struct SpotLine {
-		glm::dvec3 from;
-		glm::dvec3 to;
+		PlainVector3 from;
+		PlainVector3 to;
 
 		// How far the ground rises over the straight line between the ends, and then some.
 		double rise() const {
-			const glm::dvec3 way = to - from;
-			return glm::dot(way, way) / std::sqrt(glm::dot(from, from));
+			const PlainVector3 way = to - from;
+			return dot(way, way) / lengthOf(from);
 		}
 
 		// How far a spot is, straight through the ground, which for anything within some kilometres is the way along it.
-		double distanceTo(const glm::dvec3& spot) const {
-			const glm::dvec3 way = to - from;
-			const glm::dvec3 normal = glm::cross(from, way);
-			const glm::dvec3 gap = spot - from;
-			if (glm::dot(glm::cross(normal, from), gap) <= 0.0) {
-				return std::sqrt(glm::dot(gap, gap));
+		double distanceTo(const PlainVector3& spot) const {
+			const PlainVector3 way = to - from;
+			const PlainVector3 normal = cross(from, way);
+			const PlainVector3 gap = spot - from;
+			if (dot(cross(normal, from), gap) <= 0.0) {
+				return lengthOf(gap);
 			}
-			const glm::dvec3 endGap = spot - to;
-			if (glm::dot(glm::cross(to, normal), endGap) <= 0.0) {
-				return std::sqrt(glm::dot(endGap, endGap));
+			const PlainVector3 endGap = spot - to;
+			if (dot(cross(to, normal), endGap) <= 0.0) {
+				return lengthOf(endGap);
 			}
-			return std::abs(glm::dot(normal, gap)) / std::sqrt(glm::dot(normal, normal));
+			return std::abs(dot(normal, gap)) / lengthOf(normal);
 		}
 
 		// Whether both ends of another line are more than `reach` to one side of this one's circle, and so all of it is.
 		bool hasBeside(const SpotLine& other, double reach) const {
-			const glm::dvec3 normal = glm::cross(from, to - from);
-			const double	 far = reach * std::sqrt(glm::dot(normal, normal));
-			const double	 first = glm::dot(normal, other.from - from);
-			const double	 second = glm::dot(normal, other.to - from);
+			const PlainVector3 normal = cross(from, to - from);
+			const double	   far = reach * lengthOf(normal);
+			const double	   first = dot(normal, other.from - from);
+			const double	   second = dot(normal, other.to - from);
 			return (first > far && second > far) || (first < -far && second < -far);
 		}
 
@@ -76,13 +74,13 @@ namespace geometry::globe {
 			if (lines.size() % kRun == 0) {
 				runs.push_back(round);
 			} else {
-				runs.back() = {glm::min(runs.back().low, round.low), glm::max(runs.back().high, round.high)};
+				runs.back() = {leastOf(runs.back().low, round.low), mostOf(runs.back().high, round.high)};
 			}
 			lines.push_back(line);
 		}
 
 		// Infinitely far when none is nearer than `reach`.
-		double distanceTo(const glm::dvec3& spot, double reach) const {
+		double distanceTo(const PlainVector3& spot, double reach) const {
 			double nearest = reach;
 			any({spot, spot}, nearest, [&](const SpotLine& line) {
 				nearest = std::min(nearest, line.distanceTo(spot));
@@ -97,17 +95,17 @@ namespace geometry::globe {
 
 		// Whether one nearer to `apex` than `reach` may have some of itself between the ways from there to `right` and to
 		// `left`, or on them.
-		bool anyBetween(const glm::dvec3& apex, const glm::dvec3& right, const glm::dvec3& left, double reach) const {
-			constexpr double kAsideMillimeters = 1.0;
-			const glm::dvec3 rightNormal = glm::cross(apex, right - apex);
-			const glm::dvec3 leftNormal = glm::cross(left - apex, apex);
-			const double	 rightLeast = -kAsideMillimeters * std::sqrt(glm::dot(rightNormal, rightNormal));
-			const double	 leftLeast = -kAsideMillimeters * std::sqrt(glm::dot(leftNormal, leftNormal));
+		bool anyBetween(const PlainVector3& apex, const PlainVector3& right, const PlainVector3& left, double reach) const {
+			constexpr double   kAsideMillimeters = 1.0;
+			const PlainVector3 rightNormal = cross(apex, right - apex);
+			const PlainVector3 leftNormal = cross(left - apex, apex);
+			const double	   rightLeast = -kAsideMillimeters * lengthOf(rightNormal);
+			const double	   leftLeast = -kAsideMillimeters * lengthOf(leftNormal);
 			return any({apex, apex}, reach, [&](const SpotLine& line) {
-				const glm::dvec3 from = line.from - apex;
-				const glm::dvec3 to = line.to - apex;
-				if ((glm::dot(rightNormal, from) < rightLeast && glm::dot(rightNormal, to) < rightLeast) ||
-					(glm::dot(leftNormal, from) < leftLeast && glm::dot(leftNormal, to) < leftLeast)) {
+				const PlainVector3 from = line.from - apex;
+				const PlainVector3 to = line.to - apex;
+				if ((dot(rightNormal, from) < rightLeast && dot(rightNormal, to) < rightLeast) ||
+					(dot(leftNormal, from) < leftLeast && dot(leftNormal, to) < leftLeast)) {
 					return false;
 				}
 				return line.distanceTo(apex) < reach;
@@ -118,21 +116,21 @@ namespace geometry::globe {
 		static constexpr std::size_t kRun = 8;
 
 		struct Run {
-			glm::dvec3 low;
-			glm::dvec3 high;
+			PlainVector3 low;
+			PlainVector3 high;
 		};
 
 		static Run runRound(const SpotLine& line) {
 			const double rise = line.rise();
-			return {glm::min(line.from, line.to) - rise, glm::max(line.from, line.to) + rise};
+			return {leastOf(line.from, line.to) - rise, mostOf(line.from, line.to) + rise};
 		}
 
 		// Visits the lines of each run that is within `reach` of a box, which is read again for each run.
 		template <typename Visit>
 		bool any(const Run& round, const double& reach, const Visit& visit) const {
 			for (std::size_t run = 0; run < runs.size(); ++run) {
-				const glm::dvec3 gap = glm::max(glm::max(runs[run].low - round.high, round.low - runs[run].high), glm::dvec3(0.0));
-				if (glm::dot(gap, gap) > reach * reach) {
+				const PlainVector3 gap = mostOf(mostOf(runs[run].low - round.high, round.low - runs[run].high), PlainVector3());
+				if (dot(gap, gap) > reach * reach) {
 					continue;
 				}
 				for (std::size_t at = run * kRun; at < std::min(lines.size(), (run + 1) * kRun); ++at) {
@@ -152,16 +150,20 @@ namespace geometry::globe {
 	// box round a whole long line is mostly nowhere near it.
 	template <typename Visit>
 	void forEachBoxAlong(const SpotLine& line, double reach, const Visit& visit) {
-		constexpr double kPieceMillimeters = 8'000.0;
-		constexpr double kMostPieces = 256.0;
-		const glm::dvec3 way = line.to - line.from;
-		const double	 margin = reach + line.rise();
-		const double	 pieces = std::clamp(std::ceil(std::sqrt(glm::dot(way, way)) / kPieceMillimeters), 1.0, kMostPieces);
-		glm::dvec3		 start = line.from;
+		constexpr double   kPieceMillimeters = 8'000.0;
+		constexpr double   kMostPieces = 256.0;
+		const PlainVector3 way = line.to - line.from;
+		const double	   margin = reach + line.rise();
+		const double	   pieces = std::clamp(std::ceil(lengthOf(way) / kPieceMillimeters), 1.0, kMostPieces);
+		PlainVector3	   start = line.from;
 		for (double piece = 1.0; piece <= pieces; ++piece) {
-			const glm::dvec3 end = line.from + way * (piece / pieces);
-			visit(SpaceBox{glm::i64vec3(glm::floor(glm::min(start, end) - margin)), glm::i64vec3(glm::ceil(glm::max(start, end) + margin))}
-			);
+			const PlainVector3 end = line.from + way * (piece / pieces);
+			const PlainVector3 low = leastOf(start, end) - margin;
+			const PlainVector3 high = mostOf(start, end) + margin;
+			visit(SpaceBox{
+				wholeOf({std::floor(low.x), std::floor(low.y), std::floor(low.z)}),
+				wholeOf({std::ceil(high.x), std::ceil(high.y), std::ceil(high.z)})
+			});
 			start = end;
 		}
 	}

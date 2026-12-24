@@ -213,7 +213,7 @@ namespace geometry::globe {
 
 		struct Corner {
 			std::uint32_t vertex;
-			glm::dvec3	  spot;
+			PlainVector3  spot;
 			double		  distance; // to the rim
 		};
 		std::vector<Corner> met;
@@ -221,7 +221,7 @@ namespace geometry::globe {
 			 std::int32_t& at = scratchAt[vertex];
 			 if (at < 0) {
 				 at = static_cast<std::int32_t>(met.size());
-				 const glm::dvec3 spot = spotOf(planet, places[vertex]);
+				 const PlainVector3 spot = spotOf(planet, places[vertex]);
 				 met.push_back({vertex, spot, rim.distanceTo(spot, reach)});
 			 }
 			 return met[index(at)];

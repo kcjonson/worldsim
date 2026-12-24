@@ -4,11 +4,11 @@
 #include "../nav/PathSearch.h"
 #include "ApexView.h"
 #include "PlacePredicates.h"
+#include "PlainVector.h"
 
 #include <math/DeterministicMath.h>
 
 #include <glm/ext/vector_int3_sized.hpp>
-#include <glm/geometric.hpp>
 #include <glm/vec3.hpp>
 
 #include <algorithm>
@@ -19,45 +19,13 @@
 
 namespace geometry::nav::search {
 
-	// Three plain numbers: the compiler keeps them in registers, and the unions in glm's vectors in memory.
-	struct Direction {
-		double x = 0.0;
-		double y = 0.0;
-		double z = 0.0;
-
-		Direction() = default;
-		Direction(double x, double y, double z)
-			: x(x),
-			  y(y),
-			  z(z) {}
-		explicit Direction(const glm::i64vec3& numbers)
-			: Direction(static_cast<double>(numbers.x), static_cast<double>(numbers.y), static_cast<double>(numbers.z)) {}
-
-		friend Direction operator+(const Direction& a, const Direction& b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
-		friend Direction operator-(const Direction& a, const Direction& b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
-		friend Direction operator*(const Direction& a, double by) { return {a.x * by, a.y * by, a.z * by}; }
-		friend bool		 operator==(const Direction& a, const Direction& b) = default;
-	};
-
-	inline double dot(const Direction& a, const Direction& b) {
-		return a.x * b.x + a.y * b.y + a.z * b.z;
-	}
-
-	inline Direction cross(const Direction& a, const Direction& b) {
-		return {a.y * b.z - b.y * a.z, a.z * b.x - b.z * a.x, a.x * b.y - b.x * a.y};
-	}
-
-	inline glm::i64vec3 whole(const Direction& a) {
-		return {static_cast<std::int64_t>(a.x), static_cast<std::int64_t>(a.y), static_cast<std::int64_t>(a.z)};
-	}
-
 	// A spot is a direction from the planet's centre. A mesh corner, or a place pulled in from one, is on a grid
 	// 2^17 to the millimetre on the same cube places are on: whole numbers a double holds exactly, so the string-pull's
 	// turns can be settled exactly. A mix of two is off the grid and only ever measured.
 	template <>
 	struct PathSurface<globe::NavView> {
 		using Point = globe::Place;
-		using Spot = Direction;
+		using Spot = globe::PlainVector3;
 
 		// Where it crosses an edge of the cube.
 		static constexpr bool kDoorCornersAreFree = true;
@@ -79,14 +47,14 @@ namespace geometry::nav::search {
 		double				  costCap(double maxCost) const { return maxCost; }
 		static constexpr bool capsReach() { return true; }
 
-		static Direction spot(const globe::Place& place) { return Direction(directionOf(place)) * kGrid; }
-		globe::Place	 rounded(const Direction& spot) const { return placeToward(planet, whole(spot)); }
-		static bool		 same(const Direction& a, const Direction& b) { return a == b; }
+		static globe::PlainVector3 spot(const globe::Place& place) { return globe::PlainVector3(directionOf(place)) * kGrid; }
+		globe::Place			   rounded(const globe::PlainVector3& spot) const { return placeToward(planet, wholeOf(spot)); }
+		static bool				   same(const globe::PlainVector3& a, const globe::PlainVector3& b) { return a == b; }
 
-		double distance(const Direction& a, const Direction& b) const {
-			const Direction across = crossGap(a, b - a);
-			const double	sine = std::sqrt(dot(across, across));
-			const double	cosine = dot(a, b);
+		double distance(const globe::PlainVector3& a, const globe::PlainVector3& b) const {
+			const globe::PlainVector3 across = crossGap(a, b - a);
+			const double			  sine = std::sqrt(dot(across, across));
+			const double			  cosine = dot(a, b);
 			if (sine < cosine * 1e-3) {
 				const double tangent = sine / cosine;
 				const double squared = tangent * tangent;
@@ -95,9 +63,9 @@ namespace geometry::nav::search {
 			return foundation::det_math::atan2(sine, cosine) * radius;
 		}
 
-		static double lean(const Direction& a, const Direction& b, const Direction& c) {
-			const Direction toB = b - a;
-			const Direction toC = c - a;
+		static double lean(const globe::PlainVector3& a, const globe::PlainVector3& b, const globe::PlainVector3& c) {
+			const globe::PlainVector3 toB = b - a;
+			const globe::PlainVector3 toC = c - a;
 			// On one side of the cube the rest is nothing.
 			if (toB.z == 0.0 && toC.z == 0.0) {
 				return a.z * (toB.x * toC.y - toB.y * toC.x);
@@ -111,9 +79,9 @@ namespace geometry::nav::search {
 			return dot(a, cross(toB, toC));
 		}
 
-		static double turn(const Direction& a, const Direction& b, const Direction& c) {
-			const Direction toB = b - a;
-			const Direction toC = c - a;
+		static double turn(const globe::PlainVector3& a, const globe::PlainVector3& b, const globe::PlainVector3& c) {
+			const globe::PlainVector3 toB = b - a;
+			const globe::PlainVector3 toC = c - a;
 			// On one side of the cube the rest is nothing.
 			double height = a.z;
 			double first = toB.x * toC.y;
@@ -138,32 +106,32 @@ namespace geometry::nav::search {
 		}
 
 		// Of spots on two sides of the cube, or too near a line for doubles.
-		static double turnAcross(const Direction& a, const Direction& b, const Direction& c) {
+		static double turnAcross(const globe::PlainVector3& a, const globe::PlainVector3& b, const globe::PlainVector3& c) {
 			if (a == b || a == c || b == c) {
 				return 0.0;
 			}
-			const Direction toB = b - a;
-			const Direction toC = c - a;
-			const double	volume = dot(a, cross(toB, toC));
-			const double	parts = std::abs(a.x) * (std::abs(toB.y * toC.z) + std::abs(toB.z * toC.y)) +
+			const globe::PlainVector3 toB = b - a;
+			const globe::PlainVector3 toC = c - a;
+			const double			  volume = dot(a, cross(toB, toC));
+			const double			  parts = std::abs(a.x) * (std::abs(toB.y * toC.z) + std::abs(toB.z * toC.y)) +
 								 std::abs(a.y) * (std::abs(toB.z * toC.x) + std::abs(toB.x * toC.z)) +
 								 std::abs(a.z) * (std::abs(toB.x * toC.y) + std::abs(toB.y * toC.x));
 			// Each number has been through at most eight roundings.
 			if (std::abs(volume) > 8.0 * 0x1p-52 * parts) {
 				return volume;
 			}
-			return static_cast<double>(exactTurn(whole(a), whole(b), whole(c)));
+			return static_cast<double>(exactTurn(wholeOf(a), wholeOf(b), wholeOf(c)));
 		}
 
 		// `offset` from `from` toward `to`, and no further than `to`, or than the middle with `half`.
-		Direction pulledIn(const Direction& from, const Direction& to, double offset, bool half) const {
-			const Direction gap = to - from;
-			const Direction across = crossGap(from, gap);
-			const double	sine = std::sqrt(dot(across, across));
-			const double	cosine = dot(from, to);
-			const auto		tangentOf = [this](double length) {
-				 const double angle = length * perRadius;
-				 return angle + angle * angle * angle * (1.0 / 3.0);
+		globe::PlainVector3 pulledIn(const globe::PlainVector3& from, const globe::PlainVector3& to, double offset, bool half) const {
+			const globe::PlainVector3 gap = to - from;
+			const globe::PlainVector3 across = crossGap(from, gap);
+			const double			  sine = std::sqrt(dot(across, across));
+			const double			  cosine = dot(from, to);
+			const auto				  tangentOf = [this](double length) {
+				   const double angle = length * perRadius;
+				   return angle + angle * angle * angle * (1.0 / 3.0);
 			};
 			const double tangent = tangentOf(offset);
 			if (half) {
@@ -180,10 +148,15 @@ namespace geometry::nav::search {
 
 		// The walk's length is convex along [a, b] while both ends of that are within a quarter of the way round of both ends
 		// of the walk, however far apart those two are.
-		static Direction shortestCrossing(const Direction& a, const Direction& b, const Direction& from, const Direction& target) {
-			const Direction way = b - a;
-			const Direction normal = crossGap(a, way);
-			const double	squared = dot(normal, normal);
+		static globe::PlainVector3 shortestCrossing(
+			const globe::PlainVector3& a,
+			const globe::PlainVector3& b,
+			const globe::PlainVector3& from,
+			const globe::PlainVector3& target
+		) {
+			const globe::PlainVector3 way = b - a;
+			const globe::PlainVector3 normal = crossGap(a, way);
+			const double			  squared = dot(normal, normal);
 			if (squared <= 0.0) {
 				return a;
 			}
@@ -199,12 +172,18 @@ namespace geometry::nav::search {
 			if (std::abs(fromSide) <= 0x1p-48 * std::sqrt(squared * dot(from - a, from - a))) {
 				return at(dot(normal, cross(a, from)), dot(normal, cross(from, b)));
 			}
-			const Direction aim = (fromSide > 0.0) == (targetSide > 0.0) ? target - normal * (2.0 * targetSide / squared) : target;
-			const double	turned = fromSide > 0.0 ? -1.0 : 1.0;
+			const globe::PlainVector3 aim =
+				(fromSide > 0.0) == (targetSide > 0.0) ? target - normal * (2.0 * targetSide / squared) : target;
+			const double turned = fromSide > 0.0 ? -1.0 : 1.0;
 			return at(turned * lean(from, aim, a), -turned * lean(from, aim, b));
 		}
 
-		static bool pastSight(const Direction& apex, const Direction& a, const Direction& b, const Direction& target) {
+		static bool pastSight(
+			const globe::PlainVector3& apex,
+			const globe::PlainVector3& a,
+			const globe::PlainVector3& b,
+			const globe::PlainVector3& target
+		) {
 			return dot(apex, a) <= 0.0 || dot(apex, b) <= 0.0 || dot(target, a) <= 0.0 || dot(target, b) <= 0.0;
 		}
 
@@ -213,13 +192,13 @@ namespace geometry::nav::search {
 		}
 
 		static bool runsOn(const globe::Place& a, const globe::Place& b, const globe::Place& place) {
-			const Direction first = spot(a);
-			const Direction middle = spot(b);
+			const globe::PlainVector3 first = spot(a);
+			const globe::PlainVector3 middle = spot(b);
 			return onLine(a, b, place) && dot(cross(first, middle - first), cross(middle, spot(place) - middle)) > 0.0;
 		}
 
 		static std::uint64_t
-		tieKey(const std::array<globe::Place, 3>& corners, const std::array<globe::Place, 2>& entry, const Direction& apex) {
+		tieKey(const std::array<globe::Place, 3>& corners, const std::array<globe::Place, 2>& entry, const globe::PlainVector3& apex) {
 			const glm::i64vec3 cornerSum = directionOf(corners[0]) + directionOf(corners[1]) + directionOf(corners[2]);
 			const glm::i64vec3 entrySum = directionOf(entry[0]) + directionOf(entry[1]);
 			std::uint64_t	   key = 0;
@@ -247,7 +226,7 @@ namespace geometry::nav::search {
 		}
 
 		// The cross of a spot and the gap to another. A gap along a side of the cube has no part across it.
-		static Direction crossGap(const Direction& spot, const Direction& gap) {
+		static globe::PlainVector3 crossGap(const globe::PlainVector3& spot, const globe::PlainVector3& gap) {
 			if (gap.z == 0.0) {
 				return {-spot.z * gap.y, spot.z * gap.x, spot.x * gap.y - spot.y * gap.x};
 			}
@@ -267,13 +246,13 @@ namespace geometry::nav::search {
 			return cut > raised ? cut - 1.0 : cut;
 		}
 
-		Direction onGrid(const Direction& direction) const {
-			const Direction sizes{std::abs(direction.x), std::abs(direction.y), std::abs(direction.z)};
-			const double	largest = std::max(std::max(sizes.x, sizes.y), sizes.z);
-			const double	side = radius * kGrid;
-			const double	scale = side / largest;
-			const auto		number = [&](double of, double size) {
-				 return size == largest ? (of < 0.0 ? -side : side) : toWhole(of * scale);
+		globe::PlainVector3 onGrid(const globe::PlainVector3& direction) const {
+			const globe::PlainVector3 sizes{std::abs(direction.x), std::abs(direction.y), std::abs(direction.z)};
+			const double			  largest = std::max(std::max(sizes.x, sizes.y), sizes.z);
+			const double			  side = radius * kGrid;
+			const double			  scale = side / largest;
+			const auto				  number = [&](double of, double size) {
+				   return size == largest ? (of < 0.0 ? -side : side) : toWhole(of * scale);
 			};
 			return {number(direction.x, sizes.x), number(direction.y, sizes.y), number(direction.z, sizes.z)};
 		}
