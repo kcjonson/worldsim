@@ -5,6 +5,8 @@
 #include "ApexView.h"
 #include "PlacePredicates.h"
 #include "PlainVector.h"
+#include "SnappedOutline.h"
+#include "Spots.h"
 
 #include <math/DeterministicMath.h>
 
@@ -285,6 +287,41 @@ namespace geometry::globe {
 
 	std::int32_t standingTriangle(const NavView& mesh, const Place& place, const nav::BeliefFilter& belief) {
 		return nav::search::standingOn(mesh.resolved(), place, belief);
+	}
+
+	bool passesWithin(const Planet& planet, std::span<const Place> path, const std::vector<Place>& outline, double meters) {
+		if (path.empty() || outline.empty()) {
+			return false;
+		}
+		const double reach = meters * static_cast<double>(kMillimetersPerMeter);
+		// Most outlines are nowhere near, which a ball round one tells at once.
+		const PlainVector3 middle = spotOf(planet, outline.front());
+		double			   furthest = 0.0;
+		for (const Place& corner : outline) {
+			furthest = std::max(furthest, lengthOf(spotOf(planet, corner) - middle));
+		}
+		for (std::size_t at = 0; at < path.size(); ++at) {
+			const SpotLine leg{spotOf(planet, path[at]), spotOf(planet, path[std::min(at + 1, path.size() - 1)])};
+			const bool	   isPoint = leg.from == leg.to;
+			if ((isPoint ? lengthOf(leg.from - middle) : leg.distanceTo(middle)) > furthest + reach) {
+				continue;
+			}
+			for (std::size_t edge = 0; edge < outline.size(); ++edge) {
+				const SpotLine side{spotOf(planet, outline[edge]), spotOf(planet, outline[(edge + 1) % outline.size()])};
+				if (side.from == side.to) {
+					continue;
+				}
+				if (isPoint ? side.distanceTo(leg.from) <= reach : side.isWithin(leg, reach)) {
+					return true;
+				}
+			}
+		}
+		if (!SnappedOutline::canHold(outline)) {
+			return false;
+		}
+		// It comes near no edge, so all of it is inside or none is.
+		const SnappedOutline snapped(planet, outline);
+		return snapped.middleOf(outline, path.front(), path.front(), path.front()).inside;
 	}
 
 } // namespace geometry::globe

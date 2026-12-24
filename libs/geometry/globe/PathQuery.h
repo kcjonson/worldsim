@@ -5,6 +5,8 @@
 #include "Place.h"
 
 #include <cstdint>
+#include <span>
+#include <vector>
 
 // nav/PathQuery.h's searches on the round planet: the same search, belief, limits, and answers, with places for points.
 //
@@ -35,5 +37,8 @@ namespace geometry::globe {
 	);
 
 	std::int32_t standingTriangle(const NavView& mesh, const Place& place, const nav::BeliefFilter& belief = {});
+
+	// Whether a path comes this near an outline anywhere, or runs inside it: whether ground closed there is in its way.
+	bool passesWithin(const Planet& planet, std::span<const Place> path, const std::vector<Place>& outline, double meters);
 
 } // namespace geometry::globe

@@ -722,3 +722,37 @@ TEST(GlobePathQuery, PastATipByAHair) {
 	EXPECT_GT(bends, 100);
 	EXPECT_GT(straight, 100);
 }
+
+TEST(GlobePathQuery, WhatIsInAPathsWay) {
+	const Planet planet(kEarthRadiusMillimeters);
+	for (const double latitude : {0.0, 60.0, 90.0}) {
+		SCOPED_TRACE(latitude);
+		const Frame frame(planet, placeAtLatitudeLongitude(planet, latitude, 30.0));
+		const auto	placesOf = [&frame](const std::vector<Meters>& corners) {
+			 std::vector<Place> places;
+			 for (const Meters& corner : corners) {
+				 places.push_back(frame.toPlace(corner));
+			 }
+			 return places;
+		};
+		const std::vector<Place> path = placesOf({{-20.0, 0.0}, {20.0, 0.0}, {20.0, 30.0}});
+		struct Case {
+			std::vector<Meters> outline;
+			double				meters; // from the path
+		};
+		const std::vector<Case> cases{
+			{{{-1.0, 0.5}, {1.0, 0.5}, {0.0, 2.0}}, 0.5},						 // a corner or an edge beside a leg
+			{{{25.0, 40.0}, {24.0, 34.0}, {30.0, 34.0}}, 5.6569},				 // past the end
+			{{{-1.0, -1.0}, {1.0, -1.0}, {1.0, 1.0}}, 0.0},						 // across
+			{{{-90.0, -90.0}, {90.0, -90.0}, {90.0, 90.0}, {-90.0, 90.0}}, 0.0}, // all round it
+			{{{0.0, 10.0}, {15.0, 10.0}}, 5.0},									 // a line, as of a door
+		};
+		for (const auto& [outline, meters] : cases) {
+			const std::vector<Place> places = placesOf(outline);
+			EXPECT_TRUE(passesWithin(planet, path, places, meters + 0.01)) << meters;
+			EXPECT_TRUE(meters == 0.0 || !passesWithin(planet, path, places, meters - 0.01)) << meters;
+			// One place, as at a path's end.
+			EXPECT_EQ(passesWithin(planet, std::span(path).subspan(2), places, 1.0), outline.size() == 4);
+		}
+	}
+}
