@@ -632,7 +632,7 @@ All are live through the debug server: set one with `/api/dev/tunable?name=<name
 | `terrain/ground/macroAmp` | scales every def's macro tint amplitude (1) |
 | `terrain/ground/macroMidAmp`, `macroFineAmp` | value swing of the macro's 10 m and 5 m octaves (0.045, 0.035) |
 
-The contest's parameters are not tunables. They are per pair, in the ground defs' `<transition>` blocks (Surface transitions), so nothing registers a 36-pair table. The ones the shader reads as they stand are in `kShaderTunables` (`ChunkRenderer.cpp`), `blendContrast` among them. The rest of the ground's are turned into per-frame uniforms on the CPU (`ChunkRenderer::applyGroundUniforms`), registered beside the field's: the gain's exponent from `blendGain`, the hex flag from `hexMinPxPerMeter`, mip levels from `lodBias`, and the macro tint and value folded from `macroAmp`, `macroMidAmp` and `macroFineAmp`.
+The contest's parameters are not tunables. They are per pair, in the ground defs' `<transition>` blocks (Surface transitions), so nothing registers a 36-pair table. The ones the shader reads as they stand are in `kShaderTunables` (`GroundLook.cpp`), `blendContrast` among them. The rest of the ground's are turned into per-frame uniforms on the CPU (`ChunkRenderer::applyGroundUniforms`), registered in `GroundLook::get`: the gain's exponent from `blendGain`, the hex flag from `hexMinPxPerMeter`, mip levels from `lodBias`, and the macro tint and value folded from `macroAmp`, `macroMidAmp` and `macroFineAmp`.
 
 ## Memory
 
