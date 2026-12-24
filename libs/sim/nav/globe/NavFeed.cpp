@@ -73,8 +73,14 @@ namespace nav::globe {
 											  mover.served->meters - mover.sightMeters - kRetakeStepMeters;
 	}
 
-	void NavFeed::remove(MoverId mover) {
-		movers.erase(mover);
+	void NavFeed::remove(MoverId id) {
+		movers.erase(id);
+		std::erase_if(waiting, [id](const Ground& ground) { return ground.mover == id; });
+		for (auto& add : coming) {
+			if (auto* ground = std::get_if<Ground>(&add); ground != nullptr && ground->mover == id) {
+				ground->mover.reset();
+			}
+		}
 	}
 
 	void NavFeed::land(const Place& drop, double meters) {
@@ -106,12 +112,8 @@ namespace nav::globe {
 		if (!ground.mover) {
 			return false;
 		}
-		const auto mover = movers.find(*ground.mover);
-		if (mover == movers.end()) {
-			return true;
-		}
 		// The newest waits for its chunks however long it takes, since he may have to stand until it is in.
-		return ground.number != mover->second.asked &&
+		return ground.number != movers.at(*ground.mover).asked &&
 			   !std::ranges::all_of(ground.chunks, [&](ChunkName name) { return args.loader.isHeldBy(name, HoldKind::Mover); });
 	}
 
@@ -119,14 +121,18 @@ namespace nav::globe {
 		if (!ground.mover) {
 			return true;
 		}
-		const auto mover = movers.find(*ground.mover);
-		return mover != movers.end() && mover->second.isUrgent && ground.number == mover->second.asked;
+		const Mover& mover = movers.at(*ground.mover);
+		return mover.isUrgent && ground.number == mover.asked;
 	}
 
 	void NavFeed::noteServed(const Ground& ground) {
-		const auto mover = ground.mover ? movers.find(*ground.mover) : movers.end();
-		if (mover != movers.end() && (!mover->second.served || ground.number > mover->second.served->number)) {
-			mover->second.served = {.centre = ground.centre, .meters = ground.meters, .number = ground.number};
+		if (!ground.mover) {
+			return;
+		}
+		Mover& mover = movers.at(*ground.mover);
+		// An older one may land after a newer that couldn't wait.
+		if (!mover.served || ground.number > mover.served->number) {
+			mover.served = {.centre = ground.centre, .meters = ground.meters, .number = ground.number};
 		}
 	}
 
@@ -149,7 +155,7 @@ namespace nav::globe {
 				if (found != obstacles.end()) {
 					edits.removes.push_back(found->second);
 				}
-				addObstacle({.key = key, .outline = std::move(*outline)}, edits);
+				addObstacle(key, std::move(*outline), edits);
 			} else if (found != obstacles.end()) {
 				removals.push_back(found->second);
 				obstacles.erase(found);
@@ -204,25 +210,25 @@ namespace nav::globe {
 	bool NavFeed::serve(const Ground& ground, std::size_t& obstacleBudget, PatchEdits& edits) {
 		const geometry::globe::Planet& planet = args.loader.chunks().mesh().planet();
 		const double				   reach = reachOfGroundRound(ground.meters);
-		std::vector<Obstacle>		   found;
+		std::vector<ObstacleKey>	   found;
 		args.obstaclesNear(ground.centre, reach + args.obstacleReachMeters, found);
-		std::erase_if(found, [&](const Obstacle& obstacle) {
-			double extent = 0.0;
-			for (const Place& corner : obstacle.outline.ring) {
-				extent = std::max(extent, groundDistanceMeters(planet, obstacle.key.place, corner));
+		std::erase_if(found, [&](const ObstacleKey& key) { return isIn(key); });
+		std::ranges::sort(found);
+		for (const ObstacleKey& key : found) {
+			NavOutline outline = args.outlineOf(key);
+			double	   extent = 0.0;
+			for (const Place& corner : outline.ring) {
+				extent = std::max(extent, groundDistanceMeters(planet, key.place, corner));
 			}
 			assert(extent <= args.obstacleReachMeters);
-			return obstacles.contains(obstacle.key) || groundDistanceMeters(planet, ground.centre, obstacle.key.place) > reach + extent;
-		});
-		std::ranges::sort(found, {}, &Obstacle::key);
-
-		const std::size_t count = std::min(found.size(), obstacleBudget);
-		obstacleBudget -= count;
-		for (std::size_t i = 0; i < count; ++i) {
-			addObstacle(std::move(found[i]), edits);
-		}
-		if (count < found.size()) {
-			return false;
+			if (groundDistanceMeters(planet, ground.centre, key.place) > reach + extent) {
+				continue;
+			}
+			if (obstacleBudget == 0) {
+				return false;
+			}
+			--obstacleBudget;
+			addObstacle(key, std::move(outline), edits);
 		}
 		for (const ChunkName& name : ground.chunks) {
 			if (!water.contains(name)) {
@@ -234,10 +240,10 @@ namespace nav::globe {
 		return true;
 	}
 
-	void NavFeed::addObstacle(Obstacle obstacle, PatchEdits& edits) {
-		obstacles.insert_or_assign(obstacle.key, kNoRing);
-		coming.emplace_back(obstacle.key);
-		edits.adds.push_back(std::move(obstacle.outline));
+	void NavFeed::addObstacle(const ObstacleKey& key, NavOutline outline, PatchEdits& edits) {
+		obstacles.insert_or_assign(key, kNoRing);
+		coming.emplace_back(key);
+		edits.adds.push_back(std::move(outline));
 	}
 
 	void NavFeed::addWater(ChunkName name, PatchEdits& edits) {
@@ -277,7 +283,8 @@ namespace nav::globe {
 	}
 
 	bool NavFeed::hasWork() const {
-		return !changed.empty() || !removals.empty() || !toRenew.empty() ||
+		return !changed.empty() || !removals.empty() ||
+			   std::ranges::any_of(toRenew, [&](ChunkName name) { return args.loader.ground(name) != nullptr; }) ||
 			   std::ranges::any_of(waiting, [&](const Ground& ground) { return isReady(ground); });
 	}
 

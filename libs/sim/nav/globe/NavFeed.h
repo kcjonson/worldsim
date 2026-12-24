@@ -58,10 +58,13 @@ namespace nav::globe {
 	struct NavFeedArgs {
 		const world::globe::ChunkLoader& loader;
 
-		// Adds everything solid placed within `meters` of a place, by its key's place, in any order. More does no harm. Only
-		// asked where every chunk is ready.
-		using ObstaclesNear = std::function<void(const geometry::globe::Place& middle, double meters, std::vector<Obstacle>& out)>;
+		// Adds the key of everything solid placed within `meters` of a place, in any order. More does no harm. Only asked where
+		// every chunk is ready.
+		using ObstaclesNear = std::function<void(const geometry::globe::Place& middle, double meters, std::vector<ObstacleKey>& out)>;
 		ObstaclesNear obstaclesNear;
+
+		// The outline of one of those. Never asked for one that is in the mesh.
+		std::function<geometry::globe::NavOutline(const ObstacleKey&)> outlineOf;
 
 		// Whether a made chunk's things have been placed.
 		std::function<bool(world::globe::ChunkName)> isPlaced;
@@ -82,6 +85,7 @@ namespace nav::globe {
 
 		// Where a mover is now and how far he sees, each tick. A new one is added.
 		void move(MoverId mover, const geometry::globe::Place& place, double sightMeters);
+		// Whoever is added under the same id later starts afresh.
 		void remove(MoverId mover);
 
 		// How far round himself a mover has to hold chunks for his ground to go in.
@@ -115,7 +119,7 @@ namespace nav::globe {
 
 	  private:
 		struct Ground {
-			std::optional<MoverId>				 mover; // none for a landing
+			std::optional<MoverId>				 mover; // none for a landing, or once he is removed
 			geometry::globe::Place				 centre{0, 0, 0};
 			double								 meters = 0.0;
 			std::uint64_t						 number = 0; // of all this mover's
@@ -150,7 +154,7 @@ namespace nav::globe {
 		void gatherGrounds(const geometry::globe::PatchableMesh& mesh, const NavFeedBudget& budget, geometry::globe::PatchEdits& edits);
 		// Whether all of it went. What doesn't fit the budget waits, and the ground goes with the last of it.
 		bool serve(const Ground& ground, std::size_t& obstacleBudget, geometry::globe::PatchEdits& edits);
-		void addObstacle(Obstacle obstacle, geometry::globe::PatchEdits& edits);
+		void addObstacle(const ObstacleKey& key, geometry::globe::NavOutline outline, geometry::globe::PatchEdits& edits);
 		void addWater(world::globe::ChunkName name, geometry::globe::PatchEdits& edits);
 
 		NavFeedArgs args;

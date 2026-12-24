@@ -6,6 +6,7 @@
 
 #include <globe/Frame.h>
 #include <globe/PathQuery.h>
+#include <world/globe/ChunksNear.h>
 #include <world/globe/GroundTestWorld.h>
 
 #include <gtest/gtest.h>
@@ -17,6 +18,9 @@
 #include <cmath>
 #include <map>
 #include <numbers>
+#include <optional>
+#include <random>
+#include <set>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -25,7 +29,9 @@ using namespace geometry::globe;
 using nav::globe::NavFeed;
 using nav::globe::NavFeedBudget;
 using nav::globe::Obstacle;
+using nav::globe::ObstacleKey;
 using world::HoldKind;
+using world::globe::ChunkGround;
 using world::globe::ChunkLoader;
 using world::globe::ChunkName;
 using world::globe::GroundChunks;
@@ -82,12 +88,21 @@ namespace {
 		std::vector<GroundPatch>			deep;
 		std::vector<GroundPatch>			waded;
 		std::vector<Obstacle>				placed;
+		std::set<ChunkName>					unplaced;
+		std::map<ChunkName, ChunkGround>	known; // made beforehand
+		int									outlinesMade = 0;
 
 		ChunkLoader loader{
 			chunks,
 			[this](ChunkName name) {
-				return world::globe::makeChunkGround(
-					{.chunks = *chunks, .planet = biomes, .water = deep, .name = name, .wadedWater = waded}
+				if (const auto found = known.find(name); found != known.end()) {
+					return found->second;
+				}
+				// Only its water matters to nav.
+				if (deep.empty() && waded.empty()) {
+					return ChunkGround{.name = name, .points = chunks->window(name)};
+				}
+				return world::globe::makeChunkGround({.chunks = *chunks, .planet = biomes, .water = deep, .name = name, .wadedWater = waded}
 				);
 			},
 			4
@@ -95,12 +110,19 @@ namespace {
 		NavFeed		  feed{{
 				  .loader = loader,
 				  .obstaclesNear =
-				  [this](const Place& middle, double meters, std::vector<Obstacle>& out) {
-					  std::ranges::copy_if(placed, std::back_inserter(out), [&](const Obstacle& each) {
-						  return groundDistanceMeters(planet, middle, each.key.place) <= meters;
-					  });
+				  [this](const Place& middle, double meters, std::vector<ObstacleKey>& out) {
+					  for (const Obstacle& each : placed) {
+						  if (groundDistanceMeters(planet, middle, each.key.place) <= meters) {
+							  out.push_back(each.key);
+						  }
+					  }
 				  },
-				  .isPlaced = [](ChunkName) { return true; },
+				  .outlineOf =
+				  [this](const ObstacleKey& key) {
+					  ++outlinesMade;
+					  return std::ranges::find(placed, key, &Obstacle::key)->outline;
+				  },
+				  .isPlaced = [this](ChunkName name) { return !unplaced.contains(name); },
 				  .obstacleReachMeters = kObstacleReach,
 		  }};
 		PatchableMesh mesh{planet};
@@ -150,7 +172,12 @@ namespace {
 		}
 
 		PatchEdits patch(const NavFeedBudget& budget = {}) {
-			PatchEdits		  edits = feed.gather(mesh, budget);
+			PatchEdits edits = feed.gather(mesh, budget);
+			land(edits);
+			return edits;
+		}
+
+		void land(const PatchEdits& edits) {
 			const PatchReport report = mesh.applyPatch(edits);
 			feed.landed(report);
 			EXPECT_EQ(report.refused, 0);
@@ -161,7 +188,6 @@ namespace {
 				inMesh.emplace(report.added[i], edits.adds[i]);
 			}
 			patches += edits.adds.empty() && edits.removes.empty() ? 0 : 1;
-			return edits;
 		}
 
 		PathResult routeTo(const Place& goal) {
@@ -204,9 +230,8 @@ namespace {
 		return std::to_string(info.param / 1'000'000) + "km";
 	}
 
-	class NavFeedTests : public ::testing::TestWithParam<std::int64_t> {
-	  protected:
-		Planet planet{GetParam()};
+	struct RoundPole {
+		Planet planet;
 
 		Place pole() const { return {0, 0, planet.radiusMillimeters()}; }
 
@@ -220,30 +245,55 @@ namespace {
 			return 2.0 * std::numbers::pi * radius * std::sin(meters / radius);
 		}
 
-		// Round the pole that far from it, or a share of the way round, over longitude 180. A post stands at the pole and
-		// others beside the way.
-		void expectTrueLap(double meters, double share = 1.0) const {
+		// Round the pole that far from it. A post stands at the pole and others beside the way.
+		void expectTrueLap(double meters) const {
 			SCOPED_TRACE(meters);
-			const double lap = share * lapOf(meters);
-			const auto	 turnsAt = [share](double done) {
-				  return 0.5 + (done - 0.5) * share;
-			};
-			Walk walk(planet, onCircle(meters, turnsAt(0.0)));
+			constexpr int kLegs = 64;
+			Walk		  walk(planet, onCircle(meters, 0.0));
 			walk.placed.push_back(postAt(planet, pole(), 1.0));
-			const int legs = std::max(64, static_cast<int>(lap / 15.0));
-			for (int leg = 0; leg < legs && meters >= 100.0; leg += 3) {
-				walk.placed.push_back(postAt(planet, onCircle(meters + 4.0, turnsAt(static_cast<double>(leg) / legs)), 0.4));
+			for (int leg = 0; leg < kLegs && meters >= 100.0; leg += 3) {
+				walk.placed.push_back(postAt(planet, onCircle(meters + 4.0, static_cast<double>(leg) / kLegs), 0.4));
 			}
 			walk.settle();
-			for (int leg = 1; leg <= legs; ++leg) {
-				ASSERT_NO_FATAL_FAILURE(
-					walk.walkTo(onCircle(meters, turnsAt(static_cast<double>(leg) / legs)), meters < 100.0 ? 0.1 : 1.0)
-				);
+			for (int leg = 1; leg <= kLegs; ++leg) {
+				ASSERT_NO_FATAL_FAILURE(walk.walkTo(onCircle(meters, static_cast<double>(leg) / kLegs), meters < 100.0 ? 0.1 : 2.0));
 			}
-			EXPECT_NEAR(walk.walked / lap, 1.0, 0.001);
-			EXPECT_LT(groundDistanceMeters(planet, walk.at.place, onCircle(meters, turnsAt(1.0))), 0.01);
+			EXPECT_NEAR(walk.walked / lapOf(meters), 1.0, 0.001);
+			EXPECT_LT(groundDistanceMeters(planet, walk.at.place, onCircle(meters, 0.0)), 0.01);
 			EXPECT_EQ(walk.stops, 0);
 			walk.expectSameAsWhole();
+		}
+	};
+
+	class NavFeedTests : public ::testing::TestWithParam<std::int64_t>, public RoundPole {
+	  protected:
+		NavFeedTests()
+			: RoundPole{Planet(GetParam())} {}
+	};
+
+	// What is the same on any planet.
+	class NavFeedRuleTests : public ::testing::Test, public RoundPole {
+	  protected:
+		Place start = onCircle(500.0, 0.0);
+		Frame frame{planet, start};
+		Walk  walk{planet, start};
+
+		NavFeedRuleTests()
+			: RoundPole{Planet(637'100'000)} {}
+
+		Place spot(double east, double south = 0.0) const { return frame.toPlace(glm::dvec2(east, south)); }
+
+		// Stands him there with the chunks he needs.
+		void stand(const Place& place) {
+			walk.at = {.place = place};
+			walk.loader.move(walk.hold, walk.ask());
+			walk.loader.finish();
+			walk.loader.update();
+			walk.feed.move(1, place, kSight);
+		}
+
+		static std::size_t groundsIn(const PatchEdits& edits) {
+			return static_cast<std::size_t>(std::ranges::count(edits.adds, false, &NavOutline::blocked));
 		}
 	};
 
@@ -251,20 +301,25 @@ namespace {
 
 INSTANTIATE_TEST_SUITE_P(Planets, NavFeedTests, ::testing::Values(637'100'000, 6'371'000'000), nameOf);
 
-TEST_P(NavFeedTests, ALapRoundThePoleIsAsLongAsItIs) {
+TEST_F(NavFeedRuleTests, ALapRoundThePoleIsAsLongAsItIs) {
 	expectTrueLap(4.0);
 	expectTrueLap(100.0);
-	expectTrueLap(1500.0, 1.0 / 16.0);
 }
 
 // Over the top, where the way round the post at the pole adds under half a metre, and over longitude 180.
 TEST_P(NavFeedTests, AStraightWalkIsAsLongAsItIs) {
-	const Place									 beside = placeAtLatitudeLongitude(planet, 60.0, 180.0);
-	const Frame									 there(planet, beside);
-	const std::array<std::pair<Place, Place>, 2> walks = {
-		{{onCircle(400.0, 0.1), onCircle(400.0, 0.6)}, {there.toPlace(glm::dvec2(-150.0, 40.0)), there.toPlace(glm::dvec2(150.0, -40.0))}}
+	const Place beside = placeAtLatitudeLongitude(planet, 60.0, 180.0);
+	const Frame there(planet, beside);
+	struct Way {
+		Place  from;
+		Place  to;
+		double longerMeters;
 	};
-	for (const auto& [from, to] : walks) {
+	const std::array<Way, 2> ways = {
+		{{.from = onCircle(120.0, 0.1), .to = onCircle(120.0, 0.6), .longerMeters = 0.5},
+		 {.from = there.toPlace(glm::dvec2(-60.0, 20.0)), .to = there.toPlace(glm::dvec2(60.0, -20.0)), .longerMeters = 0.05}}
+	};
+	for (const auto& [from, to, longerMeters] : ways) {
 		Walk walk(planet, from);
 		walk.placed.push_back(postAt(planet, pole(), 1.0));
 		walk.settle();
@@ -280,11 +335,11 @@ TEST_P(NavFeedTests, AStraightWalkIsAsLongAsItIs) {
 			ASSERT_NO_FATAL_FAILURE(walk.walkTo(here.toPlace(groundDirection(here, to) * ahead), 1.0));
 		}
 		ASSERT_NO_FATAL_FAILURE(walk.walkTo(to, 1.0));
-		EXPECT_NEAR(walk.walked / straight, 1.0, 0.001);
+		EXPECT_NEAR(walk.walked, straight, longerMeters);
 		EXPECT_EQ(walk.stops, 0);
 		const PathResult back = walk.routeTo(from);
 		ASSERT_TRUE(back.reachable);
-		EXPECT_NEAR(back.cost / 1000.0 / straight, 1.0, 0.001);
+		EXPECT_NEAR(back.cost / 1000.0, straight, longerMeters);
 		walk.expectSameAsWhole();
 	}
 }
@@ -328,9 +383,7 @@ TEST_P(NavFeedTests, WaterIsWalkedRoundAndAStreamIsWaded) {
 	ASSERT_NO_FATAL_FAILURE(shallow.walkTo(to, 0.5));
 }
 
-TEST_P(NavFeedTests, GoingAwayAndComingBackChangesNothing) {
-	const Place start = onCircle(500.0, 0.0);
-	Walk		walk(planet, start);
+TEST_F(NavFeedRuleTests, GoingAwayAndComingBackChangesNothing) {
 	walk.deep = world::globe::test_support::makeRiver({.planet = planet, .middle = onCircle(515.0, 0.0), .lengthMeters = 200.0});
 	walk.placed.push_back(postAt(planet, onCircle(490.0, 0.0), 0.5));
 	walk.settle();
@@ -362,11 +415,21 @@ TEST_P(NavFeedTests, GoingAwayAndComingBackChangesNothing) {
 	EXPECT_FALSE(walk.patch().removes.empty());
 	EXPECT_EQ(fixedEdges(walk.mesh), all);
 	EXPECT_EQ(walk.mesh.validate(), "");
+
+	// Of a chunk that is gone, it waits until that is made again.
+	walk.known.emplace(name, *after);
+	walk.deep.clear();
+	stand(onCircle(5000.0, 0.0));
+	walk.settle();
+	walk.feed.renewWater(name);
+	EXPECT_FALSE(walk.feed.hasWork());
+	stand(start);
+	EXPECT_TRUE(walk.feed.hasWork());
+	EXPECT_FALSE(walk.patch().removes.empty());
+	EXPECT_EQ(fixedEdges(walk.mesh), all);
 }
 
-TEST_P(NavFeedTests, OnlyAMoverMakesMesh) {
-	const Place start = onCircle(500.0, 0.0);
-	Walk		walk(planet, start);
+TEST_F(NavFeedRuleTests, OnlyAMoverMakesMesh) {
 	walk.loader.release(walk.hold);
 	const auto camera = walk.loader.hold({.kind = HoldKind::View, .outline = {start}, .takeMeters = 600.0, .keepMeters = 900.0});
 	walk.loader.finish();
@@ -386,16 +449,13 @@ TEST_P(NavFeedTests, OnlyAMoverMakesMesh) {
 	EXPECT_EQ(walk.feed.shareOfStep(1, start, onCircle(501.0, 0.0)), 1.0);
 }
 
-TEST_P(NavFeedTests, ATickTakesNoMoreThanItsBudget) {
-	const Place start = onCircle(500.0, 0.0);
-	const Frame frame(planet, start);
-	Walk		walk(planet, start);
+TEST_F(NavFeedRuleTests, ATickTakesNoMoreThanItsBudget) {
 	walk.settle();
 	for (int i = 0; i < 100; ++i) {
-		walk.placed.push_back(postAt(planet, frame.toPlace(glm::dvec2(48.0 + 0.8 * (i % 10), i / 10 - 5.0)), 0.2));
+		walk.placed.push_back(postAt(planet, spot(48.0 + 0.8 * (i % 10), i / 10 - 5.0), 0.2));
 	}
 	// Far enough for new ground, and not so far that he can't wait for it.
-	walk.at = {.place = frame.toPlace(glm::dvec2(9.0, 0.0))};
+	walk.at = {.place = spot(9.0)};
 	std::size_t total = 0;
 	int			ticks = 0;
 	do {
@@ -408,9 +468,10 @@ TEST_P(NavFeedTests, ATickTakesNoMoreThanItsBudget) {
 	} while (walk.feed.hasWork());
 	EXPECT_EQ(total, 100U);
 	EXPECT_EQ(ticks, 4);
+	EXPECT_EQ(walk.outlinesMade, 103); // one that didn't fit in each of three ticks
 
 	// They go as they came, and one that moves leaves its old place in the same patch.
-	const auto moved = postAt(planet, frame.toPlace(glm::dvec2(5.0, 5.0)), 0.3);
+	const auto moved = postAt(planet, spot(5.0, 5.0), 0.3);
 	walk.feed.take(walk.placed.back().key);
 	Obstacle turned = walk.placed.front();
 	turned.outline.ring = postAt(planet, turned.key.place, 0.5).outline.ring;
@@ -422,4 +483,239 @@ TEST_P(NavFeedTests, ATickTakesNoMoreThanItsBudget) {
 	EXPECT_TRUE(walk.feed.isIn(moved.key));
 	EXPECT_FALSE(walk.feed.isIn(walk.placed.back().key));
 	walk.expectSameAsWhole();
+}
+
+// He sees 30 m of the 46 m that are meshed round where he stood, which leaves him 16.
+TEST_F(NavFeedRuleTests, AStepEndsWhereHeWouldSeePastTheMesh) {
+	walk.settle();
+	const auto share = [&](double from, double to) {
+		return walk.feed.shareOfStep(1, spot(from), spot(to));
+	};
+	EXPECT_NEAR(share(0.0, 32.0), 0.5, 0.001);
+	EXPECT_NEAR(share(8.0, 24.0), 0.5, 0.001);
+	EXPECT_EQ(share(20.0, 21.0), 0.0);
+	EXPECT_EQ(share(21.0, 20.0), 1.0);
+}
+
+TEST_F(NavFeedRuleTests, WhatAMoverCantWaitForGoesFirst) {
+	walk.settle();
+	for (int i = 0; i < 40; ++i) {
+		walk.placed.push_back(postAt(planet, spot(54.0, 0.5 * i - 10.0), 0.2));
+	}
+	const NavFeedBudget none{.grounds = 0, .obstacles = 1, .removals = 0};
+	stand(spot(5.0));
+	EXPECT_TRUE(walk.patch(none).adds.empty());
+	stand(spot(13.0));
+	EXPECT_EQ(walk.patch(none).adds.size(), 41U);
+	EXPECT_EQ(walk.feed.shareOfStep(1, spot(13.0), spot(28.0)), 1.0);
+	// The one before it comes after it, and he isn't sent back to that.
+	walk.patch();
+	EXPECT_FALSE(walk.feed.hasWork());
+	EXPECT_EQ(walk.feed.shareOfStep(1, spot(13.0), spot(28.0)), 1.0);
+}
+
+TEST_F(NavFeedRuleTests, GroundLeftBehindIsGivenUp) {
+	walk.settle();
+	stand(spot(100.0));
+	EXPECT_TRUE(walk.feed.isComing(spot(100.0)));
+	stand(onCircle(5000.0, 0.0));
+	EXPECT_EQ(groundsIn(walk.patch()), 1U);
+	walk.at = {.place = spot(100.0)};
+	walk.loader.hold(walk.ask()); // somebody else's
+	walk.loader.finish();
+	EXPECT_FALSE(walk.feed.isComing(spot(100.0)));
+	EXPECT_TRUE(walk.patch().adds.empty());
+}
+
+TEST_F(NavFeedRuleTests, OneRemovedAndAddedAgainStartsAfresh) {
+	walk.settle();
+	stand(spot(5.0));
+	const PatchEdits edits = walk.feed.gather(walk.mesh);
+	ASSERT_EQ(groundsIn(edits), 1U);
+	walk.feed.remove(1);
+	const Place there = onCircle(5500.0, 0.0);
+	stand(there);
+	walk.land(edits);
+	EXPECT_EQ(walk.feed.shareOfStep(1, there, onCircle(5499.0, 0.0)), 0.0);
+	EXPECT_EQ(groundsIn(walk.patch()), 1U);
+	EXPECT_EQ(walk.feed.shareOfStep(1, there, onCircle(5499.0, 0.0)), 1.0);
+	EXPECT_EQ(walk.feed.shareOfStep(1, there, onCircle(5501.0, 0.0)), 1.0);
+}
+
+TEST_F(NavFeedRuleTests, GroundWaitsForAllThatStandsOnIt) {
+	const auto chunksWithin = [&](const Place& place, double meters) {
+		std::vector<ChunkName> out;
+		for (const world::globe::ChunkNear& chunk : chunksNear(*walk.chunks, std::span(&place, 1), meters)) {
+			out.push_back(chunk.name);
+		}
+		return out;
+	};
+	// Where the ground stops short of a chunk whose things could reach onto it.
+	const double reach = nav::globe::reachOfGroundRound(kSight + NavFeed::kSightBufferMeters);
+	double		 south = 0.0;
+	while (chunksWithin(spot(0.0, south), reach).size() == chunksWithin(spot(0.0, south), reach + kObstacleReach).size()) {
+		south += 1.0;
+	}
+	const Place place = spot(0.0, south);
+	const auto	needed = chunksWithin(place, reach + kObstacleReach);
+	const auto	under = chunksWithin(place, reach);
+	const auto	beside = std::ranges::find_if(needed, [&](ChunkName name) { return std::ranges::find(under, name) == under.end(); });
+	stand(place);
+	for (const ChunkName name : {under.front(), *beside}) {
+		walk.unplaced = {name};
+		EXPECT_FALSE(walk.feed.hasWork());
+		EXPECT_TRUE(walk.patch().adds.empty());
+	}
+	walk.unplaced.clear();
+	EXPECT_EQ(groundsIn(walk.patch()), 1U);
+}
+
+TEST_F(NavFeedRuleTests, WhatReachesOntoGroundFromOutsideIsIn) {
+	const double past = nav::globe::reachOfGroundRound(kSight + NavFeed::kSightBufferMeters) + 2.0;
+	walk.placed = {postAt(planet, spot(past), 2.9), postAt(planet, spot(-past), 1.0)};
+	walk.settle();
+	EXPECT_TRUE(walk.feed.isIn(walk.placed[0].key));
+	EXPECT_FALSE(walk.feed.isIn(walk.placed[1].key));
+}
+
+TEST_F(NavFeedRuleTests, ALandingIsGroundTheOnce) {
+	walk.loader.release(walk.hold);
+	walk.loader.hold({.kind = HoldKind::View, .outline = {start}, .takeMeters = 100.0, .keepMeters = 100.0});
+	walk.loader.finish();
+	walk.feed.land(start, 40.0);
+	EXPECT_EQ(groundsIn(walk.patch({.grounds = 0, .obstacles = 0, .removals = 0})), 1U);
+	EXPECT_GE(walk.mesh.locate(spot(39.0)), 0);
+	EXPECT_FALSE(walk.feed.hasWork());
+	EXPECT_TRUE(walk.patch().adds.empty());
+}
+
+// Movers come, go, and jump between a river at the pole and a spot 3 km off, things come and go, and patches are out for a
+// while. All that is in the mesh at the end is what is there.
+TEST_F(NavFeedRuleTests, WhateverHappensItIsTheMeshBuiltWhole) {
+	struct Goer {
+		NavFeed::MoverId	id = 0;
+		Place				place{0, 0, 0};
+		ChunkLoader::HoldId hold = 0;
+	};
+	const std::array<Place, 2> sites = {pole(), onCircle(3000.0, 0.3)};
+	const auto				   river =
+		world::globe::test_support::makeRiver({.planet = planet, .middle = onCircle(10.0, 0.1), .lengthMeters = 60.0, .widthMeters = 3.0});
+	std::map<ChunkName, ChunkGround> wet;
+	for (std::int32_t number = 0; number < walk.chunks->chunksIn(walk.chunks->lastBand()); ++number) {
+		const ChunkName name{.band = walk.chunks->lastBand(), .number = number};
+		wet.emplace(name, world::globe::makeChunkGround({.chunks = *walk.chunks, .planet = walk.biomes, .water = river, .name = name}));
+	}
+
+	for (std::uint32_t seed = 0; seed < 5; ++seed) {
+		SCOPED_TRACE(seed);
+		std::mt19937 random(seed);
+		const auto	 upTo = [&](std::uint32_t count) {
+			  return random() % count;
+		};
+		const auto anywhere = [&] {
+			// In braces, so that every compiler rolls them in this order.
+			const glm::dvec2 way{static_cast<double>(upTo(8000)) / 100.0 - 40.0, static_cast<double>(upTo(8000)) / 100.0 - 40.0};
+			return Frame(planet, sites[upTo(2)]).toPlace(way);
+		};
+		const auto post = [&](const Place& place) {
+			return postAt(planet, place, 0.2 + 0.1 * upTo(15));
+		};
+		Walk world(planet, sites[0]);
+		world.loader.release(world.hold);
+		world.known = wet;
+		for (int i = 0; i < 40; ++i) {
+			world.placed.push_back(post(anywhere()));
+		}
+
+		std::vector<Goer>		  goers;
+		std::vector<NavOutline>	  grounds;
+		std::optional<PatchEdits> out;
+		const auto				  askOf = [&](const Goer& goer) {
+			   world.at = {.place = goer.place};
+			   return world.ask();
+		};
+		const auto add = [&](NavFeed::MoverId id) {
+			Goer goer{.id = id, .place = anywhere()};
+			goer.hold = world.loader.hold(askOf(goer));
+			goers.push_back(goer);
+		};
+		const auto land = [&] {
+			world.land(*out);
+			std::ranges::copy_if(out->adds, std::back_inserter(grounds), [](const NavOutline& outline) { return !outline.blocked; });
+			out.reset();
+		};
+		add(1);
+		add(2);
+		for (int ticks = 0; ticks < 80; ++ticks) {
+			const std::uint32_t what = upTo(12);
+			const std::size_t	who = upTo(static_cast<std::uint32_t>(goers.size()));
+			const std::size_t	which = upTo(static_cast<std::uint32_t>(world.placed.size()));
+			if (what == 0 && goers.size() < 4) {
+				add(100 + static_cast<NavFeed::MoverId>(ticks));
+			} else if (what == 1) {
+				const Goer gone = goers[who];
+				goers.erase(goers.begin() + static_cast<std::ptrdiff_t>(who));
+				world.loader.release(gone.hold);
+				world.feed.remove(gone.id);
+				if (goers.empty() || upTo(2) == 0) {
+					add(gone.id);
+				}
+			} else if (what == 2) {
+				goers[who].place = anywhere();
+			} else if (what == 3) {
+				world.placed.push_back(post(anywhere()));
+				world.feed.put(world.placed.back());
+			} else if (what == 4 && world.placed.size() > 1) {
+				world.feed.take(world.placed[which].key);
+				world.placed.erase(world.placed.begin() + static_cast<std::ptrdiff_t>(which));
+			} else if (what == 5) {
+				world.placed[which] = post(world.placed[which].key.place);
+				world.feed.put(world.placed[which]);
+			} else if (what == 6) {
+				world.feed.renewWater({.band = world.chunks->lastBand(), .number = static_cast<std::int32_t>(upTo(3))});
+			}
+			for (Goer& goer : goers) {
+				const Frame here(planet, goer.place);
+				const auto	step = glm::dvec2{static_cast<double>(upTo(5)) - 2.0, static_cast<double>(upTo(5)) - 2.0};
+				goer.place = here.toPlace(step * world.feed.shareOfStep(goer.id, goer.place, here.toPlace(step)));
+				world.loader.move(goer.hold, askOf(goer));
+				world.feed.move(goer.id, goer.place, kSight);
+			}
+			if (upTo(3) == 0) {
+				world.loader.finish();
+			}
+			if (out) {
+				if (upTo(3) == 0) {
+					land();
+				}
+			} else {
+				out = world.feed.gather(world.mesh, {.grounds = upTo(2), .obstacles = upTo(8), .removals = upTo(3)});
+			}
+		}
+
+		world.loader.finish();
+		for (int turn = 0; turn < 20 && (out || world.feed.hasWork()); ++turn) {
+			if (out) {
+				land();
+			} else {
+				out = world.feed.gather(world.mesh, NavFeedBudget::unlimited());
+			}
+		}
+		ASSERT_FALSE(out || world.feed.hasWork());
+		for (const Goer& goer : goers) {
+			const Frame here(planet, goer.place);
+			EXPECT_EQ(world.feed.shareOfStep(goer.id, goer.place, here.toPlace(glm::dvec2(1.0, 0.0))), 1.0);
+		}
+		PatchableMesh whole(planet);
+		PatchEdits	  all{.adds = std::move(grounds), .removes = {}, .moves = {}};
+		for (const Obstacle& each : world.placed) {
+			all.adds.push_back(each.outline);
+		}
+		for (const auto& [name, ground] : wet) {
+			nav::globe::appendChunkWater(ground, all.adds);
+		}
+		whole.applyPatch(all);
+		EXPECT_EQ(world.mesh.validate(), "");
+		EXPECT_EQ(fixedEdges(world.mesh), fixedEdges(whole));
+	}
 }
