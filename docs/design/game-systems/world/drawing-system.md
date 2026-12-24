@@ -94,7 +94,7 @@ Every mode pauses while the pointer is outside the game's window or the game is 
    1. A corner of the snap geometry within the corner catch (16 px).
    2. An edge of the snap geometry within the edge catch (12 px), at the nearest point on the edge.
    3. Where the pointer is. For the second corner, with Round lengths on, the width and depth measured from the first corner each round to the zoom's step ([Length rounding](#length-rounding)); the first corner has nothing to measure from and is not rounded.
-3. The rectangle spans the two corners, its edges on the world axes. While the second corner is pending it previews as a faint fill and outline, and a label beside the pointer reads its size, `4 m x 3 m` (metres, to the millimetre, trailing zeros dropped).
+3. The rectangle spans the two corners, its edges on the world axes. A foundation's side that lies along a neighbour turned a little from them (3 degrees at most) takes the neighbour's edge, so the two meet; its other corners stay where they were put. While the second corner is pending it previews as a faint fill and outline, and a label beside the pointer reads its size, `4 m x 3 m` (metres, to the millimetre, trailing zeros dropped).
 4. A second corner level with the first in either axis (1 mm of width or depth or less) makes no rectangle: the click places nothing and the first corner waits.
 5. The second corner commits.
 
