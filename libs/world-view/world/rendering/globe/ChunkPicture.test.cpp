@@ -307,6 +307,47 @@ TEST(ChunkPicture, trianglesFillTheChunk) {
 	}
 }
 
+// Near a pole a border turns under its triangles the most, and the last band may be only a few rows high.
+TEST(ChunkPicture, noTriangleIsTurnedOverNearAPole) {
+	constexpr int kBands = 4;
+	constexpr int kMostInBand = 5;
+	const auto	  area = [](const glm::dvec2& a, const glm::dvec2& b, const glm::dvec2& c) {
+		   return 0.5 * ((c.x - a.x) * (b.y - a.y) - (b.x - a.x) * (c.y - a.y));
+	};
+	// The second's last band is one row high, and the fourth's two.
+	for (const double radius : {318'550.0, 418'519.0, 603'516.0, 567'805.0, 974'590.0, 6'371'000.0, 20'000'000.0, 63'710'000.0}) {
+		const GroundChunks chunks(geometry::globe::Planet::ofRadiusMeters(radius));
+		for (int fromPole = 0; fromPole < 2 * kBands; ++fromPole) {
+			const std::int32_t band = fromPole < kBands ? chunks.firstBand() + fromPole : chunks.lastBand() - (fromPole - kBands);
+			const std::int32_t inBand = chunks.chunksIn(band);
+			const std::int32_t looked = std::min(inBand, kMostInBand);
+			for (std::int32_t i = 0; i < looked; ++i) {
+				const ChunkName name{.band = band, .number = i * inBand / looked};
+				SCOPED_TRACE(testing::Message() << "radius " << radius << ", chunk " << name.band << ", " << name.number);
+				const ChunkOutline outline = outlineOf(chunks, name);
+				const std::size_t  border = outline.border.size();
+				EXPECT_LT(outline.corners.size(), border * 1.15 + 3.0);
+				double inside = 0.0;
+				for (std::size_t j = 0; j < border; ++j) {
+					inside += area(glm::dvec2(0.0), outline.border[j], outline.border[(j + 1) % border]);
+				}
+				double filled = 0.0;
+				double least = 1.0;
+				for (std::size_t j = 0; j < outline.triangles.size(); j += 3) {
+					const auto at = [&](std::size_t k) {
+						return glm::dvec2(outline.corners[outline.triangles[j + k]].flat);
+					};
+					const double each = area(at(0), at(1), at(2));
+					filled += each;
+					least = std::min(least, each);
+				}
+				EXPECT_GT(least, 0.0);
+				EXPECT_NEAR(filled / inside, 1.0, 1e-5);
+			}
+		}
+	}
+}
+
 TEST(ChunkPicture, neighboursAgreeAlongTheirBorder) {
 	for (const double latitude : {60.0, 89.54, 90.0}) {
 		SCOPED_TRACE(latitude);
@@ -385,18 +426,22 @@ TEST(TileSheet, hasRoomForEveryTileAndLittleMore) {
 
 // A course may run on over the horizon, where a flat frame has no place for it.
 TEST(ShorePicture, aRiverOverTheHorizonIsNotSeen) {
-	Country			 country(60.0);
-	const auto		 frame = country.chunks.frame(country.middle);
-	RiverCourse		 far;
-	constexpr double kStep = 1e-6;
-	const glm::dvec3 aside = glm::normalize(frame.east() + frame.south());
-	for (int i = -20; i <= 20; ++i) {
-		far.points.push_back({.place = geometry::globe::placeToward(kEarth, aside + frame.up() * (i * kStep)), .halfWidthMeters = 6.0});
-	}
+	Country			   country(60.0);
+	const auto		   frame = country.chunks.frame(country.middle);
 	const ShorePicture dry = country.picture(country.middle).shore;
-	const ShorePicture same = country.picture(country.middle, std::span(&far, 1)).shore;
 	EXPECT_GT(dry.tileCount, 0);
-	EXPECT_EQ(dry.tileAt, same.tileAt);
-	EXPECT_EQ(dry.distances.texels, same.distances.texels);
-	EXPECT_EQ(same.channelCount, 0);
+	// Infinitely far is right of and below everything, so a line there from the far left goes over the chunk.
+	for (const double way : {1.0, -1.0}) {
+		SCOPED_TRACE(way);
+		RiverCourse		 far;
+		constexpr double kStep = 1e-6;
+		const glm::dvec3 aside = way * glm::normalize(frame.east() + frame.south());
+		for (int i = -20; i <= 20; ++i) {
+			far.points.push_back({.place = geometry::globe::placeToward(kEarth, aside + frame.up() * (i * kStep)), .halfWidthMeters = 6.0});
+		}
+		const ShorePicture same = country.picture(country.middle, std::span(&far, 1)).shore;
+		EXPECT_EQ(dry.tileAt, same.tileAt);
+		EXPECT_EQ(dry.distances.texels, same.distances.texels);
+		EXPECT_EQ(same.channelCount, 0);
+	}
 }

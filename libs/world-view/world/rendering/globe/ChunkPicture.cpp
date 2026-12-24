@@ -10,8 +10,11 @@
 #include <array>
 #include <cassert>
 #include <cmath>
+#include <limits>
 #include <numbers>
-#include <optional>
+#include <numeric>
+#include <stdexcept>
+#include <utility>
 
 namespace worldview::globe {
 
@@ -32,19 +35,19 @@ namespace worldview::globe {
 			return {glm::dot(spot, frame.east()) * scale, glm::dot(spot, frame.south()) * scale};
 		}
 
-		// A triangle's area over the sum of its squared sides, below 0 for one that is turned over.
-		double widthOf(const glm::dvec2& a, const glm::dvec2& b, const glm::dvec2& c, double turn) {
+		// A triangle's area over the sum of its squared sides, below 0 for one that is turned over. The right way round is
+		// counter-clockwise seen from above, and y runs south.
+		double widthOf(const glm::dvec2& a, const glm::dvec2& b, const glm::dvec2& c) {
 			const glm::dvec2 first = b - a;
 			const glm::dvec2 second = c - b;
 			const glm::dvec2 third = a - c;
-			return turn * (first.x * second.y - first.y * second.x) /
-				   (glm::dot(first, first) + glm::dot(second, second) + glm::dot(third, third));
+			return (first.y * second.x - first.x * second.y) / (glm::dot(first, first) + glm::dot(second, second) + glm::dot(third, third));
 		}
 
 		// The triangles that fill a polygon of a few corners with the thinnest of them as wide as can be, found for every run of
-		// its corners from the short runs up. `corners` are numbers into `at`, and `turn` is 1 or -1 for the polygon's way round.
+		// its corners from the short runs up. `corners` are numbers into `at`. Answers how wide the thinnest is.
 		template <typename Triangle>
-		void fill(const std::vector<std::size_t>& corners, const std::vector<glm::dvec2>& at, double turn, const Triangle& triangle) {
+		double fill(const std::vector<std::size_t>& corners, const std::vector<glm::dvec2>& at, const Triangle& triangle) {
 			struct Run {
 				double		thinnest = std::numeric_limits<double>::max();
 				std::size_t tip = 0;
@@ -56,7 +59,7 @@ namespace worldview::globe {
 					const std::size_t to = from + length;
 					Run				  best{.thinnest = std::numeric_limits<double>::lowest()};
 					for (std::size_t tip = from + 1; tip < to; ++tip) {
-						const double width = widthOf(at[corners[from]], at[corners[tip]], at[corners[to]], turn);
+						const double width = widthOf(at[corners[from]], at[corners[tip]], at[corners[to]]);
 						const double thinnest = std::min({width, runs[from * count + tip].thinnest, runs[tip * count + to].thinnest});
 						best = thinnest > best.thinnest ? Run{.thinnest = thinnest, .tip = tip} : best;
 					}
@@ -73,47 +76,7 @@ namespace worldview::globe {
 				self(self, tip, to);
 			};
 			cut(cut, 0, count - 1);
-		}
-
-		// A rim that takes in every mesh point of the border, round a coarser fan, so that few triangles are thin. A border goes up
-		// to a metre aside in a row, so a rim of plain fans would fold over itself.
-		void outline(const std::vector<glm::dvec2>& border, ChunkPicture& out) {
-			constexpr std::size_t kStride = 8;
-			constexpr double	  kRimMeters = 4.0;
-			const std::size_t	  count = border.size();
-			const std::size_t	  spokes = (count + kStride - 1) / kStride;
-			out.corners.reserve(count + spokes + 1);
-			for (std::size_t i = 0; i < count; ++i) {
-				// The border runs counter-clockwise seen from above, which has the outside on its right.
-				const glm::dvec2 along = glm::normalize(border[(i + 1) % count] - border[(i + count - 1) % count]);
-				out.corners.push_back({.flat = glm::vec2(border[i]), .outward = glm::vec2(-along.y, along.x)});
-			}
-			std::vector<glm::dvec2> flat = border;
-			for (std::size_t spoke = 0; spoke < spokes; ++spoke) {
-				const glm::dvec2& at = border[spoke * kStride];
-				flat.push_back(at * (1.0 - kRimMeters / glm::length(at)));
-				out.corners.push_back({.flat = glm::vec2(flat.back())});
-			}
-			out.corners.push_back({});
-			const auto middle = static_cast<std::uint16_t>(count + spokes);
-			const auto triangle = [&](std::size_t a, std::size_t b, std::size_t c) {
-				out.triangles.insert(
-					out.triangles.end(), {static_cast<std::uint16_t>(a), static_cast<std::uint16_t>(b), static_cast<std::uint16_t>(c)}
-				);
-			};
-			const double turn = border[0].x * border[1].y - border[0].y * border[1].x > 0.0 ? 1.0 : -1.0;
-			for (std::size_t spoke = 0; spoke < spokes; ++spoke) {
-				const std::size_t		 inner = count + spoke;
-				const std::size_t		 nextInner = count + (spoke + 1) % spokes;
-				const std::size_t		 last = std::min((spoke + 1) * kStride, count);
-				std::vector<std::size_t> strip;
-				for (std::size_t i = spoke * kStride; i <= last; ++i) {
-					strip.push_back(i % count);
-				}
-				strip.insert(strip.end(), {nextInner, inner});
-				fill(strip, flat, turn, triangle);
-				triangle(inner, nextInner, middle);
-			}
+			return runs[count - 1].thinnest;
 		}
 
 		struct Nearest {
@@ -379,6 +342,133 @@ namespace worldview::globe {
 		return static_cast<std::uint16_t>(here | other << 4U | static_cast<std::size_t>(amount - 128) << 8U);
 	}
 
+	// A rim that takes in every mesh point of the border, round a coarser fan, so that few triangles are thin. A border goes up
+	// to a metre aside in a row, so a rim of plain fans would fold over itself.
+	ChunkOutline outlineOf(const world::globe::GroundChunks& chunks, world::globe::ChunkName name) {
+		constexpr std::size_t kStride = 8;
+		constexpr double	  kMostRimMeters = 4.0;
+		constexpr double	  kThinnest = 1e-4;
+
+		const auto&					 mesh = chunks.mesh();
+		const geometry::globe::Frame frame = chunks.frame(name);
+		ChunkOutline				 out;
+		for (const MeshPoint& point : chunks.border(name)) {
+			out.border.push_back(flatOf(frame, mesh.rows().radiusMeters(), mesh.row(point.row).spot(point.index)));
+		}
+		const std::vector<glm::dvec2>& border = out.border;
+		const std::size_t			   count = border.size();
+
+		out.corners.reserve(count + count / kStride + 2);
+		for (std::size_t i = 0; i < count; ++i) {
+			// The border runs counter-clockwise seen from above, which has the outside on its right.
+			const glm::dvec2 along = glm::normalize(border[(i + 1) % count] - border[(i + count - 1) % count]);
+			out.corners.push_back({.flat = glm::vec2(border[i]), .outward = glm::vec2(-along.y, along.x)});
+		}
+
+		// The last band may be a row or two high, with its middle on its border and no room for a rim.
+		if (count <= 2 * kStride) {
+			std::vector<std::size_t> all(count);
+			std::iota(all.begin(), all.end(), std::size_t{0});
+			fill(all, border, [&](std::size_t a, std::size_t b, std::size_t c) {
+				for (const std::size_t corner : {a, b, c}) {
+					out.triangles.push_back(static_cast<std::uint16_t>(corner));
+				}
+			});
+			return out;
+		}
+
+		// From the border point nearest the middle, where the border is the most nearly square to the way out.
+		const std::size_t start = static_cast<std::size_t>(
+			std::ranges::min_element(border, {}, [](const glm::dvec2& at) { return glm::dot(at, at); }) - border.begin()
+		);
+		const double rimMeters = std::min(kMostRimMeters, 0.5 * glm::length(border[start]));
+
+		// The border's points, then each one's spot on the rim's inner side, then the middle.
+		std::vector<glm::dvec2> flat = border;
+		for (const glm::dvec2& at : border) {
+			flat.push_back(at * (1.0 - rimMeters / glm::length(at)));
+		}
+		flat.emplace_back(0.0);
+		const std::size_t middle = 2 * count;
+
+		using Triangle = std::array<std::size_t, 3>;
+		// The part of the chunk between two border points, counted from the start, or nothing where a triangle would turn over.
+		const auto partOver = [&](std::size_t from, std::size_t to) {
+			std::vector<std::size_t> strip;
+			for (std::size_t i = from; i <= to; ++i) {
+				strip.push_back((start + i) % count);
+			}
+			const std::size_t inner = count + (start + from) % count;
+			const std::size_t nextInner = count + (start + to) % count;
+			strip.insert(strip.end(), {nextInner, inner});
+			std::vector<Triangle> part{{inner, nextInner, middle}};
+			const double		  thinnest = std::min(
+				 widthOf(flat[inner], flat[nextInner], flat[middle]),
+				 fill(strip, flat, [&](std::size_t a, std::size_t b, std::size_t c) { part.push_back({a, b, c}); })
+			 );
+			if (thinnest < kThinnest) {
+				part.clear();
+			}
+			return part;
+		};
+
+		// Strides as long as can be, shorter where the border turns under one, and back a stride where none goes on.
+		struct Stride {
+			std::size_t			  from = 0;
+			std::size_t			  length = 0;
+			std::vector<Triangle> part;
+		};
+		std::vector<Stride> strides;
+		std::vector<bool>	isDeadEnd(count, false);
+		std::size_t			at = 0;
+		std::size_t			longest = kStride;
+		while (at < count) {
+			Stride next{.from = at, .length = std::min(longest, count - at)};
+			for (; next.length > 0; --next.length) {
+				const std::size_t to = at + next.length;
+				if (to < count && isDeadEnd[to]) {
+					continue;
+				}
+				next.part = partOver(at, to);
+				if (!next.part.empty()) {
+					break;
+				}
+			}
+			if (next.length > 0) {
+				at += next.length;
+				strides.push_back(std::move(next));
+				longest = kStride;
+				continue;
+			}
+			isDeadEnd[at] = true;
+			if (strides.empty()) {
+				throw std::runtime_error("no triangles fill the chunk");
+			}
+			at = strides.back().from;
+			longest = strides.back().length - 1;
+			strides.pop_back();
+		}
+
+		std::vector<std::uint16_t> cornerAt(flat.size());
+		std::iota(cornerAt.begin(), cornerAt.begin() + static_cast<std::ptrdiff_t>(count), std::uint16_t{0});
+		const auto addCorner = [&](std::size_t number) {
+			cornerAt[number] = static_cast<std::uint16_t>(out.corners.size());
+			out.corners.push_back({.flat = glm::vec2(flat[number])});
+		};
+		for (const Stride& stride : strides) {
+			addCorner(count + (start + stride.from) % count);
+		}
+		addCorner(middle);
+		for (const Stride& stride : strides) {
+			for (const Triangle& triangle : stride.part) {
+				for (const std::size_t corner : triangle) {
+					out.triangles.push_back(cornerAt[corner]);
+				}
+			}
+		}
+		return out;
+	}
+
 	std::size_t ChunkPicture::bytes() const {
 		return corners.size() * sizeof(Corner) + triangles.size() * sizeof(std::uint16_t) + points.size() * sizeof(std::uint16_t) +
 			   rows.size() * sizeof(glm::vec4) + squares.size() + tints.size() * sizeof(glm::u8vec4) + shore.bytes();
@@ -394,12 +484,13 @@ namespace worldview::globe {
 		out.south = frame.south();
 		out.radiusMeters = mesh.rows().radiusMeters();
 
-		std::vector<glm::dvec2> border;
-		for (const MeshPoint& point : args.chunks.border(args.ground.name)) {
-			border.push_back(flatOf(frame, out.radiusMeters, mesh.row(point.row).spot(point.index)));
-			out.reachMeters = std::max(out.reachMeters, glm::length(border.back()));
+		ChunkOutline				   outline = outlineOf(args.chunks, args.ground.name);
+		const std::vector<glm::dvec2>& border = outline.border;
+		for (const glm::dvec2& at : border) {
+			out.reachMeters = std::max(out.reachMeters, glm::length(at));
 		}
-		outline(border, out);
+		out.corners = std::move(outline.corners);
+		out.triangles = std::move(outline.triangles);
 
 		const GlobeLattice lattice(out.radiusMeters, kGroundCellMeters);
 		out.latticeSteps = lattice.steps();

@@ -72,6 +72,14 @@ namespace worldview::globe {
 		std::size_t bytes() const; // on the graphics card
 	};
 
+	// A chunk's border and the triangles that fill it, none of them turned over.
+	struct ChunkOutline {
+		std::vector<glm::dvec2>			  border; // every mesh point of it
+		std::vector<ChunkPicture::Corner> corners;
+		std::vector<std::uint16_t>		  triangles;
+	};
+	ChunkOutline outlineOf(const world::globe::GroundChunks& chunks, world::globe::ChunkName name);
+
 	// How near an edge its look and its wobble reach, in metres.
 	inline constexpr float kEdgeReachMeters = 1.9F;
 

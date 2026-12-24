@@ -282,6 +282,9 @@ namespace worldview::globe {
 					const double				 turn = std::atan2(cross(before, after), glm::dot(before, after));
 					return turn / (0.5 * (glm::length(before) + glm::length(after))) * river.points[middle].halfWidthMeters;
 				};
+				const auto isNear = [&](const glm::dvec2& at) {
+					return glm::all(glm::greaterThan(at, low)) && glm::all(glm::lessThan(at, high));
+				};
 				double	   arc = 0.0;
 				glm::dvec2 from = args.frame.toMeters(river.points.front().place);
 				for (std::size_t i = 0; i + 1 < river.points.size(); ++i) {
@@ -289,10 +292,8 @@ namespace worldview::globe {
 					const double	 length = geometry::globe::groundDistanceMeters(
 						args.chunks.mesh().planet(), river.points[i].place, river.points[i + 1].place
 					);
-					// A river may go on past what can be seen from here, and is infinitely far there.
-					const bool isSeen = std::isfinite(from.x) && std::isfinite(to.x);
-					if (isSeen && glm::all(glm::greaterThan(glm::max(from, to), low)) &&
-						glm::all(glm::lessThan(glm::min(from, to), high))) {
+					// By its ends, as its points are a few metres apart. Over the horizon they are infinitely far.
+					if (isNear(from) || isNear(to)) {
 						out.push_back(
 							{.from = from,
 							 .to = to,
