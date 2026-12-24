@@ -1,0 +1,27 @@
+#pragma once
+
+// The JSON of `/api/state?what=items`: every item that is its own thing (ecs::UniqueItem) with what it is made of, a
+// garment's colours, whose it is, and where it is, and what uniqueItemFaults says of them.
+
+#include <ecs/EntityID.h>
+
+#include <span>
+#include <string>
+
+namespace ecs {
+	class World;
+	struct Inventory;
+}
+
+namespace world_sim {
+
+	/// The colours of a garment, a unique item, as `["#RRGGBB",...]`; empty for any other item.
+	std::string garmentColorsJson(const ecs::World& world, ecs::EntityID garment);
+
+	/// What `inventory` has on, innermost first, as `[{"garment","id","material","colors"},...]`: `worn` in `what=colonists`.
+	std::string wornJson(const ecs::World& world, const ecs::Inventory& inventory);
+
+	/// `onTheirWay` are the items in drops waiting for the end of the tick.
+	std::string itemsStateJson(const ecs::World& world, std::span<const ecs::EntityID> onTheirWay);
+
+} // namespace world_sim

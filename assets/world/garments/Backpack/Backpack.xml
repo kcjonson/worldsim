@@ -5,10 +5,18 @@
     <defName>Backpack</defName>
     <label>Backpack</label>
     <assetType>garment</assetType>
-    <garment fits="Human">
-      <color name="main" value="#8A7A4A"/>
-      <color name="trim" value="#5D5231"/>
-      <color name="strap" value="#3F3620"/>
+    <category>Clothing</category>
+    <item>
+      <stackSize>1</stackSize>
+      <mass>1.2</mass>
+    </item>
+    <capabilities>
+      <carryable quantity="1"/>
+    </capabilities>
+    <garment fits="Human" kind="pack" places="back" materialGroup="canvas">
+      <color name="main"/>
+      <color name="trim" shade="0.67"/>
+      <color name="strap" shade="0.45"/>
       <pack bone="torso" from="0.44" to="0.98" halfWidth="0.15" halfDepth="0.085" squareness="3.6" capTone="1.25" trimLod="48">
         <ring at="0.62" width="0.014"/>
         <backLine from="0.62" to="0.2" width="0.02"/>

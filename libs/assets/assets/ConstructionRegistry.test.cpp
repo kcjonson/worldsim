@@ -2,6 +2,7 @@
 // and the mm-quantization helpers.
 
 #include "assets/ConstructionRegistry.h"
+#include "assets/AssetRegistry.h"
 #include "assets/ConfigValidator.h"
 
 #include <gtest/gtest.h>
@@ -478,6 +479,22 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsConstraintsOutOfRange) {
 	expectConstraintsRejected("<pathingClearanceMeters>1.5</pathingClearanceMeters>", "must be <= segmentClearanceMeters");
 	expectConstraintsRejected("<maxPoints>2</maxPoints>", "maxPoints");
 	expectConstraintsRejected("<builderSpotMinSpacingMeters>0</builderSpotMinSpacingMeters>", "builderSpotMinSpacingMeters");
+}
+
+// A site counts what it is brought, so a material whose item stacks to 1 is refused.
+TEST_F(ConstructionRegistryTest, Materials_StackPastOne) {
+	ASSERT_TRUE(ConstructionRegistry::Get().load(constructionConfigFolder().string()));
+	for (const uint32_t stackSize : {1U, 40U}) {
+		AssetDefinition wood;
+		wood.defName = "Wood";
+		wood.itemProperties = ItemProperties{};
+		wood.itemProperties->stackSize = stackSize;
+		AssetRegistry::Get().registerTestDefinition(std::move(wood));
+		EXPECT_EQ(ConfigValidator::validateConstruction(), stackSize > 1);
+		EXPECT_EQ(errorMentions("stackSize"), stackSize == 1);
+		ConfigValidator::clearErrors();
+	}
+	AssetRegistry::Get().clearDefinitions();
 }
 
 // The initializers are the shipped values, which this pins for the file and the code alike.

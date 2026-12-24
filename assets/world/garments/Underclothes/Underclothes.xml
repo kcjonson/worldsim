@@ -5,8 +5,16 @@
     <defName>Underclothes</defName>
     <label>Underclothes</label>
     <assetType>garment</assetType>
-    <garment fits="Human">
-      <color name="main" value="#D9D2BD"/>
+    <category>Clothing</category>
+    <item>
+      <stackSize>1</stackSize>
+      <mass>0.2</mass>
+    </item>
+    <capabilities>
+      <carryable quantity="1"/>
+    </capabilities>
+    <garment fits="Human" kind="underclothes" places="body legs" layer="Underwear" materialGroup="cloth">
+      <color name="main"/>
       <piece bone="torso" from="0" to="0.34" standOff="0.006"/>
       <piece bone="thigh" from="0" to="0.3" standOff="0.006"/>
       <piece bone="torso" from="0.64" to="0.88" standOff="0.006"/>

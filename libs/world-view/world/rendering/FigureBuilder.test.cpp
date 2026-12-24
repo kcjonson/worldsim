@@ -4,6 +4,8 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/ViewConfig.h>
+#include <assets/figure/GarmentDrawings.test.h>
+#include <ecs/figure/WornLooks.h>
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
@@ -12,6 +14,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -25,15 +28,21 @@ namespace {
 			const std::filesystem::path repo = test_support::repoRoot() / "assets";
 			std::filesystem::copy(repo / "world" / "creatures" / "Human", temporary.path() / "Human");
 			std::filesystem::copy(repo / "world" / "garments", temporary.path() / "garments", std::filesystem::copy_options::recursive);
+			std::filesystem::copy(repo / "world" / "materials", temporary.path() / "materials", std::filesystem::copy_options::recursive);
 			ASSERT_TRUE(assets::GameViewConfig::Get().loadFromFile(repo / "config", assets::kViewConfigFile));
+			wear(nullptr);
+		}
+		void TearDown() override { assets::AssetRegistry::Get().clear(); }
+
+		/// Loads the registry again from the temporary assets, and dresses the look in `worn`, or in the def's first outfit.
+		void wear(const ecs::WornLooks* worn) {
 			assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 			registry.clear();
 			registry.loadDefinitionsFromFolder(temporary.path().string(), assets::AssetChecks::Authoring);
 			const assets::AssetDefinition* human = registry.getDefinition("Human");
 			ASSERT_TRUE(human != nullptr && human->figure != nullptr);
-			look = std::make_shared<const assets::FigureLook>(worldview::personLook(*human, nullptr, nullptr));
+			look = std::make_shared<const assets::FigureLook>(worldview::personLook(*human, nullptr, worn));
 		}
-		void TearDown() override { assets::AssetRegistry::Get().clear(); }
 
 		/// `figure`, `phaseStep` steps into his walk.
 		[[nodiscard]] FigureBuilder::Job walking(ecs::EntityID figure, uint16_t phaseStep) const {
@@ -138,4 +147,51 @@ TEST_F(FigureBuilderTest, TheRegistryAndTheBuilderMayGoWithBuildsUnderWay) {
 		while (builder.takeFinished().empty()) {
 		}
 	}
+}
+
+// A garment drawn on slots is read from its look and nowhere else: cleared from the registry and loaded again with other
+// drawings while people in it are being built, it is drawn on each as it was when he was asked for.
+TEST_F(FigureBuilderTest, ADrawnGarmentIsBuiltAsItWasWhenAskedForThoughItsDefIsLoadedAgain) {
+	const std::vector<assets::TestGarment> drawn = assets::testGarments();
+	ecs::WornLooks						   worn;
+	worn.garments = {{"SlotTrousers", "NavyTwill"}, {"StripedShirt", "RustLinen"}, {"OpenCoat", "BrownWool"}};
+	for (const ecs::WornLooks::Garment& garment : worn.garments) {
+		static_cast<void>(assets::writeTestGarment(temporary.path(), *std::ranges::find(drawn, garment.defName, &assets::TestGarment::name)));
+	}
+	wear(&worn);
+	ASSERT_EQ(look->outfit.size(), worn.garments.size());
+	constexpr uint16_t kPeople = 24;
+	FigureBuilder	   builder(2);
+	const auto		   everyStep = [&] {
+		std::vector<FigureBuilder::Job> jobs;
+		for (uint16_t person = 1; person <= kPeople; ++person) {
+			jobs.push_back(walking(person, person));
+		}
+		return jobs;
+	};
+	const std::vector<FigureBuilder::Finished> before = builder.buildNow(everyStep());
+	for (FigureBuilder::Job& job : everyStep()) {
+		builder.ask(std::move(job));
+	}
+	assets::AssetRegistry::Get().clear();
+	look.reset();
+
+	assets::TestGarment redrawn = *std::ranges::find(drawn, "TuxedoJacket", &assets::TestGarment::name);
+	redrawn.name = "OpenCoat";
+	std::filesystem::remove_all(temporary.path() / "OpenCoat");
+	static_cast<void>(assets::writeTestGarment(temporary.path(), redrawn));
+	wear(&worn);
+	builder.waitUntilIdle();
+	const std::vector<FigureBuilder::Finished> after = builder.takeFinished();
+	ASSERT_EQ(after.size(), before.size());
+	for (const FigureBuilder::Finished& done : after) {
+		const assets::FigureMesh& wanted = *before[done.job.figure - 1].mesh;
+		ASSERT_TRUE(done.mesh->error.empty()) << done.mesh->error;
+		EXPECT_EQ(done.mesh->mesh.vertices, wanted.mesh.vertices);
+		EXPECT_EQ(done.mesh->mesh.indices, wanted.mesh.indices);
+		EXPECT_TRUE(std::ranges::equal(done.mesh->mesh.colors, wanted.mesh.colors, [](const cedar::Color& one, const cedar::Color& other) {
+			return one.r == other.r && one.g == other.g && one.b == other.b && one.a == other.a;
+		}));
+	}
+	EXPECT_NE(builder.buildNow({walking(1, 1)}).front().mesh->mesh.vertices, before.front().mesh->mesh.vertices) << "the coat as it is drawn now";
 }

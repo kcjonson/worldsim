@@ -17,6 +17,7 @@
 #include "assets/figure/FigureLoader.h"
 #include "assets/figure/FigureLook.h"
 #include "assets/figure/FigureMesh.h"
+#include "assets/figure/GarmentCut.h"
 #include "assets/lua/LuaGenerator.h"
 #include "assets/placement/FloraRouting.h"
 
@@ -1260,6 +1261,26 @@ namespace assets {
 				ItemProperties itemProps;
 				itemProps.stackSize = itemNode.child("stackSize").text().as_uint(1);
 				itemProps.massKg = itemNode.child("mass").text().as_float(1.0F);
+				if (const pugi::xml_node colorNode = itemNode.child("color")) {
+					const std::string				  written = colorNode.text().as_string();
+					const std::string				  name = colorNode.attribute("name").as_string();
+					const std::optional<cedar::Color> value = parseRgbHexColor(written);
+					const auto						  refuseColor = [&](const std::string& message) {
+						 LOG_ERROR(Engine, "AssetDef '%s' %s", def.defName.c_str(), message.c_str());
+						 m_validationReport.add(Severity::Error, def.defName, "color", message, written);
+					};
+					if (!value.has_value()) {
+						refuseColor("<item> <color> must be #RRGGBB, got \"" + written + "\", in " + xmlPath);
+					} else if (name.find_first_not_of(" \t\r\n") == std::string::npos) {
+						refuseColor("<item> <color> needs a 'name', what the colour is called, in " + xmlPath);
+					} else {
+						itemProps.color = ItemProperties::Color{.name = name, .value = *value};
+						if (def.params.has("color")) {
+							refuseColor("its script is given the <item>'s <color>, so <params> has no <color>, in " + xmlPath);
+						}
+						def.params.setString("color", written);
+					}
+				}
 
 				// Parse edible capability within item
 				pugi::xml_node edibleNode = itemNode.child("edible");
@@ -1549,9 +1570,11 @@ namespace assets {
 			}
 
 			if (def.assetType == AssetType::Garment) {
-				def.garment = loadGarment(defNode, def.defName, m_validationReport);
+				def.garment = loadGarment(defNode, xmlPath, def.defName, m_validationReport);
 			} else if (defNode.child("garment")) {
-				m_validationReport.add(Severity::Error, def.defName, "garment", "<garment> is for a garment def (<assetType>garment</assetType>)");
+				m_validationReport.add(
+					Severity::Error, def.defName, "garment", "<garment> is for a garment def (<assetType>garment</assetType>)", xmlPath
+				);
 			}
 			if (def.assetType == AssetType::Figure) {
 				if (const pugi::xml_node figureNode = defNode.child("figure")) {
@@ -1766,6 +1789,7 @@ namespace assets {
 		buildDefNameIndex();
 
 		checkFigureReferences(definitions, m_validationReport);
+		cutGarments(definitions, m_validationReport);
 		checkCovers();
 		checkSeats();
 

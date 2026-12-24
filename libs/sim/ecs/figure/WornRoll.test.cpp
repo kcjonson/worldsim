@@ -1,23 +1,23 @@
-// What a colonist starts in (skeleton-figures.md, sections 4.8 and 4.13): one seed is one outfit in one set of
-// colours, drawn after the body so the body does not move, and only from the outfits the wardrobe starts in.
+// What a colonist starts in (skeleton-figures.md, sections 4.8 and 4.13): one seed is one outfit of one set of
+// materials, drawn after the body so the body does not move, and only from the outfits the wardrobe starts in.
 
 #include "WornRoll.h"
 
 #include <assets/AssetRegistry.h>
-#include <assets/PartsAsset.h>
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
 #include <test-support/TempFolder.h>
 
 #include <algorithm>
-#include <array>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <random>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace ecs {
 
@@ -29,6 +29,7 @@ namespace ecs {
 				const std::filesystem::path world = test_support::repoRoot() / "assets" / "world";
 				std::filesystem::copy(world / "creatures" / "Human", temporary.path() / "Human");
 				std::filesystem::copy(world / "garments", temporary.path() / "garments", std::filesystem::copy_options::recursive);
+				std::filesystem::copy(world / "materials", temporary.path() / "materials", std::filesystem::copy_options::recursive);
 				registry.clear();
 				registry.loadDefinitionsFromFolder(temporary.path().string(), assets::AssetChecks::Authoring);
 				const assets::AssetDefinition* human = registry.getDefinition("Human");
@@ -37,18 +38,18 @@ namespace ecs {
 			}
 			void TearDown() override { registry.clear(); }
 
-			/// The outfit of the figure whose garments `worn` are, in order; empty for none.
-			[[nodiscard]] std::string outfitOf(const Worn& worn) const {
+			/// The outfit of the figure whose garments `worn` are; empty for none.
+			[[nodiscard]] std::string outfitOf(const WornLooks& worn) const {
 				for (const assets::OutfitDef& outfit : figure->outfits) {
-					if (std::ranges::equal(outfit.wears, worn.garments, {}, &assets::OutfitWearDef::garment, &Worn::Garment::defName)) {
+					if (std::ranges::is_permutation(outfit.wears, worn.garments, {}, &assets::OutfitWearDef::garment, &WornLooks::Garment::defName)) {
 						return outfit.name;
 					}
 				}
 				return {};
 			}
 
-			[[nodiscard]] static const Worn::Garment* garmentOf(const Worn& worn, const std::string& name) {
-				const auto found = std::ranges::find(worn.garments, name, &Worn::Garment::defName);
+			[[nodiscard]] static const WornLooks::Garment* garmentOf(const WornLooks& worn, const std::string& name) {
+				const auto found = std::ranges::find(worn.garments, name, &WornLooks::Garment::defName);
 				return found != worn.garments.end() ? &*found : nullptr;
 			}
 
@@ -59,53 +60,53 @@ namespace ecs {
 
 	} // namespace
 
-	TEST_F(WornRollTest, OneSeedIsOneOutfitInOneSetOfColours) {
+	TEST_F(WornRollTest, OneSeedIsOneOutfitOfOneSetOfMaterials) {
 		std::mt19937 first(7);
 		std::mt19937 again(7);
-		const Worn	 worn = rollWorn(*figure, registry, first);
+		const WornLooks worn = rollWorn(*figure, registry, first);
 		EXPECT_EQ(worn, rollWorn(*figure, registry, again));
 		EXPECT_FALSE(worn.garments.empty());
-		// One draw for the outfit and one a dye, whatever came up, so what is rolled after does not depend on it.
+		// One draw for the outfit and one a garment, whatever came up, so what is rolled after does not depend on it.
 		std::mt19937 counted(7);
-		counted.discard(1 + figure->wardrobe.dyes.size());
+		counted.discard(1 + figure->wardrobe.materials.size());
 		EXPECT_EQ(first(), counted());
 	}
 
-	// Every start of the wardrobe comes up, the commoner the heavier its weight, and no outfit it does not start in;
-	// a dye colours the shirt and its trim together, except where the outfit sets the colour itself.
-	TEST_F(WornRollTest, StartsAreTheWardrobesByWeightAndDyesLeaveAnOutfitsOwnColours) {
-		std::map<std::string, int>	 outfits;
-		std::set<std::array<int, 3>> shirts;
-		const cedar::Color			 travellersShirt = *assets::parseRgbHexColor("#B9B08F");
+	// Every start of the wardrobe comes up, the commoner the heavier its weight, and no outfit it does not start in; a
+	// garment is made of any of what the wardrobe lists for it, except where the outfit says what itself.
+	TEST_F(WornRollTest, StartsAreTheWardrobesByWeightAndAnOutfitsOwnMaterialsStand) {
+		std::map<std::string, int> outfits;
+		std::set<std::string>	   shirts;
 		for (uint32_t seed = 0; seed < 2000; ++seed) {
 			std::mt19937	  rng(seed);
-			const Worn		  worn = rollWorn(*figure, registry, rng);
+			const WornLooks	  worn = rollWorn(*figure, registry, rng);
 			const std::string outfit = outfitOf(worn);
 			ASSERT_FALSE(outfit.empty()) << "seed " << seed;
 			++outfits[outfit];
-			const Worn::Garment* shirt = garmentOf(worn, "Shirt");
+			const WornLooks::Garment* shirt = garmentOf(worn, "Shirt");
 			ASSERT_NE(shirt, nullptr);
-			ASSERT_EQ(shirt->colors.size(), 2U);
 			if (outfit == "Traveller") {
-				EXPECT_EQ(shirt->colors[0].toVec4(), travellersShirt.toVec4()) << "the outfit's own colour stands";
+				EXPECT_EQ(shirt->material, "SandLinen") << "the outfit's own";
+				EXPECT_EQ(worn.garments[0].defName, "Shirt") << "under his trousers";
+				EXPECT_EQ(worn.garments[1].defName, "Trousers");
 			} else {
-				shirts.insert({static_cast<int>(shirt->colors[0].r * 255.0F), static_cast<int>(shirt->colors[0].g * 255.0F), static_cast<int>(shirt->colors[0].b * 255.0F)});
-				EXPECT_NEAR(shirt->colors[1].r, shirt->colors[0].r * 0.62F, 1.0e-4F) << "its trim is the dye's shade";
+				shirts.insert(shirt->material);
 			}
+			EXPECT_TRUE(std::ranges::none_of(worn.garments, [](const WornLooks::Garment& garment) { return garment.material.empty(); }));
 		}
 		EXPECT_EQ(outfits.size(), 4U);
 		EXPECT_EQ(outfits.count("Guard") + outfits.count("Underclothes"), 0U);
 		EXPECT_GT(outfits["Settler"], outfits["Coat"]);
 		EXPECT_GT(outfits["Coat"], outfits["Traveller"]);
-		EXPECT_EQ(shirts.size(), 8U);
+		EXPECT_EQ(shirts, (std::set<std::string>{figure->wardrobe.materials[0].values.begin(), figure->wardrobe.materials[0].values.end()}));
 	}
 
 	TEST_F(WornRollTest, AnOutfitIsWornAsItsDefWritesIt) {
-		const Worn guard = wornOutfit(*figure->outfit("Guard"), registry);
+		const WornLooks guard = wornOutfit(*figure->outfit("Guard"), registry);
 		ASSERT_EQ(guard.garments.size(), 5U);
-		EXPECT_EQ(guard.garments[3].defName, "Breastplate");
-		EXPECT_EQ(guard.garments[0].colors[0].toVec4(), assets::parseRgbHexColor("#7B6A55")->toVec4()) << "the wear's override";
-		EXPECT_EQ(guard.garments[2].colors[0].toVec4(), assets::parseRgbHexColor("#4E3524")->toVec4()) << "the Boots' own";
+		EXPECT_EQ(guard.garments[0], (WornLooks::Garment{.defName = "Shirt", .material = "TaupeWool"})) << "the wear's";
+		EXPECT_EQ(guard.garments[2], (WornLooks::Garment{.defName = "Boots", .material = "Leather"})) << "what the wardrobe lists first";
+		EXPECT_EQ(guard.garments[3], (WornLooks::Garment{.defName = "Breastplate", .material = "Steel"}));
 	}
 
 } // namespace ecs

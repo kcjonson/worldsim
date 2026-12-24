@@ -5,8 +5,16 @@
     <defName>Shoes</defName>
     <label>Shoes</label>
     <assetType>garment</assetType>
-    <garment fits="Human">
-      <color name="main" value="#5B4130"/>
+    <category>Clothing</category>
+    <item>
+      <stackSize>1</stackSize>
+      <mass>0.8</mass>
+    </item>
+    <capabilities>
+      <carryable quantity="1"/>
+    </capabilities>
+    <garment fits="Human" kind="shoes" places="feet" layer="Clothes" materialGroup="leather">
+      <color name="main"/>
       <piece bone="foot" from="0" to="1" standOff="0.008"/>
     </garment>
   </AssetDef>

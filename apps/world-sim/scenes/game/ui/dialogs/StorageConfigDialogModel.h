@@ -37,7 +37,7 @@ struct AvailableItem {
 	std::string					 defName;	// Asset defName
 	std::string					 label;		// Display name
 	assets::ItemCategory category;
-	uint32_t					 currentCount;	  // Items in this container
+	uint32_t					 currentCount;	  // Shared units in this container, which its minimum and maximum count
 	uint32_t					 requestedCount;  // The most its governing rule lets in (0 = unlimited)
 	bool						 hasRules;		  // True if any rules exist for this item
 };
@@ -49,6 +49,7 @@ enum class SourceState : uint8_t {
 	Known,		// Some to haul in, or, short of the minimum, to cut
 	NoneToHaul, // None to haul in, and nobody will cut any: the rule has no minimum, or it is met
 	NeedsTool,	// Short of the minimum, and all anyone knows of has to be cut with a tool they could not have
+	Owned,		// Short of the minimum, and every one anyone knows of is somebody's
 	Unknown,	// Short of the minimum, and nobody knows of any it can come from
 	NoRoom,		// The container takes no more: it is full, holds the rule's maximum, or is packaged
 };
@@ -56,6 +57,7 @@ enum class SourceState : uint8_t {
 struct ItemSource {
 	SourceState state = SourceState::Known;
 	std::string missingTool; // NeedsTool's tool type
+	std::string owned;		 // Owned's line: whose they are
 
 	bool operator==(const ItemSource&) const = default;
 };
@@ -75,8 +77,8 @@ struct DisplayRule {
 	bool operator==(const DisplayRule&) const = default;
 };
 
-/// A rule's source line: "Source known [OK]", "None to haul yet", "Needs a tool [no Axe]", "No known source [X]", or
-/// "No room for more".
+/// A rule's source line: "Source known [OK]", "None to haul yet", "Needs a tool [no Axe]", "The only Axe is Ana's",
+/// "No known source [X]", or "No room for more".
 [[nodiscard]] std::string sourceLineText(const ItemSource& source);
 
 /// ViewModel for StorageConfigDialog
@@ -230,7 +232,7 @@ class StorageConfigDialogModel {
 
 	// Change detection
 	size_t	 prevRuleCount = 0;
-	uint32_t prevTotalItems = 0;
+	std::vector<uint32_t> prevCounts; // each available item's
 };
 
 } // namespace world_sim

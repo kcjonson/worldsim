@@ -7,6 +7,7 @@
 // and of how a loose pile enters and leaves the pile index a pickup finds it by.
 
 #include "EntityID.h"
+#include "Goods.h"
 #include "systems/ActionSystem.h"
 
 #include <world/coordinates/WorldPoint.h>
@@ -23,6 +24,7 @@ namespace assets {
 namespace ecs {
 
 	class World;
+	struct ResourceStack;
 
 	/// When the source `defNameId` (interned, AssetRegistry::getDefNameId) at `at` is ready to give again while it regrows from a cut, or nullopt when
 	/// it is ready at `now`, a time on the world's simulation clock (simulationSeconds). The one answer to "is this
@@ -31,9 +33,15 @@ namespace ecs {
 	[[nodiscard]] std::optional<double>
 	worldSourceRegrowingUntil(assets::PlacementExecutor& placement, uint32_t defNameId, world::WorldPoint at, double now);
 
-	/// Make `entity`, already spawned at `position` with the item's Appearance, a loose pile of
-	/// `quantity` x `defNameId` and file it in the ActionSystem's pile index.
-	void makeLoosePile(World& world, EntityID entity, uint32_t defNameId, world::WorldPoint position, uint32_t quantity);
+	/// Make `entity`, already spawned at `position` with the item's Appearance, a loose pile of `goods` and file it in
+	/// the ActionSystem's pile index.
+	void makeLoosePile(World& world, EntityID entity, world::WorldPoint position, Goods goods);
+
+	/// Up to `quantity` units off a loose pile of `defName`. The caller destroys a pile this leaves at zero.
+	Goods liftFromPile(ResourceStack& pile, const std::string& defName, uint32_t quantity);
+
+	/// Put `goods`, the pile's own item, on a loose pile; its stack size is the caller's to keep.
+	void layOnPile(ResourceStack& pile, Goods goods);
 
 	/// A pile of `defNameId` has landed at `position`, let go by whoever stands at `droppedFrom`: each colonist there knows
 	/// of it at once. Sight looks at a colonist one update in five, and until it did, the goods he had just put down would

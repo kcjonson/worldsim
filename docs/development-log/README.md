@@ -69,7 +69,18 @@ Development log entries are **immutable history**. Don't update old entries — 
 - [2026-12-23 - Colonists go and get the tool their work needs](./entries/2026-12-23-fetching-tools.md)
 - [2026-12-23 - The work table's numbers](./entries/2026-12-23-work-table-numbers.md)
 - [2026-12-23 - Work rows: open work, hours done, and why a row isn't moving](./entries/2026-12-23-work-row-stats.md)
+- [2026-12-23 - Helmets, caps, and headbands drawn on the head](./entries/2026-12-23-head-slot.md)
+- [2026-12-23 - A garment's material decides its colour](./entries/2026-12-23-garment-materials.md)
+- [2026-12-23 - Hanging cloth: skirts, coat bottoms, and tails](./entries/2026-12-23-hanging-cloth.md)
+- [2026-12-23 - Owners: nobody uses or moves somebody else's things](./entries/2026-12-23-owners.md)
+- [2026-12-23 - Garments are things](./entries/2026-12-23-garments-are-things.md)
+- [2026-12-23 - Game start spec: scenarios, crew, story scenes, landing, and tutorial](./entries/2026-12-23-game-start-spec.md)
 - [2026-12-22 - Cutting without hauling](./entries/2026-12-22-cut-and-leave.md)
+- [2026-12-22 - Garments drawn on slots: body, arms, hands, legs, and feet](./entries/2026-12-22-garments-on-slots.md)
+- [2026-12-22 - Items that are their own thing](./entries/2026-12-22-items-that-are-their-own-thing.md)
+- [2026-12-22 - A loom that weaves cloth](./entries/2026-12-22-loom-and-cloth.md)
+- [2026-12-22 - Outfits: the rules that work out what someone should wear](./entries/2026-12-22-outfit-rules.md)
+- [2026-12-22 - Clothing: places and layers](./entries/2026-12-22-clothing-places-layers.md)
 - [2026-12-22 - Skeleton colonists: six changes from the review](./entries/2026-12-22-colonist-review-changes.md)
 - [2026-12-22 - Skeleton colonists seen from the front](./entries/2026-12-22-figure-front-view.md)
 - [2026-12-22 - Finish buildings: turned shapes, clean joins, and rooms that read as indoors](./entries/2026-12-22-finish-buildings.md)
@@ -191,7 +202,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 ## Quick Stats
 
-- **Total Entries:** 156 (entry files; the Major Milestones list below highlights notable ones)
+- **Total Entries:** 167 (entry files; the Major Milestones list below highlights notable ones)
 - **Latest Entry:** 2026-12-23
 - **Major Milestones:**
   - Colony orders: mark things to chop, harvest, mine, and hunt, with badges, asset-drawn marks, order tools, and region clears (2026-12-19)

@@ -13,7 +13,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -219,6 +221,11 @@ namespace assets {
 		static constexpr size_t kNeckBone = 1;
 		[[nodiscard]] size_t	boneCount() const { return 2 + limbs.size() * 3; }
 		[[nodiscard]] static constexpr size_t limbBone(size_t limb, size_t bone) { return 2 + limb * 3 + bone; }
+		/// Parts are numbered spine, neck, then each side's limbs, a limb's three bones in order: the spine's and the
+		/// neck's part numbers are their bones'.
+		[[nodiscard]] size_t				  partCount() const { return 2 + limbs.size() * 6; }
+		[[nodiscard]] size_t				  limbPart(size_t limb, size_t side, size_t bone) const { return 2 + (side * limbs.size() + limb) * 3 + bone; }
+		[[nodiscard]] size_t				  partBone(size_t part) const { return part < 2 ? part : 2 + (part - 2) % (limbs.size() * 3); }
 		[[nodiscard]] std::optional<size_t>	  boneIndex(std::string_view name) const {
 			  if (name == spineBone) {
 				  return kSpineBone;
@@ -580,14 +587,124 @@ namespace assets {
 		float		nasalTrimWidth = 0.0F;
 	};
 
+	/// One of a garment's colours. `main` is the first, and is what the garment is made of: it has neither a value nor
+	/// a shade here (wornGarment, FigureLoft.h).
 	struct GarmentColorDef {
-		std::string	 name;
-		cedar::Color value;
+		std::string			 name;
+		cedar::Color		 value; ///< a fixed colour's
+		std::optional<float> shade; ///< set for one that is main this many times as light
 	};
+
+	[[nodiscard]] inline std::optional<size_t> colorIndex(std::span<const GarmentColorDef> colors, std::string_view name) {
+		const auto found = std::ranges::find(colors, name, &GarmentColorDef::name);
+		return found == colors.end() ? std::nullopt : std::optional(static_cast<size_t>(found - colors.begin()));
+	}
+
+	// ─── Garments drawn on slots (docs/technical/rendering/garment-slots.md) ─────────────────────────────
+
+	enum class GarmentSlot : uint8_t { Head, Body, Legs, LeftArm, RightArm, LeftHand, RightHand, LeftLeg, RightLeg, LeftFoot, RightFoot };
+	/// Which of a slot's two drawings: a foot's front is its top and its back its sole.
+	enum class SlotSide : uint8_t { Front, Back };
+
+	/// The cells one side of a slot is cut into: the lines between them, in template units.
+	struct ClothGrid {
+		std::vector<float> columns;
+		std::vector<float> rows;
+
+		[[nodiscard]] size_t columnCount() const { return columns.size() - 1; }
+		[[nodiscard]] size_t rowCount() const { return rows.size() - 1; }
+		[[nodiscard]] size_t cell(size_t row, size_t column) const { return row * columnCount() + column; }
+		[[nodiscard]] bool	 operator==(const ClothGrid&) const = default;
+	};
+
+	struct ClothColor {
+		std::optional<size_t> garmentColor; ///< of the garment's colours; none for a paint left as drawn
+		cedar::Color		  fixed;
+	};
+
+	struct ClothShape {
+		ClothColor color;
+		bool	   big = false; ///< outlined; the rest are marks
+		bool	   stroke = false; ///< a line's band, whose pieces can lie over each other
+	};
+
+	/// A convex piece of one shape inside one cell.
+	struct ClothPiece {
+		std::vector<glm::vec2> ring; ///< template units
+		uint32_t			   shape = 0;
+		uint16_t			   row = 0;
+		uint16_t			   column = 0;
+		bool				   atEdge = false; ///< its shape doesn't fill the cell and those over and under it
+	};
+
+	/// A run of a big shape's own drawn edge, to be drawn as a line: none of it along a seam or the grid.
+	struct ClothLine {
+		struct Point {
+			glm::vec2 at{0.0F}; ///< template units
+			uint16_t  row = 0;	///< the cell the run is in from here to its next point
+			uint16_t  column = 0;
+		};
+		std::vector<Point> points;
+	};
+
+	struct ClothSide {
+		std::vector<ClothShape> shapes; ///< in painting order
+		std::vector<ClothPiece> pieces; ///< by shape
+		std::vector<ClothLine>	lines;
+		std::vector<uint8_t>	full;	///< by cell: one shape fills it
+		std::vector<uint8_t>	topCrossed;	   ///< by row: cloth runs from seam to seam along its top
+		std::vector<uint8_t>	bottomCrossed; ///< and along its bottom
+	};
+
+	/// A slot's drawings cut for one detail level.
+	struct ClothCut {
+		ClothGrid				 grid;
+		std::array<ClothSide, 2> sides; ///< by SlotSide
+		bool					 closed = false; ///< closedRound, down to the slot's drawnTo
+	};
+
+	/// The cells of a cut whose cloth is not drawn, by side and then as ClothSide::full.
+	using CoveredCells = std::array<std::vector<uint8_t>, 2>;
+
+	/// A drawing as its file holds it: it is cut again when the figure it fits is loaded again (cutGarments).
+	struct SlotDrawing {
+		std::string file; ///< its name, for a message
+		std::string svg;
+		float		drawnFrom = 0.0F; ///< the template's y its cloth runs between
+		float		drawnTo = 0.0F;
+	};
+
+	/// One slot a garment is drawn on (<slot>, or a slot's drawings with no row).
+	struct GarmentSlotDef {
+		GarmentSlot								 slot = GarmentSlot::Body;
+		float									 looseStart = 0.0F; ///< metres off the body at the template's top
+		float									 looseEnd = 0.0F;	///< and at its bottom
+		std::optional<GarmentSlot>				 mirrorOf;			///< this side is that one, mirrored
+		bool									 plainBack = false;
+		std::array<std::optional<SlotDrawing>, 2> drawings; ///< by SlotSide; none on a mirrored slot
+		float									 drawnFrom = 0.0F; ///< of its two drawings together
+		float									 drawnTo = 0.0F;
+		std::vector<std::shared_ptr<const ClothCut>> cuts; ///< by detail level
+	};
+
+	/// Where on a body a garment is worn. The back and the belt hold one thing each and have no layers.
+	enum class GarmentPlace : uint8_t { Head, Face, Neck, Body, Hands, Legs, Feet, Back, Belt };
+	/// As <garment places> writes them, in the enum's order.
+	inline constexpr std::array<std::string_view, 9> kGarmentPlaceNames = {"head", "face", "neck", "body", "hands", "legs", "feet", "back", "belt"};
+	[[nodiscard]] constexpr bool hasLayers(GarmentPlace place) {
+		return place != GarmentPlace::Back && place != GarmentPlace::Belt;
+	}
+
+	/// Innermost first.
+	enum class GarmentLayer : uint8_t { Underwear, Clothes, Over, Armour };
+	inline constexpr std::array<std::string_view, 4> kGarmentLayerNames = {"Underwear", "Clothes", "Over", "Armour"};
 
 	struct GarmentDef {
 		std::string					 fits; ///< the figure def it is cut for
-		bool						 armor = false; ///< taken off to sleep
+		std::string					 kind; ///< what an outfit can ask for any of: coat, shirt, gloves
+		std::vector<GarmentPlace>	 places; ///< one at least, each once
+		std::optional<GarmentLayer>	 layer; ///< none for one worn only on the back or the belt
+		std::string					 materialGroup; ///< the item group of what it is made of: cloth, leather
 		std::vector<GarmentColorDef> colors; ///< `main` first
 		std::vector<GarmentPieceDef> pieces;
 		std::vector<GarmentHangDef>	 hangs;
@@ -595,29 +712,23 @@ namespace assets {
 		std::vector<GarmentPackDef>	 packs;
 		std::vector<GarmentShellDef> shells;
 		std::optional<GarmentCoverDef> cover;
+		std::vector<GarmentSlotDef>	 slots; ///< those with cloth, in GarmentSlot's order
 
 		/// Whether it stays on a figure playing `clip`: a pack is put by to lie down and to sit, since its wearer would
-		/// be on it, and armor to lie down.
+		/// be on it, and armour to lie down.
 		[[nodiscard]] bool wornDuring(const ClipDef& clip) const {
-			return !(armor && clip.lying) && (packs.empty() || !(clip.lying || clip.seated));
+			return !(layer == GarmentLayer::Armour && clip.lying) && (packs.empty() || !(clip.lying || clip.seated));
 		}
 
-		[[nodiscard]] std::optional<size_t> colorIndex(std::string_view name) const {
-			for (size_t index = 0; index < colors.size(); ++index) {
-				if (colors[index].name == name) {
-					return index;
-				}
-			}
-			return std::nullopt;
-		}
+		[[nodiscard]] std::optional<size_t> colorIndex(std::string_view name) const { return assets::colorIndex(colors, name); }
 	};
 
 	struct OutfitWearDef {
-		std::string					 garment; ///< a garment def's name
-		std::vector<GarmentColorDef> colors; ///< the colours this wear overrides
+		std::string garment;  ///< a garment def's name
+		std::string material; ///< the item it is made of; empty for one the outfit doesn't say (usualMaterial, FigureLook.h)
 	};
 
-	/// Garments innermost first.
+	/// Garments that can be worn together, in any order: their layers and places say what lies over what.
 	struct OutfitDef {
 		std::string				   name;
 		std::vector<OutfitWearDef> wears;
@@ -630,19 +741,16 @@ namespace assets {
 		float		weight = 1.0F;
 	};
 
-	/// The colours one of a garment's colours is drawn from when a figure is dressed at its start.
-	struct WardrobeDyeDef {
-		std::string				  garment;
-		std::string				  color; ///< the colour of the garment that is dyed
-		std::string				  shade; ///< another of its colours, set to the dye times `shadeFactor`; empty for none
-		float					  shadeFactor = 1.0F;
-		std::vector<cedar::Color> values;
+	/// The items a garment may be made of when a figure is dressed at its start.
+	struct WardrobeMaterialsDef {
+		std::string				 garment;
+		std::vector<std::string> values;
 	};
 
 	/// What a figure is dressed from when it is made (<wardrobe>): empty for a figure that always starts in its first outfit.
 	struct WardrobeDef {
-		std::vector<WardrobeStartDef> starts;
-		std::vector<WardrobeDyeDef>	  dyes;
+		std::vector<WardrobeStartDef>	  starts;
+		std::vector<WardrobeMaterialsDef> materials;
 	};
 
 	// ─── The figure ──────────────────────────────────────────────────────────────────────────────────────
@@ -655,6 +763,9 @@ namespace assets {
 		std::vector<int> lumpPoints;	///< points round the head's and a lump's outline
 		std::vector<int> coverColumns;	///< columns round the head a hair cover is cut into
 		std::vector<int> coverRows;		///< rows from the cover's edge to the crown
+		std::vector<int> clothColumns;	///< cells across one side of a slot
+		std::vector<int> clothSteps;	///< a slot's rows: 0 its joints, 1 every mark and bend, 2 those halved
+		std::vector<float> clothCurve;	///< template units a drawing's flattened curve may stray
 	};
 
 	struct FigureDef {

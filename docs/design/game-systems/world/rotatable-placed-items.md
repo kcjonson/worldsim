@@ -46,7 +46,7 @@ Placing works the way the drawing tools do: it snaps by default, and holding **A
    Q and E step to the next stop in their direction: the next multiple of 15 degrees, or a quarter turn of a nearby wall's direction if that comes first.
 4. The position snaps flush. An item with a side parallel to a wall face, or to a side of another placed item, and within 0.3 m of it (the drawing tools' edge snap radius) slides until it touches: a workbench backs onto the wall, and a row of beds lines up side to side. A side with clearance stops that far off instead of touching. Otherwise the item sits where the pointer is.
 5. Hold **Alt** to turn freely: no square-to-a-wall, no angle step, and Q and E turn by 1 degree. The flush slide stays, as the wall tools keep their snaps to existing corners and edges under Alt, so a freely turned item that happens to be parallel to a wall still backs onto it. The ground rules still apply.
-6. A click where the item can't go places nothing; the ghost reads red and says why, in a word or two beside it: the ground isn't buildable or hasn't been seen, it overlaps another item or a spot a crate is waiting to be installed on, it is too close to an item or a wall for one of their clearances, no use area has room for a colonist (or its use areas are unexplored), or it would leave another item with no use area a colonist fits in.
+6. A click where the item can't go places nothing; the ghost reads red and says why, in a word or two beside it: the ground isn't buildable (water, or within 50 km of a pole) or hasn't been seen, it overlaps another item or a spot a crate is waiting to be installed on, it is too close to an item or a wall for one of their clearances, no use area has room for a colonist (or its use areas are unexplored), or it would leave another item with no use area a colonist fits in.
 
 The turn snaps whatever the drawing tools' Angle steps setting says: an item at a stray 3 degrees reads as a mistake, and an item has no rectangle tool to square it.
 
@@ -119,6 +119,7 @@ Clearance has a shorthand, one number for a margin all round the body; zero, the
 | Demo workbench body alone | 2 (carcass, worktop) | 5 | RimWorld draws a bench as 3 textures (south, north, east, with west mirrored) |
 | Stool | 2 unique (leg, seat), 5 placed | 1 (the seat top) | Legs and seat sides are plain wood |
 | The game's Workbench | 3 unique (leg, rail, worktop), 7 placed | 2: 1 top, 1 side | One leg drawing on all four faces of every leg; the tools on the worktop are in its top drawing; the worktop's edges and the rails, a few centimetres tall, are plain wood |
+| Loom | 18 unique, 30 placed | 16: 11 tops, 5 sides | The most parts of any item, since it is open and its threads show through. The long sides of its warp and cloth beams use their top drawings. Its warp is three strips, and its rails and stretchers stop at the uprights: a long part that lies over one thing and under another can close a loop in the drawing order, and the load refuses it |
 
 Most furniture lands between the stool and the demo workbench: a body part with a front drawing and a top, plus a part or two for what sits on it. Use areas and clearance are usually a line of XML each, or nothing.
 

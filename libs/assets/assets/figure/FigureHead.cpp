@@ -41,7 +41,7 @@ namespace assets {
 		constexpr float kStrandTo = 0.62F;
 		constexpr int	kStrandSteps = 6;
 		constexpr float kMarkWidth = 0.006F;
-		// A fall leaves the skull this far behind the head's centre, and under a helmet this far behind and below it,
+		// A fall leaves the skull this far behind the head's centre, and with cloth over it there this far behind and below it,
 		// in head scales; it ends this far off the back, past this share of the back's depth.
 		constexpr float kFallBehind = 0.07F;
 		constexpr float kFallBehindHelmet = 0.10F;
@@ -612,8 +612,12 @@ namespace assets {
 
 		if (helmet == nullptr && style != nullptr && style->ears && face.draws(FaceFeature::Ears, args.pixelsPerMeter)) {
 			for (const float bearing : {90.0F, -90.0F}) {
+				const glm::vec3 grows = headDirection(bearing, -4.0F);
+				if (underHeadCloth(args.cloth, grows)) {
+					continue;
+				}
 				head.lumps.push_back({
-					.direction = headDirection(bearing, -4.0F) * kEarReach,
+					.direction = grows * kEarReach,
 					.radii = glm::vec3{0.016F, 0.026F, 0.036F} * headScale,
 					.color = skin,
 					.flat = true,
@@ -632,7 +636,8 @@ namespace assets {
 		if (style != nullptr) {
 			for (const HairMassDef& mass : style->masses) {
 				// A mass above a helmet's edge is under it.
-				if (draws(mass.lod) && (helmet == nullptr || mass.elevation < edgeLow(*helmet->edge, mass.bearing))) {
+				if (draws(mass.lod) && (helmet == nullptr || mass.elevation < edgeLow(*helmet->edge, mass.bearing)) &&
+					!underHeadCloth(args.cloth, headDirection(mass.bearing, mass.elevation))) {
 					head.lumps.push_back({
 						.direction = headDirection(mass.bearing, mass.elevation) * mass.reach,
 						.radii = glm::mix(mass.eyeLevelRadii, mass.radii, args.steepCheats) * headScale,
@@ -647,7 +652,7 @@ namespace assets {
 		// At eye level the band is the whole beard: past the chin a mass would show less than its rim and the head's.
 		if (beard != nullptr && args.steepCheats > 0.0F) {
 			for (const HairMassDef& mass : beard->masses) {
-				if (draws(mass.lod)) {
+				if (draws(mass.lod) && !underHeadCloth(args.cloth, headDirection(mass.bearing, mass.elevation))) {
 					head.lumps.push_back({
 						.direction = headDirection(mass.bearing, mass.elevation) * mass.reach,
 						.radii = mass.radii * headScale,
@@ -671,7 +676,7 @@ namespace assets {
 		const glm::vec3	   head = args.pose.joints[kHeadJoint];
 		const glm::vec3	   neck = args.pose.joints[kSpineTopJoint];
 		HairFall		   fall;
-		fall.start = args.helmeted ? head - args.pose.headAxes[1] * (kFallBehindHelmet * headScale) - args.pose.headAxes[2] * (kFallBelowHelmet * headScale)
+		fall.start = args.covered ? head - args.pose.headAxes[1] * (kFallBehindHelmet * headScale) - args.pose.headAxes[2] * (kFallBelowHelmet * headScale)
 								   : head - args.pose.headAxes[1] * (kFallBehind * headScale);
 		fall.end = neck + args.pose.up * (glm::distance(head, neck) - def.length - kFallHeadScaleDrop * (headScale - 1.0F)) -
 				   args.pose.front * (kFallBackShare * args.body.value("backDepth") + args.wornOnBack + kFallOffBack);

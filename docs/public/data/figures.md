@@ -74,7 +74,7 @@ Children of `<AssetDef>`, beside `defName` and `label`.
 
 #### tessellation
 
-Six lists, each one whole number for each detail level, in the levels' order, separated by spaces or commas. A list of another length is a load error.
+Nine lists, each one number for each detail level, in the levels' order, separated by spaces or commas. All but `clothCurve` are whole numbers. A list of another length is a load error.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
@@ -84,6 +84,9 @@ Six lists, each one whole number for each detail level, in the levels' order, se
 | lumpPoints | integer list | - | - | each 6 to 48 | yes | Points round the head's outline and round an ear, a nose, or a hair mass. |
 | coverColumns | integer list | - | - | each 4 to 90 | yes | The hair cover's columns round the head. |
 | coverRows | integer list | - | - | each 1 to 6 | yes | The hair cover's rows up the head. |
+| clothColumns | integer list | - | - | each 1 to 16 | yes | The columns one side of a [garment's drawing](garments.md#drawings) is cut into. |
+| clothSteps | integer list | - | - | each 0 to 2 | yes | The rows it is cut into: 0 at the joints alone, 1 at every mark and bend, 2 those halved. |
+| clothCurve | number list | template units | - | each 0.5 to 20 | yes | How far a drawn curve may stray once it is flattened. |
 
 #### detailLevels
 
@@ -91,24 +94,25 @@ Required on a figure def. One to eight densities above 0, strictly ascending, co
 
 #### outfit
 
-A set of garments. Repeatable. A figure with no [wardrobe](#wardrobe) starts in the first.
+A set of garments that can be worn together. Repeatable. A figure with no [wardrobe](#wardrobe) starts in the first.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
 | name | string | - | - | unique in the def | yes | The outfit's name. |
 | under | bool | - | false | true on one outfit at most | no | What a garment is shown over on its own page and in the list of the asset manager. With no such outfit a garment is shown on bare skin. |
 
-Children: `<wear>`, innermost first. See [Garments](garments.md#outfits) for `<wear>` and what the order means.
+Children: `<wear>`, in any order. See [Garments](garments.md#outfits) for `<wear>`, and for [what can be worn together](garments.md#what-can-be-worn-together).
 
 #### wardrobe
 
-What a new figure of this def is dressed in. Optional, one a def; a second is refused. Children: `<start>` and `<dye>`, any number of each.
+What a new figure of this def is dressed in. Optional, one a def; a second is refused. Children: `<start>` and `<materials>`, any number of each.
 
 ```xml
 <wardrobe>
   <start outfit="Settler" weight="5"/>
   <start outfit="Coat" weight="2"/>
-  <dye garment="Shirt" color="main" shade="trim" shadeFactor="0.62" values="#C8623F #5F8291 #B9A04A"/>
+  <materials garment="Shirt" values="RustLinen SlateCotton OchreLinen"/>
+  <materials garment="Boots" values="Leather"/>
 </wardrobe>
 ```
 
@@ -119,15 +123,12 @@ A `<start>` is an outfit a new figure may start in. One is picked by weight; an 
 | outfit | string | - | - | one of the def's outfits | yes | The outfit. |
 | weight | number | - | 1 | above 0 | no | Its share among the starts. |
 
-A `<dye>` gives one colour of one garment a list to be drawn from, whichever outfit the garment is in. A colour the outfit's own `<wear>` sets is left as the outfit has it.
+A `<materials>` lists what one garment may be made of on a new figure, whichever outfit it is in, one row a garment. Each is as likely as the next, and one listed twice is twice as likely. A material the outfit's own `<wear>` names stands. The first listed is also what the garment is made of where nobody rolls: in an outfit put on whole, and for the `give` and `wear` dev verbs. A garment with no row is made of the first [material](garments.md#what-it-is-made-of) of its `materialGroup`, by name.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
-| garment | string | - | - | a garment def | yes | The garment dyed. |
-| color | string | - | - | one of the garment's colour names | yes | The colour that is drawn from `values`. |
-| values | colour list | - | - | one or more `#RRGGBB`, space separated | yes | The colours to draw from. |
-| shade | string | - | none | one of the garment's colour names, not `color` | no | Another colour of the garment, set to the drawn colour times `shadeFactor`: a shirt's trim. |
-| shadeFactor | number | - | 1 | 0 to 1 | no | How much darker the shade is: 1 the same colour, 0 black. |
+| garment | string | - | - | a garment def that fits this figure | yes | The garment. |
+| values | string list | - | - | one or more materials of the garment's `materialGroup`, space separated | yes | What it may be made of. |
 
 #### postures
 
@@ -642,7 +643,8 @@ The Human's def, without its `<creature>` block:
     <assetType>figure</assetType>
     <figure skeleton="skeleton.xml" body="body.xml" clips="clips.xml" face="face.xml" hair="hair.xml" shade="0.76">
       <tessellation ringPoints="6 6 8 12 16" roundEndRings="0 0 1 2 2" midStations="0 0 0 1 1"
-                    lumpPoints="8 10 16 24 30" coverColumns="8 12 24 40 60" coverRows="1 1 2 3 3"/>
+                    lumpPoints="8 10 16 24 30" coverColumns="8 12 24 40 60" coverRows="1 1 2 3 3"
+                    clothColumns="4 4 4 8 8" clothSteps="0 1 1 2 2" clothCurve="6 6 2.5 0.5 0.5"/>
     </figure>
     <detailLevels>4, 8, 24, 48, 96</detailLevels>
     <outfit name="Settler">
@@ -680,7 +682,7 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `a def with a <figure> has a <detailLevels>, which must list ...` | `<detailLevels>` is missing or breaks its rule. |
 | `<detailLevels> lists the reference density, 24, which the selection outline is cut at (%s)` | The list has no 24. |
 | `<figure> has a <tessellation>` | No `<tessellation>`. |
-| `<tessellation>: '%s' is one whole number a detail level (%zu), each %d to %d (%s)` | A list of the wrong length, or a number out of range. |
+| `<tessellation>: '%s' is one whole number a detail level (%zu), each %d to %d (%s)`, and `one number` for `clothCurve` | A list of the wrong length, or a number out of range. |
 | `<Skeleton> has exactly one <%s>` | No, or more than one, root, spine, or head. |
 | `%s: '%s' names '%s', which is no body length` | A `length` or `across` that is not one of the twelve. |
 | `%s has three bones` | A limb with more or fewer. |
@@ -744,17 +746,17 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `%s: 'halfWidth' is above 0 and no more than 120, and 'drop' is above 0`, `%s: 'taper' is from 0 to under 1 and 'hairShare' from 0 to 1` | A beard's numbers out of range. |
 | `<outfit name="%s">: '%s' is no garment def` | A `<wear>` names something that is not a garment. |
 | `<outfit name="%s">: %s fits %s, not this figure` | The garment fits another figure. |
-| `<outfit name="%s">: %s has no colour named '%s'` | A colour override names a colour the garment lacks. |
+| `<outfit name="%s">: %s is made of a material of the group %s, and '%s' is none` | A `<wear>`'s `material` is no material of the garment's `materialGroup`. |
+| `<outfit name="%s">: %s and %s clash: both cover the %s on the %s layer`, `<outfit name="%s">: %s and %s clash: both are worn on the %s` | Two of its garments cover one place on one layer, or both are on the back or the belt. |
 | `<outfit name="%s"> wears %s twice` | An outfit names a garment once. |
 | `<outfit name="%s">: one outfit has 'under' at most` | Two outfits written `under="true"`. |
-| `<outfit name="%s">: its garments have more than one <hang>` | One hang an outfit, whichever garments they are in. |
+| `<wear> has an empty 'material'; leave it out for the usual one` | `material=""`. |
 | `<outfit name="%s">: its garments have more than one <pack>` | One pack an outfit. |
 | `<figure> has one <wardrobe> at most` | Two wardrobes. |
-| `<dye garment="%s">: 'shadeFactor' is from 0 to 1` | A factor that could take a colour out of range. |
-| `<dye garment="%s">: 'shade' is another colour than 'color'` | The shade names the dyed colour itself. |
 | `<start outfit="%s"> is none of the figure's outfits` | A wardrobe start names no outfit of the def. |
 | `<start outfit="%s">: 'weight' is above 0` | A weight of 0 or less. |
-| `<dye garment="%s">: '%s' is not #RRGGBB` | A value that is no colour. |
-| `<dye garment="%s"> has 'values', one colour or more` | A dye with nothing to draw from. |
-| `<dye garment="%s">: it is no garment def` | The dye's garment is not a garment. |
-| `<dye garment="%s">: %s has no colour named '%s'` | Its `color` or `shade` is not one of the garment's colours. |
+| `<materials garment="%s"> has 'values', one item or more` | No materials to draw from. |
+| `<materials garment="%s"> is there twice` | Two rows for one garment. |
+| `<materials garment="%s">: it is no garment def` | Its garment is not a garment. |
+| `<materials garment="%s">: it fits %s, not this figure` | The garment fits another figure, so nobody of this def wears it. |
+| `<materials garment="%s">: it is made of a material of the group %s, and '%s' is none` | A value that is no material of the garment's `materialGroup`. |

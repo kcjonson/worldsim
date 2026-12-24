@@ -45,6 +45,8 @@
 #include <assets/MoodConfig.h>
 #include <assets/RecipeRegistry.h>
 
+#include "../ItemCounts.test.h"
+
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
 
@@ -399,7 +401,7 @@ namespace ecs::test {
 			world->addComponent<Appearance>(store, Appearance{"Test_LowMoodStorage"});
 			world->addComponent<Inventory>(store, Inventory::createForStorage());
 			world->addComponent<StorageConfiguration>(store, StorageConfiguration{});
-			world->getComponent<Inventory>(store)->addItem("Berry", berries);
+			addItem(*world->getComponent<Inventory>(store), "Berry", berries);
 			const uint32_t storeDefinition = assets::AssetRegistry::Get().getDefNameId("Test_LowMoodStorage");
 			for (const EntityID entity : knownBy) {
 				world->getComponent<Memory>(entity)->rememberWorldEntity(kLanding + at, storeDefinition, storageBit);
@@ -562,7 +564,7 @@ namespace ecs::test {
 		EXPECT_GE(sighs, 13U);
 		EXPECT_LE(sighs, 37U) << "about a quarter: 10 against 30";
 
-		world->getComponent<Inventory>(low)->addItem("Berry", 2);
+		addItem(*world->getComponent<Inventory>(low), "Berry", 2);
 		hours(100);
 		const std::size_t raised = thoughtsOf(low, "test_sighed") - sighs;
 		EXPECT_GE(raised, 60U);
@@ -589,7 +591,7 @@ namespace ecs::test {
 		ASSERT_NE(world->getComponent<PlayerOrder>(low), nullptr) << "the order waits behind the episode";
 		EXPECT_EQ(world->getComponent<PlayerOrder>(low)->stage, OrderStage::Given);
 
-		world->getComponent<Inventory>(low)->addItem("Berry", 3);
+		addItem(*world->getComponent<Inventory>(low), "Berry", 3);
 		world->getComponent<NeedsComponent>(low)->get("hunger").value = 5.0F;
 		world->update(0.016F);
 		EXPECT_TRUE(running(low, "human/eat_a_meal")) << "a critical need takes him from the episode";
@@ -838,7 +840,7 @@ namespace ecs::test {
 		ASSERT_TRUE(dawdling()) << "he never took up the order";
 		world->update(0.016F);
 
-		world->getComponent<Inventory>(low)->addItem("Berry", 3);
+		addItem(*world->getComponent<Inventory>(low), "Berry", 3);
 		world->getComponent<NeedsComponent>(low)->get("hunger").value = 20.0F;
 		world->update(0.016F);
 		ASSERT_TRUE(running(low, "human/eat_a_meal")) << "the urgent hunger waited for the ordered work";
@@ -886,8 +888,8 @@ namespace ecs::test {
 		load({kSulk});
 		const EntityID starving = colonist(0.0F);
 		const EntityID peckish = colonist(0.0F, {30.0F, 0.0F});
-		world->getComponent<Inventory>(starving)->addItem("Berry", 3);
-		world->getComponent<Inventory>(peckish)->addItem("Berry", 3);
+		addItem(*world->getComponent<Inventory>(starving), "Berry", 3);
+		addItem(*world->getComponent<Inventory>(peckish), "Berry", 3);
 		world->getComponent<NeedsComponent>(starving)->get("hunger").value = 5.0F;
 		world->getComponent<NeedsComponent>(peckish)->get("hunger").value = 40.0F;
 		world->update(0.016F);
@@ -1380,7 +1382,7 @@ namespace ecs::test {
 		world->addComponent<Appearance>(shelf, Appearance{"Test_LowMoodStorage"});
 		world->addComponent<Inventory>(shelf, Inventory::createForStorage());
 		world->addComponent<StorageConfiguration>(shelf, StorageConfiguration{});
-		world->getComponent<Inventory>(shelf)->addItem("Berry", 5);
+		addItem(*world->getComponent<Inventory>(shelf), "Berry", 5);
 		const uint32_t shelfDefinition = assets::AssetRegistry::Get().getDefNameId("Test_LowMoodStorage");
 		world->getComponent<Memory>(low)->rememberWorldEntity(kLanding + shelfAt, shelfDefinition, storageBit);
 		world->update(0.016F);
@@ -1700,8 +1702,8 @@ namespace ecs::test {
 		hungerAt(eating, 40.0F);
 		hungerAt(working, 100.0F);
 		hungerAt(hungry, 100.0F);
-		world->getComponent<Inventory>(eating)->addItem("Berry", 1);
-		world->getComponent<Inventory>(hungry)->addItem("Berry", 1);
+		addItem(*world->getComponent<Inventory>(eating), "Berry", 1);
+		addItem(*world->getComponent<Inventory>(hungry), "Berry", 1);
 		world->update(0.016F);
 		ASSERT_TRUE(running(eating, "human/eat_a_meal"));
 		ASSERT_FALSE(world->getComponent<Action>(eating)->interruptable);
@@ -1716,7 +1718,7 @@ namespace ecs::test {
 		world->getComponent<Task>(working)->state = TaskState::Arrived;
 		world->update(0.016F);
 		ASSERT_TRUE(world->getComponent<Action>(working)->isActive());
-		world->getComponent<Inventory>(hungry)->removeItem("Berry", 1);
+		removeItem(*world->getComponent<Inventory>(hungry), "Berry", 1);
 		hungerAt(hungry, 40.0F);
 		for (int tick = 0; tick < 10 && !running(hungry, "human/fetch_food"); ++tick) {
 			world->update(0.1F);
@@ -1810,7 +1812,7 @@ namespace ecs::test {
 		const EntityID store = berryStore({40.0F, 5.0F}, 2, {eating, hungry});
 		hungerAt(eating, 40.0F);
 		hungerAt(hungry, 40.0F);
-		world->getComponent<Inventory>(eating)->addItem("Berry", 1);
+		addItem(*world->getComponent<Inventory>(eating), "Berry", 1);
 		world->update(0.016F);
 		ASSERT_TRUE(running(eating, "human/eat_a_meal"));
 		ASSERT_TRUE(running(hungry, "human/fetch_food"));
@@ -1818,7 +1820,7 @@ namespace ecs::test {
 		world->update(0.016F);
 		ASSERT_NE(world->getComponent<LowMoodEpisode>(eating), nullptr) << "picked, held off by the meal";
 
-		world->getComponent<Inventory>(store)->removeItem("Berry", 2);
+		removeItem(*world->getComponent<Inventory>(store), "Berry", 2);
 		bool bumped = false;
 		for (int tick = 0; tick < 100 && world->getComponent<LowMoodEpisode>(eating) != nullptr && !running(eating, "test/brood_by_store"); ++tick) {
 			world->update(0.1F);
@@ -2275,7 +2277,7 @@ namespace ecs::test {
 			}
 		};
 		ranUntil(kRantAt, [&](EntityID low, EntityID) {
-			world->getComponent<Inventory>(low)->addItem("Berry", 3);
+			addItem(*world->getComponent<Inventory>(low), "Berry", 3);
 			world->getComponent<NeedsComponent>(low)->get("hunger").value = 5.0F;
 		});
 		ranUntil(
@@ -2295,7 +2297,7 @@ namespace ecs::test {
 		lookNow(sulker);
 		world->update(0.016F);
 		ASSERT_TRUE(running(sulker, "test/sulk_here"));
-		world->getComponent<Inventory>(sulker)->addItem("Berry", 3);
+		addItem(*world->getComponent<Inventory>(sulker), "Berry", 3);
 		world->getComponent<NeedsComponent>(sulker)->get("hunger").value = 5.0F;
 		world->update(0.016F);
 		world->update(0.6F);

@@ -43,7 +43,7 @@ TEST(AssetRegistryAsyncTest, AsyncBootstrapLoadsDefinitionsThenRecipes) {
 	ASSERT_EQ(recipes.problems(), std::vector<std::string>{});
 	const std::map<std::string, float> workAmounts = {
 		{"CraftingArea", 0.0F}, {"SleepingSpot", 0.0F}, {"StorageBox", 3000.0F}, {"Shelf", 4000.0F}, {"StrawBed", 5000.0F}, {"Chair", 3000.0F},
-		{"Workbench", 24000.0F}, {"Recipe_AxePrimitive", 36000.0F}, {"Recipe_AxeAtTestPartsStation", 15000.0F}
+		{"Loom", 12000.0F}, {"ReedCloth", 6000.0F}, {"Workbench", 24000.0F}, {"Recipe_AxePrimitive", 36000.0F}, {"Recipe_AxeAtTestPartsStation", 15000.0F}
 	};
 	ASSERT_EQ(recipes.size(), workAmounts.size());
 	for (const auto& [name, workAmount] : workAmounts) {
@@ -71,6 +71,23 @@ TEST(AssetRegistryAsyncTest, AsyncBootstrapLoadsDefinitionsThenRecipes) {
 	ASSERT_TRUE(spotQuality.has_value() && bedQuality.has_value());
 	EXPECT_EQ(qualityTier(*spotQuality), QualityTier::Normal);
 	EXPECT_EQ(qualityTier(*bedQuality), QualityTier::Good);
+	// Cloth is woven at the Loom, has the colour garments take, and is in the group every cloth is in.
+	const RecipeDef* cloth = recipes.getRecipe("ReedCloth");
+	ASSERT_NE(cloth, nullptr);
+	EXPECT_EQ(cloth->stationDefName, "Loom");
+	ASSERT_EQ(cloth->outputs.size(), 1U);
+	const AssetDefinition* woven = reg.getDefinition(cloth->outputs[0].defName);
+	ASSERT_TRUE(woven != nullptr && woven->itemProperties.has_value());
+	EXPECT_TRUE(woven->itemProperties->color.has_value());
+	EXPECT_EQ(std::ranges::count(reg.getGroupMembers("cloth"), "ReedCloth"), 1);
+	// The other cloths came with the crew: nothing makes one, and storage lists none.
+	for (const std::string& name : reg.getGroupMembers("cloth")) {
+		const bool made = std::ranges::any_of(recipes.allRecipes(), [&](const auto& entry) {
+			return std::ranges::any_of(entry.second.outputs, [&](const RecipeOutput& output) { return output.defName == name; });
+		});
+		EXPECT_EQ(made, name == "ReedCloth") << name;
+		EXPECT_EQ(reg.getDefinition(name)->capabilities.carryable.has_value(), made) << name;
+	}
 	for (const auto& [name, recipe] : recipes.allRecipes()) {
 		ASSERT_FALSE(recipe.inputs.empty() && recipe.outputs.empty()) << name;
 		for (const RecipeInput& input : recipe.inputs) {
@@ -364,7 +381,9 @@ TEST(AssetRegistryCapabilityTest, AStorageContainerHoldsTheCategoriesItsDefiniti
 	EXPECT_EQ(storageOf("Chest").categories(), (std::vector<ItemCategory>{ItemCategory::RawMaterial, ItemCategory::Food}));
 	EXPECT_EQ(
 		storageOf("Sack").categories(),
-		(std::vector<ItemCategory>{ItemCategory::RawMaterial, ItemCategory::Food, ItemCategory::Tool, ItemCategory::Furniture})
+		(std::vector<ItemCategory>{
+			ItemCategory::RawMaterial, ItemCategory::Food, ItemCategory::Tool, ItemCategory::Furniture, ItemCategory::Clothing
+		})
 	);
 	EXPECT_FALSE(storageOf("Sack").holds(ItemCategory::None));
 	EXPECT_TRUE(reg.getDefinition("Sack")->capabilities.storageHolds(ItemCategory::Food));
@@ -375,7 +394,7 @@ TEST(AssetRegistryCapabilityTest, AStorageContainerHoldsTheCategoriesItsDefiniti
 
 	using Messages = std::vector<std::string>;
 	EXPECT_EQ(storageErrors("Misspelt"), Messages{"<storage> has an unknown element <acceptsCategories>"});
-	EXPECT_EQ(storageErrors("Misfiled"), Messages{"<storage> accepts an unknown category 'Tools' (RawMaterial, Food, Tool, Furniture)"});
+	EXPECT_EQ(storageErrors("Misfiled"), Messages{"<storage> accepts an unknown category 'Tools' (RawMaterial, Food, Tool, Furniture, Clothing)"});
 	const std::string noCategory = "<acceptedCategories> lists no <category>; a <storage> without the element holds every category";
 	EXPECT_EQ(storageErrors("Capitalised"), (Messages{"<acceptedCategories> has an unknown element <Category>", noCategory}));
 	EXPECT_EQ(storageErrors("Mixed"), Messages{"<acceptedCategories> has an unknown element <item>"});

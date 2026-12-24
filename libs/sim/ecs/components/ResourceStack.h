@@ -11,6 +11,8 @@
 // Unlike Packaged (crafted furniture awaiting placement), a loose pile is spawned
 // without Packaged: it is immediately haulable, not a ghost the player must site.
 
+#include "../EntityID.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -32,9 +34,10 @@
 
 namespace ecs {
 
-/// Count of an item in a loose ground pile.
+/// Count of an item in a loose ground pile, which a unique item has to itself.
 struct ResourceStack {
 	uint32_t quantity = 0;
+	EntityID uniqueItem = kInvalidEntity; ///< the item itself, when its definition stacks to 1 (UniqueItem)
 };
 
 // Ground-drop spacing. Tuning is deferred; these are the only knobs.

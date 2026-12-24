@@ -162,8 +162,8 @@ Systems: `PlacementExecutor` (its removal record and
 - [ ] `give?material=Wood&n=4&where=loose&at=<3 m from the Shelf>` and
   `give?material=Berry&n=6&where=loose&at=<3 m from the Shelf, 1 m from the wood>`, and let time
   run: the Shelf's `inventory` stays empty. `spawn?def=StorageBox` 4 m from the Shelf: its `rules`
-  is two "*" entries, for "RawMaterial" and "Food", its dialog lists Raw Materials and Food and no
-  other category, and within seconds its `inventory` reads Wood 4 and Berry 6 (less any berries a
+  is three "*" entries, for "RawMaterial", "Food", and "Clothing", its dialog lists Raw Materials,
+  Food, and Clothing and no other category, and within seconds its `inventory` reads Wood 4 and Berry 6 (less any berries a
   colonist ate or took for its pack on the way) while the Shelf's is still empty.
 - [ ] `storage?at=<the Shelf>&item=Wood` and `storage?at=<the Storage Box>&item=AxePrimitive` both
   answer 400 and change no rule. `give?material=Wood&n=1&where=storage&at=<the Shelf>` answers 400

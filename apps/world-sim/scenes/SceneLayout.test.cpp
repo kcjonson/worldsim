@@ -27,6 +27,7 @@
 #include <ecs/ColliderEntityIndex.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
+#include <ecs/ItemCounts.test.h>
 #include <ecs/LandingPoints.test.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/ThoughtTesting.test.h>
@@ -275,9 +276,9 @@ namespace world_sim::testing {
 				world.getSystem<ecs::MoodSystem>().startMood(spawned.colonist);
 
 				ecs::Inventory inventory = ecs::Inventory::createForColonist();
-				inventory.leftHand = ecs::ItemStack{.defName = "AxePrimitive", .quantity = 1};
+				inventory.leftHand = stackOf(world, "AxePrimitive");
 				for (const char* item : {"Berry", "Stick", "SmallStone", "PlantFiber", "Wood"}) {
-					inventory.addItem(item, 3);
+					addItem(inventory, item, 3);
 				}
 				world.addComponent<ecs::Inventory>(spawned.colonist, std::move(inventory));
 
@@ -694,7 +695,7 @@ namespace world_sim::testing {
 
 		// The prototype modal's cap, which a dialog sized to its content keeps to.
 		constexpr float kDialogMaxWidthShare = 0.92F;
-		constexpr float kDialogMaxHeightShare = 0.86F;
+		constexpr float kDialogMaxHeightShare = 0.88F;
 
 	} // namespace
 
@@ -1345,7 +1346,7 @@ namespace world_sim::testing {
 		const std::size_t rows = shownCount("gear_pack_row");
 		ecs::Inventory&	  pack = *scene.ecsWorld().getComponent<ecs::Inventory>(scene.entities().colonist);
 		for (const char* item : {"AxePrimitive", "Granite", "Basalt", "Sandstone", "RiverCobble"}) {
-			ASSERT_EQ(pack.addItem(item, 1), 1U) << item;
+			ASSERT_EQ(addItem(scene.ecsWorld(), pack, item, 1), 1U) << item;
 		}
 		settle();
 		ASSERT_GT(shownCount("gear_pack_row"), rows) << "a fuller pack grows the Gear tab, so a re-measure would change the height";
@@ -1472,7 +1473,8 @@ namespace world_sim::testing {
 		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showStorageConfigDialog(opened.entities().storageContainer, "StorageBox"); });
 		ASSERT_TRUE(scene.hud().isStorageConfigVisible());
 		EXPECT_EQ(lintEverywhere(), "");
-		EXPECT_EQ(unexpectedScrollbars({}), "");
+		// A Storage Box holds more items than the dialog has rows for.
+		EXPECT_EQ(unexpectedScrollbars({{.id = "storage_items"}}), "");
 		EXPECT_TRUE(scene.hud().isStorageConfigVisible());
 	}
 
@@ -2023,7 +2025,7 @@ namespace world_sim::testing {
 		frame();
 		frame();
 		const cedar::Rect felling = shown("cell_fell_trees_" + std::to_string(grace))->screenBounds();
-		scene.ecsWorld().getComponent<ecs::Inventory>(grace)->addItem("AxePrimitive", 1);
+		addItem(scene.ecsWorld(), *scene.ecsWorld().getComponent<ecs::Inventory>(grace), "AxePrimitive", 1);
 		restAt({felling.x + 10.0F, felling.y + 10.0F});
 		const std::vector<std::string> words = hoverWords();
 		EXPECT_NE(std::ranges::find(words, "Axe, has one"), words.end());

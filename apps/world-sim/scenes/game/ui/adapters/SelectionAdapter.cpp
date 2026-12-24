@@ -2,6 +2,7 @@
 
 #include "scenes/game/ui/adapters/ColonistAdapter.h"
 #include "scenes/game/ui/adapters/CraftingAdapter.h"
+#include "scenes/game/ui/adapters/ItemLabel.h"
 #include "scenes/game/world/construction/DrawingStatusHint.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
 
@@ -13,8 +14,10 @@
 #include <construction/ConstructionValidator.h>
 #include <construction/StructureFrame.h>
 #include <core/Vec2i64.h>
+#include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/InventoryMass.h>
+#include <ecs/Ownership.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
@@ -101,7 +104,7 @@ namespace world_sim {
 			}
 		}
 
-		// Gear: hands line, belt chips, backpack lines, carry mass
+		// Gear: hands line, belt lines, backpack lines, carry mass
 		auto* inventory = world.getComponent<ecs::Inventory>(entityId);
 		if (inventory != nullptr) {
 			const bool hasLeft = inventory->leftHand.has_value();
@@ -109,26 +112,26 @@ namespace world_sim {
 			if (hasLeft && hasRight && inventory->leftHand->defName == inventory->rightHand->defName &&
 				ecs::itemIsTwoHand(assets::AssetRegistry::Get(), inventory->leftHand->defName)) {
 				// Same item in both hands: a two-hand armful (counted once)
-				data.hands = assets::AssetRegistry::Get().labelOf(inventory->leftHand->defName);
+				data.hands = itemLabel(world, assets::AssetRegistry::Get(), *inventory->leftHand);
 				if (inventory->leftHand->quantity > 1) {
 					data.hands += " x" + std::to_string(inventory->leftHand->quantity);
 				}
 				data.hands += " (both hands)";
 			} else if (hasLeft || hasRight) {
-				data.hands = "L: " + (hasLeft ? assets::AssetRegistry::Get().labelOf(inventory->leftHand->defName) : std::string{"--"}) +
-							 "  R: " + (hasRight ? assets::AssetRegistry::Get().labelOf(inventory->rightHand->defName) : std::string{"--"});
+				data.hands = "L: " + (hasLeft ? itemLabel(world, assets::AssetRegistry::Get(), *inventory->leftHand) : std::string{"--"}) +
+							 "  R: " + (hasRight ? itemLabel(world, assets::AssetRegistry::Get(), *inventory->rightHand) : std::string{"--"});
 			} else {
 				data.hands = "(empty)";
 			}
 
 			for (const auto& slot : inventory->belt) {
 				if (slot.has_value()) {
-					data.belt.push_back(assets::AssetRegistry::Get().labelOf(slot->defName));
+					data.belt.push_back(itemLabel(world, assets::AssetRegistry::Get(), *slot));
 				}
 			}
 
 			for (const auto& item : inventory->getAllItems()) {
-				std::string line = assets::AssetRegistry::Get().labelOf(item.defName);
+				std::string line = itemLabel(world, assets::AssetRegistry::Get(), item);
 				if (item.quantity > 1) {
 					line += " x" + std::to_string(item.quantity);
 				}
@@ -265,18 +268,50 @@ namespace world_sim {
 		return content;
 	}
 
+	namespace {
+		constexpr const char* kSharedLabel = "Shared";
+
+		/// Whose `item` is, and everyone it can be given to: the colony's colonists, and its owner if they have left it.
+		ChoiceSlot ownerChoice(const ecs::World& world, ecs::EntityID item, const OwnerChosenCallback& onOwnerChosen) {
+			const ecs::EntityID owner = ecs::ownerOf(world, item);
+			const auto			valueOf = [](ecs::EntityID colonist) {
+				 return colonist != ecs::kInvalidEntity ? std::to_string(static_cast<uint64_t>(colonist)) : std::string{};
+			};
+			ChoiceSlot choice{.label = "Owner", .options = {{.label = kSharedLabel, .value = valueOf(ecs::kInvalidEntity)}}, .value = valueOf(owner)};
+			std::vector<ecs::EntityID> colonists;
+			world.visitEach<ecs::Colonist>([&](ecs::EntityID entity, const ecs::Colonist&) {
+				if (entity == owner || ecs::isColonyMember(world, entity)) {
+					colonists.push_back(entity);
+				}
+				return true;
+			});
+			std::ranges::sort(colonists);
+			for (const ecs::EntityID colonist : colonists) {
+				choice.options.push_back({.label = world.getComponent<ecs::Colonist>(colonist)->name, .value = valueOf(colonist)});
+			}
+			choice.onChoose = [onOwnerChosen, item](const std::string& value) {
+				onOwnerChosen(item, value.empty() ? ecs::kInvalidEntity : static_cast<ecs::EntityID>(std::stoull(value)));
+			};
+			return choice;
+		}
+	} // namespace
+
 	PanelContent adaptResourcePile(
 		const ecs::World&			 world,
 		const assets::AssetRegistry& registry,
-		const ResourcePileSelection& selection
+		const ResourcePileSelection& selection,
+		const OwnerChosenCallback&	 onOwnerChosen
 	) {
 		PanelContent content;
 		const auto*	 def = registry.getDefinition(selection.defName);
-		content.title = registry.labelOf(selection.defName);
 
 		const auto*	   stack = world.getComponent<ecs::ResourceStack>(selection.entityId);
+		content.title = kindLabel(registry, selection.defName, stack != nullptr ? materialOf(world, stack->uniqueItem) : std::string{});
 		const uint32_t quantity = (stack != nullptr) ? stack->quantity : 0U;
 		content.slots.push_back(TextSlot{"Quantity", std::to_string(quantity)});
+		if (stack != nullptr && stack->uniqueItem != ecs::kInvalidEntity && ecs::canHaveOwner(def) && onOwnerChosen) {
+			content.slots.push_back(ownerChoice(world, stack->uniqueItem, onOwnerChosen));
+		}
 
 		if (def != nullptr && def->itemProperties.has_value()) {
 			std::ostringstream oss;

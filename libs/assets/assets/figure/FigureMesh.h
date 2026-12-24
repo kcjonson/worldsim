@@ -102,8 +102,10 @@ namespace assets {
 		float maxX = 0.0F;
 		/// Parts the order had to draw before something they follow (FigureOrder.h); 0 for a clean order.
 		int orderLoops = 0;
-		/// Why there is no mesh: the level is not one of the figure's, or the mesh has more vertices than 16-bit
-		/// indices reach. Empty for a mesh.
+		/// The detail level drawn: the one asked for, or the finest under it whose vertices 16-bit indices reach.
+		uint8_t level = 0;
+		/// Why there is no mesh: the level is not one of the figure's, or even the coarsest has more vertices than
+		/// 16-bit indices reach. Empty for a mesh.
 		std::string error;
 	};
 

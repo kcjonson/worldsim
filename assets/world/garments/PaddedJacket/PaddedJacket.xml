@@ -5,9 +5,17 @@
     <defName>PaddedJacket</defName>
     <label>Padded Jacket</label>
     <assetType>garment</assetType>
-    <garment fits="Human">
-      <color name="main" value="#5F8291"/>
-      <color name="trim" value="#3D5661"/>
+    <category>Clothing</category>
+    <item>
+      <stackSize>1</stackSize>
+      <mass>1.5</mass>
+    </item>
+    <capabilities>
+      <carryable quantity="1"/>
+    </capabilities>
+    <garment fits="Human" kind="jacket" places="body" layer="Over" materialGroup="cloth">
+      <color name="main"/>
+      <color name="trim" shade="0.66"/>
       <piece bone="torso" from="0.2" to="1" standOff="0.042">
         <ring color="trim" width="0.009" at="0.34" lod="48"/>
         <ring color="trim" width="0.009" at="0.48" lod="48"/>

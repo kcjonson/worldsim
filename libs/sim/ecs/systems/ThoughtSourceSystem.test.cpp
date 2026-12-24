@@ -23,6 +23,8 @@
 #include <assets/RecipeDef.test.h>
 #include <assets/RecipeRegistry.h>
 
+#include "../ItemCounts.test.h"
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -284,21 +286,21 @@ namespace ecs::test {
 )");
 		Inventory& inventory = *harness.world.getComponent<Inventory>(harness.colonist);
 
-		inventory.addItem("Berry", 2);
+		addItem(inventory, "Berry", 2);
 		harness.eat();
 		ASSERT_EQ(inventory.getQuantity("Berry"), 0U) << "both berries were eaten, his food running out short of 95";
 		EXPECT_EQ(harness.count("ate_good_meal"), 0) << "a Normal meal is no good meal";
 
 		// Stew in among berries makes the meal good, whichever unit he ate last.
-		inventory.addItem("Berry", 2);
-		inventory.addItem("Stew", 1);
+		addItem(inventory, "Berry", 2);
+		addItem(inventory, "Stew", 1);
 		harness.eat();
 		ASSERT_EQ(inventory.getQuantity("Berry") + inventory.getQuantity("Stew"), 0U) << "one meal of three units";
 		EXPECT_EQ(harness.count("ate_good_meal"), 1);
 		EXPECT_EQ(harness.count("ate_good_meal", ThoughtArrival::Repeat), 0);
 
 		// Eight stews at 10 points each take hunger from 20 to 100, past 95; the meal is one finish.
-		inventory.addItem("Stew", 10);
+		addItem(inventory, "Stew", 10);
 		harness.eat();
 		EXPECT_EQ(inventory.getQuantity("Stew"), 2U) << "he stops once hunger reaches 95";
 		EXPECT_EQ(harness.count("ate_good_meal"), 1);
