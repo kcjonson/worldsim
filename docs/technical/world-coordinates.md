@@ -191,12 +191,14 @@ One structure may reach 2 km from its frame's origin. Out there on the smallest 
 
 Two bases begun apart may grow into each other, and the join is never refused for the way they face. One may be a hair out of square with the other. (Agreed)
 
-A small solid piece fills the wedge between them and runs at least 12 mm into the walls on both sides, so rounding can't open it. `joinPieces` (`libs/geometry/globe/StructureJoin.h`) works it out from both structures' walls whenever it is wanted. Nothing is stored, and neither building's numbers change.
+A small solid piece bridges the gap between them and holds at least 12 mm of the wall on each side, or all of a run of wall thinner than that, so rounding can't open it. It is no bigger than that takes, so part of the wedge beside it can stay open as a slit that leads nowhere. `joinPieces` (`libs/geometry/globe/StructureJoin.h`) works it out from both structures' walls whenever it is wanted. Nothing is stored, and neither building's numbers change.
 
 - **It holds up to 5 degrees.** Two structures that each reach 2 km, 50 km from a pole, are turned 4.6 at most.
-- **It closes gaps under 28 mm:** the 9 mm today's walls can be apart across two foundations, what the turn adds, and rounding. A wider gap too narrow to walk through stays open to sight, so the validator snaps or refuses it.
-- **Sight has to take the piece as solid.** `GeometryIndex` sees through a body under 600 mm across.
-- **What the player notices:** no part of a piece is more than about 20 mm from a wall.
+- **It closes every gap under 28 mm, whatever the walls' shape,** corners down to 20 degrees and the notches of a junction included: the 9 mm today's walls can be apart across two foundations, what the turn adds, and rounding. A wider gap too narrow to walk through stays open to sight, so the validator snaps or refuses it.
+- **Nav and sight each ask for their own pieces,** because a window is solid to a walker and open to sight. One set for both would shut two windows that line up, back to back.
+- **Sight has to take its pieces as solid.** `GeometryIndex` sees through a body under 600 mm across.
+- **Three or more structures at one spot** are joined two at a time, and nothing gets through.
+- **What the player notices:** no part of a piece is more than about 40 mm from a wall (the farthest in 54,000 random joints was 37). Beside a door or a window it takes no more than that off the opening.
 
 Running a wall's end on into the other wall was tried too. It left about one in six of the hard cases open: walls that meet only at their corners. `SeamClosure` still joins walls across two foundations of one structure. Today's rules can also refuse the two foundations, because a corner close to its neighbour's edge but not touching it is a sliver (`foundationsTooClose` in `ConstructionValidator.cpp`).
 
@@ -552,8 +554,8 @@ About 400 files name `WorldPoint` or `ChunkCoordinate`, a third of them tests, a
    - **Stop rule:** any case that can't be made right, or a number missed. Then the lanes don't start, and Kevin gets the choice.
    - Needs: 2 and 3. Files: `libs/geometry/globe/`, and `libs/geometry/nav/` where code is shared.
 7. **Join two structures.** Two begun apart, one turned from the other, joined with no gap for walking or for sight. It is a unit test on flat numbers and places, with no game round it. It also settles how far one structure may stretch.
-   - Each structure keeps its own frame, and a piece fills the wedge (section 5). Nav and sight both read the piece.
-   - Proof: turns from a thousandth of a degree to five degrees, every wall thickness, walls from 1 to 100 m, meeting end to end, end to side, and at corners. No route and no sight line gets through, and each building's own numbers don't change. The foundations are allowed to meet. Sight is tested with the game's own code, in one flat frame.
+   - Each structure keeps its own frame, and a piece bridges the gap (section 5). Nav and sight each ask for their own.
+   - Proof: turns from a thousandth of a degree to five degrees, every wall thickness, walls from 1 to 100 m, meeting end to end, end to side, at corners, and at junctions of up to four walls. Three structures at one spot, and a door and a window beside a join. No route and no sight line gets through, and each building's own numbers don't change. The foundations are allowed to meet. Sight is tested with the game's own code, in one flat frame.
    - **Stop rule:** neither way closes every case. Then the lanes don't start. Kevin hears, having agreed that a join is never refused.
    - Needs: 3. Files: `libs/geometry/globe/`.
 8. **Walk round a pole, in a test scene.** It is a scene in the game's program, on a planet the game generated. The game itself stays on the flat map until step 15.
@@ -583,7 +585,7 @@ All six run at once. They start when steps 1 to 8 are done and no stop rule has 
     - Perf: the game's views with no turn and with a small one, against main.
     - **Kevin sees:** today's game with its view turned by a dev control, with real walls, doors, and trees. He picks how far a wall may turn before it is redrawn, if any of it shows.
 12. **Each structure keeps its frame.** Walls and floors are stored in their structure's own millimetres, with a stored frame. Touching walls are joined before they are rounded (section 5), and joined structures use step 7's pieces.
-    - The validator snaps or refuses a gap of 28 mm or more that is too narrow to walk through. Pieces are marked opaque for sight.
+    - The validator snaps or refuses a gap of 28 mm or more that is too narrow to walk through. Nav and sight each get their own pieces, and sight's are marked opaque.
     - Still to test: rooms across a join.
     - Files that change most: `StructureFrame`, `ConstructionWorld`, `SnapEngine`, and `ConstructionValidator`.
     - Proof: the construction suite, and scenarios 3, 4, 16, 20, 26, and 30.

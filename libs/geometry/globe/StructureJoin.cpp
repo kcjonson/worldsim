@@ -1,5 +1,7 @@
 #include "StructureJoin.h"
 
+#include "../core/BoxTree.h"
+
 #include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
 
@@ -8,7 +10,6 @@
 #include <limits>
 #include <map>
 #include <optional>
-#include <tuple>
 #include <utility>
 
 namespace geometry::globe {
@@ -17,9 +18,13 @@ namespace geometry::globe {
 
 		using Polygon = std::vector<glm::dvec2>; // millimetres, counter-clockwise by the flat tests
 
-		// The farthest a ring is grown towards the other: across the widest gap, and into the wall there by the overlap.
-		constexpr auto kReach = static_cast<double>(kJoinGapMillimeters + kJoinOverlapMillimeters);
-		constexpr auto kOverlap = static_cast<double>(kJoinOverlapMillimeters);
+		// The two frames can each measure a gap a rounding wide of the other, so one this much over is still joined.
+		constexpr double kWidestGap = static_cast<double>(kJoinGapMillimeters) + 1.0;
+		constexpr auto	 kOverlap = static_cast<double>(kJoinOverlapMillimeters);
+
+		// How far into a corner of 20 degrees, the sharpest two walls make, the overlap fits, past the widest gap. A ring can
+		// have a sharper one, but only beside another ring of the same walls that comes as near and has room.
+		constexpr double kFarthestReach = kWidestGap + 35.0;
 
 		double cross(const glm::dvec2& a, const glm::dvec2& b) {
 			return a.x * b.y - a.y * b.x;
@@ -27,14 +32,13 @@ namespace geometry::globe {
 
 		glm::dvec2 outwardNormal(const glm::dvec2& from, const glm::dvec2& to) {
 			const glm::dvec2 along = to - from;
-			return glm::dvec2{along.y, -along.x} / std::sqrt(glm::dot(along, along));
+			return glm::normalize(glm::dvec2{along.y, -along.x});
 		}
 
-		// The part of `polygon` no farther than `offset` out past the line from `from` to `to`.
-		Polygon clipped(const Polygon& polygon, const glm::dvec2& from, const glm::dvec2& to, double offset) {
-			const glm::dvec2 normal = outwardNormal(from, to);
-			const auto		 past = [&](const glm::dvec2& point) {
-				  return glm::dot(point - from, normal) - offset;
+		// The part of `polygon` no farther than `offset` past the line through `point`, out along `normal`.
+		Polygon clipped(const Polygon& polygon, const glm::dvec2& point, const glm::dvec2& normal, double offset) {
+			const auto past = [&](const glm::dvec2& corner) {
+				return glm::dot(corner - point, normal) - offset;
 			};
 			Polygon out;
 			for (std::size_t index = 0; index < polygon.size(); ++index) {
@@ -52,15 +56,11 @@ namespace geometry::globe {
 			return out;
 		}
 
-		// Which sides of a ring are moved out towards the other: one, or all of them.
-		constexpr std::size_t kEverySide = std::numeric_limits<std::size_t>::max();
-		constexpr std::size_t kNoSide = kEverySide - 1;
-
-		Polygon partWithin(const Polygon& polygon, const Polygon& other, std::size_t grownSide, double reach) {
+		// The part of `polygon` inside the sides of `other` moved out by `reach`.
+		Polygon partWithin(const Polygon& polygon, const Polygon& other, double reach) {
 			Polygon part = polygon;
 			for (std::size_t side = 0; side < other.size() && !part.empty(); ++side) {
-				const double offset = grownSide == kEverySide || grownSide == side ? reach : 0.0;
-				part = clipped(part, other[side], other[(side + 1) % other.size()], offset);
+				part = clipped(part, other[side], outwardNormal(other[side], other[(side + 1) % other.size()]), reach);
 			}
 			return part;
 		}
@@ -84,56 +84,128 @@ namespace geometry::globe {
 			return std::isfinite(narrowest) ? narrowest : 0.0;
 		}
 
-		Polygon polygonOf(const Ring& ring) {
-			Polygon out;
-			for (const Vec2i64& corner : convexHull(ring)) {
-				out.emplace_back(static_cast<double>(corner.x), static_cast<double>(corner.y));
+		double distanceToSide(const glm::dvec2& point, const glm::dvec2& from, const glm::dvec2& to) {
+			const glm::dvec2 along = to - from;
+			const double	 share = std::clamp(glm::dot(point - from, along) / glm::dot(along, along), 0.0, 1.0);
+			return glm::length(point - from - along * share);
+		}
+
+		// Between two convex polygons that don't overlap.
+		double distanceBetween(const Polygon& first, const Polygon& second) {
+			double least = std::numeric_limits<double>::infinity();
+			for (const auto& [corners, sides] : {std::pair{&first, &second}, std::pair{&second, &first}}) {
+				for (const glm::dvec2& corner : *corners) {
+					for (std::size_t side = 0; side < sides->size(); ++side) {
+						least = std::min(least, distanceToSide(corner, (*sides)[side], (*sides)[(side + 1) % sides->size()]));
+					}
+				}
+			}
+			return least;
+		}
+
+		// The part of `ring` on the left of a cut from its corner `start` along `way` to the first side it meets: what is walked
+		// from the cut's end back round to `start`, or for a cut against `way`, from `start` on to its end.
+		enum class Walk { ToStart, FromStart };
+
+		Polygon cutAt(const Polygon& ring, std::size_t start, const glm::dvec2& way, Walk walk) {
+			const std::size_t count = ring.size();
+			double			  nearest = std::numeric_limits<double>::infinity();
+			std::size_t		  hitSide = 0; // from `start`
+			for (std::size_t step = 1; step + 1 < count; ++step) {
+				const glm::dvec2 from = ring[(start + step) % count] - ring[start];
+				const glm::dvec2 along = ring[(start + step + 1) % count] - ring[start] - from;
+				const double	 fromSide = cross(way, from);
+				const double	 toSide = cross(way, from + along);
+				if ((fromSide < 0.0) == (toSide < 0.0)) {
+					continue;
+				}
+				const double distance = glm::dot(way, from + along * (fromSide / (fromSide - toSide)));
+				if (distance > 0.0 && distance < nearest) {
+					nearest = distance;
+					hitSide = step;
+				}
+			}
+			Polygon out{ring[start]};
+			if (walk == Walk::ToStart) {
+				out.push_back(ring[start] + way * nearest);
+			}
+			const std::size_t first = walk == Walk::ToStart ? hitSide + 1 : 1;
+			const std::size_t last = walk == Walk::ToStart ? count - 1 : hitSide;
+			for (std::size_t step = first; step <= last; ++step) {
+				out.push_back(ring[(start + step) % count]);
+			}
+			if (walk == Walk::FromStart) {
+				out.push_back(ring[start] + way * nearest);
+			}
+			// A cut that ends on a corner names it twice.
+			const auto same =
+				std::ranges::unique(out, [](const glm::dvec2& one, const glm::dvec2& other) { return glm::length(one - other) < 1e-6; });
+			out.erase(same.begin(), same.end());
+			return out;
+		}
+
+		// Convex parts that together cover a ring, overlapping where they meet. At a notch each of its two sides is run on
+		// across the ring, and the part behind each is kept, so no part is a sliver as it could be if the ring were cut up.
+		void addConvexParts(const Polygon& ring, std::vector<Polygon>& out) {
+			for (std::size_t corner = 0; corner < ring.size(); ++corner) {
+				const glm::dvec2 before = glm::normalize(ring[corner] - ring[(corner + ring.size() - 1) % ring.size()]);
+				const glm::dvec2 after = glm::normalize(ring[(corner + 1) % ring.size()] - ring[corner]);
+				if (cross(before, after) < -1e-9) {
+					addConvexParts(cutAt(ring, corner, before, Walk::ToStart), out);
+					addConvexParts(cutAt(ring, corner, -after, Walk::FromStart), out);
+					return;
+				}
+			}
+			out.push_back(ring);
+		}
+
+		// One convex part of a structure's solids, in its own millimetres and as the other structure sees it.
+		struct Part {
+			Polygon own;
+			Polygon seen;
+			double	overlap = 0.0; // how wide a piece's hold on it must be: the overlap, or all of one narrower than that
+		};
+
+		std::vector<Part> partsOf(const Ring& ring, const Frame& frame, const Frame& other) {
+			Polygon corners;
+			for (const Vec2i64& corner : ring) {
+				corners.emplace_back(static_cast<double>(corner.x), static_cast<double>(corner.y));
+			}
+			std::vector<Polygon> convex;
+			addConvexParts(corners, convex);
+			std::vector<Part> out;
+			for (const Polygon& part : convex) {
+				Ring whole;
+				for (const glm::dvec2& corner : part) {
+					whole.emplace_back(roundHalfUp(corner.x), roundHalfUp(corner.y));
+				}
+				const Ring hull = convexHull(std::move(whole));
+				if (hull.size() < 3) {
+					continue;
+				}
+				Part& added = out.emplace_back();
+				for (const Vec2i64& corner : hull) {
+					added.own.emplace_back(static_cast<double>(corner.x), static_cast<double>(corner.y));
+					added.seen.push_back(other.toMeters(frame.toPlace(corner)) * 1000.0);
+				}
+				added.overlap = std::min(kOverlap, narrowestWidth(added.own));
 			}
 			return out;
 		}
 
-		// `polygon`, given in `from`'s millimetres, as `to` sees it.
-		Polygon seenFrom(const Frame& to, const Frame& from, const Polygon& polygon) {
-			Polygon out;
-			for (const glm::dvec2& corner : polygon) {
-				out.push_back(to.toMeters(from.toPlace(Vec2i64{roundHalfUp(corner.x), roundHalfUp(corner.y)})) * 1000.0);
+		TreeBox boxOf(const Ring& ring, const Frame& frame, const Frame& seenFrom, double margin) {
+			constexpr double kInfinity = std::numeric_limits<double>::infinity();
+			TreeBox			 box{kInfinity, kInfinity, -kInfinity, -kInfinity};
+			for (const Vec2i64& corner : ring) {
+				const glm::dvec2 seen = seenFrom.toMeters(frame.toPlace(corner)) * 1000.0;
+				box = {std::min(box.lowX, seen.x), std::min(box.lowY, seen.y), std::max(box.highX, seen.x), std::max(box.highY, seen.y)};
 			}
-			return out;
+			return {box.lowX - margin, box.lowY - margin, box.highX + margin, box.highY + margin};
 		}
-
-		struct Box {
-			glm::dvec2 low{std::numeric_limits<double>::infinity()};
-			glm::dvec2 high{-std::numeric_limits<double>::infinity()};
-		};
-
-		Box boxOf(const Polygon& polygon) {
-			Box box;
-			for (const glm::dvec2& corner : polygon) {
-				box.low = glm::min(box.low, corner);
-				box.high = glm::max(box.high, corner);
-			}
-			return box;
-		}
-
-		bool mayMeet(const Box& first, const Box& second) {
-			return first.low.x - kReach <= second.high.x && second.low.x - kReach <= first.high.x &&
-				   first.low.y - kReach <= second.high.y && second.low.y - kReach <= first.high.y;
-		}
-
-		void addPlaces(const Frame& frame, const Polygon& polygon, std::vector<Place>& out) {
-			for (const glm::dvec2& corner : polygon) {
-				out.push_back(frame.toPlace(Vec2i64{roundHalfUp(corner.x), roundHalfUp(corner.y)}));
-			}
-		}
-
-		struct Hull {
-			std::vector<Place> corners;
-			double			   area = 0.0;
-		};
 
 		// The convex hull of places near each other. Worked out in a frame at the least of them, so the order they come in
 		// doesn't matter, and to a thousandth of a millimetre, which is finer than places are.
-		Hull hullOf(const Planet& planet, const std::vector<Place>& places) {
+		std::vector<Place> hullOf(const Planet& planet, const std::vector<Place>& places) {
 			constexpr double		 kPerMeter = 1e6;
 			const Frame				 frame(planet, *std::ranges::min_element(places));
 			std::map<Vec2i64, Place> placeAt;
@@ -144,128 +216,78 @@ namespace geometry::globe {
 				placeAt.emplace(point, place);
 				points.push_back(point);
 			}
-			const Ring ring = convexHull(std::move(points));
-			Hull	   hull;
-			for (const Vec2i64& point : ring) {
-				hull.corners.push_back(placeAt.at(point));
+			std::vector<Place> hull;
+			for (const Vec2i64& point : convexHull(std::move(points))) {
+				hull.push_back(placeAt.at(point));
 			}
-			hull.area = signedAreaDoubled(ring).toDouble();
 			return hull;
 		}
 
-		// One structure's ring beside the other's, each as both frames see it.
-		struct Pair {
-			const Frame&   firstFrame;
-			const Frame&   secondFrame;
-			const Polygon& first;	   // in the first's millimetres
-			const Polygon& second;	   // in the second's
-			const Polygon& firstSeen;  // in the second's
-			const Polygon& secondSeen; // in the first's
-		};
-
-		// The hull of what each ring has within reach of the other. It holds a part of each that is as wide as the overlap,
-		// so by convexity it is that wide all the way across.
-		std::optional<Hull>
-		pieceGrowing(const Planet& planet, const Pair& pair, std::size_t firstSide, std::size_t secondSide, double reach) {
-			const Polygon firstPart = partWithin(pair.first, pair.secondSeen, secondSide, reach);
-			if (narrowestWidth(firstPart) < kOverlap) {
-				return std::nullopt;
-			}
-			const Polygon secondPart = partWithin(pair.second, pair.firstSeen, firstSide, reach);
-			if (narrowestWidth(secondPart) < kOverlap) {
-				return std::nullopt;
-			}
-			std::vector<Place> places;
-			addPlaces(pair.firstFrame, firstPart, places);
-			addPlaces(pair.secondFrame, secondPart, places);
-			return hullOf(planet, places);
-		}
-
-		enum class Facing { NearlyParallel, AnyWay };
-
-		// Whether a side of the first and one of the second face each other, within 6 degrees: more than two structures are
-		// ever turned.
-		bool faceEachOther(const Pair& pair, std::size_t firstSide, std::size_t secondSide) {
-			constexpr double kCosineOfSixDegrees = 0.9945;
-			const glm::dvec2 first = outwardNormal(pair.first[firstSide], pair.first[(firstSide + 1) % pair.first.size()]);
-			const glm::dvec2 second =
-				outwardNormal(pair.secondSeen[secondSide], pair.secondSeen[(secondSide + 1) % pair.secondSeen.size()]);
-			return glm::dot(first, second) < -kCosineOfSixDegrees;
-		}
-
-		std::optional<Hull> smallestGrowingOneSide(const Planet& planet, const Pair& pair, double reach, Facing facing) {
-			std::optional<Hull> best;
-			for (std::size_t firstSide = 0; firstSide < pair.first.size(); ++firstSide) {
-				for (std::size_t secondSide = 0; secondSide < pair.second.size(); ++secondSide) {
-					if (facing == Facing::NearlyParallel && !faceEachOther(pair, firstSide, secondSide)) {
-						continue;
-					}
-					std::optional<Hull> piece = pieceGrowing(planet, pair, firstSide, secondSide, reach);
-					if (piece && (!best || std::tie(piece->area, piece->corners) < std::tie(best->area, best->corners))) {
-						best = std::move(piece);
-					}
-				}
-			}
-			return best;
-		}
-
-		std::optional<Hull> pieceBetween(const Planet& planet, const Pair& pair) {
-			if (narrowestWidth(partWithin(pair.first, pair.secondSeen, kNoSide, 0.0)) >= kOverlap) {
+		// The hull of what each part has within reach of the other, at the least reach that holds enough of both, so that
+		// little sticks out. By convexity it is as wide all the way across.
+		std::optional<std::vector<Place>>
+		pieceBetween(const Planet& planet, const Frame& firstFrame, const Part& first, const Frame& secondFrame, const Part& second) {
+			Polygon	   firstHeld;
+			Polygon	   secondHeld;
+			const auto holdsEnough = [&](double reach) {
+				firstHeld = partWithin(first.own, second.seen, reach);
+				secondHeld = partWithin(second.own, first.seen, reach);
+				return narrowestWidth(firstHeld) >= first.overlap && narrowestWidth(secondHeld) >= second.overlap;
+			};
+			if (holdsEnough(0.0)) {
 				return std::nullopt; // joined already
 			}
-			// Growing only the two sides that face each other keeps the piece within the walls' own faces: a wall's end grows
-			// along the wall and not out to its sides. Two that are nearly parallel have a wedge between them, and go all the way
-			// to fill it.
-			if (std::optional<Hull> piece = smallestGrowingOneSide(planet, pair, kReach, Facing::NearlyParallel)) {
-				return piece;
+			if (firstHeld.empty() && secondHeld.empty() &&
+				std::min(distanceBetween(first.own, second.seen), distanceBetween(second.own, first.seen)) >= kWidestGap) {
+				return std::nullopt;
 			}
-			// Others grow no farther than it takes, so little sticks out. Two corners that miss each other have no sides that
-			// face, and grow every side.
-			for (double reach = kOverlap; reach <= kReach; reach += 1.0) {
-				if (std::optional<Hull> piece = smallestGrowingOneSide(planet, pair, reach, Facing::AnyWay)) {
-					return piece;
+			for (double reach = kOverlap; !holdsEnough(reach); reach += 1.0) {
+				if (reach >= kFarthestReach) {
+					return std::nullopt;
 				}
 			}
-			for (double reach = kOverlap; reach <= kReach; reach += 1.0) {
-				if (std::optional<Hull> piece = pieceGrowing(planet, pair, kEverySide, kEverySide, reach)) {
-					return piece;
+			std::vector<Place> places;
+			for (const auto& [frame, held] : {std::pair{&firstFrame, &firstHeld}, std::pair{&secondFrame, &secondHeld}}) {
+				for (const glm::dvec2& corner : *held) {
+					places.push_back(frame->toPlace(Vec2i64{roundHalfUp(corner.x), roundHalfUp(corner.y)}));
 				}
 			}
-			return std::nullopt;
+			return hullOf(planet, places);
 		}
 
 	} // namespace
 
 	std::vector<JoinPiece> joinPieces(const Planet& planet, const StructureSolids& first, const StructureSolids& second) {
-		struct Solid {
-			Polygon own;
-			Polygon seen; // by the other structure
-			Box		box;  // in the first's millimetres
-		};
-		const auto solidsOf = [](const StructureSolids& structure, const Frame& other, bool boxAsSeen) {
-			std::vector<Solid> out;
-			for (const Ring& ring : structure.rings) {
-				Solid solid{.own = polygonOf(ring)};
-				solid.seen = seenFrom(other, structure.frame, solid.own);
-				solid.box = boxOf(boxAsSeen ? solid.seen : solid.own);
-				out.push_back(std::move(solid));
-			}
-			return out;
-		};
-		const std::vector<Solid> firstSolids = solidsOf(first, second.frame, false);
-		const std::vector<Solid> secondSolids = solidsOf(second, first.frame, true);
+		std::vector<TreeBox> boxes;
+		for (const Ring& ring : second.rings) {
+			boxes.push_back(boxOf(ring, second.frame, first.frame, 0.0));
+		}
+		const BoxTree tree(std::move(boxes));
 
-		std::vector<JoinPiece> out;
-		for (std::size_t firstRing = 0; firstRing < firstSolids.size(); ++firstRing) {
-			for (std::size_t secondRing = 0; secondRing < secondSolids.size(); ++secondRing) {
-				const Solid& one = firstSolids[firstRing];
-				const Solid& other = secondSolids[secondRing];
-				if (!mayMeet(one.box, other.box)) {
-					continue;
+		std::vector<JoinPiece>		   out;
+		std::vector<std::vector<Part>> secondParts(second.rings.size()); // worked out for the rings that come near one
+		std::vector<std::size_t>	   nearRings;
+		for (std::size_t firstRing = 0; firstRing < first.rings.size(); ++firstRing) {
+			nearRings.clear();
+			// Wider than the gap, so that the gap decides and not which frame the box is in.
+			tree.each(boxOf(first.rings[firstRing], first.frame, first.frame, 2.0 * kWidestGap), [&](std::size_t ring) {
+				nearRings.push_back(ring);
+			});
+			if (nearRings.empty()) {
+				continue;
+			}
+			std::ranges::sort(nearRings);
+			const std::vector<Part> firstParts = partsOf(first.rings[firstRing], first.frame, second.frame);
+			for (const std::size_t secondRing : nearRings) {
+				if (secondParts[secondRing].empty()) {
+					secondParts[secondRing] = partsOf(second.rings[secondRing], second.frame, first.frame);
 				}
-				std::optional<Hull> piece = pieceBetween(planet, {first.frame, second.frame, one.own, other.own, one.seen, other.seen});
-				if (piece) {
-					out.push_back({firstRing, secondRing, std::move(piece->corners)});
+				for (const Part& one : firstParts) {
+					for (const Part& other : secondParts[secondRing]) {
+						if (std::optional<std::vector<Place>> corners = pieceBetween(planet, first.frame, one, second.frame, other)) {
+							out.push_back({firstRing, secondRing, std::move(*corners)});
+						}
+					}
 				}
 			}
 		}

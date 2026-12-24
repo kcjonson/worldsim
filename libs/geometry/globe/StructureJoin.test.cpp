@@ -39,6 +39,10 @@ namespace geometry::globe {
 			Frame							  frame;
 			std::vector<WallSegment>		  walls;
 			std::vector<std::vector<WallGap>> gaps;
+			std::vector<std::vector<WallGap>> windows{}; // cut for sight and left solid for nav
+
+			// The same with its windows open, as sight takes it.
+			Structure withOpenWindows() const { return {frame, walls, windows.empty() ? gaps : windows}; }
 
 			// What nav reads.
 			std::vector<Ring> solids() const {
@@ -203,13 +207,14 @@ namespace geometry::globe {
 
 		// Two structures and where they meet. `apart` are spots the joint has to keep apart, in millimetres in the frame there.
 		struct Meeting {
-			Planet				 planet;
-			Structure			 first;
-			Structure			 second;
-			Frame				 joint;
-			double				 halfWindow = 420.0;
-			std::vector<Vec2i64> apart;
-			std::string			 name;
+			Planet					 planet;
+			Structure				 first;
+			Structure				 second;
+			Frame					 joint;
+			double					 halfWindow = 420.0;
+			std::vector<Vec2i64>	 apart;
+			std::string				 name;
+			std::optional<Structure> third{};
 		};
 
 		enum class Joining { Pieces, ShavedPieces, Nothing };
@@ -249,32 +254,56 @@ namespace geometry::globe {
 			return out;
 		}
 
-		Solids placesOf(const Meeting& meeting, Joining joining) {
-			Solids					out;
-			const std::vector<Ring> firstSolids = meeting.first.solids();
-			const std::vector<Ring> secondSolids = meeting.second.solids();
-			for (const auto& [structure, solids] : {std::pair{&meeting.first, &firstSolids}, std::pair{&meeting.second, &secondSolids}}) {
-				for (const Ring& ring : *solids) {
-					std::vector<Place>& places = out.rings.emplace_back();
-					for (const Vec2i64& corner : ring) {
-						places.push_back(structure->frame.toPlace(corner));
+		std::vector<Place> placesOf(const Frame& frame, const Ring& ring) {
+			std::vector<Place> places;
+			for (const Vec2i64& corner : ring) {
+				places.push_back(frame.toPlace(corner));
+			}
+			return places;
+		}
+
+		// The pieces between every two of the structures.
+		std::vector<std::vector<Place>> piecesOf(const Meeting& meeting, const std::vector<Structure>& structures, Joining joining) {
+			std::vector<std::vector<Place>> out;
+			if (joining == Joining::Nothing) {
+				return out;
+			}
+			for (std::size_t one = 0; one < structures.size(); ++one) {
+				for (std::size_t other = one + 1; other < structures.size(); ++other) {
+					const std::vector<Ring> firstSolids = structures[one].solids();
+					const std::vector<Ring> secondSolids = structures[other].solids();
+					for (JoinPiece& piece :
+						 joinPieces(meeting.planet, {structures[one].frame, firstSolids}, {structures[other].frame, secondSolids})) {
+						out.push_back(joining == Joining::ShavedPieces ? shaved(meeting.joint, piece.corners) : std::move(piece.corners));
 					}
 				}
-				for (const OutlineEdge& edge : structure->outline()) {
-					out.outline.push_back({structure->frame.toPlace(edge.from), structure->frame.toPlace(edge.to)});
+			}
+			return out;
+		}
+
+		Solids placesOf(const Meeting& meeting, Joining joining) {
+			std::vector<Structure> structures{meeting.first, meeting.second};
+			if (meeting.third) {
+				structures.push_back(*meeting.third);
+			}
+			Solids				   out;
+			std::vector<Structure> toSight;
+			for (const Structure& structure : structures) {
+				for (const Ring& ring : structure.solids()) {
+					out.rings.push_back(placesOf(structure.frame, ring));
+				}
+				toSight.push_back(structure.withOpenWindows());
+				for (const OutlineEdge& edge : toSight.back().outline()) {
+					out.outline.push_back({structure.frame.toPlace(edge.from), structure.frame.toPlace(edge.to)});
 				}
 			}
 			out.walls = out.rings.size();
-			if (joining != Joining::Nothing) {
-				for (JoinPiece& piece :
-					 joinPieces(meeting.planet, {meeting.first.frame, firstSolids}, {meeting.second.frame, secondSolids})) {
-					if (joining == Joining::ShavedPieces) {
-						piece.corners = shaved(meeting.joint, piece.corners);
-					}
-					for (std::size_t corner = 0; corner < piece.corners.size(); ++corner) {
-						out.outline.push_back({piece.corners[corner], piece.corners[(corner + 1) % piece.corners.size()]});
-					}
-					out.rings.push_back(std::move(piece.corners));
+			for (std::vector<Place>& piece : piecesOf(meeting, structures, joining)) {
+				out.rings.push_back(std::move(piece));
+			}
+			for (const std::vector<Place>& piece : piecesOf(meeting, toSight, joining)) {
+				for (std::size_t corner = 0; corner < piece.size(); ++corner) {
+					out.outline.push_back({piece[corner], piece[(corner + 1) % piece.size()]});
 				}
 			}
 			return out;
@@ -380,17 +409,7 @@ namespace geometry::globe {
 		constexpr std::array<std::int64_t, 5> kLengths{1'000, 3'000, 10'000, 30'000, 100'000};
 
 		// A wall's end `gap` millimetres short of the other structure's wall, or run into it when below zero.
-		// Where along the other wall an end comes to it: at one of the hard spots or anywhere, or always just past its corner.
-		enum class Along { Any, PastTheCorner };
-
-		Meeting meetingOf(
-			Shape			 shape,
-			double			 turnDegrees,
-			std::int64_t	 gap,
-			const Planet&	 planet,
-			std::mt19937_64& random,
-			Along			 where = Along::Any
-		) {
+		Meeting meetingOf(Shape shape, double turnDegrees, std::int64_t gap, const Planet& planet, std::mt19937_64& random) {
 			const auto oneOf = [&](const auto& from) {
 				return from[random() % from.size()];
 			};
@@ -459,8 +478,7 @@ namespace geometry::globe {
 						wholeBetween(random, 0, hostLength / 2),
 						hostLength / 2
 					};
-					const std::int64_t anywhere = oneOf(spots);
-					const std::int64_t along = where == Along::Any ? anywhere : spots.front();
+					const std::int64_t along = oneOf(spots);
 					const auto		   right = static_cast<double>(along);
 					meeting.first.walls = {{host(0, 0), host(hostLength, 0), hostHalf}};
 					const Vec2i64 end = guestAt(right, hostSide + gapOut);
@@ -477,8 +495,7 @@ namespace geometry::globe {
 					const std::array<std::int64_t, 7> spots{
 						0, hostHalf - guestHalf, most, most - 2, most + 7, -most + 2, wholeBetween(random, -most, most)
 					};
-					const std::int64_t anywhere = oneOf(spots);
-					const std::int64_t sideways = where == Along::Any ? anywhere : most + 7;
+					const std::int64_t sideways = oneOf(spots);
 					meeting.first.walls = {{host(0, 0), host(hostLength, 0), hostHalf}};
 					const Vec2i64 end = guestAt(-gapOut, static_cast<double>(sideways));
 					meeting.second.walls = {{end, end + turned({-guestLength, 0}), guestHalf}};
@@ -561,17 +578,17 @@ namespace geometry::globe {
 		}
 
 		// How far the farthest corner or side of a piece is from the walls, looked for along its sides.
-		double farthestFromWalls(const Site& site, std::size_t walls) {
+		double farthestFromWalls(const std::vector<Ring>& flat, std::size_t walls) {
 			double farthest = 0.0;
-			for (std::size_t piece = walls; piece < site.flat.size(); ++piece) {
-				const Ring& ring = site.flat[piece];
+			for (std::size_t piece = walls; piece < flat.size(); ++piece) {
+				const Ring& ring = flat[piece];
 				for (std::size_t corner = 0; corner < ring.size(); ++corner) {
 					for (int step = 0; step < 20; ++step) {
 						const Vec2i64 way = ring[(corner + 1) % ring.size()] - ring[corner];
 						const Vec2i64 point = ring[corner] + Vec2i64{way.x * step / 20, way.y * step / 20};
 						double		  nearest = std::numeric_limits<double>::infinity();
 						for (std::size_t wall = 0; wall < walls; ++wall) {
-							const Ring& band = site.flat[wall];
+							const Ring& band = flat[wall];
 							if (pointInPolygon(point, band) != PointInPolygon::Outside) {
 								nearest = 0.0;
 							}
@@ -595,6 +612,151 @@ namespace geometry::globe {
 
 		class StructureJoin : public ::testing::TestWithParam<Shape> {};
 
+		// Two structures 51 km from a pole, turned from each other.
+		std::pair<Frame, Frame> framesTurned(const Planet& planet, double turnDegrees) {
+			const double latitude = 90.0 - 51'000'000.0 / static_cast<double>(planet.radiusMillimeters()) / kDegree;
+			return {
+				Frame(planet, placeAtLatitudeLongitude(planet, latitude, 20.0)),
+				Frame(planet, placeAtLatitudeLongitude(planet, latitude, 20.0 + turnDegrees / std::sin(latitude * kDegree)))
+			};
+		}
+
+		// `point` of one frame, in the other's whole millimetres.
+		Vec2i64 movedTo(const Frame& to, const Frame& from, const Vec2i64& point) {
+			const glm::dvec2 meters = to.toMeters(from.toPlace(point));
+			return {roundHalfUp(meters.x * 1000.0), roundHalfUp(meters.y * 1000.0)};
+		}
+
+		// How far apart two rings are, and the nearest point of each to the other. They overlap where a corner of one is in the
+		// other or two sides cross.
+		struct Nearest {
+			double	   distance = std::numeric_limits<double>::infinity();
+			glm::dvec2 first{0.0};
+			glm::dvec2 second{0.0};
+		};
+
+		using Polygon = std::vector<glm::dvec2>;
+
+		double cross(const glm::dvec2& a, const glm::dvec2& b) {
+			return a.x * b.y - a.y * b.x;
+		}
+
+		bool isInside(const glm::dvec2& point, const Polygon& polygon) {
+			bool inside = false;
+			for (std::size_t side = 0; side < polygon.size(); ++side) {
+				const glm::dvec2& from = polygon[side];
+				const glm::dvec2& to = polygon[(side + 1) % polygon.size()];
+				if ((from.y > point.y) != (to.y > point.y) && point.x < from.x + (to.x - from.x) * (point.y - from.y) / (to.y - from.y)) {
+					inside = !inside;
+				}
+			}
+			return inside;
+		}
+
+		Nearest nearestOf(const Polygon& first, const Polygon& second) {
+			Nearest	   out;
+			const auto take = [&](const glm::dvec2& corner, const glm::dvec2& from, const glm::dvec2& to, bool cornerIsFirst) {
+				const glm::dvec2 along = to - from;
+				const glm::dvec2 point = from + along * std::clamp(glm::dot(corner - from, along) / glm::dot(along, along), 0.0, 1.0);
+				if (const double distance = glm::length(corner - point); distance < out.distance) {
+					out = {distance, cornerIsFirst ? corner : point, cornerIsFirst ? point : corner};
+				}
+			};
+			for (std::size_t one = 0; one < first.size(); ++one) {
+				for (std::size_t other = 0; other < second.size(); ++other) {
+					const glm::dvec2& from = first[one];
+					const glm::dvec2& to = first[(one + 1) % first.size()];
+					const glm::dvec2& start = second[other];
+					const glm::dvec2& end = second[(other + 1) % second.size()];
+					if (cross(to - from, start - from) * cross(to - from, end - from) < 0.0 &&
+						cross(end - start, from - start) * cross(end - start, to - start) < 0.0) {
+						return {0.0, from, from};
+					}
+					take(from, start, end, true);
+					take(start, from, to, false);
+				}
+			}
+			if (isInside(first.front(), second) || isInside(second.front(), first)) {
+				out.distance = 0.0;
+			}
+			return out;
+		}
+
+		Polygon polygonOf(const Frame& frame, const std::vector<Place>& places) {
+			Polygon out;
+			for (const Place& place : places) {
+				out.push_back(frame.toMeters(place) * 1000.0);
+			}
+			return out;
+		}
+
+		// How many of the gaps under kJoinGapMillimeters between a ring of one and a ring of the other are still open, taking
+		// each at its narrowest: shut is a piece right there that is in both structures by more than rounding can take away.
+		struct Gaps {
+			int found = 0;
+			int open = 0;
+		};
+
+		Gaps gapsLeft(const Meeting& meeting) {
+			const auto seen = [&](const Structure& structure) {
+				std::vector<Polygon> out;
+				for (const Ring& ring : structure.solids()) {
+					out.push_back(polygonOf(meeting.joint, placesOf(structure.frame, ring)));
+				}
+				return out;
+			};
+			const std::vector<Polygon> firstRings = seen(meeting.first);
+			const std::vector<Polygon> secondRings = seen(meeting.second);
+			std::vector<Polygon>	   pieces;
+			for (const std::vector<Place>& piece : piecesOf(meeting, {meeting.first, meeting.second}, Joining::ShavedPieces)) {
+				if (piece.size() >= 3) {
+					pieces.push_back(polygonOf(meeting.joint, piece));
+				}
+			}
+			Gaps out;
+			for (const Polygon& first : firstRings) {
+				for (const Polygon& second : secondRings) {
+					const Nearest gap = nearestOf(first, second);
+					if (gap.distance == 0.0 || gap.distance >= static_cast<double>(kJoinGapMillimeters)) {
+						continue;
+					}
+					++out.found;
+					const glm::dvec2 middle = (gap.first + gap.second) / 2.0;
+					const bool		 shut = std::ranges::any_of(pieces, [&](const Polygon& piece) {
+						  const auto isIn = [&](const Polygon& ring) {
+							  return nearestOf(piece, ring).distance == 0.0;
+						  };
+						  return (isInside(middle, piece) || nearestOf({middle, middle + glm::dvec2{0.01, 0.0}}, piece).distance < 4.0) &&
+								 std::ranges::any_of(firstRings, isIn) && std::ranges::any_of(secondRings, isIn);
+					  });
+					out.open += shut ? 0 : 1;
+				}
+			}
+			return out;
+		}
+
+		// A junction of one to four walls at any angles down to 20 degrees, at the frame's `at`.
+		std::vector<WallSegment> junctionAt(const Vec2i64& at, std::mt19937_64& random) {
+			std::vector<double>		 ways;
+			std::vector<WallSegment> walls;
+			const std::size_t		 count = 1 + random() % 4;
+			while (ways.size() < count) {
+				// Often as sharp as may be to the last one.
+				const double way =
+					!ways.empty() && random() % 3 == 0 ? ways.back() + 20.1 * kDegree : between(random, 0.0, 360.0) * kDegree;
+				if (std::ranges::all_of(ways, [&](double other) { return std::cos(way - other) < std::cos(20.0 * kDegree); })) {
+					const double length = between(random, 1'500.0, 4'000.0);
+					ways.push_back(way);
+					walls.push_back(
+						{at,
+						 at + Vec2i64{std::llround(length * std::cos(way)), std::llround(length * std::sin(way))},
+						 kHalfThicknesses[random() % kHalfThicknesses.size()]}
+					);
+				}
+			}
+			return walls;
+		}
+
 	} // namespace
 
 	// Across today's foundation seam two walls are up to 9 mm apart. The rest are walls that touch, that miss or overlap by
@@ -610,7 +772,7 @@ namespace geometry::globe {
 						const Solids  solids = placesOf(meeting, Joining::Pieces);
 						const Site	  site(meeting.planet, meeting.joint, meeting.halfWindow, solids);
 						EXPECT_EQ(leaks(meeting, site, random), "") << meeting.name;
-						EXPECT_LT(farthestFromWalls(site, solids.walls), 21.0) << meeting.name;
+						EXPECT_LT(farthestFromWalls(site.flat, solids.walls), 21.0) << meeting.name;
 
 						const Site worst(meeting.planet, meeting.joint, meeting.halfWindow, placesOf(meeting, Joining::ShavedPieces));
 						EXPECT_EQ(leaks(meeting, worst, random), "") << "with the worst rounding, " << meeting.name;
@@ -626,22 +788,6 @@ namespace geometry::globe {
 
 	INSTANTIATE_TEST_SUITE_P(Shapes, StructureJoin, ::testing::ValuesIn(kShapes), nameOf);
 
-	// Turned about its middle, the end of the widest wall has a corner 13 mm farther off, and 7 mm past the other wall's
-	// corner nothing faces it.
-	TEST(StructureJoinPieces, CloseCornersThatMissEachOtherAtFiveDegrees) {
-		std::mt19937_64 random(5);
-		for (const Shape shape : {Shape::EndToSide, Shape::EndToEnd, Shape::RoomCornerToRoomCorner}) {
-			for (const double turn : {-5.0, -4.0, -3.0, 3.0, 4.0, 5.0}) {
-				for (int count = 0; count < 20; ++count) {
-					const Planet  planet(count % 2 == 0 ? testing::kEarthRadiusMillimeters / 10 : testing::kEarthRadiusMillimeters);
-					const Meeting meeting = meetingOf(shape, turn, 9, planet, random, Along::PastTheCorner);
-					const Site	  site(planet, meeting.joint, meeting.halfWindow, placesOf(meeting, Joining::Pieces));
-					EXPECT_EQ(leaks(meeting, site, random), "") << meeting.name;
-				}
-			}
-		}
-	}
-
 	TEST(StructureJoinPieces, AreTheSameWhicheverStructureIsFirst) {
 		std::mt19937_64 random(7);
 		std::size_t		pieces = 0;
@@ -656,6 +802,183 @@ namespace geometry::globe {
 			pieces += oneWay.size();
 		}
 		EXPECT_GE(pieces, 200U);
+
+		// Two frames 1.1 km apart on Earth, where a wall's end is a rounding from the widest gap in one and past it in the
+		// other.
+		const Planet			planet(testing::kEarthRadiusMillimeters);
+		const Frame				one(planet, placeAtLatitudeLongitude(planet, 60.0, 10.0));
+		const Frame				other(planet, placeAtLatitudeLongitude(planet, 60.001, 10.02));
+		const std::vector<Ring> firstSolids{band({0, 0}, {5'000, 0}, 100)};
+		for (std::int64_t up = -40; up <= 40; ++up) {
+			const std::vector<Ring> secondSolids{band({-1'110'949, 111'116 + up}, {-1'110'949, 115'116 + up}, 100)};
+			EXPECT_EQ(
+				sortedPieces(planet, {one, firstSolids}, {other, secondSolids}),
+				sortedPieces(planet, {other, secondSolids}, {one, firstSolids})
+			) << up;
+		}
+	}
+
+	// Walls meeting in a junction leave notches between them, and sharp corners. The guest comes up to them from any side.
+	TEST(StructureJoinPieces, CloseEveryGapWhateverTheShape) {
+		std::mt19937_64 random(20);
+		int				found = 0;
+		for (int count = 0; count < 600; ++count) {
+			const Planet planet(count % 2 == 0 ? testing::kEarthRadiusMillimeters / 10 : testing::kEarthRadiusMillimeters);
+			const auto	 frames = framesTurned(planet, between(random, -5.0, 5.0));
+			const Frame& host = frames.first;
+			const Frame& guest = frames.second;
+			// Half way between the two origins.
+			const glm::dvec2 halfWay = host.toMeters(guest.origin()) * 500.0;
+			const Vec2i64	 start{roundHalfUp(halfWay.x), roundHalfUp(halfWay.y)};
+			Meeting			 meeting{
+				 planet, {host, junctionAt(start, random), {}}, {guest, {}, {}}, Frame(planet, host.toPlace(start)), 420.0, {}, {}
+			 };
+			const std::vector<WallSegment> walls = junctionAt(movedTo(guest, host, start), random);
+
+			const double		 way = between(random, 0.0, 2.0 * std::numbers::pi);
+			const double		 wanted = between(random, 0.0, 28.0);
+			std::vector<Polygon> hostRings;
+			for (const Ring& ring : meeting.first.solids()) {
+				hostRings.push_back(polygonOf(meeting.joint, placesOf(host, ring)));
+			}
+			double least = 0.0;
+			for (double out = 9'000.0; out > 0.0; out -= std::max(least - wanted, 0.5)) {
+				const Vec2i64 offset{std::llround(out * std::cos(way)), std::llround(out * std::sin(way))};
+				meeting.second.walls = walls;
+				for (WallSegment& wall : meeting.second.walls) {
+					wall.a = wall.a + offset;
+					wall.b = wall.b + offset;
+				}
+				least = std::numeric_limits<double>::infinity();
+				for (const Ring& ring : meeting.second.solids()) {
+					const Polygon guestRing = polygonOf(meeting.joint, placesOf(guest, ring));
+					for (const Polygon& hostRing : hostRings) {
+						least = std::min(least, nearestOf(hostRing, guestRing).distance);
+					}
+				}
+				if (least <= wanted + 0.5) {
+					break;
+				}
+			}
+			const Gaps gaps = gapsLeft(meeting);
+			EXPECT_EQ(gaps.open, 0) << count;
+			found += gaps.found;
+
+			const Solids	  solids = placesOf(meeting, Joining::Pieces);
+			std::vector<Ring> flat;
+			for (const std::vector<Place>& ring : solids.rings) {
+				Ring& corners = flat.emplace_back();
+				for (const glm::dvec2& corner : polygonOf(meeting.joint, ring)) {
+					corners.emplace_back(roundHalfUp(corner.x), roundHalfUp(corner.y));
+				}
+			}
+			EXPECT_LT(farthestFromWalls(flat, solids.walls), 36.0) << count;
+
+			const std::vector<Ring> firstSolids = meeting.first.solids();
+			const std::vector<Ring> secondSolids = meeting.second.solids();
+			EXPECT_EQ(
+				sortedPieces(planet, {host, firstSolids}, {guest, secondSolids}),
+				sortedPieces(planet, {guest, secondSolids}, {host, firstSolids})
+			) << count;
+		}
+		EXPECT_GT(found, 400);
+	}
+
+	// In one frame, so the numbers are the ones written. The first two have a wall's end in a notch, 4 and 12 mm from its
+	// sides. In the last a door leaves 8 mm of wall standing, too thin to hold the whole overlap.
+	TEST(StructureJoinPieces, CloseNotchesAndRunsOfWallThinnerThanTheOverlap) {
+		const Planet planet(testing::kEarthRadiusMillimeters);
+		const Frame	 frame(planet, placeAtLatitudeLongitude(planet, 60.0, 20.0));
+		const auto	 left = [&](std::vector<WallSegment> host, std::vector<std::vector<WallGap>> gaps, WallSegment guest) {
+			  return gapsLeft({planet, {frame, std::move(host), std::move(gaps)}, {frame, {guest}, {}}, frame, 420.0, {}, {}});
+		};
+		const Gaps fourWalls = left(
+			{{{0, 0}, {3'000, 0}, 100}, {{0, 0}, {-3'000, 0}, 100}, {{0, 0}, {2'121, 2'121}, 100}, {{0, 0}, {-2'121, -2'121}, 100}},
+			{},
+			{{-55, 133}, {-1'203, 2'905}, 75}
+		);
+		EXPECT_GT(fourWalls.found, 0);
+		EXPECT_EQ(fourWalls.open, 0);
+		const Gaps threeWalls = left(
+			{{{0, 0}, {2'447, 0}, 150}, {{0, 0}, {-2'253, 0}, 150}, {{0, 0}, {2'334, 1'594}, 75}}, {}, {{208, 290}, {-1'365, 1'731}, 150}
+		);
+		EXPECT_GT(threeWalls.found, 0);
+		EXPECT_EQ(threeWalls.open, 0);
+		const Gaps thinRun = left({{{0, 0}, {3'000, 0}, 100}}, {{{2'092, 2'992}}}, {{3'010, 0}, {5'000, 0}, 100});
+		EXPECT_EQ(thinRun.found, 1);
+		EXPECT_EQ(thinRun.open, 0);
+	}
+
+	// Three walls' ends round one spot, from three structures.
+	TEST(StructureJoinPieces, CloseWhereThreeStructuresMeet) {
+		std::mt19937_64 random(3);
+		for (const double turn : {0.01, 1.0, 2.5}) {
+			for (const std::int64_t gap : {0, 5, 12}) {
+				const Planet planet(testing::kEarthRadiusMillimeters / 10);
+				const auto	 frames = framesTurned(planet, turn);
+				const Frame	 other = framesTurned(planet, -turn).second;
+				const Frame& joint = frames.first;
+				Meeting		 meeting{planet, {joint, {}, {}}, {frames.second, {}, {}}, joint, 480.0, {}, {}, Structure{other, {}, {}}};
+				double		 way = 0.0;
+				for (Structure* structure : {&meeting.first, &meeting.second, &*meeting.third}) {
+					const auto along = [&](double angle, double distance) {
+						return Vec2i64{
+							std::llround(distance * std::cos(angle * kDegree)), std::llround(distance * std::sin(angle * kDegree))
+						};
+					};
+					// The corners of three ends 200 mm wide touch when each is 58 mm from the middle.
+					structure->walls = {
+						{movedTo(structure->frame, joint, along(way, 58.0 + static_cast<double>(gap))),
+						 movedTo(structure->frame, joint, along(way, 4'000.0)),
+						 100}
+					};
+					meeting.apart.push_back(along(way + 60.0, 300.0));
+					way += 120.0;
+				}
+				const Site site(planet, joint, meeting.halfWindow, placesOf(meeting, Joining::ShavedPieces));
+				EXPECT_EQ(leaks(meeting, site, random), "") << turn << " " << gap;
+				const Site bare(planet, joint, meeting.halfWindow, placesOf(meeting, Joining::Nothing));
+				EXPECT_TRUE(gap == 0 || !leaks(meeting, bare, random).empty()) << turn << " " << gap;
+			}
+		}
+	}
+
+	// Two walls back to back, 10 mm apart, with an opening of 1 m through both, and a third wall's end against the first
+	// right beside the opening. Through windows one sees and doesn't walk, and through doors one does both.
+	TEST(StructureJoinPieces, LeaveWindowsAndDoorsOpen) {
+		const Planet planet(testing::kEarthRadiusMillimeters / 10);
+		for (const double turn : {-0.2, 0.001, 0.2}) {
+			const auto	 frames = framesTurned(planet, turn);
+			const Frame& host = frames.first;
+			const Frame& guest = frames.second;
+			for (const bool window : {true, false}) {
+				const std::vector<std::vector<WallGap>> opening{{{1'500, 2'500}}, {}};
+				const std::vector<std::vector<WallGap>> solid{{}, {}};
+				const auto								at = [&](std::int64_t x, std::int64_t y) {
+					 return movedTo(guest, host, {x, y});
+				};
+				Meeting meeting{
+					planet,
+					{host, {{{-2'000, 0}, {2'000, 0}, 100}}, {window ? solid.front() : opening.front()}},
+					{guest, {{at(-2'000, 210), at(2'000, 210), 100}, {at(600, -110), at(600, -3'000), 100}}, window ? solid : opening},
+					host,
+					1'400.0,
+					{},
+					{}
+				};
+				if (window) {
+					meeting.first.windows = {opening.front()};
+					meeting.second.windows = opening;
+				}
+				const Site site(planet, host, meeting.halfWindow, placesOf(meeting, Joining::Pieces));
+				EXPECT_EQ(site.walks({0, -700}, {0, 900}, window ? 1 : 450), !window) << turn;
+				for (const std::int64_t x : {-455, 0, 455}) {
+					EXPECT_TRUE(site.sees({x, -700}, {x, 900})) << turn << " at " << x;
+				}
+				EXPECT_FALSE(site.sees({-700, -700}, {-700, 900})) << turn;
+				EXPECT_FALSE(site.walks({0, -700}, {900, -700}, 1)) << turn << ", past the end beside the opening";
+			}
+		}
 	}
 
 	TEST(StructureJoinPieces, LeaveRealGapsOpen) {

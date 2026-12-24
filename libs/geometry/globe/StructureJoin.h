@@ -11,10 +11,10 @@
 
 // Joins two structures that were begun apart, so each keeps its own frame and is turned a hair from the other
 // (docs/technical/world-coordinates.md section 5). Where a wall of one comes up to a wall of the other, a small solid
-// piece fills the wedge between them and overlaps both.
+// piece bridges the gap between them and overlaps both. What is left of the gap is a slit that leads nowhere.
 //
 // Neither structure's numbers change. A piece is worked out from the two whenever it is wanted and never stored. Nav and
-// sight both take the pieces as more solid, beside the walls.
+// sight each ask for their own and take them as more solid, beside the walls.
 
 namespace geometry::globe {
 
@@ -33,8 +33,9 @@ namespace geometry::globe {
 	// and then to a place, and cutting, moves an edge up to 3.2 mm, so the two edges of a piece can't meet.
 	inline constexpr std::int64_t kJoinOverlapMillimeters = 12;
 
-	// The solid parts of a structure's walls as nav and sight read them, in its own whole millimetres: the bands less their
-	// openings, and the junctions. A ring that isn't convex counts as its convex hull.
+	// The solid parts of a structure's walls as nav or sight reads them, in its own whole millimetres: the bands less their
+	// openings, and the junctions, each simple and counter-clockwise. A window is solid to nav and an opening to sight, so
+	// nav's pieces can run across one.
 	struct StructureSolids {
 		const Frame&		  frame;
 		std::span<const Ring> rings;
@@ -49,10 +50,12 @@ namespace geometry::globe {
 		std::vector<Place> corners;
 	};
 
-	// One piece for each pair of rings that come within kJoinGapMillimeters of each other, or overlap by too little to
-	// outlast rounding. A pair farther apart is a real gap and stays open. Which structure is first changes no piece.
+	// A piece for each two rings that come within kJoinGapMillimeters of each other, or overlap by too little to outlast
+	// rounding. A ring with a notch counts as the convex parts that cover it, and can have a piece for each. Rings farther
+	// apart, by a millimetre or two for rounding, are a real gap and stay open. Which structure is first changes no piece.
 	//
 	// The caller has to:
+	// - ask once with nav's solids and once with sight's, and give each only its own pieces;
 	// - mark the pieces opaque for sight, because GeometryIndex sees through a body under 600 mm across;
 	// - snap or refuse a gap of kJoinGapMillimeters or more that is too narrow to walk through, because it stays open here.
 	std::vector<JoinPiece> joinPieces(const Planet& planet, const StructureSolids& first, const StructureSolids& second);
