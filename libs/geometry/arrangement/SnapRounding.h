@@ -35,10 +35,10 @@ namespace geometry {
 	std::vector<Vec2i64> hotPoints(std::span<const SnapSegment> segments);
 
 	struct SnappedChains {
-		std::vector<Vec2i64>	 points;
-		std::vector<std::size_t> starts; // one more than there are segments
+		std::vector<std::uint32_t> points; // into the hot points
+		std::vector<std::size_t>   starts; // one more than there are segments
 
-		std::span<const Vec2i64> chain(std::size_t segment) const {
+		std::span<const std::uint32_t> chain(std::size_t segment) const {
 			return std::span(points).subspan(starts[segment], starts[segment + 1] - starts[segment]);
 		}
 	};
