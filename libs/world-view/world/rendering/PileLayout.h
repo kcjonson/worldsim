@@ -4,9 +4,11 @@
 #include "assets/placement/InstanceTransform.h"
 #include "assets/placement/EntitySprite.h"
 #include "assets/placement/WorldDepthSort.h" // computeAnchorY
+#include "world/rendering/LooseItem.h"
 #include <cedar/graphics/Rect.h>
 
 #include <glm/common.hpp>
+#include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
 
@@ -21,8 +23,9 @@
 // single log. Shared by the dynamic render path, the selection hit-test, the selection
 // outline, and the drop footprint so all four agree on the sprites and can't drift.
 //
-// Each sprite is an instance (rotation 0) with its pivot at entity position + offset, as a
-// lone dynamic entity's pivot is at its position, so a pile of one draws where the entity would.
+// Each sprite is an instance with its pivot at entity position + offset, as a lone dynamic
+// entity's pivot is at its position, so a pile of one draws where the entity would. A garment
+// lies flat at a turn of its own (LooseItem.h); everything else is square on.
 
 namespace worldview {
 
@@ -34,16 +37,19 @@ namespace worldview {
 	};
 
 	/// The item properties a pile's layout reads: its worldHeight (sizes the heap offsets) and
-	/// stackSize (0 = unbounded). Defaults stand in for an unknown def.
+	/// stackSize (0 = unbounded), and whether it lies flat, under all that stands on it. Defaults stand in for an
+	/// unknown def.
 	struct PileItem {
 		float		  worldHeight = 0.6F;
 		std::uint32_t stackSize = 0;
+		bool		  flat = false;
 	};
 
 	[[nodiscard]] inline PileItem pileItem(const assets::AssetDefinition* def) {
 		PileItem item;
 		if (def != nullptr) {
 			item.worldHeight = def->worldHeight;
+			item.flat = def->garment != nullptr;
 			if (def->itemProperties.has_value()) {
 				item.stackSize = def->itemProperties->stackSize;
 			}
@@ -69,12 +75,25 @@ namespace worldview {
 		return scaled > kMaxPileSprites ? kMaxPileSprites : static_cast<std::size_t>(scaled);
 	}
 
-	/// `templateId` is the item's template (AssetRegistry::templateId), `itemBounds` its local
+	/// The rectangle an instance's bounds are in once it is turned and scaled, about its pivot.
+	[[nodiscard]] inline cedar::Rect turnedBounds(const cedar::Rect& bounds, float turnRadians, float scale) {
+		const assets::InstanceTransform turned({0.0F, 0.0F}, turnRadians, scale);
+		glm::vec2						least = turned.toWorld({bounds.x, bounds.y});
+		glm::vec2						most = least;
+		for (const glm::vec2 corner : {glm::vec2{bounds.x + bounds.width, bounds.y}, glm::vec2{bounds.x, bounds.y + bounds.height},
+									   glm::vec2{bounds.x + bounds.width, bounds.y + bounds.height}}) {
+			least = glm::min(least, turned.toWorld(corner));
+			most = glm::max(most, turned.toWorld(corner));
+		}
+		return {least.x, least.y, most.x - least.x, most.y - least.y};
+	}
+
+	/// `look` is the item's template and turn (looseItem), `itemBounds` its template's local
 	/// bounds in meters (templateBounds).
 	[[nodiscard]] inline PileLayout pileLayout(
 		glm::vec2				posValue,
 		const std::string&		defName,
-		std::uint32_t			templateId,
+		const LooseItem&		look,
 		float					scale,
 		glm::vec4				colorTint,
 		const cedar::Rect& itemBounds,
@@ -88,7 +107,9 @@ namespace worldview {
 		constexpr float								  kRowStep = 0.3F;
 		constexpr std::array<float, kMaxPileSprites> kStagger{0.0F, 0.12F, -0.10F, 0.08F, -0.12F};
 
-		const float		meshMaxY = itemBounds.y + itemBounds.height;
+		// What lies flat is behind all that stands on it, so its key is its far edge; what has height is keyed at its near one.
+		const cedar::Rect drawn = turnedBounds(itemBounds, look.turnRadians, 1.0F);
+		const float		  contactY = item.flat ? drawn.y : drawn.y + drawn.height;
 
 		PileLayout out;
 		out.count = pileSpriteCount(quantity, item.stackSize);
@@ -101,12 +122,12 @@ namespace worldview {
 			};
 			assets::EntitySprite& sprite = out.sprites[i];
 			sprite.defName = defName;
-			sprite.templateId = templateId;
+			sprite.templateId = look.templateId;
 			sprite.position = center;
-			sprite.rotation = 0.0F;
+			sprite.rotation = look.turnRadians;
 			sprite.scale = scale;
 			sprite.colorTint = colorTint;
-			sprite.anchorY = assets::computeAnchorY(sprite.position.y, meshMaxY, scale);
+			sprite.anchorY = assets::computeAnchorY(sprite.position.y, contactY, scale);
 		}
 		return out;
 	}
@@ -117,16 +138,19 @@ namespace worldview {
 	}
 
 	/// The rectangle that holds every sprite of a pile of `quantity`, from the pile's position: the ground it covers, which
-	/// a drop keeps clear.
+	/// a drop keeps clear. It holds what lies flat at any turn.
 	[[nodiscard]] inline cedar::Rect pileBounds(const cedar::Rect& itemBounds, float scale, const PileItem& item, std::uint32_t quantity) {
-		const PileLayout pile = pileLayout({0.0F, 0.0F}, std::string{}, 0, scale, {1.0F, 1.0F, 1.0F, 1.0F}, itemBounds, item, quantity);
+		const PileLayout pile = pileLayout({0.0F, 0.0F}, std::string{}, {}, scale, {1.0F, 1.0F, 1.0F, 1.0F}, itemBounds, item, quantity);
+		cedar::Rect		 covered = turnedBounds(itemBounds, 0.0F, scale);
+		if (item.flat) {
+			const float across = glm::length(glm::vec2{covered.width, covered.height});
+			covered = {covered.x + (covered.width - across) / 2.0F, covered.y + (covered.height - across) / 2.0F, across, across};
+		}
 		glm::vec2		 least{0.0F};
 		glm::vec2		 most{0.0F};
 		for (std::size_t i = 0; i < pile.count; ++i) {
-			const assets::EntitySprite&		sprite = pile.sprites[i];
-			const assets::InstanceTransform drawn(sprite.position, sprite.rotation, sprite.scale);
-			const glm::vec2					low	 = drawn.toWorld({itemBounds.x, itemBounds.y});
-			const glm::vec2					high = drawn.toWorld({itemBounds.x + itemBounds.width, itemBounds.y + itemBounds.height});
+			const glm::vec2 low = pile.sprites[i].position + glm::vec2{covered.x, covered.y};
+			const glm::vec2 high = low + glm::vec2{covered.width, covered.height};
 			least = i == 0 ? low : glm::min(least, low);
 			most = i == 0 ? high : glm::max(most, high);
 		}

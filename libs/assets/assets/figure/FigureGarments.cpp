@@ -2,7 +2,6 @@
 
 #include "assets/ConvexFill.h"
 #include "assets/ViewProjection.h"
-#include "assets/figure/GarmentSlots.h"
 
 #include <glm/geometric.hpp>
 #include <glm/trigonometric.hpp>
@@ -291,6 +290,23 @@ namespace assets {
 		spec.keys = hang.keys;
 		spec.exponent = exponent;
 		return spec;
+	}
+
+	HangSurface surfaceOf(const FigureHang& hang, const LoftSpec& loft, const LoftSpec* torso, const FigureDef& figure, const FigureBody& body) {
+		std::optional<ClothRing> waist;
+		if (torso != nullptr) {
+			const float		  hips = hipsOnTorso(figure.skeleton, body);
+			const LoftSection section = sectionAt(body.sections[SkeletonDef::kSpineBone], hips);
+			waist = ClothRing(
+				torso->start + torso->along * (hips * torso->length) + torso->front * section.forward, torso->across, torso->front,
+				glm::vec2{section.width, section.depth} + hang.cloth->looseStart, torso->exponent
+			);
+		}
+		return HangSurface(loft, hang.marks, waist);
+	}
+
+	float bodyFootOn(const FigureHang& hang, const FigureDef& figure, const FigureBody& body) {
+		return kLegsKnee * figure.skeleton.spineBelow / body.boneLengths[SkeletonDef::limbBone(hang.limb, 0)];
 	}
 
 	std::optional<std::string_view> clashingPlace(const GarmentDef& first, const GarmentDef& second) {

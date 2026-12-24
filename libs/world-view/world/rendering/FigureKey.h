@@ -78,8 +78,8 @@ namespace worldview {
 		[[nodiscard]] size_t operator()(const FigureKey& key) const;
 	};
 
-	/// How a person of `def` looks: no body is the base body, and no worn a figure def's first outfit or a garment def's
-	/// garment over the figure's `under` outfit. The def of a figure, or of a garment whose figure is loaded.
+	/// How a person of `def` looks: no body is the base body, and no worn the def's first outfit. `def` is a
+	/// figure's.
 	[[nodiscard]] assets::FigureLook personLook(const assets::AssetDefinition& def, const ecs::Body* body, const ecs::WornLooks* worn);
 
 	/// A key and what its mesh is made from that the asset registry works out, read on the main thread: the strips of

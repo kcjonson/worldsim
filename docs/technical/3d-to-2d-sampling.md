@@ -13,7 +13,7 @@ The 3D to 2D sampling system converts data from the spherical world model into 2
 
 ### Three Coordinate Spaces
 
-The first two below are the code today, `world::ChunkCoordinate` and `world::WorldPoint` on a flat map. [World Coordinates](./world-coordinates.md) replaces both: a chunk becomes a band and a number in it, and a place becomes three whole numbers from the planet's centre. The `WorldPosition` in this document's later pseudocode is the float position they replaced.
+The first two below are the code today, `world::ChunkCoordinate` and `world::WorldPoint` on a flat map. [World Coordinates](./world-coordinates.md) replaces both: a chunk becomes a band and a number in it, and a place becomes a point on a whole-number grid on a cube round the planet. The `WorldPosition` in this document's later pseudocode is the float position they replaced.
 
 **1. Chunk Coordinates** (2D integer grid):
 ```cpp

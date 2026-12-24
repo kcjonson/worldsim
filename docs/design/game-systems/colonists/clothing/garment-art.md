@@ -116,7 +116,7 @@ The garments the game ships are redrawn on slots, all but the Backpack, and the 
 
 The [asset manager](../../../features/asset-manager/README.md) is for browsing what's on disk, and maybe editing it one day. A garment there is its files: the XML definition, the drawing for each slot, and any Lua script, shown as themselves, with any problems found in them.
 
-Its picture, on the page and in the list, is the garment alone from the front, never on a body. That's the same drawing that lies on the ground. Today both show it on a bare person, which this replaces.
+Its picture, on the page and in the list, is the garment alone from the front, never on a body. That's the same drawing that lies on the ground.
 
 Dressing a figure in it is a later extension and no part of the base view. The Human's own page keeps its figure and outfit picker.
 
