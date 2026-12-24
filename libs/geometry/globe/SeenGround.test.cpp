@@ -676,6 +676,34 @@ TEST(SeenGround, AHoleUnderAnOutlineIsFound) {
 	EXPECT_TRUE(isSeenWith({{-25, -25}, {25, -25}, {25, 25}, {-25, 25}}));
 }
 
+// No edge of what is seen comes near an outline well inside a hole, or well inside seen ground.
+TEST(SeenGround, AnOutlineWellInsideAHoleIsNotSeen) {
+	for (const Site& site : sites()) {
+		const Frame				  ground = groundAt(site);
+		const std::array<Ring, 4> round{{
+			{{-20'000, -20'000}, {20'000, -20'000}, {20'000, -5'000}, {-20'000, -5'000}},
+			{{-20'000, 5'000}, {20'000, 5'000}, {20'000, 20'000}, {-20'000, 20'000}},
+			{{-20'000, -6'000}, {-5'000, -6'000}, {-5'000, 6'000}, {-20'000, 6'000}},
+			{{5'000, -6'000}, {20'000, -6'000}, {20'000, 6'000}, {5'000, 6'000}},
+		}};
+		SeenGround				  seen(site.planet);
+		seen.add(ground, round);
+		const auto squareAt = [&](std::int64_t east) {
+			const std::array<Vec2i64, 4> corners{{{east - 1'000, -1'000}, {east + 1'000, -1'000}, {east + 1'000, 1'000}, {east - 1'000, 1'000}}};
+			std::vector<Place>			 outline;
+			for (const Vec2i64& corner : corners) {
+				outline.push_back(ground.toPlace(corner));
+			}
+			return outline;
+		};
+		const SeenShape filling(site.planet, ground, {{-7'000, -7'000}, {7'000, -7'000}, {7'000, 7'000}, {-7'000, 7'000}});
+		EXPECT_FALSE(seen.isSeen(squareAt(0), {}));
+		EXPECT_TRUE(seen.isSeen(squareAt(0), std::array{&filling}));
+		EXPECT_TRUE(seen.isSeen(squareAt(12'000), {}));
+		EXPECT_FALSE(seen.isSeen(squareAt(40'000), {})) << "outside it all";
+	}
+}
+
 // Looks that are buried in others are never read again, however many there are.
 TEST(SeenGround, AskingReadsNoOutlineThatIsBuried) {
 	std::mt19937_64	   random(23);
