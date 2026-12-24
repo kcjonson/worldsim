@@ -24,6 +24,7 @@ add_library(worldgen
     worldgen/sampling/SpawnSite.cpp
     worldgen/sampling/LandingSite.cpp
     worldgen/globe/PlanetBiomes.cpp
+    worldgen/globe/PlanetLanding.cpp
     worldgen/globe/PlanetPonds.cpp
     worldgen/globe/PlanetRivers.cpp
     worldgen/globe/PlanetWater.cpp
