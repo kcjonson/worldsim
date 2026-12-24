@@ -507,15 +507,15 @@ A file belongs to one lane, and no two lanes write the same file. The tests besi
 
 Nobody writes the rest of `libs/sim/nav`, `libs/sim/vision`, or the rest of `libs/world` and `libs/worldgen/worldgen/sampling` before step 15. Other work stays out of those, and out of the mesh, route, and sight folders of `libs/geometry`, from step 6 on, because any copies in `globe` would miss it. A fix that can't wait goes into both.
 
-**Agreed before the lanes start,** in step 3. Any call here that a lane needs from another's file is added to main then, answering for today's map, so nobody waits for it.
+**Agreed before the lanes start,** in step 3. They answer for today's map until step 15. In `libs/world/world/` unless said:
 
-- **Places.** The one form, the one function that makes it, and what a mover carries.
+- **Places** (`libs/geometry/globe/`). The one form, `Place`; the one function that makes it, `placeToward`; and what a mover carries, `MoverPosition`.
 - **Axes.** In every frame x runs east and y runs south, as the screen does.
-- **What the ground answers.** At a place: the surface, the biome, whether it is water, and how far the water is. Only three files outside `libs/world` read a chunk's tiles today: `GameScene.cpp`, `AsyncChunkProcessor.h`, and `ChunkRenderer.cpp`.
-- **What the map answers.** The chunk a place is in, the chunks near a place, a chunk's neighbours as a list, a chunk's own frame, a chunk cut into pieces of about a given size (section 8.1), the cube of space a place is in, and the distance and direction from one place to another. Nobody outside `libs/world` reads a chunk's column or row.
-- **What the view answers.** The four corners of the ground it shows, as places. The minimap, the drawing tools, and the dev views read an upright box today.
-- **What buildings answer.** `ConstructionWorld` keeps handing out corners as places, whatever it stores. Its readers outside `libs/sim/construction` don't change.
-- **One door each for nav and sight.** `NavCoords.h` and `SightPoints.h` stay the only way a place reaches them.
+- **What the ground answers,** at a place. The surface is `drawnSurfaceAt` (`chunk/TerrainSpeeds.h`). The biome, whether it is water, and how far the water is are `Chunk::biomeAt`, `isInsideWater`, and `distanceToWaterMm` (`chunk/Chunk.h`).
+- **What the map answers** (`coordinates/`). A place's chunk is `WorldPoint::chunk`, the chunks near it `WorldGrid::chunksNear`, and its cube of space `WorldGrid::cell`. A chunk's own frame is `Frame(chunk)`. From one place to another, the distance is `distanceMeters` and the direction is that of `offset`. Step 13 adds a chunk's neighbours as a list and its pieces of about a given size (section 8.1), because only its own files ask. After steps 11 and 13 (the View lane's files have readers of their own), nobody outside `libs/world` reads a chunk's column or row.
+- **What the view answers.** `WorldCamera::visibleGround` (`camera/WorldCamera.h`) gives the four corners as places, and `boxFrom` the upright box round them.
+- **What buildings answer.** `ConstructionWorld` (`libs/sim/construction/`) keeps handing out corners as places (`Foundation::ring`, `Vertex::point`) and each structure's frame (`StructureGroup::frame`), whatever it stores.
+- **One door each for nav and sight.** `sheetMillimeters` (`libs/sim/nav/NavCoords.h`) and `millimetersOf` (`libs/sim/vision/SightPoints.h`) stay the only way a place reaches them.
 
 ### 13.3 How much changes
 

@@ -312,6 +312,12 @@ namespace world {
 		m_terrainPolygons = std::make_shared<const ChunkTerrainPolygons>(std::move(built));
 	}
 
+	Biome Chunk::biomeAt(WorldPoint point) const {
+		assert(point.chunk() == m_coord && "a chunk answers for its own ground");
+		const glm::dvec2 inChunk = point.metersInChunk();
+		return getTile(static_cast<uint16_t>(inChunk.x), static_cast<uint16_t>(inChunk.y)).primaryBiome;
+	}
+
 	bool Chunk::isInsideWater(WorldPoint point) const {
 		return world::isInsideWater(TerrainPolygonQuery(*m_terrainPolygons), m_coord, point);
 	}
