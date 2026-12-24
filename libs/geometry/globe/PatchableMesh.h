@@ -37,6 +37,10 @@
 // finds every spot near the changed one where edges cross or end, so each edge takes what it runs through there from this
 // cut, and what it runs through further off stays.
 //
+// A mesh that only grows (PatchableMeshArgs::onlyGrows) goes by the edge its ground has and not by the outlines that made
+// it. Once there is ground on both sides of all of a line, no later patch reads the line again: the walls of a street gather
+// an edge from every look that ends on them, and cutting them all at every look costs more with each.
+//
 // Corridor widths, component labels, and door tags mean what they do on the flat mesh.
 
 namespace geometry::globe {
@@ -71,8 +75,8 @@ namespace geometry::globe {
 		// The face tags component labels read as open ground.
 		std::vector<std::int64_t> componentOpenTags;
 		// Ground is all that ever comes, and none goes: applyPatch throws std::invalid_argument for anything else. A new line
-		// isn't cut where it is deep in ground already. The mesh is the same but for cracks a millimetre or so wide, which more
-		// cutting can open where outlines only just overlap.
+		// isn't cut where it is deep in ground already, nor any line that is an edge nowhere. So the mesh depends on the order
+		// the outlines came in, by a millimetre or two: along its edge, and in whether a crack that wide is there.
 		bool onlyGrows = false;
 	};
 
@@ -179,7 +183,7 @@ namespace geometry::globe {
 			Place						from; // the lesser of its two
 			Place						to;
 			std::vector<LinkSource>		sources; // by line id
-			bool						groundLeft = false;
+			bool						groundLeft = false; // in a mesh that only grows, both are true when neither is
 			bool						groundRight = false;
 			bool						fixed = false;	   // an edge of the mesh
 			bool						walled = false;	   // while a patch runs: whether it is in the filling

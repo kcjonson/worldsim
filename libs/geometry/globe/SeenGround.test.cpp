@@ -11,6 +11,8 @@
 #include "../visibility/Visibility.h"
 #include "SightReplay.test.h"
 
+#include <glm/geometric.hpp>
+#include <glm/vec2.hpp>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -314,13 +316,14 @@ TEST(SeenGround, IsTheSameInAnyOrder) {
 	}
 }
 
-// It leaves lines uncut where they are deep in ground already seen. A mesh that cuts them all has the same edges, over rough
-// shapes that pile up, some a few millimetres aside of a side already there. All it may have besides is a crack where outlines
-// only just overlap, which one more line through there can round open.
-TEST(SeenGround, HasTheEdgesOfAMeshThatCutsEveryLine) {
+// It leaves lines uncut where they are deep in ground already seen, and those that are an edge nowhere any more. A mesh that
+// cuts them all has the same ground to within 2 mm, over rough shapes that pile up, some a few millimetres aside of a side
+// already there. A crack thinner than that, where outlines only just overlap, can be in one and not in the other.
+TEST(SeenGround, HasTheGroundOfAMeshThatCutsEveryLine) {
 	std::mt19937_64 random(9);
 	int				compared = 0;
 	int				cracks = 0;
+	int				apart = 0;
 	for (const Site& site : sites()) {
 		for (const std::int64_t size : {60, 3'000, 30'000}) {
 			const Frame		  ground = groundAt(site);
@@ -355,39 +358,110 @@ TEST(SeenGround, HasTheEdgesOfAMeshThatCutsEveryLine) {
 				}
 				whole.applyPatch(edits);
 				seen.add(ground, std::span(&piece, 1));
+				using Edges = std::vector<std::pair<glm::dvec2, glm::dvec2>>;
 				const auto edgesOf = [&](const PatchableMesh& mesh) {
-					std::set<std::pair<Place, Place>> edges;
+					Edges edges;
 					for (const Segment& edge : mesh.meshEdgesNear(discRound(site.planet, ground.origin(), 5 * size).box)) {
-						edges.emplace(edge.start, edge.end);
+						edges.emplace_back(ground.toMeters(edge.start) * 1000.0, ground.toMeters(edge.end) * 1000.0);
 					}
 					return edges;
 				};
-				const auto		  edges = edgesOf(seen.mesh());
-				const auto		  allEdges = edgesOf(whole);
-				std::vector<Ring> besides;
-				ASSERT_TRUE(std::ranges::includes(allEdges, edges)) << "size " << size << ", piece " << count;
-				for (const auto& [from, to] : allEdges) {
-					if (!edges.contains({from, to})) {
-						besides.push_back({ground.toMillimeters(from), ground.toMillimeters(to)});
+				const auto isBeside = [](const glm::dvec2& spot, const Edges& edges, const std::pair<glm::dvec2, glm::dvec2>* but) {
+					return std::ranges::any_of(edges, [&](const auto& edge) {
+						const glm::dvec2 way = edge.second - edge.first;
+						const double	 share = std::clamp(glm::dot(spot - edge.first, way) / glm::dot(way, way), 0.0, 1.0);
+						return &edge != but && glm::distance(spot, edge.first + way * share) < 2.0;
+					});
+				};
+				const Edges edges = edgesOf(seen.mesh());
+				const Edges allEdges = edgesOf(whole);
+				const auto	cracksIn = [&](const Edges& ours, const Edges& others) {
+					 int beside = 0;
+					 for (const auto& edge : ours) {
+						 for (const double share : {0.1, 0.5, 0.9}) {
+							 const glm::dvec2 spot = edge.first + (edge.second - edge.first) * share;
+							 if (!isBeside(spot, others, nullptr)) {
+								 EXPECT_TRUE(isBeside(spot, ours, &edge)) << "size " << size << ", piece " << count;
+								 ++beside;
+							 }
+						 }
+					 }
+					 return beside;
+				};
+				cracks += cracksIn(edges, allEdges) + cracksIn(allEdges, edges) > 0 ? 1 : 0;
+				for (int sample = 0; sample < 100; ++sample) {
+					const Vec2i64 at{wholeBetween(random, -2 * size, 2 * size), wholeBetween(random, -2 * size, 2 * size)};
+					const Place	  place = ground.toPlace(at);
+					if (seen.holds(place) != (whole.locate(place) >= 0)) {
+						const glm::dvec2 spot = ground.toMeters(place) * 1000.0;
+						EXPECT_TRUE(isBeside(spot, edges, nullptr) || isBeside(spot, allEdges, nullptr))
+							<< "size " << size << ", piece " << count;
+						++apart;
 					}
 				}
-				for (const Ring& edge : besides) {
-					const Vec2i64 middle{(edge[0].x + edge[1].x) / 2, (edge[0].y + edge[1].y) / 2};
-					EXPECT_TRUE(
-						std::ranges::any_of(
-							besides,
-							[&](const Ring& other) { return &other != &edge && distanceToSegment(middle, other[0], other[1]) < 2.0; }
-						)
-					) << "size "
-					  << size << ", piece " << count;
-				}
-				cracks += besides.empty() ? 0 : 1;
 				++compared;
 			}
 			EXPECT_EQ(seen.mesh().validate(), "");
 		}
 	}
 	EXPECT_LT(cracks * 10, compared);
+	std::printf("[seen ground] %d comparisons, %d with a crack in one and not the other, %d spots apart\n", compared, cracks, apart);
+}
+
+// Shapes laid along both sides of the same slanted lines, a millimetre apart or over each other: gaps and slivers a new line
+// can close, with the edge on both sides of them.
+TEST(SeenGround, HairThinGapsAndSliversCanClose) {
+	std::mt19937_64 random(21);
+	int				held = 0;
+	int				bare = 0;
+	for (const Site& site : sites()) {
+		const Frame ground = groundAt(site);
+		for (int round = 0; round < 6; ++round) {
+			const std::int64_t size = round % 2 == 0 ? 400 : 8'000;
+			const auto		   spot = [&](std::int64_t reach) {
+				return Vec2i64{wholeBetween(random, -reach, reach), wholeBetween(random, -reach, reach)};
+			};
+			const std::array<Vec2i64, 6> ends{spot(size), spot(size), spot(size), spot(size), spot(size), spot(size)};
+			SeenGround					 seen(site.planet);
+			std::vector<Ring>			 all;
+			while (all.size() < 60) {
+				const std::size_t line = random() % 3;
+				Ring			  piece{ends[2 * line] + spot(1), ends[2 * line + 1] + spot(1), spot(size)};
+				const int		  turn = cross(piece[1] - piece[0], piece[2] - piece[0]).sign();
+				if (turn == 0) {
+					continue;
+				}
+				if (turn < 0) {
+					std::swap(piece[0], piece[1]);
+				}
+				seen.add(ground, std::span(&piece, 1));
+				all.push_back(piece);
+			}
+			ASSERT_EQ(seen.mesh().validate(), "") << "round " << round;
+			for (int sample = 0; sample < 200; ++sample) {
+				const Vec2i64 at = sample % 2 == 0 ? spot(size) : all[random() % all.size()][random() % 3] + spot(12);
+				double		  deepest = 0.0;
+				double		  nearest = 1e300;
+				for (const Ring& piece : all) {
+					const double away = distanceToOutline(at, piece);
+					if (pointInPolygon(at, piece) == PointInPolygon::Inside) {
+						deepest = std::max(deepest, away);
+					} else {
+						nearest = std::min(nearest, away);
+					}
+				}
+				if (deepest > 2.0) {
+					EXPECT_TRUE(seen.holds(ground.toPlace(at))) << "round " << round;
+					++held;
+				} else if (deepest == 0.0 && nearest > 2.0) {
+					EXPECT_FALSE(seen.holds(ground.toPlace(at))) << "round " << round;
+					++bare;
+				}
+			}
+		}
+	}
+	EXPECT_GT(held, 1'000);
+	EXPECT_GT(bare, 1'000);
 }
 
 TEST(PatchableMeshArgs, OnlyGroundComesToAMeshThatOnlyGrows) {
