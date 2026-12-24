@@ -120,6 +120,8 @@ add_library(sim
     construction/WallStand.cpp
     nav/NavInputBuilder.cpp
     nav/RouteQueue.cpp
+    nav/globe/NavFeed.cpp
+    nav/globe/NavOutlines.cpp
     outfits/ChooseClothes.cpp
     outfits/ClothingConditions.cpp
     outfits/ColonyOutfits.cpp
