@@ -772,7 +772,7 @@ TEST(Visibility, StarCheckIsSoundOnBuildings) {
 TEST(VisibilityOnPlaces, SeesWhatFlatGroundDoes) {
 	std::mt19937 rng(0x1664u);
 	const int	 before = replayTally().looks;
-	for (int scene = 0; scene < 240; ++scene) {
+	for (int scene = 0; scene < 600; ++scene) {
 		const PinnedScene pinned = pinnedScene(rng);
 		lookOnPlacesToo(pinned.observer, pinned.radius, pinned.occluders);
 	}
