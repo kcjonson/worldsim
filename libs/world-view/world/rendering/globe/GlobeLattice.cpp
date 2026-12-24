@@ -147,41 +147,62 @@ namespace worldview::globe {
 		faces = lattice.facesNear(args.frame, args.reachMeters);
 	}
 
-	glm::vec3 LatticeNoise::at(const glm::dvec2& flat) const {
+	LatticeNoise::Shares LatticeNoise::sharesAt(const glm::dvec2& flat) {
 		const GlobeLattice::Face* face = &faces.front();
 		glm::dvec2				  cells;
 		for (const GlobeLattice::Face& candidate : faces) {
 			const glm::dvec2 there = candidate.fraction + candidate.perMeter * flat / (1.0 + glm::dot(candidate.grow, flat));
-			if (&candidate == &faces.front() || faceHas(candidate, steps, there)) {
+			const bool		 isFirst = &candidate == &faces.front();
+			const bool		 isInside = faces.size() == 1 || faceHas(candidate, steps, there);
+			if (isFirst || isInside) {
 				face = &candidate;
 				cells = there;
-				if (faceHas(candidate, steps, there)) {
-					break;
-				}
+			}
+			if (isInside) {
+				break;
 			}
 		}
-		const glm::dvec2 whole = glm::floor(cells);
-		const glm::vec2	 part(cells - whole);
-		const bool		 far = part.x + part.y >= 1.0F;
-		const auto		 corner = [&](int u, int v) {
-			  const glm::u32vec2 at(face->origin + glm::i32vec2(whole) + glm::i32vec2(u, v));
-			  return latticeHash(face->first * static_cast<std::uint32_t>(steps) + at.x * face->stepU + at.y * face->stepV, seed);
+		const auto floorOf = [](double number) {
+			const auto whole = static_cast<std::int32_t>(number);
+			return whole - (static_cast<double>(whole) > number ? 1 : 0);
 		};
-		const std::array<std::uint32_t, 3> hashes = {far ? corner(1, 1) : corner(0, 0), corner(1, 0), corner(0, 1)};
-		const glm::vec3					   weights =
-			   far ? glm::vec3{part.x + part.y - 1.0F, 1.0F - part.y, 1.0F - part.x} : glm::vec3{1.0F - part.x - part.y, part.x, part.y};
-		glm::vec3 sum(0.0F);
-		float	  total = 0.0F;
+		const glm::i32vec2 cell{floorOf(cells.x), floorOf(cells.y)};
+		const glm::vec2	   part(cells - glm::dvec2(cell));
+		const bool		   far = part.x + part.y >= 1.0F;
+		if (cell != lastCell || far != lastFar || face != lastFace) {
+			lastCell = cell;
+			lastFar = far;
+			lastFace = face;
+			const auto corner = [&](int u, int v) {
+				const glm::u32vec2 at(face->origin + cell + glm::i32vec2(u, v));
+				return latticeHash(face->first * static_cast<std::uint32_t>(steps) + at.x * face->stepU + at.y * face->stepV, seed);
+			};
+			hashes = {far ? corner(1, 1) : corner(0, 0), corner(1, 0), corner(0, 1)};
+		}
+		const glm::vec3 weights =
+			far ? glm::vec3{part.x + part.y - 1.0F, 1.0F - part.y, 1.0F - part.x} : glm::vec3{1.0F - part.x - part.y, part.x, part.y};
+		const glm::vec3 smooth = weights * weights * (3.0F - 2.0F * weights);
+		return {.of = smooth, .total = smooth.x + smooth.y + smooth.z};
+	}
+
+	glm::vec3 LatticeNoise::at(const glm::dvec2& flat) {
+		const Shares shares = sharesAt(flat);
+		glm::vec3	 sum(0.0F);
 		for (int i = 0; i < 3; ++i) {
-			const float			smooth = weights[i] * weights[i] * (3.0F - 2.0F * weights[i]);
 			const std::uint32_t hash = hashes[static_cast<std::size_t>(i)];
-			sum += smooth *
+			sum += shares.of[i] *
 				   glm::vec3{
 					   static_cast<float>(hash & 0x3FFU), static_cast<float>(hash >> 10U & 0x3FFU), static_cast<float>(hash >> 20U & 0x3FFU)
 				   };
-			total += smooth;
 		}
-		return sum / (total * 1023.0F);
+		return sum / (shares.total * 1023.0F);
+	}
+
+	float LatticeNoise::firstAt(const glm::dvec2& flat) {
+		const Shares shares = sharesAt(flat);
+		return (shares.of.x * static_cast<float>(hashes[0] & 0x3FFU) + shares.of.y * static_cast<float>(hashes[1] & 0x3FFU) +
+				shares.of.z * static_cast<float>(hashes[2] & 0x3FFU)) /
+			   (shares.total * 1023.0F);
 	}
 
 } // namespace worldview::globe

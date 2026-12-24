@@ -59,7 +59,8 @@ namespace worldview::globe {
 
 	std::uint32_t latticeHash(const glm::u32vec2& corner, std::uint32_t seed);
 
-	// Smooth noise from the lattice, a function of the place alone, read in a chunk's flat frame.
+	// Smooth noise from the lattice, a function of the place alone, read in a chunk's flat frame. Cheapest from one place to
+	// another near it, as it keeps the last triangle's corners. Not for two threads at once.
 	class LatticeNoise {
 	  public:
 		struct Args {
@@ -72,12 +73,25 @@ namespace worldview::globe {
 		explicit LatticeNoise(const Args& args);
 
 		// Three numbers from 0 to 1 that have nothing to do with each other.
-		glm::vec3 at(const glm::dvec2& flat) const;
+		glm::vec3 at(const glm::dvec2& flat);
+		float	  firstAt(const glm::dvec2& flat);
 
 	  private:
+		// A triangle of the lattice, and the share each of its corners has of a place. They don't add up to 1.
+		struct Shares {
+			glm::vec3 of{0.0F};
+			float	  total = 1.0F;
+		};
+		Shares sharesAt(const glm::dvec2& flat);
+
 		std::int32_t					steps;
 		std::vector<GlobeLattice::Face> faces;
 		std::uint32_t					seed;
+
+		const GlobeLattice::Face*	 lastFace = nullptr;
+		glm::i32vec2				 lastCell{0};
+		bool						 lastFar = false;
+		std::array<std::uint32_t, 3> hashes{}; // of the last triangle's corners
 	};
 
 } // namespace worldview::globe

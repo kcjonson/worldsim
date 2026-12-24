@@ -260,7 +260,7 @@ namespace worldview::globe {
 				  slopes(noise(20.0, 0x5107E001U)),
 				  openings(noise(48.0, 0x5107E002U)) {}
 
-			Look at(const world::globe::ChunkGround& ground, const glm::dvec2& from, const glm::dvec2& to) const {
+			Look at(const world::globe::ChunkGround& ground, const glm::dvec2& from, const glm::dvec2& to) {
 				const glm::dvec2 middle = 0.5 * (from + to);
 				const glm::dvec2 along = to - from;
 				const double	 length = std::max(std::sqrt(glm::dot(along, along)), 1e-9);
@@ -270,9 +270,9 @@ namespace worldview::globe {
 				const auto		 biomes = args.planet.at(direction);
 				const bool		 sea = biomes.of(worldgen::Biome::Ocean) > 0.25F;
 				const float		 land = 1.0F - biomes.of(worldgen::Biome::Ocean) - biomes.of(worldgen::Biome::Lake);
-				const float		 open = openings.at(middle).x;
+				const float		 open = openings.firstAt(middle);
 				Look			 look;
-				look.slope = std::clamp((sea ? 0.40F : 0.45F) + 0.35F * (slopes.at(middle).x - 0.5F) * 2.0F, 0.06F, 0.94F);
+				look.slope = std::clamp((sea ? 0.40F : 0.45F) + 0.35F * (slopes.firstAt(middle) - 0.5F) * 2.0F, 0.06F, 0.94F);
 				look.open = sea ? open : 0.0F;
 				// The mud along a shore lies on the ground that is beyond it, and sand shows at the water's edge as it does today.
 				constexpr double	   kPastMudMeters = 4.0;
@@ -330,7 +330,7 @@ namespace worldview::globe {
 		};
 
 		std::vector<Shore> gatherShores(const ShorePictureArgs& args) {
-			const Looks		   looks(args);
+			Looks			   looks(args);
 			std::vector<Shore> out;
 			const glm::dvec2   low = args.mask.origin - kTileReach;
 			const glm::dvec2   high = args.mask.origin + glm::dvec2(args.mask.count) * args.mask.metersPerSquare + kTileReach;
