@@ -8365,9 +8365,9 @@ namespace ecs::test {
 	TEST_F(WorkTableDecisionTest, ADeliveryUnderWayIsFinished) {
 		const EntityID container = ruledStorageContainer({30.0F, 0.0F}, storageBoxRules());
 		const EntityID colonist = createColonist({0.0F, 0.0F});
-		for (const float north : {0.0F, 2.0F}) {
-			makePile({5.0F, north}, stoneId, 3);
-			remember(colonist, {5.0F, north}, "Stone", assets::CapabilityType::Carryable);
+		for (const float south : {0.0F, 2.0F}) {
+			makePile({5.0F, south}, stoneId, 3);
+			remember(colonist, {5.0F, south}, "Stone", assets::CapabilityType::Carryable);
 		}
 		remember(colonist, {4.0F, 0.0F}, "StickBush", assets::CapabilityType::Harvestable);
 		ASSERT_TRUE(runStill([&] { return running(colonist, "haul_from_pile"); }));
@@ -9260,8 +9260,8 @@ namespace ecs::test {
 		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stick", 0, 1}}, 4);
 		const EntityID chopper = createChopper({0.0F, 0.0F}, {});
 		ecs::addItem(*world->getComponent<Inventory>(chopper), "Stick", 1);
-		for (const float north : {0.0F, 9.0F, 18.0F}) {
-			remember(chopper, {-10.0F, north}, "StickTree", assets::CapabilityType::Harvestable);
+		for (const float south : {0.0F, 9.0F, 18.0F}) {
+			remember(chopper, {-10.0F, south}, "StickTree", assets::CapabilityType::Harvestable);
 		}
 		set(chopper, "crafting", kWorkForbidden);
 		watcher = createColonist({2.0F, 0.0F});
@@ -9648,8 +9648,8 @@ namespace ecs::test {
 			trees.push_back({20.0F + (3.0F * static_cast<float>(tree % 10)), 3.0F * static_cast<float>(tree / 10)});
 		}
 		std::vector<EntityID> fellers;
-		for (const float north : {0.0F, 2.0F}) {
-			fellers.push_back(createFeller({0.0F, north}, {}));
+		for (const float south : {0.0F, 2.0F}) {
+			fellers.push_back(createFeller({0.0F, south}, {}));
 			set(fellers.back(), "stock_tools", kWorkForbidden);
 			for (const glm::vec2 tree : trees) {
 				remember(fellers.back(), tree, "AxeOak", assets::CapabilityType::Harvestable);

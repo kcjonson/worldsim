@@ -29,9 +29,9 @@ namespace world_sim::walk {
 		TodaysGround(const worldview::GroundTileBank& tiles, const world::grove::CanopyCover& canopy, const Args& args);
 		~TodaysGround();
 
-		// Metres right and down the screen from where it starts, where the game draws south at the top.
-		void lookAt(const glm::dvec2& onScreenMeters);
-		void moveBy(const glm::dvec2& onScreenMeters) { lookAt(looksAt + onScreenMeters); }
+		// Metres east and south from where it starts.
+		void lookAt(const glm::dvec2& eastSouthMeters);
+		void moveBy(const glm::dvec2& eastSouthMeters) { lookAt(looksAt + eastSouthMeters); }
 
 		// The country round where it starts. All of it has to be made, which `prepare` sees to for a view that has it.
 		GroundSurvey survey(const glm::dvec2& size) const;

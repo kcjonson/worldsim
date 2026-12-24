@@ -6986,13 +6986,13 @@ namespace ecs::test {
 		for (const bool kitGiven : {false, true}) {
 			SCOPED_TRACE(kitGiven ? "his kit is given away" : "what he hauls is given away");
 			setDown.clear();
-			const float		  north = kitGiven ? 40.0F : 0.0F;
-			const EntityID	  hauler = createTester({0.0F, north});
+			const float		  south = kitGiven ? 40.0F : 0.0F;
+			const EntityID	  hauler = createTester({0.0F, south});
 			Goods			  hatchet = makeGoods(*world, "Hatchet", 1);
 			const EntityID	  kit = hatchet.uniqueItems().front();
 			ASSERT_TRUE(inventory(hauler).pickUp(std::move(hatchet)).empty());
-			const EntityID	  hauled = hatchetKnownTo(hauler, {3.0F, north}, kInvalidEntity);
-			const StorageRoot high = ruledRoot(hauler, {0.0F, north + 8.0F}, "Hatchet", 0, StoragePriority::High);
+			const EntityID	  hauled = hatchetKnownTo(hauler, {3.0F, south}, kInvalidEntity);
+			const StorageRoot high = ruledRoot(hauler, {0.0F, south + 8.0F}, "Hatchet", 0, StoragePriority::High);
 			ASSERT_TRUE(runUntil([&] { return holdsItem(inventory(hauler), hauled) && !action(hauler).isActive(); }));
 			ASSERT_EQ(ai->claimIndex().inFlight(high.goal, id("Hatchet"), {}), 1U);
 			setOwner(*world, kitGiven ? kit : hauled, ana);
