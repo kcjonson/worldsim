@@ -125,6 +125,10 @@ namespace world_sim::walk {
 		walker.nearestPoleMeters = walker.furthestPoleMeters = metersFromPole(planet, walker.at.place);
 		walker.lapMeters.reset();
 		walker.stopped.clear();
+		if (!isDry(ground.planet(), goal, 0.0)) {
+			walker.goals.clear();
+			walker.stopped = "that is in the water";
+		}
 	}
 
 	void Walkers::sendRoundPole(std::size_t who) {
