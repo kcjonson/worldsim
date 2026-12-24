@@ -154,20 +154,12 @@ namespace geometry::globe {
 
 	void PatchableMesh::settle(PatchReport& report) {
 		for (const auto& [triangle, why] : report.changes) {
-			if (!triangleLive(triangle)) {
+			if (!triangleLive(triangle) || (why & nav::kTriangleCreated) == 0) {
 				continue;
 			}
-			if ((why & nav::kTriangleCreated) != 0) {
-				freshWidthTriangles.push_back(triangle);
-				if (!doorsAt.empty()) {
-					applyDoorTags(triangle);
-				}
-				continue;
-			}
-			for (int edge = 0; edge < 3; ++edge) {
-				if (tris[index(triangle)].neighbor[index(edge)] < 0) {
-					widthBorders.push_back(3 * triangle + edge);
-				}
+			freshWidthTriangles.push_back(triangle);
+			if (!doorsAt.empty()) {
+				applyDoorTags(triangle);
 			}
 		}
 		patchEpoch = nav::nextMeshGeneration();
@@ -187,27 +179,21 @@ namespace geometry::globe {
 
 		std::vector<std::int32_t> reached;
 		NearLines				  rim;
-		const auto				  start = [&](std::int32_t triangle, int edge) {
-			   rim.add({spotOf(planet, corner(triangle, edge)), spotOf(planet, corner(triangle, next3(edge)))});
-			   if (marks[index(triangle)] == 0) {
-				   marks[index(triangle)] = kReached;
-				   reached.push_back(triangle);
-			   }
-		};
 		for (const std::int32_t triangle : freshWidthTriangles) {
 			marks[index(triangle)] = kFresh;
 		}
 		for (const std::int32_t triangle : freshWidthTriangles) {
 			for (const std::int32_t neighbor : tris[index(triangle)].neighbor) {
-				if (neighbor >= 0 && marks[index(neighbor)] != kFresh) {
-					const std::array<std::int32_t, 3>& back = tris[index(neighbor)].neighbor;
-					start(neighbor, static_cast<int>(std::ranges::find(back, triangle) - back.begin()));
+				if (neighbor < 0 || marks[index(neighbor)] == kFresh) {
+					continue;
 				}
-			}
-		}
-		for (const std::int32_t border : widthBorders) {
-			if (triangleLive(border / 3) && marks[index(border / 3)] != kFresh) {
-				start(border / 3, border % 3);
+				const std::array<std::int32_t, 3>& back = tris[index(neighbor)].neighbor;
+				const auto						   edge = static_cast<int>(std::ranges::find(back, triangle) - back.begin());
+				rim.add({spotOf(planet, corner(neighbor, edge)), spotOf(planet, corner(neighbor, next3(edge)))});
+				if (marks[index(neighbor)] == 0) {
+					marks[index(neighbor)] = kReached;
+					reached.push_back(neighbor);
+				}
 			}
 		}
 
@@ -294,7 +280,6 @@ namespace geometry::globe {
 		std::ranges::sort(report.changes, {}, &nav::ChangedTriangle::id);
 		report.changes.erase(std::ranges::unique(report.changes, {}, &nav::ChangedTriangle::id).begin(), report.changes.end());
 		freshWidthTriangles.clear();
-		widthBorders.clear();
 		return report;
 	}
 

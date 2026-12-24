@@ -880,11 +880,9 @@ namespace geometry::globe {
 					mesh.setEdge(idOf[at], edge, neighbor, wall != nullptr ? wall->link : kNone);
 				}
 			}
-			for (std::size_t rim = 0; rim < rims.size(); ++rim) {
-				if (joined[rim] == 0) {
-					mesh.tris[index(rims[rim].outside)].neighbor[index(rims[rim].outsideEdge)] = kNone;
-					note(rims[rim].outside, nav::kTriangleBorder);
-				}
+			// Ground that goes from one side of a link changes the link, and that takes the triangle on the other side too.
+			if (std::ranges::find(joined, 0) != joined.end()) {
+				throw std::logic_error("PatchableMesh: a kept triangle with no ground left beside it");
 			}
 			std::vector<std::int32_t> flipped;
 			mesh.legalize(rimEdges, flipped);

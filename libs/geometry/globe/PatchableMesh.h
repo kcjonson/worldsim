@@ -133,7 +133,7 @@ namespace geometry::globe {
 		// whose widths changed. A corner more than a quarter of the way round the planet from another of its triangle is
 		// not supported.
 		PatchReport refreshWidths();
-		bool		widthsCurrent() const { return freshWidthTriangles.empty() && widthBorders.empty(); }
+		bool		widthsCurrent() const { return freshWidthTriangles.empty(); }
 
 		// What path queries read (PathQuery.h).
 		NavView view() const;
@@ -306,7 +306,6 @@ namespace geometry::globe {
 
 		nav::WidthSearch		  widthSearch;
 		std::vector<std::int32_t> freshWidthTriangles; // made since refreshWidths
-		std::vector<std::int32_t> widthBorders;		   // and the edges, as triangle * 3 + edge, where older ones lost their neighbour
 	};
 
 	// The mesh as path queries and width searches read it, good until the next patch; resolved() is good now.
