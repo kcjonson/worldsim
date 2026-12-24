@@ -1010,10 +1010,10 @@ TEST_F(ChunkManagerTest, EveryChunkOnAWideScreenIsInView) {
 	constexpr int	kHeight = 2160;
 	constexpr float kPixelsPerMeter = 8.0F;
 	camera.setZoom(kZoomLevels.front());
-	const VisibleArea screen = camera.visibleArea(kWidth, kHeight, kPixelsPerMeter);
-	manager->update(camera.center(), screen.sizeMeters);
+	const GroundBox screen = camera.visibleGround(kWidth, kHeight, kPixelsPerMeter).boxFrom(camera.center());
+	manager->update(camera.center(), screen.size);
 	const std::vector<ChunkCoordinate>& inView = manager->viewChunks();
-	const std::vector<ChunkCoordinate>	shown = WorldGrid::active().chunksCovering(screen.low, screen.sizeMeters);
+	const std::vector<ChunkCoordinate>	shown = WorldGrid::active().chunksCovering(camera.center() + screen.low, screen.size);
 	ASSERT_GT(shown.size(), 9U) << "the screen shows more than the 3x3 square";
 	for (const ChunkCoordinate& chunk : shown) {
 		EXPECT_NE(std::find(inView.begin(), inView.end(), chunk), inView.end()) << "chunk " << chunk.column() << ", " << chunk.row() << " is on the screen";

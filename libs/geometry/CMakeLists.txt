@@ -25,7 +25,9 @@ add_library(geometry
     globe/PathQuery.cpp
     globe/Place.cpp
     globe/PlacePredicates.cpp
+    globe/ShoreThinning.cpp
     globe/SnappedOutline.cpp
+    globe/WaterOutline.cpp
     silhouette/Silhouette.cpp
     triangulation/ConstrainedDelaunay.cpp
     visibility/ForestDepth.cpp

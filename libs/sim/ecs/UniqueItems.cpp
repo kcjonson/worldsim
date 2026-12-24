@@ -18,37 +18,6 @@
 namespace ecs {
 
 	namespace {
-		void forEachStackIn(EntityID holder, const Inventory& inventory, const std::function<void(const PlacedStack&)>& visit) {
-			const auto show = [&](ItemPlace place, const ItemStack& stack) {
-				visit({.holder = holder, .place = place, .defName = stack.defName, .quantity = stack.quantity, .uniqueItem = stack.uniqueItem});
-			};
-			if (!inventory.carryingPackagedEntity.has_value()) {
-				const std::optional<ItemStack>& left = inventory.leftHand;
-				const std::optional<ItemStack>& right = inventory.rightHand;
-				if (inventory.handsHoldOneItem()) {
-					show(ItemPlace::BothHands, *left);
-				} else {
-					if (left.has_value()) {
-						show(ItemPlace::LeftHand, *left);
-					}
-					if (right.has_value()) {
-						show(ItemPlace::RightHand, *right);
-					}
-				}
-			}
-			for (const std::optional<ItemStack>& slot : inventory.belt) {
-				if (slot.has_value()) {
-					show(ItemPlace::Belt, *slot);
-				}
-			}
-			for (const ItemStack& garment : inventory.worn) {
-				show(ItemPlace::Worn, garment);
-			}
-			for (const ItemStack& stack : inventory.items) {
-				show(ItemPlace::Pack, stack);
-			}
-		}
-
 		std::vector<EntityID> ownedBy(const World& world, EntityID colonist) {
 			std::vector<EntityID> owned;
 			world.visitEach<Owner>([&](EntityID thing, const Owner& owner) {
@@ -86,14 +55,25 @@ namespace ecs {
 		}
 	}
 
+	void readThingsOn(const World& world, EntityID colonist, std::vector<EntityID>& things) {
+		things.clear();
+		const auto* inventory = world.getComponent<Inventory>(colonist);
+		if (inventory == nullptr) {
+			return;
+		}
+		forEachStackIn(colonist, *inventory, [&things](const PlacedStack& stack) {
+			if (stack.uniqueItem != kInvalidEntity) {
+				things.push_back(stack.uniqueItem);
+			}
+		});
+		if (inventory->carryingPackagedEntity.has_value()) {
+			things.push_back(static_cast<EntityID>(*inventory->carryingPackagedEntity));
+		}
+	}
+
 	void shareLeftBehind(World& world, EntityID colonist) {
 		std::vector<EntityID> onThem;
-		if (const auto* inventory = world.getComponent<Inventory>(colonist)) {
-			forEachStackIn(colonist, *inventory, [&onThem](const PlacedStack& stack) { onThem.push_back(stack.uniqueItem); });
-			if (inventory->carryingPackagedEntity.has_value()) {
-				onThem.push_back(static_cast<EntityID>(*inventory->carryingPackagedEntity));
-			}
-		}
+		readThingsOn(world, colonist, onThem);
 		for (const EntityID thing : ownedBy(world, colonist)) {
 			if (std::ranges::find(onThem, thing) == onThem.end()) {
 				world.removeComponent<Owner>(thing);
@@ -144,6 +124,37 @@ namespace ecs {
 				return "pile";
 		}
 		return "";
+	}
+
+	void forEachStackIn(EntityID holder, const Inventory& inventory, const std::function<void(const PlacedStack&)>& visit) {
+		const auto show = [&](ItemPlace place, const ItemStack& stack) {
+			visit({.holder = holder, .place = place, .defName = stack.defName, .quantity = stack.quantity, .uniqueItem = stack.uniqueItem});
+		};
+		if (!inventory.carryingPackagedEntity.has_value()) {
+			const std::optional<ItemStack>& left = inventory.leftHand;
+			const std::optional<ItemStack>& right = inventory.rightHand;
+			if (inventory.handsHoldOneItem()) {
+				show(ItemPlace::BothHands, *left);
+			} else {
+				if (left.has_value()) {
+					show(ItemPlace::LeftHand, *left);
+				}
+				if (right.has_value()) {
+					show(ItemPlace::RightHand, *right);
+				}
+			}
+		}
+		for (const std::optional<ItemStack>& slot : inventory.belt) {
+			if (slot.has_value()) {
+				show(ItemPlace::Belt, *slot);
+			}
+		}
+		for (const ItemStack& garment : inventory.worn) {
+			show(ItemPlace::Worn, garment);
+		}
+		for (const ItemStack& stack : inventory.items) {
+			show(ItemPlace::Pack, stack);
+		}
 	}
 
 	void forEachPlacedStack(const World& world, const std::function<void(const PlacedStack&)>& visit) {

@@ -8,6 +8,7 @@
 #include <cedar/vector/Types.h>
 
 #include <assets/TurnQuanta.h>
+#include <assets/ViewConfig.h>
 #include <ecs/CreaturePose.h>
 #include <world/coordinates/WorldPoint.h>
 
@@ -29,14 +30,15 @@ namespace worldview {
 	}
 
 	/// Template bounds kept by template id, for what reads a sprite's box every frame (a marker over a creature, a mover's
-	/// record). Ids start over when the registry clears, so the whole cache goes when its generation moves.
-	/// AssetRegistry::followViewConfig rebuilds a parts item's mesh under the same id without moving the generation; this
-	/// cache is for sprites that are no parts items, so it never holds one of those.
+	/// record). The whole cache goes when the registry's generation moves, since ids start over when it clears, and when
+	/// the view config's revision does, since AssetRegistry::followViewConfig rebuilds a garment's mesh under the same id.
 	class TemplateBoundsCache {
 	  public:
 		[[nodiscard]] cedar::Rect bounds(const assets::AssetRegistry& registry, uint32_t templateId) {
-			if (generation != registry.generation()) {
+			const uint64_t revision = assets::GameViewConfig::Get().revision();
+			if (generation != registry.generation() || viewRevision != revision) {
 				generation = registry.generation();
+				viewRevision = revision;
 				kept.clear();
 			}
 			const auto found = kept.find(templateId);
@@ -48,6 +50,7 @@ namespace worldview {
 
 	  private:
 		uint64_t								  generation = 0;
+		uint64_t								  viewRevision = 0;
 		std::unordered_map<uint32_t, cedar::Rect> kept;
 	};
 

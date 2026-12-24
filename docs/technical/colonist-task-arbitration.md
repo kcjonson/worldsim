@@ -256,7 +256,7 @@ Comparison: `(t1, s1) > (t2, s2)` iff `t1 < t2`, or `t1 == t2 && s1 > s2`.
 | Harvest (opportunistic) | 36 | `opportunistic_work` | |
 | Placing a packaged thing (the `place_packaged` work entry) | 38 | `committed_work` while carried, else `opportunistic_work` | |
 | An idle row's chain (gathering food) | 12 (flat) | `idle` | ranks by its place in the creature's idle rows ahead of the score |
-| An idle row's chain (wandering, `common/wandering`) | 10 (flat) | `idle` | the human includes it after `human/eating`, whose idle row gathers food, so it ranks below gathering food; its score is 0 |
+| An idle row's chain (strolling, `human/idling`) | 10 (flat) | `idle` | the human includes it after `human/eating`, whose idle row gathers food, so it ranks below gathering food; its score is 0 |
 
 ### Within-tier score composition
 

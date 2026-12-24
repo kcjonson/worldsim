@@ -294,18 +294,17 @@ namespace {
 		}
 	}
 
-	TEST_F(FigureStageTest, AGarmentIsShownOverTheUnderclothesOnTheFigureItFits) {
+	TEST_F(FigureStageTest, EveryGarmentStaysInTheBoxOnTheLargestBody) {
 		using enum assets::Viewpoint;
-		EXPECT_EQ(worldview::shownFigure("Human"), human);
-		EXPECT_EQ(worldview::shownFigure("LongCoat"), human);
-		EXPECT_EQ(worldview::shownFigure("gone"), nullptr);
+		EXPECT_EQ(worldview::figureDefinition("Human"), human);
+		EXPECT_EQ(worldview::figureDefinition("LongCoat"), nullptr);
+		EXPECT_EQ(worldview::figureDefinition("gone"), nullptr);
 
 		worldview::FigurePicks picks = worldview::openingPicks(*human->figure);
 		picks.body = worldview::largestBody(*human->figure);
 		EXPECT_EQ(worldview::shownLook("Human", picks).garments.size(), human->figure->outfits.front().wears.size());
 
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-		const auto					 under = registry.getDefinition("Underclothes")->garment;
 		worldview::FigureStager		 stager;
 		for (const auto viewpoint : {Front, Game}) {
 			picks.viewpoint = viewpoint;
@@ -314,10 +313,10 @@ namespace {
 				if (registry.getDefinition(name)->garment == nullptr) {
 					continue; // Human, and the cloths
 				}
-				const assets::FigureLook look = worldview::shownLook(name, picks);
-				ASSERT_EQ(look.garments.size(), name == "Underclothes" ? 1U : 2U) << name;
-				EXPECT_EQ(look.garments.front(), under) << name;
-				EXPECT_EQ(look.garments.back(), registry.getDefinition(name)->garment) << name;
+				ecs::WornLooks worn;
+				worn.garments.push_back({.defName = name, .material = {}});
+				const assets::FigureLook look = worldview::personLook(*human, &picks.body, &worn);
+				ASSERT_EQ(look.garments.size(), 1U) << name;
 				for (int turn = 0; turn < 8; ++turn) {
 					picks.turnRadians = kPi * static_cast<float>(turn) / 4.0F;
 					const worldview::StagedFigure drawn = stager.build(worldview::stageFigure(*human->figure, picks, 0.0F), look);
@@ -327,13 +326,9 @@ namespace {
 				}
 			}
 		}
-		std::filesystem::remove_all(temporary.path() / "Human");
-		assets::AssetRegistry::Get().clear();
-		assets::AssetRegistry::Get().loadDefinitionsFromFolder(temporary.path().string(), assets::AssetChecks::Authoring);
-		EXPECT_EQ(worldview::shownFigure("LongCoat"), nullptr);
 	}
 
-	// The Gear tab's box: from the front, facing the viewer, whoever he is and whatever he wears.
+	// The Equipped tab's box: from the front, facing the viewer, whoever he is and whatever he wears.
 	TEST_F(FigureStageTest, TheStageHoldsEveryOutfitAndHairStyleOnTheLargestBody) {
 		const assets::FigureDef&	   figure = *human->figure;
 		const worldview::StageBox	   box = worldview::stageBox(*human, "stand", "", assets::Viewpoint::Front, 1);

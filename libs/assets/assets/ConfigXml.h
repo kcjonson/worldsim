@@ -26,20 +26,6 @@ namespace assets {
 		return names;
 	}
 
-	/// Whether `written` is one or more words of lower-case letters and hyphens, with one space between two: how a
-	/// garment's kind is written, and what asks for one.
-	[[nodiscard]] inline bool isLowerCaseWords(std::string_view written) {
-		char before = ' ';
-		for (const char character : written) {
-			const bool letter = (character >= 'a' && character <= 'z') || character == '-';
-			if (!letter && (character != ' ' || before == ' ')) {
-				return false;
-			}
-			before = character;
-		}
-		return before != ' ';
-	}
-
 	/// False when `node` has an attribute not in `allowed`, each one added to `errors` as
 	/// "<source>: <what>: unknown attribute '<name>'".
 	inline bool onlyAttributes(
