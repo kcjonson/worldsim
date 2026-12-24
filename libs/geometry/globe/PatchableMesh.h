@@ -229,6 +229,8 @@ namespace geometry::globe {
 		// Whether a link's sources and ground make it an edge of the mesh.
 		bool		 belongs(const Link& link) const;
 		SpaceBox	 triangleBox(std::int32_t triangle) const;
+		// The links the ground ends along whose own boxes meet a box, ascending.
+		std::vector<std::int32_t> edgeLinksNear(const SpaceBox& box) const;
 		const Place& corner(std::int32_t triangle, int at) const { return places[tris[index(triangle)].v[static_cast<std::size_t>(at)]]; }
 
 		bool groundBeside(const Place& from, const Place& to, Side side) const;

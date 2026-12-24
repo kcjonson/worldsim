@@ -288,30 +288,29 @@ namespace geometry::globe {
 		return found == blockerGroupOutlines.end() ? nullptr : &outline(found->second).blockerGroup;
 	}
 
-	std::vector<Segment> PatchableMesh::meshEdgesNear(const SpaceBox& box) const {
+	// By the triangles, one for each such link: by the outlines' lines, a link along a wall would come once for every line on it.
+	std::vector<std::int32_t> PatchableMesh::edgeLinksNear(const SpaceBox& box) const {
 		std::vector<std::int32_t> found;
-		for (const std::int32_t line : lineGrid.idsIn(box.grown(kGatherMillimeters))) {
-			const Line& at = lines[index(line)];
-			if (at.openLinks == 0) {
-				continue;
-			}
-			const Outline&				 ring = *outlines[index(at.ring)];
-			const std::span<const Place> chain = ring.snapped.chain(ring.drawn.ring, index(at.edge));
-			for (std::size_t step = 0; step + 1 < chain.size(); ++step) {
-				if (chain[step] == chain[step + 1]) {
+		triangleGrid.any(box, [&](std::int32_t triangle) {
+			for (const std::int32_t id : edgeLinks[index(triangle)]) {
+				if (id < 0) {
 					continue;
 				}
-				const std::int32_t link = linkWith(std::minmax(chain[step], chain[step + 1]));
-				if (links[index(link)].groundLeft != links[index(link)].groundRight &&
-					boxRound(planet, std::array{chain[step], chain[step + 1]}).meets(box)) {
-					found.push_back(link);
+				const Link& link = links[index(id)];
+				if (link.groundLeft != link.groundRight && boxRound(planet, std::array{link.from, link.to}).meets(box)) {
+					found.push_back(id);
 				}
 			}
-		}
+			return false;
+		});
 		std::ranges::sort(found);
-		found.erase(std::ranges::unique(found).begin(), found.end());
+		found.erase(std::ranges::unique(found).begin(), found.end()); // a triangle near an edge of the cube can come twice
+		return found;
+	}
+
+	std::vector<Segment> PatchableMesh::meshEdgesNear(const SpaceBox& box) const {
 		std::vector<Segment> edges;
-		for (const std::int32_t link : found) {
+		for (const std::int32_t link : edgeLinksNear(box)) {
 			const Link& at = links[index(link)];
 			edges.push_back(at.groundLeft ? Segment{at.from, at.to} : Segment{at.to, at.from});
 		}
