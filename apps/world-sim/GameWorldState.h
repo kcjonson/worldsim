@@ -15,6 +15,7 @@
 #include <ecs/NeedLevels.h>
 #include <ecs/WildAnimals.h>
 #include <ecs/components/Colony.h>
+#include <outfits/ClothingConditions.h>
 #include <world/camera/WorldCamera.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/coordinates/WorldGrid.h>
@@ -82,6 +83,9 @@ namespace world_sim {
 
 		/// The `when` of every row of `entries`, compiled against `colonistRules`' vocabulary.
 		conditions::RowConditions rowConditions;
+
+		/// The conditions that can trigger an outfit.
+		outfits::ClothingConditions clothingConditions;
 
 		/// The human's need levels, drains, and mood costs, resolved from `entries`.
 		ecs::NeedLevels needLevels;

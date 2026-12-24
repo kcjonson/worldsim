@@ -1,6 +1,6 @@
 # Clothing screens
 
-Part of [Clothing](./README.md). What the player can do on each. None of them is built yet, beyond an Equipped tab that shows the colonist and lists what they wear.
+Part of [Clothing](./README.md). What the player can do on each. The Equipped tab is built, but for opening the colonist's own conditions, which waits for that screen. The others aren't built yet.
 
 ## Colonist details, Equipped tab
 

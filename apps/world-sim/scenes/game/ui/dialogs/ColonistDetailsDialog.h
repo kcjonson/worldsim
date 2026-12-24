@@ -9,6 +9,7 @@
 // the world every frame.
 
 #include "ColonistDetailsModel.h"
+#include "EquippedModel.h"
 #include "tabs/BioTabView.h"
 #include "tabs/EquippedTabView.h"
 #include "tabs/InventoryTabView.h"
@@ -82,6 +83,8 @@ namespace world_sim {
 		ColonistDetailsModel  model;
 		// Built only while the Log tab is shown.
 		ThoughtLogModel thoughtLog;
+		// Read only while the Equipped tab is shown.
+		EquippedModel equippedModel;
 		// Read only while the Inventory tab is shown.
 		OwnedElsewhereModel ownedElsewhere;
 

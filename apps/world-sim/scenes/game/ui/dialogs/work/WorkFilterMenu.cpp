@@ -1,9 +1,9 @@
 #include "WorkFilterMenu.h"
 
 #include "HeldPlace.h"
+#include "scenes/game/ui/components/CutText.h"
 #include "scenes/shared/SalalUi.h"
 
-#include <ecs/ThoughtTypes.h>
 #include <ecs/WorkPriorities.h>
 
 #include <sitka/Context.h>
@@ -62,13 +62,10 @@ namespace world_sim {
 		setStyle(
 			inForce.empty() ? sitka::Style{} : sitka::Style{.borderColor = getContext()->getTheme().get(tokens::color::accent)}
 		);
-		const std::string  whole = inForce.empty() ? kUnfiltered : inForce;
-		const auto&		   written = static_cast<const sitka::Text&>(*getContext()->find(getChildren().front()));
-		const float		   room = getSizeSpec().width.value - kAroundLabel;
-		setLabel(whole);
-		for (std::size_t length = whole.size(); length > 1 && written.measureExtent().size.x > room; --length) {
-			setLabel(ecs::shortenSubjectName(whole, length - 1) + "...");
-		}
+		const std::string whole = inForce.empty() ? kUnfiltered : inForce;
+		auto&			  written = static_cast<sitka::Text&>(*getContext()->find(getChildren().front()));
+		cutToFit(written, whole, getSizeSpec().width.value - kAroundLabel);
+		setLabel(written.getText());
 		cut = written.getText() != whole;
 	}
 

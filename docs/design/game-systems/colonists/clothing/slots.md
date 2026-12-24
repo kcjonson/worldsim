@@ -76,7 +76,7 @@ The ticked types are an "or": wearing any one of them is what the slot asks for,
 
 A slot taken off Auto starts with everything ticked, Nothing included. In Underwear, Tops, Bottoms, and Footwear, Nothing starts unticked, since those don't just come off.
 
-Ticking a branch ticks everything under it, and the player can open it and untick some. A ticked branch also takes in types added to it later. The tree goes as deep as the clothes do and comes from their definitions: each garment names the branches it's under, nobody keeps a list of them, and a mod's coat turns up under Coats by itself. A garment that fills two slots is in both trees. It's always types, never the actual garments in the colony, and there's no separate setting for material or colour: a red one is in the tree only when it's a type of its own.
+Ticking a branch ticks everything under it, and the player can open it and untick some. Ticking everything under a branch one at a time ticks the branch. A ticked branch also takes in types added to it later. The tree goes as deep as the clothes do and comes from their definitions: each garment names the branches it's under, nobody keeps a list of them, and a mod's coat turns up under Coats by itself. A garment that fills two slots is in both trees. It's always types, never the actual garments in the colony, and there's no separate setting for material or colour: a red one is in the tree only when it's a type of its own.
 
 ## Open
 
