@@ -80,7 +80,7 @@ namespace queries {
 		constexpr std::size_t kWeightedPool = 16;
 
 		/// A definition with at most this many occupied cells has them all opened at once; one with more is
-		/// walked outward from the creature in rings of cells.
+		/// walked outward from the creature, circle by circle.
 		constexpr std::size_t kCellsOpenedAtOnce = 32;
 
 		/// A draw in [0, 1) from the top 24 bits of one 32-bit output, the same on every platform (the standard
@@ -194,41 +194,6 @@ namespace queries {
 			}
 			return 0;
 		}
-
-		/// Memory cells are walked in a frame at the walk's origin, where the creature stands or its way point: each cell by
-		/// its steps from the origin's own cell, and the origin by where it lies inside that cell, so a walk reads nothing
-		/// measured from anywhere else.
-		struct CellFrame {
-			world::WorldCell center;
-			glm::vec2		 inside{0.0F, 0.0F}; // the origin from its cell's north-west corner, each in [0, 16)
-
-			CellFrame() = default;
-
-			explicit CellFrame(world::WorldPoint at)
-				: center(ecs::memoryCellOf(at)),
-				  inside(world::offset(ecs::memoryCellCorner(center), at)) {}
-
-			/// The smallest squared distance from the origin to the square of the cell `steps` from its own.
-			[[nodiscard]] float distanceSquaredToCell(ecs::MemoryCellSteps steps) const {
-				const float minX = static_cast<float>(steps.columns) * ecs::kMemoryCellMeters;
-				const float minY = static_cast<float>(steps.rows) * ecs::kMemoryCellMeters;
-				const float gapX = std::max({minX - inside.x, 0.0F, inside.x - (minX + ecs::kMemoryCellMeters)});
-				const float gapY = std::max({minY - inside.y, 0.0F, inside.y - (minY + ecs::kMemoryCellMeters)});
-				return gapX * gapX + gapY * gapY;
-			}
-
-			/// The smallest squared distance from the origin to any cell of the ring `ring` cells out from its own.
-			[[nodiscard]] float distanceSquaredToRing(int32_t ring) const {
-				if (ring == 0) {
-					return 0.0F;
-				}
-				const float within = static_cast<float>(ring - 1);
-				const float low = -within * ecs::kMemoryCellMeters;
-				const float high = (within + 1.0F) * ecs::kMemoryCellMeters;
-				const float gap = std::max(0.0F, std::min({inside.x - low, high - inside.x, inside.y - low, high - inside.y}));
-				return gap * gap;
-			}
-		};
 
 		/// Whether a row's line takes a candidate with `value`: above 0 by default, or above `above`, or below
 		/// `below`.
@@ -525,7 +490,6 @@ namespace queries {
 			  memory(*newRequest.memory) {
 			haveMesh = world.navigation != nullptr && world.navigation->hasMesh();
 			hisLabel = haveMesh ? world.navigation->componentAt(request.position) : geometry::nav::kNoComponent;
-			cellFrame = CellFrame(request.position);
 			applyConditions();
 			weighRows();
 			capacity = std::max<std::size_t>(request.alternates + 1, entry.pick == assets::QueryPick::Weighted ? kWeightedPool : 1);
@@ -878,23 +842,20 @@ namespace queries {
 		[[nodiscard]] float nearness(assets::CapabilityType capability, uint16_t factIndex, world::WorldPoint point) {
 			const float							radius = evaluator.library.factTuning[factIndex];
 			const uint16_t						bit = capabilityBit(capability);
-			// The cells a disc of the radius round the point can touch: the point lies anywhere in its own.
-			const std::int64_t		reach = static_cast<std::int64_t>(std::ceil(radius / ecs::kMemoryCellMeters));
-			const world::WorldCell	centre = ecs::memoryCellOf(point);
-			float					nearest = radius;
+			std::vector<world::WorldCell>&		cells = evaluator.nearCells;
+			world::WorldGrid::active().cellsNear(point, radius, ecs::kMemoryCellSize, cells);
+			float nearest = radius;
 			for (const uint32_t definition : memory.definitionsWith(capability)) {
 				const ecs::RememberedOfDefinition& remembered = *memory.rememberedOfDefinition(definition);
-				for (std::int64_t rows = -reach; rows <= reach; ++rows) {
-					for (std::int64_t columns = -reach; columns <= reach; ++columns) {
-						const ecs::MemoryCell* cell = remembered.cellAt(ecs::memoryCellStepped(centre, {.columns = columns, .rows = rows}));
-						if (cell == nullptr) {
-							continue;
-						}
-						for (const ecs::PlaceKey& key : cell->keys) {
-							const ecs::KnownWorldEntity& known = *memory.getWorldEntity(key);
-							if ((known.capabilityMask & bit) != 0) {
-								nearest = std::min(nearest, glm::length(world::offset(point, known.position)));
-							}
+				for (const world::WorldCell& at : cells) {
+					const ecs::MemoryCell* cell = remembered.cellAt(at);
+					if (cell == nullptr) {
+						continue;
+					}
+					for (const ecs::PlaceKey& key : cell->keys) {
+						const ecs::KnownWorldEntity& known = *memory.getWorldEntity(key);
+						if ((known.capabilityMask & bit) != 0) {
+							nearest = std::min(nearest, glm::length(world::offset(point, known.position)));
 						}
 					}
 				}
@@ -1850,13 +1811,8 @@ namespace queries {
 			return memo;
 		}
 
-		/// The frame `walk`'s cells are measured in.
-		[[nodiscard]] CellFrame frameOf(const DefinitionWalk& walk) const {
-			return walk.origin == request.position ? cellFrame : CellFrame(walk.origin);
-		}
-
 		/// The memo's walk of `definition` from `origin`, begun when no query of the decision has read it from there: every
-		/// occupied cell queued when it has few, else the origin's own ring of cells.
+		/// occupied cell queued when it has few, else the first circle round the origin.
 		uint32_t walkOf(CandidateMemo& memo, uint32_t definition, const ecs::RememberedOfDefinition& remembered, world::WorldPoint origin) {
 			auto found = std::ranges::lower_bound(memo.byDefinition, definition, {}, &std::pair<uint32_t, uint32_t>::first);
 			for (; found != memo.byDefinition.end() && found->first == definition; ++found) {
@@ -1875,16 +1831,16 @@ namespace queries {
 			walk.cells.clear();
 			walk.opened.clear();
 			walk.ordered.clear();
-			walk.ringLookups = 0;
-			walk.ringFound = 0;
+			walk.lookups = 0;
+			walk.foundCount = 0;
 			if (remembered.cells.size() <= kCellsOpenedAtOnce) {
-				const CellFrame frame = frameOf(walk);
 				for (uint32_t cell = 0; cell < remembered.cells.size(); ++cell) {
-					pushCell(walk, frame, remembered, cell);
+					pushCell(walk, remembered, cell);
 				}
-				std::ranges::make_heap(walk.cells, cellFarther);
+				cellsTouched += static_cast<uint32_t>(remembered.cells.size());
 			} else {
-				walk.cells.push_back({.distanceSquared = 0.0F, .ring = 0});
+				walk.found.assign(remembered.cells.size(), false);
+				walk.cells.push_back({.distanceSquared = 0.0F, .circleMeters = ecs::kMemoryCellMeters});
 			}
 #ifdef DEVELOPMENT_BUILD
 			++evaluator.memoryWalks;
@@ -1892,20 +1848,21 @@ namespace queries {
 			return index;
 		}
 
-		void pushCell(DefinitionWalk& walk, const CellFrame& frame, const ecs::RememberedOfDefinition& remembered, uint32_t cell) {
-			const ecs::MemoryCellSteps steps = ecs::memoryCellSteps(frame.center, remembered.cells[cell].cell);
-			walk.cells.push_back({.distanceSquared = frame.distanceSquaredToCell(steps), .cell = cell});
-			++cellsTouched;
+		/// Queue an occupied cell of the walk.
+		void pushCell(DefinitionWalk& walk, const ecs::RememberedOfDefinition& remembered, uint32_t cell) {
+			const float meters = world::WorldGrid::active().metersToCell(walk.origin, remembered.cells[cell].cell, ecs::kMemoryCellSize);
+			walk.cells.push_back({.distanceSquared = meters * meters, .cell = cell});
+			std::ranges::push_heap(walk.cells, cellFarther);
 		}
 
-		/// Open the walk's nearest cell: an occupied cell's things are queued to be ordered, a ring is looked in.
+		/// Open the walk's nearest cell: an occupied cell's things are queued to be ordered, a circle is looked in.
 		void openNearestCell(DefinitionWalk& walk) {
 			const ecs::RememberedOfDefinition& remembered = *memory.rememberedOfDefinition(walk.definition);
 			std::ranges::pop_heap(walk.cells, cellFarther);
 			const CellStep step = walk.cells.back();
 			walk.cells.pop_back();
-			if (step.ring >= 0) {
-				openRing(walk, remembered, step.ring);
+			if (step.circleMeters > 0.0F) {
+				openCircle(walk, remembered, step);
 				return;
 			}
 			for (const ecs::PlaceKey& key : remembered.cells[step.cell].keys) {
@@ -1950,56 +1907,48 @@ namespace queries {
 			return SeedStep{.distanceSquared = wholeWalk(walk.cells.front().distanceSquared), .definition = seed.definition, .seed = seedIndex};
 		}
 
-		/// The ring `ring` of cells around the origin's cell, for `walk`: the occupied ones become cell steps and the
-		/// next ring is queued, until looking costs more than opening every occupied cell left, which are then opened
-		/// at once.
-		void openRing(DefinitionWalk& walk, const ecs::RememberedOfDefinition& remembered, int32_t ring) {
-			std::vector<CellStep>& cells = walk.cells;
-			const CellFrame		   frame = frameOf(walk);
-			const uint32_t		   ringCells = ring == 0 ? 1U : 8U * static_cast<uint32_t>(ring);
-			const auto			   ringOf = [&](const ecs::MemoryCell& cell) {
-				  const ecs::MemoryCellSteps steps = ecs::memoryCellSteps(frame.center, cell.cell);
-				  return std::max(std::abs(steps.columns), std::abs(steps.rows));
-			};
-			// On a sheet that wraps, a ring that would meet itself round the far side has its cells opened at once instead.
-			const std::int64_t around = ecs::memoryCellsAround();
-			const bool		   meetsItself = around > 0 && 2 * static_cast<std::int64_t>(ring) + 1 > around;
-			if (walk.ringLookups + ringCells > remembered.cells.size() || meetsItself) {
+		/// The occupied cells `step`'s circle round the walk's origin reaches that no narrower one did become cell steps, and
+		/// a circle twice as wide is queued, until looking costs more than opening every occupied cell left, which are then
+		/// opened at once.
+		void openCircle(DefinitionWalk& walk, const ecs::RememberedOfDefinition& remembered, const CellStep& step) {
+			const float					   meters = step.circleMeters;
+			const world::WorldGrid&		   grid = world::WorldGrid::active();
+			std::vector<world::WorldCell>& circle = evaluator.nearCells;
+			circle.clear();
+			if (static_cast<double>(meters) <= grid.widestSearchMeters()) {
+				grid.cellsNear(walk.origin, meters, ecs::kMemoryCellSize, circle);
+			}
+			const bool tooWide = circle.empty();
+			std::erase_if(circle, [&](const world::WorldCell& at) {
+				const float away = grid.metersToCell(walk.origin, at, ecs::kMemoryCellSize);
+				return away * away < step.distanceSquared; // the narrower circle looked in it
+			});
+			if (tooWide || walk.lookups + circle.size() > remembered.cells.size()) {
 				for (uint32_t cell = 0; cell < remembered.cells.size(); ++cell) {
-					if (ringOf(remembered.cells[cell]) >= ring) {
-						pushCell(walk, frame, remembered, cell);
-						std::ranges::push_heap(cells, cellFarther);
+					if (!walk.found[cell]) {
+						pushCell(walk, remembered, cell);
+						++cellsTouched;
 					}
 				}
 				return;
 			}
-			walk.ringLookups += ringCells;
-			cellsTouched += ringCells;
-			const auto lookIn = [&](std::int64_t columns, std::int64_t rows) {
-				const ecs::MemoryCellSteps steps{.columns = columns, .rows = rows};
-				if (const ecs::MemoryCell* found = remembered.cellAt(ecs::memoryCellStepped(frame.center, steps))) {
-					const auto cell = static_cast<uint32_t>(found - remembered.cells.data());
-					cells.push_back({.distanceSquared = frame.distanceSquaredToCell(steps), .cell = cell});
-					std::ranges::push_heap(cells, cellFarther);
-					++walk.ringFound;
+			walk.lookups += circle.size();
+			cellsTouched += static_cast<uint32_t>(circle.size());
+			for (const world::WorldCell& at : circle) {
+				const ecs::MemoryCell* occupied = remembered.cellAt(at);
+				if (occupied == nullptr) {
+					continue;
 				}
-			};
-			if (ring == 0) {
-				lookIn(0, 0);
-			} else {
-				for (std::int64_t column = -ring; column <= ring; ++column) {
-					lookIn(column, -ring);
-					lookIn(column, ring);
-				}
-				for (std::int64_t row = -ring + 1; row <= ring - 1; ++row) {
-					lookIn(-ring, row);
-					lookIn(ring, row);
+				const auto cell = static_cast<uint32_t>(occupied - remembered.cells.data());
+				if (!walk.found[cell]) {
+					walk.found[cell] = true;
+					++walk.foundCount;
+					pushCell(walk, remembered, cell);
 				}
 			}
-			// The next ring is queued while some occupied cell lies beyond this one.
-			if (walk.ringFound < remembered.cells.size()) {
-				cells.push_back({.distanceSquared = frame.distanceSquaredToRing(ring + 1), .ring = ring + 1});
-				std::ranges::push_heap(cells, cellFarther);
+			if (walk.foundCount < remembered.cells.size()) {
+				walk.cells.push_back({.distanceSquared = meters * meters, .circleMeters = 2.0F * meters});
+				std::ranges::push_heap(walk.cells, cellFarther);
 			}
 		}
 
@@ -2675,7 +2624,6 @@ namespace queries {
 		uint64_t					  definitionStamp = 0;
 		bool						  haveMesh = false;
 		geometry::nav::ComponentLabel hisLabel = geometry::nav::kNoComponent;
-		CellFrame					  cellFrame;
 		float						  distanceWeight = 0.0F;
 		/// The weight of `trip_seconds`, with a supply to cost it by.
 		float						  tripWeight = 0.0F;

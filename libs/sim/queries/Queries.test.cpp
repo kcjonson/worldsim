@@ -10,6 +10,7 @@
 #include "QueryEvaluator.h"
 
 #include <ecs/EntityPosition.h>
+#include <ecs/PlaceKeys.test.h>
 #include <conditions/ConditionVocabulary.h>
 #include <conditions/RowConditions.h>
 #include <ecs/ClaimIndex.h>
@@ -62,7 +63,6 @@
 #include <numbers>
 #include <optional>
 #include <random>
-#include <set>
 #include <string>
 #include <string_view>
 #include <array>
@@ -386,8 +386,8 @@ namespace queries::test {
 		remember({2.0F, 0.0F}, knife, assets::CapabilityType::Carryable);
 		remember({6.0F, 0.0F}, stoneAxe, assets::CapabilityType::Carryable);
 		const std::vector<KnownStorageContainer> containers = {
-			{.storageContainer = 50, .key = {.column = 500}, .position = fromLanding(3.0F, 0.0F), .item = knife, .quantity = 1},
-			{.storageContainer = 51, .key = {.column = 510}, .position = fromLanding(4.0F, 0.0F), .item = ironAxe, .quantity = 3},
+			{.storageContainer = 50, .key = ecs::test::numberedKey(500), .position = fromLanding(3.0F, 0.0F), .item = knife, .quantity = 1},
+			{.storageContainer = 51, .key = ecs::test::numberedKey(510), .position = fromLanding(4.0F, 0.0F), .item = ironAxe, .quantity = 3},
 		};
 		world.storageContainers = containers;
 
@@ -414,22 +414,22 @@ namespace queries::test {
 			<query id="food_container"><from container="edible"/><weigh fact="distance" by="-1"/></query>)");
 		const std::vector<KnownStorageContainer> containers = {
 			{.storageContainer = 50,
-			 .key = {.column = 500},
+			 .key = ecs::test::numberedKey(500),
 			 .position = fromLanding(5.0F, 0.0F),
 			 .item = berry,
 			 .quantity = 3},
 			{.storageContainer = 50,
-			 .key = {.column = 500},
+			 .key = ecs::test::numberedKey(500),
 			 .position = fromLanding(5.0F, 0.0F),
 			 .item = stew,
 			 .quantity = 2},
 			{.storageContainer = 51,
-			 .key = {.column = 510},
+			 .key = ecs::test::numberedKey(510),
 			 .position = fromLanding(2.0F, 0.0F),
 			 .item = stew,
 			 .quantity = 1},
 			{.storageContainer = 52,
-			 .key = {.column = 520},
+			 .key = ecs::test::numberedKey(520),
 			 .position = fromLanding(1.0F, 0.0F),
 			 .item = berry,
 			 .quantity = 4,
@@ -1006,7 +1006,7 @@ namespace queries::test {
 				const uint32_t	aboveMinimum = 1 + (generator() % 6);
 				containers.push_back(
 					{.storageContainer = 500 + index,
-					 .key = {.column = 5000 + static_cast<int32_t>(index)},
+					 .key = ecs::test::numberedKey(5000 + index),
 					 .position = kLanding + at,
 					 .item = berry,
 					 .quantity = aboveMinimum}
@@ -1104,7 +1104,7 @@ namespace queries::test {
 			std::vector<glm::vec2>	 offsets;
 			std::vector<std::size_t> cellsTouched;
 		};
-		const auto walk = [&](world::ChunkCoordinate chunk, bool astrideTheSeam) {
+		const auto walk = [&](world::ChunkCoordinate chunk) {
 			const world::test::TestPoints at{world::test::origin(chunk)};
 			ecs::Memory					  remembered;
 			for (int cellX = -6; cellX < 6; ++cellX) {
@@ -1113,13 +1113,6 @@ namespace queries::test {
 				}
 			}
 			EXPECT_GT(remembered.rememberedOfDefinition(kWater)->cells.size(), 32U);
-			if (astrideTheSeam) {
-				std::set<std::int64_t> columnsUsed;
-				for (const ecs::MemoryCell& cell : remembered.rememberedOfDefinition(kWater)->cells) {
-					columnsUsed.insert(cell.cell.column);
-				}
-				EXPECT_TRUE(columnsUsed.contains(0) && columnsUsed.contains(ecs::memoryCellsAround() - 1)) << "the block lies across the seam";
-			}
 			// Ranked as the query scores them: by distance, then offset. Far off, two things whose squared distances
 			// differ can share one float distance.
 			const auto bruteForce = [&](world::WorldPoint from) {
@@ -1148,8 +1141,8 @@ namespace queries::test {
 			}
 			return walked;
 		};
-		const Walked astride = walk({world::Sheet::Main, 0, 2}, true);
-		const Walked away = walk({world::Sheet::Main, 90, 2}, false);
+		const Walked astride = walk(world::test::chunkAt(0, 2));
+		const Walked away = walk(world::test::chunkAt(90, 2));
 		EXPECT_EQ(astride.offsets, away.offsets);
 		EXPECT_EQ(astride.cellsTouched, away.cellsTouched) << "the seam costs the walk nothing";
 	}
@@ -1170,9 +1163,9 @@ namespace queries::test {
 			EXPECT_EQ(result.outcome, QueryOutcome::Found);
 			return result.ranked.empty() ? -1.0F : result.ranked.front().score;
 		};
-		const float astrideTheSeam = scoreAt({world::Sheet::Main, 0, 2});
+		const float astrideTheSeam = scoreAt(world::test::chunkAt(0, 2));
 		EXPECT_GT(astrideTheSeam, 0.0F) << "the food across the seam was not counted";
-		EXPECT_EQ(astrideTheSeam, scoreAt({world::Sheet::Main, 5, 3}));
+		EXPECT_EQ(astrideTheSeam, scoreAt(world::test::chunkAt(5, 3)));
 	}
 
 	TEST_F(QueriesTest, AFallbackRowIsTakenOnlyWhenNothingElseSurvivesAndIgnoresTheRows) {
@@ -1345,12 +1338,12 @@ namespace queries::test {
 		load(R"(<query id="food_container"><from container="edible"/><prefer fact="held"/><weigh fact="distance" by="-1"/></query>)");
 		const std::vector<KnownStorageContainer> containers = {
 			{.storageContainer = 60,
-			 .key = {.column = 600},
+			 .key = ecs::test::numberedKey(600),
 			 .position = fromLanding(3.0F, 0.0F),
 			 .item = berry,
 			 .quantity = 2},
 			{.storageContainer = 61,
-			 .key = {.column = 610},
+			 .key = ecs::test::numberedKey(610),
 			 .position = fromLanding(5.0F, 0.0F),
 			 .item = meat,
 			 .quantity = 2},
@@ -1429,7 +1422,7 @@ namespace queries::test {
 		// A storage container's one stew is another eater's, so the claims are read and stamped.
 		const std::vector<KnownStorageContainer> containers = {
 			{.storageContainer = 55,
-			 .key = {.column = 550},
+			 .key = ecs::test::numberedKey(550),
 			 .position = fromLanding(20.0F, 0.0F),
 			 .item = stew,
 			 .quantity = 1}
@@ -1456,7 +1449,7 @@ namespace queries::test {
 		remember({50.0F, 50.0F}, kWater, assets::CapabilityType::Drinkable);
 		EXPECT_TRUE(walksAgain()) << "the memory moved";
 		ASSERT_TRUE(waits());
-		const uint64_t added = holdClaim(ecs::Claim::use(ecs::PlaceKey{.column = 99}), Holding::Work, "opportunistic_work");
+		const uint64_t added = holdClaim(ecs::Claim::use(ecs::test::numberedKey(99)), Holding::Work, "opportunistic_work");
 		EXPECT_TRUE(walksAgain()) << "a claim was added";
 		ASSERT_TRUE(waits());
 		claims.retire(added);
@@ -1465,12 +1458,12 @@ namespace queries::test {
 		world.storageContainersStamp = 1;
 		EXPECT_TRUE(walksAgain()) << "a storage container's contents changed";
 		ASSERT_TRUE(waits());
-		reach.recordVerdict(ecs::PlaceKey{.column = 12345}, {.connectivityEpoch = 0, .beliefVersion = memory.beliefVersion}, 0);
+		reach.recordVerdict(ecs::test::numberedKey(12345), {.connectivityEpoch = 0, .beliefVersion = memory.beliefVersion}, 0);
 		EXPECT_TRUE(walksAgain()) << "a verdict was found";
 
 		std::vector<KnownStorageContainer> withOneFarther = containers;
 		withOneFarther.push_back(
-			{.storageContainer = 56, .key = {.column = 560}, .position = fromLanding(100.0F, 0.0F), .item = stew, .quantity = 1}
+			{.storageContainer = 56, .key = ecs::test::numberedKey(560), .position = fromLanding(100.0F, 0.0F), .item = stew, .quantity = 1}
 		);
 		world.storageContainers = withOneFarther;
 		world.storageContainersStamp = 2;
@@ -1672,8 +1665,8 @@ namespace queries::test {
 		ecs::setOwner(stewWorld, herStew, ana);
 		world.world = &stewWorld;
 		const std::vector<KnownStorageContainer> containers = {
-			{.storageContainer = 50, .key = {.column = 500}, .position = fromLanding(4.0F, 0.0F), .item = stew, .quantity = 2},
-			{.storageContainer = 50, .key = {.column = 500}, .position = fromLanding(4.0F, 0.0F), .item = stew, .quantity = 1, .uniqueItem = herStew, .owner = ana}
+			{.storageContainer = 50, .key = ecs::test::numberedKey(500), .position = fromLanding(4.0F, 0.0F), .item = stew, .quantity = 2},
+			{.storageContainer = 50, .key = ecs::test::numberedKey(500), .position = fromLanding(4.0F, 0.0F), .item = stew, .quantity = 1, .uniqueItem = herStew, .owner = ana}
 		};
 		world.storageContainers = containers;
 		world.storageContainersStamp = 1;
@@ -1712,7 +1705,7 @@ namespace queries::test {
 		remember({3.0F, 0.0F}, bush, assets::CapabilityType::Harvestable);
 		regrowUntil(100.0);
 		EXPECT_EQ(run("food").outcome, QueryOutcome::AllPassedOver);
-		holdClaim(ecs::Claim::use(ecs::PlaceKey{.column = 99}), Holding::Work, "opportunistic_work");
+		holdClaim(ecs::Claim::use(ecs::test::numberedKey(99)), Holding::Work, "opportunistic_work");
 		EXPECT_TRUE(run("food").fromWait) << "no claim took a bush, so the claims were not stamped";
 
 		const ecs::EntityID seen = humanSeenAt({2.0F, 0.0F}, 100.0);
@@ -1964,7 +1957,7 @@ namespace queries::test {
 		holdClaim(ecs::Claim::use(1), Holding::Work, "opportunistic_work");
 		const std::vector<KnownStorageContainer> containers = {
 			{.storageContainer = 50,
-			 .key = {.column = 500},
+			 .key = ecs::test::numberedKey(500),
 			 .position = fromLanding(3.0F, 3.0F),
 			 .item = berry,
 			 .quantity = 2}
@@ -1994,7 +1987,7 @@ namespace queries::test {
 		const auto gatedAndKept = [&] {
 			QueryRequest asked = food;
 			asked.gate = DefinitionGate::of(noStew);
-			asked.keepKey = ecs::PlaceKey{.column = 501};
+			asked.keepKey = ecs::test::numberedKey(501);
 			return run(asked);
 		};
 
@@ -2233,7 +2226,7 @@ namespace queries::test {
 		// 8 m off in his own cell, and 8 m off on the near edge of the next cell east, whose nearest point is 8 m off.
 		remember({0.0F, -4.0F}, berry, assets::CapabilityType::Carryable);
 		remember({16.0F, -4.0F}, stew, assets::CapabilityType::Carryable);
-		ASSERT_EQ(ecs::memoryCellOf(fromLanding(16.0F, -4.0F)).column, ecs::memoryCellOf(fromLanding(0.0F, -4.0F)).column + 1);
+		ASSERT_NE(ecs::memoryCellOf(fromLanding(16.0F, -4.0F)), ecs::memoryCellOf(fromLanding(0.0F, -4.0F)));
 		const glm::vec2 claimedBush{11.0F, -4.0F};
 		remember(claimedBush, bush, assets::CapabilityType::Harvestable);
 		holdClaim(ecs::Claim::use(keyOf(claimedBush, bush)), Holding::Work, "opportunistic_work");
@@ -3061,7 +3054,7 @@ namespace queries::test {
 		EXPECT_EQ(pickOf(run("stocked")).item, berry);
 		const std::vector<KnownStorageContainer> containers = {
 			{.storageContainer = 50,
-			 .key = {.column = 500},
+			 .key = ecs::test::numberedKey(500),
 			 .position = fromLanding(9.0F, 0.0F),
 			 .item = berry,
 			 .quantity = 5}
@@ -3079,7 +3072,7 @@ namespace queries::test {
 			<query id="stocked"><from pile="edible"/><weigh fact="distance" by="-1"/><weigh fact="colony_stock" by="-1"/></query>)");
 		const std::vector<KnownStorageContainer> containers = {
 			{.storageContainer = 50,
-			 .key = {.column = 500},
+			 .key = ecs::test::numberedKey(500),
 			 .position = fromLanding(9.0F, 0.0F),
 			 .item = berry,
 			 .quantity = 5,
@@ -3103,13 +3096,13 @@ namespace queries::test {
 		);
 		const std::vector<KnownStorageContainer> containers = {
 			{.storageContainer = 50,
-			 .key = {.column = 500},
+			 .key = ecs::test::numberedKey(500),
 			 .position = fromLanding(2.0F, 0.0F),
 			 .item = berry,
 			 .quantity = 4,
 			 .priority = 2},
 			{.storageContainer = 51,
-			 .key = {.column = 510},
+			 .key = ecs::test::numberedKey(510),
 			 .position = fromLanding(6.0F, 0.0F),
 			 .item = berry,
 			 .quantity = 4,

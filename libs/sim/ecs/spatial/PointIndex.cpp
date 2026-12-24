@@ -76,7 +76,7 @@ namespace ecs {
 		const world::WorldGrid&		   grid = world::WorldGrid::active();
 		std::vector<world::WorldCell>& ring = ringCells;
 		ring.clear();
-		if (static_cast<double>(meters) <= static_cast<double>(grid.frameReachNanometers()) * 1e-9) {
+		if (static_cast<double>(meters) <= grid.widestSearchMeters()) {
 			grid.cellsNear(from, meters, cellSize, ring);
 		}
 		if (ring.empty() || ring.size() >= cells.size()) {
@@ -109,7 +109,7 @@ namespace ecs {
 		std::vector<world::WorldCell>&	  ring = indexes.front()->ringCells;
 		const world::WorldGrid& grid = world::WorldGrid::active();
 		const float				cellMeters = static_cast<float>(static_cast<double>(cellSize.nanometers()) * 1e-9);
-		const double			reachMeters = static_cast<double>(grid.frameReachNanometers()) * 1e-9;
+		const double			reachMeters = grid.widestSearchMeters();
 		const auto				farther = fartherThan<Found>;
 		heap.clear();
 		for (const PointIndex* index : indexes) {

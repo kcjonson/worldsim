@@ -24,6 +24,7 @@
 #include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 #include <world/planet/PlanetLocator.h>
 #include <worldgen/io/PlanetIO.h>
 #include <worldgen/sampling/LandingSite.h>
@@ -247,7 +248,7 @@ namespace {
 
 		// The chunk the given number of chunks east and south of the landing's.
 		[[nodiscard]] static world::ChunkCoordinate fromLanding(glm::ivec2 steps) {
-			return world::WorldGrid::active().neighbor(landingChunk, steps.x, steps.y).value();
+			return world::test::chunkFrom(landingChunk, steps.x, steps.y);
 		}
 
 		[[nodiscard]] std::unique_ptr<world::ChunkManager> chunkManager() const {

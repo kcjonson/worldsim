@@ -938,7 +938,7 @@ namespace ecs {
 	// Chunk first, then the point inside the chunk, which is exact.
 	bool NavigationSystem::ObstacleKey::operator<(const ObstacleKey& o) const {
 		if (chunk != o.chunk) {
-			return ChunkLess{}(chunk, o.chunk);
+			return chunk < o.chunk;
 		}
 		const glm::dvec2 here  = point.metersInChunk();
 		const glm::dvec2 there = o.point.metersInChunk();
@@ -1043,24 +1043,11 @@ namespace ecs {
 	}
 
 	namespace {
-		// Calls `visit` for each chunk the box meets, edges included, row by row, as the grid numbers them
-		// (WorldGrid::neighbor from the low corner's chunk): the column wrapped, as the chunk manager holds them. The low
-		// corner is on the sheet: the rows are counted from its chunk. False as soon as `visit` is.
+		// Calls `visit` for each chunk the box meets, edges included. The low corner is on the sheet. False as soon as
+		// `visit` is.
 		template <typename Visit> bool everyChunkIn(const nav::SheetBox& box, const Visit& visit) {
-			const world::WorldGrid&		 grid = world::WorldGrid::active();
-			const world::ChunkCoordinate first = nav::sheetPoint(world::Sheet::Main, box.low).chunk();
-			const std::int64_t			 lastColumn = geometry::floorDiv(box.low.x - geometry::floorDiv(box.low.x, world::kChunkMillimeters) * world::kChunkMillimeters + box.size.x, world::kChunkMillimeters);
-			const std::int64_t			 lastRow = geometry::floorDiv(box.low.y - geometry::floorDiv(box.low.y, world::kChunkMillimeters) * world::kChunkMillimeters + box.size.y, world::kChunkMillimeters);
-			for (std::int64_t row = 0; row <= lastRow; ++row) {
-				for (std::int64_t column = 0; column <= lastColumn; ++column) {
-					const std::optional<world::ChunkCoordinate> chunk =
-						grid.neighbor(first, static_cast<std::int32_t>(column), static_cast<std::int32_t>(row));
-					if (chunk.has_value() && !visit(*chunk)) {
-						return false;
-					}
-				}
-			}
-			return true;
+			const glm::dvec2 meters = glm::dvec2(static_cast<double>(box.size.x), static_cast<double>(box.size.y)) * 1e-3;
+			return std::ranges::all_of(world::WorldGrid::active().chunksCovering(nav::sheetPoint(world::Sheet::Main, box.low), meters), visit);
 		}
 	} // namespace
 
@@ -1445,7 +1432,7 @@ namespace ecs {
 		}
 
 		std::string chunkName(world::ChunkCoordinate coord) {
-			return "chunk (" + std::to_string(coord.column()) + ", " + std::to_string(coord.row()) + ")";
+			return "chunk " + world::chunkText(coord);
 		}
 
 		// A patch the mesh could not take as given (PatchReport::unreadCovers, coverConflicts, refusedRings) is unsupported

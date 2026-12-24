@@ -4,10 +4,10 @@
 
 #include <assets/AssetRegistry.h>
 
-#include <world/chunk/ApronField.h>
 #include <world/chunk/Chunk.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/SyntheticWorldSampler.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include <gtest/gtest.h>
 
@@ -20,6 +20,7 @@
 #include <optional>
 #include <string>
 #include <tuple>
+#include <unordered_map>
 #include <vector>
 
 using namespace assets;
@@ -97,9 +98,12 @@ namespace {
 		ctx.getBiome = [&chunk](uint16_t x, uint16_t y) {
 			return chunk.getTile(x, y).primaryBiome;
 		};
-		world::ChunkNeighborhood neighborhood(chunk.coordinate(), chunk.biomeData(), chunk.worldSeed(), chunk.worldGrid());
-		ctx.neighborBiome = [&neighborhood](int32_t columnSteps, int32_t rowSteps, uint16_t x, uint16_t y) {
-			return neighborhood.biomes(columnSteps, rowSteps).at(x, y).primary;
+		std::unordered_map<world::ChunkCoordinate, world::ChunkBiomes> neighbors;
+		for (const world::ChunkCoordinate& neighbor : chunk.worldGrid().neighbors(chunk.coordinate())) {
+			neighbors.emplace(neighbor, chunk.neighborBiomes(neighbor));
+		}
+		ctx.neighborBiome = [&neighbors](world::ChunkCoordinate neighbor, uint16_t x, uint16_t y) {
+			return neighbors.at(neighbor).at(x, y).primary;
 		};
 		// The sampled world is all land, so the polygon water test the processor uses is false everywhere too.
 		ctx.isWater = [](glm::dvec2 /*metersInChunk*/) {
@@ -144,8 +148,8 @@ namespace {
 		}
 		void TearDown() override { AssetRegistry::Get().clear(); }
 
-		static std::shared_ptr<const world::Chunk> quickstartChunk() { return quickstartWorld->sharedChunk({world::Sheet::Main, 0, 0}); }
-		static std::shared_ptr<const world::Chunk> otherChunk() { return otherWorld->sharedChunk({world::Sheet::Main, 0, 0}); }
+		static std::shared_ptr<const world::Chunk> quickstartChunk() { return quickstartWorld->sharedChunk(world::test::chunkAt(0, 0)); }
+		static std::shared_ptr<const world::Chunk> otherChunk() { return otherWorld->sharedChunk(world::test::chunkAt(0, 0)); }
 
 		// What the executor holds for the chunk once a processor has integrated it.
 		[[nodiscard]] std::vector<Placement> storedLayout(const world::Chunk& chunk) const {
@@ -340,7 +344,7 @@ TEST_F(AsyncChunkProcessorTests, CancelledPlacementNeverPublishes) {
 // and a generated chunk not yet placed is queued.
 TEST_F(AsyncChunkProcessorTests, UpdateCancelsThePlacementOfAnUnloadedChunk) {
 	const std::unique_ptr<world::ChunkManager> chunks = originManager();
-	const world::ChunkCoordinate			   home{world::Sheet::Main, 0, 0};
+	const world::ChunkCoordinate			   home = world::test::chunkAt(0, 0);
 	ASSERT_NE(chunks->getChunk(home), nullptr);
 
 	std::promise<void> release;
@@ -369,7 +373,7 @@ TEST_F(AsyncChunkProcessorTests, UpdateCancelsThePlacementOfAnUnloadedChunk) {
 // publishes.
 TEST_F(AsyncChunkProcessorTests, FinishedPlacementOfAnUnloadedChunkIsNeverPublished) {
 	const std::unique_ptr<world::ChunkManager> chunks = originManager();
-	const world::ChunkCoordinate			   home{world::Sheet::Main, 0, 0};
+	const world::ChunkCoordinate			   home = world::test::chunkAt(0, 0);
 	ASSERT_NE(chunks->getChunk(home), nullptr);
 
 	AsyncChunkProcessor processor(*chunks, *executor);
@@ -395,7 +399,7 @@ TEST_F(AsyncChunkProcessorTests, FinishedPlacementOfAnUnloadedChunkIsNeverPublis
 // with no placement; and the chunk's unloading drops its placement data.
 TEST_F(AsyncChunkProcessorTests, PlacementFollowsTheChunkChanges) {
 	const std::unique_ptr<world::ChunkManager> chunks = originManager();
-	const world::ChunkCoordinate			   home{world::Sheet::Main, 0, 0};
+	const world::ChunkCoordinate			   home = world::test::chunkAt(0, 0);
 
 	AsyncChunkProcessor processor(*chunks, *executor);
 	processor.update();
@@ -421,7 +425,7 @@ TEST_F(AsyncChunkProcessorTests, PlacementFollowsTheChunkChanges) {
 // placement dropped and is placed again from the rebuilt ground. Placed fires each time.
 TEST_F(AsyncChunkProcessorTests, AReloadOrARebuildPlacesTheChunkAgain) {
 	const std::unique_ptr<world::ChunkManager> chunks = originManager();
-	const world::ChunkCoordinate			   home{world::Sheet::Main, 0, 0};
+	const world::ChunkCoordinate			   home = world::test::chunkAt(0, 0);
 	const std::shared_ptr<world::ChunkChanges> watcher = chunks->subscribe();
 	const auto placedCount = [&watcher, &home] {
 		const std::vector<world::ChunkChange> changes = watcher->take();

@@ -12,6 +12,7 @@
 
 #include <glm/vec2.hpp>
 
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -40,12 +41,67 @@ namespace world {
 		std::int64_t sizeNanometers;
 	};
 
-	struct WorldCell {
-		Sheet		 sheet = Sheet::Main;
-		std::int64_t column = 0;
-		std::int64_t row = 0;
+	// A cell a place falls in: a name to file things under. What it covers is WorldGrid's to say (cellCenter,
+	// metersToCell).
+	class WorldCell {
+	  public:
+		WorldCell() = default;
 
-		bool operator==(const WorldCell&) const = default;
+		// A name no place's cell has, to file something that isn't a place under among cells.
+		static WorldCell placeless(std::uint64_t number) { return WorldCell(kPlaceless, static_cast<std::int64_t>(number), 0); }
+		// The number it was made with, absent for a place's cell.
+		std::optional<std::uint64_t> placelessNumber() const {
+			return sheetBits == kPlaceless ? std::optional(static_cast<std::uint64_t>(column)) : std::nullopt;
+		}
+
+		bool				 operator==(const WorldCell&) const = default;
+		std::strong_ordering operator<=>(const WorldCell&) const = default;
+
+		// The cell as one number, for random draws: a cell of 0.1 m or more shares it with no other of its size.
+		std::uint64_t key() const;
+
+	  private:
+		friend class WorldGrid;
+		friend struct std::hash<WorldCell>;
+
+		static constexpr std::int64_t kPlaceless = -1;
+
+		WorldCell(std::int64_t onSheet, std::int64_t cellColumn, std::int64_t cellRow)
+			: column(cellColumn),
+			  row(cellRow),
+			  sheetBits(onSheet) {}
+		WorldCell(Sheet onSheet, std::int64_t cellColumn, std::int64_t cellRow)
+			: WorldCell(static_cast<std::int64_t>(onSheet), cellColumn, cellRow) {}
+
+		Sheet sheet() const { return static_cast<Sheet>(sheetBits); }
+
+	  public:
+		// The grid's own numbers for the cell. Sixteen bytes in all: a colonist's memory holds thousands of these.
+		std::int64_t column = 0;
+		std::int64_t row : 56 = 0;
+
+	  private:
+		std::int64_t sheetBits : 8 = 0;
+	};
+	static_assert(sizeof(WorldCell) == 16);
+
+	// One of the pieces a chunk is cut into (WorldGrid::pieces).
+	class ChunkPiece {
+	  public:
+		// The place a share of the way across the piece, west to east, and down it, north to south, each 0 to 1.
+		WorldPoint at(double across, double down) const;
+		WorldPoint middle() const { return at(0.5, 0.5); }
+		double	   squareMeters() const { return sizeMeters.x * sizeMeters.y; }
+
+	  private:
+		friend class WorldGrid;
+
+		ChunkPiece(WorldPoint northWest, glm::dvec2 pieceMeters)
+			: corner(northWest),
+			  sizeMeters(pieceMeters) {}
+
+		WorldPoint corner;
+		glm::dvec2 sizeMeters;
 	};
 
 	// Where places on one sheet may be, in nanometres: x wraps, kept in 0 up to highX (exclusive), and y from lowY up
@@ -73,12 +129,32 @@ namespace world {
 		static const WorldGrid& active();
 		static bool				hasActive();
 
+		bool operator==(const WorldGrid&) const = default;
+
 		std::int32_t columnsAround() const { return columns; }
 		std::int32_t rowsEachWay() const { return rows; }
 		std::int64_t widthNanometers() const;
 		std::int64_t frameReachNanometers() const;
 		SheetExtent	 extent(Sheet sheet) const;
 		bool		 contains(ChunkCoordinate chunk) const;
+
+		// The chunk of a band and a number in it (ChunkCoordinate::band), absent when the world has none.
+		std::optional<ChunkCoordinate> chunkNamed(std::int32_t band, std::int32_t number) const;
+
+		// The chunks that touch `chunk`, at an edge or a corner, north to south and each row west to east. How many
+		// there are varies: a chunk at the world's edge has fewer.
+		std::vector<ChunkCoordinate> neighbors(ChunkCoordinate chunk) const;
+
+		// The chunk cut into pieces about `aboutMeters` on a side, which cover it with none left over and share no
+		// ground: strips from the north, each strip's pieces from the west.
+		std::vector<ChunkPiece> pieces(ChunkCoordinate chunk, double aboutMeters) const;
+
+		// A place in the chunk's own frame, as Frame(chunk).metersExact gives it, on this grid rather than the active
+		// one and with no limit on how far off it is.
+		glm::dvec2 metersInChunk(ChunkCoordinate chunk, WorldPoint point) const;
+
+		// How far a place lies outside a chunk's ground, 0 inside it.
+		double metersToChunk(ChunkCoordinate chunk, WorldPoint point) const;
 
 		// Each answer wraps the column on a sheet that wraps; a chunk or cell past a
 		// sheet's edge is absent.
@@ -91,9 +167,12 @@ namespace world {
 		void						   chunksNear(WorldPoint point, float radiusMeters, std::vector<ChunkCoordinate>& out) const;
 		std::vector<ChunkCoordinate>   chunksCovering(const PointRing& ring) const;
 		WorldCell					   cell(WorldPoint point, CellSize cellSize) const;
-		// The larger of the column and row steps between two chunks, the columns counted the short way round on a
-		// sheet that wraps. Chunks on different sheets are as far apart as an int32 holds.
-		std::int32_t chebyshevDistance(ChunkCoordinate from, ChunkCoordinate to) const;
+		// The middle of a cell of `cellSize`.
+		WorldPoint cellCenter(WorldCell cell, CellSize cellSize) const;
+		// A distance no place in the cell is nearer to `point` than, 0 for the cell the point is in.
+		float metersToCell(WorldPoint point, WorldCell cell, CellSize cellSize) const;
+		// The widest radius cellsNear and chunksNear take.
+		double widestSearchMeters() const;
 		// The cells of `cellSize` a circle reaches, into `out` (cleared first), which a caller keeps to reuse.
 		void						   cellsNear(WorldPoint point, float radiusMeters, CellSize cellSize, std::vector<WorldCell>& out) const;
 
@@ -125,6 +204,14 @@ namespace world {
 		// closingMultiple cells around (a lattice read at several frequencies passes the multiple
 		// that closes them all). North to south the nominal size stands.
 		Lattice lattice(double nominalCellMeters, std::int32_t closingMultiple = 1) const;
+
+		// A place as those lattices take it. For a noise read alone: it says nothing of how far apart two places are.
+		struct NoiseSpot {
+			std::int64_t x = 0;
+			std::int64_t y = 0;
+		};
+		NoiseSpot noiseSpot(WorldPoint point) const;
+		NoiseSpot noiseSpot(WorldCell cell, CellSize cellSize) const; // one spot for the whole cell
 
 		// Where the sheet's metres are on a planet of that radius: the main sheet's cylinder.
 		worldgen::SheetMapping sheetMapping(double planetRadiusMeters) const;

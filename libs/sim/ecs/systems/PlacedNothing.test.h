@@ -6,9 +6,11 @@
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/coordinates/WorldGrid.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include <cstdint>
-#include <optional>
+#include <utility>
+#include <vector>
 
 namespace ecs {
 
@@ -16,27 +18,19 @@ namespace ecs {
 	constexpr std::int32_t kFixtureChunkReach = 4;
 
 	// Every fixture chunk with no placement yet is stored placed with nothing, as the game's placement does for a chunk
-	// it generates empty: a mesh limit over it then need not wait for placement. `lo` and `hi` bound the chunks, for
-	// a fixture whose region lies beyond the usual one: the chunks are the grid's steps from `lo`, so on a
-	// sheet that wraps a bound past the seam names the wrapped column.
-	inline void placeNothingElsewhere(assets::PlacementExecutor& executor,
-									  world::ChunkCoordinate lo = {world::Sheet::Main, -kFixtureChunkReach, -kFixtureChunkReach},
-									  world::ChunkCoordinate hi = {world::Sheet::Main, kFixtureChunkReach, kFixtureChunkReach}) {
-		const world::WorldGrid& grid = world::WorldGrid::active();
-		for (std::int32_t row = 0; row <= hi.row() - lo.row(); ++row) {
-			for (std::int32_t column = 0; column <= hi.column() - lo.column(); ++column) {
-				const std::optional<world::ChunkCoordinate> stepped = grid.neighbor(lo, column, row);
-				if (!stepped.has_value()) {
-					continue;
-				}
-				const world::ChunkCoordinate chunk = *stepped;
-				if (executor.getChunkIndex(chunk) != nullptr) {
-					continue;
-				}
-				assets::AsyncChunkPlacementResult empty{.grid = world::WorldGrid::active()};
-				empty.coord = chunk;
-				executor.storeChunkResult(std::move(empty));
+	// it generates empty: a mesh limit over it then need not wait for placement. `region` is the chunks, for a fixture
+	// whose region lies beyond the usual one.
+	inline void placeNothingElsewhere(
+		assets::PlacementExecutor&					executor,
+		const std::vector<world::ChunkCoordinate>& region = world::test::chunksAround(world::test::chunkAt(0, 0), kFixtureChunkReach)
+	) {
+		for (const world::ChunkCoordinate& chunk : region) {
+			if (executor.getChunkIndex(chunk) != nullptr) {
+				continue;
 			}
+			assets::AsyncChunkPlacementResult empty{.grid = world::WorldGrid::active()};
+			empty.coord = chunk;
+			executor.storeChunkResult(std::move(empty));
 		}
 	}
 

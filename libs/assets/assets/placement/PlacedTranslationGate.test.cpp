@@ -51,9 +51,9 @@ namespace assets {
 		}
 
 		// Steps from the origin's cell to a cell, the short way round.
-		std::tuple<std::int64_t, std::int64_t> cellSteps(world::WorldCell originCell, world::WorldCell cell, std::int64_t cellsAround) {
-			const std::int64_t columns = cell.column - originCell.column;
-			return {((columns % cellsAround) + cellsAround + cellsAround / 2) % cellsAround - cellsAround / 2, cell.row - originCell.row};
+		std::tuple<std::int64_t, std::int64_t> cellSteps(const world::WorldGrid& grid, world::WorldCell originCell, world::WorldCell cell) {
+			const glm::dvec2 meters = world::offsetExact(grid.cellCenter(originCell, kPlacedCellSize), grid.cellCenter(cell, kPlacedCellSize));
+			return {std::llround(meters.x / 4.0), std::llround(meters.y / 4.0)};
 		}
 
 		// What each query answered, in its order: a chunk's or cell's steps, an entity's def and its offset from the origin's
@@ -83,7 +83,7 @@ namespace assets {
 
 			// Each entity filed as the game files it, in the chunk it lies in.
 			PlacementExecutor													  executor(AssetRegistry::Get());
-			std::map<std::tuple<std::int32_t, std::int32_t>, AsyncChunkPlacementResult> byChunk;
+			std::map<world::ChunkCoordinate, AsyncChunkPlacementResult>		  byChunk;
 			for (const Placed& placed : kPlaced) {
 				const world::WorldPoint point = at(placed.at.x, placed.at.y);
 				PlacedEntity			entity;
@@ -91,11 +91,11 @@ namespace assets {
 				entity.offset = ChunkOffset::of(point);
 				const world::ChunkCoordinate held = point.chunk();
 				AsyncChunkPlacementResult&	 result =
-					byChunk.try_emplace({held.column(), held.row()}, AsyncChunkPlacementResult{.coord = held, .grid = grid}).first->second;
+					byChunk.try_emplace(held, AsyncChunkPlacementResult{.coord = held, .grid = grid}).first->second;
 				result.spatialIndex.insert(entity);
 				result.entities.push_back(entity);
 			}
-			for (auto& [steps, result] : byChunk) {
+			for (auto& [chunk, result] : byChunk) {
 				executor.storeChunkResult(std::move(result));
 			}
 
@@ -108,15 +108,14 @@ namespace assets {
 			for (const world::ChunkCoordinate& chunk : grid.chunksCovering(at(-20.0, -520.0), glm::dvec2(540.0, 1040.0))) {
 				trace.chunks.push_back(chunkSteps(origin, chunk));
 			}
-			const std::int64_t	   cellsAround = grid.widthNanometers() / kPlacedCellSize.nanometers();
 			const world::WorldCell originCell = grid.cell(origin, kPlacedCellSize);
 			for (const world::WorldCell& cell : grid.cellsCovering(at(-9.0, -9.0), glm::dvec2(17.5, 18.0), kPlacedCellSize)) {
-				trace.cells.push_back(cellSteps(originCell, cell, cellsAround));
+				trace.cells.push_back(cellSteps(grid, originCell, cell));
 			}
 			std::vector<world::WorldCell> nearCells;
 			grid.cellsNear(at(-0.5, 0.5), 6.0F, kPlacedCellSize, nearCells);
 			for (const world::WorldCell& cell : nearCells) {
-				trace.cells.push_back(cellSteps(originCell, cell, cellsAround));
+				trace.cells.push_back(cellSteps(grid, originCell, cell));
 			}
 
 			record(trace, origin, executor.placedNear(at(0.5, 0.25), 6.0F));
@@ -142,28 +141,28 @@ namespace assets {
 
 	TEST(PlacedTranslationGate, IndexAnswersAreTheSameShiftedByWholeChunks) {
 		const world::WorldGrid earth = world::test::earthSheet();
-		const Trace			   reference = runScenario(earth, {world::Sheet::Main, 0, 0});
+		const Trace			   reference = runScenario(earth, world::test::chunkAt(0, 0));
 		ASSERT_FALSE(reference.hits.empty());
 
-		EXPECT_EQ(runScenario(earth, {world::Sheet::Main, 3, -2}), reference) << "a few chunks over";
-		EXPECT_EQ(runScenario(earth, {world::Sheet::Main, -1, 7}), reference) << "across the sheet's zero";
+		EXPECT_EQ(runScenario(earth, world::test::chunkAt(3, -2)), reference) << "a few chunks over";
+		EXPECT_EQ(runScenario(earth, world::test::chunkAt(-1, 7)), reference) << "across the sheet's zero";
 		// 6,000 chunks is 3,072 km: the scenario's floats are still exact there, its cells and chunks far from zero.
-		EXPECT_EQ(runScenario(earth, {world::Sheet::Main, 6000, -5800}), reference) << "thousands of kilometres out";
-		EXPECT_EQ(runScenario(earth, {world::Sheet::Main, -6000, 5800}), reference) << "thousands of kilometres the other way";
-		EXPECT_EQ(runScenario(earth, {world::Sheet::Main, 19532, 0}), reference) << "just over 10,000 km east";
+		EXPECT_EQ(runScenario(earth, world::test::chunkAt(6000, -5800)), reference) << "thousands of kilometres out";
+		EXPECT_EQ(runScenario(earth, world::test::chunkAt(-6000, 5800)), reference) << "thousands of kilometres the other way";
+		EXPECT_EQ(runScenario(earth, world::test::chunkAt(19532, 0)), reference) << "just over 10,000 km east";
 
 		const world::WorldGrid smallSheet = world::test::smallWrappingSheet();
-		EXPECT_EQ(runScenario(smallSheet, {world::Sheet::Main, 0, 0}), reference) << "astride the seam meridian";
-		EXPECT_EQ(runScenario(smallSheet, {world::Sheet::Main, 1, 3}), reference) << "one chunk east of the seam";
-		EXPECT_EQ(runScenario(smallSheet, {world::Sheet::Main, world::test::kSmallSheetColumns - 1, -4}), reference) << "one chunk west of the seam";
-		EXPECT_EQ(runScenario(smallSheet, {world::Sheet::Main, world::test::kSmallSheetColumns / 2, 0}), reference) << "half the planet round";
+		EXPECT_EQ(runScenario(smallSheet, world::test::chunkAt(0, 0)), reference) << "astride the seam meridian";
+		EXPECT_EQ(runScenario(smallSheet, world::test::chunkAt(1, 3)), reference) << "one chunk east of the seam";
+		EXPECT_EQ(runScenario(smallSheet, world::test::chunkAt(world::test::kSmallSheetColumns - 1, -4)), reference) << "one chunk west of the seam";
+		EXPECT_EQ(runScenario(smallSheet, world::test::chunkAt(world::test::kSmallSheetColumns / 2, 0)), reference) << "half the planet round";
 
 		// A sheet the size of the planet: 55,296 chunks round is 28,312 km.
 		constexpr std::int32_t kPlanetColumns = 55296;
 		const world::WorldGrid planetSheet = world::WorldGrid::wrappingSheet(kPlanetColumns, 20480);
-		EXPECT_EQ(runScenario(planetSheet, {world::Sheet::Main, 0, 0}), reference) << "astride the planet's seam meridian";
-		EXPECT_EQ(runScenario(planetSheet, {world::Sheet::Main, kPlanetColumns / 2, -3}), reference) << "half the planet round";
-		EXPECT_EQ(runScenario(planetSheet, {world::Sheet::Main, 19532, 19000}), reference) << "10,000 km east, 9,700 km south";
+		EXPECT_EQ(runScenario(planetSheet, world::test::chunkAt(0, 0)), reference) << "astride the planet's seam meridian";
+		EXPECT_EQ(runScenario(planetSheet, world::test::chunkAt(kPlanetColumns / 2, -3)), reference) << "half the planet round";
+		EXPECT_EQ(runScenario(planetSheet, world::test::chunkAt(19532, 19000)), reference) << "10,000 km east, 9,700 km south";
 	}
 
 	// An offset is in its chunk: [0, 512 m) east and south of its corner to the micrometre, or there is none. A spot is
@@ -184,7 +183,7 @@ namespace assets {
 		// Every point holds an offset in its own chunk, read back to within a micrometre below it, on either side of
 		// a chunk corner far from the landing.
 		const world::WorldGrid::Scope scope{world::WorldGrid::wrappingSheet(55296, 20480)};
-		const world::test::TestPoints at{world::test::origin({world::Sheet::Main, 19532, -19000})};
+		const world::test::TestPoints at{world::test::origin(world::test::chunkAt(19532, -19000))};
 		for (const glm::dvec2 metres : {glm::dvec2(0.0, 0.0), glm::dvec2(-0.000000001, -0.000000001), glm::dvec2(511.9999999, 0.5),
 										glm::dvec2(-511.9999999, 1023.9999999), glm::dvec2(0.0000005, -0.0000005)}) {
 			const world::WorldPoint point = at(metres.x, metres.y);

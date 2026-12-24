@@ -144,7 +144,7 @@ namespace ecs {
 					executor.storeChunkResult(std::move(result));
 				}
 			}
-			placeNothingElsewhere(executor, {world::Sheet::Main, originChunk.column() - 2, originChunk.row() - 2}, {world::Sheet::Main, originChunk.column() + 2, originChunk.row() + 2});
+			placeNothingElsewhere(executor, world::test::chunksAround(originChunk, 2));
 			world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(7, world::SyntheticMap{}));
 			chunks.setLoadRadius(1);
 			chunks.setUnloadRadius(2);
@@ -435,7 +435,7 @@ namespace ecs {
 		Trace base;
 		{
 			SCOPED_TRACE("Earth-sized main sheet, by the sheet's zero");
-			base = runScenario({world::Sheet::Main, 3, 2});
+			base = runScenario(world::test::chunkAt(3, 2));
 		}
 
 		// The scenario did what it is here for: the wall and the opaque body put him on the polygon path, nav handed
@@ -458,41 +458,41 @@ namespace ecs {
 			EXPECT_EQ(shifted.record, base.record);
 			EXPECT_EQ(shifted.remembered, base.remembered);
 		};
-		expectSame("Earth-sized main sheet, a few chunks over", {world::Sheet::Main, 8, -2});
-		expectSame("Earth-sized main sheet, 3,000 km east and 1,000 km north", {world::Sheet::Main, 6003, -1998});
-		expectSame("Earth-sized main sheet, just over 10,000 km east", {world::Sheet::Main, 19532, 0});
+		expectSame("Earth-sized main sheet, a few chunks over", world::test::chunkAt(8, -2));
+		expectSame("Earth-sized main sheet, 3,000 km east and 1,000 km north", world::test::chunkAt(6003, -1998));
+		expectSame("Earth-sized main sheet, just over 10,000 km east", world::test::chunkAt(19532, 0));
 
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
-		expectSame("small wrapping sheet", {world::Sheet::Main, 5, 3});
-		expectSame("small wrapping sheet, astride the seam meridian", {world::Sheet::Main, 0, -2});
-		expectSame("small wrapping sheet, astride the half-width line", {world::Sheet::Main, world::test::kSmallSheetColumns / 2, -2});
-		expectSame("small wrapping sheet, the origin in the last column", {world::Sheet::Main, world::test::kSmallSheetColumns - 1, -2});
+		expectSame("small wrapping sheet", world::test::chunkAt(5, 3));
+		expectSame("small wrapping sheet, astride the seam meridian", world::test::chunkAt(0, -2));
+		expectSame("small wrapping sheet, astride the half-width line", world::test::chunkAt(world::test::kSmallSheetColumns / 2, -2));
+		expectSame("small wrapping sheet, the origin in the last column", world::test::chunkAt(world::test::kSmallSheetColumns - 1, -2));
 	}
 
 	TEST_F(VisionTranslationGateTest, RememberedShoreIsTheChunksStoredShore) {
 		{
 			SCOPED_TRACE("by the landing");
-			expectShoreAsStored({world::Sheet::Main, 0, 0});
+			expectShoreAsStored(world::test::chunkAt(0, 0));
 		}
 		{
 			SCOPED_TRACE("3,000 km east and 1,000 km north");
-			expectShoreAsStored({world::Sheet::Main, 6003, -1998});
+			expectShoreAsStored(world::test::chunkAt(6003, -1998));
 		}
 		{
 			SCOPED_TRACE("just over 10,000 km east");
-			expectShoreAsStored({world::Sheet::Main, 19532, 0});
+			expectShoreAsStored(world::test::chunkAt(19532, 0));
 		}
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
 		{
 			SCOPED_TRACE("small wrapping sheet, the last column");
-			expectShoreAsStored({world::Sheet::Main, world::test::kSmallSheetColumns - 1, -2});
+			expectShoreAsStored(world::test::chunkAt(world::test::kSmallSheetColumns - 1, -2));
 		}
 		{
 			SCOPED_TRACE("small wrapping sheet, the column east of the half-width line");
-			expectShoreAsStored({world::Sheet::Main, world::test::kSmallSheetColumns / 2, -2});
+			expectShoreAsStored(world::test::chunkAt(world::test::kSmallSheetColumns / 2, -2));
 		}
 		SCOPED_TRACE("small wrapping sheet, a metre west of the seam looking east across it");
-		expectShoreAsStored({world::Sheet::Main, 0, -2}, {16.0, 30.0}, {-1.0, 30.0});
+		expectShoreAsStored(world::test::chunkAt(0, -2), {16.0, 30.0}, {-1.0, 30.0});
 	}
 
 } // namespace ecs

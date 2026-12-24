@@ -407,9 +407,9 @@ namespace queries {
 		uint16_t row = 0;
 		/// Candidates whose pass-overs were asked (verdicts, regrowth, reach, claims).
 		uint32_t visits = 0;
-		/// Memory cells this evaluation opened or looked for while walking outward in rings. A walk is shared by the
+		/// Memory cells this evaluation opened or looked for while walking outward in circles. A walk is shared by the
 		/// decision's queries, so this depends on what was asked before in the decision: cells another query opened
-		/// are not counted again, and the rings it looked in count toward when the walk opens every occupied cell left.
+		/// are not counted again, and the circles it looked in count toward when the walk opens every occupied cell left.
 		uint32_t cellsTouched = 0;
 		/// The answer is the creature's recorded wait: nothing it read has changed, so nothing was walked.
 		bool fromWait = false;
@@ -610,12 +610,12 @@ namespace queries {
 			std::size_t next = 0;
 		};
 
-		/// An occupied cell of a definition (`ring` negative), or the next ring of cells around the walk's origin to look
-		/// in, keyed by the nearest any of it can be.
+		/// An occupied cell of a definition, or the next circle round the walk's origin to look for them in (`circleMeters`
+		/// above 0), keyed by the nearest any of it not looked in yet can be.
 		struct CellStep {
 			float	 distanceSquared = 0.0F;
 			uint32_t cell = 0;
-			int32_t	 ring = -1;
+			float	 circleMeters = 0.0F;
 		};
 
 		struct ThingStep {
@@ -642,14 +642,15 @@ namespace queries {
 		struct DefinitionWalk {
 			uint32_t			   definition = 0;
 			world::WorldPoint	   origin;
-			std::vector<CellStep>  cells;	// heap: occupied cells and rings not yet opened
+			std::vector<CellStep>  cells;	// heap: occupied cells and circles not yet opened
 			std::vector<ThingStep> opened;	// heap: things of opened cells not yet ordered
 			std::vector<ThingStep> ordered; // nearest first
-			/// Cells looked for while walking outward in rings, which stops once it would cost more than opening every
+			/// Cells looked for while walking outward in circles, which stops once it would cost more than opening every
 			/// occupied cell.
-			uint32_t ringLookups = 0;
-			/// Occupied cells the rings have found.
-			uint32_t ringFound = 0;
+			std::size_t lookups = 0;
+			/// Which occupied cells the circles have found, and how many.
+			std::vector<bool> found;
+			std::size_t		  foundCount = 0;
 		};
 
 		/// The walks of one decision: one per remembered definition its queries read and origin they read it from, valid while
@@ -705,6 +706,7 @@ namespace queries {
 		CandidateMemo				memo;
 		std::vector<DrawnPoints>	drawn; // the first `drawnUsed` are this decision's
 		std::size_t					drawnUsed = 0;
+		std::vector<world::WorldCell> nearCells;
 		std::vector<QueryCandidate> upperClass;
 		std::vector<QueryCandidate> lowerClass;
 		std::vector<QueryCandidate> fallbackClass;

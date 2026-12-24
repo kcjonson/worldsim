@@ -65,9 +65,10 @@ namespace assets {
 	};
 	static_assert(sizeof(ChunkOffset) == 8);
 
-	/// Metres from `chunk`'s north-west corner to `point`, the short way round `grid`: a world point in the chunk's
-	/// frame, for a query of the chunk's index. Outside [0, 512) on an axis when the point is not in the chunk.
-	[[nodiscard]] glm::dvec2 metersInChunk(const world::WorldGrid& grid, world::ChunkCoordinate chunk, world::WorldPoint point);
+	/// A world point in the frame of `chunk`, as a query of the chunk's index takes it.
+	[[nodiscard]] inline glm::dvec2 metersInChunk(const world::WorldGrid& grid, world::ChunkCoordinate chunk, world::WorldPoint point) {
+		return grid.metersInChunk(chunk, point);
+	}
 
 	/// A placed entity in the world: what placement makes and a chunk's index files.
 	struct PlacedEntity {

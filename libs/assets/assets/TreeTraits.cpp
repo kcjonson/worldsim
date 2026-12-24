@@ -1,7 +1,6 @@
 #include "TreeTraits.h"
 
 #include "assets/AssetDefinition.h"
-#include "world/coordinates/Nanometers.h"
 #include "world/generation/GroveField.h"
 
 #include <array>
@@ -48,11 +47,8 @@ namespace assets {
 			return h;
 		}
 
-		// Each coordinate's low 32 bits, as when the cell was 32-bit: a trait cell's column stays under
-		// 2^32 on a planet up to WorldGrid::planet's 10 Earth radii.
-		uint64_t cellHash(TraitCell cell, uint64_t salt) {
-			const uint64_t packed = (static_cast<uint64_t>(static_cast<uint32_t>(cell.x)) << 32) | static_cast<uint32_t>(cell.y);
-			return mix64(salt ^ mix64(packed));
+		uint64_t cellHash(world::WorldCell cell, uint64_t salt) {
+			return mix64(salt ^ mix64(cell.key()));
 		}
 
 		// [0,1)
@@ -91,7 +87,7 @@ namespace assets {
 			float grove = 0.0F; // the grove field
 		};
 
-		template <typename ReadFields> TreeTraits traitsOf(const AssetDefinition& def, TraitCell cell, uint64_t worldSeed, ReadFields readFields) {
+		template <typename ReadFields> TreeTraits traitsOf(const AssetDefinition& def, world::WorldCell cell, uint64_t worldSeed, ReadFields readFields) {
 			const uint64_t defSalt = worldSeed ^ nameHash(def.defName);
 
 			TreeTraits traits;
@@ -122,30 +118,17 @@ namespace assets {
 			return traits;
 		}
 
-		constexpr int64_t kTraitCellNanometers = world::nanometers::kPerMeter / 10;
-
 	} // namespace
 
-	TraitCell traitCell(const world::WorldGrid& sheet, world::ChunkCoordinate chunk, glm::dvec2 metersInChunk) {
-		using world::nanometers::floorDivide;
-		using world::nanometers::fromMeters;
-		using world::nanometers::kPerChunk;
-		const int64_t x =
-			world::nanometers::floorModulo(static_cast<int64_t>(chunk.column()) * kPerChunk + fromMeters(metersInChunk.x), sheet.widthNanometers());
-		const int64_t y = static_cast<int64_t>(chunk.row()) * kPerChunk + fromMeters(metersInChunk.y);
-		return {floorDivide(x, kTraitCellNanometers), floorDivide(y, kTraitCellNanometers)};
-	}
-
-	TreeTraits computeTreeTraits(
-		const AssetDefinition& def, const world::WorldGrid& sheet, world::ChunkCoordinate chunk, glm::dvec2 metersInChunk, uint64_t worldSeed
-	) {
-		const TraitCell cell = traitCell(sheet, chunk, metersInChunk);
-		return traitsOf(def, cell, worldSeed, [&sheet, cell, worldSeed] {
-			const int64_t x = cell.x * kTraitCellNanometers;
-			const int64_t y = cell.y * kTraitCellNanometers;
+	TreeTraits computeTreeTraits(const AssetDefinition& def, const world::WorldGrid& grid, world::WorldPoint point, uint64_t worldSeed) {
+		const world::WorldCell cell = grid.cell(point, kTraitCellSize);
+		return traitsOf(def, cell, worldSeed, [&grid, cell, worldSeed] {
+			const world::WorldGrid::NoiseSpot spot = grid.noiseSpot(cell, kTraitCellSize);
 			return FieldReads{
-				.age = world::grove::warpedNoise(sheet.lattice(kAgeFeatureMeters, world::grove::kClosingMultiple), x, y, worldSeed ^ kAgeFieldSalt),
-				.grove = world::grove::SheetGroveField(sheet, worldSeed).groveValue(x, y),
+				.age = world::grove::warpedNoise(
+					grid.lattice(kAgeFeatureMeters, world::grove::kClosingMultiple), spot.x, spot.y, worldSeed ^ kAgeFieldSalt
+				),
+				.grove = world::grove::SheetGroveField(grid, worldSeed).groveValue(spot.x, spot.y),
 			};
 		});
 	}

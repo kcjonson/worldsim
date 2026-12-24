@@ -9,8 +9,6 @@
 #include "world/coordinates/WorldGrid.h"
 #include "world/coordinates/WorldPoint.h"
 
-#include <glm/vec2.hpp>
-
 #include <cstdint>
 
 namespace assets {
@@ -24,25 +22,15 @@ namespace assets {
 		bool operator==(const TreeTraits&) const = default;
 	};
 
-	/// The cell a tree's traits are drawn from: the 0.1 m cell, floored, of the spot `metersInChunk` from `chunk`'s
-	/// north-west corner, its column wrapped round `sheet` and no other grid (docs/technical/world-coordinates.md
-	/// section 8).
-	struct TraitCell {
-		int64_t x = 0; // 64 bits: the columns run past an int32 on a large planet
-		int64_t y = 0;
-
-		bool operator==(const TraitCell&) const = default;
-	};
-
-	[[nodiscard]] TraitCell traitCell(const world::WorldGrid& sheet, world::ChunkCoordinate chunk, glm::dvec2 metersInChunk);
+	/// The size of the cells a tree's traits are drawn from (docs/technical/world-coordinates.md section 8).
+	inline constexpr world::CellSize kTraitCellSize = *world::CellSize::fromMillimeters(100);
 
 	/// Feature size of the age field: old stands and young regrowth form patches about this wide.
 	inline constexpr float kAgeFeatureMeters = 30.0F;
 
 	/// The traits of an instance of `def` at a spot: from its trait cell, so callers holding slightly different
-	/// places for one tree agree, with the age and grove fields read through the sheet's lattices at the cell's corner.
-	[[nodiscard]] TreeTraits computeTreeTraits(
-		const AssetDefinition& def, const world::WorldGrid& sheet, world::ChunkCoordinate chunk, glm::dvec2 metersInChunk, uint64_t worldSeed
-	);
+	/// places for one tree agree, with the age and grove fields read on `grid` once for the cell.
+	[[nodiscard]] TreeTraits
+	computeTreeTraits(const AssetDefinition& def, const world::WorldGrid& grid, world::WorldPoint point, uint64_t worldSeed);
 
 } // namespace assets

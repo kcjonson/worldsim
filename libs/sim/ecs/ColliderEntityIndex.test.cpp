@@ -212,7 +212,7 @@ TEST_F(ColliderEntityIndexTest, RefreshWithNothingChangedMovesNoRevision) {
 // A box across the seam of a sheet that wraps finds the entries either side of it: in the last column and in the first.
 TEST_F(ColliderEntityIndexTest, QueryBoxAcrossTheSeamFindsBothSides) {
 	world::WorldGrid::Scope grid{world::test::smallWrappingSheet()};
-	const world::WorldPoint middle = world::test::origin({world::Sheet::Main, 7, 3});
+	const world::WorldPoint middle = world::test::origin(world::test::chunkAt(7, 3));
 	const double			seam = -7.0 * static_cast<double>(world::kChunkWorldSize); // the west edge of column 0
 	World					world;
 	std::vector<EntityID>	placed;
@@ -225,7 +225,7 @@ TEST_F(ColliderEntityIndexTest, QueryBoxAcrossTheSeamFindsBothSides) {
 	}
 	ColliderEntityIndex index;
 	static_cast<void>(index.refresh(world, AssetRegistry::Get()));
-	ASSERT_NE(index.find(placed.front())->point.chunk().column(), index.find(placed.back())->point.chunk().column())
+	ASSERT_NE(index.find(placed.front())->point.chunk(), index.find(placed.back())->point.chunk())
 		<< "test setup: the entries lie either side of the seam";
 
 	std::vector<const ColliderEntityIndex::Entry*> found;

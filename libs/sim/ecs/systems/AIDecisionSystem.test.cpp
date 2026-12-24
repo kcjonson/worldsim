@@ -7,6 +7,7 @@
 #include "ColonyStock.h"
 #include "CraftMaterials.h"
 #include "../Ownership.h"
+#include "../PlaceKeys.test.h"
 #include "../UniqueItems.h"
 #include <construction/ConstructionPoints.test.h>
 #include "ActionSystem.h"
@@ -94,6 +95,7 @@
 #include <world/chunk/IWorldSampler.h>
 #include <world/chunk/SyntheticWorldSampler.h>
 #include <world/chunk/TerrainPolygonQuery.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include <core/Vec2i64.h>
 
@@ -13275,7 +13277,7 @@ namespace ecs::test {
 		nav->finishPendingBuilds();
 		ASSERT_FALSE(nav->hasMesh()) << "his limit waits on chunk (1, 0), not loaded yet";
 		stream({256.0F, 256.0F}); // the colonist's hold loads chunk (1, 0)
-		ASSERT_NE(chunks->getChunk({world::Sheet::Main, 1, 0}), nullptr);
+		ASSERT_NE(chunks->getChunk(world::test::chunkAt(1, 0)), nullptr);
 		nav->finishPendingBuilds();
 		ASSERT_TRUE(nav->inSimArea(kLanding + kBush)) << "he sees the bush across";
 		ASSERT_FALSE(nav->connected(kLanding + kAt, kLanding + kBush));
@@ -13628,8 +13630,8 @@ namespace ecs::test {
 	TEST(TaskClear, ForgetsTheFailedRoute) {
 		Task task;
 		task.navState = NavState::CantFindWayTo;
-		task.sourceChoices.push({.sourceKey = 42});
-		task.sourceChoices.push({.sourceKey = 43});
+		task.sourceChoices.push({.sourceKey = numberedKey(42)});
+		task.sourceChoices.push({.sourceKey = numberedKey(43)});
 		task.clear();
 		EXPECT_EQ(task.navState, NavState::Traveling);
 		EXPECT_TRUE(task.sourceChoices.empty());

@@ -11,6 +11,7 @@
 #include "components/WildAnimal.h"
 
 #include <glm/geometric.hpp>
+#include <world/coordinates/WorldPointTestSupport.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -37,7 +38,7 @@ namespace ecs::test {
 			};
 		}
 
-		const world::ChunkCoordinate kChunk(world::Sheet::Main, 12, -7);
+		const world::ChunkCoordinate kChunk = world::test::chunkAt(12, -7);
 
 	} // namespace
 
@@ -53,17 +54,17 @@ namespace ecs::test {
 			EXPECT_EQ(first[i].point, again[i].point);
 			EXPECT_EQ(first[i].point.chunk(), kChunk) << "an animal stands in the chunk that placed it";
 		}
-		// Sixteen squares at chance 1, two to four a herd.
+		// Sixteen pieces at chance 1, two to four a herd.
 		EXPECT_GE(first.size(), 32U);
 		EXPECT_LE(first.size(), 64U);
 		const std::vector<HerdAnimal> otherSeed = herdsInChunk(library, kChunk, 424243, ground);
-		const std::vector<HerdAnimal> otherChunk = herdsInChunk(library, world::ChunkCoordinate(world::Sheet::Main, 13, -7), 424242, ground);
+		const std::vector<HerdAnimal> otherChunk = herdsInChunk(library, world::test::chunkAt(13, -7), 424242, ground);
 		EXPECT_NE(first.front().point, otherSeed.front().point);
 		EXPECT_NE(first.front().point.metersInChunk(), otherChunk.front().point.metersInChunk());
 	}
 
 	// A seed's herds are these to the nanometre with every compiler and standard library: the whole chunk's count, its
-	// first herd, and its last, which stands where it does only when every square before it drew what it should.
+	// first herd, and its last, which stands where it does only when every piece before it drew what it should.
 	TEST(WildAnimalsTest, ASeedsHerdsAreTheseEverywhere) {
 		const std::vector<HerdAnimal> animals = herdsInChunk(deerLibrary(), kChunk, 424242, everywhere(world::Biome::TemperateGrassland));
 		ASSERT_EQ(animals.size(), 41U);
@@ -81,6 +82,25 @@ namespace ecs::test {
 			const glm::dvec2 stands = animals[index].point.metersInChunk();
 			EXPECT_EQ(animals[index].point, world::WorldPoint(kChunk, inChunk)) << index << " stands at " << stands.x << ", " << stands.y;
 		}
+	}
+
+	// The herds to the square kilometre over many chunks are the row's chance to a square of 128 m.
+	TEST(WildAnimalsTest, HerdsToTheAreaAreTheRowsChance) {
+		assets::EntryLibrary library = deerLibrary();
+		assets::HerdRow&	 row = library.creatures.front().herds.front();
+		row.chance = 0.25F;
+		row.fewest = 1;
+		row.most = 1;
+		constexpr int kChunksEachWay = 20;
+		size_t		  herds = 0;
+		for (int east = 0; east < kChunksEachWay; ++east) {
+			for (int south = 0; south < kChunksEachWay; ++south) {
+				herds += herdsInChunk(library, world::test::chunkFrom(kChunk, east, south), 424242, everywhere(world::Biome::TemperateGrassland)).size();
+			}
+		}
+		const double squareKilometers = kChunksEachWay * kChunksEachWay * 0.512 * 0.512;
+		const double expected = 0.25 / (0.128 * 0.128);
+		EXPECT_NEAR(static_cast<double>(herds) / squareKilometers, expected, expected * 0.05);
 	}
 
 	// A herd is as large as its row says and stands within its spread of one point, so no two of it are farther apart
@@ -107,10 +127,10 @@ namespace ecs::test {
 	TEST(WildAnimalsTest, HerdsGoDownOncePerPlacedChunkInChunkOrder) {
 		using world::ChunkChange;
 		using world::ChunkChangeKind;
-		const world::ChunkCoordinate west(world::Sheet::Main, -1, 0);
-		const world::ChunkCoordinate south(world::Sheet::Main, 0, 3);
-		const world::ChunkCoordinate east(world::Sheet::Main, 2, 0);
-		const world::ChunkCoordinate north(world::Sheet::Main, 0, -3);
+		const world::ChunkCoordinate west = world::test::chunkFrom(world::test::chunkAt(0, 0), -1, 0);
+		const world::ChunkCoordinate south = world::test::chunkAt(0, 3);
+		const world::ChunkCoordinate east = world::test::chunkAt(2, 0);
+		const world::ChunkCoordinate north = world::test::chunkAt(0, -3);
 		HerdChunks					 herds;
 
 		const std::vector<ChunkChange> landing{
@@ -120,7 +140,7 @@ namespace ecs::test {
 			{south, ChunkChangeKind::Placed},
 			{west, ChunkChangeKind::Placed},
 		};
-		EXPECT_EQ(herds.fresh(landing), (std::vector<world::ChunkCoordinate>{west, south, east}));
+		EXPECT_EQ(herds.fresh(landing), (std::vector<world::ChunkCoordinate>{south, east, west}));
 		herds.record(west);
 		herds.record(east);
 

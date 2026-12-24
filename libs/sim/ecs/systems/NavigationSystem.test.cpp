@@ -2354,7 +2354,7 @@ TEST_F(NavigationSystemTest, PlacementSwapInOneTickKeepsAndScans) {
 	ASSERT_TRUE(obstacleMeshed(sys, leaving));
 	ASSERT_FALSE(sys.inSimArea(kLanding + arriving));
 
-	const ChunkCoordinate leavingChunk = world::WorldGrid::active().neighbor(kLanding.chunk(), -1, 0).value();
+	const ChunkCoordinate leavingChunk = world::test::chunkFrom(kLanding.chunk(), -1, 0);
 	executor.unloadChunk(leavingChunk);
 	placeObstacles(executor, "Test_NavSwapObstacle", {arriving});
 	settle(sys);
@@ -2463,7 +2463,7 @@ TEST_F(NavigationSystemTest, CameraMoveWithNoMoverNearbyMeshesNothing) {
 	frame({1300.0F, 300.0F});
 	frame({1300.0F, 300.0F});
 	settle(sys);
-	ASSERT_NE(chunks->getChunk({world::Sheet::Main, 2, 0}), nullptr) << "the camera loaded the far chunk";
+	ASSERT_NE(chunks->getChunk(world::test::chunkAt(2, 0)), nullptr) << "the camera loaded the far chunk";
 	EXPECT_FALSE(sys.inSimArea(kLanding + farObstacle)) << "its ground is not meshed";
 	frame({800.0F, -700.0F});
 	frame({10.0F, 10.0F});
@@ -2509,7 +2509,7 @@ TEST_F(NavigationSystemTest, AWildAnimalHoldsNoGroundAndStepsOnlyOnAnothersMesh)
 	settle(sys);
 	EXPECT_TRUE(world.chunkHolds().holds(home));
 	EXPECT_FALSE(world.chunkHolds().holds(animal)) << "the colonist holds chunks, the animal none";
-	ASSERT_NE(chunks->getChunk({world::Sheet::Main, 2, 0}), nullptr) << "the animal's chunk is loaded";
+	ASSERT_NE(chunks->getChunk(world::test::chunkAt(2, 0)), nullptr) << "the animal's chunk is loaded";
 	EXPECT_FALSE(sys.inSimArea(kLanding + far)) << "and nothing meshed it";
 	EXPECT_EQ(sys.stepWithinSight(animal, kLanding + far, kLanding + far + glm::vec2(1.0F, 0.0F)), kLanding + far);
 	ASSERT_TRUE(sys.inSimArea(kLanding + glm::vec2(12.0F, 10.0F)));
@@ -2774,7 +2774,7 @@ TEST_F(NavigationSystemTest, WantedChunkTheCameraLoadsWaitsForAMover) {
 	chunks->update(fromLanding(768.0F, 256.0F)); // the camera alone loads (1, 0)
 	chunks->finishPendingGeneration();
 	placeEveryChunk(*chunks);
-	ASSERT_NE(chunks->getChunk({world::Sheet::Main, 1, 0}), nullptr);
+	ASSERT_NE(chunks->getChunk(world::test::chunkAt(1, 0)), nullptr);
 	sys.resetNavQueryStats();
 	for (int i = 0; i < 4; ++i) {
 		step(world, sys);
@@ -2814,7 +2814,7 @@ TEST_F(NavigationSystemTest, UnloadedChunkKeepsItsGroundAndObstaclesAndReloadPat
 	const EntityID mover = addColonist(world, {490.0F, 256.0F}, "Walker"); // its disc meets chunks (0, 0) and (1, 0)
 	const auto load = [&](glm::vec2 camera) { loadFor(*chunks, sys, camera); };
 	load({256.0F, 256.0F});
-	ASSERT_NE(chunks->getChunk({world::Sheet::Main, 1, 0}), nullptr);
+	ASSERT_NE(chunks->getChunk(world::test::chunkAt(1, 0)), nullptr);
 	settle(sys);
 	ASSERT_FALSE(meshClear(sys, obstacleAt)) << "the obstacle is in";
 	ASSERT_TRUE(sys.inSimArea(fromLanding(530.0F, 256.0F)));
@@ -2823,8 +2823,8 @@ TEST_F(NavigationSystemTest, UnloadedChunkKeepsItsGroundAndObstaclesAndReloadPat
 	ecs::setPosition(world, mover, fromLanding(900.0F, 256.0F));
 	load({900.0F, 256.0F});
 	settle(sys); // the mover's limit where it now stands
-	ASSERT_EQ(chunks->getChunk({world::Sheet::Main, 0, 0}), nullptr);
-	executor.unloadChunk({world::Sheet::Main, 0, 0});
+	ASSERT_EQ(chunks->getChunk(world::test::chunkAt(0, 0)), nullptr);
+	executor.unloadChunk(world::test::chunkAt(0, 0));
 	sys.resetNavQueryStats();
 	settle(sys);
 	EXPECT_TRUE(sys.inSimArea(kLanding + obstacleAt)) << "the unloaded chunk's ground stays";
@@ -2837,7 +2837,7 @@ TEST_F(NavigationSystemTest, UnloadedChunkKeepsItsGroundAndObstaclesAndReloadPat
 	const std::uint64_t before		   = sys.generation();
 	ecs::setPosition(world, mover, fromLanding(490.0F, 256.0F));
 	load({256.0F, 256.0F});
-	ASSERT_NE(chunks->getChunk({world::Sheet::Main, 0, 0}), nullptr);
+	ASSERT_NE(chunks->getChunk(world::test::chunkAt(0, 0)), nullptr);
 	placeObstacles(executor, "Test_NavUnloadObstacle", {obstacleAt});
 	settle(sys);
 	EXPECT_EQ(sys.navQueryStats().navPatches, 0u) << "the reload patched the nav mesh";
@@ -3264,7 +3264,7 @@ TEST_F(NavigationSystemTest, LandAroundWaterPinchedAtAChunkCornerIsValid) {
 	for (std::size_t index = 0; index < steps.size(); ++index) {
 		constexpr float kSide = static_cast<float>(world::kChunkSize);
 		const auto [east, south] = steps[index];
-		round[index] = world::WorldGrid::active().neighbor(kLanding.chunk(), east, south).value();
+		round[index] = world::test::chunkFrom(kLanding.chunk(), east, south);
 		chunks->update(kLanding + glm::vec2((static_cast<float>(east) + 0.5F) * kSide, (static_cast<float>(south) + 0.5F) * kSide));
 	}
 	chunks->finishPendingGeneration();
@@ -3279,7 +3279,7 @@ TEST_F(NavigationSystemTest, LandAroundWaterPinchedAtAChunkCornerIsValid) {
 		for (const world::TerrainRing& ring : chunk->terrainPolygons().navRings) {
 			touchesCorner = touchesCorner || (ring.blocksMovement && std::find(ring.ring.begin(), ring.ring.end(), corner) != ring.ring.end());
 		}
-		ASSERT_TRUE(touchesCorner) << "chunk (" << coord.column() << ", " << coord.row() << ") has no water piece ending at (0, 0)";
+		ASSERT_TRUE(touchesCorner) << "chunk " << world::chunkText(coord) << " has no water piece ending at (0, 0)";
 	}
 
 	ConstructionWorld cw;
@@ -3781,7 +3781,7 @@ TEST_F(NavigationSystemTest, BuiltWallAstrideTheSeamOnASheetThatWraps) {
 	ASSERT_GT(period, 0);
 	for (const std::int32_t column : {0, world::test::kSmallSheetColumns / 2}) {
 		SCOPED_TRACE(column == 0 ? "astride the seam meridian" : "astride the half-width line");
-		const world::test::TestPoints at{world::test::origin({world::Sheet::Main, column, 0})};
+		const world::test::TestPoints at{world::test::origin(world::test::chunkAt(column, 0))};
 		// The mover just west of the line, so the chunks nav walks and the chunk manager loads are numbered alike.
 		const world::WorldPoint		  standing = at(-5.0, 0.0);
 		const world::ChunkCoordinate  held = standing.chunk();
@@ -3793,7 +3793,7 @@ TEST_F(NavigationSystemTest, BuiltWallAstrideTheSeamOnASheetThatWraps) {
 		chunks.finishPendingGeneration();
 		placeEveryChunk(chunks);
 		PlacementExecutor					executor(AssetRegistry::Get());
-		placeNothingElsewhere(executor, {world::Sheet::Main, held.column() - 2, held.row() - 2}, {world::Sheet::Main, held.column() + 2, held.row() + 2});
+		placeNothingElsewhere(executor, world::test::chunksAround(held, 2));
 
 		ConstructionWorld			cw;
 		const SegmentCommitResult	wall = cw.commitSegment(at(-2.0, 0.0), at(2.0, 0.0), "Wood", "Standard", kInvalidFoundation, cw.version());
@@ -3854,7 +3854,7 @@ TEST_F(NavigationSystemTest, MeshReadsMeetBlockedFacesAcrossTheSeam) {
 	for (const std::int32_t column : {world::test::kSmallSheetColumns / 2, 0}) {
 		SCOPED_TRACE(column == 0 ? "the seam meridian" : "the half-width line");
 		Read& read = reads.emplace_back();
-		const world::test::TestPoints at{world::test::origin({world::Sheet::Main, column, 0})};
+		const world::test::TestPoints at{world::test::origin(world::test::chunkAt(column, 0))};
 		const world::WorldPoint		  line = at(0.0, 0.0);
 		const world::WorldPoint		  standing = at(-5.0, 0.0);
 
@@ -3866,7 +3866,7 @@ TEST_F(NavigationSystemTest, MeshReadsMeetBlockedFacesAcrossTheSeam) {
 		placeEveryChunk(chunks);
 		PlacementExecutor					executor(AssetRegistry::Get());
 		const ChunkCoordinate				held = standing.chunk();
-		placeNothingElsewhere(executor, {world::Sheet::Main, held.column() - 2, held.row() - 2}, {world::Sheet::Main, held.column() + 2, held.row() + 2});
+		placeNothingElsewhere(executor, world::test::chunksAround(held, 2));
 
 		ConstructionWorld	   cw;
 		std::vector<SegmentId> astride;
@@ -4545,7 +4545,7 @@ TEST_F(NavigationSystemTest, TerrainChangeOnMeshedChunkRederivesItsWater) {
 	EXPECT_EQ(sys.navQueryStats().waterChunksVisited, 0U) << chunks->generatedChunkCount() << " chunks loaded, none changed";
 	ASSERT_EQ(sys.generation(), generation);
 
-	const ChunkCoordinate origin{world::Sheet::Main, 0, 0};
+	const ChunkCoordinate origin = world::test::chunkAt(0, 0);
 	ASSERT_NE(chunks->getChunk(origin), nullptr);
 	const std::uint32_t version = chunks->getChunk(origin)->terrainPolygons().version;
 	chunks->rebuildGround(origin);
@@ -4579,7 +4579,7 @@ TEST_F(NavigationSystemTest, GroundWithoutPlacementServesNoLimit) {
 	sys.setPlacementData(&executor);
 	sys.setConstructionWorld(&cw);
 	settle(sys);
-	ASSERT_TRUE(chunks->groundReady({world::Sheet::Main, 0, 0}));
+	ASSERT_TRUE(chunks->groundReady(world::test::chunkAt(0, 0)));
 	EXPECT_FALSE(sys.hasMesh()) << "ground ready, nothing handed over";
 
 	for (const world::Chunk* chunk : chunks->getLoadedChunks()) {
@@ -4642,7 +4642,7 @@ TEST_F(NavigationSystemTest, RemovalsInATickArePatchedOnce) {
 	ASSERT_TRUE(std::none_of(obstacles.begin(), obstacles.end(), [&](glm::vec2 t) { return meshClear(sys, t); }));
 
 	for (const glm::vec2 t : obstacles) {
-		ASSERT_TRUE(executor.removeEntity({world::Sheet::Main, 0, 0}, kLanding + t, "Test_NavGroupObstacle"));
+		ASSERT_TRUE(executor.removeEntity(world::test::chunkAt(0, 0), kLanding + t, "Test_NavGroupObstacle"));
 	}
 	sys.resetNavQueryStats();
 	step(world, sys);
@@ -5317,8 +5317,7 @@ TEST_F(NavigationSystemTest, FarTeleportMeshesOnArrival) {
 	chunks.finishPendingGeneration();
 	placeEveryChunk(chunks);
 	WalkRig rig({0.0F, 0.0F}, &chunks);
-	placeNothingElsewhere(rig.executor, {world::Sheet::Main, farChunk.column() - kFixtureChunkReach, farChunk.row() - kFixtureChunkReach},
-						  {world::Sheet::Main, farChunk.column() + kFixtureChunkReach, farChunk.row() + kFixtureChunkReach});
+	placeNothingElsewhere(rig.executor, world::test::chunksAround(farChunk, kFixtureChunkReach));
 	rig.start();
 	const EntityID colonist = needyColonist(rig, {0.0F, 0.0F}, "thirst", 100.0F);
 	rig.world.update(0.1F);
@@ -5345,8 +5344,7 @@ TEST_F(NavigationSystemTest, FarPointsJustOffTheMeshAreSnappedOnto) {
 	chunks.finishPendingGeneration();
 	placeEveryChunk(chunks);
 	WalkRig rig({0.0F, 0.0F}, &chunks);
-	placeNothingElsewhere(rig.executor, {world::Sheet::Main, farChunk.column() - kFixtureChunkReach, farChunk.row() - kFixtureChunkReach},
-						  {world::Sheet::Main, farChunk.column() + kFixtureChunkReach, farChunk.row() + kFixtureChunkReach});
+	placeNothingElsewhere(rig.executor, world::test::chunksAround(farChunk, kFixtureChunkReach));
 	rig.start();
 	const EntityID colonist = needyColonist(rig, {0.0F, 0.0F}, "thirst", 100.0F);
 	rig.world.update(0.1F);
@@ -5613,7 +5611,7 @@ TEST_F(NavigationSystemTest, CameraComingAndGoingLeavesTheGeneration) {
 	const std::uint64_t generation = sys.generation();
 
 	stand(1);
-	ASSERT_NE(chunks->getChunk({world::Sheet::Main, 1, 0}), nullptr) << "the camera loaded chunk (1, 0)";
+	ASSERT_NE(chunks->getChunk(world::test::chunkAt(1, 0)), nullptr) << "the camera loaded chunk (1, 0)";
 	ASSERT_FALSE(sys.inSimArea(fromLanding(768.0F, 256.0F))) << "and meshed it";
 	EXPECT_EQ(sys.generation(), generation);
 	for (int i = 2; i < 22; ++i) {
@@ -5717,7 +5715,7 @@ namespace {
 		assets::PlacementExecutor					placement{AssetRegistry::Get()};
 
 		MoverWalk() {
-			placeNothingElsewhere(placement, {world::Sheet::Main, -50, 0}, {world::Sheet::Main, 50, 0});
+			placeNothingElsewhere(placement, world::test::chunksAround(world::test::chunkAt(0, 0), 50, 0));
 			sys.setChunkManager(walk.chunks.get());
 			sys.setPlacementData(&placement);
 			sys.setConstructionWorld(&cw);
@@ -5749,7 +5747,7 @@ TEST_F(NavigationSystemTest, GroundAMoverHeldIsNeverDropped) {
 	}
 	walk.moverTo(40);
 	for (int i = 0; i < 20; ++i) {
-		EXPECT_EQ(walk.walk.chunks->getChunk({world::Sheet::Main, i, 0}), nullptr) << "chunk " << i << " is still loaded";
+		EXPECT_EQ(walk.walk.chunks->getChunk(world::test::chunkAt(i, 0)), nullptr) << "chunk " << i << " is still loaded";
 		EXPECT_TRUE(walk.sys.inSimArea(kLanding + ChunkWalk::centre(i))) << "chunk " << i << " lost its ground";
 	}
 }
@@ -5759,7 +5757,7 @@ TEST_F(NavigationSystemTest, GroundAMoverHeldIsNeverDropped) {
 TEST_F(NavigationSystemTest, OnlyAMoverMeshesAChunkTheCameraLoads) {
 	MoverWalk walk;
 	walk.cameraTo(5);
-	ASSERT_NE(walk.walk.chunks->getChunk({world::Sheet::Main, 5, 0}), nullptr);
+	ASSERT_NE(walk.walk.chunks->getChunk(world::test::chunkAt(5, 0)), nullptr);
 	EXPECT_FALSE(walk.sys.inSimArea(kLanding + ChunkWalk::centre(5))) << "the camera meshed its chunk";
 	walk.moverTo(5);
 	ASSERT_TRUE(walk.sys.inSimArea(kLanding + ChunkWalk::centre(5)));
@@ -5838,9 +5836,9 @@ TEST_F(NavigationSystemTest, RouteRestAndWaitingGoalHoldNoChunk) {
 	world.addComponent<NavPath>(colonist, path);
 	settle(sys);
 
-	EXPECT_TRUE(chunks.isLoaded({world::Sheet::Main, 0, 0}));
-	EXPECT_FALSE(chunks.isLoaded({world::Sheet::Main, 5, 0})) << "the route's rest held a chunk";
-	EXPECT_FALSE(chunks.isLoaded({world::Sheet::Main, 9, 0})) << "the waiting goal held a chunk";
+	EXPECT_TRUE(chunks.isLoaded(world::test::chunkAt(0, 0)));
+	EXPECT_FALSE(chunks.isLoaded(world::test::chunkAt(5, 0))) << "the route's rest held a chunk";
+	EXPECT_FALSE(chunks.isLoaded(world::test::chunkAt(9, 0))) << "the waiting goal held a chunk";
 	chunks.finishPendingGeneration();
 	placeEveryChunk(chunks);
 }
@@ -7224,7 +7222,7 @@ TEST_F(NavigationSystemTest, WalkersNeverSeePastTheMesh) {
 TEST_F(NavigationSystemTest, MoverWhoseUrgentLimitCannotLandStopsShortAndWalksOn) {
 	PlacementExecutor					executor(AssetRegistry::Get());
 	placeNothingElsewhere(executor);
-	const ChunkCoordinate late{world::Sheet::Main, 1, 0};
+	const ChunkCoordinate late = world::test::chunkAt(1, 0);
 	executor.unloadChunk(late);
 	const float edge = static_cast<float>(world::kChunkSize); // chunk (1, 0) starts here
 
@@ -7358,7 +7356,7 @@ TEST_F(NavigationSystemTest, LimitsThatAreNotUrgentGoInUnderTheirBudget) {
 TEST_F(NavigationSystemTest, StrandedLimitIsDroppedAndBlocksNothing) {
 	PlacementExecutor					executor(AssetRegistry::Get());
 	placeNothingElsewhere(executor);
-	const ChunkCoordinate late = world::WorldGrid::active().neighbor(kLanding.chunk(), -2, 0).value(); // across the seam
+	const ChunkCoordinate late = world::test::chunkFrom(kLanding.chunk(), -2, 0); // across the seam
 	executor.unloadChunk(late);
 
 	World			  world;
@@ -7386,7 +7384,7 @@ TEST_F(NavigationSystemTest, StrandedLimitIsDroppedAndBlocksNothing) {
 TEST_F(NavigationSystemTest, ABuildingsHoldGrowsNoMesh) {
 	PlacementExecutor executor(AssetRegistry::Get());
 	placeNothingElsewhere(executor);
-	const ChunkCoordinate late = world::WorldGrid::active().neighbor(kLanding.chunk(), -2, 0).value(); // across the seam
+	const ChunkCoordinate late = world::test::chunkFrom(kLanding.chunk(), -2, 0); // across the seam
 	executor.unloadChunk(late);
 	auto chunks = std::make_unique<world::ChunkManager>(landSampler());
 	chunks->setLoadRadius(0);
@@ -7916,8 +7914,8 @@ TEST_F(NavigationSystemTest, PositionChecksHoldAfterTheChunkUnloads) {
 
 	ecs::setPosition(world, mover, fromLanding(900.0F, 256.0F));
 	loadFor(*chunks, sys, {900.0F, 256.0F});
-	ASSERT_EQ(chunks->getChunk({world::Sheet::Main, 0, 0}), nullptr);
-	executor.unloadChunk({world::Sheet::Main, 0, 0});
+	ASSERT_EQ(chunks->getChunk(world::test::chunkAt(0, 0)), nullptr);
+	executor.unloadChunk(world::test::chunkAt(0, 0));
 	settle(sys);
 
 	EXPECT_FALSE(sys.isValidPosition(kLanding + obstacleAt)) << "the obstacle still blocks";
@@ -8185,14 +8183,14 @@ namespace {
 	struct ByTheLine {
 		explicit ByTheLine(EdgeRow row)
 			: low(row == EdgeRow::Low)
-			, chunk(world::Sheet::Main, 7000, low ? -world::WorldGrid::active().rowsEachWay() : world::WorldGrid::active().rowsEachWay() - 1) {}
+			, chunk(world::test::chunkAtTheWorldsEnd(low, 7000)) {}
 
 		[[nodiscard]] world::WorldPoint operator()(double along, double inward) const {
 			constexpr double kLength = static_cast<double>(world::kChunkSize);
 			return {chunk, glm::dvec2(kLength / 2.0 + along, low ? inward : kLength - inward)};
 		}
 		[[nodiscard]] std::int64_t lineMillimeters() const {
-			return (low ? chunk.row() : chunk.row() + 1) * world::kChunkMillimeters;
+			return nav::sheetMillimeters(world::WorldPoint(chunk, glm::dvec2(0.0))).y + (low ? 0 : world::kChunkMillimeters);
 		}
 		// How far in from the line a place of the mesh is, in millimetres: negative past it.
 		[[nodiscard]] std::int64_t inwardMillimeters(const Vec2i64& place) const {
@@ -8218,8 +8216,7 @@ namespace {
 				placed.spatialIndex.insert({.defName = defName, .offset = assets::ChunkOffset::of(obstacle)});
 			}
 			executor.storeChunkResult(std::move(placed));
-			placeNothingElsewhere(executor, {world::Sheet::Main, line.chunk.column() - 3, line.chunk.row() - 3},
-								  {world::Sheet::Main, line.chunk.column() + 3, line.chunk.row() + 3});
+			placeNothingElsewhere(executor, world::test::chunksAround(line.chunk, 3));
 			world.registerSystem<TimeSystem>(testPlanetClock());
 			sys = &world.registerSystem<NavigationSystem>();
 			sys->setChunkManager(chunks.get());

@@ -26,8 +26,10 @@ namespace ecs {
 
 	class World;
 
-	/// The side of a herd square: each holds at most one herd of each creature, rolled by its <herd chance>.
-	inline constexpr double kHerdSquareMeters = 128.0;
+	/// About how large the pieces are that a chunk is cut into for its herds (WorldGrid::pieces). Each holds at most one herd
+	/// of each creature. A <herd chance> is for a square of this side: a piece of another area rolls its share of it, so
+	/// there are as many animals to the hectare everywhere.
+	inline constexpr double kHerdPieceMeters = 128.0;
 
 	/// The farthest a herd's animals stand from its middle at placement.
 	inline constexpr double kHerdSpreadMeters = 5.0;
@@ -46,9 +48,9 @@ namespace ecs {
 		std::function<bool(world::WorldPoint)> standable;
 	};
 
-	/// Every animal `library`'s creatures place in `chunk`: for each creature and each herd square of the chunk, the
-	/// first of its <herd> rows whose biome is the square middle's rolls its chance, and a herd that comes up puts its
-	/// animals within kHerdSpreadMeters of a point in the square, leaving out any that would stand where it cannot.
+	/// Every animal `library`'s creatures place in `chunk`: for each creature and each herd piece of the chunk, the
+	/// first of its <herd> rows whose biome is the piece middle's rolls its chance, and a herd that comes up puts its
+	/// animals within kHerdSpreadMeters of a point in the piece, leaving out any that would stand where it cannot.
 	/// The same seed, chunk, creatures and ground give the same animals, to the bit, with every compiler and standard
 	/// library. Where they finally stand is not: GameScene snaps a point inside the sim area to the mesh of the moment, so a
 	/// spawn point there can differ with mesh timing.
@@ -59,8 +61,8 @@ namespace ecs {
 	/// puts down none and an animal lives on whatever its chunk does after.
 	class HerdChunks {
 	  public:
-		/// The chunks `changes` placed that have put down no herds yet, each once, ordered by (sheet, column, row): the
-		/// order herds went down in before chunk changes, which keeps a seed's animal ids as they were.
+		/// The chunks `changes` placed that have put down no herds yet, each once, ordered by their keys, so a seed's animals
+		/// have the same ids whatever order its chunks were placed in.
 		[[nodiscard]] std::vector<world::ChunkCoordinate> fresh(std::span<const world::ChunkChange> changes) const;
 
 		/// Count `chunk` as having put its herds down.
