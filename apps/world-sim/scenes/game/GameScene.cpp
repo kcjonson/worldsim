@@ -1240,7 +1240,8 @@ namespace {
 			int viewportWidth = 0;
 			int viewportHeight = 0;
 			cedar::Primitives::getLogicalViewport(viewportWidth, viewportHeight);
-			m_chunkManager->update(m_camera->center(), m_camera->visibleArea(viewportWidth, viewportHeight, kPixelsPerMeter).sizeMeters);
+			const world::VisibleGround visibleGround = m_camera->visibleGround(viewportWidth, viewportHeight, kPixelsPerMeter);
+			m_chunkManager->update(m_camera->center(), visibleGround.boxFrom(m_camera->center()).centredSize());
 
 			// Place newly loaded chunks' entities and drop the placement data of unloaded ones
 			processNewChunks();
@@ -1251,9 +1252,9 @@ namespace {
 			dynamicEntityRender.setOrigin(m_camera->currentChunk());
 			dynamicEntityRender.setScreenDensity(m_camera->zoom() * kPixelsPerMeter);
 			{
-				const world::VisibleArea shown = m_camera->visibleArea(viewportWidth, viewportHeight, kPixelsPerMeter);
-				const glm::vec2			 low = world::offset(world::WorldPoint(m_camera->currentChunk(), glm::dvec2(0.0)), shown.low);
-				dynamicEntityRender.setVisibleGround(low, low + glm::vec2(shown.sizeMeters));
+				const world::GroundBox shown = visibleGround.boxFrom(world::WorldPoint(m_camera->currentChunk(), glm::dvec2(0.0)));
+				const glm::vec2		   low(shown.low);
+				dynamicEntityRender.setVisibleGround(low, low + glm::vec2(shown.size));
 			}
 			ecsWorld->update(dt);
 
@@ -2158,14 +2159,7 @@ namespace {
 				.biomeAt =
 					[readyChunk](world::WorldPoint point) {
 						const world::Chunk* chunk = readyChunk(point);
-						if (chunk == nullptr) {
-							return world::Biome::Count;
-						}
-						const glm::dvec2 inChunk = point.metersInChunk();
-						const auto		 tile = [](double meters) {
-							  return static_cast<uint16_t>(std::clamp(std::floor(meters), 0.0, static_cast<double>(world::kChunkSize - 1)));
-						};
-						return chunk->getTile(tile(inChunk.x), tile(inChunk.y)).primaryBiome;
+						return chunk != nullptr ? chunk->biomeAt(point) : world::Biome::Count;
 					},
 				.standable =
 					[readyChunk](world::WorldPoint point) {
