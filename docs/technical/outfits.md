@@ -1,6 +1,6 @@
 # Outfits
 
-**Status:** Built, and the game holds one colony's outfits ([In the game](#in-the-game)). Nobody changes clothes by it yet. The Conditions screen sets it up (`ConditionsDialog` in `apps/world-sim/scenes/game/ui/dialogs`); the other screens aren't built.
+**Status:** Built, and the game holds one colony's outfits ([In the game](#in-the-game)). Nobody changes clothes by it yet. The Equipped tab of a colonist's details sets their slots and assigned outfit, and the Conditions screen (`ConditionsDialog` in `apps/world-sim/scenes/game/ui/dialogs`) the conditions. The screen for outfits isn't built.
 
 The code behind [Outfits](../design/game-systems/colonists/clothing/outfits.md), [Conditions](../design/game-systems/colonists/clothing/conditions.md), and [Dressing](../design/game-systems/colonists/clothing/dressing.md). It is in `libs/sim/outfits`. It answers one question: given what the player set up, what is so right now, and the garments a colonist could reach, what would they have on, and why not something that was asked for?
 
@@ -147,7 +147,7 @@ For each slot the result also says which ask it met, and, when one above that is
 
 ## In the game
 
-The world holds one `ColonyOutfits`, given to it as it is made (`ecs::setUpColonyOutfits`), and `ecs::colonyOutfits(world)` is how the screens and the choosing both reach it (`libs/sim/ecs/ColonyClothing.h`). A screen reads and writes it directly.
+The world holds one `ColonyOutfits`, given to it as it is made (`ecs::setUpColonyOutfits`), and `ecs::colonyOutfits(world)` is how the screens and the choosing both reach it (`libs/sim/ecs/ColonyClothing.h`). A screen reads and writes it directly. The slots, the sidebar, and the tree that screens share are in `apps/world-sim/scenes/game/ui/clothing` and take plain data, a colonist's or an outfit's.
 
 - A colonist who dies or leaves the colony is forgotten. A garment that is destroyed, or that `setOwner` gives to somebody else, is one nobody is told to wear any more, unless it went to the one who was told.
 - `revision()` moves on every write, so a screen is drawn again only then. `revisionOf(colonist)` moves when what they are asked to wear may have changed: their setup, a condition of the colony's, or the types in an outfit any of those has.
@@ -183,7 +183,7 @@ Radiation would be this, a term each for `irradiated` and `radiation_dose` from 
 - Setting a colonist's outfits for a condition to what the colony has is the same as having no difference. No outfits at all is always a difference, even while the colony has none there either: they opt out.
 - When the colony's outfits come to equal a colonist's change, the change is kept but is no difference while they're the same. If the colony's change again, the colonist keeps theirs.
 - Assigning an outfit puts the slots it names back on Auto for the outfit to fill. A slot ticked by hand afterwards comes first.
-- A slot taken off Auto starts as `TypeTicks::startOf` says: everything ticked, and Nothing too, except in Underwear, Tops, Bottoms, and Footwear. Unticking every box puts it back on Auto, one at a time or together: `TypeTicks::set` is given the slot's tree, and unticks a branch once nothing under it is ticked.
+- A slot taken off Auto starts as `TypeTicks::startOf` says: everything ticked, and Nothing too, except in Underwear, Tops, Bottoms, and Footwear. Unticking every box puts it back on Auto, one at a time or together: `TypeTicks::set` is given the slot's tree, and unticks a branch once nothing under it is ticked. It ticks one the same way, once everything under it is.
 
 Deleting an outfit:
 

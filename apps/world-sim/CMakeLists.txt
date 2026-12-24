@@ -28,6 +28,12 @@ add_library(world-sim-game STATIC
     scenes/game/ui/components/SpeedButton.cpp
     scenes/game/ui/components/DayDial.cpp
     scenes/game/ui/components/ThoughtLogList.cpp
+    # Game scene UI - clothing slots, shared by the screens that set them
+    scenes/game/ui/clothing/ClothingSlotBoxes.cpp
+    scenes/game/ui/clothing/ClothingSlotSidebar.cpp
+    scenes/game/ui/clothing/ClothingTypeTree.cpp
+    scenes/game/ui/clothing/ClothingTypes.cpp
+    scenes/game/ui/clothing/CopyClothingMenu.cpp
     # Game scene UI - adapters
     scenes/game/ui/adapters/ColonistAdapter.cpp
     scenes/game/ui/adapters/CraftingAdapter.cpp
@@ -57,6 +63,7 @@ add_library(world-sim-game STATIC
     scenes/game/ui/dialogs/CraftingDialog.cpp
     scenes/game/ui/dialogs/CraftingDialogModel.cpp
     scenes/game/ui/dialogs/DialogSize.cpp
+    scenes/game/ui/dialogs/EquippedModel.cpp
     scenes/game/ui/dialogs/PauseMenuDialog.cpp
     scenes/game/ui/dialogs/StorageConfigDialog.cpp
     scenes/game/ui/dialogs/StorageConfigDialogModel.cpp
@@ -117,6 +124,13 @@ add_library(world-sim-game STATIC
     scenes/shared/LoadFailureView.cpp
     scenes/shared/SalalUi.cpp
     scenes/splash/SplashScene.cpp
+    scenes/walk/ChunkMaker.cpp
+    scenes/walk/GroundSurvey.cpp
+    scenes/walk/GroundTimes.cpp
+    scenes/walk/TodaysGround.cpp
+    scenes/walk/WalkCamera.cpp
+    scenes/walk/WalkPlanet.cpp
+    scenes/walk/WalkScene.cpp
     scenes/menu/MainMenuScene.cpp
     scenes/scenario-select/ScenarioSelectScene.cpp
     scenes/party-select/PartySelectScene.cpp
@@ -146,6 +160,7 @@ add_library(world-sim-game STATIC
     scenes/game/dev/GpuHoldCommand.cpp
     scenes/game/dev/GroundRefusal.cpp
     scenes/game/dev/ItemsStateJson.cpp
+    scenes/game/dev/OutfitCommand.cpp
     scenes/game/dev/DevCoordinate.cpp
     scenes/game/dev/TestBase.cpp
     scenes/game/dev/ViewConfigCommand.cpp
@@ -226,6 +241,7 @@ if(BUILD_TESTING)
         scenes/game/dev/GarmentMoves.test.cpp
         scenes/game/dev/GiveShortfall.test.cpp
         scenes/game/dev/ItemsStateJson.test.cpp
+        scenes/game/dev/OutfitCommand.test.cpp
         scenes/game/dev/GpuHoldCommand.test.cpp
         scenes/game/dev/GroundRefusal.test.cpp
         scenes/game/dev/DevCoordinate.test.cpp
@@ -259,6 +275,7 @@ if(BUILD_TESTING)
         scenes/game/world/selection/SelectionSystem.test.cpp
         scenes/game/ui/RelativePlaceText.test.cpp
         scenes/game/ui/adapters/GlobalTaskAdapter.test.cpp
+        scenes/game/ui/clothing/ClothingTypes.test.cpp
         scenes/game/ui/adapters/ResourcesAdapter.test.cpp
         scenes/game/ui/adapters/SelectionAdapter.test.cpp
         scenes/game/ui/adapters/TaskRowText.test.cpp
@@ -266,6 +283,7 @@ if(BUILD_TESTING)
         scenes/game/ui/dialogs/ColonistDetailsModel.test.cpp
         scenes/game/ui/dialogs/ConditionsModel.test.cpp
         scenes/game/ui/dialogs/CraftingDialogModel.test.cpp
+        scenes/game/ui/dialogs/EquippedModel.test.cpp
         scenes/game/ui/dialogs/StorageConfigDialogModel.test.cpp
         scenes/game/ui/dialogs/WorkPrioritiesModel.test.cpp
         scenes/game/ui/models/EntityInfoModel.test.cpp
@@ -275,6 +293,7 @@ if(BUILD_TESTING)
         scenes/loading/GameConfig.test.cpp
         scenes/SceneLayout.test.cpp
         scenes/shared/LandingSiteSurvey.test.cpp
+        scenes/walk/GroundSurvey.test.cpp
     )
     # Not beside world-sim: the tests must not find the files staged for the game (the quickstart
     # planet the menu's backdrop loads, the assets, the fonts), only what they ask for by path.
