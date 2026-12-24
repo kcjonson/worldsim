@@ -1,0 +1,184 @@
+#include "GroundPictures.h"
+
+#include <cedar/utils/Log.h>
+#include <world/chunk/HoldKind.h>
+#include <world/globe/ChunksNear.h>
+
+#include <glm/common.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <exception>
+#include <utility>
+
+namespace worldview::globe {
+
+	using world::globe::ChunkGround;
+	using world::globe::GroundChange;
+	using world::globe::GroundChangeKind;
+	using world::globe::GroundScope;
+
+	namespace {
+
+		// A picture needs every neighbour of its chunk, and one that shows by a corner may have some a whole chunk away. The
+		// largest, a third of a pole's band, is about 900 m across.
+		constexpr double kTakeMeters = 900.0;
+		constexpr double kKeepMeters = 1400.0;
+
+		// Pictures are made and sent to the graphics card this far ahead of the view.
+		constexpr double kPictureMeters = 60.0;
+		constexpr double kPictureSeconds = 2.0;
+
+		// Beside a pole, east and west turn the view about it, through all that is as near the pole as its corners. This is how
+		// far those can be, or 0 for a view without a pole in it. It changes only with the zoom: a hold whose reach changed is
+		// looked for again.
+		double turnMeters(const GroundCamera& camera) {
+			const glm::dvec3 pole{0.0, 0.0, std::copysign(1.0, camera.directionAt({0.0, 0.0}).z)};
+			const glm::dvec2 half = camera.viewport() / (2.0 * camera.pixelsPerMeter());
+			const glm::dvec2 at = glm::abs(camera.metersTo(pole));
+			return at.x < half.x && at.y < half.y ? std::hypot(half.x, 2.0 * half.y) : 0.0;
+		}
+
+		std::vector<geometry::globe::Place> cornersOf(const geometry::globe::Planet& planet, const GroundCamera& camera) {
+			const glm::dvec2					half = camera.viewport() / (2.0 * camera.pixelsPerMeter());
+			std::vector<geometry::globe::Place> out;
+			for (const glm::dvec2& corner : {glm::dvec2(-1.0, -1.0), glm::dvec2(1.0, -1.0), glm::dvec2(1.0, 1.0), glm::dvec2(-1.0, 1.0)}) {
+				out.push_back(geometry::globe::placeToward(planet, camera.directionAt(corner * half)));
+			}
+			return out;
+		}
+
+	} // namespace
+
+	GroundPictures::GroundPictures(GroundPicturesArgs args)
+		: keeper(args.keeper),
+		  make(std::move(args.make)),
+		  changes(keeper.subscribe(GroundScope::View)) {}
+
+	GroundPictures::~GroundPictures() {
+		for (const auto& [name, making] : made) {
+			keeper.jobs().cancel(making.job);
+		}
+		if (view) {
+			keeper.release(*view);
+		}
+	}
+
+	void GroundPictures::look(const GroundCamera& camera, const glm::dvec2& metersPerSecond) {
+		corners = cornersOf(keeper.chunks().mesh().planet(), camera);
+		speed = metersPerSecond;
+		pictureMeters = std::max(kPictureMeters, turnMeters(camera));
+		world::globe::GroundAsk ask{
+			.kind = world::HoldKind::View,
+			.outline = corners,
+			.takeMeters = kTakeMeters + pictureMeters,
+			.keepMeters = kKeepMeters + pictureMeters,
+			.metersPerSecond = metersPerSecond,
+		};
+		if (view) {
+			keeper.move(*view, std::move(ask));
+		} else {
+			view = keeper.hold(std::move(ask));
+		}
+	}
+
+	void GroundPictures::update() {
+		if (corners.empty()) {
+			return;
+		}
+		const auto near = keeper.loader().near(corners, pictureMeters, {.meters = speed * kPictureSeconds, .marginMeters = kPictureMeters});
+		// What it shows, before what it is about to.
+		wanted.clear();
+		for (const bool isShown : {true, false}) {
+			for (const world::globe::ChunkNear& chunk : near) {
+				if ((chunk.meters == 0.0) == isShown) {
+					wanted.push_back(chunk.name);
+				}
+			}
+		}
+		const auto isWanted = [this](ChunkName name) {
+			return std::ranges::find(wanted, name) != wanted.end();
+		};
+		std::erase_if(made, [&](auto& entry) {
+			if (isWanted(entry.first)) {
+				return false;
+			}
+			keeper.jobs().cancel(entry.second.job);
+			return true;
+		});
+		std::erase_if(failed, [&](const auto& entry) { return !isWanted(entry.first); });
+		for (const GroundChange& change : changes->take()) {
+			if (change.kind != GroundChangeKind::Remade) {
+				continue;
+			}
+			std::vector<ChunkName> drawnFrom = keeper.chunks().neighbours(change.name);
+			drawnFrom.push_back(change.name);
+			for (const ChunkName& name : drawnFrom) {
+				if (const auto found = made.find(name); found != made.end()) {
+					keeper.jobs().cancel(found->second.job);
+					found->second.job = {};
+					found->second.isAskedFor = false;
+				}
+			}
+		}
+		for (const ChunkName& name : wanted) {
+			askFor(name);
+		}
+	}
+
+	void GroundPictures::askFor(ChunkName name) {
+		if (const auto found = made.find(name); found != made.end() && found->second.isAskedFor) {
+			Making& making = found->second;
+			if (making.job.valid() && making.job.done()) {
+				try {
+					making.picture = making.job.take();
+					failed.erase(name);
+				} catch (const std::exception& error) {
+					LOG_ERROR(World, "Chunk %d, %d can't be drawn: %s", name.band, name.number, error.what());
+					failed[name] = error.what();
+				}
+				making.job = {};
+			}
+			return;
+		}
+		std::vector<std::shared_ptr<const ChunkGround>> grounds{keeper.ground(name, GroundScope::All)};
+		if (grounds.front() == nullptr) {
+			return;
+		}
+		for (const ChunkName& beside : keeper.chunks().neighbours(name)) {
+			grounds.push_back(keeper.ground(beside, GroundScope::All));
+			if (grounds.back() == nullptr) {
+				return;
+			}
+		}
+		Making& making = made[name];
+		making.isAskedFor = true;
+		making.job = keeper.jobs().submit<Picture>(world::ChunkJobPriority::View, [make = make, grounds = std::move(grounds)] {
+			std::vector<const ChunkGround*> beside;
+			for (std::size_t i = 1; i < grounds.size(); ++i) {
+				beside.push_back(grounds[i].get());
+			}
+			return std::make_shared<const ChunkPicture>(make(*grounds.front(), beside));
+		});
+	}
+
+	std::vector<world::globe::ChunkName> GroundPictures::inView(const GroundCamera& camera) const {
+		std::vector<ChunkName> out;
+		for (const world::globe::ChunkNear& chunk : keeper.loader().near(cornersOf(keeper.chunks().mesh().planet(), camera), 0.0)) {
+			out.push_back(chunk.name);
+		}
+		return out;
+	}
+
+	std::vector<GroundPictures::Picture> GroundPictures::of(std::span<const ChunkName> names) const {
+		std::vector<Picture> out;
+		for (const ChunkName& name : names) {
+			if (const auto found = made.find(name); found != made.end() && found->second.picture != nullptr) {
+				out.push_back(found->second.picture);
+			}
+		}
+		return out;
+	}
+
+} // namespace worldview::globe

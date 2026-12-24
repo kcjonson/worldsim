@@ -31,7 +31,7 @@ namespace world_sim::walk {
 	struct Walker {
 		std::string						  name;
 		nav::globe::NavFeed::MoverId	  id = 0;
-		world::globe::ChunkLoader::HoldId hold = 0;
+		world::globe::GroundKeeper::HoldId hold = 0;
 		geometry::globe::MoverPosition	  at{.place = {0, 0, 0}};
 		glm::dvec3						  heading{0.0}; // along the ground, on the planet's axes
 		glm::dvec3						  facing{0.0};	// turning to his heading

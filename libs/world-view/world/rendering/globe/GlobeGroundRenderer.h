@@ -42,8 +42,8 @@ namespace worldview::globe {
 			float												 framebufferScale = 1.0F; // its pixels for each of the camera's
 			bool												 skips = true; // false works out edges and whorls everywhere, for tests
 		};
-		// Over whatever is in the frame. One chunk that wasn't drawn before goes to the graphics card in each call, and shows
-		// from then on. False when the shader doesn't build or the ground's textures aren't baked.
+		// Over whatever is in the frame. One chunk that wasn't drawn before, or has a new picture, goes to the graphics card in
+		// each call, and shows from then on. False when the shader doesn't build or the ground's textures aren't baked.
 		bool render(const RenderArgs& args);
 
 		// Whether a chunk is on the graphics card.

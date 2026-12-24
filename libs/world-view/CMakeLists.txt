@@ -43,6 +43,7 @@ add_library(world-view
     world/rendering/globe/GlobeGroundRenderer.cpp
     world/rendering/globe/GlobeLattice.cpp
     world/rendering/globe/GroundCamera.cpp
+    world/rendering/globe/GroundPictures.cpp
     world/rendering/globe/ShorePicture.cpp
 )
 

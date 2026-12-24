@@ -429,14 +429,18 @@ namespace worldview::globe {
 			return false;
 		}
 		std::erase_if(onCard, [&](const auto& entry) {
-			return std::ranges::none_of(args.chunks, [&](const auto& picture) { return picture == entry.second.picture; });
+			return std::ranges::none_of(args.chunks, [&](const auto& picture) { return picture->name == entry.first; });
 		});
 		if (args.chunks.empty()) {
 			return true;
 		}
-		const auto next = std::ranges::find_if(args.chunks, [&](const auto& picture) { return !onCard.contains(picture->name); });
+		// What has nothing on the card goes before what has an old picture there, which shows until then.
+		auto next = std::ranges::find_if(args.chunks, [&](const auto& picture) { return !onCard.contains(picture->name); });
+		if (next == args.chunks.end()) {
+			next = std::ranges::find_if(args.chunks, [&](const auto& picture) { return !has(*picture); });
+		}
 		if (next != args.chunks.end()) {
-			onCard.emplace((*next)->name, upload(*next));
+			onCard.insert_or_assign((*next)->name, upload(*next));
 		}
 
 		cedar::Primitives::flush();
