@@ -105,31 +105,43 @@ namespace geometry::globe {
 			return least;
 		}
 
-		// The part of `ring` on the left of a cut from its corner `start` along `way` to the first side it meets: what is walked
+		// Nearer than this two corners of a cut are one, and a corner is on a line.
+		constexpr double kSamePoint = 1e-6;
+
+		// How deep a notch has to be to be cut at: far over what rounding moves a corner, far under a millimetre.
+		constexpr double kLeastDepth = 1e-3;
+
+		// The part of `ring` on the left of a cut from its notch `start` along `way` to the first side it meets: what is walked
 		// from the cut's end back round to `start`, or for a cut against `way`, from `start` on to its end.
 		enum class Walk { ToStart, FromStart };
 
 		Polygon cutAt(const Polygon& ring, std::size_t start, const glm::dvec2& way, Walk walk) {
 			const std::size_t count = ring.size();
-			double			  nearest = std::numeric_limits<double>::infinity();
-			std::size_t		  hitSide = 0; // from `start`
+			// The corner on one side of `start` is on the cut's line and the other is off it by the notch's depth. A corner on
+			// the line counts as across it from that other one, so there is always a side to meet.
+			const double			rightOf = walk == Walk::ToStart ? -kSamePoint : kSamePoint;
+			std::pair<bool, double> nearest{true, std::numeric_limits<double>::infinity()}; // whether it is behind, how far
+			std::size_t				hitSide = 0;											// from `start`
 			for (std::size_t step = 1; step + 1 < count; ++step) {
 				const glm::dvec2 from = ring[(start + step) % count] - ring[start];
 				const glm::dvec2 along = ring[(start + step + 1) % count] - ring[start] - from;
 				const double	 fromSide = cross(way, from);
 				const double	 toSide = cross(way, from + along);
-				if ((fromSide < 0.0) == (toSide < 0.0)) {
+				if ((fromSide < rightOf) == (toSide < rightOf)) {
 					continue;
 				}
-				const double distance = glm::dot(way, from + along * (fromSide / (fromSide - toSide)));
-				if (distance > 0.0 && distance < nearest) {
-					nearest = distance;
+				const double				  distance = glm::dot(way, from + along * std::clamp(fromSide / (fromSide - toSide), 0.0, 1.0));
+				const std::pair<bool, double> met{distance <= -kSamePoint, std::abs(distance)};
+				if (met < nearest) {
+					nearest = met;
 					hitSide = step;
 				}
 			}
-			Polygon out{ring[start]};
+			// An earlier cut can pass right by `start` and leave it a hair past that side, with nothing ahead.
+			const glm::dvec2 end = nearest.first ? ring[start] : ring[start] + way * nearest.second;
+			Polygon			 out{ring[start]};
 			if (walk == Walk::ToStart) {
-				out.push_back(ring[start] + way * nearest);
+				out.push_back(end);
 			}
 			const std::size_t first = walk == Walk::ToStart ? hitSide + 1 : 1;
 			const std::size_t last = walk == Walk::ToStart ? count - 1 : hitSide;
@@ -137,24 +149,29 @@ namespace geometry::globe {
 				out.push_back(ring[(start + step) % count]);
 			}
 			if (walk == Walk::FromStart) {
-				out.push_back(ring[start] + way * nearest);
+				out.push_back(end);
 			}
-			// A cut that ends on a corner names it twice.
-			const auto same =
-				std::ranges::unique(out, [](const glm::dvec2& one, const glm::dvec2& other) { return glm::length(one - other) < 1e-6; });
+			// A cut that ends on a corner names it twice, and a notch there would have no depth.
+			const auto same = std::ranges::unique(out, [](const glm::dvec2& one, const glm::dvec2& other) {
+				return glm::length(one - other) < kSamePoint;
+			});
 			out.erase(same.begin(), same.end());
 			return out;
 		}
 
 		// Convex parts that together cover a ring, overlapping where they meet. At a notch each of its two sides is run on
 		// across the ring, and the part behind each is kept, so no part is a sliver as it could be if the ring were cut up.
-		void addConvexParts(const Polygon& ring, std::vector<Polygon>& out) {
-			for (std::size_t corner = 0; corner < ring.size(); ++corner) {
-				const glm::dvec2 before = glm::normalize(ring[corner] - ring[(corner + ring.size() - 1) % ring.size()]);
-				const glm::dvec2 after = glm::normalize(ring[(corner + 1) % ring.size()] - ring[corner]);
-				if (cross(before, after) < -1e-9) {
-					addConvexParts(cutAt(ring, corner, before, Walk::ToStart), out);
-					addConvexParts(cutAt(ring, corner, -after, Walk::FromStart), out);
+		//
+		// A notch is judged by its depth, because rounding can turn a side of a hundredth of a millimetre by any small angle.
+		// Each cut straightens the notch it starts from in both parts and makes no other, so `cutsLeft`, one for each corner of
+		// the whole ring, is more than are ever needed. It is there so that this ends whatever rounding does.
+		void addConvexParts(const Polygon& ring, std::size_t cutsLeft, std::vector<Polygon>& out) {
+			for (std::size_t corner = 0; corner < ring.size() && cutsLeft > 0; ++corner) {
+				const glm::dvec2 before = ring[corner] - ring[(corner + ring.size() - 1) % ring.size()];
+				const glm::dvec2 after = ring[(corner + 1) % ring.size()] - ring[corner];
+				if (cross(before, after) < -kLeastDepth * glm::length(before + after)) {
+					addConvexParts(cutAt(ring, corner, glm::normalize(before), Walk::ToStart), cutsLeft - 1, out);
+					addConvexParts(cutAt(ring, corner, -glm::normalize(after), Walk::FromStart), cutsLeft - 1, out);
 					return;
 				}
 			}
@@ -181,7 +198,7 @@ namespace geometry::globe {
 				corners.emplace_back(static_cast<double>(corner.x), static_cast<double>(corner.y));
 			}
 			std::vector<Polygon> convex;
-			addConvexParts(corners, convex);
+			addConvexParts(corners, corners.size(), convex);
 			std::vector<Part> out;
 			for (const Polygon& part : convex) {
 				Ring whole;

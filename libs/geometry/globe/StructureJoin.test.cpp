@@ -968,6 +968,68 @@ namespace geometry::globe {
 		EXPECT_TRUE(bothHeld(hostFrame, host, guestFrame, guest));
 	}
 
+	// The first ring is a junction where cutting one notch leaves a side 0.04 mm long, which rounding tilts. In the second
+	// some corners are in line with others, so a cut runs along a side or stops at a corner.
+	TEST(StructureJoinPieces, CutRingsWithTinySidesAndCornersInLine) {
+		const Planet  planet(testing::kEarthRadiusMillimeters);
+		const Frame	  frame(planet, placeAtLatitudeLongitude(planet, 60.0, 20.0));
+		const Vec2i64 at{552'527, 1'234'142};
+		const Gaps	  tinySide = gapsLeft(
+			   {planet,
+				{frame, {{at, {549'347, 1'231'929}, 100}, {at, {554'668, 1'235'620}, 75}}, {}},
+				{frame, {{at + Vec2i64{0, 110}, at + Vec2i64{0, 4'100}, 100}}, {}},
+				Frame(planet, frame.toPlace(at)),
+				420.0,
+				{},
+				{}}
+		   );
+		EXPECT_GT(tinySide.found, 0);
+		EXPECT_EQ(tinySide.open, 0);
+
+		const std::vector<Ring> inLine{
+			{{400, 200},
+			 {400, 400},
+			 {800, 400},
+			 {800, 600},
+			 {600, 600},
+			 {600, 1'000},
+			 {200, 1'000},
+			 {200, 800},
+			 {400, 800},
+			 {400, 600},
+			 {0, 600},
+			 {0, 200}}
+		};
+		const std::vector<Ring> block{{{134, 845}, {190, 845}, {190, 901}, {134, 901}}};
+		const auto				pieces = joinPieces(planet, {frame, inLine}, {frame, block});
+		ASSERT_EQ(pieces.size(), 1U);
+		for (const glm::dvec2& corner : polygonOf(frame, pieces.front().corners)) {
+			EXPECT_LT(glm::length(corner - glm::dvec2{195.0, 873.0}), 60.0);
+		}
+	}
+
+	// Each host comes to x = 0, 10 mm from the guest.
+	TEST(StructureJoinPieces, HoldNoFartherInThanItTakes) {
+		const Planet planet(testing::kEarthRadiusMillimeters);
+		const Frame	 frame(planet, placeAtLatitudeLongitude(planet, 60.0, 20.0));
+		const auto	 heldTo = [&](const Ring& host) {
+			  const std::vector<Ring> hosts{host};
+			  const std::vector<Ring> guests{{{10, -100}, {3'000, -100}, {3'000, 100}, {10, 100}}};
+			  double				  farthest = 0.0;
+			  for (const JoinPiece& piece : joinPieces(planet, {frame, hosts}, {frame, guests})) {
+				  for (const glm::dvec2& corner : polygonOf(frame, piece.corners)) {
+					  farthest = std::max(farthest, -corner.x);
+				  }
+			  }
+			  return farthest;
+		};
+		// A run of wall 8 mm wide is held by all of its width, a little way in.
+		EXPECT_NEAR(heldTo({{-1'000, -4}, {0, -4}, {0, 4}, {-1'000, 4}}), 8.0, 1.0);
+		// A spur of 4 degrees is 12 mm wide 172 mm in. One of a degree is not before 690, too far to go.
+		EXPECT_NEAR(heldTo({{0, 0}, {-1'500, 105}, {-1'500, 0}}), 172.0, 2.0);
+		EXPECT_NEAR(heldTo({{0, 0}, {-3'000, 52}, {-3'000, 0}}), 191.0, 2.0);
+	}
+
 	// A junction's convex parts overlap, and so would the pieces for each.
 	TEST(StructureJoinPieces, AreEachThereOnce) {
 		std::mt19937_64 random(18);
@@ -1131,6 +1193,17 @@ namespace geometry::globe {
 				}
 			}
 		}
+	}
+
+	// The block is in the crook of a ring, 63 mm from its sides. A cut there ends on the crook's own corner.
+	TEST(StructureJoinPieces, LeaveACrookOpen) {
+		const Planet			planet(testing::kEarthRadiusMillimeters);
+		const Frame				frame(planet, placeAtLatitudeLongitude(planet, 60.0, 20.0));
+		const std::vector<Ring> crooked{
+			{{600, 400}, {1'000, 400}, {1'000, 600}, {600, 600}, {600, 1'000}, {400, 1'000}, {400, 0}, {800, 0}, {800, 200}, {600, 200}}
+		};
+		const std::vector<Ring> block{{{663, 752}, {733, 752}, {733, 822}, {663, 822}}};
+		EXPECT_TRUE(joinPieces(planet, {frame, crooked}, {frame, block}).empty());
 	}
 
 	// How far out a wall is on the ground from what its structure's own numbers say, 400 m of it `metersOut` from the frame's

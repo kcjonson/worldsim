@@ -201,7 +201,7 @@ A small solid piece bridges the gap between them and holds 12 mm of the wall on 
 - **Sight has to take its pieces as solid.** `GeometryIndex` sees through a body under 600 mm across.
 - **Three or more structures at one spot** are joined two at a time, and nothing gets through.
 - **A wedge can keep a slit with a dead end.** A piece is no bigger than its hold takes, so part of the wedge beside it can stay open. Nothing passes it. Where a wall's end meets another wall there is none at 0.5 and 2 degrees. At 4.6 degrees it is up to 150 mm deep in the thickest wall, with a mouth of 17 to 33 mm, or 43 when the walls are 20 mm apart. Between long walls nearly side by side it is longer: 1 m at 1 degree, 1.9 m at 0.5, and 9.6 m between 20 m walls at 0.1, and under 30 mm wide.
-- **What the player notices:** a piece reaches at most 44 mm from a wall (the farthest in 59,000 random joints; nearly all stay under 37). Beside a door or a window it takes no more than that off the opening. Step 12 judges how joints look, and may draw the slit shut.
+- **What the player notices:** nearly every piece stays within 37 mm of a wall. The farthest seen between two structures was 47 mm, and 57 where three met. Beside a door or a window it takes no more than that off the opening. Step 12 judges how joints look, and may draw the slit shut.
 
 Running a wall's end on into the other wall was tried too. It left about one in six of the hard cases open: walls that meet only at their corners. `SeamClosure` still joins walls across two foundations of one structure. Today's rules can also refuse the two foundations, because a corner close to its neighbour's edge but not touching it is a sliver (`foundationsTooClose` in `ConstructionValidator.cpp`).
 
