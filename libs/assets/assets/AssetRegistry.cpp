@@ -18,6 +18,7 @@
 #include "assets/figure/FigureLook.h"
 #include "assets/figure/FigureMesh.h"
 #include "assets/figure/GarmentCut.h"
+#include "assets/figure/GarmentPicture.h"
 #include "assets/lua/LuaGenerator.h"
 #include "assets/placement/FloraRouting.h"
 
@@ -1804,6 +1805,15 @@ namespace assets {
 
 		checkFigureReferences(definitions, m_validationReport);
 		cutGarments(definitions, m_validationReport);
+		for (auto& [name, def] : definitions) {
+			if (def.garment == nullptr) {
+				continue;
+			}
+			// Its picture is cut for the levels of the figure it fits.
+			if (const AssetDefinition* wearer = getDefinition(def.garment->fits); wearer != nullptr && wearer->figure != nullptr) {
+				def.detailLevels = wearer->figure->detailLevels;
+			}
+		}
 		checkCovers();
 		checkSeats();
 
@@ -1986,7 +1996,7 @@ namespace assets {
 
 	size_t AssetRegistry::TemplateKeyHash::operator()(const TemplateKey& key) const {
 		const size_t traits = (static_cast<size_t>(key.traits.ageClass) << 16U) | key.traits.variant;
-		return (std::hash<std::string>{}(key.defName) ^ (traits * 0x9E3779B97F4A7C15ULL)) * 31U + std::hash<std::string>{}(key.mark);
+		return (std::hash<std::string>{}(key.defName) ^ (traits * 0x9E3779B97F4A7C15ULL)) * 31U + std::hash<std::string>{}(key.mark) + std::hash<std::string>{}(key.material) * 17U;
 	}
 
 	std::optional<TreeTraits> AssetRegistry::templateTraits(const AssetDefinition& def, TreeTraits traits) {
@@ -2026,7 +2036,9 @@ namespace assets {
 		return {};
 	}
 
-	AssetRegistry::BuiltTemplate AssetRegistry::buildTemplate(const AssetDefinition& def, TreeTraits traits, uint8_t level, std::string_view mark) {
+	AssetRegistry::BuiltTemplate AssetRegistry::buildTemplate(
+		const AssetDefinition& def, TreeTraits traits, uint8_t level, std::string_view mark, const std::string& material
+	) {
 		BuiltTemplate			  out;
 		cedar::TessellatedMesh mesh;
 
@@ -2049,9 +2061,18 @@ namespace assets {
 		if (def.assetType == AssetType::Figure) {
 			return out;
 		}
-		// A garment is drawn on a figure.
 		if (def.assetType == AssetType::Garment) {
-			out.error = def.defName + " is a garment, which has no template";
+			const AssetDefinition* wearer = def.garment != nullptr ? getDefinition(def.garment->fits) : nullptr;
+			if (wearer == nullptr || wearer->figure == nullptr || !GameViewConfig::Get().loaded()) {
+				out.error = def.defName + " has no picture: " + (wearer == nullptr || wearer->figure == nullptr ? "the figure it fits did not load" : "no view config is loaded");
+				return out;
+			}
+			mesh = buildGarmentPicture(*def.garment, garmentColors(*this, def.defName, material), *wearer->figure, level, GameViewConfig::Get().config());
+			if (mesh.vertices.empty()) {
+				out.error = def.defName + " draws nothing by itself";
+				return out;
+			}
+			out.mesh = std::move(mesh);
 			return out;
 		}
 		if (def.assetType == AssetType::Simple) {
@@ -2117,7 +2138,9 @@ namespace assets {
 		return out;
 	}
 
-	uint32_t AssetRegistry::insertTemplate(const AssetDefinition& def, TreeTraits traits, std::string_view mark, BuiltTemplate built) {
+	uint32_t AssetRegistry::insertTemplate(
+		const AssetDefinition& def, TreeTraits traits, std::string_view mark, BuiltTemplate built, const std::string& material
+	) {
 		const bool groundcover = def.role == AssetRole::Groundcover;
 		const bool isMature	   = traits == templateTraits(def, matureTraits(def));
 		const bool defTall =
@@ -2131,7 +2154,7 @@ namespace assets {
 		uint32_t id = 0;
 		{
 			std::lock_guard<std::mutex> lock(templateCacheMutex);
-			auto [it, inserted] = m_templateIds.try_emplace(TemplateKey{def.defName, traits, std::string(mark)}, 0U);
+			auto [it, inserted] = m_templateIds.try_emplace(TemplateKey{def.defName, traits, std::string(mark), material}, 0U);
 			if (!inserted) {
 				return it->second;
 			}
@@ -2140,6 +2163,7 @@ namespace assets {
 					.def = &def,
 					.traits = traits,
 					.mark = std::string(mark),
+					.material = material,
 					.mesh = built.mesh.has_value() ? std::make_unique<const cedar::TessellatedMesh>(std::move(*built.mesh)) : nullptr,
 					.defTall = defTall,
 				}
@@ -2159,6 +2183,9 @@ namespace assets {
 			LOG_ERROR(Engine, "Definition not found: %s", defName.c_str());
 			return 0;
 		}
+		if (def->garment != nullptr) {
+			return garmentTemplate(defName, {});
+		}
 		const std::optional<TreeTraits> key = templateTraits(*def, traits);
 		if (!key.has_value()) {
 			LOG_ERROR(
@@ -2169,7 +2196,7 @@ namespace assets {
 		const std::string drawnMark = def->drawsMark(mark) ? std::string(mark) : std::string();
 		{
 			std::lock_guard<std::mutex> lock(templateCacheMutex);
-			auto						it = m_templateIds.find(TemplateKey{defName, *key, drawnMark});
+			auto						it = m_templateIds.find(TemplateKey{defName, *key, drawnMark, {}});
 			if (it != m_templateIds.end()) {
 				return it->second;
 			}
@@ -2181,6 +2208,33 @@ namespace assets {
 			LOG_ERROR(Engine, "%s", built.error.c_str());
 		}
 		return insertTemplate(*def, *key, drawnMark, std::move(built));
+	}
+
+	uint32_t AssetRegistry::garmentTemplate(const std::string& defName, const std::string& material) {
+		const AssetDefinition* def = getDefinition(defName);
+		if (def == nullptr || def->garment == nullptr) {
+			return templateId(defName, {});
+		}
+		const auto keptAs = [&](const std::string& madeOf) -> uint32_t {
+			std::lock_guard<std::mutex> lock(templateCacheMutex);
+			const auto					kept = m_templateIds.find(TemplateKey{defName, TreeTraits{}, {}, madeOf});
+			return kept != m_templateIds.end() ? kept->second : 0;
+		};
+		if (const uint32_t kept = keptAs(material); kept != 0) {
+			return kept;
+		}
+		if (const std::string usualOne = material.empty() ? usualMaterial(*this, defName) : std::string(); !usualOne.empty()) {
+			// Kept under no material too, so the usual one is looked for once.
+			const uint32_t				usual = garmentTemplate(defName, usualOne);
+			std::lock_guard<std::mutex> lock(templateCacheMutex);
+			m_templateIds.try_emplace(TemplateKey{defName, TreeTraits{}, {}, {}}, usual);
+			return usual;
+		}
+		BuiltTemplate built = buildTemplate(*def, TreeTraits{}, referenceDetailLevel(def->detailLevels), {}, material);
+		if (!built.mesh.has_value() && !built.error.empty()) {
+			LOG_ERROR(Engine, "%s", built.error.c_str());
+		}
+		return insertTemplate(*def, TreeTraits{}, {}, std::move(built), material);
 	}
 
 	uint32_t AssetRegistry::scaledPartsTemplate(const std::string& defName, uint32_t scalePermille) {
@@ -2244,7 +2298,7 @@ namespace assets {
 		const AssetDefinition& scaled = *found->second;
 		{
 			std::lock_guard<std::mutex> lock(templateCacheMutex);
-			if (const auto kept = m_templateIds.find(TemplateKey{name, TreeTraits{}, std::string()}); kept != m_templateIds.end()) {
+			if (const auto kept = m_templateIds.find(TemplateKey{name, TreeTraits{}, {}, {}}); kept != m_templateIds.end()) {
 				return kept->second;
 			}
 		}
@@ -2275,6 +2329,7 @@ namespace assets {
 		const AssetDefinition* def = nullptr;
 		TreeTraits			   traits;
 		std::string			   mark;
+		std::string			   material;
 		{
 			std::lock_guard<std::mutex> lock(templateCacheMutex);
 			if (templateId == 0 || templateId > m_templates.size()) {
@@ -2283,11 +2338,12 @@ namespace assets {
 			def = m_templates[templateId - 1]->def;
 			traits = m_templates[templateId - 1]->traits;
 			mark = m_templates[templateId - 1]->mark;
+			material = m_templates[templateId - 1]->material;
 		}
 		if (level >= std::max<size_t>(def->detailLevels.size(), 1)) {
 			return {.error = def->defName + " has no detail level " + std::to_string(level)};
 		}
-		return buildTemplate(*def, traits, level, mark);
+		return buildTemplate(*def, traits, level, mark, material);
 	}
 
 	const cedar::TessellatedMesh* AssetRegistry::getTemplate(uint32_t templateId) const {
@@ -2449,33 +2505,35 @@ namespace assets {
 		stopSilhouettePrewarm(); // it reads templates and their silhouettes, which this replaces
 		const ViewConfig& config = GameViewConfig::Get().config();
 
-		struct PartsTemplate {
+		// What is built by the config: parts, and a garment's picture.
+		struct ViewedTemplate {
 			uint32_t			   id = 0;
 			const AssetDefinition* def = nullptr;
 			TreeTraits			   traits;
+			std::string			   material;
 		};
-		std::vector<PartsTemplate> partsTemplates;
+		std::vector<ViewedTemplate> viewedTemplates;
 		{
 			std::lock_guard<std::mutex> lock(templateCacheMutex);
 			for (uint32_t index = 0; index < m_templates.size(); ++index) {
 				const TemplateEntry& entry = *m_templates[index];
-				if (entry.def->parts != nullptr) {
-					partsTemplates.push_back({.id = index + 1, .def = entry.def, .traits = entry.traits});
+				if (entry.def->parts != nullptr || entry.def->garment != nullptr) {
+					viewedTemplates.push_back({.id = index + 1, .def = entry.def, .traits = entry.traits, .material = entry.material});
 				}
 			}
 		}
 		// The parts reach is worked out again from nothing, so a height ratio turned up and back down gives the cull margin back.
 		float reach = 0.0F;
-		for (const PartsTemplate& parts : partsTemplates) {
-			BuiltTemplate built = buildTemplate(*parts.def, parts.traits, referenceDetailLevel(parts.def->detailLevels), {});
+		for (const ViewedTemplate& viewed : viewedTemplates) {
+			BuiltTemplate built = buildTemplate(*viewed.def, viewed.traits, referenceDetailLevel(viewed.def->detailLevels), {}, viewed.material);
 			if (!built.mesh.has_value() && !built.error.empty()) {
 				LOG_ERROR(Engine, "%s", built.error.c_str());
 			}
-			if (parts.def->role != AssetRole::Groundcover) {
-				reach = std::max(reach, itemReachMeters(*parts.def, config));
+			if (viewed.def->parts != nullptr && viewed.def->role != AssetRole::Groundcover) {
+				reach = std::max(reach, itemReachMeters(*viewed.def, config));
 			}
 			std::lock_guard<std::mutex> lock(templateCacheMutex);
-			std::unique_ptr<const cedar::TessellatedMesh>& mesh = m_templates[parts.id - 1]->mesh;
+			std::unique_ptr<const cedar::TessellatedMesh>& mesh = m_templates[viewed.id - 1]->mesh;
 			if (mesh != nullptr) {
 				retiredTemplateMeshes.push_back(std::move(mesh));
 			}
@@ -2484,8 +2542,8 @@ namespace assets {
 		partsReach.store(reach, std::memory_order_relaxed);
 		{
 			std::lock_guard<std::mutex> lock(m_silhouetteCacheMutex);
-			for (const PartsTemplate& parts : partsTemplates) {
-				m_silhouetteCache.erase(parts.id);
+			for (const ViewedTemplate& viewed : viewedTemplates) {
+				m_silhouetteCache.erase(viewed.id);
 			}
 		}
 
@@ -2625,7 +2683,7 @@ namespace assets {
 			uint32_t id = 0;
 			{
 				std::lock_guard<std::mutex> lock(templateCacheMutex);
-				const auto					found = m_templateIds.find(TemplateKey{name, traits, mark});
+				const auto					found = m_templateIds.find(TemplateKey{name, traits, mark, {}});
 				id = found != m_templateIds.end() ? found->second : 0;
 			}
 			return id != 0 && hasSilhouette(id);
@@ -3319,9 +3377,20 @@ namespace assets {
 			return false;
 		}
 
+		// A garment is its picture by itself, made of what it is when nothing says.
+		if (def->assetType == AssetType::Garment) {
+			BuiltTemplate picture = buildTemplate(*def, {}, detailLevelFor(def->detailLevels, pixelsPerMeter), {}, usualMaterial(*this, defName));
+			if (!picture.mesh.has_value()) {
+				LOG_ERROR(Engine, "%s", picture.error.c_str());
+				return false;
+			}
+			outMeshes.push_back(std::move(*picture.mesh));
+			return true;
+		}
+
 		// A figure has a mesh a pose and no template: it stands facing the viewer in its first outfit, seen from the
-		// front, and a garment is shown on the figure it fits.
-		if (def->assetType == AssetType::Figure || def->assetType == AssetType::Garment) {
+		// front.
+		if (def->assetType == AssetType::Figure) {
 			const std::optional<FigureLook> look = figureLook(*def, *this);
 			const ClipDef*					stand = look.has_value() ? look->figure->clip("stand") : nullptr;
 			if (stand == nullptr) {

@@ -186,4 +186,14 @@ namespace assets {
 		KeptRows<ClothRing>		 rows;
 	};
 
+	/// A garment's skirt as its `body` cloth meets it, and how far down the template of `legs` the bottom of `body` is.
+	struct BodySkirt {
+		HangSurface surface;
+		float		overlap = 0.0F;
+	};
+
+	/// Where a place on one side of a slot's template is: on `surface`, but below the hips on the `skirt` of a garment with
+	/// one. The trunk draws in there and the skirt goes out, and one drawn edge down both would have a step in it.
+	[[nodiscard]] glm::vec3 clothPoint(GarmentSlot slot, SlotSurface& surface, BodySkirt* skirt, SlotSide side, glm::vec2 at, bool mirrored);
+
 } // namespace assets

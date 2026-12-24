@@ -95,6 +95,11 @@ namespace assets {
 		/// Thread-safe; generation and tessellation run outside the cache lock.
 		uint32_t templateId(const std::string& defName, TreeTraits traits, std::string_view mark = {});
 
+		/// The template of a garment made of `material`: its picture by itself (figure/GarmentPicture.h), which is how it
+		/// lies on the ground, at the detail levels of the figure it fits. Two alike share it. With no material, and by
+		/// templateId, it is made of its usual one (figure/FigureLook.h). Any other def's is its unmarked template.
+		uint32_t garmentTemplate(const std::string& defName, const std::string& material);
+
 		/// The template of a parts def at `scalePermille` thousandths of its size: what it wrote, every length scaled, is
 		/// resolved again with its drawings mapped onto the smaller faces, so its views are built as any item's are and
 		/// their outlines are the width every item's are. It has layouts, views, and a silhouette as any parts template
@@ -149,11 +154,12 @@ namespace assets {
 
 		/// Follows a change of the running view config (GameViewConfig::run) while a game runs, on the main thread,
 		/// for a change of keys a running game takes (ViewConfigDifference::atLoadOnly false, which leave every
-		/// layout's strips and anchors as they are): stops the silhouette prewarm, files each parts template's rebuild
-		/// (its turn-0 view at the reference level) as a new mesh, keeping the one it replaces until the next clear so a
-		/// pointer getTemplate gave never dangles, and drops its silhouette; works the parts templates' reach out again
-		/// from nothing; and recomputes each kept strip layout in place, dropping its silhouette. Item views are the
-		/// renderer's, which follows GameViewConfig::revision itself.
+		/// layout's strips and anchors as they are): stops the silhouette prewarm; files the rebuild of each template the
+		/// config draws, a parts template's (its turn-0 view) and a garment's (its picture), at the reference level, as a
+		/// new mesh under the same id, keeping the one it replaces until the next clear so a pointer getTemplate gave
+		/// never dangles, and drops its silhouette; works the parts templates' reach out again from nothing; and
+		/// recomputes each kept strip layout in place, dropping its silhouette. The generation doesn't move: whoever keeps
+		/// something measured off one of those meshes, or an item's view, follows GameViewConfig::revision itself.
 		void followViewConfig();
 
 		/// Releases every strip layout, and its silhouette, that nothing asked for since the last call. Every installed
@@ -513,6 +519,7 @@ namespace assets {
 			std::string defName;
 			TreeTraits	traits;
 			std::string mark; // empty: unmarked
+			std::string material; // a garment's; empty for any other def
 
 			bool operator==(const TemplateKey&) const = default;
 		};
@@ -526,8 +533,10 @@ namespace assets {
 			const AssetDefinition*					 def = nullptr;
 			TreeTraits								 traits;
 			std::string								 mark;
-			// On the heap, so a pointer getTemplate gave stays valid until the next clear: a view config change files a
-			// parts template's rebuild as a new mesh and keeps the one it replaces (retiredTemplateMeshes).
+			std::string								 material;
+			// On the heap, so a pointer getTemplate gave stays valid until the next clear: a view config change files the
+			// rebuild of a parts template or a garment's as a new mesh and keeps the one it replaces
+			// (retiredTemplateMeshes).
 			std::unique_ptr<const cedar::TessellatedMesh> mesh;
 			bool									 defTall = false;
 		};
@@ -535,13 +544,13 @@ namespace assets {
 		/// The traits a template of `def` is keyed by (see templateId), or nullopt when out of range.
 		[[nodiscard]] static std::optional<TreeTraits> templateTraits(const AssetDefinition& def, TreeTraits traits);
 
-		/// Generates and tessellates one template at one detail level, drawn with the mark `mark` (empty: unmarked). Touches
-		/// no cache, so it runs on any thread.
-		[[nodiscard]] BuiltTemplate buildTemplate(const AssetDefinition& def, TreeTraits traits, uint8_t level, std::string_view mark);
+		/// Generates and tessellates one template at one detail level, drawn with the mark `mark` (empty: unmarked), or a
+		/// garment's made of `material`. Touches no cache, so it runs on any thread.
+		[[nodiscard]] BuiltTemplate buildTemplate(const AssetDefinition& def, TreeTraits traits, uint8_t level, std::string_view mark, const std::string& material = {});
 
 		/// Files a built template under its key and returns its id; when another thread filed the
 		/// key first, that one's id. Resolves the def's routing first, outside the lock.
-		uint32_t insertTemplate(const AssetDefinition& def, TreeTraits traits, std::string_view mark, BuiltTemplate built);
+		uint32_t insertTemplate(const AssetDefinition& def, TreeTraits traits, std::string_view mark, BuiltTemplate built, const std::string& material = {});
 
 		/// Parses one XML file into `definitions`, appending the names it defined to `loadedNames`.
 		/// Runs the per-def collision passes that need no age classes; leaves each aged def's

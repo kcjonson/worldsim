@@ -229,18 +229,18 @@ namespace {
 
 	// The sprites a loose pile draws, laid out exactly as DynamicEntityRenderSystem lays them
 	// (shared pileLayout).
-	worldview::PileLayout pileLayoutFor(const ecs::Appearance& appearance, std::uint32_t quantity, glm::vec2 entityPos) {
-		auto&		   registry = assets::AssetRegistry::Get();
-		const uint32_t templateId = registry.templateId(appearance.defName, appearance.traits);
+	worldview::PileLayout pileLayoutFor(const ecs::World& world, const ecs::Appearance& appearance, const ecs::ResourceStack& stack, glm::vec2 entityPos) {
+		auto&					   registry = assets::AssetRegistry::Get();
+		const worldview::LooseItem look = worldview::looseItem(world, appearance.defName, appearance.traits, stack.uniqueItem);
 		return worldview::pileLayout(
 			entityPos,
 			appearance.defName,
-			templateId,
+			look,
 			appearance.scale,
 			appearance.colorTint,
-			worldview::templateBounds(registry.getTemplate(templateId)),
+			worldview::templateBounds(registry.getTemplate(look.templateId)),
 			worldview::pileItem(registry.getDefinition(appearance.defName)),
-			quantity
+			stack.quantity
 		);
 	}
 
@@ -690,7 +690,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 		if (dist >= closestHitDist) {
 			continue;
 		}
-		const worldview::PileLayout pile = pileLayoutFor(appearance, stack.quantity, meters);
+		const worldview::PileLayout pile = pileLayoutFor(*ecsWorld, appearance, stack, meters);
 		bool						under = false;
 		for (std::size_t i = 0; i < pile.count && !under; ++i) {
 			under = spriteUnderClick(pile.sprites[i], worldPos, kPilePickSlop);
@@ -1074,7 +1074,7 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 		if (!position.has_value() || appearance == nullptr || stack == nullptr) {
 			return outline;
 		}
-		const worldview::PileLayout pile = pileLayoutFor(*appearance, stack->quantity, *position);
+		const worldview::PileLayout pile = pileLayoutFor(*ecsWorld, *appearance, *stack, *position);
 		const auto*					sil = assetRegistry.getSilhouette(pile.sprites[0].templateId);
 		if (sil == nullptr || !sil->valid) {
 			return outline;

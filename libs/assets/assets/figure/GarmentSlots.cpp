@@ -352,4 +352,10 @@ namespace assets {
 		return glm::mix(waist->point(around) + spec.along * fallen, hung, share);
 	}
 
+	glm::vec3 clothPoint(GarmentSlot slot, SlotSurface& surface, BodySkirt* skirt, SlotSide side, glm::vec2 at, bool mirrored) {
+		const float around = aroundBody(slot, side, at.x, mirrored);
+		return skirt != nullptr && at.y > kBodyHips ? skirt->surface.point(around, skirt->overlap * (at.y - kBodyHips) / (kBodyCrotch - kBodyHips))
+													: surface.point(around, at.y);
+	}
+
 } // namespace assets

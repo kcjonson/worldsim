@@ -36,12 +36,12 @@ namespace worldview {
 			return assets::GameViewConfig::Get().revision();
 		}
 
-		/// The view config revision a template level is keyed by: the running one for a parts template, which is built
-		/// from the view config, and 0 for any other, so a config change never discards a tree's level under way.
-		/// TemplateLevels::parts is resolved with the template, so this looks nothing up.
+		/// The view config revision a template level is keyed by: the running one for a parts template or a garment's,
+		/// which are built from the view config, and 0 for any other, so a config change never discards a tree's level under way.
+		/// TemplateLevels::viewed is resolved with the template, so this looks nothing up.
 		template <typename Levels>
 		uint64_t templateRevision(const Levels& levels) {
-			return levels.parts ? runningRevision() : 0;
+			return levels.viewed ? runningRevision() : 0;
 		}
 	} // namespace
 
@@ -67,7 +67,7 @@ namespace worldview {
 			levels.densities = assets::AssetRegistry::Get().detailLevels(templateId);
 			levels.reference = assets::referenceDetailLevel(levels.densities);
 			levels.mesh = record.mesh;
-			levels.parts = record.def != nullptr && record.def->parts != nullptr;
+			levels.viewed = record.def != nullptr && (record.def->parts != nullptr || record.def->garment != nullptr);
 			levels.resolved = true;
 		}
 		return levels;
@@ -109,12 +109,12 @@ namespace worldview {
 			return;
 		}
 		followedRevision = revision;
-		// A parts template is its turn-0 view (rotatable-placed-items 6.9), which the registry rebuilt in place: its
-		// reference level is uploaded again now, and its finer levels go, to be built again, the reference drawing
-		// meanwhile.
+		// A parts template is its turn-0 view (rotatable-placed-items 6.9), and a garment's its picture, which the
+		// registry rebuilt in place: its reference level is uploaded again now, and its finer levels go, to be built
+		// again, the reference drawing meanwhile.
 		for (uint32_t templateId = 0; templateId < templateLevels.size(); ++templateId) {
 			TemplateLevels& levels = templateLevels[templateId];
-			if (!levels.resolved || !levels.parts) {
+			if (!levels.resolved || !levels.viewed) {
 				continue;
 			}
 			levels.resolved = false;

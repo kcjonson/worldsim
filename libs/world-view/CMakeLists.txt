@@ -36,6 +36,7 @@ add_library(world-view
     world/rendering/FigureDrawing.cpp
     world/rendering/FigureKey.cpp
     world/rendering/FigureStage.cpp
+    world/rendering/LooseItem.cpp
     world/rendering/PackagedLayout.cpp
 )
 
