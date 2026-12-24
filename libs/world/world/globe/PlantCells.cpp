@@ -44,7 +44,10 @@ namespace world::globe {
 		};
 
 		std::vector<Spot> out;
-		for (std::int64_t row = cells.rowsRound(south).row; row < cells.northPole() && cells.northMeters(row) < north; ++row) {
+		// One row more each way, as rounding can take a spot over the border of a band.
+		const std::int64_t firstRow = std::max(cells.rowsRound(south).row - 1, cells.southPole());
+		const std::int64_t lastRow = std::min(cells.rowsRound(north).row + 1, cells.northPole() - 1);
+		for (std::int64_t row = firstRow; row <= lastRow; ++row) {
 			const double	   from = cells.northMeters(row);
 			const double	   to = cells.northMeters(row + 1);
 			const std::int64_t count = std::max<std::int64_t>((cells.pointsIn(row) + cells.pointsIn(row + 1)) / 2, 1);

@@ -8,6 +8,8 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <map>
+#include <numbers>
 #include <set>
 #include <vector>
 
@@ -107,4 +109,61 @@ TEST(PlantCells, EverySpotHasOneChunk) {
 		EXPECT_EQ(places.size(), count);
 		EXPECT_NEAR(static_cast<double>(count) / hectares, 10'000.0 / 49.0, 1.5);
 	}
+}
+
+// Against every cell by a side or an end of a chunk, each worked out here on its own. Rounding takes some over the end of their band,
+// and near a pole the sides are not quite where the cells have them.
+TEST(PlantCells, NoneIsLostByABorder) {
+	constexpr std::uint64_t kSeed = 11;
+	const GroundChunks		chunks(kEarth);
+	const PlantCells		cells({.chunks = chunks, .spacingMeters = 1.0, .seed = kSeed});
+	const RowLattice		rows(kEarth, 1.0);
+	const auto				mixed = [](std::uint64_t value) {
+		 value = (value ^ value >> 30U) * 0xBF58476D1CE4E5B9U;
+		 value = (value ^ value >> 27U) * 0x94D049BB133111EBU;
+		 return value ^ value >> 31U;
+	};
+	const auto unitOf = [](std::uint64_t roll) {
+		return static_cast<double>(roll >> 11U) / 9007199254740992.0;
+	};
+	std::size_t checked = 0;
+	std::size_t overTheEnd = 0;
+	for (const ChunkName name : {ChunkName{.band = 0, .number = 4}, ChunkName{.band = chunks.lastBand() - 3, .number = 2}}) {
+		std::map<std::uint64_t, Place> given;
+		for (const PlantCells::Spot& spot : cells.in(name)) {
+			ASSERT_TRUE(given.emplace(spot.roll, spot.place).second);
+		}
+		const double west = static_cast<double>(name.number) / chunks.chunksIn(name.band);
+		const double east = static_cast<double>(name.number + 1) / chunks.chunksIn(name.band);
+		for (std::int64_t row = chunks.firstRow(name.band) - 2; row < chunks.lastRow(name.band) + 2; ++row) {
+			const std::int64_t count = (rows.pointsIn(row) + rows.pointsIn(row + 1)) / 2;
+			const auto		   first = static_cast<std::int64_t>(west * static_cast<double>(count));
+			const auto		   last = static_cast<std::int64_t>(east * static_cast<double>(count));
+			const bool		   isByEnd = row < chunks.firstRow(name.band) + 2 || row >= chunks.lastRow(name.band) - 2;
+			for (std::int64_t cell = first - 3; cell <= last + 3; ++cell) {
+				if (!isByEnd && cell == first + 4) {
+					cell = last - 3;
+				}
+				const std::uint64_t roll = mixed(
+					mixed(kSeed ^ static_cast<std::uint64_t>(row) * 0x9E3779B97F4A7C15U) +
+					static_cast<std::uint64_t>((cell + count) % count)
+				);
+				const double latitude = (static_cast<double>(row) + unitOf(mixed(roll ^ 1U))) / test_support::kEarthRadiusMeters;
+				const double longitude =
+					2.0 * std::numbers::pi * (static_cast<double>(cell) + unitOf(mixed(roll ^ 2U))) / static_cast<double>(count);
+				const Place place = placeToward(
+					kEarth,
+					glm::dvec3(std::cos(latitude) * std::cos(longitude), std::cos(latitude) * std::sin(longitude), std::sin(latitude))
+				);
+				ASSERT_EQ(given.contains(roll), chunks.chunkAt(place) == name) << "row " << row << " cell " << cell;
+				if (given.contains(roll)) {
+					ASSERT_LT(geometry::globe::groundDistanceMeters(kEarth, given.at(roll), place), 0.002);
+					++checked;
+					overTheEnd += row < chunks.firstRow(name.band) || row >= chunks.lastRow(name.band) ? 1 : 0;
+				}
+			}
+		}
+	}
+	EXPECT_GT(checked, 8'000U);
+	EXPECT_GE(overTheEnd, 1U);
 }
