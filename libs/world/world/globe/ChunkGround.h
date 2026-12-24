@@ -20,6 +20,8 @@ namespace world::globe {
 	// Rivers and ponds with any ground this near a chunk have to be there when it is made.
 	inline constexpr double kChunkWaterMeters = 20.0;
 
+	inline constexpr std::int64_t kShoresBeyondMeters = 7;
+
 	struct ChunkGround {
 		ChunkName  name;
 		MeshWindow points; // the chunk's own, its borders and corners included
@@ -27,10 +29,14 @@ namespace world::globe {
 		// kGroundSurfaces.size() bytes for each point, in the order of `points`. See amountOf.
 		std::vector<std::uint8_t> amounts;
 
+		// The biome at each point, or one for all of them. See BiomeRegions::biomes.
+		std::vector<Biome> biomes;
+
 		// Under water too.
 		GroundEdges edges;
 
-		// Its `shoresBeyond` is empty: for those, a chunk would have to look 20 m further.
+		// Its `shoresBeyond` are the shores within kShoresBeyondMeters past the border, for the distance to them. They may be
+		// kShoreToleranceMeters off what the neighbour has, as the chunk doesn't look the 20 m further that thinning them does.
 		geometry::globe::WaterOutline water;
 
 		// The same water told apart, for who walks there, where some of the chunk's can be waded. Where none can, both are

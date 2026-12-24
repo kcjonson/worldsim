@@ -111,6 +111,7 @@ namespace {
 				EXPECT_TRUE(mine.amounts == same.amounts);
 				EXPECT_TRUE(mine.edges == same.edges);
 				EXPECT_TRUE(mine.water.shores == same.water.shores);
+				EXPECT_TRUE(mine.biomes == same.biomes);
 			}
 
 			// Amounts are rounded, and hide what lies under other ground.
@@ -120,7 +121,8 @@ namespace {
 				points.eachIn(row, [&](std::int64_t index, double, std::size_t) {
 					const std::size_t here = own.number({.row = row, .index = index});
 					const std::size_t there = wide.number({.row = row, .index = index});
-					bool			  isSame = metersIntoSea(some, here) == metersIntoSea(all, there);
+					bool			  isSame = metersIntoSea(some, here) == metersIntoSea(all, there) &&
+								  some.biomes[some.biomes.size() == 1 ? 0 : here] == all.biomes[all.biomes.size() == 1 ? 0 : there];
 					for (const BiomeRegions::Region& land : all.land) {
 						isSame = isSame && metersInto(some.land, land.rules, here) == metersInto(all.land, land.rules, there);
 					}

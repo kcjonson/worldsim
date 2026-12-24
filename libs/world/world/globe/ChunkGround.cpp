@@ -8,6 +8,7 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace world::globe {
@@ -71,6 +72,27 @@ namespace world::globe {
 			return out;
 		}
 
+		// Of values for each point of a window, those of some of its points.
+		template <typename Value>
+		std::vector<Value> ofPoints(const std::vector<Value>& values, const MeshWindow& window, const MeshWindow& points) {
+			const std::size_t  each = values.size() / window.size();
+			std::vector<Value> out;
+			out.reserve(points.size() * each);
+			for (std::int64_t row = points.firstRow(); row <= points.lastRow(); ++row) {
+				const MeshWindow::Run& run = window.run(row);
+				const std::int64_t	   first = run.within(points.run(row).first);
+				const std::int64_t	   count = points.run(row).count;
+				const std::int64_t	   beforeEnd = std::min(count, run.count - first);
+				const auto			   add = [&](std::int64_t from, std::int64_t to) {
+					const auto start = values.begin() + static_cast<std::ptrdiff_t>(run.offset * each);
+					out.insert(out.end(), start + from * static_cast<std::ptrdiff_t>(each), start + to * static_cast<std::ptrdiff_t>(each));
+				};
+				add(first, first + beforeEnd);
+				add(0, count - beforeEnd); // round a pole
+			}
+			return out;
+		}
+
 		std::size_t linksHeld(const WaterOutline& water) {
 			return water.shores.capacity() + water.coveredBorder.capacity() + water.shoresBeyond.capacity();
 		}
@@ -78,7 +100,8 @@ namespace world::globe {
 	} // namespace
 
 	std::size_t ChunkGround::bytes() const {
-		return amounts.capacity() + edges.runs.capacity() * sizeof(GroundEdges::Run) + edges.steps.capacity() * sizeof(GroundEdges::Step) +
+		return amounts.capacity() + biomes.capacity() * sizeof(Biome) + edges.runs.capacity() * sizeof(GroundEdges::Run) +
+			   edges.steps.capacity() * sizeof(GroundEdges::Step) +
 			   static_cast<std::size_t>(points.lastRow() - points.firstRow() + 1) * sizeof(MeshWindow::Run) +
 			   (linksHeld(water) + linksHeld(deepWater) + linksHeld(wadedWater)) * sizeof(geometry::globe::ShoreLink);
 	}
@@ -115,6 +138,14 @@ namespace world::globe {
 			for (const MeshPoint& point : chunks.border(args.name)) {
 				ground.loops.front().push_back(mesh.place(point));
 			}
+			const MeshWindow near = chunks.window(args.name, kShoresBeyondMeters);
+			const auto		 isNear = [&](const geometry::globe::Place& place) {
+				  const RoughSpot	 rough = roughSpot(mesh.rows().radiusMeters(), glm::dvec3(directionOf(place)));
+				  const auto		 between = mesh.rows().rowsRound(rough.northMeters);
+				  const std::int64_t row = between.row + (between.share < 0.5 ? 0 : 1);
+				  const auto		 points = static_cast<double>(mesh.rows().pointsIn(row));
+				  return near.has({.row = row, .index = static_cast<std::int64_t>(std::floor(rough.turn * points + 0.5))});
+			};
 			std::vector<GroundLine> neighbourBorders;
 			for (const ChunkName neighbour : chunks.neighbours(args.name)) {
 				const std::vector<MeshPoint> border = chunks.border(neighbour);
@@ -126,21 +157,23 @@ namespace world::globe {
 					}
 				}
 			}
-			const auto outlineOf = [&](std::span<const GroundPatch> patches) {
+			const auto outlineOf = [&](std::span<const GroundPatch> patches, bool hasShoresBeyond) {
 				WaterOutline outline = geometry::globe::waterOutline(
 					{.planet = mesh.planet(), .water = patches, .chunk = ground, .neighbourBorders = neighbourBorders}
 				);
-				outline.shoresBeyond.clear();
+				std::erase_if(outline.shoresBeyond, [&](const geometry::globe::ShoreLink& shore) {
+					return !hasShoresBeyond || !isNear(shore.from) || !isNear(shore.to);
+				});
 				outline.shoresBeyond.shrink_to_fit(); // = {} would keep the memory
 				outline.shores.shrink_to_fit();
 				outline.coveredBorder.shrink_to_fit();
 				return outline;
 			};
-			out.water = outlineOf(water);
+			out.water = outlineOf(water, true);
 			if (!waded.empty()) {
-				out.wadedWater = outlineOf(waded);
+				out.wadedWater = outlineOf(waded, false);
 				if (!out.wadedWater.shores.empty() || !out.wadedWater.coveredBorder.empty()) {
-					out.deepWater = outlineOf(deep);
+					out.deepWater = outlineOf(deep, false);
 				}
 			}
 		}
@@ -156,23 +189,10 @@ namespace world::globe {
 			groundCover({.mesh = mesh, .window = window, .biomes = biomes, .depth = depth, .worldSeed = args.planet.world().params.seed});
 		out.edges = groundEdges({.chunks = chunks, .name = args.name, .window = window, .cover = cover});
 
-		constexpr std::size_t kGrounds = kGroundSurfaces.size();
-		out.amounts.reserve(out.points.size() * kGrounds);
-		for (std::int64_t row = out.points.firstRow(); row <= out.points.lastRow(); ++row) {
-			const MeshWindow::Run& run = window.run(row);
-			const std::int64_t	   first = run.within(out.points.run(row).first);
-			const std::int64_t	   count = out.points.run(row).count;
-			const std::int64_t	   beforeEnd = std::min(count, run.count - first);
-			const auto			   add = [&](std::int64_t from, std::int64_t to) {
-				const auto start = cover.amounts.begin() + static_cast<std::ptrdiff_t>(run.offset * kGrounds);
-				out.amounts.insert(
-					out.amounts.end(),
-					start + from * static_cast<std::ptrdiff_t>(kGrounds),
-					start + to * static_cast<std::ptrdiff_t>(kGrounds)
-				);
-			};
-			add(first, first + beforeEnd);
-			add(0, count - beforeEnd); // round a pole
+		out.amounts = ofPoints(cover.amounts, window, out.points);
+		out.biomes = biomes.biomes.size() == 1 ? biomes.biomes : ofPoints(biomes.biomes, window, out.points);
+		if (std::ranges::all_of(out.biomes, [&](Biome biome) { return biome == out.biomes.front(); })) {
+			out.biomes = std::vector<Biome>(1, out.biomes.front());
 		}
 		out.noiseSamples = biomes.noiseSamples + cover.noiseSamples;
 		return out;

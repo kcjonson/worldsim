@@ -92,6 +92,10 @@ namespace {
 		return out;
 	}
 
+	world::Biome biomeOf(const ChunkGround& ground, const MeshPoint& point) {
+		return ground.biomes[ground.biomes.size() == 1 ? 0 : ground.points.number(point)];
+	}
+
 	class ChunkGroundTests : public ::testing::TestWithParam<std::int64_t> {
 	  protected:
 		Planet						  planet{GetParam()};
@@ -138,13 +142,14 @@ TEST_P(ChunkGroundTests, NeighboursHaveTheSameBorder) {
 
 		const ChunkGround mine = make(name, river);
 		const ChunkGround theirs = make(other, river);
-		EXPECT_LE(std::max(mine.bytes(), theirs.bytes()), 3'100'000U);
+		EXPECT_LE(std::max(mine.bytes(), theirs.bytes()), 3'300'000U);
 		EXPECT_LE(std::max(mine.noiseSamples, theirs.noiseSamples), 1'400'000);
 
 		std::size_t shared = 0;
 		for (const MeshPoint& point : chunks.border(name)) {
 			if (theirs.points.has(point)) {
 				++shared;
+				ASSERT_EQ(biomeOf(mine, point), biomeOf(theirs, point)) << "row " << point.row << " index " << point.index;
 				for (std::size_t ground = 0; ground < kGrounds; ++ground) {
 					ASSERT_EQ(
 						mine.amounts[mine.points.number(point) * kGrounds + ground],
@@ -239,8 +244,7 @@ TEST_P(ChunkGroundTests, OnlyWaterNearAChunkMatters) {
 // Rivers and a pond all over the planet, the far side of it included.
 TEST_P(ChunkGroundTests, WaterRightRoundThePlanetChangesNothing) {
 	std::vector<GroundPatch>						   far;
-	constexpr std::array<std::pair<double, double>, 5> kPlaces = {
-		{{50.0, 20.0}, {-50.0, -160.0}, {0.0, 110.0}, {-89.0, 0.0}, {10.0, -70.0}}
+	constexpr std::array<std::pair<double, double>, 5> kPlaces = {{{50.0, 20.0}, {-50.0, -160.0}, {0.0, 110.0}, {-89.0, 0.0}, {10.0, -70.0}}
 	};
 	for (const auto& [latitude, longitude] : kPlaces) {
 		const auto river = test_support::makeRiver({.planet = planet, .middle = placeAtLatitudeLongitude(planet, latitude, longitude)});
