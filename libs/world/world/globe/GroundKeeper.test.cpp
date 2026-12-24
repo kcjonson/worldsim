@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <initializer_list>
 #include <limits>
@@ -57,11 +58,13 @@ namespace {
 	  protected:
 		std::shared_ptr<const GroundChunks> chunks = std::make_shared<const GroundChunks>(planet);
 		std::mutex							guard; // held, no ground is made
+		std::atomic<std::size_t>			tries = 0;
 		bool								isBroken = false;
 		GroundKeeper						keeper{
 								   {.chunks = chunks,
 									.make =
 										[this](ChunkName name) {
+						++tries;
 						const std::lock_guard lock(guard);
 						if (isBroken) {
 							throw std::runtime_error("no ground");
@@ -190,14 +193,14 @@ TEST_P(BareKeeperTests, WhatIsHalfMadeWhenItChangesIsMadeAgain) {
 		const std::lock_guard lock(guard); // the worker stands at the first of them
 		keeper.hold(ask(HoldKind::Mover));
 		keeper.update();
-		while (keeper.jobs().queuedCount() == keeper.loader().heldCount()) {
+		while (tries == 0) {
 			std::this_thread::yield();
 		}
 		keeper.remake(std::span(&at, 1));
 	}
 	keeper.finish();
 	EXPECT_NE(keeper.ground(name, GroundScope::Simulation), nullptr);
-	EXPECT_EQ(keeper.loader().totalMade(), static_cast<std::int64_t>(keeper.loader().heldCount()));
+	EXPECT_EQ(tries, keeper.loader().heldCount() + 1);
 	EXPECT_EQ(keeper.loader().unmadeCount(), 0U);
 }
 
@@ -253,6 +256,29 @@ TEST_P(GroundKeeperTests, GroundThatChangesDoesSoInOneUpdate) {
 		EXPECT_EQ(ground->water.coveredBorder, fresh.water.coveredBorder);
 		EXPECT_EQ(ground->amounts, fresh.amounts);
 	}
+}
+
+// A pond beside a corner, in one chunk alone. The others' ground knows of it.
+TEST_P(GroundKeeperTests, AllThatAChangeReachesIsMadeAgain) {
+	MadeUpGround	 land(planet);
+	const Place		 middle = corner(land.chunks());
+	const Frame		 frame(planet, middle);
+	const glm::dvec2 inward = frame.toMeters(land.chunks().frame(land.chunks().chunkAt(middle)).origin());
+	const Place		 shore = frame.toPlace(inward / glm::length(inward) * 12.0);
+	land.stand(middle, 30.0);
+	const auto					 reader = land.keeper().subscribe(GroundScope::Simulation);
+	const std::vector<ChunkName> names = namesOf(reader->take(), Ready);
+	land.addLake({.shore = shore, .shoreMeters = 6.0, .acrossMeters = 4.0});
+	land.keeper().finish();
+	std::size_t dry = 0;
+	for (const ChunkName& name : names) {
+		const auto		  ground = land.keeper().ground(name, GroundScope::Simulation);
+		const ChunkGround fresh = land.make(name);
+		EXPECT_EQ(ground->water.shoresBeyond, fresh.water.shoresBeyond);
+		EXPECT_EQ(ground->amounts, fresh.amounts);
+		dry += fresh.water.shores.empty() ? 1 : 0;
+	}
+	EXPECT_EQ(dry + 1, names.size());
 }
 
 // From places all round a corner where a creek crosses, against every shore of every chunk there.
