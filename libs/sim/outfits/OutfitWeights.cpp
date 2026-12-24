@@ -46,11 +46,11 @@ namespace outfits {
 					errors.push_back(source + ": " + what);
 				}
 			};
-			refuseUnless(weights.notTheirs > weights.farthest, "<notTheirs> must be more than <farthest>");
-			refuseUnless(weights.noLongerAskedFor > weights.farthest + weights.notTheirs, "<noLongerAskedFor> must be more than <farthest> and <notTheirs> together");
+			refuseUnless(weights.forAnotherTime < weights.notTheirs, "<forAnotherTime> must be less than <notTheirs>");
+			refuseUnless(2.0F * weights.forAnotherTime > weights.farthest + weights.notTheirs, "<forAnotherTime> twice over must be more than <farthest> and <notTheirs> together");
 			refuseUnless(
-				weights.forAnotherTime * static_cast<float>(std::ranges::count_if(weights.bare, [](float bare) { return bare > 0.0F; })) < weights.alreadyOn,
-				"<forAnotherTime>, once for each <bare>, must be less than <alreadyOn>"
+				weights.noLongerAskedFor > weights.forAnotherTime + weights.farthest + weights.notTheirs,
+				"<noLongerAskedFor> must be more than <forAnotherTime>, <farthest>, and <notTheirs> together"
 			);
 			refuseUnless(weights.anyShort > weights.farthest + weights.notTheirs, "<anyShort> must be more than <farthest> and <notTheirs> together");
 			const float allBare = std::accumulate(weights.bare.begin(), weights.bare.end(), 0.0F);

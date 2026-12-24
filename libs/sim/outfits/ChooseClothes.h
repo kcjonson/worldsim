@@ -102,8 +102,9 @@ namespace outfits {
 	/// rest of the choice may be over the limit on the walk, and they'd turn back.
 	///
 	/// Cost: a round for each garment that changes and two more, each trying every candidate within reach against what is
-	/// on. All of that once, again where that leaves something out that was asked for and can be had or covers bare legs or
-	/// a bare chest, and all over when something new goes on. It looks at nothing but the candidates.
+	/// on. It starts over when the answer leaves out something that was asked for and can be had, when it covers legs or a
+	/// chest that were bare, and, to tell what each new garment went on for, when anything new goes on. It looks at nothing
+	/// but the candidates.
 	[[nodiscard]] ClothesChoice chooseClothes(const ChooseClothesArgs& args);
 
 	/// How much of `effect` a garment has, made of `material`.

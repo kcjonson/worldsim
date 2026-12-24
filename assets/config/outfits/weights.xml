@@ -6,7 +6,8 @@
 <OutfitWeights>
   <!-- Metres. Nobody goes further than this for clothes, their own included. -->
   <farthest>100</farthest>
-  <!-- Against a garment nobody owns. More than `farthest`, so of two that are alike their own comes first wherever it is. -->
+  <!-- Against a garment nobody owns. More than `farthest`, which the limits on `forAnotherTime` see to, so of two that are
+       alike their own comes first wherever it is. -->
   <notTheirs>150</notTheirs>
   <!-- For a garment they have on, so nobody swaps for something only a little better. -->
   <alreadyOn>75</alreadyOn>
@@ -16,15 +17,16 @@
        before warmth wins over what was asked for. Heat never does. -->
   <askedOfThem>29500</askedOfThem>
   <askedByCondition>10300</askedByCondition>
-  <!-- Against a garment that is on only for something that is over, such as the nightshirt in the morning. It counts once
-       for each slot below that it goes in, and once if it goes in none of them. More than `farthest` and `notTheirs`
-       together, so it comes off for anything in reach. While they're cold or hot it doesn't count, and the garment is as
-       good as in their pack. -->
-  <noLongerAskedFor>300</noLongerAskedFor>
-  <!-- Against putting on a garment that a condition asks for, and that condition isn't so: nightclothes by day. For each
-       slot below that it goes in, and not while they're cold or hot. A small lean, for choosing between two that are both
-       at hand. Less than `alreadyOn`, even for a garment that goes in all four. -->
-  <forAnotherTime>10</forAnotherTime>
+  <!-- Against a garment that is on only for something that is over, such as the nightshirt in the morning. For each slot
+       below that it goes in; what goes in none of them comes off anyway. More than `forAnotherTime`, `farthest`, and
+       `notTheirs` together, so it comes off for anything in reach. While they're cold or hot it doesn't count, and the
+       garment weighs what it would in their pack. -->
+  <noLongerAskedFor>450</noLongerAskedFor>
+  <!-- Against putting on a garment that only a condition that isn't so asks for: nightclothes by day. For each slot below
+       that it goes in, cold or hot or neither. Twice over it is more than `farthest` and `notTheirs` together, so nobody
+       puts on a nightshirt to save fetching a shirt and trousers. Less than `notTheirs`, so their own shirt comes before one
+       nobody owns, though Logging names it. -->
+  <forAnotherTime>140</forAnotherTime>
 
   <!-- Against having nothing in a slot, unless Nothing is ticked there. These four must be listed; any other slot can be
        bare. More than `noLongerAskedFor` twice over, `farthest`, `notTheirs`, and `alreadyOn` together, so nobody goes

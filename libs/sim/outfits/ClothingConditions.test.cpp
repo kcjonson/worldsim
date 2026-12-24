@@ -162,14 +162,14 @@ namespace {
 		std::ifstream	  file(ecs::testing::repoConfig() / "outfits" / "weights.xml");
 		const std::string shipped{std::istreambuf_iterator<char>(file), {}};
 		for (const auto& [from, to, message] : std::initializer_list<std::array<const char*, 3>>{
-				 {"<notTheirs>150<", "<notTheirs>100<", "<notTheirs> must be more"},
-				 {"<noLongerAskedFor>300<", "<noLongerAskedFor>250<", "<noLongerAskedFor> must be more"},
-				 {"<forAnotherTime>10<", "<forAnotherTime>19<", "<forAnotherTime>, once for each <bare>, must be less"},
+				 {"<noLongerAskedFor>450<", "<noLongerAskedFor>390<", "<noLongerAskedFor> must be more"},
+				 {"<forAnotherTime>140<", "<forAnotherTime>150<", "<forAnotherTime> must be less"},
+				 {"<forAnotherTime>140<", "<forAnotherTime>125<", "<forAnotherTime> twice over must be more"},
 				 {"<anyShort>350<", "<anyShort>250<", "<anyShort> must be more"},
 				 {"<askedByCondition>10300<", "<askedByCondition>10230<", "<askedByCondition> must be more"},
 				 {"<askedOfThem>29500<", "<askedOfThem>10300<", "<askedOfThem> must be more"},
 				 {"<eachExtreme>4000<", "<eachExtreme>90<", "<eachExtreme> must be more"},
-				 {"<bare slot=\"Tops\">1500<", "<bare slot=\"Tops\">925<", "a <bare> must be more"},
+				 {"<bare slot=\"Tops\">1500<", "<bare slot=\"Tops\">1225<", "a <bare> must be more"},
 				 {"<bare slot=\"Tops\">1500</bare>", "", "<bare slot=\"Tops\"> must be there"},
 				 {"<bare slot=\"Tops\">", "<bare slot=\"Top\">", "no clothing slot \"Top\""},
 				 {"<eachPast>4<", "<eachPast>91<", "<eachPast> must be no more"},

@@ -172,10 +172,12 @@ namespace outfits {
 			/// As indices of candidates.
 			std::vector<size_t> choose() {
 				std::vector<size_t> best = on;
+				// Again when it covers bare legs or a bare chest. From then on they aren't to be bared, which can rule out an ask
+				// that was granted, and with these on they'd choose something else.
 				do {
 					covered = notToBeBared(best);
 					best = bestFrom(best);
-				} while (notToBeBared(best) != covered); // What can be granted hangs on it, and they'd choose again with these on.
+				} while (notToBeBared(best) != covered);
 				std::vector<size_t> chosen;
 				for (const size_t option : best) {
 					chosen.push_back(options[option].index);
@@ -222,7 +224,8 @@ namespace outfits {
 							 .index = index,
 							 .candidate = &candidate,
 							 .isShared = whoseIs(candidate, args.colony) == ecs::kInvalidEntity,
-							 .isFixed = isTold(candidate, args)
+							 .isFixed = isTold(candidate, args),
+							 .effects = {}
 				};
 				size_t keptCovered = 0;
 				for (const assets::ClothingSlot slot : candidate.garment->wornIn) {
@@ -248,19 +251,22 @@ namespace outfits {
 
 			/// What `option` is worth by itself, going in `keptCovered` of the slots that count against them when bare.
 			///
-			/// While an amount holds, what clothes do for it settles it. What is on for something that is over then counts as if it
-			/// were in the pack, so it doesn't come off only to go on again.
+			/// While an amount holds, what is on for something that is over counts exactly as it would in the pack. If it cost more
+			/// it would come off, cost less for being off, and go on again.
 			void weigh(Option& option, size_t keptCovered) const {
 				const Candidate& candidate = *option.candidate;
-				const double	 lean = weights.forAnotherTime * static_cast<double>(keptCovered);
-				option.worth = -kPuttingOn - candidate.distance - (option.isShared ? weights.notTheirs : 0.0F);
-				if (isOver(candidate, asks, args)) {
-					option.worth -= amounts.empty() ? weights.noLongerAskedFor * static_cast<double>(std::max(keptCovered, size_t{1})) : lean;
-				} else if (hasOn(candidate, args)) {
+				const bool		 over = isOver(candidate, asks, args);
+				if (hasOn(candidate, args) && !over) {
 					option.worth = weights.alreadyOn;
-				} else if (amounts.empty() && !anyCallsFor(asks.now, candidate) && anyCallsFor(asks.forAnotherTime, candidate)) {
-					option.worth -= lean;
+					return;
 				}
+				float eachSlot = 0.0F;
+				if (over && amounts.empty()) {
+					eachSlot = weights.noLongerAskedFor;
+				} else if (!anyCallsFor(asks.now, candidate) && anyCallsFor(asks.forAnotherTime, candidate)) {
+					eachSlot = weights.forAnotherTime;
+				}
+				option.worth = -kPuttingOn - candidate.distance - (option.isShared ? weights.notTheirs : 0.0F) - eachSlot * static_cast<float>(keptCovered);
 			}
 
 			[[nodiscard]] static bool fills(SlotMask slots, size_t slot) { return (slots >> slot & 1U) != 0; }

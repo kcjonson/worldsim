@@ -42,8 +42,8 @@ Tops and Bottoms can be bare only if they are already, or if something asks for 
 | Putting something on | 1 |
 | Nobody owns it | 150 |
 | They have it on | 75 the other way |
-| It's on, and what it went on for is over | 300 for each of Underwear, Tops, Bottoms, and Footwear that it goes in, and once if it goes in none; not while they're cold or hot |
-| It's off, and only a condition that isn't so names it | 10 for each of those slots; not while they're cold or hot |
+| It's on, what it went on for is over, and they're neither cold nor hot | 450 for each of Underwear, Tops, Bottoms, and Footwear that it goes in |
+| Only a condition that isn't so names it | 140 for each of those slots; not for what is on, unless that is over and they're cold or hot |
 | Going without a granted ask | 29500 by hand or assigned, 10300 for a condition |
 | An empty slot | 1500 in Underwear, Tops, Bottoms, and Footwear, unless Nothing was granted there |
 | Too cold at all, short of the amount by however little | 350 |
@@ -96,9 +96,10 @@ Copying a colonist's setup leaves it out, since two can't wear one garment.
 
 What went on only for a condition comes off once the condition no longer asks this colonist for it, if there is something to put in its place or the slot can be bare. It doesn't matter why: the condition isn't so any more, or it is deleted, or its outfit is, or the type is unticked in the outfit, or they opted out. A garment something else asks for now stays.
 
-- The 300 is more than any one garment in reach costs to fetch, so a nightshirt comes off in the morning for a shirt and trousers that nobody owns. It is less than an empty slot, so nobody goes barefoot because their boots were for work.
-- While they're cold or hot, or any other amount holds, the garment counts as if it were in their pack. Mittens that went on for logging stay on if they'd be cold without them, and a nightshirt still comes off for their own shirt and trousers when those are as warm. If all there is to change into is somewhere else and nobody's, that can wait until they're warm.
-- Being named by a condition that isn't so hardly counts. Of two shirts in the pack they take the one that isn't for work, and that is all: their own shirt is still theirs in the morning, whatever Logging names.
+- The 450 is more than any one garment in reach costs to put on, the 140 included, so a nightshirt comes off in the morning for a shirt and trousers that nobody owns. It is less than an empty slot, so nobody goes barefoot because their boots were for work. Gloves and hats go in none of the four slots, and just come off.
+- While they're cold or hot, or any other amount holds, the garment counts exactly as it would in their pack. Mittens that went on for logging stay on if they'd be cold without them. If it cost more than in the pack, it would come off, cost less for being off, and go on again.
+- On a cold or hot morning somebody may stay in nightclothes that are just as warm, when their day clothes are for logging or are a walk away, and they change once they're comfortable.
+- Clothes that only a condition that isn't so names cost 140 a slot to put on, cold or hot or neither. Nobody puts on a nightshirt by day to save fetching a shirt and trousers, or to be a little cooler. Somebody who is really cold with nothing else does. It is less than the 150 for what nobody owns, so their own shirt is still the one they put on in the morning, though Logging names it.
 
 So the coat Ana landed in stays on when the player makes a logging outfit that names it. An ask that a bare slot meets too, a hat or nothing, isn't a reason to keep a garment on.
 
@@ -112,9 +113,16 @@ For that a garment has to remember what it went on for. `chooseClothes` says so 
 
 One change at a time finds a good answer and not always the best, and it can stop short of an ask that takes several changes at once. Settling the asks has already found garments that meet them all, so when the first answer leaves one out, it looks again from those and keeps the better of the two.
 
-When somebody with nothing on their legs would put something on, it all happens once more, since from then on their legs aren't to be bared, and what can be granted depends on that. The same goes for a shirt.
+Somebody with bare legs may be granted an ask that leaves them bare. Once something covers their legs they aren't to be bared again, so that ask may no longer be granted, and they would choose something else as soon as they had changed. So when the answer covers legs or a chest that were bare, it is worked out once more with those covered.
 
-A test checks random wardrobes against every combination of what is in them: the order holds, what they were told to wear is on, nothing is bared, nobody has somebody else's clothes, and choosing again with the clothes on gives the same answer.
+A test takes random wardrobes through five moments each, with conditions that start and stop, cold, and heat. It checks each choice, most of it against every combination of what is in reach:
+
+- The order holds. In extreme cold, where not everything asked for can be kept, an ask may give way in place of lower ones: what each one given up costs is added to the cold that is left, and the least wins.
+- What they were told to wear is on, and nobody has what is somebody else's or too far.
+- Nothing is bared, shoes and underwear included.
+- Somebody too cold takes a garment that would be enough, and somebody too hot takes off a coat or a sweater nobody asked for.
+- What went on for something that is over comes off, when they're neither cold nor hot and there is something for each slot.
+- Choosing again with the clothes on gives the same answer.
 
 For each slot the result also says which ask it met, and, when one above that isn't met, which one that was and why.
 
