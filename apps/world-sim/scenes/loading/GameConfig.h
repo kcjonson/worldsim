@@ -10,6 +10,8 @@
 #include <ecs/ColonistRules.h>
 #include <ecs/NeedLevels.h>
 #include <ecs/WildAnimals.h>
+#include <outfits/ClothingConditions.h>
+#include <outfits/OutfitWeights.h>
 
 #include <filesystem>
 #include <string>
@@ -31,6 +33,9 @@ namespace world_sim {
 		/// The `when` of every `<satisfiedBy>`, `<idle>`, and query row of `entries`, compiled against the rules'
 		/// vocabulary.
 		conditions::RowConditions rowConditions;
+		/// The conditions that can trigger an outfit, written in the rules' vocabulary.
+		outfits::ClothingConditions clothingConditions;
+		outfits::OutfitWeights		outfitWeights;
 		std::vector<std::string>  errors;
 	};
 
@@ -40,7 +45,7 @@ namespace world_sim {
 	/// loaded clean, the behavior library and the creatures with the factories' action entries and the human's need
 	/// levels resolved from it, and the colonist rules from `configRoot` and the human's files, with the thought
 	/// sources' actions resolved and the entries' row conditions compiled against the vocabulary once both have
-	/// loaded. An empty error list means everything is loaded and valid.
+	/// loaded, and the clothing conditions once the rules have. An empty error list means everything is loaded and valid.
 	/// One error for each mark kind whose badge icon is not in the icon set, and one for each whose colour is not a
 	/// theme colour; the badge draws both, so the load checks them once here.
 	[[nodiscard]] std::vector<std::string> markKindErrors(const assets::EntryLibrary& entries);

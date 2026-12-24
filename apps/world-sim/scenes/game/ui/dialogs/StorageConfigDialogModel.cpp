@@ -409,7 +409,7 @@ void StorageConfigDialogModel::updateKnownSources(ecs::World& world) {
 		} else if (const auto toasted = toastedMissingTools.find(rule.defName);
 				   toasted == toastedMissingTools.end() || toasted->second != source.missingTool) {
 			// Newly without a source, or for another reason: flag for the view to toast, and remember it.
-			newlyUnobtainable.push_back({.defName = rule.defName, .missingTool = source.missingTool});
+			newlyUnobtainable.push_back({.label = registry.labelOf(rule.defName), .missingTool = source.missingTool, .tooFewOfOne = {}});
 			toastedMissingTools.insert_or_assign(rule.defName, source.missingTool);
 		}
 	}

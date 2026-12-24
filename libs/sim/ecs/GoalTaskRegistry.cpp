@@ -50,14 +50,12 @@ namespace ecs {
 		if (recipe == nullptr) {
 			return 0;
 		}
-		for (const auto& input : recipe->inputs) {
-			if (input.defNameId == itemDefNameId) {
-				const auto*	   store = world.getComponent<Inventory>(station);
-				const uint32_t inStore = store != nullptr ? sharedQuantity(world, *store, assets::AssetRegistry::Get().getDefName(itemDefNameId)) : 0U;
-				return input.count > inStore ? input.count - inStore : 0U;
-			}
-		}
-		return 0;
+		// A unit that hasn't settled wants each material it may settle on, and the first to be brought settles it.
+		const bool	   open = job->material() == 0 && std::ranges::find(job->openMaterials, itemDefNameId) != job->openMaterials.end();
+		const uint32_t wanted = recipe->countOf(itemDefNameId, open ? itemDefNameId : job->material());
+		const auto*	   store = wanted > 0 ? world.getComponent<Inventory>(station) : nullptr;
+		const uint32_t held = store != nullptr ? sharedQuantity(world, *store, assets::AssetRegistry::Get().getDefName(itemDefNameId)) : 0U;
+		return wanted > held ? wanted - held : 0U;
 	}
 
 	uint32_t storageNeed(World& world, EntityID container, uint32_t itemDefNameId, NeedBasis basis) {

@@ -7,6 +7,7 @@
 #include <cedar/utils/Log.h>
 
 #include <array>
+#include <optional>
 #include <ranges>
 #include <string>
 #include <utility>
@@ -57,6 +58,7 @@ namespace world_sim {
 	ColonistDetailsDialog::ColonistDetailsDialog(const Args& args)
 		: onClose(args.onClose),
 		  onWorkPriorities(args.onWorkPriorities),
+		  onConditions(args.onConditions),
 		  model(args.traits) {}
 
 	void ColonistDetailsDialog::open(sitka::Component& opener, ecs::EntityID newColonistId, bool overDialog, int player) {
@@ -219,7 +221,15 @@ namespace world_sim {
 		} else if (tabId == kTabSocial) {
 			tabView = socialTab = area->addChild<SocialTabView>({});
 		} else if (tabId == kTabEquipped) {
-			tabView = equippedTab = area->addChild<EquippedTabView>({});
+			equippedModel.invalidate();
+			tabView = equippedTab = area->addChild<EquippedTabView>({
+				.onAssign = [this](const std::string& outfit) { equippedModel.assign(outfit); },
+				.onSelect = [this](assets::ClothingSlot slot) { equippedModel.select(slot); },
+				.onChoose = [this](int choice) { equippedModel.choose(choice); },
+				.onTick = [this](const std::optional<outfits::TypePath>& at, bool ticked) { equippedModel.tick(at, ticked); },
+				.onCopy = [this](const std::vector<ecs::EntityID>& colonists) { equippedModel.copyTo(colonists); },
+				.onConditions = [this] { onConditions(colonistId); },
+			});
 		} else if (tabId == kTabInventory) {
 			ownedElsewhere.invalidate();
 			tabView = inventoryTab = area->addChild<InventoryTabView>({
@@ -275,6 +285,9 @@ namespace world_sim {
 			thoughtLog.refresh(world, colonistId);
 			tab->update(thoughtLog);
 		}
+		if (EquippedTabView* tab = equippedTab.get(); tab != nullptr && equippedModel.refresh(world, colonistId, deltaTime)) {
+			tab->update(equippedModel.equipped());
+		}
 		if (InventoryTabView* tab = inventoryTab.get(); tab != nullptr && ownedElsewhere.refresh(world, colonistId, deltaTime)) {
 			tab->setOwned(ownedElsewhere.owned());
 		}
@@ -310,8 +323,8 @@ namespace world_sim {
 		moodStat.get()->setTone(bio.mood < 40.0F ? sitka::Tone::Danger : sitka::Tone::Positive);
 	}
 
-	// The mounted tab; the others aren't built. The Log tab and what the Inventory tab lists as owned are fed by update(),
-	// which reads them only while they're shown.
+	// The mounted tab; the others aren't built. The Equipped and Log tabs and what the Inventory tab lists as owned are fed
+	// by update(), which reads them only while they're shown.
 	void ColonistDetailsDialog::feedTab() {
 		if (!model.isValid()) {
 			return;
@@ -327,9 +340,6 @@ namespace world_sim {
 		}
 		if (SocialTabView* tab = socialTab.get()) {
 			tab->update(model.social());
-		}
-		if (EquippedTabView* tab = equippedTab.get()) {
-			tab->update(model.equipped());
 		}
 		if (InventoryTabView* tab = inventoryTab.get()) {
 			tab->update(model.inventory());

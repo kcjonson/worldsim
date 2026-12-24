@@ -22,7 +22,9 @@
 #include "../NeedLevels.h"
 #include "../SetDownSpotCallback.h"
 #include "../TargetIdentity.h"
+#include "../UniqueItems.h"
 #include "../WorkServices.h"
+#include "../components/ChosenClothes.h"
 #include "../components/DecisionTrace.h"
 #include "../components/Inventory.h"
 #include "../components/Memory.h"
@@ -59,6 +61,18 @@ namespace assets {
 class AssetRegistry;
 class PriorityConfig;
 class RecipeRegistry;
+}
+
+namespace conditions {
+class ConditionVocabulary;
+}
+
+namespace outfits {
+class ColonyOutfits;
+struct Candidate;
+struct ClothesChoice;
+struct Moment;
+struct OutfitWeights;
 }
 
 namespace world {
@@ -562,6 +576,10 @@ public:
 	/// reloads the library rewires it.
 	void setChains(const assets::EntryLibrary& library, queries::QueryEvaluator& evaluator, const conditions::RowConditions& rowConditions);
 
+	/// Have colony members choose their clothes: the vocabulary the clothing conditions are written in, and what counts how
+	/// much. Both must outlive the system. Without them, or in a world given no ColonyOutfits, nobody chooses.
+	void setClothesRules(const conditions::ConditionVocabulary& vocabulary, const outfits::OutfitWeights& weights);
+
 	/// What a need chain's walk finds where it ends, before the action after it starts.
 	enum class Arrival : uint8_t {
 		/// The chain still fits: its action starts in this update.
@@ -597,6 +615,28 @@ public:
 	[[nodiscard]] int priority() const override { return 60; }
 
 	[[nodiscard]] const char* name() const override { return "AIDecision"; }
+
+	/// Somebody who could fetch goods: where he is and on what ground, and what he knows of and has found no way to.
+	struct Fetcher {
+		EntityID					  colonist = kInvalidEntity;
+		world::WorldPoint			  position;
+		const struct SourceReachMemo* reach = nullptr;
+		const struct Memory*		  memory = nullptr;
+		geometry::nav::ComponentLabel label = geometry::nav::kNoComponent;
+		float						  radius = 0.0F;
+	};
+	/// Into `listed`, whoever the player lets carry `item` in to anything. With no mesh each is on no ground.
+	void listFetchers(uint32_t item, std::vector<Fetcher>& listed) const;
+	/// One of `listed` can get to the goods filed as `goods` at `at`, as far as is known: there is somewhere on his ground to
+	/// stand beside them (standsBesideGoods), and he holds no verdict on them. A wall splits no component, so goods behind
+	/// one are out only once a fetcher has found no way there, and in again for another who knows of them and hasn't.
+	/// `stored`: in a storage container, which every colonist knows of once one does; a pile he has to know himself.
+	[[nodiscard]] bool someoneCanFetch(std::span<const Fetcher> listed, const PlaceKey& goods, world::WorldPoint at, bool stored) const;
+
+	/// Into `listed`, by id, the colony's members who can bring goods to `destination`, a station or a building site at
+	/// `at`, as far as is known: within kWorkDistanceLimitMeters of it or already on work for it, with somewhere on their
+	/// ground to stand beside it, and holding no verdict on it.
+	void listWhoCanSupply(EntityID destination, world::WorldPoint at, std::vector<EntityID>& listed) const;
 
 private:
 	/// Check if entity should re-evaluate its current task
@@ -698,7 +738,8 @@ private:
 	askRouteEnd(world::WorldPoint from, geometry::nav::ComponentLabel his, float radius, world::WorldPoint target) const;
 
 	/// Whether a colonist of `radius` on the ground labelled `label` has somewhere to stand to take `goods`, wherever on that
-	/// ground he is: in the use areas of the storage container they are in (`stored`), else NavigationSystem::hasStandPointOn.
+	/// ground he is: in the use areas of the storage container or station they are in (`stored`), else
+	/// NavigationSystem::hasStandPointOn.
 	[[nodiscard]] bool standsBesideGoods(geometry::nav::ComponentLabel label, float radius, world::WorldPoint goods, bool stored) const;
 
 	/// askRouteEnd, answered once per target per decision (m_routeEnds), whichever option or query asks.
@@ -1083,13 +1124,71 @@ private:
 		const char* givenUp = nullptr;
 	};
 	/// Each judges its step and changes nothing; `offer` takes the step's targets when it is Offered. The first is for what
-	/// he goes to and takes up, to put on or to have back; `last` says no other step can still make room for it.
-	[[nodiscard]] StepOutlook outlookOnFetching(const ChainDecision& decision, const struct ClothesStep& step, bool last, ChainOffer& offer);
+	/// he goes to and takes up, to put on or to have back, from `where` it is (findItem); `last` says no other step can still make room for it.
+	[[nodiscard]] StepOutlook outlookOnFetching(
+		const ChainDecision& decision, const struct ClothesStep& step, const std::optional<ItemWhere>& where, bool last, ChainOffer& offer
+	);
 	[[nodiscard]] StepOutlook outlookOnPutAway(
 		ChainDecision& decision, const struct ClothesStep& step, const assets::ChangeClothesRow& row, bool last, ChainOffer& offer
 	);
 	/// Let `decision`'s garmentsToSettle go where they stay. True when there were any, so he decides again on what he holds.
 	bool settleGarments(const ChainDecision& decision, struct Inventory& inventory);
+	/// Goods still on their way somewhere, or a crate, are a job half done. Goods whose claims have ended are while bringing
+	/// them in is what they do next (`carriesInNext`): between one tree and the next they are at nothing.
+	[[nodiscard]] static bool isMidJob(const ChainDecision& decision, bool carriesInNext);
+
+	// --- Choosing clothes (ClothesChoosing.cpp) ---
+
+	/// With `selected` about to begin, or going on when it isn't `starts`: whether they have a new reason to look at what they wear, and if they do,
+	/// what they'd wear now and the change to it (changeClothes). True when they have one to go through, for them to decide
+	/// again. With nothing asked of them and nothing bare it reads their clothes and no more.
+	bool chooseClothes(const ChainDecision& decision, const struct DecisionTrace& trace, const EvaluatedOption* selected, bool starts);
+	/// Whether `option` can be taken and is a sleep.
+	[[nodiscard]] bool isSleepOnOffer(const ChainDecision& decision, const EvaluatedOption& option) const;
+	/// The best option in `trace` so far that is Available.
+	[[nodiscard]] std::optional<EvaluatedOption> bestOption(const ChainDecision& decision, const struct DecisionTrace& trace);
+	/// The rung of the best option in `trace` so far, when that is a sleep.
+	[[nodiscard]] std::optional<uint8_t> sleepComesFirst(const ChainDecision& decision, const struct DecisionTrace& trace);
+	/// Where `offer`, work, is done: at what it cuts, or else where its goods go or its thing is built or made.
+	[[nodiscard]] world::WorldPoint workPlaceOf(const ChainDecision& decision, const ChainOffer& offer) const;
+	struct WorkNear {
+		assets::EntryHandle<assets::WorkRow> row;
+		std::vector<world::WorldPoint>		 places; ///< near any of them, by the row's stretchWithin
+		world::WorldPoint					 haulsFrom; ///< where the goods of a haul are taken to lie
+		float								 enough = 0.0F; ///< it stops counting once it has this many seconds
+	};
+	/// Game seconds of the work `near` asks for, at an untrained pace, that they know of, can get to, may do, and nobody else
+	/// has taken. What is cut is near by where it stands, wherever its goods go, and counts once.
+	[[nodiscard]] float workNear(const ChainDecision& decision, const WorkNear& near);
+	/// Which kinds of work a condition of theirs names they are at a real stretch of, as `next`, work under `row` if it is
+	/// work, is about to begin.
+	void followActivities(
+		const ChainDecision& decision, const outfits::ColonyOutfits& colony, const ChainOffer& next, assets::EntryHandle<assets::WorkRow> row,
+		ChosenClothes& chosen
+	);
+	/// Whether a garment they went without as they last chose can be had now: they have come to see it, it was given to them,
+	/// or whoever had it let it go. Looked for when something of that kind has happened, and every lookAgainHours, for what
+	/// nothing tells of: they have come nearer, a way has opened, nobody is at it any more.
+	[[nodiscard]] bool somethingTurnedUp(const ChainDecision& decision, const outfits::ColonyOutfits& colony, ChosenClothes& chosen);
+	/// What they go without by `choice`, for somethingTurnedUp to go by.
+	void noteLacking(
+		const ChainDecision& decision, const outfits::ColonyOutfits& colony, std::span<const outfits::Candidate> candidates,
+		const outfits::ClothesChoice& choice, ChosenClothes& chosen
+	);
+	/// What is asked of them now, and the `moment` it is read from; `toBed`, as it will be once they have set off to sleep.
+	[[nodiscard]] ChosenClothes::Asked askedOf(
+		const ChainDecision& decision, const outfits::ColonyOutfits& colony, const ChosenClothes& chosen, bool toBed, outfits::Moment& moment
+	);
+	/// The garments chooseClothes is given (outfits::ChooseClothesArgs::candidates).
+	[[nodiscard]] std::vector<outfits::Candidate>
+	garmentsFor(const ChainDecision& decision, const outfits::ColonyOutfits& colony, ChosenClothes& chosen);
+	void changeInto(
+		const ChainDecision& decision, const outfits::ColonyOutfits& colony, std::span<const outfits::Candidate> candidates,
+		const outfits::ClothesChoice& choice, ChosenClothes& chosen
+	);
+	/// Shares and puts away what another garment has replaced, now that it is on.
+	void letGoOfReplaced(const ChainDecision& decision, const outfits::ColonyOutfits& colony, ChosenClothes& chosen);
+
 	void addWorkOptions(const ChainDecision& decision, struct DecisionTrace& trace);
 	/// The order the colonist holds, on the player_order rung until its work is under way and on own_unfinished_work
 	/// from then, put down or not; an order whose chain has ended, or that cannot be done, is dropped instead.
@@ -1240,17 +1339,12 @@ private:
 		uint32_t all = 0;
 		uint32_t spare = 0;
 	};
-	/// The units of `item` in storage near him that nobody has claimed and someone can fetch (someoneCanFetch).
+	/// The units of `item` in storage near him that nobody has claimed and one of fetchers can fetch.
 	[[nodiscard]] StoredUnits countStored(const ChainDecision& decision, uint32_t item);
 
-	/// Into fetchers, whoever the player lets carry `item` in to anything; the deciding colonist when that is nobody. None
-	/// with no mesh, when nothing is known to be out of reach. Listed once for an item asked about again.
-	void listFetchers(const ChainDecision& decision, uint32_t item);
-	/// One of fetchers can get to the goods filed as `goods` at `at`, as far as is known: there is somewhere on his ground to
-	/// stand beside them (standsBesideGoods), and he holds no verdict on them. A wall splits no component, so goods behind
-	/// one are out only once a fetcher has found no way there, and in again for another who knows of them and hasn't.
-	/// `stored`: in a storage container, which every colonist knows of once one does; a pile he has to know himself.
-	[[nodiscard]] bool someoneCanFetch(const ChainDecision& decision, const PlaceKey& goods, world::WorldPoint at, bool stored);
+	/// Into fetchers, whoever could fetch `item` (listFetchers); the deciding colonist when that is nobody. Listed once for
+	/// an item asked about again.
+	void findFetchers(const ChainDecision& decision, uint32_t item);
 
 	/// Offer work entry `workIndex`, whose goals are marks, for the marks nearest the colonist that he could take, as far
 	/// out as a mark could still be the one selected (GoalTaskRegistry::forEachMarkedPlaceNearestFirst).
@@ -1436,6 +1530,8 @@ private:
 	const assets::EntryLibrary*		 library = nullptr;
 	queries::QueryEvaluator*		 evaluator = nullptr;
 	const conditions::RowConditions* rowConditions = nullptr;
+	const conditions::ConditionVocabulary* clothesVocabulary = nullptr;
+	const outfits::OutfitWeights*	 clothesWeights = nullptr;
 	/// The library offers some chain: a creature's need or idle row names one, or a work entry exists.
 	bool offersChains = false;
 	/// Some creature includes a low-mood behavior, so the roll runs; with none it costs an update this one test.
@@ -1633,13 +1729,7 @@ private:
 	/// The deciding colonist's shortfalls (cutShortfallOf), and the piles one has been counted from; reused across colonists.
 	std::vector<CutShortfall>	 cutShortfalls;
 	std::unordered_set<PlaceKey> countedPiles;
-	/// Whoever could fetch `fetchedItem` (listFetchers), 0 before the decision asks.
-	struct Fetcher {
-		const struct SourceReachMemo* reach = nullptr;
-		const struct Memory*		  memory = nullptr;
-		geometry::nav::ComponentLabel label = geometry::nav::kNoComponent;
-		float						  radius = 0.0F;
-	};
+	/// Whoever could fetch `fetchedItem` (findFetchers), 0 before the decision asks.
 	std::vector<Fetcher> fetchers;
 	uint32_t			 fetchedItem = 0;
 #ifdef DEVELOPMENT_BUILD

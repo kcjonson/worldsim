@@ -25,6 +25,7 @@
 #include <assets/TraitRegistry.h>
 #include <ecs/ChunkHolding.h>
 #include <ecs/ColliderEntityIndex.h>
+#include <ecs/ColonyClothing.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/ItemCounts.test.h>
@@ -59,10 +60,14 @@
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/WorkHistorySystem.h>
 #include <nlohmann/json.hpp>
+#include <outfits/ChooseClothes.h>
+#include <outfits/ClothingConditions.h>
+#include <outfits/ColonyOutfits.h>
 #include <test-support/TempFolder.h>
 #include <theme/Theme.h>
 #include <sitka/components/Dialog.h>
 #include <sitka/components/DropdownButton.h>
+#include <sitka/components/Select.h>
 #include <sitka/components/TabBar.h>
 #include <sitka/components/TextInput.h>
 #include <sitka/components/Toast.h>
@@ -221,6 +226,7 @@ namespace world_sim::testing {
 				);
 				gameUI->setMinimapContext(ecs::test::fromLanding(0.0, 0.0), 45.0, 10.0, 8.0F);
 
+				ecs::setUpColonyOutfits(world, clothingConditions);
 				world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 				world.registerSystem<ecs::MoodSystem>(assets::MoodConfig::Get());
 				world.registerSystem<ecs::WorkHistorySystem>().setEntries(&ecs::testing::shippedEntries());
@@ -367,6 +373,10 @@ namespace world_sim::testing {
 			assets::TraitRegistry			 traits; // none: these colonists have no Traits
 			ecs::testing::TestThoughtTypes	 thoughtTypes{kHudThoughts};
 			ecs::testing::WiredChains		 chains; // outlives the world whose decision and actions read it
+			const outfits::ClothingConditions clothingConditions =
+				outfits::loadClothingConditions(
+					ecs::testing::repoConfig() / "outfits" / "conditions", ecs::testing::shippedVocabulary(), {}
+				).conditions; // the world's outfits read them
 			ecs::World						 world;
 			world::WorldCamera				 camera;
 			world::ChunkManager				 chunks{std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{})};
@@ -843,7 +853,7 @@ namespace world_sim::testing {
 	}
 
 	// A dropdown added to the bar has to come through here, so one cannot arrive without something behind it.
-	TEST_F(SceneLayout, TheGameplayBarOffersOnlyOrdersBuildProductionZonesWorkRoomsAndTheWallView) {
+	TEST_F(SceneLayout, TheGameplayBarOffersOnlyOrdersBuildProductionZonesWorkConditionsRoomsAndTheWallView) {
 		openHud();
 		const sitka::Component* bar = shown("gameplay_bar");
 		ASSERT_NE(bar, nullptr);
@@ -856,7 +866,7 @@ namespace world_sim::testing {
 		EXPECT_EQ(
 			ids,
 			(std::vector<std::string>{
-				"orders_dropdown", "build_dropdown", "production_dropdown", "zones_dropdown", "work_button", "rooms_toggle", "wall_view"
+				"orders_dropdown", "build_dropdown", "production_dropdown", "zones_dropdown", "work_button", "conditions_button", "rooms_toggle", "wall_view"
 			})
 		);
 		// The wall view's cell: a button for each view's label, which only size it, and the button itself.
@@ -1427,16 +1437,140 @@ namespace world_sim::testing {
 		EXPECT_GT(reopened.get()->getSize().y, opened.y) << "with room for the grown Needs tab";
 	}
 
-	TEST_F(SceneLayout, TheEquippedTabSaysNothingIsWornOnlyWithNothingOnTheBackEither) {
+	// Whatever a slot is set to, the figure, the boxes, and the sidebar stay where they are.
+	TEST_F(SceneLayout, TheEquippedTabSetsTheSlotPressedAndMovesNothing) {
 		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showColonistDetails(opened.entities().colonist); });
 		press("tab_dossier_equipped");
-		EXPECT_NE(shown("equipped_nothing_worn"), nullptr);
-		ecs::World& world = scene.ecsWorld();
-		ASSERT_TRUE(ecs::putOn(world, scene.entities().colonist, ecs::makeGoods(world, "Backpack", 1, "Canvas")).empty());
+		frame();
+		ecs::World&				world = scene.ecsWorld();
+		outfits::ColonyOutfits& colony = *ecs::colonyOutfits(world);
+		const auto				ticksOf = [&](assets::ClothingSlot slot) {
+			 return colony.clothingOf(scene.entities().colonist).slots[static_cast<std::size_t>(slot)];
+		};
+		const auto places = [this] {
+			std::vector<float> found;
+			for (const char* id : {"equipped_figure", "slot_Head", "slot_Underwear", "equipped_sidebar", "equipped_copy", "equipped_conditions"}) {
+				const cedar::Rect box = shown(id)->screenBounds();
+				found.insert(found.end(), {box.x, box.y, box.width, box.height});
+			}
+			return found;
+		};
+		const std::vector<float> before = places();
+		EXPECT_EQ(shown("slot_types"), nullptr) << "on Auto there is no tree";
+
+		press("slot_Outerwear");
+		sitka::Component* choices = shown("slot_choices");
+		ASSERT_NE(choices, nullptr);
+		choices->getContext()->find(choices->getChildren()[1])->focus();
+		platform->push({.type = sitka::InputEvent::Type::KeyDown, .key = sitka::Key::Enter});
+		platform->push({.type = sitka::InputEvent::Type::KeyUp, .key = sitka::Key::Enter});
+		frame();
+		ASSERT_TRUE(ticksOf(assets::ClothingSlot::Outerwear).has_value());
+		press("type_Coats_box");
+		EXPECT_EQ(ticksOf(assets::ClothingSlot::Outerwear)->stateOf({.branches = {"Coats"}, .garment = {}}), outfits::TickState::Unticked);
+		EXPECT_EQ(shown("type_LongCoat"), nullptr) << "folded";
+		press("type_Coats_fold");
+		ASSERT_NE(shown("type_LongCoat_box"), nullptr);
+		EXPECT_EQ(places(), before);
+		shown("type_LongCoat_box")->focus();
+		press("type_Coats_fold");
+		EXPECT_EQ(shown("type_LongCoat"), nullptr);
+		EXPECT_TRUE(shown("type_Coats_box")->isFocused()) << "its row folded away with the focus on it";
+
+		const outfits::OutfitId winter = colony.createOutfit("A very long name for a winter outfit indeed");
+		colony.setSlot(winter, assets::ClothingSlot::Head, outfits::TypeTicks::startOf(assets::ClothingSlot::Head));
+		colony.assign(scene.entities().colonist, winter);
+		press("slot_Head");
+		press("tab_dossier_inventory");
+		press("tab_dossier_equipped");
+		frame();
+		EXPECT_EQ(places(), before);
+	}
+
+	TEST_F(SceneLayout, TheEquippedTabOpensItsColonistsConditions) {
+		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showColonistDetails(opened.entities().colonist); });
+		press("tab_dossier_equipped");
+		frame();
+		EXPECT_EQ(static_cast<const sitka::Button*>(shown("equipped_conditions"))->getLabel(), "Ada Lovelace's conditions");
+		press("equipped_conditions");
 		frame();
 		frame();
-		EXPECT_EQ(shown("equipped_nothing_worn"), nullptr);
-		EXPECT_EQ(shownCount("equipped_worn_row"), 0U) << "the backpack is on the Inventory tab";
+		ASSERT_NE(shown("conditions_whose"), nullptr);
+		EXPECT_EQ(static_cast<const sitka::Select*>(shown("conditions_whose"))->getSelectedLabel(), "Ada Lovelace");
+		scene.hud().hideConditions();
+		frame();
+		EXPECT_NE(shown("equipped_conditions"), nullptr) << "the details are still open";
+
+		const std::string name = "Wilhelmina Bartholomew-Maximilian Featherstonehaugh";
+		const ecs::EntityID wilhelmina = scene.addColonist(name);
+		scene.hud().showColonistDetails(wilhelmina);
+		press("tab_dossier_equipped");
+		frame();
+		const std::string& label = static_cast<const sitka::Button*>(shown("equipped_conditions"))->getLabel();
+		EXPECT_TRUE(label.starts_with("Wilhelmina") && label.ends_with("...'s conditions")) << label;
+		EXPECT_EQ(lintEverywhere(), "");
+		press("equipped_conditions");
+		frame();
+		frame();
+		const std::string whose = static_cast<const sitka::Select*>(shown("conditions_whose"))->getSelectedLabel();
+		EXPECT_TRUE(whose.starts_with("Wilhelmina") && whose.ends_with("...")) << whose;
+		const cedar::Rect field = shown("conditions_whose")->screenBounds();
+		restAt({field.x + (field.width * 0.5F), field.y + (field.height * 0.5F)});
+		EXPECT_EQ(hoverWords(), std::vector<std::string>{name});
+	}
+
+	// Long names are cut where they'd run out of their box, and whole in the hover. A garment's name and the reason under it
+	// have two lines each before they move the choices.
+	TEST_F(SceneLayout, TheEquippedTabHoldsLongNames) {
+		const std::string name = "A very long name for a winter outfit indeed";
+		HudScene&		  scene = openHud([&name](HudScene& opened) {
+			outfits::ColonyOutfits& colony = *ecs::colonyOutfits(opened.ecsWorld());
+			const outfits::OutfitId winter = colony.createOutfit(name);
+			colony.setSlot(winter, assets::ClothingSlot::Outerwear, outfits::TypeTicks::startOf(assets::ClothingSlot::Outerwear));
+			colony.assign(opened.entities().colonist, winter);
+			opened.hud().showColonistDetails(opened.entities().colonist);
+		});
+		ecs::World&			world = scene.ecsWorld();
+		const ecs::EntityID colonist = scene.entities().colonist;
+		press("tab_dossier_equipped");
+		press("slot_Outerwear");
+		frame();
+		const auto middleOf = [](const sitka::Component& component) {
+			const cedar::Rect box = component.screenBounds();
+			return cedar::Vec2{box.x + (box.width * 0.5F), box.y + (box.height * 0.5F)};
+		};
+		const auto* outfit = static_cast<const sitka::Select*>(shown("equipped_outfit"));
+		ASSERT_NE(outfit, nullptr);
+		EXPECT_TRUE(outfit->getSelectedLabel().ends_with("...")) << outfit->getSelectedLabel();
+		EXPECT_EQ(lintEverywhere(), "");
+		restAt(middleOf(*shown("equipped_outfit")));
+		EXPECT_EQ(hoverWords(), std::vector<std::string>{name});
+		restAt(middleOf(*childrenOf(*shown("slot_choices")).front()));
+		EXPECT_EQ(hoverWords(), std::vector<std::string>{name + ": All outerwear, Nothing"});
+		press("equipped_outfit");
+		frame();
+		ASSERT_TRUE(static_cast<const sitka::Select*>(shown("equipped_outfit"))->isOpen());
+		EXPECT_EQ(lintEverywhere(), "");
+		press("equipped_outfit");
+
+		const auto choicesTop = [this] { return shown("slot_choices")->screenBounds().y; };
+		const float before = choicesTop();
+		const ecs::EntityID owner = scene.addColonist("Bartholomew-Maximilian");
+		ecs::dressIn(world, colonist, ecs::WornLooks{{{.defName = "PaddedJacket", .material = "CharcoalWool"}}});
+		ecs::setOwner(world, ecs::wornItems(*world.getComponent<ecs::Inventory>(colonist)).front(), owner);
+		outfits::BySlot<outfits::SlotAnswer> answers;
+		answers[static_cast<std::size_t>(assets::ClothingSlot::Outerwear)].notWorn = outfits::NotWorn{
+			.askedBy = {.from = outfits::AskedFrom::Assigned, .condition = {}}, .why = outfits::WhyNot::SomebodyElses, .owner = owner
+		};
+		ecs::keepSlotAnswers(world, colonist, answers);
+		press("tab_dossier_inventory");
+		press("tab_dossier_equipped");
+		frame();
+		const auto lines = [this](const char* id) { return static_cast<const sitka::Text*>(shown(id))->measureExtent().lines; };
+		ASSERT_NE(shown("slot_issue"), nullptr);
+		EXPECT_EQ(lines("slot_text"), 2);
+		EXPECT_EQ(lines("slot_issue"), 2);
+		EXPECT_EQ(choicesTop(), before);
 	}
 
 	// A full pack and several hundred things owned elsewhere scroll inside the Inventory tab: the panel and the tab area stay
@@ -1707,6 +1841,287 @@ namespace world_sim::testing {
 		}
 		EXPECT_EQ(found, "");
 		EXPECT_TRUE(scene.hud().isWorkPrioritiesVisible());
+	}
+
+	// A colony with more conditions, outfits, and colonists than there is room for, every row with two outfits and a colonist's
+	// with differences: the lists scroll, and nothing else does.
+	TEST_F(SceneLayout, TheConditionsScreenHoldsTogetherFull) {
+		HudScene& scene = openHud([](HudScene& opened) {
+			outfits::ColonyOutfits&		   colony = *ecs::colonyOutfits(opened.ecsWorld());
+			std::vector<outfits::OutfitId> made;
+			for (int index = 0; index < 30; ++index) {
+				made.push_back(colony.createOutfit(std::format("Warm clothes for the far north {}", index)));
+			}
+			colony.renameOutfit(made.front(), std::string(28, 'W'));
+			for (std::size_t index = 0; index < 28; ++index) {
+				const std::vector<assets::WorkRow>& rows = ecs::testing::shippedEntries().workRows;
+				colony.addCondition({.definition = "activity", .work = rows[index % rows.size()].id, .outfits = {made[index], made[index + 1]}});
+			}
+			const outfits::ConditionId hours = colony.addCondition({.definition = "time", .fromHour = 22.0, .toHour = 6.0});
+			colony.moveCondition(hours, 0);
+			colony.addCondition({.definition = "always", .outfits = {made.front()}});
+			for (int index = 0; index < 18; ++index) {
+				opened.addColonist("Bartholomew Okafor");
+			}
+			const ecs::EntityID ada = opened.entities().colonist;
+			colony.setOutfits(ada, hours, {made.front(), made.back()});
+			colony.addCondition(ada, {.definition = "sleep", .outfits = {made.back()}});
+			opened.hud().showConditions(ada);
+		});
+		ASSERT_TRUE(scene.hud().isConditionsVisible());
+		// Its own: a roster this long runs under the selected colonist's panel behind it.
+		const auto conditionsOnly = [](const std::string& everything) {
+			std::string		   found;
+			std::istringstream lines(everything);
+			for (std::string line; std::getline(lines, line);) {
+				if (line.find("condition") != std::string::npos) {
+					found += line + "\n";
+				}
+			}
+			return found;
+		};
+		// With what `opener` opens, which has `inside` in it.
+		const auto holdsTogetherOver = [&](const std::string& opener, std::string_view inside) {
+			SCOPED_TRACE(opener);
+			press(opener);
+			frame();
+			ASSERT_NE(shown(inside), nullptr);
+			EXPECT_EQ(conditionsOnly(lintEverywhere()), "");
+			EXPECT_EQ(
+				conditionsOnly(unexpectedScrollbars({{.id = "conditions_rows"}, {.id = "condition_outfit_names"}, {.id = "copy_clothing_names"}})), ""
+			);
+			EXPECT_NE(shown(inside), nullptr);
+			platform->push({.type = sitka::InputEvent::Type::KeyDown, .key = sitka::Key::Escape});
+			platform->push({.type = sitka::InputEvent::Type::KeyUp, .key = sitka::Key::Escape});
+			frame();
+			frame();
+			ASSERT_EQ(shown(inside), nullptr);
+		};
+		EXPECT_EQ(conditionsOnly(lintEverywhere()), "");
+		EXPECT_EQ(conditionsOnly(unexpectedScrollbars({{.id = "conditions_rows"}})), "");
+		holdsTogetherOver("conditions_copy", "copy_clothing_do");
+
+		// Everything that opens over the colony's.
+		scene.hud().showConditions();
+		frame();
+		frame();
+		const outfits::ConditionId first = ecs::colonyOutfits(scene.ecsWorld())->conditions().front().id;
+		const std::string		   hoursRow = "condition_" + std::to_string(static_cast<std::uint32_t>(first));
+		holdsTogetherOver(hoursRow + "_statement", "condition_from_hour");
+		holdsTogetherOver(hoursRow + "_outfits", "condition_outfit_names");
+		press(hoursRow + "_outfits");
+		frame();
+		for (const sitka::Text* name : textsUnder(*shown("condition_outfit_names"))) {
+			const cedar::Rect menu = shown("condition_outfit_names")->screenBounds();
+			EXPECT_LE(name->screenBounds().x + name->measureExtent().size.x, menu.x + menu.width) << name->getText();
+		}
+		scene.hud().hideConditions();
+		scene.hud().showConditions();
+		frame();
+		frame();
+		const cedar::Vec2 held = dialogPanel("conditions").get()->getSize();
+		press("condition_add");
+		frame();
+		ASSERT_NE(shown("condition_picker"), nullptr);
+		EXPECT_EQ(conditionsOnly(lintEverywhere()), "");
+		EXPECT_EQ(conditionsOnly(unexpectedScrollbars({{.id = "conditions_rows"}, {.id = "condition_offers"}})), "");
+		EXPECT_EQ(dialogPanel("conditions").get()->getSize(), held);
+	}
+
+	// The whole way through it with the pointer: a condition added, an outfit made for it, a colonist who differs, and back.
+	TEST_F(SceneLayout, AConditionIsAddedGivenAnOutfitAndChangedForOne) {
+		HudScene&				scene = openHud();
+		outfits::ColonyOutfits& colony = *ecs::colonyOutfits(scene.ecsWorld());
+		scene.hud().showConditions();
+		frame();
+		frame();
+		EXPECT_NE(shown("conditions_none"), nullptr);
+		EXPECT_EQ(shown("conditions_footer"), nullptr) << "for one colonist's";
+		press("condition_add");
+		frame();
+		press("offer_sleep_label");
+		frame();
+		EXPECT_EQ(shown("condition_picker"), nullptr);
+		ASSERT_EQ(colony.conditions().size(), 1U);
+		const std::string row = "condition_" + std::to_string(static_cast<std::uint32_t>(colony.conditions().front().id));
+		ASSERT_NE(shown(row), nullptr);
+
+		press(row + "_outfits");
+		press("condition_new_outfit");
+		for (const char letter : std::string("Pyjamas")) {
+			platform->push({.type = sitka::InputEvent::Type::Char, .codepoint = static_cast<char32_t>(letter)});
+		}
+		frame();
+		press("condition_make_outfit");
+		frame();
+		ASSERT_EQ(colony.outfits().size(), 1U);
+		EXPECT_EQ(colony.outfits().front().name, "Pyjamas");
+		EXPECT_EQ(colony.conditions().front().outfits, std::vector{colony.outfits().front().id});
+		const std::string pyjamas = "condition_outfit_" + std::to_string(static_cast<std::uint32_t>(colony.outfits().front().id));
+		ASSERT_NE(shown(pyjamas), nullptr) << "it stays open";
+
+		const ecs::EntityID ada = scene.entities().colonist;
+		scene.hud().showConditions(ada);
+		frame();
+		frame();
+		EXPECT_EQ(shown(row + "_undo"), nullptr);
+		EXPECT_EQ(shown(row + "_handle"), nullptr) << "the colony's stay in its order";
+		press(row + "_outfits");
+		frame();
+		press(pyjamas);
+		frame();
+		EXPECT_TRUE(colony.conditionsOf(ada).front().outfits.empty());
+		EXPECT_FALSE(colony.conditions().front().outfits.empty());
+		clickAt({dialogPanel("conditions").get()->screenBounds().x + 40.0F, dialogPanel("conditions").get()->screenBounds().y + 12.0F});
+		press(row + "_undo");
+		EXPECT_FALSE(colony.conditionsOf(ada).front().outfits.empty());
+	}
+
+	// Whatever was open over their list goes with them, so nothing in it is done to the colony's.
+	TEST_F(SceneLayout, WhatIsOpenOverAColonistsConditionsGoesWhenTheyDo) {
+		HudScene&				scene = openHud();
+		outfits::ColonyOutfits& colony = *ecs::colonyOutfits(scene.ecsWorld());
+		colony.addCondition({.definition = "sleep"});
+		struct Opened {
+			std::string part;	// of the row, or an id of its own
+			const char* inside; // what it opens has this in it
+			const char* definition;
+		};
+		for (const Opened& each : {
+				 Opened{"condition_add", "condition_search", "time"},
+				 Opened{"_statement", "condition_search", "activity"},
+				 Opened{"_statement", "condition_from_hour", "time"},
+				 Opened{"_outfits", "condition_new_outfit", "time"},
+				 Opened{"conditions_copy", "copy_clothing_do", "time"},
+			 }) {
+			SCOPED_TRACE(each.part + " " + each.inside);
+			const ecs::EntityID bartholomew = scene.addColonist("Bartholomew");
+			const auto			theirs = colony.addCondition(
+				 bartholomew, {.definition = each.definition, .work = "fell_trees", .fromHour = 22.0, .toHour = 6.0}
+			 );
+			scene.hud().showConditions(bartholomew);
+			frame();
+			frame();
+			press(each.part.starts_with('_') ? "condition_" + std::to_string(static_cast<std::uint32_t>(*theirs)) + each.part : each.part);
+			frame();
+			ASSERT_NE(shown(each.inside), nullptr);
+			scene.ecsWorld().destroyEntity(bartholomew);
+			frame();
+			frame();
+			EXPECT_EQ(shown(each.inside), nullptr);
+			EXPECT_TRUE(scene.hud().isConditionsVisible());
+			EXPECT_EQ(shown("conditions_footer"), nullptr) << "everyone's";
+		}
+		EXPECT_EQ(colony.conditions().size(), 1U);
+	}
+
+	// What is listed already can't be picked, but the work under it can be reached, with no pointer.
+	TEST_F(SceneLayout, TheKeysReachTheWorkUnderALineAlreadyListed) {
+		HudScene&				scene = openHud();
+		outfits::ColonyOutfits& colony = *ecs::colonyOutfits(scene.ecsWorld());
+		colony.addCondition({.definition = "activity", .work = "crafting"});
+		scene.hud().showConditions();
+		frame();
+		frame();
+		press("condition_add");
+		frame();
+		const auto key = [this](sitka::Key pressed) {
+			platform->push({.type = sitka::InputEvent::Type::KeyDown, .key = pressed});
+			platform->push({.type = sitka::InputEvent::Type::KeyUp, .key = pressed});
+			frame();
+		};
+		const auto downTo = [&](const std::string& id) {
+			for (int press = 0; press < 20 && (shown(id) == nullptr || !shown(id)->isFocused()); ++press) {
+				key(sitka::Key::Down);
+			}
+			return shown(id) != nullptr && shown(id)->isFocused();
+		};
+		key(sitka::Key::Tab);
+		ASSERT_TRUE(downTo("offer_activity/crafting_fold"));
+		key(sitka::Key::Right);
+		ASSERT_TRUE(downTo("offer_activity/tailoring_label"));
+		key(sitka::Key::Enter);
+		frame();
+		ASSERT_EQ(colony.conditions().size(), 2U);
+		EXPECT_EQ(colony.conditions().back().work, "tailoring");
+	}
+
+	// Pressed in the dialog a row opens: the row is in a scroller, and the dialog is over it.
+	TEST_F(SceneLayout, AConditionsWorkIsChosenFromItsRow) {
+		HudScene&				scene = openHud();
+		outfits::ColonyOutfits& colony = *ecs::colonyOutfits(scene.ecsWorld());
+		const auto				felling = colony.addCondition({.definition = "activity", .work = "fell_trees"});
+		scene.hud().showConditions();
+		frame();
+		frame();
+		press("condition_" + std::to_string(static_cast<std::uint32_t>(felling)) + "_statement");
+		frame();
+		ASSERT_NE(shown("condition_picker"), nullptr);
+		press("offer_activity/crafting_fold");
+		frame();
+		ASSERT_NE(shown("offer_activity/tailoring_label"), nullptr);
+		press("offer_activity/tailoring_label");
+		frame();
+		EXPECT_EQ(shown("condition_picker"), nullptr);
+		EXPECT_EQ(colony.conditions().front().work, "tailoring");
+	}
+
+	// By its handle, with the pointer and with the keys.
+	TEST_F(SceneLayout, AConditionIsDraggedToAnotherPlace) {
+		HudScene&				scene = openHud();
+		outfits::ColonyOutfits& colony = *ecs::colonyOutfits(scene.ecsWorld());
+		const auto				sleep = colony.addCondition({.definition = "sleep"});
+		const auto				felling = colony.addCondition({.definition = "activity", .work = "fell_trees"});
+		const auto				hours = colony.addCondition({.definition = "time", .fromHour = 22.0, .toHour = 6.0});
+		const auto				order = [&] {
+			 std::vector<outfits::ConditionId> ids;
+			 for (const outfits::TriggeringCondition& each : colony.conditions()) {
+				 ids.push_back(each.id);
+			 }
+			 return ids;
+		};
+		const auto idOf = [](outfits::ConditionId id) { return "condition_" + std::to_string(static_cast<std::uint32_t>(id)); };
+		const auto middleOf = [this](const std::string& id) {
+			const cedar::Rect box = shown(id)->screenBounds();
+			return cedar::Vec2{box.x + (box.width * 0.5F), box.y + (box.height * 0.5F)} * app->uiLayoutScale();
+		};
+		scene.hud().showConditions();
+		frame();
+		frame();
+		using Type = sitka::InputEvent::Type;
+		const auto dragTo = [&](outfits::ConditionId id, cedar::Vec2 place) {
+			platform->push({.type = Type::PointerMove, .position = middleOf(idOf(id) + "_handle")});
+			platform->push({.type = Type::PointerDown, .position = middleOf(idOf(id) + "_handle")});
+			frame();
+			platform->push({.type = Type::PointerMove, .position = place});
+			frame();
+			platform->push({.type = Type::PointerUp, .position = place});
+			frame();
+			frame();
+		};
+		dragTo(sleep, middleOf(idOf(hours)));
+		EXPECT_EQ(order(), (std::vector{felling, hours, sleep}));
+
+		// Just past the last row and the first, and well past them.
+		const auto fromMiddle = [&](outfits::ConditionId id, float rows) {
+			return middleOf(idOf(id)) + (cedar::Vec2{0.0F, rows * shown(idOf(id))->getSize().y} * app->uiLayoutScale());
+		};
+		dragTo(hours, fromMiddle(sleep, 0.8F));
+		EXPECT_EQ(order(), (std::vector{felling, sleep, hours}));
+		dragTo(sleep, fromMiddle(felling, -0.8F));
+		EXPECT_EQ(order(), (std::vector{sleep, felling, hours}));
+		dragTo(sleep, fromMiddle(hours, 2.0F));
+		EXPECT_EQ(order(), (std::vector{sleep, felling, hours}));
+		dragTo(sleep, middleOf(idOf(hours)));
+		EXPECT_EQ(order(), (std::vector{felling, hours, sleep}));
+
+		shown(idOf(sleep) + "_handle")->focus();
+		for (const sitka::Key key : {sitka::Key::Enter, sitka::Key::Up, sitka::Key::Enter}) {
+			platform->push({.type = Type::KeyDown, .key = key});
+			platform->push({.type = Type::KeyUp, .key = key});
+			frame();
+		}
+		EXPECT_EQ(order(), (std::vector{felling, sleep, hours}));
 	}
 
 	// Beside the digit as well as on it.
@@ -2623,6 +3038,7 @@ namespace world_sim::testing {
 
 		auto* queue = scene.ecsWorld().getComponent<ecs::WorkQueue>(scene.entities().station);
 		ASSERT_NE(queue, nullptr);
+		queue->addJob("Winter Overcoat Lined in Fur With Wooden Toggles in Reed Cloth"); // an unknown recipe's name is its label
 		constexpr int kLongQueue = 30;
 		for (int job = 0; job < kLongQueue; ++job) {
 			queue->addJob("Recipe_Queued" + std::to_string(job));

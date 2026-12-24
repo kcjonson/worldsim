@@ -1256,59 +1256,26 @@ namespace assets {
 			return points;
 		}
 
-		GarmentDecalDef readDecal(pugi::xml_node node, const GarmentDef& garment, Problems& problems) {
-			GarmentDecalDef		   decal;
-			const std::string_view element = node.name();
-			decal.kind = element == "patch" ? DecalKind::Patch : element == "ring" ? DecalKind::Ring : DecalKind::Line;
+		/// A <line> of a shell, tagged the larger of its own lod and `shellLod`.
+		GarmentDecalDef readLine(pugi::xml_node node, const GarmentDef& garment, float shellLod, Problems& problems) {
+			checkAttributes(node, {"color", "width", "points", "lod"}, problems);
+			GarmentDecalDef	  line;
 			const std::string named = text(node, "color", problems);
-			if (named == "skin") {
-				decal.colorSource = DecalColorSource::Skin;
-			} else if (const std::optional<size_t> index = garment.colorIndex(named); index.has_value()) {
-				decal.garmentColor = *index;
+			if (const std::optional<size_t> index = garment.colorIndex(named); index.has_value()) {
+				line.garmentColor = *index;
 			} else if (const std::optional<cedar::Color> fixed = parseRgbHexColor(named); fixed.has_value()) {
-				decal.colorSource = DecalColorSource::Fixed;
-				decal.fixedColor = *fixed;
+				line.colorSource = DecalColorSource::Fixed;
+				line.fixedColor = *fixed;
 			} else if (!named.empty()) {
-				problems.add(describe(node) + ": '" + named + "' is none of the garment's colours, skin, or #RRGGBB");
+				problems.add(describe(node) + ": '" + named + "' is none of the garment's colours, or #RRGGBB");
 			}
-			decal.lod = lodTag(node, "lod", problems);
-			switch (decal.kind) {
-				case DecalKind::Line:
-					checkAttributes(node, {"color", "width", "points", "lod"}, problems);
-					decal.width = number(node, "width", std::nullopt, problems);
-					decal.points = decalPoints(node, problems);
-					break;
-				case DecalKind::Patch:
-					checkAttributes(node, {"color", "points", "rim", "lod"}, problems);
-					decal.rim = flag(node, "rim", problems);
-					decal.points = decalPoints(node, problems);
-					if (decal.points.size() < 3) {
-						problems.add("<patch> has at least three points");
-					}
-					break;
-				case DecalKind::Ring:
-					checkAttributes(node, {"color", "width", "at", "lod"}, problems);
-					decal.width = number(node, "width", std::nullopt, problems);
-					decal.ringAt = number(node, "at", std::nullopt, problems);
-					break;
-			}
-			if (decal.kind != DecalKind::Patch && !(decal.width > 0.0F)) {
+			line.lod = std::max(shellLod, lodTag(node, "lod", problems));
+			line.width = number(node, "width", std::nullopt, problems);
+			line.points = decalPoints(node, problems);
+			if (!(line.width > 0.0F)) {
 				problems.add(describe(node) + ": 'width' is above 0");
 			}
-			return decal;
-		}
-
-		/// The decals written inside `parent`, each tagged the larger of its own lod and `parentLod`.
-		std::vector<GarmentDecalDef> readDecals(pugi::xml_node parent, const GarmentDef& garment, float parentLod, Problems& problems) {
-			std::vector<GarmentDecalDef> decals;
-			for (const pugi::xml_node node : parent.children()) {
-				const std::string_view element = node.name();
-				if (element == "line" || element == "patch" || element == "ring") {
-					decals.push_back(readDecal(node, garment, problems));
-					decals.back().lod = std::max(decals.back().lod, parentLod);
-				}
-			}
-			return decals;
+			return line;
 		}
 
 		std::string listed(std::span<const std::string_view> names) {
@@ -1998,48 +1965,13 @@ namespace assets {
 		checkGarmentItem(defNode, problems);
 		auto garment = std::make_shared<GarmentDef>();
 		checkAttributes(garmentNode, {"fits", "wornIn", "onBack", "armour", "everyday", "type", "materialGroup"}, problems);
-		checkChildren(garmentNode, {"effect", "color", "piece", "hang", "cap", "pack", "shell", "cover", "slot"}, problems);
+		checkChildren(garmentNode, {"effect", "color", "plate", "cap", "pack", "shell", "slot"}, problems);
 		garment->fits = text(garmentNode, "fits", problems);
 		readWhereWorn(garmentNode, *garment, problems);
 		garment->materialGroup = text(garmentNode, "materialGroup", problems);
 		garment->effects = readEffects(garmentNode, problems);
 		garment->colors = readColors(garmentNode, problems);
 		readSlots(garmentNode, file.parent_path(), *garment, problems);
-		for (const pugi::xml_node pieceNode : garmentNode.children("piece")) {
-			GarmentPieceDef piece;
-			checkAttributes(pieceNode, {"bone", "from", "to", "standOff", "color", "over", "lod"}, problems);
-			piece.lod = lodTag(pieceNode, "lod", problems);
-			checkChildren(pieceNode, {"line", "patch", "ring"}, problems);
-			piece.bone = text(pieceNode, "bone", problems);
-			const std::string where = "<piece bone=\"" + piece.bone + "\">";
-			piece.from = number(pieceNode, "from", std::nullopt, problems);
-			piece.to = number(pieceNode, "to", std::nullopt, problems);
-			if (piece.from < 0.0F || piece.to > 1.0F || piece.from >= piece.to) {
-				problems.add(where + " runs from a fraction to a larger one, both 0 to 1");
-			}
-			std::string standOff = pieceNode.attribute("standOff").as_string();
-			std::ranges::replace(standOff, ',', ' ');
-			const std::vector<std::string> standOffs = splitNames(standOff.c_str());
-			const std::optional<float>	   start = standOffs.empty() ? std::nullopt : parseConfigNumber(standOffs.front());
-			const std::optional<float>	   end = standOffs.empty() ? std::nullopt : parseConfigNumber(standOffs.back());
-			if (standOffs.empty() || standOffs.size() > 2 || !start.has_value() || !end.has_value() || *start < 0.0F || *end < 0.0F) {
-				problems.add(where + ": 'standOff' is one distance, or two for its start and end (" + standOff + ")");
-			}
-			piece.standOffStart = start.value_or(0.0F);
-			piece.standOffEnd = end.value_or(0.0F);
-			if (const std::string named = pieceNode.attribute("color").as_string("main"); garment->colorIndex(named).has_value()) {
-				piece.color = *garment->colorIndex(named);
-			} else {
-				problems.add(where + ": '" + named + "' is none of the garment's colours");
-			}
-			const std::optional<int> over = pieceNode.attribute("over") ? parseConfigInteger(pieceNode.attribute("over").value()) : std::optional<int>(0);
-			if (!over.has_value() || *over < -1 || *over > 1) {
-				problems.add(where + ": 'over' is -1, 0, or 1");
-			}
-			piece.over = over.value_or(0);
-			piece.decals = readDecals(pieceNode, *garment, piece.lod, problems);
-			garment->pieces.push_back(std::move(piece));
-		}
 		// A colour an element names, or the garment's `fallback` colour when it names none, or main without that.
 		const auto colorNamed = [&](pugi::xml_node node, const char* attribute, const char* fallback) -> size_t {
 			const pugi::xml_attribute written = node.attribute(attribute);
@@ -2059,21 +1991,25 @@ namespace assets {
 				problems.add(describe(node) + " runs from a fraction to a larger one, both 0 to 1");
 			}
 		};
-		for (const pugi::xml_node node : garmentNode.children("hang")) {
-			GarmentHangDef hang;
-			checkAttributes(node, {"from", "hem", "standOff", "flare", "color", "lod"}, problems);
-			checkChildren(node, {"line", "patch", "ring"}, problems);
-			hang.from = text(node, "from", problems);
-			hang.hem = number(node, "hem", std::nullopt, problems);
-			hang.standOff = number(node, "standOff", std::nullopt, problems);
-			hang.flare = number(node, "flare", 1.0F, problems);
-			if (!(hang.hem > 0.0F) || hang.hem > 2.0F || hang.standOff < 0.0F || hang.flare < 1.0F) {
-				problems.add("<hang> has a hem above 0 and no more than 2, a standOff of 0 or more, and a flare of 1 or more");
+		for (const pugi::xml_node node : garmentNode.children("plate")) {
+			GarmentPlateDef plate;
+			checkAttributes(node, {"bone", "from", "to", "standOff", "color", "lod"}, problems);
+			checkChildren(node, {}, problems);
+			plate.bone = text(node, "bone", problems);
+			stretch(node, plate.from, plate.to);
+			std::string standOff = node.attribute("standOff").as_string();
+			std::ranges::replace(standOff, ',', ' ');
+			const std::vector<std::string> standOffs = splitNames(standOff.c_str());
+			const std::optional<float>	   start = standOffs.empty() ? std::nullopt : parseConfigNumber(standOffs.front());
+			const std::optional<float>	   end = standOffs.empty() ? std::nullopt : parseConfigNumber(standOffs.back());
+			if (standOffs.empty() || standOffs.size() > 2 || !start.has_value() || !end.has_value() || *start < 0.0F || *end < 0.0F) {
+				problems.add("<plate bone=\"" + plate.bone + "\">: 'standOff' is one distance, or two for its start and end (" + standOff + ")");
 			}
-			hang.color = colorNamed(node, "color", "main");
-			hang.lod = lodTag(node, "lod", problems);
-			hang.decals = readDecals(node, *garment, hang.lod, problems);
-			garment->hangs.push_back(std::move(hang));
+			plate.standOffStart = start.value_or(0.0F);
+			plate.standOffEnd = end.value_or(0.0F);
+			plate.color = colorNamed(node, "color", "main");
+			plate.lod = lodTag(node, "lod", problems);
+			garment->plates.push_back(std::move(plate));
 		}
 		for (const pugi::xml_node node : garmentNode.children("cap")) {
 			GarmentCapDef cap;
@@ -2140,7 +2076,7 @@ namespace assets {
 		for (const pugi::xml_node node : garmentNode.children("shell")) {
 			GarmentShellDef shell;
 			checkAttributes(node, {"bone", "from", "to", "standOff", "lod"}, problems);
-			checkChildren(node, {"line", "patch", "ring"}, problems);
+			checkChildren(node, {"line"}, problems);
 			shell.bone = text(node, "bone", problems);
 			stretch(node, shell.from, shell.to);
 			shell.standOff = number(node, "standOff", std::nullopt, problems);
@@ -2148,67 +2084,13 @@ namespace assets {
 				problems.add("<shell bone=\"" + shell.bone + "\">: 'standOff' is 0 or more");
 			}
 			shell.lod = lodTag(node, "lod", problems);
-			shell.decals = readDecals(node, *garment, shell.lod, problems);
+			for (const pugi::xml_node line : node.children("line")) {
+				shell.decals.push_back(readLine(line, *garment, shell.lod, problems));
+			}
 			garment->shells.push_back(std::move(shell));
 		}
-		for (const pugi::xml_node node : garmentNode.children("cover")) {
-			if (garment->cover.has_value()) {
-				problems.add("<garment> has one <cover> at most");
-				break;
-			}
-			GarmentCoverDef cover;
-			checkAttributes(node, {"edge", "scale", "color", "trim", "lod"}, problems);
-			checkChildren(node, {"edgeLine", "ridge", "nasal"}, problems);
-			cover.edge = text(node, "edge", problems);
-			cover.scale = number(node, "scale", 1.0F, problems);
-			if (cover.scale < 1.0F || cover.scale > 1.5F) {
-				problems.add("<cover>: 'scale' is from 1 to 1.5");
-			}
-			cover.color = colorNamed(node, "color", "main");
-			cover.trim = colorNamed(node, "trim", "trim");
-			cover.lod = lodTag(node, "lod", problems);
-			// A mark's widths are above 0; every number of a mark that is written is required.
-			const auto width = [&](pugi::xml_node written, const char* attribute) {
-				const float value = number(written, attribute, std::nullopt, problems);
-				if (!(value > 0.0F)) {
-					problems.add("<cover>: <" + std::string(written.name()) + "> has a '" + attribute + "' above 0");
-				}
-				return value;
-			};
-			if (const pugi::xml_node written = node.child("edgeLine")) {
-				checkAttributes(written, {"lod", "width", "trimWidth"}, problems);
-				cover.edgeLine = true;
-				cover.edgeLineLod = std::max(cover.lod, lodTag(written, "lod", problems));
-				cover.edgeLineWidth = width(written, "width");
-				cover.edgeLineTrimWidth = width(written, "trimWidth");
-			}
-			if (const pugi::xml_node written = node.child("ridge")) {
-				checkAttributes(written, {"lod", "width", "tone", "to"}, problems);
-				cover.ridge = true;
-				cover.ridgeLod = std::max(cover.lod, lodTag(written, "lod", problems));
-				cover.ridgeWidth = width(written, "width");
-				cover.ridgeTone = number(written, "tone", std::nullopt, problems);
-				cover.ridgeTo = number(written, "to", std::nullopt, problems);
-				if (!(cover.ridgeTone > 0.0F) || cover.ridgeTone > 2.0F || cover.ridgeTo < -90.0F || cover.ridgeTo > 75.0F) {
-					problems.add("<cover>: <ridge> has a 'tone' above 0 and at most 2 and a 'to' from -90 to 75");
-				}
-			}
-			if (const pugi::xml_node written = node.child("nasal")) {
-				checkAttributes(written, {"lod", "drop", "width", "trimWidth"}, problems);
-				cover.nasal = true;
-				cover.nasalLod = std::max(cover.lod, lodTag(written, "lod", problems));
-				cover.nasalDrop = number(written, "drop", std::nullopt, problems);
-				cover.nasalWidth = width(written, "width");
-				cover.nasalTrimWidth = width(written, "trimWidth");
-				if (!(cover.nasalDrop > 0.0F) || cover.nasalDrop > 90.0F) {
-					problems.add("<cover>: <nasal> has a 'drop' above 0 and at most 90");
-				}
-			}
-			garment->cover = std::move(cover);
-		}
-		if (garment->pieces.empty() && garment->hangs.empty() && garment->caps.empty() && garment->packs.empty() && garment->shells.empty() &&
-			!garment->cover.has_value() && garment->slots.empty()) {
-			problems.add("<garment> has at least one <piece>, <hang>, <cap>, <pack>, <shell>, or <cover>, or a drawing on a slot");
+		if (garment->plates.empty() && garment->caps.empty() && garment->packs.empty() && garment->shells.empty() && garment->slots.empty()) {
+			problems.add("<garment> has at least one <plate>, <cap>, <pack>, or <shell>, or a drawing on a slot");
 		}
 		return problems.count == 0 ? garment : nullptr;
 	}
@@ -2311,8 +2193,8 @@ namespace assets {
 					"it is drawn on slots, which are laid on {} keys of the {}, and {}'s has {}", kBodySlotKeys, skeleton.spineBone, def->garment->fits, keys
 				));
 			}
-			for (const GarmentPieceDef& piece : def->garment->pieces) {
-				bone("piece", piece.bone);
+			for (const GarmentPlateDef& plate : def->garment->plates) {
+				bone("plate", plate.bone);
 			}
 			for (const GarmentShellDef& shell : def->garment->shells) {
 				bone("shell", shell.bone);
@@ -2324,16 +2206,6 @@ namespace assets {
 				if (pack.bone != skeleton.spineBone) {
 					problem("<pack bone=\"" + pack.bone + "\">: a pack is worn on " + def->garment->fits + "'s spine bone, " + skeleton.spineBone);
 				}
-			}
-			for (const GarmentHangDef& hang : def->garment->hangs) {
-				const bool mounted = std::ranges::any_of(skeleton.limbs, [&](const SkeletonLimbDef& limb) { return limb.mount == skeleton.rootJoint; });
-				if (hang.from != skeleton.rootJoint || !mounted) {
-					problem("<hang from=\"" + hang.from + "\">: a hang is from " + def->garment->fits + "'s root joint, " + skeleton.rootJoint + ", over the limbs mounted there");
-				}
-			}
-			if (def->garment->cover.has_value() &&
-				std::ranges::none_of(figure.hair.edges, [&](const HairEdgeDef& edge) { return edge.name == def->garment->cover->edge; })) {
-				problem("<cover edge=\"" + def->garment->cover->edge + "\">: " + def->garment->fits + "'s hair has no such edge");
 			}
 		}
 		for (const AssetDefinition* def : ordered) {

@@ -57,10 +57,20 @@ Changing happens between jobs, never in the middle of one, and it has to be wort
 
 **Bed.** Packs and armour come off to sleep and go back on in the morning. They wait beside the bed, a pack with its contents still in it. Its owner can take things from it there: hungry in the night, they walk to it, eat, and go back to bed. Nobody else takes from it. Up for the day, they dress before they start work.
 
+## Build notes
+
+Colonists choose and change by this, except for too cold and too hot, which need an air temperature. How it works is in [Outfits](../../../../technical/outfits.md#when-they-choose).
+
+- A stretch of work is 4 hours of it within 50 m of the job they are about to begin, at an untrained pace. Felling a tree takes 3, so one tree is no reason to change and two are. They change back once there is no more of it, or after an hour with nothing to do.
+- They change for bed only if a condition asks for something else there than by day, and not when they're about to drop.
+- Somebody without something they were asked to wear, or barefoot, goes for it once they see one, are given one, or somebody lets one go. They don't know of one only because the colony has it.
+- A garment they were told to wear that another colonist has on comes off that one first, and is left on the ground for them.
+- The Equipped tab sets one colonist's slots and assigned outfit, and the Conditions screen the conditions. Outfits have no screen yet: what is in one is set through the dev server.
+
 ## Open
 
 - How long "I'm cold" and "I'm hot" last. Tuning.
-- How far is too far to go for clothes, and how long a stretch is long enough. Tuning.
+- How far is too far to go for clothes, and how long a stretch is long enough. Tuning: 100 m and 4 hours to start with.
 
 ## Decisions
 

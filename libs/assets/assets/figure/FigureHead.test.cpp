@@ -10,6 +10,7 @@
 #include "assets/figure/FigureOrder.h"
 
 #include <gtest/gtest.h>
+#include <test-support/TempFolder.h>
 
 #include <algorithm>
 #include <array>
@@ -47,7 +48,7 @@ namespace {
 		}
 
 		[[nodiscard]] static FigureHead
-		head(const FigureBody& body, float density, const HeadHelmet* helmet = nullptr, float steepCheats = 1.0F) {
+		head(const FigureBody& body, float density, float steepCheats = 1.0F) {
 			return describeHead({
 				.figure = *human->figure,
 				.body = body,
@@ -57,7 +58,6 @@ namespace {
 				.headAxes = {glm::vec3{1.0F, 0.0F, 0.0F}, glm::vec3{0.0F, 1.0F, 0.0F}, glm::vec3{0.0F, 0.0F, 1.0F}},
 				.outlineColor = human->view.outlineColor,
 				.pixelsPerMeter = density,
-				.helmet = helmet,
 			});
 		}
 
@@ -126,7 +126,7 @@ TEST_F(FigureHeadTest, AStyleHangsItsMassesFromTheLevelTheirLodNames) {
 TEST_F(FigureHeadTest, AtEyeLevelHairBesideTheHeadShowsPastTheRimsAndABeardIsItsBandAlone) {
 	const float rims = 1.5F * human->view.outlineHalfWidthMeters();
 	for (const char* style : {"Bob", "Long"}) {
-		const FigureHead seen = head(person(style, Beard::None), 96.0F, nullptr, 0.0F);
+		const FigureHead seen = head(person(style, Beard::None), 96.0F, 0.0F);
 		const auto		 mass = std::ranges::find_if(seen.lumps, [](const HeadLump& lump) { return lump.hair; });
 		ASSERT_NE(mass, seen.lumps.end());
 		EXPECT_GT(mass->radii.x - seen.radii.x, rims) << style;
@@ -135,7 +135,7 @@ TEST_F(FigureHeadTest, AtEyeLevelHairBesideTheHeadShowsPastTheRimsAndABeardIsIts
 		return std::ranges::any_of(seen.lumps, [](const HeadLump& lump) { return lump.behind; });
 	};
 	EXPECT_TRUE(underChin(head(person("Short", Beard::Full), 96.0F)));
-	EXPECT_FALSE(underChin(head(person("Short", Beard::Full), 96.0F, nullptr, 0.0F)));
+	EXPECT_FALSE(underChin(head(person("Short", Beard::Full), 96.0F, 0.0F)));
 }
 
 // Section 5.6: every lump on a head is whole or not there. Drawn part transparent are its shade, the blush, and the hair's shine.
@@ -205,7 +205,7 @@ TEST_F(FigureHeadTest, ALumpComesRoundTheHeadWithNoJump) {
 		int					 comesIntoSight = 0;
 		int					 ears = 0;
 		for (const HairStyleDef& style : human->figure->hair.styles) {
-			const FigureHead described = head(person(style.name, Beard::None), 96.0F, nullptr, projection.steepCheats);
+			const FigureHead described = head(person(style.name, Beard::None), 96.0F, projection.steepCheats);
 			for (size_t index = 0; index < described.lumps.size(); ++index) {
 				const HeadLump& lump = described.lumps[index];
 				LumpSeen		before;
@@ -269,7 +269,7 @@ TEST_F(FigureHeadTest, ALumpComesRoundTheHeadWithNoJump) {
 				.view = human->view,
 			};
 			const FigurePose pose = poseOf(args);
-			const FigureHead described = head(body, 96.0F, nullptr, view.steepCheats);
+			const FigureHead described = head(body, 96.0F, view.steepCheats);
 			const Ellipsoid	 skull{.centre = pose.joints[kHeadJoint], .radii = described.radii, .axes = pose.headAxes};
 			const FigureMesh built = buildFigureMesh(args);
 			for (const HeadLump& lump : described.lumps) {
@@ -338,17 +338,8 @@ TEST_F(FigureHeadTest, TheRimOfAMassIsNeverDrawnAcrossTheHead) {
 }
 
 TEST_F(FigureHeadTest, AHelmetHidesTheHairItCovers) {
-	const std::vector<FigureWorn>	guard = human->wearing("Guard");
-	const std::optional<HeadHelmet> worn = helmetOf(*human->figure, guard, 96.0F, *human->figure->clip("stand"));
-	ASSERT_TRUE(worn.has_value());
-	const HeadHelmet& helmet = *worn;
-	// The crest stands on the crown, all of it above the helmet's edge; the long style's mass hangs below the edge.
-	EXPECT_EQ(hairLumps(head(person("Crest", Beard::None), 96.0F, &helmet)), 0U);
-	EXPECT_EQ(hairLumps(head(person("Bun", Beard::None), 96.0F, &helmet)), 0U);
-	const FigureHead longHair = head(person("Long", Beard::None), 96.0F, &helmet);
-	EXPECT_FALSE(std::ranges::any_of(longHair.lumps, [](const HeadLump& lump) { return lump.blend; })) << "nothing blends into a helmet";
-
-	// In the mesh: from behind, a Guard with a crest shows no hair and one with long hair shows its fall below the rim.
+	const std::vector<FigureWorn> guard = human->wearing("Guard");
+	// From behind, a Guard with a crest shows no hair and one with long hair shows its fall below the rim.
 	EXPECT_EQ(hairVertices(build(person("Crest", Beard::None), guard, 180.0F, 48.0F)), 0U);
 	EXPECT_GT(hairVertices(build(person("Long", Beard::None), guard, 180.0F, 48.0F)), 0U);
 	EXPECT_GT(hairVertices(build(person("Crest", Beard::None), human->settler, 180.0F, 48.0F)), 0U);
@@ -600,7 +591,7 @@ TEST_F(FigureHeadTest, TheFrontViewMakesNoOrderLoopInAnyOutfitClipAndPostureAtAn
 	bool						  plain = false;
 	for (const OutfitDef& outfit : human->figure->outfits) {
 		const bool adds = std::ranges::any_of(human->wearing(outfit.name), [](const FigureWorn& worn) {
-			return !worn.garment->hangs.empty() || !worn.garment->packs.empty();
+			return !worn.garment->packs.empty() || std::ranges::find(worn.garment->slots, GarmentSlot::Legs, &GarmentSlotDef::slot) != worn.garment->slots.end();
 		});
 		if (adds || !plain) {
 			ordered.push_back(&outfit);

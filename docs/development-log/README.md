@@ -64,6 +64,12 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 #### December 2026
 
+- [2026-12-23 - The measured way of making cloth, deleted](./entries/2026-12-23-measured-cloth-deleted.md)
+- [2026-12-23 - Recipes that take any one cloth](./entries/2026-12-23-recipe-groups.md)
+- [2026-12-23 - Colonists choose their clothes](./entries/2026-12-23-colonists-choose-clothes.md)
+- [2026-12-23 - The Conditions screen](./entries/2026-12-23-conditions-screen.md)
+- [2026-12-23 - Equipped tab: clothing slots and an assigned outfit](./entries/2026-12-23-equipped-tab.md)
+- [2026-12-23 - The shipped garments, redrawn](./entries/2026-12-23-redrawn-garments.md)
 - [2026-12-23 - Colonists change clothes](./entries/2026-12-23-colonists-change-clothes.md)
 - [2026-12-23 - Outfits, conditions, and choosing clothes by weight](./entries/2026-12-23-outfit-rules.md)
 - [2026-12-23 - Clothing slots and the tree of garment types](./entries/2026-12-23-clothing-slots.md)
@@ -77,6 +83,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 - [2026-12-23 - Helmets, caps, and headbands drawn on the head](./entries/2026-12-23-head-slot.md)
 - [2026-12-23 - A garment's material decides its colour](./entries/2026-12-23-garment-materials.md)
 - [2026-12-23 - Hanging cloth: skirts, coat bottoms, and tails](./entries/2026-12-23-hanging-cloth.md)
+- [2026-12-23 - Beds have owners, or are set communal](./entries/2026-12-23-bed-owners.md)
 - [2026-12-23 - Owners: nobody uses or moves somebody else's things](./entries/2026-12-23-owners.md)
 - [2026-12-23 - Garments are things](./entries/2026-12-23-garments-are-things.md)
 - [2026-12-23 - Game start spec: scenarios, crew, story scenes, landing, and tutorial](./entries/2026-12-23-game-start-spec.md)
@@ -207,7 +214,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 ## Quick Stats
 
-- **Total Entries:** 172 (entry files; the Major Milestones list below highlights notable ones)
+- **Total Entries:** 179 (entry files; the Major Milestones list below highlights notable ones)
 - **Latest Entry:** 2026-12-23
 - **Major Milestones:**
   - Colony orders: mark things to chop, harvest, mine, and hunt, with badges, asset-drawn marks, order tools, and region clears (2026-12-19)

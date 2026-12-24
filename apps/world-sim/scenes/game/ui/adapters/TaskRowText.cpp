@@ -36,7 +36,7 @@ namespace world_sim::adapters {
 				return {.status = "Blocked", .detail = materials, .blocked = true};
 			}
 			if (facts.noSource) {
-				return {.status = "Waiting (no known source)", .detail = facts.workers, .blocked = true};
+				return {.status = "Waiting (" + (facts.tooFewOfOne.empty() ? "no known source" : facts.tooFewOfOne) + ")", .detail = facts.workers, .blocked = true};
 			}
 			if (working) {
 				return {.status = "Working", .detail = facts.workers};

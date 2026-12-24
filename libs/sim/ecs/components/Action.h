@@ -185,11 +185,21 @@ namespace ecs {
 		float skillLevel = 0.0F;
 	};
 
+	/// Units of a thing a craft makes, and for a garment the material each is made of.
+	struct CraftOutput {
+		std::string defName;
+		uint32_t	count = 0;
+		std::string material;
+	};
+
 	/// The craft at a station a `<craft>` row makes: the station's current job, its inputs spent from the station's store
 	/// and its outputs made, as read when the craft starts.
 	struct CraftAtStation {
 		/// Recipe being crafted
 		std::string recipeDefName;
+
+		/// What the unit is made of where its recipe has a choice (CraftingJob::material); 0 where it hasn't
+		uint32_t material = 0;
 
 		/// Station entity ID (for updating WorkQueue)
 		uint64_t stationEntityId = 0;
@@ -197,8 +207,8 @@ namespace ecs {
 		/// Input items to consume (defName -> count)
 		std::vector<std::pair<std::string, uint32_t>> inputs;
 
-		/// Output items to produce (defName -> count)
-		std::vector<std::pair<std::string, uint32_t>> outputs;
+		/// Output items to produce
+		std::vector<CraftOutput> outputs;
 	};
 
 	/// The receiver a `<put>` puts into (a storage container, a crafting station's store, a blueprint's manifest): moves

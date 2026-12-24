@@ -93,7 +93,7 @@ namespace assets {
 			}
 			EXPECT_LE(picture(name, defaultLevel()).mesh.indices.size() / 3, 400U) << name;
 		}
-		EXPECT_LE(picture("Shirt", defaultLevel()).mesh.indices.size() / 3, 150U);
+		EXPECT_LE(picture("Shirt", defaultLevel()).mesh.indices.size() / 3, 250U);
 	}
 
 	TEST_F(GarmentPictureTest, ItsMiddleIsTheOriginAndItIsTheSizeOfWhatItCovers) {
@@ -119,6 +119,11 @@ namespace assets {
 
 			const float shirt = brightness(human->colorOf("Shirt", "main"));
 			EXPECT_GT(brightness(topColorAt(picture("Shirt", level), {0.05F, 0.05F})), 0.85F * shirt) << "a closed front";
+			// Its collar is open at the throat, far enough under the outline to be clear of it.
+			const FigureMesh drawn = picture("Shirt", level);
+			const float		 throat = brightness(topColorAt(drawn, {0.0F, highest(drawn.mesh, 0.0F, 1.0F) + 0.06F}));
+			EXPECT_GT(throat, 0.0F);
+			EXPECT_LT(throat, 0.75F * shirt) << "the inside of the back, at level " << int(level);
 
 			const float steel = brightness(human->colorOf("SlotHelmet", "main"));
 			const float face = brightness(topColorAt(picture("SlotHelmet", level), {0.04F, 0.02F}));

@@ -71,6 +71,8 @@ namespace ecs {
 		/// The items a craft or a build waits on that the colony hasn't got, by its goal: nothing in stock, or on its way
 		/// in, is left for them.
 		std::map<uint64_t, std::vector<uint32_t>> missing;
+		/// The item group a craft waits to have enough of one item of, by its goal: "cloth", for a shirt of any.
+		std::map<uint64_t, std::string> missingGroup;
 
 		/// What the count read.
 		struct Reads {
@@ -111,9 +113,11 @@ namespace ecs {
 	};
 
 	struct MissingForWork {
-		/// The type of tool ("Axe") it wants, or the item it is short of.
+		/// The type of tool ("Axe") it wants, or the item it is short of, or the item group ("cloth") it hasn't enough of any
+		/// one item of.
 		std::string tool;
 		uint32_t	item = 0;
+		std::string group;
 
 		friend auto operator<=>(const MissingForWork&, const MissingForWork&) = default;
 	};

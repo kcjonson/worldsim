@@ -3,6 +3,7 @@
 #include "UserSettings.h"
 #include "scenes/game/dev/CameraStateJson.h"
 #include "scenes/game/dev/ChunkMemoryJson.h"
+#include "scenes/game/dev/ClothingCommand.h"
 #include "scenes/game/dev/ConstructionStateJson.h"
 #include "scenes/game/dev/DevCoordinate.h"
 #include "scenes/game/dev/DevJson.h"
@@ -49,6 +50,7 @@
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/ClothesChange.h>
+#include <ecs/ColonyClothing.h>
 #include <ecs/InventoryMass.h>
 #include <ecs/Ownership.h>
 #include <ecs/ColonyMembership.h>
@@ -264,12 +266,21 @@ namespace world_sim {
 			 {DevParam::id("colonist").required(), DevParam::text("attribute").required(),
 			  DevParam::number("value", 0.0, kMostAttribute).required()},
 			 &DevCommandHandler::devAttribute);
-		verb("owner", {DevParam::id("thing").required(), DevParam::id("colonist")}, &DevCommandHandler::devOwner);
+		verb("owner", {DevParam::id("thing").required(), DevParam::id("colonist"), DevParam::flag("communal")}, &DevCommandHandler::devOwner);
 		verb("wear",
 			 {DevParam::id("colonist").required(), DevParam::text("outfit"), DevParam::id("item"), DevParam::text("garment"), DevParam::text("madeOf")},
 			 &DevCommandHandler::devWear);
 		verb("dress",
 			 {DevParam::id("colonist").required(), DevParam::text("wear"), DevParam::text("for"), DevParam::text("off")}, &DevCommandHandler::devDress);
+		verb("outfit",
+			 {DevParam::text("name").required(), DevParam::text("slot"), DevParam::text("types"), DevParam::flag("delete")}, &DevCommandHandler::devOutfit);
+		verb("condition",
+			 {DevParam::text("is"), DevParam::text("outfits"), DevParam::text("work"), DevParam::number("from", 0.0, 24.0), DevParam::number("to", 0.0, 24.0),
+			  DevParam::id("colonist"), DevParam::whole("delete")},
+			 &DevCommandHandler::devCondition);
+		verb("clothing",
+			 {DevParam::id("colonist").required(), DevParam::text("outfit"), DevParam::text("slot"), DevParam::text("types"), DevParam::id("wear")},
+			 &DevCommandHandler::devClothing);
 		verb("stow", {DevParam::id("item").required(), DevParam::id("in").required()}, &DevCommandHandler::devStow);
 		verb("mood",
 			 {DevParam::id("colonist").required(), DevParam::number("value", 0.0, ecs::kFullMood).required()},
@@ -320,7 +331,7 @@ namespace world_sim {
 			 {DevParam::id("seg"), DevParam::text("pt"), DevParam::text("type"), DevParam::number("t", 0.0, 1.0),
 			  DevParam::text("thickness"), DevParam::flag("built")},
 			 &DevCommandHandler::devOpening);
-		verb("craft", {DevParam::text("recipe"), DevParam::whole("n", 1.0), DevParam::text("at")}, &DevCommandHandler::devCraft);
+		verb("craft", {DevParam::text("recipe"), DevParam::whole("n", 1.0), DevParam::text("at"), DevParam::text("madeOf")}, &DevCommandHandler::devCraft);
 		verb("tunable", {DevParam::text("name"), DevParam::text("value"), DevParam::text("reset")}, &DevCommandHandler::devTunable);
 		route("give",
 			 {DevParam::text("material"), DevParam::whole("n", 1.0), DevParam::text("where"), DevParam::text("at"),
@@ -391,6 +402,9 @@ namespace world_sim {
 		view("marks", &DevCommandHandler::serializeMarks);
 		registrations.push_back(server.stateProvider("work-priorities", [this] {
 			return m_ctx.entries != nullptr ? workPrioritiesJson(*m_ctx.world, *m_ctx.entries) : errorBody("no work table");
+		}));
+		registrations.push_back(server.stateProvider("clothing", [this] {
+			return m_ctx.entries != nullptr ? clothingJson(*m_ctx.world, *m_ctx.entries) : errorBody("no work table");
 		}));
 		registrations.push_back(server.stateProvider("work-rows", [this] {
 			return m_ctx.entries != nullptr
@@ -617,6 +631,7 @@ namespace world_sim {
 			const std::string slot = where == "colonist" ? param(cmd, "slot", "pack") : "pack";
 			const uint32_t	  added = std::min(n, giveRoom(*inventory, material, slot));
 			ecs::Goods		  goods = ecs::makeGoods(*m_ctx.world, material, added, madeOf);
+			const std::vector<ecs::EntityID> items(goods.uniqueItems().begin(), goods.uniqueItems().end());
 			if (slot == "hands") {
 				const auto& registry = assets::AssetRegistry::Get();
 				goods = ecs::itemIsTwoHand(registry, material) ? ecs::addArmful(*inventory, registry, std::move(goods))
@@ -629,6 +644,9 @@ namespace world_sim {
 			assert(goods.empty() && "a give made more than its slot takes");
 			if (where == "storage" && added > 0) {
 				ecs::storageChanged(*m_ctx.world);
+				for (const ecs::EntityID item : items) {
+					ecs::garmentMoved(*m_ctx.world, item);
+				}
 			}
 			const std::string target = where == "storage" ? "the nearest storage" : "the nearest colonist's " + slot;
 			return answer(added, target, added < n ? giveShortfallReason(*inventory, material, slot) : std::string{});
@@ -650,7 +668,15 @@ namespace world_sim {
 		if (hasParam(cmd, "colonist") && !m_ctx.world->hasComponent<ecs::Colonist>(colonist)) {
 			return refuse("owner: no colonist #" + param(cmd, "colonist"));
 		}
-		ecs::setOwner(*m_ctx.world, thing, colonist);
+		if (devFlag(param(cmd, "communal", "0"))) {
+			if (colonist != ecs::kInvalidEntity || !ecs::isBed(*m_ctx.world, thing)) {
+				return refuse("owner: communal=1 sets a bed for anyone, and takes no colonist=");
+			}
+			ecs::setCommunal(*m_ctx.world, thing);
+			LOG_INFO(Game, "[DevAPI] owner: #%llu is communal", static_cast<unsigned long long>(thing));
+			return {};
+		}
+		ecs::giveTo(*m_ctx.world, thing, colonist);
 		LOG_INFO(
 			Game, "[DevAPI] owner: #%llu is %s", static_cast<unsigned long long>(thing),
 			colonist == ecs::kInvalidEntity ? "shared" : (m_ctx.world->getComponent<ecs::Colonist>(colonist)->name + "'s").c_str()
@@ -1112,7 +1138,7 @@ namespace world_sim {
 			steps.push_back({
 				.kind = ecs::ClothesStep::Kind::PutOn,
 				.item = parseEntity(wear[index]),
-				.putOnFor = index < reasons.size() ? reasons[index] : std::string{},
+				.putOnFor = {.definition = index < reasons.size() ? reasons[index] : std::string{}},
 			});
 		}
 		const std::vector<ecs::EntityID> refused = ecs::changeClothes(*m_ctx.world, id, steps);
@@ -1126,6 +1152,24 @@ namespace world_sim {
 		LOG_INFO(Game, "[DevAPI] dress: %zu garments for #%llu", steps.size(), static_cast<unsigned long long>(id));
 		m_ctx.ui->pushNotification("Dev", "Told to change clothes", sitka::ToastSeverity::Info);
 		return {};
+	}
+
+	DevRefusal DevCommandHandler::devOutfit(const DevCall& cmd) {
+		// A flag may say no.
+		return refuse(outfitCommand(*m_ctx.world, [&](const char* name) {
+			return std::string_view(name) == "delete" && !devFlag(param(cmd, "delete")) ? std::string{} : param(cmd, name);
+		}));
+	}
+
+	DevRefusal DevCommandHandler::devCondition(const DevCall& cmd) {
+		if (m_ctx.entries == nullptr) {
+			return refuse("condition: no work table");
+		}
+		return refuse(conditionCommand(*m_ctx.world, *m_ctx.entries, [&](const char* name) { return param(cmd, name); }));
+	}
+
+	DevRefusal DevCommandHandler::devClothing(const DevCall& cmd) {
+		return refuse(clothingCommand(*m_ctx.world, [&](const char* name) { return param(cmd, name); }));
 	}
 
 	DevRefusal DevCommandHandler::devStow(const DevCall& cmd) {
@@ -1395,6 +1439,11 @@ namespace world_sim {
 			out << (first ? "" : ",") << "{\"id\":" << static_cast<unsigned long long>(entity) << ",\"def\":\"" << jsonEscape(appearance.defName)
 				<< "\",\"x\":" << position.x << ",\"y\":" << position.y << pointField(entity)
 				<< ",\"turnDegrees\":" << degreesOfQuanta(assets::turnQuantaFromRadians(rotation.radians)) << useFields(*m_ctx.world, entity);
+			if (ecs::isBed(*m_ctx.world, entity)) {
+				const ecs::EntityID owner = ecs::ownerOf(*m_ctx.world, entity);
+				out << ",\"owner\":" << (owner != ecs::kInvalidEntity ? std::to_string(static_cast<unsigned long long>(owner)) : "null")
+					<< ",\"communal\":" << (ecs::isCommunal(*m_ctx.world, entity) ? "true" : "false");
+			}
 			// Its use areas in the world, and where a colonist may stand in them as last worked out (outer rings).
 			const ecs::PlacedItemSystem*	   items = m_ctx.world->tryGetSystem<ecs::PlacedItemSystem>();
 			const ecs::PlacedItemIndex::Entry* entry = items != nullptr ? items->items().find(entity) : nullptr;
@@ -2183,6 +2232,15 @@ namespace world_sim {
 			return refuse("craft: " + recipeName + " is made at no station; place it from the Production menu");
 		}
 
+		uint32_t onlyMaterial = 0;
+		if (const std::string madeOf = param(cmd, "madeOf"); !madeOf.empty()) {
+			const assets::RecipeInput* choice = recipe->choice();
+			onlyMaterial = assets::AssetRegistry::Get().getDefNameId(madeOf);
+			if (choice == nullptr || !choice->takes(onlyMaterial)) {
+				return refuse("craft: " + recipeName + " offers no choice of '" + madeOf + "'");
+			}
+		}
+
 		// The nearest installed station of the kind the recipe names, whether or not it has room to stand: a blocked
 		// station keeps its orders, and the blocked-station checks queue at one.
 		const DevPoint point = pointParam(cmd, "at");
@@ -2205,7 +2263,7 @@ namespace world_sim {
 			return refuse("craft: " + recipeName + " is made at a " + recipe->stationDefName + ", and no " + recipe->stationDefName + " is installed");
 		}
 
-		m_ctx.world->getComponent<ecs::WorkQueue>(station)->addJob(recipeName, quantity);
+		m_ctx.world->getComponent<ecs::WorkQueue>(station)->addJob(recipeName, quantity, onlyMaterial);
 		LOG_INFO(
 			Game, "[DevAPI] craft: queued %u x %s at station #%llu", quantity, recipeName.c_str(), static_cast<unsigned long long>(station)
 		);
@@ -2840,7 +2898,9 @@ namespace world_sim {
 			bool firstJob = true;
 			for (const auto& job : workQueue.jobs) {
 				out << (firstJob ? "" : ",") << "{\"recipe\":\"" << jsonEscape(job.recipeDefName) << "\",\"completed\":" << job.completed
-					<< ",\"quantity\":" << job.quantity << ",\"workDone\":" << job.workDone << "}";
+					<< ",\"quantity\":" << job.quantity << ",\"workDone\":" << job.workDone << ",\"onlyMaterial\":\""
+					<< jsonEscape(assets::AssetRegistry::Get().getDefName(job.onlyMaterial)) << "\",\"material\":\""
+					<< jsonEscape(assets::AssetRegistry::Get().getDefName(job.material())) << "\"}";
 				firstJob = false;
 			}
 			out << "]";

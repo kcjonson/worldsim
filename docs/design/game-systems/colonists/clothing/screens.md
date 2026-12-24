@@ -1,6 +1,6 @@
 # Clothing screens
 
-Part of [Clothing](./README.md). What the player can do on each. None of them is built yet, beyond an Equipped tab that shows the colonist and lists what they wear.
+Part of [Clothing](./README.md). What the player can do on each. The Equipped tab and the two for conditions are built. Outfits isn't.
 
 ## Colonist details, Equipped tab
 
@@ -30,7 +30,7 @@ No people, conditions, or ranking here.
 
 ## Conditions
 
-A different screen from Outfits.
+A different screen from Outfits. It opens from the main menu bar, beside the work priorities.
 
 - See the [conditions](./conditions.md) the player has set up, not every one there is. Each says plainly what sets it off and which outfits it triggers.
 - Add one from the full list, grouped and searchable, since that list can be huge.
@@ -39,14 +39,19 @@ A different screen from Outfits.
 - Put them in order. The higher one counts for more when two want the same slot.
 - Remove one.
 
+A list of who it is for is in its corner, on Everyone as it opens. Pressing what a condition says sets its details. One asked for between two hours starts at 22:00 to 06:00. An outfit made here has only a name; what's in it is ticked on the Outfits screen.
+
 ## Conditions for one colonist
 
-The Conditions screen opened for one person, from their details or from Conditions.
+The Conditions screen for one person, picked in the list in its corner, or opened from their details.
 
 - See the colony's conditions, with this colonist's differences marked.
 - Change which outfits a condition triggers for them.
 - Add a condition only they have.
 - Put any of it back to what the colony uses.
+- Copy this colonist's slots and conditions to others.
+
+The colony's conditions keep the colony's order here; only the ones this colonist alone has can be moved.
 
 ## Which scenario needs which screen
 
@@ -77,7 +82,7 @@ Selecting a garment, on the ground or in a container, shows its owner, and the o
 
 ## Open
 
-- Where Outfits and Conditions open from. Proposed: an entry each in the main menu bar, next to the work priorities.
+- Where Outfits opens from. Proposed: the main menu bar, next to Conditions.
 
 ## Decisions
 

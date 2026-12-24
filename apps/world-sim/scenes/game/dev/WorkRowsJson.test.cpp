@@ -42,7 +42,7 @@ TEST(WorkRowsJson, TheTableReadsByName) {
 		.hoursDone = 1.5F,
 		.allowed = 2,
 		.idle = 1,
-		.stalled = {.stall = ecs::WorkStall::Missing, .missing = {{.tool = "Pick"}, {.item = definitions.getDefNameId("Wood")}}},
+		.stalled = {.stall = ecs::WorkStall::Missing, .missing = {{.tool = "Pick"}, {.item = definitions.getDefNameId("Wood")}, {.group = "cloth"}}},
 		.openByHour = {2, 3}
 	};
 	const auto fellTrees = library.findWorkRow("fell_trees");
@@ -66,7 +66,7 @@ TEST(WorkRowsJson, TheTableReadsByName) {
 	EXPECT_EQ(row.at("allowed"), 2);
 	EXPECT_EQ(row.at("idle"), 1);
 	EXPECT_EQ(row.at("stalled").at("why"), "missing");
-	EXPECT_EQ(row.at("stalled").at("missing"), nlohmann::json::parse(R"([{"tool":"Pick"},{"item":"Wood"}])"));
+	EXPECT_EQ(row.at("stalled").at("missing"), nlohmann::json::parse(R"([{"tool":"Pick"},{"item":"Wood"},{"group":"cloth"}])"));
 	EXPECT_EQ(row.at("openByHour"), nlohmann::json::parse("[2,3]"));
 	EXPECT_TRUE(view.at("rows").at(0).at("stalled").is_null());
 	EXPECT_EQ(view.at("rows").at(fellTrees.index).at("stalled"), nlohmann::json::parse(R"({"why":"no_room","missing":[]})"));

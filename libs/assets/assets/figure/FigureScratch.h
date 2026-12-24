@@ -17,20 +17,26 @@ namespace assets {
 		/// What a thread keeps between builds. A build that needs more has it from the heap and gives it back at its end.
 		static constexpr size_t kKeptBytes = size_t{2} * 1024 * 1024;
 
-		/// The span of one build: what it takes on this thread is given back when it ends, so nothing taken may outlive
-		/// it. One inside another is part of it.
+		/// The span of one build, or of a step of one: what it takes on this thread is given back when it ends, so nothing
+		/// taken may outlive it, and a vector from before it may not grow in it.
 		class Use {
 		  public:
-			Use() { ++mine().uses; }
+			Use()
+				: before(mine().kept.getUsed()) {
+				++mine().uses;
+			}
 			~Use() {
 				FigureScratch& scratch = mine();
+				scratch.kept.restoreCheckpoint(before);
 				if (--scratch.uses == 0) {
-					scratch.kept.reset();
 					scratch.beyond.release();
 				}
 			}
 			Use(const Use&) = delete;
 			Use& operator=(const Use&) = delete;
+
+		  private:
+			size_t before;
 		};
 
 		[[nodiscard]] static void* take(size_t bytes, size_t alignment) {
@@ -67,7 +73,7 @@ namespace assets {
 		bool				 operator==(const ScratchAllocator&) const = default;
 	};
 
-	/// A vector for use inside a FigureScratch::Use. One that grows leaves its old memory behind until the build ends,
+	/// A vector for use inside a FigureScratch::Use. One that grows leaves its old memory behind until that Use ends,
 	/// so reserve what is known.
 	template <typename Value>
 	using ScratchVector = std::vector<Value, ScratchAllocator<Value>>;

@@ -24,7 +24,7 @@ std::string workTimeText(float actionSeconds) {
 }
 
 std::string materialLineText(const MaterialRequirement& need) {
-	const std::string mark = need.obtainable ? "OK" : need.missingTool.empty() ? "X" : "no " + need.missingTool;
+	const std::string mark = need.obtainable ? "OK" : need.tooFewOfOne ? "too few" : need.missingTool.empty() ? "X" : "no " + need.missingTool;
 	return std::format("{}x {} [{}]", need.required, need.label, mark);
 }
 
@@ -37,6 +37,7 @@ void CraftingDialogModel::setStation(ecs::EntityID stationId, const std::string&
 
 	// Reset selection
 	selectedRecipe.clear();
+	material.clear();
 	currentQuantity = 1;
 	valid = false;
 
@@ -57,6 +58,7 @@ void CraftingDialogModel::clear() {
 	stationLabel.clear();
 	valid = false;
 	selectedRecipe.clear();
+	material.clear();
 	currentQuantity = 1;
 	recipeList.clear();
 	details = {};
@@ -77,7 +79,7 @@ CraftingDialogModel::UpdateType CraftingDialogModel::refresh(
 
 	// Work out what the colony can source once; reused by every availability check below
 	// instead of re-scanning all inventories + memories per recipe input.
-	const ObtainableMaterials materials = collectObtainableMaterials(world, currentStationId);
+	ObtainableMaterials materials = collectObtainableMaterials(world, currentStationId);
 
 	const std::vector<RecipeListItem> previousList = std::move(recipeList);
 	const SelectedRecipeDetails previousDetails = std::move(details);
@@ -85,13 +87,13 @@ CraftingDialogModel::UpdateType CraftingDialogModel::refresh(
 
 	// Extract all data
 	extractRecipeList(materials, registry);
-	details = detailsOf(selectedRecipe, materials, registry);
+	details = detailsOf(selectedRecipe, onlyMaterial(), materials, registry);
 	extractQueue(world, registry, materials);
 
 	// Auto-select first recipe if none selected
 	if (selectedRecipe.empty() && !recipeList.empty()) {
 		selectedRecipe = recipeList[0].defName;
-		details = detailsOf(selectedRecipe, materials, registry);
+		details = detailsOf(selectedRecipe, onlyMaterial(), materials, registry);
 		return UpdateType::Full;
 	}
 
@@ -135,8 +137,17 @@ CraftingDialogModel::UpdateType CraftingDialogModel::refresh(
 void CraftingDialogModel::selectRecipe(const std::string& defName) {
 	if (defName != selectedRecipe) {
 		selectedRecipe = defName;
+		material.clear();
 		currentQuantity = 1;  // Reset quantity on selection change
 	}
+}
+
+void CraftingDialogModel::chooseMaterial(const std::string& defName) {
+	material = defName;
+}
+
+uint32_t CraftingDialogModel::onlyMaterial() const {
+	return material.empty() ? 0U : assets::AssetRegistry::Get().getDefNameId(material);
 }
 
 void CraftingDialogModel::setQuantity(uint32_t qty) {
@@ -148,7 +159,7 @@ void CraftingDialogModel::adjustQuantity(int delta) {
 	currentQuantity = static_cast<uint32_t>(std::max(1, newQty));
 }
 
-void CraftingDialogModel::extractRecipeList(const ObtainableMaterials& materials, const assets::RecipeRegistry& registry) {
+void CraftingDialogModel::extractRecipeList(ObtainableMaterials& materials, const assets::RecipeRegistry& registry) {
 	recipeList.clear();
 
 	auto recipes = registry.getRecipesForStation(currentStationDefName);
@@ -158,7 +169,7 @@ void CraftingDialogModel::extractRecipeList(const ObtainableMaterials& materials
 		RecipeListItem item;
 		item.defName = recipe->defName;
 		item.label = recipe->label;
-		item.canCraft = checkMaterialAvailability(materials, *recipe);
+		item.canCraft = unobtainableInputs(materials, *recipe, 0).empty();
 		recipeList.push_back(item);
 	}
 
@@ -172,17 +183,17 @@ void CraftingDialogModel::extractRecipeList(const ObtainableMaterials& materials
 }
 
 std::vector<SelectedRecipeDetails> CraftingDialogModel::everyRecipesDetails(ecs::World& world, const assets::RecipeRegistry& registry) const {
-	const ObtainableMaterials materials = collectObtainableMaterials(world, currentStationId);
+	ObtainableMaterials materials = collectObtainableMaterials(world, currentStationId);
 	std::vector<SelectedRecipeDetails> every;
 	every.reserve(recipeList.size());
 	for (const RecipeListItem& recipe : recipeList) {
-		every.push_back(detailsOf(recipe.defName, materials, registry));
+		every.push_back(detailsOf(recipe.defName, 0, materials, registry));
 	}
 	return every;
 }
 
 SelectedRecipeDetails CraftingDialogModel::detailsOf(
-	const std::string& defName, const ObtainableMaterials& materials, const assets::RecipeRegistry& registry
+	const std::string& defName, uint32_t onlyMaterial, ObtainableMaterials& materials, const assets::RecipeRegistry& registry
 ) {
 	SelectedRecipeDetails details{};
 	const auto* recipe = registry.getRecipe(defName);
@@ -192,7 +203,7 @@ SelectedRecipeDetails CraftingDialogModel::detailsOf(
 
 	details.name = recipe->label;
 	details.description = recipe->description;
-	details.canCraft = checkMaterialAvailability(materials, *recipe);
+	details.canCraft = unobtainableInputs(materials, *recipe, onlyMaterial).empty();
 
 	details.workSeconds = assets::jobWorkSeconds(recipe->workAmount);
 
@@ -203,12 +214,23 @@ SelectedRecipeDetails CraftingDialogModel::detailsOf(
 	details.materials.reserve(recipe->inputs.size());
 	for (const auto& input : recipe->inputs) {
 		MaterialRequirement mat;
-		mat.defName = input.defName;
-		mat.label = assets::AssetRegistry::Get().labelOf(input.defName);
+		mat.name = input.group.empty() ? input.defName : input.group;
+		mat.label = inputLabel(input, onlyMaterial);
 		mat.required = input.count;
-		mat.obtainable = isMaterialObtainable(materials, input.defName, input.count);
-		mat.missingTool = mat.obtainable ? std::string{} : missingToolFor(materials, input.defName);
+		const auto missing = unobtainable(materials, *recipe, input, onlyMaterial);
+		mat.obtainable = !missing.has_value();
+		mat.missingTool = missing.has_value() ? missing->missingTool : std::string{};
+		mat.tooFewOfOne = missing.has_value() && !missing->tooFewOfOne.empty();
 		details.materials.push_back(mat);
+	}
+
+	if (const assets::RecipeInput* choice = recipe->choice()) {
+		details.choices.push_back({.defName = {}, .label = assets::RecipeRegistry::labelOf(*choice)});
+		for (const uint32_t item : choice->items) {
+			const std::string& name = assets::AssetRegistry::Get().getDefName(item);
+			details.choices.push_back({.defName = name, .label = assets::AssetRegistry::Get().labelOf(name)});
+		}
+		std::ranges::sort(details.choices.begin() + 1, details.choices.end(), {}, &MaterialChoice::label);
 	}
 
 	// Outputs
@@ -223,7 +245,7 @@ SelectedRecipeDetails CraftingDialogModel::detailsOf(
 }
 
 void CraftingDialogModel::extractQueue(
-	const ecs::World& world, const assets::RecipeRegistry& registry, const ObtainableMaterials& materials
+	const ecs::World& world, const assets::RecipeRegistry& registry, ObtainableMaterials& materials
 ) {
 	queueItems.clear();
 
@@ -241,8 +263,9 @@ void CraftingDialogModel::extractQueue(
 
 		QueuedJobItem item;
 		item.recipeDefName = job.recipeDefName;
+		item.onlyMaterial = job.onlyMaterial;
 
-		item.label = registry.labelOf(job.recipeDefName);
+		item.label = orderLabel(job);
 
 		item.quantity = job.quantity;
 		item.completed = job.completed;
@@ -250,16 +273,12 @@ void CraftingDialogModel::extractQueue(
 		// Only the job at the head has work done, and only it is provisioned, so only it can wait on a material.
 		if (const auto* recipe = firstJob ? registry.getRecipe(job.recipeDefName) : nullptr) {
 			item.progress = job.progress(recipe->workAmount);
-			item.blockedReason = blockedReason(unobtainableInputs(materials, *recipe));
+			item.blockedReason = blockedReason(unobtainableInputs(materials, *recipe, job.onlyMaterial));
 		}
 
 		queueItems.push_back(item);
 		firstJob = false;
 	}
-}
-
-bool CraftingDialogModel::checkMaterialAvailability(const ObtainableMaterials& materials, const assets::RecipeDef& recipe) {
-	return unobtainableInputs(materials, recipe).empty();
 }
 
 } // namespace world_sim

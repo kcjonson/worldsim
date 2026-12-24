@@ -33,8 +33,10 @@ namespace ecs {
 		/// it, so a Haul also stays while someone fetches the item for this root, and one with no source known is NoSource only
 		/// while the root needs more than is on its way. A goal only marks that a way is open; how much more to bring is the
 		/// root's remaining need net of in-flight, so it stays as it is trip after trip. For a destination with nowhere to
-		/// stand (rotatable-placed-items 12) every goal is NowhereToStand. Returns whether every one of `items` is in.
-		bool keepGoals(uint64_t rootGoalId, std::span<const uint32_t> items);
+		/// stand (rotatable-placed-items 12) every goal is NowhereToStand. `anyOf`, unless it is empty, is a choice of materials
+		/// the destination waits to have enough of one of: one Haul that names them all and waits NoSource, so nothing is
+		/// brought. Returns whether every one of `items` is in, and nothing waits on a choice.
+		bool keepGoals(uint64_t rootGoalId, std::span<const uint32_t> items, std::span<const uint32_t> anyOf = {});
 
 	  private:
 		struct Knowledge {

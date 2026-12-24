@@ -9,6 +9,7 @@
 // the world every frame.
 
 #include "ColonistDetailsModel.h"
+#include "EquippedModel.h"
 #include "tabs/BioTabView.h"
 #include "tabs/EquippedTabView.h"
 #include "tabs/InventoryTabView.h"
@@ -41,6 +42,7 @@ namespace world_sim {
 			// The player closed it: its close button, cancel or the footer's Close. Not called by close().
 			std::function<void()> onClose;
 			std::function<void(ecs::EntityID)> onWorkPriorities; // the footer's, for the colonist shown
+			std::function<void(ecs::EntityID)> onConditions;	 // the Equipped tab's, for the same
 		};
 
 		explicit ColonistDetailsDialog(const Args& args);
@@ -74,6 +76,7 @@ namespace world_sim {
 
 		std::function<void()> onClose;
 		std::function<void(ecs::EntityID)> onWorkPriorities;
+		std::function<void(ecs::EntityID)> onConditions;
 		ecs::EntityID		  colonistId{0};
 		std::string			  currentTab;
 		std::string			  avatarSeed;
@@ -82,6 +85,8 @@ namespace world_sim {
 		ColonistDetailsModel  model;
 		// Built only while the Log tab is shown.
 		ThoughtLogModel thoughtLog;
+		// Read only while the Equipped tab is shown.
+		EquippedModel equippedModel;
 		// Read only while the Inventory tab is shown.
 		OwnedElsewhereModel ownedElsewhere;
 

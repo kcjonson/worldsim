@@ -4,7 +4,9 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace outfits;
@@ -42,6 +44,14 @@ namespace {
 			std::vector<ConditionId> ids;
 			for (const TriggeringCondition& each : colony.conditions()) {
 				ids.push_back(each.id);
+			}
+			return ids;
+		}
+
+		std::vector<ConditionId> orderFor(ecs::EntityID colonist) const {
+			std::vector<ConditionId> ids;
+			for (const ColonistCondition& each : colony.conditionsOf(colonist)) {
+				ids.push_back(each.condition->id);
 			}
 			return ids;
 		}
@@ -130,6 +140,40 @@ namespace {
 		colony.sameAsColony(kAna);
 		ASSERT_EQ(colony.conditionsOf(kAna).size(), 1U);
 		EXPECT_EQ(triggeredFor(kAna, work), std::vector{light});
+	}
+
+	TEST_F(ColonyOutfitsTest, AConditionOfTheirOwnKeepsItsPlaceByTheColonysConditionBelowIt) {
+		const ConditionId logging = colony.addCondition(condition("activity"));
+		const ConditionId evening = colony.addCondition(condition("time"));
+		const ConditionId mining = colony.addCondition(kAna, condition("activity")).value();
+		const ConditionId uniform = colony.addCondition(kAna, condition("always")).value();
+		EXPECT_EQ(orderFor(kAna), (std::vector{mining, logging, evening, uniform}));
+
+		colony.moveCondition(kAna, mining, 1);
+		EXPECT_EQ(orderFor(kAna), (std::vector{logging, mining, evening, uniform}));
+		colony.moveCondition(kAna, uniform, 1);
+		EXPECT_EQ(orderFor(kAna), (std::vector{logging, uniform, mining, evening}));
+		colony.moveCondition(kAna, logging, 3);
+		EXPECT_EQ(orderFor(kAna), (std::vector{logging, uniform, mining, evening})) << "the colony's order is not hers to change";
+		colony.copyClothing(kAna, kBo);
+
+		colony.moveCondition(evening, 0);
+		EXPECT_EQ(orderFor(kAna), (std::vector{uniform, mining, evening, logging})) << "they go where the one below them goes";
+		colony.moveCondition(kAna, mining, 9);
+		EXPECT_EQ(orderFor(kAna), (std::vector{uniform, evening, logging, mining}));
+		colony.moveCondition(kAna, mining, 2);
+		colony.removeCondition(evening);
+		EXPECT_EQ(orderFor(kAna), (std::vector{uniform, mining, logging}));
+		EXPECT_EQ(orderFor(kBo), (std::vector{uniform, mining, logging}));
+		colony.removeCondition(logging);
+		EXPECT_EQ(orderFor(kBo), (std::vector{uniform, mining}));
+	}
+
+	TEST_F(ColonyOutfitsTest, TheColonysFirstConditionGoesBelowTheirOwnButForWhatAlwaysHolds) {
+		const ConditionId mining = colony.addCondition(kAna, condition("activity")).value();
+		const ConditionId uniform = colony.addCondition(kAna, condition("always")).value();
+		const ConditionId evening = colony.addCondition(condition("time"));
+		EXPECT_EQ(orderFor(kAna), (std::vector{mining, evening, uniform}));
 	}
 
 	TEST_F(ColonyOutfitsTest, ASetupIsCopiedWhole) {
@@ -323,8 +367,51 @@ namespace {
 		colony.setOutfits(kBo, work, {heavy, sunday});
 		colony.setOutfits(work, {heavy});
 		colony.deleteOutfit(sunday);
-		EXPECT_EQ(colony.conditionsOf(kAna)[0].from, ConditionFrom::ColonyChanged) << "it had nothing to do with this one";
+		EXPECT_EQ(colony.conditionsOf(kAna)[0].from, ConditionFrom::Colony) << "the colony has come to do as she does";
 		EXPECT_EQ(colony.conditionsOf(kBo)[0].from, ConditionFrom::Colony) << "what is left is what the colony has";
+		colony.setOutfits(work, {light});
+		EXPECT_EQ(colony.conditionsOf(kAna)[0].from, ConditionFrom::ColonyChanged) << "it had nothing to do with this one";
+		EXPECT_EQ(triggeredFor(kAna, work), std::vector{heavy});
+		EXPECT_EQ(colony.conditionsOf(kBo)[0].from, ConditionFrom::Colony);
+	}
+
+	TEST_F(ColonyOutfitsTest, AColonistsRevisionMovesOnlyWithWhatTheyAreAskedToWear) {
+		const OutfitId logging = colony.createOutfit("Logging");
+		const OutfitId heavy = colony.createOutfit("Heavy");
+		const OutfitId guard = colony.createOutfit("Guard");
+		uint64_t	   anas = colony.revisionOf(kAna);
+		uint64_t	   bos = colony.revisionOf(kBo);
+		// Who `written` is about, by whose revision moved with it.
+		const auto		 movedFor = [&](const auto& write) {
+			  const uint64_t before = colony.revision();
+			  write();
+			  EXPECT_GT(colony.revision(), before) << "a screen shows it";
+			  std::string who;
+			  who += std::exchange(anas, colony.revisionOf(kAna)) != anas ? "Ana" : "";
+			  who += std::exchange(bos, colony.revisionOf(kBo)) != bos ? "Bo" : "";
+			  return who;
+		};
+		ConditionId work{};
+		EXPECT_EQ(movedFor([&] { work = colony.addCondition(condition("activity", {logging})); }), "AnaBo");
+		EXPECT_EQ(movedFor([&] { colony.setOutfits(kAna, work, {heavy}); }), "Ana");
+		EXPECT_EQ(movedFor([&] { colony.assign(kBo, guard); }), "Bo");
+		EXPECT_EQ(movedFor([&] { colony.setSlot(logging, ClothingSlot::Tops, ticksOf(shirts)); }), "Bo") << "Ana has another there";
+		EXPECT_EQ(movedFor([&] { colony.setSlot(heavy, ClothingSlot::Tops, ticksOf(shirts)); }), "Ana");
+		EXPECT_EQ(movedFor([&] { colony.setSlot(guard, ClothingSlot::Tops, ticksOf(shirts)); }), "Bo") << "assigned it";
+		EXPECT_EQ(movedFor([&] { colony.renameOutfit(guard, "Sentry"); }), "");
+		EXPECT_EQ(movedFor([&] { colony.tellToWear(kAna, {.item = 7, .slots = {ClothingSlot::Head}}); }), "Ana");
+		EXPECT_EQ(movedFor([&] { colony.garmentIsGone(7); }), "Ana");
+		EXPECT_EQ(movedFor([&] { colony.deleteOutfit(guard); }), "Bo");
+		EXPECT_EQ(movedFor([&] { colony.deleteOutfit(logging); }), "AnaBo") << "the condition is the colony's";
+		EXPECT_EQ(movedFor([&] { colony.setWork(work, "gathering"); }), "AnaBo");
+		const ConditionId hers = colony.addCondition(kAna, condition("time")).value();
+		anas = colony.revisionOf(kAna);
+		EXPECT_EQ(movedFor([&] { colony.moveCondition(kAna, hers, 1); }), "Ana") << "her order counts as much as what is in it";
+
+		const uint64_t before = colony.revision();
+		colony.garmentIsGone(7);
+		colony.deleteOutfit(guard);
+		EXPECT_EQ(colony.revision(), before) << "neither was there";
 	}
 
 	TEST_F(ColonyOutfitsTest, HoursRunPastMidnightAndWorkIsAnyRowAboveTheOneTheyAreAt) {

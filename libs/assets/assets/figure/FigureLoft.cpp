@@ -364,16 +364,15 @@ namespace assets {
 		std::vector<DressedPart> parts(figure.skeleton.partCount());
 		const uint8_t			 level = detailLevelFor(figure.detailLevels, pixelsPerMeter);
 		for (DressedPart& part : parts) {
-			part.layers.push_back({.standOff = {}, .color = body.parameters.skin, .rank = 0, .worn = nullptr, .decals = nullptr});
+			part.layers.push_back({.standOff = {}, .color = body.parameters.skin, .worn = nullptr});
 		}
-		for (size_t index = 0; index < outfit.size(); ++index) {
-			const FigureWorn& worn = outfit[index];
+		for (const FigureWorn& worn : outfit) {
 			if (!worn.garment->wornDuring(clip)) {
 				continue;
 			}
-			for (const GarmentPieceDef& piece : worn.garment->pieces) {
-				const std::optional<size_t> boneIndex = figure.skeleton.boneIndex(piece.bone);
-				if (!boneIndex.has_value() || !drawnAt(piece.lod, pixelsPerMeter)) {
+			for (const GarmentPlateDef& plate : worn.garment->plates) {
+				const std::optional<size_t> boneIndex = figure.skeleton.boneIndex(plate.bone);
+				if (!boneIndex.has_value() || !drawnAt(plate.lod, pixelsPerMeter)) {
 					continue;
 				}
 				for (size_t part = 0; part < parts.size(); ++part) {
@@ -381,14 +380,12 @@ namespace assets {
 						continue;
 					}
 					// It stands clear of the largest stand-off already on the stretch it covers.
-					const float under = parts[part].wornBetween(piece.from, piece.to);
-					const float bump = std::max(0.0F, under + kLayerClearance - std::min(piece.standOffStart, piece.standOffEnd));
+					const float under = parts[part].wornBetween(plate.from, plate.to);
+					const float bump = std::max(0.0F, under + kLayerClearance - std::min(plate.standOffStart, plate.standOffEnd));
 					parts[part].layers.push_back({
-						.standOff = {.from = piece.from, .to = piece.to, .start = piece.standOffStart + bump, .end = piece.standOffEnd + bump},
-						.color = worn.colors[piece.color],
-						.rank = static_cast<int>(index + 1) * 10 + piece.over,
+						.standOff = {.from = plate.from, .to = plate.to, .start = plate.standOffStart + bump, .end = plate.standOffEnd + bump},
+						.color = worn.colors[plate.color],
 						.worn = &worn,
-						.decals = &piece.decals,
 					});
 				}
 			}
@@ -411,10 +408,8 @@ namespace assets {
 					const float off = parts[part].wornBetween(shell.from, shell.to) + shell.standOff;
 					parts[part].shells.push_back({
 						.standOff = {.from = shell.from, .to = shell.to, .start = off, .end = off},
-						.color = {},
-						.rank = 0,
 						.worn = &worn,
-						.decals = &shell.decals,
+						.def = &shell,
 					});
 				}
 			}
@@ -430,13 +425,9 @@ namespace assets {
 			cuts.erase(std::unique(cuts.begin(), cuts.end()), cuts.end());
 			for (size_t cut = 0; cut + 1 < cuts.size(); ++cut) {
 				const float middle = (cuts[cut] + cuts[cut + 1]) / 2.0F;
-				size_t		top = 0;
-				for (size_t layer = 1; layer < bone.layers.size(); ++layer) {
-					const PartLayer& candidate = bone.layers[layer];
-					// A later layer of the same rank wins, as a later garment does.
-					if (candidate.standOff.from <= middle && candidate.standOff.to >= middle && candidate.rank >= bone.layers[top].rank) {
-						top = layer;
-					}
+				size_t		top = bone.layers.size() - 1;
+				while (top > 0 && (bone.layers[top].standOff.from > middle || bone.layers[top].standOff.to < middle)) {
+					--top;
 				}
 				if (!bone.stretches.empty() && bone.stretches.back().layer == top) {
 					bone.stretches.back().to = cuts[cut + 1];

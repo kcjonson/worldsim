@@ -2,8 +2,8 @@
 
 // Which garments can be worn together and which lies over which, and what an outfit puts on a posed figure beyond the
 // layers on its bones (docs/technical/rendering/skeleton-figures.md, sections 4.7, 4.8, and 5.5): a hang over both
-// legs, a cap on a joint, a pack on the back, a helmet's cover on the head, and the marks drawn on any of them. Each
-// is sized from the body and from what is worn under it, so it fits any body over any garments.
+// legs, a cap on a joint, a pack on the back, and the marks drawn on a pack or a shell. Each is sized from the body and
+// from what is worn under it, so it fits any body over any garments.
 
 #include "assets/ViewProjection.h"
 #include "assets/figure/FigureBody.h"
@@ -63,17 +63,13 @@ namespace assets {
 	std::vector<FigureWorn> putOn(std::vector<FigureWorn>& worn, FigureWorn garment);
 
 	/// A hang as one figure wears it at one pose: a loft from just above the root joint to the middle of the limbs it
-	/// covers at its hem, wide enough at its middle and its hem to hold both, and any hang under it. It is a measured one
-	/// (`def`) or a drawn one (`cloth`).
+	/// covers at its hem, wide enough at its middle and its hem to hold both, and any hang under it.
 	struct FigureHang {
 		glm::vec3				start{0.0F};
 		glm::vec3				end{0.0F};
 		std::vector<SectionKey> keys; ///< the top, the middle, the hem; the stand-off is in them
-		cedar::Color			color;
-		const FigureWorn*		worn = nullptr;
-		const GarmentHangDef*	def = nullptr;
 		const ClothLayer*		cloth = nullptr;	///< of the torso's DressedPart::hanging
-		std::array<float, 3>	marks{};			///< a drawn one's: the template's y at each ring
+		std::array<float, 3>	marks{};			///< the template's y at each ring
 		float					hem = 0.0F;			///< how far down it hangs, in lengths of the limb's first bone
 		size_t					limb = 0;			///< the limb it hangs over, both sides
 		bool					coversSecond = false; ///< its hem is past the limb's first bone
@@ -85,7 +81,7 @@ namespace assets {
 	/// The loft a hang is, on the torso's `exponent`. Its keys are the hang's own, which has to outlive it.
 	[[nodiscard]] LoftSpec loftOf(const FigureHang& hang, const FigurePose& pose, float exponent);
 
-	/// What a drawn hang's cloth lies on, `loft` its loftOf. It comes off `torso` at the hips; null for one over a seated lap,
+	/// What a hang's cloth lies on, `loft` its loftOf. It comes off `torso` at the hips; null for one over a seated lap,
 	/// whose top ring stands upright before the trunk, whose own lies flat.
 	[[nodiscard]] HangSurface surfaceOf(const FigureHang& hang, const LoftSpec& loft, const LoftSpec* torso, const FigureDef& figure, const FigureBody& body);
 
@@ -133,18 +129,11 @@ namespace assets {
 	/// garment put by during the clip (GarmentDef::wornDuring) gives none.
 	[[nodiscard]] FigureGarments wearGarments(const GarmentArgs& args);
 
-	/// The helmet an outfit puts on the head, the outermost when it has more than one; none for an outfit with none
-	/// worn during `clip`, and at a level its cover is not drawn at.
-	[[nodiscard]] std::optional<HeadHelmet>
-	helmetOf(const FigureDef& figure, std::span<const FigureWorn> outfit, float pixelsPerMeter, const ClipDef& clip);
-
-	/// One mark as it is drawn: a filled shape, or a stroke.
+	/// One mark as it is drawn: a stroke.
 	struct DecalShape {
 		std::vector<glm::vec2> points; ///< view metres
 		cedar::Color		   color;
-		bool				   fill = false;
-		bool				   rim = false;		///< a fill outlined
-		float				   width = 0.0F;	///< a stroke's, metres
+		float				   width = 0.0F; ///< metres
 	};
 
 	struct DecalArgs {
@@ -152,15 +141,13 @@ namespace assets {
 		const StandOff&					   standOff; ///< of the layer they lie on
 		std::span<const GarmentDecalDef>   decals;
 		std::span<const cedar::Color>	   colors; ///< the garment's, as worn
-		cedar::Color					   skin;
 		float							   from = 0.0F; ///< the stretch of the bone they may show on
 		float							   to = 1.0F;
 		float							   pixelsPerMeter = 0.0F;
 		const ViewProjection&			   view;
 	};
 
-	/// The marks of a layer as the viewer sees them: a line and a ring cut into the runs on the side of the part that
-	/// faces the viewer, a patch whole when most of its points do and left out otherwise.
+	/// The marks of a layer as the viewer sees them, cut into the runs on the side of the part that faces the viewer.
 	[[nodiscard]] std::vector<DecalShape> placeDecals(const DecalArgs& args);
 
 } // namespace assets

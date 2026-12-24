@@ -3,10 +3,12 @@
 #include "CoarseLattice.h"
 #include "GroundNoise.h"
 #include "MeshSlope.h"
+#include "MeshStrips.h"
 
 #include "world/chunk/TerrainPolygonBuilder.h"
 #include "world/chunk/TileBiomes.h"
 
+#include <glm/geometric.hpp>
 #include <math/DeterministicMath.h>
 
 #include <algorithm>
@@ -131,6 +133,92 @@ namespace world::globe {
 			const double longitude = 2.0 * std::numbers::pi * turn;
 			const double ring = det_math::cos(latitude);
 			return {ring * det_math::cos(longitude), ring * det_math::sin(longitude), det_math::sin(latitude)};
+		}
+
+		// A lead over its slope tells how far the sea would be if the lead kept falling, so land where it only nearly reaches 0
+		// would seem beside water. This puts the real distance to the shore there. Points with the sea next to them keep theirs,
+		// and so the shore stays where it is.
+		void measureLand(const GroundMesh& mesh, const MeshWindow& window, std::vector<float>& sea) {
+			struct Point {
+				std::size_t number = 0;
+				glm::dvec3	spot{0.0};
+			};
+			std::vector<std::uint8_t> isBesideSea(sea.size(), 0);
+			std::vector<glm::dvec3>	  shore;
+			for (const GroundMesh::StripArgs& strip : stripsOf(window)) {
+				const GroundMesh::Row south = mesh.row(strip.row);
+				const GroundMesh::Row north = mesh.row(strip.row + 1);
+				const auto			  numbersFrom = [](const MeshWindow::Run& run, std::int64_t from) {
+					 return [&run, from, start = run.within(from)](std::int64_t index) {
+						 const std::int64_t within = start + index - from;
+						 return run.offset + static_cast<std::size_t>(within >= run.points ? within - run.points : within);
+					 };
+				};
+				const auto southNumber = numbersFrom(window.run(strip.row), strip.southFrom);
+				const auto northNumber = numbersFrom(window.run(strip.row + 1), strip.northFrom);
+				GroundMesh::eachTriangle(strip, [&](const MeshPoint& a, const MeshPoint& b, const MeshPoint& c, bool southern) {
+					const std::array<MeshPoint, 3>	 corners = {a, b, c};
+					const std::array<std::size_t, 3> numbers = {
+						southNumber(a.index), southern ? southNumber(b.index) : northNumber(b.index), northNumber(c.index)
+					};
+					const auto						 isSea = [&](std::size_t corner) {
+						  return sea[numbers[corner]] >= 0.0F;
+					};
+					if (isSea(0) == isSea(1) && isSea(0) == isSea(2)) {
+						return;
+					}
+					const auto pointAt = [&](std::size_t corner) {
+						const MeshPoint& point = corners[corner];
+						return Point{.number = numbers[corner], .spot = (point.row == strip.row ? south : north).spot(point.index)};
+					};
+					for (std::size_t corner = 0; corner < 3; ++corner) {
+						const std::size_t next = (corner + 1) % 3;
+						if (isSea(corner) == isSea(next)) {
+							continue;
+						}
+						const Point	 wet = pointAt(isSea(corner) ? corner : next);
+						const Point	 dry = pointAt(isSea(corner) ? next : corner);
+						const double into = sea[wet.number];
+						shore.push_back(wet.spot + (dry.spot - wet.spot) * (into / (into - static_cast<double>(sea[dry.number]))));
+						isBesideSea[dry.number] = 1;
+					}
+				});
+			}
+
+			std::vector<float> nearest(sea.size(), kFarthestFromEdge);
+			const RowLattice&  rows = mesh.rows();
+			for (const glm::dvec3& spot : shore) {
+				const RoughSpot rough = roughSpot(rows.radiusMeters(), spot);
+				const double	reach = static_cast<double>(kFarthestFromEdge) + 1.0;
+				const auto		first = std::max(static_cast<std::int64_t>(std::floor(rough.northMeters - reach)), window.firstRow());
+				const auto		last = std::min(static_cast<std::int64_t>(std::ceil(rough.northMeters + reach)), window.lastRow());
+				for (std::int64_t number = first; number <= last; ++number) {
+					const MeshWindow::Run& run = window.run(number);
+					const GroundMesh::Row  row = mesh.row(number);
+					// Close to a pole a row bends round the spot.
+					const double	   fromPole = rows.poleMeters() - std::abs(rows.northMeters(number));
+					const auto		   aside = static_cast<std::int64_t>(std::ceil(fromPole < 50.0 * reach ? 1.6 * reach : reach));
+					const bool		   whole = fromPole < 2.0 * reach || 2 * aside + 1 >= run.points;
+					const auto		   middle = static_cast<std::int64_t>(rough.turn * static_cast<double>(run.points));
+					const std::int64_t steps = whole ? run.points : 2 * aside + 1;
+					for (std::int64_t step = 0; step < steps; ++step) {
+						const std::int64_t index = whole ? step : middle - aside + step;
+						const std::int64_t within = run.within(index);
+						if (within >= run.count) {
+							continue;
+						}
+						const std::size_t point = run.offset + static_cast<std::size_t>(within);
+						if (sea[point] < 0.0F && isBesideSea[point] == 0) {
+							nearest[point] = std::min(nearest[point], static_cast<float>(glm::length(row.spot(index) - spot)));
+						}
+					}
+				}
+			}
+			for (std::size_t point = 0; point < sea.size(); ++point) {
+				if (sea[point] < 0.0F && isBesideSea[point] == 0) {
+					sea[point] = -nearest[point];
+				}
+			}
 		}
 
 		// A biome of the window, its shares and its score with wide waves at the coarse points, and its fine waves.
@@ -335,6 +423,7 @@ namespace world::globe {
 					}
 				});
 			}
+			measureLand(mesh, window, out.sea);
 		}
 		return out;
 	}

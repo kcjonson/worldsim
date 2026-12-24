@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Helmet - a steel cap with a ridge over the crown and a bar down the nose. -->
+<!-- Helmet - a steel cap with a ridge over the crown, open over the face, with a bar down the nose. -->
 <AssetDefinitions>
   <AssetDef>
     <defName>Helmet</defName>
@@ -16,12 +16,8 @@
     <garment fits="Human" wornIn="Head" type="Helmets" armour="true" materialGroup="metal">
       <color name="main"/>
       <color name="trim" shade="0.7"/>
-      <!-- The head's cover along the hair file's helmet edge, the head under it a little larger. -->
-      <cover edge="helmet" scale="1.07">
-        <edgeLine lod="24" width="0.024" trimWidth="0.013"/>
-        <ridge lod="48" width="0.024" tone="1.25" to="-30"/>
-        <nasal lod="24" drop="32" width="0.036" trimWidth="0.024"/>
-      </cover>
+      <color name="ridge" shade="1.25"/>
+      <slot name="head" loose="0.011"/>
     </garment>
   </AssetDef>
 </AssetDefinitions>

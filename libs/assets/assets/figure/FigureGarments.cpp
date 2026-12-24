@@ -17,11 +17,8 @@ namespace assets {
 	namespace {
 
 		// A hang starts this far above the joint it hangs from, and at eye level over the round tops of the limbs in it,
-		// which would show above it; it stands this far at least over what the trunk wears there.
+		// which would show above it.
 		constexpr float kHangRise = 0.02F;
-		constexpr float kHangClearance = 0.004F;
-		// How much of the hem's flare the middle ring has.
-		constexpr float kMiddleFlareShare = 0.6F;
 		// The middle ring is no nearer either end of the hang than this share of it.
 		constexpr float kMiddleInset = 0.15F;
 		// A cap stands this far over what its bone wears at the joint.
@@ -35,11 +32,12 @@ namespace assets {
 		constexpr float kDecalLift = 0.002F;
 		constexpr float kDecalSeen = 0.03F;
 		constexpr float kDecalOverrun = 0.012F;
-		constexpr float kPatchSeenShare = 0.6F;
 		constexpr int	kRingSteps = 24;
 		// A hang is this far outside one under it, which is looked at in this many places down it.
 		constexpr float kHangsApart = 0.005F;
 		constexpr int	kClearStations = 24;
+		// Cloth that falls from a sitter's knees draws in to this share of its width, or a lap is a board.
+		constexpr float kLapTaper = 0.75F;
 
 		size_t depthOf(const GarmentDef& garment) {
 			return garment.wornIn.empty() ? kClothingSlotNames.size() : static_cast<size_t>(garment.wornIn.front());
@@ -71,21 +69,13 @@ namespace assets {
 			return nullptr;
 		}
 
-		/// What a hang's loft is made to, measured or drawn.
+		/// What a hang's loft is made to.
 		struct HangShape {
 			float				 hem = 0.0F; ///< lengths of the limb's first bone from its mount
 			std::array<float, 3> standOff{}; ///< of the top ring, the middle one, and the hem
-			float				 flare = 1.0F;
 		};
 
-		HangShape shapeOf(const GarmentArgs& args, const GarmentHangDef& def) {
-			const float hips = hipsOnTorso(args.figure.skeleton, args.body);
-			const float worn = args.dressed[SkeletonDef::kSpineBone].wornBetween(hips - 0.01F, hips + 0.01F);
-			const float standOff = std::max(def.standOff, worn + kHangClearance);
-			return {.hem = def.hem, .standOff = {standOff, standOff, standOff}, .flare = def.flare};
-		}
-
-		/// The template's y at a drawn hang's three rings: its top, the knee or half-way to a hem above it, and its hem.
+		/// The template's y at a hang's three rings: its top, the knee or half-way to a hem above it, and its hem.
 		std::array<float, 3> marksOf(const ClothLayer& cloth) {
 			const float hem = cloth.slot->drawnTo;
 			return {0.0F, hem > kLegsKnee ? kLegsKnee : hem / 2.0F, hem};
@@ -159,7 +149,7 @@ namespace assets {
 
 			// A ring that holds both sides' limbs at one level: half their spread along each axis, the limb's reach, and
 			// the stand-off, about their middle, then grown until neither side's limb is outside its curve.
-			const auto holding = [&](const std::array<LimbPoint, 2>& limbs, float standOff, float flare) {
+			const auto holding = [&](const std::array<LimbPoint, 2>& limbs, float standOff) {
 				const glm::vec3 middle = (limbs[0].point + limbs[1].point) / 2.0F;
 				const glm::vec3 spread = (limbs[0].point - limbs[1].point) / 2.0F;
 				const float		radius = std::max(limbs[0].radius, limbs[1].radius);
@@ -171,22 +161,23 @@ namespace assets {
 				const glm::vec2 centre{std::abs(glm::dot(spread, spec.across)) + std::abs(glm::dot(offset, spec.across)), std::abs(glm::dot(spread, spec.front))};
 				key.width = centre.x + radius + standOff;
 				key.depth = centre.y + radius + standOff;
-				const float growth = flare * growthToHold(key.width, key.depth, exponent, centre, radius);
+				const float growth = growthToHold(key.width, key.depth, exponent, centre, radius);
 				key.width *= growth;
 				key.depth *= growth;
 				return key;
 			};
 			const float				 middleLengths = hang.coversSecond ? 1.0F : shape.hem / 2.0F;
-			SectionKey				 middle = holding({limbAt(kLeftSide, middleLengths), limbAt(kRightSide, middleLengths)}, shape.standOff[1], std::lerp(1.0F, shape.flare, kMiddleFlareShare));
+			SectionKey				 middle = holding({limbAt(kLeftSide, middleLengths), limbAt(kRightSide, middleLengths)}, shape.standOff[1]);
 			middle.at = std::clamp(middle.at, kMiddleInset, 1.0F - kMiddleInset);
-			SectionKey bottom = holding(draped ? knees : hem, shape.standOff[2], shape.flare);
+			SectionKey bottom = holding(draped ? knees : hem, shape.standOff[2]);
 			bottom.at = 1.0F;
 			bottom.forward = 0.0F;
 			if (draped) {
-				bottom.depth = std::max(bottom.depth, shape.flare * (kneeReach + fall) / 2.0F);
+				bottom.depth = std::max(bottom.depth, (kneeReach + fall) / 2.0F);
+				bottom.width *= kLapTaper;
 			}
 			// The top ring holds the thighs where they leave the hips, which a seated figure's stand before his trunk.
-			SectionKey top = holding(hips, shape.standOff[0], 1.0F);
+			SectionKey top = holding(hips, shape.standOff[0]);
 			top.at = 0.0F;
 			top.width = std::max(top.width, root.width + shape.standOff[0]);
 			top.depth = std::max(top.depth, root.depth + shape.standOff[0]);
@@ -330,33 +321,25 @@ namespace assets {
 		FigureGarments	   garments;
 		const auto		   legs = std::ranges::find(skeleton.limbs, skeleton.rootJoint, &SkeletonLimbDef::mount);
 		const auto		   limb = static_cast<size_t>(legs - skeleton.limbs.begin());
-		const auto		   hang = [&](const FigureWorn& worn, const HangShape& shape) -> FigureHang& {
-			FigureHang	added = hangOf(args, shape, limb);
+		const auto		   hang = [&](const ClothLayer& cloth) {
+			FigureHang	added = hangOf(args, shapeOf(args, cloth, limb), limb);
 			const float exponent = partDefOf(args.figure, SkeletonDef::kSpineBone)->exponent;
 			for (const FigureHang& inner : garments.hangs) {
 				clearInner(added, inner, args.pose, exponent);
 			}
-			added.worn = &worn;
+			added.cloth = &cloth;
+			added.marks = marksOf(cloth);
 			added.proxies = hangProxies(added, args.pose, exponent);
-			return garments.hangs.emplace_back(std::move(added));
+			garments.hangs.push_back(std::move(added));
 		};
 		for (const FigureWorn& worn : args.outfit) {
 			const GarmentDef& garment = *worn.garment;
 			if (!garment.wornDuring(args.clip)) {
 				continue;
 			}
-			for (const GarmentHangDef& def : garment.hangs) {
-				if (legs != skeleton.limbs.end() && drawnAt(def.lod, args.pixelsPerMeter)) {
-					FigureHang& added = hang(worn, shapeOf(args, def));
-					added.def = &def;
-					added.color = worn.colors[def.color];
-				}
-			}
 			for (const ClothLayer& cloth : args.dressed[SkeletonDef::kSpineBone].hanging) {
 				if (legs != skeleton.limbs.end() && cloth.worn == &worn) {
-					FigureHang& added = hang(worn, shapeOf(args, cloth, limb));
-					added.cloth = &cloth;
-					added.marks = marksOf(cloth);
+					hang(cloth);
 				}
 			}
 			for (const GarmentPackDef& def : garment.packs) {
@@ -394,31 +377,6 @@ namespace assets {
 		return garments;
 	}
 
-	std::optional<HeadHelmet> helmetOf(const FigureDef& figure, std::span<const FigureWorn> outfit, float pixelsPerMeter, const ClipDef& clip) {
-		std::optional<HeadHelmet> helmet;
-		for (const FigureWorn& worn : outfit) {
-			if (!worn.garment->cover.has_value() || !worn.garment->wornDuring(clip) || !drawnAt(worn.garment->cover->lod, pixelsPerMeter)) {
-				continue;
-			}
-			const GarmentCoverDef& cover = *worn.garment->cover;
-			const auto			   edge = std::ranges::find(figure.hair.edges, cover.edge, &HairEdgeDef::name);
-			if (edge == figure.hair.edges.end()) {
-				continue; // reported when the defs loaded (checkFigureReferences)
-			}
-			helmet = HeadHelmet{
-				.edge = &*edge,
-				.scale = cover.scale,
-				.color = worn.colors[cover.color],
-				.trim = worn.colors[cover.trim],
-				.marks = &cover,
-				.edgeLine = cover.edgeLine && drawnAt(cover.edgeLineLod, pixelsPerMeter),
-				.ridge = cover.ridge && drawnAt(cover.ridgeLod, pixelsPerMeter),
-				.nasal = cover.nasal && drawnAt(cover.nasalLod, pixelsPerMeter),
-			};
-		}
-		return helmet;
-	}
-
 	std::vector<DecalShape> placeDecals(const DecalArgs& args) {
 		const glm::vec3			ray = viewRay(args.view);
 		std::vector<DecalShape> shapes;
@@ -426,9 +384,7 @@ namespace assets {
 			if (!drawnAt(decal.lod, args.pixelsPerMeter)) {
 				continue;
 			}
-			const cedar::Color color = decal.colorSource == DecalColorSource::Skin	  ? args.skin
-									   : decal.colorSource == DecalColorSource::Fixed ? decal.fixedColor
-																					  : args.colors[decal.garmentColor];
+			const cedar::Color	   color = decal.colorSource == DecalColorSource::Fixed ? decal.fixedColor : args.colors[decal.garmentColor];
 			std::vector<glm::vec2> places = decal.points;
 			if (decal.kind == DecalKind::Ring) {
 				for (int step = 0; step <= kRingSteps; ++step) {
@@ -437,18 +393,10 @@ namespace assets {
 			}
 			std::vector<glm::vec2> points;
 			std::vector<bool>	   seen;
-			size_t				   seenCount = 0;
 			for (const glm::vec2 place : places) {
 				const SurfacePoint found = surfaceAt(args.spec, args.standOff, place.x, place.y, kDecalLift);
 				points.push_back(projectToView(found.point, args.view));
 				seen.push_back(glm::dot(found.normal, ray) > kDecalSeen && place.x >= args.from - kDecalOverrun && place.x <= args.to + kDecalOverrun);
-				seenCount += seen.back() ? 1 : 0;
-			}
-			if (decal.kind == DecalKind::Patch) {
-				if (static_cast<float>(seenCount) >= static_cast<float>(points.size()) * kPatchSeenShare) {
-					shapes.push_back({.points = std::move(points), .color = color, .fill = true, .rim = decal.rim});
-				}
-				continue;
 			}
 			std::vector<glm::vec2> run;
 			for (size_t point = 0; point <= points.size(); ++point) {

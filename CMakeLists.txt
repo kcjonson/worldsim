@@ -75,7 +75,7 @@ include(cmake/test-data.cmake)
 include(FetchContent)
 FetchContent_Declare(salal
     GIT_REPOSITORY https://github.com/kcjonson/salal.git
-    GIT_TAG        v0.47.2
+    GIT_TAG        v0.48.1
     GIT_SHALLOW    TRUE
 )
 set(SALAL_BUILD_APP ON)

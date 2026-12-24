@@ -9,88 +9,91 @@
   `cut` is the kind of cut (a mark's id in orders/marks.xml, which a harvestable names with `order`), and `item` and
   `itemCategory` are of what is carried, of what the cut gives, or of what a placing puts down.
 
+  `doing` is what a colonist at it is doing, as "Colonist is felling trees" says it. A row without one reads "at work: "
+  and its label.
+
   A file of a mod's adds a row under any other with a top-level <row parent="...">, shown after the ones here. See
   /docs/technical/queries-and-chains.md (The work table's rows).
 -->
 <colonyWork>
-  <row id="food" label="Food">
-    <row id="foraging" label="Foraging">
+  <row id="food" label="Food" doing="getting food">
+    <row id="foraging" label="Foraging" doing="foraging">
       <match work="cut_for_goal harvest_marked" cut="harvest" itemCategory="Food"/>
     </row>
-    <row id="hunting" label="Hunting">
+    <row id="hunting" label="Hunting" doing="hunting">
       <match work="hunt_marked"/>
     </row>
   </row>
 
-  <row id="crafting" label="Crafting">
-    <row id="woodworking" label="Woodworking">
+  <row id="crafting" label="Crafting" doing="crafting">
+    <row id="woodworking" label="Woodworking" doing="woodworking">
       <match work="craft" skill="Woodworking"/>
     </row>
-    <row id="tailoring" label="Tailoring">
+    <row id="tailoring" label="Tailoring" doing="tailoring">
       <match work="craft" skill="Tailoring"/>
     </row>
   </row>
 
-  <row id="construction" label="Construction">
-    <row id="build" label="Build">
-      <row id="clear_site" label="Clear site">
+  <row id="construction" label="Construction" doing="doing construction">
+    <row id="build" label="Build" doing="building">
+      <row id="clear_site" label="Clear site" doing="clearing a site">
         <match work="chop_marked harvest_marked mine_marked" root="build"/>
       </row>
-      <row id="raise_structures" label="Raise structures">
+      <row id="raise_structures" label="Raise structures" doing="raising structures">
         <match work="build"/>
       </row>
-      <row id="furniture_install" label="Install furniture">
+      <row id="furniture_install" label="Install furniture" doing="installing furniture">
         <match work="place_packaged"/>
       </row>
     </row>
-    <row id="deconstruct" label="Deconstruct">
+    <row id="deconstruct" label="Deconstruct" doing="deconstructing">
       <match work="deconstruct"/>
     </row>
   </row>
 
   <!-- A cut falls here by what is cut, whatever it is for, and carrying the goods in is the same trip. With the row their
        carrying falls under off, he leaves them where he cut them. -->
-  <row id="gathering" label="Gathering">
-    <row id="fell_trees" label="Fell trees">
+  <row id="gathering" label="Gathering" doing="gathering">
+    <row id="fell_trees" label="Fell trees" doing="felling trees">
       <match work="cut_for_goal chop_marked" cut="chop"/>
     </row>
-    <row id="mine" label="Mine">
+    <row id="mine" label="Mine" doing="mining">
       <match work="cut_for_goal mine_marked" cut="mine"/>
     </row>
-    <row id="gather_plants" label="Gather plants">
+    <row id="gather_plants" label="Gather plants" doing="gathering plants">
       <match work="cut_for_goal harvest_marked" cut="harvest"/>
     </row>
   </row>
 
-  <row id="hauling" label="Hauling">
-    <row id="stock" label="Stock">
+  <row id="hauling" label="Hauling" doing="hauling">
+    <row id="stock" label="Stock" doing="stocking storage">
       <match work="haul_pile carry_in pull_from_container" root="storage"/>
-      <row id="stock_food" label="Food">
+      <row id="stock_food" label="Food" doing="storing food">
         <match work="haul_pile carry_in pull_from_container" root="storage" itemCategory="Food"/>
       </row>
-      <row id="stock_materials" label="Materials">
+      <row id="stock_materials" label="Materials" doing="storing materials">
         <match work="haul_pile carry_in pull_from_container" root="storage" itemCategory="RawMaterial"/>
       </row>
-      <row id="stock_tools" label="Tools">
+      <row id="stock_tools" label="Tools" doing="storing tools">
         <match work="haul_pile carry_in pull_from_container" root="storage" itemCategory="Tool"/>
       </row>
-      <row id="stock_clothing" label="Clothing">
+      <row id="stock_clothing" label="Clothing" doing="storing clothing">
         <match work="haul_pile carry_in pull_from_container" root="storage" itemCategory="Clothing"/>
       </row>
     </row>
-    <row id="supply" label="Supply">
-      <row id="supply_build_sites" label="Build sites">
+    <row id="supply" label="Supply" doing="bringing supplies">
+      <row id="supply_build_sites" label="Build sites" doing="supplying build sites">
         <match work="haul_pile carry_in pull_from_container" root="build"/>
       </row>
-      <row id="supply_workbenches" label="Workbenches">
+      <row id="supply_workbenches" label="Workbenches" doing="supplying workbenches">
         <match work="haul_pile carry_in pull_from_container" root="craft"/>
-        <row id="supply_crafting_area" label="Crafting Area">
+        <row id="supply_crafting_area" label="Crafting Area" doing="supplying a crafting area">
           <match work="haul_pile carry_in pull_from_container" root="craft" station="CraftingArea"/>
         </row>
-        <row id="supply_workbench" label="Workbench">
+        <row id="supply_workbench" label="Workbench" doing="supplying a workbench">
           <match work="haul_pile carry_in pull_from_container" root="craft" station="Workbench"/>
         </row>
-        <row id="supply_loom" label="Loom">
+        <row id="supply_loom" label="Loom" doing="supplying a loom">
           <match work="haul_pile carry_in pull_from_container" root="craft" station="Loom"/>
         </row>
       </row>
@@ -98,9 +101,9 @@
   </row>
 
   <!-- A need's chains are no colony work, and only a need with a row here is in the table: eating and sleeping are not. -->
-  <row id="recreation" label="Recreation">
+  <row id="recreation" label="Recreation" doing="relaxing">
     <match need="recreation"/>
-    <row id="enjoy_nature" label="Enjoy nature">
+    <row id="enjoy_nature" label="Enjoy nature" doing="enjoying nature">
       <match chain="human/enjoy_nature"/>
     </row>
   </row>

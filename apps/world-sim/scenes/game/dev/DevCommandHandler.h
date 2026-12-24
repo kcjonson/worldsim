@@ -131,7 +131,7 @@ namespace world_sim {
 		/// required one left out, or a value of the wrong kind or out of its range (DevParams.h), and when it did not do what
 		/// it was asked, but for thought (created false) and mark (count 0), which say so in an ok answer. Most answer
 		/// {"status":"ok","verb":...} otherwise, with what they did, and flora answers with its measurement. The views are
-		/// camera, colonists, construction, drawing, items, rooms, placement, stations, storage, time, landing, tunables, summary and chunks.
+		/// camera, clothing, colonists, construction, drawing, items, rooms, placement, stations, storage, time, landing, tunables, summary and chunks.
 		std::vector<app::DevServer::Registration> registerWith(app::DevServer& server);
 
 	  private:
@@ -144,8 +144,9 @@ namespace world_sim {
 		// that added nothing is a 400 naming why, as is one with nowhere or nothing to give. madeOf= is the item a
 		// unique item was made of, and a 400 for a counted one.
 		app::DevResponse devGive(const DevCall& cmd);
-		// owner?thing=<id>[&colonist=<id>]: gives a unique item (or the one in a pile), a bed, or a storage container to a
-		// colonist; without colonist= it is shared. A 400 for anything else, and for an id that is no colonist.
+		// owner?thing=<id>[&colonist=<id>|&communal=1]: gives a unique item (or the one in a pile), a bed, or a storage
+		// container to a colonist, or sets a bed communal; with neither it is shared. A 400 for anything else, and for an
+		// id that is no colonist.
 		DevRefusal devOwner(const DevCall& cmd);
 		// spawn?def=&at=x,y&n=&scatter=&turn=: spawnGroundRefusal at the centre and at each scattered spot, which is
 		// snapped off water and skipped when refused; a 400 when nothing is spawned. turn= is degrees clockwise,
@@ -171,6 +172,10 @@ namespace world_sim {
 		/// dress?colonist=&wear=&for=&off=: he goes and puts on the garments of `wear` in order, each for the condition of
 		/// its place in `for`, and takes off those of `off`, between jobs (ecs::changeClothes). All are lists split by commas.
 		DevRefusal devDress(const DevCall& cmd);
+		/// outfit, condition, clothing: the player's clothing setup (ClothingCommand.h).
+		DevRefusal devOutfit(const DevCall& cmd);
+		DevRefusal devCondition(const DevCall& cmd);
+		DevRefusal devClothing(const DevCall& cmd);
 		/// stow?item=&in=: puts one garment in a colonist's pack or a storage container (stowGarmentItem).
 		DevRefusal devStow(const DevCall& cmd);
 		/// mood?colonist=&value=: sets one colonist's mood, 0 to 100, which then eases toward its target as ever.
