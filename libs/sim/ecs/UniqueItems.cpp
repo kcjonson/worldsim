@@ -148,6 +148,10 @@ namespace ecs {
 	void shareLeftBehind(World& world, EntityID colonist) {
 		std::vector<EntityID> onThem;
 		readThingsOn(world, colonist, onThem);
+		// A crate in their arms is set down as they turn to go.
+		if (const auto* inventory = world.getComponent<Inventory>(colonist); inventory != nullptr && inventory->carryingPackagedEntity.has_value()) {
+			std::erase(onThem, static_cast<EntityID>(*inventory->carryingPackagedEntity));
+		}
 		for (const EntityID thing : ownedBy(world, colonist)) {
 			if (std::ranges::find(onThem, thing) == onThem.end()) {
 				world.removeComponent<Owner>(thing);

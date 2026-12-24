@@ -114,7 +114,11 @@ The setup runs hours of game time at speed 3 (the bed is 50 game minutes of work
 74. Set Cy's Energy to 25 and run: Cy walks past C to B, 40 m off.
 75. Put a pack on Cy (`/api/dev/wear?colonist=<Cy>&garment=Backpack`), set Cy's Energy to 25 again, and at `time?speed=1` give B to Bob while Cy walks to it or reads `lay_gear_by` beside it (`/api/dev/owner?thing=<B>&colonist=<Bob>`): Cy sleeps in C, and B is Bob's.
 76. Give B back to Cy, then `/api/dev/kill?colonist=<Cy>`: B is shared.
-77. Exit the game.
+77. Exit the game and launch it again. `time?speed=0`. X,Y is dry open ground near Bob: `/api/dev/colonist?at=<X>,<Y+4>&name=Ana`, `/api/dev/spawn?def=SleepingSpot&at=<X>,<Y>`, the only bed there is, and `/api/dev/owner?thing=<spot>&colonist=<Bob>`. Put a pack on Bob (`/api/dev/wear?colonist=<Bob>&garment=Backpack`).
+78. Set Bob's Energy to 25 and `time?speed=1`. While he reads `lay_gear_by`, give the spot to Ana (`/api/dev/owner?thing=<spot>&colonist=<Ana>`): Bob walks off it and sleeps on the ground 1 to 2 m away, and doesn't lay anything by again.
+79. Set Ana's Energy to 25: she sleeps in the spot, and no part of either is on the other.
+80. Run at `time?speed=3` until both are up. Give the spot back to Bob, set his Energy to 25, and once he sleeps in it give it to Ana: he sleeps on in it. Set his Energy to 100 and teleport him to where he lies to wake him, then set his Energy to 25 again: he sleeps beside the spot.
+81. Exit the game.
 
 ---
 
@@ -130,7 +134,7 @@ wins over the spot unless the spot is more than 15 m nearer; one sleeper per bed
 has seen no bed, or only a crate, sleeps on the ground.
 
 From step 68: a colonist with no bed owns the shared one they fall asleep in and goes back to it each night, nobody
-sleeps in somebody else's, and the communal bed is never anybody's.
+sleeps in somebody else's or on the ground it covers, and the communal bed is never anybody's.
 
 **Fail:** Bob walks somewhere to sleep with no bed known; Energy falls during the sleep, or holds and
 jumps at the end; the night pays a value other than 50 on the ground; hunger or thirst fall at the

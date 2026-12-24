@@ -315,6 +315,11 @@ public:
 	/// further has left, and a leg's source or target is reached within it.
 	static constexpr float kSameSpotMeters = 0.5F;
 
+	/// Within this of its task's target a colonist acts. Colonists bound for one point (a station, a shore point) push
+	/// one another apart, so no more than one could ever reach the point itself. Inside the haul and placement legs'
+	/// kSameSpotMeters, so a leg that arrives this way is at its source or target.
+	static constexpr float kActionReachMeters = 0.4F;
+
 	/// The `<work>` guards a start passes: a build needs the blueprint under construction with no demolish order; a
 	/// teardown needs work done above 0. The decision offers a `<work>` only where they pass.
 	[[nodiscard]] static bool workMayStart(const WorkRow& row, const struct StructureBlueprint& blueprint);
@@ -339,11 +344,6 @@ public:
 	uint32_t dropOnGround(EntityID entity, uint32_t item, uint32_t quantity);
 
 private:
-	/// Within this of its task's target a colonist acts. Colonists bound for one point (a station, a shore point) push
-	/// one another apart, so no more than one could ever reach the point itself. Inside the haul and placement legs'
-	/// kSameSpotMeters, so a leg that arrives this way is at its source or target.
-	static constexpr float kActionReachMeters = 0.4F;
-
 		/// How far outside a region's footprint a clear's surplus drops: past the edge by about a pile's width.
 	static constexpr float kClearDropMargin = 0.5F;
 
@@ -495,7 +495,8 @@ private:
 	void headToTarget(EntityID entity, struct Task& task, const ChainTarget& target);
 	/// Whether `target` is an item used from its use areas, whose stand point a creature must reach, not just come near.
 	[[nodiscard]] bool usedFromUseArea(const ChainTarget& target) const;
-	/// The placed item `target` is, as he remembers it standing there; kInvalidEntity for anything else.
+	/// The placed item `target` is, as he remembers it standing there; kInvalidEntity for anything else, a pile lying on one
+	/// included.
 	[[nodiscard]] EntityID placedItemAt(const ChainTarget& target) const;
 	/// `step` would use a placed item (a bed) that is another colonist's by now.
 	[[nodiscard]] bool usesSomebodyElses(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target) const;

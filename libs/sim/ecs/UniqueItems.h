@@ -54,7 +54,8 @@ namespace ecs {
 	/// the crate they carry.
 	void readThingsOn(const World& world, EntityID colonist, std::vector<EntityID>& things);
 
-	/// What `colonist` owns and doesn't have on them is shared: they have left the colony without it.
+	/// What `colonist` owns and doesn't have on them is shared, and so is the crate they carry: they have left the colony
+	/// without it.
 	void shareLeftBehind(World& world, EntityID colonist);
 
 	/// From now on the unique items a destroyed entity holds end with it, and what a destroyed colonist owned is shared.

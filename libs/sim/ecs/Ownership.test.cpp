@@ -278,7 +278,8 @@ namespace ecs::test {
 		EXPECT_EQ(pack.belt[0]->uniqueItem, last);
 	}
 
-	// She goes, and what she has on her goes with her, her clothes and the crate in her arms included; what she left behind is the colony's.
+	// She goes, and what she has on her goes with her, her clothes included; what she left behind is the colony's, and so is
+	// the crate she sets down as she goes.
 	TEST_F(OwnershipTest, WhatAColonistLeavesBehindIsShared) {
 		const EntityID crate = world.createEntity();
 		setOwner(world, crate, ana);
@@ -290,7 +291,7 @@ namespace ecs::test {
 		leaveColony(world, ana);
 		EXPECT_EQ(ownerOf(world, worn), ana);
 		EXPECT_EQ(ownerOf(world, packed), ana);
-		EXPECT_EQ(ownerOf(world, crate), ana);
+		EXPECT_EQ(ownerOf(world, crate), kInvalidEntity);
 		EXPECT_EQ(ownerOf(world, left), kInvalidEntity);
 		EXPECT_EQ(ownerOf(world, boShirt), bo);
 	}

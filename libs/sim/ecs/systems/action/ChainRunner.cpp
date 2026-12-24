@@ -537,7 +537,9 @@ namespace ecs {
 		const PlacedItemSystem*		  items = world->tryGetSystem<PlacedItemSystem>();
 		const PlacedItemIndex::Entry* item =
 			items != nullptr && target.kind() == ChainTarget::Kind::Thing ? items->items().installedAt(target.position) : nullptr;
-		return item != nullptr ? item->entity : kInvalidEntity;
+		// Something else may lie at the very point, as a garment dropped in the middle of a Sleeping Spot.
+		const bool same = item != nullptr && assets::AssetRegistry::Get().getDefNameId(item->defName) == target.defNameId;
+		return same ? item->entity : kInvalidEntity;
 	}
 
 	bool ActionSystem::usesSomebodyElses(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target) const {
@@ -658,6 +660,7 @@ namespace ecs {
 				}
 				nameEpisodeTarget(actor, progress.stepTarget, target);
 				progress.stepTarget = target;
+				progress.liesDown = false;
 				progress.targetAtStepStart = standingAt(target);
 				startBurstWalk(actor, *go, target);
 				if (!claimForGo(actor, target)) {
@@ -983,7 +986,10 @@ namespace ecs {
 				case DoStart::Started:
 					if (action.values->asleep) {
 						setDownForSleep(actor);
-						ownBedSleptIn(*world, actor.entity, placedItemAt(doTarget(task, *doStep)));
+						if (!task.chain.liesDown) {
+							ownBedSleptIn(*world, actor.entity, placedItemAt(doTarget(task, *doStep)));
+						}
+						task.chain.liesDown = true;
 					}
 					markEpisodeAct(actor.entity, task);
 					noteLastPlaces(actor.memory.lastPlaces, task.chain, *action.values, actor.position);

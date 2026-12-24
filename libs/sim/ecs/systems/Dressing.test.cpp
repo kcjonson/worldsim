@@ -1465,6 +1465,38 @@ namespace ecs {
 			expectNothingLostOrDoubled("in the morning");
 		}
 
+		// With no other bed she lies on the ground beside it, not on it as if it were ground, and nothing is laid by twice.
+		TEST_F(ToWhoseBedTest, HerOnlyBedGivenAwayAsSheLaysHerGearBySheLiesBesideIt) {
+			const EntityID bed = makeBed({5.0F, 0.0F});
+			const EntityID bo = createColonist({30.0F, 0.0F});
+			setOwner(*world, bed, ada);
+			ASSERT_TRUE(runUntil([&] { return whereIs(pack).holder != ada; }));
+			ASSERT_FALSE(performs(ada, "human/sleep"));
+			setOwner(*world, bed, bo);
+			fallAsleep();
+			const PlacedItemIndex::Entry& placed = *world->getSystem<PlacedItemSystem>().items().find(bed);
+			EXPECT_GE(metersFromItem(placed, world->getComponent<Location>(ada)->point), 0.94F);
+			EXPECT_LE(metersFromItem(placed, world->getComponent<Location>(ada)->point), 2.0F);
+			EXPECT_EQ(ownerOf(*world, bed), bo);
+			wake();
+			ASSERT_TRUE(runUntilChanged(ada));
+			expectDressedWithEverything();
+			expectNothingLostOrDoubled("in the morning");
+		}
+
+		// Whose the bed is says nothing of what was dropped in the middle of it.
+		TEST_F(ToWhoseBedTest, SheTakesTrousersLyingInTheMiddleOfSomebodysBed) {
+			const EntityID bed = makeBed({5.0F, 0.0F});
+			setOwner(*world, bed, createColonist({30.0F, 0.0F}));
+			wake();
+			const EntityID trousers = lying("Trousers", {5.0F, 0.0F});
+			remember(ada, {5.0F, 0.0F}, "Trousers", assets::CapabilityType::Carryable);
+			tellAda({on(trousers)});
+			ASSERT_TRUE(runUntilChanged(ada));
+			EXPECT_EQ(whereIs(trousers).holder, ada);
+			EXPECT_EQ(whereIs(trousers).place, ItemPlace::Worn);
+		}
+
 		// Whoever finds the pack finds what was in it, beside it, once.
 		TEST_F(ToBedTest, HerDeathLeavesThePackAndItsContentsToEverybody) {
 			fallAsleep();

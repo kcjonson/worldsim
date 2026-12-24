@@ -8,7 +8,7 @@ A colonist with no bed owns the shared one they fall asleep in, and goes back to
 
 ### One path for owners
 
-A bed uses the `Owner` component tools and garments have, and everything goes through `setOwner`. A colonist has one bed, so being given a second lets go of the first. `Communal` is a tag on the bed that only the player sets. Setting it takes the bed from its owner, and giving or sharing the bed ends it. A bed keeps its owner in its crate, and is shared when its owner dies or leaves.
+A bed uses the `Owner` component tools and garments have, and everything goes through `setOwner`. A colonist has one bed, so being given a second lets go of the first. `Communal` is a tag on the bed that only the player sets. Setting it takes the bed from its owner, and giving or sharing the bed ends it. A bed keeps its owner in its crate, and is shared when its owner dies or leaves, in their arms or not.
 
 ### Coming to own one
 
@@ -20,7 +20,11 @@ It happens as the sleep starts, not on the walk there. The use claim a sleeper a
 
 The owner is told where the bed is when they're given it and when it's set up somewhere new. Otherwise a bed given to somebody who had never walked past it would never be slept in.
 
-A bed given away while somebody walks to it, or while they lay their gear by beside it, is left alone, and they look for another. One given away while somebody sleeps in it is the new owner's at once, but the sleeper isn't woken.
+A bed given away while somebody walks to it, or while they lay their gear by beside it, is left alone, and they look for another. One given away while somebody sleeps in it is the new owner's at once, but the sleeper isn't woken, and sleeping in, they have the lie-in too.
+
+### The ground is never somebody's bed
+
+A colonist turned away from the only Sleeping Spot is standing on it, and it's flat, so the fallback to the ground where they stand would put them in it after all, with its owner on top. The query settles it for every behavior that falls back to the ground to sleep: standing on a bed they may not use, theirs is the nearest free ground beside it, on their side of any wall. That holds for a shared or communal bed somebody else is asleep in as well.
 
 ### The player's side
 
