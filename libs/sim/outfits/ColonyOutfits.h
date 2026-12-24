@@ -48,6 +48,8 @@ namespace outfits {
 		double				  fromHour = 0.0;  ///< for one that asks for hours: up to `toHour`, past midnight when that is
 		double				  toHour = 0.0;	   ///< the smaller, and all day when they are the same
 		std::vector<OutfitId> outfits;		   ///< in no order; none is a condition that triggers nothing
+		/// For one only a colonist has: the colony's condition it stands before; none is after them all.
+		std::optional<ConditionId> standsBefore;
 	};
 
 	/// Whether `condition` holds in `moment`. One whose definition is gone never does.
@@ -63,7 +65,7 @@ namespace outfits {
 		BySlot<std::optional<TypeTicks>>			 slots; ///< none is Auto, or a garment in `told`
 		std::vector<ToldToWear>						 told;	///< no two in one slot
 		std::optional<OutfitId>						 assigned;
-		std::vector<TriggeringCondition>			 conditions; ///< only they have
+		std::vector<TriggeringCondition>			 conditions; ///< only they have, in the order they have them
 		std::map<ConditionId, std::vector<OutfitId>> changes;	 ///< what one of the colony's conditions triggers for them instead
 
 		/// Drops the garment they were told to wear in `slot`, from all its slots.
@@ -109,19 +111,20 @@ namespace outfits {
 		// --- The colony's conditions, the one that counts most first ---
 
 		[[nodiscard]] std::span<const TriggeringCondition> conditions() const { return conditionList; }
-		/// Adds one at the end, but before the ones there that always hold, and gives it an id.
+		/// Adds one at the end, but before the ones there that always hold, and gives it an id. The first one the colony has goes
+		/// below what colonists have of their own, but for what always holds.
 		ConditionId addCondition(TriggeringCondition condition);
 		void		setOutfits(ConditionId id, std::vector<OutfitId> outfits);
 		void		setWork(ConditionId id, std::string work);
 		void		setHours(ConditionId id, double from, double to);
 		void		moveCondition(ConditionId id, size_t to);
-		/// Everyone's changes to it go too.
+		/// Everyone's changes to it go too. What a colonist has just before it stays where it is.
 		void removeCondition(ConditionId id);
 
 		// --- One colonist ---
 
 		[[nodiscard]] const ColonistClothing& clothingOf(ecs::EntityID colonist) const;
-		/// Theirs alone first, then the colony's, then theirs alone that always hold.
+		/// The colony's in the colony's order, with theirs alone where they stand among them.
 		[[nodiscard]] std::vector<ColonistCondition> conditionsOf(ecs::EntityID colonist) const;
 
 		/// Limits the slot to `ticks`, or puts it on Auto with none, or with no box ticked. A garment they were told to wear
@@ -139,13 +142,15 @@ namespace outfits {
 		/// For a garment that is now `owner`'s, or nobody's.
 		void ownerChanged(ecs::EntityID item, ecs::EntityID owner);
 
-		/// None when they are gone.
+		/// Adds one above the colony's and below theirs that are there, or at the end when it always holds. None when they are gone.
 		std::optional<ConditionId> addCondition(ecs::EntityID colonist, TriggeringCondition condition);
 		/// What a condition triggers for them: one of theirs, or one of the colony's. The same as the colony's is no change, but
 		/// none is always one: they opt out, whatever the colony has now or later.
 		void setOutfits(ecs::EntityID colonist, ConditionId id, std::vector<OutfitId> outfits);
 		void setWork(ecs::EntityID colonist, ConditionId id, std::string work);
 		void setHours(ecs::EntityID colonist, ConditionId id, double from, double to);
+		/// Moves one only they have to place `to` in conditionsOf. It moves with the colony's condition it then stands before.
+		void moveCondition(ecs::EntityID colonist, ConditionId id, size_t to);
 		/// Drops their change to one of the colony's conditions, or one only they have.
 		void sameAsColony(ecs::EntityID colonist, ConditionId id);
 		/// All of their conditions. Their slots and assigned outfit stay.

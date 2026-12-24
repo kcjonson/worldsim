@@ -171,7 +171,17 @@ namespace outfits {
 
 	ConditionId ColonyOutfits::addCondition(TriggeringCondition condition) {
 		conditionsWritten = ++lastWrite;
-		return insertCondition(conditionList, std::move(condition));
+		const bool		  isFirst = conditionList.empty();
+		const ConditionId id = insertCondition(conditionList, std::move(condition));
+		if (isFirst) {
+			for (auto& [colonist, clothing] : colonists) {
+				const auto last = std::find_if(clothing.conditions.rbegin(), clothing.conditions.rend(), [&](const TriggeringCondition& own) {
+					return !holdsAlways(own);
+				});
+				std::for_each(clothing.conditions.begin(), last.base(), [&](TriggeringCondition& own) { own.standsBefore = id; });
+			}
+		}
+		return id;
 	}
 
 	void ColonyOutfits::setOutfits(ConditionId id, std::vector<OutfitId> outfits) {
@@ -212,12 +222,19 @@ namespace outfits {
 	}
 
 	void ColonyOutfits::removeCondition(ConditionId id) {
-		if (std::erase_if(conditionList, [&](const TriggeringCondition& each) { return each.id == id; }) == 0) {
+		const auto found = std::ranges::find(conditionList, id, &TriggeringCondition::id);
+		if (found == conditionList.end()) {
 			return;
 		}
 		conditionsWritten = ++lastWrite;
+		const auto						 below = conditionList.erase(found);
+		const std::optional<ConditionId> next = below == conditionList.end() ? std::nullopt : std::optional(below->id);
 		for (auto& [colonist, clothing] : colonists) {
 			clothing.changes.erase(id);
+			// Ahead of theirs that stood before the next one already, as they were.
+			const auto others =
+				std::ranges::stable_partition(clothing.conditions, [&](const TriggeringCondition& own) { return own.standsBefore == id; });
+			std::for_each(clothing.conditions.begin(), others.begin(), [&](TriggeringCondition& own) { own.standsBefore = next; });
 		}
 	}
 
@@ -230,15 +247,15 @@ namespace outfits {
 	std::vector<ColonistCondition> ColonyOutfits::conditionsOf(ecs::EntityID colonist) const {
 		const ColonistClothing&		   clothing = clothingOf(colonist);
 		std::vector<ColonistCondition> all;
-		const auto					   addTheirs = [&](bool always) {
+		const auto					   addTheirsBefore = [&](std::optional<ConditionId> next) {
 			for (const TriggeringCondition& condition : clothing.conditions) {
-				if (holdsAlways(condition) == always) {
+				if (condition.standsBefore == next) {
 					all.push_back({.condition = &condition, .outfits = condition.outfits, .from = ConditionFrom::Colonist});
 				}
 			}
 		};
-		addTheirs(false);
 		for (const TriggeringCondition& condition : conditionList) {
+			addTheirsBefore(condition.id);
 			const auto change = clothing.changes.find(condition.id);
 			if (change == clothing.changes.end()) {
 				all.push_back({.condition = &condition, .outfits = condition.outfits, .from = ConditionFrom::Colony});
@@ -246,7 +263,7 @@ namespace outfits {
 				all.push_back({.condition = &condition, .outfits = change->second, .from = ConditionFrom::ColonyChanged});
 			}
 		}
-		addTheirs(true);
+		addTheirsBefore(std::nullopt);
 		return all;
 	}
 
@@ -308,7 +325,11 @@ namespace outfits {
 
 	std::optional<ConditionId> ColonyOutfits::addCondition(ecs::EntityID colonist, TriggeringCondition condition) {
 		ColonistClothing* clothing = clothingToChange(colonist);
-		return clothing == nullptr ? std::nullopt : std::optional(insertCondition(clothing->conditions, std::move(condition)));
+		if (clothing == nullptr) {
+			return std::nullopt;
+		}
+		condition.standsBefore = holdsAlways(condition) || conditionList.empty() ? std::nullopt : std::optional(conditionList.front().id);
+		return insertCondition(clothing->conditions, std::move(condition));
 	}
 
 	void ColonyOutfits::setOutfits(ecs::EntityID colonist, ConditionId id, std::vector<OutfitId> outfits) {
@@ -341,6 +362,28 @@ namespace outfits {
 			own->fromHour = from;
 			own->toHour = to;
 		}
+	}
+
+	void ColonyOutfits::moveCondition(ecs::EntityID colonist, ConditionId id, size_t to) {
+		ColonistClothing* clothing = clothingToChange(colonist);
+		if (clothing == nullptr || entryOf(clothing->conditions, id) == nullptr) {
+			return;
+		}
+		std::vector<ColonistCondition> all = conditionsOf(colonist);
+		const auto					   moved = std::ranges::find_if(all, [&](const ColonistCondition& each) { return each.condition->id == id; });
+		const ColonistCondition		   own = *moved;
+		all.erase(moved);
+		const auto place = all.insert(all.begin() + static_cast<std::ptrdiff_t>(std::min(to, all.size())), own);
+		const auto next = std::find_if(place, all.end(), [](const ColonistCondition& each) { return each.from != ConditionFrom::Colonist; });
+
+		std::vector<TriggeringCondition> inOrder;
+		for (const ColonistCondition& each : all) {
+			if (each.from == ConditionFrom::Colonist) {
+				inOrder.push_back(*each.condition);
+			}
+		}
+		entryOf(inOrder, id)->standsBefore = next == all.end() ? std::nullopt : std::optional(next->condition->id);
+		clothing->conditions = std::move(inOrder);
 	}
 
 	void ColonyOutfits::sameAsColony(ecs::EntityID colonist, ConditionId id) {
