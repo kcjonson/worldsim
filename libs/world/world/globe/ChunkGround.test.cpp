@@ -321,7 +321,13 @@ TEST_P(ChunkGroundTests, NothingShowsWhereRowsAndLapsBegin) {
 }
 
 // Told apart or not, it is the same water, and the deep part is what there is without the rest.
-TEST_P(ChunkGroundTests, WaterThatCanBeWadedIsToldApart) {
+TEST(ChunkGroundWater, WhatCanBeWadedIsToldApart) {
+	const Planet						planet{637'100'000};
+	const GroundChunks					chunks{planet};
+	const worldgen::globe::PlanetBiomes biomes{test_support::makePatchwork(planet)};
+	const auto							make = [&](ChunkName name, std::span<const GroundPatch> water) {
+		return makeChunkGround({.chunks = chunks, .planet = biomes, .water = water, .name = name});
+	};
 	const ChunkName			 name = test_support::nextShoreChunk(chunks, biomes, world::globe::testing::chunkSamples(chunks).front());
 	const Place				 middle = chunks.frame(name).origin();
 	const auto				 river = test_support::makeRiver({.planet = planet, .middle = middle, .lengthMeters = 300.0});
