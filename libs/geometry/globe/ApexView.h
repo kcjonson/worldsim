@@ -44,7 +44,7 @@ namespace geometry::globe {
 
 		const NavView&				  mesh;
 		Frame						  frame;
-		mutable std::array<Known, 16> met; // a search asks for the same few corners again and again
+		mutable std::array<Known, 32> met; // a search asks for the same few corners again and again
 	};
 
 	// An ApexView that is already there, for measuring every width at one corner in the same frame.
