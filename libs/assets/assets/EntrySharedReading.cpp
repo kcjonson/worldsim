@@ -75,13 +75,14 @@ namespace assets::entry_loading {
 	void FileReader::workRow(pugi::xml_node node, const std::string& parent, bool nested) {
 		const std::string shortId = declaredId(node, "row");
 		const std::string label = entryLabel("row", shortId);
-		attributesOnly(node, {"id", "label", "parent", "script"}, label);
+		attributesOnly(node, {"id", "label", "doing", "parent", "script"}, label);
 		childrenOnly(node, {"row", "match"}, label);
 		reserveScript(node, label);
 		WrittenRow row{.id = shortId, .file = source, .label = required(node, "label", label), .parent = parent, .nested = nested};
 		if (!row.label.empty() && row.label.find_first_not_of(" \t\r\n") == std::string::npos) {
 			refuse(label, node, "label", "a label");
 		}
+		row.doing = node.attribute("doing").empty() ? "at work: " + row.label : required(node, "doing", label);
 		if (!node.attribute("parent").empty()) {
 			if (nested) {
 				refuse(label, node, "parent", "left out; the row is written inside the one it is under");
