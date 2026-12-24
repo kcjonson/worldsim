@@ -2,12 +2,16 @@
 // docs/testing/README.md ("Performance") is the rule; docs/testing/nightly-perf-batch.md the batch.
 //
 //   capture   --port 8081 (--view river|river-cover|coast|desert|town | --x 40 --y 40) [--zooms 3,1.5] [--no-scroll]
-//             [--no-gpu-hold] [--no-reveal] [--out file]      against a world-sim you started with --no-settings,
+//             [--pan] [--no-gpu-hold] [--no-reveal] [--out file]      against a world-sim you started with --no-settings,
 //             in the game scene, with player visibility revealed unless --no-reveal (which times the cover);
 //             river-cover is the river with the cover drawn, at zooms 3, 1.5 and 0.75, no scroll;
 //             town is a scripted base of 60 walled buildings, built about 110 m north-east of the landing by
 //             /api/dev/test-base, with colonists, at zooms 0.25, 1, 3 and 8, no scroll; measure and
-//             compare --night run it only when --views names it
+//             compare --night run it only when --views names it;
+//             --pan adds a pan at full speed at each of the pan's zooms, counting the ground not made yet
+//   budget    --game <folder of world-sim.exe> --bench <sim-benchmarks.exe> [--runs 2] [--port 8097] [--out file]
+//             the table of docs/technical/world-coordinates.md 13.1: launches the game twice a run (loading, memory
+//             and the pan; then the views), then times a route from asking to the first step
 //   compare   --base a.json[,b.json] --tip c.json[,d.json] [--md file]
 //             --night <dir> --base <sha> --tip <sha> [--views river,coast|none] [--bench world,assets,worldgen,sim]
 //             [--runs 2]   (a night's views, targets and runs are what measure and bench were given;
@@ -36,8 +40,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readMachineLoad } from './machine-load.mjs';
 import { capture, kDefaultZooms } from './perf/capture.mjs';
+import { budgetTable, memoryReading, startMemoryWatch, unusableReasons } from './perf/budget.mjs';
+import { kPanSeconds, kPanZooms } from './perf/pan.mjs';
 import { exeRefusal, kRepoRootMarker, kSnapshotsFolder, runBenchmarks, snapshotRoot, stageSnapshotRoot } from './perf/bench.mjs';
-import { waitForGame, withTimeout } from './perf/game.mjs';
+import { topScene, waitForGame, withTimeout } from './perf/game.mjs';
 import { bakeArgs, bakedPlanetPath, maxGridSubdivisionIn, planetChoice, removeBake, stagePlanet } from './perf/planet.mjs';
 import { baseUnjudged, benchToMarkdown, compareBenchRuns, compareRuns, coverUnjudged, isNightFile, nightFileName, normalizeCapture, toMarkdown, unjudgedToMarkdown, worstVerdict } from './perf/compare.mjs';
 
@@ -61,6 +67,8 @@ const viewCapture = (view) => {
 	const { at, ...own } = kViews[view];
 	return { x: at[0], y: at[1], ...own };
 };
+// Where the pan starts and the way it goes, over land all the way at the farthest zoom (16 km)
+const kPan = { x: -4000, y: 0, east: -1, south: 0, zooms: kPanZooms, seconds: kPanSeconds };
 const kPerfPaths = [/^libs\/(world-view|world|sim|assets)\//, /^apps\/world-sim\//, /^assets\//];
 const kNeverPerf = [/\.test\.cpp$/, /\.bench\.cpp$/, /\.md$/];
 // Each library's Google Benchmark executable (<name>-benchmarks): the source it times (paths) and how
@@ -84,6 +92,9 @@ const kBatchPort = 8097;
 // their own stall timeout (capture.mjs).
 const kLaunchTimeoutMs = 180000;
 const kTakeTimeoutMs = 20 * 60000;
+const kSplashSettleMs = 3000;
+// After loading, the chunks round the view go on being made for a while
+const kGameSettleMs = 10000;
 const kWindows = process.platform === 'win32';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -400,23 +411,34 @@ async function getJsonOrNull(url, timeoutMs = 2000) {
 }
 
 // Launches the snapshot's game, runs `body` once its game scene is ready, and closes the game by its
-// port. A load that fails (the loading scene's `failed`), a launch that isn't ready in time, and a
+// port. It opens on the game scene, or with `throughSplash` on the splash, which readies the assets and the
+// ground as for a player, and then on a Quick Start, whose loading `body` is told in seconds. A load that fails (the loading scene's `failed`), a launch that isn't ready in time, and a
 // take that runs past its limit all fail the take with what the game said.
-async function withGame(dir, port, body) {
+// `beforeLoad` is given the game's process id at the splash, a few seconds before Quick Start is asked for
+async function withGame(dir, port, body, { throughSplash = false, beforeLoad = () => {} } = {}) {
 	const base = `http://127.0.0.1:${port}`;
 	if (await answers(`${base}/api/state?what=scene`)) throw new Error(`something already answers on port ${port}`);
-	const child = spawn(path.join(dir, kWindows ? 'world-sim.exe' : 'world-sim'), ['--scene=game', '--no-settings', '--http-port', String(port)], { cwd: dir, stdio: 'ignore' });
+	const child = spawn(path.join(dir, kWindows ? 'world-sim.exe' : 'world-sim'), [...(throughSplash ? [] : ['--scene=game']), '--no-settings', '--http-port', String(port)], { cwd: dir, stdio: 'ignore' });
 	let exited = false;
 	child.on('exit', () => { exited = true; });
 	child.on('error', () => { exited = true; });
+	const readScene = () => getJsonOrNull(`${base}/api/state?what=scene`);
+	const waitFor = (ready, intervalMs) => waitForGame({ readScene, ready, exited: () => exited, timeoutMs: kLaunchTimeoutMs, intervalMs });
+	const inGame = () => answers(`${base}/api/state?what=colonists`);
 	try {
-		await waitForGame({
-			readScene: () => getJsonOrNull(`${base}/api/state?what=scene`),
-			ready: () => answers(`${base}/api/state?what=colonists`),
-			exited: () => exited,
-			timeoutMs: kLaunchTimeoutMs,
-		});
-		return await withTimeout(body(child.pid), kTakeTimeoutMs, `the take was still running after ${kTakeTimeoutMs / 60000} min`);
+		let loadSeconds = null;
+		if (throughSplash) {
+			await waitFor(async () => topScene(await readScene())?.state?.done === true, 500);
+			beforeLoad(child.pid);
+			await sleep(kSplashSettleMs);
+			const asked = Date.now();
+			if (!(await answers(`${base}/api/control?action=scene&scene=game`))) throw new Error('the splash did not start the game');
+			await waitFor(inGame, 20);
+			loadSeconds = (Date.now() - asked) / 1000;
+		} else {
+			await waitFor(inGame, 500);
+		}
+		return await withTimeout(body(child.pid, loadSeconds), kTakeTimeoutMs, `the take was still running after ${kTakeTimeoutMs / 60000} min`);
 	} finally {
 		if (!exited) await answers(`${base}/api/control?action=exit`, 60000);
 		for (let i = 0; i < 20 && !exited; i++) await sleep(500);
@@ -734,6 +756,7 @@ async function captureCommand(options) {
 		scroll: !options['no-scroll'] && (place.scroll ?? true),
 		gpuHold: !options['no-gpu-hold'],
 		reveal: !options['no-reveal'] && (place.reveal ?? true),
+		pan: options.pan ? kPan : null,
 	});
 	const stamp = new Date().toISOString().slice(0, 19).replaceAll(':', '').replace('T', '-');
 	const out = path.resolve(typeof options.out === 'string' ? options.out : path.join('perf-results', `capture-${stamp}.json`));
@@ -741,6 +764,72 @@ async function captureCommand(options) {
 	fs.writeFileSync(out, `${JSON.stringify(result, null, 1)}\n`);
 	if (result.void) progress(`the machine was loaded during this capture (${result.voidReasons.join('; ')}): a worse result from it is unconfirmed, and it sets no baseline`);
 	return { file: out, void: result.void, voidReasons: result.voidReasons };
+}
+
+// --- budget ---
+
+// Two launches a run: the pan leaves the game holding what it passed over, which the views shouldn't be timed with
+async function budgetRun(dir, benchExe, port) {
+	const loadSeconds = [];
+	let memory = null;
+	const loading = await withGame(dir, port, async (gamePid, seconds) => {
+		loadSeconds.push(seconds);
+		progress(`loaded in ${seconds.toFixed(2)} s`);
+		const highestLoading = memoryReading(memory.take(), 'highest');
+		await sleep(kGameSettleMs);
+		memory.take();
+		await sleep(5000);
+		const afterLoading = memoryReading(memory.take(), 'typical');
+		const pan = await capture({ port, x: kPan.x, y: kPan.y, gamePid, zooms: [], scroll: false, gpuHold: false, pan: kPan, log: progress });
+		return { highestLoading, afterLoading, highestInPan: memoryReading(memory.take(), 'highest'), pan };
+	}, { throughSplash: true, beforeLoad: (gamePid) => { memory = startMemoryWatch(gamePid); } }).finally(() => memory?.stop());
+	const views = await withGame(dir, port, async (gamePid, seconds) => {
+		loadSeconds.push(seconds);
+		progress(`loaded in ${seconds.toFixed(2)} s`);
+		const captures = {};
+		for (const view of kNightlyViews) {
+			progress(view);
+			captures[view] = await capture({ port, gamePid, log: progress, ...viewCapture(view), scroll: false });
+		}
+		return captures;
+	}, { throughSplash: true });
+	const bench = await runBenchmarks({ exe: benchExe, planet: kSharedPlanet, repetitions: kBenchTargets.sim.repetitions, filter: 'BM_OrderToFirstStep', log: progress });
+	if (bench.benchmarks.length === 0) throw new Error(`no route was timed: ${bench.errors.map((entry) => entry.message).join('; ') || 'this build has no BM_OrderToFirstStep'}`);
+	const voidReasons = [
+		...loading.pan.voidReasons.map((reason) => `pan: ${reason}`),
+		...Object.entries(views).flatMap(([view, taken]) => taken.voidReasons.map((reason) => `${view}: ${reason}`)),
+		...bench.voidReasons.map((reason) => `routes: ${reason}`),
+	];
+	return { loadSeconds, ...loading, views, routes: bench.benchmarks, void: voidReasons.length > 0, voidReasons };
+}
+
+async function budget(options) {
+	if (typeof options.game !== 'string' || typeof options.bench !== 'string') fail('budget needs --game <folder of world-sim.exe> and --bench <sim-benchmarks.exe>');
+	const dir = path.resolve(options.game);
+	const benchExe = path.resolve(options.bench);
+	const refusal = exeRefusal(benchExe, true);
+	if (refusal !== null) fail(refusal);
+	const planet = path.join(dir, 'assets', 'planets', 'quickstart.wsplanet');
+	if (!fs.existsSync(planet)) fail(`no planet staged at ${planet}`);
+	const checks = [await readMachineLoad({ seconds: 5 })];
+	if (checks[0].verdict === 'busy') fail(`the machine is busy: ${JSON.stringify(checks[0])}`);
+	// Loading is timed with the planet in the file cache, as it is once a player has started a game
+	for await (const _ of fs.createReadStream(planet, { highWaterMark: 1 << 24 }));
+	const runs = [];
+	for (let run = 1; run <= (options.runs ? Number(options.runs) : 2); run++) {
+		progress(`run ${run}`);
+		runs.push(await budgetRun(dir, benchExe, options.port ? Number(options.port) : kBatchPort));
+		await sleep(3000);
+		checks.push(await readMachineLoad({ seconds: 5 }));
+	}
+	const unusable = unusableReasons(runs, checks);
+	const table = budgetTable(runs, unusable);
+	console.error(`\n${table}\n`);
+	const stamp = new Date().toISOString().slice(0, 19).replaceAll(':', '').replace('T', '-');
+	const out = path.resolve(typeof options.out === 'string' ? options.out : path.join('perf-results', `budget-${stamp}.json`));
+	fs.mkdirSync(path.dirname(out), { recursive: true });
+	fs.writeFileSync(out, `${JSON.stringify({ commit: git(path.dirname(benchExe), 'rev-parse', 'HEAD'), checks, unusable, runs, table }, null, 1)}\n`);
+	return { file: out, machine: checks.map((check) => check.verdict), unusable };
 }
 
 // --- state, setup ---
@@ -780,7 +869,8 @@ switch (command) {
 	case 'range': emit(await range()); break;
 	case 'measure': emit(await measure(options)); break;
 	case 'bench': emit(await bench(options)); break;
+	case 'budget': emit(await budget(options)); break;
 	case 'state': emit(stateCommand(options)); break;
 	case 'setup': emit(await setup()); break;
-	default: fail('usage: node scripts/perf.mjs capture|compare|idle-wait|range|measure|bench|state|setup (see the header of this file)');
+	default: fail('usage: node scripts/perf.mjs capture|compare|idle-wait|range|measure|bench|budget|state|setup (see the header of this file)');
 }

@@ -96,7 +96,8 @@ export function stageSnapshotRoot(assets, root) {
 }
 
 // The timed, skipped and errored benchmarks of a Google Benchmark JSON report. With repetitions
-// above 1 the time is the median aggregate; with 1 it is the run itself. A benchmark that skipped
+// above 1 the time is the median aggregate; with 1 it is the run itself; `ticks` is a benchmark's own
+// count of the game ticks it took, where it keeps one. A benchmark that skipped
 // itself (SkipWithMessage, such as no planet to read) is listed in skipped and one that failed
 // (SkipWithError, such as a validation check) in errors, each with its message; neither one's own
 // row is a time. A benchmark with only some repetitions errored keeps its median, for compare to drop.
@@ -114,6 +115,7 @@ export function readReport(json, repetitions) {
 			realTimeMs: entry.real_time * kToMs[entry.time_unit],
 			cpuTimeMs: entry.cpu_time * kToMs[entry.time_unit],
 			iterations: entry.iterations,
+			...(entry.ticks !== undefined && { ticks: entry.ticks }),
 		}));
 	return { benchmarks, skipped, errors };
 }
