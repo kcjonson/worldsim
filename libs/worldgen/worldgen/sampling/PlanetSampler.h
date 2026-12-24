@@ -19,6 +19,10 @@
 
 namespace worldgen {
 
+// Biome blend half-width at spherical tile boundaries (3d-to-2d-sampling.md).
+// PlanetBiomes, the globe's, has the same.
+inline constexpr float kBiomeBlendMeters = 500.0f;
+
 class PlanetSampler {
   public:
     struct BiomeWeight {

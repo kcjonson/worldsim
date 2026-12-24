@@ -1,0 +1,786 @@
+#include "PatchableMesh.h"
+#include "PlaceSamples.test.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <numbers>
+#include <optional>
+#include <random>
+#include <stdexcept>
+#include <string>
+#include <tuple>
+#include <vector>
+
+using namespace geometry;
+using namespace geometry::globe;
+using namespace geometry::globe::testing;
+
+namespace {
+
+	using nav::RingId;
+	using Meters = glm::dvec2;
+
+	// An outline by a name that stays the same whatever id a mesh gives it. The name is its provenance too.
+	using Drawn = std::map<std::int64_t, NavOutline>;
+
+	// One side of a fixed edge: the names of the blocked outlines the ground there is inside and what blocks it, or
+	// nothing where there is no ground.
+	struct Ground {
+		bool					  any = false;
+		std::vector<std::int64_t> inside;
+		std::int64_t			  blocker = 0;
+
+		auto operator<=>(const Ground&) const = default;
+	};
+
+	struct FixedEdge {
+		Place											   from;
+		Place											   to;
+		std::vector<std::pair<std::int64_t, std::int32_t>> sources;
+		Ground											   left;
+		Ground											   right;
+
+		auto operator<=>(const FixedEdge&) const = default;
+	};
+
+	Planet planetOf(const Place& place) {
+		return Planet(std::max({std::abs(place.x), std::abs(place.y), std::abs(place.z)}));
+	}
+
+	Ground groundOf(const PatchableMesh& mesh, std::int32_t triangle) {
+		if (triangle < 0) {
+			return {};
+		}
+		Ground ground{true, {}, mesh.triangles()[static_cast<std::size_t>(triangle)].faceBlocker};
+		for (const RingId ring : mesh.cover(triangle)) {
+			if (ring != nav::kGroundToken) {
+				ground.inside.push_back(mesh.outline(ring).provenanceId);
+			}
+		}
+		std::ranges::sort(ground.inside);
+		return ground;
+	}
+
+	// Everything about a mesh that must not depend on how it was built. Every place in it ends one of these edges, which
+	// validate checks.
+	std::vector<FixedEdge> fixedEdges(const PatchableMesh& mesh) {
+		std::vector<FixedEdge> edges;
+		for (std::int32_t triangle = 0; triangle < static_cast<std::int32_t>(mesh.triangles().size()); ++triangle) {
+			if (!mesh.triangleLive(triangle)) {
+				continue;
+			}
+			const nav::NavTriangle& at = mesh.triangles()[static_cast<std::size_t>(triangle)];
+			for (std::size_t edge = 0; edge < 3; ++edge) {
+				const auto sources = mesh.edgeSources(triangle, static_cast<int>(edge));
+				if (sources.empty()) {
+					continue;
+				}
+				const Place& from = mesh.vertices()[at.v[edge]];
+				const Place& to = mesh.vertices()[at.v[(edge + 1) % 3]];
+				if (to < from && at.neighbor[edge] >= 0) {
+					continue; // told from the other side
+				}
+				FixedEdge found{from, to, {}, groundOf(mesh, triangle), groundOf(mesh, at.neighbor[edge])};
+				for (const nav::EdgeSource& source : sources) {
+					found.sources.emplace_back(mesh.outline(source.ring).provenanceId, source.edge);
+				}
+				std::ranges::sort(found.sources);
+				if (to < from) {
+					std::swap(found.from, found.to);
+					std::swap(found.left, found.right);
+				}
+				edges.push_back(std::move(found));
+			}
+		}
+		std::ranges::sort(edges);
+		return edges;
+	}
+
+	PatchableMesh wholeMesh(const Planet& planet, const Drawn& drawn) {
+		PatchableMesh mesh(planet);
+		PatchEdits	  edits;
+		for (const auto& [name, outline] : drawn) {
+			edits.adds.push_back(outline);
+		}
+		mesh.applyPatch(edits);
+		return mesh;
+	}
+
+	// A mesh patched along with what has been drawn on it so far.
+	struct Patched {
+		PatchableMesh				   mesh;
+		Drawn						   drawn;
+		std::map<std::int64_t, RingId> ids;
+
+		explicit Patched(const Planet& planet)
+			: mesh(planet) {}
+
+		// All in one patch.
+		void apply(
+			const std::vector<NavOutline>&					  adds,
+			const std::vector<std::int64_t>&				  removes,
+			const std::map<std::int64_t, std::vector<Place>>& moves
+		) {
+			PatchEdits edits{.adds = adds};
+			for (const std::int64_t name : removes) {
+				edits.removes.push_back(ids.at(name));
+				ids.erase(name);
+				drawn.erase(name);
+			}
+			for (const auto& [name, corners] : moves) {
+				edits.moves.push_back({ids.at(name), corners});
+				drawn[name].ring = corners;
+			}
+			const PatchReport report = mesh.applyPatch(edits);
+			for (std::size_t at = 0; at < adds.size(); ++at) {
+				ids[adds[at].provenanceId] = report.added[at];
+				drawn[adds[at].provenanceId] = adds[at];
+			}
+		}
+
+		void add(const std::vector<NavOutline>& outlines) { apply(outlines, {}, {}); }
+		void remove(const std::vector<std::int64_t>& names) { apply({}, names, {}); }
+		void move(std::int64_t name, const std::vector<Place>& corners) { apply({}, {}, {{name, corners}}); }
+	};
+
+	NavOutline ground(const std::vector<Place>& corners, std::int64_t name) {
+		return {.ring = corners, .blocked = false, .provenanceId = name};
+	}
+
+	NavOutline blocked(const std::vector<Place>& corners, std::int64_t name) {
+		return {.ring = corners, .blocked = true, .provenanceId = name};
+	}
+
+	std::vector<Place> placesOf(const Frame& frame, const std::vector<Meters>& corners) {
+		std::vector<Place> places;
+		for (const Meters& corner : corners) {
+			places.push_back(frame.toPlace(corner));
+		}
+		return places;
+	}
+
+	// The points of a border about every `step`, wavering by up to `waver` off the straight line, the same ones from
+	// whichever side they are asked for. The last end is left out.
+	void addBorder(std::vector<Meters>& corners, Meters from, Meters to, double step, double waver) {
+		const bool backwards = std::tie(to.x, to.y) < std::tie(from.x, from.y);
+		if (backwards) {
+			std::swap(from, to);
+		}
+		const int	 pieces = std::max(1, static_cast<int>(std::lround(glm::length(to - from) / step)));
+		const Meters along = (to - from) / static_cast<double>(pieces);
+		const Meters aside = Meters{-along.y, along.x} / std::max(glm::length(along), 1e-9);
+		const auto	 at = [&](int piece) {
+			  const Meters spot = from + along * static_cast<double>(piece);
+			  return piece == 0 || piece == pieces ? spot : spot + aside * waver * std::sin(spot.x * 1.7 + spot.y * 2.3);
+		};
+		for (int piece = 0; piece < pieces; ++piece) {
+			corners.push_back(at(backwards ? pieces - piece : piece));
+		}
+	}
+
+	std::vector<Meters> bordered(const std::vector<Meters>& corners, double step, double waver) {
+		std::vector<Meters> all;
+		for (std::size_t at = 0; at < corners.size(); ++at) {
+			addBorder(all, corners[at], corners[(at + 1) % corners.size()], step, waver);
+		}
+		return all;
+	}
+
+	// Three chunks round a corner, one over two: with the same places along their borders, or each run over its neighbours
+	// by a ragged metre or two.
+	std::vector<std::vector<Meters>> chunksRoundCorner(double size, bool overlapping) {
+		const double over = overlapping ? 1.3 : 0.0;
+		const double waver = overlapping ? 0.9 : 0.3;
+		const auto	 box = [&](double left, double top, double right, double bottom, double turn) {
+			  // Each side has the corner of its neighbours as one of its places.
+			  std::vector<Meters> corners{{left - over, top - over}};
+			  if (top == 0.0 || bottom == 0.0) {
+				  corners = {
+					  {left - over, top - over}, {right + over, top - over}, {right + over, bottom + over}, {left - over, bottom + over}
+				  };
+			  }
+			  if (bottom == 0.0) {
+				  corners.insert(corners.begin() + 3, Meters{size * 0.1, over});
+			  }
+			  std::vector<Meters> outline = bordered(corners, 1.0, waver);
+			  for (Meters& corner : outline) {
+				  if (overlapping) {
+					  corner += 0.4 * Meters{std::sin(corner.y * 3.1 + turn), std::cos(corner.x * 2.7 + turn)};
+				  }
+			  }
+			  return outline;
+		};
+		return {
+			box(-size, -size, size, 0.0, 0.0),
+			box(-size, 0.0, size * 0.1, size, 1.0),
+			box(size * 0.1, 0.0, size, size, 2.0),
+		};
+	}
+
+	// Wedges that meet at a pole, sharing the pole and the places along their sides, or lapping over each other there.
+	std::vector<std::vector<Meters>> chunksRoundPole(double size, bool overlapping) {
+		constexpr int					 kChunks = 5;
+		std::vector<std::vector<Meters>> chunks;
+		const auto						 toward = [&](double part) {
+			  const double angle = part * 2.0 * std::numbers::pi / kChunks;
+			  return Meters{std::cos(angle), std::sin(angle)};
+		};
+		for (int chunk = 0; chunk < kChunks; ++chunk) {
+			const double		lap = overlapping ? 0.06 + 0.01 * chunk : 0.0;
+			std::vector<Meters> corners{overlapping ? -toward(chunk + 0.5) * 1.5 : Meters{0.0}};
+			for (int piece = 0; piece <= 3; ++piece) {
+				corners.push_back(toward(chunk - lap + (1.0 + 2.0 * lap) * piece / 3.0) * size);
+			}
+			chunks.push_back(bordered(corners, 1.0, overlapping ? 0.7 : 0.3));
+		}
+		return chunks;
+	}
+
+	// Whether a spot is inside an outline as it was drawn, by flat maths that share nothing with the mesh, or nothing if it
+	// is too near the outline for them to say.
+	std::optional<bool> drawnHolds(const std::vector<Meters>& corners, const Meters& spot) {
+		constexpr double kTooNearMeters = 0.004;
+		bool			 inside = false;
+		for (std::size_t at = 0; at < corners.size(); ++at) {
+			const Meters& from = corners[at];
+			const Meters& to = corners[(at + 1) % corners.size()];
+			const Meters  along = to - from;
+			const double  part = std::clamp(glm::dot(spot - from, along) / std::max(glm::dot(along, along), 1e-12), 0.0, 1.0);
+			if (glm::length(from + along * part - spot) < kTooNearMeters) {
+				return std::nullopt;
+			}
+			if ((from.y > spot.y) != (to.y > spot.y) && spot.x < from.x + along.x * (spot.y - from.y) / along.y) {
+				inside = !inside;
+			}
+		}
+		return inside;
+	}
+
+	// Every spot of ground is in one triangle, inside the outlines it was drawn inside, and other spots are in none.
+	void expectAsDrawn(const PatchableMesh& mesh, const Drawn& drawn, const Frame& frame, double size, std::mt19937_64& random, int spots) {
+		std::vector<std::pair<const NavOutline*, std::vector<Meters>>> outlines;
+		for (const auto& [name, outline] : drawn) {
+			std::vector<Meters> corners;
+			for (const Place& corner : outline.ring) {
+				corners.push_back(frame.toMeters(corner));
+			}
+			outlines.emplace_back(&outline, std::move(corners));
+		}
+		if (outlines.empty()) {
+			ASSERT_EQ(mesh.liveTriangleCount(), 0);
+			return;
+		}
+		int asked = 0;
+		for (int count = 0; count < spots; ++count) {
+			Meters spot{between(random, -size, size), between(random, -size, size)};
+			if (count % 2 == 0) {
+				const std::vector<Meters>& corners = outlines[random() % outlines.size()].second;
+				spot = corners[random() % corners.size()] + Meters{between(random, -0.1, 0.1), between(random, -0.1, 0.1)};
+			}
+			const Place place = frame.toPlace(spot);
+			spot = frame.toMeters(place);
+			Ground expected;
+			bool   known = true;
+			for (const auto& [outline, corners] : outlines) {
+				const std::optional<bool> inside = drawnHolds(corners, spot);
+				known = known && inside.has_value();
+				if (inside.value_or(false)) {
+					expected.any = expected.any || !outline->blocked;
+					if (outline->blocked) {
+						expected.inside.push_back(outline->provenanceId);
+					}
+				}
+			}
+			if (!known) {
+				continue;
+			}
+			++asked;
+			std::ranges::sort(expected.inside);
+			std::vector<std::int32_t> holding;
+			for (const std::int32_t triangle : mesh.trianglesNear(boxAt(planetOf(place), directionOf(place)))) {
+				const auto& v = mesh.triangles()[static_cast<std::size_t>(triangle)].v;
+				if (sideOf(mesh.vertices()[v[0]], mesh.vertices()[v[1]], place) == Side::Left &&
+					sideOf(mesh.vertices()[v[1]], mesh.vertices()[v[2]], place) == Side::Left &&
+					sideOf(mesh.vertices()[v[2]], mesh.vertices()[v[0]], place) == Side::Left) {
+					holding.push_back(triangle);
+				}
+			}
+			const std::int32_t located = mesh.locate(place);
+			ASSERT_EQ(located >= 0, expected.any);
+			ASSERT_LE(holding.size(), 1U) << "two triangles overlap";
+			if (!holding.empty()) {
+				ASSERT_EQ(located, holding.front());
+			}
+			if (expected.any) {
+				ASSERT_EQ(groundOf(mesh, located).inside, expected.inside);
+			}
+		}
+		ASSERT_GT(asked, spots / 3);
+	}
+
+	// Trees, long thin walls, and ponds with an island, anywhere on the chunks and over their borders and edge.
+	NavOutline obstacle(const Frame& frame, std::mt19937_64& random, double size, std::int64_t name) {
+		const Meters		middle{between(random, -size, size), between(random, -size, size)};
+		const double		turn = between(random, 0.0, 6.3);
+		const std::uint64_t kind = random() % 4;
+		std::vector<Meters> corners;
+		if (kind == 0) {
+			const Meters along = Meters{std::cos(turn), std::sin(turn)} * between(random, 1.0, size * 0.6);
+			const Meters aside = Meters{-std::sin(turn), std::cos(turn)} * between(random, 0.002, 0.2);
+			corners = {middle - along - aside, middle + along - aside, middle + along + aside, middle - along + aside};
+		} else {
+			const int	 count = 3 + static_cast<int>(random() % 7);
+			const double radius = kind == 1 ? between(random, 1.0, size * 0.4) : between(random, 0.05, 1.5);
+			for (int corner = 0; corner < count; ++corner) {
+				const double angle = turn + corner * 2.0 * std::numbers::pi / count;
+				corners.push_back(middle + Meters{std::cos(angle), std::sin(angle)} * radius * between(random, 0.5, 1.0));
+			}
+		}
+		NavOutline outline = blocked(placesOf(frame, corners), kind == 1 ? -name : name);
+		outline.holeCapable = kind == 1;
+		outline.coverOnly = kind == 2 && random() % 3 == 0;
+		return outline;
+	}
+
+	// Draws the chunks and obstacles on a mesh in a shuffled order, takes some off again, moves some, and compares it to one
+	// built whole along the way and at the end.
+	void expectSameHoweverBuilt(
+		const Planet&							planet,
+		const Place&							middle,
+		const std::vector<std::vector<Meters>>& chunks,
+		double									size,
+		std::mt19937_64&						random
+	) {
+		const Frame				frame(planet, middle);
+		std::vector<NavOutline> all;
+		for (const std::vector<Meters>& chunk : chunks) {
+			all.push_back(ground(placesOf(frame, chunk), 1000 + static_cast<std::int64_t>(all.size())));
+		}
+		for (std::int64_t name = 1; name <= 18; ++name) {
+			all.push_back(obstacle(frame, random, size, name));
+		}
+		// One drawn twice, and one along a chunk's border, on its places.
+		all.push_back(all.back());
+		all.back().provenanceId = 19;
+		const std::vector<Place>& border = all.front().ring;
+		all.push_back(
+			blocked({border.begin(), border.begin() + static_cast<std::ptrdiff_t>(std::max<std::size_t>(3, border.size() / 12))}, 20)
+		);
+		Patched	   patched(planet);
+		const auto check = [&] {
+			ASSERT_EQ(patched.mesh.validate(), "");
+			const PatchableMesh whole = wholeMesh(planet, patched.drawn);
+			ASSERT_EQ(whole.validate(), "");
+			ASSERT_TRUE(fixedEdges(patched.mesh) == fixedEdges(whole));
+			ASSERT_NO_FATAL_FAILURE(expectAsDrawn(patched.mesh, patched.drawn, frame, size * 1.3, random, 40));
+		};
+
+		std::vector<NavOutline> waiting = all;
+		for (int step = 0; step < 32 || !waiting.empty(); ++step) {
+			std::vector<NavOutline>					   adds;
+			std::vector<std::int64_t>				   removes;
+			std::map<std::int64_t, std::vector<Place>> moves;
+			std::vector<NavOutline>					   off;
+			for (std::uint64_t edit = 1 + random() % 3; edit > 0; --edit) {
+				const std::uint64_t kind = random() % 5;
+				if (!waiting.empty() && (kind < 3 || patched.drawn.empty())) {
+					const auto next = waiting.begin() + static_cast<std::ptrdiff_t>(random() % waiting.size());
+					adds.push_back(std::move(*next));
+					waiting.erase(next);
+				} else if (!patched.drawn.empty()) {
+					const auto picked = std::next(patched.drawn.begin(), static_cast<std::ptrdiff_t>(random() % patched.drawn.size()));
+					const auto [name, outline] = *picked;
+					if (std::ranges::find(removes, name) != removes.end() || moves.contains(name)) {
+						continue;
+					}
+					if (kind == 3 && outline.blocked) {
+						moves[name] = obstacle(frame, random, size, 1).ring;
+					} else {
+						removes.push_back(name);
+						off.push_back(outline);
+					}
+				}
+			}
+			patched.apply(adds, removes, moves);
+			waiting.insert(waiting.end(), off.begin(), off.end());
+			if (step % 4 == 0 || waiting.empty()) {
+				ASSERT_NO_FATAL_FAILURE(check()) << "step " << step;
+			}
+		}
+		EXPECT_EQ(patched.drawn.size(), all.size());
+	}
+
+	std::vector<Place> placesAt(const Planet& planet, const std::vector<Spot>& spots) {
+		std::vector<Place> places;
+		for (const Spot& spot : spots) {
+			places.push_back(placeAtLatitudeLongitude(planet, spot.latitude, spot.longitude));
+		}
+		return places;
+	}
+
+	// The corners of every triangle there is, by id.
+	std::map<std::int32_t, std::array<Place, 3>> liveTriangles(const PatchableMesh& mesh) {
+		std::map<std::int32_t, std::array<Place, 3>> live;
+		for (std::int32_t triangle = 0; triangle < static_cast<std::int32_t>(mesh.triangles().size()); ++triangle) {
+			if (mesh.triangleLive(triangle)) {
+				const auto& v = mesh.triangles()[static_cast<std::size_t>(triangle)].v;
+				live.emplace(triangle, std::array{mesh.vertices()[v[0]], mesh.vertices()[v[1]], mesh.vertices()[v[2]]});
+			}
+		}
+		return live;
+	}
+
+	const std::vector<Planet> kPlanets{
+		Planet(kEarthRadiusMillimeters / 10),
+		Planet(kEarthRadiusMillimeters),
+		Planet(kLargestPlanetRadiusMillimeters)
+	};
+
+} // namespace
+
+TEST(GlobePatchableMesh, ThreeChunksRoundACorner) {
+	std::mt19937_64 random(11);
+	for (const Planet& planet : kPlanets) {
+		// The last two are a corner and an edge of the cube that places lie on.
+		for (const Spot& spot :
+			 {Spot{0.0, 10.0}, Spot{60.0, 40.0}, Spot{80.0, -100.0}, Spot{35.264389682754654, 45.0}, Spot{20.0, 135.0}}) {
+			for (const bool overlapping : {false, true}) {
+				ASSERT_NO_FATAL_FAILURE(expectSameHoweverBuilt(
+					planet,
+					placeAtLatitudeLongitude(planet, spot.latitude, spot.longitude),
+					chunksRoundCorner(12.0, overlapping),
+					12.0,
+					random
+				)) << planet.radiusMillimeters()
+				   << " mm, latitude " << spot.latitude << (overlapping ? ", overlapping" : ", touching");
+			}
+		}
+	}
+}
+
+TEST(GlobePatchableMesh, ChunksRoundAPole) {
+	std::mt19937_64 random(12);
+	for (const Planet& planet : kPlanets) {
+		for (const double latitude : {90.0, -90.0}) {
+			for (const bool overlapping : {false, true}) {
+				ASSERT_NO_FATAL_FAILURE(expectSameHoweverBuilt(
+					planet, placeAtLatitudeLongitude(planet, latitude, 0.0), chunksRoundPole(12.0, overlapping), 12.0, random
+				)) << planet.radiusMillimeters()
+				   << " mm, latitude " << latitude << (overlapping ? ", overlapping" : ", touching");
+			}
+		}
+	}
+}
+
+// Triangles tens of kilometres long, with the ring of someone walking over them.
+TEST(GlobePatchableMesh, WalkerOnBareIce) {
+	std::mt19937_64 random(13);
+	for (const Planet& planet : kPlanets) {
+		for (const double latitude : {0.0, 60.0, 80.0, 90.0}) {
+			const Frame				  frame(planet, placeAtLatitudeLongitude(planet, latitude, 30.0));
+			const std::vector<Meters> ice{
+				{-21'000.0, -17'000.0}, {3'000.0, -25'000.0}, {24'000.0, -9'000.0}, {19'000.0, 22'000.0}, {-15'000.0, 20'000.0}
+			};
+			const std::vector<Meters> more{{24'000.0, -9'000.0}, {19'000.0, 22'000.0}, {47'000.0, 15'000.0}};
+			const auto				  ringAt = [&frame](const Meters& middle) {
+				   std::vector<Meters> corners;
+				   for (int corner = 0; corner < 8; ++corner) {
+					   const double angle = corner * std::numbers::pi / 4.0;
+					   corners.push_back(middle + Meters{std::cos(angle), std::sin(angle)} * 0.3);
+				   }
+				   return placesOf(frame, corners);
+			};
+			Patched patched(planet);
+			patched.add({ground(placesOf(frame, ice), 1)});
+			ASSERT_EQ(patched.mesh.liveTriangleCount(), 3);
+			patched.add({blocked(ringAt({5.0, 5.0}), 2)});
+			// About, over the edge of the ice, and on to the next.
+			for (const Meters& middle :
+				 {Meters{6.0, 5.4}, Meters{12'000.0, -9'000.0}, Meters{21'500.1, 6'500.0}, Meters{30'000.0, 6'500.0}, Meters{0.0, 0.0}}) {
+				patched.move(2, ringAt(middle));
+				if (patched.drawn.size() == 2) {
+					patched.add({ground(placesOf(frame, more), 3)});
+				}
+				ASSERT_EQ(patched.mesh.validate(), "");
+				ASSERT_TRUE(fixedEdges(patched.mesh) == fixedEdges(wholeMesh(planet, patched.drawn)));
+				ASSERT_NO_FATAL_FAILURE(expectAsDrawn(patched.mesh, patched.drawn, frame, 45'000.0, random, 100));
+			}
+			patched.remove({2});
+			patched.remove({3});
+			ASSERT_EQ(patched.mesh.liveTriangleCount(), 3);
+		}
+	}
+}
+
+// Walls hundreds of metres long and millimetres apart, some that lean until they touch, across the border of two chunks.
+TEST(GlobePatchableMesh, LongThinGaps) {
+	std::mt19937_64 random(14);
+	for (const Planet& planet : kPlanets) {
+		for (const Spot& spot : {Spot{0.0, 10.0}, Spot{60.0, 40.0}, Spot{80.0, -100.0}, Spot{90.0, 0.0}, Spot{35.264389682754654, 45.0}}) {
+			const Frame				frame(planet, placeAtLatitudeLongitude(planet, spot.latitude, spot.longitude));
+			std::vector<NavOutline> all{
+				ground(placesOf(frame, {{-600.0, -400.0}, {600.0, -400.0}, {600.0, 0.0}, {-600.0, 0.0}}), 1000),
+				ground(placesOf(frame, {{-600.0, 0.0}, {600.0, 0.0}, {600.0, 400.0}, {-600.0, 400.0}}), 1001),
+			};
+			const double turn = between(random, 0.0, 6.3);
+			const Meters along{std::cos(turn), std::sin(turn)};
+			const Meters aside{-along.y, along.x};
+			double		 near = 0.0;
+			for (std::int64_t name = 1; name <= 14; ++name) {
+				const double far = near + between(random, 0.003, 0.05);
+				const double lean = name % 3 == 0 ? between(random, -0.05, 0.05) : 0.0;
+				const double reach = between(random, 100.0, 380.0);
+				all.push_back(blocked(
+					placesOf(
+						frame,
+						{-along * reach + aside * near,
+						 along * reach + aside * (near + lean),
+						 along * reach + aside * (far + lean),
+						 -along * reach + aside * far}
+					),
+					name
+				));
+				near = far + between(random, 0.0, 0.02);
+			}
+			std::ranges::shuffle(all, random);
+			Patched patched(planet);
+			for (const NavOutline& outline : all) {
+				patched.add({outline});
+				ASSERT_EQ(patched.mesh.validate(), "");
+			}
+			for (int round = 0; round < 12; ++round) {
+				const NavOutline& outline = all[random() % all.size()];
+				patched.remove({outline.provenanceId});
+				ASSERT_EQ(patched.mesh.validate(), "");
+				patched.add({outline});
+				ASSERT_EQ(patched.mesh.validate(), "");
+			}
+			ASSERT_TRUE(fixedEdges(patched.mesh) == fixedEdges(wholeMesh(planet, patched.drawn)));
+			ASSERT_NO_FATAL_FAILURE(expectAsDrawn(patched.mesh, patched.drawn, frame, 500.0, random, 400));
+		}
+	}
+}
+
+// One outline in place of another with the same corners, which has to be told from no change at all.
+TEST(GlobePatchableMesh, OneOutlineForAnother) {
+	const Planet			 planet(kEarthRadiusMillimeters);
+	const Frame				 frame(planet, placeAtLatitudeLongitude(planet, 60.0, 40.0));
+	const std::vector<Place> corners = placesOf(frame, {{-1.0, -1.0}, {1.0, -1.0}, {0.0, 1.0}});
+	Patched					 patched(planet);
+	patched.add({ground(placesOf(frame, {{-9.0, -9.0}, {9.0, -9.0}, {9.0, 9.0}, {-9.0, 9.0}}), 1), blocked(corners, 2)});
+	patched.apply({blocked(corners, 3)}, {2}, {});
+	EXPECT_EQ(patched.mesh.validate(), "");
+	EXPECT_TRUE(fixedEdges(patched.mesh) == fixedEdges(wholeMesh(planet, patched.drawn)));
+}
+
+// The middle square of nine goes, and the triangle between the obstacles that touch its sides goes with it, though every
+// corner it has stays and no new edge comes near it.
+TEST(GlobePatchableMesh, GroundGoesFromBetweenPlacesThatStay) {
+	const Planet			planet(kEarthRadiusMillimeters);
+	const Frame				frame(planet, placeAtLatitudeLongitude(planet, 60.0, 40.0));
+	std::vector<NavOutline> all{
+		ground(placesOf(frame, {{-5.0, -5.0}, {0.0, -5.0}, {5.0, -5.0}, {5.0, 0.0}, {5.0, 5.0}, {-5.0, 5.0}, {-5.0, 0.0}}), 1),
+		ground(placesOf(frame, {{-20.0, -20.0}, {20.0, -20.0}, {20.0, -5.0}, {5.0, -5.0}, {0.0, -5.0}, {-5.0, -5.0}, {-20.0, -5.0}}), 2),
+		ground(placesOf(frame, {{-20.0, 5.0}, {-5.0, 5.0}, {5.0, 5.0}, {20.0, 5.0}, {20.0, 20.0}, {-20.0, 20.0}}), 3),
+		ground(placesOf(frame, {{-20.0, -5.0}, {-5.0, -5.0}, {-5.0, 0.0}, {-5.0, 5.0}, {-20.0, 5.0}}), 4),
+		ground(placesOf(frame, {{5.0, -5.0}, {20.0, -5.0}, {20.0, 5.0}, {5.0, 5.0}, {5.0, 0.0}}), 5),
+		blocked(placesOf(frame, {{0.0, -5.0}, {-0.1, -6.0}, {0.1, -6.0}}), 6),
+		blocked(placesOf(frame, {{-5.0, 0.0}, {-6.0, -0.1}, {-6.0, 0.1}}), 7),
+		blocked(placesOf(frame, {{5.0, 0.0}, {6.0, -0.1}, {6.0, 0.1}}), 8),
+	};
+	Patched patched(planet);
+	patched.add(all);
+	const Place inside = frame.toPlace(Meters{0.0, -2.0});
+	ASSERT_GE(patched.mesh.locate(inside), 0);
+	const auto corners = patched.mesh.triangles()[static_cast<std::size_t>(patched.mesh.locate(inside))].v;
+	for (const std::uint32_t corner : corners) {
+		ASSERT_TRUE(std::ranges::find(all.front().ring, patched.mesh.vertices()[corner]) != all.front().ring.end());
+	}
+	patched.remove({1});
+	EXPECT_EQ(patched.mesh.validate(), "");
+	EXPECT_LT(patched.mesh.locate(inside), 0);
+	EXPECT_TRUE(fixedEdges(patched.mesh) == fixedEdges(wholeMesh(planet, patched.drawn)));
+}
+
+// A triangle's middle falls exactly on the border two outlines share, where ground runs on. The two are asked about along
+// lines to different axes, each on the other's side of the border, so each alone would say the middle is the other's.
+TEST(GlobePatchableMesh, MiddleOnASharedBorder) {
+	const std::int64_t radius = kEarthRadiusMillimeters;
+	const Planet	   planet(radius);
+	const auto		   at = [radius](std::int64_t x, std::int64_t z) {
+		return Place{radius * 5 / 11 + x, radius, -radius / 11 * 10 + z};
+	};
+	PatchableMesh mesh(planet);
+	mesh.applyPatch(
+		{.adds = {ground({at(-3'000, 0), at(0, 10'000), at(0, -10'000)}, 1), ground({at(3'000, 0), at(0, -10'000), at(0, 10'000)}, 2)}}
+	);
+	EXPECT_EQ(mesh.liveTriangleCount(), 2);
+	EXPECT_EQ(mesh.validate(), "");
+}
+
+// One patch may touch places all over the planet, and move an outline from one to another.
+TEST(GlobePatchableMesh, EditsFarApart) {
+	const Planet			 planet(kEarthRadiusMillimeters / 10);
+	const std::vector<Frame> frames{
+		Frame(planet, placeAtLatitudeLongitude(planet, 60.0, 40.0)),
+		Frame(planet, placeAtLatitudeLongitude(planet, -60.0, -140.0)),
+		Frame(planet, placeAtLatitudeLongitude(planet, 90.0, 0.0)),
+	};
+	const std::vector<Meters> field{{-9.0, -9.0}, {9.0, -9.0}, {9.0, 9.0}, {-9.0, 9.0}};
+	const std::vector<Meters> hut{{-1.0, -1.0}, {1.0, -1.0}, {1.0, 2.0}};
+	Patched					  patched(planet);
+	patched.add({ground(placesOf(frames[0], field), 1), ground(placesOf(frames[1], field), 2), blocked(placesOf(frames[0], hut), 3)});
+	EXPECT_EQ(patched.mesh.liveTriangleCount(), 2 + 8);
+	patched.apply({ground(placesOf(frames[2], field), 4)}, {2}, {{3, placesOf(frames[2], hut)}, {1, placesOf(frames[1], field)}});
+	EXPECT_EQ(patched.mesh.validate(), "");
+	EXPECT_EQ(patched.mesh.liveTriangleCount(), 2 + 8);
+	EXPECT_LT(patched.mesh.locate(frames[0].origin()), 0);
+	EXPECT_TRUE(fixedEdges(patched.mesh) == fixedEdges(wholeMesh(planet, patched.drawn)));
+}
+
+TEST(GlobePatchableMesh, OutlinesItCantHold) {
+	const Planet planet(kEarthRadiusMillimeters);
+	const auto	 at = [&planet](double latitude, double longitude) {
+		  return placeAtLatitudeLongitude(planet, latitude, longitude);
+	};
+	PatchableMesh	  mesh(planet);
+	const PatchReport report = mesh.applyPatch(
+		{.adds = {ground({at(0, 0), at(0, 1)}, 1), ground({at(0, 0), at(0, 46), at(1, 1)}, 2), ground({at(0, 0), at(0, 1), at(1, 1)}, 3)}}
+	);
+	EXPECT_EQ(report.refused, 2);
+	EXPECT_EQ(report.added, (std::vector<RingId>{nav::kNoRing, nav::kNoRing, 0}));
+	EXPECT_EQ(mesh.applyPatch({.moves = {{0, {at(0, 0), at(0, 46), at(1, 1)}}}}).refused, 1);
+	EXPECT_THROW(mesh.applyPatch({.removes = {0}, .moves = {{0, {at(0, 0), Place{1, 2, 3}, at(1, 1)}}}}), std::invalid_argument);
+	EXPECT_EQ(mesh.liveTriangleCount(), 1);
+	EXPECT_EQ(mesh.validate(), "");
+}
+
+// Strips that touch, half way round the planet in all. No one hole can take them.
+TEST(GlobePatchableMesh, EditsTooWideForOneHole) {
+	for (const Planet& planet : kPlanets) {
+		PatchEdits edits;
+		for (int strip = 0; strip < 60; ++strip) {
+			const double west = strip * 3.0;
+			edits.adds.push_back(ground(placesAt(planet, {{10.0, west}, {10.0, west + 5.0}, {12.0, west + 5.0}, {12.0, west}}), strip + 1));
+		}
+		PatchableMesh	  mesh(planet);
+		const PatchReport added = mesh.applyPatch(edits);
+		EXPECT_EQ(added.refused, 0);
+		EXPECT_EQ(mesh.validate(), "");
+		for (int strip = 0; strip < 60; ++strip) {
+			EXPECT_GE(mesh.locate(placeAtLatitudeLongitude(planet, 11.0, strip * 3.0 + 1.0)), 0) << strip;
+		}
+		EXPECT_EQ(mesh.applyPatch({.removes = added.added}).refused, 0);
+		EXPECT_EQ(mesh.liveTriangleCount(), 0);
+		EXPECT_EQ(mesh.validate(), "");
+	}
+}
+
+// An outline can be narrow enough by itself and the ground it lands on too wide, before a patch or half way through one.
+// Either way nothing has changed.
+TEST(GlobePatchableMesh, RefusedEditsLeaveTheMeshAsItWas) {
+	for (const Planet& planet : kPlanets) {
+		const auto hut = [&planet](double south, double west, double size) {
+			return placesAt(planet, {{south, west}, {south, west + size}, {south + size, west + size}, {south + size, west}});
+		};
+		// Its north side is 42 degrees long. The first hut stands across the middle of that and cuts it in two.
+		PatchableMesh			  mesh(planet);
+		const std::vector<RingId> rings =
+			mesh.applyPatch({.adds =
+								 {ground(placesAt(planet, {{-1.0, 0.0}, {-1.0, 21.0}, {1.0, 21.0}, {1.0, -21.0}, {-1.0, -21.0}}), 1),
+								  blocked(hut(0.6, 0.3, 0.9), 2)}}
+			).added;
+		ASSERT_TRUE(rings[0] >= 0 && rings[1] >= 0);
+		ASSERT_EQ(mesh.validate(), "");
+		const auto expectRefused = [&mesh](const PatchEdits& edits, const std::vector<RingId>& added, const std::vector<RingId>& kept) {
+			const auto		  edges = fixedEdges(mesh);
+			const auto		  triangles = liveTriangles(mesh);
+			const PatchReport report = mesh.applyPatch(edits);
+			EXPECT_EQ(report.refused, 1);
+			EXPECT_EQ(report.added, added);
+			EXPECT_EQ(report.kept, kept);
+			EXPECT_TRUE(report.changes.empty());
+			EXPECT_TRUE(fixedEdges(mesh) == edges);
+			EXPECT_TRUE(liveTriangles(mesh) == triangles);
+			EXPECT_EQ(mesh.validate(), "");
+		};
+		// 23 degrees either side of its first corner.
+		const std::vector<Place> wide = placesAt(planet, {{0.0, 0.0}, {5.0, 23.0}, {10.0, 0.0}, {5.0, -23.0}});
+		expectRefused({.adds = {ground(wide, 3)}}, {nav::kNoRing}, {});
+		expectRefused({.moves = {{rings[0], wide}}}, {}, {rings[0]});
+		// Once the hut has gone from the north side, one triangle runs the whole length of it.
+		expectRefused({.moves = {{rings[1], hut(0.3, -15.0, 0.2)}}}, {}, {rings[1]});
+		EXPECT_EQ(mesh.applyPatch({.removes = {rings[1]}}).refused, 0);
+		expectRefused({.adds = {blocked(hut(0.3, -15.0, 0.2), 4)}}, {nav::kNoRing}, {});
+		EXPECT_EQ(mesh.applyPatch({.removes = {nav::kNoRing}}).refused, 0);
+	}
+}
+
+TEST(GlobePatchableMesh, OutlinesNamedTwiceOrGone) {
+	const Planet planet(kEarthRadiusMillimeters);
+	const Frame	 frame(planet, placeAtLatitudeLongitude(planet, 60.0, 40.0));
+	const auto	 square = [&frame](double at, double size) {
+		  return placesOf(frame, {{at, at}, {at + size, at}, {at + size, at + size}, {at, at + size}});
+	};
+	const std::vector<Place> field = square(0.0, 20.0);
+	const std::vector<Place> near = square(3.0, 2.0);
+	const std::vector<Place> far = square(9.0, 2.0);
+	const std::vector<Place> further = square(14.0, 2.0);
+	struct Case {
+		PatchEdits		   edits;
+		std::vector<Place> left; // where the hut is afterwards, if it is
+	};
+	// The field is outline 0 and the hut 1.
+	const std::vector<Case> cases{
+		{{.removes = {1, 1}}, {}},
+		{{.removes = {1}, .moves = {{1, far}}}, {}},
+		{{.moves = {{1, far}, {1, further}}}, far},
+		{{.moves = {{1, near}, {1, far}}}, near},
+		{{.removes = {nav::kNoRing, nav::kGroundToken, 2, 1000}, .moves = {{nav::kNoRing, far}, {2, far}}}, near},
+	};
+	for (std::size_t at = 0; at < cases.size(); ++at) {
+		Patched patched(planet);
+		patched.add({ground(field, 1), blocked(near, 2)});
+		const PatchReport report = patched.mesh.applyPatch(cases[at].edits);
+		EXPECT_EQ(report.refused, 0) << at;
+		if (cases[at].left.empty()) {
+			patched.drawn.erase(2);
+		} else {
+			patched.drawn[2].ring = cases[at].left;
+		}
+		// No id is given out twice after it.
+		patched.add({blocked(square(6.0, 1.0), 3), blocked(square(18.0, 1.0), 4)});
+		EXPECT_NE(patched.ids[3], patched.ids[4]) << at;
+		EXPECT_EQ(patched.mesh.validate(), "") << at;
+		EXPECT_TRUE(fixedEdges(patched.mesh) == fixedEdges(wholeMesh(planet, patched.drawn))) << at;
+	}
+	// One that was removed before.
+	Patched patched(planet);
+	patched.add({ground(field, 1), blocked(near, 2)});
+	const RingId hut = patched.ids[2];
+	patched.remove({2});
+	EXPECT_TRUE(patched.mesh.applyPatch({.removes = {hut}, .moves = {{hut, far}}}).changes.empty());
+	patched.add({blocked(near, 3), blocked(far, 4)});
+	EXPECT_NE(patched.ids[3], patched.ids[4]);
+	EXPECT_EQ(patched.mesh.validate(), "");
+}
+
+// Finding which of many edits touch each other doesn't take comparing every two.
+TEST(GlobePatchableMesh, ManyEditsApart) {
+	constexpr int kAcross = 40;
+	const Planet  planet(kEarthRadiusMillimeters);
+	const Frame	  frame(planet, placeAtLatitudeLongitude(planet, 60.0, 40.0));
+	PatchEdits	  edits;
+	for (int at = 0; at < kAcross * kAcross; ++at) {
+		const Meters corner{at % kAcross * 3.0, at / kAcross * 3.0};
+		edits.adds.push_back(ground(placesOf(frame, {corner, corner + Meters{1.0, 0.0}, corner + Meters{0.0, 1.0}}), at + 1));
+	}
+	PatchableMesh	  mesh(planet);
+	const PatchReport report = mesh.applyPatch(edits);
+	EXPECT_EQ(mesh.liveTriangleCount(), kAcross * kAcross);
+	EXPECT_LT(report.boxesCompared, 20 * kAcross * kAcross);
+	EXPECT_EQ(mesh.validate(), "");
+}

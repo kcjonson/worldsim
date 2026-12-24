@@ -168,69 +168,12 @@ namespace geometry::nav {
 			return across.inBounds == into.inBounds && across.blockedRings == into.blockedRings;
 		}
 
-		// Common-knowledge obstacles for the stored corridor widths: water and placed obstacles
-		// (faceBlocker < 0). Walls (faceBlocker > 0) depend on belief: the all-walls width
-		// counts every one, and a path query measures the walls its belief holds (PathQuery.cpp)
-		// with the same search.
-		bool isCommonKnowledgeBlocked(std::int64_t faceBlocker) {
-			return faceBlocker < 0 && faceBlocker != kNoBlocker;
-		}
-
 	} // namespace
 
-	CorridorWidths corridorWidthMm(const NavView& viewIn, WidthSearch& search, std::int32_t ti, int apex, std::int64_t maxClearanceMm) {
-		const NavView view = viewIn.resolved();
-		search.visited.growTo(static_cast<std::size_t>(view.triangleSlots()));
-		auto restamp = [&search] {
-			// A wrapped stamp would match marks left by searches long ago.
-			if (++search.stamp == 0) {
-				search.visited.zero();
-				search.stamp = 1;
-			}
-		};
-		auto firstVisit = [&search](std::int32_t t) {
-			std::uint32_t& mark  = search.visited[static_cast<std::size_t>(t)];
-			const bool	   fresh = mark != search.stamp;
-			mark				 = search.stamp;
-			return fresh;
-		};
-		// The two predicates differ only on wall faces: a search that reads none gives both.
-		bool readWall  = false;
-		auto everyWall = [&view, &readWall](std::int32_t triangle) {
-			const NavTriangle& tri = view.triangle(triangle);
-			readWall			   = readWall || tri.faceBlocker > 0;
-			return tri.faceBlocker != kNoBlocker;
-		};
-		restamp();
-		const corridor::Width allWalls = corridor::widthAt(view, everyWall, firstVisit, ti, apex, maxClearanceMm);
-		CorridorWidths		  widths;
-		widths.allWalls = allWalls.mm;
-		if (allWalls.face == corridor::kOutsideMesh) {
-			widths.allWallsBlocker = kMeshEdgeBlocker;
-		} else if (allWalls.face != corridor::kNoFace) {
-			const NavTriangle& setter = view.triangle(allWalls.face);
-			widths.allWallsBlocker	  = setter.faceBlocker;
-			widths.allWallsDoor		  = setter.faceOpening != kNoOpening;
-		}
-		corridor::anyAroundVertex(view, ti, view.triangle(ti).v[static_cast<std::size_t>(apex)], [&](std::int32_t triangle) {
-			const NavTriangle& face = view.triangle(triangle);
-			if (face.faceBlocker <= 0) {
-				return false;
-			}
-			if (face.faceOpening != kNoOpening || (widths.apexWall != kNoBlocker && widths.apexWall != face.faceBlocker)) {
-				widths.apexWall = kMixedWallsBlocker;
-				return true;
-			}
-			widths.apexWall = face.faceBlocker;
-			return false;
-		});
-		widths.commonKnowledge = widths.allWalls;
-		if (readWall) {
-			auto blocked = [&view](std::int32_t triangle) { return isCommonKnowledgeBlocked(view.triangle(triangle).faceBlocker); };
-			restamp();
-			widths.commonKnowledge = corridor::widthAt(view, blocked, firstVisit, ti, apex, maxClearanceMm).mm;
-		}
-		return widths;
+	CorridorWidths corridorWidthMm(const NavView& view, WidthSearch& search, std::int32_t tri, int apex, std::int64_t maxClearanceMm) {
+		const NavView now = view.resolved();
+		search.visited.growTo(static_cast<std::size_t>(now.triangleSlots()));
+		return corridor::storedWidths(now, search, tri, apex, maxClearanceMm);
 	}
 
 	bool storesCorridorWidths(const NavTriangle& t, int apex, const CorridorWidths& widths) {
@@ -334,41 +277,12 @@ namespace geometry::nav {
 
 	FaceTags classifyCover(const std::vector<const SampleRing*>& containing) {
 		// Smallest area first; equal areas by content.
-		auto ranksBefore = [](const SampleRing& a, const SampleRing& b) {
+		return classifyCover(containing, [](const SampleRing& a, const SampleRing& b) {
 			if (a.areaDoubledAbs != b.areaDoubledAbs) {
 				return a.areaDoubledAbs < b.areaDoubledAbs;
 			}
 			return std::tie(a.provenance, a.opening, a.ring3) < std::tie(b.provenance, b.opening, b.ring3);
-		};
-		const SampleRing* solid		 = nullptr;
-		const SampleRing* water		 = nullptr;
-		int				  waterDepth = 0;
-		for (const SampleRing* br : containing) {
-			if (br->coverOnly) {
-				continue;
-			}
-			if (br->holeCapable) {
-				++waterDepth;
-				if (water == nullptr || ranksBefore(*br, *water)) {
-					water = br;
-				}
-			} else if (solid == nullptr || ranksBefore(*br, *solid)) {
-				solid = br;
-			}
-		}
-		const bool		   solidTagged	= solid != nullptr;
-		const std::int64_t solidBlocker = solidTagged ? solid->provenance : kNoBlocker;
-		const std::int64_t solidOpening = solidTagged ? solid->opening : kNoOpening;
-		const std::int64_t waterBlocker = water != nullptr ? water->provenance : kNoBlocker;
-		const std::int64_t waterOpening = water != nullptr ? water->opening : kNoOpening;
-
-		if (solidTagged) {
-			return {solidBlocker, solidOpening};
-		}
-		if (waterDepth % 2 == 1) {
-			return {waterBlocker, waterOpening};
-		}
-		return {};
+		});
 	}
 
 	RingEdgeBoxes ringEdgeBoxes(const std::vector<Vec2i64>& outline) {
