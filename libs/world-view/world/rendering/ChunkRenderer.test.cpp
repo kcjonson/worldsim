@@ -58,7 +58,7 @@ namespace {
 		world::ChunkManager chunks(std::make_unique<NoGroundSampler>(), world::grove::CanopyCover{}, 1);
 		chunks.setLoadRadius(1);
 		chunks.setUnloadRadius(2);
-		chunks.update(view.center(), view.visibleArea(kViewportWidth, kViewportHeight, kPixelsPerMeter).sizeMeters);
+		chunks.update(view.center(), view.visibleGround(kViewportWidth, kViewportHeight, kPixelsPerMeter).boxFrom(view.center()).size);
 		return chunks.viewChunks();
 	}
 

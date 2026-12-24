@@ -2,7 +2,7 @@
 
 ## Summary
 
-Every garment a colonist wears is an item now, with an id, colours, and an owner that stay with it on the body, in a pack, or in a Storage Box. Colonists look as they did. Nobody changes clothes yet, and a garment lying on the ground isn't drawn yet.
+Every garment a colonist wears is an item now, with an id, colours, and an owner that stay with it on the body, in a pack, or in a Storage Box. Colonists look as they did. Nobody changes clothes yet, and a garment lying on the ground wasn't drawn until [A garment by itself](./2026-12-23-garment-alone.md).
 
 ## Details
 

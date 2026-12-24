@@ -140,6 +140,10 @@ All outerwear
 
 A garment goes by its `label`. At each level the branches come first and then the garments, each by name. Branches are one branch when their names are the same letter for letter, so write a shipped one as it is written here: Shirts, Armour, Coats, Jackets, Helmets. Each starts with a capital, or with a letter of an alphabet other than a to z. A garment in several slots is in the tree of each, under the same branches. A garment worn only on the back is in none.
 
+#### On the ground
+
+A garment with nobody in it, on the ground and in the asset manager, is drawn from the same drawings or pieces: seen from the front on the figure's base body, the arms held out a little, with nothing to draw or write for it. Through an open collar, an open coat, or a helmet's face shows the inside of its back, a good deal darker than the outside, so draw the back of anything that opens. A garment that is only a pack is seen from behind.
+
 #### What is drawn over what
 
 Along one bone only the outermost piece shows, and where no piece covers a bone the skin does. Drawn cloth is painted over the pieces, and what a drawing leaves open shows what is under it.

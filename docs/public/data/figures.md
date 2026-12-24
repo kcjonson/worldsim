@@ -99,7 +99,6 @@ A set of garments that can be worn together. Repeatable. A figure with no [wardr
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
 | name | string | - | - | unique in the def | yes | The outfit's name. |
-| under | bool | - | false | true on one outfit at most | no | What a garment is shown over on its own page and in the list of the asset manager. With no such outfit a garment is shown on bare skin. |
 
 Children: `<wear>`, in any order. See [Garments](garments.md#outfits) for `<wear>`, and for [what can be worn together](garments.md#what-can-be-worn-together).
 
@@ -292,7 +291,7 @@ The standing height holds whatever the multipliers: the spine takes up what the 
 
 #### base
 
-The body of a figure nothing has rolled one for: the asset manager's thumbnails and garment previews, what its figure preview opens on, and a creature in the game with no body of its own. A colonist's is rolled (`ranges`, below), and each number of the base body is within what its range rolls. All twelve are required.
+The body of a figure nothing has rolled one for: the asset manager's thumbnail of the figure, what its figure preview opens on, what a garment lies as with nobody in it, and a creature in the game with no body of its own. A colonist's is rolled (`ranges`, below), and each number of the base body is within what its range rolls. All twelve are required.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
@@ -749,7 +748,6 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `<outfit name="%s">: %s is made of a material of the group %s, and '%s' is none` | A `<wear>`'s `material` is no material of the garment's `materialGroup`. |
 | `<outfit name="%s">: %s and %s clash: both fill %s` | Two of its garments are worn in one clothing slot, or both on the back. |
 | `<outfit name="%s"> wears %s twice` | An outfit names a garment once. |
-| `<outfit name="%s">: one outfit has 'under' at most` | Two outfits written `under="true"`. |
 | `<wear> has an empty 'material'; leave it out for the usual one` | `material=""`. |
 | `<outfit name="%s">: its garments have more than one <pack>` | One pack an outfit. |
 | `<figure> has one <wardrobe> at most` | Two wardrobes. |

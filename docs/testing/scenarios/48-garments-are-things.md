@@ -1,9 +1,9 @@
 # Scenario 48: Garments are things
 
 **Status:** ready  
-**Last verified:** 2026-12-23, every step (RelWithDebInfo); steps 1 to 9 but 2 again the same day with owners and materials both in, step 8 over two days; steps 2 and 3 once more with the Equipped and Inventory tabs; step 10 the same day, alone
+**Last verified:** 2026-12-23, every step (RelWithDebInfo); steps 1 to 9 but 2 again the same day with owners and materials both in, step 8 over two days; steps 2 and 3 once more with the Equipped and Inventory tabs; step 10 the same day, alone; steps 11 to 15 the same day, but the click on the grass beside a sleeve in 12; steps 10 to 15 once more with the clothing slots, that click too
 
-A shirt is one thing with its own id, material, and owner, worn, in a pack, or in a Storage Box ([Worn](../../technical/physical-stack-inventory.md#worn)). A garment on the ground isn't drawn yet, so no step lays one there.
+A shirt is one thing with its own id, material, and owner, worn, in a pack, or in a Storage Box ([Worn](../../technical/physical-stack-inventory.md#worn)). On the ground it is drawn by itself, from the front, nobody in it.
 
 ---
 
@@ -21,3 +21,8 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 8. `/api/dev/time?speed=3` for three days, with needs set to 95 now and then: `faults` stays empty and everyone has on what they had. Bob's own shirt is still in his pack and still his; nobody carries it to the Storage Box.
 9. `/api/dev/kill?colonist=<WHO>`: what they wore is gone from `items`.
 10. `/api/dev/wear?colonist=<Bob>&outfit=Guard`, then the same with `garment=LongCoat`: `worn` has both, the Breastplate just before the LongCoat. He is drawn in the coat and the helmet, with no steel through its shoulders.
+11. `/api/dev/time?speed=0`, then `/api/dev/give?material=Shirt&where=loose&at=X,<Y+4>&madeOf=RustLinen`, and the same 2 m apart for two more Shirts of RustLinen, one of BlueDenim, a LongCoat, Boots, and a Helmet: each lies there by itself from the front, in the dark outline colonists have, no two at one angle, the denim shirt blue, the helmet empty and dark inside.
+12. Click the coat, then the boots, the helmet, and a shirt: each is selected, and its outline follows its edge at the angle it lies. Clicking the grass beside a sleeve picks nothing.
+13. Zoom out and in: each keeps its shape. `/api/dev/teleport` Bob onto the coat: he stands on it, all of him over it.
+14. `/api/control?action=reload`: the game loads again. Lay a shirt and a coat down as in step 11: both are drawn. The log has no error about a garment's template or picture.
+15. Lay a shared Shirt down 3 m from a Storage Box and run `time?speed=1`: a colonist picks it up, the ground is bare where it lay, and it ends in the box, the same `id` and `material`.

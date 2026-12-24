@@ -10,6 +10,7 @@
 #include "assets/figure/FigureGarments.h"
 #include "assets/figure/FigureHead.h"
 #include "assets/figure/FigureOrder.h"
+#include "assets/figure/FigureRings.h"
 #include "assets/figure/FigureScratch.h"
 #include "assets/figure/GarmentSlots.h"
 #include "assets/figure/HeadCloth.h"
@@ -32,8 +33,6 @@
 namespace assets {
 
 	namespace {
-
-		using Ring = ScratchVector<glm::vec2>;
 
 		constexpr float kPatchRimWidth = 0.008F;
 		// A pack's far end is drawn when it faces the viewer by more than this, rimmed this wide.
@@ -65,9 +64,6 @@ namespace assets {
 		// of this many sides.
 		constexpr float kSeamReach = 1.6F;
 		constexpr int	kSeamDiscSides = 16;
-		// Cloth's own drawn edges are a line this far past them, from this density up.
-		constexpr float kClothEdgeWidth = 0.008F;
-		constexpr float kClothEdgeLod = 48.0F;
 		// Below this density a row of cloth is painted whole, not cell by cell.
 		constexpr float kClothCellsLod = 24.0F;
 		// Pixels: hanging cloth is outlined over the legs, and a hollow in its edge this deep on average is not seen filled in.
@@ -76,9 +72,6 @@ namespace assets {
 		constexpr float kOutlineSpill = 1.0F;
 		// Cloth is at a joint when it comes this near it, as a share of the bone.
 		constexpr float kAtJoint = 0.03F;
-		// A rim's corner that turns more than 60 degrees (the cosine of the turn under this) is rounded, not mitred, so
-		// a sharp end does not grow a spike.
-		constexpr float kRoundCornerCosine = 0.5F;
 		// At eye level a figure edge on to the viewer, or lying, counts as facing the viewer: only a back turned to the
 		// viewer by more than this is one.
 		constexpr float kEdgeOn = 0.02F;
@@ -104,213 +97,6 @@ namespace assets {
 		constexpr float kCarriedOutShare = 0.85F;
 		constexpr float kCarriedOverArms = 0.02F;
 
-		/// Which way a ring turns, as insideConvex takes it.
-		float turnOf(std::span<const glm::vec2> ring) {
-			return signedArea(ring) >= 0.0F ? 1.0F : -1.0F;
-		}
-
-		struct Box {
-			glm::vec2 low{std::numeric_limits<float>::max()};
-			glm::vec2 high{std::numeric_limits<float>::lowest()};
-
-			[[nodiscard]] bool apartFrom(const Box& other) const {
-				return low.x > other.high.x || high.x < other.low.x || low.y > other.high.y || high.y < other.low.y;
-			}
-		};
-
-		Box boxOf(std::span<const glm::vec2> ring) {
-			Box box;
-			for (const glm::vec2 point : ring) {
-				box.low = glm::min(box.low, point);
-				box.high = glm::max(box.high, point);
-			}
-			return box;
-		}
-
-		/// Which side of the line along `edge` through `from` a point is on, and how far times the edge's length:
-		/// positive to its left.
-		float sideOf(glm::vec2 edge, glm::vec2 from, glm::vec2 point) {
-			return edge.x * (point.y - from.y) - edge.y * (point.x - from.x);
-		}
-
-		/// The part of `ring` where `sides`, one for each of its points, is not negative.
-		Ring clipToSides(std::span<const glm::vec2> ring, std::span<const float> sides) {
-			Ring out;
-			out.reserve(ring.size() + 1);
-			for (size_t i = 0; i < ring.size(); ++i) {
-				const size_t next = i + 1 < ring.size() ? i + 1 : 0;
-				if (sides[i] >= 0.0F) {
-					out.push_back(ring[i]);
-				}
-				if ((sides[i] >= 0.0F) != (sides[next] >= 0.0F)) {
-					out.push_back(ring[i] + (ring[next] - ring[i]) * (sides[i] / (sides[i] - sides[next])));
-				}
-			}
-			return out;
-		}
-
-		/// The part of the convex `whole` inside the convex `clip`.
-		Ring clipConvex(std::span<const glm::vec2> whole, std::span<const glm::vec2> clip) {
-			// The box of `whole` past an edge by more than this, either way, says the side of every point without a look
-			// at them, rounding included.
-			constexpr float		 kClear = 1.0e-6F;
-			const float			 sign = turnOf(clip);
-			const Box			 box = boxOf(whole);
-			const glm::vec2		 middle = (box.low + box.high) / 2.0F;
-			const glm::vec2		 half = (box.high - box.low) / 2.0F;
-			Ring				 subject(whole.begin(), whole.end());
-			ScratchVector<float> sides;
-			sides.reserve(whole.size() + clip.size());
-			for (size_t i = 0; i < clip.size() && subject.size() >= 3; ++i) {
-				const glm::vec2 from = clip[i];
-				const glm::vec2 edge = clip[i + 1 < clip.size() ? i + 1 : 0] - from;
-				const float		middleSide = sign * sideOf(edge, from, middle);
-				const float		reach = std::abs(edge.x) * half.y + std::abs(edge.y) * half.x;
-				if (middleSide + reach < -kClear) {
-					return {};
-				}
-				if (middleSide - reach > kClear) {
-					continue;
-				}
-				sides.resize(subject.size());
-				float least = 0.0F;
-				for (size_t point = 0; point < subject.size(); ++point) {
-					sides[point] = sign * sideOf(edge, from, subject[point]);
-					least = std::min(least, sides[point]);
-				}
-				if (least < 0.0F) {
-					subject = clipToSides(subject, sides);
-				}
-			}
-			return subject.size() >= 3 ? subject : Ring{};
-		}
-
-		/// The convex `whole` less the convex `hole`, as convex pieces that do not overlap: all of it for a hole that is
-		/// no polygon.
-		ScratchVector<Ring> convexDifference(std::span<const glm::vec2> whole, std::span<const glm::vec2> hole) {
-			ScratchVector<Ring> pieces;
-			Ring				subject(whole.begin(), whole.end());
-			if (hole.size() < 3) {
-				if (subject.size() >= 3) {
-					pieces.push_back(std::move(subject));
-				}
-				return pieces;
-			}
-			const float			 sign = turnOf(hole);
-			ScratchVector<float> inward;
-			ScratchVector<float> outward;
-			for (size_t i = 0; i < hole.size() && subject.size() >= 3; ++i) {
-				const glm::vec2 from = hole[i];
-				const glm::vec2 edge = hole[(i + 1) % hole.size()] - from;
-				inward.clear();
-				outward.clear();
-				for (const glm::vec2 point : subject) {
-					inward.push_back(sign * sideOf(edge, from, point));
-					outward.push_back(-inward.back());
-				}
-				Ring outside = clipToSides(subject, outward);
-				if (outside.size() >= 3 && std::abs(signedArea(outside)) > 1.0e-9F) {
-					pieces.push_back(std::move(outside));
-				}
-				subject = clipToSides(subject, inward);
-			}
-			return pieces;
-		}
-
-		/// The convex hull of `points`.
-		Ring hullOf(Ring points) {
-			std::ranges::sort(points, beforeInHull);
-			points.erase(std::unique(points.begin(), points.end()), points.end());
-			Ring hull(points.size() * 2);
-			hull.resize(hullOfSorted(points, hull));
-			return hull;
-		}
-
-		/// The convex `pieces` less every one of the convex `holes`.
-		ScratchVector<Ring> convexDifference(ScratchVector<Ring> pieces, const ScratchVector<Ring>& holes) {
-			for (const Ring& hole : holes) {
-				ScratchVector<Ring> left;
-				for (Ring& piece : pieces) {
-					if (boxOf(piece).apartFrom(boxOf(hole))) {
-						left.push_back(std::move(piece));
-						continue;
-					}
-					std::ranges::move(convexDifference(piece, hole), std::back_inserter(left));
-				}
-				pieces = std::move(left);
-			}
-			return pieces;
-		}
-
-		/// A convex ring grown outward by `distance`, its corners mitred and its sharp ones rounded.
-		Ring grown(std::span<const glm::vec2> ring, float distance) {
-			const size_t count = ring.size();
-			if (count < 3) {
-				return {ring.begin(), ring.end()};
-			}
-			const float sign = turnOf(ring);
-			const auto	outward = [&](size_t index) {
-				 const glm::vec2 edge = ring[index + 1 < count ? index + 1 : 0] - ring[index];
-				 const float	 length = glm::length(edge);
-				 return length > 0.0F ? glm::vec2{edge.y, -edge.x} * (sign / length) : glm::vec2{0.0F};
-			};
-			Ring out;
-			out.reserve(count * 2);
-			glm::vec2 after = outward(count - 1);
-			for (size_t i = 0; i < count; ++i) {
-				const glm::vec2 before = after;
-				after = outward(i);
-				const glm::vec2 sum = before + after;
-				if (glm::dot(before, after) >= kRoundCornerCosine) {
-					out.push_back(ring[i] + sum * (2.0F / glm::dot(sum, sum) * distance));
-					continue;
-				}
-				out.push_back(ring[i] + before * distance);
-				if (glm::dot(sum, sum) > 1.0e-12F) {
-					out.push_back(ring[i] + glm::normalize(sum) * distance);
-				}
-				out.push_back(ring[i] + after * distance);
-			}
-			return out;
-		}
-
-		/// A convex ring less the strip within `distance` of its edge.
-		Ring shrunk(std::span<const glm::vec2> ring, float distance) {
-			const float			 sign = turnOf(ring);
-			Ring				 subject(ring.begin(), ring.end());
-			ScratchVector<float> sides;
-			for (size_t i = 0; i < ring.size() && subject.size() >= 3; ++i) {
-				const glm::vec2 edge = ring[(i + 1) % ring.size()] - ring[i];
-				const float		inside = distance * glm::length(edge);
-				sides.clear();
-				for (const glm::vec2 point : subject) {
-					sides.push_back(sign * sideOf(edge, ring[i], point) - inside);
-				}
-				subject = clipToSides(subject, sides);
-			}
-			return subject.size() >= 3 ? subject : Ring{};
-		}
-
-		/// A shape that is star-shaped about the mean of its points, as a fan from there.
-		void appendStarFill(std::span<const glm::vec2> ring, cedar::Color color, TriangleWork& out) {
-			if (ring.size() < 3) {
-				return;
-			}
-			glm::vec2 middle{0.0F};
-			for (const glm::vec2 point : ring) {
-				middle += point;
-			}
-			const uint32_t centre = out.add(middle / static_cast<float>(ring.size()), color);
-			const uint32_t first = out.add(ring[0], color);
-			uint32_t	   previous = first;
-			for (size_t i = 1; i < ring.size(); ++i) {
-				const uint32_t current = out.add(ring[i], color);
-				out.indices.insert(out.indices.end(), {centre, previous, current});
-				previous = current;
-			}
-			out.indices.insert(out.indices.end(), {centre, previous, first});
-		}
-
 		/// How far a tone of `outline` is shifted off it: `share` of its smaller side, a pixel and a half at least, and
 		/// never past kMostToneShift of that side.
 		float toneShift(std::span<const glm::vec2> outline, float share, float pixelsPerMeter) {
@@ -326,27 +112,6 @@ namespace assets {
 				point += by;
 			}
 			return out;
-		}
-
-		/// The stretch of the line `from` `to` that is inside the convex `ring`, as shares of the line.
-		std::optional<std::pair<float, float>> stretchInside(std::span<const glm::vec2> ring, glm::vec2 from, glm::vec2 to) {
-			const float sign = turnOf(ring);
-			float		enters = 0.0F;
-			float		leaves = 1.0F;
-			for (size_t i = 0; i < ring.size(); ++i) {
-				const glm::vec2 along = ring[(i + 1) % ring.size()] - ring[i];
-				const float		fromInside = sign * sideOf(along, ring[i], from);
-				const float		toInside = sign * sideOf(along, ring[i], to);
-				if (fromInside < 0.0F && toInside < 0.0F) {
-					return std::nullopt;
-				}
-				if (fromInside < 0.0F) {
-					enters = std::max(enters, fromInside / (fromInside - toInside));
-				} else if (toInside < 0.0F) {
-					leaves = std::min(leaves, fromInside / (fromInside - toInside));
-				}
-			}
-			return enters < leaves ? std::optional{std::pair{enters, leaves}} : std::nullopt;
 		}
 
 		/// An opaque colour under the head's shadow crescent.
@@ -465,7 +230,6 @@ namespace assets {
 			void				  cutWhole(Part& part, const PartLayer& layer, float from, float to);
 			void				  wrapSlots(Part& part);
 			void				  wrapHang(Part& part);
-			[[nodiscard]] float	  bodyFootOn(const FigureHang& hang) const;
 			[[nodiscard]] HangSurface surfaceOf(const Part& hang) const;
 			[[nodiscard]] LoftGeometry hangRings(HangSurface& surface, float to) const;
 			void				  addCloth(Part& part, const ClothLayer& layer, WrappedCloth wrapped);
@@ -474,7 +238,7 @@ namespace assets {
 			void				  addHangingEntries(std::span<const FigurePartSpan> spans);
 			void				  outlineFarSides();
 			void				  drawFarSide(const Part& part);
-			void				  drawClothEdges(const ClothFace& face, const Ring* within = nullptr);
+			void				  drawClothEdges(const ClothFace& face, const Ring* within = nullptr) { appendClothEdges(face, view, pixelsPerMeter, within, work); }
 			void				  paintSkirtOver(const Part& part, const PartCloth& cloth, bool rimmed);
 			void				  paintHangOutlines(const Ring* within);
 			void				  paintHangsOver(const Ring& region);
@@ -782,24 +546,17 @@ namespace assets {
 				const auto		joint = std::ranges::find(cut.grid.rows, bones.marks[1]);
 				const size_t	jointRow = bones.boneCount == 2 ? static_cast<size_t>(joint - cut.grid.rows.begin()) : cut.grid.rowCount();
 				const bool		mirrored = layer.slot->mirrorOf.has_value();
-				// Below the hips the cloth of a garment with a skirt is on the skirt: the trunk draws in there and the skirt
-				// goes out, and one drawn edge down both would have a step in it.
-				std::optional<HangSurface> skirt;
-				const auto				   ownHang = std::ranges::find_if(hangParts, [&](size_t hang) { return parts[hang].hang != nullptr && parts[hang].hang->worn == layer.worn; });
+				std::optional<BodySkirt> skirt;
+				const auto				 ownHang = std::ranges::find_if(hangParts, [&](size_t hang) { return parts[hang].hang != nullptr && parts[hang].hang->worn == layer.worn; });
 				if (layer.slot->slot == GarmentSlot::Body && !args.clip.seated && ownHang != hangParts.end()) {
-					skirt = surfaceOf(parts[*ownHang]);
+					skirt = BodySkirt{.surface = surfaceOf(parts[*ownHang]), .overlap = bodyFootOn(*parts[*ownHang].hang, args.figure, args.body)};
 				}
-				// How far down `legs` the bottom of `body` is.
-				const float overlap = skirt.has_value() ? bodyFootOn(*parts[*ownHang].hang) : 0.0F;
 				addCloth(part, layer, wrapCloth({
 					.cut = cut,
 					.firstRow = layer.bone == 0 ? 0 : jointRow,
 					.rowCount = layer.bone == 0 ? jointRow : cut.grid.rowCount() - jointRow,
 					.mirrored = mirrored,
-					.place = [&](SlotSide side, glm::vec2 at) {
-						const float around = aroundBody(layer.slot->slot, side, at.x, mirrored);
-						return skirt.has_value() && at.y > kBodyHips ? skirt->point(around, overlap * (at.y - kBodyHips) / (kBodyCrotch - kBodyHips)) : surface.point(around, at.y);
-					},
+					.place = [&](SlotSide side, glm::vec2 at) { return clothPoint(layer.slot->slot, surface, skirt.has_value() ? &*skirt : nullptr, side, at, mirrored); },
 					.view = projection,
 					.colors = layer.worn->colors,
 					.leftOut = &layer.covered,
@@ -811,31 +568,15 @@ namespace assets {
 				if (draws(part.def->toneLod)) {
 					lightCloth(part, loftGeometry(part.spec, skirt.has_value() ? hipsOnTorso(skeleton, args.body) : 0.0F, 1.0F, layer.standOff, detail, ringShares));
 					if (skirt.has_value()) {
-						lightCloth(part, hangRings(*skirt, overlap));
+						lightCloth(part, hangRings(skirt->surface, skirt->overlap));
 					}
 				}
 			}
 		}
 
-		/// How far down the template of `legs` the bottom of `body` is.
-		float Builder::bodyFootOn(const FigureHang& hang) const {
-			return kLegsKnee * args.figure.skeleton.spineBelow / args.body.boneLengths[SkeletonDef::limbBone(hang.limb, 0)];
-		}
-
 		/// What a drawn hang's cloth lies on.
 		HangSurface Builder::surfaceOf(const Part& hang) const {
-			// Over a seated lap the top ring stands upright before the trunk, whose own lies flat.
-			std::optional<ClothRing> waist;
-			if (!args.clip.seated) {
-				const LoftSpec&	  torso = parts[kTorsoPart].spec;
-				const float		  hips = hipsOnTorso(args.figure.skeleton, args.body);
-				const LoftSection section = sectionAt(args.body.sections[SkeletonDef::kSpineBone], hips);
-				waist = ClothRing(
-					torso.start + torso.along * (hips * torso.length) + torso.front * section.forward, torso.across, torso.front,
-					glm::vec2{section.width, section.depth} + hang.hang->cloth->looseStart, torso.exponent
-				);
-			}
-			return HangSurface(hang.spec, hang.hang->marks, waist);
+			return assets::surfaceOf(*hang.hang, hang.spec, args.clip.seated ? nullptr : &parts[kTorsoPart].spec, args.figure, args.body);
 		}
 
 		/// The rings a hang's cloth is lit by, from its top to `to` on the template of `legs`.
@@ -1079,7 +820,7 @@ namespace assets {
 			}
 			HangSurface surface = surfaceOf(skirt);
 			Ring		seat;
-			for (const LoftGeometry& below : {loftGeometry(part.spec, 0.0F, hipsOnTorso(args.figure.skeleton, args.body), cloth.layer->standOff, detail, ringShares), hangRings(surface, bodyFootOn(*skirt.hang))}) {
+			for (const LoftGeometry& below : {loftGeometry(part.spec, 0.0F, hipsOnTorso(args.figure.skeleton, args.body), cloth.layer->standOff, detail, ringShares), hangRings(surface, bodyFootOn(*skirt.hang, args.figure, args.body))}) {
 				for (const Segment& segment : segmentsOf(below)) {
 					seat.insert(seat.end(), segment.hull.begin(), segment.hull.end());
 				}
@@ -1090,37 +831,6 @@ namespace assets {
 					drawClothEdges(hanging.wrapped.nearSide, &seat);
 				}
 				paintCloth(hanging, &seat);
-			}
-		}
-
-		/// The line along cloth's own drawn edges. Its inner half goes under the cloth.
-		void Builder::drawClothEdges(const ClothFace& face, const Ring* within) {
-			if (!draws(kClothEdgeLod)) {
-				return;
-			}
-			for (const std::vector<glm::vec2>& line : face.lines) {
-				// It is broken where it doubles back, as a cuff seen edge on does, since a mitre there is a spike.
-				size_t from = 0;
-				for (size_t point = 1; point < line.size(); ++point) {
-					if (point + 1 < line.size() && glm::dot(line[point] - line[point - 1], line[point + 1] - line[point]) > 0.0F) {
-						continue;
-					}
-					cedar::TessellatedMesh band;
-					appendOpenStroke(std::span(line).subspan(from, point + 1 - from), view.outlineColor, 2.0F * lineWidth(kClothEdgeWidth), 0.0F, band);
-					if (within == nullptr) {
-						work.append(band);
-					} else {
-						for (size_t corner = 0; corner + 2 < band.indices.size(); corner += 3) {
-							Ring triangle;
-							for (size_t next = 0; next < 3; ++next) {
-								const cedar::Vec2 vertex = band.vertices[band.indices[corner + next]];
-								triangle.emplace_back(vertex.x, vertex.y);
-							}
-							appendConvexFill(clipConvex(triangle, *within), view.outlineColor, work);
-						}
-					}
-					from = point;
-				}
 			}
 		}
 

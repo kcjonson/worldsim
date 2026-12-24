@@ -6,6 +6,7 @@
 #include "world/coordinates/WorldPointTestSupport.h"
 
 #include "world/chunk/ApronField.h"
+#include "world/chunk/Chunk.h"
 #include "world/chunk/ChunkSampleResult.h"
 #include "world/chunk/TerrainPolygonBuilder.h"
 
@@ -14,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <memory>
 #include <set>
 #include <vector>
 
@@ -127,6 +129,23 @@ namespace world {
 		EXPECT_EQ(seen, (std::set<Biome>{Biome::TemperateGrassland, Biome::SemiDesert, Biome::Ocean}));
 		EXPECT_GT(water, 1000U);
 		EXPECT_EQ(compared, 4U * (4U * kApronTiles * kChunkSize + 4U * kApronTiles * kApronTiles));
+	}
+
+	// A chunk's biome at a place is that of the ground under it, up to the last nanometre before the next chunk.
+	TEST(TileBiomesTest, AChunkAnswersForTheBiomeAtAPlace) {
+		const WorldGrid::Scope grid{test::earthSheet()};
+		const ChunkCoordinate  coord{Sheet::Main, 0, 0};
+		const auto			   chunk = std::make_unique<Chunk>(coord, sampleOf(coord, threeBiomeWorld), kSeed, test::earthSheet());
+		chunk->generate();
+		std::set<Biome> seen;
+		for (uint16_t y = 0; y < kChunkSize; y += 73) {
+			for (uint16_t x = 0; x < kChunkSize; ++x) {
+				const Biome biome = chunk->biomeAt(WorldPoint(coord, glm::dvec2(x + 0.999999999, y + 0.25)));
+				ASSERT_EQ(biome, chunk->getTile(x, y).primaryBiome) << x << ", " << y;
+				seen.insert(biome);
+			}
+		}
+		EXPECT_GT(seen.size(), 1U) << "the edge crosses the chunk";
 	}
 
 	// At tile (73, 214) of these corners the grassland scores 0.85000002 and the semi-desert 0.15000007,
