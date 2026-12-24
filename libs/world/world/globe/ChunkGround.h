@@ -33,6 +33,11 @@ namespace world::globe {
 		// Its `shoresBeyond` is empty: for those, a chunk would have to look 20 m further.
 		geometry::globe::WaterOutline water;
 
+		// The same water told apart, for who walks there, where some of the chunk's can be waded. Where none can, both are
+		// empty and all of `water` is in the way.
+		geometry::globe::WaterOutline deepWater;
+		geometry::globe::WaterOutline wadedWater;
+
 		std::int64_t noiseSamples = 0;
 
 		std::size_t bytes() const;
@@ -43,6 +48,7 @@ namespace world::globe {
 		const worldgen::globe::PlanetBiomes&		  planet;
 		std::span<const geometry::globe::GroundPatch> water; // rivers and ponds, whole, in any order; more changes nothing
 		ChunkName									  name;
+		std::span<const geometry::globe::GroundPatch> wadedWater{}; // more of the same, that a walker gets through
 	};
 	ChunkGround makeChunkGround(const ChunkGroundArgs& args);
 

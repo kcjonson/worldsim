@@ -14,6 +14,7 @@ namespace world::globe {
 
 	using geometry::globe::GroundLine;
 	using geometry::globe::GroundPatch;
+	using geometry::globe::WaterOutline;
 
 	namespace {
 
@@ -33,9 +34,9 @@ namespace world::globe {
 
 		// The patches that may have ground within kChunkWaterMeters of the chunk. What takes them can't look right round the
 		// planet. A cap smaller than half of it has all the ground between its corners, so none that matters is left out.
-		std::vector<GroundPatch> waterInReach(const ChunkGroundArgs& args) {
+		std::vector<GroundPatch> inReach(const ChunkGroundArgs& args, std::span<const GroundPatch> patches) {
 			std::vector<GroundPatch> out;
-			if (args.water.empty()) {
+			if (patches.empty()) {
 				return out;
 			}
 			const GroundMesh& mesh = args.chunks.mesh();
@@ -48,7 +49,7 @@ namespace world::globe {
 				corners.push_back(spotToward(glm::dvec3(directionOf(mesh.place(point)))));
 			}
 			const Cap chunk = capOver(args.chunks.frame(args.name).up() * radius, corners);
-			for (const GroundPatch& patch : args.water) {
+			for (const GroundPatch& patch : patches) {
 				corners.clear();
 				glm::dvec3 sum(0.0);
 				for (const std::vector<geometry::globe::Place>& loop : patch.loops) {
@@ -70,13 +71,16 @@ namespace world::globe {
 			return out;
 		}
 
+		std::size_t linksHeld(const WaterOutline& water) {
+			return water.shores.capacity() + water.coveredBorder.capacity() + water.shoresBeyond.capacity();
+		}
+
 	} // namespace
 
 	std::size_t ChunkGround::bytes() const {
 		return amounts.capacity() + edges.runs.capacity() * sizeof(GroundEdges::Run) + edges.steps.capacity() * sizeof(GroundEdges::Step) +
 			   static_cast<std::size_t>(points.lastRow() - points.firstRow() + 1) * sizeof(MeshWindow::Run) +
-			   (water.shores.capacity() + water.coveredBorder.capacity() + water.shoresBeyond.capacity()) *
-				   sizeof(geometry::globe::ShoreLink);
+			   (linksHeld(water) + linksHeld(deepWater) + linksHeld(wadedWater)) * sizeof(geometry::globe::ShoreLink);
 	}
 
 	ChunkGround makeChunkGround(const ChunkGroundArgs& args) {
@@ -92,12 +96,16 @@ namespace world::globe {
 		if (biomes.allWater) {
 			sea.assign(window.size(), kFarthestFromEdge);
 		}
-		std::vector<GroundPatch> water = waterInReach(args);
-		std::vector<float>		 depth = waterDepth(mesh, window, water);
+		std::vector<GroundPatch>	   deep = inReach(args, args.water);
+		const std::vector<GroundPatch> waded = inReach(args, args.wadedWater);
+		std::vector<GroundPatch>	   water = deep;
+		water.insert(water.end(), waded.begin(), waded.end());
+		std::vector<float> depth = waterDepth(mesh, window, water);
 		if (!sea.empty()) {
 			GroundPatch patch = seaPatch(mesh, window, sea);
 			if (!patch.loops.empty()) {
-				water.push_back(std::move(patch));
+				water.push_back(patch);
+				deep.push_back(std::move(patch));
 			}
 		}
 
@@ -118,13 +126,23 @@ namespace world::globe {
 					}
 				}
 			}
-			out.water = geometry::globe::waterOutline(
-				{.planet = mesh.planet(), .water = water, .chunk = ground, .neighbourBorders = neighbourBorders}
-			);
-			out.water.shoresBeyond.clear();
-			out.water.shoresBeyond.shrink_to_fit(); // = {} would keep the memory
-			out.water.shores.shrink_to_fit();
-			out.water.coveredBorder.shrink_to_fit();
+			const auto outlineOf = [&](std::span<const GroundPatch> patches) {
+				WaterOutline outline = geometry::globe::waterOutline(
+					{.planet = mesh.planet(), .water = patches, .chunk = ground, .neighbourBorders = neighbourBorders}
+				);
+				outline.shoresBeyond.clear();
+				outline.shoresBeyond.shrink_to_fit(); // = {} would keep the memory
+				outline.shores.shrink_to_fit();
+				outline.coveredBorder.shrink_to_fit();
+				return outline;
+			};
+			out.water = outlineOf(water);
+			if (!waded.empty()) {
+				out.wadedWater = outlineOf(waded);
+				if (!out.wadedWater.shores.empty() || !out.wadedWater.coveredBorder.empty()) {
+					out.deepWater = outlineOf(deep);
+				}
+			}
 		}
 
 		if (depth.empty()) {

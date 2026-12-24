@@ -320,6 +320,27 @@ TEST_P(ChunkGroundTests, NothingShowsWhereRowsAndLapsBegin) {
 	std::swap(biomes, grass);
 }
 
+// Told apart or not, it is the same water, and the deep part is what there is without the rest.
+TEST_P(ChunkGroundTests, WaterThatCanBeWadedIsToldApart) {
+	const ChunkName			 name = test_support::nextShoreChunk(chunks, biomes, world::globe::testing::chunkSamples(chunks).front());
+	const Place				 middle = chunks.frame(name).origin();
+	const auto				 river = test_support::makeRiver({.planet = planet, .middle = middle, .lengthMeters = 300.0});
+	const auto				 stream =
+		test_support::makeRiver({.planet = planet, .middle = middle, .lengthMeters = 300.0, .widthMeters = 1.0, .heading = 2.0});
+	std::vector<GroundPatch> both = river;
+	both.insert(both.end(), stream.begin(), stream.end());
+
+	const ChunkGround apart = makeChunkGround({.chunks = chunks, .planet = biomes, .water = river, .name = name, .wadedWater = stream});
+	const ChunkGround together = make(name, both);
+	const ChunkGround deep = make(name, river);
+	EXPECT_EQ(apart.amounts, together.amounts);
+	EXPECT_EQ(apart.water.shores, together.water.shores);
+	EXPECT_EQ(apart.deepWater.shores, deep.water.shores);
+	EXPECT_EQ(apart.deepWater.coveredBorder, deep.water.coveredBorder);
+	EXPECT_FALSE(apart.wadedWater.shores.empty());
+	EXPECT_TRUE(deep.wadedWater.shores.empty() && deep.deepWater.shores.empty());
+}
+
 // One ground has each point, and as much of it as the nearest other lacks. And an edge has the ground it says on each side.
 TEST_P(ChunkGroundTests, EdgesDivideTheGroundsTheySay) {
 	const ChunkName	  name = test_support::nextShoreChunk(chunks, biomes, world::globe::testing::chunkSamples(chunks).front());
