@@ -46,4 +46,7 @@ namespace world::globe {
 	};
 	ChunkGround makeChunkGround(const ChunkGroundArgs& args);
 
+	// The same, worked out over any window with the chunk and kGroundEdgeMeters round it. A larger one changes nothing.
+	ChunkGround makeChunkGround(const ChunkGroundArgs& args, const MeshWindow& window);
+
 } // namespace world::globe

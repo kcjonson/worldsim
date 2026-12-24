@@ -21,9 +21,12 @@ namespace world::globe {
 	}
 
 	ChunkGround makeChunkGround(const ChunkGroundArgs& args) {
+		return makeChunkGround(args, args.chunks.window(args.name, kGroundEdgeMeters));
+	}
+
+	ChunkGround makeChunkGround(const ChunkGroundArgs& args, const MeshWindow& window) {
 		const GroundChunks& chunks = args.chunks;
 		const GroundMesh&	mesh = chunks.mesh();
-		const MeshWindow	window = chunks.window(args.name, kGroundEdgeMeters);
 		const BiomeRegions	biomes = biomeRegions({.mesh = mesh, .window = window, .planet = args.planet});
 
 		std::vector<float> sea = biomes.sea;

@@ -12,8 +12,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <span>
 
 namespace world::globe {
@@ -49,7 +52,7 @@ namespace world::globe {
 		// A share changes by 0.002 a metre between two biomes, less than the waves do nearly everywhere.
 		constexpr float kFlattestLead = 0.0015F;
 
-		// What open water has where none is near. Enough to lie past kAmountMeters from any other.
+		// What open water has at least, wherever it is: it is the bed of a river far from any sea or wetland too.
 		constexpr float kOpenWaterScore = 0.01F;
 
 		// The seaside's own wander (TerrainPolygonBuilder's bank and shore), in metres, near the shore only.
@@ -69,19 +72,59 @@ namespace world::globe {
 			return fade(std::abs(lead), kLeadFadeFrom, kLeadFadeTo);
 		}
 
-		// The two highest scores. None is below 0, what a biome with no share has.
+		// A region with no share at a point has no score there, whether or not the window has some of it elsewhere. A
+		// neighbour's window may not.
+		constexpr float kNoShare = -1.0F;
+
+		// The two highest scores, and how many have any.
 		struct Leads {
 			float first = 0.0F;
 			float second = 0.0F;
+			int	  count = 0;
 		};
 		Leads leadsIn(std::span<const float> scores) {
 			Leads out;
 			for (const float score : scores) {
 				out.second = std::max(out.second, std::min(out.first, score));
 				out.first = std::max(out.first, score);
+				out.count += score == kNoShare ? 0 : 1;
 			}
 			return out;
 		}
+
+		// An edge between something and all it is up against, at each point of a window.
+		class Contest {
+		  public:
+			explicit Contest(std::size_t points)
+				: leads(points),
+				  isMet(points),
+				  isHere(points) {}
+
+			void set(std::size_t number, float own, float others) {
+				leads[number] = std::max(own, 0.0F) - std::max(others, 0.0F);
+				isMet[number] = own != kNoShare && others != kNoShare;
+				isHere[number] = own != kNoShare;
+				isAnyMet = isAnyMet || isMet[number];
+			}
+
+			// Where only one side has a share the edge is as far as can be told, or how steeply that one's score rises would
+			// say how near the other is, and only windows that have the other would hear of it.
+			std::vector<float> toMeters(const GroundMesh& mesh, const MeshWindow& window) const {
+				std::vector<float> out = isAnyMet ? slopesOf(mesh, window, leads) : std::vector<float>(leads.size());
+				for (std::size_t number = 0; number < out.size(); ++number) {
+					out[number] = isMet[number]	   ? metersFromEdge(leads[number], out[number], kFlattestLead)
+								  : isHere[number] ? kFarthestFromEdge
+												   : -kFarthestFromEdge;
+				}
+				return out;
+			}
+
+		  private:
+			std::vector<float>		  leads;
+			std::vector<std::uint8_t> isMet;
+			std::vector<std::uint8_t> isHere;
+			bool					  isAnyMet = false;
+		};
 
 		glm::dvec3 directionAt(double latitude, double turn) {
 			namespace det_math = foundation::det_math;
@@ -142,17 +185,13 @@ namespace world::globe {
 			}
 		}
 		out.allWater = out.land.empty();
-		// With no other in the window its edges are far, as they are for a window that has others elsewhere. Where no other has a
-		// share, the highest biome has a third at least, and an edge could only seem near with the waves of two or three
-		// biomes all at their lowest there.
-		if (out.land.size() + out.water.size() < 2) {
-			return out;
-		}
-		// Open water is the bed of whatever other water there is, so that a river far from a wetland has the same bed
-		// whether or not the window reaches the wetland.
 		const GroundRules* openWater = &groundRulesOf(Biome::Ocean);
 		if (!out.water.empty() && std::ranges::find(out.water, openWater, &BiomeRegions::Region::rules) == out.water.end()) {
 			out.water.push_back({.rules = openWater, .meters = {}});
+		}
+		// All of the window is the one's, as it would be point by point below.
+		if (out.land.size() + out.water.size() < 2) {
+			return out;
 		}
 
 		for (Candidate& candidate : candidates) {
@@ -176,15 +215,30 @@ namespace world::globe {
 			}
 		}
 
-		// Scores of the regions, land first, then the water's.
-		const std::size_t				lands = out.land.size();
-		std::vector<std::vector<float>> scores(lands + out.water.size(), std::vector<float>(window.size()));
-		std::vector<float>				seaLead(out.land.empty() || out.water.empty() ? 0 : window.size());
-		std::vector<float>				atPoint(candidates.size());
-		std::vector<float>				inRegion(scores.size());
-		std::vector<float>				beforeWaves(scores.size());
-		const auto						regionOf = [&](const Candidate& candidate) {
-			 return candidate.water ? lands + candidate.region : candidate.region;
+		// The regions, land first, then the water's.
+		const std::size_t lands = out.land.size();
+		const std::size_t open =
+			lands + static_cast<std::size_t>(std::ranges::find(out.water, openWater, &BiomeRegions::Region::rules) - out.water.begin());
+		std::vector<Contest>   contests(lands + out.water.size(), Contest(window.size()));
+		std::optional<Contest> sea;
+		if (!out.land.empty() && !out.water.empty()) {
+			sea.emplace(window.size());
+		}
+		std::vector<float> shares(candidates.size());
+		std::vector<float> atPoint(candidates.size());
+		std::vector<float> inRegion(contests.size());
+		const auto		   regionOf = [&](const Candidate& candidate) {
+			return candidate.water ? lands + candidate.region : candidate.region;
+		};
+		// Of the regions from one to another, each against the highest of the rest.
+		const auto setContests = [&](std::size_t number, std::size_t from, std::size_t to) {
+			for (std::size_t region = from; region < to; ++region) {
+				float others = kNoShare;
+				for (std::size_t other = from; other < to; ++other) {
+					others = other == region ? others : std::max(others, inRegion[other]);
+				}
+				contests[region].set(number, inRegion[region], others);
+			}
 		};
 		for (std::int64_t row = window.firstRow(); row <= window.lastRow(); ++row) {
 			const double					 north = mesh.rows().northMeters(row);
@@ -196,96 +250,77 @@ namespace world::globe {
 				island.push_back(candidate.island.reader(north));
 			}
 			window.eachIn(row, [&](std::int64_t, double turn, std::size_t number) {
+				// Everything here comes from the biomes with a share at this point.
 				const CoarseLattice::Blend at = blend.at(turn);
-				// A biome with no share here has to do as if the window had none of it at all: a neighbour's may not.
-				std::ranges::fill(inRegion, 0.0F);
+				std::ranges::fill(inRegion, kNoShare);
 				for (std::size_t i = 0; i < candidates.size(); ++i) {
-					atPoint[i] = at.of(candidates[i].score);
-					float& best = inRegion[regionOf(candidates[i])];
-					best = std::max(best, atPoint[i]);
+					shares[i] = at.of(candidates[i].shares);
+					if (shares[i] > 0.0F) {
+						atPoint[i] = at.of(candidates[i].score);
+						float& best = inRegion[regionOf(candidates[i])];
+						best = std::max({best, atPoint[i], 0.0F});
+					}
 				}
 				const Leads land = leadsIn(std::span(inRegion).first(lands));
 				const Leads water = leadsIn(std::span(inRegion).subspan(lands));
-				float		landAtSea = land.first;
-				float		waterAtSea = water.first;
+				float		landAtSea = land.count > 0 ? land.first : kNoShare;
+				float		waterAtSea = water.count > 0 ? water.first : kNoShare;
 				// Each edge has its own fine waves' height, so that how far the sea is changes nothing between two lands.
-				const float seaHeight = seaLead.empty() ? 0.0F : kFineWave.height * nearEdge(waterAtSea - landAtSea);
-				const float landHeight = lands < 2 ? 0.0F : kFineWave.height * nearEdge(land.first - land.second);
-				const float islandHeight = lands < 2 ? 0.0F : kIslandWave.height * nearEdge(land.first - land.second);
-				const float waterHeight = scores.size() - lands < 2 ? 0.0F : kFineWave.height * nearEdge(water.first - water.second);
+				const float seaHeight = land.count > 0 && water.count > 0 ? kFineWave.height * nearEdge(water.first - land.first) : 0.0F;
+				const float landNear = land.count > 1 ? nearEdge(land.first - land.second) : 0.0F;
+				const float landHeight = kFineWave.height * landNear;
+				const float islandHeight = kIslandWave.height * landNear;
+				// Open water is there for a wetland to meet even without a share.
+				const bool	hasWetland = water.count > (open < inRegion.size() && inRegion[open] != kNoShare ? 1 : 0);
+				const float waterHeight = hasWetland ? kFineWave.height * nearEdge(water.first - water.second) : 0.0F;
 				if (seaHeight > 0.0F || landHeight > 0.0F || waterHeight > 0.0F) {
-					beforeWaves = inRegion;
-					std::ranges::fill(inRegion, 0.0F);
-					landAtSea = 0.0F;
-					waterAtSea = 0.0F;
+					for (float& score : inRegion) {
+						score = std::min(score, 0.0F);
+					}
+					landAtSea = std::min(landAtSea, 0.0F);
+					waterAtSea = std::min(waterAtSea, 0.0F);
 					for (std::size_t i = 0; i < candidates.size(); ++i) {
-						const bool		  isWater = candidates[i].water;
-						const std::size_t region = regionOf(candidates[i]);
-						const float		  highest = isWater ? water.first : land.first;
-						const float		  fineHeight = isWater ? waterHeight : landHeight;
-						const float		  ownIslands = isWater ? 0.0F : islandHeight;
-						// One that no waves can make the highest of its region, or of all land or water, goes without.
-						// Waves change a score by their heights at most.
-						const bool	turnsSea = seaHeight > 0.0F && highest - atPoint[i] <= 2.0F * seaHeight;
-						const bool	turnsRegion = fineHeight > 0.0F && beforeWaves[region] - atPoint[i] <= 2.0F * (fineHeight + ownIslands);
-						const float waves = turnsSea || turnsRegion ? std::min(1.0F, at.of(candidates[i].shares) / kFullWavesShare) : 0.0F;
+						if (shares[i] <= 0.0F) {
+							continue;
+						}
+						const bool	isWater = candidates[i].water;
+						const float ownHeight = isWater ? waterHeight : landHeight;
+						const float ownIslands = isWater ? 0.0F : islandHeight;
+						const float waves = std::min(1.0F, shares[i] / kFullWavesShare);
 						float		score = atPoint[i];
 						float		scoreAtSea = atPoint[i];
-						if (waves > 0.0F) {
+						if (seaHeight > 0.0F || ownHeight > 0.0F) {
 							const float wave = waves * fine[i].at(turn);
 							++out.noiseSamples;
-							scoreAtSea += turnsSea ? seaHeight * wave : 0.0F;
-							if (turnsRegion) {
-								score += fineHeight * wave;
-								if (ownIslands > 0.0F) {
-									score += ownIslands * waves * island[i].at(turn);
-									++out.noiseSamples;
-								}
-							}
+							scoreAtSea += seaHeight * wave;
+							score += ownHeight * wave;
 						}
-						inRegion[region] = std::max(inRegion[region], score);
+						if (ownIslands > 0.0F) {
+							score += ownIslands * waves * island[i].at(turn);
+							++out.noiseSamples;
+						}
+						float& best = inRegion[regionOf(candidates[i])];
+						best = std::max(best, score);
 						float& atSea = isWater ? waterAtSea : landAtSea;
 						atSea = std::max(atSea, scoreAtSea);
 					}
 				}
-				if (!seaLead.empty()) {
-					seaLead[number] = waterAtSea - landAtSea;
+				if (sea) {
+					sea->set(number, waterAtSea, landAtSea);
 				}
-				for (std::size_t region = 0; region < scores.size(); ++region) {
-					const bool isOpen = region >= lands && out.water[region - lands].rules == openWater;
-					scores[region][number] = isOpen ? std::max(inRegion[region], kOpenWaterScore) : inRegion[region];
+				if (open < inRegion.size()) {
+					inRegion[open] = std::max(inRegion[open], kOpenWaterScore);
 				}
+				setContests(number, 0, lands);
+				setContests(number, lands, inRegion.size());
 			});
 		}
+		for (std::size_t region = 0; region < contests.size(); ++region) {
+			(region < lands ? out.land[region] : out.water[region - lands]).meters = contests[region].toMeters(mesh, window);
+		}
 
-		const auto toMeters = [&](const std::vector<float>& leads) {
-			std::vector<float> meters = slopesOf(mesh, window, leads);
-			for (std::size_t number = 0; number < meters.size(); ++number) {
-				meters[number] = metersFromEdge(leads[number], meters[number], kFlattestLead);
-			}
-			return meters;
-		};
-		const auto fillRegions = [&](std::vector<BiomeRegions::Region>& regions, std::size_t first) {
-			if (regions.size() < 2) {
-				return;
-			}
-			std::vector<float> lead(window.size());
-			for (std::size_t region = 0; region < regions.size(); ++region) {
-				for (std::size_t number = 0; number < window.size(); ++number) {
-					float others = 0.0F;
-					for (std::size_t other = 0; other < regions.size(); ++other) {
-						others = other == region ? others : std::max(others, scores[first + other][number]);
-					}
-					lead[number] = scores[first + region][number] - others;
-				}
-				regions[region].meters = toMeters(lead);
-			}
-		};
-		fillRegions(out.land, 0);
-		fillRegions(out.water, lands);
-
-		if (!seaLead.empty()) {
-			out.sea = toMeters(seaLead);
+		if (sea) {
+			out.sea = sea->toMeters(mesh, window);
 			std::array<GroundNoise, 2> noises = {waveOf(kShoreWaves[0], kShoreField), waveOf(kShoreWaves[1], kShoreField + 8)};
 			for (std::int64_t row = window.firstRow(); row <= window.lastRow(); ++row) {
 				const double		north = mesh.rows().northMeters(row);
