@@ -119,14 +119,22 @@ namespace geometry::nav {
 
 	using NavInputPolygon = NavPolygon<Vec2i64>;
 
+	// Whether adding a ring opens no way for any mover and belief. A solid ring with a water or
+	// obstacle tag can only close ground: whatever it covers it blocks, and the smallest solid
+	// ring decides a face, so a smaller one already inside keeps its faces.
+	template <typename Point> bool onlyCloses(const NavPolygon<Point>& ring) {
+		return ring.blocked && !ring.holeCapable && ring.openingId == kNoOpening && ring.provenanceId < 0 && ring.provenanceId != kNoProvenance;
+	}
+
 	// A door portal: an open gap in a blocked band that agents may cross. (a, b)
 	// are the gap's two endpoints as exact mesh vertices. `clearWidthMm` gates an
 	// agent's crossing (NavTriangle::edgeClearWidthMm).
-	struct DoorPortal {
+	template <typename Point> struct DoorPortalOn {
 		std::int64_t openingId	  = kNoOpening;
-		Vec2i64		 a, b;
+		Point		 a, b;
 		std::int64_t clearWidthMm = 0;
 	};
+	using DoorPortal = DoorPortalOn<Vec2i64>;
 
 	struct NavMeshInput {
 		std::vector<NavInputPolygon> polygons;
@@ -480,11 +488,21 @@ namespace geometry::nav {
 		}
 	};
 
-	struct NavView {
-		ViewArray<Vec2i64>		vertices;
+	// The point-free part of a view: all that reachability reads.
+	struct TriangleTable {
 		ViewArray<NavTriangle>	triangles;
 		ViewArray<std::uint8_t> live; // unset: every slot is live
-		const void*				owner = nullptr;
+
+		std::int32_t	   triangleSlots() const { return static_cast<std::int32_t>(triangles.size()); }
+		bool			   isLive(std::int32_t t) const { return !live.set() || live[static_cast<std::size_t>(t)] != 0; }
+		const NavTriangle& triangle(std::int32_t t) const { return triangles[static_cast<std::size_t>(t)]; }
+	};
+
+	struct NavView : TriangleTable {
+		using Point = Vec2i64;
+
+		ViewArray<Vec2i64> vertices;
+		const void*		   owner = nullptr;
 		std::int32_t (*locateIn)(const void* owner, const Vec2i64& p)						= nullptr;
 		const MeshComponents* (*componentsIn)(const void* owner)							= nullptr;
 		bool (*widthsCurrentIn)(const void* owner)											= nullptr;
@@ -497,9 +515,6 @@ namespace geometry::nav {
 		std::int64_t periodMm = 0;
 		Vec2i64		 origin;
 
-		std::int32_t	   triangleSlots() const { return static_cast<std::int32_t>(triangles.size()); }
-		bool			   isLive(std::int32_t t) const { return !live.set() || live[static_cast<std::size_t>(t)] != 0; }
-		const NavTriangle& triangle(std::int32_t t) const { return triangles[static_cast<std::size_t>(t)]; }
 		// A vertex relative to origin, the short way round: as stored while origin is zero
 		// and the mesh has no period.
 		Vec2i64 vertex(std::uint32_t v) const { return relative(vertices[v], origin, periodMm); }
