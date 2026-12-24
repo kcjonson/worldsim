@@ -14,7 +14,6 @@
 #include "assets/figure/GarmentCut.h"
 #include "assets/figure/GarmentDrawings.test.h"
 #include "assets/figure/GarmentSlots.h"
-#include "assets/figure/MeasuredGarments.test.h"
 
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
@@ -1288,9 +1287,8 @@ TEST_F(FigureMeshTest, HangingClothIsBehindTheLegsAndOverThem) {
 		}
 	}
 
-	// A measured coat that falls from a sitter's knees is over his feet, though the drawn skirt under it ends above them.
-	addMeasuredGarments(dressed, folder.path());
-	const std::vector<FigureWorn> skirted = wearing({"SlotSkirt", "SlotBoots", "MeasuredCoat"});
+	// A coat that falls from a sitter's knees is over his feet, though the skirt under it ends above them.
+	const std::vector<FigureWorn> skirted = wearing({"SlotSkirt", "SlotBoots", "LongCoat"});
 	const FigureMesh			  sitting = meshOf(skirted, "sit", 0.0F);
 	EXPECT_LT(runOf(sitting, skirted[1].colors[0]).second, runOf(sitting, skirted[2].colors[0]).first);
 

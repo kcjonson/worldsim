@@ -120,7 +120,7 @@ assets/world/creatures/Human/
 
 `<detailLevels>` and `<tessellation>` are the figure's level of detail (5.13). A figure has no template, so the registry's own per-template levels stay empty for it and the figure keeps the list (`FigureDef::detailLevels`).
 
-Validation: each named file exists and has its root; every name one file uses from another resolves (a clip's channel is a channel the skeleton has, a section's bone is a bone, a clip's expression is one of the face, an outfit's garment is a garment def that fits this figure, a garment's piece names a bone of the figure it fits); every bone has a part; `<detailLevels>` is there and lists 24; each `<tessellation>` list has one number a level; every `lod` is 0 or more. An element or attribute the loader does not know is an error, which is how a later stage's elements (`<hang>`, `<fall>`, `seated`) are refused until that stage reads them. A figure or garment with any problem is not loaded at all.
+Validation: each named file exists and has its root; every name one file uses from another resolves (a clip's channel is a channel the skeleton has, a section's bone is a bone, a clip's expression is one of the face, an outfit's garment is a garment def that fits this figure, a garment's plate names a bone of the figure it fits); every bone has a part; `<detailLevels>` is there and lists 24; each `<tessellation>` list has one number a level; every `lod` is 0 or more. An element or attribute the loader does not know is an error, which is how a later stage's elements (`<fall>`, `seated`) are refused until that stage reads them. A figure or garment with any problem is not loaded at all.
 
 A `figure`-typed def without a `<figure>` is a load error, and so is a `<figure>` on a def of any other type. A figure has no template mesh: `AssetRegistry::templateId` files it a template that holds no mesh and names its def, which is how the mover stream tells a figure from a cutout creature with the one name lookup it always made.
 
@@ -366,7 +366,6 @@ Hair is paint on the skull above a lower edge that depends on the bearing round 
   <edge name="back">   <at bearing="0" low="54"/> <at bearing="30" low="50"/> <at bearing="60" low="33"/> <at bearing="85" low="11"/> <at bearing="100" low="-2"/> <at bearing="125" low="-22"/> <at bearing="180" low="-26"/> </edge>
   <edge name="bob">    <at bearing="0" low="30"/> <at bearing="25" low="28"/> <at bearing="45" low="6"/>  <at bearing="62" low="-18"/> <at bearing="80" low="-38"/> <at bearing="100" low="-46"/> <at bearing="180" low="-50"/> </edge>
   <edge name="long">   <at bearing="0" low="50"/> <at bearing="9" low="46"/>  <at bearing="26" low="30"/> <at bearing="55" low="14"/> <at bearing="75" low="-20"/> <at bearing="100" low="-40"/> <at bearing="180" low="-50"/> </edge>
-  <edge name="helmet"> <at bearing="0" low="36"/> <at bearing="30" low="34"/> <at bearing="48" low="10"/> <at bearing="60" low="-30"/> <at bearing="100" low="-40"/> <at bearing="180" low="-44"/> </edge>
 
   <style name="Bald" label="A bald head" ears="true"/>
   <style name="Crop" label="Cropped hair" ears="true"> <cover edge="crop" skinTint="0.72"/> </style>
@@ -411,11 +410,11 @@ The `bob` and `long` edges are not the approved look's: its bob came down the si
 - Every style is data: a style added to the file is rolled, drawn, and taken by `/api/dev/colonist?hairStyle=` with no change of code. `weight` is a style's share of the roll (1 when not written; 0 keeps a style out of the roll and leaves it to be set by hand), and `beard="false"` keeps a rolled person with that style clean-shaven. A file holds one style or more, and at least one weighs above 0. A colonist holds his style's name (4.13), so styles can be put in another order, added, and taken out under living colonists: one whose style is gone is drawn with no hair, and `FigureDrawing` logs it once for each such person.
 - A style with no `<cover>` paints no cover (bald), and so has no shadow, edge line, marks, or shine.
 - `skinTint` is the share of the hair's colour in the cover, the rest the skin: `mix(skin, hairColor, 0.72)` is a head cropped close, and the crest's 0.3 the shaved sides of its head.
-- `partDrop` lowers the edge on the head's left and raises it on its right: `low(b) - 9 * sin(clamp(b, -90, 90)) * (1 - smoothstep(60, 100, |b|))`, with `b` signed. A helmet's edge takes none.
+- `partDrop` lowers the edge on the head's left and raises it on its right: `low(b) - 9 * sin(clamp(b, -90, 90)) * (1 - smoothstep(60, 100, |b|))`, with `b` signed.
 - A `mass` is an ellipsoid centred on the head's surface direction times `reach`, radii (across, front, up) times `headScale`, on the head's axes. Masses of hair that are drawn together (both behind the head, or both seen over it, where one coming round is drawn both ways: 5.6) are one shape: each is rimmed, then each is filled again inside its own rim, so no rim crosses from one into the next. That is what makes the crest's four one ridge. `blend="true"` is for a mass that runs into the hair on the skull (the bob's and the long style's, behind the neck): in front of the head it has its rim only where it is outside the head's outline, so no line crosses the back of the head.
-- A `fall` is a loft from the back of the skull (`head - 0.07 * headScale` along the head's front; under a helmet `-0.10 * headScale` front and `-0.085 * headScale` up) to a point on the back, `length` below the head joint: `neck + up * (neckLength - length - 0.1 * (headScale - 1)) - front * (0.72 * backDepth + stand-off under it + 0.03)`. Its key widths and depths times `headScale`, round at both ends, in the hair's colour with the head's rim and tone tags. The stand-off is what the back wears over the top fifth of the spine part.
-- `ears="false"` hides the ears (the hair covers them). A helmet hides them too.
-- A helmet's cover replaces the hair's, and a mass whose elevation is above the helmet's edge at its bearing is under it and not drawn. What hangs below the edge shows: the long style's fall, which leaves the skull lower under a helmet. The bob's and the long style's masses are above the helmet's edge at the back and so are hidden, which leaves a helmeted bob with no hair showing.
+- A `fall` is a loft from the back of the skull (`head - 0.07 * headScale` along the head's front; under a hat `-0.10 * headScale` front and `-0.085 * headScale` up) to a point on the back, `length` below the head joint: `neck + up * (neckLength - length - 0.1 * (headScale - 1)) - front * (0.72 * backDepth + stand-off under it + 0.03)`. Its key widths and depths times `headScale`, round at both ends, in the hair's colour with the head's rim and tone tags. The stand-off is what the back wears over the top fifth of the spine part.
+- `ears="false"` hides the ears (the hair covers them). A hat that covers them hides them too.
+- A helmet is cloth on the `head` slot ([Garments drawn on slots](./garment-slots.md), section 6). It is painted over the hair's cover, and a mass whose place on the head is under it is not drawn. What hangs below it shows: the long style's fall, which leaves the skull lower under a hat. The bob's and the long style's masses grow from under the shipped Helmet and so are hidden, which leaves a helmeted bob with no hair showing.
 - A beard is not rolled with `Bun` or `Bob` (their `beard="false"`); the dev API can still set one.
 - `<beards>` holds the two beards (4.6) and their shares of the roll.
 
@@ -465,137 +464,48 @@ The feature shapes are fixed in code for the first version (a face editor is not
 
 ### 4.7 Garments
 
-This is how the shipped garments were first made. They are drawn on slots now, by the design in [Garments drawn on slots](./garment-slots.md), which replaces everything here but caps, packs, shells, and the pieces a solid plate is. Only the Backpack and the Breastplate's plates are still made this way, and the numbers below are the others' as they were.
-
-A garment is pieces. A piece names a bone and covers it from one fraction along it to another, standing off the body by a distance in metres. Because a piece is defined on the bone and offsets the body's own sections, it fits any body.
+Cloth is drawn: flat SVG files on the slots of the body, by the design in [Garments drawn on slots](./garment-slots.md). What is solid is measured, and is this section: a plate on a limb, a cap on a joint, a pack, and the straps that hold it. Each names a bone, and what it covers is written as fractions along that bone and a distance off the body, so it fits any body. The shipped ones are the Breastplate's pauldrons, bracers, and greaves, and the Backpack.
 
 ```xml
-<garment fits="Human" wornIn="Outerwear" type="Coats" materialGroup="cloth">
+<!-- Breastplate -->
+<garment fits="Human" wornIn="Midlayer" type="Armour" armour="true" materialGroup="metal">
   <color name="main"/>
-  <color name="trim" shade="0.41"/>
-  <color name="lining" shade="0.56"/>
+  <color name="trim" shade="0.7"/>
+  <color name="seam" shade="0.5"/>
+  <slot name="body" loose="0.027 0.050"/>
+  <cap bone="upperArm" radii="0.082 0.082 0.06" shift="0.012 0 0.022" lod="24"/>
+  <plate bone="forearm" from="0.18" to="0.9" standOff="0.014"/>
+  <plate bone="shin" from="0.1" to="0.6" standOff="0.015"/>
+</garment>
 
-  <piece bone="torso" from="0" to="1" standOff="0.028">
-    <line color="lining" width="0.012" points="1,8 0.85,6 0.7,5 0.55,5 0.4,5 0.2,5 0.05,5"/>
-    <patch color="lining" points="0.99,-30 0.8,4 0.99,34 1,12 1,-10"/>
-  </piece>
-  <hang from="hips" hem="1.3" standOff="0.03" flare="1.12">
-    <line color="lining" width="0.012" points="0.1,5 0.4,4 0.7,4 1,4"/>
-  </hang>
-  <piece bone="upperArm" from="0" to="1" standOff="0.022"/>
-  <piece bone="forearm" from="0" to="0.93" standOff="0.022 0.032"/>
-  <piece bone="neck" from="0" to="0.55" standOff="0.022"/>
-  <piece bone="torso" from="0.4" to="0.47" standOff="0.034" color="trim" over="1"/>
+<!-- Backpack -->
+<garment fits="Human" onBack="true" materialGroup="canvas">
+  <color name="main"/>
+  <color name="trim" shade="0.67"/>
+  <color name="strap" shade="0.45"/>
+  <pack bone="torso" from="0.44" to="0.98" halfWidth="0.15" halfDepth="0.085" squareness="3.6" capTone="1.25" trimLod="48">
+    <ring at="0.62" width="0.014"/>
+    <backLine from="0.62" to="0.2" width="0.02"/>
+  </pack>
+  <shell bone="torso" from="0.46" to="0.99" standOff="0.004" lod="24">
+    <line color="strap" width="0.026" points="0.99,38 0.9,40 0.78,44 0.64,50 0.5,60"/>
+    <line color="strap" width="0.026" points="0.99,-38 0.9,-40 0.78,-44 0.64,-50 0.5,-60"/>
+  </shell>
 </garment>
 ```
 
-A garment states the **clothing slots** it is worn in (`wornIn`; `assets::ClothingSlot`), whether it is worn on the **back** (`onBack`), whether it is **armour** and so comes off to sleep (5.16), whether it is **everyday** wear ([Outfits](../outfits.md#when-a-condition-ends)), and its **type**, the branches it is under in its slots' trees. The rule is the design's ([Clothing](../../design/game-systems/colonists/clothing/slots.md)): two garments clash when they share a slot, and the back holds one thing. A slot is stated and never worked out from the pieces. `assets::clashingPlace`, `assets::wornInside`, and `assets::putOn` (`FigureGarments.h`) are the only code that reads slots for this: where two garments clash, which of two lies inside, and putting one on a set of garments, which gives back what came off. `assets::garmentTypes` (`GarmentTypes.h`) gives a slot's tree of types, built from the garments loaded; no file lists the branches. A clothing slot is not one of the slots a garment is drawn on ([Garments drawn on slots](./garment-slots.md)), which are parts of the body.
+A garment states the **clothing slots** it is worn in (`wornIn`; `assets::ClothingSlot`), whether it is worn on the **back** (`onBack`), whether it is **armour** and so comes off to sleep (5.16), whether it is **everyday** wear ([Outfits](../outfits.md#when-a-condition-ends)), and its **type**, the branches it is under in its slots' trees. The rule is the design's ([Clothing](../../design/game-systems/colonists/clothing/slots.md)): two garments clash when they share a slot, and the back holds one thing. A slot is stated and never worked out from what the garment covers. `assets::clashingPlace`, `assets::wornInside`, and `assets::putOn` (`FigureGarments.h`) are the only code that reads slots for this: where two garments clash, which of two lies inside, and putting one on a set of garments, which gives back what came off. `assets::garmentTypes` (`GarmentTypes.h`) gives a slot's tree of types, built from the garments loaded; no file lists the branches. A clothing slot is not one of the slots a garment is drawn on ([Garments drawn on slots](./garment-slots.md)), which are parts of the body.
 
-Piece kinds:
+Measured parts:
 
 | Element | Meaning |
 |---|---|
-| `<piece bone from to standOff>` | A layer on that bone's part between two fractions. `standOff` is one number, or two for start and end. A piece on a limb bone applies to both sides. `color` names one of the garment's colours (default `main`). `over` (-1, 0, 1) orders pieces of one garment that overlap along a bone |
-| `<hang from="hips" hem standOff flare>` | A hanging piece (a coat's skirt, a dress). `from` is the skeleton's root joint, and it hangs over the limb mounted there. `hem` is in thigh lengths from the hip, above 0 and no more than 2; past 1 it runs on down the shin. `flare` (1 or more) widens the hem. It takes decals as a piece does, by fraction along the hang |
-| `<cap bone radii shift>` | An ellipsoid at the bone's start joint (a pauldron), one a side on a limb's bone: radii (across, front, up), shifted (out to the side, front, up). On a body whose arm there, with what it wears, is wider than the cap, the cap is grown in its own shape until it is 0.012 m wider. It is left out when a garment over its own covers the joint, with a piece or with cloth drawn front and back (`DressedPart::coveredOver`), or a coat's sleeve would have the ball through it |
+| `<plate bone from to standOff>` | A layer on that bone's part between two fractions. `standOff` is one number, or two for start and end. A plate on a limb bone is worn on both sides. `color` names one of the garment's colours (default `main`). Of two that overlap in one garment, the later is outside |
+| `<cap bone radii shift>` | An ellipsoid at the bone's start joint (a pauldron), one a side on a limb's bone: radii (across, front, up), shifted (out to the side, front, up). On a body whose arm there, with what it wears, is wider than the cap, the cap is grown in its own shape until it is 0.012 m wider. It is left out when a garment over its own covers the joint, with a plate or with cloth drawn front and back (`DressedPart::coveredOver`), or a coat's sleeve would have the ball through it |
 | `<pack bone from to halfWidth halfDepth squareness capTone trimLod>` | A box-like loft on the back, on the spine's bone only. `squareness` is its cross-section's exponent and `capTone` its far end's tone on the trim colour, both required. Its children `<ring at width>` and `<backLine from to width>` each draw one of its marks. A garment with a pack is not worn lying down (5.16) |
-| `<shell bone from to standOff>` | Carries decals only, drawn on top of whatever the part shows (pack straps over a shirt). It is left out by the same test when a garment over its own covers all of its stretch, as a coat covers a belt |
-| `<cover edge scale>` | Replaces the hair cover on the head with this garment's colour, along the named edge of the figure's hair file. `scale` (1 to 1.5) is how much larger the head under it is. Its children `<edgeLine width trimWidth>`, `<ridge width tone to>`, and `<nasal drop width trimWidth>` each turn one of a helmet's marks on, with a `lod`, and hold every size of it: none has a default in the code. One a garment |
+| `<shell bone from to standOff>` | Carries lines only, drawn on top of whatever the part shows (pack straps over a shirt). It is left out by the same test when a garment over its own covers all of its stretch, as a coat covers a belt. A `<line color width points>` is a stroke through points of (fraction along the bone, bearing round it in degrees, 0 the front, positive toward the figure's left), cut where the surface turns away |
 
-Decals inside a piece, placed by (fraction along the bone, bearing round it in degrees, 0 the front, positive toward the figure's left):
-
-| Element | Meaning |
-|---|---|
-| `<line color width points>` | A stroke through the points, cut where the surface turns away |
-| `<patch color points rim>` | A filled shape, drawn when at least 60% of its points are seen. `rim="true"` outlines it 0.008 m wide |
-| `<ring color width at>` | A stroke round the bone at one fraction |
-
-A decal colour is one of the garment's colour names, `skin` (the wearer's skin: an open collar), or a hex.
-
-A piece and a decal each take a `lod` (5.13). A decal's is the larger of its own and its piece's, as an SVG element's `data-lod` is the larger of its own and its group's. A piece a level does not draw is not on the bone at that level at all: nothing stands off it. The shipped garments tag the belt 24, the collar patch 24, and the button line and buckle 48:
-
-```xml
-<piece bone="torso" from="0.39" to="0.45" standOff="0.015" color="trim" over="1" lod="24">
-  <patch color="#C9A44A" points="0.4,-7 0.4,7 0.44,7 0.44,-7" lod="48"/>
-</piece>
-```
-
-`<hang>`, `<cap>`, `<pack>`, `<shell>`, and `<cover>` take a `lod` as a piece does, and a pack's ring and back line come in at its `trimLod`. A garment has at least one of the six elements, or a drawing. In the stage 3 garments: the coat's belt, collar piece, and collar patch are 24 and its seams 48; the jacket's hem band and collar 24 and its quilting 48; the breastplate's skirt and pauldrons 24 and its lines 48; a boot's cuff 24; the helmet's edge line and nose bar 24 and its ridge 48; the pack's straps 24 and its trim 48.
-
-The garments and their numbers:
-
-```xml
-<!-- Underclothes: main #D9D2BD -->
-<piece bone="torso" from="0" to="0.34" standOff="0.006"/>
-<piece bone="thigh" from="0" to="0.3" standOff="0.006"/>
-<piece bone="torso" from="0.64" to="0.88" standOff="0.006"/>
-
-<!-- Trousers: main #465068, trim #2B2119 -->
-<piece bone="torso" from="0" to="0.44" standOff="0.01"/>
-<piece bone="thigh" from="0" to="1" standOff="0.012"/>
-<piece bone="shin" from="0" to="1" standOff="0.012 0.022"/>
-<piece bone="torso" from="0.39" to="0.45" standOff="0.015" color="trim" over="1">
-  <patch color="#C9A44A" points="0.4,-7 0.4,7 0.44,7 0.44,-7"/>
-</piece>
-
-<!-- Shirt: main #C8623F, trim #7D3A24 -->
-<piece bone="torso" from="0.36" to="1" standOff="0.012">
-  <patch color="skin" rim="true" points="0.985,-32 0.86,0 0.985,32 1,14 1,-14"/>
-  <line color="trim" width="0.01" points="0.86,0 0.74,0 0.62,0 0.5,0 0.38,0"/>
-</piece>
-<piece bone="upperArm" from="0" to="1" standOff="0.011"/>
-<piece bone="forearm" from="0" to="0.45" standOff="0.011 0.016"/>
-
-<!-- Padded Jacket: main #5F8291, trim #3D5661 -->
-<piece bone="torso" from="0.2" to="1" standOff="0.042">
-  <ring color="trim" width="0.009" at="0.34"/> <ring color="trim" width="0.009" at="0.48"/>
-  <ring color="trim" width="0.009" at="0.62"/> <ring color="trim" width="0.009" at="0.76"/>
-  <line color="trim" width="0.014" points="1,0 0.8,0 0.6,0 0.4,0 0.21,0"/>
-</piece>
-<piece bone="upperArm" from="0" to="1" standOff="0.036">
-  <ring color="trim" width="0.009" at="0.35"/> <ring color="trim" width="0.009" at="0.7"/>
-</piece>
-<piece bone="forearm" from="0" to="0.9" standOff="0.034 0.03">
-  <ring color="trim" width="0.009" at="0.3"/> <ring color="trim" width="0.009" at="0.62"/>
-</piece>
-<piece bone="neck" from="0" to="0.7" standOff="0.03"/>
-<piece bone="torso" from="0.2" to="0.26" standOff="0.046" color="trim" over="1"/>
-
-<!-- Breastplate: main #9AA4AC, trim #6A737B, strap #4A3424 -->
-<piece bone="torso" from="0.46" to="0.97" standOff="0.03">
-  <line color="trim" width="0.012" points="0.95,0 0.8,0 0.65,0 0.5,0"/>
-  <ring color="trim" width="0.012" at="0.93"/>
-</piece>
-<piece bone="torso" from="0.36" to="0.48" standOff="0.05 0.034" color="trim" over="-1"/>
-<cap bone="upperArm" radii="0.082 0.082 0.06" shift="0.012 0 0.022"/>
-<piece bone="forearm" from="0.18" to="0.9" standOff="0.014"/>
-<piece bone="shin" from="0.1" to="0.6" standOff="0.015"/>
-
-<!-- Helmet: main #9AA4AC, trim #6A737B -->
-<cover edge="helmet" scale="1.07">
-  <edgeLine lod="24" width="0.024" trimWidth="0.013"/> <ridge lod="48" width="0.024" tone="1.25" to="-30"/>
-  <nasal lod="24" drop="32" width="0.036" trimWidth="0.024"/>
-</cover>
-
-<!-- Shoes: main #5B4130 -->
-<piece bone="foot" from="0" to="1" standOff="0.008"/>
-
-<!-- Boots: main #4E3524, trim #2E1F15 -->
-<piece bone="foot" from="0" to="1" standOff="0.013"/>
-<piece bone="shin" from="0.48" to="1" standOff="0.03 0.02"/>
-<piece bone="shin" from="0.48" to="0.56" standOff="0.034" color="trim" over="1"/>
-
-<!-- Backpack: main #8A7A4A, trim #5D5231, strap #3F3620 -->
-<pack bone="torso" from="0.44" to="0.98" halfWidth="0.15" halfDepth="0.085" squareness="3.6" capTone="1.25" trimLod="48">
-  <ring at="0.62" width="0.014"/> <backLine from="0.62" to="0.2" width="0.02"/>
-</pack>
-<shell bone="torso" from="0.46" to="0.99" standOff="0.004">
-  <line color="strap" width="0.026" points="0.99,38 0.9,40 0.78,44 0.64,50 0.5,60"/>
-  <line color="strap" width="0.026" points="0.99,-38 0.9,-40 0.78,-44 0.64,-50 0.5,-60"/>
-</shell>
-```
-
-A helmet's cover scales the head ellipsoid by its `scale`, hides the ears and every hair mass above its edge, and draws none of the hair's shadow, edge line, marks, or shine. Its marks, each sized by its element in the garment (the Helmet's numbers here): the edge as a rim line 0.024 m with a trim line 0.013 m on it, a ridge from brow over the crown to the nape (bearing 180, elevation -30) in main x 1.25 at 0.024 m, and a nasal bar from the edge at bearing 0 down 32 degrees, rim 0.036 m under trim 0.024 m. A pack's far end cap is trim times its `capTone` (the Backpack's 1.25), with its `<ring>` (at 0.62 of its length, 0.014 m) and its `<backLine>` (from 0.62 to 0.2, 0.02 m) in the trim colour.
+Each takes a `lod` (5.13), and a line's is the larger of its own and its shell's. What a level does not draw is not on the bone at that level at all: nothing stands off it. A pack's ring and back line come in at its `trimLod`, and its far end is its trim times its `capTone`. A garment has at least one of the four elements, or a drawing.
 
 ### 4.8 Outfits
 
@@ -1015,13 +925,13 @@ A part runs from joint `a` to joint `b` (drawn positions). Its axes: `d` along t
 
 ### 5.5 Garment layers
 
-Per bone, each piece becomes a layer on that bone's part.
+Per part, each plate is a layer, and so is the cloth of each slot drawn on it. How cloth is stacked and painted is in [Garments drawn on slots](./garment-slots.md), sections 3 and 4; what follows is common to both, or of plates alone.
 
 - **Stand-off stacking.** A layer's stand-off is raised so it clears whatever earlier layers overlap it along the bone: `bump = max(0, under + 0.005 - min(standOff))`, with `under` the largest stand-off already on the overlap. This is what makes any garments fit over each other on any body.
-- **Layer rank.** `10 * (place in what is worn, innermost first (4.8), + 1) + over`.
-- **Visible stretches.** Along one bone only the outermost layer shows. Cut the bone at every layer's `from` and `to`; in each stretch the highest rank wins; merge neighbouring stretches of one layer. Each stretch is lofted on its own (5.4). The bare body is the layer of rank 0 in the skin colour.
-- **A hang** is its own part from 0.02 m above the hips to the midpoint of the two legs at the hem. Three keys: the torso's hip section plus the stand-off (forward shift halved); a ring at the middle that holds both legs at that level; a ring at the hem that holds both legs there, times `flare` (the middle ring by `lerp(1, flare, 0.6)`). The middle ring is at the knees when the hem passes them, else half-way to the hem. "Holds both legs" means half the legs' spread along each axis plus the leg's radius there (with what it wears) plus the stand-off, centred on the legs' midpoint, and then grown, both axes alike, until neither leg's disc is outside the ring's curve: the ring is the trunk's superellipse, whose corners are inside the box those half-sizes make, so at a long stride a knee was outside it without the growth. Its stand-off is at least 0.004 m over whatever the torso wears at the hips. The top ring also holds both thighs where they leave the hips, which a seated figure's stand before his trunk. On a seated figure a hang whose hem is past 1 lies over the lap and falls from the knees: it ends at a ring standing before the knees, as wide as the ring that holds them and from their tops down to `(hem - 1)` thigh lengths under them, whatever the shins do. It covers the thighs (and the shins when the hem is past 1): they leave the part order and are drawn just before it. Where the cloth of a cover hides every limb part it covers, the hang is not drawn either. The rim between the coat's trunk and its skirt is hidden by a masked seam at the hips (5.7).
-- **A cap** is an ellipsoid drawn after its bone's part, as wide at least as the bone is at the joint with what it wears, plus 0.012 m. **A pack** is a part of its own on the torso's bone: three keys of its half-width and half-depth, centred behind the back at the torso's forward shift less its half-depth, less what is worn under it, less the pack's half-depth, plus 0.012 m, so it sits against whatever he wears. In the part order it is of the trunk, as the hang is: an arm is in front of the back and what is on it, or behind both. **A shell** draws only its decals, after the part, standing off whatever the bone wears along its stretch by its own stand-off. A lying figure wears no garment that has a pack (5.16).
+- **Which is outside.** What is worn later in the outfit (4.8), and in one garment what is written later.
+- **Visible stretches.** Along one bone only the outermost plate shows. Cut the bone at every plate's `from` and `to`; in each stretch the outermost wins; merge neighbouring stretches of one plate. Each stretch is lofted on its own (5.4). The bare body is the innermost layer, in the skin colour.
+- **A hang** is the cloth of a `legs` drawing, a part of its own from 0.02 m above the hips to the midpoint of the two legs at the hem, which is the lowest point drawn, in thigh lengths from the hip. Three keys: the torso's hip section plus the stand-off (forward shift halved); a ring at the middle that holds both legs at that level; a ring at the hem that holds both legs there. The middle ring is at the knees when the hem passes them, else half-way to the hem. "Holds both legs" means half the legs' spread along each axis plus the leg's radius there (with what it wears) plus the stand-off, centred on the legs' midpoint, and then grown, both axes alike, until neither leg's disc is outside the ring's curve: the ring is the trunk's superellipse, whose corners are inside the box those half-sizes make, so at a long stride a knee was outside it without the growth. Its stand-off is at least 0.004 m over whatever the torso wears at the hips. The top ring also holds both thighs where they leave the hips, which a seated figure's stand before his trunk. On a seated figure a hang whose hem is past 1 lies over the lap and falls from the knees: it ends at a ring standing before the knees, three quarters as wide as the ring that holds them and from their tops down to `(hem - 1)` thigh lengths under them, whatever the shins do. It covers the thighs (and the shins when the hem is past 1): they leave the part order and are drawn between its far side and its near one. Where the cloth of a cover hides every limb part it covers, the hang is not drawn either. The rim between the coat's trunk and its skirt is hidden by a masked seam at the hips (5.7).
+- **A cap** is an ellipsoid drawn after its bone's part, as wide at least as the bone is at the joint with what it wears, plus 0.012 m. **A pack** is a part of its own on the torso's bone: three keys of its half-width and half-depth, centred behind the back at the torso's forward shift less its half-depth, less what is worn under it, less the pack's half-depth, plus 0.012 m, so it sits against whatever he wears. In the part order it is of the trunk, as the hang is: an arm is in front of the back and what is on it, or behind both. **A shell** draws only its lines, after the part, standing off whatever the bone wears along its stretch by its own stand-off. A lying figure wears no garment that has a pack (5.16).
 
 ### 5.6 The head and face as functions of turn
 
@@ -1031,14 +941,14 @@ The game's steep view shows crowns and hides faces. Two cheats bring the face ba
 - `strength = smoothstep(-0.3, 0.5, facing) * upright`. `away = (1 - smoothstep(-0.7, 0.1, facing)) * upright`.
 - **Tip**: the head pitches back by `6 * strength` degrees.
 - **Lift**: a face point at (bearing `b`, elevation `e`) is painted at its direction turned up about the head's side axis by `28 * strength * (1 - smoothstep(40, 105, |b|))` degrees. Features near the front slide up the head; the sides and back do not move.
-- **Fringe**: any edge that crosses the forehead (a hair style's, or a helmet's) is raised clear of the brows while he faces the viewer and lowered from behind. With `front = 1 - smoothstep(35, 80, |b|)`: `low' = lerp(lerp(low, max(low, 52), strength * front), min(low, 26), away * front)`. A bald edge (90) is left alone.
+- **Fringe**: any edge that crosses the forehead (a hair style's) is raised clear of the brows while he faces the viewer and lowered from behind. With `front = 1 - smoothstep(35, 80, |b|)`: `low' = lerp(lerp(low, max(low, 52), strength * front), min(low, 26), away * front)`. A bald edge (90) is left alone.
 - **Head size** is the body's (`headSize` 1.25), and the eyes and brows are 1.3 times (`featureScale`).
 
 Drawing a head:
 
 1. A beard's lumps, and the lumps (ears, nose, hair masses) whose direction faces away from the viewer, behind the head, and the nose's rim at every turn.
 2. The head ellipsoid's outline, filled in the skin colour. An ellipsoid's outline under this projection is an ellipse: 30 points round the great ellipse normal to the seen normal, `normalise(viewRay . axis_i / radius_i)`.
-3. Paint, in order: blush, beard, eyes, brows, mouth, the forehead shadow, the hair or helmet cover, its edge line, hair marks, shine. A filled shape's points that face away are slid to the seen edge, so paint never leaves the outline; a shape wholly facing away is dropped; a line is cut into its seen runs.
+3. Paint, in order: blush, beard, eyes, brows, mouth, the forehead shadow, the hair's cover, its edge line, hair marks, shine. A filled shape's points that face away are slid to the seen edge, so paint never leaves the outline; a shape wholly facing away is dropped; a line is cut into its seen runs.
 4. A shade crescent: the outline less the outline shifted up and left by 0.17 of its smaller dimension (0.75 and 0.6 of that in `x` and `y`), `#1A0F08` at 0.2.
 5. The rim.
 6. What is seen of a lump over the head. All of it is solid at every turn, and nothing pops as the head turns, because what is drawn is what would be seen of the two solids (`assets::lumpSeen`): the line where the lump's surface meets the head's is found on the head, and the lump's outline is of what stands out past that line. A lump facing the viewer is drawn whole. Of one still facing away, the part between the runs of that line in sight and the head's edge is drawn, so it grows from the edge as the lump comes round, and by the turn the lump faces the viewer it is all of it.
@@ -1083,7 +993,7 @@ Parts are drawn back to front in an order found per build. Each part has **proxi
 
 **Whole arm against the trunk.** The trunk is the torso, a hang, and the two thighs. Each arm (upper arm, forearm, hand) takes one side of the trunk as a whole: the test above is run once between the torso and all three arm parts' proxies together, and its answer orders every part of that arm against every trunk part. Judged part by part, a hand in front of the hip and a forearm behind the ribs chase each other round the torso.
 
-**Covered parts.** Thighs (and shins) under a hang leave the sort and are drawn in the hang's slot, just before it. Cloth drawn on the `legs` slot has a place before them too, for its far side ([Garments drawn on slots](./garment-slots.md), section 4).
+**Covered parts.** Thighs (and shins) under a hang leave the sort and are drawn in the hang's place, after its far side and before its near one ([Garments drawn on slots](./garment-slots.md), section 4).
 
 **Explicit rules.**
 
@@ -1161,9 +1071,9 @@ There is one figure, and no simpler copy of it for far zooms. It is thinned the 
 | A joint's seam (5.7) | `seamLod` on the `<bone>` that starts at the joint | leaves the rim between the two parts as drawn |
 | A face feature (4.6) | `lod` on `<feature name>` | does not draw it |
 | A hair style's cover, shadow, edge line, shine, marks, each mass, the fall (4.5) | `lod` on each element | does not draw it |
-| A garment piece, hang, cap, pack, shell, or cover (4.7) | `lod` on the element | does not wear it: nothing stands off it |
-| A pack's ring and back line; a helmet's edge line, ridge, and nose bar | `trimLod` on `<pack>`; `lod` on `<edgeLine>`, `<ridge>`, `<nasal>` | does not draw it |
-| A decal | `lod` on `<line>`, `<patch>`, `<ring>` | does not draw it |
+| A garment's plate, cap, pack, or shell (4.7) | `lod` on the element | does not wear it: nothing stands off it |
+| A pack's ring and back line | `trimLod` on `<pack>` | does not draw it |
+| A shape in a garment's drawing; a line on a shell | `data-lod`; `lod` on `<line>` | does not draw it |
 
 **Tessellation** is the one thing a tag cannot say, and it comes from the def too. `<tessellation>` inside `<figure>` holds nine lists, each one number a detail level, in the levels' order:
 
@@ -1355,7 +1265,7 @@ What the steep view hides has to be right at eye level. Each of these applies by
 |---|---|---|
 | Shoulders | the arms hang from 0.085 below the neck and not 0.055, where their round tops stood level with the chin | `eyeLevelUp` on the arm (4.2) |
 | Feet | turned out 25 degrees: one that points at the viewer is a disc | `eyeLevelOut` on the foot's bone (4.2) |
-| Hair's edge | across the forehead a high edge comes 0.75 of the way down to elevation 42, or a style is a sliver along the crown, and one lower than that goes up to it, clear of the brows. A helmet keeps its own. Unset, no edge moves | `eyeLevelFringe` (4.6) |
+| Hair's edge | across the forehead a high edge comes 0.75 of the way down to elevation 42, or a style is a sliver along the crown, and one lower than that goes up to it, clear of the brows. Unset, no edge moves | `eyeLevelFringe` (4.6) |
 | Beards | the upper edge dips 10 degrees more under the mouth: at one elevation it is a straight line across the face | `eyeLevelDip` (4.5) |
 | A beard's lower edge | the band runs on to the head's underside, where the game's ends short of the chin, and a full beard's mass is not drawn: so little of it is past the chin that its rim and the head's covered all of that, as a dark blot on the neck | `FigureHead.cpp` |
 | Hair behind the head | the mass of a bob and of long hair is wider, 0.15 across, for the same reason: beside the jaw both rims covered it. What any mass has past the head is painted again over the head's rim and that of a mass in front, so a crest is one shape | `eyeLevelRadii` on a mass (4.5), `FigureMesh.cpp` |
@@ -1437,7 +1347,7 @@ Scenario `39-colonist-bodies.md`: spawn six colonists; they differ in height, bu
 
 ### Stage 3: garments and outfits
 
-Built. The seven garment defs; `figure/FigureGarments.cpp/.h/.test.cpp` (the hang, cap, pack, helmet, and the decals of any layer, which moved there from `FigureMesh.cpp`); `FigureLoft` stacks any number of layers a bone and carries shells; `FigureHead` draws a helmet's cover; `FigureMesh` draws the pack and the hang as parts of their own. `Human.xml` has the six outfits and a `<wardrobe>` (4.8), which this stage added: `ecs::rollWorn` (`ecs/figure/WornRoll.cpp/.h/.test.cpp`) rolls an `ecs::WornLooks` from it after the body in `GameScene::spawnColonist` (the garments are items since 2026-12-23, [Worn](../physical-stack-inventory.md#worn)). `FigureDrawing` keys a mesh by the person, a body in an outfit (5.1). `/api/dev/wear?colonist=<id>&outfit=<name>` dresses a colonist in an outfit as its def writes it, the colonists view lists `worn` (each garment, its material, and its colours), and the Equipped tab lists what is worn, outermost first, where it had six empty slots. A pack is not worn lying down (5.16). The plan as it was written:
+Built. The seven garment defs; `figure/FigureGarments.cpp/.h/.test.cpp` (the hang, cap, pack, helmet, and the decals of any layer, which moved there from `FigureMesh.cpp`); `FigureLoft` stacks any number of layers a bone and carries shells; `FigureHead` draws a helmet's cover; `FigureMesh` draws the pack and the hang as parts of their own. `Human.xml` has the six outfits and a `<wardrobe>` (4.8), which this stage added: `ecs::rollWorn` (`ecs/figure/WornRoll.cpp/.h/.test.cpp`) rolls an `ecs::WornLooks` from it after the body in `GameScene::spawnColonist` (the garments are items since 2026-12-23, [Worn](../physical-stack-inventory.md#worn)). `FigureDrawing` keys a mesh by the person, a body in an outfit (5.1). `/api/dev/wear?colonist=<id>&outfit=<name>` dresses a colonist in an outfit as its def writes it, the colonists view lists `worn` (each garment, its material, and its colours), and the Equipped tab lists what is worn, outermost first, where it had six empty slots. A pack is not worn lying down (5.16). The helmet's cover, the measured hang, and the pieces cloth was made of are gone since the garments are drawn ([Garments drawn on slots](./garment-slots.md), section 12). The plan as it was written:
 
 Create the remaining garment defs (Underclothes, Boots, LongCoat, PaddedJacket, Breastplate, Helmet, Backpack), `figure/FigureGarments.cpp/.h/.test.cpp` (hang, cap, pack, shell, cover, decals; any order of the garments on the lean, heavy, and brawny extremes leaves no layer inside another), `ecs/components/Worn.h`. Change `FigureLoft.cpp` (layers beyond one per bone), `Human.xml` (the six outfits), `GameScene.cpp` (a rolled starting outfit and colours), `GearTabView.cpp` (lists what is worn; stage 8 deleted its fixed silhouette). Touches `FigureLoft` and `FigureHead` (the helmet cover), so it does not run beside stage 5.
 

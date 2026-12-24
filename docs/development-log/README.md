@@ -64,6 +64,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 #### December 2026
 
+- [2026-12-23 - The measured way of making cloth, deleted](./entries/2026-12-23-measured-cloth-deleted.md)
 - [2026-12-23 - Recipes that take any one cloth](./entries/2026-12-23-recipe-groups.md)
 - [2026-12-23 - Colonists choose their clothes](./entries/2026-12-23-colonists-choose-clothes.md)
 - [2026-12-23 - The Conditions screen](./entries/2026-12-23-conditions-screen.md)

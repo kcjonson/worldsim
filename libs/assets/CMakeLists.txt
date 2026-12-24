@@ -50,7 +50,6 @@ add_library(assets
     assets/figure/GarmentSlots.cpp
     assets/figure/GarmentTypes.cpp
     assets/figure/HeadCloth.cpp
-    assets/figure/MeasuredPicture.cpp
     assets/GroundTint.cpp
     assets/GroundTransition.cpp
     assets/TessellatedPaths.cpp
