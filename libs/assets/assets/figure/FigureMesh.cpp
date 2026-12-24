@@ -67,6 +67,8 @@ namespace assets {
 		constexpr float kOutlineHollow = 0.15F;
 		// Square pixels: one outline round all of a hat may cover this much past the skull that its pieces' own don't.
 		constexpr float kOutlineSpill = 1.0F;
+		// Square pixels: two outlines are painted as one when that covers this much more.
+		constexpr float kOutlineTrace = 0.15F;
 		// Cloth is at a joint when it comes this near it, as a share of the bone.
 		constexpr float kAtJoint = 0.03F;
 		// At eye level a figure edge on to the viewer, or lying, counts as facing the viewer: only a back turned to the
@@ -246,6 +248,7 @@ namespace assets {
 			void				  paintHangsOver(const Ring& region);
 			[[nodiscard]] bool	  wornAt(const Part& part, const ClothLayer& layer, glm::vec3 joint) const;
 			[[nodiscard]] bool	  clothAt(const Part& part, glm::vec3 joint) const;
+			void				  paintOutlines(std::span<const Ring* const> rims);
 			void				  joinCloth(size_t index);
 			void				  paintCloth(const PartCloth& cloth, const Ring* within);
 			[[nodiscard]] ScratchVector<Segment> segmentsOf(const LoftGeometry& geometry) const;
@@ -571,7 +574,8 @@ namespace assets {
 				if (draws(part.def->toneLod)) {
 					lightCloth(part, loftGeometry(part.spec, skirt.has_value() ? hipsOnTorso(skeleton, args.body) : 0.0F, 1.0F, layer.standOff, detail, ringShares));
 					if (skirt.has_value()) {
-						lightCloth(part, hangRings(skirt->surface, skirt->overlap));
+						// Down to the hem, or a shaded band runs across the coat where its body ends on its skirt.
+						lightCloth(part, hangRings(skirt->surface, parts[*ownHang].hang->marks.back()));
 					}
 				}
 			}
@@ -675,16 +679,25 @@ namespace assets {
 		/// The outlines of all drawn hangs, which go under the cloth of every one: a row's runs across what shows between
 		/// a coat's two sides.
 		void Builder::paintHangOutlines(const Ring* within) {
+			ScratchVector<const Ring*> outlines;
 			for (const size_t index : hangParts) {
 				if (!draws(parts[index].def->rimLod)) {
 					continue;
 				}
 				for (const PartCloth& cloth : parts[index].cloths) {
 					for (const Ring& rim : cloth.rims) {
-						appendConvexFill(within != nullptr ? clipConvex(rim, *within) : rim, view.outlineColor, work);
+						outlines.push_back(&rim);
 					}
 				}
 			}
+			ScratchVector<Ring> held;
+			if (within != nullptr) {
+				held.reserve(outlines.size());
+				for (const Ring*& rim : outlines) {
+					rim = &held.emplace_back(clipConvex(*rim, *within));
+				}
+			}
+			paintOutlines(outlines);
 		}
 
 		/// Hanging cloth that is drawn already goes back over a leg inside it that has been painted again within `region`.
@@ -697,6 +710,48 @@ namespace assets {
 				for (const PartCloth& cloth : parts[index].cloths) {
 					paintCloth(cloth, &region);
 				}
+			}
+		}
+
+		/// Paints outlines that lie on one another. They are one colour, so one inside another is left out, and two that
+		/// fill all but a trace of the shape round both are painted as that shape.
+		void Builder::paintOutlines(std::span<const Ring* const> rims) {
+			struct Outline {
+				Ring  ring;
+				Box	  box;
+				float area = 0.0F; ///< of what it was joined from, not of the ring
+			};
+			const float			   trace = kOutlineTrace / (pixelsPerMeter * pixelsPerMeter);
+			ScratchVector<Outline> outlines;
+			for (const Ring* rim : rims) {
+				if (rim->size() < 3) {
+					continue;
+				}
+				Outline next{.ring = *rim, .box = boxOf(*rim), .area = std::abs(signedArea(*rim))};
+				// What it was joined with may in turn join another.
+				for (size_t at = 0; at < outlines.size();) {
+					const Outline& other = outlines[at];
+					if (other.box.apartFrom(next.box)) {
+						++at;
+						continue;
+					}
+					Ring both = other.ring;
+					both.insert(both.end(), next.ring.begin(), next.ring.end());
+					both = hullOf(std::move(both));
+					const float filled = other.area + next.area - std::abs(signedArea(clipConvex(other.ring, next.ring)));
+					if (std::abs(signedArea(both)) - filled > trace) {
+						++at;
+						continue;
+					}
+					const Box box = boxOf(both);
+					next = {.ring = std::move(both), .box = box, .area = filled};
+					outlines.erase(outlines.begin() + static_cast<std::ptrdiff_t>(at));
+					at = 0;
+				}
+				outlines.push_back(std::move(next));
+			}
+			for (const Outline& outline : outlines) {
+				appendConvexFill(outline.ring, view.outlineColor, work);
 			}
 		}
 
@@ -890,19 +945,25 @@ namespace assets {
 			// jacket's would run across the shirt in its opening.
 			const auto outlinedFirst = [&](const Chunk& chunk) { return !part.cloths.empty() && chunk.layer->worn == nullptr; };
 			if (rimmed && !part.cloths.empty() && part.hang == nullptr) {
+				ScratchVector<Ring> skin;
 				for (const Chunk& chunk : part.chunks) {
 					for (size_t segment = 0; segment < chunk.segments.size() && outlinedFirst(chunk); ++segment) {
-						appendConvexFill(grown(chunk.segments[segment].hull, rimWidth), rimColor, work);
+						skin.push_back(grown(chunk.segments[segment].hull, rimWidth));
 					}
+				}
+				ScratchVector<const Ring*> outlines;
+				for (const Ring& rim : skin) {
+					outlines.push_back(&rim);
 				}
 				for (const PartCloth& cloth : part.cloths) {
 					for (const Ring& rim : cloth.rims) {
-						appendConvexFill(rim, rimColor, work);
+						outlines.push_back(&rim);
 					}
 				}
+				paintOutlines(outlines);
 				joinCloth(index);
 			}
-			for (Chunk& chunk : part.chunks) {
+			const auto drawChunk = [&](Chunk& chunk) {
 				const cedar::Color	color = chunk.layer->color;
 				ScratchVector<Ring> rims;
 				rims.reserve(chunk.segments.size());
@@ -1008,8 +1069,21 @@ namespace assets {
 				for (const Ring& rim : rims) {
 					keepHull(rim);
 				}
-			}
+			};
+			// A piece goes over the cloth of every garment worn under its own, as a greave does over a trouser leg.
+			const auto drawChunks = [&](const FigureWorn* after, const FigureWorn* upTo) {
+				for (Chunk& chunk : part.chunks) {
+					const FigureWorn* worn = chunk.layer->worn;
+					const bool		  isDrawn = worn == nullptr ? after != nullptr : after != nullptr && worn <= after;
+					if (!isDrawn && (upTo == nullptr || worn == nullptr || worn <= upTo)) {
+						drawChunk(chunk);
+					}
+				}
+			};
+			const FigureWorn* drawnTo = nullptr;
 			for (const PartCloth& cloth : part.cloths) {
+				drawChunks(drawnTo, cloth.layer->worn);
+				drawnTo = cloth.layer->worn;
 				// With no skin there and nothing worn inside it, there is no seat to cover.
 				if (cloth.skirt.has_value() && (!part.chunks.empty() || &cloth != &part.cloths.front())) {
 					paintSkirtOver(part, cloth, rimmed);
@@ -1022,6 +1096,7 @@ namespace assets {
 					keepHull(rim);
 				}
 			}
+			drawChunks(drawnTo, nullptr);
 			if (part.dressed != nullptr) {
 				for (const PartLayer& shell : part.dressed->shells) {
 					drawDecals(part, shell, shell.standOff.from, shell.standOff.to);
