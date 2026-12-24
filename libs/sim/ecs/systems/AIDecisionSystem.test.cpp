@@ -7692,6 +7692,44 @@ namespace ecs::test {
 		EXPECT_EQ(night({ana, bo}), (std::vector<EntityID>{bed, kInvalidEntity}));
 	}
 
+	// Given another bed he doesn't get up for it, nor turn back and forth between the two on the way.
+	TEST_F(BedOwnerTest, GivenABedOnTheWayToOneOrInItHeChangesAtMostOnce) {
+		const EntityID nearBed = placeBed(kNear);
+		const EntityID farBed = placeBed(kFar);
+		const EntityID bo = sleeper("Bo", kStart, {nearBed});
+		tire(bo);
+		untilAsleep({bo});
+		ASSERT_EQ(ownerOf(*world, nearBed), bo);
+		setOwner(*world, farBed, bo);
+		for (int tick = 0; tick < 100; ++tick) {
+			world->update(kTick);
+			ASSERT_TRUE(performing(bo, "human/sleep")) << "tick " << tick;
+			ASSERT_EQ(bedOf(bo), nearBed) << "tick " << tick;
+		}
+		finishAction(bo);
+		EXPECT_EQ(ownerOf(*world, nearBed), kInvalidEntity);
+		EXPECT_EQ(night({bo}), std::vector<EntityID>{farBed});
+
+		ecs::setPosition(*world, bo, kLanding + kStart);
+		setOwner(*world, farBed, kInvalidEntity);
+		setOwner(*world, nearBed, bo);
+		tire(bo);
+		world->update(kTick);
+		ASSERT_EQ(bedOf(bo), nearBed);
+		setOwner(*world, farBed, bo);
+		int		 changes = 0;
+		EntityID boundFor = nearBed;
+		for (int tick = 0; tick < 1200 && !performing(bo, "human/sleep"); ++tick) {
+			world->update(kTick);
+			changes += bedOf(bo) != boundFor ? 1 : 0;
+			boundFor = bedOf(bo);
+		}
+		EXPECT_TRUE(performing(bo, "human/sleep"));
+		EXPECT_LE(changes, 1);
+		EXPECT_EQ(ownerOf(*world, nearBed), kInvalidEntity);
+		EXPECT_EQ(ownerOf(*world, farBed), bo);
+	}
+
 	// A bed crated under him is forgotten when he sees it (vision forgets a re-crated item, VisionSystemTest), and that
 	// ends the sleep where it is: he keeps the energy it paid so far, there is no finished sleep for a thought to come of,
 	// and the bed is no longer his.

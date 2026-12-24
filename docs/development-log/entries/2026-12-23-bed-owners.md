@@ -20,7 +20,7 @@ It happens as the sleep starts, not on the walk there. The use claim a sleeper a
 
 The owner is told where the bed is when they're given it and when it's set up somewhere new. Otherwise a bed given to somebody who had never walked past it would never be slept in.
 
-A bed given away while somebody walks to it is left alone, and they look for another. One given away while somebody sleeps in it is the new owner's at once, but the sleeper isn't woken.
+A bed given away while somebody walks to it, or while they lay their gear by beside it, is left alone, and they look for another. One given away while somebody sleeps in it is the new owner's at once, but the sleeper isn't woken.
 
 ### The player's side
 

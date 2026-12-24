@@ -540,6 +540,10 @@ namespace ecs {
 		return item != nullptr ? item->entity : kInvalidEntity;
 	}
 
+	bool ActionSystem::usesSomebodyElses(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target) const {
+		return (step.claims & bit(assets::ClaimKind::Use)) != 0 && !mayTake(*world, actor.entity, placedItemAt(target));
+	}
+
 	bool ActionSystem::besideCreature(const ChainActor& actor, const ChainTarget& target, bool follows) const {
 		const auto* at = target.kind() == ChainTarget::Kind::Mover && world->isAlive(target.entity())
 							 ? world->getComponent<Location>(target.entity())
@@ -1151,7 +1155,7 @@ namespace ecs {
 		if (acting == nullptr || acting->claims == 0 || ai == nullptr || !target.resolved()) {
 			return false;
 		}
-		if ((acting->claims & bit(assets::ClaimKind::Use)) != 0 && !mayTake(*world, actor.entity, placedItemAt(target))) {
+		if (usesSomebodyElses(actor, *acting, target)) {
 			return true;
 		}
 		const queries::ClaimReading reading = claimReading(actor, acting);

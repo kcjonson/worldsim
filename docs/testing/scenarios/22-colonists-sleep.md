@@ -1,7 +1,7 @@
 # Scenario 22: Colonists sleep
 
 **Status:** ready  
-**Last verified:** 2026-12-11 (steps 1 to 24); step 66 on 2026-12-23 (RelWithDebInfo)
+**Last verified:** 2026-12-11 (steps 1 to 24); step 66 and steps 68 to 77 on 2026-12-23 (RelWithDebInfo)
 
 A tired colonist with no bed sleeps on the ground where he stands, his Energy rises steadily through
 the night while his other needs fall at half speed, and a critical need wakes him with what he has
@@ -112,8 +112,9 @@ The setup runs hours of game time at speed 3 (the bed is 50 game minutes of work
 72. Pick B's owner in A's menu: A is theirs, and B is shared.
 73. Pick Cy in B's menu, then press Move: the crate's Owner row still reads "Cy". Place it 40 m off; when it is set up it is still Cy's.
 74. Set Cy's Energy to 25 and run: Cy walks past C to B, 40 m off.
-75. `/api/dev/kill?colonist=<Cy>`: B is shared.
-76. Exit the game.
+75. Put a pack on Cy (`/api/dev/wear?colonist=<Cy>&garment=Backpack`), set Cy's Energy to 25 again, and at `time?speed=1` give B to Bob while Cy walks to it or reads `lay_gear_by` beside it (`/api/dev/owner?thing=<B>&colonist=<Bob>`): Cy sleeps in C, and B is Bob's.
+76. Give B back to Cy, then `/api/dev/kill?colonist=<Cy>`: B is shared.
+77. Exit the game.
 
 ---
 

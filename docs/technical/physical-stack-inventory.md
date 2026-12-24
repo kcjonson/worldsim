@@ -225,7 +225,7 @@ A bed is anything placed with the `sleepable` capability, a Sleeping Spot includ
 
 `Communal` is a tag on the bed, set only by the player: anyone sleeps in it and nobody comes to own it. `setCommunal` takes the bed from its owner, and `setOwner` ends communal, whether it gives the bed to somebody or shares it.
 
-`ownBedSleptIn` is where a colonist comes to own one: as the sleep starts, not on the walk there, if the bed is shared and not communal and they have none. Who may sleep where is the query's to say ([The human behaviors](./queries-and-chains.md#the-human-behaviors)). A bed given away under a sleeper is the new owner's at once, and the sleeper sleeps on until they wake.
+`ownBedSleptIn` is where a colonist comes to own one: as the sleep starts, not on the walk there, if the bed is shared and not communal and they have none. Who may sleep where is the query's to say ([The human behaviors](./queries-and-chains.md#the-human-behaviors)). A bed given away on the way to it, or while they lay their gear by beside it, is left to its new owner, and they look for another place. One given away under a sleeper is the new owner's at once, and the sleeper sleeps on until they wake.
 
 ### Asking by count, and asking for one
 

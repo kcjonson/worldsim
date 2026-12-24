@@ -252,7 +252,7 @@ namespace world_sim {
 	} // namespace
 
 	PanelContent adaptFurniture(
-		const ecs::World&					 world,
+		const ecs::World&			 world,
 		const assets::AssetRegistry& registry,
 		const FurnitureSelection&			 selection,
 		const std::function<void()>&		 onPlace,

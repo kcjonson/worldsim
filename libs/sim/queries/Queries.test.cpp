@@ -1604,7 +1604,9 @@ namespace queries::test {
 		assets::AssetDefinition definition;
 		definition.defName = "PlacedBed";
 		definition.assetType = assets::AssetType::Parts;
-		definition.parts = std::make_shared<const assets::PartsAsset>();
+		assets::PartsAsset parts;
+		parts.useAreas.push_back({.name = {}, .polygons = {{.outer = {{-1.0F, -0.5F}, {1.0F, -0.5F}, {1.0F, 0.5F}, {-1.0F, 0.5F}}}}});
+		definition.parts = std::make_shared<const assets::PartsAsset>(std::move(parts));
 		definition.capabilities.sleepable = assets::SleepableCapability{.quality = 70.0F};
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(definition));
 		const uint32_t bedId = assets::AssetRegistry::Get().getDefNameId("PlacedBed");

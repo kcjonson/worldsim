@@ -497,6 +497,8 @@ private:
 	[[nodiscard]] bool usedFromUseArea(const ChainTarget& target) const;
 	/// The placed item `target` is, as he remembers it standing there; kInvalidEntity for anything else.
 	[[nodiscard]] EntityID placedItemAt(const ChainTarget& target) const;
+	/// `step` would use a placed item (a bed) that is another colonist's by now.
+	[[nodiscard]] bool usesSomebodyElses(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target) const;
 	/// He is beside the creature `target` names: within kActionReachMeters of its edge, where it stands when `follows`, else
 	/// where it stood as the walk set off (the target's position). Two creatures push each other apart, so neither ever
 	/// reaches the other's own spot.
