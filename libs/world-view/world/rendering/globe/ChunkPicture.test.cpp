@@ -408,6 +408,186 @@ TEST(ChunkPicture, noEdgeIsNearASquareThatNamesItsGround) {
 	}
 }
 
+// What is left out to save time may not show: here each spot looks at everything.
+TEST(ChunkPicture, isWhatThePlainSlowWayMakes) {
+	constexpr double	  kGone = 1.0e9;
+	constexpr std::size_t kGrounds = world::globe::kGroundSurfaces.size();
+	int					  wrongDistances = 0;
+	int					  wrongChannels = 0;
+	int					  wrongWater = 0;
+	int					  wrongSquares = 0;
+	int					  distancesSeen = 0;
+	int					  channelsSeen = 0;
+	int					  landSeen = 0;
+	int					  squaresSeen = 0;
+	for (const double latitude : {60.0, 89.54}) {
+		Country		country(latitude);
+		const auto	frame = country.chunks.frame(country.middle);
+		RiverCourse course;
+		{
+			// Past the crossing, now wider and now narrower.
+			const glm::dvec2 crossing = frame.toMeters(country.chunks.mesh().place(country.crossing));
+			for (int i = -60; i <= 60; ++i) {
+				course.points.push_back(
+					{.place = frame.toPlace(crossing + glm::dvec2(2.5 * i, 20.0 * std::sin(i / 9.0))),
+					 .halfWidthMeters = 5.0 + 2.0 * std::sin(i / 3.0)}
+				);
+			}
+		}
+		const ChunkPicture	picture = country.picture(country.middle, std::span(&course, 1));
+		const ShorePicture& shore = picture.shore;
+
+		struct Line {
+			glm::dvec2 from{0.0};
+			glm::dvec2 to{0.0};
+		};
+		// The nearest spot of a line, as the share of the way along it and how far it is.
+		const auto nearest = [](const Line& line, const glm::dvec2& at) {
+			const glm::dvec2 along = line.to - line.from;
+			const double	 share = std::clamp(glm::dot(at - line.from, along) / std::max(glm::dot(along, along), 1e-18), 0.0, 1.0);
+			return std::pair(share, glm::length(at - line.from - along * share));
+		};
+
+		std::vector<Line> shores;
+		const auto		  addShores = [&](const ChunkGround& ground) {
+			   for (const auto& link : ground.water.shores) {
+				   shores.push_back({frame.toMeters(link.from), frame.toMeters(link.to)});
+			   }
+		};
+		addShores(country.ground(country.middle));
+		for (const ChunkName& next : country.chunks.neighbours(country.middle)) {
+			addShores(country.ground(next));
+		}
+		std::vector<Line> reaches;
+		for (std::size_t i = 0; i + 1 < course.points.size(); ++i) {
+			reaches.push_back({frame.toMeters(course.points[i].place), frame.toMeters(course.points[i + 1].place)});
+		}
+
+		// Below 0 in the water, which is on a line's left from above, where y runs south.
+		const auto distanceAmong = [&](const std::vector<Line>& lines, const glm::dvec2& at) {
+			double best = kGone;
+			double squareness = 0.0;
+			for (const Line& line : lines) {
+				const auto [share, meters] = nearest(line, at);
+				if (meters > std::abs(best) + 1e-7) {
+					continue;
+				}
+				// Of two that meet at the nearest spot, the one more nearly square to the way there has the side.
+				const glm::dvec2 along = glm::normalize(line.to - line.from);
+				const glm::dvec2 gap = at - glm::mix(line.from, line.to, share);
+				const double	 turn = along.x * gap.y - along.y * gap.x;
+				if (meters < std::abs(best) - 1e-7 || std::abs(turn) > squareness) {
+					best = turn < 0.0 ? -meters : meters;
+					squareness = std::abs(turn);
+				}
+			}
+			return best;
+		};
+
+		const int squaresPerTile = static_cast<int>(std::lround(shore.tiles.metersPerSquare / picture.mask.metersPerSquare));
+		for (int row = 0; row < shore.tiles.count.y; ++row) {
+			for (int column = 0; column < shore.tiles.count.x; ++column) {
+				const glm::dvec2  corner = shore.tiles.origin + glm::dvec2(column, row) * shore.tiles.metersPerSquare;
+				const int		  number = shore.tileAt[shore.tiles.at(column, row)];
+				std::vector<Line> near;
+				for (const Line& line : shores) {
+					if (nearest(line, corner + 0.5 * ShorePicture::kTileMeters).second < 24.0) {
+						near.push_back(line);
+					}
+				}
+				if (number != ShorePicture::kNoTile && number >= shore.firstShore) {
+					for (int y = 0; y < ShorePicture::kDistanceSide; ++y) {
+						for (int x = 0; x < ShorePicture::kDistanceSide; ++x) {
+							const double texel = shore.distances.texels[shore.distances.at(number - shore.firstShore, x, y)] / 32767.0 *
+												 ShorePicture::kDistanceRange;
+							const double meters =
+								distanceAmong(near, corner + (glm::dvec2(x, y) - 0.5) / double{ShorePicture::kDistancesPerMeter});
+							if (std::abs(meters) < ShorePicture::kWaterMeters) {
+								++distancesSeen;
+								wrongDistances += std::abs(texel - meters) < 0.001 ? 0 : 1;
+							}
+						}
+					}
+				}
+				if (number < shore.channelCount) {
+					for (int y = 0; y < ShorePicture::kChannelSide; ++y) {
+						for (int x = 0; x < ShorePicture::kChannelSide; ++x) {
+							double fromMiddle = ShorePicture::kFarFromChannel;
+							for (std::size_t i = 0; i < reaches.size(); ++i) {
+								const auto [share, meters] = nearest(reaches[i], corner + glm::dvec2(x, y) - 0.5);
+								fromMiddle = std::min(
+									fromMiddle,
+									meters / std::lerp(course.points[i].halfWidthMeters, course.points[i + 1].halfWidthMeters, share)
+								);
+							}
+							const double texel =
+								shore.channels.texels[shore.channels.at(number, x, y)].y / 32767.0 * ShorePicture::kFarFromChannel;
+							++channelsSeen;
+							wrongChannels += std::abs(texel - fromMiddle) < 0.001 ? 0 : 1;
+						}
+					}
+				}
+				// Squares with a shore as near as it shows on land.
+				for (int y = row * squaresPerTile; y < std::min((row + 1) * squaresPerTile, picture.mask.count.y); ++y) {
+					for (int x = column * squaresPerTile; x < std::min((column + 1) * squaresPerTile, picture.mask.count.x); ++x) {
+						const double meters =
+							distanceAmong(near, picture.mask.origin + (glm::dvec2(x, y) + 0.5) * picture.mask.metersPerSquare);
+						if (meters > 0.0 && meters < ShorePicture::kLandMeters - 0.2) {
+							++landSeen;
+							wrongWater += shore.water[picture.mask.at(x, y)] == ShorePicture::Water::Near ? 0 : 1;
+						}
+					}
+				}
+			}
+		}
+
+		// Every square that a point's triangles reach into has the point's ground, or an edge. A bit for each ground.
+		constexpr double		   kTriangleMeters = 1.45;
+		constexpr double		   kRounding = 0.001;
+		const ChunkGround&		   ground = country.ground(country.middle);
+		std::vector<std::uint32_t> surely(picture.mask.size(), 0);
+		std::vector<std::uint32_t> perhaps(picture.mask.size(), 0);
+		for (std::int64_t row = ground.points.firstRow(); row <= ground.points.lastRow(); ++row) {
+			const auto line = country.chunks.mesh().row(row);
+			ground.points.eachIn(row, [&](std::int64_t index, double, std::size_t point) {
+				const glm::dvec3	spot = line.spot(index);
+				const double		scale = country.chunks.mesh().rows().radiusMeters() / glm::dot(spot, frame.up());
+				const glm::dvec2	at = glm::dvec2(glm::dot(spot, frame.east()), glm::dot(spot, frame.south())) * scale;
+				const auto*			amounts = &ground.amounts[point * kGrounds];
+				const auto*			most = std::max_element(amounts, amounts + kGrounds);
+				const bool			edge = world::globe::metersOf(*most) < kEdgeReachMeters;
+				const std::uint32_t bit = 1U << (edge ? std::uint32_t{kEdgeNear} : static_cast<std::uint32_t>(most - amounts));
+				for (const auto& [reach, marks] :
+					 {std::pair(kTriangleMeters - kRounding, &surely), std::pair(kTriangleMeters + kRounding, &perhaps)}) {
+					const glm::ivec2 low(glm::floor((at - reach - picture.mask.origin) / picture.mask.metersPerSquare));
+					const glm::ivec2 high(glm::floor((at + reach - picture.mask.origin) / picture.mask.metersPerSquare));
+					for (int y = std::max(low.y, 0); y <= std::min(high.y, picture.mask.count.y - 1); ++y) {
+						for (int x = std::max(low.x, 0); x <= std::min(high.x, picture.mask.count.x - 1); ++x) {
+							(*marks)[picture.mask.at(x, y)] |= bit;
+						}
+					}
+				}
+			});
+		}
+		for (std::size_t square = 0; square < picture.squares.size(); ++square) {
+			const std::uint32_t named = picture.squares[square] & 15U;
+			const bool			isRight = named == kEdgeNear ? surely[square] == 0 || (perhaps[square] & (perhaps[square] - 1U)) != 0 ||
+														   perhaps[square] == 1U << kEdgeNear
+															 : (surely[square] & ~(1U << named)) == 0 && (perhaps[square] & 1U << named) != 0;
+			++squaresSeen;
+			wrongSquares += isRight ? 0 : 1;
+		}
+	}
+	EXPECT_EQ(wrongDistances, 0);
+	EXPECT_EQ(wrongChannels, 0);
+	EXPECT_EQ(wrongWater, 0);
+	EXPECT_EQ(wrongSquares, 0);
+	EXPECT_GT(distancesSeen, 100'000);
+	EXPECT_GT(channelsSeen, 1'000);
+	EXPECT_GT(landSeen, 300);
+	EXPECT_GT(squaresSeen, 100'000);
+}
+
 TEST(TileSheet, hasRoomForEveryTileAndLittleMore) {
 	for (const int tiles : {0, 1, 15, 16, 17, 97, 607, 1000, 4096}) {
 		SCOPED_TRACE(tiles);
