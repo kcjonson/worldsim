@@ -213,6 +213,10 @@ namespace geometry::globe {
 				goneLines.push_back(line);
 			}
 			mesh.outlineGrid.erase(ring, outline.box);
+			if (const auto group = mesh.blockerGroupOutlines.find(outline.drawn.provenanceId);
+				group != mesh.blockerGroupOutlines.end() && group->second == ring) {
+				mesh.blockerGroupOutlines.erase(group);
+			}
 			gone.push_back({ring, outline.drawn.blocked, outline.box});
 			mesh.outlines[index(ring)].reset();
 		}
@@ -239,6 +243,9 @@ namespace geometry::globe {
 				putOn(line);
 			}
 			mesh.outlineGrid.insert(ring, box);
+			if (nav::isBlockerGroupTag(outline.drawn.provenanceId)) {
+				mesh.blockerGroupOutlines[outline.drawn.provenanceId] = ring;
+			}
 			come.push_back(ring);
 		}
 
@@ -552,6 +559,7 @@ namespace geometry::globe {
 			}
 			mesh.dropCover(mesh.coverIds[index(triangle)]);
 			mesh.coverIds[index(triangle)] = kNone;
+			mesh.live[index(triangle)] = 0;
 			--mesh.liveTriangles;
 			note(triangle, nav::kTriangleFreed);
 		}
@@ -598,11 +606,13 @@ namespace geometry::globe {
 					mesh.tris.push_back({});
 					mesh.edgeLinks.push_back({kNone, kNone, kNone});
 					mesh.coverIds.push_back(kNone);
+					mesh.live.push_back(0);
 				}
 				idOf[at] = id;
 				const std::int32_t cover = coverOfRegion[index(regionOf[at])];
 				++mesh.covers[index(cover)].uses;
 				mesh.coverIds[index(id)] = cover;
+				mesh.live[index(id)] = 1;
 				++mesh.liveTriangles;
 				NavTriangle made{};
 				for (std::size_t corner = 0; corner < 3; ++corner) {
@@ -716,8 +726,10 @@ namespace geometry::globe {
 		std::vector<std::uint32_t>						emptied;
 	};
 
-	PatchableMesh::PatchableMesh(const Planet& planet)
-		: planet(planet) {}
+	PatchableMesh::PatchableMesh(const Planet& planet, const PatchableMeshArgs& args)
+		: planet(planet),
+		  maxClearance(args.maxClearanceMillimeters),
+		  labels({.openTags = args.componentOpenTags}) {}
 
 	PatchReport PatchableMesh::applyPatch(const PatchEdits& edits) {
 		const auto check = [this](std::span<const Place> corners) {
@@ -826,7 +838,8 @@ namespace geometry::globe {
 				change.why &= static_cast<std::uint8_t>(~nav::kTriangleBorder);
 			}
 		}
-		patchEpoch = nav::nextMeshGeneration();
+		report.opens = !edits.removes.empty() || !edits.moves.empty() || !std::ranges::all_of(edits.adds, nav::onlyCloses<Place>);
+		settle(report);
 		return report;
 	}
 
@@ -1037,16 +1050,24 @@ namespace geometry::globe {
 	}
 
 	std::int32_t PatchableMesh::locate(const Place& place) const {
+		std::int32_t		   best = kNone;
+		std::optional<Corners> bestCorners;
 		for (const std::int32_t triangle : triangleGrid.idsIn(boxAt(planet, directionOf(place)))) {
 			bool holds = true;
 			for (int edge = 0; edge < 3 && holds; ++edge) {
 				holds = sideOf(corner(triangle, edge), corner(triangle, next3(edge)), place) != Side::Right;
 			}
-			if (holds) {
-				return triangle;
+			if (!holds) {
+				continue;
+			}
+			Corners corners{corner(triangle, 0), corner(triangle, 1), corner(triangle, 2)};
+			std::ranges::sort(corners);
+			if (!bestCorners || corners < *bestCorners) {
+				best = triangle;
+				bestCorners = corners;
 			}
 		}
-		return kNone;
+		return best;
 	}
 
 	std::string PatchableMesh::validate() const {
@@ -1162,7 +1183,7 @@ namespace geometry::globe {
 		if (endings != fixedLinksAt || endings.size() != placeAt.size()) {
 			return "the mesh's places aren't its fixed links' ends";
 		}
-		return "";
+		return validateReads();
 	}
 
 } // namespace geometry::globe

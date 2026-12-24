@@ -21,6 +21,7 @@ add_library(geometry
     globe/Cutting.cpp
     globe/Frame.cpp
     globe/PatchableMesh.cpp
+    globe/PatchableMeshReads.cpp
     globe/Place.cpp
     globe/PlacePredicates.cpp
     globe/SnappedOutline.cpp

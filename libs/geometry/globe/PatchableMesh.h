@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../core/PagedVector.h"
+#include "../nav/MeshComponents.h"
 #include "../nav/NavMesh.h"
 #include "../nav/PatchableMesh.h"
 #include "ConstrainedDelaunay.h"
@@ -15,6 +16,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -33,10 +35,13 @@
 //
 // A patch never cuts what was cut before. It cuts the drawn outlines' edges again: those that come near a changed one, and
 // for those to come out right the ones near them. No edge further off can change, so once is enough.
+//
+// Corridor widths, component labels, and door tags mean what they do on the flat mesh.
 
 namespace geometry::globe {
 
 	using NavOutline = nav::NavPolygon<Place>;
+	using DoorPortal = nav::DoorPortalOn<Place>;
 
 	struct OutlineMove {
 		nav::RingId		   ring = nav::kNoRing;
@@ -54,11 +59,21 @@ namespace geometry::globe {
 		std::vector<nav::ChangedTriangle> changes;	   // every id touched, ascending, each once
 		std::int32_t					  refused = 0; // adds and moves SnappedOutline::canHold turned down
 		std::int64_t					  linesCut = 0;
+		bool							  opens = false; // as nav::PatchReport::opens
 	};
+
+	struct PatchableMeshArgs {
+		// Corridor widths are exact below this, and read nav::kUnconstrainedWidth at or above it.
+		std::int64_t maxClearanceMillimeters = nav::kDefaultMaxClearanceMm;
+		// The face tags component labels read as open ground.
+		std::vector<std::int64_t> componentOpenTags;
+	};
+
+	struct NavView;
 
 	class PatchableMesh {
 	  public:
-		explicit PatchableMesh(const Planet& planet);
+		explicit PatchableMesh(const Planet& planet, const PatchableMeshArgs& args = {});
 
 		// Edits that touch each other are made in one hole, and others one after another, so they may lie anywhere. One
 		// hole has to fit buildConstrainedDelaunay. A corner that isn't a place on this planet throws
@@ -67,10 +82,10 @@ namespace geometry::globe {
 		PatchReport applyPatch(const PatchEdits& edits);
 
 		// Triangle and vertex ids are stable: a patch reuses those it frees, and leaves the rest as they were. Triangles run
-		// counter-clockwise seen from above. Their corridor widths are not filled in.
+		// counter-clockwise seen from above. A patch leaves their corridor widths to refreshWidths.
 		const std::vector<Place>&			 vertices() const { return places; }
 		const PagedVector<nav::NavTriangle>& triangles() const { return tris; }
-		bool								 triangleLive(std::int32_t triangle) const { return coverIds[index(triangle)] >= 0; }
+		bool								 triangleLive(std::int32_t triangle) const { return live[index(triangle)] != 0; }
 		std::int32_t						 liveTriangleCount() const { return liveTriangles; }
 
 		// The outline edges a triangle's edge lies on, ascending; none for an edge that isn't fixed. An outline's edge where
@@ -82,13 +97,45 @@ namespace geometry::globe {
 
 		const NavOutline& outline(nav::RingId ring) const { return outlines[index(ring)]->drawn; }
 
-		// The live triangle that holds a place, its edges and corners included, the lowest id if several do. -1 off the mesh.
+		// The live triangle that holds a place, its edges and corners included, and of several the one whose corners sort first,
+		// whatever ids they have. -1 off the mesh.
 		std::int32_t locate(const Place& place) const;
 
 		// Live triangles near a box, and maybe some that aren't, ascending.
 		std::vector<std::int32_t> trianglesNear(const SpaceBox& box) const { return triangleGrid.idsIn(box); }
 
-		// Moves on every patch, to a value no mesh has had before.
+		// Whether an outline is ground already, so that adding it as ground would be no use. A strip along its edge up to
+		// kCoverSlackMillimeters wide may be missing: cutting moves an edge about that much. False for one canHold turns down.
+		static constexpr double kCoverSlackMillimeters = 4.0;
+		bool					groundCovers(const std::vector<Place>& corners) const;
+
+		// The mesh's own edge, where ground ends, near a box: each link once, with the ground on its left. Some may be a
+		// little way outside the box.
+		std::vector<Segment> meshEdgesNear(const SpaceBox& box) const;
+
+		// A door tags the triangle edge between its ends with its opening and clear width wherever that edge exists, through
+		// every later patch. The lowest id tags an edge two doors name.
+		nav::DoorId addDoor(const DoorPortal& door);
+		void		removeDoor(nav::DoorId door);
+
+		// Brings every corridor width up to date, once for all the patches since the last call. The report lists the triangles
+		// whose widths changed. A corner more than a quarter of the way round the planet from another of its triangle is
+		// not supported.
+		PatchReport refreshWidths();
+		bool		widthsCurrent() const { return freshWidthTriangles.empty() && widthSeeds.empty(); }
+
+		// What path queries read (PathQuery.h).
+		NavView view() const;
+
+		// Brought up to date by every patch.
+		const nav::MeshComponents& components() const { return labels; }
+
+		// The blockers a group's tag stands for (nav::NavPolygon::blockerGroup); null when no outline carries it.
+		const std::vector<std::int64_t>* blockerGroup(std::int64_t tag) const;
+
+		const Planet& globe() const { return planet; }
+
+		// Moves on every patch and door edit, to a value no mesh has had before.
 		std::uint64_t epoch() const { return patchEpoch; }
 
 		// Checks all of it; the first thing wrong, or nothing.
@@ -163,6 +210,15 @@ namespace geometry::globe {
 		void		 legalize(std::vector<std::pair<std::int32_t, int>>& stack, std::vector<std::int32_t>& flipped);
 		void		 flip(std::int32_t triangle, int edge);
 
+		nav::TriangleTable triangleTable() const;
+		// The end of a patch: what it changed is in `report`.
+		void				settle(PatchReport& report);
+		void				applyDoorTags(std::int32_t triangle);
+		void				retagEdge(const DoorPortal& door);
+		static LinkEnds		endsOf(const DoorPortal& door) { return std::minmax(door.a, door.b); }
+		// Of what validate checks: widths, labels, doors, and groups.
+		std::string validateReads() const;
+
 		Planet planet;
 
 		std::vector<std::optional<Outline>> outlines;
@@ -196,6 +252,37 @@ namespace geometry::globe {
 
 		CdtWorkspace  workspace;
 		std::uint64_t patchEpoch = nav::nextMeshGeneration();
+
+		// What routes, widths, and labels need.
+		std::int64_t			  maxClearance;
+		PagedVector<std::uint8_t> live; // 1 for a live triangle, by id
+		nav::MeshComponents		  labels;
+
+		// The outline carrying each blocker group, by the group's tag.
+		std::unordered_map<std::int64_t, nav::RingId> blockerGroupOutlines;
+
+		std::vector<std::optional<DoorPortal>>		 doors;
+		std::vector<nav::DoorId>					 freeDoors;
+		std::map<LinkEnds, std::vector<nav::DoorId>> doorsAt; // ascending ids
+
+		nav::WidthSearch		  widthSearch;
+		std::vector<std::int32_t> freshWidthTriangles; // made since refreshWidths
+		std::vector<Segment>	  widthSeeds;		   // and where they met older ones
+	};
+
+	// The mesh as path queries and width searches read it, good until the next patch; resolved() is good now.
+	struct NavView : nav::TriangleTable {
+		using Point = Place;
+
+		const PatchableMesh* mesh = nullptr;
+
+		const Place&					 vertex(std::uint32_t id) const { return mesh->vertices()[id]; }
+		NavView							 resolved() const { return mesh->view(); }
+		std::int32_t					 locate(const Place& place) const { return mesh->locate(place); }
+		const nav::MeshComponents*		 components() const { return &mesh->components(); }
+		bool							 widthsCurrent() const { return mesh->widthsCurrent(); }
+		std::uint64_t					 epoch() const { return mesh->epoch(); }
+		const std::vector<std::int64_t>* blockerGroup(std::int64_t tag) const { return mesh->blockerGroup(tag); }
 	};
 
 } // namespace geometry::globe
