@@ -299,6 +299,25 @@ TEST_F(SmallSheetTest, ABoxIsTakenIntoAChunksAxesOverTheSeam) {
 	EXPECT_EQ(beside.size, glm::dvec2(512.0));
 }
 
+TEST(WorldGrid, CellsBetweenTwoCirclesAreThoseTheNarrowerMisses) {
+	const WorldGrid		   sheet = WorldGrid::wrappingSheet(8, 4);
+	const WorldGrid::Scope scope(sheet);
+	const CellSize		   sixteenMeters = *CellSize::fromMillimeters(16'000);
+	const WorldPoint	   from = WorldPoint(test::chunkAt(0, 0), glm::dvec2(3.0, 20.0)); // by the seam
+	std::vector<WorldCell> narrow;
+	std::vector<WorldCell> between;
+	std::vector<WorldCell> wide;
+	sheet.cellsNear(from, 32.0F, sixteenMeters, narrow);
+	sheet.cellsBetween(from, 32.0F, 64.0F, sixteenMeters, between);
+	sheet.cellsNear(from, 64.0F, sixteenMeters, wide);
+	EXPECT_FALSE(between.empty());
+	std::vector<WorldCell> both = narrow;
+	both.insert(both.end(), between.begin(), between.end());
+	std::ranges::sort(both);
+	std::ranges::sort(wide);
+	EXPECT_EQ(both, wide);
+}
+
 TEST(BoxInChunk, ATurnedBoxHoldsWhatIsInItAndNotItsSurroundings) {
 	const double	 half = std::sqrt(0.5);
 	const BoxInChunk box{.corner = {100.0, 100.0}, .east = {half, half}, .south = {-half, half}, .size = {10.0F, 2.0F}, .around = {}, .isTurned = true};

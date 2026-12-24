@@ -134,13 +134,10 @@ namespace world {
 		glm::dvec2 south{0.0, 1.0};
 		glm::vec2  size{0.0F};
 		MeterBox   around;		   // holds the whole box
-		bool	   isTurned = false; // then `around` holds more than the box
+		bool	   isTurned = false; // then `around` holds more than the box; else it is the box
 
-		// Whether a spot of the chunk that is in `around` is in the box, edges included.
+		// Whether a spot of the chunk is in the box, edges included.
 		bool holds(glm::dvec2 metersInChunk) const {
-			if (!isTurned) {
-				return true;
-			}
 			const glm::dvec2 gap = metersInChunk - corner;
 			const glm::vec2	 at(glm::dot(gap, east), glm::dot(gap, south));
 			return at.x >= 0.0F && at.x <= size.x && at.y >= 0.0F && at.y <= size.y;
@@ -219,6 +216,8 @@ namespace world {
 		double widestSearchMeters() const;
 		// The cells of `cellSize` a circle reaches, into `out` (cleared first), which a caller keeps to reuse.
 		void						   cellsNear(WorldPoint point, float radiusMeters, CellSize cellSize, std::vector<WorldCell>& out) const;
+		// Those of them that a narrower circle doesn't reach.
+		void cellsBetween(WorldPoint point, float narrowerMeters, float radiusMeters, CellSize cellSize, std::vector<WorldCell>& out) const;
 
 		// The cells and chunks a box touches, edges included: a low corner and a size in metres east and south,
 		// at most a frame's reach on an axis. Cells come column by column from the low corner's, each column's
@@ -274,8 +273,14 @@ namespace world {
 		};
 
 		// Calls `visit` with each step from the point's cell to a cell the circle reaches, rows north to south, each
-		// row's columns west to east.
-		template <typename Visit> void eachCellStepNear(WorldPoint point, float radiusMeters, std::int64_t cellNanometers, Visit&& visit) const;
+		// row's columns west to east, but for those a narrower circle reaches, when there is one.
+		template <typename Visit>
+		void eachCellStepNear(
+			WorldPoint point, std::optional<float> narrowerMeters, float radiusMeters, std::int64_t cellNanometers, Visit&& visit
+		) const;
+		void appendCellsNear(
+			WorldPoint point, std::optional<float> narrowerMeters, float radiusMeters, CellSize cellSize, std::vector<WorldCell>& out
+		) const;
 		// How many cells past the low corner's a box reaches, each way; -1 for a box of negative size.
 		struct CellSpan {
 			std::int64_t lastColumnStep = -1;

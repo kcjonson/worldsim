@@ -117,8 +117,10 @@ namespace assets {
 							);
 		}
 
-		// A sampled tile's spawn chance, scaled by the grove field for spaced flora, and the grove value it read.
-		struct SampleChance {
+		// The roll of a spot that may start a plant, the chance it has to come under before relationships scale it, itself
+		// scaled by the grove field for spaced flora, and the grove value read.
+		struct Start {
+			float roll = 0.0F;
 			float chance = 0.0F;
 			float grove = 0.0F;
 		};
@@ -154,13 +156,23 @@ namespace assets {
 				return chunk == context.coord ? context.getBiome(column, row) : context.neighborBiome(chunk, column, row);
 			}
 
-			[[nodiscard]] SampleChance chanceAt(const BiomePlacement& placement, const Sample& sample) const {
-				if (placement.distribution != Distribution::Spaced) {
-					return {.chance = placement.spawnChance};
+			// Absent where the roll is too high even with `boost`, the most relationships can lift the chance.
+			[[nodiscard]] std::optional<Start> startAt(const BiomePlacement& placement, const Sample& sample, float boost) const {
+				Start start{.roll = draws::unit(drawn(sample.key, Draw::Chance)), .chance = placement.spawnChance};
+				// Before the noise, which only ever lowers the chance and costs the most of all this
+				if (start.roll >= start.chance * boost) {
+					return std::nullopt;
 				}
-				const PlantFields::Stand stand =
-					fields.standAt(world::WorldPoint(context.grid, chunk, glm::dvec2(sample.localX, sample.localY)));
-				return {.chance = placement.spawnChance * stand.spawnScale, .grove = stand.grove};
+				if (placement.distribution == Distribution::Spaced) {
+					const PlantFields::Stand stand =
+						fields.standAt(world::WorldPoint(context.grid, chunk, glm::dvec2(sample.localX, sample.localY)));
+					start.chance *= stand.spawnScale;
+					start.grove = stand.grove;
+					if (start.roll >= start.chance * boost) {
+						return std::nullopt;
+					}
+				}
+				return start;
 			}
 
 			// Where a plant at `metersInChunk` stands, stored to the micrometre; none off the chunk's own ground, where it is
@@ -480,8 +492,7 @@ namespace assets {
 					if (placement == nullptr) {
 						return;
 					}
-					const SampleChance chance = neighbor.spots.chanceAt(*placement, sample);
-					if (draws::unit(drawn(sample.key, Draw::Chance)) >= chance.chance * boost) {
+					if (!neighbor.spots.startAt(*placement, sample, boost)) {
 						return;
 					}
 					const glm::dvec2 spot = spotInTile(sample);
@@ -671,9 +682,8 @@ namespace assets {
 			// the gap field opens small gaps inside stands; its high tail tightens spacing
 			// into denser thickets below (via minDistance). Relationships scale the chance
 			// where the candidate stands; no relationship can lift it past mostBoost.
-			const SampleChance sampleChance = spots.chanceAt(*bp, sample);
-			const float		   chance = draws::unit(drawn(sample.key, Draw::Chance));
-			if (chance >= sampleChance.chance * boost) {
+			const std::optional<Start> start = spots.startAt(*bp, sample, boost);
+			if (!start) {
 				return;
 			}
 			const glm::dvec2 spot = spotInTile(sample);
@@ -681,7 +691,7 @@ namespace assets {
 			switch (bp->distribution) {
 				case Distribution::Clumped: {
 					// The clump's relationships are read at its centre, so its own members never thin it
-					if (chance >= sampleChance.chance * modifierAt(spot)) {
+					if (start->roll >= start->chance * modifierAt(spot)) {
 						break;
 					}
 					const Clump clump = clumpOf(sample, *bp);
@@ -720,7 +730,7 @@ namespace assets {
 					// instance of any type (makes a "spaced" stand pack to a natural canopy
 					// instead of random clumps). In thicket cores (grove field high tail)
 					// both tighten so small patches read denser than the forest.
-					const float tighten = 1.0F - world::grove::kThicketTighten * world::grove::thicketWeight(sampleChance.grove);
+					const float tighten = 1.0F - world::grove::kThicketTighten * world::grove::thicketWeight(start->grove);
 					const float effMinDist = bp->spacing.minDistance * tighten;
 					PlacedEntity entity;
 					entity.defName = defName;
@@ -733,7 +743,7 @@ namespace assets {
 					if (crowded(entity, tighten)) {
 						break;
 					}
-					if (chance >= sampleChance.chance * modifierAt(offset->meters())) {
+					if (start->roll >= start->chance * modifierAt(offset->meters())) {
 						break;
 					}
 					drawLook(entity, sample.key);
@@ -752,7 +762,7 @@ namespace assets {
 					entity.defName = defName;
 					entity.offset = *offset;
 					entity.candidate = sample.number;
-					if (chance >= sampleChance.chance * modifierAt(offset->meters())) {
+					if (start->roll >= start->chance * modifierAt(offset->meters())) {
 						break;
 					}
 					drawLook(entity, sample.key);
@@ -881,9 +891,10 @@ namespace assets {
 		}
 		const world::BoxInChunk box = m_grid->boxInChunk(chunk, low, size);
 		for (const PlacedEntity* entity : index->queryBox(box.around.low, glm::vec2(box.around.size))) {
-			if (box.holds(entity->offset.meters())) {
-				hits.push_back({chunk, entity, entity->point(*m_grid, chunk)});
+			if (box.isTurned && !box.holds(entity->offset.meters())) {
+				continue;
 			}
+			hits.push_back({chunk, entity, entity->point(*m_grid, chunk)});
 		}
 	}
 

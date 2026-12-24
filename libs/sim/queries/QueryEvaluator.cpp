@@ -83,6 +83,9 @@ namespace queries {
 		/// walked outward from the creature, circle by circle.
 		constexpr std::size_t kCellsOpenedAtOnce = 32;
 
+		/// The first circle's radius: within one cell, since where things stand thick the nearest is in the creature's own.
+		constexpr float kFirstCircleMeters = ecs::kMemoryCellMeters / 4.0F;
+
 		/// A draw in [0, 1) from the top 24 bits of one 32-bit output, the same on every platform (the standard
 		/// distributions are not).
 		[[nodiscard]] float unitDraw(std::mt19937& generator) {
@@ -1840,7 +1843,7 @@ namespace queries {
 				cellsTouched += static_cast<uint32_t>(remembered.cells.size());
 			} else {
 				walk.found.assign(remembered.cells.size(), false);
-				walk.cells.push_back({.distanceSquared = 0.0F, .circleMeters = ecs::kMemoryCellMeters});
+				walk.cells.push_back({.distanceSquared = 0.0F, .circleMeters = kFirstCircleMeters});
 			}
 #ifdef DEVELOPMENT_BUILD
 			++evaluator.memoryWalks;
@@ -1914,16 +1917,12 @@ namespace queries {
 			const float					   meters = step.circleMeters;
 			const world::WorldGrid&		   grid = world::WorldGrid::active();
 			std::vector<world::WorldCell>& circle = evaluator.nearCells;
+			const bool					   tooWide = static_cast<double>(meters) > grid.widestSearchMeters();
 			circle.clear();
-			if (static_cast<double>(meters) <= grid.widestSearchMeters()) {
+			if (!tooWide && step.distanceSquared > 0.0F) {
+				grid.cellsBetween(walk.origin, std::sqrt(step.distanceSquared), meters, ecs::kMemoryCellSize, circle);
+			} else if (!tooWide) {
 				grid.cellsNear(walk.origin, meters, ecs::kMemoryCellSize, circle);
-			}
-			const bool tooWide = circle.empty();
-			if (step.distanceSquared > 0.0F) {
-				std::erase_if(circle, [&](const world::WorldCell& at) {
-					const float away = grid.metersToCell(walk.origin, at, ecs::kMemoryCellSize);
-					return away * away < step.distanceSquared; // the narrower circle looked in it
-				});
 			}
 			if (tooWide || walk.lookups + circle.size() > remembered.cells.size()) {
 				for (uint32_t cell = 0; cell < remembered.cells.size(); ++cell) {
@@ -1942,11 +1941,9 @@ namespace queries {
 					continue;
 				}
 				const auto cell = static_cast<uint32_t>(occupied - remembered.cells.data());
-				if (!walk.found[cell]) {
-					walk.found[cell] = true;
-					++walk.foundCount;
-					pushCell(walk, remembered, cell);
-				}
+				walk.found[cell] = true;
+				++walk.foundCount;
+				pushCell(walk, remembered, cell);
 			}
 			if (walk.foundCount < remembered.cells.size()) {
 				walk.cells.push_back({.distanceSquared = meters * meters, .circleMeters = 2.0F * meters});
