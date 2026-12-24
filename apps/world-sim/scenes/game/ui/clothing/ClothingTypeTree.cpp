@@ -82,6 +82,7 @@ namespace world_sim {
 					shown->setOpen(open);
 				}
 				box.get()->setChecked(state == outfits::TickState::Ticked);
+				box.get()->setIndeterminate(state == outfits::TickState::Mixed);
 			}
 
 		  protected:

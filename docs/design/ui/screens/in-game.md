@@ -335,7 +335,7 @@ Trailing muted note: "Relationships deepen as the colony shares meals, work, and
 What it's for is in [Clothing screens](../../game-systems/colonists/clothing/screens.md#colonist-details-equipped-tab). The outfit they're assigned is at the top. Under it, from the left: a column of six slots, the colonist from the front in what they wear, the other six slots, and the sidebar for the selected one. "Copy to..." is at the bottom and lists the other colonists to tick.
 
 - A slot has its name, how it's set at the right (Auto is dim), and what's in it with what that's made of. What doesn't fit ends in "...". A "!" in the warning colour says something asked for isn't worn. The selected slot has a light border and a raised fill.
-- The sidebar has the garment's whole name, whose it is when it's somebody else's, and the reason in full. Then the ways the slot can be set, and the tree of types while it's set to only these. The tree folds.
+- The sidebar has the garment's whole name, whose it is when it's somebody else's, and the reason in full. Then the ways the slot can be set, and the tree of types while it's set to only these. The tree folds, and a branch with only some of it ticked has a dash.
 - Unticking the last box puts the slot on Auto and leaves the tree there, so the next box can be ticked. It goes once another slot is selected.
 - Nothing moves or changes size with what it shows. The sidebar scrolls.
 
