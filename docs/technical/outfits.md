@@ -1,6 +1,6 @@
 # Outfits
 
-**Status:** Built, not used by the game yet. Nobody changes clothes by it, and it has no screens.
+**Status:** Built, and the game holds one colony's outfits ([In the game](#in-the-game)). Nobody changes clothes by it yet, and it has no screens.
 
 The code behind [Outfits](../design/game-systems/colonists/clothing/outfits.md), [Conditions](../design/game-systems/colonists/clothing/conditions.md), and [Dressing](../design/game-systems/colonists/clothing/dressing.md). It is in `libs/sim/outfits`. It answers one question: given what the player set up, what is so right now, and the garments a colonist could reach, what would they have on, and why not something that was asked for?
 
@@ -144,6 +144,14 @@ For each slot the result also says which ask it met, and, when one above that is
 - It gives the garment they were told to wear, wherever it is, and says when that is gone or changes owner.
 - For the reasons, it gives the nearest garment of each kind asked for even when it is too far or somebody else's. Left out, the reason is "no gloves in the colony" when there are some.
 - It gives a `Moment`. `readMoment` reads the one that is so. Sleep already holds on the way to bed. Somebody about to fell trees for a while dresses for that, so the caller puts the work in the `Moment` first. A colonist changes for a real stretch of work and not for one tree, and which it is is for the caller to say.
+
+## In the game
+
+The world holds one `ColonyOutfits`, given to it as it is made (`ecs::setUpColonyOutfits`), and `ecs::colonyOutfits(world)` is how the screens and the choosing both reach it (`libs/sim/ecs/ColonyClothing.h`). A screen reads and writes it directly.
+
+- A colonist who dies or leaves the colony is forgotten. A garment that is destroyed, or that `setOwner` gives to somebody else, is one nobody is told to wear any more, unless it went to the one who was told.
+- `revision()` moves on every write, so a screen is drawn again only then. `revisionOf(colonist)` moves when what they are asked to wear may have changed: their setup, a condition of the colony's, or the types in an outfit any of those has.
+- `ecs::slotAnswersOf(world, colonist)` is how each slot came out when they last chose, for a screen to say why something asked for isn't worn. There is none before they have chosen, and none from the moment what they are asked to wear changes until they choose again, so a reason is never for an ask that is gone.
 
 ## Conditions
 

@@ -47,7 +47,25 @@ namespace outfits {
 		return entryOf(outfitList, id);
 	}
 
+	uint64_t ColonyOutfits::revisionOf(ecs::EntityID colonist) const {
+		const auto written = colonistsWritten.find(colonist);
+		uint64_t   latest = std::max(conditionsWritten, written != colonistsWritten.end() ? written->second : 0);
+		const auto alsoOf = [&](OutfitId id) {
+			if (const Outfit* found = outfit(id)) {
+				latest = std::max(latest, found->written);
+			}
+		};
+		if (const std::optional<OutfitId> assigned = clothingOf(colonist).assigned) {
+			alsoOf(*assigned);
+		}
+		for (const ColonistCondition& condition : conditionsOf(colonist)) {
+			std::ranges::for_each(condition.outfits, alsoOf);
+		}
+		return latest;
+	}
+
 	OutfitId ColonyOutfits::createOutfit(std::string name) {
+		++lastWrite;
 		return outfitList.emplace_back(Outfit{.id = OutfitId{++lastId}, .name = std::move(name), .slots = {}}).id;
 	}
 
@@ -56,6 +74,7 @@ namespace outfits {
 		if (original == nullptr) {
 			return std::nullopt;
 		}
+		++lastWrite;
 		Outfit copy = *original;
 		copy.id = OutfitId{++lastId};
 		copy.name = std::move(name);
@@ -64,6 +83,7 @@ namespace outfits {
 
 	void ColonyOutfits::renameOutfit(OutfitId id, std::string name) {
 		if (Outfit* found = entryOf(outfitList, id)) {
+			++lastWrite;
 			found->name = std::move(name);
 		}
 	}
@@ -71,25 +91,37 @@ namespace outfits {
 	void ColonyOutfits::setSlot(OutfitId id, assets::ClothingSlot slot, TypeTicks ticks) {
 		if (Outfit* found = entryOf(outfitList, id)) {
 			found->slots[static_cast<size_t>(slot)] = std::move(ticks);
+			found->written = ++lastWrite;
 		}
 	}
 
 	void ColonyOutfits::deleteOutfit(OutfitId id) {
-		std::erase_if(outfitList, [&](const Outfit& each) { return each.id == id; });
+		if (std::erase_if(outfitList, [&](const Outfit& each) { return each.id == id; }) == 0) {
+			return;
+		}
+		++lastWrite;
 		for (TriggeringCondition& condition : conditionList) {
-			std::erase(condition.outfits, id);
+			if (std::erase(condition.outfits, id) > 0) {
+				conditionsWritten = lastWrite;
+			}
 		}
 		for (auto& [colonist, clothing] : colonists) {
 			if (clothing.assigned == id) {
 				clothing.assigned.reset();
+				colonistsWritten[colonist] = lastWrite;
 			}
 			for (TriggeringCondition& condition : clothing.conditions) {
-				std::erase(condition.outfits, id);
+				if (std::erase(condition.outfits, id) > 0) {
+					colonistsWritten[colonist] = lastWrite;
+				}
 			}
 			for (auto change = clothing.changes.begin(); change != clothing.changes.end();) {
 				const bool				   namedIt = std::erase(change->second, id) > 0;
 				const TriggeringCondition* shared = entryOf(conditionList, change->first);
 				const bool isNoChange = change->second.empty() || (shared != nullptr && shared->outfits == change->second);
+				if (namedIt) {
+					colonistsWritten[colonist] = lastWrite;
+				}
 				change = namedIt && isNoChange ? clothing.changes.erase(change) : std::next(change);
 			}
 		}
@@ -110,7 +142,19 @@ namespace outfits {
 	}
 
 	ColonistClothing* ColonyOutfits::clothingToChange(ecs::EntityID colonist) {
-		return forgotten.contains(colonist) ? nullptr : &colonists[colonist];
+		if (forgotten.contains(colonist)) {
+			return nullptr;
+		}
+		colonistsWritten[colonist] = ++lastWrite;
+		return &colonists[colonist];
+	}
+
+	TriggeringCondition* ColonyOutfits::conditionToChange(ConditionId id) {
+		TriggeringCondition* condition = entryOf(conditionList, id);
+		if (condition != nullptr) {
+			conditionsWritten = ++lastWrite;
+		}
+		return condition;
 	}
 
 	ConditionId ColonyOutfits::insertCondition(std::vector<TriggeringCondition>& list, TriggeringCondition condition) {
@@ -126,24 +170,28 @@ namespace outfits {
 	}
 
 	ConditionId ColonyOutfits::addCondition(TriggeringCondition condition) {
+		conditionsWritten = ++lastWrite;
 		return insertCondition(conditionList, std::move(condition));
 	}
 
 	void ColonyOutfits::setOutfits(ConditionId id, std::vector<OutfitId> outfits) {
 		std::optional<std::vector<OutfitId>> known = stillThere(std::move(outfits));
-		if (TriggeringCondition* condition = entryOf(conditionList, id); condition != nullptr && known.has_value()) {
+		if (!known.has_value()) {
+			return;
+		}
+		if (TriggeringCondition* condition = conditionToChange(id)) {
 			condition->outfits = std::move(*known);
 		}
 	}
 
 	void ColonyOutfits::setWork(ConditionId id, std::string work) {
-		if (TriggeringCondition* condition = entryOf(conditionList, id)) {
+		if (TriggeringCondition* condition = conditionToChange(id)) {
 			condition->work = std::move(work);
 		}
 	}
 
 	void ColonyOutfits::setHours(ConditionId id, double from, double to) {
-		if (TriggeringCondition* condition = entryOf(conditionList, id)) {
+		if (TriggeringCondition* condition = conditionToChange(id)) {
 			condition->fromHour = from;
 			condition->toHour = to;
 		}
@@ -154,6 +202,7 @@ namespace outfits {
 		if (found == conditionList.end()) {
 			return;
 		}
+		conditionsWritten = ++lastWrite;
 		const auto place = conditionList.begin() + static_cast<std::ptrdiff_t>(std::min(to, conditionList.size() - 1));
 		if (place < found) {
 			std::rotate(place, found, found + 1);
@@ -163,7 +212,10 @@ namespace outfits {
 	}
 
 	void ColonyOutfits::removeCondition(ConditionId id) {
-		std::erase_if(conditionList, [&](const TriggeringCondition& each) { return each.id == id; });
+		if (std::erase_if(conditionList, [&](const TriggeringCondition& each) { return each.id == id; }) == 0) {
+			return;
+		}
+		conditionsWritten = ++lastWrite;
 		for (auto& [colonist, clothing] : colonists) {
 			clothing.changes.erase(id);
 		}
@@ -228,7 +280,9 @@ namespace outfits {
 
 	void ColonyOutfits::garmentIsGone(ecs::EntityID item) {
 		for (auto& [colonist, clothing] : colonists) {
-			std::erase_if(clothing.told, [&](const ToldToWear& each) { return each.item == item; });
+			if (std::erase_if(clothing.told, [&](const ToldToWear& each) { return each.item == item; }) > 0) {
+				colonistsWritten[colonist] = ++lastWrite;
+			}
 		}
 	}
 
@@ -316,7 +370,9 @@ namespace outfits {
 
 	void ColonyOutfits::forget(ecs::EntityID colonist) {
 		colonists.erase(colonist);
+		colonistsWritten.erase(colonist);
 		forgotten.insert(colonist);
+		++lastWrite;
 	}
 
 } // namespace outfits

@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <format>
+#include <iterator>
 #include <system_error>
 #include <utility>
 
@@ -28,6 +29,17 @@ namespace world_sim {
 	namespace {
 		/// The creature every colonist is: its folder's name, and its definition's.
 		constexpr const char* kHuman = "Human";
+
+		/// Every effect some garment has.
+		std::vector<std::string> garmentEffects(const assets::AssetRegistry& definitions) {
+			std::vector<std::string> effects;
+			for (const std::string& name : definitions.getDefinitionNames()) {
+				if (const auto& garment = definitions.getDefinition(name)->garment) {
+					std::ranges::transform(garment->effects, std::back_inserter(effects), &assets::GarmentEffectDef::name);
+				}
+			}
+			return effects;
+		}
 	} // namespace
 
 	std::vector<std::string> markKindErrors(const assets::EntryLibrary& entries) {
@@ -177,6 +189,19 @@ namespace world_sim {
 			}
 		}
 
+		if (libraryLoaded && colonistRules.errors.empty()) {
+			const std::vector<std::string>	effects = garmentEffects(assets::AssetRegistry::Get());
+			outfits::ClothingConditionsLoad clothing =
+				outfits::loadClothingConditions(configRoot / "outfits" / "conditions", *load.rules.vocabulary, effects);
+			for (const std::string& error : clothing.errors) {
+				load.errors.push_back("[outfits] " + error);
+			}
+			for (const std::string& warning : clothing.warnings) {
+				entryWarnings.push_back("[outfits] " + warning);
+			}
+			load.clothingConditions = std::move(clothing.conditions);
+		}
+
 		// Entries name traits, kinds, and thought types, which the colonist rules load after them.
 		if (entriesLoaded && colonistRules.errors.empty()) {
 			const ecs::ColonistRules&	  rules = load.rules;
@@ -234,6 +259,7 @@ namespace world_sim {
 			load.actions = ecs::ActionEntries{};
 			load.chains = ecs::ChainEntries{};
 			load.rowConditions = conditions::RowConditions{};
+			load.clothingConditions = outfits::ClothingConditions{};
 			load.needLevels = ecs::NeedLevels{};
 			load.wildAnimals = ecs::WildAnimals{};
 			return load;
