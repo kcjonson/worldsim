@@ -17,6 +17,11 @@
 // This is the engine the boolean layer and room detection sit on: booleans
 // classify result edges by which input ring they came from; room detection maps
 // extracted faces back to wall segment IDs. Both read provenance off the edges.
+//
+// It cuts over and over until nothing crosses, where the globe's cutter does it in one
+// pass (SnapRounding.h). One pass pulls an edge to every corner it comes within half a
+// unit of, and callers here test points against the outlines as they were before that:
+// with it, ringsInteriorOverlap missed overlaps of turned rectangles it finds now.
 
 namespace geometry {
 

@@ -468,10 +468,10 @@ namespace worldview {
 
 		// The view from its low corner, in sight's millimetres rounded outward.
 		const double			pixelsPerMetre = static_cast<double>(pixelsPerMeter) * static_cast<double>(camera.zoom());
-		const glm::dvec2		viewSize{static_cast<double>(viewportWidth) / pixelsPerMetre, static_cast<double>(viewportHeight) / pixelsPerMetre};
-		const world::WorldPoint viewLowPoint = camera.center() + viewSize * -0.5;
+		const world::GroundBox	shown		 = camera.visibleGround(viewportWidth, viewportHeight, pixelsPerMeter).boxFrom(camera.center());
+		const world::WorldPoint viewLowPoint = camera.center() + shown.low;
 		const geometry::Vec2i64 viewLow		 = vision::millimetersBelow(viewLowPoint);
-		const geometry::Vec2i64 viewHigh	 = vision::nearestCopy(vision::millimetersAbove(viewLowPoint + viewSize), viewLow);
+		const geometry::Vec2i64 viewHigh	 = vision::nearestCopy(vision::millimetersAbove(viewLowPoint + shown.size), viewLow);
 		const ScreenMap			map{
 					.originMm		  = viewLow,
 					.originFractionMm = world::offsetExact(vision::pointOf(viewLow), viewLowPoint) * static_cast<double>(geometry::kMillimetersPerMeter),

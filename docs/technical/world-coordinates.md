@@ -223,7 +223,7 @@ There is one nav mesh for the planet, as now. Only movers make it, and it never 
 - A box round a group of places is a box in space round their spots on the globe, not round their numbers, made a little larger, because the ground bulges between two far points.
 - Sight lines are straight on the ground.
 - What colonists have seen is one mesh for the whole planet too, never cut by chunk. (Stated: "straight seams are unaccptable, as are kinks at the borders".)
-- `Arrangement` cuts lines where they cross, in one pass (below). Putting several crossings in order along an edge can pass 128 bits, so those compares use 256.
+- On places, `Arrangement` cuts lines where they cross, in one pass (below). Putting several crossings in order along an edge can pass 128 bits, so those compares use 256. The flat `Arrangement` keeps its loop and shares only the graph and faces. On the one-pass cutter it counted overlapping turned squares as apart more often (171 against 81 in 20,000 random cases) and left 412 mm² bare at a wall corner, against a limit of 50, and the nav mesh cuts its own output again, which one pass forbids.
 
 **Cutting lines.** A line that goes over a cube edge is first split there. Then, on each face, the hot points are all ends and every crossing of the original lines, rounded to the grid, and each line becomes the chain of hot points whose 1 mm squares it passes through, in order. There is no loop. It leaves nothing crossing, because the squares are all one shape and the lines straight, and no line moves more than 1.8 mm, the rounding of its ends included. **Never cut the output again,** which can change it: keep the original lines and cut from them.
 
@@ -507,15 +507,15 @@ A file belongs to one lane, and no two lanes write the same file. The tests besi
 
 Nobody writes the rest of `libs/sim/nav`, `libs/sim/vision`, or the rest of `libs/world` and `libs/worldgen/worldgen/sampling` before step 15. Other work stays out of those, and out of the mesh, route, and sight folders of `libs/geometry`, from step 6 on, because any copies in `globe` would miss it. A fix that can't wait goes into both.
 
-**Agreed before the lanes start,** in step 3. Any call here that a lane needs from another's file is added to main then, answering for today's map, so nobody waits for it.
+**Agreed before the lanes start,** in step 3. They answer for today's map until step 15. In `libs/world/world/` unless said:
 
-- **Places.** The one form, the one function that makes it, and what a mover carries.
+- **Places** (`libs/geometry/globe/`). The one form, `Place`; the one function that makes it, `placeToward`; and what a mover carries, `MoverPosition`.
 - **Axes.** In every frame x runs east and y runs south, as the screen does.
-- **What the ground answers.** At a place: the surface, the biome, whether it is water, and how far the water is. Only three files outside `libs/world` read a chunk's tiles today: `GameScene.cpp`, `AsyncChunkProcessor.h`, and `ChunkRenderer.cpp`.
-- **What the map answers.** The chunk a place is in, the chunks near a place, a chunk's neighbours as a list, a chunk's own frame, a chunk cut into pieces of about a given size (section 8.1), the cube of space a place is in, and the distance and direction from one place to another. Nobody outside `libs/world` reads a chunk's column or row.
-- **What the view answers.** The four corners of the ground it shows, as places. The minimap, the drawing tools, and the dev views read an upright box today.
-- **What buildings answer.** `ConstructionWorld` keeps handing out corners as places, whatever it stores. Its readers outside `libs/sim/construction` don't change.
-- **One door each for nav and sight.** `NavCoords.h` and `SightPoints.h` stay the only way a place reaches them.
+- **What the ground answers,** at a place. The surface is `drawnSurfaceAt` (`chunk/TerrainSpeeds.h`). The biome, whether it is water, and how far the water is are `Chunk::biomeAt`, `isInsideWater`, and `distanceToWaterMm` (`chunk/Chunk.h`).
+- **What the map answers** (`coordinates/`). A place's chunk is `WorldPoint::chunk`, the chunks near it `WorldGrid::chunksNear`, and its cube of space `WorldGrid::cell`. A chunk's own frame is `Frame(chunk)`. From one place to another, the distance is `distanceMeters` and the direction is that of `offset`. Step 13 adds a chunk's neighbours as a list and its pieces of about a given size (section 8.1), because only its own files ask. After steps 11 and 13 (the View lane's files have readers of their own), nobody outside `libs/world` reads a chunk's column or row.
+- **What the view answers.** `WorldCamera::visibleGround` (`camera/WorldCamera.h`) gives the four corners as places, and `boxFrom` the upright box round them.
+- **What buildings answer.** `ConstructionWorld` (`libs/sim/construction/`) keeps handing out corners as places (`Foundation::ring`, `Vertex::point`) and each structure's frame (`StructureGroup::frame`), whatever it stores.
+- **One door each for nav and sight.** `sheetMillimeters` (`libs/sim/nav/NavCoords.h`) and `millimetersOf` (`libs/sim/vision/SightPoints.h`) stay the only way a place reaches them.
 
 ### 13.3 How much changes
 
@@ -529,7 +529,7 @@ About 400 files name `WorldPoint` or `ChunkCoordinate`, a third of them tests, a
 2. **What main does now.** Main measured against each line of the budget on an idle machine, graphics memory included. Nothing measures unmade ground today, so `scripts/perf.mjs` gets a pan at full speed that does.
    - Proof: two runs of main agree.
    - Needs: 1.
-3. **Places, and cutting lines.** Places, frames, and the side, circle, and crossing tests, written properly: section 3's rounding, in whole numbers, wider sums for the circle test, and 256-bit compares for order along an edge. `Arrangement` is made to work on flat points and on places, because buildings use it too, with section 6's one pass. The agreements above are written out as function names.
+3. **Places, and cutting lines.** Places, frames, and the side, circle, and crossing tests, written properly: section 3's rounding, in whole numbers, wider sums for the circle test, and 256-bit compares for order along an edge. `Arrangement` is made to work on flat points and on places, because buildings use it too. Places get section 6's one pass; flat points keep their loop (section 6). The agreements above are written out as function names.
    - Proof: the circle, rounding, and cutting rows of section 12, on every machine the checks run on, with the cases that broke the proof kept as tests. Why one pass leaves nothing crossing is written down with the code.
    - **Stop rule:** one wrong answer, one crossing left after a cut, or its number missed. Steps 4, 6, and 7 wait for a better method.
    - Needs: 2 for the number. Files: `libs/geometry/globe/`, `libs/geometry/arrangement/`, `libs/geometry/core/`, and the agreed calls.
