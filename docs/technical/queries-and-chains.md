@@ -2620,8 +2620,9 @@ is offered unless there is work they can take that ranks above it.
   they remember a pile or a storage container; once they remember neither, the step is over.
 - With no hand, belt, or pack slot free for the garment they set one thing of their own down, fetch it, and pick that up
   again right after (`TakeBack`). With nothing they can set down, the step is over once it is the last.
-- One dropped from the list after they had taken it up is put away like anything that came off, and is shared again if
-  it was shared when they took it.
+- One dropped from the list after they had taken it up, or while they are taking it, is put away like anything that came
+  off, and is shared again if it was shared when they took it. So is one that was on its way to be put away or taken
+  back when it was asked for.
 
 Putting on a shared garment makes it theirs, from the moment they pick it up.
 
@@ -2643,7 +2644,7 @@ the garment comes off, so an interruption leaves it with them and the step for l
 
 The chains that sleep in a bed or on the ground run `lay_gear_by` before the sleep, `when="wears_gear"`: every pack and
 piece of armour, by the garment's own definition (`onBack`, `armour`), comes off and lands beside them as a pile of
-its own. For each one a step to put it on again is filed ahead of the rest of their change, with the condition it
+its own, as near as there is free ground for it ([where a drop lands](bulk-materials-carry-and-felling.md)). For each one a step to put it on again is filed ahead of the rest of their change, with the condition it
 was on for, so it is offered as soon as they are up to stay up, and before any work. A night broken by a need leaves it
 lying: they go as they are, and tired still, they go back to bed.
 
@@ -2655,6 +2656,9 @@ lying: they go as they are, and tired still, they go back to bed.
   longer, ends the step. While there is no way to it the step waits.
 - What is in the pack stays in it, as the `LaidByPack` on the pack's own item, and is back among their things once they
   wear the pack again. Only the goods of work set aside stay on them, so that work is still theirs.
+- Room for work, slots and weight both, is judged as if what is in the pack were on them (`ChainDecision::forWork`),
+  since they put it on before any work. Otherwise a haul they have room for only without it would get them up, and
+  dressed they would have no room and go back to bed, all night long.
 - When the pack is theirs no longer (they died, left the colony, or it was given to somebody else), what was in it is
   put down beside it.
 

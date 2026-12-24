@@ -1552,10 +1552,15 @@ namespace ecs {
 			fileClaims(actor);
 			return true;
 		}
-		// A garment taken to put on is his from the moment he has it, so nobody's work moves it meanwhile.
-		if (progress.entryKind == ChainEntryKind::Change && lifted.quantity > 0 &&
-			clothesStepFor(*world, actor.entity, ClothesStep::Kind::PutOn, lifted.uniqueItem) != nullptr) {
-			noteTakenUp(*world, actor.entity, lifted.uniqueItem);
+		if (progress.entryKind == ChainEntryKind::Change && lifted.quantity > 0) {
+			const auto asked = [&](ClothesStep::Kind kind) { return clothesStepFor(*world, actor.entity, kind, lifted.uniqueItem) != nullptr; };
+			if (asked(ClothesStep::Kind::PutOn)) {
+				// It is his from the moment he has it, so nobody's work moves it meanwhile.
+				noteTakenUp(*world, actor.entity, lifted.uniqueItem);
+			} else if (!asked(ClothesStep::Kind::TakeBack)) {
+				// Called off while he was taking it.
+				fileAwayStep(*world, actor.entity, lifted.uniqueItem);
+			}
 		}
 		const bool rewritten = progress.goodsTaken;
 		// A tool or other good taken on the way leaves the goal's goods' claims to be sized from the plan.

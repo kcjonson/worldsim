@@ -6,6 +6,7 @@
 #include "GoalSystemHelpers.h"
 
 #include "../ClaimIndex.h"
+#include "../ClothesChange.h"
 #include "../ColonyMembership.h"
 #include "../FoodServices.h"
 #include "../InventoryMass.h"
@@ -63,8 +64,9 @@ namespace ecs {
 	}
 
 	bool ObtainableTools::hasRoomForOne(const std::string& toolType, EntityID colonist, const Memory& memory) {
-		const auto& inventory = *world.getComponent<Inventory>(colonist);
-		const auto	fits = [&](uint32_t item) { return roomForTool(inventory, registry, item); };
+		const auto&					   inventory = *world.getComponent<Inventory>(colonist);
+		const std::optional<Inventory> dressed = withLaidByPacks(world, colonist, inventory);
+		const auto					   fits = [&](uint32_t item) { return roomForTool(dressed.has_value() ? *dressed : inventory, registry, item); };
 		const Kind* kind = kindOf(toolType);
 		return (kind != nullptr && std::ranges::any_of(kind->anybodys, fits)) ||
 			   std::ranges::any_of(memory.definitionsWith(assets::CapabilityType::Carryable), [&](uint32_t item) {

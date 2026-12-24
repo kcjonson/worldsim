@@ -1029,6 +1029,7 @@ namespace ecs {
 		decision.secondsPerMeter = kClockRate / metersPerSecond;
 		decision.priorities = prioritiesOf(decision.entity);
 		decision.ownPackStamp = listOwnPack(*world, m_registry, decision.entity, decision.ownPack);
+		decision.dressed = withLaidByPacks(*world, decision.entity, decision.inventory);
 		const CreatureChains* creature = creatureOf(decision.entity);
 		if (creature != nullptr) {
 			addNeedOptions(decision, *creature, trace);
@@ -2697,7 +2698,7 @@ namespace ecs {
 		const auto* package = world->isAlive(goal.destinationEntity) ? world->getComponent<Packaged>(goal.destinationEntity) : nullptr;
 		const bool	carriesThing = package != nullptr && decision.inventory.carryingPackagedEntity == static_cast<uint64_t>(goal.destinationEntity);
 		if (package != nullptr) {
-			if (!package->targetPosition.has_value() || (!carriesThing && (package->beingCarried || !handsCanBeFreed(decision.inventory, m_registry)))) {
+			if (!package->targetPosition.has_value() || (!carriesThing && (package->beingCarried || !handsCanBeFreed(decision.forWork(), m_registry)))) {
 				return;
 			}
 			const auto* at = world->getComponent<Location>(goal.destinationEntity);
@@ -2778,7 +2779,7 @@ namespace ecs {
 		// is where the player marked it.
 		const bool	   weighsSources = item != 0 && goal.type != GoalType::Marked && (resolved.cutsSource || resolved.fetches);
 		const uint32_t carryRoom = cuts || picksUp || weighsSources
-									   ? pickupUnitsThatFit(decision.inventory, m_registry, item, carriedCargoMassKg(decision.inventory, m_registry))
+									   ? liftForWork(decision, item)
 									   : std::numeric_limits<uint32_t>::max();
 		const bool gathering = (cuts || picksUp) && gathersFor(decision.currentTask, root.id, item);
 		if (picksUp && gathering && carryRoom > 0) {
@@ -3024,6 +3025,11 @@ namespace ecs {
 		return m_craftStations.back().second;
 	}
 
+	uint32_t AIDecisionSystem::liftForWork(const ChainDecision& decision, uint32_t item) const {
+		const Inventory& carried = decision.forWork();
+		return pickupUnitsThatFit(carried, m_registry, item, carriedCargoMassKg(carried, m_registry));
+	}
+
 	void AIDecisionSystem::sizeWorkOption(
 		const ChainDecision& decision, uint32_t item, uint32_t containerRoom, EvaluatedOption& option, ChainOffer& offer
 	) {
@@ -3044,13 +3050,13 @@ namespace ecs {
 			bounds.source = std::min(bounds.source, sourceDef->capabilities.harvestable->amountMax);
 			// A gathering's cut expects no more of its yield than he can carry: what lands beyond drops beside the source.
 			if (offer.gatheringLeg == GatheringLeg::Cut) {
-				bounds.source = std::min(bounds.source, pickupUnitsThatFit(decision.inventory, m_registry, item, carriedCargoMassKg(decision.inventory, m_registry)));
+				bounds.source = std::min(bounds.source, liftForWork(decision, item));
 			}
 			offer.goal.expectedYield = forGoalAmount(bounds);
 			planned = offer.goal.expectedYield;
 		} else {
 			bounds.destination = containerRoom;
-			bounds.carry = pickupUnitsThatFit(decision.inventory, m_registry, item, carriedCargoMassKg(decision.inventory, m_registry));
+			bounds.carry = liftForWork(decision, item);
 			planned = forGoalAmount(bounds);
 			// The share its query gave is what the take asks for and claims: no more than the plan.
 			if (offer.source.claimKind == assets::ClaimKind::SourceQuantity && planned > 0) {
@@ -3098,7 +3104,7 @@ namespace ecs {
 		}
 		const auto& steps = library->chains[tool.fetch.index].steps;
 		const auto	query = std::get<assets::GoStep>(steps[0].step).query->handle;
-		const ToolSearch search{decision.inventory, m_registry};
+		const ToolSearch search{decision.forWork(), m_registry};
 		queries::QueryRequest request;
 		request.query = query;
 		request.creature = decision.entity;

@@ -6,6 +6,7 @@
 #include "components/Appearance.h"
 #include "components/Colonist.h"
 #include "components/Inventory.h"
+#include "components/LaidByPack.h"
 #include "components/Location.h"
 #include "components/Memory.h"
 #include "components/Task.h"
@@ -97,11 +98,12 @@ namespace ecs {
 			if (!on && !laidBy && step.kind == ClothesStep::Kind::TakeOff) {
 				continue;
 			}
-			// What they put on they no longer put away, or pick up only to carry.
-			std::erase_if(todo, [&step](const ClothesStep& other) {
+			// What they put on they no longer put away, or pick up only to carry. It is one they had already: told not to put it
+			// on after all, they put it away.
+			const bool replaces = std::erase_if(todo, [&step](const ClothesStep& other) {
 				return isFor(other, ClothesStep::Kind::PutAway, step.item) || isFor(other, ClothesStep::Kind::TakeBack, step.item);
-			});
-			ClothesStep& next = todo.emplace_back(ClothesStep{.kind = step.kind, .item = step.item, .putOnFor = step.putOnFor});
+			}) > 0;
+			ClothesStep& next = todo.emplace_back(ClothesStep{.kind = step.kind, .item = step.item, .putOnFor = step.putOnFor, .taken = replaces});
 			if (const auto up = std::ranges::find(takenUp, step.item, &ClothesStep::item); up != takenUp.end() && step.kind == ClothesStep::Kind::PutOn) {
 				next.taken = true;
 				next.madeTheirs = up->madeTheirs;
@@ -112,7 +114,7 @@ namespace ecs {
 			if (up.madeTheirs && ownerOf(world, up.item) == colonist) {
 				setOwner(world, up.item, kInvalidEntity);
 			}
-			todo.push_back({.kind = ClothesStep::Kind::PutAway, .item = up.item});
+			todo.push_back({.kind = ClothesStep::Kind::PutAway, .item = up.item, .putOnFor = {}});
 		}
 		// Asked for now, so they decide at the next update.
 		if (auto* task = world.getComponent<Task>(colonist)) {
@@ -143,9 +145,41 @@ namespace ecs {
 		insertStep(world, colonist, 0, {.kind = ClothesStep::Kind::PutOn, .item = item, .putOnFor = std::move(putOnFor), .laidBy = true});
 	}
 
+	std::optional<Inventory> withLaidByPacks(const World& world, EntityID colonist, const Inventory& inventory) {
+		std::optional<Inventory> whole;
+		const auto*				 change = world.getComponent<ClothesChange>(colonist);
+		if (change == nullptr) {
+			return whole;
+		}
+		for (const ClothesStep& step : change->steps) {
+			const auto* pack = step.laidBy ? world.getComponent<LaidByPack>(step.item) : nullptr;
+			if (pack == nullptr || pack->colonist != colonist || pack->goods.items.empty() || !mayTake(world, colonist, step.item)) {
+				continue;
+			}
+			if (!whole.has_value()) {
+				whole = inventory;
+			}
+			// As Inventory::addItem puts them back: what tops up a stack takes no slot.
+			for (ItemStack stack : pack->goods.items) {
+				const uint32_t cap = Inventory::itemStackSize(stack.defName);
+				for (ItemStack& held : whole->items) {
+					if (held.defName == stack.defName && held.quantity < cap) {
+						const uint32_t moved = std::min(stack.quantity, cap - held.quantity);
+						held.quantity += moved;
+						stack.quantity -= moved;
+					}
+				}
+				if (stack.quantity > 0) {
+					whole->items.push_back(std::move(stack));
+				}
+			}
+		}
+		return whole;
+	}
+
 	void fileAwayStep(World& world, EntityID colonist, EntityID item) {
 		if (clothesStepFor(world, colonist, ClothesStep::Kind::PutAway, item) == nullptr) {
-			insertStep(world, colonist, std::numeric_limits<std::size_t>::max(), {.kind = ClothesStep::Kind::PutAway, .item = item});
+			insertStep(world, colonist, std::numeric_limits<std::size_t>::max(), {.kind = ClothesStep::Kind::PutAway, .item = item, .putOnFor = {}});
 		}
 	}
 
@@ -171,7 +205,7 @@ namespace ecs {
 			const auto step = std::ranges::find_if(change->steps, [&](const ClothesStep& each) { return isFor(each, kind, garment); });
 			after = static_cast<std::size_t>(step - change->steps.begin()) + 1;
 		}
-		insertStep(world, colonist, after, {.kind = ClothesStep::Kind::TakeBack, .item = item});
+		insertStep(world, colonist, after, {.kind = ClothesStep::Kind::TakeBack, .item = item, .putOnFor = {}});
 	}
 
 	EntityID thingToSetDown(const World& world, EntityID colonist) {

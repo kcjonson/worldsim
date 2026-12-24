@@ -1091,7 +1091,7 @@ namespace world_sim {
 		if (m_ctx.world->getComponent<ecs::Colonist>(id) == nullptr) {
 			return refuse("dress: no colonist #" + param(cmd, "colonist"));
 		}
-		const auto listed = [this, &cmd](const char* name) {
+		const auto listed = [&cmd](const char* name) {
 			std::vector<std::string> entries;
 			std::istringstream		 list(param(cmd, name));
 			for (std::string entry; std::getline(list, entry, ',');) {
@@ -1106,7 +1106,7 @@ namespace world_sim {
 		}
 		std::vector<ecs::ClothesStep> steps;
 		for (const std::string& item : listed("off")) {
-			steps.push_back({.kind = ecs::ClothesStep::Kind::TakeOff, .item = parseEntity(item)});
+			steps.push_back({.kind = ecs::ClothesStep::Kind::TakeOff, .item = parseEntity(item), .putOnFor = {}});
 		}
 		for (std::size_t index = 0; index < wear.size(); ++index) {
 			steps.push_back({

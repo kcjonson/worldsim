@@ -28,14 +28,19 @@
 #include "../components/ResourceStack.h"
 #include "../components/SourceReachMemo.h"
 #include "../components/StorageConfiguration.h"
+#include "../components/Structure.h"
+#include "../components/StructureBlueprint.h"
 #include "../components/Task.h"
 #include "../components/UniqueItem.h"
 #include "../components/WorkPriorities.h"
+#include "../components/WorkQueue.h"
 #include "AIDecisionSystem.h"
 #include "ActionSystem.h"
 #include "BuildGoalSystem.h"
 #include "ChainWiring.test.h"
 #include "ColonyStock.h"
+#include "ConstructionSystem.h"
+#include "CraftingGoalSystem.h"
 #include "MarkSystem.h"
 #include "NavigationSystem.h"
 #include "NeedsDecaySystem.h"
@@ -66,6 +71,7 @@
 #include <random>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -106,6 +112,7 @@ namespace ecs {
 				const auto drop = [this](Goods goods, world::WorldPoint at, world::WorldPoint) { drops.emplace_back(std::move(goods), at); };
 				ai->setDropResourceCallback(drop);
 				actions->setDropResourceCallback(drop);
+				actions->setLayGearByCallback(drop);
 				chains = testing::WiredChains::of(
 					testing::shippedEntries(), testing::shippedActions(), &testing::shippedThoughtTypes(), testing::shippedVocabulary()
 				);
@@ -661,6 +668,54 @@ namespace ecs {
 			}
 		}
 
+		// Told not to after all while her hand is in the box, she has it out by then, and puts it back.
+		TEST_F(DressingTest, AGarmentCalledOffWhileSheTakesItIsPutBack) {
+			const EntityID box = wardrobe({6.0F, 0.0F});
+			const EntityID coat = store(box, "Coat");
+			tellAda({on(coat)});
+			ASSERT_TRUE(runUntil([&] {
+				const auto* action = world->getComponent<Action>(ada);
+				return action != nullptr && action->isActive();
+			}));
+			tellAda({});
+			runFrames(1500);
+			EXPECT_EQ(whereIs(coat).holder, box);
+			EXPECT_EQ(ownerOf(*world, coat), kInvalidEntity);
+			EXPECT_FALSE(isChanging(*world, ada));
+		}
+
+		// The shirt she was putting away is to go on again, and then isn't: it goes away after all.
+		TEST_F(DressingTest, AGarmentOnItsWayToStorageStillGoesThereWhenAskedForAndNot) {
+			const EntityID box = wardrobe({6.0F, 0.0F});
+			const EntityID old = wearing(ada, "Shirt");
+			tellAda({on(store(ada, "Shirt"))});
+			ASSERT_TRUE(runUntil([&] { return isRunning(ada, "human/put_away"); }));
+			tellAda({on(old)});
+			tellAda({});
+			ASSERT_TRUE(runUntilChanged(ada));
+			EXPECT_EQ(whereIs(old).holder, box);
+			EXPECT_EQ(ownerOf(*world, old), ada);
+		}
+
+		// So is a spare she set down to have a hand for the coat: told to put it on and then not to, she doesn't leave it lying.
+		TEST_F(DressingTest, AGarmentSetDownForAHandIsNotLeftLyingWhenAskedForAndNot) {
+			registerItem("Axe", assets::ItemCategory::Tool, 1);
+			const EntityID coat = store(wardrobe({6.0F, 0.0F}), "Coat");
+			for (const EntityID axe : fillWithAxes(ada)) {
+				setOwner(*world, axe, kInvalidEntity);
+			}
+			spend(*world, inventoryOf(ada).takeFromSlot(0, 1));
+			const EntityID trousers = store(ada, "Trousers");
+			setOwner(*world, trousers, ada);
+			tellAda({on(coat)});
+			ASSERT_TRUE(runUntil([&] { return whereIs(trousers).place == ItemPlace::Pile; }));
+			ASSERT_NE(clothesStepFor(*world, ada, ClothesStep::Kind::TakeBack, trousers), nullptr);
+			tellAda({on(trousers)});
+			tellAda({});
+			ASSERT_TRUE(runUntilChanged(ada));
+			EXPECT_NE(whereIs(trousers).place, ItemPlace::Pile);
+		}
+
 		// She has a crate in her arms, and sets it up before she changes.
 		TEST_F(DressingTest, TheCrateInHerArmsIsSetUpFirst) {
 			const EntityID crate = crateToPlace({0.0F, 0.0F}, true);
@@ -769,7 +824,7 @@ namespace ecs {
 				ASSERT_TRUE(inventoryOf(ada).pickUp(std::move(shirt)).empty());
 			}
 			const EntityID crate = crateToPlace({3.0F, 0.0F}, false);
-			runFrames(600);
+			EXPECT_FALSE(runUntil([&] { return isRunning(ada, "place_packaged"); }, 600)) << "she sets out for it";
 			EXPECT_TRUE(world->hasComponent<Packaged>(crate));
 			EXPECT_FALSE(inventoryOf(ada).carryingPackagedEntity.has_value());
 			EXPECT_TRUE(holdsItem(inventoryOf(ada), shirts[0]) && holdsItem(inventoryOf(ada), shirts[1]));
@@ -790,6 +845,30 @@ namespace ecs {
 			tellAda({on(skin)});
 			ASSERT_TRUE(runUntilChanged(ada));
 			EXPECT_EQ(whereIs(skin).place, ItemPlace::Pile);
+		}
+
+		// Hands, belt, and pack full of the colony's axes, which she doesn't set down for a coat: the change ends without it. With a
+		// shirt she has to put on after it, the coat waits, for the shirt may leave a hand free.
+		TEST_F(DressingTest, TheLastStepEndsWhenThereIsNoRoomForIt) {
+			registerItem("Axe", assets::ItemCategory::Tool, 1);
+			const EntityID box = wardrobe({6.0F, 0.0F});
+			const EntityID coat = store(box, "Coat");
+			const std::vector<EntityID> axes = fillWithAxes(ada);
+			for (const EntityID axe : axes) {
+				setOwner(*world, axe, kInvalidEntity);
+			}
+			tellAda({on(coat)});
+			ASSERT_TRUE(runUntil([&] { return !isChanging(*world, ada); }, 200));
+			EXPECT_EQ(whereIs(coat).holder, box);
+
+			spend(*world, takeItem(inventoryOf(ada), axes.front()));
+			Goods		   goods = makeGoods(*world, "Shirt", 1);
+			const EntityID shirt = goods.uniqueItems().front();
+			ASSERT_TRUE(inventoryOf(ada).pickUp(std::move(goods)).empty());
+			tellAda({on(coat), on(shirt)});
+			ASSERT_TRUE(runUntilChanged(ada));
+			EXPECT_EQ(whereIs(shirt).place, ItemPlace::Worn);
+			EXPECT_EQ(whereIs(coat).place, ItemPlace::Worn);
 		}
 
 		// She took one shirt off and kept it. Putting another on sends it to the box: she carries no two for one slot.
@@ -814,6 +893,11 @@ namespace ecs {
 
 		/// Ada with a pack and a breastplate on, berries and an axe of her own in the pack, too tired to stay up.
 		class ToBedTest : public DressingTest {
+		  public:
+			enum class WantedFor : uint8_t { Craft, BuildSite };
+			/// How full her pack is as she lies down: room for two stone, no slot for them, or none by weight.
+			enum class PackIs : uint8_t { Roomy, FullOfThings, Heavy };
+
 		  protected:
 			void SetUp() override {
 				DressingTest::SetUp();
@@ -913,6 +997,45 @@ namespace ecs {
 				ASSERT_EQ(inventoryOf(ada).getQuantity("Stone"), 4U);
 				setNeed(ada, "energy", 5.0F);
 				ASSERT_TRUE(runUntil([&] { return world->getComponent<Task>(ada)->boundForSleep; }));
+			}
+
+			/// Two stone at (9, 3), which she knows of, wanted for `wantedFor` at (12, 0).
+			void stoneWanted(WantedFor wantedFor) {
+				const glm::vec2 at{12.0F, 0.0F};
+				const EntityID	place = world->createEntity();
+				setPosition(*world, place, kLanding + at);
+				if (wantedFor == WantedFor::Craft) {
+					world->registerSystem<CraftingGoalSystem>();
+					assets::RecipeDef recipe;
+					recipe.defName = recipe.label = "Recipe_Statue";
+					recipe.inputs.push_back({"Stone", 0, 2});
+					recipe.workAmount = 100000.0F;
+					assets::RecipeRegistry::Get().registerTestRecipe(recipe);
+					world->addComponent<WorkQueue>(place).addJob(recipe.defName, 1);
+					world->addComponent<Inventory>(place, Inventory::createForStorage());
+				} else {
+					world->registerSystem<ConstructionSystem>();
+					world->addComponent<Structure>(place, Structure{.kind = StructureKind::Foundation});
+					StructureBlueprint site;
+					site.phase = StructureBlueprint::BuildPhase::AwaitingMaterials;
+					site.required = {{"Stone", 2}};
+					world->addComponent<StructureBlueprint>(place, std::move(site));
+				}
+				land(makeGoods(*world, "Stone", 2), kLanding + glm::vec2{9.0F, 3.0F});
+				remember(ada, {9.0F, 3.0F}, "Stone", assets::CapabilityType::Carryable);
+			}
+
+			void fillPack(PackIs packIs) {
+				Inventory& inventory = inventoryOf(ada);
+				spend(*world, inventory.removeItem("Stone", 4));
+				if (packIs == PackIs::FullOfThings) {
+					while (inventory.hasSpace()) {
+						setOwner(*world, store(ada, "Axe"), ada);
+					}
+				} else if (packIs == PackIs::Heavy) {
+					registerItem("Lead", assets::ItemCategory::RawMaterial, 2).itemProperties->massKg = 28.0F;
+					addItem(inventory, "Lead", 1); // 35 kg with the berries
+				}
 			}
 
 			EntityID box = kInvalidEntity;
@@ -1060,6 +1183,51 @@ namespace ecs {
 			}));
 			expectDressedWithEverything();
 		}
+
+		/// A night with stone wanted somewhere, by what it is wanted for and how full her pack is.
+		class StoneWantedAtNightTest : public ToBedTest, public ::testing::WithParamInterface<std::tuple<ToBedTest::WantedFor, ToBedTest::PackIs>> {};
+
+		// Asleep but not too tired for work. Room for the stone once she is dressed gets her up, and none leaves her in bed, whatever
+		// room she has with the pack beside her: or she would dress, find none, and lie down again all night.
+		TEST_P(StoneWantedAtNightTest, GetsHerUpOnlyIfThereIsRoomForItWithThePackOn) {
+			const auto [wantedFor, packIs] = GetParam();
+			world->registerSystem<NeedsDecaySystem>().setRates(testing::shippedEntries(), testing::shippedRowConditions());
+			fillPack(packIs);
+			makeBed({5.0F, 0.0F});
+			setNeed(ada, "energy", 22.0F);
+			fallAsleep();
+			stoneWanted(wantedFor);
+			world->getSystem<TimeSystem>().setSpeed(GameSpeed::VeryFast);
+			const auto energy = [this] { return world->getComponent<NeedsComponent>(ada)->get("energy").value; };
+			int		   lyingDown = 0;
+			bool	   dressing = false;
+			bool	   asleep = true;
+			bool	   hauled = false;
+			runUntil([&] {
+				const bool now = performs(ada, "human/sleep");
+				lyingDown += now && !asleep ? 1 : 0;
+				asleep = now;
+				dressing = dressing || isRunning(ada, "human/put_on");
+				hauled = hauled || inventoryOf(ada).hasItem("Stone") || inventoryOf(ada).isHolding("Stone");
+				return energy() > 35.0F;
+			}, 6000);
+			EXPECT_GT(energy(), 35.0F);
+			if (packIs == PackIs::Roomy) {
+				EXPECT_TRUE(hauled);
+				EXPECT_LE(lyingDown, 2) << "for the haul, and for the building once the stone is in";
+			} else {
+				EXPECT_FALSE(dressing);
+				EXPECT_EQ(lyingDown, 0);
+			}
+		}
+
+		INSTANTIATE_TEST_SUITE_P(
+			PackAndWork, StoneWantedAtNightTest,
+			::testing::Combine(
+				::testing::Values(ToBedTest::WantedFor::Craft, ToBedTest::WantedFor::BuildSite),
+				::testing::Values(ToBedTest::PackIs::Roomy, ToBedTest::PackIs::FullOfThings, ToBedTest::PackIs::Heavy)
+			)
+		);
 
 		// Tired and a little hungry, all her food in the pack and the bed nearer than a chair to eat it on: one night's sleep, not one bout after another.
 		TEST_F(ToBedTest, TiredAndALittleHungrySheStaysInBed) {
@@ -1293,6 +1461,8 @@ namespace ecs {
 		// nobody gets up only to dress and lie down again.
 		TEST_F(DressingTest, TenDaysOfNightsWorkAndOrders) {
 			registerItem("Axe", assets::ItemCategory::Tool, 1).toolType = "Axe";
+			registerItem("Keepsake", assets::ItemCategory::RawMaterial, 1).itemProperties->massKg = 6.0F;
+			registerItem("Stone", assets::ItemCategory::RawMaterial, 20).itemProperties->massKg = 12.0F;
 			registerItem("Berry", assets::ItemCategory::Food, 20).itemProperties->massKg = 0.01F;
 			assets::AssetDefinition bedDef;
 			bedDef.defName = "Bed";
@@ -1303,6 +1473,7 @@ namespace ecs {
 			pondDef.capabilities.drinkable = assets::DrinkableCapability{};
 			assets::AssetRegistry::Get().registerTestDefinition(std::move(pondDef));
 			world->registerSystem<StorageGoalSystem>();
+			world->registerSystem<CraftingGoalSystem>();
 			world->registerSystem<NeedsDecaySystem>().setRates(testing::shippedEntries(), testing::shippedRowConditions());
 			auto& clock = world->getSystem<TimeSystem>();
 			clock.setSpeed(GameSpeed::VeryFast);
@@ -1310,9 +1481,9 @@ namespace ecs {
 			struct Settler {
 				EntityID			  id = kInvalidEntity;
 				std::vector<EntityID> shirts;
-				bool				  asleep = false;
+				std::ptrdiff_t		  laidBy = 0;
 				int					  lyingDown = 0;
-				/// Since they last slept they have put something on, and done anything else.
+				/// Since they last laid their gear by they have put something on, and done anything else.
 				bool dressed = false;
 				bool busy = false;
 			};
@@ -1337,6 +1508,19 @@ namespace ecs {
 				setOwner(*world, store(settler.id, "Axe"), settler.id);
 				addItem(inventoryOf(settler.id), "Berry", 40);
 			}
+			// One has a pack too full and heavy for any stone, and a station near by wants more of it than they ever bring.
+			while (inventoryOf(settlers[2].id).hasSpace()) {
+				setOwner(*world, store(settlers[2].id, "Keepsake"), settlers[2].id);
+			}
+			assets::RecipeDef statue;
+			statue.defName = statue.label = "Recipe_Statue";
+			statue.inputs.push_back({"Stone", 0, 20000});
+			assets::RecipeRegistry::Get().registerTestRecipe(statue);
+			const EntityID station = world->createEntity();
+			setPosition(*world, station, kLanding + glm::vec2{4.0F, 10.0F});
+			world->addComponent<WorkQueue>(station).addJob(statue.defName, 1);
+			world->addComponent<Inventory>(station, Inventory::createForStorage());
+			inventoryOf(station).maxCapacity = 1000;
 			for (float at : {0.0F, 6.0F, 12.0F}) {
 				const EntityID bed = world->createEntity();
 				setPosition(*world, bed, kLanding + glm::vec2{at, -8.0F});
@@ -1347,7 +1531,7 @@ namespace ecs {
 				owners.emplace_back(item, ownerOf(*world, item));
 				return true;
 			});
-			ASSERT_EQ(owners.size(), 15U);
+			ASSERT_GT(owners.size(), 15U);
 
 			const uint32_t					stoneId = assets::AssetRegistry::Get().getDefNameId("Stone");
 			std::vector<world::WorldPoint> stones;
@@ -1395,20 +1579,20 @@ namespace ecs {
 				}
 				for (Settler& settler : settlers) {
 					const Task&	  task = *world->getComponent<Task>(settler.id);
-					const bool	  asleep = performs(settler.id, "human/sleep");
+					const auto*	  change = world->getComponent<ClothesChange>(settler.id);
+					const auto	  laidBy = change != nullptr ? std::ranges::count_if(change->steps, &ClothesStep::laidBy) : 0;
 					const ChainEntryKind at = task.chain.active() ? task.chain.entryKind : ChainEntryKind::None;
 					settler.dressed = settler.dressed || at == ChainEntryKind::Change;
 					settler.busy = settler.busy || at == ChainEntryKind::Work || at == ChainEntryKind::Order || (at == ChainEntryKind::Need && !task.boundForSleep);
-					if (asleep && !settler.asleep) {
+					if (laidBy > settler.laidBy) {
 						++settler.lyingDown;
 						EXPECT_FALSE(settler.dressed && !settler.busy) << "up only to dress and undress";
 						settler.dressed = settler.busy = false;
 					}
-					settler.asleep = asleep;
+					settler.laidBy = laidBy;
 					if (task.chain.active() && task.chain.entryKind == ChainEntryKind::Work) {
 						++worked;
-						const auto* change = world->getComponent<ClothesChange>(settler.id);
-						ASSERT_TRUE(change == nullptr || std::ranges::none_of(change->steps, &ClothesStep::laidBy)) << "at work without their gear";
+						ASSERT_EQ(laidBy, 0) << "at work without their gear";
 					}
 					if (oneIn(700)) {
 						constexpr std::array<const char*, 3> kNeeds = {"hunger", "thirst", "energy"};
@@ -1438,6 +1622,9 @@ namespace ecs {
 					for (const Settler& settler : settlers) {
 						treeToChop(settler.id, at, "Axe");
 					}
+				}
+				if (oneIn(300)) {
+					drops.emplace_back(makeGoods(*world, "Stone", 20), kLanding + glm::vec2{static_cast<float>(random() % 20U), 6.0F});
 				}
 				if (const auto today = clock.clockTime().day; today != day) {
 					day = today;
