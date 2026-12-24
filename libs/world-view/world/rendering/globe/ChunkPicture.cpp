@@ -32,10 +32,54 @@ namespace worldview::globe {
 			return {glm::dot(spot, frame.east()) * scale, glm::dot(spot, frame.south()) * scale};
 		}
 
-		// A rim that takes in every mesh point of the border, round a coarser fan, so that few triangles are thin.
+		// A triangle's area over the sum of its squared sides, below 0 for one that is turned over.
+		double widthOf(const glm::dvec2& a, const glm::dvec2& b, const glm::dvec2& c, double turn) {
+			const glm::dvec2 first = b - a;
+			const glm::dvec2 second = c - b;
+			const glm::dvec2 third = a - c;
+			return turn * (first.x * second.y - first.y * second.x) /
+				   (glm::dot(first, first) + glm::dot(second, second) + glm::dot(third, third));
+		}
+
+		// The triangles that fill a polygon of a few corners with the thinnest of them as wide as can be, found for every run of
+		// its corners from the short runs up. `corners` are numbers into `at`, and `turn` is 1 or -1 for the polygon's way round.
+		template <typename Triangle>
+		void fill(const std::vector<std::size_t>& corners, const std::vector<glm::dvec2>& at, double turn, const Triangle& triangle) {
+			struct Run {
+				double		thinnest = std::numeric_limits<double>::max();
+				std::size_t tip = 0;
+			};
+			const std::size_t count = corners.size();
+			std::vector<Run>  runs(count * count);
+			for (std::size_t length = 2; length < count; ++length) {
+				for (std::size_t from = 0; from + length < count; ++from) {
+					const std::size_t to = from + length;
+					Run				  best{.thinnest = std::numeric_limits<double>::lowest()};
+					for (std::size_t tip = from + 1; tip < to; ++tip) {
+						const double width = widthOf(at[corners[from]], at[corners[tip]], at[corners[to]], turn);
+						const double thinnest = std::min({width, runs[from * count + tip].thinnest, runs[tip * count + to].thinnest});
+						best = thinnest > best.thinnest ? Run{.thinnest = thinnest, .tip = tip} : best;
+					}
+					runs[from * count + to] = best;
+				}
+			}
+			const auto cut = [&](const auto& self, std::size_t from, std::size_t to) -> void {
+				if (to - from < 2) {
+					return;
+				}
+				const std::size_t tip = runs[from * count + to].tip;
+				triangle(corners[from], corners[tip], corners[to]);
+				self(self, from, tip);
+				self(self, tip, to);
+			};
+			cut(cut, 0, count - 1);
+		}
+
+		// A rim that takes in every mesh point of the border, round a coarser fan, so that few triangles are thin. A border goes up
+		// to a metre aside in a row, so a rim of plain fans would fold over itself.
 		void outline(const std::vector<glm::dvec2>& border, ChunkPicture& out) {
-			constexpr std::size_t kStride = 16;
-			constexpr double	  kRimMeters = 3.0;
+			constexpr std::size_t kStride = 8;
+			constexpr double	  kRimMeters = 4.0;
 			const std::size_t	  count = border.size();
 			const std::size_t	  spokes = (count + kStride - 1) / kStride;
 			out.corners.reserve(count + spokes + 1);
@@ -44,9 +88,11 @@ namespace worldview::globe {
 				const glm::dvec2 along = glm::normalize(border[(i + 1) % count] - border[(i + count - 1) % count]);
 				out.corners.push_back({.flat = glm::vec2(border[i]), .outward = glm::vec2(-along.y, along.x)});
 			}
+			std::vector<glm::dvec2> flat = border;
 			for (std::size_t spoke = 0; spoke < spokes; ++spoke) {
 				const glm::dvec2& at = border[spoke * kStride];
-				out.corners.push_back({.flat = glm::vec2(at * (1.0 - kRimMeters / glm::length(at)))});
+				flat.push_back(at * (1.0 - kRimMeters / glm::length(at)));
+				out.corners.push_back({.flat = glm::vec2(flat.back())});
 			}
 			out.corners.push_back({});
 			const auto middle = static_cast<std::uint16_t>(count + spokes);
@@ -55,14 +101,17 @@ namespace worldview::globe {
 					out.triangles.end(), {static_cast<std::uint16_t>(a), static_cast<std::uint16_t>(b), static_cast<std::uint16_t>(c)}
 				);
 			};
+			const double turn = border[0].x * border[1].y - border[0].y * border[1].x > 0.0 ? 1.0 : -1.0;
 			for (std::size_t spoke = 0; spoke < spokes; ++spoke) {
-				const std::size_t inner = count + spoke;
-				const std::size_t nextInner = count + (spoke + 1) % spokes;
-				const std::size_t last = std::min((spoke + 1) * kStride, count);
-				for (std::size_t i = spoke * kStride; i < last; ++i) {
-					triangle(i, (i + 1) % count, inner);
+				const std::size_t		 inner = count + spoke;
+				const std::size_t		 nextInner = count + (spoke + 1) % spokes;
+				const std::size_t		 last = std::min((spoke + 1) * kStride, count);
+				std::vector<std::size_t> strip;
+				for (std::size_t i = spoke * kStride; i <= last; ++i) {
+					strip.push_back(i % count);
 				}
-				triangle(last % count, nextInner, inner);
+				strip.insert(strip.end(), {nextInner, inner});
+				fill(strip, flat, turn, triangle);
 				triangle(inner, nextInner, middle);
 			}
 		}

@@ -31,13 +31,17 @@ namespace worldview::globe {
 
 		struct RenderArgs {
 			const GroundCamera&									 camera;
-			std::span<const std::shared_ptr<const ChunkPicture>> chunks;				  // in view
+			std::span<const std::shared_ptr<const ChunkPicture>> chunks;				  // in view, the one to show first at the front
 			std::uint32_t										 seed = 0;				  // of the planet
 			double												 seconds = 0.0;			  // the water's clock
 			float												 framebufferScale = 1.0F; // its pixels for each of the camera's
 		};
-		// Over whatever is in the frame. False when the shader doesn't build or the ground's textures aren't baked.
+		// Over whatever is in the frame. One chunk that wasn't drawn before goes to the graphics card in each call, and shows
+		// from then on. False when the shader doesn't build or the ground's textures aren't baked.
 		bool render(const RenderArgs& args);
+
+		// Whether a chunk is on the graphics card.
+		bool has(const ChunkPicture& picture) const;
 
 		struct Chunk {
 			world::globe::ChunkName name;
@@ -61,7 +65,6 @@ namespace worldview::globe {
 			cedar::GLTexture					shoreDistances;
 			cedar::GLTexture					shoreLooks;
 			cedar::GLTexture					shoreChannels;
-			int									shoreColumns = 1;
 		};
 
 		bool			start();

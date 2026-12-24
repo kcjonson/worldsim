@@ -4,7 +4,8 @@
 // near is any more read to find it.
 //
 // Reads: 1 for the square, 1 for the large-scale colour, 1 to 3 for a ground's texture. Near an edge 2 or 3 more to find it
-// and another 1 to 3 for the ground across it. Near a shore 3, in a river 4, and none for ground that is all under water.
+// and another 1 to 3 for the ground across it. Near a shore 3, or 4 where it is a river's; out in a river 2. None for ground that
+// is all under water.
 
 #include "includes/globe_lattice.glsl"
 #include "includes/globe_land.glsl"

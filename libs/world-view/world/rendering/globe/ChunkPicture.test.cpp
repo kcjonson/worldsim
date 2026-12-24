@@ -10,9 +10,11 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <map>
 #include <memory>
+#include <span>
 #include <vector>
 
 using namespace worldview::globe;
@@ -58,13 +60,13 @@ namespace {
 			}
 			return *made;
 		}
-		ChunkPicture picture(ChunkName name) {
+		ChunkPicture picture(ChunkName name, std::span<const RiverCourse> rivers = {}) {
 			std::vector<const ChunkGround*> beside;
 			for (const ChunkName& next : chunks.neighbours(name)) {
 				beside.push_back(&ground(next));
 			}
 			return makeChunkPicture(
-				{.chunks = chunks, .planet = planet, .ground = ground(name), .neighbours = beside, .rivers = {}, .canopy = canopy}
+				{.chunks = chunks, .planet = planet, .ground = ground(name), .neighbours = beside, .rivers = rivers, .canopy = canopy}
 			);
 		}
 
@@ -102,12 +104,12 @@ namespace {
 	// Metres to the shore, or a large number where no shore is near.
 	double shoreAt(const ShorePicture& shore, const glm::dvec2& flat) {
 		constexpr double kNowhere = 1e9;
-		if (!shore.any()) {
+		if (shore.tileCount == 0) {
 			return kNowhere;
 		}
-		const glm::ivec2  tile(glm::floor((flat - shore.tiles.origin) / shore.tiles.metersPerSquare));
-		const std::size_t number = shore.tileAt[shore.tiles.at(tile.x, tile.y)];
-		if (number == ShorePicture::kNoTile) {
+		const glm::ivec2 tile(glm::floor((flat - shore.tiles.origin) / shore.tiles.metersPerSquare));
+		const int		 number = shore.tileAt[shore.tiles.at(tile.x, tile.y)];
+		if (number == ShorePicture::kNoTile || number < shore.firstShore) {
 			return kNowhere;
 		}
 		const glm::dvec2 at = (flat - shore.tiles.origin - glm::dvec2(tile) * shore.tiles.metersPerSquare) *
@@ -115,11 +117,9 @@ namespace {
 							  0.5;
 		const glm::ivec2 base(glm::floor(at));
 		const glm::dvec2 part = at - glm::floor(at);
-		constexpr auto	 kSide = static_cast<std::size_t>(ShorePicture::kDistanceSide);
 		const auto		 texel = [&](int x, int y) {
-			  const std::size_t index =
-				  number * kSide * kSide + static_cast<std::size_t>(base.y + y) * kSide + static_cast<std::size_t>(base.x + x);
-			  return shore.distances[index] / 32767.0 * ShorePicture::kDistanceRange;
+			  return shore.distances.texels[shore.distances.at(number - shore.firstShore, base.x + x, base.y + y)] / 32767.0 *
+					 ShorePicture::kDistanceRange;
 		};
 		return std::lerp(std::lerp(texel(0, 0), texel(1, 0), part.x), std::lerp(texel(0, 1), texel(1, 1), part.x), part.y);
 	}
@@ -192,6 +192,121 @@ TEST(ChunkPicture, packingAPointLosesNothing) {
 	}
 }
 
+// The way the shader goes: from a spot in the chunk's frame to its row by `originRow` and the strips' heights, and to its column
+// by `rows`, either as the southern row of a strip or as the northern one.
+TEST(ChunkPicture, everyMeshPointIsFoundByItsRow) {
+	constexpr std::size_t kGrounds = world::globe::kGroundSurfaces.size();
+	for (const double latitude : {60.0, 89.54, -90.0}) {
+		SCOPED_TRACE(latitude);
+		Country			   country(latitude);
+		const ChunkPicture picture = country.picture(country.middle);
+		const ChunkGround& ground = country.ground(country.middle);
+		const auto&		   mesh = country.chunks.mesh();
+		const auto		   frame = country.chunks.frame(picture.name);
+		const double	   radius = mesh.rows().radiusMeters();
+		const auto		   strips = static_cast<std::int64_t>(picture.rows.size());
+		ASSERT_EQ(strips, ground.points.lastRow() - ground.points.firstRow());
+		ASSERT_EQ(picture.pointsSize.y, strips + 1);
+		ASSERT_EQ(picture.points.size(), static_cast<std::size_t>(picture.pointsSize.x) * static_cast<std::size_t>(picture.pointsSize.y));
+		const double originNorth = world::globe::roughSpot(radius, frame.up()).northMeters;
+
+		std::int64_t wrongRows = 0;
+		std::int64_t wrongColumns = 0;
+		std::int64_t wrongGrounds = 0;
+		double		 furthest = 0.0;
+		for (std::int64_t row = ground.points.firstRow(); row <= ground.points.lastRow(); ++row) {
+			const auto		   line = mesh.row(row);
+			const std::int64_t number = row - ground.points.firstRow();
+			const double	   along = world::globe::roughSpot(radius, line.spot(0)).northMeters - originNorth + picture.originRow;
+			// The strips next to a pole are of their own heights.
+			const double inRows = number == 0		 ? 1.0 - (1.0 - along) / picture.firstStripMeters
+								  : number == strips ? static_cast<double>(strips) - 1.0 +
+														   (along - static_cast<double>(strips) + 1.0) / picture.lastStripMeters
+													 : along;
+			wrongRows += std::abs(inRows - static_cast<double>(number)) < 0.01 ? 0 : 1;
+
+			ground.points.eachIn(row, [&](std::int64_t index, double, std::size_t point) {
+				const glm::dvec3 spot = line.spot(index);
+				const double	 fromAxis = std::sqrt(frame.up().x * frame.up().x + frame.up().y * frame.up().y);
+				const double east = std::atan2(glm::dot(spot, frame.east()), (spot.x * frame.up().x + spot.y * frame.up().y) / fromAxis);
+				const std::uint8_t* amounts = &ground.amounts[point * kGrounds];
+				for (const bool southern : {true, false}) {
+					const std::int64_t strip = southern ? number : number - 1;
+					if (strip < 0 || strip >= strips) {
+						continue;
+					}
+					const glm::vec4& lines = picture.rows[static_cast<std::size_t>(strip)];
+					const glm::dvec2 of = southern ? glm::dvec2(lines.x, lines.y) : glm::dvec2(lines.z, lines.w);
+					EXPECT_EQ(of.y < 0.0, line.points() == 1);
+					const double column = of.x + (of.y < 0.0 ? 0.0 : east * of.y);
+					const double whole = std::round(column);
+					furthest = std::max(furthest, std::abs(column - whole));
+					if (whole < 0.0 || whole >= picture.pointsSize.x) {
+						++wrongColumns;
+						continue;
+					}
+					const std::uint16_t texel =
+						picture.points[static_cast<std::size_t>(number * picture.pointsSize.x) + static_cast<std::size_t>(whole)];
+					const std::size_t here = texel & 15U;
+					const std::size_t other = texel >> 4U & 15U;
+					ASSERT_TRUE(here < kGrounds && other < kGrounds);
+					std::uint8_t second = 0;
+					for (std::size_t i = 0; i < kGrounds; ++i) {
+						second = i != here ? std::max(second, amounts[i]) : second;
+					}
+					const bool isRight =
+						amounts[here] == (texel >> 8U) + 128 && amounts[here] >= second && here != other && amounts[other] == second;
+					wrongGrounds += isRight ? 0 : 1;
+				}
+			});
+		}
+		EXPECT_EQ(wrongRows, 0);
+		EXPECT_EQ(wrongColumns, 0);
+		EXPECT_EQ(wrongGrounds, 0);
+		EXPECT_LT(furthest, 0.02);
+	}
+}
+
+// They cover the chunk once, and all of its border.
+TEST(ChunkPicture, trianglesFillTheChunk) {
+	for (const double latitude : {0.0, 60.0, 89.54, 90.0}) {
+		SCOPED_TRACE(latitude);
+		Country						 country(latitude);
+		const ChunkPicture			 picture = country.picture(country.middle);
+		const std::vector<MeshPoint> border = country.chunks.border(country.middle);
+		const auto					 frame = country.chunks.frame(picture.name);
+		const auto					 area = [](const glm::dvec2& a, const glm::dvec2& b, const glm::dvec2& c) {
+			  return 0.5 * ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+		};
+		double inside = 0.0;
+		for (std::size_t i = 0; i < border.size(); ++i) {
+			const glm::dvec2 from = frame.toMeters(country.chunks.mesh().place(border[i]));
+			const glm::dvec2 to = frame.toMeters(country.chunks.mesh().place(border[(i + 1) % border.size()]));
+			ASSERT_LT(glm::length(glm::dvec2(picture.corners[i].flat) - from), 0.002);
+			inside += area(glm::dvec2(0.0), from, to);
+		}
+		double			  filled = 0.0;
+		int				  turnedOver = 0;
+		std::vector<bool> used(picture.corners.size(), false);
+		ASSERT_EQ(picture.triangles.size() % 3, 0U);
+		for (std::size_t i = 0; i < picture.triangles.size(); i += 3) {
+			std::array<glm::dvec2, 3> at{};
+			for (std::size_t j = 0; j < 3; ++j) {
+				const std::uint16_t corner = picture.triangles[i + j];
+				ASSERT_LT(corner, picture.corners.size());
+				used[corner] = true;
+				at[j] = glm::dvec2(picture.corners[corner].flat);
+			}
+			const double each = area(at[0], at[1], at[2]);
+			filled += each;
+			turnedOver += each * inside > 0.0 ? 0 : 1;
+		}
+		EXPECT_EQ(turnedOver, 0);
+		EXPECT_NEAR(filled / inside, 1.0, 1e-5);
+		EXPECT_TRUE(std::ranges::all_of(used, [](bool each) { return each; }));
+	}
+}
+
 TEST(ChunkPicture, neighboursAgreeAlongTheirBorder) {
 	for (const double latitude : {60.0, 89.54, 90.0}) {
 		SCOPED_TRACE(latitude);
@@ -250,4 +365,38 @@ TEST(ChunkPicture, noEdgeIsNearASquareThatNamesItsGround) {
 			EXPECT_EQ(picture.squares[picture.mask.at(square.x, square.y)] & 15U, kEdgeNear);
 		});
 	}
+}
+
+TEST(TileSheet, hasRoomForEveryTileAndLittleMore) {
+	for (const int tiles : {0, 1, 15, 16, 17, 97, 607, 1000, 4096}) {
+		SCOPED_TRACE(tiles);
+		TileSheet<int> sheet(2, tiles);
+		EXPECT_EQ(sheet.texels.size(), static_cast<std::size_t>(sheet.size.x) * static_cast<std::size_t>(sheet.size.y));
+		EXPECT_LE(sheet.texels.size(), static_cast<std::size_t>(tiles + 8) * 4);
+		for (int tile = 0; tile < tiles; ++tile) {
+			sheet.put(tile, std::array{4 * tile + 1, 4 * tile + 2, 4 * tile + 3, 4 * tile + 4});
+		}
+		for (int tile = 0; tile < tiles; ++tile) {
+			ASSERT_EQ(sheet.texels[sheet.at(tile, 0, 0)], 4 * tile + 1);
+			ASSERT_EQ(sheet.texels[sheet.at(tile, 1, 1)], 4 * tile + 4);
+		}
+	}
+}
+
+// A course may run on over the horizon, where a flat frame has no place for it.
+TEST(ShorePicture, aRiverOverTheHorizonIsNotSeen) {
+	Country			 country(60.0);
+	const auto		 frame = country.chunks.frame(country.middle);
+	RiverCourse		 far;
+	constexpr double kStep = 1e-6;
+	const glm::dvec3 aside = glm::normalize(frame.east() + frame.south());
+	for (int i = -20; i <= 20; ++i) {
+		far.points.push_back({.place = geometry::globe::placeToward(kEarth, aside + frame.up() * (i * kStep)), .halfWidthMeters = 6.0});
+	}
+	const ShorePicture dry = country.picture(country.middle).shore;
+	const ShorePicture same = country.picture(country.middle, std::span(&far, 1)).shore;
+	EXPECT_GT(dry.tileCount, 0);
+	EXPECT_EQ(dry.tileAt, same.tileAt);
+	EXPECT_EQ(dry.distances.texels, same.distances.texels);
+	EXPECT_EQ(same.channelCount, 0);
 }

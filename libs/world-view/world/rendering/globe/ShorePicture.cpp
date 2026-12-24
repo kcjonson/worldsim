@@ -154,6 +154,16 @@ namespace worldview::globe {
 			return static_cast<std::int16_t>(std::lround(std::clamp(share, -1.0, 1.0) * 32767.0));
 		}
 
+		// How far from a shore of this slope its water still changes, by the water's tunables as they start (GroundLook.cpp) and
+		// the shader's waves in them.
+		double waterMetersBy(float slope) {
+			constexpr double kShallows = 0.9;
+			constexpr double kLeastSlope = 0.15;
+			constexpr double kLongest = 1.35;
+			constexpr double kMore = 0.5;
+			return std::min(kShallows / std::max<double>(slope, kLeastSlope) * kLongest + kMore, ShorePicture::kWaterMeters);
+		}
+
 		// How a shore looks, from the ground beside it and noises of the place.
 		class Looks {
 		  public:
@@ -279,7 +289,10 @@ namespace worldview::globe {
 					const double	 length = geometry::globe::groundDistanceMeters(
 						args.chunks.mesh().planet(), river.points[i].place, river.points[i + 1].place
 					);
-					if (glm::all(glm::greaterThan(glm::max(from, to), low)) && glm::all(glm::lessThan(glm::min(from, to), high))) {
+					// A river may go on past what can be seen from here, and is infinitely far there.
+					const bool isSeen = std::isfinite(from.x) && std::isfinite(to.x);
+					if (isSeen && glm::all(glm::greaterThan(glm::max(from, to), low)) &&
+						glm::all(glm::lessThan(glm::min(from, to), high))) {
 						out.push_back(
 							{.from = from,
 							 .to = to,
@@ -356,8 +369,7 @@ namespace worldview::globe {
 	}
 
 	std::size_t ShorePicture::bytes() const {
-		return tileAt.size() * sizeof(std::uint16_t) + distances.size() * sizeof(std::int16_t) + looks.size() * sizeof(glm::u8vec4) +
-			   channels.size() * sizeof(glm::i16vec4);
+		return tileAt.size() * sizeof(std::uint16_t) + distances.bytes() + looks.bytes() + channels.bytes();
 	}
 
 	ShorePicture makeShorePicture(const ShorePictureArgs& args) {
@@ -382,6 +394,22 @@ namespace worldview::globe {
 			const double reach = std::max(reaches[i].halfWidth.x, reaches[i].halfWidth.y) * ShorePicture::kFarFromChannel + 1.0;
 			nearReaches.add(static_cast<std::uint32_t>(i), reaches[i].from, reaches[i].to, reach);
 		}
+
+		// In the order they are come upon, until all are known.
+		constexpr std::size_t kDistances = ShorePicture::kDistanceSide * ShorePicture::kDistanceSide;
+		constexpr std::size_t kLooks = ShorePicture::kLookSide * ShorePicture::kLookSide;
+		constexpr std::size_t kChannels = ShorePicture::kChannelSide * ShorePicture::kChannelSide;
+		struct Tile {
+			std::size_t square = 0;
+			std::size_t shore = 0;	 // its place among those with a shore
+			std::size_t channel = 0; // and among those with a river
+			bool		hasShore = false;
+			bool		hasChannel = false;
+		};
+		std::vector<Tile>		  made;
+		std::vector<std::int16_t> distances;
+		std::vector<glm::u8vec4>  looks;
+		std::vector<glm::i16vec4> channels;
 
 		const int						  squaresPerTile = static_cast<int>(std::lround(kTile / args.mask.metersPerSquare));
 		constexpr int					  kSide = ShorePicture::kDistanceSide;
@@ -437,34 +465,61 @@ namespace worldview::globe {
 					}
 				}
 
-				bool	  shows = false;
+				Tile		 here{.square = tile, .shore = distances.size() / kDistances, .channel = channels.size() / kChannels};
+				const double lowestOfAll = *std::ranges::min_element(meters);
+				// Where the land is it shows nothing.
+				constexpr double kWobbleMeters = 0.5;
+				if (!river.empty() && lowestOfAll < kWobbleMeters) {
+					// Whole laps come off alike over a tile, so the filter never crosses one.
+					const double laps =
+						std::round(channelAt(reaches, river, corner + 0.5 * kTile).arc / ShorePicture::kArcLap) * ShorePicture::kArcLap;
+					for (int row = 0; row < ShorePicture::kChannelSide; ++row) {
+						for (int column = 0; column < ShorePicture::kChannelSide; ++column) {
+							const InChannel channel = channelAt(reaches, river, at(column, row, 1.0));
+							here.hasChannel = here.hasChannel || channel.fromMiddle < ShorePicture::kFarFromChannel;
+							channels.emplace_back(
+								signedShare((channel.arc - laps) / ShorePicture::kArcRange),
+								signedShare(channel.fromMiddle / ShorePicture::kFarFromChannel),
+								signedShare(channel.width / 2.0),
+								signedShare(channel.bend)
+							);
+						}
+					}
+				}
+
+				double waterMeters = 0.0;
+				for (const std::uint32_t number : near) {
+					waterMeters = std::max(waterMeters, waterMetersBy(shores[number].look.slope));
+				}
 				const int stepsPerSquare = (kSide - 2) / squaresPerTile;
 				eachSquare([&](std::size_t square, int column, int row) {
 					double lowest = std::numeric_limits<double>::max();
 					double highest = std::numeric_limits<double>::lowest();
 					for (int j = 0; j <= stepsPerSquare + 1; ++j) {
 						for (int i = 0; i <= stepsPerSquare + 1; ++i) {
-							const double here =
+							const double spot =
 								meters[static_cast<std::size_t>((row * stepsPerSquare + j) * kSide + column * stepsPerSquare + i)];
-							lowest = std::min(lowest, here);
-							highest = std::max(highest, here);
+							lowest = std::min(lowest, spot);
+							highest = std::max(highest, spot);
 						}
 					}
-					const bool shore = lowest < ShorePicture::kLandMeters && highest > -ShorePicture::kWaterMeters;
-					if (shore || (lowest < 0.0 && !river.empty())) {
+					const bool shore = lowest < ShorePicture::kLandMeters && highest > -waterMeters;
+					here.hasShore = here.hasShore || shore;
+					if (shore || (lowest < 0.0 && here.hasChannel)) {
 						out.water[square] = ShorePicture::Water::Near;
-						shows = true;
 					} else {
 						out.water[square] = lowest < 0.0 ? ShorePicture::Water::Open : ShorePicture::Water::None;
 					}
 				});
-				if (!shows) {
+				channels.resize((here.channel + (here.hasChannel ? 1 : 0)) * kChannels);
+				if (here.hasShore || here.hasChannel) {
+					made.push_back(here);
+				}
+				if (!here.hasShore) {
 					continue;
 				}
-
-				out.tileAt[tile] = static_cast<std::uint16_t>(out.tileCount++);
-				for (const double here : meters) {
-					out.distances.push_back(signedShare(here / ShorePicture::kDistanceRange));
+				for (const double spot : meters) {
+					distances.push_back(signedShare(spot / ShorePicture::kDistanceRange));
 				}
 				for (int row = 0; row < ShorePicture::kLookSide; ++row) {
 					for (int column = 0; column < ShorePicture::kLookSide; ++column) {
@@ -482,26 +537,32 @@ namespace worldview::globe {
 							total += weight;
 						}
 						sum = total > 0.0F ? sum / total : glm::vec4{0.5F, 0.0F, 0.0F, 0.0F};
-						out.looks.emplace_back(unitByte(sum.x), unitByte(sum.y), unitByte(sum.z), unitByte(sum.w));
+						looks.emplace_back(unitByte(sum.x), unitByte(sum.y), unitByte(sum.z), unitByte(sum.w));
 					}
 				}
-				if (reaches.empty()) {
-					continue;
-				}
-				// Whole laps come off alike over a tile, so the filter never crosses one.
-				const double laps =
-					std::round(channelAt(reaches, river, corner + 0.5 * kTile).arc / ShorePicture::kArcLap) * ShorePicture::kArcLap;
-				for (int row = 0; row < ShorePicture::kChannelSide; ++row) {
-					for (int column = 0; column < ShorePicture::kChannelSide; ++column) {
-						const InChannel channel = channelAt(reaches, river, at(column, row, 1.0));
-						out.channels.emplace_back(
-							signedShare((channel.arc - laps) / ShorePicture::kArcRange),
-							signedShare(channel.fromMiddle / ShorePicture::kFarFromChannel),
-							signedShare(channel.width / 2.0),
-							signedShare(channel.bend)
-						);
-					}
-				}
+			}
+		}
+
+		std::ranges::stable_sort(made, {}, [](const Tile& tile) { return tile.hasChannel ? (tile.hasShore ? 1 : 0) : 2; });
+		out.tileCount = static_cast<int>(made.size());
+		out.channelCount = static_cast<int>(std::ranges::count_if(made, &Tile::hasChannel));
+		out.firstShore = out.tileCount - static_cast<int>(std::ranges::count_if(made, &Tile::hasShore));
+		if (made.empty()) {
+			out.tileAt = {};
+			return out;
+		}
+		out.distances = {ShorePicture::kDistanceSide, out.tileCount - out.firstShore};
+		out.looks = {ShorePicture::kLookSide, out.tileCount - out.firstShore};
+		out.channels = {ShorePicture::kChannelSide, out.channelCount};
+		for (int number = 0; number < out.tileCount; ++number) {
+			const Tile& tile = made[static_cast<std::size_t>(number)];
+			out.tileAt[tile.square] = static_cast<std::uint16_t>(number);
+			if (tile.hasShore) {
+				out.distances.put(number - out.firstShore, std::span(distances).subspan(tile.shore * kDistances, kDistances));
+				out.looks.put(number - out.firstShore, std::span(looks).subspan(tile.shore * kLooks, kLooks));
+			}
+			if (tile.hasChannel) {
+				out.channels.put(number, std::span(channels).subspan(tile.channel * kChannels, kChannels));
 			}
 		}
 		return out;

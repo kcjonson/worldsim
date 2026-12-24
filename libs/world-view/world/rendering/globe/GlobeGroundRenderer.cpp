@@ -25,9 +25,6 @@ namespace worldview::globe {
 
 		enum Unit : int { Squares, Tints, Points, Rows, ShoreTiles, ShoreDistances, ShoreLooks, ShoreChannels, GroundTiles };
 
-		// Tiles of a shore side by side, as many as a texture's width always allows.
-		constexpr int kMostColumns = 64;
-
 		constexpr double kClockSeconds = 3600.0;
 
 		// The amounts bring an edge's shape down to a metre or two, and this adds the rest, so it is less than the whole warp of
@@ -63,27 +60,9 @@ namespace worldview::globe {
 			return texture;
 		}
 
-		// Square tiles that come one after another, laid out `columns` to a row.
 		template <typename Texel>
-		cedar::GLTexture makeTiles(const std::vector<Texel>& texels, int side, int columns, const Format& format) {
-			const std::size_t perTile = static_cast<std::size_t>(side) * static_cast<std::size_t>(side);
-			const int		  count = static_cast<int>(texels.size() / perTile);
-			const glm::ivec2  size{columns * side, (count + columns - 1) / columns * side};
-			cedar::GLTexture  texture = makeTexture(size, format, nullptr);
-			for (int tile = 0; tile < count; ++tile) {
-				glTexSubImage2D(
-					GL_TEXTURE_2D,
-					0,
-					tile % columns * side,
-					tile / columns * side,
-					side,
-					side,
-					format.channels,
-					format.type,
-					texels.data() + static_cast<std::size_t>(tile) * perTile
-				);
-			}
-			return texture;
+		cedar::GLTexture makeSheet(const TileSheet<Texel>& sheet, const Format& format) {
+			return sheet.texels.empty() ? cedar::GLTexture() : makeTexture(sheet.size, format, sheet.texels.data());
 		}
 
 	} // namespace
@@ -156,17 +135,11 @@ namespace worldview::globe {
 			makeTexture({static_cast<int>(picture->rows.size()), 1}, {GL_RGBA32F, GL_RGBA, GL_FLOAT, GL_NEAREST}, picture->rows.data());
 
 		const ShorePicture& shore = picture->shore;
-		if (shore.any()) {
-			out.shoreColumns = std::min(static_cast<int>(shore.tileCount), kMostColumns);
+		if (shore.tileCount > 0) {
 			out.shoreTiles = makeTexture(shore.tiles.count, whole16, shore.tileAt.data());
-			out.shoreDistances =
-				makeTiles(shore.distances, ShorePicture::kDistanceSide, out.shoreColumns, {GL_R16_SNORM, GL_RED, GL_SHORT, GL_LINEAR});
-			out.shoreLooks = makeTiles(shore.looks, ShorePicture::kLookSide, out.shoreColumns, share8);
-			if (!shore.channels.empty()) {
-				out.shoreChannels = makeTiles(
-					shore.channels, ShorePicture::kChannelSide, out.shoreColumns, {GL_RGBA16_SNORM, GL_RGBA, GL_SHORT, GL_LINEAR}
-				);
-			}
+			out.shoreDistances = makeSheet(shore.distances, {GL_R16_SNORM, GL_RED, GL_SHORT, GL_LINEAR});
+			out.shoreLooks = makeSheet(shore.looks, share8);
+			out.shoreChannels = makeSheet(shore.channels, {GL_RGBA16_SNORM, GL_RGBA, GL_SHORT, GL_LINEAR});
 		}
 		glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
 		out.picture = std::move(picture);
@@ -332,8 +305,10 @@ namespace worldview::globe {
 
 		glUniform2fv(uniform("u_squaresOrigin"), 1, glm::value_ptr(glm::vec2(picture.mask.origin)));
 		glUniform2fv(uniform("u_shoreOrigin"), 1, glm::value_ptr(glm::vec2(picture.shore.tiles.origin)));
-		glUniform1i(uniform("u_shoreColumns"), textures.shoreColumns);
-		glUniform1i(uniform("u_hasChannels"), textures.shoreChannels.isValid() ? 1 : 0);
+		glUniform1i(uniform("u_shoreFirst"), picture.shore.firstShore);
+		glUniform1i(uniform("u_shoreColumns"), picture.shore.distances.columns);
+		glUniform1i(uniform("u_channelCount"), picture.shore.channelCount);
+		glUniform1i(uniform("u_channelColumns"), picture.shore.channels.columns);
 		bind(Squares, GL_TEXTURE_2D, textures.squares);
 		bind(Tints, GL_TEXTURE_2D, textures.tints);
 		bind(Points, GL_TEXTURE_2D, textures.points);
@@ -354,10 +329,9 @@ namespace worldview::globe {
 		if (args.chunks.empty()) {
 			return true;
 		}
-		for (const std::shared_ptr<const ChunkPicture>& picture : args.chunks) {
-			if (!onCard.contains(picture->name)) {
-				onCard.emplace(picture->name, upload(picture));
-			}
+		const auto next = std::ranges::find_if(args.chunks, [&](const auto& picture) { return !onCard.contains(picture->name); });
+		if (next != args.chunks.end()) {
+			onCard.emplace((*next)->name, upload(*next));
 		}
 
 		cedar::Primitives::flush();
@@ -372,6 +346,11 @@ namespace worldview::globe {
 		cedar::GLVertexArray::unbind();
 		glActiveTexture(GL_TEXTURE0);
 		return true;
+	}
+
+	bool GlobeGroundRenderer::has(const ChunkPicture& picture) const {
+		const auto found = onCard.find(picture.name);
+		return found != onCard.end() && found->second.picture.get() == &picture;
 	}
 
 	std::vector<GlobeGroundRenderer::Chunk> GlobeGroundRenderer::uploaded() const {

@@ -3,11 +3,13 @@
 // because on a globe there is no one way for a pattern to drift.
 
 uniform usampler2D u_shoreTiles;	 // the number of the tile in each square of 8 m, or 0xFFFF
-uniform sampler2D  u_shoreDistances; // the tiles side by side, u_shoreColumns to a row
+uniform sampler2D  u_shoreDistances; // the tiles from u_shoreFirst on, u_shoreColumns to a row
 uniform sampler2D  u_shoreLooks;
-uniform sampler2D  u_shoreChannels;
-uniform bool	   u_hasChannels;
+uniform sampler2D  u_shoreChannels; // the first u_channelCount tiles, u_channelColumns to a row
+uniform int		   u_shoreFirst;
 uniform int		   u_shoreColumns;
+uniform int		   u_channelCount;
+uniform int		   u_channelColumns;
 uniform vec2	   u_shoreOrigin;
 uniform float	   u_time;
 uniform float	   u_metersPerPixel;
@@ -66,21 +68,22 @@ const float kTurn	   = 6.2831853;
 
 struct WaterPixel {
 	bool  shows;
-	bool  hasTile;
-	float meters; // to the shore, below 0 in the water
-	float cover;  // the water's: at 1 the ground doesn't show
-	vec2  inTile; // metres
-	ivec2 tile;	  // its column and row among the tiles
+	bool  hasShore;	  // near enough to look like one
+	bool  hasChannel; // a river's
+	float meters;	  // to the shore, below 0 in the water
+	float cover;	  // the water's: at 1 the ground doesn't show
+	vec2  inTile;	  // metres
+	int	  tile;
 };
 
 // A tile's texels lie half a step past it on every side.
-vec4 shoreRead(sampler2D tiles, WaterPixel water, float perMeter, int side) {
-	vec2 at = vec2(water.tile * side) + 1.0 + water.inTile * perMeter;
+vec4 shoreRead(sampler2D tiles, int tile, int columns, vec2 inTile, float perMeter, int side) {
+	vec2 at = vec2(ivec2(tile % columns, tile / columns) * side) + 1.0 + inTile * perMeter;
 	return textureLod(tiles, at / vec2(textureSize(tiles, 0)), 0.0);
 }
 
 WaterPixel waterPixel(uint state, vec2 flatMeters, LatticePlace place) {
-	WaterPixel water = WaterPixel(state == kWaterOpen, false, kFarMeters, state == kWaterOpen ? 1.0 : 0.0, vec2(0.0), ivec2(0));
+	WaterPixel water = WaterPixel(state == kWaterOpen, false, false, kFarMeters, state == kWaterOpen ? 1.0 : 0.0, vec2(0.0), 0);
 	if (state != kWaterNear) {
 		water.meters = state == kWaterOpen ? -kFarMeters : kFarMeters;
 		return water;
@@ -88,11 +91,18 @@ WaterPixel waterPixel(uint state, vec2 flatMeters, LatticePlace place) {
 	ivec2 size	 = textureSize(u_shoreTiles, 0);
 	vec2  square = (flatMeters - u_shoreOrigin) * (1.0 / 8.0);
 	ivec2 whole	 = clamp(ivec2(floor(square)), ivec2(0), size - 1);
-	int	  number = int(texelFetch(u_shoreTiles, whole, 0).r);
-	water.inTile = (square - vec2(whole)) * 8.0;
-	water.tile	 = ivec2(number % u_shoreColumns, number / u_shoreColumns);
-	water.hasTile = true;
-	water.meters = shoreRead(u_shoreDistances, water, 4.0, 34).r * kFarMeters;
+	water.tile		 = int(texelFetch(u_shoreTiles, whole, 0).r);
+	water.inTile	 = (square - vec2(whole)) * 8.0;
+	water.hasShore	 = water.tile >= u_shoreFirst;
+	water.hasChannel = water.tile < u_channelCount;
+	if (!water.hasShore) {
+		// Out in a river, as deep as it gets.
+		water.shows	 = true;
+		water.meters = -kFarMeters;
+		water.cover	 = 1.0;
+		return water;
+	}
+	water.meters = shoreRead(u_shoreDistances, water.tile - u_shoreFirst, u_shoreColumns, water.inTile, 4.0, 34).r * kFarMeters;
 
 	float reach = max(max(u_drySandW, u_wetSandW), u_mudW) * (1.0 + u_alongAmp) + u_edgeW * (1.0 + u_edgeSlopeGain) + u_wobbleAmp + u_metersPerPixel;
 	water.shows = water.meters < reach;
@@ -130,14 +140,14 @@ vec3 waterColor(WaterPixel water, vec3 ground, LatticePlace place) {
 	float pixel	 = u_metersPerPixel;
 	bool  fine	 = pixel <= u_lodBandM;
 	float meters = water.meters;
-	vec4  look	 = water.hasTile ? shoreRead(u_shoreLooks, water, 0.5, 6) : vec4(0.5, 0.0, 0.0, 0.0);
+	vec4  look	 = water.hasShore ? shoreRead(u_shoreLooks, water.tile - u_shoreFirst, u_shoreColumns, water.inTile, 0.5, 6) : vec4(0.5, 0.0, 0.0, 0.0);
 	float slope	 = look.r;
 	float open	 = look.g;
 	float sand	 = look.b;
 	float mud	 = look.a;
 	float grass	 = max(1.0 - sand - mud, 0.0);
 	float gentle = 1.0 - slope;
-	float along	 = 1.0 + u_alongAmp * (water.hasTile ? latticeWaves(place, 0, 2, 23u).x : 0.0);
+	float along	 = 1.0 + u_alongAmp * (water.hasShore ? latticeWaves(place, 0, 2, 23u).x : 0.0);
 
 	float edgeWidth = u_edgeW * (1.0 + u_edgeSlopeGain * slope);
 	float edgeDrawn = max(edgeWidth, pixel);
@@ -159,9 +169,9 @@ vec3 waterColor(WaterPixel water, vec3 ground, LatticePlace place) {
 	color		   = mix(color, u_waterDeep, smoothstep(u_midAt, 1.0, depth));
 	color		   = mix(mix(bed, color, u_bedOpacity), color, smoothstep(0.0, u_bedFade, depth));
 
-	if (u_hasChannels && water.hasTile) {
+	if (water.hasChannel) {
 		// Metres along, distance from the middle, width, bend (ShorePicture::channels).
-		vec4  channel	 = shoreRead(u_shoreChannels, water, 1.0, 10);
+		vec4  channel	 = shoreRead(u_shoreChannels, water.tile, u_channelColumns, water.inTile, 1.0, 10);
 		float fromMiddle = channel.g * 2.0;
 		float deep		 = 1.0 - smoothstep(u_thalwegInner, u_thalwegOuter, fromMiddle);
 		color			 = mix(color, u_waterDeep, deep * u_thalwegDepth);
