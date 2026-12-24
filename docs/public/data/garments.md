@@ -2,7 +2,7 @@
 
 ## Summary
 
-A garment is one thing a [figure](figures.md) wears: a shirt, trousers, a coat, a helmet, a pack. It says which clothing slot it is worn in, which decides what it can be worn with and what it is drawn over, and what type of garment it is. Cloth is [drawn](#drawings): flat SVG files, one for the front and one for the back of each part of the body it covers, which the game wraps round whoever wears it. Solid things are measured: a [piece](#piece) names a bone and covers it from one fraction along the bone to another, standing off the body by a distance in metres, and a [cap](#cap) or a [pack](#pack) is a shape set on it. Both fit any body without being redrawn, and one garment can have both. The game's own garments are drawn, but for the Backpack and the Breastplate's plates on the shoulders, arms, and shins.
+A garment is one thing a [figure](figures.md) wears: a shirt, trousers, a coat, a helmet, a pack. It says which clothing slot it is worn in, which decides what it can be worn with and what it is drawn over, and what type of garment it is. Cloth is [drawn](#drawings): flat SVG files, one for the front and one for the back of each part of the body it covers, which the game wraps round whoever wears it. Solid things are measured: a [plate](#plate) names a bone and covers it from one fraction along the bone to another, standing off the body by a distance in metres, and a [cap](#cap) or a [pack](#pack) is a shape set on it. Both fit any body without being redrawn, and one garment can have both. The game's own garments are drawn, but for the Backpack and the Breastplate's plates on the shoulders, arms, and shins.
 
 A garment is an [asset definition](asset-definitions.md) with `<assetType>garment</assetType>`. A figure wears garments through the outfits on its own def.
 
@@ -29,7 +29,7 @@ A `<handsRequired>` is 1 or left out. Give the garment a `<mass>` in kilograms i
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
-| fits | string | - | - | a figure def's name | yes | The figure the garment is cut for. Its pieces name that figure's bones. |
+| fits | string | - | - | a figure def's name | yes | The figure the garment is cut for. Its plates name that figure's bones. |
 | wornIn | string list | - | - | Underwear, Tops, Bottoms, Footwear, Midlayer, Belt, Outerwear, Hands, Neck, Face, Eyes, Head | yes, unless `onBack` is true | The [clothing slots](#what-can-be-worn-together) it fills, separated by spaces, each named once. The first also decides [what it is drawn over](#what-is-drawn-over-what). |
 | onBack | bool | - | false | true, false | no | It is worn on the back, which holds one thing and is no clothing slot: a pack. A garment can be on the back and in a slot too. |
 | type | string | - | - | names with a `/` between two, each starting with a capital | no | Its branch in the [tree of types](#the-tree-of-types), from broad to narrow: `Coats/Bulletproof Coats`. Without one it is directly under its slot. A garment with no `wornIn` has none. |
@@ -37,7 +37,7 @@ A `<handsRequired>` is 1 or left out. Give the garment a `<mass>` in kilograms i
 | armour | bool | - | false | true, false | no | It is off its wearer while he is asleep, in a bed or on the ground, and back on when he gets up. He keeps it on to sit. Armour goes in any slot. |
 | everyday | bool | - | true | true, false | no | Colonists may choose it by themselves. With `false`, as for a nightshirt or a hazmat suit, they wear it when an outfit or the player asks for it and no everyday clothes would do, or when they have nothing better, and take it off when that is over. |
 
-Children: `<color>` (one or more, the first `<color name="main"/>`), any number of [`<effect>`](#effect), and at least one of `<piece>`, `<hang>`, `<cap>`, `<pack>`, `<shell>`, `<cover>`, and a [drawing](#drawings) in its folder, with a `<slot>` where the drawing needs one. A `<garment>` on a def of another type is a load error.
+Children: `<color>` (one or more, the first `<color name="main"/>`), any number of [`<effect>`](#effect), and at least one of `<plate>`, `<cap>`, `<pack>`, `<shell>`, and a [drawing](#drawings) in its folder, with a `<slot>` where the drawing needs one. A `<garment>` on a def of another type is a load error.
 
 #### What it is made of
 
@@ -102,7 +102,7 @@ Each clothing slot holds one garment, and so does the back. Two garments clash w
 
 Putting a garment on takes off every garment it clashes with. An outfit whose garments clash is a load error.
 
-A slot is what the garment says, not what its pieces reach. Boots reach up the shin and are only Footwear, or they would clash with trousers. These are other slots than the ones a [drawing](#drawings) is named for, which are parts of the body.
+A slot is what the garment says, not what it reaches. Boots reach up the shin and are only Footwear, or they would clash with trousers. These are other slots than the ones a [drawing](#drawings) is named for, which are parts of the body.
 
 The shipped garments:
 
@@ -143,17 +143,17 @@ A garment goes by its `label`. At each level the branches come first and then th
 
 #### On the ground
 
-A garment with nobody in it, on the ground and in the asset manager, is drawn from the same drawings or pieces: seen from the front on the figure's base body, the arms held out a little, with nothing to draw or write for it. Through an open collar, an open coat, or a helmet's face shows the inside of its back, a good deal darker than the outside, so draw the back of anything that opens. A garment that is only a pack is seen from behind.
+A garment with nobody in it, on the ground and in the asset manager, is drawn from the same drawings and measured parts: seen from the front on the figure's base body, the arms held out a little, with nothing to draw or write for it. Through an open collar, an open coat, or a helmet's face shows the inside of its back, a good deal darker than the outside, so draw the back of anything that opens. A garment that is only a pack is seen from behind.
 
 #### What is drawn over what
 
-Along one bone only the outermost piece shows, and where no piece covers a bone the skin does. Drawn cloth is painted over the pieces, and what a drawing leaves open shows what is under it.
+Along one bone only the outermost plate shows, and where no plate covers a bone the skin does. Cloth is painted over the skin and over the plates of what is worn under it, and what a drawing leaves open shows what is under it.
 
 - The slots go from the body outward: Underwear, Tops, Bottoms, Footwear, Midlayer, Belt, Outerwear, Hands, Neck, Face, Eyes, Head. So a shirt is always tucked into the trousers, boots are over trousers, a belt is over a sweater and under a coat, and gloves are over sleeves. What is worn on the back alone is over them all.
 - A garment in several slots goes by the first one it names. `Outerwear Footwear`, a suit with boots of its own, goes over a sweater; `Footwear Outerwear` would go under it.
-- Within one garment, a piece's `over` decides.
-- A piece or a drawing that overlaps one under it is pushed out until it clears it by 0.005 m, whatever its own `standOff` or `loose` says, so each only has to be right for the garment worn alone.
-- A hang, a cap, a pack, and a shell are each sized from what is worn under them.
+- Within one garment its cloth is over its plates.
+- A plate or a drawing that overlaps one under it is pushed out until it clears it by 0.005 m, whatever its own `standOff` or `loose` says, so each only has to be right for the garment worn alone.
+- A skirt, a cap, a pack, and a shell are each sized from what is worn under them.
 
 ### effect
 
@@ -166,7 +166,7 @@ How much of something the garment holds off. Colonists use it to find clothes th
 
 ### color
 
-A named colour of the garment, which its pieces, decals, and drawings use. The first is `<color name="main"/>`, with nothing else: it is the colour of the garment's material. Every other one has a `shade` of main or a fixed `value`, one of the two.
+A named colour of the garment, which its drawings and its measured parts use. The first is `<color name="main"/>`, with nothing else: it is the colour of the garment's material. Every other one has a `shade` of main or a fixed `value`, one of the two.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
@@ -201,12 +201,12 @@ A helmet, a cap, or a headband goes on `head`, and one drawing fits every head. 
 - A mask (`Face`) goes under a helmet (`Head`) and shows only in the helmet's opening. A cap and a helmet are both on the head, so nobody wears the two.
 - A wide brim can't be drawn: the cloth lies on the head, up to 0.3 m off it all round, and a brim stands out flat. The game has no brims yet.
 
-A piece is painted over the drawn cloth of what is worn under its garment, and what its own garment draws there is painted over it. So the Breastplate's plates go over drawn trousers and sleeves. A `<cover>` is painted under all drawn cloth on the head.
+A [plate](#plate) is painted over the cloth of what is worn under its garment, and what its own garment draws there is painted over it. So the Breastplate's plates go over trousers and sleeves.
 
 A side is drawn as somebody facing it sees it, so on a front the wearer's left is at the right edge. The left and right edges are the seams where front and back meet. A line that crosses a seam at the same height on both runs on round the body, and one straight across an arm goes round it as a ring. The first 30 units of an arm or a leg climb the ball of the joint, and its whole top edge is one point there, the middle of the ball. A strip left empty at the top shows as a plain disc on the shoulder, and stripes across it become rings round that point.
 
 - `data-color="trim"` on an element or a group gives it one of the garment's colours, the nearest one winning. It replaces the fill, or the stroke of a shape with no fill. A shape without one keeps the colour it is drawn in.
-- `data-lod="48"` is the density it is first drawn at, as `lod` is on a piece.
+- `data-lod="48"` is the density it is first drawn at, as `lod` is on a plate.
 - Colours are flat and opaque: no gradient and nothing part transparent. Write them as `#RRGGBB`, `#RGB`, or `rgb(r, g, b)`; of the names only black, white, gray, grey, red, green, blue, yellow, cyan, and magenta are read.
 - A drawing is paths and basic shapes, in groups. Text, images, `<use>`, `<style>`, clip paths, masks, filters, dashes, and `fill-rule="evenodd"` are errors.
 - A drawing stays within 10 units of its viewBox, comes to 4,000 points at most, and has no stroke wider than 40 units. What is past the viewBox isn't drawn. Wrapped on the body it is cut into pieces, whose corners come to 1,400 at most, and the outlined edge of a big shape counts four times, so a ragged edge uses that up soonest; small shapes that only show close up take a `data-lod`.
@@ -273,42 +273,24 @@ A skirt's folder holds `Skirt.xml` and four drawings, with a waistband on `body`
 
 The asset manager's front view of somebody sitting shows the inside of a skirt between the knees. The game looks down and never draws that, so there is nothing to fix.
 
-### piece
+### plate
 
-A hard plate on one bone's part, such as a greave. A piece on a limb's bone is worn on both sides. Cloth is [drawn](#drawings), not made of pieces.
+A hard plate on one bone's part, such as a greave. A plate on a limb's bone is worn on both sides. Cloth is [drawn](#drawings), not made of plates.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
 | bone | string | - | - | a bone of the figure it fits | yes | The bone covered. |
-| from | number | fraction | - | 0 to 1, below `to` | yes | Where along the bone the piece starts; 0 is the bone's start. |
+| from | number | fraction | - | 0 to 1, below `to` | yes | Where along the bone the plate starts; 0 is the bone's start. |
 | to | number | fraction | - | 0 to 1, above `from` | yes | Where it ends. |
-| standOff | number or two | metres | - | 0 or more | yes | How far the piece stands off the body. Two numbers are its start and its end, so a sleeve or a trouser leg can widen toward the cuff. |
-| color | string | - | main | one of the garment's colour names | no | The piece's colour. |
-| over | integer | - | 0 | -1, 0, 1 | no | Orders pieces of this one garment where they overlap along a bone: the higher is outside (a belt over a waistband). |
-| lod | number | pixels per metre | 0 | 0 or more | no | The screen density the piece is first worn at. Below it the piece is not on the bone at all, and nothing stands off it. |
+| standOff | number or two | metres | - | 0 or more | yes | How far the plate stands off the body. Two numbers are its start and its end, for one that widens. |
+| color | string | - | main | one of the garment's colour names | no | The plate's colour. |
+| lod | number | pixels per metre | 0 | 0 or more | no | The screen density the plate is first worn at. Below it the plate is not on the bone at all, and nothing stands off it. |
 
-On the torso, fraction 0 is the bottom of the torso's part, below the hips, and 1 is the neck base.
-
-Children: any number of the decals below.
-
-### hang
-
-The measured way to hang cloth from the hips over both legs. Draw a new skirt on the [`legs` slot](#drawings) instead. It is one shape wide enough to hold both legs wherever a pose puts them, and the legs under it are not drawn through it.
-
-| Attribute | Type | Unit | Default | Values | Required | Description |
-|---|---|---|---|---|---|---|
-| from | string | - | - | the figure's root joint | yes | The joint it hangs from. It hangs over the limb mounted there. |
-| hem | number | lengths of the limb's first bone | - | above 0, no more than 2 | yes | Where it ends, from the hip. 1 is the knee; past 1 it runs on down the shin. |
-| standOff | number | metres | - | 0 or more | yes | How far it stands off the legs. |
-| flare | number | - | 1 | 1 or more | no | How much wider the hem is than the legs it holds. |
-| color | string | - | main | one of the garment's colour names | no | Its colour. |
-| lod | number | pixels per metre | 0 | 0 or more | no | The density it is first worn at. |
-
-Children: decals, placed by the fraction along the hang (0 its top, 1 its hem) and the bearing round it.
+On the torso, fraction 0 is the bottom of the torso's part, below the hips, and 1 is the neck base. Where two plates of one garment overlap, the one written later is outside.
 
 ### cap
 
-A rounded cap on the joint a bone starts at, one a side on a limb's bone: a pauldron on the upper arm. On a body whose limb there is wider than the cap, the cap grows in its own shape until it clears it. A garment worn over this one hides the cap when it covers the joint with a piece, or with a sleeve or a leg drawn front and back, as a coat's sleeve hides a pauldron. A drawing on one side alone doesn't. Nor does a skirt over a cap on the thigh: the skirt is painted over it and isn't widened for it, so the cap shows where it stands out past the cloth.
+A rounded cap on the joint a bone starts at, one a side on a limb's bone: a pauldron on the upper arm. On a body whose limb there is wider than the cap, the cap grows in its own shape until it clears it. A garment worn over this one hides the cap when it covers the joint with a plate, or with a sleeve or a leg drawn front and back, as a coat's sleeve hides a pauldron. A drawing on one side alone doesn't. Nor does a skirt over a cap on the thigh: the skirt is painted over it and isn't widened for it, so the cap shows where it stands out past the cloth.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
@@ -350,86 +332,39 @@ Children, each optional and drawn when it is there, in the trim colour:
 
 ### shell
 
-Carries decals only, drawn over whatever the bone wears along its stretch: a pack's straps over a shirt or a coat. A garment worn over this one hides them when it covers the whole stretch with one piece, or with cloth drawn front and back, even open cloth: a coat hides a belt. One that covers only some of the stretch has them drawn over it.
+Carries lines only, drawn over whatever the bone wears along its stretch: a pack's straps over a shirt or a coat. A garment worn over this one hides them when it covers the whole stretch with one plate, or with cloth drawn front and back, even open cloth: a coat hides a belt. One that covers only some of the stretch has them drawn over it.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
 | bone | string | - | - | a bone of the figure it fits | yes | The bone. |
-| from | number | fraction | - | 0 to 1, below `to` | yes | Where along the bone its decals may show from. |
+| from | number | fraction | - | 0 to 1, below `to` | yes | Where along the bone its lines may show from. |
 | to | number | fraction | - | 0 to 1, above `from` | yes | Where to. |
-| standOff | number | metres | - | 0 or more | yes | How far its decals stand off what is worn under them. |
+| standOff | number | metres | - | 0 or more | yes | How far its lines stand off what is worn under them. |
 | lod | number | pixels per metre | 0 | 0 or more | no | The density it is first drawn at. |
 
-Children: decals.
-
-### cover
-
-The measured way to make a helmet. Draw a new one on the [`head` slot](#drawings) instead. It replaces the hair's cover on the head with the garment's colour, down to a named edge, and hides the ears and the hair above that edge. One a garment.
-
-| Attribute | Type | Unit | Default | Values | Required | Description |
-|---|---|---|---|---|---|---|
-| edge | string | - | - | an `<edge>` of the figure's hair file | yes | Where the cover ends round the head. |
-| scale | number | - | 1 | 1 to 1.5 | no | How much larger the head under it is drawn. |
-| color | string | - | main | one of the garment's colour names | no | Its colour. |
-| trim | string | - | trim | one of the garment's colour names | no | The colour of its marks. |
-| lod | number | pixels per metre | 0 | 0 or more | no | The density it is first worn at. |
-
-Children, each optional and drawn when it is there. Each takes an optional `lod`; every other attribute is required, and widths are in metres, above 0.
-
-- `<edgeLine width trimWidth>`: a dark rim along the edge, `width` wide, with a line of the trim colour `trimWidth` wide on it.
-- `<ridge width tone to>`: a ridge from the brow over the crown and down the back of the head to the elevation `to` (degrees, -90 to 75; -30 is the nape), in the cover's colour times `tone` (above 0, at most 2).
-- `<nasal drop width trimWidth>`: a bar from the edge at the brow down over the nose by `drop` degrees (above 0, at most 90), a dark bar `width` wide under a trim one `trimWidth` wide.
-
-```xml
-<cover edge="helmet" scale="1.07">
-  <edgeLine lod="24" width="0.024" trimWidth="0.013"/>
-  <ridge lod="48" width="0.024" tone="1.25" to="-30"/>
-  <nasal lod="24" drop="32" width="0.036" trimWidth="0.024"/>
-</cover>
-```
-
-### Decals
-
-Marks on the surface of a piece, a hang, or a shell. A point is `fraction,bearing`: the fraction along the bone, and the bearing round it in degrees, 0 at the front and positive toward the figure's left. Points are separated by spaces.
-
-A decal's `color` is one of the garment's colour names, `skin` (the wearer's skin, for an open collar), or a `#RRGGBB`. Its `lod` is the larger of its own and its piece's.
+Children: any number of `<line>`.
 
 #### line
 
-A stroke through the points, cut where the surface turns away from the viewer.
+A stroke on the surface of what is worn under the shell, cut where the surface turns away from the viewer. Its `lod` is the larger of its own and the shell's.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
-| color | string | - | - | a colour name, `skin`, or `#RRGGBB` | yes | The stroke's colour. |
+| color | string | - | - | one of the garment's colour names, or `#RRGGBB` | yes | The stroke's colour. |
 | width | number | metres | - | above 0 | yes | The stroke's width. |
-| points | point list | - | - | two or more | yes | The points it runs through. |
+| points | point list | - | - | two or more | yes | The points it runs through, separated by spaces. A point is `fraction,bearing`: the fraction along the bone, and the bearing round it in degrees, 0 at the front and positive toward the figure's left. |
 | lod | number | pixels per metre | 0 | 0 or more | no | The density it is first drawn at. |
 
-#### patch
-
-A filled shape, drawn when at least 60% of its points face the viewer.
-
-| Attribute | Type | Unit | Default | Values | Required | Description |
-|---|---|---|---|---|---|---|
-| color | string | - | - | a colour name, `skin`, or `#RRGGBB` | yes | The fill. |
-| points | point list | - | - | three or more | yes | The shape's corners. |
-| rim | bool | - | false | true, false | no | Outlines it, 0.008 m wide. |
-| lod | number | pixels per metre | 0 | 0 or more | no | The density it is first drawn at. |
-
-#### ring
-
-A stroke round the bone at one fraction: a cuff, a quilting line.
-
-| Attribute | Type | Unit | Default | Values | Required | Description |
-|---|---|---|---|---|---|---|
-| color | string | - | - | a colour name, `skin`, or `#RRGGBB` | yes | The stroke's colour. |
-| width | number | metres | - | above 0 | yes | The stroke's width. |
-| at | number | fraction | - | - | yes | Where along the bone. |
-| lod | number | pixels per metre | 0 | 0 or more | no | The density it is first drawn at. |
+```xml
+<shell bone="torso" from="0.46" to="0.99" standOff="0.004" lod="24">
+  <line color="strap" width="0.026" points="0.99,38 0.9,40 0.78,44 0.64,50 0.5,60"/>
+  <line color="strap" width="0.026" points="0.99,-38 0.9,-40 0.78,-44 0.64,-50 0.5,-60"/>
+</shell>
+```
 
 ### Level of detail
 
-A garment has no simpler version for far zooms. Tag the pieces and decals that should drop out when the wearer is small, with the same `lod` a figure uses ([Figures: level of detail](figures.md#level-of-detail)): a number of pixels a metre, and the node is drawn at a detail level whose density is at or above it. The shipped garments tag belts, collars, and cuffs 24 and buttons, pockets, stitching, and buckles 48, so a colonist a few pixels tall is a shirt and trousers in flat colour. Don't tag everything a garment has: with nothing left to draw at a far zoom, it disappears where it lies on the ground.
+A garment has no simpler version for far zooms. Tag the shapes and measured parts that should drop out when the wearer is small, `data-lod` in a drawing and `lod` in the XML, the same tag a figure uses ([Figures: level of detail](figures.md#level-of-detail)): a number of pixels a metre, and the node is drawn at a detail level whose density is at or above it. The shipped garments tag belts, collars, and cuffs 24 and buttons, pockets, stitching, and buckles 48, so a colonist a few pixels tall is a shirt and trousers in flat colour. Don't tag everything a garment has: with nothing left to draw at a far zoom, it disappears where it lies on the ground.
 
 ### Outfits
 
@@ -537,7 +472,7 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `<color name="%s">: the first of a garment's colours is main` | Another colour is written first. |
 | `<color name="main"> is the colour of what the garment is made of, so it has no 'value' and no 'shade'` | A `value` or a `shade` on main. |
 | `%s has text in it (%s), which colours nothing` | A colour written between the tags, `<color name="trim">#445566</color>`, instead of as its `value`. |
-| `<garment> has at least one <piece>, <hang>, <cap>, <pack>, <shell>, or <cover>, or a drawing on a slot` | A garment with nothing to wear. |
+| `<garment> has at least one <plate>, <cap>, <pack>, or <shell>, or a drawing on a slot` | A garment with nothing to wear. |
 | `<color name="%s"> has a 'shade' of main or a 'value' of its own, one of the two` | Both are written, or neither. |
 | `<color name="%s">: 'shade' is above 0 and at most 2` | Another shade. |
 | `%s is no slot's drawing: one is named for its slot and side, as body-front.svg is` | An SVG file in the folder with another name. |
@@ -565,31 +500,21 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `<slot name="%s">: 'sides' is front or back (%s)`, `<slot name="%s">: 'sides' says only its %s is drawn, and that is not what its files hold` | Another word, or one the files contradict. |
 | `<slot name="%s">: only an arm, a hand, a leg, or a foot is 'bare'`, `<slot name="%s"> is 'bare' and drawn` | `bare` where it can't be meant. |
 | `<slot name="legs"> starts at %g and <slot name="body"> ends at %g: they meet at the waist, so the two are the same` | Two loosenesses that would leave a step at the waist. |
-| `<hang> has a hem above 0 and no more than 2, a standOff of 0 or more, and a flare of 1 or more` | One of the three is out of range. |
 | `<cap bone="%s">: 'radii' are above 0` | A radius of 0 or less. |
 | `<pack bone="%s">: 'halfWidth' and 'halfDepth' are above 0` | A pack with no size. |
 | `<shell bone="%s">: 'standOff' is 0 or more` | A negative stand-off. |
-| `<garment> has one <cover> at most` | Two covers. |
 | `<pack bone="%s">: 'squareness' is from 2 to 8 and 'capTone' above 0 and at most 2` | One of the two is missing or out of range. |
 | `<pack bone="%s">: <ring> has 'at' from 0 to 1 and a 'width' above 0` | A ring off the pack or with no width. |
 | `<pack bone="%s">: <backLine> has 'from' and 'to' from 0 to 1 and a 'width' above 0` | A back line off the pack or with no width. |
-| `<cover>: <%s> has a '%s' above 0` | A mark's width is missing or 0. |
-| `<cover>: <ridge> has a 'tone' above 0 and at most 2 and a 'to' from -90 to 75` | A ridge's tone or end is out of range. |
-| `<cover>: <nasal> has a 'drop' above 0 and at most 90` | A nose bar that goes nowhere or too far. |
-| `<cover>: 'scale' is from 1 to 1.5` | Another scale. |
 | `<pack bone="%s">: a pack is worn on %s's spine bone, %s` | A pack on another bone. |
-| `<hang from="%s">: a hang is from %s's root joint, %s, over the limbs mounted there` | A hang from another joint, or a figure with no limb at its root. |
-| `<cover edge="%s">: %s's hair has no such edge` | The figure's hair file has no edge of that name. |
-| `<piece bone="%s"> runs from a fraction to a larger one, both 0 to 1` | `from` and `to` out of range or out of order. |
-| `<piece bone="%s">: 'standOff' is one distance, or two for its start and end (%s)` | Not one or two numbers, or a negative one. |
-| `<piece bone="%s">: '%s' is none of the garment's colours` | A piece's `color` is not a named colour. |
-| `<piece bone="%s">: 'over' is -1, 0, or 1` | Another value. |
-| `%s: '%s' is none of the garment's colours, skin, or #RRGGBB` | A decal's colour. |
+| `%s runs from a fraction to a larger one, both 0 to 1` | A plate's, a pack's, or a shell's `from` and `to` out of range or out of order. |
+| `<plate bone="%s">: 'standOff' is one distance, or two for its start and end (%s)` | Not one or two numbers, or a negative one. |
+| `%s: '%s' is none of the garment's colours` | The `color` of a plate, a cap, or a pack, or a pack's `trim`, is not a named colour. |
+| `%s: '%s' is none of the garment's colours, or #RRGGBB` | A line's colour. |
 | `%s: 'points' is two or more fraction,bearing pairs (%s)` | A point list that does not parse. |
-| `<patch> has at least three points` | A patch with two. |
-| `%s: 'width' is above 0` | A line or ring with no width. |
+| `%s: 'width' is above 0` | A line with no width. |
 | `it fits '%s', which is no figure def` | `fits` names nothing, or a def that is not a figure. |
-| `<piece bone="%s">: %s's skeleton has no such bone` | A piece names a bone the figure lacks. |
+| `<%s bone="%s">: %s's skeleton has no such bone` | A plate, a cap, or a shell names a bone the figure lacks. |
 | `it is drawn on slots, which are laid on 6 keys of the %s, and %s's has %d` | A drawn garment for a figure whose torso part has another number of keys. |
 | `there is a %s and no %s; <slot name="%s"> says sides="%s" when that is meant` | A front without a back, or a back without a front. |
 | `%s is drawn and %s isn't; <slot name="%s"> says mirror="%s", or bare="true" when that is meant` | One arm, hand, leg, or foot without the other. |

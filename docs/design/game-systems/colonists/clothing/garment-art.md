@@ -100,7 +100,7 @@ Horns, a plume, and a crest stick out of the head, so they're measured shapes ad
 - **Solid things**, like a backpack or the plates on a shoulder, a forearm, or a shin, are built from measurements in the XML. One garment can mix the two: the Breastplate's chest is drawn, and its other plates are measured.
 - **Cloth that hangs free of the body**, like a cape, a poncho, or a wide brim, is built by a Lua script, the way the bed blanket is. The script runs once and its result is kept, never every frame. It's given the body's measurements, and it says which side of the cloth is the outside. The game then moves the cloth with the back or the head, and pushes a cape clear of the legs in each pose.
 
-The garments the game ships are drawn on slots, all but the Backpack. No new cloth is measured, and the measured way of making it goes next:
+The garments the game ships are drawn on slots, all but the Backpack:
 
 | Garment | Slots |
 |---|---|

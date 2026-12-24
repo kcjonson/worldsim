@@ -37,7 +37,7 @@ There is one figure. Never write a simpler copy of it for far zooms: write one f
 
 - `<detailLevels>` on the def lists the screen densities, in pixels a metre, the figure is built for. The game picks the level for the camera's zoom.
 - A tag is a number of pixels a metre, 0 or more. A node is drawn at a level whose density is at or above its tag. A node with no tag is 0 and is drawn at every level.
-- A tag inside a tagged node takes the larger of the two: a garment decal's is the larger of its own and its piece's.
+- A tag inside a tagged node takes the larger of the two: a line of a garment's shell takes the larger of its own and the shell's.
 - The attribute is `lod` where an element stands for one drawn thing. Where one element stands for several, the attribute names which: `rimLod` (the dark rim), `toneLod` (the lit second tone), `seamLod` (hiding the rim between two parts at a joint).
 - How finely the surviving shapes are cut is the def's `<tessellation>`, one number a level.
 
@@ -50,8 +50,8 @@ There is one figure. Never write a simpler copy of it for far zooms: write one f
 | A joint's seam | `seamLod` on the `<bone>` that starts at the joint | The rim between the two parts stays as drawn. |
 | A face feature | `lod` on `<feature>` | Not drawn. |
 | A hair style's cover, shadow, edge line, shine, marks, each mass, the fall; a beard and each of its masses | `lod` on each element | Not drawn. |
-| A garment piece | `lod` on `<piece>` | Not worn: nothing stands off it. |
-| A garment decal | `lod` on `<line>`, `<patch>`, `<ring>` | Not drawn. |
+| A garment's plate, cap, pack, or shell | `lod` on its element | Not worn: nothing stands off it. |
+| A shape in a garment's drawing, a line on a shell | `data-lod`, `lod` | Not drawn. |
 
 The dark rim round every shape is not written on the figure: it is the outline every placed item and wall has, `<partOutline>` in `assets/config/rendering/view.xml`. Its colour is that element's `color`, and it reaches half its `widthMeters` past the shape, as far as an item's outline reaches past the item. From 24 pixels a metre up (`heldFromPixelsPerMeter` on that element) no line of a figure draws thinner than one screen pixel (`minimumPixels`), the same least width an item's and a wall's outline have. A rim that wide on a very small figure would cover most of it, so the Human has no rims below 24 pixels a metre.
 
@@ -607,7 +607,7 @@ Each thing a style is drawn from is its own child element with its own `lod`. On
 | `<mass>` | bearing, elevation (degrees, required), reach (default 1), radii (three numbers, required), eyeLevelRadii (three numbers), lod, blend | An ellipsoid of hair (a bun). Repeatable. Its centre is in the direction given from the head's centre, at `reach` times the head's surface; `radii` are across, front, and up in metres, before the body's head scale. `eyeLevelRadii` (default `radii`) are the same in the front view only, where a mass behind the head has to be wider than the head by more than their two outlines to show as hair. Masses that touch are drawn as one shape. `blend="true"` (default false) is for a mass that runs into the hair on the skull: no rim is drawn where it lies over the head. |
 | `<fall>` | length (metres, required), lod; two or more `<key at width depth>` children | Hair down the back: a sheet from the back of the skull to `length` below the head joint (the top of the neck bone), lying on whatever the back wears. A key is its half-width and half-depth in metres at `at`, from 0 at the skull to 1 at its end, in ascending order. One a style at most. |
 
-A helmet hides the cover and every mass above its edge; a fall shows below it.
+A helmet's cloth is painted over the cover, and hides a mass that grows from under it; a fall shows below it.
 
 #### beards
 

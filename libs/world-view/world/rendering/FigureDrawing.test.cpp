@@ -692,7 +692,7 @@ TEST_F(FigureDrawingTest, OnlyFiguresByTheCameraHoldMeshes) {
 // A mesh past what one mesh holds at every level cannot be built. It is tried once: the figure keeps the mesh he held,
 // and no later frame tries again.
 TEST_F(FigureDrawingTest, AMeshThatCannotBeBuiltIsTriedOnce) {
-	const std::string greave = R"(<piece bone="shin" from="0.1" to="0.6" standOff="0.015")";
+	const std::string greave = R"(<plate bone="shin" from="0.1" to="0.6" standOff="0.015")";
 	std::string		  tooMany = greave + ">";
 	for (int index = 0; index < 12000; ++index) {
 		tooMany += R"(<patch color="trim" points="0.2,-20 0.5,-5 0.5,5 0.2,20"/>)";
@@ -736,7 +736,7 @@ TEST_F(FigureDrawingTest, AMeshThatCannotBeBuiltIsTriedOnce) {
 
 // A figure with more vertices than one mesh holds is drawn as at the finest level under it that fits: nobody vanishes for what he wears.
 TEST_F(FigureDrawingTest, AFigureTooFineForOneMeshIsDrawnAtTheNextLevelDown) {
-	const std::string greave = R"(<piece bone="shin" from="0.1" to="0.6" standOff="0.015")";
+	const std::string greave = R"(<plate bone="shin" from="0.1" to="0.6" standOff="0.015")";
 	std::string		  tooFine = greave + ">";
 	for (int index = 0; index < 12000; ++index) {
 		tooFine += R"(<patch color="trim" points="0.2,-20 0.5,-5 0.5,5 0.2,20" lod="96"/>)";

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Breastplate - a steel breastplate drawn on the body, with pauldrons, bracers, and greaves measured in metres. -->
+<!-- Breastplate - a steel breastplate drawn on the body, with pauldrons, bracers, and greaves of plate, measured in metres. -->
 <AssetDefinitions>
   <AssetDef>
     <defName>Breastplate</defName>
@@ -19,8 +19,8 @@
       <color name="seam" shade="0.5"/>
       <slot name="body" loose="0.027 0.050"/>
       <cap bone="upperArm" radii="0.082 0.082 0.06" shift="0.012 0 0.022" lod="24"/>
-      <piece bone="forearm" from="0.18" to="0.9" standOff="0.014"/>
-      <piece bone="shin" from="0.1" to="0.6" standOff="0.015"/>
+      <plate bone="forearm" from="0.18" to="0.9" standOff="0.014"/>
+      <plate bone="shin" from="0.1" to="0.6" standOff="0.015"/>
     </garment>
   </AssetDef>
 </AssetDefinitions>

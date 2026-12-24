@@ -4,7 +4,6 @@
 
 #include "assets/figure/Figure.test.h"
 #include "assets/figure/GarmentDrawings.test.h"
-#include "assets/figure/MeasuredGarments.test.h"
 
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
@@ -28,7 +27,6 @@ namespace assets {
 				static test_support::TempFolder folder{"garment-picture"};
 				human = new HumanFigure(loadHumanFigure());
 				addTestGarments(*human, folder.path());
-				addMeasuredGarments(*human, folder.path());
 			}
 			static void TearDownTestSuite() {
 				delete human;

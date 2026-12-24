@@ -482,10 +482,10 @@ namespace assets {
 
 	// ─── Garments and outfits (sections 4.7 and 4.8) ─────────────────────────────────────────────────────
 
-	enum class DecalKind : uint8_t { Line, Patch, Ring };
-	enum class DecalColorSource : uint8_t { Garment, Skin, Fixed };
+	enum class DecalKind : uint8_t { Line, Ring };
+	enum class DecalColorSource : uint8_t { Garment, Fixed };
 
-	/// A mark on a piece, placed by (fraction along the bone, bearing round it in degrees: 0 the front, positive
+	/// A mark on a pack or a shell, placed by (fraction along the bone, bearing round it in degrees: 0 the front, positive
 	/// toward the figure's left).
 	struct GarmentDecalDef {
 		DecalKind			   kind = DecalKind::Line;
@@ -493,34 +493,20 @@ namespace assets {
 		size_t				   garmentColor = 0; ///< into the garment's colours
 		cedar::Color		   fixedColor;
 		float				   width = 0.0F;
-		bool				   rim = false;
 		float				   ringAt = 0.0F;
 		std::vector<glm::vec2> points; ///< fraction, bearing
-		float				   lod = 0.0F; ///< the larger of its own and its piece's
+		float				   lod = 0.0F; ///< the larger of its own and its shell's
 	};
 
-	/// A layer on one bone's part between two fractions, standing off the body.
-	struct GarmentPieceDef {
-		std::string					 bone;
-		float						 from = 0.0F;
-		float						 to = 1.0F;
-		float						 standOffStart = 0.0F;
-		float						 standOffEnd = 0.0F;
-		size_t						 color = 0; ///< into the garment's colours
-		int							 over = 0;
-		float						 lod = 0.0F;
-		std::vector<GarmentDecalDef> decals;
-	};
-
-	/// A piece that hangs from a joint over both of the limbs mounted there: a coat's skirt.
-	struct GarmentHangDef {
-		std::string					 from; ///< the figure's root joint
-		float						 hem = 1.0F; ///< where it ends, in lengths of the limb's first bone; past 1 it runs on down the second
-		float						 standOff = 0.0F;
-		float						 flare = 1.0F; ///< how much wider the hem is than the limbs it holds
-		size_t						 color = 0;
-		float						 lod = 0.0F;
-		std::vector<GarmentDecalDef> decals; ///< by fraction along the hang and bearing round it
+	/// A hard plate on one bone's part between two fractions, standing off the body: a bracer, a greave.
+	struct GarmentPlateDef {
+		std::string bone;
+		float		from = 0.0F;
+		float		to = 1.0F;
+		float		standOffStart = 0.0F;
+		float		standOffEnd = 0.0F;
+		size_t		color = 0; ///< into the garment's colours
+		float		lod = 0.0F;
 	};
 
 	/// An ellipsoid at a bone's start joint: a pauldron.
@@ -562,29 +548,6 @@ namespace assets {
 		float						 standOff = 0.0F;
 		float						 lod = 0.0F;
 		std::vector<GarmentDecalDef> decals;
-	};
-
-	/// A helmet: the head's cover in this garment's colour along one of the figure's hair edges, in place of the hair's.
-	struct GarmentCoverDef {
-		std::string edge;		  ///< a hair edge's name
-		float		scale = 1.0F; ///< the head's ellipsoid under it, times this
-		size_t		color = 0;
-		size_t		trim = 0;
-		float		lod = 0.0F;
-		bool		edgeLine = false; ///< <edgeLine>: the rim along its edge, with a trim line on it
-		float		edgeLineLod = 0.0F;
-		float		edgeLineWidth = 0.0F;
-		float		edgeLineTrimWidth = 0.0F;
-		bool		ridge = false; ///< <ridge>: from the brow over the crown to the nape
-		float		ridgeLod = 0.0F;
-		float		ridgeWidth = 0.0F;
-		float		ridgeTone = 0.0F; ///< the cover's colour times this
-		float		ridgeTo = 0.0F;	  ///< the elevation at the back of the head it runs down to, degrees
-		bool		nasal = false; ///< <nasal>: a bar down from the edge over the nose
-		float		nasalLod = 0.0F;
-		float		nasalDrop = 0.0F; ///< how far below the edge it ends, degrees
-		float		nasalWidth = 0.0F;
-		float		nasalTrimWidth = 0.0F;
 	};
 
 	/// One of a garment's colours. `main` is the first, and is what the garment is made of: it has neither a value nor
@@ -711,12 +674,10 @@ namespace assets {
 		std::string					 materialGroup; ///< the item group of what it is made of: cloth, leather
 		std::vector<GarmentEffectDef> effects; ///< each name once; one it doesn't have is one it doesn't help with
 		std::vector<GarmentColorDef> colors; ///< `main` first
-		std::vector<GarmentPieceDef> pieces;
-		std::vector<GarmentHangDef>	 hangs;
+		std::vector<GarmentPlateDef> plates;
 		std::vector<GarmentCapDef>	 caps;
 		std::vector<GarmentPackDef>	 packs;
 		std::vector<GarmentShellDef> shells;
-		std::optional<GarmentCoverDef> cover;
 		std::vector<GarmentSlotDef>	 slots; ///< those with cloth, in GarmentSlot's order
 
 		/// Whether it stays on a figure playing `clip`: a pack is put by to lie down and to sit, since its wearer would

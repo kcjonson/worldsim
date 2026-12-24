@@ -1,7 +1,7 @@
 # Garments drawn on slots: technical design
 
 Created: 2026-12-22
-Status: Design. Every slot is drawn on figures, and a garment is drawn by itself (section 8). The shipped garments are drawn, but for the Backpack and the Breastplate's shoulder, arm, and shin plates. The code of the measured way is still there, for the second half of the redraw to delete.
+Status: Built, but for the timing and what comes from a script. The shipped garments are drawn, but for the Backpack and the Breastplate's shoulder, arm, and shin plates, which are measured as solid things are ([Skeleton figures](./skeleton-figures.md), 4.7).
 
 How a garment drawn flat, on the slots of [Clothing](../../design/game-systems/colonists/clothing/garment-art.md), becomes triangles on a figure. The design doc says what the player and the artist get; this one settles how. It builds on [Skeleton figures](./skeleton-figures.md) (4.7 garments, 5.4 lofting, 5.5 layers, 5.8 part order, 5.14 caching), whose code is in `libs/assets/assets/figure/`. The slots here are parts of the body a drawing covers. What a garment is worn in, a clothing slot such as Tops, and the order that puts worn garments in, are Skeleton figures 4.7 and 4.8; here an outfit arrives innermost first and nothing sorts it again.
 
@@ -185,12 +185,12 @@ Each piece is cut at facing 0, linearly along its edges, and only the part that 
 
 A slot adds one layer to each part it covers, in the outfit's order: `body` to the torso, an arm to the upper arm and forearm, a leg to the thigh and shin, a hand and a foot to their own. The layer's stand-off is its looseness, pushed outward as today: `bump = max(0, under + 0.005 - own)`. `under` is the largest stand-off of the layers already on those parts where the drawings' `y` extents overlap, and a slot has one bump, so an arm doesn't step at the elbow. A garment's `body` and `legs` share the larger of their two.
 
-Measured pieces hide what's under them (`PartStretch` shows only the highest rank). Slot layers don't. They all paint.
+Plates hide what's under them (`PartStretch` shows only the outermost). Slot layers don't. They all paint.
 
 ### Painting one part
 
 1. The outline of a clothed part's skin and of every slot layer, in the outline colour (section 5). Then what the joint puts back over them (below).
-2. The skin and the measured pieces, each measured stretch's outline and then its fill, as today. A piece of a garment worn over drawn cloth waits for that cloth, and goes on after it. A measured hem or cuff keeps its line, which is only there because its outline is painted over the stretch beside it.
+2. The skin and the plates, each stretch's outline and then its fill. A plate of a garment worn over drawn cloth waits for that cloth, and goes on after it. A plate's end keeps its line, which is only there because its outline is painted over the stretch beside it.
 3. Each cloth layer, innermost first. Its pieces in their colour times the figure's `shade`; then the pieces again in full colour, clipped to the convex hull of the part's lit rings at that layer's stand-off. For the `body` of a garment with `legs` the hull takes in the skirt down to its hem, so that no shaded band crosses it where the body ends. A piece wholly inside the hull is painted once, in full colour. A level that doesn't draw the part's tone paints one flat tone.
 4. Shells, then caps, as today.
 
@@ -209,8 +209,6 @@ A part painted later has its outline over the part painted earlier. `Builder::dr
 - **The torso** is always `after` the near entry: within a garment `body` lies over `legs`, and a jacket's hem lies over a dress.
 
 "The legs under the cloth" are the thighs, and the shins too when the lowest hem is past the knee, as today. Shins and feet that aren't under it keep their own entries, `after` the far one, and before or after the near one by the plane the longest hem is in: what comes out below the cloth is past that plane, so it is in front of the cloth when the cloth's mouth is toward the viewer (lying with his feet this way) and behind it when it isn't (standing). Over a seated lap the hem is over the feet. Both entries are `trunk`, so arms are ordered against them as they are against a hang today.
-
-A figure whose only hangs are measured has the near entry alone, which paints the legs and then the hang. A measured hang goes all the way round and has no far side to see.
 
 With more than one `legs` layer, the outer's rings grow until the outer clears the inner loft by 0.005, down to whichever hem is the higher. A ring grows as far on every side, not in proportion: a seated lap is deep, and growing in proportion to it made a coat very wide. The underside of a lap is left out, since it is out of sight.
 
@@ -259,7 +257,7 @@ A second layer clears the first by 0.005 as on any part, so a mask under a helme
 - A lump of hair (a bun, a crest, a beard's mass) and an ear go when the direction they grow from is covered with the drawing level, not tipped (`underHeadCloth`). The tip goes as the head turns away, and a bob under a cap came and went with it.
 - An ear is on the seam, so it goes when the front and the back both cover it there.
 - Hair painted on the head stays, since the cloth is painted over it. Leaving it out saved 3 to 6% of the triangles at 24 under a mask or a helmet, and left bare skin in a narrow gap between two garments and under the edge of cloth that stands well off the head.
-- The fall stays. When the head at bearing 180, elevation -30 is covered, it leaves the skull lower and further back, as it does under today's helmet (`HairFallArgs::helmeted`, renamed `covered`).
+- The fall stays. When the head at bearing 180, elevation -30 is covered, it leaves the skull lower and further back (`HairFallArgs::covered`).
 - The face is always drawn. A visor covers it by being painted later.
 
 **A wide brim isn't cloth on this slot.** The drawing is a surface round the head, `loose` off it all over, so it has nowhere to put a flat ring that stands out. A brim comes from the script slice, as in section 9, over a crown drawn here or in the same script.
@@ -313,7 +311,7 @@ It wraps the garment on the figure's base body, standing, seen by `Viewpoint::Fr
 - Cloth below the hips on `body` follows the line of the skirt under it, so the two meet without a step.
 - A garment that is only a pack is seen from behind, the side with something on it.
 
-Measured pieces come out the same way. What only they need is `MeasuredPicture.cpp`, which goes with them in the redraw.
+Plates, a pack, and a shell's lines come out the same way, each lofted on the same body.
 
 `AssetRegistry::garmentTemplate(defName, material)` keeps one template a garment and material, with the detail levels of the figure it fits, so two alike share a mesh and the instanced renderer picks the level by zoom. It never changes with a pose, so none of this goes through the figure builder. The frame that first draws a garment in a material builds its level at 24, 12 triangles for the Backpack to 293 for the Helmet; the other levels are built off the main thread, as any template's are. `templateId` of a garment is the one in its usual material. `buildMeshes` gives the same picture to the asset manager.
 
@@ -376,22 +374,17 @@ Each with the smallest check. A failed check changes this doc before the work go
 
 ## 12. What is deleted, and what stays
 
-All in the redraw, in one change with the redrawn garments. The wardrobe's `<dye>`, with its `shade` and `shadeFactor`, went before it, when the material came to decide a garment's colour.
+The redraw took two changes: the drawings, and then this. The wardrobe's `<dye>`, with its `shade` and `shadeFactor`, went before both, when the material came to decide a garment's colour.
 
-**XML**: `<piece>` for cloth, and its `over`; `<hang>`; `<cover>` with `<edgeLine>`, `<ridge>`, and `<nasal>`; the `<patch>` and `<ring>` decals and the `skin` decal colour; the `helmet` edge in `hair.xml`.
+**Gone from the XML**: `<piece>`, with its `over`; `<hang>`; `<cover>` with `<edgeLine>`, `<ridge>`, and `<nasal>`; the `<patch>` and `<ring>` decals and the `skin` decal colour; the `helmet` edge in `hair.xml`. Each is an unknown element or colour now, which is an error, so a file that still has one isn't loaded.
 
-**Code**:
+**Gone from the code**: what read them in `FigureLoader`; `GarmentPieceDef`, `GarmentHangDef`, and `GarmentCoverDef`; a decal's fill, rim, and skin colour; `helmetOf`, a hang's colour and flare, and `HeadHelmet` with every branch for one in `FigureHead`; the layers' ranks; `MeasuredPicture.cpp`. Every hang has a far side, so the part order has one case for it.
 
-- `FigureDef.h`: `GarmentPieceDef`, `GarmentHangDef`, `GarmentCoverDef`, `DecalKind::Patch`, `DecalColorSource::Skin`, and `GarmentDef`'s `pieces`, `hangs`, and `cover`.
-- `FigureLoader.cpp`: their readers, and the checks of a piece's bone and a cover's edge.
-- `FigureGarments`: `helmetOf`, the patch branch of `placeDecals`, `FigureHang::def`, and `flare` in `hangOf`.
-- `FigureHead`: `HeadHelmet` and everything under `helmet != nullptr`.
-- `FigureLoft`: the pieces' branch of `dressFigure`, `PartLayer::rank`, and `PartStretch`, replaced by the list of rows whose skin is drawn.
-- The tests of all of these, and what describes them in sections 4.7 and 5.5 of [Skeleton figures](./skeleton-figures.md) and in [Garments](../../public/data/garments.md).
+**Stays, for what is solid**: `<plate>`, which is what was left of `<piece>`, for the Breastplate's bracers and greaves, with `PartLayer` and `PartStretch` in `FigureLoft`; `<cap>`, for its shoulders; the Backpack, that is `<pack>` with its `<ring>` and `<backLine>`, and its strap `<shell>` with `<line>`; one `<pack>` an outfit. `<piece>` was renamed because cloth was made of pieces, and a piece now is what a drawing is cut into.
 
-**Stays**: a measured plate on a limb, for the Breastplate's bracers and greaves, which are pieces today, so what of `<piece>` and its code they need stays until they have a form of their own; the Backpack whole, that is `<pack>` with its `<ring>` and `<backLine>`, and its strap `<shell>` with `<line>` (`DecalKind::Ring` stays for the pack's band); `<cap>`, for the Breastplate's shoulder plates; `hangOf`'s rings; the skin's repaint at joints; `wornDuring`; one `<pack>` an outfit.
+**Stays, for cloth too**: `hangOf`'s rings, the skin's repaint at joints, and `wornDuring`.
 
-A figure can wear both kinds, as the Guard does. On one part each garment's measured pieces go over the drawn cloth of those under it, and stacking counts both.
+A figure can wear both kinds, as the Guard does. On one part each garment's plates go over the cloth of those under it, and stacking counts both.
 
 ## 13. The slices
 
@@ -420,13 +413,13 @@ Tests: `GarmentSlots.test` (each mark lands on its joint or key; front and back 
 
 ### The hanging slice
 
-Owns `hangOf` and `FigureHang`, `HangSurface` in `GarmentSlots`, and the entries in `Builder::arrange` and `Builder::draw`. `FigureOrder` and `FigureSlices` did not change. The error for more than one `<hang>` an outfit is gone.
+Owns `hangOf` and `FigureHang`, `HangSurface` in `GarmentSlots`, and the entries in `Builder::arrange` and `Builder::draw`. `FigureOrder` and `FigureSlices` did not change.
 
 Tests: `GarmentSlots.test` (the cloth is on the trunk at the waist and on each ring at its mark), `FigureCloth.test` (what counts as closed cloth), `FigureGarments.test` (the hem from the drawing on short and long shins; the outer holds the inner on every build and in every pose), and `FigureMesh.test` (no loops walking, working, sitting, and lying, at 24 turns, with one and two hanging garments; the far side before the legs and the outermost first; the near side over them; the ceiling of a dress under a coat).
 
 ### The head slice
 
-Owns `drawHead`, `FigureHead`, and a new `HeadCloth.h/.cpp` (`dressHead`, `underHeadCloth`, and the map between the template and directions from the head's middle). Today's `<cover>` works beside it until the redraw.
+Owns `drawHead`, `FigureHead`, and a new `HeadCloth.h/.cpp` (`dressHead`, `underHeadCloth`, and the map between the template and directions from the head's middle).
 
 Tests: `HeadCloth.test` (each mark's direction; covered and bare at the forehead, ear, crown, and nape; a bun goes under a helmet and stays over a headband; long hair comes out below; an ear goes when both drawings cover it; the two sides' lines meet at the seam; a narrow gap and the edge of a loose hood show the head as it is without them; a mask shows only in the helmet's gap; nothing shows through a hat on three shapes of head, looking up, down, and asleep; the ceiling far off).
 
@@ -436,7 +429,7 @@ The redraw owns `assets/world/garments/`, section 12's list, and scenario 39, wh
 
 ### The garment alone
 
-Owns `GarmentPicture.h/.cpp`, `AssetRegistry::garmentTemplate`, `LooseItem.h/.cpp` in world-view, and a garment's page in `apps/asset-manager`. It was built before the redraw, so it draws measured garments too.
+Owns `GarmentPicture.h/.cpp`, `AssetRegistry::garmentTemplate`, `LooseItem.h/.cpp` in world-view, and a garment's page in `apps/asset-manager`. It draws measured parts too.
 
 Tests: `GarmentPicture.test` (the inside of the back shows in an open coat and an empty helmet and is covered under a closed front; no shoulder above the collar; the ceiling), `LooseItem.test` (every garment on the ground is drawn), and `SelectionSystem.test` (clicked and outlined where it lies). Scenarios 06 and 48 have the steps.
 

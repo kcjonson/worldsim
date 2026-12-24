@@ -22,7 +22,6 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
-#include <deque>
 #include <iterator>
 #include <limits>
 #include <numbers>
@@ -34,7 +33,6 @@ namespace assets {
 
 	namespace {
 
-		constexpr float kPatchRimWidth = 0.008F;
 		// A pack's far end is drawn when it faces the viewer by more than this, rimmed this wide.
 		constexpr float kEndCapSeen = 0.02F;
 		constexpr float kEndCapRimWidth = 0.007F;
@@ -90,8 +88,8 @@ namespace assets {
 		// or its round top stands over a jacket's hem from behind. From above it is over the trunk or under it by turn.
 		// A shin that hangs from such a thigh is over it, or a greave's top is behind the trousers' knee.
 		constexpr float kEyeLevelHanging = 0.8F;
-		// At eye level a limb's bone nearer than this to square on to the viewer has its outer clothes over its inner
-		// ones: which end of it is nearer is then a matter of a slight lean, which put a trouser leg over a greave's top.
+		// At eye level a limb's bone nearer than this to square on to the viewer has its plates over its skin:
+		// which end of it is nearer is then a matter of a slight lean, which would put the skin over a greave's top.
 		constexpr float kEyeLevelSquareOn = 0.2F;
 		// Something carried (section 4.11): held at this share of the torso, its middle this share of its half-depth
 		// out from the chest, and this far over the arms it rests on.
@@ -136,8 +134,6 @@ namespace assets {
 
 		struct Chunk {
 			const PartLayer*	   layer = nullptr;
-			float				   from = 0.0F;
-			float				   to = 1.0F;
 			ScratchVector<Segment> segments;
 		};
 
@@ -161,13 +157,11 @@ namespace assets {
 			bool			   hidden = false; ///< a cover says it is not drawn under it
 			/// The bone's layers, for a bone's part: its shells are drawn over it.
 			const DressedPart* dressed = nullptr;
-			/// The one layer of a measured hang, a pack, or a hair fall, and the stretch of the part it is on.
-			const PartLayer* whole = nullptr;
-			float			 from = 0.0F;
-			float			 to = 1.0F;
-			/// A drawn hang's; its cloth is its one of `cloths`.
+			/// The one layer of a pack or a hair fall.
+			std::optional<PartLayer> whole;
+			/// A hang's; its cloth is its one of `cloths`.
 			const FigureHang* hang = nullptr;
-			bool			  insideSeen = true; ///< whether any of a drawn hang's far side can be
+			bool			  insideSeen = true; ///< whether any of a hang's far side can be
 			/// Hanging cloth and the legs under it leave the order: they are drawn at its two entries.
 			bool covered = false;
 			/// A pack's, whose far end is drawn as a cap.
@@ -229,7 +223,7 @@ namespace assets {
 			}
 
 			void				  cutPart(Part& part, const DressedPart& dressed);
-			void				  cutWhole(Part& part, const PartLayer& layer, float from, float to);
+			void				  cutWhole(Part& part, const PartLayer& layer);
 			void				  wrapSlots(Part& part);
 			void				  wrapHang(Part& part);
 			[[nodiscard]] HangSurface surfaceOf(const Part& hang) const;
@@ -257,7 +251,7 @@ namespace assets {
 			void				  drawCover();
 			[[nodiscard]] Chunk*  chunkAt(Part& part, glm::vec3 point) const;
 			void				  drawPart(size_t index);
-			void				  drawDecals(const Part& part, const PartLayer& layer, float from, float to);
+			void				  drawDecals(const Part& part, std::span<const GarmentDecalDef> decals, const StandOff& standOff, std::span<const cedar::Color> colors);
 			void				  drawHead();
 			[[nodiscard]] std::vector<PartCloth> wrapHead(const Ellipsoid& head) const;
 			void drawLump(std::span<const glm::vec2> outline, cedar::Color color, bool flat, float toneLod, float rimLod);
@@ -278,8 +272,6 @@ namespace assets {
 			RingShares			  ringShares;
 			std::vector<std::vector<SectionKey>> keys; ///< by bone, the keys this level keeps
 			FigureGarments		  garments;
-			std::deque<PartLayer> garmentLayers; ///< a hang's and a pack's one layer each
-			std::optional<HeadHelmet> helmet;
 			std::vector<HeadClothLayer> headCloth; ///< innermost first
 			std::optional<HairFall> fall;
 			/// The rim and tone tags a hair fall is drawn by: the head's, whose hair it is.
@@ -511,8 +503,6 @@ namespace assets {
 			for (const PartStretch& stretch : dressed.stretches) {
 				Chunk& chunk = part.chunks.emplace_back();
 				chunk.layer = &dressed.layers[stretch.layer];
-				chunk.from = stretch.from;
-				chunk.to = stretch.to;
 				chunk.segments = segmentsOf(loftGeometry(part.spec, stretch.from, stretch.to, chunk.layer->standOff, detail, ringShares));
 			}
 			// Nearer stretches cover farther ones: along the bone when it points toward the viewer, else against it.
@@ -521,17 +511,15 @@ namespace assets {
 				std::ranges::reverse(part.chunks);
 			}
 			if (part.bone > SkeletonDef::kNeckBone && std::abs(toward) < kEyeLevelSquareOn * (1.0F - projection.steepCheats)) {
-				std::ranges::stable_sort(part.chunks, {}, [](const Chunk& chunk) { return chunk.layer->rank; });
+				std::ranges::stable_sort(part.chunks, {}, &Chunk::layer);
 			}
 		}
 
-		/// One stretch of a part that has one layer: a hang, a pack.
-		void Builder::cutWhole(Part& part, const PartLayer& layer, float from, float to) {
+		/// One stretch of a part that has one layer: a pack, a hair fall.
+		void Builder::cutWhole(Part& part, const PartLayer& layer) {
 			Chunk& chunk = part.chunks.emplace_back();
 			chunk.layer = &layer;
-			chunk.from = from;
-			chunk.to = to;
-			chunk.segments = segmentsOf(loftGeometry(part.spec, from, to, layer.standOff, detail, ringShares));
+			chunk.segments = segmentsOf(loftGeometry(part.spec, layer.standOff.from, layer.standOff.to, layer.standOff, detail, ringShares));
 		}
 
 		/// Wraps the cloth of the slots a bone's part wears. The other bone of a slot is looked at too, for its bend.
@@ -561,7 +549,7 @@ namespace assets {
 					onCloth = clothedCells({.cut = &cut, .mirrored = mirrored}, others);
 				}
 				std::optional<BodySkirt> skirt;
-				const auto				 ownHang = std::ranges::find_if(hangParts, [&](size_t hang) { return parts[hang].hang != nullptr && parts[hang].hang->worn == layer.worn; });
+				const auto				 ownHang = std::ranges::find_if(hangParts, [&](size_t hang) { return parts[hang].hang->cloth->worn == layer.worn; });
 				if (layer.slot->slot == GarmentSlot::Body && !args.clip.seated && ownHang != hangParts.end()) {
 					skirt = BodySkirt{.surface = surfaceOf(parts[*ownHang]), .overlap = bodyFootOn(*parts[*ownHang].hang, args.figure, args.body)};
 				}
@@ -590,7 +578,7 @@ namespace assets {
 			}
 		}
 
-		/// What a drawn hang's cloth lies on.
+		/// What a hang's cloth lies on.
 		HangSurface Builder::surfaceOf(const Part& hang) const {
 			return assets::surfaceOf(*hang.hang, hang.spec, args.clip.seated ? nullptr : &parts[kTorsoPart].spec, args.figure, args.body);
 		}
@@ -616,7 +604,7 @@ namespace assets {
 			return geometry;
 		}
 
-		/// Wraps a drawn hang's cloth on its loft, the inside of it too where that can be seen.
+		/// Wraps a hang's cloth on its loft, the inside of it too where that can be seen.
 		void Builder::wrapHang(Part& part) {
 			const ClothLayer& layer = *part.hang->cloth;
 			HangSurface		  surface = surfaceOf(part);
@@ -671,7 +659,7 @@ namespace assets {
 			}
 		}
 
-		/// The inside of a drawn hang, which is seen past an opening, below a shorter side, and up its mouth.
+		/// The inside of a hang, which is seen past an opening, below a shorter side, and up its mouth.
 		void Builder::drawFarSide(const Part& part) {
 			const float shade = args.figure.shade * args.figure.shade;
 			for (const PartCloth& cloth : part.cloths) {
@@ -685,7 +673,7 @@ namespace assets {
 			}
 		}
 
-		/// The outlines of all drawn hangs, which go under the cloth of every one: a row's runs across what shows between
+		/// The outlines of all hangs, which go under the cloth of every one: a row's runs across what shows between
 		/// a coat's two sides.
 		void Builder::paintHangOutlines(const Ring* within) {
 			ScratchVector<const Ring*> outlines;
@@ -953,30 +941,18 @@ namespace assets {
 			return best;
 		}
 
-		void Builder::drawDecals(const Part& part, const PartLayer& layer, float from, float to) {
-			if (layer.decals == nullptr || layer.decals->empty()) {
-				return;
-			}
-			const std::vector<DecalShape> shapes = placeDecals({
-				.spec = part.spec,
-				.standOff = layer.standOff,
-				.decals = *layer.decals,
-				.colors = layer.worn != nullptr ? std::span<const cedar::Color>(layer.worn->colors) : std::span<const cedar::Color>(),
-				.skin = args.body.parameters.skin,
-				.from = from,
-				.to = to,
-				.pixelsPerMeter = pixelsPerMeter,
-				.view = projection,
-			});
-			for (const DecalShape& shape : shapes) {
-				if (!shape.fill) {
-					stroke(shape.points, shape.color, shape.width, false);
-					continue;
-				}
-				appendStarFill(shape.points, shape.color, work);
-				if (shape.rim) {
-					stroke(shape.points, view.outlineColor, kPatchRimWidth, true);
-				}
+		void Builder::drawDecals(const Part& part, std::span<const GarmentDecalDef> decals, const StandOff& standOff, std::span<const cedar::Color> colors) {
+			for (const DecalShape& shape : placeDecals({
+					 .spec = part.spec,
+					 .standOff = standOff,
+					 .decals = decals,
+					 .colors = colors,
+					 .from = standOff.from,
+					 .to = standOff.to,
+					 .pixelsPerMeter = pixelsPerMeter,
+					 .view = projection,
+				 })) {
+				stroke(shape.points, shape.color, shape.width, false);
 			}
 		}
 
@@ -1055,7 +1031,7 @@ namespace assets {
 								near.push_back(&segment);
 							}
 						}
-						if (other.covered && hangFar.has_value()) {
+						if (other.covered) {
 							fill(near);
 							// A little past it: along one and the same edge a thread of the leg would show.
 							for (const Segment* segment : near) {
@@ -1112,12 +1088,11 @@ namespace assets {
 					patches.push_back(&segment);
 				}
 				fill(patches);
-				drawDecals(part, *chunk.layer, chunk.from, chunk.to);
 				for (const Ring& rim : rims) {
 					keepHull(rim);
 				}
 			};
-			// A piece goes over the cloth of every garment worn under its own, as a greave does over a trouser leg.
+			// A plate goes over the cloth of every garment worn under its own, as a greave does over a trouser leg.
 			const auto drawChunks = [&](const FigureWorn* after, const FigureWorn* upTo) {
 				for (Chunk& chunk : part.chunks) {
 					const FigureWorn* worn = chunk.layer->worn;
@@ -1148,9 +1123,12 @@ namespace assets {
 			}
 			drawChunks(drawnTo, nullptr);
 			if (part.dressed != nullptr) {
-				for (const PartLayer& shell : part.dressed->shells) {
-					drawDecals(part, shell, shell.standOff.from, shell.standOff.to);
+				for (const PartShell& shell : part.dressed->shells) {
+					drawDecals(part, shell.def->decals, shell.standOff, shell.worn->colors);
 				}
+			}
+			if (part.pack != nullptr) {
+				drawDecals(part, part.pack->trim, part.whole->standOff, {});
 			}
 			// A pack's far end, as a lid, when it is toward the viewer.
 			if (part.pack != nullptr && glm::dot(part.spec.along, ray) > kEndCapSeen) {
@@ -1304,7 +1282,6 @@ namespace assets {
 				.coverRows = static_cast<int>(std::lround(
 					static_cast<float>(figure.tessellation.coverRows[level]) * std::lerp(kEyeLevelCoverRows, 1.0F, projection.steepCheats)
 				)),
-				.helmet = helmet.has_value() ? &*helmet : nullptr,
 				.cloth = headCloth,
 			});
 			const int		lumpPoints = figure.tessellation.lumpPoints[level];
@@ -1579,7 +1556,6 @@ namespace assets {
 			const SkeletonDef& skeleton = figure.skeleton;
 			pose = poseOf(args);
 			dressed = dressFigure(figure, body, args.outfit, pixelsPerMeter, args.clip);
-			helmet = helmetOf(figure, args.outfit, pixelsPerMeter, args.clip);
 			headCloth = dressHead(args.outfit, level, args.clip);
 			for (const glm::vec3 joint : pose.joints) {
 				frontGroundY = std::max(frontGroundY, joint.y);
@@ -1698,28 +1674,24 @@ namespace assets {
 				parts[garments.caps[cap].part].caps.push_back(cap);
 			}
 			const BodyPartDef* torsoDef = parts[kTorsoPart].def;
-			const auto addGarmentPart = [&](LoftSpec spec, std::span<const SectionKey> partKeys, float exponent, cedar::Color color, const FigureWorn* worn,
-											const std::vector<GarmentDecalDef>* decals, float from, float to, std::span<const OrderProxy> proxies,
-											const BodyPartDef* def = nullptr, bool roundEnds = false) -> size_t {
+			const auto addWornPart = [&](const LoftSpec& spec, const BodyPartDef& def, std::span<const OrderProxy> proxies) -> size_t {
 				Part& part = parts.emplace_back();
 				part.bone = SkeletonDef::kSpineBone;
-				part.def = def != nullptr ? def : torsoDef;
+				part.def = &def;
 				part.spec = spec;
-				part.spec.keys = partKeys;
-				part.spec.exponent = exponent;
-				part.spec.roundStart = roundEnds;
-				part.spec.roundEnd = roundEnds;
-				part.whole =
-					&garmentLayers.emplace_back(PartLayer{.standOff = {}, .color = color, .rank = 0, .worn = worn, .decals = decals});
-				part.from = from;
-				part.to = to;
 				OrderPart& proxied = order.emplace_back();
 				proxied.proxies.assign(proxies.begin(), proxies.end());
 				return parts.size() - 1;
 			};
 			std::vector<size_t> packParts;
 			for (const FigurePack& pack : garments.packs) {
-				const size_t index = addGarmentPart(parts[kTorsoPart].spec, pack.keys, pack.squareness, pack.color, nullptr, &pack.trim, pack.from, pack.to, pack.proxies);
+				LoftSpec spec = parts[kTorsoPart].spec;
+				spec.keys = pack.keys;
+				spec.exponent = pack.squareness;
+				spec.roundStart = false;
+				spec.roundEnd = false;
+				const size_t index = addWornPart(spec, *torsoDef, pack.proxies);
+				parts[index].whole = PartLayer{.standOff = {.from = pack.from, .to = pack.to}, .color = pack.color};
 				parts[index].pack = &pack;
 				packParts.push_back(index);
 				// Of the trunk, as the hang is: an arm is in front of the back and what is on it, or behind both.
@@ -1727,11 +1699,8 @@ namespace assets {
 				order[index].trunk = true;
 			}
 			for (const FigureHang& hang : garments.hangs) {
-				const size_t index = addGarmentPart(
-					loftOf(hang, pose, torsoDef->exponent), hang.keys, torsoDef->exponent, hang.color, hang.worn,
-					hang.def != nullptr ? &hang.def->decals : nullptr, 0.0F, 1.0F, hang.proxies
-				);
-				parts[index].hang = hang.cloth != nullptr ? &hang : nullptr;
+				const size_t index = addWornPart(loftOf(hang, pose, torsoDef->exponent), *torsoDef, hang.proxies);
+				parts[index].hang = &hang;
 				parts[index].covered = true;
 				hangParts.push_back(index);
 				for (size_t under = 0; under < spans.size(); ++under) {
@@ -1761,7 +1730,7 @@ namespace assets {
 				.body = body,
 				.pose = pose,
 				.wornOnBack = dressed[SkeletonDef::kSpineBone].wornBetween(kFallRestsFrom, 1.0F),
-				.covered = helmet.has_value() || underHeadCloth(headCloth, headDirection(180.0F, kNapeElevation)),
+				.covered = underHeadCloth(headCloth, headDirection(180.0F, kNapeElevation)),
 				.pixelsPerMeter = pixelsPerMeter,
 			});
 			if (fall.has_value()) {
@@ -1770,10 +1739,12 @@ namespace assets {
 					const LoftSection section = sectionAt(fall->keys, share);
 					proxies.push_back({glm::mix(fall->start, fall->end, share), (section.width + section.depth) / 2.0F});
 				}
-				fallPart = addGarmentPart(
-					makeLoftSpec(fall->start, fall->end, pose.across, pose.front, false), fall->keys, 2.0F, fall->color, nullptr, nullptr, 0.0F, 1.0F, proxies, &hairPart,
-					true
-				);
+				LoftSpec spec = makeLoftSpec(fall->start, fall->end, pose.across, pose.front, false);
+				spec.keys = fall->keys;
+				spec.roundStart = true;
+				spec.roundEnd = true;
+				fallPart = addWornPart(spec, hairPart, proxies);
+				parts[*fallPart].whole = PartLayer{.standOff = {}, .color = fall->color};
 			}
 			if (!hangParts.empty()) {
 				addHangingEntries(spans);
@@ -1923,13 +1894,6 @@ namespace assets {
 					legs.push_back({.proxies = order[part].proxies, .group = order[part].group});
 				}
 			}
-			if (std::ranges::none_of(hangParts, [&](size_t hang) { return parts[hang].hang != nullptr; })) {
-				// A measured hang goes all the way round and has no far side to see: its legs go just before it.
-				hangLegs = std::move(legParts);
-				hangNear = order.size();
-				order.push_back(std::move(hanging));
-				return;
-			}
 			hangFar = order.size();
 			hangNear = order.size() + 1;
 			// What comes out below the cloth is past the plane its hem is in, so it is in front of the cloth or behind it as
@@ -1964,13 +1928,12 @@ namespace assets {
 		void Builder::leaveOutInside() {
 			for (size_t outer = 0; outer < hangParts.size(); ++outer) {
 				const FigureHang* hang = parts[hangParts[outer]].hang;
-				if (hang == nullptr || glm::dot(hang->end - hang->start, ray) >= 0.0F ||
-					!hang->cloth->slot->cuts[level]->closed) {
+				if (glm::dot(hang->end - hang->start, ray) >= 0.0F || !hang->cloth->slot->cuts[level]->closed) {
 					continue;
 				}
 				for (size_t inner = 0; inner <= outer; ++inner) {
 					Part& under = parts[hangParts[inner]];
-					under.insideSeen = under.insideSeen && under.hang != nullptr && under.hang->hem > hang->hem;
+					under.insideSeen = under.insideSeen && under.hang->hem > hang->hem;
 				}
 				// Down to the middle of the shin it has both knees well inside it.
 				for (const size_t leg : hangLegs) {
@@ -1996,7 +1959,7 @@ namespace assets {
 				} else if (part.hang != nullptr) {
 					wrapHang(part);
 				} else {
-					cutWhole(part, *part.whole, part.from, part.to);
+					cutWhole(part, *part.whole);
 				}
 			}
 			const auto drawn = [&](const std::vector<OrderProxy>& proxies, const auto& draw) {
@@ -2045,9 +2008,6 @@ namespace assets {
 					}
 					drawLegs();
 				} else if (index == hangNear) {
-					if (!hangFar.has_value()) {
-						drawLegs();
-					}
 					bool outlined = false;
 					for (const size_t hang : hangParts) {
 						if (parts[hang].hidden) {

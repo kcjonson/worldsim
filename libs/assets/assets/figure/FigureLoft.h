@@ -1,8 +1,8 @@
 #pragma once
 
 // Lofted parts and the garment layers on them (docs/technical/rendering/skeleton-figures.md, sections 5.4 and 5.5):
-// a part is a few cross-sections along a bone, a garment piece a layer standing off it, and along one bone only the
-// outermost layer shows.
+// a part is a few cross-sections along a bone, a hard plate a layer standing off it, and along one bone only the
+// outermost layer shows, with drawn cloth over it.
 
 #include "assets/figure/FigureBody.h"
 #include "assets/figure/FigureDef.h"
@@ -109,13 +109,18 @@ namespace assets {
 	/// `garment` made of something of the colour `main`.
 	[[nodiscard]] FigureWorn wornGarment(const GarmentDef& garment, cedar::Color main);
 
-	/// One layer on a bone's part: the bare body (no garment), a garment's piece, or a shell, which shows only its marks.
+	/// One layer on a bone's part: the bare body (no garment), or a garment's plate.
 	struct PartLayer {
-		StandOff							standOff;
-		cedar::Color						color;
-		int									rank = 0;
-		const FigureWorn*					worn = nullptr;
-		const std::vector<GarmentDecalDef>* decals = nullptr;
+		StandOff		  standOff;
+		cedar::Color	  color;
+		const FigureWorn* worn = nullptr;
+	};
+
+	/// Marks on what a bone's part wears (GarmentShellDef), standing off all of it.
+	struct PartShell {
+		StandOff			   standOff;
+		const FigureWorn*	   worn = nullptr;
+		const GarmentShellDef* def = nullptr;
 	};
 
 	/// Drawn cloth on a bone's part: a slot's, or the part of it on one of the slot's two bones.
@@ -138,7 +143,7 @@ namespace assets {
 
 	/// What one part wears: each side of a limb has its own.
 	struct DressedPart {
-		std::vector<PartLayer>	 layers; ///< the bare body first
+		std::vector<PartLayer>	 layers; ///< the bare body first; where two are on one stretch, the later shows
 		std::vector<PartStretch> stretches; ///< in order along the bone, without the skin that cloth hides
 		std::vector<ClothLayer>	 cloth;		///< innermost first; all of it is painted, over the stretches
 		/// The torso's: the cloth that hangs from it round the legs (`legs`), innermost first. Its stand-off runs from
@@ -146,12 +151,12 @@ namespace assets {
 		std::vector<ClothLayer>	 hanging;
 		/// Shells, each standing off whatever the bone wears along its stretch: their marks are drawn over the part. One
 		/// that a garment over it covers isn't among these.
-		std::vector<PartLayer> shells;
+		std::vector<PartShell> shells;
 
 		/// The largest stand-off any layer or cloth has between two fractions of the bone; 0 on the bare body.
 		[[nodiscard]] float wornBetween(float from, float to) const;
 
-		/// Whether a garment that lies over `inner` has a piece, or cloth drawn front and back, on all of the bone from
+		/// Whether a garment that lies over `inner` has a plate, or cloth drawn front and back, on all of the bone from
 		/// `from` to `to`.
 		[[nodiscard]] bool coveredOver(const GarmentDef& inner, float from, float to) const;
 	};
@@ -160,7 +165,7 @@ namespace assets {
 	[[nodiscard]] float hipsOnTorso(const SkeletonDef& skeleton, const FigureBody& body);
 
 	/// Every part's layers and visible stretches (SkeletonDef's part numbers) under `outfit` (innermost garment first),
-	/// with the pieces a level of `pixelsPerMeter` draws, but for the garments put by during `clip`
+	/// with the plates a level of `pixelsPerMeter` draws, but for the garments put by during `clip`
 	/// (GarmentDef::wornDuring).
 	[[nodiscard]] std::vector<DressedPart>
 	dressFigure(const FigureDef& figure, const FigureBody& body, std::span<const FigureWorn> outfit, float pixelsPerMeter, const ClipDef& clip);
