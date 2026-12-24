@@ -204,8 +204,8 @@ namespace {
 		std::vector<Layout> all{
 			{"sealed room", buildBoxRoom(false), {{kOutside, kInside}}},
 			{"room with a door", buildBoxRoom(true), {{kOutside, kInside}}},
-			{"T junction", tJunction(false), {{kSouthOfT, kNorthOfT}}},
-			{"T junction group", tJunction(true), {{kSouthOfT, kNorthOfT}}},
+			{"T junction", tJunction(false), {{kNorthOfT, kSouthOfT}}},
+			{"T junction group", tJunction(true), {{kNorthOfT, kSouthOfT}}},
 			{"gapped band", buildGappedBand(), {{{2000, 300}, {2000, 1700}}}},
 			{"wall gap",
 			 buildWallGap(400),

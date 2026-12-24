@@ -111,7 +111,7 @@ struct SplitNoisePoint {
 };
 
 /// A point `whole` meters plus `frac` from a chunk's corner, on a lattice of cells
-/// `cellMeters` (east, north) with inverses `inverse`, where the corner sits `remainder`
+/// `cellMeters` (east, south) with inverses `inverse`, where the corner sits `remainder`
 /// meters into cell `cellOrigin` (worked out on the CPU, TileNoiseLattices.h), `around`
 /// cells round the sheet. A cell east to west need not be whole meters, so it comes as whole meters `cellWhole` and a small
 /// `cellExcess`: the point's meters into its cell take the whole meters in integers,

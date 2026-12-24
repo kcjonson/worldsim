@@ -2,6 +2,7 @@
 #include "SightPolygon.h"
 #include "Buildings.test.h"
 #include "../core/Vec2i64.h"
+#include "../globe/SightReplay.test.h"
 #include "../polygon/Polygon.h"
 #include "../predicates/Predicates.h"
 
@@ -17,6 +18,12 @@
 #include <gtest/gtest.h>
 
 using namespace geometry;
+using geometry::globe::testing::isOnAWall;
+using geometry::globe::testing::lookOnPlacesToo;
+using geometry::globe::testing::ReplayTally;
+using geometry::globe::testing::replayTally;
+using geometry::globe::testing::sightOnPlacesToo;
+using geometry::globe::testing::wholeBetween;
 
 namespace {
 
@@ -214,7 +221,7 @@ namespace {
 TEST(Visibility, NoOccludersIsTheSightPolygon) {
 	for (const Vec2i64 observer : {Vec2i64{0, 0}, Vec2i64{37123456, -18456789}}) {
 		for (const std::int64_t radiusMm : {std::int64_t{1000}, std::int64_t{30000}}) {
-			const Ring poly = computeVisibilityPolygon(observer, radiusMm, {});
+			const Ring poly = lookOnPlacesToo(observer, radiusMm, {});
 			EXPECT_EQ(poly, sightPolygon(observer, radiusMm));
 			EXPECT_TRUE(isCcw(poly));
 			EXPECT_TRUE(simpleAround(poly, observer));
@@ -227,7 +234,7 @@ TEST(Visibility, NoOccludersIsTheSightPolygon) {
 TEST(Visibility, WallFaceIsSeenOutToTheRim) {
 	const Vec2i64					   observer{0, 0};
 	const std::vector<OccluderSegment> occ{{{1000, -40000}, {1000, 40000}}};
-	const Ring						   poly = computeVisibilityPolygon(observer, 30000, occ);
+	const Ring						   poly = lookOnPlacesToo(observer, 30000, occ);
 	const Ring						   rim	= sightPolygon(observer, 30000);
 	// Where the rim side from vertex 15 to vertex 16 (84.4 to 90 degrees) crosses x = 1000.
 	const Vec2i64&	   from	   = rim[15];
@@ -266,7 +273,7 @@ TEST(Visibility, SingleWallCastsShadow) {
 	const std::int64_t radiusMm = 1000;
 	std::vector<OccluderSegment> occ = {{{-100, 100}, {100, 100}}};
 
-	Ring poly = computeVisibilityPolygon(observer, radiusMm, occ);
+	Ring poly = lookOnPlacesToo(observer, radiusMm, occ);
 	ASSERT_GE(poly.size(), 3u);
 	EXPECT_TRUE(isCcw(poly));
 
@@ -294,7 +301,7 @@ TEST(Visibility, ClosedRoomConfinesVisibility) {
 		{{-200, 200}, {-200, -200}},
 	};
 
-	Ring poly = computeVisibilityPolygon(observer, radiusMm, occ);
+	Ring poly = lookOnPlacesToo(observer, radiusMm, occ);
 	ASSERT_GE(poly.size(), 3u);
 	EXPECT_TRUE(isCcw(poly));
 
@@ -326,7 +333,7 @@ TEST(Visibility, LShapedRoom) {
 		{{0, 300}, {0, 0}},
 	};
 
-	Ring poly = computeVisibilityPolygon(observer, radiusMm, occ);
+	Ring poly = lookOnPlacesToo(observer, radiusMm, occ);
 	ASSERT_GE(poly.size(), 3u);
 	EXPECT_TRUE(isCcw(poly));
 
@@ -350,7 +357,7 @@ TEST(Visibility, DoorwayGapLetsSightThrough) {
 		{{20, 100}, {300, 100}},
 	};
 
-	Ring poly = computeVisibilityPolygon(observer, radiusMm, occ);
+	Ring poly = lookOnPlacesToo(observer, radiusMm, occ);
 	ASSERT_GE(poly.size(), 3u);
 	EXPECT_TRUE(isCcw(poly));
 
@@ -371,7 +378,7 @@ TEST(Visibility, ObserverOnEndpointDoesNotCrash) {
 		{{100, 100}, {100, 300}},
 	};
 
-	Ring poly = computeVisibilityPolygon(observer, radiusMm, occ);
+	Ring poly = lookOnPlacesToo(observer, radiusMm, occ);
 	ASSERT_GE(poly.size(), 3u);
 	EXPECT_TRUE(isCcw(poly));
 }
@@ -385,7 +392,7 @@ TEST(Visibility, OccluderCrossingTheCircleIsClipped) {
 		{{-2000, 200}, {2000, 200}}, // far longer than the circle
 	};
 
-	Ring poly = computeVisibilityPolygon(observer, radiusMm, occ);
+	Ring poly = lookOnPlacesToo(observer, radiusMm, occ);
 	ASSERT_GE(poly.size(), 3u);
 	EXPECT_TRUE(isCcw(poly));
 	for (const Vec2i64& v : poly) {
@@ -399,24 +406,24 @@ TEST(Visibility, LineOfSightClearWhenUnobstructed) {
 	const Vec2i64 observer{0, 0};
 	std::vector<OccluderSegment> occ = {{{-100, 200}, {100, 200}}};
 	// Target in front of the wall, clear.
-	EXPECT_TRUE(hasLineOfSight(observer, Vec2i64{0, 100}, 1000, occ));
+	EXPECT_TRUE(sightOnPlacesToo(observer, Vec2i64{0, 100}, 1000, occ));
 	// Target off to the side, clear.
-	EXPECT_TRUE(hasLineOfSight(observer, Vec2i64{300, 0}, 1000, occ));
+	EXPECT_TRUE(sightOnPlacesToo(observer, Vec2i64{300, 0}, 1000, occ));
 }
 
 TEST(Visibility, LineOfSightBlockedByWall) {
 	const Vec2i64 observer{0, 0};
 	std::vector<OccluderSegment> occ = {{{-100, 200}, {100, 200}}};
 	// Target directly behind the wall.
-	EXPECT_FALSE(hasLineOfSight(observer, Vec2i64{0, 400}, 1000, occ));
+	EXPECT_FALSE(sightOnPlacesToo(observer, Vec2i64{0, 400}, 1000, occ));
 }
 
 TEST(Visibility, LineOfSightFalseBeyondRadius) {
 	const Vec2i64 observer{0, 0};
 	// Nothing blocks, but the target is past the sight radius.
-	EXPECT_FALSE(hasLineOfSight(observer, Vec2i64{0, 1500}, 1000, {}));
+	EXPECT_FALSE(sightOnPlacesToo(observer, Vec2i64{0, 1500}, 1000, {}));
 	// Just within the radius: clear.
-	EXPECT_TRUE(hasLineOfSight(observer, Vec2i64{0, 900}, 1000, {}));
+	EXPECT_TRUE(sightOnPlacesToo(observer, Vec2i64{0, 900}, 1000, {}));
 }
 
 TEST(Visibility, Deterministic) {
@@ -426,12 +433,12 @@ TEST(Visibility, Deterministic) {
 		{{-100, 50}, {100, 50}},
 		{{40, -80}, {40, 80}},
 	};
-	Ring a = computeVisibilityPolygon(observer, radiusMm, occ);
-	Ring b = computeVisibilityPolygon(observer, radiusMm, occ);
+	Ring a = lookOnPlacesToo(observer, radiusMm, occ);
+	Ring b = lookOnPlacesToo(observer, radiusMm, occ);
 	EXPECT_EQ(a, b);
 	// And independent of occluder input order.
 	std::vector<OccluderSegment> reordered = {occ[1], occ[0]};
-	Ring c = computeVisibilityPolygon(observer, radiusMm, reordered);
+	Ring c = lookOnPlacesToo(observer, radiusMm, reordered);
 	EXPECT_EQ(a, c);
 }
 
@@ -462,7 +469,7 @@ TEST(Visibility, DoorwaySceneIsTheSameOnEveryToolchain) {
 			walls.push_back({topEnd, topStart});
 			walls.push_back({topStart, bottomStart});
 		}
-		const Ring	  ring = computeVisibilityPolygon(scene.observer, 30000, walls);
+		const Ring	  ring = lookOnPlacesToo(scene.observer, 30000, walls);
 		std::uint64_t hash = 0xCBF29CE484222325ULL;
 		for (const Vec2i64& vertex : ring) {
 			hash = (hash ^ static_cast<std::uint64_t>(vertex.x)) * 0x100000001B3ULL;
@@ -552,7 +559,7 @@ TEST(Visibility, PinnedScenesKeepTheirRings) {
 	std::mt19937 rng(0x862u);
 	for (std::size_t index = 0; index < std::size(pins); ++index) {
 		const PinnedScene scene = pinnedScene(rng);
-		const Ring		  ring	= computeVisibilityPolygon(scene.observer, scene.radius, scene.occluders);
+		const Ring		  ring	= lookOnPlacesToo(scene.observer, scene.radius, scene.occluders);
 		std::uint64_t	  hash	= 0xCBF29CE484222325ULL;
 		for (const Vec2i64& vertex : ring) {
 			hash = (hash ^ static_cast<std::uint64_t>(vertex.x)) * 0x100000001B3ULL;
@@ -612,7 +619,7 @@ TEST(Visibility, RayAlongPlusXKeepsItsRing) {
 		{-3888, -5820}, {-3299, -6173}, {-2678, -6467}, {-2031, -6698}, {-1365, -6865}, {-686, -6966},	{0, -7000},		{686, -6966},	{1365, -6865},
 		{2031, -6698},	{2678, -6467},	{3299, -6173},	{3888, -5820},	{4370, -5463},	{4000, -5000},	{4000, -4000},	{2000, -2000},
 	};
-	EXPECT_EQ(computeVisibilityPolygon({0, 0}, 7000, walls), expected);
+	EXPECT_EQ(lookOnPlacesToo({0, 0}, 7000, walls), expected);
 }
 
 TEST(OracleSweep, RandomScenesMatchBruteForce) {
@@ -677,7 +684,7 @@ TEST(OracleSweep, RandomScenesMatchBruteForce) {
 			continue;
 		}
 
-		Ring poly = computeVisibilityPolygon(observer, radiusMm, occ);
+		Ring poly = lookOnPlacesToo(observer, radiusMm, occ);
 		ASSERT_GE(poly.size(), 3u) << "iter " << iter;
 		EXPECT_TRUE(isCcw(poly)) << "iter " << iter;
 		++scenes;
@@ -744,7 +751,7 @@ TEST(Visibility, StarCheckIsSoundOnBuildings) {
 	for (int scene = 0; scene < 6; ++scene) {
 		const buildings::Building building = buildings::randomBuilding(rng);
 		for (const Vec2i64& observer : buildings::observersFor(building, rng, 25)) {
-			const Ring ring = computeVisibilityPolygon(observer, 30000, building.walls);
+			const Ring ring = lookOnPlacesToo(observer, 30000, building.walls);
 			++polygons;
 			bool simple = ring.size() >= 3;
 			for (std::size_t i = 0; i < ring.size() && simple; ++i) {
@@ -761,4 +768,24 @@ TEST(Visibility, StarCheckIsSoundOnBuildings) {
 	}
 	std::printf("[visibility simple check] %d polygons: %d turned away by simpleAround, %d not simple by every pair\n", polygons, rejected, notSimple);
 	EXPECT_GE(polygons, 140);
+}
+
+// More looks like those above, on places (globe/SightReplay.test.h). It prints what every test of this run has added up.
+TEST(VisibilityOnPlaces, SeesWhatFlatGroundDoes) {
+	std::mt19937	rng(0x1664u);
+	std::mt19937_64 random(5);
+	const int		before = replayTally().looks;
+	constexpr int	kScenes = 250;
+	for (int scene = 0; scene < kScenes; ++scene) {
+		PinnedScene	  pinned = pinnedScene(rng);
+		const Vec2i64 drawnAt = pinned.observer;
+		for (std::int64_t reach = 5; isOnAWall(pinned.observer, pinned.occluders); reach += 5) {
+			pinned.observer = drawnAt + Vec2i64{wholeBetween(random, -reach, reach), wholeBetween(random, -reach, reach)};
+		}
+		lookOnPlacesToo(pinned.observer, pinned.radius, pinned.occluders);
+	}
+	const ReplayTally& tally = replayTally();
+	std::printf("[sight on places] %d looks, %d left out with the eye on a wall; at most %.0f mm2 and %.4f%% of a look seen from only one\n",
+				tally.looks, tally.onAWall, tally.worstSquareMillimeters, tally.worstShare * 100.0);
+	EXPECT_EQ(tally.looks - before, kScenes);
 }

@@ -9,7 +9,7 @@ Three colonists feed each other without a click: Ann fells trees, Bob stocks the
 
 ## Steps
 
-Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the dev server is on 127.0.0.1:8081. Pause (`/api/dev/time?speed=0`). With `/api/dev/spawn?n=1&scatter=0`, a `def=StorageBox` at -20,-28 and a `def=Workbench` at -24,-28. `/api/dev/colonist?n=1&name=Ann&at=-28,-25`, then `/api/dev/give?material=AxePrimitive&n=1&where=colonist&slot=belt&at=-28,-25` for her axe; Cid at -22,-25.5. Teleport Bob to -20,-25. Run at `speed=3`, and fill their needs (`/api/dev/need?colonist=<id>&need=<name>&value=100`) every few game hours so that nobody stops to sleep. From here on nobody is moved by hand: with no work they stroll about where they last worked, ate, or slept, near enough for Bob to see the logs.
+Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the dev server is on 127.0.0.1:8081. Pause (`/api/dev/time?speed=0`). With `/api/dev/spawn?n=1&scatter=0`, a `def=StorageBox` at -20,-28 and a `def=Workbench` at -24,-27. `/api/dev/colonist?n=1&name=Ann&at=-28,-25`, then `/api/dev/give?material=AxePrimitive&n=1&where=colonist&slot=belt&at=-28,-25` for her axe; Cid at -22,-25.5. Teleport Bob to -20,-25. Run at `speed=3`, and fill their needs (`/api/dev/need?colonist=<id>&need=<name>&value=100`) every few game hours so that nobody stops to sleep. From here on nobody is moved by hand: with no work they stroll about where they last worked, ate, or slept, near enough for Bob to see the logs.
 
 1. Select the box and press Configure. Pick Wood, set Min 60 and Max 100, and press Add Rule: the rule reads "Source known [OK]". Close it.
 2. P opens the work table. Tick Show all work, then P twice, so it opens with every row in view. Set the three as in [scenario 44](44-work-priorities-table.md), steps 4 to 6: Ann without Hauling, Crafting, or Construction; Bob with Stock alone; Cid with Crafting and Workbenches alone. Everyone reads `~` in Food, Crafting, Gathering, and Hauling. Close it.
@@ -21,13 +21,13 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 8. Fifteen crates. Bob made none of them, and Ann carried no logs.
 9. Orders, Chop, and drag over two trees: Ann fells those two, and Bob hauls their logs, though the box is over its minimum.
 10. Set the Wood rule to Min 150 and Max 200, and switch Ann's Gathering off in the table: Fell trees, Materials, and Workbench show the hours done. Two game hours later Fell trees reads "Nobody allowed" in red. Switch it on: she is at a tree at once.
-11. Build, Foundation: a rectangle from -17.5,-32 to -15,-29.5. In the table, Cid: Crafting off, Construction on, and Build sites on. He carries 13 Wood from the box to the site and builds the floor.
+11. Build, Foundation: a rectangle from -18.5,-33.5 to -16,-31. In the table, Cid: Crafting off, Construction on, and Build sites on. He carries 13 Wood from the box to the site and builds the floor.
 12. Ann fells the next tree and Bob fills the box again behind the builder.
 13. `/api/dev/storage?at=-20,-28&item=SmallStone&max=4`, and `/api/dev/give?material=SmallStone&n=4&where=loose&at=-12,-26`. As soon as Bob has the stones (`inventory` in `/api/state?what=colonists`), `/api/dev/give?material=SmallStone&n=4&where=storage&at=-20,-28`: the box is full when he gets there. He sets his four down beside it and goes on with none on him.
 14. In the table, switch Ann's Hauling on. Two `Flora_WoodyBush` with `/api/dev/spawn?n=1&scatter=0`, at -30,-24 and -33,-24. Orders, Harvest, and drag over both. Nothing takes sticks, so she sets each bush's down beside it, a pile by each, and goes on with none on her. Switch her Hauling off.
 15. Queue 30 more chairs, Cid back on Crafting, and leave their needs alone for two days. They sleep, eat, and drink by themselves. Idle, nobody is off by himself: in `what=colonists` `idlesAbout` is, once he has slept, mostly where he last did, he is within 10 m of it nearly always, and Bob is never over 30 m from the box. The logs are picked up within an hour or so of falling, unless Bob is asleep.
 
-From nothing, in a fresh launch with nobody holding an axe: the same setup without the `give`, a `def=CraftingArea` at -20,-31.5, and the rule and the roles of steps 1 and 2. Then with `/api/dev/give?where=loose`, 2 `SmallStone` at -18,-31, 1 `Stick` at -18,-30.4, and 1 `PlantFiber` at -18,-31.8.
+From nothing, in a fresh launch with nobody holding an axe: the same setup without the `give`, a `def=CraftingArea` at -21.5,-31.5, and the rule and the roles of steps 1 and 2. Then with `/api/dev/give?where=loose`, 2 `SmallStone` at -18,-31, 1 `Stick` at -18,-30.4, and 1 `PlantFiber` at -18,-31.8.
 
 16. The box's rule reads "Needs a tool [no Axe]".
 17. Queue 1 Primitive Axe at the crafting area and 15 Wooden Chairs at the bench. Cid carries the four things in and makes the axe, which ends on the ground beside the crafting area.
@@ -37,4 +37,4 @@ From nothing, in a fresh launch with nobody holding an axe: the same setup witho
 Thirsty with no water known, in a fresh launch at `speed=1`: `/api/dev/colonist?n=1&name=Ann&at=-250,-250`, a `def=CraftingArea` at -246,-250, and with `/api/dev/give?where=loose`, 2 `SmallStone` at -248,-247, 1 `Stick` at -250,-247, and 1 `PlantFiber` at -249,-248. `/api/dev/craft?recipe=Recipe_AxePrimitive&n=1&at=-246,-250`.
 
 20. While Ann is making the axe, set her Thirst to 20. She leaves it at once and walks about, turn after turn. Her card reads "Seeking food/water" inside its tile, her panel "Looking for food or water", and in `what=colonists` `needsWithNoSource` is `["thirst"]`. She does no work while she knows of no water.
-21. Teleport her to 150,250. She sees the river, walks straight to it, and drinks, and `needsWithNoSource` is empty from the moment she sees it.
+21. Teleport her to 100,240. She sees the river, walks straight to it, and drinks, and `needsWithNoSource` is empty from the moment she sees it.

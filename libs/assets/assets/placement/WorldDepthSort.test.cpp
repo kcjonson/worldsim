@@ -202,7 +202,7 @@ namespace assets {
 		std::unordered_set<world::ChunkCoordinate> placedChunks;
 		// The chunks west of the sheet's zero are across its seam, in the sheet's last column.
 		const world::ChunkCoordinate west = world::WorldGrid::active().neighbor({world::Sheet::Main, 0, 0}, -1, 0).value();
-		const world::ChunkCoordinate southwest = world::WorldGrid::active().neighbor({world::Sheet::Main, 0, 0}, -1, -1).value();
+		const world::ChunkCoordinate northwest = world::WorldGrid::active().neighbor({world::Sheet::Main, 0, 0}, -1, -1).value();
 		// Every static and actor gets a template id of its own, which the stream's uprights carry, so an item names
 		// what it was gathered from. Actors' ids start at kFirstActorId.
 		constexpr uint32_t kFirstActorId = 1000;
@@ -236,7 +236,7 @@ namespace assets {
 		addChunk({world::Sheet::Main, 0, 0}, {{{4.0F, 3.0F}, 3.0F}, {{9.0F, 1.0F}, 5.0F}, {{1.0F, 8.0F}, 8.0F}, {{2.0F, 2.0F}, 1.0F}, {{5.0F, 8.0F}, 45.0F}});
 		addChunk(west, {{{-4.0F, 3.0F}, 3.0F}, {{-2.0F, 6.0F}, 6.0F}, {{-400.0F, 3.0F}, 2.0F}});
 		addChunk({world::Sheet::Main, 0, -1}, {{{3.0F, -5.0F}, -4.0F}, {{6.0F, -1.0F}, 5.0F}});
-		addChunk(southwest, {{{-3.0F, -3.0F}, 3.0F}});
+		addChunk(northwest, {{{-3.0F, -3.0F}, 3.0F}});
 
 		std::vector<EntitySprite> actors(2);
 		actors[0].position = {0.5F, 2.5F};
@@ -364,7 +364,7 @@ namespace assets {
 		gatherFrame();
 		EXPECT_EQ(out.size(), 12U); // the far static at x -400 is culled
 		EXPECT_EQ(entitiesOf(out), expected());
-		for (const world::ChunkCoordinate coord : {world::ChunkCoordinate{world::Sheet::Main, 0, -1}, west, southwest}) {
+		for (const world::ChunkCoordinate coord : {world::ChunkCoordinate{world::Sheet::Main, 0, -1}, west, northwest}) {
 			EXPECT_TRUE(staticChunks.contains(coord)) << "no static checked in chunk " << coord.column() << "," << coord.row();
 		}
 

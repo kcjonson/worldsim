@@ -46,6 +46,9 @@ namespace geometry::nav {
 	// tolerance of a ray, the answer is groundCovers' instead, exact and costlier. A shape the
 	// ground holds exactly is always covered. `shape` must be simple and wind once round
 	// `centre` (simpleAround).
-	bool sightShapeCovered(const PatchableMesh& record, const std::vector<Vec2i64>& shape, const Vec2i64& centre, SightCoverScratch& scratch);
+	//
+	// `Record` is PatchableMesh, or globe::SeenGroundInFrame for a planet's.
+	template <typename Record>
+	bool sightShapeCovered(const Record& record, const std::vector<Vec2i64>& shape, const Vec2i64& centre, SightCoverScratch& scratch);
 
 } // namespace geometry::nav

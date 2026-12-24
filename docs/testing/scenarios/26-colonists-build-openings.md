@@ -46,7 +46,7 @@ corner at (-46, -16). Every coordinate below is written as an offset from it, `F
    `what=construction` it is the opening at `x` `FX+7`, `y` `FY+10`; note its `id` as `<DOOR_OPEN>`. Set
    `time?speed=3`: within about 50 s (a door is 3 game hours of work, 18 s of it) that opening reads `delivered` `{"Wood":3}`, then `state` `Built`,
    `progress` 1.
-2. Set `time?speed=0`. Build a closed room south of the pile, its north wall 2 m below the open wall:
+2. Set `time?speed=0`. Build a closed room north of the pile, its south wall 2 m from it:
    `/api/dev/walls?pts=<FX+2>,<FY+2>;<FX+12>,<FY+2>;<FX+12>,<FY+6>;<FX+2>,<FY+6>&material=Wood&thickness=Standard&host=<FOUND>&built=1&close=1`.
    Read the four new walls; note as `<SEG_ROOM_LOW>` the one from (`FX+12`, `FY+6`) to (`FX+2`, `FY+6`)
    and as `<SEG_ROOM_EAST>` the one from (`FX+12`, `FY+2`) to (`FX+12`, `FY+6`).
