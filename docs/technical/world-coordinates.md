@@ -192,7 +192,7 @@ One structure may reach 2 km from its frame's origin. Out there on the smallest 
 ## 5. Buildings
 
 - A structure keeps one flat frame for its whole life, with its own axes and its own whole millimetres. Its walls are straight and its corners square in those numbers. The numbers never change because of where the camera is or what is built nearby.
-- A new building that joins another takes that one's frame. Otherwise its axes are north and east where it is begun.
+- A new building that joins another takes that one's frame. Otherwise its axes are east and south where it is begun.
 - Rooms, wall joins, floors, and doors are worked out in the structure's numbers, as they are now in a frame at the piece (`ConstructionWorld.h`).
 - Nav, sight, and holds take a structure's corners as places. Each is rounded once, by one function, and every reader uses that result.
 - **Walls that touch must be joined before they are rounded.** Where one wall ends against the middle of another, rounding can leave a gap or an overlap of a millimetre or a little more, and sight would see through the gap. Inside one structure the proof put every touching corner into the edge it touches first, and nav had no gap. Sight needs the same.
@@ -257,7 +257,15 @@ Now and then a walker gets through a gap too narrow for them: 37 of 74,514 route
 
 Step 6 (section 13) then proved, by tests, a mesh that grows chunk by chunk and is patched as things change, outlines that overlap, routing by what a colonist believes, and connected-area labels.
 
-**Not proven:** sight in the game's code, and speed.
+**Sight.** A look is worked out in whole millimetres in the frame at the eye, by the same code as before (`visibility/`), so its rules are the same. Every corner is rounded once from its place. That moves it up to 0.71 mm, so a line that grazes a corner near the eye can end some way off at the rim, as it does on flat ground when a wall moves by 1 mm.
+
+- `globe/SightBodies.h` holds what stops sight, as outlines, and gives a look the edges within its reach that face it. An outline that runs into another keeps the faces that look away, because they can matter there.
+- The pieces that join two structures (section 5) go in as opaque bodies. So do pieces from joining a structure to itself: two of its walls that touch without a shared corner can part by a millimetre when rounded, and 126 of 6,400 looks at such walls leaked without them, none with them.
+- `globe/SeenGround.h` is the seen area. A look carries its frame. It is tested, cut to what it adds, and asked about in that frame, by the same code as the flat record, and put into the mesh as places. Two looks round their hits along one wall differently, by a few millimetres, so `globe/SeenOutline.h` straightens a look before it goes in, by 5 mm at most, always from the look itself, so that it doesn't add up. The look is grown by that much less than on flat ground. A walk's outline takes each rim from the frame at its own spot, because north turns near a pole.
+
+**Proof of sight:** the flat visibility tests run again on places at 0, 60, 80, and 90 degrees on 0.1 and 1 Earth. 855,000 targets round random houses and trunks were seen or hidden exactly as the line on the ground says, leaving out lines within 5 mm of a corner, and no look got through a join. In 4,796 looks round random buildings, none differed from flat by more than 0.1 m² that was also over 1.5 times what moving the walls 1 mm does (the largest, past a corner beside the eye, 19 m² of 1,417). The seen area of 200 such places differed by 1.4 m² at most, and is the same mesh in any order.
+
+**Not proven:** speed. By count, a look among 64 houses compares 232 edges of 2,992, where the flat index goes through all of them. Round random turned buildings the seen area has 2,439 triangles where the flat one has 8,620, and gives 18,027 edges to its looks where the flat one gives 74,569. 2,000 looks from the same few spots, give or take 3 mm, leave it no farther from what was seen than flat ground's 50 mm, and with no more corners than the first few hundred did. A disc all on the ground, 1 to 40 km in radius, takes 1.05 to 1.7 times the flat record's boxes: 1.7 to 2.6 million at 40 km. Adding a look is the open part: the mesh cuts again every outline near a patch, from the lines as they were drawn, so a patch costs more as looks pile up in one place. `SeenRecord.bench.cpp` (`BM_SeenLooks`) and `Visibility.bench.cpp` put both beside the flat ones on one building.
 
 **What changes.** In `libs/geometry`: `core/Vec2i64.h`, `core/Period.h` (deleted), `predicates/Predicates.cpp`, `triangulation/ConstrainedDelaunay.cpp`, `arrangement/Arrangement.cpp`, `visibility/`, and in `nav/` `PatchableMesh.cpp`, `NavMesh.cpp`, `CorridorWidth.h`, and `PathQuery.cpp`, whose search moves to `PathSearch.h` for both kinds of point. In the game: `WorldPoint`, `libs/sim/nav/NavCoords.h`, `libs/sim/vision/SightPoints.h`, `NavigationSystem.cpp`, and `MovementSystem.cpp`.
 
@@ -413,7 +421,7 @@ A place only means something with its planet's radius. The radius and the row an
 
 ### 10.4 Dev tools
 
-- A dev coordinate is an anchor and an offset in metres ([Testing](../testing/README.md), Coordinates). The offset runs east and north today, and east and south from step 1 of section 13. On the globe it is a direction and a distance along the shortest line, so it works at any length.
+- A dev coordinate is an anchor and an offset in metres ([Testing](../testing/README.md), Coordinates). The offset runs east and south. On the globe it is a direction and a distance along the shortest line, so it works at any length.
 - The chunk anchor becomes a band and a number. `latlon` starts to work.
 - State views print a place as its chunk, its metres in that chunk, and its offset from the landing.
 - Test scenarios keep reading the same, because they measure from the landing.
@@ -546,7 +554,7 @@ About 400 files name `WorldPoint` or `ChunkCoordinate`, a third of them tests, a
 
 ### 13.4 First: what could still sink it
 
-1. **North up.** The ground's y runs north today and the screen draws it downward, so the world shows upside down. This was merged once and reverted (`9cbf8b22f`); bring it back. It comes first because it settles which way y runs, in about 150 files that every lane works in.
+1. **North up.** Built. The ground's y runs south, as the screen draws it, so north is at the top. It came first because it settles which way y runs, in about 150 files that every lane works in.
    - Proof: a map of the landing beside the globe; scenarios 14, 27, and 35.
    - **Kevin sees:** Quick Start with north at the top, matching the globe. Needs: nothing.
 2. **What main does now.** Main measured against each line of the budget on an idle machine, graphics memory included. Nothing measures unmade ground today, so `scripts/perf.mjs` gets a pan at full speed that does.
@@ -609,6 +617,7 @@ All six run at once. They start when steps 1 to 8 are done and no stop rule has 
     - **Kevin sees:** today's game with its view turned by a dev control, with real walls, doors, and trees. He picks how far a wall may turn before it is redrawn, if any of it shows.
 12. **Each structure keeps its frame.** Walls and floors are stored in their structure's own millimetres, with a stored frame. Touching walls are joined before they are rounded (section 5), and joined structures use step 7's pieces.
     - The validator snaps or refuses a gap of 28 mm or more that is too narrow to walk through. Nav and sight each get their own pieces, and sight's are marked opaque.
+    - `joinPieces` is also called, for sight, between a structure's own wall graphs that touch. Two that touch without a shared corner can part by a millimetre when rounded: 115 of 12,800 looks at such walls leaked without its pieces, and none with them.
     - Still to test: rooms across a join.
     - Files that change most: `StructureFrame`, `ConstructionWorld`, `SnapEngine`, and `ConstructionValidator`.
     - Proof: the construction suite, and scenarios 3, 4, 16, 20, 26, and 30.
@@ -630,6 +639,8 @@ The branch opens when steps 9 to 14 are on main and no stop rule has fired.
     - Core files: `libs/world`, `libs/worldgen`, `libs/geometry`, `NavCoords.h`, and `SightPoints.h`. Deleted: `Sheet`, `SheetMapping`, `Lattice`, `LatticeNoise`, `NoiseLattice`, `ApronField`, `Period.h`, the flat nav and sight, the tile arrays, the old samplers, rivers, ponds, and landing code, the map's life-size latitude, the 60 degree edge, and the walking scene.
     - Things and movement: `libs/assets`, `libs/sim/construction`, `libs/sim/ecs`, `libs/sim/queries`, `libs/sim/conditions`, and `apps/world-sim`, but for the files named next.
     - Nav and sight in the game: the rest of `libs/sim/nav` and `libs/sim/vision`, `NavigationSystem`, `VisionSystem`, `PlayerVisibilitySystem`, `PlacedObstacleCollisionSystem`, `UseRoom`, `StoreOrDrop`, `GoalTaskRegistry`, and the nav and sight overlays.
+      - Sight is given the pieces `joinPieces` makes between a structure's own touching wall graphs as well as those between structures (step 12).
+      - `SightBodies` holds only edges, by body. What `GeometryIndex` holds beside them has to be kept by body and edge: each edge's wall id, the openings, each edge's previous edge, and each body's faces. The faces are worked out in the structure's own millimetres and not from places, because `facesOf` lets a corner be 1 mm out of line, which is as much as rounding moves it.
     - Drawing: the View lane's files of 13.2 (the walking scene is gone), and the `globe` folder in `libs/world-view`.
     - Proof: the game builds, Quick Start loads, and the walked-distance test passes in it. Perf: the whole budget, once, the day it runs.
     - **Kevin sees:** the whole game on the round planet, the day it runs. Colonists live, build, and walk to a pole, and two houses begun apart at 51 km are joined. What he says goes into steps 16 and 17.

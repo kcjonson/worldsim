@@ -2,7 +2,7 @@
 
 // The tile pass's noise lattices as the CPU hands them to tile.frag, one chunk at a time
 // (docs/technical/world-coordinates.md sections 7 and 8). For each lattice the shader reads,
-// the chunk's south-west corner is a cell and how far into it, worked in 64-bit integers from
+// the chunk's north-west corner is a cell and how far into it, worked in 64-bit integers from
 // the sheet; the shader steps in floats inside the chunk from there, so no noise reads a large
 // float and a lattice that closes round a wrapping sheet hashes its columns round it.
 
@@ -30,7 +30,7 @@ namespace worldview {
 	landWarpOrigin(const world::WorldGrid& grid, world::ChunkCoordinate chunk, std::int32_t fineWavelengthM, std::int32_t lowWavelengthM);
 
 	/// The warp lattices' cells, the same for every chunk of a sheet: fine (x, y) then low (z, w),
-	/// east then north: each cell's meters, those rounded to whole meters and the excess over
+	/// east then south: each cell's meters, those rounded to whole meters and the excess over
 	/// them (the shader takes the whole meters in integers), and world::landWarpInverse's
 	/// inverses, the floats the CPU scales by.
 	struct LandWarpCells {
@@ -65,7 +65,7 @@ namespace worldview {
 	inline constexpr std::int32_t kWaterNoiseClosing = 25;
 
 	/// What decides the water noises' lattices: each one's cell in meters and its drift, in
-	/// cells a second along the sheet's east and north.
+	/// cells a second along the sheet's east and south.
 	struct WaterNoiseLook {
 		std::array<float, kWaterNoiseCount>		wavelengthM{};
 		std::array<glm::vec2, kWaterNoiseCount> driftCellsPerSecond{};
@@ -77,7 +77,7 @@ namespace worldview {
 		std::array<glm::ivec4, kWaterNoiseOctaveCount> cell{};
 		/// How far into that cell, each axis in [0, 1].
 		std::array<glm::vec2, kWaterNoiseOctaveCount> fraction{};
-		/// Each noise's cells a meter, east and north.
+		/// Each noise's cells a meter, east and south.
 		std::array<glm::vec2, kWaterNoiseCount> cellsPerMeter{};
 	};
 

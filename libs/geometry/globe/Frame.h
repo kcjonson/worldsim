@@ -31,6 +31,10 @@ namespace geometry::globe {
 		// and a place there is infinitely far.
 		glm::dvec2 toMeters(const Place& place) const;
 
+		// The same in whole millimetres, for a place that isn't infinitely far. Equal places stay equal, so an outline stays
+		// closed. A place and the millimetres it was made from can be 1 mm apart.
+		Vec2i64 toMillimeters(const Place& place) const;
+
 		// Gives back the place that toMeters was given.
 		Place toPlace(const glm::dvec2& meters) const;
 

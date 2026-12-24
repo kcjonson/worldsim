@@ -213,7 +213,7 @@ TEST(PlayerVisibilitySystem, TurnEndsTheLeg) {
 	}
 	EXPECT_EQ(colony.visibility.seenArea().ringsRegistered(), 0U) << "20 mm either side of the line is inside the slack";
 	colony.walk(colonist, {50.0F, 50.0F}, 0.05F);
-	EXPECT_EQ(colony.visibility.seenArea().ringsRegistered(), 1U) << "the turn north ended the leg east";
+	EXPECT_EQ(colony.visibility.seenArea().ringsRegistered(), 1U) << "the turn south ended the leg east";
 	colony.remove(colonist);
 	EXPECT_EQ(colony.visibility.seenArea().ringsRegistered(), 2U);
 	EXPECT_TRUE(colony.visibility.isSeen(kLanding + glm::vec2{50.0F + kSight - 0.1F, 50.0F}));
@@ -464,7 +464,7 @@ TEST(PlayerVisibilitySystem, DrawnVisibleInSeenInSweptPastADoorway) {
 	for (int frame = 1; frame <= 900; ++frame) {
 		const float stride = 0.03F + 0.03F * std::sin(static_cast<float>(frame) * 0.07F) * std::sin(static_cast<float>(frame) * 0.07F);
 		const float wobble = 0.02F * std::sin(static_cast<float>(frame) * 0.9F);
-		// East along the wall, then north through the door.
+		// East along the wall, then south through the door.
 		at = frame <= 450 ? glm::vec2{at.x + stride, -3.0F + wobble} : glm::vec2{wobble, at.y + stride};
 		if (frame == 451) {
 			at = {0.0F, -3.0F};

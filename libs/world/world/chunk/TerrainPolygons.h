@@ -7,7 +7,7 @@
 // what fills a ChunkTerrainPolygons.
 //
 // Positions are in the chunk's frame (world-coordinates.md sections 4 and 5),
-// millimetres from its south-west corner: TerrainPolygonBuilder::build computes
+// millimetres from its north-west corner: TerrainPolygonBuilder::build computes
 // and hands the set out in it, and the chunk holds it so.
 
 #include "world/chunk/ChunkCoordinate.h"

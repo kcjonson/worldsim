@@ -1089,15 +1089,15 @@ namespace {
 	// meeting at it: the links between diagonal corners cross, and the pockets they cut with the walls and the links
 	// of ends against walls are covered by bands and fills. Closed ground, no room.
 	TEST_F(SeamBlockTest, PocketsWhereCornerLinksCrossAreNoRooms) {
-		const FoundationId southWest = square(0, 0, 3, 3);
-		const FoundationId southEast = square(3, 0, 3, 3);
-		const FoundationId northWest = square(0, 3, 3, 3);
-		const FoundationId northEast = square(3, 3, 3, 3);
-		flushWall(southWest, 2, 0, "Light");
-		flushWall(southEast, 3, 0, "Heavy");
-		flushWall(northWest, 1, 0, "Heavy");
-		flushWall(northEast, 3, 0, "Light");
-		flushWall(northEast, 0, 0, "Light");
+		const FoundationId northWest = square(0, 0, 3, 3);
+		const FoundationId northEast = square(3, 0, 3, 3);
+		const FoundationId southWest = square(0, 3, 3, 3);
+		const FoundationId southEast = square(3, 3, 3, 3);
+		flushWall(northWest, 2, 0, "Light");
+		flushWall(northEast, 3, 0, "Heavy");
+		flushWall(southWest, 1, 0, "Heavy");
+		flushWall(southEast, 3, 0, "Light");
+		flushWall(southEast, 0, 0, "Light");
 		ASSERT_GE(
 			std::ranges::count_if(
 				seamClosures(world, construction::piecesInReach(world, construction::test::landingFrame()), SeamWalls::Built),
