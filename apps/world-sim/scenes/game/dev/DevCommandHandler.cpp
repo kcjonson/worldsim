@@ -14,6 +14,7 @@
 #include "scenes/game/dev/GroundRefusal.h"
 #include "scenes/game/dev/EpisodeJson.h"
 #include "scenes/game/dev/ItemsStateJson.h"
+#include "scenes/game/dev/OutfitCommand.h"
 #include "scenes/game/dev/RoomStateJson.h"
 #include "scenes/game/dev/SightJson.h"
 #include "scenes/game/dev/WallViewCommand.h"
@@ -290,6 +291,9 @@ namespace world_sim {
 		verb("mark",
 			 {DevParam::text("kind"), DevParam::text("at"), DevParam::text("box"), DevParam::flag("clear")},
 			 &DevCommandHandler::devMark);
+		verb("outfit",
+			 {DevParam::text("name").required(), DevParam::text("types").required(), DevParam::id("colonist")},
+			 &DevCommandHandler::devOutfit);
 		verb("work-priority",
 			 {DevParam::text("colonist").required(), DevParam::text("row").required(), DevParam::text("set").required()},
 			 &DevCommandHandler::devWorkPriority);
@@ -1397,6 +1401,15 @@ namespace world_sim {
 		ecs::destroyWorldEntity(*m_ctx.world, id);
 		LOG_INFO(Game, "[DevAPI] kill: removed #%llu", static_cast<unsigned long long>(id));
 		m_ctx.ui->pushNotification("Dev", removed + " removed", sitka::ToastSeverity::Info);
+		return {};
+	}
+
+	DevRefusal DevCommandHandler::devOutfit(const DevCall& cmd) {
+		const auto colonist = hasParam(cmd, "colonist") ? std::optional(parseEntity(param(cmd, "colonist"))) : std::nullopt;
+		if (const std::string refusal = tickOutfit(*m_ctx.world, param(cmd, "name"), param(cmd, "types"), colonist); !refusal.empty()) {
+			return refuse(refusal);
+		}
+		LOG_INFO(Game, "[DevAPI] outfit: %s ticks %s", param(cmd, "name").c_str(), param(cmd, "types").c_str());
 		return {};
 	}
 

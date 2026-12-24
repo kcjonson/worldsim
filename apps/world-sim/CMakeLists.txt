@@ -28,6 +28,11 @@ add_library(world-sim-game STATIC
     scenes/game/ui/components/SpeedButton.cpp
     scenes/game/ui/components/DayDial.cpp
     scenes/game/ui/components/ThoughtLogList.cpp
+    # Game scene UI - clothing slots, shared by the screens that set them
+    scenes/game/ui/clothing/ClothingSlotBoxes.cpp
+    scenes/game/ui/clothing/ClothingSlotSidebar.cpp
+    scenes/game/ui/clothing/ClothingTypeTree.cpp
+    scenes/game/ui/clothing/ClothingTypes.cpp
     # Game scene UI - adapters
     scenes/game/ui/adapters/ColonistAdapter.cpp
     scenes/game/ui/adapters/CraftingAdapter.cpp
@@ -49,6 +54,7 @@ add_library(world-sim-game STATIC
     scenes/game/ui/dialogs/CraftingDialog.cpp
     scenes/game/ui/dialogs/CraftingDialogModel.cpp
     scenes/game/ui/dialogs/DialogSize.cpp
+    scenes/game/ui/dialogs/EquippedModel.cpp
     scenes/game/ui/dialogs/PauseMenuDialog.cpp
     scenes/game/ui/dialogs/StorageConfigDialog.cpp
     scenes/game/ui/dialogs/StorageConfigDialogModel.cpp
@@ -67,6 +73,7 @@ add_library(world-sim-game STATIC
     scenes/game/ui/dialogs/tabs/NeedsTabView.cpp
     scenes/game/ui/dialogs/tabs/SkillsTabView.cpp
     scenes/game/ui/dialogs/tabs/SocialTabView.cpp
+    scenes/game/ui/dialogs/tabs/CopyClothingMenu.cpp
     scenes/game/ui/dialogs/tabs/EquippedTabView.cpp
     scenes/game/ui/dialogs/tabs/InventoryTabView.cpp
     scenes/game/ui/dialogs/tabs/MemoryTabView.cpp
@@ -138,6 +145,7 @@ add_library(world-sim-game STATIC
     scenes/game/dev/GpuHoldCommand.cpp
     scenes/game/dev/GroundRefusal.cpp
     scenes/game/dev/ItemsStateJson.cpp
+    scenes/game/dev/OutfitCommand.cpp
     scenes/game/dev/DevCoordinate.cpp
     scenes/game/dev/TestBase.cpp
     scenes/game/dev/ViewConfigCommand.cpp
@@ -218,6 +226,7 @@ if(BUILD_TESTING)
         scenes/game/dev/GarmentMoves.test.cpp
         scenes/game/dev/GiveShortfall.test.cpp
         scenes/game/dev/ItemsStateJson.test.cpp
+        scenes/game/dev/OutfitCommand.test.cpp
         scenes/game/dev/GpuHoldCommand.test.cpp
         scenes/game/dev/GroundRefusal.test.cpp
         scenes/game/dev/DevCoordinate.test.cpp
@@ -251,12 +260,14 @@ if(BUILD_TESTING)
         scenes/game/world/selection/SelectionSystem.test.cpp
         scenes/game/ui/RelativePlaceText.test.cpp
         scenes/game/ui/adapters/GlobalTaskAdapter.test.cpp
+        scenes/game/ui/clothing/ClothingTypes.test.cpp
         scenes/game/ui/adapters/ResourcesAdapter.test.cpp
         scenes/game/ui/adapters/SelectionAdapter.test.cpp
         scenes/game/ui/adapters/TaskRowText.test.cpp
         scenes/game/ui/adapters/TimeAdapter.test.cpp
         scenes/game/ui/dialogs/ColonistDetailsModel.test.cpp
         scenes/game/ui/dialogs/CraftingDialogModel.test.cpp
+        scenes/game/ui/dialogs/EquippedModel.test.cpp
         scenes/game/ui/dialogs/StorageConfigDialogModel.test.cpp
         scenes/game/ui/dialogs/WorkPrioritiesModel.test.cpp
         scenes/game/ui/models/EntityInfoModel.test.cpp

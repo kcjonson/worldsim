@@ -1,17 +1,25 @@
 #pragma once
 
-// EquippedTabView - the dossier's Equipped tab: what the colonist has on, listed, beside the colonist in it. What they
-// carry, the pack on their back included, is the Inventory tab's. Built once on mount; update() sets the kept children.
+// EquippedTabView - the dossier's Equipped tab: the colonist in what they have on, the clothing slots on either side of
+// them, and the selected slot in a sidebar, under the outfit they are assigned and over the button that copies their
+// setup to others. What they carry, the pack on their back included, is the Inventory tab's. Built once on mount;
+// update() sets the kept children, and what the player does goes to Args. Its size never changes.
 
-#include "scenes/game/ui/adapters/ItemLabel.h"
+#include "scenes/game/ui/clothing/ClothingSlotBoxes.h"
+#include "scenes/game/ui/clothing/ClothingSlotSidebar.h"
 
+#include <assets/figure/FigureDef.h>
+#include <ecs/EntityID.h>
 #include <ecs/components/Body.h>
 #include <ecs/figure/WornLooks.h>
+#include <outfits/ColonyOutfits.h>
+#include <outfits/TypeTicks.h>
 
 #include <sitka/Component.h>
-#include <sitka/shapes/Text.h>
+#include <sitka/components/Button.h>
+#include <sitka/components/Select.h>
 
-#include <array>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -19,9 +27,6 @@
 namespace world_sim {
 
 	class EquippedFigure; // in EquippedTabView.cpp
-	namespace tabs {
-		class ItemNameLine;
-	}
 
 	// Who the tab draws: a figure def, and the person of it. None of a body or of worn is the def's own.
 	struct EquippedPerson {
@@ -33,18 +38,42 @@ namespace world_sim {
 	};
 
 	struct EquippedData {
-		EquippedPerson person;
+		struct OutfitChoice {
+			std::string label;
+			std::string value;
 
-		// What is worn, each garment with what it is made of and, somebody else's, whose it is, outermost first, but for what
-		// is on the back.
-		std::vector<ItemName> worn;
+			bool operator==(const OutfitChoice&) const = default;
+		};
+		struct OtherColonist {
+			ecs::EntityID id{};
+			std::string	  name;
+
+			bool operator==(const OtherColonist&) const = default;
+		};
+
+		EquippedPerson						 person;
+		std::vector<OutfitChoice>			 outfits;  // Auto first
+		std::string							 assigned; // a value of `outfits`
+		outfits::BySlot<ClothingSlotBoxData> slots;
+		assets::ClothingSlot				 selected = assets::ClothingSlot::Tops;
+		ClothingSlotSidebarData				 sidebar;
+		std::vector<OtherColonist>			 others; // whom their setup can be copied to
+
+		bool operator==(const EquippedData&) const = default;
 	};
 
 	class EquippedTabView : public sitka::Component {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS
+			std::function<void(const std::string& outfit)>								 onAssign; // a value of `outfits`
+			std::function<void(assets::ClothingSlot)>									 onSelect;
+			std::function<void(int choice)>												 onChoose; // of the sidebar's
+			std::function<void(const std::optional<outfits::TypePath>& at, bool ticked)> onTick;   // `at` none for Nothing
+			std::function<void(const std::vector<ecs::EntityID>& colonists)>			 onCopy;
 		};
+
+		explicit EquippedTabView(const Args& args);
 
 		void update(const EquippedData& equipped);
 
@@ -54,12 +83,14 @@ namespace world_sim {
 		void onMount() override;
 
 	  private:
-		static constexpr size_t kWornRowPool = 8; // garments shown before "+N more"
-
-		std::array<sitka::Ref<tabs::ItemNameLine>, kWornRowPool> wornRows;
-		sitka::Ref<sitka::Text>								 wornMoreRow;
-		sitka::Ref<sitka::Text>								 wornEmptyRow;
-		sitka::Ref<EquippedFigure>							 figure;
+		Args									 args;
+		std::vector<EquippedData::OutfitChoice>	 shownOutfits;
+		std::vector<EquippedData::OtherColonist> others;
+		sitka::Ref<sitka::Select>				 outfit;
+		sitka::Ref<ClothingSlotBoxes>			 slots;
+		sitka::Ref<EquippedFigure>				 figure;
+		sitka::Ref<ClothingSlotSidebar>			 sidebar;
+		sitka::Ref<sitka::Button>				 copyButton;
 	};
 
 } // namespace world_sim
