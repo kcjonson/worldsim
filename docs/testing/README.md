@@ -199,6 +199,15 @@ a different spot, and a night whose base predates the planet stops without measu
 ([nightly-perf-batch.md](./nightly-perf-batch.md), R3).
 A `town` capture needs a fresh launch each time, since the verb refuses a second base on the same ground.
 The SHA captured must contain the verb.
+`--pan` adds a pan at full speed over land at zooms 0.25, 0.5, 1 and 3, and counts how much of the screen showed ground
+not made yet, frame by frame; the nightly batch leaves it out. The whole budget of
+[world-coordinates.md](../technical/world-coordinates.md) 13.1, that pan included, is one command, which launches the game
+itself (twice a run) and prints the table:
+
+```
+node scripts/perf.mjs budget --game build/apps/world-sim/RelWithDebInfo --bench build/libs/sim/RelWithDebInfo/sim-benchmarks.exe
+```
+
 The nightly batch leaves `town` out unless a command names it: `measure --views town` and `compare --night --views town`.
 `compare` answers `unjudged` for `town` captures whose bases differ in buildings, walls, or doors, or when only one has a base. Leave out `--zooms` and `--no-scroll` for every zoom and the two scroll scenarios.
 `compare` answers `unjudged` for a pair of cover captures when only one build has the cover. The capture also watches the machine
@@ -710,6 +719,7 @@ The `?` key is a typed character: inject `char,63` (a `keydown` of `?` answers 4
 | `GET /api/control?action=reload` | Rebuilds the top scene. In the game it goes back through the loading scene and loads a Quick Start world, whatever the game started as (a New Game from the creator included). |
 | `GET /api/control?action=camera&x=&y=&anchor=&zoom=&panx=&pany=` | Moves the camera (the game scene's control; applied at its next update, so not while paused). `x` and `y` together, from the landing or from `anchor=`; `panx`/`pany` -1..1 hold until set to 0. A bad or missing parameter is a 400. |
 | `GET /api/control?action=gpuhold&value=0\|1&target=0.8` | The game scene's GPU hold for perf captures: extra GPU work after the scene's timers, into its own offscreen target, sized each frame so scene plus hold GPU time sits near `target` (0.05 to 0.95) of the frame time, which keeps the card at P0. Off by default. Either parameter may be left out; it answers the hold's state, and a bad value is a 400. |
+| `GET /api/control?action=unmadeground&op=start\|stop` | Records every frame of the game scene between the two: `stop` answers `{"frames":[[ms,share],...]}`, each frame's time and the share of the screen (0 to 1, read at 64 by 36 points) whose ground wasn't drawn. With the visibility cover on, ground under it counts too, so turn `reveal` on first. A `stop` with nothing running, or another `op`, is a 400. |
 | `GET /api/input?ev=click,x,y` | Synthetic input (logical pixels). Event types: `move`/`down`/`up`/`click`/`scroll,x,y,delta`, `keydown,<key>`/`keyup,<key>`, `char,<codepoint>`. A modifier's `keydown` (`shift`, `ctrl`, `alt`, `super`) holds it until its `keyup`, and the keys, clicks, drags and scrolls between carry it. It goes the way real input does: keys reach the focused ui component, a scroll the ui doesn't take zooms the camera, and while paused it waits for resume. A malformed event is a 400. The injected pointer position holds (hover persists) until the real cursor moves over the window or a real mouse button or scroll event lands. Since salal v0.41.1 an injected move also sets the window's pointer-in-window flag, so hover-driven things (the placement ghost, the drawing tools' preview) follow it. A screenshot is in framebuffer pixels, which on a HiDPI display are twice the logical size (on Windows they're the same). `/api/ui/tree` and `/api/ui/lint` are in ui px, which the interface scale makes larger than a logical pixel: a tree position times `layoutScale` from `/api/state?what=uiscale` (`{factor, layoutScale, pixelScale}`, every scene, all three apps) is the logical position. A click that lands on nothing still answers 200. |
 
 ---

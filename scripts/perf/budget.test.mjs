@@ -1,0 +1,39 @@
+// node --test scripts/perf/budget.test.mjs
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { budgetTable, memoryReading, parseMemoryLine } from './budget.mjs';
+
+const line = (cells) => cells.map((cell) => `"${cell}"`).join(',');
+const kMebibyte = 1024 * 1024;
+const processName = '\\\\HOST\\Process V2(world-sim:200)\\Private Bytes';
+const graphicsName = (adapter) => `\\\\HOST\\GPU Process Memory(pid_200_luid_0x0_${adapter}_phys_0)\\Dedicated Usage`;
+
+test("a memory reading sums the game's adapters, and one that doesn't line up or reads nothing is none", () => {
+	const { header } = parseMemoryLine(line(['(PDH-CSV 4.0)', processName, graphicsName('0x1'), graphicsName('0x2')]), null);
+	assert.deepEqual(parseMemoryLine(line(['01:00', 900 * kMebibyte, 500 * kMebibyte, 20 * kMebibyte]), header), { row: { processMb: 900, graphicsMb: 520 } });
+	assert.deepEqual(parseMemoryLine(line(['01:00', 1, 2, 3, 4]), header), { misaligned: true });
+	assert.equal(parseMemoryLine(line(['01:00', 900 * kMebibyte, ' ', '-1']), header), null);
+	assert.deepEqual(parseMemoryLine(line(['(PDH-CSV 4.0)', processName]), null), { misaligned: true });
+	const rows = [{ processMb: 1, graphicsMb: 9 }, { processMb: 5, graphicsMb: 2 }, { processMb: 3, graphicsMb: 4 }];
+	assert.deepEqual(memoryReading(rows, 'typical'), { processMb: 3, graphicsMb: 4 });
+	assert.deepEqual(memoryReading(rows, 'highest'), { processMb: 5, graphicsMb: 9 });
+	assert.throws(() => memoryReading([], 'highest'), /unread/);
+});
+
+test('the table has a row a line, a column a run, and how far the runs lie apart', () => {
+	const run = (load, gpuMs) => ({
+		loadSeconds: [load, load + 1],
+		afterLoading: { processMb: 900, graphicsMb: 500 },
+		highestInPan: { processMb: 1000, graphicsMb: 700 },
+		views: { river: { scenarios: [{ scenario: 'idle zoom=3', samples: [1, 2, 9].map((times) => ({ frameTimeMs: 8, gpuMs: gpuMs * times, sceneUpdateMs: 1, sceneRenderMs: 2 })) }] } },
+		routes: [{ name: 'BM_OrderToFirstStep/20/iterations:64/manual_time', realTimeMs: 5, ticks: 3 }],
+		pan: { scenarios: [{ scenario: 'pan zoom=0.25', unmade: { worstPct: 50, meanPct: 0, framesWithUnmade: 1, frames: 4, frameMs: { p50: 8, p99: 20, max: 40 } } }] },
+	});
+	const rows = budgetTable([run(4, 1), run(6, 1.5)]).split('\n');
+	assert.equal(rows[0], '| What | Run 1 | Run 2 | Apart |');
+	assert.ok(rows.includes('| Loading Quick Start | 4.50 s | 6.50 s | 36% |'));
+	assert.ok(rows.includes('| Frame time, river at zoom 3: graphics card | 2.00 ms | 3.00 ms | 40% |'));
+	assert.ok(rows.includes('| Route, asking to first step, 20 at once | 5.00 ms | 5.00 ms | 0% |'));
+	assert.ok(rows.includes('| Panning at zoom 0.25: frames with any | 25.0 % of frames | 25.0 % of frames | 0% |'));
+	assert.ok(rows.includes('| Panning at zoom 0.25: unmade ground, mean | 0.00 % of the screen | 0.00 % of the screen | 0% |'));
+});
