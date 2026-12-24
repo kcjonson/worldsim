@@ -5,6 +5,7 @@
 #include "../nav/PatchableMesh.h"
 #include "ConstrainedDelaunay.h"
 #include "Cutting.h"
+#include "IdsByHash.h"
 #include "Place.h"
 #include "PlacePredicates.h"
 #include "SnappedOutline.h"
@@ -16,7 +17,6 @@
 #include <map>
 #include <optional>
 #include <string>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -118,6 +118,8 @@ namespace geometry::globe {
 			bool						groundLeft = false;
 			bool						groundRight = false;
 			bool						fixed = false;	   // an edge of the mesh
+			bool						walled = false;	   // while a patch runs: whether it is in the filling
+			std::int32_t				touchedAt = -1;	   // while a patch runs: where the patch keeps how it was
 			std::array<std::int32_t, 2> halfEdges{-1, -1}; // the triangle edges on its left and right, as triangle * 3 + edge
 		};
 
@@ -128,20 +130,19 @@ namespace geometry::globe {
 		};
 
 		using LinkEnds = std::pair<Place, Place>;
-		struct LinkHash {
-			std::size_t operator()(const LinkEnds& ends) const {
-				return std::hash<Place>{}(ends.first) * 31 + std::hash<Place>{}(ends.second);
-			}
-		};
+		static std::size_t hashOf(const LinkEnds& ends) { return std::hash<Place>{}(ends.first) * 31 + std::hash<Place>{}(ends.second); }
 
 		static std::size_t index(std::int32_t id) { return static_cast<std::size_t>(id); }
 
 		bool blocked(const LinkSource& source) const {
 			return outlines[index(lines[index(static_cast<std::int32_t>(source.line))].ring)]->drawn.blocked;
 		}
+		// -1 for none.
+		std::int32_t linkWith(const LinkEnds& ends) const;
+		std::int32_t vertexAt(const Place& place) const;
+
 		// Whether a link's sources and ground make it an edge of the mesh.
 		bool		 belongs(const Link& link) const;
-		SpaceBox	 lineBox(std::int32_t line) const;
 		SpaceBox	 triangleBox(std::int32_t triangle) const;
 		const Place& corner(std::int32_t triangle, int at) const { return places[tris[index(triangle)].v[static_cast<std::size_t>(at)]]; }
 
@@ -173,19 +174,21 @@ namespace geometry::globe {
 		std::vector<std::int32_t> freeLines;
 		SpaceGrid				  lineGrid;
 
-		std::vector<Link>									 links;
-		std::vector<std::int32_t>							 freeLinks;
-		std::unordered_map<LinkEnds, std::int32_t, LinkHash> linkAt;
-		std::unordered_map<Place, std::int32_t>				 fixedLinksAt; // how many end at a place
+		std::vector<Link>		  links;
+		std::vector<std::int32_t> freeLinks;
+		IdsByHash				  linkAt; // by hashOf its ends
 
-		std::vector<Place>						 places;
-		std::vector<std::int32_t>				 placeUses; // corners of live triangles
-		std::vector<std::uint32_t>				 freePlaces;
-		std::unordered_map<Place, std::uint32_t> placeAt;
+		std::vector<Place>		   places;
+		std::vector<std::int32_t>  placeUses;	 // corners of live triangles
+		std::vector<std::int32_t>  fixedLinksAt; // how many end there
+		std::vector<std::int32_t>  fillPlaceAt;	 // while a patch runs: which place of the filling it is, or -1
+		std::vector<std::uint32_t> freePlaces;
+		IdsByHash				   placeAt;
 
 		PagedVector<nav::NavTriangle>			 tris;
 		PagedVector<std::array<std::int32_t, 3>> edgeLinks; // -1 for an edge that isn't fixed
 		PagedVector<std::int32_t>				 coverIds;	// -1 for a triangle that isn't live
+		PagedVector<std::uint8_t>				 inHole;	// while a patch runs
 		std::vector<std::int32_t>				 freeTriangles;
 		std::int32_t							 liveTriangles = 0;
 		SpaceGrid								 triangleGrid;

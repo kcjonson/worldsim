@@ -26,17 +26,19 @@ TEST(GlobeSnappedOutline, SideInLineWithTheAxis) {
 	ASSERT_EQ(sideOf(start, end, Place{-3, 8, 1}), Side::On);
 	ASSERT_EQ(sideOf(start, end, left), Side::Left);
 	ASSERT_EQ(sideOf(start, end, right), Side::Right);
-	const SnappedOutline onLeft(planet, {start, end, left});
-	const SnappedOutline onRight(planet, {start, end, right});
+	const std::vector<Place> leftCorners{start, end, left};
+	const std::vector<Place> rightCorners{start, end, right};
+	const SnappedOutline	 onLeft(planet, leftCorners);
+	const SnappedOutline	 onRight(planet, rightCorners);
 	for (const bool forward : {true, false}) {
 		const Place& from = forward ? start : end;
 		const Place& to = forward ? end : start;
 		const Side	 leftSide = forward ? Side::Left : Side::Right;
 		const Side	 rightSide = forward ? Side::Right : Side::Left;
-		EXPECT_TRUE(onLeft.holdsBeside(from, to, leftSide));
-		EXPECT_FALSE(onLeft.holdsBeside(from, to, rightSide));
-		EXPECT_FALSE(onRight.holdsBeside(from, to, leftSide));
-		EXPECT_TRUE(onRight.holdsBeside(from, to, rightSide));
+		EXPECT_TRUE(onLeft.holdsBeside(leftCorners, from, to, leftSide));
+		EXPECT_FALSE(onLeft.holdsBeside(leftCorners, from, to, rightSide));
+		EXPECT_FALSE(onRight.holdsBeside(rightCorners, from, to, leftSide));
+		EXPECT_TRUE(onRight.holdsBeside(rightCorners, from, to, rightSide));
 	}
 }
 
@@ -46,9 +48,10 @@ TEST(GlobeSnappedOutline, MiddleOnTheOutline) {
 	const auto	 at = [](std::int64_t y, std::int64_t z) {
 		  return Place{kEarthRadiusMillimeters, y, z};
 	};
-	const SnappedOutline outline(planet, {at(0, 0), at(6'000, 0), at(6'000, 6'000), at(0, 6'000)});
-	const auto			 middle = [&](std::int64_t y, std::int64_t z) {
-		  return outline.middleOf(at(y - 300, z - 300), at(y + 300, z), at(y, z + 300));
+	const std::vector<Place> corners{at(0, 0), at(6'000, 0), at(6'000, 6'000), at(0, 6'000)};
+	const SnappedOutline	 outline(planet, corners);
+	const auto				 middle = [&](std::int64_t y, std::int64_t z) {
+		  return outline.middleOf(corners, at(y - 300, z - 300), at(y + 300, z), at(y, z + 300));
 	};
 	EXPECT_TRUE(middle(3'000, 0).on);
 	EXPECT_TRUE(middle(6'000, 6'000).on);

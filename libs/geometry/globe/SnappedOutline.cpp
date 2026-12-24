@@ -57,18 +57,17 @@ namespace geometry::globe {
 		});
 	}
 
-	SnappedOutline::SnappedOutline(const Planet& planet, std::vector<Place> corners)
-		: closed(std::move(corners)),
-		  chains(closed.size()) {
-		assert(canHold(closed));
-		closed.push_back(closed.front());
+	SnappedOutline::SnappedOutline(const Planet& planet, std::span<const Place> corners)
+		: closing{corners.back(), corners.front()},
+		  edgeCount(corners.size()) {
+		assert(canHold(corners));
 		const auto		 radius = static_cast<double>(planet.radiusMillimeters());
-		const glm::dvec3 first = glm::normalize(glm::dvec3(directionOf(closed.front())));
+		const glm::dvec3 first = glm::normalize(glm::dvec3(directionOf(corners.front())));
 
 		glm::dvec3 doubled{0.0};
 		glm::dvec3 last{0.0};
-		for (const Place& place : closed) {
-			const glm::dvec3 next = glm::normalize(glm::dvec3(directionOf(place))) - first;
+		for (std::size_t at = 0; at <= edgeCount; ++at) {
+			const glm::dvec3 next = glm::normalize(glm::dvec3(directionOf(corners[at % edgeCount]))) - first;
 			doubled += glm::cross(last, next);
 			last = next;
 		}
@@ -85,13 +84,14 @@ namespace geometry::globe {
 		// Everything here is at least 6 degrees from the axis, where the angle turns 10 times as fast as the ground does.
 		const double		reach = 10.0 * kChainReachMillimeters / radius;
 		std::vector<double> angles;
-		angles.reserve(closed.size());
-		for (const Place& place : closed) {
+		angles.reserve(edgeCount + 1);
+		for (const Place& place : corners) {
 			angles.push_back(angleOf(glm::dvec3(directionOf(place))));
 		}
+		angles.push_back(angles.front());
 		const auto [low, high] = std::ranges::minmax_element(angles);
 		lowAngle = *low - reach;
-		const std::size_t slots = chains.size();
+		const std::size_t slots = edgeCount;
 		slotAngle = (*high + reach - lowAngle) / static_cast<double>(slots);
 		const auto slotsOf = [&](std::size_t edge) {
 			const auto [from, to] = std::minmax(angles[edge], angles[edge + 1]);
@@ -124,28 +124,44 @@ namespace geometry::globe {
 	// Past the last one for an angle beyond every edge.
 	std::size_t SnappedOutline::slotOf(double angle) const {
 		const double slot = (angle - lowAngle) / slotAngle;
-		return slot < 0.0 ? 0 : std::min(static_cast<std::size_t>(slot), chains.size());
+		return slot < 0.0 ? 0 : std::min(static_cast<std::size_t>(slot), edgeCount);
 	}
 
-	std::span<const Place> SnappedOutline::chain(std::size_t edge) const {
-		return chains[edge].empty() ? std::span(closed).subspan(edge, 2) : std::span<const Place>(chains[edge]);
+	std::span<const Place> SnappedOutline::chain(std::span<const Place> corners, std::size_t edge) const {
+		const auto cut = std::ranges::lower_bound(cutEdges, edge, {}, &CutEdge::edge);
+		if (cut != cutEdges.end() && cut->edge == edge) {
+			return cut->chain;
+		}
+		return edge + 1 == edgeCount ? std::span<const Place>(closing) : corners.subspan(edge, 2);
 	}
 
 	void SnappedOutline::setChain(std::size_t edge, std::vector<Place> chain) {
-		chains[edge] = std::move(chain);
+		auto cut = std::ranges::lower_bound(cutEdges, edge, {}, &CutEdge::edge);
+		if (cut == cutEdges.end() || cut->edge != edge) {
+			if (chain.empty()) {
+				return;
+			}
+			cut = cutEdges.insert(cut, CutEdge{edge, {}});
+		}
+		if (chain.empty()) {
+			cutEdges.erase(cut);
+		} else {
+			cut->chain = std::move(chain);
+		}
 	}
 
 	// The line runs from `middle` through the axis to the far side of the planet, which no outline here holds. A link
 	// crosses that line's circle when its ends are on two sides of it, and the half of the circle the line is on when
 	// `middle` is to the left of the link walked from its right end to its left. An end exactly on the circle counts as to
 	// the right, as if the line were moved a hair to its left.
-	SnappedOutline::Crossings SnappedOutline::crossingsFrom(const glm::i64vec3& middle, const Segment* along) const {
+	SnappedOutline::Crossings
+	SnappedOutline::crossingsFrom(std::span<const Place> corners, const glm::i64vec3& middle, const Segment* along) const {
 		const double angle = angleOf(glm::dvec3(middle));
 		if (angle < lowAngle) {
 			return {};
 		}
 		const std::size_t slot = slotOf(angle);
-		if (slot >= chains.size()) {
+		if (slot >= edgeCount) {
 			return {};
 		}
 		const Wide circle = cross(middle, axis);
@@ -175,7 +191,7 @@ namespace geometry::globe {
 			}
 		};
 		for (std::uint32_t at = slotStart[slot]; at < slotStart[slot + 1]; ++at) {
-			const std::span<const Place> links = chain(slotEdges[at]);
+			const std::span<const Place> links = chain(corners, slotEdges[at]);
 			for (std::size_t link = 0; link + 1 < links.size(); ++link) {
 				meet(links[link], links[link + 1]);
 			}
@@ -183,11 +199,11 @@ namespace geometry::globe {
 		return found;
 	}
 
-	bool SnappedOutline::holdsBeside(const Place& from, const Place& to, Side side) const {
+	bool SnappedOutline::holdsBeside(std::span<const Place> corners, const Place& from, const Place& to, Side side) const {
 		assert(side != Side::On);
 		const glm::i64vec3 middle = directionOf(from) + directionOf(to);
 		const Segment	   link{from, to};
-		const Crossings	   found = crossingsFrom(middle, &link);
+		const Crossings	   found = crossingsFrom(corners, middle, &link);
 		if (!found.oddAlong) {
 			return found.odd;
 		}
@@ -203,8 +219,9 @@ namespace geometry::globe {
 		return found.odd != crossesLink;
 	}
 
-	SnappedOutline::Middle SnappedOutline::middleOf(const Place& first, const Place& second, const Place& third) const {
-		const Crossings found = crossingsFrom(directionOf(first) + directionOf(second) + directionOf(third), nullptr);
+	SnappedOutline::Middle
+	SnappedOutline::middleOf(std::span<const Place> corners, const Place& first, const Place& second, const Place& third) const {
+		const Crossings found = crossingsFrom(corners, directionOf(first) + directionOf(second) + directionOf(third), nullptr);
 		return {found.odd, found.on};
 	}
 
