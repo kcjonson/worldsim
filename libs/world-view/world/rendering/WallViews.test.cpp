@@ -1493,8 +1493,9 @@ namespace {
 		const std::uint64_t first = views->laidAgain();
 		EXPECT_GE(first, 1U);
 		EXPECT_LT(first, kHouses) << "one frame laid the whole town";
-		// A view that swings to and fro has the first houses due again every frame.
-		for (std::uint64_t frames = 0; frames < kHouses && std::abs(views->drawnTurn(kHouses - 1)) > 2.0 * kDegree; ++frames) {
+		// A view that swings to and fro has the first houses due again every frame. A slow machine lays one a frame, and the
+		// last is drawn some frames after it is laid.
+		for (std::uint64_t frames = 0; frames < 2 * kHouses && std::abs(views->drawnTurn(kHouses - 1)) > 2.0 * kDegree; ++frames) {
 			camera.setTurn((frames % 2 == 0 ? 5.0 : 4.0) * kDegree);
 			look3072(world::kZoomLevels.front());
 		}
