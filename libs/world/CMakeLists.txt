@@ -1,4 +1,5 @@
 add_library(world
+    world/Surface.cpp
     world/TileGrid.cpp
     world/chunk/Chunk.cpp
     world/chunk/ChunkHold.cpp
@@ -13,6 +14,7 @@ add_library(world
     world/chunk/GeneratedWorldSampler.cpp
     world/chunk/ApronField.cpp
     world/chunk/SurfaceField.cpp
+    world/chunk/SurfaceFieldParams.cpp
     world/chunk/TerrainSpeeds.cpp
     world/chunk/TerrainChannelBuilder.cpp
     world/chunk/TerrainDistanceField.cpp
@@ -25,6 +27,7 @@ add_library(world
     world/coordinates/WorldGrid.cpp
     world/coordinates/WorldPoint.cpp
     world/generation/GroveField.cpp
+    world/generation/GroveShape.cpp
     world/generation/PatchNoise.cpp
     world/globe/BiomeContest.cpp
     world/globe/ChunkGround.cpp

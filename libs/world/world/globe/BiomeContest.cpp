@@ -6,8 +6,7 @@
 #include "MeshStrips.h"
 #include "WindowSpots.h"
 
-#include "world/chunk/TerrainPolygonBuilder.h"
-#include "world/chunk/TileBiomes.h"
+#include "world/generation/BiomeEdges.h"
 
 #include <glm/geometric.hpp>
 #include <math/DeterministicMath.h>
@@ -61,10 +60,10 @@ namespace world::globe {
 
 		// The seaside's own wander (TerrainPolygonBuilder's bank and shore), in metres, near the shore only.
 		constexpr std::array<Wave, 2> kShoreWaves = {{
-			{.wavelengthMeters = TerrainPolygonBuilder::kShoreLowWavelengthM,
-			 .height = static_cast<float>(TerrainPolygonBuilder::kShoreLowAmpMm) / 1000.0F},
-			{.wavelengthMeters = TerrainPolygonBuilder::kBankNoiseWavelengthM,
-			 .height = static_cast<float>(TerrainPolygonBuilder::kBankNoiseAmpMm) / 1000.0F},
+			{.wavelengthMeters = kShoreLowWavelengthM,
+			 .height = static_cast<float>(kShoreLowAmpMm) / 1000.0F},
+			{.wavelengthMeters = kBankNoiseWavelengthM,
+			 .height = static_cast<float>(kBankNoiseAmpMm) / 1000.0F},
 		}};
 		constexpr float				  kShoreFadeFrom = 4.0F;
 		constexpr float				  kShoreFadeTo = 7.0F;

@@ -173,7 +173,7 @@ namespace world::terrain_detail {
 			const Vec2d	 center{pond.cx, pond.cy};
 			const Vec2d	 rim		  = center + geometry::onShiftGrid(Vec2d{radius * c, radius * s});
 			const double perturbation = noiseAmpM * static_cast<double>(worldNoise(
-												 noise, toMm(rim), Builder::kBankNoiseWavelengthM, seed, Builder::kBankNoiseOctaves
+												 noise, toMm(rim), kBankNoiseWavelengthM, seed, kBankNoiseOctaves
 											 ));
 			ring[k] = toMm(center + geometry::onShiftGrid(Vec2d{(radius + perturbation) * c, (radius + perturbation) * s}));
 		}

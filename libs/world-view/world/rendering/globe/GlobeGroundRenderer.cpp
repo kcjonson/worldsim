@@ -4,7 +4,7 @@
 
 #include <cedar/primitives/Primitives.h>
 #include <cedar/utils/Log.h>
-#include <world/chunk/SurfaceField.h>
+#include <world/chunk/SurfaceFieldParams.h>
 #include <world/globe/GroundAmounts.h>
 
 #include <GL/glew.h>

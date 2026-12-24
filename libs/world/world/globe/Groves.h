@@ -2,13 +2,13 @@
 
 #include "GlobeLattice.h"
 
-#include "world/generation/GroveField.h"
+#include "world/generation/GroveShape.h"
 
 #include <glm/vec3.hpp>
 
 #include <cstdint>
 
-// The grove field on the globe (GroveField.h, its noises read from the globe instead of a sheet): where trees stand close,
+// The grove field on the globe (GroveShape.h, its noises read from the globe instead of a sheet): where trees stand close,
 // where they thin out to glades, and the forest floor under them. What it gives comes from the place alone, in true metres, so
 // a wood is as thick and its glades as wide at any latitude.
 

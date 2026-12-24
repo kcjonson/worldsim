@@ -4,8 +4,8 @@
 #include "ChunksNear.h"
 #include "GroundChunks.h"
 
-#include "world/chunk/ChunkHold.h"
 #include "world/chunk/ChunkJobs.h"
+#include "world/chunk/HoldKind.h"
 
 #include <globe/Place.h>
 

@@ -5,6 +5,7 @@
 
 #include "world/coordinates/Nanometers.h"
 #include "world/coordinates/WorldPointTestSupport.h"
+#include "world/generation/GroveField.h"
 
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>

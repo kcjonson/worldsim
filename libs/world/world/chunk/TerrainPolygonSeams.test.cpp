@@ -1038,7 +1038,7 @@ TEST(TerrainPolygonPondRim, SameMillimetreInFramesAWholeNumberOfMetresApart) {
 			const Vec2i64 rimMm = terrain_detail::toMm(geometry::Vec2d{cx, pond.cy} + geometry::onShiftGrid(geometry::Vec2d{radius * c, radius * s}));
 			const double  perturbation =
 				noiseAmpM *
-				static_cast<double>(terrain_detail::worldNoise(east, rimMm, Builder::kBankNoiseWavelengthM, seed, Builder::kBankNoiseOctaves));
+				static_cast<double>(terrain_detail::worldNoise(east, rimMm, kBankNoiseWavelengthM, seed, kBankNoiseOctaves));
 			const double next = (radius + perturbation) * c;
 			settled			  = round > 0 && next == offset;
 			offset			  = next;
