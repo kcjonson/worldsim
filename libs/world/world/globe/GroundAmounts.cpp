@@ -11,17 +11,16 @@
 #include <cmath>
 #include <limits>
 #include <optional>
+#include <utility>
 
 namespace world::globe {
 
-	using generation::kPatchFieldCount;
 	using generation::PatchField;
 
 	namespace {
 
 		constexpr std::size_t kMud = 0;
 		constexpr std::size_t kGroundCount = kGroundSurfaces.size();
-		using Meters = std::array<float, kGroundCount>;
 
 		// Between points 2 m apart a wave loses its peaks, and most between rows of them, so that patches would show the rows.
 		// It takes a wave this long for that not to matter. Shorter ones are read at every point.
@@ -60,131 +59,332 @@ namespace world::globe {
 			return kGroundSurfaces[ground] != Surface::Rock && kGroundSurfaces[ground] != Surface::Snow && ground != kMud;
 		}
 
-		// The rules of one region with their fields read, as metres past each threshold.
-		struct ReadRules {
-			struct Patch {
-				std::size_t		   ground = 0;
-				std::vector<float> meters;
-			};
-			std::vector<Patch>		  patches;
-			std::size_t				  otherwise = 0;
-			const std::vector<float>* region = nullptr;
+		using Block = std::array<float, kBlockPoints>;
+		using BlockMeters = std::array<Block, kGroundCount>;
 
-			float regionMeters(std::size_t number) const { return region->empty() ? kFarthestFromEdge : (*region)[number]; }
+		// Some neighbouring points of a row.
+		struct RowBlock {
+			std::int64_t			row = 0;
+			std::int64_t			first = 0; // counted from the west end of the row's run
+			std::size_t				number = 0;
+			std::span<const double> turns;
 
-			void addTo(Meters& meters, std::size_t number, float inside) const {
-				float left = std::min(inside, regionMeters(number));
-				for (const Patch& patch : patches) {
-					const float past = patch.meters[number];
-					meters[patch.ground] = std::max(meters[patch.ground], std::min(left, past));
-					left = std::min(left, -past);
-				}
-				meters[otherwise] = std::max(meters[otherwise], left);
-			}
+			std::size_t size() const { return turns.size(); }
 		};
 
-		class RuleReader {
+		// Where in a lap the points of a row are, for the last few rows asked for.
+		class RowTurns {
 		  public:
-			RuleReader(const GroundCoverArgs& coverArgs, std::int64_t& noiseSamples)
-				: args(coverArgs),
-				  samples(noiseSamples) {}
+			explicit RowTurns(const MeshWindow& ofWindow)
+				: window(ofWindow) {}
 
-			// `isWanted` says which points matter at all.
-			template <typename Wanted>
-			ReadRules read(const BiomeRegions::Region& region, const Wanted& isWanted) {
-				ReadRules out;
-				out.region = &region.meters;
-				out.otherwise = numberOf(region.rules->otherwise);
-				std::vector<std::uint8_t> wanted(args.window.size());
-				for (std::size_t number = 0; number < wanted.size(); ++number) {
-					wanted[number] = isWanted(number) && (region.meters.empty() || region.meters[number] > -kFarthestFromEdge) ? 1 : 0;
+			std::span<const double> of(std::int64_t row) {
+				Kept& kept = rows[static_cast<std::size_t>(row - window.firstRow()) % rows.size()];
+				if (kept.row != row || kept.turns.empty()) {
+					kept.row = row;
+					kept.turns.clear();
+					window.eachIn(row, [&](std::int64_t, double turn, std::size_t) { kept.turns.push_back(turn); });
 				}
-				addSlopePoints(args.mesh, args.window, wanted);
-				std::array<std::vector<float>, kPatchFieldCount> values;
-				std::array<std::vector<float>, kPatchFieldCount> slopes;
-				for (const GroundPatchRule& rule : region.rules->patches()) {
-					const auto field = static_cast<std::size_t>(rule.field);
-					if (values[field].empty()) {
-						values[field] = readField(rule.field, region.rules->patches(), wanted);
-						slopes[field] = slopesOf(args.mesh, args.window, values[field]);
-					}
-					ReadRules::Patch patch{.ground = numberOf(rule.surface), .meters = std::vector<float>(args.window.size())};
-					for (std::size_t number = 0; number < patch.meters.size(); ++number) {
-						const float past = rule.above ? values[field][number] - rule.threshold : rule.threshold - values[field][number];
-						patch.meters[number] = metersFromEdge(past, slopes[field][number], kFlattestPatch);
-					}
-					out.patches.push_back(std::move(patch));
-				}
-				return out;
+				return kept.turns;
 			}
 
 		  private:
-			std::vector<float>
-			readField(PatchField field, std::span<const GroundPatchRule> rules, const std::vector<std::uint8_t>& wanted) {
-				const auto			number = static_cast<std::size_t>(field);
-				const std::uint32_t seed = generation::patchSeed(args.worldSeed, static_cast<std::int32_t>(field));
-				const double		wavelength = generation::kPatchWavelengthsM[number];
-				const GroundNoise	wide({.planet = args.mesh.planet(), .wavelengthMeters = wavelength, .seed = seed});
-				const GroundNoise	fine({.planet = args.mesh.planet(), .wavelengthMeters = wavelength / 2.0, .seed = seed + 1U});
-				const bool			isBlended = wavelength >= kShortestBlendedMeters;
-				if (isBlended) {
-					readCoarse(wide, coarse[number]);
+			struct Kept {
+				std::int64_t		row = 0;
+				std::vector<double> turns;
+			};
+			const MeshWindow&	window;
+			std::array<Kept, 3> rows;
+		};
+
+		// The first waves of the fields that are blended, which every region reads alike.
+		class CoarseFields {
+		  public:
+			explicit CoarseFields(const GroundCoverArgs& coverArgs)
+				: args(coverArgs) {}
+
+			const CoarseLattice& points() {
+				if (!lattice) {
+					lattice.emplace(args.mesh, args.window, kCoarseMeters);
 				}
-				std::vector<float> out(args.window.size());
-				for (std::int64_t row = args.window.firstRow(); row <= args.window.lastRow(); ++row) {
-					const double						 north = args.mesh.rows().northMeters(row);
-					GroundNoise::Reader					 wideReader = wide.reader(north);
-					GroundNoise::Reader					 fineReader = fine.reader(north);
-					std::optional<CoarseLattice::Reader> blend;
-					if (isBlended) {
-						blend = lattice->reader(north);
-					}
-					args.window.eachIn(row, [&](std::int64_t, double turn, std::size_t point) {
-						if (wanted[point] == 0) {
-							return;
+				return *lattice;
+			}
+
+			const std::vector<float>& of(PatchField field, const GroundNoise& noise) {
+				std::vector<float>& values = fields[static_cast<std::size_t>(field)];
+				if (values.empty()) {
+					values.resize(points().size());
+					GroundNoise::Reader reader;
+					double				readerNorth = std::numeric_limits<double>::max();
+					points().each([&](double north, double turn, std::size_t number) {
+						if (north != readerNorth) {
+							reader = noise.reader(north);
+							readerNorth = north;
 						}
-						float value = blend ? blend->at(turn).of(coarse[number]) : wideReader.at(turn);
-						samples += blend ? 0 : 1;
-						value /= generation::kPatchOctavesTotal;
-						float nearest = 1.0F;
-						for (const GroundPatchRule& rule : rules) {
-							nearest = rule.field == field ? std::min(nearest, std::abs(value - rule.threshold)) : nearest;
-						}
-						const float near = fade(nearest, kFineFadeFrom, kFineFadeTo);
-						if (near > 0.0F) {
-							value += near * (generation::kPatchSecondOctave / generation::kPatchOctavesTotal) * fineReader.at(turn);
-							++samples;
-						}
-						out[point] = value;
+						values[number] = reader.at(turn);
 					});
+					samples += static_cast<std::int64_t>(values.size());
+				}
+				return values;
+			}
+
+			std::int64_t samplesRead() const { return samples; }
+
+		  private:
+			const GroundCoverArgs&										 args;
+			std::optional<CoarseLattice>								 lattice;
+			std::array<std::vector<float>, generation::kPatchFieldCount> fields;
+			std::int64_t												 samples = 0;
+		};
+
+		// One patch field as the rules of one region read it. Going north through the window only three rows of it are kept, and
+		// of those only the blocks that something is read from are worked out.
+		class FieldRows {
+		  public:
+			FieldRows(
+				const GroundCoverArgs&			 args,
+				CoarseFields&					 coarseFields,
+				PatchField						 patchField,
+				std::span<const GroundPatchRule> regionRules
+			)
+				: field(patchField),
+				  mesh(args.mesh),
+				  window(args.window),
+				  wavelength(generation::kPatchWavelengthsM[static_cast<std::size_t>(field)]),
+				  wide({.planet = mesh.planet(), .wavelengthMeters = wavelength, .seed = seedOf(args)}),
+				  fine({.planet = mesh.planet(), .wavelengthMeters = wavelength / 2.0, .seed = seedOf(args) + 1U}) {
+				for (const GroundPatchRule& rule : regionRules) {
+					if (rule.field == field) {
+						thresholds.push_back(rule.threshold);
+					}
+				}
+				if (wavelength >= kShortestBlendedMeters) {
+					lattice = &coarseFields.points();
+					coarse = &coarseFields.of(field, wide);
+				}
+			}
+
+			PatchField	 of() const { return field; }
+			std::int64_t samplesRead() const { return samples; }
+
+			// For the block's points from `begin` to before `end`.
+			void read(
+				const SlopeBlock& slopes,
+				const RowBlock&	  block,
+				std::size_t		  begin,
+				std::size_t		  end,
+				RowTurns&		  turns,
+				Block&			  values,
+				Block&			  steepness
+			) {
+				const auto valuesOf = [&](std::int64_t row, std::int64_t from, std::int64_t to) {
+					return need(row, from, to, turns);
+				};
+				const auto		   first = block.first + static_cast<std::int64_t>(begin);
+				const auto		   last = block.first + static_cast<std::int64_t>(end);
+				const float* const own = valuesOf(block.row, first, last);
+				std::copy(own + first, own + last, values.begin() + static_cast<std::ptrdiff_t>(begin));
+				slopes.read(begin, end, valuesOf, steepness);
+			}
+
+		  private:
+			struct Row {
+				std::int64_t						 row = std::numeric_limits<std::int64_t>::min();
+				std::vector<float>					 values;
+				std::vector<std::uint8_t>			 isRead; // for each block
+				GroundNoise::Reader					 wide;
+				GroundNoise::Reader					 fine;
+				std::optional<CoarseLattice::Reader> blend;
+			};
+
+			std::uint32_t seedOf(const GroundCoverArgs& args) const {
+				return generation::patchSeed(args.worldSeed, static_cast<std::int32_t>(field));
+			}
+
+			// The only way to a row's values, of which those from `from` to before `to` are worked out by then.
+			const float* need(std::int64_t number, std::int64_t from, std::int64_t to, RowTurns& turns) {
+				Row& row = rows[static_cast<std::size_t>(number - window.firstRow()) % rows.size()];
+				if (row.row != number) {
+					const double north = mesh.rows().northMeters(number);
+					const auto	 count = static_cast<std::size_t>(window.run(number).count);
+					row.row = number;
+					row.values.resize(count);
+					row.isRead.assign(count / kBlock + 1, 0);
+					row.wide = wide.reader(north);
+					row.fine = fine.reader(north);
+					if (lattice) {
+						row.blend = lattice->reader(north);
+					}
+				}
+				for (auto block = static_cast<std::size_t>(from) / kBlock; block * kBlock < static_cast<std::size_t>(to); ++block) {
+					if (row.isRead[block] == 0) {
+						row.isRead[block] = 1;
+						const std::span<const double> inRow = turns.of(number);
+						const std::size_t			  first = block * kBlock;
+						const std::size_t			  count = std::min(kBlock, inRow.size() - first);
+						work(row, inRow.subspan(first, count), std::span(row.values).subspan(first, count));
+					}
+				}
+				return row.values.data();
+			}
+
+			void work(Row& row, std::span<const double> turns, std::span<float> out) {
+				if (row.blend) {
+					for (std::size_t i = 0; i < out.size(); ++i) {
+						out[i] = row.blend->at(turns[i]).of(*coarse);
+					}
+				} else {
+					row.wide.read(turns, out);
+					samples += static_cast<std::int64_t>(out.size());
+				}
+				Block nearest;
+				nearest.fill(1.0F);
+				for (std::size_t i = 0; i < out.size(); ++i) {
+					out[i] /= generation::kPatchOctavesTotal;
+				}
+				for (const float threshold : thresholds) {
+					for (std::size_t i = 0; i < out.size(); ++i) {
+						nearest[i] = std::min(nearest[i], std::abs(out[i] - threshold));
+					}
+				}
+				// Only the points that have any of the finer wave.
+				Block finer;
+				for (std::size_t from = 0; from < out.size();) {
+					if (nearest[from] >= kFineFadeTo) {
+						++from;
+						continue;
+					}
+					std::size_t to = from + 1;
+					while (to < out.size() && nearest[to] < kFineFadeTo) {
+						++to;
+					}
+					row.fine.read(turns.subspan(from, to - from), std::span(finer).subspan(from, to - from));
+					samples += static_cast<std::int64_t>(to - from);
+					for (std::size_t i = from; i < to; ++i) {
+						const float near = fade(nearest[i], kFineFadeFrom, kFineFadeTo);
+						out[i] += near * (generation::kPatchSecondOctave / generation::kPatchOctavesTotal) * finer[i];
+					}
+					from = to;
+				}
+			}
+
+			static constexpr std::size_t kBlock = 16; // points read at once
+
+			PatchField				  field;
+			const GroundMesh&		  mesh;
+			const MeshWindow&		  window;
+			double					  wavelength;
+			GroundNoise				  wide;
+			GroundNoise				  fine;
+			std::vector<float>		  thresholds;
+			const CoarseLattice*	  lattice = nullptr; // where the field is blended
+			const std::vector<float>* coarse = nullptr;
+			std::array<Row, 3>		  rows;
+			std::int64_t			  samples = 0;
+		};
+
+		// One region's rules.
+		class RuleRows {
+		  public:
+			RuleRows(const GroundCoverArgs& args, CoarseFields& coarseFields, const BiomeRegions::Region& ofRegion)
+				: region(ofRegion),
+				  otherwise(numberOf(region.rules->otherwise)) {
+				for (const GroundPatchRule& rule : region.rules->patches()) {
+					const auto found = std::ranges::find(fields, rule.field, &FieldRows::of);
+					patches.push_back(
+						{.rule = rule, .ground = numberOf(rule.surface), .field = static_cast<std::size_t>(found - fields.begin())}
+					);
+					if (found == fields.end()) {
+						fields.emplace_back(args, coarseFields, rule.field, region.rules->patches());
+					}
+				}
+			}
+
+			template <typename Visit>
+			void eachGround(const Visit& visit) const {
+				visit(otherwise);
+				for (const Patch& patch : patches) {
+					visit(patch.ground);
+				}
+			}
+
+			std::int64_t samplesRead() const {
+				std::int64_t out = 0;
+				for (const FieldRows& field : fields) {
+					out += field.samplesRead();
 				}
 				return out;
 			}
 
-			void readCoarse(const GroundNoise& noise, std::vector<float>& values) {
-				if (!lattice) {
-					lattice.emplace(args.mesh, args.window, kCoarseMeters);
-				}
-				if (!values.empty()) {
-					return;
-				}
-				values.resize(lattice->size());
-				GroundNoise::Reader reader;
-				double				readerNorth = std::numeric_limits<double>::max();
-				lattice->each([&](double north, double turn, std::size_t number) {
-					if (north != readerNorth) {
-						reader = noise.reader(north);
-						readerNorth = north;
+			// `inside` is how far each point is in what the region is a part of.
+			void addTo(
+				BlockMeters&			   meters,
+				const RowBlock&			   block,
+				const Block&			   inside,
+				std::optional<SlopeBlock>& slopes,
+				const SlopeBlock::Args&	   slopeArgs,
+				RowTurns&				   turns
+			) {
+				const std::size_t count = block.size();
+				Block			  left;
+				if (region.meters.empty()) {
+					for (std::size_t i = 0; i < count; ++i) {
+						left[i] = std::min(inside[i], kFarthestFromEdge);
 					}
-					values[number] = reader.at(turn);
-				});
-				samples += static_cast<std::int64_t>(values.size());
+				} else {
+					const float* const own = region.meters.data() + block.number;
+					for (std::size_t i = 0; i < count; ++i) {
+						left[i] = std::min(inside[i], own[i]);
+					}
+				}
+				std::size_t read = fields.size();
+				std::size_t begin = 0;
+				std::size_t end = count;
+				Block		values;
+				Block		steepness;
+				for (const Patch& patch : patches) {
+					if (patch.field != read) {
+						// Past the reach of the amounts it makes no difference what the field is.
+						while (begin < end && left[begin] <= -kAmountMeters) {
+							++begin;
+						}
+						while (end > begin && left[end - 1] <= -kAmountMeters) {
+							--end;
+						}
+						if (begin == end) {
+							return;
+						}
+						if (!slopes) {
+							slopes.emplace(slopeArgs);
+						}
+						read = patch.field;
+						fields[read].read(*slopes, block, begin, end, turns, values, steepness);
+					}
+					Block&		ground = meters[patch.ground];
+					const float sign = patch.rule.above ? 1.0F : -1.0F;
+					const float threshold = patch.rule.threshold;
+					for (std::size_t i = begin; i < end; ++i) {
+						const float past = metersFromEdge(sign * (values[i] - threshold), steepness[i], kFlattestPatch);
+						ground[i] = std::max(ground[i], std::min(left[i], past));
+						left[i] = std::min(left[i], -past);
+					}
+				}
+				Block& ground = meters[otherwise];
+				for (std::size_t i = 0; i < count; ++i) {
+					ground[i] = std::max(ground[i], left[i]);
+				}
 			}
 
-			const GroundCoverArgs&							 args;
-			std::int64_t&									 samples;
-			std::optional<CoarseLattice>					 lattice;
-			std::array<std::vector<float>, kPatchFieldCount> coarse; // of fields that are blended
+		  private:
+			struct Patch {
+				GroundPatchRule rule;
+				std::size_t		ground = 0;
+				std::size_t		field = 0;
+			};
+			const BiomeRegions::Region& region;
+			std::size_t					otherwise;
+			std::vector<Patch>			patches;
+			std::vector<FieldRows>		fields;
 		};
 
 	} // namespace
@@ -201,71 +401,131 @@ namespace world::globe {
 		out.here.resize(window.size());
 		out.toEdge.resize(window.size());
 
-		const auto depthAt = [&](std::size_t number) {
-			return args.depth.empty() ? -kFarthestFromEdge : args.depth[number];
+		CoarseFields		  coarseFields(args);
+		std::vector<RuleRows> land;
+		std::vector<RuleRows> water;
+		std::vector<bool>	  isUsed(kGroundCount, false);
+		const auto			  use = [&](std::size_t ground) {
+			   isUsed[ground] = true;
 		};
-		RuleReader			   reader(args, out.noiseSamples);
-		std::vector<ReadRules> land;
 		for (const BiomeRegions::Region& region : args.biomes.land) {
-			land.push_back(reader.read(region, [&](std::size_t number) { return depthAt(number) < kBedMeters + kAmountMeters; }));
+			land.emplace_back(args, coarseFields, region).eachGround(use);
 		}
-		std::vector<ReadRules> water;
-		for (const BiomeRegions::Region& region : args.biomes.water) {
-			water.push_back(reader.read(region, [&](std::size_t number) { return depthAt(number) > kBedMeters - kAmountMeters; }));
+		const std::size_t sand = numberOf(Surface::Sand);
+		if (!args.depth.empty()) {
+			for (const BiomeRegions::Region& region : args.biomes.water) {
+				water.emplace_back(args, coarseFields, region).eachGround(use);
+			}
+			use(sand);
+			use(kMud);
+		}
+		std::vector<std::size_t> grounds; // that any point of the window may have, from the lowest
+		for (std::size_t ground = 0; ground < kGroundCount; ++ground) {
+			if (isUsed[ground]) {
+				grounds.push_back(ground);
+			}
 		}
 
-		const std::size_t sand = numberOf(Surface::Sand);
 		const GroundNoise mudNoise(
 			{.planet = args.mesh.planet(),
 			 .wavelengthMeters = kMudWavelengthMeters,
 			 .seed = generation::patchSeed(args.worldSeed, kMudField)}
 		);
+		RowTurns	turns(window);
+		BlockMeters meters;
+		Block		inside;
 		for (std::int64_t row = window.firstRow(); row <= window.lastRow(); ++row) {
-			GroundNoise::Reader mudReader = mudNoise.reader(args.mesh.rows().northMeters(row));
-			window.eachIn(row, [&](std::int64_t, double turn, std::size_t number) {
-				const float depth = depthAt(number);
-				Meters		meters;
-				meters.fill(-kFarthestFromEdge);
-				if (depth < kBedMeters + kAmountMeters) {
-					for (const ReadRules& rules : land) {
-						rules.addTo(meters, number, kBedMeters - depth);
+			const MeshWindow::Run& run = window.run(row);
+			GroundNoise::Reader	   mudReader = mudNoise.reader(args.mesh.rows().northMeters(row));
+			for (std::int64_t first = 0; first < run.count; first += kBlockPoints) {
+				const auto	   count = static_cast<std::size_t>(std::min(kBlockPoints, run.count - first));
+				const RowBlock block{
+					.row = row,
+					.first = first,
+					.number = run.offset + static_cast<std::size_t>(first),
+					.turns = turns.of(row).subspan(static_cast<std::size_t>(first), count)
+				};
+				const SlopeBlock::Args	  slopeArgs{.mesh = args.mesh, .window = window, .row = row, .first = first, .turns = block.turns};
+				std::optional<SlopeBlock> slopes;
+				for (const std::size_t ground : grounds) {
+					meters[ground].fill(-kFarthestFromEdge);
+				}
+
+				const float* const depth = args.depth.empty() ? nullptr : args.depth.data() + block.number;
+				const auto		   depths = depth == nullptr ? std::pair(-kFarthestFromEdge, -kFarthestFromEdge) : [&] {
+					const auto [least, most] = std::minmax_element(depth, depth + count);
+					return std::pair(*least, *most);
+				}();
+				if (depths.first < kBedMeters + kAmountMeters) {
+					for (std::size_t i = 0; i < count; ++i) {
+						inside[i] = kBedMeters - (depth == nullptr ? -kFarthestFromEdge : depth[i]);
+					}
+					for (RuleRows& rules : land) {
+						rules.addTo(meters, block, inside, slopes, slopeArgs, turns);
 					}
 				}
-				if (depth > kBedMeters - kAmountMeters) {
+				if (depths.second > kBedMeters - kAmountMeters) {
+					for (std::size_t i = 0; i < count; ++i) {
+						inside[i] = depth[i] - kBedMeters;
+					}
 					if (water.empty()) {
-						meters[sand] = std::max(meters[sand], depth - kBedMeters);
+						for (std::size_t i = 0; i < count; ++i) {
+							meters[sand][i] = std::max(meters[sand][i], inside[i]);
+						}
 					}
-					for (const ReadRules& rules : water) {
-						rules.addTo(meters, number, depth - kBedMeters);
+					for (RuleRows& rules : water) {
+						rules.addTo(meters, block, inside, slopes, slopeArgs, turns);
 					}
 				}
-				if (depth > -(kMudMeters + kMudWander + kAmountMeters) && depth < kBedMeters + kAmountMeters) {
-					const float width = kMudMeters + kMudWander * mudReader.at(turn);
-					const float into = std::min(width + depth, kBedMeters - depth);
-					++out.noiseSamples;
-					for (std::size_t ground = 0; ground < kGroundCount; ++ground) {
-						if (takesMud(ground)) {
-							meters[kMud] = std::max(meters[kMud], std::min(meters[ground], into));
-							meters[ground] = std::min(meters[ground], -into);
+				if (depths.second > -(kMudMeters + kMudWander + kAmountMeters) && depths.first < kBedMeters + kAmountMeters) {
+					for (std::size_t i = 0; i < count; ++i) {
+						if (depth[i] > -(kMudMeters + kMudWander + kAmountMeters) && depth[i] < kBedMeters + kAmountMeters) {
+							const float width = kMudMeters + kMudWander * mudReader.at(block.turns[i]);
+							const float into = std::min(width + depth[i], kBedMeters - depth[i]);
+							++out.noiseSamples;
+							for (const std::size_t ground : grounds) {
+								if (takesMud(ground)) {
+									meters[kMud][i] = std::max(meters[kMud][i], std::min(meters[ground][i], into));
+									meters[ground][i] = std::min(meters[ground][i], -into);
+								}
+							}
 						}
 					}
 				}
 
-				std::size_t here = 0;
-				for (std::size_t ground = 1; ground < kGroundCount; ++ground) {
-					here = meters[ground] >= meters[here] ? ground : here;
+				for (std::size_t i = 0; i < count; ++i) {
+					const std::size_t number = block.number + i;
+					std::size_t		  here = 0;
+					float			  most = std::numeric_limits<float>::lowest();
+					float			  next = -kAmountMeters;
+					for (const std::size_t ground : grounds) {
+						const float own = meters[ground][i];
+						if (own >= most) {
+							next = std::max(next, most);
+							most = own;
+							here = ground;
+						} else {
+							next = std::max(next, own);
+						}
+					}
+					std::uint8_t* const amounts = &out.amounts[number * kGroundCount];
+					if (next > -kAmountMeters) {
+						for (const std::size_t ground : grounds) {
+							amounts[ground] = amountOf(meters[ground][i], false);
+						}
+					}
+					amounts[here] = amountOf(next, true);
+					out.here[number] = static_cast<std::uint8_t>(here);
+					out.toEdge[number] = std::min(std::abs(next), kAmountMeters);
 				}
-				float next = -kAmountMeters;
-				for (std::size_t ground = 0; ground < kGroundCount; ++ground) {
-					next = ground == here ? next : std::max(next, meters[ground]);
-				}
-				for (std::size_t ground = 0; ground < kGroundCount; ++ground) {
-					out.amounts[number * kGroundCount + ground] = amountOf(ground == here ? next : meters[ground], ground == here);
-				}
-				out.here[number] = static_cast<std::uint8_t>(here);
-				out.toEdge[number] = std::min(std::abs(next), kAmountMeters);
-			});
+			}
 		}
+		for (const std::vector<RuleRows>* regions : {&land, &water}) {
+			for (const RuleRows& rules : *regions) {
+				out.noiseSamples += rules.samplesRead();
+			}
+		}
+		out.noiseSamples += coarseFields.samplesRead();
 		return out;
 	}
 

@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <utility>
 
 namespace worldview::globe {
@@ -26,6 +27,12 @@ namespace worldview::globe {
 		enum Unit : int { Squares, Tints, Points, Rows, ShoreTiles, ShoreDistances, ShoreLooks, ShoreChannels, GroundTiles };
 
 		constexpr double kClockSeconds = 3600.0;
+
+		// The textures are lit from the north and have ripples and blades that go by it, so each cell is laid with north up. At a
+		// pole north turns with every step, and they would circle it and show where it is. So they go by a pole of their own,
+		// this far from the real one. By 50 km, where building begins, they are 17 degrees off north at most, and by 500 km 2.
+		constexpr double kTexturePoleMeters = 15'000.0;
+		constexpr double kWhorlMeters = 1500.0; // this near it a noise turns them, as globe_land.glsl has it
 
 		// The amounts bring an edge's shape down to a metre or two, and this adds the rest, so it is less than the whole warp of
 		// today's edges.
@@ -66,6 +73,65 @@ namespace worldview::globe {
 		}
 
 	} // namespace
+
+	std::vector<std::uint16_t> withoutFan(std::span<const ChunkPicture::Corner> corners, std::span<const std::uint16_t> triangles) {
+		const auto							   middle = static_cast<std::uint16_t>(corners.size() - 1);
+		std::vector<std::uint16_t>			   out;
+		std::map<std::uint16_t, std::uint16_t> after;
+		for (std::size_t i = 0; i + 2 < triangles.size(); i += 3) {
+			const std::uint16_t one = triangles[i];
+			const std::uint16_t two = triangles[i + 1];
+			const std::uint16_t three = triangles[i + 2];
+			if (three == middle) {
+				after[one] = two;
+			} else {
+				out.insert(out.end(), {one, two, three});
+			}
+		}
+		std::vector<std::uint16_t> ring;
+		for (auto at = after.begin(); at != after.end() && ring.size() < after.size(); at = after.find(at->second)) {
+			ring.push_back(at->first);
+		}
+		// A chunk too small for a fan is one polygon.
+		if (ring.size() < 3 || ring.size() < after.size() || after.at(ring.back()) != ring.front()) {
+			return {triangles.begin(), triangles.end()};
+		}
+
+		const auto height = [&](std::uint16_t from, std::uint16_t tip, std::uint16_t to) {
+			const glm::dvec2 side = glm::dvec2(corners[to].flat) - glm::dvec2(corners[from].flat);
+			const glm::dvec2 way = glm::dvec2(corners[tip].flat) - glm::dvec2(corners[from].flat);
+			return (way.x * side.y - way.y * side.x) / glm::length(side);
+		};
+		// A border goes up to a metre aside from row to row, and the ring with it, so a triangle may fold back this far over the
+		// rim round it, which is the same ground. The rim is 4 m wide, or as wide as the ring's nearest corner is far in a
+		// smaller chunk (outlineOf).
+		double nearest = std::numeric_limits<double>::max();
+		for (const std::uint16_t corner : ring) {
+			nearest = std::min(nearest, glm::length(glm::dvec2(corners[corner].flat)));
+		}
+		const double fold = std::min(1.0, 0.25 * nearest);
+		const double outward = height(ring[0], ring[1], middle) > 0.0 ? 1.0 : -1.0;
+		while (ring.size() > 3) {
+			std::vector<std::uint16_t> left{ring.front()};
+			std::size_t				   count = ring.size();
+			for (std::size_t i = 1; i < ring.size(); ++i) {
+				const std::uint16_t next = ring[(i + 1) % ring.size()];
+				const bool			isCut = count > 3 && left.back() == ring[i - 1] && outward * height(left.back(), ring[i], next) > -fold;
+				if (isCut) {
+					out.insert(out.end(), {left.back(), ring[i], next});
+					--count;
+				} else {
+					left.push_back(ring[i]);
+				}
+			}
+			if (left.size() == ring.size()) {
+				return {triangles.begin(), triangles.end()};
+			}
+			ring = std::move(left);
+		}
+		out.insert(out.end(), ring.begin(), ring.end());
+		return outward * height(ring[0], ring[1], ring[2]) > -fold ? out : std::vector(triangles.begin(), triangles.end());
+	}
 
 	GlobeGroundRenderer::GlobeGroundRenderer(const GroundTileBank& tiles)
 		: tiles(tiles) {}
@@ -109,11 +175,10 @@ namespace worldview::globe {
 			picture->corners.data(),
 			GL_STATIC_DRAW
 		);
+		const std::vector<std::uint16_t> triangles = withoutFan(picture->corners, picture->triangles);
+		out.indexCount = static_cast<GLsizei>(triangles.size());
 		out.triangles = cedar::GLBuffer(
-			GL_ELEMENT_ARRAY_BUFFER,
-			static_cast<GLsizeiptr>(picture->triangles.size() * sizeof(std::uint16_t)),
-			picture->triangles.data(),
-			GL_STATIC_DRAW
+			GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(triangles.size() * sizeof(std::uint16_t)), triangles.data(), GL_STATIC_DRAW
 		);
 		glEnableVertexAttribArray(0);
 		glVertexAttribPointer(
@@ -205,6 +270,22 @@ namespace worldview::globe {
 		}
 		glUniform1i(uniform("u_wobbleWaves"), waves);
 
+		// How far into a ground the band where it meets any other can reach, with the noise moving both as far as it goes.
+		std::array<float, kLevels> edgeReach{};
+		for (std::size_t upper = 1; upper < kLevels; ++upper) {
+			for (std::size_t lower = 0; lower < upper; ++lower) {
+				const float*	band = &pairs[landPairIndex(upper, lower) * kLandPairVec4s * 4];
+				const glm::vec4 apart = glm::abs(wobble[upper] - wobble[lower]);
+				const float		moved = waves > 0 ? 0.5F * (apart.x + apart.y + apart.z) : 0.0F;
+				edgeReach[upper] = std::max(edgeReach[upper], (1.0F - band[1]) / band[0] + moved);
+				edgeReach[lower] = std::max(edgeReach[lower], band[1] / band[0] + moved);
+			}
+		}
+		if (!args.skips) {
+			edgeReach.fill(std::numeric_limits<float>::max());
+		}
+		glUniform1fv(uniform("u_groundEdgeReach"), kCount, edgeReach.data());
+
 		glUniform1f(uniform("u_metersPerPixel"), 1.0F / pixelsPerMeter);
 		glUniform1f(uniform("u_time"), static_cast<float>(std::fmod(args.seconds, kClockSeconds)));
 		glUniform2f(
@@ -238,7 +319,8 @@ namespace worldview::globe {
 		}
 	}
 
-	void GlobeGroundRenderer::setChunk(const Textures& textures, const GroundCamera& camera) {
+	void GlobeGroundRenderer::setChunk(const Textures& textures, const RenderArgs& args) {
+		const GroundCamera& camera = args.camera;
 		const ChunkPicture& picture = *textures.picture;
 		const double		radius = picture.radiusMeters;
 		const auto			along = [&](const glm::dvec3& axis) {
@@ -259,6 +341,7 @@ namespace worldview::globe {
 		std::array<glm::vec4, 5>  grow{};
 		std::array<glm::vec4, 5>  meters{};
 		std::array<glm::ivec2, 5> origin{};
+		std::array<glm::uvec2, 5> name{};
 		std::array<glm::uvec2, 5> first{};
 		std::array<glm::uvec2, 5> stepU{};
 		std::array<glm::uvec2, 5> stepV{};
@@ -270,6 +353,9 @@ namespace worldview::globe {
 			grow[i] = glm::vec4(face.grow, face.fraction);
 			meters[i] = glm::vec4(back[0], back[1]);
 			origin[i] = face.origin;
+			// In wrapping sums, as the names are.
+			const glm::uvec2 at(face.origin);
+			name[i] = face.first * static_cast<std::uint32_t>(picture.latticeSteps) + at.x * face.stepU + at.y * face.stepV;
 			first[i] = face.first;
 			stepU[i] = face.stepU;
 			stepV[i] = face.stepV;
@@ -280,6 +366,7 @@ namespace worldview::globe {
 		glUniform4fv(uniform("u_faceGrow"), faces, glm::value_ptr(grow.front()));
 		glUniform4fv(uniform("u_faceMeters"), faces, glm::value_ptr(meters.front()));
 		glUniform2iv(uniform("u_faceOrigin"), faces, glm::value_ptr(origin.front()));
+		glUniform2uiv(uniform("u_faceName"), faces, glm::value_ptr(name.front()));
 		glUniform2uiv(uniform("u_faceFirst"), faces, glm::value_ptr(first.front()));
 		glUniform2uiv(uniform("u_faceStepU"), faces, glm::value_ptr(stepU.front()));
 		glUniform2uiv(uniform("u_faceStepV"), faces, glm::value_ptr(stepV.front()));
@@ -301,14 +388,32 @@ namespace worldview::globe {
 			picture.lastStripMeters,
 			static_cast<float>(picture.rows.size())
 		);
-		glUniform2f(uniform("u_north"), static_cast<float>(picture.south.z), static_cast<float>(picture.up.z / radius));
+		const double	 aside = kTexturePoleMeters / radius;
+		const glm::dvec3 texturePole{std::sin(aside), 0.0, std::cos(aside)};
+		const glm::dvec2 north = glm::dvec2{glm::dot(picture.east, texturePole), glm::dot(picture.south, texturePole)} * radius;
+		const double	 perMeterNorth = glm::dot(picture.up, texturePole);
+		glUniform3f(uniform("u_textureNorth"), static_cast<float>(north.x), static_cast<float>(north.y), static_cast<float>(perMeterNorth));
+		const double cellReach = picture.reachMeters + 2.0 * kGroundCellMeters; // to the middle of any cell that shows
+		const bool	 hasWhorl = glm::length(north) - std::abs(perMeterNorth) * cellReach < kWhorlMeters;
+		glUniform1i(uniform("u_hasWhorl"), hasWhorl || !args.skips ? 1 : 0);
 
+		const ShorePicture& shore = picture.shore;
+		const auto			setShare = [&](const char* name, const glm::ivec2& size) {
+			 glUniform2fv(uniform(name), 1, glm::value_ptr(1.0F / glm::vec2(glm::max(size, 1))));
+		};
+		setShare("u_squaresShare", picture.mask.count);
+		setShare("u_tintsShare", picture.mask.count + 1);
+		setShare("u_pointsShare", picture.pointsSize);
+		setShare("u_shoreTilesShare", shore.tiles.count);
+		setShare("u_shoreDistancesShare", shore.distances.size);
+		setShare("u_shoreLooksShare", shore.looks.size);
+		setShare("u_shoreChannelsShare", shore.channels.size);
 		glUniform2fv(uniform("u_squaresOrigin"), 1, glm::value_ptr(glm::vec2(picture.mask.origin)));
-		glUniform2fv(uniform("u_shoreOrigin"), 1, glm::value_ptr(glm::vec2(picture.shore.tiles.origin)));
-		glUniform1i(uniform("u_shoreFirst"), picture.shore.firstShore);
-		glUniform1i(uniform("u_shoreColumns"), picture.shore.distances.columns);
-		glUniform1i(uniform("u_channelCount"), picture.shore.channelCount);
-		glUniform1i(uniform("u_channelColumns"), picture.shore.channels.columns);
+		glUniform2fv(uniform("u_shoreOrigin"), 1, glm::value_ptr(glm::vec2(shore.tiles.origin)));
+		glUniform1i(uniform("u_shoreFirst"), shore.firstShore);
+		glUniform1i(uniform("u_shoreColumns"), shore.distances.columns);
+		glUniform1i(uniform("u_channelCount"), shore.channelCount);
+		glUniform1i(uniform("u_channelColumns"), shore.channels.columns);
 		bind(Squares, GL_TEXTURE_2D, textures.squares);
 		bind(Tints, GL_TEXTURE_2D, textures.tints);
 		bind(Points, GL_TEXTURE_2D, textures.points);
@@ -339,9 +444,9 @@ namespace worldview::globe {
 		shader.use();
 		setLook(args);
 		for (const auto& [name, textures] : onCard) {
-			setChunk(textures, args.camera);
+			setChunk(textures, args);
 			textures.shape.bind();
-			glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(textures.picture->triangles.size()), GL_UNSIGNED_SHORT, nullptr);
+			glDrawElements(GL_TRIANGLES, textures.indexCount, GL_UNSIGNED_SHORT, nullptr);
 		}
 		cedar::GLVertexArray::unbind();
 		glActiveTexture(GL_TEXTURE0);

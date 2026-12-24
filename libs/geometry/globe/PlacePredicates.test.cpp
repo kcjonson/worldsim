@@ -86,6 +86,19 @@ TEST(GlobePredicates, SideMatchesUnlimitedWholeNumbers) {
 	}
 }
 
+// So close to a line that the doubles can't say, found by searching and worked out in whole numbers apart from the code.
+TEST(GlobePredicates, ACloseCallGoesToWholeNumbers) {
+	// The volume is -6371000000, which the doubles get too, but not past what they can be off by.
+	EXPECT_EQ(
+		sideOf({6371000000, -587844702, 1035154915}, {6371000000, -568121211, 1054651821}, {6371000000, -558853255, 1063813306}),
+		Side::Right
+	);
+	// The volume is nothing and the doubles make 2^32 of it, over 2^-53 of the products' sizes.
+	EXPECT_EQ(
+		sideOf({-228951983, 637100000, -179317258}, {-291158857, 637100000, -188415972}, {135641672, -637100000, 165669187}), Side::On
+	);
+}
+
 TEST(GlobePredicates, LeftIsLeftSeenFromAbove) {
 	for (const Planet& planet : planets()) {
 		for (const Spot& spot : kSpots) {
