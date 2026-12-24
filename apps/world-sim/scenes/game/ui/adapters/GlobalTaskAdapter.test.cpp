@@ -154,6 +154,25 @@ namespace world_sim::adapters {
 		EXPECT_FLOAT_EQ(working.progress, 0.75F);
 	}
 
+	// One searching for a need's source runs an idle row on the need's rung: his card is the row's own, not the need's, and
+	// a need with no row is tended.
+	TEST_F(GlobalTaskAdapterTest, ASearchersCardIsItsIdleRowsOwn) {
+		world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 7U);
+		const assets::EntryLibrary& library = ecs::testing::shippedEntries();
+		const auto&					rows = library.behaviors[library.findBehavior("human/idling").index].idle;
+		const auto					search = std::ranges::find_if(rows, [](const assets::IdleRow& row) { return !row.searchesFor.empty(); });
+		ASSERT_NE(search, rows.end());
+		const ecs::EntityID colonist = world.createEntity();
+		world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{.name = "Mara"});
+		ecs::Task task;
+		ASSERT_TRUE(ecs::testing::holdChain(task, library, "common/wander"));
+		task.chain.entryKind = ecs::ChainEntryKind::Need;
+		world.addComponent<ecs::Task>(colonist, std::move(task));
+		EXPECT_EQ(getColonistActivity(world, colonist).label, "Tending need");
+		world.getComponent<ecs::Task>(colonist)->chain.idleRow = &*search;
+		EXPECT_EQ(getColonistActivity(world, colonist).label, "Seeking food/water");
+	}
+
 	// A mark's goal is no row of the panel or the Known work tab, offered or not: a decision offers only the marks that could
 	// be its pick, so which marks it offered says nothing about the rest. A mark shows on the map and in the marks view.
 	TEST_F(GlobalTaskAdapterTest, AMarksGoalIsListedNeitherOnThePanelNorTheKnownWorkTab) {

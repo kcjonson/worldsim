@@ -15,6 +15,8 @@ add_library(geometry
     contour/Smoothing.cpp
     contour/Stroke.cpp
     contour/WarpField.cpp
+    globe/Arrangement.cpp
+    globe/CornerView.cpp
     globe/Cutting.cpp
     globe/Frame.cpp
     globe/Place.cpp

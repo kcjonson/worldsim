@@ -90,7 +90,7 @@ Kept structures keyed on `TaskType` or `NeedType` take a new key:
 | `GoalTask::type`, the registry's index of goals | `TaskType` | `GoalType`: `haul`, `harvest`, `marked`, `craft`, `build`, `deconstruct`, `place_packaged`, `care`; a site's clear is a region's `marked` goal, not a harvest goal with `clearFootprint` |
 | `ClaimHolder::taskType`, which the food rule reads | `TaskType` | the holder's entry id, its need id when it serves one, and its rung |
 | a suspended record filed as a work chain | `TaskType::Chain` | the record's root, item, and destination |
-| `ClaimIndex::addSuspended`'s sleeper rule | the need the task serves (Energy) | `Task::boundForSleep`, set from the choice of a chain whose next action is `asleep` until that action ends |
+| `ClaimIndex::addSuspended`'s sleeper rule | the need the task serves (Energy) | `Task::boundForSleep`, set from the choice of a chain whose next action is `asleep` until that action ends; `SuspendedWork::letGo` says the same of a search for food or water |
 | `chainItem`, `claimedCargo`, `adoptsSuspended`, `suspendableWork` | `TaskType` | the option's work entry (`goal`, `gathers`) and the claims its chain names |
 | `ColonyGoalWork`'s task panel | trace rows by `TaskType` | trace rows by work entry and goal |
 | `SourceReachMemo::roundWidening`, `FoodWait`, `lastToiletSpot` | a need slot, hunger, the toilet | the query entry |
@@ -293,7 +293,7 @@ carries a `<creature>` block; a `<creature>` block on any other definition is a 
       <behavior id="human/washing"/>
       <behavior id="human/enjoying_nature"/>
       <behavior id="human/temperature"/>
-      <behavior id="common/wandering"/>
+      <behavior id="human/idling"/>
       <moodCost need="hunger" cost="25"/>
       <moodCost need="thirst" cost="25"/>
       <moodCost need="energy" cost="20"/>
@@ -705,7 +705,26 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
   </need>
 </behavior>
 
-<!-- common/wandering.xml: common/wandering -->
+<!-- human/idling.xml: human/idling -->
+<behavior id="idling" label="Wandering">
+  <idle chain="common/wander" searchesFor="hunger thirst" label="Looking for food or water" card="Seeking food/water"/>
+  <idle chain="stroll" about="idle_place" keepHours="4" label="All needs satisfied" card="Wandering"/>
+  <chain id="stroll">
+    <go query="stroll_point"/>
+  </chain>
+  <query id="idle_place" pick="weighted">
+    <from place="slept" weight="20"/>
+    <from place="ate" weight="3" within="40"/>
+    <from place="worked" weight="2" within="40"/>
+  </query>
+  <query id="stroll_point" pick="weighted">
+    <from place="around" minRadius="2.4" radius="8" count="6"/>
+    <prefer fact="idle_place_distance" above="10"/>
+    <weigh fact="idle_place_distance" by="-1"/>
+  </query>
+</behavior>
+
+<!-- common/wandering.xml: common/wandering, for a creature with no place of its own, a cow say -->
 <behavior id="wandering" label="Wandering">
   <idle chain="wander" label="All needs satisfied" card="Wandering"/>
   <chain id="wander">
@@ -958,6 +977,8 @@ A `<from>` row names one source of candidates, and a query may have several:
 | `<from place="here"/>` | where the creature stands, as a place with no thing in it |
 | any row with `fallback="true"` | its candidates are taken only when no candidate of the other rows survives, and no exclusion or prefer row removes them |
 | `<from place="around" radius="r" count="n" minRadius="m"/>` | up to `n` points: for each, an angle and then a distance between `m` (default 0) and `r` drawn from the sim's seeded generator, and the point skipped where the creature's disc does not fit on walkable ground joined to it, clear of built walls too; with no generator nothing is drawn. In a decision the row draws once for the creature at its spot: the query asked again in the same decision (sibling chains whose first `go` asks it) answers from the same points and draws nothing, so the siblings tie, and each new decision draws afresh. A weighted query with no `weigh` or `prefer` row whose one `<from>` row this is, asked for no alternates, stops drawing at the first point that survives, since its candidates are alike and the first is as likely as any. A query only counted (`count_of`) may not have this row, a load error, since counting would draw |
+| `<from place="slept"/>`, `"ate"`, `"worked"` | where the creature last slept, ate, or worked, as a place with no thing in it; no candidate while it has not, or when it can't get to it or stand there. `within="m"` leaves it out further than `m` from where the creature stands ([The place he idles about](#the-place-he-idles-about)) |
+| any row with `weight="w"` | multiplies its candidates' chances in a weighted draw ([Picking](#picking-the-best-or-a-weighted-draw)); a load error in a query that picks the best |
 | `<from goal="destination"/>` | the destination of the goal the work serves: a storage container, a station, a blueprint, a creature |
 | `<from goal="spots"/>` | the places the goal is worked from: the builder spots of its foundation, each at its stand point; else the sides of a wall its builders may stand on, each at its stand point; else its destination's nearest walkable point ([Builder spots and station slots](#builder-spots-and-station-slots)) |
 
@@ -1009,7 +1030,8 @@ Number of one target, else the load refuses it. [Low-mood behaviors](#low-mood-b
 | `on_shore` | item | 0 or 1 | a place within the tuned distance of water, that distance included; 0 on a thing |
 | `waste_nearby` | item | 0 to 1 | at a place, how near the nearest remembered waste thing (a bio pile) is: `1 - d/r` for the nearest at distance `d` within the tuned distance `r`, so 1 right on one and 0 at `r` or beyond, however many there are; 0 on a thing |
 | `food_nearby` | item | 0 to 1 | the same for the nearest remembered edible thing, within its tuned distance, at a place; 0 on a thing |
-| `is_place` | item | 0 or 1 | the candidate is a place (`here`, `around`) rather than a thing |
+| `is_place` | item | 0 or 1 | the candidate is a place (`here`, `around`, `slept`, `ate`, `worked`) rather than a thing |
+| `idle_place_distance` | item | 0 m and up | straight-line metres from the candidate to the place the creature idles about ([The place he idles about](#the-place-he-idles-about)); 0 while it has none |
 | `sleep_quality` | item | 0 to 1 | how well the creature sleeps there: the tuned ground value on the ground, the sleepable capability's `quality` over 100 at a sleepable thing (a Straw Bed's 70 reads 0.7), 0 at a thing that is not sleepable |
 | `below_destination` | item | 0 or 1 | for a storage container candidate, its priority for the goal's item is strictly below the destination's rank, which is the destination's priority, or above every priority while the work refills it to its minimum (`destinationRank`), and it is not the destination itself; 1 for any storage container when the destination is not one (a craft's station, a build site) |
 | `quality` | definition | 0 to 1 | the edible capability's `quality` normalized: the asset writes it from 0 to 100 ([Quality](../design/game-systems/world/entity-capabilities.md#quality)) and the fact is that over 100 (a berry's 50 reads 0.5); 0 for a definition with no edible capability |
@@ -1162,12 +1184,13 @@ A query picks in one of two ways, stated on the entry.
 - `pick="weighted"`: every surviving candidate has a chance, and a higher score makes it likelier, not
   certain. Each candidate's chance is in proportion to its score less the lowest surviving score, plus
   1, so the worst candidate still has a small chance and the best has the largest; with no weigh rows
-  every candidate is as likely. The draw uses the sim's seeded generator, so the same game gives the
-  same pick.
+  every candidate is as likely. A `<from>` row's `weight` (default 1) multiplies the chance of each candidate it
+  gives, so a list of rows can be a list of places with a weight each. The draw uses the sim's seeded generator, so
+  the same game gives the same pick.
 
 A weighted query draws from a set, so it cannot stop at the first winner. It must exclude `distance`
 above a bound, which keeps the set small, unless every one of its `<from>` rows is `place="around"`, whose radius
-is the bound; and it draws from at most the 16 best candidates. One that does not bound distance is a load error.
+is the bound, or names a last place (`slept`, `ate`, `worked`), which is one candidate; and it draws from at most the 16 best candidates. One that does not bound distance is a load error.
 
 ### Creatures differ through facts, traits, and their behaviors
 
@@ -1865,9 +1888,10 @@ A take asks for its amount and takes what is there up to it; the claims that fol
 rewritten to what it lifted, and a take that lifts nothing ends the task at the source unless it carries
 cargo. A put is
 metered to what the destination still needs and has room for: a station takes exactly the recipe's
-remaining need and the rest stays carried with no claim. A put takes from the carrier only what its target has room
-for, and the rest never leaves the hand or slot it is in, so a put never loses goods; a deposit into a full storage
-container keeps the goods and does not finish. A cut gives its whole
+remaining need and the rest stays with him, no claim on it, until his next decision takes it somewhere else or sets it
+down ([Cargo whose delivery ends](./task-claims.md#cargo-whose-delivery-ends)). A put takes from the carrier only what its
+target has room for, and the rest never leaves the hand or slot it is in, so a put never loses goods; a deposit into a full
+storage container keeps the goods and does not finish. A cut gives its whole
 yield, and what the creature cannot carry drops beside the source as a pile, or just outside the
 footprint for a site clear ([Chain claims](./task-claims.md#chain-claims)). A cut checks its tool at
 the start. A creature's own food is provisions and its own tools equipment, never cargo, in every amount above
@@ -2377,7 +2401,7 @@ it is the only rung that does this. The mark is the ladder's data, so no entry a
 | a player's order | `player_order` |
 | work whose root is a craft or a build, a craft, a build, a teardown, a site clear, a placement being carried | `committed_work` |
 | other colony work | `opportunistic_work` |
-| an idle chain | `idle` |
+| an idle chain | `idle`, but one that looks for a need's source is on that need's rung ([The place he idles about](#the-place-he-idles-about)) |
 
 `own_unfinished_work` is where a craft under way ranks against a switch: no other work order takes a crafter off his
 running Craft action, only a rung above it. The held-craft options [Interruptable crafts](#interruptable-crafts) gives
@@ -2392,15 +2416,18 @@ row.
 
 ## Idle and player orders
 
-An idle chain is a behavior's `<idle>` row, offered on the idle rung. A creature's idle rows rank in
-its order ([Creatures](#creatures)), ahead of any score, so a human gathers food before it wanders.
+An idle chain is a behavior's `<idle>` row, offered on the idle rung, except one with `searchesFor`, which is offered on
+the rung of the need it looks for a source of, and only then ([The place he idles about](#the-place-he-idles-about)). A
+creature's idle rows rank in its order ([Creatures](#creatures)), ahead of any score, so a human gathers food before it
+wanders.
 
 - With no option at all, the creature holds where it stands, with no task, and decides again at the interval; its
-  reason reads "Waiting for the area to settle". The idle hands rule runs then as at any idle outcome: a two-hand
+  reason reads "Waiting for the area to settle", or the search's own label while a search has no point to walk to. The idle hands rule runs then as at any idle outcome: a two-hand
   armful no root wants is put down.
 - A wander is an idle row whose chain walks first to a place its query draws around the creature. With a nav system
   but no mesh it is not offered; with no nav system at all every point counts as walkable. It scores 0, since the
-  draw and not the point's distance chose it, and when no drawn point fits it is no option at all.
+  draw and not the point's distance chose it, and when no drawn point fits it is no option at all. A search in that case
+  ends the decision instead, for a few decisions.
 - A walking wander decides every frame, so anything better is taken the moment it appears. Each decision keeps the
   point it walks to, draws none, and asks nav nothing, since its route exists. A wander whose route failed, or waits
   on ground still to be meshed, takes a fresh point at its next decision: a drawn point is worth no more than the
@@ -2408,6 +2435,85 @@ its order ([Creatures](#creatures)), ahead of any score, so a human gathers food
   leaves no verdict. A walk a chain ends with ends where the movement does, not within reach of its point.
 - `gather_food`'s row carries `when="carried_food &lt; 1"`, so it is offered only while the pack holds
   no food, and its take shows NoRoom when the pack has no room for a unit of the yield.
+
+### The place he idles about
+
+A point drawn round where a creature stands, stroll after stroll, is a random walk with no end to it: a colonist with
+little to do was once 172 m from home. So an idle row may name a place to idle about: `about`, a query that picks it,
+and `keepHours`, the game hours it is kept, one never without the other. The query is asked only when the row is
+offered and there is no place, or the hours are up, and the row's own chain then reads how far a candidate is from it
+as the fact `idle_place_distance`. A chain whose query reads that fact without an `about` reads 0 for every
+candidate.
+
+A human's `idle_place` draws from three places, each with a weight: where he last slept (20, a bed or the bare
+ground), where he last ate (3), and where he last worked (2). Sleep wins four times in five against the other two
+together, so home is where he beds down, and now and then he hangs about the table or the bench instead. The places
+are the engine's to note (`LastPlaces`, on the creature's `Memory`) as an action starts, so they cost nothing on any
+other frame:
+
+- `slept` when a sleep starts (an `asleep` action), wherever it is;
+- `ate` when an action that consumes an edible starts, a berry from his pack out in the woods as much as a meal at a
+  table;
+- `worked` when an action starts that falls under any row of the work table, so a meal, a wash, and an hour with
+  nature are not work, and neither is a chain the player's order or a low mood runs.
+
+A place he has not got yet is no candidate, and one he can't get to or stand at falls out of the draw as any place
+does. `ate` and `worked` carry `within="40"`, since having eaten or worked somewhere is no reason to cross the map;
+where he slept has no limit. When what named the place moves, the place moves with it, so a feller whose work goes
+from tree to tree idles by his latest one, if work is what was drawn.
+
+With nothing to draw he idles about where his idling began. That spot is no place in the list: the query is asked again
+at every stroll, and the spot is forgotten once anything else, a chain or the player's direct control, takes him.
+
+`stroll_point` keeps the stroll itself as it was, 2.4 to 8 m from where he stands. A point within 10 m of the place
+goes before any further off, and of the points the nearer to it the likelier. So he is mostly within 5 m of the place,
+rarely beyond 15, and from far off he drifts back a stroll at a time rather than in one march.
+
+That distance is a straight line, not the way he'd walk. With a river or a wall between him and the place, and the only
+way to it a long way round, he paces the near side: he can get there, so it is in every draw, and the hours running out
+don't end it. A need, a job, or a sleep that takes him elsewhere does.
+
+A walk with no end to it is also how a colonist finds what he has never seen, so one who comes to harm for want of a
+source is not held to a place, nor to his work. That is the human's other idle row, `common/wander`, which asks for no
+place, and its `searchesFor` lists the needs its walk looks for a source of. At each decision the needs it lists that are
+urgent, and that he knows no source of he can get to, are missing one. With any missing the row is offered, on the rung
+of the most pressing of them: an urgent hunger sends him looking before his work, and a critical one before the player's
+order and out of his sleep. With none missing it isn't offered at all, and it is never on the idle rung. So a source he
+knows of but has to wait for, held by another, regrowing, or refused him a moment ago, is no reason to look, and he works
+or strolls in the meantime. The search meets no need itself, so on its own rung any option that does comes first, and
+water he sees on the way is drunk at once.
+
+While what he is doing serves another need that is still urgent, no search is offered. Worn out and dying of thirst, he
+sleeps until his energy is no longer urgent, looks for water until he is worn out again, and so on by turns of hours;
+without the rule the search took him out of bed at every decision and the bed took him back at the next. A sleeper who is
+no longer that tired is still woken by a critical thirst.
+
+A try of the search can come to nothing two ways: none of the points it draws will do, or no known way leads to the one
+that did, as when he is walled in (the draw takes walls as open, and only a route knows better). When no point will do he
+goes on with what he was at, if it is still his to do, and draws others at the next decision, half a second or so;
+otherwise he stands until then, rather than start on work he would leave again. The order he holds and the work he put
+down stay his meanwhile. After four tries in a row that came to nothing (`Task::searchMisses`) he gives the search up for
+15 seconds and does whatever ranks below it, taking down the wall that shuts him in included. Then he tries again, and one
+more try for nothing gives it up again; a way found starts the count over. Without the wait he would swap between his work
+and the search wherever only the odd draw finds a point, and a walled-in colonist, whose every draw finds one, would never
+get to the wall.
+
+What fills both his arms is set down as he sets out, and what is left of
+the work he left stays his to go back to but holds no goods meanwhile, as when he sleeps
+([Task claims](./task-claims.md#interruption-by-the-colonists-own-needs)).
+
+Hygiene and recreation are left out of `searchesFor` on purpose, since nobody is harmed by going without. No need says
+so in its own data, so the row names the two; a mod whose need is as pressing names it there too.
+
+The missing needs are on his trace (`DecisionTrace::needsWithNoSource`, a bit per slot of his need list), for whatever
+tells the player so. They are about the needs and not about what he is doing: they are settled at every decision, so they
+read the same while he follows an order or sleeps. One the player controls makes no decisions and reads none. One who has
+left the colony still decides, and reads as anyone does.
+
+The row, the weights, the hours, and the distances are all data. A mod can idle its people about a
+bed they have seen (`<from kind="bed"/>` in `idle_place`, with a distance bound of its own), change what he leans to, or
+leave `about` out: `common/wandering`, which a creature with no place of its own includes, is the plain walk.
+`human/wander_off`, the low mood one, asks for no place either.
 
 A player's order is a chain run on the player-order rung, with the target the player clicked as the
 chain's target:
@@ -2653,7 +2759,7 @@ whatever code they drive.
 34. A cut gives its yield once, whole, and drops what cannot be carried
     (`WhatACutCannotCarryDropsAsAPile`, `HandsFullStillDropsWholeYieldAndRemovesTree`,
     `TwoFinishersOnOneBushShareASingleYield`, `RegrowingBushPaysNoYield`).
-35. A deposit takes what fits and the rest stays with the carrier
+35. A deposit takes what fits and the rest goes back to the carrier
     (`DepositFromHandsBouncesStorageFullRemainderToBothHands`,
     `DepositIntoAFullStorageKeepsTheGoodsAndDoesNotFinish`,
     `DepositToBuildSiteRecordsOnManifestAndBouncesOverDelivery`).
@@ -3866,6 +3972,10 @@ Choices made in writing this document, not put to the owner:
   required.
 - The values under Changes to behavior: the food weights, `against_diet` weighed by -20, eating to 95,
   the sleep curve of 2, and the relief sample of 16 points within 20 m.
+- 2026-12-23: An idle human strolls about a place drawn by weight, where he last slept (20), ate (3), or worked (2), and
+  keeps to it for four hours; where he landed is not in the list, and with none of the three he idles about where he
+  fell idle. While hunger or thirst is urgent he wanders with no place instead. An idle row's `about` and `keepHours`, the places `slept`, `ate`, and `worked`, a `<from>` row's `weight`
+  and `within`, and the fact `idle_place_distance` are what it takes ([The place he idles about](#the-place-he-idles-about)).
 - 2026-12-22: Work falls under the rows of the work table, a tree in data (WOR-1450). Of the matches that fit a task the narrowest decides, compared by what they name in the order recipe, station, item, skill, root, itemCategory, cut; two that name the same things with the same values are a load error, and a task no match fits falls under the row its entry's `category` names.
 
 ## Historical addendum
