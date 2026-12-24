@@ -272,14 +272,19 @@ namespace assets {
 		return loadGarment(document.child("AssetDefinitions").child("AssetDef"), file, garment.name, report);
 	}
 
-	/// Adds every test garment to `human`, cut for him; what is wrong with one goes in his report.
-	inline void addTestGarments(HumanFigure& human, const std::filesystem::path& root) {
-		for (const TestGarment& garment : testGarments()) {
+	/// Adds these garments to `human`, cut for him; what is wrong with one goes in his report.
+	inline void addGarments(HumanFigure& human, const std::filesystem::path& root, const std::vector<TestGarment>& garments) {
+		for (const TestGarment& garment : garments) {
 			if (const std::shared_ptr<const GarmentDef> loaded = loadTestGarment(root, garment, human.report); loaded != nullptr) {
 				human.garments[garment.name] = cutForHim(human, *loaded);
 				human.mains[garment.name] = *parseRgbHexColor(garment.main);
 			}
 		}
+	}
+
+	/// Adds every test garment to `human`.
+	inline void addTestGarments(HumanFigure& human, const std::filesystem::path& root) {
+		addGarments(human, root, testGarments());
 	}
 
 } // namespace assets

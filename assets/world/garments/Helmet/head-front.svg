@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <!-- Open over the brows, with a bar down the nose. Its lower edge runs level round the head, so it is a curve here. -->
+  <path data-color="main" d="M0,0 H200 V152 L189,148 L165,140 L163,100 Q158,52 100,54 Q42,52 37,100 L35,140 L11,148 L0,152 Z"/>
+  <path data-color="trim" data-lod="24" d="M92,50 H108 V100 H92 Z"/>
+  <path data-color="ridge" data-lod="48" d="M95,0 H105 V44 H95 Z"/>
+  <path data-color="trim" data-lod="48" d="M35,140 L37,100 Q42,52 93,54 V100 H107 V54 Q158,52 163,100 L165,140 L172,136 L170,98 Q164,44 100,46 Q36,44 30,98 L28,136 Z"/>
+</svg>

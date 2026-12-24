@@ -144,8 +144,9 @@ namespace world_sim {
 		// that added nothing is a 400 naming why, as is one with nowhere or nothing to give. madeOf= is the item a
 		// unique item was made of, and a 400 for a counted one.
 		app::DevResponse devGive(const DevCall& cmd);
-		// owner?thing=<id>[&colonist=<id>]: gives a unique item (or the one in a pile), a bed, or a storage container to a
-		// colonist; without colonist= it is shared. A 400 for anything else, and for an id that is no colonist.
+		// owner?thing=<id>[&colonist=<id>|&communal=1]: gives a unique item (or the one in a pile), a bed, or a storage
+		// container to a colonist, or sets a bed communal; with neither it is shared. A 400 for anything else, and for an
+		// id that is no colonist.
 		DevRefusal devOwner(const DevCall& cmd);
 		// spawn?def=&at=x,y&n=&scatter=&turn=: spawnGroundRefusal at the centre and at each scattered spot, which is
 		// snapped off water and skipped when refused; a 400 when nothing is spawned. turn= is degrees clockwise,

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 300">
+  <!-- The middle seam opens in a vent. -->
+  <path data-color="main" d="M0,0 H200 V197 H116 Q109,197 108,189 L100,112 L92,189 Q91,197 84,197 H0 Z"/>
+  <path data-color="lining" data-lod="48" d="M98.5,0 H101.5 V115 H98.5 Z"/>
+</svg>
