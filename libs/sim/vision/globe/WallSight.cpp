@@ -169,9 +169,12 @@ namespace vision::globe {
 									.centre = eye.toMillimeters(body.centre),
 		};
 		out.edges.reserve(drawn.edges.size());
-		std::ranges::transform(drawn.edges, std::back_inserter(out.edges), [&](const geometry::globe::Segment& edge) {
-			return OccluderSegment{eye.toMillimeters(edge.start), eye.toMillimeters(edge.end)};
-		});
+		for (std::size_t edge = 0; edge < drawn.edges.size(); ++edge) {
+			// Most start where the one before ends.
+			const bool	  runsOn = edge > 0 && drawn.edges[edge].start == drawn.edges[edge - 1].end;
+			const Vec2i64 start = runsOn ? out.edges.back().b : eye.toMillimeters(drawn.edges[edge].start);
+			out.edges.push_back({start, eye.toMillimeters(drawn.edges[edge].end)});
+		}
 		if (drawn.isOpaque) {
 			std::ranges::transform(body.faces, std::back_inserter(out.faces), [&](const Face& face) {
 				return vision::Face{eye.toMillimeters(face.from), eye.toMillimeters(face.to)};

@@ -54,12 +54,14 @@ namespace vision::globe {
 			.defName = defName,
 			.arrival = arrival,
 		};
-		Ring corners;
-		std::ranges::transform(outline, std::back_inserter(corners), [&](const Place& corner) { return eye.toMillimeters(corner); });
-		const auto many = static_cast<std::uint32_t>(corners.size());
+		const auto many = static_cast<std::uint32_t>(outline.size());
+		out.edges.resize(many);
+		out.previousEdge.resize(many);
 		for (std::uint32_t corner = 0; corner < many; ++corner) {
-			out.edges.push_back({corners[corner], corners[(corner + 1) % many]});
-			out.previousEdge.push_back((corner + many - 1) % many);
+			const std::uint32_t previous = (corner + many - 1) % many;
+			out.edges[corner].a = eye.toMillimeters(outline[corner]);
+			out.edges[previous].b = out.edges[corner].a;
+			out.previousEdge[corner] = previous;
 		}
 		if (kind == BodyKind::Opaque) {
 			out.faces = facesOf(out.edges, out.previousEdge);
