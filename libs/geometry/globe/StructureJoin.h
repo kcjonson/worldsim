@@ -32,7 +32,7 @@ namespace geometry::globe {
 	// The least width of a piece, and of what it overlaps of the wall on each side. Rounding a corner to whole millimetres
 	// and then to a place, and cutting, moves an edge up to 3.2 mm, so the two edges of a piece can't meet. In a sharp
 	// point it can overlap by a little less, and of a run of wall thinner than this by what there is. A sliver under about
-	// 4 mm can still vanish, but the wall beside it has its own piece.
+	// 5 mm can still vanish, but the wall beside it has its own piece.
 	inline constexpr std::int64_t kJoinOverlapMillimeters = 12;
 
 	// The solid parts of a structure's walls as nav or sight reads them, in its own whole millimetres: the bands less their
