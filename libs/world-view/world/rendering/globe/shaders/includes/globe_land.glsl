@@ -32,8 +32,9 @@ uniform float		   u_groundBlendGainK;
 uniform vec3		   u_groundTintValue;
 uniform int			   u_wobbleWaves;
 
-// The way north in the chunk's frame is (0, u_north.x) - u_north.y * a spot there.
-uniform vec2 u_north;
+// The textures' own pole, kTexturePoleMeters off the real one (GlobeGroundRenderer.cpp). The way to it, in metres, from a spot
+// in the chunk's frame is u_textureNorth.xy - u_textureNorth.z * the spot.
+uniform vec3 u_textureNorth;
 
 uniform sampler2D u_tints; // ChunkPicture::tints
 
@@ -206,16 +207,31 @@ vec4 groundFetch(int array, vec3 at, float mip) {
 	return textureLod(u_groundTiles3, at, mip);
 }
 
+// Round the textures' pole every way is north, and ripples would circle it. This near, a noise with waves of 64 m turns them, so
+// that they wander: by kWhorlRadians at most from the middle to half as far, and by less from there on out. No smooth turning
+// does away with the whorl's own middle, so there each cell is also turned by a roll of its own.
+const float kWhorlMeters  = 1500.0;
+const float kMiddleMeters = 30.0;
+const float kWhorlRadians = 4.0;
+
 // A ground as one cell lays it, its height in alpha: which variant, how it is turned, and where it starts are rolled for the
-// cell. North is up in every cell, as seen from the cell's own middle, so the same cell looks the same from every chunk.
+// cell. The textures' north is up in every cell, as seen from the cell's own middle, so the same cell looks the same from every
+// chunk.
 vec4 cellSample(int level, vec2 flatMeters, LatticePlace place, LatticeTriangle triangle, vec2 corner) {
 	ivec4 layers = u_groundLayers[level];
 	uint  hash	 = cornerHash(place.face, triangle, corner, u_groundSeed + uint(layers.w >> 2) * 0x9E3779B9u);
 	vec2  steps	 = triangle.at - corner;
 	vec4  perStep = u_faceMeters[place.face];
 	vec2  offset = perStep.xy * steps.x + perStep.zw * steps.y;
-	vec2  north	 = vec2(0.0, u_north.x) - u_north.y * (flatMeters - offset);
-	north		 = dot(north, north) > 0.0 ? normalize(north) : vec2(0.0, -1.0);
+	vec2  north	 = u_textureNorth.xy - u_textureNorth.z * (flatMeters - offset);
+	float away	 = dot(north, north);
+	north		 = away > 0.0 ? north * inversesqrt(away) : vec2(0.0, -1.0);
+	if (away < kWhorlMeters * kWhorlMeters) {
+		float most	= kWhorlRadians * min((1.0 - away / (kWhorlMeters * kWhorlMeters)) * (4.0 / 3.0), 1.0);
+		float aside = most * latticeNoise(LatticePlace(place.face, corner), -4, 0x1A7D0002u).x;
+		aside += max(1.0 - away / (kMiddleMeters * kMiddleMeters), 0.0) * (float((hash >> 9u) & 0x7Fu) * (6.2831853 / 127.0) - 3.1415927);
+		north		= cos(aside) * north + sin(aside) * vec2(-north.y, north.x);
+	}
 	vec2 at		 = vec2(dot(offset, vec2(-north.y, north.x)), -dot(offset, north)) * u_groundParams[level].x;
 
 	int	 turns = layers.w & 3;
