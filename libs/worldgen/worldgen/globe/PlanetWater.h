@@ -24,6 +24,9 @@ namespace worldgen::globe {
 	// A channel narrower than this can be waded.
 	inline constexpr double kWadedWidthMeters = 1.2;
 
+	// No river or pond comes nearer to either exact pole, where a rock stands.
+	inline constexpr double kDryRoundPoleMeters = 10.0;
+
 	enum class RiverKind : std::uint8_t {
 		River,	// from one of the planet's river tiles to the next
 		Stream, // a short one off a river's bank, from its spring
@@ -67,7 +70,8 @@ namespace worldgen::globe {
 		// All water with any ground in the area, and some just past it.
 		WaterNear around(const GroundArea& area) const;
 
-		// The same, rivers alone.
+		// Rivers alone, and those under wetlands too, which are left out of `around` as the ground has water there anyway. A
+		// landing goes by them.
 		WaterNear riversAround(const GroundArea& area) const;
 
 		// Of a river with this much flow, before its riffles and pools.
@@ -77,7 +81,7 @@ namespace worldgen::globe {
 		const GeneratedWorld&		   world() const { return biomes.world(); }
 
 	  private:
-		void addRivers(const GroundArea& area, WaterNear& out) const;
+		void addRivers(const GroundArea& area, bool underWetlands, WaterNear& out) const;
 		void addPonds(const GroundArea& area, WaterNear& out) const;
 
 		PlanetBiomes			biomes;

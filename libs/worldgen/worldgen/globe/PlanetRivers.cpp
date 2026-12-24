@@ -16,7 +16,8 @@
 
 // A river runs from the middle of each river tile to the middle of the one its water goes to, along the shortest line on
 // the ground, and winds to either side of it. Where one runs on through a tile its two courses share the cut there, and
-// bend toward each other so that it has no corner. Others end on its middle line.
+// bend toward each other so that it has no corner. Others end on its middle line. At a pole they meet to one side of the
+// middle instead.
 //
 // No patch folds: each is a row of four-cornered pieces between cuts across the channel, and a bank on the inside of a bend
 // stays short of where the cuts would meet.
@@ -90,6 +91,12 @@ namespace worldgen::globe {
 		constexpr double kSourceHalf = 1.2;
 		constexpr double kStreamStretch = kLongestStream + kStreamReach + kWidestStream * kFarthestBank;
 
+		// ---- Past a pole
+
+		constexpr double kPoleSpare = 5.0;		  // for how a course bends toward the next
+		constexpr double kPoleAside = 2.0;		  // where rivers meet, for each metre they have to stay away
+		constexpr double kStraightForAside = 1.5; // by when a river is far enough from the pole to wind
+
 		constexpr double kStepMeters = 1.0;
 		constexpr int	 kPatchSteps = 16;
 		constexpr double kCourseForTile = 1.5; // the longest way to the next tile, over the square root of a tile's ground
@@ -127,10 +134,12 @@ namespace worldgen::globe {
 			bool isRiver(TileId tile) const { return (world.data.flags[tile] & kFlagRiver) != 0 && !isSea(tile); }
 
 			// Sea, lakes, and the wetlands, which the ground draws as water too.
-			static bool isWater(Biome biome) {
-				return worldgen::isWater(biome) || biome == Biome::TemperateWetland || biome == Biome::TropicalWetland;
+			static bool isWater(Biome biome) { return worldgen::isWater(biome) || isWetland(biome); }
+			bool		isWater(TileId tile) const { return isWater(biomes.biomeOf(tile)); }
+			static bool isWetland(Biome biome) { return biome == Biome::TemperateWetland || biome == Biome::TropicalWetland; }
+			bool		hasWetland(const glm::dvec3& direction) const {
+				   return std::ranges::any_of(biomes.at(direction).all(), [](const BiomeShare& entry) { return isWetland(entry.biome); });
 			}
-			bool isWater(TileId tile) const { return isWater(biomes.biomeOf(tile)); }
 
 			// How much of the ground at a spot is water's.
 			double waterShareAt(const glm::dvec3& direction) const {
@@ -170,6 +179,38 @@ namespace worldgen::globe {
 			glm::dvec3 middleOf(TileId tile) const {
 				const Vec3d middle = world.grid->tileCenter(tile);
 				return {middle.x, middle.y, middle.z};
+			}
+
+			// Where the rivers of a tile meet: its middle, but for a pole, which they go past.
+			glm::dvec3 meetingOf(TileId tile) const {
+				const glm::dvec3  middle = middleOf(tile);
+				const SphereGrid& grid = *world.grid;
+				if (tile != grid.northPole() && tile != grid.southPole()) {
+					return middle;
+				}
+				// Away from a neighbour that shares no river with it. The ways to all the others then go well past the pole.
+				// Where every one has a river, toward the one it goes to: they still do, by less.
+				std::array<TileId, 6> around{};
+				const std::uint32_t	  count = grid.neighbors(tile, around);
+				const TileId		  next = downstreamOf(tile);
+				glm::dvec3			  aside = middleOf(next == kInvalidTile ? around[0] : next) - middle;
+				for (std::uint32_t i = 0; i < count; ++i) {
+					if (around[i] != next && !(isRiver(around[i]) && downstreamOf(around[i]) == tile)) {
+						aside = middle - middleOf(around[i]);
+						break;
+					}
+				}
+				aside = glm::normalize(aside - middle * glm::dot(aside, middle));
+				return glm::normalize(middle + aside * (poleAsideMeters(tile) / world.derived.planetRadiusMeters));
+			}
+
+			// How far from the pole the rivers of its tile meet. None for other tiles.
+			double poleAsideMeters(TileId tile) const {
+				if (tile != world.grid->northPole() && tile != world.grid->southPole()) {
+					return 0.0;
+				}
+				const double half = 0.5 * PlanetWater::widthMeters(world.data.flowAccum[tile]);
+				return kPoleAside * (half * (1.0 + kFineWander + kWideWander) + kDryRoundPoleMeters + kPoleSpare);
 			}
 
 			double heightOf(TileId tile) const {
@@ -231,7 +272,9 @@ namespace worldgen::globe {
 			float				 endFlow = 0.0F;
 			double				 wind = 1.0;
 			double				 windReach = 0.0;
-			double				 taper = 1.0; // it neither winds nor swells at its ends
+			double				 taper = 1.0;		  // it neither winds nor swells at its ends
+			double				 startStraight = 0.0; // nor for this far before that, beside a pole
+			double				 endStraight = 0.0;
 			std::optional<Joint> start;
 			std::optional<Joint> end;
 			double				 startTurn = 0.0; // metres to the left for each along
@@ -252,7 +295,8 @@ namespace worldgen::globe {
 		};
 
 		double alongOf(const Course& course, int step) {
-			return course.length * static_cast<double>(step) / static_cast<double>(course.steps);
+			// Rounded, the last could be past the end.
+			return std::min(course.length, course.length * static_cast<double>(step) / static_cast<double>(course.steps));
 		}
 
 		double wander(double along, const Course& course, std::uint64_t salt, double wavelength) {
@@ -295,12 +339,19 @@ namespace worldgen::globe {
 
 		class Rivers {
 		  public:
-			Rivers(const PlanetBiomes& biomes, const geometry::globe::Planet& planet, const GroundArea& area, WaterNear& out)
+			Rivers(
+				const PlanetBiomes&			   biomes,
+				const geometry::globe::Planet& planet,
+				const GroundArea&			   area,
+				bool						   underWetlands,
+				WaterNear&					   out
+			)
 				: drainage(biomes),
 				  world(biomes.world()),
 				  planet(planet),
 				  radius(biomes.world().derived.planetRadiusMeters),
 				  area(area),
+				  underWetlands(underWetlands),
 				  out(out) {}
 
 			void add() {
@@ -362,11 +413,11 @@ namespace worldgen::globe {
 			}
 
 			Joint jointAt(TileId upstream, TileId tile, TileId downstream) const {
-				const glm::dvec3 middle = drainage.middleOf(tile);
+				const glm::dvec3 middle = drainage.meetingOf(tile);
 				Course			 in;
 				Course			 onward;
-				layBetween(in, drainage.middleOf(upstream), middle);
-				layBetween(onward, middle, drainage.middleOf(downstream));
+				layBetween(in, drainage.meetingOf(upstream), middle);
+				layBetween(onward, middle, drainage.meetingOf(downstream));
 				const glm::dvec3 arriving = glm::cross(in.leftward, middle);
 
 				Joint		 joint{.through = glm::normalize(arriving + onward.ahead)};
@@ -375,11 +426,6 @@ namespace worldgen::globe {
 				const std::uint64_t key = keyOf(tile);
 				joint.leftMeters = 0.5 * width * (1.0 + jointWander(key, kLeftSalt));
 				joint.rightMeters = 0.5 * width * (1.0 + jointWander(key, kRightSalt));
-
-				const double turn = turnToward(onward, joint, middle);
-				const double inside = kInsideBend * bendRadius(turn, joint.bendMeters);
-				double&		 bank = turn < 0.0 ? joint.leftMeters : joint.rightMeters;
-				bank = std::min(bank, inside);
 				return joint;
 			}
 
@@ -388,11 +434,6 @@ namespace worldgen::globe {
 				const double ahead = glm::dot(joint.through, glm::cross(course.leftward, middle));
 				const double left = glm::dot(joint.through, course.leftward);
 				return std::clamp(left / std::max(ahead, 0.1), -kSharpestTurn, kSharpestTurn);
-			}
-
-			static double bendRadius(double turn, double bendMeters) {
-				const double stretch = 1.0 + turn * turn;
-				return std::abs(turn) < 1.0e-6 ? 1.0e9 : stretch * det_math::sqrt(stretch) * bendMeters / (4.0 * std::abs(turn));
 			}
 
 			// How far aside a course is while it still has some of the joint's direction.
@@ -407,7 +448,7 @@ namespace worldgen::globe {
 					return;
 				}
 				Course course;
-				layBetween(course, drainage.middleOf(tile), drainage.middleOf(next));
+				layBetween(course, drainage.meetingOf(tile), drainage.meetingOf(next));
 				if (course.length < 2.0 * kStepMeters) {
 					return;
 				}
@@ -418,6 +459,8 @@ namespace worldgen::globe {
 				course.wind = std::clamp(kWindForWidth * width, kShortestWind, kLongestWind);
 				course.windReach = std::min({kWindReach * course.wind, kCourseReach * course.length, kFarthestReach});
 				course.taper = taperFor(width);
+				course.startStraight = kStraightForAside * drainage.poleAsideMeters(tile);
+				course.endStraight = kStraightForAside * drainage.poleAsideMeters(next);
 				course.aside = course.windReach + kFarthestBend;
 
 				const bool hasStreams = width >= kFedWidth;
@@ -500,7 +543,7 @@ namespace worldgen::globe {
 			Spot riverSpot(const Course& course, double along) const {
 				const double toEnd = course.length - along;
 				Spot		 spot;
-				spot.whole = smooth(std::min(along, toEnd) / course.taper);
+				spot.whole = smooth((along - course.startStraight) / course.taper) * smooth((toEnd - course.endStraight) / course.taper);
 				double left = spot.whole * course.windReach * windAlong(along / course.wind, course.key);
 				if (course.start) {
 					left += bendAside(course.startTurn, along, course.start->bendMeters);
@@ -683,7 +726,10 @@ namespace worldgen::globe {
 					if (course.meetsWater) {
 						startShare = drainage.waterShareAt(glm::normalize(spot(from).middle));
 						endShare = drainage.waterShareAt(glm::normalize(spot(to).middle));
-						if (startShare >= 1.0 && endShare >= 1.0) { // under the sea or a lake
+						const auto isLeftOut = [&](int step) {
+							return !underWetlands || !drainage.hasWetland(glm::normalize(spot(step).middle));
+						};
+						if (startShare >= 1.0 && endShare >= 1.0 && isLeftOut(from) && isLeftOut(to)) { // under other water
 							endLine();
 							continue;
 						}
@@ -795,9 +841,22 @@ namespace worldgen::globe {
 				course.poolPhase = 1.7 * course.rifflePhase;
 				course.startSlope = mouth.slope;
 				course.endSlope = mouth.slope;
-				if (mayReach(course, 0.0)) {
+				if (mayReach(course, 0.0) && !isByAPole(course)) {
 					addCourse(course);
 				}
+			}
+
+			// Whether a stream might come too near one.
+			bool isByAPole(const Course& stream) const {
+				const double least = stream.aside + stream.widest * kFarthestBank + kDryRoundPoleMeters;
+				for (const TileId tile : {world.grid->northPole(), world.grid->southPole()}) {
+					const glm::dvec3 pole = drainage.middleOf(tile);
+					const double	 along = std::clamp(glm::dot(pole, stream.ahead) * radius, 0.0, stream.length);
+					if (glm::length(lineAt(stream, along, 0.0) - pole) * radius < least) {
+						return true;
+					}
+				}
+				return false;
 			}
 
 			// Springs that a river gathers from where no other runs into it.
@@ -852,6 +911,7 @@ namespace worldgen::globe {
 			const geometry::globe::Planet& planet;
 			double						   radius;
 			const GroundArea&			   area;
+			bool						   underWetlands;
 			WaterNear&					   out;
 		};
 
@@ -862,8 +922,8 @@ namespace worldgen::globe {
 		return std::clamp(width, static_cast<double>(kNarrowest), static_cast<double>(kWidest));
 	}
 
-	void PlanetWater::addRivers(const GroundArea& area, WaterNear& out) const {
-		Rivers(biomes, ground, area, out).add();
+	void PlanetWater::addRivers(const GroundArea& area, bool underWetlands, WaterNear& out) const {
+		Rivers(biomes, ground, area, underWetlands, out).add();
 	}
 
 } // namespace worldgen::globe

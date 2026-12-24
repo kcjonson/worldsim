@@ -32,6 +32,7 @@ namespace worldgen::globe {
 		constexpr double kBankWavelength = 6.0;
 		constexpr double kRimStep = 0.7;
 		constexpr double kFarthestRim = kLargestRadius * (1.0 + kRimWave) + kBankMeters;
+		static_assert((0.5 - kJitter) * kCellMeters - kFarthestRim > 2.0 * kDryRoundPoleMeters, "a pond could come up at a pole");
 
 		constexpr double kLikeliest = 0.42;
 		constexpr double kWettestRain = 1800.0; // mm a year

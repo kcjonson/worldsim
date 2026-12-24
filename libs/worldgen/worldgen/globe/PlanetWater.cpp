@@ -40,14 +40,14 @@ namespace worldgen::globe {
 
 	WaterNear PlanetWater::around(const GroundArea& area) const {
 		WaterNear out;
-		addRivers(area, out);
+		addRivers(area, false, out);
 		addPonds(area, out);
 		return out;
 	}
 
 	WaterNear PlanetWater::riversAround(const GroundArea& area) const {
 		WaterNear out;
-		addRivers(area, out);
+		addRivers(area, true, out);
 		return out;
 	}
 
