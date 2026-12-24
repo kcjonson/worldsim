@@ -125,6 +125,7 @@ namespace world_sim {
 			.id = "conditions_rows",
 			.size = {sitka::kAuto, 0.0F}, // for its content to be measured
 			.minSize = {sitka::kAuto, kLeastRows * ConditionRow::kHeight},
+			.margin = {0.0F, -kScrollbarRoom, 0.0F, 0.0F}, // the scrollbar is in the dialog's padding
 			.layout =
 				{.display = sitka::Display::Flex,
 				 .flexDirection = sitka::FlexDirection::Column,
@@ -214,6 +215,7 @@ namespace world_sim {
 		pane.get()->setSize({sitka::kAuto, 0.0F});
 		rows.get()->setSize({});
 		rows.get()->setMinSize({});
+		rows.get()->setVisible(!model.rows().empty());
 	}
 
 	void ConditionsDialog::showWhose() {

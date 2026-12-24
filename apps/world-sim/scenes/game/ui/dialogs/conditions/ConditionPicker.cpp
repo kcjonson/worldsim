@@ -185,6 +185,7 @@ namespace world_sim {
 		const auto			content = dialog.get()->content();
 		searchField = content.addChild<sitka::TextInput>({
 			.id = "condition_search",
+			.size = {sitka::percent(100.0F), sitka::kAuto},
 			.placeholder = "Search",
 			.onChange =
 				[this](const std::string& typed) {
@@ -252,8 +253,9 @@ namespace world_sim {
 						},
 					.onPick =
 						[this](const Offer& picked) {
+							const Offer chosen = picked; // the line it is in goes with the dialog
 							close();
-							args.onPick(picked);
+							args.onPick(chosen);
 						},
 				});
 			},

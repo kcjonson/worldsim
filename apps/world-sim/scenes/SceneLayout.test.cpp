@@ -1816,6 +1816,26 @@ namespace world_sim::testing {
 		EXPECT_FALSE(colony.conditionsOf(ada).front().outfits.empty());
 	}
 
+	// Pressed in the dialog a row opens: the row is in a scroller, and the dialog is over it.
+	TEST_F(SceneLayout, AConditionsWorkIsChosenFromItsRow) {
+		HudScene&				scene = openHud();
+		outfits::ColonyOutfits& colony = *ecs::colonyOutfits(scene.ecsWorld());
+		const auto				felling = colony.addCondition({.definition = "activity", .work = "fell_trees"});
+		scene.hud().showConditions();
+		frame();
+		frame();
+		press("condition_" + std::to_string(static_cast<std::uint32_t>(felling)) + "_statement");
+		frame();
+		ASSERT_NE(shown("condition_picker"), nullptr);
+		press("offer_activity/crafting_fold");
+		frame();
+		ASSERT_NE(shown("offer_activity/tailoring_label"), nullptr);
+		press("offer_activity/tailoring_label");
+		frame();
+		EXPECT_EQ(shown("condition_picker"), nullptr);
+		EXPECT_EQ(colony.conditions().front().work, "tailoring");
+	}
+
 	// By its handle, with the pointer and with the keys.
 	TEST_F(SceneLayout, AConditionIsDraggedToAnotherPlace) {
 		HudScene&				scene = openHud();
