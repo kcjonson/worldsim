@@ -593,3 +593,65 @@ TEST(GlobePathQuery, BareIce) {
 		}
 	}
 }
+
+// Lines tens of kilometres long that pass the tip of a wall by some 1e-8 mm, less than a double can tell, bend there only
+// if they must. On one face of the cube the three places are on a flat grid of whole millimetres. So two gaps whose cross
+// product is one put the line as near the tip as it can be without touching it.
+TEST(GlobePathQuery, PastATipByAHair) {
+	std::mt19937_64 random(12);
+	int				bends = 0;
+	int				straight = 0;
+	for (const Planet& planet : planets()) {
+		for (const Spot& spot : kSpots) {
+			const Frame				   frame(planet, placeAtLatitudeLongitude(planet, spot.latitude, spot.longitude));
+			const Meters			   tipAt{3, 5}; // off the spot, which may be on an edge of the cube
+			const NavOutline		   wall = outline(frame, {tipAt, {40, 3'000}, {-40, 3'000}}, true, 10);
+			const globe::PatchableMesh mesh = meshOf(
+				planet, {outline(frame, {{-45'000, -30'000}, {45'000, -30'000}, {45'000, 30'000}, {-45'000, 30'000}}, false, 1), wall}
+			);
+			const glm::i64vec3 tip = directionOf(wall.ring.front());
+			int				   up = 0;
+			while (std::abs(tip[up]) != planet.radiusMillimeters()) {
+				++up;
+			}
+			const int first = (up + 1) % 3;
+			const int second = (up + 2) % 3;
+			for (int attempt = 0; attempt < 30; ++attempt) {
+				const Place		   from = frame.toPlace(tipAt - Meters{between(random, 12'000, 20'000), between(random, -10'000, 10'000)});
+				const glm::i64vec3 back = tip - directionOf(from);
+				// Euclid's steps, which end with the numbers that make back's cross product with them one.
+				std::int64_t whole = back[first];
+				std::int64_t left = back[second];
+				std::int64_t alongFirst = 0;
+				std::int64_t nextFirst = 1;
+				std::int64_t alongSecond = 1;
+				std::int64_t nextSecond = 0;
+				while (left != 0) {
+					const std::int64_t times = whole / left;
+					whole = std::exchange(left, whole - times * left);
+					alongSecond = std::exchange(nextSecond, alongSecond - times * nextSecond);
+					alongFirst = std::exchange(nextFirst, alongFirst - times * nextFirst);
+				}
+				glm::i64vec3 ahead = back;
+				ahead[first] -= alongFirst;
+				ahead[second] += alongSecond;
+				const glm::i64vec3 beyond = tip + ahead;
+				if (std::abs(whole) != 1 || back[up] != 0 || std::abs(beyond[first]) > std::abs(tip[up]) ||
+					std::abs(beyond[second]) > std::abs(tip[up])) {
+					continue;
+				}
+				const Place to = placeToward(planet, beyond);
+				ASSERT_EQ(std::abs(back[first] * ahead[second] - back[second] * ahead[first]), 1);
+
+				const PathResult path = pathThrough(mesh.view(), from, to, 0);
+				ASSERT_TRUE(path.reachable);
+				// Eastward, with the wall to the south: in the way when its tip is left of the line.
+				const bool blocked = sideOf(from, to, wall.ring.front()) == Side::Left;
+				EXPECT_EQ(path.points.size(), blocked ? 3U : 2U);
+				++(blocked ? bends : straight);
+			}
+		}
+	}
+	EXPECT_GT(bends, 100);
+	EXPECT_GT(straight, 100);
+}
