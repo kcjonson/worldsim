@@ -31,8 +31,9 @@ namespace geometry {
 		Vec2i64 to;
 	};
 
-	// Sorted, each once.
-	std::vector<Vec2i64> hotPoints(std::span<const SnapSegment> segments);
+	// The ends of the segments and where they cross each other and the `standing` ones, sorted, each once. The standing
+	// segments' own ends and the crossings between them aren't among them.
+	std::vector<Vec2i64> hotPoints(std::span<const SnapSegment> segments, std::span<const SnapSegment> standing = {});
 
 	struct SnappedChains {
 		std::vector<std::uint32_t> points; // into the hot points
@@ -43,8 +44,8 @@ namespace geometry {
 		}
 	};
 
-	// Each segment's chain, from its `from` to its `to`. `hot` holds each point once, and all of hotPoints(segments). It
-	// may hold others, from lines that meet these on another sheet.
+	// The points of `hot`, which holds each once, that each segment passes through, in order. With all of hotPoints(segments)
+	// among them that is its chain, from its `from` to its `to`.
 	SnappedChains snapToHotPoints(std::span<const SnapSegment> segments, std::span<const Vec2i64> hot);
 
 } // namespace geometry

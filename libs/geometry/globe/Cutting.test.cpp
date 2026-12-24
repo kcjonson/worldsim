@@ -19,6 +19,7 @@
 #include <numbers>
 #include <random>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -652,6 +653,63 @@ namespace geometry::globe {
 		}
 		EXPECT_GT(compared, 1'000);
 		EXPECT_GT(dropped, 300);
+	}
+
+	TEST(GlobeCutting, AddingLinesToCutOnesCutsThemAll) {
+		int moved = 0;
+		for (const std::int64_t radius : {std::int64_t{30}, kEarth / 10, kEarth, kLargestPlanetRadiusMillimeters}) {
+			const Planet planet(radius);
+			Awkward		 awkward(planet, static_cast<std::uint64_t>(radius));
+			// Every place each line runs through, by line.
+			const auto placesOf = [&](const Lines& lines) {
+				std::map<std::int64_t, std::set<Place>> places;
+				for (const SimpleLink& link : listed(cutLines(planet, lines))) {
+					places[link.line].insert({link.from, link.to});
+				}
+				return places;
+			};
+			for (int round = 0; round < 200; ++round) {
+				SCOPED_TRACE(::testing::Message() << "radius " << radius << " round " << round);
+				const Lines all = awkward.lines();
+				Lines		fresh;
+				Lines		standing;
+				for (const GroundLine& line : all) {
+					const Numbers from = numbersOf(line.from);
+					const Numbers to = numbersOf(line.to);
+					bool		  onOneFace = false;
+					for (std::size_t axis = 0; axis < 3; ++axis) {
+						onOneFace = onOneFace || (std::abs(from[axis]) == radius && from[axis] == to[axis]);
+					}
+					(line.from != line.to && onOneFace && awkward.whole(0, 2) > 0 ? standing : fresh).push_back(line);
+				}
+				auto			   before = placesOf(standing);
+				auto			   after = placesOf(all);
+				std::vector<Place> cutAt;
+				for (const auto& [line, places] : before) {
+					cutAt.insert(cutAt.end(), places.begin(), places.end());
+				}
+				const AddedLines added = addLines(planet, fresh, standing, cutAt);
+				for (std::size_t at = 0; at < standing.size(); ++at) {
+					std::set<Place>&			 places = before[standing[at].line];
+					const std::size_t			 stood = places.size();
+					const std::span<const Place> chain = added.standing.chain(at);
+					places.insert(chain.begin(), chain.end());
+					ASSERT_EQ(places, after[standing[at].line]);
+					moved += places.size() > stood ? 1 : 0;
+				}
+				for (std::size_t at = 0; at < fresh.size(); ++at) {
+					const std::span<const Place> chain = added.fresh.chain(at);
+					if (fresh[at].from == fresh[at].to) {
+						ASSERT_LE(chain.size(), 1U);
+						continue;
+					}
+					ASSERT_EQ(chain.front(), fresh[at].from);
+					ASSERT_EQ(chain.back(), fresh[at].to);
+					ASSERT_EQ(std::set<Place>(chain.begin(), chain.end()), after[fresh[at].line]);
+				}
+			}
+		}
+		EXPECT_GT(moved, 100);
 	}
 
 	// Three rivers join right on the corner of three chunks, and each chunk has only the lines Cutting.h says to gather.
