@@ -335,6 +335,7 @@ spec, and the `/perf-nightly` skill runs it.
 | 50 | The supply chain | [scenarios/50-supply-chain.md](./scenarios/50-supply-chain.md) |
 | 51 | Colonists change clothes | [scenarios/51-colonists-change-clothes.md](./scenarios/51-colonists-change-clothes.md) |
 | 52 | Inventory tab | [scenarios/52-inventory-tab.md](./scenarios/52-inventory-tab.md) |
+| 53 | Equipped tab | [scenarios/53-equipped-tab.md](./scenarios/53-equipped-tab.md) |
 | 54 | Conditions screen | [scenarios/54-conditions-screen.md](./scenarios/54-conditions-screen.md) |
 
 **Scenarios that look away from the colonists turn reveal on** (`/api/dev/reveal?on=1`), since ground no colonist has seen is black (player visibility); a launch starts with it off. Scenario 14 is the one that tests the cover itself.

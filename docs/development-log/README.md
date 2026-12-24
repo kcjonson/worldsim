@@ -211,7 +211,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 ## Quick Stats
 
-- **Total Entries:** 174 (entry files; the Major Milestones list below highlights notable ones)
+- **Total Entries:** 178 (entry files; the Major Milestones list below highlights notable ones)
 - **Latest Entry:** 2026-12-23
 - **Major Milestones:**
   - Colony orders: mark things to chop, harvest, mine, and hunt, with badges, asset-drawn marks, order tools, and region clears (2026-12-19)
