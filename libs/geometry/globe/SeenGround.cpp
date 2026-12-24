@@ -149,7 +149,7 @@ namespace geometry::globe {
 
 	SeenGround::SeenGround(const Planet& planet)
 		: planet(planet),
-		  ground(planet, {.maxClearanceMillimeters = 1}) {} // nobody walks on it, so its widths should cost nothing
+		  ground(planet, {.maxClearanceMillimeters = 1, .onlyGrows = true}) {} // nobody walks on it, so its widths should cost nothing
 
 	bool SeenGround::covers(const SeenShape& shape) {
 		return nav::sightShapeCovered(SeenGroundInFrame(ground, shape.frame), shape.outline, {0, 0}, coverScratch);

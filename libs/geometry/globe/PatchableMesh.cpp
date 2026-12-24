@@ -35,6 +35,9 @@ namespace geometry::globe {
 		// What a changed line can change of another is this near it: it is cut along places a millimetre or two aside of it.
 		constexpr double kChangedMillimeters = 4.0;
 
+		// Further than this from the ground's edge, no cut there can change what the edge runs through.
+		constexpr double kDeepMillimeters = 24.0;
+
 		// For a place on a side of the cube both ends of a line are on, how far along the line it is. It grows along the
 		// line's chain, as each step of one goes the line's way on both of the side's axes or stays.
 		class Progress {
@@ -145,11 +148,17 @@ namespace geometry::globe {
 					retire(change->ring);
 				}
 			}
+			for (const Change* change : changes) {
+				if (change->comes) {
+					noteEdits(change->comes->ring);
+				}
+			}
 			for (Change* change : changes) {
 				if (change->comes) {
 					enroll(change->ring, std::move(*change->comes));
 				}
 			}
+			std::ranges::sort(come);
 			cut();
 			readGround();
 			openHole();
@@ -294,6 +303,75 @@ namespace geometry::globe {
 			mesh.outlines[index(ring)].reset();
 		}
 
+		// Adds what the edges of an outline that comes change to `edited`. Before any comes.
+		void noteEdits(const std::vector<Place>& corners) {
+			for (std::size_t edge = 0; edge < corners.size(); ++edge) {
+				const Place&   from = corners[edge];
+				const Place&   to = corners[(edge + 1) % corners.size()];
+				const SpotLine spots{spotOf(mesh.planet, from), spotOf(mesh.planet, to)};
+				if (mesh.onlyGrows && from != to && onOneSide(mesh.planet, from, to)) {
+					noteShallow(spots);
+				} else {
+					edited.push_back(spots);
+				}
+			}
+		}
+
+		// The stretches of a line that aren't deep in the ground there is.
+		void noteShallow(const SpotLine& spots) {
+			const PlainVector3 way = spots.to - spots.from;
+			const PlainVector3 along = way * (1.0 / lengthOf(way));
+			const PlainVector3 normal = cross(spots.from, along);
+			const PlainVector3 aside = normal * (1.0 / lengthOf(normal));
+			const auto		   flat = [&](const Place& place) {
+				const PlainVector3 gap = spotOf(mesh.planet, place) - spots.from;
+				return glm::dvec2(dot(gap, along), dot(gap, aside));
+			};
+			const FlatLine line{glm::dvec2(0.0), glm::dvec2(lengthOf(way), 0.0)};
+			shallow.clear();
+			forEachLineNear(spots, kDeepMillimeters, [&](std::int32_t near) {
+				if (mesh.lines[index(near)].openLinks == 0) {
+					return;
+				}
+				const std::span<const Place> links = chainOf(near);
+				for (std::size_t step = 0; step + 1 < links.size(); ++step) {
+					if (links[step] == links[step + 1]) {
+						continue;
+					}
+					const std::pair<double, double> stretch =
+						stretchNear(line, {flat(links[step]), flat(links[step + 1])}, kDeepMillimeters);
+					if (stretch.first > stretch.second) {
+						continue;
+					}
+					const Link& link = mesh.links[index(mesh.linkWith(std::minmax(links[step], links[step + 1])))];
+					if (!(link.groundLeft && link.groundRight)) {
+						shallow.push_back(stretch);
+					}
+				}
+			});
+			shallow.emplace_back(1.0, 1.0);
+			std::ranges::sort(shallow);
+			const auto spotAt = [&](double share) {
+				const PlainVector3 spot = spots.from + way * share;
+				return spot * (lengthOf(spots.from) / lengthOf(spot));
+			};
+			// Between two of them it is all ground or none is.
+			double start = 0.0;
+			double reached = 0.0;
+			for (const auto& [first, second] : shallow) {
+				if (first > reached && mesh.locate(placeToward(mesh.planet, wholeOf(spotAt((reached + first) / 2.0)))) >= 0) {
+					if (reached > start) {
+						edited.push_back({spotAt(start), spotAt(reached)});
+					}
+					start = first;
+				}
+				reached = std::max(reached, second);
+			}
+			if (reached > start) {
+				edited.push_back({spotAt(start), spotAt(reached)});
+			}
+		}
+
 		void enroll(RingId ring, NavOutline&& drawn) {
 			SnappedOutline snapped(mesh.planet, drawn.ring);
 			const SpaceBox box = boxRound(mesh.planet, drawn.ring);
@@ -314,7 +392,6 @@ namespace geometry::globe {
 				outline.lines.push_back(line);
 				const SpaceBox lineBox = boxRound(mesh.planet, std::array{corners[edge], corners[(edge + 1) % corners.size()]});
 				mesh.lineGrid.insert(line, lineBox);
-				edited.push_back(spotsOf(line));
 				putOn(line, chainOf(line));
 			}
 			mesh.outlineGrid.insert(ring, box);
@@ -326,13 +403,12 @@ namespace geometry::globe {
 
 		// Calls `visit` for every line that comes near one.
 		template <typename Visit>
-		void forEachLineNear(const SpotLine& spots, const Visit& visit) {
-			constexpr auto kReach = static_cast<double>(kReachMillimeters);
+		void forEachLineNear(const SpotLine& spots, double reach, const Visit& visit) {
 			nearby.clear();
-			forEachBoxAlong(spots, kReach, [&](const SpaceBox& box) { mesh.lineGrid.find(box, nearby); });
+			forEachBoxAlong(spots, reach, [&](const SpaceBox& box) { mesh.lineGrid.find(box, nearby); });
 			sortUnique(nearby);
 			for (const std::int32_t line : nearby) {
-				if (spotsOf(line).isWithin(spots, kReach)) {
+				if (spotsOf(line).isWithin(spots, reach)) {
 					visit(line);
 				}
 			}
@@ -340,10 +416,13 @@ namespace geometry::globe {
 
 		// Cuts every line that comes near an edited one, all together.
 		void cut() {
+			constexpr auto		  kReach = static_cast<double>(kReachMillimeters);
 			std::vector<NearEdit> nearEdits;
 			nearEdits.reserve(4 * edited.size());
 			for (std::size_t edit = 0; edit < edited.size(); ++edit) {
-				forEachLineNear(edited[edit], [&](std::int32_t line) { nearEdits.push_back({line, static_cast<std::int32_t>(edit)}); });
+				forEachLineNear(edited[edit], kReach, [&](std::int32_t line) {
+					nearEdits.push_back({line, static_cast<std::int32_t>(edit)});
+				});
 			}
 			std::ranges::sort(nearEdits);
 
@@ -363,7 +442,7 @@ namespace geometry::globe {
 			}
 			for (std::size_t at = 0, reached = together.size(); at < reached; ++at) {
 				if (isWhole(together[at])) {
-					forEachLineNear(spotsOf(together[at]), [&](std::int32_t line) { together.push_back(line); });
+					forEachLineNear(spotsOf(together[at]), kReach, [&](std::int32_t line) { together.push_back(line); });
 				}
 			}
 			sortUnique(together);
@@ -501,8 +580,9 @@ namespace geometry::globe {
 			for (Touched& before : touched) {
 				Link&	   link = mesh.links[index(before.link)];
 				const bool sameSources = std::ranges::equal(link.sources, sourcesOf(before));
-				link.groundLeft = isGround(link, before, Side::Left, sameSources);
-				link.groundRight = isGround(link, before, Side::Right, sameSources);
+				const bool sameButNew = sameSources || isSameButNew(link.sources, sourcesOf(before));
+				link.groundLeft = isGround(link, before, Side::Left, sameButNew);
+				link.groundRight = isGround(link, before, Side::Right, sameButNew);
 				link.fixed = mesh.belongs(link);
 				if (before.sourceCount > 0 && !(before.groundLeft && before.groundRight)) {
 					for (const LinkSource& source : sourcesOf(before)) {
@@ -528,14 +608,28 @@ namespace geometry::globe {
 			}
 		}
 
+		// Whether a link has all the lines it had, and beside them only lines of outlines that came.
+		bool isSameButNew(std::span<const LinkSource> now, std::span<const LinkSource> before) const {
+			auto old = before.begin();
+			for (const LinkSource& source : now) {
+				if (old != before.end() && *old == source) {
+					++old;
+				} else if (!std::ranges::binary_search(come, mesh.lines[index(static_cast<std::int32_t>(source.line))].ring)) {
+					return false;
+				}
+			}
+			return old == before.end() && !before.empty();
+		}
+
 		// On a link with the same lines on it, what was ground still is unless some went, and what wasn't is only if some came.
+		// Lines of what came change nothing about the rest.
 		// Two edges of ground on one link can part when either is cut anew, and leave a gap.
-		bool isGround(const Link& link, const Touched& before, Side side, bool sameSources) const {
+		bool isGround(const Link& link, const Touched& before, Side side, bool sameButNew) const {
 			if (link.sources.empty()) {
 				return false;
 			}
 			const bool was = side == Side::Left ? before.groundLeft : before.groundRight;
-			if (!sameSources || (was && groundGoes)) {
+			if (!sameButNew || (was && groundGoes)) {
 				return mesh.groundBeside(link.from, link.to, side);
 			}
 			return was || std::ranges::any_of(groundCome, [&](const Outline* outline) {
@@ -931,7 +1025,8 @@ namespace geometry::globe {
 		PatchableMesh& mesh;
 		PatchReport&   report;
 
-		std::vector<SpotLine>	  edited; // every line that went or came
+		std::vector<SpotLine>				   edited;	// every line that went or came, or the stretches of it that matter
+		std::vector<std::pair<double, double>> shallow; // noteShallow's
 		std::vector<std::int32_t> goneLines;
 		std::vector<Gone>		  gone;
 		std::vector<RingId>		  come;
@@ -961,6 +1056,7 @@ namespace geometry::globe {
 	PatchableMesh::PatchableMesh(const Planet& planet, const PatchableMeshArgs& args)
 		: planet(planet),
 		  maxClearance(args.maxClearanceMillimeters),
+		  onlyGrows(args.onlyGrows),
 		  labels({.openTags = args.componentOpenTags}) {}
 
 	bool PatchableMesh::fits(std::span<const Change* const> changes) const {
@@ -1067,6 +1163,9 @@ namespace geometry::globe {
 	}
 
 	PatchReport PatchableMesh::applyPatch(const PatchEdits& edits) {
+		if (onlyGrows && (!edits.removes.empty() || !edits.moves.empty() || std::ranges::any_of(edits.adds, &NavOutline::blocked))) {
+			throw std::invalid_argument("PatchableMesh: more than new ground for a mesh that only grows");
+		}
 		const auto check = [this](std::span<const Place> corners) {
 			for (const Place& place : corners) {
 				if (placeToward(planet, directionOf(place)) != place) {

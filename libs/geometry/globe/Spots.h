@@ -4,11 +4,15 @@
 #include "PlainVector.h"
 #include "SpaceGrid.h"
 
+#include <glm/geometric.hpp>
+#include <glm/vec2.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <utility>
 #include <vector>
 
 // Distances on the ground in doubles, for finding what is near before anything exact is asked. Internal to geometry.
@@ -64,6 +68,65 @@ namespace geometry::globe {
 				   other.distanceTo(to) <= reach || (!hasBeside(other, 0.0) && !other.hasBeside(*this, 0.0));
 		}
 	};
+
+	struct FlatLine {
+		glm::dvec2 from;
+		glm::dvec2 to;
+	};
+
+	// The part of `line` within `reach` of `edge`, as a stretch of 0 to 1 along it; an empty one ends before it starts.
+	inline std::pair<double, double> stretchNear(const FlatLine& line, const FlatLine& edge, double reach) {
+		const auto cross = [](const glm::dvec2& one, const glm::dvec2& other) {
+			return one.x * other.y - one.y * other.x;
+		};
+		const glm::dvec2 way = line.to - line.from;
+		const double	 squared = glm::dot(way, way);
+		double			 low = 1.0;
+		double			 high = 0.0;
+		const auto		 take = [&](double first, double second) {
+			  first = std::max(first, 0.0);
+			  second = std::min(second, 1.0);
+			  if (first <= second) {
+				  low = std::min(low, first);
+				  high = std::max(high, second);
+			  }
+		};
+		for (const glm::dvec2& end : {edge.from, edge.to}) {
+			const glm::dvec2 gap = end - line.from;
+			const double	 middle = glm::dot(gap, way) / squared;
+			const double	 aside = cross(way, gap) / std::sqrt(squared);
+			if (std::abs(aside) <= reach) {
+				const double half = std::sqrt((reach * reach - aside * aside) / squared);
+				take(middle - half, middle + half);
+			}
+		}
+		// The band along the edge: where the distance from the edge's line and the way along it are both in range.
+		const glm::dvec2 along = edge.to - edge.from;
+		const double	 edgeLength = std::sqrt(glm::dot(along, along));
+		double			 first = 0.0;
+		double			 second = 1.0;
+		const auto		 clip = [&](double start, double slope, double least, double most) {
+			  if (slope == 0.0) {
+				  if (start < least || start > most) {
+					  second = -1.0;
+				  }
+				  return;
+			  }
+			  const double at = (least - start) / slope;
+			  const double other = (most - start) / slope;
+			  first = std::max(first, std::min(at, other));
+			  second = std::min(second, std::max(at, other));
+		};
+		if (edgeLength > 0.0) {
+			const glm::dvec2 unit = along / edgeLength;
+			clip(cross(unit, line.from - edge.from), cross(unit, way), -reach, reach);
+			clip(glm::dot(unit, line.from - edge.from), glm::dot(unit, way), 0.0, edgeLength);
+			if (first <= second) {
+				take(first, second);
+			}
+		}
+		return {low, high};
+	}
 
 	// Many lines, for asking how near a spot comes to any. They are kept in runs with a box round each, so lines added one
 	// after another should lie near each other.

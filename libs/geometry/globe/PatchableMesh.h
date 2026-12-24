@@ -70,6 +70,10 @@ namespace geometry::globe {
 		std::int64_t maxClearanceMillimeters = nav::kDefaultMaxClearanceMm;
 		// The face tags component labels read as open ground.
 		std::vector<std::int64_t> componentOpenTags;
+		// Ground is all that ever comes, and none goes: applyPatch throws std::invalid_argument for anything else. A new line
+		// isn't cut where it is deep in ground already. The mesh is the same but for cracks a millimetre or so wide, which more
+		// cutting can open where outlines only just overlap.
+		bool onlyGrows = false;
 	};
 
 	struct NavView;
@@ -294,6 +298,7 @@ namespace geometry::globe {
 
 		// What routes, widths, and labels need.
 		std::int64_t			  maxClearance;
+		bool					  onlyGrows;
 		PagedVector<std::uint8_t> live; // 1 for a live triangle, by id
 		nav::MeshComponents		  labels;
 

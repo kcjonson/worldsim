@@ -22,6 +22,8 @@
 #include <random>
 #include <ranges>
 #include <set>
+#include <stdexcept>
+#include <utility>
 #include <vector>
 
 using namespace geometry;
@@ -310,6 +312,98 @@ TEST(SeenGround, IsTheSameInAnyOrder) {
 		}
 		EXPECT_EQ(first.mesh().validate(), "");
 	}
+}
+
+// It leaves lines uncut where they are deep in ground already seen. A mesh that cuts them all has the same edges, over rough
+// shapes that pile up, some a few millimetres aside of a side already there. All it may have besides is a crack where outlines
+// only just overlap, which one more line through there can round open.
+TEST(SeenGround, HasTheEdgesOfAMeshThatCutsEveryLine) {
+	std::mt19937_64 random(9);
+	int				compared = 0;
+	int				cracks = 0;
+	for (const Site& site : sites()) {
+		for (const std::int64_t size : {60, 3'000, 30'000}) {
+			const Frame		  ground = groundAt(site);
+			SeenGround		  seen(site.planet);
+			PatchableMesh	  whole(site.planet, {.maxClearanceMillimeters = 1});
+			std::vector<Ring> all;
+			for (int count = 0; count < 40; ++count) {
+				Ring piece;
+				if (count % 3 == 2) {
+					const Ring&		  other = all[random() % all.size()];
+					const std::size_t side = random() % other.size();
+					const Vec2i64&	  from = other[side];
+					const Vec2i64&	  to = other[(side + 1) % other.size()];
+					const Vec2i64	  aside{wholeBetween(random, -9, 9), wholeBetween(random, -9, 9)};
+					const Vec2i64	  out{wholeBetween(random, -size, size), wholeBetween(random, -size, size)};
+					piece = {from + aside, to + aside, to + out};
+				} else {
+					const Vec2i64 middle{wholeBetween(random, -size, size), wholeBetween(random, -size, size)};
+					for (int corner = 0; corner < 5; ++corner) {
+						const double turn = (corner + 0.8 * static_cast<double>(random() % 100) / 100.0) * std::numbers::pi * 0.4;
+						const auto	 reach = static_cast<double>(wholeBetween(random, size / 4, size));
+						piece.push_back(middle + Vec2i64{std::llround(reach * std::cos(turn)), std::llround(reach * std::sin(turn))});
+					}
+				}
+				all.push_back(piece);
+				PatchEdits edits;
+				for (const Vec2i64& corner : piece) {
+					if (edits.adds.empty()) {
+						edits.adds.emplace_back();
+					}
+					edits.adds.back().ring.push_back(ground.toPlace(corner));
+				}
+				whole.applyPatch(edits);
+				seen.add(ground, std::span(&piece, 1));
+				const auto edgesOf = [&](const PatchableMesh& mesh) {
+					std::set<std::pair<Place, Place>> edges;
+					for (const Segment& edge : mesh.meshEdgesNear(discRound(site.planet, ground.origin(), 5 * size).box)) {
+						edges.emplace(edge.start, edge.end);
+					}
+					return edges;
+				};
+				const auto		  edges = edgesOf(seen.mesh());
+				const auto		  allEdges = edgesOf(whole);
+				std::vector<Ring> besides;
+				ASSERT_TRUE(std::ranges::includes(allEdges, edges)) << "size " << size << ", piece " << count;
+				for (const auto& [from, to] : allEdges) {
+					if (!edges.contains({from, to})) {
+						besides.push_back({ground.toMillimeters(from), ground.toMillimeters(to)});
+					}
+				}
+				for (const Ring& edge : besides) {
+					const Vec2i64 middle{(edge[0].x + edge[1].x) / 2, (edge[0].y + edge[1].y) / 2};
+					EXPECT_TRUE(
+						std::ranges::any_of(
+							besides,
+							[&](const Ring& other) { return &other != &edge && distanceToSegment(middle, other[0], other[1]) < 2.0; }
+						)
+					) << "size "
+					  << size << ", piece " << count;
+				}
+				cracks += besides.empty() ? 0 : 1;
+				++compared;
+			}
+			EXPECT_EQ(seen.mesh().validate(), "");
+		}
+	}
+	EXPECT_LT(cracks * 10, compared);
+}
+
+TEST(PatchableMeshArgs, OnlyGroundComesToAMeshThatOnlyGrows) {
+	const Site&	  site = sites().front();
+	const Frame	  ground = groundAt(site);
+	PatchableMesh mesh(site.planet, {.onlyGrows = true});
+	NavOutline	  square;
+	for (const Vec2i64& corner : {Vec2i64{0, 0}, Vec2i64{900, 0}, Vec2i64{900, 900}, Vec2i64{0, 900}}) {
+		square.ring.push_back(ground.toPlace(corner));
+	}
+	const PatchReport report = mesh.applyPatch({.adds = {square}});
+	EXPECT_THROW(mesh.applyPatch({.removes = report.added}), std::invalid_argument);
+	EXPECT_THROW(mesh.applyPatch({.moves = {{report.added.front(), square.ring}}}), std::invalid_argument);
+	square.blocked = true;
+	EXPECT_THROW(mesh.applyPatch({.adds = {square}}), std::invalid_argument);
+	EXPECT_EQ(mesh.validate(), "");
 }
 
 // A colonist walks 60 m in the open, over the pole at the sites that have one. The leg is the hull of the rims round each
