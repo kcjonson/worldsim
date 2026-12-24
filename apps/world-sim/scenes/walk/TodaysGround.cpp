@@ -94,7 +94,7 @@ namespace world_sim::walk {
 	bool TodaysGround::prepare(const glm::ivec2& viewport, float zoom) {
 		camera.setZoom(zoom);
 		constexpr auto kScale = static_cast<float>(WalkCamera::kPixelsPerMeter);
-		chunks->update(camera.center(), camera.visibleArea(viewport.x, viewport.y, kScale).sizeMeters);
+		chunks->update(camera.center(), camera.visibleGround(viewport.x, viewport.y, kScale).boxFrom(camera.center()).centredSize());
 		chunks->finishPendingGeneration();
 		return !chunks->viewsBuilding();
 	}
