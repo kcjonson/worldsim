@@ -3,6 +3,7 @@
 #include <math/DeterministicMath.h>
 #include <random/HashNoise.h>
 
+#include <algorithm>
 #include <numbers>
 
 namespace world::globe {
@@ -68,7 +69,8 @@ namespace world::globe {
 	}
 
 	float GroundNoise::Reader::at(double turn) {
-		return foundation::detail::lerp(along(rows[0], turn), along(rows[1], turn), blend);
+		// The row beside a pole can be over a wavelength from it, and a slope that long goes past 1.
+		return std::clamp(foundation::detail::lerp(along(rows[0], turn), along(rows[1], turn), blend), -1.0F, 1.0F);
 	}
 
 } // namespace world::globe
