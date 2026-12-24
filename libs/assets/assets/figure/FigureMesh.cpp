@@ -1492,12 +1492,16 @@ namespace assets {
 			const auto comingRound = [](const PlacedLump& placed) {
 				return !placed.lump->behind && !placed.seen.runs.empty();
 			};
+			// What stands off the head (a bun, a crest) is over its cloth; hair that lies on it, and an ear, are under.
+			const auto overCloth = [&](const PlacedLump& placed) {
+				return !headCloth.empty() && placed.lump->hair && !placed.lump->blend;
+			};
 			const auto fillOf = [&](const PlacedLump& placed, std::span<const glm::vec2> within) {
 				fillLump(placed.seen.outline, within, placed.lump->color, placed.lump->flat, figure.body.headToneLod);
 			};
 			// What is seen over the head of a lump, inside `within`: all of one that is toward the viewer, and of one coming
-			// round what is between the line where it meets the head and the outside of the head's rim. The half of that line's
-			// own rim is left clear, and where the line has none the head's rim gives way to the lump bit by bit.
+			// round what is between the line where it meets the head and the outside of the head's rim, or of the hat's. The half
+			// of that line's own rim is left clear, and where the line has none the head's rim gives way to the lump bit by bit.
 			const auto fillOver = [&](const PlacedLump& placed, std::span<const glm::vec2> within, bool openMeeting) {
 				const LumpSeen& seen = placed.seen;
 				if (seen.toward) {
@@ -1506,7 +1510,7 @@ namespace assets {
 				}
 				const glm::vec2 middle = project(volume.centre);
 				const float		off = openMeeting ? rimInset * seen.hidden : rimInset;
-				const float		clear = rimInset * kPastRim;
+				const float		clear = rimInset * kPastRim + (overCloth(placed) ? headCloth.back().loose : 0.0F);
 				for (const LumpSeen::Run& run : seen.runs) {
 					for (size_t point = 0; point + 1 < run.meeting.size(); ++point) {
 						const glm::vec2	 out = glm::normalize(run.edge[point] - middle);
@@ -1635,34 +1639,40 @@ namespace assets {
 			if (rims) {
 				stroke(outline, view.outlineColor, rimWidthMeters, true);
 			}
-			// What stands off the head (a bun, a crest) is over its cloth; hair that lies on it, and an ear, are under.
-			const auto overCloth = [&](const PlacedLump& placed) { return !cloths.empty() && placed.lump->hair && !placed.lump->blend; };
 			// What is seen of a lump grows from the head's edge as it comes round, so nothing pops.
 			const auto drawOver = [&](const PlacedLump& placed) {
 				const LumpSeen& seen = placed.seen;
-				const bool		openMeeting = placed.lump->blend || placed.lump->rimUnder;
 				if (!rims || placed.lump->rimUnder) {
-					fillOver(placed, seen.outline, openMeeting);
+					fillOver(placed, seen.outline, placed.lump->blend || placed.lump->rimUnder);
 					return;
 				}
-				// The rim of one coming round is there from behind the head, unless a hat went over it.
-				const bool rimmed = !seen.toward && !overCloth(placed);
-				if (!rimmed) {
-					fillOver(placed, seen.outline, openMeeting);
-				} else if (const Ring within = shrunk(seen.outline, rimInset); !within.empty()) {
-					fillOver(placed, within, openMeeting);
+				const Ring within = shrunk(seen.outline, rimInset);
+				if (placed.lump->blend) {
+					// All of it up to the head's rim, and past that what is inside its own, so the two rims run on as one.
+					for (const Ring& part : {clipConvex(seen.outline, shrunk(outline, rimInset)), within}) {
+						if (!part.empty()) {
+							fillOver(placed, part, true);
+						}
+					}
+					if (seen.toward) {
+						strokeOutside(seen.outline, outline, view.outlineColor, rimWidthMeters);
+					}
+					return;
 				}
-				if (seen.toward && !openMeeting) {
+				if (seen.toward) {
+					fillOver(placed, seen.outline, false);
 					stroke(seen.outline, view.outlineColor, rimWidthMeters, true);
 					return;
 				}
-				if (!rimmed) {
+				// The rim of one coming round is there from behind the head, unless a hat went over it.
+				if (overCloth(placed)) {
+					fillOver(placed, seen.outline, false);
 					strokeOutside(seen.outline, outline, view.outlineColor, rimWidthMeters);
+				} else if (!within.empty()) {
+					fillOver(placed, within, false);
 				}
-				if (!openMeeting) {
-					for (const LumpSeen::Run& run : seen.runs) {
-						stroke(run.meeting, view.outlineColor, rimWidthMeters, false);
-					}
+				for (const LumpSeen::Run& run : seen.runs) {
+					stroke(run.meeting, view.outlineColor, rimWidthMeters, false);
 				}
 			};
 			const auto drawFront = [&](bool over) {
@@ -1681,7 +1691,8 @@ namespace assets {
 					[&](const PlacedLump& placed, const Ring& within) { fillOver(placed, within, false); }
 				);
 				// From above a mass behind the head stands well clear of it. At eye level little of it does, and the rims of the
-				// head and of a mass in front would cover that, so what is past the head is painted again, clear of any hat.
+				// head and of a mass in front would cover that, so what is past the head is painted again, clear of a hat unless
+				// it is coming round over it.
 				if (projection.steepCheats >= 1.0F || !rims) {
 					return;
 				}
@@ -1690,8 +1701,10 @@ namespace assets {
 						continue;
 					}
 					ScratchVector<Ring> past = convexDifference(shrunk(placed.seen.outline, rimInset), outline);
-					for (const PartCloth& cloth : cloths) {
-						past = convexDifference(std::move(past), cloth.rims);
+					if (!over || !comingRound(placed)) {
+						for (const PartCloth& cloth : cloths) {
+							past = convexDifference(std::move(past), cloth.rims);
+						}
 					}
 					for (const Ring& piece : past) {
 						fillOf(placed, piece);

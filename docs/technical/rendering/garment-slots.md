@@ -275,20 +275,20 @@ What can grow is the number of vertices copied, and drawn outfits have more. Tri
 |---|---|---|---|
 | Settler | 1,515 | | |
 | Long Coat, and the tuxedo | 1,673 | 2,177 | |
-| Dress under an open coat | | 2,535 | 2,568 |
+| Dress under an open coat | | 2,535 | 2,552 |
 
 On the head, with nothing else worn, the most at eight headings, walking, with a bun and with long hair:
 
 | Pixels a metre | 4 | 8 | 24 | 48 | 96 |
 |---|---|---|---|---|---|
-| Nothing | 117 | 127 | 1,633 | 9,963 | 13,117 |
-| Today's Helmet, measured | 117 | 127 | 1,566 | 9,821 | 12,902 |
-| Drawn headband | 141 | 169 | 1,875 | 10,511 | 13,661 |
-| Drawn cap | 136 | 170 | 1,956 | 10,969 | 14,258 |
-| Drawn helmet | 149 | 194 | 2,080 | 11,162 | 14,271 |
-| Drawn cap under the helmet | 173 | 219 | 2,404 | 11,547 | 14,677 |
+| Nothing | 117 | 127 | 1,626 | 9,975 | 13,120 |
+| Today's Helmet, measured | 117 | 127 | 1,566 | 9,811 | 12,885 |
+| Drawn headband | 141 | 169 | 1,859 | 10,523 | 13,665 |
+| Drawn cap | 136 | 170 | 1,984 | 11,002 | 14,283 |
+| Drawn helmet | 149 | 194 | 2,101 | 11,180 | 14,289 |
+| Drawn cap under the helmet | 173 | 219 | 2,384 | 11,570 | 14,698 |
 
-Asleep is the most a dress under an open coat takes at 24, 2,585, because both insides show.
+Asleep is the most a dress under an open coat takes at 24, 2,562, because both insides show.
 
 So on paper the cost per colonist per frame does rise, by about a third, and this design doesn't claim otherwise. The timing says what it costs before a shipped garment is redrawn. Until then tests hold a ceiling at 24, the proof's counts rounded up: 2,200 for the tuxedo and 2,600 for the dress under a coat. If fifty figures cost too much, the numbers to turn, in order: `clothColumns` at 24, the big shapes' 12%, then the lit pass on cloth.
 

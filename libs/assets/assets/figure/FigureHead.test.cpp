@@ -251,6 +251,44 @@ TEST_F(FigureHeadTest, ALumpComesRoundTheHeadWithNoJump) {
 		EXPECT_GT(comesIntoSight, 0);
 		EXPECT_GT(ears, 0);
 	}
+	// And it is painted so: just before a mass that has no rim on the head faces the viewer, it is hair right up to where it
+	// meets the head, but at the ends, which are under the head's rim.
+	const ViewProjection view = viewProjection(Viewpoint::Front, human->view);
+	size_t				 looked = 0;
+	for (const char* style : {"Bob", "Long"}) {
+		const FigureBody body = person(style, Beard::None);
+		for (const float degrees : {86.0F, 89.0F}) {
+			FigureMeshArgs args{
+				.figure = *human->figure,
+				.body = body,
+				.outfit = {},
+				.clip = *human->figure->clip("stand"),
+				.turnRadians = glm::radians(degrees),
+				.level = detailLevelFor(human->figure->detailLevels, 96.0F),
+				.viewpoint = Viewpoint::Front,
+				.view = human->view,
+			};
+			const FigurePose pose = poseOf(args);
+			const FigureHead described = head(body, 96.0F, nullptr, view.steepCheats);
+			const Ellipsoid	 skull{.centre = pose.joints[kHeadJoint], .radii = described.radii, .axes = pose.headAxes};
+			const FigureMesh built = buildFigureMesh(args);
+			for (const HeadLump& lump : described.lumps) {
+				const LumpSeen seen = lumpSeen(skull, lump.direction, lump.radii, 30, view);
+				if (!lump.blend || seen.toward) {
+					continue;
+				}
+				for (const LumpSeen::Run& run : seen.runs) {
+					for (size_t point = 4; point + 4 < run.meeting.size(); ++point) {
+						const glm::vec2 toEdge = glm::normalize(run.edge[point] - run.meeting[point]);
+						const auto		top = topColorAt(built, run.meeting[point] + 0.5F * halfRim * toEdge);
+						++looked;
+						EXPECT_TRUE(top.has_value() && isHair(*top)) << style << " at " << degrees << ", point " << point;
+					}
+				}
+			}
+		}
+	}
+	EXPECT_GT(looked, 20U);
 }
 
 // With few points an outline's edge can cross the head from outside to outside.

@@ -635,36 +635,37 @@ TEST_F(HeadClothTest, HairBehindTheHeadIsNotOverAHatAtEyeLevel) {
 }
 
 // A bun coming round over a headband is one piece of hair, as on a bare head: no line where the head's edge goes under it.
-// A few points of it are the band's own edge.
 TEST_F(HeadClothTest, ABunComingRoundIsWholeOverAHeadband) {
-	const ViewProjection view = viewProjection(Viewpoint::Front, human->view);
-	const FigureBody	 body = person("Bun");
-	for (const float degrees : {30.0F, 45.0F, 315.0F, 330.0F}) {
-		const auto drawn = [&](const std::vector<FigureWorn>& outfit) {
-			FigureMeshArgs args = argsOf(body, outfit, "stand", degrees, 48.0F);
-			args.viewpoint = Viewpoint::Front;
-			return buildFigureMesh(args);
-		};
-		const FigureMesh bare = drawn({});
-		const FigureMesh banded = drawn(wearing({"Headband"}));
-		FigureMeshArgs	 args = argsOf(body, {}, "stand", degrees, 48.0F);
-		args.viewpoint = Viewpoint::Front;
-		const FigurePose			 pose = poseOf(args);
-		const Ellipsoid				 skull{.centre = pose.joints[kHeadJoint], .radii = body.headRadii, .axes = pose.headAxes};
-		const glm::vec2				 middle = projectToView(skull.centre, view);
-		const std::vector<glm::vec2> edge = outlineOf(skull, 96, view);
-		size_t						 hair = 0;
-		size_t						 broken = 0;
-		for (const glm::vec2 at : edge) {
-			// Just past the head's edge, where its rim would be.
-			const glm::vec2 point = at + 0.004F * glm::normalize(at - middle);
-			if (const auto top = topColorAt(bare, point); top.has_value() && isTone(*top, body.parameters.hairColor)) {
-				++hair;
-				broken += isTone(*topColorAt(banded, point), body.parameters.hairColor) ? 0U : 1U;
+	const FigureBody body = person("Bun");
+	for (const Viewpoint viewpoint : {Viewpoint::Game, Viewpoint::Front}) {
+		const ViewProjection view = viewProjection(viewpoint, human->view);
+		size_t				 hair = 0;
+		for (const float degrees : {30.0F, 45.0F, 315.0F, 330.0F}) {
+			const auto argsIn = [&](const std::vector<FigureWorn>& outfit) {
+				FigureMeshArgs args = argsOf(body, outfit, "stand", degrees, 96.0F);
+				args.viewpoint = viewpoint;
+				return args;
+			};
+			const FigurePose pose = poseOf(argsIn({}));
+			const Ellipsoid	 skull{.centre = pose.joints[kHeadJoint], .radii = body.headRadii, .axes = pose.headAxes};
+			const glm::vec2	 middle = projectToView(skull.centre, view);
+			const FigureMesh bare = nearTo(buildFigureMesh(argsIn({})), middle, 0.25F);
+			const FigureMesh banded = nearTo(buildFigureMesh(argsIn(wearing({"Headband"}))), middle, 0.25F);
+			for (const glm::vec2 at : outlineOf(skull, 48, view)) {
+				// From the head's edge out past the band's outline.
+				for (const float past : {0.0F, 0.004F, 0.014F}) {
+					const glm::vec2 point = at + past * glm::normalize(at - middle);
+					if (const auto top = topColorAt(bare, point); top.has_value() && isTone(*top, body.parameters.hairColor)) {
+						++hair;
+						const auto over = topColorAt(banded, point);
+						EXPECT_TRUE(over.has_value() && isTone(*over, body.parameters.hairColor))
+							<< (viewpoint == Viewpoint::Game ? "from above" : "from the front") << " at " << degrees << ", " << past
+							<< " past the head at " << at.x - middle.x << ", " << at.y - middle.y;
+					}
+				}
 			}
 		}
-		EXPECT_GT(hair, 3U) << degrees;
-		EXPECT_LE(3 * broken, hair) << degrees << ": " << broken << " of " << hair;
+		EXPECT_GT(hair, 40U);
 	}
 }
 
