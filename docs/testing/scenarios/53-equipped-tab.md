@@ -1,7 +1,7 @@
 # Scenario 53: Equipped tab
 
 **Status:** ready  
-**Last verified:** 2026-12-23, every step (RelWithDebInfo), by injected input, the look read from screenshots
+**Last verified:** 2026-12-23, every step but Enter and left in the tree in 7 (RelWithDebInfo), by injected input, the look read from screenshots; not since colonists change clothes came in
 
 A colonist's details show them in what they have on, with the twelve clothing slots on either side and the selected one in a sidebar ([Clothing screens](../../design/game-systems/colonists/clothing/screens.md#colonist-details-equipped-tab)).
 
