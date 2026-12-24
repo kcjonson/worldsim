@@ -87,8 +87,8 @@ namespace world_sim::walk {
 
 	TodaysGround::~TodaysGround() = default;
 
-	void TodaysGround::moveBy(const glm::dvec2& eastNorthMeters) {
-		camera.setCenter(camera.center() + eastNorthMeters);
+	void TodaysGround::moveBy(const glm::dvec2& onScreenMeters) {
+		camera.setCenter(camera.center() + onScreenMeters);
 	}
 
 	bool TodaysGround::prepare(const glm::ivec2& viewport, float zoom) {

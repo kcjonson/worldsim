@@ -26,7 +26,8 @@ namespace world_sim::walk {
 		TodaysGround(const worldview::GroundTileBank& tiles, const world::grove::CanopyCover& canopy, const Args& args);
 		~TodaysGround();
 
-		void moveBy(const glm::dvec2& eastNorthMeters);
+		// Right and down the screen, where the game draws south at the top.
+		void moveBy(const glm::dvec2& onScreenMeters);
 
 		// False while chunks in view are still being made.
 		bool prepare(const glm::ivec2& viewport, float zoom);

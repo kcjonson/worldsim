@@ -279,7 +279,7 @@ namespace {
 					);
 				}
 			} else if (today && step != glm::dvec2(0.0)) {
-				today->moveBy({step.x, -step.y});
+				today->moveBy(step);
 			}
 			isComplete = false;
 			return {.body = describe()};
@@ -384,6 +384,7 @@ namespace {
 					LOG_ERROR(Game, "Walk: there is no %s to time at this latitude", worldgen::biomeToString(kind.biome));
 				}
 				setPlanet(withRiver(kind.riverMeters));
+				today.reset(); // two can't have their sheets active at once
 				today = std::make_unique<TodaysGround>(
 					world_sim::groundTiles(),
 					canopy,
