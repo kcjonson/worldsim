@@ -15,6 +15,7 @@
 #include "world/chunk/ChunkManager.h"
 #include "world/chunk/SurfaceField.h"
 #include "assets/placement/RenderFrame.h"
+#include "world/rendering/GroundLook.h"
 #include "world/rendering/GroundTileBank.h"
 #include "world/rendering/TileNoiseLattices.h"
 
@@ -169,9 +170,6 @@ class ChunkRenderer {
 	/// Releases the textures of the chunks the View hold gave back since the last frame.
 	void followChanges();
 
-	/// Set every tunable uniform from the Tunables registry (once per frame).
-	void applyTunables() const;
-
 	/// Set the land field's uniforms (once per frame): its tunables through
 	/// SurfaceFieldParams, so the shader gets the exact values an evaluation on the
 	/// CPU uses, seeded from the world, and the fine warp octaves worth drawing at
@@ -265,17 +263,7 @@ class ChunkRenderer {
 	};
 	UniformLocations loc;
 
-	/// The ground's tunables the CPU turns into per-frame uniforms; the ones the
-	/// shader reads as they stand ride tunableUniforms.
-	struct GroundTunables {
-		const float* lodBias = nullptr;			 ///< added to every surface's mip level
-		const float* hexMinPxPerMeter = nullptr; ///< below it, one sample a pixel
-		const float* blendGain = nullptr;		 ///< Mikkelsen's r near, mid and far (3 values)
-		const float* macroAmp = nullptr;		 ///< scales every def's macro tint amplitude
-		const float* macroMidAmp = nullptr;		 ///< value swing of the macro's mid octave
-		const float* macroFineAmp = nullptr;	 ///< and of its fine one
-	};
-	GroundTunables groundLook;
+	GroundLook groundLook;
 
 	/// The water noises' tunables, which the CPU turns into each chunk's lattice origins.
 	struct WaterNoiseTunables {
@@ -289,13 +277,7 @@ class ChunkRenderer {
 	};
 	WaterNoiseTunables waterNoise;
 
-	/// A tunable's uniform: its location and the registry storage it reads.
-	struct TunableUniform {
-		int location = -1;
-		const float* values = nullptr;
-		size_t count = 1;
-	};
-	std::vector<TunableUniform> tunableUniforms;
+	std::vector<GroundLookUniform> lookUniforms;
 };
 
 }  // namespace worldview

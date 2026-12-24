@@ -4,6 +4,7 @@ add_library(world-view
     world/rendering/BakedChunkRenderer.cpp
     world/rendering/Bc3.cpp
     world/rendering/GroundcoverRenderer.cpp
+    world/rendering/GroundLook.cpp
     world/rendering/GroundPairs.cpp
     world/rendering/GroundTileBank.cpp
     world/rendering/GroundTileBaker.cpp
@@ -38,6 +39,11 @@ add_library(world-view
     world/rendering/FigureStage.cpp
     world/rendering/LooseItem.cpp
     world/rendering/PackagedLayout.cpp
+    world/rendering/globe/ChunkPicture.cpp
+    world/rendering/globe/GlobeGroundRenderer.cpp
+    world/rendering/globe/GlobeLattice.cpp
+    world/rendering/globe/GroundCamera.cpp
+    world/rendering/globe/ShorePicture.cpp
 )
 
 target_include_directories(world-view
@@ -129,7 +135,28 @@ add_custom_command(
     VERBATIM
 )
 
-add_custom_target(world-view-shaders ALL DEPENDS ${WORLD_VIEW_SHADERS_STAMP})
+# The round planet's ground (globe/), checked and staged the same way.
+file(GLOB_RECURSE GLOBE_SHADER_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/world/rendering/globe/shaders/*"
+)
+set(GLOBE_SHADERS_STAMP "${CMAKE_BINARY_DIR}/shaders/.globe_shaders_copied")
+add_custom_command(
+    OUTPUT ${GLOBE_SHADERS_STAMP}
+    COMMAND ${CMAKE_COMMAND}
+        -DGLSLANG=${CEDAR_GLSLANG_VALIDATOR}
+        -DSHADERS=${CMAKE_CURRENT_SOURCE_DIR}/world/rendering/globe/shaders
+        -DDIR=${WORLD_VIEW_GENERATED_DIR}/globe-shader
+        -P ${CMAKE_SOURCE_DIR}/cmake/check-shaders.cmake
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        ${CMAKE_CURRENT_SOURCE_DIR}/world/rendering/globe/shaders
+        ${CMAKE_BINARY_DIR}/shaders
+    COMMAND ${CMAKE_COMMAND} -E touch ${GLOBE_SHADERS_STAMP}
+    DEPENDS ${GLOBE_SHADER_SOURCES} ${CMAKE_SOURCE_DIR}/cmake/check-shaders.cmake "${CEDAR_GLSLANG_VALIDATOR}"
+    COMMENT "Checking and staging the round planet's ground shader"
+    VERBATIM
+)
+
+add_custom_target(world-view-shaders ALL DEPENDS ${WORLD_VIEW_SHADERS_STAMP} ${GLOBE_SHADERS_STAMP})
 add_dependencies(world-view world-view-shaders)
 
 # Tests
