@@ -2,7 +2,7 @@
 
 ## Summary
 
-A garment is one thing a [figure](figures.md) wears: a shirt, trousers, a coat, a helmet, a pack. It says which clothing slot it is worn in, which decides what it can be worn with and what it is drawn over, and what type of garment it is. Most of a garment is pieces. A piece names a bone and covers it from one fraction along the bone to another, standing off the body by a distance in metres. Because a piece sits on the bone and is offset from the body's own cross-sections, it fits any body without being redrawn. A garment can also be [drawn](#drawings): flat SVG files, one for the front and one for the back of each part of the body it covers, which the game wraps round whoever wears it. The game's own garments are made of pieces.
+A garment is one thing a [figure](figures.md) wears: a shirt, trousers, a coat, a helmet, a pack. It says which clothing slot it is worn in, which decides what it can be worn with and what it is drawn over, and what type of garment it is. Cloth is [drawn](#drawings): flat SVG files, one for the front and one for the back of each part of the body it covers, which the game wraps round whoever wears it. Solid things are measured: a [piece](#piece) names a bone and covers it from one fraction along the bone to another, standing off the body by a distance in metres, and a [cap](#cap) or a [pack](#pack) is a shape set on it. Both fit any body without being redrawn, and one garment can have both. The game's own garments are drawn, but for the Backpack and the Breastplate's plates on the shoulders, arms, and shins.
 
 A garment is an [asset definition](asset-definitions.md) with `<assetType>garment</assetType>`. A figure wears garments through the outfits on its own def.
 
@@ -191,7 +191,7 @@ A helmet, a cap, or a headband goes on `head`, and one drawing fits every head. 
 - A mask (`Face`) goes under a helmet (`Head`) and shows only in the helmet's opening. A cap and a helmet are both on the head, so nobody wears the two.
 - A wide brim can't be drawn: the cloth lies on the head, up to 0.3 m off it all round, and a brim stands out flat. The game has no brims yet.
 
-Until the game's own garments are drawn too, a drawn garment is painted over every one made of pieces, whatever their slots are: a drawn mask under today's Helmet comes out on top of it.
+A piece is painted over the drawn cloth of what is worn under its garment, and what its own garment draws there is painted over it. So the Breastplate's plates go over drawn trousers and sleeves. A `<cover>` is painted under all drawn cloth on the head.
 
 A side is drawn as somebody facing it sees it, so on a front the wearer's left is at the right edge. The left and right edges are the seams where front and back meet. A line that crosses a seam at the same height on both runs on round the body, and one straight across an arm goes round it as a ring. The first 30 units of an arm or a leg climb the ball of the joint, and its whole top edge is one point there, the middle of the ball. A strip left empty at the top shows as a plain disc on the shoulder, and stripes across it become rings round that point.
 
@@ -419,7 +419,7 @@ A stroke round the bone at one fraction: a cuff, a quilting line.
 
 ### Level of detail
 
-A garment has no simpler version for far zooms. Tag the pieces and decals that should drop out when the wearer is small, with the same `lod` a figure uses ([Figures: level of detail](figures.md#level-of-detail)): a number of pixels a metre, and the node is drawn at a detail level whose density is at or above it. The shipped garments tag the belt and the open collar 24 and the button line and the buckle 48, so a colonist a few pixels tall is a shirt, trousers, and shoes in flat colour.
+A garment has no simpler version for far zooms. Tag the pieces and decals that should drop out when the wearer is small, with the same `lod` a figure uses ([Figures: level of detail](figures.md#level-of-detail)): a number of pixels a metre, and the node is drawn at a detail level whose density is at or above it. The shipped garments tag belts, collars, and cuffs 24 and buttons, pockets, stitching, and buckles 48, so a colonist a few pixels tall is a shirt, trousers, and shoes in flat colour.
 
 ### Outfits
 
@@ -464,19 +464,46 @@ Which outfit a new figure starts in, and what its garments are made of, is the f
     </capabilities>
     <garment fits="Human" wornIn="Bottoms" materialGroup="cloth">
       <color name="main"/>
+      <color name="seam" shade="0.66"/>
       <color name="trim" value="#2B2119"/>
-      <piece bone="torso" from="0" to="0.44" standOff="0.01"/>
-      <piece bone="thigh" from="0" to="1" standOff="0.012"/>
-      <piece bone="shin" from="0" to="1" standOff="0.012 0.022"/>
-      <piece bone="torso" from="0.39" to="0.45" standOff="0.015" color="trim" over="1" lod="24">
-        <patch color="#C9A44A" points="0.4,-7 0.4,7 0.44,7 0.44,-7" lod="48"/>
-      </piece>
+      <color name="buckle" value="#C9A44A"/>
+      <slot name="body" loose="0.012"/>
+      <slot name="left-leg" loose="0.012 0.022"/>
+      <slot name="right-leg" mirror="left-leg"/>
     </garment>
   </AssetDef>
 </AssetDefinitions>
 ```
 
-The trim is a fixed brown, so the belt is leather whatever the cloth. The last piece is that belt: a narrow band in the trim colour, over the waistband, worn from 24 pixels a metre up. Its patch is the brass buckle, 7 degrees either side of the front, drawn from 48.
+The trim is a fixed brown, so the belt is leather whatever the cloth. Beside it are `body-front.svg`, `body-back.svg`, `left-leg-front.svg`, and `left-leg-back.svg`; the right leg is the left one mirrored. `body-front.svg`:
+
+```xml
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 260">
+  <path data-color="main" d="M0,162 H200 V260 H0 Z"/>
+  <path data-color="trim" data-lod="24" d="M0,166 H200 V185 H0 Z"/>
+  <g data-lod="48" data-color="main">
+    <path d="M44,163 H52 V188 H44 Z"/>
+    <path d="M148,163 H156 V188 H148 Z"/>
+  </g>
+  <path data-color="buckle" data-lod="48" d="M87,163 H113 V188 H87 Z"/>
+  <path data-color="trim" data-lod="48" d="M93,169 H107 V182 H93 Z"/>
+  <g data-lod="48" data-color="seam" fill="none" stroke="#000000" stroke-width="3">
+    <path d="M100,188 V250"/>
+    <path d="M112,188 V226 Q111,238 100,241"/>
+    <path d="M40,187 Q36,214 8,220"/>
+    <path d="M160,187 Q164,214 192,220"/>
+  </g>
+</svg>
+```
+
+In order: the cloth from the waist down, the belt over it, drawn from 24 pixels a metre up, then what shows from 48: two belt loops, the buckle with the belt through it, and the fly and the pockets as stitched lines. The cloth runs to 260, the bottom of the body, and each leg begins again at the hip, so there is no gap between them. `left-leg-front.svg` is the leg, with a line of stitching over the hem:
+
+```xml
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 330">
+  <path data-color="main" d="M0,0 H100 V330 H0 Z"/>
+  <path data-color="seam" data-lod="48" d="M0,313 H100 V316 H0 Z"/>
+</svg>
+```
 
 ## Validation errors
 

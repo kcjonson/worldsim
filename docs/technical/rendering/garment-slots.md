@@ -1,7 +1,7 @@
 # Garments drawn on slots: technical design
 
 Created: 2026-12-22
-Status: Design. Every slot is drawn on figures, and a garment is drawn by itself (section 8). The shipped garments still draw the measured way.
+Status: Design. Every slot is drawn on figures, and a garment is drawn by itself (section 8). The shipped garments are drawn, but for the Backpack and the Breastplate's shoulder, arm, and shin plates. The code of the measured way is still there, for the second half of the redraw to delete.
 
 How a garment drawn flat, on the slots of [Clothing](../../design/game-systems/colonists/clothing/garment-art.md), becomes triangles on a figure. The design doc says what the player and the artist get; this one settles how. It builds on [Skeleton figures](./skeleton-figures.md) (4.7 garments, 5.4 lofting, 5.5 layers, 5.8 part order, 5.14 caching), whose code is in `libs/assets/assets/figure/`. The slots here are parts of the body a drawing covers. What a garment is worn in, a clothing slot such as Tops, and the order that puts worn garments in, are Skeleton figures 4.7 and 4.8; here an outfit arrives innermost first and nothing sorts it again.
 
@@ -110,7 +110,7 @@ The torso's six keys are part of the contract. A garment with slots, fitted to a
 
 The cloth hangs in the loft `hangOf` builds today (`FigureGarments.cpp`): three rings that each hold both legs, and over a seated lap the drape along the thighs with the fall from the knees. Two things change.
 
-- **The hem comes from the drawing.** `y` 0, 150, and 300 are fixed places on the body, and the hem is the lowest point drawn on either side. A hem at `y` up to 150 is `y / 150` thigh lengths; past it, `1 + (y - 150) / 150 * (shin length / thigh length)`. Over a seated lap the same length is measured along the thighs and down from the knees. On the loft, 0 is the top ring, the hem is the last ring, and the middle ring is at `y` 150, or at half the hem when the hem is above the knee; linear between.
+- **The hem comes from the drawing.** `y` 0, 150, and 300 are fixed places on the body, and the hem is the lowest point drawn on either side. A hem at `y` up to 150 is `y / 150` thigh lengths; past it, `1 + (y - 150) / 150 * (shin length / thigh length)`. Over a seated lap the same length is measured along the thighs and down from the knees, and the hem draws in to three quarters of its width, since cloth as wide at the knees as at the hips looks like a board. On the loft, 0 is the top ring, the hem is the last ring, and the middle ring is at `y` 150, or at half the hem when the hem is above the knee; linear between.
 - **`loose` replaces `standOff` and `flare`.** Each ring stands off by the looseness at its `y`, the end value being at the hem.
 
 `legs` begins where `body` ends. In a garment that draws both, `legs`'s start looseness has to equal `body`'s end looseness, and the two are pushed outward together (section 4), so there's no step at the waist.
@@ -190,11 +190,11 @@ Measured pieces hide what's under them (`PartStretch` shows only the highest ran
 ### Painting one part
 
 1. The outline of a clothed part's skin and of every slot layer, in the outline colour (section 5). Then what the joint puts back over them (below).
-2. The skin and the measured pieces, each measured stretch's outline and then its fill, as today. A measured hem or cuff keeps its line, which is only there because its outline is painted over the stretch beside it.
-3. Each cloth layer, innermost first. Its pieces in their colour times the figure's `shade`; then the pieces again in full colour, clipped to the convex hull of the part's lit rings at that layer's stand-off. A piece wholly inside the hull is painted once, in full colour. A level that doesn't draw the part's tone paints one flat tone.
+2. The skin and the measured pieces, each measured stretch's outline and then its fill, as today. A piece of a garment worn over drawn cloth waits for that cloth, and goes on after it. A measured hem or cuff keeps its line, which is only there because its outline is painted over the stretch beside it.
+3. Each cloth layer, innermost first. Its pieces in their colour times the figure's `shade`; then the pieces again in full colour, clipped to the convex hull of the part's lit rings at that layer's stand-off. For the `body` of a garment with `legs` the hull takes in the skirt down to its hem, so that no shaded band crosses it where the body ends. A piece wholly inside the hull is painted once, in full colour. A level that doesn't draw the part's tone paints one flat tone.
 4. Shells, then caps, as today.
 
-Slot cloth's outlines come before its fills because an outline reaches past its shape. Painted in turn, a jacket's would run across the shirt in its opening.
+Slot cloth's outlines come before its fills because an outline reaches past its shape. Painted in turn, a jacket's would run across the shirt in its opening. They are one colour, so two that fill the shape round both, but for 0.6 of a square pixel, are painted as that shape, and one inside another isn't painted.
 
 ### Across a joint
 
@@ -210,7 +210,7 @@ A part painted later has its outline over the part painted earlier. `Builder::dr
 
 "The legs under the cloth" are the thighs, and the shins too when the lowest hem is past the knee, as today. Shins and feet that aren't under it keep their own entries, `after` the far one, and before or after the near one by the plane the longest hem is in: what comes out below the cloth is past that plane, so it is in front of the cloth when the cloth's mouth is toward the viewer (lying with his feet this way) and behind it when it isn't (standing). Over a seated lap the hem is over the feet. Both entries are `trunk`, so arms are ordered against them as they are against a hang today.
 
-A figure whose only hangs are measured has the near entry alone, which paints the legs and then the hang. A measured hang goes all the way round and has no far side to see, and this keeps the shipped Coat as it was.
+A figure whose only hangs are measured has the near entry alone, which paints the legs and then the hang. A measured hang goes all the way round and has no far side to see.
 
 With more than one `legs` layer, the outer's rings grow until the outer clears the inner loft by 0.005, down to whichever hem is the higher. A ring grows as far on every side, not in proportion: a seated lap is deep, and growing in proportion to it made a coat very wide. The underside of a lap is left out, since it is out of sight.
 
@@ -269,20 +269,22 @@ Horns and plumes, which the design doc wants measured, aren't designed here: `<c
 
 Nothing changes in how a figure is kept. `FigureKey` already carries `person`, a number for each distinct body and set of worn garments (`FigureKey.cpp`), and cloth is part of the same mesh, so there is no new key field, no second mesh, and no second draw. A drawn garment is built with the figure, on the figure builder's threads ([Skeleton figures](./skeleton-figures.md), section 5.15), and a build reads its drawings and its colours from the look, which keeps them, never from the asset registry.
 
-Nothing is copied each frame. A mesh is uploaded once, when it is first drawn, and drawn from the GPU after that. So what an outfit with more triangles makes longer is its build on those threads, once for each step a walker takes and once for someone holding still, the one upload of each mesh, and the drawing of it. Triangles at 24, walking:
+Nothing is copied each frame. A mesh is uploaded once, when it is first drawn, and drawn from the GPU after that. So what an outfit with more triangles makes longer is its build on those threads, once for each step a walker takes and once for someone holding still, the one upload of each mesh, and the drawing of it. Triangles at 24, walking, the most over eight headings and four moments of the clip on the base body:
 
-| | Today | Proof | Built |
-|---|---|---|---|
-| Settler | 1,515 | | |
-| Long Coat, and the tuxedo | 1,673 | 2,177 | |
-| Dress under an open coat | | 2,535 | 2,568 |
+| | Measured | Drawn |
+|---|---|---|
+| Settler | 1,611 | 1,897 |
+| Jacket | 1,776 | 2,007 |
+| Guard | 1,516 | 2,391 |
+| Coat | 1,701 | 2,672 |
+| Tuxedo | | 2,130 |
 
 On the head, with nothing else worn, the most at eight headings, walking, with a bun and with long hair:
 
 | Pixels a metre | 4 | 8 | 24 | 48 | 96 |
 |---|---|---|---|---|---|
 | Nothing | 117 | 127 | 1,633 | 9,963 | 13,117 |
-| Today's Helmet, measured | 117 | 127 | 1,566 | 9,821 | 12,902 |
+| The old Helmet, measured | 117 | 127 | 1,566 | 9,821 | 12,902 |
 | Drawn headband | 141 | 169 | 1,875 | 10,511 | 13,661 |
 | Drawn mask, over the crown | 136 | 170 | 1,956 | 10,969 | 14,258 |
 | Drawn helmet | 149 | 194 | 2,080 | 11,162 | 14,271 |
@@ -290,7 +292,7 @@ On the head, with nothing else worn, the most at eight headings, walking, with a
 
 Asleep is the most a dress under an open coat takes at 24, 2,585, because both insides show.
 
-So on paper a colonist in drawn clothes has about a third more triangles to build, upload, and draw. The timing says what that costs before a shipped garment is redrawn. Until then tests hold a ceiling at 24, the proof's counts rounded up: 2,200 for the tuxedo and 2,600 for the dress under a coat. If fifty figures cost too much, the numbers to turn, in order: `clothColumns` at 24, the big shapes' 12%, then the lit pass on cloth.
+So a colonist in drawn clothes has from an eighth to nearly three fifths more triangles to build, upload, and draw, and about half of them are the outline. The shipped garments were redrawn before that was timed; the timing (WOR-1595, Time fifty dressed colonists and set the garment triangle budget) says what it costs. Until then tests hold a ceiling at 24, the proof's counts rounded up: 2,200 for the tuxedo and 2,600 for the dress under a coat. If fifty figures cost too much, the numbers to turn, in order: `clothColumns` at 24, the big shapes' 12%, then the lit pass on cloth.
 
 A figure's mesh has at most 65,535 vertices. One that would have more is drawn as at the finest level under its own that fits (`FigureMesh::level` says which; 48 is cut nearly as fine as 96, so it can be 24), and `FigureDrawing` logs a warning once for each person in each set of clothes. The same goes for one cut among an item's strips, as on a chair, since its slices share the one mesh.
 
@@ -304,11 +306,11 @@ It wraps the garment on the figure's base body, standing, seen by `Viewpoint::Fr
 
 - The arms are turned out 17 degrees. That lifts the ball of the shoulder above the collar, so each sleeve, its glove with it, is let down until its top is no higher than the trunk beside it. A pair of gloves with no sleeves is brought together, 5 cm apart.
 - Order: every outline; the inside of every back, in its colour times `shade` cubed (about 0.44); then the outsides, the near side of each leg, `legs`, `body`, the arms, hands, feet, and `head`; then caps. No order rule runs.
-- It's flat, so it is cut with the coarsest level's columns and one row at each place down a body, with the asked level's curve and `data-lod`. Outlines of neighbouring cells are joined where the hollow between them is under 0.15 of a pixel. A shirt is 102 triangles at 24, against the proof's 1,223, and the most any garment takes there is 342, the test open coat.
+- It's flat, so it is cut with the coarsest level's columns and one row at each place down a body, with the asked level's curve and `data-lod`. Outlines of neighbouring cells are joined where the hollow between them is under 0.15 of a pixel. A shirt is 218 triangles at 24, against the proof's 1,223, and the most any garment takes there is 375, the Long Coat.
 - Cloth below the hips on `body` follows the line of the skirt under it, so the two meet without a step.
 - A garment that is only a pack is seen from behind, the side with something on it.
 
-The measured pieces of the garments shipped today come out the same way. What only they need is `MeasuredPicture.cpp`, which goes with them in the redraw.
+Measured pieces come out the same way. What only they need is `MeasuredPicture.cpp`, which goes with them in the redraw.
 
 `AssetRegistry::garmentTemplate(defName, material)` keeps one template a garment and material, with the detail levels of the figure it fits, so two alike share a mesh and the instanced renderer picks the level by zoom. It never changes with a pose, so none of this goes through the figure builder. The frame that first draws a garment in a material builds its level at 24, 12 triangles for the Backpack to 293 for the Helmet; the other levels are built off the main thread, as any template's are. `templateId` of a garment is the one in its usual material. `buildMeshes` gives the same picture to the asset manager.
 
@@ -386,7 +388,7 @@ All in the redraw, in one change with the redrawn garments. The wardrobe's `<dye
 
 **Stays**: the Backpack whole, that is `<pack>` with its `<ring>` and `<backLine>`, and its strap `<shell>` with `<line>` (`DecalKind::Ring` stays for the pack's band); `<cap>`, for the Breastplate's shoulder plates; `hangOf`'s rings; the skin's repaint at joints; `wornDuring`; one `<pack>` an outfit.
 
-Until that change a figure can wear both kinds. Slot cloth paints over measured cloth on the same part, and stacking counts both. No shipped outfit mixes them, so only a test garment shows it.
+A figure can wear both kinds, as the Guard does. On one part each garment's measured pieces go over the drawn cloth of those under it, and stacking counts both.
 
 ## 13. The slices
 
@@ -431,7 +433,7 @@ The redraw owns `assets/world/garments/`, section 12's list, and scenario 39, wh
 
 ### The garment alone
 
-Owns `GarmentPicture.h/.cpp`, `AssetRegistry::garmentTemplate`, `LooseItem.h/.cpp` in world-view, and a garment's page in `apps/asset-manager`. It was built before the redraw, so it draws the measured garments too.
+Owns `GarmentPicture.h/.cpp`, `AssetRegistry::garmentTemplate`, `LooseItem.h/.cpp` in world-view, and a garment's page in `apps/asset-manager`. It was built before the redraw, so it draws measured garments too.
 
 Tests: `GarmentPicture.test` (the inside of the back shows in an open coat and an empty helmet and is covered under a closed front; no shoulder above the collar; the ceiling), `LooseItem.test` (every garment on the ground is drawn), and `SelectionSystem.test` (clicked and outlined where it lies). Scenarios 06 and 48 have the steps.
 
