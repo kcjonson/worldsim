@@ -107,7 +107,7 @@ namespace construction {
 		OpeningOverlap,			// overlaps another opening already on the same segment
 		OpeningOntoWall,		// within the margin of where a seam closure meets its wall: a neighbour's wall end, or one back to back
 		// Foundation clearance: another foundation is closer than pathing clearance
-		// without touching it (snapped edge-to-edge is the only legal small gap).
+		// without touching it (edge to edge is the only legal small gap, within kJoinGapMillimeters between two structures).
 		TooCloseToFoundation,
 		// Foundation Modify codes. Shape, area, overlap, and clearance failures of
 		// the resulting outline reuse the codes above.
@@ -337,9 +337,9 @@ namespace construction {
 		// bands leave open ground between them narrower than the clearance. Zero is no gap (the bands touch), and so
 		// is ground a wall stands in (a third wall between two partitions meeting it from either side); a corner of
 		// walls joined through walls near both, at the junction angle or more and with no free end in the gap, is no
-		// gap either. A free end is an end no other wall meets, the open end of a chain still being drawn included,
-		// so the set of walls gets the same answer whatever order they were drawn in. Across a seam the seam rule
-		// judges instead. The walls that matter are found by how near their centre lines come to an added wall's.
+		// gap either, and nor is one a piece of a join between two structures fills (StructureJoins.h). A free end is an end no other wall meets, the open end of a chain still being drawn included,
+		// so the set of walls gets the same answer whatever order they were drawn in. Across a seam of one structure the
+		// seam rule judges instead. The walls that matter are found by how near their centre lines come to an added wall's.
 		[[nodiscard]] ClearanceVerdict checkWallClearance(const ConstructionWorld& after, const std::vector<AddedWall>& added) const;
 
 		// Cheap lower bound for a wall point that has no direction yet (a chain's first point): refuses a
