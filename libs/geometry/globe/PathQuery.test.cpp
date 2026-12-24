@@ -65,10 +65,10 @@ namespace {
 				}
 				edits.adds.push_back(std::move(outline));
 			}
-			round.applyPatch(edits);
 			for (const nav::DoorPortal& door : layout.doors) {
-				round.addDoor({door.openingId, frame.toPlace(door.a), frame.toPlace(door.b), door.clearWidthMm});
+				edits.doorAdds.push_back({door.openingId, frame.toPlace(door.a), frame.toPlace(door.b), door.clearWidthMm});
 			}
+			round.applyPatch(edits);
 			round.refreshWidths();
 			// Four corners all but on a circle are cut one way or the other by how they round, so try other roundings.
 			const std::vector<nav::NavInputPolygon> split = splitLikeTheGround(layout.polygons);
@@ -504,15 +504,13 @@ TEST(GlobePathQuery, PatchedInAnyOrder) {
 				ASSERT_NEAR(one.cost, other.cost, 0.01);
 
 				// A little at a time, from both ends, gives the same length.
-				SearchState search(
-					SearchArgs{
-						.start = from,
-						.goals = {to},
-						.agentRadiusMm = radius,
-						.belief = nav::copyBelief(belief),
-						.goalSidePhase = 0,
-					}
-				);
+				SearchState search(SearchArgs{
+					.start = from,
+					.goals = {to},
+					.agentRadiusMm = radius,
+					.belief = nav::copyBelief(belief),
+					.goalSidePhase = 0,
+				});
 				while (search.step(patched.view(), 5) == nav::SearchProgress::Running) {}
 				ASSERT_EQ(search.result().reachable, one.reachable);
 				ASSERT_NEAR(search.result().cost, one.cost, 0.01);
@@ -578,7 +576,7 @@ TEST(GlobePathQuery, DoorsOnAnEdgeOfTheCube) {
 			   doorway,
 			   outline(frame, box(door + 0.9, 7, thick / 2), true, 10)}
 		  );
-		  mesh.addDoor({7, frame.toPlace(at(door, 0)), frame.toPlace(at(door + 0.9, 0)), 900});
+		  mesh.applyPatch({.doorAdds = {{7, frame.toPlace(at(door, 0)), frame.toPlace(at(door + 0.9, 0)), 900}}});
 		  mesh.refreshWidths();
 		  const Place from = frame.toPlace(at(door + 0.6, -3));
 		  const Place to = frame.toPlace(at(door - 0.2, 3));

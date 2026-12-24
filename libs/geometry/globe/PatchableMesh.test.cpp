@@ -109,6 +109,41 @@ namespace {
 		return mesh;
 	}
 
+	// The corners of every triangle there is, by id.
+	std::map<std::int32_t, std::array<Place, 3>> liveTriangles(const PatchableMesh& mesh) {
+		std::map<std::int32_t, std::array<Place, 3>> live;
+		for (std::int32_t triangle = 0; triangle < static_cast<std::int32_t>(mesh.triangles().size()); ++triangle) {
+			if (mesh.triangleLive(triangle)) {
+				const auto& v = mesh.triangles()[static_cast<std::size_t>(triangle)].v;
+				live.emplace(triangle, std::array{mesh.vertices()[v[0]], mesh.vertices()[v[1]], mesh.vertices()[v[2]]});
+			}
+		}
+		return live;
+	}
+
+	// Every triangle that went or came is wholly in one of the report's boxes.
+	void expectInChangedGround(
+		const PatchableMesh&								mesh,
+		const PatchReport&									report,
+		const std::map<std::int32_t, std::array<Place, 3>>& before
+	) {
+		const auto after = liveTriangles(mesh);
+		const auto expectIn = [&](const std::array<Place, 3>& corners) {
+			ASSERT_TRUE(std::ranges::any_of(report.changedGround, [&](const SpaceBox& changed) {
+				return std::ranges::all_of(corners, [&](const Place& corner) {
+					return changed.meets(boxAt(mesh.globe(), directionOf(corner)));
+				});
+			}));
+		};
+		for (const auto& [from, to] : {std::pair(&before, &after), std::pair(&after, &before)}) {
+			for (const auto& [triangle, corners] : *from) {
+				if (const auto same = to->find(triangle); same == to->end() || same->second != corners) {
+					ASSERT_NO_FATAL_FAILURE(expectIn(corners));
+				}
+			}
+		}
+	}
+
 	// A mesh patched along with what has been drawn on it so far.
 	struct Patched {
 		PatchableMesh				   mesh;
@@ -134,7 +169,9 @@ namespace {
 				edits.moves.push_back({ids.at(name), corners});
 				drawn[name].ring = corners;
 			}
+			const auto		  before = liveTriangles(mesh);
 			const PatchReport report = mesh.applyPatch(edits);
+			expectInChangedGround(mesh, report, before);
 			for (std::size_t at = 0; at < adds.size(); ++at) {
 				ids[adds[at].provenanceId] = report.added[at];
 				drawn[adds[at].provenanceId] = adds[at];
@@ -321,6 +358,33 @@ namespace {
 		ASSERT_GT(asked, spots / 3);
 	}
 
+	// Leaving every other blocked outline out gives the tags of a mesh that never had them.
+	void expectTagsWithout(const PatchableMesh& mesh, Drawn drawn, const Frame& frame, double size, std::mt19937_64& random) {
+		std::erase_if(drawn, [](const auto& entry) { return entry.second.blocked && entry.first % 2 == 0; });
+		const PatchableMesh without = wholeMesh(mesh.globe(), drawn);
+		const auto			isLeftOut = [&](RingId ring) {
+			 return !drawn.contains(mesh.outline(ring).provenanceId);
+		};
+		for (int count = 0; count < 40; ++count) {
+			const Meters	   spot{between(random, -size, size), between(random, -size, size)};
+			const std::int32_t triangle = mesh.locate(frame.toPlace(spot));
+			// Cutting moves a line by a millimetre or two.
+			const bool nearALine = std::ranges::any_of(
+				std::array{Meters{0.004, 0.0}, Meters{-0.004, 0.0}, Meters{0.0, 0.004}, Meters{0.0, -0.004}},
+				[&](const Meters& aside) {
+					const std::int32_t beside = mesh.locate(frame.toPlace(spot + aside));
+					return (beside < 0) != (triangle < 0) || (beside >= 0 && mesh.cover(beside) != mesh.cover(triangle));
+				}
+			);
+			if (triangle < 0 || nearALine) {
+				continue;
+			}
+			const std::int32_t there = without.locate(frame.toPlace(spot));
+			ASSERT_GE(there, 0);
+			ASSERT_EQ(mesh.tagsWithout(triangle, isLeftOut).blocker, without.triangles()[static_cast<std::size_t>(there)].faceBlocker);
+		}
+	}
+
 	// Trees, long thin walls, and ponds with an island, anywhere on the chunks and over their borders and edge.
 	NavOutline obstacle(const Frame& frame, std::mt19937_64& random, double size, std::int64_t name) {
 		const Meters		middle{between(random, -size, size), between(random, -size, size)};
@@ -377,6 +441,7 @@ namespace {
 			ASSERT_EQ(whole.validate(), "");
 			ASSERT_TRUE(fixedEdges(patched.mesh) == fixedEdges(whole));
 			ASSERT_NO_FATAL_FAILURE(expectAsDrawn(patched.mesh, patched.drawn, frame, size * 1.3, random, 40));
+			ASSERT_NO_FATAL_FAILURE(expectTagsWithout(patched.mesh, patched.drawn, frame, size, random));
 		};
 
 		std::vector<NavOutline> waiting = all;
@@ -420,18 +485,6 @@ namespace {
 			places.push_back(placeAtLatitudeLongitude(planet, spot.latitude, spot.longitude));
 		}
 		return places;
-	}
-
-	// The corners of every triangle there is, by id.
-	std::map<std::int32_t, std::array<Place, 3>> liveTriangles(const PatchableMesh& mesh) {
-		std::map<std::int32_t, std::array<Place, 3>> live;
-		for (std::int32_t triangle = 0; triangle < static_cast<std::int32_t>(mesh.triangles().size()); ++triangle) {
-			if (mesh.triangleLive(triangle)) {
-				const auto& v = mesh.triangles()[static_cast<std::size_t>(triangle)].v;
-				live.emplace(triangle, std::array{mesh.vertices()[v[0]], mesh.vertices()[v[1]], mesh.vertices()[v[2]]});
-			}
-		}
-		return live;
 	}
 
 	const std::vector<Planet> kPlanets{

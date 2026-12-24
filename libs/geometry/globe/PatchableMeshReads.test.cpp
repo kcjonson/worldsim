@@ -47,10 +47,9 @@ TEST(GlobeMeshReads, DoorsAndWhatOpens) {
 		NavOutline frontDoor{.ring = placesOf(frame, box(-0.5, -0.1, 0.5, 0.1)), .blocked = true, .provenanceId = 10, .openingId = 7};
 		EXPECT_TRUE(mesh.applyPatch({.adds = {{.ring = placesOf(frame, box(-4, -4, 4, 4)), .provenanceId = 1}}}).opens);
 		mesh.applyPatch({
-			.adds = {
-				{.ring = placesOf(frame, box(-5, -0.1, -0.5, 0.1)), .blocked = true, .provenanceId = 10},
-				{.ring = placesOf(frame, box(0.5, -0.1, 5, 0.1)), .blocked = true, .provenanceId = 10}
-			},
+			.adds =
+				{{.ring = placesOf(frame, box(-5, -0.1, -0.5, 0.1)), .blocked = true, .provenanceId = 10},
+				 {.ring = placesOf(frame, box(0.5, -0.1, 5, 0.1)), .blocked = true, .provenanceId = 10}},
 		});
 		const nav::RingId filled = mesh.applyPatch({.adds = {frontDoor}}).added.front();
 		mesh.refreshWidths();
@@ -68,22 +67,27 @@ TEST(GlobeMeshReads, DoorsAndWhatOpens) {
 		// The doorway's own width, and the end of it.
 		const std::uint64_t before = mesh.epoch();
 		const std::uint64_t opened = mesh.components().epoch();
-		const nav::DoorId	narrow = mesh.addDoor({7, frame.toPlace(Meters{-0.5, 0.1}), frame.toPlace(Meters{0.5, 0.1}), 400});
+		const PatchReport	added =
+			mesh.applyPatch({.doorAdds = {{7, frame.toPlace(Meters{-0.5, 0.1}), frame.toPlace(Meters{0.5, 0.1}), 400}}});
+		EXPECT_FALSE(added.changes.empty());
+		for (const nav::ChangedTriangle& change : added.changes) {
+			EXPECT_EQ(std::ranges::count(mesh.triangles()[change.id].edgeOpening, 7), 1);
+		}
+		EXPECT_EQ(added.changedGround.size(), 1);
 		EXPECT_NE(mesh.epoch(), before);
 		EXPECT_NE(mesh.components().epoch(), opened);
 		ASSERT_EQ(mesh.validate(), "");
 		EXPECT_FALSE(pathThrough(mesh.view(), south, north, 300, {&wall, &door}).reachable);
 		EXPECT_TRUE(pathThrough(mesh.view(), south, north, 199, {&wall, &door}).reachable);
 		// It stays through a patch that makes the triangles there again.
-		EXPECT_FALSE(
-			mesh.applyPatch({.adds = {{.ring = placesOf(frame, box(-0.1, 1.0, 0.1, 1.05)), .blocked = true, .provenanceId = -3}}}).opens
-		);
+		EXPECT_FALSE(mesh.applyPatch({.adds = {{.ring = placesOf(frame, box(-0.1, 1.0, 0.1, 1.05)), .blocked = true, .provenanceId = -3}}}
+		).opens);
 		mesh.refreshWidths();
 		ASSERT_EQ(mesh.validate(), "");
 		EXPECT_FALSE(pathThrough(mesh.view(), south, north, 300, {&wall, &door}).reachable);
 		// Whoever was too wide for it may get through now.
 		const std::uint64_t shut = mesh.components().epoch();
-		mesh.removeDoor(narrow);
+		mesh.applyPatch({.doorRemoves = added.doorsAdded});
 		EXPECT_NE(mesh.components().epoch(), shut);
 		ASSERT_EQ(mesh.validate(), "");
 		EXPECT_TRUE(pathThrough(mesh.view(), south, north, 300, {&wall, &door}).reachable);
@@ -101,12 +105,13 @@ TEST(GlobeMeshReads, WidthsAcrossTheMiddleOfALongWall) {
 		   return NavOutline{.ring = placesOf(frame, corners), .blocked = true, .provenanceId = name};
 	};
 	mesh.applyPatch({
-		.adds = {
-			{.ring = placesOf(frame, box(-15, -10, 15, 10)), .provenanceId = 1},
-			blocked(box(-10, -0.1, 10, 0.1), 10),
-			blocked({{0, -0.3}, {-1, -1.3}, {1, -1.3}}, 11),
-			blocked({{0, 1}, {0.3, 1.5}, {-0.3, 1.5}}, -3),
-		},
+		.adds =
+			{
+				{.ring = placesOf(frame, box(-15, -10, 15, 10)), .provenanceId = 1},
+				blocked(box(-10, -0.1, 10, 0.1), 10),
+				blocked({{0, -0.3}, {-1, -1.3}, {1, -1.3}}, 11),
+				blocked({{0, 1}, {0.3, 1.5}, {-0.3, 1.5}}, -3),
+			},
 	});
 	mesh.refreshWidths();
 	mesh.applyPatch({.adds = {blocked(box(-0.1, -0.8, 0.1, -0.6), -4)}});
@@ -141,12 +146,11 @@ TEST(GlobeMeshReads, CoverAndEdges) {
 		PatchableMesh mesh(planet);
 		// Four strips round a square with nothing in it, three metres to a side; they share their borders.
 		mesh.applyPatch({
-			.adds = {
-				{.ring = placesOf(frame, {{-9, -9}, {9, -9}, {9, -1.5}, {1.5, -1.5}, {-1.5, -1.5}, {-9, -1.5}}), .provenanceId = 1},
-				{.ring = placesOf(frame, {{-9, 1.5}, {-1.5, 1.5}, {1.5, 1.5}, {9, 1.5}, {9, 9}, {-9, 9}}), .provenanceId = 1},
-				{.ring = placesOf(frame, box(-9, -1.5, -1.5, 1.5)), .provenanceId = 1},
-				{.ring = placesOf(frame, box(1.5, -1.5, 9, 1.5)), .provenanceId = 1}
-			},
+			.adds =
+				{{.ring = placesOf(frame, {{-9, -9}, {9, -9}, {9, -1.5}, {1.5, -1.5}, {-1.5, -1.5}, {-9, -1.5}}), .provenanceId = 1},
+				 {.ring = placesOf(frame, {{-9, 1.5}, {-1.5, 1.5}, {1.5, 1.5}, {9, 1.5}, {9, 9}, {-9, 9}}), .provenanceId = 1},
+				 {.ring = placesOf(frame, box(-9, -1.5, -1.5, 1.5)), .provenanceId = 1},
+				 {.ring = placesOf(frame, box(1.5, -1.5, 9, 1.5)), .provenanceId = 1}},
 		});
 		ASSERT_EQ(mesh.validate(), "");
 		for (int count = 0; count < 150; ++count) {
