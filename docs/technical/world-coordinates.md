@@ -189,46 +189,24 @@ A frame is a flat patch that touches the globe at one place. Measuring happens t
 
 Today a frame reaches 537 km from its anchor (`WorldGrid.h`, `frameReachNanometers`), and one structure may span nearly that (`StructureFrame.h`). Neither limit survives.
 
-One structure may reach 2 km from its frame's origin. Out there on the smallest planet its own numbers are 1 mm too long in 100 m, and it grows with the square of the distance: 25 mm at 10 km. A building that goes farther goes on as a second structure, joined as in section 5.
+One structure may reach 2 km from its frame's origin. Out there on the smallest planet its own numbers are 1 mm too long in 100 m, and it grows with the square of the distance: 25 mm at 10 km. A foundation that would take its building farther is refused as it is drawn.
 
 ## 5. Buildings
 
-- A structure keeps one flat frame for its whole life, with its own axes and its own whole millimetres. Its walls are straight and its corners square in those numbers. The numbers never change because of where the camera is or what is built nearby.
-- A new building that joins another takes that one's frame. Otherwise its axes are east and south where it is begun.
+- A structure keeps one flat frame for its whole life, with its own axes and its own whole millimetres. Its walls are straight and its corners square in those numbers. The numbers never change because of where the camera is. They change once, when the building joins an older one.
+- A new foundation that touches a building takes that building's frame. One that touches several joins them all: the oldest's frame stays, and every piece of the others moves into it, blueprint or built, each corner rounded once. Otherwise its axes are east and south where it is begun.
 - Rooms, wall joins, floors, and doors are worked out in the structure's numbers, as they are now in a frame at the piece (`ConstructionWorld.h`).
 - Nav, sight, and holds take a structure's corners as places. Each is rounded once, by one function, and every reader uses that result.
 - **Walls that touch must be joined before they are rounded.** Where one wall ends against the middle of another, rounding can leave a gap or an overlap of a millimetre or a little more, and sight would see through the gap. Inside one structure the proof put every touching corner into the edge it touches first, and nav had no gap. Sight needs the same.
 
 **What the player notices:** a 100 m wall is 100 m anywhere, and a square room is square. Two houses begun apart are each square to north where they stand. At 60 degrees nobody could see the difference. At 50 km from a pole, houses 100 m apart are 0.1 degrees out of line, or 2 cm over a 10 m wall. Houses 1 km apart are 1.1 degrees out, or 20 cm over 10 m, which shows.
 
-Two bases begun apart may grow into each other, and the join is never refused for the way they face. One may be a hair out of square with the other. (Agreed)
+Two buildings begun apart may grow into each other, and that is never refused for the way they face. The part that moved keeps its small angle, so it may be a hair out of square with the rest. (Agreed)
 
-A small solid piece bridges the gap between them and holds 12 mm of the wall on each side, or nearly all of a run of wall thinner than that. Rounding and cutting move an edge by 3.2 mm at most, so they can't open it. In 59,000 random joints the least hold on anything 12 mm wide or more was 9.2 mm, in a sharp point. Only slivers of 5 mm or less, in junctions, were held by under 3.2 mm. One can vanish, but the wall beside it has its own piece. `joinPieces` (`libs/geometry/globe/StructureJoin.h`) works it out from both structures' walls whenever it is wanted. Nothing is stored, and neither building's numbers change.
-
-- **It holds up to 5 degrees.** Two structures that each reach 2 km, 50 km from a pole, are turned 4.6 at most.
-- **It closes every gap under 28 mm, whatever the walls' shape,** corners down to 20 degrees and the notches of a junction included: the 9 mm today's walls can be apart across two foundations, what the turn adds, and rounding. A wider gap too narrow to walk through stays open to sight, so the validator snaps or refuses it.
-- **Nav and sight each ask for their own pieces,** because a window is solid to a walker and open to sight. One set for both would shut two windows that line up, back to back.
-- **Sight has to take its pieces as solid.** `GeometryIndex` sees through a body under 600 mm across.
-- **Three or more structures at one spot** are joined two at a time, and nothing gets through.
-- **A wedge can keep a slit with a dead end.** A piece is no bigger than its hold takes, so part of the wedge beside it can stay open. Nothing passes it. Where a wall's end meets another wall there is none at 0.5 and 2 degrees. At 4.6 degrees it is up to 150 mm deep in the thickest wall, with a mouth of 17 to 33 mm, or 43 when the walls are 20 mm apart. Between long walls nearly side by side it is longer: 1 m at 1 degree, 1.9 m at 0.5, and 9.6 m between 20 m walls at 0.1, and under 30 mm wide.
-- **What the player notices:** nearly every piece stays within 37 mm of a wall. The farthest seen between two structures was 47 mm, and 57 where three met. Beside a door or a window it takes no more than that off the opening. Step 12 judges how joints look, and may draw the slit shut.
-
-Running a wall's end on into the other wall was tried too. It left about one in six of the hard cases open: walls that meet only at their corners. `SeamClosure` still joins walls across two foundations of one structure. Today's rules can also refuse the two foundations, because a corner close to its neighbour's edge but not touching it is a sliver (`foundationsTooClose` in `ConstructionValidator.cpp`).
-
-### 5.1 What each system stores
-
-| Data | Stored as |
-|---|---|
-| Colonists and animals | A place, and what rounding left out |
-| Move targets, path corners, task targets, the colony's home, items, furniture | Places |
-| Speeds, radii, sight distance, tolerances | Metres |
-| Trees, rocks, and loose plants | An offset inside their chunk's own flat frame |
-| Remembered places, claims, removed things | A key cut from the place at 10 cm, with the kind of thing |
-| Lookups of near things | Cubes of space |
-| Shorelines, rivers, and ponds | Lines held by their chunk |
-| Walls, floors, doors, and rooms | The structure's own millimetres, with its frame |
-| The nav mesh and the seen area | Places |
-| The camera | A place and a zoom. North up is worked out, not stored |
+- **They are one building from the moment a foundation touching both is placed.** Lengths and right angles hold to a millimetre through the move. So no two structures ever touch, and nothing has to bridge a gap between two frames.
+- **The edges are made to meet as the foundation is drawn.** A gap or an overlap of 50 mm or less between it and a neighbour is closed onto the neighbour's outline (`ConstructionWorld::fitted`). Buildings turned enough to leave more than that along one edge (0.3 degrees over 10 m, begun some 300 m apart at 51 km from a pole) read "too close to another foundation" with Rectangle; Freeform and Modify's Add snap corner by corner and always meet.
+- **Built foundations of one material that touch along an edge become one**, with one outline and one graph of walls (`ConstructionWorld::mergeTouching`). Whatever could not is refused as it is drawn.
+- **`joinPieces`** (`libs/geometry/globe/StructureJoin.h`) is left for sight between one structure's own walls that touch without a shared corner, which rounding can part by a millimetre (`sightJoins`). Two graphs like that are left where two foundations touch at a corner only, or are of two materials, or are not both built yet. `SeamClosure` says where those are closed for walking and rooms.
 
 ## 6. Nav and sight
 
@@ -465,7 +443,7 @@ A place only means something with its planet's radius. The radius and the row an
 | Buildings | One house built at 0, 60, and 80 degrees has the same walls, corners, and rooms, exactly |
 | View | Screen to ground and back, and the drawing order, at several turns. A person checks that turned walls look no worse than today |
 | Poles | A manual scenario, at both poles. Pan to the stop at the closest, default, and farthest zoom: the rock is near the top of the screen each time (the bottom at the south pole). Select the rock: the inspector shows its name and note. Walk a colonist across. At 49 km, a floor, a wall, a piece of furniture, and a field are each refused with "the ground is unbuildable"; at 51 km each is allowed. Drop a crate at 49 km, then try to set it up: only the setting up is refused. A landing at 49 km is refused, and the globe shows that ground before the click |
-| Two bases | Begin two at 60 degrees, and two 1 km apart at 51 km from a pole, and build until each pair meets: the join is allowed, and nobody can see or walk through a gap in it |
+| Two buildings | Begin two at 60 degrees, and two 1 km apart at 51 km from a pole, and build until each pair meets: they become one foundation to select, with no line across it, and nobody can see or walk through where they met |
 
 **What the proof measured.** At 2 m a second, a 628 m lap takes 5 min 14 s, at 60 degrees and 100 m from the pole alike. Today's map makes the lap at the pole 28,312 km long, and the one at 60 degrees 889 m.
 
@@ -654,10 +632,9 @@ All six run at once. They start when steps 1 to 8 are done and no stop rule has 
     - Proof: walls, light, order, and box selection are right at several turns.
     - Perf: the game's views with no turn and with a small one, against main.
     - **Kevin sees:** today's game with its view turned by a dev control, with real walls, doors, and trees. He picks how far a wall may turn before it is redrawn, if any of it shows.
-12. **Each structure keeps its frame.** Walls and floors are stored in their structure's own millimetres, with a stored frame. Touching walls are joined before they are rounded (section 5), and joined structures use step 7's pieces.
-    - The validator snaps or refuses a gap of 28 mm or more that is too narrow to walk through. Nav and sight each get their own pieces, and sight's are marked opaque.
-    - `joinPieces` is also called, for sight, between a structure's own wall graphs that touch. Two that touch without a shared corner can part by a millimetre when rounded: 115 of 12,800 looks at such walls leaked without its pieces, and none with them.
-    - Still to test: rooms across a join.
+12. **Each structure keeps its frame.** Walls and floors are stored in their structure's own millimetres, with a stored frame. Touching walls are joined before they are rounded (section 5), and buildings that touch become one structure with one floor.
+    - The validator closes a gap of 50 mm or less between two foundations and refuses a wider one that is too narrow to walk through.
+    - `joinPieces` is called, for sight, between a structure's own wall graphs that touch. Two that touch without a shared corner can part by a millimetre when rounded: 115 of 12,800 looks at such walls leaked without its pieces, and none with them.
     - Files that change most: `StructureFrame`, `ConstructionWorld`, `SnapEngine`, and `ConstructionValidator`.
     - Proof: the construction suite, and scenarios 3, 4, 16, 20, 26, and 30.
     - Kevin sees nothing new until the switch. Two houses at 51 km need the whole game on the globe.

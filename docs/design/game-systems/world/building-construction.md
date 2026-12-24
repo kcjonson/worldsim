@@ -75,9 +75,22 @@ All values live in the external construction config (see Config surface), so tun
 | Minimum points | A volume needs three | 3 |
 | Maximum points | Soft cap to keep shapes sane | 32 |
 | Minimum area | No micro-foundations | 4 m² |
-| Clearance to other foundations | Either snapped exactly edge-to-edge (zero gap) or at least pathing clearance apart. Never a sliver between buildings | 1.0 m |
-| Holes | Donut foundations not supported | — |
-| Terrain | Buildable ground only (no water, and that includes a stream narrow enough for colonists to wade across: nothing is built in a stream, so walls, stations, and storage refuse it too). Trees, rocks, and loose items don't block placement; they generate clear tasks. Nothing is built within 50 km of either pole, furniture included; the tools say "the ground is unbuildable". Two bases begun far apart may still be joined when they meet, though one can be a hair out of square with the other | — |
+| Clearance to other foundations | Either snapped exactly edge-to-edge (zero gap) or at least pathing clearance apart. Never a sliver between buildings. A gap or an overlap of 50 mm or less is closed as it is drawn, so foundations facing a little differently still meet | 1.0 m |
+| Holes | Donut foundations not supported, nor several foundations closing a ring round open ground | — |
+| Joined outline | A foundation is judged with every one of its material it touches along an edge, blueprint or built, as the one foundation they [become](#foundations-that-touch): every rule above holds for the joined outline too | the same |
+| Reach | A building, everything that touches included, stays within 2 km of where it was begun | 2 km |
+| Terrain | Buildable ground only (no water, and that includes a stream narrow enough for colonists to wade across: nothing is built in a stream, so walls, stations, and storage refuse it too). Trees, rocks, and loose items don't block placement; they generate clear tasks. Nothing is built within 50 km of either pole, furniture included; the tools say "the ground is unbuildable". | — |
+
+What a foundation is refused for because of the ones it touches, each shown red beside the pointer as it is drawn, so nothing is placed that could not be joined later:
+
+| Reason shown | When |
+|---|---|
+| "would close round open ground" | The joined foundations would have a hole |
+| "too far from where the building began" | The joined building would reach past 2 km |
+| "too many points once joined" | More than 32 corners |
+| "corner too tight once joined" | A corner under 30° where the two meet |
+| "edges too close once joined" | The two touch along less than 1.0 m, or an edge is set back less than 1.0 m from its neighbour's (under 0.7 m reads "too close to another foundation") |
+| "area too large once joined" | Over the maximum area together |
 
 Concave shapes are fine. L-shapes, U-shapes, long halls: all valid as long as the constraints hold.
 
@@ -108,9 +121,9 @@ Drawn → Blueprint (editable) → Materials delivered → Under construction �
 
 A foundation is changed with the drawing system's [Modify](./drawing-system.md#modifying-a-shape), as a blueprint and once built: select it, choose Modify in its panel, then draw in Freeform to add to it, or hold Ctrl to cut from it. Drawing a new foundation over an existing one is an invalid shape.
 
-- **Add**, blueprint and built: the drawn addition attaches to the foundation at two points, closed along its outline ([Modify](./drawing-system.md#modifying-a-shape)), and takes its material. On a blueprint whose shape is still editable (nothing delivered, no build work), it joins the blueprint's outline in place. On a built foundation, the new region becomes a blueprint extension attached to it; when built, the two merge into one foundation. The merged outline must satisfy all shape constraints.
+- **Add**, blueprint and built: the drawn addition attaches to the foundation at two points, closed along its outline ([Modify](./drawing-system.md#modifying-a-shape)), and takes its material. On a blueprint whose shape is still editable (nothing delivered, no build work), it joins the blueprint's outline in place. On a built foundation, the new region becomes a blueprint extension attached to it; when built, the two merge into one foundation, as any two that touch do. The merged outline must satisfy all shape constraints.
 - **What an add refuses**, red with its reason: a blueprint with materials delivered or build work done ("materials already delivered"); a built foundation that already has a pending extension (one at a time); a pending extension itself; a foundation being demolished; a shape that adds nothing ("nothing to add"). How an addition must attach, and its messages, are the drawing system's.
-- **Different material, or a separate building?** Draw a separate foundation snapped exactly edge-to-edge (the zero-gap case the clearance rule permits). It remains a distinct foundation: its own entity, own info panel, own demolition. A stone wing on a wood house is two snapped foundations, not one mixed one. Each foundation renders its own floor pattern up to the shared edge; the hairline material seam is the honest visual. A wall along the shared edge belongs to one side (see Host Foundation under Walls).
+- **A different material** stays a foundation of its own: draw it snapped edge to edge. A stone wing on a wood house is two foundations, each with its own entity, info panel, and demolition, each drawn in its own floor pattern up to the shared edge. A wall along that edge belongs to one side (see Host Foundation under Walls).
 - **Subtract**, blueprint and built: the cut is a notch from the edge, attached at two points ([Modify](./drawing-system.md#modifying-a-shape)). It is refused if it would split the foundation, remove it whole, or leave an outline that fails a shape constraint, while the foundation is being demolished, or while it has another change pending (one at a time). Before the click commits, the config strip lists what the cut takes with it (`Demolishes 3 wall segments, 1 door; uninstalls 2 items`).
   - *On a blueprint*, the outline shrinks at once. Build work done on the removed part is lost, and materials delivered beyond what the smaller foundation needs drop at the site, as when a blueprint is cancelled. Wall and opening blueprints whose footprint overlaps the removed part are cancelled with it, and placed objects standing in it are uninstalled.
   - *On a built foundation*, the removed part becomes demolition work, done by builders like any demolition and refunding the same share of its materials. First every placed object installed in the removed part is uninstalled (packed and moved out, as clearing moves a placed item; a station mid-craft has its craft interrupted, and a container's contents are hauled to storage first), then every opening on an affected wall and every wall segment whose footprint overlaps the removed part is demolished, then the floor of the removed part. Wall and opening blueprints over it, and walls still being built, are cancelled instead: delivered materials drop at the site and partial work is lost, as for any cancelled blueprint. Loose items on the removed part are hauled off it before the floor goes. The floor's demolition waits on a colonist the player controls standing on it and steps any other mover off it, as build work does. Rooms update as the walls go.
@@ -118,6 +131,18 @@ A foundation is changed with the drawing system's [Modify](./drawing-system.md#m
   - *A pending removal* is selectable on its own, with its own panel, and can be cancelled until builders start on its floor. Cancelling withdraws the demolition orders the removal itself placed on walls, doors, and windows nobody has started on, and those stay up as they were. Anything a builder has started on finishes coming down, and nothing already down comes back. A wall or opening the player ordered down himself stays ordered. Wall and opening blueprints, and walls still being built, that the cut cancelled stay cancelled: their delivered materials were dropped at the site at the cut. Once the floor is being taken up the removal finishes. After Cancel nothing is selected.
 
 When an Add extends past an exterior wall, that wall simply becomes an interior wall. Nothing moves.
+
+### Foundations that touch
+
+Two built foundations of one material that touch along an edge become one foundation, however far apart they were begun and whichever was drawn or built first. It is one thing to select, with one panel, and there is no line where they met. A blueprint joins when it is built.
+
+- **The older one stays.** It keeps its name, its place in the building order, and the way its boards run; the younger one's boards turn to match. What the two cost, the work in them, and their hit points are added up, and everything on either (walls, doors, windows, items, orders) carries over where it stands. A selected foundation or wall stays selected as what it became.
+- **Walls that meet across the old line share a corner**, by the ordinary wall rules: two that run on in one line are one wall, and one that ends against the other's side makes a T-junction with it. Doors and windows stay where they are.
+- **Two walls back to back along the old line become one wall**, since one foundation holds no two walls nearer than the clearance. The one that stays is the one more of which is built, then the longer, then the thicker, then the older foundation's. A built wall's materials go into the one that stays, so nothing is lost when it is demolished; what was delivered for a wall that is planned twice is dropped at the site.
+- **A change waiting on either holds the join back** until it is done: an extension, a removal, or a demolition.
+- **Touching at a corner only** is no shared edge: the two stay two foundations (see Host Foundation).
+- **Taking a part off again** is Modify's cut, as on any foundation. A cut can't split one in two.
+- Whatever could not become one outline is refused as it is drawn ([Shape Constraints](#shape-constraints)).
 
 ### Demolition
 
@@ -161,7 +186,9 @@ A wall is drawn as a mathematical line; its thickness has to sit somewhere relat
 
 Every wall has exactly one **host foundation**: the foundation containing its full thickness footprint. The host gates the wall's build order, counts it in the foundation's panel summary, blocks foundation demolition while the wall stands, and includes it in the Demolish building cascade.
 
-On a shared edge between two snapped foundations there is no co-ownership. The wall snaps flush to the side the cursor approaches from and hosts there. (Co-owned walls would make build gating and demolition cascades ambiguous for no player-visible benefit.) Rooms and walking go by the walls around a space, whichever foundation they stand on, so the neighbouring building gets enclosure from a wall it doesn't own.
+Foundations of one material that touch along an edge are one once built ([Foundations that touch](#foundations-that-touch)). What follows is for two that are still two: of different materials, touching at a corner only, not both built yet, or with a change waiting on one.
+
+On a shared edge between two foundations there is no co-ownership. The wall snaps flush to the side the cursor approaches from and hosts there. (Co-owned walls would make build gating and demolition cascades ambiguous for no player-visible benefit.) Rooms and walking go by the walls around a space, whichever foundation they stand on, so the neighbouring building gets enclosure from a wall it doesn't own.
 
 Each foundation's walls are inset from its edge, so two walls meeting across the line where two foundations touch (the **seam**) never quite touch: they stop a wall thickness or so apart. Where they meet as a player means them to, the gap between them is **closed** and is solid, for rooms and for walking, though nothing is drawn there and sight passes through it. Four meetings close:
 
@@ -242,7 +269,7 @@ A drawn chain is split into **segments** at junctions. Segments are the unit of 
 
 ## Rooms
 
-When built walls (with the foundation boundary playing no part: enclosure must be walls) form a closed polygon, the enclosed region becomes a **room**. A seam the walls close between two foundations (Host Foundation, above) counts as wall, so walls on two foundations make one room. Doors and windows count as part of the wall for enclosure: a room with a doorway is still a room.
+When built walls (with the foundation boundary playing no part: enclosure must be walls) form a closed polygon, the enclosed region becomes a **room**. A seam the walls close between two foundations that are still two (Host Foundation, above) counts as wall, so walls on two foundations make one room, and it is the same room when the foundations become one. Doors and windows count as part of the wall for enclosure: a room with a doorway is still a room.
 
 Only **built** walls count. The room appears at the moment the closing wall segment completes, with a small notification ("Room formed") and a brief highlight pulse on the new room.
 
