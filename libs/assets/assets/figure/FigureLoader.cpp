@@ -1344,6 +1344,7 @@ namespace assets {
 			}
 			garment.onBack = flag(node, "onBack", problems);
 			garment.armour = flag(node, "armour", problems);
+			garment.everyday = !node.attribute("everyday") || flag(node, "everyday", problems);
 			if (slots.empty() && !garment.onBack) {
 				problems.add("<garment> needs a 'wornIn', or onBack=\"true\"");
 				return;
@@ -1373,6 +1374,19 @@ namespace assets {
 				more = slash != std::string_view::npos;
 				left.remove_prefix(more ? slash + 1 : left.size());
 			}
+		}
+
+		std::vector<GarmentEffectDef> readEffects(pugi::xml_node garmentNode, Problems& problems) {
+			std::vector<GarmentEffectDef> effects;
+			for (const pugi::xml_node node : garmentNode.children("effect")) {
+				checkAttributes(node, {"name", "value"}, problems);
+				GarmentEffectDef effect{.name = text(node, "name", problems), .value = number(node, "value", std::nullopt, problems)};
+				if (std::ranges::find(effects, effect.name, &GarmentEffectDef::name) != effects.end()) {
+					problems.add("<garment> has two " + describe(node));
+				}
+				effects.push_back(std::move(effect));
+			}
+			return effects;
 		}
 
 		std::vector<GarmentColorDef> readColors(pugi::xml_node garmentNode, Problems& problems) {
@@ -1983,11 +1997,12 @@ namespace assets {
 		}
 		checkGarmentItem(defNode, problems);
 		auto garment = std::make_shared<GarmentDef>();
-		checkAttributes(garmentNode, {"fits", "wornIn", "onBack", "armour", "type", "materialGroup"}, problems);
-		checkChildren(garmentNode, {"color", "piece", "hang", "cap", "pack", "shell", "cover", "slot"}, problems);
+		checkAttributes(garmentNode, {"fits", "wornIn", "onBack", "armour", "everyday", "type", "materialGroup"}, problems);
+		checkChildren(garmentNode, {"effect", "color", "piece", "hang", "cap", "pack", "shell", "cover", "slot"}, problems);
 		garment->fits = text(garmentNode, "fits", problems);
 		readWhereWorn(garmentNode, *garment, problems);
 		garment->materialGroup = text(garmentNode, "materialGroup", problems);
+		garment->effects = readEffects(garmentNode, problems);
 		garment->colors = readColors(garmentNode, problems);
 		readSlots(garmentNode, file.parent_path(), *garment, problems);
 		for (const pugi::xml_node pieceNode : garmentNode.children("piece")) {
