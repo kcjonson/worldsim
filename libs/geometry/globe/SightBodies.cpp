@@ -11,9 +11,6 @@ namespace geometry::globe {
 
 	namespace {
 
-		// An edge's end moves by up to 0.71 mm on its way into a frame, so two edges this near can meet in one.
-		constexpr std::int64_t kTouchMillimeters = 3;
-
 		constexpr Vec2i64 kEye{0, 0};
 
 		// computeVisibilityPolygon needs the back faces for an eye this near an edge's line: its rays along the edge snap onto
@@ -52,7 +49,7 @@ namespace geometry::globe {
 			countContacts(edge, 1);
 		}
 		if (made.drawn.isOpaque && !corners.empty()) {
-			opaqueGrid.insert(id, boxRound(planet, corners).grown(kTouchMillimeters));
+			opaqueGrid.insert(id, boxRound(planet, corners));
 		}
 		return id;
 	}
@@ -77,23 +74,15 @@ namespace geometry::globe {
 	}
 
 	bool SightBodies::touch(std::int32_t firstId, std::int32_t secondId) const {
-		const Segment& first = edges[static_cast<std::size_t>(firstId)].line;
-		const Segment& second = edges[static_cast<std::size_t>(secondId)].line;
-		const bool	   sameBody = edges[static_cast<std::size_t>(firstId)].body == edges[static_cast<std::size_t>(secondId)].body;
-		if (sameBody && (first.start == second.start || first.start == second.end || first.end == second.start || first.end == second.end)) {
-			return intersectSegments(planet, first, second).relation != SegmentRelation::EndpointTouch;
+		const Edge&	first = edges[static_cast<std::size_t>(firstId)];
+		const Edge&	second = edges[static_cast<std::size_t>(secondId)];
+		const auto	hasEnd = [](const Segment& line, const Place& place) {
+			return line.start == place || line.end == place;
+		};
+		if (first.body == second.body && (hasEnd(first.line, second.line.start) || hasEnd(first.line, second.line.end))) {
+			return false;
 		}
-		// The same answer whichever comes first.
-		const Frame	  frame(planet, std::min({first.start, first.end, second.start, second.end}));
-		const Vec2i64 firstStart = frame.toMillimeters(first.start);
-		const Vec2i64 firstEnd = frame.toMillimeters(first.end);
-		const Vec2i64 secondStart = frame.toMillimeters(second.start);
-		const Vec2i64 secondEnd = frame.toMillimeters(second.end);
-		return withinDistanceOfSegment(firstStart, secondStart, secondEnd, kTouchMillimeters) ||
-			   withinDistanceOfSegment(firstEnd, secondStart, secondEnd, kTouchMillimeters) ||
-			   withinDistanceOfSegment(secondStart, firstStart, firstEnd, kTouchMillimeters) ||
-			   withinDistanceOfSegment(secondEnd, firstStart, firstEnd, kTouchMillimeters) ||
-			   intersectSegments(firstStart, firstEnd, secondStart, secondEnd).relation != SegmentRelation::Disjoint;
+		return intersectSegments(planet, first.line, second.line).relation != SegmentRelation::Disjoint;
 	}
 
 	void SightBodies::countContacts(std::int32_t edge, std::int32_t change) {
@@ -104,7 +93,7 @@ namespace geometry::globe {
 		if (!isOpaque(at.body)) {
 			return;
 		}
-		for (const std::int32_t other : edgeGrid.idsIn(edgeGrid.boxOf(edge).grown(kTouchMillimeters))) {
+		for (const std::int32_t other : edgeGrid.idsIn(edgeGrid.boxOf(edge))) {
 			if (other != edge && isOpaque(edges[static_cast<std::size_t>(other)].body) && touch(edge, other)) {
 				at.contacts += change;
 				edges[static_cast<std::size_t>(other)].contacts += change;
