@@ -6,6 +6,7 @@
 // A write that names something deleted, or a colonist who is gone, does nothing, so a screen may act on either.
 
 #include "ClothingConditions.h"
+#include "PutOnFor.h"
 #include "TypeTicks.h"
 
 #include <ecs/EntityID.h>
@@ -30,7 +31,6 @@ namespace outfits {
 	using BySlot = std::array<Value, assets::kClothingSlotNames.size()>;
 
 	enum class OutfitId : uint32_t {};
-	enum class ConditionId : uint32_t {};
 
 	/// A named set of clothing. A slot with no box ticked is one it says nothing about.
 	struct Outfit {

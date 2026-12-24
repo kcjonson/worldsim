@@ -74,7 +74,7 @@ namespace ecs {
 		if (step == nullptr || !holdsItem(actor.inventory, changed->item) || !mayTake(*world, actor.entity, changed->item)) {
 			return false;
 		}
-		const std::string putOnFor = step->putOnFor;
+		const outfits::PutOnFor putOnFor = step->putOnFor;
 		endClothesStep(*world, actor.entity, ClothesStep::Kind::PutOn, changed->item);
 		for (Goods& off : putOn(*world, actor.entity, takeItem(actor.inventory, changed->item), putOnFor)) {
 			settleTakenOff(actor, std::move(off));
@@ -152,7 +152,7 @@ namespace ecs {
 			if (!comesOffToSleep(thing.defName)) {
 				continue;
 			}
-			std::string putOnFor = thing.putOnFor;
+			outfits::PutOnFor putOnFor = thing.putOnFor;
 			const bool	pack = assets::AssetRegistry::Get().getDefinition(thing.defName)->garment->onBack;
 			Goods		off = takeOff(*world, actor.entity, item);
 			// One given to somebody else while it was on goes to them, empty, and doesn't go back on.

@@ -81,7 +81,7 @@ namespace world_sim {
 					kind = "take back";
 				}
 				json += (json.size() > 1 ? ",{\"step\":\"" : "{\"step\":\"") + std::string(kind) + "\",\"id\":" + idText(step.item) + ",\"for\":\"" +
-						jsonEscape(step.putOnFor) + "\"}";
+						jsonEscape(step.putOnFor.definition) + "\"}";
 			}
 		}
 		return json + "]";
@@ -109,7 +109,7 @@ namespace world_sim {
 		for (const auto& [item, data] : items) {
 			out << (first ? "" : ",") << "{\"id\":" << idText(item) << ",\"defName\":\"" << jsonEscape(data->defName) << "\",\"material\":\""
 				<< jsonEscape(data->material) << "\",\"colors\":" << garmentColorsJson(world, item) << ",\"owner\":" << idText(ecs::ownerOf(world, item))
-				<< ",\"putOnFor\":\"" << jsonEscape(data->putOnFor) << "\",\"places\":[";
+				<< ",\"putOnFor\":\"" << jsonEscape(data->putOnFor.definition) << "\",\"places\":[";
 			first = false;
 			bool firstPlace = true;
 			for (const Holding& holding : holdings[item]) {

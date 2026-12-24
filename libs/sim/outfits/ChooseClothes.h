@@ -6,6 +6,7 @@
 #include "ClothingConditions.h"
 #include "ColonyOutfits.h"
 #include "OutfitWeights.h"
+#include "PutOnFor.h"
 
 #include <ecs/EntityID.h>
 
@@ -21,13 +22,6 @@
 #include <vector>
 
 namespace outfits {
-
-	/// What asked for a garment when it went on, so that it makes way once that is over: one of the player's conditions, or a
-	/// definition with an amount, for a garment in none of the slots that count when bare. Neither when nothing did.
-	struct PutOnFor {
-		std::string definition; ///< ClothingCondition::id
-		ConditionId condition{};
-	};
 
 	/// A garment a colonist could wear, or has on.
 	struct Candidate {

@@ -141,7 +141,7 @@ namespace ecs {
 		return step != change->steps.end() ? &*step : nullptr;
 	}
 
-	void fileLaidByStep(World& world, EntityID colonist, EntityID item, std::string putOnFor) {
+	void fileLaidByStep(World& world, EntityID colonist, EntityID item, outfits::PutOnFor putOnFor) {
 		insertStep(world, colonist, 0, {.kind = ClothesStep::Kind::PutOn, .item = item, .putOnFor = std::move(putOnFor), .laidBy = true});
 	}
 

@@ -1112,7 +1112,7 @@ namespace world_sim {
 			steps.push_back({
 				.kind = ecs::ClothesStep::Kind::PutOn,
 				.item = parseEntity(wear[index]),
-				.putOnFor = index < reasons.size() ? reasons[index] : std::string{},
+				.putOnFor = {.definition = index < reasons.size() ? reasons[index] : std::string{}},
 			});
 		}
 		const std::vector<ecs::EntityID> refused = ecs::changeClothes(*m_ctx.world, id, steps);

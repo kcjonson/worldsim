@@ -13,7 +13,6 @@
 
 #include <optional>
 #include <span>
-#include <string>
 #include <vector>
 
 namespace ecs {
@@ -34,7 +33,7 @@ namespace ecs {
 	[[nodiscard]] const ClothesStep* clothesStepFor(const World& world, EntityID colonist, ClothesStep::Kind kind, EntityID item);
 
 	/// Files that `item`, laid by to sleep, goes back on `colonist` before anything else, for `putOnFor` as before.
-	void fileLaidByStep(World& world, EntityID colonist, EntityID item, std::string putOnFor);
+	void fileLaidByStep(World& world, EntityID colonist, EntityID item, outfits::PutOnFor putOnFor);
 
 	/// What `colonist` carries once every pack they laid by to sleep is on again: `inventory`, theirs, with what is in those
 	/// packs. Nothing when none is laid by with anything in it, and `inventory` says it all.

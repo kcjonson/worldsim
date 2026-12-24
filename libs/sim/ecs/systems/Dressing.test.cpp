@@ -308,8 +308,8 @@ namespace ecs {
 
 			void tellAda(std::vector<ClothesStep> steps) { EXPECT_TRUE(changeClothes(*world, ada, steps).empty()); }
 
-			static ClothesStep on(EntityID item, std::string putOnFor = {}) {
-				return {.kind = ClothesStep::Kind::PutOn, .item = item, .putOnFor = std::move(putOnFor)};
+			static ClothesStep on(EntityID item, std::string condition = {}) {
+				return {.kind = ClothesStep::Kind::PutOn, .item = item, .putOnFor = {.definition = std::move(condition)}};
 			}
 			static ClothesStep off(EntityID item) { return {.kind = ClothesStep::Kind::TakeOff, .item = item}; }
 
@@ -322,7 +322,7 @@ namespace ecs {
 
 			Inventory&				   inventoryOf(EntityID holder) { return *world->getComponent<Inventory>(holder); }
 			[[nodiscard]] ItemWhere	   whereIs(EntityID item) { return findItem(*world, item).value_or(ItemWhere{}); }
-			[[nodiscard]] std::string  reasonOf(EntityID item) { return world->getComponent<UniqueItem>(item)->putOnFor; }
+			[[nodiscard]] std::string  reasonOf(EntityID item) { return world->getComponent<UniqueItem>(item)->putOnFor.definition; }
 			[[nodiscard]] PutAwayPlace placeFor(EntityID item) { return whereItGoes(*world, ada, item, 30.0F); }
 			void					   setNeed(EntityID colonist, const char* need, float value) {
 				  world->getComponent<NeedsComponent>(colonist)->get(need).value = value;
@@ -909,7 +909,7 @@ namespace ecs {
 				shirt = wearing(ada, "Shirt");
 				armour = wearing(ada, "Breastplate");
 				pack = wearing(ada, "Backpack");
-				world->getComponent<UniqueItem>(armour)->putOnFor = "guarding";
+				world->getComponent<UniqueItem>(armour)->putOnFor.definition = "guarding";
 				addItem(inventoryOf(ada), "Berry", 7);
 				addItem(inventoryOf(ada), "Stone", 4);
 				axe = store(ada, "Axe");
