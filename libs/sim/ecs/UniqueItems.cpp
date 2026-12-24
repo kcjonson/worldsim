@@ -5,6 +5,7 @@
 #include "components/Appearance.h"
 #include "components/Colonist.h"
 #include "components/Inventory.h"
+#include "components/LaidByPack.h"
 #include "components/Owner.h"
 #include "components/ResourceStack.h"
 #include "components/UniqueItem.h"
@@ -15,6 +16,7 @@
 #include <algorithm>
 #include <map>
 #include <optional>
+#include <utility>
 
 namespace ecs {
 
@@ -57,6 +59,21 @@ namespace ecs {
 		if (outfits::ColonyOutfits* colony = colonyOutfits(world)) {
 			colony->ownerChanged(thing, colonist);
 		}
+	}
+
+	const Inventory* goodsAt(const World& world, EntityID place) {
+		if (!world.isAlive(place)) {
+			return nullptr;
+		}
+		if (const auto* inventory = world.getComponent<Inventory>(place)) {
+			return inventory;
+		}
+		const auto* laidBy = world.getComponent<LaidByPack>(ownedThing(world, place));
+		return laidBy != nullptr ? &laidBy->goods : nullptr;
+	}
+
+	Inventory* goodsAt(World& world, EntityID place) {
+		return const_cast<Inventory*>(goodsAt(std::as_const(world), place));
 	}
 
 	void readThingsOn(const World& world, EntityID colonist, std::vector<EntityID>& things) {
@@ -103,6 +120,9 @@ namespace ecs {
 			}
 			if (const auto* pile = world.getComponent<ResourceStack>(holder)) {
 				hold(pile->uniqueItem);
+			}
+			if (const auto* laidBy = world.getComponent<LaidByPack>(holder)) {
+				std::ranges::for_each(laidBy->goods.items, hold, &ItemStack::uniqueItem);
 			}
 			for (const EntityID item : held) {
 				world.destroyEntity(item);
@@ -178,6 +198,23 @@ namespace ecs {
 			}
 			return true;
 		});
+		world.visitEach<LaidByPack>([&](EntityID pack, const LaidByPack& laidBy) {
+			forEachStackIn(pack, laidBy.goods, visit);
+			return true;
+		});
+	}
+
+	std::optional<ItemWhere> findItem(const World& world, EntityID item) {
+		std::optional<ItemWhere> where;
+		if (item == kInvalidEntity) {
+			return where;
+		}
+		forEachPlacedStack(world, [&](const PlacedStack& stack) {
+			if (stack.uniqueItem == item) {
+				where = ItemWhere{.holder = stack.holder, .place = stack.place};
+			}
+		});
+		return where;
 	}
 
 	std::vector<std::string> uniqueItemFaults(const World& world, std::span<const EntityID> onTheirWay) {

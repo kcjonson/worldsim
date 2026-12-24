@@ -289,16 +289,10 @@ namespace ecs {
 		if (thing == nullptr || !mayTake(world, colonist, item)) {
 			return std::nullopt;
 		}
-		EntityID  holder = kInvalidEntity;
-		ItemPlace place = ItemPlace::Pack;
-		forEachPlacedStack(world, [&](const PlacedStack& stack) {
-			if (stack.uniqueItem == item) {
-				holder = stack.holder;
-				place = stack.place;
-			}
-		});
-		const auto* at = world.getComponent<Location>(holder);
-		if (at == nullptr || place == ItemPlace::Worn || (holder != colonist && world.hasComponent<Colonist>(holder))) {
+		const std::optional<ItemWhere> where = findItem(world, item);
+		const EntityID				   holder = where.has_value() ? where->holder : kInvalidEntity;
+		const auto*					   at = world.getComponent<Location>(holder);
+		if (at == nullptr || where->place == ItemPlace::Worn || (holder != colonist && world.hasComponent<Colonist>(holder))) {
 			return std::nullopt;
 		}
 		ChainTarget target;
@@ -309,7 +303,7 @@ namespace ecs {
 		target.goal = at->point;
 		target.claimQuantity = 1;
 		target.claimTarget = ClaimTarget::entity(item);
-		if (place == ItemPlace::Pile) {
+		if (where->place == ItemPlace::Pile) {
 			target.identity = placeKey(at->point, target.item);
 		} else {
 			const auto* appearance = world.getComponent<Appearance>(holder);
@@ -333,7 +327,7 @@ namespace ecs {
 		const ItemsClaimed& claimed
 	) {
 		if (target.kind() == ChainTarget::Kind::StorageContainer) {
-			const auto* store = world.isAlive(target.entity()) ? world.getComponent<Inventory>(target.entity()) : nullptr;
+			const auto* store = goodsAt(world, target.entity());
 			if (store == nullptr) {
 				return std::nullopt;
 			}

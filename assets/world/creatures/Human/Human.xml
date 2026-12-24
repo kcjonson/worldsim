@@ -89,6 +89,7 @@
       <behavior id="human/relieving"/>
       <behavior id="human/washing"/>
       <behavior id="human/enjoying_nature"/>
+      <behavior id="human/dressing"/>
       <behavior id="human/temperature"/>
       <behavior id="human/idling"/>
       <behavior id="human/hold_it_together"/>

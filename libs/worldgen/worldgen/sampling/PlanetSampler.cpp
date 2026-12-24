@@ -4,13 +4,6 @@
 
 namespace worldgen {
 
-namespace {
-
-// Biome blend half-width at spherical tile boundaries (3d-to-2d-sampling.md).
-constexpr float kBlendDistanceMeters = 500.0f;
-
-} // namespace
-
 PlanetSampler::PlanetSampler(std::shared_ptr<const GeneratedWorld> generatedWorld, SheetMapping sheetMapping)
     : world(std::move(generatedWorld)),
       mapping(sheetMapping) {
@@ -66,7 +59,7 @@ PlanetSampler::PositionSample PlanetSampler::sampleAt(double xMeters, double yMe
     result.tile = tile;
     result.water = primary.water;
 
-    if (hex.neighbor == kInvalidTile || distToBoundary >= kBlendDistanceMeters) {
+    if (hex.neighbor == kInvalidTile || distToBoundary >= kBiomeBlendMeters) {
         result.weights[0] = {primary.biome, 1.0f};
         result.weightCount = 1;
         result.elevationMeters = primary.elevationMeters;
@@ -80,7 +73,7 @@ PlanetSampler::PositionSample PlanetSampler::sampleAt(double xMeters, double yMe
     // Continuous across the boundary: 50/50 on the edge itself, pure at the
     // blend distance. (The spec pseudocode assigns the primary t = d/blend,
     // which is discontinuous at the edge; this is the continuous reading.)
-    float t = distToBoundary / kBlendDistanceMeters;
+    float t = distToBoundary / kBiomeBlendMeters;
     float primaryWeight = 0.5f * (1.0f + t);
     float secondaryWeight = 1.0f - primaryWeight;
 

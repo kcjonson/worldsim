@@ -7,6 +7,7 @@
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/InventoryMass.h>
 #include <ecs/NeedLevels.h>
+#include <ecs/Wearing.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/Attributes.h>
@@ -229,6 +230,13 @@ namespace conditions {
 			}));
 		}
 
+		void provideWearsGear(ConditionVocabulary& vocabulary, std::vector<std::string>& errors) {
+			record(errors, vocabulary.provide("wears_gear", ValueType::Truth, {}, [](const TermCall& call) {
+				const ecs::Inventory* inventory = call.context.world.getComponent<ecs::Inventory>(call.context.colonist);
+				return TermValue::fromTruth(inventory != nullptr && std::ranges::any_of(inventory->worn, ecs::comesOffToSleep, &ecs::ItemStack::defName));
+			}));
+		}
+
 		void provideBoundForSleep(ConditionVocabulary& vocabulary, std::vector<std::string>& errors) {
 			record(errors, vocabulary.provide("bound_for_sleep", ValueType::Truth, {}, [](const TermCall& call) {
 				const ecs::Task* task = call.context.world.getComponent<ecs::Task>(call.context.colonist);
@@ -292,6 +300,7 @@ namespace conditions {
 		provideCurrentTask(vocabulary, config, chainIds, errors);
 		provideMidCraft(vocabulary, errors);
 		provideAsleep(vocabulary, errors);
+		provideWearsGear(vocabulary, errors);
 		provideBoundForSleep(vocabulary, errors);
 		provideCarriedFood(vocabulary, errors);
 		providePackRoom(vocabulary, errors);

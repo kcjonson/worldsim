@@ -181,6 +181,10 @@ public:
 	/// stowed-tool drop).
 	void setDropResourceCallback(DropResourceCallback callback) { m_onDropResource = std::move(callback); }
 
+	/// Lays what somebody takes off to sleep on the ground as near them as it can lie, clear of the bed and of what else is
+	/// there (DropOrder::CloseFirst): it is beside them all night, where any other drop goes where a heap of it has room.
+	void setLayGearByCallback(DropResourceCallback callback) { m_onLayGearBy = std::move(callback); }
+
 	/// Where a packaged thing a creature sets down before it sleeps lands.
 	void setSetDownSpotCallback(SetDownSpotCallback callback) { onSetDownSpot = std::move(callback); }
 
@@ -282,6 +286,9 @@ public:
 	/// last step completed at once; Failed, with the task ended and the reason logged, when it cannot start (no step
 	/// target found, a claim it cannot size).
 	ChainRun startChain(EntityID entity, const ChainStart& start);
+
+	/// Whether `chain` has an `asleep` step from its step `from` on, in the chains it runs too; `depth` chains are around it.
+	[[nodiscard]] bool sleepsFrom(assets::EntryHandle<assets::ChainEntry> chain, std::size_t from, uint8_t depth) const;
 
 	/// Whether the first action `start` would perform needs free hands (the hands key at selection): the first `do` it
 	/// reaches, through unmet `have` steps and `run` steps, an action group's member for that step's target. False for a
@@ -458,7 +465,10 @@ private:
 	[[nodiscard]] const assets::ChainStep& currentStep(const struct Task& task) const;
 
 	/// The current step is done: the next one in its chain.
-	static void nextStep(struct Task& task);
+	void nextStep(struct Task& task) const;
+
+	/// Whether the chain still has an `asleep` step to do, the current one included: what Task::boundForSleep holds.
+	[[nodiscard]] bool sleepsAhead(const struct Task& task) const;
 
 	/// The current step is the last of the outermost chain: a walk there ends where the movement does, not within
 	/// reach of its target.
@@ -537,6 +547,8 @@ private:
 	/// station holds nothing to make.
 	DoStart buildCraft(const ChainTarget& target, Action& started);
 	bool	buildInstall(const ChainActor& actor, const ChainTarget& target, Action& started);
+	/// `<wear>` on a garment he holds, `<undress>` on one he has on: Refused on any other.
+	DoStart buildChangeOfClothes(const ChainActor& actor, const ChainTarget& target, bool puttingOn, Action& started);
 	/// `<kill>`: Started on a huntable creature still about and beside the creature, timed from its huntable's durability;
 	/// Ended on one gone or no huntable, Refused while it is out of reach.
 	DoStart buildKill(const ChainActor& actor, const ChainTarget& target, Action& started);
@@ -644,8 +656,10 @@ private:
 	void dropTaken(const ChainActor& actor, bool toGround);
 
 	/// The world a runner's query reads for a chain serving `rootGoalId` (0 for none), the colony's storage containers listed
-	/// only when `readsStorageContainers`.
-	[[nodiscard]] queries::QueryWorld chainQueryWorld(bool readsStorageContainers, uint64_t rootGoalId);
+	/// and what is in `creature`'s laid-by pack only when `readsStorageContainers`. Good until it is next asked for.
+	[[nodiscard]] queries::QueryWorld chainQueryWorld(EntityID creature, bool readsStorageContainers, uint64_t rootGoalId);
+	/// The rows of `creature`'s laid-by pack chainQueryWorld lists.
+	std::vector<queries::KnownStorageContainer> ownPack;
 	/// The stand points of goals' spots and sides a runner's query asks, kept for one update.
 	queries::BuilderStands builderStands;
 
@@ -715,7 +729,7 @@ private:
 	/// `<put>`: put what the creature carries into the action's target (a storage container, a craft station's store, a
 	/// blueprint's manifest), metered to what it still needs and has room for. What the target does not
 	/// take stays in the hand or pack slot it is in. False when the target took nothing.
-	bool applyPut(const struct Action& action, struct Inventory& inventory);
+	bool applyPut(EntityID putter, const struct Action& action, struct Inventory& inventory);
 
 	/// `<work>` completing: the bound is crossed, so the structure is built, or torn down and refunded. False when the
 	/// action has no work target.
@@ -735,6 +749,34 @@ private:
 	/// `<install>`: put the packaged item the creature carries down at its placement target and unpackage it. False
 	/// when the package is gone or already placed.
 	bool applyInstall(const struct Action& action, struct Inventory& inventory);
+
+	/// `<wear>`: the garment he holds goes on for the reason its step gives, what it clashes with is settled, and the step
+	/// is done. False when he no longer holds it, it is somebody else's, or he is no longer told to.
+	bool applyWear(const Actor& actor, const struct Action& action);
+
+	/// What he carries of his own that fills a slot `garment`, just put on, does is put away (ecs::whereItGoes), unless he is
+	/// to put it on: a colonist carries no two garments for one slot when there is somewhere for one.
+	void putAwayWhatItReplaces(const Actor& actor, EntityID garment);
+
+	/// He is about to take up `garment`, to put it on or away: with no hand, belt slot, or pack slot free he sets one of
+	/// his own things down where he stands, to pick up again after, or with none a counted stack out of the pack.
+	void makeRoomForGarment(const ChainActor& actor, EntityID garment);
+
+	/// `<undress>`: the garment comes off and is settled, and the step is done. False when it is not on him, or he
+	/// is no longer told to.
+	bool applyUndress(const Actor& actor, const struct Action& action);
+
+	/// `<undress what="gear">`: every pack and piece of armour he has on comes off and lands beside him, each with a step
+	/// filed to go back on. The pack keeps what is in it (LaidByPack), but for the goods of work he goes back to.
+	void layGearBy(const Actor& actor);
+
+	/// What is in each pack laid by goes back to its wearer once he wears the pack again, and beside the pack once it is his no
+	/// longer (he died, left, or it was given away).
+	void settleLaidByPacks();
+
+	/// Put a garment that has come off where it goes (ecs::whereItGoes): one bound for a storage container stays in his
+	/// hand or his pack, or lies beside him when neither has room, with a step filed to carry it there.
+	void settleTakenOff(const Actor& actor, class Goods garment);
 
 	/// `<kill>`: the hunted creature dies, its huntable's yield is dropped where it stands, and its mark is done. False when
 	/// the creature is gone.
@@ -855,6 +897,7 @@ private:
 
 	/// Callback for dropping loose units as a ground pile
 	DropResourceCallback m_onDropResource = nullptr;
+	DropResourceCallback m_onLayGearBy = nullptr;
 	SetDownSpotCallback	 onSetDownSpot = nullptr;
 
 	EpisodeActCallback m_onEpisodeAct = nullptr;

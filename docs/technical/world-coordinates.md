@@ -77,7 +77,7 @@ A shore should curve like a shore, with no stair steps and no sign of the rows u
 - **Rivers and ponds stay drawn outlines,** as they are today. A thin river held as an amount runs dry between points. The outlines are joined with the sea's into one, so a river mouth has no line across it.
 - Three grounds can meet at a sharp corner, and the proof shows it as a hard point. Whether that looks worse than today is judged in section 13, step 9.
 - An amount is a function of the place alone. Two chunks work out the same value for a shared point.
-- Noise is worked out on rows counted from the equator, each cut into a whole number of cells round the planet. Wide waves are sampled every 2 or 4 m and blended, and fine ones only near an edge. That cut a chunk's samples from over 7 million to between 1.1 and 2.1 million. (Proof)
+- Noise is worked out on rows counted from the equator, each cut into a whole number of cells round the planet. Waves of 50 m or more are sampled every 8 m and blended, and moisture's 22 m one every 2 m. Shorter ones lose their peaks that way, which left rare patches on every other row, so they are read at every point, or only near an edge where they are fine ones. A chunk takes about a million samples on dry land, and up to 2.3 million where small tiles put several biomes in one chunk.
 
 Today the game goes the other way. Tiles say water or not, and the shore is rebuilt from a blurred copy of those tiles (`TerrainPolygonBuilder.h`, `isBiomeWater`). Land edges do the same with each tile's surface (`SurfaceField.h`).
 
@@ -85,16 +85,14 @@ Today the game goes the other way. Tiles say water or not, and the shore is rebu
 
 ### 2.4 Lines that match across a border
 
-A traced line is smoothed, cut where it crosses others, and thinned. Both chunks must keep the same corners.
+A traced line is smoothed and thinned, and water is first cut where its lines cross. Both chunks must keep the same corners on their border.
 
 - **Water comes as whole closed patches:** a stretch of river between two cuts across it, a pond, a square of sea. Patches side by side share every corner along their common line, which then cancels out. A chunk gathers every patch with any ground near it, one that covers the whole chunk included, and never clips one. A clip makes a corner the neighbour doesn't have.
 - **The patches are cut once** (section 6). Counting patches in and out across the lines says which side is water.
-- **Then the shore is thinned.** A corner may go when no other corner, a border's included, lies in the triangle it makes with its two neighbours. Lines don't cross, so one that crossed the new line would need a corner in that triangle. So nothing can cross afterwards. Neighbours never go in the same round, and a number worked out from the place picks which goes first. Corners on a border always stay.
+- **Then the shore is thinned.** A corner may go when no other corner, a border's included, lies in the triangle it makes with its two neighbours. Lines don't cross, so one that crossed the new line would need a corner there, and nothing can cross afterwards. Neighbours never go in the same round, and a number worked out from the place picks which goes first. Corners on a border always stay.
 - **How far a chunk looks.** For its own shores, the sea's included, 8 mm. For the shores past its border, 20 m and 8 mm further than it wants them.
 - Shores are thinned to 1 cm. The game thins to 10 cm today (`kRingSimplifyEpsMm`), and short straight pieces show close up. Step 5 of section 13 times 1 cm on whole chunks, and may raise it.
-- For land edges, each chunk reads about 22 m past its edge, as in the prototype. Today it reads 20 m (`kApronTiles` in `ChunkCoordinate.h`).
-
-**Prototype:** every piece of line two chunks shared was the same to the last bit, corners where three chunks meet included. Lines bent no more at a border than anywhere else.
+- For land edges, a chunk reads about 6 m past its border (20 m today, `kApronTiles`), and thins only its own part, to 1.5 cm. Where an edge leaves the chunk its line ends, and ends always stay. Both chunks get that corner from the same amounts, within centimetres of the border.
 
 ### 2.5 What the ground is drawn from
 
@@ -105,7 +103,7 @@ Everything the ground's shader reads is a square lattice fitted to a square chun
 - `GroundMacro`, the large-scale colour.
 - `TerrainDistanceField`, the distance to shore.
 
-The CPU gives the shader a table of the chunk's rows, because a shader's floats can't hold a place.
+The CPU gives the shader a table of the chunk's rows, as floats can't hold a place.
 
 **Proof:** a shore, a stream and its mouth, mud, sand, grass, and rock were drawn over a corner of three chunks at 60 degrees on two planet sizes, and at 51 km from a pole. Dry ground was drawn right round the rock. No snow was drawn.
 
@@ -119,9 +117,9 @@ The CPU gives the shader a table of the chunk's rows, because a shader's floats 
 | Land edge | 12 to 16 | 38 to 44 |
 | River | About 8 | About 44 |
 
-Most of the extra is reading two rows where a square lattice needs one read. Two changes come first: a one-read mask that says no edge is near, and the large-scale colour resampled for each chunk. Together they should bring dry ground to 5 to 8 reads (an estimate). That is still more than today, so drawing is the likeliest limit to miss.
+Most of the extra is reading two rows where a square lattice needs one read. Two changes come first: a one-read mask that says no edge is near, and the large-scale colour resampled for each chunk. Together they should bring dry ground to 5 to 8 reads (an estimate), still more than today, so drawing is the likeliest limit to miss.
 
-Sizes don't depend on load. What a chunk hands the graphics card is 2.6 MB on dry land, against 0.8 today, and 7.6 to 8.5 MB with water, against 5.5 to 6.1. The proof held eight amounts, with the snow one empty and none for mud. The ninth adds about 0.3 MB.
+Sizes don't depend on load. What a chunk hands the graphics card is 2.6 MB on dry land, against 0.8 today, and 7.6 to 8.5 MB with water, against 5.5 to 6.1. The proof held eight amounts, and the ninth adds about 0.3 MB. In memory a chunk takes up to 3.0 MB, 2.4 of it amounts.
 
 Step 5 of section 13 settles it before the lanes start.
 
@@ -179,7 +177,7 @@ A frame is a flat patch that touches the globe at one place. Measuring happens t
 
 Today a frame reaches 537 km from its anchor (`WorldGrid.h`, `frameReachNanometers`), and one structure may span nearly that (`StructureFrame.h`). Neither limit survives.
 
-**Open:** how far one structure may stretch (section 13, step 7).
+One structure may reach 2 km from its frame's origin. Out there on the smallest planet its own numbers are 1 mm too long in 100 m, and it grows with the square of the distance: 25 mm at 10 km. A building that goes farther goes on as a second structure, joined as in section 5.
 
 ## 5. Buildings
 
@@ -193,13 +191,17 @@ Today a frame reaches 537 km from its anchor (`WorldGrid.h`, `frameReachNanomete
 
 Two bases begun apart may grow into each other, and the join is never refused for the way they face. One may be a hair out of square with the other. (Agreed)
 
-The join starts from code the game has. `SeamClosure` (`libs/sim/construction/SeamClosure.h`) already joins walls across two foundations that touch, at any angle on the plan, by adding a solid piece that overlaps both. It gives rooms and nav the same answer, and forgives 4 mm (`kSeamSlackMm`). Three things are missing:
+A small solid piece bridges the gap between them and holds 12 mm of the wall on each side, or nearly all of a run of wall thinner than that. Rounding and cutting move an edge by 3.2 mm at most, so they can't open it. In 59,000 random joints the least hold on anything 12 mm wide or more was 9.2 mm, in a sharp point. Only slivers of 5 mm or less, in junctions, were held by under 3.2 mm. One can vanish, but the wall beside it has its own piece. `joinPieces` (`libs/geometry/globe/StructureJoin.h`) works it out from both structures' walls whenever it is wanted. Nothing is stored, and neither building's numbers change.
 
-- **Its two foundations share one frame, and are drawn to fit.** Two houses begun apart have a wedge between them. At 1.1 degrees the end of a 0.2 m wall leaves 4 mm at its far corner, all of the slack, and a 0.3 m wall leaves 6. Today's rules can also refuse the foundations, because a corner close to its neighbour's edge but not touching it is a sliver (`foundationsTooClose` in `ConstructionValidator.cpp`).
-- **Sight doesn't read it.** `PlayerVisibilitySystem` takes the walls alone, so a colonist would see through the join.
-- **Pulling the wall's corner onto the other wall's edge isn't enough.** That left 13,177 of 20,000 random joins open. Running the wall's end 10 mm into the other left none. (Review: wall end against wall side, turns up to 1 degree)
+- **It holds up to 5 degrees.** Two structures that each reach 2 km, 50 km from a pole, are turned 4.6 at most.
+- **It closes every gap under 28 mm, whatever the walls' shape,** corners down to 20 degrees and the notches of a junction included: the 9 mm today's walls can be apart across two foundations, what the turn adds, and rounding. A wider gap too narrow to walk through stays open to sight, so the validator snaps or refuses it.
+- **Nav and sight each ask for their own pieces,** because a window is solid to a walker and open to sight. One set for both would shut two windows that line up, back to back.
+- **Sight has to take its pieces as solid.** `GeometryIndex` sees through a body under 600 mm across.
+- **Three or more structures at one spot** are joined two at a time, and nothing gets through.
+- **A wedge can keep a slit with a dead end.** A piece is no bigger than its hold takes, so part of the wedge beside it can stay open. Nothing passes it. Where a wall's end meets another wall there is none at 0.5 and 2 degrees. At 4.6 degrees it is up to 150 mm deep in the thickest wall, with a mouth of 17 to 33 mm, or 43 when the walls are 20 mm apart. Between long walls nearly side by side it is longer: 1 m at 1 degree, 1.9 m at 0.5, and 9.6 m between 20 m walls at 0.1, and under 30 mm wide.
+- **What the player notices:** nearly every piece stays within 37 mm of a wall. The farthest seen between two structures was 47 mm, and 57 where three met. Beside a door or a window it takes no more than that off the opening. Step 12 judges how joints look, and may draw the slit shut.
 
-So a wall's end runs into the other wall, or a piece fills the wedge. **Open:** ends that meet end to end, and the game's own sight code, are untested. Step 7 of section 13 settles both before any lane starts.
+Running a wall's end on into the other wall was tried too. It left about one in six of the hard cases open: walls that meet only at their corners. `SeamClosure` still joins walls across two foundations of one structure. Today's rules can also refuse the two foundations, because a corner close to its neighbour's edge but not touching it is a sliver (`foundationsTooClose` in `ConstructionValidator.cpp`).
 
 ### 5.1 What each system stores
 
@@ -423,8 +425,8 @@ A place only means something with its planet's radius. The radius and the row an
 | Part | Test |
 |---|---|
 | **Walked distance** | A colonist walks measured lengths east and north, and a 628 m lap, at 0, 60, and 80 degrees and 100 m from a pole. The time and the length match the globe within a part in a thousand. **Today's map must fail this test,** or it isn't testing anything |
-| Ground | No gaps and no overlaps, and chunk areas add up to the globe's. Shared borders and lines are the same to the last bit whichever chunk is made first. Run at the equator, 45, 60, and 80 degrees, 50 and 1 km from a pole, and at it |
-| Edges | Lines bend no more at a border than elsewhere, traced areas match their amounts, and river widths are true |
+| Ground | No gaps and no overlaps, and chunk areas add up to the globe's. Shared points, amounts, and line ends are the same to the last bit whichever chunk is made first. Run at the equator, 45, 60, and 80 degrees, 50 and 1 km from a pole, and at it |
+| Edges | Lines never cross, and bend no more at a border than elsewhere, traced areas match their amounts, and river widths are true |
 | Side and circle tests | Compared with unlimited-size whole numbers, on random and nearly-in-line points, at the largest planet. **Bare ice** several km wide, ringed by walkers with nothing inside, meshes right in a release build |
 | Rounding and cutting | A place rounded again is itself. Cutting leaves nothing crossing and moves no line more than 1.8 mm, and two chunks given what section 6 asks agree to the last bit. On all three planet sizes, **with cases across the cube's edges and corners** |
 | Water | Every chunk rounds the same outline, with three rivers meeting on a chunk corner and each chunk given a different set of patches |
@@ -555,10 +557,10 @@ About 400 files name `WorldPoint` or `ChunkCoordinate`, a third of them tests, a
    - **Stop rule:** any case that can't be made right, or a number missed. Then the lanes don't start, and Kevin gets the choice.
    - Needs: 2 and 3. Files: `libs/geometry/globe/`, and `libs/geometry/nav/` where code is shared.
 7. **Join two structures.** Two begun apart, one turned from the other, joined with no gap for walking or for sight. It is a unit test on flat numbers and places, with no game round it. It also settles how far one structure may stretch.
-   - Start from `SeamClosure` (section 5). Each structure keeps its own frame. A wall's end runs into the other wall, or a piece fills the wedge, and sight reads the piece too.
-   - Proof: turns from a thousandth of a degree to two degrees, every wall thickness, walls from 1 to 100 m, meeting end to end and end to side. No route and no sight line gets through, and each building's own numbers don't change. The foundations are allowed to meet. Sight is tested with the game's own code, in one flat frame.
+   - Each structure keeps its own frame, and a piece bridges the gap (section 5). Nav and sight each ask for their own.
+   - Proof: turns from a thousandth of a degree to five degrees, every wall thickness, walls from 1 to 100 m, meeting end to end, end to side, at corners, and at junctions of up to four walls. Three structures at one spot, and a door and a window beside a join. No route and no sight line gets through, and each building's own numbers don't change. The foundations are allowed to meet. Sight is tested with the game's own code, in one flat frame.
    - **Stop rule:** neither way closes every case. Then the lanes don't start. Kevin hears, having agreed that a join is never refused.
-   - Needs: 3. Files: `libs/geometry/globe/`, and `libs/sim/construction/`.
+   - Needs: 3. Files: `libs/geometry/globe/`.
 8. **Walk round a pole, in a test scene.** It is a scene in the game's program, on a planet the game generated. The game itself stays on the flat map until step 15.
    - **Kept by the switch:** the code that loads chunks round a mover (`libs/world/world/globe/`), and the code that turns their ground into nav patches (`libs/sim/nav/globe/`). Step 15 puts them behind `ChunkManager` and `NavigationSystem`.
    - **Thrown away in step 15:** the scene itself, `apps/world-sim/scenes/walk/`.
@@ -585,7 +587,9 @@ All six run at once. They start when steps 1 to 8 are done and no stop rule has 
     - Proof: walls, light, order, and box selection are right at several turns.
     - Perf: the game's views with no turn and with a small one, against main.
     - **Kevin sees:** today's game with its view turned by a dev control, with real walls, doors, and trees. He picks how far a wall may turn before it is redrawn, if any of it shows.
-12. **Each structure keeps its frame.** Walls and floors are stored in their structure's own millimetres, with a stored frame. Touching walls and joined structures use step 7's way.
+12. **Each structure keeps its frame.** Walls and floors are stored in their structure's own millimetres, with a stored frame. Touching walls are joined before they are rounded (section 5), and joined structures use step 7's pieces.
+    - The validator snaps or refuses a gap of 28 mm or more that is too narrow to walk through. Nav and sight each get their own pieces, and sight's are marked opaque.
+    - Still to test: rooms across a join.
     - Files that change most: `StructureFrame`, `ConstructionWorld`, `SnapEngine`, and `ConstructionValidator`.
     - Proof: the construction suite, and scenarios 3, 4, 16, 20, 26, and 30.
     - Kevin sees nothing new until the switch. Two houses at 51 km need the whole game on the globe.
@@ -594,7 +598,7 @@ All six run at once. They start when steps 1 to 8 are done and no stop rule has 
     - The panels and dev views of section 7.4, and the herds of section 8.1 (`WildAnimals.cpp`).
     - Proof: the suites, and scenario 38. A herd's animals to the hectare don't change. Perf: chunk holds and placement, against main.
     - **Kevin sees:** the task list and the memory tab with a distance and a direction.
-14. **Sight, and the rest of nav.** Sight, the seen area, sight through forest, door tags, and routing by what a colonist believes.
+14. **Sight, and the rest of nav.** Sight, the seen area, sight through forest, door tags, and routing by what a colonist believes. `GeometryIndex` takes the join pieces.
     - Proof: the prototype's cases, and the existing suites moved to places. No sight through step 7's joins. Perf: `SeenRecord.bench.cpp` and `Visibility.bench.cpp`, against main.
     - **Stop rule:** step 6's.
 
@@ -646,7 +650,6 @@ A stop rule that fires, or a look that may be worse, goes to Kevin too.
 - How all water becomes one outline that every chunk rounds the same way, with nothing crossing after thinning. Step 4.
 - What the new ground costs to make, to hold on the graphics card, and to draw. Step 5.
 - Whether a mesh can grow chunk by chunk on places, and whether nav and sight there are fast enough. Steps 6 and 14.
-- How two structures join without a gap, and how far one may stretch. Step 7.
 
 ## 15. Historical addendum
 

@@ -57,6 +57,7 @@ namespace world_sim {
 				case ecs::ChainEntryKind::Idle: return "\"on\":\"idle\"";
 				case ecs::ChainEntryKind::Order: return "\"on\":\"order\"";
 				case ecs::ChainEntryKind::LowMood: return "\"on\":\"episode\"";
+				case ecs::ChainEntryKind::Change: return "\"on\":\"clothes\"";
 				case ecs::ChainEntryKind::Need: {
 					const auto* needs = world.getComponent<ecs::NeedsComponent>(colonist);
 					for (std::size_t slot = 0; needs != nullptr && slot < needs->all().size(); ++slot) {

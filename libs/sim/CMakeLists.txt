@@ -14,6 +14,7 @@ add_library(sim
     ecs/systems/Bumping.cpp
     ecs/systems/ActionSystem.cpp
     ecs/systems/action/NeedActions.cpp
+    ecs/systems/action/DressActions.cpp
     ecs/systems/action/HarvestActions.cpp
     ecs/systems/action/HuntActions.cpp
     ecs/systems/action/CraftActions.cpp
@@ -53,6 +54,7 @@ add_library(sim
     ecs/ColonyMembership.cpp
     ecs/CreaturePose.cpp
     ecs/ChunkHolding.cpp
+    ecs/ClothesChange.cpp
     ecs/ChunkHolds.cpp
     ecs/EntityPosition.cpp
     ecs/FoodServices.cpp
@@ -70,6 +72,7 @@ add_library(sim
     ecs/ThoughtPruning.cpp
     ecs/ThoughtTypes.cpp
     ecs/Wearing.cpp
+    ecs/WhereItGoes.cpp
     ecs/WildAnimals.cpp
     ecs/WorkPriorities.cpp
     ecs/WorkRowNeeds.cpp

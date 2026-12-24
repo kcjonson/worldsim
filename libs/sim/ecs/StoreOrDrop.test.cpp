@@ -1,18 +1,31 @@
 #include "StoreOrDrop.h"
 
 #include "EntityPosition.h"
+#include "FoodServices.h"
+#include "InventoryMass.h"
+#include "Ownership.h"
+#include "UniqueItems.h"
 #include "World.h"
+#include "components/Colonist.h"
 #include "components/Inventory.h"
+#include "components/Owner.h"
 #include "components/StorageConfiguration.h"
 #include "components/Transform.h"
+#include "components/Task.h"
+#include "components/UniqueItem.h"
 #include "components/WorkQueue.h"
 
 #include "assets/AssetRegistry.h"
+#include "assets/figure/FigureDef.h"
 
 #include "ItemCounts.test.h"
 
 #include <gtest/gtest.h>
 #include <ecs/LandingPoints.test.h>
+
+#include <memory>
+#include <utility>
+#include <vector>
 
 using ecs::test::fromLanding;
 using ecs::test::kLanding;
@@ -80,4 +93,111 @@ TEST_F(StoreOrDropTest, SkipsCraftingStationInReach) {
 	EXPECT_EQ(world.getComponent<Inventory>(station)->getQuantity("Wood"), 0U);
 	EXPECT_EQ(world.getComponent<Inventory>(container)->getQuantity("Wood"), 5U);
 	EXPECT_EQ(dropCalls, 0);
+}
+
+namespace {
+
+	/// A colonist with a full belt and pack and their own coat in hand, beside a box that takes anything.
+	class OwnClothesTest : public StoreOrDropTest {
+	  protected:
+		void SetUp() override {
+			StoreOrDropTest::SetUp();
+			registerItem("Coat", 1, 1, assets::ItemCategory::Clothing).garment = std::make_shared<assets::GarmentDef>();
+			registerItem("Axe", 1, 1, assets::ItemCategory::Tool);
+			registerItem("Stick", 20, 1, assets::ItemCategory::RawMaterial);
+			registerItem("Berry", 20, 1, assets::ItemCategory::Food).itemProperties->edible = assets::EdibleCapability{};
+			followDestroyedHoldersAndOwners(world);
+			colonist = world.createEntity();
+			world.addComponent<Colonist>(colonist, Colonist{"Ada"});
+			world.addComponent<Inventory>(colonist, Inventory::createForColonist());
+			box = createStorageContainer({0.5F, 0.0F});
+			for (std::optional<ItemStack>& slot : held().belt) {
+				slot = stackOf(world, "Axe");
+			}
+			held().rightHand = stackOf(world, "Coat");
+			coat = held().rightHand->uniqueItem;
+			setOwner(world, coat, colonist);
+		}
+
+		static assets::AssetDefinition& registerItem(const char* name, uint32_t stackSize, uint8_t hands, assets::ItemCategory category) {
+			assets::AssetDefinition definition;
+			definition.defName = name;
+			definition.handsRequired = hands;
+			definition.category = category;
+			definition.itemProperties = assets::ItemProperties{};
+			definition.itemProperties->stackSize = stackSize;
+			definition.itemProperties->massKg = 1.0F;
+			auto& registry = assets::AssetRegistry::Get();
+			registry.registerTestDefinition(std::move(definition));
+			return const_cast<assets::AssetDefinition&>(*registry.getDefinition(name));
+		}
+
+		Inventory& held() { return *world.getComponent<Inventory>(colonist); }
+
+		/// What an armful does to the hands.
+		void freeHands() {
+			stowHeldOneHandItemsToFreeHands(held(), assets::AssetRegistry::Get(), [this](Goods goods) {
+				storeOrDropHeld(world, held(), std::move(goods), fromLanding(0.0F, 0.0F), countedDrops([this](const std::string& name, world::WorldPoint, uint32_t, world::WorldPoint) {
+									dropped.push_back(name);
+								}));
+			});
+		}
+
+		EntityID				 colonist = kInvalidEntity;
+		EntityID				 box = kInvalidEntity;
+		EntityID				 coat = kInvalidEntity;
+		std::vector<std::string> dropped;
+	};
+
+} // namespace
+
+// The sticks go to the box in its place, though the pack is over its weight too, and the food stays.
+TEST_F(OwnClothesTest, ACountedStackMakesWayForTheirCoat) {
+	held().maxCapacity = 2;
+	held().carryCapacityKg = 5.0F;
+	held().items = {{"Stick", 20}, {"Berry", 3}};
+	freeHands();
+	EXPECT_TRUE(held().hasHandsFree(2));
+	EXPECT_EQ(held().getQuantity("Coat"), 1U);
+	EXPECT_EQ(held().getQuantity("Berry"), 3U);
+	EXPECT_EQ(world.getComponent<Inventory>(box)->getQuantity("Stick"), 20U);
+	EXPECT_TRUE(dropped.empty());
+	EXPECT_EQ(ownerOf(world, coat), colonist);
+	EXPECT_TRUE(uniqueItemFaults(world).empty());
+}
+
+// With nothing that can make way the coat stays in the hand, and no armful is offered to lift.
+TEST_F(OwnClothesTest, WithNoRoomTheirCoatStaysInHandAndNoArmfulFits) {
+	const auto& registry = assets::AssetRegistry::Get();
+	held().maxCapacity = 1;
+	held().items = {{"Berry", 3}};
+	EXPECT_GT(pickupUnitsThatFit(held(), registry, "Wood", 0.0F), 0U) << "the berries can go";
+	held().items = {stackOf(world, "Axe")};
+	EXPECT_EQ(pickupUnitsThatFit(held(), registry, "Wood", 0.0F), 0U);
+	EXPECT_EQ(pickupUnitsThatFit(held(), registry, registry.getDefNameId("Wood"), 0.0F), 0U);
+	freeHands();
+	ASSERT_TRUE(held().rightHand.has_value());
+	EXPECT_EQ(held().rightHand->uniqueItem, coat);
+	EXPECT_TRUE(dropped.empty());
+	EXPECT_TRUE(uniqueItemFaults(world).empty());
+}
+
+// Making room to eat puts the sticks away and never the coat, in the pack or in the hand.
+TEST_F(OwnClothesTest, MakingRoomToEatKeepsTheirClothes) {
+	held().maxCapacity = 2;
+	held().items = {{"Stick", 20}, *std::exchange(held().rightHand, std::nullopt)};
+	const auto eat = [this] {
+		makeRoomToEat(world, held(), Task{}, "Berry", 1, fromLanding(0.0F, 0.0F), countedDrops([this](const std::string& name, world::WorldPoint, uint32_t, world::WorldPoint) {
+						  dropped.push_back(name);
+					  }));
+	};
+	eat();
+	EXPECT_EQ(world.getComponent<Inventory>(box)->getQuantity("Stick"), 20U);
+	EXPECT_TRUE(holdsItem(held(), coat));
+	held().maxCapacity = 1;
+	eat();
+	EXPECT_TRUE(held().hasSpace()) << "the coat went to a hand";
+	EXPECT_TRUE(holdsItem(held(), coat));
+	EXPECT_TRUE(dropped.empty());
+	EXPECT_TRUE(uniqueItemFaults(world).empty());
 }

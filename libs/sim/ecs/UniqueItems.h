@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -26,6 +27,11 @@ namespace ecs {
 
 	/// Give `entity`, or the item in it when it is a pile, to `colonist`, who has a Colonist; kInvalidEntity shares it.
 	void setOwner(World& world, EntityID entity, EntityID colonist);
+
+	/// What can be taken out of at `place`: a storage container's Inventory, or what is in the pack laid by there
+	/// (LaidByPack), whose place is its pile. Null for anything else.
+	[[nodiscard]] const Inventory* goodsAt(const World& world, EntityID place);
+	[[nodiscard]] Inventory*	   goodsAt(World& world, EntityID place);
 
 	/// Sets `things` to the unique items `colonist` has in their hands, on their belt, on their body, and in their pack, and
 	/// the crate they carry.
@@ -56,9 +62,17 @@ namespace ecs {
 	/// isn't an item.
 	void forEachStackIn(EntityID holder, const Inventory& inventory, const std::function<void(const PlacedStack&)>& visit);
 
-	/// Every stack in an inventory and every pile, by inventory then by pile. A crate in the hands isn't an item, and a
-	/// pile at zero is gone.
+	/// Every stack in an inventory, every pile, and what is in each pack laid by to sleep (its holder the pack's own item),
+	/// in that order. A crate in the hands isn't an item, and a pile at zero is gone.
 	void forEachPlacedStack(const World& world, const std::function<void(const PlacedStack&)>& visit);
+
+	struct ItemWhere {
+		EntityID  holder = kInvalidEntity;
+		ItemPlace place = ItemPlace::Pile;
+	};
+
+	/// Where the unique item `item` is; none while it is on its way between two places, or gone.
+	[[nodiscard]] std::optional<ItemWhere> findItem(const World& world, EntityID item);
 
 	/// What breaks the rules every unique item keeps: it is in exactly one place, of its own definition, alone; and nothing
 	/// counted has an id. `onTheirWay` are the items in goods between two places. Empty when all is well.

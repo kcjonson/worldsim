@@ -20,6 +20,8 @@ Steps 1 to 26 are the ground, with nothing sleepable placed. Steps 27 on use the
 the game ships: the Sleeping Spot (placed for nothing from the Production menu) and the Straw Bed
 (made at a Workbench from 4 Wood and 12 Plant Fiber, comes out crated beside it and stays crated until the player places it).
 
+A colonist with a pack or armour on takes them off first (scenario 51), one game minute of `lay_gear_by` before `human/sleep`.
+
 Read the log with a bounded request, `curl.exe -m 3 http://127.0.0.1:<PORT>/stream/logs`, soon after
 the step that causes the line (it starts 1000 entries back). An `[AI]` line ends with the target
 point `(x, y)`; read that, not the arrow or the `(tier N, score N)` part before it.

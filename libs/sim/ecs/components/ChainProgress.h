@@ -122,7 +122,8 @@ namespace ecs {
 
 	/// The kind of entry a chain's option came from, which the decision's identity rule compares. None for a chain no
 	/// entry offers.
-	enum class ChainEntryKind : uint8_t { None, Need, Work, Idle, Order, LowMood };
+	/// Change is a step of a colonist's change of clothes (ClothesChange).
+	enum class ChainEntryKind : uint8_t { None, Need, Work, Idle, Order, LowMood, Change };
 
 	/// Whether a chain of this kind handles only shared goods: work is the colony's, and an episode leaves what is
 	/// somebody's alone, his own included.

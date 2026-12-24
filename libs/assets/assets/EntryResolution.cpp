@@ -11,6 +11,15 @@
 
 namespace assets {
 
+	const ChangeClothesRow* changeClothesOf(const EntryLibrary& library, const CreatureEntry& creature) {
+		for (const EntryHandle<BehaviorEntry> behavior : creature.behaviors) {
+			if (const std::optional<ChangeClothesRow>& change = library.behaviors[behavior.index].changeClothes) {
+				return &*change;
+			}
+		}
+		return nullptr;
+	}
+
 	std::optional<StepFill> fillAfter(const EntryLibrary& library, const ChainEntry& chain, std::size_t step) {
 		for (std::size_t later = step + 1; later < chain.steps.size(); ++later) {
 			const auto* doStep = std::get_if<DoStep>(&chain.steps[later].step);
@@ -147,6 +156,11 @@ namespace assets {
 				}
 				if (behavior.lowMood) {
 					visit(behavior.lowMood->effect, "a low mood");
+				}
+				if (const std::optional<ChangeClothesRow>& change = behavior.changeClothes) {
+					for (const EntryReference<ChainEntry>* chain : {&change->putOn, &change->takeOff, &change->putAway, &change->takeBack}) {
+						visit(*chain, "a change of clothes");
+					}
 				}
 			}
 			for (const WorkEntry& work : library.work) {
@@ -457,6 +471,13 @@ namespace assets::entry_loading {
 					);
 				}
 				resolveReference(behavior.lowMood->effect, library.chainIds, inFolder, label + " <lowMood> <effect>", "chain", "chain");
+			}
+			if (std::optional<ChangeClothesRow>& change = behavior.changeClothes) {
+				const std::string where = label + " <changeClothes>";
+				resolveReference(change->putOn, library.chainIds, inFolder, where, "putOn", "chain");
+				resolveReference(change->takeOff, library.chainIds, inFolder, where, "takeOff", "chain");
+				resolveReference(change->putAway, library.chainIds, inFolder, where, "putAway", "chain");
+				resolveReference(change->takeBack, library.chainIds, inFolder, where, "takeBack", "chain");
 			}
 		}
 		for (WorkEntry& work : library.work) {
@@ -773,6 +794,53 @@ namespace assets::entry_loading {
 			}
 			if (!anyCycle && claimTotal(claimTotal, leaving).second > 0) {
 				fail(label + " names an inbound or in_flight claim; its goods are left where they were cut, on their way to no goal");
+			}
+		}
+	}
+
+	void Loader::checkGearIsPutOnAgain() {
+		const EntryLibrary& library = result.library;
+		const auto			laysGearBy = [&library](const auto& self, EntryHandle<ChainEntry> chain) -> bool {
+			 return chain.valid() && std::ranges::any_of(library.chains[chain.index].steps, [&](const ChainStep& step) {
+						const auto* doStep = std::get_if<DoStep>(&step.step);
+						if (doStep == nullptr) {
+							return self(self, nestedChain(step));
+						}
+						return doStep->action.handle.valid() &&
+							   std::ranges::any_of(performedBy(library, library.actions[doStep->action.handle.index]), [](const ActionEntry* action) {
+								   return std::ranges::any_of(action->effects, [](const EffectRow& row) {
+									   const auto* undress = std::get_if<UndressEffect>(&row);
+									   return undress != nullptr && undress->gear;
+								   });
+							   });
+					});
+		};
+		for (const CreatureEntry& creature : library.creatures) {
+			if (changeClothesOf(library, creature) != nullptr) {
+				continue;
+			}
+			std::vector<EntryHandle<ChainEntry>> runs;
+			for (const CreatureNeed& need : creature.needs) {
+				for (const SatisfiedBy& row : need.satisfiedBy) {
+					if (row.chain) {
+						runs.push_back(row.chain->handle);
+					}
+				}
+			}
+			for (const EntryHandle<BehaviorEntry> included : creature.behaviors) {
+				const BehaviorEntry& behavior = library.behaviors[included.index];
+				for (const IdleRow& idle : behavior.idle) {
+					runs.push_back(idle.chain.handle);
+				}
+				if (behavior.lowMood) {
+					runs.push_back(behavior.lowMood->effect.handle);
+				}
+			}
+			if (const auto lays = std::ranges::find_if(runs, [&](EntryHandle<ChainEntry> chain) { return laysGearBy(laysGearBy, chain); }); lays != runs.end()) {
+				fail(
+					creature.file + ": <creature> runs chain " + inQuotes(library.chains[lays->index].id) +
+					", which takes its pack and armour off (<undress what=\"gear\">), and no behavior it includes has a <changeClothes> to put them on again"
+				);
 			}
 		}
 	}
@@ -1154,7 +1222,7 @@ namespace assets::entry_loading {
 				const ChainEntry& entry = library.chains[chain];
 				warn(
 					entry.file + ": " + entryLabel("chain", entry.id) + " chain " + inQuotes(entry.id) +
-					" is started by nothing: no need, idle row, work entry, order, or episode names it"
+					" is started by nothing: no need, idle row, work entry, order, episode, or change of clothes names it"
 				);
 			}
 		}
