@@ -1,6 +1,7 @@
 #include "scenes/game/world/selection/LiveSelection.h"
 
 #include <assets/AssetRegistry.h>
+#include <assets/ConstructionRegistry.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <construction/ConstructionPoints.test.h>
 #include <construction/ConstructionWorld.h>
@@ -13,6 +14,8 @@
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/WildAnimal.h>
 #include <ecs/components/WorkQueue.h>
+
+#include <test-support/RepoRoot.h>
 
 #include <gtest/gtest.h>
 
@@ -122,6 +125,9 @@ namespace world_sim {
 
 		// A wall 6 m long that a joined foundation's wall runs into 2 m along: its middle is on the longer piece.
 		TEST_F(LiveSelectionTest, AMergeKeepsTheFoundationAndThePieceWhereTheWallsMiddleWas) {
+			auto& registry = assets::ConstructionRegistry::Get();
+			registry.clear();
+			ASSERT_TRUE(registry.load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
 			const auto floor = [&](std::int64_t west, std::int64_t east) {
 				const auto placed = construction.commitFoundation(construction::test::points(geometry::Ring{{west, 0}, {east, 0}, {east, 6000}, {west, 6000}}), "Wood");
 				EXPECT_TRUE(placed.ok());
@@ -141,6 +147,7 @@ namespace world_sim {
 				const construction::SegmentId	 split = wall(west, {4898, 102}, {4898, 5898});
 				(void)wall(east, {5102, across}, {9898, across});
 				const construction::Merged merged = construction.mergeTouching({});
+				ASSERT_EQ(construction.getSegment(split), nullptr) << "the wall is in two";
 				EXPECT_TRUE(selectionAfterMerge(FoundationSelection{east}, merged) == Selection(FoundationSelection{west}));
 				const Selection stays = selectionAfterMerge(WallSegmentSelection{split}, merged);
 				EXPECT_TRUE(live(stays) == stays);
@@ -150,6 +157,7 @@ namespace world_sim {
 				EXPECT_LT(low, 3000);
 				EXPECT_GT(high, 3000);
 			}
+			registry.clear();
 		}
 
 		TEST_F(LiveSelectionTest, ARoomEndsItsSelectionWithItsRecord) {
