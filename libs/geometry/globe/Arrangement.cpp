@@ -4,7 +4,6 @@
 
 #include <math/DeterministicMath.h>
 
-#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <utility>
@@ -56,24 +55,8 @@ namespace geometry::globe {
 	} // namespace
 
 	Arrangement buildArrangement(const Planet& planet, std::span<const GroundLine> lines) {
-		CutLines	cut = cutLines(planet, lines);
-		Arrangement out;
-		out.vertices.reserve(2 * cut.links.size());
-		for (const CutLink& link : cut.links) {
-			out.vertices.push_back(link.from);
-			out.vertices.push_back(link.to);
-		}
-		std::sort(out.vertices.begin(), out.vertices.end());
-		out.vertices.erase(std::unique(out.vertices.begin(), out.vertices.end()), out.vertices.end());
-		const auto indexOf = [&](const Place& place) {
-			return static_cast<std::size_t>(std::lower_bound(out.vertices.begin(), out.vertices.end(), place) - out.vertices.begin());
-		};
-		out.edges.reserve(cut.links.size());
-		for (const CutLink& link : cut.links) {
-			out.edges.push_back({indexOf(link.from), indexOf(link.to), link.firstSource, link.sourceCount});
-		}
-		out.sources = std::move(cut.sources);
-		return out;
+		IndexedCutLines cut = cutLinesIndexed(planet, lines);
+		return {std::move(cut.places), std::move(cut.links), std::move(cut.sources)};
 	}
 
 	HalfEdgeMesh extractFaces(const Planet& planet, const Arrangement& arrangement, FaceDetail detail) {

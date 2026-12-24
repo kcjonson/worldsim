@@ -165,7 +165,7 @@ The circle test gives each place a height, `size(p) = floor(2^40 * sqrt(p.p))`. 
 
 Positive means inside, when the three run counter-clockwise seen from above. The sum is 189 bits and a sign at most, worked in 256 (`PlacePredicates.cpp`).
 
-It holds while 2^40 is over 11.3 times the radius in millimetres, and ten Earths has 17.26. **A patch of any size works,** so bare ice ringed by walkers needs nothing special, and stays as a test. (Review: 593 meshes checked, none wrong.) If the test is slow, try doubles first as a quick check, with the exact sum only when they can't tell. Heights are rounded, so a hair from the circle the answer may not be the true one, though it is the same whichever three of the four are the circle. Only an exact tie lets the order points are added in pick a diagonal. So the new mesh has to give today's routes, not today's triangles.
+It holds while 2^40 is over 11.3 times the radius in millimetres, and ten Earths has 17.26. **A patch of any size works,** so bare ice ringed by walkers needs nothing special, and stays as a test. (Review: 593 meshes checked, none wrong.) Doubles are tried first, with the exact sum only when they can't tell. The triangulation of places that all lie on one face of the cube, which is nearly every one, does less: the sum there is a flat one in small whole numbers (`globe/ConstrainedDelaunay.cpp`). Heights are rounded, so a hair from the circle the answer may not be the true one, though it is the same whichever three of the four are the circle. Only an exact tie lets the order points are added in pick a diagonal. So the new mesh has to give today's routes, not today's triangles.
 
 ### 3.2 Rules for code
 

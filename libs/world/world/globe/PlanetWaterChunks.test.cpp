@@ -234,3 +234,41 @@ TEST(PlanetWaterChunks, ARiverRunsIntoTheSeaAndALakeWithNoLineAcross) {
 		}
 	}
 }
+
+// Where a wide river comes over itself in a bend, and where lines are long for the planet they are on. What a chunk knows of
+// the water past its own ends somewhere else than what its neighbour knows.
+TEST(PlanetWaterChunks, NeighboursHaveOneGroundByWaterOverWater) {
+	const auto expectOneGround = [](const std::shared_ptr<worldgen::GeneratedWorld>& world, ChunkName one, ChunkName other) {
+		SCOPED_TRACE(::testing::Message() << "chunks " << one.band << " " << one.number << " and " << other.band << " " << other.number);
+		const PlanetWater  planet(world);
+		const PlanetBiomes biomes(world);
+		const GroundChunks chunks(planet.planet());
+		const auto		   make = [&](ChunkName name) {
+			const WaterNear water = planet.around(areaOf(chunks, name));
+			EXPECT_FALSE(water.deep.empty());
+			return makeChunkGround({.chunks = chunks, .planet = biomes, .water = water.deep, .name = name, .wadedWater = water.waded});
+		};
+		const ChunkGround mine = make(one);
+		const ChunkGround theirs = make(other);
+		std::int64_t	  shared = 0;
+		std::int64_t	  differ = 0;
+		for (std::int64_t row = mine.points.firstRow(); row <= mine.points.lastRow(); ++row) {
+			mine.points.eachIn(row, [&](std::int64_t index, double, std::size_t number) {
+				if (theirs.points.has({.row = row, .index = index})) {
+					const auto amounts = mine.amounts.begin() + static_cast<std::ptrdiff_t>(number * kGroundSurfaces.size());
+					const auto others =
+						theirs.amounts.begin() +
+						static_cast<std::ptrdiff_t>(theirs.points.number({.row = row, .index = index}) * kGroundSurfaces.size());
+					++shared;
+					differ += std::equal(amounts, amounts + kGroundSurfaces.size(), others) ? 0 : 1;
+				}
+			});
+		}
+		EXPECT_GT(shared, 500);
+		EXPECT_EQ(differ, 0);
+	};
+	expectOneGround(makeCrossings(kEarthMeters, 4'000.0F), {.band = 4338, .number = 38918}, {.band = 4338, .number = 38919});
+	const auto tiny = makeWideOnTinyTiles();
+	expectOneGround(tiny, {.band = 5, .number = 5}, {.band = 5, .number = 6});
+	expectOneGround(tiny, {.band = 3, .number = 25}, {.band = 3, .number = 26});
+}

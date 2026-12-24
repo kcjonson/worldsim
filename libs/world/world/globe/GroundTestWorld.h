@@ -72,7 +72,8 @@ namespace world::globe::test_support {
 		for (std::int32_t step = 0; step < count; ++step) {
 			const ChunkName candidate{.band = name.band, .number = (name.number + step) % count};
 			float			wet = 0.0F;
-			for (const worldgen::globe::BiomeShare& entry : planet.at(directionOfMiddle(chunks, candidate)).all()) {
+			const worldgen::globe::BiomeShares shares = planet.at(directionOfMiddle(chunks, candidate));
+			for (const worldgen::globe::BiomeShare& entry : shares.all()) {
 				wet += isBiomeWater(entry.biome) ? entry.share : 0.0F;
 			}
 			if (wet > 0.35F && wet < 0.65F) {
