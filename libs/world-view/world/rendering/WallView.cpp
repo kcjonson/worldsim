@@ -27,8 +27,6 @@
 #include <span>
 #include <string>
 #include <tuple>
-#include <unordered_map>
-#include <unordered_set>
 #include <utility>
 
 namespace worldview {
@@ -3549,59 +3547,85 @@ namespace worldview {
 		  public:
 			using Corners = std::array<ClipVertex, 3>;
 
-			/// The triangle's sides that cross any band edge are known by it from here on.
-			void add(std::size_t triangle, const Corners& corners) {
+			/// The next triangle, cut nowhere yet. `edges` are the band edges it may be cut at, ascending.
+			void add(const Corners& corners, std::span<const std::size_t> edges) {
+				const std::size_t triangle = firstEdge.size() - 1;
+				bandEdges.insert(bandEdges.end(), edges.begin(), edges.end());
+				firstEdge.push_back(bandEdges.size());
+				if (edges.empty()) {
+					return;
+				}
 				for (std::size_t side = 0; side < 3; ++side) {
-					trianglesOf[keyOf(corners[side].position, corners[(side + 1) % 3].position)].push_back({triangle, corners});
+					sides.push_back({keyOf(corners[side].position, corners[(side + 1) % 3].position), triangle, side});
 				}
 			}
-			/// Cuts the triangle at the band edge `after`, whose x is `line`, and whatever shares a side with it there.
-			void cut(std::size_t triangle, const Corners& corners, std::size_t after, float line) {
-				waiting.push_back({triangle, corners});
+			/// Finds which triangles share their sides, after the last is added.
+			void join() {
+				std::sort(sides.begin(), sides.end(), [](const Side& left, const Side& right) { return left.ends < right.ends; });
+				sharing.assign((firstEdge.size() - 1) * 3, {});
+				for (std::size_t first = 0, past = 0; first < sides.size(); first = past) {
+					while (past < sides.size() && sides[past].ends == sides[first].ends) {
+						++past;
+					}
+					for (std::size_t side = first; side < past; ++side) {
+						sharing[sides[side].triangle * 3 + sides[side].side] = {first, past};
+					}
+				}
+				cuts.assign(bandEdges.size(), 0);
+			}
+			/// Cuts the triangle at the band edge `edge`, whose x is `line`, and whatever shares a side with it there.
+			void cut(std::size_t triangle, std::size_t edge, float line) {
+				waiting.push_back(triangle);
 				while (!waiting.empty()) {
-					const Known next = waiting.back();
+					const std::size_t next = waiting.back();
 					waiting.pop_back();
-					if (!made.insert((static_cast<std::uint64_t>(next.triangle) << 32U) | after).second) {
+					const auto last = bandEdges.begin() + static_cast<std::ptrdiff_t>(firstEdge[next + 1]);
+					const auto found = std::lower_bound(bandEdges.begin() + static_cast<std::ptrdiff_t>(firstEdge[next]), last, edge);
+					if (found == last || *found != edge) {
 						continue;
 					}
-					cutsOf[next.triangle].push_back(after);
+					std::uint8_t& isCut = cuts[static_cast<std::size_t>(found - bandEdges.begin())];
+					if (isCut != 0) {
+						continue;
+					}
+					isCut = 1;
 					for (std::size_t side = 0; side < 3; ++side) {
-						const glm::vec2 from = next.corners[side].position;
-						const glm::vec2 to = next.corners[(side + 1) % 3].position;
-						if ((from.x - line) * (to.x - line) < 0.0F) {
-							for (const Known& other : trianglesOf[keyOf(from, to)]) {
-								if (other.triangle != next.triangle) {
-									waiting.push_back(other);
-								}
+						const auto [first, past] = sharing[next * 3 + side];
+						const std::array<float, 4>& ends = sides[first].ends;
+						if ((ends[0] - line) * (ends[2] - line) < 0.0F) {
+							for (std::size_t other = first; other < past; ++other) {
+								waiting.push_back(sides[other].triangle);
 							}
 						}
 					}
 				}
 			}
-			/// The triangle's cuts, ascending.
-			[[nodiscard]] std::vector<std::size_t> of(std::size_t triangle) const {
-				const auto				 found = cutsOf.find(triangle);
-				std::vector<std::size_t> cuts = found != cutsOf.end() ? found->second : std::vector<std::size_t>{};
-				std::sort(cuts.begin(), cuts.end());
-				return cuts;
+			/// Appends the band edges the triangle is cut at, ascending.
+			void appendTo(std::vector<std::size_t>& edges, std::size_t triangle) const {
+				for (std::size_t edge = firstEdge[triangle]; edge < firstEdge[triangle + 1]; ++edge) {
+					if (cuts[edge] != 0) {
+						edges.push_back(bandEdges[edge]);
+					}
+				}
 			}
 
 		  private:
-			struct Known {
-				std::size_t triangle = 0;
-				Corners		corners{};
+			struct Side {
+				std::array<float, 4> ends{}; // in one order whichever triangle it is of
+				std::size_t			 triangle = 0;
+				std::size_t			 side = 0;
 			};
-			using Side = std::array<float, 4>;
-			/// A side's two ends, in one order whichever triangle asks.
-			static Side keyOf(glm::vec2 from, glm::vec2 to) {
-				return from.x < to.x || (from.x == to.x && from.y < to.y) ? Side{from.x, from.y, to.x, to.y}
-																		  : Side{to.x, to.y, from.x, from.y};
+			static std::array<float, 4> keyOf(glm::vec2 from, glm::vec2 to) {
+				return from.x < to.x || (from.x == to.x && from.y < to.y) ? std::array{from.x, from.y, to.x, to.y}
+																		  : std::array{to.x, to.y, from.x, from.y};
 			}
 
-			std::map<Side, std::vector<Known>>						  trianglesOf;
-			std::unordered_map<std::size_t, std::vector<std::size_t>> cutsOf;
-			std::unordered_set<std::uint64_t>						  made; // each triangle's cuts, as (triangle, band edge)
-			std::vector<Known>										  waiting;
+			std::vector<std::size_t>						 bandEdges; // every triangle's, in order
+			std::vector<std::size_t>						 firstEdge{0};
+			std::vector<std::uint8_t>						 cuts; // whether each is cut there
+			std::vector<Side>								 sides;
+			std::vector<std::pair<std::size_t, std::size_t>> sharing; // by triangle and side, the run of `sides` alike
+			std::vector<std::size_t>						 waiting;
 		};
 
 		/// Section 8.2: every triangle to the strip its unlifted source lies in. A triangle is cut at the band edges its
@@ -3690,6 +3714,7 @@ namespace worldview {
 			};
 			std::vector<Stretch>	 stretches;		// every triangle's, in order
 			std::vector<std::size_t> stretchesFrom; // where each triangle's start
+			std::vector<std::size_t> edges;
 			BandCuts				 cuts;
 			std::size_t				 sourceAt = 0;
 			for (std::size_t triangle = 0; triangle + 2 < whole.indices.size(); triangle += 3) {
@@ -3720,15 +3745,18 @@ namespace worldview {
 					stretches.push_back({.to = to, .strip = strip});
 					from = to + 1;
 				}
-				if (stretches.size() - stretchesFrom.back() > 1) {
-					cuts.add(triangle, spanning.corners);
+				edges.clear();
+				for (std::size_t at = stretchesFrom.back(); at + 1 < stretches.size(); ++at) {
+					edges.push_back(stretches[at].to);
 				}
+				cuts.add(spanning.corners, edges);
 			}
 			stretchesFrom.push_back(stretches.size());
+			cuts.join();
 			for (std::size_t triangle = 0; triangle + 2 < whole.indices.size(); triangle += 3) {
 				for (std::size_t at = stretchesFrom[triangle / 3]; at + 1 < stretchesFrom[triangle / 3 + 1]; ++at) {
 					if (stretches[at].strip != stretches[at + 1].strip) {
-						cuts.cut(triangle, spanningOf(triangle).corners, stretches[at].to, bands[stretches[at].to].maxX);
+						cuts.cut(triangle / 3, stretches[at].to, bands[stretches[at].to].maxX);
 					}
 				}
 			}
@@ -3752,17 +3780,17 @@ namespace worldview {
 				const TriangleSource	 source = whole.sources.empty() ? TriangleSource{} : whole.sources[sourceAt].source;
 				const Spanning			 spanning = spanningOf(triangle);
 				std::size_t				 stretch = stretchesFrom[triangle / 3];
-				std::vector<std::size_t> ends =
-					stretchesFrom[triangle / 3 + 1] - stretch > 1 ? cuts.of(triangle) : std::vector<std::size_t>{};
-				ends.push_back(spanning.last);
+				edges.clear();
+				cuts.appendTo(edges, triangle / 3);
+				edges.push_back(spanning.last);
 				std::size_t from = spanning.first;
-				for (const std::size_t to : ends) {
+				for (const std::size_t to : edges) {
 					while (stretches[stretch].to < to) {
 						++stretch;
 					}
 					const std::uint32_t strip = stretches[stretch].strip;
 					StripMesh&			out = strips[strip];
-					if (ends.size() == 1) {
+					if (edges.size() == 1) {
 						for (const std::uint32_t corner : spanning.vertices) {
 							out.hold(part, whole.positions[corner], groundOf(source, glm::dvec2(whole.positions[corner])), slopes);
 							if (keptStrip[corner] != strip) {
