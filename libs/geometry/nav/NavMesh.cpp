@@ -334,41 +334,12 @@ namespace geometry::nav {
 
 	FaceTags classifyCover(const std::vector<const SampleRing*>& containing) {
 		// Smallest area first; equal areas by content.
-		auto ranksBefore = [](const SampleRing& a, const SampleRing& b) {
+		return classifyCover(containing, [](const SampleRing& a, const SampleRing& b) {
 			if (a.areaDoubledAbs != b.areaDoubledAbs) {
 				return a.areaDoubledAbs < b.areaDoubledAbs;
 			}
 			return std::tie(a.provenance, a.opening, a.ring3) < std::tie(b.provenance, b.opening, b.ring3);
-		};
-		const SampleRing* solid		 = nullptr;
-		const SampleRing* water		 = nullptr;
-		int				  waterDepth = 0;
-		for (const SampleRing* br : containing) {
-			if (br->coverOnly) {
-				continue;
-			}
-			if (br->holeCapable) {
-				++waterDepth;
-				if (water == nullptr || ranksBefore(*br, *water)) {
-					water = br;
-				}
-			} else if (solid == nullptr || ranksBefore(*br, *solid)) {
-				solid = br;
-			}
-		}
-		const bool		   solidTagged	= solid != nullptr;
-		const std::int64_t solidBlocker = solidTagged ? solid->provenance : kNoBlocker;
-		const std::int64_t solidOpening = solidTagged ? solid->opening : kNoOpening;
-		const std::int64_t waterBlocker = water != nullptr ? water->provenance : kNoBlocker;
-		const std::int64_t waterOpening = water != nullptr ? water->opening : kNoOpening;
-
-		if (solidTagged) {
-			return {solidBlocker, solidOpening};
-		}
-		if (waterDepth % 2 == 1) {
-			return {waterBlocker, waterOpening};
-		}
-		return {};
+		});
 	}
 
 	RingEdgeBoxes ringEdgeBoxes(const std::vector<Vec2i64>& outline) {

@@ -88,8 +88,12 @@ namespace geometry::nav {
 	// in a truth query the triangles inside it are walkable (the door passes), in a
 	// belief query they are walkable only if the agent knows both the wall segment
 	// and that opening. A solid wall ring leaves it kNoOpening.
-	struct NavInputPolygon {
-		std::vector<Vec2i64> ring;
+	//
+	// Point is Vec2i64 on flat ground (NavInputPolygon) and a Place on the round planet
+	// (globe/PatchableMesh.h).
+	template <typename Point>
+	struct NavPolygon {
+		std::vector<Point>	 ring;
 		bool				 blocked	  = false;
 		std::int64_t		 provenanceId = kNoProvenance;
 		std::int64_t		 openingId	  = kNoOpening;
@@ -112,6 +116,8 @@ namespace geometry::nav {
 		// which the mesh keys the list by. A ring has a group exactly when its tag is in that range.
 		std::vector<std::int64_t> blockerGroup;
 	};
+
+	using NavInputPolygon = NavPolygon<Vec2i64>;
 
 	// A door portal: an open gap in a blocked band that agents may cross. (a, b)
 	// are the gap's two endpoints as exact mesh vertices. `clearWidthMm` gates an
@@ -254,6 +260,35 @@ namespace geometry::nav {
 	// 3) and even depth is land; disjoint bodies never nest. A solid ring blocks even
 	// over water. COVER-ONLY rings tag nothing and are passed over.
 	FaceTags classifyCover(const std::vector<const SampleRing*>& containing);
+
+	// The body of classifyCover for any kind of ring with SampleRing's tags. ranksBefore(a, b)
+	// is a strict order, smaller rings first.
+	template <typename Ring, typename RanksBefore>
+	FaceTags classifyCover(const std::vector<const Ring*>& containing, const RanksBefore& ranksBefore) {
+		const Ring* solid	   = nullptr;
+		const Ring* water	   = nullptr;
+		int			waterDepth = 0;
+		for (const Ring* ring : containing) {
+			if (ring->coverOnly) {
+				continue;
+			}
+			if (ring->holeCapable) {
+				++waterDepth;
+				if (water == nullptr || ranksBefore(*ring, *water)) {
+					water = ring;
+				}
+			} else if (solid == nullptr || ranksBefore(*ring, *solid)) {
+				solid = ring;
+			}
+		}
+		if (solid != nullptr) {
+			return {solid->provenance, solid->opening};
+		}
+		if (waterDepth % 2 == 1) {
+			return {water->provenance, water->opening};
+		}
+		return {};
+	}
 
 	// Uniform-grid spatial index over the triangle set, built by buildNavMesh.
 	// Each cell stores the indices of candidate triangles whose AABBs overlap it,
