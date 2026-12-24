@@ -1019,6 +1019,28 @@ namespace world_sim {
 		EXPECT_EQ(numbers("woodworking").tone, Model::Tone::Warning);
 		EXPECT_EQ(model.heldUp(world, row("woodworking")).front(), (Model::HoverLine{"Ann Lee", "Missing Table Plank"}));
 		EXPECT_EQ(model.headHover(world, ann).lines.front().of, "Idle: nothing allowed within reach") << "what the colony lacks is no tool of hers";
+
+		for (const char* name : {"TableOak", "TablePine"}) {
+			assets::AssetDefinition board;
+			board.defName = name;
+			board.category = assets::ItemCategory::RawMaterial;
+			board.placement.groups = {"boards"};
+			board.capabilities.carryable = assets::CarryableCapability{};
+			board.itemProperties = assets::ItemProperties{};
+			board.itemProperties->color.emplace();
+			definitions.registerTestDefinition(std::move(board));
+		}
+		assets::RecipeDef shelf;
+		shelf.defName = "TableShelf";
+		shelf.skillDefName = "Woodworking";
+		shelf.inputs = {{.count = 4, .group = "boards"}};
+		assets::RecipeRegistry::Get().registerTestRecipe(shelf);
+		*world.getComponent<ecs::WorkQueue>(bench) = ecs::WorkQueue{};
+		world.getComponent<ecs::WorkQueue>(bench)->addJob("TableShelf");
+		passMinutes(300);
+		(void)model.refresh(world);
+		EXPECT_EQ(numbers("woodworking").status, "Missing Any Boards");
+		EXPECT_EQ(model.heldUp(world, row("woodworking")).front(), (Model::HoverLine{"Ann Lee", "Missing Any Boards"}));
 	}
 
 	TEST_F(WorkPrioritiesModelTest, TheTrendIsTheMostOpenInEachThreeHoursAndThenNow) {
