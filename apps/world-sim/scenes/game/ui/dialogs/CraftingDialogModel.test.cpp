@@ -511,6 +511,7 @@ namespace world_sim {
 				recipe.inputs = {{.count = 6, .group = "cloth"}};
 				assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 				world.addComponent<ecs::WorkQueue>(station);
+				ecs::setPosition(world, station, ecs::test::pointFromLanding(glm::vec2{0.0F, 0.0F}));
 			}
 
 			[[nodiscard]] static uint32_t id(const char* item) { return assets::AssetRegistry::Get().getDefNameId(item); }
