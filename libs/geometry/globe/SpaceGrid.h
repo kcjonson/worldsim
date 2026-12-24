@@ -113,16 +113,6 @@ namespace geometry::globe {
 		// The box an id in it was put in with.
 		const SpaceBox& boxOf(std::int32_t id) const { return boxes[static_cast<std::size_t>(id)]; }
 
-		// The side of the largest box in it, or more.
-		std::int64_t widest() const {
-			for (int level = kLevels; level-- > 0;) {
-				if (idsAt[static_cast<std::size_t>(level)] > 0) {
-					return sideAt(level);
-				}
-			}
-			return 0;
-		}
-
 		// Calls `visit(id)` for every id whose box meets this one until it returns true, and returns whether it did. An id comes
 		// once for each face that both boxes reach, so near an edge of the cube it can come again. Adds how many ids it looked at
 		// to `compared`.
