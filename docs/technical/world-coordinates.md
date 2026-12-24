@@ -194,7 +194,7 @@ One structure may reach 2 km from its frame's origin. Out there on the smallest 
 ## 5. Buildings
 
 - A structure keeps one flat frame for its whole life, with its own axes and its own whole millimetres. Its walls are straight and its corners square in those numbers. The numbers never change because of where the camera is or what is built nearby.
-- A new building that joins another takes that one's frame. Otherwise its axes are north and east where it is begun.
+- A new building that joins another takes that one's frame. Otherwise its axes are east and south where it is begun.
 - Rooms, wall joins, floors, and doors are worked out in the structure's numbers, as they are now in a frame at the piece (`ConstructionWorld.h`).
 - Nav, sight, and holds take a structure's corners as places. Each is rounded once, by one function, and every reader uses that result.
 - **Walls that touch must be joined before they are rounded.** Where one wall ends against the middle of another, rounding can leave a gap or an overlap of a millimetre or a little more, and sight would see through the gap. Inside one structure the proof put every touching corner into the edge it touches first, and nav had no gap. Sight needs the same.
@@ -259,7 +259,15 @@ Now and then a walker gets through a gap too narrow for them: 37 of 74,514 route
 
 Step 6 (section 13) then proved, by tests, a mesh that grows chunk by chunk and is patched as things change, outlines that overlap, routing by what a colonist believes, and connected-area labels.
 
-**Not proven:** sight in the game's code, and speed.
+**Sight.** A look is worked out in whole millimetres in the frame at the eye, by the same code as before (`visibility/`), so its rules are the same. Every corner is rounded once from its place. That moves it up to 0.71 mm, so a line that grazes a corner near the eye can end some way off at the rim, as it does on flat ground when a wall moves by 1 mm.
+
+- `globe/SightBodies.h` holds what stops sight, as outlines, and gives a look the edges within its reach that face it. An outline that runs into another keeps the faces that look away, because they can matter there.
+- The pieces that join two structures (section 5) go in as opaque bodies. So do pieces from joining a structure to itself: two of its walls that touch without a shared corner can part by a millimetre when rounded, and 126 of 6,400 looks at such walls leaked without them, none with them.
+- `globe/SeenGround.h` is the seen area. A look carries its frame. It is tested, cut to what it adds, and asked about in that frame, by the same code as the flat record, and put into the mesh as places. Two looks round their hits along one wall differently, by a few millimetres, so `globe/SeenOutline.h` straightens a look before it goes in, by 5 mm at most, always from the look itself, so that it doesn't add up. The look is grown by that much less than on flat ground. A walk's outline takes each rim from the frame at its own spot, because north turns near a pole.
+
+**Proof of sight:** the flat visibility tests run again on places at 0, 60, 80, and 90 degrees on 0.1 and 1 Earth. 855,000 targets round random houses and trunks were seen or hidden exactly as the line on the ground says, leaving out lines within 5 mm of a corner, and no look got through a join. In 4,796 looks round random buildings, none differed from flat by more than 0.1 m² that was also over 1.5 times what moving the walls 1 mm does (the largest, past a corner beside the eye, 19 m² of 1,417). The seen area of 200 such places differed by 1.4 m² at most, and is the same mesh in any order.
+
+**Not proven:** speed. By count, a look among 64 houses compares 232 edges of 2,992, where the flat index goes through all of them. Round random turned buildings the seen area has 2,439 triangles where the flat one has 8,620, and gives 18,027 edges to its looks where the flat one gives 74,569. 2,000 looks from the same few spots, give or take 3 mm, leave it no farther from what was seen than flat ground's 50 mm, and with no more corners than the first few hundred did. A disc all on the ground, 1 to 40 km in radius, takes 1.05 to 1.7 times the flat record's boxes: 1.7 to 2.6 million at 40 km. Adding a look is the open part: the mesh cuts again every outline near a patch, from the lines as they were drawn, so a patch costs more as looks pile up in one place. `SeenRecord.bench.cpp` (`BM_SeenLooks`) and `Visibility.bench.cpp` put both beside the flat ones on one building.
 
 **What changes.** In `libs/geometry`: `core/Vec2i64.h`, `core/Period.h` (deleted), `predicates/Predicates.cpp`, `triangulation/ConstrainedDelaunay.cpp`, `arrangement/Arrangement.cpp`, `visibility/`, and in `nav/` `PatchableMesh.cpp`, `NavMesh.cpp`, `CorridorWidth.h`, and `PathQuery.cpp`, whose search moves to `PathSearch.h` for both kinds of point. In the game: `WorldPoint`, `libs/sim/nav/NavCoords.h`, `libs/sim/vision/SightPoints.h`, `NavigationSystem.cpp`, and `MovementSystem.cpp`.
 
@@ -415,7 +423,7 @@ A place only means something with its planet's radius. The radius and the row an
 
 ### 10.4 Dev tools
 
-- A dev coordinate is an anchor and an offset in metres ([Testing](../testing/README.md), Coordinates). The offset runs east and north today, and east and south from step 1 of section 13. On the globe it is a direction and a distance along the shortest line, so it works at any length.
+- A dev coordinate is an anchor and an offset in metres ([Testing](../testing/README.md), Coordinates). The offset runs east and south. On the globe it is a direction and a distance along the shortest line, so it works at any length.
 - The chunk anchor becomes a band and a number. `latlon` starts to work.
 - State views print a place as its chunk, its metres in that chunk, and its offset from the landing.
 - Test scenarios keep reading the same, because they measure from the landing.
@@ -495,7 +503,44 @@ Steps 1 to 14 merge to main as they are done. New code goes into `globe` folders
 | Routes, from asking to the first step | No slower | No slower |
 | Panning at full speed | No more unmade ground on screen | The same |
 
-**What the numbers are.** The limits are choices, not measurements: how much worse a player could put up with. The last column keeps a fifth of the room for the lanes. "No slower" is what `scripts/perf.mjs` calls no regression: within three times the noise, or under 0.02 ms for a frame and 5% for a benchmark. Main's own figures come from step 2.
+**What the numbers are.** The limits are choices, not measurements: how much worse a player could put up with. The last column keeps a fifth of the room for the lanes. "No slower" is what `scripts/perf.mjs` calls no regression: within three times the noise, or under 0.02 ms for a frame and 5% for a benchmark. Main's own figures are below.
+
+**Main's own figures, on this machine** (Ryzen 9 5950X, RTX 3090), 2026-12-24, at `308f25e67` (runs 1 and 2 one commit earlier, the same game): main with north up. Three runs of `scripts/perf.mjs budget`, which measures the finished game the same way. The machine read `idle` before and after each; runs 1 and 2 were marked void because their routes were timed unwatched.
+
+| What | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| Loading Quick Start | 12.8 s | 12.4 s | 12.4 s |
+| The process's memory, after loading / highest in the pan | 6,366 / 9,069 MB | 6,369 / 8,998 MB | 6,368 / 9,002 MB |
+| The graphics card's memory, the same | 381 / 815 MB | 383 / 813 MB | 383 / 815 MB |
+
+The pans were measured again the same day, in two runs of their own at the same game, because the first three had the GPU hold on (the extra work that keeps the card at its top clock). The machine read `idle` before and after each, and neither is void:
+
+| Pan at full speed, without the hold | Run 1 | Run 2 |
+|---|---|---|
+| Zoom 0.25, frame: median / 99th percentile / longest | 13 / 273 / 319 ms | 13 / 252 / 340 ms |
+| Zoom 0.5, the same | 15 / 78 / 110 ms | 15 / 88 / 127 ms |
+| Zoom 1, the same | 11 / 45 / 92 ms | 10 / 45 / 97 ms |
+| Zoom 3, the same | 10 / 40 / 134 ms | 10 / 38 / 219 ms |
+| Ground covered, zooms 0.25 / 0.5 / 1 / 3 | 781 / 398 / 199 / 66 m/s | 786 / 398 / 199 / 66 m/s |
+| Frames with unmade ground, all four zooms | 0 of 4,313 | 0 of 4,435 |
+
+- **The hold was not what made the pan's frames long.** They read the same with it on, to within the runs' own spread, so the time is the game's.
+- **Memory and loading** are the first three runs'. The hold is off while the game loads, and its target is 1 MB of the graphics card's memory. While loading, memory never read above what it settles at: 5,535 MB at most for the process and 101 MB for the graphics card, read once a second until the game answers.
+
+- **Loading** is from asking for Quick Start to a game that answers, with the assets ready and the planet file in the system's cache.
+- **Routes,** from the order to the end of the tick of the first step, ticking back to back: 0.109 and 0.107 ms for one colonist, 1.73 and 1.77 ms for 20 asking at once. Always 2 game ticks. Timed at the last commit only.
+- **Frames in play,** at the median, reach the 120 a second the game allows (8.33 ms) at every view and zoom, but for the river at zoom 0.25 in run 1 (11.5 ms), which neither later run repeated. The graphics card's part, in ms, runs 1 to 3:
+
+| View | Zoom 20 | Zoom 8 | Zoom 3 | Zoom 1.5 | Zoom 0.75 | Zoom 0.5 | Zoom 0.25 |
+|---|---|---|---|---|---|---|---|
+| river | 0.77, 0.76, 0.77 | 0.73, 0.73, 0.73 | 1.27, 1.27, 1.27 | 1.60, 1.62, 1.62 | 2.89, 2.91, 2.92 | 4.03, 4.02, 3.97 | 1.38, 1.36, 1.39 |
+| river-cover |  |  | 1.91, 1.92, 1.91 | 2.66, 2.67, 2.68 | 3.35, 3.37, 3.36 |  |  |
+| coast | 0.90, 0.90, 0.90 | 0.92, 0.91, 0.91 | 1.04, 1.03, 1.03 | 0.58, 0.58, 0.59 | 0.76, 0.77, 0.76 | 0.93, 0.94, 0.93 | 0.46, 0.47, 0.45 |
+| desert | 1.11, 1.10, 1.10 | 1.12, 1.12, 1.11 | 1.14, 1.14, 1.13 | 0.43, 0.42, 0.43 | 0.67, 0.66, 0.66 | 1.09, 1.07, 1.09 | 0.44, 0.44, 0.44 |
+
+- **The main thread's part of a frame does not repeat** (river at zoom 0.5: 5.5, 4.7, and 7.0 ms), so a step can't be judged on it from two runs.
+- **Main shows no unmade ground in a pan at full speed,** at zooms 0.25, 0.5, 1 and 3, straight west over grassland. At the farthest zoom that is 800 m a second, of which it covers about 780: a frame over 250 ms moves the camera by 250 ms only, so a slower game pans over less ground, and the distance is to be read beside the unmade ground. The camera asks for two chunks past the screen, and they are always there in time, though the longest frames take a third of a second. So the limit for the finished game is none.
+- It is counted every frame, with the visibility cover off, at 64 by 36 points of the screen: a point whose chunk the frame didn't draw is unmade. Trees and plants still to come don't count.
 
 **How a step is judged.** Time today's part and the new one side by side on the same work, and compare sizes the same way. If no part of loading takes more than 1.4 times its old time, the whole can't either, so each part is held to the limit alone. Graphics memory is added up over every chunk instead.
 
@@ -548,11 +593,11 @@ About 400 files name `WorldPoint` or `ChunkCoordinate`, a third of them tests, a
 
 ### 13.4 First: what could still sink it
 
-1. **North up.** The ground's y runs north today and the screen draws it downward, so the world shows upside down. This was merged once and reverted (`9cbf8b22f`); bring it back. It comes first because it settles which way y runs, in about 150 files that every lane works in.
+1. **North up.** Built. The ground's y runs south, as the screen draws it, so north is at the top. It came first because it settles which way y runs, in about 150 files that every lane works in.
    - Proof: a map of the landing beside the globe; scenarios 14, 27, and 35.
    - **Kevin sees:** Quick Start with north at the top, matching the globe. Needs: nothing.
-2. **What main does now.** Main measured against each line of the budget on an idle machine, graphics memory included. Nothing measures unmade ground today, so `scripts/perf.mjs` gets a pan at full speed that does.
-   - Proof: two runs of main agree.
+2. **What main does now.** Built. Main measured against each line of the budget on an idle machine, graphics memory included (section 13.1). `scripts/perf.mjs budget` does it in one command, with a pan at full speed that counts unmade ground.
+   - Proof: runs of main agree, all but the main thread's part of a frame.
    - Needs: 1.
 3. **Places, and cutting lines.** Places, frames, and the side, circle, and crossing tests, written properly: section 3's rounding, in whole numbers, wider sums for the circle test, and 256-bit compares for order along an edge. `Arrangement` is made to work on flat points and on places, because buildings use it too. Places get section 6's one pass; flat points keep their loop (section 6). The agreements above are written out as function names.
    - Proof: the circle, rounding, and cutting rows of section 12, on every machine the checks run on, with the cases that broke the proof kept as tests. Why one pass leaves nothing crossing is written down with the code.
@@ -611,6 +656,7 @@ All six run at once. They start when steps 1 to 8 are done and no stop rule has 
     - **Kevin sees:** today's game with its view turned by a dev control, with real walls, doors, and trees. He picks how far a wall may turn before it is redrawn, if any of it shows.
 12. **Each structure keeps its frame.** Walls and floors are stored in their structure's own millimetres, with a stored frame. Touching walls are joined before they are rounded (section 5), and joined structures use step 7's pieces.
     - The validator snaps or refuses a gap of 28 mm or more that is too narrow to walk through. Nav and sight each get their own pieces, and sight's are marked opaque.
+    - `joinPieces` is also called, for sight, between a structure's own wall graphs that touch. Two that touch without a shared corner can part by a millimetre when rounded: 115 of 12,800 looks at such walls leaked without its pieces, and none with them.
     - Still to test: rooms across a join.
     - Files that change most: `StructureFrame`, `ConstructionWorld`, `SnapEngine`, and `ConstructionValidator`.
     - Proof: the construction suite, and scenarios 3, 4, 16, 20, 26, and 30.
@@ -632,6 +678,8 @@ The branch opens when steps 9 to 14 are on main and no stop rule has fired.
     - Core files: `libs/world`, `libs/worldgen`, `libs/geometry`, `NavCoords.h`, and `SightPoints.h`. Deleted: `Sheet`, `SheetMapping`, `Lattice`, `LatticeNoise`, `NoiseLattice`, `ApronField`, `Period.h`, the flat nav and sight, the tile arrays, the old samplers, rivers, ponds, and landing code, the map's life-size latitude, the 60 degree edge, and the walking scene.
     - Things and movement: `libs/assets`, `libs/sim/construction`, `libs/sim/ecs`, `libs/sim/queries`, `libs/sim/conditions`, and `apps/world-sim`, but for the files named next.
     - Nav and sight in the game: the rest of `libs/sim/nav` and `libs/sim/vision`, `NavigationSystem`, `VisionSystem`, `PlayerVisibilitySystem`, `PlacedObstacleCollisionSystem`, `UseRoom`, `StoreOrDrop`, `GoalTaskRegistry`, and the nav and sight overlays.
+      - Sight is given the pieces `joinPieces` makes between a structure's own touching wall graphs as well as those between structures (step 12).
+      - `SightBodies` holds only edges, by body. What `GeometryIndex` holds beside them has to be kept by body and edge: each edge's wall id, the openings, each edge's previous edge, and each body's faces. The faces are worked out in the structure's own millimetres and not from places, because `facesOf` lets a corner be 1 mm out of line, which is as much as rounding moves it.
     - Drawing: the View lane's files of 13.2 (the walking scene is gone), and the `globe` folder in `libs/world-view`.
     - Proof: the game builds, Quick Start loads, and the walked-distance test passes in it. Perf: the whole budget, once, the day it runs.
     - **Kevin sees:** the whole game on the round planet, the day it runs. Colonists live, build, and walk to a pole, and two houses begun apart at 51 km are joined. What he says goes into steps 16 and 17.

@@ -33,7 +33,7 @@ inline constexpr int32_t kApronTiles = 20;
 /// The chunk's own tiles plus the apron on every side.
 inline constexpr int32_t kExtendedSize = kChunkSize + 2 * kApronTiles;
 
-/// A chunk on a sheet: its sheet, its column (east), and its row (north). It has no arithmetic of its own;
+/// A chunk on a sheet: its sheet, its column (east), and its row (south). It has no arithmetic of its own;
 /// the chunks around one, and the distance between two, come from WorldGrid, which knows the wrap
 /// (docs/technical/world-coordinates.md 2.5).
 class ChunkCoordinate {

@@ -19,7 +19,7 @@ inline constexpr double kSpawnSearchRadiusMeters = 200.0;
 enum class SpawnWater : uint8_t { None, River, Lake, Ocean };
 
 struct SpawnSite {
-    double     xMeters{}; // offset from the landing origin in sheet metres (+x east, +y north)
+    double     xMeters{}; // offset from the landing origin in sheet metres (+x east, +y south)
     double     yMeters{};
     SpawnWater water{SpawnWater::None}; // the nearest water's kind; None: no water in reach, the drop is the origin
     float      waterDistanceMeters{};   // to the nearest water's edge; zero for None

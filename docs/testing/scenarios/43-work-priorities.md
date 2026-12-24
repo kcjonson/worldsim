@@ -9,7 +9,7 @@ The player turns a kind of work off for a colonist, or ranks it 1 to 9, and he f
 
 ## Steps
 
-Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the dev server is on 127.0.0.1:8081. Work with the time stopped (`/api/dev/time?speed=0`) and let it run at `speed=3` to watch. Keep everyone's needs up (`/api/dev/need`). `what=colonists` gives each one's id and what he is doing (`task`).
+Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the dev server is on 127.0.0.1:8081. Work with the time stopped (`/api/dev/time?speed=0`) and let it run at `speed=3` to watch. Keep everyone's needs up (`/api/dev/need`). `what=colonists` gives each one's id and what he is doing (`task`). The crew lands east of the river and the places below are west of it, so in every fresh launch first teleport Bob across: `/api/dev/teleport?colonist=<bob>&to=-23,-29`.
 
 1. `/api/dev/teleport?colonist=<bob>&to=-16,-31`, `/api/dev/spawn?def=StorageBox&at=-16,-28`, `/api/dev/storage?at=-16,-28&item=Wood&min=0&max=40`, and `/api/dev/give?material=Wood&n=20&where=loose&at=-24,-34`. Let time run: Bob hauls the Wood to the box.
 2. While he walks to the pile, `/api/dev/work-priority?colonist=<bob>&row=hauling&set=forbid`: he turns away at once and takes no more Wood.

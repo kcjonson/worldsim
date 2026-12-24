@@ -1,7 +1,7 @@
 // NavigationSystem through its public API on a synthetic field of placed obstacles
 // (nav-mesh-variable-resolution.md section 6): 3x3 loaded chunks (1.5 km square), a meandering 8 m
 // river across the middle, and a colony 12 m from a chunk side where the river runs about 30 m
-// north. The obstacles stand at the game's density: one every ~3.5 m (about 80 per 1,000 m2, 1,300
+// south. The obstacles stand at the game's density: one every ~3.5 m (about 80 per 1,000 m2, 1,300
 // per 128 m square), each sapling, mature or veteran by the oak's weights (0.15, 0.6, 0.25) with
 // that class's collision rect (half extents 0.125, 0.225, 0.36 m). WORLDSIM_BENCH_FOREST=sparse
 // runs a sparser field: one every ~5.2 m (about 600 per 128 m square), all with a 0.3 m half
@@ -146,7 +146,7 @@ namespace {
 	constexpr float	 kWorldMinM	   = 0.0F;
 	constexpr float	 kWorldMaxM	   = 1536.0F; // chunks 0..2 on each axis
 	constexpr float	 kAgentRadius  = 0.3F;
-	const glm::vec2	 kColony{500.0F, 555.0F};		// 12 m from the x = 512 chunk side; the river is ~30 m north
+	const glm::vec2	 kColony{500.0F, 555.0F};		// 12 m from the x = 512 chunk side; the river is ~30 m south
 	const char*		kObstacleDef = "Bench_NavObstacle";
 
 	float riverY(double x) { return static_cast<float>(600.0 + 22.0 * std::sin(x / 90.0)); }
@@ -804,6 +804,32 @@ namespace {
 		}
 	}
 
+	// A colonist with nothing on his mind, under the player's direct control at `at`; none if he was refused it.
+	std::optional<ecs::EntityID> addWalker(Rig& rig, ecs::AIDecisionSystem& ai, glm::vec2 at) {
+		const ecs::EntityID e = rig.world.createEntity();
+		ecs::setPosition(rig.world, e, kLanding + at);
+		rig.world.addComponent<ecs::Velocity>(e, ecs::Velocity{{0.0F, 0.0F}});
+		rig.world.addComponent<ecs::MovementTarget>(e, ecs::MovementTarget{fromLanding(0.0F, 0.0F), 2.0F, false});
+		ecs::NeedsComponent needs = ecs::testing::shippedNeeds();
+		for (const std::string_view need : {"hunger", "thirst", "energy", "bladder", "digestion"}) {
+			needs.get(need).value = 100.0F;
+		}
+		rig.world.addComponent<ecs::NeedsComponent>(e, needs);
+		rig.world.addComponent<ecs::Memory>(e, ecs::Memory{});
+		rig.world.addComponent<ecs::Inventory>(e, ecs::Inventory::createForColonist());
+		rig.world.addComponent<ecs::Task>(e, ecs::Task{});
+		rig.world.addComponent<ecs::DecisionTrace>(e, ecs::DecisionTrace{});
+		rig.world.addComponent<ecs::SourceReachMemo>(e, ecs::SourceReachMemo{});
+		rig.world.addComponent<ecs::Colonist>(e, ecs::Colonist{"Walker"});
+		ecs::joinColony(rig.world, e);
+		rig.world.addComponent<ecs::AgentRadius>(e, ecs::AgentRadius{kAgentRadius, 1.0F});
+		if (ai.enterControl(e) != ecs::AIDecisionSystem::OrderRefusal::None) {
+			return std::nullopt;
+		}
+		rig.movers.push_back(e);
+		return e;
+	}
+
 	// 20 colonists, the real AI and movement, each walking a move order 80 m east with placed obstacles
 	// streaming in ahead of them. Counts the path requests each tick: the replans. range(0): gap.
 	void BM_ReplanWalk(benchmark::State& state) {
@@ -820,29 +846,12 @@ namespace {
 			rig.settle();
 			for (int i = 0; i < 20; ++i) {
 				const glm::vec2		at = kColony + glm::vec2{static_cast<float>(i % 5) * 4.0F - 8.0F, static_cast<float>(i / 5) * 4.0F - 6.0F};
-				const ecs::EntityID e  = rig.world.createEntity();
-				ecs::setPosition(rig.world, e, kLanding + at);
-				rig.world.addComponent<ecs::Velocity>(e, ecs::Velocity{{0.0F, 0.0F}});
-				rig.world.addComponent<ecs::MovementTarget>(e, ecs::MovementTarget{fromLanding(0.0F, 0.0F), 2.0F, false});
-				ecs::NeedsComponent needs = ecs::testing::shippedNeeds();
-				for (const std::string_view need : {"hunger", "thirst", "energy", "bladder", "digestion"}) {
-					needs.get(need).value = 100.0F;
-				}
-				rig.world.addComponent<ecs::NeedsComponent>(e, needs);
-				rig.world.addComponent<ecs::Memory>(e, ecs::Memory{});
-				rig.world.addComponent<ecs::Inventory>(e, ecs::Inventory::createForColonist());
-				rig.world.addComponent<ecs::Task>(e, ecs::Task{});
-				rig.world.addComponent<ecs::DecisionTrace>(e, ecs::DecisionTrace{});
-				rig.world.addComponent<ecs::SourceReachMemo>(e, ecs::SourceReachMemo{});
-				rig.world.addComponent<ecs::Colonist>(e, ecs::Colonist{"Walker"});
-				ecs::joinColony(rig.world, e);
-				rig.world.addComponent<ecs::AgentRadius>(e, ecs::AgentRadius{kAgentRadius, 1.0F});
-				if (ai.enterControl(e) != ecs::AIDecisionSystem::OrderRefusal::None) {
+				const std::optional<ecs::EntityID> walker = addWalker(rig, ai, at);
+				if (!walker.has_value()) {
 					state.SkipWithError("a walker was refused direct control");
 					return;
 				}
-				static_cast<void>(ai.issuePlayerMoveOrder(e, kLanding + (at + glm::vec2{80.0F, 0.0F})));
-				rig.movers.push_back(e);
+				static_cast<void>(ai.issuePlayerMoveOrder(*walker, kLanding + (at + glm::vec2{80.0F, 0.0F})));
 			}
 			rig.settle();
 			begin();
@@ -863,6 +872,79 @@ namespace {
 			state.counters["replansPerTick"] = meanOf(perTick);
 			state.counters["replansMaxTick"] = atPercentile(perTick, 1.0);
 		}
+	}
+
+	// From a move order to the first step it takes: range(0) colonists standing in the obstacle field at once, each
+	// ordered 40 m off, on the real AI, nav and movement, ticking back to back. An iteration is one order each, and its
+	// time the mean from the orders to the end of the tick each first moved in; ticks is how many that took.
+	void BM_OrderToFirstStep(benchmark::State& state) {
+		if (!ecs::loadShippedPriorityConfig()) {
+			state.SkipWithError("priority-tuning.xml did not load");
+			return;
+		}
+		constexpr int	kMostTicks = 600;
+		constexpr float kOrderMeters = 40.0F; // inside the 46 m of ground meshed round each
+		constexpr int	kHeadings = 8;
+		const int		count = static_cast<int>(state.range(0));
+
+		Rig					   rig(0);
+		ecs::AIDecisionSystem& ai = rig.world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234U);
+		ai.setNavigationSystem(&rig.nav);
+		rig.world.registerSystem<ecs::MovementSystem>();
+		rig.world.registerSystem<ecs::PhysicsSystem>();
+		rig.settle();
+		std::vector<glm::vec2> starts;
+		for (int i = 0; i < count; ++i) {
+			starts.push_back(kColony + glm::vec2{static_cast<float>(i % 5) * 4.0F - 8.0F, static_cast<float>(i / 5) * 4.0F - 16.0F});
+			if (!addWalker(rig, ai, starts.back()).has_value()) {
+				state.SkipWithError("a walker was refused direct control");
+				return;
+			}
+		}
+
+		TickStats			unread;
+		std::vector<double> stepTicks;
+		int					heading = 0;
+		for (auto _ : state) {
+			// Everyone stands at his start again, with the ground round him meshed.
+			for (std::size_t i = 0; i < rig.movers.size(); ++i) {
+				rig.world.getComponent<ecs::Task>(rig.movers[i])->clear();
+				rig.world.getComponent<ecs::MovementTarget>(rig.movers[i])->active = false;
+				rig.world.getComponent<ecs::Velocity>(rig.movers[i])->value = {0.0F, 0.0F};
+				ecs::setPosition(rig.world, rig.movers[i], kLanding + starts[i]);
+			}
+			rig.ticks(unread, 4);
+			rig.settle();
+
+			// A fan over the northern half: the river is 30 m south
+			const double	angle = -3.14159265 * (static_cast<double>(heading++ % kHeadings) + 0.5) / kHeadings;
+			const glm::vec2 order = kOrderMeters * glm::vec2(std::cos(angle), std::sin(angle));
+			std::vector<bool>		stepped(rig.movers.size(), false);
+			double					seconds = 0.0;
+			std::size_t				waiting = rig.movers.size();
+			const Clock::time_point asked = Clock::now();
+			for (std::size_t i = 0; i < rig.movers.size(); ++i) {
+				static_cast<void>(ai.issuePlayerMoveOrder(rig.movers[i], kLanding + (starts[i] + order)));
+			}
+			for (int tick = 1; tick <= kMostTicks && waiting > 0; ++tick) {
+				rig.world.update(kTickSeconds);
+				const double sinceAsked = std::chrono::duration<double>(Clock::now() - asked).count();
+				for (std::size_t i = 0; i < rig.movers.size(); ++i) {
+					if (!stepped[i] && world::distanceMeters(rig.world.getComponent<ecs::Location>(rig.movers[i])->point, kLanding + starts[i]) > 0.0) {
+						stepped[i] = true;
+						--waiting;
+						seconds += sinceAsked;
+						stepTicks.push_back(static_cast<double>(tick));
+					}
+				}
+			}
+			if (waiting > 0) {
+				state.SkipWithError("a walker never took his first step");
+				return;
+			}
+			state.SetIterationTime(seconds / static_cast<double>(count));
+		}
+		state.counters["ticks"] = meanOf(stepTicks);
 	}
 
 	// M1, the route slice: range(0) requests kept pending round the colony (each answered one is
@@ -1643,7 +1725,7 @@ namespace {
 						int waterSamples = 0;
 						for (int j = 0; j < 256; ++j) {
 							for (int i = 0; i < 256; ++i) {
-								// The stored rings are in the chunk's frame: millimetres from its south-west corner.
+								// The stored rings are in the chunk's frame: millimetres from its north-west corner.
 								if (water.isInsideWater(geometry::quantize(glm::vec2{static_cast<float>(i) * 2.0F + 1.0F, static_cast<float>(j) * 2.0F + 1.0F}))) {
 									++waterSamples;
 								}
@@ -1700,6 +1782,7 @@ BENCHMARK(BM_HangingWater)->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_ColonistsWalk)->Arg(0)->Arg(2)->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_Crowd20)->Args({0, 0})->Args({0, 2})->Args({1, 0})->Args({1, 2})->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_ReplanWalk)->Arg(0)->Iterations(1)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_OrderToFirstStep)->Arg(1)->Arg(20)->Iterations(512)->UseManualTime()->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_RouteSlice)->Arg(1)->Arg(20)->Arg(200)->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_NeedDecisionRouted)->Arg(1)->Arg(5)->Arg(40)->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_CursorCheck)->Iterations(1)->Unit(benchmark::kMillisecond);

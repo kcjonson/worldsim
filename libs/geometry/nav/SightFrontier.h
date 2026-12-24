@@ -112,7 +112,10 @@ namespace geometry::nav {
 	// either; `pieces` holds the shape.
 	//
 	// `shape` must be simple and wind once round `centre` (simpleAround). `pieces` is cleared first.
-	SightFrontier sightShapeFrontier(const PatchableMesh& record, const std::vector<Vec2i64>& shape, const Vec2i64& centre, SightFrontierScratch& scratch,
+	//
+	// `Record` is PatchableMesh, or globe::SeenGroundInFrame for a planet's.
+	template <typename Record>
+	SightFrontier sightShapeFrontier(const Record& record, const std::vector<Vec2i64>& shape, const Vec2i64& centre, SightFrontierScratch& scratch,
 									 std::vector<std::vector<Vec2i64>>& pieces);
 
 } // namespace geometry::nav
