@@ -1782,7 +1782,7 @@ BENCHMARK(BM_HangingWater)->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_ColonistsWalk)->Arg(0)->Arg(2)->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_Crowd20)->Args({0, 0})->Args({0, 2})->Args({1, 0})->Args({1, 2})->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_ReplanWalk)->Arg(0)->Iterations(1)->Unit(benchmark::kMillisecond);
-BENCHMARK(BM_OrderToFirstStep)->Arg(1)->Arg(20)->Iterations(64)->UseManualTime()->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_OrderToFirstStep)->Arg(1)->Arg(20)->Iterations(512)->UseManualTime()->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_RouteSlice)->Arg(1)->Arg(20)->Arg(200)->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_NeedDecisionRouted)->Arg(1)->Arg(5)->Arg(40)->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_CursorCheck)->Iterations(1)->Unit(benchmark::kMillisecond);
