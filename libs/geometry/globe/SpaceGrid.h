@@ -66,6 +66,16 @@ namespace geometry::globe {
 	// list, and a box from the wrong cell is turned away like any other that is too far off.
 	class SpaceGrid {
 	  public:
+		SpaceGrid() = default;
+
+		// With no cells smaller than `leastCell` millimetres, for small things that are always asked for from a wide box: one
+		// that spans more cells than there are ids has to look at every id.
+		explicit SpaceGrid(std::int64_t leastCell) {
+			while (leastLevel < kLevels - 1 && (kSmallestCell << leastLevel) < leastCell) {
+				++leastLevel;
+			}
+		}
+
 		// For an id that isn't in it. Ids index an array, so they should be small.
 		void insert(std::int32_t id, const SpaceBox& box) {
 			while (boxes.size() <= static_cast<std::size_t>(id)) {
@@ -205,10 +215,10 @@ namespace geometry::globe {
 			std::uint64_t operator()(std::uint32_t cell) const { return cell; }
 		};
 
-		static int levelFor(const SpaceBox& box) {
+		int levelFor(const SpaceBox& box) const {
 			const glm::i64vec3 across = box.high - box.low;
 			const std::int64_t side = std::max({across.x, across.y, across.z});
-			int				   level = 0;
+			int				   level = leastLevel;
 			while (level < kLevels - 1 && (kSmallestCell << level) < side) {
 				++level;
 			}
@@ -238,6 +248,7 @@ namespace geometry::globe {
 		std::int32_t											freeEntry = kNone;
 		IncrementalHashMap<std::uint32_t, std::int32_t, AsItIs> cells; // the first entry of each cell that has any
 		std::array<std::int32_t, kLevels>						idsAt{};
+		int														leastLevel = 0;
 	};
 
 } // namespace geometry::globe

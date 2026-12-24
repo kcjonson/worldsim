@@ -2,6 +2,7 @@
 
 #include "SightCover.h"
 
+#include "../globe/SeenGround.h"
 #include "../polygon/Polygon.h"
 #include "../predicates/Predicates.h"
 
@@ -42,7 +43,8 @@ namespace geometry::nav {
 
 	} // namespace
 
-	SightFrontier sightShapeFrontier(const PatchableMesh& record, const std::vector<Vec2i64>& shape, const Vec2i64& centre, SightFrontierScratch& scratch,
+	template <typename Record>
+	SightFrontier sightShapeFrontier(const Record& record, const std::vector<Vec2i64>& shape, const Vec2i64& centre, SightFrontierScratch& scratch,
 									 std::vector<std::vector<Vec2i64>>& pieces) {
 		pieces.clear();
 		auto whole = [&] {
@@ -586,5 +588,8 @@ namespace geometry::nav {
 		}
 		return pieces.empty() ? SightFrontier::Covered : SightFrontier::Pieces;
 	}
+
+	template SightFrontier sightShapeFrontier(const PatchableMesh&, const std::vector<Vec2i64>&, const Vec2i64&, SightFrontierScratch&, std::vector<std::vector<Vec2i64>>&);
+	template SightFrontier sightShapeFrontier(const globe::SeenGroundInFrame&, const std::vector<Vec2i64>&, const Vec2i64&, SightFrontierScratch&, std::vector<std::vector<Vec2i64>>&);
 
 } // namespace geometry::nav
