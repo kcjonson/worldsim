@@ -821,3 +821,33 @@ TEST(SeenGround, BoxesHoldAllThatIsSeen) {
 		EXPECT_LE(all.size(), 60U);
 	}
 }
+
+// What was read of the edge for one look isn't used for a look from elsewhere, or once the ground has grown.
+TEST(SeenGround, EachLookIsCutToTheEdgeAsItLies) {
+	for (const Site& site : sites()) {
+		const Frame ground = groundAt(site);
+		const auto	discAt = [&](const Vec2i64& middle, std::int64_t radius) {
+			 return discRound(site.planet, ground.toPlace(middle), radius);
+		};
+		SeenGround asked(site.planet);
+		SeenGround fresh(site.planet);
+		const auto expectSame = [&](const SeenShape& shape) {
+			std::vector<Ring> pieces;
+			std::vector<Ring> expected;
+			EXPECT_EQ(asked.frontier(shape, pieces), fresh.frontier(shape, expected));
+			EXPECT_EQ(pieces, expected);
+		};
+		for (SeenGround* record : {&asked, &fresh}) {
+			record->add(ground, std::array{discAt({0, 0}, 20'000).outline});
+		}
+		const SeenShape	  north = discAt({10'000, -10'000}, 18'000);
+		std::vector<Ring> pieces;
+		asked.frontier(discAt({0, 0}, 25'000), pieces);
+		expectSame(discAt({4'000, 0}, 20'000));
+		asked.frontier(discAt({8'000, 0}, 20'000), pieces);
+		for (SeenGround* record : {&asked, &fresh}) {
+			record->add(north.frame, std::array{north.outline});
+		}
+		expectSame(discAt({8'000, 0}, 20'000));
+	}
+}
