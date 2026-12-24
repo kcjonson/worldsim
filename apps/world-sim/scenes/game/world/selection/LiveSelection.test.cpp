@@ -120,6 +120,38 @@ namespace world_sim {
 			expectEndsWith(FoundationSelection{foundation.id}, [&] { ASSERT_TRUE(construction.removeFoundation(foundation.id)); });
 		}
 
+		// A wall 6 m long that a joined foundation's wall runs into 2 m along: its middle is on the longer piece.
+		TEST_F(LiveSelectionTest, AMergeKeepsTheFoundationAndThePieceWhereTheWallsMiddleWas) {
+			const auto floor = [&](std::int64_t west, std::int64_t east) {
+				const auto placed = construction.commitFoundation(construction::test::points(geometry::Ring{{west, 0}, {east, 0}, {east, 6000}, {west, 6000}}), "Wood");
+				EXPECT_TRUE(placed.ok());
+				construction.setState(placed.id, construction::FoundationState::Built);
+				return placed.id;
+			};
+			const auto wall = [&](construction::FoundationId host, geometry::Vec2i64 from, geometry::Vec2i64 to) {
+				const auto placed = construction.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", "Standard", host, construction.version());
+				EXPECT_TRUE(placed.ok());
+				construction.setSegmentState(placed.id, construction::FoundationState::Built);
+				return placed.id;
+			};
+			for (const std::int64_t across : {2000, 4000}) {
+				construction = {};
+				const construction::FoundationId west = floor(0, 5000);
+				const construction::FoundationId east = floor(5000, 10000);
+				const construction::SegmentId	 split = wall(west, {4898, 102}, {4898, 5898});
+				(void)wall(east, {5102, across}, {9898, across});
+				const construction::Merged merged = construction.mergeTouching({});
+				EXPECT_TRUE(selectionAfterMerge(FoundationSelection{east}, merged) == Selection(FoundationSelection{west}));
+				const Selection stays = selectionAfterMerge(WallSegmentSelection{split}, merged);
+				EXPECT_TRUE(live(stays) == stays);
+				const construction::WallSegment* piece = construction.getSegment(std::get<WallSegmentSelection>(stays).id);
+				ASSERT_NE(piece, nullptr);
+				const auto [low, high] = std::minmax({construction.getVertex(piece->v0)->millimeters.y, construction.getVertex(piece->v1)->millimeters.y});
+				EXPECT_LT(low, 3000);
+				EXPECT_GT(high, 3000);
+			}
+		}
+
 		TEST_F(LiveSelectionTest, ARoomEndsItsSelectionWithItsRecord) {
 			rooms.push_back({.roomId = 7});
 			expectEndsWith(RoomSelection{7}, [&] { rooms.clear(); });

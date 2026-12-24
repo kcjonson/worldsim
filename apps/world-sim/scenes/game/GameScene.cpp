@@ -445,16 +445,7 @@ namespace {
 								   const std::string& title, const std::string& message
 							   ) { gameUI->pushNotification(title, message, sitka::ToastSeverity::Warning); },
 					.onMerged = [this](const construction::Merged& merged) {
-						world_sim::Selection selected = m_selectionSystem->current();
-						if (auto* floor = std::get_if<world_sim::FoundationSelection>(&selected)) {
-							for (const construction::FloorMerge& floors : merged.floors) {
-								floor->id = floor->id == floors.from ? floors.into : floor->id;
-							}
-						} else if (auto* wall = std::get_if<world_sim::WallSegmentSelection>(&selected)) {
-							for (const auto& [gone, stands] : merged.replacedWalls) {
-								wall->id = wall->id == gone ? stands : wall->id;
-							}
-						}
+						const world_sim::Selection selected = world_sim::selectionAfterMerge(m_selectionSystem->current(), merged);
 						if (selected != m_selectionSystem->current()) {
 							m_selectionSystem->setSelection(selected);
 						}
