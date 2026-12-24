@@ -26,6 +26,9 @@ namespace geometry::nav::search {
 		using Point = globe::Place;
 		using Spot = glm::dvec3;
 
+		// Where it crosses an edge of the cube.
+		static constexpr bool kDoorCornersAreFree = true;
+
 		PathSurface(const globe::NavView& mesh, const globe::Place&)
 			: planet(mesh.mesh->globe()),
 			  radius(static_cast<double>(planet.radiusMillimeters())) {}

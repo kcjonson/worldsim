@@ -109,12 +109,12 @@ namespace geometry::globe {
 		static constexpr double kCoverSlackMillimeters = 4.0;
 		bool					groundCovers(const std::vector<Place>& corners) const;
 
-		// The mesh's own edge, where ground ends, near a box: each link once, with the ground on its left. Some may be a
-		// little way outside the box.
+		// The mesh's own edge, where ground ends, near a box: each link whose own box meets it, once, with the ground on its
+		// left. A long link's box is wide, so some may pass the box by.
 		std::vector<Segment> meshEdgesNear(const SpaceBox& box) const;
 
-		// A door tags the triangle edge between its ends with its opening and clear width wherever that edge exists, through
-		// every later patch. The lowest id tags an edge two doors name.
+		// A door tags the triangle edge between its ends, or the pieces it is in where it crosses an edge of the cube, with its
+		// opening and clear width wherever that edge exists, through every later patch. The lowest id tags an edge two doors name.
 		nav::DoorId addDoor(const DoorPortal& door);
 		void		removeDoor(nav::DoorId door);
 
@@ -215,7 +215,8 @@ namespace geometry::globe {
 		void				settle(PatchReport& report);
 		void				applyDoorTags(std::int32_t triangle);
 		void				retagEdge(const DoorPortal& door);
-		static LinkEnds		endsOf(const DoorPortal& door) { return std::minmax(door.a, door.b); }
+		// The edges a door's line runs along: one, or two or more where it crosses an edge of the cube and is split.
+		std::vector<LinkEnds> edgesOf(const DoorPortal& door) const;
 		// Of what validate checks: widths, labels, doors, and groups.
 		std::string validateReads() const;
 

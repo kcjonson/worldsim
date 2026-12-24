@@ -1,5 +1,6 @@
 #include "../nav/CorridorWidth.h"
 #include "ApexView.h"
+#include "Cutting.h"
 #include "Frame.h"
 #include "PatchableMesh.h"
 
@@ -8,6 +9,7 @@
 #include <glm/vec3.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <map>
@@ -256,6 +258,14 @@ namespace geometry::globe {
 		}
 	}
 
+	std::vector<PatchableMesh::LinkEnds> PatchableMesh::edgesOf(const DoorPortal& door) const {
+		std::vector<LinkEnds> edges;
+		for (const CutLink& link : cutLines(planet, std::array{GroundLine{door.a, door.b}}).links) {
+			edges.emplace_back(link.from, link.to);
+		}
+		return edges;
+	}
+
 	DoorId PatchableMesh::addDoor(const DoorPortal& door) {
 		auto id = static_cast<DoorId>(doors.size());
 		if (freeDoors.empty()) {
@@ -265,8 +275,10 @@ namespace geometry::globe {
 			freeDoors.pop_back();
 			doors[index(id)].emplace(door);
 		}
-		std::vector<DoorId>& named = doorsAt[endsOf(door)];
-		named.insert(std::ranges::lower_bound(named, id), id);
+		for (const LinkEnds& edge : edgesOf(door)) {
+			std::vector<DoorId>& named = doorsAt[edge];
+			named.insert(std::ranges::lower_bound(named, id), id);
+		}
 		retagEdge(door);
 		patchEpoch = nav::nextMeshGeneration();
 		labels.noteOpening();
@@ -276,10 +288,12 @@ namespace geometry::globe {
 	void PatchableMesh::removeDoor(DoorId id) {
 		assert(doors[index(id)]);
 		const DoorPortal door = *doors[index(id)];
-		const auto		 at = doorsAt.find(endsOf(door));
-		std::erase(at->second, id);
-		if (at->second.empty()) {
-			doorsAt.erase(at);
+		for (const LinkEnds& edge : edgesOf(door)) {
+			const auto at = doorsAt.find(edge);
+			std::erase(at->second, id);
+			if (at->second.empty()) {
+				doorsAt.erase(at);
+			}
 		}
 		doors[index(id)].reset();
 		freeDoors.push_back(id);

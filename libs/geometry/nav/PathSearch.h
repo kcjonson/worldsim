@@ -42,6 +42,7 @@
 //   pastSight(apex, a, b, target)
 //                       too far apart for a bound through [a, b]; the straight distance is the bound
 //   onLine(a, b, point), tieKey(corners, entry, apex)
+//   kDoorCornersAreFree whether a door's outline can have a corner out in the open, clear of the walls
 
 namespace geometry::nav::search {
 
@@ -446,7 +447,7 @@ namespace geometry::nav::search {
 		// so the apex is no free corner: true with no wall there, false when walls meet there.
 		template <typename View>
 		static bool holdsApexWall(const View& mesh, std::int64_t apexWall, const SearchBelief& belief) {
-			if (apexWall == kNoBlocker || belief.truth) {
+			if (apexWall == kNoBlocker || (belief.truth && !(PathSurface<View>::kDoorCornersAreFree && apexWall == kMixedWallsBlocker))) {
 				return true;
 			}
 			return apexWall != kMixedWallsBlocker && knowsBlocker(mesh, apexWall, belief);
@@ -497,9 +498,9 @@ namespace geometry::nav::search {
 				return true;
 			};
 			const std::uint32_t corner = mesh.triangle(tri).v[static_cast<std::size_t>(apex)];
-			if (!belief.truth) {
-				// A wall face the belief crosses: a wall it does not hold. Every fan triangle
-				// is asked, and so touched.
+			if (!belief.truth || PathSurface<View>::kDoorCornersAreFree) {
+				// A wall face the belief crosses: a wall it does not hold, or a door. Every fan
+				// triangle is asked, and so touched.
 				auto unheldWall = [&](std::int32_t triangle) {
 					return !blocked(triangle) && mesh.triangle(triangle).faceBlocker > 0;
 				};

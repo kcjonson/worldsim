@@ -83,6 +83,8 @@ namespace geometry::nav::search {
 		using Point = Vec2i64;
 		using Spot	= Vec2d;
 
+		static constexpr bool kDoorCornersAreFree = false;
+
 		std::int64_t period;
 		Vec2i64		 origin;
 
