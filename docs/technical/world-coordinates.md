@@ -9,7 +9,7 @@ The game is a flat picture seen from straight above. The planet under it is roun
 How to read it:
 
 - **Stated** is a rule in Kevin's own words. **Agreed** is something put to him that he said yes to. **Ours** is our reading or our proposal, and he hasn't ruled on it. Anything unmarked is ours.
-- **Prototype** was shown in a small test outside the game. **Proof** was shown in one of two throwaway branches of the game's own code: chunks of new ground drawn side by side, and a colonist walking on places. Section 12.1 says what they faked. **Review** is an experiment run against the proof's code afterwards.
+- **Prototype** was shown in a small test outside the game. **Proof** was shown in one of two throwaway branches of the game's own code: chunks of new ground drawn side by side, and a colonist walking on places. Section 12.1 says what they faked. **Review** is an experiment run afterwards, outside the game.
 - **Open** is not decided. Section 14 collects those.
 
 ---
@@ -125,13 +125,13 @@ Step 5 of section 13 settles it before the lanes start.
 
 ## 3. Places
 
-A place is three whole numbers of millimetres: how far it is from the planet's centre along three fixed axes. Everything uses that one form, from a colonist to a wall's corner.
+A place is a point on a whole-number grid on a cube round the planet: three whole numbers along fixed axes from its centre, the largest, by size, exactly the radius in millimetres. It stands for the spot of ground on the line from the centre through it. Everything uses that one form, from a colonist to a wall's corner, the pole and longitude 0 included. Nothing wraps.
 
-- The pole is an ordinary place. So is longitude 0. Nothing wraps, and there is no map scale to divide by.
-- Equal places have equal numbers. One function makes every place, because a spot of ground can round to more than one set of three numbers. It rounds the two smaller numbers, and works out the third, the largest, from those two and the radius.
-- **Rounding a place again must give the same place.** The proof rounded all three numbers separately, and there it doesn't: a place put through again can come out as its neighbour, 1 mm off. That broke the cutting of lines (section 6). With the third number worked out it holds, except perhaps where the two largest are nearly equal and a neighbour may pick the other one to work out. Nobody has tested across that change, so step 3 of section 13 must.
-- Rounding is done in whole numbers, square root included, not through doubles, because compilers differ on those.
-- **A mover carries what rounding left out,** about a millimetre at most, from one step to the next. A step is about 33 mm, so without it a colonist walks up to 2% too fast or too slow depending on which way he heads.
+This is only how the numbers are rounded. The ground isn't laid out on a cube, nothing snaps to it, and no cube edge shows in play. The cube is there because a straight line on the ground is straight on a cube face, which makes cutting lines provable (section 6).
+
+- One function makes every place (`placeToward`), in whole numbers, because compilers differ on doubles. Rounding a place again changes nothing.
+- Places are 0.47 to 1 mm apart on the ground, and rounding moves a spot 0.71 mm at most. Halves round up, so mirrored or quarter-turned directions can differ by one step at exact halves.
+- **A mover carries what rounding left out** from one step to the next. A step is about 33 mm, so without it a colonist walks up to 2% too fast or too slow depending on which way he heads.
 - Height is not part of a place. The game is flat.
 
 Today a place is two numbers of nanometres on a flat map (`WorldPoint.h`).
@@ -140,23 +140,20 @@ Today a place is two numbers of nanometres on a flat map (`WorldPoint.h`).
 
 ### 3.1 Straight, left, and right
 
+- **A place's numbers aren't a position in space.** The gap between two is measured through a frame or as a distance, never by subtracting.
 - **Straight** means straight on the ground: the shortest line on the globe. Walls, sight lines, and walks all use it.
 - **Which side of a line is a place on?** This is how the game knows a colonist is inside a wall or out. Nav, sight, and building must all agree, so it is worked out in whole numbers, unrounded. They fit the game's 128-bit ones (`libs/geometry/core/Int128.h`) on every allowed planet size.
-- **Is a place inside the circle through three others?** The nav mesh asks this to pick well-shaped triangles, and to pick the same ones every time. Places sit a hair above or below the true globe, and the sum has to allow for that.
+- **Is a place inside the circle through three others?** The nav mesh asks this to pick well-shaped triangles, and to pick the same ones every time. A place's numbers lie off the globe, and the sum allows for that.
 
-The circle test fits 128 bits too, when everything is measured from the place asked about. With `d` that place, `A`, `B`, and `C` the other three less `d`, and `R` the planet's radius, take the sign of:
+The circle test gives each place a height, `size(p) = floor(2^40 * sqrt(p.p))`. With `d` the place asked about, `a`, `b`, and `c` the other three, and `A`, `B`, and `C` those three less `d`, take the sign of:
 
 ```
-(R^2 - |d|^2) * det(A, B, C) - |A|^2 * d.(B x C) - |B|^2 * d.(C x A) - |C|^2 * d.(A x B)
+(size(a) - size(d)) * d.(B x C) + (size(b) - size(d)) * d.(C x A) + (size(c) - size(d)) * d.(A x B) - size(d) * det(A, B, C)
 ```
 
-Negative means inside, when the three run counter-clockwise seen from above.
+Positive means inside, when the three run counter-clockwise seen from above. The sum is 189 bits and a sign at most, worked in 256 (`PlacePredicates.cpp`).
 
-On the largest planet the worst case takes 121 bits for places up to 1 km apart on each axis, and 128, which just fits, at 3 km. (Review: 60,000 cases against the full sum, on 0.1, 1, and 10 Earths, with no wrong answer.)
-
-**A patch can't choose its size.** Bare ice ringed by walkers has no corners inside to break it up, and the triangulator starts from a rectangle bigger than the patch. So when 128 bits don't fit, the test uses wider whole numbers. An assert alone would let a released game pick wrong triangles. If the exact test is slow, the first thing to try is doubles as a quick check, with the exact sum only when they can't tell.
-
-Four corners of a square almost never lie on one circle on a globe, though on a flat plan they do. So the new mesh has to give today's routes, not today's triangles.
+It holds while 2^40 is over 11.3 times the radius in millimetres, and ten Earths has 17.26. **A patch of any size works,** so bare ice ringed by walkers needs nothing special, and stays as a test. (Review: 593 meshes checked, none wrong.) If the test is slow, try doubles first as a quick check, with the exact sum only when they can't tell. Heights are rounded, so a hair from the circle the answer may not be the true one, though it is the same whichever three of the four are the circle. Only an exact tie lets the order points are added in pick a diagonal. So the new mesh has to give today's routes, not today's triangles.
 
 ### 3.2 Rules for code
 
@@ -223,11 +220,14 @@ There is one nav mesh for the planet, as now. Only movers make it, and it never 
 
 - Its corners are places. A patch, a route, or a look works in a frame at its own subject and asks its exact questions of the places.
 - A route is the shortest on the ground. A long one curves on a map of the planet, as a flight does.
-- A box round a group of places is a box in space, made a little larger, because the ground bulges between two far points.
+- A box round a group of places is a box in space round their spots on the globe, not round their numbers, made a little larger, because the ground bulges between two far points.
 - Sight lines are straight on the ground.
 - What colonists have seen is one mesh for the whole planet too, never cut by chunk. (Stated: "straight seams are unaccptable, as are kinks at the borders".)
-- `Arrangement` cuts lines where they cross, and rounds each crossing. **The proof's version can run for ever, and can finish with a crossing left,** because its places weren't stable when rounded again. The cure: places as section 3 now makes them, each cut kept between its segment's two ends in the two rounded numbers, and each segment's ends sorted before anything else. (Review: 9,600 small random cases on 0.1 and 1 Earth, all ended, none left crossing. Not tried at 10 Earths.) A proof on paper that it always ends is still to do.
-- Putting several crossings in order along an edge takes 134 to 147 bits on a chunk-sized outline, so those compares use 256.
+- On places, `Arrangement` cuts lines where they cross, in one pass (below). Putting several crossings in order along an edge can pass 128 bits, so those compares use 256. The flat `Arrangement` keeps its loop and shares only the graph and faces. On the one-pass cutter it counted overlapping turned squares as apart more often (171 against 81 in 20,000 random cases) and left 412 mm² bare at a wall corner, against a limit of 50, and the nav mesh cuts its own output again, which one pass forbids.
+
+**Cutting lines.** A line that goes over a cube edge is first split there. Then, on each face, the hot points are all ends and every crossing of the original lines, rounded to the grid, and each line becomes the chain of hot points whose 1 mm squares it passes through, in order. There is no loop. It leaves nothing crossing, because the squares are all one shape and the lines straight, and no line moves more than 1.8 mm, the rounding of its ends included. **Never cut the output again,** which can change it: keep the original lines and cut from them.
+
+Two chunks agree to the last bit when each has every whole line within 8 mm, and its neighbours' borders as well as its own. Known loss: walls or banks under 2.83 mm apart can merge. (Review: 73,406 hostile cases matched a separate exact version. 455,810 pieces compared between different inputs, none different.)
 
 **What the player notices:** near a pole a colonist walks over the top when that is shorter, passing the rock on one side.
 
@@ -409,7 +409,7 @@ A place only means something with its planet's radius. The radius and the row an
 - **That map, with separate maps for the poles.** Not chosen. They move the problem to where the maps meet, and add join lines.
 - **A square grid of samples for each chunk, on its own flat patch, with shared borders pinned.** Not chosen. Nobody tested whether lines kink at the borders, and it breaks the no-grid rule.
 - **One surface at each mesh point in place of nine amounts.** Held back, in case the amounts cost too much to draw. The shader would find the edges between points, as today's does between tiles. Kevin approved the current edges, so Kevin would have to look at these first.
-- **A cube's six faces.** Not chosen. Its layout changes at edges and corners, which rule 3 forbids.
+- **A cube's six faces as the ground's layout.** Not chosen. The layout changes at edges and corners, which rule 3 forbids. Only a place's numbers lie on one (section 3).
 - **Latitude and longitude as the stored place.** Not chosen. Longitude jumps at one line and means nothing at a pole.
 - **Doubles for the three numbers.** Not chosen. Places are also used as names (what a colonist remembers, what has been picked), and the nav mesh needs exact answers.
 - **A second, finer kind of place for movers.** Not chosen. Carrying what rounding left out does the same job.
@@ -424,7 +424,7 @@ A place only means something with its planet's radius. The radius and the row an
 | Ground | No gaps and no overlaps, and chunk areas add up to the globe's. Shared borders and lines are the same to the last bit whichever chunk is made first. Run at the equator, 45, 60, and 80 degrees, 50 and 1 km from a pole, and at it |
 | Edges | Lines bend no more at a border than elsewhere, traced areas match their amounts, and river widths are true |
 | Side and circle tests | Compared with unlimited-size whole numbers, on random and nearly-in-line points, at the largest planet. **Bare ice** several km wide, ringed by walkers with nothing inside, meshes right in a release build |
-| Rounding and cutting | A place rounded again is itself. Cutting random lines always ends with nothing left crossing, on all three planet sizes, **with neighbours either side of the spots where two of the three numbers are equal** |
+| Rounding and cutting | A place rounded again is itself. Cutting leaves nothing crossing and moves no line more than 1.8 mm, and two chunks given what section 6 asks agree to the last bit. On all three planet sizes, **with cases across the cube's edges and corners** |
 | Water | Every chunk rounds the same outline, with three rivers meeting on a chunk corner and each chunk given a different set of segments |
 | Nav and sight | The existing suites on places, and the prototype's cases, across a pole too. A mesh grown chunk by chunk, in any order, gives the routes of one built whole. Routes must match, triangles needn't |
 | Touching walls | Nobody sees or walks through a join, at any angle, end to end or end to side |
@@ -441,7 +441,7 @@ The "anywhere" test exists today as the translation gate (`GameTranslationGate.t
 - Inside a structure's own numbers, still identical.
 - Positions of movers, equal within a small tolerance. A choice that sits right on a threshold may fall a tick apart.
 - Things that break this, and that the test looks for: a tie broken by a hash of coordinates, taking the first match in a loop over a container keyed by place, and a key cut from a float by chopping off its end.
-- Turning a scenario round the planet's axis by a quarter only swaps and flips the stored numbers, so exact tests must give identical answers there.
+- Turning stored places round the planet's axis by a quarter only swaps and flips their numbers, so exact tests must give identical answers there. A place rounded after the turn can be one step off at an exact half (section 3).
 
 ### 12.1 What the proofs faked
 
@@ -529,14 +529,14 @@ About 400 files name `WorldPoint` or `ChunkCoordinate`, a third of them tests, a
 2. **What main does now.** Main measured against each line of the budget on an idle machine, graphics memory included. Nothing measures unmade ground today, so `scripts/perf.mjs` gets a pan at full speed that does.
    - Proof: two runs of main agree.
    - Needs: 1.
-3. **Places, and cutting lines.** Places, frames, and the side, circle, and crossing tests, written properly: section 3's rounding, in whole numbers, wider sums where 128 bits don't fit, and 256-bit compares for order along an edge. `Arrangement` is made to work on flat points and on places, because buildings use it too, with section 6's cure. The agreements above are written out as function names.
-   - Proof: the circle, rounding, and cutting rows of section 12, on every machine the checks run on, with the cases that broke the proof kept as tests. The argument that cutting always ends is written down again for places.
-   - **Stop rule:** one wrong answer, one cut that doesn't end, or its number missed. Steps 4, 6, and 7 wait for a better sum.
+3. **Places, and cutting lines.** Places, frames, and the side, circle, and crossing tests, written properly: section 3's rounding, in whole numbers, wider sums for the circle test, and 256-bit compares for order along an edge. `Arrangement` is made to work on flat points and on places, because buildings use it too. Places get section 6's one pass; flat points keep their loop (section 6). The agreements above are written out as function names.
+   - Proof: the circle, rounding, and cutting rows of section 12, on every machine the checks run on, with the cases that broke the proof kept as tests. Why one pass leaves nothing crossing is written down with the code.
+   - **Stop rule:** one wrong answer, one crossing left after a cut, or its number missed. Steps 4, 6, and 7 wait for a better method.
    - Needs: 2 for the number. Files: `libs/geometry/globe/`, `libs/geometry/arrangement/`, `libs/geometry/core/`, and the agreed calls.
 4. **One outline for all water.** Rivers, ponds, and the sea joined into one outline that every chunk rounds the same way. The proof used one shared local frame, which a whole planet doesn't have.
-   - Try first: each chunk gathers whole original segments, not a fixed distance, and cuts before it thins. Each new corner is worked out from the two input lines that cross there, never from one already cut, in an order that depends only on their places.
-   - Proof, on water laid out by hand: a river that joins another, a pond on a river, and a mouth, each across a border and where three chunks meet, at 60 degrees and 51 km from a pole. The hardest is three rivers joining right on a chunk corner, with each chunk given a different set of segments. Every chunk gets the same outline to the last bit, in whatever order the water comes.
-   - **Stop rule:** any case where two chunks differ. Then the lanes don't start, and Kevin gets the choice.
+   - Start from section 6's cut, on the whole original segments of section 2.4, and thin after. Still to prove: thinning could make lines cross again, and no real river outline has been through it.
+   - Proof, on water laid out by hand: a river that joins another, a pond on a river, and a mouth, each across a border and where three chunks meet, at 60 degrees and 51 km from a pole. The hardest is three rivers joining right on a chunk corner, with each chunk given a different set of segments. Every chunk gets the same outline to the last bit, in whatever order the water comes. Nothing crosses after thinning, and outlines from the game's own river code pass too.
+   - **Stop rule:** any case where two chunks differ, or lines cross. Then the lanes don't start, and Kevin gets the choice.
    - Needs: 3. Files: `libs/geometry/globe/`.
 5. **Time the new ground.** First the proof's ground as it stands. Then with nine amounts, snow drawn, and section 2.6's two changes to the shader. Then a chunk whose amounts come from a real generated planet.
    - Its river chunk uses step 4's real outline, on a river laid by hand. The planet's own rivers come in step 10, and are timed there.
@@ -546,6 +546,7 @@ About 400 files name `WorldPoint` or `ChunkCoordinate`, a third of them tests, a
    - Needs: nothing for the first timing; 2, 3, and 4 for the rest. Files: the `globe` folders of the Ground lane, and the part of the Water lane's that reads the planet at a place.
 6. **Nav, chunk by chunk, on places.** `groundBoundaries` first, because every chunk's ground overlaps or touches the next. Then `PatchableMesh`, corridor widths, routes, and labels.
    - Try sharing the code first, with the kind of point as a template parameter. The proof's `PathQuery.cpp` differs from the game's by about 120 lines, and `CorridorWidth.h` by 13. Copy only what sharing makes worse.
+   - The circle test picks the outer rectangle's first diagonal. Test corridor widths by direct measurement: they lean on a theorem about true circles.
    - Proof: overlapping outlines round a corner of three chunks, and across a pole where several meet, added and patched in shuffled orders. Each gives the routes of one built whole. The same at the equator and at 80 degrees. Neighbours use the same points along a border, each other's corners included (section 2.2). Bare ice too. Perf: `PatchableMesh.bench.cpp` and `NavMesh.bench.cpp`, against main.
    - **Stop rule:** any case that can't be made right, or a number missed. Then the lanes don't start, and Kevin gets the choice.
    - Needs: 2 and 3. Files: `libs/geometry/globe/`, and `libs/geometry/nav/` where code is shared.
@@ -638,8 +639,7 @@ A stop rule that fires, or a look that may be worse, goes to Kevin too.
 
 **For the build to answer**
 
-- That cutting lines at rounded crossings always ends, on places, near equal numbers too. Step 3.
-- How all water becomes one outline that every chunk rounds the same way. Step 4.
+- How all water becomes one outline that every chunk rounds the same way, with nothing crossing after thinning. Step 4.
 - What the new ground costs to make, to hold on the graphics card, and to draw. Step 5.
 - Whether a mesh can grow chunk by chunk on places, and whether nav and sight there are fast enough. Steps 6 and 14.
 - How two structures join without a gap, and how far one may stretch. Step 7.

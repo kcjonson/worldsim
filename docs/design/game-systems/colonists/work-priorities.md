@@ -102,11 +102,13 @@ The tree is data. Categories and subcategories are entries in `assets/config/wor
 
 ### Columns: colonists
 
-A column per colonist, headed by their portrait and name. The row labels and the column headers stay pinned while the table scrolls both ways. The row's numbers stay with its label, since what a player compares most is a row's status and the cells he would change to fix it. Clicking a header opens that colonist's dossier. A header's menu copies that colonist's whole column to another colonist, or to Everyone.
+A column per colonist, headed by their portrait and name. The row labels and the column headers stay pinned while the table scrolls both ways. The row's numbers stay with its label, since what a player compares most is a row's status and the cells he would change to fix it. Clicking a header opens that colonist's dossier. A header's menu copies that colonist's whole column to another colonist, or to Everyone, which gives it to every colonist and to those who join later. Everyone's own header has no menu: a cell there may show `~`, or hide a default that differs from it, so a copy of the column wouldn't be what the player sees. Setting a cell there already gives it to all.
 
 The header carries no role label ("Cook", "Hauler"). Roles are informal: a colonist is the cook because of how the player set them up, and the table doesn't name it.
 
-The first column is **Everyone**. Setting a cell there sets that row for every colonist, overriding what each had; it shows a mixed marker where colonists differ. It also holds the colony's defaults: a colonist who joins later starts from the Everyone column. That is what the colonists there as he joins agree on, whoever has left or died since the table was last open; in a row where they differ it is the last setting they all had.
+The first column is **Everyone**. Setting a cell there sets that row for every colonist, overriding what each had; it shows a mixed marker where colonists differ. It also holds the colony's defaults: a colonist who joins later starts with what the player set in Everyone itself, and with on in a row he never set there. Nothing else changes that, not what the colonists have come to share and not who has left or died. With a chopper, a hauler, and a crafter set up one by one, all three have Construction off, and a fourth joins with it on.
+
+A cell still shows what the colonists share, so it can differ from what a newcomer would get. Its [hover](#hovering-a-cell) says so then. To make what they share the default, set it in Everyone. With no colonists left the cells show the defaults themselves.
 
 ### Cells
 
@@ -116,7 +118,7 @@ The first column is **Everyone**. Setting a cell there sets that row for every c
 
 Both modes edit one set of values; the mode is a view. Going back to simple keeps every detailed value and shows anything that isn't forbidden as on. Only a cell the player clicks in simple mode is set to the default on value. The numbers the player sees are a coarse view of a much finer value the sim keeps (see [Data](#data)).
 
-A **parent row's cell** sets every row under it. A child can then be set on its own, which overrides the parent for that child alone, and the parent's cell shows a mixed marker for that colonist. Setting the parent again clears the overrides under it. Forbid on a parent forbids the branch. So making a cook is one click on Cooking and a few on Food.
+A **parent row's cell** sets every row under it. A child can then be set on its own, which overrides the parent for that child alone, and the parent's cell shows a mixed marker for that colonist. Once every row under a parent is set alike, the parent is too. Setting the parent again clears the overrides under it. Everyone's column goes by the same rules. Forbid on a parent forbids the branch. So making a cook is one click on Cooking and a few on Food.
 
 Each cell also shows, where they apply:
 
@@ -135,7 +137,9 @@ The hover is the detail behind one colonist and one row:
 - their work speed for it, and what it's made of: skill, tools, clothing, health, mood, preferences. This needs a work speed model, which doesn't exist yet; until it does, the hover shows the parts that do (skill, tools).
 - their like or dislike, and where it came from when the bio knows ("found she loved it while cooking for the wedding")
 
-A group's hover says what is so of all the work in it and leaves out the rest: the tool or the skill only when all of it takes that one. What there is nothing to say about has no line. Everyone's cells have no hover.
+A group's hover says what is so of all the work in it and leaves out the rest: the tool or the skill only when all of it takes that one. What there is nothing to say about has no line.
+
+An Everyone cell has a hover only where it shows something else than a newcomer would get, and it says what he would: "Everyone: Construction", "A newcomer", "Starts with it on" (or "off", "at 3" in Detailed, and "Starts with a mix" for a group whose rows differ). It compares what the two cells would show, so in Simple two numbers are the same on.
 
 The dimmed cell, the hover's lines, the colonist's header, and the row's status say the same of a tool: "has none", "has no Axe", and "missing Axe" go together.
 
@@ -198,10 +202,10 @@ Work that turns up while the table is open adds its row. None goes until the tab
 Filters, checked in one menu:
 
 - rows with open work now
-- rows where any colonist differs from the default
+- rows where any colonist differs from the default, or where Everyone was set to something else for newcomers
 - one colonist or a few, which narrows the columns
 
-Together they narrow: a row has to match the search and each filter checked, and with only some colonists shown, "differs" is of those. Everyone's column stays, and is still the whole colony's. A search or a filter looks through every row there is, so Show all work makes no difference to it. A filter of rows opens the path to what it finds as a search does, and leaves the folds as they were once it is off; one of colonists alone touches neither the rows nor the folds. The menu stays open as a colonist joins or dies, with its list brought up to date. The button says what is filtered for while its menu is shut. Each opening of the table starts with neither. When nothing matches, the table says "Nothing found".
+Together they narrow: a row has to match the search and each filter checked, and with only some colonists shown, "differs" is of those, and not of what newcomers get. Everyone's column stays, and is still the whole colony's. A search or a filter looks through every row there is, so Show all work makes no difference to it. A filter of rows opens the path to what it finds as a search does, and leaves the folds as they were once it is off; one of colonists alone touches neither the rows nor the folds. The menu stays open as a colonist joins or dies, with its list brought up to date. The button says what is filtered for while its menu is shut. Each opening of the table starts with neither. When nothing matches, the table says "Nothing found".
 
 ## Interaction with the sim
 
@@ -245,7 +249,7 @@ This table is standing instructions per kind of work. Naming who does one craft 
 
 ## Defaults
 
-A new colonist starts from the Everyone column; where it has never been set, every row is on, at the middle value. Their preferences already lean them toward what their backstory says they enjoy, so a former farmer drifts to the fields without the player setting anything; the player's settings start neutral.
+A new colonist starts with what the player set in the Everyone column; where he never set it, every row is on, at the middle value. The colonists a game starts with join before anything is set, so all their rows are on. Their preferences already lean them toward what their backstory says they enjoy, so a former farmer drifts to the fields without the player setting anything; the player's settings start neutral.
 
 A row added later (a new station, a mod) takes its parent's setting for each colonist.
 

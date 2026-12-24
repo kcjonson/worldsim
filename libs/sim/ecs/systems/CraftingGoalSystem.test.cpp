@@ -145,6 +145,29 @@ TEST_F(CraftingGoalSystemTest, GoalPersistsAcrossUpdates) {
 	EXPECT_EQ(goal2->id, originalId) << "Goal was recreated (different ID) - this is the bug!";
 }
 
+// The station a craft ended at is looked at again at the next update. Every other waits for the poll, which comes on the
+// frame it would have.
+TEST_F(CraftingGoalSystemTest, ACraftsEndRefreshesItsOwnStationAlone) {
+	auto&		   registry = GoalTaskRegistry::Get();
+	const EntityID crafted = createCraftingStation({0.0F, 0.0F}, "TestRecipe", 2);
+	const EntityID other = createCraftingStation({5.0F, 0.0F}, "TestRecipe", 1);
+	runUpdates(30);
+	ASSERT_EQ(registry.goalCount(), 0U);
+	auto& system = world->getSystem<CraftingGoalSystem>();
+	system.craftEnded(crafted);
+	runUpdates(1);
+	EXPECT_NE(registry.getGoalByDestination(crafted), nullptr);
+
+	world->getComponent<WorkQueue>(crafted)->jobs.clear();
+	system.craftEnded(crafted);
+	runUpdates(1);
+	EXPECT_EQ(registry.getGoalByDestination(crafted), nullptr) << "that was the last of its orders";
+	runUpdates(27);
+	EXPECT_EQ(registry.getGoalByDestination(other), nullptr);
+	runUpdates(1);
+	EXPECT_NE(registry.getGoalByDestination(other), nullptr) << "the sixtieth frame";
+}
+
 TEST_F(CraftingGoalSystemTest, NoGoalWhenNoJob) {
 	auto station = createCraftingStation({0.0F, 0.0F}, "", 0);
 
