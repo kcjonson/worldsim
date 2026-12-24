@@ -9,6 +9,7 @@
 #include <sitka/shapes/Text.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <format>
@@ -58,8 +59,8 @@ namespace world_sim {
 			coords.get()->setVisible(true);
 		}
 
-		void setData(const cedar::Rect& visibleRect, const std::vector<cedar::Vec2>& colonistDots) {
-			viewRect = visibleRect;
+		void setData(const std::array<cedar::Vec2, 4>& corners, const std::vector<cedar::Vec2>& colonistDots) {
+			viewCorners = corners;
 			dots = colonistDots;
 		}
 
@@ -134,21 +135,17 @@ namespace world_sim {
 			// The world-projected marks stop at the map's edge.
 			cedar::Primitives::pushClip({0.0F, 0.0F, size.x, size.y});
 			const cedar::Color accent = faded(theme.get(tokens::color::accent), alpha);
-			const cedar::Vec2	topLeft = toMap({viewRect.x, viewRect.y});
-			const cedar::Vec2	bottomRight = toMap({viewRect.x + viewRect.width, viewRect.y + viewRect.height});
-			if (bottomRight.x > topLeft.x && bottomRight.y > topLeft.y) {
-				cedar::Primitives::drawRect({
-					.bounds = {topLeft.x, topLeft.y, bottomRight.x - topLeft.x, bottomRight.y - topLeft.y},
-					.style =
-						{.fill = cedar::Color::transparent(),
-						 .border =
-							 cedar::BorderStyle{
-								 .color = accent, .width = theme.get(tokens::border::bw), .position = cedar::BorderPosition::Inside
-							 }},
-					.id = "minimap_viewport",
-					.key = key,
-				});
-			}
+			std::array<cedar::Vec2, 4> view;
+			std::ranges::transform(viewCorners, view.begin(), [this](cedar::Vec2 corner) { return toMap(corner); });
+			cedar::Primitives::drawPolyline({
+				.points = view,
+				.width = theme.get(tokens::border::bw),
+				.color = accent,
+				.join = cedar::Primitives::LineJoin::Miter,
+				.closed = true,
+				.id = "minimap_viewport",
+				.key = key,
+			});
 			const cedar::Vec2 site = toMap(crashSite);
 			const cedar::Vec2 marker[4] = {
 				{site.x, site.y - kMarkerHalf},
@@ -232,7 +229,7 @@ namespace world_sim {
 		}
 
 		cedar::Vec2			  crashSite{0.0F, 0.0F};
-		cedar::Rect			  viewRect{};
+		std::array<cedar::Vec2, 4> viewCorners{};
 		std::vector<cedar::Vec2> dots;
 		bool						  hasContext = false;
 		sitka::Ref<sitka::Component>		  coords;
@@ -266,9 +263,9 @@ namespace world_sim {
 		}
 	}
 
-	void RegionMinimapPanel::updateData(const cedar::Rect& visibleRect, const std::vector<cedar::Vec2>& colonistDots) {
+	void RegionMinimapPanel::updateData(const std::array<cedar::Vec2, 4>& viewCorners, const std::vector<cedar::Vec2>& colonistDots) {
 		if (Map* shown = map.get()) {
-			shown->setData(visibleRect, colonistDots);
+			shown->setData(viewCorners, colonistDots);
 		}
 	}
 

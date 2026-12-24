@@ -40,7 +40,7 @@ namespace world_sim {
 			return sitka::Tone::Default;
 		}
 
-		// A known task: its description over its detail, then its distance and status badge at the right.
+		// A known task: its description over its detail, then how far and which way it is, and its status badge, at the right.
 		class KnownTaskRow : public sitka::Component {
 		  public:
 			struct Args {
@@ -53,8 +53,8 @@ namespace world_sim {
 				description.get()->setText(task.description);
 				detail.get()->setText(task.statusDetail);
 				detail.get()->setVisible(!task.statusDetail.empty());
-				distance.get()->setText(task.distance);
-				distance.get()->setVisible(!task.distance.empty());
+				place.get()->setText(task.position);
+				place.get()->setVisible(!task.position.empty());
 				badge.get()->setLabel(task.status.empty() ? "Available" : task.status);
 				badge.get()->setTone(statusTone(task.status));
 			}
@@ -78,7 +78,7 @@ namespace world_sim {
 				detail = text.addChild<sitka::Text>(
 					{.style = world_sim::text(theme, {.size = tokens::fontSize::fs2xs, .color = tokens::color::textFaint})}
 				);
-				distance = addChild<sitka::Text>(
+				place = addChild<sitka::Text>(
 					{.style = world_sim::text(
 						 theme,
 						 {.family = sitka::tokens::font::family::mono, .size = tokens::fontSize::fs2xs, .color = tokens::color::dataBright}
@@ -90,7 +90,7 @@ namespace world_sim {
 		  private:
 			sitka::Ref<sitka::Text>  description;
 			sitka::Ref<sitka::Text>  detail;
-			sitka::Ref<sitka::Text>  distance;
+			sitka::Ref<sitka::Text>  place;
 			sitka::Ref<sitka::Badge> badge;
 		};
 

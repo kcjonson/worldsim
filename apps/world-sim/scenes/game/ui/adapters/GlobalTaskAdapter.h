@@ -28,7 +28,6 @@ struct GlobalTaskDisplayData {
 	uint64_t id = 0;				// Task ID (for sorting stability)
 	std::string description;		// "Cut for Wood (for crafting)"
 	std::string position;			// "10 m E, 15 m N" of the reference, or empty if no specific location
-	std::string distance;			// "5m" or empty if no specific location
 	std::string status;				// "Working" / "Unassigned" / "Waiting (no known source)" / ...
 	std::string statusDetail;		// "Alice, Bob; needs 12, 4 on the way" / "far; known to Alice"
 	float distanceValue = 0.0F;		// For sorting (meters)

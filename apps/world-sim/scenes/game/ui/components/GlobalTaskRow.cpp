@@ -4,7 +4,6 @@
 
 #include <sitka/Context.h>
 
-#include <format>
 #include <string>
 
 namespace world_sim {
@@ -12,7 +11,7 @@ namespace world_sim {
 	namespace {
 
 		constexpr float kPadding = 4.0F;
-		constexpr float kGap = 8.0F; // between the description and its position and distance
+		constexpr float kGap = 8.0F; // between the description and how far and which way it is
 		constexpr float kLine1Size = 12.0F;
 		constexpr float kLine2Size = 10.0F;
 
@@ -51,7 +50,7 @@ namespace world_sim {
 			return;
 		}
 		what->setText(task.description);
-		at->setText(std::format("{}  {}", task.position, task.distance));
+		at->setText(task.position);
 		std::string status = task.status;
 		if (!task.statusDetail.empty()) {
 			status += " - " + task.statusDetail;

@@ -17,6 +17,7 @@
 
 #include <glm/geometric.hpp>
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include <optional>
 #include <span>
@@ -331,7 +332,6 @@ namespace world_sim::adapters {
 			const glm::vec2 fromReference = world::offset(referencePosition, goal.destinationPosition);
 			data.position = relativePlaceText(fromReference);
 			data.distanceValue = glm::length(fromReference);
-			data.distance = std::format("{}m", static_cast<int>(data.distanceValue));
 
 			TaskRowFacts facts{
 				.buildSite = goal.type == ecs::GoalType::Build,
@@ -468,8 +468,8 @@ namespace world_sim::adapters {
 			}
 
 			// 2. By whole metres as the row shows them (closer first); rows reading the same distance tie
-			const int distanceA = static_cast<int>(a.distanceValue);
-			const int distanceB = static_cast<int>(b.distanceValue);
+			const long distanceA = std::lround(a.distanceValue);
+			const long distanceB = std::lround(b.distanceValue);
 			if (distanceA != distanceB) {
 				return distanceA < distanceB;
 			}
