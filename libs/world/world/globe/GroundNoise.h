@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <span>
 
 namespace world::globe {
 
@@ -33,6 +34,9 @@ namespace world::globe {
 			// In [-1, 1]. `turn` is the share of a lap from longitude 0, in [0, 1).
 			float at(double turn);
 
+			// The same for a run of places, in much less time where a cell has several of them.
+			void read(std::span<const double> turns, std::span<float> out);
+
 		  private:
 			friend class GroundNoise;
 
@@ -46,6 +50,8 @@ namespace world::globe {
 				float		 east[2]{};
 			};
 			float along(Row& row, double turn) const;
+			void  along(Row& row, std::span<const double> turns, float* out) const;
+			void  moveTo(Row& row, std::int64_t cell) const;
 			void  readCorner(const Row& row, std::int64_t cell, float (&corner)[2]) const;
 
 			std::array<Row, 2> rows;

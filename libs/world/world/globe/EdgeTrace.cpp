@@ -115,6 +115,35 @@ namespace world::globe {
 				southRow = args.mesh.row(strip.row);
 				northRow = args.mesh.row(strip.row + 1);
 				firstRow = strip.row;
+				// Most of the ground has no line, so a stretch of the strip with one thing all along it is passed over.
+				constexpr std::int64_t kStretch = 16;
+				const bool			   isByPole = strip.southPoints == 1 || strip.northPoints == 1;
+				GroundMesh::StripArgs  stretch = strip;
+				do {
+					stretch.southTo = isByPole ? strip.southTo : std::min(strip.southTo, stretch.southFrom + kStretch);
+					stretch.northTo = stretch.southTo == strip.southTo
+										  ? strip.northTo
+										  : northJoinedTo(strip.southPoints, stretch.southTo, strip.northPoints);
+					if (!isOneThing(southNumbers, stretch.southFrom, stretch.southTo, args.here[southNumbers.of(stretch.southFrom)]) ||
+						!isOneThing(northNumbers, stretch.northFrom, stretch.northTo, args.here[southNumbers.of(stretch.southFrom)])) {
+						traceStretch(stretch, southNumbers, northNumbers);
+					}
+					stretch.southFrom = stretch.southTo;
+					stretch.northFrom = stretch.northTo;
+				} while (stretch.southFrom < strip.southTo);
+			}
+
+			// Whether a row has it at every point from one to another.
+			bool isOneThing(const Numbers& numbers, std::int64_t from, std::int64_t to, std::uint8_t thing) const {
+				for (std::int64_t index = from; index <= to; ++index) {
+					if (args.here[numbers.of(index)] != thing) {
+						return false;
+					}
+				}
+				return true;
+			}
+
+			void traceStretch(const GroundMesh::StripArgs& strip, const Numbers& southNumbers, const Numbers& northNumbers) {
 				GroundMesh::eachTriangle(strip, [&](const MeshPoint& a, const MeshPoint& b, const MeshPoint& c, bool southern) {
 					const std::size_t first = southNumbers.of(a.index);
 					const std::size_t second = southern ? southNumbers.of(b.index) : northNumbers.of(b.index);

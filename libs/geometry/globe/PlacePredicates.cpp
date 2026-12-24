@@ -39,6 +39,46 @@ namespace geometry::globe {
 			return Int128(a.x) * normal.x + Int128(a.y) * normal.y + Int128(a.z) * normal.z;
 		}
 
+		// The side and circle tests add up their sum in doubles first, with a second sum beside it: the same products, all
+		// taken as positive. When the first is larger than it can be off by, its sign is the answer. When it isn't, which takes
+		// places within a hair of the line or the circle, the sum is done again in whole numbers.
+		//
+		// How far off it can be: a place's number is under 2^36 and a gap's under 2^37, so a double holds each exactly, and
+		// nothing overflows or comes near the smallest doubles. With u = 2^-53, each product, sum, or difference is off by at
+		// most a factor of 1 + u either way. If no product goes through more than n of those, the first sum is off by at most
+		// n u / (1 - n u) times the true second one, which is at most what was added up for it divided by (1 - u)^n. For n up
+		// to 11 the two together are under (n + 1) u.
+		struct Estimate {
+			double sum;
+			double size;
+
+			// -1 or 1, or 0 when it can't tell. The share is a power of two, so this product isn't rounded.
+			int sign(double shareOff) const {
+				const double off = shareOff * size;
+				return sum > off ? 1 : (sum < -off ? -1 : 0);
+			}
+		};
+
+		// first . (second x third): a product, a difference, a product, and two sums, so 5 roundings, and 6 u is enough.
+		constexpr double kVolumeShareOff = 0x1p-50;
+		Estimate		 estimatedVolume(const glm::dvec3& first, const glm::dvec3& second, const glm::dvec3& third) {
+			const double yz = second.y * third.z;
+			const double zy = second.z * third.y;
+			const double zx = second.z * third.x;
+			const double xz = second.x * third.z;
+			const double xy = second.x * third.y;
+			const double yx = second.y * third.x;
+			return {
+				first.x * (yz - zy) + first.y * (zx - xz) + first.z * (xy - yx),
+				std::abs(first.x) * (std::abs(yz) + std::abs(zy)) + std::abs(first.y) * (std::abs(zx) + std::abs(xz)) +
+					std::abs(first.z) * (std::abs(xy) + std::abs(yx))
+			};
+		}
+
+		// A volume's 5 roundings, 2 in turning its weight into a double, the product of the two, and three sums make 11, and
+		// 12 u is enough.
+		constexpr double kCircleShareOff = 0x1p-49;
+
 		Normal normalOf(const Segment& segment) {
 			return cross(directionOf(segment.start), directionOf(segment.end));
 		}
@@ -82,32 +122,44 @@ namespace geometry::globe {
 	} // namespace
 
 	Side sideOf(const Place& from, const Place& to, const Place& place) {
-		const int sign = sideVolume(normalOf({from, to}), place).sign();
+		// Measured from `from`, which leaves the volume as it is and gives the doubles much less to lose.
+		const glm::i64vec3 line = directionOf(to) - directionOf(from);
+		const glm::i64vec3 way = directionOf(place) - directionOf(from);
+		int				   sign = estimatedVolume(glm::dvec3(directionOf(from)), glm::dvec3(line), glm::dvec3(way)).sign(kVolumeShareOff);
+		if (sign == 0) {
+			sign = dot(directionOf(from), cross(line, way)).sign();
+		}
 		return sign > 0 ? Side::Left : (sign < 0 ? Side::Right : Side::On);
 	}
 
 	Int128 size(const Place& place) {
 		const Int128 squared = Int128::product(place.x, place.x) + Int128::product(place.y, place.y) + Int128::product(place.z, place.z);
-		// The whole part, from a double that whole-number compares put right, then a binary digit at a time.
-		auto whole = static_cast<std::int64_t>(std::sqrt(squared.toDouble()));
+		// The whole part, from a double that whole-number compares put right.
+		const double wholeAndPart = std::sqrt(squared.toDouble());
+		auto		 whole = static_cast<std::int64_t>(wholeAndPart);
 		while (Int128::product(whole, whole) > squared) {
 			--whole;
 		}
 		while (Int128::product(whole + 1, whole + 1) <= squared) {
 			++whole;
 		}
-		Int128 root(whole);
-		Int128 left = squared - Int128::product(whole, whole);
-		for (int digit = 0; digit < kSizeDigits; ++digit) {
-			const Int128 withOne = Int128(4) * root + Int128(1);
-			left = Int128(4) * left;
-			root = root + root;
-			if (left >= withOne) {
-				left = left - withOne;
-				root = root + Int128(1);
-			}
+		// Then the digits after it the same way: the most that keep (2^40 whole + digits)^2 within 2^80 squared, so
+		// digits (2^41 whole + digits) within 2^80 left. Left is at most twice the whole part, so that is under 2^119.
+		constexpr std::int64_t kOne = std::int64_t{1} << kSizeDigits;
+		const Int128		   left = squared - Int128::product(whole, whole);
+		const Int128		   room = left * Int128(kOne) * Int128(kOne);
+		const Int128		   twice = Int128::product(2 * whole, kOne);
+		const auto			   fits = [&](std::int64_t digits) {
+			return Int128(digits) * (twice + Int128(digits)) <= room;
+		};
+		auto digits = static_cast<std::int64_t>(left.toDouble() / (wholeAndPart + static_cast<double>(whole)) * static_cast<double>(kOne));
+		while (!fits(digits)) {
+			--digits;
 		}
-		return root;
+		while (fits(digits + 1)) {
+			++digits;
+		}
+		return Int128::product(whole, kOne) + Int128(digits);
 	}
 
 	// Drawn in to the globe, by dividing each by its size, the four are a solid whose volume is above or below nothing as
@@ -118,14 +170,35 @@ namespace geometry::globe {
 		const glm::i64vec3 toFirst = directionOf(first.place) - origin;
 		const glm::i64vec3 toSecond = directionOf(second.place) - origin;
 		const glm::i64vec3 toThird = directionOf(third.place) - origin;
-		const Normal	   secondThird = cross(toSecond, toThird);
 
+		const Int128 firstWeight = first.size - place.size;
+		const Int128 secondWeight = second.size - place.size;
+		const Int128 thirdWeight = third.size - place.size;
+
+		Estimate   estimate{0.0, 0.0};
+		const auto add = [&estimate](const Int128& weight, const Estimate& volume) {
+			const double factor = weight.toDouble();
+			estimate.sum += factor * volume.sum;
+			estimate.size += std::abs(factor) * volume.size;
+		};
+		const glm::dvec3 from(origin);
+		const glm::dvec3 firstGap(toFirst);
+		const glm::dvec3 secondGap(toSecond);
+		const glm::dvec3 thirdGap(toThird);
+		add(firstWeight, estimatedVolume(from, secondGap, thirdGap));
+		add(secondWeight, estimatedVolume(from, thirdGap, firstGap));
+		add(thirdWeight, estimatedVolume(from, firstGap, secondGap));
+		add(-place.size, estimatedVolume(firstGap, secondGap, thirdGap));
+		if (const int sign = estimate.sign(kCircleShareOff); sign != 0) {
+			return sign > 0 ? InCircle::Inside : InCircle::Outside;
+		}
+
+		const Normal secondThird = cross(toSecond, toThird);
 		using Wide = WideInteger<4>;
 		static_assert(4.0 * (0x1p41 * kLargestNumber) * kLargestVolume < 0x1p255);
-		const Wide sum = Wide(first.size - place.size) * Wide(dot(origin, secondThird)) +
-						 Wide(second.size - place.size) * Wide(dot(origin, cross(toThird, toFirst))) +
-						 Wide(third.size - place.size) * Wide(dot(origin, cross(toFirst, toSecond))) -
-						 Wide(place.size) * Wide(dot(toFirst, secondThird));
+		const Wide sum =
+			Wide(firstWeight) * Wide(dot(origin, secondThird)) + Wide(secondWeight) * Wide(dot(origin, cross(toThird, toFirst))) +
+			Wide(thirdWeight) * Wide(dot(origin, cross(toFirst, toSecond))) - Wide(place.size) * Wide(dot(toFirst, secondThird));
 		const int sign = sum.sign();
 		return sign > 0 ? InCircle::Inside : (sign < 0 ? InCircle::Outside : InCircle::OnCircle);
 	}

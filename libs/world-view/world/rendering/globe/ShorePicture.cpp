@@ -34,7 +34,10 @@ namespace worldview::globe {
 
 		struct Shore {
 			glm::dvec2 from{0.0};
-			glm::dvec2 to{0.0};
+			glm::dvec2 along{0.0};
+			double	   squaredLength = 0.0;
+			glm::dvec2 middle{0.0};
+			double	   length = 0.0;
 			Look	   look;
 		};
 
@@ -43,18 +46,29 @@ namespace worldview::globe {
 			glm::dvec2 to{0.0};
 			glm::dvec2 arc{0.0};
 			glm::dvec2 halfWidth{0.0};
+			double	   widestHalf = 0.0;
 			glm::dvec2 bend{0.0};
 			double	   meanHalfWidth = 1.0;
 		};
 
+		// From the nearest spot of a line that begins `aside` before.
+		inline glm::dvec2 gapTo(const glm::dvec2& aside, const glm::dvec2& along, double squaredLength) {
+			const double past = aside.x * along.x + aside.y * along.y;
+			if (past <= 0.0) {
+				return aside;
+			}
+			const double share = past < squaredLength ? past / squaredLength : 1.0;
+			return {aside.x - along.x * share, aside.y - along.y * share};
+		}
+
 		// The nearest spot of a line, as the share of the way along it.
-		double nearestShare(const glm::dvec2& at, const glm::dvec2& from, const glm::dvec2& to) {
+		inline double nearestShare(const glm::dvec2& at, const glm::dvec2& from, const glm::dvec2& to) {
 			const glm::dvec2 along = to - from;
 			const double	 length = glm::dot(along, along);
 			return length > 0.0 ? std::clamp(glm::dot(at - from, along) / length, 0.0, 1.0) : 0.0;
 		}
 
-		double cross(const glm::dvec2& a, const glm::dvec2& b) {
+		inline double cross(const glm::dvec2& a, const glm::dvec2& b) {
 			return a.x * b.y - a.y * b.x;
 		}
 
@@ -83,41 +97,116 @@ namespace worldview::globe {
 			std::vector<std::vector<std::uint32_t>> lists;
 		};
 
-		struct Measured {
-			double		 meters = std::numeric_limits<double>::max(); // below 0 in the water
-			const Shore* shore = nullptr;
-		};
+		// Distances to the shore over a square of spots, below 0 in the water.
+		class DistanceSquare {
+		  public:
+			static constexpr int kSide = ShorePicture::kDistanceSide;
+			using Meters = std::array<double, static_cast<std::size_t>(kSide* kSide)>;
 
-		// Where the nearest spot is a corner, the line that is more nearly square to the way there tells the side.
-		Measured measure(const std::vector<Shore>& shores, const std::vector<std::uint32_t>& near, const glm::dvec2& at) {
-			constexpr double kSame = 1e-9;
-			Measured		 out;
-			double			 best = std::numeric_limits<double>::max();
-			double			 bestSquareness = -1.0;
-			double			 side = 1.0;
-			for (const std::uint32_t number : near) {
-				const Shore&	 shore = shores[number];
-				const glm::dvec2 along = shore.to - shore.from;
-				const glm::dvec2 gap = at - (shore.from + along * nearestShare(at, shore.from, shore.to));
-				const double	 squared = glm::dot(gap, gap);
-				if (squared > best + kSame) {
-					continue;
+			DistanceSquare(const std::vector<Shore>& allShores, const glm::dvec2& firstSpot, double stepMeters)
+				: shores(allShores),
+				  first(firstSpot),
+				  step(stepMeters) {}
+
+			// How far the middle of the square is, and the furthest any spot is from there.
+			double fromMiddle(std::span<const std::uint32_t> near) const { return metersAt(near, middleOf({0, 0, kSide, kSide})); }
+			double reach() const { return reachOf({0, 0, kSide, kSide}); }
+
+			void measure(std::span<const std::uint32_t> near, Meters& meters) {
+				kept.assign(near.begin(), near.end());
+				measure({0, 0, kSide, kSide}, 0, meters);
+			}
+
+		  private:
+			struct Part {
+				int column = 0;
+				int row = 0;
+				int wide = 0;
+				int high = 0;
+			};
+			glm::dvec2 middleOf(const Part& part) const {
+				return first + glm::dvec2{part.column + 0.5 * (part.wide - 1), part.row + 0.5 * (part.high - 1)} * step;
+			}
+			double reachOf(const Part& part) const {
+				const glm::dvec2 half = glm::dvec2{part.wide - 1, part.high - 1} * (0.5 * step);
+				return std::sqrt(glm::dot(half, half));
+			}
+
+			// Halved until few spots or lines are left, each part with only the lines that can be nearest to one of its spots:
+			// those no further from its middle than the nearest is, and twice the way from there to a corner. `kept` from `begin`
+			// on has the lines, and what is after them is free.
+			void measure(const Part& part, std::size_t begin, Meters& meters) {
+				constexpr int		  kFewSpots = 4;
+				constexpr std::size_t kFewLines = 2;
+				constexpr double	  kSpare = 1.0e-6;
+				const std::size_t	  end = kept.size();
+				if ((part.wide <= kFewSpots && part.high <= kFewSpots) || end - begin <= kFewLines) {
+					const std::span<const std::uint32_t> near = std::span(kept).subspan(begin);
+					for (int row = part.row; row < part.row + part.high; ++row) {
+						for (int column = part.column; column < part.column + part.wide; ++column) {
+							meters[static_cast<std::size_t>(row * kSide + column)] = metersAt(near, first + glm::dvec2{column, row} * step);
+						}
+					}
+					return;
 				}
-				const double turn = cross(along, gap);
-				const double squareness = std::abs(turn) / std::sqrt(std::max(glm::dot(along, along), 1e-18));
-				if (squared < best - kSame || squareness > bestSquareness) {
-					best = std::min(best, squared);
-					bestSquareness = squareness;
-					// The water is on the left seen from above, and y runs south.
-					side = turn < 0.0 ? -1.0 : 1.0;
-					out.shore = &shore;
+				const int wide = (part.wide + 1) / 2;
+				const int high = (part.high + 1) / 2;
+				for (const Part& quarter :
+					 {Part{part.column, part.row, wide, high},
+					  Part{part.column + wide, part.row, part.wide - wide, high},
+					  Part{part.column, part.row + high, wide, part.high - high},
+					  Part{part.column + wide, part.row + high, part.wide - wide, part.high - high}}) {
+					const glm::dvec2 middle = middleOf(quarter);
+					double			 nearest = std::numeric_limits<double>::max();
+					squared.resize(end - begin);
+					for (std::size_t i = begin; i < end; ++i) {
+						const Shore&	 shore = shores[kept[i]];
+						const glm::dvec2 gap = gapTo(middle - shore.from, shore.along, shore.squaredLength);
+						squared[i - begin] = gap.x * gap.x + gap.y * gap.y;
+						nearest = std::min(nearest, squared[i - begin]);
+					}
+					const double limit = std::sqrt(nearest) + 2.0 * reachOf(quarter) + kSpare;
+					for (std::size_t i = begin; i < end; ++i) {
+						if (squared[i - begin] <= limit * limit) {
+							kept.push_back(kept[i]);
+						}
+					}
+					measure(quarter, end, meters);
+					kept.resize(end);
 				}
 			}
-			if (out.shore != nullptr) {
-				out.meters = side * std::sqrt(best);
+
+			// Where the nearest spot is a corner, the line that is more nearly square to the way there tells the side.
+			double metersAt(std::span<const std::uint32_t> near, const glm::dvec2& at) const {
+				constexpr double kSame = 1e-9;
+				double			 best = std::numeric_limits<double>::max();
+				double			 bestSquareness = -1.0;
+				double			 side = 1.0;
+				for (const std::uint32_t number : near) {
+					const Shore&	 shore = shores[number];
+					const glm::dvec2 gap = gapTo(at - shore.from, shore.along, shore.squaredLength);
+					const double	 squaredGap = gap.x * gap.x + gap.y * gap.y;
+					if (squaredGap > best + kSame) {
+						continue;
+					}
+					const double turn = cross(shore.along, gap);
+					const double squareness = std::abs(turn) / std::sqrt(std::max(shore.squaredLength, 1e-18));
+					if (squaredGap < best - kSame || squareness > bestSquareness) {
+						best = std::min(best, squaredGap);
+						bestSquareness = squareness;
+						// The water is on the left seen from above, and y runs south.
+						side = turn < 0.0 ? -1.0 : 1.0;
+					}
+				}
+				return side * std::sqrt(best);
 			}
-			return out;
-		}
+
+			const std::vector<Shore>&  shores;
+			glm::dvec2				   first;
+			double					   step;
+			std::vector<std::uint32_t> kept;
+			std::vector<double>		   squared;
+		};
 
 		struct InChannel {
 			double fromMiddle = ShorePicture::kFarFromChannel;
@@ -126,10 +215,18 @@ namespace worldview::globe {
 			double bend = 0.0;
 		};
 
-		InChannel channelAt(const std::vector<Reach>& reaches, const std::vector<std::uint32_t>& near, const glm::dvec2& at) {
+		inline InChannel channelAt(const std::vector<Reach>& reaches, const std::vector<std::uint32_t>& near, const glm::dvec2& at) {
 			InChannel out;
 			for (const std::uint32_t number : near) {
-				const Reach&	 reach = reaches[number];
+				const Reach& reach = reaches[number];
+				// Most are further than the best so far even where they are widest.
+				constexpr double kSpare = 1.0 + 1.0e-9;
+				const glm::dvec2 along = reach.to - reach.from;
+				const glm::dvec2 off = gapTo(at - reach.from, along, glm::dot(along, along));
+				const double	 most = out.fromMiddle * reach.widestHalf * kSpare;
+				if (glm::dot(off, off) > most * most) {
+					continue;
+				}
 				const double	 share = nearestShare(at, reach.from, reach.to);
 				const glm::dvec2 gap = at - glm::mix(reach.from, reach.to, share);
 				const double	 halfWidth = std::lerp(reach.halfWidth.x, reach.halfWidth.y, share);
@@ -146,11 +243,11 @@ namespace worldview::globe {
 			return out;
 		}
 
-		std::uint8_t unitByte(float share) {
+		inline std::uint8_t unitByte(float share) {
 			return static_cast<std::uint8_t>(std::lround(std::clamp(share, 0.0F, 1.0F) * 255.0F));
 		}
 
-		std::int16_t signedShare(double share) {
+		inline std::int16_t signedShare(double share) {
 			return static_cast<std::int16_t>(std::lround(std::clamp(share, -1.0, 1.0) * 32767.0));
 		}
 
@@ -172,7 +269,7 @@ namespace worldview::globe {
 				  slopes(noise(20.0, 0x5107E001U)),
 				  openings(noise(48.0, 0x5107E002U)) {}
 
-			Look at(const world::globe::ChunkGround& ground, const glm::dvec2& from, const glm::dvec2& to) const {
+			Look at(const world::globe::ChunkGround& ground, const glm::dvec2& from, const glm::dvec2& to) {
 				const glm::dvec2 middle = 0.5 * (from + to);
 				const glm::dvec2 along = to - from;
 				const double	 length = std::max(std::sqrt(glm::dot(along, along)), 1e-9);
@@ -182,9 +279,9 @@ namespace worldview::globe {
 				const auto		 biomes = args.planet.at(direction);
 				const bool		 sea = biomes.of(worldgen::Biome::Ocean) > 0.25F;
 				const float		 land = 1.0F - biomes.of(worldgen::Biome::Ocean) - biomes.of(worldgen::Biome::Lake);
-				const float		 open = openings.at(middle).x;
+				const float		 open = openings.firstAt(middle);
 				Look			 look;
-				look.slope = std::clamp((sea ? 0.40F : 0.45F) + 0.35F * (slopes.at(middle).x - 0.5F) * 2.0F, 0.06F, 0.94F);
+				look.slope = std::clamp((sea ? 0.40F : 0.45F) + 0.35F * (slopes.firstAt(middle) - 0.5F) * 2.0F, 0.06F, 0.94F);
 				look.open = sea ? open : 0.0F;
 				// The mud along a shore lies on the ground that is beyond it, and sand shows at the water's edge as it does today.
 				constexpr double	   kPastMudMeters = 4.0;
@@ -242,7 +339,7 @@ namespace worldview::globe {
 		};
 
 		std::vector<Shore> gatherShores(const ShorePictureArgs& args) {
-			const Looks		   looks(args);
+			Looks			   looks(args);
 			std::vector<Shore> out;
 			const glm::dvec2   low = args.mask.origin - kTileReach;
 			const glm::dvec2   high = args.mask.origin + glm::dvec2(args.mask.count) * args.mask.metersPerSquare + kTileReach;
@@ -251,7 +348,16 @@ namespace worldview::globe {
 					const glm::dvec2 from = args.frame.toMeters(link.from);
 					const glm::dvec2 to = args.frame.toMeters(link.to);
 					if (glm::all(glm::greaterThan(from, low)) && glm::all(glm::lessThan(from, high))) {
-						out.push_back({.from = from, .to = to, .look = looks.at(ground, from, to)});
+						const glm::dvec2 along = to - from;
+						const double	 squared = glm::dot(along, along);
+						out.push_back(
+							{.from = from,
+							 .along = along,
+							 .squaredLength = squared,
+							 .middle = 0.5 * (from + to),
+							 .length = std::sqrt(squared),
+							 .look = looks.at(ground, from, to)}
+						);
 					}
 				}
 			};
@@ -299,6 +405,7 @@ namespace worldview::globe {
 							 .to = to,
 							 .arc = {arc, arc + length},
 							 .halfWidth = {river.points[i].halfWidthMeters, river.points[i + 1].halfWidthMeters},
+							 .widestHalf = std::max(river.points[i].halfWidthMeters, river.points[i + 1].halfWidthMeters),
 							 .bend = {bendAt(i), bendAt(i + 1)},
 							 .meanHalfWidth = meanHalfWidth}
 						);
@@ -388,7 +495,7 @@ namespace worldview::globe {
 		out.tileAt.assign(out.tiles.size(), ShorePicture::kNoTile);
 		Nearby nearShores(out.tiles);
 		for (std::size_t i = 0; i < shores.size(); ++i) {
-			nearShores.add(static_cast<std::uint32_t>(i), shores[i].from, shores[i].to, ShorePicture::kWaterMeters + 1.0);
+			nearShores.add(static_cast<std::uint32_t>(i), shores[i].from, shores[i].from + shores[i].along, ShorePicture::kWaterMeters + 1.0);
 		}
 		Nearby nearReaches(out.tiles);
 		for (std::size_t i = 0; i < reaches.size(); ++i) {
@@ -414,7 +521,7 @@ namespace worldview::globe {
 
 		const int						  squaresPerTile = static_cast<int>(std::lround(kTile / args.mask.metersPerSquare));
 		constexpr int					  kSide = ShorePicture::kDistanceSide;
-		std::array<double, kSide * kSide> meters{};
+		DistanceSquare::Meters			  meters{};
 		for (int tileRow = 0; tileRow < out.tiles.count.y; ++tileRow) {
 			for (int tileColumn = 0; tileColumn < out.tiles.count.x; ++tileColumn) {
 				const std::size_t tile = out.tiles.at(tileColumn, tileRow);
@@ -445,25 +552,30 @@ namespace worldview::globe {
 					return corner + glm::dvec2{column - 0.5, row - 0.5} * step;
 				};
 				constexpr double kStep = 1.0 / ShorePicture::kDistancesPerMeter;
-				for (int row = 0; row < kSide; ++row) {
-					for (int column = 0; column < kSide; ++column) {
-						double& here = meters[static_cast<std::size_t>(row * kSide + column)];
-						here = measure(shores, near, at(column, row, kStep)).meters;
-						if (here == std::numeric_limits<double>::max()) {
-							// In a wide river's middle no shore is near.
-							here = ShorePicture::kDistanceRange;
+				DistanceSquare square(shores, at(0, 0, kStep), kStep);
+				if (near.empty()) {
+					// In a wide river's middle no shore is near.
+					for (int row = 0; row < kSide; ++row) {
+						for (int column = 0; column < kSide; ++column) {
 							const int maskColumn =
 								tileColumn * squaresPerTile +
 								std::clamp(static_cast<int>((column - 1) * kStep / args.mask.metersPerSquare), 0, squaresPerTile - 1);
 							const int maskRow =
 								tileRow * squaresPerTile +
 								std::clamp(static_cast<int>((row - 1) * kStep / args.mask.metersPerSquare), 0, squaresPerTile - 1);
-							if (maskColumn < args.mask.count.x && maskRow < args.mask.count.y &&
-								inside[args.mask.at(maskColumn, maskRow)]) {
-								here = -ShorePicture::kDistanceRange;
-							}
+							const bool isWater = maskColumn < args.mask.count.x && maskRow < args.mask.count.y &&
+												 inside[args.mask.at(maskColumn, maskRow)];
+							meters[static_cast<std::size_t>(row * kSide + column)] =
+								isWater ? -ShorePicture::kDistanceRange : ShorePicture::kDistanceRange;
 						}
 					}
+				} else if (const double fromMiddle = square.fromMiddle(near); fromMiddle - square.reach() > ShorePicture::kLandMeters) {
+					eachSquare([&](std::size_t number, int, int) { out.water[number] = ShorePicture::Water::None; });
+					continue;
+				} else if (fromMiddle + square.reach() < -ShorePicture::kWaterMeters) {
+					meters.fill(-ShorePicture::kDistanceRange); // of which only the side is asked
+				} else {
+					square.measure(near, meters);
 				}
 
 				Tile		 here{.square = tile, .shore = distances.size() / kDistances, .channel = channels.size() / kChannels};
@@ -530,10 +642,9 @@ namespace worldview::globe {
 						float			 total = 0.0F;
 						for (const std::uint32_t number : near) {
 							const Shore&	 shore = shores[number];
-							const glm::dvec2 gap = spot - 0.5 * (shore.from + shore.to);
-							const glm::dvec2 along = shore.to - shore.from;
+							const glm::dvec2 gap = spot - shore.middle;
 							const double	 away = glm::dot(gap, gap) + 1.0;
-							const auto		 weight = static_cast<float>(std::sqrt(glm::dot(along, along)) / (away * away));
+							const auto		 weight = static_cast<float>(shore.length / (away * away));
 							sum += weight * glm::vec4{shore.look.slope, shore.look.open, shore.look.sand, shore.look.mud};
 							total += weight;
 						}

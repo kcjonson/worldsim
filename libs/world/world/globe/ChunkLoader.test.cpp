@@ -338,6 +338,47 @@ TEST_F(ChunkLineTests, NothingIsMissedRoundAWideOutline) {
 	}
 }
 
+// On to new ground, where only what was taken at the last look is held.
+TEST_F(ChunkLineTests, AMoverHasItsGroundBetweenLooks) {
+	const Frame frame(planet, middleOf(20, 5));
+	const auto	at = [&](double east) {
+		 return frame.toPlace(glm::dvec2(east, 0.7 * east));
+	};
+	const auto hold = loader.hold(askAt(at(0.0), 128.0, 256.0));
+	for (double east = 1.0; east <= 3000.0; east += 1.0) {
+		const Place place = at(east);
+		loader.move(hold, askAt(place, 128.0, 256.0));
+		for (const ChunkNear& chunk : loader.near(std::span(&place, 1), 128.0)) {
+			ASSERT_TRUE(loader.isHeldBy(chunk.name, HoldKind::Mover)) << east;
+		}
+	}
+}
+
+// A line has no inside, and crosses most of its chunks far from their corners.
+TEST_F(ChunkLineTests, NothingIsMissedAlongAThinOutline) {
+	const Frame				   frame(planet, placeAtLatitudeLongitude(planet, 47.0, 33.0));
+	const std::array<Place, 2> line = {frame.toPlace(glm::dvec2(-5000.0, -3000.0)), frame.toPlace(glm::dvec2(5000.0, 3000.0))};
+	std::vector<ChunkName>	   near;
+	for (const ChunkNear& chunk : chunksNear(*chunks, line, 0.0)) {
+		near.push_back(chunk.name);
+	}
+	std::ranges::sort(near);
+	for (int step = -1000; step <= 1000; ++step) {
+		EXPECT_TRUE(std::ranges::binary_search(near, chunks->chunkAt(frame.toPlace(glm::dvec2(5.0, 3.0) * double(step))))) << step;
+	}
+}
+
+TEST_F(ChunkLineTests, ABorderNotAskedForInALongTimeIsDropped) {
+	constexpr std::int32_t kOthers = 2100; // over twice as many as are kept as recent
+	ChunkBorders		   borders(*chunks);
+	ASSERT_GT(chunks->chunksIn(20), kOthers);
+	for (std::int32_t number = 0; number <= kOthers; ++number) {
+		borders.of({.band = 20, .number = number});
+	}
+	borders.of({.band = 20, .number = 0});
+	EXPECT_EQ(borders.workedOut(), kOthers + 2);
+}
+
 // However many nearer ones keep coming.
 TEST_F(ChunkLineTests, OneThatWaitsIsMadeInTheEnd) {
 	loader.hold(askAt(middleOf(20, 5), 300.0, 300.0));
