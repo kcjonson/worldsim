@@ -36,13 +36,13 @@ namespace world_sim {
 
 		// Whether a ring's box, in the render frame, meets the view, so a ring far from the camera (in another corner
 		// of a large chunk's apron) is skipped before projecting every vertex to screen space.
-		bool ringInView(const geometry::Ring& ring, glm::vec2 origin, const assets::VisibleBounds& view) {
+		bool ringInView(const geometry::Ring& ring, world::ChunkCoordinate chunk, const assets::RenderFrame& frame, const assets::VisibleBounds& view) {
 			float minX = std::numeric_limits<float>::max();
 			float minY = std::numeric_limits<float>::max();
 			float maxX = std::numeric_limits<float>::lowest();
 			float maxY = std::numeric_limits<float>::lowest();
 			for (const auto& v : ring) {
-				const glm::vec2 p = origin + toMeters(v);
+				const glm::vec2 p = frame.meters(chunk, toMeters(v));
 				minX = std::min(minX, p.x);
 				minY = std::min(minY, p.y);
 				maxX = std::max(maxX, p.x);
@@ -74,7 +74,7 @@ namespace world_sim {
 		// channel pieces (D7) get their own colors so they are never mistaken for
 		// real shore; fordable rings, which nav skips, are dimmer.
 		auto drawRings = [&](const std::vector<world::TerrainRing>& rings,
-							 glm::vec2										origin,
+							 world::ChunkCoordinate						coord,
 							 const std::string&								idBase,
 							 const char*									tag,
 							 cedar::Color								edgeColor,
@@ -84,7 +84,7 @@ namespace world_sim {
 			for (std::size_t ri = 0; ri < rings.size(); ++ri) {
 				const world::TerrainRing& terrainRing = rings[ri];
 				const geometry::Ring&			  ring = terrainRing.ring;
-				if (ring.size() < 2 || !ringInView(ring, origin, view)) {
+				if (ring.size() < 2 || !ringInView(ring, coord, frame, view)) {
 					continue;
 				}
 
@@ -92,8 +92,8 @@ namespace world_sim {
 				const std::size_t n = ring.size();
 				for (std::size_t i = 0; i < n; ++i) {
 					const std::size_t	   next = (i + 1) % n;
-					const cedar::Vec2 start = frame.toScreen(origin + toMeters(ring[i]));
-					const cedar::Vec2 end = frame.toScreen(origin + toMeters(ring[next]));
+					const cedar::Vec2 start = frame.toScreen(frame.meters(coord, toMeters(ring[i])));
+					const cedar::Vec2 end = frame.toScreen(frame.meters(coord, toMeters(ring[next])));
 
 					const bool hasProfiles = readProfileFlags && terrainRing.profiles.size() == n;
 					auto	   flagged = [&](std::size_t v, uint8_t flag) {
@@ -140,16 +140,15 @@ namespace world_sim {
 
 		for (const world::Chunk* chunk : visible) {
 			const world::ChunkCoordinate coord = chunk->coordinate();
-			const glm::vec2				 origin = frame.origin(coord);
 			const std::string					 idBase = "terrainpoly_" + std::to_string(coord.column()) + "_" + std::to_string(coord.row());
 
 			// Chunk square outline, thin and faint, so seams between chunks are
 			// easy to spot.
 			const std::array<cedar::Vec2, 4> squareCorners = {
-				frame.toScreen(origin),
-				frame.toScreen(origin + glm::vec2{world::kChunkWorldSize, 0.0F}),
-				frame.toScreen(origin + glm::vec2{world::kChunkWorldSize, world::kChunkWorldSize}),
-				frame.toScreen(origin + glm::vec2{0.0F, world::kChunkWorldSize}),
+				frame.toScreen(frame.origin(coord)),
+				frame.toScreen(frame.meters(coord, {world::kChunkWorldSize, 0.0F})),
+				frame.toScreen(frame.meters(coord, {world::kChunkWorldSize, world::kChunkWorldSize})),
+				frame.toScreen(frame.meters(coord, {0.0F, world::kChunkWorldSize})),
 			};
 			for (int i = 0; i < 4; ++i) {
 				const std::string edgeId = idBase + "_sq" + std::to_string(i);
@@ -169,8 +168,8 @@ namespace world_sim {
 			}
 
 			const world::ChunkTerrainPolygons& polys = chunk->terrainPolygons();
-			drawRings(polys.rings, origin, idBase, "ring", kRingEdge, 1.5F, kZRingEdge, /*readProfileFlags=*/true);
-			drawRings(polys.navRings, origin, idBase, "nav", kNavRingEdge, 1.0F, kZNavRingEdge, /*readProfileFlags=*/false);
+			drawRings(polys.rings, coord, idBase, "ring", kRingEdge, 1.5F, kZRingEdge, /*readProfileFlags=*/true);
+			drawRings(polys.navRings, coord, idBase, "nav", kNavRingEdge, 1.0F, kZNavRingEdge, /*readProfileFlags=*/false);
 		}
 	}
 

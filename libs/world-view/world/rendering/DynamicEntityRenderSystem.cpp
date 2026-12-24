@@ -30,9 +30,9 @@ namespace worldview {
 
 namespace {
 
-std::string_view facingSide(ecs::World& world, ecs::EntityID entity) {
+std::string_view facingSide(ecs::World& world, ecs::EntityID entity, const ViewFrame& view) {
     const auto* facing = world.getComponent<ecs::FacingDirection>(entity);
-    return facing != nullptr ? ecs::directionSuffix(facing->direction) : std::string_view{};
+    return facing != nullptr ? ecs::directionSuffix(view.facing(facing->direction)) : std::string_view{};
 }
 
 } // namespace
@@ -52,10 +52,9 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
     // render frame's own seconds would keep the legs going.
     const float timeScale = world->getSystem<ecs::TimeSystem>().speedScale();
 
-    const world::WorldPoint originPoint(origin, glm::dvec2(0.0));
     figures.beginFrame({
         .seconds = deltaTime * timeScale,
-        .origin = originPoint,
+        .view = view,
         .pixelsPerMeter = screenPixelsPerMeter,
         .visibleLow = visibleLow,
         .visibleHigh = visibleHigh,
@@ -71,7 +70,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
     for (auto [entity, location, rot, appearance] :
          world->view<ecs::Location, ecs::Rotation, ecs::Appearance>()) {
         if (!ecs::isMover(*world, entity)) {
-            const glm::vec2 at = world::offset(originPoint, location.point);
+            const glm::vec2 at = view.meters(location.point);
             if (at.x < nearLow.x || at.y < nearLow.y || at.x > nearHigh.x || at.y > nearHigh.y) {
                 // A pending install, and an installed parts item, keep their layouts asked for wherever they lie, as
                 // below, so one coming into view draws on its first frame.
@@ -79,13 +78,13 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
                     if (packaged->targetPosition.has_value()) {
                         (void)assetRegistry.stripLayout(
                             assetRegistry.templateId(appearance.defName, {}),
-                            assets::turnQuantaFromRadians(packaged->targetRotation.value_or(rot.radians))
+                            view.itemTurnOf(packaged->targetRotation.value_or(rot.radians))
                         );
                     }
                 } else {
-                    const uint32_t templateId = assetRegistry.templateId(appearance.defName + std::string(facingSide(*world, entity)), appearance.traits);
+                    const uint32_t templateId = assetRegistry.templateId(appearance.defName + std::string(facingSide(*world, entity, view)), appearance.traits);
                     if (const assets::AssetDefinition* def = assetRegistry.templateRecord(templateId).def; def != nullptr && def->parts != nullptr) {
-                        (void)assetRegistry.stripLayout(templateId, assets::turnQuantaFromRadians(rot.radians));
+                        (void)assetRegistry.stripLayout(templateId, view.itemTurnOf(rot.radians));
                     }
                 }
                 continue;
@@ -96,7 +95,8 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         }
         // What it is doing may put it somewhere and turn it (a bed).
         const ecs::CreaturePose pose = ecs::creaturePose(*world, entity);
-        const glm::vec2 position = world::offset(originPoint, pose.point.value_or(location.point));
+        const world::WorldPoint standing = pose.point.value_or(location.point);
+        const glm::vec2 position = view.meters(standing);
 
         // Check if entity is packaged
         auto* packaged = world->getComponent<ecs::Packaged>(entity);
@@ -112,7 +112,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
             // A pending install asks for the layout at its target's turn, carried or not, so the item's reference view
             // stays resident until a colonist installs it there and it draws on its first frame (rotatable-placed-items 10).
             if (pending) {
-                (void)assetRegistry.stripLayout(packagedTemplate, assets::turnQuantaFromRadians(packaged->targetRotation.value_or(rot.radians)));
+                (void)assetRegistry.stripLayout(packagedTemplate, view.itemTurnOf(packaged->targetRotation.value_or(rot.radians)));
             }
             if (packaged->beingCarried) {
                 continue;
@@ -121,8 +121,8 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
             // Packaged furniture on the ground: the item on its crate, as the strips of their layouts, which the
             // packaged hit-test and outline read too.
             worldview::cratedRecords(
-                worldview::cratedItem(appearance.defName), worldview::packagedFootprintCenter(position), worldview::kGroundCrateTurnQuanta, renderData,
-                &groundSpans
+                worldview::cratedItem(appearance.defName), view.axes().toView(worldview::packagedFootprintCenter(view.onGround(standing))),
+                view.itemTurn(worldview::kGroundCrateTurnQuanta), renderData, &groundSpans
             );
             continue;
         }
@@ -131,7 +131,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         assets::EntitySprite placed;
 
         // A thing with a FacingDirection draws the sprite of its side.
-        const std::string_view side = facingSide(*world, entity);
+        const std::string_view side = facingSide(*world, entity, view);
         std::string defName = appearance.defName + std::string(side);
 
         placed.traits = appearance.traits;
@@ -150,7 +150,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
             continue;
         }
         if (templateRecord.def != nullptr && templateRecord.def->parts != nullptr) {
-            pushItemStrips(placed.templateId, appearance, position, assets::turnQuantaFromRadians(rot.radians));
+            pushItemStrips(placed.templateId, appearance, position, view.itemTurnOf(rot.radians));
             continue;
         }
         placed.defName = defName;

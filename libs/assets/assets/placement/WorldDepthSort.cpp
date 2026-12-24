@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <utility>
 
 namespace assets {
 
@@ -74,8 +75,8 @@ namespace assets {
 		};
 	}
 
-	Upright staticUprightOf(const PlacedEntity& entity) {
-		const glm::vec2 position(entity.offset.meters());
+	Upright staticUprightOf(const PlacedEntity& entity, const world::ViewTurn& axes) {
+		const glm::vec2 position = axes.toView(glm::vec2(entity.offset.meters()));
 		return {
 			.anchorY = position.y + entity.anchorRise,
 			.position = position,
@@ -88,25 +89,60 @@ namespace assets {
 
 	size_t WorldDepthGather::chunkBytes(world::ChunkCoordinate chunk) const {
 		const auto kept = chunks.find(chunk);
-		return kept == chunks.end() ? 0 : world::hashNodeBytes<decltype(chunks)>() + world::vectorBytes(kept->second.statics);
+		return kept == chunks.end() ? 0 : world::hashNodeBytes<decltype(chunks)>() + world::vectorBytes(kept->second.statics) + world::vectorBytes(kept->second.standing);
 	}
 
-	const WorldDepthGather::ChunkStatics& WorldDepthGather::staticsOf(world::ChunkCoordinate coord, const SpatialIndex& index) {
+	const WorldDepthGather::ChunkStatics& WorldDepthGather::staticsOf(
+		world::ChunkCoordinate coord, const SpatialIndex& index, const world::ViewTurn& axes
+	) {
 		ChunkStatics& chunk = chunks[coord];
-		if (chunk.index == &index && chunk.version == index.version()) {
-			return chunk;
-		}
-		chunk.index = &index;
-		chunk.version = index.version();
-		chunk.statics.clear();
-		for (const PlacedEntity* entity : index.all()) {
-			if (entity->isTallOccluder) {
-				chunk.statics.push_back(staticUprightOf(*entity));
+		if (chunk.index != &index || chunk.version != index.version()) {
+			chunk.index = &index;
+			chunk.version = index.version();
+			chunk.statics.clear();
+			chunk.standing.clear();
+			for (const PlacedEntity* entity : index.all()) {
+				if (entity->isTallOccluder) {
+					chunk.standing.push_back({
+						.ground = glm::vec2(entity->offset.meters()),
+						.anchorRise = entity->anchorRise,
+						.order = static_cast<uint32_t>(chunk.statics.size()),
+					});
+					chunk.statics.push_back(staticUprightOf(*entity, axes));
+				}
 			}
+			layOut(chunk, axes);
+		} else if (chunk.axes != axes) {
+			layOut(chunk, axes);
 		}
-		std::stable_sort(chunk.statics.begin(), chunk.statics.end(), [](const Upright& a, const Upright& b) {
-			return a.anchorY < b.anchorY;
+		return chunk;
+	}
+
+	void WorldDepthGather::layOut(ChunkStatics& chunk, const world::ViewTurn& axes) {
+		chunk.axes = axes;
+		sortOrder.resize(chunk.statics.size());
+		for (uint32_t index = 0; index < sortOrder.size(); ++index) {
+			sortOrder[index] = index;
+			Upright& upright = chunk.statics[index];
+			upright.position = axes.toView(chunk.standing[index].ground);
+			upright.anchorY = upright.position.y + chunk.standing[index].anchorRise;
+		}
+		// Equal anchors keep the index's query order, whatever turn the statics were sorted at before.
+		std::ranges::sort(sortOrder, [&chunk](uint32_t first, uint32_t second) {
+			const float firstAnchor = chunk.statics[first].anchorY;
+			const float secondAnchor = chunk.statics[second].anchorY;
+			return firstAnchor != secondAnchor ? firstAnchor < secondAnchor : chunk.standing[first].order < chunk.standing[second].order;
 		});
+		std::vector<Upright>				statics;
+		std::vector<ChunkStatics::Standing> standing;
+		statics.reserve(sortOrder.size());
+		standing.reserve(sortOrder.size());
+		for (const uint32_t index : sortOrder) {
+			statics.push_back(chunk.statics[index]);
+			standing.push_back(chunk.standing[index]);
+		}
+		chunk.statics = std::move(statics);
+		chunk.standing = std::move(standing);
 		chunk.min = chunk.max = chunk.statics.empty() ? glm::vec2{0.0F, 0.0F} : chunk.statics.front().position;
 		chunk.anchorReach = 0.0F;
 		for (const Upright& s : chunk.statics) {
@@ -114,7 +150,6 @@ namespace assets {
 			chunk.max = glm::max(chunk.max, s.position);
 			chunk.anchorReach = std::max(chunk.anchorReach, std::abs(s.anchorY - s.position.y));
 		}
-		return chunk;
 	}
 
 	namespace {
@@ -142,8 +177,8 @@ namespace assets {
 			if (index == nullptr) {
 				continue;
 			}
-			const ChunkStatics& chunk = staticsOf(coord, *index);
-			// Each chunk's statics are measured from its corner: culled there, and keyed in the render frame.
+			const ChunkStatics& chunk = staticsOf(coord, *index, ctx.frame.axes());
+			// Each chunk's statics are measured from its corner along the frame's axes: culled there, and keyed in the frame.
 			const glm::vec2		staticOrigin = ctx.frame.origin(coord);
 			const VisibleBounds view = moved(frameView, -staticOrigin);
 			if (chunk.statics.empty() || chunk.max.x < view.minX || chunk.min.x > view.maxX || chunk.max.y < view.minY ||

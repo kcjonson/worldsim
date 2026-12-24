@@ -1,12 +1,16 @@
 #include "world/rendering/WallViews.h"
 
+#include "world/rendering/TurnedShapes.h"
+
 #include <assets/ConstructionRegistry.h>
 #include <assets/DetailLevels.h>
+#include <assets/TurnQuanta.h>
 #include <cedar/graphics/Rect.h>
 #include <cedar/primitives/Primitives.h>
 #include <cedar/utils/Log.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <utils/WorldHash.h>
+#include <world/camera/WorldCamera.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <algorithm>
@@ -92,7 +96,7 @@ namespace worldview {
 		// Section 9: at rest only the work on the walls is read, and a graph is keyed and built again where a wall
 		// came to another step.
 		if (input.world.version() == shapesVersion && input.viewRevision == shapesViewRevision && input.renderingRevision == keysRenderingRevision &&
-			nextLift == lift && sameLook && heightMeters == keysHeightMeters) {
+			input.turnQuanta == turnQuanta && nextLift == lift && sameLook && heightMeters == keysHeightMeters) {
 			bool moved = false;
 			for (Graph& graph : graphs) {
 				if (readSteps(graph, input)) {
@@ -113,6 +117,8 @@ namespace worldview {
 		// The level list may have moved, and with it which level is the reference: the next draw walks them all.
 		nextReleaseFrame = 0;
 
+		const bool turned = input.turnQuanta != turnQuanta;
+		turnQuanta = input.turnQuanta;
 		if (input.world.version() != shapesVersion || input.viewRevision != shapesViewRevision) {
 			levels = input.config.walls.detailLevels;
 			assert(!levels.empty() && levels.size() <= assets::kMaxDetailLevels);
@@ -126,7 +132,7 @@ namespace worldview {
 			}
 			std::unordered_multimap<std::uint64_t, std::size_t> previous;
 			for (std::size_t index = 0; index < graphs.size(); ++index) {
-				previous.emplace(graphs[index].shape.shapeHash, index);
+				previous.emplace(graphs[index].onGround.shapeHash, index);
 			}
 			std::vector<Graph> next;
 			next.reserve(shapes.size());
@@ -140,10 +146,10 @@ namespace worldview {
 					next.back().serial = nextSerial++;
 				}
 				Graph& graph = next.back();
-				graph.shape = std::move(shape);
+				graph.onGround = std::move(shape);
 				// A change of a wall's entity moves the world's version, so the entities are read here and kept.
 				graph.entities.clear();
-				for (const construction::SegmentId id : graph.shape.segments) {
+				for (const construction::SegmentId id : graph.onGround.segments) {
 					const construction::WallSegment* segment = input.world.getSegment(id);
 					graph.entities.push_back(segment != nullptr ? segment->entity : ecs::kInvalidEntity);
 				}
@@ -154,33 +160,21 @@ namespace worldview {
 			for (std::size_t index = 0; index < graphs.size(); ++index) {
 				Graph& graph = graphs[index];
 				graphBySerial.emplace(graph.serial, index);
-				graph.streamed = {}; // a kept graph's was a stretch of the uprights replaced below
-				// Section 8.1: the strips follow the footprint and the strip keys, nothing else.
-				const std::uint64_t cutKey = stripCutKey(graph.shape.footprintHash, input.config);
-				if (graph.cut == nullptr || graph.cutKey != cutKey) {
-					graph.cut = std::make_shared<const assets::StripCut>(wallStripCut(graph.shape, input.config));
-					graph.cutKey = cutKey;
-				}
-				// Measured from the corner of the origin's chunk, exactly, so the graph is the same wherever it is.
-				const world::WorldPoint originPoint = graph.shape.originPoint;
-				graph.chunk = originPoint.chunk();
-				const glm::dvec2 inChunk = originPoint.metersInChunk();
-				const glm::vec2	 origin{static_cast<float>(inChunk.x), static_cast<float>(inChunk.y)};
-				graph.uprights.assign(graph.cut->strips.size(), {});
-				for (std::size_t strip = 0; strip < graph.uprights.size(); ++strip) {
-					assets::Upright& upright = graph.uprights[strip];
-					upright.anchorY = origin.y + graph.cut->strips[strip].anchorLocalY;
-					upright.position = origin;
-					upright.strip = static_cast<std::uint32_t>(strip);
+				layOut(graph, input.config);
+				for (assets::Upright& upright : graph.uprights) {
 					upright.wallGraph = static_cast<std::uint32_t>(index);
 				}
-				// Anchors ascend in the cut; adding the origin can round two apart ones together, never past each other.
-				assert(std::is_sorted(graph.uprights.begin(), graph.uprights.end(), [](const assets::Upright& left, const assets::Upright& right) {
-					return left.anchorY < right.anchorY;
-				}));
 			}
 			shapesVersion = input.world.version();
 			shapesViewRevision = input.viewRevision;
+		} else if (turned) {
+			stretches.clear(); // they name uprights replaced here
+			for (std::size_t index = 0; index < graphs.size(); ++index) {
+				layOut(graphs[index], input.config);
+				for (assets::Upright& upright : graphs[index].uprights) {
+					upright.wallGraph = static_cast<std::uint32_t>(index);
+				}
+			}
 		}
 
 		// Every graph is keyed again here, whether its steps moved or not: the lift, the look, or the config did.
@@ -190,6 +184,32 @@ namespace worldview {
 		}
 		listUndrawable();
 		wantReferences();
+	}
+
+	void WallViews::layOut(Graph& graph, const assets::ViewConfig& config) const {
+		graph.streamed = {}; // it was a stretch of the uprights replaced below
+		graph.shape = turnedShape(graph.onGround, turnQuanta);
+		// Section 8.1: the strips follow the footprint and the strip keys, nothing else.
+		const std::uint64_t cutKey = stripCutKey(graph.shape.footprintHash, config);
+		if (graph.cut == nullptr || graph.cutKey != cutKey) {
+			graph.cut = std::make_shared<const assets::StripCut>(wallStripCut(graph.shape, config));
+			graph.cutKey = cutKey;
+		}
+		// Measured from the corner of the origin's chunk, exactly, so the graph is the same wherever it is.
+		const world::WorldPoint originPoint = graph.shape.originPoint;
+		graph.chunk = originPoint.chunk();
+		const glm::vec2 origin = world::ViewTurn(assets::turnRadiansFromQuanta(turnQuanta)).toView(glm::vec2(originPoint.metersInChunk()));
+		graph.uprights.assign(graph.cut->strips.size(), {});
+		for (std::size_t strip = 0; strip < graph.uprights.size(); ++strip) {
+			assets::Upright& upright = graph.uprights[strip];
+			upright.anchorY = origin.y + graph.cut->strips[strip].anchorLocalY;
+			upright.position = origin;
+			upright.strip = static_cast<std::uint32_t>(strip);
+		}
+		// Anchors ascend in the cut; adding the origin can round two apart ones together, never past each other.
+		assert(std::is_sorted(graph.uprights.begin(), graph.uprights.end(), [](const assets::Upright& left, const assets::Upright& right) {
+			return left.anchorY < right.anchorY;
+		}));
 	}
 
 	void WallViews::wantReferences() {
@@ -382,8 +402,7 @@ namespace worldview {
 		float		minY = std::numeric_limits<float>::max();
 		float		maxX = std::numeric_limits<float>::lowest();
 		float		maxY = std::numeric_limits<float>::lowest();
-		const world::WorldPoint corner(graph.chunk, glm::dvec2(0.0));
-		const glm::vec2			origin = world::offset(corner, graph.shape.originPoint);
+		const glm::vec2 origin = graph.uprights.empty() ? glm::vec2(0.0F) : graph.uprights.front().position;
 		for (const geometry::OutlineEdge& edge : graph.shape.footprint) {
 			const glm::vec2 point =
 				origin + glm::vec2{static_cast<float>(static_cast<double>(edge.from.x - graph.shape.origin.x) * 0.001),

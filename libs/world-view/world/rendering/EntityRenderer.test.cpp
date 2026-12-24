@@ -80,7 +80,8 @@ namespace {
 	constexpr uint64_t kSeed = 424242;
 	constexpr int	   kBushes = 4;
 	// A baked bush is one triangle: three vertices and three indices.
-	constexpr size_t kBushBytes = (3 * sizeof(assets::BakedVertex)) + (3 * sizeof(uint32_t));
+	// A vertex is held with its offset from the bush's spot (StandingFlora.h).
+	constexpr size_t kBushBytes = (3 * (sizeof(assets::BakedVertex) + sizeof(uint32_t))) + (3 * sizeof(uint32_t));
 	// Held by a building, far past the camera's trail: rows 20 to 29, columns 0 to 19.
 	constexpr int kHeldRows = 10;
 	constexpr int kHeldColumns = 20;

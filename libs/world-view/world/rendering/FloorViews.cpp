@@ -1,9 +1,11 @@
 #include "world/rendering/FloorViews.h"
 
+#include "world/rendering/TurnedShapes.h"
 #include "world/rendering/WallView.h"
 
 #include <assets/ConstructionRegistry.h>
 #include <assets/DetailLevels.h>
+#include <assets/TurnQuanta.h>
 #include <cedar/graphics/Rect.h>
 #include <cedar/primitives/Primitives.h>
 #include <utils/WorldHash.h>
@@ -75,7 +77,7 @@ namespace worldview {
 		const float heightMeters = assets::ConstructionRegistry::Get().constraints().foundationHeightMeters;
 		// At rest nothing here runs.
 		if (grouped && input.world.version() == seenVersion && input.viewRevision == groupsViewRevision &&
-			input.patternRevision == keysPatternRevision && heightMeters == keysHeightMeters) {
+			input.patternRevision == keysPatternRevision && input.turnQuanta == turnQuanta && heightMeters == keysHeightMeters) {
 			return;
 		}
 		// The world's version moves for walls, openings, and blueprints too: the groups follow the built floors alone.
@@ -85,7 +87,7 @@ namespace worldview {
 			seenVersion = input.world.version();
 		}
 		const bool regroup = !grouped || floorsHash != groupsFloorsHash || input.viewRevision != groupsViewRevision || heightMeters != keysHeightMeters;
-		if (!regroup && input.patternRevision == keysPatternRevision) {
+		if (!regroup && input.patternRevision == keysPatternRevision && input.turnQuanta == turnQuanta) {
 			return;
 		}
 		if (config == nullptr || input.viewRevision != groupsViewRevision) {
@@ -115,9 +117,9 @@ namespace worldview {
 			// has other neighbours under the new face reach, and is found by its least member.
 			std::unordered_map<construction::FoundationId, std::size_t> previousByLeastMember;
 			for (std::size_t index = 0; index < groups.size(); ++index) {
-				previous.emplace(groups[index].shape->shapeHash, index);
+				previous.emplace(groups[index].onGround->shapeHash, index);
 				if (!floorsChanged) {
-					previousByLeastMember.emplace(groups[index].shape->members.front().id, index);
+					previousByLeastMember.emplace(groups[index].onGround->members.front().id, index);
 				}
 			}
 			std::vector<Group> next;
@@ -130,17 +132,19 @@ namespace worldview {
 					continue;
 				}
 				const auto was = previousByLeastMember.find(shape.members.front().id);
-				if (was != previousByLeastMember.end() && groups[was->second].shape != nullptr && sameMembers(*groups[was->second].shape, shape)) {
+				if (was != previousByLeastMember.end() && groups[was->second].onGround != nullptr && sameMembers(*groups[was->second].onGround, shape)) {
 					// Its views go with it: the keying below releases all but the reference level's, which draws
 					// until the view the builder makes of the new shape takes its place.
 					next.push_back(std::move(groups[was->second]));
-					next.back().shape = std::make_shared<const construction::FloorGroup>(std::move(shape));
+					next.back().onGround = std::make_shared<const construction::FloorGroup>(std::move(shape));
+					next.back().shape = nullptr;
 					continue;
 				}
 				next.emplace_back();
 				next.back().serial = nextSerial++;
 				next.back().dueFrame = floorsChanged ? frame + 1 : 0;
-				next.back().shape = std::make_shared<const construction::FloorGroup>(std::move(shape));
+				next.back().onGround = std::make_shared<const construction::FloorGroup>(std::move(shape));
+					next.back().shape = nullptr;
 			}
 			groups = std::move(next); // a group gone releases its meshes here
 			groupBySerial.clear();
@@ -152,7 +156,13 @@ namespace worldview {
 			grouped = true;
 		}
 
+		const bool turned = input.turnQuanta != turnQuanta;
+		turnQuanta = input.turnQuanta;
 		for (Group& group : groups) {
+			if (group.shape == nullptr || turned) {
+				group.shape = turnQuanta == 0 ? group.onGround
+											  : std::make_shared<const construction::FloorGroup>(turnedShape(*group.onGround, turnQuanta));
+			}
 			const std::uint64_t base = foundation::hashCombine(
 				foundation::hashCombine(foundation::kFnvOffset, group.shape->shapeHash), static_cast<std::uint64_t>(liftMicrometers)
 			);
@@ -165,15 +175,16 @@ namespace worldview {
 					// Its meshes are another shape's, lift's, or density's. The reference level's draw on until the view
 					// the builder makes takes their place; another level's go, and the reference level draws.
 					LevelView&								levelView = group.levelViews[level];
-					std::vector<cedar::InstancedMeshHandle> kept;
-					Counts									keptCounts;
-					if (level == referenceLevel) {
-						kept = std::move(levelView.handles);
-						keptCounts = levelView.counts;
+					LevelView								kept;
+					const std::uint32_t						apart = turnQuanta > levelView.turnQuanta ? turnQuanta - levelView.turnQuanta : levelView.turnQuanta - turnQuanta;
+					if (std::min(apart, assets::kTurnQuantaPerTurn - apart) > kFloorTurnQuantaKept) {
+						group.dueFrame = frame + 1;
+					} else if (level == referenceLevel) {
+						kept.handles = std::move(levelView.handles);
+						kept.counts = levelView.counts;
+						kept.turnQuanta = levelView.turnQuanta;
 					}
-					levelView = LevelView{};
-					levelView.handles = std::move(kept);
-					levelView.counts = keptCounts;
+					levelView = std::move(kept);
 				}
 				moved = moved || key != group.viewKeys[level];
 				group.formKeys[level] = form;
@@ -280,6 +291,7 @@ namespace worldview {
 			uploadQueue.pop_front();
 			levelView->handles = upload(*levelView->built); // a view under an older config goes as this one takes its place
 			levelView->residentKey = levelView->builtKey;
+			levelView->turnQuanta = turnQuanta;
 			levelView->counts = {.joints = levelView->built->joints, .faceEdges = levelView->built->faceEdges, .seams = levelView->built->seams};
 			levelView->lastDrawnFrame = frame;
 			levelView->built.reset();
@@ -337,7 +349,7 @@ namespace worldview {
 		const cedar::Primitives::WorldCamera camera = input.frame.camera();
 		for (Group& group : groups) {
 			// Each group's box and view are measured from its origin, which is here in the render frame.
-			const glm::vec2 origin = input.frame.meters(group.shape->originPoint);
+			const glm::vec2 origin = input.frame.meters(group.onGround->originPoint);
 			if (origin.x + group.maxX < view.minX || origin.x + group.minX > view.maxX || origin.y + group.maxY < view.minY ||
 				origin.y + group.minY > view.maxY) {
 				continue;
@@ -363,6 +375,7 @@ namespace worldview {
 					} else {
 						reference.handles = upload(view);
 						reference.residentKey = referenceKey;
+						reference.turnQuanta = turnQuanta;
 						reference.counts = {.joints = view.joints, .faceEdges = view.faceEdges, .seams = view.seams};
 						ready = static_cast<std::uint8_t>(ready | (1U << referenceLevel));
 					}
@@ -380,7 +393,7 @@ namespace worldview {
 			drawn.lastDrawnFrame = frame;
 			const cedar::InstanceData instance(
 				origin,
-				0.0F,
+				static_cast<float>(assets::turnRadiansFromQuanta(turnQuanta) - assets::turnRadiansFromQuanta(drawn.turnQuanta)),
 				1.0F,
 				cedar::Color{1.0F, 1.0F, 1.0F, 1.0F}
 			);

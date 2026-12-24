@@ -53,6 +53,9 @@ namespace worldview {
 		std::uint64_t						   viewRevision = 0;
 		std::uint64_t						   renderingRevision = 0;
 		WallLook							   look = WallLook::ShortWalls;
+		/// The camera's drawnTurn(), in item turn quanta (assets::RenderFrame::drawnTurnQuanta): the walls are drawn for the
+		/// way they stand on the screen.
+		std::uint32_t turnQuanta = 0;
 	};
 
 	struct WallViewsFrame {
@@ -142,8 +145,8 @@ namespace worldview {
 		WallViews& operator=(WallViews&&) = delete;
 		~WallViews() = default;
 
-		/// Follows the world, the work on its walls, and the configs: shapes again when the world's version or the view
-		/// config moved, a graph's strip cut again where its footprint or the config's strip keys moved, each wall's
+		/// Follows the world, the work on its walls, the view's turn, and the configs: shapes again when the world's version or
+		/// the view config moved, every graph's strips and views again when the turn did, a graph's strip cut again where its footprint or the config's strip keys moved, each wall's
 		/// height step from its work every call, and a graph's reference view again where its key moved: here, or by
 		/// the builder for a height step alone, whose view a later call takes. A graph that
 		/// kept its shape keeps its views. A level whose shape, cut, lift, or density moved is released; one whose
@@ -203,7 +206,8 @@ namespace worldview {
 		};
 
 		struct Graph {
-			construction::WallGraphShape		  shape;
+			construction::WallGraphShape		  onGround; // as the world has it
+			construction::WallGraphShape		  shape;	// as it stands on the screen (turnedShape)
 			std::vector<ecs::EntityID>			  entities; // per segment, where its work is read
 			std::vector<std::uint16_t>			  steps;	// per segment
 			std::vector<std::uint8_t>			  takenDown; // per segment: a blueprint being taken down again
@@ -212,7 +216,8 @@ namespace worldview {
 			/// The footprint cut into depth strips, and what that followed: the footprint and the config's strip keys.
 			std::shared_ptr<const assets::StripCut> cut;
 			std::uint64_t							cutKey = 0;
-			/// The chunk the graph's origin is in: its uprights and plan box are measured from that chunk's corner.
+			/// The chunk the graph's origin is in: its uprights and plan box are measured from that chunk's corner, along the
+			/// render frame's axes.
 			world::ChunkCoordinate chunk;
 			/// One a strip of the cut, in its order: ascending anchor.
 			std::vector<assets::Upright> uprights;
@@ -263,6 +268,8 @@ namespace worldview {
 		void want(Graph& graph, std::uint8_t level);
 		/// Makes `view`, built under `key`, a graph's reference view.
 		void takeReference(Graph& graph, WallView view, std::uint64_t key);
+		/// Stands a graph's shape as the screen has it, and cuts and places its strips.
+		void layOut(Graph& graph, const assets::ViewConfig& config) const;
 		void listUndrawable();
 		void buildView(Graph& graph, const WallViewsSync& input);
 		static void measure(LevelView& levelView);
@@ -284,6 +291,7 @@ namespace worldview {
 		std::uint64_t								   nextReleaseFrame = std::numeric_limits<std::uint64_t>::max();
 		std::uint64_t								   shapesVersion = ~0ULL;
 		std::uint64_t								   shapesViewRevision = ~0ULL;
+		std::uint32_t								   turnQuanta = 0; // what the graphs' shapes are turned by
 		std::uint64_t								   builds = 0;
 		std::uint64_t								   levelBuilds = 0;
 		std::uint64_t								   keyComputations = 0;

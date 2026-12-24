@@ -60,20 +60,22 @@ namespace worldview {
 			return std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count();
 		}
 
-		// Sight's millimetres to screen pixels: the camera's visible rect scaled to the viewport, no turn. The rect's low
-		// corner is the whole millimetre `originMm` and `originFractionMm` past it. A point is `offsetMm` from the whole
+		// Sight's millimetres to screen pixels: the upright box round the ground the camera shows, scaled and turned to the
+		// viewport, which has the box's low corner at `originPixels`. That corner is the whole millimetre `originMm` and `originFractionMm` past it. A point is `offsetMm` from the whole
 		// millimetre `anchorMm`, read as the copy of the anchor nearest that corner on a sheet that wraps; the anchor is
 		// taken off the origin in integers, so only small numbers meet the doubles.
 		struct ScreenMap {
 			geometry::Vec2i64 originMm{0, 0};
 			glm::dvec2		  originFractionMm{0.0};
 			double			  pixelsPerMm = 1.0;
+			world::ViewTurn	  turn;
+			glm::dvec2		  originPixels{0.0};
 			std::int64_t	  periodMm	  = 0;
 
 			[[nodiscard]] cedar::Vec2 operator()(const geometry::Vec2i64& anchorMm, glm::dvec2 offsetMm) const {
 				const std::int64_t shift = geometry::liftShift(anchorMm.x, originMm.x, periodMm);
 				const glm::dvec2   fromOrigin = toDouble({anchorMm.x + shift - originMm.x, anchorMm.y - originMm.y}) + offsetMm;
-				const glm::dvec2   pixel	  = (fromOrigin - originFractionMm) * pixelsPerMm;
+				const glm::dvec2   pixel	  = turn.toView((fromOrigin - originFractionMm) * pixelsPerMm) + originPixels;
 				return {static_cast<float>(pixel.x), static_cast<float>(pixel.y)};
 			}
 		};
@@ -157,17 +159,19 @@ namespace worldview {
 		if (visibility == nullptr) {
 			return assets::DrawBound::everywhere();
 		}
-		const assets::VisibleBounds view = frame.visible(assets::entityCullMarginMeters(assets::AssetRegistry::Get().maxReachMeters()));
+		// Seen boxes stand along the ground's axes: asked for and measured from the anchor's corner there.
+		const world::WorldPoint		anchor(frame.anchor(), glm::dvec2{0.0});
+		const assets::VisibleBounds view = frame.visibleIn(frame.anchor(), assets::entityCullMarginMeters(assets::AssetRegistry::Get().maxReachMeters()));
 		std::vector<ecs::PlayerVisibilitySystem::SeenBox> boxes;
 		visibility->appendSeenBoxes(
-			world::WorldPoint(frame.anchor(), glm::dvec2{0.0}) + glm::vec2{view.minX, view.minY}, glm::dvec2{view.maxX - view.minX, view.maxY - view.minY}, boxes
+			anchor + glm::vec2{view.minX, view.minY}, glm::dvec2{view.maxX - view.minX, view.maxY - view.minY}, boxes
 		);
 		const float		  margin = kDrawBoundMarginPixels / frame.scale();
 		assets::DrawBound bound;
 		for (const ecs::PlayerVisibilitySystem::SeenBox& box : boxes) {
-			const glm::vec2 low	 = frame.meters(box.low);
+			const glm::vec2 low	 = world::offset(anchor, box.low);
 			const glm::vec2 high = low + glm::vec2(box.size);
-			bound.add({low.x - margin, high.x + margin, low.y - margin, high.y + margin});
+			bound.add(frame.boundsFrom(frame.anchor(), {low.x - margin, high.x + margin, low.y - margin, high.y + margin}));
 		}
 		return bound;
 	}
@@ -244,11 +248,9 @@ namespace worldview {
 
 		for (auto [entity, location, member, memory] : world.view<ecs::Location, ecs::ColonyMember, ecs::Memory>()) {
 			// A colonist whose sight misses the view draws nothing in it.
-			const glm::dvec2  sightReach{static_cast<double>(memory.sightRadius)};
-			const cedar::Vec2 corner	= camera.worldToScreen(location.point + (-sightReach), viewportWidth, viewportHeight, pixelsPerMeter);
-			const cedar::Vec2 opposite = camera.worldToScreen(location.point + sightReach, viewportWidth, viewportHeight, pixelsPerMeter);
-			if (std::max(corner.x, opposite.x) < view.x || std::max(corner.y, opposite.y) < view.y || std::min(corner.x, opposite.x) > view.x + view.width ||
-				std::min(corner.y, opposite.y) > view.y + view.height) {
+			const cedar::Vec2 stands = camera.worldToScreen(location.point, viewportWidth, viewportHeight, pixelsPerMeter);
+			const float		  reach	 = camera.worldDistanceToScreen(memory.sightRadius, pixelsPerMeter);
+			if (stands.x + reach < view.x || stands.y + reach < view.y || stands.x - reach > view.x + view.width || stands.y - reach > view.y + view.height) {
 				continue;
 			}
 			const auto											   brightStart = std::chrono::steady_clock::now();
@@ -466,16 +468,19 @@ namespace worldview {
 		const ecs::VisionSystem* vision = world.tryGetSystem<ecs::VisionSystem>();
 		const std::int64_t featherMm = vision != nullptr ? vision->sightTunables().sightFeatherMm : vision::SightTunables{}.sightFeatherMm;
 
-		// The view from its low corner, in sight's millimetres rounded outward.
+		// The upright box round the view from its low corner, in sight's millimetres rounded outward.
 		const double			pixelsPerMetre = static_cast<double>(pixelsPerMeter) * static_cast<double>(camera.zoom());
 		const world::GroundBox	shown		 = camera.visibleGround(viewportWidth, viewportHeight, pixelsPerMeter).boxFrom(camera.center());
 		const world::WorldPoint viewLowPoint = camera.center() + shown.low;
 		const geometry::Vec2i64 viewLow		 = vision::millimetersBelow(viewLowPoint);
 		const geometry::Vec2i64 viewHigh	 = vision::nearestCopy(vision::millimetersAbove(viewLowPoint + shown.size), viewLow);
+		const world::ViewTurn	turn(camera.turn());
 		const ScreenMap			map{
 					.originMm		  = viewLow,
 					.originFractionMm = world::offsetExact(vision::pointOf(viewLow), viewLowPoint) * static_cast<double>(geometry::kMillimetersPerMeter),
 					.pixelsPerMm	  = pixelsPerMetre / static_cast<double>(geometry::kMillimetersPerMeter),
+					.turn			  = turn,
+					.originPixels	  = turn.toView(shown.low) * pixelsPerMetre + glm::dvec2{viewportWidth, viewportHeight} * 0.5,
 					.periodMm		  = vision::periodMillimeters(),
 		};
 
@@ -501,7 +506,7 @@ namespace worldview {
 		const world::WorldPoint cameraCentre = camera.center();
 		const auto				cameraAbout	 = [&](const geometry::Vec2i64& anchor) {
 			   const glm::vec2 fromAnchor = world::offset(vision::pointOf(anchor), cameraCentre);
-			   return Primitives::WorldCamera{.position = {fromAnchor.x, fromAnchor.y}, .zoom = camera.zoom(), .pixelsPerMeter = pixelsPerMeter};
+			   return Primitives::WorldCamera{.position = {fromAnchor.x, fromAnchor.y}, .zoom = camera.zoom(), .pixelsPerMeter = pixelsPerMeter, .turn = static_cast<float>(camera.turn())};
 		};
 
 		// Every point the masks name, reserved whole before any span into it is taken.

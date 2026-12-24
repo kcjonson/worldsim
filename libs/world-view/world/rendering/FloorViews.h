@@ -41,7 +41,14 @@ namespace worldview {
 		std::uint64_t						   viewRevision = 0;
 		/// ConstructionRegistry::floorPatternRevision(), which a floor pattern's values move.
 		std::uint64_t patternRevision = 0;
+		/// The camera's drawnTurn(), in item turn quanta (assets::RenderFrame::drawnTurnQuanta): a floor's step faces the
+		/// viewer whichever way the ground lies.
+		std::uint32_t turnQuanta = 0;
 	};
+
+	/// A floor turned by more than this, in item turn quanta, since its view was built is built again before it draws. One
+	/// turned by less draws the view it has, turned with the ground, until the builder's takes its place.
+	inline constexpr std::uint32_t kFloorTurnQuantaKept = 200;
 
 	/// Vertices of reference views built and uploaded on the calling thread in one frame, for groups with nothing to
 	/// draw meanwhile. A group a foundation's change made is built in the frame after the change whatever has been
@@ -148,6 +155,7 @@ namespace worldview {
 		struct LevelView {
 			std::vector<cedar::InstancedMeshHandle> handles;		 // one a chunk; empty while not resident
 			std::uint64_t							residentKey = 0; // the view key the resident meshes were built under
+			std::uint32_t							turnQuanta = 0;	 // what they stand turned by
 			Counts									counts;			 // the resident view's
 			std::optional<FloorView>				built;			 // back from the builder, waiting to upload
 			std::uint64_t							builtKey = 0;
@@ -156,7 +164,9 @@ namespace worldview {
 		};
 
 		struct Group {
-			/// The one copy of the group's shape, shared with every snapshot.
+			/// The group's shape as the world has it, and as it stands on the screen (turnedShape), the one copy every
+			/// snapshot shares.
+			std::shared_ptr<const construction::FloorGroup> onGround;
 			std::shared_ptr<const construction::FloorGroup> shape;
 			std::uint64_t									serial = 0;
 			/// Per level: what the view's geometry follows (shape, lift, density), and that with both revisions.
@@ -166,10 +176,10 @@ namespace worldview {
 			std::shared_ptr<const FloorBuild>				snapshot;
 			std::array<LevelView, assets::kMaxDetailLevels> levelViews;
 			std::uint8_t									drawnLevel = 0;
-			/// The frame a group made by a foundation's change first draws in, when its view is built whatever the
+			/// The frame a group made by a foundation's change, or by a jump of the view's turn, first draws in, when its view is built whatever the
 			/// frame has spent: the blueprint or the floor it replaces drew the frame before. 0 for any other group.
 			std::uint64_t dueFrame = 0;
-			/// The floor's plan box in world metres, grown by the stroke reach and down the screen by the lift.
+			/// The floor's plan box on the screen in metres from its origin, grown by the stroke reach and down the screen by the lift.
 			float minX = 0.0F;
 			float minY = 0.0F;
 			float maxX = 0.0F;
@@ -202,6 +212,7 @@ namespace worldview {
 		bool		  grouped = false;
 		std::uint64_t groupsViewRevision = ~0ULL;
 		std::uint64_t keysPatternRevision = ~0ULL;
+		std::uint32_t turnQuanta = 0; // what the groups' shapes are turned by
 		/// The view config every snapshot shares, as of groupsViewRevision.
 		std::shared_ptr<const assets::ViewConfig> config;
 		std::uint64_t							  groupings = 0;

@@ -1,8 +1,9 @@
 #pragma once
 
 // /api/control?action=camera, the control GameScene registers, which it applies in its next update.
-// Only what the request names applies: a centre, zoom (factor), and panx, pany (-1..1, a direction held
-// like the movement keys until set back to 0). The centre is x and y together, metres east and south of
+// Only what the request names applies: a centre, zoom (factor), turn (degrees the ground stands turned
+// on the screen, clockwise), redrawturn (degrees the view may turn before walls and drawing order are made
+// again), and panx, pany (-1..1, a direction held like the movement keys until set back to 0). The centre is x and y together, metres east and south of
 // an anchor (DevCoordinate.h), the landing unless anchor= names another; anchor= alone centres on it.
 
 #include "scenes/game/dev/DevCoordinate.h"
@@ -19,6 +20,8 @@ namespace world_sim {
 		std::optional<world::WorldPoint> center;
 		bool							 hasZoom = false;
 		float							 zoom = 0.0F;
+		std::optional<double>			 turnDegrees;
+		std::optional<double>			 redrawTurnDegrees;
 		bool							 hasPan = false;
 		float							 panX = 0.0F;
 		float							 panY = 0.0F;

@@ -1214,6 +1214,12 @@ namespace {
 				if (cmd.hasZoom) {
 					m_camera->setZoom(cmd.zoom);
 				}
+				if (cmd.redrawTurnDegrees) {
+					m_camera->setRedrawTurn(*cmd.redrawTurnDegrees);
+				}
+				if (cmd.turnDegrees) {
+					m_camera->setTurn(*cmd.turnDegrees * std::numbers::pi / 180.0);
+				}
 				if (cmd.hasPan) {
 					m_debugPanX = cmd.panX;
 					m_debugPanY = cmd.panY;
@@ -1264,12 +1270,11 @@ namespace {
 			// Update ECS world (movement, physics, render system)
 			// The entities are drawn from the camera's chunk, so their floats are small where it looks.
 			auto& dynamicEntityRender = ecsWorld->getSystem<worldview::DynamicEntityRenderSystem>();
-			dynamicEntityRender.setOrigin(m_camera->currentChunk());
+			dynamicEntityRender.setOrigin(m_camera->currentChunk(), m_camera->drawnTurn());
 			dynamicEntityRender.setScreenDensity(m_camera->zoom() * kPixelsPerMeter);
 			{
-				const world::GroundBox shown = visibleGround.boxFrom(world::WorldPoint(m_camera->currentChunk(), glm::dvec2(0.0)));
-				const glm::vec2		   low(shown.low);
-				dynamicEntityRender.setVisibleGround(low, low + glm::vec2(shown.size));
+				const assets::VisibleBounds shown = assets::RenderFrame(*m_camera, viewportWidth, viewportHeight, kPixelsPerMeter).visible(0.0F);
+				dynamicEntityRender.setVisibleGround({shown.minX, shown.minY}, {shown.maxX, shown.maxY});
 			}
 			ecsWorld->update(dt);
 
@@ -1355,8 +1360,8 @@ namespace {
 			// once while batched primitives wait for a flush, so anything it drew first would lie under this. Built
 			// walls draw in the entity pass, strip by strip among the uprights. The wall views sync first: a graph
 			// whose view cannot be built draws flat, as bare lines.
-			m_entityRenderer->syncWalls(m_drawingSystem->world(), *ecsWorld, m_wallLook);
-			m_entityRenderer->syncFloors(m_drawingSystem->world());
+			m_entityRenderer->syncWalls(m_drawingSystem->world(), *ecsWorld, m_wallLook, renderFrame);
+			m_entityRenderer->syncFloors(m_drawingSystem->world(), renderFrame);
 			m_entityRenderer->drawFloors(renderFrame);
 			m_drawingSystem->renderCommitted(w, h, m_entityRenderer->wallsDrawnFlat());
 			cedar::Primitives::flush();

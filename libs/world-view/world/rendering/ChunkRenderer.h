@@ -42,10 +42,10 @@ namespace worldview {
 
 /// What the tile pass hands the GPU for one chunk.
 struct ChunkDraw {
-	glm::vec2			  origin{0.0F, 0.0F};		  // u_chunkOrigin: the chunk's corner in the render frame
-	glm::vec2			  cameraPosition{0.0F, 0.0F}; // u_cameraPos: the camera in the render frame
+	glm::vec2			  origin{0.0F, 0.0F};		  // u_chunkOrigin: the chunk's corner along the ground's axes
+	glm::vec2			  cameraPosition{0.0F, 0.0F}; // u_cameraPos: the camera from the same place
 	glm::ivec4			  scissor{0, 0, 0, 0};		  // left, top, right, bottom in framebuffer pixels, from the top
-	assets::VisibleBounds shown{};					  // what of the chunk shades, in the render frame
+	assets::VisibleBounds shown{};					  // the box in the render frame round what of the chunk shades
 };
 
 /// The chunk's draw, or none when the bound holds none of it in view. The scissor box is the shown box rounded out to
@@ -216,6 +216,7 @@ class ChunkRenderer {
 		int chunkOrigin = -1;
 		int chunkWorldSize = -1;
 		int cameraPos = -1;
+		int cameraTurn = -1;
 		int cameraZoom = -1;
 		int pixelsPerMeter = -1;
 		int viewportSize = -1;

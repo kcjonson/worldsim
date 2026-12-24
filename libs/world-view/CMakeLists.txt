@@ -21,7 +21,10 @@ add_library(world-view
     world/rendering/ScreenStateGuard.cpp
     world/rendering/SelectionOutline.cpp
     world/rendering/TileNoiseLattices.cpp
+    world/rendering/StandingFlora.cpp
+    world/rendering/TurnedShapes.cpp
     world/rendering/ViewBakes.cpp
+    world/rendering/ViewFrame.cpp
     world/rendering/CoverPieces.cpp
     world/rendering/DrawnShadows.cpp
     world/rendering/SeenFeather.cpp

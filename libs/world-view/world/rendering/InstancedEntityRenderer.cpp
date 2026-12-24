@@ -561,7 +561,7 @@ namespace worldview {
 		for (size_t i = 0; i < jobs.size(); ++i) {
 			installView(jobs[i].slot, std::move(built[i]));
 		}
-		LOG_DEBUG(Engine, "Built %zu item views for the first frame on the task pool", jobs.size());
+		LOG_DEBUG(Engine, "Built %zu item views for one frame on the task pool", jobs.size());
 	}
 
 	void InstancedEntityRenderer::emitAnimated(
@@ -585,7 +585,7 @@ namespace worldview {
 			}
 		}
 
-		const assets::InstanceTransform transform(upright.position + origin, upright.rotation, upright.scale);
+		const assets::InstanceTransform transform(upright.position + origin, upright.rotation - frame.leftoverTurn(), upright.scale);
 		for (size_t i = 0; i < animVerts.size(); ++i) {
 			animVertices.push_back(frame.toScreen(transform.toWorld({animVerts[i].x, animVerts[i].y})));
 			if (hasMeshColors) {
@@ -720,7 +720,9 @@ namespace worldview {
 		// replacement after a view config change takes its place here, before anything draws it.
 		collectAndUpload(uploads);
 		wantReplacements();
-		if (frameIndex == 1) {
+		// The first frame, and one whose axes have turned, want a view for every item in sight at once.
+		if (frameIndex == 1 || preparedAtTurn != frame.drawnTurnQuanta()) {
+			preparedAtTurn = frame.drawnTurnQuanta();
 			prepareFirstViews(items, scale);
 		}
 
@@ -728,12 +730,21 @@ namespace worldview {
 		// has handed out, and every slot the walk can draw is below this bound.
 		const uint32_t		   slotBound = (assets::AssetRegistry::Get().templateCount() + 1) * static_cast<uint32_t>(assets::kMaxDetailLevels);
 		LevelStats			   levelStats{.screenPixelsPerMeter = scale};
-		const cedar::Vec2 screenOffset = frame.toScreen({0.0F, 0.0F});
+		// What overlaps what is worked out in pixels along the frame's axes: the frame's cameras turn it all by the leftover
+		// turn together, which moves nothing over anything else. That sweeps a rim round the viewport into view.
+		const float		  leftoverSweep = std::abs(frame.leftoverTurn());
+		const int		  rim = static_cast<int>(std::ceil(leftoverSweep * 0.5F * static_cast<float>(std::max(frame.viewportWidth(), frame.viewportHeight()))));
+		const int		  shownWidth = frame.viewportWidth() + (2 * rim);
+		const int		  shownHeight = frame.viewportHeight() + (2 * rim);
+		const cedar::Vec2 screenOffset{
+			(0.0F - frame.cameraPosition().x) * scale + static_cast<float>(shownWidth) * 0.5F,
+			(0.0F - frame.cameraPosition().y) * scale + static_cast<float>(shownHeight) * 0.5F
+		};
 		// The strips' planner mesh ids go on from the template slots, and stripUprights bounds them: a layout numbers
 		// its every strip at its first strip in the stream, where a whole item of it is (the gather keeps or culls an
 		// item's strips together), and a wall graph numbers only the stretch of its strips the stream holds, never its
 		// whole cut. So the count grows only with the strips in view (rotatable-placed-items 9.2, walls-with-height 8.3).
-		planner.beginFrame(frame.viewportWidth(), frame.viewportHeight(), slotBound + stripUprights);
+		planner.beginFrame(shownWidth, shownHeight, slotBound + stripUprights);
 		uint32_t nextStripMesh = slotBound;
 		runCount = 0;
 
@@ -908,8 +919,7 @@ namespace worldview {
 				const cedar::Vec2 position = item.position();
 				const cedar::Vec2 pixelMin = ((position + cedar::Vec2{strip->range.minX, strip->range.minY}) * scale) + screenOffset;
 				const cedar::Vec2 pixelMax = ((position + cedar::Vec2{strip->range.maxX, strip->range.maxY}) * scale) + screenOffset;
-				if (pixelMax.x < 0.0F || pixelMax.y < 0.0F || pixelMin.x > static_cast<float>(frame.viewportWidth()) ||
-					pixelMin.y > static_cast<float>(frame.viewportHeight())) {
+				if (pixelMax.x < 0.0F || pixelMax.y < 0.0F || pixelMin.x > static_cast<float>(shownWidth) || pixelMin.y > static_cast<float>(shownHeight)) {
 					continue; // a graph in view is drawn by the strips of it in view
 				}
 				const bool small = std::max(pixelMax.x - pixelMin.x, pixelMax.y - pixelMin.y) <= kUnorderedFootprintPixels;
@@ -1005,7 +1015,7 @@ namespace worldview {
 				flushRuns(); // draw the open runs behind this figure
 				flushAnim();
 				const cedar::Primitives::IndexRange range = figureRange(upright);
-				const cedar::InstanceData			instance(item.position(), 0.0F, 1.0F, cedar::Color{1.0F, 1.0F, 1.0F, 1.0F});
+				const cedar::InstanceData			instance(item.position(), -frame.leftoverTurn(), 1.0F, cedar::Color{1.0F, 1.0F, 1.0F, 1.0F});
 				cedar::Primitives::drawInstanced(figureHandle(*upright.figureMesh, levelStats), &instance, 1, camera, range);
 				stats.entities++;
 				stats.uprightDrawCalls++;
@@ -1050,16 +1060,17 @@ namespace worldview {
 				++levelStats.uses[levels.use].instances;
 			}
 
-			// The shader places a vertex at position + rotate(vertex * scale), and the camera
-			// maps world to screen by scale and offset alone.
+			// The shader places a vertex at position + rotate(vertex * scale).
 			const cedar::Vec2 position = item.position();
 			cedar::Vec2	   worldMin;
 			cedar::Vec2	   worldMax;
 			if (upright.rotation == 0.0F) {
+				// It takes the leftover off its rotation, so its box is wider by what that sweeps.
 				const cedar::Vec2 a = levels.boundsMin * upright.scale;
 				const cedar::Vec2 b = levels.boundsMax * upright.scale;
-				worldMin = position + cedar::Vec2{std::min(a.x, b.x), std::min(a.y, b.y)};
-				worldMax = position + cedar::Vec2{std::max(a.x, b.x), std::max(a.y, b.y)};
+				const float		  swept = levels.radius * std::abs(upright.scale) * leftoverSweep;
+				worldMin = position + cedar::Vec2{std::min(a.x, b.x) - swept, std::min(a.y, b.y) - swept};
+				worldMax = position + cedar::Vec2{std::max(a.x, b.x) + swept, std::max(a.y, b.y) + swept};
 			} else {
 				const float r = levels.radius * std::abs(upright.scale);
 				worldMin = position - cedar::Vec2{r, r};
@@ -1082,7 +1093,7 @@ namespace worldview {
 				run.view = kNotAView;
 				run.wallGraph = assets::kNotAWall;
 			}
-			runs[r].instances.emplace_back(position, upright.rotation, upright.scale, upright.colorTint);
+			runs[r].instances.emplace_back(position, upright.rotation - frame.leftoverTurn(), upright.scale, upright.colorTint);
 			stats.entities++;
 		}
 

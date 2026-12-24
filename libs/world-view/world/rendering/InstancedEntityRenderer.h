@@ -230,6 +230,7 @@ class InstancedEntityRenderer {
 	};
 	std::deque<Upload> uploadQueue;
 	uint64_t		   frameIndex = 0;
+	uint32_t		   preparedAtTurn = 0; // RenderFrame::drawnTurnQuanta when prepareFirstViews last ran
 	LevelStats		   lastLevelStats;
 
 	// A parts item's view (def, turn, level) on the GPU (rotatable-placed-items 9.2 and 10), uploaded once: its
@@ -355,8 +356,8 @@ class InstancedEntityRenderer {
 	/// Logs why a build gave no view, once a build.
 	static void logRefusal(const assets::ItemView& view, uint32_t templateId, uint32_t turnQuanta, uint8_t level);
 
-	/// Before the world is first shown, every view the first frame draws, at its wanted level and the reference
-	/// level, built on a task pool while this waits, and uploaded (rotatable-placed-items 10, load).
+	/// Before the world is first shown, and when the frame's axes have turned and every item in it with them, every view
+	/// the frame draws, at its wanted level and the reference level, built on a task pool while this waits, and uploaded (rotatable-placed-items 10, load).
 	void prepareFirstViews(const std::vector<assets::DepthSortItem>& items, float screenPixelsPerMeter);
 
 	/// Strokes outline pieces [first, first + count) and flushes, at this point in the stream.

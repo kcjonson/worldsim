@@ -24,14 +24,14 @@ namespace worldview {
 	inline constexpr const char* kCrateDefName = "PackagingCrate";
 	inline constexpr float		 kPackagedGroundWidth = 1.0F;
 	inline constexpr float		 kPackagedGroundDepth = 0.75F;
-	/// A packaged thing on the ground stands square to the view: the sim keeps no turn for it.
+	/// A packaged thing on the ground stands square to the ground's axes: the sim keeps no turn for it.
 	inline constexpr uint32_t kGroundCrateTurnQuanta = 0;
 	/// The tallest an item stands on its crate, so that a colonist carries it under his chin or close over it.
 	inline constexpr float kCrateRoomHeightMeters = 0.9F;
 	/// How far inside the crate's posts an item's footprint keeps.
 	inline constexpr float kCrateRoomGapMeters = 0.008F;
 
-	/// The middle of a packaged entity's ground, where its crate stands (its parts pivot).
+	/// The middle of a packaged entity's ground, where its crate stands (its parts pivot), along the ground's axes.
 	[[nodiscard]] inline glm::vec2 packagedFootprintCenter(glm::vec2 posValue) {
 		return {posValue.x, posValue.y - kPackagedGroundDepth * 0.5F};
 	}

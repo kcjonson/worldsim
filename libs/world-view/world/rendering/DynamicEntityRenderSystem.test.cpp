@@ -494,7 +494,7 @@ TEST_F(DynamicEntityTranslationTest, TheSameThingsHandCedarTheSameDrawsAtAnyWhol
 		view.setCenter(shifted(camera));
 		view.setZoom(3.0F);
 		const world::ChunkCoordinate beside(world::Sheet::Main, view.currentChunk().column() + 1, view.currentChunk().row());
-		render.setOrigin(beside);
+		render.setOrigin(beside, 0.0);
 		things.update(0.016F);
 		const std::vector<assets::EntitySprite>& records = render.getRenderData();
 		EXPECT_FALSE(records.empty());

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <utility>
 
 namespace world_sim {
 
@@ -62,6 +63,11 @@ namespace world_sim {
 			cmd.hasZoom = parseFloat("zoom", cmd.zoom);
 			malformed |= !cmd.hasZoom;
 		}
+		for (const auto& [name, degrees] : {std::pair{"turn", &cmd.turnDegrees}, std::pair{"redrawturn", &cmd.redrawTurnDegrees}}) {
+			if (has(name)) {
+				malformed |= !parseNumber(name, degrees->emplace());
+			}
+		}
 		if (has("panx") || has("pany")) {
 			cmd.hasPan = true;
 			if (has("panx") && !parseFloat("panx", cmd.panX)) {
@@ -74,11 +80,11 @@ namespace world_sim {
 			cmd.panY = std::clamp(cmd.panY, -1.0F, 1.0F);
 		}
 		if (malformed) {
-			error = "Camera parameters must be finite numbers (x+y together, zoom, panx, pany)";
+			error = "Camera parameters must be finite numbers (x+y together, zoom, turn, redrawturn, panx, pany)";
 			return std::nullopt;
 		}
-		if (!cmd.center && !cmd.hasZoom && !cmd.hasPan) {
-			error = "Camera action requires x+y, anchor, zoom, panx, or pany parameters";
+		if (!cmd.center && !cmd.hasZoom && !cmd.turnDegrees && !cmd.redrawTurnDegrees && !cmd.hasPan) {
+			error = "Camera action requires x+y, anchor, zoom, turn, redrawturn, panx, or pany parameters";
 			return std::nullopt;
 		}
 		return cmd;

@@ -85,12 +85,9 @@ namespace worldview {
 		const assets::RenderFrame& frame, world::ChunkCoordinate chunk, const assets::DrawBound& drawBound, int framebufferWidth, int framebufferHeight
 	) {
 		const assets::VisibleBounds				   view = frame.visible(0.0F);
-		const glm::vec2							   origin = frame.origin(chunk);
+		const assets::VisibleBounds				   whole = frame.boundsFrom(chunk, {0.0F, world::kChunkWorldSize, 0.0F, world::kChunkWorldSize});
 		const std::optional<assets::VisibleBounds> shown = drawBound.within(
-			{std::max(origin.x, view.minX),
-			 std::min(origin.x + world::kChunkWorldSize, view.maxX),
-			 std::max(origin.y, view.minY),
-			 std::min(origin.y + world::kChunkWorldSize, view.maxY)}
+			{std::max(whole.minX, view.minX), std::min(whole.maxX, view.maxX), std::max(whole.minY, view.minY), std::min(whole.maxY, view.maxY)}
 		);
 		if (!shown.has_value() || shown->minX >= shown->maxX || shown->minY >= shown->maxY) {
 			return std::nullopt;
@@ -99,10 +96,16 @@ namespace worldview {
 		const int	viewportHeight = frame.viewportHeight();
 		const float scaleX = viewportWidth > 0 ? static_cast<float>(framebufferWidth) / static_cast<float>(viewportWidth) : 1.0F;
 		const float scaleY = viewportHeight > 0 ? static_cast<float>(framebufferHeight) / static_cast<float>(viewportHeight) : 1.0F;
-		const float left = frame.toScreen({shown->minX, 0.0F}).x * scaleX;
-		const float right = frame.toScreen({shown->maxX, 0.0F}).x * scaleX;
-		const float top = frame.toScreen({0.0F, shown->minY}).y * scaleY;
-		const float bottom = frame.toScreen({0.0F, shown->maxY}).y * scaleY;
+		const std::array<cedar::Vec2, 4> corners{
+			frame.toScreen({shown->minX, shown->minY}), frame.toScreen({shown->maxX, shown->minY}), frame.toScreen({shown->maxX, shown->maxY}),
+			frame.toScreen({shown->minX, shown->maxY})
+		};
+		const auto	[leftmost, rightmost] = std::ranges::minmax(corners, {}, &cedar::Vec2::x);
+		const auto	[topmost, bottommost] = std::ranges::minmax(corners, {}, &cedar::Vec2::y);
+		const float left = leftmost.x * scaleX;
+		const float right = rightmost.x * scaleX;
+		const float top = topmost.y * scaleY;
+		const float bottom = bottommost.y * scaleY;
 		const glm::ivec4 scissor{
 			std::max(0, static_cast<int>(std::floor(left)) - 1),
 			std::max(0, static_cast<int>(std::floor(top)) - 1),
@@ -112,7 +115,7 @@ namespace worldview {
 		if (scissor.z <= scissor.x || scissor.w <= scissor.y) {
 			return std::nullopt;
 		}
-		return ChunkDraw{.origin = origin, .cameraPosition = frame.cameraPosition(), .scissor = scissor, .shown = *shown};
+		return ChunkDraw{.origin = frame.groundOrigin(chunk), .cameraPosition = frame.cameraOnGround(), .scissor = scissor, .shown = *shown};
 	}
 
 	ChunksToDraw chunksToDraw(const world::ChunkManager& chunkManager, const std::function<bool(const world::Chunk&)>& texturesCurrent) {
@@ -154,6 +157,7 @@ namespace worldview {
 		loc.chunkOrigin = glGetUniformLocation(program, "u_chunkOrigin");
 		loc.chunkWorldSize = glGetUniformLocation(program, "u_chunkWorldSize");
 		loc.cameraPos = glGetUniformLocation(program, "u_cameraPos");
+		loc.cameraTurn = glGetUniformLocation(program, "u_cameraTurn");
 		loc.cameraZoom = glGetUniformLocation(program, "u_cameraZoom");
 		loc.pixelsPerMeter = glGetUniformLocation(program, "u_pixelsPerMeter");
 		loc.viewportSize = glGetUniformLocation(program, "u_viewportSize");
@@ -590,6 +594,7 @@ namespace worldview {
 		glm::mat4 projection =
 			glm::ortho(0.0F, static_cast<float>(viewportWidth), static_cast<float>(viewportHeight), 0.0F, -1.0F, 1.0F);
 		glUniformMatrix4fv(loc.projection, 1, GL_FALSE, glm::value_ptr(projection));
+		glUniform2f(loc.cameraTurn, std::cos(frame.turn()), std::sin(frame.turn()));
 		glUniform1f(loc.cameraZoom, frame.zoom());
 		glUniform1f(loc.pixelsPerMeter, frame.pixelsPerMeter());
 		glUniform2f(loc.viewportSize, static_cast<float>(viewportWidth), static_cast<float>(viewportHeight));

@@ -30,16 +30,22 @@ public:
         return renderData;
     }
 
-    /// The render data's positions are metres from this chunk's corner, read from each entity's Location. The game sets
-    /// it to the camera's chunk before the update, so the floats are small where the camera looks; the renderer shifts
-    /// them into its frame by whole chunks.
-    void setOrigin(world::ChunkCoordinate chunk) { origin = chunk; }
+    /// The render data's positions are metres from this chunk's corner, read from each entity's Location, along the
+    /// render frame's axes: the ground turned by `drawnTurn` (world::WorldCamera::drawnTurn). The game sets it to the
+    /// camera's before the update, so the floats are small where the camera looks; the renderer shifts them into its
+    /// frame by the corner's place there.
+    void setOrigin(world::ChunkCoordinate chunk, double drawnTurn) {
+        origin = chunk;
+        view = ViewFrame(world::WorldPoint(chunk, glm::dvec2(0.0)), drawnTurn);
+    }
+    /// What the last update's positions, and every record's side, turn, and depth, are in.
+    [[nodiscard]] const ViewFrame& renderDataView() const { return view; }
 
     /// The camera's density in pixels a metre, which picks the detail level a skeleton figure's mesh is cut at. The
     /// game sets it before the update, as it sets the origin.
     void setScreenDensity(float pixelsPerMeter) { screenPixelsPerMeter = pixelsPerMeter; }
 
-    /// The ground the camera shows, in metres from the origin's corner: skeleton figures far off it hold no mesh, and
+    /// The ground the camera shows, in the render data's metres: skeleton figures far off it hold no mesh, and
     /// one near it has a mesh built ahead. Everywhere until the game sets it, before the update, as it sets the origin.
     void setVisibleGround(glm::vec2 low, glm::vec2 high) {
         visibleLow = low;
@@ -58,6 +64,7 @@ private:
 
     std::vector<assets::EntitySprite> renderData;
     world::ChunkCoordinate            origin;
+    ViewFrame                         view{world::WorldPoint(world::ChunkCoordinate{}, glm::dvec2(0.0))};
     float                             screenPixelsPerMeter = assets::kReferencePixelsPerMeter;
     glm::vec2                         visibleLow{std::numeric_limits<float>::lowest()};
     glm::vec2                         visibleHigh{std::numeric_limits<float>::max()};
