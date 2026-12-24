@@ -20,14 +20,7 @@
 
 namespace geometry::globe {
 
-	struct ArrangementEdge {
-		std::size_t from = 0; // into the vertices, less than `to`
-		std::size_t to = 0;
-		std::size_t firstSource = 0;
-		std::size_t sourceCount = 0;
-
-		bool operator==(const ArrangementEdge&) const = default;
-	};
+	using ArrangementEdge = IndexedLink; // its ends into the vertices
 
 	// Vertices and edges are sorted, each there once, and the same whatever order the lines came in. A line that crosses
 	// an edge of the cube has a vertex there.
