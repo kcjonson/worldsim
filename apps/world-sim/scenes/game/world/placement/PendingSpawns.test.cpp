@@ -37,14 +37,15 @@ TEST(PendingSpawnsTest, DropsQueuedWhenTheSceneEndsAreSpent) {
 TEST(PendingSpawnsTest, LandsWhatWasQueuedInOrderAndOnce) {
 	ecs::World				 world;
 	world_sim::PendingSpawns pending;
-	pending.addDrop(ecs::makeGoods(world, "Wood", 5), {}, {});
+	pending.addDrop(ecs::makeGoods(world, "Wood", 5), {}, {}, ecs::DropOrder::CloseFirst);
 	pending.addCrate("Shelf", {});
 
 	std::vector<std::string> landed;
 	for (int drain = 0; drain < 2; ++drain) {
 		pending.land(
 			[&](const std::string& crate, world::WorldPoint) { landed.push_back(crate); },
-			[&](ecs::Goods goods, world::WorldPoint, world::WorldPoint) {
+			[&](ecs::Goods goods, world::WorldPoint, world::WorldPoint, ecs::DropOrder order) {
+				EXPECT_EQ(order, ecs::DropOrder::CloseFirst);
 				landed.push_back(goods.defName());
 				EXPECT_EQ(ecs::unitsOf(std::move(goods)), 5U);
 			}

@@ -48,6 +48,7 @@
 
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/components/Packaged.h>
+#include <ecs/ClothesChange.h>
 #include <ecs/InventoryMass.h>
 #include <ecs/Ownership.h>
 #include <ecs/ColonyMembership.h>
@@ -131,10 +132,12 @@
 #include <limits>
 #include <map>
 #include <numbers>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace world_sim {
 
@@ -265,6 +268,8 @@ namespace world_sim {
 		verb("wear",
 			 {DevParam::id("colonist").required(), DevParam::text("outfit"), DevParam::id("item"), DevParam::text("garment"), DevParam::text("madeOf")},
 			 &DevCommandHandler::devWear);
+		verb("dress",
+			 {DevParam::id("colonist").required(), DevParam::text("wear"), DevParam::text("for"), DevParam::text("off")}, &DevCommandHandler::devDress);
 		verb("stow", {DevParam::id("item").required(), DevParam::id("in").required()}, &DevCommandHandler::devStow);
 		verb("mood",
 			 {DevParam::id("colonist").required(), DevParam::number("value", 0.0, ecs::kFullMood).required()},
@@ -1078,6 +1083,48 @@ namespace world_sim {
 		ecs::dressIn(*m_ctx.world, id, ecs::wornOutfit(*outfit, registry));
 		LOG_INFO(Game, "[DevAPI] wear: %s on #%llu", name.c_str(), static_cast<unsigned long long>(id));
 		m_ctx.ui->pushNotification("Dev", name + " outfit put on", sitka::ToastSeverity::Info);
+		return {};
+	}
+
+	DevRefusal DevCommandHandler::devDress(const DevCall& cmd) {
+		const ecs::EntityID id = parseEntity(param(cmd, "colonist"));
+		if (m_ctx.world->getComponent<ecs::Colonist>(id) == nullptr) {
+			return refuse("dress: no colonist #" + param(cmd, "colonist"));
+		}
+		const auto listed = [&cmd](const char* name) {
+			std::vector<std::string> entries;
+			std::istringstream		 list(param(cmd, name));
+			for (std::string entry; std::getline(list, entry, ',');) {
+				entries.push_back(entry);
+			}
+			return entries;
+		};
+		const std::vector<std::string> wear = listed("wear");
+		const std::vector<std::string> reasons = listed("for");
+		if (reasons.size() > wear.size()) {
+			return refuse("dress: for= names more conditions than wear= names garments");
+		}
+		std::vector<ecs::ClothesStep> steps;
+		for (const std::string& item : listed("off")) {
+			steps.push_back({.kind = ecs::ClothesStep::Kind::TakeOff, .item = parseEntity(item), .putOnFor = {}});
+		}
+		for (std::size_t index = 0; index < wear.size(); ++index) {
+			steps.push_back({
+				.kind = ecs::ClothesStep::Kind::PutOn,
+				.item = parseEntity(wear[index]),
+				.putOnFor = index < reasons.size() ? reasons[index] : std::string{},
+			});
+		}
+		const std::vector<ecs::EntityID> refused = ecs::changeClothes(*m_ctx.world, id, steps);
+		if (!refused.empty()) {
+			std::string items;
+			for (const ecs::EntityID item : refused) {
+				items += (items.empty() ? "#" : ", #") + std::to_string(static_cast<unsigned long long>(item));
+			}
+			return refuse("dress: " + items + " is no garment, somebody else's, on another colonist, or somewhere they have never seen; the rest stands");
+		}
+		LOG_INFO(Game, "[DevAPI] dress: %zu garments for #%llu", steps.size(), static_cast<unsigned long long>(id));
+		m_ctx.ui->pushNotification("Dev", "Told to change clothes", sitka::ToastSeverity::Info);
 		return {};
 	}
 
@@ -2558,7 +2605,7 @@ namespace world_sim {
 				out << "}";
 			}
 			if (const auto* inventory = m_ctx.world->getComponent<ecs::Inventory>(entity)) {
-				out << ",\"worn\":" << wornJson(*m_ctx.world, *inventory);
+				out << ",\"worn\":" << wornJson(*m_ctx.world, *inventory) << ",\"changing\":" << clothesChangeJson(*m_ctx.world, entity);
 			}
 			// The stance PostureSystem settled for him at the last tick.
 			if (const auto* posture = m_ctx.world->getComponent<ecs::Posture>(entity)) {

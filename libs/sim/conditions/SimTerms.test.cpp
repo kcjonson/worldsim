@@ -19,6 +19,7 @@
 #include <ecs/components/Attributes.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/DecisionTrace.h>
+#include <ecs/components/Inventory.h>
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Mood.h>
@@ -37,6 +38,7 @@
 #include <assets/ConditionConfig.h>
 #include <assets/MemoryConfig.h>
 #include <assets/MoodConfig.h>
+#include <assets/figure/FigureDef.h>
 
 #include <cedar/utils/Log.h>
 
@@ -47,6 +49,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -194,7 +197,7 @@ TEST_F(SimTermsTest, TheShippedVocabularyDeclaresEveryTermTheSpecsName) {
 							 "in_a_row",	   "affinity",	   "time_below",	"scarcity",		  "colony_mood",
 							 "hour",		   "is_night",	   "wetness",		"feels_hot",	  "feels_cold",
 							 "count_of",	   "any_need_urgent", "distance",	"human_mood",	  "built_by_self", "asleep",
-							 "bound_for_sleep"}) {
+							 "wears_gear", "bound_for_sleep"}) {
 		EXPECT_TRUE(vocabulary.findTerm(name).has_value()) << name;
 	}
 }
@@ -414,6 +417,27 @@ TEST_F(SimTermsTest, AsleepIsAnAsleepActionUnderWay) {
 	EXPECT_EQ(evaluate("bound_for_sleep"), Truth::False);
 	task.boundForSleep = true;
 	EXPECT_EQ(evaluate("bound_for_sleep"), Truth::True) << "on the way there too";
+}
+
+TEST_F(SimTermsTest, GearIsAPackOrArmourWorn) {
+	for (const char* defName : {"Shirt", "Backpack", "Breastplate"}) {
+		assets::AssetDefinition garment;
+		garment.defName = defName;
+		auto kind = std::make_shared<assets::GarmentDef>();
+		kind->onBack = garment.defName == "Backpack";
+		kind->armour = garment.defName == "Breastplate";
+		garment.garment = std::move(kind);
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(garment));
+	}
+	EXPECT_EQ(evaluate("wears_gear"), Truth::False) << "no inventory";
+	auto& inventory = world.addComponent<ecs::Inventory>(colonist, ecs::Inventory{});
+	inventory.worn = {{.defName = "Shirt", .quantity = 1}};
+	inventory.items = {{.defName = "Backpack", .quantity = 1}};
+	EXPECT_EQ(evaluate("wears_gear"), Truth::False) << "a pack she carries isn't on";
+	for (const char* defName : {"Backpack", "Breastplate"}) {
+		inventory.worn = {{.defName = "Shirt", .quantity = 1}, {.defName = defName, .quantity = 1}};
+		EXPECT_EQ(evaluate("wears_gear"), Truth::True) << defName;
+	}
 }
 
 // The test planet lands at 06:00 on the equator at an equinox, so the sun at the landing is up from about 06:00 to 18:00.

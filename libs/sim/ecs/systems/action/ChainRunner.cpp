@@ -6,6 +6,7 @@
 #include "../ActionSystem.h"
 #include "../MarkSystem.h"
 
+#include "../../ClothesChange.h"
 #include "../../ColonyMembership.h"
 #include "../../EntityPosition.h"
 #include "../../FoodServices.h"
@@ -13,6 +14,7 @@
 #include "../../InventoryMass.h"
 #include "../../Ownership.h"
 #include "../../StoreOrDrop.h"
+#include "../../UniqueItems.h"
 #include "../../World.h"
 #include "../../components/Action.h"
 #include "../../components/AgentRadius.h"
@@ -281,10 +283,9 @@ namespace ecs {
 		progress.needs = start.needs;
 		progress.idleRow = start.idleRow;
 		keepLeftTool(actor, start);
-		// Bound for sleep from the choice on, the walk to a bed included, so the record holds nothing from the decision.
-		const ReachedStep reached = firstReachedStep(entity, *inventory, start);
-		task->boundForSleep = reached.firstDo != nullptr && !chainWiring.library->actions[reached.firstDo->action.handle.index].group &&
-							  actionEntries.of(reached.firstDo->action.handle).asleep;
+		// Bound for sleep from the choice on, the walk to a bed and the laying by of gear included, so the record holds
+		// nothing from the decision.
+		task->boundForSleep = sleepsAhead(*task);
 		// Of the idle rows' chains only a search is started with work suspended: any other abandons it (keepsSuspendedWork).
 		if (task->suspended) {
 			task->suspended->letGo = start.idleRow != nullptr;
@@ -453,8 +454,33 @@ namespace ecs {
 		return task.chain.depth == 1 && frame.step + 1U >= chainWiring.library->chains[frame.chain.index].steps.size();
 	}
 
-	void ActionSystem::nextStep(Task& task) {
+	void ActionSystem::nextStep(Task& task) const {
 		++task.chain.frame().step;
+		task.boundForSleep = task.boundForSleep && sleepsAhead(task);
+	}
+
+	bool ActionSystem::sleepsFrom(assets::EntryHandle<assets::ChainEntry> chain, std::size_t from, uint8_t depth) const {
+		const assets::EntryLibrary&			  library = *chainWiring.library;
+		const std::vector<assets::ChainStep>& steps = library.chains[chain.index].steps;
+		return std::any_of(steps.begin() + static_cast<std::ptrdiff_t>(std::min(from, steps.size())), steps.end(), [&](const assets::ChainStep& step) {
+			if (const auto* doStep = std::get_if<assets::DoStep>(&step.step)) {
+				return !library.actions[doStep->action.handle.index].group && actionEntries.of(doStep->action.handle).asleep;
+			}
+			const auto* run = std::get_if<assets::RunStep>(&step.step);
+			return run != nullptr && depth < ChainProgress::kMaxDepth && sleepsFrom(run->chain.handle, 0, static_cast<uint8_t>(depth + 1));
+		});
+	}
+
+	bool ActionSystem::sleepsAhead(const Task& task) const {
+		for (uint8_t depth = task.chain.depth; depth > 0; --depth) {
+			// An outer chain is on the step that runs the one inside it.
+			const ChainFrame& frame = task.chain.frames[depth - 1];
+			const std::size_t			from = depth == task.chain.depth ? frame.step : frame.step + 1U;
+			if (sleepsFrom(frame.chain, from, depth)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	void ActionSystem::endChain(const ChainActor& actor, const char* why) {
@@ -474,6 +500,9 @@ namespace ecs {
 		// for a root settles them the way a chain the decision replaces does.
 		actor.task.abandonCargo();
 		actor.task.claims.clear();
+		// No longer bound for sleep, he holds the work he put down again: its claims go back in the index here, or it is without
+		// them until he next takes something up.
+		actor.task.boundForSleep = false;
 		fileClaims(actor);
 		actor.task.clear();
 		actor.task.timeSinceEvaluation = 0.0F;
@@ -843,7 +872,6 @@ namespace ecs {
 				return;
 			}
 			action.clear();
-			task.boundForSleep = false;
 			releaseStepClaims(task, std::get<assets::DoStep>(step.step));
 			fileClaims(actor);
 			nextStep(task);
@@ -942,7 +970,6 @@ namespace ecs {
 					}
 					return;
 				case DoStart::Started:
-					task.boundForSleep = action.values->asleep;
 					if (action.values->asleep) {
 						setDownForSleep(actor);
 					}
@@ -1006,7 +1033,6 @@ namespace ecs {
 		   };
 		const bool takes = lifting != nullptr;
 		action.clear();
-		task.boundForSleep = false;
 		// A take that took nothing is a take that lifted nothing, which ends the chain unless it carries cargo on.
 		if (!took && !takes) {
 			endChain(actor, "its action's effect did not take");
@@ -1060,10 +1086,12 @@ namespace ecs {
 			queryGoal = queryGoalOf(*world, registry, constructionWorld, *served, goal.item, goal.refills);
 			request.goal = &queryGoal;
 		}
-		const queries::QueryResult result = chainWiring.evaluator->evaluate(
-			request,
-			chainQueryWorld(chainWiring.evaluator->readsStorageContainers(request.query), rootTakenFor(actor.task))
-		);
+		const queries::QueryWorld queryWorld =
+			chainQueryWorld(actor.entity, chainWiring.evaluator->readsStorageContainers(request.query), rootTakenFor(actor.task));
+		if (toolFetch != nullptr) {
+			request.keepKey = toolInPack(queryWorld.ownPack, registry, request.toolType);
+		}
+		const queries::QueryResult result = chainWiring.evaluator->evaluate(request, queryWorld);
 		const queries::QueryCandidate* pick = result.target();
 		// The walk by way of a tool to what he cuts with it is held to the limit too, as when the work was offered.
 		const bool tooFar = pick != nullptr && toolFetch != nullptr &&
@@ -1295,7 +1323,6 @@ namespace ecs {
 		Task& task = actor.task;
 		if (const auto* acting = std::get_if<assets::DoStep>(&currentStep(task).step)) {
 			actor.action.clear();
-			task.boundForSleep = false;
 			releaseStepClaims(task, *acting);
 			fileClaims(actor);
 		}
@@ -1304,6 +1331,7 @@ namespace ecs {
 		}
 		task.chain.depth = 1;
 		task.chain.frames[0].step = 0;
+		task.boundForSleep = sleepsAhead(task);
 		runSteps(actor, nullptr);
 	}
 
@@ -1335,7 +1363,7 @@ namespace ecs {
 		return true;
 	}
 
-	queries::QueryWorld ActionSystem::chainQueryWorld(bool readsStorageContainers, uint64_t rootGoalId) {
+	queries::QueryWorld ActionSystem::chainQueryWorld(EntityID creature, bool readsStorageContainers, uint64_t rootGoalId) {
 		queries::QueryWorld query;
 		query.navigation = world->tryGetSystem<NavigationSystem>();
 		query.chunks = chainWiring.chunks;
@@ -1344,6 +1372,10 @@ namespace ecs {
 			if (readsStorageContainers) {
 				query.storageContainers = ai->storageContainersFor(rootGoalId, query.storageContainersStamp);
 			}
+		}
+		if (readsStorageContainers) {
+			query.ownPackStamp = listOwnPack(*world, assets::AssetRegistry::Get(), creature, ownPack);
+			query.ownPack = ownPack;
 		}
 		query.world = world;
 		query.piles = &m_loosePiles;
@@ -1519,6 +1551,16 @@ namespace ecs {
 			}
 			fileClaims(actor);
 			return true;
+		}
+		if (progress.entryKind == ChainEntryKind::Change && lifted.quantity > 0) {
+			const auto asked = [&](ClothesStep::Kind kind) { return clothesStepFor(*world, actor.entity, kind, lifted.uniqueItem) != nullptr; };
+			if (asked(ClothesStep::Kind::PutOn)) {
+				// It is his from the moment he has it, so nobody's work moves it meanwhile.
+				noteTakenUp(*world, actor.entity, lifted.uniqueItem);
+			} else if (!asked(ClothesStep::Kind::TakeBack)) {
+				// Called off while he was taking it.
+				fileAwayStep(*world, actor.entity, lifted.uniqueItem);
+			}
 		}
 		const bool rewritten = progress.goodsTaken;
 		// A tool or other good taken on the way leaves the goal's goods' claims to be sized from the plan.

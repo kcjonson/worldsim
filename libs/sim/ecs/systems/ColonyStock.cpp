@@ -12,6 +12,7 @@
 #include "../UniqueItems.h"
 #include "../World.h"
 #include "../components/Inventory.h"
+#include "../components/LaidByPack.h"
 #include "../components/Location.h"
 #include "../components/Memory.h"
 #include "../components/StorageConfiguration.h"
@@ -114,7 +115,7 @@ namespace ecs {
 			if (stack.place == ItemPlace::Pile) {
 				return remembered(stack.holder);
 			}
-			return world.hasComponent<ColonyMember>(stack.holder) ||
+			return world.hasComponent<ColonyMember>(stack.holder) || world.hasComponent<LaidByPack>(stack.holder) ||
 				   (world.hasComponent<StorageConfiguration>(stack.holder) && knowledge.knows(world, registry, stack.holder));
 		};
 		forEachPlacedStack(world, [&](const PlacedStack& stack) {

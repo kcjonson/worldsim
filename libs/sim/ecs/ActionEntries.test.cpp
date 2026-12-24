@@ -5,6 +5,7 @@
 
 #include "ShippedConfig.test.h"
 #include "ThoughtTesting.test.h"
+#include "systems/ShippedPriorityConfig.test.h"
 
 #include <assets/EntryLoader.h>
 #include <assets/ShippedEntries.test.h>
@@ -28,6 +29,12 @@
 namespace ecs::test {
 
 	namespace {
+		/// The rungs the shipped behaviors name.
+		std::vector<std::string> shippedRungs() {
+			EXPECT_TRUE(loadShippedPriorityConfig());
+			return assets::PriorityConfig::Get().rungs();
+		}
+
 
 		/// The shipped behaviors, actions, and facts copied under a fresh temp root, for a case to change one thing in.
 		class ActionEntriesTest : public ::testing::Test {
@@ -62,7 +69,7 @@ namespace ecs::test {
 
 			/// The library in the temp root; fails the test when it does not load.
 			[[nodiscard]] assets::EntryLibrary loaded() const {
-				assets::EntrySources sources{.configRoot = root};
+				assets::EntrySources sources{.configRoot = root, .rungs = shippedRungs()};
 				sources.definitionId = [](std::string_view name) -> std::optional<uint32_t> {
 					const auto found = assets::testing::shippedDefinitionNames().find(name);
 					return found == assets::testing::shippedDefinitionNames().end() ? std::nullopt : std::optional<uint32_t>(found->second);
@@ -457,7 +464,7 @@ namespace ecs::test {
 	}
 
 	TEST_F(ActionEntriesTest, AThoughtSourceNamingAnActionGroupIsAnError) {
-		assets::EntrySources sources{.configRoot = root};
+		assets::EntrySources sources{.configRoot = root, .rungs = shippedRungs()};
 		sources.definitionId = [](std::string_view name) -> std::optional<uint32_t> {
 			const auto found = assets::testing::shippedDefinitionNames().find(name);
 			return found == assets::testing::shippedDefinitionNames().end() ? std::nullopt : std::optional<uint32_t>(found->second);

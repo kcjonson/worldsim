@@ -265,6 +265,15 @@ namespace assets {
 	/// A hunt's end: the target creature dies, and what its huntable yields is left where it fell.
 	struct KillEffect {};
 
+	/// The step's garment goes on the creature.
+	struct WearEffect {};
+
+	/// The step's garment comes off the creature; or, with `what="gear"`, the packs and armour it has on, laid down where it
+	/// stands until it wakes.
+	struct UndressEffect {
+		bool gear = false;
+	};
+
 	using EffectRow = std::variant<
 		RestoreEffect,
 		ConsumeEffect,
@@ -275,11 +284,14 @@ namespace assets {
 		SpawnEffect,
 		InstallEffect,
 		DamageEffect,
-		KillEffect>;
+		KillEffect,
+		WearEffect,
+		UndressEffect>;
 
 	/// What an action works on, for matching an action group's member to its step's target.
 	struct ActionTarget {
-		enum class Kind : uint8_t { Capability, LooseItem, Packaged };
+		/// Clothes and Armour are a garment by what its definition says it is (GarmentDef::armour).
+		enum class Kind : uint8_t { Capability, LooseItem, Packaged, Clothes, Armour };
 		Kind		   kind = Kind::Capability;
 		CapabilityType capability = CapabilityType::Edible;
 	};
@@ -476,6 +488,21 @@ namespace assets {
 		std::vector<NeedId> searchesFor;
 	};
 
+	/// A `<changeClothes>` row: the chains a creature runs through the changes of clothes it has been given
+	/// (ecs::changeClothes), one garment at a time and in the order given.
+	struct ChangeClothesRow {
+		EntryReference<ChainEntry> putOn;
+		EntryReference<ChainEntry> takeOff;
+		/// Carries what came off, and has no place on the creature, to the storage container it goes in.
+		EntryReference<ChainEntry> putAway;
+		/// Picks up again what the creature set down to have a hand for a garment.
+		EntryReference<ChainEntry> takeBack;
+		/// The row's rung, as its position in the arbitration ladder.
+		uint8_t rung = 0;
+		/// How far the creature takes what came off to a storage container, metres.
+		float putAwayWithin = 0.0F;
+	};
+
 	/// The one placeholder a low-mood behavior's label may name, in a behavior whose `<lowMood>` draws a `<target>`: the
 	/// target, a colonist by his name, a storage container by the item it holds, any other thing by its label.
 	inline constexpr std::array<std::string_view, 1> kLowMoodLabelPlaceholders = {"{target}"};
@@ -560,6 +587,7 @@ namespace assets {
 		std::vector<EntryHandle<NeedEntry>> needs;
 		std::vector<IdleRow>				idle;
 		std::optional<LowMoodEntry>			lowMood;
+		std::optional<ChangeClothesRow>		changeClothes;
 	};
 
 	// --- Colony work and orders ------------------------------------------------------------------------
@@ -810,6 +838,9 @@ namespace assets {
 		NeedId need;
 		float  upTo = 0.0F;
 	};
+
+	/// The `<changeClothes>` row of the one behavior of `creature` that has one; null for a creature that never changes.
+	[[nodiscard]] const ChangeClothesRow* changeClothesOf(const EntryLibrary& library, const CreatureEntry& creature);
 
 	/// The fill of the take at `step` of `chain`: the first open-ended `<consume>` of a later `do` in the chain (an action
 	/// it names, not a group's member); none when no later step eats one.

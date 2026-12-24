@@ -279,7 +279,12 @@ namespace queries {
 		const ecs::PlacedItemIndex* placedItems = nullptr;
 		std::span<const KnownStorageContainer> storageContainers;
 		/// Moves whenever `storageContainers` or what they hold changes; a recorded wait and colony_stock read it.
-		uint64_t			 storageContainersStamp = 0;
+		uint64_t storageContainersStamp = 0;
+		/// What is in the pack the creature laid by to sleep, one row an item as in a storage container (ecs::listOwnPack).
+		/// Theirs alone: colony_stock leaves it out, and so does a request for shared goods only, but one for a tool.
+		std::span<const KnownStorageContainer> ownPack;
+		/// Moves whenever `ownPack` does; a recorded wait reads it.
+		uint64_t			 ownPackStamp = 0;
 		const RegrowthQuery* regrowth = nullptr;
 		/// TimeSystem::simulationSeconds, the clock regrowth and sightings are stamped on.
 		double now = 0.0;
@@ -559,6 +564,7 @@ namespace queries {
 			double	 readyAt = 0.0;
 			uint64_t verdictGeneration = 0;
 			uint64_t storageContainersStamp = 0;
+			uint64_t ownPackStamp = 0;
 			/// The goal, the claim reading's kinds, tiers, and exclusion, the traits, and the keep key it was asked
 			/// with.
 			uint64_t requestStamp = 0;

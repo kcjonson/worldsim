@@ -21,6 +21,7 @@ add_library(geometry
     globe/Frame.cpp
     globe/Place.cpp
     globe/PlacePredicates.cpp
+    globe/StructureJoin.cpp
     globe/ShoreThinning.cpp
     globe/WaterOutline.cpp
     silhouette/Silhouette.cpp

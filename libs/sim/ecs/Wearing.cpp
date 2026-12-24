@@ -36,14 +36,18 @@ namespace ecs {
 		return off;
 	}
 
-	std::vector<Goods> putOn(World& world, EntityID colonist, Goods garment) {
+	std::vector<Goods> putOn(World& world, EntityID colonist, Goods garment, const std::string& putOnFor) {
 		std::vector<Goods> off;
 		auto*			   inventory = world.getComponent<Inventory>(colonist);
 		if (inventory == nullptr || !world.hasComponent<Colonist>(colonist) || garment.uniqueItems().size() != 1 || garmentDefOf(garment.defName()) == nullptr) {
 			off.push_back(std::move(garment));
 			return off;
 		}
-		setOwner(world, garment.uniqueItems().front(), colonist);
+		const EntityID item = garment.uniqueItems().front();
+		setOwner(world, item, colonist);
+		if (auto* thing = world.getComponent<UniqueItem>(item)) {
+			thing->putOnFor = putOnFor;
+		}
 		for (const EntityID clashing : wouldComeOff(*inventory, garment.defName())) {
 			off.push_back(takeOff(world, colonist, clashing));
 		}
@@ -64,7 +68,15 @@ namespace ecs {
 		}
 		Goods off = liftFrom(*worn, 1);
 		inventory->worn.erase(worn);
+		if (auto* thing = world.getComponent<UniqueItem>(garment)) {
+			thing->putOnFor.clear();
+		}
 		return off;
+	}
+
+	bool comesOffToSleep(const std::string& defName) {
+		const assets::GarmentDef* garment = garmentDefOf(defName);
+		return garment != nullptr && (garment->onBack || garment->armour);
 	}
 
 	void dressIn(World& world, EntityID colonist, const WornLooks& looks) {

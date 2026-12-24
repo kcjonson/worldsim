@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Putting on a garment he has and taking off one he has on. Armour has straps and buckles; the rest is pulled on. See
+     /docs/technical/queries-and-chains.md (Changing clothes). -->
+<actions>
+  <action id="put_on_clothes" label="Put on" motion="work" on="clothes" seconds="20" hands="free" interruptable="true">
+    <wear/>
+  </action>
+  <action id="put_on_armour" label="Put on" motion="work" on="armour" seconds="90" hands="free" interruptable="true">
+    <wear/>
+  </action>
+  <actionGroup id="put_on">put_on_clothes put_on_armour</actionGroup>
+  <action id="take_off_clothes" label="Take off" motion="work" on="clothes" seconds="15" hands="free" interruptable="true">
+    <undress/>
+  </action>
+  <action id="take_off_armour" label="Take off" motion="work" on="armour" seconds="60" hands="free" interruptable="true">
+    <undress/>
+  </action>
+  <actionGroup id="take_off">take_off_clothes take_off_armour</actionGroup>
+  <!-- Before sleep: every pack and piece of armour he has on, laid beside him, the pack with what is in it. They go
+       back on once he is up (<changeClothes>). -->
+  <action id="lay_gear_by" label="Take off pack and armour" motion="work" seconds="60" hands="any" interruptable="true">
+    <undress what="gear"/>
+  </action>
+</actions>

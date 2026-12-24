@@ -1836,6 +1836,9 @@ namespace {
 				m_pendingSpawns.addDrop(std::move(goods), at, fallback);
 			};
 			actionSystem.setDropResourceCallback(enqueueResourceDrop);
+			actionSystem.setLayGearByCallback([this](ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback) {
+				m_pendingSpawns.addDrop(std::move(goods), at, fallback, ecs::DropOrder::CloseFirst);
+			});
 			constructionSystem.setDropResourceCallback(enqueueResourceDrop);
 			aiDecisionSystem.setDropResourceCallback(enqueueResourceDrop);
 			aiDecisionSystem.setSetDownSpotCallback([this](world::WorldPoint at) { return m_placementSystem->crateSetDownSpot(at); });
@@ -2373,8 +2376,8 @@ namespace {
 			// before it is down, so a run of them sits side by side.
 			m_pendingSpawns.land(
 				[this](const std::string& crate, world::WorldPoint station) { m_placementSystem->spawnCrate(crate, station); },
-				[this](ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback) {
-					m_placementSystem->dropPiles(std::move(goods), at, fallback);
+				[this](ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback, ecs::DropOrder order) {
+					m_placementSystem->dropPiles(std::move(goods), at, fallback, order);
 				}
 			);
 		}

@@ -19,6 +19,7 @@
 #include <ecs/components/Location.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/StorageConfiguration.h>
+#include <ecs/components/Task.h>
 #include <ecs/ChunkHolding.h>
 #include <ecs/CreaturePose.h>
 #include <ecs/EntityPosition.h>
@@ -486,7 +487,9 @@ namespace world_sim {
 			);
 		}
 		for (auto [entity, location, action] : ecsWorld->view<ecs::Location, ecs::Action>()) {
-			if (!action.asleep()) {
+			// Somebody laying their gear by lies down there next.
+			const auto* task = ecsWorld->getComponent<ecs::Task>(entity);
+			if (!action.asleep() && (task == nullptr || !task->boundForSleep || task->state != ecs::TaskState::Arrived)) {
 				continue;
 			}
 			// He lies with his hips where he stood, or with his head where the item he sleeps on puts it, his feet the way he
@@ -495,7 +498,7 @@ namespace world_sim {
 			const float				headingRadians = heading != nullptr ? heading->radians : 0.0F;
 			glm::vec2				toFeet{std::cos(headingRadians), std::sin(headingRadians)};
 			world::WorldPoint		hips = location.point;
-			const ecs::CreaturePose pose = ecs::creaturePose(*ecsWorld, entity);
+			const ecs::CreaturePose pose = action.asleep() ? ecs::creaturePose(*ecsWorld, entity) : ecs::poseToSleepIn(*ecsWorld, entity);
 			if (pose.turnRadians.has_value()) {
 				toFeet = {-std::sin(*pose.turnRadians), std::cos(*pose.turnRadians)};
 			}
@@ -564,7 +567,7 @@ namespace world_sim {
 		};
 	}
 
-	void PlacementSystem::dropPiles(ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback) {
+	void PlacementSystem::dropPiles(ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback, ecs::DropOrder order) {
 		const std::string			   defName = goods.defName();
 		const uint32_t				   quantity = goods.quantity();
 		const assets::AssetRegistry&   registry = assets::AssetRegistry::Get();
@@ -593,7 +596,7 @@ namespace world_sim {
 			 .kept = [&sites](world::WorldPoint point) { return ecs::anyFootprintContains(sites, point); },
 			 .offWalls = offWalls(frame, within),
 			 .offThings = offThings(frame, sites, within)},
-			fallback
+			fallback, ecs::DropSearch::Anywhere, order
 		);
 		const uint32_t defNameId = registry.getDefNameId(defName);
 		for (const auto& [index, added] : plan.topUps) {
