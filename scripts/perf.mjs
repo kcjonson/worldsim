@@ -92,7 +92,7 @@ const kBatchPort = 8097;
 // their own stall timeout (capture.mjs).
 const kLaunchTimeoutMs = 180000;
 const kTakeTimeoutMs = 20 * 60000;
-const kMenuSettleMs = 3000;
+const kSplashSettleMs = 3000;
 // After loading, the chunks round the view go on being made for a while
 const kGameSettleMs = 10000;
 const kWindows = process.platform === 'win32';
@@ -411,13 +411,13 @@ async function getJsonOrNull(url, timeoutMs = 2000) {
 }
 
 // Launches the snapshot's game, runs `body` once its game scene is ready, and closes the game by its
-// port. It opens on the game scene, or with `throughMenu` as a player does: the splash and the menu, then
-// Quick Start, whose loading `body` is told in seconds. A load that fails (the loading scene's `failed`), a launch that isn't ready in time, and a
+// port. It opens on the game scene, or with `throughSplash` on the splash, which readies the assets and the
+// ground as for a player, and then on a Quick Start, whose loading `body` is told in seconds. A load that fails (the loading scene's `failed`), a launch that isn't ready in time, and a
 // take that runs past its limit all fail the take with what the game said.
-async function withGame(dir, port, body, { throughMenu = false } = {}) {
+async function withGame(dir, port, body, { throughSplash = false } = {}) {
 	const base = `http://127.0.0.1:${port}`;
 	if (await answers(`${base}/api/state?what=scene`)) throw new Error(`something already answers on port ${port}`);
-	const child = spawn(path.join(dir, kWindows ? 'world-sim.exe' : 'world-sim'), [...(throughMenu ? [] : ['--scene=game']), '--no-settings', '--http-port', String(port)], { cwd: dir, stdio: 'ignore' });
+	const child = spawn(path.join(dir, kWindows ? 'world-sim.exe' : 'world-sim'), [...(throughSplash ? [] : ['--scene=game']), '--no-settings', '--http-port', String(port)], { cwd: dir, stdio: 'ignore' });
 	let exited = false;
 	child.on('exit', () => { exited = true; });
 	child.on('error', () => { exited = true; });
@@ -426,11 +426,11 @@ async function withGame(dir, port, body, { throughMenu = false } = {}) {
 	const inGame = () => answers(`${base}/api/state?what=colonists`);
 	try {
 		let loadSeconds = null;
-		if (throughMenu) {
-			await waitFor(async () => topScene(await readScene())?.name === 'main_menu', 500);
-			await sleep(kMenuSettleMs);
+		if (throughSplash) {
+			await waitFor(async () => topScene(await readScene())?.state?.done === true, 500);
+			await sleep(kSplashSettleMs);
 			const asked = Date.now();
-			if (!(await answers(`${base}/api/control?action=scene&scene=game`))) throw new Error('the menu did not start the game');
+			if (!(await answers(`${base}/api/control?action=scene&scene=game`))) throw new Error('the splash did not start the game');
 			await waitFor(inGame, 20);
 			loadSeconds = (Date.now() - asked) / 1000;
 		} else {
@@ -783,7 +783,7 @@ async function budgetRun(dir, benchExe, port) {
 		} finally {
 			memory.stop();
 		}
-	}, { throughMenu: true });
+	}, { throughSplash: true });
 	const views = await withGame(dir, port, async (gamePid, seconds) => {
 		loadSeconds.push(seconds);
 		progress(`loaded in ${seconds.toFixed(2)} s`);
@@ -793,7 +793,7 @@ async function budgetRun(dir, benchExe, port) {
 			captures[view] = await capture({ port, gamePid, log: progress, ...viewCapture(view), scroll: false });
 		}
 		return captures;
-	}, { throughMenu: true });
+	}, { throughSplash: true });
 	const bench = await runBenchmarks({ exe: benchExe, planet: kSharedPlanet, repetitions: kBenchTargets.sim.repetitions, filter: 'BM_OrderToFirstStep', log: progress });
 	if (bench.benchmarks.length === 0) throw new Error(`no route was timed: ${bench.errors.map((entry) => entry.message).join('; ') || 'this build has no BM_OrderToFirstStep'}`);
 	const voidReasons = [

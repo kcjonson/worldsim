@@ -32,8 +32,8 @@ test('the table has a row a line, a column a run, and how far the runs lie apart
 	const rows = budgetTable([run(4, 1), run(6, 1.5)]).split('\n');
 	assert.equal(rows[0], '| What | Run 1 | Run 2 | Apart |');
 	assert.ok(rows.includes('| Loading Quick Start | 4.50 s | 6.50 s | 36% |'));
-	assert.ok(rows.includes('| Frame time, river at zoom 3: graphics card | 2.00 ms | 3.00 ms | 40% |'));
-	assert.ok(rows.includes('| Route, asking to first step, 20 at once | 5.00 ms | 5.00 ms | 0% |'));
-	assert.ok(rows.includes('| Panning at zoom 0.25: frames with any | 25.0 % of frames | 25.0 % of frames | 0% |'));
-	assert.ok(rows.includes('| Panning at zoom 0.25: unmade ground, mean | 0.00 % of the screen | 0.00 % of the screen | 0% |'));
+	assert.ok(rows.includes('| Frame, river at zoom 3: whole / graphics card / main thread | 8.00 / 2.00 / 3.00 ms | 8.00 / 3.00 / 3.00 ms | 0% / 40% / 0% |'));
+	assert.ok(rows.includes('| Route from asking to the first step, 20 at once | 5.000 ms | 5.000 ms | 0% |'));
+	assert.ok(rows.includes('| Pan at zoom 0.25, unmade ground: worst / mean | 50.00 / 0.00 % of the screen | 50.00 / 0.00 % of the screen | 0% / 0% |'));
+	assert.ok(rows.includes('| Pan at zoom 0.25, frames with any | 1 of 4 | 1 of 4 | 0% |'));
 });

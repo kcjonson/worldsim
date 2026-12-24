@@ -40,52 +40,51 @@ export function memoryReading(rows, pick) {
 	return { processMb: of(rows.map((row) => row.processMb)), graphicsMb: of(rows.map((row) => row.graphicsMb)) };
 }
 
-// The lines of the table for one run: [{ line, value, unit, digits }]. `views` and `pan` are captures;
-// a frame is the median of its samples, its graphics and main-thread times apart, because at a light
-// view the frame itself reads the 120 fps cap.
+// The lines of the table for one run: [{ line, values, unit, digits }], a line's values read together.
+// `views` and `pan` are captures. A frame is the median of its samples, with its graphics and main-thread
+// times beside it, because at a light view the frame itself reads the 120 fps cap.
 export function budgetLines({ loadSeconds, afterLoading, highestInPan, views, pan, routes }) {
 	const lines = [];
-	const add = (line, value, unit, digits) => lines.push({ line, value, unit, digits });
-	add('Loading Quick Start', mean(loadSeconds), 's', 2);
-	add("The process's memory, after loading", afterLoading.processMb, 'MB', 0);
-	add("The process's memory, highest in the pan", highestInPan.processMb, 'MB', 0);
-	add("The graphics card's memory, after loading", afterLoading.graphicsMb, 'MB', 0);
-	add("The graphics card's memory, highest in the pan", highestInPan.graphicsMb, 'MB', 0);
+	const add = (line, unit, digits, ...values) => lines.push({ line, unit, digits, values });
+	add('Loading Quick Start', 's', 2, mean(loadSeconds));
+	add("The process's memory: after loading / highest in the pan", 'MB', 0, afterLoading.processMb, highestInPan.processMb);
+	add("The graphics card's memory: after loading / highest in the pan", 'MB', 0, afterLoading.graphicsMb, highestInPan.graphicsMb);
 	for (const [view, capture] of Object.entries(views)) {
 		for (const { scenario, samples } of capture.scenarios) {
-			const name = `Frame time, ${view} at zoom ${scenario.replace('idle zoom=', '')}`;
-			add(`${name}: whole frame`, median(samples.map((sample) => sample.frameTimeMs)), 'ms', 2);
-			add(`${name}: graphics card`, median(samples.map((sample) => sample.gpuMs)), 'ms', 2);
-			add(`${name}: main thread`, median(samples.map((sample) => sample.sceneUpdateMs + sample.sceneRenderMs)), 'ms', 2);
+			add(`Frame, ${view} at zoom ${scenario.replace('idle zoom=', '')}: whole / graphics card / main thread`, 'ms', 2,
+				median(samples.map((sample) => sample.frameTimeMs)),
+				median(samples.map((sample) => sample.gpuMs)),
+				median(samples.map((sample) => sample.sceneUpdateMs + sample.sceneRenderMs)));
 		}
 	}
 	for (const { name, realTimeMs, ticks } of routes) {
 		const colonists = name.split('/')[1];
-		const who = `Route, asking to first step, ${colonists === '1' ? 'one colonist' : `${colonists} at once`}`;
-		add(who, realTimeMs, 'ms', 2);
-		add(`${who}, in game ticks`, ticks, '', 1);
+		const who = colonists === '1' ? 'one colonist' : `${colonists} at once`;
+		add(`Route from asking to the first step, ${who}`, 'ms', 3, realTimeMs);
+		add(`The same, ${who}`, 'game ticks', 1, ticks);
 	}
 	for (const { scenario, unmade } of pan.scenarios) {
-		const name = `Panning at zoom ${scenario.replace('pan zoom=', '')}`;
-		add(`${name}: unmade ground, worst`, unmade.worstPct, '% of the screen', 1);
-		add(`${name}: unmade ground, mean`, unmade.meanPct, '% of the screen', 2);
-		add(`${name}: frames with any`, (100 * unmade.framesWithUnmade) / unmade.frames, `% of frames`, 1);
-		add(`${name}: frame, median`, unmade.frameMs.p50, 'ms', 2);
-		add(`${name}: frame, 99th percentile`, unmade.frameMs.p99, 'ms', 2);
-		add(`${name}: frame, longest`, unmade.frameMs.max, 'ms', 1);
+		const name = `Pan at zoom ${scenario.replace('pan zoom=', '')}`;
+		add(`${name}, unmade ground: worst / mean`, '% of the screen', 2, unmade.worstPct, unmade.meanPct);
+		add(`${name}, frames with any`, `of ${unmade.frames}`, 0, unmade.framesWithUnmade);
+		add(`${name}, frame: median / 99th percentile / longest`, 'ms', 1, unmade.frameMs.p50, unmade.frameMs.p99, unmade.frameMs.max);
 	}
 	return lines;
 }
 
-// One row a line, a column a run, and how far the runs lie apart as a share of their mean
+// How far the runs lie apart, as a share of their mean
+function spreadPct(values) {
+	const middle = mean(values);
+	return middle === 0 ? 0 : (100 * (Math.max(...values) - Math.min(...values))) / middle;
+}
+
+// One row a line, a column a run, and each value's spread
 export function budgetTable(runs) {
 	const columns = runs.map(budgetLines);
-	const rows = columns[0].map(({ line, unit, digits }, i) => {
-		const values = columns.map((lines) => lines[i].value);
-		const middle = mean(values);
-		const apart = middle === 0 ? 0 : (100 * (Math.max(...values) - Math.min(...values))) / middle;
-		const cells = values.map((value) => `${value.toFixed(digits)}${unit ? ` ${unit}` : ''}`);
-		return `| ${line} | ${cells.join(' | ')} | ${values.length > 1 ? `${apart.toFixed(0)}%` : ''} |`;
+	const rows = columns[0].map(({ line, digits, values }, row) => {
+		const cells = columns.map((lines) => `${lines[row].values.map((value) => value.toFixed(digits)).join(' / ')} ${lines[row].unit}`);
+		const apart = values.map((_, i) => `${spreadPct(columns.map((lines) => lines[row].values[i])).toFixed(0)}%`);
+		return `| ${line} | ${cells.join(' | ')} | ${runs.length > 1 ? apart.join(' / ') : ''} |`;
 	});
 	return [`| What | ${runs.map((_, i) => `Run ${i + 1}`).join(' | ')} | Apart |`, `|---|${runs.map(() => '---|').join('')}---|`, ...rows].join('\n');
 }
