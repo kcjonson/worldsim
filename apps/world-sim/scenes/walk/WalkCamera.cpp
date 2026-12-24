@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 namespace world_sim::walk {
 
@@ -39,13 +40,13 @@ namespace world_sim::walk {
 	}
 
 	void WalkCamera::zoomIn() {
-		levelIndex = std::min(levelIndex + 1, world::kZoomLevels.size() - 1);
-		level = world::kZoomLevels[levelIndex];
+		const auto next = std::ranges::upper_bound(world::kZoomLevels, level);
+		level = next != world::kZoomLevels.end() ? *next : level;
 	}
 
 	void WalkCamera::zoomOut() {
-		levelIndex -= levelIndex > 0 ? 1 : 0;
-		level = world::kZoomLevels[levelIndex];
+		const auto here = std::ranges::lower_bound(world::kZoomLevels, level);
+		level = here != world::kZoomLevels.begin() ? *std::prev(here) : level;
 	}
 
 	void WalkCamera::setZoom(float wanted) {

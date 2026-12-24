@@ -6,8 +6,6 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
-#include <cstddef>
-
 namespace world_sim::walk {
 
 	// The game's camera (world/camera/WorldCamera.h) on a globe: the same zoom levels, speed, and easing.
@@ -22,6 +20,7 @@ namespace world_sim::walk {
 		void move(const glm::dvec2& way, double seconds, double radiusMeters);
 		void update(double seconds, double radiusMeters);
 
+		// To the game's next level from any zoom.
 		void  zoomIn();
 		void  zoomOut();
 		void  setZoom(float level);
@@ -31,10 +30,9 @@ namespace world_sim::walk {
 		worldview::globe::GroundCamera ground(double radiusMeters, const glm::dvec2& viewport) const;
 
 	  private:
-		glm::dvec3	middle{1.0, 0.0, 0.0};
-		glm::dvec3	target{1.0, 0.0, 0.0};
-		std::size_t levelIndex = 6;
-		float		level = 3.0F;
+		glm::dvec3 middle{1.0, 0.0, 0.0};
+		glm::dvec3 target{1.0, 0.0, 0.0};
+		float	   level = 3.0F;
 	};
 
 } // namespace world_sim::walk

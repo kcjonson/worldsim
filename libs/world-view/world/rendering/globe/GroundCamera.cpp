@@ -24,8 +24,4 @@ namespace worldview::globe {
 		return glm::normalize(upAxis * radius + eastAxis * meters.x + southAxis * meters.y);
 	}
 
-	double GroundCamera::reachMeters() const {
-		return 0.5 * glm::length(size) / scale;
-	}
-
 } // namespace worldview::globe

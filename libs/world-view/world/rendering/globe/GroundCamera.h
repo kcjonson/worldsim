@@ -35,9 +35,6 @@ namespace worldview::globe {
 		// The direction to a spot on the flat ground.
 		glm::dvec3 directionAt(const glm::dvec2& meters) const;
 
-		// From the middle of the view to its corner.
-		double reachMeters() const;
-
 	  private:
 		glm::dvec3 upAxis;
 		glm::dvec3 eastAxis;
