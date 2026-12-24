@@ -46,10 +46,15 @@ namespace world_sim {
 			return first == std::string_view::npos ? std::string_view{} : text.substr(first, text.find_last_not_of(' ') - first + 1);
 		}
 
-		// The clock's whole hours; a planet whose sun stands still has no clock, and reads as one of 24.
+		// The hours that start in a day, but for one with less than a minute in it: the default planet's day is 24 hours and a
+		// fraction of a second. A planet whose sun stands still has no clock, and reads as one of 24.
 		int hoursInDayOf(const ecs::World& world) {
 			const double seconds = world.getSystem<ecs::TimeSystem>().solarDaySeconds();
-			return std::isfinite(seconds) ? std::max(2, static_cast<int>(std::ceil(seconds / ecs::kSimulationSecondsPerGameHour))) : 24;
+			return std::isfinite(seconds)
+					   ? std::max(
+							 2, static_cast<int>(std::ceil((seconds - ecs::kSimulationSecondsPerGameMinute) / ecs::kSimulationSecondsPerGameHour))
+						 )
+					   : 24;
 		}
 
 	} // namespace
@@ -69,21 +74,19 @@ namespace world_sim {
 		if (colonist.has_value() && std::ranges::find(people, *colonist, &Colonist::id) == people.end()) {
 			colonist.reset();
 		}
-		if (colony == nullptr || (samePeople && colonist == readFor && revision == colony->revision())) {
+		if (colony == nullptr) {
 			return false;
 		}
 		hours = hoursInDayOf(world);
+		if (samePeople && colonist == readFor && revision == colony->revision()) {
+			return false;
+		}
 		readRows();
 		return true;
 	}
 
 	void ConditionsModel::show(std::optional<ecs::EntityID> newColonist) {
 		colonist = newColonist;
-	}
-
-	std::string ConditionsModel::nameOf(ecs::EntityID id) const {
-		const auto found = std::ranges::find(people, id, &Colonist::id);
-		return found == people.end() ? std::string{} : found->name;
 	}
 
 	const ConditionsModel::Row* ConditionsModel::row(ConditionId id) const {
@@ -180,23 +183,27 @@ namespace world_sim {
 		}
 	}
 
+	ConditionsModel::Hours ConditionsModel::keptApart(Hours wanted, Hours before) const {
+		if (wanted.from != wanted.to) {
+			return wanted;
+		}
+		const bool fromIsNew = wanted.from != before.from;
+		const bool wentUp = fromIsNew ? wanted.from > before.from : wanted.to > before.to;
+		int&	   givesWay = fromIsNew ? wanted.to : wanted.from;
+		givesWay = (givesWay + (wentUp ? 1 : hours - 1)) % hours;
+		return wanted;
+	}
+
 	void ConditionsModel::setHours(ConditionId id, int from, int to) {
 		const Row* now = row(id);
 		if (now == nullptr) {
 			return;
 		}
-		if (from == to) {
-			// The end that was not moved gives way, the way the other was going.
-			if (now->fromHour != from) {
-				to = (to + (from > now->fromHour ? 1 : hours - 1)) % hours;
-			} else {
-				from = (from + (to > now->toHour ? 1 : hours - 1)) % hours;
-			}
-		}
+		const Hours apart = keptApart({.from = from, .to = to}, {.from = now->fromHour, .to = now->toHour});
 		if (colonist.has_value()) {
-			colony->setHours(*colonist, id, from, to);
+			colony->setHours(*colonist, id, apart.from, apart.to);
 		} else {
-			colony->setHours(id, from, to);
+			colony->setHours(id, apart.from, apart.to);
 		}
 	}
 
@@ -204,8 +211,9 @@ namespace world_sim {
 		TriggeringCondition condition{.definition = offer.definition, .work = offer.work};
 		if (const ClothingCondition* definition = colony->definitions().find(offer.definition);
 			definition != nullptr && definition->asks == ConditionAsks::Hours) {
-			condition.fromHour = kNewFromHour % hours;
-			condition.toHour = kNewToHour % hours;
+			const Hours start = keptApart({.from = kNewFromHour % hours, .to = kNewToHour % hours}, {});
+			condition.fromHour = start.from;
+			condition.toHour = start.to;
 		}
 		return colonist.has_value() ? colony->addCondition(*colonist, std::move(condition))
 									: std::optional(colony->addCondition(std::move(condition)));
@@ -284,7 +292,7 @@ namespace world_sim {
 	}
 
 	void ConditionsModel::addWorkOffers(
-		std::vector<Offer>& all, const ClothingCondition& definition, int depth, std::string_view search
+		std::vector<Offer>& all, const ClothingCondition& definition, int depth, std::string_view search, bool unfolded
 	) const {
 		std::size_t position = 0;
 		while (position < workRows.size()) {
@@ -295,13 +303,13 @@ namespace world_sim {
 			  });
 			const std::string	   key = definition.id + "/" + row.id;
 			const bool			   canFold = branch.size() > 1;
-			const bool			   folded = canFold && search.empty() && isFolded(key, true);
+			const bool			   folded = canFold && !unfolded && isFolded(key, true);
 			if (found) {
 				all.push_back({
 					.key = key,
 					.text = filledIn(definition.label, kWork, row.doing),
 					.depth = depth + static_cast<int>(row.depth),
-					.canFold = canFold && search.empty(),
+					.canFold = canFold && !unfolded,
 					.folded = folded,
 					.canPick = true,
 					.isListed = isListed(definition, row.id),
@@ -313,7 +321,8 @@ namespace world_sim {
 		}
 	}
 
-	std::vector<ConditionsModel::Offer> ConditionsModel::offers(std::string_view search) const {
+	std::vector<ConditionsModel::Offer> ConditionsModel::offers(std::string_view typed) const {
+		const std::string_view				  search = trimmed(typed);
 		const std::vector<ClothingCondition>& definitions = colony->definitions().all;
 		std::vector<std::string>			  groups;
 		for (const ClothingCondition& definition : definitions) {
@@ -329,14 +338,15 @@ namespace world_sim {
 			const bool isOne = std::ranges::count_if(definitions, isGroups) == 1 && only->label == group;
 			const std::string  key = "group/" + group;
 			const bool		   folded = search.empty() && isFolded(key, false);
+			const std::string_view inThis = says(group, search) ? std::string_view{} : search;
 			std::vector<Offer> inGroup;
 			for (const ClothingCondition& definition : definitions) {
 				if (!isGroups(definition) || folded) {
 					continue;
 				}
 				if (definition.asks == ConditionAsks::Work) {
-					addWorkOffers(inGroup, definition, 1, search);
-				} else if (const std::string text = filledIn(definition.label, kHours, "two hours"); says(text, search)) {
+					addWorkOffers(inGroup, definition, 1, inThis, !search.empty());
+				} else if (const std::string text = filledIn(definition.label, kHours, "two hours"); says(text, inThis)) {
 					inGroup.push_back({
 						.key = definition.id,
 						.text = text,
@@ -355,11 +365,12 @@ namespace world_sim {
 		return all;
 	}
 
-	std::vector<ConditionsModel::Offer> ConditionsModel::workOffers(ConditionId id, std::string_view search) const {
-		std::vector<Offer> all;
-		const Row*		   condition = row(id);
+	std::vector<ConditionsModel::Offer> ConditionsModel::workOffers(ConditionId id, std::string_view typed) const {
+		const std::string_view search = trimmed(typed);
+		std::vector<Offer>	   all;
+		const Row*			   condition = row(id);
 		if (const ClothingCondition* definition = condition != nullptr ? colony->definitions().find(condition->definition) : nullptr) {
-			addWorkOffers(all, *definition, 0, search);
+			addWorkOffers(all, *definition, 0, search, !search.empty());
 		}
 		return all;
 	}

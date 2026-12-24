@@ -2,7 +2,6 @@
 
 #include "DialogSize.h"
 
-#include "scenes/game/ui/dialogs/conditions/ConditionRow.h"
 #include "scenes/shared/SalalUi.h"
 
 #include <sitka/Context.h>
@@ -11,6 +10,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <initializer_list>
 #include <string>
 #include <utility>
 
@@ -28,6 +28,7 @@ namespace world_sim {
 		constexpr float kCloseRoom = 36.0F;	  // and its close button, with a gap
 		constexpr float kHeaderLine = 24.0F;
 		constexpr float kFooterGap = 12.0F;
+		constexpr float kPastTheEnds = ConditionRow::kHeight; // a row dropped this near past the first or the last takes its place
 		constexpr float kDragEdge = 40.0F;	   // this near the list's top or bottom a dragged row scrolls it
 		constexpr float kDragScroll = 480.0F; // px a second
 
@@ -55,6 +56,7 @@ namespace world_sim {
 		sized = false;
 		added.reset();
 		peopleShown.clear();
+		whoseShown.reset();
 		dialog = sitka::Dialog::open(
 			opener,
 			{
@@ -93,7 +95,6 @@ namespace world_sim {
 
 	void ConditionsDialog::build(sitka::Dialog& shown) {
 		const sitka::Theme& theme = shown.getContext()->getTheme();
-		const float			ring = focusRingReach(theme);
 		const float			controlHeight = sitka::sizeMetrics(theme, sitka::ControlSize::Sm).controlHeight;
 		const auto			content = shown.content();
 
@@ -148,6 +149,16 @@ namespace world_sim {
 			.onPress = [this] { openAdd(); },
 		});
 		addFooter(*content.get());
+		// The rows take what is dropped on them, and this what is dropped just past them. The keys have the rows alone.
+		shown.panel().get()->setDropTarget({
+			.accepts = [this](const sitka::Drag& drag) { return endPlaceFor(drag).has_value(); },
+			.onDragLeave = [this](const sitka::Drag& /*drag*/) { showEndMark(nullptr); },
+			.onDrop =
+				[this](const sitka::Drag& drag) {
+					showEndMark(nullptr);
+					model.move(*ConditionRow::carriedBy(drag), *endPlaceFor(drag));
+				},
+		});
 	}
 
 	void ConditionsDialog::addFooter(sitka::Component& content) {
@@ -231,6 +242,10 @@ namespace world_sim {
 				dialog.get()->getContext()->closeOverlay(menu->self());
 			}
 		}
+		if (model.shown() != whoseShown) {
+			whoseShown = model.shown();
+			closeMenus();
+		}
 		whose.get()->setValue(valueOf(model.shown()));
 		footer.get()->setVisible(model.shown().has_value());
 		copyButton.get()->setEnabled(people.size() > 1);
@@ -260,11 +275,14 @@ namespace world_sim {
 			[](sitka::Component& /*shown*/, const ConditionsModel::Row& /*row*/) {}
 		);
 		for (std::size_t place = 0; place < model.rows().size(); ++place) {
-			sitka::Component* shown = rows.get()->getContext()->find(rows.get()->getChildren()[place]);
-			static_cast<ConditionRow*>(shown)->show(model.rows()[place], place);
+			rowAt(place).show(model.rows()[place], place);
 		}
 		noRows.get()->setVisible(model.rows().empty());
 		rows.get()->setVisible(!model.rows().empty() || !sized); // it holds the room the size is worked out from
+	}
+
+	ConditionRow& ConditionsDialog::rowAt(std::size_t place) const {
+		return *static_cast<ConditionRow*>(rows.get()->getContext()->find(rows.get()->getChildren()[place]));
 	}
 
 	void ConditionsDialog::openDetail(ConditionId id, sitka::Component& opener, int player) {
@@ -340,6 +358,41 @@ namespace world_sim {
 		}
 	}
 
+	// What they do is for the list they were opened on.
+	void ConditionsDialog::closeMenus() {
+		sitka::Context& context = *dialog.get()->getContext();
+		picker.close();
+		for (sitka::Component* menu : std::initializer_list<sitka::Component*>{outfitMenu.get(), hoursMenu.get(), copyMenu.get()}) {
+			if (menu != nullptr) {
+				context.closeOverlay(menu->self());
+			}
+		}
+	}
+
+	std::optional<std::size_t> ConditionsDialog::endPlaceFor(const sitka::Drag& drag) const {
+		const std::size_t count = rows.get()->getChildren().size();
+		if (drag.via != sitka::DragVia::Pointer || !ConditionRow::carriedBy(drag).has_value() || count == 0) {
+			return std::nullopt;
+		}
+		const cedar::Rect first = rowAt(0).screenBounds();
+		const cedar::Rect last = rowAt(count - 1).screenBounds();
+		if (drag.at.y < first.y && drag.at.y >= first.y - kPastTheEnds) {
+			return 0;
+		}
+		const float bottom = last.y + last.height;
+		return drag.at.y >= bottom && drag.at.y < bottom + kPastTheEnds ? std::optional(count - 1) : std::nullopt;
+	}
+
+	void ConditionsDialog::showEndMark(const sitka::Drag* drag) {
+		const std::size_t				 count = rows.get()->getChildren().size();
+		const std::optional<std::size_t> place = drag != nullptr ? endPlaceFor(*drag) : std::nullopt;
+		for (const std::size_t end : {std::size_t{0}, count - 1}) {
+			if (end < count) {
+				rowAt(end).showMark(place == end ? drag : nullptr);
+			}
+		}
+	}
+
 	void ConditionsDialog::followDrag(float deltaTime) {
 		sitka::Component&  list = *rows.get();
 		const sitka::Drag* drag = dialog.get()->getContext()->drag();
@@ -359,6 +412,9 @@ namespace world_sim {
 		if (dragged.get() == nullptr) {
 			dragged = drag->ghost;
 			draggedFrom = list.getScroll().y;
+		}
+		if (drag->target == dialog.get()->panel()) {
+			showEndMark(drag);
 		}
 		const float fromTop = list.screenToLocal(drag->at).y;
 		const float fromBottom = list.getSize().y - fromTop;

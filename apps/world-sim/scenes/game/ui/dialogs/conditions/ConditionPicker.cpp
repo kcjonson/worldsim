@@ -73,6 +73,9 @@ namespace world_sim {
 					shown->setName(offer.folded ? "chevronRight" : "chevronDown");
 				}
 				label.get()->setEnabled(!offer.isListed);
+				if (PickerControl* shown = fold.get()) {
+					shown->setFocusable(offer.isListed); // else the label has the arrows for it
+				}
 				listed.get()->setVisible(offer.isListed);
 			}
 
@@ -94,10 +97,9 @@ namespace world_sim {
 					.flexShrink = 0.0F
 				};
 				if (offer.canFold) {
-					sitka::Ref<PickerControl> fold = addChild<PickerControl>(
+					fold = addChild<PickerControl>(
 						{.id = getId() + "_fold", .size = {kFold, kFold}, .layout = centred, .onPress = [this] { onFold(offer.key); }}
 					);
-					fold.get()->setFocusable(false); // the label has the arrows for it
 					chevron = fold.addChild<sitka::Icon>(
 						{.size = {kIcon, kIcon}, .style = {.color = theme.get(tokens::color::textDim)}, .pointerEvents = sitka::PointerEvents::None}
 					);
@@ -150,6 +152,7 @@ namespace world_sim {
 			Offer									offer;
 			std::function<void(const std::string&)> onFold;
 			std::function<void(const Offer&)>		onPick;
+			sitka::Ref<PickerControl>				fold; // none for a line with nothing under it
 			sitka::Ref<sitka::Icon>					chevron;
 			sitka::Ref<PickerControl>				label;
 			sitka::Ref<sitka::Icon>					listed;

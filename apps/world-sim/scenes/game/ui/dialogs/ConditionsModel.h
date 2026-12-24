@@ -83,7 +83,6 @@ namespace world_sim {
 		void										 show(std::optional<ecs::EntityID> colonist);
 		[[nodiscard]] std::optional<ecs::EntityID>	 shown() const { return colonist; }
 		[[nodiscard]] const std::vector<Colonist>&	 colonists() const { return people; }
-		[[nodiscard]] std::string					 nameOf(ecs::EntityID id) const;
 		[[nodiscard]] const std::vector<Row>&		 rows() const { return list; }
 		[[nodiscard]] const Row*					 row(outfits::ConditionId id) const;
 		[[nodiscard]] bool							 differs() const; // the colonist's list from the colony's
@@ -107,15 +106,25 @@ namespace world_sim {
 		void sameAsEveryone();
 
 		// Every condition there is, by group. A search finds the ones that say it, unfolded, under their groups and the rows
-		// they are in.
-		[[nodiscard]] std::vector<Offer> offers(std::string_view search) const;
+		// they are in, and all of a group whose name says it.
+		[[nodiscard]] std::vector<Offer> offers(std::string_view typed) const;
 		// Only the kinds of work, for the condition `id` to have another.
-		[[nodiscard]] std::vector<Offer> workOffers(outfits::ConditionId id, std::string_view search) const;
+		[[nodiscard]] std::vector<Offer> workOffers(outfits::ConditionId id, std::string_view typed) const;
 		void							 toggleFold(const std::string& key);
 
 	  private:
+		struct Hours {
+			int from = 0;
+			int to = 0;
+		};
+		// `wanted`, or an hour apart when they are the same: the end that isn't new since `before` gives way, the way the
+		// other went.
+		[[nodiscard]] Hours keptApart(Hours wanted, Hours before) const;
 		[[nodiscard]] bool isListed(const outfits::ClothingCondition& definition, const std::string& work) const;
-		void addWorkOffers(std::vector<Offer>& all, const outfits::ClothingCondition& definition, int depth, std::string_view search) const;
+		// Those that say `search`; `unfolded` for a list that is searched.
+		void addWorkOffers(
+			std::vector<Offer>& all, const outfits::ClothingCondition& definition, int depth, std::string_view search, bool unfolded
+		) const;
 		[[nodiscard]] bool		  isFolded(const std::string& key, bool byDefault) const { return toggled.contains(key) != byDefault; }
 		[[nodiscard]] std::string statementOf(const outfits::TriggeringCondition& condition) const;
 		void					  readRows();

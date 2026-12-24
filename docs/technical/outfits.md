@@ -181,6 +181,7 @@ Radiation would be this, a term each for `irradiated` and `radiation_dose` from 
 - A new condition goes at the bottom, but above the ones there that always hold.
 - A condition only one colonist has starts above all the colony's, or below them all when it always holds, and can be moved anywhere among them. It keeps its place by the colony's condition it stands before: it moves with that one, and stays where it is when that one is deleted. The colony's own can't be put in another order for one colonist.
 - Setting a colonist's outfits for a condition to what the colony has is the same as having no difference. No outfits at all is always a difference, even while the colony has none there either: they opt out.
+- When the colony's outfits come to equal a colonist's change, the change is kept but is no difference while they're the same. If the colony's change again, the colonist keeps theirs.
 - Assigning an outfit puts the slots it names back on Auto for the outfit to fill. A slot ticked by hand afterwards comes first.
 - A slot taken off Auto starts as `TypeTicks::startOf` says: everything ticked, and Nothing too, except in Underwear, Tops, Bottoms, and Footwear. Unticking every box puts it back on Auto, one at a time or together: `TypeTicks::set` is given the slot's tree, and unticks a branch once nothing under it is ticked.
 

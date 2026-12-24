@@ -14,6 +14,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <optional>
 
 namespace world_sim {
 
@@ -36,6 +37,11 @@ namespace world_sim {
 		// `newPlace` counts from 0.
 		void show(const ConditionsModel::Row& newRow, std::size_t newPlace);
 
+		// The condition `drag` carries; none for another kind of drag.
+		[[nodiscard]] static std::optional<outfits::ConditionId> carriedBy(const sitka::Drag& drag);
+		// Marks the side of it what is dragged would go to; none takes the mark away.
+		void showMark(const sitka::Drag* drag);
+
 		[[nodiscard]] const char* typeName() const override { return "ConditionRow"; }
 		void					  describe(nlohmann::json& node) const override;
 
@@ -44,7 +50,6 @@ namespace world_sim {
 
 	  private:
 		void showOutfits();
-		void showMark(const sitka::Drag* drag);
 
 		ConditionsModel::Row									 row;
 		std::size_t												 place = 0;

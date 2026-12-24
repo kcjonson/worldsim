@@ -1725,11 +1725,13 @@ namespace world_sim::testing {
 			for (int index = 0; index < 30; ++index) {
 				made.push_back(colony.createOutfit(std::format("Warm clothes for the far north {}", index)));
 			}
+			colony.renameOutfit(made.front(), std::string(28, 'W'));
 			for (std::size_t index = 0; index < 28; ++index) {
 				const std::vector<assets::WorkRow>& rows = ecs::testing::shippedEntries().workRows;
 				colony.addCondition({.definition = "activity", .work = rows[index % rows.size()].id, .outfits = {made[index], made[index + 1]}});
 			}
 			const outfits::ConditionId hours = colony.addCondition({.definition = "time", .fromHour = 22.0, .toHour = 6.0});
+			colony.moveCondition(hours, 0);
 			colony.addCondition({.definition = "always", .outfits = {made.front()}});
 			for (int index = 0; index < 18; ++index) {
 				opened.addColonist("Bartholomew Okafor");
@@ -1751,10 +1753,42 @@ namespace world_sim::testing {
 			}
 			return found;
 		};
+		// With what `opener` opens, which has `inside` in it.
+		const auto holdsTogetherOver = [&](const std::string& opener, std::string_view inside) {
+			SCOPED_TRACE(opener);
+			press(opener);
+			frame();
+			ASSERT_NE(shown(inside), nullptr);
+			EXPECT_EQ(conditionsOnly(lintEverywhere()), "");
+			EXPECT_EQ(
+				conditionsOnly(unexpectedScrollbars({{.id = "conditions_rows"}, {.id = "condition_outfit_names"}, {.id = "copy_clothing_names"}})), ""
+			);
+			EXPECT_NE(shown(inside), nullptr);
+			platform->push({.type = sitka::InputEvent::Type::KeyDown, .key = sitka::Key::Escape});
+			platform->push({.type = sitka::InputEvent::Type::KeyUp, .key = sitka::Key::Escape});
+			frame();
+			frame();
+			ASSERT_EQ(shown(inside), nullptr);
+		};
 		EXPECT_EQ(conditionsOnly(lintEverywhere()), "");
 		EXPECT_EQ(conditionsOnly(unexpectedScrollbars({{.id = "conditions_rows"}})), "");
+		holdsTogetherOver("conditions_copy", "copy_clothing_do");
 
-		// Everything that opens over it.
+		// Everything that opens over the colony's.
+		scene.hud().showConditions();
+		frame();
+		frame();
+		const outfits::ConditionId first = ecs::colonyOutfits(scene.ecsWorld())->conditions().front().id;
+		const std::string		   hoursRow = "condition_" + std::to_string(static_cast<std::uint32_t>(first));
+		holdsTogetherOver(hoursRow + "_statement", "condition_from_hour");
+		holdsTogetherOver(hoursRow + "_outfits", "condition_outfit_names");
+		press(hoursRow + "_outfits");
+		frame();
+		for (const sitka::Text* name : textsUnder(*shown("condition_outfit_names"))) {
+			const cedar::Rect menu = shown("condition_outfit_names")->screenBounds();
+			EXPECT_LE(name->screenBounds().x + name->measureExtent().size.x, menu.x + menu.width) << name->getText();
+		}
+		scene.hud().hideConditions();
 		scene.hud().showConditions();
 		frame();
 		frame();
@@ -1816,6 +1850,75 @@ namespace world_sim::testing {
 		EXPECT_FALSE(colony.conditionsOf(ada).front().outfits.empty());
 	}
 
+	// Whatever was open over their list goes with them, so nothing in it is done to the colony's.
+	TEST_F(SceneLayout, WhatIsOpenOverAColonistsConditionsGoesWhenTheyDo) {
+		HudScene&				scene = openHud();
+		outfits::ColonyOutfits& colony = *ecs::colonyOutfits(scene.ecsWorld());
+		colony.addCondition({.definition = "sleep"});
+		struct Opened {
+			std::string part;	// of the row, or an id of its own
+			const char* inside; // what it opens has this in it
+			const char* definition;
+		};
+		for (const Opened& each : {
+				 Opened{"condition_add", "condition_search", "time"},
+				 Opened{"_statement", "condition_search", "activity"},
+				 Opened{"_statement", "condition_from_hour", "time"},
+				 Opened{"_outfits", "condition_new_outfit", "time"},
+				 Opened{"conditions_copy", "copy_clothing_do", "time"},
+			 }) {
+			SCOPED_TRACE(each.part + " " + each.inside);
+			const ecs::EntityID bartholomew = scene.addColonist("Bartholomew");
+			const auto			theirs = colony.addCondition(
+				 bartholomew, {.definition = each.definition, .work = "fell_trees", .fromHour = 22.0, .toHour = 6.0}
+			 );
+			scene.hud().showConditions(bartholomew);
+			frame();
+			frame();
+			press(each.part.starts_with('_') ? "condition_" + std::to_string(static_cast<std::uint32_t>(*theirs)) + each.part : each.part);
+			frame();
+			ASSERT_NE(shown(each.inside), nullptr);
+			scene.ecsWorld().destroyEntity(bartholomew);
+			frame();
+			frame();
+			EXPECT_EQ(shown(each.inside), nullptr);
+			EXPECT_TRUE(scene.hud().isConditionsVisible());
+			EXPECT_EQ(shown("conditions_footer"), nullptr) << "everyone's";
+		}
+		EXPECT_EQ(colony.conditions().size(), 1U);
+	}
+
+	// What is listed already can't be picked, but the work under it can be reached, with no pointer.
+	TEST_F(SceneLayout, TheKeysReachTheWorkUnderALineAlreadyListed) {
+		HudScene&				scene = openHud();
+		outfits::ColonyOutfits& colony = *ecs::colonyOutfits(scene.ecsWorld());
+		colony.addCondition({.definition = "activity", .work = "crafting"});
+		scene.hud().showConditions();
+		frame();
+		frame();
+		press("condition_add");
+		frame();
+		const auto key = [this](sitka::Key pressed) {
+			platform->push({.type = sitka::InputEvent::Type::KeyDown, .key = pressed});
+			platform->push({.type = sitka::InputEvent::Type::KeyUp, .key = pressed});
+			frame();
+		};
+		const auto downTo = [&](const std::string& id) {
+			for (int press = 0; press < 20 && (shown(id) == nullptr || !shown(id)->isFocused()); ++press) {
+				key(sitka::Key::Down);
+			}
+			return shown(id) != nullptr && shown(id)->isFocused();
+		};
+		key(sitka::Key::Tab);
+		ASSERT_TRUE(downTo("offer_activity/crafting_fold"));
+		key(sitka::Key::Right);
+		ASSERT_TRUE(downTo("offer_activity/tailoring_label"));
+		key(sitka::Key::Enter);
+		frame();
+		ASSERT_EQ(colony.conditions().size(), 2U);
+		EXPECT_EQ(colony.conditions().back().work, "tailoring");
+	}
+
 	// Pressed in the dialog a row opens: the row is in a scroller, and the dialog is over it.
 	TEST_F(SceneLayout, AConditionsWorkIsChosenFromItsRow) {
 		HudScene&				scene = openHud();
@@ -1859,15 +1962,31 @@ namespace world_sim::testing {
 		frame();
 		frame();
 		using Type = sitka::InputEvent::Type;
-		platform->push({.type = Type::PointerMove, .position = middleOf(idOf(sleep) + "_handle")});
-		platform->push({.type = Type::PointerDown, .position = middleOf(idOf(sleep) + "_handle")});
-		frame();
-		platform->push({.type = Type::PointerMove, .position = middleOf(idOf(hours))});
-		frame();
-		platform->push({.type = Type::PointerUp, .position = middleOf(idOf(hours))});
-		frame();
+		const auto dragTo = [&](outfits::ConditionId id, cedar::Vec2 place) {
+			platform->push({.type = Type::PointerMove, .position = middleOf(idOf(id) + "_handle")});
+			platform->push({.type = Type::PointerDown, .position = middleOf(idOf(id) + "_handle")});
+			frame();
+			platform->push({.type = Type::PointerMove, .position = place});
+			frame();
+			platform->push({.type = Type::PointerUp, .position = place});
+			frame();
+			frame();
+		};
+		dragTo(sleep, middleOf(idOf(hours)));
 		EXPECT_EQ(order(), (std::vector{felling, hours, sleep}));
-		frame();
+
+		// Just past the last row and the first, and well past them.
+		const auto fromMiddle = [&](outfits::ConditionId id, float rows) {
+			return middleOf(idOf(id)) + (cedar::Vec2{0.0F, rows * shown(idOf(id))->getSize().y} * app->uiLayoutScale());
+		};
+		dragTo(hours, fromMiddle(sleep, 0.8F));
+		EXPECT_EQ(order(), (std::vector{felling, sleep, hours}));
+		dragTo(sleep, fromMiddle(felling, -0.8F));
+		EXPECT_EQ(order(), (std::vector{sleep, felling, hours}));
+		dragTo(sleep, fromMiddle(hours, 2.0F));
+		EXPECT_EQ(order(), (std::vector{sleep, felling, hours}));
+		dragTo(sleep, middleOf(idOf(hours)));
+		EXPECT_EQ(order(), (std::vector{felling, hours, sleep}));
 
 		shown(idOf(sleep) + "_handle")->focus();
 		for (const sitka::Key key : {sitka::Key::Enter, sitka::Key::Up, sitka::Key::Enter}) {
@@ -1875,8 +1994,7 @@ namespace world_sim::testing {
 			platform->push({.type = Type::KeyUp, .key = key});
 			frame();
 		}
-		EXPECT_NE(order(), (std::vector{felling, hours, sleep}));
-		EXPECT_EQ(colony.conditions().size(), 3U);
+		EXPECT_EQ(order(), (std::vector{felling, sleep, hours}));
 	}
 
 	// Beside the digit as well as on it.

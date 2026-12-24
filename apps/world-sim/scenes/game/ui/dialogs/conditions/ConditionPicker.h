@@ -41,8 +41,6 @@ namespace world_sim {
 		void open(sitka::Component& opener, Args newArgs, int player = 0);
 		void close();
 
-		[[nodiscard]] bool isOpen() const { return dialog.get() != nullptr; }
-
 	  private:
 		void show();
 

@@ -78,7 +78,7 @@ namespace outfits {
 	struct ColonistCondition {
 		const TriggeringCondition* condition = nullptr;
 		std::span<const OutfitId>  outfits; ///< theirs where they have a change
-		ConditionFrom			   from = ConditionFrom::Colony;
+		ConditionFrom			   from = ConditionFrom::Colony; ///< ColonyChanged only while their outfits aren't the colony's
 	};
 
 	class ColonyOutfits {

@@ -101,11 +101,45 @@ namespace world_sim {
 		EXPECT_EQ(model.row(id)->toHour, 6);
 	}
 
+	// The default planet's day is 24 hours and a fraction of a second. On a short one 22:00 and 06:00 can be the same hour.
+	TEST_F(ConditionsModelTest, NewHoursAreTwoOfTheDaysOwn) {
+		struct Day {
+			double		seconds;
+			int			hoursInDay;
+			std::string statement;
+		};
+		constexpr double kHour = ecs::kSimulationSecondsPerGameHour;
+		for (const Day& day : {
+				 Day{86400.02246721434, 24, "Between 22:00 and 06:00"},
+				 Day{15.5 * kHour, 16, "Between 06:00 and 07:00"},
+				 Day{8.0 * kHour, 8, "Between 06:00 and 07:00"},
+				 Day{4.0 * kHour, 4, "Between 02:00 and 03:00"},
+				 Day{2.0 * kHour, 2, "Between 01:00 and 00:00"},
+			 }) {
+			SCOPED_TRACE(day.seconds);
+			ecs::World planet;
+			planet.registerSystem<ecs::TimeSystem>(ecs::testPlanetClockOn(ecs::testPlanetOrbit(day.seconds)));
+			ecs::setUpColonyOutfits(planet, conditions);
+			Model there{ecs::testing::shippedEntries().workRows};
+			there.refresh(planet);
+			EXPECT_EQ(there.hoursInDay(), day.hoursInDay);
+			there.add({.definition = "time"});
+			there.refresh(planet);
+			ASSERT_EQ(there.rows().size(), 1U);
+			EXPECT_EQ(there.rows().front().statement, day.statement);
+		}
+	}
+
 	TEST_F(ConditionsModelTest, WhatThereIsToAddFoldsAndASearchFindsItFoldedAway) {
 		EXPECT_FALSE(offered("activity/fell_trees").has_value()) << "a row of work starts folded";
 		ASSERT_TRUE(offered("activity/fell_trees", "FELLING").has_value());
 		EXPECT_FALSE(offered("sleep", "felling").has_value());
 		EXPECT_TRUE(model.offers("no such thing").empty());
+		EXPECT_EQ(model.offers("  felling "), model.offers("felling"));
+		EXPECT_EQ(model.offers("  "), model.offers(""));
+		EXPECT_TRUE(offered("time", "TIME").has_value()) << "a group's name finds all that's in it";
+		EXPECT_FALSE(offered("sleep", "time").has_value());
+		EXPECT_TRUE(offered("activity/fell_trees", "work").has_value());
 
 		model.toggleFold("group/Body");
 		EXPECT_FALSE(offered("sleep").has_value());
@@ -120,13 +154,21 @@ namespace world_sim {
 
 	TEST_F(ConditionsModelTest, AConditionsWorkIsChosenFromTheWorkAlone) {
 		const outfits::ConditionId id = add("activity/fell_trees", "felling");
+		Names					   offers;
 		for (const Model::Offer& offer : model.workOffers(id, "")) {
-			EXPECT_FALSE(offer.work.empty()) << offer.key;
+			offers.push_back(offer.text);
 		}
+		Names work;
+		for (const assets::WorkRow& row : ecs::testing::shippedEntries().workRows) {
+			if (row.depth == 0) {
+				work.push_back("Colonist is " + row.doing);
+			}
+		}
+		EXPECT_EQ(offers, work) << "folded, in the work table's order";
 		model.setWork(id, "mine");
 		model.refresh(world);
 		EXPECT_EQ(model.row(id)->work, "mine");
-		EXPECT_NE(statements(), Names{"Colonist is felling trees"});
+		EXPECT_EQ(statements(), Names{"Colonist is mining"});
 	}
 
 	TEST_F(ConditionsModelTest, ANewOutfitIsTickedForTheConditionItWasMadeFor) {

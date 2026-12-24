@@ -12,6 +12,7 @@
 #include "scenes/game/ui/dialogs/conditions/ConditionHoursMenu.h"
 #include "scenes/game/ui/dialogs/conditions/ConditionOutfitMenu.h"
 #include "scenes/game/ui/dialogs/conditions/ConditionPicker.h"
+#include "scenes/game/ui/dialogs/conditions/ConditionRow.h"
 
 #include <assets/Entries.h>
 #include <ecs/EntityID.h>
@@ -21,6 +22,7 @@
 #include <sitka/components/Dialog.h>
 #include <sitka/components/Select.h>
 
+#include <cstddef>
 #include <functional>
 #include <optional>
 #include <span>
@@ -60,11 +62,16 @@ namespace world_sim {
 		void sizeToContent();
 		void showWhose();
 		void showRows();
+		[[nodiscard]] ConditionRow& rowAt(std::size_t place) const;
 		void openDetail(outfits::ConditionId id, sitka::Component& opener, int player);
 		void openOutfits(outfits::ConditionId id, sitka::Component& opener, int player);
 		void openAdd();
 		void openCopy();
 		void showMenus();
+		void closeMenus();
+		// The place a drag just past the first row or the last goes to: theirs. None anywhere else.
+		[[nodiscard]] std::optional<std::size_t> endPlaceFor(const sitka::Drag& drag) const;
+		void									 showEndMark(const sitka::Drag* drag);
 		// A row dragged to the list's top or bottom scrolls it, and one the keys carry is kept in view.
 		void followDrag(float deltaTime);
 		void bringIntoView(const sitka::Component& row);
@@ -77,6 +84,7 @@ namespace world_sim {
 		std::optional<outfits::ConditionId> added;		   // to bring into view once it has a row
 		std::optional<outfits::ConditionId> menuFor;	   // whose menu is open
 		std::vector<ConditionsModel::Colonist> peopleShown;
+		std::optional<ecs::EntityID>		   whoseShown; // none for everyone's
 
 		sitka::Ref<sitka::Component> dragged; // the row's box, while it is, and the list's scroll as it was picked up
 		float						 draggedFrom = 0.0F;

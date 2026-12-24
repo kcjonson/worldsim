@@ -367,8 +367,12 @@ namespace {
 		colony.setOutfits(kBo, work, {heavy, sunday});
 		colony.setOutfits(work, {heavy});
 		colony.deleteOutfit(sunday);
-		EXPECT_EQ(colony.conditionsOf(kAna)[0].from, ConditionFrom::ColonyChanged) << "it had nothing to do with this one";
+		EXPECT_EQ(colony.conditionsOf(kAna)[0].from, ConditionFrom::Colony) << "the colony has come to do as she does";
 		EXPECT_EQ(colony.conditionsOf(kBo)[0].from, ConditionFrom::Colony) << "what is left is what the colony has";
+		colony.setOutfits(work, {light});
+		EXPECT_EQ(colony.conditionsOf(kAna)[0].from, ConditionFrom::ColonyChanged) << "it had nothing to do with this one";
+		EXPECT_EQ(triggeredFor(kAna, work), std::vector{heavy});
+		EXPECT_EQ(colony.conditionsOf(kBo)[0].from, ConditionFrom::Colony);
 	}
 
 	TEST_F(ColonyOutfitsTest, AColonistsRevisionMovesOnlyWithWhatTheyAreAskedToWear) {

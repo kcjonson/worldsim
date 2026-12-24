@@ -1,5 +1,6 @@
 #include "ConditionOutfitMenu.h"
 
+#include "scenes/game/ui/components/CutText.h"
 #include "scenes/shared/SalalUi.h"
 
 #include <sitka/Context.h>
@@ -18,6 +19,8 @@ namespace world_sim {
 		constexpr float kItemGap = 8.0F;
 		constexpr float kMostNamesHeight = 224.0F; // nine of them; the rest scroll
 		constexpr float kScrollbarRoom = 10.0F;
+		constexpr float kCheck = 24.0F; // a checkbox's box and the gap after it
+		constexpr float kNameRoom = kWidth - (2.0F * kPad) - kScrollbarRoom - kCheck;
 		constexpr std::size_t kLongestName = 28;
 
 		std::string idOf(const ConditionsModel::OutfitChoice& outfit) {
@@ -62,6 +65,7 @@ namespace world_sim {
 		// The clip of what scrolls leaves the focus rings their room.
 		const float ring = focusRingReach(theme);
 		list.padding = {ring, kScrollbarRoom, ring, ring};
+		nameProbe = addChild<sitka::Text>({.visible = false, .style = sitka::styles::text::body}); // a checkbox's
 		names = addChild<sitka::Component>({
 			.id = "condition_outfit_names",
 			.maxSize = {sitka::kAuto, kMostNamesHeight},
@@ -115,10 +119,11 @@ namespace world_sim {
 			// A checkbox keeps the label it was made with.
 			[](const ConditionsModel::OutfitChoice& outfit) { return idOf(outfit) + outfit.name; },
 			[this](const ConditionsModel::OutfitChoice& outfit) {
+				cutToFit(*nameProbe.get(), outfit.name, kNameRoom);
 				return names.addChild<sitka::Checkbox>({
 					.id = idOf(outfit),
 					.layout = {.flexShrink = 0.0F},
-					.label = outfit.name,
+					.label = nameProbe.get()->getText(),
 					.checked = outfit.ticked,
 					.onChange = [this, id = outfit.id](bool ticked) { onTick(id, ticked); },
 				});

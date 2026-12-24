@@ -8,6 +8,7 @@
 #include <sitka/components/Button.h>
 #include <sitka/components/TextInput.h>
 #include <sitka/shapes/Rectangle.h>
+#include <sitka/shapes/Text.h>
 
 #include <functional>
 #include <string>
@@ -48,6 +49,7 @@ namespace world_sim {
 		std::function<bool(const std::string& name)>				canName;
 		std::function<void(const std::string& name)>				onNew;
 		int															player = 0;
+		sitka::Ref<sitka::Text>										nameProbe; // measures an outfit's name, which a checkbox can't cut
 		sitka::Ref<sitka::Component>								names;
 		sitka::Ref<sitka::Component>								line; // under the names
 		sitka::Ref<sitka::Button>									newOutfit;

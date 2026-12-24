@@ -229,13 +229,13 @@ namespace world_sim {
 			.pointerEvents = sitka::PointerEvents::None,
 		});
 		setDropTarget({
-			.accepts = [](const sitka::Drag& drag) { return drag.kind == kDragKind; },
+			.accepts = [](const sitka::Drag& drag) { return carriedBy(drag).has_value(); },
 			.onDragEnter = [this](const sitka::Drag& drag) { showMark(&drag); },
 			.onDragLeave = [this](const sitka::Drag& /*drag*/) { showMark(nullptr); },
 			.onDrop =
 				[this](const sitka::Drag& drag) {
 					showMark(nullptr);
-					onDrop(std::any_cast<DraggedCondition>(drag.value).id);
+					onDrop(*carriedBy(drag));
 				},
 		});
 	}
@@ -260,6 +260,10 @@ namespace world_sim {
 			.borderRadius = theme.get(tokens::radius::rSm),
 		});
 		showOutfits();
+	}
+
+	std::optional<ConditionId> ConditionRow::carriedBy(const sitka::Drag& drag) {
+		return drag.kind == kDragKind ? std::optional(std::any_cast<DraggedCondition>(drag.value).id) : std::nullopt;
 	}
 
 	void ConditionRow::showOutfits() {

@@ -257,7 +257,8 @@ namespace outfits {
 		for (const TriggeringCondition& condition : conditionList) {
 			addTheirsBefore(condition.id);
 			const auto change = clothing.changes.find(condition.id);
-			if (change == clothing.changes.end()) {
+			// A change the colony's has come to equal is none for as long as it does; opting out always is one.
+			if (change == clothing.changes.end() || (!change->second.empty() && change->second == condition.outfits)) {
 				all.push_back({.condition = &condition, .outfits = condition.outfits, .from = ConditionFrom::Colony});
 			} else {
 				all.push_back({.condition = &condition, .outfits = change->second, .from = ConditionFrom::ColonyChanged});
