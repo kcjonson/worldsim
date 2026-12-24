@@ -459,6 +459,37 @@ namespace ecs::test {
 			EXPECT_TRUE(runUntil([&] { return hasOn(ada, gloves); }));
 		}
 
+		// Nor that a way has opened to one, whether her outfit asks for it or she was told to wear that very one.
+		TEST_F(ChoosingClothesTest, OnceAWayOpensSheGoesForWhatSheCouldNotGetTo) {
+			meshGround();
+			dress(ada);
+			for (const bool told : {false, true}) {
+				SCOPED_TRACE(told);
+				const glm::vec2	  at{6.0F, told ? 4.0F : 0.0F};
+				const std::string kind = told ? "Coat" : "Gloves";
+				const EntityID	  garment = lying(kind, at);
+				remember(ada, at, kind, assets::CapabilityType::Carryable);
+				noWayTo(ada, kind, at);
+				if (told) {
+					colony().tellToWear(ada, {.item = garment, .slots = {ClothingSlot::Outerwear}});
+				} else {
+					colony().assign(ada, outfitOf("Gloved", {{ClothingSlot::Hands, "Gloves"}}));
+				}
+				int looks = 0;
+				for (int frame = 0, frames = framesOfHours(3.0); frame < frames; ++frame) {
+					noWayTo(ada, kind, at);
+					looks += looksIn(ada, 1);
+				}
+				ASSERT_FALSE(hasOn(ada, garment));
+				EXPECT_LE(looks, 5);
+				if (!told) {
+					EXPECT_EQ(whyNot(ada, ClothingSlot::Hands, "gloves"), "no gloves they can get to");
+				}
+				++world->getComponent<Memory>(ada)->beliefVersion;
+				EXPECT_TRUE(runUntil([&] { return hasOn(ada, garment); }, framesOfHours(1.5)));
+			}
+		}
+
 		// Something she'd rather not wear lies there, day after day: she looks once, and a second one like it is no news.
 		TEST_F(ChoosingClothesTest, WhatSheRatherDoesNotWearIsNoReasonToLookAgain) {
 			const auto on = dress(ada);
