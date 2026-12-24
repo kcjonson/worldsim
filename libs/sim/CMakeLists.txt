@@ -50,6 +50,7 @@ add_library(sim
     ecs/ClaimIndex.cpp
     ecs/ColliderEntityIndex.cpp
     ecs/ColonistRules.cpp
+    ecs/ColonyClothing.cpp
     ecs/ColonyMembership.cpp
     ecs/CreaturePose.cpp
     ecs/ChunkHolding.cpp
