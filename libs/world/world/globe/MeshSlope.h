@@ -12,7 +12,7 @@
 namespace world::globe {
 
 	// A window's rows are worked on this many points at a time.
-	inline constexpr std::int64_t kBlockPoints = 64;
+	inline constexpr std::int64_t kBlockPoints = 32;
 
 	// How steep numbers are at some points of a row, one after another, per metre, from the points round them. Those are found
 	// once for all the numbers that are read. On the window's outer ring some are missing, and what stands there means nothing.
@@ -31,23 +31,30 @@ namespace world::globe {
 		std::int64_t southRow() const { return south.row; }
 		std::int64_t northRow() const { return north.row; }
 
-		// visit(row, from, to) for the points that the slopes are read from, counted from the west ends of the rows' runs.
+		// visit(row, from, to) for the points that the slopes of its points from `begin` to before `end` are read from, counted
+		// from the west ends of the rows' runs.
 		template <typename Visit>
-		void eachRead(const Visit& visit) const {
+		void eachRead(std::size_t begin, std::size_t end, const Visit& visit) const {
 			if (isPole) {
 				visit(row, 0, 1);
 				visit(ringRow, 0, ringCount);
 				return;
 			}
-			visit(row, std::max<std::int64_t>(first - 1, 0), std::min(first + count + 1, runCount));
-			visit(row, westOfFirst, westOfFirst + 1);
-			visit(row, eastOfLast, eastOfLast + 1);
+			const std::int64_t from = first + static_cast<std::int64_t>(begin);
+			const std::int64_t to = first + static_cast<std::int64_t>(end);
+			visit(row, std::max<std::int64_t>(from - 1, 0), std::min(to + 1, runCount));
+			if (begin == 0) {
+				visit(row, westOfFirst, westOfFirst + 1);
+			}
+			if (to == first + count) {
+				visit(row, eastOfLast, eastOfLast + 1);
+			}
 			for (const Beside* beside : {&south, &north}) {
 				if (beside->isStraight) {
-					visit(beside->row, beside->west, beside->west + count + 1);
+					visit(beside->row, beside->west + static_cast<std::int64_t>(begin), beside->west + static_cast<std::int64_t>(end) + 1);
 					continue;
 				}
-				for (std::size_t i = 0; i < static_cast<std::size_t>(count); ++i) {
+				for (std::size_t i = begin; i < end; ++i) {
 					if (beside->wests[i] >= 0) {
 						visit(beside->row, beside->wests[i], beside->wests[i] + std::int64_t{1});
 						visit(beside->row, beside->easts[i], beside->easts[i] + std::int64_t{1});
