@@ -72,7 +72,7 @@ void GroundcoverRenderer::buildGroundcoverChunk(
 ) {
 	cache.byDef.clear();
 	cache.built = true;
-	cache.uprightAtTurn = 0.0F;
+	cache.uprightAtTurn = 0.0;
 
 	const auto* index = executor.getChunkIndex(coord);
 	if (index == nullptr) {
@@ -135,11 +135,8 @@ void GroundcoverRenderer::dropRemovedGroundcover(
 	cache.edits = edits->groundcover;
 }
 
-void GroundcoverRenderer::standUpright(GroundcoverChunkCache& cache, float turn) {
-	if (cache.uprightAtTurn == turn) {
-		return;
-	}
-	const float since = turn - cache.uprightAtTurn;
+void GroundcoverRenderer::standUpright(GroundcoverChunkCache& cache, double turn) {
+	const auto since = static_cast<float>(world::turnPast(cache.uprightAtTurn, turn));
 	for (auto& [defName, buckets] : cache.byDef) {
 		for (auto& instances : buckets) {
 			for (cedar::InstanceData& instance : instances) {
@@ -183,8 +180,10 @@ void GroundcoverRenderer::render(const assets::RenderContext& ctx, RenderStats& 
 			!ctx.drawBound.meets(whole, std::max(kGroundcoverReachM, assets::kMinCullMarginMeters))) {
 			continue;
 		}
-		// The frame's own turn, so a slow turn rewrites them a step at a time: past it a tuft leans by less than shows.
-		standUpright(cache, ctx.frame.turn() - ctx.frame.leftoverTurn());
+		// Rewritten a redraw step at a time: between two a tuft leans by less than shows.
+		if (const double turn = ctx.frame.ground().of(coord); ctx.frame.ground().redrawDue(turn, cache.uprightAtTurn)) {
+			standUpright(cache, ctx.frame.ground().laidFor(turn));
+		}
 		const cedar::Primitives::WorldCamera camera = ctx.frame.cameraOf(coord);
 		for (auto& [defName, buckets] : cache.byDef) {
 			const auto&	 handles = ensureGroundcoverVariants(defName);

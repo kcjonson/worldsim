@@ -77,7 +77,7 @@ namespace worldview {
 			return std::nullopt;
 		}
 		const assets::ItemLayout* layout =
-			registry.stripLayout(registry.templateId(def->defName, {}), view.itemTurnOf(pose.restsOn->turnRadians));
+			registry.stripLayout(registry.templateId(def->defName, {}), view.at(pose.restsOn->position).itemTurnOf(pose.restsOn->turnRadians));
 		if (layout == nullptr || layout->layout.strips.empty()) {
 			return std::nullopt;
 		}

@@ -3,12 +3,12 @@
 // The render frame (docs/technical/world-coordinates.md section 7): a rendered frame is drawn in a frame anchored at
 // the camera's chunk, so every float handed to cedar is small wherever the camera is.
 //
-// Its axes are the screen's, x right and y down, at the camera's drawnTurn(): an upright placed in it stands up, a larger
-// y is nearer the viewer, and a wall or an item drawn for that turn goes in as it is. What the view has turned since is
-// leftoverTurn(), which the frame's cameras add, so every place is where it is on the ground at the turn itself.
+// Its axes are the screen's, x right and y down: an upright placed in it stands up, and a larger y is nearer the viewer.
+// Every place is in it where it is on the ground. What lies along axes of its own (a chunk, a structure, an item) stands
+// turned in it by that thing's own turn (world::GroundTurn): a wall or an item laid for a turn draws turned by the rest.
 //
 // Cached data holds coordinates of its own: metres from its chunk's corner, along the chunk's axes. It never changes as
-// the view turns, and draws with the chunk's camera (cameraOf), which carries the whole turn.
+// the view turns, and draws with the chunk's camera (cameraOf), which carries the chunk's turn.
 
 #include "assets/placement/DrawBound.h"
 #include "world/camera/WorldCamera.h"
@@ -19,8 +19,6 @@
 #include <cedar/primitives/WorldCamera.h>
 
 #include <glm/vec2.hpp>
-
-#include <cstdint>
 
 namespace assets {
 
@@ -39,14 +37,16 @@ namespace assets {
 		[[nodiscard]] int	viewportWidth() const { return width; }
 		[[nodiscard]] int	viewportHeight() const { return height; }
 
-		/// The turn from the ground's axes to the frame's.
-		[[nodiscard]] const world::ViewTurn& axes() const { return drawnAxes; }
-		/// The same in an item's turn quanta: an item standing at k quanta on the ground stands at k plus this in the frame.
-		[[nodiscard]] uint32_t drawnTurnQuanta() const { return turnQuanta; }
-		/// The view's turn against the ground, and what is left of it past the frame's axes, in radians. An upright drawn
-		/// with a camera of the frame takes the leftover off its rotation, and one drawn with a chunk's camera the whole.
-		[[nodiscard]] float turn() const { return wholeTurn; }
-		[[nodiscard]] float leftoverTurn() const { return leftover; }
+		/// How every place stands turned in the frame.
+		[[nodiscard]] const world::GroundTurn& ground() const { return groundTurn; }
+		/// A chunk's turn, and the same from its axes to the frame's. An upright drawn with the chunk's camera takes the
+		/// turn off its rotation.
+		[[nodiscard]] float			  turnOf(world::ChunkCoordinate chunk) const { return static_cast<float>(groundTurn.of(chunk)); }
+		[[nodiscard]] world::ViewTurn axesOf(world::ChunkCoordinate chunk) const { return world::ViewTurn(groundTurn.of(chunk)); }
+
+		/// `turn` as a thing reaching `reachMeters` from its place is drawn: none while no part of it moves by half a
+		/// pixel, so an edge level or upright on the screen stays so, with no step creeping along it as the view pans.
+		[[nodiscard]] float seenTurn(double turn, float reachMeters) const;
 
 		/// A point in the frame, the short way round.
 		[[nodiscard]] glm::vec2 meters(world::WorldPoint point) const;
@@ -54,7 +54,7 @@ namespace assets {
 		[[nodiscard]] glm::vec2 meters(world::ChunkCoordinate chunk, glm::vec2 inChunk) const;
 
 		/// A chunk's north-west corner in the frame.
-		[[nodiscard]] glm::vec2 origin(world::ChunkCoordinate chunk) const { return meters(chunk, {0.0F, 0.0F}); }
+		[[nodiscard]] glm::vec2 origin(world::ChunkCoordinate chunk) const;
 
 		/// The camera for data in the frame, and for data measured from `origin` (a place in the frame) along its axes.
 		[[nodiscard]] cedar::Primitives::WorldCamera camera() const { return cameraFrom({0.0F, 0.0F}); }
@@ -62,14 +62,11 @@ namespace assets {
 		/// The camera for data measured from a chunk's corner along its axes.
 		[[nodiscard]] cedar::Primitives::WorldCamera cameraOf(world::ChunkCoordinate chunk) const;
 
-		/// The two parts of cameraOf's position, for the pass that draws a chunk itself: a chunk's corner and the camera
-		/// from the anchor's corner, along the ground's axes.
-		[[nodiscard]] glm::vec2 groundOrigin(world::ChunkCoordinate chunk) const;
-		[[nodiscard]] glm::vec2 cameraOnGround() const { return cameraGroundMeters; }
-
 		/// What the screen shows, in the frame, padded by `margin` metres: the upright box round it.
 		[[nodiscard]] VisibleBounds visible(float margin) const;
-		/// The same along a chunk's axes, from its corner.
+		/// Whether a place is on the screen or within `margin` metres of it.
+		[[nodiscard]] bool shows(world::WorldPoint place, float margin) const;
+		/// What the screen shows along a chunk's axes, from its corner.
 		[[nodiscard]] VisibleBounds visibleIn(world::ChunkCoordinate chunk, float margin) const;
 
 		/// The box in the frame round a box along a chunk's axes, from its corner.
@@ -79,17 +76,9 @@ namespace assets {
 		[[nodiscard]] cedar::Vec2 toScreen(glm::vec2 frameMeters) const;
 
 	  private:
-		[[nodiscard]] VisibleBounds shownAround(glm::vec2 center, const world::ViewTurn& turned, float margin) const;
-
 		world::ChunkCoordinate anchorChunk;
 		world::WorldPoint	   anchorPoint;
-		world::ViewTurn		   drawnAxes;
-		world::ViewTurn		   wholeAxes;
-		world::ViewTurn		   leftoverAxes;
-		uint32_t			   turnQuanta = 0;
-		float				   wholeTurn = 0.0F;
-		float				   leftover = 0.0F;
-		glm::vec2			   cameraGroundMeters{0.0F, 0.0F};
+		world::GroundTurn	   groundTurn;
 		glm::vec2			   cameraMeters{0.0F, 0.0F};
 		float				   cameraZoom = 1.0F;
 		float				   metersToPixels = 1.0F;

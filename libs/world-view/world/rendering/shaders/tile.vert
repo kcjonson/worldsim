@@ -7,10 +7,10 @@
 layout(location = 0) in vec2 a_corner; // unit quad corner in [0,1]^2
 
 uniform mat4 u_projection;      // screen-space ortho (0..w, h..0)
-uniform vec2 u_chunkOrigin;     // the chunk's corner in metres along the ground's axes
+uniform vec2 u_chunkOrigin;     // the chunk's corner in metres along its own axes
 uniform float u_chunkWorldSize; // chunk extent in world meters (kChunkSize * kTileSize)
 uniform vec2 u_cameraPos;       // the camera from the same place along the same axes
-uniform vec2 u_cameraTurn;      // cosine and sine of the ground's turn on the screen, clockwise
+uniform vec2 u_cameraTurn;      // cosine and sine of the chunk's turn on the screen, clockwise
 uniform float u_cameraZoom;
 uniform float u_pixelsPerMeter;
 uniform vec2 u_viewportSize;    // logical pixels

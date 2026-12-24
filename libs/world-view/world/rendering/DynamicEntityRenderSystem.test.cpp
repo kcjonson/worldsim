@@ -494,7 +494,7 @@ TEST_F(DynamicEntityTranslationTest, TheSameThingsHandCedarTheSameDrawsAtAnyWhol
 		view.setCenter(shifted(camera));
 		view.setZoom(3.0F);
 		const world::ChunkCoordinate beside(world::Sheet::Main, view.currentChunk().column() + 1, view.currentChunk().row());
-		render.setOrigin(beside, 0.0);
+		render.setOrigin(beside, view.ground());
 		things.update(0.016F);
 		const std::vector<assets::EntitySprite>& records = render.getRenderData();
 		EXPECT_FALSE(records.empty());
@@ -536,7 +536,7 @@ TEST_F(DynamicEntityTranslationTest, TheSameThingsHandCedarTheSameDrawsAtAnyWhol
 		EXPECT_NE(ownerItem, sorted.end());
 		if (ownerItem != sorted.end()) {
 			EXPECT_EQ(outline.pieces.front().anchorY + outlineOrigin.y, ownerItem->anchorY);
-			EXPECT_EQ(outline.itemPosition + outlineOrigin, ownerItem->position());
+			EXPECT_EQ(outline.itemPosition + outlineOrigin, ownerItem->position);
 		}
 
 		// What the renderer hands cedar.

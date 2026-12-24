@@ -2,6 +2,8 @@
 
 #include <assets/placement/EntitySprite.h>
 #include <assets/placement/WorldDepthSort.h>
+#include <world/coordinates/WorldPoint.h>
+#include <world/rendering/ViewFrame.h>
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -34,6 +36,11 @@ namespace worldview {
 	/// The middle of a packaged entity's ground, where its crate stands (its parts pivot), along the ground's axes.
 	[[nodiscard]] inline glm::vec2 packagedFootprintCenter(glm::vec2 posValue) {
 		return {posValue.x, posValue.y - kPackagedGroundDepth * 0.5F};
+	}
+
+	/// Where the crate of what is packaged at `standing` stands in the view `seen`, the frame for it.
+	[[nodiscard]] inline glm::vec2 crateStands(const ViewFrame& seen, world::WorldPoint standing) {
+		return seen.meters(standing) + seen.axes().toView(packagedFootprintCenter({0.0F, 0.0F}));
 	}
 
 	/// The thousandths of its size an item `size` (width, depth, height) is drawn at in `room`: its own size when it
@@ -70,7 +77,7 @@ namespace worldview {
 
 	/// Whether `point` is on the item or its crate as they are drawn with the crate standing at `stands` turned
 	/// `turnQuanta`: within either's silhouette there.
-	[[nodiscard]] bool cratedUnder(const CratedItem& crated, glm::vec2 stands, uint32_t turnQuanta, glm::vec2 point);
+	[[nodiscard]] bool cratedUnder(const CratedItem& crated, glm::vec2 stands, uint32_t turnQuanta, glm::vec2 point, float restRadians = 0.0F);
 
 	/// How many records cratedRecords writes at a turn. Asks for the layouts, as cratedRecords does.
 	[[nodiscard]] size_t cratedRecordCount(const CratedItem& crated, uint32_t turnQuanta);
@@ -79,9 +86,11 @@ namespace worldview {
 	/// crate's layout and of the item's, each keyed where it stands, in ascending key, which is their draw order: the
 	/// deck, then what is further north before what is further south, so the far posts, the item, the near posts.
 	/// The layouts are asked of the registry here and are good for this frame only. `spans`, when given, takes each
-	/// strip with height as a low solid a figure can stand beside.
+	/// strip with height as a low solid a figure can stand beside. `restRadians` is what the crate stands turned past
+	/// `turnQuanta`, which each record draws turned by (ViewFrame::itemRest).
 	void cratedRecords(
-		const CratedItem& crated, glm::vec2 stands, uint32_t turnQuanta, std::vector<assets::EntitySprite>& into, std::vector<assets::GroundSpan>* spans
+		const CratedItem& crated, glm::vec2 stands, uint32_t turnQuanta, std::vector<assets::EntitySprite>& into, std::vector<assets::GroundSpan>* spans,
+		float restRadians = 0.0F
 	);
 
 } // namespace worldview

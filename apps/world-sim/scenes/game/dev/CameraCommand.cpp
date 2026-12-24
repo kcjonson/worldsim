@@ -3,9 +3,20 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <numbers>
 #include <utility>
 
 namespace world_sim {
+
+	std::function<double(world::WorldPoint)> checkeredTurns(double degrees) {
+		if (degrees == 0.0) {
+			return {};
+		}
+		return [radians = degrees * std::numbers::pi / 180.0](world::WorldPoint place) {
+			const world::ChunkCoordinate chunk = place.chunk();
+			return (chunk.column() + chunk.row()) % 2 == 0 ? 0.0 : radians;
+		};
+	}
 
 	std::optional<CameraCommand>
 	parseCameraCommand(const std::map<std::string, std::string>& params, const EntityPlace& entityPlace, std::string& error) {
@@ -63,7 +74,7 @@ namespace world_sim {
 			cmd.hasZoom = parseFloat("zoom", cmd.zoom);
 			malformed |= !cmd.hasZoom;
 		}
-		for (const auto& [name, degrees] : {std::pair{"turn", &cmd.turnDegrees}, std::pair{"redrawturn", &cmd.redrawTurnDegrees}}) {
+		for (const auto& [name, degrees] : {std::pair{"turn", &cmd.turnDegrees}, std::pair{"redrawturn", &cmd.redrawTurnDegrees}, std::pair{"chunkturn", &cmd.chunkTurnDegrees}}) {
 			if (has(name)) {
 				malformed |= !parseNumber(name, degrees->emplace());
 			}
@@ -80,11 +91,11 @@ namespace world_sim {
 			cmd.panY = std::clamp(cmd.panY, -1.0F, 1.0F);
 		}
 		if (malformed) {
-			error = "Camera parameters must be finite numbers (x+y together, zoom, turn, redrawturn, panx, pany)";
+			error = "Camera parameters must be finite numbers (x+y together, zoom, turn, redrawturn, chunkturn, panx, pany)";
 			return std::nullopt;
 		}
-		if (!cmd.center && !cmd.hasZoom && !cmd.turnDegrees && !cmd.redrawTurnDegrees && !cmd.hasPan) {
-			error = "Camera action requires x+y, anchor, zoom, turn, redrawturn, panx, or pany parameters";
+		if (!cmd.center && !cmd.hasZoom && !cmd.turnDegrees && !cmd.redrawTurnDegrees && !cmd.chunkTurnDegrees && !cmd.hasPan) {
+			error = "Camera action requires x+y, anchor, zoom, turn, redrawturn, chunkturn, panx, or pany parameters";
 			return std::nullopt;
 		}
 		return cmd;

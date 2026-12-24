@@ -64,39 +64,33 @@ namespace worldview {
 		// viewport, which has the box's low corner at `originPixels`. That corner is the whole millimetre `originMm` and `originFractionMm` past it. A point is `offsetMm` from the whole
 		// millimetre `anchorMm`, read as the copy of the anchor nearest that corner on a sheet that wraps; the anchor is
 		// taken off the origin in integers, so only small numbers meet the doubles.
+		// Where shapes in sight's millimetres are on the screen. A shape lies along the axes of the place it is anchored at,
+		// as its meshes do, so what is drawn of it by points and by meshes turns alike.
 		struct ScreenMap {
-			geometry::Vec2i64 originMm{0, 0};
-			glm::dvec2		  originFractionMm{0.0};
+			geometry::Vec2i64 anchorMm{0, 0};
 			double			  pixelsPerMm = 1.0;
 			world::ViewTurn	  turn;
-			glm::dvec2		  originPixels{0.0};
-			std::int64_t	  periodMm	  = 0;
+			glm::dvec2		  anchorPixels{0.0};
+			std::int64_t	  periodMm = 0;
 
-			[[nodiscard]] cedar::Vec2 operator()(const geometry::Vec2i64& anchorMm, glm::dvec2 offsetMm) const {
-				const std::int64_t shift = geometry::liftShift(anchorMm.x, originMm.x, periodMm);
-				const glm::dvec2   fromOrigin = toDouble({anchorMm.x + shift - originMm.x, anchorMm.y - originMm.y}) + offsetMm;
-				const glm::dvec2   pixel	  = turn.toView((fromOrigin - originFractionMm) * pixelsPerMm) + originPixels;
+			/// `point` less the anchor.
+			[[nodiscard]] cedar::Vec2 operator()(glm::dvec2 point) const {
+				const glm::dvec2 pixel = turn.toView(point * pixelsPerMm) + anchorPixels;
 				return {static_cast<float>(pixel.x), static_cast<float>(pixel.y)};
+			}
+			[[nodiscard]] cedar::Vec2 operator()(const geometry::Vec2i64& point) const {
+				const std::int64_t shift = geometry::liftShift(point.x, anchorMm.x, periodMm);
+				return (*this)(toDouble({point.x + shift - anchorMm.x, point.y - anchorMm.y}));
 			}
 		};
 
 		// The points appended to `screen`, which the caller reserved for every point of the frame, so the
 		// spans the mask elements hold stay put until the draws read them.
-		std::span<const cedar::Vec2> addOnScreen(std::vector<cedar::Vec2>& screen, std::span<const geometry::Vec2i64> points, const ScreenMap& map) {
+		template <typename Point>
+		std::span<const cedar::Vec2> addOnScreen(std::vector<cedar::Vec2>& screen, std::span<const Point> points, const ScreenMap& map) {
 			const std::size_t first = screen.size();
-			for (const geometry::Vec2i64& point : points) {
-				screen.push_back(map(point, {0.0, 0.0}));
-			}
-			return {screen.data() + first, points.size()};
-		}
-
-		// Points `anchorMm` less.
-		std::span<const cedar::Vec2> addOnScreen(
-			std::vector<cedar::Vec2>& screen, const geometry::Vec2i64& anchorMm, std::span<const glm::dvec2> points, const ScreenMap& map
-		) {
-			const std::size_t first = screen.size();
-			for (const glm::dvec2& point : points) {
-				screen.push_back(map(anchorMm, point));
+			for (const Point& point : points) {
+				screen.push_back(map(point));
 			}
 			return {screen.data() + first, points.size()};
 		}
@@ -474,14 +468,16 @@ namespace worldview {
 		const world::WorldPoint viewLowPoint = camera.center() + shown.low;
 		const geometry::Vec2i64 viewLow		 = vision::millimetersBelow(viewLowPoint);
 		const geometry::Vec2i64 viewHigh	 = vision::nearestCopy(vision::millimetersAbove(viewLowPoint + shown.size), viewLow);
-		const world::ViewTurn	turn(camera.turn());
-		const ScreenMap			map{
-					.originMm		  = viewLow,
-					.originFractionMm = world::offsetExact(vision::pointOf(viewLow), viewLowPoint) * static_cast<double>(geometry::kMillimetersPerMeter),
-					.pixelsPerMm	  = pixelsPerMetre / static_cast<double>(geometry::kMillimetersPerMeter),
-					.turn			  = turn,
-					.originPixels	  = turn.toView(shown.low) * pixelsPerMetre + glm::dvec2{viewportWidth, viewportHeight} * 0.5,
-					.periodMm		  = vision::periodMillimeters(),
+		const auto				mapAbout = [&](const geometry::Vec2i64& anchor) {
+			   const world::WorldPoint place = vision::pointOf(anchor);
+			   const glm::dvec2		   fromCentre(camera.ground().meters(camera.center(), place));
+			   return ScreenMap{
+							   .anchorMm = anchor,
+							   .pixelsPerMm = pixelsPerMetre / static_cast<double>(geometry::kMillimetersPerMeter),
+							   .turn = world::ViewTurn(camera.ground().at(place)),
+							   .anchorPixels = fromCentre * pixelsPerMetre + glm::dvec2{viewportWidth, viewportHeight} * 0.5,
+							   .periodMm = vision::periodMillimeters(),
+			   };
 		};
 
 		const auto seenStart = std::chrono::steady_clock::now();
@@ -501,12 +497,14 @@ namespace worldview {
 			static_cast<float>(viewportWidth) + 2.0F * kCoverOverhangPixels,
 			static_cast<float>(viewportHeight) + 2.0F * kCoverOverhangPixels
 		};
-		// A camera moved by `anchor`, which draws a mesh built about it where it belongs: the camera's centre as an
-		// offset from the anchor's point, worked out exactly and then narrowed.
-		const world::WorldPoint cameraCentre = camera.center();
-		const auto				cameraAbout	 = [&](const geometry::Vec2i64& anchor) {
-			   const glm::vec2 fromAnchor = world::offset(vision::pointOf(anchor), cameraCentre);
-			   return Primitives::WorldCamera{.position = {fromAnchor.x, fromAnchor.y}, .zoom = camera.zoom(), .pixelsPerMeter = pixelsPerMeter, .turn = static_cast<float>(camera.turn())};
+		// A camera moved by `anchor`, which draws a mesh built about it where it belongs, along the axes there.
+		const auto cameraAbout = [&](const geometry::Vec2i64& anchor) {
+			const world::WorldPoint place = vision::pointOf(anchor);
+			const double			turn = camera.ground().at(place);
+			const glm::vec2			fromAnchor = world::ViewTurn(turn).toGround(camera.ground().meters(place, camera.center()));
+			return Primitives::WorldCamera{
+				.position = {fromAnchor.x, fromAnchor.y}, .zoom = camera.zoom(), .pixelsPerMeter = pixelsPerMeter, .turn = static_cast<float>(turn)
+			};
 		};
 
 		// Every point the masks name, reserved whole before any span into it is taken.
@@ -539,7 +537,7 @@ namespace worldview {
 		std::vector<std::array<Primitives::MaskLayer, 1>> insideBrightShapes;
 		insideBrightShapes.reserve(frameColonists.size());
 		for (const ColonistCover& cover : frameColonists) {
-			const std::span<const cedar::Vec2> bright = addOnScreen(screenPoints, *cover.bright, map);
+			const std::span<const cedar::Vec2> bright = addOnScreen(screenPoints, std::span<const geometry::Vec2i64>(*cover.bright), mapAbout(cover.featherAnchor));
 			insideBrightShapes.push_back({{{.image = Primitives::MaskImage::polygon(bright)}}});
 			Primitives::MaskElement group{.blend = Primitives::MixBlendMode::Darken};
 			group.children.push_back({.points = bright, .paint = Primitives::MaskPaint::solid(0.0F)});
@@ -579,7 +577,7 @@ namespace worldview {
 		for (const SeenFeather::Cluster* cluster : feather.clustersInView()) {
 			for (const std::vector<glm::dvec2>& grown : cluster->grown) {
 				GrownOnScreen shape{
-					.points = addOnScreen(screenPoints, cluster->anchor, grown, map), .anchor = cluster->anchor, .low = grown.front(), .high = grown.front()
+					.points = addOnScreen(screenPoints, std::span<const glm::dvec2>(grown), mapAbout(cluster->anchor)), .anchor = cluster->anchor, .low = grown.front(), .high = grown.front()
 				};
 				for (const glm::dvec2 point : grown) {
 					shape.low  = glm::min(shape.low, point);
@@ -627,7 +625,7 @@ namespace worldview {
 			unseenMask.push_back({.image = Primitives::MaskImage::mesh(mesh, recordCamera)});
 		}
 		for (const std::vector<geometry::Vec2i64>* shape : feather.pendingInView()) {
-			unseenMask.push_back({.image = Primitives::MaskImage::polygon(addOnScreen(screenPoints, *shape, map))});
+			unseenMask.push_back({.image = Primitives::MaskImage::polygon(addOnScreen(screenPoints, std::span<const geometry::Vec2i64>(*shape), mapAbout(shape->front())))});
 		}
 		frameLayers.pendingShapes = feather.pendingInView().size();
 

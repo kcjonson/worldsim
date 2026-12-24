@@ -179,13 +179,17 @@ TEST_F(TurnedShapesTest, ATurnedViewsWallsAreThoseOfAHouseBuiltTurned) {
 			construction::ConstructionWorld turned;
 			build(turned, turn);
 			const auto drawn = [&](const construction::ConstructionWorld& world, std::uint32_t turnQuanta, worldview::WallViews& views) {
+				world::WorldCamera camera;
+				camera.setRedrawTurn(0.0);
+				camera.setTurn(static_cast<double>(assets::turnRadiansFromQuanta(turnQuanta)));
+				const assets::RenderFrame frame(camera, 1600, 1200, 8.0F);
 				views.sync({
 					.world = world,
 					.config = config,
 					.viewRevision = 1,
 					.renderingRevision = assets::ConstructionRegistry::Get().renderingRevision(),
 					.look = look,
-					.turnQuanta = turnQuanta,
+					.frame = &frame,
 				});
 				std::vector<const cedar::TessellatedMesh*> meshes;
 				EXPECT_EQ(views.views().size(), 1U);
@@ -200,7 +204,6 @@ TEST_F(TurnedShapesTest, ATurnedViewsWallsAreThoseOfAHouseBuiltTurned) {
 				return meters(turnedPlace(construction::test::millimeters(shape.originPoint), turnQuanta));
 			};
 			worldview::WallViews turnedView;
-			drawn(straight, 0, turnedView); // the turn comes to a view that stands
 			worldview::WallViews turnedHouse;
 			const Compared		 compared = compare(
 				  drawnPicture(drawn(straight, turn, turnedView), originOf(straight, turn), 4.0F),

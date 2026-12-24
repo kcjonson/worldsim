@@ -10,7 +10,10 @@
 // others are built off it by a LevelBuilder the first time the camera's density picks them, uploaded within the
 // frame's UploadBudget, and released when nothing has drawn them for kEvictAfterFrames. A level's view that was keyed
 // anew while it built still goes up if the graph kept its form, and the key that stands is asked for after it, so
-// walls that rise faster than a level builds are drawn a build behind and never held at an old height. A graph draws strip by strip
+// walls that rise faster than a level builds are drawn a build behind and never held at an old height. Each graph is laid
+// (turned to the screen, cut, and lit) for the turn its own place stands at (world::GroundTurn) and drawn turned by what
+// that has moved since; past the redraw step it is laid again, a few graphs a frame and only near the view, and its
+// levels draw on as they were laid until the builder's take their places. A graph draws strip by strip
 // in the depth-sorted stream, each frame at the level the camera picks or the nearest one resident. Main thread only.
 
 #include "world/rendering/LevelBuilder.h"
@@ -28,6 +31,8 @@
 #include <cedar/primitives/InstanceData.h>
 #include <cedar/primitives/Primitives.h>
 #include <assets/placement/RenderFrame.h>
+
+#include <glm/vec2.hpp>
 
 #include <array>
 #include <cassert>
@@ -53,9 +58,9 @@ namespace worldview {
 		std::uint64_t						   viewRevision = 0;
 		std::uint64_t						   renderingRevision = 0;
 		WallLook							   look = WallLook::ShortWalls;
-		/// The camera's drawnTurn(), in item turn quanta (assets::RenderFrame::drawnTurnQuanta): the walls are drawn for the
-		/// way they stand on the screen.
-		std::uint32_t turnQuanta = 0;
+		/// The frame to be drawn: how each graph's place stands turned, and which are near the view. Without one nothing
+		/// is turned.
+		const assets::RenderFrame* frame = nullptr;
 	};
 
 	struct WallViewsFrame {
@@ -113,18 +118,36 @@ namespace worldview {
 		std::uint32_t count = 0;
 	};
 
+	/// A graph's strips as laid for one turn.
+	struct WallLaid {
+		double						  turn = 0.0; ///< of the ground on the screen, in radians
+		std::uint64_t				  cutKey = 0;
+		std::shared_ptr<const assets::StripCut> cut;
+		/// One a strip of the cut, in its order, ascending anchor: measured from the corner of the origin's chunk along
+		/// the axes it was laid for.
+		std::vector<assets::Upright> uprights;
+		/// Where the graph's origin is, and the plan box of the footprint, both measured as the uprights are.
+		glm::vec2 origin{0.0F};
+		glm::vec2 low{0.0F};
+		glm::vec2 high{0.0F};
+		/// The farthest corner of the footprint's box from the origin.
+		float reach = 0.0F;
+	};
+
 	/// One graph's view at one level, as a LevelBuilder names it. The snapshot is everything the build reads at the
 	/// reference level's density, shared and never written; the build takes its own copy at `pixelsPerMeter`.
 	struct WallViewKey {
 		std::uint64_t					 graph = 0; ///< the graph's serial
 		std::uint64_t					 viewKey = 0;
-		/// What the view's strips and place follow (Graph::formKeys): a view of another form is never drawn.
+		/// What the view shows (Graph::formKeys): a view of another form is never drawn.
 		std::uint64_t formKey = 0;
 		std::uint8_t					 level = 0;
 		float							 pixelsPerMeter = 0.0F;
 		std::shared_ptr<const WallBuild> snapshot;
+		/// The strips the snapshot was cut into, placed, for the turn it was laid for.
+		std::shared_ptr<WallLaid>		 laid;
 
-		/// The view key holds the shape, the strip cut, the region steps, the lift, the level's density, and both revisions.
+		/// The view key holds the shape as turned, the strip cut, the region steps, the lift, the level's density, and both revisions.
 		bool operator==(const WallViewKey& other) const { return graph == other.graph && viewKey == other.viewKey && level == other.level; }
 
 		struct Hash {
@@ -145,10 +168,10 @@ namespace worldview {
 		WallViews& operator=(WallViews&&) = delete;
 		~WallViews() = default;
 
-		/// Follows the world, the work on its walls, the view's turn, and the configs: shapes again when the world's version or
-		/// the view config moved, every graph's strips and views again when the turn did, a graph's strip cut again where its footprint or the config's strip keys moved, each wall's
-		/// height step from its work every call, and a graph's reference view again where its key moved: here, or by
-		/// the builder for a height step alone, whose view a later call takes. A graph that
+		/// Follows the world, the work on its walls, how they stand turned, and the configs: shapes again when the world's
+		/// version or the view config moved, a graph's strip cut again where its footprint or the config's strip keys moved
+		/// or it was laid again for its turn, each wall's height step from its work every call, and a graph's reference view again where its key moved: here, or by
+		/// the builder for a height step or a turn alone, whose view a later call takes. A graph that
 		/// kept its shape keeps its views. A level whose shape, cut, lift, or density moved is released; one whose
 		/// steps or config alone moved draws on until its replacement is uploaded.
 		void sync(const WallViewsSync& input);
@@ -169,10 +192,16 @@ namespace worldview {
 		[[nodiscard]] const WallViewStrip* strip(std::uint32_t graph, std::uint32_t strip) const;
 
 		/// Draws `count` strips of a graph from `first` on, which share a chunk and all draw something, as one ranged
-		/// draw, the graph's origin at `origin` in the render frame. The triangles drawn.
+		/// draw, the graph's origin at `position` in the render frame. The triangles drawn.
 		std::uint32_t drawStrips(
-			std::uint32_t graph, std::uint32_t first, std::uint32_t count, const cedar::Primitives::WorldCamera& camera, cedar::Vec2 origin
+			std::uint32_t graph, std::uint32_t first, std::uint32_t count, const cedar::Primitives::WorldCamera& camera, cedar::Vec2 position
 		);
+
+		/// How far a graph in view draws turned from how its strips are laid, in radians.
+		[[nodiscard]] float drawnTurn(std::uint32_t graph) const { return graphs[graph].drawnTurn; }
+
+		/// Times a graph was laid again for its turn since the game started.
+		[[nodiscard]] std::uint64_t laidAgain() const { return timesLaidAgain; }
 
 		/// Closes the frame: in the frame one falls due, releases the levels nothing has drawn for kEvictAfterFrames.
 		void endFrame();
@@ -199,6 +228,8 @@ namespace worldview {
 			float drawnNorth = 0.0F;
 			float drawnSouth = 0.0F;
 			std::uint64_t							residentKey = 0; // the view key the resident meshes were built under
+			std::shared_ptr<WallLaid>				laid;			 // the strips the resident view was built on
+			std::shared_ptr<WallLaid>				builtLaid;		 // and the waiting one
 			std::optional<WallView>					built;			 // back from the builder, waiting to upload
 			std::uint64_t							builtKey = 0;
 			std::uint64_t							failedKey = 0; // a build under this key gave no view
@@ -207,26 +238,26 @@ namespace worldview {
 
 		struct Graph {
 			construction::WallGraphShape		  onGround; // as the world has it
-			construction::WallGraphShape		  shape;	// as it stands on the screen (turnedShape)
+			construction::WallGraphShape		  shape;	// as laid on the screen (turnedShape)
 			std::vector<ecs::EntityID>			  entities; // per segment, where its work is read
 			std::vector<std::uint16_t>			  steps;	// per segment
 			std::vector<std::uint8_t>			  takenDown; // per segment: a blueprint being taken down again
 			std::vector<construction::WallRegion> regions;
 			std::uint64_t						  serial = 0;
-			/// The footprint cut into depth strips, and what that followed: the footprint and the config's strip keys.
-			std::shared_ptr<const assets::StripCut> cut;
-			std::uint64_t							cutKey = 0;
-			/// The chunk the graph's origin is in: its uprights and plan box are measured from that chunk's corner, along the
-			/// render frame's axes.
-			world::ChunkCoordinate chunk;
-			/// One a strip of the cut, in its order: ascending anchor.
-			std::vector<assets::Upright> uprights;
-			/// The stretch of `uprights` the last beginFrame put in the stream; none when it gave the graph no stretch.
+			/// `shape` cut into depth strips and placed, and the same for the view `view` is, laid for an older turn while a
+			/// new one is with the builder.
+			std::shared_ptr<WallLaid> laid;
+			std::shared_ptr<WallLaid> viewLaid;
+			/// The structure's own place, whose turn the graph stands at.
+			world::WorldPoint place;
+			/// How far the view it draws stands turned from how that was laid, as the frame shows it.
+			float drawnTurn = 0.0F;
+			/// The stretch of the uprights the last beginFrame put in the stream; none when it gave the graph no stretch.
 			WallStripStretch streamed;
 			/// Per chunk of the level it draws, the last frame a strip of it drew.
 			std::vector<std::uint64_t> chunkFrames;
-			/// Per level: what the view's strips and place follow (shape, cut, lift, wall height, density), and that with
-			/// the walls' steps and both config revisions.
+			/// Per level: what the view shows (the shape on the ground, the strip keys, lift, wall height, density), and that
+			/// with the turn it is laid for, the walls' steps, and both config revisions.
 			std::array<std::uint64_t, assets::kMaxDetailLevels> formKeys{};
 			std::array<std::uint64_t, assets::kMaxDetailLevels> viewKeys{};
 			std::uint64_t										viewRevision = 0;
@@ -243,11 +274,9 @@ namespace worldview {
 			std::array<std::optional<WallViewKey>, assets::kMaxDetailLevels> asked;
 			std::array<std::uint64_t, assets::kMaxDetailLevels>			 askedFrame{};
 			std::uint8_t									   drawnLevel = 0;
-			/// The plan box of the footprint in metres from `chunk`'s corner, grown by the stroke reach and up by the lift.
-			float minX = 0.0F;
-			float minY = 0.0F;
-			float maxX = 0.0F;
-			float maxY = 0.0F;
+			/// What the views draw past the footprint: the strokes on every side, and the lift up the screen.
+			float strokeReach = 0.0F;
+			float liftReach = 0.0F;
 		};
 
 		struct Waiting {
@@ -266,10 +295,16 @@ namespace worldview {
 		/// Asks the builder for a graph's view at a level: the request it has of that level, or the level's key as it
 		/// stands when it has none.
 		void want(Graph& graph, std::uint8_t level);
-		/// Makes `view`, built under `key`, a graph's reference view.
-		void takeReference(Graph& graph, WallView view, std::uint64_t key);
-		/// Stands a graph's shape as the screen has it, and cuts and places its strips.
-		void layOut(Graph& graph, const assets::ViewConfig& config) const;
+		/// Makes `view`, built under `key` on `laid`, a graph's reference view.
+		void takeReference(Graph& graph, WallView view, std::uint64_t key, std::shared_ptr<WallLaid> laid);
+		/// Stands a graph's shape as the screen has it at `turn`, and cuts and places its strips.
+		static void layOut(Graph& graph, const assets::ViewConfig& config, double turn);
+		/// Lays again the graphs near the view that have turned past the redraw step, within kLayAgainTime.
+		void layTurned(const WallViewsSync& input);
+		/// Where a graph's corner is in the frame, for its uprights to be measured from, laid for `laid`.
+		static glm::vec2 originIn(const assets::RenderFrame& frame, const Graph& graph, const WallLaid& laid);
+		/// Whether any of a graph's view laid as `laid` can be within `view`, a box in the frame, turned by `apart`.
+		static bool within(const Graph& graph, const WallLaid& laid, glm::vec2 origin, double apart, const assets::VisibleBounds& view);
 		void listUndrawable();
 		void buildView(Graph& graph, const WallViewsSync& input);
 		static void measure(LevelView& levelView);
@@ -291,7 +326,8 @@ namespace worldview {
 		std::uint64_t								   nextReleaseFrame = std::numeric_limits<std::uint64_t>::max();
 		std::uint64_t								   shapesVersion = ~0ULL;
 		std::uint64_t								   shapesViewRevision = ~0ULL;
-		std::uint32_t								   turnQuanta = 0; // what the graphs' shapes are turned by
+		std::uint64_t								   timesLaidAgain = 0;
+		std::size_t									   layNext = 0; // the graph layTurned goes on from
 		std::uint64_t								   builds = 0;
 		std::uint64_t								   levelBuilds = 0;
 		std::uint64_t								   keyComputations = 0;

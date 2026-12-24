@@ -69,6 +69,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
     // Collect all entities with position and appearance
     for (auto [entity, location, rot, appearance] :
          world->view<ecs::Location, ecs::Rotation, ecs::Appearance>()) {
+        const ViewFrame seen = view.at(location.point);
         if (!ecs::isMover(*world, entity)) {
             const glm::vec2 at = view.meters(location.point);
             if (at.x < nearLow.x || at.y < nearLow.y || at.x > nearHigh.x || at.y > nearHigh.y) {
@@ -78,13 +79,13 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
                     if (packaged->targetPosition.has_value()) {
                         (void)assetRegistry.stripLayout(
                             assetRegistry.templateId(appearance.defName, {}),
-                            view.itemTurnOf(packaged->targetRotation.value_or(rot.radians))
+                            view.at(*packaged->targetPosition).itemTurnOf(packaged->targetRotation.value_or(rot.radians))
                         );
                     }
                 } else {
-                    const uint32_t templateId = assetRegistry.templateId(appearance.defName + std::string(facingSide(*world, entity, view)), appearance.traits);
+                    const uint32_t templateId = assetRegistry.templateId(appearance.defName + std::string(facingSide(*world, entity, seen)), appearance.traits);
                     if (const assets::AssetDefinition* def = assetRegistry.templateRecord(templateId).def; def != nullptr && def->parts != nullptr) {
-                        (void)assetRegistry.stripLayout(templateId, view.itemTurnOf(rot.radians));
+                        (void)assetRegistry.stripLayout(templateId, seen.itemTurnOf(rot.radians));
                     }
                 }
                 continue;
@@ -112,7 +113,9 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
             // A pending install asks for the layout at its target's turn, carried or not, so the item's reference view
             // stays resident until a colonist installs it there and it draws on its first frame (rotatable-placed-items 10).
             if (pending) {
-                (void)assetRegistry.stripLayout(packagedTemplate, view.itemTurnOf(packaged->targetRotation.value_or(rot.radians)));
+                (void)assetRegistry.stripLayout(
+                    packagedTemplate, view.at(*packaged->targetPosition).itemTurnOf(packaged->targetRotation.value_or(rot.radians))
+                );
             }
             if (packaged->beingCarried) {
                 continue;
@@ -121,8 +124,8 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
             // Packaged furniture on the ground: the item on its crate, as the strips of their layouts, which the
             // packaged hit-test and outline read too.
             worldview::cratedRecords(
-                worldview::cratedItem(appearance.defName), view.axes().toView(worldview::packagedFootprintCenter(view.onGround(standing))),
-                view.itemTurn(worldview::kGroundCrateTurnQuanta), renderData, &groundSpans
+                worldview::cratedItem(appearance.defName), worldview::crateStands(seen, standing),
+                seen.itemTurn(worldview::kGroundCrateTurnQuanta), renderData, &groundSpans, seen.itemRest()
             );
             continue;
         }
@@ -131,7 +134,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         assets::EntitySprite placed;
 
         // A thing with a FacingDirection draws the sprite of its side.
-        const std::string_view side = facingSide(*world, entity, view);
+        const std::string_view side = facingSide(*world, entity, seen);
         std::string defName = appearance.defName + std::string(side);
 
         placed.traits = appearance.traits;
@@ -150,7 +153,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
             continue;
         }
         if (templateRecord.def != nullptr && templateRecord.def->parts != nullptr) {
-            pushItemStrips(placed.templateId, appearance, position, view.itemTurnOf(rot.radians));
+            pushItemStrips(placed.templateId, appearance, position, rot.radians, seen);
             continue;
         }
         placed.defName = defName;
@@ -252,14 +255,14 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
     figures.endFrame();
 }
 
-void DynamicEntityRenderSystem::pushItemStrips(uint32_t templateId, const ecs::Appearance& appearance, glm::vec2 position, uint32_t turnQuanta) {
+void DynamicEntityRenderSystem::pushItemStrips(uint32_t templateId, const ecs::Appearance& appearance, glm::vec2 position, float groundRadians, const ViewFrame& seen) {
     // The generation is read first, so a record is never stamped newer than its layout. Layouts go at the next
     // update's releaseUnaskedLayouts or at a registry clear; the renderer reads a record's layout only while the
     // registry's generation is still the record's, so a clear between this update and the render can't leave it
     // reading a freed layout.
     auto&                     registry = assets::AssetRegistry::Get();
     const uint64_t            generation = registry.generation();
-    const assets::ItemLayout* layout = registry.stripLayout(templateId, turnQuanta);
+    const assets::ItemLayout* layout = registry.stripLayout(templateId, seen.itemTurnOf(groundRadians));
     if (layout == nullptr) {
         return;
     }
@@ -269,6 +272,7 @@ void DynamicEntityRenderSystem::pushItemStrips(uint32_t templateId, const ecs::A
         placed.traits = appearance.traits;
         placed.templateId = templateId;
         placed.position = position;
+        placed.rotation = seen.itemRest();
         placed.colorTint = appearance.colorTint;
         const assets::ItemStrip& cut = layout->layout.strips[strip];
         placed.anchorY = assets::computeAnchorY(position.y, cut.anchorLocalY, 1.0F);

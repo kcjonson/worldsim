@@ -46,7 +46,7 @@ namespace worldview {
 		}
 	};
 
-	/// `view` is what the sprite's place is measured in: its turn picks the side drawn.
+	/// `view` is the frame for its place (ViewFrame::at): the turn there picks the side drawn.
 	[[nodiscard]] inline PosedSprite posedSprite(const ecs::World& world, ecs::EntityID entity, const std::string& baseDefName, const ViewFrame& view) {
 		PosedSprite		 sprite{.defName = baseDefName, .pose = ecs::creaturePose(world, entity)};
 		std::string_view side;
@@ -65,12 +65,12 @@ namespace worldview {
 
 	/// Where the top of a creature's sprite is drawn, standing at `standing` or where its pose puts it: the highest corner of
 	/// its template's box as drawn, over the box's middle, the box read through `boxes`. A marker over a colonist's head and
-	/// a hunt mark's badge stand on it. `drawnTurn` is the camera's.
+	/// a hunt mark's badge stand on it. `ground` is the camera's.
 	[[nodiscard]] inline world::WorldPoint spriteTop(
 		const ecs::World& world, ecs::EntityID entity, const ecs::Appearance& appearance, world::WorldPoint standing, TemplateBoundsCache& boxes,
-		double drawnTurn = 0.0
+		const world::GroundTurn& ground = {}
 	) {
-		const ViewFrame		   view(standing, drawnTurn);
+		const ViewFrame		   view(standing, ground);
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		const PosedSprite	   posed = posedSprite(world, entity, appearance.defName, view);
 		const cedar::Rect	   bounds = boxes.bounds(registry, registry.templateId(posed.defName, appearance.traits));

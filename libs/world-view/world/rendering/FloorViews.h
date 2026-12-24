@@ -9,7 +9,9 @@
 // foundation is built. Every other view is built off this thread by a LevelBuilder, uploaded within the frame's
 // UploadBudget, and, but for the reference level, released when nothing has drawn it for kEvictAfterFrames; a
 // group's resident views draw on meanwhile, and the reference level's stays if the build of its replacement fails,
-// so a floor that draws never goes missing. Only the meshes and their counts are kept. The wall view setting is in
+// so a floor that draws never goes missing. A group is laid for the turn its own place stands at (world::GroundTurn), since
+// its step faces the viewer whichever way the ground lies, and each view draws turned by what that has moved since; past
+// the redraw step the group is laid again, a few a frame, and its views draw on until the builder's take their places. Only the meshes and their counts are kept. The wall view setting is in
 // no key. Main thread only.
 
 #include "world/rendering/FloorView.h"
@@ -41,14 +43,10 @@ namespace worldview {
 		std::uint64_t						   viewRevision = 0;
 		/// ConstructionRegistry::floorPatternRevision(), which a floor pattern's values move.
 		std::uint64_t patternRevision = 0;
-		/// The camera's drawnTurn(), in item turn quanta (assets::RenderFrame::drawnTurnQuanta): a floor's step faces the
-		/// viewer whichever way the ground lies.
-		std::uint32_t turnQuanta = 0;
+		/// The frame to be drawn: how each group's place stands turned, and which are near the view. Without one nothing is
+		/// turned.
+		const assets::RenderFrame* frame = nullptr;
 	};
-
-	/// A floor turned by more than this, in item turn quanta, since its view was built is built again before it draws. One
-	/// turned by less draws the view it has, turned with the ground, until the builder's takes its place.
-	inline constexpr std::uint32_t kFloorTurnQuantaKept = 200;
 
 	/// Vertices of reference views built and uploaded on the calling thread in one frame, for groups with nothing to
 	/// draw meanwhile. A group a foundation's change made is built in the frame after the change whatever has been
@@ -99,8 +97,9 @@ namespace worldview {
 		std::uint8_t					  level = 0;
 		float							  pixelsPerMeter = 0.0F;
 		std::shared_ptr<const FloorBuild> snapshot;
+		double							  laidTurn = 0.0; ///< what the snapshot's shape is turned by
 
-		/// The view key holds the group's shape, the lift, the level's density, and both revisions.
+		/// The view key holds the group's shape as turned, the lift, the level's density, and both revisions.
 		bool operator==(const FloorViewKey& other) const { return group == other.group && viewKey == other.viewKey && level == other.level; }
 
 		struct Hash {
@@ -135,6 +134,9 @@ namespace worldview {
 		/// one falls due, releases the levels nothing has drawn for kEvictAfterFrames.
 		void draw(const FloorViewsDraw& input);
 
+		/// Times a group was laid again for its turn since the game started.
+		[[nodiscard]] std::uint64_t laidAgain() const { return timesLaidAgain; }
+
 		/// Uploads the builder's views that wait, within the budget: for the frames the floors spend after the others.
 		void uploadBuilt(UploadBudget& uploads);
 
@@ -155,7 +157,8 @@ namespace worldview {
 		struct LevelView {
 			std::vector<cedar::InstancedMeshHandle> handles;		 // one a chunk; empty while not resident
 			std::uint64_t							residentKey = 0; // the view key the resident meshes were built under
-			std::uint32_t							turnQuanta = 0;	 // what they stand turned by
+			double									laidTurn = 0.0;	 // what they were laid for, in radians
+			double									builtTurn = 0.0; // and the waiting view
 			Counts									counts;			 // the resident view's
 			std::optional<FloorView>				built;			 // back from the builder, waiting to upload
 			std::uint64_t							builtKey = 0;
@@ -164,19 +167,23 @@ namespace worldview {
 		};
 
 		struct Group {
-			/// The group's shape as the world has it, and as it stands on the screen (turnedShape), the one copy every
-			/// snapshot shares.
+			/// The group's shape as the world has it, and as laid on the screen for `laidTurn` (turnedShape), the one copy
+			/// every snapshot shares.
 			std::shared_ptr<const construction::FloorGroup> onGround;
 			std::shared_ptr<const construction::FloorGroup> shape;
+			double											laidTurn = 0.0;
+			/// The structure's own place, whose turn the group stands at.
+			world::WorldPoint place;
 			std::uint64_t									serial = 0;
-			/// Per level: what the view's geometry follows (shape, lift, density), and that with both revisions.
+			/// Per level: what the view shows (the shape on the ground, the lift, the density), and that with the turn it is
+			/// laid for and both revisions.
 			std::array<std::uint64_t, assets::kMaxDetailLevels> formKeys{};
 			std::array<std::uint64_t, assets::kMaxDetailLevels> viewKeys{};
 			/// What a build reads at the reference level's density, as of the last time the keys moved.
 			std::shared_ptr<const FloorBuild>				snapshot;
 			std::array<LevelView, assets::kMaxDetailLevels> levelViews;
 			std::uint8_t									drawnLevel = 0;
-			/// The frame a group made by a foundation's change, or by a jump of the view's turn, first draws in, when its view is built whatever the
+			/// The frame a group made by a foundation's change first draws in, when its view is built whatever the
 			/// frame has spent: the blueprint or the floor it replaces drew the frame before. 0 for any other group.
 			std::uint64_t dueFrame = 0;
 			/// The floor's plan box on the screen in metres from its origin, grown by the stroke reach and down the screen by the lift.
@@ -184,6 +191,8 @@ namespace worldview {
 			float minY = 0.0F;
 			float maxX = 0.0F;
 			float maxY = 0.0F;
+			/// The box's farthest corner from the origin.
+			float reach = 0.0F;
 		};
 
 		struct Waiting {
@@ -191,6 +200,13 @@ namespace worldview {
 			std::uint8_t  level = 0;
 		};
 
+		/// Keys a group's levels for the shape it is laid as, and takes a snapshot where a key moved.
+		void keyViews(Group& group);
+		/// Lays again the groups near the view that have turned past the redraw step, within kLayAgainTime.
+		void layTurned(const assets::RenderFrame* frame);
+		static void layOut(Group& group, double turn);
+		/// Whether any of a group's views can be within `view`, a box in the frame.
+		static bool within(const Group& group, const assets::RenderFrame& frame, const assets::VisibleBounds& view);
 		void takeSnapshot(Group& group);
 		void collectFinished();
 		void wantLevel(Group& group, std::uint8_t level);
@@ -212,7 +228,8 @@ namespace worldview {
 		bool		  grouped = false;
 		std::uint64_t groupsViewRevision = ~0ULL;
 		std::uint64_t keysPatternRevision = ~0ULL;
-		std::uint32_t turnQuanta = 0; // what the groups' shapes are turned by
+		std::uint64_t timesLaidAgain = 0;
+		std::size_t	  layNext = 0; // the group layTurned goes on from
 		/// The view config every snapshot shares, as of groupsViewRevision.
 		std::shared_ptr<const assets::ViewConfig> config;
 		std::uint64_t							  groupings = 0;

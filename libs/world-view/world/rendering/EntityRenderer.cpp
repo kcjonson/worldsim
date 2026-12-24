@@ -118,7 +118,7 @@ namespace worldview {
 			.viewRevision = viewConfig.revision(),
 			.renderingRevision = assets::ConstructionRegistry::Get().renderingRevision(),
 			.look = look,
-			.turnQuanta = frame.drawnTurnQuanta(),
+			.frame = &frame,
 		});
 	}
 
@@ -129,7 +129,7 @@ namespace worldview {
 			.config = viewConfig.config(),
 			.viewRevision = viewConfig.revision(),
 			.patternRevision = assets::ConstructionRegistry::Get().floorPatternRevision(),
-			.turnQuanta = frame.drawnTurnQuanta(),
+			.frame = &frame,
 		});
 	}
 

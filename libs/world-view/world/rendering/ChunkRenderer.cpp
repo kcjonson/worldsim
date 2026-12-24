@@ -115,7 +115,10 @@ namespace worldview {
 		if (scissor.z <= scissor.x || scissor.w <= scissor.y) {
 			return std::nullopt;
 		}
-		return ChunkDraw{.origin = frame.groundOrigin(chunk), .cameraPosition = frame.cameraOnGround(), .scissor = scissor, .shown = *shown};
+		const world::ViewTurn axes = frame.axesOf(chunk);
+		return ChunkDraw{
+			.origin = axes.toGround(frame.origin(chunk)), .cameraPosition = axes.toGround(frame.cameraPosition()), .turn = axes, .scissor = scissor, .shown = *shown
+		};
 	}
 
 	ChunksToDraw chunksToDraw(const world::ChunkManager& chunkManager, const std::function<bool(const world::Chunk&)>& texturesCurrent) {
@@ -594,7 +597,6 @@ namespace worldview {
 		glm::mat4 projection =
 			glm::ortho(0.0F, static_cast<float>(viewportWidth), static_cast<float>(viewportHeight), 0.0F, -1.0F, 1.0F);
 		glUniformMatrix4fv(loc.projection, 1, GL_FALSE, glm::value_ptr(projection));
-		glUniform2f(loc.cameraTurn, std::cos(frame.turn()), std::sin(frame.turn()));
 		glUniform1f(loc.cameraZoom, frame.zoom());
 		glUniform1f(loc.pixelsPerMeter, frame.pixelsPerMeter());
 		glUniform2f(loc.viewportSize, static_cast<float>(viewportWidth), static_cast<float>(viewportHeight));
@@ -643,6 +645,7 @@ namespace worldview {
 			world::ChunkCoordinate coord = chunk->coordinate();
 			glUniform2f(loc.chunkOrigin, draw->origin.x, draw->origin.y);
 			glUniform2f(loc.cameraPos, draw->cameraPosition.x, draw->cameraPosition.y);
+			glUniform2f(loc.cameraTurn, static_cast<float>(draw->turn.cosine), static_cast<float>(draw->turn.sine));
 			glUniform1f(loc.chunkWorldSize, world::kChunkWorldSize);
 			const LandWarpOrigin warp = landWarpOrigin(grid, coord, warpWavelengthM.x, warpWavelengthM.y);
 			glUniform4iv(loc.landWarpCell, 1, glm::value_ptr(warp.cell));

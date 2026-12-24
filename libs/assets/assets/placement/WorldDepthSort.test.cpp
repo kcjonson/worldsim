@@ -310,8 +310,8 @@ namespace assets {
 						continue;
 					}
 					EXPECT_FLOAT_EQ(item.anchorY - landing.y, actor->anchorY);
-					EXPECT_FLOAT_EQ(item.position().x - landing.x, actor->position.x);
-					EXPECT_FLOAT_EQ(item.position().y - landing.y, actor->position.y);
+					EXPECT_FLOAT_EQ(item.position.x - landing.x, actor->position.x);
+					EXPECT_FLOAT_EQ(item.position.y - landing.y, actor->position.y);
 					continue;
 				}
 				const PlacedEntity*					  entity = nullptr;
@@ -330,9 +330,9 @@ namespace assets {
 				}
 				const world::ChunkCoordinate coord = *holder;
 				EXPECT_FLOAT_EQ(item.anchorY - landing.y, landingAnchorOf(coord, *entity));
-				EXPECT_FLOAT_EQ(item.position().x - landing.x, landingPositionOf(coord, *entity).x);
-				EXPECT_FLOAT_EQ(item.position().y - landing.y, landingPositionOf(coord, *entity).y);
-				EXPECT_EQ(item.origin, frame.origin(coord));
+				EXPECT_FLOAT_EQ(item.position.x - landing.x, landingPositionOf(coord, *entity).x);
+				EXPECT_FLOAT_EQ(item.position.y - landing.y, landingPositionOf(coord, *entity).y);
+				EXPECT_EQ(item.position, frame.meters(coord, upright.position));
 				const glm::vec2 inChunk(entity->offset.meters());
 				EXPECT_EQ(upright.position, inChunk);
 				EXPECT_EQ(upright.anchorY, inChunk.y + entity->anchorRise);
@@ -456,10 +456,10 @@ namespace assets {
 				order.push_back(item.upright->templateId);
 			}
 			for (size_t place = 1; place < out.size(); ++place) {
-				const float before = frame.toScreen(out[place - 1].position()).y;
-				const float after = frame.toScreen(out[place].position()).y;
+				const float before = frame.toScreen(out[place - 1].position).y;
+				const float after = frame.toScreen(out[place].position).y;
 				EXPECT_LE(before, after + 0.05F) << "a tree higher on the screen drawn over a lower one";
-				if (out[place - 1].position() == out[place].position()) {
+				if (out[place - 1].position == out[place].position) {
 					EXPECT_LT(order[place - 1], order[place]) << "two on one spot keep their order";
 				}
 			}

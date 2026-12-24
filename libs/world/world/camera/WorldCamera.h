@@ -2,9 +2,9 @@
 
 // WorldCamera - 2D camera for panning around the world.
 // Its centre is a world point; every move adds a small offset to it (docs/technical/world-coordinates.md 3.1 and 7).
-// The view can stand turned against the ground's axes: a pan follows the screen, and what is drawn for one direction of
-// the screen (a wall's faces, the front to back order) is drawn for drawnTurn(), which follows turn() in steps.
+// The view can stand turned against the ground's axes (GroundTurn.h): a pan follows the screen.
 
+#include "world/camera/GroundTurn.h"
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/coordinates/WorldPoint.h"
 
@@ -15,8 +15,9 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstddef>
+#include <functional>
+#include <utility>
 
 namespace world {
 
@@ -25,34 +26,6 @@ inline constexpr std::array<float, 13> kZoomLevels = {
 	0.25F, 0.5F, 0.75F, 1.0F, 1.5F, 2.0F, 3.0F, 4.0F, 6.0F, 8.0F, 10.0F, 15.0F, 20.0F
 };
 inline constexpr size_t kDefaultZoomIndex = 6;  // 3.0x (displays as 100%)
-
-/// How far the view may turn, in degrees, before what is drawn for one direction of the screen is drawn again.
-inline constexpr double kRedrawTurnDegrees = 0.5;
-
-/// A turn of the ground on the screen, clockwise: from ground metres (x east, y south) to view metres (x right, y down
-/// the screen) and back.
-struct ViewTurn {
-	double cosine = 1.0;
-	double sine = 0.0;
-
-	ViewTurn() = default;
-	bool operator==(const ViewTurn&) const = default;
-	explicit ViewTurn(double radians) : cosine(std::cos(radians)), sine(std::sin(radians)) {}
-
-	template <typename Number>
-	[[nodiscard]] glm::vec<2, Number> toView(glm::vec<2, Number> ground) const {
-		const auto across = static_cast<Number>(cosine);
-		const auto along = static_cast<Number>(sine);
-		return {ground.x * across - ground.y * along, ground.y * across + ground.x * along};
-	}
-
-	template <typename Number>
-	[[nodiscard]] glm::vec<2, Number> toGround(glm::vec<2, Number> view) const {
-		const auto across = static_cast<Number>(cosine);
-		const auto along = static_cast<Number>(sine);
-		return {view.x * across + view.y * along, view.y * across - view.x * along};
-	}
-};
 
 /// An upright box in metres from a place.
 struct GroundBox {
@@ -86,19 +59,16 @@ class WorldCamera {
 
 	[[nodiscard]] ChunkCoordinate currentChunk() const { return m_center.chunk(); }
 
-	/// How far the ground stands turned on the screen, in radians, clockwise about the centre; within half a turn.
-	[[nodiscard]] double turn() const { return turnRadians; }
-
-	/// The turn the view's walls, items, and drawing order are made for: turn() as it was when it last left this one by
-	/// more than the redraw turn, to a hundredth of a degree (assets::kTurnQuantaPerTurn, an item's own step).
-	[[nodiscard]] double drawnTurn() const { return drawnTurnRadians; }
+	/// How the ground stands turned on the screen, clockwise about the centre: every place's turn, the drawing's and a
+	/// click's, is asked of it.
+	[[nodiscard]] const GroundTurn& ground() const { return groundTurn; }
+	[[nodiscard]] double			turn() const { return groundTurn.view(); }
 
 	/// Turn the view at once, whatever `radians` is.
-	void setTurn(double radians);
-
-	/// How far turn() may leave drawnTurn(), in degrees. Applies from the next setTurn.
-	void				 setRedrawTurn(double degrees) { redrawTurnDegrees = degrees; }
-	[[nodiscard]] double redrawTurn() const { return redrawTurnDegrees; }
+	void setTurn(double radians) { groundTurn.setView(radians); }
+	/// GroundTurn::setOwnTurns and setRedrawTurn, for the dev tools and tests.
+	void setOwnTurns(std::function<double(WorldPoint)> past) { groundTurn.setOwnTurns(std::move(past)); }
+	void setRedrawTurn(double degrees) { groundTurn.setRedrawTurn(degrees); }
 
 	/// Set pan speed (world units per second)
 	void setPanSpeed(float speed) { m_panSpeed = speed; }
@@ -165,10 +135,7 @@ class WorldCamera {
 	float	   m_panSpeed = 500.0F;	// World units per second
 	float	   m_zoom = 3.0F;
 	size_t	   m_zoomIndex = kDefaultZoomIndex;
-	double	   turnRadians = 0.0;
-	double	   drawnTurnRadians = 0.0;
-	double	   redrawTurnDegrees = kRedrawTurnDegrees;
-	ViewTurn   view; // turnRadians, as its cosine and sine
+	GroundTurn groundTurn;
 };
 
 }  // namespace world

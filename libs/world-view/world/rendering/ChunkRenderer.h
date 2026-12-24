@@ -42,8 +42,9 @@ namespace worldview {
 
 /// What the tile pass hands the GPU for one chunk.
 struct ChunkDraw {
-	glm::vec2			  origin{0.0F, 0.0F};		  // u_chunkOrigin: the chunk's corner along the ground's axes
+	glm::vec2			  origin{0.0F, 0.0F};		  // u_chunkOrigin: the chunk's corner along its own axes
 	glm::vec2			  cameraPosition{0.0F, 0.0F}; // u_cameraPos: the camera from the same place
+	world::ViewTurn		  turn;						  // u_cameraTurn: from the chunk's axes to the screen's
 	glm::ivec4			  scissor{0, 0, 0, 0};		  // left, top, right, bottom in framebuffer pixels, from the top
 	assets::VisibleBounds shown{};					  // the box in the render frame round what of the chunk shades
 };

@@ -236,21 +236,40 @@ TEST_F(EarthSheetCameraTest, APanFollowsTheScreenAtAnyTurn) {
 	}
 }
 
-// What is drawn for one direction of the screen keeps its turn until the view has left it by more than the redraw turn,
-// and then takes the view's own, to a hundredth of a degree.
-TEST_F(EarthSheetCameraTest, TheDrawnTurnFollowsTheTurnInSteps) {
-	WorldCamera camera;
-	camera.setRedrawTurn(0.5);
-	const auto drawnAt = [&](double degrees) {
-		camera.setTurn(radiansOf(degrees));
-		return camera.drawnTurn() / radiansOf(1.0);
+// What is drawn for one direction of the screen is laid for the whole half degrees of its turn, stays so until it has
+// turned half a degree past, and lies square again with nothing left over.
+TEST_F(EarthSheetCameraTest, AThingIsLaidAgainAStepAtATime) {
+	const GroundTurn ground;
+	double			 laid = 0.0;
+	const auto		 laidAt = [&](double degrees) {
+		  if (ground.redrawDue(radiansOf(degrees), laid)) {
+			  laid = ground.laidFor(radiansOf(degrees));
+		  }
+		  return laid / radiansOf(1.0);
 	};
-	EXPECT_EQ(drawnAt(0.0), 0.0);
-	EXPECT_EQ(drawnAt(0.4), 0.0);
-	EXPECT_NEAR(drawnAt(0.604), 0.6, 1e-9);
-	EXPECT_NEAR(drawnAt(0.2), 0.6, 1e-9);
-	EXPECT_NEAR(drawnAt(90.0), 90.0, 1e-9) << "a jump turns at once";
-	EXPECT_NEAR(drawnAt(179.9), 179.9, 1e-9);
-	EXPECT_NEAR(drawnAt(-179.9), 179.9, 1e-9) << "a fifth of a degree on, over the half turn";
-	EXPECT_EQ(drawnAt(0.0), 0.0) << "back at no turn nothing is left over";
+	EXPECT_EQ(laidAt(0.0), 0.0);
+	EXPECT_EQ(laidAt(0.49), 0.0);
+	EXPECT_NEAR(laidAt(0.9), 0.5, 1e-9);
+	EXPECT_NEAR(laidAt(0.39), 0.5, 1e-9);
+	EXPECT_EQ(laidAt(0.0), 0.0) << "square again after 0.9 and 0.39";
+	EXPECT_NEAR(laidAt(90.0), 90.0, 1e-9) << "a jump turns at once";
+	EXPECT_NEAR(laidAt(179.9), 179.5, 1e-9);
+	EXPECT_NEAR(laidAt(-179.9), -179.5, 1e-9) << "over the half turn";
+	EXPECT_NEAR(turnPast(radiansOf(179.5), radiansOf(-179.9)), radiansOf(0.6), 1e-12);
+}
+
+// Where chunks stand turned each by its own, a place still goes to one pixel and that pixel back to the place, on either
+// side of a border.
+TEST_F(EarthSheetCameraTest, APlaceOnAChunkTurnedByItsOwnRoundTrips) {
+	WorldCamera camera;
+	camera.setTurn(radiansOf(2.0));
+	camera.setOwnTurns([](WorldPoint place) { return radiansOf(place.chunk().column() % 2 == 0 ? 0.0 : 4.0); });
+	camera.setCenter(test::origin(ChunkCoordinate(Sheet::Main, 1, 0)) + glm::dvec2(-3.0, 200.0));
+	EXPECT_NEAR(camera.ground().of(ChunkCoordinate(Sheet::Main, 1, 0)), radiansOf(6.0), 1e-12);
+	for (const double east : {-20.0, -3.0, 25.0, 40.0}) {
+		const WorldPoint  place = camera.center() + glm::dvec2(east, 5.0);
+		const cedar::Vec2 pixel = camera.worldToScreen(place, kViewportWidth, kViewportHeight, kPixelsPerMeter);
+		const WorldPoint  back = camera.screenToWorld(pixel.x, pixel.y, kViewportWidth, kViewportHeight, kPixelsPerMeter);
+		EXPECT_LT(distanceMeters(back, place), 1e-3) << east;
+	}
 }

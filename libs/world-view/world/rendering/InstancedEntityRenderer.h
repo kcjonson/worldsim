@@ -230,7 +230,7 @@ class InstancedEntityRenderer {
 	};
 	std::deque<Upload> uploadQueue;
 	uint64_t		   frameIndex = 0;
-	uint32_t		   preparedAtTurn = 0; // RenderFrame::drawnTurnQuanta when prepareFirstViews last ran
+	double			   preparedAtTurn = 0.0; // what the view's turn lays items for, when prepareFirstViews last ran
 	LevelStats		   lastLevelStats;
 
 	// A parts item's view (def, turn, level) on the GPU (rotatable-placed-items 9.2 and 10), uploaded once: its
@@ -269,7 +269,7 @@ class InstancedEntityRenderer {
 		uint32_t							strip = 0;
 		uint32_t							wallGraph = assets::kNotAWall;
 		uint16_t							wallChunk = 0;
-		cedar::Vec2							wallOrigin{0.0F, 0.0F}; // where a wall run's graph is measured from, in the render frame
+		cedar::Vec2							wallPosition{0.0F, 0.0F}; // where a wall run's graph has its origin, in the render frame
 		bool								itemsApart = false;
 		std::vector<cedar::InstanceData> instances;
 	};
@@ -368,7 +368,7 @@ class InstancedEntityRenderer {
 	void emitAnimated(
 		const assets::Upright&			 upright,
 		const cedar::TessellatedMesh* mesh,
-		glm::vec2 origin, const assets::RenderFrame& frame,
+		cedar::Vec2 position, const assets::RenderFrame& frame,
 		uint32_t& animVertexBase
 	);
 

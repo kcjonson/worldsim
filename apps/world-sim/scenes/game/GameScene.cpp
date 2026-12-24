@@ -1220,6 +1220,9 @@ namespace {
 				if (cmd.turnDegrees) {
 					m_camera->setTurn(*cmd.turnDegrees * std::numbers::pi / 180.0);
 				}
+				if (cmd.chunkTurnDegrees) {
+					m_camera->setOwnTurns(world_sim::checkeredTurns(*cmd.chunkTurnDegrees));
+				}
 				if (cmd.hasPan) {
 					m_debugPanX = cmd.panX;
 					m_debugPanY = cmd.panY;
@@ -1270,7 +1273,7 @@ namespace {
 			// Update ECS world (movement, physics, render system)
 			// The entities are drawn from the camera's chunk, so their floats are small where it looks.
 			auto& dynamicEntityRender = ecsWorld->getSystem<worldview::DynamicEntityRenderSystem>();
-			dynamicEntityRender.setOrigin(m_camera->currentChunk(), m_camera->drawnTurn());
+			dynamicEntityRender.setOrigin(m_camera->currentChunk(), m_camera->ground());
 			dynamicEntityRender.setScreenDensity(m_camera->zoom() * kPixelsPerMeter);
 			{
 				const assets::VisibleBounds shown = assets::RenderFrame(*m_camera, viewportWidth, viewportHeight, kPixelsPerMeter).visible(0.0F);
