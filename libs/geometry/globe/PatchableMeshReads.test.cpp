@@ -67,8 +67,10 @@ TEST(GlobeMeshReads, DoorsAndWhatOpens) {
 
 		// The doorway's own width, and the end of it.
 		const std::uint64_t before = mesh.epoch();
+		const std::uint64_t opened = mesh.components().epoch();
 		const nav::DoorId	narrow = mesh.addDoor({7, frame.toPlace(Meters{-0.5, 0.1}), frame.toPlace(Meters{0.5, 0.1}), 400});
 		EXPECT_NE(mesh.epoch(), before);
+		EXPECT_NE(mesh.components().epoch(), opened);
 		ASSERT_EQ(mesh.validate(), "");
 		EXPECT_FALSE(pathThrough(mesh.view(), south, north, 300, {&wall, &door}).reachable);
 		EXPECT_TRUE(pathThrough(mesh.view(), south, north, 199, {&wall, &door}).reachable);
@@ -79,8 +81,12 @@ TEST(GlobeMeshReads, DoorsAndWhatOpens) {
 		mesh.refreshWidths();
 		ASSERT_EQ(mesh.validate(), "");
 		EXPECT_FALSE(pathThrough(mesh.view(), south, north, 300, {&wall, &door}).reachable);
+		// Whoever was too wide for it may get through now.
+		const std::uint64_t shut = mesh.components().epoch();
 		mesh.removeDoor(narrow);
+		EXPECT_NE(mesh.components().epoch(), shut);
 		ASSERT_EQ(mesh.validate(), "");
+		EXPECT_TRUE(pathThrough(mesh.view(), south, north, 300, {&wall, &door}).reachable);
 		EXPECT_TRUE(mesh.applyPatch({.removes = {filled}}).opens);
 	}
 }

@@ -27,10 +27,6 @@ namespace geometry::globe {
 		// cutLines' reach, and what boxes round their corners by.
 		constexpr std::int64_t kReachMillimeters = kGatherMillimeters + 2;
 
-		int next3(int at) {
-			return at == 2 ? 0 : at + 1;
-		}
-
 		int previous3(int at) {
 			return at == 0 ? 2 : at - 1;
 		}

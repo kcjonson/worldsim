@@ -200,6 +200,7 @@ namespace geometry::globe {
 		static std::size_t hashOf(const LinkEnds& ends) { return std::hash<Place>{}(ends.first) * 31 + std::hash<Place>{}(ends.second); }
 
 		static std::size_t index(std::int32_t id) { return static_cast<std::size_t>(id); }
+		static int		   next3(int at) { return at == 2 ? 0 : at + 1; }
 
 		bool blocked(const LinkSource& source) const {
 			return outlines[index(lines[index(static_cast<std::int32_t>(source.line))].ring)]->drawn.blocked;
@@ -298,7 +299,7 @@ namespace geometry::globe {
 
 		nav::WidthSearch		  widthSearch;
 		std::vector<std::int32_t> freshWidthTriangles; // made since refreshWidths
-		std::vector<Segment>	  widthSeeds;		   // and where they met older ones
+		std::vector<LinkEnds>	  widthSeeds;		   // and where they met older ones
 	};
 
 	// The mesh as path queries and width searches read it, good until the next patch; resolved() is good now.

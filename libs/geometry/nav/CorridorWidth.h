@@ -365,10 +365,9 @@ namespace geometry::nav::corridor {
 	// width only when it ends an obstacle edge, and an edge's or vertex's obstacle status is read
 	// only when it is nearer than the bound, which keeps every read to triangles that come within
 	// maxClearanceMm of the apex. A width at or above maxClearanceMm reads kUnconstrainedWidth, set by
-	// no face. `view` must be resolved.
+	// no face. `view` is what readFrom gives for the apex.
 	template <typename View, typename Blocked, typename FirstVisit>
-	Width widthAt(const View& viewIn, Blocked& blocked, FirstVisit& firstVisit, std::int32_t ti, int apex, std::int64_t maxClearanceMm) {
-		const auto		   view = readFrom(viewIn, viewIn.triangle(ti).v[static_cast<std::size_t>(apex)]);
+	Width widthFrom(const View& view, Blocked& blocked, FirstVisit& firstVisit, std::int32_t ti, int apex, std::int64_t maxClearanceMm) {
 		const NavTriangle& tri = view.triangle(ti);
 		const int		   oppositeEdge = (apex + 1) % 3;
 		const int		   closingEdge = (apex + 2) % 3;
@@ -393,6 +392,12 @@ namespace geometry::nav::corridor {
 			}
 		}
 		return capped(acrossBase(view, blocked, firstVisit, ti, apex, width));
+	}
+
+	// The same through a resolved view of the whole mesh.
+	template <typename View, typename Blocked, typename FirstVisit>
+	Width widthAt(const View& view, Blocked& blocked, FirstVisit& firstVisit, std::int32_t ti, int apex, std::int64_t maxClearanceMm) {
+		return widthFrom(readFrom(view, view.triangle(ti).v[static_cast<std::size_t>(apex)]), blocked, firstVisit, ti, apex, maxClearanceMm);
 	}
 
 	// Whether `test(triangle)` holds for a triangle of the fan round vertex `vertex` of ti: a walk one
@@ -489,8 +494,9 @@ namespace geometry::nav::corridor {
 			readWall			   = readWall || tri.faceBlocker > 0;
 			return tri.faceBlocker != kNoBlocker;
 		};
+		const auto fromApex = readFrom(view, view.triangle(ti).v[static_cast<std::size_t>(apex)]);
 		restamp();
-		const Width allWalls = widthAt(view, everyWall, firstVisit, ti, apex, maxClearanceMm);
+		const Width allWalls = widthFrom(fromApex, everyWall, firstVisit, ti, apex, maxClearanceMm);
 		CorridorWidths		  widths;
 		widths.allWalls = allWalls.mm;
 		if (allWalls.face == kOutsideMesh) {
@@ -517,7 +523,7 @@ namespace geometry::nav::corridor {
 			// Water and placed obstacles. A path query measures the walls its belief holds.
 			auto blocked = [&view](std::int32_t triangle) { return isCommonKnowledgeTerrainFace(view.triangle(triangle)); };
 			restamp();
-			widths.commonKnowledge = widthAt(view, blocked, firstVisit, ti, apex, maxClearanceMm).mm;
+			widths.commonKnowledge = widthFrom(fromApex, blocked, firstVisit, ti, apex, maxClearanceMm).mm;
 		}
 		return widths;
 	}

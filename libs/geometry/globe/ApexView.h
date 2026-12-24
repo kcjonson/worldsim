@@ -8,6 +8,7 @@
 #include <glm/vec2.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <utility>
@@ -25,11 +26,24 @@ namespace geometry::globe {
 			  frame(mesh.mesh->globe(), mesh.vertex(apex)) {}
 
 		const nav::NavTriangle& triangle(std::int32_t id) const { return mesh.triangle(id); }
-		glm::dvec2 vertex(std::uint32_t id) const { return frame.toMeters(mesh.vertex(id)) * static_cast<double>(kMillimetersPerMeter); }
+
+		glm::dvec2 vertex(std::uint32_t id) const {
+			Known& known = met[id % met.size()];
+			if (known.id != id) {
+				known = {id, frame.toMeters(mesh.vertex(id)) * static_cast<double>(kMillimetersPerMeter)};
+			}
+			return known.at;
+		}
 
 	  private:
-		const NavView& mesh;
-		Frame		   frame;
+		struct Known {
+			std::uint32_t id = std::numeric_limits<std::uint32_t>::max();
+			glm::dvec2	  at{};
+		};
+
+		const NavView&				  mesh;
+		Frame						  frame;
+		mutable std::array<Known, 16> met; // a search asks for the same few corners again and again
 	};
 
 	struct NearestOnLine {

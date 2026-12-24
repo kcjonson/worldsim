@@ -187,7 +187,7 @@ namespace geometry::globe {
 				const std::int32_t neighbor = tris[index(triangle)].neighbor[index(edge)];
 				// From the made side, or from the kept one where nothing is left on the other.
 				if (created ? neighbor >= 0 && !made(neighbor) : neighbor < 0) {
-					widthSeeds.push_back({corner(triangle, edge), corner(triangle, edge == 2 ? 0 : edge + 1)});
+					widthSeeds.push_back(std::minmax(corner(triangle, edge), corner(triangle, next3(edge))));
 				}
 			}
 		}
@@ -205,11 +205,13 @@ namespace geometry::globe {
 		for (const std::int32_t triangle : freshWidthTriangles) {
 			stale.insert(stale.end(), {3 * triangle, 3 * triangle + 1, 3 * triangle + 2});
 		}
+		std::ranges::sort(widthSeeds); // patches on the same spot leave the same ones
+		widthSeeds.erase(std::ranges::unique(widthSeeds).begin(), widthSeeds.end());
 		const auto reach = static_cast<double>(maxClearance);
-		for (const Segment& seed : widthSeeds) {
-			const glm::dvec3 from = onGround(planet, seed.start);
-			const glm::dvec3 to = onGround(planet, seed.end);
-			for (const std::int32_t triangle : trianglesNear(boxRound(planet, std::array{seed.start, seed.end}).grown(maxClearance + 3))) {
+		for (const auto& [start, end] : widthSeeds) {
+			const glm::dvec3 from = onGround(planet, start);
+			const glm::dvec3 to = onGround(planet, end);
+			for (const std::int32_t triangle : trianglesNear(boxRound(planet, std::array{start, end}).grown(maxClearance + 3))) {
 				if (std::ranges::binary_search(freshWidthTriangles, triangle)) {
 					continue;
 				}
@@ -244,7 +246,7 @@ namespace geometry::globe {
 	void PatchableMesh::applyDoorTags(std::int32_t triangle) {
 		NavTriangle& at = tris[index(triangle)];
 		for (int edge = 0; edge < 3; ++edge) {
-			const auto found = doorsAt.find(std::minmax(corner(triangle, edge), corner(triangle, edge == 2 ? 0 : edge + 1)));
+			const auto found = doorsAt.find(std::minmax(corner(triangle, edge), corner(triangle, next3(edge))));
 			const bool tagged = found != doorsAt.end();
 			at.edgeOpening[index(edge)] = tagged ? doors[index(found->second.front())]->openingId : nav::kNoOpening;
 			at.edgeClearWidthMm[index(edge)] = tagged ? doors[index(found->second.front())]->clearWidthMm : nav::kUnconstrainedWidth;
@@ -298,6 +300,7 @@ namespace geometry::globe {
 		freeDoors.push_back(id);
 		retagEdge(door);
 		patchEpoch = nav::nextMeshGeneration();
+		labels.noteOpening(); // whoever was too wide for it
 	}
 
 	const std::vector<std::int64_t>* PatchableMesh::blockerGroup(std::int64_t tag) const {
@@ -390,7 +393,7 @@ namespace geometry::globe {
 			};
 			const NavTriangle& at = tris[index(triangle)];
 			for (int edge = 0; edge < 3; ++edge) {
-				const auto		   found = doorsAt.find(std::minmax(corner(triangle, edge), corner(triangle, edge == 2 ? 0 : edge + 1)));
+				const auto		   found = doorsAt.find(std::minmax(corner(triangle, edge), corner(triangle, next3(edge))));
 				const std::int64_t opening = found == doorsAt.end() ? nav::kNoOpening : doors[index(found->second.front())]->openingId;
 				if (at.edgeOpening[index(edge)] != opening) {
 					return wrong("has the wrong door on an edge");
