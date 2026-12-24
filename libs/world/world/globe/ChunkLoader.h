@@ -99,13 +99,17 @@ namespace world::globe {
 		std::size_t	 bytesHeld() const;							   // by the ground of the made ones
 		std::int64_t totalMade() const { return madeEver; }
 
+		// What finding the holds' chunks has taken so far.
+		std::int64_t looksSoFar() const { return looks; }
+		std::int64_t bordersWorkedOut() const { return borders.workedOut(); }
+
 		// The workers, for what else a chunk needs made.
 		ChunkJobs& jobs() { return workers; }
 
 	  private:
 		struct Hold {
-			GroundAsk			   ask; // as it was when its chunks were last looked for
-			std::vector<ChunkName> chunks;
+			GroundAsk			   ask;	   // as it was when its chunks were last looked for
+			std::vector<ChunkName> chunks; // sorted
 		};
 
 		struct Holder {
@@ -132,6 +136,8 @@ namespace world::globe {
 
 		std::shared_ptr<const GroundChunks> allChunks;
 		MakeGround							make;
+		ChunkBorders						borders;
+		std::int64_t						looks = 0;
 
 		std::vector<std::optional<Hold>> holds; // by id
 		std::vector<HoldId>				 freeHolds;
@@ -142,6 +148,9 @@ namespace world::globe {
 		std::size_t						 madeNow = 0;
 		std::int64_t					 madeEver = 0;
 		News							 news;
+
+		// Dropped, for a worker to free: 3 MB each, and a view that stops drops two hundred at once.
+		std::vector<std::shared_ptr<const ChunkGround>> spent;
 
 		// Last, so that no job outlives what it reads.
 		ChunkJobs workers;

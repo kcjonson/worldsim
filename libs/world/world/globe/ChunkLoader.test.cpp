@@ -236,6 +236,66 @@ TEST_F(ChunkLineTests, PanningBackAndForthMakesNothingAgain) {
 	EXPECT_EQ(loader.totalMade(), made);
 }
 
+// Counted, as time says little on a busy machine. The room between taking and keeping is 500 m, and an eighth of it a look.
+TEST_P(ChunkLoaderTests, AFastPanLooksSeldomAndWorksOutEachBorderOnce) {
+	constexpr double kSpeed = 800.0;
+	constexpr double kFrameSeconds = 1.0 / 60.0;
+	for (const Place& spot : spots(planet)) {
+		const Frame frame(planet, spot);
+		ChunkLoader loader = makeLoader(1);
+		GroundAsk	ask{.kind = HoldKind::View, .outline = viewAt(frame, 0.0), .takeMeters = 900.0, .keepMeters = 1400.0};
+		ask.metersPerSecond = glm::dvec2(kSpeed, 0.0);
+		const auto	  view = loader.hold(ask);
+		constexpr int kFrames = 240;
+		const auto	  goTo = [&](int number) {
+			   ask.outline = viewAt(frame, kSpeed * kFrameSeconds * number);
+			   loader.move(view, ask);
+		};
+		for (int number = 1; number <= kFrames; ++number) {
+			goTo(number);
+			for (const ChunkNear& chunk : number % 30 == 0 ? chunksNear(*chunks, ask.outline, 900.0) : std::vector<ChunkNear>{}) {
+				EXPECT_TRUE(loader.isHeldBy(chunk.name, HoldKind::View));
+			}
+		}
+		EXPECT_LE(loader.looksSoFar(), 1 + static_cast<std::int64_t>(kSpeed * kFrameSeconds * kFrames / 62.5));
+		// All it has passed near, by as far as it keeps, and the chunks round that.
+		const std::array<Place, 2> way = {viewAt(frame, 0.0).front(), viewAt(frame, kSpeed * kFrameSeconds * kFrames).front()};
+		const std::int64_t		   workedOut = loader.bordersWorkedOut();
+		EXPECT_LE(workedOut, static_cast<std::int64_t>(chunksNear(*chunks, way, kSpeed * GroundAsk::kSecondsBehind + 2500.0).size()));
+		ask.metersPerSecond = glm::dvec2(0.0);
+		for (int number = kFrames; number > 0; --number) {
+			goTo(number);
+		}
+		EXPECT_EQ(loader.bordersWorkedOut(), workedOut);
+	}
+}
+
+TEST_P(ChunkLoaderTests, ThirtyMoversLookSeldomAndWorkOutEachBorderOnce) {
+	constexpr int	 kMovers = 30;
+	constexpr double kStepMeters = 0.05;
+	constexpr int	 kTicks = 1000;
+	for (const Place& spot : spots(planet)) {
+		const Frame						 frame(planet, spot);
+		ChunkLoader						 loader = makeLoader(1);
+		std::vector<ChunkLoader::HoldId> movers;
+		const auto						 at = [&](int mover, int tick) {
+			  return askAt(frame.toPlace(glm::dvec2(kStepMeters * tick, 3.0 * mover)), 128.0, 256.0);
+		};
+		for (int mover = 0; mover < kMovers; ++mover) {
+			movers.push_back(loader.hold(at(mover, 0)));
+		}
+		const std::int64_t workedOut = loader.bordersWorkedOut();
+		EXPECT_LE(workedOut, 40);
+		for (int tick = 1; tick <= kTicks; ++tick) {
+			for (int mover = 0; mover < kMovers; ++mover) {
+				loader.move(movers[static_cast<std::size_t>(mover)], at(mover, tick));
+			}
+		}
+		EXPECT_LE(loader.looksSoFar(), kMovers * (1 + static_cast<int>(kStepMeters * kTicks / 16.0)));
+		EXPECT_LE(loader.bordersWorkedOut(), workedOut + 10);
+	}
+}
+
 // Off the middle of a frame distances come out too long, the most at the ends of a line across the sixteenth allowed.
 TEST_F(ChunkLineTests, NothingIsMissedRoundAWideOutline) {
 	constexpr double		   kReach = 900.0;
