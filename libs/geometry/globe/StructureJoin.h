@@ -30,7 +30,9 @@ namespace geometry::globe {
 	inline constexpr std::int64_t kJoinGapMillimeters = 28;
 
 	// The least width of a piece, and of what it overlaps of the wall on each side. Rounding a corner to whole millimetres
-	// and then to a place, and cutting, moves an edge up to 3.2 mm, so the two edges of a piece can't meet.
+	// and then to a place, and cutting, moves an edge up to 3.2 mm, so the two edges of a piece can't meet. In a sharp
+	// point it can overlap by a little less, and of a run of wall thinner than this by what there is. A sliver under about
+	// 4 mm can still vanish, but the wall beside it has its own piece.
 	inline constexpr std::int64_t kJoinOverlapMillimeters = 12;
 
 	// The solid parts of a structure's walls as nav or sight reads them, in its own whole millimetres: the bands less their
@@ -51,8 +53,9 @@ namespace geometry::globe {
 	};
 
 	// A piece for each two rings that come within kJoinGapMillimeters of each other, or overlap by too little to outlast
-	// rounding. A ring with a notch counts as the convex parts that cover it, and can have a piece for each. Rings farther
-	// apart, by a millimetre or two for rounding, are a real gap and stay open. Which structure is first changes no piece.
+	// rounding. A ring with a notch counts as the convex parts that cover it, and can have a piece for each, but none
+	// twice or inside another. Rings farther apart, by a millimetre or two for rounding, are a real gap and stay open. Which
+	// structure is first changes no piece.
 	//
 	// The caller has to:
 	// - ask once with nav's solids and once with sight's, and give each only its own pieces;

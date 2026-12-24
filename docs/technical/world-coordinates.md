@@ -193,14 +193,15 @@ One structure may reach 2 km from its frame's origin. Out there on the smallest 
 
 Two bases begun apart may grow into each other, and the join is never refused for the way they face. One may be a hair out of square with the other. (Agreed)
 
-A small solid piece bridges the gap between them and holds at least 12 mm of the wall on each side, or all of a run of wall thinner than that, so rounding can't open it. It is no bigger than that takes, so part of the wedge beside it can stay open as a slit that leads nowhere. `joinPieces` (`libs/geometry/globe/StructureJoin.h`) works it out from both structures' walls whenever it is wanted. Nothing is stored, and neither building's numbers change.
+A small solid piece bridges the gap between them and holds 12 mm of the wall on each side, or nearly all of a run of wall thinner than that. Rounding and cutting move an edge by 3.2 mm at most, so they can't open it. In 59,000 random joints the least hold on anything 12 mm wide or more was 9.2 mm, in a sharp point. Only slivers of 4 mm or less, in junctions, were held by under 3.2 mm. One can vanish, but the wall beside it has its own piece. `joinPieces` (`libs/geometry/globe/StructureJoin.h`) works it out from both structures' walls whenever it is wanted. Nothing is stored, and neither building's numbers change.
 
 - **It holds up to 5 degrees.** Two structures that each reach 2 km, 50 km from a pole, are turned 4.6 at most.
 - **It closes every gap under 28 mm, whatever the walls' shape,** corners down to 20 degrees and the notches of a junction included: the 9 mm today's walls can be apart across two foundations, what the turn adds, and rounding. A wider gap too narrow to walk through stays open to sight, so the validator snaps or refuses it.
 - **Nav and sight each ask for their own pieces,** because a window is solid to a walker and open to sight. One set for both would shut two windows that line up, back to back.
 - **Sight has to take its pieces as solid.** `GeometryIndex` sees through a body under 600 mm across.
 - **Three or more structures at one spot** are joined two at a time, and nothing gets through.
-- **What the player notices:** no part of a piece is more than about 40 mm from a wall (the farthest in 54,000 random joints was 37). Beside a door or a window it takes no more than that off the opening.
+- **A wedge can keep a slit with a dead end.** A piece is no bigger than its hold takes, so part of the wedge beside it can stay open. Nothing passes it. Where a wall's end meets another wall there is none at 0.5 and 2 degrees. At 4.6 degrees it is up to 150 mm deep in the thickest wall, with a mouth of 17 to 33 mm, or 43 when the walls are 20 mm apart. Between long walls nearly side by side it is longer: 1 m at 1 degree, 1.9 m at 0.5, and 9.6 m between 20 m walls at 0.1, and under 30 mm wide.
+- **What the player notices:** a piece reaches at most 44 mm from a wall (the farthest in 59,000 random joints; nearly all stay under 37). Beside a door or a window it takes no more than that off the opening. Step 12 judges how joints look, and may draw the slit shut.
 
 Running a wall's end on into the other wall was tried too. It left about one in six of the hard cases open: walls that meet only at their corners. `SeamClosure` still joins walls across two foundations of one structure. Today's rules can also refuse the two foundations, because a corner close to its neighbour's edge but not touching it is a sliver (`foundationsTooClose` in `ConstructionValidator.cpp`).
 

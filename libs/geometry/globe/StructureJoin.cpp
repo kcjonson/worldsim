@@ -1,6 +1,7 @@
 #include "StructureJoin.h"
 
 #include "../core/BoxTree.h"
+#include "PlacePredicates.h"
 
 #include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
@@ -22,9 +23,10 @@ namespace geometry::globe {
 		constexpr double kWidestGap = static_cast<double>(kJoinGapMillimeters) + 1.0;
 		constexpr auto	 kOverlap = static_cast<double>(kJoinOverlapMillimeters);
 
-		// How far into a corner of 20 degrees, the sharpest two walls make, the overlap fits, past the widest gap. A ring can
-		// have a sharper one, but only beside another ring of the same walls that comes as near and has room.
-		constexpr double kFarthestReach = kWidestGap + 35.0;
+		// Two walls 20 degrees apart leave a corner with room for the overlap 35 mm in. Walls of unlike thickness that run on
+		// nearly straight leave a sharper spur: one of 4 degrees has room 172 mm in, past the widest gap. In one sharper still
+		// a piece holds what there is this far in.
+		constexpr double kFarthestReach = kWidestGap + 172.0;
 
 		double cross(const glm::dvec2& a, const glm::dvec2& b) {
 			return a.x * b.y - a.y * b.x;
@@ -159,11 +161,18 @@ namespace geometry::globe {
 			out.push_back(ring);
 		}
 
+		// Whole thousandths of a millimetre, which is finer than places are.
+		constexpr double kFinePerMeter = 1e6;
+
+		Vec2i64 fineOf(const glm::dvec2& meters) {
+			return {roundHalfUp(meters.x * kFinePerMeter), roundHalfUp(meters.y * kFinePerMeter)};
+		}
+
 		// One convex part of a structure's solids, in its own millimetres and as the other structure sees it.
 		struct Part {
 			Polygon own;
 			Polygon seen;
-			double	overlap = 0.0; // how wide a piece's hold on it must be: the overlap, or all of one narrower than that
+			double	overlap = 0.0; // how wide a piece's hold on it should be: the overlap, or all of one narrower than that
 		};
 
 		std::vector<Part> partsOf(const Ring& ring, const Frame& frame, const Frame& other) {
@@ -183,10 +192,23 @@ namespace geometry::globe {
 				if (hull.size() < 3) {
 					continue;
 				}
+				// Rounding to places can bend a side of a millimetre or two inward or leave it no length, so the hull again.
+				std::vector<Vec2i64> places;
+				for (const Vec2i64& corner : hull) {
+					places.push_back(fineOf(other.toMeters(frame.toPlace(corner))));
+				}
+				const Ring seen = convexHull(std::move(places));
+				if (seen.size() < 3) {
+					continue; // a sliver that rounding shuts
+				}
 				Part& added = out.emplace_back();
 				for (const Vec2i64& corner : hull) {
 					added.own.emplace_back(static_cast<double>(corner.x), static_cast<double>(corner.y));
-					added.seen.push_back(other.toMeters(frame.toPlace(corner)) * 1000.0);
+				}
+				for (const Vec2i64& corner : seen) {
+					added.seen.push_back(
+						glm::dvec2(static_cast<double>(corner.x), static_cast<double>(corner.y)) / (kFinePerMeter / 1000.0)
+					);
 				}
 				added.overlap = std::min(kOverlap, narrowestWidth(added.own));
 			}
@@ -204,15 +226,13 @@ namespace geometry::globe {
 		}
 
 		// The convex hull of places near each other. Worked out in a frame at the least of them, so the order they come in
-		// doesn't matter, and to a thousandth of a millimetre, which is finer than places are.
+		// doesn't matter.
 		std::vector<Place> hullOf(const Planet& planet, const std::vector<Place>& places) {
-			constexpr double		 kPerMeter = 1e6;
 			const Frame				 frame(planet, *std::ranges::min_element(places));
 			std::map<Vec2i64, Place> placeAt;
 			std::vector<Vec2i64>	 points;
 			for (const Place& place : places) {
-				const glm::dvec2 meters = frame.toMeters(place);
-				const Vec2i64	 point{roundHalfUp(meters.x * kPerMeter), roundHalfUp(meters.y * kPerMeter)};
+				const Vec2i64 point = fineOf(frame.toMeters(place));
 				placeAt.emplace(point, place);
 				points.push_back(point);
 			}
@@ -223,29 +243,33 @@ namespace geometry::globe {
 			return hull;
 		}
 
-		// The hull of what each part has within reach of the other, at the least reach that holds enough of both, so that
-		// little sticks out. By convexity it is as wide all the way across.
+		// What `part` has near the other one, at the least reach that is wide enough to hold.
+		Polygon heldOf(const Part& part, const Polygon& otherSeen) {
+			Polygon held;
+			for (double reach = kOverlap; reach <= kFarthestReach; reach += 1.0) {
+				held = partWithin(part.own, otherSeen, reach);
+				if (narrowestWidth(held) >= part.overlap) {
+					break;
+				}
+			}
+			return held;
+		}
+
+		// The hull of what is held of each part. By convexity it is as wide all the way across. Each is held no farther in than
+		// it takes, whatever the other takes, so that little sticks out.
 		std::optional<std::vector<Place>>
 		pieceBetween(const Planet& planet, const Frame& firstFrame, const Part& first, const Frame& secondFrame, const Part& second) {
-			Polygon	   firstHeld;
-			Polygon	   secondHeld;
-			const auto holdsEnough = [&](double reach) {
-				firstHeld = partWithin(first.own, second.seen, reach);
-				secondHeld = partWithin(second.own, first.seen, reach);
-				return narrowestWidth(firstHeld) >= first.overlap && narrowestWidth(secondHeld) >= second.overlap;
-			};
-			if (holdsEnough(0.0)) {
+			const Polygon firstShared = partWithin(first.own, second.seen, 0.0);
+			const Polygon secondShared = partWithin(second.own, first.seen, 0.0);
+			if (narrowestWidth(firstShared) >= first.overlap && narrowestWidth(secondShared) >= second.overlap) {
 				return std::nullopt; // joined already
 			}
-			if (firstHeld.empty() && secondHeld.empty() &&
+			if (firstShared.empty() && secondShared.empty() &&
 				std::min(distanceBetween(first.own, second.seen), distanceBetween(second.own, first.seen)) >= kWidestGap) {
 				return std::nullopt;
 			}
-			for (double reach = kOverlap; !holdsEnough(reach); reach += 1.0) {
-				if (reach >= kFarthestReach) {
-					return std::nullopt;
-				}
-			}
+			const Polygon	   firstHeld = heldOf(first, second.seen);
+			const Polygon	   secondHeld = heldOf(second, first.seen);
 			std::vector<Place> places;
 			for (const auto& [frame, held] : {std::pair{&firstFrame, &firstHeld}, std::pair{&secondFrame, &secondHeld}}) {
 				for (const glm::dvec2& corner : *held) {
@@ -253,6 +277,34 @@ namespace geometry::globe {
 				}
 			}
 			return hullOf(planet, places);
+		}
+
+		bool isWithin(const std::vector<Place>& inner, const std::vector<Place>& outer) {
+			for (std::size_t side = 0; side < outer.size(); ++side) {
+				const Place& from = outer[side];
+				const Place& to = outer[(side + 1) % outer.size()];
+				if (std::ranges::any_of(inner, [&](const Place& corner) { return sideOf(from, to, corner) == Side::Left; })) {
+					return false;
+				}
+			}
+			return true;
+		}
+
+		// Sorted, without the ones that are there twice or lie inside another. The parts of a ring overlap, so their pieces do.
+		void keepOnlyNeeded(std::vector<std::vector<Place>>& pieces) {
+			std::ranges::sort(pieces);
+			const auto same = std::ranges::unique(pieces);
+			pieces.erase(same.begin(), same.end());
+			for (std::size_t piece = 0; piece < pieces.size();) {
+				const bool covered = std::ranges::any_of(pieces, [&](const std::vector<Place>& other) {
+					return &other != &pieces[piece] && isWithin(pieces[piece], other);
+				});
+				if (covered) {
+					pieces.erase(pieces.begin() + static_cast<std::ptrdiff_t>(piece));
+				} else {
+					++piece;
+				}
+			}
 		}
 
 	} // namespace
@@ -264,9 +316,10 @@ namespace geometry::globe {
 		}
 		const BoxTree tree(std::move(boxes));
 
-		std::vector<JoinPiece>		   out;
-		std::vector<std::vector<Part>> secondParts(second.rings.size()); // worked out for the rings that come near one
-		std::vector<std::size_t>	   nearRings;
+		std::vector<JoinPiece>			out;
+		std::vector<std::vector<Part>>	secondParts(second.rings.size()); // worked out for the rings that come near one
+		std::vector<std::size_t>		nearRings;
+		std::vector<std::vector<Place>> pieces; // between two rings
 		for (std::size_t firstRing = 0; firstRing < first.rings.size(); ++firstRing) {
 			nearRings.clear();
 			// Wider than the gap, so that the gap decides and not which frame the box is in.
@@ -282,12 +335,17 @@ namespace geometry::globe {
 				if (secondParts[secondRing].empty()) {
 					secondParts[secondRing] = partsOf(second.rings[secondRing], second.frame, first.frame);
 				}
+				pieces.clear();
 				for (const Part& one : firstParts) {
 					for (const Part& other : secondParts[secondRing]) {
 						if (std::optional<std::vector<Place>> corners = pieceBetween(planet, first.frame, one, second.frame, other)) {
-							out.push_back({firstRing, secondRing, std::move(*corners)});
+							pieces.push_back(std::move(*corners));
 						}
 					}
+				}
+				keepOnlyNeeded(pieces);
+				for (std::vector<Place>& piece : pieces) {
+					out.push_back({firstRing, secondRing, std::move(piece)});
 				}
 			}
 		}
