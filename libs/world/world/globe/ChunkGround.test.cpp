@@ -7,6 +7,7 @@
 #include "world/coordinates/WorldPointTestSupport.h"
 #include "world/generation/BiomeDispatcher.h"
 
+#include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <gtest/gtest.h>
 
@@ -326,6 +327,72 @@ TEST_P(ChunkGroundTests, EdgesDivideTheGroundsTheySay) {
 	}
 	EXPECT_GT(checked, 10'000);
 	EXPECT_GT(static_cast<double>(right) / static_cast<double>(checked), 0.9);
+}
+
+// Each edge is thinned without a look at the others, so where they lie closest none may end up across another.
+TEST_P(ChunkGroundTests, EdgesNeverCross) {
+	const auto countCrossings = [&](const ChunkGround& ground) {
+		struct Line {
+			Place	   from;
+			Place	   to;
+			glm::dvec2 start;
+			glm::dvec2 end;
+		};
+		const Frame										 frame = chunks.frame(ground.name);
+		std::map<std::pair<int, int>, std::vector<Line>> byCell; // of 3 m, by their middles: no line is much over 2 m
+		std::size_t										 lines = 0;
+		for (const GroundEdges::Run& run : ground.edges.runs) {
+			Place last = run.start;
+			ground.edges.eachPlace(run, [&](const Place& place) {
+				if (place != last) {
+					const Line		 line{last, place, frame.toMeters(last), frame.toMeters(place)};
+					const glm::dvec2 cell = glm::floor((line.start + line.end) / 6.0);
+					byCell[{static_cast<int>(cell.x), static_cast<int>(cell.y)}].push_back(line);
+					++lines;
+				}
+				last = place;
+			});
+		}
+		EXPECT_GT(lines, 10'000U);
+
+		const auto side = [](const Line& line, const glm::dvec2& at) {
+			const glm::dvec2 along = line.end - line.start;
+			const glm::dvec2 aside = at - line.start;
+			return along.x * aside.y - along.y * aside.x;
+		};
+		const auto areCrossed = [&](const Line& one, const Line& other) {
+			if (one.from == other.from || one.from == other.to || one.to == other.from || one.to == other.to) {
+				return false;
+			}
+			return side(one, other.start) * side(one, other.end) < 0.0 && side(other, one.start) * side(other, one.end) < 0.0;
+		};
+		std::size_t crossings = 0; // each counted twice
+		for (const auto& [cell, here] : byCell) {
+			for (int x = cell.first - 1; x <= cell.first + 1; ++x) {
+				for (int y = cell.second - 1; y <= cell.second + 1; ++y) {
+					const auto near = byCell.find({x, y});
+					if (near == byCell.end()) {
+						continue;
+					}
+					for (const Line& one : here) {
+						crossings += static_cast<std::size_t>(std::ranges::count_if(near->second, [&](const Line& other) {
+							return areCrossed(one, other);
+						}));
+					}
+				}
+			}
+		}
+		return crossings;
+	};
+
+	const ChunkName shore = test_support::nextShoreChunk(chunks, biomes, world::globe::testing::chunkSamples(chunks).front());
+	EXPECT_EQ(countCrossings(make(shore, {})), 0U);
+	// The two with the most edges.
+	for (const worldgen::Biome biome : {worldgen::Biome::TemperateGrassland, worldgen::Biome::AlpineTundra}) {
+		const worldgen::globe::PlanetBiomes uniform(test_support::makeUniform(planet, biome));
+		const ChunkName						name{.band = chunks.lastBand() / 3, .number = 77};
+		EXPECT_EQ(countCrossings(makeChunkGround({.chunks = chunks, .planet = uniform, .water = {}, .name = name})), 0U);
+	}
 }
 
 // Against the river's two banks alone, so none of the cuts between its stretches can show.
