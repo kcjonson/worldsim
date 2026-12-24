@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- LongCoat - a belted coat whose skirt hangs past the knee, open at the collar. -->
+<!-- LongCoat - a belted coat with wide lapels, its skirt hanging past the knee, open in front and vented behind. -->
 <AssetDefinitions>
   <AssetDef>
     <defName>LongCoat</defName>
@@ -17,18 +17,11 @@
       <color name="main"/>
       <color name="trim" shade="0.41"/>
       <color name="lining" shade="0.56"/>
-      <piece bone="torso" from="0" to="1" standOff="0.028">
-        <line color="lining" width="0.012" points="1,8 0.85,6 0.7,5 0.55,5 0.4,5 0.2,5 0.05,5" lod="48"/>
-        <patch color="lining" points="0.99,-30 0.8,4 0.99,34 1,12 1,-10" lod="24"/>
-      </piece>
-      <!-- The skirt: from the hips to 1.3 thigh lengths down, wide enough at every pose to hold both legs. -->
-      <hang from="hips" hem="1.3" standOff="0.03" flare="1.12">
-        <line color="lining" width="0.012" points="0.1,5 0.4,4 0.7,4 1,4" lod="48"/>
-      </hang>
-      <piece bone="upperArm" from="0" to="1" standOff="0.022"/>
-      <piece bone="forearm" from="0" to="0.93" standOff="0.022 0.032"/>
-      <piece bone="neck" from="0" to="0.55" standOff="0.022" lod="24"/>
-      <piece bone="torso" from="0.4" to="0.47" standOff="0.034" color="trim" over="1" lod="24"/>
+      <color name="facing" shade="0.8"/>
+      <slot name="body" loose="0.028"/>
+      <slot name="left-arm" loose="0.022 0.032"/>
+      <slot name="right-arm" mirror="left-arm"/>
+      <slot name="legs" loose="0.028 0.040"/>
     </garment>
   </AssetDef>
 </AssetDefinitions>

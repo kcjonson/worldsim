@@ -9,6 +9,7 @@
 #include "assets/figure/Figure.test.h"
 #include "assets/figure/GarmentDrawings.test.h"
 #include "assets/figure/FigureMesh.h"
+#include "assets/figure/MeasuredGarments.test.h"
 
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
@@ -41,7 +42,13 @@ namespace {
 
 	class FigureGarmentsTest : public ::testing::Test {
 	  protected:
-		static void SetUpTestSuite() { human = new HumanFigure(loadHumanFigure()); }
+		static void SetUpTestSuite() {
+			human = new HumanFigure(loadHumanFigure());
+			if (human->figure != nullptr) {
+				const test_support::TempFolder folder{"figure-garments-measured"};
+				addMeasuredGarments(*human, folder.path());
+			}
+		}
 		static void TearDownTestSuite() {
 			delete human;
 			human = nullptr;
@@ -273,20 +280,20 @@ TEST_F(FigureGarmentsTest, AnOutfitIsWornTheSameWhateverOrderItIsWrittenIn) {
 	}
 	EXPECT_EQ(namesOf(human->wearing("Traveller")), (std::vector<std::string>{"Shirt", "Trousers", "Boots", "Backpack"}));
 
-	// Where the belt is, the trousers are what shows.
+	// Where the belt is, the trousers are over the shirt.
 	const std::vector<FigureWorn>  traveller = human->wearing("Traveller");
 	const std::vector<DressedPart> bones = dressFigure(*human->figure, human->body, traveller, kFinest, *human->figure->clip("stand"));
-	const DressedPart&			   trunk = bones[SkeletonDef::kSpineBone];
-	const auto					   shown = std::ranges::find_if(trunk.stretches, [](const PartStretch& stretch) { return stretch.from <= 0.42F && stretch.to >= 0.42F; });
-	ASSERT_NE(shown, trunk.stretches.end());
-	EXPECT_EQ(trunk.layers[shown->layer].worn->garment, human->garments.at("Trousers").get());
+	const std::vector<ClothLayer>& trunk = bones[SkeletonDef::kSpineBone].cloth;
+	ASSERT_EQ(trunk.size(), 2U);
+	EXPECT_EQ(trunk.back().worn->garment, human->garments.at("Trousers").get());
+	EXPECT_GT(trunk.back().standOff.at(0.42F), trunk.front().standOff.at(0.42F));
 }
 
 // The coat's skirt holds both legs at every step of the walk on every build: at its middle ring (the knees) and at
 // its hem, neither leg with what it wears is outside the ring's curve.
 TEST_F(FigureGarmentsTest, AHangHoldsBothLegsThroughTheWalk) {
 	const FigureDef&			  figure = *human->figure;
-	const std::vector<FigureWorn> coat = human->wearing("Coat");
+	const std::vector<FigureWorn> coat = wearing({"Shirt", "Trousers", "Boots", "MeasuredCoat"});
 	const float					  exponent = std::ranges::find(figure.body.parts, "torso", &BodyPartDef::bone)->exponent;
 	for (const Build& build : kBuilds) {
 		const FigureBody body = human->built(build.girth, build.muscle);
@@ -403,8 +410,10 @@ TEST_F(FigureGarmentsTest, ArmorIsOffASleeperAndHisClothesStayOn) {
 	EXPECT_TRUE(std::ranges::equal(asleep.mesh.colors, unarmored.mesh.colors, [](const auto& left, const auto& right) {
 		return left.r == right.r && left.g == right.g && left.b == right.b;
 	}));
-	EXPECT_FALSE(helmetOf(*human->figure, guard, kFinest, *human->figure->clip("sleep")).has_value());
-	EXPECT_TRUE(helmetOf(*human->figure, guard, kFinest, *human->figure->clip("sit")).has_value());
+	EXPECT_TRUE(hasColor(mesh(human->body, guard, "sit", 0.0F, 0.0F, kFinest), human->colorOf("Helmet", "main")));
+	const std::vector<FigureWorn> helmet = wearing({"MeasuredHelmet"});
+	EXPECT_FALSE(helmetOf(*human->figure, helmet, kFinest, *human->figure->clip("sleep")).has_value());
+	EXPECT_TRUE(helmetOf(*human->figure, helmet, kFinest, *human->figure->clip("sit")).has_value());
 	EXPECT_FALSE(dress(human->body, guard, "sit", 0.0F).garments.caps.empty());
 }
 
@@ -506,7 +515,7 @@ TEST_F(FigureGarmentsTest, WhateverIsWornNoGarmentsLayerIsInsideOneUnderIt) {
 // A helmet is the head's cover: its ridge, edge line, and nose bar come in at the levels their lods name, and it is
 // drawn in place of the hair it covers.
 TEST_F(FigureGarmentsTest, AHelmetCoversTheHeadAndItsMarksComeInByLevel) {
-	const std::vector<FigureWorn> guard = human->wearing("Guard");
+	const std::vector<FigureWorn> guard = wearing({"Shirt", "Trousers", "Boots", "Breastplate", "MeasuredHelmet"});
 	const ClipDef&					stand = *human->figure->clip("stand");
 	const std::optional<HeadHelmet> fine = helmetOf(*human->figure, guard, kFinest, stand);
 	ASSERT_TRUE(fine.has_value());
@@ -529,8 +538,8 @@ TEST_F(FigureGarmentsTest, AHelmetCoversTheHeadAndItsMarksComeInByLevel) {
 			return std::abs(vertex.r - hair.r) < 1.0e-4F && std::abs(vertex.g - hair.g) < 1.0e-4F && std::abs(vertex.b - hair.b) < 1.0e-4F;
 		});
 	};
-	EXPECT_TRUE(hasColor(helmeted, human->colorOf("Helmet", "main")));
-	EXPECT_FALSE(hasColor(bareheaded, human->colorOf("Helmet", "main")));
+	EXPECT_TRUE(hasColor(helmeted, human->colorOf("MeasuredHelmet", "main")));
+	EXPECT_FALSE(hasColor(bareheaded, human->colorOf("MeasuredHelmet", "main")));
 	EXPECT_TRUE(inHair(bareheaded));
 	EXPECT_FALSE(inHair(helmeted)) << "from behind, the helmet is over all his hair";
 }
@@ -538,10 +547,11 @@ TEST_F(FigureGarmentsTest, AHelmetCoversTheHeadAndItsMarksComeInByLevel) {
 // A mark is drawn on the side of its part that faces the viewer: the coat's front seam from the front and not from
 // behind, on the skirt as on the trunk.
 TEST_F(FigureGarmentsTest, AMarkIsDrawnOnlyWhereItsSideFacesTheViewer) {
-	const std::vector<FigureWorn> coat = human->wearing("Coat");
-	EXPECT_TRUE(hasColor(mesh(human->body, coat, "stand", 0.0F, 0.0F, kFinest), human->colorOf("LongCoat", "lining")));
-	EXPECT_FALSE(hasColor(mesh(human->body, coat, "stand", 0.0F, 180.0F, kFinest), human->colorOf("LongCoat", "lining")));
-	EXPECT_FALSE(hasColor(mesh(human->body, coat, "stand", 0.0F, 0.0F, 8.0F), human->colorOf("LongCoat", "lining"))) << "the seam's lod is 48 and the collar's 24";
+	const std::vector<FigureWorn> coat = wearing({"Shirt", "Trousers", "Boots", "MeasuredCoat"});
+	const cedar::Color			  lining = human->colorOf("MeasuredCoat", "lining");
+	EXPECT_TRUE(hasColor(mesh(human->body, coat, "stand", 0.0F, 0.0F, kFinest), lining));
+	EXPECT_FALSE(hasColor(mesh(human->body, coat, "stand", 0.0F, 180.0F, kFinest), lining));
+	EXPECT_FALSE(hasColor(mesh(human->body, coat, "stand", 0.0F, 0.0F, 8.0F), lining)) << "the seam's lod is 48 and the collar's 24";
 }
 
 TEST_F(FigureGarmentsTest, FromTheFrontAGreavesTopIsOverTheTrousersUnderIt) {

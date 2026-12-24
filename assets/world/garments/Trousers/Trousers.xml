@@ -15,13 +15,12 @@
     </capabilities>
     <garment fits="Human" wornIn="Bottoms" materialGroup="cloth">
       <color name="main"/>
+      <color name="seam" shade="0.66"/>
       <color name="trim" value="#2B2119"/> <!-- the belt, whatever the cloth -->
-      <piece bone="torso" from="0" to="0.44" standOff="0.01"/>
-      <piece bone="thigh" from="0" to="1" standOff="0.012"/>
-      <piece bone="shin" from="0" to="1" standOff="0.012 0.022"/>
-      <piece bone="torso" from="0.39" to="0.45" standOff="0.015" color="trim" over="1" lod="24">
-        <patch color="#C9A44A" points="0.4,-7 0.4,7 0.44,7 0.44,-7" lod="48"/>
-      </piece>
+      <color name="buckle" value="#C9A44A"/>
+      <slot name="body" loose="0.012"/>
+      <slot name="left-leg" loose="0.012 0.022"/>
+      <slot name="right-leg" mirror="left-leg"/>
     </garment>
   </AssetDef>
 </AssetDefinitions>

@@ -4,6 +4,7 @@
 
 #include "assets/figure/Figure.test.h"
 #include "assets/figure/GarmentDrawings.test.h"
+#include "assets/figure/MeasuredGarments.test.h"
 
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
@@ -27,6 +28,7 @@ namespace assets {
 				static test_support::TempFolder folder{"garment-picture"};
 				human = new HumanFigure(loadHumanFigure());
 				addTestGarments(*human, folder.path());
+				addMeasuredGarments(*human, folder.path());
 			}
 			static void TearDownTestSuite() {
 				delete human;
@@ -93,7 +95,7 @@ namespace assets {
 			}
 			EXPECT_LE(picture(name, defaultLevel()).mesh.indices.size() / 3, 400U) << name;
 		}
-		EXPECT_LE(picture("Shirt", defaultLevel()).mesh.indices.size() / 3, 150U);
+		EXPECT_LE(picture("Shirt", defaultLevel()).mesh.indices.size() / 3, 250U);
 	}
 
 	TEST_F(GarmentPictureTest, ItsMiddleIsTheOriginAndItIsTheSizeOfWhatItCovers) {

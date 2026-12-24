@@ -9,6 +9,7 @@
 #include "assets/WorkConfig.h"
 #include "assets/figure/Figure.test.h"
 #include "assets/figure/GarmentDrawings.test.h"
+#include "assets/figure/MeasuredGarments.test.h"
 
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
@@ -92,7 +93,7 @@ namespace {
 } // namespace
 
 TEST_F(FigureLoaderTest, ShippedHumanAndItsOutfitLoadClean) {
-	const HumanFigure human = loadHumanFigure();
+	HumanFigure human = loadHumanFigure();
 	for (const ValidationIssue& issue : human.report.issues) {
 		ADD_FAILURE() << issue.field << ": " << issue.message << " (" << issue.context << ")";
 	}
@@ -128,8 +129,9 @@ TEST_F(FigureLoaderTest, ShippedHumanAndItsOutfitLoadClean) {
 	EXPECT_FLOAT_EQ(figure.hair.beards.chance, 0.45F);
 	EXPECT_EQ(figure.hair.beards.full.masses.size(), 1U);
 	ASSERT_EQ(human.settler.size(), 3U);
+	addMeasuredGarments(human, temporary.path());
 	// A decal's lod is the larger of its own and its piece's.
-	const GarmentPieceDef& belt = human.garments.at("Trousers")->pieces.back();
+	const GarmentPieceDef& belt = human.garments.at("MeasuredCoat")->pieces.back();
 	EXPECT_FLOAT_EQ(belt.lod, 24.0F);
 	EXPECT_FLOAT_EQ(belt.decals.front().lod, 48.0F);
 	EXPECT_EQ(belt.decals.front().colorSource, DecalColorSource::Fixed);

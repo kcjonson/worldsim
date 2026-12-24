@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Shirt - a loose shirt, open at the collar and buttoned down the front, its sleeves ending below the
-     elbow. A piece covers a bone between two fractions along it, standing off the body by metres; a lod is the
-     screen density, in pixels a metre, a piece or a mark on it is first drawn at. It can't be worn with another
-     garment for the same slot. type is its branch in that slot's tree of types, which nothing shows yet: a branch is
-     there because some garment names it. -->
+<!-- Shirt - a shirt open at the collar and buttoned down the front, its sleeves rolled to below the elbow. The
+     drawings beside this file are the cloth cut flat, one for each side of a slot; loose is how far it stands off
+     the body, in metres, at the slot's top and its bottom. It can't be worn with another garment worn in the same
+     place. type is its branch in that place's tree of types, which nothing shows yet: a branch is there because some
+     garment names it. -->
 <AssetDefinitions>
   <AssetDef>
     <defName>Shirt</defName>
@@ -19,13 +19,11 @@
     </capabilities>
     <garment fits="Human" wornIn="Tops" type="Shirts" materialGroup="cloth">
       <color name="main"/>
+      <color name="collar" shade="0.84"/>
       <color name="trim" shade="0.62"/>
-      <piece bone="torso" from="0.36" to="1" standOff="0.012">
-        <patch color="skin" rim="true" points="0.985,-32 0.86,0 0.985,32 1,14 1,-14" lod="24"/>
-        <line color="trim" width="0.01" points="0.86,0 0.74,0 0.62,0 0.5,0 0.38,0" lod="48"/>
-      </piece>
-      <piece bone="upperArm" from="0" to="1" standOff="0.011"/>
-      <piece bone="forearm" from="0" to="0.45" standOff="0.011 0.016"/>
+      <slot name="body" loose="0.012"/>
+      <slot name="left-arm" loose="0.011 0.018"/>
+      <slot name="right-arm" mirror="left-arm"/>
     </garment>
   </AssetDef>
 </AssetDefinitions>
