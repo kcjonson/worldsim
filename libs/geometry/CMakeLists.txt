@@ -23,6 +23,7 @@ add_library(geometry
     globe/PatchableMesh.cpp
     globe/PatchableMeshReads.cpp
     globe/PathQuery.cpp
+    globe/PathSurface.cpp
     globe/Place.cpp
     globe/PlacePredicates.cpp
     globe/SeenGround.cpp

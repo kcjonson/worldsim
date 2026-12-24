@@ -410,30 +410,38 @@ TEST(GlobePathQuery, OverAPole) {
 	}
 }
 
-// A road round the planet along the 80th parallel, cut in one place, so that the only way is the long one, more than half
-// way round, along the corners of its northern side.
-TEST(GlobePathQuery, LapAtEightyDegrees) {
+// A road round the planet along a parallel, cut in one place, so that the only way is the long one, more than half way
+// round, along the corners of its northern side. Along the 10th it passes all but opposite its start.
+TEST(GlobePathQuery, LapsOfThePlanet) {
 	constexpr int kPieces = 360;
 	for (const Planet& planet : planets()) {
-		const auto corner = [&](double latitude, int piece) {
-			return placeAtLatitudeLongitude(planet, latitude, piece - 180.0);
-		};
-		std::vector<NavOutline> road;
-		for (int piece = 0; piece + 1 < kPieces; ++piece) {
-			road.push_back({
-				.ring = {corner(79.99, piece), corner(79.99, piece + 1), corner(80.0, piece + 1), corner(80.0, piece)},
-				.blocked = false,
-				.provenanceId = 1,
-			});
+		for (const double latitude : {80.0, 10.0}) {
+			SCOPED_TRACE(latitude);
+			const auto corner = [&](double at, int piece) {
+				return placeAtLatitudeLongitude(planet, at, piece - 180.0);
+			};
+			std::vector<NavOutline> road;
+			for (int piece = 0; piece + 1 < kPieces; ++piece) {
+				road.push_back({
+					.ring =
+						{corner(latitude - 0.01, piece),
+						 corner(latitude - 0.01, piece + 1),
+						 corner(latitude, piece + 1),
+						 corner(latitude, piece)},
+					.blocked = false,
+					.provenanceId = 1,
+				});
+			}
+			const globe::PatchableMesh mesh = meshOf(planet, std::move(road));
+			const PathResult		   lap = pathThrough(mesh.view(), corner(latitude, 0), corner(latitude, kPieces - 1), 0);
+			ASSERT_TRUE(lap.reachable);
+			EXPECT_EQ(lap.points.size(), static_cast<std::size_t>(kPieces));
+			// By the haversine of one piece.
+			const double half = std::cos(latitude * std::numbers::pi / 180.0) * std::sin(std::numbers::pi / kPieces);
+			const double expected = (kPieces - 1) * 2.0 * static_cast<double>(planet.radiusMillimeters()) * std::asin(half);
+			EXPECT_NEAR(lap.cost, expected, 100.0); // a corner is rounded to a millimetre, 360 times
+			EXPECT_NEAR(lap.cost, lengthOf(planet, lap), 1.0);
 		}
-		const globe::PatchableMesh mesh = meshOf(planet, std::move(road));
-		const PathResult		   lap = pathThrough(mesh.view(), corner(80.0, 0), corner(80.0, kPieces - 1), 0);
-		ASSERT_TRUE(lap.reachable);
-		EXPECT_EQ(lap.points.size(), static_cast<std::size_t>(kPieces));
-		// By the haversine of one piece.
-		const double half = std::cos(80.0 * std::numbers::pi / 180.0) * std::sin(std::numbers::pi / kPieces);
-		const double expected = (kPieces - 1) * 2.0 * static_cast<double>(planet.radiusMillimeters()) * std::asin(half);
-		EXPECT_NEAR(lap.cost, expected, 100.0); // a corner is rounded to a millimetre, 360 times
 	}
 }
 
@@ -670,14 +678,14 @@ TEST(GlobePathQuery, PastATipByAHair) {
 	int				straight = 0;
 	for (const Planet& planet : planets()) {
 		for (const Spot& spot : kSpots) {
-			const Frame				   frame(planet, placeAtLatitudeLongitude(planet, spot.latitude, spot.longitude));
-			const Meters			   tipAt{3, 5}; // off the spot, which may be on an edge of the cube
-			const NavOutline		   wall = outline(frame, {tipAt, {40, 3'000}, {-40, 3'000}}, true, 10);
-			const globe::PatchableMesh mesh = meshOf(
-				planet, {outline(frame, {{-45'000, -30'000}, {45'000, -30'000}, {45'000, 30'000}, {-45'000, 30'000}}, false, 1), wall}
-			);
-			const glm::i64vec3 tip = directionOf(wall.ring.front());
-			int				   up = 0;
+			const Frame		 frame(planet, placeAtLatitudeLongitude(planet, spot.latitude, spot.longitude));
+			const Meters	 tipAt{3, 5}; // off the spot, which may be on an edge of the cube
+			const NavOutline wall = outline(frame, {tipAt, {40, 3'000}, {-40, 3'000}}, true, 10);
+			const NavOutline ground =
+				outline(frame, {{-45'000, -30'000}, {45'000, -30'000}, {45'000, 30'000}, {-45'000, 30'000}}, false, 1);
+			const globe::PatchableMesh mesh = meshOf(planet, {ground, wall});
+			const glm::i64vec3		   tip = directionOf(wall.ring.front());
+			int						   up = 0;
 			while (std::abs(tip[up]) != planet.radiusMillimeters()) {
 				++up;
 			}
@@ -715,6 +723,15 @@ TEST(GlobePathQuery, PastATipByAHair) {
 				// Eastward, with the wall to the south: in the way when its tip is left of the line.
 				const bool blocked = sideOf(from, to, wall.ring.front()) == Side::Left;
 				EXPECT_EQ(path.points.size(), blocked ? 3U : 2U);
+
+				// The same line walked from a bend at its start, round the end of another wall.
+				const Meters fromAt = frame.toMeters(from);
+				NavOutline	 other = outline(frame, {fromAt, fromAt + Meters{-20, -3'000}, fromAt + Meters{20, -3'000}}, true, 11);
+				other.ring.front() = from;
+				const PathResult bent =
+					pathThrough(meshOf(planet, {ground, wall, other}).view(), frame.toPlace(fromAt + Meters{-100, -100}), to, 0);
+				ASSERT_TRUE(bent.reachable);
+				EXPECT_EQ(bent.points.size(), blocked ? 4U : 3U);
 				++(blocked ? bends : straight);
 			}
 		}
