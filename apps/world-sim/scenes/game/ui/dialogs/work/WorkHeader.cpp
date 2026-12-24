@@ -1,8 +1,7 @@
 #include "WorkHeader.h"
 
+#include "scenes/game/ui/components/CutText.h"
 #include "scenes/shared/SalalUi.h"
-
-#include <ecs/ThoughtTypes.h>
 
 #include <sitka/Context.h>
 #include <sitka/shapes/Icon.h>
@@ -158,8 +157,10 @@ namespace world_sim {
 		const std::string rest = space == std::string::npos ? std::string{} : column.heading.substr(space);
 		sitka::Text&	  shown = *name.get();
 		shown.setText(column.heading);
-		for (std::size_t length = first.size(); length > 1 && shown.measureExtent().size.x > room; --length) {
-			shown.setText(ecs::shortenSubjectName(first, length - 1) + "..." + rest);
+		if (shown.measureExtent().size.x > room) {
+			shown.setText(rest);
+			cutToFit(shown, first, room - shown.measureExtent().size.x);
+			shown.setText(shown.getText() + rest);
 		}
 	}
 

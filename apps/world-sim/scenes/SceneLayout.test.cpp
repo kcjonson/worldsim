@@ -60,12 +60,14 @@
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/WorkHistorySystem.h>
 #include <nlohmann/json.hpp>
+#include <outfits/ChooseClothes.h>
 #include <outfits/ClothingConditions.h>
 #include <outfits/ColonyOutfits.h>
 #include <test-support/TempFolder.h>
 #include <theme/Theme.h>
 #include <sitka/components/Dialog.h>
 #include <sitka/components/DropdownButton.h>
+#include <sitka/components/Select.h>
 #include <sitka/components/TabBar.h>
 #include <sitka/components/TextInput.h>
 #include <sitka/components/Toast.h>
@@ -1465,8 +1467,12 @@ namespace world_sim::testing {
 		EXPECT_EQ(ticksOf(assets::ClothingSlot::Outerwear)->stateOf({.branches = {"Coats"}, .garment = {}}), outfits::TickState::Unticked);
 		EXPECT_EQ(shown("type_LongCoat"), nullptr) << "folded";
 		press("type_Coats_fold");
-		EXPECT_NE(shown("type_LongCoat"), nullptr);
+		ASSERT_NE(shown("type_LongCoat_box"), nullptr);
 		EXPECT_EQ(places(), before);
+		shown("type_LongCoat_box")->focus();
+		press("type_Coats_fold");
+		EXPECT_EQ(shown("type_LongCoat"), nullptr);
+		EXPECT_TRUE(shown("type_Coats_box")->isFocused()) << "its row folded away with the focus on it";
 
 		const outfits::OutfitId winter = colony.createOutfit("A very long name for a winter outfit indeed");
 		colony.setSlot(winter, assets::ClothingSlot::Head, outfits::TypeTicks::startOf(assets::ClothingSlot::Head));
@@ -1476,6 +1482,60 @@ namespace world_sim::testing {
 		press("tab_dossier_equipped");
 		frame();
 		EXPECT_EQ(places(), before);
+	}
+
+	// Long names are cut where they'd run out of their box, and whole in the hover. A garment's name and the reason under it
+	// have two lines each before they move the choices.
+	TEST_F(SceneLayout, TheEquippedTabHoldsLongNames) {
+		const std::string name = "A very long name for a winter outfit indeed";
+		HudScene&		  scene = openHud([&name](HudScene& opened) {
+			outfits::ColonyOutfits& colony = *ecs::colonyOutfits(opened.ecsWorld());
+			const outfits::OutfitId winter = colony.createOutfit(name);
+			colony.setSlot(winter, assets::ClothingSlot::Outerwear, outfits::TypeTicks::startOf(assets::ClothingSlot::Outerwear));
+			colony.assign(opened.entities().colonist, winter);
+			opened.hud().showColonistDetails(opened.entities().colonist);
+		});
+		ecs::World&			world = scene.ecsWorld();
+		const ecs::EntityID colonist = scene.entities().colonist;
+		press("tab_dossier_equipped");
+		press("slot_Outerwear");
+		frame();
+		const auto middleOf = [](const sitka::Component& component) {
+			const cedar::Rect box = component.screenBounds();
+			return cedar::Vec2{box.x + (box.width * 0.5F), box.y + (box.height * 0.5F)};
+		};
+		const auto* outfit = static_cast<const sitka::Select*>(shown("equipped_outfit"));
+		ASSERT_NE(outfit, nullptr);
+		EXPECT_TRUE(outfit->getSelectedLabel().ends_with("...")) << outfit->getSelectedLabel();
+		EXPECT_EQ(lintEverywhere(), "");
+		restAt(middleOf(*shown("equipped_outfit")));
+		EXPECT_EQ(hoverWords(), std::vector<std::string>{name});
+		restAt(middleOf(*childrenOf(*shown("slot_choices")).front()));
+		EXPECT_EQ(hoverWords(), std::vector<std::string>{name + ": All outerwear, Nothing"});
+		press("equipped_outfit");
+		frame();
+		ASSERT_TRUE(static_cast<const sitka::Select*>(shown("equipped_outfit"))->isOpen());
+		EXPECT_EQ(lintEverywhere(), "");
+		press("equipped_outfit");
+
+		const auto choicesTop = [this] { return shown("slot_choices")->screenBounds().y; };
+		const float before = choicesTop();
+		const ecs::EntityID owner = scene.addColonist("Bartholomew-Maximilian");
+		ecs::dressIn(world, colonist, ecs::WornLooks{{{.defName = "PaddedJacket", .material = "CharcoalWool"}}});
+		ecs::setOwner(world, ecs::wornItems(*world.getComponent<ecs::Inventory>(colonist)).front(), owner);
+		outfits::BySlot<outfits::SlotAnswer> answers;
+		answers[static_cast<std::size_t>(assets::ClothingSlot::Outerwear)].notWorn = outfits::NotWorn{
+			.askedBy = {.from = outfits::AskedFrom::Assigned, .condition = {}}, .why = outfits::WhyNot::SomebodyElses, .owner = owner
+		};
+		ecs::keepSlotAnswers(world, colonist, answers);
+		press("tab_dossier_inventory");
+		press("tab_dossier_equipped");
+		frame();
+		const auto lines = [this](const char* id) { return static_cast<const sitka::Text*>(shown(id))->measureExtent().lines; };
+		ASSERT_NE(shown("slot_issue"), nullptr);
+		EXPECT_EQ(lines("slot_text"), 2);
+		EXPECT_EQ(lines("slot_issue"), 2);
+		EXPECT_EQ(choicesTop(), before);
 	}
 
 	// A full pack and several hundred things owned elsewhere scroll inside the Inventory tab: the panel and the tab area stay

@@ -135,10 +135,13 @@ namespace world_sim {
 		return kAuto;
 	}
 
-	std::string EquippedModel::askedFor(ClothingSlot slot, const outfits::AskedBy& asked) const {
+	std::string EquippedModel::askedFor(ClothingSlot slot, const outfits::NotWorn& notWorn) const {
+		const outfits::AskedBy&	 asked = notWorn.askedBy;
 		const auto				 index = static_cast<std::size_t>(slot);
 		std::vector<std::string> names;
+		bool					 isBareAsked = false;
 		const auto				 add = [&](const outfits::TypeTicks& ticks) {
+			  isBareAsked = isBareAsked || ticks.nothing();
 			  for (std::string& name : tickedTypes(typesIn(slot), ticks)) {
 				  if (std::ranges::find(names, name) == names.end()) {
 					  names.push_back(std::move(name));
@@ -168,6 +171,10 @@ namespace world_sim {
 				}
 				break;
 		}
+		// Bare is always to be had, so the one reason for it is that something else stays on.
+		if (names.empty() && isBareAsked && notWorn.why == outfits::WhyNot::RatherAnother && !worn[index].empty()) {
+			return "nothing";
+		}
 		return askedForText(std::move(names));
 	}
 
@@ -195,7 +202,7 @@ namespace world_sim {
 			std::string							  asked;
 			bool								  isMissing = false; // there is none they could have
 			if (notWorn.has_value()) {
-				asked = askedFor(slot, notWorn->askedBy);
+				asked = askedFor(slot, *notWorn);
 			}
 			// With nothing left that asks, the answer is of a setting the player has changed since.
 			if (!asked.empty()) {

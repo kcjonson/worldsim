@@ -225,6 +225,21 @@ namespace world_sim::test {
 		EXPECT_EQ(sidebar().issue, "") << "it was for a setting that is gone";
 	}
 
+	TEST_F(EquippedModelTest, ASlotToldToGoBareSaysWhyItIsNot) {
+		(void)refresh();
+		model.select(Slot::Outerwear);
+		model.choose(1);
+		model.tick(outfits::TypePath{}, false);
+		ecs::dressIn(world, ada, ecs::WornLooks{{{.defName = "PaddedJacket", .material = "OliveTwill"}}});
+		const outfits::AskedBy byHand{.from = outfits::AskedFrom::Hand, .condition = {}};
+		answer(Slot::Outerwear, {.askedBy = byHand, .why = outfits::WhyNot::RatherAnother});
+		EXPECT_EQ(box(Slot::Outerwear), "! Padded Jacket, Olive Twill | Nothing");
+		EXPECT_EQ(sidebar().issue, "would rather wear something else");
+
+		answer(Slot::Outerwear, {.askedBy = byHand, .why = outfits::WhyNot::NoneInColony});
+		EXPECT_EQ(sidebar().issue, "") << "it was for a type that was ticked before";
+	}
+
 	TEST_F(EquippedModelTest, ASetupIsCopiedToTheOthersPicked) {
 		const ecs::EntityID cat = colonist("Cat");
 		(void)refresh();

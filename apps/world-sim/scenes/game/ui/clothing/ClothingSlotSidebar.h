@@ -36,12 +36,12 @@ namespace world_sim {
 	class ClothingSlotSidebar : public sitka::Rectangle {
 	  public:
 		struct Args {
-			UI_COMMON_ARGS // with a size
-																						 std::function<void(int choice)>
-																						 onChoose;
+			UI_COMMON_ARGS
+			std::function<void(int choice)>												 onChoose;
 			std::function<void(const std::optional<outfits::TypePath>& at, bool ticked)> onTick; // `at` none for Nothing
 		};
 
+		/// `args` with a size.
 		explicit ClothingSlotSidebar(const Args& args);
 
 		void show(const ClothingSlotSidebarData& data);

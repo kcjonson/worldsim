@@ -37,6 +37,8 @@ namespace world_sim {
 	  private:
 		void showRows();
 		void setOpen(const std::string& row, bool open);
+		/// Whether a player's focus is in the tree.
+		[[nodiscard]] bool hasFocusOf(int player) const;
 
 		std::function<void(const std::optional<outfits::TypePath>& at, bool ticked)> onTick;
 		std::string																	 shownOf;

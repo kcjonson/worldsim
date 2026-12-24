@@ -4,6 +4,7 @@
 #include "scenes/shared/SalalUi.h"
 
 #include <sitka/Context.h>
+#include <sitka/components/Tooltip.h>
 
 #include <algorithm>
 #include <cstddef>
@@ -13,7 +14,7 @@ namespace world_sim {
 	namespace {
 
 		constexpr float kPad = 12.0F;
-		constexpr float kAboutHeight = 48.0F; // a name of two lines and an issue under it, so that neither moves what is below
+		constexpr float kAboutHeight = 62.0F; // a name of two lines over an issue of two, so that neither moves what is below
 		constexpr float kRing = 24.0F;		  // sitka::RadioGroup's ring, and the gap to its label
 
 	} // namespace
@@ -113,12 +114,16 @@ namespace world_sim {
 				labels.push_back(choiceProbe.get()->getText());
 			}
 			choices = choicesBox.addChild<sitka::RadioGroup>(
-				{.id = "slot_choices", .options = std::move(labels), .selected = data.chosen, .onChange = [this](int choice) {
-					 onChoose(choice);
-				 }}
+				{.id = "slot_choices", .options = labels, .selected = data.chosen, .onChange = [this](int choice) { onChoose(choice); }}
 			);
+			const std::vector<sitka::ComponentId>& options = choices.get()->getChildren();
+			for (std::size_t index = 0; index < options.size(); ++index) {
+				if (labels[index] != data.choices[index]) {
+					getContext()->find(options[index])->setTooltip(sitka::tooltip({.description = data.choices[index]}));
+				}
+			}
 			if (wasFocused) {
-				getContext()->find(choices.get()->getChildren()[static_cast<std::size_t>(data.chosen)])->focus();
+				getContext()->find(options[static_cast<std::size_t>(data.chosen)])->focus();
 			}
 		}
 		if (sitka::RadioGroup* shown = choices.get()) {

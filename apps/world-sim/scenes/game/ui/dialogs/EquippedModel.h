@@ -61,8 +61,8 @@ namespace world_sim {
 		/// The assigned outfit where it says something about the slot, else null.
 		[[nodiscard]] const outfits::Outfit* outfitIn(ClothingSlot slot) const;
 		[[nodiscard]] std::string			 settingOf(ClothingSlot slot) const;
-		/// What `asked` asked for in the slot, as outfits::describe takes it.
-		[[nodiscard]] std::string				 askedFor(ClothingSlot slot, const outfits::AskedBy& asked) const;
+		/// What was asked for in the slot, as outfits::describe takes it. Empty when the setting that asked no longer does.
+		[[nodiscard]] std::string				 askedFor(ClothingSlot slot, const outfits::NotWorn& notWorn) const;
 		[[nodiscard]] const assets::GarmentType& typesIn(ClothingSlot slot) const { return types[static_cast<std::size_t>(slot)]; }
 
 		outfits::ColonyOutfits*				 colony = nullptr;

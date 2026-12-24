@@ -78,10 +78,14 @@ namespace world_sim {
 		void onMount() override;
 
 	  private:
+		/// `label`, or as much of it as both the outfit's field and its list have room for.
+		[[nodiscard]] std::string cutOutfitLabel(const std::string& label);
+
 		Args									args;
 		std::vector<EquippedData::OutfitChoice> shownOutfits;
 		std::vector<CopyClothingMenu::Person>	others;
 		sitka::Ref<sitka::Select>				outfit;
+		sitka::Ref<sitka::Text>					outfitProbe; // measures an outfit's name, which the field can't cut
 		sitka::Ref<ClothingSlotBoxes>			slots;
 		sitka::Ref<EquippedFigure>				figure;
 		sitka::Ref<ClothingSlotSidebar>			sidebar;

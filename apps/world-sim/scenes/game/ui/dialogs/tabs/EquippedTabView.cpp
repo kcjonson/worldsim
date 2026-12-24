@@ -1,5 +1,6 @@
 #include "EquippedTabView.h"
 #include "TabStyles.h"
+#include "scenes/game/ui/components/CutText.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
@@ -8,6 +9,9 @@
 #include <world/rendering/ItemViewDrawing.h>
 
 #include <sitka/Context.h>
+#include <sitka/components/Tooltip.h>
+#include <sitka/shapes/Text.h>
+#include <sitka/theme/Variants.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -22,6 +26,8 @@ namespace world_sim {
 
 		constexpr float kSidebarWidth = 228.0F;
 		constexpr float kOutfitWidth = 200.0F;
+		constexpr float kOutfitFieldRoom = kOutfitWidth - 38.0F; // less sitka::Select's padding, and its caret with the gap
+		constexpr float kOutfitListRoom = kOutfitWidth - 24.0F;	 // less sitka::Menu's padding and its rows'
 
 	} // namespace
 
@@ -116,6 +122,7 @@ namespace world_sim {
 			 .controlSize = sitka::ControlSize::Sm,
 			 .onChange = args.onAssign}
 		);
+		outfitProbe = top.addChild<sitka::Text>({.visible = false});
 
 		sitka::Ref<sitka::Component> middle = addChild<sitka::Component>({.layout = {.display = sitka::Display::Flex, .gap = gap}});
 		slots = middle.addChild<ClothingSlotBoxes>(
@@ -144,17 +151,37 @@ namespace world_sim {
 			shownOutfits = equipped.outfits;
 			std::vector<sitka::SelectOption> options;
 			for (const EquippedData::OutfitChoice& choice : shownOutfits) {
-				options.push_back({.label = choice.label, .value = choice.value});
+				options.push_back({.label = cutOutfitLabel(choice.label), .value = choice.value});
 			}
 			outfit.get()->setOptions(std::move(options));
 			outfit.get()->setEnabled(shownOutfits.size() > 1);
 		}
 		outfit.get()->setValue(equipped.assigned);
+		const auto assigned = std::ranges::find(shownOutfits, equipped.assigned, &EquippedData::OutfitChoice::value);
+		const bool isCut = assigned != shownOutfits.end() && outfit.get()->getSelectedLabel() != assigned->label;
+		outfit.get()->setTooltip(isCut ? sitka::tooltip({.description = assigned->label}) : TooltipOpener{});
 		figure.get()->show(equipped.person);
 		slots.get()->show(equipped.slots, equipped.selected);
 		sidebar.get()->show(equipped.sidebar);
 		others = equipped.others;
 		copyButton.get()->setEnabled(!others.empty());
+	}
+
+	std::string EquippedTabView::cutOutfitLabel(const std::string& label) {
+		sitka::Text&	   probe = *outfitProbe.get();
+		const sitka::Style field = outfit.get()->getStyle();
+		probe.setStyle({
+			.fontFamily = field.fontFamily,
+			.fontSize = sitka::sizeMetrics(getContext()->getTheme(), sitka::ControlSize::Sm).fontSize,
+			.letterSpacing = field.letterSpacing,
+			.textTransform = field.textTransform,
+			.fontWeight = field.fontWeight,
+		});
+		cutToFit(probe, label, kOutfitFieldRoom);
+		std::string inField = probe.getText();
+		probe.setStyle({}); // the list's rows are in Text's own style
+		cutToFit(probe, label, kOutfitListRoom);
+		return probe.getText().size() < inField.size() ? probe.getText() : inField;
 	}
 
 } // namespace world_sim

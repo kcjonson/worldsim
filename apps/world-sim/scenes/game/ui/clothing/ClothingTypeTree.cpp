@@ -6,6 +6,8 @@
 #include <sitka/shapes/Chevron.h>
 #include <sitka/theme/Tokens.h>
 
+#include <array>
+#include <cstddef>
 #include <utility>
 
 namespace world_sim {
@@ -75,6 +77,9 @@ namespace world_sim {
 				  onOpen(args.onOpen) {}
 
 			[[nodiscard]] const char* typeName() const override { return "TypeRow"; }
+
+			[[nodiscard]] std::string key() const { return rowKey(row); }
+			void					  focusBox(int player) { box.get()->focus(player); }
 
 			void show(outfits::TickState state, bool nowOpen) {
 				open = nowOpen;
@@ -157,7 +162,31 @@ namespace world_sim {
 		} else {
 			opened.erase(row);
 		}
+		std::array<bool, sitka::kMaxPlayers> hadFocus{};
+		for (int player = 0; player < sitka::kMaxPlayers; ++player) {
+			hadFocus[static_cast<std::size_t>(player)] = hasFocusOf(player);
+		}
 		showRows();
+		// A row that folded away with the focus on it leaves it to the branch.
+		for (int player = 0; player < sitka::kMaxPlayers; ++player) {
+			if (!hadFocus[static_cast<std::size_t>(player)] || hasFocusOf(player)) {
+				continue;
+			}
+			for (const sitka::ComponentId child : getChildren()) {
+				auto& shown = static_cast<TypeRow&>(*getContext()->find(child));
+				if (shown.key() == row) {
+					shown.focusBox(player);
+				}
+			}
+		}
+	}
+
+	bool ClothingTypeTree::hasFocusOf(int player) const {
+		sitka::Ref<sitka::Component> at = getContext()->focused(player);
+		while (at.get() != nullptr && at.get() != this) {
+			at = at.get()->parent();
+		}
+		return at.get() != nullptr;
 	}
 
 	void ClothingTypeTree::showRows() {
