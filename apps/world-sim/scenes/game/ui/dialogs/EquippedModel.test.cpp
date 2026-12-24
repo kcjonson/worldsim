@@ -228,7 +228,7 @@ namespace world_sim::test {
 	TEST_F(EquippedModelTest, ASetupIsCopiedToTheOthersPicked) {
 		const ecs::EntityID cat = colonist("Cat");
 		(void)refresh();
-		EXPECT_EQ(model.equipped().others, (std::vector<EquippedData::OtherColonist>{{bob, "Bob"}, {cat, "Cat"}}));
+		EXPECT_EQ(model.equipped().others, (std::vector<CopyClothingMenu::Person>{{bob, "Bob"}, {cat, "Cat"}}));
 		model.select(Slot::Outerwear);
 		model.choose(1);
 		model.copyTo({cat});

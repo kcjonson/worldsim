@@ -7,6 +7,7 @@
 
 #include "scenes/game/ui/clothing/ClothingSlotBoxes.h"
 #include "scenes/game/ui/clothing/ClothingSlotSidebar.h"
+#include "scenes/game/ui/clothing/CopyClothingMenu.h"
 
 #include <assets/figure/FigureDef.h>
 #include <ecs/EntityID.h>
@@ -44,20 +45,14 @@ namespace world_sim {
 
 			bool operator==(const OutfitChoice&) const = default;
 		};
-		struct OtherColonist {
-			ecs::EntityID id{};
-			std::string	  name;
 
-			bool operator==(const OtherColonist&) const = default;
-		};
-
-		EquippedPerson						 person;
-		std::vector<OutfitChoice>			 outfits;  // Auto first
-		std::string							 assigned; // a value of `outfits`
-		outfits::BySlot<ClothingSlotBoxData> slots;
-		assets::ClothingSlot				 selected = assets::ClothingSlot::Tops;
-		ClothingSlotSidebarData				 sidebar;
-		std::vector<OtherColonist>			 others; // whom their setup can be copied to
+		EquippedPerson						  person;
+		std::vector<OutfitChoice>			  outfits;	// Auto first
+		std::string							  assigned; // a value of `outfits`
+		outfits::BySlot<ClothingSlotBoxData>  slots;
+		assets::ClothingSlot				  selected = assets::ClothingSlot::Tops;
+		ClothingSlotSidebarData				  sidebar;
+		std::vector<CopyClothingMenu::Person> others; // whom their setup can be copied to
 
 		bool operator==(const EquippedData&) const = default;
 	};
@@ -83,14 +78,14 @@ namespace world_sim {
 		void onMount() override;
 
 	  private:
-		Args									 args;
-		std::vector<EquippedData::OutfitChoice>	 shownOutfits;
-		std::vector<EquippedData::OtherColonist> others;
-		sitka::Ref<sitka::Select>				 outfit;
-		sitka::Ref<ClothingSlotBoxes>			 slots;
-		sitka::Ref<EquippedFigure>				 figure;
-		sitka::Ref<ClothingSlotSidebar>			 sidebar;
-		sitka::Ref<sitka::Button>				 copyButton;
+		Args									args;
+		std::vector<EquippedData::OutfitChoice> shownOutfits;
+		std::vector<CopyClothingMenu::Person>	others;
+		sitka::Ref<sitka::Select>				outfit;
+		sitka::Ref<ClothingSlotBoxes>			slots;
+		sitka::Ref<EquippedFigure>				figure;
+		sitka::Ref<ClothingSlotSidebar>			sidebar;
+		sitka::Ref<sitka::Button>				copyButton;
 	};
 
 } // namespace world_sim

@@ -33,6 +33,7 @@ add_library(world-sim-game STATIC
     scenes/game/ui/clothing/ClothingSlotSidebar.cpp
     scenes/game/ui/clothing/ClothingTypeTree.cpp
     scenes/game/ui/clothing/ClothingTypes.cpp
+    scenes/game/ui/clothing/CopyClothingMenu.cpp
     # Game scene UI - adapters
     scenes/game/ui/adapters/ColonistAdapter.cpp
     scenes/game/ui/adapters/CraftingAdapter.cpp
@@ -73,7 +74,6 @@ add_library(world-sim-game STATIC
     scenes/game/ui/dialogs/tabs/NeedsTabView.cpp
     scenes/game/ui/dialogs/tabs/SkillsTabView.cpp
     scenes/game/ui/dialogs/tabs/SocialTabView.cpp
-    scenes/game/ui/dialogs/tabs/CopyClothingMenu.cpp
     scenes/game/ui/dialogs/tabs/EquippedTabView.cpp
     scenes/game/ui/dialogs/tabs/InventoryTabView.cpp
     scenes/game/ui/dialogs/tabs/MemoryTabView.cpp

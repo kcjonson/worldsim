@@ -1,9 +1,7 @@
 #pragma once
 
 // CopyClothingMenu - the colonists one colonist's clothing setup can be copied to, as checked items, over a Copy button
-// that does it to them all and closes. The Equipped tab opens it.
-
-#include "EquippedTabView.h"
+// that does it to them all and closes.
 
 #include <ecs/EntityID.h>
 
@@ -11,15 +9,23 @@
 #include <sitka/shapes/Rectangle.h>
 
 #include <functional>
+#include <string>
 #include <vector>
 
 namespace world_sim {
 
 	class CopyClothingMenu : public sitka::Rectangle {
 	  public:
+		struct Person {
+			ecs::EntityID id = 0;
+			std::string	  name;
+
+			bool operator==(const Person&) const = default;
+		};
+
 		struct Args {
 			UI_COMMON_ARGS
-			std::vector<EquippedData::OtherColonist>						 colonists; // at least one
+			std::vector<Person>												 colonists; // at least one
 			std::function<void(const std::vector<ecs::EntityID>& colonists)> onCopy;
 		};
 
@@ -37,7 +43,7 @@ namespace world_sim {
 	  private:
 		void check(ecs::EntityID colonist, bool checked);
 
-		std::vector<EquippedData::OtherColonist>						 colonists;
+		std::vector<Person>												 colonists;
 		std::function<void(const std::vector<ecs::EntityID>& colonists)> onCopy;
 		std::vector<ecs::EntityID>										 chosen;
 		sitka::Ref<sitka::Component>									 names;

@@ -6,6 +6,8 @@
 #include <sitka/components/Checkbox.h>
 #include <sitka/theme/Tokens.h>
 
+#include <string>
+
 namespace world_sim {
 
 	namespace {
@@ -51,7 +53,7 @@ namespace world_sim {
 			.layout = list,
 			.overflow = sitka::Overflow::Scroll,
 		});
-		for (const EquippedData::OtherColonist& colonist : colonists) {
+		for (const Person& colonist : colonists) {
 			names.addChild<sitka::Checkbox>({
 				.id = "copy_clothing_" + std::to_string(colonist.id),
 				.layout = {.flexShrink = 0.0F},

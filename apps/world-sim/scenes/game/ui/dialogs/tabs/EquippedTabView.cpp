@@ -1,5 +1,4 @@
 #include "EquippedTabView.h"
-#include "CopyClothingMenu.h"
 #include "TabStyles.h"
 
 #include <assets/AssetRegistry.h>
