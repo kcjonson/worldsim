@@ -1,5 +1,6 @@
 #include "SightCover.h"
 
+#include "../globe/SeenGround.h"
 #include "../predicates/Predicates.h"
 
 #include <algorithm>
@@ -38,7 +39,8 @@ namespace geometry::nav {
 
 	} // namespace
 
-	bool sightShapeCovered(const PatchableMesh& record, const std::vector<Vec2i64>& shape, const Vec2i64& centre, SightCoverScratch& scratch) {
+	template <typename Record>
+	bool sightShapeCovered(const Record& record, const std::vector<Vec2i64>& shape, const Vec2i64& centre, SightCoverScratch& scratch) {
 		scratch.readRings = false;
 		if (record.locate(centre) < 0) {
 			return false;
@@ -173,5 +175,8 @@ namespace geometry::nav {
 		scratch.readRings = nearRay;
 		return !nearRay || record.groundCovers(shape);
 	}
+
+	template bool sightShapeCovered(const PatchableMesh&, const std::vector<Vec2i64>&, const Vec2i64&, SightCoverScratch&);
+	template bool sightShapeCovered(const globe::SeenGroundInFrame&, const std::vector<Vec2i64>&, const Vec2i64&, SightCoverScratch&);
 
 } // namespace geometry::nav
