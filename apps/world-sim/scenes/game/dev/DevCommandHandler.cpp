@@ -265,7 +265,7 @@ namespace world_sim {
 			 {DevParam::id("colonist").required(), DevParam::text("attribute").required(),
 			  DevParam::number("value", 0.0, kMostAttribute).required()},
 			 &DevCommandHandler::devAttribute);
-		verb("owner", {DevParam::id("thing").required(), DevParam::id("colonist")}, &DevCommandHandler::devOwner);
+		verb("owner", {DevParam::id("thing").required(), DevParam::id("colonist"), DevParam::flag("communal")}, &DevCommandHandler::devOwner);
 		verb("wear",
 			 {DevParam::id("colonist").required(), DevParam::text("outfit"), DevParam::id("item"), DevParam::text("garment"), DevParam::text("madeOf")},
 			 &DevCommandHandler::devWear);
@@ -653,6 +653,14 @@ namespace world_sim {
 		const ecs::EntityID colonist = hasParam(cmd, "colonist") ? parseEntity(param(cmd, "colonist")) : ecs::kInvalidEntity;
 		if (hasParam(cmd, "colonist") && !m_ctx.world->hasComponent<ecs::Colonist>(colonist)) {
 			return refuse("owner: no colonist #" + param(cmd, "colonist"));
+		}
+		if (devFlag(param(cmd, "communal", "0"))) {
+			if (colonist != ecs::kInvalidEntity || !ecs::isBed(*m_ctx.world, thing)) {
+				return refuse("owner: communal=1 sets a bed for anyone, and takes no colonist=");
+			}
+			ecs::setCommunal(*m_ctx.world, thing);
+			LOG_INFO(Game, "[DevAPI] owner: #%llu is communal", static_cast<unsigned long long>(thing));
+			return {};
 		}
 		ecs::setOwner(*m_ctx.world, thing, colonist);
 		LOG_INFO(
@@ -1399,6 +1407,11 @@ namespace world_sim {
 			out << (first ? "" : ",") << "{\"id\":" << static_cast<unsigned long long>(entity) << ",\"def\":\"" << jsonEscape(appearance.defName)
 				<< "\",\"x\":" << position.x << ",\"y\":" << position.y << pointField(entity)
 				<< ",\"turnDegrees\":" << degreesOfQuanta(assets::turnQuantaFromRadians(rotation.radians)) << useFields(*m_ctx.world, entity);
+			if (ecs::isBed(*m_ctx.world, entity)) {
+				const ecs::EntityID owner = ecs::ownerOf(*m_ctx.world, entity);
+				out << ",\"owner\":" << (owner != ecs::kInvalidEntity ? std::to_string(static_cast<unsigned long long>(owner)) : "null")
+					<< ",\"communal\":" << (ecs::isCommunal(*m_ctx.world, entity) ? "true" : "false");
+			}
 			// Its use areas in the world, and where a colonist may stand in them as last worked out (outer rings).
 			const ecs::PlacedItemSystem*	   items = m_ctx.world->tryGetSystem<ecs::PlacedItemSystem>();
 			const ecs::PlacedItemIndex::Entry* entry = items != nullptr ? items->items().find(entity) : nullptr;
