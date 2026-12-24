@@ -136,6 +136,9 @@ namespace world_sim::walk {
 		constexpr int	 kFewestLegs = 90;
 		Walker&			 walker = walkers.at(who);
 		send(who, walker.at.place);
+		if (!walker.stopped.empty()) {
+			return;
+		}
 		const glm::dvec3 up = upAt(walker.start);
 		const double	 ring = std::hypot(up.x, up.y);
 		const double	 lap = kFullTurn * ring * static_cast<double>(planet.radiusMillimeters()) / 1000.0;
