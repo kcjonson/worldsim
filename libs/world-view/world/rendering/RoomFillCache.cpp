@@ -8,8 +8,10 @@
 #include <glm/common.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <unordered_set>
 
 namespace worldview {
@@ -29,10 +31,16 @@ namespace worldview {
 		if (fill.mesh.indices.empty()) {
 			return false;
 		}
-		const cedar::Vec2 first = camera.worldToScreen(fill.origin + fill.low, viewportWidth, viewportHeight, pixelsPerMeter);
-		const cedar::Vec2 second = camera.worldToScreen(fill.origin + fill.high, viewportWidth, viewportHeight, pixelsPerMeter);
-		return std::max(first.x, second.x) > 0.0F && std::min(first.x, second.x) < static_cast<float>(viewportWidth) &&
-			   std::max(first.y, second.y) > 0.0F && std::min(first.y, second.y) < static_cast<float>(viewportHeight);
+		const std::array<glm::vec2, 4> corners{fill.low, {fill.high.x, fill.low.y}, fill.high, {fill.low.x, fill.high.y}};
+		glm::vec2					   low{std::numeric_limits<float>::max()};
+		glm::vec2					   high{std::numeric_limits<float>::lowest()};
+		const world::Footing footing = camera.ground().footing(fill.origin);
+		for (const glm::vec2& corner : corners) {
+			const glm::vec2 onScreen = camera.worldToScreen(footing, fill.origin + corner, viewportWidth, viewportHeight, pixelsPerMeter);
+			low = glm::min(low, onScreen);
+			high = glm::max(high, onScreen);
+		}
+		return high.x > 0.0F && low.x < static_cast<float>(viewportWidth) && high.y > 0.0F && low.y < static_cast<float>(viewportHeight);
 	}
 
 	void projectFill(
@@ -45,8 +53,9 @@ namespace worldview {
 	) {
 		screen.clear();
 		screen.reserve(fill.mesh.vertices.size());
+		const world::Footing footing = camera.ground().footing(fill.origin);
 		for (const cedar::Vec2& vertex : fill.mesh.vertices) {
-			screen.push_back(camera.worldToScreen(fill.origin + vertex, viewportWidth, viewportHeight, pixelsPerMeter));
+			screen.push_back(camera.worldToScreen(footing, fill.origin + vertex, viewportWidth, viewportHeight, pixelsPerMeter));
 		}
 	}
 

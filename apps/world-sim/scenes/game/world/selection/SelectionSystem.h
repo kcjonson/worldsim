@@ -21,6 +21,7 @@
 #include <cedar/math/Types.h>
 #include <polygon/Polygon.h> // geometry::Ring
 #include <world/camera/WorldCamera.h>
+#include <world/rendering/ViewFrame.h>
 #include <world/rendering/SelectionOutline.h>		 // entity outline injected into the depth-sort pass
 
 #include <cstdint>
@@ -133,6 +134,9 @@ class SelectionSystem {
 	[[nodiscard]] std::vector<ThingUnder> thingsUnder(world::WorldPoint point, const ecs::SpawnedHarvestables& spawned) const;
 
   private:
+	/// Metres from a point as the view lies there, which is how things on the ground are drawn and hit.
+	[[nodiscard]] worldview::ViewFrame viewAt(world::WorldPoint point) const;
+
 	/// Stable identity for a candidate: (variant type index, entity/structure id).
 	/// Used to detect "the same stack is under the cursor" between clicks so repeated
 	/// same-spot clicks cycle through it. NoSelection has no key (never a candidate).

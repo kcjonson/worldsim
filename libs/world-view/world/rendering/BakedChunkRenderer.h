@@ -72,11 +72,12 @@ class BakedChunkRenderer {
 	struct BakedMeshGPU {
 		cedar::GLVertexArray vao;     // VAO with baked vertex data
 		cedar::GLBuffer vertexVBO;    // Pre-transformed vertices (world-space)
+		cedar::GLBuffer offsetVBO;    // Each vertex's offset from its plant's spot (StandingOffsets)
 		cedar::GLBuffer indexIBO;     // Combined indices
 		uint32_t indexCount = 0;         // Total indices in IBO
 		uint32_t entityCount = 0;        // For debugging/metrics
 		float maxEntityHeight = 0.0F;    // Drives the far-zoom short-flora cutoff
-		size_t bytes = 0;                // Vertex and index bytes the buffers hold
+		size_t bytes = 0;                // Vertex, offset, and index bytes the buffers hold
 	};
 
 	/// GPU resources for a single sub-region's baked short flora.
@@ -100,14 +101,14 @@ class BakedChunkRenderer {
 	/// chunks track progress via nextSubChunk)
 	struct PendingUpload {
 		world::ChunkCoordinate coord;
-		assets::BakedChunkCPUData cpuData;
+		ChunkFlora flora;
 		int nextSubChunk = 0;
 	};
 	std::vector<PendingUpload> m_pendingUploads;
 
 	/// Upload a single sub-chunk's buffers into an existing cache entry.
-	/// @return Bytes of vertex+index data uploaded
-	size_t uploadSubChunk(BakedChunkData& bakedData, assets::BakedSubChunkCPUData& cpu, int subIndex);
+	/// @return Bytes of vertex, offset, and index data uploaded
+	size_t uploadSubChunk(BakedChunkData& bakedData, assets::BakedSubChunkCPUData& cpu, StandingOffsets& offsets, int subIndex);
 
 	/// The template each static bakes from; null leaves it out (groundcover is instanced)
 	assets::TemplateLookup templates;

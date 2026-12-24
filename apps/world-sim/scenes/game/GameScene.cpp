@@ -64,6 +64,7 @@
 #include <world/chunk/TerrainSpeeds.h>
 #include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldGrid.h>
+#include <world/rendering/Buildings.h>
 #include <world/rendering/ChunkRenderer.h>
 #include <world/rendering/EntityRenderer.h>
 #include <world/rendering/NightShade.h>
@@ -173,7 +174,7 @@ namespace {
 	}
 
 	constexpr const char* kSceneName = "game";
-	constexpr float		  kPixelsPerMeter = 8.0F;
+	constexpr float		  kPixelsPerMeter = world::kBasePixelsPerMeter;
 	/// How long a toast about a colonist stays, seconds: long enough to press it and go to him.
 	constexpr float kColonistToastSeconds = 8.0F;
 	// The registry prewarms, and reads non-drawing template data at, the default view's density.
@@ -198,6 +199,7 @@ namespace {
 			worldGrid = std::move(loadedState->grid);
 			m_chunkManager = std::move(loadedState->chunkManager);
 			m_camera = std::move(loadedState->camera);
+			m_camera->setBuildings(&buildings);
 			m_renderer = std::move(loadedState->renderer);
 			m_entityRenderer = std::move(loadedState->entityRenderer);
 			m_placementExecutor = std::move(loadedState->placementExecutor);
@@ -1214,6 +1216,18 @@ namespace {
 				if (cmd.hasZoom) {
 					m_camera->setZoom(cmd.zoom);
 				}
+				if (cmd.redrawTurnDegrees) {
+					m_camera->setRedrawTurn(*cmd.redrawTurnDegrees);
+				}
+				if (cmd.turnDegrees) {
+					m_camera->setTurn(*cmd.turnDegrees * std::numbers::pi / 180.0);
+				}
+				if (cmd.chunkTurnDegrees) {
+					m_camera->setOwnTurns(world_sim::checkeredTurns(*cmd.chunkTurnDegrees));
+				}
+				if (cmd.latitudeDegrees) {
+					m_camera->setOwnTurns(world_sim::turnsAtLatitude(*cmd.latitudeDegrees, *m_camera));
+				}
 				if (cmd.hasPan) {
 					m_debugPanX = cmd.panX;
 					m_debugPanY = cmd.panY;
@@ -1261,15 +1275,18 @@ namespace {
 			// Place newly loaded chunks' entities and drop the placement data of unloaded ones
 			processNewChunks();
 
+			// The buildings as this frame draws and clicks them, before anything asks the camera where a thing stands.
+			buildings.sync(m_drawingSystem->world());
+			buildings.setPreview(m_drawingSystem->previewOutline());
+
 			// Update ECS world (movement, physics, render system)
 			// The entities are drawn from the camera's chunk, so their floats are small where it looks.
 			auto& dynamicEntityRender = ecsWorld->getSystem<worldview::DynamicEntityRenderSystem>();
-			dynamicEntityRender.setOrigin(m_camera->currentChunk());
+			dynamicEntityRender.setOrigin(m_camera->currentChunk(), m_camera->ground());
 			dynamicEntityRender.setScreenDensity(m_camera->zoom() * kPixelsPerMeter);
 			{
-				const world::GroundBox shown = visibleGround.boxFrom(world::WorldPoint(m_camera->currentChunk(), glm::dvec2(0.0)));
-				const glm::vec2		   low(shown.low);
-				dynamicEntityRender.setVisibleGround(low, low + glm::vec2(shown.size));
+				const assets::VisibleBounds shown = assets::RenderFrame(*m_camera, viewportWidth, viewportHeight, kPixelsPerMeter).visible(0.0F);
+				dynamicEntityRender.setVisibleGround({shown.minX, shown.minY}, {shown.maxX, shown.maxY});
 			}
 			ecsWorld->update(dt);
 
@@ -1355,8 +1372,8 @@ namespace {
 			// once while batched primitives wait for a flush, so anything it drew first would lie under this. Built
 			// walls draw in the entity pass, strip by strip among the uprights. The wall views sync first: a graph
 			// whose view cannot be built draws flat, as bare lines.
-			m_entityRenderer->syncWalls(m_drawingSystem->world(), *ecsWorld, m_wallLook);
-			m_entityRenderer->syncFloors(m_drawingSystem->world());
+			m_entityRenderer->syncWalls(m_drawingSystem->world(), *ecsWorld, m_wallLook, renderFrame);
+			m_entityRenderer->syncFloors(m_drawingSystem->world(), renderFrame);
 			m_entityRenderer->drawFloors(renderFrame);
 			m_drawingSystem->renderCommitted(w, h, m_entityRenderer->wallsDrawnFlat());
 			cedar::Primitives::flush();
@@ -2816,6 +2833,7 @@ namespace {
 		worldview::WallLook								   m_wallLook = worldview::WallLook::ShortWalls;
 		std::unique_ptr<worldview::VisibilityCoverRenderer> m_visibilityCover;
 		worldview::NightShade								nightShade;
+		worldview::Buildings								buildings; // the camera reads them
 		// The rooms' areas as triangles, for the rooms overlay and the enclosed shade.
 		worldview::RoomFillCache							roomFills;
 		worldview::RoomShadeRenderer						roomShade;

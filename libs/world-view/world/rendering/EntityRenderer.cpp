@@ -109,7 +109,7 @@ namespace worldview {
 		lastWalked = stats.chunksWalked;
 	}
 
-	void EntityRenderer::syncWalls(const construction::ConstructionWorld& world, const ecs::World& entities, WallLook look) {
+	void EntityRenderer::syncWalls(const construction::ConstructionWorld& world, const ecs::World& entities, WallLook look, const assets::RenderFrame& frame) {
 		const assets::GameViewConfig& viewConfig = assets::GameViewConfig::Get();
 		walls.sync({
 			.world = world,
@@ -118,16 +118,18 @@ namespace worldview {
 			.viewRevision = viewConfig.revision(),
 			.renderingRevision = assets::ConstructionRegistry::Get().renderingRevision(),
 			.look = look,
+			.frame = &frame,
 		});
 	}
 
-	void EntityRenderer::syncFloors(const construction::ConstructionWorld& world) {
+	void EntityRenderer::syncFloors(const construction::ConstructionWorld& world, const assets::RenderFrame& frame) {
 		const assets::GameViewConfig& viewConfig = assets::GameViewConfig::Get();
 		floors.sync({
 			.world = world,
 			.config = viewConfig.config(),
 			.viewRevision = viewConfig.revision(),
 			.patternRevision = assets::ConstructionRegistry::Get().floorPatternRevision(),
+			.frame = &frame,
 		});
 	}
 

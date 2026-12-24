@@ -8,6 +8,7 @@
 
 #include "assets/placement/BakedEntityMesh.h"
 #include "assets/placement/PlacementExecutor.h"
+#include "world/rendering/StandingFlora.h"
 #include "world/chunk/ChunkChanges.h"
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/chunk/ChunkJobs.h"
@@ -27,7 +28,7 @@ namespace worldview {
 	/// (PlacementExecutor::staticEdits), so an edit made while the bake ran is baked again.
 	struct ViewBake {
 		world::ChunkCoordinate					   coordinate;
-		assets::BakedChunkCPUData				   mesh;
+		ChunkFlora								   flora;
 		assets::PlacementExecutor::SubRegionCounts edits{};
 	};
 
