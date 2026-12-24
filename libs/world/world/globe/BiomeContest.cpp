@@ -277,7 +277,8 @@ namespace world::globe {
 		const CoarseLattice	   coarse(mesh, window, kCoarseMeters);
 		std::vector<Candidate> candidates;
 		coarse.each([&](double north, double turn, std::size_t number) {
-			for (const worldgen::globe::BiomeShare& entry : args.planet.at(directionAt(north / mesh.rows().radiusMeters(), turn)).all()) {
+			const worldgen::globe::BiomeShares shares = args.planet.at(directionAt(north / mesh.rows().radiusMeters(), turn));
+			for (const worldgen::globe::BiomeShare& entry : shares.all()) {
 				auto found = std::ranges::find(candidates, entry.biome, &Candidate::biome);
 				if (found == candidates.end()) {
 					candidates.push_back(

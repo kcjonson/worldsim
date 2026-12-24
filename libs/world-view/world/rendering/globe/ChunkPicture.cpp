@@ -349,10 +349,10 @@ namespace worldview::globe {
 			};
 			for (int row = 0; row < coverSize.y; ++row) {
 				for (int column = 0; column < coverSize.x; ++column) {
-					float sum = 0.0F;
-					for (const worldgen::globe::BiomeShare& entry :
-						 args.planet.at(spotOf(squares.origin + glm::dvec2{column, row} * (kCoverStride * squares.metersPerSquare)))
-							 .all()) {
+					float							   sum = 0.0F;
+					const worldgen::globe::BiomeShares shares =
+						args.planet.at(spotOf(squares.origin + glm::dvec2{column, row} * (kCoverStride * squares.metersPerSquare)));
+					for (const worldgen::globe::BiomeShare& entry : shares.all()) {
 						sum += entry.share * args.canopy.at(entry.biome);
 					}
 					cover.push_back(sum);
