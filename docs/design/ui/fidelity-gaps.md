@@ -152,8 +152,6 @@ High:
 - Tabs: spec order Bio / Needs / Skills / Social / Equipped / Inventory / Log. Rename Health →
   Needs (Mood Meter + need rows); add Skills + Log; decide the fate of the non-spec
   Memory/Tasks debug tabs.
-- Equipped tab (was Gear): the worn slots on either side of the colonist's own figure. The hands, belt
-  tools, pack, and carry meter are on the Inventory tab.
 
 Med/Low: title 14 → 18; content
 padding 16 → 20; text_bright pure-white → #f4eee2; Chakra Petch/JetBrains Mono fonts

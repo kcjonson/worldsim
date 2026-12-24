@@ -28,24 +28,28 @@ namespace outfits {
 
 	void TypeTicks::set(const TypePath& at, bool ticked, const assets::GarmentType& types) {
 		mark(at, ticked);
-		untickEmptied(types, {});
+		settle(types, {});
 	}
 
-	bool TypeTicks::untickEmptied(const assets::GarmentType& type, const TypePath& at) {
-		bool anyTicked = false;
+	TypeTicks::Under TypeTicks::settle(const assets::GarmentType& type, const TypePath& at) {
+		Under under;
 		for (const assets::GarmentType& child : type.children) {
-			TypePath under = at;
 			if (child.garment.empty()) {
-				under.branches.push_back(child.name);
-				anyTicked = untickEmptied(child, under) || anyTicked;
+				TypePath branch = at;
+				branch.branches.push_back(child.name);
+				const Under inBranch = settle(child, branch);
+				under.anyTicked = under.anyTicked || inBranch.anyTicked;
+				under.anyUnticked = under.anyUnticked || inBranch.anyUnticked;
 			} else {
-				anyTicked = includes(at.branches, child.garment) || anyTicked;
+				const bool ticked = includes(at.branches, child.garment);
+				under.anyTicked = under.anyTicked || ticked;
+				under.anyUnticked = under.anyUnticked || !ticked;
 			}
 		}
-		if (!anyTicked && !type.children.empty()) {
-			mark(at, false);
+		if (under.anyTicked != under.anyUnticked) {
+			mark(at, under.anyTicked);
 		}
-		return anyTicked;
+		return under;
 	}
 
 	void TypeTicks::mark(const TypePath& at, bool ticked) {

@@ -1,5 +1,6 @@
 #include "UniqueItems.h"
 
+#include "ColonyClothing.h"
 #include "World.h"
 #include "components/Appearance.h"
 #include "components/Colonist.h"
@@ -54,6 +55,9 @@ namespace ecs {
 		world.removeComponent<Owner>(thing);
 		if (colonist != kInvalidEntity) {
 			world.addComponent<Owner>(thing, Owner{colonist});
+		}
+		if (outfits::ColonyOutfits* colony = colonyOutfits(world)) {
+			colony->ownerChanged(thing, colonist);
 		}
 	}
 
