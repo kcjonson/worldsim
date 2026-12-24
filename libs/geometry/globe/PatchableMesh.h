@@ -60,6 +60,8 @@ namespace geometry::globe {
 		std::vector<OutlineMove> moves;
 		std::vector<DoorPortal>	 doorAdds;
 		std::vector<nav::DoorId> doorRemoves;
+
+		bool isEmpty() const { return adds.empty() && removes.empty() && moves.empty() && doorAdds.empty() && doorRemoves.empty(); }
 	};
 
 	struct PatchReport {
