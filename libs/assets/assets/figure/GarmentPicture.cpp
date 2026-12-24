@@ -155,7 +155,9 @@ namespace assets {
 			std::vector<PicturePiece>& pieces
 		) {
 			PicturePiece piece{.layer = layerOf(slot), .side = side};
-			const auto	 wrap = [&](size_t firstRow, size_t rowCount, bool inside) {
+			// A trunk's front joined over its rows would close its neck, and joinRows below knows a hollow.
+			const JoinedPatches whole = slot == GarmentSlot::Head ? JoinedPatches::All : JoinedPatches::AlongRows;
+			const auto			wrap = [&](size_t firstRow, size_t rowCount, bool inside) {
 				WrappedCloth cloth = wrapCloth({
 					.cut = cut,
 					.firstRow = firstRow,
@@ -165,7 +167,7 @@ namespace assets {
 					.view = stand.projection,
 					.colors = stand.worn.colors,
 					.keepFarSide = inside,
-					.wholeRows = stand.pixelsPerMeter <= kWholeRowsTo,
+					.joined = stand.pixelsPerMeter <= kWholeRowsTo ? whole : JoinedPatches::None,
 					.ball = slot == GarmentSlot::Head,
 					.hollow = stand.hollow,
 				});

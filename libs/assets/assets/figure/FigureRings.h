@@ -55,8 +55,14 @@ namespace assets {
 	/// The convex `pieces` less every one of the convex `holes`.
 	[[nodiscard]] ScratchVector<Ring> convexDifference(ScratchVector<Ring> pieces, const ScratchVector<Ring>& holes);
 
+	/// The area of a convex `piece` less every one of the convex `holes`.
+	[[nodiscard]] float areaLess(std::span<const glm::vec2> piece, std::span<const Ring> holes);
+
 	/// The convex hull of `points`.
 	[[nodiscard]] Ring hullOf(Ring points);
+
+	/// The same into `hull`, for a caller that asks many times and keeps both. It sorts `points`.
+	void hullOf(Ring& points, Ring& hull);
 
 	/// A convex ring grown outward by `distance`, its corners mitred and its sharp ones rounded.
 	[[nodiscard]] Ring grown(std::span<const glm::vec2> ring, float distance);
@@ -70,8 +76,14 @@ namespace assets {
 	/// A shape that is star-shaped about the mean of its points, as a fan from there.
 	void appendStarFill(std::span<const glm::vec2> ring, cedar::Color color, TriangleWork& out);
 
-	/// The line along cloth's own drawn edges, at a level that draws one. Its inner half goes under the cloth. With `within`,
-	/// only what is in that convex ring.
+	/// Whether a level draws cloth's edges only where they lie on skin.
+	[[nodiscard]] bool drawsSkinEdgesAlone(float pixelsPerMeter);
+
+	/// The faint line of such a level along the edges in `face`.
+	void appendSkinEdges(const ClothFace& face, const ViewConfig& view, float pixelsPerMeter, TriangleWork& out);
+
+	/// The line along cloth's own drawn edges, at a level that draws all of them. Its inner half goes under the cloth. With
+	/// `within`, only what is in that convex ring.
 	void appendClothEdges(const ClothFace& face, const ViewConfig& view, float pixelsPerMeter, const Ring* within, TriangleWork& out);
 
 } // namespace assets

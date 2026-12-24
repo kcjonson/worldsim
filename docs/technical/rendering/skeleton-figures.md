@@ -465,7 +465,7 @@ The feature shapes are fixed in code for the first version (a face editor is not
 
 ### 4.7 Garments
 
-This is how the shipped garments are made. A garment can also be drawn, on slots, and [Garments drawn on slots](./garment-slots.md) is the design by which that replaces everything here but caps, packs, and shells.
+This is how the shipped garments were first made. They are drawn on slots now, by the design in [Garments drawn on slots](./garment-slots.md), which replaces everything here but caps, packs, shells, and the pieces a solid plate is. Only the Backpack and the Breastplate's plates are still made this way, and the numbers below are the others' as they were.
 
 A garment is pieces. A piece names a bone and covers it from one fraction along it to another, standing off the body by a distance in metres. Because a piece is defined on the bone and offsets the body's own sections, it fits any body.
 
@@ -1202,34 +1202,34 @@ The top level is the approved look. The lower rows are this design's and are jud
 
 Where the first build's time went, at 24 px/m: over half to seams, a fifth to cutting parts to their visible stretches, and the rest to the head, rims, and fills in that order. A seam clipped every segment of its neighbour against a disc and against each of this part's hulls, and each clip allocated a ring. Now a segment whose box is clear of the disc or the hull is skipped, and a seam under a mask skips the rims; the triangles are the same, and the build at 24 px/m took a little over half the time it had. The rest of the fall at 8 and 24 is data: no rim at 8, and at 24 a limb part lofts from its end keys alone and is drawn in one tone, which took 970 triangles off the figure. At 24 px/m the triangles are 495 of rim, 437 of seam, 568 of fill, 575 of lit tone, and 388 of head before that change.
 
-These are above this section's first estimates at the fine levels (3,500 at 48, 7,000 at 96). Every hull is drawn three times (rim, shade, lit) as the estimate assumed, but there are more hulls than the approved look's 377: a station between keys doubles a part's segments at 48 and up, and each seam redraws its neighbour's segments. The largest mesh any shipped key reaches is 14,003 vertices (working, at 96 px/m; a covered sleeper is under 6,600 there, since the parts under the cloth are not drawn), well inside the 65,535 one mesh can index.
+These are above this section's first estimates at the fine levels (3,500 at 48, 7,000 at 96). Every hull is drawn three times (rim, shade, lit) as the estimate assumed, but there are more hulls than the approved look's 377: a station between keys doubles a part's segments at 48 and up, and each seam redraws its neighbour's segments. The largest mesh in the tables below is 16,946 vertices (the Coat at 96 px/m; a covered sleeper has far fewer, since the parts under the cloth are not drawn), well inside the 65,535 one mesh can index.
 
 **Each shipped outfit**, the most vertices any of its meshes has over the lean, heavy, brawny, and heavy and brawny ends of the body, standing, walking, working at a surface, and asleep, at four turns (`FigureGarments.test.cpp` prints them and holds each under 65,535):
 
 | Outfit | 4 px/m | 8 | 24 | 48 | 96 |
 |---|---|---|---|---|---|
-| Underclothes | 210 | 228 | 2,511 | 9,362 | 12,169 |
-| Settler | 194 | 212 | 2,556 | 11,211 | 14,360 |
-| Coat | 218 | 236 | 2,605 | 10,181 | 13,114 |
-| Jacket | 210 | 228 | 2,691 | 12,323 | 15,685 |
-| Guard | 254 | 272 | 2,693 | 9,839 | 12,607 |
-| Traveller | 230 | 248 | 2,757 | 12,075 | 15,466 |
+| Underclothes | 230 | 348 | 2,580 | 9,601 | 12,175 |
+| Settler | 370 | 506 | 3,296 | 11,982 | 13,104 |
+| Coat | 549 | 671 | 4,635 | 15,789 | 16,946 |
+| Jacket | 452 | 584 | 3,519 | 14,035 | 15,168 |
+| Guard | 497 | 685 | 3,904 | 15,033 | 16,511 |
+| Traveller | 412 | 560 | 3,633 | 13,353 | 14,592 |
 
 **Each shipped hair style** with a full beard on the base body in the Settler outfit, the most vertices over standing and walking at twelve turns (`FigureHead.test.cpp` prints them and holds each under 65,535):
 
 | Style | 4 px/m | 8 | 24 | 48 | 96 |
 |---|---|---|---|---|---|
-| Bald | 157 | 159 | 2,350 | 10,367 | 13,009 |
-| Crop | 189 | 207 | 2,518 | 10,791 | 13,669 |
-| Short | 189 | 207 | 2,510 | 10,896 | 13,820 |
-| Bun | 189 | 207 | 2,666 | 11,137 | 14,222 |
-| Bob | 189 | 207 | 2,409 | 10,678 | 13,576 |
-| Long | 189 | 207 | 2,520 | 11,026 | 13,998 |
-| Crest | 189 | 207 | 3,169 | 11,959 | 15,157 |
+| Bald | 320 | 418 | 3,129 | 11,274 | 11,958 |
+| Crop | 354 | 468 | 3,323 | 11,732 | 12,644 |
+| Short | 354 | 468 | 3,323 | 11,831 | 12,801 |
+| Bun | 354 | 468 | 3,481 | 12,072 | 13,195 |
+| Bob | 354 | 468 | 3,210 | 11,637 | 12,587 |
+| Long | 354 | 468 | 3,333 | 11,979 | 12,988 |
+| Crest | 354 | 468 | 4,006 | 12,845 | 14,046 |
 
-The crest is the heaviest, its four masses each a lump drawn twice, and is under a quarter of the limit. The most any head costs on any body: the crest with a full beard on the heavy and brawny body is 16,857 vertices at most over every outfit, standing and seated (in the Jacket, standing), a little over a quarter of the limit; the same test holds it, and fails on a build that reports an error. Hair has no simpler copy for far zooms: at 4 and 8 px/m every style is its cover alone, and masses, the fall, and a full beard come in at 24, stubble and the lines at 48, the marks at 96, each by its own `lod`.
+The crest is the heaviest, its four masses each a lump drawn twice, and is under a quarter of the limit. The most any head costs on any body: the crest with a full beard on the heavy and brawny body is 17,450 vertices at most over every outfit, standing and seated (in the Coat, standing), a little over a quarter of the limit; the same test holds it, and fails on a build that reports an error. Hair has no simpler copy for far zooms: at 4 and 8 px/m every style is its cover alone, and masses, the fall, and a full beard come in at 24, stubble and the lines at 48, the marks at 96, each by its own `lod`.
 
-No outfit is a quarter of the way to the limit. A layer costs little where it hides what is under it (only the outermost stretch of a bone is lofted), so the Coat, whose skirt replaces both thighs' own rims and seams, is lighter than the Settler at the fine levels, and the quilted Jacket and the Traveller's pack and straps are the heaviest.
+The heaviest outfit, the Coat, is a little over a quarter of the way to the limit.
 
 ### 5.14 Caching
 

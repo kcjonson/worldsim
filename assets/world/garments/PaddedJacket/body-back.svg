@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 260">
+  <path data-color="main" d="M0,0 H200 V228 H0 Z"/>
+  <g data-color="trim" data-lod="24">
+    <path d="M0,0 H200 V36 H0 Z"/>
+    <path d="M0,208 H200 V228 H0 Z"/>
+  </g>
+  <g data-lod="48" data-color="trim" fill="none" stroke="#000000" stroke-width="4">
+    <path d="M0,72 Q50,79 100,72 Q150,79 200,72"/>
+    <path d="M0,100 Q50,107 100,100 Q150,107 200,100"/>
+    <path d="M0,128 Q50,135 100,128 Q150,135 200,128"/>
+    <path d="M0,156 Q50,163 100,156 Q150,163 200,156"/>
+    <path d="M0,184 Q50,191 100,184 Q150,191 200,184"/>
+  </g>
+</svg>

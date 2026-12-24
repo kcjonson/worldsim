@@ -40,6 +40,8 @@ namespace assets {
 		// A hang is this far outside one under it, which is looked at in this many places down it.
 		constexpr float kHangsApart = 0.005F;
 		constexpr int	kClearStations = 24;
+		// Cloth that falls from a sitter's knees draws in to this share of its width, or a lap is a board.
+		constexpr float kLapTaper = 0.75F;
 
 		size_t depthOf(const GarmentDef& garment) {
 			return garment.wornIn.empty() ? kClothingSlotNames.size() : static_cast<size_t>(garment.wornIn.front());
@@ -184,6 +186,7 @@ namespace assets {
 			bottom.forward = 0.0F;
 			if (draped) {
 				bottom.depth = std::max(bottom.depth, shape.flare * (kneeReach + fall) / 2.0F);
+				bottom.width *= kLapTaper;
 			}
 			// The top ring holds the thighs where they leave the hips, which a seated figure's stand before his trunk.
 			SectionKey top = holding(hips, shape.standOff[0], 1.0F);
