@@ -2063,41 +2063,42 @@ namespace ecs {
 		});
 	}
 
-	void AIDecisionSystem::listFetchers(const ChainDecision& decision, uint32_t item) {
+	void AIDecisionSystem::listFetchers(uint32_t item, std::vector<Fetcher>& listed) const {
+		listed.clear();
+		if (m_navSystem == nullptr || !m_navSystem->hasMesh()) {
+			return;
+		}
+		for (auto [colonist, reach, memory, member, location] : world->view<SourceReachMemo, Memory, ColonyMember, Location>()) {
+			const auto* priorities = world->getComponent<WorkPriorities>(colonist);
+			if (priorities == nullptr || priorities->settings.empty() || mayCarry(*priorities, item)) {
+				const auto* radius = world->getComponent<AgentRadius>(colonist);
+				listed.push_back({
+					.reach = &reach,
+					.memory = &memory,
+					.label = m_navSystem->componentAt(location.point),
+					.radius = radius != nullptr ? radius->radiusMeters : AgentRadius{}.radiusMeters,
+				});
+			}
+		}
+	}
+
+	void AIDecisionSystem::findFetchers(const ChainDecision& decision, uint32_t item) {
 		if (fetchedItem == item) {
 			return;
 		}
 		fetchedItem = item;
-		fetchers.clear();
-		if (!decision.haveMesh) {
-			return;
-		}
-		const auto add = [&](EntityID colonist, const SourceReachMemo& reach, const Memory& memory, world::WorldPoint at) {
-			const auto* radius = world->getComponent<AgentRadius>(colonist);
-			fetchers.push_back({
-				.reach = &reach,
-				.memory = &memory,
-				.label = m_navSystem->componentAt(at),
-				.radius = radius != nullptr ? radius->radiusMeters : AgentRadius{}.radiusMeters,
-			});
-		};
-		for (auto [colonist, reach, memory, member, location] : world->view<SourceReachMemo, Memory, ColonyMember, Location>()) {
-			const auto* priorities = world->getComponent<WorkPriorities>(colonist);
-			if (priorities == nullptr || priorities->settings.empty() || mayCarry(*priorities, item)) {
-				add(colonist, reach, memory, location.point);
-			}
-		}
-		if (fetchers.empty()) {
-			add(decision.entity, decision.sourceReach, decision.memory, decision.position);
+		listFetchers(item, fetchers);
+		if (fetchers.empty() && decision.haveMesh) {
+			fetchers.push_back({.reach = &decision.sourceReach, .memory = &decision.memory, .label = decision.hisLabel, .radius = decision.agentRadius});
 		}
 	}
 
-	bool AIDecisionSystem::someoneCanFetch(const ChainDecision& decision, const PlaceKey& goods, world::WorldPoint at, bool stored) {
-		if (!decision.haveMesh) {
+	bool AIDecisionSystem::someoneCanFetch(std::span<const Fetcher> listed, const PlaceKey& goods, world::WorldPoint at, bool stored) const {
+		if (m_navSystem == nullptr || !m_navSystem->hasMesh()) {
 			return true;
 		}
-		const bool tried = std::ranges::any_of(fetchers, [&](const Fetcher& fetcher) { return fetcher.reach->hasVerdict(goods); });
-		return std::ranges::any_of(fetchers, [&](const Fetcher& fetcher) {
+		const bool tried = std::ranges::any_of(listed, [&](const Fetcher& fetcher) { return fetcher.reach->hasVerdict(goods); });
+		return std::ranges::any_of(listed, [&](const Fetcher& fetcher) {
 			if (tried && (fetcher.reach->hasVerdict(goods) || (!stored && fetcher.memory->getWorldEntity(goods) == nullptr))) {
 				return false;
 			}
@@ -2118,7 +2119,7 @@ namespace ecs {
 			const uint32_t claimed = m_claims.sourceClaimed(ClaimTarget::entity(container.storageContainer), item, self);
 			const uint32_t held =
 				sharedQuantity(*world, *world->getComponent<Inventory>(container.storageContainer), m_registry.getDefName(item), byId);
-			if (held > claimed && someoneCanFetch(decision, container.key, container.position, true)) {
+			if (held > claimed && someoneCanFetch(fetchers, container.key, container.position, true)) {
 				const uint32_t unclaimed = held - claimed;
 				stored.all += unclaimed;
 				stored.spare += unitsAboveMinimum(*world, m_registry, container.storageContainer, item, unclaimed);
@@ -2150,7 +2151,7 @@ namespace ecs {
 		CutShortfall		 shortfall{.item = item};
 		const ClaimExclusion self = ClaimExclusion::of(decision.currentTask);
 		shortfall.coming = comingFromCutsLeft(decision, item);
-		listFetchers(decision, item);
+		findFetchers(decision, item);
 		StoredUnits stored = countStored(decision, item);
 		for (const uint64_t goalId : nearGoals) {
 			const GoalTask* root = GoalTaskRegistry::Get().getGoal(goalId);
@@ -2201,7 +2202,7 @@ namespace ecs {
 		if (m_loosePiles == nullptr || covered()) {
 			return lying;
 		}
-		listFetchers(decision, item);
+		findFetchers(decision, item);
 		const ClaimExclusion self = ClaimExclusion::of(decision.currentTask);
 		countedPiles.clear();
 		for (auto [colonist, memory, member] : colonyMemories(*world)) {
@@ -2216,7 +2217,7 @@ namespace ecs {
 				}
 				const uint32_t units = world->getComponent<ResourceStack>(pile)->quantity;
 				const uint32_t claimed = m_claims.sourceClaimed(ClaimTarget::worldKey(key), item, self);
-				if (units <= claimed || !someoneCanFetch(decision, key, at, false)) {
+				if (units <= claimed || !someoneCanFetch(fetchers, key, at, false)) {
 					continue;
 				}
 				lying += units - claimed;

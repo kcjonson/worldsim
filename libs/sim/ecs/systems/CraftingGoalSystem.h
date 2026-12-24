@@ -62,7 +62,7 @@ namespace ecs {
 
 		/// The unit in progress of `job` settles, stays settled, or lets go of its material, and the materials it may still
 		/// settle on are named anew. It keeps one it has begun with (some of it here or on its way, or work done) while that can
-		/// finish it, and one an order names always.
+		/// finish it, or could but for a way to the rest and no other will do, and one an order names always.
 		void chooseMaterial(EntityID station, uint64_t craftGoalId, CraftingJob& job, const assets::RecipeDef& recipe, CraftMaterials& materials);
 
 		/// What `station` holds that a unit of `recipe` (null for no job) made of `material` doesn't take goes into storage

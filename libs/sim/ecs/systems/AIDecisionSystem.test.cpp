@@ -5,6 +5,7 @@
 #include "AIDecisionSystem.h"
 #include "ChainClaims.h"
 #include "ColonyStock.h"
+#include "CraftMaterials.h"
 #include "../Ownership.h"
 #include "../UniqueItems.h"
 #include <construction/ConstructionPoints.test.h>
@@ -8447,6 +8448,34 @@ namespace ecs::test {
 		// The row names the tree it waits on by its definition, as the player reads it.
 		EXPECT_EQ(wood->targetDefNameId, std::optional<uint32_t>{oakId}) << "the row names the tree it waits on";
 		EXPECT_EQ(describeOption(*world, *wood), "Cutting Flora_RegrowOak for RegrowWood (regrowing)");
+	}
+
+	// What a craft could be made of leaves out goods across the river, though nobody has yet looked for a way to them.
+	TEST_F(AIDecisionRiverTest, ACraftCountsNoGoodsAcrossTheRiver) {
+		auto& registry = assets::AssetRegistry::Get();
+		registerStorageDef(registry, "StorageContainer");
+		const uint32_t	wood = registerPullItem(registry, "Wood");
+		const uint32_t	containerDefId = registry.getDefNameId("StorageContainer");
+		const glm::vec2 across = northBank(0.0F);
+		makeStorageContainer(across, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/4);
+		const auto colonist = makeColonistBetweenRivers();
+		addKnownEntity(colonist, across, containerDefId, assets::CapabilityType::Storage);
+		const EntityID station = world->createEntity();
+		ecs::setPosition(*world, station, kLanding + kStart);
+		world->addComponent<WorkQueue>(station);
+		world->addComponent<Inventory>(station, Inventory::createForStorage());
+		assets::RecipeDef recipe;
+		recipe.defName = "Recipe_Shelf";
+		recipe.inputs = {{"Wood", 4}};
+		assets::RecipeRegistry::Get().registerTestRecipe(recipe);
+		const auto& shelf = *assets::RecipeRegistry::Get().getRecipe("Recipe_Shelf");
+
+		EXPECT_FALSE(CraftMaterials(*world).enough(station, shelf, wood));
+		EXPECT_TRUE(CraftMaterials(*world).enoughOnceReached(station, shelf, wood));
+
+		makeStorageContainer(kReachable, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/4);
+		addKnownEntity(colonist, kReachable, containerDefId, assets::CapabilityType::Storage);
+		EXPECT_TRUE(CraftMaterials(*world).enough(station, shelf, wood));
 	}
 
 	// A high storage container pulls from two low storage containers, the better-ranked one across the river. The one pull option

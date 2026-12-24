@@ -40,16 +40,19 @@ namespace ecs {
 		const auto holds = [&](uint32_t item) {
 			return store != nullptr && sharedQuantity(*world, *store, assets::AssetRegistry::Get().getDefName(item)) > recipe.countOf(item, 0);
 		};
+		const auto willDo = [&](uint32_t item) { return materials.enough(station, recipe, item); };
 		if (const uint32_t settled = job.settledMaterial; settled != 0) {
 			const bool begun = job.workDone > 0.0F || holds(settled) || materials.claims().inFlight(craftGoalId, settled, ClaimExclusion{}) > 0;
 			if (begun && materials.enough(station, recipe, settled)) {
 				return;
 			}
+			// Whether there is a way changes with the ground, so letting go for that alone would carry the same goods in and out.
+			if (begun && std::ranges::none_of(choice->items, willDo) && materials.enoughOnceReached(station, recipe, settled)) {
+				return;
+			}
 			job.unsettle();
 		}
-		std::ranges::copy_if(choice->items, std::back_inserter(job.openMaterials), [&](uint32_t item) {
-			return materials.enough(station, recipe, item);
-		});
+		std::ranges::copy_if(choice->items, std::back_inserter(job.openMaterials), willDo);
 		if (const auto held = std::ranges::find_if(job.openMaterials, holds); held != job.openMaterials.end()) {
 			settleMaterial(*world, station, *held);
 		}

@@ -1,11 +1,13 @@
 #include "CraftMaterials.h"
 
+#include "AIDecisionSystem.h"
 #include "ActionSystem.h"
 #include "ChainClaims.h"
 #include "ColonyStock.h"
 #include "GoalSystemHelpers.h"
 #include "PlacedItemSystem.h"
 
+#include "../ClothesChange.h"
 #include "../ColonyMembership.h"
 #include "../GoalTaskRegistry.h"
 #include "../LoosePileIndex.h"
@@ -16,7 +18,6 @@
 #include "../components/Inventory.h"
 #include "../components/Memory.h"
 #include "../components/ResourceStack.h"
-#include "../components/SourceReachMemo.h"
 #include "../components/WorkQueue.h"
 
 #include <assets/AssetRegistry.h>
@@ -25,7 +26,9 @@
 
 #include <algorithm>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 namespace ecs {
 
@@ -37,11 +40,6 @@ namespace ecs {
 			const uint32_t held =
 				wanted > 0 && store != nullptr ? sharedQuantity(world, *store, assets::AssetRegistry::Get().getDefName(item)) : 0U;
 			return wanted > held ? wanted - held : 0U;
-		}
-
-		[[nodiscard]] bool foundNoWay(const World& world, EntityID colonist, PlaceKey key) {
-			const auto* reach = world.getComponent<SourceReachMemo>(colonist);
-			return reach != nullptr && reach->hasVerdict(key);
 		}
 	} // namespace
 
@@ -58,12 +56,17 @@ namespace ecs {
 		if (!harvest.has_value()) {
 			harvest = collectColonyHarvest(world, assets::AssetRegistry::Get());
 		}
-		return harvest->cuttable.contains(item) || units(item) >= lacking + promisedElsewhere(station, item);
+		return harvest->cuttable.contains(item) || units(item).reached >= lacking + promisedElsewhere(station, item);
 	}
 
-	uint32_t CraftMaterials::units(uint32_t item) {
-		const auto [found, first] = unitsOf.try_emplace(item, 0U);
-		uint32_t& total = found->second;
+	bool CraftMaterials::enoughOnceReached(EntityID station, const assets::RecipeDef& recipe, uint32_t item) {
+		const Units& all = units(item);
+		return all.reached + all.outOfReach >= lackingAt(world, station, recipe, item, item) + promisedElsewhere(station, item);
+	}
+
+	const CraftMaterials::Units& CraftMaterials::units(uint32_t item) {
+		const auto [found, first] = unitsOf.try_emplace(item);
+		Units& total = found->second;
 		if (!first) {
 			return total;
 		}
@@ -71,16 +74,30 @@ namespace ecs {
 		const std::string& name = registry.getDefName(item);
 		const ItemsClaimed claimedById{.index = &claimIndex, .self = {}};
 
-		const auto* actions = world.tryGetSystem<ActionSystem>();
-		std::unordered_set<PlaceKey> counted;
-		for (auto [colonist, memory, member] : colonyMemories(world)) {
-			for (const PlaceKey key : memory.worldEntitiesOfDef(item)) {
-				if (actions == nullptr || foundNoWay(world, colonist, key) || !counted.insert(key).second) {
-					continue;
+		const auto*								decisions = world.tryGetSystem<AIDecisionSystem>();
+		std::vector<AIDecisionSystem::Fetcher> fetchers;
+		if (decisions != nullptr) {
+			decisions->listFetchers(item, fetchers);
+		}
+		const auto count = [&](uint32_t quantity, const PlaceKey& key, world::WorldPoint at, bool stored) {
+			// With nobody let carry it, the ground isn't what keeps it from the station.
+			const bool canFetch = decisions == nullptr || fetchers.empty() || decisions->someoneCanFetch(fetchers, key, at, stored);
+			(canFetch ? total.reached : total.outOfReach) += quantity;
+		};
+
+		std::unordered_set<PlaceKey> piles;
+		if (const auto* actions = world.tryGetSystem<ActionSystem>()) {
+			for (auto [colonist, memory, member] : colonyMemories(world)) {
+				for (const PlaceKey key : memory.worldEntitiesOfDef(item)) {
+					if (!piles.insert(key).second) {
+						continue;
+					}
+					const world::WorldPoint at = memory.getWorldEntity(key)->position;
+					const EntityID			pile = actions->loosePiles().find(world, item, at, kInvalidEntity, claimedById);
+					if (pile != kInvalidEntity) {
+						count(world.getComponent<ResourceStack>(pile)->quantity, key, at, false);
+					}
 				}
-				const EntityID pile =
-					actions->loosePiles().find(world, item, memory.getWorldEntity(key)->position, kInvalidEntity, claimedById);
-				total += pile != kInvalidEntity ? world.getComponent<ResourceStack>(pile)->quantity : 0U;
 			}
 		}
 
@@ -88,19 +105,17 @@ namespace ecs {
 			stores = collectReachableStores(world, registry);
 		}
 		for (const queries::KnownStorageContainer& stored : *stores) {
-			if (stored.item != item) {
-				continue;
+			if (stored.item == item) {
+				count(
+					sharedQuantity(world, *world.getComponent<Inventory>(stored.storageContainer), name, claimedById), stored.key, stored.position, true
+				);
 			}
-			bool reachable = false;
-			for (auto [colonist, member] : world.view<ColonyMember>()) {
-				reachable = reachable || !foundNoWay(world, colonist, stored.key);
-			}
-			total += reachable ? sharedQuantity(world, *world.getComponent<Inventory>(stored.storageContainer), name, claimedById) : 0U;
 		}
 
 		if (!carriedAsOwn(registry.getDefinitionById(item))) {
 			for (auto [colonist, inventory, member] : world.view<Inventory, ColonyMember>()) {
-				total += sharedQuantity(world, inventory, name, claimedById);
+				const std::optional<Inventory> dressed = withLaidByPacks(world, colonist, inventory);
+				total.reached += sharedQuantity(world, dressed.has_value() ? *dressed : inventory, name, claimedById);
 			}
 		}
 		return total;

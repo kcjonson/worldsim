@@ -27,6 +27,8 @@
 #include "../components/Memory.h"
 #include "../components/Movement.h"
 #include "../components/Needs.h"
+#include "../components/ClothesChange.h"
+#include "../components/LaidByPack.h"
 #include "../components/Packaged.h"
 #include "../components/PlayerControlled.h"
 #include "../components/ResourceStack.h"
@@ -4318,6 +4320,30 @@ namespace ecs::test {
 		EXPECT_TRUE(world->getComponent<Inventory>(station)->items.empty());
 	}
 
+	// The box the rest of its cloth is in goes back in its crate, cloth and all. The bench puts its own out once and nobody
+	// carries that in and out again; with the box set down the coat is made.
+	TEST_F(ClothCraftTest, WhenAContainerOfItsClothIsPackedUpItLetsGoOnceAndWaits) {
+		const EntityID station = tailorsBench({0.0F, 6.0F});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		storageHolding({3.0F, 0.0F}, "ReedCloth", 2, {colonist});
+		const EntityID farther = storageHolding({12.0F, 0.0F}, "ReedCloth", 2, {colonist});
+		carriesTwo(colonist);
+		ASSERT_TRUE(sew([&] { return stored(station, "ReedCloth") > 0; }));
+		ASSERT_EQ(stored(farther, "ReedCloth"), 2U);
+		world->addComponent<Packaged>(farther, Packaged{});
+		ASSERT_TRUE(sew([&] { return world->getComponent<Inventory>(station)->items.empty() && !putOut.empty(); }));
+		EXPECT_FALSE(sew([&] { return stored(station, "ReedCloth") > 0; }, 3000));
+		EXPECT_EQ(putOut["ReedCloth"], 2U);
+		EXPECT_EQ(everywhere("ReedCloth"), 4U);
+
+		world->removeComponent<Packaged>(farther);
+		ecs::storageChanged(*world);
+		ASSERT_TRUE(sew([&] { return crafted(station); }));
+		EXPECT_EQ(coats(), std::vector<std::string>{"ReedCloth"});
+		EXPECT_EQ(putOut["ReedCloth"], 2U);
+		EXPECT_TRUE(world->getComponent<Inventory>(station)->items.empty());
+	}
+
 	// Seven of one cloth for two benches that want four each: one coat, and nothing held at the other. Four of another cloth
 	// then make the second.
 	TEST_F(ClothCraftTest, TwoBenchesShareScarceClothWithoutEachHoldingHalf) {
@@ -4430,17 +4456,84 @@ namespace ecs::test {
 		EXPECT_EQ(stored(wool, "WoolCloth"), 8U);
 	}
 
+	class ClothCraftOnRealGroundTest : public ClothCraftTest {
+	  protected:
+		void SetUp() override {
+			ClothCraftTest::SetUp();
+			nav = &world->registerSystem<NavigationSystem>();
+			nav->setChunkManager(ecs::testing::openLandChunks());
+			nav->setPlacementData(&emptyPlacement.executor);
+			ai->setNavigationSystem(nav);
+		}
+
+		EmptyPlacement	  emptyPlacement;
+		NavigationSystem* nav = nullptr;
+	};
+
 	// A cloth nobody finds a way to makes no coat.
-	TEST_F(ClothCraftTest, ClothEverybodyFoundNoWayToIsNotCounted) {
+	TEST_F(ClothCraftOnRealGroundTest, ClothEverybodyFoundNoWayToIsNotCounted) {
 		const EntityID station = tailorsBench({0.0F, 6.0F});
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		storageHolding({3.0F, 0.0F}, "ReedCloth", 2, {colonist});
 		const EntityID islandReed = storageHolding({9.0F, 0.0F}, "ReedCloth", 2, {colonist});
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(nav->hasMesh());
 		const PlaceKey island = placeKey(world->getComponent<Location>(islandReed)->point, id("StorageContainer"));
 		const assets::RecipeDef& recipe = *assets::RecipeRegistry::Get().getRecipe("Recipe_Coat");
 		EXPECT_TRUE(CraftMaterials(*world).enough(station, recipe, id("ReedCloth")));
 		world->getComponent<SourceReachMemo>(colonist)->recordVerdict(island, {}, 0);
 		EXPECT_FALSE(CraftMaterials(*world).enough(station, recipe, id("ReedCloth")));
+	}
+
+	// Half its cloth is in and the rest is there with no way to it: the bench keeps its half through every poll, however
+	// often the way comes and goes, and gives it up once another cloth will do.
+	TEST_F(ClothCraftOnRealGroundTest, WhenTheRestIsOnlyOutOfReachItKeepsWhatItHasUntilAnotherWillDo) {
+		const EntityID station = tailorsBench({0.0F, 6.0F});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		addItem(*world->getComponent<Inventory>(station), "ReedCloth", 2);
+		world->getComponent<WorkQueue>(station)->getNextJob()->settledMaterial = id("ReedCloth");
+		const EntityID islandReed = storageHolding({9.0F, 0.0F}, "ReedCloth", 2, {colonist});
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(nav->hasMesh());
+		const PlaceKey island = placeKey(world->getComponent<Location>(islandReed)->point, id("StorageContainer"));
+		const auto	   poll = [&](bool wayThere) {
+			auto& memo = *world->getComponent<SourceReachMemo>(colonist);
+			memo = {};
+			if (!wayThere) {
+				memo.recordVerdict(island, {}, 0);
+			}
+			for (int frame = 0; frame < 60; ++frame) {
+				world->getSystem<CraftingGoalSystem>().update(0.016F);
+			}
+		};
+		for (const bool wayThere : {false, true, false, true, false}) {
+			poll(wayThere);
+			EXPECT_EQ(job(station).settledMaterial, id("ReedCloth"));
+			EXPECT_EQ(stored(station, "ReedCloth"), 2U);
+		}
+		EXPECT_TRUE(putOut.empty());
+
+		storageHolding({3.0F, 0.0F}, "WoolCloth", 4, {colonist});
+		poll(false);
+		EXPECT_EQ(putOut["ReedCloth"], 2U);
+		EXPECT_EQ(job(station).openMaterials, std::vector<uint32_t>{id("WoolCloth")});
+	}
+
+	// Cloth in the pack its carrier laid by to sleep comes back on with him, so a bench waiting for it keeps what it has.
+	TEST_F(ClothCraftTest, ClothInAPackLaidByToSleepStillCounts) {
+		const EntityID station = tailorsBench({0.0F, 6.0F});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		addItem(*world->getComponent<Inventory>(station), "ReedCloth", 2);
+		const assets::RecipeDef& recipe = *assets::RecipeRegistry::Get().getRecipe("Recipe_Coat");
+		EXPECT_FALSE(CraftMaterials(*world).enough(station, recipe, id("ReedCloth")));
+		const EntityID pack = world->createEntity();
+		LaidByPack	   laidBy{.colonist = colonist, .goods = {}};
+		ASSERT_EQ(addItem(laidBy.goods, "ReedCloth", 2), 2U);
+		world->addComponent<LaidByPack>(pack, std::move(laidBy));
+		ClothesChange change;
+		change.steps.push_back({.kind = ClothesStep::Kind::PutOn, .item = pack, .putOnFor = {}, .laidBy = true});
+		world->addComponent<ClothesChange>(colonist, std::move(change));
+		EXPECT_TRUE(CraftMaterials(*world).enough(station, recipe, id("ReedCloth")));
 	}
 
 	// What a cancelled job had brought in leaves the station, which has no use for it.

@@ -36,12 +36,19 @@ namespace ecs {
 		/// holds is that station's.
 		[[nodiscard]] bool enough(EntityID station, const assets::RecipeDef& recipe, uint32_t item);
 
+		/// Whether there would be enough with a way to all of it: what is short is only out of reach, for now.
+		[[nodiscard]] bool enoughOnceReached(EntityID station, const assets::RecipeDef& recipe, uint32_t item);
+
 		[[nodiscard]] const ClaimIndex& claims() const { return claimIndex; }
 
 	  private:
-		/// Shared units of `item` in the piles and storage containers some member knows and has found no lack of a way to, and
-		/// in the members' hands and packs, less those somebody is on his way for by their ids.
-		[[nodiscard]] uint32_t units(uint32_t item);
+		/// Shared units of `item` in the piles and storage containers some member knows, and in the members' hands and packs,
+		/// one laid by to sleep included, less those somebody is on his way for by their ids.
+		struct Units {
+			uint32_t reached = 0;	  ///< some member can get to them, as far as is known (AIDecisionSystem::someoneCanFetch)
+			uint32_t outOfReach = 0;
+		};
+		[[nodiscard]] const Units& units(uint32_t item);
 		/// Units of `item` the other crafts settled on it, or that take nothing else, and the building sites still lack.
 		[[nodiscard]] uint32_t promisedElsewhere(EntityID station, uint32_t item) const;
 
@@ -49,7 +56,7 @@ namespace ecs {
 		ClaimIndex													claimIndex;
 		std::optional<ColonyHarvest>								harvest;
 		std::optional<std::vector<queries::KnownStorageContainer>> stores;
-		std::unordered_map<uint32_t, uint32_t>						unitsOf;
+		std::unordered_map<uint32_t, Units>							unitsOf;
 	};
 
 	/// `item` is on its way to `station` or has reached it: a unit that hadn't settled, and may settle on it, is made of it

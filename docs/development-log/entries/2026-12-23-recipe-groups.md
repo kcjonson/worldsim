@@ -12,11 +12,11 @@ A recipe input can name an item group, so one Shirt recipe takes four of any clo
 
 ### Settling
 
-The job holds the choice (`CraftingJob::settledMaterial`), so an interrupted craft comes back to its cloth. `CraftMaterials::enough` decides which cloths a job may settle on: what the colony has has to cover this unit and everything already promised of it. The first cloth somebody sets out for settles it and is struck off the other stations' lists at once, which is what keeps two crafters from splitting cloth there is enough of once.
+The job holds the choice (`CraftingJob::settledMaterial`), so an interrupted craft comes back to its cloth. `CraftMaterials::enough` decides which cloths a job may settle on: what the colony has and somebody can get to has to cover this unit and everything already promised of it. The first cloth somebody sets out for settles it and is struck off the other stations' lists at once, which is what keeps two crafters from splitting cloth there is enough of once.
 
 ### Letting go
 
-A settled cloth can run out: somebody takes it, or it is given an owner. The job lets it go, its work starts over, and it settles on another or waits. The station then puts out what it holds. The architecture doc said a station never needs to give anything back, which was true while every input was one named item; it now says when one does. The same rule empties a station whose job is cancelled, which used to keep the goods.
+A settled cloth can run out: somebody takes it, or it is given an owner. The job lets it go, its work starts over, and it settles on another or waits. When the rest is there and only out of reach, it lets go for a cloth that will do and otherwise keeps what it has, or the same cloth would go in and out as the way comes and goes. The station then puts out what it holds. The architecture doc said a station never needs to give anything back, which was true while every input was one named item; it now says when one does. The same rule empties a station whose job is cancelled, which used to keep the goods.
 
 ### What the player sees
 
