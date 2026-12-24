@@ -42,8 +42,8 @@ Tops and Bottoms can be bare only if they are already, or if something asks for 
 | Putting something on | 1 |
 | Nobody owns it | 150 |
 | They have it on | 75 the other way |
-| It's on, what it went on for is over, and they're neither cold nor hot | 450 for each of Underwear, Tops, Bottoms, and Footwear that it goes in |
-| Only a condition that isn't so names it | 140 for each of those slots; not for what is on, unless that is over and they're cold or hot |
+| It's on, what it went on for is over, and they're neither cold nor hot | 260 for each of Underwear, Tops, Bottoms, and Footwear that it goes in |
+| It isn't everyday wear, and nothing asks for it | 400 for each of those slots, on or off, but always less than one of them empty |
 | Going without a granted ask | 29500 by hand or assigned, 10300 for a condition |
 | An empty slot | 1500 in Underwear, Tops, Bottoms, and Footwear, unless Nothing was granted there |
 | Too cold at all, short of the amount by however little | 350 |
@@ -94,18 +94,23 @@ Copying a colonist's setup leaves it out, since two can't wear one garment.
 
 ## When a condition ends
 
-What went on only for a condition comes off once the condition no longer asks this colonist for it, if there is something to put in its place or the slot can be bare. It doesn't matter why: the condition isn't so any more, or it is deleted, or its outfit is, or the type is unticked in the outfit, or they opted out. A garment something else asks for now stays.
+Every garment remembers which condition asked for it when it went on. Once nothing asks for it any more, it makes way for whatever else is in reach, or for a bare slot where there may be one. It doesn't matter why: the condition isn't so any more, it is deleted, its outfit is, the type is unticked in the outfit, or they opted out.
 
-- The 450 is more than any one garment in reach costs to put on, the 140 included, so a nightshirt comes off in the morning for a shirt and trousers that nobody owns. It is less than an empty slot, so nobody goes barefoot because their boots were for work. Gloves and hats go in none of the four slots, and just come off.
-- While they're cold or hot, or any other amount holds, the garment counts exactly as it would in their pack. Mittens that went on for logging stay on if they'd be cold without them. If it cost more than in the pack, it would come off, cost less for being off, and go on again.
-- On a cold or hot morning somebody may stay in nightclothes that are just as warm, when their day clothes are for logging or are a walk away, and they change once they're comfortable.
-- Clothes that only a condition that isn't so names cost 140 a slot to put on, cold or hot or neither. Nobody puts on a nightshirt by day to save fetching a shirt and trousers, or to be a little cooler. Somebody who is really cold with nothing else does. It is less than the 150 for what nobody owns, so their own shirt is still the one they put on in the morning, though Logging names it.
+- With nothing else in reach for Underwear, Tops, Bottoms, or Footwear, it stays on. Nobody goes barefoot because their boots were for work. Gloves and hats just come off.
+- With two shirts that would do as well, one put on for work is changed for the other after it. If Logging takes either, that happens once, since the second one didn't go on for Logging.
+- What they had on before the condition started stays on. The coat Ana landed in does when the player makes a logging outfit that names it.
+- While they're cold or hot, or any other amount holds, the garment counts as it would in their pack. Mittens that went on for logging stay on if they'd be cold without them. The condition is what counts here: somebody cold who has enough on is still cold.
+- What went on for an ask that a bare slot meets too, a hat or nothing, remembers nothing, and such an ask is no reason to keep it on.
 
-So the coat Ana landed in stays on when the player makes a logging outfit that names it. An ask that a bare slot meets too, a hat or nothing, isn't a reason to keep a garment on.
+`staysOn` in a condition's definition is for one with an opposite, as cold and heat have. What went on for it remembers nothing. A coat that went on for the cold stays on when the cold ends, even if the logging outfit names it, until something else gives a reason.
 
-`staysOn` in a condition's definition is for one with an opposite, as cold and heat have. A coat that went on for the cold stays on when the cold ends, even if the logging outfit names it, until something else gives a reason.
+An amount no outfit asks for, radiation for one, is remembered only by a garment in none of the four slots, such as a mask. In the four slots what they have on is just their clothes.
 
-For that a garment has to remember what it went on for. `chooseClothes` says so in `Worn::putOnFor` when it goes on: the first condition without `staysOn` that asks for it, or for one no outfit asks for, the condition with an amount it helps with. It is empty for whatever they'd have picked with no conditions but cold and heat, which it finds by choosing again. So an ordinary shirt stays on after Logging, and nobody swaps it for another. The caller keeps it with the garment while it's on, whatever else comes along, and gives it back in `Candidate::putOnFor`.
+**Everyday clothes.** A garment is everyday wear unless its definition says `everyday="false"`, as a nightshirt or a hazmat suit would. Nobody puts on one that isn't, or keeps it on, unless something asks for it by type, they'd have nothing on in a slot otherwise, or they need what it protects from. Ticked beside Nothing counts as asked for. So a nightshirt comes off in the morning, cold or hot too, and a hazmat suit isn't worn to save fetching four garments.
+
+Overalls are everyday clothes. On Auto somebody may choose them by themselves, since they're one garment to put on where a shirt and trousers are two, and then they stay on after work. A player who doesn't want that sets the slot. A modder can mark them as not everyday.
+
+`chooseClothes` gives what each garment is on for in `Worn::putOnFor`. The caller stores that for every garment in the answer, the ones that stay on included, and gives it back in `Candidate::putOnFor`.
 
 ## Choosing
 
@@ -113,20 +118,20 @@ For that a garment has to remember what it went on for. `chooseClothes` says so 
 
 One change at a time finds a good answer and not always the best, and it can stop short of an ask that takes several changes at once. Settling the asks has already found garments that meet them all, so when the first answer leaves one out, it looks again from those and keeps the better of the two.
 
-Somebody with bare legs may be granted an ask that leaves them bare. Once something covers their legs they aren't to be bared again, so that ask may no longer be granted, and they would choose something else as soon as they had changed. So when the answer covers legs or a chest that were bare, it is worked out once more with those covered.
+Then it chooses again as if they had changed, and answers with what that settles on. Something can cost less once the first choice is on. A shirt that was for work is only an ordinary shirt again once it's off, and an ask that leaves them with bare legs may not be granted any more once something covers their legs. Without this they would change, and change again. It looks four times at most, and if that doesn't settle it, the first choice stands. In a million random choices two took a third look, and none a fourth.
 
-A test takes random wardrobes through five moments each, with conditions that start and stop, cold, and heat. It checks each choice, most of it against every combination of what is in reach:
+A test takes random wardrobes through five moments each. Conditions start and stop, it gets cold and hot, outfits are edited and deleted, and garments change hands. It checks each choice, most of it against every combination of what is in reach:
 
 - The order holds. In extreme cold, where not everything asked for can be kept, an ask may give way in place of lower ones: what each one given up costs is added to the cold that is left, and the least wins.
 - What they were told to wear is on, and nobody has what is somebody else's or too far.
 - Nothing is bared, shoes and underwear included.
 - Somebody too cold takes a garment that would be enough, and somebody too hot takes off a coat or a sweater nobody asked for.
-- What went on for something that is over comes off, when they're neither cold nor hot and there is something for each slot.
+- What went on for something that is over comes off, and so does what isn't everyday wear, when they're neither cold nor hot and there is something for each slot.
 - Choosing again with the clothes on gives the same answer.
 
 For each slot the result also says which ask it met, and, when one above that isn't met, which one that was and why.
 
-**Cost.** It looks only at the garments it is given, never at the world. There is a round for each garment that changes and two more, and a round tries every garment in reach against the few that are on. A change that bares a slot looks through them once more. Before that, settling what was asked for searches them once for each slot that each ask names: a condition that holds and names three slots is three searches. All of that happens once, again in the two cases above, and all over when something new goes on. The caller keeps the list short: one garment of each kind and material, the nearest of theirs and the nearest shared, is as good as all of them.
+**Cost.** It looks only at the garments it is given, never at the world. There is a round for each garment that changes and two more, and a round tries every garment in reach against the few that are on. A change that bares a slot looks through them once more. Before that, settling what was asked for searches them once for each slot that each ask names: a condition that holds and names three slots is three searches. It starts over when the first answer leaves out an ask that can be met, and all of it is done again with the new clothes on when anything changes. The caller keeps the list short: one garment of each kind and material, the nearest of theirs and the nearest shared, is as good as all of them.
 
 ## What the caller does
 

@@ -22,8 +22,8 @@
 
 namespace outfits {
 
-	/// What a garment went on for, when it went on only for that and comes off once it is over: one of the player's
-	/// conditions, or, for an amount no outfit asked for, a definition. Neither when they'd have picked it anyway.
+	/// What asked for a garment when it went on, so that it makes way once that is over: one of the player's conditions, or a
+	/// definition with an amount, for a garment in none of the slots that count when bare. Neither when nothing did.
 	struct PutOnFor {
 		std::string definition; ///< ClothingCondition::id
 		ConditionId condition{};
@@ -38,7 +38,7 @@ namespace outfits {
 		ecs::EntityID				  owner = ecs::kInvalidEntity; ///< kInvalidEntity for a shared one
 		float						  distance = 0.0F;			 ///< metres to walk; 0 for what is on them or in their pack
 		bool						  worn = false;				 ///< by its owner; what they have on of somebody else's comes off
-		PutOnFor					  putOnFor = {}; ///< for what is worn: what chooseClothes said of it (Worn) when it went on
+		PutOnFor					  putOnFor = {}; ///< for what is worn: what chooseClothes last said of it (Worn)
 	};
 
 	enum class AskedFrom : uint8_t { Hand, Assigned, Condition };
@@ -74,7 +74,8 @@ namespace outfits {
 
 	struct Worn {
 		size_t candidate = 0; ///< an index
-		/// The caller keeps it with the garment for as long as it is on, and gives it back as Candidate::putOnFor.
+		/// The caller stores it with the garment and gives it back as Candidate::putOnFor. That goes for one they had on already
+		/// too: what it was on for may be over, and it stays, on for nothing now.
 		PutOnFor putOnFor;
 	};
 
@@ -94,7 +95,7 @@ namespace outfits {
 		const OutfitWeights&	   weights;
 	};
 
-	/// What `colonist` would wear.
+	/// What `colonist` would wear, and would choose again once it is on.
 	///
 	/// A garment worn in no clothing slot, a pack, is gear and is left out of it.
 	///
@@ -102,9 +103,9 @@ namespace outfits {
 	/// rest of the choice may be over the limit on the walk, and they'd turn back.
 	///
 	/// Cost: a round for each garment that changes and two more, each trying every candidate within reach against what is
-	/// on. It starts over when the answer leaves out something that was asked for and can be had, when it covers legs or a
-	/// chest that were bare, and, to tell what each new garment went on for, when anything new goes on. It looks at nothing
-	/// but the candidates.
+	/// on. It starts over when the answer leaves out something that was asked for and can be had. All of that is done again
+	/// with the answer on when that isn't what they have on now, and up to twice more until it settles, which is rare. It
+	/// looks at nothing but the candidates.
 	[[nodiscard]] ClothesChoice chooseClothes(const ChooseClothesArgs& args);
 
 	/// How much of `effect` a garment has, made of `material`.

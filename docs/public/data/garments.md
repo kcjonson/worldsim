@@ -35,6 +35,7 @@ A `<handsRequired>` is 1 or left out. Give the garment a `<mass>` in kilograms i
 | type | string | - | - | names with a `/` between two, each starting with a capital | no | Its branch in the [tree of types](#the-tree-of-types), from broad to narrow: `Coats/Bulletproof Coats`. Without one it is directly under its slot. A garment with no `wornIn` has none. |
 | materialGroup | string | - | - | an [item group](asset-definitions.md#placement) with a material in it | yes | What the garment is made of: any material of this group. See [What it is made of](#what-it-is-made-of). |
 | armour | bool | - | false | true, false | no | It is off its wearer while he is asleep, in a bed or on the ground, and back on when he gets up. He keeps it on to sit. Armour goes in any slot. |
+| everyday | bool | - | true | true, false | no | Colonists may choose it by themselves. With `false`, as for a nightshirt or a hazmat suit, they wear it when an outfit or the player asks for it, or when they have nothing better, and take it off when that is over. |
 
 Children: `<color>` (one or more, the first `<color name="main"/>`), any number of [`<effect>`](#effect), and at least one of `<piece>`, `<hang>`, `<cap>`, `<pack>`, `<shell>`, `<cover>`, and a [drawing](#drawings) in its folder, with a `<slot>` where the drawing needs one. A `<garment>` on a def of another type is a load error.
 
@@ -501,7 +502,7 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `<garment> needs a 'wornIn', or onBack="true"` | It is worn nowhere. |
 | `<garment>: 'wornIn' has '%s', which is none of Underwear, Tops, Bottoms, Footwear, Midlayer, Belt, Outerwear, Hands, Neck, Face, Eyes, Head` | A slot that does not exist. |
 | `<garment>: 'wornIn' has '%s' twice` | A slot named twice. |
-| `<garment>: 'onBack' is true or false (%s)`, `<garment>: 'armour' is true or false (%s)` | Another word. |
+| `<garment>: 'onBack' is true or false (%s)`, `<garment>: 'armour' is true or false (%s)`, `<garment>: 'everyday' is true or false (%s)` | Another word. |
 | `<garment>: 'type' is names with a / between two, each starting with a capital, as in Coats/Bulletproof Coats ('%s')` | An empty type, a name that starts with a small letter, or a space beside a `/` or a space too many. |
 | `<garment>: a garment with no 'wornIn' is in no slot's tree of types, so it has no 'type'` | A type on a pack. |
 | `<garment> with a <pack> is worn on the back: it needs onBack="true"` | A pack on a garment that doesn't say it is on the back. |

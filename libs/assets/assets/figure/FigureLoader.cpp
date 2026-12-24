@@ -1344,6 +1344,7 @@ namespace assets {
 			}
 			garment.onBack = flag(node, "onBack", problems);
 			garment.armour = flag(node, "armour", problems);
+			garment.everyday = !node.attribute("everyday") || flag(node, "everyday", problems);
 			if (slots.empty() && !garment.onBack) {
 				problems.add("<garment> needs a 'wornIn', or onBack=\"true\"");
 				return;
@@ -1996,7 +1997,7 @@ namespace assets {
 		}
 		checkGarmentItem(defNode, problems);
 		auto garment = std::make_shared<GarmentDef>();
-		checkAttributes(garmentNode, {"fits", "wornIn", "onBack", "armour", "type", "materialGroup"}, problems);
+		checkAttributes(garmentNode, {"fits", "wornIn", "onBack", "armour", "everyday", "type", "materialGroup"}, problems);
 		checkChildren(garmentNode, {"effect", "color", "piece", "hang", "cap", "pack", "shell", "cover", "slot"}, problems);
 		garment->fits = text(garmentNode, "fits", problems);
 		readWhereWorn(garmentNode, *garment, problems);

@@ -29,7 +29,7 @@ namespace outfits {
 			{"askedOfThem", &OutfitWeights::askedOfThem},
 			{"askedByCondition", &OutfitWeights::askedByCondition},
 			{"noLongerAskedFor", &OutfitWeights::noLongerAskedFor},
-			{"forAnotherTime", &OutfitWeights::forAnotherTime},
+			{"notEveryday", &OutfitWeights::notEveryday},
 			{"margin", &OutfitWeights::margin},
 			{"anyShort", &OutfitWeights::anyShort},
 			{"eachShort", &OutfitWeights::eachShort},
@@ -46,12 +46,12 @@ namespace outfits {
 					errors.push_back(source + ": " + what);
 				}
 			};
-			refuseUnless(weights.forAnotherTime < weights.notTheirs, "<forAnotherTime> must be less than <notTheirs>");
-			refuseUnless(2.0F * weights.forAnotherTime > weights.farthest + weights.notTheirs, "<forAnotherTime> twice over must be more than <farthest> and <notTheirs> together");
+			refuseUnless(weights.notTheirs > weights.farthest, "<notTheirs> must be more than <farthest>");
 			refuseUnless(
-				weights.noLongerAskedFor > weights.forAnotherTime + weights.farthest + weights.notTheirs,
-				"<noLongerAskedFor> must be more than <forAnotherTime>, <farthest>, and <notTheirs> together"
+				weights.noLongerAskedFor > weights.farthest + weights.notTheirs,
+				"<noLongerAskedFor> must be more than <farthest> and <notTheirs> together"
 			);
+			refuseUnless(weights.notEveryday > weights.noLongerAskedFor, "<notEveryday> must be more than <noLongerAskedFor>");
 			refuseUnless(weights.anyShort > weights.farthest + weights.notTheirs, "<anyShort> must be more than <farthest> and <notTheirs> together");
 			const float allBare = std::accumulate(weights.bare.begin(), weights.bare.end(), 0.0F);
 			refuseUnless(
@@ -67,9 +67,12 @@ namespace outfits {
 				const std::string name(assets::kClothingSlotNames[static_cast<size_t>(slot)]);
 				refuseUnless(weights.bare[static_cast<size_t>(slot)] > 0.0F, "<bare slot=\"" + name + "\"> must be there, and more than 0");
 			}
+			const auto keptCovered = static_cast<float>(std::ranges::count_if(weights.bare, [](float bare) { return bare > 0.0F; }));
 			refuseUnless(
-				std::ranges::all_of(weights.bare, [&](float bare) { return bare == 0.0F || bare > 2.0F * weights.noLongerAskedFor + fetching; }),
-				"a <bare> must be more than twice <noLongerAskedFor>, with <farthest>, <notTheirs>, and <alreadyOn>"
+				std::ranges::all_of(
+					weights.bare, [&](float bare) { return bare == 0.0F || bare > keptCovered * weights.noLongerAskedFor; }
+				),
+				"a <bare> must be more than <noLongerAskedFor>, once for each <bare>"
 			);
 		}
 

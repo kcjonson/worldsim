@@ -706,6 +706,7 @@ namespace assets {
 		std::vector<ClothingSlot>	 wornIn; ///< each once, the first saying what it lies over; none for one worn only on the back
 		bool						 onBack = false; ///< it takes up the back, which holds one thing and is no slot
 		bool						 armour = false;
+		bool						 everyday = true; ///< somebody would wear it with nothing asking for it: not a nightshirt
 		std::vector<std::string>	 type; ///< the branches it is under in the tree of types, broadest first (GarmentTypes.h)
 		std::string					 materialGroup; ///< the item group of what it is made of: cloth, leather
 		std::vector<GarmentEffectDef> effects; ///< each name once; one it doesn't have is one it doesn't help with
