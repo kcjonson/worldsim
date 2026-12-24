@@ -302,7 +302,7 @@ namespace ecs::test {
 			stoneStore({0.0F, 8.0F}, 3);
 			realTree(ada, {70.0F, 0.0F});
 			realTree(ada, {-70.0F, 0.0F});
-			ASSERT_TRUE(runUntil([&] { return performs(ada, "human/chop") || inventoryOf(ada).hasItem("Stone") || !drops.empty(); }, 20000));
+			ASSERT_TRUE(runUntil([&] { return performs(ada, "harvest") || inventoryOf(ada).hasItem("Stone") || !drops.empty(); }, 20000));
 			EXPECT_FALSE(hasOn(ada, gloves)) << "one tree at each end is no stretch";
 
 			for (const float across : {4.0F, 8.0F}) {
@@ -324,6 +324,9 @@ namespace ecs::test {
 			}
 			ASSERT_TRUE(runUntil([&] { return inventoryOf(box).hasItem("Stone"); }, 40000));
 			ASSERT_TRUE(hasOn(ada, gloves));
+			for (const float across : {12.0F, 16.0F, 20.0F}) {
+				realTree(ada, {60.0F, across});
+			}
 			land(makeGoods(*world, "Stone", 1), kLanding + glm::vec2{60.0F, 2.0F});
 			remember(ada, {60.0F, 2.0F}, "Stone", assets::CapabilityType::Carryable);
 			bool hauled = false;
@@ -331,7 +334,7 @@ namespace ecs::test {
 			ASSERT_TRUE(runUntil([&] {
 				hauled = hauled || isRunning(ada, "haul_from_pile");
 				bare = bare || !hasOn(ada, gloves);
-				return hauled && performs(ada, "human/chop");
+				return hauled && performs(ada, "harvest");
 			}, 40000));
 			EXPECT_FALSE(bare);
 		}
