@@ -27,6 +27,12 @@ namespace world_sim::adapters {
 			if (!task.chain.active()) {
 				return "";
 			}
+			// An idle row's own text, one out searching for a need's source included.
+			if (task.chain.idleRow != nullptr) {
+				if (const std::string* card = world.getSystem<ecs::AIDecisionSystem>().idleCardOf(task)) {
+					return *card;
+				}
+			}
 			// By the kind of entry its option came from.
 			switch (task.chain.entryKind) {
 				case ecs::ChainEntryKind::Need: return "Tending need";
@@ -35,11 +41,7 @@ namespace world_sim::adapters {
 						return *card;
 					}
 					return "Working";
-				case ecs::ChainEntryKind::Idle:
-					if (const std::string* card = world.getSystem<ecs::AIDecisionSystem>().idleCardOf(task)) {
-						return *card;
-					}
-					return "Idling";
+				case ecs::ChainEntryKind::Idle: return "Idling";
 				case ecs::ChainEntryKind::Order:
 					if (const std::string* label = world.getSystem<ecs::AIDecisionSystem>().orderLabelOf(task)) {
 						return *label;

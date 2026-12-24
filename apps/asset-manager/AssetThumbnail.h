@@ -14,7 +14,7 @@
 // an asset whose motion clip drives a part draws its meshes every frame.
 //
 // A skeleton figure's still picture is the figure standing, facing the viewer, in its first outfit, seen from
-// the front, and a garment's is the garment on the figure it fits (AssetRegistry::buildMeshes).
+// the front, and a garment's is the garment by itself (AssetRegistry::buildMeshes).
 
 #include <cedar/graphics/Rect.h>
 #include <cedar/resources/RenderTarget.h>

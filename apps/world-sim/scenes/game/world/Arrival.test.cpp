@@ -57,7 +57,7 @@ namespace world_sim::test {
 			EXPECT_FALSE(inventory.worn.empty());
 			EXPECT_EQ(ecs::wornLooks(world, inventory), rolledFrom(spawned[i])) << crew[i].name;
 			for (const ecs::ItemStack& garment : inventory.worn) {
-				const std::string label = itemLabel(world, registry, garment);
+				const std::string label = oneLine(itemName(world, registry, garment));
 				EXPECT_TRUE(label.starts_with(registry.labelOf(garment.defName) + ", ") && label.ends_with(" (" + crew[i].name + "'s)")) << label;
 			}
 		}

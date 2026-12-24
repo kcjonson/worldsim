@@ -4,7 +4,7 @@ Part of [Clothing](./README.md). What sets an outfit off is in [Conditions](./co
 
 An **outfit** is a named set of clothing, and that's all it is. The player makes it and names it: "Logging", "Winter", "Sunday best". It belongs to nobody, it has no conditions of its own, and nothing in it is ranked above anything else.
 
-It's made slot by slot, always by type, from the [tree of types](./slots.md#the-tree-of-types), the same way a colonist's own slot is. A slot with nothing ticked is one the outfit says nothing about, so Logging can be a pair of work gloves and no more.
+It's made slot by slot, always by type, from the [tree of types](./slots.md#the-tree-of-types), the same way a colonist's own slot is. A slot with no box ticked is one the outfit says nothing about, so Logging can be a pair of work gloves and no more. Ticking Nothing is different: with only that ticked in Footwear, Sleep means bare feet.
 
 A new colony has no outfits.
 

@@ -472,7 +472,7 @@ TEST(ChunkRendererTrailTest, GroundTexturesAreKeptThroughTheTrailAndReleasedPast
 	camera.setZoom(0.25F);
 	const auto showAt = [&](int column, int row) {
 		camera.setCenter(world::WorldPoint({world::Sheet::Main, column, row}, {world::kChunkWorldSize / 2.0, world::kChunkWorldSize / 2.0}));
-		const glm::dvec2 viewSize = camera.visibleArea(kWidth, kHeight, kPixelsPerMeter).sizeMeters;
+		const glm::dvec2 viewSize = camera.visibleGround(kWidth, kHeight, kPixelsPerMeter).boxFrom(camera.center()).size;
 		manager.update(camera.center(), viewSize);
 		manager.finishPendingGeneration();
 		manager.update(camera.center(), viewSize);

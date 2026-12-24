@@ -1,9 +1,9 @@
 # Garments drawn on slots: technical design
 
 Created: 2026-12-22
-Status: Design. Every slot is drawn on figures; a garment by itself is not yet.
+Status: Design. Every slot is drawn on figures, and a garment is drawn by itself (section 8). The shipped garments still draw the measured way.
 
-How a garment drawn flat, on the slots of [Clothing](../../design/game-systems/colonists/clothing/garment-art.md), becomes triangles on a figure. The design doc says what the player and the artist get; this one settles how. It builds on [Skeleton figures](./skeleton-figures.md) (4.7 garments, 5.4 lofting, 5.5 layers, 5.8 part order, 5.14 caching), whose code is in `libs/assets/assets/figure/`. A garment's `kind`, `places`, and `layer`, and the order they put worn garments in, come from WOR-1591 "Places and layers: what can be worn together"; here an outfit arrives innermost first and nothing sorts it again.
+How a garment drawn flat, on the slots of [Clothing](../../design/game-systems/colonists/clothing/garment-art.md), becomes triangles on a figure. The design doc says what the player and the artist get; this one settles how. It builds on [Skeleton figures](./skeleton-figures.md) (4.7 garments, 5.4 lofting, 5.5 layers, 5.8 part order, 5.14 caching), whose code is in `libs/assets/assets/figure/`. The slots here are parts of the body a drawing covers. What a garment is worn in, a clothing slot such as Tops, and the order that puts worn garments in, are Skeleton figures 4.7 and 4.8; here an outfit arrives innermost first and nothing sorts it again.
 
 "The proof" is the throwaway program of 2026-12-22 whose results are in the design doc. Its numbers are used here where it had them. A number it didn't try is marked **untried**.
 
@@ -42,7 +42,7 @@ Inside a drawing:
 ### XML
 
 ```xml
-<garment fits="Human" kind="coat" places="body legs" layer="Over" materialGroup="cloth">
+<garment fits="Human" wornIn="Outerwear" type="Coats" materialGroup="cloth">
   <color name="main"/>
   <color name="lapel" shade="0.6"/>
   <color name="buckle" value="#B9A04A"/>
@@ -251,13 +251,13 @@ The drawing takes the place of `HeadHelmet`, the hair file's `helmet` edge, and 
 3. Each `head` layer, innermost first: from 48 the line along each big shape's drawn edge, then its pieces, front and back, cut at facing 0. What is in the head's shaded crescent is in the crescent's mix of its colour.
 4. Hair that stands off the head and isn't covered (a bun, a crest), over the cloth.
 
-A second layer clears the first by 0.005 as on any part, so a cap under a helmet needs no rule of its own.
+A second layer clears the first by 0.005 as on any part, so a mask under a helmet needs no rule of its own.
 
 **Covered** means that a direction from the head's middle, put on the template, falls inside a shape some worn `head` layer draws at this level.
 
 - A lump of hair (a bun, a crest, a beard's mass) and an ear go when the direction they grow from is covered with the drawing level, not tipped (`underHeadCloth`). The tip goes as the head turns away, and a bob under a cap came and went with it.
 - An ear is on the seam, so it goes when the front and the back both cover it there.
-- Hair painted on the head stays, since the cloth is painted over it. Leaving it out saved 3 to 6% of the triangles at 24 under a cap or a helmet, and left bare skin in a narrow gap between two garments and under the edge of cloth that stands well off the head.
+- Hair painted on the head stays, since the cloth is painted over it. Leaving it out saved 3 to 6% of the triangles at 24 under a mask or a helmet, and left bare skin in a narrow gap between two garments and under the edge of cloth that stands well off the head.
 - The fall stays. When the head at bearing 180, elevation -30 is covered, it leaves the skull lower and further back, as it does under today's helmet (`HairFallArgs::helmeted`, renamed `covered`).
 - The face is always drawn. A visor covers it by being painted later.
 
@@ -269,7 +269,7 @@ Horns and plumes, which the design doc wants measured, aren't designed here: `<c
 
 Nothing changes in how a figure is kept. `FigureKey` already carries `person`, a number for each distinct body and set of worn garments (`FigureKey.cpp`), and cloth is part of the same mesh, so there is no new key field, no second mesh, and no second draw. A drawn garment is built with the figure, on the figure builder's threads ([Skeleton figures](./skeleton-figures.md), section 5.15), and a build reads its drawings and its colours from the look, which keeps them, never from the asset registry.
 
-What can grow is the number of vertices copied, and drawn outfits have more. Triangles at 24, walking:
+Nothing is copied each frame. A mesh is uploaded once, when it is first drawn, and drawn from the GPU after that. So what an outfit with more triangles makes longer is its build on those threads, once for each step a walker takes and once for someone holding still, the one upload of each mesh, and the drawing of it. Triangles at 24, walking:
 
 | | Today | Proof | Built |
 |---|---|---|---|
@@ -284,35 +284,35 @@ On the head, with nothing else worn, the most at eight headings, walking, with a
 | Nothing | 117 | 127 | 1,633 | 9,963 | 13,117 |
 | Today's Helmet, measured | 117 | 127 | 1,566 | 9,821 | 12,902 |
 | Drawn headband | 141 | 169 | 1,875 | 10,511 | 13,661 |
-| Drawn cap | 136 | 170 | 1,956 | 10,969 | 14,258 |
+| Drawn mask, over the crown | 136 | 170 | 1,956 | 10,969 | 14,258 |
 | Drawn helmet | 149 | 194 | 2,080 | 11,162 | 14,271 |
-| Drawn cap under the helmet | 173 | 219 | 2,404 | 11,547 | 14,677 |
+| Drawn mask under the helmet | 173 | 219 | 2,404 | 11,547 | 14,677 |
 
 Asleep is the most a dress under an open coat takes at 24, 2,585, because both insides show.
 
-So on paper the cost per colonist per frame does rise, by about a third, and this design doesn't claim otherwise. The timing says what it costs before a shipped garment is redrawn. Until then tests hold a ceiling at 24, the proof's counts rounded up: 2,200 for the tuxedo and 2,600 for the dress under a coat. If fifty figures cost too much, the numbers to turn, in order: `clothColumns` at 24, the big shapes' 12%, then the lit pass on cloth.
+So on paper a colonist in drawn clothes has about a third more triangles to build, upload, and draw. The timing says what that costs before a shipped garment is redrawn. Until then tests hold a ceiling at 24, the proof's counts rounded up: 2,200 for the tuxedo and 2,600 for the dress under a coat. If fifty figures cost too much, the numbers to turn, in order: `clothColumns` at 24, the big shapes' 12%, then the lit pass on cloth.
 
 A figure's mesh has at most 65,535 vertices. One that would have more is drawn as at the finest level under its own that fits (`FigureMesh::level` says which; 48 is cut nearly as fine as 96, so it can be 24), and `FigureDrawing` logs a warning once for each person in each set of clothes. The same goes for one cut among an item's strips, as on a chair, since its slices share the one mesh.
 
 ## 8. A garment by itself
 
 ```cpp
-struct GarmentPicture {
-    cedar::TessellatedMesh mesh; // metres, x right and y down, its middle at the origin
-    glm::vec2 low;
-    glm::vec2 high;
-};
-GarmentPicture buildGarmentPicture(const GarmentDef&, std::span<const cedar::Color> colors, const FigureDef&, float pixelsPerMeter);
+cedar::TessellatedMesh buildGarmentPicture(const GarmentDef&, std::span<const cedar::Color> colors, const FigureDef&, uint8_t level, const ViewConfig&);
 ```
 
-It wraps the garment on the figure's base body, standing, seen by `Viewpoint::Front`, and draws no body.
+It wraps the garment on the figure's base body, standing, seen by `Viewpoint::Front`, and draws no body. The mesh is in metres, x right and y down, with its middle at the origin.
 
-- The arms are turned out 17 degrees. That lifts the ball of the shoulder above the collar, so each arm is then moved down by as much as its top rose.
-- Order: outlines; the inside of every back, in its colour times `shade` cubed (about 0.44); then the near side of each leg, `legs`, `body`, the arms, hands, feet, and `head`; then caps. No order rule runs.
-- One flat tone, and the coarsest level's rows and columns with the asked density's curve and `data-lod`. A shirt at 24 stays under 300 triangles, against the proof's 1,223, and a test holds that. The 300 is **untried**.
+- The arms are turned out 17 degrees. That lifts the ball of the shoulder above the collar, so each sleeve, its glove with it, is let down until its top is no higher than the trunk beside it. A pair of gloves with no sleeves is brought together, 5 cm apart.
+- Order: every outline; the inside of every back, in its colour times `shade` cubed (about 0.44); then the outsides, the near side of each leg, `legs`, `body`, the arms, hands, feet, and `head`; then caps. No order rule runs.
+- It's flat, so it is cut with the coarsest level's columns and one row at each place down a body, with the asked level's curve and `data-lod`. Outlines of neighbouring cells are joined where the hollow between them is under 0.15 of a pixel. A shirt is 102 triangles at 24, against the proof's 1,223, and the most any garment takes there is 342, the test open coat.
+- Cloth below the hips on `body` follows the line of the skirt under it, so the two meet without a step.
 - A garment that is only a pack is seen from behind, the side with something on it.
 
-The asset manager's page and thumbnail get it through `AssetRegistry::buildMeshes`, whose garment branch today dresses a bare figure. On the ground it is the same mesh turned about its middle, so it's built once for each garment, colours, and level. Keeping and drawing those belongs to WOR-1599 "Garments are real things: worn, carried, stored, and lying on the ground".
+The measured pieces of the garments shipped today come out the same way. What only they need is `MeasuredPicture.cpp`, which goes with them in the redraw.
+
+`AssetRegistry::garmentTemplate(defName, material)` keeps one template a garment and material, with the detail levels of the figure it fits, so two alike share a mesh and the instanced renderer picks the level by zoom. It never changes with a pose, so none of this goes through the figure builder. The frame that first draws a garment in a material builds its level at 24, 12 triangles for the Backpack to 293 for the Helmet; the other levels are built off the main thread, as any template's are. `templateId` of a garment is the one in its usual material. `buildMeshes` gives the same picture to the asset manager.
+
+On the ground, `worldview::looseItem` picks the template by what the garment is made of, and a turn of up to 40 degrees either way from its id, so it lies the same way whenever it is seen and a heap doesn't line up. `pileLayout` keys it at its far edge, so whatever stands on it is drawn over it, and what is drawn, clicked, outlined, and kept clear of by the next drop all come from there. The next drop keeps clear of the box that holds it at any turn.
 
 ## 9. Cloth from a script
 
@@ -364,7 +364,7 @@ Each with the smallest check. A failed check changes this doc before the work go
 | Interpolating inside a cell flattens curves that the proof bent point by point. | The tuxedo at 24 and 48, at eight headings, beside the proof's pictures. If it shows, raise `clothColumns` one step. | The body slice's first picture |
 | The torso is painted over the near side of hanging cloth. The proof left that to `FigureOrder`'s spheres. Seated and facing the viewer, the body's lower edge could cut into the lap. | A dress on a chair, and one walking, at eight headings, before anything else in the slice. Done: both are right at all eight with the torso always over the near side, on lean and heavy bodies too, so sitting has no order of its own. | The hanging slice's first picture |
 | A slot leg above the knee and a hand were never drawn. | Trousers and gloves as test garments, walking, sitting, and working. | The body slice |
-| A cap under a helmet was never drawn. | A cap that reaches the ears under the helmet, at eight headings. Done: the cap shows in the helmet's opening and nowhere else. | The head slice |
+| A mask under a helmet was never drawn. | A mask that reaches the ears under the helmet, at eight headings. Done: the mask shows in the helmet's opening and nowhere else. | The head slice |
 | The cost at 24. | Fifty dressed figures against `main` on an idle machine. | The timing |
 | A cape on a chair. | One picture at eight headings. | The script slice |
 | Walking diagonally away, the proof's outline has a nick on the far side, cause unknown. | Look for it in the first tuxedo sheet. | The body slice |
@@ -392,7 +392,7 @@ Until that change a figure can wear both kinds. Slot cloth paints over measured 
 
 In this order. Each builds and passes by itself, and the shipped garments look as they do today until the redraw.
 
-Test garments are SVG and XML text in `GarmentDrawings.test.h`, written to a temporary folder and loaded from it: the tuxedo (jacket and shirt), a striped shirt with one sleeve, trousers, gloves, a boot, a dress, an open coat, a helmet, a cap, and a headband. They aren't shipped. To see one on a colonist, put it in the `assets/` staged beside the built game, with an outfit in the staged `Human.xml`, and wear it with `/api/dev/wear`.
+Test garments are SVG and XML text in `GarmentDrawings.test.h`, written to a temporary folder and loaded from it: the tuxedo (jacket and shirt), a striped shirt with one sleeve, trousers, gloves, a boot, a dress, an open coat, a helmet, a mask that comes up over the crown, and a headband. They aren't shipped. To see one on a colonist, put it in the `assets/` staged beside the built game, with an outfit in the staged `Human.xml`, and wear it with `/api/dev/wear`.
 
 ### The body slice
 
@@ -423,7 +423,7 @@ Tests: `GarmentSlots.test` (the cloth is on the trunk at the waist and on each r
 
 Owns `drawHead`, `FigureHead`, and a new `HeadCloth.h/.cpp` (`dressHead`, `underHeadCloth`, and the map between the template and directions from the head's middle). Today's `<cover>` works beside it until the redraw.
 
-Tests: `HeadCloth.test` (each mark's direction; covered and bare at the forehead, ear, crown, and nape; a bun goes under a helmet and stays over a headband; long hair comes out below; an ear goes when both drawings cover it; the two sides' lines meet at the seam; a narrow gap and the edge of a loose hood show the head as it is without them; a cap shows only in the helmet's gap; nothing shows through a hat on three shapes of head, looking up, down, and asleep; the ceiling far off).
+Tests: `HeadCloth.test` (each mark's direction; covered and bare at the forehead, ear, crown, and nape; a bun goes under a helmet and stays over a headband; long hair comes out below; an ear goes when both drawings cover it; the two sides' lines meet at the seam; a narrow gap and the edge of a loose hood show the head as it is without them; a mask shows only in the helmet's gap; nothing shows through a hat on three shapes of head, looking up, down, and asleep; the ceiling far off).
 
 ### The timing, then the redraw
 
@@ -431,9 +431,9 @@ The redraw owns `assets/world/garments/`, section 12's list, and scenario 39, wh
 
 ### The garment alone
 
-Owns `GarmentPicture.h/.cpp`, the garment branch of `AssetRegistry::buildMeshes`, the garment branch of `figureLook`, which goes with it, and a garment's page in `apps/asset-manager`. It comes after the redraw because it draws only slots, caps, and packs.
+Owns `GarmentPicture.h/.cpp`, `AssetRegistry::garmentTemplate`, `LooseItem.h/.cpp` in world-view, and a garment's page in `apps/asset-manager`. It was built before the redraw, so it draws the measured garments too.
 
-Tests: `GarmentPicture.test` (no skin in it; the inside of the back shows in an open collar and is covered under a closed front; no arm above the collar; the ceiling). Scenario 06's step on the Long Coat, which says it is on a bare figure, is rewritten.
+Tests: `GarmentPicture.test` (the inside of the back shows in an open coat and an empty helmet and is covered under a closed front; no shoulder above the collar; the ceiling), `LooseItem.test` (every garment on the ground is drawn), and `SelectionSystem.test` (clicked and outlined where it lies). Scenarios 06 and 48 have the steps.
 
 ## 14. What the redraw loses
 

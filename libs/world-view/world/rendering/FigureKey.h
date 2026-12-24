@@ -2,7 +2,7 @@
 
 // What a skeleton figure's mesh is built from (docs/technical/rendering/skeleton-figures.md, sections 5.1 and 5.14):
 // its look and its key, and the one way from those to a mesh. The game's frame (FigureDrawing), the asset manager's
-// preview (FigureStage), and the Gear tab's figure all build through here, so what one draws the others do.
+// preview (FigureStage), and the Equipped tab's figure all build through here, so what one draws the others do.
 
 #include "world/rendering/PackagedLayout.h"
 
@@ -78,8 +78,8 @@ namespace worldview {
 		[[nodiscard]] size_t operator()(const FigureKey& key) const;
 	};
 
-	/// How a person of `def` looks: no body is the base body, and no worn a figure def's first outfit or a garment def's
-	/// garment over the figure's `under` outfit. The def of a figure, or of a garment whose figure is loaded.
+	/// How a person of `def` looks: no body is the base body, and no worn the def's first outfit. `def` is a
+	/// figure's.
 	[[nodiscard]] assets::FigureLook personLook(const assets::AssetDefinition& def, const ecs::Body* body, const ecs::WornLooks* worn);
 
 	/// A key and what its mesh is made from that the asset registry works out, read on the main thread: the strips of

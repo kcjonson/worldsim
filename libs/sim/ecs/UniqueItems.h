@@ -16,6 +16,7 @@
 namespace ecs {
 
 	class World;
+	struct Inventory;
 
 	/// What `entity` is to an owner: a pile's unique item, or `entity` itself.
 	[[nodiscard]] EntityID ownedThing(const World& world, EntityID entity);
@@ -25,6 +26,10 @@ namespace ecs {
 
 	/// Give `entity`, or the item in it when it is a pile, to `colonist`, who has a Colonist; kInvalidEntity shares it.
 	void setOwner(World& world, EntityID entity, EntityID colonist);
+
+	/// Sets `things` to the unique items `colonist` has in their hands, on their belt, on their body, and in their pack, and
+	/// the crate they carry.
+	void readThingsOn(const World& world, EntityID colonist, std::vector<EntityID>& things);
 
 	/// What `colonist` owns and doesn't have on them is shared: they have left the colony without it.
 	void shareLeftBehind(World& world, EntityID colonist);
@@ -46,6 +51,10 @@ namespace ecs {
 		std::uint32_t	   quantity;
 		EntityID		   uniqueItem;
 	};
+
+	/// Every stack in `inventory`, which is `holder`'s: the hands, the belt, what is worn, then the pack. A crate in the hands
+	/// isn't an item.
+	void forEachStackIn(EntityID holder, const Inventory& inventory, const std::function<void(const PlacedStack&)>& visit);
 
 	/// Every stack in an inventory and every pile, by inventory then by pile. A crate in the hands isn't an item, and a
 	/// pile at zero is gone.

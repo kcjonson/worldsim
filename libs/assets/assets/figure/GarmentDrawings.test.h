@@ -63,7 +63,7 @@ namespace assets {
 			{
 				"TuxedoShirt",
 				"#F3EFE6",
-				R"(<garment fits="Human" kind="shirt" places="body" layer="Clothes" materialGroup="cloth">
+				R"(<garment fits="Human" wornIn="Tops" materialGroup="cloth">
 					<color name="main"/><color name="tie" value="#8E2430"/><color name="fold" shade="0.85"/>
 					<slot name="body" loose="0.012"/><slot name="left-arm" loose="0.011 0.014" back="plain"/><slot name="right-arm" mirror="left-arm"/></garment>)",
 				{
@@ -80,7 +80,7 @@ namespace assets {
 			{
 				"TuxedoJacket",
 				"#343B4E",
-				R"(<garment fits="Human" kind="jacket" places="body legs" layer="Over" materialGroup="cloth">
+				R"(<garment fits="Human" wornIn="Outerwear" materialGroup="cloth">
 					<color name="main"/><color name="lapel" value="#171B27"/><color name="seam" shade="0.6"/>
 					<slot name="body" loose="0.028"/><slot name="legs" loose="0.028 0.034" sides="back"/><slot name="left-arm" loose="0.024 0.030"/><slot name="right-arm" mirror="left-arm"/></garment>)",
 				{
@@ -103,7 +103,7 @@ namespace assets {
 			{
 				"StripedShirt",
 				"#F3EFE6",
-				R"(<garment fits="Human" kind="shirt" places="body" layer="Clothes" materialGroup="cloth">
+				R"(<garment fits="Human" wornIn="Tops" materialGroup="cloth">
 					<color name="main"/><color name="stripe" value="#8E2430"/>
 					<slot name="body" loose="0.014"/><slot name="left-arm" bare="true"/><slot name="right-arm" loose="0.013 0.016"/></garment>)",
 				{
@@ -116,7 +116,7 @@ namespace assets {
 			{
 				"SlotTrousers",
 				"#5B5F6C",
-				R"(<garment fits="Human" kind="trousers" places="legs" layer="Clothes" materialGroup="cloth">
+				R"(<garment fits="Human" wornIn="Bottoms" materialGroup="cloth">
 					<color name="main"/><color name="belt" value="#3A2E26"/><color name="crease" shade="0.8"/>
 					<slot name="body" loose="0.014"/><slot name="left-leg" loose="0.014 0.024"/><slot name="right-leg" mirror="left-leg"/></garment>)",
 				{
@@ -129,7 +129,7 @@ namespace assets {
 			{
 				"SlotGloves",
 				"#7A5230",
-				R"(<garment fits="Human" kind="gloves" places="hands" layer="Clothes" materialGroup="cloth">
+				R"(<garment fits="Human" wornIn="Hands" materialGroup="cloth">
 					<color name="main"/><color name="cuff" shade="0.7"/>
 					<slot name="left-hand" loose="0.007"/><slot name="right-hand" mirror="left-hand"/></garment>)",
 				{{"left-hand-front.svg", kHandSize, glove}, {"left-hand-back.svg", kHandSize, glove}},
@@ -137,7 +137,7 @@ namespace assets {
 			{
 				"SlotBoots",
 				"#6B4226",
-				R"(<garment fits="Human" kind="boots" places="feet" layer="Clothes" materialGroup="cloth">
+				R"(<garment fits="Human" wornIn="Footwear" materialGroup="cloth">
 					<color name="main"/><color name="cuff" value="#8A5A36"/><color name="sole" shade="0.54"/>
 					<slot name="left-leg" loose="0.02"/><slot name="right-leg" mirror="left-leg"/><slot name="left-foot" loose="0.014"/><slot name="right-foot" mirror="left-foot"/></garment>)",
 				{
@@ -150,7 +150,7 @@ namespace assets {
 			{
 				"SlotDress",
 				"#A8553F",
-				R"(<garment fits="Human" kind="dress" places="body legs" layer="Clothes" materialGroup="cloth"><color name="main"/><color name="trim" value="#E3C9A0"/></garment>)",
+				R"(<garment fits="Human" wornIn="Tops Bottoms" materialGroup="cloth"><color name="main"/><color name="trim" value="#E3C9A0"/></garment>)",
 				{
 					{"body-front.svg", kBodySize, dressBody},
 					{"body-back.svg", kBodySize, dressBody},
@@ -161,7 +161,7 @@ namespace assets {
 			{
 				"SlotSkirt",
 				"#7C6A9C",
-				R"(<garment fits="Human" kind="skirt" places="legs" layer="Clothes" materialGroup="cloth"><color name="main"/><slot name="body" loose="0.014"/><slot name="legs" loose="0.014 0.05"/></garment>)",
+				R"(<garment fits="Human" wornIn="Bottoms" materialGroup="cloth"><color name="main"/><slot name="body" loose="0.014"/><slot name="legs" loose="0.014 0.05"/></garment>)",
 				{
 					{"body-front.svg", kBodySize, skirtBody},
 					{"body-back.svg", kBodySize, skirtBody},
@@ -172,7 +172,7 @@ namespace assets {
 			{
 				"OpenCoat",
 				"#46584A",
-				R"(<garment fits="Human" kind="coat" places="body legs" layer="Over" materialGroup="cloth">
+				R"(<garment fits="Human" wornIn="Outerwear" materialGroup="cloth">
 					<color name="main"/><color name="trim" value="#2C3A30"/>
 					<slot name="body" loose="0.028"/><slot name="legs" loose="0.028 0.06"/><slot name="left-arm" loose="0.022 0.030"/><slot name="right-arm" mirror="left-arm"/></garment>)",
 				{
@@ -189,7 +189,7 @@ namespace assets {
 			{
 				"SlotHelmet",
 				"#9AA4AC",
-				R"(<garment fits="Human" kind="helmet" places="head" layer="Armour" materialGroup="metal">
+				R"(<garment fits="Human" wornIn="Head" armour="true" materialGroup="metal">
 					<color name="main"/><color name="trim" value="#6F7B85"/><color name="ridge" shade="1.26"/><slot name="head" loose="0.011"/></garment>)",
 				{
 					{"head-front.svg", kHeadSize,
@@ -199,10 +199,11 @@ namespace assets {
 					 R"(<path data-color="main" d="M0,0 H200 V153 L189,149 Q100,132 11,149 L0,153 Z"/><path data-color="ridge" data-lod="24" d="M95,0 H105 V134 H95 Z"/><path data-color="trim" data-lod="24" d="M0,146 L11,142 Q100,125 189,142 L200,146 V153 L189,149 Q100,132 11,149 L0,153 Z"/>)"},
 				},
 			},
+			// Knitted, over the crown and open at the face.
 			{
-				"SlotCap",
+				"SlotMask",
 				"#5E4A78",
-				R"(<garment fits="Human" kind="cap" places="head" layer="Clothes" materialGroup="cloth">
+				R"(<garment fits="Human" wornIn="Face" materialGroup="cloth">
 					<color name="main"/><color name="cuff" shade="1.35"/><color name="rib" shade="0.75"/><slot name="head" loose="0.005"/></garment>)",
 				{
 					{"head-front.svg", kHeadSize,
@@ -216,7 +217,7 @@ namespace assets {
 			{
 				"Headband",
 				"#B5382E",
-				R"(<garment fits="Human" kind="headband" places="head" layer="Clothes" materialGroup="cloth"><color name="main"/><slot name="head" loose="0.004"/></garment>)",
+				R"(<garment fits="Human" wornIn="Head" materialGroup="cloth"><color name="main"/><slot name="head" loose="0.004"/></garment>)",
 				{{"head-front.svg", kHeadSize, bandFront}, {"head-back.svg", kHeadSize, bandBack}},
 			},
 		};

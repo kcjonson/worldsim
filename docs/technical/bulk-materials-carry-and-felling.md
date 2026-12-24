@@ -50,7 +50,7 @@ the tree only vanishes once fully drained.
   hand-held wood and loose piles and moves them in weight-limited armfuls; craft input reads and
   consumes wood from hands; deposit moves from hands to storage.
 - HUD: surface hands (armful), the belt tool, and the pack per equipment.md's quick panel /
-  Gear-tab intent (reuse, don't redesign).
+  Inventory tab (reuse, don't redesign).
 
 **Deferred (not this epic)**
 
@@ -253,7 +253,7 @@ first). Not code — engine touch-points are named so the work is concrete.
 
 ### 8. HUD
 
-- Reflect the carry surfaces per equipment.md's quick panel / Gear tab: the armful (both-hands
+- Reflect the carry surfaces per equipment.md's quick panel / Inventory tab: the armful (both-hands
   box), the belt tool, and the pack. Reuse existing components; this is display only.
 - Acceptance: a wood-carrying colonist reads as holding an armful in both hands with the axe on
   the belt.
