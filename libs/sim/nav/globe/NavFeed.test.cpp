@@ -100,7 +100,8 @@ namespace {
 				}
 				// Only its water matters to nav.
 				if (deep.empty() && waded.empty()) {
-					return ChunkGround{.name = name, .points = chunks->window(name)};
+					const world::globe::MeshWindow points = chunks->window(name);
+					return ChunkGround{.name = name, .points = points, .amounts = {}, .biomes = {points, points, {world::Biome::Ocean}}};
 				}
 				return world::globe::makeChunkGround({.chunks = *chunks, .planet = biomes, .water = deep, .name = name, .wadedWater = waded}
 				);

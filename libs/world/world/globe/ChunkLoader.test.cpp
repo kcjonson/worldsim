@@ -73,7 +73,8 @@ namespace {
 					if (isBroken) {
 						throw std::runtime_error("no ground");
 					}
-					return ChunkGround{.name = name, .points = chunks->window(name)};
+					const MeshWindow points = chunks->window(name);
+					return ChunkGround{.name = name, .points = points, .amounts = {}, .biomes = {points, points, {world::Biome::Ocean}}};
 				},
 				workers
 			};
