@@ -167,7 +167,7 @@ namespace world::globe {
 			PatchField	 of() const { return field; }
 			std::int64_t samplesRead() const { return samples; }
 
-			// Of the block's points only those from `begin` to before `end` are sure to be right.
+			// For the block's points from `begin` to before `end`.
 			void read(
 				const SlopeBlock& slopes,
 				const RowBlock&	  block,
@@ -177,15 +177,14 @@ namespace world::globe {
 				Block&			  values,
 				Block&			  steepness
 			) {
-				slopes.eachRead(begin, end, [&](std::int64_t row, std::int64_t from, std::int64_t to) { need(row, from, to, turns); });
-				const float* const own = rowOf(block.row).values.data();
-				std::copy_n(own + block.first, block.size(), values.begin());
-				slopes.read(
-					rowOf(slopes.southRow()).values.data(),
-					own,
-					rowOf(slopes.northRow()).values.data(),
-					std::span(steepness).first(block.size())
-				);
+				const auto valuesOf = [&](std::int64_t row, std::int64_t from, std::int64_t to) {
+					return need(row, from, to, turns);
+				};
+				const auto		   first = block.first + static_cast<std::int64_t>(begin);
+				const auto		   last = block.first + static_cast<std::int64_t>(end);
+				const float* const own = valuesOf(block.row, first, last);
+				std::copy(own + first, own + last, values.begin() + static_cast<std::ptrdiff_t>(begin));
+				slopes.read(begin, end, valuesOf, steepness);
 			}
 
 		  private:
@@ -202,10 +201,9 @@ namespace world::globe {
 				return generation::patchSeed(args.worldSeed, static_cast<std::int32_t>(field));
 			}
 
-			Row& rowOf(std::int64_t row) { return rows[static_cast<std::size_t>(row - window.firstRow()) % rows.size()]; }
-
-			void need(std::int64_t number, std::int64_t from, std::int64_t to, RowTurns& turns) {
-				Row& row = rowOf(number);
+			// The only way to a row's values, of which those from `from` to before `to` are worked out by then.
+			const float* need(std::int64_t number, std::int64_t from, std::int64_t to, RowTurns& turns) {
+				Row& row = rows[static_cast<std::size_t>(number - window.firstRow()) % rows.size()];
 				if (row.row != number) {
 					const double north = mesh.rows().northMeters(number);
 					const auto	 count = static_cast<std::size_t>(window.run(number).count);
@@ -227,6 +225,7 @@ namespace world::globe {
 						work(row, inRow.subspan(first, count), std::span(row.values).subspan(first, count));
 					}
 				}
+				return row.values.data();
 			}
 
 			void work(Row& row, std::span<const double> turns, std::span<float> out) {
@@ -339,13 +338,13 @@ namespace world::globe {
 					}
 				}
 				std::size_t read = fields.size();
+				std::size_t begin = 0;
+				std::size_t end = count;
 				Block		values;
 				Block		steepness;
 				for (const Patch& patch : patches) {
 					if (patch.field != read) {
 						// Past the reach of the amounts it makes no difference what the field is.
-						std::size_t begin = 0;
-						std::size_t end = count;
 						while (begin < end && left[begin] <= -kAmountMeters) {
 							++begin;
 						}
@@ -364,7 +363,7 @@ namespace world::globe {
 					Block&		ground = meters[patch.ground];
 					const float sign = patch.rule.above ? 1.0F : -1.0F;
 					const float threshold = patch.rule.threshold;
-					for (std::size_t i = 0; i < count; ++i) {
+					for (std::size_t i = begin; i < end; ++i) {
 						const float past = metersFromEdge(sign * (values[i] - threshold), steepness[i], kFlattestPatch);
 						ground[i] = std::max(ground[i], std::min(left[i], past));
 						left[i] = std::min(left[i], -past);

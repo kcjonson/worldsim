@@ -148,12 +148,10 @@ namespace world::globe {
 					if (!slopes) {
 						slopes.emplace(args);
 					}
-					const auto rowOf = [&](std::int64_t row) {
+					const auto leadsOf = [&](std::int64_t row, std::int64_t, std::int64_t) {
 						return leads.data() + args.window.run(row).offset;
 					};
-					slopes->read(
-						rowOf(slopes->southRow()), rowOf(args.row), rowOf(slopes->northRow()), std::span(steepness).first(out.size())
-					);
+					slopes->read(0, out.size(), leadsOf, steepness);
 				}
 				for (std::size_t i = 0; i < out.size(); ++i) {
 					out[i] = met[i] != 0			   ? metersFromEdge(leads[number + i], steepness[i], kFlattestLead)

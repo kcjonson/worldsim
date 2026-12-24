@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -27,44 +29,43 @@ namespace world::globe {
 		};
 		explicit SlopeBlock(const Args& args);
 
-		// The rows south and north, or the row itself where the window has none.
-		std::int64_t southRow() const { return south.row; }
-		std::int64_t northRow() const { return north.row; }
-
-		// visit(row, from, to) for the points that the slopes of its points from `begin` to before `end` are read from, counted
-		// from the west ends of the rows' runs.
-		template <typename Visit>
-		void eachRead(std::size_t begin, std::size_t end, const Visit& visit) const {
+		// How steep they are at its points from `begin` to before `end`, put in the same places of `out`.
+		// `valuesOf(row, from, to)` is asked for all that is read, and nothing else is: it answers with the numbers of a row's run
+		// from its west end, of which those from `from` to before `to` have to be there. What it answered for a row has to stay.
+		template <typename ValuesOf>
+		void read(std::size_t begin, std::size_t end, const ValuesOf& valuesOf, std::span<float> out) const {
+			assert(begin < end && end <= static_cast<std::size_t>(count) && end <= out.size());
 			if (isPole) {
-				visit(row, 0, 1);
-				visit(ringRow, 0, ringCount);
+				const float		   own = valuesOf(row, 0, 1)[0];
+				const float* const ring = valuesOf(ringRow, 0, ringCount);
+				float			   steepest = 0.0F;
+				for (std::int64_t i = 0; i < ringCount; ++i) {
+					steepest = std::max(steepest, std::abs(ring[i] - own) / apart);
+				}
+				out[0] = steepest;
 				return;
 			}
 			const std::int64_t from = first + static_cast<std::int64_t>(begin);
 			const std::int64_t to = first + static_cast<std::int64_t>(end);
-			visit(row, std::max<std::int64_t>(from - 1, 0), std::min(to + 1, runCount));
-			if (begin == 0) {
-				visit(row, westOfFirst, westOfFirst + 1);
-			}
-			if (to == first + count) {
-				visit(row, eastOfLast, eastOfLast + 1);
-			}
-			for (const Beside* beside : {&south, &north}) {
-				if (beside->isStraight) {
-					visit(beside->row, beside->west + static_cast<std::int64_t>(begin), beside->west + static_cast<std::int64_t>(end) + 1);
-					continue;
-				}
-				for (std::size_t i = begin; i < end; ++i) {
-					if (beside->wests[i] >= 0) {
-						visit(beside->row, beside->wests[i], beside->wests[i] + std::int64_t{1});
-						visit(beside->row, beside->easts[i], beside->easts[i] + std::int64_t{1});
-					}
-				}
+			const float* const values = valuesOf(row, std::max<std::int64_t>(from - 1, 0), std::min(to + 1, runCount));
+
+			std::array<float, kBlockPoints> below;
+			std::array<float, kBlockPoints> above;
+			south.read(begin, end, valuesOf, values + first, below);
+			north.read(begin, end, valuesOf, values + first, above);
+
+			std::array<float, kBlockPoints + 2> along; // one place on from `out`, for the point west of the first
+			const std::int64_t					west = begin == 0 ? westOfFirst : from - 1;
+			const std::int64_t					east = to == first + count ? eastOfLast : to;
+			along[begin] = valuesOf(row, west, west + 1)[west];
+			std::copy(values + from, values + to, along.begin() + static_cast<std::ptrdiff_t>(begin) + 1);
+			along[end + 1] = valuesOf(row, east, east + 1)[east];
+			for (std::size_t i = begin; i < end; ++i) {
+				const float alongRow = 0.5F * (along[i + 2] - along[i]);
+				const float acrossRows = (above[i] - below[i]) / apart;
+				out[i] = std::sqrt(alongRow * alongRow + acrossRows * acrossRows);
 			}
 		}
-
-		// `values` begins at the west end of the row's run, and the other two at those of southRow() and northRow().
-		void read(const float* southValues, const float* values, const float* northValues, std::span<float> out) const;
 
 	  private:
 		// For each point the two nearest it in a row beside, and the share of the way from one to the other.
@@ -79,7 +80,33 @@ namespace world::globe {
 			std::array<std::int32_t, kBlockPoints> easts;
 
 			void find(const MeshWindow& window, std::int64_t inRow, std::span<const double> turns);
-			void read(const float* values, const float* otherwise, std::span<float> out) const;
+
+			template <typename ValuesOf>
+			void read(
+				std::size_t						 begin,
+				std::size_t						 end,
+				const ValuesOf&					 valuesOf,
+				const float*					 otherwise,
+				std::array<float, kBlockPoints>& out
+			) const {
+				if (isStraight) {
+					const float* const from =
+						valuesOf(row, west + static_cast<std::int64_t>(begin), west + static_cast<std::int64_t>(end) + 1) + west;
+					for (std::size_t i = begin; i < end; ++i) {
+						out[i] = from[i] + share[i] * (from[i + 1] - from[i]);
+					}
+					return;
+				}
+				for (std::size_t i = begin; i < end; ++i) {
+					if (wests[i] < 0) {
+						out[i] = otherwise[i];
+						continue;
+					}
+					const float westward = valuesOf(row, wests[i], std::int64_t{wests[i]} + 1)[wests[i]];
+					const float eastward = valuesOf(row, easts[i], std::int64_t{easts[i]} + 1)[easts[i]];
+					out[i] = westward + share[i] * (eastward - westward);
+				}
+			}
 		};
 
 		std::int64_t row;
