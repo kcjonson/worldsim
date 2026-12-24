@@ -26,6 +26,22 @@ add_library(world
     world/coordinates/WorldPoint.cpp
     world/generation/GroveField.cpp
     world/generation/PatchNoise.cpp
+    world/globe/BiomeContest.cpp
+    world/globe/ChunkGround.cpp
+    world/globe/CoarseLattice.cpp
+    world/globe/EdgeTrace.cpp
+    world/globe/GroundAmounts.cpp
+    world/globe/GroundChunks.cpp
+    world/globe/GroundEdges.cpp
+    world/globe/GroundMesh.cpp
+    world/globe/GroundNoise.cpp
+    world/globe/GroundRules.cpp
+    world/globe/MeshSlope.cpp
+    world/globe/MeshStrips.cpp
+    world/globe/MeshWindow.cpp
+    world/globe/RowLattice.cpp
+    world/globe/SeaPatch.cpp
+    world/globe/WaterDepth.cpp
     world/planet/PlanetLocator.cpp
 )
 
