@@ -1501,7 +1501,7 @@ namespace world_sim::testing {
 		frame();
 		EXPECT_NE(shown("equipped_conditions"), nullptr) << "the details are still open";
 
-		const std::string name = "Wilhelmina Bartholomew-Maximilian Featherstonehaugh of the Western Marches";
+		const std::string name = "Wilhelmina Bartholomew-Maximilian Featherstonehaugh";
 		const ecs::EntityID wilhelmina = scene.addColonist(name);
 		scene.hud().showColonistDetails(wilhelmina);
 		press("tab_dossier_equipped");
