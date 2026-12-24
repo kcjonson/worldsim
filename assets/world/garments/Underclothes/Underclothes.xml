@@ -14,6 +14,7 @@
       <carryable quantity="1"/>
     </capabilities>
     <garment fits="Human" wornIn="Underwear" materialGroup="cloth">
+      <effect name="warmth" value="3"/>
       <color name="main"/>
       <piece bone="torso" from="0" to="0.34" standOff="0.006"/>
       <piece bone="thigh" from="0" to="0.3" standOff="0.006"/>

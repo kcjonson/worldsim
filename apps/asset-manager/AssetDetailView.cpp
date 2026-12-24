@@ -400,6 +400,9 @@ namespace asset_manager {
 		if (garment.armour) {
 			keyValue("armour", "yes");
 		}
+		if (!garment.everyday) {
+			keyValue("everyday", "no");
+		}
 		keyValue("made of", garment.materialGroup);
 		issues(column);
 		definitionWell(column, false);

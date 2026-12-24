@@ -229,6 +229,13 @@ namespace conditions {
 			}));
 		}
 
+		void provideBoundForSleep(ConditionVocabulary& vocabulary, std::vector<std::string>& errors) {
+			record(errors, vocabulary.provide("bound_for_sleep", ValueType::Truth, {}, [](const TermCall& call) {
+				const ecs::Task* task = call.context.world.getComponent<ecs::Task>(call.context.colonist);
+				return TermValue::fromTruth(task != nullptr && task->boundForSleep);
+			}));
+		}
+
 		/// The edible units in the pack, where an action that consumes takes them from (ecs::ActionSystem::heldEdibleUnit),
 		/// less food an episode he is in took to set down: that is the episode's, going down where he stands if it ends.
 		void provideCarriedFood(ConditionVocabulary& vocabulary, std::vector<std::string>& errors) {
@@ -285,6 +292,7 @@ namespace conditions {
 		provideCurrentTask(vocabulary, config, chainIds, errors);
 		provideMidCraft(vocabulary, errors);
 		provideAsleep(vocabulary, errors);
+		provideBoundForSleep(vocabulary, errors);
 		provideCarriedFood(vocabulary, errors);
 		providePackRoom(vocabulary, errors);
 		provideMood(vocabulary, errors);

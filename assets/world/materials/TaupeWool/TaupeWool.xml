@@ -12,8 +12,9 @@
     <item>
       <stackSize>10</stackSize>
       <mass>0.4</mass>
-      <!-- What is made of it is this colour, which an outfit can ask for by its name. -->
+      <!-- What is made of it is this colour. -->
       <color name="Taupe">#7B6A55</color>
+      <effect name="warmth" factor="1.3"/>
     </item>
     <placement>
       <groups>
