@@ -352,10 +352,8 @@ TEST(AssetBootstrapTest, ARecipeTakesAnyMaterialOfAGroup) {
 	const uint32_t	 reed = definitions.getDefNameId("Test_Reed");
 	const uint32_t	 wool = definitions.getDefNameId("Test_Wool");
 	const uint32_t	 hide = definitions.getDefNameId("Test_Hide");
-	std::vector<uint32_t> either{reed, wool};
-	std::ranges::sort(either);
 	ASSERT_NE(sew.choice(), nullptr);
-	EXPECT_EQ(sew.choice()->items, either);
+	EXPECT_EQ(sew.choice()->items, (std::vector<uint32_t>{reed, wool})) << "by name";
 	EXPECT_EQ(sew.outputs[0].madeOf, 2U) << "the cloth there is a choice of";
 	EXPECT_EQ(RecipeRegistry::labelOf(*sew.choice()), "Any Test Cloth");
 	EXPECT_EQ(RecipeRegistry::labelOf(sew.inputs[1]), "Test_Hide");

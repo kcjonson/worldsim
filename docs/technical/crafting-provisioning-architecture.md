@@ -231,11 +231,13 @@ A job (`CraftingJob`) has the one material it was ordered in (`onlyMaterial`), i
 
 **Enough of one.** There is enough of a cloth for a station's next unit (`CraftMaterials::enough`) when the station lacks
 none of it, a colonist can cut it, or the units the colony has cover what the station lacks and what every other craft made
-of it, and every building site that takes it, still waits for. The units are those in known piles and storage containers
-some colonist can get to, minimums included, and in the colonists' packs and hands, a pack laid by to sleep included, less
-what others have claimed. Whether one can get to them is asked as it is before a tree is cut
-(`AIDecisionSystem::someoneCanFetch`): cloth across a river doesn't count, though nobody has tried for it. Owned things and
-other stations' stores don't count.
+of it, and every building site that takes it, still waits for of the same goods. The units are those in known piles and
+storage containers, minimums included, and in the colonists' packs and hands, a pack laid by to sleep included, less what
+others have claimed. Only a colonist who can get to the station brings any there (`AIDecisionSystem::listWhoCanSupply`), so
+only what one of those carries or can get to counts, the station and the goods both within the work limit of 2 km. Whether
+one can get to goods is asked as it is before a tree is cut (`AIDecisionSystem::someoneCanFetch`): cloth across a river
+doesn't count, though nobody has tried for it, and though somebody lives over there. Owned things and other stations'
+stores don't count.
 
 **Settling.** At each poll an unsettled job lists every cloth there is enough of (`openMaterials`), and each is a source
 like any other: the colonist picks between them by the whole cost of the trip. The first cloth somebody sets out for, or
@@ -246,8 +248,12 @@ of none, the job waits on one `NoSource` Haul naming them all, and no cloth is b
 **Running out.** Each poll asks again about a settled cloth. When there is no longer enough, the unit lets it go: its work
 starts over, the station puts out what it holds, and it settles on another cloth or waits. When the rest is there and only
 out of reach, it lets go only for a cloth that will do, and otherwise keeps what it has: a way found lacking is asked about
-again as the ground changes, and the same cloth would go in and out each time. Stations are read in turn, so of
-two that each hold half a coat the first gives its half up and the second finishes with it.
+again as the ground changes, and the same cloth would go in and out each time. Stations are read in turn, and what one
+puts out counts for those read after it (`CraftMaterials::puttingOut`), so of two that each hold half a coat the first gives
+its half up and the second finishes with it.
+
+What an order in a named cloth still lacks is promised to it, whenever it was placed, so a later order in Reed Cloth can take
+the cloth a bench that has begun was counting on, and that bench then lets its own go.
 
 **Interruptions.** The settled cloth and the work done are the job's, so a crafter who leaves to eat comes back to the same
 cloth, whatever is nearer by then. Each unit of an order settles afresh.

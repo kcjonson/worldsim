@@ -4238,6 +4238,31 @@ namespace ecs::test {
 		EXPECT_TRUE(world->getComponent<Inventory>(station)->items.empty());
 	}
 
+	// Two reeds at hand and two farther off than anyone goes for work make no coat, and the bench doesn't start on them.
+	TEST_F(ClothCraftTest, ClothFartherOffThanAnyoneGoesForWorkIsNotCounted) {
+		const EntityID station = tailorsBench({0.0F, 6.0F});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const EntityID reed = storageHolding({3.0F, 0.0F}, "ReedCloth", 2, {colonist});
+		storageHolding({kWorkDistanceLimitMeters + 100.0F, 0.0F}, "ReedCloth", 2, {colonist});
+		storageHolding({12.0F, 0.0F}, "WoolCloth", 4, {colonist});
+		ASSERT_TRUE(sew([&] { return crafted(station); }));
+		EXPECT_EQ(coats(), std::vector<std::string>{"WoolCloth"});
+		EXPECT_EQ(stored(reed, "ReedCloth"), 2U);
+	}
+
+	// Cloth in the pack of somebody that far off counts while they are bringing it, and not otherwise.
+	TEST_F(ClothCraftTest, ClothInAPackFarOffCountsOnlyOnItsWay) {
+		const EntityID station = tailorsBench({0.0F, 6.0F});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		storageHolding({3.0F, 0.0F}, "ReedCloth", 4, {colonist});
+		const assets::RecipeDef& recipe = *assets::RecipeRegistry::Get().getRecipe("Recipe_Coat");
+		ASSERT_TRUE(sew([&] { return carried(colonist, "ReedCloth") == 4; }));
+		ecs::setPosition(*world, colonist, kLanding + glm::vec2(kWorkDistanceLimitMeters + 100.0F, 0.0F));
+		EXPECT_TRUE(CraftMaterials(*world).enough(station, recipe, id("ReedCloth")));
+		getTask(colonist)->clear();
+		EXPECT_FALSE(CraftMaterials(*world).enough(station, recipe, id("ReedCloth")));
+	}
+
 	// Either would do, so the nearer one settles it as he sets out, and the rest of the coat is the same cloth though the
 	// other is nearer by then.
 	TEST_F(ClothCraftTest, TheFirstClothSetOutForIsTheWholeCoats) {
@@ -4268,9 +4293,7 @@ namespace ecs::test {
 		const auto waits = goals.getChildGoals(craft->id);
 		ASSERT_EQ(waits.size(), 1U);
 		EXPECT_EQ(waits.front()->status, GoalStatus::NoSource);
-		std::vector<uint32_t> either{id("ReedCloth"), id("WoolCloth")};
-		std::ranges::sort(either);
-		EXPECT_EQ(waits.front()->acceptedDefNameIds, either);
+		EXPECT_EQ(waits.front()->acceptedDefNameIds, (std::vector<uint32_t>{id("ReedCloth"), id("WoolCloth")}));
 
 		addItem(*world->getComponent<Inventory>(wool), "WoolCloth", 1);
 		ecs::storageChanged(*world);
@@ -4374,9 +4397,13 @@ namespace ecs::test {
 			addItem(*world->getComponent<Inventory>(bench), "ReedCloth", 2);
 			world->getComponent<WorkQueue>(bench)->getNextJob()->settledMaterial = id("ReedCloth");
 		}
+		ASSERT_TRUE(sew([&] { return !putOut.empty(); }));
+		EXPECT_EQ(putOut["ReedCloth"], 2U);
+		EXPECT_EQ(stored(west, "ReedCloth") + stored(east, "ReedCloth"), 2U);
 		ASSERT_TRUE(sew([&] { return crafted(west) || crafted(east); }));
 		EXPECT_EQ(coats(), std::vector<std::string>{"ReedCloth"});
 		EXPECT_EQ(everywhere("ReedCloth"), 0U);
+		EXPECT_EQ(putOut["ReedCloth"], 2U) << "only the one bench gave any up";
 	}
 
 	// Hunger takes him from a half-made coat: the bench keeps its cloth and the work, though nearer wool has come in, and he

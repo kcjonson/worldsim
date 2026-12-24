@@ -9,6 +9,7 @@
 
 #include "../ClothesChange.h"
 #include "../ColonyMembership.h"
+#include "../EntityPosition.h"
 #include "../GoalTaskRegistry.h"
 #include "../LoosePileIndex.h"
 #include "../Ownership.h"
@@ -16,6 +17,7 @@
 #include "../WorkingStation.h"
 #include "../World.h"
 #include "../components/Inventory.h"
+#include "../components/Location.h"
 #include "../components/Memory.h"
 #include "../components/ResourceStack.h"
 #include "../components/WorkQueue.h"
@@ -25,6 +27,7 @@
 #include <assets/RecipeRegistry.h>
 
 #include <algorithm>
+#include <iterator>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -41,6 +44,8 @@ namespace ecs {
 				wanted > 0 && store != nullptr ? sharedQuantity(world, *store, assets::AssetRegistry::Get().getDefName(item)) : 0U;
 			return wanted > held ? wanted - held : 0U;
 		}
+
+		[[nodiscard]] world::WorldPoint placeOf(const World& world, EntityID station) { return world.getComponent<Location>(station)->point; }
 	} // namespace
 
 	CraftMaterials::CraftMaterials(World& ecsWorld)
@@ -56,34 +61,35 @@ namespace ecs {
 		if (!harvest.has_value()) {
 			harvest = collectColonyHarvest(world, assets::AssetRegistry::Get());
 		}
-		return harvest->cuttable.contains(item) || units(item).reached >= lacking + promisedElsewhere(station, item);
+		if (harvest->cuttable.contains(item)) {
+			return true;
+		}
+		const Units& all = units(station, placeOf(world, station), item);
+		return all.reached >= lacking && all.reached >= lacking + promisedElsewhere(station, item, &all);
 	}
 
 	bool CraftMaterials::enoughOnceReached(EntityID station, const assets::RecipeDef& recipe, uint32_t item) {
-		const Units& all = units(item);
-		return all.reached + all.outOfReach >= lackingAt(world, station, recipe, item, item) + promisedElsewhere(station, item);
+		const Units& all = units(station, placeOf(world, station), item);
+		return all.reached + all.outOfReach >= lackingAt(world, station, recipe, item, item) + promisedElsewhere(station, item, nullptr);
 	}
 
-	const CraftMaterials::Units& CraftMaterials::units(uint32_t item) {
-		const auto [found, first] = unitsOf.try_emplace(item);
-		Units& total = found->second;
+	void CraftMaterials::puttingOut(EntityID station, uint32_t item, uint32_t quantity) {
+		const world::WorldPoint at = placeOf(world, station);
+		goods(item).push_back({.quantity = quantity, .key = placeKey(at, item), .at = at, .everyoneKnows = true});
+		for (Crew& each : crews) {
+			each.unitsOf.erase(item);
+		}
+	}
+
+	std::vector<CraftMaterials::Goods>& CraftMaterials::goods(uint32_t item) {
+		const auto [found, first] = goodsOf.try_emplace(item);
+		std::vector<Goods>& all = found->second;
 		if (!first) {
-			return total;
+			return all;
 		}
 		const auto&		   registry = assets::AssetRegistry::Get();
 		const std::string& name = registry.getDefName(item);
 		const ItemsClaimed claimedById{.index = &claimIndex, .self = {}};
-
-		const auto*								decisions = world.tryGetSystem<AIDecisionSystem>();
-		std::vector<AIDecisionSystem::Fetcher> fetchers;
-		if (decisions != nullptr) {
-			decisions->listFetchers(item, fetchers);
-		}
-		const auto count = [&](uint32_t quantity, const PlaceKey& key, world::WorldPoint at, bool stored) {
-			// With nobody let carry it, the ground isn't what keeps it from the station.
-			const bool canFetch = decisions == nullptr || fetchers.empty() || decisions->someoneCanFetch(fetchers, key, at, stored);
-			(canFetch ? total.reached : total.outOfReach) += quantity;
-		};
 
 		std::unordered_set<PlaceKey> piles;
 		if (const auto* actions = world.tryGetSystem<ActionSystem>()) {
@@ -95,7 +101,7 @@ namespace ecs {
 					const world::WorldPoint at = memory.getWorldEntity(key)->position;
 					const EntityID			pile = actions->loosePiles().find(world, item, at, kInvalidEntity, claimedById);
 					if (pile != kInvalidEntity) {
-						count(world.getComponent<ResourceStack>(pile)->quantity, key, at, false);
+						all.push_back({.quantity = world.getComponent<ResourceStack>(pile)->quantity, .key = key, .at = at});
 					}
 				}
 			}
@@ -106,33 +112,109 @@ namespace ecs {
 		}
 		for (const queries::KnownStorageContainer& stored : *stores) {
 			if (stored.item == item) {
-				count(
-					sharedQuantity(world, *world.getComponent<Inventory>(stored.storageContainer), name, claimedById), stored.key, stored.position, true
-				);
+				const uint32_t held = sharedQuantity(world, *world.getComponent<Inventory>(stored.storageContainer), name, claimedById);
+				all.push_back({.quantity = held, .key = stored.key, .at = stored.position, .everyoneKnows = true});
 			}
 		}
 
 		if (!carriedAsOwn(registry.getDefinitionById(item))) {
 			for (auto [colonist, inventory, member] : world.view<Inventory, ColonyMember>()) {
 				const std::optional<Inventory> dressed = withLaidByPacks(world, colonist, inventory);
-				total.reached += sharedQuantity(world, dressed.has_value() ? *dressed : inventory, name, claimedById);
+				const uint32_t				   held = sharedQuantity(world, dressed.has_value() ? *dressed : inventory, name, claimedById);
+				if (held > 0) {
+					all.push_back({.quantity = held, .key = {}, .at = {}, .carrier = colonist});
+				}
 			}
+		}
+		return all;
+	}
+
+	CraftMaterials::Crew& CraftMaterials::crew(EntityID destination, world::WorldPoint at) {
+		const auto [found, first] = crewOf.try_emplace(destination);
+		if (first) {
+			std::vector<EntityID> members;
+			if (const auto* decisions = world.tryGetSystem<AIDecisionSystem>()) {
+				decisions->listWhoCanSupply(destination, at, members);
+			}
+			const auto same = std::ranges::find(crews, members, &Crew::members);
+			found->second = static_cast<std::size_t>(std::ranges::distance(crews.begin(), same));
+			if (same == crews.end()) {
+				crews.push_back({.members = std::move(members), .unitsOf = {}});
+			}
+		}
+		return crews[found->second];
+	}
+
+	const CraftMaterials::Units& CraftMaterials::units(EntityID destination, world::WorldPoint at, uint32_t item) {
+		Crew& able = crew(destination, at);
+		const auto [found, first] = able.unitsOf.try_emplace(item);
+		Units& total = found->second;
+		if (!first) {
+			return total;
+		}
+		const auto isAble = [&](EntityID colonist) { return std::ranges::binary_search(able.members, colonist); };
+		const auto*							   decisions = world.tryGetSystem<AIDecisionSystem>();
+		std::vector<AIDecisionSystem::Fetcher> fetchers;
+		if (decisions != nullptr) {
+			decisions->listFetchers(item, fetchers);
+		}
+		// With nobody let carry it, the ground isn't what keeps it from the station.
+		const bool nobodyMay = fetchers.empty();
+		std::erase_if(fetchers, [&](const AIDecisionSystem::Fetcher& fetcher) { return !isAble(fetcher.colonist); });
+
+		std::vector<AIDecisionSystem::Fetcher> closeBy;
+		const auto							   canBring = [&](const Goods& each) {
+			if (decisions == nullptr) {
+				return true;
+			}
+			if (each.carrier != kInvalidEntity) {
+				return isAble(each.carrier);
+			}
+			if (nobodyMay) {
+				return true;
+			}
+			closeBy.clear();
+			std::ranges::copy_if(fetchers, std::back_inserter(closeBy), [&](const AIDecisionSystem::Fetcher& fetcher) {
+				return metersApart(fetcher.position, each.at) <= kWorkDistanceLimitMeters;
+			});
+			return !closeBy.empty() && decisions->someoneCanFetch(closeBy, each.key, each.at, each.everyoneKnows);
+		};
+		for (const Goods& each : goods(item)) {
+			const bool reached = canBring(each);
+			(reached ? total.reached : total.outOfReach) += each.quantity;
+			total.which.push_back(reached);
 		}
 		return total;
 	}
 
-	uint32_t CraftMaterials::promisedElsewhere(EntityID station, uint32_t item) const {
+	uint32_t CraftMaterials::promisedElsewhere(EntityID station, uint32_t item, const Units* from) {
+		const auto drawsOnThem = [&](EntityID destination, world::WorldPoint at) {
+			if (from == nullptr) {
+				return true;
+			}
+			const std::vector<bool>& theirs = units(destination, at, item).which;
+			for (std::size_t index = 0; index < theirs.size(); ++index) {
+				if (theirs[index] && from->which[index]) {
+					return true;
+				}
+			}
+			return false;
+		};
 		uint32_t promised = 0;
 		for (auto [other, queue] : world.view<WorkQueue>()) {
 			const CraftingJob*		 job = other != station && isWorkingStation(world, other) ? queue.getNextJob() : nullptr;
 			const assets::RecipeDef* recipe = job != nullptr ? assets::RecipeRegistry::Get().getRecipe(job->recipeDefName) : nullptr;
-			if (recipe != nullptr && !nowhereToStand(world, other)) {
-				promised += lackingAt(world, other, *recipe, item, job->material());
+			const uint32_t			 lacking = recipe != nullptr && !nowhereToStand(world, other) ? lackingAt(world, other, *recipe, item, job->material()) : 0U;
+			if (lacking > 0 && drawsOnThem(other, placeOf(world, other))) {
+				promised += lacking;
 			}
 		}
 		const auto& goals = GoalTaskRegistry::Get();
 		goals.forEachGoalOfType(GoalType::Build, [&](const GoalTask& site) {
-			promised += goals.remainingNeed(world, site.id, item, NeedBasis::Stock);
+			const uint32_t lacking = goals.remainingNeed(world, site.id, item, NeedBasis::Stock);
+			if (lacking > 0 && drawsOnThem(site.destinationEntity, site.destinationPosition)) {
+				promised += lacking;
+			}
 		});
 		return promised;
 	}

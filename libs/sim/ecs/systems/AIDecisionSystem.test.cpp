@@ -8450,7 +8450,9 @@ namespace ecs::test {
 		EXPECT_EQ(describeOption(*world, *wood), "Cutting Flora_RegrowOak for RegrowWood (regrowing)");
 	}
 
-	// What a craft could be made of leaves out goods across the river, though nobody has yet looked for a way to them.
+	// What a craft could be made of leaves out goods across the river, though nobody has yet looked for a way to them, and
+	// though somebody over there could pick them up or has them in their pack. What a bench over there waits for comes out
+	// of those and holds nothing back here.
 	TEST_F(AIDecisionRiverTest, ACraftCountsNoGoodsAcrossTheRiver) {
 		auto& registry = assets::AssetRegistry::Get();
 		registerStorageDef(registry, "StorageContainer");
@@ -8473,9 +8475,23 @@ namespace ecs::test {
 		EXPECT_FALSE(CraftMaterials(*world).enough(station, shelf, wood));
 		EXPECT_TRUE(CraftMaterials(*world).enoughOnceReached(station, shelf, wood));
 
+		const auto neighbour = makeColonistBetweenRivers();
+		ecs::setPosition(*world, neighbour, kLanding + northBank(2.0F));
+		EXPECT_FALSE(CraftMaterials(*world).enough(station, shelf, wood)) << "in reach of somebody who can't get to the bench";
+		addItem(*world->getComponent<Inventory>(neighbour), "Wood", 4);
+		EXPECT_FALSE(CraftMaterials(*world).enough(station, shelf, wood)) << "in the pack of somebody who can't";
+
 		makeStorageContainer(kReachable, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/4);
 		addKnownEntity(colonist, kReachable, containerDefId, assets::CapabilityType::Storage);
 		EXPECT_TRUE(CraftMaterials(*world).enough(station, shelf, wood));
+
+		const EntityID theirs = world->createEntity();
+		ecs::setPosition(*world, theirs, kLanding + northBank(-3.0F));
+		world->addComponent<WorkQueue>(theirs).addJob("Recipe_Shelf", 1);
+		world->addComponent<Inventory>(theirs, Inventory::createForStorage());
+		CraftMaterials materials(*world);
+		EXPECT_TRUE(materials.enough(station, shelf, wood)) << "their bench has goods of its own";
+		EXPECT_TRUE(materials.enough(theirs, shelf, wood));
 	}
 
 	// A high storage container pulls from two low storage containers, the better-ranked one across the river. The one pull option

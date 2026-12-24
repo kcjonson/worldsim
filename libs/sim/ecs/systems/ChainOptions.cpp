@@ -2065,17 +2065,17 @@ namespace ecs {
 
 	void AIDecisionSystem::listFetchers(uint32_t item, std::vector<Fetcher>& listed) const {
 		listed.clear();
-		if (m_navSystem == nullptr || !m_navSystem->hasMesh()) {
-			return;
-		}
+		const bool haveMesh = m_navSystem != nullptr && m_navSystem->hasMesh();
 		for (auto [colonist, reach, memory, member, location] : world->view<SourceReachMemo, Memory, ColonyMember, Location>()) {
 			const auto* priorities = world->getComponent<WorkPriorities>(colonist);
 			if (priorities == nullptr || priorities->settings.empty() || mayCarry(*priorities, item)) {
 				const auto* radius = world->getComponent<AgentRadius>(colonist);
 				listed.push_back({
+					.colonist = colonist,
+					.position = location.point,
 					.reach = &reach,
 					.memory = &memory,
-					.label = m_navSystem->componentAt(location.point),
+					.label = haveMesh ? m_navSystem->componentAt(location.point) : geometry::nav::kNoComponent,
 					.radius = radius != nullptr ? radius->radiusMeters : AgentRadius{}.radiusMeters,
 				});
 			}
@@ -2089,8 +2089,53 @@ namespace ecs {
 		fetchedItem = item;
 		listFetchers(item, fetchers);
 		if (fetchers.empty() && decision.haveMesh) {
-			fetchers.push_back({.reach = &decision.sourceReach, .memory = &decision.memory, .label = decision.hisLabel, .radius = decision.agentRadius});
+			fetchers.push_back({
+				.colonist = decision.entity,
+				.position = decision.position,
+				.reach = &decision.sourceReach,
+				.memory = &decision.memory,
+				.label = decision.hisLabel,
+				.radius = decision.agentRadius,
+			});
 		}
+	}
+
+	void AIDecisionSystem::listWhoCanSupply(EntityID destination, world::WorldPoint at, std::vector<EntityID>& listed) const {
+		listed.clear();
+		struct Ground {
+			geometry::nav::ComponentLabel label = geometry::nav::kNoComponent;
+			float						  radius = 0.0F;
+			bool						  stands = false;
+		};
+		std::vector<Ground> grounds; // a colony stands on one or two, so each is asked about once
+		const bool			haveMesh = m_navSystem != nullptr && m_navSystem->hasMesh();
+		const PlaceKey		verdict = verdictKeyOf(EntityKey{destination}, at);
+		const auto			isOnWorkForIt = [&](EntityID colonist) {
+			 const auto*	 task = world->getComponent<Task>(colonist);
+			 const GoalTask* root = task != nullptr && task->chain.active() ? GoalTaskRegistry::Get().getGoal(task->chain.goal.rootGoalId) : nullptr;
+			 return root != nullptr && root->destinationEntity == destination;
+		};
+		const auto standsBeside = [&](geometry::nav::ComponentLabel label, float radius) {
+			const auto asked = std::ranges::find_if(grounds, [&](const Ground& ground) { return ground.label == label && ground.radius == radius; });
+			return asked != grounds.end()
+					   ? asked->stands
+					   : grounds.emplace_back(Ground{.label = label, .radius = radius, .stands = standsBesideGoods(label, radius, at, true)}).stands;
+		};
+		for (auto [colonist, member, location] : world->view<ColonyMember, Location>()) {
+			if (metersApart(location.point, at) > kWorkDistanceLimitMeters && !isOnWorkForIt(colonist)) {
+				continue;
+			}
+			if (haveMesh) {
+				const auto* reach = world->getComponent<SourceReachMemo>(colonist);
+				const auto* radius = world->getComponent<AgentRadius>(colonist);
+				if ((reach != nullptr && reach->hasVerdict(verdict)) ||
+					!standsBeside(m_navSystem->componentAt(location.point), radius != nullptr ? radius->radiusMeters : AgentRadius{}.radiusMeters)) {
+					continue;
+				}
+			}
+			listed.push_back(colonist);
+		}
+		std::ranges::sort(listed);
 	}
 
 	bool AIDecisionSystem::someoneCanFetch(std::span<const Fetcher> listed, const PlaceKey& goods, world::WorldPoint at, bool stored) const {
@@ -3006,7 +3051,8 @@ namespace ecs {
 			}
 		}
 		// Read from the station, as its goal is kept up only at its system's poll: a crated station, or one with no job left,
-		// is no craft. Nothing inside an update moves a station's job or store, so every colonist deciding in it reads alike.
+		// is no craft. Inside an update a job moves only as somebody sets out for its cloth (settleMaterial), and the station
+		// awaits its goods before and after, so every colonist deciding in it reads alike.
 		CraftStationReading		 reading;
 		const auto*				 queue = world->isAlive(station) && isWorkingStation(*world, station) ? world->getComponent<WorkQueue>(station) : nullptr;
 		const CraftingJob*		 job = queue != nullptr ? queue->getNextJob() : nullptr;

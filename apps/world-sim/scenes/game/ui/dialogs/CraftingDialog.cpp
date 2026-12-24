@@ -71,7 +71,7 @@ namespace world_sim {
 				layout.flexDirection = sitka::FlexDirection::Column;
 				layout.gap = 2.0F;
 				setLayout(layout);
-				label = addChild<sitka::Text>({.style = body(theme)});
+				label = addChild<sitka::Text>({.style = body(theme), .wrap = true});
 				if (job.isInProgress) {
 					// Blocked, its heading says why it waits and there is no work to show.
 					if (job.blockedReason.empty()) {

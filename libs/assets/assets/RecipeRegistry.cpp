@@ -127,17 +127,18 @@ namespace assets {
 			return recipe;
 		}
 
-		/// The materials of an item group a colonist can carry, in id order.
+		/// The materials of an item group a colonist can carry, by name: ids come in the order the definitions were hashed.
 		std::vector<uint32_t> materialsOf(const std::string& group) {
 			const AssetRegistry&  definitions = AssetRegistry::Get();
+			std::vector<std::string> names = definitions.getGroupMembers(group);
+			std::ranges::sort(names);
 			std::vector<uint32_t> items;
-			for (const std::string& name : definitions.getGroupMembers(group)) {
+			for (const std::string& name : names) {
 				const AssetDefinition* definition = definitions.getDefinition(name);
 				if (definition != nullptr && definition->isMaterialOf(group) && definition->capabilities.carryable.has_value()) {
 					items.push_back(definitions.getDefNameId(name));
 				}
 			}
-			std::ranges::sort(items);
 			return items;
 		}
 

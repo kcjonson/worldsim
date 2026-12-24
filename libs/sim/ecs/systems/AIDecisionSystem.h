@@ -598,21 +598,27 @@ public:
 
 	[[nodiscard]] const char* name() const override { return "AIDecision"; }
 
-	/// Somebody who could fetch goods: the ground he is on, and what he knows of and has found no way to.
+	/// Somebody who could fetch goods: where he is and on what ground, and what he knows of and has found no way to.
 	struct Fetcher {
+		EntityID					  colonist = kInvalidEntity;
+		world::WorldPoint			  position;
 		const struct SourceReachMemo* reach = nullptr;
 		const struct Memory*		  memory = nullptr;
 		geometry::nav::ComponentLabel label = geometry::nav::kNoComponent;
 		float						  radius = 0.0F;
 	};
-	/// Into `listed`, whoever the player lets carry `item` in to anything. None with no mesh, when nothing is known to be
-	/// out of reach.
+	/// Into `listed`, whoever the player lets carry `item` in to anything. With no mesh each is on no ground.
 	void listFetchers(uint32_t item, std::vector<Fetcher>& listed) const;
 	/// One of `listed` can get to the goods filed as `goods` at `at`, as far as is known: there is somewhere on his ground to
 	/// stand beside them (standsBesideGoods), and he holds no verdict on them. A wall splits no component, so goods behind
 	/// one are out only once a fetcher has found no way there, and in again for another who knows of them and hasn't.
 	/// `stored`: in a storage container, which every colonist knows of once one does; a pile he has to know himself.
 	[[nodiscard]] bool someoneCanFetch(std::span<const Fetcher> listed, const PlaceKey& goods, world::WorldPoint at, bool stored) const;
+
+	/// Into `listed`, by id, the colony's members who can bring goods to `destination`, a station or a building site at
+	/// `at`, as far as is known: within kWorkDistanceLimitMeters of it or already on work for it, with somewhere on their
+	/// ground to stand beside it, and holding no verdict on it.
+	void listWhoCanSupply(EntityID destination, world::WorldPoint at, std::vector<EntityID>& listed) const;
 
 private:
 	/// Check if entity should re-evaluate its current task
@@ -714,7 +720,8 @@ private:
 	askRouteEnd(world::WorldPoint from, geometry::nav::ComponentLabel his, float radius, world::WorldPoint target) const;
 
 	/// Whether a colonist of `radius` on the ground labelled `label` has somewhere to stand to take `goods`, wherever on that
-	/// ground he is: in the use areas of the storage container they are in (`stored`), else NavigationSystem::hasStandPointOn.
+	/// ground he is: in the use areas of the storage container or station they are in (`stored`), else
+	/// NavigationSystem::hasStandPointOn.
 	[[nodiscard]] bool standsBesideGoods(geometry::nav::ComponentLabel label, float radius, world::WorldPoint goods, bool stored) const;
 
 	/// askRouteEnd, answered once per target per decision (m_routeEnds), whichever option or query asks.

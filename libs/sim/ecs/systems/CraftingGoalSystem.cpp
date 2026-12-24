@@ -59,14 +59,14 @@ namespace ecs {
 	}
 
 	void CraftingGoalSystem::putOut(
-		EntityID station, world::WorldPoint position, const assets::RecipeDef* recipe, uint32_t material, const ClaimIndex& claims
+		EntityID station, world::WorldPoint position, const assets::RecipeDef* recipe, uint32_t material, CraftMaterials& materials
 	) {
 		auto* store = world->getComponent<Inventory>(station);
 		if (!onDropResource || store == nullptr || store->items.empty()) {
 			return;
 		}
 		const auto&						registry = assets::AssetRegistry::Get();
-		const ItemsClaimed				claimed{.index = &claims, .self = {}};
+		const ItemsClaimed				claimed{.index = &materials.claims(), .self = {}};
 		std::vector<EntityID>			owned;
 		std::map<std::string, uint32_t> surplus;
 		for (const ItemStack& stack : store->items) {
@@ -86,6 +86,7 @@ namespace ecs {
 			storeOrDrop(*world, takeItem(*store, item), position, onDropResource);
 		}
 		for (const auto& [item, quantity] : surplus) {
+			materials.puttingOut(station, registry.getDefNameId(item), quantity);
 			storeOrDrop(*world, removeShared(*world, *store, item, quantity, claimed), position, onDropResource);
 		}
 	}
@@ -158,7 +159,7 @@ namespace ecs {
 			if (existingGoal != nullptr) {
 				goalRegistry.removeGoalWithChildren(existingGoal->id);
 			}
-			putOut(station, position, nullptr, 0, materials.claims());
+			putOut(station, position, nullptr, 0, materials);
 			return false;
 		}
 
@@ -180,7 +181,7 @@ namespace ecs {
 		// place of what its own state says, so nothing for it is offered; its bills stay on its WorkQueue, and the next
 		// poll after room returns writes its own state again.
 		chooseMaterial(station, craftId, *nextJob, *recipe, materials);
-		putOut(station, position, recipe, nextJob->material(), materials.claims());
+		putOut(station, position, recipe, nextJob->material(), materials);
 		std::vector<uint32_t> inputs = nextJob->openMaterials;
 		for (const assets::RecipeItem& input : recipe->itemsFor(nextJob->material())) {
 			if (std::ranges::find(inputs, input.item) == inputs.end()) {

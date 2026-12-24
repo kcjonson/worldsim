@@ -30,7 +30,6 @@ namespace assets {
 
 namespace ecs {
 
-	class ClaimIndex;
 	class ColonySupply;
 	class CraftMaterials;
 	struct CraftingJob;
@@ -66,8 +65,9 @@ namespace ecs {
 		void chooseMaterial(EntityID station, uint64_t craftGoalId, CraftingJob& job, const assets::RecipeDef& recipe, CraftMaterials& materials);
 
 		/// What `station` holds that a unit of `recipe` (null for no job) made of `material` doesn't take goes into storage
-		/// within reach or on the ground by it, less what somebody is on his way for by its id.
-		void putOut(EntityID station, world::WorldPoint position, const assets::RecipeDef* recipe, uint32_t material, const ClaimIndex& claims);
+		/// within reach or on the ground by it, less what somebody is on his way for by its id. The stations read after it
+		/// count what it put out.
+		void putOut(EntityID station, world::WorldPoint position, const assets::RecipeDef* recipe, uint32_t material, CraftMaterials& materials);
 
 		DropResourceCallback onDropResource;
 		std::vector<EntityID> craftedStations;
