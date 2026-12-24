@@ -7,7 +7,6 @@
 #include <array>
 #include <cmath>
 #include <limits>
-#include <unordered_map>
 
 namespace world::globe {
 
@@ -18,13 +17,63 @@ namespace world::globe {
 
 		constexpr std::uint32_t kNone = std::numeric_limits<std::uint32_t>::max();
 
+		// The crossing found on each mesh edge that has one, by the numbers of the edge's ends. Open addressing: a chunk asks
+		// some 200,000 times.
+		class CrossingTable {
+		  public:
+			// The crossing on an edge, kNone and to be filled in when it is new.
+			std::uint32_t& at(std::uint64_t edge) {
+				if (2 * (used + 1) > slots.size()) {
+					grow();
+				}
+				Slot& slot = find(edge);
+				if (slot.edge != edge) {
+					slot.edge = edge;
+					++used;
+				}
+				return slot.crossing;
+			}
+
+		  private:
+			// No edge has this name, as its ends would be one point.
+			static constexpr std::uint64_t kFree = 0;
+
+			struct Slot {
+				std::uint64_t edge = kFree;
+				std::uint32_t crossing = kNone;
+			};
+
+			Slot& find(std::uint64_t edge) {
+				std::size_t place = (edge * 0x9E3779B97F4A7C15ULL) >> shift;
+				while (slots[place].edge != edge && slots[place].edge != kFree) {
+					place = place + 1 == slots.size() ? 0 : place + 1;
+				}
+				return slots[place];
+			}
+
+			void grow() {
+				std::vector<Slot> old(slots.size() * 2);
+				old.swap(slots);
+				--shift;
+				for (const Slot& slot : old) {
+					if (slot.edge != kFree) {
+						find(slot.edge) = slot;
+					}
+				}
+			}
+
+			std::vector<Slot> slots = std::vector<Slot>(std::size_t{1} << 12U);
+			unsigned		  shift = 64U - 12U;
+			std::size_t		  used = 0;
+		};
+
 		class Tracer {
 		  public:
 			explicit Tracer(const EdgeTraceArgs& traceArgs)
 				: args(traceArgs) {}
 
 			EdgeTrace trace() {
-				byEdge.reserve(args.window.size() / 8);
+				spotNumbers.resize(args.window.size(), 0);
 				for (const GroundMesh::StripArgs& strip : args.strips) {
 					traceStrip(strip);
 				}
@@ -128,13 +177,10 @@ namespace world::globe {
 			std::uint32_t crossingOn(const Corner& one, const Corner& other) {
 				const std::size_t lowNumber = std::min(one.number, other.number);
 				const std::size_t highNumber = std::max(one.number, other.number);
-				const auto [found, isNew] = byEdge.try_emplace((std::uint64_t{lowNumber} << 32U) | highNumber, kNone);
-				if (!isNew) {
-					return found->second;
+				std::uint32_t&	  found = byEdge.at((std::uint64_t{lowNumber} << 32U) | highNumber);
+				if (found != kNone) {
+					return found;
 				}
-				const auto spotOf = [&](const Corner& corner) {
-					return (corner.point.row == firstRow ? southRow : northRow).spot(corner.point.index);
-				};
 				// The window's numbers depend on the window, the points' own don't.
 				const auto wrapped = [&](const Corner& corner) {
 					return MeshPoint{corner.point.row, (corner.point.row == firstRow ? southRow : northRow).wrapped(corner.point.index)};
@@ -147,8 +193,17 @@ namespace world::globe {
 				const double	 share = lowLeft + highLeft > 0.0 ? lowLeft / (lowLeft + highLeft) : 0.5;
 				const glm::dvec3 from = spotOf(low);
 				const glm::dvec3 control = from + (spotOf(high) - from) * std::clamp(share, kNearestToPoint, 1.0 - kNearestToPoint);
-				found->second = addCrossing({.low = lowNumber, .high = highNumber}, control);
-				return found->second;
+				found = addCrossing({.low = lowNumber, .high = highNumber}, control);
+				return found;
+			}
+
+			glm::dvec3 spotOf(const Corner& corner) {
+				std::uint32_t& number = spotNumbers[corner.number];
+				if (number == 0) {
+					spots.push_back((corner.point.row == firstRow ? southRow : northRow).spot(corner.point.index));
+					number = static_cast<std::uint32_t>(spots.size());
+				}
+				return spots[number - 1];
 			}
 
 			bool isMeeting(std::uint32_t crossing) const { return out.crossings[crossing].low == out.crossings[crossing].high; }
@@ -184,7 +239,7 @@ namespace world::globe {
 					if (!isMeeting(crossing) && arriving[crossing] != kNone && leaving[crossing] != kNone) {
 						at = (controls[out.pieces[arriving[crossing]].from] + 4.0 * at + controls[out.pieces[leaving[crossing]].to]) / 6.0;
 					}
-					out.crossings[crossing].place = placeToward(args.mesh.planet(), at);
+					out.crossings[crossing].spot = at;
 				}
 				for (EdgeTrace::Piece& piece : out.pieces) {
 					const glm::dvec3 first = before(piece);
@@ -203,25 +258,26 @@ namespace world::globe {
 						const double left = 1.0 - along;
 						const double squared = along * along;
 						const double cubed = squared * along;
-						out.between.push_back(placeToward(
-							args.mesh.planet(),
+						out.between.push_back(
 							(first * (left * left * left) + second * (3.0 * cubed - 6.0 * squared + 4.0) +
 							 third * (-3.0 * cubed + 3.0 * squared + 3.0 * along + 1.0) + fourth * cubed) /
-								6.0
-						));
+							6.0
+						);
 					}
 				}
 			}
 
-			const EdgeTraceArgs&							 args;
-			EdgeTrace										 out;
-			std::unordered_map<std::uint64_t, std::uint32_t> byEdge;
-			std::vector<glm::dvec3>							 controls; // the crossings as found, in metres from the planet's centre
-			std::vector<std::uint32_t>						 leaving;  // the piece from each crossing, and to it
-			std::vector<std::uint32_t>						 arriving;
-			GroundMesh::Row									 southRow;
-			GroundMesh::Row									 northRow;
-			std::int64_t									 firstRow = 0;
+			const EdgeTraceArgs&	   args;
+			EdgeTrace				   out;
+			CrossingTable			   byEdge;
+			std::vector<std::uint32_t> spotNumbers; // of the points asked for so far, from 1
+			std::vector<glm::dvec3>	   spots;
+			std::vector<glm::dvec3>	   controls; // the crossings as found, in metres from the planet's centre
+			std::vector<std::uint32_t> leaving;	 // the piece from each crossing, and to it
+			std::vector<std::uint32_t> arriving;
+			GroundMesh::Row			   southRow;
+			GroundMesh::Row			   northRow;
+			std::int64_t			   firstRow = 0;
 		};
 
 	} // namespace

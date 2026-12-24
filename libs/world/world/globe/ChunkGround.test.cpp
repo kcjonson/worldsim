@@ -43,9 +43,9 @@ namespace {
 
 	std::vector<LineEnd> groundLineEnds(const ChunkGround& ground) {
 		std::vector<LineEnd> ends;
-		for (const ChunkGround::EdgeRun& run : ground.edges) {
+		for (const GroundEdges::Run& run : ground.edges.runs) {
 			Place last = run.start;
-			ground.eachPlace(run, [&](const Place& place) { last = place; });
+			ground.edges.eachPlace(run, [&](const Place& place) { last = place; });
 			if (last != run.start) {
 				ends.emplace_back(run.start, false, run.left, run.right);
 				ends.emplace_back(last, true, run.left, run.right);
@@ -204,7 +204,7 @@ TEST_P(ChunkGroundTests, OnlyWaterNearAChunkMatters) {
 	const ChunkGround other = make(name, all);
 	EXPECT_FALSE(one.water.shores.empty());
 	EXPECT_EQ(one.amounts, other.amounts);
-	EXPECT_EQ(one.edgeSteps, other.edgeSteps);
+	EXPECT_EQ(one.edges, other.edges);
 	EXPECT_EQ(one.water.shores, other.water.shores);
 	EXPECT_EQ(one.water.coveredBorder, other.water.coveredBorder);
 }
@@ -301,10 +301,10 @@ TEST_P(ChunkGroundTests, EdgesDivideTheGroundsTheySay) {
 
 	std::int64_t checked = 0;
 	std::int64_t right = 0;
-	for (const ChunkGround::EdgeRun& run : ground.edges) {
+	for (const GroundEdges::Run& run : ground.edges.runs) {
 		ASSERT_GT(run.left, run.right);
 		Place last = run.start;
-		ground.eachPlace(run, [&](const Place& place) {
+		ground.edges.eachPlace(run, [&](const Place& place) {
 			if (place == last) {
 				return;
 			}

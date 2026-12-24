@@ -4,7 +4,7 @@
 #include "MeshStrips.h"
 #include "MeshWindow.h"
 
-#include <globe/Place.h>
+#include <glm/vec3.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -16,7 +16,8 @@
 //
 // A line crosses a mesh edge between two points with different things, nearer the one that has less left. Three things in
 // one triangle meet in its middle. The lines are then drawn as smooth curves past those crossings (a cubic B-spline), so
-// that no triangle shows. Everything about a crossing comes from the points within three crossings of it.
+// that no triangle shows. Spots are metres from the planet's centre: a place is only made of those that are kept. Everything about a
+// crossing comes from the points within three crossings of it.
 
 namespace world::globe {
 
@@ -24,9 +25,9 @@ namespace world::globe {
 		// Where the curve crosses a mesh edge, by the window's numbers of its ends, the lesser first. A meeting of three has
 		// the same number twice.
 		struct Crossing {
-			std::size_t			   low = 0;
-			std::size_t			   high = 0;
-			geometry::globe::Place place{0, 0, 0};
+			std::size_t low = 0;
+			std::size_t high = 0;
+			glm::dvec3	spot{0.0};
 		};
 		std::vector<Crossing> crossings;
 
@@ -41,18 +42,18 @@ namespace world::globe {
 			MeshPoint	  west; // the triangle's western corner, in the row it has two corners in
 			bool		  southern = false;
 		};
-		std::vector<Piece>					pieces;
-		std::vector<geometry::globe::Place> between;
+		std::vector<Piece>		pieces;
+		std::vector<glm::dvec3> between;
 
-		// Every place along a piece, ends included, in turn.
+		// Every line along a piece, in turn.
 		template <typename Visit>
 		void eachLink(const Piece& piece, const Visit& visit) const {
-			geometry::globe::Place last = crossings[piece.from].place;
+			glm::dvec3 last = crossings[piece.from].spot;
 			for (std::uint32_t i = 0; i < piece.betweenCount; ++i) {
 				visit(last, between[piece.firstBetween + i]);
 				last = between[piece.firstBetween + i];
 			}
-			visit(last, crossings[piece.to].place);
+			visit(last, crossings[piece.to].spot);
 		}
 	};
 

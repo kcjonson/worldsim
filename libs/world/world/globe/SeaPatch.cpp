@@ -34,8 +34,11 @@ namespace world::globe {
 				  links.emplace_back(from, to);
 			  }
 		};
+		const auto placeOf = [&](const glm::dvec3& spot) {
+			return placeToward(mesh.planet(), spot);
+		};
 		for (const EdgeTrace::Piece& piece : trace.pieces) {
-			trace.eachLink(piece, add);
+			trace.eachLink(piece, [&](const glm::dvec3& from, const glm::dvec3& to) { add(placeOf(from), placeOf(to)); });
 		}
 
 		std::unordered_map<std::uint64_t, std::uint32_t> crossings;
@@ -56,7 +59,7 @@ namespace world::globe {
 				continue;
 			}
 			const std::uint64_t edge = (std::uint64_t{std::min(from, to)} << 32U) | std::max(from, to);
-			const Place&		shore = trace.crossings[crossings.at(edge)].place;
+			const Place			shore = placeOf(trace.crossings[crossings.at(edge)].spot);
 			if (here[from] == kSea) {
 				add(mesh.place(points[from]), shore);
 			} else {

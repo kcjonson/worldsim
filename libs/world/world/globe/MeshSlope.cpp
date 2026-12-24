@@ -63,6 +63,7 @@ namespace world::globe {
 			BesideRow		   south(window, southRow, values);
 			BesideRow		   north(window, northRow, values);
 			std::int64_t	   index = ((run.first % run.points) + run.points) % run.points;
+			const double	   lapPerPoint = 1.0 / static_cast<double>(run.points);
 			for (std::int64_t i = 0; i < run.count; ++i, ++index) {
 				if (index == run.points) {
 					index = 0;
@@ -72,7 +73,7 @@ namespace world::globe {
 				const std::int64_t east = i + 1 < run.count ? i + 1 : (run.isWholeRow() ? 0 : i);
 				const float		   alongRow =
 					0.5F * (values[run.offset + static_cast<std::size_t>(east)] - values[run.offset + static_cast<std::size_t>(west)]);
-				const double turn = static_cast<double>(index) / static_cast<double>(run.points);
+				const double turn = static_cast<double>(index) * lapPerPoint;
 				float		 below = values[number];
 				float		 above = values[number];
 				south.at(turn, below);

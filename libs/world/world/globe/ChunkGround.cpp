@@ -6,80 +6,15 @@
 #include "WaterDepth.h"
 
 #include <algorithm>
-#include <unordered_map>
 #include <utility>
 
 namespace world::globe {
 
 	using geometry::globe::GroundLine;
 	using geometry::globe::GroundPatch;
-	using geometry::globe::Place;
-
-	namespace {
-
-		ChunkGround::Step stepBetween(const Place& from, const Place& to) {
-			// Thinning makes no line longer than kLongestThinnedLineMeters, and places are at most 3 times as far apart as the
-			// ground between them.
-			static_assert(geometry::globe::kLongestThinnedLineMeters * 3000.0 < 32767.0);
-			return {
-				static_cast<std::int16_t>(to.x - from.x), static_cast<std::int16_t>(to.y - from.y), static_cast<std::int16_t>(to.z - from.z)
-			};
-		}
-
-		void joinIntoRuns(std::span<const GroundEdge> edges, ChunkGround& out) {
-			struct Ends {
-				std::size_t arriving = 0;
-				std::size_t leaving = 0;
-				std::size_t next = 0;
-			};
-			std::unordered_map<Place, Ends> ends;
-			for (std::size_t i = 0; i < edges.size(); ++i) {
-				++ends[edges[i].to].arriving;
-				Ends& from = ends[edges[i].from];
-				++from.leaving;
-				from.next = i;
-			}
-			const auto goesOn = [&](const Place& place) {
-				const Ends& at = ends.at(place);
-				return at.arriving == 1 && at.leaving == 1;
-			};
-			std::vector<bool> done(edges.size(), false);
-			const auto		  follow = [&](std::size_t start) {
-				   ChunkGround::EdgeRun run{
-						   .start = edges[start].from,
-						   .firstStep = static_cast<std::uint32_t>(out.edgeSteps.size()),
-						   .left = edges[start].left,
-						   .right = edges[start].right
-				   };
-				   for (std::size_t i = start; !done[i];) {
-					   done[i] = true;
-					   out.edgeSteps.push_back(stepBetween(edges[i].from, edges[i].to));
-					   if (!goesOn(edges[i].to)) {
-						   break;
-					   }
-					   i = ends.at(edges[i].to).next;
-				   }
-				   run.stepCount = static_cast<std::uint32_t>(out.edgeSteps.size()) - run.firstStep;
-				   out.edges.push_back(run);
-			};
-			out.edgeSteps.reserve(edges.size());
-			for (std::size_t i = 0; i < edges.size(); ++i) {
-				if (!goesOn(edges[i].from)) {
-					follow(i);
-				}
-			}
-			for (std::size_t i = 0; i < edges.size(); ++i) {
-				if (!done[i]) {
-					follow(i);
-				}
-			}
-			out.edges.shrink_to_fit();
-		}
-
-	} // namespace
 
 	std::size_t ChunkGround::bytes() const {
-		return amounts.capacity() + edges.capacity() * sizeof(EdgeRun) + edgeSteps.capacity() * sizeof(Step) +
+		return amounts.capacity() + edges.runs.capacity() * sizeof(GroundEdges::Run) + edges.steps.capacity() * sizeof(GroundEdges::Step) +
 			   static_cast<std::size_t>(points.lastRow() - points.firstRow() + 1) * sizeof(MeshWindow::Run) +
 			   (water.shores.capacity() + water.coveredBorder.capacity() + water.shoresBeyond.capacity()) *
 				   sizeof(geometry::globe::ShoreLink);
@@ -138,7 +73,7 @@ namespace world::globe {
 		}
 		const GroundCover cover =
 			groundCover({.mesh = mesh, .window = window, .biomes = biomes, .depth = depth, .worldSeed = args.planet.world().params.seed});
-		joinIntoRuns(groundEdges({.chunks = chunks, .name = args.name, .window = window, .cover = cover}), out);
+		out.edges = groundEdges({.chunks = chunks, .name = args.name, .window = window, .cover = cover});
 
 		constexpr std::size_t kGrounds = kGroundSurfaces.size();
 		out.amounts.reserve(out.points.size() * kGrounds);

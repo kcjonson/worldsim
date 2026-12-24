@@ -7,7 +7,6 @@
 #include <globe/WaterOutline.h>
 #include <worldgen/globe/PlanetBiomes.h>
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -28,32 +27,8 @@ namespace world::globe {
 		// kGroundSurfaces.size() bytes for each point, in the order of `points`. See amountOf.
 		std::vector<std::uint8_t> amounts;
 
-		// An edge between two grounds, under water too, as far as it goes on alone: `left` and `right` are their numbers in
-		// kGroundSurfaces, the higher on the left seen from above. After its first place it is kept as steps.
-		struct EdgeRun {
-			geometry::globe::Place start{0, 0, 0};
-			std::uint32_t		   firstStep = 0;
-			std::uint32_t		   stepCount = 0;
-			std::uint8_t		   left = 0;
-			std::uint8_t		   right = 0;
-		};
-		std::vector<EdgeRun> edges;
-
-		// Millimetres to the next place, which is never far enough to need more bits.
-		using Step = std::array<std::int16_t, 3>;
-		std::vector<Step> edgeSteps;
-
-		// Every place along a run, both ends included.
-		template <typename Visit>
-		void eachPlace(const EdgeRun& run, const Visit& visit) const {
-			geometry::globe::Place place = run.start;
-			visit(place);
-			for (std::uint32_t i = 0; i < run.stepCount; ++i) {
-				const Step& step = edgeSteps[run.firstStep + i];
-				place = {place.x + step[0], place.y + step[1], place.z + step[2]};
-				visit(place);
-			}
-		}
+		// Under water too.
+		GroundEdges edges;
 
 		// Its `shoresBeyond` is empty: for those, a chunk would have to look 20 m further.
 		geometry::globe::WaterOutline water;

@@ -40,10 +40,11 @@ namespace world::globe {
 		template <typename Visit>
 		void eachIn(std::int64_t row, const Visit& visit) const {
 			const Run&	 inRow = run(row);
+			const double lapPerPoint = 1.0 / static_cast<double>(inRow.points);
 			std::int64_t index = inRow.within(0) == 0 ? 0 : inRow.points - inRow.within(0);
 			for (std::int64_t i = 0; i < inRow.count; ++i, ++index) {
 				index = index == inRow.points ? 0 : index;
-				visit(index, static_cast<double>(index) / static_cast<double>(inRow.points), inRow.offset + static_cast<std::size_t>(i));
+				visit(index, static_cast<double>(index) * lapPerPoint, inRow.offset + static_cast<std::size_t>(i));
 			}
 		}
 
