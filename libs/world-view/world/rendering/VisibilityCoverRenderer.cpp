@@ -25,8 +25,11 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <deque>
 #include <numbers>
 #include <span>
+#include <type_traits>
+#include <unordered_map>
 #include <utility>
 
 namespace worldview {
@@ -60,12 +63,8 @@ namespace worldview {
 			return std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count();
 		}
 
-		// Sight's millimetres to screen pixels: the upright box round the ground the camera shows, scaled and turned to the
-		// viewport, which has the box's low corner at `originPixels`. That corner is the whole millimetre `originMm` and `originFractionMm` past it. A point is `offsetMm` from the whole
-		// millimetre `anchorMm`, read as the copy of the anchor nearest that corner on a sheet that wraps; the anchor is
-		// taken off the origin in integers, so only small numbers meet the doubles.
-		// Where shapes in sight's millimetres are on the screen. A shape lies along the axes of the place it is anchored at,
-		// as its meshes do, so what is drawn of it by points and by meshes turns alike.
+		// Where shapes in sight's millimetres are on the screen, for one footing: what is drawn by points and by meshes about
+		// one anchor turns alike.
 		struct ScreenMap {
 			geometry::Vec2i64 anchorMm{0, 0};
 			double			  pixelsPerMm = 1.0;
@@ -93,6 +92,59 @@ namespace worldview {
 				screen.push_back(map(point));
 			}
 			return {screen.data() + first, points.size()};
+		}
+
+		// The corner of the chunk that holds a point, and the chunk with that corner.
+		geometry::Vec2i64 chunkCornerOf(glm::dvec2 point) {
+			constexpr auto kCell = static_cast<double>(vision::kSeenBoxCellMm);
+			return {
+				static_cast<std::int64_t>(std::floor(point.x / kCell)) * vision::kSeenBoxCellMm,
+				static_cast<std::int64_t>(std::floor(point.y / kCell)) * vision::kSeenBoxCellMm
+			};
+		}
+		world::ChunkCoordinate chunkAt(const geometry::Vec2i64& corner) {
+			return vision::pointOf(corner + geometry::Vec2i64{vision::kSeenBoxCellMm / 2, vision::kSeenBoxCellMm / 2}).chunk();
+		}
+
+		// How far, in metres, the ground in view can lie outside the upright box round the view's four corners: each chunk
+		// stands turned by its own, and the corners' are turned the most.
+		double boxSlackMeters(const world::GroundTurn& ground, glm::dvec2 halfViewMeters) {
+			if (ground.flat()) {
+				return 0.0;
+			}
+			double most = 0.0;
+			for (const glm::dvec2 side : {glm::dvec2{-1.0, -1.0}, glm::dvec2{1.0, -1.0}, glm::dvec2{1.0, 1.0}, glm::dvec2{-1.0, 1.0}}) {
+				const world::WorldPoint corner = ground.placeFromMiddle(halfViewMeters * side);
+				most = std::max(most, std::abs(world::turnPast(ground.view(), ground.of(corner.chunk()))));
+			}
+			return 1.0 + 2.0 * most * static_cast<double>(world::kChunkWorldSize);
+		}
+
+		// A convex ring cut down to low <= x, y <= high. A side is cut from the same end whichever way it runs, so two
+		// triangles that share it cut it at one point.
+		void cutToSquare(std::vector<glm::dvec2>& ring, double low, double high, std::vector<glm::dvec2>& spare) {
+			for (const int axis : {0, 1}) {
+				for (const auto& [line, above] : {std::pair{low, true}, std::pair{high, false}}) {
+					spare.clear();
+					for (std::size_t index = 0; index < ring.size(); ++index) {
+						const glm::dvec2 from = ring[index];
+						const glm::dvec2 to = ring[(index + 1) % ring.size()];
+						const double	 fromSide = above ? from[axis] - line : line - from[axis];
+						const double	 toSide = above ? to[axis] - line : line - to[axis];
+						if (fromSide >= 0.0) {
+							spare.push_back(from);
+						}
+						if ((fromSide > 0.0 && toSide < 0.0) || (fromSide < 0.0 && toSide > 0.0)) {
+							const bool		 swapped = to.x < from.x || (to.x == from.x && to.y < from.y);
+							const glm::dvec2 start = swapped ? to : from;
+							const glm::dvec2 end = swapped ? from : to;
+							spare.push_back(start + (end - start) * ((line - start[axis]) / (end[axis] - start[axis])));
+							spare.back()[axis] = line;
+						}
+					}
+					std::swap(ring, spare);
+				}
+			}
 		}
 
 		// A shape's rim sides as edges with its inside on the left, into `out`. Its doubled area is taken about its first
@@ -148,6 +200,77 @@ namespace worldview {
 		return meshes;
 	}
 
+	namespace {
+		// The box of the chunks' corners a triangle's pieces are in.
+		struct CornerBox {
+			geometry::Vec2i64 first;
+			geometry::Vec2i64 last;
+		};
+		CornerBox chunksOf(const vision::SeenArea::Triangle& triangle) {
+			geometry::Vec2i64 low = triangle.corners[0];
+			geometry::Vec2i64 high = low;
+			for (const geometry::Vec2i64& corner : triangle.corners) {
+				low = {std::min(low.x, corner.x), std::min(low.y, corner.y)};
+				high = {std::max(high.x, corner.x), std::max(high.y, corner.y)};
+			}
+			constexpr glm::dvec2 kLap{static_cast<double>(kSeenPieceLapMm)};
+			return {.first = chunkCornerOf(toDouble(low) - kLap), .last = chunkCornerOf(toDouble(high) + kLap)};
+		}
+
+		// A convex ring less its piece's corner, in millimetres, onto the piece's mesh.
+		void appendFan(const std::vector<glm::dvec2>& ring, cedar::TessellatedMesh& mesh) {
+			const std::size_t base = mesh.vertices.size();
+			for (const glm::dvec2 point : ring) {
+				const glm::vec2 meters(point / static_cast<double>(geometry::kMillimetersPerMeter));
+				mesh.vertices.push_back({meters.x, meters.y});
+				mesh.colors.push_back(cedar::Color::white());
+			}
+			for (std::size_t vertex = 2; vertex < ring.size(); ++vertex) {
+				for (const std::size_t index : {base, base + vertex - 1, base + vertex}) {
+					mesh.indices.push_back(static_cast<std::uint16_t>(index));
+				}
+			}
+		}
+	} // namespace
+
+	std::vector<SeenPiece> seenPieces(const std::vector<vision::SeenArea::Triangle>& triangles) {
+		constexpr auto											kLow = static_cast<double>(-kSeenPieceLapMm);
+		constexpr auto											kHigh = static_cast<double>(vision::kSeenBoxCellMm + kSeenPieceLapMm);
+		std::vector<SeenPiece>									pieces;
+		std::unordered_map<world::ChunkCoordinate, std::size_t> pieceOf;
+		std::vector<glm::dvec2>									ring;
+		std::vector<glm::dvec2>									spare;
+		for (const vision::SeenArea::Triangle& triangle : triangles) {
+			const auto [first, last] = chunksOf(triangle);
+			for (std::int64_t cornerY = first.y; cornerY <= last.y; cornerY += vision::kSeenBoxCellMm) {
+				for (std::int64_t cornerX = first.x; cornerX <= last.x; cornerX += vision::kSeenBoxCellMm) {
+					const geometry::Vec2i64 corner{cornerX, cornerY};
+					ring.clear();
+					for (const geometry::Vec2i64& point : triangle.corners) {
+						ring.push_back(toDouble(point - corner));
+					}
+					if (first != last) {
+						cutToSquare(ring, kLow, kHigh, spare);
+					}
+					if (ring.size() < kTriangleVertices) {
+						continue;
+					}
+					const world::ChunkCoordinate chunk = chunkAt(corner);
+					const auto [at, fresh] = pieceOf.try_emplace(chunk, pieces.size());
+					if (fresh) {
+						pieces.push_back({.corner = vision::millimetersOf(world::WorldPoint(chunk, glm::dvec2{0.0})), .meshes = {}});
+					}
+					std::vector<cedar::TessellatedMesh>& meshes = pieces[at->second].meshes;
+					if (meshes.empty() || meshes.back().vertices.size() + ring.size() > kSeenMeshVertexLimit) {
+						meshes.emplace_back();
+					}
+					appendFan(ring, meshes.back());
+				}
+			}
+		}
+		return pieces;
+	}
+
 	assets::DrawBound coverDrawBound(ecs::World& world, const assets::RenderFrame& frame) {
 		const ecs::PlayerVisibilitySystem* visibility = ecs::PlayerVisibilitySystem::gate(world);
 		if (visibility == nullptr) {
@@ -155,7 +278,10 @@ namespace worldview {
 		}
 		// Seen boxes stand along the ground's axes: asked for and measured from the anchor's corner there.
 		const world::WorldPoint		anchor(frame.anchor(), glm::dvec2{0.0});
-		const assets::VisibleBounds view = frame.visibleIn(frame.anchor(), assets::entityCullMarginMeters(assets::AssetRegistry::Get().maxReachMeters()));
+		const glm::dvec2 halfView = glm::dvec2(frame.viewportWidth(), frame.viewportHeight()) * (0.5 / static_cast<double>(frame.scale()));
+		const float		 slack = static_cast<float>(boxSlackMeters(frame.ground(), halfView));
+		const assets::VisibleBounds view =
+			frame.visibleIn(frame.anchor(), assets::entityCullMarginMeters(assets::AssetRegistry::Get().maxReachMeters()) + slack);
 		std::vector<ecs::PlayerVisibilitySystem::SeenBox> boxes;
 		visibility->appendSeenBoxes(
 			anchor + glm::vec2{view.minX, view.minY}, glm::dvec2{view.maxX - view.minX, view.maxY - view.minY}, boxes
@@ -165,7 +291,25 @@ namespace worldview {
 		for (const ecs::PlayerVisibilitySystem::SeenBox& box : boxes) {
 			const glm::vec2 low	 = world::offset(anchor, box.low);
 			const glm::vec2 high = low + glm::vec2(box.size);
-			bound.add(frame.boundsFrom(frame.anchor(), {low.x - margin, high.x + margin, low.y - margin, high.y + margin}));
+			if (frame.ground().flat()) {
+				bound.add(frame.boundsFrom(frame.anchor(), {low.x - margin, high.x + margin, low.y - margin, high.y + margin}));
+				continue;
+			}
+			// Each chunk's part of it stands as the chunk does.
+			const geometry::Vec2i64 lowMm = vision::millimetersOf(box.low);
+			const geometry::Vec2i64 highMm =
+				lowMm + geometry::Vec2i64{std::llround(box.size.x * 1000.0), std::llround(box.size.y * 1000.0)};
+			const geometry::Vec2i64 first = chunkCornerOf(toDouble(lowMm));
+			for (std::int64_t cornerY = first.y; cornerY == first.y || cornerY < highMm.y; cornerY += vision::kSeenBoxCellMm) {
+				for (std::int64_t cornerX = first.x; cornerX == first.x || cornerX < highMm.x; cornerX += vision::kSeenBoxCellMm) {
+					const glm::vec2 partLow = glm::max(toWorldMeters(lowMm - geometry::Vec2i64{cornerX, cornerY}), glm::vec2{0.0F});
+					const glm::vec2 partHigh =
+						glm::min(toWorldMeters(highMm - geometry::Vec2i64{cornerX, cornerY}), glm::vec2{world::kChunkWorldSize});
+					bound.add(frame.boundsFrom(
+						chunkAt({cornerX, cornerY}), {partLow.x - margin, partHigh.x + margin, partLow.y - margin, partHigh.y + margin}
+					));
+				}
+			}
 		}
 		return bound;
 	}
@@ -194,15 +338,24 @@ namespace worldview {
 		uploaded.clear();
 	}
 
-	void VisibilityCoverRenderer::upload(const vision::SeenArea& seen, const geometry::Vec2i64& anchor) {
+	void VisibilityCoverRenderer::upload(const vision::SeenArea& seen, const geometry::Vec2i64& anchor, bool byChunk) {
 		triangles.clear();
 		seen.appendTriangles(triangles);
 		// The old meshes are released here; one a pending draw still names waits for the flush (docs/masks.md).
 		meshes.clear();
-		for (const cedar::TessellatedMesh& mesh : seenMeshes(triangles, anchor)) {
-			meshes.push_back(cedar::Primitives::uploadInstancedMesh(mesh, 1));
+		if (byChunk) {
+			for (const SeenPiece& piece : seenPieces(triangles)) {
+				for (const cedar::TessellatedMesh& mesh : piece.meshes) {
+					meshes.push_back({.handle = cedar::Primitives::uploadInstancedMesh(mesh, 1), .anchor = piece.corner});
+				}
+			}
+		} else {
+			for (const cedar::TessellatedMesh& mesh : seenMeshes(triangles, anchor)) {
+				meshes.push_back({.handle = cedar::Primitives::uploadInstancedMesh(mesh, 1), .anchor = anchor});
+			}
 		}
 		uploadedAnchor = anchor;
+		uploadedByChunk = byChunk;
 		uploadedEpoch = seen.epoch();
 		++uploadCount;
 	}
@@ -449,15 +602,19 @@ namespace worldview {
 			return;
 		}
 		// The record is uploaded about the camera's cell when it changes, and again when the camera has gone
-		// kSeenMeshReanchorMm from where it was last uploaded about.
+		// kSeenMeshReanchorMm from where it was last uploaded about. Where each chunk stands turned by its own it is uploaded
+		// a piece a chunk, about their own corners, and only when it changes.
 		const geometry::Vec2i64 cameraMm = vision::millimetersOf(camera.center());
 		const geometry::Vec2i64 cameraCell{
 			geometry::floorDiv(cameraMm.x, vision::kSeenBoxCellMm) * vision::kSeenBoxCellMm,
 			geometry::floorDiv(cameraMm.y, vision::kSeenBoxCellMm) * vision::kSeenBoxCellMm
 		};
 		const geometry::Vec2i64 fromAnchor = vision::nearestCopy(cameraMm, uploadedAnchor) - uploadedAnchor;
-		if (uploadedEpoch != visibility->epoch() || std::abs(fromAnchor.x) > kSeenMeshReanchorMm || std::abs(fromAnchor.y) > kSeenMeshReanchorMm) {
-			upload(visibility->seenArea(), cameraCell);
+		const world::GroundTurn& ground = camera.ground();
+		const bool				 byChunk = !ground.flat();
+		const bool farOff = !byChunk && (std::abs(fromAnchor.x) > kSeenMeshReanchorMm || std::abs(fromAnchor.y) > kSeenMeshReanchorMm);
+		if (uploadedEpoch != visibility->epoch() || uploadedByChunk != byChunk || farOff) {
+			upload(visibility->seenArea(), cameraCell, byChunk);
 		}
 		const ecs::VisionSystem* vision = world.tryGetSystem<ecs::VisionSystem>();
 		const std::int64_t featherMm = vision != nullptr ? vision->sightTunables().sightFeatherMm : vision::SightTunables{}.sightFeatherMm;
@@ -465,20 +622,20 @@ namespace worldview {
 		// The upright box round the view from its low corner, in sight's millimetres rounded outward.
 		const double			pixelsPerMetre = static_cast<double>(pixelsPerMeter) * static_cast<double>(camera.zoom());
 		const world::GroundBox	shown		 = camera.visibleGround(viewportWidth, viewportHeight, pixelsPerMeter).boxFrom(camera.center());
-		const world::WorldPoint viewLowPoint = camera.center() + shown.low;
+		const double			slack = boxSlackMeters(ground, glm::dvec2(viewportWidth, viewportHeight) * (0.5 / pixelsPerMetre));
+		const world::WorldPoint viewLowPoint = camera.center() + (shown.low - slack);
 		const geometry::Vec2i64 viewLow		 = vision::millimetersBelow(viewLowPoint);
-		const geometry::Vec2i64 viewHigh	 = vision::nearestCopy(vision::millimetersAbove(viewLowPoint + shown.size), viewLow);
-		const auto				mapAbout = [&](const geometry::Vec2i64& anchor) {
-			   const world::WorldPoint place = vision::pointOf(anchor);
-			   const world::Footing	   footing = camera.ground().footing(place);
-			   const glm::dvec2		   fromCentre = footing.meters(place);
-			   return ScreenMap{
-							   .anchorMm = anchor,
-							   .pixelsPerMm = pixelsPerMetre / static_cast<double>(geometry::kMillimetersPerMeter),
-							   .turn = footing.axes,
-							   .anchorPixels = fromCentre * pixelsPerMetre + glm::dvec2{viewportWidth, viewportHeight} * 0.5,
-							   .periodMm = vision::periodMillimeters(),
-			   };
+		const geometry::Vec2i64 viewHigh =
+			vision::nearestCopy(vision::millimetersAbove(viewLowPoint + (shown.size + 2.0 * slack)), viewLow);
+		const auto mapAbout = [&](const geometry::Vec2i64& anchor, const world::Footing& footing) {
+			const glm::dvec2 fromCentre = footing.meters(vision::pointOf(anchor));
+			return ScreenMap{
+				.anchorMm = anchor,
+				.pixelsPerMm = pixelsPerMetre / static_cast<double>(geometry::kMillimetersPerMeter),
+				.turn = footing.axes,
+				.anchorPixels = fromCentre * pixelsPerMetre + glm::dvec2{viewportWidth, viewportHeight} * 0.5,
+				.periodMm = vision::periodMillimeters(),
+			};
 		};
 
 		const auto seenStart = std::chrono::steady_clock::now();
@@ -498,15 +655,39 @@ namespace worldview {
 			static_cast<float>(viewportWidth) + 2.0F * kCoverOverhangPixels,
 			static_cast<float>(viewportHeight) + 2.0F * kCoverOverhangPixels
 		};
-		// A camera moved by `anchor`, which draws a mesh built about it where it belongs, along the axes there.
-		const auto cameraAbout = [&](const geometry::Vec2i64& anchor) {
-			const world::WorldPoint place = vision::pointOf(anchor);
-			const world::Footing	footing = camera.ground().footing(place);
-			const glm::vec2			fromAnchor(footing.axes.toGround(-footing.meters(place)));
+		// A camera moved by `anchor`, which draws a mesh built about it where it belongs, along the axes of `footing`.
+		const auto cameraAbout = [&](const geometry::Vec2i64& anchor, const world::Footing& footing) {
+			const glm::vec2 fromAnchor(footing.axes.toGround(-footing.meters(vision::pointOf(anchor))));
 			return Primitives::WorldCamera{
 				.position = {fromAnchor.x, fromAnchor.y}, .zoom = camera.zoom(), .pixelsPerMeter = pixelsPerMeter, .turn = static_cast<float>(footing.turn)
 			};
 		};
+
+		// What is seen lies on the open ground, which stands chunk by chunk. What reaches past a chunk's border is drawn once
+		// a chunk it meets, as each stands, inside that chunk's square on the screen.
+		struct StandingChunk {
+			world::Footing			   footing;
+			std::array<cedar::Vec2, 4> square;
+		};
+		std::unordered_map<world::ChunkCoordinate, StandingChunk> standingChunks;
+		const auto standingChunk = [&](const geometry::Vec2i64& corner) -> const StandingChunk& {
+			const world::ChunkCoordinate chunk = chunkAt(corner);
+			const auto [found, fresh] = standingChunks.try_emplace(chunk);
+			if (fresh) {
+				found->second.footing = ground.footing(chunk);
+				const ScreenMap map = mapAbout(corner, found->second.footing);
+				constexpr auto	kLow = static_cast<double>(-kSeenPieceLapMm);
+				constexpr auto	kHigh = static_cast<double>(vision::kSeenBoxCellMm + kSeenPieceLapMm);
+				found->second.square = {
+					map(glm::dvec2{kLow, kLow}), map(glm::dvec2{kHigh, kLow}), map(glm::dvec2{kHigh, kHigh}), map(glm::dvec2{kLow, kHigh})
+				};
+			}
+			return found->second;
+		};
+		const auto squareOf = [](const StandingChunk& chunk) {
+			return Primitives::MaskImage::polygon(chunk.square);
+		};
+		const world::Footing viewFooting = ground.footing(camera.center().chunk());
 
 		// Every point the masks name, reserved whole before any span into it is taken.
 		std::size_t pointCount = 4;
@@ -523,6 +704,51 @@ namespace worldview {
 		}
 		screenPoints.clear();
 		screenPoints.reserve(pointCount);
+		// An outline less `anchor` on the screen. On ground that stands chunk by chunk a side is cut at each border it
+		// crosses, and each part placed as its chunk stands: where two part, the outline goes from the one to the other.
+		std::deque<std::vector<cedar::Vec2>> outlinesByChunk;
+		const auto							 outlineOnScreen =
+			[&]<typename Point>(std::span<const Point> outline, const geometry::Vec2i64& anchor) -> std::span<const cedar::Vec2> {
+			if (!byChunk) {
+				return addOnScreen(screenPoints, outline, mapAbout(anchor, viewFooting));
+			}
+			std::vector<cedar::Vec2>& points = outlinesByChunk.emplace_back();
+			std::vector<double>		  cuts;
+			const auto				  fromAnchor = [&](const Point& point) {
+				   if constexpr (std::is_same_v<Point, glm::dvec2>) {
+					   return point;
+				   } else {
+					   return toDouble(point - anchor);
+				   }
+			};
+			for (std::size_t side = 0; side < outline.size(); ++side) {
+				const glm::dvec2 from = fromAnchor(outline[side]);
+				const glm::dvec2 to = fromAnchor(outline[(side + 1) % outline.size()]);
+				cuts.assign({0.0, 1.0});
+				for (const int axis : {0, 1}) {
+					const double   base = axis == 0 ? static_cast<double>(anchor.x) : static_cast<double>(anchor.y);
+					constexpr auto kCell = static_cast<double>(vision::kSeenBoxCellMm);
+					const double   low = base + std::min(from[axis], to[axis]);
+					const double   high = base + std::max(from[axis], to[axis]);
+					for (double border = (std::floor(low / kCell) + 1.0) * kCell; border < high; border += kCell) {
+						cuts.push_back((border - base - from[axis]) / (to[axis] - from[axis]));
+					}
+				}
+				std::ranges::sort(cuts);
+				for (std::size_t part = 0; part + 1 < cuts.size(); ++part) {
+					const glm::dvec2		middle = from + (to - from) * ((cuts[part] + cuts[part + 1]) * 0.5);
+					const geometry::Vec2i64 corner = chunkCornerOf(toDouble(anchor) + middle);
+					const ScreenMap			map = mapAbout(anchor, standingChunk(corner).footing);
+					for (const double along : {cuts[part], cuts[part + 1]}) {
+						const cedar::Vec2 at = map(from + (to - from) * along);
+						if (points.empty() || points.back().x != at.x || points.back().y != at.y) {
+							points.push_back(at);
+						}
+					}
+				}
+			}
+			return points;
+		};
 
 		// The tint (7.5): the view at 1, then a group a colonist, darkened in, holding his bright shape at 0
 		// and over it his feather and drawn shadows, each clipped to his bright shape.
@@ -538,17 +764,23 @@ namespace worldview {
 		std::vector<std::array<Primitives::MaskLayer, 1>> insideBrightShapes;
 		insideBrightShapes.reserve(frameColonists.size());
 		for (ColonistCover& cover : frameColonists) {
-			const std::span<const cedar::Vec2> bright = addOnScreen(screenPoints, std::span<const geometry::Vec2i64>(*cover.bright), mapAbout(cover.featherAnchor));
+			const std::span<const cedar::Vec2> bright = addOnScreen(
+				screenPoints,
+				std::span<const geometry::Vec2i64>(*cover.bright),
+				mapAbout(cover.featherAnchor, ground.footing(vision::pointOf(cover.featherAnchor)))
+			);
 			cover.brightOnScreen = bright;
 			insideBrightShapes.push_back({{{.image = Primitives::MaskImage::polygon(bright)}}});
 			Primitives::MaskElement group{.blend = Primitives::MixBlendMode::Darken};
 			group.children.push_back({.points = bright, .paint = Primitives::MaskPaint::solid(0.0F)});
-			const Primitives::WorldCamera followCamera = cameraAbout(cover.featherAnchor);
+			const Primitives::WorldCamera followCamera =
+				cameraAbout(cover.featherAnchor, ground.footing(vision::pointOf(cover.featherAnchor)));
 			for (const cedar::InstancedMeshHandle& mesh : *cover.followMeshes) {
 				group.children.push_back({.mesh = {mesh, followCamera}, .mask = insideBrightShapes.back(), .blend = Primitives::MixBlendMode::Lighten});
 			}
 			for (std::size_t ring = 0; ring < DrawnShadows::kSoftRings; ++ring) {
-				const Primitives::WorldCamera softCamera = cameraAbout((*cover.softAnchors)[ring]);
+				const Primitives::WorldCamera softCamera =
+					cameraAbout((*cover.softAnchors)[ring], ground.footing(vision::pointOf((*cover.softAnchors)[ring])));
 				for (const cedar::InstancedMeshHandle& mesh : (*cover.softMeshes)[ring]) {
 					group.children.push_back({.mesh = {mesh, softCamera}, .mask = insideBrightShapes.back(), .blend = Primitives::MixBlendMode::Lighten});
 				}
@@ -579,7 +811,10 @@ namespace worldview {
 		for (const SeenFeather::Cluster* cluster : feather.clustersInView()) {
 			for (const std::vector<glm::dvec2>& grown : cluster->grown) {
 				GrownOnScreen shape{
-					.points = addOnScreen(screenPoints, std::span<const glm::dvec2>(grown), mapAbout(cluster->anchor)), .anchor = cluster->anchor, .low = grown.front(), .high = grown.front()
+					.points = outlineOnScreen(std::span<const glm::dvec2>(grown), cluster->anchor),
+					.anchor = cluster->anchor,
+					.low = grown.front(),
+					.high = grown.front()
 				};
 				for (const glm::dvec2 point : grown) {
 					shape.low  = glm::min(shape.low, point);
@@ -591,28 +826,61 @@ namespace worldview {
 		const double									reachMm = static_cast<double>(featherMm);
 		std::vector<std::vector<Primitives::MaskLayer>> outsidePendingFeather;
 		outsidePendingFeather.reserve(feather.cellsInView().size());
+		std::deque<std::vector<Primitives::MaskLayer>> insideChunks;
+		const auto									   withinChunk = [](glm::dvec2 low, glm::dvec2 high) {
+			return low.x >= 0.0 && low.y >= 0.0 && high.x <= static_cast<double>(vision::kSeenBoxCellMm) &&
+				   high.y <= static_cast<double>(vision::kSeenBoxCellMm);
+		};
 		std::vector<Primitives::MaskElement> unseenFeather;
 		for (const SeenFeather::Cell* cell : feather.cellsInView()) {
 			std::vector<Primitives::MaskLayer>& mask = outsidePendingFeather.emplace_back();
+			// Its pieces reach past the cell with the edges they lie along, and the cells across the border draw theirs.
+			const geometry::Vec2i64 corner = chunkCornerOf(toDouble(cell->anchor));
+			const world::Footing&	footing = byChunk ? standingChunk(corner).footing : viewFooting;
+			const bool				crosses =
+				byChunk &&
+				!withinChunk(cell->drawnLow + toDouble(cell->anchor - corner), cell->drawnHigh + toDouble(cell->anchor - corner));
+			const Primitives::MaskImage everywhere = crosses ? squareOf(standingChunk(corner)) : Primitives::MaskImage::rect(view);
 			for (const GrownOnScreen& grown : grownShapes) {
 				const glm::dvec2 cellLow  = toDouble(cell->low - grown.anchor) - glm::dvec2{reachMm};
 				const glm::dvec2 cellHigh = toDouble(cell->high - grown.anchor) + glm::dvec2{reachMm};
 				if (grown.low.x <= cellHigh.x && cellLow.x <= grown.high.x && grown.low.y <= cellHigh.y && cellLow.y <= grown.high.y) {
 					if (mask.empty()) {
-						mask.push_back({.image = Primitives::MaskImage::rect(view), .composite = Primitives::MaskComposite::Subtract});
+						mask.push_back({.image = everywhere, .composite = Primitives::MaskComposite::Subtract});
 					}
 					mask.push_back({.image = Primitives::MaskImage::polygon(grown.points)});
 				}
 			}
-			const Primitives::WorldCamera cellCamera = cameraAbout(cell->anchor);
+			if (crosses && mask.empty()) {
+				mask.push_back({.image = everywhere});
+			}
+			const Primitives::WorldCamera cellCamera = cameraAbout(cell->anchor, footing);
 			for (const cedar::InstancedMeshHandle& mesh : cell->meshes) {
 				unseenFeather.push_back({.mesh = {mesh, cellCamera}, .mask = mask, .blend = Primitives::MixBlendMode::Lighten});
 			}
 		}
 		for (const SeenFeather::Cluster* cluster : feather.clustersInView()) {
-			const Primitives::WorldCamera clusterCamera = cameraAbout(cluster->anchor);
-			for (const cedar::InstancedMeshHandle& mesh : cluster->meshes) {
-				unseenFeather.push_back({.mesh = {mesh, clusterCamera}, .blend = Primitives::MixBlendMode::Lighten});
+			const auto drawAs = [&](const world::Footing& footing, std::span<const Primitives::MaskLayer> mask) {
+				const Primitives::WorldCamera clusterCamera = cameraAbout(cluster->anchor, footing);
+				for (const cedar::InstancedMeshHandle& mesh : cluster->meshes) {
+					unseenFeather.push_back({.mesh = {mesh, clusterCamera}, .mask = mask, .blend = Primitives::MixBlendMode::Lighten});
+				}
+			};
+			if (!byChunk) {
+				drawAs(viewFooting, {});
+				continue;
+			}
+			const geometry::Vec2i64 first = chunkCornerOf(toDouble(cluster->low));
+			const geometry::Vec2i64 last = chunkCornerOf(toDouble(cluster->high));
+			for (std::int64_t cornerY = first.y; cornerY <= last.y; cornerY += vision::kSeenBoxCellMm) {
+				for (std::int64_t cornerX = first.x; cornerX <= last.x; cornerX += vision::kSeenBoxCellMm) {
+					const StandingChunk& chunk = standingChunk({cornerX, cornerY});
+					drawAs(
+						chunk.footing,
+						first == last ? std::span<const Primitives::MaskLayer>{}
+									  : insideChunks.emplace_back(1, Primitives::MaskLayer{.image = squareOf(chunk)})
+					);
+				}
 			}
 		}
 		frameCounts.unseenElements = unseenFeather.size();
@@ -622,12 +890,25 @@ namespace worldview {
 			unseenMask.push_back({.image = Primitives::MaskImage::svgMask(unseenFeather)});
 		}
 		unseenMask.push_back({.image = Primitives::MaskImage::rect(view), .composite = Primitives::MaskComposite::Subtract});
-		const Primitives::WorldCamera recordCamera = cameraAbout(uploadedAnchor);
-		for (const cedar::InstancedMeshHandle& mesh : meshes) {
-			unseenMask.push_back({.image = Primitives::MaskImage::mesh(mesh, recordCamera)});
+		const geometry::Vec2i64 chunkSize{vision::kSeenBoxCellMm, vision::kSeenBoxCellMm};
+		for (const RecordMesh& mesh : meshes) {
+			if (byChunk) {
+				const geometry::Vec2i64 corner = vision::nearestCopy(mesh.anchor, viewLow);
+				const geometry::Vec2i64 beyond = corner + chunkSize;
+				if (corner.x > viewHigh.x || corner.y > viewHigh.y || beyond.x < viewLow.x || beyond.y < viewLow.y) {
+					continue;
+				}
+			}
+			unseenMask.push_back(
+				{.image = Primitives::MaskImage::mesh(
+					 mesh.handle, cameraAbout(mesh.anchor, byChunk ? standingChunk(mesh.anchor).footing : viewFooting)
+				 )}
+			);
 		}
 		for (const std::vector<geometry::Vec2i64>* shape : feather.pendingInView()) {
-			unseenMask.push_back({.image = Primitives::MaskImage::polygon(addOnScreen(screenPoints, std::span<const geometry::Vec2i64>(*shape), mapAbout(shape->front())))});
+			unseenMask.push_back(
+				{.image = Primitives::MaskImage::polygon(outlineOnScreen(std::span<const geometry::Vec2i64>(*shape), shape->front()))}
+			);
 		}
 		frameLayers.pendingShapes = feather.pendingInView().size();
 
