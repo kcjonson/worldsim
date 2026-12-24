@@ -22,6 +22,11 @@
 
 namespace worldview::globe {
 
+	// A picture's triangles, but with those that all meet in the chunk's middle, its last corner, laid as a ring that loses every
+	// other corner until none are left. The card shades pixels in blocks of four, and a block again for each triangle in it, so
+	// from far off a fan's hundreds of long sides cost up to a fifth of the ground's time.
+	std::vector<std::uint16_t> withoutFan(std::span<const ChunkPicture::Corner> corners, std::span<const std::uint16_t> triangles);
+
 	// Draws the ground of a round planet's chunks. What it puts on the graphics card for a chunk goes when the chunk is no
 	// longer among those it is given to draw.
 	class GlobeGroundRenderer {
@@ -35,6 +40,7 @@ namespace worldview::globe {
 			std::uint32_t										 seed = 0;				  // of the planet
 			double												 seconds = 0.0;			  // the water's clock
 			float												 framebufferScale = 1.0F; // its pixels for each of the camera's
+			bool												 skips = true; // false works out edges and whorls everywhere, for tests
 		};
 		// Over whatever is in the frame. One chunk that wasn't drawn before goes to the graphics card in each call, and shows
 		// from then on. False when the shader doesn't build or the ground's textures aren't baked.
@@ -57,6 +63,7 @@ namespace worldview::globe {
 			cedar::GLVertexArray				shape;
 			cedar::GLBuffer						corners;
 			cedar::GLBuffer						triangles;
+			GLsizei								indexCount = 0;
 			cedar::GLTexture					squares;
 			cedar::GLTexture					tints;
 			cedar::GLTexture					points;
@@ -71,7 +78,7 @@ namespace worldview::globe {
 		int				uniform(const char* name);
 		static Textures upload(std::shared_ptr<const ChunkPicture> picture);
 		void			setLook(const RenderArgs& args);
-		void			setChunk(const Textures& textures, const GroundCamera& camera);
+		void			setChunk(const Textures& textures, const RenderArgs& args);
 
 		const GroundTileBank&						tiles;
 		cedar::Shader								shader;
