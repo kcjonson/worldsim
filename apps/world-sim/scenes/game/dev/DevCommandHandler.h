@@ -144,8 +144,9 @@ namespace world_sim {
 		// that added nothing is a 400 naming why, as is one with nowhere or nothing to give. madeOf= is the item a
 		// unique item was made of, and a 400 for a counted one.
 		app::DevResponse devGive(const DevCall& cmd);
-		// owner?thing=<id>[&colonist=<id>]: gives a unique item (or the one in a pile), a bed, or a storage container to a
-		// colonist; without colonist= it is shared. A 400 for anything else, and for an id that is no colonist.
+		// owner?thing=<id>[&colonist=<id>|&communal=1]: gives a unique item (or the one in a pile), a bed, or a storage
+		// container to a colonist, or sets a bed communal; with neither it is shared. A 400 for anything else, and for an
+		// id that is no colonist.
 		DevRefusal devOwner(const DevCall& cmd);
 		// spawn?def=&at=x,y&n=&scatter=&turn=: spawnGroundRefusal at the centre and at each scattered spot, which is
 		// snapped off water and skipped when refused; a 400 when nothing is spawned. turn= is degrees clockwise,
@@ -224,6 +225,8 @@ namespace world_sim {
 		// hunt); box=x0,y0;x1,y1 marks every one in the box instead. clear=1 takes marks off the same way (kind
 		// optional), or every mark with neither at nor box.
 		DevRefusal devMark(const DevCall& cmd);
+		// outfit?name=<name>&types=<slot>/<branch>/<garment>,..[&colonist=<id>] (OutfitCommand.h)
+		DevRefusal devOutfit(const DevCall& cmd);
 		// work-priority?colonist=<id>|everyone&row=<id>&set=1..9|on|forbid|inherit (WorkPriorityCommand.h)
 		DevRefusal devWorkPriority(const DevCall& cmd);
 		DevRefusal devComplete(const DevCall& cmd);

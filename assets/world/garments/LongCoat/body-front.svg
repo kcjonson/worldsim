@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 260">
+  <path data-color="main" d="M0,0 H76 L100,96 L124,0 H200 V260 H0 Z"/>
+  <path data-color="facing" data-lod="24" d="M76,0 H48 L38,60 L64,64 L58,80 L100,126 L142,80 L136,64 L162,60 L152,0 H124 L100,96 Z"/>
+  <path data-color="trim" data-lod="24" d="M0,165 H200 V185 H0 Z"/>
+  <g data-lod="48" data-color="lining" fill="none" stroke="#000000" stroke-width="3">
+    <path d="M48,0 L38,60 L64,64 L58,80 L100,126 L142,80 L136,64 L162,60 L152,0"/>
+    <path d="M66,30 L64,64"/>
+    <path d="M134,30 L136,64"/>
+    <path d="M108,118 V165 M108,185 V260"/>
+  </g>
+  <g data-lod="48" data-color="trim">
+    <circle cx="96" cy="136" r="4.5"/>
+    <circle cx="96" cy="200" r="4.5"/>
+    <circle cx="96" cy="226" r="4.5"/>
+    <ellipse cx="96" cy="252" rx="4.5" ry="3.1"/>
+  </g>
+</svg>

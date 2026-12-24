@@ -1,11 +1,12 @@
 # Scenario 22: Colonists sleep
 
 **Status:** ready  
-**Last verified:** 2026-12-11 (steps 1 to 24); step 66 on 2026-12-23 (RelWithDebInfo)
+**Last verified:** 2026-12-11 (steps 1 to 24); step 66 and steps 68 to 81 on 2026-12-23 (RelWithDebInfo)
 
 A tired colonist with no bed sleeps on the ground where he stands, his Energy rises steadily through
 the night while his other needs fall at half speed, and a critical need wakes him with what he has
-slept so far. Spec: [needs.md](../../design/game-systems/colonists/needs.md#energy-sleep).
+slept so far. Spec: [needs.md](../../design/game-systems/colonists/needs.md#energy-sleep), and
+[Ownership](../../design/game-systems/colonists/ownership.md) for whose bed it is.
 
 ---
 
@@ -83,15 +84,15 @@ The setup runs hours of game time at speed 3 (the bed is 50 game minutes of work
 44. Set his Energy to 25: his task's `workTarget` is the bed's position.
 45. Read Bob: `action` is `human/sleep`, standing in the strip along the bed's front.
 46. Read the log once the 8 game hours are up: "Completed human/sleep action (restored 70.0%)".
-47. Read Bob's `thoughts.recent`: it gains `slept_in_bed`.
-48. Teleport Bob to stand 1 m from the spot, on its far side from the bed (the bed more than 15 m farther).
+47. Read Bob's `thoughts.recent`: it gains `slept_in_bed`. In `what=placement` the bed's `owner` is Bob's id.
+48. Share the bed again (`/api/dev/owner?thing=<bed>`). Teleport Bob to stand 1 m from the spot, on its far side from the bed (the bed more than 15 m farther).
 49. Set his Energy to 25: his `workTarget` is the spot.
 50. Read the log once the 8 game hours are up: "Completed human/sleep action (restored 55.0%)".
 51. No `slept_in_bed` or `slept_on_ground` was added for that sleep.
 52. Spawn Al 60 m or more from both (`/api/dev/colonist?at=<x>,<y>&name=Al`).
 53. Set Al's Energy to 25: his task reads "(using ground)" and he sleeps where he stands.
 54. Read the log once the 8 game hours are up: "Completed human/sleep action (restored 50.0%)".
-55. Spawn Cy 1 m from Bob, near the bed.
+55. Share the spot again (`/api/dev/owner?thing=<spot>`). Spawn Cy 1 m from Bob, near the bed.
 56. Pause, and set Bob's Energy to 25 and Cy's Energy to 25.
 57. Resume: one of them heads for the bed and the other sleeps on the spot or the ground.
 58. While they sleep, they never stand in the bed's strip together.
@@ -104,7 +105,20 @@ The setup runs hours of game time at speed 3 (the bed is 50 game minutes of work
 65. Do step 63 with a Sleeping Spot 4 m from him, then with a Straw Bed (`/api/dev/spawn?def=<def>&at=<x>,<y>`, two seconds of running time for him to know of it), and Energy 18 instead of 0: he carries the crate there, and it is beside the spot or the bed, never under him or on it.
 66. Give Ed an armful (`/api/dev/give?material=Wood&n=4&where=colonist&at=<x>,<y>&slot=hands`, at his own position) and set his Energy to 0 at once: the wood lies on the ground beside him as a pile, and the Gear tab of his panel shows empty hands.
 67. Do steps 63 and 66 again with him in a small walled room: the load stays in the room, off him, the walls, and any furniture, no end of a log past a wall. Then with eight crates spawned in the room: the wood lies on a crate before it crosses a wall.
-68. Exit the game.
+68. Exit the game and launch it again. `time?speed=0`. X,Y is dry open ground near Bob. `/api/dev/colonist?at=<X>,<Y+4>&name=Ana` and `/api/dev/colonist?at=<X+1>,<Y+4>&name=Cy`; `/api/dev/spawn?def=StrawBed&at=<x>,Y` at X, X+4, and X+8, called A, B, and C; `/api/dev/owner?thing=<C>&communal=1`. In `what=placement` each has `owner` null, and only C has `communal` true.
+69. Set everyone's Energy to 25 and `time?speed=3`: one sleeps in each bed. While they walk, no bed has an owner; once they are asleep A and B belong to their sleepers, and C is still nobody's.
+70. Two more nights the same way, the other needs set to 95 before each: A's and B's owners sleep in their own beds, the third in C, and nothing about the beds changes.
+71. `time?speed=0`. Click A: the panel's Owner row names its owner. Its menu lists Shared, Communal, and the three colonists. Pick Communal: the row reads "Communal", and in `what=placement` A has no owner.
+72. Pick B's owner in A's menu: A is theirs, and B is shared.
+73. Pick Cy in B's menu, then press Move: the crate's Owner row still reads "Cy". Place it 40 m off; when it is set up it is still Cy's.
+74. Set Cy's Energy to 25 and run: Cy walks past C to B, 40 m off.
+75. Put a pack on Cy (`/api/dev/wear?colonist=<Cy>&garment=Backpack`), set Cy's Energy to 25 again, and at `time?speed=1` give B to Bob while Cy walks to it or reads `lay_gear_by` beside it (`/api/dev/owner?thing=<B>&colonist=<Bob>`): Cy sleeps in C, and B is Bob's.
+76. Give B back to Cy, then `/api/dev/kill?colonist=<Cy>`: B is shared.
+77. Exit the game and launch it again. `time?speed=0`. X,Y is dry open ground near Bob: `/api/dev/colonist?at=<X>,<Y+4>&name=Ana`, `/api/dev/spawn?def=SleepingSpot&at=<X>,<Y>`, the only bed there is, and `/api/dev/owner?thing=<spot>&colonist=<Bob>`. Put a pack on Bob (`/api/dev/wear?colonist=<Bob>&garment=Backpack`).
+78. Set Bob's Energy to 25 and `time?speed=1`. While he reads `lay_gear_by`, give the spot to Ana (`/api/dev/owner?thing=<spot>&colonist=<Ana>`): Bob walks off it and sleeps on the ground 1 to 2 m away, and doesn't lay anything by again.
+79. Set Ana's Energy to 25: she sleeps in the spot, and no part of either is on the other.
+80. Run at `time?speed=3` until both are up. Give the spot back to Bob, set his Energy to 25, and once he sleeps in it give it to Ana: he sleeps on in it. Set his Energy to 100 and teleport him to where he lies to wake him, then set his Energy to 25 again: he sleeps beside the spot.
+81. Exit the game.
 
 ---
 
@@ -118,6 +132,9 @@ From step 27: the bed is crafted, stays crated, and is set up where the player p
 the moment it is placed; a sleep pays 70 in the bed, 55 on the spot, and 50 on the ground; the bed
 wins over the spot unless the spot is more than 15 m nearer; one sleeper per bed; and a colonist who
 has seen no bed, or only a crate, sleeps on the ground.
+
+From step 68: a colonist with no bed owns the shared one they fall asleep in and goes back to it each night, nobody
+sleeps in somebody else's or on the ground it covers, and the communal bed is never anybody's.
 
 **Fail:** Bob walks somewhere to sleep with no bed known; Energy falls during the sleep, or holds and
 jumps at the end; the night pays a value other than 50 on the ground; hunger or thirst fall at the

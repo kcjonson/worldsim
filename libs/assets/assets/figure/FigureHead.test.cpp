@@ -8,8 +8,10 @@
 #include "assets/figure/FigureGarments.h"
 #include "assets/figure/FigureMesh.h"
 #include "assets/figure/FigureOrder.h"
+#include "assets/figure/MeasuredGarments.test.h"
 
 #include <gtest/gtest.h>
+#include <test-support/TempFolder.h>
 
 #include <algorithm>
 #include <array>
@@ -339,7 +341,11 @@ TEST_F(FigureHeadTest, TheRimOfAMassIsNeverDrawnAcrossTheHead) {
 
 TEST_F(FigureHeadTest, AHelmetHidesTheHairItCovers) {
 	const std::vector<FigureWorn>	guard = human->wearing("Guard");
-	const std::optional<HeadHelmet> worn = helmetOf(*human->figure, guard, 96.0F, *human->figure->clip("stand"));
+	HumanFigure						measured = *human;
+	const test_support::TempFolder	folder{"figure-head-measured"};
+	addMeasuredGarments(measured, folder.path());
+	const std::vector<FigureWorn>	helmeted = {measured.worn("MeasuredHelmet")};
+	const std::optional<HeadHelmet> worn = helmetOf(*human->figure, helmeted, 96.0F, *human->figure->clip("stand"));
 	ASSERT_TRUE(worn.has_value());
 	const HeadHelmet& helmet = *worn;
 	// The crest stands on the crown, all of it above the helmet's edge; the long style's mass hangs below the edge.

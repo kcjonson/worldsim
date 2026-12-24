@@ -31,6 +31,9 @@ namespace assets {
 	/// grid hides nothing.
 	[[nodiscard]] CoveredCells coveredCells(const WornCut& inner, std::span<const WornCut> over);
 
+	/// The cells of `one` that any of `others` has some cloth in. All are of one slot and level, as for coveredCells.
+	[[nodiscard]] CoveredCells clothedCells(const WornCut& one, std::span<const WornCut> others);
+
 	/// A stretch of a slot's template, down it, whose skin can be seen.
 	struct BareSpan {
 		float from = 0.0F;
@@ -42,6 +45,13 @@ namespace assets {
 	/// The rows whose skin can be seen under all of `worn`: those not full front and back, each cell in any of them,
 	/// and a little of a full row beside one. The first's grid is the one looked at.
 	[[nodiscard]] std::vector<BareSpan> bareSpans(std::span<const WornCut> worn);
+
+	/// Which patches of one colour are joined, where that is about convex: for a view too far to see cloth bend.
+	enum class JoinedPatches : uint8_t {
+		None,
+		AlongRows, ///< a shape's own in a row
+		All,	   ///< those, and then any over the rows and both sides
+	};
 
 	struct ClothWrapArgs {
 		const ClothCut& cut;
@@ -55,12 +65,11 @@ namespace assets {
 		ViewProjection								  view;
 		std::span<const cedar::Color>				  colors; ///< the garment's, as worn
 		const CoveredCells*							  leftOut = nullptr; ///< of the near side
+		const CoveredCells*							  linesLeftOut = nullptr; ///< where its drawn edges aren't wanted
 		/// Keeps the cloth that faces away too, as the far side.
 		bool										  keepFarSide = false;
-		/// Paints what a shape covers of a row as one patch where that is about convex, for a view too far to see it bend.
-		bool										  wholeRows = false;
-		/// The surface is a ball: nowhere in front of itself, with no fold in it, and its rows run round its ends. With
-		/// `wholeRows`, what a shape covers of both sides is joined over all rows, where that stays about convex.
+		JoinedPatches								  joined = JoinedPatches::None;
+		/// The surface is a ball: nowhere in front of itself, with no fold in it.
 		bool										  ball = false;
 		/// The mean depth of the hollows in a shape's edge that its outline may run across, in view metres. It
 		/// matters where the outlines go over something else: a part's own go under all that is on it.

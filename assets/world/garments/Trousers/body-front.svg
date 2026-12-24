@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 260">
+  <path data-color="main" d="M0,162 H200 V260 H0 Z"/>
+  <path data-color="trim" data-lod="24" d="M0,166 H200 V185 H0 Z"/>
+  <g data-lod="48" data-color="main">
+    <path d="M44,163 H52 V188 H44 Z"/>
+    <path d="M148,163 H156 V188 H148 Z"/>
+  </g>
+  <path data-color="buckle" data-lod="48" d="M87,163 H113 V188 H87 Z"/>
+  <path data-color="trim" data-lod="48" d="M93,169 H107 V182 H93 Z"/>
+  <g data-lod="48" data-color="seam" fill="none" stroke="#000000" stroke-width="3">
+    <path d="M100,188 V250"/>
+    <path d="M112,188 V226 Q111,238 100,241"/>
+    <path d="M40,187 Q36,214 8,220"/>
+    <path d="M160,187 Q164,214 192,220"/>
+  </g>
+</svg>

@@ -197,7 +197,7 @@ Nothing in the game removes a colonist yet; only the dev kill verb does, and wha
 
 ### Owner and material
 
-`Owner` holds one colonist's id and sits on the unique item, the bed, or the storage container. No component means shared. It's changed only by adding and removing the component, which the destroy observer does when a colonist goes, so `World::revisionOf<Owner>` tells the storage list when to rebuild. A pile isn't owned; what lies in it is, and `ownerOf(world, entity)` reads through a pile to its item. A communal bed is a fact about the bed and belongs with beds.
+`Owner` holds one colonist's id and sits on the unique item, the bed, or the storage container. No component means shared. It's changed only by adding and removing the component, which the destroy observer does when a colonist goes, so `World::revisionOf<Owner>` tells the storage list when to rebuild. A pile isn't owned; what lies in it is, and `ownerOf(world, entity)` reads through a pile to its item.
 
 `material` is the definition name of the item it was cut from, such as Reed Cloth, or empty for something like an axe that's made of several.
 
@@ -217,7 +217,15 @@ A garment that lands on a colonist is made of what the wardrobe drew for it. A c
 
 On the ground a garment is a pile of one, drawn as its front view with nobody in it, in the colours of what it is made of ([Garments drawn on slots](rendering/garment-slots.md), section 8). Colonists change clothes when told to, and only the dev verb `dress` tells them yet; packs and armour come off to sleep by themselves. Once a garment is in a pack it is an item like any other: a shared one can be set on the ground to make room to eat, or carried in to storage, and one that is somebody's is neither stored nor set down to make room.
 
-Clothes given to somebody else stay on whoever wears them. They are the new owner's at once, but nobody takes a shirt off because it was given away, and nobody is sent for it. Once it comes off into a pack it is set down, like anything else they hold that isn't theirs. Nothing in the game gives away what somebody wears yet; the dev owner verb does. A colonist who leaves the colony keeps the clothes they have on, and when a colonist dies the clothes they wear end with them.
+Clothes given to somebody else stay on whoever wears them. They are the new owner's at once, but nobody takes a shirt off because it was given away, and nobody is sent for it. Once it comes off into a pack it is set down, like anything else they hold that isn't theirs. Nothing in the game gives away what somebody wears yet; the dev owner verb does. A colonist who leaves the colony keeps what they have on them, clothes included, but a crate in their arms is shared, since they set it down as they go; and when a colonist dies the clothes they wear end with them.
+
+### Beds
+
+A bed is anything placed with the `sleepable` capability, a Sleeping Spot included, and `Owner` sits on its entity. `setOwner` keeps a colonist to one bed: given another, they let go of the first. It also writes the bed into its owner's memory, seen or not, as setting an owned bed up in a new place does, since a colonist only goes to a bed they know of. A bed in its crate keeps its owner and still counts as theirs. A bed that is destroyed takes its `Owner` with it. It has to be a `parts` asset for its owner to count: only those are in the `PlacedItemIndex`, where whose a placed thing is gets looked up.
+
+`Communal` is a tag on the bed, set only by the player: anyone sleeps in it and nobody comes to own it. `setCommunal` takes the bed from its owner, and `setOwner` ends communal, whether it gives the bed to somebody or shares it.
+
+`ownBedSleptIn` is where a colonist comes to own one: as the sleep starts, not on the walk there, if the bed is shared and not communal and they have none. Who may sleep where is the query's to say ([The human behaviors](./queries-and-chains.md#the-human-behaviors)). A bed given away on the way to it, or while they lay their gear by beside it, is left to its new owner, and they look for another place; with no other bed that's the ground beside it, never the bed itself ([Ground beside a bed](./queries-and-chains.md#ground-beside-a-bed)). One given away under a sleeper is the new owner's at once, and the sleeper sleeps on until they wake, and has the lie-in too when they're sleeping in.
 
 ### Asking by count, and asking for one
 

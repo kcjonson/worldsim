@@ -1,5 +1,6 @@
 #include "Ownership.h"
 
+#include "ChunkHolding.h"
 #include "ClaimIndex.h"
 #include "ColonyMembership.h"
 #include "EntityPosition.h"
@@ -15,7 +16,10 @@
 #include "components/Appearance.h"
 #include "components/Colonist.h"
 #include "components/Inventory.h"
+#include "components/Location.h"
+#include "components/Memory.h"
 #include "components/Owner.h"
+#include "components/Packaged.h"
 #include "components/ResourceStack.h"
 #include "components/StorageConfiguration.h"
 #include "components/Task.h"
@@ -29,6 +33,7 @@
 #include <test-support/RepoRoot.h>
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -273,7 +278,8 @@ namespace ecs::test {
 		EXPECT_EQ(pack.belt[0]->uniqueItem, last);
 	}
 
-	// She goes, and what she has on her goes with her, her clothes and the crate in her arms included; what she left behind is the colony's.
+	// She goes, and what she has on her goes with her, her clothes included; what she left behind is the colony's, and so is
+	// the crate she sets down as she goes.
 	TEST_F(OwnershipTest, WhatAColonistLeavesBehindIsShared) {
 		const EntityID crate = world.createEntity();
 		setOwner(world, crate, ana);
@@ -285,9 +291,117 @@ namespace ecs::test {
 		leaveColony(world, ana);
 		EXPECT_EQ(ownerOf(world, worn), ana);
 		EXPECT_EQ(ownerOf(world, packed), ana);
-		EXPECT_EQ(ownerOf(world, crate), ana);
+		EXPECT_EQ(ownerOf(world, crate), kInvalidEntity);
 		EXPECT_EQ(ownerOf(world, left), kInvalidEntity);
 		EXPECT_EQ(ownerOf(world, boShirt), bo);
+	}
+
+	/// Beds stand in a row, and Ana and Bo remember what they have seen: none of them.
+	class BedOwnershipTest : public OwnershipTest {
+	  protected:
+		void SetUp() override {
+			OwnershipTest::SetUp();
+			assets::AssetDefinition definition;
+			definition.defName = "Bed";
+			definition.capabilities.sleepable = assets::SleepableCapability{.quality = 70.0F};
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(definition));
+			for (const EntityID colonist : {ana, bo}) {
+				world.addComponent<Memory>(colonist);
+			}
+			first = bedAt(4.0F);
+			second = bedAt(8.0F);
+		}
+
+		EntityID bedAt(float x) {
+			const EntityID bed = world.createEntity();
+			setPosition(world, bed, fromLanding(x, 0.0F));
+			world.addComponent<Appearance>(bed, Appearance{"Bed"});
+			return bed;
+		}
+
+		[[nodiscard]] bool knows(EntityID colonist, EntityID bed) {
+			const uint32_t bedId = assets::AssetRegistry::Get().getDefNameId("Bed");
+			return world.getComponent<Memory>(colonist)->getWorldEntity(placeKey(world.getComponent<Location>(bed)->point, bedId)) != nullptr;
+		}
+
+		EntityID first = kInvalidEntity;
+		EntityID second = kInvalidEntity;
+	};
+
+	TEST_F(BedOwnershipTest, AColonistHasOneBedAndKnowsWhereItIs) {
+		const EntityID shirt = putOnShirt(ana);
+		setOwner(world, first, ana);
+		EXPECT_TRUE(knows(ana, first));
+		EXPECT_FALSE(knows(bo, first));
+		setOwner(world, second, ana);
+		EXPECT_EQ(ownerOf(world, first), kInvalidEntity) << "given a second, she lets go of the first";
+		EXPECT_EQ(ownerOf(world, second), ana);
+		EXPECT_EQ(ownerOf(world, shirt), ana) << "and of nothing else";
+
+		setOwner(world, second, bo);
+		EXPECT_EQ(ownerOf(world, second), bo);
+		setOwner(world, second, kInvalidEntity);
+		EXPECT_EQ(ownerOf(world, second), kInvalidEntity);
+	}
+
+	TEST_F(BedOwnershipTest, SleepingInASharedBedMakesItHisWhenHeHasNone) {
+		ownBedSleptIn(world, ana, first);
+		EXPECT_EQ(ownerOf(world, first), ana);
+		ownBedSleptIn(world, bo, first);
+		EXPECT_EQ(ownerOf(world, first), ana) << "somebody else's is never taken";
+		ownBedSleptIn(world, ana, second);
+		EXPECT_EQ(ownerOf(world, second), kInvalidEntity) << "she has a bed";
+		EXPECT_EQ(ownerOf(world, first), ana);
+		ownBedSleptIn(world, bo, kInvalidEntity);
+		leaveColony(world, bo);
+		ownBedSleptIn(world, bo, second);
+		EXPECT_EQ(ownerOf(world, second), kInvalidEntity) << "nobody outside the colony comes to own one";
+	}
+
+	TEST_F(BedOwnershipTest, ACommunalBedHasNoOwnerUntilThePlayerGivesIt) {
+		setOwner(world, first, ana);
+		setCommunal(world, first);
+		EXPECT_TRUE(isCommunal(world, first));
+		EXPECT_EQ(ownerOf(world, first), kInvalidEntity) << "taken from its owner";
+		ownBedSleptIn(world, ana, first);
+		EXPECT_EQ(ownerOf(world, first), kInvalidEntity);
+
+		setOwner(world, first, kInvalidEntity);
+		EXPECT_FALSE(isCommunal(world, first)) << "shared again";
+		setCommunal(world, first);
+		setOwner(world, first, bo);
+		EXPECT_FALSE(isCommunal(world, first));
+		EXPECT_EQ(ownerOf(world, first), bo);
+
+		setCommunal(world, ana);
+		EXPECT_FALSE(isCommunal(world, ana)) << "no bed";
+	}
+
+	TEST_F(BedOwnershipTest, ADeadOrDepartedOwnersBedIsShared) {
+		setOwner(world, first, ana);
+		setOwner(world, second, bo);
+		world.destroyEntity(ana);
+		EXPECT_EQ(ownerOf(world, first), kInvalidEntity);
+		EXPECT_EQ(ownerOf(world, second), bo);
+		leaveColony(world, bo);
+		EXPECT_EQ(ownerOf(world, second), kInvalidEntity);
+	}
+
+	// Moved in its crate it stays hers: she sleeps elsewhere for a night and comes to own nothing, and set up again she
+	// knows where. Taken down for good it is gone, and she may come to own another.
+	TEST_F(BedOwnershipTest, ACratedBedKeepsItsOwnerAndADestroyedOneLetsGo) {
+		setOwner(world, first, ana);
+		package(world, first, Packaged{});
+		EXPECT_EQ(ownerOf(world, first), ana);
+		ownBedSleptIn(world, ana, second);
+		EXPECT_EQ(ownerOf(world, second), kInvalidEntity);
+		install(world, first, fromLanding(30.0F, 0.0F), std::nullopt);
+		EXPECT_EQ(ownerOf(world, first), ana);
+		EXPECT_TRUE(knows(ana, first));
+
+		world.destroyEntity(first);
+		ownBedSleptIn(world, ana, second);
+		EXPECT_EQ(ownerOf(world, second), ana);
 	}
 
 } // namespace ecs::test

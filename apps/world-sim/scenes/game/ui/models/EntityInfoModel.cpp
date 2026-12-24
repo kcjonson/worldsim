@@ -236,7 +236,10 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 				cb(entityId, defName);
 			};
 		}
-		contentData = adaptFurniture(assetRegistry, *furnitureSel, callbacks.onPlace, callbacks.onMoveFurniture, onConfigure);
+		contentData = adaptFurniture(
+			world, assetRegistry, *furnitureSel, callbacks.onPlace, callbacks.onMoveFurniture, onConfigure, callbacks.onOwnerChosen,
+			callbacks.onCommunalChosen
+		);
 		prependUseNote(world, furnitureSel->entityId, contentData);
 	} else if (const auto* pileSel = std::get_if<ResourcePileSelection>(&selection)) {
 		contentData = adaptResourcePile(world, assetRegistry, *pileSel, callbacks.onOwnerChosen);

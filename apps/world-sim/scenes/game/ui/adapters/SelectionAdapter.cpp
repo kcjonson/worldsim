@@ -18,6 +18,7 @@
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/InventoryMass.h>
 #include <ecs/Ownership.h>
+#include <ecs/UniqueItems.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
@@ -207,12 +208,58 @@ namespace world_sim {
 		return content;
 	}
 
+	namespace {
+		constexpr const char* kSharedLabel = "Shared";
+		constexpr const char* kCommunalLabel = "Communal";
+		constexpr const char* kCommunalValue = "communal";
+
+		/// Whose `item` is, and everyone it can be given to: the colony's colonists, and its owner if they have left it.
+		/// With `onCommunalChosen` (a bed's), it can be set communal too.
+		ChoiceSlot ownerChoice(
+			const ecs::World& world, ecs::EntityID item, const OwnerChosenCallback& onOwnerChosen, const CommunalChosenCallback& onCommunalChosen = {}
+		) {
+			const ecs::EntityID owner = ecs::ownerOf(world, item);
+			const auto			valueOf = [](ecs::EntityID colonist) {
+				 return colonist != ecs::kInvalidEntity ? std::to_string(static_cast<uint64_t>(colonist)) : std::string{};
+			};
+			ChoiceSlot choice{.label = "Owner", .options = {{.label = kSharedLabel, .value = valueOf(ecs::kInvalidEntity)}}, .value = valueOf(owner)};
+			if (onCommunalChosen) {
+				choice.options.push_back({.label = kCommunalLabel, .value = kCommunalValue});
+				if (ecs::isCommunal(world, item)) {
+					choice.value = kCommunalValue;
+				}
+			}
+			std::vector<ecs::EntityID> colonists;
+			world.visitEach<ecs::Colonist>([&](ecs::EntityID entity, const ecs::Colonist&) {
+				if (entity == owner || ecs::isColonyMember(world, entity)) {
+					colonists.push_back(entity);
+				}
+				return true;
+			});
+			std::ranges::sort(colonists);
+			for (const ecs::EntityID colonist : colonists) {
+				choice.options.push_back({.label = world.getComponent<ecs::Colonist>(colonist)->name, .value = valueOf(colonist)});
+			}
+			choice.onChoose = [onOwnerChosen, onCommunalChosen, item](const std::string& value) {
+				if (value == kCommunalValue) {
+					onCommunalChosen(item);
+					return;
+				}
+				onOwnerChosen(item, value.empty() ? ecs::kInvalidEntity : static_cast<ecs::EntityID>(std::stoull(value)));
+			};
+			return choice;
+		}
+	} // namespace
+
 	PanelContent adaptFurniture(
+		const ecs::World&			 world,
 		const assets::AssetRegistry& registry,
 		const FurnitureSelection&			 selection,
 		const std::function<void()>&		 onPlace,
 		const std::function<void()>&		 onMoveFurniture,
-		const std::function<void()>&		 onConfigure
+		const std::function<void()>&		 onConfigure,
+		const OwnerChosenCallback&			 onOwnerChosen,
+		const CommunalChosenCallback&		 onCommunalChosen
 	) {
 		PanelContent content;
 		content.title = registry.labelOf(selection.defName);
@@ -225,6 +272,9 @@ namespace world_sim {
 			content.slots.push_back(TextSlot{"Status", "Packaged (ready to place)"});
 		} else {
 			content.slots.push_back(TextSlot{"Status", "Placed"});
+		}
+		if (onOwnerChosen && onCommunalChosen && ecs::isBed(world, selection.entityId)) {
+			content.slots.push_back(ownerChoice(world, selection.entityId, onOwnerChosen, onCommunalChosen));
 		}
 
 		// Check if this is a storage container
@@ -271,34 +321,6 @@ namespace world_sim {
 
 		return content;
 	}
-
-	namespace {
-		constexpr const char* kSharedLabel = "Shared";
-
-		/// Whose `item` is, and everyone it can be given to: the colony's colonists, and its owner if they have left it.
-		ChoiceSlot ownerChoice(const ecs::World& world, ecs::EntityID item, const OwnerChosenCallback& onOwnerChosen) {
-			const ecs::EntityID owner = ecs::ownerOf(world, item);
-			const auto			valueOf = [](ecs::EntityID colonist) {
-				 return colonist != ecs::kInvalidEntity ? std::to_string(static_cast<uint64_t>(colonist)) : std::string{};
-			};
-			ChoiceSlot choice{.label = "Owner", .options = {{.label = kSharedLabel, .value = valueOf(ecs::kInvalidEntity)}}, .value = valueOf(owner)};
-			std::vector<ecs::EntityID> colonists;
-			world.visitEach<ecs::Colonist>([&](ecs::EntityID entity, const ecs::Colonist&) {
-				if (entity == owner || ecs::isColonyMember(world, entity)) {
-					colonists.push_back(entity);
-				}
-				return true;
-			});
-			std::ranges::sort(colonists);
-			for (const ecs::EntityID colonist : colonists) {
-				choice.options.push_back({.label = world.getComponent<ecs::Colonist>(colonist)->name, .value = valueOf(colonist)});
-			}
-			choice.onChoose = [onOwnerChosen, item](const std::string& value) {
-				onOwnerChosen(item, value.empty() ? ecs::kInvalidEntity : static_cast<ecs::EntityID>(std::stoull(value)));
-			};
-			return choice;
-		}
-	} // namespace
 
 	PanelContent adaptResourcePile(
 		const ecs::World&			 world,

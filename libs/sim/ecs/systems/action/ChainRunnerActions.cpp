@@ -87,6 +87,11 @@ namespace ecs {
 	ActionSystem::DoStart ActionSystem::startChainAction(const ChainActor& actor, const assets::DoStep& step, ChainLift& alreadyHeld) {
 		auto&			   registry = assets::AssetRegistry::Get();
 		const ChainTarget& target = doTarget(actor.task, step);
+		// Given away since the walk ended, as while he lays his gear by. Given away under him, he lies on.
+		if (!actor.task.chain.liesDown && usesSomebodyElses(actor, step, target)) {
+			LOG_DEBUG(Engine, "[Chain] What it would use is somebody else's by now");
+			return DoStart::Refused;
+		}
 
 		assets::EntryHandle<assets::ActionEntry> handle = step.action.handle;
 		const assets::ActionEntry&				 named = chainWiring.library->actions[handle.index];

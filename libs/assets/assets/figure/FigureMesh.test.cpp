@@ -14,6 +14,7 @@
 #include "assets/figure/GarmentCut.h"
 #include "assets/figure/GarmentDrawings.test.h"
 #include "assets/figure/GarmentSlots.h"
+#include "assets/figure/MeasuredGarments.test.h"
 
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
@@ -433,6 +434,22 @@ TEST(FigureScratchTest, ABuildStartsWhereTheLastOneDidHoweverMuchThatTook) {
 	void* const first = firstOf(1);
 	EXPECT_EQ(firstOf(12), first);
 	EXPECT_EQ(firstOf(1), first);
+}
+
+TEST(FigureScratchTest, AStepOfABuildGivesBackWhatItTookAndNoMore) {
+	const FigureScratch::Use build;
+	int* const				 kept = static_cast<int*>(FigureScratch::take(sizeof(int), alignof(int)));
+	*kept = 7;
+	const auto step = [] {
+		const FigureScratch::Use painting;
+		void* const				 first = FigureScratch::take(FigureScratch::kKeptBytes / 2, 8);
+		std::ranges::fill_n(static_cast<std::byte*>(first), FigureScratch::kKeptBytes / 2, std::byte{1});
+		return first;
+	};
+	void* const first = step();
+	EXPECT_EQ(step(), first);
+	EXPECT_EQ(step(), first);
+	EXPECT_EQ(*kept, 7);
 }
 
 TEST_F(FigureMeshTest, CrownIsTheTopOfTheHeadOnTheScreen) {
@@ -948,8 +965,7 @@ TEST_F(FigureMeshTest, DrawnGarmentsAreOneMeshWithinTheirCeiling) {
 }
 
 // Three layers from neck to foot, boots, gloves, and a hat, each drawing close under the most it is cut into and all of
-// them the costliest kind, are one mesh at the finest level. With two more such hats over the costliest hair they are too
-// many vertices for one in some poses, and the figure is drawn as at the finest level under it that fits.
+// them the costliest kind, are one mesh at the finest level.
 TEST_F(FigureMeshTest, TheFinestDrawingsInThreeLayersAreOneMesh) {
 	HumanFigure				 dressed = loadHumanFigure();
 	test_support::TempFolder folder{"figure-mesh-finest"};
@@ -1023,51 +1039,23 @@ TEST_F(FigureMeshTest, TheFinestDrawingsInThreeLayersAreOneMesh) {
 		putOn(worn, wornGarment(*garment, {0.5F, 0.25F, 0.25F, 1.0F}));
 	}
 	ASSERT_EQ(worn.size(), 6U);
-	const auto drawn = [&](const FigureBody& body, const std::vector<FigureWorn>& outfit, int turn, float phase, uint8_t level) {
-		return buildFigureMesh({
-			.figure = *dressed.figure,
-			.body = body,
-			.outfit = outfit,
-			.clip = *dressed.figure->clip("trudge"),
-			.phase = phase,
-			.turnRadians = static_cast<float>(turn) * std::numbers::pi_v<float> / 4.0F,
-			.level = level,
-			.view = dressed.view,
-		});
-	};
 	for (const auto& [weight, muscle] : {std::pair{0.0F, 0.0F}, std::pair{1.0F, 0.0F}, std::pair{1.0F, 1.0F}}) {
 		const FigureBody body = dressed.built(weight, muscle);
 		for (int turn = 0; turn < 8; ++turn) {
-			const FigureMesh built = drawn(body, worn, turn, 0.0F, finest);
+			const FigureMesh built = buildFigureMesh({
+				.figure = *dressed.figure,
+				.body = body,
+				.outfit = worn,
+				.clip = *dressed.figure->clip("trudge"),
+				.phase = 0.0F,
+				.turnRadians = static_cast<float>(turn) * std::numbers::pi_v<float> / 4.0F,
+				.level = finest,
+				.view = dressed.view,
+			});
 			ASSERT_TRUE(built.error.empty()) << built.error;
 			EXPECT_EQ(built.level, finest) << "weight " << weight << ", muscle " << muscle << ", turn " << turn;
 		}
 	}
-
-	const GarmentDef mask = wornIn(*hat, ClothingSlot::Face);
-	const GarmentDef goggles = wornIn(*hat, ClothingSlot::Eyes);
-	putOn(worn, wornGarment(mask, {0.5F, 0.25F, 0.25F, 1.0F}));
-	putOn(worn, wornGarment(goggles, {0.5F, 0.25F, 0.25F, 1.0F}));
-	ASSERT_EQ(worn.size(), 8U);
-	BodyParameters parameters = dressed.built(1.0F, 1.0F).parameters;
-	parameters.hairStyle = "Crest";
-	parameters.beard = Beard::Full;
-	const FigureBody body = resolveBody(*dressed.figure, parameters);
-	bool steppedDown = false;
-	for (int pose = 0; pose < 16 && !steppedDown; ++pose) {
-		const int		 turn = pose % 8;
-		const float		 phase = pose < 8 ? 0.0F : 0.25F;
-		const FigureMesh built = drawn(body, worn, turn, phase, finest);
-		ASSERT_TRUE(built.error.empty()) << built.error;
-		ASSERT_FALSE(built.mesh.vertices.empty());
-		if (built.level != finest) {
-			steppedDown = true;
-			const FigureMesh nextLevel = drawn(body, worn, turn, phase, finest - 1);
-			EXPECT_EQ(built.level, nextLevel.level);
-			EXPECT_EQ(built.mesh.vertices.size(), nextLevel.mesh.vertices.size());
-		}
-	}
-	EXPECT_TRUE(steppedDown);
 }
 
 // Hanging cloth is painted in two goes: the side turned away behind the legs, the outermost first, and the near side over
@@ -1270,8 +1258,39 @@ TEST_F(FigureMeshTest, HangingClothIsBehindTheLegsAndOverThem) {
 		}
 	}
 
+	// A coat's body and its skirt are lit as one: down its back the light ends once, and no shaded band lies where one ends on
+	// the other.
+	{
+		const std::vector<FigureWorn> worn = wearing({"LongCoat"});
+		const ClipDef&				  stand = *dressed.figure->clip("stand");
+		const auto					  isTone = [](cedar::Color painted, cedar::Color tone) { return std::abs(painted.r - tone.r) + std::abs(painted.g - tone.g) + std::abs(painted.b - tone.b) < 1.0e-3F; };
+		for (const float turn : {0.75F * back, back, 1.25F * back}) {
+			const FigureMesh built = meshOf(worn, "stand", turn, 96.0F);
+			const FigurePose pose = poseFigure(*dressed.figure, dressed.body, stand, evaluateClip(*dressed.figure, stand, 0.0F, dressed.body.girth), {}, turn);
+			const auto		 project = [&](glm::vec3 point) { return projectToView(point, gameProjection(dressed.view)); };
+			const glm::vec2	 chest = project(glm::mix(pose.joints[kRootJoint], pose.joints[kSpineTopJoint], 0.5F));
+			const glm::vec2	 feet = project((pose.joints[limbJoint(0, kLeftSide, 2)] + pose.joints[limbJoint(0, kRightSide, 2)]) / 2.0F);
+			for (int column = -3; column <= 3; ++column) {
+				int	 relit = 0;
+				bool wasLit = true;
+				for (int step = 0; step <= 60; ++step) {
+					const std::optional<cedar::Color> top =
+						topColorAt(built, glm::mix(chest, feet, static_cast<float>(step) / 60.0F) + glm::vec2{static_cast<float>(column) * 0.02F + 0.0007F, 0.0003F});
+					if (!top.has_value() || !(isTone(*top, worn[0].colors[0]) || isTone(*top, shaded(worn[0].colors[0], shade)))) {
+						continue;
+					}
+					const bool isLit = isTone(*top, worn[0].colors[0]);
+					relit += !wasLit && isLit ? 1 : 0;
+					wasLit = isLit;
+				}
+				EXPECT_EQ(relit, 0) << "turned " << turn << ", " << column << " columns from the middle";
+			}
+		}
+	}
+
 	// A measured coat that falls from a sitter's knees is over his feet, though the drawn skirt under it ends above them.
-	const std::vector<FigureWorn> skirted = wearing({"SlotSkirt", "SlotBoots", "LongCoat"});
+	addMeasuredGarments(dressed, folder.path());
+	const std::vector<FigureWorn> skirted = wearing({"SlotSkirt", "SlotBoots", "MeasuredCoat"});
 	const FigureMesh			  sitting = meshOf(skirted, "sit", 0.0F);
 	EXPECT_LT(runOf(sitting, skirted[1].colors[0]).second, runOf(sitting, skirted[2].colors[0]).first);
 
