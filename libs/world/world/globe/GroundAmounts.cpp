@@ -40,6 +40,8 @@ namespace world::globe {
 		constexpr float					kMudSwellMeters = 2.35F;
 		constexpr float					kWidestMudMeters = kMudMiddleMeters + kMudSwellMeters;
 		constexpr float					kBedMeters = 3.0F;
+		// Where the water is this deep or deeper, the bed decides alone, however wide the mud is.
+		constexpr float					kBedOnlyMeters = 0.5F * (kBedMeters - (kMudMiddleMeters - kMudSwellMeters));
 		constexpr std::int32_t			kMudField = 0x40;
 		constexpr std::array<double, 2> kMudWaves = {30.0, 11.0}; // metres
 		static_assert(kWidestMudMeters + kAmountMeters <= std::min(kWaterDepthReach, kFarthestFromEdge));
@@ -503,8 +505,11 @@ namespace world::globe {
 				if (depths.second > -(kWidestMudMeters + kAmountMeters) && depths.first < kBedMeters + kAmountMeters) {
 					for (std::size_t i = 0; i < count; ++i) {
 						if (depth[i] > -(kWidestMudMeters + kAmountMeters) && depth[i] < kBedMeters + kAmountMeters) {
-							const float into = std::min(mudWidth.at(block.turns[i]) + depth[i], kBedMeters - depth[i]);
-							out.noiseSamples += MudWidth::kSamples;
+							float into = kBedMeters - depth[i];
+							if (depth[i] < kBedOnlyMeters) {
+								into = std::min(into, mudWidth.at(block.turns[i]) + depth[i]);
+								out.noiseSamples += MudWidth::kSamples;
+							}
 							for (const std::size_t ground : grounds) {
 								if (takesMud(ground)) {
 									meters[kMud][i] = std::max(meters[kMud][i], std::min(meters[ground][i], into));
