@@ -342,6 +342,10 @@ namespace ecs {
 				EXPECT_EQ(whereIs(coat).holder, hers ? ada : box);
 				EXPECT_EQ(whereIs(coat).place, ItemPlace::Pack);
 				EXPECT_EQ(ownerOf(*world, coat), hers ? ada : kInvalidEntity);
+				ASSERT_TRUE(runUntil([&] { return !performs(ada, "put_on_clothes"); }));
+				if (hers) {
+					spend(*world, takeItem(inventoryOf(ada), coat)); // with one in her pack she would store the next
+				}
 				world->destroyEntity(box);
 			}
 		}
