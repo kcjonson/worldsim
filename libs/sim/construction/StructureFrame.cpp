@@ -1,8 +1,6 @@
 #include "StructureFrame.h"
 
-#include <boolean/RingBoolean.h>
 #include <globe/StructureJoin.h>
-#include <polygon/ChainSplice.h>
 
 #include <world/coordinates/Nanometers.h>
 
@@ -79,23 +77,6 @@ namespace construction {
 
 	std::optional<geometry::Ring> movedToFrame(const world::Frame& from, const world::Frame& to, const geometry::Ring& points) {
 		return from == to ? std::optional<geometry::Ring>(points) : inFrame(to, from.ring(points));
-	}
-
-	bool sharesGround(const geometry::Ring& ring, const geometry::Ring& other, bool oneStructure) {
-		if (oneStructure || !geometry::ringsInteriorOverlap(ring, other)) {
-			return geometry::ringsInteriorOverlap(ring, other);
-		}
-		return geometry::ringsInteriorOverlap(geometry::withPointsOnOutline(ring, other), geometry::withPointsOnOutline(other, ring));
-	}
-
-	double turnBetween(const world::Frame& first, const world::Frame& second) {
-		constexpr std::int64_t kReach = 1'000'000;
-		const std::optional<geometry::Ring> axis = movedToFrame(second, first, {{0, 0}, {kReach, 0}});
-		if (!axis) {
-			return 0.0;
-		}
-		const geometry::Vec2i64 run = axis->back() - axis->front();
-		return std::abs(std::atan2(static_cast<double>(run.y), static_cast<double>(run.x)));
 	}
 
 	StructureGroup piecesInReach(const ConstructionWorld& world, const world::Frame& frame) {

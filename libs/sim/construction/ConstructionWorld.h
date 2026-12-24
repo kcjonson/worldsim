@@ -10,8 +10,10 @@
 #include <world/coordinates/WorldPoint.h>
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 // Topology store for construction foundations and walls: the source of truth
@@ -50,9 +52,14 @@ namespace construction {
 
 	// How far off another foundation's outline a vertex still touches it: a snapped
 	// edge on a diagonal lands up to about 1 mm off the exact line after quantising,
-	// and that is the zero-gap case. One number for the placement validator and the
-	// floor groups (walls-with-height 17.4).
-	constexpr std::int64_t kFoundationTouchToleranceMm = 2;
+	// and a floor moved into another structure's frame is rounded again. One number
+	// for the placement validator, the merge, and the floor groups (walls-with-height 17.4).
+	constexpr std::int64_t kFoundationTouchToleranceMm = 4;
+
+	// The widest gap or overlap between a floor drawn and the one beside it that is closed for the player
+	// (ConstructionWorld::fitted): 10 m along a floor turned 0.3 degrees from it, more than two begun a
+	// structure's reach apart are turned by until near the poles.
+	constexpr std::int64_t kFloorGapClosedMm = 50;
 
 	// Lifecycle state kept minimal on purpose. The intermediate gameplay states
 	// from the design spec (clearing footprint, delivering materials, under
@@ -108,14 +115,13 @@ namespace construction {
 		ExtensionPending,  // extension or removal: the target already has an unmerged extension
 		RemovalPending,	   // extension or removal: the target already has a part waiting to be removed
 		UnknownRemoval,	   // the removal id is not in the store
-		NotAnExtension,	   // merge: the id is not a pending extension
-		ExtensionNotBuilt, // merge: the extension is still a blueprint
 		// Union failures, forwarded from geometry::BooleanStatus:
 		BooleanInvalidInput,
 		BooleanDisjoint,
 		BooleanPinchVertex,
 		BooleanResultHasHole,
-		StructureTooLarge, // past a structure's reach (StructureFrame.h), of the one it is part of or one of its own
+		ClosesRoundGround, // with the floors of its material it touches, it would close round open ground
+		StructureTooLarge, // past a structure's reach (StructureFrame.h), of the one it is part of or one of its own, or with what it touches
 	};
 
 	struct CommitResult {
@@ -184,6 +190,9 @@ namespace construction {
 		geometry::Vec2i64	   millimeters; // in its structure's frame
 		world::WorldPoint	   point;		// the same as a place
 		std::vector<SegmentId> segments; // incident segment ids, insertion order
+		// A merge of two floors joined walls here (mergeTouching): two that run straight on from one another are one wall as
+		// soon as both are built.
+		bool madeByMerge = false;
 	};
 
 	// A wall span between two vertices. `material` and `thicknessPreset` are
@@ -269,11 +278,59 @@ namespace construction {
 		bool ok() const { return status == SegmentStatus::Ok; }
 	};
 
-	// One structure and its pieces. A piece stays in the structure it was committed to: an extension or a removal in its
-	// target's, a wall in its foundation's, and any other piece in the nearest within kStructureJoinMillimeters whose
-	// reach takes it, or in one begun for it (StructureFrame.h). Two begun apart that grow into each other stay two,
-	// joined by pieces worked out when wanted (StructureJoins.h). Work over a structure reads in its frame, which
-	// reaches every piece of it.
+	// Built floors that touch, made one (ConstructionWorld::mergeTouching).
+	struct FloorMerge {
+		FoundationId  into = kInvalidFoundation;		// the older, or the target of an extension
+		FoundationId  from = kInvalidFoundation;		// gone from the store
+		ecs::EntityID intoEntity = ecs::kInvalidEntity;
+		ecs::EntityID fromEntity = ecs::kInvalidEntity; // the caller's to add to `intoEntity` and despawn
+		bool		  extension = false;
+	};
+
+	// What one wall's ECS mirror hands to another's, its wall gone from the store.
+	struct WallHandover {
+		enum class Reason : std::uint8_t {
+			RunsOn,		// the two are one wall now
+			SideBySide, // it stood against the other's side along the line where two floors met
+		};
+		Reason			  reason = Reason::RunsOn;
+		ecs::EntityID	  from = ecs::kInvalidEntity;
+		ecs::EntityID	  into = ecs::kInvalidEntity;
+		double			  share = 1.0; // of what `from` holds when its turn in the list comes
+		bool			  fromBuilt = false;
+		bool			  intoBuilt = false;
+		world::WorldPoint middle; // of the wall gone
+	};
+
+	// What mergeTouching changed, for the caller's entities and selection. A wall left with no entity is a piece of a split
+	// one, as after commitSegment, or one of `links`, short pieces the merge put in, which nobody drew or paid for.
+	struct Merged {
+		std::vector<FloorMerge>						 floors;		// in order
+		std::vector<WallHandover>					 handovers;		// in order
+		std::vector<SegmentId>						 links;
+		std::vector<std::pair<SegmentId, SegmentId>> replacedWalls; // each gone, with the wall that stands there now
+
+		[[nodiscard]] bool empty() const { return floors.empty() && replacedWalls.empty(); }
+	};
+
+	// Which pieces have a demolition order, which the store doesn't know.
+	struct ComingDown {
+		std::function<bool(const Foundation&)>	floor = [](const Foundation&) { return false; };
+		std::function<bool(const WallSegment&)> wall = [](const WallSegment&) { return false; };
+	};
+
+	// What a floor would be with every floor it touches of its own material, once all of them are built.
+	struct JoinedOutline {
+		geometry::Ring ring;
+		bool		   withOthers = false;
+		bool		   closesRoundGround = false; // no one outline, whatever else is built
+	};
+
+	// One structure and its pieces. An extension or a removal is in its target's, a wall in its foundation's, and any other
+	// piece in the nearest within kStructureJoinMillimeters whose reach takes it, or in one begun for it (StructureFrame.h).
+	// Two never touch: a floor drawn against both makes them the older one, the other's pieces moved into its frame, each
+	// corner rounded once, and one that would take them past its reach is refused. Work over a structure reads in its
+	// frame, which reaches every piece of it.
 	struct StructureGroup {
 		StructureId				  id = kInvalidStructure;
 		world::Frame			  frame;
@@ -323,11 +380,27 @@ namespace construction {
 		CommitResult commitExtension(FoundationId target, const world::Frame& frame, const geometry::Ring& ring);
 		CommitResult commitExtension(FoundationId target, const world::PointRing& ring);
 
-		// Merge a Built extension into its Built target: the target's ring becomes
-		// their union, walls hosted on the extension re-host onto the target, and the
-		// extension record is removed. Walls on the old shared edge stay where they
-		// are (they become interior). The caller despawns the extension's entity.
-		CommitStatus mergeExtension(FoundationId extension);
+		// Makes every two built floors that share a stretch of outline one: an extension and its target, and any two of one
+		// material, whichever was drawn or built first. The older keeps its id, its boards, and its entity, and its ring
+		// becomes the union. Walls that meet across the old line then share corners, two that run on in one line are one
+		// wall, and of two side by side along it one is left. Doors and windows stay where they are on the ground. A floor
+		// with a change pending on it (an extension, a removal, a demolition order) waits until that is over. Call it when
+		// the version has moved; the version moves again only when something changed.
+		Merged mergeTouching(const ComingDown& comingDown);
+
+		// `ring` as it is stored, in `frame`'s millimetres: a gap or an overlap of at most kFloorGapClosedMm between it and
+		// a floor beside it is closed, its corners moved onto that floor's outline. Two floors can be turned from each other
+		// by a hair, and the wedge between them is nothing a player drew. `of` is the floor it changes, if any.
+		[[nodiscard]] geometry::Ring fitted(const world::Frame& frame, geometry::Ring ring, FoundationId of = kInvalidFoundation) const;
+		// What a floor of `ring` and `material` would be once all is built and removed that is ordered. Both are in `frame`'s
+		// millimetres, and floors it doesn't reach are left out. `of` is the floor whose outline `ring` replaces, if any.
+		[[nodiscard]] JoinedOutline joinedOutline(
+			const world::Frame& frame, const geometry::Ring& ring, const std::string& material, FoundationId of = kInvalidFoundation
+		) const;
+		// Whether one structure's reach takes `ring` with everything it would touch.
+		[[nodiscard]] bool withinReach(const world::Frame& frame, const geometry::Ring& ring, FoundationId of = kInvalidFoundation) const {
+			return berthOf(frame, ring, of).has_value();
+		}
 
 		// The unmerged extension attached to `target`, or kInvalidFoundation.
 		FoundationId pendingExtensionOf(FoundationId target) const;
@@ -580,19 +653,23 @@ namespace construction {
 		Foundation*		  find(FoundationId id);
 		const Foundation* find(FoundationId id) const;
 
-		// The union of a target and its extension, each ring first given the other's points that lie on
-		// its edges. An extension's ends sit on the target's edges (a slanted edge's within a millimetre of
-		// its line), and the target itself is never changed for them, so the merge finds the
-		// stretch the two share corner for corner.
-		// Both rings are in one frame's millimetres, and so is the result.
-		[[nodiscard]] static geometry::BooleanResult unionSharingStretch(const geometry::Ring& target, const geometry::Ring& extension);
+		// The union of two floors that touch, each ring first given the other's corners on the line they share, which are
+		// within kFoundationTouchToleranceMm of it, and the outline left with no corner where it runs straight on. Both
+		// rings are in one frame's millimetres, and so is the result.
+		[[nodiscard]] static geometry::BooleanResult unionOfTouching(const geometry::Ring& floor, const geometry::Ring& added);
+
+		// mergeTouching's work (FloorMerge.cpp).
+		class WallJoiner;
+		// The first two floors that can be one, made one; false when there are none.
+		bool mergeNext(const ComingDown& comingDown, Merged& merged);
+		bool merge(FoundationId into, FoundationId from, const ComingDown& comingDown, Merged& merged);
 
 		// Structural invariant gate shared by commit and the edit paths, worked in the ring's structure's frame.
 		// `ignoreA`/`ignoreB` exclude foundations from the overlap check (the one
 		// edited in place, or an extension and its target). On success `ring` is
 		// left CCW-normalized.
 		CommitStatus validateStructure(
-			geometry::Ring& ring, StructureId structure, const world::Frame& frame, FoundationId ignoreA, FoundationId ignoreB = kInvalidFoundation
+			geometry::Ring& ring, const world::Frame& frame, FoundationId ignoreA, FoundationId ignoreB = kInvalidFoundation
 		) const;
 
 		struct Structure {
@@ -604,14 +681,33 @@ namespace construction {
 			StructureId	   structure = kInvalidStructure;
 			world::Frame   frame;
 			geometry::Ring points;
+			// The structures it would touch, to be made part of `structure`.
+			std::vector<StructureId> gathered;
 		};
 		// `points`, millimetres in `frame`, in structure `structure`; nullopt past its reach.
 		[[nodiscard]] std::optional<Berth> berthIn(StructureId structure, const world::Frame& frame, const geometry::Ring& points) const;
 		// The structure nearest `points` within kStructureJoinMillimeters whose reach takes them, else a new one;
 		// nullopt when they are too far apart for any.
 		[[nodiscard]] std::optional<Berth> berthNear(const world::Frame& frame, const geometry::Ring& points) const;
-		// The berth's structure, begun now if it is a new one.
+		// Where a floor goes: the oldest structure it touches, or that its own `of` is part of, when that one's reach takes it
+		// and the pieces of the others; where it touches none, as berthNear.
+		[[nodiscard]] std::optional<Berth> berthOf(const world::Frame& frame, const geometry::Ring& points, FoundationId of) const;
+		// The berth's structure, begun now if it is a new one, with those it gathers made part of it.
 		StructureId settle(const Berth& berth);
+		// Structure `from`'s points in `into`'s millimetres, in the order of the store's; nullopt when some are past its reach.
+		struct MovedPieces {
+			std::vector<geometry::Ring> rings;
+			std::vector<geometry::Ring> removed;
+			std::vector<geometry::Ring> left;
+			std::vector<geometry::Ring> lines;
+			std::vector<geometry::Ring> corners;
+		};
+		[[nodiscard]] std::optional<MovedPieces> piecesMoved(StructureId from, StructureId into) const;
+		void									 moveStructure(StructureId from, StructureId into);
+		// Puts the walls on `floor` that new rounding left a hair over its edge back on it, a millimetre or two in.
+		void keepWallsOn(FoundationId floor);
+		// Gives `foundation` the ring `points`, in `frame`'s millimetres.
+		CommitStatus reshape(Foundation& foundation, const world::Frame& frame, const geometry::Ring& points);
 		// Drops each structure with no piece left.
 		void pruneStructures();
 

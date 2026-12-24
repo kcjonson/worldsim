@@ -3,7 +3,6 @@
 #include "construction/OpeningGeometry.h"
 #include "construction/SeamClosure.h"
 #include "construction/StructureFrame.h"
-#include "construction/StructureJoins.h"
 
 #include <assets/ConstructionRegistry.h>
 #include <boolean/RingBoolean.h>
@@ -89,10 +88,9 @@ namespace construction {
 		/// The closures the walls are drawn joined by: the built walls' own, which rooms and nav go by, and then those
 		/// that count a blueprint, so a wall not yet built is drawn joined to the wall it will close against.
 		std::vector<SeamClosure> drawnClosures(const ConstructionWorld& world, const StructureGroup& structure) {
-			using Key = std::tuple<SeamClosureShape, SegmentId, SegmentId, VertexId, VertexId, geometry::Ring>;
+			using Key = std::tuple<SeamClosureShape, SegmentId, SegmentId, VertexId, VertexId>;
 			const auto keyOf = [](const SeamClosure& closure) {
-				// Two walls of joined structures can have several pieces between them.
-				return Key{closure.shape, closure.wall, closure.partner, closure.end, closure.partnerEnd, closure.acrossStructures ? closure.fill : geometry::Ring{}};
+				return Key{closure.shape, closure.wall, closure.partner, closure.end, closure.partnerEnd};
 			};
 			std::vector<SeamClosure> closures = seamClosures(world, structure, SeamWalls::Built);
 			std::set<Key>			 held;
@@ -228,7 +226,6 @@ namespace construction {
 	wallGraphShapes(const ConstructionWorld& world, const StructureGroup& structure, double taperFraction, WallShapeWork* work) {
 		const world::Frame&					 frame = structure.frame;
 		std::vector<WallGraph>				 graphs = wallGraphs(world, structure);
-		const std::size_t					 ownGraphs = graphs.size();
 		std::unordered_map<SegmentId, Place> placeOf;
 		for (std::size_t graph = 0; graph < graphs.size(); ++graph) {
 			for (std::size_t member = 0; member < graphs[graph].segments.size(); ++member) {
@@ -242,20 +239,6 @@ namespace construction {
 		// foundations meet at the corner) and less the ground of the closures before it, so the pieces tile with the
 		// walls. Graphs a closure joins are one shape. Only the rings whose boxes meet the fill's are cut from it,
 		// found in a tree, so a closure costs what stands beside it and no more.
-		const std::vector<SeamClosure> closures = drawnClosures(world, structure);
-		// The walls of a joined structure bound the ground between the two and are cut from it. They come after this
-		// one's own, and are in no shape here.
-		if (std::ranges::any_of(closures, &SeamClosure::acrossStructures)) {
-			StructureGroup others = joinedWith(world, structure);
-			others.frame = frame;
-			std::erase_if(others.walls, [&structure](SegmentId wall) { return structure.holdsWall(wall); });
-			for (WallGraph& graph : wallGraphs(world, others)) {
-				for (std::size_t member = 0; member < graph.segments.size(); ++member) {
-					placeOf.emplace(graph.segments[member], Place{graphs.size(), member});
-				}
-				graphs.push_back(std::move(graph));
-			}
-		}
 		std::vector<PendingFill>	pendingFills;
 		std::vector<PendingSeamEnd> pendingEnds;
 		std::vector<std::size_t>	joined(graphs.size());
@@ -266,7 +249,7 @@ namespace construction {
 			}
 			return graph;
 		};
-		if (!closures.empty()) {
+		if (const std::vector<SeamClosure> closures = drawnClosures(world, structure); !closures.empty()) {
 			std::vector<GroundRing>							   ground;
 			std::vector<geometry::TreeBox>					   groundBoxes;
 			std::vector<std::vector<std::vector<std::size_t>>> junctionsAt(graphs.size()); // per graph and segment
@@ -408,9 +391,6 @@ namespace construction {
 				};
 				for (const Place& wall : walls) {
 					standsBetween(wall);
-				}
-				std::erase_if(walls, [ownGraphs](const Place& wall) { return wall.graph >= ownGraphs; });
-				for (const Place& wall : walls) {
 					if (seen.empty() || seen.back() != wall.graph) {
 						seen.push_back(wall.graph);
 					}
@@ -499,7 +479,7 @@ namespace construction {
 
 		// The shapes: each set of joined graphs, with the fills and seam ends that are its own.
 		std::vector<std::vector<std::size_t>> shapeGraphs(graphs.size());
-		for (std::size_t graph = 0; graph < ownGraphs; ++graph) {
+		for (std::size_t graph = 0; graph < graphs.size(); ++graph) {
 			shapeGraphs[shapeOf(graph)].push_back(graph);
 		}
 		std::vector<std::vector<std::size_t>> fillsOf(graphs.size());

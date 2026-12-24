@@ -19,7 +19,7 @@
 namespace construction {
 
 	// A new piece this close to a structure is built as part of it: farther than any join, seam, snap, or clearance
-	// between two pieces reaches, so only structures begun apart can meet.
+	// between two pieces reaches.
 	inline constexpr std::int64_t kStructureJoinMillimeters = 64'000;
 
 	// Whether every point, in a structure's own millimetres, is within a structure's reach of its frame's origin
@@ -34,13 +34,10 @@ namespace construction {
 	// nullopt where `to` does not reach them all.
 	[[nodiscard]] std::optional<geometry::Ring> movedToFrame(const world::Frame& from, const world::Frame& to, const geometry::Ring& points);
 
-	// Whether two floors stand on the same ground, both in one frame. A foundation of another structure was rounded in
-	// other numbers, so an edge the two share can cross by a millimetre or two; its corners are put on the outline they
-	// touch first.
-	[[nodiscard]] bool sharesGround(const geometry::Ring& ring, const geometry::Ring& other, bool oneStructure);
-
-	// How far one frame's axes are turned from another's, in radians: none on the flat map.
-	[[nodiscard]] double turnBetween(const world::Frame& first, const world::Frame& second);
+	// Whether two floors stand on the same ground, both in one frame. What is within kFoundationTouchToleranceMm only
+	// touches: an edge the two share can cross by a millimetre or two where a merge straightened an outline, or where the
+	// two were rounded in different numbers.
+	[[nodiscard]] bool sharesGround(const geometry::Ring& ring, const geometry::Ring& other);
 
 	// Every piece `frame` reaches whole, as one group read in `frame`: what a tool or a check working in a frame at its
 	// subject reads (a validator, a snap, a drawn wall's outline).

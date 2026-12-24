@@ -79,8 +79,7 @@ namespace construction {
 	/// Every wall graph of `structure`, in a stable order (by smallest segment id): the walls connected through shared
 	/// vertices, and through the seam closures between graphs, among built walls (seamClosures with
 	/// SeamWalls::Built) and then among every wall (SeamWalls::Every), so walls on two foundations that close a seam are
-	/// one shape with the closure's ground in it. The ground of a join to a structure begun later is in the shape of this
-	/// one's wall, and the other's walls stay in shapes of their own. Its bands are each graph's own. A segment with a missing vertex, no
+	/// one shape with the closure's ground in it. Its bands are each graph's own. A segment with a missing vertex, no
 	/// length, or an unknown thickness preset is left out.
 	[[nodiscard]] std::vector<WallGraphShape>
 	wallGraphShapes(const ConstructionWorld& world, const StructureGroup& structure, double taperFraction, WallShapeWork* work = nullptr);

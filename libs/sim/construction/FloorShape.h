@@ -56,6 +56,10 @@ namespace construction {
 	///    south-west to north-east.
 	[[nodiscard]] geometry::Vec2i64 floorDirectionOf(const geometry::Ring& ring, const FloorDirectionRule& rule);
 
+	/// The boards' direction of a floor in frame `from`, as `to` has it.
+	[[nodiscard]] geometry::Vec2i64
+	floorDirectionIn(const world::Frame& from, const world::Frame& to, const geometry::Vec2i64& direction);
+
 	/// A direction's bearing in degrees clockwise from north, folded into [0, 180): 90 runs east to west, 0 north to
 	/// south.
 	[[nodiscard]] double floorBearingDegrees(const geometry::Vec2i64& direction);

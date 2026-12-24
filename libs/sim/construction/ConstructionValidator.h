@@ -107,7 +107,7 @@ namespace construction {
 		OpeningOverlap,			// overlaps another opening already on the same segment
 		OpeningOntoWall,		// within the margin of where a seam closure meets its wall: a neighbour's wall end, or one back to back
 		// Foundation clearance: another foundation is closer than pathing clearance
-		// without touching it (edge to edge is the only legal small gap, within kJoinGapMillimeters between two structures).
+		// without touching it (snapped edge-to-edge is the only legal small gap).
 		TooCloseToFoundation,
 		// Foundation Modify codes. Shape, area, overlap, and clearance failures of
 		// the resulting outline reuse the codes above.
@@ -128,6 +128,14 @@ namespace construction {
 		BeingDemolished,		  // the target is marked for demolition
 		// A wall, or a new foundation's edge, on a part of a foundation a pending removal is taking off.
 		BeingRemoved,
+		// What touches becomes one foundation once it is built, so the outline all of it will have is held to the rules
+		// too, and what could never be one outline is refused as it is drawn.
+		ClosesRoundGround,	  // the one foundation would have a hole
+		TooFarFromStart,	  // past the reach of the structure it would be part of (StructureFrame.h)
+		JoinedTooManyPoints,  // the rest are the shape codes above, of the one outline
+		JoinedAngleTooSharp,
+		JoinedEdgesTooClose,
+		JoinedAreaTooLarge,
 	};
 
 	// Tolerance on an opening's margin shortfall when it is revalidated after a trial split: the split rescales t in
@@ -247,8 +255,9 @@ namespace construction {
 		[[nodiscard]] ValidationResult validatePoint(const geometry::Ring& points, geometry::Vec2i64 candidate) const;
 
 		// Validate the closed polygon `ring` (>= 3 points, closing edge implicit)
-		// against every constraint including area and overlap. Used to gate commit.
-		[[nodiscard]] ValidationResult validateRing(const geometry::Ring& ring) const;
+		// against every constraint including area and overlap, and what it will be one
+		// foundation with, all those of `material` it touches. Used to gate commit.
+		[[nodiscard]] ValidationResult validateRing(const geometry::Ring& ring, const std::string& material) const;
 
 		// --- Foundation Modify -----------------------------------------------
 
@@ -337,9 +346,9 @@ namespace construction {
 		// bands leave open ground between them narrower than the clearance. Zero is no gap (the bands touch), and so
 		// is ground a wall stands in (a third wall between two partitions meeting it from either side); a corner of
 		// walls joined through walls near both, at the junction angle or more and with no free end in the gap, is no
-		// gap either, and nor is one a piece of a join between two structures fills (StructureJoins.h). A free end is an end no other wall meets, the open end of a chain still being drawn included,
-		// so the set of walls gets the same answer whatever order they were drawn in. Across a seam of one structure the
-		// seam rule judges instead. The walls that matter are found by how near their centre lines come to an added wall's.
+		// gap either. A free end is an end no other wall meets, the open end of a chain still being drawn included,
+		// so the set of walls gets the same answer whatever order they were drawn in. Across a seam the seam rule
+		// judges instead. The walls that matter are found by how near their centre lines come to an added wall's.
 		[[nodiscard]] ClearanceVerdict checkWallClearance(const ConstructionWorld& after, const std::vector<AddedWall>& added) const;
 
 		// Cheap lower bound for a wall point that has no direction yet (a chain's first point): refuses a
@@ -472,6 +481,9 @@ namespace construction {
 		// validateRing and validateModify so a drawn foundation and a modified one obey
 		// one rule.
 		[[nodiscard]] ValidationResult checkOutline(geometry::Ring ring, FoundationId ignore) const;
+		// The outline `ring` will have with everything of `material` it touches once all is built (joinedOutline), and whether
+		// one structure reaches it all. `replaces` is the foundation whose outline `ring` is, if any.
+		[[nodiscard]] ValidationResult checkJoined(const geometry::Ring& ring, const std::string& material, FoundationId replaces) const;
 
 		// Whether `point`, an end of a Modify chain on `ring`, is off every corner but closer than the
 		// minimum vertex spacing to one: the outline it makes would refuse it as points too close.

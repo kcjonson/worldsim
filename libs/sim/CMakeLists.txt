@@ -103,6 +103,7 @@ add_library(sim
     construction/BuilderSpots.cpp
     construction/ConstructionWorld.cpp
     construction/CornerAngles.cpp
+    construction/FloorMerge.cpp
     construction/FloorShape.cpp
     construction/ConstructionValidator.cpp
     construction/ItemClearance.cpp
@@ -116,7 +117,7 @@ add_library(sim
     construction/SnapGuidesDetail.cpp
     construction/SnapLengthsDetail.cpp
     construction/StructureFrame.cpp
-    construction/StructureJoins.cpp
+    construction/SightJoins.cpp
     construction/WallJoin.cpp
     construction/WallShape.cpp
     construction/WallSides.cpp

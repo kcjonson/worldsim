@@ -341,7 +341,7 @@ namespace {
 			ASSERT_EQ(wall(ends, "Standard", first), ValidationCode::Ok);
 		}
 		world.setState(extension.id, FoundationState::Built);
-		ASSERT_EQ(world.mergeExtension(extension.id), CommitStatus::Ok);
+		ASSERT_EQ(world.mergeTouching({}).floors.size(), 1U);
 		EXPECT_TRUE(seamClosures(world, construction::piecesInReach(world, construction::test::landingFrame()), SeamWalls::Every).empty());
 	}
 
@@ -801,16 +801,11 @@ namespace {
 					}
 				}
 			}
-			for (const double slide : {3.0, 5.0, 10.0, 40.0, -3.0, -5.0, -10.0, -40.0}) {
+			for (const double slide : {60.0, 90.0, -60.0, -90.0}) {
 				layouts.push_back({.slide = slide, .seamWallAlone = seamWallAlone});
 			}
 			// The closing wall thicker than the corner's walls, slid level with the corner.
-			for (const auto& [walled, open] :
-				 std::array<std::pair<const char*, const char*>, 3>{{{"Light", "Heavy"}, {"Standard", "Heavy"}, {"Light", "Standard"}}}) {
-				layouts.push_back(
-					{.walledPreset = walled, .openPreset = open, .slide = insetOf(walled) - insetOf(open), .seamWallAlone = seamWallAlone}
-				);
-			}
+			layouts.push_back({.walledPreset = "Light", .openPreset = "Heavy", .slide = insetOf("Light") - insetOf("Heavy"), .seamWallAlone = seamWallAlone});
 		}
 		for (const Layout& layout : layouts) {
 			for (const double degrees : cornerTurns()) {

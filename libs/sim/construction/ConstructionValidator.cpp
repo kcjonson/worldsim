@@ -7,7 +7,6 @@
 #include "SnapEngine.h"
 #include "SnapGuidesDetail.h"
 #include "StructureFrame.h"
-#include "StructureJoins.h"
 #include "WallJoin.h"
 
 #include "../ecs/components/StructureBlueprint.h"
@@ -15,7 +14,6 @@
 #include <assets/ConstructionRegistry.h>
 
 #include <boolean/RingBoolean.h>
-#include <globe/StructureJoin.h>
 #include <offset/WallOffset.h>
 #include <polygon/ChainSplice.h>
 #include <polygon/Polygon.h>
@@ -30,7 +28,6 @@
 #include <map>
 #include <numbers>
 #include <optional>
-#include <set>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -467,16 +464,12 @@ namespace construction {
 			// a free end within the clearance of the other (an end stopping short of a wall leaves a slit); an end that
 			// may close a seam against a neighbour's wall is the seam rule's. Measured as drawn: rounding to the
 			// millimetre moves a band face by up to the seam slack, so a gap drawn at the clearance is never refused for
-			// where its corners land. Two walls of joined structures that a piece joins (StructureJoins.h) leave no gap,
-			// however their floors face: whatever is left beside the piece leads nowhere.
+			// where its corners land.
 			bool gap(std::size_t first, std::size_t second) {
 				const JudgedWall&  one = walls[first];
 				const JudgedWall&  other = walls[second];
 				const std::int64_t measured = clearance_ - kSeamSlackMm;
 				if (!bandsCloserThan(bandOf(first), bandOf(second), measured)) {
-					return false;
-				}
-				if (joinedAcross(first, second)) {
 					return false;
 				}
 				std::vector<std::size_t> between;
@@ -555,24 +548,8 @@ namespace construction {
 				const JudgedWall& other = walls[second];
 				const bool		  sharesVertex =
 					one.wall->v0 == other.wall->v0 || one.wall->v0 == other.wall->v1 || one.wall->v1 == other.wall->v0 || one.wall->v1 == other.wall->v1;
-				return linked_[key] = sharesVertex || joinedAcross(first, second) || (withinReach(first, second, kSeamSlackMm) && touching(bandOf(first), bandOf(second))) ||
+				return linked_[key] = sharesVertex || (withinReach(first, second, kSeamSlackMm) && touching(bandOf(first), bandOf(second))) ||
 									  endClosesAtSeamAgainst(first, second) || endClosesAtSeamAgainst(second, first);
-			}
-
-			// Whether `first` and `second` are walls of two structures and a piece joins them.
-			bool joinedAcross(std::size_t first, std::size_t second) {
-				const WallSegment& one = *walls[first].wall;
-				const WallSegment& other = *walls[second].wall;
-				if (one.structure == other.structure) {
-					return false;
-				}
-				if (!joins_) {
-					joins_.emplace();
-					for (const StructureJoin& join : navJoins(world_, piecesInReach(world_, frame_), SeamWalls::Every)) {
-						joins_->insert(std::minmax(join.firstWall, join.secondWall));
-					}
-				}
-				return joins_->contains(std::minmax(one.id, other.id));
 			}
 
 			// Whether a free end of `wall` is a wall end at `end`, coming from `from`, that may close a seam against
@@ -642,7 +619,6 @@ namespace construction {
 			std::map<std::pair<std::size_t, std::size_t>, bool>	 linked_;
 			std::map<std::pair<std::size_t, bool>, bool>		 endsClosing_;
 			std::map<std::pair<FoundationId, FoundationId>, bool> seams_;
-			std::optional<std::set<std::pair<SegmentId, SegmentId>>> joins_; // the walls pieces join, lower id first, once asked for
 		};
 
 		std::optional<geometry::Ring> bandOf(const ConstructionWorld& world, const world::Frame& frame, const WallSegment& wall) {
@@ -684,36 +660,20 @@ namespace construction {
 		// (snapped edge-to-edge) or keep at least `clearanceMm` apart; anything in
 		// between is a sliver no colonist can path through. Their boundaries don't
 		// cross (interiors are disjoint), so each gap narrows to a vertex of one
-		// ring and is probed there, vertex-to-edge, both ways. `touchMm` is how near counts as touching, and `turn` how far,
-		// in radians, two structures' frames are turned from each other: an edge drawn along the other's is out of line by
-		// as much, and the wedge that opens from where they touch is no fault of either.
-		bool foundationsTooClose(const geometry::Ring& a, const geometry::Ring& b, std::int64_t clearanceMm, std::int64_t touchMm, double turn) {
+		// ring and is probed there, vertex-to-edge, both ways.
+		bool foundationsTooClose(const geometry::Ring& a, const geometry::Ring& b, std::int64_t clearanceMm) {
 			// Judged per vertex, so touching in one place never excuses a sliver in
 			// another: a vertex closer than clearance to the other ring is a violation
 			// unless that vertex itself touches it. Where a shared run ends and one
 			// edge angles away, the vertex at the end of the run is the touching one.
-			const double sineOfTurn = std::sin(turn);
-			const auto	 opensByTheTurn = [&](const geometry::Ring& points, std::size_t corner, const geometry::Ring& edges, const geometry::Vec2i64& along) {
-				  for (const std::size_t step : {std::size_t{1}, points.size() - 1}) {
-					  const geometry::Vec2i64& from = points[(corner + step) % points.size()];
-					  const geometry::Vec2i64  run = points[corner] - from;
-					  const double			   lengths = std::sqrt(geometry::dot(run, run).toDouble() * geometry::dot(along, along).toDouble());
-					  if (std::abs(geometry::cross(run, along).toDouble()) <= sineOfTurn * lengths && geometry::vertexTouchesRing(from, edges, touchMm)) {
-						  return true;
-					  }
-				  }
-				  return false;
-			};
-			auto sliverFrom = [&](const geometry::Ring& points, const geometry::Ring& edges) {
+			auto sliverFrom = [clearanceMm](const geometry::Ring& points, const geometry::Ring& edges) {
 				const std::size_t n = edges.size();
-				for (std::size_t corner = 0; corner < points.size(); ++corner) {
-					const geometry::Vec2i64& p = points[corner];
-					if (geometry::vertexTouchesRing(p, edges, touchMm)) {
+				for (const auto& p : points) {
+					if (geometry::vertexTouchesRing(p, edges, kFoundationTouchToleranceMm)) {
 						continue;
 					}
 					for (std::size_t i = 0; i < n; ++i) {
-						if (geometry::closerThanToSegment(p, edges[i], edges[(i + 1) % n], clearanceMm) &&
-							!(turn > 0.0 && opensByTheTurn(points, corner, edges, edges[(i + 1) % n] - edges[i]))) {
+						if (geometry::closerThanToSegment(p, edges[i], edges[(i + 1) % n], clearanceMm)) {
 							return true;
 						}
 					}
@@ -1046,6 +1006,18 @@ namespace construction {
 				return "being demolished";
 			case ValidationCode::BeingRemoved:
 				return "being removed";
+			case ValidationCode::ClosesRoundGround:
+				return "would close round open ground";
+			case ValidationCode::TooFarFromStart:
+				return "too far from where the building began";
+			case ValidationCode::JoinedTooManyPoints:
+				return "too many points once joined";
+			case ValidationCode::JoinedAngleTooSharp:
+				return "corner too tight once joined";
+			case ValidationCode::JoinedEdgesTooClose:
+				return "edges too close once joined";
+			case ValidationCode::JoinedAreaTooLarge:
+				return "area too large once joined";
 		}
 		return {};
 	}
@@ -1235,12 +1207,47 @@ namespace construction {
 		return checkShape(chain, /*closed=*/false);
 	}
 
-	ValidationResult ConstructionValidator::validateRing(const geometry::Ring& ring) const {
+	ValidationResult ConstructionValidator::validateRing(const geometry::Ring& ring, const std::string& material) const {
 		if (ring.size() < 3) {
 			return {ValidationCode::TooFewPoints, 0, 0, static_cast<double>(ring.size())};
 		}
 
-		return checkOutline(ring, kInvalidFoundation);
+		const ValidationResult own = checkOutline(ring, kInvalidFoundation);
+		return own.ok() ? checkJoined(ring, material, kInvalidFoundation) : own;
+	}
+
+	ValidationResult
+	ConstructionValidator::checkJoined(const geometry::Ring& ring, const std::string& material, FoundationId replaces) const {
+		const geometry::Ring stored = world_->fitted(frame_, ring, replaces);
+		if (!world_->withinReach(frame_, stored, replaces)) {
+			return {ValidationCode::TooFarFromStart, 0, 0, 0.0};
+		}
+		const JoinedOutline joined = world_->joinedOutline(frame_, stored, material, replaces);
+		if (joined.closesRoundGround) {
+			return {ValidationCode::ClosesRoundGround, 0, 0, 0.0};
+		}
+		if (!joined.withOthers) {
+			return {};
+		}
+		if (static_cast<int>(joined.ring.size()) > constraints_->maxPoints) {
+			return {ValidationCode::JoinedTooManyPoints, 0, 0, static_cast<double>(joined.ring.size())};
+		}
+		// The corners named would be the joined outline's, none the tool could point at.
+		switch (const ValidationResult shape = checkShape(joined.ring, /*closed=*/true); shape.code) {
+			case ValidationCode::Ok:
+				break;
+			case ValidationCode::AngleTooSharp:
+				return {ValidationCode::JoinedAngleTooSharp, 0, 0, shape.measuredValue};
+			case ValidationCode::EdgeClearanceTooSmall:
+				return {ValidationCode::JoinedEdgesTooClose, 0, 0, shape.measuredValue};
+			default:
+				return {shape.code, 0, 0, shape.measuredValue};
+		}
+		const double area = std::abs(geometry::signedAreaSquareMeters(joined.ring));
+		if (area > static_cast<double>(constraints_->maxAreaSquareMeters)) {
+			return {ValidationCode::JoinedAreaTooLarge, 0, 0, area};
+		}
+		return {};
 	}
 
 	ValidationResult ConstructionValidator::checkOutline(geometry::Ring ring, FoundationId ignore) const {
@@ -1267,14 +1274,8 @@ namespace construction {
 		// Overlap and clearance against committed foundations. The world's commit
 		// path re-checks overlap with CCW-normalized winding; doing it here gives the
 		// same reject at draw time so the user never gets a click the commit refuses.
+		ring = world_->fitted(frame_, std::move(ring), ignore);
 		geometry::ensureCounterClockwise(ring);
-		const Foundation* changing = world_->get(ignore);
-		StructureId		  structure = changing != nullptr ? changing->structure : kInvalidStructure;
-		if (changing == nullptr) {
-			if (const std::vector<StructureId> near = structuresNear(*world_, frame_, ring); !near.empty()) {
-				structure = near.front();
-			}
-		}
 		for (const Foundation& other : world_->foundations()) {
 			if (other.id == ignore) {
 				continue;
@@ -1283,13 +1284,10 @@ namespace construction {
 			if (!otherRing) {
 				continue;
 			}
-			const bool oneStructure = other.structure == structure;
-			if (sharesGround(ring, *otherRing, oneStructure)) {
+			if (sharesGround(ring, *otherRing)) {
 				return {ValidationCode::OverlapsExisting, 0, 0, 0.0};
 			}
-			const std::int64_t touch = oneStructure ? kFoundationTouchToleranceMm : geometry::globe::kJoinGapMillimeters - 1;
-			const double	   turn = oneStructure ? 0.0 : turnBetween(frame_, world_->structureFrame(other.structure));
-			if (foundationsTooClose(ring, *otherRing, c.pathingClearanceMm, touch, turn)) {
+			if (foundationsTooClose(ring, *otherRing, c.pathingClearanceMm)) {
 				return {ValidationCode::TooCloseToFoundation, 0, 0, 0.0};
 			}
 		}
@@ -1461,6 +1459,11 @@ namespace construction {
 		FoundationModifyResult result;
 		result.subtract = subtract;
 		result.validation = checkOutline(splice.outline, targetId);
+		if (result.validation.ok()) {
+			// What is added to a built foundation is one of its own until it is built.
+			const bool extends = !subtract && target->state == FoundationState::Built;
+			result.validation = checkJoined(extends ? splice.piece : splice.outline, target->material, extends ? kInvalidFoundation : targetId);
+		}
 		if (!result.validation.ok()) {
 			return reject(result.validation);
 		}

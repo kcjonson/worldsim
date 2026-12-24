@@ -230,6 +230,18 @@ namespace construction {
 		return chosen;
 	}
 
+	geometry::Vec2i64 floorDirectionIn(const world::Frame& from, const world::Frame& to, const geometry::Vec2i64& direction) {
+		constexpr double	 kReachMillimeters = 1'000'000.0;
+		const double		 scale = kReachMillimeters / lengthOf(direction);
+		const geometry::Ring run{
+			{0, 0},
+			{geometry::roundHalfUp(static_cast<double>(direction.x) * scale), geometry::roundHalfUp(static_cast<double>(direction.y) * scale)}
+		};
+		const std::optional<geometry::Ring> moved = movedToFrame(from, to, run);
+		// Between frames that aren't turned from each other it stays as it was, exactly.
+		return !moved || moved->back() - moved->front() == run.back() ? direction : folded(moved->back() - moved->front());
+	}
+
 	double floorBearingDegrees(const geometry::Vec2i64& direction) {
 		const geometry::Vec2i64 along = folded(direction);
 		const double			bearing = std::atan2(static_cast<double>(along.x), -static_cast<double>(along.y)) * 180.0 / std::numbers::pi;
