@@ -1870,9 +1870,9 @@ namespace world_sim {
 			int w = 0;
 			int h = 0;
 			cedar::Primitives::getLogicalViewport(w, h);
-			const world::VisibleArea visible = m_ctx.camera->visibleArea(w, h, m_ctx.pixelsPerMeter);
-			const glm::vec2			 low(devMetersFromLanding(visible.low));
-			const glm::vec2			 high = low + glm::vec2(visible.sizeMeters);
+			const world::GroundBox visible = m_ctx.camera->visibleGround(w, h, m_ctx.pixelsPerMeter).boxFrom(devLandingPoint());
+			const glm::vec2		   low(visible.low);
+			const glm::vec2		   high = low + glm::vec2(visible.size);
 			rect = {low.x, low.y, high.x, high.y};
 		}
 		if (!assets::floraRectWithinLimits(rect)) {
