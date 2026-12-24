@@ -17,6 +17,10 @@
 #include <limits>
 #include <unordered_set>
 
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <intrin.h>
+#endif
+
 namespace worldview {
 
 	namespace {
@@ -65,6 +69,26 @@ namespace worldview {
 				std::abs(half.x * cosine) + std::abs(half.y * sine), std::abs(half.x * sine) + std::abs(half.y * cosine)
 			};
 			return {centre - reach, centre + reach};
+		}
+
+		/// Asks for the upright some items on. The stream goes through each chunk's list in order when the chunk is laid
+		/// out at its turn, and hops about in it when it has turned since, by which a wide view waits on memory for
+		/// milliseconds.
+		void fetchAhead(const std::vector<assets::DepthSortItem>& items, const assets::DepthSortItem& item) {
+			constexpr std::size_t kItemsAhead = 24;
+			constexpr std::size_t kLineBytes = 64;
+			const auto			  index = static_cast<std::size_t>(&item - items.data()) + kItemsAhead;
+			if (index >= items.size()) {
+				return;
+			}
+			const char* const upright = reinterpret_cast<const char*>(items[index].upright);
+			for (std::size_t line = 0; line < sizeof(assets::Upright); line += kLineBytes) {
+#if defined(_MSC_VER) && !defined(__clang__)
+				_mm_prefetch(upright + line, _MM_HINT_T0);
+#else
+				__builtin_prefetch(upright + line);
+#endif
+			}
 		}
 	} // namespace
 
@@ -911,6 +935,7 @@ namespace worldview {
 		// One walk of the stream: each upright is classified, bounded on the screen by the level its
 		// template draws this frame, and placed in a run as it comes.
 		for (const assets::DepthSortItem& item : items) {
+			fetchAhead(items, item);
 			const assets::Upright& upright = *item.upright;
 
 			// A wall's depth strip: drawn as an index range of its graph's view, placed like any instanced entity with

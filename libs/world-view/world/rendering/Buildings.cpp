@@ -13,7 +13,7 @@
 namespace worldview {
 
 	namespace {
-		constexpr double kCellMeters = 32.0;
+		constexpr double kCellMeters = 8.0; // a house or two each: a frame asks some hundreds of times
 		constexpr auto	 kCellsAcross = static_cast<std::int32_t>(static_cast<double>(world::kChunkWorldSize) / kCellMeters);
 		constexpr double kTouchMeters = static_cast<double>(construction::kFoundationTouchToleranceMm) * 0.001;
 
@@ -51,8 +51,11 @@ namespace worldview {
 
 	double Buildings::Shape::distance(world::WorldPoint place) const {
 		constexpr double kFar = std::numeric_limits<double>::max();
+		if (points.empty()) {
+			return kFar;
+		}
 		const glm::dvec2 at = world::offsetExact(from, place);
-		if (points.empty() || at.x < low.x - kEdgeMeters || at.y < low.y - kEdgeMeters || at.x > high.x + kEdgeMeters || at.y > high.y + kEdgeMeters) {
+		if (at.x < low.x - kEdgeMeters || at.y < low.y - kEdgeMeters || at.x > high.x + kEdgeMeters || at.y > high.y + kEdgeMeters) {
 			return kFar;
 		}
 		const bool closed = points.size() >= 3;
