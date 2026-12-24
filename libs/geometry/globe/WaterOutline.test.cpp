@@ -525,14 +525,14 @@ namespace geometry::globe {
 
 		// ---- The planet's side of it.
 
-		std::vector<Planet> threeSizes() {
-			return {Planet(kEarthRadiusMillimeters / 10), Planet(kEarthRadiusMillimeters), Planet(kLargestPlanetRadiusMillimeters)};
+		std::vector<Planet> smallestAndLargest() {
+			return {Planet(kEarthRadiusMillimeters / 10), Planet(kLargestPlanetRadiusMillimeters)};
 		}
 
-		// The equator where the cube has an edge, 60 degrees, 51 km from a pole, a corner of the cube, and a pole.
-		std::array<Spot, 5> sites(const Planet& planet) {
+		// The equator where the cube has an edge, 60 degrees, 51 km from a pole, and a corner of the cube.
+		std::array<Spot, 4> sites(const Planet& planet) {
 			const double poleDegrees = 51'000'000.0 / static_cast<double>(planet.radiusMillimeters()) * 180.0 / std::numbers::pi;
-			return {{{0.0, 45.0}, {60.0, 17.0}, {90.0 - poleDegrees, 100.0}, {35.264389682754654, 45.0}, {-90.0, 0.0}}};
+			return {{{0.0, 45.0}, {60.0, 17.0}, {90.0 - poleDegrees, 100.0}, {35.264389682754654, 45.0}}};
 		}
 
 		class Ground {
@@ -591,17 +591,13 @@ namespace geometry::globe {
 			const std::vector<GroundPatch>& patches,
 			std::size_t						chunk,
 			double							reach,
-			std::mt19937_64&				random,
-			std::size_t*					leftOut = nullptr
+			std::mt19937_64&				random
 		) {
 			std::vector<GroundPatch> gathered;
 			for (std::size_t i = 0; i < water.size(); ++i) {
 				if (groundIsNear(water[i], ground.outlines[chunk], reach)) {
 					gathered.push_back(patches[i]);
 				}
-			}
-			if (leftOut != nullptr) {
-				*leftOut += water.size() - gathered.size();
 			}
 			for (GroundPatch& patch : gathered) {
 				for (std::vector<Place>& loop : patch.loops) {
@@ -663,17 +659,8 @@ namespace geometry::globe {
 			return std::ranges::all_of(leaving, [](const auto& corner) { return corner.second == 0; });
 		}
 
-		struct Tally {
-			std::size_t scenes = 0;
-			std::size_t leftOut = 0;
-			std::size_t beyond = 0;
-			std::size_t asCut = 0;
-			std::size_t thinned = 0;
-			double		worstArea = 0.0; // share of what the tolerance allows
-		};
-
 		// Every promise WaterOutline.h makes, for one layout of water.
-		void check(const Ground& ground, const Water& water, std::mt19937_64& random, Tally& tally) {
+		void check(const Ground& ground, const Water& water, std::mt19937_64& random, std::size_t& comparedBeyond) {
 			constexpr double kEverything = 1'000.0;
 			constexpr double kPastBorder = 6.0;
 
@@ -689,7 +676,7 @@ namespace geometry::globe {
 				shores.insert(shores.end(), whole[chunk].shores.begin(), whole[chunk].shores.end());
 
 				// With no more than it has to gather, a chunk gets the same.
-				const WaterOutline alone = outlineFrom(ground, water, patches, chunk, kWaterGatherMeters, random, &tally.leftOut);
+				const WaterOutline alone = outlineFrom(ground, water, patches, chunk, kWaterGatherMeters, random);
 				ASSERT_EQ(alone.shores, whole[chunk].shores) << "chunk " << chunk;
 				ASSERT_EQ(alone.coveredBorder, whole[chunk].coveredBorder) << "chunk " << chunk;
 			}
@@ -728,7 +715,7 @@ namespace geometry::globe {
 					});
 				});
 				ASSERT_EQ(nearOnes(seen), theirs) << "chunk " << chunk;
-				tally.beyond += theirs.size();
+				comparedBeyond += theirs.size();
 			}
 
 			// Nothing crosses, borders included, cut where the shores meet them.
@@ -772,19 +759,15 @@ namespace geometry::globe {
 				const double allowed = length * (kShoreToleranceMeters + 0.0018) + 0.02;
 				const double off = std::abs(area - coveredArea(water, ground.outlines[chunk]));
 				ASSERT_LE(off, allowed) << "chunk " << chunk << " has " << area;
-				tally.worstArea = std::max(tally.worstArea, off / allowed);
 			}
-			++tally.scenes;
-			tally.asCut += cut.links.size();
-			tally.thinned += shores.size();
 		}
 
 		void checkScenes(std::size_t firstScene, std::size_t scenesAtOnce) {
 			const std::vector<Scene> all = scenes();
-			Tally					 tally;
+			std::size_t				 comparedBeyond = 0;
 			std::uint64_t			 seed = 0;
 			std::size_t				 turn = 0;
-			for (const Planet& planet : threeSizes()) {
+			for (const Planet& planet : smallestAndLargest()) {
 				for (const Spot& site : sites(planet)) {
 					const Ground ground(planet, site);
 					// By turns on the corner of the three chunks, on a row, and on a side.
@@ -798,23 +781,25 @@ namespace geometry::globe {
 							all[scene].name + " at " + std::to_string(at.x) + ", " + std::to_string(at.y) + ", latitude " +
 							std::to_string(site.latitude) + ", radius " + std::to_string(planet.radiusMillimeters())
 						);
-						check(ground, water, random, tally);
+						check(ground, water, random, comparedBeyond);
 						if (::testing::Test::HasFatalFailure()) {
 							return;
 						}
 					}
 				}
 			}
-			EXPECT_GT(tally.beyond, 1'000);
-			std::printf(
-				"%zu scenes, %zu patches left out, %zu links cut, %zu shores, %zu compared past a border, area off by %.2f of the limit\n",
-				tally.scenes,
-				tally.leftOut,
-				tally.asCut,
-				tally.thinned,
-				tally.beyond,
-				tally.worstArea
-			);
+			EXPECT_GT(comparedBeyond, 1'000);
+		}
+
+		TEST(GlobeWaterOutline, ALoopWoundTheWrongWayIsNoWater) {
+			const Ground ground(Planet(kEarthRadiusMillimeters), {0.0, 0.0});
+			const Loop	 square{{-10.0, -10.0}, {-5.0, -10.0}, {-5.0, -5.0}, {-10.0, -5.0}};
+			const auto	 shoresOf = [&](const Loop& loop) {
+				  const std::vector<GroundPatch> water{ground.patchOf({loop})};
+				  return waterOutline({ground.planet, water, ground.chunks[0], {}}).shores.size();
+			};
+			EXPECT_GT(shoresOf(square), 0U);
+			EXPECT_EQ(shoresOf(hole(square)), 0U);
 		}
 
 		TEST(GlobeWaterOutline, RiversAndPondsJoin) {

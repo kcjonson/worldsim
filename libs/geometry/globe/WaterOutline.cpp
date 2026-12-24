@@ -1,11 +1,13 @@
 #include "WaterOutline.h"
 
+#include "../core/BoxTree.h"
 #include "../core/Int128.h"
 #include "Arrangement.h"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 
 namespace geometry::globe {
 
@@ -75,9 +77,10 @@ namespace geometry::globe {
 						outside.push_back(spread(face, outside.size()));
 					}
 				}
+				const BoxTree	   tree(edgeBoxes());
 				std::vector<Depth> round(outside.size());
 				for (std::size_t piece = 0; piece < outside.size(); ++piece) {
-					round[piece] = depthFromOthers(piece, outside[piece]) - depths[outside[piece]];
+					round[piece] = depthFromOthers(tree, piece, outside[piece]) - depths[outside[piece]];
 				}
 				for (std::size_t face = 0; face < mesh.faces.size(); ++face) {
 					depths[face] = depths[face] + round[pieces[face]];
@@ -116,17 +119,36 @@ namespace geometry::globe {
 				return outside;
 			}
 
-			Depth depthFromOthers(std::size_t piece, std::size_t outside) const {
-				const Vec2i64 spot = flat[mesh.halfEdges[mesh.faces[outside].halfEdges.front()].origin];
-				Depth		  depth;
+			std::vector<TreeBox> edgeBoxes() const {
+				std::vector<TreeBox> boxes;
+				boxes.reserve(edges.size());
 				for (std::size_t edge = 0; edge < edges.size(); ++edge) {
+					const Vec2i64& from = flat[mesh.halfEdges[2 * edge].origin];
+					const Vec2i64& to = flat[mesh.halfEdges[2 * edge].target];
+					boxes.push_back(
+						{static_cast<double>(std::min(from.x, to.x)),
+						 static_cast<double>(std::min(from.y, to.y)),
+						 static_cast<double>(std::max(from.x, to.x)),
+						 static_cast<double>(std::max(from.y, to.y))}
+					);
+				}
+				return boxes;
+			}
+
+			Depth depthFromOthers(const BoxTree& tree, std::size_t piece, std::size_t outside) const {
+				const Vec2i64 spot = flat[mesh.halfEdges[mesh.faces[outside].halfEdges.front()].origin];
+				const double  east = static_cast<double>(spot.x);
+				const double  north = static_cast<double>(spot.y);
+				Depth		  depth;
+				// Only an edge that meets the ray east from the spot can count.
+				tree.each({east, north, std::numeric_limits<double>::infinity(), north}, [&](std::size_t edge) {
 					const HalfEdge& halfEdge = mesh.halfEdges[2 * edge];
 					const Vec2i64&	from = flat[halfEdge.origin];
 					const Vec2i64&	to = flat[halfEdge.target];
 					const bool		up = from.y <= spot.y && spot.y < to.y;
 					const bool		down = to.y <= spot.y && spot.y < from.y;
 					if ((!up && !down) || pieces[halfEdge.face] == piece) {
-						continue;
+						return;
 					}
 					const int side = cross(to - from, spot - from).sign();
 					if (up && side > 0) {
@@ -134,7 +156,7 @@ namespace geometry::globe {
 					} else if (down && side < 0) {
 						depth = depth - edges[edge].rise;
 					}
-				}
+				});
 				return depth;
 			}
 

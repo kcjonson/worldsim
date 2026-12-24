@@ -1,6 +1,7 @@
 #include "ShoreThinning.h"
 
 #include "../core/Vec2i64.h"
+#include "PlaceNumbers.h"
 #include "PlacePredicates.h"
 
 #include <glm/geometric.hpp>
@@ -20,12 +21,6 @@ namespace geometry::globe {
 
 		constexpr double kToleranceMillimeters = kShoreToleranceMeters * kMillimetersPerMeter;
 		constexpr double kLongestMillimeters = kLongestThinnedLineMeters * kMillimetersPerMeter;
-
-		using Numbers = std::array<std::int64_t, 3>;
-
-		Numbers numbersOf(const Place& place) {
-			return {place.x, place.y, place.z};
-		}
 
 		std::int64_t radiusOf(const Place& place) {
 			return std::max({std::abs(place.x), std::abs(place.y), std::abs(place.z)});
