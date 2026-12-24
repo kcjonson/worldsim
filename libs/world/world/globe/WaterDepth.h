@@ -14,8 +14,8 @@ namespace world::globe {
 	inline constexpr float kWaterDepthReach = 7.5F;
 
 	// Metres from the nearest shore of rivers and ponds at each point of a window, positive in the water, and no further than
-	// kWaterDepthReach. Empty without any water. Patches with a line between them in common count as one, so nothing shows
-	// where a river was cut into stretches. Each point's answer comes from the patches within reach of it alone.
+	// kWaterDepthReach. Empty without any water. All the patches are one water: a line that two have in common is no shore, and
+	// nor is one of a patch where it lies in another. Each point's answer comes from the patches within reach of it alone.
 	std::vector<float> waterDepth(const GroundMesh& mesh, const MeshWindow& window, std::span<const geometry::globe::GroundPatch> water);
 
 } // namespace world::globe

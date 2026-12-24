@@ -1,128 +1,60 @@
 #include "MeshSlope.h"
 
-#include <algorithm>
 #include <cmath>
-#include <cstddef>
-#include <optional>
 
 namespace world::globe {
 
-	namespace {
-
-		// Another row beside a point: the two points there that are nearest it.
-		class BesideRow {
-		  public:
-			BesideRow(const MeshWindow& window, std::int64_t row)
-				: run(window.run(row)) {}
-
-			struct Pair {
-				std::size_t west = 0;
-				std::size_t east = 0;
-				float		share = 0.0F; // of the way from one to the other
-
-				float of(const std::vector<float>& values) const { return values[west] + share * (values[east] - values[west]); }
-			};
-			// None when the window doesn't have them.
-			std::optional<Pair> at(double turn) {
-				const double place = turn * static_cast<double>(run.points);
-				const auto	 cell = static_cast<std::int64_t>(place);
-				if (cell != lastCell) {
-					west = cell == lastCell + 1 && lastCell >= 0 ? (west + 1 == run.points ? 0 : west + 1) : run.within(cell);
-					lastCell = cell;
-				}
-				const std::int64_t east = west + 1 == run.points ? 0 : west + 1;
-				if (west >= run.count || east >= run.count) {
-					return std::nullopt;
-				}
-				return Pair{
-					.west = run.offset + static_cast<std::size_t>(west),
-					.east = run.offset + static_cast<std::size_t>(east),
-					.share = static_cast<float>(place - static_cast<double>(cell)),
-				};
-			}
-
-		  private:
-			const MeshWindow::Run& run;
-			std::int64_t		   lastCell = -1;
-			std::int64_t		   west = 0;
-		};
-
-	} // namespace
-
-	std::vector<float> slopesOf(const GroundMesh& mesh, const MeshWindow& window, const std::vector<float>& values) {
-		const RowLattice&  rows = mesh.rows();
-		std::vector<float> out(values.size(), 0.0F);
-		for (std::int64_t row = window.firstRow(); row <= window.lastRow(); ++row) {
-			const MeshWindow::Run& run = window.run(row);
-			if (rows.isPole(row)) {
-				const std::int64_t	   ring = row > 0 ? row - 1 : row + 1;
-				const MeshWindow::Run& round = window.run(ring);
-				const auto			   away = static_cast<float>(std::abs(rows.northMeters(row) - rows.northMeters(ring)));
-				float				   steepest = 0.0F;
-				for (std::int64_t i = 0; i < round.count; ++i) {
-					steepest = std::max(steepest, std::abs(values[round.offset + static_cast<std::size_t>(i)] - values[run.offset]) / away);
-				}
-				out[run.offset] = steepest;
-				continue;
-			}
-			const std::int64_t southRow = std::max(row - 1, window.firstRow());
-			const std::int64_t northRow = std::min(row + 1, window.lastRow());
-			const auto		   apart = static_cast<float>(rows.northMeters(northRow) - rows.northMeters(southRow));
-			BesideRow		   south(window, southRow);
-			BesideRow		   north(window, northRow);
-			std::int64_t	   index = ((run.first % run.points) + run.points) % run.points;
-			const double	   lapPerPoint = 1.0 / static_cast<double>(run.points);
-			for (std::int64_t i = 0; i < run.count; ++i, ++index) {
-				if (index == run.points) {
-					index = 0;
-				}
-				const std::size_t  number = run.offset + static_cast<std::size_t>(i);
-				const std::int64_t west = i > 0 ? i - 1 : (run.isWholeRow() ? run.count - 1 : i);
-				const std::int64_t east = i + 1 < run.count ? i + 1 : (run.isWholeRow() ? 0 : i);
-				const float		   alongRow =
-					0.5F * (values[run.offset + static_cast<std::size_t>(east)] - values[run.offset + static_cast<std::size_t>(west)]);
-				const double turn = static_cast<double>(index) * lapPerPoint;
-				const auto	 pairSouth = south.at(turn);
-				const auto	 pairNorth = north.at(turn);
-				const float	 below = pairSouth ? pairSouth->of(values) : values[number];
-				const float	 above = pairNorth ? pairNorth->of(values) : values[number];
-				const float	 acrossRows = (above - below) / apart;
-				out[number] = std::sqrt(alongRow * alongRow + acrossRows * acrossRows);
-			}
-		}
-		return out;
-	}
-
-	void addSlopePoints(const GroundMesh& mesh, const MeshWindow& window, std::vector<std::uint8_t>& isWanted) {
-		if (std::ranges::find(isWanted, std::uint8_t{0}) == isWanted.end()) {
+	SlopeBlock::SlopeBlock(const Args& args)
+		: row(args.row),
+		  first(args.first),
+		  count(static_cast<std::int64_t>(args.turns.size())),
+		  runCount(args.window.run(args.row).count),
+		  isPole(args.mesh.rows().isPole(args.row)) {
+		assert(count > 0 && count <= kBlockPoints);
+		const RowLattice& rows = args.mesh.rows();
+		if (isPole) {
+			ringRow = row > 0 ? row - 1 : row + 1;
+			ringCount = args.window.run(ringRow).count;
+			apart = static_cast<float>(std::abs(rows.northMeters(row) - rows.northMeters(ringRow)));
 			return;
 		}
-		const std::vector<std::uint8_t> asked = isWanted;
-		for (std::int64_t row = window.firstRow(); row <= window.lastRow(); ++row) {
-			const MeshWindow::Run& run = window.run(row);
-			if (mesh.rows().isPole(row)) {
-				const MeshWindow::Run& round = window.run(row > 0 ? row - 1 : row + 1);
-				if (asked[run.offset] != 0) {
-					std::fill_n(isWanted.begin() + static_cast<std::ptrdiff_t>(round.offset), round.count, std::uint8_t{1});
-				}
-				continue;
-			}
-			BesideRow south(window, std::max(row - 1, window.firstRow()));
-			BesideRow north(window, std::min(row + 1, window.lastRow()));
-			window.eachIn(row, [&](std::int64_t, double turn, std::size_t number) {
-				if (asked[number] == 0) {
-					return;
-				}
-				const std::size_t last = run.offset + static_cast<std::size_t>(run.count) - 1;
-				isWanted[number > run.offset ? number - 1 : (run.isWholeRow() ? last : number)] = 1;
-				isWanted[number < last ? number + 1 : (run.isWholeRow() ? run.offset : number)] = 1;
-				for (BesideRow* beside : {&south, &north}) {
-					if (const auto pair = beside->at(turn)) {
-						isWanted[pair->west] = 1;
-						isWanted[pair->east] = 1;
-					}
-				}
-			});
+		const bool		   isWhole = args.window.run(row).isWholeRow();
+		const std::int64_t last = first + count - 1;
+		westOfFirst = first > 0 ? first - 1 : (isWhole ? runCount - 1 : first);
+		eastOfLast = last + 1 < runCount ? last + 1 : (isWhole ? 0 : last);
+		south.find(args.window, std::max(row - 1, args.window.firstRow()), args.turns);
+		north.find(args.window, std::min(row + 1, args.window.lastRow()), args.turns);
+		apart = static_cast<float>(rows.northMeters(north.row) - rows.northMeters(south.row));
+	}
+
+	void SlopeBlock::Beside::find(const MeshWindow& window, std::int64_t inRow, std::span<const double> turns) {
+		row = inRow;
+		const MeshWindow::Run& run = window.run(row);
+		const auto			   points = static_cast<double>(run.points);
+		const auto			   cell = static_cast<std::int64_t>(turns.front() * points);
+		const auto			   from = static_cast<double>(cell);
+		double				   least = 0.0;
+		double				   most = 0.0;
+		for (std::size_t i = 0; i < turns.size(); ++i) {
+			const double past = turns[i] * points - (from + static_cast<double>(i));
+			least = std::min(least, past);
+			most = std::max(most, past);
+			share[i] = static_cast<float>(past);
+		}
+		west = run.within(cell);
+		isStraight = least >= 0.0 && most < 1.0 && west + static_cast<std::int64_t>(turns.size()) < run.count;
+		if (isStraight) {
+			return;
+		}
+		for (std::size_t i = 0; i < turns.size(); ++i) {
+			const double	   place = turns[i] * points;
+			const auto		   own = static_cast<std::int64_t>(place);
+			const std::int64_t westward = run.within(own);
+			const std::int64_t eastward = westward + 1 == run.points ? 0 : westward + 1;
+			const bool		   hasBoth = westward < run.count && eastward < run.count;
+			share[i] = static_cast<float>(place - static_cast<double>(own));
+			wests[i] = hasBoth ? static_cast<std::int32_t>(westward) : -1;
+			easts[i] = hasBoth ? static_cast<std::int32_t>(eastward) : -1;
 		}
 	}
 
