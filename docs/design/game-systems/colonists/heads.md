@@ -58,9 +58,9 @@ The numbers belong to the person and never change. Choosing them in the settler 
 
 The camera looks down steeply, so a chin is partly hidden under the face. The game already moves the face up the head to show it while someone faces the viewer. The head's shape tips back with it, so the jaw and chin show too.
 
-In the sketch the tip was 34 degrees, and it looked right face on. On a head turned 40 degrees it looked like lolling, so the tip has to ease off sooner as the head turns. From the front, in the Gear tab, there's no tip.
+In the sketch the tip was 34 degrees, and it looked right face on. On a head turned 40 degrees it looked like lolling, so the tip has to ease off sooner as the head turns. From the front, in the Equipped tab, there's no tip.
 
-At the normal zoom a head is only about 8 pixels across, so head shapes show when the player zooms in and in the Gear tab.
+At the normal zoom a head is only about 8 pixels across, so head shapes show when the player zooms in and in the Equipped tab.
 
 ## Proof before it's built
 
