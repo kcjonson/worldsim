@@ -3,6 +3,7 @@
 #include "GroundAmounts.h"
 #include "GroundChunks.h"
 #include "GroundEdges.h"
+#include "PointBiomes.h"
 
 #include <globe/WaterOutline.h>
 #include <worldgen/globe/PlanetBiomes.h>
@@ -20,6 +21,12 @@ namespace world::globe {
 	// Rivers and ponds with any ground this near a chunk have to be there when it is made.
 	inline constexpr double kChunkWaterMeters = 20.0;
 
+	inline constexpr std::int64_t kShoresBeyondMeters = 7;
+
+	// How far past a chunk's border it knows the biomes. The next chunk's plants are chosen by them, and those within 18 m or so
+	// have a say in what grows here.
+	inline constexpr std::int64_t kBiomesBeyondMeters = 20;
+
 	struct ChunkGround {
 		ChunkName  name;
 		MeshWindow points; // the chunk's own, its borders and corners included
@@ -27,10 +34,15 @@ namespace world::globe {
 		// kGroundSurfaces.size() bytes for each point, in the order of `points`. See amountOf.
 		std::vector<std::uint8_t> amounts;
 
+		// The biome at each of its points, and at those within kBiomesBeyondMeters past the border, where it is what the
+		// neighbour has. See BiomeRegions::biomes.
+		PointBiomes biomes;
+
 		// Under water too.
 		GroundEdges edges;
 
-		// Its `shoresBeyond` is empty: for those, a chunk would have to look 20 m further.
+		// Its `shoresBeyond` are the shores within kShoresBeyondMeters past the border, for the distance to them. They may be
+		// kShoreToleranceMeters off what the neighbour has, as the chunk doesn't look the 20 m further that thinning them does.
 		geometry::globe::WaterOutline water;
 
 		// The same water told apart, for who walks there, where some of the chunk's can be waded. Where none can, both are
@@ -52,7 +64,7 @@ namespace world::globe {
 	};
 	ChunkGround makeChunkGround(const ChunkGroundArgs& args);
 
-	// The same, worked out over any window with the chunk and kGroundEdgeMeters round it. A larger one changes nothing.
+	// The same, worked out over any window with the chunk and kBiomesBeyondMeters round it. A larger one changes nothing.
 	ChunkGround makeChunkGround(const ChunkGroundArgs& args, const MeshWindow& window);
 
 } // namespace world::globe

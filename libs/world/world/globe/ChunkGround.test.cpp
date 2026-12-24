@@ -1,4 +1,5 @@
 #include "ChunkGround.h"
+#include "GroundAnswers.h"
 #include "GroundRules.h"
 #include "GroundSamples.test.h"
 #include "GroundTestWorld.h"
@@ -92,6 +93,15 @@ namespace {
 		return out;
 	}
 
+	world::Biome biomeOf(const ChunkGround& ground, const MeshPoint& point) {
+		return ground.biomes.at(point);
+	}
+
+	// All that is kept of a chunk's ground.
+	std::size_t bytesOf(const GroundChunks& chunks, const ChunkGround& ground) {
+		return ground.bytes() + GroundAnswers(chunks, ground, world::defaultSurfaceFieldParams(1)).bytes();
+	}
+
 	class ChunkGroundTests : public ::testing::TestWithParam<std::int64_t> {
 	  protected:
 		Planet						  planet{GetParam()};
@@ -138,13 +148,14 @@ TEST_P(ChunkGroundTests, NeighboursHaveTheSameBorder) {
 
 		const ChunkGround mine = make(name, river);
 		const ChunkGround theirs = make(other, river);
-		EXPECT_LE(std::max(mine.bytes(), theirs.bytes()), 3'100'000U);
-		EXPECT_LE(std::max(mine.noiseSamples, theirs.noiseSamples), 1'400'000);
+		EXPECT_LE(std::max(bytesOf(chunks, mine), bytesOf(chunks, theirs)), 3'300'000U);
+		EXPECT_LE(std::max(mine.noiseSamples, theirs.noiseSamples), 1'430'000);
 
 		std::size_t shared = 0;
 		for (const MeshPoint& point : chunks.border(name)) {
 			if (theirs.points.has(point)) {
 				++shared;
+				ASSERT_EQ(biomeOf(mine, point), biomeOf(theirs, point)) << "row " << point.row << " index " << point.index;
 				for (std::size_t ground = 0; ground < kGrounds; ++ground) {
 					ASSERT_EQ(
 						mine.amounts[mine.points.number(point) * kGrounds + ground],
@@ -180,6 +191,38 @@ TEST_P(ChunkGroundTests, NeighboursHaveTheSameBorder) {
 	}
 	EXPECT_GE(crossings, 40U);
 	EXPECT_GE(shoreCrossings, 8U);
+}
+
+// A window that has a whole row by a pole can have it begin anywhere in it, and what is kept of it run round its end.
+TEST(PointBiomesTests, KeptRunsGoRoundTheEndOfAWholeRow) {
+	const MeshWindow		  window(0, {{.first = 0, .count = 10, .points = 10}, {.first = 0, .count = 10, .points = 10}});
+	const MeshWindow		  kept(0, {{.first = 7, .count = 6, .points = 10}, {.first = 0, .count = 10, .points = 10}});
+	std::vector<world::Biome> biomes;
+	for (int i = 0; i < 20; ++i) {
+		biomes.push_back(static_cast<world::Biome>(i));
+	}
+	const PointBiomes points(window, kept, biomes);
+	for (const std::int64_t index : {7, 8, 9, 0, 1, 2}) {
+		EXPECT_EQ(points.at({.row = 0, .index = index}), biomes[static_cast<std::size_t>(index)]) << index;
+	}
+}
+
+// Small tiles, a biome for each, and three rivers side by side, on a shore.
+TEST(ChunkGroundBytes, AFullChunkFits) {
+	const Planet						planet{geometry::globe::testing::kEarthRadiusMillimeters / 10};
+	const GroundChunks					chunks{planet};
+	const worldgen::globe::PlanetBiomes biomes{test_support::makePatchwork(planet)};
+	const ChunkName						name{.band = 1147, .number = 113};
+	const Frame							frame = chunks.frame(name);
+	std::vector<GroundPatch>			water;
+	for (int i = 0; i < 3; ++i) {
+		const auto river =
+			test_support::makeRiver({.planet = planet, .middle = frame.toPlace(glm::dvec2(0.0, 90.0 * (i - 1))), .heading = 0.1 * i});
+		water.insert(water.end(), river.begin(), river.end());
+	}
+	const ChunkGround ground = makeChunkGround({.chunks = chunks, .planet = biomes, .water = water, .name = name});
+	EXPECT_GT(ground.water.shores.size(), 3'000U);
+	EXPECT_LE(bytesOf(chunks, ground), 3'300'000U);
 }
 
 // The slope is worked out for a block of a row at a time, of which the values it goes by may not all be there yet.
@@ -239,8 +282,7 @@ TEST_P(ChunkGroundTests, OnlyWaterNearAChunkMatters) {
 // Rivers and a pond all over the planet, the far side of it included.
 TEST_P(ChunkGroundTests, WaterRightRoundThePlanetChangesNothing) {
 	std::vector<GroundPatch>						   far;
-	constexpr std::array<std::pair<double, double>, 5> kPlaces = {
-		{{50.0, 20.0}, {-50.0, -160.0}, {0.0, 110.0}, {-89.0, 0.0}, {10.0, -70.0}}
+	constexpr std::array<std::pair<double, double>, 5> kPlaces = {{{50.0, 20.0}, {-50.0, -160.0}, {0.0, 110.0}, {-89.0, 0.0}, {10.0, -70.0}}
 	};
 	for (const auto& [latitude, longitude] : kPlaces) {
 		const auto river = test_support::makeRiver({.planet = planet, .middle = placeAtLatitudeLongitude(planet, latitude, longitude)});
