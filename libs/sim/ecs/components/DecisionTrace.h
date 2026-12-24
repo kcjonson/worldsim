@@ -28,7 +28,7 @@ namespace ecs {
 		Regrowing, // The known source is regrowing: skipped now, chosen again once it is ready
 		NoRoom,	   // The colonist can't lift any of the item now (pack full, or hands busy with another load)
 		Reserved,  // Another colonist's claim holds the source, station, or item (reservedBy names it)
-		NoRowApplies, // A need below its seek level whose every <satisfiedBy> row has a condition that does not hold
+		NoRowApplies, // A need below the level he goes for it, whose every <satisfiedBy> row there has a condition that does not hold
 		Satisfied  // Need above threshold, no action needed
 	};
 
@@ -50,7 +50,7 @@ namespace ecs {
 
 		// Need state at evaluation time
 		float needValue = 100.0F; // Current value (0-100%)
-		float threshold = 50.0F;  // Seek threshold for this need
+		float threshold = 50.0F;  // The level he goes for it below: its seek level, as his work table moves it
 		bool  critical = false;   // Below this need's critical threshold
 
 		// Fulfillment status
@@ -73,7 +73,8 @@ namespace ecs {
 		// source worth adding to the goods he carries (1), and both before any option that is no leg of a trip
 		// (0), the cheapest source of a fresh trip and a carry-in not chosen yet included. Of a cut, a loose
 		// pile, and stored goods for one root and item, those that cost more of his time (-1) come after
-		// everything else in the tier (AIDecisionSystem::rankGatheringLegs).
+		// everything else in the tier (AIDecisionSystem::rankGatheringLegs), but for a haul into storage of the tool
+		// one of his cuts would fetch (-2, AIDecisionSystem::rankToolHauls).
 		int8_t gatheringRank = 0;
 
 		// The needs below their seek level the option serves. Within a tier an option serving any ranks first; how many
@@ -82,7 +83,8 @@ namespace ecs {
 		uint8_t needsServed = 0;
 
 		// Within a tier, after serving a need: an idle row's place in its creature's order, earlier rows higher, so a
-		// creature's idle rows rank in its order ahead of any score. 0 for everything else.
+		// creature's idle rows rank in its order ahead of any score, one that searches for a need's source on that need's
+		// rung included. 0 for everything else.
 		uint8_t orderRank = 0;
 
 		// A chain option's offer, by its index in the deciding colonist's chain offers (AIDecisionSystem::chainOffers),
@@ -128,8 +130,9 @@ namespace ecs {
 		// else.
 		int16_t markBonus = 0;
 
-		// Work only: what the player's priority for its row is worth (WorkPriorities.h), 0 for a row nobody has set. Set as
-		// the row is, beside skillBonus. 0 for everything else.
+		// What the player's priority for its row is worth (WorkPriorities.h), 0 for a row nobody has set. Set as the row is,
+		// beside skillBonus. Of a need's options it is how much less a row is worth than the best of that need's, so 0 for
+		// the best. 0 for everything else.
 		float workPriorityBonus = 0.0F;
 
 		// Stable tiebreak key for deterministic option ordering. When two options have the same
@@ -211,11 +214,38 @@ namespace ecs {
 		/// All evaluated options, sorted by the (tier, score) key (highest priority first)
 		std::vector<EvaluatedOption> options;
 
+		/// The rows of the work table that were off for him as he decided, by index: he was offered no work of theirs, so
+		/// having no option for some says nothing of it. None while this holds no decision.
+		std::optional<std::vector<uint32_t>> rowsOff;
+
+		/// The needs he is forbidden every way of meeting, a bit per slot, and the work table's revision they were worked out
+		/// at. Read through needsForbiddenTo, which leaves out one worked out before the table last changed.
+		struct ForbiddenNeeds {
+			NeedMask needs = 0;
+			uint64_t tableRevision = 0;
+		};
+		ForbiddenNeeds needsOff;
+
+		/// The needs that are urgent with no source of them that he knows and can get to, a bit per slot of his need list, of
+		/// those an idle row of his searches for (`searchesFor`: hunger and thirst for a human). A source he knows but can't
+		/// use now, regrowing or held by another, is a source known.
+		/// It is about the need, not about what he is doing: every decision sets it whatever it selects, so it holds while he
+		/// searches, and as well while he sleeps, delivers an armful, or does an order that ranks first.
+		/// 0 while the player controls him, whatever his needs: he decides nothing then, and taking him clears it. One who
+		/// left the colony goes on deciding, so his is kept as anyone's: a reader that speaks for the colony asks
+		/// isColonyMember first.
+		NeedMask needsWithNoSource = 0;
+
 		/// Timestamp of last evaluation (game time in seconds)
 		float lastEvaluationTime = 0.0F;
 
-		/// Clear the trace for re-evaluation (lastEvaluationTime is set by the system after building)
-		void clear() { options.clear(); }
+		/// Clear the trace for re-evaluation (rowsOff and lastEvaluationTime are set by the system after building, needsOff
+		/// before it)
+		void clear() {
+			options.clear();
+			rowsOff.reset();
+			needsWithNoSource = 0;
+		}
 
 		/// Get the currently selected option (first with Selected status)
 		[[nodiscard]] const EvaluatedOption* getSelected() const {
@@ -227,6 +257,11 @@ namespace ecs {
 			return nullptr;
 		}
 	};
+
+	/// The needs the player forbids `colonist` every way of meeting (a drained Recreation he may not see to), a bit per
+	/// slot of his need list. None when the work table, or who is in the colony, changed since they were last worked out for
+	/// him: his next decision, or roll for a low mood, works them out again. Allocates nothing.
+	[[nodiscard]] NeedMask needsForbiddenTo(const World& world, EntityID colonist);
 
 	/// The option as the player reads it ("Cutting Oak Tree for Wood", "Hunger at 40% (12m away)"),
 	/// composed from its fixed reason and ids, naming the holder when it is Reserved. Built when drawn or when the option is accepted, never

@@ -30,7 +30,7 @@ A colonist who knows any cloth knows that input, and a second cloth unlocks noth
 
 - `docs/technical/crafting-provisioning-architecture.md` ("Recipes with a choice of material")
 - `docs/public/data/garments.md` ("What it is made of")
-- `docs/testing/scenarios/50-sew-from-any-cloth.md`
+- `docs/testing/scenarios/56-sew-from-any-cloth.md`
 
 ## Next Steps
 

@@ -1,8 +1,9 @@
-// FileReader's behavior files: the <behavior> root, its <need>, <idle>, and <lowMood> entries.
+// FileReader's behavior files: the <behavior> root, its <need>, <idle>, <lowMood>, and <changeClothes> entries.
 
 #include "assets/EntryLoading.h"
 
 #include <algorithm>
+#include <limits>
 
 namespace assets::entry_loading {
 
@@ -281,11 +282,24 @@ namespace assets::entry_loading {
 		return entry;
 	}
 
+	ChangeClothesRow FileReader::changeClothes(pugi::xml_node node, const std::string& label) {
+		attributesOnly(node, {"putOn", "takeOff", "putAway", "takeBack", "rung", "putAwayWithin"}, label);
+		childrenOnly(node, {}, label);
+		return {
+			.putOn = reference<ChainEntry>(node, "putOn", label),
+			.takeOff = reference<ChainEntry>(node, "takeOff", label),
+			.putAway = reference<ChainEntry>(node, "putAway", label),
+			.takeBack = reference<ChainEntry>(node, "takeBack", label),
+			.rung = rung(node, label),
+			.putAwayWithin = boundedNumber(node, "putAwayWithin", label, 0.0F, std::numeric_limits<float>::max(), true),
+		};
+	}
+
 	void FileReader::readBehavior(pugi::xml_node root, std::string_view fullBehaviorId) {
 		const std::string_view stem = shortOf(fullBehaviorId);
 		const std::string	   label = entryLabel("behavior", root.attribute("id").value());
 		attributesOnly(root, {"id", "label", "script"}, label);
-		childrenOnly(root, {"need", "chain", "query", "action", "idle", "lowMood"}, label);
+		childrenOnly(root, {"need", "chain", "query", "action", "idle", "lowMood", "changeClothes"}, label);
 		reserveScript(root, label);
 		const std::string declared = required(root, "id", "<behavior>");
 		if (!declared.empty() && declared != stem) {
@@ -327,7 +341,7 @@ namespace assets::entry_loading {
 				}
 			} else if (element == "idle") {
 				const std::string where = label + " " + rowLabel(idleRow++, "idle");
-				attributesOnly(child, {"chain", "when", "label", "noRoom", "reserved", "regrowing", "noSource", "card"}, where);
+				attributesOnly(child, {"chain", "when", "label", "noRoom", "reserved", "regrowing", "noSource", "card", "about", "keepHours", "searchesFor"}, where);
 				childrenOnly(child, {}, where);
 				IdleRow	   row{.chain = reference<ChainEntry>(child, "chain", where)};
 				const auto optional = [&](const char* name, std::string& into) {
@@ -342,6 +356,22 @@ namespace assets::entry_loading {
 				optional("regrowing", row.regrowing);
 				optional("noSource", row.noSource);
 				optional("card", row.card);
+				const bool hasAbout = !child.attribute("about").empty();
+				if (hasAbout != !child.attribute("keepHours").empty()) {
+					failAt(where + " gives one of about and keepHours; give both or neither");
+				} else if (hasAbout) {
+					row.about = reference<QueryEntry>(child, "about", where);
+					row.keepHours = boundedNumber(child, "keepHours", where, 0.0F, std::numeric_limits<float>::max(), true);
+				}
+				if (!child.attribute("searchesFor").empty()) {
+					const std::vector<std::string> needs = splitNames(child.attribute("searchesFor").as_string());
+					if (needs.empty()) {
+						failAt(where + " searchesFor names no need");
+					}
+					for (const std::string& need : needs) {
+						row.searchesFor.push_back(loader.intern(need));
+					}
+				}
 				// An idle row's text is read whole: it names no placeholder.
 				for (const auto& [attribute, text] : {std::pair<const char*, const std::string*>{"label", &row.label},
 													  {"noRoom", &row.noRoom},
@@ -358,6 +388,12 @@ namespace assets::entry_loading {
 					continue;
 				}
 				behavior.lowMood = lowMood(child, label);
+			} else if (element == "changeClothes") {
+				if (behavior.changeClothes) {
+					failAt(label + " has more than one <changeClothes>; a behavior holds one");
+					continue;
+				}
+				behavior.changeClothes = changeClothes(child, label + " <changeClothes>");
 			}
 		}
 		// A label names its target only in a low-mood behavior that draws one.

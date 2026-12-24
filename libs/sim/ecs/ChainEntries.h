@@ -23,6 +23,7 @@
 // See /docs/technical/queries-and-chains.md (Chains, The runner).
 
 #include "ActionEntries.h"
+#include "components/ChainProgress.h"
 #include "components/Needs.h"
 #include "components/Thoughts.h"
 
@@ -68,6 +69,14 @@ namespace ecs {
 		std::optional<assets::StepTarget>		 on;
 	};
 	[[nodiscard]] std::optional<ActingStep> actingStepOf(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain);
+
+	/// The skill the decision scores a work entry's options with, and the work table shows for it: the entry's own, else its
+	/// acting action's work rate, else that action's. Null for work no skill is used in.
+	[[nodiscard]] const std::string* scoredSkillOf(const assets::EntryLibrary& library, const assets::WorkEntry& work);
+
+	/// The `have tool="source"` step whose fetch `running` is in: he is getting the tool his work's source takes. Null
+	/// while he is in none.
+	[[nodiscard]] const assets::HaveStep* toolFetchOf(const assets::EntryLibrary& library, const ChainProgress& running);
 
 	/// Every chain of `library` with its steps resolved, and one error for each fault the runner's rules (above) find.
 	/// `thoughts` resolves `<think>` steps; with none, a `<think>` step is an error.

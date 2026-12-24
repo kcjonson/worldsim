@@ -51,7 +51,7 @@ struct MaterialRequirement {
 	std::string label;     ///< Display name: "Reed Cloth", or "Any Cloth" for a group no material is chosen of
 	uint32_t required;     ///< How many needed
 	bool obtainable;       ///< The colony can source it: stock, a known loose item, or a known harvestable it can cut
-	std::string missingTool;  ///< The tool type the colonists who know a source would have to carry; empty otherwise
+	std::string missingTool;  ///< The tool type none of the colonists who know a source could have; empty otherwise
 	bool tooFewOfOne = false; ///< Some is known, and no one item of its group is enough
 
 	bool operator==(const MaterialRequirement&) const = default;
@@ -66,8 +66,8 @@ struct MaterialChoice {
 };
 
 /// A material's line in the dialog: "6x Wood [OK]" when the colony can source it, "6x Wood [no Axe]" when the
-/// colonists who know a source carry no tool for it, "4x Any Cloth [too few]" when there is some and not enough of any
-/// one, "6x Wood [X]" when no source is known.
+/// colonists who know a source have no tool for it and could get none, "4x Any Cloth [too few]" when there is some and
+/// not enough of any one, "6x Wood [X]" when no source is known.
 [[nodiscard]] std::string materialLineText(const MaterialRequirement& need);
 
 /// Output item from recipe (center column)

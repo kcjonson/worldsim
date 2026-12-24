@@ -18,20 +18,21 @@ namespace ecs {
 	class World;
 
 	/// The items the colony's known harvestables yield, by defNameId. A harvestable offers its yield only through a colony
-	/// member who remembers it and whose own hands, belt, or pack hold the tool its cut needs (inventoryHoldsToolType):
-	/// the memory and inventory a cut's source query reads for the colonist deciding it, so one colonist's tree and
-	/// another's axe cut nothing. Not asked: whether the yield fits what he can carry, whether he can reach the thing, and
-	/// whether it is regrowing or claimed, which change from one decision to the next.
+	/// member who remembers it and holds the tool its cut needs, or could go and get one (ObtainableTools), as a cut is
+	/// offered to the colonist deciding it. Not asked: what changes from one decision to the next (whether the yield fits
+	/// what he can carry, whether he can reach the thing, and whether it is regrowing or claimed), and whether the player
+	/// lets him do that work, which a mark's wait (MarkSystem) and the work table's reasons (WorkStalls) do ask. With the only
+	/// axe on somebody who may not fell, this has the wood cuttable where those are missing the axe.
 	struct ColonyHarvest {
 		std::unordered_set<uint32_t> cuttable;
-		/// Items none of that offers, though a member remembers a harvestable that yields them: the tool type ("Axe") the
-		/// members who remember one would have to carry.
+		/// Items none of that offers, though a member remembers a harvestable that yields them: the tool type ("Axe") none of
+		/// the members who remember one could have.
 		std::unordered_map<uint32_t, std::string> missingTool;
 
 		/// Whether any member remembers a harvestable yielding `item`, whatever tool it takes.
 		[[nodiscard]] bool knows(uint32_t item) const { return cuttable.contains(item) || missingTool.contains(item); }
 
-		/// The tool type `item` waits on; empty when a member can cut for it, or none remembers a source.
+		/// The tool type `item` waits on; empty when a member could cut for it, or none remembers a source.
 		[[nodiscard]] const std::string& missingToolFor(uint32_t item) const;
 	};
 

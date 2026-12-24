@@ -145,13 +145,14 @@ namespace world_sim {
 		}
 
 		// What the screen shows, padded by `marginMeters`, in `frame`'s metres.
-		cedar::Rect visibleIn(const world::Frame& frame, const world::VisibleArea& visible, float marginMeters) {
-			const glm::vec2 low = world::offset(frame.point(glm::vec2{0.0F, 0.0F}), visible.low);
+		cedar::Rect visibleIn(const world::Frame& frame, const world::VisibleGround& visible, float marginMeters) {
+			const world::GroundBox box = visible.boxFrom(frame.point(glm::dvec2(0.0)));
+			const glm::vec2		   low(box.low);
 			return {
 				low.x - marginMeters,
 				low.y - marginMeters,
-				static_cast<float>(visible.sizeMeters.x) + 2.0F * marginMeters,
-				static_cast<float>(visible.sizeMeters.y) + 2.0F * marginMeters,
+				static_cast<float>(box.size.x) + 2.0F * marginMeters,
+				static_cast<float>(box.size.y) + 2.0F * marginMeters,
 			};
 		}
 
@@ -3364,7 +3365,7 @@ namespace world_sim {
 		// Cull to the viewport, in each piece's own frame. The margin covers outline widths and the band
 		// half-thickness so edge geometry doesn't pop at the screen border.
 		constexpr float			 kCullMarginMeters = 2.0F;
-		const world::VisibleArea visible = camera_->visibleArea(viewportW, viewportH, kPixelsPerMeter);
+		const world::VisibleGround visible = camera_->visibleGround(viewportW, viewportH, kPixelsPerMeter);
 
 		const auto&				fs = ConstructionRegistry::Get().rendering().foundation;
 		const auto&				blueprintStyle = ConstructionRegistry::Get().rendering().blueprint;
@@ -3733,7 +3734,7 @@ namespace world_sim {
 
 	} // namespace
 
-	void DrawingSystem::renderCommittedOpenings(const world::VisibleArea& visible, float marginMeters, int viewportW, int viewportH) {
+	void DrawingSystem::renderCommittedOpenings(const world::VisibleGround& visible, float marginMeters, int viewportW, int viewportH) {
 		const auto& os = ConstructionRegistry::Get().rendering().opening;
 		const auto& blueprintStyle = ConstructionRegistry::Get().rendering().blueprint;
 

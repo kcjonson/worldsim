@@ -119,7 +119,7 @@ Memory for the defs that give the goal's item (Memory's per-def lists). A goal f
 no source yields no option. What other colonists' tasks have claimed is taken out of what is left
 (see [Task Claims](../../../technical/task-claims.md)), so a source others take whole shows as at
 most one Reserved row instead of an option. A cut is offered only when the colonist holds the tool it
-needs and one unit of the yield fits; skills add to the score but filter nothing. Work-type
+needs, or knows of one he could go and get first, and one unit of the yield fits; skills add to the score but filter nothing. Work-type
 preferences ([Work Priorities](./work-priorities.md)) do not filter options today.
 
 ---
@@ -132,9 +132,9 @@ The "Tasks (N)" panel lists Layer 1 goals that have something to do
 (`apps/world-sim/scenes/game/ui/adapters/GlobalTaskAdapter.cpp`): Harvest, Haul, Build, Craft, and
 PlacePackaged goals, each with a description ("Cut for Wood", "Haul Wood", "Haul Materials", "Build
 structure", "Craft", "Place Item", with "(for crafting)" on a craft's children and "(for building)" on a build site's), the destination's
-position, and its distance from the camera center. A storage goal with nothing to do (a storage container with no
-room for anything it accepts, a stocking cut whose minimum is met) is left out while the goal stays; a stocking cut
-that waits on a tool is listed, to say so.
+position, and its distance from the camera center. A storage goal with nothing to do (a storage container with its
+minimums and nothing more to take, a stocking cut whose minimum is met) is left out while the goal stays. One short of a
+minimum is always listed, with what each thing it is short of waits on while nobody was offered that thing.
 The colonist view's task tab shows the same rows measured from the colonist, and only those the
 colonist works or was offered work toward at the last decision.
 
@@ -149,12 +149,19 @@ colonist works or was offered work toward at the last decision.
   ([Rotatable placed items, 12](../../../technical/rendering/rotatable-placed-items.md#12-use-areas-and-targeting)); it
   shows in place of every other status, and nothing is offered for the row until room returns.
 - **Blocked**: a Craft waiting for its materials, with "landed/required materials".
-- **Waiting (no source found)**: the goal is `NoSource`: no source is known and more is needed than is on its
-  way. It names whoever is bringing part of it.
+- **Waiting (no known source)**: the goal is `NoSource`: no source is known and more is needed than is on its
+  way. It names whoever is bringing part of it. A storage container short of a minimum nobody knows any goods for reads
+  so too.
+- **Waiting (nobody allowed has seen it)**, and the work table's other reasons: a storage container is short of a
+  minimum, there are goods or a source for it, and nobody was offered the work. Short of several things, each has its own
+  reason: the first is the status, and the others stand in the detail ("needs 10 Wood: no known source"), as all do while
+  somebody is offered or at work on something else for it.
 - **Blocked: needs a tool**, with the tool ("Axe"): a cut for a storage container, a craft, or a build site whose every known source
-  needs a tool that none of the colonists who know one carries. Colonists never fetch a tool. A craft's or a build site's
+  needs a tool that none of the colonists who know one holds or could get: there is none lying where he has seen it and
+  none in a storage container the colony knows; one on another colonist is that colonist's. A craft's or a build site's
   such cut is no row while its Haul of the same item serves instead: more of it is known, loose or stored, or all that is
-  still needed is on its way.
+  still needed is on its way. A storage container's asks for what the known goods don't make up, and is no row when they
+  make up all of it.
 - **Available (far)**: nobody works it and it is more than 50 m away.
 - **Unassigned**: nobody works it.
 

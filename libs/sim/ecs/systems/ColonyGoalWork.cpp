@@ -19,6 +19,7 @@ namespace ecs {
 			const ChainGoal& goal = task.chain.goal;
 			if (onWorkDelivery(task)) {
 				workersByGoal[goal.rootGoalId].push_back(colonist);
+				itemsWorked.emplace(goal.rootGoalId, goal.item);
 				for (const GoalTask* child : GoalTaskRegistry::Get().getChildGoals(goal.rootGoalId)) {
 					if (child->type == GoalType::Haul && std::ranges::find(child->acceptedDefNameIds, goal.item) != child->acceptedDefNameIds.end()) {
 						workersByGoal[child->id].push_back(colonist);
@@ -26,6 +27,7 @@ namespace ecs {
 				}
 			} else if (task.chain.active() && goal.goalId != 0) {
 				workersByGoal[goal.goalId].push_back(colonist);
+				itemsWorked.emplace(goal.goalId, goal.item);
 			}
 
 			const auto* trace = world.getComponent<DecisionTrace>(colonist);
@@ -43,6 +45,9 @@ namespace ecs {
 					continue;
 				}
 				Offers& toGoal = offers[option.chainGoalId];
+				if (offered) {
+					itemsWorked.emplace(option.chainGoalId, option.chainItem);
+				}
 				// Every option of one colonist comes before the next colonist's, so this lists each once.
 				if (offered && (toGoal.colonists.empty() || toGoal.colonists.back() != colonist)) {
 					toGoal.colonists.push_back(colonist);
@@ -72,6 +77,10 @@ namespace ecs {
 
 	bool ColonyGoalWork::hasWork(const GoalTask& goal) const {
 		return goal.owner != GoalOwner::StorageGoalSystem || !offeredTo(goal.id).empty() || !workersOf(goal).empty();
+	}
+
+	bool ColonyGoalWork::hasWorkOn(uint64_t goalId, uint32_t item) const {
+		return itemsWorked.contains({goalId, item});
 	}
 
 	std::optional<GoalItemCount> ColonyGoalWork::itemCount(World& world, const GoalTask& goal) const {

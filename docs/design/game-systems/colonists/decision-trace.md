@@ -71,10 +71,14 @@ struct DecisionTrace {
 
 Options are sorted by a lexicographic key (see [Priority Config](./priority-config.md)), `EvaluatedOption::higherPriority`:
 
-1. `tier`, lower first: the position of the option's rung in the `<ladder>` of `priority-tuning.xml`, set when the option is offered. A need below its critical threshold is on `critical_need`, any other need below its seek threshold on `ordinary_need`, a craft, a build, a teardown, and provisioning that serves an active work order (or furniture already carried) on `committed_work`, other hauls, harvests, and placements on `opportunistic_work`, and the idle rows (gathering food, then wandering) and a satisfied need on `idle`.
-2. `gatheringRank`, higher first (a source that tops up a gathering trip, and last a source another one beats).
-3. `score`, higher first, compared only within a tier: `distanceFactor + skillBonus + taskAgeBonus + hysteresisBonus + storagePriorityBias + markBonus + workPriorityBonus`.
-4. `tiebreakId`, lower first, so equal options resolve the same way on every machine.
+1. `tier`, lower first: the position of the option's rung in the `<ladder>` of `priority-tuning.xml`, set when the option is offered. A need below its critical threshold is on `critical_need`, one below its urgent threshold on `urgent_need`, any other need below its seek threshold on `ordinary_need`, a mood episode on `low_mood`, a player's order on `player_order` until its work is under way and then on `own_unfinished_work`, a craft, a build, a teardown, and provisioning that serves an active work order (or furniture already carried) on `committed_work`, other hauls, harvests, and placements on `opportunistic_work`, and the idle rows (gathering food, then strolling) and a satisfied need on `idle`. The search for food or water is an idle row too, but it is on the rung of the need it is for, and only offered while he knows no source for that need.
+2. Whether it meets a need: on a need's rung an option that does goes before the search, which meets none itself.
+3. `orderRank`, higher first: an idle row's place in its creature's order, so no score moves one idle row past another. 0 for everything else, which comes after a search on the same rung unless it meets a need.
+4. `gatheringRank`, higher first (a source that tops up a gathering trip, then a source another one beats, and last a haul of the tool a cut of his would fetch).
+5. `score`, higher first, compared only within a tier: `distanceFactor + skillBonus + taskAgeBonus + hysteresisBonus + storagePriorityBias + markBonus + workPriorityBonus`.
+6. How many needs it serves, more first.
+7. Of two that serve needs, the one for the need earlier in the creature's need list.
+8. `tiebreakId`, lower first, so equal options resolve the same way on every machine.
 
 No score can lift an option across a tier boundary, so a hungry colonist (`ordinary_need`) finishes a work-order delivery (`committed_work`) before eating, and a critically hungry one (`critical_need`) stops for food.
 
@@ -121,7 +125,10 @@ void AIDecisionSystem::buildDecisionTrace(
     // Every need is met by chains: each chain the creature's <satisfiedBy> rows name for a need below seek is one
     // option, its first `go`'s query picking the target (addNeedOptions); a need at or above seek is a Satisfied row.
     // The creature's <idle> rows are options on the idle rung (addIdleOptions), in its order: gathering food, then
-    // wandering (`common/wander`, a point drawn 2.4 to 8 m round him, its row's text "All needs satisfied").
+    // wandering (`human/stroll`, a point 2.4 to 8 m off that keeps him about where he last slept, ate, or worked,
+    // its row's text "All needs satisfied"). The idle row that searches is offered on a need's rung instead
+    // (addSearchOptions), when hunger or thirst is urgent with no source known: `common/wander`, a point anywhere
+    // round him, "Looking for food or water". The needs it is for are `trace.needsWithNoSource`, whatever is selected.
     addChainOptions(decision, trace);
 
     // Sort by priority (highest first)
@@ -152,7 +159,7 @@ The DecisionTrace respects the memory constraint:
 | Scenario | Trace Shows |
 |----------|-------------|
 | Berry bush in memory | "Eat at Berry Bush (12m away)" |
-| No food in memory | Status: `NoSource`, "No known food source" |
+| No food in memory | Status: `NoSource`, "No known food source"; once urgent, "Looking for food or water" on the need's rung |
 | Food exists but not seen | Status: `NoSource` (colonist doesn't know) |
 | Only known food is regrowing | Status: `Regrowing`, "Hunger at 40% (source regrowing)" |
 | Haul with no room to carry | Status: `NoRoom`, "Hauling to storage (Wood: no room to carry it)" |

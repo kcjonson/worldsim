@@ -1,0 +1,61 @@
+# Garments
+
+Part of [Clothing](./README.md). What a garment is, what it's made of, and where it comes from.
+
+## A garment is a thing
+
+Every garment is its own thing, on a body, in a box, or on the ground. It keeps its definition, its material, and its owner, and later its wear, wetness, and quality. Two garments never merge into a stack.
+
+Every garment has a mass in kilograms and is a one-hand thing, coats and breastplates included, so any of them can go in a pack. Clothing is an item category of its own.
+
+Garments are stored in any container that takes clothing. The Storage Box is one.
+
+On the ground a garment is its **front view** with nobody in it: a shirt lying flat is just the shirt seen from the front, in its own colours, at whatever turn it landed. There's no folded bundle. The game puts it together from the same drawings the worn garment uses, with the arms held out a little so it reads as a shirt, so nobody draws a separate lying-down picture.
+
+With no wearer, an open collar shows the inside of the back, in a darker shade, where it would show skin. A tailcoat's tails show below its front the same way.
+
+## What it protects against
+
+Every garment has a number for each effect it protects against: warmth, and later radiation, germs, and the rest. An effect it says nothing about is one it doesn't help with. The numbers are data in its definition, so a mod can add an effect and garments for it, and the material it's made from shifts them: a wool coat is warmer than a linen one. Colonists use them to find what's [enough, and not much more](./dressing.md#enough-and-not-much-more).
+
+## Everyday clothes
+
+Most garments are everyday clothes: a colonist may pick them by themselves. A few aren't, such as a nightshirt or a hazmat suit, and the garment says so itself. Those are for when a condition or the player asks for them, or when there's nothing better. Overalls are everyday clothes; a mod can say its own aren't.
+
+## Materials and colour
+
+A garment asks for a kind of material, such as "any cloth", and the material it was made from decides its colour. One Shirt definition is a linen shirt or a wool one. Later the material also decides warmth, mass, and how fast it wears.
+
+A material is the item it was cut from, Cotton Cloth for instance. The garment's main colour is the cloth's colour. Its other named colours (trim, lining) are lighter or darker shades of it, or fixed where they're something else, like a buckle.
+
+There's no dyeing. If it comes later it comes as cloth: a recipe that makes Red Cotton Cloth, and a shirt made from that is red, with no change to the shirt.
+
+Starting clothes follow the same rule. They're made of cloth the crew brought, in more colours than the colony can weave, so a crew still lands looking like different people.
+
+## Making clothes
+
+| Step | Where | From | Makes |
+|---|---|---|---|
+| Improvised | Crafting Area | Plant Fiber | an improvised shirt, trousers, and shoes |
+| Weaving | the Loom, made at the Workbench | Plant Fiber, later flax, cotton, and wool | cloth: Reed Cloth from Plant Fiber |
+| Tailoring | a tailoring bench | cloth | shirts, trousers, coats, jackets, underclothes, work gloves, and nightshirts |
+
+Plant Fiber already comes from reeds, so a colony can clothe itself from the first day, badly. Improvised clothes are garments of their own that look the part, not a worse Shirt. The improvised pieces, Work Gloves, and Nightshirt are new garments; the last two give felling and sleep something to wear. Lighter clothes, a t-shirt and shorts, come with warmth.
+
+Amounts stay small and carries few, since one carry stands for more than it shows. An order names the garment and can limit the material.
+
+Leather waits for butchering, and boots and armour wait for leather and metal. Until then a colony has only the ones it landed with. How a colonist learns to make better clothes is left for later; the first version uses the rule recipes have now.
+
+## Starting clothes
+
+What each colonist wears at the start is chosen in the settler pane when starting a game, and they land in it, owning it. It isn't rolled at landing. Until that pane is built, today's weighted roll stands in.
+
+## Decisions
+
+Kevin, 2026-12-22, on colour: "for now its the raw material color. perhaps in the future you could create 'red cotton cloth' instead of just 'cotton cloth' and then the garment would be red if made from the red cloth".
+
+Kevin, 2026-12-22, on the ground: "no folded state, just its shape lying on the ground", and "a lying flat shirt is just the front view shirt".
+
+Kevin, 2026-12-22, agreed: improvised clothes from Plant Fiber at the Crafting Area, a loom for cloth, a tailoring bench for the rest, and leather once there's butchering.
+
+Kevin, 2026-12-22: how a colonist learns better clothing is left for later. [Skills](../skills.md) and [Technology discovery](../technology-discovery.md) disagree on it.

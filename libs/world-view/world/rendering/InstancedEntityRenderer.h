@@ -10,6 +10,7 @@
 #include "assets/placement/RenderContext.h"
 #include "assets/placement/WorldDepthSort.h"
 #include <cedar/primitives/InstanceData.h>
+#include <cedar/primitives/Primitives.h>
 #include "world/rendering/ItemViewIndex.h"
 #include "world/rendering/LevelBuilder.h"
 #include "world/rendering/RenderBudgets.h"
@@ -30,6 +31,7 @@
 #include <functional>
 #include <optional>
 #include <span>
+#include <unordered_map>
 #include <vector>
 
 namespace worldview {
@@ -66,7 +68,8 @@ class InstancedEntityRenderer {
 		size_t			 residentBytes = 0;   // and their vertex, index, and instance buffer bytes
 		uint32_t		 figuresDrawn = 0;	  // skeleton figures in the stream
 		uint32_t		 figureTriangles = 0; // and their meshes' triangles
-		uint32_t		 figureVertices = 0;  // and vertices, each copied into the frame's triangles
+		uint32_t		 figureUploads = 0;	  // figure meshes uploaded this frame
+		size_t			 figureBytes = 0;	  // and the bytes of all those on the GPU
 		uint32_t		 residentViews = 0;	  // parts item views on the GPU
 		size_t			 residentViewBytes = 0; // and their vertex, index, and instance buffer bytes
 	};
@@ -175,7 +178,7 @@ class InstancedEntityRenderer {
 		uint8_t							 reference = 0;
 		uint8_t							 readyMask = 0; // bit i: level i is Ready
 		bool							 resolved = false;
-		bool							 parts = false; // a parts def's: its mesh is built from the view config
+		bool							 viewed = false; // a parts def's or a garment's: its mesh is built from the view config
 		uint64_t						 frame = 0;
 		uint32_t						 drawSlot = kNoSlot; // kNoSlot: no level is ready
 		cedar::Vec2				 boundsMin{0.0F, 0.0F};
@@ -244,6 +247,15 @@ class InstancedEntityRenderer {
 	std::vector<ViewSlot> viewSlots; // by ItemViewIndex::viewSlot
 	ItemViewIndex		  itemViews;
 	uint64_t			  followedRevision = 0; // the view config revision the template slots were last brought to
+
+	// A skeleton figure's mesh on the GPU, by FigureMesh::number. A pose is drawn for a frame or two, so it goes after
+	// the first frame that does not draw it.
+	struct FigureSlot {
+		cedar::InstancedMeshHandle handle;
+		size_t					   bytes = 0;
+		uint64_t				   lastDrawnFrame = 0;
+	};
+	std::unordered_map<uint64_t, FigureSlot> figureSlots;
 
 	// This frame's runs, by the index the planner gave them; the planner says the order they draw in. A run of a
 	// template draws its slot's mesh; a run of a depth strip (view != kNotAView) draws that strip of the view, and
@@ -359,16 +371,11 @@ class InstancedEntityRenderer {
 		uint32_t& animVertexBase
 	);
 
-	/// Append a skeleton figure's mesh, mapped to the screen about its position, to the CPU batch (anim*).
-	void emitFigure(const assets::Upright& upright, glm::vec2 origin, const assets::RenderFrame& frame, uint32_t& animVertexBase);
 	/// What of a figure's mesh a record draws: all of it, or its slice.
-	struct FigureRun {
-		uint32_t firstVertex = 0;
-		uint32_t vertexCount = 0;
-		uint32_t firstIndex = 0;
-		uint32_t indexCount = 0;
-	};
-	[[nodiscard]] static FigureRun figureRun(const assets::Upright& upright);
+	[[nodiscard]] static cedar::Primitives::IndexRange figureRange(const assets::Upright& upright);
+
+	/// A skeleton figure's mesh on the GPU, uploaded where it is first drawn; invalid when that failed (logged).
+	const cedar::InstancedMeshHandle& figureHandle(const assets::FigureMesh& mesh, LevelStats& levelStats);
 };
 
 }  // namespace worldview

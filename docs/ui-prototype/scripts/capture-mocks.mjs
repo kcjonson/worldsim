@@ -26,8 +26,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const screens = [
 	["splash", "splash"],
 	["menu", "main-menu"],
-	["scenario", "scenario-select"],
-	["party", "party-selection"],
 	["worldgen", "world-generation"],
 	["landing", "landing-site"],
 	["components", "component-gallery"],

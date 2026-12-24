@@ -1,7 +1,7 @@
 # Scenario 22: Colonists sleep
 
 **Status:** ready  
-**Last verified:** 2026-12-11 (steps 1 to 24)
+**Last verified:** 2026-12-11 (steps 1 to 24); step 66 on 2026-12-23 (RelWithDebInfo)
 
 A tired colonist with no bed sleeps on the ground where he stands, his Energy rises steadily through
 the night while his other needs fall at half speed, and a critical need wakes him with what he has
@@ -19,6 +19,8 @@ Keep time at normal speed except where a step says otherwise: a sleep lasts 8 ga
 Steps 1 to 26 are the ground, with nothing sleepable placed. Steps 27 on use the two sleepable things
 the game ships: the Sleeping Spot (placed for nothing from the Production menu) and the Straw Bed
 (made at a Workbench from 4 Wood and 12 Plant Fiber, comes out crated beside it and stays crated until the player places it).
+
+A colonist with a pack or armour on takes them off first (scenario 51), one game minute of `lay_gear_by` before `human/sleep`.
 
 Read the log with a bounded request, `curl.exe -m 3 http://127.0.0.1:<PORT>/stream/logs`, soon after
 the step that causes the line (it starts 1000 entries back). An `[AI]` line ends with the target
@@ -100,7 +102,7 @@ The setup runs hours of game time at speed 3 (the bed is 50 game minutes of work
 63. Falling asleep with full arms: spawn Ed on open ground with no Sleeping Spot or bed in reach (he would carry it there), crate a chair 2 m from him (`/api/dev/package?def=Chair&at=<x>,<y>`), and place it 12 m off as in steps 35 to 37. While he walks with it, set his Energy to 0 (`need=Energy&value=0`): he lies down where he is, and the crate stands on the ground beside him, clear of his body, and is a thing you can click. `what=placement` lists it there.
 64. Set his Energy to 100 and wake him by teleporting him to where he lies (`/api/dev/teleport?colonist=<id>&to=<x>,<y>`): he picks the crate up from where it stands and sets the chair up where you placed it.
 65. Do step 63 with a Sleeping Spot 4 m from him, then with a Straw Bed (`/api/dev/spawn?def=<def>&at=<x>,<y>`, two seconds of running time for him to know of it), and Energy 18 instead of 0: he carries the crate there, and it is beside the spot or the bed, never under him or on it.
-66. Give Ed an armful (`/api/dev/give?material=Wood&n=4&where=colonist&at=<x>,<y>&slot=hands`, at his own position) and set his Energy to 0 at once: the wood lies on the ground beside him as a pile, and his Gear tab shows empty hands.
+66. Give Ed an armful (`/api/dev/give?material=Wood&n=4&where=colonist&at=<x>,<y>&slot=hands`, at his own position) and set his Energy to 0 at once: the wood lies on the ground beside him as a pile, and the Gear tab of his panel shows empty hands.
 67. Do steps 63 and 66 again with him in a small walled room: the load stays in the room, off him, the walls, and any furniture, no end of a log past a wall. Then with eight crates spawned in the room: the wood lies on a crate before it crosses a wall.
 68. Exit the game.
 

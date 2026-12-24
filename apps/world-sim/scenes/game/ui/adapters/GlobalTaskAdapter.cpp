@@ -13,6 +13,7 @@
 #include <ecs/systems/ColonyGoalWork.h>
 #include <ecs/systems/ColonyHarvest.h>
 #include <ecs/systems/ColonyStock.h>
+#include <ecs/systems/WorkHistorySystem.h>
 
 #include <glm/geometric.hpp>
 #include <algorithm>
@@ -217,7 +218,7 @@ namespace world_sim::adapters {
 			return count.has_value() && count->needed == 0 ? std::string{} : tool;
 		}
 
-		/// Whether a cut nobody has the tool for is passed over: its root's open Haul brings the same item, with more of it
+		/// Whether a cut nobody could have the tool for is passed over: its root's open Haul brings the same item, with more of it
 		/// known loose or stored, or all that is still needed on its way. Goal status alone can't say so, since a known tree
 		/// keeps a Haul from reading no source after the last stored goods are lifted. `stock` is read on first need.
 		bool haulServesInstead(
@@ -242,6 +243,74 @@ namespace world_sim::adapters {
 			return false;
 		}
 
+		/// Why a storage container's short goods wait, in the work table's words and the storage dialog's; "" for what somebody
+		/// allowed it has yet to look at.
+		std::string waitText(const ecs::RefillWait& wait) {
+			if (!wait.reason.has_value()) {
+				return "no known source";
+			}
+			switch (wait.reason->stall) {
+				case ecs::WorkStall::NobodyAllowed:
+					return "nobody allowed";
+				case ecs::WorkStall::NotReady:
+					return "not ready yet";
+				case ecs::WorkStall::NoRoom:
+					return "no room";
+				case ecs::WorkStall::Unseen:
+					return "nobody allowed has seen it";
+				case ecs::WorkStall::Unreachable:
+					return "nobody can reach it";
+				case ecs::WorkStall::EveryoneBusy:
+					return "those who could are busy";
+				case ecs::WorkStall::None:
+				case ecs::WorkStall::YetToLook:
+				case ecs::WorkStall::Missing: // a tool, which the row names
+					break;
+			}
+			return {};
+		}
+
+		/// Add to a storage goal's row what its container is short of that nobody is offered. With nobody at any work for the
+		/// goal, the row's status is why the first of it waits; what waits for another reason has it beside it.
+		void addWaits(TaskRowFacts& facts, const ecs::ColonyGoalWork& work, const ecs::GoalTask& goal, std::span<const ecs::RefillWait> waits) {
+			if (goal.type == ecs::GoalType::Harvest) {
+				facts.needed = waits.empty() ? 0U : waits.front().units;
+			}
+			struct Group {
+				std::string				 reason;
+				std::vector<std::string> items;
+			};
+			std::vector<Group> groups;
+			for (const ecs::RefillWait& wait : waits) {
+				if (work.hasWorkOn(goal.id, wait.item)) {
+					continue;
+				}
+				if (facts.missingTool.empty() && wait.reason.has_value() && !wait.reason->missing.empty()) {
+					facts.missingTool = wait.reason->missing.front().tool;
+				}
+				const std::string reason = waitText(wait);
+				auto			  group = std::ranges::find(groups, reason, &Group::reason);
+				if (group == groups.end()) {
+					group = groups.insert(groups.end(), Group{.reason = reason});
+				}
+				group->items.push_back(std::format("{} {}", wait.units, getAssetLabel(wait.item)));
+			}
+			std::span<const Group> beside = groups;
+			if (!work.hasWork(goal) && !groups.empty()) {
+				facts.waitsOn = groups.front().reason;
+				if (goal.acceptedDefNameIds.size() == 1 && goal.acceptedCategories.empty()) {
+					facts.needed = waits.front().units;
+				} else {
+					facts.neededItems = joinNames(groups.front().items);
+				}
+				beside = beside.subspan(1);
+			}
+			for (const Group& group : beside) {
+				const std::string needs = "needs " + joinNames(group.items);
+				facts.waiting.push_back(group.reason.empty() ? needs : needs + ": " + group.reason);
+			}
+		}
+
 		/// Convert goal to display data
 		GlobalTaskDisplayData goalToDisplayData(
 			ecs::World&					 world,
@@ -249,6 +318,7 @@ namespace world_sim::adapters {
 			const ecs::ColonyGoalWork&	 work,
 			const ecs::GoalTask&		 goal,
 			std::string					 missingTool,
+			std::span<const ecs::RefillWait> waits,
 			world::WorldPoint			 referencePosition
 		) {
 			GlobalTaskDisplayData data;
@@ -302,6 +372,9 @@ namespace world_sim::adapters {
 				facts.needed = count->needed;
 				facts.onTheWay = count->onTheWay;
 			}
+			if (goal.owner == ecs::GoalOwner::StorageGoalSystem) {
+				addWaits(facts, work, goal, waits);
+			}
 			TaskRowText row = taskRowText(facts);
 			data.status = std::move(row.status);
 			data.statusDetail = std::move(row.detail);
@@ -316,9 +389,11 @@ namespace world_sim::adapters {
 		/// Every goal row with something to do, Cut/Haul/Build reading as a chain per site and
 		/// Craft/PlacePackaged/Deconstruct rounding it out. Build is the umbrella (the destination holder), so a site
 		/// shows its build step, not just its material children; a structure being torn down shows its
-		/// Deconstruct goal while it has work left to tear down. A storage container keeps its umbrella while it has rules
-		/// and is left out until some colonist is offered work toward it, and its cut until one is or it waits on a tool. A
-		/// craft's or a site's cut nobody has the tool for is left out while its Haul serves instead (haulServesInstead).
+		/// Deconstruct goal while it has work left to tear down. A storage container keeps its umbrella while it has rules,
+		/// so it and its cut are rows while some colonist is offered work toward them, and while they are what would bring
+		/// something the container is short of its minimum of (ecs::refillWaits), with why any of that waits; one that only has
+		/// room for more is none, nor is a cut nobody was offered, or could have the tool for, while the known stock would do. A
+		/// craft's or a site's cut nobody could have the tool for is left out while its Haul serves instead (haulServesInstead).
 		/// With `knownTo`, only the goals that colonist works or its last decision offered work toward. A mark's goal is
 		/// never a row: a decision offers only the marks that could be its pick (AIDecisionSystem::offerMarkedWork), so the offers say nothing of the rest of them.
 		std::vector<GlobalTaskDisplayData>
@@ -328,6 +403,7 @@ namespace world_sim::adapters {
 			const ecs::ColonyGoalWork		   work(world, claims);
 			const ecs::ColonyHarvest		   harvest = ecs::collectColonyHarvest(world, assets::AssetRegistry::Get());
 			std::optional<std::unordered_set<uint32_t>> stock;
+			std::optional<ecs::RefillWaits>				waits;
 			for (ecs::GoalType type :
 				 {ecs::GoalType::Harvest,
 				  ecs::GoalType::Haul,
@@ -349,15 +425,25 @@ namespace world_sim::adapters {
 					}
 					const auto workers = work.workersOf(*goal);
 					const bool works = knownTo.has_value() && std::ranges::find(workers, *knownTo) != workers.end();
-					std::string missingTool = toolAwaited(world, work, harvest, *goal);
-					if (!work.hasWork(*goal) && missingTool.empty()) {
-						continue;
-					}
 					const auto offered = work.offeredTo(goal->id);
 					if (knownTo.has_value() && !works && std::ranges::find(offered, *knownTo) == offered.end()) {
 						continue;
 					}
-					result.push_back(goalToDisplayData(world, registry, work, *goal, std::move(missingTool), referencePosition));
+					std::string						 missingTool = toolAwaited(world, work, harvest, *goal);
+					std::span<const ecs::RefillWait> waiting;
+					if (goal->owner == ecs::GoalOwner::StorageGoalSystem) {
+						if (!waits.has_value()) {
+							waits = world.getSystem<ecs::WorkHistorySystem>().refillWaits(claims);
+						}
+						if (const auto found = waits->find(goal->id); found != waits->end()) {
+							waiting = found->second;
+						}
+						const bool toolless = !missingTool.empty() && workers.empty();
+						if (waiting.empty() && (toolless || !work.hasWork(*goal))) {
+							continue;
+						}
+					}
+					result.push_back(goalToDisplayData(world, registry, work, *goal, std::move(missingTool), waiting, referencePosition));
 				}
 			}
 			return result;

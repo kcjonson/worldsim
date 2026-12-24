@@ -90,7 +90,7 @@ namespace ecs {
 			return fits;
 		}
 
-		enum class TargetData : uint8_t { None, Take, Put, Work, Craft, Install, Kill };
+		enum class TargetData : uint8_t { None, Take, Put, Work, Craft, Install, Kill, Garment };
 
 		[[nodiscard]] uint8_t dataBit(TargetData data) {
 			return static_cast<uint8_t>(1U << static_cast<unsigned>(data));
@@ -112,6 +112,10 @@ namespace ecs {
 					needed |= dataBit(TargetData::Install);
 				} else if (std::holds_alternative<KillRow>(row)) {
 					needed |= dataBit(TargetData::Kill);
+				} else if (const auto* undress = std::get_if<UndressRow>(&row); undress != nullptr && undress->gear) {
+					needed |= dataBit(TargetData::None);
+				} else if (undress != nullptr || std::holds_alternative<WearRow>(row)) {
+					needed |= dataBit(TargetData::Garment);
 				} else if (const auto* restore = std::get_if<RestoreRow>(&row); restore != nullptr && restore->onTarget) {
 					needed |= dataBit(TargetData::None);
 				}
@@ -206,8 +210,8 @@ namespace ecs {
 					(needed & ~dataBit(TargetData::None)) != takeAndInstall) {
 					errors.push_back(
 						where + " performs \"" + entry.id +
-						"\", whose rows act on two kinds of target (a take, a put, a work, a craft, an install, a kill); one step has one "
-						"target"
+						"\", whose rows act on two kinds of target (a take, a put, a work, a craft, an install, a kill, a garment put on or taken "
+						"off); one step has one target"
 					);
 				}
 				if ((needed & dataBit(TargetData::Take)) != 0 && (inbound || inFlight)) {
@@ -265,6 +269,9 @@ namespace ecs {
 					if (!library.actions[doStep->action.handle.index].group) {
 						found = ActingStep{.action = doStep->action.handle, .on = doStep->on ? doStep->on : walked};
 					}
+				} else if (const auto* have = std::get_if<assets::HaveStep>(&step.step); have != nullptr && have->sourceTool) {
+					// Getting the tool is on the way to the work.
+					continue;
 				} else if (const assets::EntryHandle<assets::ChainEntry> inner = nested(step); inner.valid()) {
 					found = actingStepWithin(library, inner, static_cast<uint8_t>(depth + 1));
 					// A `go` in a chain it runs (or a `have` may run) moves what a later `do` with no `on` acts on, to
@@ -284,6 +291,34 @@ namespace ecs {
 
 	std::optional<ActingStep> actingStepOf(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain) {
 		return actingStepWithin(library, chain, 0);
+	}
+
+	const std::string* scoredSkillOf(const assets::EntryLibrary& library, const assets::WorkEntry& work) {
+		if (!work.skill.empty()) {
+			return &work.skill;
+		}
+		const std::optional<ActingStep> acting = actingStepOf(library, work.chain.handle);
+		if (!acting.has_value()) {
+			return nullptr;
+		}
+		const assets::ActionEntry& action = library.actions[acting->action.index];
+		const std::string*		   skill = &action.skill;
+		for (const assets::EffectRow& effect : action.effects) {
+			if (const auto* worked = std::get_if<assets::WorkEffect>(&effect)) {
+				skill = &worked->rate;
+				break;
+			}
+		}
+		return skill->empty() ? nullptr : skill;
+	}
+
+	const assets::HaveStep* toolFetchOf(const assets::EntryLibrary& library, const ChainProgress& running) {
+		if (running.depth < 2) {
+			return nullptr;
+		}
+		const ChainFrame& caller = running.frames[running.depth - 2];
+		const auto*		  have = std::get_if<assets::HaveStep>(&library.chains[caller.chain.index].steps[caller.step].step);
+		return have != nullptr && have->sourceTool ? have : nullptr;
 	}
 
 	ChainEntriesLoad resolveChainEntries(const assets::EntryLibrary& library, const ActionEntries& actions, const ThoughtTypes* thoughts) {

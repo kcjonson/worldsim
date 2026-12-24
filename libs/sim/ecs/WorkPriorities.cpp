@@ -2,6 +2,7 @@
 
 #include "ColonyMembership.h"
 #include "World.h"
+#include "components/Needs.h"
 
 #include <assets/PriorityConfig.h>
 
@@ -70,18 +71,37 @@ namespace ecs {
 			return entities;
 		}
 
-		/// Work out what every row comes to. A row stands after the one it is under, so one pass settles them all.
-		void resolve(WorkPriorities& column, std::span<const assets::WorkRow> rows) {
-			column.settings.assign(column.setRows.empty() ? 0 : rows.size(), workPriorityOn());
-			auto set = column.setRows.cbegin();
-			for (uint32_t row = 0; row < column.settings.size(); ++row) {
-				if (set != column.setRows.cend() && set->row.index == row) {
-					column.settings[row] = set->setting;
-					++set;
-				} else if (rows[row].parent.valid()) {
-					column.settings[row] = column.settings[rows[row].parent.index];
-				}
+		/// Work out what every row comes to. A row stands after the one it is under, so the nearest that is set is the last to
+		/// fill its branch.
+		void resolve(WorkPriorities& column, std::span<const uint32_t> branchEnds) {
+			column.settings.assign(column.setRows.empty() ? 0 : branchEnds.size(), workPriorityOn());
+			for (const WorkPriorities::SetRow& set : column.setRows) {
+				std::fill(column.settings.begin() + set.row.index, column.settings.begin() + branchEnds[set.row.index], set.setting);
 			}
+		}
+
+		void setRow(WorkPriorities& column, std::span<const uint32_t> branchEnds, uint32_t row, const WorkPrioritySetting& setting) {
+			const auto branch = column.setRows.erase(firstSetFrom(column, row), firstSetFrom(column, branchEnds[row]));
+			column.setRows.insert(branch, {.row = {row}, .setting = setting});
+			resolve(column, branchEnds);
+		}
+
+		std::vector<uint32_t> branchEndsOf(std::span<const assets::WorkRow> rows) {
+			std::vector<uint32_t> ends;
+			ends.reserve(rows.size());
+			for (const assets::WorkRow& row : rows) {
+				ends.push_back(row.branchEnd);
+			}
+			return ends;
+		}
+
+		/// What a group set to `own` comes to: the one setting the rows `under` it have. On, for some that are all on at
+		/// different numbers under a group that is off; with no agreement, or none under it, `own`.
+		WorkPrioritySetting groupSetting(const WorkPrioritySetting& own, std::span<const WorkPrioritySetting> under) {
+			if (std::ranges::all_of(under, [&](const WorkPrioritySetting& each) { return each == under.front(); })) {
+				return under.empty() ? own : under.front();
+			}
+			return own.forbidden && std::ranges::none_of(under, &WorkPrioritySetting::forbidden) ? workPriorityOn() : own;
 		}
 
 	} // namespace
@@ -98,6 +118,15 @@ namespace ecs {
 		return setting.forbidden ? 0.0F : assets::PriorityConfig::Get().calculateWorkPriorityBonus(setting.value);
 	}
 
+	float seekLevelOf(const Need& need, const WorkPrioritySetting& setting) {
+		if (setting.forbidden) {
+			return 0.0F;
+		}
+		// At a level of 100 he would go again the moment the need drains at all.
+		const float highest = (need.seekThreshold + 100.0F) / 2.0F;
+		return std::clamp(need.seekThreshold + assets::PriorityConfig::Get().calculateSeekShift(setting.value), need.urgentThreshold, highest);
+	}
+
 	std::optional<int> workLevelOf(const WorkPrioritySetting& setting) {
 		return setting.forbidden ? std::nullopt : std::optional(assets::PriorityConfig::Get().workLevelOf(setting.value));
 	}
@@ -109,6 +138,18 @@ namespace ecs {
 		}
 		const auto set = firstSetFrom(*found, row.index);
 		return {.setting = settingIn(found, row.index), .setHere = set != found->setRows.cend() && set->row == row};
+	}
+
+	std::vector<uint32_t> forbiddenWorkRows(const World& world, EntityID column) {
+		std::vector<uint32_t> forbidden;
+		if (const WorkPriorities* found = columnOf(world, column)) {
+			for (uint32_t row = 0; row < found->settings.size(); ++row) {
+				if (found->settings[row].forbidden) {
+					forbidden.push_back(row);
+				}
+			}
+		}
+		return forbidden;
 	}
 
 	bool branchIsMixed(const World& world, std::span<const assets::WorkRow> rows, EntityID column, RowHandle row) {
@@ -147,16 +188,14 @@ namespace ecs {
 	) {
 		assert(row.index < rows.size());
 		setting.value = setting.forbidden ? 0 : std::clamp(setting.value, 0, assets::kTopWorkValue);
-		for (const EntityID entity : written(world, column)) {
+		const std::vector<EntityID> entities = written(world, column);
+		if (entities.empty()) {
+			return;
+		}
+		const std::vector<uint32_t> branchEnds = branchEndsOf(rows);
+		for (const EntityID entity : entities) {
 			WorkPriorities* priorities = world.getComponent<WorkPriorities>(entity);
-			if (priorities == nullptr) {
-				priorities = &world.addComponent<WorkPriorities>(entity);
-			}
-			const auto branch = priorities->setRows.erase(
-				firstSetFrom(*priorities, row.index), firstSetFrom(*priorities, rows[row.index].branchEnd)
-			);
-			priorities->setRows.insert(branch, {.row = row, .setting = setting});
-			resolve(*priorities, rows);
+			setRow(priorities != nullptr ? *priorities : world.addComponent<WorkPriorities>(entity), branchEnds, row.index, setting);
 		}
 	}
 
@@ -165,7 +204,7 @@ namespace ecs {
 		for (const EntityID entity : written(world, column)) {
 			if (WorkPriorities* priorities = world.getComponent<WorkPriorities>(entity)) {
 				std::erase_if(priorities->setRows, [&](const WorkPriorities::SetRow& set) { return set.row == row; });
-				resolve(*priorities, rows);
+				resolve(*priorities, branchEndsOf(rows));
 			}
 		}
 	}
@@ -178,6 +217,27 @@ namespace ecs {
 		const WorkPriorities  copied = source != nullptr ? *source : WorkPriorities{};
 		for (const EntityID entity : written(world, to)) {
 			world.addComponent<WorkPriorities>(entity, copied);
+		}
+	}
+
+	void matchGroupsToRows(World& world, std::span<const assets::WorkRow> rows, EntityID column) {
+		const std::vector<uint32_t> branchEnds = branchEndsOf(rows);
+		for (const EntityID entity : written(world, column)) {
+			WorkPriorities* priorities = world.getComponent<WorkPriorities>(entity);
+			if (priorities == nullptr) {
+				continue;
+			}
+			std::vector<WorkPrioritySetting> wanted = priorities->settings;
+			for (auto row = static_cast<uint32_t>(wanted.size()); row-- > 0;) {
+				const std::span<const WorkPrioritySetting> all = wanted;
+				wanted[row] = groupSetting(all[row], all.subspan(row + 1, branchEnds[row] - row - 1));
+			}
+			// A row stands before those under it, so setting it and then them leaves each as wanted.
+			for (uint32_t row = 0; row < wanted.size(); ++row) {
+				if (priorities->settings[row] != wanted[row]) {
+					setRow(*priorities, branchEnds, row, wanted[row]);
+				}
+			}
 		}
 	}
 

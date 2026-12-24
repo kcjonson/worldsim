@@ -29,8 +29,7 @@ namespace world_sim {
 		  onLevel(args.onLevel) {}
 
 	void WorkCell::onMount() {
-		const sitka::Theme& theme = getContext()->getTheme();
-		sitka::Layout		centred = getLayout();
+		sitka::Layout centred = getLayout();
 		centred.display = sitka::Display::Flex;
 		centred.alignItems = sitka::AlignItems::Center;
 		centred.justifyContent = sitka::JustifyContent::Center;
@@ -46,9 +45,7 @@ namespace world_sim {
 				.inset = {.top = 0.0F, .right = kSkillInset, .bottom = 0.0F},
 			},
 		});
-		skill = skillPlace.addChild<sitka::Text>(
-			{.style = world_sim::text(theme, {.size = tokens::fontSize::fs2xs, .color = tokens::color::textDim})}
-		);
+		skill = skillPlace.addChild<sitka::Text>({});
 	}
 
 	void WorkCell::describe(nlohmann::json& node) const {
@@ -58,6 +55,7 @@ namespace world_sim {
 							: cell->mark == Mark::Off	? "off"
 							: cell->mark == Mark::Mixed ? "mixed"
 														: std::to_string(cell->level);
+			node["dimmed"] = cell->dimmed;
 		}
 	}
 
@@ -71,12 +69,20 @@ namespace world_sim {
 
 		const sitka::Theme& theme = getContext()->getTheme();
 		const bool off = value.mark == Mark::Off;
+		// Without a tool its fill all but goes, and what it holds is a step or two darker: still to be read, and dimmer than the
+		// same beside it.
+		cedar::Color fill = theme.get(
+			off							? tokens::color::bgInset
+			: value.mark == Mark::Mixed ? tokens::color::bgHover
+										: tokens::color::bgActive
+		);
+		if (value.dimmed) {
+			fill.a *= theme.get(sitka::tokens::state::disabled::opacity);
+		}
+		const cedar::Color dimText = theme.get(tokens::color::textDim);
+		const cedar::Color dimmest = theme.get(tokens::color::textDisabled);
 		setStyle({
-			.backgroundColor = theme.get(
-				off								 ? tokens::color::bgInset
-				: value.mark == Mark::Mixed ? tokens::color::bgHover
-											 : tokens::color::bgActive
-			),
+			.backgroundColor = fill,
 			.borderColor = theme.get(tokens::color::lineHairline),
 			.borderWidth = theme.get(tokens::border::bw),
 			.borderRadius = theme.get(tokens::radius::rXs),
@@ -86,15 +92,20 @@ namespace world_sim {
 		setting.get()->setVisible(!drawn);
 		if (drawn) {
 			icon.get()->setName(off ? "close" : "check");
-			icon.get()->setStyle({.color = theme.get(off ? tokens::color::textDim : tokens::color::textBright)});
+			icon.get()->setStyle(
+				{.color = value.dimmed ? (off ? dimmest : dimText) : theme.get(off ? tokens::color::textDim : tokens::color::textBright)}
+			);
 		} else if (value.mark == Mark::Mixed) {
 			setting.get()->setText("~");
-			setting.get()->setStyle(settingText(theme, tokens::fontSize::fsMd, theme.get(tokens::color::text)));
+			setting.get()->setStyle(settingText(theme, tokens::fontSize::fsMd, value.dimmed ? dimText : theme.get(tokens::color::text)));
 		} else {
 			setting.get()->setText(std::to_string(value.level));
-			setting.get()->setStyle(settingText(theme, tokens::fontSize::fsBase, workLevelColor(theme, value.level)));
+			setting.get()->setStyle(settingText(theme, tokens::fontSize::fsBase, workLevelColor(theme, value.level, value.dimmed)));
 		}
 		skillPlace.get()->setVisible(value.skill.has_value());
+		skill.get()->setStyle(
+			world_sim::text(theme, {.size = tokens::fontSize::fs2xs, .color = value.dimmed ? tokens::color::textDisabled : tokens::color::textDim})
+		);
 		if (value.skill.has_value()) {
 			skill.get()->setText(std::to_string(*value.skill));
 		}

@@ -1,0 +1,19 @@
+#pragma once
+
+#include "GroundMesh.h"
+#include "MeshWindow.h"
+
+#include <cstddef>
+#include <utility>
+#include <vector>
+
+namespace world::globe {
+
+	// The triangles whose corners a window has, between each of its rows and the next, but for the odd one at either end of a
+	// row.
+	std::vector<GroundMesh::StripArgs> stripsOf(const MeshWindow& window);
+
+	// The lines round all those triangles, by the numbers of the window's points, counter-clockwise seen from above.
+	std::vector<std::pair<std::size_t, std::size_t>> outlineOf(const MeshWindow& window, const std::vector<GroundMesh::StripArgs>& strips);
+
+} // namespace world::globe

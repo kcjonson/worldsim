@@ -2,9 +2,9 @@
 <!--
   Marked work: the job a mark (config/orders/marks.xml) asks for, one entry a kind, offered once per mark of its kind on
   committed work. The chain cuts the marked thing and ends there: what he carries off goes on as any carried goods do, to
-  a goal that wants it through carry_in (gathering.xml), and an armful is set down before he starts work that doesn't move
-  it, the next marked tree included; what he cannot carry drops beside the thing. One who may carry the goods nowhere runs
-  cut_and_leave instead (gathering.xml).
+  a goal that wants it through carry_in (gathering.xml), or down beside him when none does, and an armful is set down
+  before he starts work that doesn't move it, the next marked tree included; what he cannot carry drops beside the
+  thing. One who may carry the goods nowhere runs cut_and_leave instead (gathering.xml).
 
   A player's mark scores with the mark bonus. A region's mark (a foundation clearing its footprint) is a child of the
   build's root goal: it ranks as the build's own work with no bonus, falls under Clear site (tree.xml), and its cut removes
@@ -38,6 +38,7 @@
 
   <!-- The cut holds the thing's use, so two colonists never work one mark. -->
   <chain id="cut_marked">
+    <have tool="source" fetch="get_tool"/>
     <go to="source"/>
     <do action="harvest" claims="use"/>
   </chain>

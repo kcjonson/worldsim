@@ -208,7 +208,7 @@ SelectedRecipeDetails CraftingDialogModel::detailsOf(
 	details.workSeconds = assets::jobWorkSeconds(recipe->workAmount);
 
 	// Materials. obtainable means "the colony can source this input" (known loose or stored goods, a
-	// known harvestable it holds the tool for, or all of it already here), not a counted stockpile - colonists
+	// known harvestable it could have the tool for, or all of it already here), not a counted stockpile - colonists
 	// only act on materials they've discovered and can cut, so an unsourced input is what
 	// actually blocks the craft.
 	details.materials.reserve(recipe->inputs.size());

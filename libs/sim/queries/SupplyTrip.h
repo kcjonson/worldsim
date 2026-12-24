@@ -42,6 +42,9 @@ namespace queries {
 	/// A trip to one source and on to where the goods go.
 	struct SupplyTrip {
 		SupplySource source;
+		/// The walk to the tool the source takes, when he goes for one first; he makes it once, however many sources fill
+		/// the trip. The walk to the source is then from where the tool lies.
+		float		 walkToToolSeconds = 0.0F;
 		float		 walkToSourceSeconds = 0.0F;
 		float		 walkInSeconds = 0.0F;
 		/// The walk straight in with what he already carries; 0 when he carries nothing for it.
@@ -73,12 +76,12 @@ namespace queries {
 		return source.harvested ? 1.0F - harvestedLean : 1.0F;
 	}
 
-	/// What the trip costs: the walk out and the time there for as many such sources as fill it, one shared walk in, less the
-	/// walk he makes anyway with goods in hand, leaned toward harvested goods. `marginSeconds` comes off the walk to the
-	/// source he is already on his way to, as if it were that much nearer.
+	/// What the trip costs: the walk for a tool, the walk out and the time there for as many such sources as fill it, one
+	/// shared walk in, less the walk he makes anyway with goods in hand, leaned toward harvested goods. `marginSeconds` comes
+	/// off the walk to the source he is already on his way to, as if it were that much nearer.
 	[[nodiscard]] inline float tripCostSeconds(const SupplyTrip& trip, float marginSeconds = 0.0F) {
 		const float out = trip.walkToSourceSeconds - marginSeconds + secondsAtSource(trip.source, trip.wanted);
-		const float whole = (out * sourcesToFill(trip.source, trip.wanted)) + trip.walkInSeconds;
+		const float whole = (out * sourcesToFill(trip.source, trip.wanted)) + trip.walkInSeconds + trip.walkToToolSeconds;
 		return (whole - trip.straightInSeconds) * leanedShare(trip.source, trip.harvestedLean);
 	}
 
@@ -102,7 +105,8 @@ namespace queries {
 	}
 
 	/// The trip to the source of `trip` for one who first walks in what he carries and comes back for `wanted`: from the
-	/// destination and back to it, empty-handed.
+	/// destination and back to it, empty-handed. The walk for a tool is left out, so goods in hand are walked in before he
+	/// goes for one rather than carried about.
 	[[nodiscard]] inline SupplyTrip returnTrip(const SupplyTrip& trip, float wanted) {
 		return {
 			.source = trip.source,

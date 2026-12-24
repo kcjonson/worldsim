@@ -10,11 +10,13 @@
 #include "SceneTesting.test.h"
 #include "UserSettings.h"
 #include "scenes/game/ui/GameUI.h"
+#include "scenes/game/ui/dialogs/work/WorkRowNumbers.h"
 #include "scenes/game/world/WorldPointer.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
 #include "scenes/game/world/placement/PlacementSystem.h"
 #include "scenes/game/world/selection/SelectionTypes.h"
 #include "scenes/shared/LoadFailureView.h"
+#include "scenes/shared/SalalUi.h"
 
 #include <ecs/EntityPosition.h>
 #include <assets/AssetRegistry.h>
@@ -29,14 +31,19 @@
 #include <ecs/LandingPoints.test.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/ThoughtTesting.test.h>
+#include <ecs/UniqueItems.h>
+#include <ecs/Wearing.h>
 #include <ecs/WorkPriorities.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
+#include <ecs/components/Appearance.h>
 #include <ecs/components/Colonist.h>
+#include <ecs/components/DecisionTrace.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Needs.h>
 #include <ecs/components/Packaged.h>
+#include <ecs/components/PlayerControlled.h>
 #include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/Task.h>
@@ -45,10 +52,13 @@
 #include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/ActionSystem.h>
 #include <ecs/systems/ChainWiring.test.h>
+#include <ecs/systems/CraftingGoalSystem.h>
 #include <ecs/systems/MoodSystem.h>
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
+#include <ecs/systems/WorkHistorySystem.h>
+#include <nlohmann/json.hpp>
 #include <test-support/TempFolder.h>
 #include <theme/Theme.h>
 #include <sitka/components/Dialog.h>
@@ -80,6 +90,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
@@ -139,6 +150,22 @@ namespace world_sim::testing {
 			[[nodiscard]] ecs::World&			  ecsWorld() { return world; }
 			[[nodiscard]] ecs::ThoughtEventTypeId thoughtType(std::string_view name) const { return thoughtTypes.type(name); }
 			[[nodiscard]] DrawingSystem&		  drawing() { return *drawingSystem; }
+			// One more in the colony, who hasn't decided anything.
+			ecs::EntityID addColonist(const std::string& name) {
+				const ecs::EntityID colonist = world.createEntity();
+				world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{name});
+				ecs::joinColony(world, colonist);
+				world.addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
+				world.getSystem<ecs::MoodSystem>().startMood(colonist);
+				return colonist;
+			}
+			// The clock and the work table's samples, a minute at a time; nobody decides or moves.
+			void passMinutes(int minutes) {
+				for (int minute = 0; minute < minutes; ++minute) {
+					world.getSystem<ecs::TimeSystem>().skipTime(ecs::kSimulationSecondsPerGameMinute);
+					world.getSystem<ecs::WorkHistorySystem>().update(0.0F);
+				}
+			}
 			// The drawing tool's pointer at a point of the world, in metres.
 			void pointToolAt(cedar::Vec2 meters) {
 				const auto screen = camera.worldToScreen(ecs::test::pointFromLanding(glm::vec2(meters.x, meters.y)), kToolViewportWidth, kToolViewportHeight, kToolPixelsPerMeter);
@@ -146,7 +173,7 @@ namespace world_sim::testing {
 			}
 			// What the strip's tool picker asked for, in order.
 			[[nodiscard]] const std::vector<assets::FoundationTool>& foundationToolPicks() const { return pickedFoundationTools; }
-			// What the gameplay bar's menus and the selection panel's demolish buttons called, in order.
+			// What the gameplay bar's menus, the selection panel's demolish buttons and a double click on a colonist's card called, in order.
 			std::vector<std::string> calls;
 			// What the panel shows; the colonist when unset.
 			std::optional<Selection> selection;
@@ -157,6 +184,8 @@ namespace world_sim::testing {
 					.root = root(),
 					.traits = traits,
 					.entries = ecs::testing::shippedEntries(),
+					.onColonistSelected = [this](ecs::EntityID colonist) { selection = ColonistSelection{.entityId = colonist}; },
+					.onColonistFollowed = [this](ecs::EntityID colonist) { calls.push_back("follow " + std::to_string(colonist)); },
 					.onOpenStorageConfig = [this](ecs::EntityID /*container*/, const std::string& /*defName*/) { calls.emplace_back("configure"); },
 					.onDemolishFoundation = [this] { calls.emplace_back("demolish foundation"); },
 					.onDemolishBuilding = [this] { calls.emplace_back("demolish building"); },
@@ -194,6 +223,7 @@ namespace world_sim::testing {
 
 				world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 				world.registerSystem<ecs::MoodSystem>(assets::MoodConfig::Get());
+				world.registerSystem<ecs::WorkHistorySystem>().setEntries(&ecs::testing::shippedEntries());
 				for (const std::string& error : thoughtTypes.errors) {
 					ADD_FAILURE() << error;
 				}
@@ -455,6 +485,96 @@ namespace world_sim::testing {
 				return children;
 			}
 
+			// A click at `place`, in ui px.
+			void clickAt(cedar::Vec2 place) {
+				using Type = sitka::InputEvent::Type;
+				for (const Type type : {Type::PointerMove, Type::PointerDown, Type::PointerUp}) {
+					platform->push({.type = type, .position = place * app->uiLayoutScale()});
+				}
+				frame();
+				frame();
+			}
+
+			// The pointer rests at `place`, in ui px, for long enough for a hover to open.
+			void restAt(cedar::Vec2 place) {
+				platform->push({.type = sitka::InputEvent::Type::PointerMove, .position = place * app->uiLayoutScale()});
+				platform->clock().advance((sitka::kTooltipDelayMs / 1000.0) + 0.1);
+				for (int tick = 0; tick < 60; ++tick) {
+					frame();
+				}
+			}
+
+			[[nodiscard]] const sitka::Component* tooltip() const {
+				const sitka::Context& context = app->scenes().top()->ui();
+				for (const sitka::ComponentId id : context.overlays()) {
+					if (const sitka::Component* overlay = context.find(id); std::string_view(overlay->typeName()) == "Tooltip") {
+						return overlay;
+					}
+				}
+				return nullptr;
+			}
+
+			// The texts under `component`, in order.
+			[[nodiscard]] std::vector<const sitka::Text*> textsUnder(const sitka::Component& component) const {
+				std::vector<const sitka::Text*> texts;
+				for (const sitka::Component* child : childrenOf(component)) {
+					if (std::string_view(child->typeName()) == "Text") {
+						texts.push_back(static_cast<const sitka::Text*>(child));
+					}
+					for (const sitka::Text* text : textsUnder(*child)) {
+						texts.push_back(text);
+					}
+				}
+				return texts;
+			}
+
+			// What the texts shown in the component with this id say, in order.
+			[[nodiscard]] std::vector<std::string> shownWords(std::string_view id) const {
+				std::vector<std::string>			 texts;
+				std::vector<const sitka::Component*> pending{shown(id)};
+				while (!pending.empty()) {
+					const sitka::Component* component = pending.back();
+					pending.pop_back();
+					if (component == nullptr || !component->isShown()) {
+						continue;
+					}
+					if (std::string_view(component->typeName()) == "Text") {
+						texts.push_back(static_cast<const sitka::Text*>(component)->getText());
+					}
+					const std::vector<const sitka::Component*> children = childrenOf(*component);
+					pending.insert(pending.end(), children.rbegin(), children.rend());
+				}
+				return texts;
+			}
+
+			// What the hover open says; empty with none.
+			[[nodiscard]] std::vector<std::string> hoverWords() const {
+				std::vector<std::string> words;
+				if (const sitka::Component* open = tooltip(); open != nullptr) {
+					for (const sitka::Text* text : textsUnder(*open)) {
+						words.push_back(text->getText());
+					}
+				}
+				return words;
+			}
+
+			// Ada leaves the structure she takes down, and two hours pass with nobody at any of them.
+			void stallTheDeconstruction(HudScene& scene) {
+				*scene.ecsWorld().getComponent<ecs::Task>(scene.entities().colonist) = ecs::Task{};
+				scene.passMinutes(130);
+				frame();
+				frame();
+			}
+
+			// The box of a row's status, or of its idle count.
+			[[nodiscard]] cedar::Rect statusBox(std::string_view row) const {
+				return childrenOf(*shown("numbers_" + std::string(row))).back()->screenBounds();
+			}
+			[[nodiscard]] cedar::Rect idleBox(std::string_view row) const {
+				const std::vector<const sitka::Component*> columns = childrenOf(*shown("numbers_" + std::string(row)));
+				return columns[columns.size() - 2]->screenBounds();
+			}
+
 			// Where the key guide meets the HUD round it, at every window size and interface size: it sits over the
 			// strip, centred on it, and overlaps nothing.
 			[[nodiscard]] std::string keyGuideCrowding() {
@@ -598,6 +718,18 @@ namespace world_sim::testing {
 		// The prototype modal's cap, which a dialog sized to its content keeps to.
 		constexpr float kDialogMaxWidthShare = 0.92F;
 		constexpr float kDialogMaxHeightShare = 0.88F;
+
+		// Makes room in `holder` for `ofEach` axes of each of `kinds` stones and puts them there, all `owner`'s.
+		void storeAxesOf(ecs::World& world, ecs::EntityID holder, ecs::EntityID owner, std::uint32_t kinds, std::uint32_t ofEach) {
+			ecs::Inventory& store = *world.getComponent<ecs::Inventory>(holder);
+			store.maxCapacity = kinds * ofEach;
+			for (std::uint32_t kind = 0; kind < kinds; ++kind) {
+				ASSERT_TRUE(store.addItem(ecs::makeGoods(world, "AxePrimitive", ofEach, "Stone " + std::to_string(100 + kind))).empty());
+			}
+			for (const ecs::ItemStack& stack : store.items) {
+				ecs::setOwner(world, stack.uniqueItem, owner);
+			}
+		}
 
 	} // namespace
 
@@ -1148,7 +1280,7 @@ namespace world_sim::testing {
 
 	// Every tab, through the dialog's own tab bar. The panel is the height of its tallest tab that sets it, held on every
 	// tab, and inside the cap; the tab scrolls only where the cap holds the panel shorter than that. Tasks and Log, lists
-	// that grow with the colonist, fill the tab area the others set.
+	// that grow with the colonist, and Inventory, whose lists scroll by themselves, fill the tab area the others set.
 	TEST_F(SceneLayout, TheColonistDossierHoldsItsSizeOnEveryTabWithOnlyItsTabScrolling) {
 		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showColonistDetails(opened.entities().colonist); });
 		const sitka::Ref<sitka::Rectangle> panel = dossierPanel();
@@ -1156,6 +1288,7 @@ namespace world_sim::testing {
 		const float held = panel.get()->getSize().y;
 		EXPECT_LT(held, kDialogMaxHeightShare * app->scenes().top()->ui().getCanvas().y) << "pinned to the cap on the reference";
 		const ExpectedScrollbar tabScrolls{.id = "dossier_tab_area", .belowCanvasHeight = held / kDialogMaxHeightShare};
+		const ExpectedScrollbar carriedScrolls{.id = "inventory_carried", .belowCanvasHeight = held / kDialogMaxHeightShare};
 		const auto				panelSizes = [this, &panel] {
 			 return everywhere([this, &panel](const WindowSize& window) {
 				 (void)app::lintAt(*app, *platform, window.width, window.height);
@@ -1169,26 +1302,27 @@ namespace world_sim::testing {
 			 });
 		};
 		std::string									firstSizes;
-		static constexpr std::array<const char*, 8> kTabs{
+		static constexpr std::array<const char*, 9> kTabs{
 			"dossier_bio",
 			"dossier_needs",
 			"dossier_skills",
 			"dossier_social",
-			"dossier_gear",
+			"dossier_equipped",
+			"dossier_inventory",
 			"dossier_memory",
 			"dossier_tasks",
 			"dossier_log"
 		};
-		// The tabs fed from the colonist's gear, memory and known work, each by the id its rows share.
+		// The tabs fed from the colonist's inventory, memory and known work, each by the id its rows share.
 		static const std::map<std::string_view, std::string_view> kRowIds{
-			{"dossier_gear", "gear_pack_row"},
+			{"dossier_inventory", "inventory_pack_row"},
 			{"dossier_memory", "memory_row"},
 			{"dossier_tasks", "dossier_task_row"},
 			{"dossier_needs", "mood_breakdown_row"},
 			{"dossier_log", "thought_log_block"}
 		};
-		// The list tabs, which don't set the height.
-		static const std::array<std::string_view, 2> kListTabs{"dossier_tasks", "dossier_log"};
+		// The tabs that fill the room there is, which don't set the height.
+		static const std::array<std::string_view, 3> kListTabs{"dossier_inventory", "dossier_tasks", "dossier_log"};
 		// On the reference canvas, where the cap doesn't reach it, the tallest tab that sets the height fills the tab area exactly.
 		float areaInside = 0.0F;
 		float tallestTab = 0.0F;
@@ -1220,17 +1354,26 @@ namespace world_sim::testing {
 				EXPECT_EQ(sizes, firstSizes) << "the panel moved on the " << tab << " tab";
 			}
 			EXPECT_EQ(lintEverywhere(), "") << "on the " << tab << " tab";
-			EXPECT_EQ(unexpectedScrollbars({tabScrolls}), "") << "on the " << tab << " tab";
+			EXPECT_EQ(unexpectedScrollbars({tabScrolls, carriedScrolls}), "") << "on the " << tab << " tab";
 			EXPECT_NE(dossierPanel().get(), nullptr) << "after the sizes on the " << tab << " tab";
 		}
 		EXPECT_NEAR(areaInside, tallestTab, 1.0F) << "the tab area against its tallest tab that sets the height";
 	}
 
-	// A pack that fills under the open dossier grows its Gear tab and leaves the panel as it opened. Then the entity
+	// Needs that fall under the open dossier grow its Needs tab and leave the panel as it opened. Then the entity
 	// panel's Details again while it's open, for that colonist and then for another: the content follows to the Bio tab at
 	// the top, the panel keeps the size it opened with. Closed through its own button and opened again, it measures afresh.
 	TEST_F(SceneLayout, TheColonistDossierHoldsItsSizeAsItsDataGrowsAndWhenOpenedAgainWhileOpen) {
-		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showColonistDetails(opened.entities().colonist); });
+		const auto setNeeds = [](HudScene& scene, float value) {
+			for (ecs::Need& need : scene.ecsWorld().getComponent<ecs::NeedsComponent>(scene.entities().colonist)->all()) {
+				need.value = value;
+			}
+			scene.ecsWorld().getSystem<ecs::MoodSystem>().update(0.0F);
+		};
+		HudScene& scene = openHud([&setNeeds](HudScene& opened) {
+			setNeeds(opened, 100.0F);
+			opened.hud().showColonistDetails(opened.entities().colonist);
+		});
 		const sitka::Ref<sitka::Rectangle> panel = dossierPanel();
 		ASSERT_NE(panel.get(), nullptr);
 		const cedar::Vec2 opened = panel.get()->getSize();
@@ -1244,20 +1387,17 @@ namespace world_sim::testing {
 			return dossier != nullptr ? dossier->getTitle() : std::string{};
 		};
 
-		press("tab_dossier_gear");
-		const std::size_t rows = shownCount("gear_pack_row");
-		ecs::Inventory&	  pack = *scene.ecsWorld().getComponent<ecs::Inventory>(scene.entities().colonist);
-		for (const char* item : {"AxePrimitive", "Granite", "Basalt", "Sandstone", "RiverCobble"}) {
-			ASSERT_EQ(addItem(scene.ecsWorld(), pack, item, 1), 1U) << item;
-		}
+		press("tab_dossier_needs");
+		const std::size_t rows = shownCount("mood_breakdown_need");
+		setNeeds(scene, 5.0F);
 		settle();
-		ASSERT_GT(shownCount("gear_pack_row"), rows) << "a fuller pack grows the Gear tab, so a re-measure would change the height";
+		ASSERT_GT(shownCount("mood_breakdown_need"), rows) << "lower needs grow the Needs tab, so a re-measure would change the height";
 		EXPECT_EQ(panel.get()->getSize().x, opened.x);
-		EXPECT_EQ(panel.get()->getSize().y, opened.y) << "with a fuller pack";
+		EXPECT_EQ(panel.get()->getSize().y, opened.y) << "with lower needs";
 		sitka::Component* area = shown("dossier_tab_area");
 		ASSERT_NE(area, nullptr);
 		area->scrollTo({0.0F, 1.0e6F});
-		ASSERT_GT(area->getScroll().y, 0.0F) << "the grown Gear tab scrolls in the held size";
+		ASSERT_GT(area->getScroll().y, 0.0F) << "the grown Needs tab scrolls in the held size";
 
 		scene.hud().showColonistDetails(scene.entities().colonist);
 		settle();
@@ -1279,12 +1419,151 @@ namespace world_sim::testing {
 
 		press("dossier_close");
 		EXPECT_EQ(shown("colonist_dossier"), nullptr);
-		scene.hud().showColonistDetails(scene.entities().newcomer);
+		scene.hud().showColonistDetails(scene.entities().colonist);
 		settle();
 		const sitka::Ref<sitka::Rectangle> reopened = dossierPanel();
 		ASSERT_NE(reopened.get(), nullptr);
-		EXPECT_EQ(title(), "Grace Hopper");
-		EXPECT_LT(reopened.get()->getSize().y, opened.y) << "the newcomer's own, shorter dossier";
+		EXPECT_EQ(title(), "Ada Lovelace");
+		EXPECT_GT(reopened.get()->getSize().y, opened.y) << "with room for the grown Needs tab";
+	}
+
+	TEST_F(SceneLayout, TheEquippedTabSaysNothingIsWornOnlyWithNothingOnTheBackEither) {
+		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showColonistDetails(opened.entities().colonist); });
+		press("tab_dossier_equipped");
+		EXPECT_NE(shown("equipped_nothing_worn"), nullptr);
+		ecs::World& world = scene.ecsWorld();
+		ASSERT_TRUE(ecs::putOn(world, scene.entities().colonist, ecs::makeGoods(world, "Backpack", 1, "Canvas")).empty());
+		frame();
+		frame();
+		EXPECT_EQ(shown("equipped_nothing_worn"), nullptr);
+		EXPECT_EQ(shownCount("equipped_worn_row"), 0U) << "the backpack is on the Inventory tab";
+	}
+
+	// A full pack and several hundred things owned elsewhere scroll inside the Inventory tab: the panel and the tab area stay
+	// as they were, the load stays in view, and only the owned things in view have a row, whichever they are. A press on a
+	// place closes it, and another opens it.
+	TEST_F(SceneLayout, TheInventoryTabScrollsItsListsAndBuildsOnlyTheOwnedRowsInView) {
+		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showColonistDetails(opened.entities().colonist); });
+		const float held = dossierPanel().get()->getSize().y;
+		ecs::World&			world = scene.ecsWorld();
+		const ecs::EntityID colonist = scene.entities().colonist;
+		ecs::Inventory&		pack = *world.getComponent<ecs::Inventory>(colonist);
+		for (const char* item : {"AxePrimitive", "Granite", "Basalt", "Sandstone", "RiverCobble"}) {
+			ASSERT_EQ(addItem(world, pack, item, 1), 1U) << item;
+		}
+		pack.leftHand = ecs::stackOf(world, "AxePrimitive");
+		pack.rightHand = ecs::ItemStack{.defName = "Granite", .quantity = 1};
+		storeAxesOf(world, scene.entities().storageContainer, colonist, 400, 2);
+		const auto rowsFillTheView = [this] {
+			const float rowHeight = shown("owned_thing")->getSize().y;
+			// All but the place's heading, and a row that only shows in part.
+			EXPECT_GE(static_cast<float>(shownCount("owned_thing") + 2U) * rowHeight, shown("owned_list")->getSize().y);
+		};
+
+		press("tab_dossier_inventory");
+		rowsFillTheView();
+		frame();
+		frame();
+		EXPECT_EQ(shownWords("inventory_left_hand"), (std::vector<std::string>{"Left hand", "Primitive Axe"}));
+		EXPECT_EQ(shownWords("inventory_right_hand"), (std::vector<std::string>{"Right hand", "Granite"}));
+		EXPECT_EQ(shownCount("inventory_pack_row"), 10U);
+		EXPECT_EQ(dossierPanel().get()->getSize().y, held);
+		EXPECT_EQ(shown("dossier_tab_area")->getScrollMax().y, 0.0F) << "the lists scroll, not the tab";
+		const cedar::Rect area = shown("dossier_tab_area")->screenBounds();
+		const cedar::Rect load = shown("inventory_load")->screenBounds();
+		EXPECT_LE(load.y + load.height, area.y + area.height + 0.5F);
+		EXPECT_EQ(static_cast<const sitka::Text*>(shown("owned_total"))->getText(), "800") << "things, not rows";
+		EXPECT_EQ(shownWords("owned_thing").back(), "x2");
+
+		sitka::Component* list = shown("owned_list");
+		ASSERT_NE(list, nullptr);
+		EXPECT_GT(list->getScrollMax().y, 10.0F * list->getSize().y);
+		const auto onlyThoseInView = [this, &rowsFillTheView] {
+			rowsFillTheView();
+			const cedar::Rect bounds = shown("owned_list")->screenBounds();
+			std::size_t		  inView = shownCount("owned_thing");
+			EXPECT_GT(inView, 3U);
+			EXPECT_LT(static_cast<float>(inView), (bounds.height / 10.0F)) << "rows past what's in view";
+		};
+		onlyThoseInView();
+		const cedar::Rect view = list->screenBounds();
+		// At the right of a short name, where there is no text under the wheel.
+		sitka::Context&	  top = app->scenes().top()->ui();
+		const cedar::Vec2 wheelAt{(view.x + (0.8F * view.width)) * app->uiLayoutScale(), (view.y + (0.5F * view.height)) * app->uiLayoutScale()};
+		(void)top.dispatch({.type = sitka::InputEvent::Type::PointerMove, .position = wheelAt});
+		EXPECT_TRUE(top.dispatch({.type = sitka::InputEvent::Type::Scroll, .position = wheelAt, .scroll = {0.0F, -1000.0F}}));
+		frame();
+		frame();
+		EXPECT_EQ(shown("owned_list")->getScroll().y, shown("owned_list")->getScrollMax().y);
+		onlyThoseInView();
+		const cedar::Rect row = shown("owned_thing")->screenBounds();
+		EXPECT_GE(row.y + row.height, view.y) << "the rows went with the scroll";
+		EXPECT_LE(row.y, view.y + view.height);
+		EXPECT_EQ(lintEverywhere(), "");
+
+		list = shown("owned_list");
+		list->scrollTo({0.0F, 0.0F});
+		frame();
+		const std::string place = "owned_place_" + std::to_string(scene.entities().storageContainer);
+		press(place);
+		frame();
+		EXPECT_EQ(shownCount("owned_thing"), 0U);
+		EXPECT_EQ(shown("owned_list")->getScrollMax().y, 0.0F);
+		press(place);
+		frame();
+		frame();
+		onlyThoseInView();
+	}
+
+	// With the owned list scrolled down, something new above the top line moves the scroll by as much, so what is read stays
+	// where it is, and a list that ends above the scroll has its rows in the same frame.
+	TEST_F(SceneLayout, TheOwnedListStaysWhereItIsReadWhenItChanges) {
+		HudScene&			scene = openHud([](HudScene& opened) { opened.hud().showColonistDetails(opened.entities().colonist); });
+		ecs::World&			world = scene.ecsWorld();
+		const ecs::EntityID colonist = scene.entities().colonist;
+		const ecs::EntityID store = scene.entities().storageContainer;
+		storeAxesOf(world, store, colonist, 200, 2);
+		press("tab_dossier_inventory");
+		frame();
+		sitka::Component* list = shown("owned_list");
+		ASSERT_NE(list, nullptr);
+		const float line = shown("owned_thing")->getSize().y;
+		list->scrollTo({0.0F, 50.5F * line});
+		frame();
+
+		// One fewer of a kind changes its row's count and moves nothing; the last of one takes its row from over what is read.
+		const std::vector<ecs::ItemStack> stored = world.getComponent<ecs::Inventory>(store)->items;
+		ecs::setOwner(world, stored[0].uniqueItem, ecs::kInvalidEntity);
+		frame();
+		EXPECT_FLOAT_EQ(shown("owned_list")->getScroll().y, 50.5F * line);
+		ecs::setOwner(world, stored[1].uniqueItem, ecs::kInvalidEntity);
+		frame();
+		EXPECT_FLOAT_EQ(shown("owned_list")->getScroll().y, 49.5F * line);
+		ecs::setOwner(world, stored[0].uniqueItem, colonist);
+		frame();
+		EXPECT_FLOAT_EQ(shown("owned_list")->getScroll().y, 50.5F * line);
+
+		// Her own container comes before the others: a heading and three rows over what is read.
+		const ecs::EntityID chest = world.createEntity();
+		world.addComponent<ecs::Appearance>(chest, ecs::Appearance{"StorageBox"});
+		world.addComponent<ecs::Inventory>(chest, ecs::Inventory{});
+		ecs::setOwner(world, chest, colonist);
+		storeAxesOf(world, chest, colonist, 3, 2);
+		frame();
+		EXPECT_FLOAT_EQ(shown("owned_list")->getScroll().y, 54.5F * line);
+		world.destroyEntity(chest);
+		frame();
+		EXPECT_FLOAT_EQ(shown("owned_list")->getScroll().y, 50.5F * line);
+
+		shown("owned_list")->scrollTo({0.0F, 1.0e6F});
+		frame();
+		for (std::size_t index = 80; index < stored.size(); ++index) {
+			ecs::setOwner(world, stored[index].uniqueItem, ecs::kInvalidEntity);
+		}
+		frame();
+		list = shown("owned_list");
+		EXPECT_EQ(list->getScroll().y, list->getScrollMax().y);
+		EXPECT_GE(static_cast<float>(shownCount("owned_thing") + 1U) * line, list->getSize().y);
 	}
 
 	// The wheel the ui takes never reaches the world: over the dossier and over the open task list it is the ui's, and
@@ -1384,16 +1663,40 @@ namespace world_sim::testing {
 	TEST_F(SceneLayout, TheWorkTableHoldsTogether) {
 		HudScene& scene = openHud([](HudScene& opened) {
 			for (int index = 0; index < 18; ++index) {
-				const ecs::EntityID colonist = opened.ecsWorld().createEntity();
-				opened.ecsWorld().addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Bartholomew Okafor"});
-				ecs::joinColony(opened.ecsWorld(), colonist);
-				opened.ecsWorld().addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
-				opened.ecsWorld().getSystem<ecs::MoodSystem>().startMood(colonist);
+				opened.addColonist("Bartholomew Okafor");
 			}
 			opened.hud().showWorkPriorities();
 		});
 		ASSERT_TRUE(scene.hud().isWorkPrioritiesVisible());
+		EXPECT_EQ(shown("cell_supply_workbenches_everyone"), nullptr) << "nothing to do there";
+		press("work_show_all");
+		frame();
 		ASSERT_NE(shown("cell_supply_workbenches_everyone"), nullptr);
+		// A big colony's numbers with each reason a row can give, all but the last of them whole.
+		using Tone = WorkPrioritiesModel::Tone;
+		const std::vector<std::tuple<std::string_view, std::string, Tone>> reasons{
+			{"food", "Nobody allowed", Tone::Critical},
+			{"crafting", "Missing Plant Fiber", Tone::Warning},
+			{"construction", "Not ready yet", Tone::Quiet},
+			{"gathering", "Nobody allowed has seen it", Tone::Warning},
+			{"hauling", "Nobody can reach it", Tone::Warning},
+			{"recreation", "Missing Plant Fiber, Small Stone, Stick, Wood", Tone::Warning},
+		};
+		for (const auto& [row, status, tone] : reasons) {
+			auto& numbers = *static_cast<WorkRowNumbers*>(shown("numbers_" + std::string(row)));
+			numbers.show(
+				{.open = 13146, .doneTenths = 4806, .trend = {0, 9000, 13146}, .allowed = 20, .idle = 20, .status = status, .tone = tone}
+			);
+			nlohmann::json node;
+			numbers.describe(node);
+			const std::string written = node["statusShown"];
+			if (row == "recreation") {
+				EXPECT_TRUE(written.starts_with("Missing Plant Fiber")) << written;
+				EXPECT_TRUE(written.ends_with("...")) << written;
+			} else {
+				EXPECT_EQ(written, status);
+			}
+		}
 		// The table's own: a roster this long runs under the selected colonist's panel behind it.
 		std::string		   found;
 		std::istringstream lines(lintEverywhere());
@@ -1404,6 +1707,721 @@ namespace world_sim::testing {
 		}
 		EXPECT_EQ(found, "");
 		EXPECT_TRUE(scene.hud().isWorkPrioritiesVisible());
+	}
+
+	// Beside the digit as well as on it.
+	TEST_F(SceneLayout, TheWorkTablesHoversOpenOverTheirWholeCell) {
+		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showWorkPriorities(); });
+		stallTheDeconstruction(scene);
+		const cedar::Rect idle = idleBox("deconstruct");
+		const cedar::Rect status = statusBox("deconstruct");
+		restAt({idle.x + 2.0F, idle.y + 12.0F});
+		EXPECT_EQ(hoverWords(), (std::vector<std::string>{"Ada Lovelace", "Grace Hopper"}));
+		restAt({idle.x - 4.0F, idle.y + 12.0F});
+		EXPECT_EQ(tooltip(), nullptr) << "over how many are allowed";
+		restAt({status.x + status.width - 2.0F, status.y + 12.0F});
+		EXPECT_EQ(hoverWords(), (std::vector<std::string>{"Ada Lovelace", "Hasn't looked yet", "Grace Hopper", "Hasn't looked yet"}))
+			<< "though the row has no status to show";
+	}
+
+	TEST_F(SceneLayout, TheWorkTableMarksTheRowUnderThePointerAndSaysWhatACellAndAHeadAreOf) {
+		HudScene&		  scene = openHud([](HudScene& opened) { opened.hud().showWorkPriorities(); });
+		const std::string grace = std::to_string(scene.entities().newcomer);
+		const auto		  middleOf = [this](std::string_view id) {
+			   const cedar::Rect box = shown(id)->screenBounds();
+			   return cedar::Vec2{box.x + (box.width * 0.5F), box.y + (box.height * 0.5F)};
+		};
+		// What marks a row's line, on or in it; a rectangle with no colour is white.
+		const auto markOf = [this](const sitka::Component& line) -> const sitka::Component* {
+			std::vector<const sitka::Component*> parts = childrenOf(line);
+			parts.insert(parts.begin(), &line);
+			const cedar::Color hover = app->scenes().top()->ui().getTheme().get(tokens::color::bgHover);
+			const auto		   marks = std::ranges::find_if(parts, [&](const sitka::Component* part) {
+				const cedar::Color color = part->getDeclaredStyle().backgroundColor.value_or(cedar::Color::white());
+				return std::string_view(part->typeName()) == "Rectangle" &&
+					   (color.toVec4() == hover.toVec4() || color.toVec4() == cedar::Color::white().toVec4());
+			});
+			return marks != parts.end() ? *marks : nullptr;
+		};
+		// The rows marked, those of the labels and then those of the cells.
+		const auto marked = [&] {
+			std::vector<std::string> rows;
+			for (const char* half : {"work_labels", "work_cells"}) {
+				for (const sitka::Component* line : childrenOf(*shown(half))) {
+					if (markOf(*line) != nullptr) {
+						rows.push_back(childrenOf(*line).front()->getId());
+					}
+				}
+			}
+			return rows;
+		};
+		using Ids = std::vector<std::string>;
+		restAt(middleOf("cell_deconstruct_" + grace));
+		EXPECT_EQ(hoverWords().front(), "Grace Hopper: Deconstruct");
+		EXPECT_EQ(marked(), (Ids{"label_deconstruct", "row_deconstruct"}));
+		const sitka::Component* line = shown("row_deconstruct")->parent().get();
+		EXPECT_GT(markOf(*line)->drawKey(), shown("cell_deconstruct_" + grace)->drawKey()) << "over its cells: a forbidden one is black";
+		restAt(middleOf("label_deconstruct"));
+		EXPECT_EQ(tooltip(), nullptr);
+		EXPECT_EQ(marked(), (Ids{"label_deconstruct", "row_deconstruct"}));
+		// With nothing to say it reads nothing: a reading would count Grace out of the idle, with no game time passed.
+		const auto idle = [&] { return textsUnder(*shown("work_idle")).front()->getText(); };
+		const auto before = idle();
+		scene.ecsWorld().addComponent<ecs::PlayerControlled>(scene.entities().newcomer, ecs::PlayerControlled{});
+		restAt(middleOf("cell_food_everyone"));
+		EXPECT_EQ(tooltip(), nullptr) << "a newcomer's is what it shows";
+		EXPECT_EQ(idle(), before);
+		EXPECT_EQ(marked(), (Ids{"label_food", "row_food"}));
+		restAt(middleOf("cell_food_" + grace));
+		EXPECT_NE(idle(), before) << "a colonist's cell reads";
+		scene.ecsWorld().removeComponent<ecs::PlayerControlled>(scene.entities().newcomer);
+		press("cell_food_" + grace);
+		restAt(middleOf("cell_food_everyone"));
+		EXPECT_EQ(hoverWords(), (std::vector<std::string>{"Everyone: Food", "A newcomer", "Starts with it on"}));
+		// The mode changed by the keyboard under it, with no new reading.
+		sitka::Context& context = app->scenes().top()->ui();
+		const auto		chooseMode = [&](std::size_t segment) {
+			 context.focus(context.find(shown("work_mode")->getChildren()[segment])->self());
+			 platform->push({.type = sitka::InputEvent::Type::KeyDown, .key = sitka::Key::Enter});
+			 platform->push({.type = sitka::InputEvent::Type::KeyUp, .key = sitka::Key::Enter});
+			 for (int tick = 0; tick < 3; ++tick) {
+				 frame();
+			 }
+		};
+		chooseMode(1);
+		EXPECT_EQ(hoverWords(), (std::vector<std::string>{"Everyone: Food", "A newcomer", "Starts with it at 5"}));
+		chooseMode(0);
+		EXPECT_EQ(hoverWords(), (std::vector<std::string>{"Everyone: Food", "A newcomer", "Starts with it on"}));
+		restAt(middleOf("head_" + grace));
+		EXPECT_EQ(hoverWords().front(), "Grace Hopper");
+		EXPECT_EQ(marked(), Ids{});
+		press("work_filter");
+		restAt(middleOf("cell_deconstruct_" + grace));
+		ASSERT_NE(shown("work_filter_menu"), nullptr);
+		EXPECT_EQ(marked(), (Ids{"label_deconstruct", "row_deconstruct"}));
+		EXPECT_EQ(tooltip(), nullptr) << "with a menu open";
+	}
+
+	// Dimmer than the same setting beside it, and still to be read on the table's dark.
+	TEST_F(SceneLayout, ACellWithoutItsToolIsDimmerThanTheOneBesideItAndCanBeRead) {
+		HudScene&					scene = openHud([](HudScene& opened) { opened.hud().showWorkPriorities(); });
+		const assets::EntryLibrary& entries = ecs::testing::shippedEntries();
+		const sitka::Theme&			theme = app->scenes().top()->ui().getTheme();
+		const auto					luma = [&](const cedar::Color& color, float opacity) {
+			 const float		alpha = color.a * opacity;
+			 const auto		grey = [](const cedar::Color& of) { return (0.21F * of.r) + (0.72F * of.g) + (0.07F * of.b); };
+			 return (grey(color) * alpha) + (grey(theme.get(tokens::color::bgPanel)) * (1.0F - alpha));
+		};
+		// How bright what a cell shows is: its setting, and his skill.
+		const auto shownIn = [&](ecs::EntityID who) {
+			std::vector<float>						   bright;
+			std::vector<const sitka::Component*> pending{shown("cell_fell_trees_" + std::to_string(who))};
+			for (float opacity = 1.0F; !pending.empty();) {
+				const sitka::Component* part = pending.front();
+				pending.erase(pending.begin());
+				if (!part->isShown()) {
+					continue;
+				}
+				opacity = part->getDeclaredStyle().opacity.value_or(childrenOf(*part).empty() ? opacity : 1.0F);
+				const std::string_view type = part->typeName();
+				if (type == "Icon" || type == "Text") {
+					bright.push_back(luma(*part->getDeclaredStyle().color, opacity));
+				}
+				const std::vector<const sitka::Component*> under = childrenOf(*part);
+				pending.insert(pending.begin(), under.begin(), under.end());
+			}
+			return bright;
+		};
+		press("work_show_all");
+		for (const char* mode : {"Simple", "Detailed"}) {
+			if (std::string_view(mode) == "Detailed") {
+				const cedar::Rect choice = shown("work_mode")->screenBounds();
+				clickAt({choice.x + (choice.width * 0.75F), choice.y + (choice.height * 0.5F)});
+			}
+			for (const std::optional<int> level : {std::optional<int>{}, std::optional(1), std::optional(5), std::optional(9)}) {
+				SCOPED_TRACE(std::string(mode) + (level.has_value() ? " " + std::to_string(*level) : " off"));
+				for (const ecs::EntityID who : {scene.entities().colonist, scene.entities().newcomer}) {
+					ecs::setWorkPriority(
+						scene.ecsWorld(), entries.workRows, who, entries.findWorkRow("fell_trees"),
+						level.has_value() ? ecs::workPriorityAt(*level) : ecs::kWorkForbidden
+					);
+				}
+				frame();
+				frame();
+				const std::vector<float> hasOne = shownIn(scene.entities().colonist);
+				const std::vector<float> hasNone = shownIn(scene.entities().newcomer);
+				ASSERT_EQ(hasOne.size(), 2U);
+				ASSERT_EQ(hasNone.size(), 2U);
+				for (std::size_t each = 0; each < 2; ++each) {
+					EXPECT_LT(hasNone[each], hasOne[each] * 0.9F);
+					EXPECT_GE(hasNone[each], luma(theme.get(tokens::color::textDisabled), 1.0F) - 0.001F);
+				}
+			}
+		}
+	}
+
+	// Work turns up above it, by a reading of the numbers; what the player lists himself leaves the scroll alone.
+	TEST_F(SceneLayout, RowsThatJoinTheWorkTableLeaveTheOneUnderThePointerWhereItIs) {
+		const assets::EntryLibrary& entries = ecs::testing::shippedEntries();
+		HudScene&					scene = openHud([](HudScene& opened) { opened.hud().showWorkPriorities(); });
+		const auto worksAt = [&](const char* id) {
+			ASSERT_EQ(shown("label_" + std::string(id)), nullptr);
+			scene.ecsWorld().getComponent<ecs::Task>(scene.entities().colonist)->chain.row = entries.findWorkRow(id);
+			scene.passMinutes(1);
+			frame();
+			frame();
+			ASSERT_NE(shown("label_" + std::string(id)), nullptr);
+		};
+		const auto top = [this](std::string_view id) { return shown(id)->screenBounds().y; };
+
+		const auto key = [this](sitka::Key pressed, char32_t types = 0) {
+			platform->push({.type = sitka::InputEvent::Type::KeyDown, .key = pressed});
+			if (types != 0) {
+				platform->push({.type = sitka::InputEvent::Type::Char, .codepoint = types});
+			}
+			platform->push({.type = sitka::InputEvent::Type::KeyUp, .key = pressed});
+			frame();
+			frame();
+			frame();
+		};
+		const auto focus = [this](std::string_view id) { ASSERT_TRUE(app->scenes().top()->ui().focus(shown(id)->self())); };
+
+		// With fewer rows than it has room for, there is room below them while the pointer is anywhere in the table: on a row, a
+		// strip over it, the scrollbar, or that room itself.
+		const cedar::Rect few = shown("cell_hauling_everyone")->screenBounds();
+		const cedar::Vec2 onHauling{few.x + 20.0F, few.y + 11.0F};
+		const float		  firstRow = top("label_food");
+		const auto		  chooseMode = [&](float across) {
+			   const cedar::Rect choice = shown("work_mode")->screenBounds();
+			   clickAt({choice.x + (choice.width * across), choice.y + (choice.height * 0.5F)});
+		};
+		chooseMode(0.75F);
+		restAt(onHauling);
+		focus("label_construction");
+		key(sitka::Key::Enter);
+		ASSERT_LT(top("cell_hauling_everyone"), few.y) << "folded";
+		key(sitka::Key::Enter);
+		EXPECT_EQ(top("cell_hauling_everyone"), few.y) << "what the player unfolds pushes down what is under it";
+		EXPECT_EQ(shown("work_table")->getScrollMax().y, 0.0F);
+
+		ASSERT_NO_FATAL_FAILURE(worksAt("clear_site"));
+		EXPECT_EQ(top("cell_hauling_everyone"), few.y);
+		const cedar::Rect table = shown("work_table")->screenBounds();
+		const cedar::Rect last = shown("cell_recreation_everyone")->screenBounds();
+		for (const cedar::Vec2 place :
+			 {cedar::Vec2{few.x + 20.0F, last.bottom() + 6.0F}, cedar::Vec2{few.x + 20.0F, table.bottom() - 2.0F},
+			  cedar::Vec2{table.right() - 5.0F, last.y}, onHauling}) {
+			restAt(place);
+			EXPECT_EQ(top("cell_hauling_everyone"), few.y) << place.x << ", " << place.y;
+		}
+		for (const bool byKey : {false, true}) {
+			SCOPED_TRACE(byKey ? "by key" : "by a click");
+			press("cell_hauling_everyone");
+			frame();
+			ASSERT_NE(shown("level_5"), nullptr);
+			const cedar::Rect level = shown("level_5")->screenBounds();
+			restAt({2.0F, 2.0F}); // off the table, with the strip open still
+			EXPECT_EQ(top("cell_hauling_everyone"), few.y);
+			restAt({level.x + 10.0F, level.y + 10.0F});
+			EXPECT_EQ(top("cell_hauling_everyone"), few.y);
+			ASSERT_NE(shown("work_levels"), nullptr);
+			if (byKey) {
+				key(sitka::Key::Num5);
+			} else {
+				press("level_5"); // as it was
+				frame();
+				frame();
+			}
+			EXPECT_EQ(shown("work_levels"), nullptr);
+			EXPECT_EQ(top("cell_hauling_everyone"), few.y);
+		}
+		chooseMode(0.25F);
+		frame();
+		frame();
+		EXPECT_EQ(top("label_food"), firstRow);
+		EXPECT_EQ(shown("work_table")->getScrollMax().y, 0.0F);
+
+		// Held by its number, and then by its label, the pointer never leaving the table as a search does away with the room.
+		const auto		  on = [&](const char* id) {
+			 const cedar::Rect box = shown(id)->screenBounds();
+			 return cedar::Vec2{box.x + 20.0F, box.y + 11.0F};
+		};
+		for (const auto& [part, joins] : {std::pair("numbers_hauling", "hunting"), std::pair("label_hauling", "mine")}) {
+			restAt(on(part));
+			const float held = top(part);
+			ASSERT_NO_FATAL_FAILURE(worksAt(joins));
+			EXPECT_EQ(top(part), held) << part;
+			ASSERT_GT(shown("work_table")->getScroll().y, 0.0F);
+			focus("work_search");
+			key(sitka::Key::W, 'w');
+			EXPECT_EQ(shown("label_food"), nullptr);
+			EXPECT_EQ(top("label_crafting"), firstRow);
+			EXPECT_EQ(shown("work_table")->getScrollMax().y, 0.0F) << part;
+			key(sitka::Key::Escape);
+			EXPECT_EQ(shown("work_table")->getScrollMax().y, 0.0F) << part;
+		}
+
+		const float hauling = top("cell_hauling_everyone");
+		restAt({few.x + 20.0F, hauling + 11.0F});
+		ASSERT_NO_FATAL_FAILURE(worksAt("gather_plants"));
+		EXPECT_EQ(top("cell_hauling_everyone"), hauling);
+		const cedar::Vec2 underTheRows{few.x + 20.0F, table.bottom() - 2.0F};
+		restAt(underTheRows);
+		ASSERT_GT(shown("work_table")->getScroll().y, 0.0F);
+		platform->push(
+			{.type = sitka::InputEvent::Type::Scroll, .position = underTheRows * app->uiLayoutScale(), .scroll = {0.0F, 5.0F}}
+		);
+		frame();
+		frame();
+		frame();
+		EXPECT_EQ(shown("work_table")->getScrollMax().y, 0.0F);
+
+		for (const char* id : {"raise_structures", "stock_food", "stock_tools", "supply_crafting_area", "supply_workbench", "enjoy_nature"}) {
+			ecs::setWorkPriority(scene.ecsWorld(), entries.workRows, scene.entities().newcomer, entries.findWorkRow(id), ecs::kWorkForbidden);
+		}
+		scene.hud().hideWorkPriorities();
+		scene.hud().showWorkPriorities();
+		frame();
+		frame();
+		const sitka::Component* down = shown("work_table");
+		ASSERT_EQ(down->getScrollMax().y, 0.0F) << "as tall as its rows";
+
+		const cedar::Rect pointed = shown("cell_enjoy_nature_everyone")->screenBounds();
+		restAt({pointed.x + 20.0F, pointed.y + 11.0F});
+		ASSERT_NO_FATAL_FAILURE(worksAt("furniture_install"));
+		EXPECT_EQ(top("cell_enjoy_nature_everyone"), pointed.y);
+		EXPECT_GT(down->getScroll().y, 0.0F);
+
+		// With the pointer off the rows, the first in view.
+		restAt({2.0F, 2.0F});
+		const float first = top("label_crafting");
+		ASSERT_LT(top("label_food"), shown("work_table")->screenBounds().y) << "scrolled past";
+		ASSERT_NO_FATAL_FAILURE(worksAt("foraging"));
+		EXPECT_EQ(top("label_crafting"), first);
+
+		// The strip's own row, with the pointer on the strip. From part of a pixel down its cell is back in its place but for the
+		// rounding, and the strip stays.
+		shown("work_table")->scrollBy({0.0F, -0.231F});
+		frame();
+		const cedar::Rect choice = shown("work_mode")->screenBounds();
+		clickAt({choice.x + (choice.width * 0.75F), choice.y + (choice.height * 0.5F)});
+		press("cell_construction_everyone");
+		frame();
+		ASSERT_NE(shown("work_levels"), nullptr);
+		const float		  cell = top("cell_construction_everyone");
+		const cedar::Rect strip = shown("level_3")->screenBounds();
+		restAt({strip.x + 10.0F, strip.y + 10.0F});
+		ASSERT_NO_FATAL_FAILURE(worksAt("woodworking"));
+		EXPECT_NEAR(top("cell_construction_everyone"), cell, 0.01F);
+		EXPECT_NE(shown("work_levels"), nullptr);
+		shown("work_table")->scrollBy({0.0F, -1.0F});
+		frame();
+		frame();
+		EXPECT_EQ(shown("work_levels"), nullptr) << "it lies off its cell";
+
+		const float scrolled = down->getScroll().y;
+		press("work_show_all");
+		frame();
+		frame();
+		ASSERT_NE(shown("label_supply_build_sites"), nullptr);
+		EXPECT_EQ(down->getScroll().y, scrolled);
+	}
+
+	// Newcomers and the dead while it is open, its list scrolled and a place in it taken by the keys.
+	TEST_F(SceneLayout, TheWorkTablesFilterMenuKeepsItsPlaceAsColonistsComeAndGo) {
+		std::vector<ecs::EntityID> others;
+		HudScene&				   scene = openHud([&others](HudScene& opened) {
+			 for (int index = 0; index < 14; ++index) {
+				 others.push_back(opened.addColonist("Bartholomew Okafor"));
+			 }
+			 opened.hud().showWorkPriorities();
+		 });
+		const auto key = [this](sitka::Key pressed) {
+			platform->push({.type = sitka::InputEvent::Type::KeyDown, .key = pressed});
+			platform->push({.type = sitka::InputEvent::Type::KeyUp, .key = pressed});
+			for (int tick = 0; tick < 3; ++tick) {
+				frame();
+			}
+		};
+		const auto focused = [this] { return app->scenes().top()->ui().focused().get(); };
+		const auto itemOf = [](ecs::EntityID colonist) { return "filter_" + std::to_string(colonist); };
+		const auto change = [this] {
+			frame();
+			frame();
+			frame();
+		};
+		press("work_filter");
+		for (int down = 0; down < 40 && focused()->getId() != itemOf(others[9]); ++down) {
+			key(sitka::Key::Down);
+		}
+		ASSERT_EQ(focused()->getId(), itemOf(others[9]));
+		key(sitka::Key::Enter);
+		restAt({2.0F, 2.0F});
+		ASSERT_NE(shown("work_filter_menu"), nullptr);
+		const float place = focused()->screenBounds().y;
+		const float scrolled = shown("filter_colonists")->getScroll().y;
+		ASSERT_GT(scrolled, 40.0F) << "past one name";
+
+		const ecs::EntityID zed = scene.addColonist("Zed New");
+		change();
+		ASSERT_NE(shown("work_filter_menu"), nullptr);
+		EXPECT_NE(shown(itemOf(zed)), nullptr);
+		EXPECT_EQ(shown("filter_colonists")->getScroll().y, scrolled);
+		EXPECT_EQ(focused()->getId(), itemOf(others[9]));
+		EXPECT_NEAR(focused()->screenBounds().y, place, 0.5F);
+
+		scene.ecsWorld().destroyEntity(others[0]);
+		change();
+		ASSERT_NE(shown("work_filter_menu"), nullptr);
+		EXPECT_EQ(shown(itemOf(others[0])), nullptr);
+		EXPECT_EQ(focused()->getId(), itemOf(others[9]));
+		EXPECT_NEAR(focused()->screenBounds().y, place, 0.5F) << "the names above it moved up, and the list with them";
+		EXPECT_NE(shown("head_" + std::to_string(others[9])), nullptr);
+		EXPECT_EQ(shown("head_" + std::to_string(others[8])), nullptr) << "still filtered to the one";
+
+		// The pointer is on a name, and the keyboard's place on one further down: the name under the pointer stays.
+		const cedar::Rect pointed = shown(itemOf(others[6]))->screenBounds();
+		restAt({pointed.x + 10.0F, pointed.y + (pointed.height * 0.5F)});
+		scene.ecsWorld().destroyEntity(others[7]);
+		change();
+		EXPECT_EQ(shown(itemOf(others[7])), nullptr);
+		EXPECT_NEAR(shown(itemOf(others[6]))->screenBounds().y, pointed.y, 0.5F);
+		EXPECT_LT(focused()->screenBounds().y, place - 1.0F);
+
+		// He who is shown and has the keyboard's place goes: everybody is shown again, and the next has it.
+		scene.ecsWorld().destroyEntity(others[9]);
+		change();
+		ASSERT_NE(shown("work_filter_menu"), nullptr);
+		EXPECT_NE(shown("head_" + std::to_string(others[8])), nullptr);
+		ASSERT_NE(focused(), nullptr);
+		EXPECT_EQ(focused()->getId(), itemOf(others[10]));
+		press("filter_changed");
+		press(itemOf(others[10]));
+		change();
+		EXPECT_EQ(shown("head_" + std::to_string(others[8])), nullptr) << "and the list is checked as before";
+		EXPECT_NE(shown("head_" + std::to_string(others[10])), nullptr);
+	}
+
+	TEST_F(SceneLayout, TheWorkTablesSearchTakesWhatIsTypedAndEscapeClearsItBeforeItCloses) {
+		HudScene&  scene = openHud([](HudScene& opened) { opened.hud().showWorkPriorities(); });
+		const auto key = [this](sitka::Key pressed, char32_t types = 0) {
+			platform->push({.type = sitka::InputEvent::Type::KeyDown, .key = pressed});
+			if (types != 0) {
+				platform->push({.type = sitka::InputEvent::Type::Char, .codepoint = types});
+			}
+			platform->push({.type = sitka::InputEvent::Type::KeyUp, .key = pressed});
+			frame();
+			frame();
+		};
+		const auto text = [this] { return static_cast<const sitka::TextInput*>(shown("work_search"))->getText(); };
+		const auto inForce = [this] {
+			nlohmann::json node;
+			shown("work_filter")->describe(node);
+			return node["value"].get<std::string>();
+		};
+		const uint64_t	  settings = ecs::workPrioritiesRevision(scene.ecsWorld());
+		const cedar::Vec2 opened = dialogPanel("work_priorities").get()->getSize();
+		press("work_search");
+		key(sitka::Key::S, 's');
+		key(sitka::Key::U, 'u');
+		key(sitka::Key::P, 'p');
+		ASSERT_TRUE(scene.hud().isWorkPrioritiesVisible());
+		EXPECT_NE(shown("label_supply"), nullptr) << "with nothing going on in it";
+		EXPECT_EQ(shown("label_food"), nullptr);
+		key(sitka::Key::Num1, '1');
+		EXPECT_EQ(text(), "sup1");
+		EXPECT_NE(shown("work_nothing_found"), nullptr);
+		EXPECT_EQ(ecs::workPrioritiesRevision(scene.ecsWorld()), settings);
+
+		// Checked one after another, and Escape is the menu's while it is open.
+		press("work_filter");
+		press("filter_open_work");
+		EXPECT_FALSE(shown("work_filter")->hasTooltip());
+		press("filter_" + std::to_string(scene.entities().newcomer));
+		press("filter_changed");
+		EXPECT_EQ(inForce(), "Open work, Changed, Grace");
+		EXPECT_TRUE(shown("work_filter")->hasTooltip()) << "more than the button has room for";
+		press("filter_changed");
+		EXPECT_EQ(inForce(), "Open work, Grace");
+		EXPECT_EQ(shown("head_" + std::to_string(scene.entities().colonist)), nullptr);
+		key(sitka::Key::Escape);
+		EXPECT_EQ(shown("work_filter_menu"), nullptr);
+		EXPECT_EQ(text(), "sup1");
+		key(sitka::Key::Escape);
+		EXPECT_EQ(text(), "");
+		ASSERT_TRUE(scene.hud().isWorkPrioritiesVisible());
+		EXPECT_NE(shown("label_deconstruct"), nullptr) << "it has work open";
+		EXPECT_EQ(shown("label_food"), nullptr) << "and is filtered for still";
+		EXPECT_EQ(dialogPanel("work_priorities").get()->getSize(), opened);
+		EXPECT_EQ(lintEverywhere(), "");
+
+		// Priorities in another's dossier over it shows him too.
+		scene.hud().showWorkPriorities(scene.entities().colonist);
+		frame();
+		EXPECT_NE(shown("head_" + std::to_string(scene.entities().colonist)), nullptr);
+		key(sitka::Key::Escape);
+		EXPECT_FALSE(scene.hud().isWorkPrioritiesVisible());
+	}
+
+	// Its title and its lines are of one moment, and it follows the numbers beside it while it is open.
+	TEST_F(SceneLayout, AnOpenHoverOfTheWorkTableSaysWhatTheNumbersDo) {
+		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showWorkPriorities(); });
+		stallTheDeconstruction(scene);
+		const auto decide = [&](ecs::EntityID who) {
+			scene.ecsWorld().removeComponent<ecs::DecisionTrace>(who);
+			scene.ecsWorld().addComponent<ecs::DecisionTrace>(who, ecs::DecisionTrace{.rowsOff = std::vector<uint32_t>{}});
+		};
+		const auto shownStatus = [&] {
+			nlohmann::json node;
+			static_cast<const WorkRowNumbers*>(shown("numbers_deconstruct"))->describe(node);
+			return node["status"].get<std::string>();
+		};
+		// They have decided since the table was read.
+		decide(scene.entities().colonist);
+		decide(scene.entities().newcomer);
+		EXPECT_EQ(shownStatus(), "");
+		const cedar::Rect status = statusBox("deconstruct");
+		platform->push(
+			{.type = sitka::InputEvent::Type::PointerMove, .position = cedar::Vec2{status.x + 20.0F, status.y + 12.0F} * app->uiLayoutScale()}
+		);
+		platform->clock().advance((sitka::kTooltipDelayMs / 1000.0) + 0.1);
+		for (int tick = 0; tick < 60 && tooltip() == nullptr; ++tick) {
+			frame();
+		}
+		// What is asked of the world for it isn't asked again until the numbers beside it are read again.
+		scene.ecsWorld().addComponent<ecs::PlayerControlled>(scene.entities().newcomer, ecs::PlayerControlled{});
+		frame();
+		frame();
+		EXPECT_EQ(
+			hoverWords(),
+			(std::vector<std::string>{"Nobody can reach it", "Ada Lovelace", "Can't reach it", "Grace Hopper", "Can't reach it"})
+		);
+		EXPECT_EQ(shownStatus(), "Nobody can reach it");
+		scene.ecsWorld().removeComponent<ecs::PlayerControlled>(scene.entities().newcomer);
+
+		(void)scene.addColonist("Zed New");
+		scene.passMinutes(1);
+		frame();
+		frame();
+		EXPECT_EQ(
+			hoverWords(),
+			(std::vector<std::string>{"Ada Lovelace", "Can't reach it", "Grace Hopper", "Can't reach it", "Zed New", "Hasn't looked yet"})
+		);
+		ecs::GoalTaskRegistry::Get().clear();
+		scene.passMinutes(1);
+		frame();
+		frame();
+		EXPECT_EQ(tooltip(), nullptr) << "the work is gone";
+
+		const cedar::Rect idle = shown("work_idle")->screenBounds();
+		restAt({idle.x + 4.0F, idle.y + 12.0F});
+		EXPECT_EQ(hoverWords(), (std::vector<std::string>{"Ada Lovelace", "Grace Hopper", "Zed New"}));
+		EXPECT_EQ(textsUnder(*shown("work_idle")).front()->getText(), "3 idle");
+		scene.ecsWorld().addComponent<ecs::PlayerControlled>(scene.entities().newcomer, ecs::PlayerControlled{});
+		scene.passMinutes(1);
+		frame();
+		frame();
+		EXPECT_EQ(hoverWords(), (std::vector<std::string>{"Ada Lovelace", "Zed New"}));
+		EXPECT_EQ(textsUnder(*shown("work_idle")).front()->getText(), "2 idle");
+
+		// A cell's too: she has got an axe since the table was read.
+		const assets::EntryLibrary& entries = ecs::testing::shippedEntries();
+		const ecs::EntityID			grace = scene.entities().newcomer;
+		ecs::setWorkPriority(scene.ecsWorld(), entries.workRows, grace, entries.findWorkRow("fell_trees"), ecs::kWorkForbidden);
+		frame();
+		frame();
+		const cedar::Rect felling = shown("cell_fell_trees_" + std::to_string(grace))->screenBounds();
+		addItem(scene.ecsWorld(), *scene.ecsWorld().getComponent<ecs::Inventory>(grace), "AxePrimitive", 1);
+		restAt({felling.x + 10.0F, felling.y + 10.0F});
+		const std::vector<std::string> words = hoverWords();
+		EXPECT_NE(std::ranges::find(words, "Axe, has one"), words.end());
+	}
+
+	// A name and a reason each longer than its share, each line's two side by side and all of it in the bubble.
+	TEST_F(SceneLayout, TheWorkTablesHoverHoldsLongNamesAndReasons) {
+		HudScene&	scene = openHud([](HudScene& opened) { opened.hud().showWorkPriorities(); });
+		ecs::World& world = scene.ecsWorld();
+		world.getComponent<ecs::Colonist>(scene.entities().newcomer)->name = "Bartholomew Featherstonehaugh-Blackwood";
+		(void)scene.addColonist("Bo");
+		auto& goals = world.registerSystem<ecs::CraftingGoalSystem>();
+		world.getComponent<ecs::WorkQueue>(scene.entities().station)->addJob("Workbench");
+		for (int tick = 0; tick < 200; ++tick) {
+			goals.update(1.0F / 60.0F);
+		}
+		scene.passMinutes(130);
+		frame();
+		(void)app::lintAt(*app, *platform, 1280, 720);
+		const cedar::Rect status = statusBox("crafting");
+		restAt({status.x + 20.0F, status.y + 12.0F});
+		const std::vector<std::string> words = hoverWords();
+		ASSERT_EQ(words.size(), 7U);
+		EXPECT_EQ(words[0], "Missing Plant Fiber, Stick, Wood");
+		EXPECT_EQ(words[4], words[0]);
+		std::istringstream lines(app::lintAt(*app, *platform, 1280, 720));
+		for (std::string line; std::getline(lines, line);) {
+			EXPECT_EQ(line.find("ooltip"), std::string::npos) << line;
+		}
+		ASSERT_NE(tooltip(), nullptr);
+		const cedar::Rect bubble = tooltip()->screenBounds();
+		const std::vector<const sitka::Text*> texts = textsUnder(*tooltip());
+		for (const sitka::Text* text : texts) {
+			const cedar::Rect box = text->screenBounds();
+			EXPECT_GE(box.x, bubble.x) << text->getText();
+			EXPECT_LE(box.right(), bubble.right()) << text->getText();
+			EXPECT_LE(box.bottom(), bubble.bottom()) << text->getText();
+			EXPECT_LE(text->measureExtent().size.x, box.width + 0.5F) << text->getText();
+			EXPECT_LE(text->measureExtent().size.y, box.height + 0.5F) << text->getText();
+		}
+		for (std::size_t line = 1; line < texts.size(); line += 2) {
+			EXPECT_EQ(texts[line]->screenBounds().y, texts[line + 1]->screenBounds().y) << texts[line]->getText();
+			EXPECT_LT(texts[line]->screenBounds().right(), texts[line + 1]->screenBounds().x) << texts[line]->getText();
+		}
+	}
+
+	// Along the heads and the cells and back, by the keys, with more colonists and rows than fit: each focus ring is whole and
+	// under no fade, and at the start again the table is as it opened.
+	TEST_F(SceneLayout, TheWorkTablesFocusRingsAreWholeAndTheFirstBringsItBackToTheStart) {
+		constexpr int kColonists = 16;
+		(void)openHud([](HudScene& opened) {
+			for (int index = 2; index < kColonists; ++index) {
+				opened.addColonist("Bartholomew Okafor");
+			}
+			opened.hud().showWorkPriorities();
+		});
+		press("work_show_all");
+		(void)app::lintAt(*app, *platform, 1280, 720);
+		const sitka::Component* across = shown("work_across");
+		const sitka::Component* down = shown("work_table");
+		ASSERT_GT(across->getScrollMax().x, 100.0F);
+		ASSERT_GT(down->getScrollMax().y, 20.0F);
+		const float reach = focusRingReach(app->scenes().top()->ui().getTheme());
+		const auto	key = [&](sitka::Key pressed, std::uint8_t mods = 0) {
+			 platform->push({.type = sitka::InputEvent::Type::KeyDown, .mods = mods, .key = pressed});
+			 platform->push({.type = sitka::InputEvent::Type::KeyUp, .mods = mods, .key = pressed});
+			 for (int tick = 0; tick < 3; ++tick) {
+				 frame();
+			 }
+			 const sitka::Component* focused = app->scenes().top()->ui().focused().get();
+			 ASSERT_NE(focused, nullptr);
+			 const cedar::Rect box = focused->screenBounds();
+			 const auto		   says = [&] { return focused->getId() + " in " + focused->parent().get()->getId(); };
+			 for (const sitka::Component* node = focused->parent().get(); node != nullptr; node = node->parent().get()) {
+				 if (node->getOverflow() == sitka::Overflow::Visible) {
+					 continue;
+				 }
+				 const cedar::Rect clip = node->screenBounds();
+				 EXPECT_GE(box.x - reach, clip.x - 0.01F) << says();
+				 EXPECT_GE(box.y - reach, clip.y - 0.01F) << says();
+				 EXPECT_LE(box.right() + reach, clip.right() + 0.01F) << says();
+				 EXPECT_LE(box.bottom() + reach, clip.bottom() + 0.01F) << says();
+			 }
+			 std::vector<std::string> covered;
+			 if (focused->parent().get()->getId() != "") {
+				 overlaps(*focused, {"work_more_left", "work_more_right"}, covered);
+			 }
+			 EXPECT_TRUE(covered.empty()) << (covered.empty() ? "" : covered.front()) << " " << says();
+		};
+		const auto focusId = [&] { return app->scenes().top()->ui().focused().get()->getId(); };
+		const auto times = [&](int count, sitka::Key pressed, std::uint8_t mods = 0) {
+			for (int press = 0; press < count; ++press) {
+				ASSERT_NO_FATAL_FAILURE(key(pressed, mods));
+			}
+		};
+		// Each colonist's portrait and arrow, and past them the first row that folds.
+		for (int tabs = 0; focusId() != "dossier" && tabs < 6; ++tabs) {
+			ASSERT_NO_FATAL_FAILURE(key(sitka::Key::Tab));
+		}
+		ASSERT_NO_FATAL_FAILURE(times((2 * kColonists) - 1, sitka::Key::Tab));
+		EXPECT_EQ(focusId(), "menu");
+		EXPECT_EQ(across->getScroll().x, across->getScrollMax().x);
+		ASSERT_NO_FATAL_FAILURE(key(sitka::Key::Tab));
+		EXPECT_EQ(focusId(), "label_food");
+		ASSERT_NO_FATAL_FAILURE(times(2 * kColonists, sitka::Key::Tab, sitka::ModShift));
+		EXPECT_EQ(focusId(), "dossier");
+		EXPECT_EQ(across->getScroll().x, 0.0F);
+		EXPECT_EQ(shown("work_more_left"), nullptr);
+
+		// The cells, out to the last corner and back.
+		for (int tabs = 0; !focusId().starts_with("cell_") && tabs < 60; ++tabs) {
+			ASSERT_NO_FATAL_FAILURE(key(sitka::Key::Tab));
+		}
+		EXPECT_EQ(focusId(), "cell_food_everyone");
+		const int rows = static_cast<int>(ecs::testing::shippedEntries().workRows.size());
+		ASSERT_NO_FATAL_FAILURE(times(kColonists, sitka::Key::Right));
+		ASSERT_NO_FATAL_FAILURE(times(rows - 1, sitka::Key::Down));
+		EXPECT_TRUE(focusId().starts_with("cell_enjoy_nature_")) << focusId();
+		EXPECT_EQ(down->getScroll().y, down->getScrollMax().y);
+		ASSERT_NO_FATAL_FAILURE(times(rows - 2, sitka::Key::Up));
+		EXPECT_EQ(down->getScroll().y, 0.0F) << "the second row, and the first above it";
+		ASSERT_NO_FATAL_FAILURE(times(kColonists - 1, sitka::Key::Left));
+		EXPECT_EQ(across->getScroll().x, 0.0F) << "the first colonist, and Everyone before him";
+		ASSERT_NO_FATAL_FAILURE(key(sitka::Key::Up));
+		ASSERT_NO_FATAL_FAILURE(key(sitka::Key::Left));
+		EXPECT_EQ(focusId(), "cell_food_everyone");
+		EXPECT_EQ(across->getScroll().x, 0.0F);
+		EXPECT_EQ(down->getScroll().y, 0.0F);
+		EXPECT_EQ(shown("work_more_left"), nullptr);
+	}
+
+	// From his dossier over the table: his column is marked and brought into view, and the rows stay.
+	TEST_F(SceneLayout, WorkPrioritiesFromTheDossierOverTheTableTakesNoRowAway) {
+		HudScene&				  scene = openHud([](HudScene& opened) { opened.hud().showWorkPriorities(); });
+		const assets::EntryLibrary& entries = ecs::testing::shippedEntries();
+		for (const ecs::WorkPrioritySetting setting : {ecs::kWorkForbidden, ecs::workPriorityOn()}) {
+			ecs::setWorkPriority(scene.ecsWorld(), entries.workRows, scene.entities().colonist, entries.findWorkRow("mine"), setting);
+			frame();
+			frame();
+			ASSERT_NE(shown("label_mine"), nullptr);
+		}
+		press("head_" + std::to_string(scene.entities().colonist));
+		frame();
+		press("dossier_work_priorities");
+		frame();
+		frame();
+		EXPECT_EQ(shown("colonist_dossier"), nullptr);
+		EXPECT_NE(shown("label_mine"), nullptr);
+	}
+
+	// Nothing is drawn again for a reading that says the same, and of one that doesn't only what differs.
+	TEST_F(SceneLayout, TheWorkTableDrawsAgainOnlyTheNumbersThatChanged) {
+		HudScene&  scene = openHud([](HudScene& opened) { opened.hud().showWorkPriorities(); });
+		const auto drawn = [this] {
+			std::map<std::string, uint32_t> columns;
+			for (const sitka::Component* line : childrenOf(*shown("work_labels"))) {
+				nlohmann::json node;
+				childrenOf(*line)[1]->describe(node);
+				columns[childrenOf(*line)[1]->getId()] = node["columnsDrawn"];
+			}
+			return columns;
+		};
+		scene.ecsWorld().getComponent<ecs::Task>(scene.entities().colonist)->chain.row = ecs::testing::shippedEntries().findWorkRow("deconstruct");
+		auto&	   history = scene.ecsWorld().getSystem<ecs::WorkHistorySystem>();
+		const auto aMinuteOn = [&] {
+			scene.ecsWorld().getSystem<ecs::TimeSystem>().skipTime(ecs::kSimulationSecondsPerGameMinute);
+			history.update(0.0F);
+			frame();
+			frame();
+		};
+		aMinuteOn(); // the first sample: the trend begins, and nobody on the structures but her
+		const std::map<std::string, uint32_t> first = drawn();
+		ASSERT_TRUE(first.contains("numbers_deconstruct"));
+		frame();
+		aMinuteOn();
+		EXPECT_EQ(drawn(), first) << "a minute of the hours done doesn't show";
+		for (int minute = 0; minute < 5; ++minute) {
+			aMinuteOn();
+		}
+		const auto brightness = [](const cedar::Color& color) { return (color.r + color.g + color.b) * color.a; };
+		const auto allowedBrightness = [&](std::string_view row) {
+			return brightness(*textsUnder(*childrenOf(*shown("numbers_" + std::string(row)))[3]).front()->getDeclaredStyle().color);
+		};
+		EXPECT_LT(allowedBrightness("food"), allowedBrightness("deconstruct")) << "nothing open";
+		EXPECT_GT(allowedBrightness("food"), brightness(app->scenes().top()->ui().getTheme().get(tokens::color::textFaint)))
+			<< "and still to be read";
+		std::map<std::string, uint32_t> expected = first;
+		++expected["numbers_construction"]; // six minutes of her work are 0.1 h
+		++expected["numbers_deconstruct"];
+		EXPECT_EQ(drawn(), expected);
 	}
 
 	// The keys are the topmost dialog's alone, whichever of the two was opened first, and Escape closes that one.
@@ -1479,18 +2497,15 @@ namespace world_sim::testing {
 		const sitka::Ref<sitka::Rectangle> panel = dialogPanel("work_priorities");
 		ASSERT_NE(panel.get(), nullptr);
 		const cedar::Vec2 opened = panel.get()->getSize();
-		EXPECT_NEAR(emptyUnder("work_table"), 0.0F, 0.5F) << "as tall as its rows";
+		constexpr float kLeastRowsHeight = (12.0F * 24.0F) + 4.0F; // and the first and last's focus rings
+		EXPECT_NEAR(shown("work_table")->getSize().y, kLeastRowsHeight, 0.5F) << "room for 12, with fewer listed";
 		EXPECT_EQ(shown("work_across")->getScrollMax().x, 0.0F);
 		EXPECT_NEAR(shown("work_across")->getSize().x, shown("work_cells")->getSize().x, 0.5F) << "as wide as its columns";
 		EXPECT_EQ(shown("work_more_right"), nullptr);
 		press("menu");
 		ASSERT_NE(shown("work_column_menu"), nullptr);
 		for (int index = 0; index < 4; ++index) {
-			const ecs::EntityID colonist = scene.ecsWorld().createEntity();
-			scene.ecsWorld().addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Bartholomew Okafor"});
-			ecs::joinColony(scene.ecsWorld(), colonist);
-			scene.ecsWorld().addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
-			scene.ecsWorld().getSystem<ecs::MoodSystem>().startMood(colonist);
+			scene.addColonist("Bartholomew Okafor");
 		}
 		frame();
 		frame();
@@ -1515,12 +2530,9 @@ namespace world_sim::testing {
 	TEST_F(SceneLayout, TheWheelGoesDownTheWorkTableAndWithShiftAcrossIt) {
 		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showWorkPriorities(); });
 		for (int index = 0; index < 8; ++index) {
-			const ecs::EntityID colonist = scene.ecsWorld().createEntity();
-			scene.ecsWorld().addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Bartholomew Okafor"});
-			ecs::joinColony(scene.ecsWorld(), colonist);
-			scene.ecsWorld().addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
-			scene.ecsWorld().getSystem<ecs::MoodSystem>().startMood(colonist);
+			scene.addColonist("Bartholomew Okafor");
 		}
+		press("work_show_all");
 		(void)app::lintAt(*app, *platform, 1280, 720);
 		frame();
 		frame();
@@ -1957,6 +2969,297 @@ namespace world_sim::testing {
 		EXPECT_EQ(lintEverywhere(), "");
 		EXPECT_EQ(unexpectedScrollbars({}), "");
 		EXPECT_TRUE(scene.hud().isPauseMenuVisible());
+	}
+
+	// --- The colonist list ---
+
+	namespace {
+
+		// Colonists joining the HUD's two until there are `count`; every one's id, in the order the list has them.
+		std::vector<ecs::EntityID> growColony(HudScene& scene, int count) {
+			ecs::World&				   world = scene.ecsWorld();
+			std::vector<ecs::EntityID> colony{scene.entities().colonist, scene.entities().newcomer};
+			while (std::ssize(colony) < count) {
+				const ecs::EntityID joining = world.createEntity();
+				const auto			index = static_cast<float>(colony.size());
+				ecs::setPosition(world, joining, ecs::test::pointFromLanding(glm::vec2{index, 2.0F}));
+				world.addComponent<ecs::Colonist>(joining, ecs::Colonist{std::format("Settler{} Smith", colony.size())});
+				ecs::joinColony(world, joining);
+				world.addComponent<ecs::NeedsComponent>(joining, ecs::testing::shippedNeeds());
+				world.getSystem<ecs::MoodSystem>().startMood(joining);
+				world.addComponent<ecs::Inventory>(joining, ecs::Inventory::createForColonist());
+				colony.push_back(joining);
+			}
+			return colony;
+		}
+
+		std::string cardId(ecs::EntityID colonist) {
+			return "colonist_" + std::to_string(colonist);
+		}
+
+		// A card's place in the window, held against the list's: what the player sees of it.
+		bool whollyIn(const sitka::Component& list, const sitka::Component& card) {
+			const cedar::Rect view = list.screenBounds();
+			const cedar::Rect box = card.screenBounds();
+			return box.y >= view.y - kOverlapTolerance && box.bottom() <= view.bottom() + kOverlapTolerance;
+		}
+
+	} // namespace
+
+	// Every window size and interface size the lint tries, a big colony and a bigger one, with nobody selected, with a
+	// colonist's panel up and with his task list on it: a card for each colonist, inside the window, and nothing of the HUD on another part of it.
+	TEST_F(SceneLayout, TheHudHoldsTogetherWithABigColony) {
+		HudScene& scene = openHud();
+		for (const int count : {24, 40}) {
+			const std::vector<ecs::EntityID> colony = growColony(scene, count);
+			for (const char* open : {"nothing", "his panel", "his panel and task list"}) {
+				SCOPED_TRACE(std::format("{} colonists, {} open", count, open));
+				const bool selected = std::string_view(open) != "nothing";
+				const bool inspected = std::string_view(open) == "his panel and task list";
+				scene.selection = selected ? Selection{ColonistSelection{.entityId = colony.front()}} : Selection{NoSelection{}};
+				frame();
+				if (inspected) {
+					scene.hud().toggleTaskList();
+				}
+				frame();
+				ASSERT_EQ(shown("entity_panel") != nullptr, selected);
+				ASSERT_EQ(shown("task_list") != nullptr, inspected);
+				for (const ecs::EntityID colonist : colony) {
+					ASSERT_NE(shown(cardId(colonist)), nullptr) << cardId(colonist);
+				}
+				EXPECT_EQ(lintEverywhere(), "");
+				EXPECT_EQ(unexpectedScrollbars({{.id = "colonist_list"}}), "");
+				EXPECT_EQ(debugReadoutCrowding(), "");
+				EXPECT_EQ(
+					everywhere([this](const WindowSize& window) {
+						(void)app::lintAt(*app, *platform, window.width, window.height);
+						std::vector<std::string> found;
+						overlaps(
+							*shown("colonist_list"),
+							{"top_bar", "entity_panel", "task_list", "right_stack", "gameplay_bar", "zoom_panel", "construction_config_strip"},
+							found
+						);
+						return found;
+					}),
+					""
+				);
+			}
+		}
+	}
+
+	// The list's place is the same whoever is selected, so a click opens the panel without moving the card under the
+	// pointer, and with few colonists it is only as tall as their cards.
+	TEST_F(SceneLayout, SelectingAColonistMovesNothingInTheList) {
+		HudScene& scene = openHud();
+		scene.selection = NoSelection{};
+		frame();
+		const sitka::Component* list = shown("colonist_list");
+		ASSERT_NE(list, nullptr);
+		EXPECT_FALSE(list->showsScrollbar());
+		const sitka::Component* cards = shown("colonist_cards");
+		ASSERT_NE(cards, nullptr);
+		EXPECT_EQ(list->getSize().y, cards->getSize().y);
+
+		const std::vector<ecs::EntityID> colony = growColony(scene, 24);
+		frame();
+		const cedar::Rect before = list->screenBounds();
+		EXPECT_TRUE(list->showsScrollbar());
+		scene.selection = ColonistSelection{.entityId = colony.front()};
+		frame();
+		frame();
+		ASSERT_NE(shown("entity_panel"), nullptr);
+		EXPECT_EQ(list->screenBounds().height, before.height);
+		EXPECT_EQ(list->getScroll().y, 0.0F);
+
+		// Somebody with a tall header: his name wraps, his mood has a cause, and his task takes two lines.
+		ecs::World&			world = scene.ecsWorld();
+		const ecs::EntityID wordy = colony[3];
+		world.getComponent<ecs::Colonist>(wordy)->name = "Bartholomew Featherstonehaugh";
+		const auto thirst = world.getComponent<ecs::NeedsComponent>(wordy)->slotOf("thirst").value();
+		world.addComponent<ecs::Mood>(
+			wordy, ecs::Mood{.value = 40.0F, .cause = {.kind = ecs::MoodCauseKind::Need, .needSlot = static_cast<uint8_t>(thirst)}, .band = 1}
+		);
+		world.addComponent<ecs::Task>(wordy, ecs::Task{.reason = "Fetching Plant Fiber from storage for a build site"});
+		scene.selection = ColonistSelection{.entityId = wordy};
+		frame();
+		frame();
+		const auto linesOf = [this](const char* id) { return shown(id)->getSize().y / shown("entity_info_mood_cause")->getSize().y; };
+		ASSERT_NE(shown("entity_info_mood_cause"), nullptr);
+		EXPECT_GE(linesOf("entity_info_task_name"), 1.9F);
+		EXPECT_GE(linesOf("entity_info_name"), 1.9F);
+		EXPECT_EQ(list->screenBounds().height, before.height) << "the panel is " << shown("entity_panel")->getSize().y;
+	}
+
+	// Someone selected elsewhere (in the world, say) comes into view by the least scroll that does it; a card the
+	// player pressed stays under the pointer for the second press of a double click.
+	TEST_F(SceneLayout, TheColonistListFollowsTheSelectionButNotAClickOnACard) {
+		HudScene&						 scene = openHud();
+		const std::vector<ecs::EntityID> colony = growColony(scene, 24);
+		frame();
+		const sitka::Component* list = shown("colonist_list");
+		ASSERT_NE(list, nullptr);
+		const auto select = [&](ecs::EntityID colonist) {
+			scene.selection = ColonistSelection{.entityId = colonist};
+			frame();
+		};
+
+		ASSERT_NE(shown(cardId(colony.back())), nullptr);
+		EXPECT_FALSE(whollyIn(*list, *shown(cardId(colony.back()))));
+		select(colony.back());
+		EXPECT_TRUE(whollyIn(*list, *shown(cardId(colony.back()))));
+		EXPECT_FLOAT_EQ(list->getScroll().y, list->getScrollMax().y);
+		// The one above him is in view already.
+		select(colony[22]);
+		EXPECT_FLOAT_EQ(list->getScroll().y, list->getScrollMax().y);
+		select(colony[2]);
+		EXPECT_FLOAT_EQ(list->getScroll().y, shown(cardId(colony[2]))->getBounds().y);
+		// The task list closes as the selection moves off its colonist, and the scroll is the least for the room that leaves.
+		scene.hud().toggleTaskList();
+		frame();
+		frame();
+		const float beforeRoom = list->getSize().y;
+		select(colony[20]);
+		ASSERT_GT(list->getSize().y, beforeRoom);
+		EXPECT_FLOAT_EQ(list->getScroll().y, shown(cardId(colony[20]))->getBounds().bottom() - list->getSize().y);
+
+		// The player's own scroll stands while the selection does.
+		shown("colonist_list")->scrollTo({0.0F, 0.0F});
+		frame();
+		EXPECT_EQ(list->getScroll().y, 0.0F);
+
+		// The card the list's end cuts through, pressed and so selected.
+		const auto cut = std::ranges::find_if(colony, [&](ecs::EntityID each) { return !whollyIn(*list, *shown(cardId(each))); });
+		ASSERT_NE(cut, colony.end());
+		const float scroll = shown(cardId(*cut))->getBounds().bottom() - list->getSize().y - 10.0F;
+		shown("colonist_list")->scrollTo({0.0F, scroll});
+		frame();
+		ASSERT_FALSE(whollyIn(*list, *shown(cardId(*cut))));
+		press(cardId(*cut));
+		EXPECT_EQ(scene.selection, Selection{ColonistSelection{.entityId = *cut}});
+		EXPECT_EQ(list->getScroll().y, scroll);
+		press(cardId(*cut));
+		EXPECT_EQ(scene.calls, std::vector<std::string>{"follow " + std::to_string(*cut)});
+	}
+
+	// Whoever joins, leaves or dies, the cards the player is looking at stay where they are, at the list's end too.
+	TEST_F(SceneLayout, AColonistJoiningOrLeavingDoesNotMoveTheListUnderThePlayer) {
+		for (const float fromEnd : {500.0F, 20.0F, 0.0F}) {
+			SCOPED_TRACE(std::format("{} px from the end", fromEnd));
+			HudScene&						 scene = openHud();
+			const std::vector<ecs::EntityID> colony = growColony(scene, 24);
+			scene.selection = NoSelection{};
+			frame();
+			sitka::Component* list = shown("colonist_list");
+			ASSERT_NE(list, nullptr);
+			const auto scrollFromEnd = [&] {
+				list->scrollTo({0.0F, list->getScrollMax().y - fromEnd});
+				frame();
+			};
+			scrollFromEnd();
+			const auto watched = std::ranges::find_if(colony, [&](ecs::EntityID each) { return whollyIn(*list, *shown(cardId(each))); });
+			ASSERT_NE(watched, colony.end());
+			const auto place = [&] { return shown(cardId(*watched))->screenBounds().y; };
+
+			// One above the view leaves the colony and the rest close up over him.
+			float before = place();
+			ecs::leaveColony(scene.ecsWorld(), colony[1]);
+			frame();
+			EXPECT_EQ(shown(cardId(colony[1])), nullptr);
+			EXPECT_FLOAT_EQ(place(), before);
+			// One above the view dies, and the last takes his place in the world's order but not in the list's.
+			scrollFromEnd();
+			before = place();
+			scene.ecsWorld().destroyEntity(colony[2]);
+			frame();
+			EXPECT_EQ(shown(cardId(colony[2])), nullptr);
+			EXPECT_FLOAT_EQ(place(), before);
+
+			growColony(scene, 25);
+			frame();
+			EXPECT_FLOAT_EQ(place(), before);
+		}
+	}
+
+	// A click that closes the task list gives the list its room back only once a double click's second press is past, so
+	// the card stays under the pointer for it.
+	TEST_F(SceneLayout, TheColonistListKeepsItsSizeUntilADoubleClickIsOver) {
+		HudScene&						 scene = openHud();
+		const std::vector<ecs::EntityID> colony = growColony(scene, 24);
+		scene.selection = ColonistSelection{.entityId = colony.front()};
+		frame();
+		sitka::Component* list = shown("colonist_list");
+		ASSERT_NE(list, nullptr);
+		const float full = list->getSize().y;
+		scene.hud().toggleTaskList();
+		frame();
+		frame();
+		const float room = list->getSize().y;
+		ASSERT_LT(room, full);
+		list->scrollTo(list->getScrollMax());
+		frame();
+		const std::string last = cardId(colony.back());
+		const float		  before = shown(last)->screenBounds().y;
+
+		press(last);
+		frame();
+		ASSERT_EQ(shown("task_list"), nullptr);
+		EXPECT_FLOAT_EQ(shown(last)->screenBounds().y, before);
+		press(last);
+		EXPECT_EQ(scene.calls, std::vector<std::string>{"follow " + std::to_string(colony.back())});
+		EXPECT_FLOAT_EQ(shown(last)->screenBounds().y, before);
+		// The window resized meanwhile still fits it.
+		EXPECT_EQ(lintEverywhere(), "");
+		EXPECT_EQ(list->getSize().y, room);
+		for (int tick = 0; tick < 60; ++tick) {
+			frame();
+		}
+		EXPECT_EQ(list->getSize().y, full);
+		EXPECT_FLOAT_EQ(list->getScroll().y, list->getScrollMax().y);
+	}
+
+	// Over the list, its gaps and its bar the wheel and the presses are the ui's, at the list's ends too; beside the cards
+	// they are the world's, and with few colonists the strip the bar would be in is as well.
+	TEST_F(SceneLayout, TheWheelIsTheColonistListsOverItAndTheWorldsBesideIt) {
+		HudScene& scene = openHud();
+		scene.selection = NoSelection{};
+		frame();
+		const float scale = app->uiLayoutScale();
+		// False where the scene gets the wheel, to zoom with. The clock moves on past the kit's wheel latch.
+		const auto wheelAt = [&](cedar::Vec2 uiPoint, float notches) {
+			for (int tick = 0; tick < kModelFillFrames; ++tick) {
+				frame();
+			}
+			const glm::vec2 point{uiPoint.x * scale, uiPoint.y * scale};
+			sitka::Context& top = app->scenes().top()->ui();
+			const double	time = platform->clock().now();
+			(void)top.dispatch({.type = sitka::InputEvent::Type::PointerMove, .time = time, .position = point});
+			return top.dispatch({.type = sitka::InputEvent::Type::Scroll, .time = time, .position = point, .scroll = {0.0F, notches}});
+		};
+		const auto worldAt = [&](cedar::Vec2 uiPoint) { return !app->scenes().top()->ui().hitTest(uiPoint).valid(); };
+		const sitka::Component* list = shown("colonist_list");
+		const sitka::Component* cards = shown("colonist_cards");
+		ASSERT_NE(cards, nullptr);
+		const float				barAt = cards->screenBounds().right() + 5.0F;
+		const cedar::Vec2		card{cards->screenBounds().x + 20.0F, cards->screenBounds().y + 20.0F};
+		EXPECT_TRUE(wheelAt(card, 1.0F));
+		EXPECT_FALSE(wheelAt({barAt, card.y}, 1.0F));
+		EXPECT_TRUE(worldAt({barAt, card.y}));
+		EXPECT_TRUE(worldAt({card.x, cards->screenBounds().bottom() + 5.0F}));
+
+		growColony(scene, 24);
+		frame();
+		frame();
+		EXPECT_TRUE(wheelAt(card, 1.0F)) << "at the top already";
+		EXPECT_EQ(list->getScroll().y, 0.0F);
+		EXPECT_TRUE(wheelAt(card, -1.0F));
+		EXPECT_GT(list->getScroll().y, 0.0F);
+		EXPECT_TRUE(wheelAt({barAt, card.y}, -100.0F));
+		EXPECT_FLOAT_EQ(list->getScroll().y, list->getScrollMax().y);
+		EXPECT_TRUE(wheelAt(card, -1.0F)) << "at the end already";
+		const cedar::Vec2 beside{list->screenBounds().right() + 2.0F, list->screenBounds().bottom() - 20.0F};
+		EXPECT_FALSE(wheelAt(beside, 1.0F));
+		EXPECT_TRUE(worldAt(beside));
+		EXPECT_TRUE(worldAt({card.x, list->screenBounds().bottom() + 5.0F}));
 	}
 
 } // namespace world_sim::testing

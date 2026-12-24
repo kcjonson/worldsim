@@ -54,14 +54,15 @@ When a container is given to someone, the shared things in it are hauled to shar
 
 ## Where a thing goes when it's put away
 
-When an owner takes something off or puts it down, it goes to the first of these that's close by and has room:
+Clothes the owner will want to swap back into stay on them ([Clothing](./clothing/dressing.md#swapping)). Anything else they take off or put down goes to the first of these that's close by and has room:
 
 1. a container they own that accepts it
-2. their pack
-3. the floor beside their bed
-4. the floor where they are
+2. for clothes, a shared container that accepts them
+3. their pack
+4. the floor beside their bed
+5. the floor where they are
 
-It's still theirs in every case. Things left on the floor don't stay there for good: the owner carries them to their own container when they next have time, and to beside their bed if they have none. Nobody else does it for them.
+It's still theirs in every case. Things left on the floor don't stay there for good: the owner carries them to their own container when they next have time, or if they have none, clothes to shared storage and the rest to beside their bed. Nobody else does it for them.
 
 ## Letting go
 
@@ -69,9 +70,9 @@ A thing becomes shared again when:
 
 - the player takes it back, or sets the bed communal
 - its owner dies, or leaves the colony without it
-- it's a garment its owner has replaced: they've taken a different one for the same entry of their [outfit](./clothing.md#sets), and no other entry asks for the old one by name, or had it last and would still take it
+- it's a garment its owner has replaced: they've taken another for the same slot that suits the same [conditions](./clothing/conditions.md), meaning it's in the outfits those conditions trigger and about as warm
 
-A garment that's being worn is never let go, nor is one that hasn't been replaced and is only off for the night, for the weather, or while another set applies. A cap or a breastplate no set names stays its owner's.
+A garment that's being worn is never let go, nor is one that's only off because of the conditions right now. Weather, sleep, combat, and logging are all conditions, so someone can own a shirt for the cold, one for the heat, a nightshirt, and one for logging.
 
 Letting go of what's been replaced matters. In Dwarf Fortress people never do, and the rags pile up in every bedroom.
 
@@ -80,7 +81,7 @@ A garment that becomes shared is hauled to shared storage like anything else.
 ## What the player sees
 
 - Selecting an owned thing shows its owner, and the owner can be changed there. A bed can be set communal in the same place.
-- A colonist's Gear tab shows what they own as well as what they're wearing.
+- A colonist's Inventory tab shows what they own, not only what they carry.
 - A container's storage dialog names its owner.
 - When someone can't do a job because the only tool is owned by someone else, the reason says so: "the only Axe is Ana's".
 
@@ -94,7 +95,7 @@ Rooms, land, money, trade, lending, theft, and inheritance.
 
 ## Related documents
 
-- [Clothing](./clothing.md): choosing and changing clothes
+- [Clothing](./clothing/README.md): choosing and changing clothes
 - [Storage System](../../features/storage-system.md): containers and their rules
 - [Equipment](./equipment.md): hands, belt, and pack
 - [Mood](./mood.md): behaviors that read ownership
@@ -112,5 +113,7 @@ Kevin, 2026-12-22, on taking the colony's only axe from whoever carries it: "if 
 Kevin, 2026-12-22, agreed: clothes are owned once worn, and tools are shared until the player gives one to someone; a garment taken off goes to its owner's own storage, or until they have some, their pack or beside their bed; and a dead owner's things become shared.
 
 Kevin, 2026-12-23, replacing the part of that about tools: "Axes can't be passed around. That's too buggy. Will cause bad behavior. Like clothes, once tools are equipped they are owned by the colonist."
+
+Kevin, 2026-12-23, on clothes that come off: they stay on the colonist to swap back into, and what they don't want to carry "should go into storage containers before being dropped on the ground. a personal storage container before general storage".
 
 Kevin, 2026-12-22, on the rules still marked draft: "Continue as you see fit". The rest were settled on that word as written, all but two, answered the same day. Claiming a bed by sleeping in it: "Yes, but you can hard set a bed to be communal. Great for parties." Letting go of clothes that have been replaced: "Fine".

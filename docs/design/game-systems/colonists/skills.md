@@ -171,6 +171,8 @@ effect once they reach the level.
 
 ### Default Skills by Backstory
 
+The player adds to these with points in the [crew editor](../../features/game-start/crew.md#skills).
+
 Colonists start with skills based on backstory:
 
 ```xml

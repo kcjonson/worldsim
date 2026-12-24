@@ -7,9 +7,11 @@
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/InventoryMass.h>
 #include <ecs/NeedLevels.h>
+#include <ecs/Wearing.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/Attributes.h>
+#include <ecs/components/DecisionTrace.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Mood.h>
@@ -100,13 +102,19 @@ namespace conditions {
 				const ecs::Need* need = needOf(call);
 				return need != nullptr ? TermValue::fromTruth(need->needsAttention()) : TermValue::unknown();
 			}));
-			// Any need of his list, whatever behavior brings it, so an end on "an urgent need" names none of them.
+			// Any need of his list, whatever behavior brings it, so an end on "an urgent need" names none of them. One the
+			// player forbids him every way of meeting is left out: he can do nothing about it, and it would stay urgent.
 			record(errors, vocabulary.provide("any_need_urgent", ValueType::Truth, {}, [](const TermCall& call) {
 				const ecs::NeedsComponent* component = call.context.world.getComponent<ecs::NeedsComponent>(call.context.colonist);
 				if (component == nullptr) {
 					return TermValue::unknown();
 				}
-				return TermValue::fromTruth(std::ranges::any_of(component->all(), [](const ecs::Need& need) { return need.value < need.urgentThreshold; }));
+				const ecs::NeedMask forbidden = ecs::needsForbiddenTo(call.context.world, call.context.colonist);
+				bool				urgent = false;
+				for (std::size_t slot = 0; slot < component->all().size(); ++slot) {
+					urgent = urgent || (component->at(slot).isUrgent() && (forbidden & ecs::slotBit(slot)) == 0);
+				}
+				return TermValue::fromTruth(urgent);
 			}));
 		}
 
@@ -222,6 +230,20 @@ namespace conditions {
 			}));
 		}
 
+		void provideWearsGear(ConditionVocabulary& vocabulary, std::vector<std::string>& errors) {
+			record(errors, vocabulary.provide("wears_gear", ValueType::Truth, {}, [](const TermCall& call) {
+				const ecs::Inventory* inventory = call.context.world.getComponent<ecs::Inventory>(call.context.colonist);
+				return TermValue::fromTruth(inventory != nullptr && std::ranges::any_of(inventory->worn, ecs::comesOffToSleep, &ecs::ItemStack::defName));
+			}));
+		}
+
+		void provideBoundForSleep(ConditionVocabulary& vocabulary, std::vector<std::string>& errors) {
+			record(errors, vocabulary.provide("bound_for_sleep", ValueType::Truth, {}, [](const TermCall& call) {
+				const ecs::Task* task = call.context.world.getComponent<ecs::Task>(call.context.colonist);
+				return TermValue::fromTruth(task != nullptr && task->boundForSleep);
+			}));
+		}
+
 		/// The edible units in the pack, where an action that consumes takes them from (ecs::ActionSystem::heldEdibleUnit),
 		/// less food an episode he is in took to set down: that is the episode's, going down where he stands if it ends.
 		void provideCarriedFood(ConditionVocabulary& vocabulary, std::vector<std::string>& errors) {
@@ -278,6 +300,8 @@ namespace conditions {
 		provideCurrentTask(vocabulary, config, chainIds, errors);
 		provideMidCraft(vocabulary, errors);
 		provideAsleep(vocabulary, errors);
+		provideWearsGear(vocabulary, errors);
+		provideBoundForSleep(vocabulary, errors);
 		provideCarriedFood(vocabulary, errors);
 		providePackRoom(vocabulary, errors);
 		provideMood(vocabulary, errors);

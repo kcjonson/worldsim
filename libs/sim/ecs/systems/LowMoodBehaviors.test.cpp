@@ -22,6 +22,7 @@
 #include "../ShippedConfig.test.h"
 #include "../SyntheticEntries.test.h"
 #include "../ThoughtTesting.test.h"
+#include "../WorkPriorities.h"
 #include "../StorageChanges.h"
 #include "../World.h"
 #include "../WorldSource.h"
@@ -183,12 +184,13 @@ namespace ecs::test {
 		}
 
 		/// The shipped behaviors, actions, and gathering work (hauling piles in) with the tests' order, and the creature
-		/// Moody, who includes eating, sleeping, wandering, and the shipped low-mood behaviors `behaviors`; wired into the
-		/// world with the shipped mood thoughts. Work is offered only for the goals a test makes.
+		/// Moody, who includes eating, sleeping, dressing, wandering, and the shipped `behaviors` (low-mood ones, and enjoying nature
+		/// for a need of Recreation); wired into the world with the shipped mood thoughts. Work is offered only for the goals a test makes.
 		void load(const std::vector<std::string>& behaviors) {
 			std::string included;
 			for (const std::string& behavior : behaviors) {
 				included += R"(<behavior id=")" + behavior + R"("/>)";
+				included += behavior == "human/enjoying_nature" ? R"(<moodCost need="recreation" cost="15"/>)" : "";
 			}
 			entries = std::make_unique<testing::SyntheticEntries>(
 				"low-mood-behaviors",
@@ -202,11 +204,15 @@ namespace ecs::test {
 			const std::string gathering((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
 			ASSERT_FALSE(gathering.empty());
 			entries->write("work/gathering.xml", gathering);
-			entries->write("work/rows.xml", R"(<colonyWork><row id="gathering" label="Gathering"/><row id="hauling" label="Hauling"/></colonyWork>)");
+			entries->write(
+				"work/rows.xml",
+				R"(<colonyWork><row id="gathering" label="Gathering"/><row id="hauling" label="Hauling"/>)"
+				R"(<row id="recreation" label="Recreation"><match need="recreation"/></row></colonyWork>)"
+			);
 			entries->write(
 				"creatures/Moody/Moody.xml",
 				R"(<AssetDefinitions><AssetDef><defName>Moody</defName><assetType>simple</assetType><creature mood="true">)"
-				R"(<behavior id="human/eating"/><behavior id="human/sleeping"/><behavior id="common/wandering"/>)" + included +
+				R"(<behavior id="human/eating"/><behavior id="human/sleeping"/><behavior id="human/dressing"/><behavior id="common/wandering"/>)" + included +
 					R"(<moodCost need="hunger" cost="25"/><moodCost need="energy" cost="20"/></creature></AssetDef></AssetDefinitions>)"
 			);
 			loaded = entries->load();
@@ -834,6 +840,53 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(relief->moodEffect->amount, 3.0F);
 		EXPECT_FLOAT_EQ(relief->moodEffect->durationGameHours, 6.0F);
 		expectCooldown(low, 12.0);
+		world.reset();
+	}
+
+	// A drained Recreation he is forbidden to see to is no urgent need to a low mood: he wanders off as one with none
+	// does, and the walk isn't cut short. Allowed again, or with a hunger the table can't touch, it is one. The player
+	// controlling him, who decides nothing then, changes none of it.
+	TEST_F(LowMoodBehaviorsTest, AForbiddenRecreationKeepsNobodyFromWanderingOff) {
+		load({"human/enjoying_nature", "human/wander_off"});
+		const auto& rows = loaded.library.workRows;
+		const auto	forbidEverything = [&](EntityID entity) {
+			 for (uint32_t row = 0; row < rows.size(); row = rows[row].branchEnd) {
+				 setWorkPriority(*world, rows, entity, {row}, kWorkForbidden);
+			 }
+			 needAt(entity, "recreation", 0.0F);
+		};
+		const EntityID forbidden = colonist(kLowMood);
+		const EntityID hungry = colonist(kLowMood, {0.0F, 80.0F});
+		const EntityID controlled = colonist(kLowMood, {80.0F, 0.0F});
+		const EntityID allowedAgain = colonist(kLowMood, {80.0F, 80.0F});
+		for (const EntityID each : {forbidden, hungry, controlled, allowedAgain}) {
+			forbidEverything(each);
+		}
+		needAt(hungry, "hunger", 20.0F);
+		world->update(0.016F);
+		ASSERT_EQ(world->getSystem<AIDecisionSystem>().enterControl(controlled), AIDecisionSystem::OrderRefusal::None);
+		setWorkPriority(*world, rows, allowedAgain, loaded.library.findWorkRow("recreation"), workPriorityOn());
+		for (const EntityID each : {forbidden, hungry, controlled, allowedAgain}) {
+			lookNow(each);
+		}
+		world->update(0.016F);
+		EXPECT_TRUE(inEpisode(forbidden));
+		EXPECT_TRUE(inEpisode(controlled));
+		EXPECT_FALSE(inEpisode(hungry)) << "no setting lets a hunger be passed over";
+		EXPECT_FALSE(inEpisode(allowedAgain)) << "judged by a table that has changed since";
+
+		ASSERT_TRUE(running(forbidden, "human/wander_off"));
+		ecs::setPosition(*world, forbidden, world->getComponent<Task>(forbidden)->targetPosition);
+		world->getComponent<Task>(forbidden)->state = TaskState::Arrived;
+		world->update(0.016F);
+		ASSERT_TRUE(performing(forbidden, "human/linger"));
+		setWorkPriority(*world, rows, hungry, loaded.library.findWorkRow("hauling"), workPriorityOn());
+		minutes(30.0F);
+		minutes(2.0F);
+		EXPECT_TRUE(inEpisode(forbidden)) << "ended by the need he may not see to, with another's cell changed meanwhile";
+		setWorkPriority(*world, rows, forbidden, loaded.library.findWorkRow("recreation"), workPriorityOn());
+		minutes(2.0F);
+		EXPECT_FALSE(inEpisode(forbidden)) << "allowed again, the need ends it";
 		world.reset();
 	}
 

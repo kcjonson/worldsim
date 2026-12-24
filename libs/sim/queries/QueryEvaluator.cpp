@@ -180,11 +180,12 @@ namespace queries {
 			return 0;
 		}
 
-		/// Memory cells are walked in a frame at the creature: each cell by its steps from the creature's own cell, and
-		/// the creature by where it stands inside that cell, so a walk reads nothing measured from anywhere else.
+		/// Memory cells are walked in a frame at the walk's origin, where the creature stands or its way point: each cell by
+		/// its steps from the origin's own cell, and the origin by where it lies inside that cell, so a walk reads nothing
+		/// measured from anywhere else.
 		struct CellFrame {
 			world::WorldCell center;
-			glm::vec2		 inside{0.0F, 0.0F}; // the creature from its cell's south-west corner, each in [0, 16)
+			glm::vec2		 inside{0.0F, 0.0F}; // the origin from its cell's south-west corner, each in [0, 16)
 
 			CellFrame() = default;
 
@@ -192,7 +193,7 @@ namespace queries {
 				: center(ecs::memoryCellOf(at)),
 				  inside(world::offset(ecs::memoryCellCorner(center), at)) {}
 
-			/// The smallest squared distance from the creature to the square of the cell `steps` from his.
+			/// The smallest squared distance from the origin to the square of the cell `steps` from its own.
 			[[nodiscard]] float distanceSquaredToCell(ecs::MemoryCellSteps steps) const {
 				const float minX = static_cast<float>(steps.columns) * ecs::kMemoryCellMeters;
 				const float minY = static_cast<float>(steps.rows) * ecs::kMemoryCellMeters;
@@ -201,7 +202,7 @@ namespace queries {
 				return gapX * gapX + gapY * gapY;
 			}
 
-			/// The smallest squared distance from the creature to any cell of the ring `ring` cells out from his.
+			/// The smallest squared distance from the origin to any cell of the ring `ring` cells out from its own.
 			[[nodiscard]] float distanceSquaredToRing(int32_t ring) const {
 				if (ring == 0) {
 					return 0.0F;
@@ -228,7 +229,8 @@ namespace queries {
 		/// where the place is.
 		[[nodiscard]] std::optional<float> placeConstant(uint16_t factIndex, const assets::EntryLibrary& library) {
 			if (factIndex == fact::kDistance || factIndex == fact::kDestinationDistance || factIndex == fact::kOnShore ||
-				factIndex == fact::kWasteNearby || factIndex == fact::kFoodNearby || factIndex == fact::kTripSeconds) {
+				factIndex == fact::kWasteNearby || factIndex == fact::kFoodNearby || factIndex == fact::kTripSeconds ||
+				factIndex == fact::kIdlePlaceDistance) {
 				return std::nullopt;
 			}
 			if (factIndex == fact::kIsPlace) {
@@ -292,6 +294,17 @@ namespace queries {
 			return items;
 		};
 		const auto itemsOf = [&](const assets::ItemArgument& argument) {
+			if (argument.kind == assets::ItemArgument::Kind::Tool) {
+				std::vector<uint32_t> tools;
+				for (const std::string& name : registry.getDefinitionNames()) {
+					const uint32_t definition = registry.getDefNameId(name);
+					if (!registry.getToolType(definition).empty()) {
+						tools.push_back(definition);
+					}
+				}
+				std::ranges::sort(tools);
+				return tools;
+			}
 			return argument.kind == assets::ItemArgument::Kind::Definition ? std::vector<uint32_t>{argument.defNameId}
 																		   : itemsWith(argument.capability);
 		};
@@ -312,6 +325,8 @@ namespace queries {
 
 		for (const assets::FromRow& from : entry.from) {
 			SourcePlan source{.source = from.source, .row = from.row, .fallback = from.fallback};
+			source.weight = from.weight;
+			source.asksForTool = from.asksForTool();
 			const bool goalItem = from.item.kind == assets::ItemArgument::Kind::Goal;
 			switch (from.source) {
 				case assets::CandidateSource::Capability:
@@ -363,7 +378,11 @@ namespace queries {
 					break;
 				case assets::CandidateSource::PlaceHere:
 				case assets::CandidateSource::PlaceAround:
+				case assets::CandidateSource::PlaceSlept:
+				case assets::CandidateSource::PlaceAte:
+				case assets::CandidateSource::PlaceWorked:
 					plan.hasPlaceRows = true;
+					source.within = from.within;
 					source.radius = from.radius;
 					source.minRadius = from.minRadius;
 					source.count = from.count;
@@ -726,6 +745,9 @@ namespace queries {
 					stamp = combined(stamp, point(spot));
 				}
 			}
+			if (!request.toolType.empty()) {
+				stamp = combined(stamp, std::hash<std::string_view>{}(request.toolType));
+			}
 			// A thing given or taken back moves what the owner facts read, and a mark placed or taken off what `marked` does.
 			const bool readsOwner =
 				std::ranges::any_of(rows, [](const FactRowPlan& row) { return row.fact == fact::kHasOwner || row.fact == fact::kOwnedBySelf; });
@@ -792,14 +814,20 @@ namespace queries {
 			return record->definitions.emplace(definition, terms).first->second;
 		}
 
-		/// Whether the request's gate (tool, carry room, storage container room) lets `definition` serve; asked every
-		/// evaluation, never cached.
-		[[nodiscard]] bool gateLets(uint32_t definition) {
-			if (request.gate.admits(definition)) {
-				return true;
+		/// What the request's gate (tool, carry room, storage container room) says of `definition`; asked every evaluation,
+		/// never cached.
+		[[nodiscard]] GateAnswer askGate(uint32_t definition) {
+			const GateAnswer answer = request.gate.answerFor(definition);
+			gated = gated || !answer.admits;
+			return answer;
+		}
+
+		/// The walk to `candidate` by way of `through`, when it has one.
+		static void walkThrough(QueryCandidate& candidate, const WayPoint* through) {
+			if (through != nullptr) {
+				candidate.wayMeters = through->meters;
+				candidate.distance = through->meters + glm::length(world::offset(through->position, candidate.position));
 			}
-			gated = true;
-			return false;
 		}
 
 		/// Units the step wants of `item`: a meal's size at the item's nutrition, his pack's room for it, or the request's
@@ -895,7 +923,8 @@ namespace queries {
 			const bool harvested = candidate.kind() == CandidateKind::StorageContainer || isPile(candidate);
 			SupplyTrip trip{
 				.source = harvested ? SupplySource{.takeSeconds = supply.takeSeconds} : cutSource(candidate.defNameId),
-				.walkToSourceSeconds = candidate.distance * supply.secondsPerMeter,
+				.walkToToolSeconds = candidate.wayMeters * supply.secondsPerMeter,
+				.walkToSourceSeconds = (candidate.distance - candidate.wayMeters) * supply.secondsPerMeter,
 				.wanted = wanted,
 				.harvestedLean = supply.harvestedLean,
 			};
@@ -919,6 +948,12 @@ namespace queries {
 			}
 			if (factIndex == fact::kDestinationDistance) {
 				return request.goal != nullptr ? glm::length(world::offset(request.goal->destinationPosition, candidate.position)) : 0.0F;
+			}
+			if (factIndex == fact::kIdlePlaceDistance) {
+				// The place he idles about moves with no stamp a wait keeps.
+				waitable = false;
+				const std::optional<ecs::IdlePlace>& idle = memory.lastPlaces.idle;
+				return idle.has_value() ? glm::length(world::offset(idle->position, candidate.position)) : 0.0F;
 			}
 			if (factIndex == fact::kTripSeconds) {
 				return request.supply.has_value() ? tripCostSeconds(tripTo(candidate)) : 0.0F;
@@ -1073,8 +1108,25 @@ namespace queries {
 			if (consideredStorage != nullptr && isOf(*consideredStorage)) {
 				return consideredStorage;
 			}
-			const auto row = std::ranges::find_if(world.storageContainers, isOf);
-			return row != world.storageContainers.end() ? &*row : nullptr;
+			for (const std::span<const KnownStorageContainer> rows : {world.storageContainers, ownPack()}) {
+				if (const auto row = std::ranges::find_if(rows, isOf); row != rows.end()) {
+					return &*row;
+				}
+			}
+			return nullptr;
+		}
+
+		/// The rows of the creature's laid-by pack this request may take from: their own tools are theirs to work with, but
+		/// nothing else in it is the colony's.
+		[[nodiscard]] std::span<const KnownStorageContainer> ownPack() const {
+			return !request.sharedOnly || !request.toolType.empty() ? world.ownPack : std::span<const KnownStorageContainer>{};
+		}
+
+		/// Each row a `<from container>` row reads.
+		template <typename Visit>
+		void eachStorageContainer(const Visit& visit) const {
+			std::ranges::for_each(world.storageContainers, visit);
+			std::ranges::for_each(ownPack(), visit);
 		}
 
 		// --- Pass-overs ---
@@ -1247,7 +1299,7 @@ namespace queries {
 		[[nodiscard]] uint32_t unitsClaimedById(const QueryCandidate& candidate, std::optional<ecs::ClaimHolder>& holder) const {
 			const assets::AssetDefinition* definition = evaluator.registry.getDefinitionById(candidate.item);
 			const auto* store = world.world != nullptr && world.claims != nullptr && definition != nullptr && definition->isUniqueItem()
-									? world.world->getComponent<ecs::Inventory>(candidate.entity())
+									? ecs::goodsAt(*world.world, candidate.entity())
 									: nullptr;
 			uint32_t	units = 0;
 			if (store == nullptr) {
@@ -1272,7 +1324,9 @@ namespace queries {
 			candidate.claimTarget = ecs::ClaimTarget::entity(candidate.uniqueItem);
 			candidate.wanted = 1;
 			candidate.left = 1;
-			const ecs::EntityID taker = request.sharedOnly ? ecs::kInvalidEntity : request.creature;
+			const std::span<const KnownStorageContainer> inPack = ownPack();
+			const bool	theirs = std::ranges::find(inPack, candidate.uniqueItem, &KnownStorageContainer::uniqueItem) != inPack.end();
+			const ecs::EntityID taker = request.sharedOnly && !theirs ? ecs::kInvalidEntity : request.creature;
 			if (world.world == nullptr || !ecs::mayTake(*world.world, taker, candidate.uniqueItem)) {
 				return PassOverReason::Owned;
 			}
@@ -1534,8 +1588,10 @@ namespace queries {
 														   : std::nullopt;
 				if (row.has_value()) {
 					const DefinitionTerms& terms = termsOf(known->defNameId);
-					if (!terms.excluded && gateLets(known->defNameId)) {
-						consider(thingCandidate(*known, keepKey, *row, false), &terms);
+					if (const GateAnswer gate = terms.excluded ? GateAnswer(false) : askGate(known->defNameId); gate.admits) {
+						QueryCandidate candidate = thingCandidate(*known, keepKey, *row, false);
+						walkThrough(candidate, gate.through);
+						consider(candidate, &terms);
 					}
 					keptConsidered = KeptTarget{.kind = CandidateKind::Thing, .identity = keepKey};
 					return request.keepMarginMeters <= 0.0F && !evaluator.upperClass.empty();
@@ -1547,13 +1603,12 @@ namespace queries {
 				if (source.source != assets::CandidateSource::StorageContainer || source.fallback) {
 					continue;
 				}
-				for (const KnownStorageContainer& container : world.storageContainers) {
-					if (container.key != keepKey || !storageContainerWanted(source, container)) {
-						continue;
+				eachStorageContainer([&](const KnownStorageContainer& container) {
+					if (container.key == keepKey && storageContainerWanted(source, container)) {
+						considerStorageContainer(source, container, false);
+						storageContainerAsked = true;
 					}
-					considerStorageContainer(source, container, false);
-					storageContainerAsked = true;
-				}
+				});
 			}
 			if (storageContainerAsked) {
 				keptConsidered = KeptTarget{.kind = CandidateKind::StorageContainer, .identity = keepKey};
@@ -1626,6 +1681,11 @@ namespace queries {
 			return std::nullopt;
 		}
 
+		/// Whether `definition` is what `source` looks for: for a row asking for a tool, one of the request's type.
+		[[nodiscard]] bool serves(const SourcePlan& source, uint32_t definition) const {
+			return !source.asksForTool || (!request.toolType.empty() && evaluator.registry.getToolType(definition) == request.toolType);
+		}
+
 		void seedDefinition(uint32_t definition, std::size_t sourceIndex) {
 			evaluator.seeds.push_back(Seed{.definition = definition, .rows = 1U << sourceIndex});
 		}
@@ -1657,7 +1717,9 @@ namespace queries {
 							}
 						} else {
 							for (const uint32_t definition : source.definitions) {
-								seedDefinition(definition, index);
+								if (serves(source, definition)) {
+									seedDefinition(definition, index);
+								}
 							}
 						}
 						break;
@@ -1714,7 +1776,7 @@ namespace queries {
 			return first.distanceSquared > second.distanceSquared;
 		}
 
-		/// Nearest first, then by where it lies from the creature, so that things as near as each other come in the same
+		/// Nearest first, then by where it lies from the walk's origin, so that things as near as each other come in the same
 		/// order wherever the world is, then by definition (one place, two definitions).
 		[[nodiscard]] static bool thingNearer(const ThingStep& first, const ThingStep& second) {
 			if (first.distanceSquared != second.distanceSquared) {
@@ -1732,7 +1794,7 @@ namespace queries {
 		[[nodiscard]] static bool thingFarther(const ThingStep& first, const ThingStep& second) { return thingNearer(second, first); }
 
 		/// Nearest first; at one distance a cell opens before a thing is taken (a nearer thing may lie in it), then by
-		/// where the thing lies from the creature, then by definition.
+		/// where the thing lies from its walk's origin, then by definition.
 		[[nodiscard]] static bool seedStepLater(const SeedStep& first, const SeedStep& second) {
 			if (first.distanceSquared != second.distanceSquared) {
 				return first.distanceSquared > second.distanceSquared;
@@ -1764,12 +1826,19 @@ namespace queries {
 			return memo;
 		}
 
-		/// The memo's walk of `definition`, begun when no query of the decision has read it: every occupied cell queued
-		/// when it has few, else the creature's own ring of cells.
-		uint32_t walkOf(CandidateMemo& memo, uint32_t definition, const ecs::RememberedOfDefinition& remembered) {
-			const auto found = std::ranges::lower_bound(memo.byDefinition, definition, {}, &std::pair<uint32_t, uint32_t>::first);
-			if (found != memo.byDefinition.end() && found->first == definition) {
-				return found->second;
+		/// The frame `walk`'s cells are measured in.
+		[[nodiscard]] CellFrame frameOf(const DefinitionWalk& walk) const {
+			return walk.origin == request.position ? cellFrame : CellFrame(walk.origin);
+		}
+
+		/// The memo's walk of `definition` from `origin`, begun when no query of the decision has read it from there: every
+		/// occupied cell queued when it has few, else the origin's own ring of cells.
+		uint32_t walkOf(CandidateMemo& memo, uint32_t definition, const ecs::RememberedOfDefinition& remembered, world::WorldPoint origin) {
+			auto found = std::ranges::lower_bound(memo.byDefinition, definition, {}, &std::pair<uint32_t, uint32_t>::first);
+			for (; found != memo.byDefinition.end() && found->first == definition; ++found) {
+				if (memo.walks[found->second].origin == origin) {
+					return found->second;
+				}
 			}
 			if (memo.used == memo.walks.size()) {
 				memo.walks.emplace_back();
@@ -1778,14 +1847,16 @@ namespace queries {
 			memo.byDefinition.insert(found, {definition, index});
 			DefinitionWalk& walk = memo.walks[index];
 			walk.definition = definition;
+			walk.origin = origin;
 			walk.cells.clear();
 			walk.opened.clear();
 			walk.ordered.clear();
 			walk.ringLookups = 0;
 			walk.ringFound = 0;
 			if (remembered.cells.size() <= kCellsOpenedAtOnce) {
+				const CellFrame frame = frameOf(walk);
 				for (uint32_t cell = 0; cell < remembered.cells.size(); ++cell) {
-					pushCell(walk, remembered, cell);
+					pushCell(walk, frame, remembered, cell);
 				}
 				std::ranges::make_heap(walk.cells, cellFarther);
 			} else {
@@ -1797,9 +1868,9 @@ namespace queries {
 			return index;
 		}
 
-		void pushCell(DefinitionWalk& walk, const ecs::RememberedOfDefinition& remembered, uint32_t cell) {
-			const ecs::MemoryCellSteps steps = ecs::memoryCellSteps(cellFrame.center, remembered.cells[cell].cell);
-			walk.cells.push_back({.distanceSquared = cellFrame.distanceSquaredToCell(steps), .cell = cell});
+		void pushCell(DefinitionWalk& walk, const CellFrame& frame, const ecs::RememberedOfDefinition& remembered, uint32_t cell) {
+			const ecs::MemoryCellSteps steps = ecs::memoryCellSteps(frame.center, remembered.cells[cell].cell);
+			walk.cells.push_back({.distanceSquared = frame.distanceSquaredToCell(steps), .cell = cell});
 			++cellsTouched;
 		}
 
@@ -1814,7 +1885,7 @@ namespace queries {
 				return;
 			}
 			for (const ecs::PlaceKey& key : remembered.cells[step.cell].keys) {
-				const glm::vec2 offset = world::offset(request.position, memory.getWorldEntity(key)->position);
+				const glm::vec2 offset = world::offset(walk.origin, memory.getWorldEntity(key)->position);
 				walk.opened.push_back({.distanceSquared = glm::dot(offset, offset), .key = key, .offset = offset, .defNameId = walk.definition});
 				std::ranges::push_heap(walk.opened, thingFarther);
 			}
@@ -1824,6 +1895,13 @@ namespace queries {
 		/// one, or the nearest its next cell can hold; none once its walk is done.
 		[[nodiscard]] std::optional<SeedStep> nextStepOf(uint32_t seedIndex) {
 			const Seed&		seed = evaluator.seeds[seedIndex];
+			const auto		wholeWalk = [&seed](float distanceSquared) {
+				 if (seed.through == nullptr) {
+					 return distanceSquared;
+				 }
+				 const float meters = seed.through->meters + std::sqrt(distanceSquared);
+				 return meters * meters;
+			};
 			DefinitionWalk& walk = evaluator.memo.walks[seed.walk];
 			if (seed.next == walk.ordered.size() && !walk.opened.empty() &&
 				(walk.cells.empty() || walk.opened.front().distanceSquared < walk.cells.front().distanceSquared)) {
@@ -1834,7 +1912,7 @@ namespace queries {
 			if (seed.next < walk.ordered.size()) {
 				const ThingStep& thing = walk.ordered[seed.next];
 				return SeedStep{
-					.distanceSquared = thing.distanceSquared,
+					.distanceSquared = wholeWalk(thing.distanceSquared),
 					.key = thing.key,
 					.offset = thing.offset,
 					.definition = seed.definition,
@@ -1845,17 +1923,18 @@ namespace queries {
 			if (walk.cells.empty()) {
 				return std::nullopt;
 			}
-			return SeedStep{.distanceSquared = walk.cells.front().distanceSquared, .definition = seed.definition, .seed = seedIndex};
+			return SeedStep{.distanceSquared = wholeWalk(walk.cells.front().distanceSquared), .definition = seed.definition, .seed = seedIndex};
 		}
 
-		/// The ring `ring` of cells around the creature's cell, for `walk`: the occupied ones become cell steps and the
+		/// The ring `ring` of cells around the origin's cell, for `walk`: the occupied ones become cell steps and the
 		/// next ring is queued, until looking costs more than opening every occupied cell left, which are then opened
 		/// at once.
 		void openRing(DefinitionWalk& walk, const ecs::RememberedOfDefinition& remembered, int32_t ring) {
 			std::vector<CellStep>& cells = walk.cells;
+			const CellFrame		   frame = frameOf(walk);
 			const uint32_t		   ringCells = ring == 0 ? 1U : 8U * static_cast<uint32_t>(ring);
 			const auto			   ringOf = [&](const ecs::MemoryCell& cell) {
-				  const ecs::MemoryCellSteps steps = ecs::memoryCellSteps(cellFrame.center, cell.cell);
+				  const ecs::MemoryCellSteps steps = ecs::memoryCellSteps(frame.center, cell.cell);
 				  return std::max(std::abs(steps.columns), std::abs(steps.rows));
 			};
 			// On a sheet that wraps, a ring that would meet itself round the far side has its cells opened at once instead.
@@ -1864,7 +1943,7 @@ namespace queries {
 			if (walk.ringLookups + ringCells > remembered.cells.size() || meetsItself) {
 				for (uint32_t cell = 0; cell < remembered.cells.size(); ++cell) {
 					if (ringOf(remembered.cells[cell]) >= ring) {
-						pushCell(walk, remembered, cell);
+						pushCell(walk, frame, remembered, cell);
 						std::ranges::push_heap(cells, cellFarther);
 					}
 				}
@@ -1874,9 +1953,9 @@ namespace queries {
 			cellsTouched += ringCells;
 			const auto lookIn = [&](std::int64_t columns, std::int64_t rows) {
 				const ecs::MemoryCellSteps steps{.columns = columns, .rows = rows};
-				if (const ecs::MemoryCell* found = remembered.cellAt(ecs::memoryCellStepped(cellFrame.center, steps))) {
+				if (const ecs::MemoryCell* found = remembered.cellAt(ecs::memoryCellStepped(frame.center, steps))) {
 					const auto cell = static_cast<uint32_t>(found - remembered.cells.data());
-					cells.push_back({.distanceSquared = cellFrame.distanceSquaredToCell(steps), .cell = cell});
+					cells.push_back({.distanceSquared = frame.distanceSquaredToCell(steps), .cell = cell});
 					std::ranges::push_heap(cells, cellFarther);
 					++walk.ringFound;
 				}
@@ -1895,7 +1974,7 @@ namespace queries {
 			}
 			// The next ring is queued while some occupied cell lies beyond this one.
 			if (walk.ringFound < remembered.cells.size()) {
-				cells.push_back({.distanceSquared = cellFrame.distanceSquaredToRing(ring + 1), .ring = ring + 1});
+				cells.push_back({.distanceSquared = frame.distanceSquaredToRing(ring + 1), .ring = ring + 1});
 				std::ranges::push_heap(cells, cellFarther);
 			}
 		}
@@ -1920,9 +1999,14 @@ namespace queries {
 				}
 				anyCandidate = true;
 				seed.terms = &termsOf(seed.definition);
-				if ((!fallbackPhase && seed.terms->excluded) || !gateLets(seed.definition)) {
+				if (!fallbackPhase && seed.terms->excluded) {
 					continue;
 				}
+				const GateAnswer gate = askGate(seed.definition);
+				if (!gate.admits) {
+					continue;
+				}
+				seed.through = gate.through;
 				seed.bound = seed.terms->score + boundOf(seed.definition);
 				seed.meterWeight = distanceWeight;
 				if (tripWeight != 0.0F) {
@@ -1930,7 +2014,7 @@ namespace queries {
 				}
 				maxBound = std::max(maxBound, seed.bound);
 				loosestMeterWeight = std::max(loosestMeterWeight, seed.meterWeight);
-				seed.walk = walkOf(memo, seed.definition, *remembered);
+				seed.walk = walkOf(memo, seed.definition, *remembered, seed.through != nullptr ? seed.through->position : request.position);
 				seed.next = 0;
 				if (const std::optional<SeedStep> step = nextStepOf(index)) {
 					steps.push_back(*step);
@@ -1962,7 +2046,9 @@ namespace queries {
 					++seed.next;
 					const ecs::KnownWorldEntity& known = *memory.getWorldEntity(step.key);
 					if (const std::optional<std::size_t> row = rowAccepting(seed.rows, known.capabilityMask)) {
-						consider(thingCandidate(known, step.key, *row, fallbackPhase), seed.terms);
+						QueryCandidate candidate = thingCandidate(known, step.key, *row, fallbackPhase);
+						walkThrough(candidate, seed.through);
+						consider(candidate, seed.terms);
 					}
 				} else {
 					openNearestCell(memo.walks[seed.walk]);
@@ -2032,6 +2118,19 @@ namespace queries {
 				consider(directCandidate(ecs::PointPlace{}, source, fallbackPhase, request.position), nullptr);
 				return;
 			}
+			if (assets::isLastPlace(source.source)) {
+				// None of the three is stamped, so a query that passed one over does not wait on it.
+				waitable = false;
+				const std::optional<world::WorldPoint>& last = memory.lastPlaces.of(source.source);
+				if (!last.has_value() || glm::length(world::offset(request.position, *last)) > source.within) {
+					return;
+				}
+				// What has since been built where he stood is stepped round, as at any target.
+				if (const std::optional<world::WorldPoint> stand = routeEnd(*last)) {
+					consider(directCandidate(ecs::DrawIndex{source.row}, source, fallbackPhase, *stand), nullptr);
+				}
+				return;
+			}
 			// An angle, then a distance, for each point; a point whose disc does not fit is skipped. Counting draws
 			// nothing.
 			if (world.generator == nullptr || counting) {
@@ -2065,7 +2164,7 @@ namespace queries {
 				return false;
 			}
 			return source.itemIsGoal ? request.goal != nullptr && container.item == request.goal->item
-									 : std::ranges::binary_search(source.items, container.item);
+									 : std::ranges::binary_search(source.items, container.item) && serves(source, container.item);
 		}
 
 		void considerStorageContainer(const SourcePlan& source, const KnownStorageContainer& container, bool fallbackPhase) {
@@ -2138,7 +2237,8 @@ namespace queries {
 
 		/// The best `trip_seconds` could score a thing of the seed's definition, as its bound and what a metre adds to it. A
 		/// cut's yield and time are its definition's; a pile's units are not known until it is read, so it may hold all that
-		/// is wanted. The walk in may be nothing. A definition remembered both ways takes the looser of each.
+		/// is wanted. The walk in may be nothing. A definition remembered both ways takes the looser of each. A metre of the
+		/// walk to its way point is charged once, not for each source that fills the trip, so the bound makes up the rest.
 		void addTripBound(Seed& seed) const {
 			if (tripWeight > 0.0F) {
 				seed.bound = kInfinity;
@@ -2150,11 +2250,17 @@ namespace queries {
 				 supply.carriesSome && request.goal != nullptr
 							 ? glm::length(world::offset(request.position, request.goal->destinationPosition)) * supply.secondsPerMeter
 							 : 0.0F;
-			float	   bound = -kInfinity;
-			float	   meterWeight = -kInfinity;
+			const float wayMeters = seed.through != nullptr ? seed.through->meters : 0.0F;
+			float		bound = -kInfinity;
+			float		meterWeight = -kInfinity;
 			const auto take = [&](const SupplySource& source) {
-				const float leastAtSource =
-					tripCostSeconds({.source = source, .straightInSeconds = straightIn, .wanted = wanted, .harvestedLean = supply.harvestedLean});
+				const float leastAtSource = tripCostSeconds(
+					{.source = source,
+					 .walkToToolSeconds = wayMeters * supply.secondsPerMeter,
+					 .straightInSeconds = straightIn,
+					 .wanted = wanted,
+					 .harvestedLean = supply.harvestedLean}
+				);
 				const float aMeter = supply.secondsPerMeter * sourcesToFill(source, wanted) * leanedShare(source, supply.harvestedLean);
 				bound = std::max(bound, tripWeight * leastAtSource);
 				meterWeight = std::max(meterWeight, tripWeight * aMeter);
@@ -2166,7 +2272,7 @@ namespace queries {
 			if (!cut || evaluator.registry.hasCapability(seed.definition, assets::CapabilityType::Carryable)) {
 				take({.takeSeconds = supply.takeSeconds});
 			}
-			seed.bound += bound;
+			seed.bound += bound - (meterWeight * wayMeters);
 			seed.meterWeight += meterWeight;
 		}
 
@@ -2214,11 +2320,11 @@ namespace queries {
 						if (placesBelow) {
 							break;
 						}
-						for (const KnownStorageContainer& container : world.storageContainers) {
+						eachStorageContainer([&](const KnownStorageContainer& container) {
 							if (storageContainerWanted(source, container)) {
 								considerStorageContainer(source, container, fallbackPhase);
 							}
-						}
+						});
 						break;
 					case assets::CandidateSource::Kind:
 						if (placesBelow || source.mover == 0) {
@@ -2265,6 +2371,9 @@ namespace queries {
 						break;
 					case assets::CandidateSource::PlaceHere:
 					case assets::CandidateSource::PlaceAround:
+					case assets::CandidateSource::PlaceSlept:
+					case assets::CandidateSource::PlaceAte:
+					case assets::CandidateSource::PlaceWorked:
 						if (fallbackPhase || placesRankBelow == placesBelow) {
 							considerPlaces(source, fallbackPhase);
 						}
@@ -2275,12 +2384,14 @@ namespace queries {
 			}
 		}
 
-		bool considerDefined(const QueryCandidate& candidate, bool fallbackPhase) {
+		bool considerDefined(QueryCandidate candidate, bool fallbackPhase) {
 			const DefinitionTerms& terms = termsOf(candidate.defNameId);
-			if ((!fallbackPhase && terms.excluded) || !gateLets(candidate.defNameId)) {
+			const GateAnswer	   gate = !fallbackPhase && terms.excluded ? GateAnswer(false) : askGate(candidate.defNameId);
+			if (!gate.admits) {
 				anyCandidate = true;
 				return false;
 			}
+			walkThrough(candidate, gate.through);
 			return consider(candidate, &terms);
 		}
 
@@ -2313,7 +2424,8 @@ namespace queries {
 			collectSeeds(fallbackPhase);
 			for (const Seed& seed : evaluator.seeds) {
 				const ecs::RememberedOfDefinition* remembered = memory.rememberedOfDefinition(seed.definition);
-				if (remembered == nullptr || !gateLets(seed.definition)) {
+				const GateAnswer				   gate = remembered != nullptr ? askGate(seed.definition) : GateAnswer(false);
+				if (!gate.admits) {
 					continue;
 				}
 				const DefinitionTerms& terms = termsOf(seed.definition);
@@ -2324,6 +2436,7 @@ namespace queries {
 						continue;
 					}
 					QueryCandidate candidate = thingCandidate(known, key, *row, fallbackPhase);
+					walkThrough(candidate, gate.through);
 					survivors += survives(candidate, &terms) ? 1U : 0U;
 				}
 			}
@@ -2347,14 +2460,15 @@ namespace queries {
 			for (std::size_t index = 1; index < pool; ++index) {
 				lowest = std::min(lowest, chosen[index].score);
 			}
-			float total = 0.0F;
+			const auto chance = [&](const QueryCandidate& candidate) { return (candidate.score - lowest + 1.0F) * sourceOf(candidate).weight; };
+			float	   total = 0.0F;
 			for (std::size_t index = 0; index < pool; ++index) {
-				total += chosen[index].score - lowest + 1.0F;
+				total += chance(chosen[index]);
 			}
 			const float draw = unitDraw(*world.generator) * total;
 			float		reached = 0.0F;
 			for (std::size_t index = 0; index < pool; ++index) {
-				reached += chosen[index].score - lowest + 1.0F;
+				reached += chance(chosen[index]);
 				if (draw < reached) {
 					return index;
 				}
@@ -2380,6 +2494,7 @@ namespace queries {
 				.readyAt = firstReadyAt,
 				.verdictGeneration = request.reach != nullptr ? request.reach->verdictChanges().version() : 0,
 				.storageContainersStamp = world.storageContainersStamp,
+				.ownPackStamp = world.ownPackStamp,
 				.requestStamp = requestStamp,
 			};
 			if (passedOverClaimed) {
@@ -2403,7 +2518,7 @@ namespace queries {
 			const bool placeHolds = wait.position.has_value() ? *wait.position == request.position : wait.component == hisLabel;
 			return memory.worldEntityChanges.version() == wait.memoryVersion && world.now < wait.readyAt && claimsHold &&
 				   (request.reach != nullptr ? request.reach->verdictChanges().version() : 0) == wait.verdictGeneration &&
-				   world.storageContainersStamp == wait.storageContainersStamp && requestStamp == wait.requestStamp && epochHolds &&
+				   world.storageContainersStamp == wait.storageContainersStamp && world.ownPackStamp == wait.ownPackStamp && requestStamp == wait.requestStamp && epochHolds &&
 				   placeHolds;
 		}
 

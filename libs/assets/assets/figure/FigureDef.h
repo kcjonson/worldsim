@@ -687,24 +687,29 @@ namespace assets {
 		std::vector<std::shared_ptr<const ClothCut>> cuts; ///< by detail level
 	};
 
-	/// Where on a body a garment is worn. The back and the belt hold one thing each and have no layers.
-	enum class GarmentPlace : uint8_t { Head, Face, Neck, Body, Hands, Legs, Feet, Back, Belt };
-	/// As <garment places> writes them, in the enum's order.
-	inline constexpr std::array<std::string_view, 9> kGarmentPlaceNames = {"head", "face", "neck", "body", "hands", "legs", "feet", "back", "belt"};
-	[[nodiscard]] constexpr bool hasLayers(GarmentPlace place) {
-		return place != GarmentPlace::Back && place != GarmentPlace::Belt;
-	}
+	/// What a garment is worn in, each holding one garment (docs/design/game-systems/colonists/clothing/slots.md), in the
+	/// order they are drawn: innermost first. Not where its cloth is drawn, which is GarmentSlot.
+	enum class ClothingSlot : uint8_t { Underwear, Tops, Bottoms, Footwear, Midlayer, Belt, Outerwear, Hands, Neck, Face, Eyes, Head };
+	/// As <garment wornIn> writes them, in the enum's order.
+	inline constexpr std::array<std::string_view, 12> kClothingSlotNames = {
+		"Underwear", "Tops", "Bottoms", "Footwear", "Midlayer", "Belt", "Outerwear", "Hands", "Neck", "Face", "Eyes", "Head"
+	};
 
-	/// Innermost first.
-	enum class GarmentLayer : uint8_t { Underwear, Clothes, Over, Armour };
-	inline constexpr std::array<std::string_view, 4> kGarmentLayerNames = {"Underwear", "Clothes", "Over", "Armour"};
+	/// How much of one thing a garment holds off (<garment> <effect>): warmth, in degrees Celsius.
+	struct GarmentEffectDef {
+		std::string name;
+		float		value = 0.0F; ///< in a garment whose material doesn't change it (ItemProperties::effectFactors)
+	};
 
 	struct GarmentDef {
 		std::string					 fits; ///< the figure def it is cut for
-		std::string					 kind; ///< what an outfit can ask for any of: coat, shirt, gloves
-		std::vector<GarmentPlace>	 places; ///< one at least, each once
-		std::optional<GarmentLayer>	 layer; ///< none for one worn only on the back or the belt
+		std::vector<ClothingSlot>	 wornIn; ///< each once, the first saying what it lies over; none for one worn only on the back
+		bool						 onBack = false; ///< it takes up the back, which holds one thing and is no slot
+		bool						 armour = false;
+		bool						 everyday = true; ///< somebody would wear it with nothing asking for it: not a nightshirt
+		std::vector<std::string>	 type; ///< the branches it is under in the tree of types, broadest first (GarmentTypes.h)
 		std::string					 materialGroup; ///< the item group of what it is made of: cloth, leather
+		std::vector<GarmentEffectDef> effects; ///< each name once; one it doesn't have is one it doesn't help with
 		std::vector<GarmentColorDef> colors; ///< `main` first
 		std::vector<GarmentPieceDef> pieces;
 		std::vector<GarmentHangDef>	 hangs;
@@ -717,7 +722,7 @@ namespace assets {
 		/// Whether it stays on a figure playing `clip`: a pack is put by to lie down and to sit, since its wearer would
 		/// be on it, and armour to lie down.
 		[[nodiscard]] bool wornDuring(const ClipDef& clip) const {
-			return !(layer == GarmentLayer::Armour && clip.lying) && (packs.empty() || !(clip.lying || clip.seated));
+			return !(armour && clip.lying) && (packs.empty() || !(clip.lying || clip.seated));
 		}
 
 		[[nodiscard]] std::optional<size_t> colorIndex(std::string_view name) const { return assets::colorIndex(colors, name); }
@@ -728,11 +733,10 @@ namespace assets {
 		std::string material; ///< the item it is made of; empty for one the outfit doesn't say (usualMaterial, FigureLook.h)
 	};
 
-	/// Garments that can be worn together, in any order: their layers and places say what lies over what.
+	/// Garments that can be worn together, in any order: their slots say what lies over what.
 	struct OutfitDef {
 		std::string				   name;
 		std::vector<OutfitWearDef> wears;
-		bool					   under = false; ///< what a garment shown by itself goes over; one outfit's at most
 	};
 
 	/// One of the outfits a figure may start in, and how often against the others.

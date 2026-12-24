@@ -9,6 +9,7 @@
 #include <ecs/UniqueItems.h>
 #include <ecs/World.h>
 #include <ecs/components/Appearance.h>
+#include <ecs/components/ClothesChange.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Location.h>
 #include <ecs/components/StorageConfiguration.h>
@@ -67,6 +68,25 @@ namespace world_sim {
 		return json + "]";
 	}
 
+	std::string clothesChangeJson(const ecs::World& world, ecs::EntityID colonist) {
+		std::string json = "[";
+		if (const auto* change = world.getComponent<ecs::ClothesChange>(colonist)) {
+			for (const ecs::ClothesStep& step : change->steps) {
+				const char* kind = "put on";
+				if (step.kind == ecs::ClothesStep::Kind::TakeOff) {
+					kind = "take off";
+				} else if (step.kind == ecs::ClothesStep::Kind::PutAway) {
+					kind = "put away";
+				} else if (step.kind == ecs::ClothesStep::Kind::TakeBack) {
+					kind = "take back";
+				}
+				json += (json.size() > 1 ? ",{\"step\":\"" : "{\"step\":\"") + std::string(kind) + "\",\"id\":" + idText(step.item) + ",\"for\":\"" +
+						jsonEscape(step.putOnFor) + "\"}";
+			}
+		}
+		return json + "]";
+	}
+
 	std::string itemsStateJson(const ecs::World& world, std::span<const ecs::EntityID> onTheirWay) {
 		std::map<ecs::EntityID, std::vector<Holding>> holdings;
 		ecs::forEachPlacedStack(world, [&](const ecs::PlacedStack& stack) {
@@ -88,7 +108,8 @@ namespace world_sim {
 		bool first = true;
 		for (const auto& [item, data] : items) {
 			out << (first ? "" : ",") << "{\"id\":" << idText(item) << ",\"defName\":\"" << jsonEscape(data->defName) << "\",\"material\":\""
-				<< jsonEscape(data->material) << "\",\"colors\":" << garmentColorsJson(world, item) << ",\"owner\":" << idText(ecs::ownerOf(world, item)) << ",\"places\":[";
+				<< jsonEscape(data->material) << "\",\"colors\":" << garmentColorsJson(world, item) << ",\"owner\":" << idText(ecs::ownerOf(world, item))
+				<< ",\"putOnFor\":\"" << jsonEscape(data->putOnFor) << "\",\"places\":[";
 			first = false;
 			bool firstPlace = true;
 			for (const Holding& holding : holdings[item]) {

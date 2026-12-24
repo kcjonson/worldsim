@@ -1,6 +1,7 @@
 #include "assets/figure/FigureHead.h"
 
 #include "assets/ConvexFill.h"
+#include "assets/PartsAsset.h"
 #include "assets/ViewProjection.h"
 
 #include <glm/geometric.hpp>
@@ -10,6 +11,7 @@
 #include <cmath>
 #include <initializer_list>
 #include <numbers>
+#include <span>
 
 namespace assets {
 
@@ -23,6 +25,8 @@ namespace assets {
 		constexpr float kFringeDrop = 0.75F;
 		// How far out an ear's middle is, in head radii: within the head, only its rim shows past the head's own.
 		constexpr float kEarReach = 1.09F;
+		// Halvings of a half circle that find where a lump's surface meets the head's: to under a tenth of a degree.
+		constexpr int kMeetingSteps = 11;
 		// A beard is painted in this many columns round the jaw, each this many quads from its upper edge to its lower.
 		constexpr int kBeardColumns = 20;
 		constexpr int kBeardRows = 4;
@@ -71,6 +75,21 @@ namespace assets {
 			return edge.rows.back().y;
 		}
 
+		/// The directions round the edge of an ellipsoid as the viewer sees it.
+		std::vector<glm::vec3> edgeDirections(const Ellipsoid& volume, int count, const ViewProjection& view) {
+			const glm::vec3		   normal = seenNormal(volume, view);
+			const glm::vec3		   helper = std::abs(normal.x) < 0.9F ? glm::vec3{1.0F, 0.0F, 0.0F} : glm::vec3{0.0F, 1.0F, 0.0F};
+			const glm::vec3		   first = glm::normalize(glm::cross(normal, helper));
+			const glm::vec3		   second = glm::cross(normal, first);
+			std::vector<glm::vec3> directions;
+			directions.reserve(static_cast<size_t>(count));
+			for (int point = 0; point < count; ++point) {
+				const float angle = 2.0F * std::numbers::pi_v<float> * static_cast<float>(point) / static_cast<float>(count);
+				directions.push_back(first * std::cos(angle) + second * std::sin(angle));
+			}
+			return directions;
+		}
+
 	} // namespace
 
 	glm::vec3 seenNormal(const Ellipsoid& volume, const ViewProjection& view) {
@@ -86,17 +105,100 @@ namespace assets {
 	}
 
 	std::vector<glm::vec2> outlineOf(const Ellipsoid& volume, int count, const ViewProjection& view) {
-		const glm::vec3 normal = seenNormal(volume, view);
-		const glm::vec3 helper = std::abs(normal.x) < 0.9F ? glm::vec3{1.0F, 0.0F, 0.0F} : glm::vec3{0.0F, 1.0F, 0.0F};
-		const glm::vec3 first = glm::normalize(glm::cross(normal, helper));
-		const glm::vec3 second = glm::cross(normal, first);
 		std::vector<glm::vec2> outline;
 		outline.reserve(static_cast<size_t>(count));
-		for (int point = 0; point < count; ++point) {
-			const float angle = 2.0F * std::numbers::pi_v<float> * static_cast<float>(point) / static_cast<float>(count);
-			outline.push_back(projectToView(surfacePoint(volume, first * std::cos(angle) + second * std::sin(angle)), view));
+		for (const glm::vec3 direction : edgeDirections(volume, count, view)) {
+			outline.push_back(projectToView(surfacePoint(volume, direction), view));
 		}
 		return outline;
+	}
+
+	LumpSeen lumpSeen(const Ellipsoid& volume, glm::vec3 direction, glm::vec3 radii, int count, const ViewProjection& view) {
+		// All in the frame where `volume` is the unit sphere.
+		const glm::vec3 size = radii / volume.radii;
+		const glm::vec3 pole = glm::normalize(direction);
+		const glm::vec3 normal = seenNormal(volume, view);
+		const float		facing = glm::dot(pole, normal);
+		const auto		outsideLump = [&](glm::vec3 point) {
+			 const glm::vec3 from = (point - direction) / size;
+			 return glm::dot(from, from) > 1.0F;
+		};
+
+		// Where the two surfaces meet, round the pole from the side furthest from the viewer.
+		const glm::vec3		   slant = pole * facing - normal;
+		const glm::vec3 helper = std::abs(pole.z) < 0.9F ? glm::vec3{0.0F, 0.0F, 1.0F} : glm::vec3{1.0F, 0.0F, 0.0F};
+		const glm::vec3		   away = glm::normalize(glm::length(slant) > 1.0e-3F ? slant : glm::cross(pole, helper));
+		const glm::vec3		   side = glm::cross(pole, away);
+		std::vector<glm::vec3> meeting;
+		meeting.reserve(static_cast<size_t>(count));
+		for (int point = 0; point < count; ++point) {
+			const float		angle = 2.0F * std::numbers::pi_v<float> * static_cast<float>(point) / static_cast<float>(count);
+			const glm::vec3 across = away * std::cos(angle) + side * std::sin(angle);
+			float			inside = 0.0F;
+			float			outside = std::numbers::pi_v<float>;
+			for (int step = 0; step < kMeetingSteps; ++step) {
+				const float middle = (inside + outside) / 2.0F;
+				(outsideLump(pole * std::cos(middle) + across * std::sin(middle)) ? outside : inside) = middle;
+			}
+			meeting.push_back(pole * std::cos(outside) + across * std::sin(outside));
+		}
+
+		LumpSeen		seen{.toward = facing >= 0.0F};
+		const Ellipsoid lump{.centre = surfacePoint(volume, direction), .radii = radii, .axes = volume.axes};
+		const auto		drawn = [&](glm::vec3 point) {
+			 return projectToView(surfacePoint(volume, point), view);
+		};
+		for (const glm::vec3 point : edgeDirections(lump, count, view)) {
+			const glm::vec3 onVolume = direction + size * point;
+			if (glm::dot(onVolume, onVolume) >= 1.0F) {
+				seen.outline.push_back(drawn(onVolume));
+			}
+		}
+		for (const glm::vec3 point : meeting) {
+			seen.outline.push_back(drawn(point));
+		}
+		seen.outline = convexHull(std::move(seen.outline));
+		if (seen.toward) {
+			return seen;
+		}
+
+		// The volume's edge from one end of a run to the other, by the angle from where the pole is nearest it.
+		const glm::vec3 nearPole = glm::normalize(pole - normal * facing);
+		const glm::vec3 beside = glm::cross(normal, nearPole);
+		const auto		angleOf = [&](glm::vec3 point) {
+			 return std::atan2(glm::dot(point, beside), glm::dot(point, nearPole));
+		};
+		const auto addRun = [&](std::span<const glm::vec3> line) {
+			LumpSeen::Run& run = seen.runs.emplace_back();
+			const float	   first = angleOf(line.front());
+			const float	   last = angleOf(line.back());
+			for (size_t point = 0; point < line.size(); ++point) {
+				const float angle = std::lerp(first, last, static_cast<float>(point) / static_cast<float>(line.size() - 1));
+				run.meeting.push_back(drawn(line[point]));
+				run.edge.push_back(drawn(nearPole * std::cos(angle) + beside * std::sin(angle)));
+			}
+		};
+		std::vector<glm::vec3> line;
+		float				   mostSeen = 0.0F;
+		for (size_t point = 0; point < meeting.size(); ++point) {
+			const glm::vec3 from = meeting[point];
+			const glm::vec3 to = meeting[(point + 1) % meeting.size()];
+			const float		fromSeen = glm::dot(from, normal);
+			const float		toSeen = glm::dot(to, normal);
+			mostSeen = std::max(mostSeen, fromSeen);
+			if (fromSeen >= 0.0F) {
+				line.push_back(from);
+			}
+			if ((fromSeen >= 0.0F) != (toSeen >= 0.0F)) {
+				line.push_back(glm::normalize(glm::mix(from, to, fromSeen / (fromSeen - toSeen))));
+				if (toSeen < 0.0F) {
+					addRun(line);
+					line.clear();
+				}
+			}
+		}
+		seen.hidden = facing / (facing - mostSeen);
+		return seen;
 	}
 
 	glm::vec3 headDirection(float bearingDegrees, float elevationDegrees) {
@@ -518,8 +620,6 @@ namespace assets {
 					.direction = grows * kEarReach,
 					.radii = glm::vec3{0.016F, 0.026F, 0.036F} * headScale,
 					.color = skin,
-					.showFrom = 0.3F,
-					.rimmed = true,
 					.flat = true,
 				});
 			}
@@ -529,9 +629,8 @@ namespace assets {
 				.direction = at(0.0F, -7.0F),
 				.radii = glm::vec3{0.013F, 0.019F, 0.025F} * headScale,
 				.color = shaded(skin, 0.93F),
-				.showFrom = 0.0F,
-				.rimmed = false,
 				.flat = true,
+				.rimUnder = true,
 			});
 		}
 		if (style != nullptr) {
@@ -543,8 +642,6 @@ namespace assets {
 						.direction = headDirection(mass.bearing, mass.elevation) * mass.reach,
 						.radii = glm::mix(mass.eyeLevelRadii, mass.radii, args.steepCheats) * headScale,
 						.color = hair,
-						.showFrom = 0.0F,
-						.rimmed = true,
 						.flat = false,
 						.hair = true,
 						.blend = mass.blend && helmet == nullptr,
@@ -560,8 +657,6 @@ namespace assets {
 						.direction = headDirection(mass.bearing, mass.elevation) * mass.reach,
 						.radii = mass.radii * headScale,
 						.color = beardColor,
-						.showFrom = 0.0F,
-						.rimmed = true,
 						.flat = false,
 						.behind = true,
 					});

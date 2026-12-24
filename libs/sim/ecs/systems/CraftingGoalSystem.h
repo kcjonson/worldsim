@@ -6,7 +6,7 @@
 // for stations with pending work. It's the primary goal generator for Craft tasks.
 //
 // Design:
-// - Runs periodically (not every frame)
+// - Runs periodically (not every frame), and for one station at the update after a craft there ends
 // - One goal per crafting station with pending work
 // - Goal specifies the recipe to craft and station location
 // - A recipe with a choice of material is held to one the colony has enough of to finish the unit
@@ -22,6 +22,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <utility>
+#include <vector>
 
 namespace assets {
 	struct RecipeDef;
@@ -30,6 +31,7 @@ namespace assets {
 namespace ecs {
 
 	class ClaimIndex;
+	class ColonySupply;
 	class CraftMaterials;
 	struct CraftingJob;
 
@@ -44,13 +46,20 @@ namespace ecs {
 		[[nodiscard]] int		  priority() const override { return 56; }
 		[[nodiscard]] const char* name() const override { return "CraftingGoal"; }
 
-		/// Get count of crafting goals currently active
+		/// A craft at `station` ended: its goals are brought up to date at the next update, before anyone decides, so the
+		/// next craft of its order is on offer to whoever made the last. The rest wait for the poll, which keeps its frame.
+		void craftEnded(EntityID station) { craftedStations.push_back(station); }
+
+		/// Get count of crafting goals at the last poll
 		[[nodiscard]] size_t getActiveGoalCount() const { return activeGoalCount; }
 
 		/// Lays what a station puts out by it. Unwired, a station keeps what it holds.
 		void setDropResourceCallback(DropResourceCallback callback) { onDropResource = std::move(callback); }
 
 	  private:
+		/// Bring `station`'s craft goal and those that supply it up to date; whether it has any.
+		bool keepStationGoals(EntityID station, ColonySupply& supply, CraftMaterials& materials);
+
 		/// The unit in progress of `job` settles, stays settled, or lets go of its material, and the materials it may still
 		/// settle on are named anew. It keeps one it has begun with (some of it here or on its way, or work done) while that can
 		/// finish it, and one an order names always.
@@ -61,6 +70,7 @@ namespace ecs {
 		void putOut(EntityID station, world::WorldPoint position, const assets::RecipeDef* recipe, uint32_t material, const ClaimIndex& claims);
 
 		DropResourceCallback onDropResource;
+		std::vector<EntityID> craftedStations;
 
 		// Throttle updates (not needed every frame)
 		uint32_t				 frameCounter = 0;

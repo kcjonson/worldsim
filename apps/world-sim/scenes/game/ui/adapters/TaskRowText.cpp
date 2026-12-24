@@ -36,13 +36,16 @@ namespace world_sim::adapters {
 				return {.status = "Blocked", .detail = materials, .blocked = true};
 			}
 			if (facts.noSource) {
-				return {.status = "Waiting (" + (facts.tooFewOfOne.empty() ? "no source found" : facts.tooFewOfOne) + ")", .detail = facts.workers, .blocked = true};
+				return {.status = "Waiting (" + (facts.tooFewOfOne.empty() ? "no known source" : facts.tooFewOfOne) + ")", .detail = facts.workers, .blocked = true};
 			}
 			if (working) {
 				return {.status = "Working", .detail = facts.workers};
 			}
 			if (!facts.missingTool.empty()) {
 				return {.status = "Blocked: needs a tool", .detail = facts.missingTool, .blocked = true};
+			}
+			if (!facts.waitsOn.empty()) {
+				return {.status = std::format("Waiting ({})", facts.waitsOn), .blocked = true};
 			}
 			if (facts.allSourcesClaimed) {
 				return {.status = "Waiting (all known sources claimed)", .blocked = true};
@@ -90,9 +93,12 @@ namespace world_sim::adapters {
 		TaskRowText row = rowStatus(facts);
 		std::string detail;
 		appendPart(detail, row.detail);
-		appendPart(detail, quantityText(facts.needed, facts.onTheWay));
+		appendPart(detail, facts.neededItems.empty() ? quantityText(facts.needed, facts.onTheWay) : "needs " + facts.neededItems);
 		if (facts.workers.empty() && !facts.knownTo.empty()) {
 			appendPart(detail, "known to " + facts.knownTo);
+		}
+		for (const std::string& wait : facts.waiting) {
+			appendPart(detail, wait);
 		}
 		// The hint only where the row carries no count of its own: a feeder row reads its count, the item's row the hint.
 		if (facts.nowhereToStand && detail.empty()) {

@@ -162,6 +162,10 @@ namespace ecs {
 		/// The take leaves the storage container the minimum its own rules set for the item, as they stand when it lands:
 		/// one bound for another storage container (ecs::leavesMinimum).
 		bool leavesMinimum = false;
+
+		/// The item is a tool he takes for himself: it goes where a tool is kept (ecs::seatOneHandItem), whatever he carries
+		/// weighs, and is none of the task's goods.
+		bool asEquipment = false;
 	};
 
 	/// The blueprint a `<work>` row works on (Build, Deconstruct).
@@ -225,6 +229,9 @@ namespace ecs {
 		/// so the goal hierarchy advances. When true, receiverEntityId is the station, which
 		/// carries both a WorkQueue and an Inventory store.
 		bool deliverToCraftStation = false;
+
+		/// The one item to put, by its id, whoever's it is; kInvalidEntity puts shared units by name.
+		EntityID uniqueItem = kInvalidEntity;
 	};
 
 	/// A packaged thing lifted (`<take>`), or installed at its placement (`<install>`): moved to the placement and no
@@ -246,10 +253,15 @@ namespace ecs {
 		std::string yieldDefName;
 	};
 
-	/// The target of the action's one target-acting row (`take`, `put`, `work`, `craft`, `install`, or `kill`), by its
-	/// kind. A row names no target; the chain's `do` supplies it when the action starts.
+	/// The garment a `<wear>` puts on or an `<undress>` takes off.
+	struct ChangedGarment {
+		EntityID item = kInvalidEntity;
+	};
+
+	/// The target of the action's one target-acting row (`take`, `put`, `work`, `craft`, `install`, `kill`, `wear`, or
+	/// `undress`), by its kind. A row names no target; the chain's `do` supplies it when the action starts.
 	using ActionRowTarget =
-		std::variant<std::monostate, TakeSource, WorkedBlueprint, CraftAtStation, PutReceiver, PackagedThing, KilledCreature>;
+		std::variant<std::monostate, TakeSource, WorkedBlueprint, CraftAtStation, PutReceiver, PackagedThing, KilledCreature, ChangedGarment>;
 
 	// ============================================================================
 	// Action Component
@@ -355,6 +367,9 @@ namespace ecs {
 
 		/// The creature a kill kills; none for any other action.
 		[[nodiscard]] const KilledCreature* killedCreature() const { return std::get_if<KilledCreature>(&rowTarget); }
+
+		/// The garment put on or taken off; none for any other action.
+		[[nodiscard]] const ChangedGarment* changedGarment() const { return std::get_if<ChangedGarment>(&rowTarget); }
 
 		// --- Mutation methods ---
 

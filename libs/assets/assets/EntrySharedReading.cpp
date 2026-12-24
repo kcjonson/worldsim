@@ -4,6 +4,18 @@
 
 namespace assets::entry_loading {
 
+	uint8_t FileReader::rung(pugi::xml_node node, const std::string& label) {
+		const std::string named = required(node, "rung", label);
+		if (named == kReservedRung) {
+			refuse(label, node, "rung", "a rung other than survival, which is reserved");
+		} else if (const std::optional<std::size_t> position = indexIn(loader.rungs(), named); position) {
+			return static_cast<uint8_t>(*position);
+		} else if (!named.empty()) {
+			refuse(label, node, "rung", "a rung of the ladder (" + joined(loader.rungs()) + ")");
+		}
+		return 0;
+	}
+
 	WrittenMatch FileReader::workRowMatch(pugi::xml_node node, const std::string& label) {
 		const std::string where = label + " <match>";
 		attributesOnly(node, {"work", "recipe", "station", "item", "skill", "root", "itemCategory", "cut", "chain", "need"}, where);
@@ -172,14 +184,7 @@ namespace assets::entry_loading {
 			refuse(label, node, "mark", "left out; it names the kind of mark a marked goal's work works");
 		}
 		entry.category = reference<WorkRow>(node, "category", label);
-		const std::string rung = required(node, "rung", label);
-		if (rung == kReservedRung) {
-			refuse(label, node, "rung", "a rung other than survival, which is reserved");
-		} else if (const std::optional<std::size_t> position = indexIn(loader.rungs(), rung); position) {
-			entry.rung = static_cast<uint8_t>(*position);
-		} else if (!rung.empty()) {
-			refuse(label, node, "rung", "a rung of the ladder (" + joined(loader.rungs()) + ")");
-		}
+		entry.rung = rung(node, label);
 		entry.gathers = boolean(node, "gathers", label).value_or(false);
 		// A marked goal's options are ranked by score alone, which the decision's reading of the marks nearest first relies on
 		// (AIDecisionSystem::offerMarkedWork); a gathering leg ranks ahead of the score.

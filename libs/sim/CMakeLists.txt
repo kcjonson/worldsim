@@ -14,6 +14,7 @@ add_library(sim
     ecs/systems/Bumping.cpp
     ecs/systems/ActionSystem.cpp
     ecs/systems/action/NeedActions.cpp
+    ecs/systems/action/DressActions.cpp
     ecs/systems/action/HarvestActions.cpp
     ecs/systems/action/HuntActions.cpp
     ecs/systems/action/CraftActions.cpp
@@ -32,6 +33,7 @@ add_library(sim
     ecs/systems/BuildGoalSystem.cpp
     ecs/systems/ConstructionSystem.cpp
     ecs/systems/MarkSystem.cpp
+    ecs/systems/ObtainableTools.cpp
     ecs/systems/RoomDetectionSystem.cpp
     ecs/systems/CollisionSystem.cpp
     ecs/systems/WallCollisionSystem.cpp
@@ -52,6 +54,7 @@ add_library(sim
     ecs/ColonyMembership.cpp
     ecs/CreaturePose.cpp
     ecs/ChunkHolding.cpp
+    ecs/ClothesChange.cpp
     ecs/ChunkHolds.cpp
     ecs/EntityPosition.cpp
     ecs/FoodServices.cpp
@@ -69,8 +72,10 @@ add_library(sim
     ecs/ThoughtPruning.cpp
     ecs/ThoughtTypes.cpp
     ecs/Wearing.cpp
+    ecs/WhereItGoes.cpp
     ecs/WildAnimals.cpp
     ecs/WorkPriorities.cpp
+    ecs/WorkRowNeeds.cpp
     ecs/WorkRowStats.cpp
     ecs/WorkServices.cpp
     ecs/SpawnedThings.cpp
@@ -115,10 +120,11 @@ add_library(sim
     construction/WallStand.cpp
     nav/NavInputBuilder.cpp
     nav/RouteQueue.cpp
+    outfits/ChooseClothes.cpp
+    outfits/ClothingConditions.cpp
     outfits/ColonyOutfits.cpp
-    outfits/Outfit.cpp
-    outfits/OutfitLoader.cpp
-    outfits/OutfitResolver.cpp
+    outfits/OutfitWeights.cpp
+    outfits/TypeTicks.cpp
     queries/Facts.cpp
     queries/QueryEvaluator.cpp
     vision/GeometryIndex.cpp

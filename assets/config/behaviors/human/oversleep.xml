@@ -18,9 +18,10 @@
     <relief amount="small" thought="slept_it_off"/>
   </lowMood>
 
-  <!-- A rested colonist only lies in. The bed is his through both steps, so nobody takes it while he lies in. -->
+  <!-- A rested colonist only lies in. The bed is his through every step, so nobody takes it while he lies in. -->
   <chain id="oversleep">
     <go to="target"/>
+    <do action="lay_gear_by" claims="use" when="wears_gear"><ends on="target_gone"/></do>
     <do action="sleep_until_rested" claims="use" when="need(energy) &lt; 100"><ends on="target_gone"/></do>
     <do action="lie_in" claims="use"><ends on="target_gone"/></do>
   </chain>

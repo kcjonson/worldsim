@@ -10,6 +10,7 @@
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/ThoughtTesting.test.h>
+#include <ecs/WorkPriorities.h>
 #include <ecs/World.h>
 #include <ecs/ActionEntries.h>
 #include <ecs/components/Action.h>
@@ -17,6 +18,8 @@
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Attributes.h>
 #include <ecs/components/Colonist.h>
+#include <ecs/components/DecisionTrace.h>
+#include <ecs/components/Inventory.h>
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Mood.h>
@@ -25,6 +28,7 @@
 #include <ecs/components/Traits.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/MoodSystem.h>
+#include <ecs/systems/ShippedPriorityConfig.test.h>
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/VisionSystem.h>
@@ -34,6 +38,7 @@
 #include <assets/ConditionConfig.h>
 #include <assets/MemoryConfig.h>
 #include <assets/MoodConfig.h>
+#include <assets/figure/FigureDef.h>
 
 #include <cedar/utils/Log.h>
 
@@ -44,6 +49,8 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -189,7 +196,8 @@ TEST_F(SimTermsTest, TheShippedVocabularyDeclaresEveryTermTheSpecsName) {
 							 "attribute",	   "trait",		   "current_task",	"mid_craft",	  "hours_worked",
 							 "in_a_row",	   "affinity",	   "time_below",	"scarcity",		  "colony_mood",
 							 "hour",		   "is_night",	   "wetness",		"feels_hot",	  "feels_cold",
-							 "count_of",	   "any_need_urgent", "distance",	"human_mood",	  "built_by_self", "asleep"}) {
+							 "count_of",	   "any_need_urgent", "distance",	"human_mood",	  "built_by_self", "asleep",
+							 "wears_gear", "bound_for_sleep"}) {
 		EXPECT_TRUE(vocabulary.findTerm(name).has_value()) << name;
 	}
 }
@@ -403,6 +411,33 @@ TEST_F(SimTermsTest, AsleepIsAnAsleepActionUnderWay) {
 	EXPECT_EQ(evaluate("asleep"), Truth::True);
 	action.clear();
 	EXPECT_EQ(evaluate("asleep"), Truth::False) << "awake once it ends";
+
+	EXPECT_EQ(evaluate("bound_for_sleep"), Truth::False) << "no task";
+	ecs::Task& task = world.addComponent<ecs::Task>(colonist, ecs::Task{});
+	EXPECT_EQ(evaluate("bound_for_sleep"), Truth::False);
+	task.boundForSleep = true;
+	EXPECT_EQ(evaluate("bound_for_sleep"), Truth::True) << "on the way there too";
+}
+
+TEST_F(SimTermsTest, GearIsAPackOrArmourWorn) {
+	for (const char* defName : {"Shirt", "Backpack", "Breastplate"}) {
+		assets::AssetDefinition garment;
+		garment.defName = defName;
+		auto kind = std::make_shared<assets::GarmentDef>();
+		kind->onBack = garment.defName == "Backpack";
+		kind->armour = garment.defName == "Breastplate";
+		garment.garment = std::move(kind);
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(garment));
+	}
+	EXPECT_EQ(evaluate("wears_gear"), Truth::False) << "no inventory";
+	auto& inventory = world.addComponent<ecs::Inventory>(colonist, ecs::Inventory{});
+	inventory.worn = {{.defName = "Shirt", .quantity = 1}};
+	inventory.items = {{.defName = "Backpack", .quantity = 1}};
+	EXPECT_EQ(evaluate("wears_gear"), Truth::False) << "a pack she carries isn't on";
+	for (const char* defName : {"Backpack", "Breastplate"}) {
+		inventory.worn = {{.defName = "Shirt", .quantity = 1}, {.defName = defName, .quantity = 1}};
+		EXPECT_EQ(evaluate("wears_gear"), Truth::True) << defName;
+	}
 }
 
 // The test planet lands at 06:00 on the equator at an equinox, so the sun at the landing is up from about 06:00 to 18:00.
@@ -674,6 +709,34 @@ TEST_F(SimTermsTest, AnyNeedUrgentReadsEveryNeedOfHisList) {
 	thirst.value = thirst.urgentThreshold - 1.0F;
 	EXPECT_EQ(evaluate("any_need_urgent"), Truth::True);
 	EXPECT_EQ(evaluate("any_need_urgent", world.createEntity()), Truth::Unknown) << "no needs";
+}
+
+// any_need_urgent leaves out a need he is forbidden every way of meeting, by what was worked out for him under the table
+// as it stands: once anything in it, or in who is a colonist, changes, every need counts until it is worked out again.
+TEST_F(SimTermsTest, AnyNeedUrgentLeavesOutANeedHeIsForbiddenToMeet) {
+	ASSERT_TRUE(ecs::loadShippedPriorityConfig());
+	ecs::NeedsComponent& needs = *world.getComponent<ecs::NeedsComponent>(colonist);
+	for (ecs::Need& need : needs.all()) {
+		need.value = 100.0F;
+	}
+	needs.get("recreation").value = 0.0F;
+	const std::span<const assets::WorkRow> rows = ecs::testing::shippedEntries().workRows;
+	const assets::EntryHandle<assets::WorkRow> recreation = ecs::testing::shippedEntries().findWorkRow("recreation");
+	ecs::setWorkPriority(world, rows, colonist, recreation, ecs::kWorkForbidden);
+	EXPECT_EQ(evaluate("any_need_urgent"), Truth::True) << "nothing worked out for him yet";
+	ecs::DecisionTrace& trace = world.addComponent<ecs::DecisionTrace>(colonist, ecs::DecisionTrace{});
+	const auto			workOut = [&] { trace.needsOff = {.needs = needs.bitOf("recreation"), .tableRevision = ecs::workPrioritiesRevision(world)}; };
+	workOut();
+	EXPECT_EQ(evaluate("any_need_urgent"), Truth::False);
+	needs.get("thirst").value = 0.0F;
+	EXPECT_EQ(evaluate("any_need_urgent"), Truth::True) << "the others count as ever";
+	needs.get("thirst").value = 100.0F;
+
+	ecs::setWorkPriority(world, rows, colonist, recreation, ecs::workPriorityOn());
+	EXPECT_EQ(evaluate("any_need_urgent"), Truth::True) << "allowed since";
+	workOut();
+	ecs::leaveColony(world, colonist);
+	EXPECT_EQ(evaluate("any_need_urgent"), Truth::True) << "no colonist since, whom the table doesn't hold";
 }
 
 namespace {

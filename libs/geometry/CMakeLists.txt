@@ -4,6 +4,7 @@ add_library(geometry
     polygon/ChainSplice.cpp
     arrangement/Arrangement.cpp
     arrangement/HalfEdge.cpp
+    arrangement/SnapRounding.cpp
     offset/WallOffset.cpp
     offset/WallPrism.cpp
     boolean/RingBoolean.cpp
@@ -14,6 +15,20 @@ add_library(geometry
     contour/Smoothing.cpp
     contour/Stroke.cpp
     contour/WarpField.cpp
+    globe/Arrangement.cpp
+    globe/ConstrainedDelaunay.cpp
+    globe/CornerView.cpp
+    globe/Cutting.cpp
+    globe/Frame.cpp
+    globe/PatchableMesh.cpp
+    globe/PatchableMeshReads.cpp
+    globe/PathQuery.cpp
+    globe/Place.cpp
+    globe/PlacePredicates.cpp
+    globe/StructureJoin.cpp
+    globe/ShoreThinning.cpp
+    globe/SnappedOutline.cpp
+    globe/WaterOutline.cpp
     silhouette/Silhouette.cpp
     triangulation/ConstrainedDelaunay.cpp
     visibility/ForestDepth.cpp
