@@ -47,14 +47,14 @@ namespace geometry::globe {
 
 	} // namespace
 
+	bool withinASixteenth(const Place& first, const Place& second) {
+		constexpr double kCosine = 0.924; // of 22.48 degrees
+		return glm::dot(glm::normalize(glm::dvec3(directionOf(first))), glm::normalize(glm::dvec3(directionOf(second)))) > kCosine;
+	}
+
 	bool SnappedOutline::canHold(std::span<const Place> corners) {
-		if (corners.size() < 3) {
-			return false;
-		}
-		const glm::dvec3 first = glm::normalize(glm::dvec3(directionOf(corners.front())));
-		return std::ranges::all_of(corners, [&first](const Place& corner) {
-			return glm::dot(first, glm::normalize(glm::dvec3(directionOf(corner)))) > std::sqrt(0.5);
-		});
+		return corners.size() >= 3 &&
+			   std::ranges::all_of(corners, [&corners](const Place& corner) { return withinASixteenth(corners.front(), corner); });
 	}
 
 	SnappedOutline::SnappedOutline(const Planet& planet, std::span<const Place> corners)

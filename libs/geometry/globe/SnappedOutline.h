@@ -17,6 +17,11 @@
 
 namespace geometry::globe {
 
+	// Whether two places are less than a hair under a sixteenth of the way round the planet apart. Places that all are that
+	// near to one of them are less than an eighth apart, which is what buildConstrainedDelaunay needs of a hole's places,
+	// whichever of them comes first.
+	bool withinASixteenth(const Place& first, const Place& second);
+
 	// Every answer is exact, for the outline as it was cut and not as it was drawn: which side of a link is inside is
 	// asked at the middle of the link itself, and nothing is measured off it.
 	//
@@ -26,8 +31,7 @@ namespace geometry::globe {
 	// It doesn't keep the corners it was drawn with. Whoever does gives them to each question that reads them.
 	class SnappedOutline {
 	  public:
-		// Whether an outline has corners enough, and all of them less than an eighth of the way round the planet from the
-		// first.
+		// Whether an outline has corners enough, and all of them withinASixteenth of the first.
 		static bool canHold(std::span<const Place> corners);
 
 		// Uncut: each edge runs straight from its corner to the next.

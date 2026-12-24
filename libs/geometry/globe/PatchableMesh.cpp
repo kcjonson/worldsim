@@ -86,14 +86,17 @@ namespace geometry::globe {
 				   std::tie(second.area, second.provenance, second.opening, *second.corners);
 		}
 
-		// One outline going, coming, or both.
-		struct Change {
-			RingId					  ring = kNoRing;
-			bool					  goes = false;
-			std::optional<NavOutline> comes = std::nullopt;
-		};
-
 	} // namespace
+
+	// One outline going, coming, or both.
+	struct PatchableMesh::Change {
+		RingId					  ring = kNoRing;
+		std::optional<SpaceBox>	  goes = std::nullopt; // the box of the outline as it is
+		std::optional<NavOutline> comes = std::nullopt;
+		std::optional<SpaceBox>	  comesTo = std::nullopt;
+
+		std::array<const std::optional<SpaceBox>*, 2> boxes() const { return {&goes, &comesTo}; }
+	};
 
 	// One hole: takes the triangles the changes touch out of the mesh and fills in new ones.
 	class PatchableMesh::Patch {
@@ -529,7 +532,7 @@ namespace geometry::globe {
 			}
 			filling.vertices.reserve(fillPlaces.size() + 4);
 			filling.triangles.reserve(2 * fillPlaces.size() + 2);
-			buildConstrainedDelaunay(mesh.planet, fillPlaces, constraints, mesh.workspace, filling);
+			buildConstrainedDelaunay(mesh.planet, fillPlaces, constraints, mesh.workspace.storage, filling);
 			findRegions();
 		}
 
@@ -801,6 +804,109 @@ namespace geometry::globe {
 	PatchableMesh::PatchableMesh(const Planet& planet)
 		: planet(planet) {}
 
+	bool PatchableMesh::fits(std::span<const Change* const> changes) const {
+		const auto goingOf = [this](const Change& change) -> std::span<const Place> {
+			return change.goes ? std::span(outlines[index(change.ring)]->drawn.ring) : std::span<const Place>{};
+		};
+		const auto comingOf = [](const Change& change) -> std::span<const Place> {
+			return change.comes ? std::span(change.comes->ring) : std::span<const Place>{};
+		};
+		const Place& first = changes.front()->comes ? changes.front()->comes->ring.front() : goingOf(*changes.front()).front();
+		const auto	 near = [&first](const Place& place) {
+			  return withinASixteenth(first, place);
+		};
+		std::vector<std::int32_t> touched;
+		touched.reserve(kUsuallyNear);
+		for (const Change* change : changes) {
+			if (!std::ranges::all_of(goingOf(*change), near) || !std::ranges::all_of(comingOf(*change), near)) {
+				return false;
+			}
+			for (const std::optional<SpaceBox>* box : change->boxes()) {
+				if (*box) {
+					triangleGrid.find(**box, touched);
+				}
+			}
+		}
+		// A hole's places are all corners of these or of the outlines, or lie between those.
+		sortUnique(touched);
+		return std::ranges::all_of(touched, [&](std::int32_t triangle) {
+			return near(corner(triangle, 0)) && near(corner(triangle, 1)) && near(corner(triangle, 2));
+		});
+	}
+
+	std::vector<std::vector<PatchableMesh::Change*>> PatchableMesh::touching(std::vector<Change>& changes, PatchReport& report) {
+		if (changes.size() == 1) {
+			return std::vector(1, std::vector<Change*>{&changes.front()});
+		}
+		std::vector<std::size_t> group(changes.size());
+		std::iota(group.begin(), group.end(), std::size_t{0});
+		const auto rootOf = [&group](std::size_t at) {
+			while (group[at] != at) {
+				at = group[at] = group[group[at]];
+			}
+			return at;
+		};
+		SpaceGrid				  boxes; // two a change
+		std::vector<std::int32_t> met;
+		for (std::size_t at = 0; at < changes.size(); ++at) {
+			for (std::size_t which = 0; which < 2; ++which) {
+				const std::optional<SpaceBox>& box = *changes[at].boxes()[which];
+				if (!box) {
+					continue;
+				}
+				met.clear();
+				boxes.find(*box, met, &report.boxesCompared);
+				for (const std::int32_t other : met) {
+					const std::size_t root = rootOf(at);
+					const std::size_t otherRoot = rootOf(index(other) / 2);
+					group[std::max(root, otherRoot)] = std::min(root, otherRoot);
+				}
+				boxes.insert(static_cast<std::int32_t>(2 * at + which), *box);
+			}
+		}
+		std::vector<std::vector<Change*>> groups;
+		std::vector<std::size_t>		  groupOf(changes.size()); // by root, the least of its group
+		for (std::size_t at = 0; at < changes.size(); ++at) {
+			const std::size_t root = rootOf(at);
+			if (root == at) {
+				groupOf[at] = groups.size();
+				groups.emplace_back();
+			}
+			groups[groupOf[root]].push_back(&changes[at]);
+		}
+		return groups;
+	}
+
+	bool PatchableMesh::applyAlone(Change& change, PatchReport& report) {
+		std::array<Change*, 1> alone{&change};
+		if (fits(alone)) {
+			Patch(*this, report).run(alone);
+			return true;
+		}
+		if (!change.goes || !change.comes) {
+			return false;
+		}
+		// From one part of the planet to another: a hole for each. With the first made, the triangles round the second may
+		// be too wide, and there is no telling before.
+		Change going{.ring = change.ring, .goes = change.goes};
+		Change coming{.ring = change.ring, .comes = change.comes, .comesTo = change.comesTo};
+		alone = {&going};
+		std::array<Change*, 1> aloneThen{&coming};
+		if (!fits(alone) || !fits(aloneThen)) {
+			return false;
+		}
+		PatchableMesh	  before(*this);
+		const PatchReport reportBefore = report;
+		Patch(*this, report).run(alone);
+		if (fits(aloneThen)) {
+			Patch(*this, report).run(aloneThen);
+			return true;
+		}
+		*this = std::move(before);
+		report = reportBefore;
+		return false;
+	}
+
 	PatchReport PatchableMesh::applyPatch(const PatchEdits& edits) {
 		const auto check = [this](std::span<const Place> corners) {
 			for (const Place& place : corners) {
@@ -808,43 +914,62 @@ namespace geometry::globe {
 					throw std::invalid_argument("PatchableMesh: an outline's corner isn't a place on this planet");
 				}
 			}
-			return SnappedOutline::canHold(corners);
 		};
-		PatchReport			report;
-		std::vector<Change> first; // the going half of a move to somewhere else
-		std::vector<Change> then;
-		std::vector<bool>	fits;
 		for (const NavOutline& outline : edits.adds) {
-			fits.push_back(check(outline.ring));
+			check(outline.ring);
 		}
 		for (const OutlineMove& move : edits.moves) {
-			fits.push_back(check(move.corners));
+			check(move.corners);
 		}
+		// The first edit of each outline there is, by its id.
+		struct Edit {
+			RingId					  ring;
+			const std::vector<Place>* corners; // nothing for a remove
+		};
+		std::vector<Edit> wanted;
+		wanted.reserve(edits.removes.size() + edits.moves.size());
 		for (const RingId ring : edits.removes) {
-			then.push_back({.ring = ring, .goes = true});
+			wanted.push_back({ring, nullptr});
 		}
-		for (std::size_t at = 0; at < edits.moves.size(); ++at) {
-			const OutlineMove& move = edits.moves[at];
-			if (!fits[edits.adds.size() + at]) {
-				++report.refused;
-				continue;
-			}
-			const Outline& old = *outlines[index(move.ring)];
-			NavOutline	   moved = old.drawn;
-			moved.ring = move.corners;
-			const bool near = old.box.meets(boxRound(planet, move.corners));
-			if (!near) {
-				first.push_back({.ring = move.ring, .goes = true});
-			}
-			then.push_back({.ring = move.ring, .goes = near, .comes = std::move(moved)});
+		for (const OutlineMove& move : edits.moves) {
+			wanted.push_back({move.ring, &move.corners});
 		}
-		for (std::size_t at = 0; at < edits.adds.size(); ++at) {
-			if (!fits[at]) {
+		std::erase_if(wanted, [this](const Edit& edit) {
+			return edit.ring < 0 || index(edit.ring) >= outlines.size() || !outlines[index(edit.ring)];
+		});
+		std::ranges::stable_sort(wanted, {}, &Edit::ring);
+		wanted.erase(std::ranges::unique(wanted, {}, &Edit::ring).begin(), wanted.end());
+
+		PatchReport report;
+		const auto	boxOf = [this](std::span<const Place> corners) {
+			 return boxRound(planet, corners).grown(kReachMillimeters);
+		};
+		const auto refuseEdit = [&report](RingId ring) {
+			++report.refused;
+			report.kept.push_back(ring);
+		};
+		std::vector<Change> changes;
+		changes.reserve(wanted.size() + edits.adds.size());
+		for (const Edit& edit : wanted) {
+			const Outline& old = *outlines[index(edit.ring)];
+			const SpaceBox oldBox = old.box.grown(kReachMillimeters);
+			if (edit.corners == nullptr) {
+				changes.push_back({.ring = edit.ring, .goes = oldBox});
+			} else if (SnappedOutline::canHold(*edit.corners)) {
+				NavOutline moved = old.drawn;
+				moved.ring = *edit.corners;
+				changes.push_back({.ring = edit.ring, .goes = oldBox, .comes = std::move(moved), .comesTo = boxOf(*edit.corners)});
+			} else {
+				refuseEdit(edit.ring);
+			}
+		}
+		for (const NavOutline& outline : edits.adds) {
+			if (!SnappedOutline::canHold(outline.ring)) {
 				++report.refused;
 				report.added.push_back(kNoRing);
 				continue;
 			}
-			RingId ring = static_cast<RingId>(outlines.size());
+			auto ring = static_cast<RingId>(outlines.size());
 			if (freeOutlines.empty()) {
 				outlines.emplace_back();
 			} else {
@@ -852,45 +977,32 @@ namespace geometry::globe {
 				freeOutlines.pop_back();
 			}
 			report.added.push_back(ring);
-			then.push_back({.ring = ring, .comes = edits.adds[at]});
+			changes.push_back({.ring = ring, .comes = outline, .comesTo = boxOf(outline.ring)});
 		}
 
-		for (std::vector<Change>* changes : {&first, &then}) {
-			// Changes whose boxes touch go in one hole.
-			std::vector<SpaceBox> boxes;
-			for (const Change& change : *changes) {
-				SpaceBox box = change.goes ? outlines[index(change.ring)]->box : boxRound(planet, change.comes->ring);
-				if (change.goes && change.comes) {
-					box = box.with(boxRound(planet, change.comes->ring));
-				}
-				boxes.push_back(box.grown(kReachMillimeters));
+		for (const std::vector<Change*>& group : touching(changes, report)) {
+			if (fits(group)) {
+				Patch(*this, report).run(group);
+				continue;
 			}
-			std::vector<std::size_t> group(changes->size());
-			std::iota(group.begin(), group.end(), std::size_t{0});
-			const auto rootOf = [&group](std::size_t at) {
-				while (group[at] != at) {
-					at = group[at] = group[group[at]];
+			for (Change* change : group) {
+				if (applyAlone(*change, report)) {
+					continue;
 				}
-				return at;
-			};
-			for (std::size_t at = 0; at < group.size(); ++at) {
-				for (std::size_t other = 0; other < at; ++other) {
-					if (boxes[at].meets(boxes[other])) {
-						const std::size_t root = rootOf(at);
-						const std::size_t otherRoot = rootOf(other);
-						group[std::max(root, otherRoot)] = std::min(root, otherRoot);
-					}
+				if (change->goes) {
+					refuseEdit(change->ring);
+				} else {
+					++report.refused;
+					std::ranges::replace(report.added, change->ring, kNoRing);
 				}
-			}
-			std::map<std::size_t, std::vector<Change*>> groups;
-			for (std::size_t at = 0; at < group.size(); ++at) {
-				groups[rootOf(at)].push_back(&(*changes)[at]);
-			}
-			for (const auto& [root, members] : groups) {
-				Patch(*this, report).run(members);
 			}
 		}
-		freeOutlines.insert(freeOutlines.end(), edits.removes.begin(), edits.removes.end());
+		// Not until now: an id a patch lets go of isn't given to one of its own adds.
+		for (const Change& change : changes) {
+			if (!outlines[index(change.ring)]) {
+				freeOutlines.push_back(change.ring);
+			}
+		}
 
 		std::ranges::sort(report.changes, {}, &nav::ChangedTriangle::id);
 		std::size_t kept = 0;

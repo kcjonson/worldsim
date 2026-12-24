@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -52,18 +53,25 @@ namespace geometry::globe {
 	struct PatchReport {
 		std::vector<nav::RingId>		  added;	   // ids of the adds, in order; kNoRing for one refused
 		std::vector<nav::ChangedTriangle> changes;	   // every id touched, ascending, each once
-		std::int32_t					  refused = 0; // adds and moves SnappedOutline::canHold turned down
+		std::int32_t					  refused = 0; // edits that were not made
+		std::vector<nav::RingId>		  kept;		   // the outlines whose remove or move was refused, as they were before
 		std::int64_t					  linesCut = 0;
+		std::int64_t					  boxesCompared = 0; // to find which edits touch each other
 	};
 
 	class PatchableMesh {
 	  public:
 		explicit PatchableMesh(const Planet& planet);
 
-		// Edits that touch each other are made in one hole, and others one after another, so they may lie anywhere. One
-		// hole has to fit buildConstrainedDelaunay. A corner that isn't a place on this planet throws
-		// std::invalid_argument, and nothing is changed. A hole that can't be filled throws std::logic_error and leaves the
-		// mesh unfit for use; no input is known to do it.
+		// Edits that touch each other are made in one hole, and others one after another, so they may lie anywhere. An
+		// outline edited twice takes the first edit, removes before moves, and one that isn't there takes none.
+		//
+		// A hole can't be wider than the ground a Frame can see. Edits that together would need a wider one are made one at
+		// a time. One that still would, or whose outline SnappedOutline::canHold turns down, is refused and leaves the mesh as
+		// it was.
+		//
+		// A corner that isn't a place on this planet throws std::invalid_argument, and nothing is changed. A hole that can't
+		// be filled throws std::logic_error and leaves the mesh unfit for use; no input is known to do it.
 		PatchReport applyPatch(const PatchEdits& edits);
 
 		// Triangle and vertex ids are stable: a patch reuses those it frees, and leaves the rest as they were. Triangles run
@@ -96,6 +104,7 @@ namespace geometry::globe {
 
 	  private:
 		class Patch;
+		struct Change;
 
 		struct Outline {
 			NavOutline				  drawn;
@@ -129,6 +138,18 @@ namespace geometry::globe {
 			std::int32_t			 uses = 0;
 		};
 
+		// What buildConstrainedDelaunay works in, which a copied mesh starts without.
+		struct Workspace {
+			CdtWorkspace storage;
+
+			Workspace() = default;
+			Workspace(const Workspace& /*other*/) {}
+			Workspace(Workspace&&) noexcept = default;
+			Workspace& operator=(const Workspace& /*other*/) { return *this; }
+			Workspace& operator=(Workspace&&) noexcept = default;
+			~Workspace() = default;
+		};
+
 		using LinkEnds = std::pair<Place, Place>;
 		static std::size_t hashOf(const LinkEnds& ends) { return std::hash<Place>{}(ends.first) * 31 + std::hash<Place>{}(ends.second); }
 
@@ -140,6 +161,13 @@ namespace geometry::globe {
 		// -1 for none.
 		std::int32_t linkWith(const LinkEnds& ends) const;
 		std::int32_t vertexAt(const Place& place) const;
+
+		// Whether these changes can be made in one hole.
+		bool fits(std::span<const Change* const> changes) const;
+		// Which of the changes touch, each group in order.
+		static std::vector<std::vector<Change*>> touching(std::vector<Change>& changes, PatchReport& report);
+		// Makes one that is too wide to be made with others, unless it is too wide alone.
+		bool applyAlone(Change& change, PatchReport& report);
 
 		// Whether a link's sources and ground make it an edge of the mesh.
 		bool		 belongs(const Link& link) const;
@@ -197,7 +225,7 @@ namespace geometry::globe {
 		std::vector<std::int32_t>						 freeCovers;
 		std::map<std::vector<nav::RingId>, std::int32_t> coverOf;
 
-		CdtWorkspace  workspace;
+		Workspace	  workspace;
 		std::uint64_t patchEpoch = nav::nextMeshGeneration();
 	};
 

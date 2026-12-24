@@ -413,6 +413,26 @@ namespace {
 		EXPECT_EQ(patched.drawn.size(), all.size());
 	}
 
+	std::vector<Place> placesAt(const Planet& planet, const std::vector<Spot>& spots) {
+		std::vector<Place> places;
+		for (const Spot& spot : spots) {
+			places.push_back(placeAtLatitudeLongitude(planet, spot.latitude, spot.longitude));
+		}
+		return places;
+	}
+
+	// The corners of every triangle there is, by id.
+	std::map<std::int32_t, std::array<Place, 3>> liveTriangles(const PatchableMesh& mesh) {
+		std::map<std::int32_t, std::array<Place, 3>> live;
+		for (std::int32_t triangle = 0; triangle < static_cast<std::int32_t>(mesh.triangles().size()); ++triangle) {
+			if (mesh.triangleLive(triangle)) {
+				const auto& v = mesh.triangles()[static_cast<std::size_t>(triangle)].v;
+				live.emplace(triangle, std::array{mesh.vertices()[v[0]], mesh.vertices()[v[1]], mesh.vertices()[v[2]]});
+			}
+		}
+		return live;
+	}
+
 	const std::vector<Planet> kPlanets{
 		Planet(kEarthRadiusMillimeters / 10),
 		Planet(kEarthRadiusMillimeters),
@@ -635,5 +655,132 @@ TEST(GlobePatchableMesh, OutlinesItCantHold) {
 	EXPECT_EQ(mesh.applyPatch({.moves = {{0, {at(0, 0), at(0, 46), at(1, 1)}}}}).refused, 1);
 	EXPECT_THROW(mesh.applyPatch({.removes = {0}, .moves = {{0, {at(0, 0), Place{1, 2, 3}, at(1, 1)}}}}), std::invalid_argument);
 	EXPECT_EQ(mesh.liveTriangleCount(), 1);
+	EXPECT_EQ(mesh.validate(), "");
+}
+
+// Strips that touch, half way round the planet in all. No one hole can take them.
+TEST(GlobePatchableMesh, EditsTooWideForOneHole) {
+	for (const Planet& planet : kPlanets) {
+		PatchEdits edits;
+		for (int strip = 0; strip < 60; ++strip) {
+			const double west = strip * 3.0;
+			edits.adds.push_back(ground(placesAt(planet, {{10.0, west}, {10.0, west + 5.0}, {12.0, west + 5.0}, {12.0, west}}), strip + 1));
+		}
+		PatchableMesh	  mesh(planet);
+		const PatchReport added = mesh.applyPatch(edits);
+		EXPECT_EQ(added.refused, 0);
+		EXPECT_EQ(mesh.validate(), "");
+		for (int strip = 0; strip < 60; ++strip) {
+			EXPECT_GE(mesh.locate(placeAtLatitudeLongitude(planet, 11.0, strip * 3.0 + 1.0)), 0) << strip;
+		}
+		EXPECT_EQ(mesh.applyPatch({.removes = added.added}).refused, 0);
+		EXPECT_EQ(mesh.liveTriangleCount(), 0);
+		EXPECT_EQ(mesh.validate(), "");
+	}
+}
+
+// An outline can be narrow enough by itself and the ground it lands on too wide, before a patch or half way through one.
+// Either way nothing has changed.
+TEST(GlobePatchableMesh, RefusedEditsLeaveTheMeshAsItWas) {
+	for (const Planet& planet : kPlanets) {
+		const auto hut = [&planet](double south, double west, double size) {
+			return placesAt(planet, {{south, west}, {south, west + size}, {south + size, west + size}, {south + size, west}});
+		};
+		// Its north side is 42 degrees long. The first hut stands across the middle of that and cuts it in two.
+		PatchableMesh			  mesh(planet);
+		const std::vector<RingId> rings =
+			mesh.applyPatch({.adds =
+								 {ground(placesAt(planet, {{-1.0, 0.0}, {-1.0, 21.0}, {1.0, 21.0}, {1.0, -21.0}, {-1.0, -21.0}}), 1),
+								  blocked(hut(0.6, 0.3, 0.9), 2)}}
+			).added;
+		ASSERT_TRUE(rings[0] >= 0 && rings[1] >= 0);
+		ASSERT_EQ(mesh.validate(), "");
+		const auto expectRefused = [&mesh](const PatchEdits& edits, const std::vector<RingId>& added, const std::vector<RingId>& kept) {
+			const auto		  edges = fixedEdges(mesh);
+			const auto		  triangles = liveTriangles(mesh);
+			const PatchReport report = mesh.applyPatch(edits);
+			EXPECT_EQ(report.refused, 1);
+			EXPECT_EQ(report.added, added);
+			EXPECT_EQ(report.kept, kept);
+			EXPECT_TRUE(report.changes.empty());
+			EXPECT_TRUE(fixedEdges(mesh) == edges);
+			EXPECT_TRUE(liveTriangles(mesh) == triangles);
+			EXPECT_EQ(mesh.validate(), "");
+		};
+		// 23 degrees either side of its first corner.
+		const std::vector<Place> wide = placesAt(planet, {{0.0, 0.0}, {5.0, 23.0}, {10.0, 0.0}, {5.0, -23.0}});
+		expectRefused({.adds = {ground(wide, 3)}}, {nav::kNoRing}, {});
+		expectRefused({.moves = {{rings[0], wide}}}, {}, {rings[0]});
+		// Once the hut has gone from the north side, one triangle runs the whole length of it.
+		expectRefused({.moves = {{rings[1], hut(0.3, -15.0, 0.2)}}}, {}, {rings[1]});
+		EXPECT_EQ(mesh.applyPatch({.removes = {rings[1]}}).refused, 0);
+		expectRefused({.adds = {blocked(hut(0.3, -15.0, 0.2), 4)}}, {nav::kNoRing}, {});
+		EXPECT_EQ(mesh.applyPatch({.removes = {nav::kNoRing}}).refused, 0);
+	}
+}
+
+TEST(GlobePatchableMesh, OutlinesNamedTwiceOrGone) {
+	const Planet planet(kEarthRadiusMillimeters);
+	const Frame	 frame(planet, placeAtLatitudeLongitude(planet, 60.0, 40.0));
+	const auto	 square = [&frame](double at, double size) {
+		  return placesOf(frame, {{at, at}, {at + size, at}, {at + size, at + size}, {at, at + size}});
+	};
+	const std::vector<Place> field = square(0.0, 20.0);
+	const std::vector<Place> near = square(3.0, 2.0);
+	const std::vector<Place> far = square(9.0, 2.0);
+	const std::vector<Place> further = square(14.0, 2.0);
+	struct Case {
+		PatchEdits		   edits;
+		std::vector<Place> left; // where the hut is afterwards, if it is
+	};
+	// The field is outline 0 and the hut 1.
+	const std::vector<Case> cases{
+		{{.removes = {1, 1}}, {}},
+		{{.removes = {1}, .moves = {{1, far}}}, {}},
+		{{.moves = {{1, far}, {1, further}}}, far},
+		{{.moves = {{1, near}, {1, far}}}, near},
+		{{.removes = {nav::kNoRing, nav::kGroundToken, 2, 1000}, .moves = {{nav::kNoRing, far}, {2, far}}}, near},
+	};
+	for (std::size_t at = 0; at < cases.size(); ++at) {
+		Patched patched(planet);
+		patched.add({ground(field, 1), blocked(near, 2)});
+		const PatchReport report = patched.mesh.applyPatch(cases[at].edits);
+		EXPECT_EQ(report.refused, 0) << at;
+		if (cases[at].left.empty()) {
+			patched.drawn.erase(2);
+		} else {
+			patched.drawn[2].ring = cases[at].left;
+		}
+		// No id is given out twice after it.
+		patched.add({blocked(square(6.0, 1.0), 3), blocked(square(18.0, 1.0), 4)});
+		EXPECT_NE(patched.ids[3], patched.ids[4]) << at;
+		EXPECT_EQ(patched.mesh.validate(), "") << at;
+		EXPECT_TRUE(fixedEdges(patched.mesh) == fixedEdges(wholeMesh(planet, patched.drawn))) << at;
+	}
+	// One that was removed before.
+	Patched patched(planet);
+	patched.add({ground(field, 1), blocked(near, 2)});
+	const RingId hut = patched.ids[2];
+	patched.remove({2});
+	EXPECT_TRUE(patched.mesh.applyPatch({.removes = {hut}, .moves = {{hut, far}}}).changes.empty());
+	patched.add({blocked(near, 3), blocked(far, 4)});
+	EXPECT_NE(patched.ids[3], patched.ids[4]);
+	EXPECT_EQ(patched.mesh.validate(), "");
+}
+
+// Finding which of many edits touch each other doesn't take comparing every two.
+TEST(GlobePatchableMesh, ManyEditsApart) {
+	constexpr int kAcross = 40;
+	const Planet  planet(kEarthRadiusMillimeters);
+	const Frame	  frame(planet, placeAtLatitudeLongitude(planet, 60.0, 40.0));
+	PatchEdits	  edits;
+	for (int at = 0; at < kAcross * kAcross; ++at) {
+		const Meters corner{at % kAcross * 3.0, at / kAcross * 3.0};
+		edits.adds.push_back(ground(placesOf(frame, {corner, corner + Meters{1.0, 0.0}, corner + Meters{0.0, 1.0}}), at + 1));
+	}
+	PatchableMesh	  mesh(planet);
+	const PatchReport report = mesh.applyPatch(edits);
+	EXPECT_EQ(mesh.liveTriangleCount(), kAcross * kAcross);
+	EXPECT_LT(report.boxesCompared, 20 * kAcross * kAcross);
 	EXPECT_EQ(mesh.validate(), "");
 }
