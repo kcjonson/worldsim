@@ -7,6 +7,11 @@
 // rooms walked by colonists, and how often a visibility polygon is not a simple ring. Every row runs once and prints its figures on stderr;
 // the counters carry the headline numbers.
 
+#include "globe/Frame.h"
+#include "globe/Place.h"
+#include "globe/PlaceSamples.test.h"
+#include "globe/SeenGround.h"
+#include "globe/SightBodies.h"
 #include "nav/MeshComponents.h"
 #include "nav/NavMesh.h"
 #include "nav/PatchableMesh.h"
@@ -31,6 +36,7 @@
 #include <limits>
 #include <optional>
 #include <random>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -1362,6 +1368,106 @@ namespace {
 		}
 	}
 
+	// --- The base's looks, flat and on the round planet -------------------------------
+	//
+	// state.range(0) looks from random spots in and round BM_SeenBase's building, each cut to its rim,
+	// tested, grown by the skirt, cut to what it adds, and patched in: into the flat record, or into
+	// globe::SeenGround when state.range(1) is 1. The looks themselves aren't timed (Visibility.bench.cpp).
+
+	void BM_SeenLooks(benchmark::State& state) {
+		const bool						   onPlaces = state.range(1) != 0;
+		std::mt19937					   rng(31);
+		const geometry::buildings::Building building =
+			geometry::buildings::makeBuilding({5000, 8000, 4000, 6500}, {6000, 4500}, 20.0 * kPi / 180.0, {37123456, -18456789}, 0.4, rng);
+		const std::vector<Vec2i64>	  eyes = geometry::buildings::observersFor(building, rng, static_cast<std::size_t>(state.range(0)));
+		const geometry::globe::Planet planet(geometry::globe::testing::kEarthRadiusMillimeters);
+		const geometry::globe::Frame  ground(planet, geometry::globe::placeAtLatitudeLongitude(planet, 60.0, 40.0));
+		const auto					  laid = [&](const Vec2i64& point) { return ground.toPlace(point - building.origin); };
+		geometry::globe::SightBodies  bodies(planet);
+		for (const auto& piece : building.pieces) {
+			geometry::globe::SightBody body;
+			for (std::size_t corner = 0; corner < piece.size(); ++corner) {
+				body.edges.push_back({laid(piece[corner]), laid(piece[(corner + 1) % piece.size()])});
+			}
+			bodies.add(std::move(body));
+		}
+		for (auto _ : state) {
+			std::vector<double>				   testUs; // cut to the rim, and tested
+			std::vector<double>				   cutUs;  // grown, and cut to what it adds
+			std::vector<double>				   patchMs; // per piece
+			std::vector<double>				   lookMs;	// all of it, per look
+			PatchableMesh					   flat;
+			SightCoverScratch				   coverScratch;
+			SightFrontierScratch			   frontierScratch;
+			geometry::globe::SeenGround		   seen(planet);
+			std::vector<geometry::Ring>		   pieces;
+			for (const Vec2i64& spot : eyes) {
+				const geometry::globe::Frame frame(planet, laid(spot));
+				const Vec2i64				 eye  = onPlaces ? Vec2i64{0, 0} : spot;
+				const geometry::Ring		 look = geometry::computeVisibilityPolygon(
+					eye, kSightMm + kRebuildStepMm, onPlaces ? bodies.facing(frame, kSightMm + kRebuildStepMm).edges : building.walls
+				);
+				std::optional<geometry::globe::SeenShape> shape;
+				geometry::Ring							  rim;
+				geometry::Ring							  inSight;
+				bool									  covered = true;
+				testUs.push_back(secondsOf([&] {
+									 rim	 = geometry::sightPolygon(eye, kSightMm);
+									 inSight = geometry::starClippedToConvex(look, eye, rim);
+									 if (!geometry::simpleAround(inSight, eye)) {
+										 return;
+									 }
+									 covered = onPlaces ? seen.covers(shape.emplace(planet, frame, inSight)) : sightShapeCovered(flat, inSight, eye, coverScratch);
+								 }) *
+								 1e6);
+				lookMs.push_back(testUs.back() / 1e3);
+				if (covered) {
+					continue;
+				}
+				cutUs.push_back(secondsOf([&] {
+									geometry::Ring grown = geometry::skirtedSightShape(
+										inSight, eye, rim, onPlaces ? geometry::globe::SeenGround::kSkirtMillimeters : geometry::kSeenSkirtMm
+									);
+									if (grown.empty()) {
+										grown = inSight;
+									}
+									if (onPlaces) {
+										seen.frontier(geometry::globe::SeenShape(planet, frame, std::move(grown)), pieces);
+									} else {
+										sightShapeFrontier(flat, grown, eye, frontierScratch, pieces);
+									}
+								}) *
+								1e6);
+				lookMs.back() += cutUs.back() / 1e3;
+				for (const geometry::Ring& piece : pieces) {
+					patchMs.push_back(secondsOf([&] {
+										  if (onPlaces) {
+											  seen.add(frame, std::span(&piece, 1));
+										  } else {
+											  PatchEdits edits;
+											  edits.adds.push_back(NavInputPolygon{piece, false, kSeenProvenance});
+											  flat.applyPatch(edits);
+										  }
+									  }) *
+									  1e3);
+					lookMs.back() += patchMs.back();
+				}
+			}
+			std::fprintf(stderr, "[seen looks] %zu looks %s: %zu pieces, %d live triangles\n", eyes.size(), onPlaces ? "on places" : "on flat ground",
+						 patchMs.size(), onPlaces ? seen.mesh().liveTriangleCount() : flat.liveTriangleCount());
+			printTimes("cut to the rim and tested", testUs, "us");
+			printTimes("grown and cut to what it adds", cutUs, "us");
+			printTimes("patch per piece", patchMs, "ms");
+			printTimes("a look, all of it", lookMs, "ms");
+			state.SetIterationTime(sumOf(lookMs) / 1e3);
+			state.counters["pieces"]	  = static_cast<double>(patchMs.size());
+			state.counters["testUs"]	  = meanOf(testUs);
+			state.counters["cutUs"]		  = meanOf(cutUs);
+			state.counters["patchMeanMs"] = meanOf(patchMs);
+			state.counters["patchMaxMs"]  = maxOf(patchMs);
+		}
+	}
+
 	// --- A camp: state.range(0) walkers wander a 150 m landing disc for an hour -----------
 	//
 	// The landing polygon goes in first. Each walker starts within 20 m of the drop and
@@ -1560,6 +1666,7 @@ BENCHMARK(BM_SeenBase)
 	->Iterations(1)
 	->UseManualTime()
 	->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_SeenLooks)->ArgsProduct({{50, 200}, {0, 1}})->Iterations(1)->UseManualTime()->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_SeenSimplicityFuzz)->Arg(400)->Iterations(1)->UseManualTime()->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_SeenRewalk)->Arg(1)->Arg(10)->Iterations(1)->UseManualTime()->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_SeenCamp)->Arg(10)->Arg(50)->Iterations(1)->UseManualTime()->Unit(benchmark::kMillisecond);
