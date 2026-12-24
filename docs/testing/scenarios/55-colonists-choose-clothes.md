@@ -18,7 +18,7 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 5. The boots stay on until the last oak is down. Then she changes back into her shoes.
 6. `/api/dev/outfit?name=Guard&slot=Outerwear&types=PaddedJacket`, then `/api/dev/clothing?colonist=<Ana>&outfit=Guard`: she puts the jacket on, and her `answers` have Outerwear met for `assigned`.
 7. `/api/dev/outfit?name=Guard&slot=Head&types=Helmet`: with no helmet about, `answers` says "no Head in the colony" under Head, and she keeps on what she has. Put a `Helmet` in the box (`/api/dev/give?material=Helmet&n=1&where=storage&at=<X+8>,Y`): the reason goes at once, and she fetches it and puts it on. It is on her head on screen.
-8. `/api/dev/clothing?colonist=<Ana>&outfit=none`. Spawn Ben, dress him (`outfit=Coat`), and tell Ana to wear his coat (`/api/dev/clothing?colonist=<Ana>&wear=<coat>`): he takes it off and leaves it on the ground, and she puts it on. It is hers.
+8. `/api/dev/clothing?colonist=<Ana>&outfit=none`. Spawn Ben, dress him (`outfit=Coat`), and tell Ana to wear his coat (`/api/dev/clothing?colonist=<Ana>&wear=<coat>`): he takes it off, lays it on the ground when she next chooses (about an hour), and she puts it on. It is hers.
 9. Remove Ben. Give Ana a `Breastplate` and a `Backpack` (`/api/dev/wear?colonist=<Ana>&garment=Breastplate`), and spawn a `StrawBed` at X+4,Y+3. `/api/dev/outfit?name=Night&slot=Footwear&types=Nothing`, then `/api/dev/condition?is=sleep&outfits=Night`: by day nothing changes.
 10. Set her Energy to 25: her shoes come off before she lies down, and the pack and plate as they always do.
 11. Let the night run out at speed 3, setting her other needs to 95 now and then: the pack and plate go back on, then her shoes, and she stays dressed.
