@@ -9,6 +9,10 @@
 // gives whole millimetres and every measure is exact. On the round planet readFrom puts a flat
 // frame at the apex and vertex(v) gives millimetres in it, as doubles (globe/ApexView.h).
 //
+// Demyen's search counts on every fixed edge being an obstacle, which a wall the predicate leaves
+// out isn't: past one of those a width can come out too wide or too narrow. The round planet's
+// acrossBase measures the wedge itself and counts on no such thing.
+//
 // Grounded in Demyen 2006, "Efficient Triangulation-Based Pathfinding", sec. 4.1 (Algorithms
 // 1-3). The width between two edges of a triangle that share apex C is the diameter of the
 // largest disc that can pass between them, which equals the distance from C to the nearest
@@ -239,27 +243,12 @@ namespace geometry::nav::corridor {
 
 	// The same measures in a frame's millimetres. Near the frame's origin, where a width is, they
 	// are good to a millionth of one however long the edges are.
-	inline bool obtuseAt(const glm::dvec2& point, const glm::dvec2& vertex, const glm::dvec2& other) {
-		return glm::dot(point - vertex, other - vertex) < 0.0;
-	}
-
 	inline double lineCross(const glm::dvec2& edge, const glm::dvec2& offset) {
 		return edge.x * offset.y - edge.y * offset.x;
 	}
 
 	inline std::int64_t floorLength(const glm::dvec2& offset) {
 		return static_cast<std::int64_t>(std::sqrt(glm::dot(offset, offset)));
-	}
-
-	inline std::int64_t floorDistancePointToSegment(const glm::dvec2& point, const glm::dvec2& from, const glm::dvec2& to) {
-		const glm::dvec2 edge = to - from;
-		if (glm::dot(point - from, edge) <= 0.0) {
-			return floorLength(point - from);
-		}
-		if (glm::dot(point - to, edge) >= 0.0) {
-			return floorLength(point - to);
-		}
-		return static_cast<std::int64_t>(std::abs(lineCross(edge, point - from)) / std::sqrt(glm::dot(edge, edge)));
 	}
 
 	inline bool lengthBelow(const glm::dvec2& offset, std::int64_t bound) {
@@ -347,6 +336,29 @@ namespace geometry::nav::corridor {
 		return out;
 	}
 
+	// The rest of widthAt: what lies across the edge opposite the apex, `width` being what the
+	// triangle's own corners allow.
+	template <typename Blocked, typename FirstVisit>
+	Width acrossBase(const NavView& view, Blocked& blocked, FirstVisit& firstVisit, std::int32_t ti, int apex, Width width) {
+		const NavTriangle& tri			= view.triangle(ti);
+		const int		   oppositeEdge = (apex + 1) % 3;
+		const Vec2i64	   apexPoint	= view.vertex(tri.v[static_cast<std::size_t>(apex)]);
+		const Vec2i64	   baseStart	= view.vertex(tri.v[static_cast<std::size_t>(oppositeEdge)]);
+		const Vec2i64	   baseEnd		= view.vertex(tri.v[static_cast<std::size_t>((apex + 2) % 3)]);
+		// An obtuse base angle: the nearer base vertex is the closest obstacle in the wedge, and
+		// crossing the opposite edge would leave it.
+		if (obtuseAt(apexPoint, baseStart, baseEnd) || obtuseAt(apexPoint, baseEnd, baseStart)) {
+			return width;
+		}
+		if (lineDistanceBelow(apexPoint, baseStart, baseEnd, width.mm)) {
+			if (const std::int32_t face = obstacleFaceOfEdge(view, blocked, ti, oppositeEdge); face != kNoFace) {
+				return {floorDistancePointToSegment(apexPoint, baseStart, baseEnd), face};
+			}
+		}
+		firstVisit(ti);
+		return searchWidth(view, blocked, firstVisit, apexPoint, ti, oppositeEdge, width);
+	}
+
 	// Demyen Algorithm 3, CalculateWidth, for the edge pair meeting at apex v[apex]: edges apex
 	// (C, A) and (apex+2)%3 (B, C), opposite edge (apex+1)%3 (A, B), with C apexPoint, A baseStart
 	// and B baseEnd. A base vertex bounds the
@@ -380,18 +392,7 @@ namespace geometry::nav::corridor {
 				width = {floorLength(baseEnd - apexPoint), face};
 			}
 		}
-		// An obtuse base angle: the nearer base vertex is the closest obstacle in the wedge, and
-		// crossing the opposite edge would leave it.
-		if (obtuseAt(apexPoint, baseStart, baseEnd) || obtuseAt(apexPoint, baseEnd, baseStart)) {
-			return capped(width);
-		}
-		if (lineDistanceBelow(apexPoint, baseStart, baseEnd, width.mm)) {
-			if (const std::int32_t face = obstacleFaceOfEdge(view, blocked, ti, oppositeEdge); face != kNoFace) {
-				return capped({floorDistancePointToSegment(apexPoint, baseStart, baseEnd), face});
-			}
-		}
-		firstVisit(ti);
-		return capped(searchWidth(view, blocked, firstVisit, apexPoint, ti, oppositeEdge, width));
+		return capped(acrossBase(view, blocked, firstVisit, ti, apex, width));
 	}
 
 	// Whether `test(triangle)` holds for a triangle of the fan round vertex `vertex` of ti: a walk one
