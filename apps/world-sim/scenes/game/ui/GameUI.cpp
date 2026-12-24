@@ -188,6 +188,7 @@ namespace world_sim {
 			.traits = args.traits,
 			.onClose = [this] { hideColonistDetails(); },
 			.onWorkPriorities = [this](ecs::EntityID colonist) { showWorkPriorities(colonist); },
+			.onConditions = [this](ecs::EntityID colonist) { showConditions(colonist); },
 		});
 		craftingDialog = std::make_unique<CraftingDialog>(CraftingDialog::Args{
 			.onClose = [this] { hideCraftingDialog(); }, .onQueueRecipe = args.onQueueRecipe, .onCancelJob = args.onCancelJob

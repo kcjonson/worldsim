@@ -1449,7 +1449,7 @@ namespace world_sim::testing {
 		};
 		const auto places = [this] {
 			std::vector<float> found;
-			for (const char* id : {"equipped_figure", "slot_Head", "slot_Underwear", "equipped_sidebar", "equipped_copy"}) {
+			for (const char* id : {"equipped_figure", "slot_Head", "slot_Underwear", "equipped_sidebar", "equipped_copy", "equipped_conditions"}) {
 				const cedar::Rect box = shown(id)->screenBounds();
 				found.insert(found.end(), {box.x, box.y, box.width, box.height});
 			}
@@ -1485,6 +1485,38 @@ namespace world_sim::testing {
 		press("tab_dossier_equipped");
 		frame();
 		EXPECT_EQ(places(), before);
+	}
+
+	TEST_F(SceneLayout, TheEquippedTabOpensItsColonistsConditions) {
+		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showColonistDetails(opened.entities().colonist); });
+		press("tab_dossier_equipped");
+		frame();
+		EXPECT_EQ(static_cast<const sitka::Button*>(shown("equipped_conditions"))->getLabel(), "Ada Lovelace's conditions");
+		press("equipped_conditions");
+		frame();
+		frame();
+		ASSERT_NE(shown("conditions_whose"), nullptr);
+		EXPECT_EQ(static_cast<const sitka::Select*>(shown("conditions_whose"))->getSelectedLabel(), "Ada Lovelace");
+		scene.hud().hideConditions();
+		frame();
+		EXPECT_NE(shown("equipped_conditions"), nullptr) << "the details are still open";
+
+		const std::string name = "Wilhelmina Bartholomew-Maximilian Featherstonehaugh of the Western Marches";
+		const ecs::EntityID wilhelmina = scene.addColonist(name);
+		scene.hud().showColonistDetails(wilhelmina);
+		press("tab_dossier_equipped");
+		frame();
+		const std::string& label = static_cast<const sitka::Button*>(shown("equipped_conditions"))->getLabel();
+		EXPECT_TRUE(label.starts_with("Wilhelmina") && label.ends_with("...'s conditions")) << label;
+		EXPECT_EQ(lintEverywhere(), "");
+		press("equipped_conditions");
+		frame();
+		frame();
+		const std::string whose = static_cast<const sitka::Select*>(shown("conditions_whose"))->getSelectedLabel();
+		EXPECT_TRUE(whose.starts_with("Wilhelmina") && whose.ends_with("...")) << whose;
+		const cedar::Rect field = shown("conditions_whose")->screenBounds();
+		restAt({field.x + (field.width * 0.5F), field.y + (field.height * 0.5F)});
+		EXPECT_EQ(hoverWords(), std::vector<std::string>{name});
 	}
 
 	// Long names are cut where they'd run out of their box, and whole in the hover. A garment's name and the reason under it

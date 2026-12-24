@@ -2,7 +2,7 @@
 
 ## Summary
 
-A screen for what sets off a change of clothes, for the whole colony or one colonist. This is WOR-1645, "Build the Conditions screen, for the colony and for one colonist". It opens from the bottom bar, beside Work.
+A screen for what sets off a change of clothes, for the whole colony or one colonist. This is WOR-1645, "Build the Conditions screen, for the colony and for one colonist". It opens from the bottom bar, beside Work, and on one colonist from the Equipped tab of their details.
 
 ## Details
 
@@ -14,6 +14,7 @@ A screen for what sets off a change of clothes, for the whole colony or one colo
 - A dragged row held at the list's edge scrolls it. The row is still the list's child and would go with it, so the dialog moves it back under the pointer by what has scrolled.
 - `CopyClothingMenu` is the one the Equipped tab uses too.
 - It turned up two faults in Sitka, fixed in v0.3.1: a dialog opened from a row of a scrolling list couldn't be pressed, since the list's scrollbar was over it in the hit test, and moving through a menu opened there scrolled the list.
+- `cutSelectLabel` cuts a name to the room a `Select` has for it, for the list in the corner and the outfit on the Equipped tab.
 
 ## Related Documentation
 

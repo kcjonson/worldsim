@@ -2,9 +2,11 @@
 
 #include "DialogSize.h"
 
+#include "scenes/game/ui/components/CutSelectLabel.h"
 #include "scenes/shared/SalalUi.h"
 
 #include <sitka/Context.h>
+#include <sitka/components/Tooltip.h>
 #include <sitka/theme/Tokens.h>
 #include <sitka/theme/Variants.h>
 
@@ -116,6 +118,7 @@ namespace world_sim {
 					rows.get()->scrollTo({0.0F, 0.0F});
 				},
 		});
+		whoseProbe = shown.panel().addChild<sitka::Text>({.visible = false});
 
 		pane = content.addChild<sitka::Component>({
 			.id = "conditions_pane",
@@ -235,7 +238,7 @@ namespace world_sim {
 			peopleShown = people;
 			std::vector<sitka::SelectOption> options{{.label = "Everyone", .value = kEveryone}};
 			for (const ConditionsModel::Colonist& each : people) {
-				options.push_back({.label = each.name, .value = valueOf(each.id)});
+				options.push_back({.label = cutSelectLabel(*whose.get(), *whoseProbe.get(), each.name), .value = valueOf(each.id)});
 			}
 			whose.get()->setOptions(std::move(options));
 			if (CopyClothingMenu* menu = copyMenu.get()) {
@@ -247,6 +250,9 @@ namespace world_sim {
 			closeMenus();
 		}
 		whose.get()->setValue(valueOf(model.shown()));
+		const auto person = std::ranges::find(people, model.shown(), &ConditionsModel::Colonist::id);
+		const bool isCut = person != people.end() && whose.get()->getSelectedLabel() != person->name;
+		whose.get()->setTooltip(isCut ? sitka::tooltip({.description = person->name}) : sitka::Component::TooltipOpener{});
 		footer.get()->setVisible(model.shown().has_value());
 		copyButton.get()->setEnabled(people.size() > 1);
 		sameButton.get()->setEnabled(model.differs());

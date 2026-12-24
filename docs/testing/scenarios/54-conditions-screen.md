@@ -26,3 +26,4 @@ Launch `world-sim --scene=game --background --no-settings`; the dev server is on
 13. Pick Ana, Copy to..., Bob, Copy. Pick Bob: he has both. On his, Undo puts that row back, and Same as everyone takes the other away and is dimmed.
 14. Make 14 more conditions of two hours for Everyone: the rows scroll, a new one is in view as it is added, and Add condition stays under them. Drag a row to the list's bottom edge and hold it: the list scrolls, and the row stays under the pointer.
 15. At 1280 by 720, and at an interface size of 120%: the dialog is inside the window, nothing is cut off or on top of anything else, and lint is 0 with each menu open.
+16. `/api/dev/colonist?at=<X+4>,Y&n=30&name=Wilhelmina Bartholomew-Maximilian Featherstonehaugh`: the list in the corner scrolls inside the window, and their names are cut with "...". Pick one: the pointer resting on the list shows the name whole.

@@ -21,6 +21,7 @@
 #include <sitka/components/Button.h>
 #include <sitka/components/Dialog.h>
 #include <sitka/components/Select.h>
+#include <sitka/shapes/Text.h>
 
 #include <cstddef>
 #include <functional>
@@ -91,6 +92,7 @@ namespace world_sim {
 
 		sitka::Ref<sitka::Dialog>		dialog;
 		sitka::Ref<sitka::Select>		whose;
+		sitka::Ref<sitka::Text>			whoseProbe; // measures a name, which the field can't cut
 		sitka::Ref<sitka::Component>	pane; // the rows and Add condition under them
 		sitka::Ref<sitka::Component>	rows;
 		sitka::Ref<sitka::Component>	noRows;
