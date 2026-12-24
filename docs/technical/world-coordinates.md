@@ -127,7 +127,7 @@ What a chunk hands the graphics card, in MB:
 | Dry | 0.8 | 0.9 |
 | Sea or lake shore | 5.5 to 6.1 | 1.0 to 1.6 |
 | River 4, 15, and 30 m wide | 5.5 to 6.1 | 1.6, 2.0, and 2.3 |
-| One of the three that touch a pole | None | 1.6 dry, 3.2 with a 30 m river |
+| One of the three that touch a pole | None | 1.7 dry, 2.9 with a 30 m river over the pole, up to 3.8 seen where more of it is in one chunk |
 
 The three at a pole stay larger. In memory a chunk takes up to 3.0 MB, 2.4 of it amounts.
 
@@ -508,7 +508,7 @@ Steps 1 to 14 merge to main as they are done. New code goes into `globe` folders
 | 15, 17 | The whole first table |
 
 - The 3.1 MB comes from the emptiest chunk, desert, which holds 3.17 MB in all (section 9.4). Nine amounts take 2.4 of it.
-- **The graphics card is the tightest size.** The new ground adds about 2 MB to a dry chunk and up to 2.7 to one with water. The camera can hold 81 chunks when close in, so that is 170 to 220 MB more. It is within a fifth only if main uses 850 to 1,100 MB. Nobody has measured that. If it uses less, step 5 has to shrink the data or drop it sooner.
+- **The graphics card has room.** A dry chunk hands it 0.1 MB more than today's, and one with water 3 to 5 MB less (section 2.6). The camera can hold 81 chunks when close in, so all dry that is about 8 MB more.
 - A step that misses gets one round of tuning. Then work stops, and Kevin gets the choice.
 - Parts can be slower together than apart, so step 15 measures the first table as soon as the game runs. Step 17 merges on that table and nothing looser.
 
