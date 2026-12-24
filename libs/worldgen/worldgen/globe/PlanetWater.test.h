@@ -64,7 +64,7 @@ namespace worldgen::globe::testing {
 		return world;
 	}
 
-	// Rivers of one width that meet nothing: along 0, 45, 60, and 80 degrees, over longitude 180, and over the north pole.
+	// Rivers of one width that meet nothing: along 0, 45, 60, and 80 degrees, over longitude 180, and past both poles.
 	inline std::shared_ptr<GeneratedWorld> makeCrossings(double radiusMeters, float flow) {
 		auto world = makeGrassland(radiusMeters, 48);
 		for (const double latitude : {0.0, 45.0, 60.0}) {
@@ -74,6 +74,8 @@ namespace worldgen::globe::testing {
 		test_support::carveRiver(*world, tileAt(*world, 20.0, 165.0), tileAt(*world, 20.0, -165.0));
 		test_support::carveRiver(*world, tileAt(*world, 82.0, -40.0), world->grid->northPole());
 		test_support::carveRiver(*world, world->grid->northPole(), tileAt(*world, 66.0, 140.0));
+		test_support::carveRiver(*world, tileAt(*world, -82.0, 40.0), world->grid->southPole());
+		test_support::carveRiver(*world, world->grid->southPole(), tileAt(*world, -66.0, -80.0));
 		for (TileId tile = 0; tile < world->grid->tileCount(); ++tile) {
 			world->data.flowAccum[tile] = flow;
 		}
@@ -140,6 +142,39 @@ namespace worldgen::globe::testing {
 	// Tiles of 1.4 km, about as many metres as the game's planets have.
 	inline std::shared_ptr<GeneratedWorld> makeSmallTiles() {
 		return makeDrained(40'000.0, 32);
+	}
+
+	// As wide as rivers get, on tiles of 175 m, the smallest a planet's file may have.
+	inline std::shared_ptr<GeneratedWorld> makeWideOnTinyTiles() {
+		auto world = makeDrained(4'650.0, 32);
+		std::ranges::fill(world->data.flowAccum, 10'000.0F);
+		return world;
+	}
+
+	// On the way of makeCrossings' river from the north pole, 51 km from it.
+	inline glm::dvec3 spotNearThePole(const GeneratedWorld& world) {
+		const TileId	 poleTile = world.grid->northPole();
+		const glm::dvec3 pole = middleOf(world, poleTile);
+		const double	 edge = std::cos(51'000.0 / world.derived.planetRadiusMeters);
+		TileId			 last = poleTile;
+		while (glm::dot(middleOf(world, downstreamOf(world, last)), pole) > edge) {
+			last = downstreamOf(world, last);
+		}
+		glm::dvec3 inside = middleOf(world, last);
+		glm::dvec3 outside = middleOf(world, downstreamOf(world, last));
+		for (int halving = 0; halving < 40; ++halving) {
+			const glm::dvec3 middle = glm::normalize(inside + outside);
+			(glm::dot(middle, pole) > edge ? inside : outside) = middle;
+		}
+		return inside;
+	}
+
+	inline double cross(const glm::dvec2& a, const glm::dvec2& b) {
+		return a.x * b.y - a.y * b.x;
+	}
+
+	inline bool isCrossed(const glm::dvec2& a, const glm::dvec2& b, const glm::dvec2& c, const glm::dvec2& d) {
+		return cross(b - a, c - a) * cross(b - a, d - a) < 0.0 && cross(d - c, a - c) * cross(d - c, b - c) < 0.0;
 	}
 
 	// How many rivers run into a tile.

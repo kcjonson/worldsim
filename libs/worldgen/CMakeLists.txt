@@ -72,7 +72,6 @@ if(BUILD_TESTING)
         target_link_libraries(worldgen-tests
             PRIVATE
                 worldgen
-                world # chunks, whose water comes from here
                 test-support
                 GTest::gtest
                 GTest::gtest_main

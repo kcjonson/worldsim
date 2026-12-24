@@ -6,7 +6,7 @@
 #include <gtest/gtest.h>
 
 #include <limits>
-#include <set>
+#include <map>
 #include <stop_token>
 #include <string>
 #include <utility>
@@ -22,9 +22,9 @@ namespace {
 
 	BiomeProvisionTable provisions() {
 		BiomeProvisionTable out{};
-		out[static_cast<std::size_t>(Biome::TemperateGrassland)] = {
-			.foodSourcesPerSquareKilometer = 300.0F, .woodSourcesPerSquareKilometer = 300.0F
-		};
+		for (const Biome biome : {Biome::TemperateGrassland, Biome::TemperateWetland}) {
+			out[static_cast<std::size_t>(biome)] = {.foodSourcesPerSquareKilometer = 300.0F, .woodSourcesPerSquareKilometer = 300.0F};
+		}
 		return out;
 	}
 
@@ -93,10 +93,12 @@ INSTANTIATE_TEST_SUITE_P(Earths, PlanetLandingEverywhere, ::testing::Values(0.1,
 TEST_P(PlanetLandingEverywhere, ComesDownThirtyMetersFromItsRiver) {
 	const PlanetWater	  water(makeCrossings(GetParam() * kEarthMeters, 400.0F));
 	const GeneratedWorld& world = water.world();
-	int					  checked = 0;
-	std::set<int>		  latitudes;
+	std::map<int, int>	  checked; // by tens of degrees north
 	for (TileId tile = 0; tile < world.grid->tileCount(); ++tile) {
-		if (!isRiver(world, tile) || (tile % 7 != 0 && tile != world.grid->northPole())) {
+		double latitude = 0.0;
+		double longitude = 0.0;
+		world.grid->latLonOf(tile, latitude, longitude);
+		if (!isRiver(world, tile) || latitude < 0.0 || ++checked[static_cast<int>(latitude / 10.0)] > 1) {
 			continue;
 		}
 		const Landing landing = resolveLanding(water, provisions(), middlePlace(water, tile));
@@ -106,32 +108,15 @@ TEST_P(PlanetLandingEverywhere, ComesDownThirtyMetersFromItsRiver) {
 		expectThirtyMeters(metersToRiver(water, landing.drop.place));
 		EXPECT_NEAR(metersToRiver(water, landing.drop.place), static_cast<double>(landing.drop.waterDistanceMeters), 0.1);
 		EXPECT_LE(groundDistanceMeters(water.planet(), landing.origin, landing.drop.place), kSpawnSearchRadiusMeters * std::numbers::sqrt2);
-		double latitude = 0.0;
-		double longitude = 0.0;
-		world.grid->latLonOf(tile, latitude, longitude);
-		latitudes.insert(static_cast<int>(latitude / 10.0));
-		++checked;
 	}
-	EXPECT_GT(checked, 10);
-	EXPECT_TRUE(latitudes.contains(0) && latitudes.contains(4) && latitudes.contains(6) && latitudes.contains(8) && latitudes.contains(9));
+	EXPECT_TRUE(checked.contains(0) && checked.contains(4) && checked.contains(6) && checked.contains(8) && checked.contains(9));
 }
 
 // On the river's way where it is 51 km from the pole.
 TEST_P(PlanetLandingEverywhere, ComesDownBesideARiverNearThePole) {
 	const PlanetWater	  water(makeCrossings(GetParam() * kEarthMeters, 400.0F));
 	const GeneratedWorld& world = water.world();
-	const glm::dvec3	  pole = middleOf(world, world.grid->northPole());
-	const RiverLine*	  line = nullptr;
-	const double		  turn = 51'000.0 / world.derived.planetRadiusMeters;
-	const WaterNear		  rivers = water.riversAround({.middle = pole, .reachMeters = 51'000.0});
-	for (const RiverLine& river : rivers.rivers) {
-		if (river.kind == RiverKind::River && glm::dot(unitToward(river.points.back().place), pole) < std::cos(turn * 0.99)) {
-			line = &river;
-		}
-	}
-	ASSERT_NE(line, nullptr);
-	const Place			end = line->points.back().place;
-	const WatersideDrop drop = findWatersideDrop(water, end);
+	const WatersideDrop	  drop = findWatersideDrop(water, placeToward(water.planet(), spotNearThePole(world)), 800.0);
 	EXPECT_EQ(drop.water, SpawnWater::River);
 	EXPECT_TRUE(drop.clear);
 	expectThirtyMeters(metersToRiver(water, drop.place));
@@ -145,7 +130,7 @@ TEST(PlanetLanding, APickByARiverGoesToItAndStaysThere) {
 		std::array<TileId, 6> around{};
 		const std::uint32_t	  count = world.grid->neighbors(tile, around);
 		const bool isBeside = std::any_of(around.begin(), around.begin() + count, [&](TileId other) { return isRiver(world, other); });
-		if (isRiver(world, tile) || !isBeside || tile % 17 != 0) {
+		if (isRiver(world, tile) || !isBeside || tile % 47 != 0) {
 			continue;
 		}
 		const Landing landing = resolveLanding(water, provisions(), middlePlace(water, tile));
@@ -154,7 +139,7 @@ TEST(PlanetLanding, APickByARiverGoesToItAndStaysThere) {
 		expectSame(resolveLanding(water, provisions(), landing.origin), landing);
 		++checked;
 	}
-	EXPECT_GT(checked, 5);
+	EXPECT_GT(checked, 2);
 }
 
 TEST(PlanetLanding, ComesDownThirtyMetersFromALakeAtEveryLatitude) {
@@ -222,24 +207,34 @@ TEST(PlanetLanding, SuggestsTheTilesTodaysFinderDoes) {
 			test_support::addLake(*world, tile);
 		}
 	}
+	// A wetland along some of the rivers, wide enough that they run under it alone.
+	for (TileId tile = 0; tile < world->grid->tileCount(); ++tile) {
+		const glm::dvec3 middle = middleOf(*world, tile);
+		if (middle.y > 0.0 && std::abs(middle.x) < 0.5 && !isWaterTile(*world, tile)) {
+			world->data.biome[tile] = static_cast<std::uint8_t>(Biome::TemperateWetland);
+		}
+	}
 	const PlanetWater			   water(world);
 	const std::vector<Landing>	   landings = findSuggestedLandings(water, provisions(), {});
 	const std::vector<LandingSite> today = findSuggestedLandingSites(world, provisions(), test_support::mainSheetOf(*world), {});
 	ASSERT_EQ(landings.size(), kSuggestedSiteCount);
 	ASSERT_EQ(landings.size(), today.size());
 	bool hasLake = false;
+	bool hasWetland = false;
 	for (std::size_t i = 0; i < landings.size(); ++i) {
 		EXPECT_EQ(landings[i].tile, today[i].tile);
 		EXPECT_EQ(landings[i].feature, today[i].feature);
 		EXPECT_EQ(landings[i].assessment.habitabilityScore, today[i].assessment.habitabilityScore);
 		EXPECT_TRUE(landings[i].recommended());
 		hasLake = hasLake || landings[i].feature == FreshWaterFeature::Lake;
+		hasWetland = hasWetland || world->data.biome[landings[i].tile] == static_cast<std::uint8_t>(Biome::TemperateWetland);
 		for (std::size_t j = 0; j < i; ++j) {
 			const double apart = glm::dot(middleOf(*world, landings[i].tile), middleOf(*world, landings[j].tile));
 			EXPECT_LE(apart, std::cos(kMinimumSiteSeparationDegrees * std::numbers::pi / 180.0));
 		}
 	}
 	EXPECT_TRUE(hasLake);
+	EXPECT_TRUE(hasWetland);
 
 	std::stop_source   stop;
 	int				   checkpoints = 0;

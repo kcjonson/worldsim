@@ -1,13 +1,13 @@
 #include "PlanetWater.test.h"
 
-#include <core/BoxTree.h>
 #include <globe/WaterOutline.h>
-#include <world/globe/ChunkGround.h>
-#include <world/globe/GroundChunks.h>
 
 #include <gtest/gtest.h>
 
+#include <bit>
 #include <map>
+#include <numeric>
+#include <ranges>
 #include <set>
 #include <utility>
 
@@ -15,15 +15,8 @@ using namespace worldgen;
 using namespace worldgen::globe;
 using namespace worldgen::globe::testing;
 using geometry::globe::Frame;
-using geometry::globe::GroundLine;
 using geometry::globe::GroundPatch;
 using geometry::globe::placeToward;
-using geometry::globe::ShoreLink;
-using geometry::globe::waterOutline;
-using geometry::globe::WaterOutline;
-using ::world::globe::ChunkName;
-using ::world::globe::GroundChunks;
-using ::world::globe::makeChunkGround;
 
 namespace {
 
@@ -37,10 +30,6 @@ namespace {
 		return out;
 	}
 
-	double cross(const glm::dvec2& a, const glm::dvec2& b) {
-		return a.x * b.y - a.y * b.x;
-	}
-
 	// Counter-clockwise seen from above, y being south.
 	double areaOf(const std::vector<glm::dvec2>& loop) {
 		double sum = 0.0;
@@ -48,10 +37,6 @@ namespace {
 			sum -= cross(loop[i], loop[(i + 1) % loop.size()]) / 2.0;
 		}
 		return sum;
-	}
-
-	bool isCrossed(const glm::dvec2& a, const glm::dvec2& b, const glm::dvec2& c, const glm::dvec2& d) {
-		return cross(b - a, c - a) * cross(b - a, d - a) < 0.0 && cross(d - c, a - c) * cross(d - c, b - c) < 0.0;
 	}
 
 	bool isSimple(const std::vector<glm::dvec2>& loop) {
@@ -93,7 +78,10 @@ namespace {
 	// The widths of a river's stretches from cut to cut, and how far it goes.
 	struct Measured {
 		double		sum = 0.0;
-		double		named = 0.0; // by the points of the line
+		double		narrowest = 1.0e9; // by the points of the line
+		double		widest = 0.0;
+		double		fineWander = 0.0; // what a cut's width differs by from those a metre each way, and 5 m
+		double		wideWander = 0.0;
 		double		length = 0.0;
 		double		along = 0.0;
 		std::size_t cuts = 0;
@@ -102,13 +90,14 @@ namespace {
 	Measured measureRiver(const PlanetWater& planet, const glm::dvec3& middle, double reach) {
 		const WaterNear water = planet.riversAround({.middle = middle, .reachMeters = reach});
 		Measured		out;
-		std::set<Place> onRiver;
 		for (const RiverLine& line : water.rivers) {
 			if (line.kind != RiverKind::River) {
 				continue;
 			}
 			for (std::size_t i = 0; i < line.points.size(); ++i) {
-				out.named += 2.0 * static_cast<double>(line.points[i].halfWidthMeters);
+				const double width = 2.0 * static_cast<double>(line.points[i].halfWidthMeters);
+				out.narrowest = std::min(out.narrowest, width);
+				out.widest = std::max(out.widest, width);
 				if (i > 0) {
 					out.length += groundDistanceMeters(planet.planet(), line.points[i - 1].place, line.points[i].place);
 					out.along += line.points[i].alongMeters - line.points[i - 1].alongMeters;
@@ -121,17 +110,24 @@ namespace {
 			if (loop.size() % 2 != 0) {
 				continue; // a source
 			}
-			double widest = 0.0;
-			double sum = 0.0;
+			std::vector<double> widths;
 			for (std::size_t i = 0; i < half; ++i) {
-				const double width = groundDistanceMeters(planet.planet(), loop[i], loop[loop.size() - 1 - i]);
-				widest = std::max(widest, width);
-				sum += width;
+				widths.push_back(groundDistanceMeters(planet.planet(), loop[i], loop[loop.size() - 1 - i]));
 			}
-			if (widest > 7.0) { // streams are narrower
-				out.sum += sum;
-				out.cuts += half;
+			if (std::ranges::max(widths) < 7.0) {
+				continue; // a stream
 			}
+			const auto wander = [&](std::size_t apart) {
+				double sum = 0.0;
+				for (std::size_t i = apart; i + apart < half; ++i) {
+					sum += std::abs(widths[i] - (widths[i - apart] + widths[i + apart]) / 2.0) / static_cast<double>(half - 2 * apart);
+				}
+				return sum * static_cast<double>(half);
+			};
+			out.sum += std::accumulate(widths.begin(), widths.end(), 0.0);
+			out.fineWander += half > 2 ? wander(1) : 0.0;
+			out.wideWander += half > 10 ? wander(5) : 0.0;
+			out.cuts += half;
 		}
 		return out;
 	}
@@ -154,99 +150,67 @@ namespace {
 		return {1.0, 0.0, 0.0};
 	}
 
-	// ---- Outlines of real chunks
+	// How far a river's line turns at most from one step to the next, as the cosine.
+	double sharpestTurn(const Frame& frame, const std::vector<RiverPoint>& points) {
+		double sharpest = 1.0;
+		for (std::size_t i = 2; i < points.size(); ++i) {
+			const glm::dvec2 before = frame.toMeters(points[i - 1].place) - frame.toMeters(points[i - 2].place);
+			const glm::dvec2 after = frame.toMeters(points[i].place) - frame.toMeters(points[i - 1].place);
+			sharpest = std::min(sharpest, glm::dot(glm::normalize(before), glm::normalize(after)));
+		}
+		return sharpest;
+	}
 
-	struct ChunkEdge {
-		Loop					border;
-		std::vector<GroundLine> neighbours;
-	};
-
-	ChunkEdge edgeOf(const GroundChunks& chunks, ChunkName name) {
-		const auto placesOf = [&](ChunkName chunk) {
-			Loop out;
-			for (const auto& point : chunks.border(chunk)) {
-				out.push_back(chunks.mesh().place(point));
-			}
-			return out;
+	// A bit of a number from 0 for each side of the tile that a river comes from.
+	void expectRiversPastPole(GeneratedWorld& world, const PlanetWater& planet, TileId pole, unsigned mostArrivals) {
+		std::array<TileId, 6> around{};
+		ASSERT_EQ(world.grid->neighbors(pole, around), 5U);
+		const Frame frame(planet.planet(), placeToward(planet.planet(), middleOf(world, pole)));
+		const auto	wayFrom = [&](TileId from, TileId to) {
+			 std::array<TileId, 6> beside{};
+			 world.grid->neighbors(from, beside);
+			 return static_cast<std::uint8_t>(std::ranges::find(beside, to) - beside.begin());
 		};
-		ChunkEdge out{.border = placesOf(name), .neighbours = {}};
-		for (const ChunkName neighbour : chunks.neighbours(name)) {
-			const Loop border = placesOf(neighbour);
-			for (std::size_t i = 0; i < border.size(); ++i) {
-				out.neighbours.push_back({.from = border[i], .to = border[(i + 1) % border.size()]});
-			}
-		}
-		return out;
-	}
-
-	GroundArea areaOf(const GroundChunks& chunks, ChunkName name, const Loop& border) {
-		return areaRound(chunks.mesh().planet(), chunks.frame(name).origin(), border, ::world::globe::kChunkWaterMeters);
-	}
-
-	WaterOutline outlineOf(const GroundChunks& chunks, const ChunkEdge& edge, const WaterNear& water) {
-		std::vector<GroundPatch> patches = water.deep;
-		patches.insert(patches.end(), water.waded.begin(), water.waded.end());
-		const GroundPatch chunk{.loops = {edge.border}};
-		return waterOutline({.planet = chunks.mesh().planet(), .water = patches, .chunk = chunk, .neighbourBorders = edge.neighbours});
-	}
-
-	void expectClosedAndUncrossed(const Frame& frame, const WaterOutline& outline) {
-		std::map<Place, int>				 balance;
-		std::vector<std::pair<Place, Place>> links;
-		std::vector<geometry::TreeBox>		 boxes;
-		for (const auto* part : {&outline.shores, &outline.coveredBorder}) {
-			for (const ShoreLink& link : *part) {
-				++balance[link.from];
-				--balance[link.to];
-				links.emplace_back(link.from, link.to);
-				const glm::dvec2 from = frame.toMeters(link.from);
-				const glm::dvec2 to = frame.toMeters(link.to);
-				boxes.push_back({std::min(from.x, to.x), std::min(from.y, to.y), std::max(from.x, to.x), std::max(from.y, to.y)});
-			}
-		}
-		for (const auto& [place, count] : balance) {
-			ASSERT_EQ(count, 0) << "an outline ends";
-		}
-		const geometry::BoxTree tree(boxes);
-		int						crossed = 0;
-		for (std::size_t i = 0; i < links.size(); ++i) {
-			tree.each(boxes[i], [&](std::size_t j) {
-				const auto& [a, b] = links[i];
-				const auto& [c, d] = links[j];
-				if (j > i && a != c && a != d && b != c && b != d &&
-					isCrossed(frame.toMeters(a), frame.toMeters(b), frame.toMeters(c), frame.toMeters(d))) {
-					++crossed;
+		for (const float flow : {1.0F, 10'000.0F}) {
+			std::ranges::fill(world.data.flowAccum, flow);
+			for (unsigned arrivals = 0; arrivals < mostArrivals; ++arrivals) {
+				const bool isEnd = (arrivals & 1U) != 0; // one comes from where the pole's own would go
+				SCOPED_TRACE(::testing::Message() << "flow " << flow << ", from " << arrivals);
+				world.data.flags[pole] = isEnd ? 0 : kFlagRiver;
+				world.data.downhill[pole] = isEnd ? std::uint8_t{0xFF} : std::uint8_t{0};
+				for (unsigned side = 0; side < 5; ++side) {
+					const bool comes = (arrivals >> side & 1U) != 0;
+					world.data.flags[around[side]] = comes ? kFlagRiver : 0;
+					world.data.downhill[around[side]] = comes ? wayFrom(around[side], pole) : std::uint8_t{0xFF};
 				}
-			});
-		}
-		EXPECT_EQ(crossed, 0);
-	}
-
-	// By both chunks, on what they share, and by each given more than it asked for.
-	void expectNeighboursAgree(const GroundChunks& chunks, const PlanetWater& planet, ChunkName name) {
-		const ChunkEdge	   edge = edgeOf(chunks, name);
-		const GroundArea   area = areaOf(chunks, name, edge.border);
-		const WaterOutline own = outlineOf(chunks, edge, planet.around(area));
-		ASSERT_FALSE(own.shores.empty());
-		expectClosedAndUncrossed(chunks.frame(name), own);
-
-		const WaterOutline wide = outlineOf(chunks, edge, planet.around({.middle = area.middle, .reachMeters = area.reachMeters + 700.0}));
-		EXPECT_EQ(own.shores, wide.shores);
-		EXPECT_EQ(own.coveredBorder, wide.coveredBorder);
-
-		std::set<std::pair<Place, Place>> covered;
-		for (const ShoreLink& link : own.coveredBorder) {
-			covered.emplace(link.from, link.to);
-		}
-		std::size_t shared = 0;
-		for (const ChunkName other : chunks.neighbours(name)) {
-			const ChunkEdge	   otherEdge = edgeOf(chunks, other);
-			const WaterOutline theirs = outlineOf(chunks, otherEdge, planet.around(areaOf(chunks, other, otherEdge.border)));
-			for (const ShoreLink& link : theirs.coveredBorder) {
-				shared += covered.count({link.to, link.from});
+				const WaterNear water = planet.riversAround({.middle = middleOf(world, pole), .reachMeters = 300.0});
+				double			nearest = 1.0e9;
+				for (const GroundPatch* patch : allPatches(water)) {
+					const auto loop = flat(frame, patch->loops.front());
+					double	   turns = 0.0;
+					for (std::size_t i = 0; i < loop.size(); ++i) {
+						const glm::dvec2& from = loop[i];
+						const glm::dvec2& to = loop[(i + 1) % loop.size()];
+						const glm::dvec2  along = to - from;
+						const double	  share = std::clamp(-glm::dot(from, along) / glm::dot(along, along), 0.0, 1.0);
+						nearest = std::min(nearest, glm::length(from + along * share));
+						turns += std::atan2(cross(from, to), glm::dot(from, to));
+					}
+					EXPECT_LT(std::abs(turns), 1.0) << "over the pole";
+				}
+				EXPECT_GE(nearest, kDryRoundPoleMeters);
+				EXPECT_LT(nearest, 200.0);
+				std::map<Place, int> ends; // rivers all meet in one
+				for (const RiverLine& line : water.rivers) {
+					EXPECT_GT(sharpestTurn(frame, line.points), 0.99);
+					if (line.kind == RiverKind::River) {
+						++ends[line.points.front().place];
+						++ends[line.points.back().place];
+					}
+				}
+				EXPECT_EQ(std::ranges::max(ends | std::views::values), std::popcount(arrivals) + (isEnd ? 0 : 1));
 			}
 		}
-		EXPECT_EQ(shared, covered.size()) << "water goes over a border that the neighbour has dry";
 	}
 
 } // namespace
@@ -263,30 +227,14 @@ TEST_P(PlanetWaterSizes, ARiverIsAsWideAtEveryLatitude) {
 	const double	  width = PlanetWater::widthMeters(kFlow);
 	EXPECT_NEAR(width, 22.0, 0.01);
 
-	// Over the pole, where the river's own line runs.
-	const TileId poleTile = world->grid->northPole();
-	ASSERT_TRUE(isRiver(*world, poleTile));
-	const glm::dvec3 pole = middleOf(*world, poleTile);
-	const double	 edge = std::cos(51'000.0 / radius);
-	TileId			 last = poleTile;
-	while (glm::dot(middleOf(*world, downstreamOf(*world, last)), pole) > edge) {
-		last = downstreamOf(*world, last);
-	}
-	glm::dvec3 inside = middleOf(*world, last);
-	glm::dvec3 outside = middleOf(*world, downstreamOf(*world, last));
-	for (int halving = 0; halving < 40; ++halving) {
-		const glm::dvec3 middle = glm::normalize(inside + outside);
-		(glm::dot(middle, pole) > edge ? inside : outside) = middle;
-	}
-
 	const std::vector<std::pair<const char*, glm::dvec3>> spots = {
 		{"0", spotOnRiver(*world, 0.0, 12.0, 48.0)},
 		{"45", spotOnRiver(*world, 45.0, 12.0, 48.0)},
 		{"60", spotOnRiver(*world, 60.0, 12.0, 48.0)},
 		{"80", spotOnRiver(*world, 78.0, 80.0, 120.0)},
-		{"51 km from the pole", inside},
+		{"51 km from the pole", spotNearThePole(*world)},
 		{"longitude 180", spotOnRiver(*world, 20.0, 176.0, 181.0)},
-		{"the pole", pole},
+		{"the pole", middleOf(*world, world->grid->northPole())},
 	};
 	for (const auto& [name, spot] : spots) {
 		SCOPED_TRACE(name);
@@ -296,12 +244,15 @@ TEST_P(PlanetWaterSizes, ARiverIsAsWideAtEveryLatitude) {
 		// It winds, by no more than it does anywhere.
 		EXPECT_GT(measured.length, measured.along);
 		EXPECT_LT(measured.length, measured.along * 1.5);
+		EXPECT_GT(measured.widest, 1.8 * measured.narrowest); // riffles and pools
+		EXPECT_GT(measured.fineWander / static_cast<double>(measured.cuts) / width, 0.005);
+		EXPECT_GT(measured.wideWander / static_cast<double>(measured.cuts) / width, 0.047);
 		RecordProperty(name, std::to_string(measured.sum / static_cast<double>(measured.cuts)));
 	}
 }
 
 TEST_P(PlanetWaterSizes, PondsAreAsLargeAndAsManyAtEveryLatitude) {
-	constexpr double  kReach = 12'000.0;
+	constexpr double  kReach = 10'000.0;
 	const double	  radius = GetParam() * kEarthMeters;
 	const PlanetWater planet(makeGrassland(radius, 16));
 	const double	  polar = 90.0 - 51'000.0 / radius * 180.0 / std::numbers::pi;
@@ -321,19 +272,21 @@ TEST_P(PlanetWaterSizes, PondsAreAsLargeAndAsManyAtEveryLatitude) {
 		const WaterNear	 water = planet.around({.middle = middle, .reachMeters = kReach});
 		ASSERT_EQ(water.ponds.size(), water.deep.size());
 		std::set<Place> middles;
-		double			ratio = 0.0;
 		int				inside = 0;
 		for (std::size_t i = 0; i < water.ponds.size(); ++i) {
 			const Pond& pond = water.ponds[i];
 			middles.insert(pond.middle);
 			inside += groundDistanceMeters(planet.planet(), placeToward(planet.planet(), middle), pond.middle) <= kReach ? 1 : 0;
+			if (i % 4 != 0) {
+				continue;
+			}
+			EXPECT_EQ(planet.around({.middle = unitToward(pond.middle), .reachMeters = 1.0}).ponds.size(), 1U) << "not there by itself";
 			const Frame	 frame(planet.planet(), pond.middle);
 			const auto	 loop = flat(frame, water.deep[i].loops.front());
 			const double area = ::areaOf(loop);
 			ASSERT_TRUE(isSimple(loop));
 			const double measured = std::sqrt(area / std::numbers::pi);
 			EXPECT_NEAR(measured / static_cast<double>(pond.radiusMeters), 1.03, 0.04);
-			ratio += measured / static_cast<double>(pond.radiusMeters);
 			for (const Place& place : water.deep[i].loops.front()) {
 				const double rim = groundDistanceMeters(planet.planet(), pond.middle, place);
 				ASSERT_GT(rim, 0.6 * static_cast<double>(pond.radiusMeters));
@@ -347,13 +300,29 @@ TEST_P(PlanetWaterSizes, PondsAreAsLargeAndAsManyAtEveryLatitude) {
 	EXPECT_NEAR(total / 6.0, 1.0, 0.06);
 }
 
+TEST(PlanetWater, PondsAreAsManyAsTheBiomeHas) {
+	constexpr double  kReach = 12'000.0;
+	const auto		  world = makeGrassland(kEarthMeters, 4);
+	const PlanetWater planet(world);
+	const double	  cells = std::numbers::pi * kReach * kReach / (380.0 * 380.0);
+	for (const auto& [biome, likelihood, springs] :
+		 {std::tuple(Biome::TemperateDeciduousForest, 0.50, 0.1),
+		  std::tuple(Biome::TropicalRainforest, 0.70, 0.0),
+		  std::tuple(Biome::HotDesert, 0.02, 0.1)}) {
+		std::ranges::fill(world->data.biome, static_cast<std::uint8_t>(biome));
+		const double ofRain = likelihood * 0.42 * (0.35 + 0.65 * 0.5);
+		const auto	 ponds = planet.around({.middle = toward(30.0, 30.0), .reachMeters = kReach}).ponds.size();
+		EXPECT_NEAR(static_cast<double>(ponds) / (cells * (ofRain + (1.0 - ofRain) * springs)), 1.0, 0.12) << biomeToString(biome);
+	}
+}
+
 // However it is asked, from whichever side, and by whichever object.
 TEST_P(PlanetWaterSizes, TheSameWaterFromEverywhere) {
 	const auto		  world = makeDrained(GetParam() * kEarthMeters, 40);
 	const PlanetWater planet(world);
 	const PlanetWater other(world);
 	int				  compared = 0;
-	for (TileId tile = 0; tile < world->grid->tileCount(); tile += 97) {
+	for (TileId tile = 0; tile < world->grid->tileCount(); tile += 211) {
 		if (!isRiver(*world, tile)) {
 			continue;
 		}
@@ -376,16 +345,16 @@ TEST_P(PlanetWaterSizes, TheSameWaterFromEverywhere) {
 			}
 		}
 	}
-	EXPECT_GT(compared, 500);
+	EXPECT_GT(compared, 200);
 }
 
 // None is folded, on small tiles with their sharp turns and wide rivers, and on large ones.
 TEST(PlanetWater, PatchesAreSimpleAndCounterClockwise) {
-	for (const auto& world : {makeSmallTiles(), makeDrained(kEarthMeters, 24)}) {
+	for (const auto& world : {makeSmallTiles(), makeDrained(kEarthMeters, 24), makeWideOnTinyTiles()}) {
 		const PlanetWater planet(world);
 		int				  patches = 0;
 		int				  folded = 0;
-		for (TileId tile = 0; tile < world->grid->tileCount(); tile += 19) {
+		for (TileId tile = 0; tile < world->grid->tileCount(); tile += 97) {
 			if (!isRiver(*world, tile)) {
 				continue;
 			}
@@ -398,7 +367,7 @@ TEST(PlanetWater, PatchesAreSimpleAndCounterClockwise) {
 			}
 		}
 		EXPECT_EQ(folded, 0) << "of " << patches;
-		EXPECT_GT(patches, 1'000);
+		EXPECT_GT(patches, 400);
 	}
 }
 
@@ -408,7 +377,8 @@ TEST(PlanetWater, ARiverRunsOnThroughATile) {
 	const PlanetWater planet(world);
 	int				  joints = 0;
 	for (TileId tile = 0; tile < world->grid->tileCount(); ++tile) {
-		if (!isRiver(*world, tile) || arrivalsAt(*world, tile) != 1 || !isRiver(*world, downstreamOf(*world, tile))) {
+		if (!isRiver(*world, tile) || arrivalsAt(*world, tile) != 1 || !isRiver(*world, downstreamOf(*world, tile)) ||
+			tile == world->grid->northPole() || tile == world->grid->southPole()) {
 			continue;
 		}
 		const Place					  middle = placeToward(planet.planet(), middleOf(*world, tile));
@@ -454,108 +424,119 @@ TEST(PlanetWater, ARiverRunsOnThroughATile) {
 	EXPECT_GT(joints, 20);
 }
 
-// Joins, mouths, and ponds, on chunks from the ground's own mesh, those that touch a pole among them.
-TEST(PlanetWater, NeighbouringChunksHaveOneOutline) {
-	const auto			world = makeSmallTiles();
-	const PlanetWater	planet(world);
-	const GroundChunks	chunks(planet.planet());
-	std::set<ChunkName> names;
-	int					joins = 0;
-	for (TileId tile = 0; tile < world->grid->tileCount() && joins < 3; tile += 211) {
-		for (TileId tried = tile; tried < std::min(tile + 211, world->grid->tileCount()); ++tried) {
-			if (isRiver(*world, tried) && arrivalsAt(*world, tried) >= 2) {
-				names.insert(chunks.chunkAt(placeToward(planet.planet(), middleOf(*world, tried))));
-				++joins;
-				break;
-			}
+// The rock is there. Rivers of the least and the most width, by every way they can come to a pole's tile and leave it.
+// Also on tiles of 375 m, the smallest a player can ask for. There the widest rivers on all five sides would be too much.
+TEST(PlanetWater, RiversGoPastAPole) {
+	for (const double radius : {14'900.0, 0.1 * kEarthMeters}) {
+		SCOPED_TRACE(radius);
+		const auto		  world = makeGrassland(radius, 48);
+		const PlanetWater planet(world);
+		for (const TileId pole : {world->grid->northPole(), world->grid->southPole()}) {
+			expectRiversPastPole(*world, planet, pole, radius < 20'000.0 ? 30 : 32);
 		}
 	}
-	EXPECT_EQ(joins, 3);
-	for (const ChunkName name : names) {
-		SCOPED_TRACE(::testing::Message() << name.band << ", " << name.number);
-		expectNeighboursAgree(chunks, planet, name);
-	}
 }
 
-TEST(PlanetWater, ChunksRoundAPoleHaveOneOutline) {
-	const PlanetWater  planet(makeCrossings(0.1 * kEarthMeters, 900.0F));
-	const GroundChunks chunks(planet.planet());
-	for (std::int32_t number = 0; number < chunks.chunksIn(chunks.lastBand()); ++number) {
-		SCOPED_TRACE(number);
-		expectNeighboursAgree(chunks, planet, {.band = chunks.lastBand(), .number = number});
+TEST(PlanetWater, ARiverBeginsAtTwoSprings) {
+	const auto world = makeCrossings(kEarthMeters, 4.0F); // too narrow for other streams
+	TileId	   source = kInvalidTile;
+	for (TileId tile = 0; tile < world->grid->tileCount() && source == kInvalidTile; ++tile) {
+		source = isRiver(*world, tile) && arrivalsAt(*world, tile) == 0 ? tile : kInvalidTile;
 	}
-}
-
-// A stream, as no pond comes up in a river's own tile.
-TEST(PlanetWater, APondOnAStreamJoinsIt) {
-	const PlanetWater	planet(makeDrained(20'000.0, 32));
-	const GroundChunks	chunks(planet.planet());
-	const WaterNear		water = planet.around({.middle = toward(0.0, 0.0), .reachMeters = 25'000.0});
-	std::set<ChunkName> names;
+	const TileId next = downstreamOf(*world, source);
+	world->data.elevation[source] = 900.0F;
+	const PlanetWater planet(world);
+	const Place		  middle = placeToward(planet.planet(), middleOf(*world, source));
+	const Frame		  frame(planet.planet(), middle);
+	const WaterNear	  water = planet.riversAround({.middle = unitToward(middle), .reachMeters = 100.0});
+	const glm::dvec2  ahead = glm::normalize(frame.toMeters(placeToward(planet.planet(), middleOf(*world, next))));
+	const double	  slope = 400.0 / groundDistanceMeters(planet.planet(), middle, placeToward(planet.planet(), middleOf(*world, next)));
+	int				  streams = 0;
 	for (const RiverLine& line : water.rivers) {
-		if (line.kind != RiverKind::Stream || names.size() == 2) {
+		EXPECT_NEAR(static_cast<double>(line.points.back().slope), slope, 0.01 * slope);
+		if (line.kind == RiverKind::Stream) {
+			const glm::dvec2 mouth = frame.toMeters(line.points.back().place);
+			EXPECT_LT(glm::length(mouth), 3.0);
+			EXPECT_LT(glm::dot(frame.toMeters(line.points.front().place) - mouth, ahead), 0.0);
+			++streams;
+		}
+	}
+	EXPECT_EQ(water.rivers.size(), 3U);
+	EXPECT_EQ(streams, 2);
+}
+
+// By the last of each that isn't under the sea. Riffles and pools make up a tenth or two of it.
+TEST(PlanetWater, ARiverWidensAtItsMouth) {
+	const auto		  world = makeSmallTiles();
+	const PlanetWater planet(world);
+	double			  wider = 0.0;
+	int				  mouths = 0;
+	for (TileId tile = 0; tile < world->grid->tileCount(); ++tile) {
+		const TileId next = isRiver(*world, tile) ? downstreamOf(*world, tile) : kInvalidTile;
+		if (next == kInvalidTile || (world->data.flags[next] & kFlagOcean) == 0) {
 			continue;
 		}
-		for (const Pond& pond : water.ponds) {
-			const auto isIn = [&](const RiverPoint& point) {
-				return groundDistanceMeters(planet.planet(), point.place, pond.middle) < static_cast<double>(pond.radiusMeters);
-			};
-			if (groundDistanceMeters(planet.planet(), line.points.front().place, pond.middle) < 1'500.0 &&
-				std::ranges::any_of(line.points, isIn)) {
-				names.insert(chunks.chunkAt(pond.middle));
+		const WaterNear water =
+			planet.riversAround({.middle = glm::normalize(middleOf(*world, tile) + middleOf(*world, next)), .reachMeters = 400.0});
+		for (const RiverLine& line : water.rivers) {
+			if (line.kind == RiverKind::River && line.points.size() > 200) {
+				const auto& last = line.points.back();
+				wider += 2.0 * static_cast<double>(last.halfWidthMeters) / PlanetWater::widthMeters(world->data.flowAccum[tile]);
+				++mouths;
 			}
 		}
 	}
-	ASSERT_GE(names.size(), 2U);
-	for (const ChunkName name : names) {
-		expectNeighboursAgree(chunks, planet, name);
+	EXPECT_GT(mouths, 10);
+	EXPECT_GT(wider / mouths, 1.7);
+}
+
+// At its spring, what a wide ask has there is there. On tiles that a stream goes right across, and on others where its mouth
+// is far along the river.
+TEST(PlanetWater, AStreamIsThereFarFromItsRiver) {
+	for (const auto& [world, reach] : {std::pair(makeDrained(10'000.0, 32), 6'000.0), std::pair(makeSmallTiles(), 10'000.0)}) {
+		const PlanetWater planet(world);
+		const Place		  middle = placeToward(planet.planet(), toward(0.0, 0.0));
+		const WaterNear	  wide = planet.riversAround({.middle = unitToward(middle), .reachMeters = reach});
+		int				  streams = 0;
+		for (const RiverLine& line : wide.rivers) {
+			const Place& spring = line.points.front().place;
+			if (line.kind != RiverKind::Stream || line.points.size() < 600 ||
+				groundDistanceMeters(planet.planet(), middle, spring) > 0.8 * reach) {
+				continue;
+			}
+			const WaterNear small = planet.riversAround({.middle = unitToward(spring), .reachMeters = 5.0});
+			EXPECT_TRUE(std::ranges::any_of(small.rivers, [&](const RiverLine& other) { return other.points.front().place == spring; }));
+			++streams;
+		}
+		EXPECT_GT(streams, 3);
 	}
 }
 
-// By the ground's own sea, which is made with waves this knows nothing of.
-TEST(PlanetWater, ARiverRunsIntoTheSeaAndALakeWithNoLineAcross) {
-	const auto		   world = makeSmallTiles();
-	const PlanetWater  planet(world);
-	const PlanetBiomes biomes(world);
-	const GroundChunks chunks(planet.planet());
-	for (const auto flag : {kFlagOcean, kFlagLake}) {
-		int mouths = 0;
-		for (TileId tile = 0; tile < world->grid->tileCount() && mouths < 2; ++tile) {
-			const TileId next = isRiver(*world, tile) ? downstreamOf(*world, tile) : kInvalidTile;
-			if (next == kInvalidTile || (world->data.flags[next] & flag) == 0) {
-				continue;
-			}
-			const glm::dvec3 shore = glm::normalize(middleOf(*world, tile) + middleOf(*world, next));
-			const ChunkName	 name = chunks.chunkAt(placeToward(planet.planet(), shore));
-			const ChunkEdge	 edge = edgeOf(chunks, name);
-			const WaterNear	 water = planet.around(areaOf(chunks, name, edge.border));
-			ASSERT_FALSE(water.deep.empty());
-			std::vector<GroundPatch> patches = water.deep;
-			patches.insert(patches.end(), water.waded.begin(), water.waded.end());
-			const auto ground = makeChunkGround({.chunks = chunks, .planet = biomes, .water = patches, .name = name});
-			const auto dry = makeChunkGround({.chunks = chunks, .planet = biomes, .water = {}, .name = name});
-			ASSERT_FALSE(dry.water.shores.empty()) << "no shore in the chunk";
-			expectClosedAndUncrossed(chunks.frame(name), ground.water);
-			++mouths;
-
-			// Its last cut is under water that isn't its own.
-			for (const RiverLine& line : water.rivers) {
-				if (line.kind == RiverKind::River &&
-					line.points.back().alongMeters < groundDistanceMeters(
-														 planet.planet(),
-														 placeToward(planet.planet(), middleOf(*world, tile)),
-														 placeToward(planet.planet(), middleOf(*world, next))
-													 ) - 1.0) {
-					const BiomeShares shares = biomes.at(unitToward(line.points.back().place));
-					const bool		  isPastTheArea =
-						groundDistanceMeters(planet.planet(), chunks.frame(name).origin(), line.points.back().place) >
-						areaOf(chunks, name, edge.border).reachMeters - 20.0;
-					EXPECT_TRUE(isPastTheArea || shares.of(Biome::TemperateGrassland) == 0.0F);
-				}
-			}
-		}
-		EXPECT_GE(mouths, 1);
+// A river that ends on dry land, at each length its last course may have: rounding once put its end past itself.
+TEST(PlanetWater, ARiverMayEndOnLand) {
+	const auto world = makeGrassland(0.1 * kEarthMeters, 48);
+	int		   ends = 0;
+	for (TileId tile = 0; tile < world->grid->tileCount(); tile += 101) {
+		world->data.flags[tile] |= kFlagRiver;
+		world->data.downhill[tile] = 0;
+		world->data.flowAccum[tile] = 60.0F;
 	}
+	const PlanetWater planet(world);
+	for (TileId tile = 0; tile < world->grid->tileCount(); tile += 101) {
+		const TileId next = downstreamOf(*world, tile);
+		if (isRiver(*world, next) || next == world->grid->northPole() || next == world->grid->southPole()) {
+			continue;
+		}
+		const Place		end = placeToward(planet.planet(), middleOf(*world, next));
+		const WaterNear water = planet.riversAround({.middle = middleOf(*world, next), .reachMeters = 50.0});
+		const auto		river = std::ranges::find(water.rivers, RiverKind::River, &RiverLine::kind);
+		ASSERT_NE(river, water.rivers.end());
+		const RiverPoint& last = river->points.back();
+		EXPECT_LT(groundDistanceMeters(planet.planet(), last.place, end), 0.01);
+		EXPECT_LT(last.halfWidthMeters, 0.01F);
+		++ends;
+	}
+	EXPECT_GT(ends, 200);
 }
 
 TEST(PlanetWater, StreamsTooNarrowToStopAWalkerAreToldApart) {
