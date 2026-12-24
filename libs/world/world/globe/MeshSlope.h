@@ -4,6 +4,7 @@
 #include "MeshWindow.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <vector>
 
 namespace world::globe {
@@ -11,6 +12,9 @@ namespace world::globe {
 	// How steep a number is at each point of a window, per metre, from the points round it. On the window's outer ring some
 	// are missing, and what stands there means nothing.
 	std::vector<float> slopesOf(const GroundMesh& mesh, const MeshWindow& window, const std::vector<float>& values);
+
+	// Adds to some points of a window, marked with a 1, all that their slopes are read from.
+	void addSlopePoints(const GroundMesh& mesh, const MeshWindow& window, std::vector<std::uint8_t>& isWanted);
 
 	// Metres from an edge are only told this far.
 	inline constexpr float kFarthestFromEdge = 8.0F;

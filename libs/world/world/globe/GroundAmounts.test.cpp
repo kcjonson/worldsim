@@ -3,6 +3,7 @@
 #include "BiomeContest.h"
 #include "GroundSamples.test.h"
 #include "GroundTestWorld.h"
+#include "MeshSlope.h"
 #include "WaterDepth.h"
 
 #include <gtest/gtest.h>
@@ -66,4 +67,58 @@ TEST(GroundAmountsTests, FarShoresGiveOneDepth) {
 	EXPECT_EQ(
 		waterDepth(chunks.mesh(), window, std::vector{far, pond({0.0, 0.0}, 2000.0)}), std::vector<float>(window.size(), kWaterDepthReach)
 	);
+}
+
+// Each water is told on its own: one well inside another changes nothing.
+TEST(GroundAmountsTests, OneWaterDoesntHideAnother) {
+	const Planet	   planet(geometry::globe::testing::kEarthRadiusMillimeters);
+	const GroundChunks chunks(planet);
+	const ChunkName	   name{.band = 5, .number = 5};
+	const MeshWindow   window = chunks.window(name);
+	const auto		   inner = test_support::makeRiver({.planet = planet, .middle = chunks.frame(name).origin(), .lengthMeters = 30.0});
+	const auto		   outer = test_support::makeRiver({.planet = planet, .middle = chunks.frame(name).origin(), .widthMeters = 34.0});
+	auto			   both = inner;
+	both.insert(both.end(), outer.begin(), outer.end());
+	EXPECT_EQ(waterDepth(chunks.mesh(), window, both), waterDepth(chunks.mesh(), window, outer));
+}
+
+// 2.4 m up the bank on average, as the sheet's scattered tiles go, and between 1.8 and 3 m everywhere.
+TEST(GroundAmountsTests, MudIsAsWideAsTheSheets) {
+	const Planet						planet(geometry::globe::testing::kEarthRadiusMillimeters);
+	const GroundChunks					chunks(planet);
+	const worldgen::globe::PlanetBiomes uniform(test_support::makeUniform(planet, worldgen::Biome::HotDesert));
+	const MeshWindow					window = chunks.window({.band = 5, .number = 5});
+	const BiomeRegions					regions = biomeRegions({.mesh = chunks.mesh(), .window = window, .planet = uniform});
+	const auto							shareOfMud = [&](float metersFromWater) {
+		 const std::vector<float> depth(window.size(), -metersFromWater);
+		 const GroundCover cover = groundCover({.mesh = chunks.mesh(), .window = window, .biomes = regions, .depth = depth, .worldSeed = 1});
+		 return static_cast<double>(std::ranges::count(cover.here, std::uint8_t{0})) / static_cast<double>(window.size());
+	};
+	EXPECT_GT(shareOfMud(1.79F), 0.9); // the rest is rock
+	EXPECT_NEAR(shareOfMud(2.4F), shareOfMud(1.79F) / 2.0, 0.05);
+	EXPECT_EQ(shareOfMud(3.01F), 0.0);
+}
+
+// Where a biome ends, its patches don't.
+TEST(GroundAmountsTests, PatchesAreTheSameUpToABiomesEnd) {
+	const Planet						planet(geometry::globe::testing::kEarthRadiusMillimeters);
+	const GroundChunks					chunks(planet);
+	const worldgen::globe::PlanetBiomes uniform(test_support::makeUniform(planet, worldgen::Biome::TemperateGrassland));
+	const MeshWindow					window = chunks.window({.band = 5, .number = 5});
+	BiomeRegions						regions = biomeRegions({.mesh = chunks.mesh(), .window = window, .planet = uniform});
+	const auto							read = [&] {
+		 return groundCover({.mesh = chunks.mesh(), .window = window, .biomes = regions, .depth = {}, .worldSeed = 1}).amounts;
+	};
+	const std::vector<std::uint8_t> whole = read();
+	std::vector<float>&				meters = regions.land.front().meters;
+	meters.assign(window.size(), kFarthestFromEdge);
+	for (std::size_t number = 0; number < meters.size(); ++number) {
+		meters[number] = number % 97 < 40 ? -kFarthestFromEdge : kFarthestFromEdge;
+	}
+	const std::vector<std::uint8_t> cut = read();
+	std::int64_t					differing = 0;
+	for (std::size_t i = 0; i < whole.size(); ++i) {
+		differing += meters[i / kGroundSurfaces.size()] > 0.0F && whole[i] != cut[i] ? 1 : 0;
+	}
+	EXPECT_EQ(differing, 0);
 }
