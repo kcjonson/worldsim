@@ -1,4 +1,4 @@
-// The player visibility cover's logic on the null backend, so no GL: the record split into meshes at
+// The player visibility cover's logic, on the null backend but for the pixels at the end: the record split into meshes at
 // the 16-bit index limit, uploaded only when its epoch moves, and the layers a frame gathers from
 // the record's pending shapes and the colonists' sight.
 
@@ -8,9 +8,12 @@
 #include "assets/placement/RenderContext.h"
 
 #include "BaseShader.h"
+#include "world/rendering/GlTest.test.h"
 #include <ecs/EntityPosition.h>
 #include <cedar/backend/NullBackend.h>
+#include <cedar/backend/gl/GLBackend.h>
 #include <cedar/primitives/Primitives.h>
+#include <cedar/resources/RenderTarget.h>
 
 #include <ecs/World.h>
 #include <ecs/ColonyMembership.h>
@@ -38,11 +41,16 @@
 #include <bit>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <numbers>
 #include <optional>
+#include <set>
+#include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
 
@@ -817,4 +825,159 @@ TEST_F(VisibilityCoverTest, CameraLoadsChunksWithinReachOfSeenGround) {
 	visibility.setRevealed(true);
 	EXPECT_TRUE(loads(3, 2));
 	EXPECT_TRUE(loads(5, 0));
+}
+
+namespace {
+
+	// The cover as GL draws it over white, on ground whose chunks stand turned past their neighbours.
+	class VisibilityCoverPixelsTest : public VisibilityCoverTest {
+	  protected:
+		static constexpr int kSide = 640;
+
+		void SetUp() override {
+			failure = worldsim::test::startGlfw();
+			if (failure.empty()) {
+				window = worldsim::test::createHiddenWindow(64, "visibility-cover-test", failure);
+			}
+			if (window != nullptr) {
+				glfwMakeContextCurrent(window);
+				std::unique_ptr<cedar::backend::gl::GLBackend> backend = cedar::backend::gl::GLBackend::create();
+				ok = backend != nullptr;
+				failure = ok ? "" : "GLBackend::create failed";
+				if (ok) {
+					cedar::Primitives::init(std::move(backend), base_shader::source());
+				}
+			}
+			SKIP_OR_FAIL_WITHOUT_GL(*this);
+			vision.setUpdateInterval(1);
+			camera.setZoom(1.0F);
+		}
+		void TearDown() override {
+			if (ok) {
+				VisibilityCoverTest::TearDown();
+			}
+			if (window != nullptr) {
+				glfwDestroyWindow(window);
+			}
+		}
+
+		std::vector<std::uint8_t> drawn(float pixelsPerMeter) {
+			cedar::RenderTarget target =
+				cedar::RenderTarget::create(kSide, kSide, cedar::TextureFormat::Rgba8, cedar::RenderTarget::Attachments::ColourAndStencil);
+			target.begin();
+			cedar::Primitives::setViewport(kSide, kSide);
+			do {
+				cedar::Primitives::clear(cedar::Color::white());
+				cedar::Primitives::beginFrame();
+				cover->render(world, camera, kSide, kSide, pixelsPerMeter, 1.0F / 60.0F);
+				cedar::Primitives::endFrame();
+			} while (cover->seenFeather().counts().cellsWaiting > 0);
+			std::vector<std::uint8_t> pixels(static_cast<std::size_t>(kSide) * kSide * 4);
+			target.readPixels(pixels);
+			target.end();
+			return pixels;
+		}
+
+		struct Told {
+			int							   wrong = 0;
+			std::set<world::ChunkCoordinate> unseen; // the chunks with a pixel of each kind
+			std::set<world::ChunkCoordinate> edge;
+			std::set<world::ChunkCoordinate> deep;
+		};
+		// Every tenth pixel each way against the ground it is on, as that ground's own chunk stands. Where two chunks' turns
+		// lay one over the other, or part them, a pixel is on no one chunk's ground.
+		Told tell(float pixelsPerMeter) {
+			(void)drawn(pixelsPerMeter); // on the flat map, before the turns
+			camera.setOwnTurns(turns);
+			const std::vector<std::uint8_t> pixels = drawn(pixelsPerMeter);
+			const assets::RenderFrame		renderFrame(camera, kSide, kSide, pixelsPerMeter);
+			const assets::DrawBound			bound = worldview::coverDrawBound(world, renderFrame);
+			const double					pixel = 1.0 / static_cast<double>(pixelsPerMeter);
+			const double					feather = static_cast<double>(vision.sightTunables().sightFeatherMm) * 0.001;
+			std::vector<std::pair<world::WorldPoint, world::Footing>> chunks;
+			for (int north = -2; north < 2; ++north) {
+				for (int east = -2; east < 2; ++east) {
+					const world::WorldPoint corner = kLanding + glm::dvec2(east, north) * kChunk;
+					chunks.emplace_back(corner, camera.ground().footing(corner.chunk()));
+				}
+			}
+			const auto seenRound = [&](world::WorldPoint place, double radius) {
+				int seen = 0;
+				for (int step = 0; step < kSteps; ++step) {
+					const double angle = 2.0 * std::numbers::pi * step / kSteps;
+					seen += visibility.isSeen(place + glm::dvec2(std::cos(angle), std::sin(angle)) * radius) ? 1 : 0;
+				}
+				return seen;
+			};
+			Told told;
+			for (int y = 5; y < kSide; y += 10) {
+				for (int x = 5; x < kSide; x += 10) {
+					const glm::dvec2				 fromMiddle = (glm::dvec2(x, y) + 0.5 - kSide * 0.5) * pixel;
+					std::optional<world::WorldPoint> place;
+					bool							 alone = true;
+					for (const auto& [corner, footing] : chunks) {
+						const world::WorldPoint there = footing.place(fromMiddle);
+						const glm::dvec2		in = world::offsetExact(corner, there);
+						const double			clear = std::min({in.x, in.y, kChunk - in.x, kChunk - in.y});
+						alone = alone && std::abs(clear) > 2.0 * pixel && !(clear > 0.0 && place.has_value());
+						place = clear > 0.0 ? there : place;
+					}
+					if (!alone || !place.has_value()) {
+						continue;
+					}
+					const int  light = pixels[(static_cast<std::size_t>(kSide - 1 - y) * kSide + x) * 4];
+					const bool seen = visibility.isSeen(*place);
+					bool	   right = true;
+					if (!seen && seenRound(*place, 1.5 * pixel) == 0) {
+						right = light <= 2;
+						told.unseen.insert(place->chunk());
+					} else if (seen && seenRound(*place, 1.1 * feather + 1.5 * pixel) == kSteps) {
+						const glm::vec2 at = renderFrame.meters(camera.center()) + glm::vec2(fromMiddle);
+						right = light >= 125 && bound.meets({at.x, at.x, at.y, at.y}); // half the light, or all of it in sight
+						told.deep.insert(place->chunk());
+					} else if (seen && seenRound(*place, 0.25 * feather) < kSteps) {
+						right = light <= 85; // a quarter of the fade in, a quarter of the light
+						told.edge.insert(place->chunk());
+					}
+					if (!right && told.wrong++ < 5) {
+						ADD_FAILURE() << "light " << light << " at " << x << ", " << y << (seen ? ", seen" : ", unseen");
+					}
+				}
+			}
+			EXPECT_EQ(told.wrong, 0);
+			return told;
+		}
+
+		static constexpr double kChunk = world::kChunkWorldSize;
+		static constexpr int	kSteps = 12;
+
+		std::function<double(world::WorldPoint)> turns;
+		GLFWwindow*								 window = nullptr;
+		bool									 ok = false;
+		std::string								 failure;
+	};
+
+} // namespace
+
+// The landing and an open leg beside it, each over the corner of four chunks that stand 8 degrees apart.
+TEST_F(VisibilityCoverPixelsTest, TheSeenEdgeStandsAsEachChunkUnderItDoes) {
+	visibility.revealLanding(kLanding + glm::dvec2(14.0, 9.0), 30.0F);
+	walk(addColonist({-17.0F, -5.0F}), {-20.0F, -5.0F}, 0.5F);
+	camera.setCenter(kLanding + glm::dvec2(-4.0, 3.0));
+	turns = [](world::WorldPoint place) {
+		return (place.chunk().column() + place.chunk().row()) % 2 == 0 ? 0.0 : 8.0 * std::numbers::pi / 180.0;
+	};
+	const Told told = tell(6.0F);
+	ASSERT_EQ(cover->layers().pendingShapes, 1U);
+	EXPECT_EQ(told.unseen.size(), 4U);
+	EXPECT_EQ(told.edge.size(), 4U);
+	EXPECT_EQ(told.deep.size(), 4U);
+}
+
+// A chunk the box round the view's four corners misses, turned into the view at the far end of the one before it.
+TEST_F(VisibilityCoverPixelsTest, SeenGroundTurnedIntoTheViewIsDrawn) {
+	visibility.revealLanding(kLanding + glm::dvec2(430.0, 0.0), 60.0F);
+	camera.setCenter(kLanding + glm::dvec2(-20.0, 580.0));
+	turns = [](world::WorldPoint place) { return place.chunk().column() >= 0 ? 0.1 : 0.0; };
+	EXPECT_TRUE(tell(kSide / 1120.0F).deep.contains((kLanding + glm::dvec2(430.0, -10.0)).chunk()));
 }
