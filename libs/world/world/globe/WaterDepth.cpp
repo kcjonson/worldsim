@@ -92,7 +92,9 @@ namespace world::globe {
 			std::vector<glm::dvec3>	   spots;
 		};
 
-		void measure(const GroundMesh& mesh, const MeshWindow& window, const Link& link, Spots& spots, std::vector<Nearest>& nearest) {
+		// Whether any point is within reach of the line.
+		bool measure(const GroundMesh& mesh, const MeshWindow& window, const Link& link, Spots& spots, std::vector<Nearest>& nearest) {
+			bool			  isNear = false;
 			const RowLattice& rows = mesh.rows();
 			const double	  radius = rows.radiusMeters();
 			const glm::dvec3  from = glm::normalize(glm::dvec3(directionOf(link.from))) * radius;
@@ -127,15 +129,18 @@ namespace world::globe {
 					if (distance >= kWaterDepthReach) {
 						continue;
 					}
+					isNear = true;
 					// Where two lines meet, the corner is as near by both, and the one the point is more square to knows the side.
 					const double left = glm::dot(leftward, out);
 					const float	 facing = distance > 0.0F ? static_cast<float>(std::abs(left)) / distance : 1.0F;
 					Nearest&	 best = nearest[point];
 					if (distance < best.distance - 1.0e-5F || (distance < best.distance + 1.0e-5F && facing > best.facing)) {
-						best = {.distance = std::min(distance, best.distance), .facing = facing, .known = true, .inside = left > 0.0};
+						best = {.distance = best.distance, .facing = facing, .known = true, .inside = left > 0.0};
 					}
+					best.distance = std::min(distance, best.distance); // whichever line came first
 				}
 			}
+			return isNear;
 		}
 
 		// Whether a place is inside, by the lines crossed going south from it.
@@ -163,12 +168,20 @@ namespace world::globe {
 		const MeshWindow::Run&		 middle = window.run(middleRow);
 		const geometry::globe::Frame frame(mesh.planet(), mesh.place({.row = middleRow, .index = middle.first + middle.count / 2}));
 		Spots						 spots(window.size());
+		std::vector<Nearest>		 nearest(window.size());
 		for (const std::vector<Link>& outline : joinedOutlines(water)) {
-			std::vector<Nearest>						   nearest(window.size());
+			bool										   isNear = false;
 			std::vector<std::pair<glm::dvec2, glm::dvec2>> flat;
 			for (const Link& link : outline) {
-				measure(mesh, window, link, spots, nearest);
+				isNear = measure(mesh, window, link, spots, nearest) || isNear;
 				flat.emplace_back(frame.toMeters(link.from), frame.toMeters(link.to));
+			}
+			if (!isNear) {
+				// All of the window is on one side of it.
+				if (isInside(frame, flat, frame.origin())) {
+					std::ranges::fill(out, kWaterDepthReach);
+				}
+				continue;
 			}
 			for (std::int64_t row = window.firstRow(); row <= window.lastRow(); ++row) {
 				const MeshWindow::Run& run = window.run(row);
@@ -181,6 +194,7 @@ namespace world::globe {
 					out[number] = std::max(out[number], inside ? best.distance : -best.distance);
 				}
 			}
+			std::ranges::fill(nearest, Nearest{});
 		}
 		return out;
 	}
