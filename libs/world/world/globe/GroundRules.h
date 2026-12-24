@@ -32,9 +32,4 @@ namespace world::globe {
 	// One object for all biomes with the same rules. Water has sand under it, a wetland's islands tall grass.
 	const GroundRules& groundRulesOf(Biome biome);
 
-	inline constexpr std::size_t kPatchFields = static_cast<std::size_t>(generation::PatchField::Count);
-
-	// The longer of a field's two waves; the other is half as long and half as strong.
-	inline constexpr std::array<double, kPatchFields> kPatchWavelengthsMeters = {22.0, 12.0, 10.0, 16.0, 14.0};
-
 } // namespace world::globe

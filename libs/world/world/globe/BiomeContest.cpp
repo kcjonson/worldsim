@@ -64,12 +64,6 @@ namespace world::globe {
 			);
 		}
 
-		// 1 up to `from`, 0 past `to`.
-		float fade(float value, float from, float to) {
-			const float along = std::clamp((to - value) / (to - from), 0.0F, 1.0F);
-			return along * along * (3.0F - 2.0F * along);
-		}
-
 		struct Leads {
 			float first = std::numeric_limits<float>::lowest() / 4.0F;
 			float second = std::numeric_limits<float>::lowest() / 2.0F;
