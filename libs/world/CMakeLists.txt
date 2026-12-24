@@ -40,6 +40,7 @@ add_library(world
     world/globe/GroundAnswers.cpp
     world/globe/GroundChunks.cpp
     world/globe/GroundEdges.cpp
+    world/globe/GroundKeeper.cpp
     world/globe/GroundMesh.cpp
     world/globe/GroundNoise.cpp
     world/globe/GroundRules.cpp
