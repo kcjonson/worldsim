@@ -528,7 +528,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 			}
 			continue;
 		}
-		const worldview::PosedSprite posed = appearance != nullptr ? worldview::posedSprite(*ecsWorld, entity, appearance->defName, view) : worldview::PosedSprite{};
+		const worldview::PosedSprite posed = appearance != nullptr ? worldview::posedSprite(*ecsWorld, entity, appearance->defName, viewOf(ecsWorld, entity, view)) : worldview::PosedSprite{};
 		const glm::vec2 drawnAt = view.meters(posed.pose.point.value_or(location.point));
 		float dx = drawnAt.x - worldPos.x;
 		float dy = drawnAt.y - worldPos.y;

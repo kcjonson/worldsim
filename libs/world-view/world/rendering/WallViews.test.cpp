@@ -1455,7 +1455,7 @@ namespace {
 						most = std::max(most, std::abs(turn) * (static_cast<double>(side) / 1000.0) * std::numbers::sqrt2 * kBasePixelsPerMeter * zoom);
 					}
 				}
-				std::cout << "[ turn ] " << side / 1000 << " m at " << latitude << " degrees: undrawn turn moves a corner " << most << " px at most\n";
+				EXPECT_LT(most, 0.36) << side << " mm at " << latitude;
 			}
 			EXPECT_EQ(views->laidAgain(), 0U);
 			EXPECT_EQ(views->report().viewBuilds, 1U);
@@ -1469,12 +1469,11 @@ namespace {
 					const double moved = std::abs(views->drawnTurn(0)) * (static_cast<double>(side) / 1000.0) * std::numbers::sqrt2 * kBasePixelsPerMeter * zoom;
 					if (moved >= 1.0) {
 						first = latitude;
-						std::cout << "[ turn ] " << side / 1000 << " m: a corner first moves a whole pixel at " << latitude << " degrees, zoom " << zoom << "\n";
 						break;
 					}
 				}
 			}
-			EXPECT_GT(first, 80.0);
+			EXPECT_GT(first, 88.0) << "where a corner first moves a whole pixel";
 		}
 	}
 
@@ -1506,7 +1505,6 @@ namespace {
 				camera.setCenter(kLanding + glm::dvec2(east, 100.0));
 				look3072(zoom);
 			}
-			std::cout << "[ turn ] 64 houses 51 km from the pole, zoom " << zoom << ": laid again " << views->laidAgain() << "\n";
 			EXPECT_LE(views->laidAgain(), zoom == 3.0F ? 0U : 64U * 4U);
 		}
 	}
