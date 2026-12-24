@@ -313,7 +313,6 @@ TEST_F(MultiSystemGoalTest, RecipeWithInputsCreatesChildGoals) {
 	recipeWithInputs.workAmount = 100.0F;
 	recipeWithInputs.inputs.push_back(assets::RecipeInput{
 	    .defName = "Stick",
-	    .defNameId = 0,
 	    .count = 2});
 	assets::RecipeRegistry::Get().registerTestRecipe(recipeWithInputs);
 
@@ -359,7 +358,7 @@ TEST_F(MultiSystemGoalTest, PrestagedStoreMaterialsCreateNoChildGoalsAndUnblockC
 	recipeWithInputs.label = "Recipe With Inputs";
 	recipeWithInputs.stationDefName = "";
 	recipeWithInputs.workAmount = 100.0F;
-	recipeWithInputs.inputs.push_back(assets::RecipeInput{.defName = "Stick", .defNameId = 0, .count = 2});
+	recipeWithInputs.inputs.push_back(assets::RecipeInput{.defName = "Stick", .count = 2});
 	assets::RecipeRegistry::Get().registerTestRecipe(recipeWithInputs);
 
 	// A station whose store ALREADY holds the full recipe input (2 Sticks).
@@ -392,7 +391,7 @@ TEST_F(MultiSystemGoalTest, MultiUnitCraftReprovisionsBetweenUnitsAndCompletesAl
 	recipe.label = "Multi Unit Recipe";
 	recipe.stationDefName = "";
 	recipe.workAmount = 100.0F;
-	recipe.inputs.push_back(assets::RecipeInput{.defName = "Stick", .defNameId = 0, .count = 2});
+	recipe.inputs.push_back(assets::RecipeInput{.defName = "Stick", .count = 2});
 	assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 
 	// Station with a 3-unit job. createCraftingStation hardcodes quantity=1, so queue the job here.
@@ -480,7 +479,7 @@ TEST_F(MultiSystemGoalTest, HarvestableInputCreatesHarvestNotHaul) {
 	woodRecipe.label = "Wood Recipe";
 	woodRecipe.stationDefName = "";
 	woodRecipe.workAmount = 100.0F;
-	woodRecipe.inputs.push_back(assets::RecipeInput{.defName = "Wood", .defNameId = 0, .count = 1});
+	woodRecipe.inputs.push_back(assets::RecipeInput{.defName = "Wood", .count = 1});
 	assets::RecipeRegistry::Get().registerTestRecipe(woodRecipe);
 
 	// Resolution is memory-driven: a colonist must KNOW a harvestable source for the input to
@@ -530,7 +529,7 @@ TEST_F(MultiSystemGoalTest, LeftoverInOtherStationStoreDoesNotBlockHarvest) {
 	woodRecipe.label = "Wood Recipe";
 	woodRecipe.stationDefName = "";
 	woodRecipe.workAmount = 100.0F;
-	woodRecipe.inputs.push_back(assets::RecipeInput{.defName = "Wood", .defNameId = 0, .count = 1});
+	woodRecipe.inputs.push_back(assets::RecipeInput{.defName = "Wood", .count = 1});
 	assets::RecipeRegistry::Get().registerTestRecipe(woodRecipe);
 
 	// A colonist who KNOWS a TestTree (so the input CAN resolve to a Harvest).
@@ -584,7 +583,7 @@ TEST_F(MultiSystemGoalTest, UnknownSourceInputBecomesNoSource) {
 	woodRecipe.label = "Wood Recipe";
 	woodRecipe.stationDefName = "";
 	woodRecipe.workAmount = 100.0F;
-	woodRecipe.inputs.push_back(assets::RecipeInput{.defName = "Wood", .defNameId = 0, .count = 1});
+	woodRecipe.inputs.push_back(assets::RecipeInput{.defName = "Wood", .count = 1});
 	assets::RecipeRegistry::Get().registerTestRecipe(woodRecipe);
 
 	auto  station = createCraftingStation({0.0F, 0.0F}, "WoodRecipe");
@@ -632,7 +631,7 @@ TEST_F(MultiSystemGoalTest, NoSourceReresolvesToHarvestWhenSourceDiscovered) {
 	woodRecipe.label = "Wood Recipe";
 	woodRecipe.stationDefName = "";
 	woodRecipe.workAmount = 100.0F;
-	woodRecipe.inputs.push_back(assets::RecipeInput{.defName = "Wood", .defNameId = 0, .count = 1});
+	woodRecipe.inputs.push_back(assets::RecipeInput{.defName = "Wood", .count = 1});
 	assets::RecipeRegistry::Get().registerTestRecipe(woodRecipe);
 
 	auto  station = createCraftingStation({0.0F, 0.0F}, "WoodRecipe");
@@ -707,7 +706,7 @@ TEST_F(MultiSystemGoalTest, RecipeSwapRebuildsChildHierarchy) {
 	recipeA.label = "Recipe A";
 	recipeA.stationDefName = "";
 	recipeA.workAmount = 100.0F;
-	recipeA.inputs.push_back(assets::RecipeInput{.defName = "Stick", .defNameId = 0, .count = 2});
+	recipeA.inputs.push_back(assets::RecipeInput{.defName = "Stick", .count = 2});
 	assets::RecipeRegistry::Get().registerTestRecipe(recipeA);
 
 	assets::RecipeDef recipeB;
@@ -715,7 +714,7 @@ TEST_F(MultiSystemGoalTest, RecipeSwapRebuildsChildHierarchy) {
 	recipeB.label = "Recipe B";
 	recipeB.stationDefName = "";
 	recipeB.workAmount = 100.0F;
-	recipeB.inputs.push_back(assets::RecipeInput{.defName = "PlantFiber", .defNameId = 0, .count = 3});
+	recipeB.inputs.push_back(assets::RecipeInput{.defName = "PlantFiber", .count = 3});
 	assets::RecipeRegistry::Get().registerTestRecipe(recipeB);
 
 	uint32_t stickId = assetReg.getDefNameId("Stick");
@@ -774,7 +773,6 @@ TEST_F(MultiSystemGoalTest, GoalOwnershipIsSetCorrectly) {
 	recipeWithInputs.workAmount = 100.0F;
 	recipeWithInputs.inputs.push_back(assets::RecipeInput{
 	    .defName = "Stick",
-	    .defNameId = 0,
 	    .count = 1});
 	assets::RecipeRegistry::Get().registerTestRecipe(recipeWithInputs);
 
@@ -1058,7 +1056,7 @@ TEST_F(MultiSystemGoalTest, ACutNobodyCouldHaveTheToolForStaysOpen) {
 	assets::RecipeDef woodRecipe;
 	woodRecipe.defName = "WoodRecipe";
 	woodRecipe.workAmount = 100.0F;
-	woodRecipe.inputs.push_back(assets::RecipeInput{.defName = "Wood", .defNameId = 0, .count = 1});
+	woodRecipe.inputs.push_back(assets::RecipeInput{.defName = "Wood", .count = 1});
 	assets::RecipeRegistry::Get().registerTestRecipe(woodRecipe);
 
 	const auto member = [&] {
@@ -1173,7 +1171,7 @@ TEST_F(CraftingGoalSystemTest, JobRemovedReapsChildGoals) {
 	stickDef.itemProperties = assets::ItemProperties{};
 	stickDef.itemProperties->stackSize = 10;
 	assets::AssetRegistry::Get().registerTestDefinition(std::move(stickDef));
-	recipe.inputs.push_back(assets::RecipeInput{.defName = "Stick", .defNameId = 0, .count = 1});
+	recipe.inputs.push_back(assets::RecipeInput{.defName = "Stick", .count = 1});
 	assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 
 	auto  station = createCraftingStation({0.0F, 0.0F}, "ReapRecipe", 1);

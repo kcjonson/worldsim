@@ -402,8 +402,9 @@ namespace ecs {
 		void removeFromIndices(const GoalTask& goal);
 	};
 
-	/// How many more of an item a crafting station's next job needs: the recipe's count less what the
-	/// station store holds, 0 when the item is no input of it or nothing is queued. A craft root's
+	/// How many more of an item a crafting station's next job needs: the recipe's count, all its lines together, less what the
+	/// station store holds, 0 when the item is no input of it or nothing is queued. Of a group, only the material the unit in
+	/// progress has settled on, or each it may still settle on (CraftingJob). A craft root's
 	/// remaining need, and what a deposit into the station is metered to.
 	[[nodiscard]] uint32_t craftStationNeed(World& world, EntityID station, uint32_t itemDefNameId);
 

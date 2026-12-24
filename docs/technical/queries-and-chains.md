@@ -938,6 +938,8 @@ bursts of a low-mood behavior ([Bursts](#bursts)).
 The `<craft>` effect is one engine service with the rules the craft has:
 
 - Repeated input lines in a recipe are summed, and the sum is what the station must hold.
+- An input that takes any item of a group takes the one the job settled on, and a garment is made of it
+  ([Recipes with a choice of material](./crafting-provisioning-architecture.md#6-recipes-with-a-choice-of-material)).
 - Every input is checked at the start and again at completion; nothing is spent unless all are there.
 - Inputs are spent from the station's store.
 - Furniture is spawned packaged, through the deferred spawn queue, and placed by `place_packaged`.
@@ -1818,7 +1820,9 @@ The player's table of [work priorities](../design/game-systems/colonists/work-pr
 </colonyWork>
 ```
 
-A `<row>` has an `id` and a `label`, and holds rows to any depth, shown in the order written. It says what falls under it
+A `<row>` has an `id` and a `label`, may say what a colonist at it is `doing` ("felling trees", which the
+[conditions](../design/game-systems/colonists/clothing/conditions.md) for clothes read as "Colonist is felling trees"; without it,
+"at work: " and the label), and holds rows to any depth, shown in the order written. It says what falls under it
 with any number of `<match>` elements, whether or not it holds rows. What a match names is what a task must be:
 
 | Attribute | What it names |
@@ -2267,14 +2271,15 @@ The craft ships in `assets/config/work/crafting.xml`, category `crafting`:
 The craft's inputs come through the craft goal's children, a haul goal and a harvest goal per input,
 which `haul_pile`, `pull_from_container`, `cut_for_goal`, and `carry_in` serve with the station's store as their destination
 and the craft as their root, so any number of colonists provision one order in parallel through their
-in-flight claims and none over-delivers. The craft step holds the station's slot from selection, and
+in-flight claims and none over-delivers. For an input that takes any one cloth there are goals for each cloth there is enough
+of, and the first chain that starts on one settles it for the job; the goals for the others close at the next poll. The craft step holds the station's slot from selection, and
 the craft option is offered only for a station the creature can reach.
 
 Work whose acting action crafts is offered for its goal whether the goal waits on its materials or not, and its row
 reads the station as it stands at the decision, since the goal is kept up only at its system's poll: a station that is
 no working station (in its crate) or whose current job names no known recipe gives no row; one whose use area has no
 room on seen ground is a NoSource row reading `unexplored`; one whose store lacks an input of the job, the inputs
-summed, a NoSource row reading `awaiting`; any other is the option, Reserved while another holds the station's slot,
+summed, or whose job has not settled on a cloth, a NoSource row reading `awaiting`; any other is the option, Reserved while another holds the station's slot,
 its holder read as "station in use by" them. `{}` in a craft's text names the station's current job by its recipe's
 label. A craft whose station no longer holds the job's inputs when it starts ends with no refusal, so the crafter
 decides again at once.
@@ -2604,35 +2609,40 @@ under way does not put it down, until it is critical (`PlayerOrder::urgentAtWork
 
 ## Changing clothes
 
-A colonist is told what to put on and take off, and does it between jobs. Who chooses the garments, and why, is not
-decided here: `ecs::changeClothes(world, colonist, steps)` is the one entrance, and takes the garments in order, each
+A colonist is told what to put on and take off, and does it between jobs. Which garments, and why, is chosen elsewhere
+([When they choose](outfits.md#when-they-choose)): `ecs::changeClothes(world, colonist, steps)` is the one entrance, and takes the garments in order, each
 one to put on with the condition it goes on for, or one to take off. The condition stays with the garment while it is
 on (`UniqueItem::putOnFor`) and is cleared as it comes off. A garment that is on already only has its condition
-changed. What is no garment, somebody else's, on another colonist, or a shared one in a place they have never seen is
+changed, and is theirs again if nobody owned it. What is no garment, somebody else's, on another colonist, or a shared one in a place they have never seen is
 refused and returned. The steps replace the ones given before that aren't done; what is still to be put away, taken
 back, or put on again after a night is kept.
 
 ```xml
 <changeClothes putOn="put_on" takeOff="take_off" putAway="put_away" takeBack="take_back" rung="own_unfinished_work"
-               putAwayWithin="30"/>
+               putAwayWithin="30" stretchHours="4" stretchWithin="50" idleHours="1" replacesWithin="0.15" lookAgainHours="1"/>
 ```
 
 A behavior holds at most one `<changeClothes>`, and a creature's behaviors bring at most one between them. It names
 the chain that does each kind of step, the rung they are offered on, and how far, in metres, what came off is carried
-to be put away. The human's is `assets/config/behaviors/human/dressing.xml`. A creature with a chain that takes its gear
+to be put away. `stretchHours`, `stretchWithin`, and `idleHours` say what work is worth dressing for
+([A stretch of work](outfits.md#a-stretch-of-work)), `replacesWithin` how alike a garment and what it replaces must be
+([Letting go](outfits.md#letting-go)), and `lookAgainHours` how often somebody short of one looks round for it
+([Something turns up](outfits.md#something-turns-up)). The human's is `assets/config/behaviors/human/dressing.xml`. A creature with a chain that takes its gear
 off to sleep and no behavior with a `<changeClothes>` to put it on again is a load error.
 
 The steps not yet done are the colonist's `ClothesChange`. Each decision offers the first one that can be done, as an
 option whose target is the garment itself, wherever it lies or on them. It is offered while they are at nothing, idle,
 at a change of clothes already, or in a chain on its way to a sleep, never in the middle of another need's chain, work,
-an order, or an episode. With work of theirs set aside, goods still on them, or a crate in their arms it is offered on
+an order, or an episode. With a crate in their arms, or goods still on them that they would bring in next, it is offered on
 the idle rung, so that is finished first; what they laid by to sleep is the exception, and goes on before any work.
 Because the rung is above ordinary needs and work, a change once begun is gone through with, and an urgent need or a
 player's order cuts in: they go as they are, the garment they had fetched stays with them, and the steps left are
 offered again after.
 
 Somebody who would only go back to bed isn't dressed first. While a sleep is on offer, or is what they are at, no step
-is offered unless there is work they can take that ranks above it.
+is offered unless there is work they can take that ranks above it. A step chosen for bed (`ClothesStep::beforeBed`) is the
+other way round: it is offered only when that sleep is what they would do next, on its rung and ahead of it, whatever work
+the sleep takes them from, and not once they are about to drop.
 
 - A step whose garment is gone, given to somebody else, on somebody else, or needs both hands to carry is over, with a
   line in the log.

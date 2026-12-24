@@ -52,6 +52,12 @@ add_library(world-sim-game STATIC
     # Game scene UI - dialogs
     scenes/game/ui/dialogs/ColonistDetailsDialog.cpp
     scenes/game/ui/dialogs/ColonistDetailsModel.cpp
+    scenes/game/ui/dialogs/ConditionsDialog.cpp
+    scenes/game/ui/dialogs/ConditionsModel.cpp
+    scenes/game/ui/dialogs/conditions/ConditionHoursMenu.cpp
+    scenes/game/ui/dialogs/conditions/ConditionOutfitMenu.cpp
+    scenes/game/ui/dialogs/conditions/ConditionPicker.cpp
+    scenes/game/ui/dialogs/conditions/ConditionRow.cpp
     scenes/game/ui/dialogs/CraftingDialog.cpp
     scenes/game/ui/dialogs/CraftingDialogModel.cpp
     scenes/game/ui/dialogs/DialogSize.cpp
@@ -137,6 +143,7 @@ add_library(world-sim-game STATIC
     scenes/game/dev/CameraCommand.cpp
     scenes/game/dev/CameraStateJson.cpp
     scenes/game/dev/ChunkMemoryJson.cpp
+    scenes/game/dev/ClothingCommand.cpp
     scenes/game/dev/ConstructionStateJson.cpp
     scenes/game/dev/DevCommandHandler.cpp
     scenes/game/dev/DevJson.cpp
@@ -152,7 +159,6 @@ add_library(world-sim-game STATIC
     scenes/game/dev/GpuHoldCommand.cpp
     scenes/game/dev/GroundRefusal.cpp
     scenes/game/dev/ItemsStateJson.cpp
-    scenes/game/dev/OutfitCommand.cpp
     scenes/game/dev/DevCoordinate.cpp
     scenes/game/dev/TestBase.cpp
     scenes/game/dev/ViewConfigCommand.cpp
@@ -224,6 +230,7 @@ if(BUILD_TESTING)
         scenes/game/dev/CameraCommand.test.cpp
         scenes/game/dev/CameraStateJson.test.cpp
         scenes/game/dev/ChunkMemoryJson.test.cpp
+        scenes/game/dev/ClothingCommand.test.cpp
         scenes/game/dev/ConstructionStateJson.test.cpp
         scenes/game/dev/DevJson.test.cpp
         scenes/game/dev/DevParams.test.cpp
@@ -233,7 +240,6 @@ if(BUILD_TESTING)
         scenes/game/dev/GarmentMoves.test.cpp
         scenes/game/dev/GiveShortfall.test.cpp
         scenes/game/dev/ItemsStateJson.test.cpp
-        scenes/game/dev/OutfitCommand.test.cpp
         scenes/game/dev/GpuHoldCommand.test.cpp
         scenes/game/dev/GroundRefusal.test.cpp
         scenes/game/dev/DevCoordinate.test.cpp
@@ -273,6 +279,7 @@ if(BUILD_TESTING)
         scenes/game/ui/adapters/TaskRowText.test.cpp
         scenes/game/ui/adapters/TimeAdapter.test.cpp
         scenes/game/ui/dialogs/ColonistDetailsModel.test.cpp
+        scenes/game/ui/dialogs/ConditionsModel.test.cpp
         scenes/game/ui/dialogs/CraftingDialogModel.test.cpp
         scenes/game/ui/dialogs/EquippedModel.test.cpp
         scenes/game/ui/dialogs/StorageConfigDialogModel.test.cpp

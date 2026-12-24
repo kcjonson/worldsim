@@ -182,17 +182,26 @@ if(BUILD_TESTING)
         else()
             target_compile_options(assets-tests PRIVATE -O0 -g)
         endif()
-        worldsim_add_test(assets-tests assets-tests)
-        worldsim_test_data(assets-tests assets)
-        # TIMEOUT is the only hang guard: the async-load and chunk-placement waits
-        # have no deadline of their own (AssetRegistry.test.h).
-        # The Quick Start chunk pin (QuickStartChunks, skipped without the planet) runs in
-        # this process too, and the calibration below was taken with it in one of its own.
-        # Calibration (2026-12-19, Debug, Windows CI, ctest -j4): 136-468 s over sixteen
-        # runs (median 245), and 631 s on a runner about 2x slow. 1600 s is 2.5x that.
-        # If the wall time grows, remeasure and keep TIMEOUT at least 2.5x the time on a
+        # gtest shards, as sim-tests runs, so `ctest -j4` runs them side by side; gtest deals
+        # the tests out round-robin by index.
+        #
+        # TIMEOUT is per shard, and it is the only hang guard: the async-load and
+        # chunk-placement waits have no deadline of their own (AssetRegistry.test.h).
+        # Calibration (2026-12-23, Debug, Windows CI, ctest -j4): unsharded, 660-1490 s over
+        # eight runs, and a 1600 s timeout on a runner about 2x slow. That run's 773 finished
+        # tests of 829, dealt as gtest deals them, give shards of 237 to 561 s. 1600 s is 2.8x
+        # the slowest.
+        # If shard times grow, remeasure and keep TIMEOUT at least 2.5x the slowest shard on a
         # 2x-slow runner.
-        set_tests_properties(assets-tests PROPERTIES TIMEOUT 1600)
+        set(ASSETS_TESTS_SHARDS 4)
+        math(EXPR assetsTestsLastShard "${ASSETS_TESTS_SHARDS} - 1")
+        foreach(shard RANGE ${assetsTestsLastShard})
+            worldsim_add_test(assets-tests-${shard} assets-tests)
+            set_tests_properties(assets-tests-${shard} PROPERTIES
+                TIMEOUT 1600
+                ENVIRONMENT "GTEST_TOTAL_SHARDS=${ASSETS_TESTS_SHARDS};GTEST_SHARD_INDEX=${shard}")
+            worldsim_test_data(assets-tests-${shard} assets)
+        endforeach()
     endif()
 
     if(ASSETS_BENCHMARK_SOURCES)

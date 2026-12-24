@@ -80,28 +80,19 @@ namespace ecs {
 			return geometry::forestLimitedDepth(geometry::forestRawDepth(eyeMm, radiusMm, bodies, sightForest), radiusMm, sightForest);
 		}
 
-		/// The recipe learning `newlyLearnedId` unlocks: one that is not innate, has it as an input, and whose
-		/// inputs the colonist now all knows. None when there is none.
+		/// The recipe learning `newlyLearnedId` unlocks: one that is not innate, has an input he knew nothing for until now, and
+		/// whose inputs the colonist now all knows, a group by any one of its items. None when there is none.
 		const assets::RecipeDef* recipeUnlockedBy(
 			const Knowledge& knowledge,
 			uint32_t newlyLearnedId,
-			const assets::AssetRegistry& registry,
 			const assets::RecipeRegistry& recipeRegistry
 		) {
 			for (const auto& [defName, recipe] : recipeRegistry.allRecipes()) {
 				if (recipe.innate) {
 					continue;
 				}
-				bool hasNewInput = false;
-				std::vector<uint32_t> inputIds;
-				for (const auto& input : recipe.inputs) {
-					uint32_t inputId = registry.getDefNameId(input.defName);
-					inputIds.push_back(inputId);
-					if (inputId == newlyLearnedId) {
-						hasNewInput = true;
-					}
-				}
-				if (hasNewInput && knowledge.knowsAll(inputIds)) {
+				const auto knows = [&](uint32_t item) { return knowledge.knows(item); };
+				if (recipe.isUnlockedBy(newlyLearnedId, knows)) {
 					return &recipe;
 				}
 			}
@@ -657,7 +648,7 @@ namespace ecs {
 		}
 		auto& registry = assets::AssetRegistry::Get();
 		m_learnedScratch.push_back({.colonist = observer, .kind = DiscoveryKind::NewKind, .definition = defNameId});
-		const assets::RecipeDef* recipe = recipeUnlockedBy(knowledge, defNameId, registry, assets::RecipeRegistry::Get());
+		const assets::RecipeDef* recipe = recipeUnlockedBy(knowledge, defNameId, assets::RecipeRegistry::Get());
 		if (recipe == nullptr) {
 			return;
 		}

@@ -417,7 +417,7 @@ namespace ecs {
 				assets::RecipeDef recipe;
 				recipe.defName = kRecipeDefName;
 				recipe.label = recipe.defName;
-				recipe.inputs.push_back({"Berry", 0, 3});
+				recipe.inputs.push_back({"Berry", 3});
 				recipe.workAmount = assets::kTestRecipeWorkAmount;
 				assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 			}

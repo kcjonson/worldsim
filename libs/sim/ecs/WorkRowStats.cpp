@@ -342,6 +342,9 @@ namespace ecs {
 					const GoalTask* haul = nullptr;
 					const GoalTask* cut = nullptr;
 				};
+				const auto*				 queue = root.type == GoalType::Craft ? world.getComponent<WorkQueue>(root.destinationEntity) : nullptr;
+				const CraftingJob*		 job = queue != nullptr ? queue->getNextJob() : nullptr;
+				const assets::RecipeDef* recipe = job != nullptr ? assets::RecipeRegistry::Get().getRecipe(job->recipeDefName) : nullptr;
 				std::map<uint32_t, Ways> wanted;
 				for (const GoalTask* child : goals.getChildGoals(root.id)) {
 					++count.reads.goals;
@@ -349,10 +352,22 @@ namespace ecs {
 					if (!bringsGoods(*child) || child->status == GoalStatus::Blocked || child->acceptedDefNameIds.empty()) {
 						continue;
 					}
+					// The wait for enough of one of several, which nothing is brought for yet.
+					if (child->acceptedDefNameIds.size() > 1) {
+						if (recipe != nullptr && recipe->choice() != nullptr) {
+							count.missingGroup[root.id] = recipe->choice()->group;
+						}
+						continue;
+					}
 					Ways& ways = wanted[child->acceptedDefNameIds.front()];
 					(child->type == GoalType::Haul ? ways.haul : ways.cut) = child;
 				}
+				// Of the materials a craft may still settle on, only one will be brought.
+				bool choiceCounted = false;
 				for (const auto& [item, ways] : wanted) {
+					if (job != nullptr && std::ranges::find(job->openMaterials, item) != job->openMaterials.end() && std::exchange(choiceCounted, true)) {
+						continue;
+					}
 					const uint32_t need = goals.remainingNeed(world, root.id, item, NeedBasis::Stock);
 					Coming		   coming = inHandFor(root, item, need);
 					takeStock(coming, root, item, need, std::nullopt);
@@ -967,10 +982,17 @@ namespace ecs {
 		if (goal->status == GoalStatus::NowhereToStand) {
 			return {.stall = WorkStall::Unreachable};
 		}
-		if (const auto lacks = count.missing.find(goal->id); work.item == 0 && lacks != count.missing.end()) {
+		const auto lacks = count.missing.find(goal->id);
+		const auto lacksOneOf = count.missingGroup.find(goal->id);
+		if (work.item == 0 && (lacks != count.missing.end() || lacksOneOf != count.missingGroup.end())) {
 			WorkStallReason reason{.stall = WorkStall::Missing};
-			for (const uint32_t item : lacks->second) {
-				reason.missing.push_back({.item = item});
+			if (lacks != count.missing.end()) {
+				for (const uint32_t item : lacks->second) {
+					reason.missing.push_back({.item = item});
+				}
+			}
+			if (lacksOneOf != count.missingGroup.end()) {
+				reason.missing.push_back({.group = lacksOneOf->second});
 			}
 			return reason;
 		}

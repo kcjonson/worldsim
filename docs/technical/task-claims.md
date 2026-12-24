@@ -828,7 +828,7 @@ Remaining need is target minus what has landed at the destination, per item:
 | Root | Target | Landed |
 |---|---|---|
 | Storage umbrella | to haul known stock: the item's configured max, or physical room when none is set; to stock by harvesting: the minimum of the rule naming the item, or its max when that is lower (a category wildcard's minimum never drives cutting) | stored quantity of the item in the storage container |
-| Craft | the station's next job's bill of materials | station store contents |
+| Craft | the station's next job's bill of materials; for an input that takes any one of a group, the item the job settled on, or while it hasn't, each item there is enough of | station store contents |
 | Construction umbrella | the blueprint manifest, for materials that are due | `delivered[]` |
 
 Storage need is bounded per item and by the storage container's slots through the destination check above, so

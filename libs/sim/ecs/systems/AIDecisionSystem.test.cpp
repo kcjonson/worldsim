@@ -5,6 +5,7 @@
 #include "AIDecisionSystem.h"
 #include "ChainClaims.h"
 #include "ColonyStock.h"
+#include "CraftMaterials.h"
 #include "../Ownership.h"
 #include "../UniqueItems.h"
 #include <construction/ConstructionPoints.test.h>
@@ -469,7 +470,7 @@ namespace ecs::test {
 			assets::RecipeDef recipe;
 			recipe.defName = "Recipe_Need_" + item;
 			recipe.label = recipe.defName;
-			recipe.inputs.push_back({item, 0, count});
+			recipe.inputs.push_back({item, count});
 			recipe.workAmount = assets::kTestRecipeWorkAmount;
 			assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 			world->addComponent<WorkQueue>(station).addJob(recipe.defName, 1);
@@ -5912,7 +5913,7 @@ namespace ecs::test {
 			assets::RecipeDef recipe;
 			recipe.defName	  = "Recipe_LongCraft";
 			recipe.label	  = recipe.defName;
-			recipe.inputs.push_back({"Berry", 0, 1});
+			recipe.inputs.push_back({"Berry", 1});
 			recipe.workAmount = assets::kJobWorkTicksPerGameMinute * 60.0F * gameHours;
 			assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 			GoalTaskRegistry::Get().clear();
@@ -8802,6 +8803,50 @@ namespace ecs::test {
 		EXPECT_EQ(describeOption(*world, *wood), "Cutting Flora_RegrowOak for RegrowWood (regrowing)");
 	}
 
+	// What a craft could be made of leaves out goods across the river, though nobody has yet looked for a way to them, and
+	// though somebody over there could pick them up or has them in their pack. What a bench over there waits for comes out
+	// of those and holds nothing back here.
+	TEST_F(AIDecisionRiverTest, ACraftCountsNoGoodsAcrossTheRiver) {
+		auto& registry = assets::AssetRegistry::Get();
+		registerStorageDef(registry, "StorageContainer");
+		const uint32_t	wood = registerPullItem(registry, "Wood");
+		const uint32_t	containerDefId = registry.getDefNameId("StorageContainer");
+		const glm::vec2 across = northBank(0.0F);
+		makeStorageContainer(across, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/4);
+		const auto colonist = makeColonistBetweenRivers();
+		addKnownEntity(colonist, across, containerDefId, assets::CapabilityType::Storage);
+		const EntityID station = world->createEntity();
+		ecs::setPosition(*world, station, kLanding + kStart);
+		world->addComponent<WorkQueue>(station);
+		world->addComponent<Inventory>(station, Inventory::createForStorage());
+		assets::RecipeDef recipe;
+		recipe.defName = "Recipe_Shelf";
+		recipe.inputs = {{"Wood", 4}};
+		assets::RecipeRegistry::Get().registerTestRecipe(recipe);
+		const auto& shelf = *assets::RecipeRegistry::Get().getRecipe("Recipe_Shelf");
+
+		EXPECT_FALSE(CraftMaterials(*world).enough(station, shelf, wood));
+		EXPECT_TRUE(CraftMaterials(*world).enoughOnceReached(station, shelf, wood));
+
+		const auto neighbour = makeColonistBetweenRivers();
+		ecs::setPosition(*world, neighbour, kLanding + northBank(2.0F));
+		EXPECT_FALSE(CraftMaterials(*world).enough(station, shelf, wood)) << "in reach of somebody who can't get to the bench";
+		addItem(*world->getComponent<Inventory>(neighbour), "Wood", 4);
+		EXPECT_FALSE(CraftMaterials(*world).enough(station, shelf, wood)) << "in the pack of somebody who can't";
+
+		makeStorageContainer(kReachable, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/4);
+		addKnownEntity(colonist, kReachable, containerDefId, assets::CapabilityType::Storage);
+		EXPECT_TRUE(CraftMaterials(*world).enough(station, shelf, wood));
+
+		const EntityID theirs = world->createEntity();
+		ecs::setPosition(*world, theirs, kLanding + northBank(-3.0F));
+		world->addComponent<WorkQueue>(theirs).addJob("Recipe_Shelf", 1);
+		world->addComponent<Inventory>(theirs, Inventory::createForStorage());
+		CraftMaterials materials(*world);
+		EXPECT_TRUE(materials.enough(station, shelf, wood)) << "their bench has goods of its own";
+		EXPECT_TRUE(materials.enough(theirs, shelf, wood));
+	}
+
 	// A high storage container pulls from two low storage containers, the better-ranked one across the river. The one pull option
 	// falls back to the storage container on his side, which is chosen in the same decision.
 	TEST_F(AIDecisionRiverTest, PullFallsBackPastAnUnreachableStorageContainerInOneDecision) {
@@ -10411,7 +10456,7 @@ namespace ecs::test {
 			assets::RecipeDef recipe;
 			recipe.defName = "Recipe_BerryNeed";
 			recipe.label   = recipe.defName;
-			recipe.inputs.push_back({"Berry", 0, 3});
+			recipe.inputs.push_back({"Berry", 3});
 			recipe.workAmount = assets::kTestRecipeWorkAmount;
 			assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 		}
@@ -11982,7 +12027,7 @@ namespace ecs::test {
 		assets::RecipeDef recipe;
 		recipe.defName = "Recipe_StoneThree";
 		recipe.label   = recipe.defName;
-		recipe.inputs.push_back({"Stone", 0, 3});
+		recipe.inputs.push_back({"Stone", 3});
 		recipe.workAmount = assets::kTestRecipeWorkAmount;
 		assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 		world->addComponent<WorkQueue>(station).addJob(recipe.defName, 1);
@@ -13452,7 +13497,7 @@ namespace ecs::test {
 			assets::RecipeDef recipe;
 			recipe.defName = recipeName;
 			recipe.label   = recipeName;
-			recipe.inputs.push_back({"Stone", 0, count});
+			recipe.inputs.push_back({"Stone", count});
 			recipe.workAmount = assets::kTestRecipeWorkAmount;
 			assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 			world->addComponent<WorkQueue>(e).addJob(recipeName, 1);
@@ -14033,7 +14078,7 @@ namespace ecs::test {
 		assets::RecipeDef recipe;
 		recipe.defName = "Recipe_BerryNeed";
 		recipe.label = recipe.defName;
-		recipe.inputs.push_back({"Berry", 0, 3});
+		recipe.inputs.push_back({"Berry", 3});
 		recipe.workAmount = assets::kTestRecipeWorkAmount;
 		assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 		const EntityID station = world->createEntity();

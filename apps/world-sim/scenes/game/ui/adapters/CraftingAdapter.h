@@ -15,10 +15,13 @@
 #include <assets/RecipeRegistry.h>
 #include <ecs/EntityID.h>
 #include <ecs/World.h>
+#include <ecs/components/WorkQueue.h>
+#include <ecs/systems/CraftMaterials.h>
 #include <queries/QueryEvaluator.h>
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <unordered_map>
@@ -27,8 +30,11 @@
 
 namespace world_sim {
 
-/// Callback type for queuing a recipe at a station
-using QueueRecipeCallback = std::function<void(const std::string& recipeDefName, uint32_t quantity)>;
+/// Queue `quantity` of a recipe at a station, made of the item `onlyMaterial` and no other; 0 for whichever will do.
+using QueueRecipeCallback = std::function<void(const std::string& recipeDefName, uint32_t quantity, uint32_t onlyMaterial)>;
+
+/// Cancel a station's job for a recipe ordered in `onlyMaterial`, 0 for one ordered in any.
+using CancelJobCallback = std::function<void(const std::string& recipeDefName, uint32_t onlyMaterial)>;
 
 /// What a crafting station's work can be sourced from, by defNameId.
 struct ObtainableMaterials {
@@ -39,6 +45,9 @@ struct ObtainableMaterials {
 	/// Items not obtainable though a colonist knows a harvestable that yields them: the tool type
 	/// ("Axe") none of the colonists who know one holds or could get, by item.
 	std::unordered_map<uint32_t, std::string> missingTool;
+	/// The station it is for, and whether there is enough of one material for a recipe there with a choice of them.
+	ecs::EntityID station;
+	ecs::CraftMaterials choices;
 };
 
 /// Collect every material a colonist could bring to `station` now, and for those none could, the tool
@@ -65,22 +74,41 @@ struct ObtainableMaterials {
 
 /// An item the colony can't source: a recipe's input, or one a storage container's rule names.
 struct UnobtainableItem {
-	std::string defName;
+	std::string label;
 	/// The tool type none of the colonists who know a source of it could have; empty when no source is known.
 	std::string missingTool;
+	/// The item group ("cloth") an input takes any one item of, when some is known and no one item is enough.
+	std::string tooFewOfOne;
 };
 
 /// The tool type none of the colonists who know a source of itemDefName could have; empty when a
 /// colonist could bring it, or no source is known.
 [[nodiscard]] const std::string& missingToolFor(const ObtainableMaterials& materials, const std::string& itemDefName);
 
+/// What the player reads for `input` of a recipe ordered in `onlyMaterial`: "Any Cloth", or "Reed Cloth" when it is
+/// ordered in that.
+[[nodiscard]] std::string inputLabel(const assets::RecipeInput& input, uint32_t onlyMaterial);
+
+/// Why the colony can't source `input` of `recipe` ordered in `onlyMaterial` (0 for any); nullopt when it can. An input
+/// with a choice is sourced when there is enough of one item, by the rule the station waits on (ecs::CraftMaterials).
+[[nodiscard]] std::optional<UnobtainableItem>
+unobtainable(ObtainableMaterials& materials, const assets::RecipeDef& recipe, const assets::RecipeInput& input, uint32_t onlyMaterial);
+
 /// The recipe's inputs the colony can't source, in the recipe's order (empty = all sourced).
-[[nodiscard]] std::vector<UnobtainableItem> unobtainableInputs(const ObtainableMaterials& materials, const assets::RecipeDef& recipe);
+[[nodiscard]] std::vector<UnobtainableItem>
+unobtainableInputs(ObtainableMaterials& materials, const assets::RecipeDef& recipe, uint32_t onlyMaterial);
 
 /// Why a recipe with these unobtainable inputs waits, as the station's panel and the dialog's queue
-/// say it after "Blocked: ": "no materials found nearby" when an input has no known source, "needs a
-/// tool" when a tool is all that is missing; empty when nothing is.
+/// say it after "Blocked: ": "no materials found nearby" when an input has no known source, "not enough of one
+/// cloth" when there is some and too little of each, "needs a tool" when a tool is all that is missing; empty
+/// when nothing is.
 [[nodiscard]] std::string blockedReason(const std::vector<UnobtainableItem>& missing);
+
+/// Why an input that takes any one item of `group` waits with some known: "not enough of one cloth".
+[[nodiscard]] std::string tooFewOfOneText(const std::string& group);
+
+/// An order's name: its recipe's, and the material it is limited to ("Shirt in Reed Cloth").
+[[nodiscard]] std::string orderLabel(const ecs::CraftingJob& job);
 
 /// The heading over materials no colonist knows a source of, on the station's panel and a structure's.
 inline constexpr const char* kUnknownSourceHeading = "No known source for";

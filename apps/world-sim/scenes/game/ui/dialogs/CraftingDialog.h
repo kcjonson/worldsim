@@ -1,8 +1,8 @@
 #pragma once
 
 // CraftingDialog - a crafting station's recipes and queue, a modal sitka::Dialog in three columns: the
-// recipe list (dimmed where the colony lacks an input), the selected recipe's details with a quantity
-// picker and Add to Queue, and the running job's progress over the queue with a Cancel for each job. It
+// recipe list (dimmed where the colony lacks an input), the selected recipe's details with a Select for the
+// material where it takes any of several, a quantity picker and Add to Queue, and the running job's progress over the queue with a Cancel for each job. It
 // stays open after adding, for batches. It is as wide as its columns and as tall as the tallest of them
 // needs, whichever recipe is chosen and with its station blocked or not, measured when it opens and
 // held until it closes; a queue that outgrows that scrolls. The game runs on while it is open, and
@@ -15,6 +15,7 @@
 #include <ecs/World.h>
 #include <sitka/components/Button.h>
 #include <sitka/components/Dialog.h>
+#include <sitka/components/Select.h>
 #include <sitka/shapes/Text.h>
 
 #include <functional>
@@ -26,9 +27,9 @@ namespace world_sim {
 	  public:
 		struct Args {
 			// The player closed it: its close button, cancel or a press on the scrim. Not called by close().
-			std::function<void()>								  onClose;
-			QueueRecipeCallback									  onQueueRecipe; // a recipe and how many to queue
-			std::function<void(const std::string& recipeDefName)> onCancelJob;
+			std::function<void()> onClose;
+			QueueRecipeCallback	  onQueueRecipe;
+			CancelJobCallback	  onCancelJob;
 		};
 
 		explicit CraftingDialog(const Args& args);
@@ -60,17 +61,18 @@ namespace world_sim {
 		void closed();
 
 		void selectRecipe(const std::string& defName);
+		void chooseMaterial(const std::string& defName);
 		void changeQuantity(int delta);
 		void addToQueue();
 
-		std::function<void()>					onClose;
-		QueueRecipeCallback						onQueueRecipe;
-		std::function<void(const std::string&)> onCancelJob;
+		std::function<void()> onClose;
+		QueueRecipeCallback	  onQueueRecipe;
+		CancelJobCallback	  onCancelJob;
 
 		CraftingDialogModel model;
 		bool				fresh = false;			// opened or moved, so everything shows after the next refresh
 		bool				sized = false;			// this opening's size is worked out
-		bool				detailsChanged = false; // a selection, shown after the next refresh
+		bool				detailsChanged = false; // a recipe or material chosen, shown after the next refresh
 		bool				stationBlocked = false; // its station has nowhere to stand: no new order
 
 		sitka::Ref<sitka::Dialog>	   dialog;
@@ -84,6 +86,7 @@ namespace world_sim {
 		sitka::Ref<sitka::Text>	   description;
 		sitka::Ref<sitka::Component> requiresSection;
 		sitka::Ref<sitka::Component> materials;
+		sitka::Ref<sitka::Select>	   madeOf;
 		sitka::Ref<sitka::Component> producesSection;
 		sitka::Ref<sitka::Component> outputs;
 		sitka::Ref<sitka::Text>	   workTime;

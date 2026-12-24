@@ -200,6 +200,11 @@ namespace world_sim {
 				entryWarnings.push_back("[outfits] " + warning);
 			}
 			load.clothingConditions = std::move(clothing.conditions);
+			outfits::OutfitWeightsLoad weights = outfits::loadOutfitWeights(configRoot / "outfits" / "weights.xml");
+			for (const std::string& error : weights.errors) {
+				load.errors.push_back("[outfits] " + error);
+			}
+			load.outfitWeights = weights.weights;
 		}
 
 		// Entries name traits, kinds, and thought types, which the colonist rules load after them.

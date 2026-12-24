@@ -10,6 +10,7 @@ add_library(sim
     ecs/systems/VisionSystem.cpp
     ecs/systems/AIDecisionSystem.cpp
     ecs/systems/ChainOptions.cpp
+    ecs/systems/ClothesChoosing.cpp
     ecs/systems/LowMoodEpisodes.cpp
     ecs/systems/Bumping.cpp
     ecs/systems/ActionSystem.cpp
@@ -28,6 +29,7 @@ add_library(sim
     ecs/systems/ColonyHarvest.cpp
     ecs/systems/ColonyStock.cpp
     ecs/systems/ColonySupply.cpp
+    ecs/systems/CraftMaterials.cpp
     ecs/systems/CraftingGoalSystem.cpp
     ecs/systems/BuildGoalSystem.cpp
     ecs/systems/ConstructionSystem.cpp
@@ -120,6 +122,8 @@ add_library(sim
     construction/WallStand.cpp
     nav/NavInputBuilder.cpp
     nav/RouteQueue.cpp
+    nav/globe/NavFeed.cpp
+    nav/globe/NavOutlines.cpp
     outfits/ChooseClothes.cpp
     outfits/ClothingConditions.cpp
     outfits/ColonyOutfits.cpp

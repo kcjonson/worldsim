@@ -42,6 +42,7 @@ namespace world_sim {
 			// The player closed it: its close button, cancel or the footer's Close. Not called by close().
 			std::function<void()> onClose;
 			std::function<void(ecs::EntityID)> onWorkPriorities; // the footer's, for the colonist shown
+			std::function<void(ecs::EntityID)> onConditions;	 // the Equipped tab's, for the same
 		};
 
 		explicit ColonistDetailsDialog(const Args& args);
@@ -75,6 +76,7 @@ namespace world_sim {
 
 		std::function<void()> onClose;
 		std::function<void(ecs::EntityID)> onWorkPriorities;
+		std::function<void(ecs::EntityID)> onConditions;
 		ecs::EntityID		  colonistId{0};
 		std::string			  currentTab;
 		std::string			  avatarSeed;

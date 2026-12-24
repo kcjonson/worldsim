@@ -197,7 +197,7 @@ Nothing in the game removes a colonist yet; only the dev kill verb does, and wha
 
 ### Owner and material
 
-`Owner` holds one colonist's id and sits on the unique item, the bed, or the storage container. No component means shared. It's changed only by adding and removing the component, which the destroy observer does when a colonist goes, so `World::revisionOf<Owner>` tells the storage list when to rebuild. A pile isn't owned; what lies in it is, and `ownerOf(world, entity)` reads through a pile to its item.
+`Owner` holds one colonist's id, and whether the player gave it to them, and sits on the unique item, the bed, or the storage container. No component means shared. It's changed only by adding and removing the component, which the destroy observer does when a colonist goes, so `World::revisionOf<Owner>` tells the storage list when to rebuild. A pile isn't owned; what lies in it is, and `ownerOf(world, entity)` reads through a pile to its item.
 
 `material` is the definition name of the item it was cut from, such as Reed Cloth, or empty for something like an axe that's made of several.
 
@@ -207,13 +207,13 @@ There is no pointer from an item back to its place. That would be a second recor
 
 What a colonist has on is `Inventory::worn`: one stack a garment, innermost first, no two clashing. It isn't carried, so no count, slot, mass, or free hand includes it. It is a place like the others to `forEachPlacedStack`, the faults, and the destroy observer (`ItemPlace::Worn`).
 
-`Wearing.h` has the only two ways on and off. `wouldComeOff` says which garments one clashes with, before anything moves. `putOn` dresses a colonist and nobody else, keeps the condition a garment goes on for with it while it is on (`UniqueItem::putOnFor`), keeps to the clothing slots with `assets::putOn`, makes the garment the wearer's, and gives back what came off. `takeOff` gives back the one garment, still theirs. Neither decides where it goes next: for a colonist changing clothes `whereItGoes` does ([Changing clothes](./queries-and-chains.md#changing-clothes)).
+`Wearing.h` has the only two ways on and off. `wouldComeOff` says which garments one clashes with, before anything moves. `putOn` dresses a colonist and nobody else, keeps what a garment goes on for with it while it is on (`UniqueItem::putOnFor`, an `outfits::PutOnFor`), keeps to the clothing slots with `assets::putOn`, makes the garment the wearer's, and gives back what came off. `takeOff` gives back the one garment, still theirs. Neither decides where it goes next: for a colonist changing clothes `whereItGoes` does ([Changing clothes](./queries-and-chains.md#changing-clothes)).
 
 A pack lying beside its sleeping owner has what was in it on its own item entity, as a `LaidByPack`. Its owner takes things out of it as out of a storage container (`listOwnPack`), and nobody else sees into it. Nothing is stored in it, and the colony's stock leaves it out. `forEachPlacedStack`, the faults, and the destroy observer cover it, as the pack of the item that holds it. `ActionSystem::settleLaidByPacks` empties it each tick its owner wears the pack again, or it is theirs no longer ([Gear laid by to sleep](./queries-and-chains.md#gear-laid-by-to-sleep)).
 
 A garment stores no colour. `assets::garmentColors(registry, garment, material)` works them out from the two definitions wherever a look is made: main is the material's colour, and the others are shades of it or fixed ([Garments](../public/data/garments.md#what-it-is-made-of)). With no material, or one that is gone from the definitions, main is a magenta no cloth has, and the log says so once for each garment and material. A `WornLooks` names each garment and its material. Neither changes once a garment is made, so what draws a colonist compares the ids it has with the ids worn (`wearsExactly`), and reads names only when they differ.
 
-A garment that lands on a colonist is made of what the wardrobe drew for it. A crafted one has no material until crafting passes it on (WOR-1617 "Recipes that take any item of a group, such as any cloth").
+A garment that lands on a colonist is made of what the wardrobe drew for it. A crafted one is made of the cloth its craft settled on ([Recipes with a choice of material](./crafting-provisioning-architecture.md#6-recipes-with-a-choice-of-material)).
 
 On the ground a garment is a pile of one, drawn as its front view with nobody in it, in the colours of what it is made of ([Garments drawn on slots](rendering/garment-slots.md), section 8). Colonists change clothes when told to, and only the dev verb `dress` tells them yet; packs and armour come off to sleep by themselves. Once a garment is in a pack it is an item like any other: a shared one can be set on the ground to make room to eat, or carried in to storage, and one that is somebody's is neither stored nor set down to make room.
 

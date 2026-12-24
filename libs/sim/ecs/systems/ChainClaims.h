@@ -8,6 +8,7 @@
 #include "../EntityID.h"
 #include "../GoalTaskRegistry.h"
 #include "../Ownership.h"
+#include "../UniqueItems.h"
 #include "../components/Task.h"
 
 #include <cstdint>
@@ -127,6 +128,10 @@ namespace ecs {
 	/// somebody wears it or another colonist holds it, or when it is another's or gone.
 	[[nodiscard]] std::optional<ChainTarget>
 	targetOfItem(const World& world, const assets::AssetRegistry& registry, EntityID colonist, EntityID item);
+	/// The same, for a caller that has found it: `where` is findItem's answer for it.
+	[[nodiscard]] std::optional<ChainTarget> targetOfItem(
+		const World& world, const assets::AssetRegistry& registry, EntityID colonist, EntityID item, const std::optional<ItemWhere>& where
+	);
 
 	/// Whether `claim` is the use or source claim a step takes on `target`: on the target itself, or on the one item the
 	/// target names.
