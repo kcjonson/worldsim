@@ -408,7 +408,7 @@ namespace {
 	struct Crew {
 		int			 watchers = 1;
 		int			 ticks = 3'000;
-		std::int64_t paceMm = 133; // a tick
+		std::int64_t paceMm = 133; // a tick: 8 m/s, four times a colonist's walk
 		std::int64_t turnBackMm = 60'000;
 	};
 
@@ -516,11 +516,18 @@ namespace {
 		walkEither(state, scene, {.watchers = static_cast<int>(state.range(1)), .turnBackMm = 90'000});
 	}
 
-	// Short: with one watcher the flat record's widths never come back from the 1,257th tick.
+	// Short: with one watcher the flat mesh breaks at its 2,873rd piece, and at the 1,257th tick its widths never come back.
 	void BM_SightTickTown(benchmark::State& state) {
 		Scene scene;
 		scene.addTown(8);
 		walkEither(state, scene, {.watchers = static_cast<int>(state.range(1)), .ticks = 1'000});
+	}
+
+	// As far, at a colonist's walk: 2 m/s, 60 ticks a second.
+	void BM_SightTickTownWalk(benchmark::State& state) {
+		Scene scene;
+		scene.addTown(8);
+		walkEither(state, scene, {.watchers = static_cast<int>(state.range(1)), .ticks = 4'000, .paceMm = 33});
 	}
 
 	// Twenty kilometres over open ground with a tree here and there, never turned back.
@@ -534,4 +541,5 @@ namespace {
 
 BENCHMARK(BM_SightTickForest)->ArgsProduct({{0, 1}, {1, 12, 40}})->Iterations(1)->UseManualTime()->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_SightTickTown)->ArgsProduct({{0, 1}, {1, 12, 40}})->Iterations(1)->UseManualTime()->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_SightTickTownWalk)->ArgsProduct({{0, 1}, {1, 12, 40}})->Iterations(1)->UseManualTime()->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_SightLongWalk)->Arg(0)->Arg(1)->Iterations(1)->UseManualTime()->Unit(benchmark::kMillisecond);
