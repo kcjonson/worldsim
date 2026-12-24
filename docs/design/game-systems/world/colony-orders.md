@@ -32,7 +32,7 @@ A marked job is colony work on the `committed_work` rung, the same rung as build
 - **No demand, still done.** With nothing calling for the yield, marked jobs are still offered, and the colonist does them by the ordinary ranking. The yield goes to whatever wants it (a goal or a storage container with room, as one trip), and otherwise drops as a loose pile at the spot for storage to haul later.
 - **Work priorities.** Each order kind's work row governs it like any work: a colonist with Fell trees forbidden never takes a chop mark, and when the table lands, his priority on the row is the score term it is for any work. Until the table is built every colonist takes every mark.
 - **Discovery.** Only things the player can see can be marked, so some colonist knows each of them. A colonist who has never seen a marked thing isn't offered it ([Discovery gating](../colonists/memory.md)).
-- **Tools.** A chop mark waits for a colonist who can fell trees (an axe, today). Until then the mark stays and its hover says why ("No one can fell trees: needs an axe").
+- **Tools.** A chop mark waits while no colonist has an axe or could go and get one: a colonist without one fetches it on the way to the tree. Until then the mark stays and its hover says why ("No one can fell trees: needs an axe").
 - **Not ripe.** A harvest mark on a plant with no ripe produce waits until it ripens, drawn dimmed, its hover reading "Waiting to ripen".
 
 One colonist works one marked thing at a time; two never fell the same tree.

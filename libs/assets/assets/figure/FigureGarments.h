@@ -12,6 +12,7 @@
 #include "assets/figure/FigureLoft.h"
 #include "assets/figure/FigureOrder.h"
 #include "assets/figure/FigurePose.h"
+#include "assets/figure/GarmentSlots.h"
 
 #include <cedar/graphics/Color.h>
 
@@ -24,18 +25,18 @@
 #include <iterator>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 namespace assets {
 
-	/// Where two garments clash, so they can't be worn together: a place both cover on one layer, or the back or the
-	/// belt, which have none. Nothing when they don't.
-	[[nodiscard]] std::optional<GarmentPlace> clashingPlace(const GarmentDef& first, const GarmentDef& second);
+	/// What two garments both fill, so they can't be worn together: a slot's name, or "the back". Nothing when they don't
+	/// clash.
+	[[nodiscard]] std::optional<std::string_view> clashingPlace(const GarmentDef& first, const GarmentDef& second);
 
-	/// Whether `inner` lies inside `outer` where both are on a bone: by layer, then on one layer by place, the body
-	/// inside the legs (shirts are tucked) and the legs inside the feet. Of two garments that don't clash, one always
-	/// lies inside the other.
+	/// Whether `inner` lies inside `outer` where both are on a bone: by the first slot each is worn in, one worn only on
+	/// the back being outside them all. Of two garments that don't clash, one always lies inside the other.
 	[[nodiscard]] bool wornInside(const GarmentDef& inner, const GarmentDef& outer);
 
 	/// Puts `garment` among `worn`, garments that don't clash, innermost first, and keeps them so: returns what it
@@ -84,7 +85,14 @@ namespace assets {
 	/// The loft a hang is, on the torso's `exponent`. Its keys are the hang's own, which has to outlive it.
 	[[nodiscard]] LoftSpec loftOf(const FigureHang& hang, const FigurePose& pose, float exponent);
 
-	/// A cap on one side's joint.
+	/// What a drawn hang's cloth lies on, `loft` its loftOf. It comes off `torso` at the hips; null for one over a seated lap,
+	/// whose top ring stands upright before the trunk, whose own lies flat.
+	[[nodiscard]] HangSurface surfaceOf(const FigureHang& hang, const LoftSpec& loft, const LoftSpec* torso, const FigureDef& figure, const FigureBody& body);
+
+	/// How far down the template of `legs` the bottom of `body` is on a hang.
+	[[nodiscard]] float bodyFootOn(const FigureHang& hang, const FigureDef& figure, const FigureBody& body);
+
+	/// A cap on one side's joint. One that a garment over it covers is under that, and isn't among these.
 	struct FigureCap {
 		Ellipsoid	 volume;
 		cedar::Color color;

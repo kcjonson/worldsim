@@ -182,7 +182,7 @@ namespace world_sim {
 		void			   toggleStoragePanel();
 
 	  private:
-		// What depends on the viewport's size: the task list's cap.
+		// What depends on the viewport's size: the most the bottom left takes of the left column.
 		void			  fitViewport(cedar::Vec2 viewport);
 		[[nodiscard]] int criticalToastCount() const;
 

@@ -108,38 +108,42 @@ namespace world_sim {
 		// Gear: hands line, belt lines, backpack lines, carry mass
 		auto* inventory = world.getComponent<ecs::Inventory>(entityId);
 		if (inventory != nullptr) {
+			const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+			const auto					 labelled = [&](const ecs::ItemStack& stack) {
+				  return oneLine(itemNameFor(world, registry, entityId, stack));
+			};
 			const bool hasLeft = inventory->leftHand.has_value();
 			const bool hasRight = inventory->rightHand.has_value();
 			if (hasLeft && hasRight && inventory->leftHand->defName == inventory->rightHand->defName &&
-				ecs::itemIsTwoHand(assets::AssetRegistry::Get(), inventory->leftHand->defName)) {
+				ecs::itemIsTwoHand(registry, inventory->leftHand->defName)) {
 				// Same item in both hands: a two-hand armful (counted once)
-				data.hands = itemLabel(world, assets::AssetRegistry::Get(), *inventory->leftHand);
+				data.hands = labelled(*inventory->leftHand);
 				if (inventory->leftHand->quantity > 1) {
 					data.hands += " x" + std::to_string(inventory->leftHand->quantity);
 				}
 				data.hands += " (both hands)";
 			} else if (hasLeft || hasRight) {
-				data.hands = "L: " + (hasLeft ? itemLabel(world, assets::AssetRegistry::Get(), *inventory->leftHand) : std::string{"--"}) +
-							 "  R: " + (hasRight ? itemLabel(world, assets::AssetRegistry::Get(), *inventory->rightHand) : std::string{"--"});
+				data.hands = "L: " + (hasLeft ? labelled(*inventory->leftHand) : std::string{"--"}) +
+							 "  R: " + (hasRight ? labelled(*inventory->rightHand) : std::string{"--"});
 			} else {
 				data.hands = "(empty)";
 			}
 
 			for (const auto& slot : inventory->belt) {
 				if (slot.has_value()) {
-					data.belt.push_back(itemLabel(world, assets::AssetRegistry::Get(), *slot));
+					data.belt.push_back(labelled(*slot));
 				}
 			}
 
 			for (const auto& item : inventory->getAllItems()) {
-				std::string line = itemLabel(world, assets::AssetRegistry::Get(), item);
+				std::string line = labelled(item);
 				if (item.quantity > 1) {
 					line += " x" + std::to_string(item.quantity);
 				}
 				data.backpack.push_back(std::move(line));
 			}
 
-			data.carriedKg = ecs::carriedCargoMassKg(*inventory, assets::AssetRegistry::Get());
+			data.carriedKg = ecs::carriedMassKg(*inventory, registry);
 			data.capacityKg = inventory->carryCapacityKg;
 		} else {
 			data.hands = "(empty)";

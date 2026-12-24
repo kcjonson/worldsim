@@ -23,6 +23,7 @@ namespace world_sim {
 			switch (stall) {
 				case ecs::WorkStall::None: break;
 				case ecs::WorkStall::NobodyAllowed: return "nobody_allowed";
+				case ecs::WorkStall::YetToLook: return "yet_to_look";
 				case ecs::WorkStall::Missing: return "missing";
 				case ecs::WorkStall::NotReady: return "not_ready";
 				case ecs::WorkStall::NoRoom: return "no_room";
@@ -56,6 +57,7 @@ namespace world_sim {
 				case ecs::ChainEntryKind::Idle: return "\"on\":\"idle\"";
 				case ecs::ChainEntryKind::Order: return "\"on\":\"order\"";
 				case ecs::ChainEntryKind::LowMood: return "\"on\":\"episode\"";
+				case ecs::ChainEntryKind::Change: return "\"on\":\"clothes\"";
 				case ecs::ChainEntryKind::Need: {
 					const auto* needs = world.getComponent<ecs::NeedsComponent>(colonist);
 					for (std::size_t slot = 0; needs != nullptr && slot < needs->all().size(); ++slot) {

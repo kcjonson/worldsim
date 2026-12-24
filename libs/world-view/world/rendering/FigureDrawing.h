@@ -1,18 +1,15 @@
 #pragma once
 
 // The skeleton figures of one frame (docs/technical/rendering/skeleton-figures.md, sections 5.1, 5.9, and 5.14): what
-// each is doing is read from the sim into a figure key, and its mesh is built only when no figure has stood at that
-// key lately. A figure holds its mesh for as long as its key stays; figures at the same key share one, and
-// the key says whose body it is, so two people never do. The key holds the posture a mood gives, so a
-// change of mood is a mesh of its own, built as any is while the figure draws the one it held. Builds are
-// capped a frame: a figure whose new mesh is not built yet keeps drawing the one it holds. Only figures the camera
-// shows are built for: one out of view keeps what it holds, and has a mesh built the frame it comes into view with
-// none. What reads a figure as drawn (a click, the selection outline, a marker over its head) asks here, sections
-// 5.11 and 5.12.
+// each is doing is read from the sim into a figure key, and each holds one mesh, its own, for as long as its key
+// stays. A new key's mesh is built on FigureBuilder's threads while the figure draws the one it holds, so a walker is
+// drawn a frame behind his pose, at the place he is. What he touches he is never behind: a mesh for a figure with
+// none, or that lies down, sits down, gets up, takes something up, or sets his hands to something, is built in the
+// frame. Only figures by the camera hold meshes: one coming near the ground it shows has one built ahead, and one gone
+// from there lets go of his. What reads a figure as drawn (a click, the selection outline, a marker over its head)
+// asks here, sections 5.11 and 5.12.
 //
-// A figure seated in an item is a record a slice of its mesh, each keyed among the item's depth strips (section 5.9),
-// and its mesh is built the frame it sits down or its seat moves, never put off; at another detail level in the same
-// seat it waits its turn as a stander does.
+// A figure seated in an item is a record a slice of its mesh, each keyed among the item's depth strips (section 5.9).
 //
 // What a figure carries in both arms (section 4.11) is not in his mesh. It is drawn from its own asset as records of
 // its own, the strips of the crated item or the sprites of the pile it is on the ground, between the two runs his mesh is cut into about
@@ -23,6 +20,7 @@
 // cover script at most, for whoever has waited longest; a sleeper whose cloth is not spread yet is drawn lying
 // without it. Each cover's script is readied once and kept until the asset registry reloads.
 
+#include "world/rendering/FigureBuilder.h"
 #include "world/rendering/FigureKey.h"
 #include "world/rendering/PackagedLayout.h"
 
@@ -32,7 +30,6 @@
 #include <assets/MeshSilhouette.h>
 #include <assets/figure/FigureLook.h>
 #include <assets/figure/FigureMesh.h>
-#include <assets/figure/FigurePackedMesh.h>
 #include <assets/figure/FigurePose.h>
 #include <assets/placement/EntitySprite.h>
 #include <assets/placement/WorldDepthSort.h>
@@ -64,18 +61,22 @@ namespace worldview {
 	  public:
 		/// What the last frame's figures cost, for /api/state?what=uprights.
 		struct Counters {
-			uint32_t meshesRebuilt = 0;		///< meshes built this frame
-			uint32_t meshesDeferred = 0;	///< figures drawn with the mesh they held, their own not built yet
-			uint32_t buildMicroseconds = 0; ///< spent building them
+			uint32_t meshesBuilt = 0;		///< meshes that came in this frame, wherever they were built
+			uint32_t meshesWaited = 0;		///< of them, those built in the frame, for figures that could not do without
+			uint32_t meshesBehind = 0;		///< figures in view drawn at another key than their pose's
+			uint32_t buildMicroseconds = 0; ///< spent building them, over every thread
+			uint32_t waitMicroseconds = 0;	///< the frame waited for those built in it
 			uint32_t orderLoops = 0;		///< part-order loops in the meshes this frame's figures drew
-			uint32_t cachedMeshes = 0;		///< meshes held
-			size_t	 cachedBytes = 0;
+			uint32_t heldMeshes = 0;		///< meshes held
+			size_t	 heldBytes = 0;
 			uint32_t people = 0;			///< distinct people (a body in an outfit) the frame's figures are
 			uint32_t coverScriptRuns = 0;		  ///< cover scripts run this frame
-			uint32_t coverScriptMicroseconds = 0; ///< spent in them, which buildMicroseconds leaves out
+			uint32_t coverScriptMicroseconds = 0; ///< spent in them, on the main thread
 			uint32_t coverRunsDeferred = 0;		  ///< sleepers drawn without their cover, its script's run put off
 			uint32_t cachedCloths = 0;			  ///< cloths held
 			uint64_t meshBuildsTotal = 0;		  ///< meshes built since the game began
+			uint64_t posesTotal = 0;			  ///< changes of key of the figures in view since then
+			uint64_t posesDrawnTotal = 0;		  ///< changes of the mesh they draw: the poses of them that were seen
 			uint64_t coverScriptRunsTotal = 0;	  ///< cover scripts run since the game began
 		};
 
@@ -90,46 +91,37 @@ namespace worldview {
 			glm::vec2		  visibleHigh{std::numeric_limits<float>::max()};
 		};
 
-		/// A figure's records of this frame: `record` is the place of its first in the frame's records, and `count`
-		/// how many it has, one a slice for a figure seated in an item.
-		struct Drawn {
-			ecs::EntityID entity = 0;
-			size_t		  record = 0;
-			size_t		  count = 1;
-		};
-
-		/// Starts a frame: the counters reset, everything is dropped when the asset registry was cleared, and every mesh
-		/// and shape when another view config started running (GameViewConfig::revision).
+		/// Starts a frame: the counters reset, the meshes built since the last come in, everything is dropped when the
+		/// asset registry was cleared, and every mesh and shape when another view config started running
+		/// (GameViewConfig::revision), those being built included.
 		void beginFrame(const Frame& frame);
 
-		/// Appends the stream records of `entity` to `records` and answers how many: one, or one a slice for a figure
-		/// seated in an item, or for a figure carrying something his mesh's two runs with the thing's sprites between. It is a creature whose def is the figure def `def`, doing what `pose` says: its
-		/// clip advanced and its turn eased in its AnimationState, its mesh found in the table. A figure in view that
-		/// holds no mesh, or that lies down or gets up, has a missing one built here; any other in view waits for
-		/// buildWaiting with the mesh it holds, or the next step of its cycle either way when the table has that. A
-		/// figure out of view (its origin further from the visible ground than its own height and a half) is built
-		/// nothing: it keeps the mesh it holds. None for a figure with no mesh: out of view and never built, or one
-		/// whose mesh cannot be built (logged once a def, and not tried again until the table is cleared).
-		[[nodiscard]] size_t record(
-			ecs::World& world, ecs::EntityID entity, const assets::AssetDefinition& def, const ecs::CreaturePose& pose, std::vector<assets::EntitySprite>& records
-		);
+		/// Takes `entity` into the frame: a creature whose def is the figure def `def`, doing what `pose` says. Its clip is
+		/// advanced and its turn eased in its AnimationState, and its key's mesh asked for when it is not the one it holds.
+		/// In view is with its origin no further from the visible ground than its own height and a half. A mesh that
+		/// cannot be built is logged once a person and not tried again until the registry is cleared.
+		void add(ecs::World& world, ecs::EntityID entity, const assets::AssetDefinition& def, const ecs::CreaturePose& pose);
 
-		/// Once every figure of the frame is recorded: builds kBuildsPerFrame of the meshes figures in view wait for,
-		/// less what record built, the longest wait first, so no figure is left behind by the others.
-		void buildWaiting();
+		/// Once every figure of the frame is in: builds, all together, the meshes that figures in view cannot be drawn
+		/// without.
+		void buildNeeded();
 
-		/// Finishes the frame's records, after buildWaiting: the mesh each figure draws and where, and its key, and
-		/// what `placed` answers for it. A standing figure is keyed after the low solids it stands beside
-		/// (assets::figureKeyBeside), their spans in the records' metres; a figure lying down or resting on an item
-		/// keeps the key it has. Figures left at one key (two beside one bed, one beside it and one asleep on it) are
-		/// then keyed a float apart: whoever rests on the item first, then by their origins from north to south. A
+		/// Appends the frame's figures to `records`, after buildNeeded and once every item is in: one a figure, or one a
+		/// slice for a figure seated in an item, or for a figure carrying something his mesh's two runs with the thing's
+		/// sprites between. None for a figure with no mesh. A standing figure is keyed after the low solids it stands
+		/// beside (assets::figureKeyBeside), their spans in the records' metres; a figure lying down or resting on an
+		/// item keeps the key it has. Figures left at one key (two beside one bed, one beside it and one asleep on it)
+		/// are then keyed a float apart: whoever rests on the item first, then by their origins from north to south. A
 		/// seated figure's records take their slices' keys, each a key no other slice of any figure has, and nobody
-		/// standing by shares one. What a figure has and does not hold in his arms is added to `records` as a thing
-		/// standing on the ground by him.
-		void finish(std::span<const Drawn> figures, std::vector<assets::EntitySprite>& records, std::span<const assets::GroundSpan> spans);
+		/// standing by shares one. What a figure has and does not hold in his arms is a thing standing on the ground by
+		/// him, after them all.
+		void finish(std::vector<assets::EntitySprite>& records, std::span<const assets::GroundSpan> spans);
 
-		/// Ends a frame: figures not drawn in it let go of their meshes, and the meshes held shrink to the bound.
+		/// Ends a frame: figures not in it are forgotten.
 		void endFrame();
+
+		/// Until every mesh asked for is built, so a test's next frame draws every figure at its own pose.
+		void waitForBuilds() { builder.waitUntilIdle(); }
 
 		[[nodiscard]] const Counters& counters() const { return frameCounters; }
 
@@ -161,14 +153,6 @@ namespace worldview {
 		};
 		[[nodiscard]] std::vector<OutlinePiece> slicedOutlineOf(ecs::EntityID entity);
 
-		/// The most the held meshes may take before the least lately drawn are let go: the whole walk at the default
-		/// zoom of some twenty bodies (section 5.14).
-		static constexpr size_t kCacheBytes = size_t{256} * 1024 * 1024;
-
-		/// The meshes a frame builds for figures that hold one to draw meanwhile. A build at the default zoom is
-		/// about half the millisecond fifty figures have (section 5.15).
-		static constexpr uint32_t kBuildsPerFrame = 1;
-
 		/// The cover scripts a frame runs. A run of the shipped blanket's is a few milliseconds, so a dormitory lying
 		/// down together is covered a sleeper a frame.
 		static constexpr uint32_t kCoverRunsPerFrame = 1;
@@ -187,7 +171,7 @@ namespace worldview {
 		};
 		/// A person's body and outfit, resolved once.
 		struct Look {
-			assets::FigureLook drawn;
+			std::shared_ptr<const assets::FigureLook> drawn;
 			const Person*	   who = nullptr; ///< its key in the looks
 			uint32_t		   person = 0;	  ///< FigureKey::person
 			mutable uint64_t   usedFrame = 0; ///< the last frame a figure was recorded with it
@@ -195,10 +179,11 @@ namespace worldview {
 			float			   lyingLength = 0.0F; ///< head's centre to the hips, lying
 			float			   reach = 0.0F;	   ///< how far from the visible ground its origin may be and it still be in view
 		};
-		struct Cached {
-			std::shared_ptr<const assets::PackedFigureMesh> mesh;
-			size_t									  bytes = 0;
-			uint64_t								  usedFrame = 0;
+		/// A mesh and what it was built from.
+		struct Built {
+			FigureKey								  key;
+			std::shared_ptr<const assets::FigureMesh> mesh;
+			std::shared_ptr<const assets::FigureLook> look;
 		};
 		/// One sprite of a pile he carries: where it lies from the pile's middle before his turn, how far south of
 		/// where it lies its ground key is, and its template's box.
@@ -226,15 +211,12 @@ namespace worldview {
 			uint64_t frame = 0;
 		};
 		struct Held {
-			FigureKey								  key; ///< the key of the mesh it draws, which is not its pose's while it waits
-			std::shared_ptr<const assets::PackedFigureMesh> mesh;
-			uint64_t								  frame = 0;
-			FigureKey								  wanted;			///< its pose's key, while it waits
-			uint64_t								  waitingSince = 0; ///< the frame its build was first put off; 0 when it draws its own
+			Built	 drawn;	  ///< what it draws, whose key is not its pose's while its own is built; no mesh for none
+			Built	 arrived; ///< what came in since its last frame
+			FigureKey pose;	  ///< its pose's key
+			uint64_t frame = 0;
 			const Look*								  look = nullptr;
 			std::vector<ecs::EntityID>				  worn; ///< the garments `look` was made from
-			/// The look its mesh was built from: not `look` while it waits in the clothes it had for the ones it has.
-			const Look* meshLook = nullptr;
 			glm::vec2								  ground{0.0F};		///< where its pose or its Location puts it
 			bool									  atPosePoint = false;
 			std::optional<float>					  restingKey;
@@ -246,6 +228,7 @@ namespace worldview {
 			float			   seatY = 0.0F;
 			std::vector<float> sliceKeys;
 			bool									  inView = false;
+			bool needed = false; ///< it cannot be drawn until its pose's mesh is built
 			/// The turn his pose asks for this frame, in radians.
 			float turn = 0.0F;
 			/// What he has in both arms, null with nothing, and what of his inventory it was looked up from, so the
@@ -253,6 +236,7 @@ namespace worldview {
 			std::shared_ptr<const CarriedLook> carried;
 			bool							   carriedRead = false;
 			uint64_t						   carriedPackage = 0; ///< the packaged entity's id and one, 0 for an armful
+			ecs::EntityID					   carriedItem = ecs::kInvalidEntity; ///< the armful's one unique thing
 			std::string						   carriedDef;
 			uint32_t						   carriedQuantity = 0;
 			/// Whether his mesh is cut for it, so it is drawn between the mesh's two runs; else it is on the ground by
@@ -277,7 +261,7 @@ namespace worldview {
 			[[nodiscard]] size_t operator()(const ClothKey& key) const;
 		};
 		struct Spread {
-			std::unique_ptr<const assets::CoverCloth> cloth; ///< null when its script failed
+			std::shared_ptr<const assets::CoverCloth> cloth; ///< null when its script failed
 			uint64_t								  usedFrame = 0;
 		};
 		/// A sleeper whose cover's script has not run yet.
@@ -299,12 +283,15 @@ namespace worldview {
 		/// The look of `entity`, a figure of `def`, in what it has on: the def's base body for one with no Body, its first
 		/// outfit for one with no Inventory. `mine` keeps the look and the garments it was read from.
 		[[nodiscard]] const Look* lookOf(const ecs::World& world, ecs::EntityID entity, const assets::AssetDefinition& def, Held& mine);
-		/// Null, and remembered so, when the mesh cannot be built.
-		[[nodiscard]] std::shared_ptr<const assets::PackedFigureMesh> built(const FigureKey& key, const Look& look);
+		[[nodiscard]] FigureBuilder::Job jobFor(ecs::EntityID entity, const Held& mine);
+		/// Counts a build, and remembers and logs one that failed; whether it has a mesh.
+		bool tookBuild(const FigureBuilder::Finished& done);
+		/// Has `mine` draw `mesh` from now on.
+		void draw(Held& mine, Built mesh);
 		[[nodiscard]] Shape*									shapeOf(ecs::EntityID entity);
 		/// The kept cloth `key`'s cover spread over its figure. Null for a key with no cover and for a script that
 		/// failed (logged once a cover).
-		[[nodiscard]] const assets::CoverCloth* clothOf(const FigureKey& key);
+		[[nodiscard]] std::shared_ptr<const assets::CoverCloth> clothOf(const FigureKey& key);
 		/// Whether the cloth at `key` is spread: kept already, or its script run now, which a frame does once and
 		/// for the sleeper who has waited longest. False leaves him waiting.
 		[[nodiscard]] bool clothReady(const ClothKey& key, const Look& look);
@@ -313,7 +300,7 @@ namespace worldview {
 		/// the ground. Anything else he has (in one hand, on the belt, in the pack) is not drawn.
 		void readCarried(ecs::World& world, ecs::EntityID entity, Held& mine);
 		[[nodiscard]] std::shared_ptr<const CarriedLook> crateLook(const std::string& itemDefName);
-		[[nodiscard]] std::shared_ptr<const CarriedLook> pileLook(const std::string& defName, uint32_t quantity);
+		[[nodiscard]] std::shared_ptr<const CarriedLook> pileLook(const ecs::World& world, const std::string& defName, ecs::EntityID uniqueItem, uint32_t quantity);
 		/// How many records a carried thing has at a turn: a pile's sprites, or the strips of a crate's and its item's
 		/// layouts there.
 		[[nodiscard]] static size_t carriedPieces(const CarriedLook& carried, float turn);
@@ -336,17 +323,19 @@ namespace worldview {
 		uint64_t													 viewRevision = 0;
 		Counters													 frameCounters;
 		uint64_t													 meshBuilds = 0;
+		uint64_t													 posesAsked = 0;
+		uint64_t													 posesDrawn = 0;
 		uint64_t													 coverScriptRuns = 0;
 		std::unordered_map<Person, Look, PersonHash>				 looks;
 		uint32_t													 peopleNumbered = 0; ///< never reused, so no kept mesh is another person's
-		std::unordered_map<FigureKey, Cached, FigureKeyHash>		 cache;
 		/// What could not be built, at any step of its cycle and any turn, so none of it is tried again.
 		std::unordered_set<FigureKey, FigureKeyHash> failed;
-		size_t														 cacheBytes = 0;
 		std::unordered_map<ecs::EntityID, Held>						 held;
+		/// This frame's figures, in the order they came.
+		std::vector<std::pair<ecs::EntityID, Held*>> figures;
 		std::unordered_map<FigureKey, Shape, FigureKeyHash>			 shapes;
-		/// The carried things looked up since the registry loaded: a crated item by its template on the crate, a pile
-		/// by its template and how many sprites it is. Null for one that cannot be drawn.
+		/// The carried things looked up since the registry loaded or the view config changed: a crated item by its
+		/// template on the crate, a pile by its template and how many sprites it is. Null for one that cannot be drawn.
 		std::unordered_map<uint64_t, std::shared_ptr<const CarriedLook>> carriedLooks;
 		/// The figure defs already logged as having no carry and hold clips.
 		std::unordered_set<std::string> carriedUnheldLogged;
@@ -357,7 +346,9 @@ namespace worldview {
 		std::unordered_map<ClothKey, CoverWait, ClothKeyHash>		 coverWaits;
 		std::unordered_map<const assets::UseCover*, assets::CoverScript> coverScripts; ///< each cover's, readied at its first run
 		std::vector<std::pair<const assets::FigureDef*, uint32_t>>	 refused; ///< each def's people whose mesh failed, each logged once
+		std::vector<std::pair<const assets::FigureDef*, uint32_t>>	 coarsened; ///< and whose mesh was too big at its level, each logged once; in other clothes he has another number
 		std::vector<const assets::UseCover*>						 failedCovers; ///< covers whose script failed, each logged once
+		FigureBuilder												 builder;
 	};
 
 } // namespace worldview

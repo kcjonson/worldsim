@@ -26,7 +26,7 @@ A garment with no kind, places, or layer, or with a word that is none of them, d
 
 ## Related Documentation
 
-- `docs/design/game-systems/colonists/clothing.md` ("What can be worn together")
+- `docs/design/game-systems/colonists/clothing/README.md` ("What can be worn together")
 - `docs/public/data/garments.md`
 - `docs/technical/rendering/skeleton-figures.md` (4.7, 4.8, 4.13, 5.5)
 

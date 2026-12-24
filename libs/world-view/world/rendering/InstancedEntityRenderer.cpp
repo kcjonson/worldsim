@@ -1,7 +1,7 @@
 #include "InstancedEntityRenderer.h"
 
 #include <assets/AssetRegistry.h>
-#include <assets/figure/FigurePackedMesh.h>
+#include <assets/figure/FigureMesh.h>
 #include <assets/placement/InstanceTransform.h>
 #include <cedar/primitives/Primitives.h>
 #include <threading/TaskPool.h>
@@ -36,12 +36,12 @@ namespace worldview {
 			return assets::GameViewConfig::Get().revision();
 		}
 
-		/// The view config revision a template level is keyed by: the running one for a parts template, which is built
-		/// from the view config, and 0 for any other, so a config change never discards a tree's level under way.
-		/// TemplateLevels::parts is resolved with the template, so this looks nothing up.
+		/// The view config revision a template level is keyed by: the running one for a parts template or a garment's,
+		/// which are built from the view config, and 0 for any other, so a config change never discards a tree's level under way.
+		/// TemplateLevels::viewed is resolved with the template, so this looks nothing up.
 		template <typename Levels>
 		uint64_t templateRevision(const Levels& levels) {
-			return levels.parts ? runningRevision() : 0;
+			return levels.viewed ? runningRevision() : 0;
 		}
 	} // namespace
 
@@ -67,7 +67,7 @@ namespace worldview {
 			levels.densities = assets::AssetRegistry::Get().detailLevels(templateId);
 			levels.reference = assets::referenceDetailLevel(levels.densities);
 			levels.mesh = record.mesh;
-			levels.parts = record.def != nullptr && record.def->parts != nullptr;
+			levels.viewed = record.def != nullptr && (record.def->parts != nullptr || record.def->garment != nullptr);
 			levels.resolved = true;
 		}
 		return levels;
@@ -109,12 +109,12 @@ namespace worldview {
 			return;
 		}
 		followedRevision = revision;
-		// A parts template is its turn-0 view (rotatable-placed-items 6.9), which the registry rebuilt in place: its
-		// reference level is uploaded again now, and its finer levels go, to be built again, the reference drawing
-		// meanwhile.
+		// A parts template is its turn-0 view (rotatable-placed-items 6.9), and a garment's its picture, which the
+		// registry rebuilt in place: its reference level is uploaded again now, and its finer levels go, to be built
+		// again, the reference drawing meanwhile.
 		for (uint32_t templateId = 0; templateId < templateLevels.size(); ++templateId) {
 			TemplateLevels& levels = templateLevels[templateId];
-			if (!levels.resolved || !levels.parts) {
+			if (!levels.resolved || !levels.viewed) {
 				continue;
 			}
 			levels.resolved = false;
@@ -603,52 +603,35 @@ namespace worldview {
 		animVertexBase += static_cast<uint32_t>(animVerts.size());
 	}
 
-	void InstancedEntityRenderer::emitFigure(const assets::Upright& upright, glm::vec2 origin, const assets::RenderFrame& frame, uint32_t& animVertexBase) {
-		const assets::PackedFigureMesh& mesh = *upright.figureMesh;
-		const FigureRun					run = figureRun(upright);
-		// The screen is the frame scaled and shifted, so the mesh goes there from where its origin lands.
-		const cedar::Vec2 anchor = frame.toScreen(upright.position + origin);
-		const float		  scale = frame.scale() / assets::PackedFigureMesh::kStepsPerMeter;
-		const size_t	  firstVertex = animVertices.size();
-		animVertices.resize(firstVertex + run.vertexCount);
-		animColors.resize(firstVertex + run.vertexCount);
-		cedar::Vec2*		vertexOut = animVertices.data() + firstVertex;
-		cedar::Color*		colorOut = animColors.data() + firstVertex;
-		const cedar::Color* palette = mesh.palette.data();
-		for (const assets::PackedFigureMesh::Vertex& vertex : std::span(mesh.vertices).subspan(run.firstVertex, run.vertexCount)) {
-			*vertexOut++ = cedar::Vec2{anchor.x + static_cast<float>(vertex.x) * scale, anchor.y + static_cast<float>(vertex.y) * scale};
-			*colorOut++ = palette[vertex.color];
+	cedar::Primitives::IndexRange InstancedEntityRenderer::figureRange(const assets::Upright& upright) {
+		const assets::FigureMesh& mesh = *upright.figureMesh;
+		if (mesh.carry.has_value() && upright.figureSlice == assets::EntitySprite::kUnderCarried) {
+			return {.first = 0, .count = mesh.carry->indexCount};
 		}
-		const size_t firstIndex = animIndices.size();
-		animIndices.resize(firstIndex + run.indexCount);
-		uint16_t* indexOut = animIndices.data() + firstIndex;
-		// A slice's indices count from its own first vertex (FigureSlice).
-		for (const uint16_t index : std::span(mesh.indices).subspan(run.firstIndex, run.indexCount)) {
-			*indexOut++ = static_cast<uint16_t>(animVertexBase + index);
-		}
-		animVertexBase += run.vertexCount;
-	}
-
-	InstancedEntityRenderer::FigureRun InstancedEntityRenderer::figureRun(const assets::Upright& upright) {
-		const assets::PackedFigureMesh& mesh = *upright.figureMesh;
-		const bool						under = upright.figureSlice == assets::EntitySprite::kUnderCarried;
-		if (mesh.carry.has_value() && (under || upright.figureSlice == assets::EntitySprite::kOverCarried)) {
-			const assets::FigureCarry& carry = *mesh.carry;
-			if (under) {
-				return {.vertexCount = carry.vertexCount, .indexCount = carry.indexCount};
-			}
-			return {
-				.firstVertex = carry.vertexCount,
-				.vertexCount = static_cast<uint32_t>(mesh.vertices.size()) - carry.vertexCount,
-				.firstIndex = carry.indexCount,
-				.indexCount = static_cast<uint32_t>(mesh.indices.size()) - carry.indexCount,
-			};
+		const auto indexCount = static_cast<uint32_t>(mesh.mesh.indices.size());
+		if (mesh.carry.has_value() && upright.figureSlice == assets::EntitySprite::kOverCarried) {
+			return {.first = mesh.carry->indexCount, .count = indexCount - mesh.carry->indexCount};
 		}
 		if (upright.figureSlice >= mesh.slices.size()) {
-			return {.vertexCount = static_cast<uint32_t>(mesh.vertices.size()), .indexCount = static_cast<uint32_t>(mesh.indices.size())};
+			return {.first = 0, .count = indexCount};
 		}
 		const assets::FigureSlice& slice = mesh.slices[upright.figureSlice];
-		return {.firstVertex = slice.firstVertex, .vertexCount = slice.vertexCount, .firstIndex = slice.firstIndex, .indexCount = slice.indexCount};
+		return {.first = slice.firstIndex, .count = slice.indexCount};
+	}
+
+	const cedar::InstancedMeshHandle& InstancedEntityRenderer::figureHandle(const assets::FigureMesh& mesh, LevelStats& levelStats) {
+		const auto [found, added] = figureSlots.try_emplace(mesh.number);
+		FigureSlot& slot = found->second;
+		slot.lastDrawnFrame = frameIndex;
+		if (added) {
+			slot.handle = cedar::Primitives::uploadInstancedMesh(mesh.mesh, 1);
+			slot.bytes = meshBytes(mesh.mesh, 1);
+			++levelStats.figureUploads;
+			if (!slot.handle.isValid()) {
+				LOG_ERROR(Engine, "A figure's mesh of %zu vertices failed to upload; it is not drawn", mesh.mesh.vertices.size());
+			}
+		}
+		return slot.handle;
 	}
 
 	void InstancedEntityRenderer::settleLevel(uint32_t templateId, TemplateLevels& levels, LevelStats& levelStats) {
@@ -1016,23 +999,23 @@ namespace worldview {
 				continue;
 			}
 
-			// A skeleton figure: its own mesh at its pose, on the CPU triangle path at its sorted position.
+			// A skeleton figure: its own mesh at its pose, one draw at its sorted position.
 			if (upright.figureMesh != nullptr) {
 				injectOutline(item.anchorY, std::nullopt, false);
 				flushRuns(); // draw the open runs behind this figure
-				const FigureRun run = figureRun(upright);
-				if (animVertexBase + run.vertexCount > 65535U) {
-					flushAnim();
-				}
-				emitFigure(upright, item.origin, frame, animVertexBase);
+				flushAnim();
+				const cedar::Primitives::IndexRange range = figureRange(upright);
+				const cedar::InstanceData			instance(item.position(), 0.0F, 1.0F, cedar::Color{1.0F, 1.0F, 1.0F, 1.0F});
+				cedar::Primitives::drawInstanced(figureHandle(*upright.figureMesh, levelStats), &instance, 1, camera, range);
 				stats.entities++;
+				stats.uprightDrawCalls++;
+				stats.uprightTriangles += range.count / 3;
 				// A seated figure is a record a slice, and one figure.
 				levelStats.figuresDrawn += upright.figureSlice == assets::EntitySprite::kWholeFigure || upright.figureSlice == assets::EntitySprite::kUnderCarried ||
 												   upright.figureSlice == 0
 											   ? 1
 											   : 0;
-				levelStats.figureTriangles += run.indexCount / 3;
-				levelStats.figureVertices += run.vertexCount;
+				levelStats.figureTriangles += range.count / 3;
 				continue;
 			}
 
@@ -1109,6 +1092,11 @@ namespace worldview {
 		const size_t firstLeft = outlineCursor.drawnSoFar();
 		if (const size_t left = outlineCursor.remaining(); left > 0) {
 			drawOutlinePieces(firstLeft, left, ctx); // frontmost: drawn last, on top of everything
+		}
+
+		std::erase_if(figureSlots, [this](const auto& entry) { return entry.second.lastDrawnFrame != frameIndex; });
+		for (const auto& [number, slot] : figureSlots) {
+			levelStats.figureBytes += slot.bytes;
 		}
 
 		levelBuilder.endFrame();

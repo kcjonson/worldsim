@@ -5,29 +5,14 @@
 namespace geometry {
 
 	HalfEdgeMesh extractFaces(const Arrangement& arrangement, FaceDetail detail) {
-		HalfEdgeMesh mesh;
-		mesh.vertices = arrangement.vertices;
+		const auto addSources = [&](std::size_t edge, std::vector<std::int64_t>& out) {
+			const std::vector<std::int64_t>& provenance = arrangement.edges[edge].provenance;
+			out.insert(out.end(), provenance.begin(), provenance.end());
+		};
+		return extractFaces(arrangement.vertices, arrangement.edges, addSources, detail);
+	}
 
-		// Two directed half-edges per arrangement edge. Even index = from->to,
-		// odd index = to->from; they are each other's twin.
-		mesh.halfEdges.reserve(arrangement.edges.size() * 2);
-		for (std::size_t e = 0; e < arrangement.edges.size(); ++e) {
-			const ArrangementEdge& ae = arrangement.edges[e];
-			const std::size_t	   h0 = mesh.halfEdges.size();
-			HalfEdge			   forward;
-			forward.origin = ae.from;
-			forward.target = ae.to;
-			forward.twin   = h0 + 1;
-			forward.edge   = e;
-			HalfEdge backward;
-			backward.origin = ae.to;
-			backward.target = ae.from;
-			backward.twin	= h0;
-			backward.edge	= e;
-			mesh.halfEdges.push_back(forward);
-			mesh.halfEdges.push_back(backward);
-		}
-
+	void linkFaces(HalfEdgeMesh& mesh, FaceDetail detail) {
 		// Outgoing half-edges per origin vertex, sorted CCW by direction angle.
 		std::vector<std::vector<std::size_t>> outgoing(mesh.vertices.size());
 		for (std::size_t h = 0; h < mesh.halfEdges.size(); ++h) {
@@ -74,16 +59,11 @@ namespace geometry {
 				continue;
 			}
 			Face				face;
-			std::vector<std::int64_t> prov;
 			std::size_t			h = start;
 			do {
 				visited[h] = true;
 				mesh.halfEdges[h].face = mesh.faces.size();
 				face.halfEdges.push_back(h);
-				if (detail == FaceDetail::Full) {
-					const std::vector<std::int64_t>& ep = arrangement.edges[mesh.halfEdges[h].edge].provenance;
-					prov.insert(prov.end(), ep.begin(), ep.end());
-				}
 				h = mesh.halfEdges[h].next;
 			} while (h != start);
 
@@ -97,10 +77,6 @@ namespace geometry {
 			face.signedAreaDoubled = area2;
 			face.outer			   = area2.sign() < 0;
 
-			std::sort(prov.begin(), prov.end());
-			prov.erase(std::unique(prov.begin(), prov.end()), prov.end());
-			face.provenance = std::move(prov);
-
 			mesh.faces.push_back(std::move(face));
 		}
 
@@ -108,9 +84,8 @@ namespace geometry {
 		// the cycle plus a nudge toward the centroid is not exact on the grid; we
 		// instead take, for each consecutive vertex triple that turns left, the
 		// rounded centroid of that ear triangle and accept the first one the exact
-		// containment query confirms is strictly inside. For the integer rings
-		// this arrangement produces (no zero-length edges, real positive area) at
-		// least one ear centroid lands strictly inside.
+		// containment query confirms is strictly inside. None may be: a sliver has no
+		// room for one, and rounding can miss in a face of a few square millimetres.
 		for (Face& face : mesh.faces) {
 			if (face.outer || detail == FaceDetail::CyclesOnly) {
 				continue;
@@ -135,34 +110,6 @@ namespace geometry {
 				}
 			}
 		}
-
-		return mesh;
-	}
-
-	std::vector<std::size_t> HalfEdgeMesh::faceEdges(std::size_t faceIndex) const {
-		std::vector<std::size_t> result;
-		const Face&				 face = faces[faceIndex];
-		result.reserve(face.halfEdges.size());
-		for (std::size_t he : face.halfEdges) {
-			result.push_back(halfEdges[he].edge);
-		}
-		return result;
-	}
-
-	std::size_t HalfEdgeMesh::twinFace(std::size_t halfEdgeIndex) const {
-		return halfEdges[halfEdges[halfEdgeIndex].twin].face;
-	}
-
-	std::vector<std::size_t> HalfEdgeMesh::facesAtVertex(std::size_t vertexIndex) const {
-		std::vector<std::size_t> result;
-		for (const HalfEdge& he : halfEdges) {
-			if (he.origin == vertexIndex) {
-				result.push_back(he.face);
-			}
-		}
-		std::sort(result.begin(), result.end());
-		result.erase(std::unique(result.begin(), result.end()), result.end());
-		return result;
 	}
 
 	PointInPolygon pointInCycle(const Vec2i64& point, const HalfEdgeMesh& mesh, std::size_t faceIndex) {

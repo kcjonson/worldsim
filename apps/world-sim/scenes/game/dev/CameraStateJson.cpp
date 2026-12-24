@@ -11,10 +11,10 @@ namespace world_sim {
 
 	std::string cameraStateJson(const world::WorldCamera& camera, float pixelsPerMeter, int logicalWidth, int logicalHeight) {
 		// Metres from the landing beside the point, as the scenario scripts read them (world-coordinates.md 13).
-		const glm::vec2			 center(devMetersFromLanding(camera.center()));
-		const world::VisibleArea visible = camera.visibleArea(logicalWidth, logicalHeight, pixelsPerMeter);
-		const glm::vec2			 low(devMetersFromLanding(visible.low));
-		const glm::vec2			 high = low + glm::vec2(visible.sizeMeters);
+		const glm::vec2		   center(devMetersFromLanding(camera.center()));
+		const world::GroundBox visible = camera.visibleGround(logicalWidth, logicalHeight, pixelsPerMeter).boxFrom(devLandingPoint());
+		const glm::vec2		   low(visible.low);
+		const glm::vec2		   high = low + glm::vec2(visible.size);
 		return "{\"center\":{\"x\":" + jsonNumber(center.x) + ",\"y\":" + jsonNumber(center.y) +
 			   ",\"point\":" + devPointJson(camera.center()) + "},\"zoom\":" + jsonNumber(camera.zoom()) + ",\"pixelsPerMeter\":" + jsonNumber(pixelsPerMeter * camera.zoom()) +
 			   ",\"window\":{\"width\":" + std::to_string(logicalWidth) + ",\"height\":" + std::to_string(logicalHeight) +

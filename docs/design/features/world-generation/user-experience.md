@@ -7,6 +7,8 @@ Status: Design
 
 World generation is experienced in **two distinct phases**: first, a standalone 3D world generation UI where players create their planet, then transition to the 2D tile-based gameplay. This document describes the player experience, UI/UX, and flow between phases.
 
+Generating a planet is optional. Planet settings and landing site selection are one screen, which opens on the default planet with a site already picked ([Landing](../game-start/landing.md#a-different-planet)). Its layout and states are in [Landing site](../../ui/screens/landing-site.md).
+
 ## Two-Phase Game Experience
 
 ### Phase 1: World Generation (3D Space View)
@@ -28,7 +30,7 @@ World generation is experienced in **two distinct phases**: first, a standalone 
 - View completed world from different angles
 - Switch visualization modes (terrain, biomes, climate)
 - Evaluate world characteristics
-- Regenerate or accept world
+- Regenerate, or pick a landing site
 
 ---
 
@@ -56,20 +58,15 @@ World generation is experienced in **two distinct phases**: first, a standalone 
 ### User Flow
 
 ```
-Main Menu
-    ↓
-[New Game]
-    ↓
-World Generation Screen
-    ↓
-Adjust Parameters → Preview → Generate → Watch Progress → View Result
-    ↓                                                            ↓
-[Regenerate]                                                [Accept World]
-    ←──────────────────────────────────────────────────────────┘
-                                                                 ↓
-                                                        Choose Landing Site
-                                                                 ↓
-                                                        Start 2D Gameplay
+Landing screen: default planet, site already picked
+    |                         |
+    |          [Adjust parameters, Regenerate] -> Watch progress -> new planet, new site picked
+    |                         |
+Pick another site, or keep the one picked
+    |
+[Confirm Landing Site]
+    |
+Start 2D Gameplay
 ```
 
 ### Screen Layout
@@ -274,11 +271,11 @@ Estimated Time Remaining: 14 seconds
 
 ### Generation States
 
-#### State 1: Parameter Setup (Initial)
+#### State 1: Default Planet (Initial)
 
-**Planet View**: Default Earth-like planet (placeholder)
-**Info Panel**: Shows stats for default parameters
-**Actions**: Adjust parameters, select preset, randomize, generate
+**Planet View**: The default planet, with a landing site already picked
+**Info Panel**: The default planet's statistics
+**Actions**: Land, pick another site, or adjust parameters, select preset, randomize, and regenerate
 
 **UX Goal**: Make parameter selection approachable, not overwhelming
 
@@ -312,7 +309,7 @@ Estimated Time Remaining: 14 seconds
 - Switch visualization modes
 - Save world
 - Regenerate (with same or different parameters)
-- Accept world (proceed to landing site selection)
+- Pick a landing site and confirm it
 
 **UX Goal**: Give player time to evaluate and decide if this is the world they want
 
@@ -339,8 +336,8 @@ Estimated Time Remaining: 14 seconds
 - Other players can recreate exact same world
 
 **UX Notes**:
-- Autosave most recent generation
-- Limit saved worlds (storage management)
+- Landing on a world saves it by itself, with no button and no wait. Generating one and moving on doesn't
+- The 10 most recent worlds are kept. Once saved games exist, a world that a saved game uses is kept whatever its age ([data-model.md](./data-model.md#data-persistence))
 - Preview thumbnails crucial for selection
 
 ---
@@ -358,11 +355,7 @@ Estimated Time Remaining: 14 seconds
 
 ## Landing Site Selection
 
-**After Accepting World**:
-
-**Transition Screen**: "Select your landing site"
-
-**View**: Same 3D planet, now in "landing mode"
+**View**: The same globe on the same screen. A site can be picked whenever there's a planet to pick on
 
 **Interaction**:
 - Click anywhere on land to pick a rough area to land in, not a precise coordinate: the ship is crashing and the crew don't control exactly where it comes down
@@ -370,6 +363,7 @@ Estimated Time Remaining: 14 seconds
 - Shows local preview (zoom in to show biome at that location)
 - Info: "Temperate Deciduous Forest, 15°C average, moderate rainfall", describing where the crew will really land
 - Warnings if inhospitable: "Warning: Arctic tundra - extreme cold survival challenge"
+- No landing within 50 km of a pole: the ground there is unbuildable
 
 **Recommendations**:
 - A good starting spot has fresh water (a river or a lake; a coast is salt and doesn't count), some food and wood from the local plants, and a livable temperature through the year. The Recommended badge and the difficulty rating use this one definition
@@ -403,7 +397,7 @@ Estimated Time Remaining: 14 seconds
 - As player explores (moves camera), new chunks load
 - Each chunk samples the spherical world model at those coordinates
 - Walking east eventually wraps around planet
-- Walking north/south reaches poles
+- Walking north/south reaches a pole, and colonists can walk past it. The camera stops a little short, with north still up
 
 **Player Understanding**:
 - They're now "on the surface" of the planet they created

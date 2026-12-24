@@ -99,7 +99,7 @@ Interface size back to 100%. `MARA` is Mara's id; `<x,y>` is where Bob stands. W
 39. Top bar's Menu, Settings, Interface size 120%, Back, Escape; `/api/ui/lint`: `"count":0`; then back to 100% the same way.
 40. Give him `ate_good_meal`, `talked_with_friend`, and `slept_in_bed` (step 15): his target reads about 52, over his roll line.
 41. `/api/dev/time?skip=30m` at a time: his mood climbs about 2.6 a skip, and the episode ends as it passes his roll line (45 at Sanity 10), the badge and the marker gone.
-42. `/api/dev/episode?colonist=ID&behavior=human/wander_off`: his card reads "Wandering off alone" with the badge; he walks 15 to 30 m off, the marker over him, and stands there.
+42. `/api/dev/episode?colonist=ID&behavior=human/wander_off`: his card reads "Wandering off" with the badge, and his panel "Wandering off alone"; he walks 15 to 30 m off, the marker over him, and stands there.
 43. Once he stands there, `/api/dev/time?skip=3h`: the episode is over, the badge and marker gone; his Log has "Walked it off. Relieved. +3 mood, 6 hours" after a "Wandered off alone" block.
 44. `/api/dev/episode?colonist=ID&behavior=human/oversleep`: his card reads "Sleeping in" with the badge; he lies down where he is, or walks to a bed he knows within 50 m.
 45. `/api/dev/time?speed=3`, and watch `what=colonists`: rested, he only lies in, and his `"episode"` turns null after about 4 game hours; tired (energy 50 before step 44), he sleeps until his energy reads 100 (about 8 game hours on the ground), then lies in about 4 h more.
@@ -226,4 +226,4 @@ The stance a mood gives is the figure's `<postures>` table (`docs/technical/rend
 134. Asleep (`need=energy&value=2`, speed 3 until he sleeps): `posture` is `null` and his face is the sleeping one.
 135. `/api/dev/posture?colonist=<id>&posture=joyful`: arms flung up and out, laughing; `postureForced` is true. `posture=mood` gives his stance back to his mood. `posture=limp` is a 400 naming the five.
 136. A moment of joy: a fresh colonist standing idle, mood Content, speed 1, `/api/dev/thought?colonist=<id>&type=learned_recipe`: `posture` is `joyful` at once and his arms go up, and about half a minute later it is `content` again. The same thought while he walks to an order: he walks on and arrives as he would have. While he is asleep: `posture` stays `null` and he sleeps on.
-137. `/api/state?what=uprights` across step 130 on a colonist standing still: `figures.meshBuildsTotal` rises by one for a posture he has not held and by none for one he has, and `meshesDeferred` stays 0.
+137. `/api/state?what=uprights` across step 130 on a colonist standing still: `figures.meshBuildsTotal` rises by one a posture, `meshesWaited` stays 0, and `meshesBehind` is 0 again at once.

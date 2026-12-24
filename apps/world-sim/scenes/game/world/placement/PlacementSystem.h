@@ -221,9 +221,11 @@ class PlacementSystem {
 	/// wall that `at` or `fallback` is on, off every construction site and clear of what already lies there (groundSurvey),
 	/// and while there is such ground, the whole rectangle it is drawn in is clear as a crate's is (offWalls, offThings);
 	/// it lies on top of something before that rectangle crosses a wall. A def with no
-	/// itemProperties is one unbounded pile. The single loose-drop path: every sim drop callback, a cancelled site's
-	/// salvage, and the dev `give where=loose`.
-	void dropPiles(ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback);
+	/// itemProperties is one unbounded pile. `order` CloseFirst is for gear laid by to sleep, which goes as near as it can. The
+	/// single loose-drop path: every sim drop callback, a cancelled site's salvage, and the dev `give where=loose`.
+	void dropPiles(
+		ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback, ecs::DropOrder order = ecs::DropOrder::WideFirst
+	);
 
 	/// Where a crate set down at `at` (a colonist's feet, the spot a crafter worked from) goes, by the loose-drop rule
 	/// (ecs::resourcePileDrops): its drawn box on ground buildable now (off water and fords) on the colonist's side

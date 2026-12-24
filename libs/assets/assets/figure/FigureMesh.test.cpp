@@ -2,7 +2,6 @@
 // and the outline and crown the game reads from it.
 
 #include "assets/figure/FigureMesh.h"
-#include "assets/figure/FigurePackedMesh.h"
 
 #include "assets/ConvexFill.h"
 #include "assets/DetailLevels.h"
@@ -11,6 +10,7 @@
 #include "assets/figure/Figure.test.h"
 #include "assets/figure/FigureCover.h"
 #include "assets/figure/FigurePose.h"
+#include "assets/figure/FigureScratch.h"
 #include "assets/figure/GarmentCut.h"
 #include "assets/figure/GarmentDrawings.test.h"
 #include "assets/figure/GarmentSlots.h"
@@ -36,6 +36,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -317,6 +318,121 @@ TEST_F(FigureMeshTest, OutlineHullsAreTheReferenceLevelsWhateverIsDrawn) {
 		EXPECT_GT(vertex.y, low.y - 0.02F);
 		EXPECT_LT(vertex.y, high.y + 0.02F);
 	}
+}
+
+// Each thread builds every mesh, from a different place in the list, so a build's scratch has held another's before it
+// and others are building beside it.
+TEST_F(FigureMeshTest, AMeshIsTheSameBuiltOnAnyThreadAmongOthers) {
+	CoverScript		  script(blanketCover());
+	const CoverSpread spread = script.spread(asleep(), 7);
+	ASSERT_TRUE(spread.error.empty()) << spread.error;
+	const FigureCarried						   crate{.halfWidth = 0.4F, .halfDepth = 0.2F, .halfHeight = 0.15F};
+	// Two strips, one behind him and one before, so a sitter is cut among them.
+	const float		 far = std::numeric_limits<float>::infinity();
+	const FigureSeat seat{
+		.strips = {
+			{.layoutStrip = 0, .anchorLocalY = -0.3F, .minX = -far, .maxX = far, .proxies = {{.point = {0.0F, -0.3F, 0.5F}, .radius = 0.1F}}},
+			{.layoutStrip = 1, .anchorLocalY = 0.1F, .minX = 0.0F, .maxX = far, .proxies = {{.point = {0.2F, 0.1F, 0.2F}, .radius = 0.1F}}},
+		}
+	};
+	HumanFigure								   dressed = *human;
+	test_support::TempFolder				   folder{"figure-mesh-threads"};
+	addTestGarments(dressed, folder.path());
+	const std::vector<std::vector<FigureWorn>> outfits = {
+		human->settler, human->wearing("Traveller"), {dressed.worn("SlotDress"), dressed.worn("OpenCoat"), dressed.worn("SlotHelmet")}
+	};
+	std::vector<FigureMeshArgs> wanted;
+	for (const float turn : {20.0F, 155.0F, 290.0F}) {
+		for (const float density : {4.0F, 24.0F, 96.0F}) {
+			for (const std::vector<FigureWorn>& outfit : outfits) {
+				FigureMeshArgs args = carryingArgs(&crate, 0.3F, turn, outfit);
+				args.level = detailLevelFor(human->figure->detailLevels, density);
+				args.outlineHulls = density < 24.0F;
+				wanted.push_back(args);
+				wanted.push_back({
+					.figure = *human->figure,
+					.body = human->body,
+					.outfit = outfit,
+					.clip = *human->figure->clip("sleep"),
+					.turnRadians = args.turnRadians,
+					.pins = {.restTop = 0.36F},
+					.cloth = &spread.cloth,
+					.level = args.level,
+					.outlineHulls = args.outlineHulls,
+					.view = human->view,
+				});
+				wanted.push_back({
+					.figure = *human->figure,
+					.body = human->body,
+					.outfit = outfit,
+					.clip = *human->figure->clip("sit"),
+					.turnRadians = args.turnRadians,
+					.pins = {.restTop = 0.45F},
+					.seat = &seat,
+					.level = args.level,
+					.outlineHulls = args.outlineHulls,
+					.view = human->view,
+				});
+			}
+		}
+	}
+	std::vector<FigureMesh> alone;
+	for (const FigureMeshArgs& args : wanted) {
+		alone.push_back(buildFigureMesh(args));
+		ASSERT_TRUE(alone.back().error.empty()) << alone.back().error;
+		// A skirt lies over his lap, so one turned to the viewer can be drawn wholly over the seat: one slice, after
+		// both strips.
+		const bool skirted = args.outfit.data() == outfits.back().data();
+		ASSERT_EQ(alone.back().slices.size() > (skirted ? 0U : 1U), args.seat != nullptr);
+		if (alone.back().slices.size() == 1) {
+			EXPECT_TRUE(alone.back().slices.front().afterItem);
+		}
+	}
+
+	constexpr size_t					 kThreads = 4;
+	std::vector<std::vector<FigureMesh>> together(kThreads, std::vector<FigureMesh>(wanted.size()));
+	{
+		std::vector<std::jthread> threads;
+		for (size_t thread = 0; thread < kThreads; ++thread) {
+			threads.emplace_back([&, thread] {
+				for (size_t step = 0; step < wanted.size(); ++step) {
+					const size_t index = (step + thread * wanted.size() / kThreads) % wanted.size();
+					together[thread][index] = buildFigureMesh(wanted[index]);
+				}
+			});
+		}
+	}
+	const auto sameColors = [](const cedar::Color& first, const cedar::Color& second) {
+		return first.r == second.r && first.g == second.g && first.b == second.b && first.a == second.a;
+	};
+	const auto sameSlice = [](const FigureSlice& first, const FigureSlice& second) {
+		return first.sameKey(second) && first.firstIndex == second.firstIndex && first.indexCount == second.indexCount && first.frontY == second.frontY;
+	};
+	for (size_t thread = 0; thread < kThreads; ++thread) {
+		for (size_t index = 0; index < wanted.size(); ++index) {
+			const FigureMesh& mesh = together[thread][index];
+			EXPECT_TRUE(mesh.mesh.vertices == alone[index].mesh.vertices) << "thread " << thread << " mesh " << index;
+			EXPECT_TRUE(mesh.mesh.indices == alone[index].mesh.indices) << "thread " << thread << " mesh " << index;
+			EXPECT_TRUE(std::ranges::equal(mesh.mesh.colors, alone[index].mesh.colors, sameColors)) << "thread " << thread << " mesh " << index;
+			EXPECT_TRUE(mesh.outlineHulls == alone[index].outlineHulls) << "thread " << thread << " mesh " << index;
+			EXPECT_TRUE(mesh.hullSlices == alone[index].hullSlices) << "thread " << thread << " mesh " << index;
+			EXPECT_TRUE(std::ranges::equal(mesh.slices, alone[index].slices, sameSlice)) << "thread " << thread << " mesh " << index;
+		}
+	}
+}
+
+TEST(FigureScratchTest, ABuildStartsWhereTheLastOneDidHoweverMuchThatTook) {
+	const auto firstOf = [](size_t takes) {
+		const FigureScratch::Use build;
+		void* const				 first = FigureScratch::take(64, 8);
+		for (size_t take = 1; take < takes; ++take) {
+			std::ranges::fill_n(static_cast<std::byte*>(FigureScratch::take(FigureScratch::kKeptBytes / 4, 8)), FigureScratch::kKeptBytes / 4, std::byte{1});
+		}
+		return first;
+	};
+	void* const first = firstOf(1);
+	EXPECT_EQ(firstOf(12), first);
+	EXPECT_EQ(firstOf(1), first);
 }
 
 TEST_F(FigureMeshTest, CrownIsTheTopOfTheHeadOnTheScreen) {
@@ -638,30 +754,6 @@ TEST_F(FigureMeshTest, ASleepersNeckIsNeverOverHisFace) {
 	}
 }
 
-// What is kept and drawn is the mesh that was built: every vertex within a step of its place and in its own colour,
-// in under half the bytes. A mesh that reaches past the steps is not kept at all.
-TEST_F(FigureMeshTest, APackedMeshIsTheMeshInUnderHalfTheBytes) {
-	FigureMesh								built = build("walk", 0.25F, 65.0F, 96.0F);
-	const std::optional<PackedFigureMesh> packed = packFigureMesh(built);
-	ASSERT_TRUE(packed.has_value());
-	ASSERT_EQ(packed->vertices.size(), built.mesh.vertices.size());
-	EXPECT_EQ(packed->indices, built.mesh.indices);
-	for (size_t index = 0; index < packed->vertices.size(); ++index) {
-		const glm::vec2 point = packed->point(packed->vertices[index]);
-		ASSERT_NEAR(point.x, built.mesh.vertices[index].x, 0.5F / PackedFigureMesh::kStepsPerMeter + 1.0e-6F);
-		ASSERT_NEAR(point.y, built.mesh.vertices[index].y, 0.5F / PackedFigureMesh::kStepsPerMeter + 1.0e-6F);
-		const cedar::Color& kept = packed->palette[packed->vertices[index].color];
-		const cedar::Color& drawn = built.mesh.colors[index];
-		ASSERT_TRUE(kept.r == drawn.r && kept.g == drawn.g && kept.b == drawn.b && kept.a == drawn.a);
-	}
-	EXPECT_EQ(packed->crown, built.crown);
-	const size_t whole = built.mesh.vertices.size() * (sizeof(cedar::Vec2) + sizeof(cedar::Color)) + built.mesh.indices.size() * sizeof(uint16_t);
-	EXPECT_LT(packed->bytes() * 2, whole);
-
-	built.mesh.vertices.front().x = 7.0F;
-	EXPECT_FALSE(packFigureMesh(built).has_value());
-}
-
 // What he carries is a record of its own: his mesh holds none of it, says where it goes, and is cut in two about it.
 TEST_F(FigureMeshTest, ACarriedThingCutsTheMeshInTwoAndIsNotInIt) {
 	const FigureCarried pile{.halfWidth = 0.2F, .halfDepth = 0.1F, .halfHeight = 0.03F};
@@ -681,14 +773,9 @@ TEST_F(FigureMeshTest, ACarriedThingCutsTheMeshInTwoAndIsNotInIt) {
 			EXPECT_NEAR(static_cast<float>(built.mesh.vertices.size()), static_cast<float>(bare.mesh.vertices.size()), 8.0F);
 			EXPECT_EQ(carry.indexCount % 3, 0U);
 			ASSERT_LE(carry.indexCount, built.mesh.indices.size());
-			for (size_t index = 0; index < built.mesh.indices.size(); ++index) {
-				// Each run's indices count from its own first vertex.
-				const size_t reach = index < carry.indexCount ? carry.vertexCount : built.mesh.vertices.size() - carry.vertexCount;
-				ASSERT_LT(built.mesh.indices[index], reach) << "at " << turn * 15;
+			for (const uint16_t index : built.mesh.indices) {
+				ASSERT_LT(index, built.mesh.vertices.size()) << "at " << turn * 15;
 			}
-			const std::optional<PackedFigureMesh> packed = packFigureMesh(built);
-			ASSERT_TRUE(packed.has_value());
-			EXPECT_TRUE(packed->carry.has_value());
 		}
 	}
 	// Before him as he faces the viewer, past him from behind, and to the side he faces from the side.
@@ -808,9 +895,9 @@ TEST_F(FigureMeshTest, DrawnGarmentsAreOneMeshWithinTheirCeiling) {
 		{"SlotSkirt", "LongCoat"},
 		{"HeldSkirt", "SlotDress", "OpenCoat"},
 	};
-	// Three at once: a skirt on the innermost layer goes under a dress and a coat.
+	// Three at once: a skirt worn as underwear goes under a dress and a coat.
 	GarmentDef held = *dressed.garments.at("SlotSkirt");
-	held.layer = GarmentLayer::Underwear;
+	held.wornIn = {ClothingSlot::Underwear};
 	dressed.garments["HeldSkirt"] = std::make_shared<const GarmentDef>(held);
 	dressed.mains["HeldSkirt"] = dressed.mains.at("SlotSkirt");
 	const auto meshOf = [&](const std::vector<FigureWorn>& worn, const char* clip, int turn, uint8_t level) {
@@ -861,11 +948,9 @@ TEST_F(FigureMeshTest, DrawnGarmentsAreOneMeshWithinTheirCeiling) {
 }
 
 // Three layers from neck to foot, boots, gloves, and a hat, each drawing close under the most it is cut into and all of
-// them the costliest kind, are one mesh, over the costliest hair too. A figure past the limit isn't drawn at all, and a
-// second hat this fine can take it there.
+// them the costliest kind, are one mesh at the finest level. With two more such hats over the costliest hair they are too
+// many vertices for one in some poses, and the figure is drawn as at the finest level under it that fits.
 TEST_F(FigureMeshTest, TheFinestDrawingsInThreeLayersAreOneMesh) {
-	// Over 24 headings, four moments, and five builds the most was 64,986, about 40 more than here.
-	constexpr size_t		 kOtherCases = 300;
 	HumanFigure				 dressed = loadHumanFigure();
 	test_support::TempFolder folder{"figure-mesh-finest"};
 	const auto				 finest = static_cast<uint8_t>(dressed.figure->detailLevels.size() - 1);
@@ -879,13 +964,13 @@ TEST_F(FigureMeshTest, TheFinestDrawingsInThreeLayersAreOneMesh) {
 		return R"(<path data-color="main" d=")" + bars + R"("/>)";
 	};
 	// With as many upright bars on each drawing as it is still cut with.
-	const auto finestOf = [&](const std::string& name, const std::string& places, const std::string& slots, const std::vector<std::string>& sides) {
+	const auto finestOf = [&](const std::string& name, const std::string& wornIn, const std::string& slots, const std::vector<std::string>& sides) {
 		std::map<GarmentSlot, int> bars;
 		while (true) {
 			TestGarment garment{
 				.name = name,
 				.main = "#804040",
-				.garment = R"(<garment fits="Human" kind="x" places=")" + places + R"(" layer="Clothes" materialGroup="cloth"><color name="main"/>)" + slots + "</garment>",
+				.garment = R"(<garment fits="Human" wornIn=")" + wornIn + R"(" materialGroup="cloth"><color name="main"/>)" + slots + "</garment>",
 				.drawings = {},
 			};
 			for (const std::string& side : sides) {
@@ -911,23 +996,23 @@ TEST_F(FigureMeshTest, TheFinestDrawingsInThreeLayersAreOneMesh) {
 		}
 	};
 	const std::shared_ptr<const GarmentDef> dress = finestOf(
-		"Dress", "body legs", R"(<slot name="body" loose="0.02"/><slot name="legs" loose="0.02 0.05"/><slot name="left-arm"/><slot name="right-arm" mirror="left-arm"/>)",
+		"Dress", "Tops Bottoms", R"(<slot name="body" loose="0.02"/><slot name="legs" loose="0.02 0.05"/><slot name="left-arm"/><slot name="right-arm" mirror="left-arm"/>)",
 		{"body-front", "body-back", "legs-front", "legs-back", "left-arm-front", "left-arm-back"}
 	);
 	const std::shared_ptr<const GarmentDef> boots = finestOf(
-		"Boots", "feet", R"(<slot name="left-leg"/><slot name="right-leg" mirror="left-leg"/><slot name="left-foot"/><slot name="right-foot" mirror="left-foot"/>)",
+		"Boots", "Footwear", R"(<slot name="left-leg"/><slot name="right-leg" mirror="left-leg"/><slot name="left-foot"/><slot name="right-foot" mirror="left-foot"/>)",
 		{"left-leg-front", "left-leg-back", "left-foot-top", "left-foot-sole"}
 	);
 	const std::shared_ptr<const GarmentDef> gloves =
-		finestOf("Gloves", "hands", R"(<slot name="left-hand"/><slot name="right-hand" mirror="left-hand"/>)", {"left-hand-front", "left-hand-back"});
-	const std::shared_ptr<const GarmentDef> hat = finestOf("Hat", "head", "", {"head-front", "head-back"});
-	const auto								inLayer = [](const GarmentDef& garment, GarmentLayer layer) {
+		finestOf("Gloves", "Hands", R"(<slot name="left-hand"/><slot name="right-hand" mirror="left-hand"/>)", {"left-hand-front", "left-hand-back"});
+	const std::shared_ptr<const GarmentDef> hat = finestOf("Hat", "Head", "", {"head-front", "head-back"});
+	const auto								wornIn = [](const GarmentDef& garment, ClothingSlot slot) {
 		 GarmentDef moved = garment;
-		 moved.layer = layer;
+		 moved.wornIn = {slot};
 		 return moved;
 	};
-	const GarmentDef under = inLayer(*dress, GarmentLayer::Underwear);
-	const GarmentDef coat = inLayer(*dress, GarmentLayer::Over);
+	const GarmentDef under = wornIn(*dress, ClothingSlot::Underwear);
+	const GarmentDef coat = wornIn(*dress, ClothingSlot::Outerwear);
 	std::vector<FigureWorn> worn;
 	for (const GarmentDef* garment : {&under, dress.get(), &coat, boots.get(), gloves.get(), hat.get()}) {
 		for (const GarmentSlotDef& slot : garment->slots) {
@@ -938,28 +1023,51 @@ TEST_F(FigureMeshTest, TheFinestDrawingsInThreeLayersAreOneMesh) {
 		putOn(worn, wornGarment(*garment, {0.5F, 0.25F, 0.25F, 1.0F}));
 	}
 	ASSERT_EQ(worn.size(), 6U);
-	size_t most = 0;
+	const auto drawn = [&](const FigureBody& body, const std::vector<FigureWorn>& outfit, int turn, float phase, uint8_t level) {
+		return buildFigureMesh({
+			.figure = *dressed.figure,
+			.body = body,
+			.outfit = outfit,
+			.clip = *dressed.figure->clip("trudge"),
+			.phase = phase,
+			.turnRadians = static_cast<float>(turn) * std::numbers::pi_v<float> / 4.0F,
+			.level = level,
+			.view = dressed.view,
+		});
+	};
 	for (const auto& [weight, muscle] : {std::pair{0.0F, 0.0F}, std::pair{1.0F, 0.0F}, std::pair{1.0F, 1.0F}}) {
-		BodyParameters parameters = dressed.built(weight, muscle).parameters;
-		parameters.hairStyle = "Crest";
-		parameters.beard = Beard::Full;
-		const FigureBody body = resolveBody(*dressed.figure, parameters);
+		const FigureBody body = dressed.built(weight, muscle);
 		for (int turn = 0; turn < 8; ++turn) {
-			const FigureMesh built = buildFigureMesh({
-				.figure = *dressed.figure,
-				.body = body,
-				.outfit = worn,
-				.clip = *dressed.figure->clip("trudge"),
-				.phase = 0.0F,
-				.turnRadians = static_cast<float>(turn) * std::numbers::pi_v<float> / 4.0F,
-				.level = finest,
-				.view = dressed.view,
-			});
+			const FigureMesh built = drawn(body, worn, turn, 0.0F, finest);
 			ASSERT_TRUE(built.error.empty()) << built.error;
-			most = std::max(most, built.mesh.vertices.size());
+			EXPECT_EQ(built.level, finest) << "weight " << weight << ", muscle " << muscle << ", turn " << turn;
 		}
 	}
-	EXPECT_LT(most, 65535U - kOtherCases);
+
+	const GarmentDef mask = wornIn(*hat, ClothingSlot::Face);
+	const GarmentDef goggles = wornIn(*hat, ClothingSlot::Eyes);
+	putOn(worn, wornGarment(mask, {0.5F, 0.25F, 0.25F, 1.0F}));
+	putOn(worn, wornGarment(goggles, {0.5F, 0.25F, 0.25F, 1.0F}));
+	ASSERT_EQ(worn.size(), 8U);
+	BodyParameters parameters = dressed.built(1.0F, 1.0F).parameters;
+	parameters.hairStyle = "Crest";
+	parameters.beard = Beard::Full;
+	const FigureBody body = resolveBody(*dressed.figure, parameters);
+	bool steppedDown = false;
+	for (int pose = 0; pose < 16 && !steppedDown; ++pose) {
+		const int		 turn = pose % 8;
+		const float		 phase = pose < 8 ? 0.0F : 0.25F;
+		const FigureMesh built = drawn(body, worn, turn, phase, finest);
+		ASSERT_TRUE(built.error.empty()) << built.error;
+		ASSERT_FALSE(built.mesh.vertices.empty());
+		if (built.level != finest) {
+			steppedDown = true;
+			const FigureMesh nextLevel = drawn(body, worn, turn, phase, finest - 1);
+			EXPECT_EQ(built.level, nextLevel.level);
+			EXPECT_EQ(built.mesh.vertices.size(), nextLevel.mesh.vertices.size());
+		}
+	}
+	EXPECT_TRUE(steppedDown);
 }
 
 // Hanging cloth is painted in two goes: the side turned away behind the legs, the outermost first, and the near side over

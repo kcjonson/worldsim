@@ -73,7 +73,7 @@ TEST_F(WorkConfigTest, PriorityConfig_LoadValidXML) {
     <StoragePriority><weight>300</weight></StoragePriority>
     <MarkBonus><bonus>60</bonus></MarkBonus>
     <HarvestedLean><share>0.2</share></HarvestedLean>
-    <WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel></WorkPriority>
+    <WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel><seekPerStep>8</seekPerStep></WorkPriority>
   </Bonuses>
 </arbitration>)";
 
@@ -170,14 +170,14 @@ namespace {
 								 "<InProgress><bonus>50</bonus></InProgress><TaskAge><bonusPerMinute>1</bonusPerMinute>"
 								 "<maxBonus>100</maxBonus></TaskAge><StoragePriority><weight>300</weight></"
 								 "StoragePriority><MarkBonus><bonus>60</bonus></MarkBonus><HarvestedLean><share>0.2</share></HarvestedLean>"
-		"<WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel></WorkPriority></Bonuses>";
+		"<WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel><seekPerStep>8</seekPerStep></WorkPriority></Bonuses>";
 
 	std::string priorityTuningWith(const std::string& maxDistance, const std::string& extra = "") {
 		return "<arbitration><ladder><rung name=\"survival\"/></ladder>" + extra + "<Bonuses>" + "<DistanceFactor>" + maxDistance +
 			   "<maxFactor>300</maxFactor></DistanceFactor>" + "<InProgress><bonus>50</bonus></InProgress>" +
 			   "<TaskAge><bonusPerMinute>1</bonusPerMinute><maxBonus>100</maxBonus></TaskAge>" +
 			   "<StoragePriority><weight>300</weight></StoragePriority><MarkBonus><bonus>60</bonus></MarkBonus><HarvestedLean><share>0.2</share></HarvestedLean>"
-		"<WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel></WorkPriority></Bonuses></arbitration>";
+		"<WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel><seekPerStep>8</seekPerStep></WorkPriority></Bonuses></arbitration>";
 	}
 
 	std::string moodWith(const std::string& easing) {
@@ -220,6 +220,9 @@ TEST_F(WorkConfigTest, PriorityConfig_ShippedValuesArePinned) {
 	EXPECT_EQ(config.calculateWorkPriorityBonus(config.workValueOn()), 0.0F);
 	EXPECT_EQ(config.calculateWorkPriorityBonus(config.workValueAt(4)), 60.0F);
 	EXPECT_EQ(config.calculateWorkPriorityBonus(config.workValueAt(9)), -240.0F);
+	EXPECT_EQ(config.calculateSeekShift(config.workValueOn()), 0.0F);
+	EXPECT_EQ(config.calculateSeekShift(config.workValueAt(1)), 32.0F);
+	EXPECT_EQ(config.calculateSeekShift(config.workValueAt(9)), -32.0F);
 	EXPECT_EQ(config.getTaskAgeConfig().bonusPerMinute, 1);
 	EXPECT_EQ(config.getTaskAgeConfig().maxBonus, 100);
 	EXPECT_TRUE(config.decisionRungProblems().empty());
@@ -411,7 +414,7 @@ TEST_F(WorkConfigTest, PriorityConfig_ElementTextIsTrimmedAndALeadingPlusIsRead)
 		"<maxFactor>+300</maxFactor></DistanceFactor>"
 		"<InProgress><bonus>-32768</bonus></InProgress><TaskAge><bonusPerMinute> 1 </bonusPerMinute><maxBonus>32767</maxBonus></TaskAge>"
 		"<StoragePriority><weight>32767</weight></StoragePriority><MarkBonus><bonus>60</bonus></MarkBonus><HarvestedLean><share>0.2</share></HarvestedLean>"
-		"<WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel></WorkPriority></Bonuses></arbitration>",
+		"<WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel><seekPerStep>8</seekPerStep></WorkPriority></Bonuses></arbitration>",
 		".xml"
 	);
 	ASSERT_TRUE(loadTemp(PriorityConfig::Get(), path));
@@ -429,7 +432,7 @@ TEST_F(WorkConfigTest, PriorityConfig_NumbersInSixteenBitFieldsAreRangeChecked) 
 		"<maxFactor>+300</maxFactor></DistanceFactor>"
 		"<InProgress><bonus>40000</bonus></InProgress><TaskAge><bonusPerMinute> 1 </bonusPerMinute><maxBonus>-32769</maxBonus></TaskAge>"
 		"<StoragePriority><weight>32767</weight></StoragePriority><MarkBonus><bonus>60</bonus></MarkBonus><HarvestedLean><share>0.2</share></HarvestedLean>"
-		"<WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel></WorkPriority></Bonuses></arbitration>",
+		"<WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel><seekPerStep>8</seekPerStep></WorkPriority></Bonuses></arbitration>",
 		".xml"
 	);
 	EXPECT_FALSE(loadTemp(PriorityConfig::Get(), path));

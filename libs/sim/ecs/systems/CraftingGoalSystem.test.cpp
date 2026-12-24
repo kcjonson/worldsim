@@ -145,6 +145,29 @@ TEST_F(CraftingGoalSystemTest, GoalPersistsAcrossUpdates) {
 	EXPECT_EQ(goal2->id, originalId) << "Goal was recreated (different ID) - this is the bug!";
 }
 
+// The station a craft ended at is looked at again at the next update. Every other waits for the poll, which comes on the
+// frame it would have.
+TEST_F(CraftingGoalSystemTest, ACraftsEndRefreshesItsOwnStationAlone) {
+	auto&		   registry = GoalTaskRegistry::Get();
+	const EntityID crafted = createCraftingStation({0.0F, 0.0F}, "TestRecipe", 2);
+	const EntityID other = createCraftingStation({5.0F, 0.0F}, "TestRecipe", 1);
+	runUpdates(30);
+	ASSERT_EQ(registry.goalCount(), 0U);
+	auto& system = world->getSystem<CraftingGoalSystem>();
+	system.craftEnded(crafted);
+	runUpdates(1);
+	EXPECT_NE(registry.getGoalByDestination(crafted), nullptr);
+
+	world->getComponent<WorkQueue>(crafted)->jobs.clear();
+	system.craftEnded(crafted);
+	runUpdates(1);
+	EXPECT_EQ(registry.getGoalByDestination(crafted), nullptr) << "that was the last of its orders";
+	runUpdates(27);
+	EXPECT_EQ(registry.getGoalByDestination(other), nullptr);
+	runUpdates(1);
+	EXPECT_NE(registry.getGoalByDestination(other), nullptr) << "the sixtieth frame";
+}
+
 TEST_F(CraftingGoalSystemTest, NoGoalWhenNoJob) {
 	auto station = createCraftingStation({0.0F, 0.0F}, "", 0);
 
@@ -1015,9 +1038,9 @@ TEST_F(MultiSystemGoalTest, StockingHarvestRetiresWhenSourceVanishes) {
 	EXPECT_EQ(registry.goalCount(GoalType::Harvest), 0U) << "retired Harvest is not re-emitted";
 }
 
-// A cut nobody who knows a source holds the tool for stays open and Available, so a colonist who takes the tool up is
-// offered it at his next decision; what it waits on is the colony's harvest's to say.
-TEST_F(MultiSystemGoalTest, ACutNobodyHoldsTheToolForStaysOpen) {
+// A cut nobody could have the tool for stays open and Available, so a colonist who could is offered it at his next
+// decision; what it waits on is the colony's harvest's to say.
+TEST_F(MultiSystemGoalTest, ACutNobodyCouldHaveTheToolForStaysOpen) {
 	registerWoodAndTree();
 	auto&					assetReg = assets::AssetRegistry::Get();
 	assets::AssetDefinition axeTree;
@@ -1049,7 +1072,6 @@ TEST_F(MultiSystemGoalTest, ACutNobodyHoldsTheToolForStaysOpen) {
 	const auto	   holdsAxe = member();
 	const uint32_t treeId = assetReg.getDefNameId("TestAxeTree");
 	world->getComponent<Memory>(knowsTree)->rememberWorldEntity(fromLanding(5.0F, 5.0F), treeId, assetReg.getCapabilityMask(treeId));
-	addItem(*world, *world->getComponent<Inventory>(holdsAxe), "TestAxe", 1);
 
 	createStorageWithMin(*world, {0.0F, 0.0F}, "Wood", assets::ItemCategory::RawMaterial, 10);
 	createCraftingStation({9.0F, 0.0F}, "WoodRecipe");
@@ -1062,13 +1084,14 @@ TEST_F(MultiSystemGoalTest, ACutNobodyHoldsTheToolForStaysOpen) {
 			EXPECT_EQ(cut->status, GoalStatus::Available) << why;
 		}
 	};
-	expectBothCutsWaitOn("Axe", "the one who knows the tree has no axe, and the one with the axe knows no tree");
+	addItem(*world, *world->getComponent<Inventory>(holdsAxe), "TestAxe", 1);
+	expectBothCutsWaitOn("Axe", "the axe is the other's, who knows no tree");
 
 	addItem(*world, *world->getComponent<Inventory>(knowsTree), "TestAxe", 1);
-	expectBothCutsWaitOn("", "one colonist both knows the tree and holds the axe");
+	expectBothCutsWaitOn("", "the one who knows the tree has his own");
 
 	spend(*world, world->getComponent<Inventory>(knowsTree)->removeItem("TestAxe", 1));
-	expectBothCutsWaitOn("Axe", "he put it down");
+	expectBothCutsWaitOn("Axe", "he has it no more");
 }
 
 // =============================================================================

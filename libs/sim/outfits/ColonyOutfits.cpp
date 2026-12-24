@@ -1,312 +1,322 @@
 #include "ColonyOutfits.h"
 
 #include <algorithm>
-#include <cassert>
 #include <iterator>
 #include <utility>
-#include <variant>
 
 namespace outfits {
 
 	namespace {
 
-		bool hasSet(const Outfit& outfit, SetId set) {
-			return std::ranges::find(outfit.sets, set, &OutfitSet::id) != outfit.sets.end();
-		}
-
-		bool asksFor(const OwnChange& change, ecs::EntityID garment) {
-			const auto* entry = std::get_if<Entry>(&change.says);
-			const auto* exact = entry != nullptr ? std::get_if<WearThisOne>(&entry->wear) : nullptr;
-			return exact != nullptr && exact->garment == garment;
+		/// The entry of `list` with `id`; null when there is none.
+		template <typename List, typename Id>
+		auto* entryOf(List& list, Id id) {
+			const auto found = std::ranges::find_if(list, [&](const auto& entry) { return entry.id == id; });
+			return found == list.end() ? nullptr : &*found;
 		}
 
 	} // namespace
 
-	const Spot& OwnChange::spot() const {
-		const auto* entry = std::get_if<Entry>(&says);
-		return entry != nullptr ? entry->spot : std::get<Spot>(says);
-	}
-
-	ColonyOutfits::ColonyOutfits(std::vector<Outfit> starting) {
-		assert(!starting.empty() && "a colony has an outfit at least");
-		for (Outfit& outfit : starting) {
-			take(std::move(outfit));
-		}
-	}
-
-	OutfitId ColonyOutfits::take(Outfit outfit) {
-		outfit.id = nextOutfit++;
-		for (OutfitSet& set : outfit.sets) {
-			set.id = nextSet++;
-		}
-		list.push_back(std::move(outfit));
-		return list.back().id;
-	}
-
-	const Outfit* ColonyOutfits::find(OutfitId outfit) const {
-		const auto found = std::ranges::find(list, outfit, &Outfit::id);
-		return found != list.end() ? &*found : nullptr;
-	}
-
-	Outfit* ColonyOutfits::outfitAt(OutfitId outfit) {
-		const auto found = std::ranges::find(list, outfit, &Outfit::id);
-		return found != list.end() ? &*found : nullptr;
-	}
-
-	Outfit* ColonyOutfits::outfitWith(SetId set) {
-		const auto found = std::ranges::find_if(list, [&](const Outfit& outfit) { return hasSet(outfit, set); });
-		return found != list.end() ? &*found : nullptr;
-	}
-
-	OutfitSet* ColonyOutfits::setAt(SetId set) {
-		Outfit* outfit = outfitWith(set);
-		return outfit != nullptr ? &*std::ranges::find(outfit->sets, set, &OutfitSet::id) : nullptr;
-	}
-
-	ColonyOutfits::Follower& ColonyOutfits::follower(ecs::EntityID colonist) {
-		return followers.try_emplace(colonist, Follower{.outfit = list.front().id, .own = {}}).first->second;
-	}
-
-	void ColonyOutfits::dropOwnIn(SetId set) {
-		for (auto& [colonist, following] : followers) {
-			std::erase_if(following.own, [&](const OwnChange& change) { return change.set == set; });
-		}
-	}
-
-	bool ColonyOutfits::isFree(std::string_view name, OutfitId renamed) const {
-		return !name.empty() && std::ranges::none_of(list, [&](const Outfit& other) { return other.name == name && other.id != renamed; });
-	}
-
-	std::optional<OutfitId> ColonyOutfits::add(std::string name, OutfitId like) {
-		const Outfit* pattern = find(like);
-		if (pattern == nullptr || !isFree(name, 0)) {
-			return std::nullopt;
-		}
-		Outfit made = *pattern;
-		made.name = std::move(name);
-		++changes;
-		return take(std::move(made));
-	}
-
-	bool ColonyOutfits::rename(OutfitId outfit, std::string name) {
-		Outfit* renamed = outfitAt(outfit);
-		if (renamed == nullptr || !isFree(name, outfit)) {
+	bool holdsIn(const TriggeringCondition& condition, const ClothingConditions& definitions, const Moment& moment) {
+		const ClothingCondition* definition = definitions.find(condition.definition);
+		if (definition == nullptr || !moment.holds[static_cast<size_t>(definition - definitions.all.data())]) {
 			return false;
 		}
-		renamed->name = std::move(name);
-		++changes;
-		return true;
-	}
-
-	bool ColonyOutfits::remove(OutfitId outfit) {
-		const Outfit* removed = outfitAt(outfit);
-		if (removed == nullptr || list.size() == 1) {
-			return false;
-		}
-		for (const OutfitSet& set : removed->sets) {
-			dropOwnIn(set.id);
-		}
-		std::erase_if(list, [&](const Outfit& other) { return other.id == outfit; });
-		for (auto& [colonist, following] : followers) {
-			if (following.outfit == outfit) {
-				following.outfit = list.front().id;
-			}
-		}
-		++changes;
-		return true;
-	}
-
-	std::optional<SetId> ColonyOutfits::addSet(OutfitId outfit, Condition condition) {
-		Outfit* changed = outfitAt(outfit);
-		if (changed == nullptr) {
-			return std::nullopt;
-		}
-		const SetId made = nextSet++;
-		changed->sets.insert(changed->sets.begin(), OutfitSet{.id = made, .condition = std::move(condition), .only = false, .entries = {}});
-		++changes;
-		return made;
-	}
-
-	bool ColonyOutfits::removeSet(SetId set) {
-		Outfit* changed = outfitWith(set);
-		if (changed == nullptr) {
-			return false;
-		}
-		std::erase_if(changed->sets, [&](const OutfitSet& other) { return other.id == set; });
-		dropOwnIn(set);
-		++changes;
-		return true;
-	}
-
-	bool ColonyOutfits::moveSet(SetId set, size_t position) {
-		Outfit* changed = outfitWith(set);
-		if (changed == nullptr || position >= changed->sets.size()) {
-			return false;
-		}
-		const auto from = std::ranges::find(changed->sets, set, &OutfitSet::id);
-		const auto to = changed->sets.begin() + static_cast<std::ptrdiff_t>(position);
-		if (from < to) {
-			std::rotate(from, std::next(from), std::next(to));
-		} else {
-			std::rotate(to, from, std::next(from));
-		}
-		++changes;
-		return true;
-	}
-
-	bool ColonyOutfits::setCondition(SetId set, Condition condition) {
-		OutfitSet* changed = setAt(set);
-		if (changed == nullptr) {
-			return false;
-		}
-		changed->condition = std::move(condition);
-		++changes;
-		return true;
-	}
-
-	bool ColonyOutfits::setOnly(SetId set, bool only) {
-		OutfitSet* changed = setAt(set);
-		if (changed == nullptr) {
-			return false;
-		}
-		changed->only = only;
-		++changes;
-		return true;
-	}
-
-	bool ColonyOutfits::setEntry(SetId set, Entry entry) {
-		OutfitSet* changed = setAt(set);
-		if (changed == nullptr || !exists(entry.spot) || std::holds_alternative<WearThisOne>(entry.wear)) {
-			return false;
-		}
-		changed->put(std::move(entry));
-		++changes;
-		return true;
-	}
-
-	bool ColonyOutfits::clearEntry(SetId set, const Spot& spot) {
-		OutfitSet* changed = setAt(set);
-		if (changed == nullptr) {
-			return false;
-		}
-		changed->clear(spot);
-		++changes;
-		return true;
-	}
-
-	const Outfit& ColonyOutfits::followedBy(ecs::EntityID colonist) const {
-		const auto	  told = followers.find(colonist);
-		const Outfit* followed = told != followers.end() ? find(told->second.outfit) : nullptr;
-		return followed != nullptr ? *followed : list.front();
-	}
-
-	bool ColonyOutfits::follow(ecs::EntityID colonist, OutfitId outfit) {
-		if (find(outfit) == nullptr) {
-			return false;
-		}
-		follower(colonist).outfit = outfit;
-		++changes;
-		return true;
-	}
-
-	bool ColonyOutfits::setOwn(ecs::EntityID colonist, OwnChange change, ecs::EntityID owner) {
-		const OutfitSet* set = setAt(change.set);
-		if (set == nullptr || !exists(change.spot())) {
-			return false;
-		}
-		const auto* entry = std::get_if<Entry>(&change.says);
-		if (const auto* exact = entry != nullptr ? std::get_if<WearThisOne>(&entry->wear) : nullptr) {
-			const ecs::EntityID holder = keptFor(exact->garment);
-			const bool			theirs = owner == colonist;
-			if (!theirs && (owner != ecs::kInvalidEntity || (holder != ecs::kInvalidEntity && holder != colonist))) {
-				return false;
-			}
-			garmentOwned(exact->garment, colonist);
-		}
-		const Entry* shared = set->entryFor(change.spot());
-		const bool	 same = entry != nullptr ? shared != nullptr && *entry == *shared : shared == nullptr;
-		undoOwn(colonist, change.set, change.spot());
-		if (!same) {
-			follower(colonist).own.push_back(std::move(change));
-		}
-		++changes;
-		return true;
-	}
-
-	bool ColonyOutfits::undoOwn(ecs::EntityID colonist, SetId set, const Spot& spot) {
-		const auto told = followers.find(colonist);
-		if (told == followers.end() ||
-			std::erase_if(told->second.own, [&](const OwnChange& change) { return change.set == set && change.spot() == spot; }) == 0) {
-			return false;
-		}
-		++changes;
-		return true;
-	}
-
-	void ColonyOutfits::undoOwn(ecs::EntityID colonist) {
-		for (const OwnChange& change : ownChanges(colonist)) {
-			undoOwn(colonist, change.set, change.spot());
-		}
-	}
-
-	std::vector<OwnChange> ColonyOutfits::ownChanges(ecs::EntityID colonist) const {
-		std::vector<OwnChange> own;
-		const auto			   told = followers.find(colonist);
-		if (told != followers.end()) {
-			const Outfit& outfit = followedBy(colonist);
-			std::ranges::copy_if(told->second.own, std::back_inserter(own), [&](const OwnChange& change) {
-				return hasSet(outfit, change.set);
-			});
-		}
-		return own;
-	}
-
-	std::vector<OutfitSet> ColonyOutfits::setsFor(ecs::EntityID colonist) const {
-		std::vector<OutfitSet> sets = followedBy(colonist).sets;
-		for (OwnChange& change : ownChanges(colonist)) {
-			OutfitSet& set = *std::ranges::find(sets, change.set, &OutfitSet::id);
-			if (auto* entry = std::get_if<Entry>(&change.says)) {
-				set.put(std::move(*entry));
-			} else {
-				set.clear(change.spot());
-			}
-		}
-		return sets;
-	}
-
-	ecs::EntityID ColonyOutfits::keptFor(ecs::EntityID garment) const {
-		for (const auto& [colonist, following] : followers) {
-			for (const OwnChange& change : following.own) {
-				if (asksFor(change, garment) && hasSet(followedBy(colonist), change.set)) {
-					return colonist;
+		switch (definition->asks) {
+			case ConditionAsks::Nothing:
+				return true;
+			case ConditionAsks::Work:
+				return std::ranges::find(moment.work, condition.work) != moment.work.end();
+			case ConditionAsks::Hours: {
+				if (!moment.hour.has_value()) {
+					return false;
 				}
+				const bool started = *moment.hour >= condition.fromHour;
+				const bool goesOn = *moment.hour < condition.toHour;
+				return condition.fromHour < condition.toHour ? started && goesOn : started || goesOn;
+			}
+		}
+		return false;
+	}
+
+	void ColonistClothing::endTold(assets::ClothingSlot slot) {
+		std::erase_if(told, [&](const ToldToWear& each) { return std::ranges::find(each.slots, slot) != each.slots.end(); });
+	}
+
+	const Outfit* ColonyOutfits::outfit(OutfitId id) const {
+		return entryOf(outfitList, id);
+	}
+
+	OutfitId ColonyOutfits::createOutfit(std::string name) {
+		return outfitList.emplace_back(Outfit{.id = OutfitId{++lastId}, .name = std::move(name), .slots = {}}).id;
+	}
+
+	std::optional<OutfitId> ColonyOutfits::copyOutfit(OutfitId id, std::string name) {
+		const Outfit* original = outfit(id);
+		if (original == nullptr) {
+			return std::nullopt;
+		}
+		Outfit copy = *original;
+		copy.id = OutfitId{++lastId};
+		copy.name = std::move(name);
+		return outfitList.emplace_back(std::move(copy)).id;
+	}
+
+	void ColonyOutfits::renameOutfit(OutfitId id, std::string name) {
+		if (Outfit* found = entryOf(outfitList, id)) {
+			found->name = std::move(name);
+		}
+	}
+
+	void ColonyOutfits::setSlot(OutfitId id, assets::ClothingSlot slot, TypeTicks ticks) {
+		if (Outfit* found = entryOf(outfitList, id)) {
+			found->slots[static_cast<size_t>(slot)] = std::move(ticks);
+		}
+	}
+
+	void ColonyOutfits::deleteOutfit(OutfitId id) {
+		std::erase_if(outfitList, [&](const Outfit& each) { return each.id == id; });
+		for (TriggeringCondition& condition : conditionList) {
+			std::erase(condition.outfits, id);
+		}
+		for (auto& [colonist, clothing] : colonists) {
+			if (clothing.assigned == id) {
+				clothing.assigned.reset();
+			}
+			for (TriggeringCondition& condition : clothing.conditions) {
+				std::erase(condition.outfits, id);
+			}
+			for (auto change = clothing.changes.begin(); change != clothing.changes.end();) {
+				const bool				   namedIt = std::erase(change->second, id) > 0;
+				const TriggeringCondition* shared = entryOf(conditionList, change->first);
+				const bool isNoChange = change->second.empty() || (shared != nullptr && shared->outfits == change->second);
+				change = namedIt && isNoChange ? clothing.changes.erase(change) : std::next(change);
+			}
+		}
+	}
+
+	bool ColonyOutfits::holdsAlways(const TriggeringCondition& condition) const {
+		const ClothingCondition* definition = definitions().find(condition.definition);
+		return definition != nullptr && definition->always();
+	}
+
+	std::optional<std::vector<OutfitId>> ColonyOutfits::stillThere(std::vector<OutfitId> outfits) const {
+		const bool namesSome = !outfits.empty();
+		std::erase_if(outfits, [&](OutfitId id) { return outfit(id) == nullptr; });
+		std::ranges::sort(outfits);
+		const auto repeated = std::ranges::unique(outfits);
+		outfits.erase(repeated.begin(), repeated.end());
+		return namesSome && outfits.empty() ? std::nullopt : std::optional(std::move(outfits));
+	}
+
+	ColonistClothing* ColonyOutfits::clothingToChange(ecs::EntityID colonist) {
+		return forgotten.contains(colonist) ? nullptr : &colonists[colonist];
+	}
+
+	ConditionId ColonyOutfits::insertCondition(std::vector<TriggeringCondition>& list, TriggeringCondition condition) {
+		const ConditionId id{++lastId};
+		condition.id = id;
+		condition.outfits = stillThere(std::move(condition.outfits)).value_or(std::vector<OutfitId>{});
+		auto place = list.end();
+		while (!holdsAlways(condition) && place != list.begin() && holdsAlways(*std::prev(place))) {
+			--place;
+		}
+		list.insert(place, std::move(condition));
+		return id;
+	}
+
+	ConditionId ColonyOutfits::addCondition(TriggeringCondition condition) {
+		return insertCondition(conditionList, std::move(condition));
+	}
+
+	void ColonyOutfits::setOutfits(ConditionId id, std::vector<OutfitId> outfits) {
+		std::optional<std::vector<OutfitId>> known = stillThere(std::move(outfits));
+		if (TriggeringCondition* condition = entryOf(conditionList, id); condition != nullptr && known.has_value()) {
+			condition->outfits = std::move(*known);
+		}
+	}
+
+	void ColonyOutfits::setWork(ConditionId id, std::string work) {
+		if (TriggeringCondition* condition = entryOf(conditionList, id)) {
+			condition->work = std::move(work);
+		}
+	}
+
+	void ColonyOutfits::setHours(ConditionId id, double from, double to) {
+		if (TriggeringCondition* condition = entryOf(conditionList, id)) {
+			condition->fromHour = from;
+			condition->toHour = to;
+		}
+	}
+
+	void ColonyOutfits::moveCondition(ConditionId id, size_t to) {
+		const auto found = std::ranges::find(conditionList, id, &TriggeringCondition::id);
+		if (found == conditionList.end()) {
+			return;
+		}
+		const auto place = conditionList.begin() + static_cast<std::ptrdiff_t>(std::min(to, conditionList.size() - 1));
+		if (place < found) {
+			std::rotate(place, found, found + 1);
+		} else {
+			std::rotate(found, found + 1, place + 1);
+		}
+	}
+
+	void ColonyOutfits::removeCondition(ConditionId id) {
+		std::erase_if(conditionList, [&](const TriggeringCondition& each) { return each.id == id; });
+		for (auto& [colonist, clothing] : colonists) {
+			clothing.changes.erase(id);
+		}
+	}
+
+	const ColonistClothing& ColonyOutfits::clothingOf(ecs::EntityID colonist) const {
+		static const ColonistClothing allAuto;
+		const auto					  found = colonists.find(colonist);
+		return found == colonists.end() ? allAuto : found->second;
+	}
+
+	std::vector<ColonistCondition> ColonyOutfits::conditionsOf(ecs::EntityID colonist) const {
+		const ColonistClothing&		   clothing = clothingOf(colonist);
+		std::vector<ColonistCondition> all;
+		const auto					   addTheirs = [&](bool always) {
+			for (const TriggeringCondition& condition : clothing.conditions) {
+				if (holdsAlways(condition) == always) {
+					all.push_back({.condition = &condition, .outfits = condition.outfits, .from = ConditionFrom::Colonist});
+				}
+			}
+		};
+		addTheirs(false);
+		for (const TriggeringCondition& condition : conditionList) {
+			const auto change = clothing.changes.find(condition.id);
+			if (change == clothing.changes.end()) {
+				all.push_back({.condition = &condition, .outfits = condition.outfits, .from = ConditionFrom::Colony});
+			} else {
+				all.push_back({.condition = &condition, .outfits = change->second, .from = ConditionFrom::ColonyChanged});
+			}
+		}
+		addTheirs(true);
+		return all;
+	}
+
+	void ColonyOutfits::setSlot(ecs::EntityID colonist, assets::ClothingSlot slot, std::optional<TypeTicks> ticks) {
+		if (ColonistClothing* clothing = clothingToChange(colonist)) {
+			clothing->endTold(slot);
+			clothing->slots[static_cast<size_t>(slot)] = ticks.has_value() && ticks->noneTicked() ? std::nullopt : std::move(ticks);
+		}
+	}
+
+	void ColonyOutfits::tellToWear(ecs::EntityID colonist, ToldToWear garment) {
+		ColonistClothing* clothing = clothingToChange(colonist);
+		if (clothing == nullptr || garment.item == ecs::kInvalidEntity) {
+			return;
+		}
+		garmentIsGone(garment.item); // From whoever was told before.
+		for (const assets::ClothingSlot slot : garment.slots) {
+			setSlot(colonist, slot, std::nullopt);
+		}
+		clothing->told.push_back(std::move(garment));
+	}
+
+	ecs::EntityID ColonyOutfits::toldToWear(ecs::EntityID item) const {
+		for (const auto& [colonist, clothing] : colonists) {
+			if (std::ranges::find(clothing.told, item, &ToldToWear::item) != clothing.told.end()) {
+				return colonist;
 			}
 		}
 		return ecs::kInvalidEntity;
 	}
 
-	bool ColonyOutfits::garmentOwned(ecs::EntityID garment, ecs::EntityID owner) {
-		size_t dropped = 0;
-		for (auto& [colonist, following] : followers) {
-			if (colonist != owner) {
-				dropped += std::erase_if(following.own, [&](const OwnChange& change) { return asksFor(change, garment); });
-			}
+	void ColonyOutfits::garmentIsGone(ecs::EntityID item) {
+		for (auto& [colonist, clothing] : colonists) {
+			std::erase_if(clothing.told, [&](const ToldToWear& each) { return each.item == item; });
 		}
-		if (dropped == 0) {
-			return false;
-		}
-		++changes;
-		return true;
 	}
 
-	bool ColonyOutfits::garmentGone(ecs::EntityID garment) {
-		return garmentOwned(garment, ecs::kInvalidEntity);
+	void ColonyOutfits::ownerChanged(ecs::EntityID item, ecs::EntityID owner) {
+		if (owner != ecs::kInvalidEntity && toldToWear(item) != owner) {
+			garmentIsGone(item);
+		}
+	}
+
+	void ColonyOutfits::assign(ecs::EntityID colonist, std::optional<OutfitId> id) {
+		const Outfit*	  assigned = id.has_value() ? outfit(*id) : nullptr;
+		ColonistClothing* clothing = clothingToChange(colonist);
+		if (clothing == nullptr || (id.has_value() && assigned == nullptr)) {
+			return;
+		}
+		clothing->assigned = id;
+		for (size_t slot = 0; assigned != nullptr && slot < clothing->slots.size(); ++slot) {
+			if (!assigned->slots[slot].noneTicked()) {
+				setSlot(colonist, static_cast<assets::ClothingSlot>(slot), std::nullopt);
+			}
+		}
+	}
+
+	std::optional<ConditionId> ColonyOutfits::addCondition(ecs::EntityID colonist, TriggeringCondition condition) {
+		ColonistClothing* clothing = clothingToChange(colonist);
+		return clothing == nullptr ? std::nullopt : std::optional(insertCondition(clothing->conditions, std::move(condition)));
+	}
+
+	void ColonyOutfits::setOutfits(ecs::EntityID colonist, ConditionId id, std::vector<OutfitId> outfits) {
+		std::optional<std::vector<OutfitId>> known = stillThere(std::move(outfits));
+		ColonistClothing*					 clothing = clothingToChange(colonist);
+		if (clothing == nullptr || !known.has_value()) {
+			return;
+		}
+		if (TriggeringCondition* own = entryOf(clothing->conditions, id)) {
+			own->outfits = std::move(*known);
+		} else if (const TriggeringCondition* shared = entryOf(conditionList, id)) {
+			if (!known->empty() && shared->outfits == *known) {
+				clothing->changes.erase(id);
+			} else {
+				clothing->changes[id] = std::move(*known);
+			}
+		}
+	}
+
+	void ColonyOutfits::setWork(ecs::EntityID colonist, ConditionId id, std::string work) {
+		ColonistClothing* clothing = clothingToChange(colonist);
+		if (TriggeringCondition* own = clothing == nullptr ? nullptr : entryOf(clothing->conditions, id)) {
+			own->work = std::move(work);
+		}
+	}
+
+	void ColonyOutfits::setHours(ecs::EntityID colonist, ConditionId id, double from, double to) {
+		ColonistClothing* clothing = clothingToChange(colonist);
+		if (TriggeringCondition* own = clothing == nullptr ? nullptr : entryOf(clothing->conditions, id)) {
+			own->fromHour = from;
+			own->toHour = to;
+		}
+	}
+
+	void ColonyOutfits::sameAsColony(ecs::EntityID colonist, ConditionId id) {
+		if (ColonistClothing* clothing = clothingToChange(colonist)) {
+			clothing->changes.erase(id);
+			std::erase_if(clothing->conditions, [&](const TriggeringCondition& each) { return each.id == id; });
+		}
+	}
+
+	void ColonyOutfits::sameAsColony(ecs::EntityID colonist) {
+		if (ColonistClothing* clothing = clothingToChange(colonist)) {
+			clothing->changes.clear();
+			clothing->conditions.clear();
+		}
+	}
+
+	void ColonyOutfits::copyClothing(ecs::EntityID from, ecs::EntityID to) {
+		if (from == to) {
+			return;
+		}
+		ColonistClothing copy = clothingOf(from);
+		copy.told.clear();
+		if (ColonistClothing* clothing = clothingToChange(to); clothing != nullptr && !forgotten.contains(from)) {
+			*clothing = std::move(copy);
+		}
 	}
 
 	void ColonyOutfits::forget(ecs::EntityID colonist) {
-		if (followers.erase(colonist) > 0) {
-			++changes;
-		}
+		colonists.erase(colonist);
+		forgotten.insert(colonist);
 	}
 
 } // namespace outfits

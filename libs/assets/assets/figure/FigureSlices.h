@@ -42,9 +42,6 @@ namespace assets {
 	/// (the pivot less the origin, metres on the ground).
 	[[nodiscard]] FigureSeat figureSeat(const PartsAsset& parts, const StripLayout& layout, float turnRadians, glm::vec2 itemFromFigure);
 
-	/// The most vertices one slice has: its indices are 16 bits.
-	inline constexpr size_t kMostSliceVertices = 65535;
-
 	/// A slice of a seated figure's mesh: what of him is drawn at one place among the item's strips.
 	struct FigureSlice {
 		uint32_t layoutStrip = 0; ///< the strip of the item's layout it is keyed by
@@ -55,12 +52,9 @@ namespace assets {
 		/// on the ground from the figure's origin. It is keyed there when that is further from the item than the
 		/// item's own edge, so what stands between his feet and his chair is drawn on the right side of them.
 		float frontY = 0.0F;
-		/// Its triangles, a run of the mesh's indices, and the run of vertices they name. Its indices count from
-		/// `firstVertex`.
+		/// Its triangles, a run of the mesh's indices.
 		uint32_t firstIndex = 0;
 		uint32_t indexCount = 0;
-		uint32_t firstVertex = 0;
-		uint32_t vertexCount = 0;
 
 		[[nodiscard]] bool sameKey(const FigureSlice& other) const {
 			return layoutStrip == other.layoutStrip && before == other.before && afterItem == other.afterItem;
@@ -81,7 +75,7 @@ namespace assets {
 	};
 
 	struct SlicedFigure {
-		TriangleWork			 work;	 ///< the triangles slice by slice, in painting order within each, each slice's indices from its own first vertex
+		TriangleWork			 work;	 ///< the triangles slice by slice, in painting order within each
 		std::vector<FigureSlice> slices; ///< in the order they are drawn: before the first strip, then after each in turn
 		/// The outline hulls cut at the bands' edges, and the slice each is of.
 		std::vector<std::vector<glm::vec2>> hulls;
@@ -90,12 +84,11 @@ namespace assets {
 
 	/// Cuts a figure's triangles and outline hulls, drawn piece by piece in painting order, into slices among the
 	/// strips of `seat`. A piece's slice in a band is the last of the band's strips it is nearer than, and never
-	/// earlier than that of a piece painted before it over the same part of the screen, so his own order holds. What
-	/// is drawn at one place and has more than `mostSliceVertices` vertices is more than one slice there. `seat`
-	/// has a strip.
+	/// earlier than that of a piece painted before it over the same part of the screen, so his own order holds.
+	/// `seat` has a strip.
 	[[nodiscard]] SlicedFigure sliceFigure(
 		const TriangleWork& work, std::span<const std::vector<glm::vec2>> hulls, std::span<const SlicePiece> pieces, const FigureSeat& seat,
-		const ViewProjection& view, size_t mostSliceVertices = kMostSliceVertices
+		const ViewProjection& view
 	);
 
 	/// The outline of a sliced figure, cut so each slice has the lines that lie on its own hulls: `rings` is the union

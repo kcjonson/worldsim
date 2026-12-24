@@ -50,14 +50,14 @@ the tree only vanishes once fully drained.
   hand-held wood and loose piles and moves them in weight-limited armfuls; craft input reads and
   consumes wood from hands; deposit moves from hands to storage.
 - HUD: surface hands (armful), the belt tool, and the pack per equipment.md's quick panel /
-  Gear-tab intent (reuse, don't redesign).
+  Inventory tab (reuse, don't redesign).
 
 **Deferred (not this epic)**
 
 - Worn apparel slots (head/face/body/legs/feet) and the rest of equipment.md.
 - Encumbrance / over-weight movement penalty (note the hook, don't tune it).
-- Tool **acquisition** (colonists still don't fetch/equip tools on their own; they start with an
-  axe — see Open Questions). Stowing/dropping an owned axe is in scope; finding one is not.
+- Tool **acquisition** (added since, see Open Questions). Stowing/dropping an owned axe is in scope;
+  finding one is not.
 - Loose-pile **merging** of adjacent stacks.
 - Strength affecting anything other than carry (melee, labor speed) — attributes.md lists those;
   out of scope here.
@@ -221,7 +221,9 @@ first). Not code — engine touch-points are named so the work is concrete.
   and 0.3 m from every other centre so that no two are drawn as one, then off every sleeper without
   that spacing, then least over a sleeper, then
   anywhere. A pile crosses a wall's line only where the space is too small to hold it, and the smaller
-  last pile of a split drop looks again from the start. One laid where
+  last pile of a split drop looks again from the start. Gear laid by to sleep lies there all night, so for it alone
+  the 0.1 m rings are searched first (`DropOrder::CloseFirst`): the wide rings step by a breastplate's whole diagonal,
+  over free ground right by the bed. One laid where
   only its present size fits takes no top-up that would grow it into a wall, furniture, or another
   thing, or further over a sleeper.
   Only past all of those does clearance alone decide, from the fallback, so a drop where no mesh is
@@ -253,7 +255,7 @@ first). Not code — engine touch-points are named so the work is concrete.
 
 ### 8. HUD
 
-- Reflect the carry surfaces per equipment.md's quick panel / Gear tab: the armful (both-hands
+- Reflect the carry surfaces per equipment.md's quick panel / Inventory tab: the armful (both-hands
   box), the belt tool, and the pack. Reuse existing components; this is display only.
 - Acceptance: a wood-carrying colonist reads as holding an armful in both hands with the axe on
   the belt.
@@ -274,8 +276,8 @@ first). Not code — engine touch-points are named so the work is concrete.
   curve, centered so an average colonist ≈ today's 35 kg. Range (weakest → strongest kg)?
 - **Belt size.** How many tool slots (1 is enough for the axe; equipment.md implies a small
   fixed set)?
-- **Tool acquisition.** Colonists don't fetch tools yet; do they **start** with an axe at
-  generation, or is acquisition a separate epic? (Stowing/dropping an owned axe is in scope.)
+- **Tool acquisition.** Settled: a colonist without the tool a cut takes goes and gets one first
+  ([queries-and-chains.md](./queries-and-chains.md#a-cut-whose-tool-he-goes-for)).
 - **Encumbrance.** equipment.md notes over-weight slows movement; do we add the hook now (no
   penalty) or defer entirely?
 - **Felling time.** Confirm a one-shot fell at ~15 s base is the target (vs. the prior multi-chop

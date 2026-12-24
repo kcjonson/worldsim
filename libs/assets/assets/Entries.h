@@ -59,7 +59,7 @@ namespace assets {
 		std::string_view tuning;
 	};
 
-	inline constexpr std::array<FactDeclaration, 34> kFacts = {{
+	inline constexpr std::array<FactDeclaration, 35> kFacts = {{
 		{.name = "distance", .takesArgument = false, .tuning = {}},
 		{.name = "held", .takesArgument = false, .tuning = {}},
 		{.name = "on_shore", .takesArgument = false, .tuning = "within"},
@@ -94,6 +94,7 @@ namespace assets {
 		{.name = "gave_up_on", .takesArgument = false, .tuning = {}},
 		{.name = "marked", .takesArgument = false, .tuning = {}},
 		{.name = "trip_seconds", .takesArgument = false, .tuning = {}},
+		{.name = "idle_place_distance", .takesArgument = false, .tuning = {}},
 	}};
 
 	/// The providers the sim implements that set a need's level each tick (`<setBy provider>`).
@@ -107,10 +108,11 @@ namespace assets {
 
 	// --- Queries -----------------------------------------------------------------------------------------
 
-	/// An item argument of a query row or a `have` step: one asset definition, any item with a capability, or
-	/// the item the work option is for (`goal`, in a work entry's queries).
+	/// An item argument of a query row or a `have` step: one asset definition, any item with a capability, the item the
+	/// work option is for (`goal`, in a work entry's queries), or any tool of the type the option's source takes to cut
+	/// (`tool`, in the query of a `have` step's tool fetch).
 	struct ItemArgument {
-		enum class Kind : uint8_t { Definition, Capability, Goal };
+		enum class Kind : uint8_t { Definition, Capability, Goal, Tool };
 		Kind		   kind = Kind::Definition;
 		uint32_t	   defNameId = 0;
 		CapabilityType capability = CapabilityType::Edible;
@@ -126,10 +128,23 @@ namespace assets {
 		StorageContainer,
 		PlaceHere,
 		PlaceAround,
+		PlaceSlept,
+		PlaceAte,
+		PlaceWorked,
 		GoalDestination,
 		GoalSpots,
 		GoalMarked
 	};
+
+	/// A place he remembers doing something at: where he last slept, ate, or worked.
+	[[nodiscard]] constexpr bool isLastPlace(CandidateSource source) {
+		return source == CandidateSource::PlaceSlept || source == CandidateSource::PlaceAte || source == CandidateSource::PlaceWorked;
+	}
+
+	/// A `place="..."` row.
+	[[nodiscard]] constexpr bool isPlace(CandidateSource source) {
+		return source == CandidateSource::PlaceHere || source == CandidateSource::PlaceAround || isLastPlace(source);
+	}
 
 	struct FromRow {
 		CandidateSource source = CandidateSource::Capability;
@@ -140,9 +155,16 @@ namespace assets {
 		float		radius = 0.0F;
 		float		minRadius = 0.0F;
 		int			count = 0;
-		bool		fallback = false;
+		/// A last place further off than this many metres is no candidate; infinity when the row gives no `within`.
+		float within = std::numeric_limits<float>::infinity();
+		/// What a weighted pick multiplies the chance of each of the row's candidates by.
+		float weight = 1.0F;
+		bool  fallback = false;
 		/// The row's position among the query's rows, for messages.
 		uint16_t row = 0;
+
+		/// `pile="tool"` or `container="tool"`: it asks for a tool of the type the source takes to cut.
+		[[nodiscard]] bool asksForTool() const { return item.kind == ItemArgument::Kind::Tool; }
 	};
 
 	enum class FactRowKind : uint8_t { Weigh, Exclude, Prefer };
@@ -181,6 +203,13 @@ namespace assets {
 		/// distance, and every candidate is a drawn point.
 		[[nodiscard]] bool drawsOnlyAround() const {
 			return !from.empty() && std::ranges::all_of(from, [](const FromRow& row) { return row.source == CandidateSource::PlaceAround; });
+		}
+
+		/// Every `<from>` row draws points around the creature or names a place it remembers, so the rows bound the draw.
+		[[nodiscard]] bool boundsItself() const {
+			return !from.empty() && std::ranges::all_of(from, [](const FromRow& row) {
+				return row.source == CandidateSource::PlaceAround || isLastPlace(row.source);
+			});
 		}
 	};
 
@@ -236,6 +265,15 @@ namespace assets {
 	/// A hunt's end: the target creature dies, and what its huntable yields is left where it fell.
 	struct KillEffect {};
 
+	/// The step's garment goes on the creature.
+	struct WearEffect {};
+
+	/// The step's garment comes off the creature; or, with `what="gear"`, the packs and armour it has on, laid down where it
+	/// stands until it wakes.
+	struct UndressEffect {
+		bool gear = false;
+	};
+
 	using EffectRow = std::variant<
 		RestoreEffect,
 		ConsumeEffect,
@@ -246,11 +284,14 @@ namespace assets {
 		SpawnEffect,
 		InstallEffect,
 		DamageEffect,
-		KillEffect>;
+		KillEffect,
+		WearEffect,
+		UndressEffect>;
 
 	/// What an action works on, for matching an action group's member to its step's target.
 	struct ActionTarget {
-		enum class Kind : uint8_t { Capability, LooseItem, Packaged };
+		/// Clothes and Armour are a garment by what its definition says it is (GarmentDef::armour).
+		enum class Kind : uint8_t { Capability, LooseItem, Packaged, Clothes, Armour };
 		Kind		   kind = Kind::Capability;
 		CapabilityType capability = CapabilityType::Edible;
 	};
@@ -338,6 +379,9 @@ namespace assets {
 	struct HaveStep {
 		std::optional<ItemArgument>	  item;
 		std::optional<CapabilityType> capability;
+		/// `tool="source"`: the tool the option's source takes to cut, had on his belt, in a hand, or in his pack, and had
+		/// by anyone for a source that takes none.
+		bool						  sourceTool = false;
 		EntryReference<ChainEntry>	  fetch;
 	};
 
@@ -435,6 +479,28 @@ namespace assets {
 		std::string noSource;
 		/// The short text a colonist's card reads while its chain runs; left out, the card reads as any idle chain.
 		std::string card;
+		/// The query that draws the place he idles about, which `idle_place_distance` measures from, and the game hours he
+		/// keeps to the one it drew.
+		std::optional<EntryReference<QueryEntry>> about;
+		float									  keepHours = 0.0F;
+		/// The needs the row's chain goes looking for a source of; empty for a row that looks for nothing. Such a row is offered
+		/// only while one of them is urgent with no source known, on that need's rung instead of the idle one.
+		std::vector<NeedId> searchesFor;
+	};
+
+	/// A `<changeClothes>` row: the chains a creature runs through the changes of clothes it has been given
+	/// (ecs::changeClothes), one garment at a time and in the order given.
+	struct ChangeClothesRow {
+		EntryReference<ChainEntry> putOn;
+		EntryReference<ChainEntry> takeOff;
+		/// Carries what came off, and has no place on the creature, to the storage container it goes in.
+		EntryReference<ChainEntry> putAway;
+		/// Picks up again what the creature set down to have a hand for a garment.
+		EntryReference<ChainEntry> takeBack;
+		/// The row's rung, as its position in the arbitration ladder.
+		uint8_t rung = 0;
+		/// How far the creature takes what came off to a storage container, metres.
+		float putAwayWithin = 0.0F;
 	};
 
 	/// The one placeholder a low-mood behavior's label may name, in a behavior whose `<lowMood>` draws a `<target>`: the
@@ -521,6 +587,7 @@ namespace assets {
 		std::vector<EntryHandle<NeedEntry>> needs;
 		std::vector<IdleRow>				idle;
 		std::optional<LowMoodEntry>			lowMood;
+		std::optional<ChangeClothesRow>		changeClothes;
 	};
 
 	// --- Colony work and orders ------------------------------------------------------------------------
@@ -772,6 +839,9 @@ namespace assets {
 		float  upTo = 0.0F;
 	};
 
+	/// The `<changeClothes>` row of the one behavior of `creature` that has one; null for a creature that never changes.
+	[[nodiscard]] const ChangeClothesRow* changeClothesOf(const EntryLibrary& library, const CreatureEntry& creature);
+
 	/// The fill of the take at `step` of `chain`: the first open-ended `<consume>` of a later `do` in the chain (an action
 	/// it names, not a group's member); none when no later step eats one.
 	[[nodiscard]] std::optional<StepFill> fillAfter(const EntryLibrary& library, const ChainEntry& chain, std::size_t step);
@@ -782,6 +852,15 @@ namespace assets {
 
 	/// A `do` of `chain`, or of a chain it runs or fetches with, takes a `meal`.
 	[[nodiscard]] bool takesMeal(const EntryLibrary& library, EntryHandle<ChainEntry> chain);
+
+	/// The `have tool="source"` step `chain` begins with, the only place a chain has one; null for a chain with none.
+	[[nodiscard]] inline const HaveStep* toolStepOf(const EntryLibrary& library, EntryHandle<ChainEntry> chain) {
+		if (!chain.valid() || library.chains[chain.index].steps.empty()) {
+			return nullptr;
+		}
+		const auto* have = std::get_if<HaveStep>(&library.chains[chain.index].steps.front().step);
+		return have != nullptr && have->sourceTool ? have : nullptr;
+	}
 
 	/// The chain a step runs as part of its own: a `run`'s chain, or a `have`'s fetch; none for any other step.
 	[[nodiscard]] inline EntryHandle<ChainEntry> nestedChain(const ChainStep& step) {

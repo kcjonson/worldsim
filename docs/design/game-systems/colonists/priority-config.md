@@ -65,7 +65,7 @@ Work whose root goal is a craft or a build is classified on `committed_work`, no
 
 ### AI Selection: lexicographic (tier, score)
 
-When a colonist selects their next task, options are compared as `(tier, score)` pairs. The tier is the position in the `<ladder>` of the rung the option is offered on: `critical_need` for a need past its critical threshold, `urgent_need` for one past its urgent threshold, `committed_work` for a craft, a build, a teardown, and provisioning that serves an active work order (or furniture already carried), `ordinary_need` for any other need below its seek threshold, `opportunistic_work` for other hauls, harvests, and placements, and `idle` for gathering food and Wander. A ladder without one of the rungs the decision ranks on (these, `low_mood`, `player_order` for an order the player gave, and `own_unfinished_work`, where a craft under way ranks against a switch and an order ranks once its work is under way, below an urgent need) or without `survival`, or with them out of order, fails the load. Score orders within a tier only:
+When a colonist selects their next task, options are compared as `(tier, score)` pairs. The tier is the position in the `<ladder>` of the rung the option is offered on: `critical_need` for a need past its critical threshold, `urgent_need` for one past its urgent threshold, `committed_work` for a craft, a build, a teardown, and provisioning that serves an active work order (or furniture already carried), `ordinary_need` for any other need below its seek threshold, `opportunistic_work` for other hauls, harvests, and placements, and `idle` for gathering food and Wander. A search for food or water he knows none of is on the rung of the need it is for. A ladder without one of the rungs the decision ranks on (these, `low_mood`, `player_order` for an order the player gave, and `own_unfinished_work`, where a craft under way ranks against a switch and an order ranks once its work is under way, below an urgent need) or without `survival`, or with them out of order, fails the load. Score orders within a tier only:
 
 ```
 score = distanceFactor      // dominant: 300 * max(0, 1 - d/60), nearest source wins
@@ -73,7 +73,8 @@ score = distanceFactor      // dominant: 300 * max(0, 1 - d/60), nearest source 
       + taskAgeBonus        // 0 to +100 (old tasks rise)
       + hysteresisBonus     // +50 applied to the in-progress option only (same tier)
       + storagePriorityBias // stocking only: the destination storage container's priority rank (0..3, or 4..7 while short of its minimum) * 300
-      + workPriorityBonus   // work only: the player's priority for its row, 60 a step from the middle: +240 at 1, -240 at 9
+      + workPriorityBonus   // the player's priority for its row, 60 a step from the middle: +240 at 1, -240 at 9;
+                      // of a need's ways (kinds of recreation), how much less than the best of them: 0 for the best
 ```
 
 `chainBonus` (+2000) is gone; a chain step is classified on `committed_work` (active work order), not scored higher within `opportunistic_work`. `inProgressBonus` is gone; it is replaced by the `hysteresisBonus` (50) applied within the same tier only. `kWorkOrderProvisionFloor` and `kStorageStockingFloor` are deleted; tiers make them unnecessary.
@@ -92,7 +93,7 @@ score = distanceFactor      // dominant: 300 * max(0, 1 - d/60), nearest source 
 | `<Bonuses><HarvestedLean><share>` (0.2) | `getHarvestedLean` | how much less than their time goods already harvested count when a colonist picks where to get them |
 | `<Bonuses><TaskAge>` (1 per minute, at most 100) | `calculateTaskAgeBonus` | the task-age term |
 | `<Bonuses><StoragePriority><weight>` (300) | `getStoragePriorityWeight` | the storage-priority term |
-| `<Bonuses><WorkPriority>` (`pointsPerStep` 60, `valuePerStep` 100, `onLevel` 5) | `calculateWorkPriorityBonus`, `workValueAt`, `workLevelOf` | the work-priority term, how far apart the values behind two shown numbers are, and which number simple mode's "on" is |
+| `<Bonuses><WorkPriority>` (`pointsPerStep` 60, `valuePerStep` 100, `onLevel` 5, `seekPerStep` 8) | `calculateWorkPriorityBonus`, `workValueAt`, `workLevelOf`, `calculateSeekShift` | the work-priority term, how far apart the values behind two shown numbers are, which number simple mode's "on" is, and how many points of a need in the table (Recreation) sooner a step has him go for it |
 
 ---
 
@@ -162,7 +163,7 @@ In the game the age is not a goal's own: no goal system stamps `createdAt` (it s
 The "hauling problem" (from RimWorld) is colonists hauling everything before other work, walking across the map for low-value items. Nothing hauling-specific guards against it; the general `(tier, score)` key does, as follows.
 
 1. **Tier.** A haul or a cut serving an active work order (its root goal a build or a craft) is on `committed_work`; any other, storage stocking included, is on `opportunistic_work`. Placing a packaged thing already carried is on `committed_work`. `opportunistic_work` loses to every need (`ordinary_need`, `urgent_need`, or `critical_need`, by its level) and to work orders, so an opportunistic haul only happens when nothing above it is available.
-2. **Gathering rank, within a tier and before the score** (`EvaluatedOption::gatheringRank`): the carry-in the colonist has already chosen to walk (2, `kGatheringRankChosenDelivery`), then the source he adds to the goods in his hands (1, `kGatheringRankTopUp`), then everything else, a carry-in not yet chosen included (0), then a source some other way to the goods beats (-1, `kGatheringRankDearerSource`). Cuts, loose piles, and stored goods for one goal are compared by what the whole trip costs, the walk and the work, with a small lean toward goods already harvested ([What a source costs](../../../technical/queries-and-chains.md#what-a-source-costs)). A colonist fills its trip before walking it in, unless coming back would cost less than the detour.
+2. **Gathering rank, within a tier and before the score** (`EvaluatedOption::gatheringRank`): the carry-in the colonist has already chosen to walk (2, `kGatheringRankChosenDelivery`), then the source he adds to the goods in his hands (1, `kGatheringRankTopUp`), then everything else, a carry-in not yet chosen included (0), then a source some other way to the goods beats (-1, `kGatheringRankDearerSource`), and last the haul to storage of a tool a cut open to him would fetch from that very pile, unless the player put the haul's row before the cut's (-2, `kGatheringRankHaulsHisTool`). Cuts, loose piles, and stored goods for one goal are compared by what the whole trip costs, the walk and the work, with a small lean toward goods already harvested ([What a source costs](../../../technical/queries-and-chains.md#what-a-source-costs)). A colonist fills its trip before walking it in, unless coming back would cost less than the detour.
 3. **Score, within a tier and rank** (`populatePriorityBonuses`, `EvaluatedOption::computeScore`), the sum of:
    - distance factor, `300 * max(0, 1 - d / 60)`, so the nearest reachable source wins;
    - skill bonus, `min(skillLevel * 10, 100)`;
@@ -243,6 +244,8 @@ The skill bonus is `min(skillLevel * 10, 100)`, fixed in AIDecisionSystem; `prio
 **Symptom:** A colonist set to favor a kind of work still takes whatever is nearest, or crosses the whole base for it.
 
 **Fix:** Raise or lower `<WorkPriority><pointsPerStep>`. Divide by 5 for the metres a step is worth.
+
+For recreation it is `<seekPerStep>`: a colonist favored for it still waits until he is bored, or goes while the need is nearly full.
 
 ### Chain continuation (no score to tune)
 

@@ -43,6 +43,10 @@ For animals and other moving things, colonists remember the **last known locatio
 
 Each sighting records the mover, its kind (the asset it appears as: a colonist is `Human`, a deer would be `Deer`), where it stood, and the game time. Seeing it again moves that one entry. "Who is near me" is the movers of a kind seen within a recent window, `RecentSighting` in `assets/world/creatures/Human/memory.xml`; an older sighting is where someone was, not company. A shorter window, `InSight` in the same file, is a mover in sight now: one a colonist walks after (a hunted deer) is followed where it stands only while in sight, else to where he saw it last. A mover that dies or leaves stays remembered as last seen, and a new one is always a new entry, never mistaken for the old. A colonist remembers a bounded number of movers; past that, the one seen longest ago is forgotten.
 
+### Where They Last Slept, Ate, and Worked
+
+A colonist also remembers three places of his own: where he last slept, last ate, and last worked. With nothing to do he hangs about one of them, where he slept most of all ([AI behavior](./ai-behavior.md#idle)).
+
 ### Structures Are Remembered Too
 
 Walls, doors, and buildings are remembered entities like anything else, and navigation plans against the layout a colonist *believes*:
@@ -89,7 +93,7 @@ Colonists share knowledge during casual conversation.
 
 Colonists know whatever is within their sight range at spawn. No pre-loaded knowledge, no "briefing" system.
 
-**The landing crew is the one exception (decided and built 2026-11-13).** They saw the ground as they came down, so each of them starts knowing what is within the landing area, 150 m round the drop, the same as if they had seen it. It is the area the player starts with as seen ([Player Visibility](/docs/technical/player-visibility.md)).
+**The landing crew is the one exception (decided 2026-11-13).** They saw the ground as they came down, so each of them starts knowing what is within the landing area, the same as if they had seen it: a teardrop round the wreck and back along its debris ([Landing](../../features/game-start/landing.md#whats-already-explored)). It is the area the player starts with as seen ([Player Visibility](/docs/technical/player-visibility.md)).
 
 ### New Arrivals
 
@@ -112,6 +116,8 @@ What an agent does when memory runs out or turns out to be wrong. Three behavior
 - **Stale-target arrival.** Go to the remembered position; vision reconciles on arrival; if the target is gone, the memory entry invalidates, the task fails gracefully, and the agent re-evaluates.
 - **Last-known-position search** (hunting). Go to where the target was last seen, then search outward: an expanding pattern of looks biased toward where it could plausibly have gone. The hunter who saw a deer by the river checks the river first.
 - **Door discovery** (perimeter probe). The agent knows a building but no way in. Walk the exterior, watching the walls, until an opening is found or the loop closes ("sealed, as far as I know" is itself remembered). A raider casing the colony and a newcomer finding the kitchen door are the same behavior.
+
+**Nothing known at all.** With no food or water in memory that he can get to, an urgently hungry or thirsty colonist leaves his work and wanders without keeping near home, so that he sees new ground until he comes on some, or, where he can go nowhere, works on and tries now and then ([AI behavior](./ai-behavior.md#urgent_need)). An idle colonist keeps near home.
 
 These read as intent, not error, only if the UI helps: the current-task line surfaces the navigation state with status colors (see Current Task Navigation States under UI Elements), and the re-route moment is shown rather than silent.
 
@@ -145,6 +151,7 @@ The info panel's current-task line surfaces *how* the colonist is moving, not ju
 | LKP search | "Searching for [target]" | mild warning (yellow) |
 | Door discovery | "Looking for a way into [building]" | mild warning (yellow) |
 | No believed route | "Can't find a way to [target]" | blocked (red) |
+| Looking for a source he knows none of | "Looking for food or water" | active (green) |
 | Idle | "Wandering" | idle (gray) |
 
 The momentary "Re-routing" beat doubles as the discovery affordance: the player sees the colonist react to the new wall instead of wondering why they walked at it.

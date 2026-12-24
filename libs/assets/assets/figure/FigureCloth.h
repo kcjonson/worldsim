@@ -62,8 +62,8 @@ namespace assets {
 		/// The surface is a ball: nowhere in front of itself, with no fold in it, and its rows run round its ends. With
 		/// `wholeRows`, what a shape covers of both sides is joined over all rows, where that stays about convex.
 		bool										  ball = false;
-		/// The mean depth of the hollows in a shape's edge that its outline may run across, in view metres. It matters where the outlines go
-		/// over something else: a part's own go under all that is on it.
+		/// The mean depth of the hollows in a shape's edge that its outline may run across, in view metres. It
+		/// matters where the outlines go over something else: a part's own go under all that is on it.
 		float										  hollow = std::numeric_limits<float>::max();
 	};
 

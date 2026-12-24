@@ -169,6 +169,9 @@ namespace world_sim {
 		/// wear?colonist=&garment=&madeOf=: puts on a new one of `garment`, made of `madeOf` or else of what it usually is
 		/// (wearNewGarment).
 		DevRefusal devWear(const DevCall& cmd);
+		/// dress?colonist=&wear=&for=&off=: he goes and puts on the garments of `wear` in order, each for the condition of
+		/// its place in `for`, and takes off those of `off`, between jobs (ecs::changeClothes). All are lists split by commas.
+		DevRefusal devDress(const DevCall& cmd);
 		/// stow?item=&in=: puts one garment in a colonist's pack or a storage container (stowGarmentItem).
 		DevRefusal devStow(const DevCall& cmd);
 		/// mood?colonist=&value=: sets one colonist's mood, 0 to 100, which then eases toward its target as ever.

@@ -2,7 +2,7 @@
 
 ## Summary
 
-A garment is one thing a [figure](figures.md) wears: a shirt, trousers, a coat, a helmet, a pack. It says which places on the body it covers and which layer it is worn on, which decide what it can be worn with and what it is drawn over. Most of a garment is pieces. A piece names a bone and covers it from one fraction along the bone to another, standing off the body by a distance in metres. Because a piece sits on the bone and is offset from the body's own cross-sections, it fits any body without being redrawn. A garment can also be [drawn](#drawings): flat SVG files, one for the front and one for the back of each part of the body it covers, which the game wraps round whoever wears it. The game's own garments are made of pieces.
+A garment is one thing a [figure](figures.md) wears: a shirt, trousers, a coat, a helmet, a pack. It says which clothing slot it is worn in, which decides what it can be worn with and what it is drawn over, and what type of garment it is. Most of a garment is pieces. A piece names a bone and covers it from one fraction along the bone to another, standing off the body by a distance in metres. Because a piece sits on the bone and is offset from the body's own cross-sections, it fits any body without being redrawn. A garment can also be [drawn](#drawings): flat SVG files, one for the front and one for the back of each part of the body it covers, which the game wraps round whoever wears it. The game's own garments are made of pieces.
 
 A garment is an [asset definition](asset-definitions.md) with `<assetType>garment</assetType>`. A figure wears garments through the outfits on its own def.
 
@@ -30,12 +30,14 @@ A `<handsRequired>` is 1 or left out. Give the garment a `<mass>` in kilograms i
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
 | fits | string | - | - | a figure def's name | yes | The figure the garment is cut for. Its pieces name that figure's bones. |
-| kind | string | - | - | lower-case words, one space between two | yes | What sort of garment it is, in a word or two: `coat`, `shirt`, `gloves`. Any word will do. Two garments of one kind are written with the same word. |
-| places | string list | - | - | head, face, neck, body, hands, legs, feet, back, belt | yes | The places it covers, separated by spaces, each named once. The body is the trunk and both arms. |
+| wornIn | string list | - | - | Underwear, Tops, Bottoms, Footwear, Midlayer, Belt, Outerwear, Hands, Neck, Face, Eyes, Head | yes, unless `onBack` is true | The [clothing slots](#what-can-be-worn-together) it fills, separated by spaces, each named once. The first also decides [what it is drawn over](#what-is-drawn-over-what). |
+| onBack | bool | - | false | true, false | no | It is worn on the back, which holds one thing and is no clothing slot: a pack. A garment can be on the back and in a slot too. |
+| type | string | - | - | names with a `/` between two, each starting with a capital | no | Its branch in the [tree of types](#the-tree-of-types), from broad to narrow: `Coats/Bulletproof Coats`. Without one it is directly under its slot. A garment with no `wornIn` has none. |
 | materialGroup | string | - | - | an [item group](asset-definitions.md#placement) with a material in it | yes | What the garment is made of: any material of this group. See [What it is made of](#what-it-is-made-of). |
-| layer | string | - | - | Underwear, Clothes, Over, Armour | yes, unless its places are only back and belt | The layer it is worn on, innermost first. A garment worn on the back or the belt alone has none. An `Armour` garment is off its wearer while he is asleep, in a bed or on the ground, and back on when he gets up. He keeps it on to sit. |
+| armour | bool | - | false | true, false | no | It is off its wearer while he is asleep, in a bed or on the ground, and back on when he gets up. He keeps it on to sit. Armour goes in any slot. |
+| everyday | bool | - | true | true, false | no | Colonists may choose it by themselves. With `false`, as for a nightshirt or a hazmat suit, they wear it when an outfit or the player asks for it and no everyday clothes would do, or when they have nothing better, and take it off when that is over. |
 
-Children: `<color>` (one or more, the first `<color name="main"/>`), and at least one of `<piece>`, `<hang>`, `<cap>`, `<pack>`, `<shell>`, `<cover>`, and a [drawing](#drawings) in its folder, with a `<slot>` where the drawing needs one. A `<garment>` on a def of another type is a load error.
+Children: `<color>` (one or more, the first `<color name="main"/>`), any number of [`<effect>`](#effect), and at least one of `<piece>`, `<hang>`, `<cap>`, `<pack>`, `<shell>`, `<cover>`, and a [drawing](#drawings) in its folder, with a `<slot>` where the drawing needs one. A `<garment>` on a def of another type is a load error.
 
 #### What it is made of
 
@@ -81,43 +83,86 @@ Crafting a garment isn't supported yet. A recipe with one as its output loads wi
 
 #### What can be worn together
 
-Two garments clash when they cover the same place on the same layer, and that is the whole rule. A shirt (`body`, `Clothes`) goes under a jacket (`body`, `Over`), and the jacket under a breastplate (`body legs`, `Armour`). Two coats clash. The back and the belt have no layers: each holds one thing, whatever its layer.
+Each clothing slot holds one garment, and so does the back. Two garments clash when they share a slot or are both on the back, and that is the whole rule. A shirt (`Tops`) goes under a breastplate (`Midlayer`), and the breastplate under a coat (`Outerwear`). Two coats clash. A dress (`Tops Bottoms`) clashes with a shirt and with trousers.
 
-| Layer | Holds |
+| Slot | Holds |
 |---|---|
-| Underwear | Underclothes, socks |
-| Clothes | Shirts, trousers, dresses, shoes, boots, caps |
-| Over | Coats, jackets, gloves, scarves, wool hats |
-| Armour | Breastplates, helmets |
+| Underwear | Underclothes, one garment for the whole body, socks included |
+| Tops | T-shirts, shirts |
+| Bottoms | Trousers, shorts, skirts |
+| Footwear | Shoes, boots |
+| Midlayer | Sweaters, waistcoats, breastplates |
+| Belt | Plain belts, tool belts, holsters |
+| Outerwear | Coats, jackets |
+| Hands | Gloves, gauntlets |
+| Neck | Scarves |
+| Face | Masks |
+| Eyes | Goggles, glasses |
+| Head | Caps, wool hats, helmets |
 
 Putting a garment on takes off every garment it clashes with. An outfit whose garments clash is a load error.
 
-A place is what the garment says, not what its pieces reach. Trousers have a waistband on the torso and cover only the legs; boots reach up the shin and cover only the feet, or they would clash with trousers.
+A slot is what the garment says, not what its pieces reach. Boots reach up the shin and are only Footwear, or they would clash with trousers. These are other slots than the ones a [drawing](#drawings) is named for, which are parts of the body.
 
 The shipped garments:
 
-| Garment | Kind | Places | Layer |
+| Garment | Worn in | Type | Armour |
 |---|---|---|---|
-| Underclothes | underclothes | body, legs | Underwear |
-| Shirt | shirt | body | Clothes |
-| Trousers | trousers | legs | Clothes |
-| Shoes | shoes | feet | Clothes |
-| Boots | boots | feet | Clothes |
-| LongCoat | coat | body, legs | Over |
-| PaddedJacket | jacket | body | Over |
-| Breastplate | breastplate | body, legs | Armour |
-| Helmet | helmet | head | Armour |
-| Backpack | pack | back | none |
+| Underclothes | Underwear | none | no |
+| Shirt | Tops | Shirts | no |
+| Trousers | Bottoms | none | no |
+| Shoes | Footwear | none | no |
+| Boots | Footwear | none | no |
+| Breastplate | Midlayer | Armour | yes |
+| LongCoat | Outerwear | Coats | no |
+| PaddedJacket | Outerwear | Jackets | no |
+| Helmet | Head | Helmets | yes |
+| Backpack | the back | none | no |
+
+#### The tree of types
+
+Each slot has a tree of the garments that go in it, from broad to narrow, for a player to pick clothes from by the branch or by the garment. Nothing in the game shows it yet. It is built from the garments loaded, so there is no list to add to: a garment is under the branches its `type` names, and a branch is there because some garment names it. With this one in a mod,
+
+```xml
+<garment fits="Human" wornIn="Outerwear" type="Coats/Bulletproof Coats" materialGroup="cloth">
+```
+
+the tree for Outerwear is
+
+```
+All outerwear
+  Coats
+    Bulletproof Coats
+      Red Bulletproof Coat
+    Long Coat
+  Jackets
+    Padded Jacket
+```
+
+A garment goes by its `label`. At each level the branches come first and then the garments, each by name. Branches are one branch when their names are the same letter for letter, so write a shipped one as it is written here: Shirts, Armour, Coats, Jackets, Helmets. Each starts with a capital, or with a letter of an alphabet other than a to z. A garment in several slots is in the tree of each, under the same branches. A garment worn only on the back is in none.
+
+#### On the ground
+
+A garment with nobody in it, on the ground and in the asset manager, is drawn from the same drawings or pieces: seen from the front on the figure's base body, the arms held out a little, with nothing to draw or write for it. Through an open collar, an open coat, or a helmet's face shows the inside of its back, a good deal darker than the outside, so draw the back of anything that opens. A garment that is only a pack is seen from behind.
 
 #### What is drawn over what
 
 Along one bone only the outermost piece shows, and where no piece covers a bone the skin does. Drawn cloth is painted over the pieces, and what a drawing leaves open shows what is under it.
 
-- A garment on an outer layer is over one on an inner layer. What is worn on the back or the belt alone is over them all, the pack last.
-- On one layer, the garment on the legs is over the one on the body, so a shirt is always tucked in. After the legs come the feet, hands, neck, face, and head, each over the ones before it, so boots are over trousers. A garment that covers several of these counts as the first of them.
+- The slots go from the body outward: Underwear, Tops, Bottoms, Footwear, Midlayer, Belt, Outerwear, Hands, Neck, Face, Eyes, Head. So a shirt is always tucked into the trousers, boots are over trousers, a belt is over a sweater and under a coat, and gloves are over sleeves. What is worn on the back alone is over them all.
+- A garment in several slots goes by the first one it names. `Outerwear Footwear`, a suit with boots of its own, goes over a sweater; `Footwear Outerwear` would go under it.
 - Within one garment, a piece's `over` decides.
 - A piece or a drawing that overlaps one under it is pushed out until it clears it by 0.005 m, whatever its own `standOff` or `loose` says, so each only has to be right for the garment worn alone.
 - A hang, a cap, a pack, and a shell are each sized from what is worn under them.
+
+### effect
+
+How much of something the garment holds off. Colonists use it to find clothes that are enough. An effect a garment doesn't name is one it doesn't help with, and an effect exists by being named, so a mod adds one by writing it here and in a clothing condition (`assets/config/outfits/conditions`). Nothing in the game reads them yet.
+
+| Attribute | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| name | string | - | - | each once in the garment | yes | The effect. The shipped one is `warmth`. |
+| value | number | the effect's; degrees Celsius for `warmth` | - | any | yes | How much, before its material shifts it: an [`<item>`'s `<effect>`](asset-definitions.md#item). All that somebody has on adds up. A new effect does best in a unit worth about what a degree is, since one short of what's needed counts the same whatever it is of. |
 
 ### color
 
@@ -153,10 +198,10 @@ A helmet, a cap, or a headband goes on `head`, and one drawing fits every head. 
 - Hair that stands off the head goes when the place it grows from is covered: a bun at (100, 31) and a bob at (100, 133) on the back, a full beard's bulk at (100, 142) on the front. An ear goes when the front and the back both cover it. Long hair still comes out below.
 - An edge that is level round the head is a curve on the drawing. Above y 100 it is higher on the page at the sides than in the middle, and below y 100 lower. A straight line across bends at the seam.
 - A stroke along the edge of an opening is painted over the edge's outline, and one wider than about 3.5 units hides it.
-- A cap on the Clothes layer goes under a helmet on Armour and shows only in the helmet's opening. A garment on Armour is off while its wearer sleeps.
+- A mask (`Face`) goes under a helmet (`Head`) and shows only in the helmet's opening. A cap and a helmet are both on the head, so nobody wears the two.
 - A wide brim can't be drawn: the cloth lies on the head, up to 0.3 m off it all round, and a brim stands out flat. The game has no brims yet.
 
-Until the game's own garments are drawn too, a drawn garment is painted over every one made of pieces, whatever their layers are: a drawn cap under today's Helmet comes out on top of it.
+Until the game's own garments are drawn too, a drawn garment is painted over every one made of pieces, whatever their slots are: a drawn mask under today's Helmet comes out on top of it.
 
 A side is drawn as somebody facing it sees it, so on a front the wearer's left is at the right edge. The left and right edges are the seams where front and back meet. A line that crosses a seam at the same height on both runs on round the body, and one straight across an arm goes round it as a ring. The first 30 units of an arm or a leg climb the ball of the joint, and its whole top edge is one point there, the middle of the ball. A strip left empty at the top shows as a plain disc on the shoulder, and stripes across it become rings round that point.
 
@@ -165,6 +210,7 @@ A side is drawn as somebody facing it sees it, so on a front the wearer's left i
 - Colours are flat and opaque: no gradient and nothing part transparent. Write them as `#RRGGBB`, `#RGB`, or `rgb(r, g, b)`; of the names only black, white, gray, grey, red, green, blue, yellow, cyan, and magenta are read.
 - A drawing is paths and basic shapes, in groups. Text, images, `<use>`, `<style>`, clip paths, masks, filters, dashes, and `fill-rule="evenodd"` are errors.
 - A drawing stays within 10 units of its viewBox, comes to 4,000 points at most, and has no stroke wider than 40 units. What is past the viewBox isn't drawn. Wrapped on the body it is cut into pieces, whose corners come to 1,400 at most, and the outlined edge of a big shape counts four times, so a ragged edge uses that up soonest; small shapes that only show close up take a `data-lod`.
+- Somebody in many garments all drawn nearly that fine can be too much to draw at the closest zoom: over 65,535 vertices. They are then drawn with the detail of a zoom further out, and the log says so once. Three layers and a hat, all that fine, are about the most that fit.
 - A shape over 12% of the viewBox (5% on `head`) is cloth and gets an outline. A smaller one is a mark on it and gets none.
 
 ### slot
@@ -183,7 +229,7 @@ What a drawing can't say about its slot. A slot with files and no `<slot>` has t
 A jacket's folder holds `Jacket.xml`, `body-front.svg`, `body-back.svg`, `left-arm-front.svg`, and `left-arm-back.svg`:
 
 ```xml
-<garment fits="Human" kind="jacket" places="body" layer="Over" materialGroup="cloth">
+<garment fits="Human" wornIn="Outerwear" type="Jackets" materialGroup="cloth">
   <color name="main"/>
   <color name="lapel" shade="0.5"/>
   <slot name="body" loose="0.028"/>
@@ -204,7 +250,7 @@ Its `left-arm-front.svg`, a sleeve that stops short of the wrist, with a cuff:
 A skirt's folder holds `Skirt.xml` and four drawings, with a waistband on `body`. Its hem is just above the knee, at 145:
 
 ```xml
-<garment fits="Human" kind="skirt" places="legs" layer="Clothes" materialGroup="cloth">
+<garment fits="Human" wornIn="Bottoms" materialGroup="cloth">
   <color name="main"/>
   <slot name="body" loose="0.014"/>
   <slot name="legs" loose="0.014 0.05"/>
@@ -262,7 +308,7 @@ Children: decals, placed by the fraction along the hang (0 its top, 1 its hem) a
 
 ### cap
 
-A rounded cap on the joint a bone starts at, one a side on a limb's bone: a pauldron on the upper arm. On a body whose limb there is wider than the cap, the cap grows in its own shape until it clears it.
+A rounded cap on the joint a bone starts at, one a side on a limb's bone: a pauldron on the upper arm. On a body whose limb there is wider than the cap, the cap grows in its own shape until it clears it. A garment worn over this one hides the cap when it covers the joint with a piece, or with a sleeve or a leg drawn front and back, as a coat's sleeve hides a pauldron. A drawing on one side alone doesn't. Nor does a skirt over a cap on the thigh: the skirt is painted over it and isn't widened for it, so the cap shows where it stands out past the cloth.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
@@ -274,7 +320,7 @@ A rounded cap on the joint a bone starts at, one a side on a limb's bone: a paul
 
 ### pack
 
-A box-like shape on the back, sat against whatever is worn under it. A garment with a pack is put by to lie down or to sit: a figure asleep or seated wears none of it.
+A box-like shape on the back, sat against whatever is worn under it. A garment with one has `onBack="true"`. It is put by to lie down or to sit: a figure asleep or seated wears none of it.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
@@ -304,7 +350,7 @@ Children, each optional and drawn when it is there, in the trim colour:
 
 ### shell
 
-Carries decals only, drawn over whatever the bone wears along its stretch: a pack's straps over a shirt or a coat.
+Carries decals only, drawn over whatever the bone wears along its stretch: a pack's straps over a shirt or a coat. A garment worn over this one hides them when it covers the whole stretch with one piece, or with cloth drawn front and back, even open cloth: a coat hides a belt. One that covers only some of the stretch has them drawn over it.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
@@ -387,7 +433,7 @@ A garment has no simpler version for far zooms. Tag the pieces and decals that s
 
 ### Outfits
 
-An outfit is on the figure's def, not the garment's: a list of garments that don't clash, in any order. Their layers and places decide [what is drawn over what](#what-is-drawn-over-what), not the order they are written in.
+An outfit is on the figure's def, not the garment's: a list of garments that don't clash, in any order. Their slots decide [what is drawn over what](#what-is-drawn-over-what), not the order they are written in.
 
 ```xml
 <outfit name="Settler">
@@ -426,7 +472,7 @@ Which outfit a new figure starts in, and what its garments are made of, is the f
     <capabilities>
       <carryable quantity="1"/>
     </capabilities>
-    <garment fits="Human" kind="trousers" places="legs" layer="Clothes" materialGroup="cloth">
+    <garment fits="Human" wornIn="Bottoms" materialGroup="cloth">
       <color name="main"/>
       <color name="trim" value="#2B2119"/>
       <piece bone="torso" from="0" to="0.44" standOff="0.01"/>
@@ -452,12 +498,14 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `a garment is an item of the category Clothing that stacks to 1 and is held in one hand: %s` | What is wrong follows the colon: no `<item>`, a `<stackSize>` other than 1, no `<category>` or another one, or a `<handsRequired>` other than 1. |
 | `<garment> is for a garment def (<assetType>garment</assetType>)` | `<garment>` on a def of another type. |
 | `%s has an unknown attribute '%s'`, `%s has an unknown element <%s>` | An attribute or element this page does not list. |
-| `<garment> needs a '%s'` | No `fits`, `kind`, `places`, or `materialGroup`, or no `layer` on a garment that needs one. |
-| `<garment>: 'kind' is lower-case words, one space between two ('%s')` | A capital letter, or a space too many, in the kind. Only the letters a to z and hyphens make a word. |
-| `<garment>: 'places' has '%s', which is none of head, face, neck, body, hands, legs, feet, back, belt` | A place that does not exist. |
-| `<garment>: 'places' has '%s' twice` | A place named twice. |
-| `<garment>: 'layer' is one of Underwear, Clothes, Over, Armour (%s)` | Another layer. |
-| `<garment>: the back and the belt have no layers, so a garment worn only there has no 'layer' (%s)` | A layer on a pack or a tool belt. |
+| `<garment> needs a '%s'` | No `fits` or no `materialGroup`. |
+| `<garment> needs a 'wornIn', or onBack="true"` | It is worn nowhere. |
+| `<garment>: 'wornIn' has '%s', which is none of Underwear, Tops, Bottoms, Footwear, Midlayer, Belt, Outerwear, Hands, Neck, Face, Eyes, Head` | A slot that does not exist. |
+| `<garment>: 'wornIn' has '%s' twice` | A slot named twice. |
+| `<garment>: 'onBack' is true or false (%s)`, `<garment>: 'armour' is true or false (%s)`, `<garment>: 'everyday' is true or false (%s)` | Another word. |
+| `<garment>: 'type' is names with a / between two, each starting with a capital, as in Coats/Bulletproof Coats ('%s')` | An empty type, a name that starts with a small letter, or a space beside a `/` or a space too many. |
+| `<garment>: a garment with no 'wornIn' is in no slot's tree of types, so it has no 'type'` | A type on a pack. |
+| `<garment> with a <pack> is worn on the back: it needs onBack="true"` | A pack on a garment that doesn't say it is on the back. |
 | `<garment> has colours, the first <color name="main"/>` | No `<color>`. |
 | `<color name="%s">: the first of a garment's colours is main` | Another colour is written first. |
 | `<color name="main"> is the colour of what the garment is made of, so it has no 'value' and no 'shade'` | A `value` or a `shade` on main. |

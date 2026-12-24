@@ -1,5 +1,6 @@
 #include "ColonistListModel.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace world_sim {
@@ -18,6 +19,16 @@ namespace world_sim {
 
 	bool ColonistListModel::refresh(ecs::World& world) {
 		auto newData = adapters::getColonists(world);
+
+		// The world fills a dead colonist's slot with the last one. The list keeps its order, newcomers last.
+		auto place = newData.begin();
+		for (const ColonistData& shown : colonistsData) {
+			const auto found = std::ranges::find(place, newData.end(), shown.id, &ColonistData::id);
+			if (found != newData.end()) {
+				std::rotate(place, found, found + 1);
+				++place;
+			}
+		}
 
 		// `changed` gates a full tile rebuild (roster size / identity / mood crossing the
 		// flicker threshold). Activity progress, however, ticks every frame: store the

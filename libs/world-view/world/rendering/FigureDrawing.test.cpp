@@ -45,9 +45,10 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
-#include <string>
-#include <vector>
 #include <numbers>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -64,6 +65,7 @@ namespace {
 			std::filesystem::copy(repo / "world" / "materials", temporary.path() / "materials", std::filesystem::copy_options::recursive);
 			std::filesystem::copy(repo / "world" / "beds" / "StrawBed", temporary.path() / "StrawBed");
 			std::filesystem::copy(repo / "world" / "furniture" / "Chair", temporary.path() / "Chair");
+			std::filesystem::copy(repo / "world" / "stations" / "Workbench", temporary.path() / "Workbench");
 			std::filesystem::copy(repo / "world" / "flora" / "BerryBush", temporary.path() / "BerryBush");
 			std::filesystem::copy(repo / "world" / "misc" / "Wood", temporary.path() / "Wood");
 			std::filesystem::copy(repo / "world" / "ui" / "PackagingCrate", temporary.path() / "PackagingCrate");
@@ -100,6 +102,19 @@ namespace {
 			ADD_FAILURE() << "no figure record";
 			static const assets::EntitySprite none;
 			return none;
+		}
+
+		/// A frame, and one more of no time once the meshes it asked for are built, so every figure is drawn at its pose.
+		const assets::EntitySprite& settled(float seconds = kFrameSeconds) {
+			world.update(seconds);
+			render.figureDrawing().waitForBuilds();
+			return frame(0.0F);
+		}
+
+		/// The meshes built since this was last asked.
+		uint64_t built() {
+			const uint64_t total = render.figureCounters().meshBuildsTotal;
+			return total - std::exchange(builtBefore, total);
 		}
 
 		/// Replaces the one `from` in a file of the temporary assets with `to`, and loads the registry again.
@@ -195,6 +210,7 @@ namespace {
 		ecs::EntityID						  colonist = ecs::kInvalidEntity;
 		ecs::ActionValues					  sleeping{.asleep = true, .motion = "sleep"};
 		ecs::ActionValues					  eating{.motion = "eat"};
+		uint64_t							  builtBefore = 0;
 	};
 
 } // namespace
@@ -232,17 +248,17 @@ TEST(FigureSteps, AreFewerAtACoarserLevelAndNeverPastTheDesigns) {
 // A colonist standing still builds his mesh once and holds it: every later frame costs no build.
 TEST_F(FigureDrawingTest, AHeldPoseBuildsOnceAndIsKeyedAtItsOrigin) {
 	const assets::EntitySprite first = frame();
-	EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U);
+	EXPECT_EQ(render.figureCounters().meshesBuilt, 1U);
 	EXPECT_EQ(animation().clip, "stand");
 	EXPECT_FLOAT_EQ(first.anchorY, first.position.y) << "the ground under his hips";
 	EXPECT_EQ(first.templateId, 0U);
-	EXPECT_FALSE(first.figureMesh->indices.empty());
+	EXPECT_FALSE(first.figureMesh->mesh.indices.empty());
 
 	const assets::EntitySprite second = frame();
-	EXPECT_EQ(render.figureCounters().meshesRebuilt, 0U) << "stand holds one pose whatever its clock";
+	EXPECT_EQ(render.figureCounters().meshesBuilt, 0U) << "stand holds one pose whatever its clock";
 	EXPECT_EQ(second.figureMesh, first.figureMesh);
 	EXPECT_EQ(render.figureCounters().orderLoops, 0U);
-	EXPECT_EQ(render.figureCounters().cachedMeshes, 1U);
+	EXPECT_EQ(render.figureCounters().heldMeshes, 1U);
 }
 
 // What reads a figure as drawn asks for it by entity (sections 5.11 and 5.12): where he is, the crown of his head,
@@ -281,7 +297,7 @@ TEST_F(FigureDrawingTest, ADrawnFigureIsFoundClickedAndOutlinedOnItsShape) {
 TEST_F(FigureDrawingTest, WhatAnOutfitsGarmentIsMadeOfIsDrawn) {
 	const auto drawnIn = [](const assets::EntitySprite& sprite, const char* hex) {
 		const cedar::Color color = *assets::parseRgbHexColor(hex);
-		return std::ranges::any_of(sprite.figureMesh->palette, [&](const cedar::Color& vertex) {
+		return std::ranges::any_of(sprite.figureMesh->mesh.colors, [&](const cedar::Color& vertex) {
 			return std::abs(vertex.r - color.r) < 1.0e-4F && std::abs(vertex.g - color.g) < 1.0e-4F && std::abs(vertex.b - color.b) < 1.0e-4F;
 		});
 	};
@@ -301,29 +317,20 @@ TEST_F(FigureDrawingTest, AViewConfigChangeRebuildsTheMeshesAndShapes) {
 	const float				  crown = figures.placed(colonist)->crown.y;
 	EXPECT_TRUE(figures.covers(colonist, kLanding + glm::vec2{0.0F, -0.62F}));
 	(void)frame();
-	ASSERT_EQ(render.figureCounters().meshesRebuilt, 0U);
+	ASSERT_EQ(render.figureCounters().meshesBuilt, 0U);
 
 	assets::ViewConfig steeper = assets::GameViewConfig::Get().config();
 	steeper.heightRatio = 0.7F;
 	assets::GameViewConfig::Get().run(steeper);
 	(void)frame();
-	EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U);
-	EXPECT_EQ(render.figureCounters().cachedMeshes, 1U) << "the mesh of the last config is let go";
+	EXPECT_EQ(render.figureCounters().meshesBuilt, 1U);
+	EXPECT_EQ(render.figureCounters().heldMeshes, 1U) << "the mesh of the last config is let go";
 	EXPECT_LT(figures.placed(colonist)->crown.y, crown - 0.5F) << "twice the rise a metre, his head far higher on the screen";
 	EXPECT_TRUE(figures.covers(colonist, kLanding + glm::vec2{0.0F, -1.2F})) << "his head, where the new config draws it";
 }
 
-// Two colonists at one key draw one mesh.
-TEST_F(FigureDrawingTest, FiguresAtOneKeyShareAMesh) {
-	add({3.0F, 0.0F});
-	world.update(kFrameSeconds);
-	EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U);
-	ASSERT_EQ(render.getRenderData().size(), 2U);
-	EXPECT_EQ(render.getRenderData()[0].figureMesh, render.getRenderData()[1].figureMesh);
-}
-
-// A colonist is drawn as his own body (section 4.13): two bodies at one pose are two meshes, two colonists of one
-// body share theirs, and his crown and the shape a click reads are his own height's.
+// A colonist is drawn as his own body (section 4.13): two bodies at one pose are two meshes,
+// and his crown and the shape a click reads are his own height's.
 TEST_F(FigureDrawingTest, AFigureIsDrawnAsItsOwnBody) {
 	const assets::BodyRanges& ranges = human->figure->body.ranges;
 	const auto				  bodyOf = [&](float height) {
@@ -333,18 +340,13 @@ TEST_F(FigureDrawingTest, AFigureIsDrawnAsItsOwnBody) {
 							.hairStyle = base.hairStyle, .beard = assets::Beard::None};
 	};
 	const ecs::EntityID tall = add({3.0F, 0.0F});
-	const ecs::EntityID alike = add({6.0F, 0.0F});
 	const ecs::EntityID small = add({9.0F, 0.0F});
 	world.addComponent<ecs::Body>(tall, bodyOf(ranges.height.to));
-	world.addComponent<ecs::Body>(alike, bodyOf(ranges.height.to));
 	world.addComponent<ecs::Body>(small, bodyOf(ranges.height.from));
 	world.update(kFrameSeconds);
-	EXPECT_EQ(render.figureCounters().meshesRebuilt, 3U) << "the base body's, the tall body's, and the small body's";
+	EXPECT_EQ(render.figureCounters().meshesBuilt, 3U) << "the base body's, the tall body's, and the small body's";
 	EXPECT_EQ(render.figureCounters().people, 3U);
-	ASSERT_EQ(render.getRenderData().size(), 4U);
-	EXPECT_EQ(render.getRenderData()[1].figureMesh, render.getRenderData()[2].figureMesh) << "one body, one mesh";
-	EXPECT_NE(render.getRenderData()[0].figureMesh, render.getRenderData()[1].figureMesh);
-	EXPECT_NE(render.getRenderData()[1].figureMesh, render.getRenderData()[3].figureMesh);
+	ASSERT_EQ(render.getRenderData().size(), 3U);
 
 	worldview::FigureDrawing& figures = render.figureDrawing();
 	const float				  tallCrown = figures.placed(tall)->crown.y;
@@ -358,13 +360,13 @@ TEST_F(FigureDrawingTest, AFigureIsDrawnAsItsOwnBody) {
 	EXPECT_TRUE(figures.covers(small, kLanding + glm::vec2{9.0F, 0.0F} + glm::vec2{0.0F, smallCrown + 0.05F}));
 }
 
-// A colonist is drawn in what he wears (section 4.13): two outfits on one body at one pose are two meshes, two
-// colonists in one outfit of the same cloths share theirs, and a change of clothes is drawn the frame after it.
+// A colonist is drawn in what he wears (section 4.13): two outfits on one body at one pose are two meshes, and
+// a change of clothes is drawn once its mesh is built.
 TEST_F(FigureDrawingTest, AFigureIsDrawnInWhatItWears) {
 	const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 	const auto					 drawnIn = [](const assets::EntitySprite& sprite, const char* hex) {
 		  const cedar::Color color = *assets::parseRgbHexColor(hex);
-		  return std::ranges::any_of(sprite.figureMesh->palette, [&](const cedar::Color& vertex) {
+		  return std::ranges::any_of(sprite.figureMesh->mesh.colors, [&](const cedar::Color& vertex) {
 			  return std::abs(vertex.r - color.r) < 1.0e-4F && std::abs(vertex.g - color.g) < 1.0e-4F && std::abs(vertex.b - color.b) < 1.0e-4F;
 		  });
 	};
@@ -383,12 +385,8 @@ TEST_F(FigureDrawingTest, AFigureIsDrawnInWhatItWears) {
 	dressed(alike, coat);
 	dressed(other, navy);
 	world.update(kFrameSeconds);
-	EXPECT_EQ(render.figureCounters().meshesRebuilt, 3U) << "the def's first outfit, the coat, and the coat of another cloth";
-	EXPECT_EQ(render.figureCounters().people, 3U);
+	EXPECT_EQ(render.figureCounters().people, 3U) << "the def's first outfit, the coat, and the coat of another cloth";
 	ASSERT_EQ(render.getRenderData().size(), 4U);
-	EXPECT_EQ(render.getRenderData()[1].figureMesh, render.getRenderData()[2].figureMesh) << "one outfit of the same cloths, one mesh";
-	EXPECT_NE(render.getRenderData()[0].figureMesh, render.getRenderData()[1].figureMesh);
-	EXPECT_NE(render.getRenderData()[1].figureMesh, render.getRenderData()[3].figureMesh);
 	EXPECT_TRUE(drawnIn(render.getRenderData()[1], "#6A4F3A")) << "the Long Coat is Brown Wool";
 	EXPECT_FALSE(drawnIn(render.getRenderData()[0], "#6A4F3A"));
 	EXPECT_TRUE(drawnIn(render.getRenderData()[3], "#465068"));
@@ -398,54 +396,91 @@ TEST_F(FigureDrawingTest, AFigureIsDrawnInWhatItWears) {
 			ecs::spend(world, std::move(off));
 		}
 	}
-	world.update(kFrameSeconds);
-	EXPECT_NE(render.getRenderData()[1].figureMesh, render.getRenderData()[2].figureMesh);
+	static_cast<void>(settled());
 	EXPECT_TRUE(drawnIn(render.getRenderData()[1], "#9AA4AC")) << "the Breastplate's steel";
 	EXPECT_TRUE(drawnIn(render.getRenderData()[2], "#6A4F3A")) << "the other still in his coat";
 
 	for (const ecs::EntityID garment : ecs::wornItems(*world.getComponent<ecs::Inventory>(alike))) {
 		ecs::spend(world, ecs::takeOff(world, alike, garment));
 	}
-	world.update(kFrameSeconds);
+	static_cast<void>(settled());
 	EXPECT_FALSE(drawnIn(render.getRenderData()[2], "#6A4F3A")) << "bare once it is off";
 }
 
-// A frame builds one mesh for figures that have one to draw meanwhile: the rest keep the mesh they held, none goes
-// missing, and each gets its own in a later frame.
-TEST_F(FigureDrawingTest, BuildsPastTheFramesBudgetArePutOffAndTheFigureKeepsItsMesh) {
-	world.getComponent<ecs::Rotation>(add({3.0F, 0.0F}))->radians = kPi;
-	world.getComponent<ecs::Rotation>(add({6.0F, 0.0F}))->radians = 0.0F;
+// A figure with a mesh to draw meanwhile never makes a frame wait: all of them keep the ones they hold, whole, and draw
+// their own the frame after they are built.
+TEST_F(FigureDrawingTest, AFrameDoesNotWaitForAFinerMesh) {
+	add({3.0F, 0.0F});
+	add({6.0F, 0.0F});
 	world.update(kFrameSeconds);
-	EXPECT_EQ(render.figureCounters().meshesRebuilt, 3U) << "a figure with no mesh is built whatever the frame has built";
-	EXPECT_EQ(render.figureCounters().meshesDeferred, 0U);
-	std::vector<const assets::PackedFigureMesh*> coarse;
-	for (const assets::EntitySprite& sprite : render.getRenderData()) {
-		coarse.push_back(sprite.figureMesh);
-	}
+	EXPECT_EQ(render.figureCounters().meshesWaited, 3U) << "a figure with no mesh is built in the frame";
+	const auto meshes = [&] {
+		std::vector<const assets::FigureMesh*> drawn;
+		for (const assets::EntitySprite& sprite : render.getRenderData()) {
+			drawn.push_back(sprite.figureMesh);
+		}
+		return drawn;
+	};
+	const std::vector<const assets::FigureMesh*> coarse = meshes();
 	ASSERT_EQ(coarse.size(), 3U);
 
 	render.setScreenDensity(96.0F);
-	for (uint32_t waiting = 2; waiting > 0; --waiting) {
-		world.update(kFrameSeconds);
-		EXPECT_EQ(render.figureCounters().meshesRebuilt, worldview::FigureDrawing::kBuildsPerFrame);
-		EXPECT_EQ(render.figureCounters().meshesDeferred, waiting);
-		ASSERT_EQ(render.getRenderData().size(), 3U) << "every figure is drawn";
-		uint32_t kept = 0;
-		for (size_t index = 0; index < 3; ++index) {
-			kept += render.getRenderData()[index].figureMesh == coarse[index] ? 1 : 0;
-		}
-		EXPECT_EQ(kept, waiting) << "with the mesh it held";
+	world.update(kFrameSeconds);
+	EXPECT_EQ(render.figureCounters().meshesWaited, 0U);
+	EXPECT_EQ(render.figureCounters().meshesBehind, 3U);
+	EXPECT_EQ(meshes(), coarse);
+	render.figureDrawing().waitForBuilds();
+	world.update(kFrameSeconds);
+	EXPECT_EQ(render.figureCounters().meshesBuilt, 3U);
+	EXPECT_EQ(render.figureCounters().meshesBehind, 0U);
+	for (const assets::EntitySprite& sprite : render.getRenderData()) {
+		EXPECT_EQ(std::ranges::find(coarse, sprite.figureMesh), coarse.end());
 	}
 	world.update(kFrameSeconds);
-	EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U);
-	EXPECT_EQ(render.figureCounters().meshesDeferred, 0U);
-	world.update(kFrameSeconds);
-	EXPECT_EQ(render.figureCounters().meshesRebuilt, 0U);
+	EXPECT_EQ(render.figureCounters().meshesBuilt, 0U);
+}
+
+// What was being built when the registry was loaded again, when another view config started running, or when its figure
+// went is never drawn, and every figure left is drawn again at once.
+TEST_F(FigureDrawingTest, ABuildUnderWayWhenItsFigureOrItsDefsGoIsNotDrawn) {
+	const ecs::EntityID leaves = add({3.0F, 0.0F});
+	static_cast<void>(frame());
+	const auto closerThenBack = [&] {
+		render.setScreenDensity(96.0F);
+		static_cast<void>(frame());
+		render.setScreenDensity(24.0F);
+	};
+	closerThenBack();
+	rewrite("Human/Human.xml", "<wear garment=\"Shirt\"/>", "<wear garment=\"Shirt\" material=\"BlueDenim\"/>");
+	static_cast<void>(frame());
+	EXPECT_EQ(render.figureCounters().meshesWaited, 2U);
+	const uint64_t afterReload = render.figureCounters().meshBuildsTotal;
+	render.figureDrawing().waitForBuilds();
+	static_cast<void>(frame());
+	EXPECT_EQ(render.figureCounters().meshBuildsTotal, afterReload);
+
+	closerThenBack();
+	assets::ViewConfig steeper = assets::GameViewConfig::Get().config();
+	steeper.heightRatio = 0.7F;
+	assets::GameViewConfig::Get().run(steeper);
+	static_cast<void>(frame());
+	EXPECT_EQ(render.figureCounters().meshesWaited, 2U);
+	const uint64_t afterView = render.figureCounters().meshBuildsTotal;
+	render.figureDrawing().waitForBuilds();
+	static_cast<void>(frame());
+	EXPECT_EQ(render.figureCounters().meshBuildsTotal, afterView);
+
+	render.setScreenDensity(96.0F);
+	static_cast<void>(frame());
+	world.destroyEntity(leaves);
+	static_cast<void>(settled());
+	EXPECT_EQ(render.getRenderData().size(), 1U);
+	EXPECT_EQ(render.figureCounters().heldMeshes, 1U);
 }
 
 // The sim settles a mood's posture (PostureSystem) and it is part of what a figure's mesh is built for (sections
 // 4.10 and 5.14): a stander whose mood leaves its band builds one mesh, mood hovering at the edge the sim holds the band
-// at builds none, a posture he has held before is the kept mesh, an episode outranks his band, and asleep he has no posture.
+// at builds none, an episode outranks his band, and asleep he has no posture.
 TEST_F(FigureDrawingTest, AMoodChangeBuildsAStandersMeshOnce) {
 	ASSERT_TRUE(assets::MoodConfig::Get().loadFromFile(test_support::repoRoot() / "assets" / "world" / "creatures" / "Human", "mood.xml"));
 	world.registerSystem<ecs::PostureSystem>(assets::MoodConfig::Get());
@@ -457,27 +492,28 @@ TEST_F(FigureDrawingTest, AMoodChangeBuildsAStandersMeshOnce) {
 		feels.band = assets::MoodConfig::Get().heldBandIndex(value, feels.band);
 	};
 
-	const assets::PackedFigureMesh* content = frame().figureMesh;
+	const assets::FigureMesh* content = frame().figureMesh;
 	EXPECT_EQ(held(), "content");
-	EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U);
+	EXPECT_EQ(built(), 1U);
 
 	mood(40.0F);
-	const assets::PackedFigureMesh* tired = frame().figureMesh;
+	EXPECT_EQ(frame().figureMesh, content) << "drawn until the other is built";
+	const assets::FigureMesh* tired = settled().figureMesh;
 	EXPECT_EQ(held(), "tired");
 	EXPECT_NE(tired, content);
-	EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U);
-	EXPECT_EQ(render.figureCounters().meshesDeferred, 0U) << "built the frame his mood changed";
+	EXPECT_EQ(built(), 1U);
 
 	for (const float hovering : {54.0F, 56.0F, 53.5F, 56.5F}) {
 		mood(hovering);
-		EXPECT_EQ(frame().figureMesh, tired) << hovering;
-		EXPECT_EQ(render.figureCounters().meshesRebuilt, 0U) << hovering;
+		EXPECT_EQ(settled().figureMesh, tired) << hovering;
+		EXPECT_EQ(built(), 0U) << hovering;
 	}
 	mood(58.0F);
-	EXPECT_EQ(frame().figureMesh, content);
-	EXPECT_EQ(render.figureCounters().meshesRebuilt, 0U) << "a posture he has held is the mesh that was kept";
+	const assets::FigureMesh* again = settled().figureMesh;
+	EXPECT_EQ(built(), 1U);
 	mood(54.0F);
-	EXPECT_EQ(frame().figureMesh, content);
+	EXPECT_EQ(settled().figureMesh, again);
+	EXPECT_EQ(built(), 0U);
 
 	world.addComponent<ecs::LowMoodEpisode>(colonist, ecs::LowMoodEpisode{});
 	static_cast<void>(frame());
@@ -501,30 +537,27 @@ TEST_F(FigureDrawingTest, AMoodChangeBuildsAStandersMeshOnce) {
 	assets::MoodConfig::Get().clear();
 }
 
-// The frame's build goes to the figure that has waited longest, so a walker, who wants a new mesh every frame, does
-// not keep a figure standing beside him from ever getting his.
-TEST_F(FigureDrawingTest, AWalkerDoesNotStarveAnotherFiguresBuild) {
-	const ecs::EntityID stander = add({3.0F, 0.0F});
-	world.getComponent<ecs::Rotation>(stander)->radians = kPi;
+// A walker is drawn a frame behind his pose at the place he is, a new mesh at every step of his cycle, and no frame waits
+// for one.
+TEST_F(FigureDrawingTest, AWalkerIsDrawnAFrameBehindHisPoseWhereHeIs) {
 	walking({0.0F, 1.0F});
-	world.update(kFrameSeconds);
-	const auto standersMesh = [&] {
-		for (const assets::EntitySprite& sprite : render.getRenderData()) {
-			if (sprite.position.x > 1.5F) {
-				return sprite.figureMesh;
-			}
+	static_cast<void>(frame());
+	const assets::FigureMesh* last = nullptr;
+	for (int step = 1; step <= 12; ++step) {
+		SCOPED_TRACE(step);
+		ecs::setPosition(world, colonist, kLanding + glm::vec2{0.0F, 0.1F * static_cast<float>(step)});
+		render.figureDrawing().waitForBuilds();
+		const assets::EntitySprite walker = frame();
+		EXPECT_NEAR(walker.position.y, 0.1F * static_cast<float>(step), 1e-5F);
+		EXPECT_EQ(render.figureCounters().meshesWaited, 0U);
+		EXPECT_EQ(render.figureCounters().meshesBehind, 1U);
+		if (step > 1) {
+			EXPECT_NE(walker.figureMesh, last);
 		}
-		return static_cast<const assets::PackedFigureMesh*>(nullptr);
-	};
-	const assets::PackedFigureMesh* coarse = standersMesh();
-	ASSERT_NE(coarse, nullptr);
-	const size_t coarseIndices = coarse->indices.size();
-
-	render.setScreenDensity(96.0F);
-	world.update(kFrameSeconds);
-	world.update(kFrameSeconds);
-	ASSERT_NE(standersMesh(), nullptr);
-	EXPECT_GT(standersMesh()->indices.size(), coarseIndices * 2) << "the finer mesh, by the second frame";
+		last = walker.figureMesh;
+	}
+	EXPECT_EQ(render.figureCounters().heldMeshes, 1U) << "one figure, one mesh";
+	EXPECT_EQ(render.figureCounters().posesTotal, render.figureCounters().posesDrawnTotal + 1) << "every pose but the newest was seen";
 }
 
 // The walk's cycle runs by the ground covered at the player's speed: held while paused, three times as far on fast.
@@ -567,27 +600,6 @@ TEST_F(FigureDrawingTest, AMoodWalksItsOwnWay) {
 	}
 }
 
-// Once a walker has been round his cycle at a heading, every step of it is held: the next cycle builds nothing.
-TEST_F(FigureDrawingTest, AWalkersCycleIsBuiltOnce) {
-	walking({0.0F, 1.0F});
-	const assets::FigureBody body = assets::resolveBody(*human->figure, human->figure->body.base);
-	const float	 cycleSeconds = human->figure->clip("walk")->stride * (body.value("thigh") + body.value("shin"));
-	const int	 steps = worldview::figurePhaseSteps(24.0F);
-	uint32_t	 built = 0;
-	for (int step = 0; step < steps; ++step) {
-		(void)frame(cycleSeconds / static_cast<float>(steps));
-		built += render.figureCounters().meshesRebuilt;
-	}
-	EXPECT_GT(built, static_cast<uint32_t>(steps) / 2);
-	EXPECT_LE(built, static_cast<uint32_t>(steps));
-	uint32_t again = 0;
-	for (int step = 0; step < steps; ++step) {
-		(void)frame(cycleSeconds / static_cast<float>(steps));
-		again += render.figureCounters().meshesRebuilt;
-	}
-	EXPECT_LE(again, 2U) << "a step or two missed the first time round, at most";
-}
-
 // A change of heading is eased, 540 degrees a second, the short way round.
 TEST_F(FigureDrawingTest, AChangeOfHeadingIsEased) {
 	(void)frame();
@@ -604,9 +616,9 @@ TEST_F(FigureDrawingTest, AChangeOfHeadingIsEased) {
 // The camera's density picks the level the mesh is cut at.
 TEST_F(FigureDrawingTest, ACloserCameraDrawsAFinerMesh) {
 	render.setScreenDensity(8.0F);
-	const size_t far = frame().figureMesh->indices.size();
+	const size_t far = frame().figureMesh->mesh.indices.size();
 	render.setScreenDensity(96.0F);
-	const size_t near = frame().figureMesh->indices.size();
+	const size_t near = settled().figureMesh->mesh.indices.size();
 	EXPECT_GT(near, far * 4);
 }
 
@@ -639,65 +651,53 @@ TEST_F(FigureDrawingTest, ASleeperOnTheGroundLiesWhereHeStoodAndIsKeyedAtHisNear
 	EXPECT_EQ(animation().timesLain, 2U);
 }
 
-// Only a figure the camera shows is built for. One out of view keeps the mesh it holds, or none, takes no build from
-// those in view, and still walks its cycle; the frame it comes into view with no mesh, one is built.
-TEST_F(FigureDrawingTest, OnlyFiguresInViewAreBuiltFor) {
+// Only figures by the camera hold meshes. One far from it has none and still walks its cycle; one near the ground it
+// shows has one built ahead, which no step of his replaces till he is seen; and one the camera leaves lets go of his.
+TEST_F(FigureDrawingTest, OnlyFiguresByTheCameraHoldMeshes) {
 	const ecs::EntityID far = add({60.0F, 0.0F});
-	world.getComponent<ecs::Rotation>(far)->radians = kPi; // a key of his own
 	world.getComponent<ecs::Velocity>(far)->value = {0.0F, 1.0F};
 	worldview::FigureDrawing& figures = render.figureDrawing();
-	render.setVisibleGround({-5.0F, -5.0F}, {5.0F, 5.0F});
-	world.update(kFrameSeconds);
-	EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U);
-	EXPECT_EQ(render.getRenderData().size(), 1U);
+	const auto				  look = [&](float middle) {
+		   render.setVisibleGround({middle - 5.0F, -5.0F}, {middle + 5.0F, 5.0F});
+		   world.update(kFrameSeconds);
+		   figures.waitForBuilds();
+	};
+	look(0.0F);
+	EXPECT_EQ(render.figureCounters().meshesWaited, 1U);
 	EXPECT_FALSE(figures.placed(far).has_value());
 	EXPECT_EQ(world.getComponent<ecs::AnimationState>(far)->clip, "walk");
 	EXPECT_GT(world.getComponent<ecs::AnimationState>(far)->phase, 0.0F) << "his cycle runs unseen";
-	world.getComponent<ecs::Velocity>(far)->value = {0.0F, 0.0F};
 
-	// The camera goes to him: built that frame, whatever else it built.
-	render.setVisibleGround({55.0F, -5.0F}, {65.0F, 5.0F});
-	world.update(kFrameSeconds);
-	EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U);
-	ASSERT_TRUE(figures.placed(far).has_value());
-	ASSERT_EQ(render.getRenderData().size(), 2U) << "the one left behind keeps his mesh";
-	const auto meshOf = [&](bool farOne) {
-		for (const assets::EntitySprite& sprite : render.getRenderData()) {
-			if ((sprite.position.x > 30.0F) == farOne) {
-				return sprite.figureMesh;
-			}
-		}
-		return static_cast<const assets::PackedFigureMesh*>(nullptr);
-	};
-	const assets::PackedFigureMesh* farCoarse = meshOf(true);
-	const assets::PackedFigureMesh* nearCoarse = meshOf(false);
+	// Four metres short of the ground shown: past his own reach, within the ground built ahead for.
+	static_cast<void>(built());
+	look(51.0F);
+	EXPECT_FALSE(figures.placed(colonist).has_value()) << "the camera has left him";
+	for (int later = 0; later < 4; ++later) {
+		look(51.0F);
+	}
+	EXPECT_EQ(built(), 1U);
+	EXPECT_EQ(render.figureCounters().heldMeshes, 1U);
+	EXPECT_TRUE(figures.placed(far).has_value());
+	look(60.0F);
+	EXPECT_EQ(render.figureCounters().meshesWaited, 0U) << "he comes into view with the one he has";
+	EXPECT_EQ(render.figureCounters().meshesBehind, 1U);
 
-	// Back to the first, closer: his finer mesh is the frame's build, and the far one neither waits nor is built.
-	render.setVisibleGround({-5.0F, -5.0F}, {5.0F, 5.0F});
-	render.setScreenDensity(96.0F);
-	world.update(kFrameSeconds);
-	EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U);
-	EXPECT_EQ(render.figureCounters().meshesDeferred, 0U);
-	EXPECT_NE(meshOf(false), nearCoarse);
-	EXPECT_EQ(meshOf(true), farCoarse);
-	world.update(kFrameSeconds);
-	EXPECT_EQ(render.figureCounters().meshesRebuilt, 0U);
-	EXPECT_EQ(meshOf(true), farCoarse);
-
-	// Both in view: now he waits, and the frame's build is his.
-	render.setVisibleGround({-5.0F, -5.0F}, {65.0F, 5.0F});
-	world.update(kFrameSeconds);
-	EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U);
-	EXPECT_NE(meshOf(true), farCoarse);
+	// A jump back is built for in its frame.
+	look(0.0F);
+	EXPECT_EQ(render.figureCounters().meshesWaited, 1U);
+	EXPECT_TRUE(figures.placed(colonist).has_value());
+	EXPECT_FALSE(figures.placed(far).has_value());
 }
 
-// A mesh past what one mesh holds cannot be built. It is tried once: the figure keeps the mesh he held, the try takes
-// no build from a figure waiting beside him, and no later frame tries again.
-TEST_F(FigureDrawingTest, AMeshThatCannotBeBuiltIsTriedOnceAndTakesNoBuildFromAnother) {
-	// The finest level cut as fine as a figure may ask: standing is past 65,535 vertices, lying is not.
-	rewrite("Human/Human.xml", "ringPoints=\"6 6 8 12 16\" roundEndRings=\"0 0 1 2 2\" midStations=\"0 0 0 1 1\"",
-			"ringPoints=\"6 6 8 12 32\" roundEndRings=\"0 0 1 2 4\" midStations=\"0 0 0 1 4\"");
-	rewrite("Human/Human.xml", "lumpPoints=\"8 10 16 24 30\"", "lumpPoints=\"8 10 16 24 48\"");
+// A mesh past what one mesh holds at every level cannot be built. It is tried once: the figure keeps the mesh he held,
+// and no later frame tries again.
+TEST_F(FigureDrawingTest, AMeshThatCannotBeBuiltIsTriedOnce) {
+	const std::string patch = R"(<patch color="lining" points="0.99,-30 0.8,4 0.99,34 1,12 1,-10" lod="24"/>)";
+	std::string		  tooMany;
+	for (int index = 0; index < 12000; ++index) {
+		tooMany += R"(<patch color="lining" points="0.99,-30 0.8,4 0.99,34 1,12 1,-10"/>)";
+	}
+	rewrite("garments/LongCoat/LongCoat.xml", patch, tooMany);
 	const ecs::EntityID stander = add({3.0F, 0.0F});
 	asleepWhereHeStands();
 	world.update(kFrameSeconds);
@@ -709,29 +709,46 @@ TEST_F(FigureDrawingTest, AMeshThatCannotBeBuiltIsTriedOnceAndTakesNoBuildFromAn
 				return sprite.figureMesh;
 			}
 		}
-		return static_cast<const assets::PackedFigureMesh*>(nullptr);
+		return static_cast<const assets::FigureMesh*>(nullptr);
 	};
-	const assets::PackedFigureMesh* standing = meshOf(stander);
-	const assets::PackedFigureMesh* lying = meshOf(colonist);
+	const assets::FigureMesh* standing = meshOf(stander);
+	const assets::FigureMesh* lying = meshOf(colonist);
 	ASSERT_TRUE(standing != nullptr && lying != nullptr && standing != lying);
-	const uint64_t builtBefore = render.figureCounters().meshBuildsTotal;
+	static_cast<void>(built());
 
+	world.addComponent<ecs::Colonist>(stander, ecs::Colonist{});
+	world.addComponent<ecs::Inventory>(stander, ecs::Inventory::createForColonist());
+	ecs::dressIn(world, stander, ecs::wornOutfit(*human->figure->outfit("Coat"), assets::AssetRegistry::Get()));
 	render.setScreenDensity(96.0F);
-	world.update(kFrameSeconds);
-	EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U) << "the sleeper's, whichever of the two was tried first";
+	static_cast<void>(settled());
+	EXPECT_EQ(built(), 1U) << "the sleeper's";
 	ASSERT_EQ(render.getRenderData().size(), 2U);
 	EXPECT_EQ(meshOf(stander), standing) << "he keeps the mesh he held";
 	EXPECT_NE(meshOf(colonist), lying);
-	world.update(kFrameSeconds);
-	EXPECT_EQ(render.figureCounters().meshesDeferred, 0U) << "tried by now, he waits no longer";
 	for (int later = 0; later < 3; ++later) {
-		world.update(kFrameSeconds);
-		EXPECT_EQ(render.figureCounters().meshesRebuilt, 0U);
+		static_cast<void>(settled());
 		EXPECT_EQ(render.figureCounters().buildMicroseconds, 0U) << "not tried again";
-		EXPECT_EQ(render.figureCounters().meshesDeferred, 0U);
+		EXPECT_EQ(render.figureCounters().meshesBehind, 0U);
 		EXPECT_EQ(meshOf(stander), standing);
 	}
-	EXPECT_EQ(render.figureCounters().meshBuildsTotal, builtBefore + 1);
+	EXPECT_EQ(built(), 0U);
+}
+
+// A figure with more vertices than one mesh holds is drawn as at the finest level under it that fits: nobody vanishes for what he wears.
+TEST_F(FigureDrawingTest, AFigureTooFineForOneMeshIsDrawnAtTheNextLevelDown) {
+	const std::string rings = "ringPoints=\"6 6 8 12 16\" roundEndRings=\"0 0 1 2 2\" midStations=\"0 0 0 1 1\"";
+	const std::string lumps = "lumpPoints=\"8 10 16 24 30\"";
+	const auto		  verticesAt = [&](float density) {
+		   render.setScreenDensity(density);
+		   const assets::EntitySprite& sprite = settled();
+		   EXPECT_TRUE(sprite.figureMesh != nullptr);
+		   return sprite.figureMesh != nullptr ? sprite.figureMesh->mesh.vertices.size() : 0U;
+	};
+	const size_t nextLevel = verticesAt(48.0F);
+	rewrite("Human/Human.xml", rings, "ringPoints=\"6 6 8 12 32\" roundEndRings=\"0 0 1 2 4\" midStations=\"0 0 0 1 4\"");
+	rewrite("Human/Human.xml", lumps, "lumpPoints=\"8 10 16 24 48\"");
+	EXPECT_EQ(verticesAt(96.0F), nextLevel);
+	EXPECT_EQ(verticesAt(48.0F), nextLevel);
 }
 
 // Asleep in a Straw Bed he is drawn under its blanket, at the bed's own turn and after the bed. Its script runs once,
@@ -755,7 +772,7 @@ TEST_F(FigureDrawingTest, ASleeperInABedIsUnderItsCoverAndItsScriptRunsOnce) {
 	}
 	const cedar::Color blanket = *assets::parseRgbHexColor(strawBed->usePose->cover->params.getString("color"));
 	const auto		   wearsIt = [&](const assets::EntitySprite& sprite) {
-		return std::ranges::any_of(sprite.figureMesh->palette, [&](const cedar::Color& color) {
+		return std::ranges::any_of(sprite.figureMesh->mesh.colors, [&](const cedar::Color& color) {
 			return std::abs(color.r - blanket.r) < 1.0e-4F && std::abs(color.g - blanket.g) < 1.0e-4F && std::abs(color.b - blanket.b) < 1.0e-4F;
 		});
 	};
@@ -783,20 +800,21 @@ TEST_F(FigureDrawingTest, ASleeperInABedIsUnderItsCoverAndItsScriptRunsOnce) {
 	for (const float side : {-0.41F, 0.41F}) {
 		const glm::vec2 corner = alongBed * 1.69F + acrossBed * side - glm::vec2{0.0F, 0.36F * heightRatio};
 		float			nearest = std::numeric_limits<float>::max();
-		for (const auto& vertex : lying.figureMesh->vertices) {
-			nearest = std::min(nearest, glm::distance(lying.figureMesh->point(vertex), corner));
+		for (const auto& vertex : lying.figureMesh->mesh.vertices) {
+			nearest = std::min(nearest, glm::distance(glm::vec2(vertex.x, vertex.y), corner));
 		}
 		EXPECT_LT(nearest, 0.03F) << "a corner of the cloth at the mattress's foot";
 	}
 	for (int later = 0; later < 3; ++later) {
 		EXPECT_TRUE(wearsIt(frame()));
-		EXPECT_EQ(render.figureCounters().meshesRebuilt, 0U) << "held while he sleeps";
+		EXPECT_EQ(render.figureCounters().meshesBuilt, 0U) << "held while he sleeps";
 		EXPECT_EQ(render.figureCounters().coverScriptRuns, 0U);
 	}
 
+	static_cast<void>(built());
 	render.setScreenDensity(96.0F);
-	EXPECT_TRUE(wearsIt(frame()));
-	EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U) << "a finer mesh for a closer camera";
+	EXPECT_TRUE(wearsIt(settled()));
+	EXPECT_EQ(built(), 1U) << "a finer mesh for a closer camera";
 	EXPECT_EQ(render.figureCounters().coverScriptRuns, 0U) << "cut from the cloth he lay down under";
 	static_cast<void>(render.figureDrawing().covers(colonist, at));
 	EXPECT_EQ(render.figureCounters().coverScriptRuns, 0U) << "and so is his shape";
@@ -813,7 +831,7 @@ TEST_F(FigureDrawingTest, ASleeperInABedIsUnderItsCoverAndItsScriptRunsOnce) {
 // Five lie down in five beds in one frame, and a sixth a frame later. One cover script runs a frame, for whoever has
 // waited longest: the five are covered one a frame and the sixth after them. A sleeper whose cloth is not spread yet
 // is drawn lying with no cover, and once covered stays so. A reloaded registry readies the scripts again, so every
-// cloth is spread afresh, still one a frame.
+// cloth is spread afresh, still one a frame. One who has a mesh already is drawn covered the frame after his script ran.
 TEST_F(FigureDrawingTest, CoverScriptsRunOneAFrameForWhoeverHasWaitedLongest) {
 	world.registerSystem<ecs::PlacedItemSystem>();
 	world.registerSystem<InstalledItems>();
@@ -836,10 +854,14 @@ TEST_F(FigureDrawingTest, CoverScriptsRunOneAFrameForWhoeverHasWaitedLongest) {
 		five.push_back(add({0.0F, 0.0F}));
 		toBed(five.back());
 	}
+	const auto nextFrame = [&] {
+		render.figureDrawing().waitForBuilds();
+		frame();
+	};
 	const auto coveredOfFive = [&] { return std::ranges::count_if(five, covered); };
 	render.setScreenDensity(24.0F);
 
-	frame();
+	nextFrame();
 	EXPECT_EQ(render.figureCounters().coverScriptRuns, 1U);
 	EXPECT_EQ(render.figureCounters().coverRunsDeferred, 4U);
 	EXPECT_EQ(coveredOfFive(), 1);
@@ -849,20 +871,23 @@ TEST_F(FigureDrawingTest, CoverScriptsRunOneAFrameForWhoeverHasWaitedLongest) {
 	}
 	toBed(colonist);
 	for (int frames = 2; frames <= 5; ++frames) {
-		frame();
+		nextFrame();
 		EXPECT_EQ(render.figureCounters().coverScriptRuns, 1U) << "frame " << frames;
 		EXPECT_EQ(render.figureCounters().coverRunsDeferred, static_cast<uint32_t>(6 - frames)) << "frame " << frames;
-		EXPECT_EQ(coveredOfFive(), frames) << "frame " << frames;
+		EXPECT_EQ(coveredOfFive(), frames - 1) << "frame " << frames;
 		EXPECT_FALSE(covered(colonist)) << "the last to lie down is the last covered, frame " << frames;
 	}
-	frame();
+	nextFrame();
 	EXPECT_EQ(render.figureCounters().coverScriptRuns, 1U);
 	EXPECT_EQ(render.figureCounters().coverRunsDeferred, 0U);
+	EXPECT_EQ(coveredOfFive(), 5);
+	EXPECT_FALSE(covered(colonist));
+	nextFrame();
 	EXPECT_TRUE(covered(colonist));
 	for (int later = 0; later < 3; ++later) {
-		frame();
+		nextFrame();
 		EXPECT_EQ(render.figureCounters().coverScriptRuns, 0U);
-		EXPECT_EQ(render.figureCounters().meshesRebuilt, 0U);
+		EXPECT_EQ(render.figureCounters().meshesBuilt, 0U);
 		EXPECT_EQ(coveredOfFive(), 5) << "covered, he stays covered";
 		EXPECT_TRUE(covered(colonist));
 	}
@@ -872,11 +897,11 @@ TEST_F(FigureDrawingTest, CoverScriptsRunOneAFrameForWhoeverHasWaitedLongest) {
 	registry.clear();
 	registry.loadDefinitionsFromFolder(temporary.path().string(), assets::AssetChecks::Authoring);
 	for (int frames = 1; frames <= 6; ++frames) {
-		frame();
+		nextFrame();
 		EXPECT_EQ(render.figureCounters().coverScriptRuns, 1U) << "after the reload, frame " << frames;
-		EXPECT_EQ(coveredOfFive() + (covered(colonist) ? 1 : 0), frames) << "after the reload, frame " << frames;
+		EXPECT_EQ(coveredOfFive() + (covered(colonist) ? 1 : 0), std::max(frames - 1, 1)) << "after the reload, frame " << frames;
 	}
-	frame();
+	nextFrame();
 	EXPECT_EQ(render.figureCounters().coverScriptRuns, 0U);
 }
 
@@ -979,7 +1004,8 @@ TEST_F(FigureDrawingTest, AStandingFigureBesideABushIsKeyedAfterItFromItsMiddleF
 }
 
 // Seated in a chair he is a record a slice, each at a key of its own among the chair's strips (section 5.9). The keys
-// are his mesh's own: with the camera gone, him up again and the chair taken away, he is still found where he was drawn.
+// are his mesh's own: just out of view, him up again and the chair taken away, he is found where he was drawn until the
+// mesh he stands in is built.
 TEST_F(FigureDrawingTest, ASitterIsARecordASliceAndOutlivesHisChair) {
 	world.registerSystem<ecs::PlacedItemSystem>();
 	world.registerSystem<InstalledItems>();
@@ -996,53 +1022,83 @@ TEST_F(FigureDrawingTest, ASitterIsARecordASliceAndOutlivesHisChair) {
 	const worldview::FigureDrawing& figures = render.figureDrawing();
 	EXPECT_EQ(figures.placed(colonist)->anchorY, sorted.back());
 
-	render.setVisibleGround({100.0F, -5.0F}, {110.0F, 5.0F});
+	render.setVisibleGround({13.5F, -5.0F}, {23.5F, 5.0F});
 	world.getComponent<ecs::Task>(colonist)->state = ecs::TaskState::Pending;
 	world.destroyEntity(chair);
-	for (int later = 0; later < 3; ++later) {
-		world.update(kFrameSeconds);
-		ASSERT_TRUE(figures.placed(colonist).has_value());
-		EXPECT_EQ(figures.placed(colonist)->anchorY, sorted.back()) << "out of view he keeps the mesh he sat in, and its keys";
-	}
+	world.update(kFrameSeconds);
+	ASSERT_TRUE(figures.placed(colonist).has_value());
+	EXPECT_EQ(figures.placed(colonist)->anchorY, sorted.back());
+	render.figureDrawing().waitForBuilds();
+	world.update(kFrameSeconds);
+	ASSERT_TRUE(figures.placed(colonist).has_value());
+	EXPECT_EQ(figures.placed(colonist)->anchorY, figures.placed(colonist)->position.y) << "on his feet";
 }
 
-// A sitter who holds a mesh cut for his seat waits his turn for another detail level, as a stander does: one build a
-// frame. The frame he sits down his mesh is built whatever the frame has built.
-TEST_F(FigureDrawingTest, SittersWaitTheirTurnForAnotherDetailLevel) {
+// Sitting down is built in the frame, so he is never drawn standing in his chair. Another detail level in the same seat
+// is not waited for.
+TEST_F(FigureDrawingTest, AFrameWaitsForASitterOnlyWhenHeSitsDown) {
 	world.registerSystem<ecs::PlacedItemSystem>();
 	world.registerSystem<InstalledItems>();
-	render.setScreenDensity(24.0F);
-	std::vector<ecs::EntityID> sitters{colonist};
-	for (int more = 0; more < 3; ++more) {
-		sitters.push_back(add({0.0F, 0.0F}));
-	}
-	for (size_t index = 0; index < sitters.size(); ++index) {
-		// Each his own body, so no two share a mesh.
-		const assets::BodyParameters& base = human->figure->body.base;
-		world.addComponent<ecs::Body>(
-			sitters[index],
-			ecs::Body{.height = 1.6F + 0.08F * static_cast<float>(index), .legs = base.legs, .shoulders = base.shoulders, .hips = base.hips,
-					  .girth = base.girth, .muscle = base.muscle, .chest = base.chest, .head = base.head, .skin = 0, .hairColor = 0,
-					  .hairStyle = base.hairStyle, .beard = assets::Beard::None}
-		);
-		static_cast<void>(seatedInAChairAt(sitters[index], kLanding + glm::vec2{10.0F + 3.0F * static_cast<float>(index), 0.0F}, 0.7F));
-	}
-	world.update(kFrameSeconds);
-	EXPECT_EQ(render.figureCounters().meshesRebuilt, 4U) << "sitting down is never put off";
+	static_cast<void>(frame());
+	static_cast<void>(seatedInAChairAt(colonist, kLanding + glm::vec2{10.0F, 0.0F}, 0.7F));
+	EXPECT_FALSE(frame().figureMesh->slices.empty());
+	EXPECT_EQ(render.figureCounters().meshesWaited, 1U);
+	EXPECT_EQ(render.figureCounters().meshesBehind, 0U);
 	render.setScreenDensity(96.0F);
-	uint32_t built = 0;
-	for (int frames = 0; frames < 4; ++frames) {
-		world.update(kFrameSeconds);
-		EXPECT_EQ(render.figureCounters().meshesRebuilt, 1U) << "frame " << frames;
-		built += render.figureCounters().meshesRebuilt;
-		for (const ecs::EntityID sitter : sitters) {
-			EXPECT_TRUE(render.figureDrawing().placed(sitter).has_value()) << "drawn meanwhile with the mesh he holds";
-		}
-	}
-	EXPECT_EQ(built, 4U);
-	world.update(kFrameSeconds);
-	EXPECT_EQ(render.figureCounters().meshesRebuilt, 0U);
-	EXPECT_EQ(render.figureCounters().meshesDeferred, 0U);
+	EXPECT_FALSE(frame().figureMesh->slices.empty());
+	EXPECT_EQ(render.figureCounters().meshesWaited, 0U);
+	EXPECT_EQ(render.figureCounters().meshesBehind, 1U);
+}
+
+// Sitting with nothing to sit in is sitting down all the same: he is not drawn standing for a frame.
+TEST_F(FigureDrawingTest, AFrameWaitsForOneWhoSitsInNothing) {
+	static_cast<void>(frame());
+	const ecs::ActionValues sitting{.motion = "sit"};
+	world.addComponent<ecs::Action>(colonist, ecs::Action{});
+	world.addComponent<ecs::Task>(colonist, ecs::Task{});
+	world.getComponent<ecs::Action>(colonist)->values = &sitting;
+	world.getComponent<ecs::Task>(colonist)->state = ecs::TaskState::Arrived;
+	static_cast<void>(frame());
+	EXPECT_EQ(animation().clip, "sit");
+	EXPECT_EQ(render.figureCounters().meshesWaited, 1U);
+	world.getComponent<ecs::Task>(colonist)->state = ecs::TaskState::Pending;
+	static_cast<void>(frame());
+	EXPECT_EQ(render.figureCounters().meshesWaited, 1U) << "and getting up";
+}
+
+// A worker shoved a hair as he works is not waited for: his hands are off his reach by less than shows. Moved further,
+// his hands go with the worktop in that frame.
+TEST_F(FigureDrawingTest, AWorkerShovedAHairIsNotWaitedFor) {
+	world.registerSystem<ecs::PlacedItemSystem>();
+	world.registerSystem<InstalledItems>();
+	const world::WorldPoint at = kLanding + glm::vec2{10.0F, 0.0F};
+	const ecs::EntityID		bench = world.createEntity();
+	ecs::setPosition(world, bench, at);
+	world.addComponent<ecs::Rotation>(bench, ecs::Rotation{0.0F});
+	world.addComponent<ecs::Appearance>(bench, ecs::Appearance{"Workbench", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+	const ecs::ActionValues crafting{.motion = "work"};
+	world.addComponent<ecs::Action>(colonist, ecs::Action{});
+	world.addComponent<ecs::Task>(colonist, ecs::Task{});
+	world.getComponent<ecs::Action>(colonist)->values = &crafting;
+	world.getComponent<ecs::Task>(colonist)->state = ecs::TaskState::Arrived;
+	ecs::ChainTarget& target = world.getComponent<ecs::Task>(colonist)->chain.stepTarget;
+	target.defNameId = assets::AssetRegistry::Get().getDefNameId("Workbench");
+	target.identity = ecs::placeKey(at, target.defNameId);
+	target.position = at;
+	// So near the worktop's far edge that his reach is short of his arms'.
+	const auto standsAt = [&](float before) {
+		ecs::setPosition(world, colonist, at + glm::vec2{0.0F, before});
+		static_cast<void>(frame(0.0F));
+	};
+	standsAt(0.1F);
+	EXPECT_EQ(animation().clip, "workAtSurface");
+	standsAt(0.1F);
+	EXPECT_EQ(render.figureCounters().meshesBehind, 0U);
+	standsAt(0.103F);
+	EXPECT_EQ(render.figureCounters().meshesWaited, 0U);
+	EXPECT_EQ(render.figureCounters().meshesBehind, 1U) << "his own is built meanwhile";
+	standsAt(0.13F);
+	EXPECT_EQ(render.figureCounters().meshesWaited, 1U);
 }
 
 // Two sitters on chairs in a row, at one y and one turn: their chairs' strips share keys, and every slice of the two
@@ -1146,7 +1202,7 @@ TEST_F(FigureDrawingTest, AnArmfulIsDrawnBetweenTheTwoRunsOfItsCarriersMesh) {
 	};
 	armful(1);
 	world.update(kFrameSeconds);
-	EXPECT_EQ(render.figureCounters().meshesDeferred, 0U) << "built the frame he picked it up";
+	EXPECT_EQ(render.figureCounters().meshesBehind, 0U) << "built the frame he picked it up";
 	const auto& carrying = render.getRenderData();
 	ASSERT_EQ(carrying.size(), 3U);
 	EXPECT_EQ(carrying[0].figureSlice, assets::EntitySprite::kUnderCarried);
@@ -1156,7 +1212,6 @@ TEST_F(FigureDrawingTest, AnArmfulIsDrawnBetweenTheTwoRunsOfItsCarriersMesh) {
 	EXPECT_EQ(carrying[0].figureMesh, carrying[2].figureMesh);
 	EXPECT_EQ(carrying[1].anchorY, carrying[0].anchorY);
 	EXPECT_EQ(carrying[2].anchorY, carrying[0].anchorY);
-	const assets::PackedFigureMesh* cut = carrying[0].figureMesh;
 	const glm::vec2					pile = carrying[1].position;
 	EXPECT_TRUE(render.figureDrawing().covers(colonist, kLanding + pile)) << "the pile is him to a click";
 
@@ -1164,13 +1219,11 @@ TEST_F(FigureDrawingTest, AnArmfulIsDrawnBetweenTheTwoRunsOfItsCarriersMesh) {
 	world.update(kFrameSeconds);
 	ASSERT_EQ(render.getRenderData().size(), 1U) << "one hand is not an armful";
 	EXPECT_EQ(render.getRenderData()[0].figureSlice, assets::EntitySprite::kWholeFigure);
-	EXPECT_EQ(render.figureCounters().meshesDeferred, 0U) << "whole again the frame he put it down";
+	EXPECT_EQ(render.figureCounters().meshesBehind, 0U) << "whole again the frame he put it down";
 
 	armful(1);
 	world.update(kFrameSeconds);
 	ASSERT_EQ(render.getRenderData().size(), 3U);
-	EXPECT_EQ(render.getRenderData()[0].figureMesh, cut) << "the mesh cut for that box was kept";
-	EXPECT_EQ(render.figureCounters().meshesRebuilt, 0U);
 
 	// Out of view nothing of it is read or drawn.
 	render.setVisibleGround({500.0F, 500.0F}, {520.0F, 520.0F});
@@ -1178,6 +1231,32 @@ TEST_F(FigureDrawingTest, AnArmfulIsDrawnBetweenTheTwoRunsOfItsCarriersMesh) {
 	for (const assets::EntitySprite& record : render.getRenderData()) {
 		EXPECT_NE(record.figureMesh, nullptr);
 	}
+}
+
+// A parts item in his arms with no crate is carried at the size of its view, which a view config change draws again under
+// the same template.
+TEST_F(FigureDrawingTest, WhatHeCarriesFollowsTheViewConfig) {
+	world.addComponent<ecs::Inventory>(colonist, ecs::Inventory{});
+	world.getComponent<ecs::Inventory>(colonist)->leftHand = ecs::ItemStack{"Workbench", 1};
+	world.getComponent<ecs::Inventory>(colonist)->rightHand = ecs::ItemStack{"Workbench", 1};
+	const auto carriedAt = [&] {
+		static_cast<void>(settled());
+		const std::vector<assets::EntitySprite>& records = render.getRenderData();
+		EXPECT_EQ(records.size(), 3U);
+		return records.size() == 3U ? records[1].position : glm::vec2{0.0F};
+	};
+	static_cast<void>(carriedAt());
+
+	assets::ViewConfig steeper = assets::GameViewConfig::Get().config();
+	steeper.heightRatio = 0.7F;
+	assets::GameViewConfig::Get().run(steeper);
+	assets::AssetRegistry::Get().followViewConfig();
+	const glm::vec2 followed = carriedAt();
+
+	rewrite("Workbench/Workbench.xml", "<AssetDefinitions>", "<AssetDefinitions> ");
+	const glm::vec2 anew = carriedAt();
+	EXPECT_NEAR(followed.x, anew.x, 1e-5F) << "as a registry loaded under that config has it";
+	EXPECT_NEAR(followed.y, anew.y, 1e-5F);
 }
 
 // Packaged furniture (4.11) is drawn by its carrier as the item on its crate, both parts items at his own turn step:
@@ -1192,7 +1271,7 @@ TEST_F(FigureDrawingTest, ACratedItemTurnsWithItsCarrierBetweenTheTwoRunsOfHisMe
 	inventory->rightHand = ecs::ItemStack{"Wood", 1};
 	frame();
 	ASSERT_EQ(render.getRenderData().size(), 3U);
-	const assets::PackedFigureMesh* forWood = render.getRenderData()[0].figureMesh;
+	const assets::FigureMesh* forWood = render.getRenderData()[0].figureMesh;
 
 	inventory->leftHand.reset();
 	inventory->rightHand.reset();
@@ -1203,7 +1282,7 @@ TEST_F(FigureDrawingTest, ACratedItemTurnsWithItsCarrierBetweenTheTwoRunsOfHisMe
 	const auto facing = [&](float turnRadians) {
 		world.getComponent<ecs::Rotation>(colonist)->radians = turnRadians + kPi / 2.0F;
 		animation().turnRadians = turnRadians;
-		world.update(kFrameSeconds);
+		static_cast<void>(settled());
 	};
 	// The records between the two runs: the deck first, the item, and something of the crate after it.
 	const auto checkCrated = [&](const worldview::CratedItem& on, uint32_t turnQuanta) {
@@ -1238,7 +1317,7 @@ TEST_F(FigureDrawingTest, ACratedItemTurnsWithItsCarrierBetweenTheTwoRunsOfHisMe
 		EXPECT_LT(lastItem + 2, records.size()) << "something of the crate is drawn over the item";
 	};
 	facing(0.0F);
-	EXPECT_EQ(render.figureCounters().meshesDeferred, 0U);
+	EXPECT_EQ(render.figureCounters().meshesBehind, 0U);
 	EXPECT_NE(render.getRenderData().front().figureMesh, forWood) << "a mesh cut for the wood has no place for a crate";
 	checkCrated(crated, 0);
 	{
@@ -1247,16 +1326,15 @@ TEST_F(FigureDrawingTest, ACratedItemTurnsWithItsCarrierBetweenTheTwoRunsOfHisMe
 		EXPECT_FALSE(render.figureDrawing().covers(colonist, kLanding + stands + glm::vec2{1.5F, -0.1F}));
 	}
 
-	// At 8 headings it is the layouts at that heading, from the frame after his mesh at that heading is built.
+	// At 8 headings it is the layouts at that heading, once his mesh at that heading is built.
 	for (int heading = 0; heading < 8; ++heading) {
 		SCOPED_TRACE(heading);
 		const float turn = static_cast<float>(heading) * kPi / 4.0F;
 		facing(turn);
-		facing(turn);
 		checkCrated(crated, assets::turnQuantaFromRadians(turn));
 	}
 	// Through a whole turn it turns only when he does: its turns are his mesh's, and no finer.
-	const assets::PackedFigureMesh* mesh = nullptr;
+	const assets::FigureMesh* mesh = nullptr;
 	const assets::ItemLayout*		layout = nullptr;
 	int								turns = 0;
 	for (int degree = 0; degree < 360; ++degree) {
@@ -1296,7 +1374,6 @@ TEST_F(FigureDrawingTest, ACratedItemTurnsWithItsCarrierBetweenTheTwoRunsOfHisMe
 	ASSERT_NE(bed.itemTemplate, 0U);
 	ASSERT_NE(bed.itemTemplate, crated.itemTemplate);
 	inventory->carryingPackagedEntity = lifted("StrawBed");
-	facing(0.0F);
 	facing(0.0F);
 	checkCrated(bed, 0);
 }

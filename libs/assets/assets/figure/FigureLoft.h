@@ -9,9 +9,11 @@
 
 #include <cedar/graphics/Color.h>
 
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
 #include <cstddef>
+#include <deque>
 #include <span>
 #include <vector>
 
@@ -48,7 +50,6 @@ namespace assets {
 
 	/// How finely one detail level cuts a part (FigureTessellation).
 	struct LoftDetail {
-		int ringPoints = 16;
 		int roundEndRings = 2;
 		int midStations = 1;
 	};
@@ -68,8 +69,27 @@ namespace assets {
 		std::vector<glm::vec3>				centres;
 	};
 
+	/// Where a ring's points are round its section, in shares of its half-sizes: `ringPoints` of them, worked out once
+	/// for each exponent.
+	class RingShares {
+	  public:
+		explicit RingShares(int newRingPoints)
+			: ringPoints(newRingPoints) {}
+
+		[[nodiscard]] std::span<const glm::vec2> of(float exponent);
+
+	  private:
+		struct Entry {
+			float				   exponent = 0.0F;
+			std::vector<glm::vec2> shares;
+		};
+		int				  ringPoints;
+		std::deque<Entry> entries;
+	};
+
 	/// The rings of `spec` between two fractions of its bone, its sections grown by `standOff`.
-	[[nodiscard]] LoftGeometry loftGeometry(const LoftSpec& spec, float from, float to, const StandOff& standOff, const LoftDetail& detail);
+	[[nodiscard]] LoftGeometry
+	loftGeometry(const LoftSpec& spec, float from, float to, const StandOff& standOff, const LoftDetail& detail, RingShares& shares);
 
 	struct SurfacePoint {
 		glm::vec3 point{0.0F};
@@ -124,11 +144,16 @@ namespace assets {
 		/// The torso's: the cloth that hangs from it round the legs (`legs`), innermost first. Its stand-off runs from
 		/// its top to its hem.
 		std::vector<ClothLayer>	 hanging;
-		/// Shells, each standing off whatever the bone wears along its stretch: their marks are drawn over the part.
+		/// Shells, each standing off whatever the bone wears along its stretch: their marks are drawn over the part. One
+		/// that a garment over it covers isn't among these.
 		std::vector<PartLayer> shells;
 
 		/// The largest stand-off any layer or cloth has between two fractions of the bone; 0 on the bare body.
 		[[nodiscard]] float wornBetween(float from, float to) const;
+
+		/// Whether a garment that lies over `inner` has a piece, or cloth drawn front and back, on all of the bone from
+		/// `from` to `to`.
+		[[nodiscard]] bool coveredOver(const GarmentDef& inner, float from, float to) const;
 	};
 
 	/// The fraction along the torso its root joint, the hips, is at.

@@ -1,8 +1,8 @@
 #pragma once
 
 // WorkCell - one colonist's setting for one row of the work table: a check, a cross or "~" in Simple mode, the number,
-// a cross or "~" in Detailed, with his skill in the work small and faint at its right. A press calls onPress, and in
-// Detailed 1 to 9 and X set the focused cell.
+// a cross or "~" in Detailed, with his skill in the work small and faint at its right, and all of it dim where he has no
+// tool to do it with. A press calls onPress, and in Detailed 1 to 9 and X set the focused cell.
 
 #include "scenes/game/ui/dialogs/WorkPrioritiesModel.h"
 

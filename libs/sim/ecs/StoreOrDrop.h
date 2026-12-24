@@ -3,7 +3,8 @@
 // Getting rid of something a colonist holds: put it away in storage within reach first, and
 // only drop what storage can't take. Every path where a colonist frees its hands or overflows
 // its pack (hand clearing, stowing a tool for an armful, a chain-interrupted carry, crafted
-// output that doesn't fit) goes through storeOrDrop, so the rule lives in one place.
+// output that doesn't fit) goes through storeOrDrop, so the rule lives in one place. Garments go this way only when they
+// have nowhere on the colonist to be: one in a hand that is needed stays with them (storeOrDropHeld).
 
 #include "DropResourceCallback.h"
 #include "EntityID.h"
@@ -44,6 +45,14 @@ namespace ecs {
 	/// units stored.
 	uint32_t storeOrDrop(
 		World& world, Goods goods, world::WorldPoint position, const DropResourceCallback& drop,
+		const std::function<void(EntityID container)>& stored = {}
+	);
+
+	/// storeOrDrop for `goods` lifted out of a hand of the colonist `holder` is on. A garment, whoever's it is, stays with
+	/// him instead, as handsCanBeFreed counts on: in the pack, whatever it weighs, where a counted stack goes in its place when no slot is free
+	/// (slotToMakeWay), or back in the hand when none can.
+	void storeOrDropHeld(
+		World& world, Inventory& holder, Goods goods, world::WorldPoint position, const DropResourceCallback& drop,
 		const std::function<void(EntityID container)>& stored = {}
 	);
 

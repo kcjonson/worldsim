@@ -1,0 +1,239 @@
+#include "ClothesChange.h"
+
+#include "Ownership.h"
+#include "UniqueItems.h"
+#include "World.h"
+#include "components/Appearance.h"
+#include "components/Colonist.h"
+#include "components/Inventory.h"
+#include "components/LaidByPack.h"
+#include "components/Location.h"
+#include "components/Memory.h"
+#include "components/Task.h"
+#include "components/UniqueItem.h"
+
+#include <assets/AssetRegistry.h>
+
+#include <algorithm>
+#include <cstddef>
+#include <iterator>
+#include <limits>
+#include <optional>
+#include <utility>
+
+namespace ecs {
+
+	namespace {
+		[[nodiscard]] bool isGarment(const World& world, EntityID item) {
+			const auto* thing = world.getComponent<UniqueItem>(item);
+			const auto* definition = thing != nullptr ? assets::AssetRegistry::Get().getDefinition(thing->defName) : nullptr;
+			return definition != nullptr && definition->garment != nullptr;
+		}
+
+		[[nodiscard]] bool isFor(const ClothesStep& step, ClothesStep::Kind kind, EntityID item) {
+			return step.kind == kind && step.item == item;
+		}
+
+		/// Whether `colonist` knows where `item` lies or is stored, in a place of its own: they do of anything of theirs, and
+		/// of what they have on them.
+		[[nodiscard]] bool knowsPlaceOf(const World& world, EntityID colonist, EntityID item, const std::optional<ItemWhere>& where) {
+			if (!where.has_value() || where->holder == colonist || ownerOf(world, item) == colonist) {
+				return true;
+			}
+			const auto* memory = world.getComponent<Memory>(colonist);
+			const auto* at = world.getComponent<Location>(where->holder);
+			const auto* appearance = world.getComponent<Appearance>(where->holder);
+			return memory != nullptr && at != nullptr && appearance != nullptr &&
+				   memory->knowsWorldEntity(at->point, assets::AssetRegistry::Get().getDefNameId(appearance->defName));
+		}
+
+		void insertStep(World& world, EntityID colonist, std::size_t at, ClothesStep step) {
+			auto* change = world.getComponent<ClothesChange>(colonist);
+			if (change == nullptr) {
+				world.addComponent<ClothesChange>(colonist, ClothesChange{{std::move(step)}});
+				return;
+			}
+			change->steps.insert(change->steps.begin() + static_cast<std::ptrdiff_t>(std::min(at, change->steps.size())), std::move(step));
+		}
+	} // namespace
+
+	std::vector<EntityID> changeClothes(World& world, EntityID colonist, std::span<const ClothesStep> steps) {
+		std::vector<EntityID> refused;
+		if (!world.hasComponent<Colonist>(colonist)) {
+			std::ranges::transform(steps, std::back_inserter(refused), &ClothesStep::item);
+			return refused;
+		}
+		std::vector<ClothesStep> todo;
+		std::vector<ClothesStep> takenUp;
+		if (const auto* held = world.getComponent<ClothesChange>(colonist)) {
+			for (const ClothesStep& step : held->steps) {
+				if (step.laidBy || step.kind == ClothesStep::Kind::PutAway || step.kind == ClothesStep::Kind::TakeBack) {
+					todo.push_back(step);
+				} else if (step.kind == ClothesStep::Kind::PutOn && step.taken) {
+					takenUp.push_back(step);
+				}
+			}
+		}
+		for (const ClothesStep& step : steps) {
+			const std::optional<ItemWhere> where = findItem(world, step.item);
+			const bool on = where.has_value() && where->place == ItemPlace::Worn && where->holder == colonist;
+			const bool onAnother = where.has_value() && where->holder != colonist && world.hasComponent<Colonist>(where->holder);
+			const bool asked = step.kind == ClothesStep::Kind::PutOn || step.kind == ClothesStep::Kind::TakeOff;
+			if (!asked || !isGarment(world, step.item) || !mayTake(world, colonist, step.item) || onAnother ||
+				!knowsPlaceOf(world, colonist, step.item, where)) {
+				refused.push_back(step.item);
+				continue;
+			}
+			if (on && step.kind == ClothesStep::Kind::PutOn) {
+				world.getComponent<UniqueItem>(step.item)->putOnFor = step.putOnFor;
+				continue;
+			}
+			const auto again = std::ranges::find_if(todo, [&step](const ClothesStep& other) { return isFor(other, step.kind, step.item); });
+			if (again != todo.end()) {
+				again->putOnFor = step.putOnFor;
+				continue;
+			}
+			// One laid by goes on first, with what is in it, and then comes off to be put away.
+			const bool laidBy = std::ranges::any_of(todo, [&step](const ClothesStep& other) { return other.laidBy && other.item == step.item; });
+			if (!on && !laidBy && step.kind == ClothesStep::Kind::TakeOff) {
+				continue;
+			}
+			// What they put on they no longer put away, or pick up only to carry. It is one they had already: told not to put it
+			// on after all, they put it away.
+			const bool replaces = std::erase_if(todo, [&step](const ClothesStep& other) {
+				return isFor(other, ClothesStep::Kind::PutAway, step.item) || isFor(other, ClothesStep::Kind::TakeBack, step.item);
+			}) > 0;
+			ClothesStep& next = todo.emplace_back(ClothesStep{.kind = step.kind, .item = step.item, .putOnFor = step.putOnFor, .taken = replaces});
+			if (const auto up = std::ranges::find(takenUp, step.item, &ClothesStep::item); up != takenUp.end() && step.kind == ClothesStep::Kind::PutOn) {
+				next.taken = true;
+				next.madeTheirs = up->madeTheirs;
+				takenUp.erase(up);
+			}
+		}
+		for (const ClothesStep& up : takenUp) {
+			if (up.madeTheirs && ownerOf(world, up.item) == colonist) {
+				setOwner(world, up.item, kInvalidEntity);
+			}
+			todo.push_back({.kind = ClothesStep::Kind::PutAway, .item = up.item, .putOnFor = {}});
+		}
+		// Asked for now, so they decide at the next update.
+		if (auto* task = world.getComponent<Task>(colonist)) {
+			task->timeSinceEvaluation = std::numeric_limits<float>::max();
+		}
+		if (todo.empty()) {
+			world.removeComponent<ClothesChange>(colonist);
+			return refused;
+		}
+		world.addComponent<ClothesChange>(colonist, ClothesChange{std::move(todo)});
+		return refused;
+	}
+
+	bool isChanging(const World& world, EntityID colonist) {
+		return world.hasComponent<ClothesChange>(colonist);
+	}
+
+	const ClothesStep* clothesStepFor(const World& world, EntityID colonist, ClothesStep::Kind kind, EntityID item) {
+		const auto* change = world.getComponent<ClothesChange>(colonist);
+		if (change == nullptr) {
+			return nullptr;
+		}
+		const auto step = std::ranges::find_if(change->steps, [&](const ClothesStep& each) { return isFor(each, kind, item); });
+		return step != change->steps.end() ? &*step : nullptr;
+	}
+
+	void fileLaidByStep(World& world, EntityID colonist, EntityID item, std::string putOnFor) {
+		insertStep(world, colonist, 0, {.kind = ClothesStep::Kind::PutOn, .item = item, .putOnFor = std::move(putOnFor), .laidBy = true});
+	}
+
+	std::optional<Inventory> withLaidByPacks(const World& world, EntityID colonist, const Inventory& inventory) {
+		std::optional<Inventory> whole;
+		const auto*				 change = world.getComponent<ClothesChange>(colonist);
+		if (change == nullptr) {
+			return whole;
+		}
+		for (const ClothesStep& step : change->steps) {
+			const auto* pack = step.laidBy ? world.getComponent<LaidByPack>(step.item) : nullptr;
+			if (pack == nullptr || pack->colonist != colonist || pack->goods.items.empty() || !mayTake(world, colonist, step.item)) {
+				continue;
+			}
+			if (!whole.has_value()) {
+				whole = inventory;
+			}
+			// As Inventory::addItem puts them back: what tops up a stack takes no slot.
+			for (ItemStack stack : pack->goods.items) {
+				const uint32_t cap = Inventory::itemStackSize(stack.defName);
+				for (ItemStack& held : whole->items) {
+					if (held.defName == stack.defName && held.quantity < cap) {
+						const uint32_t moved = std::min(stack.quantity, cap - held.quantity);
+						held.quantity += moved;
+						stack.quantity -= moved;
+					}
+				}
+				if (stack.quantity > 0) {
+					whole->items.push_back(std::move(stack));
+				}
+			}
+		}
+		return whole;
+	}
+
+	void fileAwayStep(World& world, EntityID colonist, EntityID item) {
+		if (clothesStepFor(world, colonist, ClothesStep::Kind::PutAway, item) == nullptr) {
+			insertStep(world, colonist, std::numeric_limits<std::size_t>::max(), {.kind = ClothesStep::Kind::PutAway, .item = item, .putOnFor = {}});
+		}
+	}
+
+	void noteTakenUp(World& world, EntityID colonist, EntityID item) {
+		const bool madeTheirs = ownerOf(world, item) != colonist;
+		setOwner(world, item, colonist);
+		auto* change = world.getComponent<ClothesChange>(colonist);
+		if (change == nullptr) {
+			return;
+		}
+		for (ClothesStep& step : change->steps) {
+			if (isFor(step, ClothesStep::Kind::PutOn, item)) {
+				step.taken = true;
+				step.madeTheirs = step.madeTheirs || madeTheirs;
+			}
+		}
+	}
+
+	void fileTakeBackStep(World& world, EntityID colonist, EntityID item, ClothesStep::Kind kind, EntityID garment) {
+		const auto* change = world.getComponent<ClothesChange>(colonist);
+		std::size_t after = 0;
+		if (change != nullptr) {
+			const auto step = std::ranges::find_if(change->steps, [&](const ClothesStep& each) { return isFor(each, kind, garment); });
+			after = static_cast<std::size_t>(step - change->steps.begin()) + 1;
+		}
+		insertStep(world, colonist, after, {.kind = ClothesStep::Kind::TakeBack, .item = item, .putOnFor = {}});
+	}
+
+	EntityID thingToSetDown(const World& world, EntityID colonist) {
+		const auto* inventory = world.getComponent<Inventory>(colonist);
+		const auto* change = world.getComponent<ClothesChange>(colonist);
+		EntityID	found = kInvalidEntity;
+		if (inventory == nullptr) {
+			return found;
+		}
+		forEachStackIn(colonist, *inventory, [&](const PlacedStack& stack) {
+			const bool carried = stack.place != ItemPlace::Worn && stack.place != ItemPlace::BothHands;
+			if (found == kInvalidEntity && carried && stack.uniqueItem != kInvalidEntity && ownerOf(world, stack.uniqueItem) == colonist &&
+				(change == nullptr || std::ranges::find(change->steps, stack.uniqueItem, &ClothesStep::item) == change->steps.end())) {
+				found = stack.uniqueItem;
+			}
+		});
+		return found;
+	}
+
+	void endClothesStep(World& world, EntityID colonist, ClothesStep::Kind kind, EntityID item) {
+		auto* change = world.getComponent<ClothesChange>(colonist);
+		if (change == nullptr) {
+			return;
+		}
+		std::erase_if(change->steps, [&](const ClothesStep& step) { return isFor(step, kind, item); });
+		if (change->steps.empty()) {
+			world.removeComponent<ClothesChange>(colonist);
+		}
+	}
+
+} // namespace ecs

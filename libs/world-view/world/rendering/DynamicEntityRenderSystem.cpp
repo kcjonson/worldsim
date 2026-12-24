@@ -41,7 +41,6 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
     renderData.clear();
     partTransformStore.clear();
     groundSpans.clear();
-    figureRecords.clear();
 
     auto& assetRegistry = assets::AssetRegistry::Get();
     // Last frame's records are gone, so the layouts no item asked for then can go too; every installed item asks for
@@ -136,18 +135,18 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         std::string defName = appearance.defName + std::string(side);
 
         placed.traits = appearance.traits;
-        placed.templateId = assetRegistry.templateId(defName, appearance.traits);
+        const auto*           stack = world->getComponent<ecs::ResourceStack>(entity);
+        const worldview::LooseItem look = stack != nullptr ? worldview::looseItem(*world, defName, appearance.traits, stack->uniqueItem)
+                                                           : worldview::LooseItem{.templateId = assetRegistry.templateId(defName, appearance.traits)};
+        placed.templateId = look.templateId;
 
         // A parts item enters the stream as its depth strips, each anchored on its own stretch of the
         // item's collider, its turn carried by the strip layout (rotatable-placed-items 8). Told by the
         // template's def, read with its mesh under the one lock that lookup always took.
         const assets::AssetRegistry::TemplateRecord templateRecord = assetRegistry.templateRecord(placed.templateId);
-        // A skeleton figure: its mesh at its pose, one record, or one a slice seated in an item.
+        // A skeleton figure: its records come after every item's, below.
         if (templateRecord.def != nullptr && templateRecord.def->figure != nullptr) {
-            const size_t first = renderData.size();
-            if (const size_t count = figures.record(*world, entity, *templateRecord.def, pose, renderData); count > 0) {
-                figureRecords.push_back({entity, first, count});
-            }
+            figures.add(*world, entity, *templateRecord.def, pose);
             continue;
         }
         if (templateRecord.def != nullptr && templateRecord.def->parts != nullptr) {
@@ -163,14 +162,18 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
 
         // Loose ground pile: a heap of sprites sized by its count, laid out by the shared pile
         // layout so the hit-test and outline match what's drawn.
-        if (const auto* stack = world->getComponent<ecs::ResourceStack>(entity)) {
+        if (stack != nullptr) {
+            const worldview::PileItem   item = worldview::pileItem(assetRegistry.getDefinition(appearance.defName));
             const worldview::PileLayout pile = worldview::pileLayout(
-                position, defName, placed.templateId, appearance.scale, appearance.colorTint, bounds,
-                worldview::pileItem(assetRegistry.getDefinition(appearance.defName)), stack->quantity
+                position, defName, look, appearance.scale, appearance.colorTint, bounds, item, stack->quantity
             );
             for (std::size_t i = 0; i < pile.count; ++i) {
                 const assets::EntitySprite& sprite = pile.sprites[i];
-                // A pile lies flat and its sprite is drawn about the middle of its ground: the lower half is what a
+                if (item.flat) {
+                    renderData.push_back(sprite);
+                    continue;
+                }
+                // A pile is low and its sprite is drawn about the middle of its ground: the lower half is what a
                 // colonist walking through it stands in.
                 groundSpans.push_back({
                     .minX = sprite.position.x + bounds.x * sprite.scale,
@@ -242,10 +245,10 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
 
         renderData.push_back(std::move(placed));
     }
-    // Every figure is in, so the frame's build goes to the one in view that has waited longest, and every item and
-    // pile is in, so a figure standing beside one can be keyed after it (skeleton-figures 5.9, 5.15).
-    figures.buildWaiting();
-    figures.finish(figureRecords, renderData, groundSpans);
+    // Every figure is in, so what must be built in this frame is built together, and every item and pile is in, so a
+    // figure standing beside one can be keyed after it (skeleton-figures 5.9, 5.15).
+    figures.buildNeeded();
+    figures.finish(renderData, groundSpans);
     figures.endFrame();
 }
 

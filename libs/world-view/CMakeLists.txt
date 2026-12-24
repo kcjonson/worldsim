@@ -32,9 +32,11 @@ add_library(world-view
     world/rendering/WallView.cpp
     world/rendering/WallViews.cpp
     world/rendering/DynamicEntityRenderSystem.cpp
+    world/rendering/FigureBuilder.cpp
     world/rendering/FigureDrawing.cpp
     world/rendering/FigureKey.cpp
     world/rendering/FigureStage.cpp
+    world/rendering/LooseItem.cpp
     world/rendering/PackagedLayout.cpp
 )
 

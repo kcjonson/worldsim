@@ -17,6 +17,8 @@
 #include <iostream>
 #include <limits>
 #include <numbers>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -24,8 +26,8 @@ using namespace assets;
 
 namespace {
 
-	// No garment, skin, or line is this colour, so a vertex of it is hair.
-	constexpr cedar::Color kMarkedHair{1.0F, 0.0F, 1.0F, 1.0F};
+	// No garment, skin, or line is this colour, so a vertex of it is hair. Its shine, brighter, is still a colour of its own.
+	constexpr cedar::Color kMarkedHair{0.7F, 0.0F, 0.7F, 1.0F};
 
 	class FigureHeadTest : public ::testing::Test {
 	  protected:
@@ -134,6 +136,205 @@ TEST_F(FigureHeadTest, AtEyeLevelHairBesideTheHeadShowsPastTheRimsAndABeardIsIts
 	};
 	EXPECT_TRUE(underChin(head(person("Short", Beard::Full), 96.0F)));
 	EXPECT_FALSE(underChin(head(person("Short", Beard::Full), 96.0F, nullptr, 0.0F)));
+}
+
+// Section 5.6: every lump on a head is whole or not there. Drawn part transparent are its shade, the blush, and the hair's shine.
+TEST_F(FigureHeadTest, NoPartOfAHeadIsSeeThrough) {
+	const auto sameColor = [](cedar::Color color, cedar::Color other) {
+		return std::abs(color.r - other.r) < 1.0e-3F && std::abs(color.g - other.g) < 1.0e-3F && std::abs(color.b - other.b) < 1.0e-3F;
+	};
+	const cedar::Color skin = human->figure->body.base.skin;
+	const cedar::Color red = human->figure->face.blushColor;
+	const cedar::Color blush{std::lerp(skin.r, red.r, 0.9F), std::lerp(skin.g, red.g, 0.9F), std::lerp(skin.b, red.b, 0.9F), 1.0F};
+	const cedar::Color shade{0.102F, 0.059F, 0.031F, 1.0F};
+	// The ways a head is tilted: level, by each posture, and lying.
+	std::vector<std::pair<const char*, const PostureDef*>> tilts{{"walk", nullptr}, {"sleep", nullptr}, {"stand", nullptr}};
+	for (const PostureDef& posture : human->figure->postures) {
+		tilts.emplace_back("stand", &posture);
+	}
+	constexpr int kTurns = 36;
+	size_t		  build = 0;
+	for (const Viewpoint viewpoint : {Viewpoint::Game, Viewpoint::Front}) {
+		for (size_t style = 0; style < human->figure->hair.styles.size(); ++style) {
+			const std::string& name = human->figure->hair.styles[style].name;
+			const FigureBody   body = person(name, static_cast<Beard>(style % 3));
+			std::string		   clear;
+			for (int turn = 0; turn < kTurns; ++turn, ++build) {
+				const auto& [clip, posture] = tilts[build % tilts.size()];
+				const FigureMesh built = buildFigureMesh({
+					.figure = *human->figure,
+					.body = body,
+					.outfit = {},
+					.clip = *human->figure->clip(clip),
+					.phase = static_cast<float>(build % 8) / 8.0F,
+					.turnRadians = 2.0F * std::numbers::pi_v<float> * static_cast<float>(turn) / static_cast<float>(kTurns),
+					.posture = posture,
+					.level = detailLevelFor(human->figure->detailLevels, build % 8 == 0 ? 96.0F : 24.0F),
+					.viewpoint = viewpoint,
+					.view = human->view,
+				});
+				ASSERT_TRUE(built.error.empty()) << built.error;
+				if (std::ranges::any_of(built.mesh.colors, [&](cedar::Color color) {
+						return color.a < 1.0F && !sameColor(color, shade) && !sameColor(color, blush) &&
+							   !sameColor(color, shaded(kMarkedHair, 1.28F));
+					})) {
+					clear += " " + std::to_string(turn * 360 / kTurns) + " (" + clip + ")";
+				}
+			}
+			EXPECT_EQ(clear, "") << name << (viewpoint == Viewpoint::Game ? ", from above" : ", from the front");
+		}
+	}
+}
+
+// Section 5.6: a lump comes into sight from the head's edge, and as its middle passes that edge what is seen of it is the
+// same by either rule, so a turning head shows no jump.
+TEST_F(FigureHeadTest, ALumpComesRoundTheHeadWithNoJump) {
+	const float halfRim = 0.75F * human->view.outlineHalfWidthMeters();
+	const auto	distanceTo = [](std::span<const glm::vec2> line, glm::vec2 point, bool closed) {
+		 float nearest = std::numeric_limits<float>::max();
+		 for (size_t from = 0; from + (closed ? 0 : 1) < line.size(); ++from) {
+			 const glm::vec2 along = line[(from + 1) % line.size()] - line[from];
+			 const float	 length = std::max(glm::dot(along, along), 1.0e-12F);
+			 const float	 share = std::clamp(glm::dot(point - line[from], along) / length, 0.0F, 1.0F);
+			 nearest = std::min(nearest, glm::distance(point, line[from] + along * share));
+		 }
+		 return nearest;
+	};
+	for (const Viewpoint viewpoint : {Viewpoint::Game, Viewpoint::Front}) {
+		const ViewProjection projection = viewProjection(viewpoint, human->view);
+		int					 comesIntoSight = 0;
+		int					 ears = 0;
+		for (const HairStyleDef& style : human->figure->hair.styles) {
+			const FigureHead described = head(person(style.name, Beard::None), 96.0F, nullptr, projection.steepCheats);
+			for (size_t index = 0; index < described.lumps.size(); ++index) {
+				const HeadLump& lump = described.lumps[index];
+				LumpSeen		before;
+				int				changesSides = 0;
+				for (int step = 0; step <= 360; ++step) {
+					// Off the axes, where a lump's middle would lie on the edge itself.
+					const float		turn = (45.1F + static_cast<float>(step)) * std::numbers::pi_v<float> / 180.0F;
+					const Ellipsoid volume{
+						.radii = described.radii,
+						.axes = {
+							glm::vec3{std::cos(turn), std::sin(turn), 0.0F},
+							glm::vec3{-std::sin(turn), std::cos(turn), 0.0F},
+							glm::vec3{0.0F, 0.0F, 1.0F}
+						}
+					};
+					LumpSeen seen = lumpSeen(volume, lump.direction, lump.radii, 30, projection);
+					if (step > 0 && seen.toward != before.toward) {
+						++changesSides;
+						const LumpSeen& behind = seen.toward ? before : seen;
+						const LumpSeen& inFront = seen.toward ? seen : before;
+						ASSERT_EQ(behind.runs.size(), 1U) << style.name << ", lump " << index << ", step " << step;
+						for (const glm::vec2 point : behind.runs.front().meeting) {
+							EXPECT_LT(distanceTo(inFront.outline, point, true), halfRim)
+								<< style.name << ", lump " << index << ", step " << step;
+						}
+					} else if (step > 0 && !seen.toward && seen.runs.empty() != before.runs.empty()) {
+						++comesIntoSight;
+						for (const LumpSeen::Run& run : seen.runs.empty() ? before.runs : seen.runs) {
+							for (const glm::vec2 point : run.meeting) {
+								EXPECT_LT(distanceTo(run.edge, point, false), halfRim)
+									<< style.name << ", lump " << index << ", step " << step;
+							}
+						}
+					}
+					before = std::move(seen);
+				}
+				if (!lump.hair && !lump.rimUnder) {
+					++ears;
+					EXPECT_EQ(changesSides, 2) << style.name << ": an ear goes behind the head and comes back";
+				}
+			}
+		}
+		EXPECT_GT(comesIntoSight, 0);
+		EXPECT_GT(ears, 0);
+	}
+	// And it is painted so: just before a mass that has no rim on the head faces the viewer, it is hair right up to where it
+	// meets the head, but at the ends, which are under the head's rim.
+	const ViewProjection view = viewProjection(Viewpoint::Front, human->view);
+	size_t				 looked = 0;
+	for (const char* style : {"Bob", "Long"}) {
+		const FigureBody body = person(style, Beard::None);
+		for (const float degrees : {86.0F, 89.0F}) {
+			FigureMeshArgs args{
+				.figure = *human->figure,
+				.body = body,
+				.outfit = {},
+				.clip = *human->figure->clip("stand"),
+				.turnRadians = glm::radians(degrees),
+				.level = detailLevelFor(human->figure->detailLevels, 96.0F),
+				.viewpoint = Viewpoint::Front,
+				.view = human->view,
+			};
+			const FigurePose pose = poseOf(args);
+			const FigureHead described = head(body, 96.0F, nullptr, view.steepCheats);
+			const Ellipsoid	 skull{.centre = pose.joints[kHeadJoint], .radii = described.radii, .axes = pose.headAxes};
+			const FigureMesh built = buildFigureMesh(args);
+			for (const HeadLump& lump : described.lumps) {
+				const LumpSeen seen = lumpSeen(skull, lump.direction, lump.radii, 30, view);
+				if (!lump.blend || seen.toward) {
+					continue;
+				}
+				for (const LumpSeen::Run& run : seen.runs) {
+					for (size_t point = 4; point + 4 < run.meeting.size(); ++point) {
+						const glm::vec2 toEdge = glm::normalize(run.edge[point] - run.meeting[point]);
+						const auto		top = topColorAt(built, run.meeting[point] + 0.5F * halfRim * toEdge);
+						++looked;
+						EXPECT_TRUE(top.has_value() && isHair(*top)) << style << " at " << degrees << ", point " << point;
+					}
+				}
+			}
+		}
+	}
+	EXPECT_GT(looked, 20U);
+}
+
+// With few points an outline's edge can cross the head from outside to outside.
+TEST_F(FigureHeadTest, TheRimOfAMassIsNeverDrawnAcrossTheHead) {
+	const cedar::Color rim = human->view.outlineColor;
+	for (const char* style : {"Bob", "Long"}) {
+		const FigureBody body = person(style, Beard::None);
+		for (int turn = 120; turn <= 240; turn += 2) {
+			const FigureMesh built = build(body, {}, static_cast<float>(turn), 24.0F);
+			ASSERT_TRUE(built.error.empty()) << built.error;
+			const auto place = [&](size_t corner) {
+				const auto& vertex = built.mesh.vertices[built.mesh.indices[corner]];
+				return glm::vec2{vertex.x, vertex.y};
+			};
+			glm::vec2 low{std::numeric_limits<float>::max()};
+			glm::vec2 high{-std::numeric_limits<float>::max()};
+			for (size_t corner = 0; corner < built.mesh.indices.size(); ++corner) {
+				if (isHair(built.mesh.colors[built.mesh.indices[corner]])) {
+					low = glm::min(low, place(corner));
+					high = glm::max(high, place(corner));
+				}
+			}
+			for (int step = 0; step <= 20; ++step) {
+				// Down the middle, from a quarter of a head's width under the top to three quarters.
+				const float		width = high.x - low.x;
+				const glm::vec2 point{(low.x + high.x) / 2.0F, low.y + width * (0.25F + 0.025F * static_cast<float>(step))};
+				std::optional<cedar::Color> painted;
+				for (size_t corner = 0; corner + 2 < built.mesh.indices.size(); corner += 3) {
+					const auto side = [&](size_t from, size_t to) {
+						const glm::vec2 along = place(corner + to) - place(corner + from);
+						const glm::vec2 toPoint = point - place(corner + from);
+						return along.x * toPoint.y - along.y * toPoint.x;
+					};
+					const float first = side(0, 1);
+					const float second = side(1, 2);
+					const float third = side(2, 0);
+					if ((first >= 0.0F && second >= 0.0F && third >= 0.0F) || (first <= 0.0F && second <= 0.0F && third <= 0.0F)) {
+						painted = built.mesh.colors[built.mesh.indices[corner]];
+					}
+				}
+				ASSERT_TRUE(painted.has_value()) << style << " at " << turn << ", step " << step << ": off the hair";
+				EXPECT_FALSE(painted->r == rim.r && painted->g == rim.g && painted->b == rim.b)
+					<< style << " at " << turn << ", step " << step;
+			}
+		}
+	}
 }
 
 TEST_F(FigureHeadTest, AHelmetHidesTheHairItCovers) {

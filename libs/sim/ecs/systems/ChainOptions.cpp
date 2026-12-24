@@ -13,9 +13,11 @@
 #include "NavigationSystem.h"
 #include "PlacedItemSystem.h"
 #include "TimeSystem.h"
+#include "ToolSearch.h"
 
 #include "../ActionEntries.h"
 #include "../ChainEntries.h"
+#include "../ClothesChange.h"
 #include "../ColonyMembership.h"
 #include "../EntityPosition.h"
 #include "../FoodServices.h"
@@ -24,15 +26,19 @@
 #include "../LoosePileIndex.h"
 #include "../Ownership.h"
 #include "../PointText.h"
+#include "../StoreOrDrop.h"
 #include "../UniqueItems.h"
+#include "../WhereItGoes.h"
 #include "../WorkPriorities.h"
 #include "../WorkServices.h"
 #include "../WorkingStation.h"
 #include "../components/Action.h"
 #include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
+#include "../components/Colonist.h"
 #include "../components/DecisionTrace.h"
 #include "../components/Inventory.h"
+#include "../components/LaidByPack.h"
 #include "../components/Memory.h"
 #include "../components/Movement.h"
 #include "../components/Needs.h"
@@ -50,6 +56,7 @@
 #include "../components/Traits.h"
 #include "../components/Location.h"
 #include "../components/Transform.h"
+#include "../components/UniqueItem.h"
 #include "../components/WorkQueue.h"
 
 #include <assets/AssetRegistry.h>
@@ -77,6 +84,9 @@
 namespace ecs {
 
 	namespace {
+
+		/// An orderRank no idle row reaches (addIdleOptions).
+		constexpr uint8_t kAboveIdleRows = std::numeric_limits<uint8_t>::max();
 
 		/// `option` reads as `text` (AIDecisionSystem::WorkChains::Text).
 		template <typename Text>
@@ -463,6 +473,31 @@ namespace ecs {
 			}
 		}
 
+		/// Between the ways of meeting one need (the kinds of recreation), the player's favorite scores as it would with
+		/// nothing set, and each other one as much less as its priority is worth less, so a number picks the way and never
+		/// puts the need ahead of one outside the table. A way the table doesn't list counts as on.
+		void favorNeedKinds(const WorkPriorities& priorities, DecisionTrace& trace) {
+			const auto offered = [](const EvaluatedOption& option) {
+				return option.needSlot != kNoNeedSlot && option.status == OptionStatus::Available;
+			};
+			const auto pointsOf = [&](const EvaluatedOption& option) {
+				return option.row.valid() ? workPriorityPoints(priorities.settings[option.row.index]) : 0.0F;
+			};
+			for (EvaluatedOption& option : trace.options) {
+				if (!offered(option)) {
+					continue;
+				}
+				const float points = pointsOf(option);
+				float		most = points;
+				for (const EvaluatedOption& other : trace.options) {
+					if (offered(other) && other.needSlot == option.needSlot) {
+						most = std::max(most, pointsOf(other));
+					}
+				}
+				option.workPriorityBonus = points - most;
+			}
+		}
+
 	} // namespace
 
 	bool firstGoDrawsAPlace(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain) {
@@ -480,8 +515,8 @@ namespace ecs {
 			return false;
 		}
 		// An order is identified by its target too, so a second order of the same entry on another spot replaces the first; so
-		// is an episode, by the target its behavior drew.
-		const bool targeted = offer.kind == ChainEntryKind::Order || offer.kind == ChainEntryKind::LowMood;
+		// is an episode, by the target its behavior drew, and a step of a change of clothes, by its garment and where it is.
+		const bool targeted = offer.kind == ChainEntryKind::Order || offer.kind == ChainEntryKind::LowMood || offer.kind == ChainEntryKind::Change;
 		const bool sameEntry = progress.entryKind == offer.kind && progress.frames[0].chain == offer.chain && progress.work == offer.work &&
 							   progress.order == offer.order && progress.lowMood == offer.lowMood &&
 							   (!targeted || sameChainTarget(progress.target, offer.target));
@@ -537,54 +572,103 @@ namespace ecs {
 		return query;
 	}
 
+	namespace {
+		/// The rows of what `store` holds, each `row` with its item: one for an item's shared units, one for each unit owned.
+		template <typename PriorityOf>
+		void appendRows(
+			const World& world, const assets::AssetRegistry& registry, const Inventory& store, queries::KnownStorageContainer row,
+			const PriorityOf& priorityOf, std::vector<queries::KnownStorageContainer>& rows
+		) {
+			const auto first = static_cast<std::ptrdiff_t>(rows.size());
+			for (const ItemStack& stack : store.items) {
+				const EntityID owner = stack.uniqueItem != kInvalidEntity ? ownerOf(world, stack.uniqueItem) : kInvalidEntity;
+				const auto	   same = std::find_if(rows.begin() + first, rows.end(), [&](const queries::KnownStorageContainer& known) {
+					return known.owner == kInvalidEntity && registry.getDefName(known.item) == stack.defName;
+				});
+				if (owner == kInvalidEntity && same != rows.end()) {
+					same->quantity += stack.quantity;
+					continue;
+				}
+				row.item = registry.getDefNameId(stack.defName);
+				row.quantity = stack.quantity;
+				row.uniqueItem = owner != kInvalidEntity ? stack.uniqueItem : kInvalidEntity;
+				row.owner = owner;
+				const auto* definition = registry.getDefinitionById(row.item);
+				row.priority = definition != nullptr ? priorityOf(*definition) : uint8_t{0};
+				rows.push_back(row);
+			}
+		}
+
+		[[nodiscard]] uint64_t stampOf(std::span<const queries::KnownStorageContainer> rows) {
+			uint64_t   stamp = 0xCBF29CE484222325ULL;
+			const auto mix = [&stamp](uint64_t value) { stamp = (stamp ^ value) * 0x100000001B3ULL; };
+			for (const queries::KnownStorageContainer& known : rows) {
+				mix(static_cast<uint64_t>(known.storageContainer));
+				mix((uint64_t{known.item} << 32) | known.quantity);
+				mix(static_cast<uint64_t>(known.uniqueItem));
+				mix(static_cast<uint64_t>(known.owner));
+				mix((uint64_t{known.priority} << 2) | (known.packaged ? 1U : 0U) | (known.nowhereToStand ? 2U : 0U));
+			}
+			return stamp;
+		}
+	} // namespace
+
 	uint64_t listStorageContainers(
 		World& world, const assets::AssetRegistry& registry, ColonyStorageKnowledge& knowledge, std::vector<queries::KnownStorageContainer>& containers
 	) {
 		containers.clear();
-		uint64_t   stamp = 0xCBF29CE484222325ULL;
-		const auto mix = [&stamp](uint64_t value) { stamp = (stamp ^ value) * 0x100000001B3ULL; };
 		for (auto [container, config, store, at, appearance] : world.view<StorageConfiguration, Inventory, Location, Appearance>()) {
 			if (store.items.empty() || !knowledge.knows(world, registry, container)) {
 				continue;
 			}
 			// One name lookup for the storage container, one for each kind of item it holds.
-			const PlaceKey key = placeKey(at.point, registry.getDefNameId(appearance.defName));
-			const bool	   packaged = world.hasComponent<Packaged>(container);
-			const bool	   noRoom = nowhereToStand(world, container);
-			const size_t   first = containers.size();
-			for (const ItemStack& stack : store.items) {
-				const EntityID owner = stack.uniqueItem != kInvalidEntity ? ownerOf(world, stack.uniqueItem) : kInvalidEntity;
-				const auto same = std::find_if(containers.begin() + static_cast<std::ptrdiff_t>(first), containers.end(), [&](const queries::KnownStorageContainer& known) {
-					return known.owner == kInvalidEntity && registry.getDefName(known.item) == stack.defName;
-				});
-				if (owner == kInvalidEntity && same != containers.end()) {
-					same->quantity += stack.quantity;
-					continue;
-				}
-				const uint32_t item = registry.getDefNameId(stack.defName);
-				const auto*	   itemDef = registry.getDefinitionById(item);
-				containers.push_back({
+			appendRows(
+				world, registry, store,
+				{
 					.storageContainer = container,
-					.key = key,
+					.key = placeKey(at.point, registry.getDefNameId(appearance.defName)),
 					.position = at.point,
-					.item = item,
-					.quantity = stack.quantity,
-					.uniqueItem = owner != kInvalidEntity ? stack.uniqueItem : kInvalidEntity,
-					.owner = owner,
-					.priority = itemDef != nullptr ? static_cast<uint8_t>(config.getPriorityFor(itemDef->defName, itemDef->category)) : uint8_t{0},
-					.packaged = packaged,
-					.nowhereToStand = noRoom,
-				});
+					.packaged = world.hasComponent<Packaged>(container),
+					.nowhereToStand = nowhereToStand(world, container),
+				},
+				[&config = config](const assets::AssetDefinition& item) { return static_cast<uint8_t>(config.getPriorityFor(item.defName, item.category)); },
+				containers
+			);
+		}
+		return stampOf(containers);
+	}
+
+	uint64_t listOwnPack(
+		const World& world, const assets::AssetRegistry& registry, EntityID colonist, std::vector<queries::KnownStorageContainer>& rows
+	) {
+		rows.clear();
+		const auto* change = world.getComponent<ClothesChange>(colonist);
+		if (change == nullptr) {
+			return 0;
+		}
+		uint64_t stamp = 0;
+		for (const ClothesStep& step : change->steps) {
+			const auto* laidBy = step.laidBy ? world.getComponent<LaidByPack>(step.item) : nullptr;
+			if (laidBy == nullptr || laidBy->colonist != colonist || laidBy->goods.items.empty() || !mayTake(world, colonist, step.item)) {
+				continue;
 			}
+			const std::optional<ItemWhere> where = findItem(world, step.item);
+			const auto* at = where.has_value() && where->place == ItemPlace::Pile ? world.getComponent<Location>(where->holder) : nullptr;
+			if (at == nullptr) {
+				continue;
+			}
+			appendRows(
+				world, registry, laidBy->goods,
+				{
+					.storageContainer = where->holder,
+					.key = placeKey(at->point, registry.getDefNameId(world.getComponent<UniqueItem>(step.item)->defName)),
+					.position = at->point,
+				},
+				[](const assets::AssetDefinition&) { return uint8_t{0}; }, rows
+			);
+			stamp = stamp * 31 + std::hash<world::WorldPoint>{}(at->point);
 		}
-		for (const queries::KnownStorageContainer& known : containers) {
-			mix(static_cast<uint64_t>(known.storageContainer));
-			mix((uint64_t{known.item} << 32) | known.quantity);
-			mix(static_cast<uint64_t>(known.uniqueItem));
-			mix(static_cast<uint64_t>(known.owner));
-			mix((uint64_t{known.priority} << 2) | (known.packaged ? 1U : 0U) | (known.nowhereToStand ? 2U : 0U));
-		}
-		return stamp;
+		return rows.empty() ? 0 : stampOf(rows) ^ stamp;
 	}
 
 	bool AIDecisionSystem::storageContainersCurrent() {
@@ -743,6 +827,12 @@ namespace ecs {
 					});
 					rollsEpisodes = true;
 				}
+				if (entry.changeClothes) {
+					chains.changeClothes = CreatureChains::ChangeClothes{
+						.row = &*entry.changeClothes,
+						.label = entry.label.empty() ? entry.id.c_str() : entry.label.c_str(),
+					};
+				}
 				for (std::size_t rowIndex = 0; rowIndex < entry.idle.size(); ++rowIndex) {
 					const assets::IdleRow&		  row = entry.idle[rowIndex];
 					const std::optional<uint32_t> condition = conditions.ofIdle(behavior.index, rowIndex);
@@ -752,7 +842,7 @@ namespace ecs {
 						.label = entry.label.empty() ? entry.id.c_str() : entry.label.c_str(),
 						.condition = condition,
 						.row = &row,
-						.deferred = firstQueryDraws(entries, row.chain.handle),
+						.deferred = firstQueryDraws(entries, row.chain.handle) || row.about.has_value(),
 						.drawsPlace = firstGoDrawsAPlace(entries, row.chain.handle),
 					});
 				}
@@ -770,10 +860,6 @@ namespace ecs {
 			const std::optional<ActingStep> acting = actingStepOf(entries, work.chain.handle);
 			const assets::ActionEntry*		actingEntry = acting.has_value() ? &entries.actions[acting->action.index] : nullptr;
 			const assets::WorkEffect*		works = acting.has_value() ? workOf(entries, acting->action) : nullptr;
-			const std::string*				skill = !work.skill.empty()		 ? &work.skill
-												: works != nullptr			 ? &works->rate
-												: actingEntry != nullptr ? &actingEntry->skill
-																			 : nullptr;
 			const assets::QueryEntry* source = work.source.has_value() ? &entries.queries[work.source->handle.index] : nullptr;
 			const bool						weighsTrip =
 				source != nullptr && std::ranges::any_of(source->rows, [](const assets::FactRow& row) {
@@ -830,7 +916,7 @@ namespace ecs {
 				.installs = installsIn(entries, work.chain.handle),
 				.acting = acting.has_value() ? acting->action : assets::EntryHandle<assets::ActionEntry>{},
 				.actingOn = acting.has_value() ? acting->on : std::nullopt,
-				.skill = skill != nullptr && !skill->empty() ? skill : nullptr,
+				.skill = scoredSkillOf(entries, work),
 				.cutsSource = cuts,
 				.fetches = takes && !cuts,
 				.takeSeconds = takes && actingEntry->duration == assets::ActionDuration::Seconds ? actingEntry->seconds : 0.0F,
@@ -848,7 +934,7 @@ namespace ecs {
 		}
 		offersChains = !workChains.empty() || !entries.orders.empty() || rollsEpisodes ||
 					   std::ranges::any_of(creatureChains, [](const CreatureChains& chains) {
-						   return !chains.needChains.empty() || !chains.idleChains.empty();
+						   return !chains.needChains.empty() || !chains.idleChains.empty() || chains.changeClothes.has_value();
 					   });
 	}
 
@@ -866,7 +952,12 @@ namespace ecs {
 		return nullptr;
 	}
 
-	NeedMask AIDecisionSystem::chainedNeedsOf(const NeedsComponent& needs) const {
+	const WorkPriorities* AIDecisionSystem::prioritiesOf(EntityID entity) const {
+		const auto* priorities = world->getComponent<WorkPriorities>(entity);
+		return priorities != nullptr && !priorities->settings.empty() && isColonyMember(*world, entity) ? priorities : nullptr;
+	}
+
+	NeedMask AIDecisionSystem::chainedNeedsOf(EntityID entity, const NeedsComponent& needs) const {
 		NeedMask chained = 0;
 		for (const assets::NeedId need : chainedNeedIds) {
 			// The need is the chains' to meet whether or not a row's condition holds now.
@@ -874,11 +965,32 @@ namespace ecs {
 				chained = static_cast<NeedMask>(chained | slotBit(slot));
 			}
 		}
-		return chained;
+		return static_cast<NeedMask>(chained & ~forbiddenNeedsOf(entity, needs));
+	}
+
+	NeedMask AIDecisionSystem::forbiddenNeedsOf(EntityID entity, const NeedsComponent& needs) const {
+		const WorkPriorities* priorities = prioritiesOf(entity);
+		const CreatureChains* creature = priorities != nullptr ? creatureOf(entity) : nullptr;
+		if (creature == nullptr) {
+			return 0;
+		}
+		NeedMask allowed = 0;
+		NeedMask forbidden = 0;
+		for (const CreatureChains::NeedChain& row : creature->needChains) {
+			if (const uint8_t slot = chainNeedSlots.slotOf(needs, row.need); slot != kNoNeedSlot) {
+				NeedMask& needsOf = row.workRow.valid() && priorities->settings[row.workRow.index].forbidden ? forbidden : allowed;
+				needsOf = static_cast<NeedMask>(needsOf | slotBit(slot));
+			}
+		}
+		return static_cast<NeedMask>(forbidden & ~allowed);
+	}
+
+	void AIDecisionSystem::noteForbiddenNeeds(EntityID entity, const NeedsComponent& needs, DecisionTrace& trace) const {
+		trace.needsOff = {.needs = forbiddenNeedsOf(entity, needs), .tableRevision = workPrioritiesRevision(*world)};
 	}
 
 	std::uint8_t* AIDecisionSystem::roundWideningOf(SourceReachMemo& memo, const Task& task) const {
-		if (task.chain.needs == 0 || !task.chain.active() || library == nullptr) {
+		if (task.chain.needs == 0 || task.chain.idleRow != nullptr || !task.chain.active() || library == nullptr) {
 			return nullptr;
 		}
 		// The route is the running `go`'s, the one the option's round was asked for (resolveChainTarget), nested in a `<run>`
@@ -915,11 +1027,13 @@ namespace ecs {
 		const auto* walker = world->getComponent<MovementTarget>(decision.entity);
 		const float metersPerSecond = walker != nullptr && walker->speed > 0.0F ? walker->speed : MovementTarget{}.speed;
 		decision.secondsPerMeter = kClockRate / metersPerSecond;
-		const auto* priorities = world->getComponent<WorkPriorities>(decision.entity);
-		decision.priorities = priorities != nullptr && !priorities->settings.empty() ? priorities : nullptr;
+		decision.priorities = prioritiesOf(decision.entity);
+		decision.ownPackStamp = listOwnPack(*world, m_registry, decision.entity, decision.ownPack);
+		decision.dressed = withLaidByPacks(*world, decision.entity, decision.inventory);
 		const CreatureChains* creature = creatureOf(decision.entity);
 		if (creature != nullptr) {
 			addNeedOptions(decision, *creature, trace);
+			addSearchOptions(decision, *creature, trace);
 		}
 		if (isColonyMember(*world, decision.entity)) {
 			addLowMoodOption(decision, trace);
@@ -934,6 +1048,7 @@ namespace ecs {
 			}
 		}
 		if (creature != nullptr) {
+			addChangeOption(decision, *creature, trace);
 			addIdleOptions(decision, *creature, trace);
 		}
 	}
@@ -971,7 +1086,7 @@ namespace ecs {
 			if (offer.eatsCarried) {
 				option.fromWhere = "from inventory";
 			} else if (takes) {
-				option.fromWhere = first.kind() == ChainTarget::Kind::StorageContainer ? "from storage" : cuts ? "harvest" : "from a pile";
+				option.fromWhere = first.kind() == ChainTarget::Kind::StorageContainer ? (world->hasComponent<StorageConfiguration>(first.entity()) ? "from storage" : "from the pack") : cuts ? "harvest" : "from a pile";
 			}
 		}
 
@@ -1016,6 +1131,15 @@ namespace ecs {
 		});
 	}
 
+	bool AIDecisionSystem::toolRefused(EntityID entity, assets::EntryHandle<assets::ChainEntry> fetch, const ChainTarget& tool) const {
+		const RefusedTarget target = refusalKeyOf(tool);
+		return std::ranges::any_of(chainRefusals, [&](const ChainRefusal& refusal) {
+			const assets::HaveStep* step = assets::toolStepOf(*library, {refusal.chain});
+			return step != nullptr && step->fetch.handle == fetch && refusal.creature == entity && refusal.kind == tool.kind() &&
+				   refusal.target == target;
+		});
+	}
+
 	void AIDecisionSystem::fileChainOffer(ChainOffer&& offer, EvaluatedOption& option, uint64_t stableKey) {
 		const auto index = static_cast<uint16_t>(chainOffers.size());
 		option.chainOffer = index;
@@ -1038,6 +1162,10 @@ namespace ecs {
 		trace.options.push_back(option);
 	}
 
+	float AIDecisionSystem::rowSeekLevel(const WorkPriorities* priorities, const CreatureChains::NeedChain& row, const Need& need) {
+		return priorities != nullptr && row.workRow.valid() ? seekLevelOf(need, priorities->settings[row.workRow.index]) : need.seekThreshold;
+	}
+
 	uint8_t AIDecisionSystem::rungOf(const Need& need) const {
 		if (need.isCritical()) {
 			return m_rungs.criticalNeed;
@@ -1050,10 +1178,22 @@ namespace ecs {
 	) {
 		// One option per chain the creature's seeking needs name through rows that apply, serving every one of them.
 		const conditions::ConditionContext asked{.world = *world, .colonist = decision.entity};
-		// Each row's need in the deciding colonist's list; a need the colonist lacks offers nothing.
+		// Each row's need in the deciding colonist's list, and the level he goes by the row below; a need the colonist lacks
+		// offers nothing.
+		// A sleeper goes by no level above the need's own: his number for a need is no reason to wake him, and the need, on
+		// offer, would outscore one that is.
+		const auto* action = world->getComponent<Action>(decision.entity);
+		const bool	asleep = action != nullptr && action->asleep();
 		needChainSlots.clear();
+		needChainLevels.clear();
 		for (const CreatureChains::NeedChain& row : creature.needChains) {
-			needChainSlots.push_back(chainNeedSlots.slotOf(decision.needs, row.need));
+			const uint8_t slot = chainNeedSlots.slotOf(decision.needs, row.need);
+			needChainSlots.push_back(slot);
+			float level = slot != kNoNeedSlot ? rowSeekLevel(decision.priorities, row, decision.needs.at(slot)) : 0.0F;
+			if (asleep && slot != kNoNeedSlot) {
+				level = std::min(level, decision.needs.at(slot).seekThreshold);
+			}
+			needChainLevels.push_back(level);
 		}
 		namedChains.clear();
 		NeedMask seekingNeeds = 0;
@@ -1061,7 +1201,7 @@ namespace ecs {
 		for (std::size_t index = 0; index < creature.needChains.size(); ++index) {
 			const CreatureChains::NeedChain& row = creature.needChains[index];
 			const uint8_t					 slot = needChainSlots[index];
-			if (slot == kNoNeedSlot || !decision.needs.at(slot).needsAttention()) {
+			if (slot == kNoNeedSlot || decision.needs.at(slot).value >= needChainLevels[index]) {
 				continue;
 			}
 			seekingNeeds = static_cast<NeedMask>(seekingNeeds | slotBit(slot));
@@ -1086,6 +1226,7 @@ namespace ecs {
 			const Need* shown = nullptr;
 			std::size_t shownSlot = 0;
 			const char* label = "";
+			float		level = 0.0F;
 			assets::EntryHandle<assets::WorkRow> workRow;
 			// A need served has a row that applies, so its other rows naming the chain change nothing here.
 			for (std::size_t index = 0; index < creature.needChains.size(); ++index) {
@@ -1101,19 +1242,23 @@ namespace ecs {
 					shown = &need;
 					shownSlot = slot;
 					label = row.label;
+					level = needChainLevels[index];
 					workRow = row.workRow;
 				}
 			}
 			EvaluatedOption option;
 			option.needSlot = static_cast<uint8_t>(shownSlot);
 			option.needValue = shown->value;
-			option.threshold = shown->seekThreshold;
+			option.threshold = level;
 			option.critical = shown->isCritical();
 			option.tier = rungOf(*shown);
 			option.needsServed = static_cast<uint8_t>(std::popcount(served.needs));
 			option.reason = label;
 			option.row = workRow;
 			offerChain(decision, {.chain = served.chain, .kind = ChainEntryKind::Need, .needs = served.needs}, option, served.chain.index, trace);
+		}
+		if (decision.priorities != nullptr) {
+			favorNeedKinds(*decision.priorities, trace);
 		}
 		// A seeking need no row of which applies offers nothing; its trace row says so, so it is not a need silently
 		// left unmet. A met need has a satisfied row on the idle rung, asking no query.
@@ -1134,7 +1279,12 @@ namespace ecs {
 			EvaluatedOption option;
 			option.needSlot = slot;
 			option.needValue = need.value;
-			option.threshold = need.seekThreshold;
+			option.threshold = 0.0F;
+			for (std::size_t other = index; other < creature.needChains.size(); ++other) {
+				if (needChainSlots[other] == slot) {
+					option.threshold = std::max(option.threshold, needChainLevels[other]);
+				}
+			}
 			option.reason = row.label;
 			if (met) {
 				option.tier = m_rungs.idle;
@@ -1149,30 +1299,297 @@ namespace ecs {
 		}
 	}
 
+	void AIDecisionSystem::addSearchOptions(const ChainDecision& decision, const CreatureChains& creature, DecisionTrace& trace) {
+		// A source he knows of but can't use now, held by another, regrowing, or just refused him, is not one to look for.
+		NeedMask known = 0;
+		NeedMask unknown = 0;
+		for (const EvaluatedOption& option : trace.options) {
+			const ChainOffer* offer = option.chainOffer < chainOffers.size() ? &chainOffers[option.chainOffer] : nullptr;
+			const bool		  none = (option.status == OptionStatus::NoSource || option.status == OptionStatus::NoRowApplies) &&
+							  (offer == nullptr || !offer->refused);
+			NeedMask& into = none ? unknown : known;
+			into = static_cast<NeedMask>(into | (offer != nullptr ? offer->needs : slotBit(option.needSlot)));
+		}
+		unknown = static_cast<NeedMask>(unknown & ~known);
+		const Task& task = decision.currentTask;
+		const bool	seesToANeed = task.chain.active() && !task.chain.searches() && task.navState != NavState::CantFindWayTo;
+		const auto	urgentServed = static_cast<NeedMask>(seesToANeed ? task.chain.needs & task.urgentNeedsAtDecision : 0);
+		const bool	givenUp = m_elapsedTime < task.searchAgainAt;
+		for (std::size_t row = 0; row < creature.idleChains.size(); ++row) {
+			NeedMask	missing = 0;
+			const Need* pressing = nullptr;
+			for (const assets::NeedId need : creature.idleChains[row].row->searchesFor) {
+				const uint8_t slot = chainNeedSlots.slotOf(decision.needs, need);
+				if (slot == kNoNeedSlot || (unknown & slotBit(slot)) == 0 || !decision.needs.at(slot).isUrgent()) {
+					continue;
+				}
+				missing = static_cast<NeedMask>(missing | slotBit(slot));
+				if (pressing == nullptr || decision.needs.at(slot).level() > pressing->level()) {
+					pressing = &decision.needs.at(slot);
+				}
+			}
+			trace.needsWithNoSource = static_cast<NeedMask>(trace.needsWithNoSource | missing);
+			if (pressing != nullptr && !givenUp && (urgentServed & ~missing) == 0) {
+				offerIdleRow(decision, creature, row, rungOf(*pressing), missing, trace);
+			}
+		}
+	}
+
 	void AIDecisionSystem::addIdleOptions(const ChainDecision& decision, const CreatureChains& creature, DecisionTrace& trace) {
+		for (std::size_t row = 0; row < creature.idleChains.size(); ++row) {
+			if (creature.idleChains[row].row->searchesFor.empty()) {
+				offerIdleRow(decision, creature, row, m_rungs.idle, 0, trace);
+			}
+		}
+	}
+
+	void AIDecisionSystem::offerIdleRow(
+		const ChainDecision& decision, const CreatureChains& creature, std::size_t row, uint8_t tier, NeedMask searchedNeeds, DecisionTrace& trace
+	) {
 		// Ranked in the creature's order ahead of any score, so where its target lies never moves it among the options;
 		// a target that may draw from the sim's seeded generator (`place="around"`) waits for the selection to reach it
 		// (resolveDeferredChain), and any other is resolved now, so the row reads its status. A row whose condition does
 		// not hold is not offered, and keeps its place in the order. With a nav system but no mesh yet nothing tells where
 		// a drawn place is walkable, so a row walking to one is not offered; with no nav system every place is.
-		const conditions::ConditionContext asked{.world = *world, .colonist = decision.entity};
-		for (std::size_t row = 0; row < creature.idleChains.size(); ++row) {
-			const CreatureChains::IdleChain& idle = creature.idleChains[row];
-			if (idle.condition.has_value() && !rowConditions->holds(*idle.condition, asked)) {
+		const CreatureChains::IdleChain& idle = creature.idleChains[row];
+		if (idle.condition.has_value() && !rowConditions->holds(*idle.condition, {.world = *world, .colonist = decision.entity})) {
+			return;
+		}
+		if (idle.drawsPlace && m_navSystem != nullptr && !decision.haveMesh) {
+			return;
+		}
+		// A search meets no need itself, so it counts none served and any option that does ranks first on its rung.
+		EvaluatedOption option;
+		option.tier = tier;
+		option.orderRank = static_cast<uint8_t>(kAboveIdleRows - 1 - std::min<std::size_t>(row, kAboveIdleRows - 2));
+		option.reason = idle.label;
+		offerChain(
+			decision,
+			{.chain = idle.chain,
+			 .kind = searchedNeeds != 0 ? ChainEntryKind::Need : ChainEntryKind::Idle,
+			 .needs = searchedNeeds,
+			 .deferred = idle.deferred,
+			 .drawsPlace = idle.drawsPlace,
+			 .idleRow = idle.row},
+			option, idle.chain.index, trace
+		);
+	}
+
+	AIDecisionSystem::StepOutlook
+	AIDecisionSystem::outlookOnFetching(const ChainDecision& decision, const ClothesStep& step, bool last, ChainOffer& offer) {
+		constexpr StepOutlook kOver{StepOutlook::Kind::Over};
+		constexpr StepOutlook kNotNow{StepOutlook::Kind::NotNow};
+		const ChainProgress&  running = decision.currentTask.chain;
+		const bool			  has = holdsItem(decision.inventory, step.item);
+		// Once he has it, the running chain goes on from there, wherever it took it from.
+		if (has && running.active() && running.entryKind == ChainEntryKind::Change && running.takenUniqueItem == step.item) {
+			offer.target = running.target;
+			return {StepOutlook::Kind::Offered};
+		}
+		if (!world->isAlive(step.item)) {
+			return {.givenUp = "it is gone"};
+		}
+		const std::optional<ItemWhere> where = findItem(*world, step.item);
+		if (!mayTake(*world, decision.entity, step.item) ||
+			(where.has_value() && where->holder != decision.entity && world->hasComponent<Colonist>(where->holder))) {
+			return {.givenUp = "it is somebody else's now"};
+		}
+		if ((where.has_value() && where->holder == decision.entity && where->place == ItemPlace::Worn) || (has && step.kind == ClothesStep::Kind::TakeBack)) {
+			return kOver;
+		}
+		const std::optional<ChainTarget> target = targetOfItem(*world, m_registry, decision.entity, step.item);
+		// On its way between two places, or another has claimed it.
+		if (!target.has_value() || m_claims.useHolder(ClaimTarget::entity(step.item), ClaimExclusion::of(decision.currentTask)).has_value()) {
+			return kNotNow;
+		}
+		offer.target = *target;
+		if (has) {
+			return {StepOutlook::Kind::Offered};
+		}
+		if (itemIsTwoHand(m_registry, target->item)) {
+			return {.givenUp = "it takes both hands to carry"};
+		}
+		if (!roomForTool(decision.inventory, m_registry, target->item)) {
+			// For a garment something makes way (ActionSystem::makeRoomForGarment); what made way has to wait for the room.
+			const bool makesWay = step.kind != ClothesStep::Kind::TakeBack && (thingToSetDown(*world, decision.entity) != kInvalidEntity ||
+																			  slotToMakeWay(decision.inventory, m_registry).has_value());
+			if (!makesWay) {
+				return last ? StepOutlook{.givenUp = "there is no room for it on them"} : kNotNow;
+			}
+		}
+		// Where his own things are he knows (startChainOption); a shared one he has to have seen, or the storage container it is in.
+		const PlaceKey* key = placeKeyOf(target->identity);
+		if (key != nullptr && ownerOf(*world, step.item) != decision.entity && decision.memory.getWorldEntity(*key) == nullptr) {
+			return {.givenUp = "they don't know where it is"};
+		}
+		// No way there now may be one later.
+		return chainRouteEnd(decision, *target).has_value() ? StepOutlook{StepOutlook::Kind::Offered} : kNotNow;
+	}
+
+	AIDecisionSystem::StepOutlook AIDecisionSystem::outlookOnPutAway(
+		ChainDecision& decision, const ClothesStep& step, const assets::ChangeClothesRow& row, bool last, ChainOffer& offer
+	) {
+		const std::optional<ItemWhere> where = findItem(*world, step.item);
+		if (where.has_value() && where->holder != decision.entity && world->hasComponent<Inventory>(where->holder)) {
+			return {}; // it is in storage
+		}
+		const StepOutlook fetching = outlookOnFetching(decision, step, last, offer);
+		if (fetching.kind != StepOutlook::Kind::Offered) {
+			return fetching;
+		}
+		const auto placeOf = [this](EntityID container) {
+			const auto*	at = world->getComponent<Location>(container);
+			const auto*	appearance = world->getComponent<Appearance>(container);
+			ChainTarget target;
+			target.identity = EntityKey{container};
+			target.defNameId = appearance != nullptr ? m_registry.getDefNameId(appearance->defName) : 0U;
+			target.position = at->point;
+			target.goal = at->point;
+			return target;
+		};
+		const auto reaches = [&](EntityID container) {
+			return !nowhereToStand(*world, container) && chainRouteEnd(decision, placeOf(container)).has_value();
+		};
+		// The one he is walking to stays his pick while it takes it, or two at like distances would turn him back and forth.
+		const ChainProgress& running = decision.currentTask.chain;
+		const EntityID heading = running.active() && running.entryKind == ChainEntryKind::Change && running.target.uniqueItem == step.item
+									 ? running.destination.entity()
+									 : kInvalidEntity;
+		const PutAwayPlace place =
+			heading != kInvalidEntity && containerTakes(*world, decision.entity, heading, step.item) && reaches(heading)
+				? PutAwayPlace{.kind = PutAwayPlace::Kind::Container, .container = heading}
+				: whereItGoes(*world, decision.entity, step.item, row.putAwayWithin, reaches);
+		if (place.kind == PutAwayPlace::Kind::Container) {
+			offer.chain = row.putAway.handle;
+			offer.destination = placeOf(place.container);
+			return {StepOutlook::Kind::Offered};
+		}
+		// No storage container for it any more. What lies beside him he takes back while there is room, and what he has is
+		// settled once he has decided.
+		if (holdsItem(decision.inventory, step.item)) {
+			decision.garmentsToSettle.push_back(step.item);
+			return {StepOutlook::Kind::NotNow};
+		}
+		offer.chain = row.takeBack.handle;
+		return {place.kind == PutAwayPlace::Kind::OnThem ? StepOutlook::Kind::Offered : StepOutlook::Kind::Over};
+	}
+
+	bool AIDecisionSystem::settleGarments(const ChainDecision& decision, Inventory& inventory) {
+		for (const EntityID item : decision.garmentsToSettle) {
+			endClothesStep(*world, decision.entity, ClothesStep::Kind::PutAway, item);
+			Goods garment = takeItem(inventory, item);
+			if (ownerOf(*world, item) == decision.entity) {
+				garment = inventory.stowToBelt(inventory.addItem(std::move(garment)));
+			}
+			ecs::storeOrDrop(*world, std::move(garment), decision.position, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
+		}
+		return !decision.garmentsToSettle.empty();
+	}
+
+	bool AIDecisionSystem::staysForSleep(const ChainDecision& decision, DecisionTrace& trace) {
+		const Task&			   task = decision.currentTask;
+		std::optional<uint8_t> sleep = task.chain.active() && task.boundForSleep ? std::optional(task.rankedTier(m_rungs.idle)) : std::nullopt;
+		for (const EvaluatedOption& option : trace.options) {
+			if (option.status == OptionStatus::Available && option.chainOffer < chainOffers.size() &&
+				decision.actions->sleepsFrom(chainOffers[option.chainOffer].chain, 0, 0)) {
+				sleep = std::min(sleep.value_or(option.tier), option.tier);
+			}
+		}
+		if (!sleep.has_value()) {
+			return false;
+		}
+		// Work counts once it is known he can take it, as the selection finds out: dressed for work he can't get to, he would
+		// only lie down again.
+		for (std::size_t at = 0; at < trace.options.size();) {
+			const EvaluatedOption& option = trace.options[at];
+			const bool			   outranks = option.status == OptionStatus::Available && option.tier < *sleep && option.chainOffer < chainOffers.size() &&
+								  chainOffers[option.chainOffer].kind == ChainEntryKind::Work;
+			const RowCheck check = outranks ? checkRow(decision, trace, at) : RowCheck::Passed;
+			if (check == RowCheck::Takeable) {
+				return false;
+			}
+			at += check == RowCheck::Passed ? 1 : 0;
+		}
+		return true;
+	}
+
+	void AIDecisionSystem::addChangeOption(ChainDecision& decision, const CreatureChains& creature, DecisionTrace& trace) {
+		auto* change = world->getComponent<ClothesChange>(decision.entity);
+		if (change == nullptr || !creature.changeClothes.has_value()) {
+			return;
+		}
+		const CreatureChains::ChangeClothes& changing = *creature.changeClothes;
+		const assets::ChangeClothesRow&		 row = *changing.row;
+		const Task&							 task = decision.currentTask;
+		const ChainEntryKind				 at = task.chain.active() ? task.chain.entryKind : ChainEntryKind::None;
+		const bool between = at == ChainEntryKind::None || at == ChainEntryKind::Idle || at == ChainEntryKind::Change || task.boundForSleep;
+		if (!between || world->hasComponent<PlayerOrder>(decision.entity) || staysForSleep(decision, trace)) {
+			return;
+		}
+		// Goods still on their way somewhere, or a crate, are a job half done: they are seen to first, but by somebody with
+		// their pack on.
+		const bool midJob = task.suspended.has_value() || !task.abandoned.empty() || taskCargo(task) > 0 ||
+							decision.inventory.carryingPackagedEntity.has_value();
+		for (std::size_t index = 0; index < change->steps.size();) {
+			const ClothesStep& step = change->steps[index];
+			const bool		   last = index + 1 == change->steps.size();
+			ChainOffer		   offer{.kind = ChainEntryKind::Change};
+			StepOutlook		   outlook;
+			switch (step.kind) {
+				case ClothesStep::Kind::PutOn:
+					offer.chain = row.putOn.handle;
+					outlook = outlookOnFetching(decision, step, last, offer);
+					break;
+				case ClothesStep::Kind::TakeOff:
+					offer.chain = row.takeOff.handle;
+					if (std::ranges::find(decision.inventory.worn, step.item, &ItemStack::uniqueItem) != decision.inventory.worn.end()) {
+						offer.target.identity = EntityKey{step.item};
+						offer.target.uniqueItem = step.item;
+						offer.target.item = m_registry.getDefNameId(world->getComponent<UniqueItem>(step.item)->defName);
+						offer.target.defNameId = offer.target.item;
+						offer.target.position = decision.position;
+						offer.target.goal = decision.position;
+						outlook.kind = StepOutlook::Kind::Offered;
+					}
+					break;
+				case ClothesStep::Kind::PutAway:
+					outlook = outlookOnPutAway(decision, step, row, last, offer);
+					break;
+				case ClothesStep::Kind::TakeBack:
+					offer.chain = row.takeBack.handle;
+					outlook = outlookOnFetching(decision, step, last, offer);
+					break;
+			}
+			if (outlook.kind == StepOutlook::Kind::Over) {
+				if (outlook.givenUp != nullptr) {
+					LOG_INFO(
+						Engine, "[AI] Entity %llu: a change of clothes ends without item %llu (%s)", static_cast<unsigned long long>(decision.entity),
+						static_cast<unsigned long long>(step.item), outlook.givenUp
+					);
+				}
+				change->steps.erase(change->steps.begin() + static_cast<std::ptrdiff_t>(index));
 				continue;
 			}
-			if (idle.drawsPlace && m_navSystem != nullptr && !decision.haveMesh) {
+			++index;
+			if (outlook.kind == StepOutlook::Kind::NotNow) {
 				continue;
 			}
+			const auto		stableKey = static_cast<uint64_t>(offer.target.uniqueItem);
+			const bool		waits = midJob && !step.laidBy;
 			EvaluatedOption option;
-			option.tier = m_rungs.idle;
-			option.orderRank = static_cast<uint8_t>(std::numeric_limits<uint8_t>::max() - std::min<std::size_t>(row, 254));
-			option.reason = idle.label;
-			offerChain(
-				decision,
-				{.chain = idle.chain, .kind = ChainEntryKind::Idle, .deferred = idle.deferred, .drawsPlace = idle.drawsPlace, .idleRow = idle.row},
-				option, idle.chain.index, trace
-			);
+			option.tier = waits ? m_rungs.idle : row.rung;
+			option.orderRank = waits ? kAboveIdleRows : uint8_t{0};
+			option.reason = changing.label;
+			offerChain(decision, std::move(offer), option, stableKey, trace);
+			if (trace.options.back().status == OptionStatus::Available) {
+				return;
+			}
+			// A start that failed a moment ago, say: the next step may do, and only the one he would take is shown.
+			trace.options.pop_back();
+			chainOffers.pop_back();
+		}
+		if (change->steps.empty()) {
+			world->removeComponent<ClothesChange>(decision.entity);
 		}
 	}
 
@@ -1241,13 +1658,29 @@ namespace ecs {
 		}
 	}
 
-	bool AIDecisionSystem::runsAnOrderOrEpisodeNotHeld(EntityID colonist, const Task& task) const {
+	bool AIDecisionSystem::runsWhatIsNoLongerHeld(EntityID colonist, const Task& task) const {
 		if (!task.chain.active()) {
 			return false;
 		}
 		if (task.chain.entryKind == ChainEntryKind::LowMood) {
 			const auto* episode = world->getComponent<LowMoodEpisode>(colonist);
 			return episode == nullptr || episode->behavior != task.chain.lowMood;
+		}
+		if (task.chain.entryKind == ChainEntryKind::Change) {
+			const CreatureChains* creature = creatureOf(colonist);
+			const auto*			  change = world->getComponent<ClothesChange>(colonist);
+			if (creature == nullptr || !creature->changeClothes.has_value() || change == nullptr) {
+				return true;
+			}
+			const assets::ChangeClothesRow& row = *creature->changeClothes->row;
+			const auto						chain = task.chain.frames[0].chain;
+			return std::ranges::none_of(change->steps, [&](const ClothesStep& step) {
+				const bool runs = (step.kind == ClothesStep::Kind::PutOn && chain == row.putOn.handle) ||
+								  (step.kind == ClothesStep::Kind::TakeOff && chain == row.takeOff.handle) ||
+								  (step.kind == ClothesStep::Kind::PutAway && (chain == row.putAway.handle || chain == row.takeBack.handle)) ||
+								  (step.kind == ClothesStep::Kind::TakeBack && chain == row.takeBack.handle);
+				return runs && step.item == task.chain.target.uniqueItem;
+			});
 		}
 		if (task.chain.entryKind != ChainEntryKind::Order) {
 			return false;
@@ -1283,7 +1716,7 @@ namespace ecs {
 	}
 
 	bool AIDecisionSystem::runsHeldOrder(EntityID colonist, const Task& task) const {
-		return task.chain.active() && task.chain.entryKind == ChainEntryKind::Order && !runsAnOrderOrEpisodeNotHeld(colonist, task);
+		return task.chain.active() && task.chain.entryKind == ChainEntryKind::Order && !runsWhatIsNoLongerHeld(colonist, task);
 	}
 
 	bool AIDecisionSystem::workUnderWay(EntityID colonist, const Task& task, const Action& action) const {
@@ -1356,10 +1789,25 @@ namespace ecs {
 		return &library->orders[order.index].label;
 	}
 
+	const std::string* AIDecisionSystem::changeLabelOf(const Task& task) const {
+		if (!task.chain.active() || task.chain.entryKind != ChainEntryKind::Change || library == nullptr) {
+			return nullptr;
+		}
+		const auto runs = [&](const assets::BehaviorEntry& behavior) {
+			if (!behavior.changeClothes.has_value()) {
+				return false;
+			}
+			const assets::ChangeClothesRow& row = *behavior.changeClothes;
+			const auto						steps = {row.putOn.handle, row.takeOff.handle, row.putAway.handle, row.takeBack.handle};
+			return std::ranges::find(steps, task.chain.frames.front().chain) != steps.end();
+		};
+		const auto behavior = std::ranges::find_if(library->behaviors, runs);
+		return behavior != library->behaviors.end() ? &behavior->label : nullptr;
+	}
+
 	const std::string* AIDecisionSystem::idleCardOf(const Task& task) const {
 		const assets::IdleRow* row = task.chain.idleRow;
-		if (!task.chain.active() || task.chain.entryKind != ChainEntryKind::Idle || row == nullptr ||
-			row->card.empty()) {
+		if (!task.chain.active() || row == nullptr || row->card.empty()) {
 			return nullptr;
 		}
 		return &row->card;
@@ -1444,7 +1892,7 @@ namespace ecs {
 			return false;
 		}
 		const ChainOffer&  offer = chainOffers[option.chainOffer];
-		const ChainTarget& cut = offer.first;
+		const ChainTarget& cut = offer.source;
 		return offer.kind == ChainEntryKind::Work && offer.takes && cut.kind() == ChainTarget::Kind::Thing && cut.item == item &&
 			   m_registry.hasCapability(cut.defNameId, assets::CapabilityType::Harvestable);
 	}
@@ -1517,6 +1965,7 @@ namespace ecs {
 			}
 		}
 		rankGatheringLegs(decision, firstOffer, trace);
+		rankToolHauls(decision, firstOffer, trace);
 	}
 
 	assets::EntryHandle<assets::WorkRow> AIDecisionSystem::workRowOf(const GoalWork& work) const {
@@ -1526,10 +1975,23 @@ namespace ecs {
 	void AIDecisionSystem::readMarkGroups(const ChainDecision& decision, std::size_t workIndex) {
 		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
 		markGroups.clear();
+		const assets::EntryHandle<assets::ChainEntry> chain = library->work[workIndex].chain.handle;
+		const assets::HaveStep*						  toolStep = assets::toolStepOf(*library, chain);
 		goals.forEachMarkedPlaceGroup(library->work[workIndex].mark->handle, [&](MarkedPlaceGroup group, const GoalTask& one) {
-			if ((workChains[workIndex].cutsSource && !holdsToolToCut(decision.inventory, m_registry, m_registry.getDefinitionById(group.defNameId))) ||
-				decision.memory.worldEntitiesOfDef(group.defNameId).empty()) {
+			if (decision.memory.worldEntitiesOfDef(group.defNameId).empty()) {
 				return;
+			}
+			std::optional<std::size_t> tool;
+			if (const auto* definition = m_registry.getDefinitionById(group.defNameId);
+				workChains[workIndex].cutsSource && !holdsOwnToolToCut(*world, decision.entity, decision.inventory, decision.currentTask, m_registry, definition)) {
+				if (toolStep != nullptr) {
+					lookForTool(decision, *toolStep, toolToCut(definition));
+				}
+				const ToolToGet* first = toolFirst(decision, chain, definition);
+				if (first == nullptr) {
+					return;
+				}
+				tool = static_cast<std::size_t>(first - toolsToGet.data());
 			}
 			float priority = 0.0F;
 			if (decision.priorities != nullptr) {
@@ -1540,9 +2002,11 @@ namespace ecs {
 				}
 				priority = workPriorityPoints(decision.priorities->settings[row.index]);
 			}
-			markGroups.push_back({.group = group, .priority = priority});
+			markGroups.push_back({.group = group, .priority = priority, .tool = tool});
 		});
-		std::ranges::sort(markGroups, std::ranges::greater{}, &TakenMarkGroup::priority);
+		std::ranges::sort(markGroups, [](const TakenMarkGroup& first, const TakenMarkGroup& second) {
+			return first.priority != second.priority ? first.priority > second.priority : first.tool < second.tool;
+		});
 	}
 
 	bool AIDecisionSystem::switchedOff(
@@ -1894,13 +2358,19 @@ namespace ecs {
 				offer(goal);
 			}
 		});
-		// One walk for each priority he has among them, the most first, so what he favors sets the score the rest must reach.
+		// One walk for each priority he has among them, the most first, so what he favors sets the score the rest must reach;
+		// and of one priority, a walk from where he stands and one from each tool he would go for first.
 		readMarkGroups(decision, workIndex);
 		for (auto first = markGroups.cbegin(); first != markGroups.cend();) {
-			const float priority = first->priority;
-			const auto	last = std::find_if(first, markGroups.cend(), [&](const TakenMarkGroup& each) { return each.priority != priority; });
-			const auto	takes = [&](MarkedPlaceGroup group) { return std::find(first, last, TakenMarkGroup{group, priority}) != last; };
-			goals.forEachMarkedPlaceNearestFirst(work.mark->handle, decision.position, takes, [&](const GoalTask& goal, float meters) {
+			const float						 priority = first->priority;
+			const std::optional<std::size_t> tool = first->tool;
+			const queries::WayPoint			 from = tool.has_value() ? toolsToGet[*tool].through : queries::WayPoint{.position = decision.position};
+			const auto last = std::find_if(first, markGroups.cend(), [&](const TakenMarkGroup& each) {
+				return each.priority != priority || each.tool != tool;
+			});
+			const auto takes = [&](MarkedPlaceGroup group) { return std::find(first, last, TakenMarkGroup{group, priority, tool}) != last; };
+			goals.forEachMarkedPlaceNearestFirst(work.mark->handle, from.position, takes, [&](const GoalTask& goal, float metersFrom) {
+				const float meters = from.meters + metersFrom;
 				if (meters > kWorkDistanceLimitMeters || outranked(markScoreCeiling(workIndex, skill, meters, nullptr, priority), 0)) {
 					return false;
 				}
@@ -2021,6 +2491,33 @@ namespace ecs {
 				option.gatheringRank = gatheringRank(*chainOffers[option.chainOffer].gatheringLeg, {.topsUp = taken && gathering, .dearer = !taken});
 			}
 			first = at;
+		}
+	}
+
+	void AIDecisionSystem::rankToolHauls(const ChainDecision& decision, std::size_t firstOffer, DecisionTrace& trace) const {
+		if (toolsToGet.empty()) {
+			return;
+		}
+		const auto offered = [&](const EvaluatedOption& option) -> const ChainOffer* {
+			const bool work = option.status == OptionStatus::Available && option.chainOffer >= firstOffer && option.chainOffer < chainOffers.size();
+			return work ? &chainOffers[option.chainOffer] : nullptr;
+		};
+		for (EvaluatedOption& haul : trace.options) {
+			const ChainOffer* lifts = offered(haul);
+			if (lifts == nullptr || !lifts->stocks || lifts->carriesIn || m_registry.getToolType(lifts->goal.item).empty()) {
+				continue;
+			}
+			const bool hisTool = std::ranges::any_of(trace.options, [&](const EvaluatedOption& cut) {
+				const ChainOffer* fells = offered(cut);
+				if (fells == nullptr || !workChains[fells->work.index].cutsSource || haul.workPriorityBonus > cut.workPriorityBonus) {
+					return false;
+				}
+				const ToolToGet* tool = toolFirst(decision, fells->chain, m_registry.getDefinitionById(fells->source.defNameId));
+				return tool != nullptr && !tool->carried && sameChainTarget(tool->source, lifts->source);
+			});
+			if (hisTool) {
+				haul.gatheringRank = kGatheringRankHaulsHisTool;
+			}
 		}
 	}
 
@@ -2196,12 +2693,12 @@ namespace ecs {
 		const bool picksUp = offer.gatheringLeg == GatheringLeg::Pile;
 		// A goal whose destination is a packaged thing has the thing, where it lies, as the option's target, and the spot
 		// and turn the player gave it, as they stand at this decision, as its destination. A thing another colonist
-		// carries, or one with no spot, is no work of his. By design this holds for any work goal whose destination is a
+		// carries, or one with no spot, is no work of his, nor one his hands can't be freed for. By design this holds for any work goal whose destination is a
 		// packaged thing, not for one goal type.
 		const auto* package = world->isAlive(goal.destinationEntity) ? world->getComponent<Packaged>(goal.destinationEntity) : nullptr;
 		const bool	carriesThing = package != nullptr && decision.inventory.carryingPackagedEntity == static_cast<uint64_t>(goal.destinationEntity);
 		if (package != nullptr) {
-			if (!package->targetPosition.has_value() || (package->beingCarried && !carriesThing)) {
+			if (!package->targetPosition.has_value() || (!carriesThing && (package->beingCarried || !handsCanBeFreed(decision.forWork(), m_registry)))) {
 				return;
 			}
 			const auto* at = world->getComponent<Location>(goal.destinationEntity);
@@ -2282,7 +2779,7 @@ namespace ecs {
 		// is where the player marked it.
 		const bool	   weighsSources = item != 0 && goal.type != GoalType::Marked && (resolved.cutsSource || resolved.fetches);
 		const uint32_t carryRoom = cuts || picksUp || weighsSources
-									   ? pickupUnitsThatFit(decision.inventory, m_registry, item, carriedCargoMassKg(decision.inventory, m_registry))
+									   ? liftForWork(decision, item)
 									   : std::numeric_limits<uint32_t>::max();
 		const bool gathering = (cuts || picksUp) && gathersFor(decision.currentTask, root.id, item);
 		if (picksUp && gathering && carryRoom > 0) {
@@ -2414,7 +2911,7 @@ namespace ecs {
 			held.targetReachable = false;
 			held.sourceKey.reset();
 			const bool trip = resolved.ranksByTrip && offered.destination.resolved();
-			held.distanceToTarget = metersApart(decision.position, offered.heldAhead->position) +
+			held.distanceToTarget = offered.heldAhead->distance +
 									(trip ? metersApart(offered.heldAhead->position, offered.destination.position) : 0.0F);
 			return held;
 		};
@@ -2528,6 +3025,11 @@ namespace ecs {
 		return m_craftStations.back().second;
 	}
 
+	uint32_t AIDecisionSystem::liftForWork(const ChainDecision& decision, uint32_t item) const {
+		const Inventory& carried = decision.forWork();
+		return pickupUnitsThatFit(carried, m_registry, item, carriedCargoMassKg(carried, m_registry));
+	}
+
 	void AIDecisionSystem::sizeWorkOption(
 		const ChainDecision& decision, uint32_t item, uint32_t containerRoom, EvaluatedOption& option, ChainOffer& offer
 	) {
@@ -2548,13 +3050,13 @@ namespace ecs {
 			bounds.source = std::min(bounds.source, sourceDef->capabilities.harvestable->amountMax);
 			// A gathering's cut expects no more of its yield than he can carry: what lands beyond drops beside the source.
 			if (offer.gatheringLeg == GatheringLeg::Cut) {
-				bounds.source = std::min(bounds.source, pickupUnitsThatFit(decision.inventory, m_registry, item, carriedCargoMassKg(decision.inventory, m_registry)));
+				bounds.source = std::min(bounds.source, liftForWork(decision, item));
 			}
 			offer.goal.expectedYield = forGoalAmount(bounds);
 			planned = offer.goal.expectedYield;
 		} else {
 			bounds.destination = containerRoom;
-			bounds.carry = pickupUnitsThatFit(decision.inventory, m_registry, item, carriedCargoMassKg(decision.inventory, m_registry));
+			bounds.carry = liftForWork(decision, item);
 			planned = forGoalAmount(bounds);
 			// The share its query gave is what the take asks for and claims: no more than the plan.
 			if (offer.source.claimKind == assets::ClaimKind::SourceQuantity && planned > 0) {
@@ -2586,6 +3088,130 @@ namespace ecs {
 
 	float AIDecisionSystem::keepMarginMeters() {
 		return metersWorth(static_cast<float>(assets::PriorityConfig::Get().getInProgressBonus()));
+	}
+
+	void AIDecisionSystem::lookForTool(const ChainDecision& decision, const assets::HaveStep& step, const std::string& toolType) {
+		if (std::ranges::any_of(toolsToGet, [&](const ToolToGet& each) { return each.toolType == toolType && each.fetch == step.fetch.handle; })) {
+			return;
+		}
+		ToolToGet tool{.toolType = toolType, .fetch = step.fetch.handle};
+		// One among his goods, set down as he turns to the work, would be the nearest there is.
+		if (heldToolOf(*world, decision.entity, decision.inventory, m_registry, toolType) != 0) {
+			tool.through.position = decision.position;
+			tool.carried = true;
+			toolsToGet.push_back(tool);
+			return;
+		}
+		const auto& steps = library->chains[tool.fetch.index].steps;
+		const auto	query = std::get<assets::GoStep>(steps[0].step).query->handle;
+		const ToolSearch search{decision.forWork(), m_registry};
+		queries::QueryRequest request;
+		request.query = query;
+		request.creature = decision.entity;
+		request.position = decision.position;
+		request.agentRadius = decision.agentRadius;
+		request.memory = &decision.memory;
+		request.reach = &decision.sourceReach;
+		request.claims = {
+			.kinds = std::get<assets::DoStep>(steps[1].step).claims,
+			.self = ClaimExclusion::of(decision.currentTask),
+		};
+		askForTool(request, tool.toolType, search, kWorkDistanceLimitMeters);
+		// The one he is on his way to is kept while it is there to take.
+		const ChainProgress& running = decision.currentTask.chain;
+		if (const assets::HaveStep* fetching = toolFetchOf(*library, running); fetching != nullptr && fetching->fetch.handle == tool.fetch) {
+			request.keepKey = verdictKeyOf(running.stepTarget.identity, running.stepTarget.position);
+		} else {
+			request.keepKey = toolInPack(decision.ownPack, m_registry, toolType);
+		}
+		// Work takes a tool out of a storage container whatever minimum that keeps.
+		queries::QueryWorld queryWorld = queryWorldOf(decision);
+		queryWorld.storageContainers = storageContainers(queryWorld.storageContainersStamp);
+		const auto refused = [&](const queries::QueryCandidate& candidate) {
+			return toolRefused(decision.entity, tool.fetch, chainTargetOf(candidate));
+		};
+		queries::QueryResult		   found = evaluator->evaluate(request, queryWorld);
+		const queries::QueryCandidate* pick = found.target();
+		// One a start on failed gives way to the next, as a source does. The only one there is stays: the refusal was for one goal,
+		// whose option reads it, and he may want the tool for another.
+		if (pick != nullptr && refused(*pick)) {
+			request.alternates = std::max<std::size_t>(found.visits, 1);
+			request.keepKey.reset();
+			found = evaluator->evaluate(request, queryWorld);
+			const auto next = std::ranges::find_if_not(found.ranked, refused);
+			pick = next != found.ranked.end() ? &*next : found.target();
+		}
+		if (pick != nullptr) {
+			tool.source = chainTargetOf(*pick);
+			tool.through = {.position = pick->position, .meters = pick->distance};
+		}
+		toolsToGet.push_back(tool);
+	}
+
+	uint64_t AIDecisionSystem::lookForTools(const ChainDecision& decision, const ChainOffer& offer) {
+		const assets::HaveStep* step = assets::toolStepOf(*library, offer.chain);
+		if (step == nullptr) {
+			return 0;
+		}
+		uint64_t   stamp = 0xCBF29CE484222325ULL;
+		const auto mix = [&stamp](uint64_t value) { stamp = (stamp ^ value) * 0x100000001B3ULL; };
+		const auto look = [&](uint32_t definition) {
+			const auto* source = m_registry.getDefinitionById(definition);
+			if (decision.memory.worldEntitiesOfDef(definition).empty() || holdsOwnToolToCut(*world, decision.entity, decision.inventory, decision.currentTask, m_registry, source)) {
+				return;
+			}
+			lookForTool(decision, *step, toolToCut(source));
+			const ToolToGet* tool = toolFirst(decision, offer.chain, source);
+			mix(definition);
+			mix(tool == nullptr ? 0U : tool->carried ? 1U : std::hash<world::WorldPoint>{}(tool->through.position));
+		};
+		const GoalTask* goal = GoalTaskRegistry::Get().getGoal(offer.goal.goalId);
+		if (goal != nullptr && goal->marked.has_value()) {
+			look(goal->destinationDefNameId);
+		} else {
+			for (const uint32_t definition : m_registry.harvestablesYielding(offer.goal.item)) {
+				look(definition);
+			}
+		}
+		return stamp;
+	}
+
+	const AIDecisionSystem::ToolToGet* AIDecisionSystem::toolFirst(
+		const ChainDecision& decision, assets::EntryHandle<assets::ChainEntry> chain, const assets::AssetDefinition* definition
+	) const {
+		const assets::HaveStep* step = assets::toolStepOf(*library, chain);
+		if (step == nullptr || holdsOwnToolToCut(*world, decision.entity, decision.inventory, decision.currentTask, m_registry, definition)) {
+			return nullptr;
+		}
+		const auto found = std::ranges::find_if(toolsToGet, [&](const ToolToGet& each) {
+			return each.toolType == toolToCut(definition) && each.fetch == step->fetch.handle;
+		});
+		return found != toolsToGet.end() && (found->carried || found->source.resolved()) ? &*found : nullptr;
+	}
+
+	queries::QueryWorld AIDecisionSystem::queryWorldOf(const ChainDecision& decision) {
+		queries::QueryWorld queryWorld{
+			.navigation = m_navSystem,
+			.chunks = m_chunkManager,
+			.claims = &m_claims,
+			.world = world,
+			.piles = m_loosePiles,
+			.regrowth = onSourceRegrowth ? &decisionRegrowth : nullptr,
+			.now = decision.now,
+			.recentSightingGameMinutes = assets::MemoryConfig::Get().recentSightingGameMinutes(),
+			.generator = &m_rng,
+			.routeEnds = &m_routeEnds,
+			.builderStands = &builderStands,
+		};
+		queryWorld.ownPack = decision.ownPack;
+		queryWorld.ownPackStamp = decision.ownPackStamp;
+		if (const auto* items = world->tryGetSystem<PlacedItemSystem>()) {
+			queryWorld.placedItems = &items->items();
+		}
+		if (const auto* marks = world->tryGetSystem<MarkSystem>()) {
+			queryWorld.marks = &marks->registry();
+		}
+		return queryWorld;
 	}
 
 	queries::QueryResult AIDecisionSystem::askChainQuery(
@@ -2633,10 +3259,10 @@ namespace ecs {
 			request.supply = offer.supply;
 			request.withinMeters = kWorkDistanceLimitMeters;
 		}
-		// The source a work entry's take cuts is none of a creature's without the tool its cut needs: colonists never
-		// fetch tools. Nor is one the player switched that kind of cut off for him, nor one whose cut his carry or the
-		// storage container has too little room for (ChainOffer::cutRoom): the smaller of what the option plans and the most
-		// a cut gives.
+		// The source a work entry's take cuts is none of a creature's without the tool its cut needs, held or, for a chain that
+		// fetches it, to be got on the way. Nor is one the player switched that kind of cut off for him, nor one whose cut his
+		// carry or the storage container has too little room for (ChainOffer::cutRoom): the smaller of what the option plans and
+		// the most a cut gives.
 		const auto cutSwitchedOff = [&](uint32_t definition) {
 			if (decision.priorities == nullptr) {
 				return false;
@@ -2645,17 +3271,19 @@ namespace ecs {
 			const auto		row = workRowOf({.work = offer.work, .goal = *goal, .root = root, .item = offer.goal.item, .source = definition});
 			return decision.priorities->settings[row.index].forbidden;
 		};
-		const auto cuttable = [&](uint32_t definition) {
+		const auto cuttable = [&](uint32_t definition) -> queries::GateAnswer {
 			const assets::AssetDefinition* source = m_registry.getDefinitionById(definition);
 			if (source == nullptr || !source->capabilities.harvestable.has_value()) {
 				return true;
 			}
-			if (!holdsToolToCut(decision.inventory, m_registry, source) || cutSwitchedOff(definition)) {
+			const ToolToGet* tool = toolFirst(decision, offer.chain, source);
+			if ((tool == nullptr && !holdsOwnToolToCut(*world, decision.entity, decision.inventory, decision.currentTask, m_registry, source)) || cutSwitchedOff(definition)) {
 				return false;
 			}
-			const uint32_t unbounded = std::numeric_limits<uint32_t>::max();
+			const queries::GateAnswer takes{true, tool != nullptr ? &tool->through : nullptr};
+			const uint32_t			  unbounded = std::numeric_limits<uint32_t>::max();
 			if (offer.cutRoom.carry == unbounded && offer.cutRoom.container == unbounded) {
-				return true;
+				return takes;
 			}
 			const uint32_t most = source->capabilities.harvestable->amountMax;
 			if (offer.cutRoom.carry < forGoalAmount({.need = offer.goal.quantity, .source = most})) {
@@ -2666,7 +3294,7 @@ namespace ecs {
 				offer.containerGated = true;
 				return false;
 			}
-			return true;
+			return takes;
 		};
 		const assets::WorkEntry* work = offer.work.valid() ? &library->work[offer.work.index] : nullptr;
 		if (work != nullptr && work->source.has_value() && work->source->handle == query && workChains[offer.work.index].cutsSource) {
@@ -2675,57 +3303,41 @@ namespace ecs {
 			const uint32_t unbounded = std::numeric_limits<uint32_t>::max();
 			const uint32_t carry = offer.cutRoom.carry < offer.goal.quantity ? offer.cutRoom.carry : unbounded;
 			const uint32_t container = offer.cutRoom.container < offer.cutRoom.asks ? offer.cutRoom.container : unbounded;
-			request.gateStamp = (uint64_t{carry} << 32U) | container;
+			request.gateStamp = ((uint64_t{carry} << 32U) | container) ^ lookForTools(decision, offer);
 			// The tree he cuts or walks to holds unless another beats it by more than the in-progress margin.
 			request.keepMarginMeters = keepMarginMeters();
 		}
-		queries::QueryWorld queryWorld{
-			.navigation = m_navSystem,
-			.chunks = m_chunkManager,
-			.claims = &m_claims,
-			.world = world,
-			.piles = m_loosePiles,
-			.regrowth = onSourceRegrowth ? &decisionRegrowth : nullptr,
-			.now = decision.now,
-			.recentSightingGameMinutes = assets::MemoryConfig::Get().recentSightingGameMinutes(),
-			.generator = &m_rng,
-			.routeEnds = &m_routeEnds,
-			.builderStands = &builderStands,
-		};
-		if (const auto* items = world->tryGetSystem<PlacedItemSystem>()) {
-			queryWorld.placedItems = &items->items();
-		}
-		if (const auto* marks = world->tryGetSystem<MarkSystem>()) {
-			queryWorld.marks = &marks->registry();
-		}
+		queries::QueryWorld queryWorld = queryWorldOf(decision);
 		if (evaluator->readsStorageContainers(query)) {
 			queryWorld.storageContainers = storageContainersFor(offer.goal.rootGoalId, queryWorld.storageContainersStamp);
 		}
 		return evaluator->evaluate(request, queryWorld);
 	}
 
+	void AIDecisionSystem::settleIdlePlace(const ChainDecision& decision, ChainOffer& offer, const EvaluatedOption& option) {
+		const assets::EntryHandle<assets::QueryEntry> query = offer.idleRow->about->handle;
+		std::optional<IdlePlace>&					  idle = world->getComponent<Memory>(decision.entity)->lastPlaces.idle;
+		const bool									  sameRow = idle.has_value() && idle->query == query;
+		if (sameRow && idle->drawnFrom.has_value() && decision.now < idle->keptUntil) {
+			return;
+		}
+		const queries::QueryResult drawn =
+			askChainQuery(decision, offer, option, query, 0, 0, std::nullopt, std::nullopt, std::nullopt);
+		if (const queries::QueryCandidate* place = drawn.target()) {
+			const std::vector<assets::FromRow>& rows = library->queries[query.index].from;
+			idle = IdlePlace{
+				.query = query,
+				.position = place->position,
+				.drawnFrom = std::ranges::find(rows, place->sourceRow, &assets::FromRow::row)->source,
+				.keptUntil = decision.now + (static_cast<double>(offer.idleRow->keepHours) * kSimulationSecondsPerGameHour)
+			};
+		} else if (!sameRow || idle->drawnFrom.has_value()) {
+			idle = IdlePlace{.query = query, .position = decision.position};
+		}
+	}
+
 	void AIDecisionSystem::resolveChainTarget(const ChainDecision& decision, ChainOffer& offer, EvaluatedOption& option) {
 		option.status = OptionStatus::NoSource;
-		const ChainStart start{.chain = offer.chain, .target = offer.target, .source = offer.source, .destination = offer.destination, .goal = offer.goal};
-		const ActionSystem::ReachedStep reached = decision.actions->firstReachedStep(decision.entity, decision.inventory, start);
-		offer.takes = reached.go != nullptr && reached.acting != nullptr && performs<assets::TakeEffect>(*library, reached.acting->action.handle);
-		offer.takesMealAmount =
-			offer.takes && (reached.acting->amount == assets::StepAmount::Meal || reached.acting->amount == assets::StepAmount::Full);
-		// The act it walks to first consumes, so nothing before it fetched: it eats what it carries.
-		offer.eatsCarried = reached.acting != nullptr && performs<assets::ConsumeEffect>(*library, reached.acting->action.handle);
-		// A need's option asks a nearest-of round, widened by the query of the `go` it reaches (roundWideningOf).
-		const std::size_t round = offer.kind == ChainEntryKind::Need && reached.go != nullptr && reached.go->query
-									  ? kNearestOfCount << decision.sourceReach.queryWidening(reached.go->query->handle.index)
-									  : 0;
-		ChainTarget						first;
-		if (reached.go == nullptr) {
-			// A chain that acts before it walks acts where the creature stands.
-			first = placeAt(decision.position);
-		} else if (reached.go->to == assets::StepTarget::Target) {
-			first = offer.target;
-		} else if (reached.go->to == assets::StepTarget::Destination) {
-			first = offer.destination;
-		}
 		// While the creature runs this option, the target it chose is asked first and kept while it survives.
 		const ChainProgress& running = decision.currentTask.chain;
 		const bool			 sameEntry = running.active() && running.entryKind == offer.kind &&
@@ -2799,9 +3411,34 @@ namespace ecs {
 				offer.trip = tripFor(decision, offer, *next);
 			}
 		}
-		if (reached.go != nullptr && reached.go->to == assets::StepTarget::Source) {
+		const ChainStart start{.chain = offer.chain, .target = offer.target, .source = offer.source, .destination = offer.destination, .goal = offer.goal};
+		const ActionSystem::ReachedStep reached = decision.actions->firstReachedStep(decision.entity, decision.inventory, start);
+		offer.takes = reached.go != nullptr && reached.acting != nullptr && performs<assets::TakeEffect>(*library, reached.acting->action.handle);
+		offer.takesMealAmount =
+			offer.takes && (reached.acting->amount == assets::StepAmount::Meal || reached.acting->amount == assets::StepAmount::Full);
+		// The act it walks to first consumes, so nothing before it fetched: it eats what it carries.
+		offer.eatsCarried = reached.acting != nullptr && performs<assets::ConsumeEffect>(*library, reached.acting->action.handle);
+		// A need's option asks a nearest-of round, widened by the query of the `go` it reaches (roundWideningOf). A search for
+		// a need's source draws a place, as any idle row's walk does.
+		const bool		  meetsNeed = offer.kind == ChainEntryKind::Need && !offer.searches();
+		const std::size_t round = meetsNeed && reached.go != nullptr && reached.go->query
+									  ? kNearestOfCount << decision.sourceReach.queryWidening(reached.go->query->handle.index)
+									  : 0;
+		ChainTarget						first;
+		if (reached.go == nullptr) {
+			// A chain that acts before it walks acts where the creature stands.
+			first = placeAt(decision.position);
+		} else if (reached.go->to == assets::StepTarget::Target) {
+			first = offer.target;
+		} else if (reached.go->to == assets::StepTarget::Destination) {
+			first = offer.destination;
+		} else if (reached.go->to == assets::StepTarget::Source) {
 			first = offer.source;
 		}
+		// Work whose source takes a tool he goes for first is still work on that source: it names it, and is as far as the
+		// walk by way of the tool.
+		const ToolToGet* const tool =
+			offer.source.resolved() ? toolFirst(decision, offer.chain, m_registry.getDefinitionById(offer.source.defNameId)) : nullptr;
 		// The place the running chain walks to at its first `go`, or acts at in the `do` after it, is kept as it is: asking
 		// the query again would draw a new one. A later leg's place is not the option's first target.
 		// So is the place a chain of a need it serves walks to, when this option's first `go` asks the query that drew it.
@@ -2817,7 +3454,12 @@ namespace ecs {
 		// An episode's first walk goes to the target its pick drew, and a burst's walk to the one the chain runner drew for it:
 		// the option asks no query of its own, which would draw another at each decision.
 		const bool episodeWalk = offer.kind == ChainEntryKind::LowMood && offer.target.resolved() && reached.go != nullptr && !reached.go->to;
-		if (keepsPlace) {
+		if (tool != nullptr && tool->carried) {
+			first = offer.source;
+		} else if (tool != nullptr) {
+			first = tool->source;
+			offer.target = first;
+		} else if (keepsPlace) {
 			first = running.stepTarget;
 			offer.target = first;
 		} else if (episodeWalk) {
@@ -2829,7 +3471,7 @@ namespace ecs {
 			// On a later leg of this chain the target walked to is that leg's, not one this query picked: nothing is kept.
 			offer.onLaterLeg = sameEntry && running.depth == 1 && !atFirstGo(*library, running, offer.chain, reached);
 			std::optional<PlaceKey> keep = offer.onLaterLeg ? std::nullopt : keptKey(running.stepTarget);
-			if (!keep.has_value() && !offer.onLaterLeg && offer.kind == ChainEntryKind::Need) {
+			if (!keep.has_value() && !offer.onLaterLeg && meetsNeed) {
 				// A kept target is taken alone, so one this chain refuses would leave the option nothing: it is not kept.
 				const ChainTarget* heading = decision.currentTask.needSourceHeadingFor();
 				const PlaceKey*	   headingKey = heading != nullptr ? placeKeyOf(heading->identity) : nullptr;
@@ -2840,12 +3482,15 @@ namespace ecs {
 			// A meal is sized to the needs the option serves at each decision, so one who turns critical on the way takes the
 			// larger meal.
 			offer.meal = reached.acting != nullptr && reached.acting->amount == assets::StepAmount::Meal && offer.needs != 0;
+			if (offer.idleRow != nullptr && offer.idleRow->about) {
+				settleIdlePlace(decision, offer, option);
+			}
 			const queries::QueryResult picked = askChainQuery(
 				decision, offer, option, reached.go->query->handle, reached.acting != nullptr ? reached.acting->claims : uint8_t{0},
 				round > 0 ? round - 1 : 0, keep, std::nullopt, offer.meal ? std::optional(mealShortfallOf(decision.needs, offer.chain)) : std::nullopt
 			);
 #ifdef DEVELOPMENT_BUILD
-			if (offer.kind == ChainEntryKind::Need) {
+			if (meetsNeed) {
 				needSourceVisits += picked.visits;
 			}
 #endif
@@ -2863,6 +3508,7 @@ namespace ecs {
 			}
 			if (chosen == picked.ranked.size()) {
 				option.targetDefNameId = first.defNameId;
+				offer.refused = true;
 				return;
 			}
 			first = chainTargetOf(picked.ranked[chosen]);
@@ -2896,9 +3542,11 @@ namespace ecs {
 			walked.position = stand;
 			walked.goal = stand;
 		}
+		const uint32_t namedDefinition = tool != nullptr ? offer.source.defNameId : first.defNameId;
 		// A start of this option on this target failed a short while ago; a kept place is the running chain's own.
 		if (!keepsPlace && chainRefused(decision.entity, offer, first)) {
-			option.targetDefNameId = first.defNameId;
+			option.targetDefNameId = namedDefinition;
+			offer.refused = true;
 			return;
 		}
 		// The target work names itself, where no query passed over what claims take, is reserved while another holds the
@@ -2951,19 +3599,20 @@ namespace ecs {
 		option.status = OptionStatus::Available;
 		option.targetPosition = structurePlace.has_value() || first.goal != first.position ? first.goal : *end;
 		option.targetReachable = true;
-		option.targetDefNameId = first.defNameId;
+		option.targetDefNameId = namedDefinition;
 		const PlaceKey* firstPlace = placeKeyOf(first.identity);
 		const auto*		firstCreature = std::get_if<MoverKey>(&first.identity);
 		option.sourceKey = firstPlace != nullptr	  ? std::optional(*firstPlace)
 						   : firstCreature != nullptr ? std::optional(creatureVerdictKey(firstCreature->entity))
 													  : std::nullopt;
 		option.targetIsPlace = first.kind() == ChainTarget::Kind::Place;
-		option.distanceToTarget = metersApart(decision.position, offer.workedAt.value_or(structurePlace.value_or(first.position)));
+		option.distanceToTarget = tool != nullptr ? tool->through.meters + metersApart(tool->through.position, offer.source.position)
+												  : metersApart(decision.position, offer.workedAt.value_or(structurePlace.value_or(first.position)));
 		// Work whose source query ranks its sources by the whole trip, to the source and on to the goal's destination, and
-		// which walks first to that source, is as far as that whole trip.
+		// which walks first to that source, or to its tool, is as far as that whole trip.
 		if (offer.work.valid() && workChains[offer.work.index].ranksByTrip && reached.go != nullptr &&
-			reached.go->to == assets::StepTarget::Source && offer.destination.resolved()) {
-			option.distanceToTarget += metersApart(first.position, offer.destination.position);
+			(tool != nullptr || reached.go->to == assets::StepTarget::Source) && offer.destination.resolved()) {
+			option.distanceToTarget += metersApart(tool != nullptr ? offer.source.position : first.position, offer.destination.position);
 		}
 	}
 
@@ -2998,6 +3647,7 @@ namespace ecs {
 			.hisLabel = haveMesh ? m_navSystem->componentAt(position->point) : geometry::nav::kNoComponent,
 			.actions = actions,
 			.now = world->getSystem<TimeSystem>().simulationSeconds(),
+			.priorities = prioritiesOf(entity),
 		};
 		m_routeEnds.clear();
 		regrowthAnswers.clear();
@@ -3059,11 +3709,14 @@ namespace ecs {
 		MovementTarget&					   movementTarget,
 		const EvaluatedOption&			   selected,
 		world::WorldPoint				   position,
-		const Memory&					   memory,
+		Memory&							   memory,
 		const std::optional<SuspendedWork>& handedCargo
 	) {
 		auto*			  actions = world->tryGetSystem<ActionSystem>();
 		const ChainOffer& offer = chainOffers[selected.chainOffer];
+		if (offer.idleRow == nullptr || !offer.idleRow->about) {
+			memory.lastPlaces.stopIdling();
+		}
 		// A gathering's cut or carry-in takes on a chain's suspended record of the same goods (same root, item, and
 		// destination): the record's cargo is noted as abandoned and what the chain's claims carry of it is netted out below.
 		std::optional<SuspendedWork> cargo = handedCargo;
@@ -3101,6 +3754,11 @@ namespace ecs {
 			.idleRow = offer.idleRow,
 			.handed = cargo ? &*cargo : nullptr,
 		};
+		// Where a thing of his own lies he knows, whether or not he saw it land.
+		if (const PlaceKey* lies = offer.kind == ChainEntryKind::Change ? offer.target.thing() : nullptr;
+			lies != nullptr && memory.getWorldEntity(*lies) == nullptr && ownerOf(*world, offer.target.uniqueItem) == entity) {
+			memory.rememberWorldEntity(offer.target.position, offer.target.defNameId, m_registry.getCapabilityMask(offer.target.defNameId));
+		}
 		const ChainRun run = actions != nullptr ? actions->startChain(entity, start) : ChainRun::Failed;
 		// A carry-in chain (a `<work source="carried">` entry's) takes on what its plan names of the goods the task
 		// it replaces carried: that much of what that task's clear() noted is abandoned no longer. The chain holds that
@@ -3181,10 +3839,12 @@ namespace ecs {
 		if (offer.needs == 0 || needs == nullptr || creature == nullptr) {
 			return;
 		}
-		bool unmet = false;
-		for (std::size_t slot = 0; slot < needs->all().size(); ++slot) {
-			unmet = unmet || ((offer.needs & slotBit(slot)) != 0 && needs->at(slot).needsAttention());
-		}
+		const WorkPriorities* priorities = prioritiesOf(entity);
+		const bool			  unmet = std::ranges::any_of(creature->needChains, [&](const CreatureChains::NeedChain& row) {
+			   const uint8_t slot = chainNeedSlots.slotOf(*needs, row.need);
+			   return row.chain == offer.chain && slot != kNoNeedSlot && (offer.needs & slotBit(slot)) != 0 &&
+					  needs->at(slot).value < rowSeekLevel(priorities, row, needs->at(slot));
+		   });
 		const std::pair<std::string_view, uint32_t> key{creature->name, offer.chain.index};
 		if (!unmet || std::ranges::find(warnedFinishedUnmet, key) != warnedFinishedUnmet.end()) {
 			return;

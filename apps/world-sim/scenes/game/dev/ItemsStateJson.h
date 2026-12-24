@@ -18,6 +18,10 @@ namespace world_sim {
 	/// The colours of a garment, a unique item, as `["#RRGGBB",...]`; empty for any other item.
 	std::string garmentColorsJson(const ecs::World& world, ecs::EntityID garment);
 
+	/// What `colonist` has still to put on, take off, and put away, in order, as `[{"step","id","for"},...]`: `changing` in
+	/// `what=colonists`.
+	std::string clothesChangeJson(const ecs::World& world, ecs::EntityID colonist);
+
 	/// What `inventory` has on, innermost first, as `[{"garment","id","material","colors"},...]`: `worn` in `what=colonists`.
 	std::string wornJson(const ecs::World& world, const ecs::Inventory& inventory);
 

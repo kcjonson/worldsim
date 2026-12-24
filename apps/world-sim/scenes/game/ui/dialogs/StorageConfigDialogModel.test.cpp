@@ -203,7 +203,7 @@ namespace world_sim {
 			EXPECT_EQ(model.selectedItemData()->requestedCount, 10U) << "its own rule's maximum, not the category's unlimited";
 		}
 
-		// The crafting dialog's answer for the same colony: a tree is a source of Wood once a colonist who knows it holds an axe.
+		// The crafting dialog's answer for the same colony: a tree is a source of Wood once a colonist who knows it could have an axe.
 		TEST_F(StorageConfigDialogModelTest, AWoodMinimumWithNoAxeInTheColonyIsBlockedOnTheTool) {
 			selectWood(/*treeKnown=*/false);
 			model.setMinAmount(10);

@@ -17,9 +17,13 @@ namespace world_sim {
 		constexpr float kEdge = 12.0F;			  // the HUD's distance from the viewport's edges
 		constexpr float kRightStackTop = 60.0F;	  // just below the top bar
 		constexpr float kDockBottom = 12.0F;	  // the gameplay bar's distance from the bottom
-		// The dock's box spans the bottom edge under the corner panels on purpose; only its children take the pointer.
-		constexpr int kDockLayer = -1;
-		constexpr float kTaskListRoom = 100.0F;	  // the viewport height the task list leaves free
+		// Under the other panels: the dock, whose box spans the bottom edge under the corner ones, and the debug readout,
+		// which is in the room the left column's box leaves beside the roster. Only a box's children take the pointer.
+		constexpr int kUnderLayer = -1;
+		// A colonist's panel on its Needs tab, where a selection opens it, with any two of his name, what lowers his mood
+		// and his task on two lines. The roster never takes this room, so selecting and deselecting move nothing in it.
+		constexpr float kColonistPanelHeight = 380.0F;
+		constexpr float kRosterLeastHeight = 100.0F; // two cards, whatever is open under them
 		// Toasts stack up from the bottom right, above the zoom column, which owns the corner.
 		constexpr float kToastBottom = 130.0F;
 
@@ -55,11 +59,12 @@ namespace world_sim {
 			.onSpeedChange = args.onSpeedChange,
 			.onMenuClick = args.onMenuClick,
 		});
-		// Beside the roster, which grows only downward: no panel is anchored there, so a selection's panel or an open
-		// popup never lands on the readout.
+		// Beside the roster's top: no panel is anchored there, so a selection's panel or an open popup never lands on the
+		// readout.
 		debugOverlay = root.addChild<DebugOverlay>({
 			.id = "debug_overlay",
 			.layout = absolute({.top = TopBar::kHeight + kEdge, .left = kEdge + ColonistListView::kWidth + kEdge}),
+			.zIndex = kUnderLayer,
 		});
 		zoomControlPanel = root.addChild<ZoomControlPanel>({
 			.id = "zoom_panel",
@@ -75,7 +80,7 @@ namespace world_sim {
 			.id = "bottom_dock",
 			.layout =
 				stack({.right = 0.0F, .bottom = kDockBottom, .left = 0.0F}, sitka::AlignItems::Center, theme.get(tokens::spacing::space1)),
-			.zIndex = kDockLayer,
+			.zIndex = kUnderLayer,
 		});
 		keyGuide = dock.addChild<DrawingKeyGuide>({.id = "key_guide", .onOpen = args.onKeyGuideOpened});
 		configStrip = dock.addChild<ConstructionConfigStrip>({
@@ -96,21 +101,34 @@ namespace world_sim {
 			.onWallViewStep = args.onWallViewStep,
 		});
 
-		colonistList = root.addChild<ColonistListView>({
+		// The left, from the top bar to the bottom: the roster, then the bottom left's panels. The roster scrolls in the
+		// room they leave.
+		sitka::Layout columnLayout = stack({.top = TopBar::kHeight + kEdge, .bottom = 0.0F, .left = kEdge}, sitka::AlignItems::Start, 0.0F);
+		columnLayout.justifyContent = sitka::JustifyContent::SpaceBetween;
+		sitka::Ref<sitka::Component> left = root.addChild<sitka::Component>({.id = "left_column", .layout = columnLayout});
+		colonistList = left.addChild<ColonistListView>({
 			.id = "colonist_list",
-			.layout = absolute({.top = TopBar::kHeight + kEdge, .left = kEdge}),
+			.margin = {0.0F, 0.0F, kEdge, 0.0F},
 			.onColonistSelected = args.onColonistSelected,
 			.onColonistFollowed = args.onColonistFollowed,
 		});
 
-		// The bottom left: the task list, while it's open, on the selected entity's panel. Hidden while both
-		// are, so an empty box isn't laid out.
-		bottomLeft = root.addChild<sitka::Component>(
-			{.id = "bottom_left", .visible = false, .layout = stack({.bottom = 0.0F, .left = kEdge}, sitka::AlignItems::Start, 0.0F)}
-		);
+		// The task list, while it's open, on the selected entity's panel. The task list is the one that gives way where the
+		// two would leave the roster less than its least.
+		bottomLeft = left.addChild<sitka::Component>({
+			.id = "bottom_left",
+			.minSize = {EntityInfoView::kWidth, kColonistPanelHeight},
+			.layout =
+				{.display = sitka::Display::Flex,
+				 .flexDirection = sitka::FlexDirection::Column,
+				 .alignItems = sitka::AlignItems::Start,
+				 .justifyContent = sitka::JustifyContent::End,
+				 .flexShrink = 0.0F},
+		});
 		taskListPanel = bottomLeft.addChild<TaskListView>({.id = "task_list", .visible = false, .onClose = [this] { toggleTaskList(); }});
 		infoPanel = bottomLeft.addChild<EntityInfoView>({
 			.id = "entity_panel",
+			.layout = {.flexShrink = 0.0F},
 			.onClose =
 				[this] {
 					if (onSelectionCleared) {
@@ -207,7 +225,7 @@ namespace world_sim {
 			return;
 		}
 		fittedViewport = viewport;
-		taskListPanel.get()->setMaxSize({sitka::kAuto, std::min(TaskListView::kMaxHeight, viewport.y - kTaskListRoom)});
+		bottomLeft.get()->setMaxSize({sitka::kAuto, viewport.y - TopBar::kHeight - kEdge - kRosterLeastHeight - kEdge});
 	}
 
 	void GameUI::setMinimapContext(world::WorldPoint crashSite, double latDeg, double lonDeg, float pixelsPerMeter) {
@@ -248,10 +266,11 @@ namespace world_sim {
 			int windowWidth = 0;
 			int windowHeight = 0;
 			cedar::Primitives::getLogicalViewport(windowWidth, windowHeight);
-			const world::Frame		 minimapFrame = world::Frame::at(minimapSite);
-			const world::VisibleArea visible = camera.visibleArea(windowWidth, windowHeight, worldPixelsPerMeter);
-			const glm::vec2			 low = minimapFrame.meters(visible.low);
-			const glm::vec2			 size(visible.sizeMeters);
+			const world::Frame	   minimapFrame = world::Frame::at(minimapSite);
+			const world::GroundBox visible =
+				camera.visibleGround(windowWidth, windowHeight, worldPixelsPerMeter).boxFrom(minimapFrame.point(glm::dvec2(0.0)));
+			const glm::vec2			 low(visible.low);
+			const glm::vec2			 size(visible.size);
 			std::vector<cedar::Vec2> dots;
 			dots.reserve(colonistListModel.colonists().size());
 			for (const adapters::ColonistData& colonist : colonistListModel.colonists()) {
@@ -281,7 +300,7 @@ namespace world_sim {
 		if (taskListExpanded && selectedColonistId != 0) {
 			taskListPanel.get()->update(ecsWorld, selectedColonistId);
 		}
-		bottomLeft.get()->setVisible(taskListPanel.get()->isVisible() || infoPanel.get()->isVisible());
+		colonistList.get()->showSelected(selectedColonist);
 
 		// A colonist who leaves the colony takes his dossier with him.
 		if (colonistDetailsDialog->isOpen() && !ecs::isColonyMember(ecsWorld, colonistDetailsDialog->getColonistId())) {

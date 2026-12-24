@@ -283,6 +283,13 @@ namespace assets {
 	/// The convex hull of points, vertex angle increasing from +X toward +Y (monotone chain).
 	[[nodiscard]] std::vector<glm::vec2> convexHull(std::vector<glm::vec2> points);
 
+	/// The order hullOfSorted takes points in: by x, then by y.
+	[[nodiscard]] inline bool beforeInHull(glm::vec2 left, glm::vec2 right) { return left.x != right.x ? left.x < right.x : left.y < right.y; }
+
+	/// The hull convexHull gives, of points sorted by beforeInHull with no two alike, written to `hull`, which has room
+	/// for twice as many. The answer is how many points the hull has.
+	[[nodiscard]] size_t hullOfSorted(std::span<const glm::vec2> points, std::span<glm::vec2> hull);
+
 	/// The y range a convex ring covers on the vertical line at `x`.
 	[[nodiscard]] std::pair<float, float> ySpanAt(const std::vector<glm::vec2>& ring, float x);
 

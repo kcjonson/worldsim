@@ -12,7 +12,7 @@ namespace ecs {
 	namespace {
 
 		/// The effect besides `<restore>` and `<spawn>` a row performs, which can take nothing (all but `<work>`).
-		enum class Performs : uint8_t { Nothing, Consume, Take, Put, Craft, Install, Kill, Work };
+		enum class Performs : uint8_t { Nothing, Consume, Take, Put, Craft, Install, Kill, Wear, Undress, Work };
 
 		using assets::ActionDuration;
 		using assets::CapabilityType;
@@ -31,8 +31,8 @@ namespace ecs {
 		static_assert(kSleepQualityFact < assets::kFacts.size(), "the sim provides the sleep_quality fact");
 
 		/// Each effect row's element, in `assets::EffectRow`'s order.
-		constexpr std::array<const char*, 10> kEffectElements =
-			{"restore", "consume", "take", "put", "work", "craft", "spawn", "install", "damage", "kill"};
+		constexpr std::array<const char*, 12> kEffectElements =
+			{"restore", "consume", "take", "put", "work", "craft", "spawn", "install", "damage", "kill", "wear", "undress"};
 		static_assert(kEffectElements.size() == std::variant_size_v<assets::EffectRow>, "an element for every effect");
 
 		/// The capabilities whose things need components a `<spawn>` on the ground does not build.
@@ -62,6 +62,12 @@ namespace ecs {
 			}
 			if (std::holds_alternative<assets::KillEffect>(row)) {
 				return Performs::Kill;
+			}
+			if (std::holds_alternative<assets::WearEffect>(row)) {
+				return Performs::Wear;
+			}
+			if (std::holds_alternative<assets::UndressEffect>(row)) {
+				return Performs::Undress;
 			}
 			if (std::holds_alternative<assets::WorkEffect>(row)) {
 				return Performs::Work;
@@ -139,6 +145,12 @@ namespace ecs {
 			}
 			if (std::holds_alternative<assets::KillEffect>(row)) {
 				return KillRow{};
+			}
+			if (std::holds_alternative<assets::WearEffect>(row)) {
+				return WearRow{};
+			}
+			if (const auto* undress = std::get_if<assets::UndressEffect>(&row)) {
+				return UndressRow{.gear = undress->gear};
 			}
 			return std::nullopt;
 		}

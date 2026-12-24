@@ -250,8 +250,12 @@ namespace assets {
 	/// If an entity has ItemProperties, it can exist in inventory.
 	struct ItemProperties {
 		struct Color {
-			std::string	 name; ///< what a player calls it, and what an outfit asks for
+			std::string	 name; ///< what a player calls it
 			cedar::Color value;
+		};
+		struct EffectFactor {
+			std::string name; ///< a garment effect's (GarmentEffectDef)
+			float		factor = 1.0F;
 		};
 
 		uint32_t stackSize = 1;	   // Max stack size in inventory
@@ -259,6 +263,9 @@ namespace assets {
 
 		/// The colour of what is made from it (a cloth's garments); unset for an item that gives none.
 		std::optional<Color> color;
+
+		/// How many times as much of each effect a garment made from it has. One it doesn't name is unchanged.
+		std::vector<EffectFactor> effectFactors;
 
 		/// Edible properties (if item can be eaten from inventory)
 		std::optional<EdibleCapability> edible;

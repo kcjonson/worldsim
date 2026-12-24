@@ -13,7 +13,7 @@
     <capabilities>
       <carryable quantity="1"/>
     </capabilities>
-    <garment fits="Human" kind="pack" places="back" materialGroup="canvas">
+    <garment fits="Human" onBack="true" materialGroup="canvas">
       <color name="main"/>
       <color name="trim" shade="0.67"/>
       <color name="strap" shade="0.45"/>

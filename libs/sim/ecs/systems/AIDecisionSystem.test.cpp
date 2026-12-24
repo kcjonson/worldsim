@@ -40,6 +40,7 @@
 #include "../StoreOrDrop.h"
 #include "../SyntheticEntries.test.h"
 #include "../WorkPriorities.h"
+#include "../WorkRowStats.h"
 #include "../World.h"
 #include "../WorldSource.h"
 #include "../components/Action.h"
@@ -50,6 +51,7 @@
 #include "../components/Inventory.h"
 #include "../components/Memory.h"
 #include "../components/MemoryQueries.h"
+#include "../components/Mood.h"
 #include "../components/Movement.h"
 #include "../components/NavPath.h"
 #include "../components/Packaged.h"
@@ -74,6 +76,7 @@
 #include "assets/AssetRegistry.h"
 #include "assets/PartsAsset.h"
 #include "assets/ConstructionRegistry.h"
+#include "assets/MoodConfig.h"
 #include "assets/PriorityConfig.h"
 #include "assets/RecipeDef.test.h"
 #include "assets/RecipeRegistry.h"
@@ -527,14 +530,27 @@ namespace ecs::test {
 			return ecs::testing::isRunning(ecs::testing::shippedEntries(), *getTask(colonist), chain);
 		}
 
-		/// He wanders: the shipped wandering behavior's idle row runs.
-		[[nodiscard]] bool wandering(EntityID colonist) { return running(colonist, "common/wander"); }
+		/// He wanders: the shipped idling behavior's idle row runs.
+		[[nodiscard]] bool wandering(EntityID colonist) { return running(colonist, "human/stroll"); }
+
+		/// He decides on a stroll, by the idle chain `chain`, and is at its end at once; how far off that was.
+		float strollAt(EntityID colonist, std::string_view chain = "human/stroll") {
+			world->update(0.016F);
+			EXPECT_TRUE(running(colonist, chain));
+			Task&					task = *getTask(colonist);
+			const world::WorldPoint from = world->getComponent<Location>(colonist)->point;
+			const world::WorldPoint to = task.targetPosition;
+			setPosition(*world, colonist, to);
+			task.state = TaskState::Arrived;
+			world->update(0.016F);
+			return glm::length(world::offset(from, to));
+		}
 
 		/// The wander option of a trace, by its chain.
 		[[nodiscard]] static bool isWanderOption(const EvaluatedOption& option) {
 			const assets::EntryLibrary& library = ecs::testing::shippedEntries();
 			return option.chain.valid() && option.chain.index < library.chains.size() &&
-				   library.chains[option.chain.index].id == "common/wander";
+				   library.chains[option.chain.index].id == "human/stroll";
 		}
 
 		/// He performs the action entry `action`.
@@ -1104,12 +1120,93 @@ namespace ecs::test {
 		ASSERT_NE(task, nullptr);
 		EXPECT_TRUE(wandering(colonist));
 
-		// Wander target should be within radius (8 m, common/wandering's wander_point)
+		// Wander target should be within radius (8 m, human/idling's stroll_point)
 		float distance = std::sqrt(world::offset(kLanding, task->targetPosition).x * world::offset(kLanding, task->targetPosition).x + world::offset(kLanding, task->targetPosition).y * world::offset(kLanding, task->targetPosition).y);
 
 		constexpr float kWanderRadius = 8.0F;
 		EXPECT_LE(distance, kWanderRadius);
 		EXPECT_GT(distance, 0.0F); // Should not be at exact same position
+	}
+
+	// However long he has nothing to do he stays about where he last slept: carried 60 m off, he comes back a stroll at a
+	// time, and hundreds of strolls later he is still there.
+	TEST_F(AIDecisionSystemTest, ALongIdleSpellStaysAboutWhereHeLastSlept) {
+		const EntityID colonist = createHuman({60.0F, 0.0F});
+		for (Need& need : getNeeds(colonist)->all()) {
+			need.value = 100.0F;
+		}
+		world->getComponent<Memory>(colonist)->lastPlaces.note(assets::CandidateSource::PlaceSlept, kLanding);
+
+		int back = 0;
+		for (int stroll = 1; stroll <= 400; ++stroll) {
+			const float left = strollAt(colonist);
+			EXPECT_LE(left, 8.0F) << "one stroll, never a march";
+			const float away = glm::length(world::offset(kLanding, world->getComponent<Location>(colonist)->point));
+			if (back == 0 && away <= 10.0F) {
+				back = stroll;
+			}
+			ASSERT_LT(away, back > 0 ? 25.0F : 70.0F) << "stroll " << stroll;
+		}
+		EXPECT_GT(back, 7);
+		EXPECT_LT(back, 100);
+	}
+
+	// Just landed, with nowhere he has slept, eaten, or worked, he strolls about where he fell idle; something else taking
+	// him ends that, and the next idle spell is about where it begins.
+	TEST_F(AIDecisionSystemTest, WithNoLastPlaceHeIdlesAboutWhereHisIdlingBegan) {
+		const EntityID colonist = createHuman({5.0F, 0.0F});
+		for (Need& need : getNeeds(colonist)->all()) {
+			need.value = 100.0F;
+		}
+		for (int stroll = 0; stroll < 400; ++stroll) {
+			strollAt(colonist);
+			ASSERT_LT(glm::length(world::offset(fromLanding(5.0F, 0.0F), world->getComponent<Location>(colonist)->point)), 25.0F) << stroll;
+		}
+		const auto& idle = world->getComponent<Memory>(colonist)->lastPlaces.idle;
+		ASSERT_TRUE(idle.has_value());
+		EXPECT_FALSE(idle->drawnFrom.has_value());
+		EXPECT_EQ(idle->position, fromLanding(5.0F, 0.0F));
+
+		addKnownShore(colonist, {60.0F, 0.0F});
+		setNeedValue(colonist, "thirst", 5.0F);
+		world->update(0.016F);
+		ASSERT_FALSE(wandering(colonist));
+		EXPECT_FALSE(idle.has_value());
+
+		// So does the player taking him.
+		setNeedValue(colonist, "thirst", 100.0F);
+		getTask(colonist)->clear();
+		strollAt(colonist);
+		ASSERT_TRUE(idle.has_value());
+		world->getSystem<AIDecisionSystem>().enterControl(colonist);
+		EXPECT_FALSE(idle.has_value());
+	}
+
+	// The place drawn is kept while its hours last, whatever else he does, and goes where he goes when he does there what
+	// named it; after that it is drawn afresh.
+	TEST_F(AIDecisionSystemTest, TheIdlePlaceIsKeptForItsHoursAndFollowsWhatNamedIt) {
+		const EntityID colonist = createHuman({0.0F, 0.0F});
+		for (Need& need : getNeeds(colonist)->all()) {
+			need.value = 100.0F;
+		}
+		LastPlaces& last = world->getComponent<Memory>(colonist)->lastPlaces;
+		last.note(assets::CandidateSource::PlaceWorked, fromLanding(4.0F, 0.0F));
+		strollAt(colonist);
+		ASSERT_EQ(last.idle->drawnFrom, assets::CandidateSource::PlaceWorked);
+		EXPECT_NEAR(last.idle->keptUntil, world->getSystem<TimeSystem>().simulationSeconds() + (4.0 * kSimulationSecondsPerGameHour), 1.0);
+
+		last.note(assets::CandidateSource::PlaceSlept, fromLanding(-4.0F, 0.0F));
+		strollAt(colonist);
+		EXPECT_EQ(last.idle->position, fromLanding(4.0F, 0.0F)) << "still where he worked";
+		last.note(assets::CandidateSource::PlaceWorked, fromLanding(8.0F, 3.0F));
+		strollAt(colonist);
+		EXPECT_EQ(last.idle->position, fromLanding(8.0F, 3.0F)) << "his work moved on, and he with it";
+
+		last.worked.reset();
+		last.idle->keptUntil = 0.0;
+		strollAt(colonist);
+		EXPECT_EQ(last.idle->drawnFrom, assets::CandidateSource::PlaceSlept);
+		EXPECT_EQ(last.idle->position, fromLanding(-4.0F, 0.0F));
 	}
 
 	TEST_F(AIDecisionSystemTest, DeterministicWanderWithSeed) {
@@ -3044,6 +3141,95 @@ namespace ecs::test {
 		::testing::Values(HungerLevelCase{5.0F, "critical_need", true}, HungerLevelCase{40.0F, "ordinary_need", false})
 	);
 
+	// Urgently hungry or thirsty with no food or water he knows, he wanders with no place to keep to, which is how he comes
+	// on some, before any work. Not urgent yet, or only grubby, he keeps to his place, and so he does while the food he knows
+	// of is unripe. Once he knows of water he goes to it, and having drunk he drifts back to where he slept. His trace says
+	// which urgent needs he knows no source for, at every decision.
+	TEST_F(AIDecisionSystemTest, UrgentHungerOrThirstWithNoSourceKnownTakesHimFarFromHisPlace) {
+		const auto away = [this](EntityID colonist) {
+			return glm::length(world::offset(kLanding, world->getComponent<Location>(colonist)->point));
+		};
+		struct Case {
+			std::string_view need;
+			float			 level;
+			std::string_view chain;
+		};
+		const auto noSourceFor = [this](EntityID colonist) { return getTrace(colonist)->needsWithNoSource; };
+		const uint32_t berryBush = registerBerryBush(assets::AssetRegistry::Get());
+		EntityID   hungry = kInvalidEntity;
+		EntityID   thirsty = kInvalidEntity;
+		for (const Case& each : {
+				 Case{"hygiene", 5.0F, "human/stroll"},
+				 Case{"thirst", 25.0F, "human/stroll"},
+				 Case{"hunger", 25.0F, "human/stroll"},
+				 Case{"hunger", 24.0F, "common/wander"},
+				 Case{"thirst", 24.0F, "common/wander"},
+			 }) {
+			SCOPED_TRACE(::testing::Message() << each.need << " at " << each.level);
+			const EntityID colonist = createHuman({0.0F, 0.0F});
+			satisfyAllNeeds(*getNeeds(colonist));
+			setNeedValue(colonist, each.need, each.level);
+			world->getComponent<Memory>(colonist)->lastPlaces.note(assets::CandidateSource::PlaceSlept, kLanding);
+			float furthest = 0.0F;
+			for (int stroll = 0; stroll < 400; ++stroll) {
+				strollAt(colonist, each.chain);
+				ASSERT_EQ(noSourceFor(colonist), each.chain == "common/wander" ? getNeeds(colonist)->bitOf(each.need) : NeedMask{0}) << stroll;
+				furthest = std::max(furthest, away(colonist));
+			}
+			if (each.chain == "human/stroll") {
+				EXPECT_LT(furthest, 25.0F);
+			} else {
+				EXPECT_GT(furthest, 40.0F);
+				(each.need == "thirst" ? thirsty : hungry) = colonist;
+			}
+		}
+
+		// Both at once, and then only the one still urgent.
+		setNeedValue(hungry, "thirst", 24.0F);
+		strollAt(hungry, "common/wander");
+		EXPECT_EQ(noSourceFor(hungry), getNeeds(hungry)->bitOf("hunger") | getNeeds(hungry)->bitOf("thirst"));
+		setNeedValue(hungry, "hunger", 40.0F);
+		strollAt(hungry, "common/wander");
+		EXPECT_EQ(noSourceFor(hungry), getNeeds(hungry)->bitOf("thirst"));
+		world->getSystem<AIDecisionSystem>().enterControl(hungry);
+		EXPECT_EQ(noSourceFor(hungry), 0U);
+
+		// Work under way doesn't hold him to it.
+		const EntityID held = createHuman({0.0F, 0.0F});
+		satisfyAllNeeds(*getNeeds(held));
+		setNeedValue(held, "thirst", 24.0F);
+		Task& task = *getTask(held);
+		ASSERT_TRUE(ecs::testing::holdChain(task, ecs::testing::shippedEntries(), "carry_in"));
+		task.chain.entryKind = ChainEntryKind::Work;
+		task.state = TaskState::Moving;
+		task.priorityTier = rungNamed("committed_work");
+		task.timeSinceEvaluation = reEvalInterval();
+		world->update(0.016F);
+		EXPECT_TRUE(running(held, "common/wander"));
+		EXPECT_EQ(noSourceFor(held), getNeeds(held)->bitOf("thirst"));
+
+		addKnownShore(thirsty, {60.0F, 0.0F});
+		world->update(0.016F);
+		EXPECT_TRUE(running(thirsty, "common/drink_at_water"));
+		EXPECT_EQ(noSourceFor(thirsty), 0U);
+		setNeedValue(thirsty, "thirst", 100.0F);
+		getTask(thirsty)->clear();
+		setPosition(*world, thirsty, fromLanding(60.0F, 0.0F));
+		int strolls = 0;
+		for (; strolls < 100 && away(thirsty) > 10.0F; ++strolls) {
+			strollAt(thirsty);
+		}
+		EXPECT_LT(strolls, 100) << "never back about where he slept";
+
+		// Berries he knows of that aren't ripe are a source known: he keeps to his place till they are.
+		addKnownEntity(thirsty, {0.0F, 3.0F}, berryBush, assets::CapabilityType::Harvestable);
+		world->getSystem<AIDecisionSystem>().setSourceRegrowthCallback([](uint32_t, world::WorldPoint, double now) { return std::optional<double>{now + 1000.0}; });
+		setNeedValue(thirsty, "hunger", 24.0F);
+		getTask(thirsty)->clear();
+		strollAt(thirsty);
+		EXPECT_EQ(noSourceFor(thirsty), 0U);
+	}
+
 	// Knowing only harvestables that aren't food is the one case a hungry colonist has no source:
 	// Hunger and gather-food both stay NoSource rather than targeting the stick bush.
 	TEST_F(AIDecisionSystemTest, HungerHasNoSourceWhenNoKnownHarvestableIsEdible) {
@@ -3404,6 +3590,41 @@ namespace ecs::test {
 		// If the bug exists, hunger won't be restored because the action was interrupted
 		EXPECT_GT(needs->get("hunger").value, 20.0F)
 			<< "Hunger should have been restored by completed eat action, but action was interrupted";
+	}
+
+	/// Where he slept and where he ate are noted as each starts, on the ground or out of his pack as anywhere; a rest that
+	/// serves a need is no work, though it has a row in the work table.
+	TEST_F(AIActionIntegrationTest, AMealAndASleepNoteWhereTheyStart) {
+		const auto needing = [&](glm::vec2 at, std::string_view need) {
+			const EntityID colonist = createColonist(at);
+			for (Need& each : getNeeds(colonist)->all()) {
+				each.value = 100.0F;
+			}
+			setNeedValue(colonist, need, 5.0F);
+			return colonist;
+		};
+		const EntityID eater = needing({0.0F, 0.0F}, "hunger");
+		addItem(*world->getComponent<Inventory>(eater), "Berry", 1);
+		const EntityID sleeper = needing({30.0F, 0.0F}, "energy");
+		const EntityID rester = needing({60.0F, 0.0F}, "recreation");
+		for (int i = 0; i < 600 && !ecs::testing::isPerforming(*getAction(rester), "human/enjoy_nature"); ++i) {
+			world->update(0.016F);
+			if (getTask(rester)->state == TaskState::Moving) {
+				setPosition(*world, rester, getTask(rester)->targetPosition);
+				getTask(rester)->state = TaskState::Arrived;
+			}
+		}
+		ASSERT_TRUE(ecs::testing::isPerforming(*getAction(rester), "human/enjoy_nature"));
+		ASSERT_TRUE(getTask(rester)->chain.row.valid());
+
+		const auto placesOf = [&](EntityID colonist) { return world->getComponent<Memory>(colonist)->lastPlaces; };
+		EXPECT_EQ(placesOf(eater).ate, fromLanding(0.0F, 0.0F));
+		EXPECT_FALSE(placesOf(eater).slept.has_value());
+		EXPECT_EQ(placesOf(sleeper).slept, fromLanding(30.0F, 0.0F));
+		EXPECT_FALSE(placesOf(sleeper).ate.has_value());
+		for (const EntityID colonist : {eater, sleeper, rester}) {
+			EXPECT_FALSE(placesOf(colonist).worked.has_value());
+		}
 	}
 
 	/// Test that eat action completes successfully and restores hunger
@@ -5034,6 +5255,21 @@ namespace ecs::test {
 			return e;
 		}
 
+		// A route verdict on every point the next decision's wander will draw round `from`, where `colonist` stands.
+		void passOverTheNextDraw(EntityID colonist, glm::vec2 from) {
+			std::mt19937 foreseen = decisionGenerator();
+			const auto	 unitDraw = [&foreseen] { return static_cast<float>(foreseen() >> 8) * (1.0F / 16777216.0F); };
+			auto&		 memo = *world->getComponent<SourceReachMemo>(colonist);
+			const SourceReachMemo::Key now{
+				.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = world->getComponent<Memory>(colonist)->beliefVersion
+			};
+			for (int draw = 0; draw < 6; ++draw) {
+				const float angle = unitDraw() * 2.0F * std::numbers::pi_v<float>;
+				const float distance = 2.4F + unitDraw() * (8.0F - 2.4F);
+				memo.recordVerdict(placeKey(kLanding + from + glm::vec2{std::cos(angle) * distance, std::sin(angle) * distance}, 0), now, aiTick());
+			}
+		}
+
 		[[nodiscard]] bool followingRoute(EntityID colonist) {
 			const auto* navPath = world->getComponent<NavPath>(colonist);
 			return getMovementTarget(colonist)->active && navPath != nullptr && navPath->valid;
@@ -5102,29 +5338,23 @@ namespace ecs::test {
 	TEST_F(AIDecisionFirstMeshTest, AWanderBatchPassedOverRecordsNoWait) {
 		const auto colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
+		setNeedValue(colonist, "thirst", 24.0F);
 		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 		world->getComponent<MovementTarget>(colonist)->speed = 0.0F;
 		nav->finishPendingBuilds();
 
-		std::mt19937 foreseen = decisionGenerator();
-		const auto	 unitDraw = [&foreseen] { return static_cast<float>(foreseen() >> 8) * (1.0F / 16777216.0F); };
-		auto&		 memo = *world->getComponent<SourceReachMemo>(colonist);
-		const SourceReachMemo::Key now{.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = world->getComponent<Memory>(colonist)->beliefVersion};
-		for (int draw = 0; draw < 6; ++draw) {
-			const float angle = unitDraw() * 2.0F * std::numbers::pi_v<float>;
-			const float distance = 2.4F + unitDraw() * (8.0F - 2.4F);
-			memo.recordVerdict(placeKey(kLanding + glm::vec2{std::cos(angle) * distance, std::sin(angle) * distance}, 0), now, aiTick());
-		}
+		passOverTheNextDraw(colonist, {0.0F, 0.0F});
 
 		world->update(kTick);
 		ASSERT_FALSE(getTask(colonist)->isActive()) << "every drawn point was passed over";
+		EXPECT_EQ(getTrace(colonist)->needsWithNoSource, getNeeds(colonist)->bitOf("thirst")) << "still in want of water he knows none of";
 #ifdef DEVELOPMENT_BUILD
 		EXPECT_FALSE(shippedChains.evaluator->waits(colonist)) << "a drawn batch records no wait";
 #endif
-		for (int i = 0; i < kTicksAfterMesh && !wandering(colonist); ++i) {
+		for (int i = 0; i < kTicksAfterMesh && !running(colonist, "common/wander"); ++i) {
 			world->update(kTick);
 		}
-		EXPECT_TRUE(wandering(colonist)) << "a fresh batch from the same spot";
+		EXPECT_TRUE(running(colonist, "common/wander")) << "a fresh batch from the same spot";
 	}
 
 	// The hold decides on the interval, but a need turning critical wakes it at once: food in his pack is eaten the next
@@ -5563,10 +5793,12 @@ namespace ecs::test {
 		ASSERT_TRUE(walkUntilMoving(colonist)) << "the colonist never set off on its wander";
 
 		getNeeds(colonist)->get("digestion").value = 20.0F;
-		world->update(kTick);
 		const Task*	  task = getTask(colonist);
 		const Action* action = world->getComponent<Action>(colonist);
-		ASSERT_TRUE(action->isActive());
+		// The spot he draws may be a few strides off.
+		for (int i = 0; i < 300 && !action->isActive(); ++i) {
+			world->update(kTick);
+		}
 		ASSERT_TRUE(performing(colonist, "human/defecate"));
 		const glm::vec2 squatSpot = world::offset(kLanding, task->targetPosition);
 
@@ -6006,6 +6238,65 @@ namespace ecs::test {
 		EXPECT_TRUE(dawdling(colonist)) << "he never carried the order out";
 	}
 
+	// Walking back to the work of his order when a hunger he knows no food for turns urgent, and no point he draws to look
+	// from will do: he walks on, the order still his.
+	TEST_F(LongOrderTest, AnOrderUnderWayOutlastsASearchThatDrawsNothing) {
+		const EntityID colonist = humanAtHisOrder();
+		world->update(kTick);
+		getNeeds(colonist)->get("thirst").value = 15.0F;
+		bool drank = false;
+		for (int tick = 0; tick < 2000 && !(drank && running(colonist, "dawdle_at_target") && followingRoute(colonist)); ++tick) {
+			world->update(kTick);
+			drank = drank || performing(colonist, "common/drink");
+		}
+		ASSERT_TRUE(running(colonist, "dawdle_at_target"));
+		ASSERT_TRUE(held(colonist)->underWay);
+		const uint64_t walk = getTask(colonist)->instanceId;
+		getNeeds(colonist)->get("hunger").value = 15.0F;
+		passOverTheNextDraw(colonist, world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point));
+		world->update(kTick);
+		ASSERT_EQ(getTask(colonist)->searchMisses, 1U) << "test setup: he drew, and nothing would do";
+		EXPECT_TRUE(running(colonist, "dawdle_at_target")) << getTask(colonist)->reason;
+		EXPECT_EQ(getTask(colonist)->instanceId, walk);
+		for (int tick = 0; tick < 10; ++tick) {
+			world->update(kTick);
+			ASSERT_NE(held(colonist), nullptr) << "the order was dropped at update " << tick;
+		}
+		EXPECT_EQ(getTask(colonist)->chain.entryKind, ChainEntryKind::Need) << "and once a draw does, he goes to look";
+	}
+
+	// Where one draw in seven finds a point, he neither stands about nor swaps between his orders' work and the search at
+	// each that does: he works on for a while before he tries again.
+	TEST_F(LongOrderTest, HeDoesNotSwapBetweenWorkAndASearchThatSeldomFindsAPoint) {
+		const EntityID colonist = humanAtHisOrder();
+		getNeeds(colonist)->get("hunger").value = 0.5F;
+		int	 changes = 0;
+		int	 worked = 0;
+		int	 searched = 0;
+		bool works = true;
+		for (int tick = 0; tick < 1200; ++tick) {
+			getNeeds(colonist)->get("thirst").value = 90.0F;
+			if (tick % 7 != 0) {
+				passOverTheNextDraw(colonist, world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point));
+			}
+			if (held(colonist) == nullptr) {
+				ASSERT_NO_FATAL_FAILURE(orderToDawdle(colonist));
+			}
+			world->update(kTick);
+			const bool dawdles = running(colonist, "dawdle_at_target");
+			const bool looks = getTask(colonist)->chain.searches();
+			worked += dawdles ? 1 : 0;
+			searched += looks ? 1 : 0;
+			if ((dawdles && !works) || (looks && works)) {
+				works = dawdles;
+				++changes;
+			}
+		}
+		EXPECT_LE(changes, 2 * (1200 / 150) + 2) << "over two minutes, at most one search each 15 s";
+		EXPECT_GT(worked, 600);
+		EXPECT_GT(searched, 0);
+	}
+
 	// Put down for an urgent tiredness, the order waits while he sleeps: he sleeps until rested, his night not cut short
 	// when his Energy passes its urgent level, and goes back to the order after.
 	TEST_F(LongOrderTest, AnOrderPutDownForSleepWaitsUntilHeIsRested) {
@@ -6266,14 +6557,14 @@ namespace ecs::test {
 		}
 
 		/// `colonist` carries two pebbles a craft station at kSpot needs for a queued job: committed work, its goal a haul
-		/// whose root is the craft.
-		void carryForACraft(EntityID colonist) {
+		/// whose root is the craft. Pebbles of two `hands` ride in both of his, never stowed.
+		void carryForACraft(EntityID colonist, uint8_t hands = 1) {
 			auto& registry = assets::AssetRegistry::Get();
 			if (registry.getDefinition("Order_Pebble") == nullptr) {
 				assets::AssetDefinition pebble;
 				pebble.defName = "Order_Pebble";
 				pebble.label = "Pebble";
-				pebble.handsRequired = 1;
+				pebble.handsRequired = hands;
 				pebble.category = assets::ItemCategory::RawMaterial;
 				pebble.capabilities.carryable = assets::CarryableCapability{1};
 				pebble.itemProperties = assets::ItemProperties{};
@@ -6303,7 +6594,8 @@ namespace ecs::test {
 			haul.status = GoalStatus::Available;
 			GoalTaskRegistry::Get().createGoal(std::move(haul));
 
-			addItem(*world->getComponent<Inventory>(colonist), "Order_Pebble", 2);
+			Inventory& inventory = *world->getComponent<Inventory>(colonist);
+			ASSERT_EQ(hands == 2 ? liftArmful(inventory, registry, "Order_Pebble", 2) : addItem(inventory, "Order_Pebble", 2), 2U);
 		}
 
 		static constexpr glm::vec2 kStart{-8.0F, 6.0F};
@@ -6345,7 +6637,7 @@ namespace ecs::test {
 	}
 
 	// The player's order is no row of the work table: he follows it with every row switched off, the craft he would have
-	// supplied not offered to him.
+	// supplied not offered to him. The decision says which rows were off.
 	TEST_F(PlayerOrderTest, AnOrderRunsWithEveryRowOfTheWorkTableOff) {
 		const auto colonist = createActingColonist(kStart);
 		ASSERT_NO_FATAL_FAILURE(carryForACraft(colonist));
@@ -6356,6 +6648,8 @@ namespace ecs::test {
 		}
 		world->update(kTick);
 		EXPECT_FALSE(running(colonist, "carry_in"));
+		ASSERT_TRUE(getTrace(colonist)->rowsOff.has_value());
+		EXPECT_EQ(getTrace(colonist)->rowsOff->size(), rows.size());
 		ASSERT_EQ(relieveAt(colonist, world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point)), AIDecisionSystem::OrderRefusal::None);
 		world->update(kTick);
 		EXPECT_TRUE(running(colonist, "relieve_at_target"));
@@ -6620,6 +6914,358 @@ namespace ecs::test {
 		getTask(colonist)->timeSinceEvaluation = reEvalInterval();
 		world->update(kTick);
 		EXPECT_EQ(held(colonist), nullptr);
+	}
+
+	// Urgently short of food or water with none he knows, he goes out to look for some, on the need's own rung (human/idling).
+	class SearchForASourceTest : public PlayerOrderTest {
+	  protected:
+		void TearDown() override {
+			PlayerOrderTest::TearDown();
+			assets::MoodConfig::Get().clear();
+		}
+
+		/// He walks the searching idle row, for the needs it was offered for.
+		[[nodiscard]] bool searching(EntityID colonist) {
+			const ChainProgress& chain = getTask(colonist)->chain;
+			return running(colonist, "common/wander") && chain.entryKind == ChainEntryKind::Need && chain.idleRow != nullptr && chain.needs != 0;
+		}
+
+		void needAt(EntityID colonist, std::string_view need, float value) { getNeeds(colonist)->get(need).value = value; }
+
+		[[nodiscard]] NeedMask bitOf(std::string_view need) { return ecs::testing::shippedNeeds().bitOf(need); }
+
+		void ticks(int count) {
+			for (int tick = 0; tick < count; ++tick) {
+				world->update(kTick);
+			}
+		}
+
+		/// The next update, any point a search of his draws in it one that will not do.
+		void tickDrawingNothing(EntityID colonist) {
+			passOverTheNextDraw(colonist, world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point));
+			world->update(kTick);
+		}
+
+		/// Until one walk of his search is over and the next not yet drawn.
+		void toTheEndOfAWalk(EntityID colonist) {
+			for (int tick = 0; tick < 600 && getTask(colonist)->isActive(); ++tick) {
+				world->update(kTick);
+				ASSERT_TRUE(searching(colonist) || !getTask(colonist)->isActive()) << getTask(colonist)->reason;
+			}
+			ASSERT_FALSE(getTask(colonist)->isActive());
+		}
+	};
+
+	// A carry-in under way gives way to the search, which lets go of its hold on the goods for as long as it lasts, between
+	// one walk and the next too. Water he comes to know of is drunk at once, his record holding again, and then he takes the
+	// same carry-in up.
+	TEST_F(SearchForASourceTest, WorkGivesWayToTheSearchAndIsTakenUpAfterHeDrinks) {
+		const EntityID colonist = createActingColonist(kStart);
+		ASSERT_NO_FATAL_FAILURE(carryForACraft(colonist));
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "carry_in"));
+		const uint64_t	  carryIn = getTask(colonist)->instanceId;
+		const uint64_t	  craft = getTask(colonist)->chain.goal.rootGoalId;
+		const uint32_t	  pebble = assets::AssetRegistry::Get().getDefNameId("Order_Pebble");
+		const ClaimIndex& claims = world->getSystem<AIDecisionSystem>().claimIndex();
+		ASSERT_EQ(claims.inFlight(craft, pebble, {}), 2U);
+
+		needAt(colonist, "thirst", 20.0F);
+		world->update(kTick);
+		ASSERT_TRUE(searching(colonist));
+		EXPECT_EQ(getTask(colonist)->priorityTier, rungs().urgentNeed);
+		EXPECT_EQ(getTask(colonist)->chain.needs, bitOf("thirst"));
+		const std::string* card = world->getSystem<AIDecisionSystem>().idleCardOf(*getTask(colonist));
+		ASSERT_NE(card, nullptr);
+		EXPECT_EQ(*card, "Seeking food/water");
+		for (int tick = 0; tick < 300; ++tick) {
+			world->update(kTick);
+			ASSERT_TRUE(searching(colonist) || !getTask(colonist)->isActive()) << "at update " << tick << ": " << getTask(colonist)->reason;
+			ASSERT_TRUE(getTask(colonist)->suspended.has_value());
+			ASSERT_EQ(claims.inFlight(craft, pebble, {}), 0U) << "anyone else may bring them, at update " << tick;
+		}
+		EXPECT_EQ(ecs::availableQuantity(*world->getComponent<Inventory>(colonist), "Order_Pebble"), 2U) << "still on him";
+
+		addKnownShore(colonist, {2.0F, 6.0F});
+		world->update(kTick);
+		EXPECT_TRUE(running(colonist, "common/drink_at_water"));
+		EXPECT_EQ(getTrace(colonist)->needsWithNoSource, 0U);
+		world->update(kTick);
+		EXPECT_EQ(claims.inFlight(craft, pebble, {}), 2U);
+		for (int tick = 0; tick < 2000 && !running(colonist, "carry_in"); ++tick) {
+			world->update(kTick);
+		}
+		ASSERT_TRUE(running(colonist, "carry_in"));
+		EXPECT_GT(getNeeds(colonist)->get("thirst").value, 50.0F) << "he drank first";
+		EXPECT_EQ(getTask(colonist)->instanceId, carryIn);
+	}
+
+	// Water he knows and food he doesn't: at the same urgency he drinks, and only a hunger more pressing than the thirst
+	// sends him off to look first.
+	TEST_F(SearchForASourceTest, ASourceHeKnowsOfComesBeforeASearchOnTheSameRung) {
+		const EntityID colonist = createActingColonist(kStart);
+		addKnownShore(colonist, {2.0F, 6.0F});
+		for (const float level : {20.0F, 0.5F}) {
+			SCOPED_TRACE(level);
+			needAt(colonist, "thirst", level);
+			needAt(colonist, "hunger", level);
+			getTask(colonist)->clear();
+			world->update(kTick);
+			EXPECT_TRUE(running(colonist, "common/drink_at_water"));
+			EXPECT_EQ(getTrace(colonist)->needsWithNoSource, bitOf("hunger"));
+		}
+		needAt(colonist, "thirst", 20.0F);
+		getTask(colonist)->clear();
+		world->update(kTick);
+		EXPECT_TRUE(searching(colonist));
+		EXPECT_EQ(getTask(colonist)->priorityTier, rungs().criticalNeed);
+		EXPECT_EQ(getTask(colonist)->chain.needs, bitOf("hunger"));
+	}
+
+	// The search keeps its need's place on the ladder against a player's order: an urgent one waits for the order, a
+	// critical one goes first. With two needs to search for, the more pressing one gives the rung. The needs he knows no
+	// source for are named while he is about something else too.
+	TEST_F(SearchForASourceTest, AnOrderComesBeforeAnUrgentSearchAndAfterACriticalOne) {
+		const EntityID colonist = createActingColonist(kStart);
+		needAt(colonist, "hunger", 20.0F);
+		needAt(colonist, "thirst", 20.0F);
+		world->update(kTick);
+		ASSERT_TRUE(searching(colonist));
+		ASSERT_EQ(relieveAt(colonist, kSpot), AIDecisionSystem::OrderRefusal::None);
+		ticks(5);
+		ASSERT_TRUE(running(colonist, "relieve_at_target"));
+		EXPECT_EQ(getTrace(colonist)->needsWithNoSource, bitOf("hunger") | bitOf("thirst"));
+
+		needAt(colonist, "thirst", 0.5F);
+		world->update(kTick);
+		EXPECT_TRUE(searching(colonist));
+		EXPECT_EQ(getTask(colonist)->priorityTier, rungs().criticalNeed);
+		EXPECT_NE(held(colonist), nullptr) << "the order waits";
+	}
+
+	// So it is against a low mood.
+	TEST_F(SearchForASourceTest, ALowMoodComesBeforeAnUrgentSearchAndAfterACriticalOne) {
+		const EntityID colonist = createActingColonist(kStart);
+		ASSERT_TRUE(assets::MoodConfig::Get().loadFromFile(ecs::testing::repoHuman(), "mood.xml"));
+		world->addComponent<Mood>(colonist, Mood{.value = 20.0F, .band = 2});
+		needAt(colonist, "thirst", 20.0F);
+		world->update(kTick);
+		ASSERT_TRUE(searching(colonist));
+		ASSERT_EQ(
+			world->getSystem<AIDecisionSystem>().startEpisode(colonist, "human/oversleep", std::nullopt), AIDecisionSystem::EpisodeRefusal::None
+		);
+		ticks(20);
+		EXPECT_TRUE(running(colonist, "human/oversleep")) << getTask(colonist)->reason;
+		EXPECT_EQ(getTask(colonist)->priorityTier, rungs().lowMood);
+
+		needAt(colonist, "thirst", 0.5F);
+		ticks(10);
+		EXPECT_TRUE(searching(colonist)) << getTask(colonist)->reason;
+	}
+
+	// Asleep, he sleeps on through an urgent thirst with no water he knows, as through one with water, and a critical one
+	// wakes him to look.
+	TEST_F(SearchForASourceTest, OnlyACriticalSearchWakesASleeper) {
+		const EntityID colonist = createActingColonist(kStart);
+		needAt(colonist, "energy", 15.0F);
+		ticks(5);
+		ASSERT_TRUE(performing(colonist, "human/sleep"));
+		needAt(colonist, "energy", 25.0F);
+		needAt(colonist, "thirst", 20.0F);
+		for (int tick = 0; tick < 60; ++tick) {
+			world->update(kTick);
+			ASSERT_TRUE(performing(colonist, "human/sleep")) << "at update " << tick;
+		}
+		needAt(colonist, "thirst", 0.5F);
+		world->update(kTick);
+		EXPECT_TRUE(searching(colonist));
+	}
+
+	// Dying of thirst with no water he knows, and worn out: he sleeps until he is no longer urgently tired, looks for water
+	// until he is worn out again, and so on, each for hours at a stretch.
+	TEST_F(SearchForASourceTest, WornOutAndDyingOfThirstHeSleepsAndSearchesByTurns) {
+		world->registerSystem<NeedsDecaySystem>().setRates(ecs::testing::shippedEntries(), ecs::testing::shippedRowConditions());
+		world->getSystem<TimeSystem>().setSpeed(GameSpeed::VeryFast);
+		const EntityID colonist = createActingColonist(kStart);
+		needAt(colonist, "thirst", 2.0F);
+		needAt(colonist, "energy", 5.0F);
+		std::vector<std::string> turns;
+		int						 since = 0;
+		for (int tick = 0; tick < 1600; ++tick) {
+			for (const char* other : {"hunger", "bladder", "digestion", "hygiene"}) {
+				needAt(colonist, other, 90.0F);
+			}
+			const float energy = getNeeds(colonist)->get("energy").value;
+			world->update(kTick);
+			const std::string turn = searching(colonist) ? "searches" : running(colonist, "human/sleep") ? "sleeps" : "";
+			if (turn.empty() || (!turns.empty() && turns.back() == turn)) {
+				continue;
+			}
+			EXPECT_TRUE(turns.empty() || tick - since >= 60) << "a turn of " << tick - since << " game minutes, to update " << tick;
+			since = tick;
+			if (turn == "searches") {
+				EXPECT_GE(energy, 20.0F) << "he was up before he had slept enough, at update " << tick;
+			} else {
+				EXPECT_LT(energy, 10.1F) << "he lay down before he was worn out, at update " << tick;
+			}
+			turns.push_back(turn);
+		}
+		EXPECT_GE(turns.size(), 6U) << "the run is too short to see him take turns";
+		EXPECT_LE(turns.size(), 16U) << "over 27 game hours";
+	}
+
+	// With work on offer all along, he starts looking once, as the thirst turns urgent, and keeps at it down to nothing.
+	TEST_F(SearchForASourceTest, HeKeepsAtTheSearchAsTheNeedFalls) {
+		world->registerSystem<NeedsDecaySystem>().setRates(ecs::testing::shippedEntries(), ecs::testing::shippedRowConditions());
+		world->getSystem<TimeSystem>().setSpeed(GameSpeed::VeryFast);
+		const EntityID colonist = createActingColonist(kStart);
+		ASSERT_NO_FATAL_FAILURE(carryForACraft(colonist));
+		needAt(colonist, "thirst", 24.9F);
+		world->update(kTick);
+		ASSERT_TRUE(searching(colonist));
+		int idle = 0;
+		for (int tick = 0; tick < 6000; ++tick) {
+			for (const char* other : {"hunger", "energy", "bladder", "digestion"}) {
+				needAt(colonist, other, 90.0F);
+			}
+			world->update(kTick);
+			if (!getTask(colonist)->isActive()) {
+				ASSERT_LT(++idle, 7) << "he stands about at update " << tick;
+				continue;
+			}
+			idle = 0;
+			ASSERT_TRUE(searching(colonist)) << "at update " << tick << ", thirst " << getNeeds(colonist)->get("thirst").value << ": "
+											 << getTask(colonist)->reason;
+		}
+		EXPECT_LT(getNeeds(colonist)->get("thirst").value, 5.0F) << "the run never came to the critical rung";
+	}
+
+	// No point he draws will do, and he waits where he is to draw others, rather than take the work up until then.
+	TEST_F(SearchForASourceTest, ASearchThatDrawsNothingLeavesHimWaitingNotWorking) {
+		const EntityID colonist = createActingColonist(kStart);
+		ASSERT_NO_FATAL_FAILURE(carryForACraft(colonist));
+		needAt(colonist, "thirst", 20.0F);
+		passOverTheNextDraw(colonist, kStart);
+		world->update(kTick);
+		ASSERT_FALSE(getTask(colonist)->isActive()) << getTask(colonist)->reason;
+		EXPECT_EQ(getTask(colonist)->reason, "Looking for food or water");
+		EXPECT_EQ(getTrace(colonist)->needsWithNoSource, bitOf("thirst"));
+		for (int tick = 0; tick < 20 && !getTask(colonist)->isActive(); ++tick) {
+			world->update(kTick);
+		}
+		EXPECT_TRUE(searching(colonist)) << getTask(colonist)->reason;
+	}
+
+	// Walking to his order's spot when the thirst turns critical, and no point he draws will do: he walks on until one does,
+	// and then the order waits for him.
+	TEST_F(SearchForASourceTest, AnOrderHeWalksOnOutlastsASearchThatDrawsNothing) {
+		const EntityID colonist = createActingColonist(kStart);
+		ASSERT_EQ(relieveAt(colonist, kSpot), AIDecisionSystem::OrderRefusal::None);
+		ticks(2);
+		ASSERT_TRUE(running(colonist, "relieve_at_target"));
+		ASSERT_EQ(getTask(colonist)->state, TaskState::Moving);
+		const uint64_t walk = getTask(colonist)->instanceId;
+		needAt(colonist, "thirst", 0.5F);
+		tickDrawingNothing(colonist);
+		ASSERT_EQ(getTask(colonist)->searchMisses, 1U) << "test setup: he drew, and nothing would do";
+		EXPECT_TRUE(running(colonist, "relieve_at_target")) << getTask(colonist)->reason;
+		EXPECT_EQ(getTask(colonist)->instanceId, walk);
+		EXPECT_TRUE(followingRoute(colonist));
+		for (int tick = 0; tick < 10 && !searching(colonist); ++tick) {
+			world->update(kTick);
+			ASSERT_NE(held(colonist), nullptr) << "the order was dropped at update " << tick;
+		}
+		EXPECT_TRUE(searching(colonist));
+		EXPECT_NE(held(colonist), nullptr);
+		for (int tick = 0; tick < 5 && !followingRoute(colonist); ++tick) {
+			world->update(kTick);
+		}
+		EXPECT_EQ(getTask(colonist)->searchMisses, 0U) << "a way found starts the count over";
+	}
+
+	// An order he could not carry out now waits behind his search, and still does when a draw of the search comes to nothing.
+	TEST_F(SearchForASourceTest, AWaitingOrderOutlastsASearchThatDrawsNothing) {
+		const EntityID colonist = createActingColonist(kStart);
+		needAt(colonist, "thirst", 0.5F);
+		world->update(kTick);
+		ASSERT_TRUE(searching(colonist));
+		ASSERT_EQ(relieveAt(colonist, {5000.0F, 5000.0F}), AIDecisionSystem::OrderRefusal::None);
+		ASSERT_NO_FATAL_FAILURE(toTheEndOfAWalk(colonist));
+		ASSERT_NE(held(colonist), nullptr);
+		tickDrawingNothing(colonist);
+		ASSERT_EQ(getTask(colonist)->searchMisses, 1U) << "test setup: he drew, and nothing would do";
+		EXPECT_NE(held(colonist), nullptr);
+	}
+
+	// An armful only his two hands hold is not dropped for a search that has nowhere to go: he carries it on.
+	TEST_F(SearchForASourceTest, ATwoHandLoadIsCarriedOnWhileTheSearchDrawsNothing) {
+		const EntityID colonist = createActingColonist(kStart);
+		ASSERT_NO_FATAL_FAILURE(carryForACraft(colonist, 2));
+		ticks(2);
+		ASSERT_TRUE(running(colonist, "carry_in"));
+		const uint64_t delivery = getTask(colonist)->instanceId;
+		needAt(colonist, "thirst", 0.5F);
+		tickDrawingNothing(colonist);
+		ASSERT_EQ(getTask(colonist)->searchMisses, 1U) << "test setup: he drew, and nothing would do";
+		EXPECT_TRUE(running(colonist, "carry_in")) << getTask(colonist)->reason;
+		EXPECT_EQ(getTask(colonist)->instanceId, delivery);
+		EXPECT_TRUE(world->getComponent<Inventory>(colonist)->isHolding("Order_Pebble"));
+	}
+
+	// The work he put down for the search is still his when a draw between two of its walks comes to nothing.
+	TEST_F(SearchForASourceTest, TheWorkPutDownForASearchOutlastsADrawOfNothingBetweenTwoWalks) {
+		const EntityID colonist = createActingColonist(kStart);
+		ASSERT_NO_FATAL_FAILURE(carryForACraft(colonist));
+		world->update(kTick);
+		const uint64_t delivery = getTask(colonist)->instanceId;
+		needAt(colonist, "thirst", 20.0F);
+		world->update(kTick);
+		ASSERT_NO_FATAL_FAILURE(toTheEndOfAWalk(colonist));
+		ASSERT_TRUE(getTask(colonist)->suspended.has_value());
+		tickDrawingNothing(colonist);
+		ASSERT_EQ(getTask(colonist)->searchMisses, 1U) << "test setup: he drew, and nothing would do";
+		ASSERT_TRUE(getTask(colonist)->suspended.has_value());
+		EXPECT_EQ(getTask(colonist)->suspended->instanceId, delivery);
+	}
+
+	// On ground where no point ever does, he turns to his work after a few draws, for as long as he is thirsty.
+	TEST_F(SearchForASourceTest, HeWorksWhereThereIsNowhereToSearch) {
+		const EntityID colonist = createActingColonist(kStart);
+		ASSERT_NO_FATAL_FAILURE(carryForACraft(colonist));
+		needAt(colonist, "thirst", 0.5F);
+		for (int tick = 0; tick < 400 && ecs::availableQuantity(*world->getComponent<Inventory>(colonist), "Order_Pebble") != 0; ++tick) {
+			tickDrawingNothing(colonist);
+			ASSERT_FALSE(searching(colonist)) << "test setup: a draw did, at update " << tick;
+		}
+		EXPECT_EQ(ecs::availableQuantity(*world->getComponent<Inventory>(colonist), "Order_Pebble"), 0U) << getTask(colonist)->reason;
+		EXPECT_EQ(getTrace(colonist)->needsWithNoSource, bitOf("thirst"));
+	}
+
+	// Water he knows and was refused a moment ago is not water to go looking for.
+	TEST_F(SearchForASourceTest, ASourceThatRefusedHimIsStillOneHeKnows) {
+		const EntityID	colonist = createActingColonist(kStart);
+		const glm::vec2 shore{2.0F, 6.0F};
+		addKnownShore(colonist, shore);
+		refuseShippedChain(colonist, "common/drink_at_water", placeKey(kLanding + shore, kWaterDefId));
+		needAt(colonist, "thirst", 0.5F);
+		world->update(kTick);
+		EXPECT_FALSE(running(colonist, "common/drink_at_water"));
+		EXPECT_FALSE(searching(colonist));
+		EXPECT_EQ(getTrace(colonist)->needsWithNoSource, 0U);
+	}
+
+	// Hungry too on the way, he looks for both.
+	TEST_F(SearchForASourceTest, ASearchTakesOnANeedThatTurnsUrgentOnTheWay) {
+		const EntityID colonist = createActingColonist(kStart);
+		needAt(colonist, "thirst", 20.0F);
+		ticks(3);
+		ASSERT_TRUE(searching(colonist));
+		ASSERT_EQ(getTask(colonist)->chain.needs, bitOf("thirst"));
+		const uint64_t walk = getTask(colonist)->instanceId;
+		needAt(colonist, "hunger", 20.0F);
+		ticks(2);
+		EXPECT_EQ(getTask(colonist)->instanceId, walk);
+		EXPECT_EQ(getTask(colonist)->chain.needs, bitOf("thirst") | bitOf("hunger"));
 	}
 
 	// Relief settled where the walk ends (queries-and-chains.md, Relief decided on arrival), on the shipped chains. A
@@ -7247,6 +7893,56 @@ namespace ecs::test {
 			ASSERT_TRUE(ecs::testing::isPerforming(action, "human/sleep")) << "woken at tick " << tick;
 		}
 		EXPECT_EQ(started, std::vector<std::string>{"human/sleep"}) << "no relief started while he slept";
+	}
+
+	// Rested past the level he lay down at, a sleeper is not woken for a Recreation he would see to only for its number in
+	// the work table, and looks for no spot to go to.
+	TEST_F(NeedActionInPlaceTest, RecreationWantedOnlyForItsNumberWaitsForASleeper) {
+		const auto	colonist = createActingColonist({0.0F, 0.0F});
+		const auto& rows = ecs::testing::shippedEntries();
+		setWorkPriority(*world, rows.workRows, colonist, rows.findWorkRow("recreation"), workPriorityAt(1));
+		getNeeds(colonist)->get("energy").value = 25.0F;
+		getNeeds(colonist)->get("recreation").value = 50.0F;
+		world->update(kTick);
+		ASSERT_TRUE(performing(colonist, "human/sleep"));
+		getNeeds(colonist)->get("energy").value = 35.0F;
+		for (int tick = 0; tick < 40; ++tick) {
+			world->update(kTick);
+			ASSERT_TRUE(performing(colonist, "human/sleep")) << "woken at tick " << tick;
+			const auto recreation = std::ranges::find(getTrace(colonist)->options, ecs::testing::shippedNeedSlot("recreation"), &EvaluatedOption::needSlot);
+			ASSERT_NE(recreation, getTrace(colonist)->options.end());
+			ASSERT_EQ(recreation->status, OptionStatus::Satisfied) << "a spot was asked for at tick " << tick;
+		}
+		world->getComponent<Action>(colonist)->clear();
+		getTask(colonist)->clear();
+		world->update(kTick);
+		EXPECT_TRUE(running(colonist, "human/enjoy_nature")) << "awake, he goes";
+	}
+
+	// Recreation at 1 keeps nobody asleep: an ordinary thirst wakes him as it would with nothing set, its water farther off
+	// than any spot he could enjoy. Awake, Recreation is on offer and takes nothing off the thirst's score.
+	TEST_F(NeedActionInPlaceTest, RecreationAtOneDoesNotKeepASleeperFromWakingToDrink) {
+		const auto	colonist = createActingColonist({0.0F, 0.0F});
+		const auto& rows = ecs::testing::shippedEntries();
+		setWorkPriority(*world, rows.workRows, colonist, rows.findWorkRow("recreation"), workPriorityAt(1));
+		getNeeds(colonist)->get("energy").value = 25.0F;
+		getNeeds(colonist)->get("recreation").value = 50.0F;
+		world->update(kTick);
+		ASSERT_TRUE(performing(colonist, "human/sleep"));
+		getNeeds(colonist)->get("energy").value = 35.0F;
+		getNeeds(colonist)->get("thirst").value = 40.0F;
+		addKnownEntity(colonist, {-31.0F, 0.0F}, 7777, assets::CapabilityType::Drinkable);
+		world->update(kTick);
+		EXPECT_FALSE(performing(colonist, "human/sleep"));
+		EXPECT_TRUE(running(colonist, "common/drink_at_water"));
+
+		getTask(colonist)->clear();
+		world->update(kTick);
+		const auto optionFor = [&](std::string_view need) {
+			return *std::ranges::find(getTrace(colonist)->options, ecs::testing::shippedNeedSlot(need), &EvaluatedOption::needSlot);
+		};
+		EXPECT_NE(optionFor("recreation").status, OptionStatus::Satisfied);
+		EXPECT_EQ(optionFor("thirst").workPriorityBonus, 0.0F);
 	}
 
 	// A critical sleeper that slides into water is snapped back ashore, which clears its task, so it
@@ -8355,6 +9051,55 @@ namespace ecs::test {
 		EXPECT_LT(glm::distance(workedFrom, wallAt), 1.0F) << "beside the wall";
 	}
 
+	// Shut in by walls he knows, dying of thirst with no water he knows: a drawn point lies beyond them, no way leads to it,
+	// and after a few he takes down the wall he was told to, then goes to look.
+	TEST_F(AIDecisionWallTest, WalledInAndDyingOfThirstHeTakesTheWallDownThenSearches) {
+		auto& actions = world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		wireShippedChains();
+		world->registerSystem<ConstructionSystem>().setConstructionWorld(&construction);
+		constexpr std::int64_t					   kHalf = 1500;
+		const geometry::Vec2i64					   centre{static_cast<std::int64_t>(kStart.x * 1000.0F), static_cast<std::int64_t>(kStart.y * 1000.0F)};
+		const std::array<geometry::Vec2i64, 4>	   corners{
+			{{centre.x - kHalf, centre.y - kHalf}, {centre.x + kHalf, centre.y - kHalf}, {centre.x + kHalf, centre.y + kHalf}, {centre.x - kHalf, centre.y + kHalf}}
+		};
+		const std::vector<construction::SegmentId> walls = buildWalls(corners, true);
+		const EntityID							   wall = world->createEntity();
+		ecs::setPosition(*world, wall, kLanding + kStart + glm::vec2{0.0F, -1.5F});
+		world->addComponent<Structure>(wall, Structure{StructureKind::Wall, static_cast<uint64_t>(walls.front())});
+		StructureBlueprint blueprint;
+		blueprint.phase = StructureBlueprint::BuildPhase::Complete;
+		blueprint.workTotal = 20.0F;
+		blueprint.workDone = 20.0F;
+		blueprint.demolishing = true;
+		world->addComponent<StructureBlueprint>(wall, std::move(blueprint));
+		bool removed = false;
+		actions.setStructureDeconstructedCallback([&](EntityID entity) {
+			removed = construction.removeSegment(walls.front());
+			world->destroyEntity(entity);
+		});
+
+		const auto colonist = addBuilder(kStart);
+		makeHuman(colonist);
+		rememberWalls(colonist, walls);
+		setNeedValue(colonist, "thirst", 0.5F);
+		nav->finishPendingBuilds();
+
+		int failedRoutes = 0;
+		for (int tick = 0; tick < 1200 && !removed; ++tick) {
+			const NavState before = getTask(colonist)->navState;
+			world->update(kTick);
+			failedRoutes += getTask(colonist)->navState == NavState::CantFindWayTo && before != NavState::CantFindWayTo ? 1 : 0;
+		}
+		EXPECT_GT(failedRoutes, 0) << "test setup: the walls are to stop him";
+		ASSERT_TRUE(removed) << "he never took the wall down: " << getTask(colonist)->reason;
+		const auto fromStart = [&] { return glm::distance(world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point), kStart); };
+		const auto searchesOutside = [&] { return fromStart() > 3.0F && getTask(colonist)->chain.searches(); };
+		for (int tick = 0; tick < 600 && !searchesOutside(); ++tick) {
+			world->update(kTick);
+		}
+		EXPECT_TRUE(searchesOutside()) << fromStart() << " m from his pen's middle: " << getTask(colonist)->reason;
+	}
+
 	// A built door's centre is in its doorway, ground he walks: ordered demolished, he is routed there, its
 	// own stand point, with no stand point beside the wall.
 	TEST_F(AIDecisionWallTest, ABuiltDoorOrderedDemolishedIsRoutedToItsDoorway) {
@@ -9378,6 +10123,17 @@ namespace ecs::test {
 		}
 		EXPECT_GT(nav->routeStats().requests, asked) << "he never wandered";
 		EXPECT_GT(wanders, 0);
+
+		// Nor is a place he slept at over there one to idle about: he can't get to it.
+		LastPlaces& last = world->getComponent<Memory>(colonist)->lastPlaces;
+		last.note(assets::CandidateSource::PlaceSlept, fromLanding(0.0F, 7.0F));
+		last.note(assets::CandidateSource::PlaceWorked, fromLanding(3.0F, 1.5F));
+		last.idle.reset();
+		for (int i = 0; i < 300 && !last.idle.has_value(); ++i) {
+			world->update(kTick);
+		}
+		ASSERT_TRUE(last.idle.has_value());
+		EXPECT_EQ(last.idle->drawnFrom, assets::CandidateSource::PlaceWorked);
 		EXPECT_EQ(nav->routeStats().answeredAtOnce, refused) << "a wander point was refused at once";
 	}
 
@@ -10385,6 +11141,19 @@ namespace ecs::test {
 
 		[[nodiscard]] float recreation(EntityID colonist) { return getNeeds(colonist)->get("recreation").value; }
 
+		void setRecreationRow(EntityID colonist, WorkPrioritySetting setting) {
+			setWorkPriority(*world, library.workRows, colonist, library.findWorkRow("recreation"), setting);
+		}
+
+		/// Runs until his next decision, so the one after it is an interval off.
+		void letHimDecide(EntityID colonist) {
+			const float before = getTrace(colonist)->lastEvaluationTime;
+			for (int i = 0; i < 20 && getTrace(colonist)->lastEvaluationTime == before; ++i) {
+				world->update(kTick);
+			}
+			EXPECT_NE(getTrace(colonist)->lastEvaluationTime, before) << "he never decided";
+		}
+
 		/// Runs until the colonist enjoys nature, and answers where he went.
 		std::optional<glm::vec2> walkOutToEnjoyNature(EntityID colonist) {
 			std::optional<glm::vec2> spot;
@@ -10423,6 +11192,59 @@ namespace ecs::test {
 		EXPECT_FALSE(enjoyingNature(colonist)) << "still at it past two game hours";
 		EXPECT_GE(ticks, 1190) << "stopped before two game hours";
 		EXPECT_NEAR(recreation(colonist) - atStart, 8.8F, 0.15F) << "two game hours paid other than 10 less the drain";
+	}
+
+	// His number for Recreation moves the level he goes at, 8 points a step from 30: below 62 at 1, and at 9 not before it
+	// is urgent, at 20. Out at 1, he is not turned back where his walk ends for a need that is over 30.
+	TEST_F(EnjoyNatureTest, HisNumberForRecreationMovesTheLevelHeGoesAt) {
+		const EntityID colonist = createTester(kStart);
+		nav->finishPendingBuilds();
+		setRecreationRow(colonist, workPriorityAt(9));
+		letHimDecide(colonist);
+		EXPECT_FALSE(goingOutForNature(colonist)) << "at 9 he went at 25";
+		EXPECT_EQ(recreationOption(colonist)->threshold, 20.0F) << "his trace shows the level he goes at";
+		setNeedValue(colonist, "recreation", 19.0F);
+		letHimDecide(colonist);
+		EXPECT_TRUE(goingOutForNature(colonist)) << "at 9 he stayed away from an urgent need";
+
+		const EntityID other = createTester(kStart + glm::vec2{6.0F, 0.0F});
+		setNeedValue(other, "recreation", 60.0F);
+		setRecreationRow(other, workPriorityOn());
+		letHimDecide(other);
+		EXPECT_FALSE(goingOutForNature(other)) << "on, he went at 60";
+		setRecreationRow(other, workPriorityAt(1));
+		EXPECT_TRUE(walkOutToEnjoyNature(other).has_value()) << "at 1 he never enjoyed nature at 60";
+		EXPECT_EQ(recreationOption(other)->threshold, 62.0F);
+	}
+
+	// Recreation forbidden is not offered however low it falls, and falling does not send him to decide; he counts as out
+	// of work, since it is no need he looks to meet. Allowed again he goes at once; forbidden again on the way, he doesn't start.
+	TEST_F(EnjoyNatureTest, ForbiddenRecreationIsNeverOffered) {
+		const EntityID colonist = createTester(kStart);
+		nav->finishPendingBuilds();
+		setNeedValue(colonist, "recreation", 60.0F);
+		setRecreationRow(colonist, kWorkForbidden);
+		letHimDecide(colonist);
+		const float decidedAt = getTrace(colonist)->lastEvaluationTime;
+		setNeedValue(colonist, "recreation", 0.0F);
+		world->update(kTick);
+		EXPECT_EQ(getTrace(colonist)->lastEvaluationTime, decidedAt) << "a need he may not see to had him decide";
+		letHimDecide(colonist);
+		EXPECT_FALSE(goingOutForNature(colonist));
+		ASSERT_NE(recreationOption(colonist), nullptr);
+		EXPECT_EQ(recreationOption(colonist)->status, OptionStatus::Satisfied);
+
+		setRecreationRow(colonist, workPriorityOn());
+		world->update(kTick);
+		EXPECT_TRUE(goingOutForNature(colonist));
+		setRecreationRow(colonist, kWorkForbidden);
+		EXPECT_FALSE(walkOutToEnjoyNature(colonist).has_value()) << "he began it with it forbidden";
+		EXPECT_FALSE(goingOutForNature(colonist));
+		getTask(colonist)->clear();
+		EXPECT_TRUE(isIdle(*world, library, colonist)) << "a need he may not see to counted as one he can't meet";
+		leaveColony(*world, colonist);
+		world->update(kTick);
+		EXPECT_TRUE(goingOutForNature(colonist)) << "the table still held one who left the colony";
 	}
 
 	// While he acts, the decision's option for his Recreation is the spot he stands on, at every decision: the place
@@ -10510,6 +11332,88 @@ namespace ecs::test {
 		}
 		EXPECT_GT(getNeeds(colonist)->get("hunger").value, 5.0F) << "never ate";
 		EXPECT_GE(recreation(colonist), gained - 0.4F) << "lost the Recreation he gained, less what drains over the 25-minute meal";
+	}
+
+	// Two kinds of recreation, one right by him and one a walk away.
+	class KindsOfRecreationTest : public EnjoyNatureTest {
+	  protected:
+		static constexpr const char* kKinds = R"(<behavior id="playing" label="Playing">
+  <need id="recreation" label="Recreation" seek="30" urgent="20" critical="10"><drains perGameMinute="0.01"/>
+    <satisfiedBy chain="juggle"/><satisfiedBy chain="stroll"/></need>
+  <query id="far_spot" pick="weighted">
+    <from place="around" minRadius="20" radius="30" count="8"/>
+    <exclude fact="distance" above="30"/>
+  </query>
+  <chain id="juggle"><do action="human/enjoy_nature"/></chain>
+  <chain id="stroll"><go query="far_spot"/><do action="human/enjoy_nature"/></chain>
+</behavior>)";
+		static constexpr const char* kPlayer = R"(<AssetDefinitions><AssetDef><defName>Tester</defName><assetType>simple</assetType>
+  <creature mood="false"><behavior id="test/playing"/></creature>
+</AssetDef></AssetDefinitions>)";
+
+		void writeEntries(const ecs::testing::SyntheticEntries& written) override {
+			written.write("behaviors/test/playing.xml", kKinds);
+			written.write("creatures/Tester/Tester.xml", kPlayer);
+			written.write(
+				"work/rows.xml",
+				R"(<colonyWork><row id="recreation" label="Recreation"><match need="recreation"/>)"
+				R"(<row id="juggle" label="Juggle"><match chain="test/juggle"/></row>)"
+				R"(<row id="stroll" label="Stroll"><match chain="test/stroll"/></row></row></colonyWork>)"
+			);
+		}
+	};
+
+	// He takes the kind right by him, and the one a walk away once the player favors it. The favorite scores what it would
+	// with nothing set, so Recreation ranks no higher against a need that isn't in the table.
+	TEST_F(KindsOfRecreationTest, TheNumbersPickTheKindOfRecreation) {
+		const EntityID colonist = createTester(kStart);
+		nav->finishPendingBuilds();
+		world->update(kTick);
+		EXPECT_TRUE(ecs::testing::isRunning(library, *getTask(colonist), "test/juggle"));
+
+		setWorkPriority(*world, library.workRows, colonist, library.findWorkRow("stroll"), workPriorityAt(1));
+		letHimDecide(colonist);
+		EXPECT_TRUE(ecs::testing::isRunning(library, *getTask(colonist), "test/stroll"));
+		for (const EvaluatedOption& option : getTrace(colonist)->options) {
+			const bool favorite = option.row == library.findWorkRow("stroll");
+			EXPECT_EQ(option.workPriorityBonus, favorite ? 0.0F : -workPriorityPoints(workPriorityAt(1)));
+		}
+	}
+
+	// One kind of recreation forbidden and another allowed, the need is still his to meet: turning critical, it has him
+	// decide at once, and he goes for the kind he may.
+	TEST_F(KindsOfRecreationTest, OneKindForbiddenLeavesTheNeedToTheOther) {
+		const EntityID colonist = createTester(kStart);
+		nav->finishPendingBuilds();
+		setNeedValue(colonist, "recreation", 60.0F);
+		setWorkPriority(*world, library.workRows, colonist, library.findWorkRow("juggle"), kWorkForbidden);
+		letHimDecide(colonist);
+		const float decidedAt = getTrace(colonist)->lastEvaluationTime;
+		setNeedValue(colonist, "recreation", 5.0F);
+		world->update(kTick);
+		EXPECT_NE(getTrace(colonist)->lastEvaluationTime, decidedAt) << "not sent to decide at once";
+		EXPECT_TRUE(ecs::testing::isRunning(library, *getTask(colonist), "test/stroll"));
+		EXPECT_EQ(needsForbiddenTo(*world, colonist), 0);
+	}
+
+	// Two kinds of recreation, the work table listing only the one a walk away.
+	class UnlistedKindOfRecreationTest : public KindsOfRecreationTest {
+	  protected:
+		void writeEntries(const ecs::testing::SyntheticEntries& written) override {
+			KindsOfRecreationTest::writeEntries(written);
+			written.write("work/rows.xml", R"(<colonyWork><row id="stroll" label="Stroll"><match chain="test/stroll"/></row></colonyWork>)");
+		}
+	};
+
+	// A kind the table doesn't list counts as on, so the number of the one it does list picks between them.
+	TEST_F(UnlistedKindOfRecreationTest, TheNumberOfTheListedKindWeighsAgainstTheUnlistedOne) {
+		const EntityID colonist = createTester(kStart);
+		nav->finishPendingBuilds();
+		world->update(kTick);
+		EXPECT_TRUE(ecs::testing::isRunning(library, *getTask(colonist), "test/juggle")) << "the one right by him";
+		setWorkPriority(*world, library.workRows, colonist, library.findWorkRow("stroll"), workPriorityAt(1));
+		letHimDecide(colonist);
+		EXPECT_TRUE(ecs::testing::isRunning(library, *getTask(colonist), "test/stroll")) << "the one the player favors";
 	}
 
 	// A need whose place query turns to answering nothing while he walks (every place excluded once he is cold): the

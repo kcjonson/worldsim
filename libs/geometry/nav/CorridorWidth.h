@@ -1,9 +1,17 @@
 #pragma once
 
-// The Demyen-Buro corridor width search, shared by NavMesh.cpp (the stored widths, against
-// common-knowledge obstacles) and PathQuery.cpp (a query's widths, against what its belief
-// blocks). One algorithm, its obstacle predicate a template parameter so it inlines. Internal
-// to geometry/nav: nothing outside those two files includes it.
+// The Demyen-Buro corridor width search, shared by the stored widths (storedWidths, against
+// common-knowledge obstacles and against every wall) and a path query's (PathSearch.h, against
+// what its belief blocks). One algorithm, its obstacle predicate a template parameter so it
+// inlines. Internal to geometry: only the meshes and the path queries include it.
+//
+// It reads a mesh through a View: triangle(t), and vertex(v) as a point to measure from. A NavView
+// gives whole millimetres and every measure is exact. On the round planet readFrom puts a flat
+// frame at the apex and vertex(v) gives millimetres in it, as doubles (globe/ApexView.h).
+//
+// Demyen's search counts on every fixed edge being an obstacle, which a wall the predicate leaves
+// out isn't: past one of those a width can come out too wide or too narrow. The round planet's
+// acrossBase measures the wedge itself and counts on no such thing.
 //
 // Grounded in Demyen 2006, "Efficient Triangulation-Based Pathfinding", sec. 4.1 (Algorithms
 // 1-3). The width between two edges of a triangle that share apex C is the diameter of the
@@ -36,6 +44,10 @@
 #include "../core/Vec2i64.h"
 #include "NavMesh.h"
 
+#include <glm/geometric.hpp>
+#include <glm/vec2.hpp>
+
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -67,8 +79,8 @@ namespace geometry::nav::corridor {
 	// The blocked face of edge e of triangle ti when the edge is an obstacle edge, else kNoFace.
 	// An edge is an obstacle edge iff exactly one of the two faces it separates is blocked, and
 	// outside the mesh (neighbor == -1) is blocked, so the mesh edge's face is kOutsideMesh.
-	template <typename Blocked>
-	std::int32_t obstacleFaceOfEdge(const NavView& view, Blocked& blocked, std::int32_t ti, int e) {
+	template <typename View, typename Blocked>
+	std::int32_t obstacleFaceOfEdge(const View& view, Blocked& blocked, std::int32_t ti, int e) {
 		const bool		   self		= blocked(ti);
 		const std::int32_t neighbor = view.triangle(ti).neighbor[static_cast<std::size_t>(e)];
 		const bool		   other	= neighbor < 0 || blocked(neighbor);
@@ -78,15 +90,15 @@ namespace geometry::nav::corridor {
 		return self ? ti : neighbor;
 	}
 
-	template <typename Blocked>
-	bool isObstacleEdge(const NavView& view, Blocked& blocked, std::int32_t ti, int e) {
+	template <typename View, typename Blocked>
+	bool isObstacleEdge(const View& view, Blocked& blocked, std::int32_t ti, int e) {
 		return obstacleFaceOfEdge(view, blocked, ti, e) != kNoFace;
 	}
 
 	// The blocked face of the first obstacle edge vertex `vertex` of triangle ti ends, or kNoFace: a
 	// walk round its fan, one way and then, when that meets the mesh edge, the other.
-	template <typename Blocked>
-	std::int32_t obstacleFaceAtVertex(const NavView& view, Blocked& blocked, std::int32_t ti, std::uint32_t vertex) {
+	template <typename View, typename Blocked>
+	std::int32_t obstacleFaceAtVertex(const View& view, Blocked& blocked, std::int32_t ti, std::uint32_t vertex) {
 		auto corner = [&](std::int32_t triangle) {
 			const NavTriangle& tri = view.triangle(triangle);
 			return tri.v[0] == vertex ? 0 : (tri.v[1] == vertex ? 1 : 2);
@@ -218,25 +230,66 @@ namespace geometry::nav::corridor {
 		return lineDistanceBelow(point, from, to, bound);
 	}
 
+	inline std::int64_t floorLength(const Vec2i64& offset) {
+		return floorSqrtSquared(dot(offset, offset));
+	}
+
+	// The view a width at vertex `apex` is measured in. On a mesh with a period every read is
+	// relative to the apex (nav-mesh-variable-resolution.md 4.13). The arithmetic is exact, so a
+	// plane needs no shift.
+	inline NavView readFrom(const NavView& view, std::uint32_t apex) {
+		return view.periodMm != 0 ? view.from(view.vertices[apex]) : view;
+	}
+
+	// The same measures in a frame's millimetres. Near the frame's origin, where a width is, they
+	// are good to a millionth of one however long the edges are.
+	inline double lineCross(const glm::dvec2& edge, const glm::dvec2& offset) {
+		return edge.x * offset.y - edge.y * offset.x;
+	}
+
+	inline std::int64_t floorLength(const glm::dvec2& offset) {
+		return static_cast<std::int64_t>(std::sqrt(glm::dot(offset, offset)));
+	}
+
+	inline bool lengthBelow(const glm::dvec2& offset, std::int64_t bound) {
+		return glm::dot(offset, offset) < static_cast<double>(bound) * static_cast<double>(bound);
+	}
+
+	inline bool lineDistanceBelow(const glm::dvec2& point, const glm::dvec2& from, const glm::dvec2& to, std::int64_t bound) {
+		const glm::dvec2 edge = to - from;
+		const double	 cross = lineCross(edge, point - from);
+		return cross * cross < static_cast<double>(bound) * static_cast<double>(bound) * glm::dot(edge, edge);
+	}
+
+	inline bool segmentDistanceBelow(const glm::dvec2& point, const glm::dvec2& from, const glm::dvec2& to, std::int64_t bound) {
+		if (glm::dot(point - from, to - from) <= 0.0) {
+			return lengthBelow(point - from, bound);
+		}
+		if (glm::dot(point - to, from - to) <= 0.0) {
+			return lengthBelow(point - to, bound);
+		}
+		return lineDistanceBelow(point, from, to, bound);
+	}
+
 	// Demyen Algorithm 2: SearchWidth. Walk across non-obstacle edges from apex C, bounded above
 	// by the closest obstacle found so far (`bound`, a floored mm distance), returning the
 	// tightened bound. `ti`/`e` is the edge being entered. The visit marks only guard against a
 	// non-Delaunay sliver: Demyen proves (Thm 4.3.4/4.3.6) a CDT width search never revisits a
 	// triangle, and an already-visited triangle was fully explored from this apex, so no obstacle
 	// is dropped.
-	template <typename Blocked, typename FirstVisit>
+	template <typename View, typename Blocked, typename FirstVisit, typename Point>
 	Width searchWidth(
-		const NavView& view,
-		Blocked&	   blocked,
-		FirstVisit&	   firstVisit,
-		const Vec2i64& apexPoint,
+		const View&	 view,
+		Blocked&	 blocked,
+		FirstVisit&	 firstVisit,
+		const Point& apexPoint,
 		std::int32_t   ti,
 		int			   e,
 		Width		   bound
 	) {
 		const NavTriangle& tri = view.triangle(ti);
-		const Vec2i64&	   from = view.vertex(tri.v[static_cast<std::size_t>(e)]);
-		const Vec2i64&	   to = view.vertex(tri.v[static_cast<std::size_t>((e + 1) % 3)]);
+		const auto		   from = view.vertex(tri.v[static_cast<std::size_t>(e)]);
+		const auto		   to = view.vertex(tri.v[static_cast<std::size_t>((e + 1) % 3)]);
 
 		// Prune: if the foot of the perpendicular from the apex to the edge's line is off the edge,
 		// nothing across this edge is in the wedge (Demyen Fig. 4.13-4.14) but the nearer end,
@@ -244,10 +297,10 @@ namespace geometry::nav::corridor {
 		const bool atFrom = obtuseAt(apexPoint, from, to);
 		if (atFrom || obtuseAt(apexPoint, to, from)) {
 			const std::uint32_t nearEnd = tri.v[static_cast<std::size_t>(atFrom ? e : (e + 1) % 3)];
-			const Vec2i64&		nearPoint = view.vertex(nearEnd);
+			const auto			nearPoint = view.vertex(nearEnd);
 			if (lengthBelow(nearPoint - apexPoint, bound.mm)) {
 				if (const std::int32_t face = obstacleFaceAtVertex(view, blocked, ti, nearEnd); face != kNoFace) {
-					return {floorSqrtSquared(dot(nearPoint - apexPoint, nearPoint - apexPoint)), face};
+					return {floorLength(nearPoint - apexPoint), face};
 				}
 			}
 			return bound;
@@ -283,24 +336,44 @@ namespace geometry::nav::corridor {
 		return out;
 	}
 
+	// The rest of widthAt: what lies across the edge opposite the apex, `width` being what the
+	// triangle's own corners allow.
+	template <typename Blocked, typename FirstVisit>
+	Width acrossBase(const NavView& view, Blocked& blocked, FirstVisit& firstVisit, std::int32_t ti, int apex, Width width) {
+		const NavTriangle& tri			= view.triangle(ti);
+		const int		   oppositeEdge = (apex + 1) % 3;
+		const Vec2i64	   apexPoint	= view.vertex(tri.v[static_cast<std::size_t>(apex)]);
+		const Vec2i64	   baseStart	= view.vertex(tri.v[static_cast<std::size_t>(oppositeEdge)]);
+		const Vec2i64	   baseEnd		= view.vertex(tri.v[static_cast<std::size_t>((apex + 2) % 3)]);
+		// An obtuse base angle: the nearer base vertex is the closest obstacle in the wedge, and
+		// crossing the opposite edge would leave it.
+		if (obtuseAt(apexPoint, baseStart, baseEnd) || obtuseAt(apexPoint, baseEnd, baseStart)) {
+			return width;
+		}
+		if (lineDistanceBelow(apexPoint, baseStart, baseEnd, width.mm)) {
+			if (const std::int32_t face = obstacleFaceOfEdge(view, blocked, ti, oppositeEdge); face != kNoFace) {
+				return {floorDistancePointToSegment(apexPoint, baseStart, baseEnd), face};
+			}
+		}
+		firstVisit(ti);
+		return searchWidth(view, blocked, firstVisit, apexPoint, ti, oppositeEdge, width);
+	}
+
 	// Demyen Algorithm 3, CalculateWidth, for the edge pair meeting at apex v[apex]: edges apex
 	// (C, A) and (apex+2)%3 (B, C), opposite edge (apex+1)%3 (A, B), with C apexPoint, A baseStart
 	// and B baseEnd. A base vertex bounds the
 	// width only when it ends an obstacle edge, and an edge's or vertex's obstacle status is read
 	// only when it is nearer than the bound, which keeps every read to triangles that come within
 	// maxClearanceMm of the apex. A width at or above maxClearanceMm reads kUnconstrainedWidth, set by
-	// no face. `view` must be resolved.
-	template <typename Blocked, typename FirstVisit>
-	Width widthAt(const NavView& viewIn, Blocked& blocked, FirstVisit& firstVisit, std::int32_t ti, int apex, std::int64_t maxClearanceMm) {
-		// On a mesh with a period every read is relative to the apex (nav-mesh-variable-resolution.md
-		// 4.13). The arithmetic is exact, so a plane needs no shift.
-		const NavView view = viewIn.periodMm != 0 ? viewIn.from(viewIn.vertices[viewIn.triangle(ti).v[static_cast<std::size_t>(apex)]]) : viewIn;
+	// no face. `view` is what readFrom gives for the apex.
+	template <typename View, typename Blocked, typename FirstVisit>
+	Width widthFrom(const View& view, Blocked& blocked, FirstVisit& firstVisit, std::int32_t ti, int apex, std::int64_t maxClearanceMm) {
 		const NavTriangle& tri = view.triangle(ti);
 		const int		   oppositeEdge = (apex + 1) % 3;
 		const int		   closingEdge = (apex + 2) % 3;
-		const Vec2i64&	   apexPoint = view.vertex(tri.v[static_cast<std::size_t>(apex)]);
-		const Vec2i64&	   baseStart = view.vertex(tri.v[static_cast<std::size_t>(oppositeEdge)]);
-		const Vec2i64&	   baseEnd = view.vertex(tri.v[static_cast<std::size_t>(closingEdge)]);
+		const auto		   apexPoint = view.vertex(tri.v[static_cast<std::size_t>(apex)]);
+		const auto		   baseStart = view.vertex(tri.v[static_cast<std::size_t>(oppositeEdge)]);
+		const auto		   baseEnd = view.vertex(tri.v[static_cast<std::size_t>(closingEdge)]);
 		auto			   capped = [&](Width width) {
 			  return width.mm >= maxClearanceMm ? Width{kUnconstrainedWidth, kNoFace} : width;
 		};
@@ -309,33 +382,28 @@ namespace geometry::nav::corridor {
 		if (lengthBelow(baseStart - apexPoint, width.mm)) {
 			if (const std::int32_t face = obstacleFaceAtVertex(view, blocked, ti, tri.v[static_cast<std::size_t>(oppositeEdge)]);
 				face != kNoFace) {
-				width = {floorSqrtSquared(dot(baseStart - apexPoint, baseStart - apexPoint)), face};
+				width = {floorLength(baseStart - apexPoint), face};
 			}
 		}
 		if (lengthBelow(baseEnd - apexPoint, width.mm)) {
 			if (const std::int32_t face = obstacleFaceAtVertex(view, blocked, ti, tri.v[static_cast<std::size_t>(closingEdge)]);
 				face != kNoFace) {
-				width = {floorSqrtSquared(dot(baseEnd - apexPoint, baseEnd - apexPoint)), face};
+				width = {floorLength(baseEnd - apexPoint), face};
 			}
 		}
-		// An obtuse base angle: the nearer base vertex is the closest obstacle in the wedge, and
-		// crossing the opposite edge would leave it.
-		if (obtuseAt(apexPoint, baseStart, baseEnd) || obtuseAt(apexPoint, baseEnd, baseStart)) {
-			return capped(width);
-		}
-		if (lineDistanceBelow(apexPoint, baseStart, baseEnd, width.mm)) {
-			if (const std::int32_t face = obstacleFaceOfEdge(view, blocked, ti, oppositeEdge); face != kNoFace) {
-				return capped({floorDistancePointToSegment(apexPoint, baseStart, baseEnd), face});
-			}
-		}
-		firstVisit(ti);
-		return capped(searchWidth(view, blocked, firstVisit, apexPoint, ti, oppositeEdge, width));
+		return capped(acrossBase(view, blocked, firstVisit, ti, apex, width));
+	}
+
+	// The same through a resolved view of the whole mesh.
+	template <typename View, typename Blocked, typename FirstVisit>
+	Width widthAt(const View& view, Blocked& blocked, FirstVisit& firstVisit, std::int32_t ti, int apex, std::int64_t maxClearanceMm) {
+		return widthFrom(readFrom(view, view.triangle(ti).v[static_cast<std::size_t>(apex)]), blocked, firstVisit, ti, apex, maxClearanceMm);
 	}
 
 	// Whether `test(triangle)` holds for a triangle of the fan round vertex `vertex` of ti: a walk one
 	// way round and then, when that meets the mesh edge, the other.
-	template <typename Test>
-	bool anyAroundVertex(const NavView& view, std::int32_t ti, std::uint32_t vertex, Test&& test) {
+	template <typename View, typename Test>
+	bool anyAroundVertex(const View& view, std::int32_t ti, std::uint32_t vertex, Test&& test) {
 		auto corner = [&](std::int32_t triangle) {
 			const NavTriangle& tri = view.triangle(triangle);
 			return tri.v[0] == vertex ? 0 : (tri.v[1] == vertex ? 1 : 2);
@@ -363,19 +431,21 @@ namespace geometry::nav::corridor {
 		return false;
 	}
 
-	// Whether `point`, in or on unblocked triangle ti, is at least `radius` from every obstacle
-	// edge: a walk from ti across the non-obstacle edges that come within `radius` of c, every
+	// Whether corner `vertex` of unblocked triangle ti is at least `radius` from every obstacle
+	// edge: a walk from ti across the non-obstacle edges that come within `radius` of it, every
 	// edge it meets tested on squares. `queue` is the caller's scratch.
-	template <typename Blocked, typename FirstVisit>
+	template <typename View, typename Blocked, typename FirstVisit>
 	bool clearOfObstacles(
-		const NavView&			   view,
+		const View&				   viewIn,
 		Blocked&				   blocked,
 		FirstVisit&				   firstVisit,
 		std::int32_t			   ti,
-		const Vec2i64&			   point,
+		std::uint32_t			   vertex,
 		std::int64_t			   radius,
 		std::vector<std::int32_t>& queue
 	) {
+		const auto view = readFrom(viewIn, vertex);
+		const auto point = view.vertex(vertex);
 		queue.clear();
 		firstVisit(ti);
 		queue.push_back(ti);
@@ -383,8 +453,8 @@ namespace geometry::nav::corridor {
 			const std::int32_t triangle = queue[head];
 			const NavTriangle& tri = view.triangle(triangle);
 			for (int e = 0; e < 3; ++e) {
-				const Vec2i64& from = view.vertex(tri.v[static_cast<std::size_t>(e)]);
-				const Vec2i64& to = view.vertex(tri.v[static_cast<std::size_t>((e + 1) % 3)]);
+				const auto from = view.vertex(tri.v[static_cast<std::size_t>(e)]);
+				const auto to = view.vertex(tri.v[static_cast<std::size_t>((e + 1) % 3)]);
 				if (!segmentDistanceBelow(point, from, to, radius)) {
 					continue;
 				}
@@ -398,6 +468,64 @@ namespace geometry::nav::corridor {
 			}
 		}
 		return true;
+	}
+
+	// The stored widths of one apex (corridorWidthMm). `search` marks as many triangles as the mesh
+	// has slots.
+	template <typename View>
+	CorridorWidths storedWidths(const View& view, WidthSearch& search, std::int32_t ti, int apex, std::int64_t maxClearanceMm) {
+		auto restamp = [&search] {
+			// A wrapped stamp would match marks left by searches long ago.
+			if (++search.stamp == 0) {
+				search.visited.zero();
+				search.stamp = 1;
+			}
+		};
+		auto firstVisit = [&search](std::int32_t t) {
+			std::uint32_t& mark  = search.visited[static_cast<std::size_t>(t)];
+			const bool	   fresh = mark != search.stamp;
+			mark				 = search.stamp;
+			return fresh;
+		};
+		// The two predicates differ only on wall faces: a search that reads none gives both.
+		bool readWall  = false;
+		auto everyWall = [&view, &readWall](std::int32_t triangle) {
+			const NavTriangle& tri = view.triangle(triangle);
+			readWall			   = readWall || tri.faceBlocker > 0;
+			return tri.faceBlocker != kNoBlocker;
+		};
+		const auto fromApex = readFrom(view, view.triangle(ti).v[static_cast<std::size_t>(apex)]);
+		restamp();
+		const Width allWalls = widthFrom(fromApex, everyWall, firstVisit, ti, apex, maxClearanceMm);
+		CorridorWidths		  widths;
+		widths.allWalls = allWalls.mm;
+		if (allWalls.face == kOutsideMesh) {
+			widths.allWallsBlocker = kMeshEdgeBlocker;
+		} else if (allWalls.face != kNoFace) {
+			const NavTriangle& setter = view.triangle(allWalls.face);
+			widths.allWallsBlocker	  = setter.faceBlocker;
+			widths.allWallsDoor		  = setter.faceOpening != kNoOpening;
+		}
+		anyAroundVertex(view, ti, view.triangle(ti).v[static_cast<std::size_t>(apex)], [&](std::int32_t triangle) {
+			const NavTriangle& face = view.triangle(triangle);
+			if (face.faceBlocker <= 0) {
+				return false;
+			}
+			if (face.faceOpening != kNoOpening || (widths.apexWall != kNoBlocker && widths.apexWall != face.faceBlocker)) {
+				widths.apexWall = kMixedWallsBlocker;
+				return true;
+			}
+			widths.apexWall = face.faceBlocker;
+			return false;
+		});
+		widths.commonKnowledge = widths.allWalls;
+		if (readWall) {
+			// Water and placed obstacles. A path query measures the walls its belief holds.
+			auto blocked = [&view](std::int32_t triangle) { return isCommonKnowledgeTerrainFace(view.triangle(triangle)); };
+			restamp();
+			widths.commonKnowledge = widthFrom(fromApex, blocked, firstVisit, ti, apex, maxClearanceMm).mm;
+		}
+		return widths;
 	}
 
 } // namespace geometry::nav::corridor

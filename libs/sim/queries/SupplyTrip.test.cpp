@@ -80,6 +80,16 @@ namespace queries::test {
 		EXPECT_FLOAT_EQ(tripCostPerUnit(returnTrip(onTheWay, 4.0F)), (600.0F + 30.0F + 600.0F) * 0.8F / 4.0F);
 	}
 
+	// He walks to a tool once, however many sources fill the trip, and goods in hand are walked in before he goes for one.
+	TEST(SupplyTripTest, TheWalkForAToolCountsOnceAndGoodsInHandGoInBeforeIt) {
+		SupplyTrip byWayOfTheTool = outAndBack(kWoodyBush, 20.0F, 8.0F);
+		const float held = tripCostSeconds(byWayOfTheTool);
+		const float later = tripCostPerUnit(returnTrip(byWayOfTheTool, 8.0F));
+		byWayOfTheTool.walkToToolSeconds = 900.0F;
+		EXPECT_FLOAT_EQ(tripCostSeconds(byWayOfTheTool), held + 900.0F);
+		EXPECT_FLOAT_EQ(tripCostPerUnit(returnTrip(byWayOfTheTool, 8.0F)), later);
+	}
+
 	// The margin is worth its walk to the source, so it counts as often as that walk does.
 	TEST(SupplyTripTest, TheMarginMakesASourceThatMuchNearer) {
 		SupplyTrip nearer = outAndBack(pileOf(1.0F), 20.0F, 4.0F);

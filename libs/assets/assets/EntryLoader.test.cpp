@@ -156,6 +156,14 @@ namespace {
 </actions>)";
 
 	/// A small sample behavior whose one chain an idle row starts.
+	constexpr const char* kChangeChains = R"(<chain id="dress"><do action="dress"/></chain><chain id="undress"><do action="undress"/></chain>
+  <chain id="stow"><do action="stow"/></chain><chain id="regain"><go to="target"/><do action="stow"/></chain>
+  <action id="dress" on="clothes" seconds="1" interruptable="true"><wear/></action>
+  <action id="undress" on="armour" seconds="1" interruptable="true"><undress/></action>
+  <action id="stow" seconds="1" interruptable="false"><put/></action>)";
+	constexpr const char* kChange =
+		R"(<changeClothes putOn="dress" takeOff="undress" putAway="stow" takeBack="regain" rung="idle" putAwayWithin="9"/>)";
+
 	constexpr const char* kIdleSample = R"(<idle chain="go_there"/>
   <chain id="go_there"><go query="spot"/></chain>
   <query id="spot"><from place="here"/><weigh fact="distance" by="-1"/></query>)";
@@ -543,7 +551,7 @@ TEST_F(BehaviorLoaderTest, AChainNothingStartsLoadsWithAWarning) {
 		warnings(),
 		std::vector<std::string>{"[behaviors] test/sample.xml: <chain id=\"lonely\"> chain \"test/lonely\" is started by nothing: no need, "
 								 "idle row, work entry, "
-								 "order, or episode names it"}
+								 "order, episode, or change of clothes names it"}
 	);
 }
 
@@ -575,9 +583,14 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		{R"(<chain id="c"><go/></chain>)",
 		 "<chain id=\"c\"> step 1 <go> names neither a query nor a target; give exactly one of query and to"},
 		{R"(<chain id="c"><have item="Berry" capability="edible" fetch="c"/></chain>)",
-		 "<chain id=\"c\"> step 1 <have> names both an item and a capability; give exactly one"},
+		 "<chain id=\"c\"> step 1 <have> names more than one thing to have (item, capability); give exactly one of item, capability, tool"},
 		{R"(<chain id="c"><have fetch="c"/></chain>)",
-		 "<chain id=\"c\"> step 1 <have> names neither an item nor a capability; give exactly one"},
+		 "<chain id=\"c\"> step 1 <have> names nothing to have; give exactly one of item, capability, tool"},
+		{R"(<chain id="c"><have tool="source" fetch="c"/></chain>)",
+		 "<chain id=\"c\"> step 1 <have> tool is the one a work option's source takes to cut, which only a chain in work/ has"},
+		{R"(<query id="q"><from pile="tool"/><weigh fact="distance" by="-1"/></query>)",
+		 "<query id=\"q\"> row 1 <from> pile \"tool\" is the tool a work option's source takes to cut, which only a pile or container of a "
+		 "query in work/ has"},
 		{R"(<chain id="c"/>)", "<chain id=\"c\"> has no step"},
 		{R"(<chain id="c"><walk/></chain>)", "<chain id=\"c\">: unknown element <walk>"},
 		{R"(<chain id="c"><go to="target"><ends on="target_gone"/><ends on="target_gone"/></go></chain>)",
@@ -650,6 +663,15 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		 "<query id=\"q\"> row 1 <from> item \"Wod\" names no definition"},
 		{R"(<query id="q" pick="weighted"><from place="around" radius="8" count="1" minRadius="9"/><exclude fact="distance" above="8"/></query>)",
 		 "<query id=\"q\"> row 1 <from> minRadius must be below radius (8), got \"9\""},
+		{R"(<query id="q"><from place="slept" weight="2"/></query>)",
+		 "<query id=\"q\"> row 1 <from> weight reads only in a weighted draw (pick=\"weighted\")"},
+		{R"(<query id="q"><from place="here" within="9"/></query>)", "<query id=\"q\"> row 1 <from>: unknown attribute 'within'"},
+		{R"(<idle chain="go_there" about="spot"/><chain id="go_there"><go query="spot"/></chain>)" + spot,
+		 "<behavior id=\"sample\"> row 1 <idle> gives one of about and keepHours; give both or neither"},
+		{R"(<idle chain="go_there" about="spott" keepHours="4"/><chain id="go_there"><go query="spot"/></chain>)" + spot,
+		 "<behavior id=\"sample\"> row 1 <idle> about \"spott\" names no query"},
+		{R"(<idle chain="go_there" searchesFor="thrist"/><chain id="go_there"><go query="spot"/></chain>)" + spot,
+		 "<behavior id=\"sample\"> row 1 <idle> searchesFor \"thrist\" names no need of any behavior or creature"},
 		{R"(<query id="q"><from place="here"/><exclude fact="distance" above="1" below="2"/><weigh fact="distance" by="-1"/></query>)",
 		 "<query id=\"q\"> row 2 <exclude> gives both above and below; a row draws one line"},
 		// Actions.
@@ -800,6 +822,17 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		 "<behavior id=\"sample\"> <lowMood> <bursts> count the thoughts its <effect> chain \"burst_alone\" gives another, and it has no "
 		 "<think> to=\"target\" or to=\"witnesses\" outside a fetch"},
 		{R"(<chain id="c"><go to="target" follow="no"/></chain>)", "<chain id=\"c\"> step 1 <go> follow must be true or false, got \"no\""},
+		// A change of clothes names four chains and a rung, one to a behavior.
+		{std::string(kChangeChains) + R"(<changeClothes putOn="dress" takeOff="undress" takeBack="regain" rung="idle" putAwayWithin="9"/>)",
+		 "<behavior id=\"sample\"> <changeClothes> putAway is missing"},
+		{std::string(kChangeChains) + R"(<changeClothes putOn="dres" takeOff="undress" putAway="stow" takeBack="regain" rung="idle" putAwayWithin="9"/><need id="n" label="N" seek="3" urgent="2" critical="1"><drains perGameMinute="1"/><satisfiedBy chain="dress"/></need>)",
+		 "<behavior id=\"sample\"> <changeClothes> putOn \"dres\" names no chain"},
+		{std::string(kChangeChains) + R"(<changeClothes putOn="dress" takeOff="undress" putAway="stow" takeBack="regain" rung="low" putAwayWithin="9"/>)",
+		 "<behavior id=\"sample\"> <changeClothes> rung must be a rung of the ladder (survival, critical_need, low_mood, player_order, urgent_need, "
+		 "own_unfinished_work, committed_work, ordinary_need, opportunistic_work, idle), got \"low\""},
+		{std::string(kChangeChains) + R"(<changeClothes putOn="dress" takeOff="undress" putAway="stow" takeBack="regain" rung="idle" putAwayWithin="0"/>)",
+		 "<behavior id=\"sample\"> <changeClothes> putAwayWithin must be a number above 0, got \"0\""},
+		{std::string(kChangeChains) + kChange + kChange, "<behavior id=\"sample\"> has more than one <changeClothes>; a behavior holds one"},
 		// A weight's multiplier is bounded, so a per row raised to its term's value stays a number a draw is made over.
 		{open + R"(<weight when="x" multiply="101"/><effect chain="c"/><ends after="task"/><relief amount="none"/></lowMood>)" + lowMood,
 		 "<behavior id=\"sample\"> <lowMood> row 1 <weight> multiply must be a number from 0 to 100, got \"101\""},
@@ -1051,8 +1084,10 @@ TEST_F(ActionLoaderTest, GroupAndFolderMistakesNameTheFileAndTheEntry) {
 		 "<actionGroup id=\"pickup\"> action \"pickup\" is defined twice, first in [actions] shared.xml"},
 		{R"(<action id="lift" seconds="1" interruptable="false" motion=""><take/></action>)",
 		 "<action id=\"lift\"> motion must be letters, digits, and underscores, got \"\""},
+		{R"(<action id="lay_by" seconds="1" interruptable="true"><undress what="boots"/></action>)",
+		 "<action id=\"lay_by\"> effect 1 <undress> what must be one of gear, got \"boots\""},
 		{R"(<action id="lift" on="tree" seconds="1" interruptable="false"><take/></action>)",
-		 "<action id=\"lift\"> on must be a capability (" + capabilityNames() + "), loose_item, or packaged, got \"tree\""},
+		 "<action id=\"lift\"> on must be a capability (" + capabilityNames() + "), loose_item, packaged, clothes, or armour, got \"tree\""},
 	};
 	for (const Case& entry : cases) {
 		SCOPED_TRACE(entry.written);
@@ -1354,6 +1389,114 @@ TEST_F(WorkLoaderTest, TheChainWithoutHaulingCutsEndsInADropAndHoldsNoNeed) {
 		} else {
 			EXPECT_EQ(onlyError(), "[work] w.xml: <work id=\"w\"> <chain> withoutHauling \"leave\"" + entry.expected);
 		}
+	}
+}
+
+// A cut and the same cut with its goods left each begin by having the tool their source takes. Its fetch adds the one claim
+// a task still has room for, and getting it is no part of what the work is.
+TEST_F(WorkLoaderTest, ACutBeginsByHavingTheToolItsSourceTakes) {
+	write("config/actions/shared.xml", kSharedActions);
+	struct Parts {
+		std::string have = R"(<have tool="source" fetch="get_tool"/>)";
+		std::string fetch = R"(<go query="tool_to_get"/><do action="take" claims="source_quantity"/>)";
+		std::string rows = R"(<from pile="tool"/><from container="tool"/>)";
+		std::string source = "q";
+		std::optional<std::string> leavingHave;
+		std::string more;
+	};
+	const auto written = [&](const Parts& parts) {
+		write(
+			"config/work/w.xml",
+			R"(<colonyWork><row id="farming" label="Farming"/><query id="q"><from yields="goal"/><weigh fact="distance" by="-1"/></query>)"
+			R"(<query id="tool_to_get">)" + parts.rows + R"(<weigh fact="distance" by="-1"/></query><chain id="get_tool">)" + parts.fetch +
+				R"(</chain><chain id="carry">)" + parts.have +
+				R"(<go to="source"/><do action="harvest" claims="use"/><go to="destination"/><do action="deposit" claims="inbound in_flight" amount="carried"/></chain>)"
+				R"(<chain id="leave">)" + parts.leavingHave.value_or(parts.have) + R"(<go to="source"/><do action="harvest" claims="use"/><drop to="ground"/></chain>)"
+				R"(<work id="w" goal="harvest" category="farming" rung="committed_work"><source query=")" + parts.source +
+				R"("/><chain id="carry" withoutHauling="leave"/></work>)" + parts.more + "</colonyWork>"
+		);
+	};
+	written({});
+	const EntryLibrary library = clean().library;
+	const EntryHandle<ChainEntry> carry = library.findChain("carry");
+	ASSERT_NE(toolStepOf(library, carry), nullptr);
+	EXPECT_EQ(toolStepOf(library, carry)->fetch.handle, library.findChain("get_tool"));
+	EXPECT_EQ(toolStepOf(library, library.findChain("get_tool")), nullptr);
+	EXPECT_TRUE(library.queries[library.findQuery("tool_to_get").index].from.front().asksForTool());
+
+	// The walk or the harvest may be in a chain it runs.
+	const auto cutRunning = [](const std::string& steps, const std::string& ran) {
+		return R"(<work id="v" goal="harvest" category="farming" rung="committed_work"><source query="q"/><chain id="other"/></work>)"
+			   R"(<chain id="other"><have tool="source" fetch="get_tool"/>)" + steps + R"(</chain><chain id="part">)" + ran + "</chain>";
+	};
+	written({.more = cutRunning(R"(<go to="source"/><run chain="part"/>)", R"(<do action="harvest" claims="use"/>)")});
+	clean();
+	written({.more = cutRunning(R"(<run chain="part"/><do action="harvest" claims="use"/>)", R"(<go to="source"/>)")});
+	clean();
+
+	struct Mistake {
+		Parts		parts;
+		std::string expected;
+	};
+	const std::string notAFetch = "<chain id=\"get_tool\"> gets a tool, so it is two steps: a <go> to a query whose every <from> is "
+								  "pile=\"tool\" or container=\"tool\", and a <do> with claims=\"source_quantity\" and nothing else";
+	const std::string onlyTheFetch = " asks for a tool, which only the fetch of a <have tool=\"source\"> looks for";
+	const std::string onlyAFetch = "<chain id=\"get_tool\"> gets a tool, which only the fetch of a <have tool=\"source\"> does; ";
+	const std::string cutsItsSource =
+		" has the tool its source takes to cut, so the work has a <source> and the chain walks to it and harvests it";
+	const std::vector<Mistake> mistakes{
+		{{.have = R"(<have tool="destination" fetch="get_tool"/>)"},
+		 "<chain id=\"carry\"> step 1 <have> tool must be \"source\", the tool the option's source takes to cut, got \"destination\""},
+		{{.rows = R"(<from pile="tool"/><from container="goal"/>)"}, notAFetch},
+		{{.fetch = R"(<go query="tool_to_get"/><do action="take" claims="use"/>)"}, notAFetch},
+		{{.rows = R"(<from pile="tool"/><from yields="tool"/>)"},
+		 "<query id=\"tool_to_get\"> row 2 <from> yields \"tool\" is the tool a work option's source takes to cut, which only a pile "
+		 "or container of a query in work/ has"},
+		{{.source = "tool_to_get"}, "<work id=\"w\"> <source> query \"tool_to_get\"" + onlyTheFetch},
+		{{.leavingHave = ""},
+		 "<work id=\"w\"> chains \"carry\" and \"leave\" make the same cut, so both begin with the same <have tool=\"source\"> or neither does"},
+		{{.leavingHave = R"(<have tool="source" fetch="get_another"/>)",
+		  .more = R"(<chain id="get_another"><go query="tool_to_get"/><do action="take" claims="source_quantity"/></chain>)"},
+		 "<work id=\"w\"> chains \"carry\" and \"leave\" make the same cut, so both begin with the same <have tool=\"source\"> or neither does"},
+		{{.more = R"(<work id="v" goal="haul" category="farming" rung="committed_work"><chain id="get_tool"/></work>)"},
+		 onlyAFetch + "a work entry starts it"},
+		{{.more = R"(<work id="v" goal="haul" category="farming" rung="committed_work"><chain id="other"/></work>)"
+				  R"(<chain id="other"><run chain="get_tool"/></chain>)"},
+		 onlyAFetch + "<chain id=\"other\"> step 1 runs it"},
+		{{.more = R"(<work id="v" goal="haul" category="farming" rung="committed_work"><chain id="other"/></work>)"
+				  R"(<chain id="other"><have capability="edible" fetch="get_tool"/><go to="destination"/></chain>)"},
+		 onlyAFetch + "<chain id=\"other\"> step 1 runs it"},
+		{{.fetch = R"(<go query="tool_to_get"/><do action="pickup" claims="source_quantity"/>)"},
+		 "<chain id=\"get_tool\"> step 2 <do> action \"pickup\" takes nothing from storage, which query \"tool_to_get\" can return"},
+		{{.fetch = R"(<go query="tool_to_get"/><do action="deposit" claims="source_quantity"/>)"},
+		 "<chain id=\"get_tool\"> step 2 <do> action \"deposit\" takes nothing from loose_item, which query \"tool_to_get\" can return"},
+		{{.more = R"(<work id="v" goal="harvest" category="farming" rung="committed_work"><chain id="carry"/></work>)"},
+		 "<work id=\"v\"> chain \"carry\"" + cutsItsSource},
+		{{.more = R"(<work id="v" goal="haul" category="farming" rung="committed_work"><source query="q"/><chain id="other"/></work>)"
+				  R"(<chain id="other"><have tool="source" fetch="get_tool"/><go to="source"/><do action="pickup" claims="use"/></chain>)"},
+		 "<work id=\"v\"> chain \"other\"" + cutsItsSource},
+		{{.more = R"(<work id="v" goal="haul" category="farming" rung="committed_work"><source query="q"/><chain id="other"/></work>)"
+				  R"(<chain id="other"><have tool="source" fetch="get_tool"/><go to="destination"/><do action="harvest" claims="use"/></chain>)"},
+		 "<work id=\"v\"> chain \"other\"" + cutsItsSource},
+		{{.more = cutRunning(R"(<go to="source"/><run chain="part"/><do action="harvest" claims="use"/>)", R"(<go to="destination"/>)")},
+		 "<work id=\"v\"> chain \"other\"" + cutsItsSource},
+		{{.more = R"(<work id="v" goal="haul" category="farming" rung="committed_work"><chain id="other"/></work>)"
+				  R"(<chain id="other"><go query="tool_to_get"/></chain>)"},
+		 "<chain id=\"other\"> step 1 <go> query \"tool_to_get\"" + onlyTheFetch},
+		{{.more = R"(<work id="v" goal="haul" category="farming" rung="committed_work"><chain id="other"/></work>)"
+				  R"(<chain id="other"><go to="source"/><have tool="source" fetch="get_tool"/></chain>)"},
+		 "<chain id=\"other\"> step 2 <have> tool is chosen with the source, before he sets out, so it is the first step of a chain a work "
+		 "entry names"},
+		{{.more = R"(<work id="v" goal="haul" category="farming" rung="committed_work"><chain id="other"/></work>)"
+				  R"(<chain id="other"><run chain="leave"/></chain>)"},
+		 "<chain id=\"other\"> step 1 runs chain \"leave\", which begins with a <have tool=\"source\">; only a work entry runs one"},
+	};
+	for (const Mistake& mistake : mistakes) {
+		SCOPED_TRACE(mistake.expected);
+		written(mistake.parts);
+		const EntryLoad loaded = load();
+		ASSERT_FALSE(loaded.errors.empty());
+		EXPECT_EQ(loaded.errors.front(), "[work] w.xml: " + mistake.expected);
 	}
 }
 
@@ -1821,6 +1964,44 @@ TEST_F(CreatureLoaderTest, EachCreatureMistakeIsOneError) {
 			"[creatures] Cow/Cow.xml: <moodCost need=\"thrist\"> names a need the creature does not have",
 		})
 	);
+}
+
+TEST_F(CreatureLoaderTest, ACreatureChangesItsClothesOneWay) {
+	const std::string changing = std::string(kChangeChains) + kChange + "</behavior>";
+	write("config/behaviors/common/dressing.xml", "<behavior id=\"dressing\">" + changing);
+	cow(R"(<creature mood="false"><behavior id="common/dressing"/></creature>)");
+	const EntryLoad loaded = load({"Cow"});
+	ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
+	const ChangeClothesRow* row = changeClothesOf(loaded.library, *loaded.library.findCreature("Cow"));
+	ASSERT_NE(row, nullptr);
+	EXPECT_EQ(row->putOn.handle, loaded.library.findChain("common/dress"));
+	EXPECT_EQ(row->takeOff.handle, loaded.library.findChain("common/undress"));
+	EXPECT_EQ(row->putAway.handle, loaded.library.findChain("common/stow"));
+	EXPECT_EQ(row->takeBack.handle, loaded.library.findChain("common/regain"));
+	EXPECT_FLOAT_EQ(row->putAwayWithin, 9.0F);
+
+	write("config/behaviors/herbivore/dressing.xml", "<behavior id=\"dressing\">" + changing);
+	cow(R"(<creature mood="false"><behavior id="common/dressing"/><behavior id="herbivore/dressing"/></creature>)");
+	EXPECT_EQ(
+		cowError(), "[creatures] Cow/Cow.xml: <creature> includes two behaviors with a <changeClothes>, \"common/dressing\" and \"herbivore/dressing\"; a "
+					"creature changes its clothes one way"
+	);
+}
+
+TEST_F(CreatureLoaderTest, ACreatureThatLaysItsGearByCanPutItOnAgain) {
+	const std::string changing = std::string(kChangeChains) + kChange + "</behavior>";
+	write("config/behaviors/common/dressing.xml", "<behavior id=\"dressing\">" + changing);
+	write("config/behaviors/common/napping.xml", R"(<behavior id="napping"><idle chain="nap"/>
+  <chain id="nap"><run chain="settle"/></chain><chain id="settle"><go query="spot"/><do action="lay_by"/></chain>
+  <action id="lay_by" seconds="1" interruptable="true"><undress what="gear"/></action>
+  <query id="spot"><from place="here"/><weigh fact="distance" by="-1"/></query></behavior>)");
+	cow(R"(<creature mood="false"><behavior id="common/napping"/></creature>)");
+	EXPECT_EQ(
+		cowError(), "[creatures] Cow/Cow.xml: <creature> runs chain \"common/nap\", which takes its pack and armour off "
+					"(<undress what=\"gear\">), and no behavior it includes has a <changeClothes> to put them on again"
+	);
+	cow(R"(<creature mood="false"><behavior id="common/napping"/><behavior id="common/dressing"/></creature>)");
+	EXPECT_TRUE(load({"Cow"}).errors.empty());
 }
 
 TEST_F(CreatureLoaderTest, AMoodCostIsRequiredANumberAndZeroOrMore) {

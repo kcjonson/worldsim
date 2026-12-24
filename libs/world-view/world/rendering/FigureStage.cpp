@@ -75,16 +75,16 @@ namespace worldview {
 			return (low + high) / 2.0F;
 		}
 
-		/// The triangles of a run of `mesh`'s indices, which count from `firstVertex`, moved by `offset`.
-		cedar::TessellatedMesh runOf(const cedar::TessellatedMesh& mesh, size_t firstIndex, size_t indexCount, size_t firstVertex, glm::vec2 offset) {
+		/// The triangles of a run of `mesh`'s indices, moved by `offset`.
+		cedar::TessellatedMesh runOf(const cedar::TessellatedMesh& mesh, size_t firstIndex, size_t indexCount, glm::vec2 offset) {
 			constexpr uint32_t	   kUnplaced = std::numeric_limits<uint32_t>::max();
-			std::vector<uint32_t>  placedAt(mesh.vertices.size() - firstVertex, kUnplaced);
+			std::vector<uint32_t>  placedAt(mesh.vertices.size(), kUnplaced);
 			cedar::TessellatedMesh run;
 			run.indices.reserve(indexCount);
 			for (size_t index = firstIndex; index < firstIndex + indexCount; ++index) {
 				uint32_t& placed = placedAt[mesh.indices[index]];
 				if (placed == kUnplaced) {
-					const size_t vertex = firstVertex + mesh.indices[index];
+					const size_t vertex = mesh.indices[index];
 					placed = static_cast<uint32_t>(run.vertices.size());
 					run.vertices.emplace_back(mesh.vertices[vertex].x + offset.x, mesh.vertices[vertex].y + offset.y);
 					run.colors.push_back(mesh.hasColors() ? mesh.colors[vertex] : cedar::Color{1.0F, 1.0F, 1.0F, 1.0F});
@@ -101,12 +101,8 @@ namespace worldview {
 
 	} // namespace
 
-	const assets::AssetDefinition* shownFigure(const std::string& defName) {
-		const assets::AssetRegistry&   registry = assets::AssetRegistry::Get();
-		const assets::AssetDefinition* def = registry.getDefinition(defName);
-		if (def != nullptr && def->garment != nullptr) {
-			def = registry.getDefinition(def->garment->fits);
-		}
+	const assets::AssetDefinition* figureDefinition(const std::string& defName) {
+		const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(defName);
 		return def != nullptr && def->figure != nullptr ? def : nullptr;
 	}
 
@@ -202,9 +198,6 @@ namespace worldview {
 	assets::FigureLook shownLook(const std::string& defName, const FigurePicks& picks) {
 		const assets::AssetRegistry&   registry = assets::AssetRegistry::Get();
 		const assets::AssetDefinition& def = *registry.getDefinition(defName);
-		if (def.garment != nullptr) {
-			return personLook(def, &picks.body, nullptr);
-		}
 		const assets::OutfitDef* outfit = def.figure->outfit(picks.outfit); // none for a figure with no outfits
 		const ecs::WornLooks	 worn = outfit != nullptr ? ecs::wornOutfit(*outfit, registry) : ecs::WornLooks{};
 		return personLook(def, &picks.body, &worn);
@@ -330,7 +323,8 @@ namespace worldview {
 		const FigureKey&	   key = staging.key;
 		const float			   turn = figureTurn(key);
 		const float			   density = key.figure->detailLevels[key.level];
-		StagedFigure		   staged{.pose = figurePose(key, look)};
+		const FigureBuild	   built = figureBuild(key);
+		StagedFigure		   staged{.pose = figurePose(built, look)};
 		glm::vec2			   fromStage{0.0F}; // his origin over the ground
 		if (key.clip->lying) {
 			// The mesh is about his head: his hips are in the middle, as they stay where he stood when he lies down.
@@ -341,7 +335,7 @@ namespace worldview {
 		}
 		staged.figureOrigin =
 			assets::projectToView({fromStage, 0.0F}, assets::viewProjection(key.viewpoint, assets::GameViewConfig::Get().config()));
-		const assets::FigureMesh mesh = buildFigureMesh(key, look);
+		const assets::FigureMesh mesh = buildFigureMesh(built, look);
 		staged.vertices = mesh.mesh.vertices.size();
 		staged.triangles = mesh.mesh.getTriangleCount();
 		staged.slices = mesh.slices.size();
@@ -354,22 +348,22 @@ namespace worldview {
 		const glm::vec2 origin = staged.figureOrigin;
 		const auto		stripOf = [&](uint32_t templateId, uint32_t strip, glm::vec2 position) {
 			 const assets::ItemView& view = viewOf(templateId, staging.itemTurnQuanta, density);
-			 return strip < view.strips.size() ? runOf(view.mesh, view.strips[strip].firstIndex, view.strips[strip].indexCount, 0, origin + position)
+			 return strip < view.strips.size() ? runOf(view.mesh, view.strips[strip].firstIndex, view.strips[strip].indexCount, origin + position)
 											   : cedar::TessellatedMesh{};
 		};
 		if (!staging.drawsItem()) {
-			staged.pieces.push_back(runOf(mesh.mesh, 0, mesh.mesh.indices.size(), 0, origin));
+			staged.pieces.push_back(runOf(mesh.mesh, 0, mesh.mesh.indices.size(), origin));
 		} else if (staging.item->use == StageItem::Use::Carried) {
 			// Under the thing, the thing, over it.
 			const CratedItem&				  crated = cratedItem(staging.item->def->defName);
 			std::vector<assets::EntitySprite> records;
 			cratedRecords(crated, carriedGroundFromFigure(*mesh.carry, crateBox(crated)), staging.itemTurnQuanta, records, nullptr);
-			staged.pieces.push_back(runOf(mesh.mesh, 0, mesh.carry->indexCount, 0, origin));
+			staged.pieces.push_back(runOf(mesh.mesh, 0, mesh.carry->indexCount, origin));
 			for (const assets::EntitySprite& record : records) {
 				staged.pieces.push_back(stripOf(record.templateId, record.strip, record.position));
 			}
 			staged.pieces.push_back(
-				runOf(mesh.mesh, mesh.carry->indexCount, mesh.mesh.indices.size() - mesh.carry->indexCount, mesh.carry->vertexCount, origin)
+				runOf(mesh.mesh, mesh.carry->indexCount, mesh.mesh.indices.size() - mesh.carry->indexCount, origin)
 			);
 		} else {
 			const uint32_t					 templateId = registry.templateId(staging.item->def->defName, {});
@@ -386,10 +380,10 @@ namespace worldview {
 				}
 			}
 			if (mesh.slices.empty()) {
-				keyed.push_back({assets::figureKeyBeside(0.0F, mesh.minX, mesh.maxX, spans), runOf(mesh.mesh, 0, mesh.mesh.indices.size(), 0, origin)});
+				keyed.push_back({assets::figureKeyBeside(0.0F, mesh.minX, mesh.maxX, spans), runOf(mesh.mesh, 0, mesh.mesh.indices.size(), origin)});
 			}
 			for (const assets::FigureSlice& slice : mesh.slices) {
-				keyed.push_back({figureSliceKey(slice, item.y, 0.0F), runOf(mesh.mesh, slice.firstIndex, slice.indexCount, slice.firstVertex, origin)});
+				keyed.push_back({figureSliceKey(slice, item.y, 0.0F), runOf(mesh.mesh, slice.firstIndex, slice.indexCount, origin)});
 			}
 			std::ranges::stable_sort(keyed, {}, &KeyedPiece::key);
 			for (KeyedPiece& piece : keyed) {
