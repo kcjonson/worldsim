@@ -23,6 +23,8 @@ add_library(worldgen
     worldgen/sampling/PondNetwork2D.cpp
     worldgen/sampling/SpawnSite.cpp
     worldgen/sampling/LandingSite.cpp
+    worldgen/globe/LandingRules.cpp
+    worldgen/globe/PlaceLatLon.cpp
     worldgen/globe/PlanetBiomes.cpp
     worldgen/globe/PlanetLanding.cpp
     worldgen/globe/PlanetPonds.cpp

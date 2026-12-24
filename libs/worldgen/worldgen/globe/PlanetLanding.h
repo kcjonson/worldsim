@@ -1,16 +1,13 @@
 #pragma once
 
+#include "LandingRules.h"
 #include "PlanetWater.h"
-
-#include "worldgen/sampling/LandingSite.h"
-#include "worldgen/sampling/SpawnSite.h"
 
 #include <globe/Place.h>
 
 #include <vector>
 
-// Where a colony lands (docs/technical/landing-sites.md), by places on the globe. The rules, the ratings, and their names are
-// those of sampling/LandingSite.h and SpawnSite.h.
+// Where a colony lands (docs/technical/landing-sites.md), by places on the globe.
 
 namespace worldgen::globe {
 
