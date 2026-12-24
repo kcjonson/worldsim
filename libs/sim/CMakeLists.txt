@@ -122,8 +122,11 @@ add_library(sim
     construction/WallStand.cpp
     nav/NavInputBuilder.cpp
     nav/RouteQueue.cpp
+    nav/globe/GroundNear.cpp
     nav/globe/NavFeed.cpp
     nav/globe/NavOutlines.cpp
+    nav/globe/RouteQueue.cpp
+    nav/globe/StructureOutlines.cpp
     outfits/ChooseClothes.cpp
     outfits/ClothingConditions.cpp
     outfits/ColonyOutfits.cpp
