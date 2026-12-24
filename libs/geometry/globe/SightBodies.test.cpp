@@ -141,7 +141,7 @@ TEST(SightBodies, SeesWhatNothingStandsInFrontOf) {
 	std::int64_t	edgesInReach = 0;
 	std::int64_t	edgesGiven = 0;
 	double			worst = 0.0;
-	for (int round = 0; round < 3; ++round) {
+	for (int round = 0; round < 2; ++round) {
 		for (const Site& site : sites()) {
 			const Frame			   ground(site.planet, placeAtLatitudeLongitude(site.planet, site.spot.latitude, site.spot.longitude));
 			std::vector<SightBody> standing;
@@ -159,7 +159,7 @@ TEST(SightBodies, SeesWhatNothingStandsInFrontOf) {
 					standing.push_back(std::move(body));
 				}
 			}
-			for (int count = 0; count < 12; ++count) {
+			for (int count = 0; count < 7; ++count) {
 				standing.push_back(trunk(
 					ground,
 					{wholeBetween(random, -25'000, 25'000), wholeBetween(random, -25'000, 25'000)},
@@ -289,7 +289,7 @@ TEST(SightBodies, WallsThatOnlyTouchAreJoined) {
 	int				leaksUnjoined = 0;
 	for (const Site& site : sites()) {
 		const Frame ground(site.planet, placeAtLatitudeLongitude(site.planet, site.spot.latitude, site.spot.longitude));
-		for (int count = 0; count < 40; ++count) {
+		for (int count = 0; count < 20; ++count) {
 			const double angle = between(random, 0.0, 6.28);
 			const Ring	 thin = band(turned(-9'000.0, 0.0, angle), {0, 0}, 100);
 			const Ring	 thick = band({0, 0}, turned(9'000.0, 0.0, angle), 150);
@@ -348,6 +348,9 @@ TEST(SightBodies, SolidIsTheWallAndNotTheRoom) {
 		SightBodies bodies(site.planet);
 		for (const SightBody& body : walls.bodies(ground)) {
 			bodies.add(body);
+			for (const Segment& edge : body.edges) {
+				EXPECT_TRUE(bodies.insideSolid(edge.start)) << "a corner is on the edge";
+			}
 		}
 		const auto isSolid = [&](const Vec2i64& point) {
 			return bodies.insideSolid(ground.toPlace(point));

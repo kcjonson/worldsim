@@ -232,11 +232,13 @@ namespace geometry::globe {
 		return together.groundCovers(corners);
 	}
 
-	std::optional<Place> SeenGround::lastSeenToward(const Place& from, const Place& to, Waiting waiting) const {
+	std::optional<Place> SeenGround::lastSeenToward(const Place& from, const Place& to, Waiting waiting, std::int64_t* edgesRead) const {
 		if (isSeen(to, waiting)) {
 			return to;
 		}
-		// In stretches from the far end, each in a frame of its own, because no frame holds a line that goes far round.
+		// In stretches from the far end, each in a frame of its own. No frame holds a line that goes far round, and the box
+		// round a long stretch holds much that is nowhere near the line: a line over 6 km of explored ground took six times as
+		// long in one.
 		constexpr double kStretchMeters = 500.0;
 		const glm::dvec3 start = glm::normalize(glm::dvec3(directionOf(from)));
 		const glm::dvec3 end = glm::normalize(glm::dvec3(directionOf(to)));
@@ -260,7 +262,11 @@ namespace geometry::globe {
 			const Frame		 frame(planet, near);
 			const glm::dvec2 way = frame.toMeters(far) * kMillimeters;
 			along.assign({0.0, 1.0});
-			for (const Segment& edge : ground.meshEdgesNear(box)) {
+			const std::vector<Segment> edges = ground.meshEdgesNear(box);
+			if (edgesRead != nullptr) {
+				*edgesRead += static_cast<std::int64_t>(edges.size());
+			}
+			for (const Segment& edge : edges) {
 				meetings(way, frame.toMeters(edge.start) * kMillimeters, frame.toMeters(edge.end) * kMillimeters, along);
 			}
 			for (const SeenShape* shape : waiting) {

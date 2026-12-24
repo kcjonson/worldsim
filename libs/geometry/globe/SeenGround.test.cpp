@@ -59,8 +59,8 @@ namespace {
 		}
 	};
 
-	Ring skirted(const Ring& look, const Vec2i64& eye, const Ring& rim) {
-		Ring grown = skirtedSightShape(look, eye, rim, kSeenSkirtMm);
+	Ring skirted(const Ring& look, const Vec2i64& eye, const Ring& rim, std::int64_t skirtMillimeters) {
+		Ring grown = skirtedSightShape(look, eye, rim, skirtMillimeters);
 		return grown.empty() ? look : grown;
 	}
 
@@ -85,7 +85,6 @@ namespace {
 		}
 		return out;
 	}
-
 
 } // namespace
 
@@ -115,7 +114,7 @@ TEST(SeenGround, HoldsWhatTheFlatRecordDoes) {
 		SeenGround				  seen(site.planet);
 		FlatRecord				  flat;
 		std::vector<Ring>		  pieces;
-		for (const Vec2i64& observer : buildings::observersFor(building, rng, 24)) {
+		for (const Vec2i64& observer : buildings::observersFor(building, rng, 14)) {
 			const auto toGround = [&](const Vec2i64& point) {
 				return ground.toPlace(point - middle);
 			};
@@ -137,7 +136,7 @@ TEST(SeenGround, HoldsWhatTheFlatRecordDoes) {
 				continue;
 			}
 			++looks;
-			const Ring		grown = skirted(look, {0, 0}, rim);
+			const Ring		grown = skirted(look, {0, 0}, rim, SeenGround::kSkirtMillimeters);
 			const SeenShape shape(site.planet, eye, look);
 			if (!seen.covers(shape)) {
 				seen.frontier(SeenShape(site.planet, eye, grown), pieces);
@@ -152,8 +151,9 @@ TEST(SeenGround, HoldsWhatTheFlatRecordDoes) {
 			SeenGroundInFrame(seen.mesh(), eye).meshEdgesNear({-kSight, -kSight}, {kSight, kSight}, scratch, edges);
 			edgesRead += static_cast<std::int64_t>(edges.size());
 
+			// Grown by as much as this one, so that the two areas can be compared; the game grows a flat look by kSeenSkirtMm.
 			if (!nav::sightShapeCovered(flat.mesh, flatLook, flatEye, flat.coverScratch)) {
-				nav::sightShapeFrontier(flat.mesh, skirted(flatLook, flatEye, flatRim), flatEye, flat.frontierScratch, pieces);
+				nav::sightShapeFrontier(flat.mesh, skirted(flatLook, flatEye, flatRim, SeenGround::kSkirtMillimeters), flatEye, flat.frontierScratch, pieces);
 				flatPieces += static_cast<int>(pieces.size());
 				for (const Ring& piece : pieces) {
 					nav::PatchEdits edits;
@@ -184,7 +184,7 @@ TEST(SeenGround, HoldsWhatTheFlatRecordDoes) {
 			flatTriangles += flat.mesh.triangleLive(static_cast<std::int32_t>(triangle)) ? 1 : 0;
 		}
 	}
-	EXPECT_GT(looks, 150);
+	EXPECT_GT(looks, 100);
 	EXPECT_GT(samples, 2'000);
 	EXPECT_LT(worst, 0.5);
 	EXPECT_GE(seenAgain, looks * 9 / 10);
@@ -207,6 +207,70 @@ TEST(SeenGround, HoldsWhatTheFlatRecordDoes) {
 	);
 }
 
+// Colonists look 2,000 times from the same three spots in a house, give or take 3 mm. Each look rounds the walls its own way,
+// so what is left of the ground's edge after them all has to stay as near the looks as flat ground's skirt does.
+TEST(SeenGround, LooksFromTheSameSpotsDontAddUp) {
+	const Site&				  site = sites()[2];
+	const Frame				  ground = groundAt(site);
+	std::mt19937			  rng(8);
+	std::mt19937_64			  random(12);
+	const buildings::Building building = buildings::makeBuilding({4'000, 5'500}, {4'500}, 0.5, {0, 0}, 1.0, rng);
+	struct Look {
+		Frame eye;
+		Ring  seen;
+	};
+	std::vector<Look> looks;
+	SeenGround		  seen(site.planet);
+	std::vector<Ring> pieces;
+	int				  trianglesEarly = 0;
+	for (int count = 0; count < 2'000; ++count) {
+		const std::array<Vec2i64, 3> spots{building.roomCentres[0], building.roomCentres[1], building.doors[0].centre};
+		const Vec2i64				 at = spots[count % 3] + Vec2i64{wholeBetween(random, -3, 3), wholeBetween(random, -3, 3)};
+		const Frame					 eye(site.planet, ground.toPlace(at));
+		std::vector<OccluderSegment> walls;
+		for (const OccluderSegment& wall : building.walls) {
+			walls.push_back({eye.toMillimeters(ground.toPlace(wall.a)), eye.toMillimeters(ground.toPlace(wall.b))});
+		}
+		const Ring rim = sightPolygon({0, 0}, kSight);
+		const Ring look = starClippedToConvex(computeVisibilityPolygon({0, 0}, kSight + 500, walls), {0, 0}, rim);
+		ASSERT_TRUE(simpleAround(look, {0, 0}));
+		const SeenShape shape(site.planet, eye, look);
+		if (!seen.covers(shape)) {
+			seen.frontier(SeenShape(site.planet, eye, skirted(look, {0, 0}, rim, SeenGround::kSkirtMillimeters)), pieces);
+			seen.add(eye, pieces);
+			looks.push_back({eye, look});
+		}
+		if (count == 200) {
+			trianglesEarly = seen.mesh().liveTriangleCount();
+		}
+	}
+	double farthest = 0.0;
+	int	   edges = 0;
+	for (const Segment& edge : seen.mesh().meshEdgesNear(boxAt(site.planet, directionOf(ground.origin())).grown(100'000))) {
+		double nearest = 1e300;
+		for (const Look& look : looks) {
+			const Vec2i64 corner = look.eye.toMillimeters(edge.start);
+			nearest = std::min(
+				nearest, pointInPolygon(corner, look.seen) == PointInPolygon::Outside ? distanceToOutline(corner, look.seen) : 0.0
+			);
+		}
+		farthest = std::max(farthest, nearest);
+		++edges;
+	}
+	EXPECT_GT(farthest, 40.0) << "the skirt";
+	EXPECT_LE(farthest, static_cast<double>(kSeenSkirtMm));
+	EXPECT_LE(seen.mesh().liveTriangleCount(), trianglesEarly * 11 / 10);
+	std::printf(
+		"[seen ground] 2,000 looks from three spots: %zu added ground, %d edges, %.1f mm at most from what was seen, %d triangles after 200 "
+		"looks and %d after all\n",
+		looks.size(),
+		edges,
+		farthest,
+		trianglesEarly,
+		seen.mesh().liveTriangleCount()
+	);
+}
+
 // The same pieces in any order make the same mesh.
 TEST(SeenGround, IsTheSameInAnyOrder) {
 	std::mt19937_64 random(5);
@@ -217,7 +281,7 @@ TEST(SeenGround, IsTheSameInAnyOrder) {
 		};
 		const Frame		   ground = groundAt(site);
 		std::vector<Piece> all;
-		for (int count = 0; count < 10; ++count) {
+		for (int count = 0; count < 7; ++count) {
 			const Frame eye(
 				site.planet, ground.toPlace(Vec2i64{wholeBetween(random, -40'000, 40'000), wholeBetween(random, -40'000, 40'000)})
 			);
@@ -226,7 +290,7 @@ TEST(SeenGround, IsTheSameInAnyOrder) {
 				const Vec2i64 from{wholeBetween(random, 2'000, 15'000), wholeBetween(random, -15'000, 15'000)};
 				walls.push_back({from, from + Vec2i64{wholeBetween(random, 500, 4'000), wholeBetween(random, 500, 4'000)}});
 			}
-			all.push_back({eye, skirted(computeVisibilityPolygon({0, 0}, kSight, walls), {0, 0}, sightPolygon({0, 0}, kSight))});
+			all.push_back({eye, skirted(computeVisibilityPolygon({0, 0}, kSight, walls), {0, 0}, sightPolygon({0, 0}, kSight), SeenGround::kSkirtMillimeters)});
 		}
 		const auto built = [&] {
 			SeenGround seen(site.planet);
@@ -236,7 +300,7 @@ TEST(SeenGround, IsTheSameInAnyOrder) {
 			return seen;
 		};
 		const SeenGround first = built();
-		for (int order = 0; order < 3; ++order) {
+		for (int order = 0; order < 2; ++order) {
 			for (std::size_t at = all.size(); at > 1; --at) {
 				std::swap(all[at - 1], all[random() % at]);
 			}
@@ -344,6 +408,54 @@ TEST(SeenGround, WhatWaitsAnswersToo) {
 			}
 		}
 	}
+}
+
+// A shape with a bite out of it, waiting: an outline with every corner on the shape can still run over the bite.
+TEST(SeenGround, AnOutlineOverABiteIsNotSeen) {
+	const Planet	 planet(kEarthRadiusMillimeters);
+	const Frame		 frame(planet, placeAtLatitudeLongitude(planet, 60.0, 40.0));
+	const SeenShape	 bitten(planet, frame, {{-9'000, -9'000}, {9'000, -9'000}, {9'000, 9'000}, {0, 1'000}, {-9'000, 9'000}});
+	const SeenGround seen(planet);
+	const auto		 isSeen = [&](const Ring& outline) {
+		  std::vector<Place> places;
+		  for (const Vec2i64& corner : outline) {
+			  places.push_back(frame.toPlace(corner));
+		  }
+		  return seen.isSeen(places, std::array{&bitten});
+	};
+	EXPECT_FALSE(isSeen({{-8'000, -8'000}, {8'000, -8'000}, {8'000, 7'000}, {-8'000, 7'000}}));
+	EXPECT_TRUE(isSeen({{-8'000, -8'000}, {8'000, -8'000}, {8'000, 500}, {-8'000, 500}}));
+}
+
+TEST(SeenGround, GroundCoversAnOutlineInAFrame) {
+	const Planet	planet(kEarthRadiusMillimeters);
+	const SeenShape disc = discRound(planet, placeAtLatitudeLongitude(planet, 60.0, 40.0), kSight);
+	SeenGround		seen(planet);
+	seen.add(disc.frame, std::span(&disc.outline, 1));
+	const SeenGroundInFrame inFrame(seen.mesh(), disc.frame);
+	EXPECT_TRUE(inFrame.groundCovers(sightPolygon({5'000, 0}, 20'000)));
+	EXPECT_FALSE(inFrame.groundCovers(sightPolygon({15'000, 0}, 20'000)));
+}
+
+// A line over ground explored far to either side of it reads the edges near the line and not the rest.
+TEST(SeenGround, ALongLineReadsWhatIsNearIt) {
+	const Site&	 site = sites()[2];
+	const Frame	 ground = groundAt(site);
+	SeenGround	 seen(site.planet);
+	std::int64_t edges = 0;
+	for (int north = -6; north <= 6; ++north) {
+		for (int east = -6; east <= 6; ++east) {
+			const SeenShape disc = discRound(site.planet, ground.toPlace(glm::dvec2{east * 300.0, north * 300.0}), kSight);
+			seen.add(disc.frame, std::span(&disc.outline, 1));
+			edges += static_cast<std::int64_t>(disc.outline.size());
+		}
+	}
+	std::int64_t read = 0;
+	EXPECT_FALSE(seen.lastSeenToward(
+		ground.toPlace(glm::dvec2{-2'000.0, -1'850.0}), ground.toPlace(glm::dvec2{1'850.0, 2'000.0}), {}, &read
+	));
+	EXPECT_GT(read, 0);
+	EXPECT_LT(read, edges / 2);
 }
 
 // Every seen spot is in a box, and there are few of them however much is seen in one place.

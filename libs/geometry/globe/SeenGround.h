@@ -91,7 +91,8 @@ namespace geometry::globe {
 		// The whole of an outline. It can be a strip of PatchableMesh::kCoverSlackMillimeters short.
 		bool isSeen(std::span<const Place> outline, Waiting waiting) const;
 		// The seen place nearest `to` on the line from `from` to it, or none when nothing on the line has been seen.
-		std::optional<Place> lastSeenToward(const Place& from, const Place& to, Waiting waiting) const;
+		// `edgesRead` adds up the edges of the seen ground it read.
+		std::optional<Place> lastSeenToward(const Place& from, const Place& to, Waiting waiting, std::int64_t* edgesRead = nullptr) const;
 
 		// Boxes that hold all the seen ground near `box`, and some that isn't seen: at most one for each kCellMillimeters of
 		// space, and one for each shape waiting. For finding out cheaply that there is nothing to draw.

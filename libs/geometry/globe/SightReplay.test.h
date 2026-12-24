@@ -157,15 +157,19 @@ namespace geometry::globe::testing {
 		}
 	};
 
+	inline bool isOnAWall(const Vec2i64& eye, const std::vector<OccluderSegment>& occluders) {
+		return std::ranges::any_of(occluders, [&](const OccluderSegment& edge) {
+			return withinDistanceOfSegment(eye, edge.a, edge.b, 3);
+		});
+	}
+
 	// computeVisibilityPolygon, and beside it the same look on places. What the two see may differ by no more than what the
 	// flat one sees when each corner of the scene is moved by a millimetre.
 	inline Ring lookOnPlacesToo(const Vec2i64& observer, std::int64_t radius, const std::vector<OccluderSegment>& occluders) {
 		static std::mt19937_64 random(1'664);
 		static std::size_t	   turn = 0;
 		ReplayTally&		   tally = replayTally();
-		if (std::ranges::any_of(occluders, [&](const OccluderSegment& edge) {
-				return withinDistanceOfSegment(observer, edge.a, edge.b, 3);
-			})) {
+		if (isOnAWall(observer, occluders)) {
 			++tally.onAWall;
 			return computeVisibilityPolygon(observer, radius, occluders);
 		}

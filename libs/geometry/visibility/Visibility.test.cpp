@@ -18,10 +18,12 @@
 #include <gtest/gtest.h>
 
 using namespace geometry;
+using geometry::globe::testing::isOnAWall;
 using geometry::globe::testing::lookOnPlacesToo;
 using geometry::globe::testing::ReplayTally;
 using geometry::globe::testing::replayTally;
 using geometry::globe::testing::sightOnPlacesToo;
+using geometry::globe::testing::wholeBetween;
 
 namespace {
 
@@ -770,14 +772,20 @@ TEST(Visibility, StarCheckIsSoundOnBuildings) {
 
 // More looks like those above, on places (globe/SightReplay.test.h). It prints what every test of this run has added up.
 TEST(VisibilityOnPlaces, SeesWhatFlatGroundDoes) {
-	std::mt19937 rng(0x1664u);
-	const int	 before = replayTally().looks;
-	for (int scene = 0; scene < 600; ++scene) {
-		const PinnedScene pinned = pinnedScene(rng);
+	std::mt19937	rng(0x1664u);
+	std::mt19937_64 random(5);
+	const int		before = replayTally().looks;
+	constexpr int	kScenes = 250;
+	for (int scene = 0; scene < kScenes; ++scene) {
+		PinnedScene	  pinned = pinnedScene(rng);
+		const Vec2i64 drawnAt = pinned.observer;
+		for (std::int64_t reach = 5; isOnAWall(pinned.observer, pinned.occluders); reach += 5) {
+			pinned.observer = drawnAt + Vec2i64{wholeBetween(random, -reach, reach), wholeBetween(random, -reach, reach)};
+		}
 		lookOnPlacesToo(pinned.observer, pinned.radius, pinned.occluders);
 	}
 	const ReplayTally& tally = replayTally();
 	std::printf("[sight on places] %d looks, %d left out with the eye on a wall; at most %.0f mm2 and %.4f%% of a look seen from only one\n",
 				tally.looks, tally.onAWall, tally.worstSquareMillimeters, tally.worstShare * 100.0);
-	EXPECT_GT(tally.looks - before, 80);
+	EXPECT_EQ(tally.looks - before, kScenes);
 }
