@@ -77,7 +77,7 @@ A shore should curve like a shore, with no stair steps and no sign of the rows u
 - **Rivers and ponds stay drawn outlines,** as they are today. A thin river held as an amount runs dry between points. The outlines are joined with the sea's into one, so a river mouth has no line across it.
 - Three grounds can meet at a sharp corner, and the proof shows it as a hard point. Whether that looks worse than today is judged in section 13, step 9.
 - An amount is a function of the place alone. Two chunks work out the same value for a shared point.
-- Noise is worked out on rows counted from the equator, each cut into a whole number of cells round the planet. Wide waves are sampled every 2 or 4 m and blended, and fine ones only near an edge. A chunk takes up to 1.1 million samples on the test planets.
+- Noise is worked out on rows counted from the equator, each cut into a whole number of cells round the planet. Waves of 50 m or more are sampled every 8 m and blended, and moisture's 22 m one every 2 m. Shorter ones lose their peaks that way, which left rare patches on every other row, so they are read at every point, or only near an edge where they are fine ones. A chunk takes up to 1.3 million samples on the test planets, and 1.9 million where small tiles put several biomes in one chunk.
 
 Today the game goes the other way. Tiles say water or not, and the shore is rebuilt from a blurred copy of those tiles (`TerrainPolygonBuilder.h`, `isBiomeWater`). Land edges do the same with each tile's surface (`SurfaceField.h`).
 
