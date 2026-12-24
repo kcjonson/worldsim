@@ -66,7 +66,8 @@ namespace geometry::globe {
 			bool				   oddAlong = false;
 			std::optional<Segment> on = std::nullopt;
 		};
-		Crossings crossingsFrom(std::span<const Place> corners, const glm::i64vec3& middle, const Segment* along) const;
+		// `middle` is `parts` places added up.
+		Crossings crossingsFrom(std::span<const Place> corners, const glm::i64vec3& middle, std::int64_t parts, const Segment* along) const;
 
 		std::size_t slotOf(double angle) const;
 		double		angleOf(const glm::dvec3& direction) const;

@@ -1,7 +1,12 @@
 #include "PatchableMesh.h"
+#include "Spots.h"
+
+#include <glm/common.hpp>
 
 #include <algorithm>
 #include <cassert>
+#include <cstdlib>
+#include <iterator>
 #include <limits>
 #include <numeric>
 #include <span>
@@ -26,6 +31,34 @@ namespace geometry::globe {
 
 		// cutLines' reach, and what boxes round their corners by.
 		constexpr std::int64_t kReachMillimeters = kGatherMillimeters + 2;
+
+		// What a changed line can change of another is this near it: it is cut along places a millimetre or two aside of it.
+		constexpr double kChangedMillimeters = 4.0;
+
+		// For a place on a side of the cube both ends of a line are on, how far along the line it is. It grows along the
+		// line's chain, as each step of one goes the line's way on both of the side's axes or stays.
+		class Progress {
+		  public:
+			Progress(const Place& from, const Place& to)
+				: way(glm::sign(directionOf(to) - directionOf(from))) {}
+
+			std::int64_t operator()(const Place& place) const { return way.x * place.x + way.y * place.y + way.z * place.z; }
+
+		  private:
+			glm::i64vec3 way;
+		};
+
+		// Whether a line lies in one side of the cube, so that it is cut in one piece.
+		bool onOneSide(const Planet& planet, const Place& from, const Place& to) {
+			const glm::i64vec3 first = directionOf(from);
+			const glm::i64vec3 second = directionOf(to);
+			for (int axis = 0; axis < 3; ++axis) {
+				if (first[axis] == second[axis] && std::abs(first[axis]) == planet.radiusMillimeters()) {
+					return true;
+				}
+			}
+			return false;
+		}
 
 		int previous3(int at) {
 			return at == 0 ? 2 : at - 1;
@@ -142,6 +175,14 @@ namespace geometry::globe {
 			SpaceBox box;
 		};
 
+		// A line that comes near one that went or came, by its place in `edited`.
+		struct NearEdit {
+			std::int32_t line;
+			std::int32_t edit;
+
+			auto operator<=>(const NearEdit&) const = default;
+		};
+
 		// An edge of the hole that a triangle outside it keeps.
 		struct Rim {
 			std::int32_t outside;
@@ -198,10 +239,7 @@ namespace geometry::globe {
 		}
 
 		template <typename Visit>
-		void forEachLinkOf(std::int32_t line, const Visit& visit) {
-			const Line&					 at = mesh.lines[index(line)];
-			const Outline&				 outline = *mesh.outlines[index(at.ring)];
-			const std::span<const Place> chain = outline.snapped.chain(outline.drawn.ring, index(at.edge));
+		void forEachLinkOn(std::span<const Place> chain, const Visit& visit) {
 			for (std::size_t link = 0; link + 1 < chain.size(); ++link) {
 				if (chain[link] != chain[link + 1]) {
 					visit(linkBetween(chain[link], chain[link + 1]), chain[link] < chain[link + 1]);
@@ -209,8 +247,14 @@ namespace geometry::globe {
 			}
 		}
 
-		void takeOff(std::int32_t line) {
-			forEachLinkOf(line, [&](std::int32_t link, bool forward) {
+		std::span<const Place> chainOf(std::int32_t line) const {
+			const Line&	   at = mesh.lines[index(line)];
+			const Outline& outline = *mesh.outlines[index(at.ring)];
+			return outline.snapped.chain(outline.drawn.ring, index(at.edge));
+		}
+
+		void takeOff(std::int32_t line, std::span<const Place> chain) {
+			forEachLinkOn(chain, [&](std::int32_t link, bool forward) {
 				touch(link);
 				std::vector<LinkSource>& sources = mesh.links[index(link)].sources;
 				const auto				 found = std::ranges::lower_bound(sources, LinkSource{line, forward});
@@ -219,19 +263,25 @@ namespace geometry::globe {
 			});
 		}
 
-		void putOn(std::int32_t line) {
-			forEachLinkOf(line, [&](std::int32_t link, bool forward) {
+		void putOn(std::int32_t line, std::span<const Place> chain) {
+			forEachLinkOn(chain, [&](std::int32_t link, bool forward) {
 				touch(link);
 				std::vector<LinkSource>& sources = mesh.links[index(link)].sources;
 				sources.insert(std::ranges::lower_bound(sources, LinkSource{line, forward}), LinkSource{line, forward});
 			});
 		}
 
+		SpotLine spotsOf(std::int32_t line) const {
+			const Line&				  at = mesh.lines[index(line)];
+			const std::vector<Place>& corners = mesh.outlines[index(at.ring)]->drawn.ring;
+			return {spotOf(mesh.planet, corners[index(at.edge)]), spotOf(mesh.planet, corners[(index(at.edge) + 1) % corners.size()])};
+		}
+
 		void retire(RingId ring) {
 			Outline& outline = *mesh.outlines[index(ring)];
 			for (const std::int32_t line : outline.lines) {
-				takeOff(line);
-				edited.push_back(mesh.lineGrid.boxOf(line));
+				takeOff(line, chainOf(line));
+				edited.push_back(spotsOf(line));
 				mesh.lineGrid.erase(line);
 				goneLines.push_back(line);
 			}
@@ -264,8 +314,8 @@ namespace geometry::globe {
 				outline.lines.push_back(line);
 				const SpaceBox lineBox = boxRound(mesh.planet, std::array{corners[edge], corners[(edge + 1) % corners.size()]});
 				mesh.lineGrid.insert(line, lineBox);
-				edited.push_back(lineBox);
-				putOn(line);
+				edited.push_back(spotsOf(line));
+				putOn(line, chainOf(line));
 			}
 			mesh.outlineGrid.insert(ring, box);
 			if (nav::isBlockerGroupTag(outline.drawn.provenanceId)) {
@@ -274,26 +324,51 @@ namespace geometry::globe {
 			come.push_back(ring);
 		}
 
-		std::vector<std::int32_t> linesNear(const std::vector<SpaceBox>& boxes) const {
-			std::vector<std::int32_t> found;
-			found.reserve(kUsuallyNear);
-			for (const SpaceBox& box : boxes) {
-				mesh.lineGrid.find(box.grown(kReachMillimeters), found);
+		// Calls `visit` for every line that comes near one.
+		template <typename Visit>
+		void forEachLineNear(const SpotLine& spots, const Visit& visit) {
+			constexpr auto kReach = static_cast<double>(kReachMillimeters);
+			nearby.clear();
+			forEachBoxAlong(spots, kReach, [&](const SpaceBox& box) { mesh.lineGrid.find(box, nearby); });
+			sortUnique(nearby);
+			for (const std::int32_t line : nearby) {
+				if (spotsOf(line).isWithin(spots, kReach)) {
+					visit(line);
+				}
 			}
-			sortUnique(found);
-			return found;
 		}
 
-		// Cuts every line that comes near an edited one, with all that come near those.
+		// Cuts every line that comes near an edited one, all together.
 		void cut() {
-			const std::vector<std::int32_t> reached = linesNear(edited);
-			std::vector<SpaceBox>			boxes;
-			boxes.reserve(reached.size());
-			for (const std::int32_t line : reached) {
-				boxes.push_back(mesh.lineGrid.boxOf(line));
+			std::vector<NearEdit> nearEdits;
+			nearEdits.reserve(4 * edited.size());
+			for (std::size_t edit = 0; edit < edited.size(); ++edit) {
+				forEachLineNear(edited[edit], [&](std::int32_t line) { nearEdits.push_back({line, static_cast<std::int32_t>(edit)}); });
 			}
-			const std::vector<std::int32_t> together = linesNear(boxes);
-			std::vector<GroundLine>			drawn;
+			std::ranges::sort(nearEdits);
+
+			// Which side's numbers would order a line's chain changes where the line crosses an edge of the cube. One that does
+			// is cut whole, with all that come near any of it.
+			const auto isWhole = [this](std::int32_t line) {
+				const Line&				  at = mesh.lines[index(line)];
+				const std::vector<Place>& corners = mesh.outlines[index(at.ring)]->drawn.ring;
+				return !onOneSide(mesh.planet, corners[index(at.edge)], corners[(index(at.edge) + 1) % corners.size()]);
+			};
+			std::vector<std::int32_t> together;
+			together.reserve(nearEdits.size());
+			for (const NearEdit& near : nearEdits) {
+				if (together.empty() || together.back() != near.line) {
+					together.push_back(near.line);
+				}
+			}
+			for (std::size_t at = 0, reached = together.size(); at < reached; ++at) {
+				if (isWhole(together[at])) {
+					forEachLineNear(spotsOf(together[at]), [&](std::int32_t line) { together.push_back(line); });
+				}
+			}
+			sortUnique(together);
+
+			std::vector<GroundLine> drawn;
 			drawn.reserve(together.size());
 			for (const std::int32_t line : together) {
 				const Line&				  at = mesh.lines[index(line)];
@@ -308,32 +383,36 @@ namespace geometry::globe {
 			for (const CutLink& link : cutLinks.links) {
 				for (const LinkSource& source : cutLinks.sourcesOf(link)) {
 					const auto line = static_cast<std::int32_t>(source.line);
-					if (std::ranges::binary_search(reached, line)) {
-						steps.push_back(source.forward ? Step{line, link.from, link.to} : Step{line, link.to, link.from});
-					}
+					steps.push_back(source.forward ? Step{line, link.from, link.to} : Step{line, link.to, link.from});
 				}
 			}
 			std::ranges::sort(steps);
-			std::size_t first = 0;
-			for (const std::int32_t line : reached) {
-				std::size_t end = first;
-				while (end < steps.size() && steps[end].line == line) {
-					++end;
+			std::size_t firstStep = 0;
+			std::size_t firstNear = 0;
+			for (const std::int32_t line : together) {
+				std::size_t endStep = firstStep;
+				while (endStep < steps.size() && steps[endStep].line == line) {
+					++endStep;
 				}
-				recut(line, std::span(steps).subspan(first, end - first));
-				first = end;
+				std::size_t endNear = firstNear;
+				while (endNear < nearEdits.size() && nearEdits[endNear].line == line) {
+					++endNear;
+				}
+				if (endNear > firstNear && endStep > firstStep) { // no steps for two corners at one place
+					const std::span<const Place> before = chainOf(line);
+					follow(std::span(steps).subspan(firstStep, endStep - firstStep), before);
+					if (!isWhole(line)) {
+						keepFarOff(before, std::span(nearEdits).subspan(firstNear, endNear - firstNear));
+					}
+					recut(line, before);
+				}
+				firstStep = endStep;
+				firstNear = endNear;
 			}
 		}
 
-		// `steps` are the line's, by where they start.
-		void recut(std::int32_t line, std::span<const Step> steps) {
-			const Line& at = mesh.lines[index(line)];
-			Outline&	outline = *mesh.outlines[index(at.ring)];
-			forEachLinkOf(line, [&](std::int32_t link, bool) { touch(link); });
-			if (steps.empty()) {
-				return; // two corners at one place
-			}
-			const std::span<const Place> before = outline.snapped.chain(outline.drawn.ring, index(at.edge));
+		// Puts a line's steps, which are by where they start, one after another in `chain`.
+		void follow(std::span<const Step> steps, std::span<const Place> before) {
 			chain.assign(1, before.front());
 			while (chain.size() <= steps.size()) {
 				const auto step = std::ranges::lower_bound(steps, chain.back(), {}, &Step::from);
@@ -345,15 +424,48 @@ namespace geometry::globe {
 			if (chain.size() != steps.size() + 1 || chain.back() != before.back()) {
 				throw std::logic_error("PatchableMesh: a cut line doesn't run from its start to its end");
 			}
-			if (std::ranges::equal(chain, before)) {
+		}
+
+		// Makes `chain` what the line runs through now: as it was away from the edited lines, and as just cut near them.
+		void keepFarOff(std::span<const Place> before, std::span<const NearEdit> edits) {
+			const auto isNear = [&](const Place& place) {
+				const glm::dvec3 spot = spotOf(mesh.planet, place);
+				return std::ranges::any_of(edits, [&](const NearEdit& near) {
+					return edited[index(near.edit)].distanceTo(spot) <= kChangedMillimeters;
+				});
+			};
+			std::erase_if(chain, [&](const Place& place) { return !isNear(place); });
+			farOff.clear();
+			std::ranges::remove_copy_if(before, std::back_inserter(farOff), isNear);
+			const Progress progress(before.front(), before.back());
+			joined.clear();
+			std::ranges::merge(farOff, chain, std::back_inserter(joined), {}, progress, progress);
+			chain.swap(joined);
+		}
+
+		// Moves a line onto `chain`, leaving alone the links at either end that stay.
+		void recut(std::int32_t line, std::span<const Place> before) {
+			const std::size_t least = std::min(chain.size(), before.size());
+			std::size_t		  same = 0;
+			while (same < least && chain[same] == before[same]) {
+				++same;
+			}
+			if (same == chain.size() && same == before.size()) {
 				return;
 			}
-			takeOff(line);
-			if (chain.size() == 2) {
-				chain.clear();
+			std::size_t sameEnd = 0;
+			while (sameEnd < least - same && chain[chain.size() - 1 - sameEnd] == before[before.size() - 1 - sameEnd]) {
+				++sameEnd;
 			}
-			outline.snapped.setChain(index(at.edge), chain);
-			putOn(line);
+			// From the last place that stays at the start to the first at the end.
+			const auto changed = [&](std::span<const Place> places) {
+				const std::size_t first = same - 1;
+				return places.subspan(first, places.size() - std::max<std::size_t>(sameEnd, 1) + 1 - first);
+			};
+			takeOff(line, changed(before));
+			putOn(line, changed(chain));
+			const Line& at = mesh.lines[index(line)];
+			mesh.outlines[index(at.ring)]->snapped.setChain(index(at.edge), chain.size() == 2 ? std::vector<Place>{} : chain);
 		}
 
 		// Reads which side of every link this patch may have changed is ground, and finds the links it did change.
@@ -361,27 +473,49 @@ namespace geometry::globe {
 			std::vector<std::int32_t> inside;
 			for (const Gone& outline : gone) {
 				if (!outline.blocked) {
+					groundGoes = true;
 					mesh.lineGrid.find(outline.box, inside);
 				}
 			}
+			const std::size_t under = inside.size();
 			for (const RingId ring : come) {
-				if (!mesh.outlines[index(ring)]->drawn.blocked) {
-					mesh.lineGrid.find(mesh.outlines[index(ring)]->box, inside);
+				if (const Outline& outline = *mesh.outlines[index(ring)]; !outline.drawn.blocked) {
+					groundCome.push_back(&outline);
+					mesh.lineGrid.find(outline.box, inside);
 				}
 			}
+			// More ground makes no difference where there is ground on both sides.
+			inside.erase(
+				std::remove_if(
+					inside.begin() + static_cast<std::ptrdiff_t>(under),
+					inside.end(),
+					[this](std::int32_t line) { return mesh.lines[index(line)].openLinks == 0; }
+				),
+				inside.end()
+			);
 			sortUnique(inside);
 			for (const std::int32_t line : inside) {
-				forEachLinkOf(line, [&](std::int32_t link, bool) { touch(link); });
+				forEachLinkOn(chainOf(line), [&](std::int32_t link, bool) { touch(link); });
 			}
 
 			for (Touched& before : touched) {
-				Link& link = mesh.links[index(before.link)];
-				link.groundLeft = !link.sources.empty() && mesh.groundBeside(link.from, link.to, Side::Left);
-				link.groundRight = !link.sources.empty() && mesh.groundBeside(link.from, link.to, Side::Right);
+				Link&	   link = mesh.links[index(before.link)];
+				const bool sameSources = std::ranges::equal(link.sources, sourcesOf(before));
+				link.groundLeft = isGround(link, before, Side::Left, sameSources);
+				link.groundRight = isGround(link, before, Side::Right, sameSources);
 				link.fixed = mesh.belongs(link);
-				before.changed = (link.fixed || before.fixed) &&
-								 (link.fixed != before.fixed || link.groundLeft != before.groundLeft ||
-								  link.groundRight != before.groundRight || !std::ranges::equal(link.sources, sourcesOf(before)));
+				if (before.sourceCount > 0 && !(before.groundLeft && before.groundRight)) {
+					for (const LinkSource& source : sourcesOf(before)) {
+						--mesh.lines[index(static_cast<std::int32_t>(source.line))].openLinks;
+					}
+				}
+				if (!(link.groundLeft && link.groundRight)) {
+					for (const LinkSource& source : link.sources) {
+						++mesh.lines[index(static_cast<std::int32_t>(source.line))].openLinks;
+					}
+				}
+				before.changed = (link.fixed || before.fixed) && (link.fixed != before.fixed || link.groundLeft != before.groundLeft ||
+																  link.groundRight != before.groundRight || !sameSources);
 				if (link.fixed != before.fixed) {
 					for (const Place& end : {link.from, link.to}) {
 						const std::uint32_t at = meshPlace(end);
@@ -394,15 +528,30 @@ namespace geometry::globe {
 			}
 		}
 
+		// On a link with the same lines on it, what was ground still is unless some went, and what wasn't is only if some came.
+		// Two edges of ground on one link can part when either is cut anew, and leave a gap.
+		bool isGround(const Link& link, const Touched& before, Side side, bool sameSources) const {
+			if (link.sources.empty()) {
+				return false;
+			}
+			const bool was = side == Side::Left ? before.groundLeft : before.groundRight;
+			if (!sameSources || (was && groundGoes)) {
+				return mesh.groundBeside(link.from, link.to, side);
+			}
+			return was || std::ranges::any_of(groundCome, [&](const Outline* outline) {
+					   return outline->snapped.holdsBeside(outline->drawn.ring, link.from, link.to, side);
+				   });
+		}
+
 		void take(std::int32_t triangle) {
-			std::uint8_t& taken = mesh.inHole[index(triangle)];
+			std::uint8_t& taken = mesh.marks[index(triangle)];
 			if (taken == 0) {
 				taken = 1;
 				hole.push_back(triangle);
 			}
 		}
 
-		bool isTaken(std::int32_t triangle) const { return mesh.inHole[index(triangle)] != 0; }
+		bool isTaken(std::int32_t triangle) const { return mesh.marks[index(triangle)] != 0; }
 
 		// Good until the next call.
 		const std::vector<std::int32_t>& trianglesIn(const SpaceBox& box) {
@@ -475,7 +624,7 @@ namespace geometry::globe {
 		}
 
 		std::uint32_t fillPlace(std::uint32_t vertex) {
-			std::int32_t& at = mesh.fillPlaceAt[vertex];
+			std::int32_t& at = mesh.scratchAt[vertex];
 			if (at < 0) {
 				at = static_cast<std::int32_t>(fillPlaces.size());
 				fillPlaces.push_back(mesh.places[vertex]);
@@ -609,7 +758,7 @@ namespace geometry::globe {
 
 		void remove(std::int32_t triangle) {
 			mesh.triangleGrid.erase(triangle);
-			mesh.inHole[index(triangle)] = 0;
+			mesh.marks[index(triangle)] = 0;
 			for (int edge = 0; edge < 3; ++edge) {
 				if (const std::int32_t link = mesh.edgeLinks[index(triangle)][index(edge)]; link >= 0) {
 					Link& at = mesh.links[index(link)];
@@ -638,7 +787,7 @@ namespace geometry::globe {
 				mesh.places.push_back(place);
 				mesh.placeUses.push_back(0);
 				mesh.fixedLinksAt.push_back(0);
-				mesh.fillPlaceAt.push_back(kNone);
+				mesh.scratchAt.push_back(kNone);
 			} else {
 				at = mesh.freePlaces.back();
 				mesh.freePlaces.pop_back();
@@ -676,7 +825,7 @@ namespace geometry::globe {
 					mesh.edgeLinks.push_back({kNone, kNone, kNone});
 					mesh.coverIds.push_back(kNone);
 					mesh.live.push_back(0);
-					mesh.inHole.push_back(0);
+					mesh.marks.push_back(0);
 				}
 				idOf[at] = id;
 				const std::int32_t cover = coverOfRegion[index(regionOf[at])];
@@ -755,7 +904,7 @@ namespace geometry::globe {
 		// from before and after could be told apart.
 		void forget() {
 			for (const std::uint32_t vertex : fillVertices) {
-				mesh.fillPlaceAt[vertex] = kNone;
+				mesh.scratchAt[vertex] = kNone;
 			}
 			for (const Wall& wall : walls) {
 				if (wall.link >= 0) {
@@ -784,15 +933,19 @@ namespace geometry::globe {
 		PatchableMesh& mesh;
 		PatchReport&   report;
 
-		std::vector<SpaceBox>	  edited; // of every line that went or came
+		std::vector<SpotLine>	  edited; // every line that went or came
 		std::vector<std::int32_t> goneLines;
 		std::vector<Gone>		  gone;
 		std::vector<RingId>		  come;
 
-		std::vector<Place>		   chain; // recut's
-		std::vector<Touched>	   touched;
-		std::vector<LinkSource>	   touchedSources;
-		std::vector<std::uint32_t> bare; // vertices that lost their last fixed link, some of which got another
+		std::vector<Place>			chain; // cut's, of the line it is at
+		std::vector<Place>			farOff;
+		std::vector<Place>			joined;
+		std::vector<const Outline*> groundCome;
+		bool						groundGoes = false;
+		std::vector<Touched>		touched;
+		std::vector<LinkSource>		touchedSources;
+		std::vector<std::uint32_t>	bare; // vertices that lost their last fixed link, some of which got another
 
 		std::vector<std::int32_t> hole;
 		std::vector<std::int32_t> nearby; // trianglesIn's
@@ -1346,6 +1499,7 @@ namespace geometry::globe {
 			return "the counts of triangles are off";
 		}
 		std::vector<std::int32_t> endings(places.size(), 0);
+		std::vector<std::int32_t> openLinks(lines.size(), 0);
 		for (std::int32_t at = 0; at < static_cast<std::int32_t>(links.size()); ++at) {
 			const Link& link = links[index(at)];
 			if (link.sources.empty()) {
@@ -1357,6 +1511,11 @@ namespace geometry::globe {
 			if (link.groundLeft != groundBeside(link.from, link.to, Side::Left) ||
 				link.groundRight != groundBeside(link.from, link.to, Side::Right) || link.fixed != belongs(link)) {
 				return "a link has the wrong ground beside it";
+			}
+			if (!(link.groundLeft && link.groundRight)) {
+				for (const LinkSource& source : link.sources) {
+					++openLinks[index(static_cast<std::int32_t>(source.line))];
+				}
 			}
 			if (!link.fixed) {
 				if (link.halfEdges != std::array{kNone, kNone}) {
@@ -1377,6 +1536,9 @@ namespace geometry::globe {
 				return "ground beside a link has no triangle";
 			}
 			halfEdges -= (link.groundLeft ? 1U : 0U) + (link.groundRight ? 1U : 0U);
+		}
+		if (!std::ranges::equal(openLinks, lines, {}, {}, &Line::openLinks)) {
+			return "an edge has the wrong count of links with a side that isn't ground";
 		}
 		if (halfEdges != 0) {
 			return "a triangle lies on a link that is gone";

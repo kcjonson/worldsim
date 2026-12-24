@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <concepts>
 #include <cstdint>
 #include <limits>
 #include <utility>
@@ -44,6 +45,14 @@ namespace geometry::globe {
 		const NavView&				  mesh;
 		Frame						  frame;
 		mutable std::array<Known, 16> met; // a search asks for the same few corners again and again
+	};
+
+	// An ApexView that is already there, for measuring every width at one corner in the same frame.
+	struct AtApex {
+		const ApexView& apex;
+
+		const nav::NavTriangle& triangle(std::int32_t id) const { return apex.triangle(id); }
+		glm::dvec2				vertex(std::uint32_t id) const { return apex.vertex(id); }
 	};
 
 	struct NearestOnLine {
@@ -91,15 +100,10 @@ namespace geometry::globe {
 	// The rest of corridor::widthAt here: the nearest obstacle between the triangle's two sides at the apex, by going on
 	// through every edge that comes nearer between them than what is found so far. Nothing further off than the width may
 	// change it, its obstacle's name included, or refreshWidths would leave it stale.
-	template <typename Blocked, typename FirstVisit>
-	nav::corridor::Width acrossBase(
-		const ApexView&		 view,
-		Blocked&			 blocked,
-		FirstVisit&			 firstVisit,
-		std::int32_t		 triangle,
-		int					 apex,
-		nav::corridor::Width width
-	) {
+	template <typename View, typename Blocked, typename FirstVisit>
+		requires(std::same_as<View, ApexView> || std::same_as<View, AtApex>)
+	nav::corridor::Width
+	acrossBase(const View& view, Blocked& blocked, FirstVisit& firstVisit, std::int32_t triangle, int apex, nav::corridor::Width width) {
 		const auto vertexOf = [&view](std::int32_t of, int at) {
 			return view.triangle(of).v[static_cast<std::size_t>(at % 3)];
 		};
@@ -153,6 +157,9 @@ namespace geometry::globe {
 	// corridor's searches find this by the type of their view.
 	inline ApexView readFrom(const NavView& mesh, std::uint32_t apex) {
 		return {mesh, apex};
+	}
+	inline AtApex readFrom(const AtApex& view, std::uint32_t /*apex*/) {
+		return view;
 	}
 
 } // namespace geometry::globe

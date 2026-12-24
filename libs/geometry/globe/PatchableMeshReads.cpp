@@ -3,6 +3,7 @@
 #include "Cutting.h"
 #include "Frame.h"
 #include "PatchableMesh.h"
+#include "Spots.h"
 
 #include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
@@ -29,22 +30,6 @@ namespace geometry::globe {
 	namespace {
 
 		constexpr auto kMillimeters = static_cast<double>(kMillimetersPerMeter);
-
-		glm::dvec3 onGround(const Planet& planet, const Place& place) {
-			return glm::normalize(glm::dvec3(directionOf(place))) * static_cast<double>(planet.radiusMillimeters());
-		}
-
-		// In millimetres, straight through the ground, which for anything within some kilometres is the way along it.
-		double distanceToLine(const glm::dvec3& spot, const glm::dvec3& from, const glm::dvec3& to) {
-			const glm::dvec3 normal = glm::cross(from, to - from);
-			if (glm::dot(glm::cross(normal, from), spot) <= 0.0) {
-				return glm::distance(spot, from);
-			}
-			if (glm::dot(glm::cross(to, normal), spot) <= 0.0) {
-				return glm::distance(spot, to);
-			}
-			return std::abs(glm::dot(normal, spot - from)) / glm::length(normal);
-		}
 
 		double cross(const glm::dvec2& first, const glm::dvec2& second) {
 			return first.x * second.y - first.y * second.x;
@@ -168,26 +153,20 @@ namespace geometry::globe {
 	}
 
 	void PatchableMesh::settle(PatchReport& report) {
-		const auto made = [&report](std::int32_t triangle) {
-			const auto found = std::ranges::lower_bound(report.changes, triangle, {}, &nav::ChangedTriangle::id);
-			return found != report.changes.end() && found->id == triangle && (found->why & nav::kTriangleCreated) != 0;
-		};
 		for (const auto& [triangle, why] : report.changes) {
 			if (!triangleLive(triangle)) {
 				continue;
 			}
-			const bool created = (why & nav::kTriangleCreated) != 0;
-			if (created) {
+			if ((why & nav::kTriangleCreated) != 0) {
 				freshWidthTriangles.push_back(triangle);
 				if (!doorsAt.empty()) {
 					applyDoorTags(triangle);
 				}
+				continue;
 			}
 			for (int edge = 0; edge < 3; ++edge) {
-				const std::int32_t neighbor = tris[index(triangle)].neighbor[index(edge)];
-				// From the made side, or from the kept one where nothing is left on the other.
-				if (created ? neighbor >= 0 && !made(neighbor) : neighbor < 0) {
-					widthSeeds.push_back(std::minmax(corner(triangle, edge), corner(triangle, next3(edge))));
+				if (tris[index(triangle)].neighbor[index(edge)] < 0) {
+					widthBorders.push_back(3 * triangle + edge);
 				}
 			}
 		}
@@ -195,51 +174,127 @@ namespace geometry::globe {
 		labels.update(triangleTable(), report);
 	}
 
+	// A corner's width is how near an obstacle comes between the triangle's two sides there. The way to that obstacle crosses
+	// only edges nearer than it, so where the obstacle is new or gone, the way crosses an edge between what changed and what
+	// didn't, and all of it on this side of that edge is within the width of the edge. Going outward from those edges through
+	// all that is within the largest width finds every such corner.
+	void PatchableMesh::findStaleCorners(std::vector<std::int32_t>& stale) {
+		constexpr std::uint8_t kFresh = 1;
+		constexpr std::uint8_t kReached = 2;
+		// A stored width is rounded down, so what set it can be a millimetre further.
+		constexpr double kSlackMillimeters = 2.0;
+		const auto		 reach = static_cast<double>(maxClearance) + kSlackMillimeters;
+
+		std::vector<std::int32_t> reached;
+		NearLines				  rim;
+		const auto				  start = [&](std::int32_t triangle, int edge) {
+			   rim.add({spotOf(planet, corner(triangle, edge)), spotOf(planet, corner(triangle, next3(edge)))});
+			   if (marks[index(triangle)] == 0) {
+				   marks[index(triangle)] = kReached;
+				   reached.push_back(triangle);
+			   }
+		};
+		for (const std::int32_t triangle : freshWidthTriangles) {
+			marks[index(triangle)] = kFresh;
+		}
+		for (const std::int32_t triangle : freshWidthTriangles) {
+			for (const std::int32_t neighbor : tris[index(triangle)].neighbor) {
+				if (neighbor >= 0 && marks[index(neighbor)] != kFresh) {
+					const std::array<std::int32_t, 3>& back = tris[index(neighbor)].neighbor;
+					start(neighbor, static_cast<int>(std::ranges::find(back, triangle) - back.begin()));
+				}
+			}
+		}
+		for (const std::int32_t border : widthBorders) {
+			if (triangleLive(border / 3) && marks[index(border / 3)] != kFresh) {
+				start(border / 3, border % 3);
+			}
+		}
+
+		struct Corner {
+			std::uint32_t vertex;
+			glm::dvec3	  spot;
+			double		  distance; // to the rim
+		};
+		std::vector<Corner> met;
+		const auto			cornerOf = [&](std::uint32_t vertex) {
+			 std::int32_t& at = scratchAt[vertex];
+			 if (at < 0) {
+				 at = static_cast<std::int32_t>(met.size());
+				 const glm::dvec3 spot = spotOf(planet, places[vertex]);
+				 met.push_back({vertex, spot, rim.distanceTo(spot, reach)});
+			 }
+			 return met[index(at)];
+		};
+		for (std::size_t head = 0; head < reached.size(); ++head) {
+			const std::int32_t			triangle = reached[head];
+			const NavTriangle&			at = tris[index(triangle)];
+			const std::array<Corner, 3> corners{cornerOf(at.v[0]), cornerOf(at.v[1]), cornerOf(at.v[2])};
+			for (int apex = 0; apex < 3; ++apex) {
+				const Corner& here = corners[index(apex)];
+				const auto	  widest = static_cast<double>(std::max(at.edgePairWidthMm[index(apex)], at.edgePairWallWidthMm[index(apex)]));
+				const double  width = std::min(widest + kSlackMillimeters, reach);
+				if (here.distance < width &&
+					rim.anyBetween(here.spot, corners[index(next3(apex))].spot, corners[index(next3(next3(apex)))].spot, width)) {
+					stale.push_back(3 * triangle + apex);
+				}
+				const std::int32_t neighbor = at.neighbor[index(apex)];
+				if (neighbor < 0 || marks[index(neighbor)] != 0) {
+					continue;
+				}
+				const Corner& next = corners[index(next3(apex))];
+				if (here.distance < reach || next.distance < reach || rim.isWithin({here.spot, next.spot}, reach)) {
+					marks[index(neighbor)] = kReached;
+					reached.push_back(neighbor);
+				}
+			}
+		}
+		for (const Corner& corner : met) {
+			scratchAt[corner.vertex] = -1;
+		}
+		for (const std::vector<std::int32_t>* marked : {&freshWidthTriangles, &reached}) {
+			for (const std::int32_t triangle : *marked) {
+				marks[index(triangle)] = 0;
+			}
+		}
+	}
+
 	PatchReport PatchableMesh::refreshWidths() {
 		std::ranges::sort(freshWidthTriangles);
 		freshWidthTriangles.erase(std::ranges::unique(freshWidthTriangles).begin(), freshWidthTriangles.end());
 		std::erase_if(freshWidthTriangles, [this](std::int32_t triangle) { return !triangleLive(triangle); });
 
-		// Of a triangle that was there before: a corner's width can only have changed if the mesh did nearer than it.
 		std::vector<std::int32_t> stale; // 3 * triangle + corner
+		stale.reserve(6 * freshWidthTriangles.size());
 		for (const std::int32_t triangle : freshWidthTriangles) {
 			stale.insert(stale.end(), {3 * triangle, 3 * triangle + 1, 3 * triangle + 2});
 		}
-		std::ranges::sort(widthSeeds); // patches on the same spot leave the same ones
-		widthSeeds.erase(std::ranges::unique(widthSeeds).begin(), widthSeeds.end());
-		const auto reach = static_cast<double>(maxClearance);
-		for (const auto& [start, end] : widthSeeds) {
-			const glm::dvec3 from = onGround(planet, start);
-			const glm::dvec3 to = onGround(planet, end);
-			for (const std::int32_t triangle : trianglesNear(boxRound(planet, std::array{start, end}).grown(maxClearance + 3))) {
-				if (std::ranges::binary_search(freshWidthTriangles, triangle)) {
-					continue;
-				}
-				const NavTriangle& at = tris[index(triangle)];
-				for (int apex = 0; apex < 3; ++apex) {
-					const auto widest = static_cast<double>(std::max(at.edgePairWidthMm[index(apex)], at.edgePairWallWidthMm[index(apex)]));
-					// A stored width is rounded down, so what set it can be a millimetre further.
-					if (distanceToLine(onGround(planet, corner(triangle, apex)), from, to) < std::min(widest, reach) + 2.0) {
-						stale.push_back(3 * triangle + apex);
-					}
-				}
-			}
-		}
-		std::ranges::sort(stale);
-		stale.erase(std::ranges::unique(stale).begin(), stale.end());
+		findStaleCorners(stale);
+		// Those at one vertex together, as they are measured in one frame.
+		const auto vertexOf = [this](std::int32_t at) {
+			return tris[index(at / 3)].v[index(at % 3)];
+		};
+		std::ranges::sort(stale, {}, [&](std::int32_t at) { return std::pair(vertexOf(at), at); });
 
 		PatchReport	  report;
 		const NavView read = view();
 		widthSearch.visited.growTo(tris.size());
-		for (const std::int32_t at : stale) {
-			const nav::CorridorWidths widths = nav::corridor::storedWidths(read, widthSearch, at / 3, at % 3, maxClearance);
-			if (nav::storeCorridorWidths(tris[index(at / 3)], at % 3, widths) &&
-				(report.changes.empty() || report.changes.back().id != at / 3)) {
-				report.changes.push_back({at / 3, nav::kTriangleWidths});
+		for (std::size_t first = 0; first < stale.size();) {
+			const std::uint32_t vertex = vertexOf(stale[first]);
+			const ApexView		apex(read, vertex);
+			for (; first < stale.size() && vertexOf(stale[first]) == vertex; ++first) {
+				const std::int32_t		  triangle = stale[first] / 3;
+				const int				  corner = stale[first] % 3;
+				const nav::CorridorWidths widths = nav::corridor::storedWidths(AtApex{apex}, widthSearch, triangle, corner, maxClearance);
+				if (nav::storeCorridorWidths(tris[index(triangle)], corner, widths)) {
+					report.changes.push_back({triangle, nav::kTriangleWidths});
+				}
 			}
 		}
+		std::ranges::sort(report.changes, {}, &nav::ChangedTriangle::id);
+		report.changes.erase(std::ranges::unique(report.changes, {}, &nav::ChangedTriangle::id).begin(), report.changes.end());
 		freshWidthTriangles.clear();
-		widthSeeds.clear();
+		widthBorders.clear();
 		return report;
 	}
 
