@@ -68,6 +68,43 @@ namespace geometry::globe {
 			}
 		}
 
+		// The cells of a box that the planet's surface passes through, one column of them after another: the rest of a wide box
+		// is above the ground or under it.
+		template <typename Visit>
+		void forEachCellOnGround(const Planet& planet, const SpaceBox& box, const Visit& visit) {
+			constexpr auto kCell = static_cast<double>(SeenGround::kCellMillimeters);
+			const auto	   cellOf = [](double at) { return static_cast<std::int64_t>(std::floor(at / kCell)); };
+			const auto	   radius = static_cast<double>(planet.radiusMillimeters());
+			// The least and the most of a square of what lies between two numbers.
+			const auto squares = [](double low, double high) {
+				const double most = std::max(low * low, high * high);
+				return std::pair(low <= 0.0 && high >= 0.0 ? 0.0 : std::min(low * low, high * high), most);
+			};
+			const glm::dvec3 low(box.low);
+			const glm::dvec3 high(box.high);
+			for (std::int64_t y = cellOf(low.y); y <= cellOf(high.y); ++y) {
+				const auto [leastY, mostY] =
+					squares(std::max(low.y, static_cast<double>(y) * kCell), std::min(high.y, static_cast<double>(y + 1) * kCell));
+				for (std::int64_t x = cellOf(low.x); x <= cellOf(high.x); ++x) {
+					const auto [leastX, mostX] =
+						squares(std::max(low.x, static_cast<double>(x) * kCell), std::min(high.x, static_cast<double>(x + 1) * kCell));
+					if (leastX + leastY > (radius + 1.0) * (radius + 1.0)) {
+						continue;
+					}
+					// A millimetre more each way, for what a place is rounded by.
+					const double farthest = std::sqrt(std::max(0.0, radius * radius - leastX - leastY)) + 1.0;
+					const double nearest = std::sqrt(std::max(0.0, radius * radius - mostX - mostY)) - 1.0;
+					std::int64_t next = cellOf(low.z);
+					for (const auto& [from, to] : {std::pair(-farthest, -nearest), std::pair(nearest, farthest)}) {
+						const std::int64_t last = cellOf(std::min(to, high.z));
+						for (next = std::max(next, cellOf(std::max(from, low.z))); next <= last; ++next) {
+							visit(glm::i64vec3(x, y, next));
+						}
+					}
+				}
+			}
+		}
+
 	} // namespace
 
 	SeenShape::SeenShape(const Planet& planet, const Frame& frame, Ring outline)
@@ -101,7 +138,12 @@ namespace geometry::globe {
 		const std::array<Vec2i64, 4> corners{low, Vec2i64{high.x, low.y}, high, Vec2i64{low.x, high.y}};
 		for (const Segment& edge : mesh.meshEdgesNear(boxRound(mesh.globe(), placesOf(frame, corners)))) {
 			// Left seen from above is right by the flat tests.
-			out.emplace_back(frame.toMillimeters(edge.end), frame.toMillimeters(edge.start));
+			const Vec2i64 from = frame.toMillimeters(edge.end);
+			const Vec2i64 to = frame.toMillimeters(edge.start);
+			if (std::max(from.x, to.x) >= low.x && std::min(from.x, to.x) <= high.x && std::max(from.y, to.y) >= low.y &&
+				std::min(from.y, to.y) <= high.y) {
+				out.emplace_back(from, to);
+			}
 		}
 	}
 
@@ -114,7 +156,23 @@ namespace geometry::globe {
 	}
 
 	nav::SightFrontier SeenGround::frontier(const SeenShape& shape, std::vector<Ring>& pieces) {
-		return nav::sightShapeFrontier(SeenGroundInFrame(ground, shape.frame), shape.outline, {0, 0}, frontierScratch, pieces);
+		const SeenGroundInFrame seen(ground, shape.frame);
+		Vec2i64					low = shape.outline.front();
+		Vec2i64					high = low;
+		for (const Vec2i64& corner : shape.outline) {
+			low = {std::min(low.x, corner.x), std::min(low.y, corner.y)};
+			high = {std::max(high.x, corner.x), std::max(high.y, corner.y)};
+		}
+		constexpr Vec2i64 kReach{kStraightenMillimeters + kPushMillimeters, kStraightenMillimeters + kPushMillimeters};
+		seen.meshEdgesNear(low - kReach, high + kReach, frontierScratch.edgeIds, frontierScratch.meshEdges);
+		cornerScratch.clear();
+		std::ranges::transform(frontierScratch.meshEdges, std::back_inserter(cornerScratch), [](const auto& edge) { return edge.first; });
+		const Ring				 outline = straightened(shape.outline, cornerScratch);
+		const nav::SightFrontier found = nav::sightShapeFrontier(seen, outline, {0, 0}, frontierScratch, pieces);
+		if (found == nav::SightFrontier::Pieces) {
+			runOnAlongSides(pieces, outline, cornerScratch);
+		}
+		return found;
 	}
 
 	PatchReport SeenGround::add(const Frame& frame, std::span<const Ring> pieces) {
@@ -122,18 +180,13 @@ namespace geometry::globe {
 		for (const Ring& piece : pieces) {
 			std::vector<Place>& corners = edits.adds.emplace_back().ring;
 			corners = placesOf(frame, piece);
-			const SpaceBox	   box = boxRound(planet, corners).grown(2); // cutting moves an edge
-			const auto		   cellOf = [](std::int64_t at) { return floorDiv(at, kCellMillimeters); };
-			for (std::int64_t z = cellOf(box.low.z); z <= cellOf(box.high.z); ++z) {
-				for (std::int64_t y = cellOf(box.low.y); y <= cellOf(box.high.y); ++y) {
-					for (std::int64_t x = cellOf(box.low.x); x <= cellOf(box.high.x); ++x) {
-						const glm::i64vec3 low = glm::i64vec3(x, y, z) * kCellMillimeters;
-						const SpaceBox	   part{glm::max(box.low, low), glm::min(box.high, low + glm::i64vec3(kCellMillimeters))};
-						const auto [held, fresh] = seenIn.try_emplace(Place{x, y, z}, part);
-						held->second = held->second.with(part);
-					}
-				}
-			}
+			const SpaceBox box = boxRound(planet, corners).grown(2); // cutting moves an edge
+			forEachCellOnGround(planet, box, [&](const glm::i64vec3& cell) {
+				const glm::i64vec3 low = cell * kCellMillimeters;
+				const SpaceBox	   part{glm::max(box.low, low), glm::min(box.high, low + glm::i64vec3(kCellMillimeters))};
+				const auto [held, fresh] = seenIn.try_emplace(Place{cell.x, cell.y, cell.z}, part);
+				held->second = held->second.with(part);
+			});
 		}
 		PatchReport report = ground.applyPatch(edits);
 		ground.refreshWidths();

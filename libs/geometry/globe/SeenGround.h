@@ -4,9 +4,11 @@
 #include "../nav/SightCover.h"
 #include "../nav/SightFrontier.h"
 #include "../polygon/Polygon.h"
+#include "../visibility/SightSkirt.h"
 #include "Frame.h"
 #include "PatchableMesh.h"
 #include "Place.h"
+#include "SeenOutline.h"
 #include "SpaceGrid.h"
 
 #include <cstddef>
@@ -51,6 +53,7 @@ namespace geometry::globe {
 
 		std::int32_t locate(const Vec2i64& point) const { return mesh.locate(frame.toPlace(point)); }
 		bool		 groundCovers(const Ring& outline) const;
+		// Those whose own flat box meets the one asked for: a box in space holds about a third more.
 		void		 meshEdgesNear(
 					const Vec2i64&							  low,
 					const Vec2i64&							  high,
@@ -70,7 +73,10 @@ namespace geometry::globe {
 		// Whether a shape would add nothing worth having. An edge moves by a few millimetres on its way into the mesh, so now
 		// and then a shape that is all there is found to add a strip, which does no harm.
 		bool covers(const SeenShape& shape);
-		// What a shape would add, as pieces in its frame that overlap what is there.
+		// What a look is grown by (skirtedSightShape) before frontier: less than on flat ground, by what frontier can move it.
+		static constexpr std::int64_t kSkirtMillimeters = kSeenSkirtMm - kStraightenMillimeters - kPushMillimeters;
+
+		// What a shape would add, as pieces in its frame that overlap what is there. Its outline is straightened first.
 		nav::SightFrontier frontier(const SeenShape& shape, std::vector<Ring>& pieces);
 		// One patch. The mesh is the same whatever order the pieces come in.
 		PatchReport add(const Frame& frame, std::span<const Ring> pieces);
@@ -105,10 +111,12 @@ namespace geometry::globe {
 		Planet		  planet;
 		PatchableMesh ground;
 
-		std::unordered_map<Place, SpaceBox> seenIn; // what is seen in a cell; the key is the cell's number on each axis
+		// What is seen in a cell; the key is the cell's number on each axis. Only cells the ground passes through.
+		std::unordered_map<Place, SpaceBox> seenIn;
 
 		nav::SightCoverScratch	  coverScratch;
 		nav::SightFrontierScratch frontierScratch;
+		std::vector<Vec2i64>	  cornerScratch;
 	};
 
 } // namespace geometry::globe

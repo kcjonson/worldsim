@@ -26,6 +26,7 @@ add_library(geometry
     globe/Place.cpp
     globe/PlacePredicates.cpp
     globe/SeenGround.cpp
+    globe/SeenOutline.cpp
     globe/SightBodies.cpp
     globe/StructureJoin.cpp
     globe/ShoreThinning.cpp
