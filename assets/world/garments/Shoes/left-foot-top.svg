@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 180">
-  <path data-color="main" d="M0,0 H100 V180 H0 Z"/>
+  <path data-color="main" data-lod="8" d="M0,0 H100 V180 H0 Z"/>
   <g data-lod="48" data-color="sole" fill="none" stroke="#000000" stroke-width="4">
     <path d="M0,140 Q50,128 100,140"/>
     <path d="M34,78 L66,86"/>
