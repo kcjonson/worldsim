@@ -1,11 +1,12 @@
 # Clothing screens
 
-Part of [Clothing](./README.md). What the player can do on each. None of them is built yet.
+Part of [Clothing](./README.md). What the player can do on each. None of them is built yet, beyond an Equipped tab that shows the colonist and lists what they wear.
 
 ## Colonist details, Equipped tab
 
 - See the colonist with their [slots](./slots.md), each on Auto or on the types ticked for it.
 - Assign them an outfit, or leave that on Auto. The slots it fills show its name.
+- See the one garment they were told to wear, in the slots it fills.
 - Take a slot off Auto, which shows the [tree of types](./slots.md#the-tree-of-types) for that slot, and tick what they may wear there. The colonist picks among the ticked ones.
 - Set the slot back to Auto.
 - Open this colonist's own conditions.
@@ -13,17 +14,15 @@ Part of [Clothing](./README.md). What the player can do on each. None of them is
 
 The colonist stands in the middle with the slots on either side, and a sidebar shows the selected slot: what they're wearing there, the reason if something asked for isn't worn, and the choice between Auto and only the ticked types, with the tree under it. One slot is always selected, so the sidebar is never empty. With an outfit assigned, a slot it fills offers the outfit in place of Auto.
 
-Today the tab is called Gear.
-
 What's in their hands, the tools hanging on the belt, and the backpack aren't here. They're on the [Inventory tab](../equipment.md#inventory-tab).
 
-The tree is types and nothing else: it doesn't say which exist in the colony, how many, or where. The pane doesn't explain what Auto chooses. It does say why when an outfit asks for something in a slot and they aren't wearing it, in a few words: "no gloves in the colony".
+The tree is types, with Nothing above them: it doesn't say which exist in the colony, how many, or where. The pane doesn't explain what Auto chooses. It does say why when an outfit asks for something in a slot and they aren't wearing it, in a few words: "no gloves in the colony".
 
 ## Outfits
 
 - See the list of [outfits](./outfits.md), each one an item in it.
 - Make, name, copy, and delete them.
-- Open one and tick types, slot by slot, from the same tree. A slot with nothing ticked is one the outfit has no say in.
+- Open one and tick types, slot by slot, from the same tree. A slot with no box ticked is one the outfit has no say in; Nothing is a box of its own.
 
 Laid out like the Equipped tab, so the player learns it once: a dummy in the middle with the slots on either side, the selected slot's tree in the sidebar, and the list of outfits on the left. The dummy wears one example of what's ticked in each slot. It's nobody in the colony, and an example isn't a garment that exists.
 
@@ -60,6 +59,7 @@ From [Scenarios](./scenarios.md):
 | 4 checks on someone | yes | | | | |
 | 5 settles whose it is | | | | | the selected garment |
 | 6 limits a slot, 7 rules one out, 8 undoes it | yes | | | | |
+| 23 hands someone one thing | | | | | the selected garment |
 | 9 one person in an outfit | yes | yes | | | |
 | 10 warmth first, 11 logging, 12 nightclothes, 14 two at once, 17 a uniform | | yes | yes | | |
 | 13 offers a choice | | yes | yes | | |
@@ -73,7 +73,7 @@ Nearly all the scenarios for the whole colony need Outfits and Conditions togeth
 
 ## Elsewhere
 
-Selecting a garment, on the ground or in a container, shows its owner, and the owner can be changed there ([Ownership](../ownership.md)).
+Selecting a garment, on the ground or in a container, shows its owner, and the owner can be changed there ([Ownership](../ownership.md)). The player can also tell a colonist to [wear it](./dressing.md#told-to-wear-one-thing) from there.
 
 ## Open
 

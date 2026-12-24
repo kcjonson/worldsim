@@ -380,9 +380,13 @@ TEST_F(FigureMeshTest, AMeshIsTheSameBuiltOnAnyThreadAmongOthers) {
 	for (const FigureMeshArgs& args : wanted) {
 		alone.push_back(buildFigureMesh(args));
 		ASSERT_TRUE(alone.back().error.empty()) << alone.back().error;
-		// A skirt lies over his lap, so one turned to the viewer can have all of him before both strips: one slice.
+		// A skirt lies over his lap, so one turned to the viewer can be drawn wholly over the seat: one slice, after
+		// both strips.
 		const bool skirted = args.outfit.data() == outfits.back().data();
 		ASSERT_EQ(alone.back().slices.size() > (skirted ? 0U : 1U), args.seat != nullptr);
+		if (alone.back().slices.size() == 1) {
+			EXPECT_TRUE(alone.back().slices.front().afterItem);
+		}
 	}
 
 	constexpr size_t					 kThreads = 4;
@@ -891,9 +895,9 @@ TEST_F(FigureMeshTest, DrawnGarmentsAreOneMeshWithinTheirCeiling) {
 		{"SlotSkirt", "LongCoat"},
 		{"HeldSkirt", "SlotDress", "OpenCoat"},
 	};
-	// Three at once: a skirt on the innermost layer goes under a dress and a coat.
+	// Three at once: a skirt worn as underwear goes under a dress and a coat.
 	GarmentDef held = *dressed.garments.at("SlotSkirt");
-	held.layer = GarmentLayer::Underwear;
+	held.wornIn = {ClothingSlot::Underwear};
 	dressed.garments["HeldSkirt"] = std::make_shared<const GarmentDef>(held);
 	dressed.mains["HeldSkirt"] = dressed.mains.at("SlotSkirt");
 	const auto meshOf = [&](const std::vector<FigureWorn>& worn, const char* clip, int turn, uint8_t level) {
@@ -960,13 +964,13 @@ TEST_F(FigureMeshTest, TheFinestDrawingsInThreeLayersAreOneMesh) {
 		return R"(<path data-color="main" d=")" + bars + R"("/>)";
 	};
 	// With as many upright bars on each drawing as it is still cut with.
-	const auto finestOf = [&](const std::string& name, const std::string& places, const std::string& slots, const std::vector<std::string>& sides) {
+	const auto finestOf = [&](const std::string& name, const std::string& wornIn, const std::string& slots, const std::vector<std::string>& sides) {
 		std::map<GarmentSlot, int> bars;
 		while (true) {
 			TestGarment garment{
 				.name = name,
 				.main = "#804040",
-				.garment = R"(<garment fits="Human" kind="x" places=")" + places + R"(" layer="Clothes" materialGroup="cloth"><color name="main"/>)" + slots + "</garment>",
+				.garment = R"(<garment fits="Human" wornIn=")" + wornIn + R"(" materialGroup="cloth"><color name="main"/>)" + slots + "</garment>",
 				.drawings = {},
 			};
 			for (const std::string& side : sides) {
@@ -992,23 +996,23 @@ TEST_F(FigureMeshTest, TheFinestDrawingsInThreeLayersAreOneMesh) {
 		}
 	};
 	const std::shared_ptr<const GarmentDef> dress = finestOf(
-		"Dress", "body legs", R"(<slot name="body" loose="0.02"/><slot name="legs" loose="0.02 0.05"/><slot name="left-arm"/><slot name="right-arm" mirror="left-arm"/>)",
+		"Dress", "Tops Bottoms", R"(<slot name="body" loose="0.02"/><slot name="legs" loose="0.02 0.05"/><slot name="left-arm"/><slot name="right-arm" mirror="left-arm"/>)",
 		{"body-front", "body-back", "legs-front", "legs-back", "left-arm-front", "left-arm-back"}
 	);
 	const std::shared_ptr<const GarmentDef> boots = finestOf(
-		"Boots", "feet", R"(<slot name="left-leg"/><slot name="right-leg" mirror="left-leg"/><slot name="left-foot"/><slot name="right-foot" mirror="left-foot"/>)",
+		"Boots", "Footwear", R"(<slot name="left-leg"/><slot name="right-leg" mirror="left-leg"/><slot name="left-foot"/><slot name="right-foot" mirror="left-foot"/>)",
 		{"left-leg-front", "left-leg-back", "left-foot-top", "left-foot-sole"}
 	);
 	const std::shared_ptr<const GarmentDef> gloves =
-		finestOf("Gloves", "hands", R"(<slot name="left-hand"/><slot name="right-hand" mirror="left-hand"/>)", {"left-hand-front", "left-hand-back"});
-	const std::shared_ptr<const GarmentDef> hat = finestOf("Hat", "head", "", {"head-front", "head-back"});
-	const auto								inLayer = [](const GarmentDef& garment, GarmentLayer layer) {
+		finestOf("Gloves", "Hands", R"(<slot name="left-hand"/><slot name="right-hand" mirror="left-hand"/>)", {"left-hand-front", "left-hand-back"});
+	const std::shared_ptr<const GarmentDef> hat = finestOf("Hat", "Head", "", {"head-front", "head-back"});
+	const auto								wornIn = [](const GarmentDef& garment, ClothingSlot slot) {
 		 GarmentDef moved = garment;
-		 moved.layer = layer;
+		 moved.wornIn = {slot};
 		 return moved;
 	};
-	const GarmentDef under = inLayer(*dress, GarmentLayer::Underwear);
-	const GarmentDef coat = inLayer(*dress, GarmentLayer::Over);
+	const GarmentDef under = wornIn(*dress, ClothingSlot::Underwear);
+	const GarmentDef coat = wornIn(*dress, ClothingSlot::Outerwear);
 	std::vector<FigureWorn> worn;
 	for (const GarmentDef* garment : {&under, dress.get(), &coat, boots.get(), gloves.get(), hat.get()}) {
 		for (const GarmentSlotDef& slot : garment->slots) {
@@ -1040,10 +1044,10 @@ TEST_F(FigureMeshTest, TheFinestDrawingsInThreeLayersAreOneMesh) {
 		}
 	}
 
-	const GarmentDef capUnder = inLayer(*hat, GarmentLayer::Underwear);
-	const GarmentDef hood = inLayer(*hat, GarmentLayer::Over);
-	putOn(worn, wornGarment(capUnder, {0.5F, 0.25F, 0.25F, 1.0F}));
-	putOn(worn, wornGarment(hood, {0.5F, 0.25F, 0.25F, 1.0F}));
+	const GarmentDef mask = wornIn(*hat, ClothingSlot::Face);
+	const GarmentDef goggles = wornIn(*hat, ClothingSlot::Eyes);
+	putOn(worn, wornGarment(mask, {0.5F, 0.25F, 0.25F, 1.0F}));
+	putOn(worn, wornGarment(goggles, {0.5F, 0.25F, 0.25F, 1.0F}));
 	ASSERT_EQ(worn.size(), 8U);
 	BodyParameters parameters = dressed.built(1.0F, 1.0F).parameters;
 	parameters.hairStyle = "Crest";

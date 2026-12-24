@@ -29,7 +29,7 @@ A figure is loaded whole or not at all. An element or attribute this page does n
 
 - A figure's own frame: `+x` is its left, `+y` its front, `+z` up. The origin is the point on the ground under its root joint.
 - Bearing, on the head and round a bone: degrees from the front toward the figure's left. Elevation, on the head: degrees above the head's equator.
-- In the game a point at height `z` is drawn up the screen by `z * 0.35` (`heightRatio` in `assets/config/rendering/view.xml`), the same rule placed items are drawn by. The Gear tab, and the asset manager unless told otherwise, draw the same figure in the front view: level from eye height, a metre of height a metre up the screen. The attributes named `eyeLevel...` are read for the front view only, where some of what the steep view hides has to be right. None is required.
+- In the game a point at height `z` is drawn up the screen by `z * 0.35` (`heightRatio` in `assets/config/rendering/view.xml`), the same rule placed items are drawn by. The Equipped tab of a colonist's details, and the asset manager unless told otherwise, draw the same figure in the front view: level from eye height, a metre of height a metre up the screen. The attributes named `eyeLevel...` are read for the front view only, where some of what the steep view hides has to be right. None is required.
 
 ### Level of detail
 
@@ -747,7 +747,7 @@ These go into the validation report, which the asset manager shows, as errors ag
 | `<outfit name="%s">: '%s' is no garment def` | A `<wear>` names something that is not a garment. |
 | `<outfit name="%s">: %s fits %s, not this figure` | The garment fits another figure. |
 | `<outfit name="%s">: %s is made of a material of the group %s, and '%s' is none` | A `<wear>`'s `material` is no material of the garment's `materialGroup`. |
-| `<outfit name="%s">: %s and %s clash: both cover the %s on the %s layer`, `<outfit name="%s">: %s and %s clash: both are worn on the %s` | Two of its garments cover one place on one layer, or both are on the back or the belt. |
+| `<outfit name="%s">: %s and %s clash: both fill %s` | Two of its garments are worn in one clothing slot, or both on the back. |
 | `<outfit name="%s"> wears %s twice` | An outfit names a garment once. |
 | `<outfit name="%s">: one outfit has 'under' at most` | Two outfits written `under="true"`. |
 | `<wear> has an empty 'material'; leave it out for the usual one` | `material=""`. |

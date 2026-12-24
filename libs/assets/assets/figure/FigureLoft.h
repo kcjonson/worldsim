@@ -144,11 +144,16 @@ namespace assets {
 		/// The torso's: the cloth that hangs from it round the legs (`legs`), innermost first. Its stand-off runs from
 		/// its top to its hem.
 		std::vector<ClothLayer>	 hanging;
-		/// Shells, each standing off whatever the bone wears along its stretch: their marks are drawn over the part.
+		/// Shells, each standing off whatever the bone wears along its stretch: their marks are drawn over the part. One
+		/// that a garment over it covers isn't among these.
 		std::vector<PartLayer> shells;
 
 		/// The largest stand-off any layer or cloth has between two fractions of the bone; 0 on the bare body.
 		[[nodiscard]] float wornBetween(float from, float to) const;
+
+		/// Whether a garment that lies over `inner` has a piece, or cloth drawn front and back, on all of the bone from
+		/// `from` to `to`.
+		[[nodiscard]] bool coveredOver(const GarmentDef& inner, float from, float to) const;
 	};
 
 	/// The fraction along the torso its root joint, the hips, is at.

@@ -473,7 +473,7 @@ namespace world_sim {
 		const float ratio = data.capacityKg > 0.0F ? data.carriedKg / data.capacityKg : 0.0F;
 		carryBar.get()->setValue(ratio);
 		carryBar.get()->setValueText(
-			std::format("{} / {} kg", static_cast<int>(data.carriedKg + 0.5F), static_cast<int>(data.capacityKg + 0.5F))
+			std::format("{:.1f} / {:.0f} kg", data.carriedKg, data.capacityKg)
 		);
 
 		gearPack.get()->setText(itemLines("Backpack:", data.backpack));

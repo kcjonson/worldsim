@@ -11,6 +11,7 @@
 #include "../PlaceKey.h"
 #include "../PlaceKeyChangeLog.h"
 #include "../systems/TimeSystem.h"
+#include "IdlePlace.h"
 
 #include "assets/AssetRegistry.h"
 
@@ -166,6 +167,9 @@ namespace ecs {
 		/// compare that no member's memory of storage containers has changed; a change in another world's memory costs it
 		/// only a rebuild.
 		[[nodiscard]] static std::uint64_t storageChanges() { return storageChangeCount.load(std::memory_order_relaxed); }
+
+		/// Where he last slept, ate, and worked (`<from place="slept">` and the like), and the place he idles about.
+		LastPlaces lastPlaces;
 
 		/// Movers seen (colonists; animals later), keyed by EntityID
 		std::unordered_map<EntityID, KnownDynamicEntity> knownDynamicEntities;
@@ -407,6 +411,7 @@ namespace ecs {
 			// against the old belief is detected as stale. Bump (not reset to 0) keeps
 			// the stamp monotonic, so an old NavPath stamp can never accidentally match.
 			++beliefVersion;
+			lastPlaces = {};
 		}
 
 		// --- Capability Query Methods ---

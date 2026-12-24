@@ -1,7 +1,7 @@
 # Scenario 02: Stock a storage container with wood
 
 **Status:** ready  
-**Last verified:** 2026-12-23, steps 32 to 41 (WOR-1568), the Shelf of step 40 42 m off. 2026-12-14, regression pass over the finished behavior migration (WOR-1406). 2026-12-11, steps 12 to 22, the axe of step 18 dropped 20 m west of the Shelf where east was water. 2026-12-03, steps 15 to 27, with Bob's axe in his hand and no Storage Box placed; steps 18 to 22 were run at speed 3, before step 17. Steps 1 to 14 rely on the 2026-11-02 run; steps 28 to 31 were rewritten 2026-12-05 and are unverified.
+**Last verified:** 2026-12-23, steps 42 to 48; steps 32 to 41 (WOR-1568), the Shelf of step 40 42 m off. 2026-12-14, regression pass over the finished behavior migration (WOR-1406). 2026-12-11, steps 12 to 22, the axe of step 18 dropped 20 m west of the Shelf where east was water. 2026-12-03, steps 15 to 27, with Bob's axe in his hand and no Storage Box placed; steps 18 to 22 were run at speed 3, before step 17. Steps 1 to 14 rely on the 2026-11-02 run; steps 28 to 31 were rewritten 2026-12-05 and are unverified.
 
 Verifies that a colonist with an axe chops trees, hauls wood, and stocks a `StorageBox` to a
 target quantity via a storage rule.
@@ -83,7 +83,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=colonists"
 # -> colonists[0].cargoKg > 0
 ```
 
-3. While Bob chops a tree, spawn Ann next to that tree (`/api/dev/colonist?at=<tree x+1>,<tree y>&name=Ann`), give her an axe (`/api/dev/give?material=AxePrimitive&n=1&where=colonist&slot=hands&at=<tree x+1>,<tree y>`), and select her (`/api/dev/select?colonist=<ANN_ID>`): her task list shows a "Cutting ... for Wood (reserved by Bob)" row for Bob's tree, and she cuts a different tree; the two never cut the same tree. `at=` picks the colonist nearest that point, so read the colonist's current position from `what=colonists` just before the call (colonists wander within seconds).
+3. While Bob chops a tree, spawn Ann next to that tree (`/api/dev/colonist?at=<tree x+1>,<tree y>&name=Ann`), give her an axe (`/api/dev/give?material=AxePrimitive&n=1&where=colonist&slot=hands&at=<tree x+1>,<tree y>`), and read `what=colonists` a few times while both cut: each one's `task.reason` reads "Cutting ... for Wood", and her `task.workTarget`, the tree she cuts, is never his. `at=` picks the colonist nearest that point, so read the colonist's current position from `what=colonists` just before the call (colonists wander within seconds).
 
 4. Open the Tasks panel while both cut: the "Cut for Wood" row reads "Working - Bob, Ann" (one name while only one of them cuts), and its detail goes on "needs N, M on the way": M appears as soon as a cutter starts toward his tree (a cut counts its expected wood as on the way from the moment he picks it), and N is the storage container's minimum less what it holds less M.
 
@@ -121,7 +121,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=storage"
 # -> storages[0].inventory.Wood >= 200
 ```
 
-14. Add a stick rule with a cap to the storage container (`/api/dev/storage?at=<BX+8>,<BY>&item=Stick&min=0&max=5`) and drop 20 sticks 3 m from it (`/api/dev/give?material=Stick&n=20&where=loose&at=<BX+11>,<BY>`): a colonist carries sticks in, `what=storage` shows the storage container's `Stick` reach 5 and stay there, and the heap keeps the other 15. (Sticks, not berries: colonists eat berries out of the storage container and the heap, so those counts drift.) A rule for an axe (`item=AxePrimitive`) answers 400: a Storage Box holds raw materials, food, and clothing.
+14. Remove the second storage container of step 10 (`/api/dev/kill?colonist=<its id>`, from `what=storage`), which takes any raw material and would draw the sticks. Add a stick rule with a cap to the storage container (`/api/dev/storage?at=<BX+8>,<BY>&item=Stick&min=0&max=5`) and drop 20 sticks 3 m from it (`/api/dev/give?material=Stick&n=20&where=loose&at=<BX+11>,<BY>`): a colonist carries sticks in, `what=storage` shows the storage container's `Stick` reach 5 and stay there, and the heap keeps the other 15. (Sticks, not berries: colonists eat berries out of the storage container and the heap, so those counts drift.) A rule for an axe (`item=AxePrimitive`) answers 400: a Storage Box holds raw materials, food, and clothing.
 
 15. Spawn a Shelf, which holds tools, 4 m from the storage container (`/api/dev/spawn?def=Shelf&at=<BX+8>,<BY+4>&n=1&scatter=0`): `what=storage` lists the Shelf with an empty `inventory`.
 
@@ -137,13 +137,13 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=storage"
 
 21. Read `what=colonists`: Bob carries the one axe he had, in `hands` or on `belt`.
 
-22. Read the log (`curl.exe -m 3 http://127.0.0.1:<PORT>/stream/logs`): it reads "Deposited 1 x AxePrimitive into storage" and has no `Deposit failed` line.
+22. Read the log (`curl.exe -m 3 http://127.0.0.1:<PORT>/stream/logs`): it reads "Deposited 1 of 1 x AxePrimitive into storage" and has no `Deposit failed` line.
 
 23. Drop a second axe at the same spot (`/api/dev/give?material=AxePrimitive&n=1&where=loose&at=<BX+28>,<BY+4>`): the call answers `"added":1`.
 
 24. Teleport Bob beside it again (`/api/dev/teleport?colonist=<BOB_ID>&to=<BX+27>,<BY+4>`): his task reads the haul again, and once he has picked the axe up `what=colonists` shows two on him (`inventory.AxePrimitive` 2 with his own in a hand, 1 with it on his belt).
 
-25. While he walks to the Shelf, cap its rule at what it holds (`/api/dev/storage?at=<BX+8>,<BY+4>&item=AxePrimitive&min=1&max=1`): he walks on to the Shelf with it, the Shelf refuses it (the log reads "Storage took 0 of 1 x AxePrimitive"), and he puts it down there: the log reads "set down 1 x AxePrimitive whose delivery ended" and a loose axe lies beside the Shelf.
+25. While he walks to the Shelf, cap its rule at what it holds (`/api/dev/storage?at=<BX+8>,<BY+4>&item=AxePrimitive&min=1&max=1`): he walks on to the Shelf with it, the Shelf refuses it (the log reads "Deposited 0 of 1 x AxePrimitive into storage"), and he puts it down there: the log reads "set down 1 x AxePrimitive whose delivery ended" and a loose axe lies beside the Shelf.
 
 26. Read `what=colonists`: Bob carries only the axe he had, in `hands` or on `belt`.
 
@@ -153,7 +153,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=storage"
 
 29. Drop 200 Wood 2 m from Bob, so a colonist knows loose wood (`/api/dev/give?material=Wood&n=200&where=loose&at=<Bob x+2>,<Bob y>`, his position from `what=colonists`): the call answers `"added":200` and log heaps lie there.
 
-30. Open the Tasks panel: within a few seconds the storage container's "Haul Wood" row is listed (it lists only while a colonist knows loose Wood or carries some toward the storage container).
+30. Open the Tasks panel: within a few seconds the storage container's "Haul Wood" row is listed (short of no minimum, it lists only while a colonist knows loose Wood or carries some toward the storage container).
 
 31. Fill the storage container (`/api/dev/give?material=Wood&n=2000&where=storage&at=<BX+8>,<BY>`): within a second the "Haul Wood" row leaves the panel, though the storage container still has its rules and the loose heaps are still there.
 
@@ -181,6 +181,18 @@ On a fresh launch with no axe.
 
 40. Pause. A `Shelf` 60 m from Bob with `/api/dev/storage?at=<Shelf>&item=AxePrimitive&min=1&max=0`, and an axe loose beside him (`/api/dev/give?material=AxePrimitive&n=1&where=loose&at=<x+2>,<y>`). Resume: he picks it up, his task "Hauling" it to the Shelf.
 41. On the way, mark a tree he has seen (`/api/dev/mark?kind=chop&at=<x>,<y>`): he turns to the tree with that axe, which never leaves him, fells it, and keeps the axe. The Shelf's rule stays short of one.
+
+## A short container nobody can fill
+
+On a fresh launch with no axe, needs kept up. The rows are the Tasks panel's.
+
+42. Pause. Spawn Ann beside Bob, forbid her `hauling` and him `gathering`, and spawn a `StorageBox` 5 m off. Open the Tasks panel and run two seconds: the box has a row ("Unassigned - known to Bob") only if Bob has seen something loose.
+43. Give it `item=Wood&min=60&max=100` and `item=MushroomStew&min=4&max=10` and run two seconds: its row "Haul Wood, Mushroom Stew" reads "Waiting (no known source) - needs 4 Mushroom Stew", dimmed; while Bob still brings in something he had picked up, "Working - Bob; needs 4 Mushroom Stew: no known source". "Cut for Wood" reads "Blocked: needs a tool - Axe; needs 60": there are trees.
+44. Teleport Ann 60 m off, drop 64 loose Wood by her (`give?material=Wood&n=64&where=loose&at=...`), and run three seconds: the box's row reads "Waiting (nobody allowed has seen it) - needs 60 Wood; needs 4 Mushroom Stew: no known source", and the "Cut for Wood" row is gone, as the Wood there is would do. Nothing in the panel says where it is.
+45. Forbid Bob `hauling` too: "Waiting (nobody allowed)". Set it back to `on`: as before.
+46. Teleport Bob to the Wood: the row reads "Working - Bob; needs 4 Mushroom Stew: no known source", and there is no "Cut for Wood" row. Once the box holds 60 neither row speaks of Wood; the box's is back to the Mushroom Stew, as in step 43.
+47. Give the box `item=MushroomStew&min=0&max=10`: it has no row.
+48. Set that minimum back to 4 and wall the box in close on all four sides (`walls?pts=...&host=0&close=1&built=1`), run two seconds: its row reads "Blocked: nowhere to stand - needs 4 Mushroom Stew".
 
 ---
 

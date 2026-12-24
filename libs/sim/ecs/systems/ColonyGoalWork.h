@@ -9,8 +9,10 @@
 
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <span>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace ecs {
@@ -54,9 +56,12 @@ namespace ecs {
 		/// Whether a goal has anything to do now. A storage umbrella stays while its storage container has rules, full
 		/// or not, and a stocking cut until its goal system retires it, so either has work only while some
 		/// colonist is offered work toward it or works it: a storage container that wants wood when no loose wood is known
-		/// has none.
+		/// has none. One short of a minimum with none waits, and refillWaits (WorkRowStats.h) says on what.
 		/// Every other goal exists only while it has work: its goal system retires it.
 		[[nodiscard]] bool hasWork(const GoalTask& goal) const;
+
+		/// Whether any of the work the goal's offeredTo were offered, or its workersOf are at, is of `item`.
+		[[nodiscard]] bool hasWorkOn(uint64_t goalId, uint32_t item) const;
 
 		/// For a cut or a haul toward one item: what is on its way toward its root (the claim index's
 		/// in-flight, what the AI counts as coming) and its root's remaining need of it (the basis its
@@ -75,6 +80,7 @@ namespace ecs {
 		const ClaimIndex&									claims;
 		std::unordered_map<uint64_t, std::vector<EntityID>> workersByGoal;
 		std::unordered_map<uint64_t, Offers>				offers;
+		std::set<std::pair<uint64_t, uint32_t>>				itemsWorked;
 	};
 
 } // namespace ecs
