@@ -10,8 +10,6 @@
 #include <assets/figure/FigureDef.h>
 #include <cassert>
 #include <format>
-#include <ecs/components/Appearance.h>
-#include <ecs/components/Body.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Location.h>
@@ -27,7 +25,6 @@
 #include <ecs/systems/TimeSystem.h>
 
 #include <ecs/InventoryMass.h>
-#include <ecs/Wearing.h>
 
 #include <algorithm>
 #include <bit>
@@ -43,20 +40,6 @@
 namespace world_sim {
 
 	namespace {
-		/// Makes `kept` what `now` points at, none for null. True, and a copy, only when it was something else.
-		template <typename Component>
-		bool copyIfChanged(std::optional<Component>& kept, const Component* now) {
-			if (now == nullptr ? !kept.has_value() : kept == *now) {
-				return false;
-			}
-			if (now != nullptr) {
-				kept = *now;
-			} else {
-				kept.reset();
-			}
-			return true;
-		}
-
 		/// What `inventory` has on the back, a pack or anything else; null for a bare back.
 		const ecs::ItemStack* wornOnBack(const ecs::Inventory& inventory) {
 			for (const ecs::ItemStack& garment : std::views::reverse(inventory.worn)) {
@@ -115,7 +98,6 @@ namespace world_sim {
 		extractBioData(world, colonistId);
 		extractNeedsData(world, colonistId);
 		extractSocialData();
-		const bool equippedChanged = extractEquippedData(world, colonistId);
 		const bool inventoryChanged = extractInventoryData(world, colonistId);
 		extractMemoryData(world, colonistId);
 		const bool tasksChanged = extractTasksData(world, colonistId, deltaTime, colonistChanged);
@@ -150,7 +132,7 @@ namespace world_sim {
 			valuesChanged = true;
 		}
 
-		if (equippedChanged || inventoryChanged) {
+		if (inventoryChanged) {
 			valuesChanged = true;
 		}
 
@@ -311,43 +293,6 @@ namespace world_sim {
 	void ColonistDetailsModel::extractSocialData() {
 		// Placeholder - no social system yet
 		socialData.placeholder = "Relationships not yet tracked";
-	}
-
-	bool ColonistDetailsModel::extractEquippedData(const ecs::World& world, ecs::EntityID colonistId) {
-		// Compared where they are: the dialog refreshes every frame, whatever tab it shows.
-		EquippedPerson&			 person = equippedData.person;
-		const auto*				 appearance = world.getComponent<ecs::Appearance>(colonistId);
-		const auto*				 inventory = world.getComponent<ecs::Inventory>(colonistId);
-		const std::string_view defName = appearance != nullptr ? std::string_view(appearance->defName) : std::string_view();
-		bool					 changed = person.defName != defName;
-		if (changed) {
-			person.defName = defName;
-		}
-		changed |= copyIfChanged(person.body, world.getComponent<ecs::Body>(colonistId));
-		if (person.worn.has_value() != (inventory != nullptr) || (inventory != nullptr && !ecs::wearsExactly(*inventory, wornIds))) {
-			changed = true;
-			person.worn.reset();
-			if (inventory != nullptr) {
-				wornIds = ecs::wornItems(*inventory);
-				person.worn = ecs::wornLooks(world, *inventory);
-			}
-		}
-
-		std::vector<ItemName> worn;
-		if (inventory != nullptr) {
-			const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-			const ecs::ItemStack*		 back = wornOnBack(*inventory);
-			for (const ecs::ItemStack& garment : std::views::reverse(inventory->worn)) {
-				if (&garment != back) {
-					worn.push_back(itemNameFor(world, registry, colonistId, garment));
-				}
-			}
-		}
-		if (worn != equippedData.worn) {
-			changed = true;
-			equippedData.worn = std::move(worn);
-		}
-		return changed;
 	}
 
 	bool ColonistDetailsModel::extractInventoryData(const ecs::World& world, ecs::EntityID colonistId) {

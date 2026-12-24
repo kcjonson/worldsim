@@ -29,7 +29,8 @@ namespace world_sim {
 	X(Settings)       \
 	X(WorldCreator)   \
 	X(ScenarioSelect) \
-	X(PartySelect)
+	X(PartySelect)    \
+	X(Walk)
 	// clang-format on
 
 	namespace scenes {

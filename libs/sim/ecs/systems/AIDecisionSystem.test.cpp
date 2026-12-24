@@ -116,6 +116,7 @@
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <initializer_list>
 #include <limits>
 #include <memory>
 #include <numbers>
@@ -5222,6 +5223,23 @@ namespace ecs::test {
 		// world returns that sampler's shared region.
 		[[nodiscard]] virtual world::ChunkManager* chunkRegion() const { return openLandChunks(); }
 
+		// Built walls from corner to corner, open or closed into a loop; their segments.
+		std::vector<construction::SegmentId> buildWalls(std::span<const geometry::Vec2i64> corners, bool closed) {
+			std::vector<construction::SegmentId> walls;
+			const std::size_t					 count = closed ? corners.size() : corners.size() - 1;
+			for (std::size_t i = 0; i < count; ++i) {
+				const auto commit = construction.commitSegment(
+					construction::test::at(corners[i]), construction::test::at(corners[(i + 1) % corners.size()]), "Wood", "Standard", construction::kInvalidFoundation, construction.version()
+				);
+				EXPECT_TRUE(commit.ok());
+				for (const auto id : commit.createdSegments) {
+					construction.setSegmentState(id, construction::FoundationState::Built);
+					walls.push_back(id);
+				}
+			}
+			return walls;
+		}
+
 		// The chunks aren't ready yet: movers take their limits, which wait, and nothing is meshed until
 		// settleWithChunks hands the ready chunks over.
 		void withholdChunks() {
@@ -7516,6 +7534,341 @@ namespace ecs::test {
 		EXPECT_TRUE(holdsBed(first, otherBed) != holdsBed(second, otherBed)) << "and the other bed the other's";
 	}
 
+	// Whose bed each colonist sleeps in, night after night, on the shipped sleep (ownership.md). The beds stand in the world
+	// and are flat, as the Sleeping Spot is.
+	class BedOwnerTest : public ReliefOnArrivalTest {
+	  protected:
+		void SetUp() override {
+			ReliefOnArrivalTest::SetUp();
+			world->registerSystem<PlacedItemSystem>();
+			followDestroyedHoldersAndOwners(*world);
+			assets::AssetDefinition bed;
+			bed.defName = "Test_PlacedBed";
+			bed.assetType = assets::AssetType::Parts;
+			assets::PartsAsset parts;
+			parts.useAreas.push_back({.name = {}, .polygons = {{.outer = {{-1.0F, -0.5F}, {1.0F, -0.5F}, {1.0F, 0.5F}, {-1.0F, 0.5F}}}}});
+			bed.parts = std::make_shared<const assets::PartsAsset>(std::move(parts));
+			bed.capabilities.sleepable = assets::SleepableCapability{.quality = 70.0F};
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(bed));
+		}
+
+		EntityID placeBed(glm::vec2 at) {
+			const EntityID bed = world->createEntity();
+			ecs::setPosition(*world, bed, kLanding + at);
+			world->addComponent<Rotation>(bed, Rotation{0.0F});
+			world->addComponent<Appearance>(bed, Appearance{"Test_PlacedBed"});
+			return bed;
+		}
+
+		/// A colonist at `at` who has seen every bed of `beds`.
+		EntityID sleeper(const char* name, glm::vec2 at, std::initializer_list<EntityID> beds) {
+			const EntityID colonist = createActingColonist(at);
+			world->addComponent<Colonist>(colonist, Colonist{.name = name});
+			auto&		   registry = assets::AssetRegistry::Get();
+			const uint32_t bedId = registry.getDefNameId("Test_PlacedBed");
+			for (const EntityID bed : beds) {
+				world->getComponent<Memory>(colonist)->rememberWorldEntity(
+					world->getComponent<Location>(bed)->point, bedId, registry.getCapabilityMask(bedId)
+				);
+			}
+			return colonist;
+		}
+
+		void tire(EntityID colonist) { getNeeds(colonist)->get("energy").value = 20.0F; }
+
+		/// What he is bound for or asleep on: a bed, or kInvalidEntity for the ground.
+		[[nodiscard]] EntityID bedOf(EntityID colonist) {
+			const auto* placed = world->getSystem<PlacedItemSystem>().items().installedAt(getTask(colonist)->chain.stepTarget.position);
+			return placed != nullptr ? placed->entity : kInvalidEntity;
+		}
+
+		void untilAsleep(std::initializer_list<EntityID> colonists) {
+			for (int tick = 0; tick < 1200; ++tick) {
+				if (std::ranges::all_of(colonists, [&](EntityID colonist) { return performing(colonist, "human/sleep"); })) {
+					return;
+				}
+				world->update(kTick);
+			}
+			ADD_FAILURE() << "somebody never lay down";
+		}
+
+		/// Everyone tired at once and asleep to the end of the night; where each of them slept.
+		std::vector<EntityID> night(std::initializer_list<EntityID> colonists) {
+			std::ranges::for_each(colonists, [this](EntityID colonist) { tire(colonist); });
+			untilAsleep(colonists);
+			std::vector<EntityID> slept;
+			for (const EntityID colonist : colonists) {
+				slept.push_back(bedOf(colonist));
+			}
+			for (const EntityID colonist : colonists) {
+				finishAction(colonist);
+				EXPECT_FALSE(performing(colonist, "human/sleep")) << "still asleep";
+			}
+			return slept;
+		}
+
+		/// How far from the bed he is; 0 on it.
+		[[nodiscard]] float metersFrom(EntityID colonist, EntityID bed) {
+			return metersFromItem(*world->getSystem<PlacedItemSystem>().items().find(bed), world->getComponent<Location>(colonist)->point);
+		}
+
+		static constexpr glm::vec2 kNear{-10.0F, 6.0F};
+		static constexpr glm::vec2 kFar{-14.0F, -14.0F};
+		/// A sleeper on the ground this far from a bed has no part of him on it.
+		static constexpr float kBeside = 0.94F;
+	};
+
+	TEST_F(BedOwnerTest, ASharedBedIsHisFromWhenHeFallsAsleepInIt) {
+		const EntityID bed = placeBed(kFar);
+		const EntityID bo = sleeper("Bo", kStart, {bed});
+		tire(bo);
+		world->update(kTick);
+		ASSERT_TRUE(running(bo, "human/sleep"));
+		ASSERT_EQ(bedOf(bo), bed);
+		EXPECT_EQ(ownerOf(*world, bed), kInvalidEntity) << "not while he walks to it";
+		untilAsleep({bo});
+		EXPECT_EQ(ownerOf(*world, bed), bo);
+		finishAction(bo);
+		EXPECT_EQ(ownerOf(*world, bed), bo) << "and in the morning";
+	}
+
+	TEST_F(BedOwnerTest, OfTwoSleepersAndOneBedOneOwnsItAndTheOtherNeverUsesIt) {
+		const EntityID			bed = placeBed(kNear);
+		const EntityID			ana = sleeper("Ana", kStart, {bed});
+		const EntityID			bo = sleeper("Bo", kStart + glm::vec2(0.0F, 1.0F), {bed});
+		std::vector<EntityID>	slept = night({ana, bo});
+		const EntityID			owner = ownerOf(*world, bed);
+		ASSERT_TRUE(owner == ana || owner == bo);
+		const EntityID other = owner == ana ? bo : ana;
+		EXPECT_EQ(slept[owner == ana ? 0 : 1], bed);
+		EXPECT_EQ(slept[owner == ana ? 1 : 0], kInvalidEntity);
+
+		EXPECT_EQ(night({other}), std::vector<EntityID>{kInvalidEntity}) << "empty all night, and somebody else's";
+		EXPECT_EQ(ownerOf(*world, bed), owner);
+	}
+
+	TEST_F(BedOwnerTest, AColonistGoesBackToHisOwnBedPastANearerSharedOne) {
+		const EntityID nearBed = placeBed(kNear);
+		const EntityID farBed = placeBed(kFar);
+		const EntityID bo = sleeper("Bo", kStart, {nearBed});
+		setOwner(*world, farBed, bo);
+		for (int count = 0; count < 2; ++count) {
+			ecs::setPosition(*world, bo, kLanding + kStart);
+			EXPECT_EQ(night({bo}), std::vector<EntityID>{farBed}) << "night " << count << ", in a bed he was given and never saw";
+			EXPECT_EQ(ownerOf(*world, nearBed), kInvalidEntity);
+		}
+	}
+
+	TEST_F(BedOwnerTest, ACommunalBedIsNobodysAfterManyNights) {
+		const EntityID bed = placeBed(kNear);
+		setCommunal(*world, bed);
+		const EntityID ana = sleeper("Ana", kStart, {bed});
+		const EntityID bo = sleeper("Bo", kStart + glm::vec2(0.0F, 1.0F), {bed});
+		for (int count = 0; count < 4; ++count) {
+			EXPECT_EQ(night({count < 3 ? ana : bo}), std::vector<EntityID>{bed}) << "night " << count;
+			EXPECT_EQ(ownerOf(*world, bed), kInvalidEntity);
+			EXPECT_TRUE(isCommunal(*world, bed));
+		}
+	}
+
+	// His bed stands in the middle of the pond: he sleeps in a shared one near him, which stays shared, and on the ground
+	// when there is none, and the bed in the pond is his still.
+	TEST_F(BedOwnerTest, WithHisBedOutOfReachHeSleepsInAnotherAndKeepsHisOwn) {
+		const glm::vec2 pond{static_cast<float>(kSlidePond.cx), static_cast<float>(kSlidePond.cy)};
+		const EntityID	own = placeBed(pond);
+		const EntityID	nearBed = placeBed(kNear);
+		const EntityID	bo = sleeper("Bo", kStart, {nearBed});
+		setOwner(*world, own, bo);
+		EXPECT_EQ(night({bo}), std::vector<EntityID>{nearBed});
+		EXPECT_EQ(ownerOf(*world, nearBed), kInvalidEntity);
+		EXPECT_EQ(ownerOf(*world, own), bo);
+
+		setOwner(*world, nearBed, sleeper("Ana", kStart + glm::vec2(0.0F, 1.0F), {nearBed}));
+		EXPECT_EQ(night({bo}), std::vector<EntityID>{kInvalidEntity}) << "the ground, not Ana's";
+		EXPECT_EQ(ownerOf(*world, own), bo);
+	}
+
+	// Given to Ana while Bo walks to it, he goes elsewhere; given to her while he sleeps in it, he sleeps out the night, and
+	// she sleeps elsewhere until it is over.
+	TEST_F(BedOwnerTest, ABedGivenAwayIsLeftToItsNewOwner) {
+		const EntityID bed = placeBed(kFar);
+		const EntityID ana = sleeper("Ana", kStart + glm::vec2(0.0F, 1.0F), {bed});
+		const EntityID bo = sleeper("Bo", kStart, {bed});
+		tire(bo);
+		world->update(kTick);
+		ASSERT_EQ(bedOf(bo), bed);
+		setOwner(*world, bed, ana);
+		untilAsleep({bo});
+		EXPECT_EQ(bedOf(bo), kInvalidEntity);
+		finishAction(bo);
+
+		setOwner(*world, bed, bo);
+		tire(bo);
+		untilAsleep({bo});
+		ASSERT_EQ(bedOf(bo), bed);
+		setOwner(*world, bed, ana);
+		tire(ana);
+		untilAsleep({ana});
+		EXPECT_EQ(bedOf(ana), kInvalidEntity) << "he is still in it";
+		EXPECT_TRUE(performing(bo, "human/sleep"));
+		finishAction(bo);
+		finishAction(ana);
+		EXPECT_EQ(night({ana, bo}), (std::vector<EntityID>{bed, kInvalidEntity}));
+	}
+
+	// Given another bed he doesn't get up for it, nor turn back and forth between the two on the way.
+	TEST_F(BedOwnerTest, GivenABedOnTheWayToOneOrInItHeChangesAtMostOnce) {
+		const EntityID nearBed = placeBed(kNear);
+		const EntityID farBed = placeBed(kFar);
+		const EntityID bo = sleeper("Bo", kStart, {nearBed});
+		tire(bo);
+		untilAsleep({bo});
+		ASSERT_EQ(ownerOf(*world, nearBed), bo);
+		setOwner(*world, farBed, bo);
+		for (int tick = 0; tick < 100; ++tick) {
+			world->update(kTick);
+			ASSERT_TRUE(performing(bo, "human/sleep")) << "tick " << tick;
+			ASSERT_EQ(bedOf(bo), nearBed) << "tick " << tick;
+		}
+		finishAction(bo);
+		EXPECT_EQ(ownerOf(*world, nearBed), kInvalidEntity);
+		EXPECT_EQ(night({bo}), std::vector<EntityID>{farBed});
+
+		ecs::setPosition(*world, bo, kLanding + kStart);
+		setOwner(*world, farBed, kInvalidEntity);
+		setOwner(*world, nearBed, bo);
+		tire(bo);
+		world->update(kTick);
+		ASSERT_EQ(bedOf(bo), nearBed);
+		setOwner(*world, farBed, bo);
+		int		 changes = 0;
+		EntityID boundFor = nearBed;
+		for (int tick = 0; tick < 1200 && !performing(bo, "human/sleep"); ++tick) {
+			world->update(kTick);
+			changes += bedOf(bo) != boundFor ? 1 : 0;
+			boundFor = bedOf(bo);
+		}
+		EXPECT_TRUE(performing(bo, "human/sleep"));
+		EXPECT_LE(changes, 1);
+		EXPECT_EQ(ownerOf(*world, nearBed), kInvalidEntity);
+		EXPECT_EQ(ownerOf(*world, farBed), bo);
+	}
+
+	// He wakes on the only bed there is, Ana's by now, and is tired again before he has moved: it isn't ground to lie on. He
+	// lies down beside it and sleeps the night, and she has it to herself.
+	TEST_F(BedOwnerTest, OnTheOnlyBedGivenAwayUnderHimHeNextSleepsBesideIt) {
+		const EntityID bed = placeBed(kNear);
+		const EntityID bo = sleeper("Bo", kStart, {bed});
+		const EntityID ana = sleeper("Ana", kStart + glm::vec2(0.0F, 3.0F), {bed});
+		tire(bo);
+		untilAsleep({bo});
+		ASSERT_EQ(bedOf(bo), bed);
+		setOwner(*world, bed, ana);
+		finishAction(bo);
+		ASSERT_FLOAT_EQ(metersFrom(bo, bed), 0.0F);
+
+		started.clear();
+		tire(bo);
+		tire(ana);
+		untilAsleep({bo, ana});
+		EXPECT_EQ(bedOf(bo), kInvalidEntity);
+		EXPECT_GE(metersFrom(bo, bed), kBeside);
+		EXPECT_LE(metersFrom(bo, bed), 2.0F) << "beside it, not off somewhere";
+		EXPECT_EQ(bedOf(ana), bed);
+		finishAction(bo);
+		EXPECT_NEAR(need(bo, "energy"), 70.0F, 1.0F) << "a night on the ground";
+		EXPECT_EQ(std::ranges::count(started, "human/sleep"), 2) << "each lay down once";
+	}
+
+	// A bed anybody may use is somebody's while they sleep in it: two more who stand on it lie beside it, and apart.
+	TEST_F(BedOwnerTest, OnABedSomebodyIsAsleepInTheOthersLieBesideItAndApart) {
+		const EntityID bed = placeBed(kNear);
+		setCommunal(*world, bed);
+		const EntityID ana = sleeper("Ana", kNear, {bed});
+		const EntityID bo = sleeper("Bo", kStart, {bed});
+		const EntityID cy = sleeper("Cy", kStart, {bed});
+		tire(ana);
+		untilAsleep({ana});
+		ecs::setPosition(*world, bo, kLanding + kNear + glm::vec2(0.0F, 0.3F));
+		ecs::setPosition(*world, cy, kLanding + kNear + glm::vec2(0.1F, 0.3F));
+		tire(bo);
+		tire(cy);
+		untilAsleep({bo, cy});
+		EXPECT_TRUE(performing(ana, "human/sleep"));
+		EXPECT_GE(metersFrom(bo, bed), kBeside);
+		EXPECT_GE(metersFrom(cy, bed), kBeside);
+		EXPECT_GE(
+			world::distanceMeters(world->getComponent<Location>(bo)->point, world->getComponent<Location>(cy)->point), kBeside
+		);
+	}
+
+	// The ground across the wall is nearer than the ground at the bed's end, and he stays in the room.
+	TEST_F(BedOwnerTest, BesideABedInARoomIsInTheRoom) {
+		ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+		const std::array<geometry::Vec2i64, 4> corners{{{-13000, 4300}, {-7000, 4300}, {-7000, 7200}, {-13000, 7200}}};
+		buildWalls(corners, true);
+		const EntityID bed = placeBed(kNear);
+		setOwner(*world, bed, sleeper("Ana", kFar, {bed}));
+		const EntityID bo = sleeper("Bo", kNear + glm::vec2(0.0F, 0.2F), {bed});
+		tire(bo);
+		untilAsleep({bo});
+		EXPECT_GE(metersFrom(bo, bed), kBeside);
+		const glm::vec2 lies = world::offset(kLanding, world->getComponent<Location>(bo)->point);
+		EXPECT_GT(lies.x, -13.0F);
+		EXPECT_LT(lies.x, -7.0F);
+		EXPECT_GT(lies.y, 4.3F);
+		EXPECT_LT(lies.y, 7.2F);
+	}
+
+	// A bad day takes him where he stands, on her bed: he sleeps in beside it.
+	TEST_F(BedOwnerTest, SleepingInHeKeepsOffSomebodysBedToo) {
+		ASSERT_TRUE(assets::MoodConfig::Get().loadFromFile(ecs::testing::repoHuman(), "mood.xml"));
+		const EntityID bed = placeBed(kNear);
+		setOwner(*world, bed, sleeper("Ana", kFar, {bed}));
+		const EntityID bo = sleeper("Bo", kNear, {bed});
+		world->update(kTick);
+		world->addComponent<Mood>(bo, Mood{.value = 20.0F, .band = 2});
+		ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(bo, "human/oversleep", std::nullopt), AIDecisionSystem::EpisodeRefusal::None);
+		for (int tick = 0; tick < 1200 && !performing(bo, "human/lie_in"); ++tick) {
+			world->update(kTick);
+		}
+		EXPECT_TRUE(performing(bo, "human/lie_in"));
+		EXPECT_GE(metersFrom(bo, bed), kBeside);
+		assets::MoodConfig::Get().clear();
+	}
+
+	// Sleeping in on a bad day, he has the whole of it in the bed he lay down in, whoever's it has become, and coming to its
+	// second part is not lying down in it again: shared since, it doesn't become his.
+	TEST_F(BedOwnerTest, HeLiesInWhereHeSleptThoughTheBedIsGivenAwayMeanwhile) {
+		ASSERT_TRUE(assets::MoodConfig::Get().loadFromFile(ecs::testing::repoHuman(), "mood.xml"));
+		const EntityID bed = placeBed(kNear);
+		const EntityID ana = sleeper("Ana", kFar, {bed});
+		for (const EntityID newOwner : {ana, kInvalidEntity}) {
+			SCOPED_TRACE(newOwner == ana ? "Ana's" : "shared");
+			const EntityID bo = sleeper("Bo", kStart, {bed});
+			setOwner(*world, bed, bo);
+			world->addComponent<Mood>(bo, Mood{.value = 20.0F, .band = 2});
+			getNeeds(bo)->get("energy").value = 90.0F;
+			ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(bo, "human/oversleep", std::nullopt), AIDecisionSystem::EpisodeRefusal::None);
+			for (int tick = 0; tick < 1200 && !performing(bo, "human/sleep_until_rested"); ++tick) {
+				world->update(kTick);
+			}
+			ASSERT_TRUE(performing(bo, "human/sleep_until_rested"));
+			ASSERT_EQ(bedOf(bo), bed);
+			setOwner(*world, bed, newOwner);
+			for (int tick = 0; tick < 20000 && performing(bo, "human/sleep_until_rested"); ++tick) {
+				world->update(kTick);
+			}
+			world->update(kTick);
+			EXPECT_TRUE(performing(bo, "human/lie_in"));
+			EXPECT_EQ(bedOf(bo), bed);
+			finishAction(bo);
+			EXPECT_EQ(ownerOf(*world, bed), newOwner);
+			world->destroyEntity(bo);
+		}
+		assets::MoodConfig::Get().clear();
+	}
+
 	// A bed crated under him is forgotten when he sees it (vision forgets a re-crated item, VisionSystemTest), and that
 	// ends the sleep where it is: he keeps the energy it paid so far, there is no finished sleep for a thought to come of,
 	// and the bed is no longer his.
@@ -8560,23 +8913,6 @@ namespace ecs::test {
 				}
 			}
 			return false;
-		}
-
-		// Built walls from corner to corner, open or closed into a loop; their segments.
-		std::vector<construction::SegmentId> buildWalls(std::span<const geometry::Vec2i64> corners, bool closed) {
-			std::vector<construction::SegmentId> walls;
-			const std::size_t					 count = closed ? corners.size() : corners.size() - 1;
-			for (std::size_t i = 0; i < count; ++i) {
-				const auto commit = construction.commitSegment(
-					construction::test::at(corners[i]), construction::test::at(corners[(i + 1) % corners.size()]), "Wood", "Standard", construction::kInvalidFoundation, construction.version()
-				);
-				EXPECT_TRUE(commit.ok());
-				for (const auto id : commit.createdSegments) {
-					construction.setSegmentState(id, construction::FoundationState::Built);
-					walls.push_back(id);
-				}
-			}
-			return walls;
 		}
 
 		// An opening of `type` not yet built at the middle of `segment`, with its site entity where the drawing

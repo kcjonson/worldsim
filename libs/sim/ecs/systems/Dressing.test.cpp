@@ -31,6 +31,7 @@
 #include "../components/Structure.h"
 #include "../components/StructureBlueprint.h"
 #include "../components/Task.h"
+#include "../components/Transform.h"
 #include "../components/UniqueItem.h"
 #include "../components/WorkPriorities.h"
 #include "../components/WorkQueue.h"
@@ -46,6 +47,7 @@
 #include "NeedsDecaySystem.h"
 #include "ObtainableTools.h"
 #include "OpenLand.test.h"
+#include "PlacedItemSystem.h"
 #include "PlacedNothing.test.h"
 #include "ShippedPriorityConfig.test.h"
 #include "StorageGoalSystem.h"
@@ -55,6 +57,7 @@
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
 #include <assets/MoodConfig.h>
+#include <assets/PartsAsset.h>
 #include <assets/RecipeRegistry.h>
 #include <assets/figure/FigureDef.h>
 
@@ -735,29 +738,39 @@ namespace ecs {
 			EXPECT_TRUE(changeClothes(*world, ada, std::vector<ClothesStep>{on(unseen)}).empty()) << "her own she knows about";
 		}
 
-		/// DressingTest on meshed open ground, where a route may be known to fail.
-		class DressingOnGroundTest : public DressingTest {
-		  protected:
-			void SetUp() override {
+		/// Meshed open ground under a test's world.
+		struct OpenGround {
+			OpenGround() {
 				assets::ConstructionRegistry::Get().clear();
-				ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
-				DressingTest::SetUp();
-				nav = &world->registerSystem<NavigationSystem>();
+				EXPECT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+			}
+			~OpenGround() { assets::ConstructionRegistry::Get().clear(); }
+			OpenGround(const OpenGround&) = delete;
+			OpenGround& operator=(const OpenGround&) = delete;
+
+			void meshUnder(World& world, AIDecisionSystem& ai) {
+				nav = &world.registerSystem<NavigationSystem>();
 				nav->setChunkManager(testing::openLandChunks());
 				nav->setPlacementData(&placement.executor);
 				nav->setConstructionWorld(&construction);
-				ai->setNavigationSystem(nav);
+				ai.setNavigationSystem(nav);
 				nav->finishPendingBuilds();
-			}
-
-			void TearDown() override {
-				DressingTest::TearDown();
-				assets::ConstructionRegistry::Get().clear();
 			}
 
 			construction::ConstructionWorld construction;
 			EmptyPlacement					placement;
 			NavigationSystem*				nav = nullptr;
+		};
+
+		/// DressingTest on meshed open ground, where a route may be known to fail.
+		class DressingOnGroundTest : public DressingTest {
+		  protected:
+			void SetUp() override {
+				DressingTest::SetUp();
+				ground.meshUnder(*world, *ai);
+			}
+
+			OpenGround ground;
 		};
 
 		// No way there as she decides is no way there now: she waits, and goes once there is one.
@@ -768,7 +781,7 @@ namespace ecs {
 			auto& memory = *world->getComponent<Memory>(ada);
 			world->getComponent<SourceReachMemo>(ada)->recordVerdict(
 				placeKey(kLanding + glm::vec2{6.0F, 0.0F}, assets::AssetRegistry::Get().getDefNameId("Coat")),
-				{.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, 0
+				{.connectivityEpoch = ground.nav->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, 0
 			);
 			tellAda({on(coat)});
 			runFrames(10);
@@ -904,6 +917,10 @@ namespace ecs {
 				registerItem("Axe", assets::ItemCategory::Tool, 1);
 				assets::AssetDefinition bed;
 				bed.defName = "Bed";
+				bed.assetType = assets::AssetType::Parts;
+				assets::PartsAsset parts;
+				parts.useAreas.push_back({.name = {}, .polygons = {{.outer = {{-1.0F, -0.5F}, {1.0F, -0.5F}, {1.0F, 0.5F}, {-1.0F, 0.5F}}}}});
+				bed.parts = std::make_shared<const assets::PartsAsset>(std::move(parts));
 				bed.capabilities.sleepable = assets::SleepableCapability{.quality = 70.0F};
 				assets::AssetRegistry::Get().registerTestDefinition(std::move(bed));
 				shirt = wearing(ada, "Shirt");
@@ -933,6 +950,7 @@ namespace ecs {
 			EntityID makeBed(glm::vec2 position) {
 				const EntityID bed = world->createEntity();
 				setPosition(*world, bed, kLanding + position);
+				world->addComponent<Rotation>(bed, Rotation{0.0F});
 				world->addComponent<Appearance>(bed, Appearance{"Bed"});
 				remember(ada, position, "Bed", assets::CapabilityType::Sleepable);
 				return bed;
@@ -1393,6 +1411,90 @@ namespace ecs {
 			walking = false;
 			ASSERT_TRUE(runUntil([&] { return inventoryOf(box).getQuantity("Stone") == 4; }));
 			expectNothingLostOrDoubled("the haul done");
+		}
+
+		/// ToBedTest with beds that stand in the world, where whose they are is read.
+		class ToWhoseBedTest : public ToBedTest {
+		  protected:
+			void SetUp() override {
+				ToBedTest::SetUp();
+				ground.meshUnder(*world, *ai);
+				world->registerSystem<PlacedItemSystem>();
+			}
+
+			OpenGround ground;
+		};
+
+		// Whoever's the bed is, the gear comes off beside it and goes on again in the morning, and she comes to own the shared one.
+		TEST_F(ToWhoseBedTest, InHerOwnBedOrACommunalOneTheGearWaitsBesideIt) {
+			const EntityID bed = makeBed({5.0F, 0.0F});
+			for (const bool communal : {false, true}) {
+				SCOPED_TRACE(communal ? "communal" : "shared, then hers");
+				if (communal) {
+					setCommunal(*world, bed);
+				}
+				tire();
+				fallAsleep();
+				EXPECT_EQ(ownerOf(*world, bed), communal ? kInvalidEntity : ada);
+				EXPECT_LT(
+					world::distanceMeters(world->getComponent<Location>(whereIs(pack).holder)->point, world->getComponent<Location>(bed)->point), 3.0
+				);
+				wake();
+				ASSERT_TRUE(runUntilChanged(ada));
+				expectDressedWithEverything();
+				expectNothingLostOrDoubled("in the morning");
+			}
+		}
+
+		// Given to Bo the moment her gear is off, with no decision left before she would lie down, it is his: she sleeps elsewhere, and her gear is still hers.
+		TEST_F(ToWhoseBedTest, HerBedGivenAwayAsSheLaysHerGearBySheSleepsElsewhere) {
+			const EntityID bed = makeBed({5.0F, 0.0F});
+			const EntityID other = makeBed({12.0F, 0.0F});
+			const EntityID bo = createColonist({30.0F, 0.0F});
+			setOwner(*world, bed, ada);
+			ASSERT_TRUE(runUntil([&] { return whereIs(pack).holder != ada; }));
+			ASSERT_FALSE(performs(ada, "human/sleep"));
+			setOwner(*world, bed, bo);
+			fallAsleep();
+			EXPECT_EQ(ownerOf(*world, bed), bo);
+			EXPECT_EQ(ownerOf(*world, other), ada);
+			EXPECT_LT(world::distanceMeters(world->getComponent<Location>(ada)->point, world->getComponent<Location>(other)->point), 2.0);
+			wake();
+			ASSERT_TRUE(runUntilChanged(ada));
+			expectDressedWithEverything();
+			expectNothingLostOrDoubled("in the morning");
+		}
+
+		// With no other bed she lies on the ground beside it, not on it as if it were ground, and nothing is laid by twice.
+		TEST_F(ToWhoseBedTest, HerOnlyBedGivenAwayAsSheLaysHerGearBySheLiesBesideIt) {
+			const EntityID bed = makeBed({5.0F, 0.0F});
+			const EntityID bo = createColonist({30.0F, 0.0F});
+			setOwner(*world, bed, ada);
+			ASSERT_TRUE(runUntil([&] { return whereIs(pack).holder != ada; }));
+			ASSERT_FALSE(performs(ada, "human/sleep"));
+			setOwner(*world, bed, bo);
+			fallAsleep();
+			const PlacedItemIndex::Entry& placed = *world->getSystem<PlacedItemSystem>().items().find(bed);
+			EXPECT_GE(metersFromItem(placed, world->getComponent<Location>(ada)->point), 0.94F);
+			EXPECT_LE(metersFromItem(placed, world->getComponent<Location>(ada)->point), 2.0F);
+			EXPECT_EQ(ownerOf(*world, bed), bo);
+			wake();
+			ASSERT_TRUE(runUntilChanged(ada));
+			expectDressedWithEverything();
+			expectNothingLostOrDoubled("in the morning");
+		}
+
+		// Whose the bed is says nothing of what was dropped in the middle of it.
+		TEST_F(ToWhoseBedTest, SheTakesTrousersLyingInTheMiddleOfSomebodysBed) {
+			const EntityID bed = makeBed({5.0F, 0.0F});
+			setOwner(*world, bed, createColonist({30.0F, 0.0F}));
+			wake();
+			const EntityID trousers = lying("Trousers", {5.0F, 0.0F});
+			remember(ada, {5.0F, 0.0F}, "Trousers", assets::CapabilityType::Carryable);
+			tellAda({on(trousers)});
+			ASSERT_TRUE(runUntilChanged(ada));
+			EXPECT_EQ(whereIs(trousers).holder, ada);
+			EXPECT_EQ(whereIs(trousers).place, ItemPlace::Worn);
 		}
 
 		// Whoever finds the pack finds what was in it, beside it, once.

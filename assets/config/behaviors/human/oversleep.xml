@@ -26,13 +26,15 @@
     <do action="lie_in" claims="use"><ends on="target_gone"/></do>
   </chain>
 
-  <!-- The place he would sleep, drawn: a bed before the ground, a better bed before a nearer one. A drawn target is
-       bounded; a bed beyond 50 m is farther than he takes a mood, and he lies where he is. -->
+  <!-- The place he would sleep, drawn: a bed before the ground, his own nearly every time, a better bed before a
+       nearer one. A drawn target is bounded; a bed beyond 50 m is farther than he takes a mood, and he lies where
+       he is. -->
   <query id="sleep_spot" pick="weighted">
     <from capability="sleepable"/>
     <from place="here"/>
     <exclude fact="distance" above="50"/>
     <prefer fact="is_place"/>
+    <weigh fact="owned_by_self" by="1000"/>
     <weigh fact="sleep_quality" by="100"/>
     <weigh fact="distance" by="-1"/>
   </query>

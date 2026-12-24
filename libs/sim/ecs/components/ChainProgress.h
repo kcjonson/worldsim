@@ -175,6 +175,9 @@ namespace ecs {
 		/// The item `held_gone` watches and the units of it held when the step began; 0 for none.
 		uint32_t heldItem = 0;
 		uint32_t heldAtStart = 0;
+		/// An `asleep` action has begun where the last `go` ended: he lies there until the next `go`, whatever becomes of the
+		/// bed's owner meanwhile.
+		bool liesDown = false;
 		/// Where the step's target stood when the step began, which `target_gone` and `target_left` measure from.
 		world::WorldPoint targetAtStepStart;
 
