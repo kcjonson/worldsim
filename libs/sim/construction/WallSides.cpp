@@ -4,6 +4,7 @@
 #include "StructureFrame.h"
 
 #include <assets/ConstructionRegistry.h>
+#include <globe/StructureJoin.h>
 #include <predicates/Predicates.h>
 
 #include <glm/geometric.hpp>
@@ -98,10 +99,17 @@ namespace construction {
 			return world::rounded(from, {alongX * fraction - alongY * scale, alongY * fraction + alongX * scale});
 		}
 
+		// Whether two walls are nearer to parallel than to square.
+		bool runsBeside(const geometry::Vec2i64& first, const geometry::Vec2i64& second) {
+			return std::abs(geometry::cross(first, second).toDouble()) < std::abs(geometry::dot(first, second).toDouble());
+		}
+
 		// The point a region is read at beside the segment: kSideProbeMillimeters off its centreline, or where that
-		// lands in the slot between it and a neighbour's wall back to back with it, just past that wall.
+		// lands in the slot between it and a neighbour's wall back to back with it, just past that wall. A wall of a joined
+		// structure can run beside it at a slight turn, with the piece between them somewhere else along it.
 		geometry::Vec2i64 regionProbe(
 			const ConstructionWorld&		world,
+			const world::Frame&				frame,
 			const std::vector<SeamClosure>& closures,
 			const WallSegment&				segment,
 			const geometry::Vec2i64&		from,
@@ -112,17 +120,26 @@ namespace construction {
 			const geometry::Vec2i64 probe = sideProbe(from, to, fraction, left, kSideProbeMillimeters);
 			for (const SeamClosure& closure : closures) {
 				if (closure.shape != SeamClosureShape::BackToBack || (closure.wall != segment.id && closure.partner != segment.id) ||
-					geometry::pointInPolygon(probe, closure.fill) != geometry::PointInPolygon::Inside) {
+					(!closure.acrossStructures && geometry::pointInPolygon(probe, closure.fill) != geometry::PointInPolygon::Inside)) {
 					continue;
 				}
 				const WallSegment* behind = world.getSegment(closure.wall == segment.id ? closure.partner : closure.wall);
 				if (behind == nullptr) {
 					continue;
 				}
-				const double past =
-					static_cast<double>(halfThicknessMeters(segment) + 2.0F * halfThicknessMeters(*behind)) * kMillimetersPerMeter +
-									static_cast<double>(2 * snap_guides::kFlushInsetSafetyMm) + kSideProbeMillimeters;
-				return sideProbe(from, to, fraction, left, past);
+				const std::int64_t gap = closure.acrossStructures ? geometry::globe::kJoinGapMillimeters : 2 * snap_guides::kFlushInsetSafetyMm;
+				const double	   past = static_cast<double>(halfThicknessMeters(segment) + 2.0F * halfThicknessMeters(*behind)) * kMillimetersPerMeter +
+									static_cast<double>(gap) + kSideProbeMillimeters;
+				const geometry::Vec2i64 behindIt = sideProbe(from, to, fraction, left, past);
+				if (closure.acrossStructures) {
+					const std::optional<WallInFrame> wall = inFrame(frame, world, *behind);
+					if (!wall || !runsBeside(to - from, wall->end - wall->start) ||
+						geometry::intersectSegments(sideProbe(from, to, fraction, left, 0.0), behindIt, wall->start, wall->end).relation ==
+							geometry::SegmentRelation::Disjoint) {
+						continue;
+					}
+				}
+				return behindIt;
 			}
 			return probe;
 		}
@@ -248,8 +265,8 @@ namespace construction {
 			regionRoots[region] = rootOf(regionRoots, region);
 		}
 		const std::size_t open = regionRoots[rooms.size()];
-		const std::size_t leftRoot = regionRoots[regionAt(rooms, regionProbe(world, closures, *segment, *firstMm, *secondMm, 0.5, true))];
-		const std::size_t rightRoot = regionRoots[regionAt(rooms, regionProbe(world, closures, *segment, *firstMm, *secondMm, 0.5, false))];
+		const std::size_t leftRoot = regionRoots[regionAt(rooms, regionProbe(world, frame, closures, *segment, *firstMm, *secondMm, 0.5, true))];
+		const std::size_t rightRoot = regionRoots[regionAt(rooms, regionProbe(world, frame, closures, *segment, *firstMm, *secondMm, 0.5, false))];
 		oneSideOut = (leftRoot == open) != (rightRoot == open);
 		if (!oneSideOut) {
 			return;

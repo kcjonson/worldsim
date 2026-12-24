@@ -1,7 +1,7 @@
 #include "RoomDetection.h"
 
-#include "SnapGuidesDetail.h"
 #include "StructureFrame.h"
+#include "StructureJoins.h"
 
 #include <arrangement/Arrangement.h>
 #include <arrangement/HalfEdge.h>
@@ -9,6 +9,7 @@
 #include <boolean/RingBoolean.h>
 #include <core/Int128.h>
 #include <core/IntegerDivision.h>
+#include <globe/StructureJoin.h>
 #include <offset/WallOffset.h>
 
 #include <algorithm>
@@ -32,10 +33,9 @@ namespace construction {
 		constexpr std::int64_t kFirstSeamCapProvenance = -2;
 
 		// How far each wall's band is grown, at its sides and its ends, when judging whether a face is closed ground:
-		// half the widest gap a seam closure accepts between two bands (each flush inset's safety and the slack) and a
-		// millimetre for the rounding of band corners, so the millimetre slots between bands that closures meet read as
-		// closed too.
-		constexpr std::int64_t kClosedGapGrowthMm = (2 * snap_guides::kFlushInsetSafetyMm + kSeamSlackMm + 1 + 1) / 2;
+		// half the widest gap a closure bridges between two bands, two structures' being the wider, and a millimetre for
+		// the rounding of band corners, so the slots between bands that closures meet read as closed too.
+		constexpr std::int64_t kClosedGapGrowthMm = geometry::globe::kJoinGapMillimeters / 2 + 1;
 
 		// The band of a wall from `start` to `end` grown by kClosedGapGrowthMm all round, its ends rounded to the
 		// millimetre.
@@ -156,7 +156,7 @@ namespace construction {
 
 	std::vector<RoomFace> detectRooms(const ConstructionWorld& world, SegmentId takenAsBuilt) {
 		std::vector<RoomFace> rooms;
-		for (const StructureGroup& structure : world.structures()) {
+		for (const StructureGroup& structure : joinedStructures(world)) {
 			for (RoomFace& room : detectRooms(world, structure, seamClosures(world, structure, SeamWalls::Built, takenAsBuilt), takenAsBuilt)) {
 				rooms.push_back(std::move(room));
 			}
@@ -230,7 +230,7 @@ namespace construction {
 		}
 		for (std::size_t index = 0; index < closures.size(); ++index) {
 			const SeamClosure& closure = closures[index];
-			const std::int64_t provenance = closure.shape == SeamClosureShape::BackToBack
+			const std::int64_t provenance = closure.shape == SeamClosureShape::BackToBack && !closure.acrossStructures
 												? kFirstSeamCapProvenance - static_cast<std::int64_t>(index)
 												: kSeamLinkProvenance;
 			for (const SeamLink& link : closure.links) {

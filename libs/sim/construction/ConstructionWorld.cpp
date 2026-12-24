@@ -58,15 +58,6 @@ namespace construction {
 			return ring.empty() ? geometry::Ring{} : inFrame(ringFrame(ring), ring).value_or(geometry::Ring{});
 		}
 
-		// A foundation of another structure was rounded in other numbers, so an edge the two share can cross by a
-		// millimetre or two; its corners are put on the outline they touch first.
-		bool sharesGround(const geometry::Ring& ring, const geometry::Ring& other, bool oneStructure) {
-			if (oneStructure || !geometry::ringsInteriorOverlap(ring, other)) {
-				return geometry::ringsInteriorOverlap(ring, other);
-			}
-			return geometry::ringsInteriorOverlap(geometry::withPointsOnOutline(ring, other), geometry::withPointsOnOutline(other, ring));
-		}
-
 	} // namespace
 
 	geometry::BooleanResult ConstructionWorld::unionSharingStretch(const geometry::Ring& target, const geometry::Ring& extension) {

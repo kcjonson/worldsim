@@ -1,6 +1,7 @@
 #include "SeamClosure.h"
 
 #include "StructureFrame.h"
+#include "StructureJoins.h"
 
 #include "SnapEngine.h"
 #include "SnapGuidesDetail.h"
@@ -875,7 +876,7 @@ namespace construction {
 		}
 
 		bool partnersByRecord(const Foundation& first, const Foundation& second) {
-			return first.id != second.id && first.mergeTarget != second.id && second.mergeTarget != first.id;
+			return first.structure == second.structure && first.id != second.id && first.mergeTarget != second.id && second.mergeTarget != first.id;
 		}
 
 	} // namespace
@@ -968,16 +969,57 @@ namespace construction {
 		});
 	}
 
+	namespace {
+
+		// What joins `structure` to those begun after it, as closures.
+		void appendJoins(
+			const ConstructionWorld& world, const StructureGroup& structure, SeamWalls walls, SegmentId takenAsBuilt, std::vector<SeamClosure>& closures
+		) {
+			for (StructureJoin& join : navJoins(world, structure, walls, takenAsBuilt)) {
+				const std::optional<WallInFrame> first = inFrame(structure.frame, world, *world.getSegment(join.firstWall));
+				const std::optional<WallInFrame> second = inFrame(structure.frame, world, *world.getSegment(join.secondWall));
+				if (!first || !second) {
+					continue;
+				}
+				Vec2i64 sum{0, 0};
+				for (const Vec2i64& corner : join.ring) {
+					sum = sum + (corner - join.ring.front());
+				}
+				const auto	  corners = static_cast<std::int64_t>(join.ring.size());
+				const Vec2i64 middle = join.ring.front() + Vec2i64{sum.x / corners, sum.y / corners};
+				const auto	  beside = [&middle](const WallInFrame& wall) {
+					  return ontoNearEnd(footOnSegment(middle, wall.start, wall.end), wall.start, wall.end);
+				};
+				closures.push_back(
+					{.shape = SeamClosureShape::BackToBack,
+					 .wall = std::min(join.firstWall, join.secondWall),
+					 .partner = std::max(join.firstWall, join.secondWall),
+					 .links = {{.from = beside(*first), .to = beside(*second), .fromWall = join.firstWall, .toWall = join.secondWall}},
+					 .fill = std::move(join.ring),
+					 .acrossStructures = true}
+				);
+			}
+		}
+
+	} // namespace
+
 	std::vector<SeamClosure>
 	seamClosures(const ConstructionWorld& world, const StructureGroup& structure, SeamWalls walls, SegmentId takenAsBuilt) {
-		const SeamNeighbourhood neighbourhood(world, structure, sceneReachMm(0));
-		return closuresOf(world, seamScene(world, neighbourhood, walls, takenAsBuilt));
+		const SeamNeighbourhood	 neighbourhood(world, structure, sceneReachMm(0));
+		std::vector<SeamClosure> closures = closuresOf(world, seamScene(world, neighbourhood, walls, takenAsBuilt));
+		appendJoins(world, structure, walls, takenAsBuilt, closures);
+		return closures;
 	}
 
 	BuiltSeamClosures::BuiltSeamClosures(const ConstructionWorld& world, const StructureGroup& structure)
 		: world(&world),
-		  neighbourhood(world, structure, sceneReachMm(0)),
-		  closures(closuresOf(world, seamScene(world, neighbourhood, SeamWalls::Built, kInvalidSegment))) {}
+		  neighbourhood(world, joinedWith(world, structure), sceneReachMm(0)),
+		  severalStructures(neighbourhood.structure().foundations.size() != structure.foundations.size()),
+		  closures(closuresOf(world, seamScene(world, neighbourhood, SeamWalls::Built, kInvalidSegment))) {
+		if (severalStructures) {
+			appendJoins(world, neighbourhood.structure(), SeamWalls::Built, kInvalidSegment, closures);
+		}
+	}
 
 	const std::vector<SeamClosure>& BuiltSeamClosures::takingAsBuilt(SegmentId segment, std::vector<SeamClosure>& scratch) const {
 		const WallSegment*				  wall = world->getSegment(segment);
@@ -990,10 +1032,13 @@ namespace construction {
 		}
 		// A wall the scene leaves out, standing nowhere near a seam, leaves every closure as it is.
 		const Box reach = reachBoxOf(*first, *second, preset->halfThicknessMm);
-		if (!neighbourhood.reaches(reach.low, reach.high)) {
+		if (!severalStructures && !neighbourhood.reaches(reach.low, reach.high)) {
 			return closures;
 		}
 		scratch = closuresOf(*world, seamScene(*world, neighbourhood, SeamWalls::Built, segment));
+		if (severalStructures) {
+			appendJoins(*world, neighbourhood.structure(), SeamWalls::Built, segment, scratch);
+		}
 		return scratch;
 	}
 

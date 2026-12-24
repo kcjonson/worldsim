@@ -29,7 +29,7 @@ namespace construction {
 	enum class SeamClosureShape : std::uint8_t {
 		EndToEnd,		// two wall ends facing each other across the seam
 		EndToWallSide,	// a wall end against the side of the neighbour's flush wall
-		BackToBack,		// two flush walls along the seam, one each side
+		BackToBack,		// two flush walls along the seam, one each side, or any two walls of joined structures
 		CornerToCorner, // two wall ends flush at the corner where the two foundations touch at a point
 	};
 
@@ -63,14 +63,17 @@ namespace construction {
 		std::vector<SeamLink> links;
 		// The ground the closure makes solid, overlapping both walls' bands: convex and counter-clockwise.
 		geometry::Ring fill;
+		// Whether it joins two structures (StructureJoins.h): its fill is nav's piece between the two walls, which may meet
+		// any way, and its one link crosses beside that piece.
+		bool acrossStructures = false;
 	};
 
-	// Whether two foundations meet at a seam: they touch (a corner of one within kFoundationTouchToleranceMm of the
+	// Whether two foundations of one structure meet at a seam: they touch (a corner of one within kFoundationTouchToleranceMm of the
 	// other's outline, both read in `frame`) and neither is the other's pending extension, which counts as part of its
 	// target. Two the frame does not both reach do not meet.
 	[[nodiscard]] bool areSeamPartners(const world::Frame& frame, const ConstructionWorld& world, const Foundation& first, const Foundation& second);
 
-	// The foundations that meet at seams, from one pass over the foundations' bounding boxes, and how near a seam a
+	// The foundations of one structure that meet at seams, from one pass over the foundations' bounding boxes, and how near a seam a
 	// wall stands for a closure or an unclosed pair to read it: its band's box within `reachMm` of both foundations of
 	// a meeting pair. A wall no closure or pair reads changes neither, so the work on a world is bounded by the walls
 	// near its seams, and a world with no foundations meeting does none past the boxes. Everything it holds and answers
@@ -109,13 +112,15 @@ namespace construction {
 	// state). A free end facing the seam takes the nearest partner it can close against; a pair of flush walls back to
 	// back closes the slot between them; two wall ends flush at the corner where two foundations touch at a point close
 	// the pinch between them. Sorted by shape, then wall, partner, and end. Among `structure`'s pieces, links and fills
-	// in its frame's millimetres.
+	// in its frame's millimetres. After them, what joins `structure` to those begun after it, so each join is in the
+	// closures of one structure only.
 	[[nodiscard]] std::vector<SeamClosure> seamClosures(
 		const ConstructionWorld& world, const StructureGroup& structure, SeamWalls walls, SegmentId takenAsBuilt = kInvalidSegment
 	);
 
 	// The built walls' closures, worked out once for several walls each taken as built in turn (the sides builders
-	// stand on, one wall goal after another): the same as seamClosures(world, SeamWalls::Built, segment) for each.
+	// stand on, one wall goal after another): the same as seamClosures(world, joined, SeamWalls::Built, segment) for each,
+	// `joined` the structure with those it is joined to, since a loop of walls can go round several.
 	class BuiltSeamClosures {
 	  public:
 		BuiltSeamClosures(const ConstructionWorld& world, const StructureGroup& structure);
@@ -123,13 +128,14 @@ namespace construction {
 		// The closures with `segment` taken as built: the shared ones when it is built already or stands nowhere a
 		// closure reads, else worked out into `scratch`.
 		[[nodiscard]] const std::vector<SeamClosure>& takingAsBuilt(SegmentId segment, std::vector<SeamClosure>& scratch) const;
-		// The frame the closures are in, and the structure they are of.
+		// The frame the closures are in, and the structures they are of.
 		[[nodiscard]] const world::Frame&	 frame() const { return neighbourhood.frame(); }
 		[[nodiscard]] const StructureGroup& structure() const { return neighbourhood.structure(); }
 
 	  private:
 		const ConstructionWorld* world;
 		SeamNeighbourhood		 neighbourhood;
+		bool					 severalStructures = false;
 		std::vector<SeamClosure> closures;
 	};
 
