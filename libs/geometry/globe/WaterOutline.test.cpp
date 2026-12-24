@@ -299,8 +299,8 @@ namespace geometry::globe {
 			}
 		}
 
-		// ---- The game's own rivers: what RiverNetwork2D::gatherSegments gives, on the synthetic world of
-		// RiverNetwork2D.test.cpp, round a spot where rivers meet. Each piece runs downstream.
+		// ---- The game's own rivers: what RiverNetwork2D::gatherSegments gives, its y turned to run north, on the
+		// synthetic world of RiverNetwork2D.test.cpp, round a spot where rivers meet. Each piece runs downstream.
 
 		struct GameSegment {
 			double fromEast;

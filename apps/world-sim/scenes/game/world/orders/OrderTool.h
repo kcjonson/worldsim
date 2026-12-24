@@ -107,7 +107,7 @@ namespace world_sim {
 		const HuntSightings* sightings = nullptr;
 	};
 
-	/// A box on the world: its south-west corner, and how far it reaches east and north in metres, edges included.
+	/// A box on the world: its north-west corner, and how far it reaches east and south in metres, edges included.
 	struct OrderBox {
 		world::WorldPoint low;
 		glm::dvec2		  size{0.0};

@@ -192,7 +192,7 @@ One structure may reach 2 km from its frame's origin. Out there on the smallest 
 ## 5. Buildings
 
 - A structure keeps one flat frame for its whole life, with its own axes and its own whole millimetres. Its walls are straight and its corners square in those numbers. The numbers never change because of where the camera is or what is built nearby.
-- A new building that joins another takes that one's frame. Otherwise its axes are north and east where it is begun.
+- A new building that joins another takes that one's frame. Otherwise its axes are east and south where it is begun.
 - Rooms, wall joins, floors, and doors are worked out in the structure's numbers, as they are now in a frame at the piece (`ConstructionWorld.h`).
 - Nav, sight, and holds take a structure's corners as places. Each is rounded once, by one function, and every reader uses that result.
 - **Walls that touch must be joined before they are rounded.** Where one wall ends against the middle of another, rounding can leave a gap or an overlap of a millimetre or a little more, and sight would see through the gap. Inside one structure the proof put every touching corner into the edge it touches first, and nav had no gap. Sight needs the same.
@@ -413,7 +413,7 @@ A place only means something with its planet's radius. The radius and the row an
 
 ### 10.4 Dev tools
 
-- A dev coordinate is an anchor and an offset in metres ([Testing](../testing/README.md), Coordinates). The offset runs east and north today, and east and south from step 1 of section 13. On the globe it is a direction and a distance along the shortest line, so it works at any length.
+- A dev coordinate is an anchor and an offset in metres ([Testing](../testing/README.md), Coordinates). The offset runs east and south. On the globe it is a direction and a distance along the shortest line, so it works at any length.
 - The chunk anchor becomes a band and a number. `latlon` starts to work.
 - State views print a place as its chunk, its metres in that chunk, and its offset from the landing.
 - Test scenarios keep reading the same, because they measure from the landing.
@@ -546,7 +546,7 @@ About 400 files name `WorldPoint` or `ChunkCoordinate`, a third of them tests, a
 
 ### 13.4 First: what could still sink it
 
-1. **North up.** The ground's y runs north today and the screen draws it downward, so the world shows upside down. This was merged once and reverted (`9cbf8b22f`); bring it back. It comes first because it settles which way y runs, in about 150 files that every lane works in.
+1. **North up.** Built. The ground's y runs south, as the screen draws it, so north is at the top. It came first because it settles which way y runs, in about 150 files that every lane works in.
    - Proof: a map of the landing beside the globe; scenarios 14, 27, and 35.
    - **Kevin sees:** Quick Start with north at the top, matching the globe. Needs: nothing.
 2. **What main does now.** Main measured against each line of the budget on an idle machine, graphics memory included. Nothing measures unmade ground today, so `scripts/perf.mjs` gets a pan at full speed that does.

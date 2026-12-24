@@ -107,7 +107,7 @@ render apron (D16) reads the same bars the owning chunk paints (D11's border rul
 
 `Chunk` owns one `ChunkTerrainPolygons`, built in `Chunk::generate()` on the worker thread
 (D4), exposed as `terrainPolygons()`, versioned like the ground (`groundVersion()`). The builder computes
-in the chunk's own frame, millimetres from its south-west corner (`world::Frame`), from river segments and ponds moved into
+in the chunk's own frame, millimetres from its north-west corner (`world::Frame`), from river segments and ponds moved into
 that frame; the distance field (D10) is baked from its output and the chunk keeps the set as built.
 Its noise reads the sheet point a frame millimetre names, and its lattices (pins, tiles, fine cells,
 bake texels) divide a chunk, so two chunks that see the same water build the same shore.

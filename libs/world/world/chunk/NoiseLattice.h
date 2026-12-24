@@ -30,7 +30,7 @@ namespace world {
 		struct Args {
 			Lattice			lattice; ///< the octave's cells: WorldGrid::lattice(wavelength)
 			ChunkCoordinate chunk;
-			int64_t			offsetX = 0;   ///< whole meters from the chunk's south-west corner to sample (0, 0)
+			int64_t			offsetX = 0;   ///< whole meters from the chunk's north-west corner to sample (0, 0)
 			int64_t			offsetY = 0;
 			int32_t			side = 0;	   ///< samples a row, and rows
 			int32_t			stepM = 1;	   ///< meters between samples

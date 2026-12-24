@@ -770,8 +770,8 @@ namespace ecs::test {
 					addItem(*world, *world->getComponent<Inventory>(colonist), "TestAxe", 1);
 				} else if (mostNeedAnAxe && own() % 4U != 0) {
 					const float east = static_cast<float>(own() % 400U) / 10.0F - 20.0F;
-					const float north = static_cast<float>(own() % 400U) / 10.0F - 20.0F;
-					looseAxe(world::offset(kLanding, world->getComponent<Location>(colonist)->point) + glm::vec2{east, north}, colonist);
+					const float south = static_cast<float>(own() % 400U) / 10.0F - 20.0F;
+					looseAxe(world::offset(kLanding, world->getComponent<Location>(colonist)->point) + glm::vec2{east, south}, colonist);
 				}
 				for (const auto& [at, def] : things) {
 					markTree(at, "chop", def);
