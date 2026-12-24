@@ -4,8 +4,8 @@
 // the camera's chunk, so every float handed to cedar is small wherever the camera is.
 //
 // Its axes are the screen's, x right and y down: an upright placed in it stands up, and a larger y is nearer the viewer.
-// Every place is in it where it is on the ground. What lies along axes of its own (a chunk, a structure, an item) stands
-// turned in it by that thing's own turn (world::GroundTurn): a wall or an item laid for a turn draws turned by the rest.
+// Every place is in it where its footing has it (world::GroundTurn): a chunk, a building with what stands on it, and an
+// item on open ground each lie along axes of their own. A wall or an item laid for a turn draws turned by the rest.
 //
 // Cached data holds coordinates of its own: metres from its chunk's corner, along the chunk's axes. It never changes as
 // the view turns, and draws with the chunk's camera (cameraOf), which carries the chunk's turn.
@@ -44,12 +44,10 @@ namespace assets {
 		[[nodiscard]] float			  turnOf(world::ChunkCoordinate chunk) const { return static_cast<float>(groundTurn.of(chunk)); }
 		[[nodiscard]] world::ViewTurn axesOf(world::ChunkCoordinate chunk) const { return world::ViewTurn(groundTurn.of(chunk)); }
 
-		/// `turn` as a thing reaching `reachMeters` from its place is drawn: none while no part of it moves by half a
-		/// pixel, so an edge level or upright on the screen stays so, with no step creeping along it as the view pans.
-		[[nodiscard]] float seenTurn(double turn, float reachMeters) const;
-
 		/// A point in the frame, the short way round.
 		[[nodiscard]] glm::vec2 meters(world::WorldPoint point) const;
+		/// A point of the thing that stands so.
+		[[nodiscard]] glm::vec2 meters(const world::Footing& footing, world::WorldPoint point) const;
 		/// A place given from a chunk's corner along its axes.
 		[[nodiscard]] glm::vec2 meters(world::ChunkCoordinate chunk, glm::vec2 inChunk) const;
 
@@ -79,6 +77,7 @@ namespace assets {
 		world::ChunkCoordinate anchorChunk;
 		world::WorldPoint	   anchorPoint;
 		world::GroundTurn	   groundTurn;
+		glm::dvec2			   anchorFromMiddle{0.0}; // where the anchor's own ground has its corner
 		glm::vec2			   cameraMeters{0.0F, 0.0F};
 		float				   cameraZoom = 1.0F;
 		float				   metersToPixels = 1.0F;

@@ -46,12 +46,12 @@ namespace worldview {
 		}
 	};
 
-	/// `view` is the frame for its place (ViewFrame::at): the turn there picks the side drawn.
-	[[nodiscard]] inline PosedSprite posedSprite(const ecs::World& world, ecs::EntityID entity, const std::string& baseDefName, const ViewFrame& view) {
+	/// `seen` is how its place is (ViewFrame::at): the turn there picks the side drawn.
+	[[nodiscard]] inline PosedSprite posedSprite(const ecs::World& world, ecs::EntityID entity, const std::string& baseDefName, const StandingView& seen) {
 		PosedSprite		 sprite{.defName = baseDefName, .pose = ecs::creaturePose(world, entity)};
 		std::string_view side;
 		if (const auto* facing = world.getComponent<ecs::FacingDirection>(entity)) {
-			side = ecs::directionSuffix(view.facing(facing->direction));
+			side = ecs::directionSuffix(seen.facing(facing->direction));
 			sprite.defName += side;
 		}
 		sprite.motion = assets::AssetRegistry::Get().getMotion(sprite.defName);
@@ -70,9 +70,9 @@ namespace worldview {
 		const ecs::World& world, ecs::EntityID entity, const ecs::Appearance& appearance, world::WorldPoint standing, TemplateBoundsCache& boxes,
 		const world::GroundTurn& ground = {}
 	) {
-		const ViewFrame		   view(standing, ground);
+		const StandingView	   seen = ViewFrame(standing, ground).at(standing);
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-		const PosedSprite	   posed = posedSprite(world, entity, appearance.defName, view);
+		const PosedSprite	   posed = posedSprite(world, entity, appearance.defName, seen);
 		const cedar::Rect	   bounds = boxes.bounds(registry, registry.templateId(posed.defName, appearance.traits));
 		const glm::vec2	  origin{0.0F, 0.0F};
 		glm::vec2		  top = posed.toWorld(origin, appearance.scale, {bounds.x + bounds.width * 0.5F, bounds.y + bounds.height * 0.5F});
@@ -82,7 +82,7 @@ namespace worldview {
 			  glm::vec2{bounds.x + bounds.width, bounds.y + bounds.height}}) {
 			top.y = std::min(top.y, posed.toWorld(origin, appearance.scale, corner).y);
 		}
-		return posed.pose.point.value_or(standing) + view.axes().toGround(top);
+		return posed.pose.point.value_or(standing) + seen.axes().toGround(top);
 	}
 
 } // namespace worldview

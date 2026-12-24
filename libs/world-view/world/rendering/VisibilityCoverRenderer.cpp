@@ -470,11 +470,12 @@ namespace worldview {
 		const geometry::Vec2i64 viewHigh	 = vision::nearestCopy(vision::millimetersAbove(viewLowPoint + shown.size), viewLow);
 		const auto				mapAbout = [&](const geometry::Vec2i64& anchor) {
 			   const world::WorldPoint place = vision::pointOf(anchor);
-			   const glm::dvec2		   fromCentre(camera.ground().meters(camera.center(), place));
+			   const world::Footing	   footing = camera.ground().footing(place);
+			   const glm::dvec2		   fromCentre = footing.meters(place);
 			   return ScreenMap{
 							   .anchorMm = anchor,
 							   .pixelsPerMm = pixelsPerMetre / static_cast<double>(geometry::kMillimetersPerMeter),
-							   .turn = world::ViewTurn(camera.ground().at(place)),
+							   .turn = footing.axes,
 							   .anchorPixels = fromCentre * pixelsPerMetre + glm::dvec2{viewportWidth, viewportHeight} * 0.5,
 							   .periodMm = vision::periodMillimeters(),
 			   };
@@ -500,10 +501,10 @@ namespace worldview {
 		// A camera moved by `anchor`, which draws a mesh built about it where it belongs, along the axes there.
 		const auto cameraAbout = [&](const geometry::Vec2i64& anchor) {
 			const world::WorldPoint place = vision::pointOf(anchor);
-			const double			turn = camera.ground().at(place);
-			const glm::vec2			fromAnchor = world::ViewTurn(turn).toGround(camera.ground().meters(place, camera.center()));
+			const world::Footing	footing = camera.ground().footing(place);
+			const glm::vec2			fromAnchor(footing.axes.toGround(-footing.meters(place)));
 			return Primitives::WorldCamera{
-				.position = {fromAnchor.x, fromAnchor.y}, .zoom = camera.zoom(), .pixelsPerMeter = pixelsPerMeter, .turn = static_cast<float>(turn)
+				.position = {fromAnchor.x, fromAnchor.y}, .zoom = camera.zoom(), .pixelsPerMeter = pixelsPerMeter, .turn = static_cast<float>(footing.turn)
 			};
 		};
 
@@ -536,8 +537,9 @@ namespace worldview {
 		};
 		std::vector<std::array<Primitives::MaskLayer, 1>> insideBrightShapes;
 		insideBrightShapes.reserve(frameColonists.size());
-		for (const ColonistCover& cover : frameColonists) {
+		for (ColonistCover& cover : frameColonists) {
 			const std::span<const cedar::Vec2> bright = addOnScreen(screenPoints, std::span<const geometry::Vec2i64>(*cover.bright), mapAbout(cover.featherAnchor));
+			cover.brightOnScreen = bright;
 			insideBrightShapes.push_back({{{.image = Primitives::MaskImage::polygon(bright)}}});
 			Primitives::MaskElement group{.blend = Primitives::MixBlendMode::Darken};
 			group.children.push_back({.points = bright, .paint = Primitives::MaskPaint::solid(0.0F)});

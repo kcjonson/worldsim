@@ -44,6 +44,7 @@ namespace world {
 		if (distanceMeters(m_center, m_targetCenter) < kSettledMeters) {
 			m_center = m_targetCenter;
 		}
+		groundTurn.setMiddle(m_center);
 	}
 
 	WorldPoint WorldCamera::screenToWorld(float screenX, float screenY, int viewportWidth, int viewportHeight, float pixelsPerMeter) const {
@@ -60,6 +61,11 @@ namespace world {
 			fromCenter.x * scale + static_cast<float>(viewportWidth) * 0.5F,
 			fromCenter.y * scale + static_cast<float>(viewportHeight) * 0.5F,
 		};
+	}
+
+	cedar::Vec2 WorldCamera::worldToScreen(const Footing& footing, WorldPoint point, int viewportWidth, int viewportHeight, float pixelsPerMeter) const {
+		const glm::vec2 fromCenter(footing.meters(point));
+		return fromCenter * (pixelsPerMeter * m_zoom) + glm::vec2(static_cast<float>(viewportWidth), static_cast<float>(viewportHeight)) * 0.5F;
 	}
 
 	VisibleGround WorldCamera::visibleGround(int viewportWidth, int viewportHeight, float pixelsPerMeter) const {

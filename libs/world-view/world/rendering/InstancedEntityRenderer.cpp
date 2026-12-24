@@ -1005,9 +1005,7 @@ namespace worldview {
 				// The drawn view's own box: after a view config change the old view draws until its replacement is up.
 				const assets::ViewStrip& box = viewSlots[settled->view].strips[upright.strip];
 				const cedar::Vec2	 position = item.position;
-				const float			 reach = glm::length(glm::max(glm::abs(settled->boxMin), glm::abs(settled->boxMax)));
-				const float			 rotation = frame.seenTurn(static_cast<double>(upright.rotation), reach);
-				const TurnedBox		 turned = turnedBox({box.minX, box.minY}, {box.maxX, box.maxY}, rotation);
+				const TurnedBox		 turned = turnedBox({box.minX, box.minY}, {box.maxX, box.maxY}, upright.rotation);
 				const cedar::Vec2	 pixelMin = ((position + turned.low) * scale) + screenOffset;
 				const cedar::Vec2	 pixelMax = ((position + turned.high) * scale) + screenOffset;
 				const bool				 small = std::max(pixelMax.x - pixelMin.x, pixelMax.y - pixelMin.y) <= kUnorderedFootprintPixels;
@@ -1028,7 +1026,7 @@ namespace worldview {
 					run.layout = layout.id;
 					run.strip = upright.strip;
 				}
-				runs[runIndex].instances.emplace_back(position, rotation, 1.0F, upright.colorTint);
+				runs[runIndex].instances.emplace_back(position, upright.rotation, 1.0F, upright.colorTint);
 				stats.entities++;
 				continue;
 			}

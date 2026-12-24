@@ -11,8 +11,8 @@
 // frame's UploadBudget, and released when nothing has drawn them for kEvictAfterFrames. A level's view that was keyed
 // anew while it built still goes up if the graph kept its form, and the key that stands is asked for after it, so
 // walls that rise faster than a level builds are drawn a build behind and never held at an old height. Each graph is laid
-// (turned to the screen, cut, and lit) for the turn its own place stands at (world::GroundTurn) and drawn turned by what
-// that has moved since; past the redraw step it is laid again, a few graphs a frame and only near the view, and its
+// (turned to the screen, cut, and lit) for the turn its building stands at (world::GroundTurn::footing) and drawn turned by
+// what that has moved since; past the redraw step it is laid again, a few graphs a frame and only near the view, and its
 // levels draw on as they were laid until the builder's take their places. A graph draws strip by strip
 // in the depth-sorted stream, each frame at the level the camera picks or the nearest one resident. Main thread only.
 
@@ -248,9 +248,9 @@ namespace worldview {
 			/// new one is with the builder.
 			std::shared_ptr<WallLaid> laid;
 			std::shared_ptr<WallLaid> viewLaid;
-			/// The structure's own place, whose turn the graph stands at.
+			/// An end of its first wall, which tells the building it is part of.
 			world::WorldPoint place;
-			/// How far the view it draws stands turned from how that was laid, as the frame shows it.
+			/// How far the view it draws stands turned from how that was laid.
 			float drawnTurn = 0.0F;
 			/// The stretch of the uprights the last beginFrame put in the stream; none when it gave the graph no stretch.
 			WallStripStretch streamed;
@@ -302,7 +302,7 @@ namespace worldview {
 		/// Lays again the graphs near the view that have turned past the redraw step, within kLayAgainTime.
 		void layTurned(const WallViewsSync& input);
 		/// Where a graph's corner is in the frame, for its uprights to be measured from, laid for `laid`.
-		static glm::vec2 originIn(const assets::RenderFrame& frame, const Graph& graph, const WallLaid& laid);
+		static glm::vec2 originIn(const assets::RenderFrame& frame, const world::Footing& footing, const Graph& graph, const WallLaid& laid);
 		/// Whether any of a graph's view laid as `laid` can be within `view`, a box in the frame, turned by `apart`.
 		static bool within(const Graph& graph, const WallLaid& laid, glm::vec2 origin, double apart, const assets::VisibleBounds& view);
 		void listUndrawable();

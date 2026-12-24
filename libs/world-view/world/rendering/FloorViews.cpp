@@ -43,6 +43,12 @@ namespace worldview {
 			);
 		}
 
+		/// A corner of the group's first floor.
+		world::WorldPoint placeOf(const construction::ConstructionWorld& world, const construction::FloorGroup& group) {
+			const construction::Foundation* const first = world.get(group.members.front().id);
+			return first != nullptr ? first->ring.front() : group.originPoint;
+		}
+
 		std::vector<cedar::InstancedMeshHandle> upload(const FloorView& view) {
 			std::vector<cedar::InstancedMeshHandle> handles;
 			handles.reserve(view.chunks.size());
@@ -111,11 +117,9 @@ namespace worldview {
 			referenceLevel = assets::referenceDetailLevel(levels);
 			// Each structure's groups in its own frame; a group's origin point places it.
 			std::vector<construction::FloorGroup> shapes;
-			std::vector<world::WorldPoint>		  places; // one a shape: its structure's
 			for (const construction::StructureGroup& structure : input.world.structures()) {
 				for (construction::FloorGroup& group : construction::floorGroups(input.world, structure, floorFaceReachMm(liftMicrometers, *config))) {
 					shapes.push_back(std::move(group));
-					places.push_back(structure.anchor);
 				}
 			}
 			++groupings;
@@ -131,12 +135,10 @@ namespace worldview {
 			}
 			std::vector<Group> next;
 			next.reserve(shapes.size());
-			for (std::size_t made = 0; made < shapes.size(); ++made) {
-				construction::FloorGroup& shape = shapes[made];
+			for (construction::FloorGroup& shape : shapes) {
 				const auto found = previous.find(shape.shapeHash);
 				if (found != previous.end()) {
 					next.push_back(std::move(groups[found->second])); // with its shape, which is this one
-					next.back().place = places[made];
 					previous.erase(found);
 					continue;
 				}
@@ -147,19 +149,18 @@ namespace worldview {
 					next.push_back(std::move(groups[was->second]));
 					next.back().onGround = std::make_shared<const construction::FloorGroup>(std::move(shape));
 					next.back().shape = nullptr;
-					next.back().place = places[made];
 					continue;
 				}
 				next.emplace_back();
 				next.back().serial = nextSerial++;
 				next.back().dueFrame = floorsChanged ? frame + 1 : 0;
 				next.back().onGround = std::make_shared<const construction::FloorGroup>(std::move(shape));
-				next.back().place = places[made];
-				next.back().laidTurn = firstLaidTurn(input.frame, places[made]);
+				next.back().laidTurn = firstLaidTurn(input.frame, placeOf(input.world, *next.back().onGround));
 			}
 			groups = std::move(next); // a group gone releases its meshes here
 			groupBySerial.clear();
 			for (std::size_t index = 0; index < groups.size(); ++index) {
+				groups[index].place = placeOf(input.world, *groups[index].onGround);
 				groupBySerial.emplace(groups[index].serial, index);
 			}
 			layNext = 0;
@@ -183,10 +184,8 @@ namespace worldview {
 		group.shape = turnQuanta == 0 ? group.onGround : std::make_shared<const construction::FloorGroup>(turnedShape(*group.onGround, turnQuanta));
 	}
 
-	bool FloorViews::within(const Group& group, const assets::RenderFrame& frame, const assets::VisibleBounds& view) {
-		// Each group's box and view are measured from its origin, which is here in the render frame.
-		const glm::vec2 origin = frame.meters(group.onGround->originPoint);
-		if (frame.ground().at(group.place) != group.laidTurn) {
+	bool FloorViews::within(const Group& group, double turn, glm::vec2 origin, const assets::VisibleBounds& view) {
+		if (turn != group.laidTurn) {
 			return origin.x + group.reach >= view.minX && origin.x - group.reach <= view.maxX && origin.y + group.reach >= view.minY &&
 				   origin.y - group.reach <= view.maxY;
 		}
@@ -205,15 +204,15 @@ namespace worldview {
 		for (std::size_t passed = 0; passed < groups.size(); ++passed) {
 			const std::size_t index = (layNext + passed) % groups.size();
 			Group&			  group = groups[index];
-			const double	  turn = ground.at(group.place);
-			if (!ground.redrawDue(turn, group.laidTurn) || !within(group, *frame, near)) {
+			const world::Footing footing = ground.footing(group.place);
+			if (!ground.redrawDue(footing.turn, group.laidTurn) || !within(group, footing.turn, frame->meters(footing, group.onGround->originPoint), near)) {
 				continue;
 			}
 			if (!time.left()) {
 				layNext = index;
 				return;
 			}
-			layOut(group, ground.laidFor(turn));
+			layOut(group, ground.laidFor(footing.turn));
 			keyViews(group);
 			++timesLaidAgain;
 		}
@@ -406,10 +405,13 @@ namespace worldview {
 		const assets::VisibleBounds			 view = input.frame.visible(0.0F);
 		const cedar::Primitives::WorldCamera camera = input.frame.camera();
 		for (Group& group : groups) {
-			if (!within(group, input.frame, view)) {
+			const world::Footing footing = input.frame.ground().footing(group.place);
+			const double		 turn = footing.turn;
+			// The group's box and view are measured from its origin, which is here in the render frame.
+			const glm::vec2 origin = input.frame.meters(footing, group.onGround->originPoint);
+			if (!within(group, turn, origin, view)) {
 				continue;
 			}
-			const double turn = input.frame.ground().at(group.place);
 			std::uint8_t ready = 0;
 			for (std::size_t level = 0; level < levels.size(); ++level) {
 				const LevelView& levelView = group.levelViews[level];
@@ -451,10 +453,7 @@ namespace worldview {
 			LevelView& drawn = group.levelViews[group.drawnLevel];
 			drawn.lastDrawnFrame = frame;
 			const cedar::InstanceData instance(
-				input.frame.meters(group.onGround->originPoint),
-				input.frame.seenTurn(world::turnPast(drawn.laidTurn, turn), group.reach),
-				1.0F,
-				cedar::Color{1.0F, 1.0F, 1.0F, 1.0F}
+				origin, static_cast<float>(world::turnPast(drawn.laidTurn, turn)), 1.0F, cedar::Color{1.0F, 1.0F, 1.0F, 1.0F}
 			);
 			for (const cedar::InstancedMeshHandle& handle : drawn.handles) {
 				if (handle.isValid()) {

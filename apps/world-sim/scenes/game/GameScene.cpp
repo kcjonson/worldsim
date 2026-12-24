@@ -64,6 +64,7 @@
 #include <world/chunk/TerrainSpeeds.h>
 #include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldGrid.h>
+#include <world/rendering/Buildings.h>
 #include <world/rendering/ChunkRenderer.h>
 #include <world/rendering/EntityRenderer.h>
 #include <world/rendering/NightShade.h>
@@ -173,7 +174,7 @@ namespace {
 	}
 
 	constexpr const char* kSceneName = "game";
-	constexpr float		  kPixelsPerMeter = 8.0F;
+	constexpr float		  kPixelsPerMeter = world::kBasePixelsPerMeter;
 	/// How long a toast about a colonist stays, seconds: long enough to press it and go to him.
 	constexpr float kColonistToastSeconds = 8.0F;
 	// The registry prewarms, and reads non-drawing template data at, the default view's density.
@@ -198,6 +199,7 @@ namespace {
 			worldGrid = std::move(loadedState->grid);
 			m_chunkManager = std::move(loadedState->chunkManager);
 			m_camera = std::move(loadedState->camera);
+			m_camera->setBuildings(&buildings);
 			m_renderer = std::move(loadedState->renderer);
 			m_entityRenderer = std::move(loadedState->entityRenderer);
 			m_placementExecutor = std::move(loadedState->placementExecutor);
@@ -1223,6 +1225,9 @@ namespace {
 				if (cmd.chunkTurnDegrees) {
 					m_camera->setOwnTurns(world_sim::checkeredTurns(*cmd.chunkTurnDegrees));
 				}
+				if (cmd.latitudeDegrees) {
+					m_camera->setOwnTurns(world_sim::turnsAtLatitude(*cmd.latitudeDegrees, *m_camera));
+				}
 				if (cmd.hasPan) {
 					m_debugPanX = cmd.panX;
 					m_debugPanY = cmd.panY;
@@ -1269,6 +1274,10 @@ namespace {
 
 			// Place newly loaded chunks' entities and drop the placement data of unloaded ones
 			processNewChunks();
+
+			// The buildings as this frame draws and clicks them, before anything asks the camera where a thing stands.
+			buildings.sync(m_drawingSystem->world());
+			buildings.setPreview(m_drawingSystem->previewOutline());
 
 			// Update ECS world (movement, physics, render system)
 			// The entities are drawn from the camera's chunk, so their floats are small where it looks.
@@ -2824,6 +2833,7 @@ namespace {
 		worldview::WallLook								   m_wallLook = worldview::WallLook::ShortWalls;
 		std::unique_ptr<worldview::VisibilityCoverRenderer> m_visibilityCover;
 		worldview::NightShade								nightShade;
+		worldview::Buildings								buildings; // the camera reads them
 		// The rooms' areas as triangles, for the rooms overlay and the enclosed shade.
 		worldview::RoomFillCache							roomFills;
 		worldview::RoomShadeRenderer						roomShade;

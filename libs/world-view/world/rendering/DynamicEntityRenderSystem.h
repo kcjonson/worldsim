@@ -36,7 +36,7 @@ public:
     /// frame by the corner's place there.
     void setOrigin(world::ChunkCoordinate chunk, const world::GroundTurn& ground) {
         origin = chunk;
-        view = ViewFrame(world::WorldPoint(chunk, glm::dvec2(0.0)), ground);
+        view = ViewFrame(chunk, ground);
     }
     /// What the last update's positions, and every record's side, turn, and depth, are in.
     [[nodiscard]] const ViewFrame& renderDataView() const { return view; }
@@ -60,11 +60,11 @@ public:
 
 private:
     /// One record a depth strip of a parts item at its turn as `seen` has it, at scale 1.
-    void pushItemStrips(uint32_t templateId, const ecs::Appearance& appearance, glm::vec2 position, float groundRadians, const ViewFrame& seen);
+    void pushItemStrips(uint32_t templateId, const ecs::Appearance& appearance, glm::vec2 position, float groundRadians, const StandingView& seen);
 
     std::vector<assets::EntitySprite> renderData;
     world::ChunkCoordinate            origin;
-    ViewFrame                         view{world::WorldPoint(world::ChunkCoordinate{}, glm::dvec2(0.0))};
+    ViewFrame                         view{world::ChunkCoordinate{}};
     float                             screenPixelsPerMeter = assets::kReferencePixelsPerMeter;
     glm::vec2                         visibleLow{std::numeric_limits<float>::lowest()};
     glm::vec2                         visibleHigh{std::numeric_limits<float>::max()};

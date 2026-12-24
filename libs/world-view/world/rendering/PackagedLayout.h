@@ -38,9 +38,9 @@ namespace worldview {
 		return {posValue.x, posValue.y - kPackagedGroundDepth * 0.5F};
 	}
 
-	/// Where the crate of what is packaged at `standing` stands in the view `seen`, the frame for it.
-	[[nodiscard]] inline glm::vec2 crateStands(const ViewFrame& seen, world::WorldPoint standing) {
-		return seen.meters(standing) + seen.axes().toView(packagedFootprintCenter({0.0F, 0.0F}));
+	/// Where the crate of what is packaged stands in the view, which has the packaged thing at `seen`.
+	[[nodiscard]] inline glm::vec2 crateStands(const StandingView& seen) {
+		return seen.position() + seen.axes().toView(packagedFootprintCenter({0.0F, 0.0F}));
 	}
 
 	/// The thousandths of its size an item `size` (width, depth, height) is drawn at in `room`: its own size when it

@@ -1,5 +1,8 @@
 #include "GroundTurn.h"
 
+#include <glm/common.hpp>
+#include <glm/geometric.hpp>
+
 #include <numbers>
 
 namespace world {
@@ -7,6 +10,16 @@ namespace world {
 	namespace {
 		constexpr double kDegreesPerRadian = 180.0 / std::numbers::pi;
 		constexpr double kQuantumDegrees = 0.01;
+
+		/// How much of its turn a building shows whose turn moves its farthest corner by `pixels`.
+		double shownOfTurn(double pixels) {
+			constexpr double kSquarePixels = 1.0; // under this it stands square
+			constexpr double kWholePixels = 2.0;  // from this on it shows all of it
+			if (pixels <= kSquarePixels) {
+				return 0.0;
+			}
+			return pixels >= kWholePixels ? 1.0 : kWholePixels * (pixels - kSquarePixels) / ((kWholePixels - kSquarePixels) * pixels);
+		}
 	} // namespace
 
 	double turnPast(double from, double to) {
@@ -22,29 +35,63 @@ namespace world {
 		axes = ViewTurn(viewRadians);
 	}
 
-	glm::dvec2 GroundTurn::fromCorner(ChunkCoordinate corner, WorldPoint point) const {
-		const ChunkCoordinate chunk = point.chunk();
-		return axes.toView(offsetExact(WorldPoint(corner, glm::dvec2(0.0)), WorldPoint(chunk, glm::dvec2(0.0)))) +
-			   ViewTurn(of(chunk)).toView(point.metersInChunk());
+	WorldPoint GroundTurn::nearestToMiddle(WorldPoint low, glm::dvec2 size) const {
+		return low + glm::clamp(offsetExact(low, middle), glm::dvec2(0.0), size);
+	}
+
+	Footing GroundTurn::footing(ChunkCoordinate chunk) const {
+		if (!ownTurn) {
+			return {.turn = viewRadians, .axes = axes, .pivot = middle};
+		}
+		constexpr double kInside = 1e-6; // of the far edges, which are the next chunk's
+		const WorldPoint pivot = nearestToMiddle(WorldPoint(chunk, glm::dvec2(0.0)), glm::dvec2(static_cast<double>(kChunkWorldSize) - kInside));
+		const double	 turn = viewRadians + ownTurn(pivot);
+		return {.turn = turn, .axes = ViewTurn(turn), .pivot = pivot, .pivotMeters = axes.toView(offsetExact(middle, pivot))};
+	}
+
+	Footing GroundTurn::footing(WorldPoint place) const {
+		if (!ownTurn) {
+			return {.turn = viewRadians, .axes = axes, .pivot = middle};
+		}
+		const GroundPiece* const piece = pieces != nullptr ? pieces->at(place) : nullptr;
+		const WorldPoint		 pivot = piece != nullptr ? nearestToMiddle(piece->low, piece->size) : place;
+		double					 own = ownTurn(pivot);
+		if (piece != nullptr) {
+			const glm::dvec2 fromLow = offsetExact(piece->low, pivot);
+			own *= shownOfTurn(std::abs(own) * glm::length(glm::max(fromLow, piece->size - fromLow)) * pixelsPerMeter);
+		}
+		const double turn = viewRadians + own;
+		return {.turn = turn, .axes = own == 0.0 ? axes : ViewTurn(turn), .pivot = pivot, .pivotMeters = footing(pivot.chunk()).meters(pivot)};
+	}
+
+	glm::dvec2 GroundTurn::fromMiddle(WorldPoint place) const {
+		return place == middle ? glm::dvec2(0.0) : footing(place).meters(place);
 	}
 
 	glm::vec2 GroundTurn::meters(WorldPoint from, WorldPoint to) const {
 		if (!ownTurn) {
 			return axes.toView(offset(from, to));
 		}
-		return glm::vec2(fromCorner(from.chunk(), to) - fromCorner(from.chunk(), from));
+		return glm::vec2(fromMiddle(to) - fromMiddle(from));
 	}
 
 	WorldPoint GroundTurn::place(WorldPoint from, glm::dvec2 meters) const {
-		WorldPoint point = from + axes.toGround(meters);
+		return ownTurn ? placeFromMiddle(fromMiddle(from) + meters) : from + axes.toGround(meters);
+	}
+
+	WorldPoint GroundTurn::placeFromMiddle(glm::dvec2 meters) const {
+		WorldPoint point = middle + axes.toGround(meters);
 		if (!ownTurn) {
 			return point;
 		}
-		// Which chunk's axes the place lies along is known once the place is: a couple of tries settle it.
-		constexpr int kTries = 4;
+		// What the place is part of is known once the place is: a try or two settle it.
+		constexpr int	 kTries = 4;
+		constexpr double kSettledMeters = 1e-6;
 		for (int attempt = 0; attempt < kTries; ++attempt) {
-			const glm::dvec2 left = meters - (fromCorner(from.chunk(), point) - fromCorner(from.chunk(), from));
-			point = point + ViewTurn(of(point.chunk())).toGround(left);
+			const WorldPoint was = std::exchange(point, footing(point).place(meters));
+			if (distanceMeters(was, point) < kSettledMeters) {
+				break;
+			}
 		}
 		return point;
 	}

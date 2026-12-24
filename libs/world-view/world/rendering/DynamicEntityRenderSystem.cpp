@@ -30,9 +30,9 @@ namespace worldview {
 
 namespace {
 
-std::string_view facingSide(ecs::World& world, ecs::EntityID entity, const ViewFrame& view) {
+std::string_view facingSide(ecs::World& world, ecs::EntityID entity, const StandingView& seen) {
     const auto* facing = world.getComponent<ecs::FacingDirection>(entity);
-    return facing != nullptr ? ecs::directionSuffix(view.facing(facing->direction)) : std::string_view{};
+    return facing != nullptr ? ecs::directionSuffix(seen.facing(facing->direction)) : std::string_view{};
 }
 
 } // namespace
@@ -69,9 +69,9 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
     // Collect all entities with position and appearance
     for (auto [entity, location, rot, appearance] :
          world->view<ecs::Location, ecs::Rotation, ecs::Appearance>()) {
-        const ViewFrame seen = view.at(location.point);
+        const StandingView seen = view.at(location.point);
         if (!ecs::isMover(*world, entity)) {
-            const glm::vec2 at = view.meters(location.point);
+            const glm::vec2 at = seen.position();
             if (at.x < nearLow.x || at.y < nearLow.y || at.x > nearHigh.x || at.y > nearHigh.y) {
                 // A pending install, and an installed parts item, keep their layouts asked for wherever they lie, as
                 // below, so one coming into view draws on its first frame.
@@ -96,8 +96,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         }
         // What it is doing may put it somewhere and turn it (a bed).
         const ecs::CreaturePose pose = ecs::creaturePose(*world, entity);
-        const world::WorldPoint standing = pose.point.value_or(location.point);
-        const glm::vec2 position = view.meters(standing);
+        const glm::vec2 position = pose.point.has_value() ? view.meters(*pose.point) : seen.position();
 
         // Check if entity is packaged
         auto* packaged = world->getComponent<ecs::Packaged>(entity);
@@ -124,7 +123,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
             // Packaged furniture on the ground: the item on its crate, as the strips of their layouts, which the
             // packaged hit-test and outline read too.
             worldview::cratedRecords(
-                worldview::cratedItem(appearance.defName), worldview::crateStands(seen, standing),
+                worldview::cratedItem(appearance.defName), worldview::crateStands(seen),
                 seen.itemTurn(worldview::kGroundCrateTurnQuanta), renderData, &groundSpans, seen.itemRest()
             );
             continue;
@@ -255,7 +254,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
     figures.endFrame();
 }
 
-void DynamicEntityRenderSystem::pushItemStrips(uint32_t templateId, const ecs::Appearance& appearance, glm::vec2 position, float groundRadians, const ViewFrame& seen) {
+void DynamicEntityRenderSystem::pushItemStrips(uint32_t templateId, const ecs::Appearance& appearance, glm::vec2 position, float groundRadians, const StandingView& seen) {
     // The generation is read first, so a record is never stamped newer than its layout. Layouts go at the next
     // update's releaseUnaskedLayouts or at a registry clear; the renderer reads a record's layout only while the
     // registry's generation is still the record's, so a clear between this update and the render can't leave it

@@ -80,10 +80,10 @@ namespace {
 		return maxHalf;
 	}
 
-	// The view for a thing standing where `entity` does, whose turn is its place's own.
-	worldview::ViewFrame viewOf(ecs::World* world, ecs::EntityID entity, const worldview::ViewFrame& view) {
+	// How `entity` is seen where it stands.
+	worldview::StandingView viewOf(ecs::World* world, ecs::EntityID entity, const worldview::ViewFrame& view) {
 		const auto* location = world->getComponent<ecs::Location>(entity);
-		return location != nullptr ? view.at(location->point) : view;
+		return view.at(location != nullptr ? location->point : view.origin());
 	}
 
 	// The defName the dynamic render path resolves for an entity: its base Appearance
@@ -560,8 +560,8 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 		SelectionPick pick{.entity = entity, .distance = distance};
 		if (packaged) {
 			const worldview::CratedItem& crated = worldview::cratedItem(appearance.defName);
-			const worldview::ViewFrame	 seen = view.at(standing);
-			const glm::vec2				 stands = worldview::crateStands(seen, standing);
+			const worldview::StandingView seen = view.at(standing);
+			const glm::vec2				 stands = worldview::crateStands(seen);
 			const uint32_t				 turn = seen.itemTurn(worldview::kGroundCrateTurnQuanta);
 			const float					 turnRadians = assets::turnRadiansFromQuanta(turn) + seen.itemRest();
 			pick.anchorY = frontAnchorAt(crated.crateTemplate, turn, seen.itemRest(), stands, worldPos);
@@ -670,10 +670,10 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 			continue;
 		}
 		const bool packaged = packaging != nullptr;
-		const worldview::ViewFrame seen = view.at(location.point);
+		const worldview::StandingView seen = view.at(location.point);
 		const bool under = packaged
 							 ? worldview::cratedUnder(
-								   worldview::cratedItem(appearance.defName), worldview::crateStands(seen, location.point),
+								   worldview::cratedItem(appearance.defName), worldview::crateStands(seen),
 								   seen.itemTurn(worldview::kGroundCrateTurnQuanta), worldPos, seen.itemRest()
 							   )
 							 : dynamicUnderClick(ecsWorld, entity, appearance, view, meters, worldPos);
@@ -1059,7 +1059,8 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 	// that does, so its depth keys equal the renderer's bit for bit.
 	auto* const					 renderSystem = ecsWorld->tryGetSystem<worldview::DynamicEntityRenderSystem>();
 	const world::ChunkCoordinate renderOrigin = renderSystem != nullptr ? renderSystem->renderDataOrigin() : world::ChunkCoordinate{};
-	const worldview::ViewFrame	 view = renderSystem != nullptr ? renderSystem->renderDataView() : viewAt(world::WorldPoint(renderOrigin, glm::dvec2(0.0)));
+	const worldview::ViewFrame	 view = renderSystem != nullptr ? renderSystem->renderDataView()
+																: worldview::ViewFrame(renderOrigin, camera != nullptr ? camera->ground() : world::GroundTurn{});
 	const auto					 drawnPosition = [&](ecs::EntityID entity) -> std::optional<glm::vec2> {
 		const auto* location = ecsWorld->getComponent<ecs::Location>(entity);
 		if (location == nullptr) {
@@ -1085,7 +1086,7 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 			return outline;
 		}
 		// Measured from the corner of the chunk whose index holds it, as the depth gather keeps it, so the keys match.
-		const assets::Upright drawn = assets::staticUprightOf(*pe, viewAt(world::WorldPoint(indexedIn, glm::dvec2(0.0))).axes());
+		const assets::Upright drawn = assets::staticUprightOf(*pe, world::ViewTurn(view.turns().of(indexedIn)));
 		outline.origin = indexedIn;
 		anchorY = drawn.anchorY;
 		const auto* sil = assetRegistry.getSilhouette(pe->templateId);
@@ -1155,9 +1156,9 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 		const uint32_t templateId = !packaged ? dynamicRenderTemplate(ecsWorld, entityId, *appearance, view)
 									: crated->itemTemplate != 0 ? crated->itemTemplate : crated->crateTemplate;
 		if (isPartsTemplate(templateId)) {
-			const worldview::ViewFrame seen = viewOf(ecsWorld, entityId, view);
+			const worldview::StandingView seen = viewOf(ecsWorld, entityId, view);
 			const uint32_t	turn = packaged ? seen.itemTurn(worldview::kGroundCrateTurnQuanta) : turnOf(ecsWorld, entityId, view);
-			const glm::vec2 stands = packaged ? worldview::crateStands(seen, ecsWorld->getComponent<ecs::Location>(entityId)->point) : *position;
+			const glm::vec2 stands = packaged ? worldview::crateStands(seen) : *position;
 			const glm::vec2 itemPosition =
 				packaged && crated->itemTemplate != 0 ? worldview::cratedItemPosition(*crated, stands, assets::turnRadiansFromQuanta(turn) + seen.itemRest()) : stands;
 			const assets::InstanceTransform drawnAs(itemPosition, seen.itemRest(), 1.0F);

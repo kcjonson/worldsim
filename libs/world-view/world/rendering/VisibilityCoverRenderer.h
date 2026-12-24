@@ -112,6 +112,7 @@ namespace worldview {
 		struct ColonistCover {
 			ecs::EntityID						 colonist = ecs::kInvalidEntity;
 			const std::vector<geometry::Vec2i64>* bright  = nullptr;
+			std::span<const cedar::Vec2>		 brightOnScreen;	 // as the frame drew it
 			const std::vector<bool>*			 rim	  = nullptr; // one a side of `bright`
 			std::size_t							 rimSides = 0;
 			geometry::Vec2i64					 featherAnchor{0, 0};

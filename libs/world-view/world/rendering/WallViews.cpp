@@ -124,11 +124,9 @@ namespace worldview {
 			referenceLevel = assets::referenceDetailLevel(levels);
 			// Each structure's shapes in its own frame; a shape's origin point places it.
 			std::vector<construction::WallGraphShape> shapes;
-			std::vector<world::WorldPoint>			  places; // one a shape: its structure's
 			for (const construction::StructureGroup& structure : input.world.structures()) {
 				for (construction::WallGraphShape& shape : construction::wallGraphShapes(input.world, structure, input.config.walls.taperFraction)) {
 					shapes.push_back(std::move(shape));
-					places.push_back(structure.anchor);
 				}
 			}
 			std::unordered_multimap<std::uint64_t, std::size_t> previous;
@@ -137,8 +135,7 @@ namespace worldview {
 			}
 			std::vector<Graph> next;
 			next.reserve(shapes.size());
-			for (std::size_t made = 0; made < shapes.size(); ++made) {
-				construction::WallGraphShape& shape = shapes[made];
+			for (construction::WallGraphShape& shape : shapes) {
 				const auto found = previous.find(shape.shapeHash);
 				if (found != previous.end()) {
 					next.push_back(std::move(graphs[found->second]));
@@ -149,7 +146,9 @@ namespace worldview {
 				}
 				Graph& graph = next.back();
 				graph.onGround = std::move(shape);
-				graph.place = places[made];
+				const construction::WallSegment* const first = input.world.getSegment(graph.onGround.segments.front());
+				const construction::Vertex* const	   end = first != nullptr ? input.world.getVertex(first->v0) : nullptr;
+				graph.place = end != nullptr ? end->point : graph.onGround.originPoint;
 				// A change of a wall's entity moves the world's version, so the entities are read here and kept.
 				graph.entities.clear();
 				for (const construction::SegmentId id : graph.onGround.segments) {
@@ -182,10 +181,10 @@ namespace worldview {
 		wantReferences();
 	}
 
-	glm::vec2 WallViews::originIn(const assets::RenderFrame& frame, const Graph& graph, const WallLaid& laid) {
+	glm::vec2 WallViews::originIn(const assets::RenderFrame& frame, const world::Footing& footing, const Graph& graph, const WallLaid& laid) {
 		const world::WorldPoint origin = graph.onGround.originPoint;
 		// Along the chunk's own axes the corner is the chunk's, exactly, so the graph is the same wherever it is.
-		return frame.ground().of(origin.chunk()) == laid.turn ? frame.origin(origin.chunk()) : frame.meters(origin) - laid.origin;
+		return frame.ground().flat() && footing.turn == laid.turn ? frame.origin(origin.chunk()) : frame.meters(footing, origin) - laid.origin;
 	}
 
 	bool WallViews::within(const Graph& graph, const WallLaid& laid, glm::vec2 origin, double apart, const assets::VisibleBounds& view) {
@@ -211,16 +210,16 @@ namespace worldview {
 		for (std::size_t passed = 0; passed < graphs.size(); ++passed) {
 			const std::size_t index = (layNext + passed) % graphs.size();
 			Graph&			  graph = graphs[index];
-			const double	  turn = ground.at(graph.place);
-			if (!ground.redrawDue(turn, graph.laid->turn) ||
-				!within(graph, *graph.laid, originIn(*input.frame, graph, *graph.laid), world::turnPast(graph.laid->turn, turn), near)) {
+			const world::Footing footing = ground.footing(graph.place);
+			if (!ground.redrawDue(footing.turn, graph.laid->turn) ||
+				!within(graph, *graph.laid, originIn(*input.frame, footing, graph, *graph.laid), world::turnPast(graph.laid->turn, footing.turn), near)) {
 				continue;
 			}
 			if (!time.left()) {
 				layNext = index;
 				return;
 			}
-			layOut(graph, input.config, ground.laidFor(turn));
+			layOut(graph, input.config, ground.laidFor(footing.turn));
 			keyViews(graph, input);
 			++timesLaidAgain;
 		}
@@ -614,8 +613,9 @@ namespace worldview {
 			if (graph.view.chunks.empty()) {
 				continue;
 			}
-			const double turn = ground.at(graph.place);
-			if (!within(graph, *graph.viewLaid, originIn(input.frame, graph, *graph.viewLaid), world::turnPast(graph.viewLaid->turn, turn), view)) {
+			const world::Footing footing = ground.footing(graph.place);
+			const double		 turn = footing.turn;
+			if (!within(graph, *graph.viewLaid, originIn(input.frame, footing, graph, *graph.viewLaid), world::turnPast(graph.viewLaid->turn, turn), view)) {
 				continue;
 			}
 			// The reference level is on the GPU before anything of the graph draws, outside the budget, so a wall is in
@@ -659,11 +659,11 @@ namespace worldview {
 				}
 			}
 			const double	 apart = world::turnPast(laid.turn, turn);
-			const glm::vec2	 graphOrigin = originIn(input.frame, graph, laid);
+			const glm::vec2	 graphOrigin = originIn(input.frame, footing, graph, laid);
 			const float		 swept = laid.reach * static_cast<float>(std::abs(apart));
 			const float		 northmost = view.minY - graphOrigin.y - drawn.drawnSouth - swept - kAnchorSlackMeters;
 			const float		 southmost = view.maxY - graphOrigin.y + drawn.drawnNorth + swept + kAnchorSlackMeters;
-			graph.drawnTurn = input.frame.seenTurn(apart, laid.reach);
+			graph.drawnTurn = static_cast<float>(apart);
 			const auto	first = std::lower_bound(laid.uprights.begin(), laid.uprights.end(), northmost, [](const assets::Upright& upright, float y) {
 				 return upright.anchorY < y;
 			 });

@@ -9,7 +9,7 @@
 // foundation is built. Every other view is built off this thread by a LevelBuilder, uploaded within the frame's
 // UploadBudget, and, but for the reference level, released when nothing has drawn it for kEvictAfterFrames; a
 // group's resident views draw on meanwhile, and the reference level's stays if the build of its replacement fails,
-// so a floor that draws never goes missing. A group is laid for the turn its own place stands at (world::GroundTurn), since
+// so a floor that draws never goes missing. A group is laid for the turn its building stands at (world::GroundTurn::footing), since
 // its step faces the viewer whichever way the ground lies, and each view draws turned by what that has moved since; past
 // the redraw step the group is laid again, a few a frame, and its views draw on until the builder's take their places. Only the meshes and their counts are kept. The wall view setting is in
 // no key. Main thread only.
@@ -172,7 +172,7 @@ namespace worldview {
 			std::shared_ptr<const construction::FloorGroup> onGround;
 			std::shared_ptr<const construction::FloorGroup> shape;
 			double											laidTurn = 0.0;
-			/// The structure's own place, whose turn the group stands at.
+			/// A corner of its first floor, which tells the building it is part of.
 			world::WorldPoint place;
 			std::uint64_t									serial = 0;
 			/// Per level: what the view shows (the shape on the ground, the lift, the density), and that with the turn it is
@@ -205,8 +205,9 @@ namespace worldview {
 		/// Lays again the groups near the view that have turned past the redraw step, within kLayAgainTime.
 		void layTurned(const assets::RenderFrame* frame);
 		static void layOut(Group& group, double turn);
-		/// Whether any of a group's views can be within `view`, a box in the frame.
-		static bool within(const Group& group, const assets::RenderFrame& frame, const assets::VisibleBounds& view);
+		/// Whether any of a group's views, standing at `turn` with its origin at `origin` in the frame, can be within
+		/// `view`, a box there.
+		static bool within(const Group& group, double turn, glm::vec2 origin, const assets::VisibleBounds& view);
 		void takeSnapshot(Group& group);
 		void collectFinished();
 		void wantLevel(Group& group, std::uint8_t level);

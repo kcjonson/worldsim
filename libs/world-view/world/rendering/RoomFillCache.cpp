@@ -34,8 +34,9 @@ namespace worldview {
 		const std::array<glm::vec2, 4> corners{fill.low, {fill.high.x, fill.low.y}, fill.high, {fill.low.x, fill.high.y}};
 		glm::vec2					   low{std::numeric_limits<float>::max()};
 		glm::vec2					   high{std::numeric_limits<float>::lowest()};
+		const world::Footing footing = camera.ground().footing(fill.origin);
 		for (const glm::vec2& corner : corners) {
-			const glm::vec2 onScreen = camera.worldToScreen(fill.origin + corner, viewportWidth, viewportHeight, pixelsPerMeter);
+			const glm::vec2 onScreen = camera.worldToScreen(footing, fill.origin + corner, viewportWidth, viewportHeight, pixelsPerMeter);
 			low = glm::min(low, onScreen);
 			high = glm::max(high, onScreen);
 		}
@@ -52,8 +53,9 @@ namespace worldview {
 	) {
 		screen.clear();
 		screen.reserve(fill.mesh.vertices.size());
+		const world::Footing footing = camera.ground().footing(fill.origin);
 		for (const cedar::Vec2& vertex : fill.mesh.vertices) {
-			screen.push_back(camera.worldToScreen(fill.origin + vertex, viewportWidth, viewportHeight, pixelsPerMeter));
+			screen.push_back(camera.worldToScreen(footing, fill.origin + vertex, viewportWidth, viewportHeight, pixelsPerMeter));
 		}
 	}
 

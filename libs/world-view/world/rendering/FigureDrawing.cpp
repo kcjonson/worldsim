@@ -438,8 +438,8 @@ namespace worldview {
 		}
 
 		// His heading eases on the ground, and he is drawn at what it is on the screen, so the view's turning turns him at once.
-		const ViewFrame view = frame.view.at(pose.point.value_or(location->point));
-		const float	  seenTurn = view.heading(*animation.turnRadians);
+		const StandingView seen = frame.view.at(pose.point.value_or(location->point));
+		const float	  seenTurn = seen.heading(*animation.turnRadians);
 		const uint8_t level = assets::detailLevelFor(figure.detailLevels, frame.pixelsPerMeter);
 		const float	  density = figure.detailLevels[level];
 		const bool	  pinned = clip->hands == assets::ClipHands::Pinned && pose.handSurfaceMeters.has_value();
@@ -476,7 +476,7 @@ namespace worldview {
 			.restTopMillimeters = restTopMillimeters,
 			.handSurfaceMillimeters = pinned ? keyMillimeters(*pose.handSurfaceMeters) : FigureKey::kNoHandSurface,
 			.handForwardMillimeters = pinned ? keyMillimeters(pose.handForwardMeters) : 0,
-			.restTurnRadians = resting || seat != nullptr ? std::optional<float>(ecs::easedTurn(view.heading(wantedTurn), view.heading(wantedTurn), 0.0F)) : std::nullopt,
+			.restTurnRadians = resting || seat != nullptr ? std::optional<float>(ecs::easedTurn(seen.heading(wantedTurn), seen.heading(wantedTurn), 0.0F)) : std::nullopt,
 			.cover = cover,
 			.coverSeed = coverSeed,
 			.seat = seat,

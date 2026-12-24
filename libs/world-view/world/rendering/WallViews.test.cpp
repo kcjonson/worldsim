@@ -2,6 +2,7 @@
 #include <construction/ConstructionPoints.test.h>
 
 #include "BaseShader.h"
+#include "world/rendering/Buildings.h"
 #include "world/rendering/RenderBudgets.h"
 
 #include <assets/ConstructionRegistry.h>
@@ -1245,6 +1246,8 @@ namespace {
 		/// One frame of a view of the game's shape, by the views alone.
 		void look3072(float zoom) {
 			camera.setZoom(zoom);
+			buildings.sync(world);
+			camera.setBuildings(&buildings);
 			const assets::RenderFrame renderFrame(camera, kWidth, kHeight, kBasePixelsPerMeter);
 			sync(&renderFrame);
 			worldview::UploadBudget uploads;
@@ -1280,6 +1283,7 @@ namespace {
 		static constexpr int			kHeight = 1728;
 		const geometry::globe::Planet	earth = geometry::globe::Planet::ofRadiusMeters(kEarthRadius);
 		double							landingLatitude = 0.0;
+		worldview::Buildings			buildings;
 		world::WorldPoint				middleOfFrame;
 		std::optional<geometry::globe::Frame> frameOfView;
 	};
@@ -1333,6 +1337,8 @@ namespace {
 		for (const glm::dvec2& house : houses) {
 			square(house, 4000);
 		}
+		buildings.sync(world);
+		camera.setBuildings(&buildings);
 		assets::PlacementExecutor executor(assets::AssetRegistry::Get());
 		std::vector<world::ChunkCoordinate> chunks;
 		std::vector<world::WorldPoint>		treePlaces;
@@ -1432,17 +1438,16 @@ namespace {
 		}
 	}
 
-	// A square building panned from the middle of the screen to either edge stays square: on a planet of Earth's size its
-	// place's turn there moves no corner by a tenth of a pixel, so it is drawn at no turn at all and its level and upright
-	// edges stay on whole pixels, and nothing is laid again.
+	// A square building panned from the middle of the screen to either edge is drawn at no turn at all, so its level and
+	// upright edges stay on whole pixels, and nothing is laid again.
 	TEST_F(WallTurnsTest, ASquareBuildingPannedAcrossTheScreenStaysSquare) {
 		for (const std::int64_t side : {10'000, 50'000}) {
 			world = construction::ConstructionWorld{};
+			buildings = worldview::Buildings{};
 			views = std::make_unique<worldview::WallViews>();
 			square({200.0, 200.0}, side);
 			for (const double latitude : {0.0, 28.7, 45.0, 60.0, 70.0, 80.0}) {
 				onEarthAt(latitude);
-				double most = 0.0; // what the turn would move a corner by, were it drawn
 				for (const float zoom : world::kZoomLevels) {
 					const double halfScreen = 0.5 * kWidth / (kBasePixelsPerMeter * zoom);
 					for (int step = -8; step <= 8; ++step) {
@@ -1451,11 +1456,8 @@ namespace {
 						look3072(zoom);
 						ASSERT_EQ(graphsInView, 1U);
 						ASSERT_EQ(views->drawnTurn(0), 0.0F) << side << " mm at " << latitude << " degrees, zoom " << zoom << ", step " << step;
-						const double turn = camera.ground().at(world::WorldPoint::fromMillimeters(world::Sheet::Main, Vec2i64{200000 - side / 2, 200000 - side / 2}));
-						most = std::max(most, std::abs(turn) * (static_cast<double>(side) / 1000.0) * std::numbers::sqrt2 * kBasePixelsPerMeter * zoom);
 					}
 				}
-				EXPECT_LT(most, 0.36) << side << " mm at " << latitude;
 			}
 			EXPECT_EQ(views->laidAgain(), 0U);
 			EXPECT_EQ(views->report().viewBuilds, 1U);
@@ -1477,6 +1479,28 @@ namespace {
 		}
 	}
 
+	// A town the view turns at once is laid again within the frame's time, a few houses at a time from where the last frame
+	// stopped, so every one has its go.
+	TEST_F(WallTurnsTest, ATownIsLaidAgainAFewHousesAFrame) {
+		constexpr std::uint64_t kHouses = 144;
+		for (std::uint64_t house = 0; house < kHouses; ++house) {
+			square({static_cast<double>(house % 12) * 8.0 + 20.0, static_cast<double>(house / 12) * 8.0 + 20.0}, 4000);
+		}
+		camera.setCenter(kLanding + glm::dvec2(100.0, 100.0));
+		look3072(world::kZoomLevels.front());
+		camera.setTurn(4.0 * kDegree);
+		look3072(world::kZoomLevels.front());
+		const std::uint64_t first = views->laidAgain();
+		EXPECT_GE(first, 1U);
+		EXPECT_LT(first, kHouses) << "one frame laid the whole town";
+		// A view that swings to and fro has the first houses due again every frame.
+		for (std::uint64_t frames = 0; frames < kHouses && std::abs(views->drawnTurn(kHouses - 1)) > 2.0 * kDegree; ++frames) {
+			camera.setTurn((frames % 2 == 0 ? 5.0 : 4.0) * kDegree);
+			look3072(world::kZoomLevels.front());
+		}
+		EXPECT_LT(std::abs(views->drawnTurn(kHouses - 1)), 2.0 * kDegree) << "the last house, never laid again";
+	}
+
 	// A pan of 100 km past a house every two, zoomed all the way out, lays no wall again. Past a town 51 km from a pole
 	// each house is laid again a step or two at that zoom, and at the game's own zoom none is.
 	TEST_F(WallTurnsTest, APanOfAHundredKilometresLaysNoWallAgain) {
@@ -1495,6 +1519,7 @@ namespace {
 		}
 
 		world = construction::ConstructionWorld{};
+		buildings = worldview::Buildings{};
 		for (int house = 0; house < 64; ++house) {
 			square({(house % 8) * 16.0 + 50.0, (house / 8) * 16.0 + 50.0}, 10'000);
 		}

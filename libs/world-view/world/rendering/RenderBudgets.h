@@ -27,8 +27,8 @@ namespace worldview {
 	/// How far past the view they are laid again, so most are ready before they are seen.
 	inline constexpr float kLayAheadMeters = 32.0F;
 
-	/// The turn to lay a new thing for: its place's where the view is near it, else square, as nearly every place it comes
-	/// into view at stands.
+	/// The turn to lay a new thing for: what stands at its place has there, where the view is near it, else square, as
+	/// nearly everything that comes into view does.
 	[[nodiscard]] inline double firstLaidTurn(const assets::RenderFrame* frame, world::WorldPoint place) {
 		return frame != nullptr && frame->shows(place, kLayAheadMeters) ? frame->ground().laidFor(frame->ground().at(place)) : 0.0;
 	}
