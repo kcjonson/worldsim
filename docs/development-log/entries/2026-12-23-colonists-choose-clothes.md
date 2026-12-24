@@ -32,6 +32,14 @@ A garment that a new one makes useless is shared again. The check is strict, and
 
 `UniqueItem::putOnFor` was a string beside the rules' `PutOnFor`. They are one type now, in `libs/sim/outfits/PutOnFor.h`.
 
+### Decisions
+
+- A stretch is 4 hours of work within 50 m, over after 1 idle hour. Two trees are one and a single tree isn't.
+- "About as warm", for letting a garment go, is within 15%.
+- A garment taken off for somebody else is left on the ground where its wearer stands. Carrying it to them would be a job of its own.
+- They change for bed only if sleep asks for something else than being up does, so with no such condition a night costs no changes.
+- New shoes being made is no reason for somebody barefoot to look again. They look on waking, or when something else gives a reason.
+
 ## Related Documentation
 
 - `docs/technical/outfits.md` ("When they choose")
