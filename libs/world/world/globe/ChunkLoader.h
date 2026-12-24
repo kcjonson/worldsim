@@ -41,9 +41,11 @@ namespace world::globe {
 		double keepMeters = 0.0;
 
 		// How fast the outline moves over the ground, x east and y south at its middle. The ground it gets to in kSecondsAhead
-		// is held as well. A view that stops keeps of that what is within `keepMeters`.
+		// is held as well. A view that stops keeps of that what is within `keepMeters`. One that moves keeps the ground it was
+		// over kSecondsBehind ago too, so one that pans a second each way, back and forth, has nothing made again.
 		glm::dvec2				metersPerSecond{0.0};
 		static constexpr double kSecondsAhead = 3.0;
+		static constexpr double kSecondsBehind = kSecondsAhead + 1.0;
 	};
 
 	class ChunkLoader {

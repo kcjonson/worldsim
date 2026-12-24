@@ -73,6 +73,14 @@ namespace world::globe {
 			return gap;
 		}
 
+		double reachOf(const Shape& shape) {
+			double reach = 0.0;
+			for (const glm::dvec2& corner : shape) {
+				reach = std::max(reach, glm::length(corner));
+			}
+			return reach;
+		}
+
 		// Its border by a few of its points. Beside a pole, where a row bends most, the lines between them are 1.1 m off it.
 		Shape shapeOf(const GroundChunks& chunks, ChunkName name, const Frame& frame) {
 			constexpr std::int64_t kPieces = 16;
@@ -136,9 +144,12 @@ namespace world::globe {
 		for (const Place& corner : outline) {
 			region.push_back(frame.toMeters(corner));
 		}
-		const Shape middle{glm::dvec2(0.0)};
-		const bool	isMoving = ahead.meters != glm::dvec2(0.0);
-		const Shape path = isMoving ? swept(region, ahead.meters) : Shape{};
+		const Shape	 middle{glm::dvec2(0.0)};
+		const bool	 isMoving = ahead.meters != glm::dvec2(0.0);
+		const Shape	 path = isMoving ? swept(region, ahead.meters) : Shape{};
+		const double radius = chunks.mesh().rows().radiusMeters();
+		const double regionReach = reachOf(region);
+		const double pathReach = reachOf(path);
 
 		std::vector<ChunkNear> out;
 		std::vector<ChunkName> waiting{chunks.chunkAt(outline.front())};
@@ -146,17 +157,20 @@ namespace world::globe {
 		while (!waiting.empty()) {
 			const ChunkName name = waiting.back();
 			waiting.pop_back();
-			const Shape	 shape = shapeOf(chunks, name, frame);
-			const double gap = std::max(0.0, gapBetween(region, shape) - kChunksNearSlackMeters);
-			const bool	 isAhead = isMoving && gapBetween(path, shape) - kChunksNearSlackMeters <= ahead.marginMeters;
+			const Shape shape = shapeOf(chunks, name, frame);
+			// A frame shows what is off its middle too long, at `reach` by this much at most.
+			const double shapeReach = reachOf(shape);
+			const auto	 gapTo = [&](const Shape& from, double fromReach) {
+				  const double reach = std::max(fromReach, shapeReach) / radius;
+				  return std::max(0.0, gapBetween(from, shape) / (1.0 + reach * reach) - kChunksNearSlackMeters);
+			};
+			const double gap = gapTo(region, regionReach);
+			const bool	 isAhead = isMoving && gapTo(path, pathReach) <= ahead.marginMeters;
 			if (gap > meters && !isAhead) {
 				continue;
 			}
 			out.push_back(
-				{.name = name,
-				 .meters = gap,
-				 .metersFromMiddle = outline.size() == 1 ? gap : std::max(0.0, gapBetween(middle, shape) - kChunksNearSlackMeters),
-				 .isAhead = isAhead}
+				{.name = name, .meters = gap, .metersFromMiddle = outline.size() == 1 ? gap : gapTo(middle, 0.0), .isAhead = isAhead}
 			);
 			for (const ChunkName& next : chunks.neighbours(name)) {
 				if (seen.insert(next).second) {

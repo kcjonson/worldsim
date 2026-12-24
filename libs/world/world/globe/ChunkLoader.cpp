@@ -80,11 +80,10 @@ namespace world::globe {
 	void ChunkLoader::lookAgain(HoldId id) {
 		Hold&						 hold = *holds[static_cast<std::size_t>(id)];
 		const GroundAsk&			 ask = hold.ask;
+		const double				 behind = ask.takeMeters + glm::length(ask.metersPerSecond) * GroundAsk::kSecondsBehind;
+		const double				 keep = std::max(ask.keepMeters, behind);
 		const std::vector<ChunkNear> near = chunksNear(
-			*allChunks,
-			ask.outline,
-			ask.keepMeters,
-			{.meters = ask.metersPerSecond * GroundAsk::kSecondsAhead, .marginMeters = ask.takeMeters}
+			*allChunks, ask.outline, keep, {.meters = ask.metersPerSecond * GroundAsk::kSecondsAhead, .marginMeters = ask.takeMeters}
 		);
 		double reach = 0.0; // to the middle of the farthest chunk that has ground inside
 		for (const ChunkNear& chunk : near) {
@@ -94,7 +93,7 @@ namespace world::globe {
 		for (const ChunkNear& chunk : near) {
 			const auto found = std::ranges::find(before, chunk.name);
 			const bool wasHeld = found != before.end();
-			if (chunk.meters > (wasHeld ? ask.keepMeters : ask.takeMeters + stepOf(ask)) && !chunk.isAhead) {
+			if (chunk.meters > (wasHeld ? keep : ask.takeMeters + stepOf(ask)) && !chunk.isAhead) {
 				continue;
 			}
 			hold.chunks.push_back(chunk.name);

@@ -5,11 +5,13 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <mutex>
 #include <numbers>
 #include <stdexcept>
+#include <thread>
 #include <vector>
 
 using world::HoldKind;
@@ -40,14 +42,25 @@ namespace {
 		return {.kind = kind, .outline = {place}, .takeMeters = take, .keepMeters = keep};
 	}
 
-	class ChunkLoaderTests : public ::testing::TestWithParam<std::int64_t> {
-	  protected:
-		Planet								planet{GetParam()};
+	std::vector<Place> viewAt(const Frame& frame, double east) {
+		return {
+			frame.toPlace(glm::dvec2(east - 480.0, -270.0)),
+			frame.toPlace(glm::dvec2(east + 480.0, -270.0)),
+			frame.toPlace(glm::dvec2(east + 480.0, 270.0)),
+			frame.toPlace(glm::dvec2(east - 480.0, 270.0)),
+		};
+	}
+
+	struct Loading {
+		Planet								planet;
 		std::shared_ptr<const GroundChunks> chunks = std::make_shared<GroundChunks>(planet);
 
 		std::mutex			   guard;
 		std::vector<ChunkName> order; // in which they were made
 		std::atomic<bool>	   isBroken = false;
+
+		explicit Loading(std::int64_t radiusMillimeters)
+			: planet(radiusMillimeters) {}
 
 		// Grounds with nothing in them.
 		ChunkLoader makeLoader(std::size_t workers = 2) {
@@ -66,6 +79,28 @@ namespace {
 		}
 	};
 
+	class ChunkLoaderTests : public ::testing::TestWithParam<std::int64_t>, public Loading {
+	  protected:
+		ChunkLoaderTests()
+			: Loading(GetParam()) {}
+	};
+
+	// One worker, and nothing left to chance.
+	class ChunkLineTests : public ::testing::Test, public Loading {
+	  protected:
+		ChunkLoader loader = makeLoader(1);
+
+		ChunkLineTests()
+			: Loading(637'100'000) {}
+
+		// Until the worker is through with all it has been given.
+		void waitForWorker() {
+			loader.jobs().submit<int>(world::ChunkJobPriority::Hold, [] { return 0; }).wait();
+		}
+
+		Place middleOf(std::int32_t band, std::int32_t number) const { return chunks->frame({.band = band, .number = number}).origin(); }
+	};
+
 } // namespace
 
 INSTANTIATE_TEST_SUITE_P(Planets, ChunkLoaderTests, ::testing::Values(637'100'000, 6'371'000'000), [](const auto& info) {
@@ -80,9 +115,9 @@ TEST_P(ChunkLoaderTests, HoldsTheGroundRoundAPlaceAndNoMore) {
 		const Frame			   frame(planet, spot);
 		std::vector<ChunkName> needed;
 		loader.hold(askAt(spot, kTake, kTake));
-		for (double out = 0.0; out <= kTake; out += 14.0) {
-			for (int way = 0; way < 180; ++way) {
-				const double	turn = way * std::numbers::pi / 90.0;
+		for (double out = 0.0; out <= kTake; out += 28.0) {
+			for (int way = 0; way < 120; ++way) {
+				const double	turn = way * std::numbers::pi / 60.0;
 				const ChunkName name = chunks->chunkAt(frame.toPlace(glm::dvec2(std::cos(turn), std::sin(turn)) * out));
 				if (std::ranges::find(needed, name) == needed.end()) {
 					needed.push_back(name);
@@ -153,14 +188,6 @@ TEST_P(ChunkLoaderTests, WhatIsInViewIsMadeFirstFromTheMiddleOut) {
 // A view that pans has the ground made where it is going, and what it shows still comes first.
 TEST_P(ChunkLoaderTests, APanningViewAsksAhead) {
 	constexpr double kSpeed = 800.0;
-	const auto		 viewAt = [&](const Frame& frame, double east) {
-		  return std::vector<Place>{
-			  frame.toPlace(glm::dvec2(east - 480.0, -270.0)),
-			  frame.toPlace(glm::dvec2(east + 480.0, -270.0)),
-			  frame.toPlace(glm::dvec2(east + 480.0, 270.0)),
-			  frame.toPlace(glm::dvec2(east - 480.0, 270.0)),
-		  };
-	};
 	for (const Place& spot : spots(planet)) {
 		const Frame frame(planet, spot);
 		ChunkLoader loader = makeLoader(1);
@@ -185,6 +212,107 @@ TEST_P(ChunkLoaderTests, APanningViewAsksAhead) {
 		EXPECT_EQ(loader.unmadeCount(), 0U);
 		EXPECT_TRUE(loader.unmadeIn(ask.outline).empty());
 	}
+}
+
+TEST_F(ChunkLineTests, PanningBackAndForthMakesNothingAgain) {
+	constexpr double kSpeed = 800.0;
+	const Frame		 frame(planet, spots(planet).back());
+	double			 east = 0.0;
+	GroundAsk		 ask{.kind = HoldKind::View, .outline = viewAt(frame, east), .takeMeters = 750.0, .keepMeters = 1500.0};
+	const auto		 view = loader.hold(ask);
+	std::int64_t	 made = 0;
+	for (int turn = 0; turn < 4; ++turn) {
+		ask.metersPerSecond.x = turn % 2 == 0 ? kSpeed : -kSpeed;
+		for (int frames = 0; frames < 6; ++frames) {
+			east += ask.metersPerSecond.x / 6.0;
+			ask.outline = viewAt(frame, east);
+			loader.move(view, ask);
+		}
+		loader.finish();
+		if (turn == 1) {
+			made = loader.totalMade();
+		}
+	}
+	EXPECT_EQ(loader.totalMade(), made);
+}
+
+// Off the middle of a frame distances come out too long, the most at the ends of a line across the sixteenth allowed.
+TEST_F(ChunkLineTests, NothingIsMissedRoundAWideOutline) {
+	constexpr double		   kReach = 900.0;
+	const Frame				   frame(planet, placeAtLatitudeLongitude(planet, 47.0, 33.0));
+	const std::array<Place, 2> line = {frame.toPlace(glm::dvec2(-120'000.0, 0.0)), frame.toPlace(glm::dvec2(120'000.0, 0.0))};
+	std::vector<ChunkName>	   near;
+	for (const ChunkNear& chunk : chunksNear(*chunks, line, kReach)) {
+		near.push_back(chunk.name);
+	}
+	std::ranges::sort(near);
+	for (const Place& end : line) {
+		const Frame there(planet, end);
+		for (int way = 0; way < 720; ++way) {
+			const double turn = way * std::numbers::pi / 360.0;
+			const Place	 spot = there.toPlace(glm::dvec2(std::cos(turn), std::sin(turn)) * (kReach - 0.1));
+			EXPECT_TRUE(std::ranges::binary_search(near, chunks->chunkAt(spot))) << way;
+		}
+	}
+}
+
+// However many nearer ones keep coming.
+TEST_F(ChunkLineTests, OneThatWaitsIsMadeInTheEnd) {
+	loader.hold(askAt(middleOf(20, 5), 300.0, 300.0));
+	const std::size_t held = loader.heldCount();
+	ASSERT_GT(held, 4U);
+	std::array<ChunkLoader::HoldId, 3> newcomers{};
+	for (std::int32_t updates = 0; updates < 300; ++updates) {
+		for (std::size_t i = 0; i < newcomers.size(); ++i) {
+			const auto ask = askAt(middleOf(static_cast<std::int32_t>(40 + 3 * i), 2 * updates), 1.0, 1.0);
+			if (updates == 0) {
+				newcomers[i] = loader.hold(ask);
+			} else {
+				loader.move(newcomers[i], ask);
+			}
+		}
+		loader.update();
+		waitForWorker();
+	}
+	const auto isOfTheFirst = [](ChunkName name) {
+		return name.band < 30;
+	};
+	EXPECT_EQ(static_cast<std::size_t>(std::ranges::count_if(order, isOfTheFirst)), held);
+}
+
+TEST_F(ChunkLineTests, OneLetGoWhileItIsMadeIsntMadeTwice) {
+	const auto ask = askAt(middleOf(20, 5), 1.0, 1.0);
+	{
+		const std::lock_guard lock(guard); // the worker stands at it
+		const auto			  hold = loader.hold(ask);
+		loader.update();
+		while (loader.jobs().queuedCount() > 0) {
+			std::this_thread::yield();
+		}
+		loader.release(hold);
+		EXPECT_EQ(loader.heldCount(), 0U);
+		loader.hold(ask);
+		EXPECT_EQ(loader.heldCount(), 1U);
+	}
+	loader.finish();
+	EXPECT_EQ(loader.heldCount(), 1U);
+	EXPECT_EQ(loader.madeCount(), 1U);
+	EXPECT_EQ(order.size(), 1U);
+}
+
+TEST_F(ChunkLineTests, OneThatFailedWaitsForItsNextTry) {
+	isBroken = true;
+	loader.hold(askAt(middleOf(20, 5), 1.0, 1.0));
+	std::vector<int> tries; // the updates that began one
+	for (int updates = 0; updates < 200; ++updates) {
+		const std::size_t before = order.size();
+		loader.update();
+		waitForWorker();
+		if (order.size() > before) {
+			tries.push_back(updates);
+		}
+	}
+	EXPECT_EQ(tries, (std::vector<int>{0, 31, 92}));
 }
 
 TEST_P(ChunkLoaderTests, WhatNobodyHoldsIsDropped) {

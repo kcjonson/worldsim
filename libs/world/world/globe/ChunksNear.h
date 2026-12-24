@@ -26,8 +26,9 @@ namespace world::globe {
 
 	// Every chunk with ground within `meters` of an outline or inside it, or ahead of it, the nearest to its middle first. The
 	// outline is one place, the two ends of a line, or the corners of a shape that doesn't cross itself, all within a
-	// sixteenth of the way round the planet of each other. Distances are up to kChunksNearSlackMeters short and never too
-	// long, so a chunk that barely misses may be there and none that belongs is left out.
+	// sixteenth of the way round the planet of each other. Distances are never too long, so none that belongs is left out.
+	// They are up to kChunksNearSlackMeters short, and those from a wide outline a little more: by a hundredth for one that
+	// reaches a sixtieth of the way round to each side of its middle. So a chunk that barely misses may be there.
 	//
 	// It goes from chunk to neighbour, so a pole, longitude 0, and a chunk with many neighbours are nothing special to it.
 	inline constexpr double kChunksNearSlackMeters = 2.0;
