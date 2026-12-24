@@ -1,7 +1,7 @@
 # Scenario 22: Colonists sleep
 
 **Status:** ready  
-**Last verified:** 2026-12-11 (steps 1 to 24); step 66 and steps 68 to 77 on 2026-12-23 (RelWithDebInfo)
+**Last verified:** 2026-12-11 (steps 1 to 24); step 66 and steps 68 to 81 on 2026-12-23 (RelWithDebInfo)
 
 A tired colonist with no bed sleeps on the ground where he stands, his Energy rises steadily through
 the night while his other needs fall at half speed, and a critical need wakes him with what he has
