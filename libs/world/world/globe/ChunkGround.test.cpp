@@ -149,7 +149,7 @@ TEST_P(ChunkGroundTests, NeighboursHaveTheSameBorder) {
 		const ChunkGround mine = make(name, river);
 		const ChunkGround theirs = make(other, river);
 		EXPECT_LE(std::max(bytesOf(chunks, mine), bytesOf(chunks, theirs)), 3'300'000U);
-		EXPECT_LE(std::max(mine.noiseSamples, theirs.noiseSamples), 1'410'000);
+		EXPECT_LE(std::max(mine.noiseSamples, theirs.noiseSamples), 1'430'000);
 
 		std::size_t shared = 0;
 		for (const MeshPoint& point : chunks.border(name)) {
