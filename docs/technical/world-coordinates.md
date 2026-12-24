@@ -96,30 +96,40 @@ A traced line is smoothed and thinned, and water is first cut where its lines cr
 
 ### 2.5 What the ground is drawn from
 
-Everything the ground's shader reads is a square lattice fitted to a square chunk today. All of it changes to rows and cells tied to the place on the globe, never to the chunk:
+Everything the ground's shader reads is a square lattice fitted to a square chunk today. All of it changes to something tied to the place on the globe, never to the chunk:
 
-- The hex cells that mix the ground textures ([Ground Textures](./ground-textures.md)). Tied to the chunk, the pattern breaks at a border.
-- `RenderTiles.h`, which says what each tile paints. The nine amounts take its place.
+- The hex cells that mix the ground textures ([Ground Textures](./ground-textures.md)). They sit on an icosahedral lattice. Tied to the chunk, the pattern breaks at a border.
+- `RenderTiles.h`, which says what each tile paints. Each mesh point's two nearest grounds, and how far it is into the first, take its place.
 - `GroundMacro`, the large-scale colour.
 - `TerrainDistanceField`, the distance to shore.
 
-The CPU gives the shader a table of the chunk's rows, as floats can't hold a place.
+To find an edge, the shader reads a table of the chunk's rows, as floats can't hold a place.
 
 **Proof:** a shore, a stream and its mouth, mud, sand, grass, and rock were drawn over a corner of three chunks at 60 degrees on two planet sizes, and at 51 km from a pole. Dry ground was drawn right round the rock. No snow was drawn.
 
 ### 2.6 Cost
 
-**Not yet timed on an idle machine.** Under load the new ground's shader took about twice today's time at the closest zoom, which is unconfirmed. The code gives a reason to believe it. Texture reads for each pixel, counted by reading both shaders:
+**Not yet timed on an idle machine.** Texture reads for each pixel, by the shaders' code:
 
-| Pixel | Today | Proof |
+| Pixel | Today | New |
 |---|---|---|
-| Dry ground away from an edge | 3 to 5 | 15 to 18 |
-| Land edge | 12 to 16 | 38 to 44 |
-| River | About 8 | About 44 |
+| Dry ground away from an edge | 3 to 5 | 3 to 5 |
+| Near a land edge | 12 to 16 | 5 to 11 |
+| Shore with ground showing | Not counted | 6 to 15 |
+| River, no ground showing | About 8 | 3 to 5 |
 
-Most of the extra is reading two rows where a square lattice needs one read. Two changes come first: a one-read mask that says no edge is near, and the large-scale colour resampled for each chunk. Together they should bring dry ground to 5 to 8 reads (an estimate), still more than today, so drawing is the likeliest limit to miss.
+One read of a mask says that no edge is near. The proof took 15 to 18 on dry ground.
 
-Sizes don't depend on load. What a chunk hands the graphics card is 2.6 MB on dry land, against 0.8 today, and 7.6 to 8.5 MB with water, against 5.5 to 6.1. The proof held eight amounts, and the ninth adds about 0.3 MB. In memory a chunk takes up to 3.0 MB, 2.4 of it amounts.
+What a chunk hands the graphics card, in MB:
+
+| Chunk | Today | New |
+|---|---|---|
+| Dry | 0.8 | 0.9 |
+| Sea or lake shore | 5.5 to 6.1 | 1.0 to 1.6 |
+| River 4, 15, and 30 m wide | 5.5 to 6.1 | 1.6, 2.0, and 2.3 |
+| One of the three that touch a pole | None | 1.7 dry, 2.9 with a 30 m river over the pole, up to 3.8 seen where more of it is in one chunk |
+
+The three at a pole stay larger. In memory a chunk takes up to 3.0 MB, 2.4 of it amounts.
 
 Step 5 of section 13 settles it before the lanes start.
 
@@ -498,7 +508,7 @@ Steps 1 to 14 merge to main as they are done. New code goes into `globe` folders
 | 15, 17 | The whole first table |
 
 - The 3.1 MB comes from the emptiest chunk, desert, which holds 3.17 MB in all (section 9.4). Nine amounts take 2.4 of it.
-- **The graphics card is the tightest size.** The new ground adds about 2 MB to a dry chunk and up to 2.7 to one with water. The camera can hold 81 chunks when close in, so that is 170 to 220 MB more. It is within a fifth only if main uses 850 to 1,100 MB. Nobody has measured that. If it uses less, step 5 has to shrink the data or drop it sooner.
+- **The graphics card has room.** A dry chunk hands it 0.1 MB more than today's, and one with water 3 to 5 MB less (section 2.6). The camera can hold 81 chunks when close in, so all dry that is about 8 MB more.
 - A step that misses gets one round of tuning. Then work stops, and Kevin gets the choice.
 - Parts can be slower together than apart, so step 15 measures the first table as soon as the game runs. Step 17 merges on that table and nothing looser.
 
