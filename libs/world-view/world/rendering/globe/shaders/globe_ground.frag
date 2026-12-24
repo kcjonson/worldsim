@@ -13,6 +13,7 @@
 
 uniform usampler2D u_squares; // ChunkPicture::squares
 uniform vec2	   u_squaresOrigin;
+uniform vec2	   u_squaresShare; // 1 over how many there are
 
 in vec2 v_flat;
 
@@ -22,8 +23,9 @@ const float kSquareMeters = 2.0;
 
 void main() {
 	vec2		 square = (v_flat - u_squaresOrigin) * (1.0 / kSquareMeters);
-	ivec2		 last	= textureSize(u_squares, 0) - 1;
-	uint		 inside = texelFetch(u_squares, clamp(ivec2(floor(square)), ivec2(0), last), 0).r;
+	// Read at the square's middle: right by its side a share can round into the next square, which may be near water where
+	// this place's own tile of shore isn't.
+	uint		 inside = textureLod(u_squares, (floor(square) + 0.5) * u_squaresShare, 0.0).r;
 	LatticePlace place	= latticePlace(v_flat);
 
 	WaterPixel water = waterPixel(inside >> 4u, v_flat, place);
