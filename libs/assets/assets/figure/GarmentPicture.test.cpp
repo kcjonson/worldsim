@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -48,6 +49,20 @@ namespace assets {
 				FigureMesh		 built;
 				built.mesh = buildGarmentPicture(*worn.garment, worn.colors, *human->figure, level, human->view);
 				return built;
+			}
+
+			/// The picture of a garment that is not one of testGarments, in the colour of its cloth.
+			[[nodiscard]] static cedar::TessellatedMesh pictureOf(const TestGarment& garment, uint8_t level) {
+				const test_support::TempFolder			folder{"garment-picture-odd"};
+				ValidationReport						report;
+				const std::shared_ptr<const GarmentDef> loaded = loadTestGarment(folder.path(), garment, report);
+				if (loaded == nullptr) {
+					ADD_FAILURE() << garment.name << ": " << (report.issues.empty() ? "" : report.issues.front().message);
+					return {};
+				}
+				const std::shared_ptr<const GarmentDef> cut = cutForHim(*human, *loaded);
+				const FigureWorn						worn = wornGarment(*cut, *parseRgbHexColor(garment.main));
+				return buildGarmentPicture(*worn.garment, worn.colors, *human->figure, level, human->view);
 			}
 
 			static HumanFigure* human;
@@ -117,6 +132,37 @@ namespace assets {
 		for (const char* name : {"Shirt", "LongCoat", "PaddedJacket", "TuxedoShirt", "TuxedoJacket", "OpenCoat"}) {
 			const cedar::TessellatedMesh mesh = picture(name, finestLevel()).mesh;
 			EXPECT_LT(highest(mesh, 0.0F, 0.1F), highest(mesh, 0.14F, 1.0F)) << name;
+		}
+	}
+
+	// A tie is narrower than twice the way in from its side that a shoulder is set by.
+	TEST_F(GarmentPictureTest, ATrunkOfANarrowStripIsDrawnAloneAndWithOneSleeve) {
+		const TestDrawing strip{"body-front.svg", kBodySize, R"(<path data-color="main" d="M97,0 H103 V150 H97 Z"/>)"};
+		const TestDrawing sleeve{"left-arm-front.svg", kArmSize, R"(<path data-color="main" d="M0,0 H100 V200 H0 Z"/>)"};
+		const std::string garment = R"(<garment fits="Human" wornIn="Tops" materialGroup="cloth"><color name="main"/><slot name="body" loose="0.014"/>)";
+		const TestGarment tie{"Tie", "#808080", garment + "</garment>", {strip}};
+		const TestGarment oneSleeve{"OneSleeve", "#808080", garment + R"(<slot name="left-arm" loose="0.02"/></garment>)", {strip, sleeve}};
+		for (uint8_t level = 0; level <= finestLevel(); ++level) {
+			const cedar::TessellatedMesh alone = pictureOf(tie, level);
+			ASSERT_FALSE(alone.indices.empty());
+			const auto [left, right] = std::ranges::minmax(alone.vertices, {}, &cedar::Vec2::x);
+			const float width = right.x - left.x;
+			if (level == finestLevel()) {
+				EXPECT_LT(width, 0.06F) << "narrow enough to be the case";
+			}
+
+			// The arm on the viewer's right, so the strip is the picture's left edge.
+			const cedar::TessellatedMesh both = pictureOf(oneSleeve, level);
+			ASSERT_FALSE(both.indices.empty());
+			const auto [stripSide, armSide] = std::ranges::minmax(both.vertices, {}, &cedar::Vec2::x);
+			EXPECT_GT(armSide.x - stripSide.x, 3.0F * width);
+			float collar = std::numeric_limits<float>::max();
+			float shoulder = std::numeric_limits<float>::max();
+			for (const cedar::Vec2& vertex : both.vertices) {
+				float& top = vertex.x < stripSide.x + width + 1e-4F ? collar : shoulder;
+				top = std::min(top, vertex.y);
+			}
+			EXPECT_LE(collar, shoulder + 1e-4F) << "at level " << int(level);
 		}
 	}
 

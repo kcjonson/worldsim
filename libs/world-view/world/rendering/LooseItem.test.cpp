@@ -3,9 +3,11 @@
 #include "world/rendering/LooseItem.h"
 
 #include "world/rendering/DynamicEntityRenderSystem.h"
+#include "world/rendering/TemplateBounds.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/AssetRegistry.test.h>
+#include <assets/ViewConfig.h>
 #include <ecs/EntityPosition.h>
 #include <ecs/Goods.h>
 #include <ecs/WorldSource.h>
@@ -98,4 +100,32 @@ TEST_F(LooseItemTest, AHeapDoesNotLineUpAndTwoAlikeShareAMesh) {
 	for (size_t i = 0; i < turns.size(); ++i) {
 		EXPECT_EQ(render.getRenderData()[i].rotation, turns[i]) << "it stays as it lies";
 	}
+}
+
+// A view config change rebuilds a garment's mesh under the same template, so the bounds kept by template go with it. Only
+// the outline's width resizes one, a key view.xml's reload leaves to an asset load, so the config is run here directly.
+TEST_F(LooseItemTest, AGarmentsKeptBoundsFollowTheViewConfig) {
+	drop("LongCoat", "BlueDenim", {3.0F, 2.0F});
+	world.update(0.016F);
+	const uint32_t				   coat = registry.garmentTemplate("LongCoat", "BlueDenim");
+	worldview::TemplateBoundsCache boxes;
+	const cedar::Rect			   before = boxes.bounds(registry, coat);
+	ASSERT_EQ(render.getRenderData().size(), 1U);
+	const float	   keyBefore = render.getRenderData().front().anchorY;
+	const uint64_t generation = registry.generation();
+
+	assets::ViewConfig wider = assets::GameViewConfig::Get().config();
+	wider.outlineWidthMeters += 0.2F;
+	assets::GameViewConfig::Get().run(wider);
+	registry.followViewConfig();
+	ASSERT_EQ(registry.generation(), generation);
+	const cedar::Rect rebuilt = worldview::templateBounds(registry.getTemplate(coat));
+	ASSERT_GT(rebuilt.height, before.height + 0.1F);
+
+	const cedar::Rect after = boxes.bounds(registry, coat);
+	EXPECT_EQ(after.y, rebuilt.y);
+	EXPECT_EQ(after.width, rebuilt.width);
+	EXPECT_EQ(after.height, rebuilt.height);
+	world.update(0.016F);
+	EXPECT_LT(render.getRenderData().front().anchorY, keyBefore - 0.05F) << "keyed at the far edge it is drawn to now";
 }

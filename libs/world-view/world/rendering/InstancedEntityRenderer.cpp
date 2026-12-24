@@ -109,9 +109,9 @@ namespace worldview {
 			return;
 		}
 		followedRevision = revision;
-		// A parts template is its turn-0 view (rotatable-placed-items 6.9), and a garment's its picture, which the registry rebuilt in place: its
-		// reference level is uploaded again now, and its finer levels go, to be built again, the reference drawing
-		// meanwhile.
+		// A parts template is its turn-0 view (rotatable-placed-items 6.9), and a garment's its picture, which the
+		// registry rebuilt in place: its reference level is uploaded again now, and its finer levels go, to be built
+		// again, the reference drawing meanwhile.
 		for (uint32_t templateId = 0; templateId < templateLevels.size(); ++templateId) {
 			TemplateLevels& levels = templateLevels[templateId];
 			if (!levels.resolved || !levels.viewed) {

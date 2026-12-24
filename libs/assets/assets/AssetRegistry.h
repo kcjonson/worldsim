@@ -154,11 +154,12 @@ namespace assets {
 
 		/// Follows a change of the running view config (GameViewConfig::run) while a game runs, on the main thread,
 		/// for a change of keys a running game takes (ViewConfigDifference::atLoadOnly false, which leave every
-		/// layout's strips and anchors as they are): stops the silhouette prewarm, files each parts template's rebuild
-		/// (its turn-0 view at the reference level) as a new mesh, keeping the one it replaces until the next clear so a
-		/// pointer getTemplate gave never dangles, and drops its silhouette; works the parts templates' reach out again
-		/// from nothing; and recomputes each kept strip layout in place, dropping its silhouette. Item views are the
-		/// renderer's, which follows GameViewConfig::revision itself.
+		/// layout's strips and anchors as they are): stops the silhouette prewarm; files the rebuild of each template the
+		/// config draws, a parts template's (its turn-0 view) and a garment's (its picture), at the reference level, as a
+		/// new mesh under the same id, keeping the one it replaces until the next clear so a pointer getTemplate gave
+		/// never dangles, and drops its silhouette; works the parts templates' reach out again from nothing; and
+		/// recomputes each kept strip layout in place, dropping its silhouette. The generation doesn't move: whoever keeps
+		/// something measured off one of those meshes, or an item's view, follows GameViewConfig::revision itself.
 		void followViewConfig();
 
 		/// Releases every strip layout, and its silhouette, that nothing asked for since the last call. Every installed
@@ -533,8 +534,9 @@ namespace assets {
 			TreeTraits								 traits;
 			std::string								 mark;
 			std::string								 material;
-			// On the heap, so a pointer getTemplate gave stays valid until the next clear: a view config change files a
-			// parts template's rebuild as a new mesh and keeps the one it replaces (retiredTemplateMeshes).
+			// On the heap, so a pointer getTemplate gave stays valid until the next clear: a view config change files the
+			// rebuild of a parts template or a garment's as a new mesh and keeps the one it replaces
+			// (retiredTemplateMeshes).
 			std::unique_ptr<const cedar::TessellatedMesh> mesh;
 			bool									 defTall = false;
 		};

@@ -190,12 +190,12 @@ namespace worldview {
 		figures.clear();
 		frameCounters = {.meshBuildsTotal = meshBuilds, .posesTotal = posesAsked, .posesDrawnTotal = posesDrawn, .coverScriptRunsTotal = coverScriptRuns};
 		// A cleared registry frees its figure defs, and a new def may stand where an old one did. A mesh is built under
-		// the view config (the height ratio, the outline), so a change of it leaves every mesh and shape stale.
+		// the view config (the height ratio, the outline), so a change of it leaves every mesh and shape stale, and the
+		// size of what is carried.
 		const uint64_t generation = assets::AssetRegistry::Get().generation();
 		const uint64_t revision = assets::GameViewConfig::Get().revision();
 		if (generation != registryGeneration) {
 			looks.clear();
-			carriedLooks.clear();
 			crateTurns.clear();
 			refused.clear();
 			coarsened.clear();
@@ -211,6 +211,7 @@ namespace worldview {
 			viewRevision = revision;
 			failed.clear();
 			held.clear();
+			carriedLooks.clear();
 			shapes.clear();
 			builder.dropAll();
 		}

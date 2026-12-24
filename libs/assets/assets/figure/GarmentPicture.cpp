@@ -35,7 +35,8 @@ namespace assets {
 		constexpr float kInsideShades = 3.0F;
 		// A pair of gloves lies this far apart, in metres.
 		constexpr float kHandsApart = 0.05F;
-		// A shoulder out past the trunk is set by the trunk this far in from its side, in metres.
+		// A shoulder out past the trunk is set by the trunk this far in from its side, in metres, or by the middle of a
+		// trunk too narrow for that.
 		constexpr float kPastTrunk = 0.03F;
 		// A row at each place down a body (GarmentSlots.h), and none between.
 		constexpr int kMostClothSteps = 1;
@@ -332,8 +333,13 @@ namespace assets {
 			if (trunk.size() < 3) {
 				return;
 			}
-			const Box box = boxOf(trunk);
+			const Box	box = boxOf(trunk);
+			const float leftmost = box.low.x + kPastTrunk;
+			const float rightmost = box.high.x - kPastTrunk;
 			for (const size_t side : {kLeftSide, kRightSide}) {
+				if (std::ranges::none_of(pieces, [side](const PicturePiece& piece) { return piece.layer == PictureLayer::Arm && piece.side == side; })) {
+					continue;
+				}
 				glm::vec2 top{0.0F, std::numeric_limits<float>::max()};
 				for (const PicturePiece& piece : pieces) {
 					if (piece.layer == PictureLayer::Arm && piece.side == side) {
@@ -344,7 +350,7 @@ namespace assets {
 						}
 					}
 				}
-				const float x = std::clamp(top.x, box.low.x + kPastTrunk, box.high.x - kPastTrunk);
+				const float x = leftmost < rightmost ? std::clamp(top.x, leftmost, rightmost) : (box.low.x + box.high.x) / 2.0F;
 				float		beside = std::numeric_limits<float>::max();
 				for (size_t corner = 0; corner < trunk.size(); ++corner) {
 					const glm::vec2 from = trunk[corner];

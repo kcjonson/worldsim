@@ -6,11 +6,13 @@
 #include "scenes/game/world/PlayerVisibilityFixture.test.h"
 
 #include "world/rendering/DynamicEntityRenderSystem.h"
+#include "world/rendering/LooseItem.h"
 #include "world/rendering/PackagedLayout.h"
 
 #include <ecs/EntityPosition.h>
 #include <assets/AssetRegistry.h>
 #include <assets/AssetRegistry.test.h>
+#include <assets/placement/InstanceTransform.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <assets/placement/SpatialIndex.h>
 #include <construction/ConstructionWorld.h>
@@ -36,9 +38,10 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-
-#include <unordered_map>
+#include <limits>
 #include <memory>
+#include <unordered_map>
+#include <utility>
 #include <variant>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
@@ -665,15 +668,27 @@ TEST_F(SelectionFigureTest, AFiguresOutlineIsHisShapeAtHisKeyAndBehindHim) {
 }
 
 TEST_F(SelectionFigureTest, AGarmentOnTheGroundIsClickedAndOutlinedWhereItLies) {
+	// One that lies far round: of two dozen made together, some are turned nearly as far as any is.
+	ecs::Goods made = ecs::makeGoods(seen.world, "LongCoat", 24, "BlueDenim");
+	ecs::Goods one = made.split(1);
+	const auto lies = [&] { return worldview::looseItem(seen.world, "LongCoat", {}, one.uniqueItems().front()); };
+	while (lies().turnRadians < 0.6F && !made.empty()) {
+		ecs::spend(seen.world, std::exchange(one, made.split(1)));
+	}
+	ecs::spend(seen.world, std::move(made));
+	const worldview::LooseItem look = lies();
+	ASSERT_GE(look.turnRadians, 0.6F);
+
 	const glm::vec2		at{5.0F, 6.0F};
 	const ecs::EntityID coat = seen.world.createEntity();
 	ecs::setPosition(seen.world, coat, ecs::test::pointFromLanding(at));
 	seen.world.addComponent<ecs::Rotation>(coat, ecs::Rotation{});
 	seen.world.addComponent<ecs::Appearance>(coat, ecs::Appearance{"LongCoat", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
-	ecs::makeLoosePile(seen.world, coat, ecs::test::pointFromLanding(at), ecs::makeGoods(seen.world, "LongCoat", 1, "BlueDenim"));
+	ecs::makeLoosePile(seen.world, coat, ecs::test::pointFromLanding(at), std::move(one));
 	seen.world.update(0.016F);
 	const auto drawn = std::ranges::find(render.getRenderData(), "LongCoat", &assets::EntitySprite::defName);
 	ASSERT_NE(drawn, render.getRenderData().end());
+	EXPECT_EQ(drawn->rotation, look.turnRadians);
 
 	const auto clicked = [&](glm::vec2 meters) {
 		selection->clearSelection();
@@ -681,17 +696,38 @@ TEST_F(SelectionFigureTest, AGarmentOnTheGroundIsClickedAndOutlinedWhereItLies) 
 		selection->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight);
 		return !std::holds_alternative<world_sim::NoSelection>(selection->current());
 	};
-	// Its hem is far from its middle along the way it is turned, and as far straight across is grass.
-	const glm::vec2 down{-std::sin(drawn->rotation), std::cos(drawn->rotation)};
+	// A corner of its hem as it lies is on grass were it square on, and a corner of it square on is on grass as it lies.
+	constexpr glm::vec2				kHem{0.2F, 0.45F};
+	const assets::InstanceTransform lying(at, look.turnRadians, 1.0F);
+	const glm::vec2					hem = lying.toWorld({-kHem.x, kHem.y});
 	EXPECT_TRUE(clicked(at));
-	EXPECT_TRUE(clicked(at + 0.4F * down));
-	EXPECT_FALSE(clicked(at + 0.55F * glm::vec2{down.y, -down.x}));
+	EXPECT_TRUE(clicked(hem));
+	EXPECT_FALSE(clicked(at + kHem));
 
 	ASSERT_TRUE(clicked(at));
 	const worldview::SelectionOutline outline = selection->buildEntityOutline();
 	ASSERT_TRUE(outline.valid);
 	ASSERT_EQ(outline.pieces.size(), 1U);
 	EXPECT_EQ(outline.pieces.front().anchorY, drawn->anchorY);
+	// Turned back by its turn, the outline is the coat's own.
+	const assets::AssetSilhouette* silhouette = assets::AssetRegistry::Get().getSilhouette(look.templateId);
+	ASSERT_NE(silhouette, nullptr);
+	size_t points = 0;
+	for (const std::vector<cedar::Vec2>& line : outline.pieces.front().lines) {
+		for (const cedar::Vec2& point : line) {
+			const glm::vec2 local = lying.toLocal({point.x, point.y});
+			float			nearest = std::numeric_limits<float>::max();
+			for (const geometry::Ring& ring : silhouette->rings) {
+				for (const geometry::Vec2i64& corner : ring) {
+					const cedar::Vec2 meters = geometry::dequantize(corner);
+					nearest = std::min(nearest, glm::distance(local, {meters.x, meters.y}));
+				}
+			}
+			EXPECT_LT(nearest, 0.003F) << "the outline's point " << points;
+			++points;
+		}
+	}
+	EXPECT_GT(points, 8U);
 	EXPECT_LT(drawn->anchorY, drawn->position.y) << "under what stands on it";
 }
 

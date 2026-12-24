@@ -334,8 +334,8 @@ namespace worldview {
 		/// This frame's figures, in the order they came.
 		std::vector<std::pair<ecs::EntityID, Held*>> figures;
 		std::unordered_map<FigureKey, Shape, FigureKeyHash>			 shapes;
-		/// The carried things looked up since the registry loaded: a crated item by its template on the crate, a pile
-		/// by its template and how many sprites it is. Null for one that cannot be drawn.
+		/// The carried things looked up since the registry loaded or the view config changed: a crated item by its
+		/// template on the crate, a pile by its template and how many sprites it is. Null for one that cannot be drawn.
 		std::unordered_map<uint64_t, std::shared_ptr<const CarriedLook>> carriedLooks;
 		/// The figure defs already logged as having no carry and hold clips.
 		std::unordered_set<std::string> carriedUnheldLogged;
