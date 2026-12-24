@@ -68,7 +68,7 @@ namespace assets {
 		// Square pixels: one outline round all of a hat may cover this much past the skull that its pieces' own don't.
 		constexpr float kOutlineSpill = 1.0F;
 		// Square pixels: two outlines are painted as one when that covers this much more.
-		constexpr float kOutlineTrace = 0.15F;
+		constexpr float kOutlineTrace = 0.6F;
 		// Cloth is at a joint when it comes this near it, as a share of the bone.
 		constexpr float kAtJoint = 0.03F;
 		// At eye level a figure edge on to the viewer, or lying, counts as facing the viewer: only a back turned to the
