@@ -11,6 +11,8 @@
 #include "../visibility/Visibility.h"
 #include "SightReplay.test.h"
 
+#include <glm/geometric.hpp>
+#include <glm/vec2.hpp>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -22,6 +24,8 @@
 #include <random>
 #include <ranges>
 #include <set>
+#include <stdexcept>
+#include <utility>
 #include <vector>
 
 using namespace geometry;
@@ -312,6 +316,210 @@ TEST(SeenGround, IsTheSameInAnyOrder) {
 	}
 }
 
+// It leaves lines uncut where they are deep in ground already seen, and those that are an edge nowhere any more. A mesh that
+// cuts them all has the same ground to within 2 mm, over rough shapes that pile up, some a few millimetres aside of a side
+// already there. A crack thinner than that, where outlines only just overlap, can be in one and not in the other.
+TEST(SeenGround, HasTheGroundOfAMeshThatCutsEveryLine) {
+	std::mt19937_64 random(9);
+	int				compared = 0;
+	int				cracks = 0;
+	int				apart = 0;
+	for (const Site& site : sites()) {
+		for (const std::int64_t size : {60, 3'000, 30'000}) {
+			const Frame		  ground = groundAt(site);
+			SeenGround		  seen(site.planet);
+			PatchableMesh	  whole(site.planet, {.maxClearanceMillimeters = 1});
+			std::vector<Ring> all;
+			for (int count = 0; count < 40; ++count) {
+				Ring piece;
+				if (count % 3 == 2) {
+					const Ring&		  other = all[random() % all.size()];
+					const std::size_t side = random() % other.size();
+					const Vec2i64&	  from = other[side];
+					const Vec2i64&	  to = other[(side + 1) % other.size()];
+					const Vec2i64	  aside{wholeBetween(random, -9, 9), wholeBetween(random, -9, 9)};
+					const Vec2i64	  out{wholeBetween(random, -size, size), wholeBetween(random, -size, size)};
+					piece = {from + aside, to + aside, to + out};
+				} else {
+					const Vec2i64 middle{wholeBetween(random, -size, size), wholeBetween(random, -size, size)};
+					for (int corner = 0; corner < 5; ++corner) {
+						const double turn = (corner + 0.8 * static_cast<double>(random() % 100) / 100.0) * std::numbers::pi * 0.4;
+						const auto	 reach = static_cast<double>(wholeBetween(random, size / 4, size));
+						piece.push_back(middle + Vec2i64{std::llround(reach * std::cos(turn)), std::llround(reach * std::sin(turn))});
+					}
+				}
+				all.push_back(piece);
+				PatchEdits edits;
+				for (const Vec2i64& corner : piece) {
+					if (edits.adds.empty()) {
+						edits.adds.emplace_back();
+					}
+					edits.adds.back().ring.push_back(ground.toPlace(corner));
+				}
+				whole.applyPatch(edits);
+				seen.add(ground, std::span(&piece, 1));
+				using Edges = std::vector<std::pair<glm::dvec2, glm::dvec2>>;
+				const auto edgesOf = [&](const PatchableMesh& mesh) {
+					Edges edges;
+					for (const Segment& edge : mesh.meshEdgesNear(discRound(site.planet, ground.origin(), 5 * size).box)) {
+						edges.emplace_back(ground.toMeters(edge.start) * 1000.0, ground.toMeters(edge.end) * 1000.0);
+					}
+					return edges;
+				};
+				const auto isBeside = [](const glm::dvec2& spot, const Edges& edges, const std::pair<glm::dvec2, glm::dvec2>* but) {
+					return std::ranges::any_of(edges, [&](const auto& edge) {
+						const glm::dvec2 way = edge.second - edge.first;
+						const double	 share = std::clamp(glm::dot(spot - edge.first, way) / glm::dot(way, way), 0.0, 1.0);
+						return &edge != but && glm::distance(spot, edge.first + way * share) < 2.0;
+					});
+				};
+				const Edges edges = edgesOf(seen.mesh());
+				const Edges allEdges = edgesOf(whole);
+				const auto	cracksIn = [&](const Edges& ours, const Edges& others) {
+					 int beside = 0;
+					 for (const auto& edge : ours) {
+						 for (const double share : {0.1, 0.5, 0.9}) {
+							 const glm::dvec2 spot = edge.first + (edge.second - edge.first) * share;
+							 if (!isBeside(spot, others, nullptr)) {
+								 EXPECT_TRUE(isBeside(spot, ours, &edge)) << "size " << size << ", piece " << count;
+								 ++beside;
+							 }
+						 }
+					 }
+					 return beside;
+				};
+				cracks += cracksIn(edges, allEdges) + cracksIn(allEdges, edges) > 0 ? 1 : 0;
+				for (int sample = 0; sample < 100; ++sample) {
+					const Vec2i64 at{wholeBetween(random, -2 * size, 2 * size), wholeBetween(random, -2 * size, 2 * size)};
+					const Place	  place = ground.toPlace(at);
+					if (seen.holds(place) != (whole.locate(place) >= 0)) {
+						const glm::dvec2 spot = ground.toMeters(place) * 1000.0;
+						EXPECT_TRUE(isBeside(spot, edges, nullptr) || isBeside(spot, allEdges, nullptr))
+							<< "size " << size << ", piece " << count;
+						++apart;
+					}
+				}
+				++compared;
+			}
+			EXPECT_EQ(seen.mesh().validate(), "");
+		}
+	}
+	EXPECT_LT(cracks * 10, compared);
+	std::printf("[seen ground] %d comparisons, %d with a crack in one and not the other, %d spots apart\n", compared, cracks, apart);
+}
+
+// Shapes laid along both sides of the same slanted lines, a millimetre apart or over each other: gaps and slivers a new line
+// can close, with the edge on both sides of them.
+TEST(SeenGround, HairThinGapsAndSliversCanClose) {
+	std::mt19937_64 random(21);
+	int				held = 0;
+	int				bare = 0;
+	for (const Site& site : sites()) {
+		const Frame ground = groundAt(site);
+		for (int round = 0; round < 6; ++round) {
+			const std::int64_t size = round % 2 == 0 ? 400 : 8'000;
+			const auto		   spot = [&](std::int64_t reach) {
+				return Vec2i64{wholeBetween(random, -reach, reach), wholeBetween(random, -reach, reach)};
+			};
+			const std::array<Vec2i64, 6> ends{spot(size), spot(size), spot(size), spot(size), spot(size), spot(size)};
+			SeenGround					 seen(site.planet);
+			std::vector<Ring>			 all;
+			while (all.size() < 60) {
+				const std::size_t line = random() % 3;
+				Ring			  piece{ends[2 * line] + spot(1), ends[2 * line + 1] + spot(1), spot(size)};
+				const int		  turn = cross(piece[1] - piece[0], piece[2] - piece[0]).sign();
+				if (turn == 0) {
+					continue;
+				}
+				if (turn < 0) {
+					std::swap(piece[0], piece[1]);
+				}
+				seen.add(ground, std::span(&piece, 1));
+				all.push_back(piece);
+			}
+			ASSERT_EQ(seen.mesh().validate(), "") << "round " << round;
+			for (int sample = 0; sample < 200; ++sample) {
+				const Vec2i64 at = sample % 2 == 0 ? spot(size) : all[random() % all.size()][random() % 3] + spot(12);
+				double		  deepest = 0.0;
+				double		  nearest = 1e300;
+				for (const Ring& piece : all) {
+					const double away = distanceToOutline(at, piece);
+					if (pointInPolygon(at, piece) == PointInPolygon::Inside) {
+						deepest = std::max(deepest, away);
+					} else {
+						nearest = std::min(nearest, away);
+					}
+				}
+				if (deepest > 2.0) {
+					EXPECT_TRUE(seen.holds(ground.toPlace(at))) << "round " << round;
+					++held;
+				} else if (deepest == 0.0 && nearest > 2.0) {
+					EXPECT_FALSE(seen.holds(ground.toPlace(at))) << "round " << round;
+					++bare;
+				}
+			}
+		}
+	}
+	EXPECT_GT(held, 1'000);
+	EXPECT_GT(bare, 1'000);
+}
+
+// A new line has to be cut a good way into the ground there is. With kDeepMillimeters at 1, each of these left a hole that
+// didn't close.
+TEST(SeenGround, SmallShapesAcrossEachOtherClose) {
+	const std::array<std::array<Ring, 2>, 2> pairs{{
+		{Ring{{-1, 20}, {-11, -7}, {21, -19}}, Ring{{-1, 5}, {-3, -2}, {-8, -21}}},
+		{Ring{{-10, -3}, {-1, -10}, {17, 20}}, Ring{{22, 14}, {-10, -9}, {-1, -3}}},
+	}};
+	for (const Site& site : sites()) {
+		const Frame ground = groundAt(site);
+		for (const std::array<Ring, 2>& pair : pairs) {
+			SeenGround seen(site.planet);
+			for (const Ring& shape : pair) {
+				EXPECT_NO_THROW(seen.add(ground, std::span(&shape, 1))) << "at latitude " << site.spot.latitude;
+			}
+			EXPECT_EQ(seen.mesh().validate(), "");
+		}
+	}
+}
+
+// However many outlines lie one on another, once ground is seen all round them a new one beside them isn't cut with theirs.
+TEST(SeenGround, BuriedOutlinesAreCutNoMore) {
+	const Site& site = sites()[2];
+	const Frame ground = groundAt(site);
+	const auto	linesCutAfter = [&](int outlines) {
+		 SeenGround seen(site.planet);
+		 const auto add = [&](std::int64_t half) {
+			 const Ring square{{-half, -half}, {half, -half}, {half, half}, {-half, half}};
+			 return seen.add(ground, std::span(&square, 1)).linesCut;
+		 };
+		 for (int count = 0; count < outlines; ++count) {
+			 add(5'000);
+		 }
+		 add(5'004);
+		 return add(5'008);
+	};
+	const std::int64_t once = linesCutAfter(1);
+	EXPECT_GT(once, 0);
+	EXPECT_EQ(linesCutAfter(30), once);
+}
+
+TEST(PatchableMeshArgs, OnlyGroundComesToAMeshThatOnlyGrows) {
+	const Site&	  site = sites().front();
+	const Frame	  ground = groundAt(site);
+	PatchableMesh mesh(site.planet, {.onlyGrows = true});
+	NavOutline	  square;
+	for (const Vec2i64& corner : {Vec2i64{0, 0}, Vec2i64{900, 0}, Vec2i64{900, 900}, Vec2i64{0, 900}}) {
+		square.ring.push_back(ground.toPlace(corner));
+	}
+	const PatchReport report = mesh.applyPatch({.adds = {square}});
+	EXPECT_THROW(mesh.applyPatch({.removes = report.added}), std::invalid_argument);
+	EXPECT_THROW(mesh.applyPatch({.moves = {{report.added.front(), square.ring}}}), std::invalid_argument);
+	square.blocked = true;
+	EXPECT_THROW(mesh.applyPatch({.adds = {square}}), std::invalid_argument);
+	EXPECT_EQ(mesh.validate(), "");
+}
+
 // A colonist walks 60 m in the open, over the pole at the sites that have one. The leg is the hull of the rims round each
 // spot on the way, each made in the frame there, and holds all that he saw.
 TEST(SeenGround, ALegGoesOverThePole) {
@@ -410,6 +618,121 @@ TEST(SeenGround, WhatWaitsAnswersToo) {
 			}
 		}
 	}
+}
+
+// What waits and what is in the mesh meet along a line, or leave a gap.
+TEST(SeenGround, AnOutlineOverAGapIsSeenWhenTheGapIsAHair) {
+	for (const Site& site : sites()) {
+		const Frame ground = groundAt(site);
+		const auto	places = [&](const Ring& ring) {
+			 std::vector<Place> out;
+			 for (const Vec2i64& corner : ring) {
+				 out.push_back(ground.toPlace(corner));
+			 }
+			 return out;
+		};
+		for (const std::int64_t gap : {-300, -5, -1, 0, 1, 6, 40, 700}) {
+			SCOPED_TRACE("latitude " + std::to_string(site.spot.latitude) + ", a gap of " + std::to_string(gap) + " mm");
+			const Ring		 west{{-9'000, -9'000}, {0, -9'000}, {300, 9'000}, {-9'000, 9'000}};
+			const Frame		 eye(site.planet, ground.toPlace(Vec2i64{4'000, 0}));
+			const Ring		 eastInGround{{gap, -9'000}, {9'000, -9'000}, {9'000, 9'000}, {300 + gap, 9'000}};
+			const SeenShape	 east(site.planet, eye, carried(ground, eye, eastInGround));
+			const std::array waiting{&east};
+			SeenGround		 seen(site.planet);
+			seen.add(ground, std::span(&west, 1));
+			EXPECT_EQ(seen.isSeen(places({{-1'000, -500}, {1'500, -500}, {1'500, 500}, {-1'000, 500}}), waiting), gap <= 1);
+			EXPECT_EQ(seen.isSeen(places({{-1'000, 500}, {1'500, 500}, {1'500, -500}, {-1'000, -500}}), waiting), gap <= 1)
+				<< "the other way round";
+			EXPECT_TRUE(seen.isSeen(places({{-3'000, -500}, {-1'000, -500}, {-1'000, 500}, {-3'000, 500}}), waiting));
+			EXPECT_TRUE(seen.isSeen(places({{2'000, -500}, {4'000, -500}, {4'000, 500}, {2'000, 500}}), waiting));
+			EXPECT_FALSE(seen.isSeen(places({{8'000, -500}, {10'000, -500}, {10'000, 500}, {8'000, 500}}), waiting));
+			EXPECT_FALSE(seen.isSeen(places({{-1'000, -9'500}, {1'500, -9'500}, {1'500, -8'500}, {-1'000, -8'500}}), waiting));
+		}
+	}
+}
+
+// An outline on ground that is seen but for a hole in it, which a shape that waits fills or leaves.
+TEST(SeenGround, AHoleUnderAnOutlineIsFound) {
+	const Site&				  site = sites()[2];
+	const Frame				  ground = groundAt(site);
+	const std::array<Ring, 4> round{{
+		{{-5'000, -5'000}, {5'000, -5'000}, {5'000, -20}, {-5'000, -20}},
+		{{-5'000, 20}, {5'000, 20}, {5'000, 5'000}, {-5'000, 5'000}},
+		{{-5'000, -100}, {-20, -100}, {-20, 100}, {-5'000, 100}},
+		{{20, -100}, {5'000, -100}, {5'000, 100}, {20, 100}},
+	}};
+	SeenGround				  seen(site.planet);
+	seen.add(ground, round);
+	std::vector<Place> outline;
+	for (const Vec2i64& corner : {Vec2i64{-1'000, -900}, Vec2i64{1'500, -900}, Vec2i64{1'500, 700}, Vec2i64{-1'000, 700}}) {
+		outline.push_back(ground.toPlace(corner));
+	}
+	const auto isSeenWith = [&](const Ring& ring) {
+		const SeenShape shape(site.planet, ground, ring);
+		return seen.isSeen(outline, std::array{&shape});
+	};
+	EXPECT_FALSE(isSeenWith({{300, 300}, {600, 300}, {600, 600}, {300, 600}})) << "beside the hole";
+	EXPECT_FALSE(isSeenWith({{-25, -25}, {5, -25}, {5, 25}, {-25, 25}})) << "over some of it";
+	EXPECT_TRUE(isSeenWith({{-25, -25}, {25, -25}, {25, 25}, {-25, 25}}));
+}
+
+// No edge of what is seen comes near an outline well inside a hole, or well inside seen ground.
+TEST(SeenGround, AnOutlineWellInsideAHoleIsNotSeen) {
+	for (const Site& site : sites()) {
+		const Frame				  ground = groundAt(site);
+		const std::array<Ring, 4> round{{
+			{{-20'000, -20'000}, {20'000, -20'000}, {20'000, -5'000}, {-20'000, -5'000}},
+			{{-20'000, 5'000}, {20'000, 5'000}, {20'000, 20'000}, {-20'000, 20'000}},
+			{{-20'000, -6'000}, {-5'000, -6'000}, {-5'000, 6'000}, {-20'000, 6'000}},
+			{{5'000, -6'000}, {20'000, -6'000}, {20'000, 6'000}, {5'000, 6'000}},
+		}};
+		SeenGround				  seen(site.planet);
+		seen.add(ground, round);
+		const auto squareAt = [&](std::int64_t east) {
+			const std::array<Vec2i64, 4> corners{{{east - 1'000, -1'000}, {east + 1'000, -1'000}, {east + 1'000, 1'000}, {east - 1'000, 1'000}}};
+			std::vector<Place>			 outline;
+			for (const Vec2i64& corner : corners) {
+				outline.push_back(ground.toPlace(corner));
+			}
+			return outline;
+		};
+		const SeenShape filling(site.planet, ground, {{-7'000, -7'000}, {7'000, -7'000}, {7'000, 7'000}, {-7'000, 7'000}});
+		EXPECT_FALSE(seen.isSeen(squareAt(0), {}));
+		EXPECT_TRUE(seen.isSeen(squareAt(0), std::array{&filling}));
+		EXPECT_TRUE(seen.isSeen(squareAt(12'000), {}));
+		EXPECT_FALSE(seen.isSeen(squareAt(40'000), {})) << "outside it all";
+	}
+}
+
+// Looks that are buried in others are never read again, however many there are.
+TEST(SeenGround, AskingReadsNoOutlineThatIsBuried) {
+	std::mt19937_64	   random(23);
+	const Site&		   site = sites()[2];
+	const Frame		   ground = groundAt(site);
+	const SeenShape	   disc = discRound(site.planet, ground.origin(), kSight);
+	const SeenShape	   waiting = discRound(site.planet, ground.toPlace(Vec2i64{59'000, 0}), kSight);
+	const std::array   waitingOnes{&waiting};
+	SeenGround		   seen(site.planet);
+	std::vector<Place> outline;
+	for (const Vec2i64& corner : {Vec2i64{28'000, -500}, Vec2i64{31'000, -500}, Vec2i64{31'000, 500}, Vec2i64{28'000, 500}}) {
+		outline.push_back(ground.toPlace(corner));
+	}
+	seen.add(disc.frame, std::span(&disc.outline, 1));
+	std::int64_t before = 0;
+	EXPECT_TRUE(seen.isSeen(outline, waitingOnes, &before));
+	EXPECT_GT(before, 0);
+	EXPECT_LT(before, 10);
+	for (int count = 0; count < 200; ++count) {
+		const SeenShape buried = discRound(
+			site.planet,
+			ground.toPlace(Vec2i64{wholeBetween(random, 24'000, 25'000), wholeBetween(random, -1'000, 1'000)}),
+			wholeBetween(random, 3'000, 4'000)
+		);
+		seen.add(buried.frame, std::span(&buried.outline, 1));
+	}
+	std::int64_t after = 0;
+	EXPECT_TRUE(seen.isSeen(outline, waitingOnes, &after));
+	EXPECT_EQ(after, before);
 }
 
 // A shape with a bite out of it, waiting: an outline with every corner on the shape can still run over the bite.

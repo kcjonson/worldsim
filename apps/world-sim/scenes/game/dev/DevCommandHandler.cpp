@@ -149,6 +149,12 @@ namespace world_sim {
 			return "{\"error\":\"" + jsonEscape(message) + "\"}";
 		}
 
+		// A chunk's ground, in metres east and south of the landing.
+		assets::FloraRect groundFromLanding(world::ChunkCoordinate chunk) {
+			const glm::vec2 corner(devMetersFromLanding(world::WorldPoint(chunk, glm::dvec2(0.0))));
+			return {corner.x, corner.y, corner.x + world::kChunkWorldSize, corner.y + world::kChunkWorldSize};
+		}
+
 		app::DevResponse badRequest(const std::string& message) {
 			return {.status = 400, .body = errorBody(message)};
 		}
@@ -1875,23 +1881,19 @@ namespace world_sim {
 		// How far from near= the nearest-of-age query looks.
 		constexpr float kNearSearchMeters = 200.0F;
 
-		// The placed statics over a rect, with the chunk squares placement holds data for.
+		// The placed statics over a rect, with the ground of the chunks placement holds data for.
 		std::vector<assets::FloraRect>					  loadedAreas;
 		std::vector<assets::PlacementExecutor::PlacedHit> entities;
 		const auto gather = [&](const assets::FloraRect& area) {
 			const world::WorldPoint low = devPointFromLanding(glm::dvec2(area.minX, area.minY));
 			const glm::dvec2		size = world::offsetExact(low, devPointFromLanding(glm::dvec2(area.maxX, area.maxY)));
 			for (const world::ChunkCoordinate& coord : world::WorldGrid::active().chunksCovering(low, size)) {
-				const assets::SpatialIndex* index = m_ctx.placementIndex->getChunkIndex(coord);
-				if (index == nullptr) {
+				if (m_ctx.placementIndex->getChunkIndex(coord) == nullptr) {
 					continue;
 				}
-				const world::WorldGrid& grid = m_ctx.placementIndex->placedGrid();
-				const glm::vec2			corner(devMetersFromLanding(world::WorldPoint(grid, coord, glm::dvec2(0.0))));
-				loadedAreas.push_back({corner.x, corner.y, corner.x + world::kChunkWorldSize, corner.y + world::kChunkWorldSize});
-				for (const assets::PlacedEntity* entity : index->queryBox(assets::metersInChunk(grid, coord, low), glm::vec2(size))) {
-					entities.push_back({coord, entity, entity->point(grid, coord)});
-				}
+				loadedAreas.push_back(groundFromLanding(coord));
+				const std::vector<assets::PlacementExecutor::PlacedHit> hits = m_ctx.placementIndex->placedIn(coord, low, glm::vec2(size));
+				entities.insert(entities.end(), hits.begin(), hits.end());
 			}
 		};
 

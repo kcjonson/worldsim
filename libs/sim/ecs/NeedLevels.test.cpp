@@ -2,6 +2,7 @@
 // cannot take refused with its exact text, a drain's rate rows as the decay applies them, and a mod's need added to humans.
 
 #include "NeedLevels.h"
+#include "PlaceKeys.test.h"
 
 #include "ActionEntries.h"
 #include "ChainEntries.h"
@@ -331,7 +332,7 @@ namespace ecs::test {
 		relieving.instanceId = 1;
 		const uint8_t idle = assets::PriorityConfig::Get().decisionRungs().idle;
 		relieving.priorityTier = static_cast<uint8_t>(idle == 0 ? 1 : 0);
-		const PlaceKey spot{.column = 7};
+		const PlaceKey spot = ecs::test::numberedKey(7);
 		ASSERT_TRUE(relieving.claims.push(Claim::use(spot)));
 		ClaimIndex claims;
 		claims.rebuild(world);

@@ -146,7 +146,7 @@ class ChunkManager {
 	/// go.
 	[[nodiscard]] std::shared_ptr<ChunkChanges> subscribe();
 
-	/// The generated chunks, sorted by (sheet, row, column) so every caller sees one
+	/// The generated chunks, in chunk order (north to south, then west to east) so every caller sees one
 	/// order whatever the map's hash does
 	[[nodiscard]] std::vector<const Chunk*> getLoadedChunks() const;
 
@@ -270,7 +270,7 @@ class ChunkManager {
 	/// Add a change to every reader's list
 	void report(ChunkCoordinate coord, ChunkChangeKind kind);
 
-	/// Report one pass's changes in chunk order (coordLess), not the hash order the pass found them in, so every reader
+	/// Report one pass's changes in chunk order, not the hash order the pass found them in, so every reader
 	/// sees the same order on every compiler.
 	void reportInOrder(std::vector<ChunkCoordinate>& coords, ChunkChangeKind kind);
 

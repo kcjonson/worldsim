@@ -24,6 +24,7 @@
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/SyntheticWorldSampler.h>
 #include <world/chunk/TerrainSpeeds.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include <glm/geometric.hpp>
 #include <gtest/gtest.h>
@@ -335,7 +336,7 @@ TEST_F(MovementTimeScaleTest, TerrainSetsThePaceAndABuiltFloorWinsOverIt) {
 	chunks.setLoadRadius(0);
 	chunks.update(fromLanding(256.0F, 256.0F));
 	chunks.finishPendingGeneration();
-	const world::Chunk* chunk = chunks.getChunk({world::Sheet::Main, 0, 0});
+	const world::Chunk* chunk = chunks.getChunk(world::test::chunkAt(0, 0));
 	ASSERT_NE(chunk, nullptr);
 	const world::TerrainSpeeds terrain(chunks, modifiers, 0.5F);
 	MovementSystem&			   movement = world->getSystem<MovementSystem>();

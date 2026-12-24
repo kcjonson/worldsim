@@ -16,6 +16,10 @@
 
 #include <glm/vec2.hpp>
 
+#include <cstdint>
+#include <optional>
+#include <vector>
+
 namespace world::test {
 
 	inline constexpr std::int32_t kSmallSheetColumns = 256;
@@ -32,9 +36,49 @@ namespace world::test {
 		return WorldGrid::planet(worldgen::kEarthRadiusMeters).value();
 	}
 
-	// The north-west corner of a chunk, on the main sheet by default.
+	// The chunk so many east and south of the test origin's. One helper names every chunk a test wants, so a test says
+	// nothing of how chunks are laid.
+	constexpr ChunkCoordinate chunkAt(std::int32_t east, std::int32_t south) {
+		return {Sheet::Main, east, south};
+	}
+
+	// The chunk so many east and south of `from`.
+	inline ChunkCoordinate chunkFrom(ChunkCoordinate from, std::int32_t east, std::int32_t south) {
+		return WorldGrid::active().neighbor(from, east, south).value();
+	}
+
+	// A chunk by the world's north end, or its south end, so many east of the test origin's.
+	inline ChunkCoordinate chunkAtTheWorldsEnd(bool north, std::int32_t east) {
+		const std::int32_t rows = WorldGrid::active().rowsEachWay();
+		return chunkFrom(ChunkCoordinate(Sheet::Main, 0, north ? -rows : rows - 1), east, 0);
+	}
+
+	// The chunk halfway round the world from the test origin's.
+	inline ChunkCoordinate chunkHalfwayRound() {
+		return chunkFrom(chunkAt(0, 0), WorldGrid::active().columnsAround() / 2, 0);
+	}
+
+	// The north-west corner of a chunk, the test origin's by default.
 	inline WorldPoint origin(ChunkCoordinate chunk = {}) {
 		return WorldPoint(chunk, glm::dvec2(0.0));
+	}
+
+	// `center` and the chunks as far as so many east and west, and north and south, of it, north to south and each row
+	// west to east; past the world's end there are none.
+	inline std::vector<ChunkCoordinate> chunksAround(ChunkCoordinate center, std::int32_t eastAndWest, std::int32_t northAndSouth) {
+		std::vector<ChunkCoordinate> chunks;
+		for (std::int32_t south = -northAndSouth; south <= northAndSouth; ++south) {
+			for (std::int32_t east = -eastAndWest; east <= eastAndWest; ++east) {
+				if (const std::optional<ChunkCoordinate> chunk = WorldGrid::active().neighbor(center, east, south)) {
+					chunks.push_back(*chunk);
+				}
+			}
+		}
+		return chunks;
+	}
+
+	inline std::vector<ChunkCoordinate> chunksAround(ChunkCoordinate center, std::int32_t reach) {
+		return chunksAround(center, reach, reach);
 	}
 
 	struct TestPoints {

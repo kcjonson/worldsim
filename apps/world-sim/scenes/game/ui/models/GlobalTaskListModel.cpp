@@ -1,20 +1,6 @@
 #include "GlobalTaskListModel.h"
 
-#include <cmath>
-
 namespace world_sim {
-
-namespace {
-
-// Distance values within this threshold are considered equal
-// This prevents UI updates from minor camera movements
-constexpr float kDistanceChangeThreshold = 1.0F;
-
-bool distanceChanged(float oldDist, float newDist) {
-	return std::abs(oldDist - newDist) > kDistanceChangeThreshold;
-}
-
-} // namespace
 
 bool GlobalTaskListModel::refresh(ecs::World& world, world::WorldPoint cameraCenter, float deltaTime) {
 	// Throttle refreshes to 5Hz unless forced
@@ -75,8 +61,8 @@ bool GlobalTaskListModel::hasChanged(const std::vector<TaskData>& newData) const
 			return true;
 		}
 
-		// Distance changed significantly
-		if (distanceChanged(oldTask.distanceValue, newTask.distanceValue)) {
+		// The whole metres or the compass point the row shows changed
+		if (oldTask.position != newTask.position) {
 			return true;
 		}
 	}

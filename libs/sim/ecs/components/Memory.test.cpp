@@ -9,6 +9,7 @@
 // crashed the game whenever a second colonist spawned.
 
 #include "Memory.h"
+#include "../PlaceKeys.test.h"
 #include "MemoryQueries.h"
 #include "SourceReachMemo.h"
 
@@ -206,8 +207,7 @@ namespace {
 			for (const ecs::MemoryCell& cell : remembered.cells) {
 				filed += cell.keys.size();
 				if (cell.keys.empty() || remembered.cellAt(cell.cell) != &cell) {
-					return "def " + std::to_string(defNameId) + " cell (" + std::to_string(cell.cell.column) + ", " + std::to_string(cell.cell.row) +
-						   ")";
+					return "def " + std::to_string(defNameId) + " cell " + std::to_string(cell.cell.key());
 				}
 			}
 			if (filed != remembered.keys.size() || remembered.cellIndex.size() != remembered.cells.size()) {
@@ -506,8 +506,8 @@ TEST(MemoryComponent, MoverMemoryForgetsTheLongestUnseen) {
 // recorded after it last moved is held.
 TEST(MemoryQueries, SourceReachMemoHoldsVerdictsUntilTheyMayNoLongerHold) {
 	ecs::SourceReachMemo			memo;
-	const ecs::PlaceKey				kSource{.column = 77};
-	const ecs::PlaceKey				kOther{.column = 78};
+	const ecs::PlaceKey				kSource = ecs::test::numberedKey(77);
+	const ecs::PlaceKey				kOther = ecs::test::numberedKey(78);
 	constexpr uint64_t				kAge = ecs::SourceReachMemo::kVerdictMinTicks;
 	ecs::SourceReachMemo::Key		now{.connectivityEpoch = 3, .beliefVersion = 5};
 	const ecs::SourceReachMemo::Key beliefMoved{.connectivityEpoch = 100, .beliefVersion = 6};
@@ -547,7 +547,7 @@ TEST(MemoryQueries, SourceReachMemoStaysBounded) {
 	ecs::SourceReachMemo			memo;
 	const ecs::SourceReachMemo::Key now{.connectivityEpoch = 1, .beliefVersion = 1};
 	for (uint64_t target = 0; target < 3 * ecs::SourceReachMemo::kMaxVerdicts; ++target) {
-		memo.recordVerdict(ecs::PlaceKey{.column = static_cast<int64_t>(target)}, now, target);
+		memo.recordVerdict(ecs::test::numberedKey(target), now, target);
 		ASSERT_LE(memo.verdictCount(), ecs::SourceReachMemo::kMaxVerdicts);
 	}
 }

@@ -748,7 +748,7 @@ namespace ecs::test {
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
 		reshapeSite({{-12000, 4000}, {-4000, 4000}, {-4000, 12000}, {-12000, 12000}});
 		placeBareChunk({-8.0F, 8.0F});
-		ASSERT_EQ(fromLanding(-8.0F, 8.0F).chunk(), world::ChunkCoordinate(world::Sheet::Main, world::test::kSmallSheetColumns - 1, 0));
+		ASSERT_EQ(fromLanding(-8.0F, 8.0F).chunk(), world::test::chunkAt(world::test::kSmallSheetColumns - 1, 0));
 		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }, 300));
 	}
 

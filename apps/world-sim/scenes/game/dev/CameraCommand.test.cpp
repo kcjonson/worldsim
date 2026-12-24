@@ -96,7 +96,7 @@ TEST(CameraCommand, AnAnchorIsWhatXAndYAreMeasuredFrom) {
 	ASSERT_TRUE(onEntity.has_value()) << error;
 	EXPECT_EQ(onEntity->center, ecs::test::pointFromLanding(glm::vec2(100.0F, 50.0F)));
 
-	const auto offChunk = parse({{"anchor", "chunk:main,1,0"}, {"x", "2"}, {"y", "3"}}, error);
+	const auto offChunk = parse({{"anchor", "chunk:-1,1"}, {"x", "2"}, {"y", "3"}}, error);
 	ASSERT_TRUE(offChunk.has_value()) << error;
 	EXPECT_EQ(offChunk->center, ecs::test::pointFromLanding(glm::vec2(514.0F, 3.0F)));
 

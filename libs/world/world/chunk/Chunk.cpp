@@ -5,6 +5,7 @@
 #include "world/chunk/SurfaceField.h"
 #include "world/chunk/TerrainPolygonBuilder.h"
 #include "world/chunk/TerrainPolygonQuery.h"
+#include "world/chunk/TileBiomes.h"
 #include "world/chunk/TilePostProcessor.h"
 #include "world/coordinates/Frame.h"
 #include "world/generation/BiomeDispatcher.h"
@@ -12,6 +13,7 @@
 #include <cedar/utils/Log.h>
 
 #include <algorithm>
+#include <cassert>
 #include <chrono>
 #include <utility>
 #include <vector>
@@ -316,6 +318,28 @@ namespace world {
 		assert(point.chunk() == m_coord && "a chunk answers for its own ground");
 		const glm::dvec2 inChunk = point.metersInChunk();
 		return getTile(static_cast<uint16_t>(inChunk.x), static_cast<uint16_t>(inChunk.y)).primaryBiome;
+	}
+
+	ChunkBiomes Chunk::neighborBiomes(ChunkCoordinate neighbor) const {
+		for (int32_t rowSteps = -1; rowSteps <= 1; ++rowSteps) {
+			for (int32_t columnSteps = -1; columnSteps <= 1; ++columnSteps) {
+				if ((columnSteps != 0 || rowSteps != 0) && grid.neighbor(m_coord, columnSteps, rowSteps) == neighbor) {
+					return {grid, neighbor, m_biomeData.neighborCornerBiomes(columnSteps, rowSteps), m_worldSeed};
+				}
+			}
+		}
+		assert(false && "a chunk holds biomes only for the chunks beside it");
+		return {grid, m_coord, m_biomeData.cornerBiomes, m_worldSeed};
+	}
+
+	TilePoint Chunk::renderTileAt(WorldPoint point) const {
+		// The render tiles are numbered by whole tiles on the sheet: the point's metres in the chunk find its tile there,
+		// and the chunk's corner tile is added in integers.
+		const glm::dvec2 inChunk = grid.metersInChunk(m_coord, point);
+		TilePoint		 at = tilePointOf(inChunk.x, inChunk.y);
+		at.x += static_cast<int64_t>(m_coord.column()) * kChunkSize;
+		at.y += static_cast<int64_t>(m_coord.row()) * kChunkSize;
+		return at;
 	}
 
 	bool Chunk::isInsideWater(WorldPoint point) const {

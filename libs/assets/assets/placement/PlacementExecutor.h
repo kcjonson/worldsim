@@ -64,6 +64,7 @@
 #include <world/Biome.h>
 #include <world/ChangeLog.h>
 #include <world/chunk/ChunkCoordinate.h>
+#include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <glm/vec2.hpp>
@@ -89,6 +90,7 @@ namespace world {
 namespace assets {
 
 	class AssetRegistry;
+	class PlantFields;
 
 	/// The numbers placement draws: explicit 64-bit hashes and explicit maps from their bits to a range, so the same key
 	/// gives the same number with every compiler and standard library (no std:: engine or distribution decides the
@@ -104,8 +106,8 @@ namespace assets {
 		/// A def's place in the keys: a hash of its name's bytes, so it is the same whatever order defs load in.
 		[[nodiscard]] uint64_t nameKey(std::string_view name);
 
-		/// All 64 bits of a hash of the chunk's sheet, its column reduced on `grid` where it wraps, its row, and the world seed.
-		[[nodiscard]] uint64_t chunkSeed(const world::WorldGrid& grid, world::ChunkCoordinate chunk, uint64_t worldSeed);
+		/// All 64 bits of a hash of the chunk's name and the world seed.
+		[[nodiscard]] uint64_t chunkSeed(world::ChunkCoordinate chunk, uint64_t worldSeed);
 
 		/// The key of one candidate: its chunk's seed, its def, and its number in the chunk.
 		[[nodiscard]] uint64_t candidateKey(uint64_t chunkSeed, uint64_t defKey, uint32_t candidate);
@@ -125,8 +127,8 @@ namespace assets {
 	struct ChunkPlacementContext {
 		world::ChunkCoordinate coord;
 		uint64_t			   worldSeed = 0;
-		/// The sheet the chunk is laid on: the grove and tree-age noise read through its lattices and
-		/// a tree's traits come from its wrapped decimetre cell.
+		/// The grid the chunk is laid on: its neighbours, the grove and tree-age noise, and the cell a tree's traits come
+		/// from are this grid's.
 		world::WorldGrid grid;
 
 		/// Get biome at local tile coordinates
@@ -135,10 +137,10 @@ namespace assets {
 		/// @return Primary biome at this tile
 		std::function<world::Biome(uint16_t localX, uint16_t localY)> getBiome;
 
-		/// The biome at local tile (localX, localY) of the neighbour (columnSteps, rowSteps) chunks away, each step
-		/// in [-1, 1], as that neighbour picks it for itself: relationships read the neighbour's candidates near
-		/// the border, and those must be the ones the neighbour places.
-		std::function<world::Biome(int32_t columnSteps, int32_t rowSteps, uint16_t localX, uint16_t localY)> neighborBiome;
+		/// The biome at local tile (localX, localY) of `neighbor`, one of the chunks beside this one, as that chunk picks
+		/// it for itself: relationships read the neighbour's candidates near the border, and those must be the ones the
+		/// neighbour places.
+		std::function<world::Biome(world::ChunkCoordinate neighbor, uint16_t localX, uint16_t localY)> neighborBiome;
 
 		/// Whether a spot, in metres from the chunk's north-west corner, is in water, from the chunk's terrain polygons
 		/// (terrain-polygons-architecture.md D1), which are in the chunk's frame.
@@ -161,7 +163,7 @@ namespace assets {
 	struct AsyncChunkPlacementResult {
 		world::ChunkCoordinate	  coord;
 		uint64_t				  worldSeed = 0;	///< World seed for deterministic resource count init
-		world::WorldGrid		  grid; ///< The sheet the chunk's seed reduces its column on
+		world::WorldGrid		  grid; ///< The grid the chunk was placed on
 		std::vector<PlacedEntity> entities;
 		SpatialIndex			  spatialIndex{};
 		size_t					  entitiesPlaced = 0;
@@ -248,6 +250,9 @@ namespace assets {
 		/// chunk by chunk from WorldGrid::chunksCovering on the grid the chunks were placed on, each chunk's in its
 		/// index's order.
 		[[nodiscard]] std::vector<PlacedHit> placedIn(world::WorldPoint low, glm::vec2 size) const;
+
+		/// Those of one chunk alone; none when it isn't placed.
+		[[nodiscard]] std::vector<PlacedHit> placedIn(world::ChunkCoordinate chunk, world::WorldPoint low, glm::vec2 size) const;
 
 		/// Drop the chunk's index (call when chunk is unloaded). What was removed from the chunk,
 		/// and its entities' cooldowns and resource pools, are kept for when it is placed again.
@@ -365,6 +370,8 @@ namespace assets {
 		void clear();
 
 	  private:
+		void addPlacedIn(world::ChunkCoordinate chunk, world::WorldPoint low, glm::vec2 size, std::vector<PlacedHit>& hits) const;
+
 		const AssetRegistry&	 m_registry;
 		DependencyGraph			 m_dependencyGraph;
 		std::vector<std::string> m_spawnOrder; // Topologically sorted entity types
@@ -386,7 +393,7 @@ namespace assets {
 		std::unordered_map<world::ChunkCoordinate, StaticEdits> m_staticEdits;
 
 		/// One entity's identity for its cooldown and resource pool: its point's 0.1 m cell, the cell colonist
-		/// Memory's place key cuts, named by the point's chunk and the cell's place in it, and its interned def id.
+		/// Memory's place key cuts, named by the point's chunk and WorldGrid::cellInChunk, and its interned def id.
 		/// Two bushes of one def in the same tile are two entities and never share a regrowth timer or a pool.
 		struct EntityStateKey {
 			world::ChunkCoordinate chunk;
@@ -509,26 +516,26 @@ namespace assets {
 		// The largest a def's relationships can scale its spawn chance: the product of its affinities above 1.
 		[[nodiscard]] static float mostBoost(const std::vector<ResolvedRelationship>& relationships);
 
-		/// One neighbour's candidates near the chunk, each stored in the neighbour's own frame, and where the neighbour's
-		/// corner is in the chunk's frame: a spot `shift` less than one in the chunk is the same spot in the neighbour's.
+		/// One neighbour's candidates near the chunk, each stored in the neighbour's own frame.
 		struct BorderStrip {
-			glm::dvec2	 shift{0.0};
-			SpatialIndex candidates;
+			world::ChunkCoordinate neighbor;
+			world::MeterBox		   ground; // the neighbour's, in the placed chunk's axes
+			SpatialIndex		   candidates;
 		};
 
 		/// The neighbours' candidates near the chunk, for every def a relationship names, each within the farthest
 		/// distance a relationship naming it reaches: worked out from the neighbours' keyed draws in each neighbour's
-		/// own biome, in its own square, rolled at the def's spawn chance times its mostBoost, and before any other
+		/// own biome, on its own ground, rolled at the def's spawn chance times its mostBoost, and before any other
 		/// veto (water, spacing, relationships). Every candidate a neighbour places is among them. The neighbours are
-		/// the context grid's, and the strips are read in frames, so no other grid enters a relationship.
-		[[nodiscard]] std::vector<BorderStrip> borderCandidates(const ChunkPlacementContext& context) const;
+		/// the context grid's, however many it has, so no other grid enters a relationship.
+		[[nodiscard]] std::vector<BorderStrip> borderCandidates(const ChunkPlacementContext& context, const PlantFields& fields) const;
 
 		/// Place all entities of a given type in a chunk. Relationships are tested against `chunkIndex`, what the
 		/// chunk has placed so far, and `border`, the neighbours' candidates.
 		void placeEntityType(
 			const std::string&				defName,
 			const ChunkPlacementContext&	context,
-			uint64_t						chunkSeed,
+			const PlantFields&				fields,
 			SpatialIndex&					chunkIndex,
 			const std::vector<BorderStrip>& border,
 			CrownRadii&						crowns,

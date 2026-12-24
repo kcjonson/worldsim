@@ -15,9 +15,7 @@ namespace ecs {
 		using Fate = ThoughtPruneScratch::Fate;
 
 		auto subjectKey(const ThoughtSubject& subject) {
-			const world::ChunkCoordinate chunk = subject.place.chunk();
-			const glm::dvec2			 inChunk = subject.place.metersInChunk();
-			return std::tuple(subject.kind, subject.entity, subject.definition, chunk.sheet(), chunk.column(), chunk.row(), inChunk.x, inChunk.y);
+			return std::tuple(subject.kind, subject.entity, subject.definition, subject.place);
 		}
 
 		auto repeatKey(const Thought& thought) { return std::tuple(thought.eventType, subjectKey(thought.subject), thought.typeFeeling); }

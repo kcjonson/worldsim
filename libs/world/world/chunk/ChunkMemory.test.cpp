@@ -4,6 +4,7 @@
 #include "world/chunk/Chunk.h"
 #include "world/chunk/ChunkMemory.h"
 #include "world/coordinates/WorldGrid.h"
+#include "world/coordinates/WorldPointTestSupport.h"
 
 #include <gtest/gtest.h>
 
@@ -22,7 +23,7 @@ namespace {
 		if (river) {
 			sample.riverSegments.push_back({.x0 = -200.0, .y0 = 256.0, .x1 = 712.0, .y1 = 256.0, .halfWidth0 = 6.0F, .halfWidth1 = 6.0F, .s0 = 0.0, .s1 = 912.0});
 		}
-		auto chunk = std::make_unique<Chunk>(ChunkCoordinate{Sheet::Main, 0, 0}, std::move(sample), kSeed, WorldGrid::active());
+		auto chunk = std::make_unique<Chunk>(test::chunkAt(0, 0), std::move(sample), kSeed, WorldGrid::active());
 		chunk->generate();
 		chunk->setView(std::make_shared<const ChunkView>(chunk->buildView()));
 		return chunk;

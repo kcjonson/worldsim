@@ -9,6 +9,7 @@
 #include <sitka/Context.h>
 
 #include <algorithm>
+#include <array>
 
 namespace world_sim {
 
@@ -273,17 +274,18 @@ namespace world_sim {
 			int windowHeight = 0;
 			cedar::Primitives::getLogicalViewport(windowWidth, windowHeight);
 			const world::Frame	   minimapFrame = world::Frame::at(minimapSite);
-			const world::GroundBox visible =
-				camera.visibleGround(windowWidth, windowHeight, worldPixelsPerMeter).boxFrom(minimapFrame.point(glm::dvec2(0.0)));
-			const glm::vec2			 low(visible.low);
-			const glm::vec2			 size(visible.size);
+			const auto			   onMap = [&minimapFrame](world::WorldPoint place) {
+				  const glm::vec2 meters = minimapFrame.meters(place);
+				  return cedar::Vec2{meters.x, meters.y};
+			};
+			std::array<cedar::Vec2, 4> viewCorners;
+			std::ranges::transform(camera.visibleGround(windowWidth, windowHeight, worldPixelsPerMeter).corners, viewCorners.begin(), onMap);
 			std::vector<cedar::Vec2> dots;
 			dots.reserve(colonistListModel.colonists().size());
 			for (const adapters::ColonistData& colonist : colonistListModel.colonists()) {
-				const glm::vec2 meters = minimapFrame.meters(colonist.point);
-				dots.push_back({meters.x, meters.y});
+				dots.push_back(onMap(colonist.point));
 			}
-			minimapPanel.get()->updateData(cedar::Rect{low.x, low.y, size.x, size.y}, dots);
+			minimapPanel.get()->updateData(viewCorners, dots);
 		}
 
 		// Throttled: the resources at 2 Hz, the global tasks at 5 Hz.

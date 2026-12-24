@@ -1417,6 +1417,17 @@ TEST(PathQuery, ShortestWalkMatchesVisibilityGraph) {
 	EXPECT_EQ(checked, 80);
 }
 
+// A corridor that takes over another's label is measured by its own lengths. By those the label had, a longer
+// corridor beats a shorter one here, and the walk is 69 mm longer.
+TEST(PathQuery, ATakenOverLabelHasItsOwnLengths) {
+	const std::vector<Rect> rects{{2200, 700, 2400, 2500}, {2600, 3100, 2700, 3200}, {3800, 2600, 4000, 3900}, {3300, 3200, 3400, 3300}};
+	const Vec2i64			start{4500, 3800};
+	const Vec2i64			goal{1600, 1000};
+	const PathResult		walk = pathThrough(buildRefereeMesh(rects), start, goal, 0);
+	ASSERT_TRUE(walk.reachable);
+	EXPECT_NEAR(walkLength(walk), refereeLength(rects, start, goal), 4.0);
+}
+
 // Walks round a wall and posts against the referee, over many layouts: the shortest walk
 // often wraps the wall's end to reach its far side. Two ways the search kept a longer
 // one: a goal label pulled exactly kept out a newcomer by its funnel's reach, a bound,

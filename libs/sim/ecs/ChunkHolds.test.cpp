@@ -15,6 +15,7 @@
 #include <ecs/LandingPoints.test.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/SyntheticWorldSampler.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include <gtest/gtest.h>
 
@@ -32,8 +33,8 @@ namespace ecs {
 		/// A colonist's range: 30 m sight plus the 16 m buffer.
 		constexpr float kColonistRange = 46.0F;
 
-		const world::ChunkCoordinate kOrigin{world::Sheet::Main, 0, 0};
-		const world::ChunkCoordinate kEast{world::Sheet::Main, 1, 0};
+		const world::ChunkCoordinate kOrigin = world::test::chunkAt(0, 0);
+		const world::ChunkCoordinate kEast = world::test::chunkAt(1, 0);
 
 		// A chunk manager whose camera sits far off with load radius 0, so every chunk near the landing is the movers'
 		// doing, and a world whose holds go to it.
@@ -82,7 +83,7 @@ namespace ecs {
 		int originLoads = 0;
 		int eastLoads = 0;
 		for (const world::ChunkChange& change : changes->take()) {
-			EXPECT_NE(change.kind, world::ChunkChangeKind::Unloaded) << change.coordinate.column() << ", " << change.coordinate.row();
+			EXPECT_NE(change.kind, world::ChunkChangeKind::Unloaded) << world::chunkText(change.coordinate);
 			if (change.kind == world::ChunkChangeKind::GroundReady) {
 				originLoads += change.coordinate == kOrigin ? 1 : 0;
 				eastLoads += change.coordinate == kEast ? 1 : 0;
@@ -135,7 +136,7 @@ namespace ecs {
 
 		const EntityID mover = addMover({300.0F, 256.0F}, 250.0F); // 212 m short of (1, 0)
 		EXPECT_TRUE(chunks->heldBy(kEast, world::HoldKind::Mover));
-		EXPECT_FALSE(chunks->heldBy({world::Sheet::Main, -1, 0}, world::HoldKind::Mover)) << "300 m from the west border";
+		EXPECT_FALSE(chunks->heldBy(world::test::chunkAt(-1, 0), world::HoldKind::Mover)) << "300 m from the west border";
 		setPosition(*world, mover, fromLanding(100.0F, 256.0F)); // 412 m off: a colonist drops it, 2R keeps it
 		EXPECT_TRUE(chunks->heldBy(kEast, world::HoldKind::Mover));
 		setPosition(*world, mover, fromLanding(5.0F, 256.0F)); // 507 m: past 2R
@@ -272,7 +273,7 @@ namespace ecs {
 	// is installed, then as Furniture.
 	TEST_F(ChunkHoldsTest, FurnitureTurnedAcrossABorderHoldsTheChunkPastIt) {
 		registerLongBench();
-		const world::ChunkCoordinate south{world::Sheet::Main, 0, 1};
+		const world::ChunkCoordinate south = world::test::chunkAt(0, 1);
 		const EntityID				 bench = world->createEntity();
 		setPosition(*world, bench, fromLanding(256.0F, 505.0F)); // 7 m short of (0, 1)
 		world->addComponent<Rotation>(bench, Rotation{0.0F});

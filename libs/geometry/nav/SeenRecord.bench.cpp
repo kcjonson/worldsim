@@ -34,6 +34,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <random>
 #include <span>
@@ -1368,28 +1369,35 @@ namespace {
 		}
 	}
 
-	// --- The base's looks, flat and on the round planet -------------------------------
+	// --- Looks among buildings, flat and on the round planet ---------------------------
 	//
-	// state.range(0) looks from random spots in and round BM_SeenBase's building, each cut to its rim,
-	// tested, grown by the skirt, cut to what it adds, and patched in: into the flat record, or into
-	// globe::SeenGround when state.range(1) is 1. The looks themselves aren't timed (Visibility.bench.cpp).
+	// Looks from `eyes` in turn, each cut to its rim, tested, grown by the skirt, cut to what it adds, and
+	// patched in: into the flat record, or into globe::SeenGround with `onPlaces`. The looks themselves
+	// aren't timed (Visibility.bench.cpp).
 
-	void BM_SeenLooks(benchmark::State& state) {
-		const bool						   onPlaces = state.range(1) != 0;
-		std::mt19937					   rng(31);
-		const geometry::buildings::Building building =
-			geometry::buildings::makeBuilding({5000, 8000, 4000, 6500}, {6000, 4500}, 20.0 * kPi / 180.0, {37123456, -18456789}, 0.4, rng);
-		const std::vector<Vec2i64>	  eyes = geometry::buildings::observersFor(building, rng, static_cast<std::size_t>(state.range(0)));
+	void timeLooks(
+		benchmark::State&								  state,
+		const std::vector<geometry::buildings::Building>& buildings,
+		const std::vector<Vec2i64>&						  eyes,
+		bool											  onPlaces
+	) {
+		const Vec2i64				  origin = buildings.front().origin;
 		const geometry::globe::Planet planet(geometry::globe::testing::kEarthRadiusMillimeters);
 		const geometry::globe::Frame  ground(planet, geometry::globe::placeAtLatitudeLongitude(planet, 60.0, 40.0));
-		const auto					  laid = [&](const Vec2i64& point) { return ground.toPlace(point - building.origin); };
+		const auto					  laid = [&](const Vec2i64& point) {
+			   return ground.toPlace(point - origin);
+		};
 		geometry::globe::SightBodies  bodies(planet);
-		for (const auto& piece : building.pieces) {
-			geometry::globe::SightBody body;
-			for (std::size_t corner = 0; corner < piece.size(); ++corner) {
-				body.edges.push_back({laid(piece[corner]), laid(piece[(corner + 1) % piece.size()])});
+		std::vector<geometry::OccluderSegment> walls;
+		for (const geometry::buildings::Building& building : buildings) {
+			walls.insert(walls.end(), building.walls.begin(), building.walls.end());
+			for (const auto& piece : building.pieces) {
+				geometry::globe::SightBody body;
+				for (std::size_t corner = 0; corner < piece.size(); ++corner) {
+					body.edges.push_back({laid(piece[corner]), laid(piece[(corner + 1) % piece.size()])});
+				}
+				bodies.add(std::move(body));
 			}
-			bodies.add(std::move(body));
 		}
 		for (auto _ : state) {
 			std::vector<double>				   testUs; // cut to the rim, and tested
@@ -1405,7 +1413,7 @@ namespace {
 				const geometry::globe::Frame frame(planet, laid(spot));
 				const Vec2i64				 eye  = onPlaces ? Vec2i64{0, 0} : spot;
 				const geometry::Ring		 look = geometry::computeVisibilityPolygon(
-					eye, kSightMm + kRebuildStepMm, onPlaces ? bodies.facing(frame, kSightMm + kRebuildStepMm).edges : building.walls
+					eye, kSightMm + kRebuildStepMm, onPlaces ? bodies.facing(frame, kSightMm + kRebuildStepMm).edges : walls
 				);
 				std::optional<geometry::globe::SeenShape> shape;
 				geometry::Ring							  rim;
@@ -1466,6 +1474,53 @@ namespace {
 			state.counters["patchMeanMs"] = meanOf(patchMs);
 			state.counters["patchMaxMs"]  = maxOf(patchMs);
 		}
+	}
+
+	// state.range(0) looks from random spots in and round BM_SeenBase's building, on places when state.range(1) is 1.
+	void BM_SeenLooks(benchmark::State& state) {
+		std::mt19937						rng(31);
+		const geometry::buildings::Building building =
+			geometry::buildings::makeBuilding({5000, 8000, 4000, 6500}, {6000, 4500}, 20.0 * kPi / 180.0, {37123456, -18456789}, 0.4, rng);
+		const std::vector<Vec2i64> eyes = geometry::buildings::observersFor(building, rng, static_cast<std::size_t>(state.range(0)));
+		timeLooks(state, {building}, eyes, state.range(1) != 0);
+	}
+
+	// A colonist walks 30 m down the street of a town, with a look every rebuild step: eight houses of one to six rooms, each
+	// turned its own way, in two rows. On places when state.range(0) is 1.
+	void BM_SeenTownWalk(benchmark::State& state) {
+		constexpr int							   kLooks = 60;
+		constexpr double						   kPlotMm = 26000.0;
+		constexpr double						   kSetbackMm = 14000.0; // a street of 28 m between the middles of the houses
+		constexpr double						   kSwayMm = 1000.0;
+		const Vec2i64							   middle{37123456, -18456789};
+		std::mt19937							   rng(31);
+		std::vector<geometry::buildings::Building> town;
+		for (int house = 0; house < 8; ++house) {
+			const auto sizes = [&](std::size_t most) {
+				std::vector<std::int64_t> out(1 + rng() % most);
+				for (std::int64_t& size : out) {
+					size = 2000 + static_cast<std::int64_t>(rng() % 5001);
+				}
+				return out;
+			};
+			const std::vector<std::int64_t> columns = sizes(3);
+			const std::vector<std::int64_t> rows = sizes(2);
+			const double					angle = static_cast<double>(rng() % 6283) / 1000.0;
+			const double  halfX = static_cast<double>(std::accumulate(columns.begin(), columns.end(), std::int64_t{0})) / 2.0;
+			const double  halfY = static_cast<double>(std::accumulate(rows.begin(), rows.end(), std::int64_t{0})) / 2.0;
+			const double  x = (static_cast<double>(house % 4) - 1.5) * kPlotMm;
+			const double  y = house < 4 ? -kSetbackMm : kSetbackMm;
+			const Vec2i64 corner = middle + Vec2i64{
+												std::llround(x - std::cos(angle) * halfX + std::sin(angle) * halfY),
+												std::llround(y - std::sin(angle) * halfX - std::cos(angle) * halfY)
+											};
+			town.push_back(geometry::buildings::makeBuilding(columns, rows, angle, corner, 0.5, rng));
+		}
+		std::vector<Vec2i64> eyes;
+		for (int look = 0; look < kLooks; ++look) {
+			eyes.push_back(middle + Vec2i64{(look - kLooks / 2) * kRebuildStepMm, std::llround(kSwayMm * std::sin(look * 0.2))});
+		}
+		timeLooks(state, town, eyes, state.range(0) != 0);
 	}
 
 	// --- A camp: state.range(0) walkers wander a 150 m landing disc for an hour -----------
@@ -1667,6 +1722,7 @@ BENCHMARK(BM_SeenBase)
 	->UseManualTime()
 	->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_SeenLooks)->ArgsProduct({{50, 200}, {0, 1}})->Iterations(1)->UseManualTime()->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_SeenTownWalk)->Arg(0)->Arg(1)->Iterations(1)->UseManualTime()->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_SeenSimplicityFuzz)->Arg(400)->Iterations(1)->UseManualTime()->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_SeenRewalk)->Arg(1)->Arg(10)->Iterations(1)->UseManualTime()->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_SeenCamp)->Arg(10)->Arg(50)->Iterations(1)->UseManualTime()->Unit(benchmark::kMillisecond);

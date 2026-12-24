@@ -2,6 +2,8 @@
 
 #include "../core/IntegerDivision.h"
 #include "../predicates/Predicates.h"
+#include "SnappedOutline.h"
+#include "Spots.h"
 
 #include <glm/common.hpp>
 #include <glm/ext/vector_int3_sized.hpp>
@@ -67,6 +69,226 @@ namespace geometry::globe {
 				out.push_back(along);
 			}
 		}
+
+		// Seen ground and shapes that wait, flat in one frame in millimetres round an outline, for asking whether they hold it
+		// together. No mesh is made of them: an outline is held when no edge of what is seen has unseen ground beyond it inside
+		// the outline.
+		class SeenTogether {
+		  public:
+			// Holds every edge that can matter to the outline.
+			static constexpr std::int64_t kReachMillimeters = 16;
+
+			SeenTogether(const Planet& planet, const PatchableMesh& ground, std::span<const Place> corners)
+				: ground(ground),
+				  frame(planet, middleOf(planet, corners)),
+				  outline(flatOf(corners)) {}
+
+			void addGround(std::span<const Segment> segments) {
+				for (const Segment& segment : segments) {
+					// Its left seen from above is right by the flat tests, so what isn't seen is where addEdge takes it to be.
+					addEdge(flat(segment.start), flat(segment.end));
+				}
+			}
+
+			void addWaiting(const SeenShape& shape) {
+				const FlatRing& ring = shapes.emplace_back(flatOf(placesOf(shape.frame, shape.outline)));
+				for (std::size_t corner = 0; corner < ring.corners.size(); ++corner) {
+					addEdge(ring.next(corner), ring.corners[corner]);
+				}
+			}
+
+			bool holdOutline() const {
+				for (const FlatLine& edge : edges) {
+					const double length = glm::distance(edge.from, edge.to);
+					for (const auto& [first, last] : deepStretches(edge)) {
+						if (length > 0.0 && isOpen(edge, first * length, last * length)) {
+							return false;
+						}
+					}
+				}
+				return isSeenInside();
+			}
+
+		  private:
+			// A gap less wide than this between two seen parts isn't noticed: edges are a millimetre or two from where they were
+			// drawn, so two that meet can lie that far apart.
+			static constexpr double kGapMillimeters = 3.0;
+			static constexpr double kShortestGap = 4.0;
+
+			struct FlatRing {
+				std::vector<glm::dvec2> corners;
+				glm::dvec2				low;
+				glm::dvec2				high;
+
+				const glm::dvec2& next(std::size_t corner) const { return corners[corner + 1 == corners.size() ? 0 : corner + 1]; }
+
+				bool boxMeets(const glm::dvec2& otherLow, const glm::dvec2& otherHigh) const {
+					return low.x <= otherHigh.x && otherLow.x <= high.x && low.y <= otherHigh.y && otherLow.y <= high.y;
+				}
+
+				bool holds(const glm::dvec2& spot) const {
+					if (!boxMeets(spot, spot)) {
+						return false;
+					}
+					bool inside = false;
+					for (std::size_t corner = 0; corner < corners.size(); ++corner) {
+						const glm::dvec2& from = corners[corner];
+						const glm::dvec2& to = next(corner);
+						if ((from.y > spot.y) != (to.y > spot.y) &&
+							spot.x < from.x + (to.x - from.x) * (spot.y - from.y) / (to.y - from.y)) {
+							inside = !inside;
+						}
+					}
+					return inside;
+				}
+			};
+
+			static Place middleOf(const Planet& planet, std::span<const Place> corners) {
+				glm::dvec3 sum(0.0);
+				for (const Place& corner : corners) {
+					sum += glm::dvec3(directionOf(corner));
+				}
+				return placeToward(planet, sum);
+			}
+
+			glm::dvec2 flat(const Place& place) const { return frame.toMeters(place) * kMillimeters; }
+
+			FlatRing flatOf(std::span<const Place> places) const {
+				FlatRing ring;
+				ring.corners.reserve(places.size());
+				std::ranges::transform(places, std::back_inserter(ring.corners), [this](const Place& place) { return flat(place); });
+				ring.low = ring.high = ring.corners.front();
+				for (const glm::dvec2& corner : ring.corners) {
+					ring.low = glm::min(ring.low, corner);
+					ring.high = glm::max(ring.high, corner);
+				}
+				return ring;
+			}
+
+			// Seen on the right by the flat tests' turn from `from` to `to`.
+			void addEdge(const glm::dvec2& from, const glm::dvec2& to) {
+				constexpr glm::dvec2 kReach(static_cast<double>(kReachMillimeters));
+				if (outline.boxMeets(glm::min(from, to) - kReach, glm::max(from, to) + kReach)) {
+					edges.push_back({from, to});
+				}
+			}
+
+			bool isSeen(const glm::dvec2& spot) const {
+				return std::ranges::any_of(shapes, [&](const FlatRing& shape) { return shape.holds(spot); }) ||
+					   ground.locate(frame.toPlace(spot / kMillimeters)) >= 0;
+			}
+
+			// The parts of a line, from 0 to 1 along it, inside the outline and further from its edge than the strip that may be
+			// missing.
+			std::vector<std::pair<double, double>> deepStretches(const FlatLine& line) const {
+				constexpr double					   kSlack = PatchableMesh::kCoverSlackMillimeters;
+				std::vector<std::pair<double, double>> deep;
+				const glm::dvec2					   low = glm::min(line.from, line.to) - kSlack;
+				const glm::dvec2					   high = glm::max(line.from, line.to) + kSlack;
+				if (!outline.boxMeets(low, high)) {
+					return deep;
+				}
+				std::vector<std::pair<double, double>> shallow;
+				for (std::size_t corner = 0; corner < outline.corners.size(); ++corner) {
+					const FlatLine	 side{outline.corners[corner], outline.next(corner)};
+					const glm::dvec2 sideLow = glm::min(side.from, side.to);
+					const glm::dvec2 sideHigh = glm::max(side.from, side.to);
+					if (sideLow.x > high.x || sideHigh.x < low.x || sideLow.y > high.y || sideHigh.y < low.y) {
+						continue;
+					}
+					if (const auto stretch = stretchNear(line, side, kSlack); stretch.first <= stretch.second) {
+						shallow.push_back(stretch);
+					}
+				}
+				shallow.emplace_back(1.0, 1.0);
+				std::ranges::sort(shallow);
+				double reached = 0.0;
+				for (const auto& [first, last] : shallow) {
+					if (first > reached && outline.holds(line.from + (line.to - line.from) * ((reached + first) / 2.0))) {
+						deep.emplace_back(reached, first);
+					}
+					reached = std::max(reached, last);
+				}
+				return deep;
+			}
+
+			// Whether what is seen ends at a part of an edge: just beyond it, there is a stretch that isn't seen. What is only a gap
+			// where two seen parts meet has more of it beyond, or to both sides.
+			bool isOpen(const FlatLine& edge, double first, double last) const {
+				const glm::dvec2	along = glm::normalize(edge.to - edge.from);
+				const glm::dvec2	beyond = glm::dvec2(-along.y, along.x) * kGapMillimeters;
+				const glm::dvec2	start = edge.from + beyond + along * (first - kShortestGap);
+				const double		length = last - first + 2.0 * kShortestGap;
+				const glm::dvec2	way = along * length;
+				std::vector<double> met{0.0, 1.0};
+				for (const FlatLine& other : edges) {
+					meetings(way, other.from - start, other.to - start, met);
+				}
+				std::ranges::sort(met);
+				double unseenFrom = 0.0;
+				for (std::size_t at = 0; at + 1 < met.size(); ++at) {
+					const double from = met[at] * length;
+					const double to = met[at + 1] * length;
+					if (from == to) {
+						continue;
+					}
+					if (isSeen(start + along * ((from + to) / 2.0))) {
+						unseenFrom = to;
+					} else if (to - unseenFrom > kShortestGap && to > kShortestGap && unseenFrom < length - kShortestGap) {
+						return true;
+					}
+				}
+				return false;
+			}
+
+			// For an outline no open edge runs through, so that each part of it between two necks too narrow to count is all seen,
+			// but for gaps, or not at all. Every such part has some of itself a little way in from an edge.
+			bool isSeenInside() const {
+				constexpr double kIn = PatchableMesh::kCoverSlackMillimeters + 1.0;
+				bool			 any = false;
+				for (std::size_t corner = 0; corner < outline.corners.size(); ++corner) {
+					const FlatLine side{outline.corners[corner], outline.next(corner)};
+					if (side.from == side.to) {
+						continue;
+					}
+					const glm::dvec2 along = glm::normalize(side.to - side.from);
+					for (const glm::dvec2& in : {glm::dvec2(-along.y, along.x), glm::dvec2(along.y, -along.x)}) {
+						const FlatLine line{side.from + in * kIn, side.to + in * kIn};
+						for (const auto& [first, last] : deepStretches(line)) {
+							any = true;
+							if (!isSeenNear(line, first, last, in)) {
+								return false;
+							}
+						}
+					}
+				}
+				return any;
+			}
+
+			// Whether any of a few spots on a stretch, or further in from it, is seen: one alone can fall in a gap.
+			bool isSeenNear(const FlatLine& line, double first, double last, const glm::dvec2& in) const {
+				const glm::dvec2 from = line.from + (line.to - line.from) * first;
+				const glm::dvec2 to = line.from + (line.to - line.from) * last;
+				for (const double share : {0.5, 0.25, 0.75}) {
+					const glm::dvec2 spot = from + (to - from) * share;
+					if (isSeen(spot)) {
+						return true;
+					}
+					const FlatLine inward{spot, spot + in * (kGapMillimeters + 1.0)};
+					if (const auto deep = deepStretches(inward);
+						!deep.empty() && deep.front() == std::pair(0.0, 1.0) && isSeen(inward.to)) {
+						return true;
+					}
+				}
+				return false;
+			}
+
+			const PatchableMesh&  ground;
+			Frame				  frame;
+			FlatRing			  outline;
+			std::vector<FlatRing> shapes;
+			std::vector<FlatLine> edges;
+		};
 
 		// The cells of a box that the planet's surface passes through, one column of them after another: the rest of a wide box
 		// is above the ground or under it.
@@ -149,7 +371,7 @@ namespace geometry::globe {
 
 	SeenGround::SeenGround(const Planet& planet)
 		: planet(planet),
-		  ground(planet, {.maxClearanceMillimeters = 1}) {} // nobody walks on it, so its widths should cost nothing
+		  ground(planet, {.maxClearanceMillimeters = 1, .onlyGrows = true}) {} // nobody walks on it, so its widths should cost nothing
 
 	bool SeenGround::covers(const SeenShape& shape) {
 		return nav::sightShapeCovered(SeenGroundInFrame(ground, shape.frame), shape.outline, {0, 0}, coverScratch);
@@ -201,35 +423,34 @@ namespace geometry::globe {
 		return std::ranges::any_of(waiting, [&](const SeenShape* shape) { return shape->box.meets(spot) && shape->holds(place); });
 	}
 
-	bool SeenGround::isSeen(std::span<const Place> outline, Waiting waiting) const {
+	bool SeenGround::isSeen(std::span<const Place> outline, Waiting waiting, std::int64_t* edgesRead) const {
 		if (outline.size() < 3) {
 			return std::ranges::all_of(outline, [&](const Place& place) { return isSeen(place, waiting); });
 		}
-		const std::vector<Place> corners(outline.begin(), outline.end());
-		if (ground.groundCovers(corners)) {
-			return true;
+		if (!SnappedOutline::canHold(outline)) {
+			return false;
 		}
-		const SpaceBox box = boxRound(planet, corners);
-		PatchEdits	   edits;
+		const SpaceBox				  box = boxRound(planet, outline);
+		std::vector<const SeenShape*> near;
 		for (const SeenShape* shape : waiting) {
 			if (!shape->box.meets(box)) {
 				continue;
 			}
-			if (shape->isConvex && std::ranges::all_of(corners, [&](const Place& place) { return shape->holds(place); })) {
+			if (shape->isConvex && std::ranges::all_of(outline, [&](const Place& place) { return shape->holds(place); })) {
 				return true;
 			}
-			edits.adds.push_back({.ring = placesOf(shape->frame, shape->outline)});
+			near.push_back(shape);
 		}
-		if (edits.adds.empty()) {
-			return false;
+		SeenTogether			   together(planet, ground, outline);
+		const std::vector<Segment> edges = ground.meshEdgesNear(box.grown(SeenTogether::kReachMillimeters));
+		if (edgesRead != nullptr) {
+			*edgesRead += static_cast<std::int64_t>(edges.size());
 		}
-		// The outlines as they were given and not the mesh's triangles, which have been cut once already.
-		for (const nav::RingId ring : ground.outlinesNear(box)) {
-			edits.adds.push_back(ground.outline(ring));
+		together.addGround(edges);
+		for (const SeenShape* shape : near) {
+			together.addWaiting(*shape);
 		}
-		PatchableMesh together(planet);
-		together.applyPatch(edits);
-		return together.groundCovers(corners);
+		return together.holdOutline();
 	}
 
 	std::optional<Place> SeenGround::lastSeenToward(const Place& from, const Place& to, Waiting waiting, std::int64_t* edgesRead) const {

@@ -107,8 +107,13 @@ namespace geometry::nav::search {
 		static double distance(const Vec2d& a, const Vec2d& b) { return distanceD(a, b); }
 		static double turn(const Vec2d& a, const Vec2d& b, const Vec2d& c) { return area2(a, b, c); }
 		static double lean(const Vec2d& a, const Vec2d& b, const Vec2d& c) { return area2(a, b, c); }
-		static Vec2d  along(const Vec2d& from, const Vec2d& to, double length, double offset) {
-			return from + ((to - from) * (1.0 / length)) * offset;
+		// `offset` from `from` toward `to`, and no further than `to`, or than the middle with `half`.
+		static Vec2d pulledIn(const Vec2d& from, const Vec2d& to, double offset, bool half) {
+			const double length = distance(from, to);
+			if (length <= 0.0) {
+				return from;
+			}
+			return from + ((to - from) * (1.0 / length)) * std::min(offset, half ? length * 0.5 : length);
 		}
 		static Vec2d shortestCrossing(const Vec2d& a, const Vec2d& b, const Vec2d& from, const Vec2d& target) {
 			return search::shortestCrossing(a, b, from, target);

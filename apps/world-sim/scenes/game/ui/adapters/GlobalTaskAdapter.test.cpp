@@ -730,18 +730,18 @@ namespace world_sim::adapters {
 	}
 
 	TEST(SortTasksForDisplayTest, RowsReadingTheSameWholeMetresTieOnId) {
-		// Both read "10m" though 0.8 m apart: the lower id goes first even at the larger distance.
-		EXPECT_EQ(idsAfterSorting({row(2, 1, 10.1F), row(1, 1, 10.9F)}), (std::vector<uint64_t>{1, 2}));
+		// Both read "11 m" though 0.8 m apart: the lower id goes first even at the larger distance.
+		EXPECT_EQ(idsAfterSorting({row(2, 1, 10.6F), row(1, 1, 11.4F)}), (std::vector<uint64_t>{1, 2}));
 	}
 
 	TEST(SortTasksForDisplayTest, RowsReadingDifferentWholeMetresOrderByDistanceEvenWhenCloseTogether) {
-		// 10.9 m reads "10m" and 11.1 m reads "11m", 0.2 m apart: distance beats id.
-		EXPECT_EQ(idsAfterSorting({row(1, 1, 11.1F), row(2, 1, 10.9F)}), (std::vector<uint64_t>{2, 1}));
+		// 11.4 m reads "11 m" and 11.6 m reads "12 m", 0.2 m apart: distance beats id.
+		EXPECT_EQ(idsAfterSorting({row(1, 1, 11.6F), row(2, 1, 11.4F)}), (std::vector<uint64_t>{2, 1}));
 	}
 
 	TEST(SortTasksForDisplayTest, AChainOfCloseDistancesSortsTheSameFromEveryInputOrder) {
-		// Ids run against distance. 10.9 m and 10.2 m tie on id (both "10m"), then 11.0 m ("11m").
-		const std::array<GlobalTaskDisplayData, 3> chain = {row(1, 1, 11.0F), row(2, 1, 10.9F), row(3, 1, 10.2F)};
+		// Ids run against distance. 11.4 m and 10.7 m tie on id (both "11 m"), then 11.5 m ("12 m").
+		const std::array<GlobalTaskDisplayData, 3> chain = {row(1, 1, 11.5F), row(2, 1, 11.4F), row(3, 1, 10.7F)};
 		std::array<std::size_t, 3>				   order{0, 1, 2};
 		const std::vector<uint64_t>				   expected{2, 3, 1};
 		do {

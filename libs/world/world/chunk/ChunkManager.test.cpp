@@ -62,10 +62,7 @@ TEST_F(ChunkManagerTest, InitiallyEmpty) {
 }
 
 TEST_F(ChunkManagerTest, InitialCenterChunk) {
-	ChunkCoordinate center = manager->centerChunk();
-
-	EXPECT_EQ(center.column(), 0);
-	EXPECT_EQ(center.row(), 0);
+	EXPECT_EQ(manager->centerChunk(), test::chunkAt(0, 0));
 }
 
 TEST_F(ChunkManagerTest, DefaultLoadRadius) {
@@ -113,7 +110,7 @@ TEST_F(ChunkManagerTest, LoadRadiusAffectsChunkCount) {
 
 TEST_F(ChunkManagerTest, GetChunkReturnsNullForUnloaded) {
 	// Don't call update
-	const Chunk* chunk = manager->getChunk(ChunkCoordinate(Sheet::Main, 0, 0));
+	const Chunk* chunk = manager->getChunk(test::chunkAt(0, 0));
 
 	EXPECT_EQ(chunk, nullptr);
 }
@@ -121,13 +118,12 @@ TEST_F(ChunkManagerTest, GetChunkReturnsNullForUnloaded) {
 TEST_F(ChunkManagerTest, LoadedChunksHaveCorrectCoordinate) {
 	manager->setLoadRadius(0);
 	manager->update(at(256.0F, 256.0F));
-	EXPECT_EQ(manager->getChunk(ChunkCoordinate(Sheet::Main, 0, 0)), nullptr) << "handed out only once generated";
+	EXPECT_EQ(manager->getChunk(test::chunkAt(0, 0)), nullptr) << "handed out only once generated";
 	manager->finishPendingGeneration();
 
-	const Chunk* chunk = manager->getChunk(ChunkCoordinate(Sheet::Main, 0, 0));
+	const Chunk* chunk = manager->getChunk(test::chunkAt(0, 0));
 	ASSERT_NE(chunk, nullptr);
-	EXPECT_EQ(chunk->coordinate().column(), 0);
-	EXPECT_EQ(chunk->coordinate().row(), 0);
+	EXPECT_EQ(chunk->coordinate(), test::chunkAt(0, 0));
 }
 
 // ============================================================================
@@ -141,7 +137,7 @@ TEST_F(ChunkManagerTest, MovingCameraUnloadsDistantChunks) {
 	manager->update(at(0.0F, 0.0F));
 
 	// Chunk at origin should be loaded
-	EXPECT_TRUE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 0, 0)));
+	EXPECT_TRUE(manager->isLoaded(test::chunkAt(0, 0)));
 
 	manager->finishPendingGeneration();
 
@@ -149,7 +145,7 @@ TEST_F(ChunkManagerTest, MovingCameraUnloadsDistantChunks) {
 	manager->update(at(5000.0F, 5000.0F));
 
 	// Chunk at origin should now be unloaded (distance > unload radius)
-	EXPECT_FALSE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 0, 0)));
+	EXPECT_FALSE(manager->isLoaded(test::chunkAt(0, 0)));
 }
 
 TEST_F(ChunkManagerTest, ChunksWithinUnloadRadiusRemain) {
@@ -163,7 +159,7 @@ TEST_F(ChunkManagerTest, ChunksWithinUnloadRadiusRemain) {
 	manager->update(at(768.0F, 768.0F));
 
 	// Chunk (0, 0) is 1.41 chunks away (chebyshev = 1), should still be loaded
-	EXPECT_TRUE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 0, 0)));
+	EXPECT_TRUE(manager->isLoaded(test::chunkAt(0, 0)));
 }
 
 // On a sheet that wraps, the chunks either side of the half-width line are columns 127 and 128 and neighbours: crossing
@@ -174,17 +170,17 @@ TEST_F(ChunkManagerTest, UnloadDistanceCountsAcrossTheHalfWidthLine) {
 	manager->setLoadRadius(0);
 	manager->setUnloadRadius(1);
 	manager->update(at(halfWidth - 100.0, 10.0));
-	ASSERT_TRUE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 127, 0)));
+	ASSERT_TRUE(manager->isLoaded(test::chunkAt(127, 0)));
 	manager->finishPendingGeneration();
 
 	manager->update(at(halfWidth + 100.0, 10.0));
-	EXPECT_EQ(manager->centerChunk(), ChunkCoordinate(Sheet::Main, 128, 0));
-	ASSERT_TRUE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 128, 0)));
-	EXPECT_TRUE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 127, 0))) << "one chunk away across the line";
+	EXPECT_EQ(manager->centerChunk(), test::chunkAt(128, 0));
+	ASSERT_TRUE(manager->isLoaded(test::chunkAt(128, 0)));
+	EXPECT_TRUE(manager->isLoaded(test::chunkAt(127, 0))) << "one chunk away across the line";
 	manager->finishPendingGeneration();
 
 	manager->update(at(halfWidth + 1200.0, 10.0));
-	EXPECT_FALSE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 127, 0))) << "three chunks away";
+	EXPECT_FALSE(manager->isLoaded(test::chunkAt(127, 0))) << "three chunks away";
 }
 
 // Astride the seam meridian the camera's ring, a mover's chunks, and the visible chunks all take the column the
@@ -197,15 +193,15 @@ TEST_F(ChunkManagerTest, ChunksAstrideTheSeamTakeTheWrappedColumn) {
 	manager->hold(HoldKind::Mover, chunksNear(at(10.0, 256.0), moverNearRange(kColonistRange)));
 	manager->update(at(-100.0, 256.0));
 	manager->finishPendingGeneration();
-	EXPECT_EQ(manager->centerChunk(), ChunkCoordinate(Sheet::Main, lastColumn, 0));
-	EXPECT_TRUE(manager->isLoaded(ChunkCoordinate(Sheet::Main, lastColumn, 0))) << "the camera's chunk";
-	EXPECT_TRUE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 0, 0))) << "the mover's own chunk";
+	EXPECT_EQ(manager->centerChunk(), test::chunkAt(lastColumn, 0));
+	EXPECT_TRUE(manager->isLoaded(test::chunkAt(lastColumn, 0))) << "the camera's chunk";
+	EXPECT_TRUE(manager->isLoaded(test::chunkAt(0, 0))) << "the mover's own chunk";
 	EXPECT_EQ(manager->loadedChunkCount(), 2U) << "the mover's reach west of the seam is the camera's chunk";
 
 	const std::vector<const Chunk*> visible = manager->getVisibleChunks(at(-10.0, 100.0), glm::dvec2(20.0, 10.0));
 	ASSERT_EQ(visible.size(), 2U);
-	EXPECT_EQ(visible[0]->coordinate(), ChunkCoordinate(Sheet::Main, lastColumn, 0));
-	EXPECT_EQ(visible[1]->coordinate(), ChunkCoordinate(Sheet::Main, 0, 0));
+	EXPECT_EQ(visible[0]->coordinate(), test::chunkAt(lastColumn, 0));
+	EXPECT_EQ(visible[1]->coordinate(), test::chunkAt(0, 0));
 }
 
 // A camera ring and a mover's span that run past the sheet's lowest or highest row load nothing there: the grid names
@@ -222,7 +218,7 @@ TEST_F(ChunkManagerTest, NothingLoadsPastTheEdgeRows) {
 		manager->hold(HoldKind::Mover, moverChunks);
 		manager->update(at(256.0, edgeRowMiddle));
 		manager->finishPendingGeneration();
-		EXPECT_EQ(manager->centerChunk(), ChunkCoordinate(Sheet::Main, 0, edgeRow));
+		EXPECT_EQ(manager->centerChunk(), test::chunkAt(0, edgeRow));
 		EXPECT_EQ(manager->loadedChunkCount(), 6U) << "three columns of the two rows at the edge";
 		for (const Chunk* chunk : manager->getLoadedChunks()) {
 			EXPECT_TRUE(WorldGrid::active().contains(chunk->coordinate()));
@@ -238,14 +234,14 @@ TEST_F(ChunkManagerTest, NothingLoadsPastTheEdgeRows) {
 TEST_F(ChunkManagerTest, CenterChunkUpdatesWithCamera) {
 	manager->setLoadRadius(0);
 	manager->update(at(0.0F, 0.0F));
-	EXPECT_EQ(manager->centerChunk(), ChunkCoordinate(Sheet::Main, 0, 0));
+	EXPECT_EQ(manager->centerChunk(), test::chunkAt(0, 0));
 
 	manager->update(at(600.0F, 0.0F));
-	EXPECT_EQ(manager->centerChunk(), ChunkCoordinate(Sheet::Main, 1, 0));
+	EXPECT_EQ(manager->centerChunk(), test::chunkAt(1, 0));
 
 	// West of the sheet's zero is across its seam, in its last columns.
 	manager->update(at(-600.0F, -600.0F));
-	EXPECT_EQ(manager->centerChunk(), WorldGrid::active().neighbor(ChunkCoordinate(Sheet::Main, 0, 0), -2, -2));
+	EXPECT_EQ(manager->centerChunk(), WorldGrid::active().neighbor(test::chunkAt(0, 0), -2, -2));
 }
 
 // ============================================================================
@@ -331,11 +327,11 @@ class ChunkManagerHoldTest : public ChunkManagerTest {
 		manager->update(at(-100000.0, -100000.0));
 	}
 
-	[[nodiscard]] bool loaded(int32_t x, int32_t y) const { return manager->isLoaded(ChunkCoordinate(Sheet::Main, x, y)); }
+	[[nodiscard]] bool loaded(int32_t x, int32_t y) const { return manager->isLoaded(test::chunkAt(x, y)); }
 
 	[[nodiscard]] size_t heldChunkCount() const { return manager->loadedChunkCount() - 1; }
 
-	const std::vector<ChunkCoordinate> origin{ChunkCoordinate(Sheet::Main, 0, 0)};
+	const std::vector<ChunkCoordinate> origin{test::chunkAt(0, 0)};
 };
 
 TEST_F(ChunkManagerTest, HeldChunkSurvivesCameraLeaving) {
@@ -348,12 +344,12 @@ TEST_F(ChunkManagerTest, HeldChunkSurvivesCameraLeaving) {
 
 	// Pan far away: the camera's ring unloads, the colony's chunk stays
 	manager->update(at(5000.0F, 5000.0F));
-	EXPECT_TRUE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 0, 0)));
-	EXPECT_TRUE(manager->heldBy(ChunkCoordinate(Sheet::Main, 0, 0), HoldKind::Mover));
-	EXPECT_FALSE(manager->heldBy(ChunkCoordinate(Sheet::Main, 0, 0), HoldKind::View));
-	EXPECT_FALSE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 1, 0)));
-	EXPECT_FALSE(manager->isLoaded(ChunkCoordinate(Sheet::Main, -1, -1)));
-	EXPECT_EQ(manager->centerChunk(), ChunkCoordinate(Sheet::Main, 9, 9));
+	EXPECT_TRUE(manager->isLoaded(test::chunkAt(0, 0)));
+	EXPECT_TRUE(manager->heldBy(test::chunkAt(0, 0), HoldKind::Mover));
+	EXPECT_FALSE(manager->heldBy(test::chunkAt(0, 0), HoldKind::View));
+	EXPECT_FALSE(manager->isLoaded(test::chunkAt(1, 0)));
+	EXPECT_FALSE(manager->isLoaded(test::chunkAt(-1, -1)));
+	EXPECT_EQ(manager->centerChunk(), test::chunkAt(9, 9));
 }
 
 // Each kind's holds are counted apart: the chunk stays while any hold is left, and unloads on the last.
@@ -416,7 +412,7 @@ TEST_F(ChunkManagerTest, CameraPanInsideItsTrailReloadsNothing) {
 	manager->update(at(256.0F, 256.0F));
 	manager->finishPendingGeneration();
 	ASSERT_EQ(manager->viewChunks().size(), 9U);
-	EXPECT_EQ(manager->viewChunks().front(), WorldGrid::active().neighbor(ChunkCoordinate(Sheet::Main, 0, 0), -1, -1).value());
+	EXPECT_EQ(manager->viewChunks().front(), WorldGrid::active().neighbor(test::chunkAt(0, 0), -1, -1).value());
 	const std::vector<const Chunk*> before = manager->getLoadedChunks();
 
 	for (const glm::dvec2 camera : {glm::dvec2(768.0, 256.0), glm::dvec2(768.0, 768.0), glm::dvec2(256.0, 768.0), glm::dvec2(256.0, 256.0)}) {
@@ -424,14 +420,14 @@ TEST_F(ChunkManagerTest, CameraPanInsideItsTrailReloadsNothing) {
 		manager->finishPendingGeneration();
 	}
 	for (const Chunk* chunk : before) {
-		EXPECT_EQ(manager->getChunk(chunk->coordinate()), chunk) << "chunk " << chunk->coordinate().column() << ", " << chunk->coordinate().row() << " loaded again";
+		EXPECT_EQ(manager->getChunk(chunk->coordinate()), chunk) << "chunk " << chunkText(chunk->coordinate()) << " loaded again";
 	}
 	EXPECT_EQ(manager->viewChunks().size(), 9U);
 
 	manager->update(at(2304.0F, 256.0F)); // chunk (4, 0): column 1 is three chunks off
-	EXPECT_FALSE(manager->heldBy(ChunkCoordinate(Sheet::Main, 1, 0), HoldKind::View));
-	EXPECT_TRUE(manager->heldBy(ChunkCoordinate(Sheet::Main, 2, 0), HoldKind::View)) << "two chunks off, in the trail";
-	EXPECT_EQ(std::count(manager->viewChunks().begin(), manager->viewChunks().end(), ChunkCoordinate(Sheet::Main, 2, 0)), 0)
+	EXPECT_FALSE(manager->heldBy(test::chunkAt(1, 0), HoldKind::View));
+	EXPECT_TRUE(manager->heldBy(test::chunkAt(2, 0), HoldKind::View)) << "two chunks off, in the trail";
+	EXPECT_EQ(std::count(manager->viewChunks().begin(), manager->viewChunks().end(), test::chunkAt(2, 0)), 0)
 		<< "in the trail, not in view";
 }
 
@@ -553,7 +549,7 @@ TEST_F(ChunkManagerTest, JobMadeChunkMatchesOneMadeInPlace) {
 	manager = std::make_unique<ChunkManager>(std::make_unique<MockWorldSampler>(kTestSeed), cover);
 	manager->setLoadRadius(0);
 	manager->setUnloadRadius(0);
-	const ChunkCoordinate coord(Sheet::Main, 3, -2);
+	const ChunkCoordinate coord = test::chunkAt(3, -2);
 	const std::vector	  held{coord};
 	manager->hold(HoldKind::Building, held);
 	manager->update(at(-100000.0, -100000.0));
@@ -604,7 +600,7 @@ TEST_F(ChunkManagerTest, JobMadeChunkMatchesOneMadeInPlace) {
 // A chunk's ground is ready once it is generated and it is placed once marked; each step, a rebuild of its ground, and
 // its unloading reach a reader's change list once and in order, and the unloading ends both states.
 TEST_F(ChunkManagerTest, ReadyStatesAndTheirChanges) {
-	const ChunkCoordinate home(Sheet::Main, 0, 0);
+	const ChunkCoordinate home = test::chunkAt(0, 0);
 	manager->setLoadRadius(0);
 	manager->setUnloadRadius(0);
 	const std::shared_ptr<ChunkChanges> reader = manager->subscribe();
@@ -620,9 +616,9 @@ TEST_F(ChunkManagerTest, ReadyStatesAndTheirChanges) {
 
 	manager->markPlaced(home);
 	manager->markPlaced(home);
-	manager->markPlaced(ChunkCoordinate(Sheet::Main, 5, 5));
+	manager->markPlaced(test::chunkAt(5, 5));
 	EXPECT_TRUE(manager->placed(home));
-	EXPECT_FALSE(manager->placed(ChunkCoordinate(Sheet::Main, 5, 5))) << "a chunk with no ground is never placed";
+	EXPECT_FALSE(manager->placed(test::chunkAt(5, 5))) << "a chunk with no ground is never placed";
 	EXPECT_EQ(reader->take(), (std::vector<ChunkChange>{{home, ChunkChangeKind::Placed}}));
 
 	const std::shared_ptr<const Chunk> before = manager->sharedChunk(home);
@@ -688,8 +684,8 @@ TEST_F(ChunkManagerTest, NewReaderStartsWithTheChunksAsTheyStand) {
 	manager->setLoadRadius(1);
 	manager->update(at(256.0F, 256.0F));
 	manager->finishPendingGeneration();
-	const ChunkCoordinate east(Sheet::Main, 1, 0);
-	const ChunkCoordinate north(Sheet::Main, 0, -1);
+	const ChunkCoordinate east = test::chunkAt(1, 0);
+	const ChunkCoordinate north = test::chunkAt(0, -1);
 	manager->markPlaced(east);
 	manager->markPlaced(north);
 
@@ -714,8 +710,8 @@ TEST_F(ChunkManagerTest, NewReaderStartsWithTheChunksAsTheyStand) {
 	}
 
 	dropped.reset();
-	manager->markPlaced(ChunkCoordinate(Sheet::Main, 0, 0));
-	EXPECT_EQ(reader->take(), (std::vector<ChunkChange>{{ChunkCoordinate(Sheet::Main, 0, 0), ChunkChangeKind::Placed}}));
+	manager->markPlaced(test::chunkAt(0, 0));
+	EXPECT_EQ(reader->take(), (std::vector<ChunkChange>{{test::chunkAt(0, 0), ChunkChangeKind::Placed}}));
 }
 
 // ============================================================================
@@ -743,8 +739,8 @@ TEST_F(ChunkManagerHoldTest, AHeldChunkNeverInViewHasNoView) {
 TEST_F(ChunkManagerTest, AViewIsBuiltOnceOnEnteringAndDroppedOnLeavingTheTrail) {
 	manager->setLoadRadius(0);
 	manager->setUnloadRadius(1);
-	const ChunkCoordinate home(Sheet::Main, 0, 0);
-	const ChunkCoordinate east(Sheet::Main, 1, 0);
+	const ChunkCoordinate home = test::chunkAt(0, 0);
+	const ChunkCoordinate east = test::chunkAt(1, 0);
 	const std::vector	  held{home};
 	manager->hold(HoldKind::Building, held);
 	manager->finishPendingGeneration();
@@ -780,7 +776,7 @@ TEST_F(ChunkManagerTest, AViewIsBuiltOnceOnEnteringAndDroppedOnLeavingTheTrail) 
 	EXPECT_EQ(manager->getChunk(home)->memoryBytes().groundMacro, 0U);
 	EXPECT_EQ(manager->getChunk(home)->memoryBytes().distanceField, 0U);
 	EXPECT_FALSE(manager->isLoaded(east));
-	const ChunkCoordinate far(Sheet::Main, 4, 0);
+	const ChunkCoordinate far = test::chunkAt(4, 0);
 	EXPECT_EQ(
 		reader->take(),
 		(std::vector<ChunkChange>{
@@ -835,7 +831,7 @@ TEST_F(ChunkManagerTest, AViewJobQueuedWhenItsChunkLeavesTheTrailNeverRuns) {
 	manager = std::make_unique<ChunkManager>(std::make_unique<MockWorldSampler>(kTestSeed), grove::CanopyCover{}, 1);
 	manager->setLoadRadius(0);
 	manager->setUnloadRadius(0);
-	const ChunkCoordinate home(Sheet::Main, 0, 0);
+	const ChunkCoordinate home = test::chunkAt(0, 0);
 	const std::vector	  held{home};
 	manager->hold(HoldKind::Building, held);
 	manager->update(at(-100000.0, -100000.0));
@@ -860,7 +856,7 @@ TEST_F(ChunkManagerTest, ARebuildWhileTheViewJobWaitsBuildsTheRebuiltGroundsView
 	manager = std::make_unique<ChunkManager>(std::make_unique<MockWorldSampler>(kTestSeed), grove::CanopyCover{}, 1);
 	manager->setLoadRadius(0);
 	manager->setUnloadRadius(0);
-	const ChunkCoordinate home(Sheet::Main, 0, 0);
+	const ChunkCoordinate home = test::chunkAt(0, 0);
 	const std::vector	  held{home};
 	manager->hold(HoldKind::Building, held);
 	manager->update(at(-100000.0, -100000.0));
@@ -889,7 +885,7 @@ TEST_F(ChunkManagerTest, LoadAtNegativeCoordinates) {
 	manager->update(at(-256.0F, -256.0F));
 
 	// The chunk north-west of the sheet's zero, across its seam
-	EXPECT_TRUE(manager->isLoaded(WorldGrid::active().neighbor(ChunkCoordinate(Sheet::Main, 0, 0), -1, -1).value()));
+	EXPECT_TRUE(manager->isLoaded(WorldGrid::active().neighbor(test::chunkAt(0, 0), -1, -1).value()));
 }
 
 TEST_F(ChunkManagerTest, MultipleUpdatesIdempotent) {
@@ -928,25 +924,25 @@ TEST_F(ChunkManagerTest, RapidCameraMovement) {
 TEST_F(ChunkManagerTest, CameraLoadsOnlyWhatItsFilterAllows) {
 	manager->setLoadRadius(1);
 	bool eastAllowed = false;
-	manager->setCameraLoads([&eastAllowed](ChunkCoordinate coord) { return coord == ChunkCoordinate(Sheet::Main, 0, 0) || (eastAllowed && coord == ChunkCoordinate(Sheet::Main, 1, 0)); });
+	manager->setCameraLoads([&eastAllowed](ChunkCoordinate coord) { return coord == test::chunkAt(0, 0) || (eastAllowed && coord == test::chunkAt(1, 0)); });
 
 	manager->hold(HoldKind::Mover, std::vector{at(-256.0F, 256.0F).chunk()});
 	manager->update(at(256.0F, 256.0F));
-	EXPECT_TRUE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 0, 0)));
+	EXPECT_TRUE(manager->isLoaded(test::chunkAt(0, 0)));
 	EXPECT_TRUE(manager->isLoaded(at(-256.0F, 256.0F).chunk())) << "the mover's own";
-	EXPECT_FALSE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 1, 0)));
+	EXPECT_FALSE(manager->isLoaded(test::chunkAt(1, 0)));
 	EXPECT_EQ(manager->loadedChunkCount(), 2U);
 
-	EXPECT_EQ(manager->viewChunks(), std::vector{ChunkCoordinate(Sheet::Main, 0, 0)}) << "what is in view is what the filter let it take";
+	EXPECT_EQ(manager->viewChunks(), std::vector{test::chunkAt(0, 0)}) << "what is in view is what the filter let it take";
 
 	eastAllowed = true;
 	manager->update(at(256.0F, 256.0F));
-	EXPECT_TRUE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 1, 0)));
+	EXPECT_TRUE(manager->isLoaded(test::chunkAt(1, 0)));
 	EXPECT_EQ(manager->loadedChunkCount(), 3U);
 
 	eastAllowed = false;
 	manager->update(at(256.0F, 256.0F));
-	EXPECT_TRUE(manager->isLoaded(ChunkCoordinate(Sheet::Main, 1, 0))) << "loaded, so kept while the camera holds it";
+	EXPECT_TRUE(manager->isLoaded(test::chunkAt(1, 0))) << "loaded, so kept while the camera holds it";
 }
 
 // ============================================================================
@@ -1016,14 +1012,14 @@ TEST_F(ChunkManagerTest, EveryChunkOnAWideScreenIsInView) {
 	const std::vector<ChunkCoordinate>	shown = WorldGrid::active().chunksCovering(camera.center() + screen.low, screen.size);
 	ASSERT_GT(shown.size(), 9U) << "the screen shows more than the 3x3 square";
 	for (const ChunkCoordinate& chunk : shown) {
-		EXPECT_NE(std::find(inView.begin(), inView.end(), chunk), inView.end()) << "chunk " << chunk.column() << ", " << chunk.row() << " is on the screen";
+		EXPECT_NE(std::find(inView.begin(), inView.end(), chunk), inView.end()) << "chunk " << chunkText(chunk) << " is on the screen";
 	}
 }
 
 // A held chunk whose generation throws is tried again after a wait, and made; one that keeps throwing is given up after
 // the last attempt and stays held, unloaded.
 TEST_F(ChunkManagerTest, AFailedGenerationIsTriedAgain) {
-	const ChunkCoordinate				   failing(Sheet::Main, 0, 0);
+	const ChunkCoordinate				   failing = test::chunkAt(0, 0);
 	const std::array<ChunkCoordinate, 1> one{failing};
 	auto								   once = std::make_unique<FailingSampler>(kTestSeed, failing, 1);
 	const FailingSampler&				   sampled = *once;

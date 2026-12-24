@@ -6,8 +6,10 @@
 
 #include <worldgen/sampling/ChunkSize.h>
 
+#include <compare>
 #include <cstdint>
 #include <functional>
+#include <string>
 
 namespace world {
 
@@ -33,26 +35,44 @@ inline constexpr int32_t kApronTiles = 20;
 /// The chunk's own tiles plus the apron on every side.
 inline constexpr int32_t kExtendedSize = kChunkSize + 2 * kApronTiles;
 
-/// A chunk on a sheet: its sheet, its column (east), and its row (south). It has no arithmetic of its own;
-/// the chunks around one, and the distance between two, come from WorldGrid, which knows the wrap
-/// (docs/technical/world-coordinates.md 2.5).
+/// The name of a chunk. Outside libs/world and the drawing it is only a name: compared, ordered, hashed, and printed as
+/// its band and number. The chunks around one, and its ground, come from WorldGrid.
 class ChunkCoordinate {
   public:
 	constexpr ChunkCoordinate() = default;
 	constexpr ChunkCoordinate(Sheet onSheet, int32_t chunkColumn, int32_t chunkRow)
-		: sheetValue(onSheet), columnValue(chunkColumn), rowValue(chunkRow) {}
+		: sheetValue(onSheet), rowValue(chunkRow), columnValue(chunkColumn) {}
 
 	[[nodiscard]] constexpr Sheet	sheet() const { return sheetValue; }
 	[[nodiscard]] constexpr int32_t column() const { return columnValue; }
 	[[nodiscard]] constexpr int32_t row() const { return rowValue; }
 
+	/// The band the chunk lies in, 0 the first north of the equator and -1 the first south, and its number in the band,
+	/// counted east from longitude 0: how a chunk is written for a person.
+	[[nodiscard]] constexpr int32_t band() const { return -1 - rowValue; }
+	[[nodiscard]] constexpr int32_t number() const { return columnValue; }
+
+	/// The chunk as one number no other chunk has: what its random draws are keyed by.
+	[[nodiscard]] constexpr uint64_t key() const {
+		const uint64_t place = (static_cast<uint64_t>(static_cast<uint32_t>(columnValue)) << 32) | static_cast<uint32_t>(rowValue);
+		return place ^ (static_cast<uint64_t>(sheetValue) * 0x9e3779b97f4a7c15ULL);
+	}
+
 	constexpr bool operator==(const ChunkCoordinate&) const = default;
+
+	/// North to south, then west to east.
+	constexpr std::strong_ordering operator<=>(const ChunkCoordinate&) const = default;
 
   private:
 	Sheet	sheetValue = Sheet::Main;
-	int32_t columnValue = 0;
 	int32_t rowValue = 0;
+	int32_t columnValue = 0;
 };
+
+/// "4603,3752": the chunk's band and number.
+[[nodiscard]] inline std::string chunkText(ChunkCoordinate chunk) {
+	return std::to_string(chunk.band()) + "," + std::to_string(chunk.number());
+}
 
 }  // namespace world
 
@@ -61,11 +81,9 @@ namespace std {
 template <>
 struct hash<world::ChunkCoordinate> {
 	size_t operator()(const world::ChunkCoordinate& coord) const noexcept {
-		const uint64_t column = static_cast<uint32_t>(coord.column());
-		const uint64_t row	  = static_cast<uint32_t>(coord.row());
-		uint64_t	   mixed  = ((column << 32) | row) ^ (static_cast<uint64_t>(coord.sheet()) * 0x9e3779b97f4a7c15ULL);
-		mixed				  = (mixed ^ (mixed >> 30)) * 0xbf58476d1ce4e5b9ULL;
-		mixed				  = (mixed ^ (mixed >> 27)) * 0x94d049bb133111ebULL;
+		uint64_t mixed = coord.key();
+		mixed		   = (mixed ^ (mixed >> 30)) * 0xbf58476d1ce4e5b9ULL;
+		mixed		   = (mixed ^ (mixed >> 27)) * 0x94d049bb133111ebULL;
 		return static_cast<size_t>(mixed ^ (mixed >> 31));
 	}
 };

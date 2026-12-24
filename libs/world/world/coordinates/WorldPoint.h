@@ -10,6 +10,7 @@
 
 #include <glm/vec2.hpp>
 
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -41,6 +42,9 @@ namespace world {
 
 		bool operator==(const WorldPoint&) const = default;
 
+		// Some fixed order, for sorting and grouping: it says nothing of where the places lie.
+		std::strong_ordering operator<=>(const WorldPoint&) const = default;
+
 	  private:
 		friend class WorldGrid;
 		friend class Frame;
@@ -59,6 +63,7 @@ namespace world {
 		static WorldPoint onSheet(const WorldGrid& grid, Sheet sheet, Nanometers place);
 		// to less from, the x difference brought the short way round on a sheet that wraps.
 		static Nanometers difference(WorldPoint from, WorldPoint to);
+		static Nanometers difference(const WorldGrid& grid, WorldPoint from, WorldPoint to);
 		Nanometers		  nanometers() const;
 		WorldPoint		  shifted(Nanometers step) const;
 
