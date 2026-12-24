@@ -113,22 +113,27 @@ namespace geometry::globe {
 	// Drawn in to the globe, by dividing each by its size, the four are a solid whose volume is above or below nothing as
 	// the last is inside or outside. Multiplied through by the sizes that is this sum, with everything measured from the
 	// place asked about.
-	InCircle inCircle(const Place& first, const Place& second, const Place& third, const Place& place) {
-		const glm::i64vec3 origin = directionOf(place);
-		const glm::i64vec3 toFirst = directionOf(first) - origin;
-		const glm::i64vec3 toSecond = directionOf(second) - origin;
-		const glm::i64vec3 toThird = directionOf(third) - origin;
+	InCircle inCircle(const SizedPlace& first, const SizedPlace& second, const SizedPlace& third, const SizedPlace& place) {
+		const glm::i64vec3 origin = directionOf(place.place);
+		const glm::i64vec3 toFirst = directionOf(first.place) - origin;
+		const glm::i64vec3 toSecond = directionOf(second.place) - origin;
+		const glm::i64vec3 toThird = directionOf(third.place) - origin;
 		const Normal	   secondThird = cross(toSecond, toThird);
-		const Int128	   placeSize = size(place);
 
 		using Wide = WideInteger<4>;
 		static_assert(4.0 * (0x1p41 * kLargestNumber) * kLargestVolume < 0x1p255);
-		const Wide sum = Wide(size(first) - placeSize) * Wide(dot(origin, secondThird)) +
-						 Wide(size(second) - placeSize) * Wide(dot(origin, cross(toThird, toFirst))) +
-						 Wide(size(third) - placeSize) * Wide(dot(origin, cross(toFirst, toSecond))) -
-						 Wide(placeSize) * Wide(dot(toFirst, secondThird));
+		const Wide sum = Wide(first.size - place.size) * Wide(dot(origin, secondThird)) +
+						 Wide(second.size - place.size) * Wide(dot(origin, cross(toThird, toFirst))) +
+						 Wide(third.size - place.size) * Wide(dot(origin, cross(toFirst, toSecond))) -
+						 Wide(place.size) * Wide(dot(toFirst, secondThird));
 		const int sign = sum.sign();
 		return sign > 0 ? InCircle::Inside : (sign < 0 ? InCircle::Outside : InCircle::OnCircle);
+	}
+
+	InCircle inCircle(const Place& first, const Place& second, const Place& third, const Place& place) {
+		return inCircle(
+			SizedPlace{first, size(first)}, SizedPlace{second, size(second)}, SizedPlace{third, size(third)}, SizedPlace{place, size(place)}
+		);
 	}
 
 	PlaceIntersection intersectSegments(const Planet& planet, const Segment& first, const Segment& second) {
