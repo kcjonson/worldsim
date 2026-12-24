@@ -4,6 +4,7 @@
 
 #include <ecs/World.h>
 #include <ecs/components/Location.h>
+#include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldGrid.h>
 
 #include <cassert>
@@ -27,7 +28,7 @@ namespace world_sim {
 		std::string notACoordinate(std::string_view text) {
 			return "'" + std::string(text) +
 				   "' is not a coordinate: give <east>,<south> in metres, optionally followed by @ and an anchor (landing, "
-				   "chunk:<sheet>,<column>,<row>, latlon:<latitude>,<longitude>, entity:<id>)";
+				   "chunk:<band>,<number>, latlon:<latitude>,<longitude>, entity:<id>)";
 		}
 
 		// A finite number and nothing else: strtod alone skips leading space and stops at trailing junk.
@@ -84,25 +85,8 @@ namespace world_sim {
 			return glm::dvec2(*east, *south);
 		}
 
-		const char* sheetName(world::Sheet sheet) {
-			switch (sheet) {
-				case world::Sheet::Main:
-					return "main";
-				case world::Sheet::North:
-					return "north";
-				case world::Sheet::South:
-					return "south";
-			}
-			return "main";
-		}
-
-		std::optional<world::Sheet> parseSheet(std::string_view text) {
-			for (const world::Sheet sheet : {world::Sheet::Main, world::Sheet::North, world::Sheet::South}) {
-				if (text == sheetName(sheet)) {
-					return sheet;
-				}
-			}
-			return std::nullopt;
+		std::string chunkAnchorText(std::int32_t band, std::int32_t number) {
+			return std::string(kChunkPrefix) + std::to_string(band) + "," + std::to_string(number);
 		}
 
 		// An anchor, or the reason it is not one.
@@ -113,17 +97,17 @@ namespace world_sim {
 			}
 			if (text.starts_with(kChunkPrefix)) {
 				const std::vector<std::string_view> parts = splitCommas(text.substr(kChunkPrefix.size()));
-				const std::optional<world::Sheet>	sheet = parts.size() == 3 ? parseSheet(parts[0]) : std::nullopt;
-				const std::optional<std::int64_t>	column = parts.size() == 3 ? parseInteger(parts[1]) : std::nullopt;
-				const std::optional<std::int64_t>	row = parts.size() == 3 ? parseInteger(parts[2]) : std::nullopt;
+				const std::optional<std::int64_t>	band = parts.size() == 2 ? parseInteger(parts[0]) : std::nullopt;
+				const std::optional<std::int64_t>	number = parts.size() == 2 ? parseInteger(parts[1]) : std::nullopt;
 				constexpr std::int64_t				kLeast = std::numeric_limits<std::int32_t>::min();
 				constexpr std::int64_t				kMost = std::numeric_limits<std::int32_t>::max();
-				if (!sheet || !column || !row || *column < kLeast || *column > kMost || *row < kLeast || *row > kMost) {
-					error = "'" + std::string(text) + "' is not a chunk: give chunk:<main|north|south>,<column>,<row> in whole numbers";
+				if (!band || !number || *band < kLeast || *band > kMost || *number < kLeast || *number > kMost) {
+					error = "'" + std::string(text) + "' is not a chunk: give chunk:<band>,<number> in whole numbers";
 					return std::nullopt;
 				}
 				anchor.kind = DevAnchor::Kind::Chunk;
-				anchor.chunk = world::ChunkCoordinate(*sheet, static_cast<std::int32_t>(*column), static_cast<std::int32_t>(*row));
+				anchor.band = static_cast<std::int32_t>(*band);
+				anchor.number = static_cast<std::int32_t>(*number);
 				return anchor;
 			}
 			if (text.starts_with(kLatLonPrefix)) {
@@ -187,7 +171,7 @@ namespace world_sim {
 	}
 
 	std::string devChunkText(world::ChunkCoordinate chunk) {
-		return std::string(kChunkPrefix) + sheetName(chunk.sheet()) + "," + std::to_string(chunk.column()) + "," + std::to_string(chunk.row());
+		return chunkAnchorText(chunk.band(), chunk.number());
 	}
 
 	std::string devCoordinateText(const DevCoordinate& coordinate) {
@@ -196,7 +180,7 @@ namespace world_sim {
 			case DevAnchor::Kind::Landing:
 				break;
 			case DevAnchor::Kind::Chunk:
-				anchor = devChunkText(coordinate.anchor.chunk);
+				anchor = chunkAnchorText(coordinate.anchor.band, coordinate.anchor.number);
 				break;
 			case DevAnchor::Kind::LatLon:
 				anchor = std::string(kLatLonPrefix) + doubleText(coordinate.anchor.latitude) + "," + doubleText(coordinate.anchor.longitude);
@@ -226,12 +210,14 @@ namespace world_sim {
 		switch (coordinate.anchor.kind) {
 			case DevAnchor::Kind::Landing:
 				break;
-			case DevAnchor::Kind::Chunk:
-				if (!grid.contains(coordinate.anchor.chunk)) {
+			case DevAnchor::Kind::Chunk: {
+				const std::optional<world::ChunkCoordinate> chunk = grid.chunkNamed(coordinate.anchor.band, coordinate.anchor.number);
+				if (!chunk) {
 					return {.error = devCoordinateText({.anchor = coordinate.anchor}) + " is not a chunk of the world's grid"};
 				}
-				anchor = world::WorldPoint(coordinate.anchor.chunk, glm::dvec2(0.0));
+				anchor = world::Frame(*chunk).point(glm::dvec2(0.0));
 				break;
+			}
 			case DevAnchor::Kind::LatLon:
 				return {
 					.error = devCoordinateText({.anchor = coordinate.anchor}) +
@@ -248,7 +234,7 @@ namespace world_sim {
 			}
 		}
 		if (grid.leaves(anchor, coordinate.offsetMeters)) {
-			return {.error = devCoordinateText(coordinate) + " is past the edge of its sheet"};
+			return {.error = devCoordinateText(coordinate) + " is past the edge of the world"};
 		}
 		return {.point = anchor + coordinate.offsetMeters};
 	}
@@ -311,10 +297,9 @@ namespace world_sim {
 
 	std::string devPointJson(world::WorldPoint point) {
 		const world::ChunkCoordinate chunk = point.chunk();
-		const glm::dvec2			 inChunk = point.metersInChunk();
+		const glm::dvec2			 inChunk = world::Frame(chunk).metersExact(point);
 		const glm::dvec2			 fromLanding = devMetersFromLanding(point);
-		return std::string("{\"sheet\":\"") + sheetName(point.sheet()) + "\",\"chunk\":[" + std::to_string(chunk.column()) + "," +
-			   std::to_string(chunk.row()) + "],\"inChunk\":[" + jsonNumber(inChunk.x) + "," + jsonNumber(inChunk.y) + "],\"fromLanding\":[" +
+		return "{\"chunk\":[" + std::to_string(chunk.band()) + "," + std::to_string(chunk.number()) + "],\"inChunk\":[" + jsonNumber(inChunk.x) + "," + jsonNumber(inChunk.y) + "],\"fromLanding\":[" +
 			   doubleText(fromLanding.x) + "," + doubleText(fromLanding.y) + "]}";
 	}
 

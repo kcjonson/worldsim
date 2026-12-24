@@ -22,10 +22,9 @@
 #include <world/chunk/TileBiomes.h>
 #include <world/coordinates/Nanometers.h>
 
-#include <array>
+#include <algorithm>
 #include <exception>
 #include <memory>
-#include <optional>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -60,8 +59,8 @@ namespace assets {
 			placementContext.getBiome = [this](uint16_t x, uint16_t y) {
 				return chunk.getTile(x, y).primaryBiome;
 			};
-			placementContext.neighborBiome = [this](int32_t columnSteps, int32_t rowSteps, uint16_t x, uint16_t y) {
-				return neighborBiomes(columnSteps, rowSteps).at(x, y).primary;
+			placementContext.neighborBiome = [this](world::ChunkCoordinate neighbor, uint16_t x, uint16_t y) {
+				return neighborBiomes(neighbor).at(x, y).primary;
 			};
 			// The rings are millimetres in the chunk's frame: the spot to the nanometre, then the nearest millimetre, as
 			// Frame::millimeters takes a point
@@ -70,13 +69,9 @@ namespace assets {
 				using world::nanometers::toMillimeters;
 				return water.isInsideWater({toMillimeters(fromMeters(metersInChunk.x)), toMillimeters(fromMeters(metersInChunk.y))});
 			};
-			// The render tiles are numbered by whole tiles on the sheet: the spot finds its tile in the chunk, and the
-			// chunk's corner tile is added in integers
 			placementContext.landSurface = [this](glm::dvec2 metersInChunk) {
-				world::TilePoint at = world::tilePointOf(metersInChunk.x, metersInChunk.y);
-				at.x += static_cast<int64_t>(chunk.coordinate().column()) * world::kChunkSize;
-				at.y += static_cast<int64_t>(chunk.coordinate().row()) * world::kChunkSize;
-				return world::evaluateSurfaceField(land, at, landParams, landLattices).surface;
+				const world::WorldPoint point(chunk.worldGrid(), chunk.coordinate(), metersInChunk);
+				return world::evaluateSurfaceField(land, chunk.renderTileAt(point), landParams, landLattices).surface;
 			};
 		}
 
@@ -89,26 +84,10 @@ namespace assets {
 		[[nodiscard]] const ChunkPlacementContext& context() const { return placementContext; }
 
 	  private:
-		// Steps each in [-1, 1], numbered row by row from the north-west
-		[[nodiscard]] static size_t neighborIndex(int32_t columnSteps, int32_t rowSteps) {
-			return static_cast<size_t>((rowSteps + 1) * 3 + columnSteps + 1);
-		}
-
-		// A neighbour's tile biomes, picked as the neighbour picks its own (world::ChunkNeighborhood's numbering), from
-		// the corner biomes the chunk's sample holds for it, built on first use
-		const world::ChunkBiomes& neighborBiomes(int32_t columnSteps, int32_t rowSteps) {
-			std::optional<world::ChunkBiomes>& biomes = neighbors[neighborIndex(columnSteps, rowSteps)];
-			if (!biomes) {
-				const world::ChunkSampleResult& sample = chunk.biomeData();
-				const world::ChunkCoordinate	neighbor = chunk.worldGrid().marginNeighbor(chunk.coordinate(), columnSteps, rowSteps);
-				biomes.emplace(
-					chunk.worldGrid(),
-					neighbor,
-					columnSteps == 0 && rowSteps == 0 ? sample.cornerBiomes : sample.neighborCornerBiomes(columnSteps, rowSteps),
-					chunk.worldSeed()
-				);
-			}
-			return *biomes;
+		// Built on first use: a chunk with no relationships to test never asks
+		const world::ChunkBiomes& neighborBiomes(world::ChunkCoordinate neighbor) {
+			const auto found = std::ranges::find(neighbors, neighbor, &std::pair<world::ChunkCoordinate, world::ChunkBiomes>::first);
+			return found != neighbors.end() ? found->second : neighbors.emplace_back(neighbor, chunk.neighborBiomes(neighbor)).second;
 		}
 
 		const world::Chunk&								 chunk;
@@ -116,7 +95,7 @@ namespace assets {
 		const world::TerrainPolygonQuery				 water;
 		const world::RenderTileView						 land;
 		const world::LandWarpLattices					 landLattices;
-		std::array<std::optional<world::ChunkBiomes>, 9> neighbors;
+		std::vector<std::pair<world::ChunkCoordinate, world::ChunkBiomes>> neighbors;
 		ChunkPlacementContext							 placementContext;
 	};
 
@@ -182,7 +161,7 @@ namespace assets {
 					chunksInProgress.erase(coord);
 					if (executor.getChunkIndex(coord) != nullptr) {
 						executor.unloadChunk(coord);
-						LOG_DEBUG(Engine, "Unloaded placement data for chunk (%d, %d)", coord.column(), coord.row());
+						LOG_DEBUG(Engine, "Unloaded placement data for chunk %s", world::chunkText(coord).c_str());
 					}
 				} else if (change.kind == world::ChunkChangeKind::GroundRebuilt) {
 					// Placement read the old ground: drop it and place the rebuilt chunk afresh.
@@ -258,7 +237,7 @@ namespace assets {
 				publish(coord, job.take());
 				return true;
 			} catch (const std::exception& failure) {
-				LOG_ERROR(Engine, "Placement of chunk (%d, %d) failed: %s", coord.column(), coord.row(), failure.what());
+				LOG_ERROR(Engine, "Placement of chunk %s failed: %s", world::chunkText(coord).c_str(), failure.what());
 				return false;
 			}
 		}

@@ -3,7 +3,7 @@
 // A dev coordinate: an anchor plus an offset in metres east and south of it (world-coordinates.md section 10).
 //
 //     12,8                       12 m east and 8 m south of the landing
-//     12,8@chunk:main,3,-2       from the north-west corner of chunk (3,-2) on the main sheet
+//     12,8@chunk:4603,3752       from the corner of chunk 3752 of band 4603
 //     0,5@entity:42              5 m south of entity 42
 //     entity:42                  the entity itself; an anchor alone has no offset
 //     landing                    the landing point
@@ -34,7 +34,8 @@ namespace world_sim {
 	struct DevAnchor {
 		enum class Kind : std::uint8_t { Landing, Chunk, LatLon, Entity };
 		Kind				   kind = Kind::Landing;
-		world::ChunkCoordinate chunk;			// Chunk
+		std::int32_t		   band = 0;		// Chunk (ChunkCoordinate::band)
+		std::int32_t		   number = 0;		// Chunk
 		double				   latitude = 0.0;	// LatLon, degrees
 		double				   longitude = 0.0; // LatLon, degrees
 		ecs::EntityID		   entity = ecs::kInvalidEntity;
@@ -56,7 +57,7 @@ namespace world_sim {
 	};
 	DevCoordinateParse parseDevCoordinate(std::string_view text);
 
-	/// The chunk anchor that names `chunk`: chunk:<sheet>,<column>,<row>.
+	/// The chunk anchor that names `chunk`: chunk:<band>,<number>.
 	std::string devChunkText(world::ChunkCoordinate chunk);
 
 	/// The text that parses back to the coordinate: the offset (omitted when zero on a named anchor) and the anchor
@@ -78,7 +79,7 @@ namespace world_sim {
 		std::string					   error;
 	};
 
-	/// The point a coordinate names on the active grid. Refused: a chunk not on the grid, an entity with no place,
+	/// The point a coordinate names on the active grid. Refused: a chunk the world has none of, an entity with no place,
 	/// latitude and longitude (until the grid maps them), and an offset that leaves the sheet.
 	DevPoint resolveDevCoordinate(const DevCoordinate& coordinate, const EntityPlace& entityPlace);
 	DevPoint parseDevPoint(std::string_view text, const EntityPlace& entityPlace);
@@ -112,7 +113,7 @@ namespace world_sim {
 	world::WorldPoint devPointFromLanding(glm::dvec2 eastSouthMeters);
 	glm::dvec2		  devMetersFromLanding(world::WorldPoint point);
 
-	/// A point for a state view: {"sheet","chunk":[column,row], the chunk the point lies in (point.chunk()),
+	/// A point for a state view: {"chunk":[band,number], the chunk the point lies in (point.chunk()),
 	/// "inChunk":[east,south] to the millimetre, "fromLanding":[east,south] to the nanometre}.
 	std::string devPointJson(world::WorldPoint point);
 

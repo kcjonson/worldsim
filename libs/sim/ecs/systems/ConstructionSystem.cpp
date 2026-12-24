@@ -289,17 +289,11 @@ namespace ecs {
 		for (const FootprintBounds& site : m_sitesEnteringConstruction) {
 			const SiteBox box = siteBoxOf(site, reach);
 			for (const world::ChunkCoordinate& coord : chunksUnder(site, reach)) {
-				const auto* chunkIndex = m_placementExecutor->getChunkIndex(coord);
-				if (chunkIndex == nullptr) {
-					continue;
-				}
 				// Copied out first: a removal moves the entities the query points at.
 				standing.clear();
-				const world::WorldGrid& grid = m_placementExecutor->placedGrid();
-				for (const auto* placed : chunkIndex->queryBox(assets::metersInChunk(grid, coord, box.low), box.size)) {
-					const world::WorldPoint at = placed->point(grid, coord);
-					if (site.overlappedBy(assetRegistry, at, *placed)) {
-						standing.push_back({placed->defName, at});
+				for (const assets::PlacementExecutor::PlacedHit& hit : m_placementExecutor->placedIn(coord, box.low, box.size)) {
+					if (site.overlappedBy(assetRegistry, hit.point, *hit.entity)) {
+						standing.push_back({hit.entity->defName, hit.point});
 					}
 				}
 				for (const Standing& gone : standing) {
@@ -520,14 +514,12 @@ namespace ecs {
 		const SiteBox box = siteBoxOf(bounds, reach);
 		for (const world::ChunkCoordinate& coord : chunksUnder(bounds, reach)) {
 			// A chunk whose flora isn't placed yet may hold a blocker: not known clear, so the site waits.
-			const auto* chunkIndex = chunkManager->placed(coord) ? m_placementExecutor->getChunkIndex(coord) : nullptr;
-			if (chunkIndex == nullptr) {
+			if (!chunkManager->placed(coord) || m_placementExecutor->getChunkIndex(coord) == nullptr) {
 				scan.unplacedChunk = true;
 				continue;
 			}
-			const world::WorldGrid& grid = m_placementExecutor->placedGrid();
-			for (const auto* placed : chunkIndex->queryBox(assets::metersInChunk(grid, coord, box.low), box.size)) {
-				check(assetRegistry.getDefNameId(placed->defName), placed->point(grid, coord), *placed);
+			for (const assets::PlacementExecutor::PlacedHit& hit : m_placementExecutor->placedIn(coord, box.low, box.size)) {
+				check(assetRegistry.getDefNameId(hit.entity->defName), hit.point, *hit.entity);
 			}
 		}
 		return scan;

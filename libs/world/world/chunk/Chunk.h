@@ -96,8 +96,10 @@ struct TileData {
 	uint8_t waterDepth = 0;             ///< 1 byte - cosmetic water depth (0=land/shallowest, 255=deepest); data only, the renderer paints depth from the distance field
 };
 
+class ChunkBiomes;
 class ExtendedTiles;
 class TerrainPolygonQuery;
+struct TilePoint;
 
 /// What only the drawing of a chunk reads: the ground's macro texture and the terrain distance field. Built from the
 /// chunk's ground (Chunk::buildView) on a chunk job when the chunk comes into the camera's view, and dropped when it
@@ -194,6 +196,9 @@ class Chunk {
 	/// chunk as from any other.
 	[[nodiscard]] RenderTileView renderTiles() const { return chunkRenderTiles(m_coord, m_renderData); }
 
+	/// Where a place in or beside this chunk stands on its render tiles, as evaluateSurfaceField takes it.
+	[[nodiscard]] TilePoint renderTileAt(WorldPoint point) const;
+
 	/// The render tiles as a raw kRenderTilesSide^2 array, row-major, uploaded as the
 	/// chunk's tile-data texture by ChunkRenderer.
 	[[nodiscard]] const TileRenderData* renderData() const { return m_renderData.data(); }
@@ -222,6 +227,10 @@ class Chunk {
 
 	/// The biome of the ground at a world point in this chunk.
 	[[nodiscard]] Biome biomeAt(WorldPoint point) const;
+
+	/// The biomes of one of the chunks beside this one (WorldGrid::neighbors), as that chunk picks its own, from what
+	/// this chunk was sampled with: it need not be loaded.
+	[[nodiscard]] ChunkBiomes neighborBiomes(ChunkCoordinate neighbor) const;
 
 	/// Whether a world point in this chunk lies in its water, and how far it is from the water (up to
 	/// `searchMm`): the stored rings read in the chunk's frame, the one way a point reaches them.

@@ -79,6 +79,7 @@
 #include <world/chunk/GeneratedWorldSampler.h>
 #include <world/chunk/IWorldSampler.h>
 #include <world/chunk/TerrainPolygonQuery.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include <benchmark/benchmark.h>
 #include <test-support/RepoRoot.h>
@@ -401,14 +402,12 @@ namespace {
 		// Swaps the obstacle field's placement for placement holding nothing over the loaded chunks, for a
 		// scenario that measures ground alone.
 		void placeNothing(world::ChunkManager& chunks) {
-			world::ChunkCoordinate lo{world::Sheet::Main, std::numeric_limits<std::int32_t>::max(), std::numeric_limits<std::int32_t>::max()};
-			world::ChunkCoordinate hi{world::Sheet::Main, std::numeric_limits<std::int32_t>::min(), std::numeric_limits<std::int32_t>::min()};
+			std::vector<world::ChunkCoordinate> loaded;
 			for (const world::Chunk* chunk : chunks.getLoadedChunks()) {
-				lo = {world::Sheet::Main, std::min(lo.column(), chunk->coordinate().column()), std::min(lo.row(), chunk->coordinate().row())};
-				hi = {world::Sheet::Main, std::max(hi.column(), chunk->coordinate().column()), std::max(hi.row(), chunk->coordinate().row())};
+				loaded.push_back(chunk->coordinate());
 			}
 			placement = std::make_unique<assets::PlacementExecutor>(assets::AssetRegistry::Get());
-			ecs::placeNothingElsewhere(*placement, lo, hi);
+			ecs::placeNothingElsewhere(*placement, loaded);
 			nav.setPlacementData(placement.get());
 		}
 
@@ -1705,7 +1704,7 @@ namespace {
 						if (std::max(std::abs(dx), std::abs(dy)) != r) {
 							continue;
 						}
-						const world::ChunkCoordinate coord = world::WorldGrid::active().neighbor(home, dx, dy).value();
+						const world::ChunkCoordinate coord = world::test::chunkFrom(home, dx, dy);
 						std::shared_ptr<const world::Chunk> chunk = chunks.sharedChunk(coord);
 						if (chunk == nullptr) {
 							state.SkipWithError("chunk not ready");

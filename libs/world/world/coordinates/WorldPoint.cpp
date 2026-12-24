@@ -71,11 +71,15 @@ namespace world {
 	}
 
 	WorldPoint::Nanometers WorldPoint::difference(WorldPoint from, WorldPoint to) {
+		return difference(WorldGrid::active(), from, to);
+	}
+
+	WorldPoint::Nanometers WorldPoint::difference(const WorldGrid& grid, WorldPoint from, WorldPoint to) {
 		assert(from.sheet() == to.sheet() && "crossing sheets needs WorldGrid::across, which arrives with the caps");
 		const Nanometers  start = from.nanometers();
 		const Nanometers  end = to.nanometers();
 		Nanometers		  gap{.x = end.x - start.x, .y = end.y - start.y};
-		const SheetExtent extent = WorldGrid::active().extent(from.sheet());
+		const SheetExtent extent = grid.extent(from.sheet());
 		const std::int64_t width = extent.highX;
 		if (gap.x > width / 2) {
 			gap.x -= width;

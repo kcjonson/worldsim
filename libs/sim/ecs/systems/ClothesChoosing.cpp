@@ -177,17 +177,15 @@ namespace ecs {
 			if (remembered == nullptr) {
 				return {};
 			}
-			const auto reach = static_cast<std::int64_t>(std::ceil(within / kMemoryCellMeters));
+			std::vector<world::WorldCell> cells;
 			for (const world::WorldPoint place : places) {
-				const world::WorldCell centre = memoryCellOf(place);
-				for (std::int64_t rows = -reach; rows <= reach; ++rows) {
-					for (std::int64_t columns = -reach; columns <= reach; ++columns) {
-						const MemoryCell* cell = remembered->cellAt(memoryCellStepped(centre, {.columns = columns, .rows = rows}));
-						for (const PlaceKey& key : cell != nullptr ? std::span<const PlaceKey>(cell->keys) : std::span<const PlaceKey>()) {
-							const float meters = metersApart(place, memory.getWorldEntity(key)->position);
-							if (meters <= within) {
-								near.emplace_back(meters, key);
-							}
+				world::WorldGrid::active().cellsNear(place, within, kMemoryCellSize, cells);
+				for (const world::WorldCell& at : cells) {
+					const MemoryCell* cell = remembered->cellAt(at);
+					for (const PlaceKey& key : cell != nullptr ? std::span<const PlaceKey>(cell->keys) : std::span<const PlaceKey>()) {
+						const float meters = metersApart(place, memory.getWorldEntity(key)->position);
+						if (meters <= within) {
+							near.emplace_back(meters, key);
 						}
 					}
 				}

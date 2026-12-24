@@ -1929,10 +1929,10 @@ TEST(PlacementSpawnGate, SpawnedPoolsAreTheSamePerPlaceAndDistinctBetweenPlaces)
 	tree.capabilities.harvestable = harvestable;
 	assets::AssetRegistry::Get().registerTestDefinition(tree);
 
-	const std::vector<uint32_t> atLanding = spawnedPools({world::Sheet::Main, 0, 0});
-	const std::vector<uint32_t> farOut = spawnedPools({world::Sheet::Main, 19532, 0});
-	EXPECT_EQ(spawnedPools({world::Sheet::Main, 0, 0}), atLanding) << "spawns at one place rolled different pools";
-	EXPECT_EQ(spawnedPools({world::Sheet::Main, 19532, 0}), farOut) << "spawns at one place rolled different pools";
+	const std::vector<uint32_t> atLanding = spawnedPools(world::test::chunkAt(0, 0));
+	const std::vector<uint32_t> farOut = spawnedPools(world::test::chunkAt(19532, 0));
+	EXPECT_EQ(spawnedPools(world::test::chunkAt(0, 0)), atLanding) << "spawns at one place rolled different pools";
+	EXPECT_EQ(spawnedPools(world::test::chunkAt(19532, 0)), farOut) << "spawns at one place rolled different pools";
 	std::vector<uint32_t> everyPool = atLanding;
 	everyPool.insert(everyPool.end(), farOut.begin(), farOut.end());
 	EXPECT_EQ(std::set<uint32_t>(everyPool.begin(), everyPool.end()).size(), everyPool.size()) << "two places rolled one pool";

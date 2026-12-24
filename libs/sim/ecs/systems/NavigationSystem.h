@@ -517,15 +517,6 @@ class NavigationSystem : public ISystem {
 	using RingId = geometry::nav::RingId;
 	using DoorId = geometry::nav::DoorId;
 
-	struct ChunkLess {
-		bool operator()(const world::ChunkCoordinate& a, const world::ChunkCoordinate& b) const {
-			if (a.sheet() != b.sheet()) {
-				return a.sheet() < b.sheet();
-			}
-			return a.row() != b.row() ? a.row() < b.row() : a.column() < b.column();
-		}
-	};
-
 	// A chunk whose water is gathered: its rings (kGatheredRing until joined).
 	struct ChunkWater {
 		std::vector<RingId> rings;
@@ -752,7 +743,7 @@ class NavigationSystem : public ISystem {
 
 	geometry::nav::PatchableMesh detailMesh;
 
-	std::map<world::ChunkCoordinate, ChunkWater, ChunkLess> water;
+	std::map<world::ChunkCoordinate, ChunkWater> water;
 
 	std::uint64_t		  wallsVersion = UINT64_MAX;
 	// Read by the stand-point and clearance queries; resolved again when the construction world or its version moves.

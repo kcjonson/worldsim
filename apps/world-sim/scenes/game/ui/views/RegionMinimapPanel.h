@@ -9,9 +9,9 @@
 
 #include <theme/Panel.h>
 
-#include <cedar/graphics/Rect.h>
 #include <cedar/math/Types.h>
 
+#include <array>
 #include <vector>
 
 namespace world_sim {
@@ -28,8 +28,9 @@ namespace world_sim {
 
 		// Once: the map window's centre, and the landing coordinates its label shows.
 		void setContext(cedar::Vec2 crashSite, double latDeg, double lonDeg);
-		// Each frame: the camera's visible rect and the colonists' dots, in the metres of the crash site's.
-		void updateData(const cedar::Rect& visibleRect, const std::vector<cedar::Vec2>& colonistDots);
+		// Each frame: the ground under the view's four corners, in order round it, and the colonists' dots, in the metres of
+		// the crash site's.
+		void updateData(const std::array<cedar::Vec2, 4>& viewCorners, const std::vector<cedar::Vec2>& colonistDots);
 
 		[[nodiscard]] const char* typeName() const override { return "RegionMinimapPanel"; }
 

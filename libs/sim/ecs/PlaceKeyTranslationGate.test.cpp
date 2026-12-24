@@ -106,41 +106,39 @@ namespace ecs {
 	TEST(PlaceKeyTranslationGate, WholeChunkShiftsKeyTheSameThingsTheSame) {
 		// At the landing the origin is the landing itself, where a cut that truncates toward zero joins the cells
 		// either side of each axis.
-		const Trace base = runScenario({world::Sheet::Main, 0, 0});
+		const Trace base = runScenario(world::test::chunkAt(0, 0));
 		EXPECT_EQ(base.sameKey, expectedSameKey());
 		EXPECT_EQ(base.remembered, 10U) << "four things share one cell and three pairs share others";
 		EXPECT_FALSE(base.knownAfterForgetting[0]);
 		EXPECT_TRUE(base.knownAfterForgetting[1]) << "a thing 10 cm east of a forgotten one is still known";
 		EXPECT_FALSE(base.knownAfterForgetting[15]) << "forgetting one forgets the other in its cell";
 
-		expectSame("Earth-sized main sheet, north-west of the sheet's zero", {world::Sheet::Main, -1, -1}, base);
-		expectSame("Earth-sized main sheet, a few chunks over", {world::Sheet::Main, 8, -2}, base);
-		expectSame("Earth-sized main sheet, 3,000 km east and 1,000 km north", {world::Sheet::Main, 6003, -1998}, base);
-		expectSame("Earth-sized main sheet, just over 10,000 km east", {world::Sheet::Main, 19532, 0}, base);
+		expectSame("Earth-sized main sheet, north-west of the sheet's zero", world::test::chunkAt(-1, -1), base);
+		expectSame("Earth-sized main sheet, a few chunks over", world::test::chunkAt(8, -2), base);
+		expectSame("Earth-sized main sheet, 3,000 km east and 1,000 km north", world::test::chunkAt(6003, -1998), base);
+		expectSame("Earth-sized main sheet, just over 10,000 km east", world::test::chunkAt(19532, 0), base);
 
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
-		expectSame("small wrapping sheet", {world::Sheet::Main, 5, 3}, base);
-		expectSame("small wrapping sheet, astride the seam meridian", {world::Sheet::Main, 0, -2}, base);
-		expectSame("small wrapping sheet, the origin in the last column", {world::Sheet::Main, world::test::kSmallSheetColumns - 1, -2}, base);
+		expectSame("small wrapping sheet", world::test::chunkAt(5, 3), base);
+		expectSame("small wrapping sheet, astride the seam meridian", world::test::chunkAt(0, -2), base);
+		expectSame("small wrapping sheet, the origin in the last column", world::test::chunkAt(world::test::kSmallSheetColumns - 1, -2), base);
 	}
 
 	TEST(PlaceKeyTranslationGate, AThingAcrossTheSeamHasOneKey) {
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
-		const world::WorldPoint		  westOfTheSeam = world::test::TestPoints{world::test::origin({world::Sheet::Main, 0, -2})}(-0.05, 0.25);
-		const world::WorldPoint		  inTheLastColumn = world::test::TestPoints{world::test::origin({world::Sheet::Main, world::test::kSmallSheetColumns - 1, -2})}(511.95, 0.25);
+		const world::WorldPoint		  westOfTheSeam = world::test::TestPoints{world::test::origin(world::test::chunkAt(0, -2))}(-0.05, 0.25);
+		const world::WorldPoint		  inTheLastColumn = world::test::TestPoints{world::test::origin(world::test::chunkAt(world::test::kSmallSheetColumns - 1, -2))}(511.95, 0.25);
 		EXPECT_EQ(westOfTheSeam, inTheLastColumn);
 		EXPECT_EQ(placeKey(westOfTheSeam, 1), placeKey(inTheLastColumn, 1));
-		EXPECT_NE(placeKey(westOfTheSeam, 1), placeKey(world::test::TestPoints{world::test::origin({world::Sheet::Main, 0, -2})}(0.05, 0.25), 1));
+		EXPECT_NE(placeKey(westOfTheSeam, 1), placeKey(world::test::TestPoints{world::test::origin(world::test::chunkAt(0, -2))}(0.05, 0.25), 1));
 	}
 
-	// The key is the cell and the definition themselves: one column and row on two sheets are two places.
+	// The key is the cell and the definition themselves: one spot of two sheets is two places.
 	TEST(PlaceKeyTranslationGate, KeysTellSheetsApart) {
 		const geometry::Vec2i64 spot{1'250, -730};
 		const PlaceKey			onMain = placeKey(world::WorldPoint::fromMillimeters(world::Sheet::Main, spot), 1);
 		const PlaceKey			onNorth = placeKey(world::WorldPoint::fromMillimeters(world::Sheet::North, spot), 1);
 		const PlaceKey			onSouth = placeKey(world::WorldPoint::fromMillimeters(world::Sheet::South, spot), 1);
-		EXPECT_EQ(onNorth.column, onMain.column);
-		EXPECT_EQ(onNorth.row, onMain.row);
 		EXPECT_NE(onMain, onNorth);
 		EXPECT_NE(onMain, onSouth);
 		EXPECT_NE(onNorth, onSouth);

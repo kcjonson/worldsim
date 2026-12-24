@@ -39,9 +39,7 @@ namespace world_sim {
 	}
 
 	void BadgeClusters::build() {
-		const auto key = [](const Entry& entry) {
-			return std::tuple(static_cast<int>(entry.cell.sheet), entry.cell.column, entry.cell.row, entry.group, entry.badge);
-		};
+		const auto key = [](const Entry& entry) { return std::tuple(entry.cell, entry.group, entry.badge); };
 		std::ranges::sort(entries, {}, key);
 		merged.clear();
 		memberBadges.clear();
@@ -74,10 +72,8 @@ namespace world_sim {
 			}
 			return;
 		}
-		// From the cell's corner, which is on the millimetre lattice: a cell is a whole number of millimetres.
-		const int64_t			side = cellSize.nanometers() / 1'000'000;
-		const world::WorldPoint corner =
-			world::WorldPoint::fromMillimeters(cell.front().cell.sheet, {cell.front().cell.column * side, cell.front().cell.row * side});
+		const double			side = static_cast<double>(cellSize.nanometers()) * 1e-9;
+		const world::WorldPoint corner = world::WorldGrid::active().cellCenter(cell.front().cell, cellSize) + glm::dvec2(side * -0.5);
 		glm::vec2 sum{0.0F};
 		glm::vec2 low{std::numeric_limits<float>::max()};
 		glm::vec2 high{std::numeric_limits<float>::lowest()};
@@ -91,7 +87,7 @@ namespace world_sim {
 			memberBadges.push_back(entry.badge);
 		}
 		// Held a radius in from each edge, so merged badges in neighbouring cells stand at least a diameter apart.
-		const float		sideMeters = static_cast<float>(side) * 0.001F;
+		const float		sideMeters = static_cast<float>(side);
 		const float		inset = std::min(diameter, sideMeters) * 0.5F;
 		const glm::vec2 centre = glm::clamp(sum / static_cast<float>(cell.size()), glm::vec2(inset), glm::vec2(sideMeters - inset));
 		cluster.centre = corner + centre;

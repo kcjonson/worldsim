@@ -37,7 +37,7 @@ namespace bench {
 				return {.error = "the planet at " + planetPath.string() + " failed to load"};
 			}
 			const std::optional<world::WorldGrid> sheet = world::WorldGrid::planet(found.planet->derived.planetRadiusMeters);
-			if (!sheet || sheet->columnsAround() != world::WorldGrid::active().columnsAround()) {
+			if (!sheet || *sheet != world::WorldGrid::active()) {
 				return {.error = "the planet is not the size of the benches' grid"};
 			}
 			assets::AssetRegistry& registry = assets::AssetRegistry::Get();

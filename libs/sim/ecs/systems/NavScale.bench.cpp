@@ -24,6 +24,7 @@
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/GeneratedWorldSampler.h>
 #include <world/coordinates/WorldPoint.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include <benchmark/benchmark.h>
 
@@ -88,15 +89,15 @@ namespace {
 	};
 
 	std::vector<world::ChunkCoordinate> spiral(world::ChunkCoordinate centre, int side) {
-		std::vector<world::ChunkCoordinate> out;
+		std::vector<std::pair<int, world::ChunkCoordinate>> chunksByRing;
 		for (int y = -side / 2; y < side - side / 2; ++y) {
 			for (int x = -side / 2; x < side - side / 2; ++x) {
-				out.push_back({world::Sheet::Main, centre.column() + x, centre.row() + y});
+				chunksByRing.emplace_back(std::max(std::abs(x), std::abs(y)), world::test::chunkFrom(centre, x, y));
 			}
 		}
-		std::stable_sort(out.begin(), out.end(), [centre](world::ChunkCoordinate a, world::ChunkCoordinate b) {
-			return std::max(std::abs(a.column() - centre.column()), std::abs(a.row() - centre.row())) < std::max(std::abs(b.column() - centre.column()), std::abs(b.row() - centre.row()));
-		});
+		std::ranges::stable_sort(chunksByRing, {}, &std::pair<int, world::ChunkCoordinate>::first);
+		std::vector<world::ChunkCoordinate> out;
+		std::ranges::transform(chunksByRing, std::back_inserter(out), &std::pair<int, world::ChunkCoordinate>::second);
 		return out;
 	}
 
@@ -134,8 +135,8 @@ namespace {
 	const Region* openRegion() {
 		static const Region region = [] {
 			Region out;
-			out.start = world::WorldPoint({world::Sheet::Main, 0, 0}, glm::dvec2(256.0));
-			for (const world::ChunkCoordinate coord : spiral({world::Sheet::Main, 0, 0}, 32)) {
+			out.start = world::WorldPoint(world::test::chunkAt(0, 0), glm::dvec2(256.0));
+			for (const world::ChunkCoordinate coord : spiral(world::test::chunkAt(0, 0), 32)) {
 				out.chunks.push_back({coord, {chunkGround(coord)}, 0});
 			}
 			return out;

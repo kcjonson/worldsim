@@ -1,5 +1,6 @@
 #include "assets/placement/FloraMeasure.h"
 
+#include <world/coordinates/WorldPointTestSupport.h>
 #include <gtest/gtest.h>
 #include <cmath>
 #include <limits>
@@ -15,7 +16,7 @@ namespace assets {
 		const std::vector<geometry::Ring> kSquareCrown{{{-1000, -1000}, {1000, -1000}, {1000, 1000}, {-1000, 1000}}};
 
 		// Every tree stands in the chunk at the sheet's zero, which the rects are measured from.
-		constexpr world::ChunkCoordinate kChunk{world::Sheet::Main, 0, 0};
+		constexpr world::ChunkCoordinate kChunk = world::test::chunkAt(0, 0);
 
 		const std::vector<geometry::Ring>* squareCrowns(const PlacedEntity& /*tree*/) {
 			return &kSquareCrown;
