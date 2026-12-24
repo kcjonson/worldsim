@@ -211,7 +211,12 @@ namespace ecs {
 	}
 
 	void ActionSystem::settleTakenOff(const Actor& actor, Goods garment) {
-		const EntityID	   item = garment.uniqueItems().front();
+		const EntityID item = garment.uniqueItems().front();
+		// One given to somebody else while it was on lies here for them.
+		if (!mayTake(*world, actor.entity, item)) {
+			storeOrDrop(*world, std::move(garment), actor.position, m_onDropResource);
+			return;
+		}
 		const PutAwayPlace place = whereItGoes(*world, actor.entity, item, putAwayWithin(*world, *chainWiring.library, actor.entity));
 		if (place.kind == PutAwayPlace::Kind::OnThem) {
 			garment = actor.inventory.addItem(std::move(garment));

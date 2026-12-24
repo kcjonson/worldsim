@@ -2,9 +2,11 @@
 <!-- Changing clothes: a colonist who has garments to put on or take off goes through them between jobs, one chain a
      garment. See /docs/technical/queries-and-chains.md (Changing clothes). -->
 <behavior id="dressing" label="Changing clothes">
-  <!-- putAwayWithin is metres. -->
+  <!-- putAwayWithin is metres. An outfit for a kind of work is worth changing into from stretchHours of that work, at an
+       untrained pace, within stretchWithin metres; felling one tree takes 3 hours. It comes off once there is no more of
+       it near, or after idleHours with nothing to do. -->
   <changeClothes putOn="put_on" takeOff="take_off" putAway="put_away" takeBack="take_back" rung="own_unfinished_work"
-                 putAwayWithin="30"/>
+                 putAwayWithin="30" stretchHours="4" stretchWithin="50" idleHours="1"/>
 
   <chain id="put_on">
     <go to="target"/>

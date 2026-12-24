@@ -34,6 +34,8 @@ namespace ecs {
 		/// they are told not to put it on after all.
 		bool taken = false;
 		bool madeTheirs = false;
+		/// Set on a step to be done on the way to bed, ahead of the sleep it is for.
+		bool beforeBed = false;
 	};
 
 	struct ClothesChange {

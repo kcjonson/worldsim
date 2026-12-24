@@ -197,7 +197,7 @@ Nothing in the game removes a colonist yet; only the dev kill verb does, and wha
 
 ### Owner and material
 
-`Owner` holds one colonist's id and sits on the unique item, the bed, or the storage container. No component means shared. It's changed only by adding and removing the component, which the destroy observer does when a colonist goes, so `World::revisionOf<Owner>` tells the storage list when to rebuild. A pile isn't owned; what lies in it is, and `ownerOf(world, entity)` reads through a pile to its item. A communal bed is a fact about the bed and belongs with beds.
+`Owner` holds one colonist's id, and whether the player gave it to them, and sits on the unique item, the bed, or the storage container. No component means shared. It's changed only by adding and removing the component, which the destroy observer does when a colonist goes, so `World::revisionOf<Owner>` tells the storage list when to rebuild. A pile isn't owned; what lies in it is, and `ownerOf(world, entity)` reads through a pile to its item. A communal bed is a fact about the bed and belongs with beds.
 
 `material` is the definition name of the item it was cut from, such as Reed Cloth, or empty for something like an axe that's made of several.
 

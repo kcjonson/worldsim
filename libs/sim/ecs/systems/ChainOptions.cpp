@@ -1490,8 +1490,7 @@ namespace ecs {
 		const Task&			   task = decision.currentTask;
 		std::optional<uint8_t> sleep = task.chain.active() && task.boundForSleep ? std::optional(task.rankedTier(m_rungs.idle)) : std::nullopt;
 		for (const EvaluatedOption& option : trace.options) {
-			if (option.status == OptionStatus::Available && option.chainOffer < chainOffers.size() &&
-				decision.actions->sleepsFrom(chainOffers[option.chainOffer].chain, 0, 0)) {
+			if (isSleepOnOffer(decision, option)) {
 				sleep = std::min(sleep.value_or(option.tier), option.tier);
 			}
 		}
@@ -1523,15 +1522,23 @@ namespace ecs {
 		const Task&							 task = decision.currentTask;
 		const ChainEntryKind				 at = task.chain.active() ? task.chain.entryKind : ChainEntryKind::None;
 		const bool between = at == ChainEntryKind::None || at == ChainEntryKind::Idle || at == ChainEntryKind::Change || task.boundForSleep;
-		if (!between || world->hasComponent<PlayerOrder>(decision.entity) || staysForSleep(decision, trace)) {
+		// Goods still on their way somewhere, or a crate, are seen to first, but by somebody with their pack on.
+		const bool midJob = isMidJob(decision);
+		// What they put on for the night goes on ahead of the sleep it is for, whatever job that sleep takes them off.
+		std::optional<uint8_t> bedtime;
+		if (std::ranges::any_of(change->steps, &ClothesStep::beforeBed) && !task.boundForSleep && !midJob) {
+			bedtime = sleepComesFirst(decision, trace);
+			bedtime = bedtime > m_rungs.criticalNeed ? bedtime : std::nullopt;
+		}
+		if (world->hasComponent<PlayerOrder>(decision.entity) || (!bedtime.has_value() && (!between || staysForSleep(decision, trace)))) {
 			return;
 		}
-		// Goods still on their way somewhere, or a crate, are a job half done: they are seen to first, but by somebody with
-		// their pack on.
-		const bool midJob = task.suspended.has_value() || !task.abandoned.empty() || taskCargo(task) > 0 ||
-							decision.inventory.carryingPackagedEntity.has_value();
 		for (std::size_t index = 0; index < change->steps.size();) {
 			const ClothesStep& step = change->steps[index];
+			if (step.beforeBed != bedtime.has_value()) {
+				++index;
+				continue;
+			}
 			const bool		   last = index + 1 == change->steps.size();
 			ChainOffer		   offer{.kind = ChainEntryKind::Change};
 			StepOutlook		   outlook;
@@ -1577,7 +1584,8 @@ namespace ecs {
 			const auto		stableKey = static_cast<uint64_t>(offer.target.uniqueItem);
 			const bool		waits = midJob && !step.laidBy;
 			EvaluatedOption option;
-			option.tier = waits ? m_rungs.idle : row.rung;
+			option.tier = waits ? m_rungs.idle : bedtime.value_or(row.rung);
+			option.beforeSleep = bedtime.has_value();
 			option.orderRank = waits ? kAboveIdleRows : uint8_t{0};
 			option.reason = changing.label;
 			offerChain(decision, std::move(offer), option, stableKey, trace);

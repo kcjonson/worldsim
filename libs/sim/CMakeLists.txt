@@ -10,6 +10,7 @@ add_library(sim
     ecs/systems/VisionSystem.cpp
     ecs/systems/AIDecisionSystem.cpp
     ecs/systems/ChainOptions.cpp
+    ecs/systems/ClothesChoosing.cpp
     ecs/systems/LowMoodEpisodes.cpp
     ecs/systems/Bumping.cpp
     ecs/systems/ActionSystem.cpp

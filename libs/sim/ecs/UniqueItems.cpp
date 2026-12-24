@@ -35,6 +35,20 @@ namespace ecs {
 		std::string named(EntityID entity) {
 			return std::to_string(static_cast<unsigned long long>(entity));
 		}
+
+		void makeOwner(World& world, EntityID thing, Owner owner) {
+			const auto* before = world.getComponent<Owner>(thing);
+			if (!world.isAlive(thing) || (before != nullptr ? *before == owner : owner.colonist == kInvalidEntity)) {
+				return;
+			}
+			world.removeComponent<Owner>(thing);
+			if (owner.colonist != kInvalidEntity) {
+				world.addComponent<Owner>(thing, owner);
+			}
+			if (outfits::ColonyOutfits* colony = colonyOutfits(world)) {
+				colony->ownerChanged(thing, owner.colonist);
+			}
+		}
 	} // namespace
 
 	EntityID ownedThing(const World& world, EntityID entity) {
@@ -48,17 +62,13 @@ namespace ecs {
 	}
 
 	void setOwner(World& world, EntityID entity, EntityID colonist) {
-		const EntityID thing = ownedThing(world, entity);
-		if (!world.isAlive(thing) || ownerOf(world, thing) == colonist) {
-			return;
+		if (ownerOf(world, entity) != colonist) {
+			makeOwner(world, ownedThing(world, entity), {.colonist = colonist});
 		}
-		world.removeComponent<Owner>(thing);
-		if (colonist != kInvalidEntity) {
-			world.addComponent<Owner>(thing, Owner{colonist});
-		}
-		if (outfits::ColonyOutfits* colony = colonyOutfits(world)) {
-			colony->ownerChanged(thing, colonist);
-		}
+	}
+
+	void giveTo(World& world, EntityID entity, EntityID colonist) {
+		makeOwner(world, ownedThing(world, entity), {.colonist = colonist, .given = colonist != kInvalidEntity});
 	}
 
 	const Inventory* goodsAt(const World& world, EntityID place) {

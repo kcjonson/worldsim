@@ -28,6 +28,9 @@ namespace ecs {
 	/// Give `entity`, or the item in it when it is a pile, to `colonist`, who has a Colonist; kInvalidEntity shares it.
 	void setOwner(World& world, EntityID entity, EntityID colonist);
 
+	/// The same as the player's own choice (Owner::given).
+	void giveTo(World& world, EntityID entity, EntityID colonist);
+
 	/// What can be taken out of at `place`: a storage container's Inventory, or what is in the pack laid by there
 	/// (LaidByPack), whose place is its pile. Null for anything else.
 	[[nodiscard]] const Inventory* goodsAt(const World& world, EntityID place);

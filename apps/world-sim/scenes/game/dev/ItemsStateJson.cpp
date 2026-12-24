@@ -68,6 +68,10 @@ namespace world_sim {
 		return json + "]";
 	}
 
+	std::string putOnForText(const outfits::PutOnFor& putOnFor) {
+		return putOnFor.condition != outfits::ConditionId{} ? "condition " + std::to_string(static_cast<uint32_t>(putOnFor.condition)) : putOnFor.definition;
+	}
+
 	std::string clothesChangeJson(const ecs::World& world, ecs::EntityID colonist) {
 		std::string json = "[";
 		if (const auto* change = world.getComponent<ecs::ClothesChange>(colonist)) {
@@ -81,7 +85,7 @@ namespace world_sim {
 					kind = "take back";
 				}
 				json += (json.size() > 1 ? ",{\"step\":\"" : "{\"step\":\"") + std::string(kind) + "\",\"id\":" + idText(step.item) + ",\"for\":\"" +
-						jsonEscape(step.putOnFor.definition) + "\"}";
+						jsonEscape(putOnForText(step.putOnFor)) + "\"}";
 			}
 		}
 		return json + "]";
@@ -109,7 +113,7 @@ namespace world_sim {
 		for (const auto& [item, data] : items) {
 			out << (first ? "" : ",") << "{\"id\":" << idText(item) << ",\"defName\":\"" << jsonEscape(data->defName) << "\",\"material\":\""
 				<< jsonEscape(data->material) << "\",\"colors\":" << garmentColorsJson(world, item) << ",\"owner\":" << idText(ecs::ownerOf(world, item))
-				<< ",\"putOnFor\":\"" << jsonEscape(data->putOnFor.definition) << "\",\"places\":[";
+				<< ",\"putOnFor\":\"" << jsonEscape(putOnForText(data->putOnFor)) << "\",\"places\":[";
 			first = false;
 			bool firstPlace = true;
 			for (const Holding& holding : holdings[item]) {

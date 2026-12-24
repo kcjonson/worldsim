@@ -78,8 +78,10 @@ namespace ecs {
 			const std::optional<ItemWhere> where = findItem(world, step.item);
 			const bool on = where.has_value() && where->place == ItemPlace::Worn && where->holder == colonist;
 			const bool onAnother = where.has_value() && where->holder != colonist && world.hasComponent<Colonist>(where->holder);
+			// What they have on of somebody else's they may take off.
+			const bool may = mayTake(world, colonist, step.item) || (on && step.kind == ClothesStep::Kind::TakeOff);
 			const bool asked = step.kind == ClothesStep::Kind::PutOn || step.kind == ClothesStep::Kind::TakeOff;
-			if (!asked || !isGarment(world, step.item) || !mayTake(world, colonist, step.item) || onAnother ||
+			if (!asked || !isGarment(world, step.item) || !may || onAnother ||
 				!knowsPlaceOf(world, colonist, step.item, where)) {
 				refused.push_back(step.item);
 				continue;
@@ -91,6 +93,7 @@ namespace ecs {
 			const auto again = std::ranges::find_if(todo, [&step](const ClothesStep& other) { return isFor(other, step.kind, step.item); });
 			if (again != todo.end()) {
 				again->putOnFor = step.putOnFor;
+				again->beforeBed = step.beforeBed;
 				continue;
 			}
 			// One laid by goes on first, with what is in it, and then comes off to be put away.
@@ -103,7 +106,9 @@ namespace ecs {
 			const bool replaces = std::erase_if(todo, [&step](const ClothesStep& other) {
 				return isFor(other, ClothesStep::Kind::PutAway, step.item) || isFor(other, ClothesStep::Kind::TakeBack, step.item);
 			}) > 0;
-			ClothesStep& next = todo.emplace_back(ClothesStep{.kind = step.kind, .item = step.item, .putOnFor = step.putOnFor, .taken = replaces});
+			ClothesStep& next = todo.emplace_back(
+				ClothesStep{.kind = step.kind, .item = step.item, .putOnFor = step.putOnFor, .taken = replaces, .beforeBed = step.beforeBed}
+			);
 			if (const auto up = std::ranges::find(takenUp, step.item, &ClothesStep::item); up != takenUp.end() && step.kind == ClothesStep::Kind::PutOn) {
 				next.taken = true;
 				next.madeTheirs = up->madeTheirs;

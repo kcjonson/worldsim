@@ -1,6 +1,7 @@
 #include "ColonyClothing.h"
 
 #include "World.h"
+#include "components/ChosenClothes.h"
 #include "components/Colonist.h"
 #include "components/UniqueItem.h"
 
@@ -72,6 +73,9 @@ namespace ecs {
 		}
 		if (world.hasComponent<LastSlotAnswers>(colonist)) {
 			world.removeComponent<LastSlotAnswers>(colonist);
+		}
+		if (world.hasComponent<ChosenClothes>(colonist)) {
+			world.removeComponent<ChosenClothes>(colonist);
 		}
 	}
 

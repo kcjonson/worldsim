@@ -213,6 +213,7 @@ namespace {
 			chainEntries = std::move(loadedState->chainEntries);
 			rowConditions = std::move(loadedState->rowConditions);
 			clothingConditions = std::move(loadedState->clothingConditions);
+			outfitWeights = loadedState->outfitWeights;
 			needLevels = loadedState->needLevels;
 			wildAnimals = loadedState->wildAnimals;
 			LOG_INFO(Game, "Loaded world: %zu chunks, %zu placed", m_chunkManager->loadedChunkCount(), m_chunkManager->placedChunks().size());
@@ -327,7 +328,7 @@ namespace {
 				.onOwnerChosen =
 					[this](ecs::EntityID item, ecs::EntityID colonist) {
 						if (ecsWorld->isAlive(item) && (colonist == ecs::kInvalidEntity || ecsWorld->hasComponent<ecs::Colonist>(colonist))) {
-							ecs::setOwner(*ecsWorld, item, colonist);
+							ecs::giveTo(*ecsWorld, item, colonist);
 						}
 					},
 				.onStructureSelected =
@@ -1875,6 +1876,7 @@ namespace {
 			// evaluator, which forgets a creature once it is destroyed.
 			queryEvaluator = std::make_unique<queries::QueryEvaluator>(entries, assetRegistry, colonistRules.kinds, rowConditions);
 			aiDecisionSystem.setChains(entries, *queryEvaluator, rowConditions);
+			aiDecisionSystem.setClothesRules(*colonistRules.vocabulary, outfitWeights);
 			ecsWorld->getSystem<ecs::NeedsDecaySystem>().setRates(entries, rowConditions);
 			// A foundation clearing its ground marks each thing with the kind its harvestable names.
 			ecsWorld->getSystem<ecs::MarkSystem>().setEntries(&entries);
@@ -2779,6 +2781,7 @@ namespace {
 		conditions::RowConditions							rowConditions;
 		// What can trigger an outfit; the world's ColonyOutfits holds on to it.
 		outfits::ClothingConditions							clothingConditions;
+		outfits::OutfitWeights								outfitWeights;
 		// The human's need levels, drains, and mood costs, which each spawned colonist's needs are built from.
 		ecs::NeedLevels										needLevels;
 		// The wild creatures, which placeHerds and the dev spawn verb spawn.

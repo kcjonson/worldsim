@@ -23,6 +23,7 @@
 #include "../SetDownSpotCallback.h"
 #include "../TargetIdentity.h"
 #include "../WorkServices.h"
+#include "../components/ChosenClothes.h"
 #include "../components/DecisionTrace.h"
 #include "../components/Inventory.h"
 #include "../components/Memory.h"
@@ -59,6 +60,18 @@ namespace assets {
 class AssetRegistry;
 class PriorityConfig;
 class RecipeRegistry;
+}
+
+namespace conditions {
+class ConditionVocabulary;
+}
+
+namespace outfits {
+class ColonyOutfits;
+struct Candidate;
+struct ClothesChoice;
+struct Moment;
+struct OutfitWeights;
 }
 
 namespace world {
@@ -561,6 +574,10 @@ public:
 	/// others stop the game with a logged error. Unwired, it offers none. All three must outlive the system; whoever
 	/// reloads the library rewires it.
 	void setChains(const assets::EntryLibrary& library, queries::QueryEvaluator& evaluator, const conditions::RowConditions& rowConditions);
+
+	/// Have colony members choose their clothes: the vocabulary the clothing conditions are written in, and what counts how
+	/// much. Both must outlive the system. Without them, or in a world given no ColonyOutfits, nobody chooses.
+	void setClothesRules(const conditions::ConditionVocabulary& vocabulary, const outfits::OutfitWeights& weights);
 
 	/// What a need chain's walk finds where it ends, before the action after it starts.
 	enum class Arrival : uint8_t {
@@ -1090,6 +1107,42 @@ private:
 	);
 	/// Let `decision`'s garmentsToSettle go where they stay. True when there were any, so he decides again on what he holds.
 	bool settleGarments(const ChainDecision& decision, struct Inventory& inventory);
+	/// Goods still on their way somewhere, or a crate, are a job half done.
+	[[nodiscard]] static bool isMidJob(const ChainDecision& decision);
+
+	// --- Choosing clothes (ClothesChoosing.cpp) ---
+
+	/// With `selected` about to begin, or going on when it isn't `starts`: whether they have a new reason to look at what they wear, and if they do,
+	/// what they'd wear now and the change to it (changeClothes). True when they have one to go through, for them to decide
+	/// again. With nothing asked of them and nothing bare it reads their clothes and no more.
+	bool chooseClothes(const ChainDecision& decision, const struct DecisionTrace& trace, const EvaluatedOption* selected, bool starts);
+	/// Whether `option` can be taken and is a sleep.
+	[[nodiscard]] bool isSleepOnOffer(const ChainDecision& decision, const EvaluatedOption& option) const;
+	/// The rung of the best option in `trace` so far, when that is a sleep.
+	[[nodiscard]] std::optional<uint8_t> sleepComesFirst(const ChainDecision& decision, const struct DecisionTrace& trace);
+	/// Game seconds of work under `row`, at an untrained pace, that they know of near them, may do, and nobody else has taken.
+	/// It stops counting once it has `enough`.
+	[[nodiscard]] float workNear(const ChainDecision& decision, assets::EntryHandle<assets::WorkRow> row, float enough) const;
+	/// Which kinds of work a condition of theirs names they are at a real stretch of, as `next`, work under `row` if it is
+	/// work, is about to begin.
+	void followActivities(
+		const ChainDecision& decision, const outfits::ColonyOutfits& colony, const ChainOffer& next, assets::EntryHandle<assets::WorkRow> row,
+		ChosenClothes& chosen
+	) const;
+	/// What is asked of them now, and the `moment` it is read from; `toBed`, as it will be once they have set off to sleep.
+	[[nodiscard]] ChosenClothes::Asked askedOf(
+		const ChainDecision& decision, const outfits::ColonyOutfits& colony, const ChosenClothes& chosen, bool toBed, outfits::Moment& moment
+	);
+	/// The garments chooseClothes is given (outfits::ChooseClothesArgs::candidates).
+	[[nodiscard]] std::vector<outfits::Candidate>
+	garmentsFor(const ChainDecision& decision, const outfits::ColonyOutfits& colony, const ChosenClothes& chosen);
+	void changeInto(
+		const ChainDecision& decision, const outfits::ColonyOutfits& colony, std::span<const outfits::Candidate> candidates,
+		const outfits::ClothesChoice& choice, ChosenClothes& chosen
+	);
+	/// Shares and puts away what another garment has replaced, now that it is on.
+	void letGoOfReplaced(const ChainDecision& decision, ChosenClothes& chosen);
+
 	void addWorkOptions(const ChainDecision& decision, struct DecisionTrace& trace);
 	/// The order the colonist holds, on the player_order rung until its work is under way and on own_unfinished_work
 	/// from then, put down or not; an order whose chain has ended, or that cannot be done, is dropped instead.
@@ -1436,6 +1489,8 @@ private:
 	const assets::EntryLibrary*		 library = nullptr;
 	queries::QueryEvaluator*		 evaluator = nullptr;
 	const conditions::RowConditions* rowConditions = nullptr;
+	const conditions::ConditionVocabulary* clothesVocabulary = nullptr;
+	const outfits::OutfitWeights*	 clothesWeights = nullptr;
 	/// The library offers some chain: a creature's need or idle row names one, or a work entry exists.
 	bool offersChains = false;
 	/// Some creature includes a low-mood behavior, so the roll runs; with none it costs an update this one test.

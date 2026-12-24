@@ -3,6 +3,7 @@
 #include "UserSettings.h"
 #include "scenes/game/dev/CameraStateJson.h"
 #include "scenes/game/dev/ChunkMemoryJson.h"
+#include "scenes/game/dev/ClothingCommand.h"
 #include "scenes/game/dev/ConstructionStateJson.h"
 #include "scenes/game/dev/DevCoordinate.h"
 #include "scenes/game/dev/DevJson.h"
@@ -270,6 +271,15 @@ namespace world_sim {
 			 &DevCommandHandler::devWear);
 		verb("dress",
 			 {DevParam::id("colonist").required(), DevParam::text("wear"), DevParam::text("for"), DevParam::text("off")}, &DevCommandHandler::devDress);
+		verb("outfit",
+			 {DevParam::text("name").required(), DevParam::text("slot"), DevParam::text("types"), DevParam::flag("delete")}, &DevCommandHandler::devOutfit);
+		verb("condition",
+			 {DevParam::text("is"), DevParam::text("outfits"), DevParam::text("work"), DevParam::number("from", 0.0, 24.0), DevParam::number("to", 0.0, 24.0),
+			  DevParam::id("colonist"), DevParam::whole("delete")},
+			 &DevCommandHandler::devCondition);
+		verb("clothing",
+			 {DevParam::id("colonist").required(), DevParam::text("outfit"), DevParam::text("slot"), DevParam::text("types"), DevParam::id("wear")},
+			 &DevCommandHandler::devClothing);
 		verb("stow", {DevParam::id("item").required(), DevParam::id("in").required()}, &DevCommandHandler::devStow);
 		verb("mood",
 			 {DevParam::id("colonist").required(), DevParam::number("value", 0.0, ecs::kFullMood).required()},
@@ -391,6 +401,9 @@ namespace world_sim {
 		view("marks", &DevCommandHandler::serializeMarks);
 		registrations.push_back(server.stateProvider("work-priorities", [this] {
 			return m_ctx.entries != nullptr ? workPrioritiesJson(*m_ctx.world, *m_ctx.entries) : errorBody("no work table");
+		}));
+		registrations.push_back(server.stateProvider("clothing", [this] {
+			return m_ctx.entries != nullptr ? clothingJson(*m_ctx.world, *m_ctx.entries) : errorBody("no work table");
 		}));
 		registrations.push_back(server.stateProvider("work-rows", [this] {
 			return m_ctx.entries != nullptr
@@ -650,7 +663,7 @@ namespace world_sim {
 		if (hasParam(cmd, "colonist") && !m_ctx.world->hasComponent<ecs::Colonist>(colonist)) {
 			return refuse("owner: no colonist #" + param(cmd, "colonist"));
 		}
-		ecs::setOwner(*m_ctx.world, thing, colonist);
+		ecs::giveTo(*m_ctx.world, thing, colonist);
 		LOG_INFO(
 			Game, "[DevAPI] owner: #%llu is %s", static_cast<unsigned long long>(thing),
 			colonist == ecs::kInvalidEntity ? "shared" : (m_ctx.world->getComponent<ecs::Colonist>(colonist)->name + "'s").c_str()
@@ -1126,6 +1139,24 @@ namespace world_sim {
 		LOG_INFO(Game, "[DevAPI] dress: %zu garments for #%llu", steps.size(), static_cast<unsigned long long>(id));
 		m_ctx.ui->pushNotification("Dev", "Told to change clothes", sitka::ToastSeverity::Info);
 		return {};
+	}
+
+	DevRefusal DevCommandHandler::devOutfit(const DevCall& cmd) {
+		// A flag may say no.
+		return refuse(outfitCommand(*m_ctx.world, [&](const char* name) {
+			return std::string_view(name) == "delete" && !devFlag(param(cmd, "delete")) ? std::string{} : param(cmd, name);
+		}));
+	}
+
+	DevRefusal DevCommandHandler::devCondition(const DevCall& cmd) {
+		if (m_ctx.entries == nullptr) {
+			return refuse("condition: no work table");
+		}
+		return refuse(conditionCommand(*m_ctx.world, *m_ctx.entries, [&](const char* name) { return param(cmd, name); }));
+	}
+
+	DevRefusal DevCommandHandler::devClothing(const DevCall& cmd) {
+		return refuse(clothingCommand(*m_ctx.world, [&](const char* name) { return param(cmd, name); }));
 	}
 
 	DevRefusal DevCommandHandler::devStow(const DevCall& cmd) {

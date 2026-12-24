@@ -883,6 +883,11 @@ namespace ecs {
 					}
 				}
 
+				if (!waitsToSearch && chooseClothes(decision, *trace, selected, shouldSwitch)) {
+					requestDecision(task);
+					continue;
+				}
+
 				if (shouldSwitch) {
 					// Handle chain interruption if the abandoned task carries goods and the new task needs hands
 					if (!handedCargo && taskCargo(task) > 0 && selected != nullptr) {
@@ -1199,6 +1204,27 @@ namespace ecs {
 		trace.lastEvaluationTime = m_elapsedTime;
 		trace.rowsOff = forbiddenWorkRows(*world, entity);
 		return chainDecision;
+	}
+
+	std::optional<uint8_t> AIDecisionSystem::sleepComesFirst(const ChainDecision& decision, const DecisionTrace& trace) {
+		const OptionPriority priority{
+			.world = *world,
+			.containers = m_storageContainerRooms,
+			.registry = m_registry,
+			.currentTask = decision.currentTask,
+			.currentTime = m_elapsedTime,
+			.offers = chainOffers,
+		};
+		std::optional<EvaluatedOption> best;
+		for (EvaluatedOption option : trace.options) {
+			if (option.status == OptionStatus::Available) {
+				priority(option);
+				if (!best.has_value() || EvaluatedOption::higherPriority(option, *best)) {
+					best = option;
+				}
+			}
+		}
+		return best.has_value() && isSleepOnOffer(decision, *best) ? std::optional(best->tier) : std::nullopt;
 	}
 
 	AIDecisionSystem::RowCheck AIDecisionSystem::checkRow(const ChainDecision& decision, DecisionTrace& trace, std::size_t at) {
