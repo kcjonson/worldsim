@@ -3,11 +3,12 @@
 // GameUI - the game scene's ui, mounted under the scene's root: the top bar, the roster down the left,
 // the selected entity's panel and its task list at the bottom left, the minimap, resources and global
 // task list down the right, the gameplay bar, construction strip and key guide at the bottom middle, the zoom
-// column at the bottom right, toasts, the four dialogs and the pause menu. It feeds
+// column at the bottom right, toasts, the dialogs and the pause menu. It feeds
 // them from the world each frame; salal's ui lays them out, draws them and takes their input, so a
 // press on any of them never reaches the world.
 
 #include "scenes/game/ui/dialogs/ColonistDetailsDialog.h"
+#include "scenes/game/ui/dialogs/ConditionsDialog.h"
 #include "scenes/game/ui/dialogs/CraftingDialog.h"
 #include "scenes/game/ui/dialogs/PauseMenuDialog.h"
 #include "scenes/game/ui/dialogs/StorageConfigDialog.h"
@@ -68,7 +69,7 @@ namespace world_sim {
 			std::function<void(const std::string&)> onOrderSelected;		 ///< Called when an order tool is picked: a mark kind's id, "" for Cancel
 			std::function<void(const std::string&)> onProductionSelected;	 ///< Called when production item selected (e.g., CraftingArea)
 			QueueRecipeCallback						onQueueRecipe;			 ///< Called when recipe queued at station
-			std::function<void(const std::string&)> onCancelJob;			 ///< Called when job canceled from queue
+			CancelJobCallback						onCancelJob;			 ///< Called when job canceled from queue
 			std::function<void(ecs::EntityID, const std::string&)> onOpenCraftingDialog; ///< Called to open crafting dialog
 			std::function<void(ecs::EntityID, const std::string&)> onOpenStorageConfig;	 ///< Called to open storage config dialog
 			std::function<void()>								   onPause;				 ///< Called when pause button clicked
@@ -89,6 +90,7 @@ namespace world_sim {
 			ResourceQueryCallback queryResources;			///< Query remaining resource count for harvestable entities
 			MarkOrderCallbacks	  markOrders;				///< A world thing's order button (Chop, Cancel chop) and its press
 			std::function<void(ecs::EntityID item, ecs::EntityID colonist)> onOwnerChosen; ///< Called when an item is given to a colonist, or shared
+			std::function<void(ecs::EntityID bed)> onCommunalChosen; ///< Called when a bed is set communal
 			std::function<void(const std::string&)> onStructureSelected; ///< Called when a structure tool (e.g. "foundation") is chosen
 			std::function<void(assets::FoundationTool)>
 				onFoundationToolSelected; ///< Called when the config strip's tool picker picks a foundation tool
@@ -169,6 +171,10 @@ namespace world_sim {
 		void			   showWorkPriorities(std::optional<ecs::EntityID> colonist = std::nullopt);
 		void			   hideWorkPriorities();
 		[[nodiscard]] bool isWorkPrioritiesVisible() const;
+		// The conditions that set off a change of clothes: the colony's, or a colonist's.
+		void			   showConditions(std::optional<ecs::EntityID> colonist = std::nullopt);
+		void			   hideConditions();
+		[[nodiscard]] bool isConditionsVisible() const;
 		void			   showPauseMenu();
 		[[nodiscard]] bool isPauseMenuVisible() const;
 		// The selected colonist's task list, over the info panel.
@@ -204,6 +210,7 @@ namespace world_sim {
 		std::unique_ptr<CraftingDialog>		   craftingDialog;
 		std::unique_ptr<StorageConfigDialog>   storageConfigDialog;
 		std::unique_ptr<WorkPrioritiesDialog>  workPrioritiesDialog;
+		std::unique_ptr<ConditionsDialog>	   conditionsDialog;
 		std::unique_ptr<PauseMenuDialog>	   pauseMenuDialog;
 
 		TimeModel			timeModel;

@@ -29,7 +29,7 @@ recipe or its skill, the item carried or its category, the kind of cut.
 
 ```xml
 <row id="gathering" label="Gathering">
-  <row id="fell_trees" label="Fell trees">
+  <row id="fell_trees" label="Fell trees" doing="felling trees">
     <match work="cut_for_goal chop_marked" cut="chop"/>
   </row>
 </row>
@@ -37,6 +37,8 @@ recipe or its skill, the item carried or its category, the kind of cut.
 
 A task falls under one row, the narrowest that fits it. With none, it is the row its work entry's `category` names, so every
 piece of work is somewhere in the table. A label is what the player reads, so it is plain words: "Fell trees", never the id.
+`doing` says it of a colonist, for a sentence such as "Colonist is felling trees" on the
+[Conditions screen](./clothing/screens.md#conditions). A row without one reads "Colonist is at work: Fell trees".
 
 A row ships once there is work behind it.
 

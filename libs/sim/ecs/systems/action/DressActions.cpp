@@ -74,7 +74,7 @@ namespace ecs {
 		if (step == nullptr || !holdsItem(actor.inventory, changed->item) || !mayTake(*world, actor.entity, changed->item)) {
 			return false;
 		}
-		const std::string putOnFor = step->putOnFor;
+		const outfits::PutOnFor putOnFor = step->putOnFor;
 		endClothesStep(*world, actor.entity, ClothesStep::Kind::PutOn, changed->item);
 		for (Goods& off : putOn(*world, actor.entity, takeItem(actor.inventory, changed->item), putOnFor)) {
 			settleTakenOff(actor, std::move(off));
@@ -152,7 +152,7 @@ namespace ecs {
 			if (!comesOffToSleep(thing.defName)) {
 				continue;
 			}
-			std::string putOnFor = thing.putOnFor;
+			outfits::PutOnFor putOnFor = thing.putOnFor;
 			const bool	pack = assets::AssetRegistry::Get().getDefinition(thing.defName)->garment->onBack;
 			Goods		off = takeOff(*world, actor.entity, item);
 			// One given to somebody else while it was on goes to them, empty, and doesn't go back on.
@@ -211,7 +211,12 @@ namespace ecs {
 	}
 
 	void ActionSystem::settleTakenOff(const Actor& actor, Goods garment) {
-		const EntityID	   item = garment.uniqueItems().front();
+		const EntityID item = garment.uniqueItems().front();
+		// One given to somebody else while it was on lies here for them.
+		if (!mayTake(*world, actor.entity, item)) {
+			storeOrDrop(*world, std::move(garment), actor.position, m_onDropResource);
+			return;
+		}
 		const PutAwayPlace place = whereItGoes(*world, actor.entity, item, putAwayWithin(*world, *chainWiring.library, actor.entity));
 		if (place.kind == PutAwayPlace::Kind::OnThem) {
 			garment = actor.inventory.addItem(std::move(garment));

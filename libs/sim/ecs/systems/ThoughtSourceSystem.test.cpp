@@ -367,7 +367,7 @@ namespace ecs::test {
 		assets::RecipeDef recipe;
 		recipe.defName = "Recipe_Test_BerryStick";
 		recipe.label = "Berry on a stick";
-		recipe.inputs.push_back({"Berry", 0, 1});
+		recipe.inputs.push_back({"Berry", 1});
 		recipe.outputs.push_back({"Stick", 0, 1});
 		recipe.workAmount = assets::kTestRecipeWorkAmount;
 		assets::RecipeRegistry::Get().registerTestRecipe(recipe);

@@ -58,6 +58,7 @@ namespace world_sim {
 	ColonistDetailsDialog::ColonistDetailsDialog(const Args& args)
 		: onClose(args.onClose),
 		  onWorkPriorities(args.onWorkPriorities),
+		  onConditions(args.onConditions),
 		  model(args.traits) {}
 
 	void ColonistDetailsDialog::open(sitka::Component& opener, ecs::EntityID newColonistId, bool overDialog, int player) {
@@ -227,6 +228,7 @@ namespace world_sim {
 				.onChoose = [this](int choice) { equippedModel.choose(choice); },
 				.onTick = [this](const std::optional<outfits::TypePath>& at, bool ticked) { equippedModel.tick(at, ticked); },
 				.onCopy = [this](const std::vector<ecs::EntityID>& colonists) { equippedModel.copyTo(colonists); },
+				.onConditions = [this] { onConditions(colonistId); },
 			});
 		} else if (tabId == kTabInventory) {
 			ownedElsewhere.invalidate();

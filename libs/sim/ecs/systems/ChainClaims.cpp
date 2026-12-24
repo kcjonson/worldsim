@@ -285,13 +285,18 @@ namespace ecs {
 	}
 
 	std::optional<ChainTarget> targetOfItem(const World& world, const assets::AssetRegistry& registry, EntityID colonist, EntityID item) {
+		return targetOfItem(world, registry, colonist, item, findItem(world, item));
+	}
+
+	std::optional<ChainTarget> targetOfItem(
+		const World& world, const assets::AssetRegistry& registry, EntityID colonist, EntityID item, const std::optional<ItemWhere>& where
+	) {
 		const auto* thing = world.getComponent<UniqueItem>(item);
 		if (thing == nullptr || !mayTake(world, colonist, item)) {
 			return std::nullopt;
 		}
-		const std::optional<ItemWhere> where = findItem(world, item);
-		const EntityID				   holder = where.has_value() ? where->holder : kInvalidEntity;
-		const auto*					   at = world.getComponent<Location>(holder);
+		const EntityID holder = where.has_value() ? where->holder : kInvalidEntity;
+		const auto*	   at = world.getComponent<Location>(holder);
 		if (at == nullptr || where->place == ItemPlace::Worn || (holder != colonist && world.hasComponent<Colonist>(holder))) {
 			return std::nullopt;
 		}

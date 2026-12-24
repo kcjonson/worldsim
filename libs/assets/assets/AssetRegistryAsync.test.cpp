@@ -5,6 +5,7 @@
 #include "assets/AssetRegistry.test.h"
 #include "assets/Quality.h"
 #include "assets/RecipeRegistry.h"
+#include "assets/figure/FigureDef.h"
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
@@ -13,6 +14,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -91,10 +93,10 @@ TEST(AssetRegistryAsyncTest, AsyncBootstrapLoadsDefinitionsThenRecipes) {
 	for (const auto& [name, recipe] : recipes.allRecipes()) {
 		ASSERT_FALSE(recipe.inputs.empty() && recipe.outputs.empty()) << name;
 		for (const RecipeInput& input : recipe.inputs) {
-			EXPECT_NE(input.defNameId, 0U) << name << " input " << input.defName;
-			EXPECT_EQ(reg.getDefName(input.defNameId), input.defName) << name;
+			ASSERT_EQ(input.items.size(), 1U) << name << " input " << input.defName;
+			EXPECT_NE(input.items[0], 0U) << name << " input " << input.defName;
+			EXPECT_EQ(reg.getDefName(input.items[0]), input.defName) << name;
 		}
-		EXPECT_EQ(recipe.inputDefNameIds.size(), recipe.inputs.size()) << name;
 		for (const RecipeOutput& output : recipe.outputs) {
 			EXPECT_NE(output.defNameId, 0U) << name << " output " << output.defName;
 			EXPECT_EQ(reg.getDefName(output.defNameId), output.defName) << name;
@@ -155,8 +157,7 @@ TEST(AssetBootstrapTest, ReloadResolvesRecipesAgainstTheNewIndex) {
 	const RecipeDef* axe = recipes.getRecipe("Recipe_TestAxe");
 	ASSERT_NE(axe, nullptr);
 	ASSERT_EQ(axe->inputs.size(), 2U);
-	EXPECT_NE(axe->inputs[0].defNameId, 0U);
-	EXPECT_NE(axe->inputs[1].defNameId, 0U);
+	EXPECT_EQ(axe->inputs[0].items, std::vector<uint32_t>{reg.getDefNameId("Test_Stone")});
 
 	// The library changes on disk: enough new definitions to reorder the index.
 	for (int i = 0; i < 40; ++i) {
@@ -170,10 +171,9 @@ TEST(AssetBootstrapTest, ReloadResolvesRecipesAgainstTheNewIndex) {
 	axe = recipes.getRecipe("Recipe_TestAxe");
 	ASSERT_NE(axe, nullptr);
 	ASSERT_EQ(axe->inputs.size(), 2U);
-	EXPECT_EQ(axe->inputs[0].defNameId, reg.getDefNameId("Test_Stone"));
-	EXPECT_EQ(reg.getDefName(axe->inputs[0].defNameId), "Test_Stone");
-	EXPECT_EQ(reg.getDefName(axe->inputs[1].defNameId), "Test_Stick");
-	EXPECT_EQ(axe->inputDefNameIds, (std::vector<uint32_t>{reg.getDefNameId("Test_Stone"), reg.getDefNameId("Test_Stick")}));
+	EXPECT_EQ(axe->inputs[0].items, std::vector<uint32_t>{reg.getDefNameId("Test_Stone")});
+	EXPECT_EQ(axe->inputs[1].items, std::vector<uint32_t>{reg.getDefNameId("Test_Stick")});
+	EXPECT_EQ(reg.getDefName(axe->inputs[0].items.front()), "Test_Stone");
 	ASSERT_EQ(axe->outputs.size(), 1U);
 	EXPECT_EQ(reg.getDefName(axe->outputs[0].defNameId), "Test_Axe");
 	EXPECT_EQ(reg.getDefName(axe->stationDefNameId), "Test_Bench");
@@ -283,6 +283,94 @@ TEST(AssetBootstrapTest, RecipeMistakesNameTheFileAndTheRecipeAndLoadNoRecipes) 
 	EXPECT_EQ(spot->outputs[0].count, 1U) << "a count left out is one";
 	EXPECT_FALSE(recipes.getRecipe("Recipe_TestAxe")->innate) << "innate left out is false";
 	EXPECT_EQ(recipes.getInnateRecipes(), std::vector<const RecipeDef*>{spot});
+	recipes.clear();
+	definitions.clearDefinitions();
+}
+
+// An input that takes any of a group takes its carried materials, and every way it can be wrong names the recipe.
+TEST(AssetBootstrapTest, ARecipeTakesAnyMaterialOfAGroup) {
+	auto& definitions = AssetRegistry::Get();
+	auto& recipes = RecipeRegistry::Get();
+	definitions.clearDefinitions();
+	const auto material = [&](const std::string& name, const std::string& group, bool carried, bool colored) {
+		AssetDefinition definition;
+		definition.defName = name;
+		definition.label = name;
+		definition.placement.groups = {group};
+		definition.itemProperties = ItemProperties{};
+		if (colored) {
+			definition.itemProperties->color.emplace();
+		}
+		if (carried) {
+			definition.capabilities.carryable = CarryableCapability{1};
+		}
+		definitions.registerTestDefinition(std::move(definition));
+	};
+	material("Test_Reed", "test-cloth", true, true);
+	material("Test_Wool", "test-cloth", true, true);
+	material("Test_Uniform", "test-cloth", false, true);
+	material("Test_Rag", "test-cloth", true, false);
+	material("Test_Hide", "leather", true, true);
+	material("Test_Uniform", "uniforms", false, true);
+	material("Test_Thread", "thread", true, false);
+	auto garment = std::make_shared<GarmentDef>();
+	garment->materialGroup = "test-cloth";
+	AssetDefinition shirt;
+	shirt.defName = "Test_Shirt";
+	shirt.garment = std::move(garment);
+	definitions.registerTestDefinition(std::move(shirt));
+
+	const auto load = [&recipes](const std::string& inputs, const std::string& output = "Test_Reed") {
+		const TempAssetFolder folder;
+		folder.write(
+			"Sew.xml", "<RecipeDef><defName>Recipe_Sew</defName><inputs>" + inputs + "</inputs><outputs><output thing=\"" + output +
+						   "\"/></outputs><workAmount>90</workAmount></RecipeDef>"
+		);
+		static_cast<void>(recipes.loadRecipesFromFolder(folder.root));
+		return recipes.problems();
+	};
+	const auto onlyProblem = [](const std::string& problem) {
+		return std::vector<std::string>{"Sew.xml: <RecipeDef defName=\"Recipe_Sew\">" + problem};
+	};
+	EXPECT_EQ(load("<input group=\"silk\"/>"), onlyProblem(" input group \"silk\" names no group"));
+	EXPECT_EQ(load("<input group=\"uniforms\"/>"), onlyProblem(" input group \"uniforms\" has no material a colonist can carry"));
+	EXPECT_EQ(load("<input group=\"thread\"/>"), onlyProblem(" input group \"thread\" has no material a colonist can carry"));
+	EXPECT_EQ(load("<input group=\"\"/>").size(), 1U);
+	EXPECT_EQ(load("<input thing=\"Test_Reed\" group=\"test-cloth\"/>").size(), 1U);
+	EXPECT_EQ(
+		load("<input group=\"test-cloth\"/><input group=\"leather\"/>"),
+		onlyProblem(" takes any of \"test-cloth\" and any of \"leather\": a recipe has one group")
+	);
+	EXPECT_EQ(
+		load("<input thing=\"Test_Hide\"/>", "Test_Shirt"),
+		onlyProblem(" makes the garment \"Test_Shirt\" from no material of its group \"test-cloth\"")
+	);
+
+	ASSERT_EQ(load("<input thing=\"Test_Reed\" count=\"2\"/><input thing=\"Test_Hide\"/><input group=\"test-cloth\" count=\"4\"/>", "Test_Shirt"),
+			  std::vector<std::string>{});
+	const RecipeDef& sew = *recipes.getRecipe("Recipe_Sew");
+	const uint32_t	 reed = definitions.getDefNameId("Test_Reed");
+	const uint32_t	 wool = definitions.getDefNameId("Test_Wool");
+	const uint32_t	 hide = definitions.getDefNameId("Test_Hide");
+	ASSERT_NE(sew.choice(), nullptr);
+	EXPECT_EQ(sew.choice()->items, (std::vector<uint32_t>{reed, wool})) << "by name";
+	EXPECT_EQ(sew.outputs[0].madeOf, 2U) << "the cloth there is a choice of";
+	EXPECT_EQ(RecipeRegistry::labelOf(*sew.choice()), "Any Test Cloth");
+	EXPECT_EQ(RecipeRegistry::labelOf(sew.inputs[1]), "Test_Hide");
+	EXPECT_EQ(sew.countOf(reed, reed), 6U) << "its own line and the choice";
+	EXPECT_EQ(sew.countOf(reed, wool), 2U);
+	EXPECT_EQ(sew.countOf(wool, 0), 0U) << "nothing is settled";
+	EXPECT_FALSE(sew.isSettledBy(0));
+
+	// Known by any one cloth, and a second cloth is no news.
+	std::vector<uint32_t> known{hide, reed};
+	const auto			  knows = [&known](uint32_t item) { return std::ranges::find(known, item) != known.end(); };
+	EXPECT_TRUE(sew.isUnlockedBy(reed, knows));
+	known.push_back(wool);
+	EXPECT_FALSE(sew.isUnlockedBy(wool, knows));
+	known = {hide, wool};
+	EXPECT_FALSE(sew.isUnlockedBy(wool, knows)) << "the reed its first line names isn't known";
+
 	recipes.clear();
 	definitions.clearDefinitions();
 }

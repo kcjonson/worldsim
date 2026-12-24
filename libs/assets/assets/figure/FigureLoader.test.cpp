@@ -92,7 +92,7 @@ namespace {
 } // namespace
 
 TEST_F(FigureLoaderTest, ShippedHumanAndItsOutfitLoadClean) {
-	const HumanFigure human = loadHumanFigure();
+	HumanFigure human = loadHumanFigure();
 	for (const ValidationIssue& issue : human.report.issues) {
 		ADD_FAILURE() << issue.field << ": " << issue.message << " (" << issue.context << ")";
 	}
@@ -128,11 +128,6 @@ TEST_F(FigureLoaderTest, ShippedHumanAndItsOutfitLoadClean) {
 	EXPECT_FLOAT_EQ(figure.hair.beards.chance, 0.45F);
 	EXPECT_EQ(figure.hair.beards.full.masses.size(), 1U);
 	ASSERT_EQ(human.settler.size(), 3U);
-	// A decal's lod is the larger of its own and its piece's.
-	const GarmentPieceDef& belt = human.garments.at("Trousers")->pieces.back();
-	EXPECT_FLOAT_EQ(belt.lod, 24.0F);
-	EXPECT_FLOAT_EQ(belt.decals.front().lod, 48.0F);
-	EXPECT_EQ(belt.decals.front().colorSource, DecalColorSource::Fixed);
 	EXPECT_EQ(figureFileNames(document.child("none")).size(), 0U);
 	// What a body is rolled from (section 4.3).
 	const BodyRanges& ranges = figure.body.ranges;
@@ -232,31 +227,31 @@ TEST_F(FigureLoaderTest, AnUnknownElementOrMissingFileIsAProblem) {
 	expectProblem("not readable XML");
 }
 
-TEST_F(FigureLoaderTest, AGarmentsPiecesAndColours) {
+TEST_F(FigureLoaderTest, AGarmentsPlatesAndColours) {
 	const char* good = "<garment fits=\"Human\" wornIn=\"Tops\" materialGroup=\"cloth\"><color name=\"main\"/>"
-					   "<piece bone=\"torso\" from=\"0.2\" to=\"0.9\" standOff=\"0.01 0.02\" lod=\"8\"><ring color=\"skin\" width=\"0.01\" at=\"0.5\"/></piece></garment>";
+					   "<color name=\"trim\" shade=\"0.5\"/><plate bone=\"torso\" from=\"0.2\" to=\"0.9\" standOff=\"0.01 0.02\" color=\"trim\" lod=\"8\"/></garment>";
 	const std::shared_ptr<const GarmentDef> vest = garment(good, report);
 	ASSERT_NE(vest, nullptr);
-	EXPECT_FLOAT_EQ(vest->pieces[0].standOffEnd, 0.02F);
-	EXPECT_FLOAT_EQ(vest->pieces[0].decals[0].lod, 8.0F);
-	EXPECT_EQ(vest->pieces[0].decals[0].colorSource, DecalColorSource::Skin);
+	EXPECT_FLOAT_EQ(vest->plates[0].standOffEnd, 0.02F);
+	EXPECT_FLOAT_EQ(vest->plates[0].lod, 8.0F);
+	EXPECT_EQ(vest->plates[0].color, 1U);
 
-	EXPECT_EQ(garment("<garment fits=\"Human\" wornIn=\"Tops\" materialGroup=\"cloth\"><color name=\"trim\" value=\"#112233\"/><piece bone=\"torso\" from=\"0\" to=\"1\" standOff=\"0.01\"/></garment>", report), nullptr);
-	EXPECT_EQ(garment("<garment fits=\"Human\" wornIn=\"Tops\" materialGroup=\"cloth\"><color name=\"main\"/><piece bone=\"torso\" from=\"0.5\" to=\"0.2\" standOff=\"0.01\"/></garment>", report), nullptr);
-	EXPECT_EQ(garment("<garment fits=\"Human\" wornIn=\"Tops\" materialGroup=\"cloth\"><color name=\"main\"/><hang from=\"hips\"/></garment>", report), nullptr);
+	EXPECT_EQ(garment("<garment fits=\"Human\" wornIn=\"Tops\" materialGroup=\"cloth\"><color name=\"trim\" value=\"#112233\"/><plate bone=\"torso\" from=\"0\" to=\"1\" standOff=\"0.01\"/></garment>", report), nullptr);
+	EXPECT_EQ(garment("<garment fits=\"Human\" wornIn=\"Tops\" materialGroup=\"cloth\"><color name=\"main\"/><plate bone=\"torso\" from=\"0.5\" to=\"0.2\" standOff=\"0.01\"/></garment>", report), nullptr);
+	EXPECT_EQ(garment("<garment fits=\"Human\" wornIn=\"Tops\" materialGroup=\"cloth\"><color name=\"main\"/><plate bone=\"torso\" from=\"0\" to=\"1\" standOff=\"0.01\" color=\"trim\"/></garment>", report), nullptr);
 	EXPECT_EQ(garment("", report), nullptr);
 	report = {};
-	EXPECT_EQ(garment("<garment fits=\"Human\" wornIn=\"Tops\"><color name=\"main\"/><piece bone=\"torso\" from=\"0\" to=\"1\" standOff=\"0.01\"/></garment>", report), nullptr);
+	EXPECT_EQ(garment("<garment fits=\"Human\" wornIn=\"Tops\"><color name=\"main\"/><plate bone=\"torso\" from=\"0\" to=\"1\" standOff=\"0.01\"/></garment>", report), nullptr);
 	EXPECT_EQ(report.issues.front().message, "<garment> needs a 'materialGroup'");
 	report = {};
-	EXPECT_EQ(garment("<garment fits=\"Human\" wornIn=\"Tops\" materialGroup=\"cloth\"><color name=\"main\">#112233</color><piece bone=\"torso\" from=\"0\" to=\"1\" standOff=\"0.01\"/></garment>", report), nullptr);
+	EXPECT_EQ(garment("<garment fits=\"Human\" wornIn=\"Tops\" materialGroup=\"cloth\"><color name=\"main\">#112233</color><plate bone=\"torso\" from=\"0\" to=\"1\" standOff=\"0.01\"/></garment>", report), nullptr);
 	EXPECT_NE(report.issues.front().message.find("has text in it (#112233), which colours nothing"), std::string::npos) << report.issues.front().message;
 }
 
 TEST_F(FigureLoaderTest, AGarmentSaysHowMuchOfEachEffectItHas) {
 	const auto withEffects = [&](const std::string& effects) {
 		report = {};
-		return garment("<garment fits=\"Human\" wornIn=\"Tops\" materialGroup=\"cloth\">" + effects + "<color name=\"main\"/><piece bone=\"torso\" from=\"0\" to=\"1\" standOff=\"0.01\"/></garment>", report);
+		return garment("<garment fits=\"Human\" wornIn=\"Tops\" materialGroup=\"cloth\">" + effects + "<color name=\"main\"/><plate bone=\"torso\" from=\"0\" to=\"1\" standOff=\"0.01\"/></garment>", report);
 	};
 	const std::shared_ptr<const GarmentDef> vest = withEffects("<effect name=\"warmth\" value=\"2.5\"/><effect name=\"radiation\" value=\"-1\"/>");
 	ASSERT_NE(vest, nullptr);
@@ -277,7 +272,7 @@ TEST_F(FigureLoaderTest, AGarmentSaysHowMuchOfEachEffectItHas) {
 TEST_F(FigureLoaderTest, AGarmentStatesItsSlotsAndItsPlaceInTheTreeOfTypes) {
 	const auto worn = [&](const std::string& attributes) {
 		report = {};
-		return garment("<garment fits=\"Human\" materialGroup=\"cloth\" " + attributes + "><color name=\"main\"/><piece bone=\"torso\" from=\"0\" to=\"1\" standOff=\"0.01\"/></garment>", report);
+		return garment("<garment fits=\"Human\" materialGroup=\"cloth\" " + attributes + "><color name=\"main\"/><plate bone=\"torso\" from=\"0\" to=\"1\" standOff=\"0.01\"/></garment>", report);
 	};
 	const std::shared_ptr<const GarmentDef> dress = worn("wornIn=\"Tops Bottoms\"");
 	ASSERT_NE(dress, nullptr);
@@ -324,7 +319,7 @@ TEST_F(FigureLoaderTest, AGarmentStatesItsSlotsAndItsPlaceInTheTreeOfTypes) {
 // A garment is a thing somebody holds, stores, and owns: one whose def isn't such an item isn't loaded.
 TEST_F(FigureLoaderTest, AGarmentThatIsNoOneHandItemOfClothingIsNotLoaded) {
 	const std::string vest = "<garment fits=\"Human\" wornIn=\"Tops\" materialGroup=\"cloth\"><color name=\"main\"/>"
-							 "<piece bone=\"torso\" from=\"0\" to=\"1\" standOff=\"0.01\"/></garment>";
+							 "<plate bone=\"torso\" from=\"0\" to=\"1\" standOff=\"0.01\"/></garment>";
 	const std::string category = "<category>Clothing</category>";
 	const std::string item = "<item><stackSize>1</stackSize><mass>1</mass></item>";
 	const std::string carryable = "<capabilities><carryable quantity=\"1\"/></capabilities>";
@@ -355,34 +350,29 @@ TEST_F(FigureLoaderTest, AGarmentThatIsNoOneHandItemOfClothingIsNotLoaded) {
 	}
 }
 
-// What a garment has beyond pieces (section 4.7): each is read with its lod, and each fault is a problem.
-TEST_F(FigureLoaderTest, AGarmentsHangCapPackShellAndCover) {
+// What a garment has beyond plates and drawings (section 4.7): each is read with its lod, and each fault is a problem.
+TEST_F(FigureLoaderTest, AGarmentsCapPackAndShell) {
 	const std::string colors = "<garment fits=\"Human\" wornIn=\"Tops\" onBack=\"true\" materialGroup=\"cloth\"><color name=\"main\"/><color name=\"trim\" value=\"#445566\"/>";
 	const std::shared_ptr<const GarmentDef> all = garment(
 		colors +
-			"<hang from=\"hips\" hem=\"1.3\" standOff=\"0.03\" flare=\"1.1\" lod=\"8\"><line color=\"trim\" width=\"0.01\" points=\"0.1,0 0.9,0\"/></hang>"
 			"<cap bone=\"upperArm\" radii=\"0.08 0.08 0.06\" shift=\"0.01 0 0.02\" lod=\"24\"/>"
 			"<pack bone=\"torso\" from=\"0.4\" to=\"0.9\" halfWidth=\"0.15\" halfDepth=\"0.08\" squareness=\"3\" capTone=\"1.2\" trimLod=\"48\">"
 			"<ring at=\"0.6\" width=\"0.014\"/></pack>"
-			"<shell bone=\"torso\" from=\"0.4\" to=\"0.9\" standOff=\"0.004\"><line color=\"trim\" width=\"0.02\" points=\"0.9,40 0.5,60\"/></shell>"
-			"<cover edge=\"helmet\" scale=\"1.07\"><ridge lod=\"48\" width=\"0.02\" tone=\"1.2\" to=\"-30\"/>"
-			"<nasal lod=\"24\" drop=\"32\" width=\"0.03\" trimWidth=\"0.02\"/></cover></garment>",
+			"<shell bone=\"torso\" from=\"0.4\" to=\"0.9\" standOff=\"0.004\" lod=\"8\"><line color=\"trim\" width=\"0.02\" points=\"0.9,40 0.5,60\"/>"
+			"<line color=\"#C9A44A\" width=\"0.02\" points=\"0.9,-40 0.5,-60\" lod=\"48\"/></shell></garment>",
 		report
 	);
 	ASSERT_NE(all, nullptr);
-	ASSERT_EQ(all->hangs.size(), 1U);
-	EXPECT_FLOAT_EQ(all->hangs[0].hem, 1.3F);
-	EXPECT_FLOAT_EQ(all->hangs[0].decals[0].lod, 8.0F) << "a mark's lod is no lower than what it is drawn on";
 	EXPECT_FLOAT_EQ(all->caps[0].radii.z, 0.06F);
 	EXPECT_FLOAT_EQ(all->packs[0].trimLod, 48.0F);
 	EXPECT_FLOAT_EQ(all->packs[0].squareness, 3.0F);
 	EXPECT_TRUE(all->packs[0].ring);
 	EXPECT_FALSE(all->packs[0].backLine);
-	EXPECT_FLOAT_EQ(all->cover->nasalDrop, 32.0F);
-	EXPECT_EQ(all->shells[0].decals.size(), 1U);
-	ASSERT_TRUE(all->cover.has_value());
-	EXPECT_TRUE(all->cover->ridge && all->cover->nasal);
-	EXPECT_FALSE(all->cover->edgeLine);
+	ASSERT_EQ(all->shells[0].decals.size(), 2U);
+	EXPECT_FLOAT_EQ(all->shells[0].decals[0].lod, 8.0F) << "a mark's lod is no lower than its shell's";
+	EXPECT_EQ(all->shells[0].decals[0].garmentColor, 1U);
+	EXPECT_FLOAT_EQ(all->shells[0].decals[1].lod, 48.0F);
+	EXPECT_EQ(all->shells[0].decals[1].colorSource, DecalColorSource::Fixed);
 	const ClipDef standing;
 	const ClipDef lying{.lying = true};
 	const ClipDef seated{.seated = true};
@@ -405,19 +395,13 @@ TEST_F(FigureLoaderTest, AGarmentsHangCapPackShellAndCover) {
 	EXPECT_NE(report.issues[0].context.find("Vest.xml"), std::string::npos) << "it names the file";
 
 	for (const char* fault : {
-			 "<hang from=\"hips\" hem=\"2.5\" standOff=\"0.03\"/>",
-			 "<hang from=\"hips\" hem=\"1.3\" standOff=\"0.03\" flare=\"0.8\"/>",
 			 "<cap bone=\"upperArm\" radii=\"0.08 0 0.06\"/>",
 			 "<pack bone=\"torso\" from=\"0.4\" to=\"0.9\" halfWidth=\"0\" halfDepth=\"0.08\" squareness=\"3\" capTone=\"1.2\"/>",
 			 // A look's number is written, not left to the code.
 			 "<pack bone=\"torso\" from=\"0.4\" to=\"0.9\" halfWidth=\"0.15\" halfDepth=\"0.08\" capTone=\"1.2\"/>",
 			 "<pack bone=\"torso\" from=\"0.4\" to=\"0.9\" halfWidth=\"0.15\" halfDepth=\"0.08\" squareness=\"3\" capTone=\"1.2\"><ring at=\"0.6\"/></pack>",
-			 "<cover edge=\"helmet\"><ridge width=\"0.02\" tone=\"1.2\"/></cover>",
-			 "<cover edge=\"helmet\"><nasal drop=\"32\" width=\"0\" trimWidth=\"0.02\"/></cover>",
 			 "<shell bone=\"torso\" from=\"0.4\" to=\"0.9\" standOff=\"-0.01\"/>",
-			 "<cover edge=\"helmet\" scale=\"2\"/>",
-			 "<cover edge=\"helmet\"/><cover edge=\"helmet\"/>",
-			 "<cover edge=\"helmet\"><marks/></cover>",
+			 "<shell bone=\"torso\" from=\"0.4\" to=\"0.9\" standOff=\"0.004\"><line color=\"skin\" width=\"0.02\" points=\"0.9,40 0.5,60\"/></shell>",
 		 }) {
 		EXPECT_EQ(garment(colors + fault + "</garment>", report), nullptr) << fault;
 	}
@@ -689,7 +673,7 @@ TEST_F(FigureLoaderTest, WhatAGarmentIsMadeOfIsCheckedAcrossDefs) {
 		definitions[name].defName = name;
 		definitions[name].garment = garment(
 			"<garment fits=\"Human\" wornIn=\"Tops\" materialGroup=\"" + group +
-				"\"><color name=\"main\"/><piece bone=\"torso\" from=\"0\" to=\"1\" standOff=\"0.01\"/></garment>",
+				"\"><color name=\"main\"/><plate bone=\"torso\" from=\"0\" to=\"1\" standOff=\"0.01\"/></garment>",
 			report
 		);
 	};
@@ -741,20 +725,20 @@ TEST_F(FigureLoaderTest, GarmentsAndOutfitsResolveAcrossDefs) {
 	definitions["Human"].baseFolder = folder;
 	definitions["Human"].figure = load();
 	ASSERT_NE(definitions["Human"].figure, nullptr);
-	const char* piece = "<color name=\"main\"/><piece bone=\"wing\" from=\"0\" to=\"1\" standOff=\"0.01\"/></garment>";
+	const char* plate = "<color name=\"main\"/><plate bone=\"wing\" from=\"0\" to=\"1\" standOff=\"0.01\"/></garment>";
 	definitions["Shirt"].defName = "Shirt";
 	definitions["Shirt"].baseFolder = "garments/Shirt";
-	definitions["Shirt"].garment = garment(std::string("<garment fits=\"Human\" wornIn=\"Tops\" materialGroup=\"cloth\">") + piece, report);
+	definitions["Shirt"].garment = garment(std::string("<garment fits=\"Human\" wornIn=\"Tops\" materialGroup=\"cloth\">") + plate, report);
 	definitions["Trousers"].defName = "Trousers";
 	definitions["Trousers"].baseFolder = "garments/Trousers";
-	definitions["Trousers"].garment = garment(std::string("<garment fits=\"Cow\" wornIn=\"Tops Bottoms\" materialGroup=\"cloth\">") + piece, report);
-	// One pack an outfit, whichever of its garments it is in, and as many hangs as it likes.
-	const std::string hang = "<garment fits=\"Human\" wornIn=\"Outerwear\" materialGroup=\"cloth\"><color name=\"main\"/><hang from=\"hips\" hem=\"1.3\" standOff=\"0.03\"/></garment>";
+	definitions["Trousers"].garment = garment(std::string("<garment fits=\"Cow\" wornIn=\"Tops Bottoms\" materialGroup=\"cloth\">") + plate, report);
+	// One pack an outfit, whichever of its garments it is in.
+	const std::string outer = "<garment fits=\"Human\" wornIn=\"Outerwear\" materialGroup=\"cloth\"><color name=\"main\"/><plate bone=\"torso\" from=\"0\" to=\"1\" standOff=\"0.03\"/></garment>";
 	const std::string pack = "<garment fits=\"Human\" onBack=\"true\" materialGroup=\"cloth\"><color name=\"main\"/><color name=\"trim\" value=\"#112233\"/>"
 							 "<pack bone=\"torso\" from=\"0.4\" to=\"0.9\" halfWidth=\"0.15\" halfDepth=\"0.08\" squareness=\"3\" capTone=\"1.2\"/></garment>";
 	for (const char* name : {"Boots", "LongCoat"}) {
 		definitions[name].defName = name;
-		definitions[name].garment = garment(hang, report);
+		definitions[name].garment = garment(outer, report);
 	}
 	for (const char* name : {"Breastplate", "Helmet"}) {
 		definitions[name].defName = name;
@@ -774,7 +758,7 @@ TEST_F(FigureLoaderTest, GarmentsAndOutfitsResolveAcrossDefs) {
 	EXPECT_NE(all.find("Human: <outfit name=\"Settler\">: Shirt and Trousers clash: both fill Tops"), std::string::npos) << all;
 	EXPECT_NE(all.find("Human: <outfit name=\"Guard\">: Breastplate and Helmet clash: both fill the back"), std::string::npos) << all;
 	EXPECT_EQ(all.find("Boots and Helmet clash"), std::string::npos) << all;
-	EXPECT_NE(all.find("Shirt: <piece bone=\"wing\">: Human's skeleton has no such bone"), std::string::npos) << all;
+	EXPECT_NE(all.find("Shirt: <plate bone=\"wing\">: Human's skeleton has no such bone"), std::string::npos) << all;
 	EXPECT_NE(all.find("Trousers: it fits 'Cow', which is no figure def"), std::string::npos) << all;
 	EXPECT_NE(all.find("Human: <outfit name=\"Settler\">: Trousers fits Cow, not this figure"), std::string::npos) << all;
 	EXPECT_NE(all.find("Human: <outfit name=\"Settler\">: 'Shoes' is no garment def"), std::string::npos) << all;

@@ -150,6 +150,7 @@ namespace assets::entry_loading {
 		std::string				  id;
 		std::string				  file;
 		std::string				  label;
+		std::string				  doing;
 		std::string				  parent;
 		bool					  nested = false;
 		std::vector<WrittenMatch> matches;

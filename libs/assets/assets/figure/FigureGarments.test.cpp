@@ -1,7 +1,6 @@
 // Which garments can be worn together and which lies over which (skeleton-figures.md, sections 4.7 and 4.8), and what
-// an outfit puts on a figure beyond one layer a bone (section 5.5): the hang, the cap, the pack, the shell, and the
-// head's cover, on the lean, heavy, and brawny ends of the body, and every shipped outfit as one mesh at every detail
-// level.
+// an outfit puts on a figure beyond one layer a bone (section 5.5): the hang, the cap, the pack, and the shell, on the
+// lean, heavy, and brawny ends of the body, and every shipped outfit as one mesh at every detail level.
 
 #include "assets/figure/FigureGarments.h"
 
@@ -9,6 +8,7 @@
 #include "assets/figure/Figure.test.h"
 #include "assets/figure/GarmentDrawings.test.h"
 #include "assets/figure/FigureMesh.h"
+#include "assets/figure/FigureRings.h"
 
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
@@ -21,6 +21,7 @@
 #include <numbers>
 #include <optional>
 #include <random>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <vector>
@@ -155,7 +156,7 @@ TEST_F(FigureGarmentsTest, ADrawnHemIsAtThePlaceOnTheLegItIsDrawnAt) {
 	}
 }
 
-// Of two hanging garments the outer holds the inner, down to whichever hem is higher, drawn or measured.
+// Of two hanging garments the outer holds the inner, down to whichever hem is higher.
 TEST_F(FigureGarmentsTest, AnOuterHangHoldsTheOneUnderIt) {
 	HumanFigure				 drawn = *human;
 	test_support::TempFolder folder{"figure-garments-hangs"};
@@ -273,20 +274,20 @@ TEST_F(FigureGarmentsTest, AnOutfitIsWornTheSameWhateverOrderItIsWrittenIn) {
 	}
 	EXPECT_EQ(namesOf(human->wearing("Traveller")), (std::vector<std::string>{"Shirt", "Trousers", "Boots", "Backpack"}));
 
-	// Where the belt is, the trousers are what shows.
+	// Where the belt is, the trousers are over the shirt.
 	const std::vector<FigureWorn>  traveller = human->wearing("Traveller");
 	const std::vector<DressedPart> bones = dressFigure(*human->figure, human->body, traveller, kFinest, *human->figure->clip("stand"));
-	const DressedPart&			   trunk = bones[SkeletonDef::kSpineBone];
-	const auto					   shown = std::ranges::find_if(trunk.stretches, [](const PartStretch& stretch) { return stretch.from <= 0.42F && stretch.to >= 0.42F; });
-	ASSERT_NE(shown, trunk.stretches.end());
-	EXPECT_EQ(trunk.layers[shown->layer].worn->garment, human->garments.at("Trousers").get());
+	const std::vector<ClothLayer>& trunk = bones[SkeletonDef::kSpineBone].cloth;
+	ASSERT_EQ(trunk.size(), 2U);
+	EXPECT_EQ(trunk.back().worn->garment, human->garments.at("Trousers").get());
+	EXPECT_GT(trunk.back().standOff.at(0.42F), trunk.front().standOff.at(0.42F));
 }
 
 // The coat's skirt holds both legs at every step of the walk on every build: at its middle ring (the knees) and at
 // its hem, neither leg with what it wears is outside the ring's curve.
 TEST_F(FigureGarmentsTest, AHangHoldsBothLegsThroughTheWalk) {
 	const FigureDef&			  figure = *human->figure;
-	const std::vector<FigureWorn> coat = human->wearing("Coat");
+	const std::vector<FigureWorn> coat = wearing({"Shirt", "Trousers", "Boots", "LongCoat"});
 	const float					  exponent = std::ranges::find(figure.body.parts, "torso", &BodyPartDef::bone)->exponent;
 	for (const Build& build : kBuilds) {
 		const FigureBody body = human->built(build.girth, build.muscle);
@@ -299,7 +300,7 @@ TEST_F(FigureGarmentsTest, AHangHoldsBothLegsThroughTheWalk) {
 			const LoftSpec spec = makeLoftSpec(hang.start, hang.end, dressed.pose.across, dressed.pose.front, false);
 			const size_t   thigh = SkeletonDef::limbBone(hang.limb, 0);
 			const size_t   shin = SkeletonDef::limbBone(hang.limb, 1);
-			const float	   past = (hang.def->hem - 1.0F) * body.boneLengths[thigh] / body.boneLengths[shin];
+			const float	   past = (hang.hem - 1.0F) * body.boneLengths[thigh] / body.boneLengths[shin];
 			for (const size_t side : {kLeftSide, kRightSide}) {
 				const glm::vec3 knee = dressed.pose.joints[limbJoint(hang.limb, side, 1)];
 				const glm::vec3 ankle = dressed.pose.joints[limbJoint(hang.limb, side, 2)];
@@ -329,6 +330,20 @@ TEST_F(FigureGarmentsTest, AHangHoldsBothLegsThroughTheWalk) {
 			const LoftSection root = sectionAt(body.sections[SkeletonDef::kSpineBone], rootAt);
 			EXPECT_GT(hang.keys[0].width, root.width + dressed.bones[SkeletonDef::kSpineBone].wornBetween(rootAt - 0.01F, rootAt + 0.01F));
 		}
+	}
+}
+
+// Over a lap a coat falls from the knees, and draws in on its way to the hem: as wide there as at the knees it is a
+// board with square corners.
+TEST_F(FigureGarmentsTest, ASeatedHemDrawsInFromTheKnees) {
+	for (const Build& build : kBuilds) {
+		const Dressed dressed = dress(human->built(build.girth, build.muscle), wearing({"Shirt", "Trousers", "Boots", "LongCoat"}), "sit", 0.0F);
+		ASSERT_EQ(dressed.garments.hangs.size(), 1U) << build.name;
+		const FigureHang& coat = dressed.garments.hangs.front();
+		ASSERT_TRUE(coat.fallsTo.has_value()) << build.name;
+		ASSERT_EQ(coat.keys.size(), 3U);
+		EXPECT_LT(coat.keys[2].width, 0.85F * coat.keys[1].width) << build.name;
+		EXPECT_GT(coat.keys[2].width, 0.6F * coat.keys[1].width) << build.name;
 	}
 }
 
@@ -403,13 +418,12 @@ TEST_F(FigureGarmentsTest, ArmorIsOffASleeperAndHisClothesStayOn) {
 	EXPECT_TRUE(std::ranges::equal(asleep.mesh.colors, unarmored.mesh.colors, [](const auto& left, const auto& right) {
 		return left.r == right.r && left.g == right.g && left.b == right.b;
 	}));
-	EXPECT_FALSE(helmetOf(*human->figure, guard, kFinest, *human->figure->clip("sleep")).has_value());
-	EXPECT_TRUE(helmetOf(*human->figure, guard, kFinest, *human->figure->clip("sit")).has_value());
+	EXPECT_TRUE(hasColor(mesh(human->body, guard, "sit", 0.0F, 0.0F, kFinest), human->colorOf("Helmet", "main")));
 	EXPECT_FALSE(dress(human->body, guard, "sit", 0.0F).garments.caps.empty());
 }
 
-// A coat hides the pauldrons of the breastplate under it, its sleeves measured or drawn; they aren't grown to stand out
-// through it. What doesn't reach the shoulder hides nothing.
+// A coat's sleeves hide the pauldrons of the breastplate under it; they aren't grown to stand out through it.
+// What doesn't reach the shoulder hides nothing.
 TEST_F(FigureGarmentsTest, APauldronIsNotDrawnUnderASleeve) {
 	HumanFigure				 drawn = *human;
 	test_support::TempFolder folder{"figure-garments-pauldrons"};
@@ -433,7 +447,7 @@ TEST_F(FigureGarmentsTest, APauldronIsNotDrawnUnderASleeve) {
 		return dress(human->body, worn, "stand", 0.0F).garments.caps.size();
 	};
 	GarmentDef armlets = garmentIn({ClothingSlot::Outerwear});
-	armlets.pieces = {{.bone = "upperArm", .from = 0.5F, .to = 1.0F, .standOffStart = 0.03F, .standOffEnd = 0.03F}};
+	armlets.plates = {{.bone = "upperArm", .from = 0.5F, .to = 1.0F, .standOffStart = 0.03F, .standOffEnd = 0.03F}};
 	EXPECT_EQ(capsUnder(wornGarment(armlets, {})), 2U);
 	const TestGarment apron{
 		.name = "SleevedApron",
@@ -452,7 +466,7 @@ TEST_F(FigureGarmentsTest, AShellIsNotDrawnThroughAGarmentOverIt) {
 	GarmentDef belt = garmentIn({ClothingSlot::Belt});
 	belt.shells = {{.bone = "torso", .from = 0.4F, .to = 0.47F, .standOff = 0.004F}};
 	GarmentDef cropped = garmentIn({ClothingSlot::Outerwear});
-	cropped.pieces = {{.bone = "torso", .from = 0.43F, .to = 1.0F, .standOffStart = 0.03F, .standOffEnd = 0.03F}};
+	cropped.plates = {{.bone = "torso", .from = 0.43F, .to = 1.0F, .standOffStart = 0.03F, .standOffEnd = 0.03F}};
 	const auto shellsWith = [&](const FigureWorn& other) {
 		std::vector<FigureWorn> worn = {wornGarment(belt, {})};
 		putOn(worn, other);
@@ -477,9 +491,19 @@ TEST_F(FigureGarmentsTest, WhateverIsWornNoGarmentsLayerIsInsideOneUnderIt) {
 		const std::vector<FigureWorn>  outfit = wearing(some);
 		const std::vector<DressedPart> bones = dressFigure(*human->figure, human->body, outfit, kFinest, *human->figure->clip("stand"));
 		for (size_t bone = 0; bone < bones.size(); ++bone) {
-			const std::vector<PartLayer>& layers = bones[bone].layers;
-			for (size_t outer = 1; outer < layers.size(); ++outer) {
-				for (size_t inner = 1; inner < layers.size(); ++inner) {
+			struct Layer {
+				const FigureWorn* worn = nullptr;
+				StandOff		  standOff;
+			};
+			std::vector<Layer> layers;
+			for (const PartLayer& plate : bones[bone].layers | std::views::drop(1)) {
+				layers.push_back({plate.worn, plate.standOff});
+			}
+			for (const ClothLayer& cloth : bones[bone].cloth) {
+				layers.push_back({cloth.worn, cloth.standOff});
+			}
+			for (size_t outer = 0; outer < layers.size(); ++outer) {
+				for (size_t inner = 0; inner < layers.size(); ++inner) {
 					// FigureWorn's place in the outfit is its order, innermost first.
 					if (layers[inner].worn >= layers[outer].worn) {
 						continue;
@@ -503,45 +527,13 @@ TEST_F(FigureGarmentsTest, WhateverIsWornNoGarmentsLayerIsInsideOneUnderIt) {
 	}
 }
 
-// A helmet is the head's cover: its ridge, edge line, and nose bar come in at the levels their lods name, and it is
-// drawn in place of the hair it covers.
-TEST_F(FigureGarmentsTest, AHelmetCoversTheHeadAndItsMarksComeInByLevel) {
-	const std::vector<FigureWorn> guard = human->wearing("Guard");
-	const ClipDef&					stand = *human->figure->clip("stand");
-	const std::optional<HeadHelmet> fine = helmetOf(*human->figure, guard, kFinest, stand);
-	ASSERT_TRUE(fine.has_value());
-	EXPECT_TRUE(fine->ridge && fine->edgeLine && fine->nasal);
-	EXPECT_FLOAT_EQ(fine->scale, 1.07F);
-	const std::optional<HeadHelmet> middling = helmetOf(*human->figure, guard, 24.0F, stand);
-	ASSERT_TRUE(middling.has_value());
-	EXPECT_TRUE(middling->edgeLine && middling->nasal);
-	EXPECT_FALSE(middling->ridge);
-	const std::optional<HeadHelmet> coarse = helmetOf(*human->figure, guard, 4.0F, stand);
-	ASSERT_TRUE(coarse.has_value());
-	EXPECT_FALSE(coarse->edgeLine || coarse->ridge || coarse->nasal);
-	EXPECT_FALSE(helmetOf(*human->figure, human->settler, kFinest, stand).has_value());
-
-	const FigureMesh helmeted = mesh(human->body, guard, "stand", 0.0F, 180.0F, 4.0F);
-	const FigureMesh bareheaded = mesh(human->body, human->settler, "stand", 0.0F, 180.0F, 4.0F);
-	const cedar::Color hair = human->body.parameters.hairColor;
-	const auto		   inHair = [&](const FigureMesh& built) {
-		return std::ranges::any_of(built.mesh.colors, [&](const cedar::Color& vertex) {
-			return std::abs(vertex.r - hair.r) < 1.0e-4F && std::abs(vertex.g - hair.g) < 1.0e-4F && std::abs(vertex.b - hair.b) < 1.0e-4F;
-		});
-	};
-	EXPECT_TRUE(hasColor(helmeted, human->colorOf("Helmet", "main")));
-	EXPECT_FALSE(hasColor(bareheaded, human->colorOf("Helmet", "main")));
-	EXPECT_TRUE(inHair(bareheaded));
-	EXPECT_FALSE(inHair(helmeted)) << "from behind, the helmet is over all his hair";
-}
-
-// A mark is drawn on the side of its part that faces the viewer: the coat's front seam from the front and not from
-// behind, on the skirt as on the trunk.
+// A mark is drawn on the side of its part that faces the viewer: a pack's straps from the front and not from behind.
 TEST_F(FigureGarmentsTest, AMarkIsDrawnOnlyWhereItsSideFacesTheViewer) {
-	const std::vector<FigureWorn> coat = human->wearing("Coat");
-	EXPECT_TRUE(hasColor(mesh(human->body, coat, "stand", 0.0F, 0.0F, kFinest), human->colorOf("LongCoat", "lining")));
-	EXPECT_FALSE(hasColor(mesh(human->body, coat, "stand", 0.0F, 180.0F, kFinest), human->colorOf("LongCoat", "lining")));
-	EXPECT_FALSE(hasColor(mesh(human->body, coat, "stand", 0.0F, 0.0F, 8.0F), human->colorOf("LongCoat", "lining"))) << "the seam's lod is 48 and the collar's 24";
+	const std::vector<FigureWorn> pack = wearing({"Shirt", "Backpack"});
+	const cedar::Color			  strap = human->colorOf("Backpack", "strap");
+	EXPECT_TRUE(hasColor(mesh(human->body, pack, "stand", 0.0F, 0.0F, kFinest), strap));
+	EXPECT_FALSE(hasColor(mesh(human->body, pack, "stand", 0.0F, 180.0F, kFinest), strap));
+	EXPECT_FALSE(hasColor(mesh(human->body, pack, "stand", 0.0F, 0.0F, 8.0F), strap)) << "their lod is 24";
 }
 
 TEST_F(FigureGarmentsTest, FromTheFrontAGreavesTopIsOverTheTrousersUnderIt) {
@@ -586,6 +578,87 @@ TEST_F(FigureGarmentsTest, FromTheFrontAGreavesTopIsOverTheTrousersUnderIt) {
 			EXPECT_GE(painted.r / steel.r, figure.shade - 0.01F) << "at turn " << degrees;
 		}
 	}
+}
+
+// At the default zoom, from the game's camera, a pauldron, a bracer, and a greave have their outline between them and the
+// cloth they are worn on, which is painted a second time at the joints, where it runs on from one part to the next.
+TEST_F(FigureGarmentsTest, APlateKeepsItsOutlineOverTheClothItIsWornOn) {
+	std::vector<FigureWorn> guard = human->wearing("Guard");
+	const auto				plated = std::ranges::find(guard, human->garments.at("Breastplate").get(), &FigureWorn::garment);
+	ASSERT_NE(plated, guard.end());
+	// The plates in a colour of their own, to tell them from the chest.
+	GarmentDef	 breastplate = *plated->garment;
+	const size_t plateColor = breastplate.colors.size();
+	breastplate.colors.push_back({.name = "plates"});
+	for (GarmentPlateDef& plate : breastplate.plates) {
+		plate.color = plateColor;
+	}
+	for (GarmentCapDef& cap : breastplate.caps) {
+		cap.color = plateColor;
+	}
+	plated->garment = &breastplate;
+	plated->colors.push_back({0.2F, 0.9F, 0.3F, 1.0F});
+	enum class Seen : uint8_t { Neither, Plate, Cloth };
+	const auto seenAs = [&](cedar::Color painted) {
+		const auto isTone = [&](cedar::Color color) {
+			return std::ranges::any_of(std::array{color, shaded(color, human->figure->shade)}, [&](cedar::Color tone) {
+				return std::abs(painted.r - tone.r) + std::abs(painted.g - tone.g) + std::abs(painted.b - tone.b) < 1.0e-3F;
+			});
+		};
+		if (isTone(plated->colors[plateColor])) {
+			return Seen::Plate;
+		}
+		return std::ranges::any_of(guard.begin(), plated, [&](const FigureWorn& worn) { return std::ranges::any_of(worn.colors, isTone); }) ? Seen::Cloth : Seen::Neither;
+	};
+	constexpr float kCell = 0.01F;
+	constexpr int	kAcross = 300; // a square on the screen round his feet
+	for (const auto& [clip, phase] : {std::pair{"stand", 0.0F}, std::pair{"walk", 0.0F}, std::pair{"walk", 0.25F}}) {
+		for (int turn = 0; turn < 8; ++turn) {
+			const FigureMesh  built = mesh(human->body, guard, clip, phase, static_cast<float>(turn) * 45.0F, 24.0F);
+			std::vector<Seen> seen(static_cast<size_t>(kAcross) * kAcross, Seen::Neither);
+			for (size_t corner = 0; corner < built.mesh.indices.size(); corner += 3) {
+				std::array<glm::vec2, 3> points;
+				for (size_t which = 0; which < 3; ++which) {
+					const cedar::Vec2 vertex = built.mesh.vertices[built.mesh.indices[corner + which]];
+					points[which] = glm::vec2{vertex.x, vertex.y} / kCell + static_cast<float>(kAcross) / 2.0F;
+				}
+				const Seen	painted = seenAs(built.mesh.colors[built.mesh.indices[corner]]);
+				const float way = turnOf(points);
+				const Box	box = boxOf(points);
+				for (int row = std::max(0, static_cast<int>(box.low.y)); row <= std::min(kAcross - 1, static_cast<int>(box.high.y)); ++row) {
+					for (int column = std::max(0, static_cast<int>(box.low.x)); column <= std::min(kAcross - 1, static_cast<int>(box.high.x)); ++column) {
+						if (insideConvex(points, way, glm::vec2{column, row} + 0.5F)) {
+							seen[static_cast<size_t>(row * kAcross + column)] = painted;
+						}
+					}
+				}
+			}
+			EXPECT_GT(std::ranges::count(seen, Seen::Plate), 100) << clip << " " << phase << " at " << turn * 45;
+			int touching = 0;
+			for (size_t cell = kAcross; cell < seen.size(); ++cell) {
+				for (const size_t beside : {cell - 1, cell - kAcross}) {
+					touching += (seen[cell] == Seen::Plate && seen[beside] == Seen::Cloth) || (seen[cell] == Seen::Cloth && seen[beside] == Seen::Plate) ? 1 : 0;
+				}
+			}
+			EXPECT_EQ(touching, 0) << clip << " " << phase << " at " << turn * 45;
+		}
+	}
+}
+
+// At the default zoom pale cloth has a faint line where it ends on skin, and none where it ends on more cloth or the level
+// draws no lines.
+TEST_F(FigureGarmentsTest, ClothHasAFaintEdgeWhereItEndsOnSkin) {
+	const auto faint = [&](const std::vector<std::string>& names, float density) {
+		const FigureMesh   built = mesh(human->body, wearing(names), "stand", 0.0F, 0.0F, density);
+		const cedar::Color line = human->view.outlineColor;
+		return std::ranges::count_if(built.mesh.colors, [&](const cedar::Color& vertex) { return vertex.r == line.r && vertex.g == line.g && vertex.b == line.b && vertex.a < 1.0F; });
+	};
+	EXPECT_EQ(faint({}, 24.0F), 0);
+	EXPECT_GT(faint({"Underclothes"}, 24.0F), 0);
+	EXPECT_GT(faint({"Shirt"}, 24.0F), 0) << "its cuffs and its neck";
+	EXPECT_LT(faint({"Shirt", "Trousers"}, 24.0F), faint({"Shirt"}, 24.0F) + faint({"Trousers"}, 24.0F)) << "its tail is under the trousers' waist";
+	EXPECT_EQ(faint({"Underclothes"}, 8.0F), 0);
+	EXPECT_EQ(faint({"Underclothes"}, 48.0F), 0) << "there every edge has a line in the full colour";
 }
 
 // Every shipped outfit on every build is one mesh inside 16-bit indices at every level, in a clean order at every

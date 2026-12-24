@@ -643,6 +643,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
     <from capability="sleepable"/>
     <from place="here"/>
     <prefer fact="is_place"/>
+    <weigh fact="owned_by_self" by="200"/>
     <weigh fact="sleep_quality" by="100"/>
     <weigh fact="distance" by="-1"/>
   </query>
@@ -780,15 +781,20 @@ stands.
 Sleep takes any known bed it can get to before the ground, at any distance (`prefer is_place` puts the ground in the
 lower class), and the ground where the colonist stands when it knows none it can get to. Among beds a quality point
 is worth a metre (`sleep_quality` weighed by 100 against distance by -1), so a Straw Bed (70) is taken over a
-Sleeping Spot (55) up to 15 m farther. Packs and armour come off first ([Gear laid by to sleep](#gear-laid-by-to-sleep)).
-A bed is claimed (`claims="use"` on both `do` steps) from selection until the
-sleep ends or the chain does, so a second tired colonist passes it over for the next bed or the ground; the ground
+Sleeping Spot (55) up to 15 m farther. A colonist's own bed is worth another 200 m (`owned_by_self`), so he passes
+nearer shared ones for it, and takes one of those when his own is farther than that or he can't get to it. Another
+colonist's bed is passed over, as the evaluator does for any placed thing a step would use. He comes to own a shared
+bed as he falls asleep in it, when it isn't communal and he has none
+([Beds](./physical-stack-inventory.md#beds)). Packs and armour come off first
+([Gear laid by to sleep](#gear-laid-by-to-sleep)). A bed is claimed (`claims="use"` on both `do` steps) from selection
+until the sleep ends or the chain does, so a second tired colonist passes it over for the next bed or the ground; the ground
 is a place and is never claimed. A bed crated, torn down, or destroyed under a sleeper is forgotten when he sees it
 gone (vision does not remember a crated item), and the sleep's `target_gone` ends it with what it has paid
 so far; he decides again. A
 sleepable thing must sleep better than the ground, or the game config load fails,
 since the query would send a colonist to it over the ground. A sleep on the ground starts where the colonist stands,
-with no walk; one walked to a bed is
+with no walk, unless he stands on a bed he may not use, when it's the [ground beside it](#ground-beside-a-bed). One
+walked to a bed is
 [re-checked on arrival](#re-checked-on-arrival), so a colonist whose Energy is no longer below seek there does not
 lie down.
 
@@ -932,6 +938,8 @@ bursts of a low-mood behavior ([Bursts](#bursts)).
 The `<craft>` effect is one engine service with the rules the craft has:
 
 - Repeated input lines in a recipe are summed, and the sum is what the station must hold.
+- An input that takes any item of a group takes the one the job settled on, and a garment is made of it
+  ([Recipes with a choice of material](./crafting-provisioning-architecture.md#6-recipes-with-a-choice-of-material)).
 - Every input is checked at the start and again at completion; nothing is spent unless all are there.
 - Inputs are spent from the station's store.
 - Furniture is spawned packaged, through the deferred spawn queue, and placed by `place_packaged`.
@@ -984,7 +992,7 @@ A `<from>` row names one source of candidates, and a query may have several:
 | `<from pile="Wood"/>` or `pile="edible"` | remembered loose piles of the item, or of any item with the capability |
 | `<from container="Wood"/>` or `container="edible"` | storage containers the colony knows that hold the item, or any item with the capability; each (storage container, item) pair is a candidate, so a storage container with two foods is two. An item somebody owns is a candidate of its own, by its id, apart from the shared ones it lies with. The creature's own pack, laid by to sleep, is listed too, for it alone ([Gear laid by to sleep](#gear-laid-by-to-sleep)) |
 | `<from pile="tool"/>`, `<from container="tool"/>` | the same, of any item whose `toolType` is the one the option's source takes to cut; only in the query a tool's fetch names ([A cut whose tool he goes for](#a-cut-whose-tool-he-goes-for)) |
-| `<from place="here"/>` | where the creature stands, as a place with no thing in it |
+| `<from place="here"/>` | where the creature stands, as a place with no thing in it; for a step that sleeps, never a bed it may not use ([Ground beside a bed](#ground-beside-a-bed)) |
 | any row with `fallback="true"` | its candidates are taken only when no candidate of the other rows survives, and no exclusion or prefer row removes them |
 | `<from place="around" radius="r" count="n" minRadius="m"/>` | up to `n` points: for each, an angle and then a distance between `m` (default 0) and `r` drawn from the sim's seeded generator, and the point skipped where the creature's disc does not fit on walkable ground joined to it, clear of built walls too; with no generator nothing is drawn. In a decision the row draws once for the creature at its spot: the query asked again in the same decision (sibling chains whose first `go` asks it) answers from the same points and draws nothing, so the siblings tie, and each new decision draws afresh. A weighted query with no `weigh` or `prefer` row whose one `<from>` row this is, asked for no alternates, stops drawing at the first point that survives, since its candidates are alike and the first is as likely as any. A query only counted (`count_of`) may not have this row, a load error, since counting would draw |
 | `<from place="slept"/>`, `"ate"`, `"worked"` | where the creature last slept, ate, or worked, as a place with no thing in it; no candidate while it has not, or when it can't get to it or stand there. `within="m"` leaves it out further than `m` from where the creature stands ([The place he idles about](#the-place-he-idles-about)) |
@@ -1001,8 +1009,10 @@ A definition-scoped fact of a harvestable reads the definition of its yield, so 
 Every query also passes over, without rows of its own, what the decision already passes over: a target
 with a route verdict ([AI behavior](../design/game-systems/colonists/ai-behavior.md#what-a-colonist-can-get-to)),
 a source that is regrowing (a goal's blocker excepted) or exhausted, a target not joined to the creature on the nav mesh, a
-packaged storage container as a source or destination, and a target claims take against the creature
-([Claims and the query](#claims-and-the-query)).
+packaged storage container as a source or destination, a target claims take against the creature
+([Claims and the query](#claims-and-the-query)), and what somebody else owns: a loose or stored item always, and a placed
+thing (a bed) when the step names a `use` claim, so a behavior that is about somebody's bed without using it can still
+draw it.
 
 ### Facts
 
@@ -1432,6 +1442,20 @@ chain whose first step finds no target is not offered, except as below.
 A chain whose query finds nothing but a `<from place="here"/>` candidate runs where the creature
 stands, so a relief or a sleep with no better place falls back to the ground.
 
+#### Ground beside a bed
+
+A Sleeping Spot is flat, so a colonist refused there is already standing on it, and `<from place="here"/>` would have
+him lie in it after all. So in a query that also looks for beds, asked for a step naming a `use` claim, "here" isn't
+ground while the creature's disc touches the body or a use area of a placed bed that is somebody else's or that
+somebody else is using. The candidate is then the nearest ground clear of every bed and of everyone asleep or on their way to lie down:
+
+1. straight out from where he stands, up to 4 m, with nothing his disc can't pass in between, so not across a wall. Room
+   to lie clear (0.95 m) comes first, then room to stand. The walk may end 0.4 m short, so both are measured with that added.
+2. failing that, room to lie clear up to 20 m off, anywhere joined to where he stands.
+
+It's a place like any other: it's walked to, kept while he walks, and left out once a route to it has failed. With no such
+ground he has nowhere to sleep, and asks again at his next decision.
+
 ### Claims on steps
 
 A `do` step names the claims it holds with `claims`, from the claim kinds of
@@ -1796,7 +1820,9 @@ The player's table of [work priorities](../design/game-systems/colonists/work-pr
 </colonyWork>
 ```
 
-A `<row>` has an `id` and a `label`, and holds rows to any depth, shown in the order written. It says what falls under it
+A `<row>` has an `id` and a `label`, may say what a colonist at it is `doing` ("felling trees", which the
+[conditions](../design/game-systems/colonists/clothing/conditions.md) for clothes read as "Colonist is felling trees"; without it,
+"at work: " and the label), and holds rows to any depth, shown in the order written. It says what falls under it
 with any number of `<match>` elements, whether or not it holds rows. What a match names is what a task must be:
 
 | Attribute | What it names |
@@ -2245,14 +2271,15 @@ The craft ships in `assets/config/work/crafting.xml`, category `crafting`:
 The craft's inputs come through the craft goal's children, a haul goal and a harvest goal per input,
 which `haul_pile`, `pull_from_container`, `cut_for_goal`, and `carry_in` serve with the station's store as their destination
 and the craft as their root, so any number of colonists provision one order in parallel through their
-in-flight claims and none over-delivers. The craft step holds the station's slot from selection, and
+in-flight claims and none over-delivers. For an input that takes any one cloth there are goals for each cloth there is enough
+of, and the first chain that starts on one settles it for the job; the goals for the others close at the next poll. The craft step holds the station's slot from selection, and
 the craft option is offered only for a station the creature can reach.
 
 Work whose acting action crafts is offered for its goal whether the goal waits on its materials or not, and its row
 reads the station as it stands at the decision, since the goal is kept up only at its system's poll: a station that is
 no working station (in its crate) or whose current job names no known recipe gives no row; one whose use area has no
 room on seen ground is a NoSource row reading `unexplored`; one whose store lacks an input of the job, the inputs
-summed, a NoSource row reading `awaiting`; any other is the option, Reserved while another holds the station's slot,
+summed, or whose job has not settled on a cloth, a NoSource row reading `awaiting`; any other is the option, Reserved while another holds the station's slot,
 its holder read as "station in use by" them. `{}` in a craft's text names the station's current job by its recipe's
 label. A craft whose station no longer holds the job's inputs when it starts ends with no refusal, so the crafter
 decides again at once.
@@ -2582,35 +2609,40 @@ under way does not put it down, until it is critical (`PlayerOrder::urgentAtWork
 
 ## Changing clothes
 
-A colonist is told what to put on and take off, and does it between jobs. Who chooses the garments, and why, is not
-decided here: `ecs::changeClothes(world, colonist, steps)` is the one entrance, and takes the garments in order, each
+A colonist is told what to put on and take off, and does it between jobs. Which garments, and why, is chosen elsewhere
+([When they choose](outfits.md#when-they-choose)): `ecs::changeClothes(world, colonist, steps)` is the one entrance, and takes the garments in order, each
 one to put on with the condition it goes on for, or one to take off. The condition stays with the garment while it is
 on (`UniqueItem::putOnFor`) and is cleared as it comes off. A garment that is on already only has its condition
-changed. What is no garment, somebody else's, on another colonist, or a shared one in a place they have never seen is
+changed, and is theirs again if nobody owned it. What is no garment, somebody else's, on another colonist, or a shared one in a place they have never seen is
 refused and returned. The steps replace the ones given before that aren't done; what is still to be put away, taken
 back, or put on again after a night is kept.
 
 ```xml
 <changeClothes putOn="put_on" takeOff="take_off" putAway="put_away" takeBack="take_back" rung="own_unfinished_work"
-               putAwayWithin="30"/>
+               putAwayWithin="30" stretchHours="4" stretchWithin="50" idleHours="1" replacesWithin="0.15" lookAgainHours="1"/>
 ```
 
 A behavior holds at most one `<changeClothes>`, and a creature's behaviors bring at most one between them. It names
 the chain that does each kind of step, the rung they are offered on, and how far, in metres, what came off is carried
-to be put away. The human's is `assets/config/behaviors/human/dressing.xml`. A creature with a chain that takes its gear
+to be put away. `stretchHours`, `stretchWithin`, and `idleHours` say what work is worth dressing for
+([A stretch of work](outfits.md#a-stretch-of-work)), `replacesWithin` how alike a garment and what it replaces must be
+([Letting go](outfits.md#letting-go)), and `lookAgainHours` how often somebody short of one looks round for it
+([Something turns up](outfits.md#something-turns-up)). The human's is `assets/config/behaviors/human/dressing.xml`. A creature with a chain that takes its gear
 off to sleep and no behavior with a `<changeClothes>` to put it on again is a load error.
 
 The steps not yet done are the colonist's `ClothesChange`. Each decision offers the first one that can be done, as an
 option whose target is the garment itself, wherever it lies or on them. It is offered while they are at nothing, idle,
 at a change of clothes already, or in a chain on its way to a sleep, never in the middle of another need's chain, work,
-an order, or an episode. With work of theirs set aside, goods still on them, or a crate in their arms it is offered on
+an order, or an episode. With a crate in their arms, or goods still on them that they would bring in next, it is offered on
 the idle rung, so that is finished first; what they laid by to sleep is the exception, and goes on before any work.
 Because the rung is above ordinary needs and work, a change once begun is gone through with, and an urgent need or a
 player's order cuts in: they go as they are, the garment they had fetched stays with them, and the steps left are
 offered again after.
 
 Somebody who would only go back to bed isn't dressed first. While a sleep is on offer, or is what they are at, no step
-is offered unless there is work they can take that ranks above it.
+is offered unless there is work they can take that ranks above it. A step chosen for bed (`ClothesStep::beforeBed`) is the
+other way round: it is offered only when that sleep is what they would do next, on its rung and ahead of it, whatever work
+the sleep takes them from, and not once they are about to drop.
 
 - A step whose garment is gone, given to somebody else, on somebody else, or needs both hands to carry is over, with a
   line in the log.
@@ -4006,6 +4038,7 @@ Made in building the work entries' texts, so the gathering's and the pull's rows
 - 2026-12-14: A need's nearest-of route request races only the sources as good as the pick apart from distance, so a nearer, worse source can't win on its shorter walk; a better one it can't reach takes a verdict and the next decision takes the next best (the owner's choice of three, WOR-1086).
 - 2026-12-20: Work on marks of a kind is offered for the marks nearest the creature, read from a per-kind index of the marks' places, as far out as one could still outrank the best option found; the pick is the one offering every mark would make (WOR-1492).
 - 2026-12-23: Owned things in queries (WOR-1586): `has_owner` and `owned_by_self` answered, each owned item a candidate of its own, somebody else's passed over, and work and low mood drawing shared goods only.
+- 2026-12-23: Beds have owners (WOR-1587): somebody else's placed thing is passed over by a step naming a `use` claim, a walk to one given away asks its query again, a step that would use one given away meanwhile starts nothing, and `human/place_to_sleep` weighs `owned_by_self` by 200 and `human/sleep_spot`, a weighted draw, by 1000. An `asleep` action started on a bed claims it for its sleeper, with nothing named in XML. Whoever lies in a bed as it is given away lies on through the chain's next steps, the lie-in included. A bed he may not use is never the ground he falls back to: he lies beside it.
 
 Choices made in writing this document, not put to the owner:
 

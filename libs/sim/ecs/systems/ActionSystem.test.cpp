@@ -1042,7 +1042,7 @@ TEST_F(ActionSystemGoalTest, HarvestBecomesItsDepositLegAndDeliversTheYield) {
 	assets::RecipeDef recipe;
 	recipe.defName = "Recipe_TwoStick";
 	recipe.label = "Two Stick";
-	recipe.inputs.push_back({"Stick", 0, 2});
+	recipe.inputs.push_back({"Stick", 2});
 	recipe.workAmount = assets::kTestRecipeWorkAmount;
 	assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 
@@ -1333,7 +1333,7 @@ TEST_F(ActionSystemGoalTest, CraftDepositMetersToRecipeNeedAndKeepsSurplus) {
 	assets::RecipeDef recipe;
 	recipe.defName = "Recipe_OneFiber";
 	recipe.label = "One Fiber";
-	recipe.inputs.push_back({"PlantFiber", 0, 1}); // recipe needs exactly 1
+	recipe.inputs.push_back({"PlantFiber", 1}); // recipe needs exactly 1
 	recipe.workAmount = assets::kTestRecipeWorkAmount;
 	assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 
@@ -1415,7 +1415,7 @@ TEST_F(ActionSystemGoalTest, CraftFetchFromPileTakesOnlyRemainingNeedLeavesRest)
 	assets::RecipeDef recipe;
 	recipe.defName = "Recipe_TwoStone";
 	recipe.label = "Two Stone";
-	recipe.inputs.push_back({"SmallStone", 0, 2});
+	recipe.inputs.push_back({"SmallStone", 2});
 	recipe.workAmount = assets::kTestRecipeWorkAmount;
 	assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 
@@ -1502,7 +1502,7 @@ TEST_F(ActionSystemGoalTest, HarvestTakesFullYieldEvenAboveRecipeNeed) {
 	assets::RecipeDef recipe;
 	recipe.defName = "Recipe_TwoFiber";
 	recipe.label = "Two Fiber";
-	recipe.inputs.push_back({"PlantFiber", 0, 2});
+	recipe.inputs.push_back({"PlantFiber", 2});
 	recipe.workAmount = assets::kTestRecipeWorkAmount;
 	assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 
@@ -1580,7 +1580,7 @@ TEST_F(ActionSystemGoalTest, LooseFetchHaulCommitsToDepositAndCreditsCraftStatio
 	assets::RecipeDef recipe;
 	recipe.defName = "Recipe_TwoStone";
 	recipe.label = "Two Stone";
-	recipe.inputs.push_back({"SmallStone", 0, 2});
+	recipe.inputs.push_back({"SmallStone", 2});
 	recipe.workAmount = assets::kTestRecipeWorkAmount;
 	assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 
@@ -3136,7 +3136,7 @@ TEST_F(HandMaterialActionTest, CraftConsumesWoodFromStationStoreAndProducesOutpu
 	recipe.label = "Plank";
 	recipe.stationDefName = "CraftingArea";
 	recipe.workAmount = 50.0F; // -> 0.5s craft
-	recipe.inputs.push_back({"Wood", 0, 4});
+	recipe.inputs.push_back({"Wood", 4});
 	recipe.outputs.push_back({"Plank", 0, 1});
 	assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 
@@ -3195,8 +3195,8 @@ TEST_F(HandMaterialActionTest, CraftWhoseRecipeListsAnItemTwiceNeedsTheTotal) {
 	recipe.label = "Plank";
 	recipe.stationDefName = "CraftingArea";
 	recipe.workAmount = 50.0F;
-	recipe.inputs.push_back({"Wood", 0, 2});
-	recipe.inputs.push_back({"Wood", 0, 2});
+	recipe.inputs.push_back({"Wood", 2});
+	recipe.inputs.push_back({"Wood", 2});
 	recipe.outputs.push_back({"Plank", 0, 1});
 	assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 
@@ -3235,7 +3235,7 @@ TEST_F(HandMaterialActionTest, CraftWhoseInputsLeftTheStationMakesNothing) {
 	recipe.label = "Plank";
 	recipe.stationDefName = "CraftingArea";
 	recipe.workAmount = 50.0F;
-	recipe.inputs.push_back({"Wood", 0, 4});
+	recipe.inputs.push_back({"Wood", 4});
 	recipe.outputs.push_back({"Plank", 0, 1});
 	assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 
@@ -3286,7 +3286,7 @@ TEST_F(HandMaterialActionTest, CraftFurnitureOutputLeavesHandsEmptyAndFiresSpawn
 	recipe.label = "Storage Box";
 	recipe.stationDefName = "CraftingArea";
 	recipe.workAmount = 50.0F; // -> 0.5s craft
-	recipe.inputs.push_back({"Wood", 0, 4});
+	recipe.inputs.push_back({"Wood", 4});
 	recipe.outputs.push_back({"StorageBox", 0, 1});
 	assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 
@@ -3353,7 +3353,7 @@ TEST_F(HandMaterialActionTest, CraftedToolsAreSetDownByTheStation) {
 	recipe.label = "Primitive Axe";
 	recipe.stationDefName = "CraftingArea";
 	recipe.workAmount = 50.0F;
-	recipe.inputs.push_back({"Wood", 0, 4});
+	recipe.inputs.push_back({"Wood", 4});
 	recipe.outputs.push_back({"AxePrimitive", 0, 3});
 	assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 
@@ -3450,7 +3450,7 @@ class UniqueItemActionTest : public HandMaterialActionTest {
 		recipe.label = output;
 		recipe.stationDefName = "CraftingArea";
 		recipe.workAmount = 50.0F;
-		recipe.inputs.push_back({input, 0, count});
+		recipe.inputs.push_back({input, count});
 		recipe.outputs.push_back({output, 0, 1});
 		assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 		const EntityID made = container(10);

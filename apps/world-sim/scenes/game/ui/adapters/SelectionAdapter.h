@@ -43,22 +43,29 @@ struct WorldEntityPanelArgs {
 /// Convert world entity data into panel content
 [[nodiscard]] PanelContent adaptWorldEntity(const assets::AssetRegistry& registry, const WorldEntitySelection& selection, const WorldEntityPanelArgs& args);
 
+/// Give `item` to a colonist, or share it (kInvalidEntity).
+using OwnerChosenCallback = std::function<void(ecs::EntityID item, ecs::EntityID colonist)>;
+
+/// Set `bed` communal.
+using CommunalChosenCallback = std::function<void(ecs::EntityID bed)>;
+
 /// Convert furniture entity data into panel content
 /// Shows [Place] button for packaged furniture, [Move] button for placed furniture
 /// Shows [Configure] button for storage containers
+/// A bed, in its crate or out of it, has an Owner choice: Shared, Communal, or one of the colony's colonists.
 /// @param onPlace Callback for placing packaged furniture
 /// @param onMoveFurniture Callback for moving (re-packaging + relocating) placed furniture
 /// @param onConfigure Callback for opening storage configuration dialog
 [[nodiscard]] PanelContent adaptFurniture(
+	const ecs::World& world,
 	const assets::AssetRegistry& registry,
 	const FurnitureSelection& selection,
 	const std::function<void()>& onPlace = {},
 	const std::function<void()>& onMoveFurniture = {},
-	const std::function<void()>& onConfigure = {}
+	const std::function<void()>& onConfigure = {},
+	const OwnerChosenCallback& onOwnerChosen = {},
+	const CommunalChosenCallback& onCommunalChosen = {}
 );
-
-/// Give `item` to a colonist, or share it (kInvalidEntity).
-using OwnerChosenCallback = std::function<void(ecs::EntityID item, ecs::EntityID colonist)>;
 
 /// Convert a loose ground pile into panel content: the item's label with what it is made of, its live quantity,
 /// and total mass when the item has itemProperties. Read live from the entity's

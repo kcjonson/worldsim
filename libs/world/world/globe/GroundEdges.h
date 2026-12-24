@@ -12,8 +12,8 @@
 namespace world::globe {
 
 	// How far past its chunk a window has to go for the edges inside the chunk to be right: the crossings either side that a
-	// curve bends to, and the slopes at the points those lie between.
-	inline constexpr std::int64_t kGroundEdgeMeters = 6;
+	// curve bends to, the shore whose mud ends there, and the slopes at the points those lie between.
+	inline constexpr std::int64_t kGroundEdgeMeters = 11;
 
 	// The edges between the grounds of a chunk.
 	struct GroundEdges {

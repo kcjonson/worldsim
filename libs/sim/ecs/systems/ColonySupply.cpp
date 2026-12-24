@@ -16,12 +16,12 @@
 namespace ecs {
 
 	namespace {
-		/// One way of getting one item, and the goal already open for it (0 for none).
+		/// One way of getting one item, or a wait for any of several, and the goal already open for it (0 for none).
 		struct SupplyWay {
-			GoalType   type{};
-			uint32_t   item = 0;
-			GoalStatus status = GoalStatus::Available;
-			uint64_t   goalId = 0;
+			GoalType			  type{};
+			std::vector<uint32_t> items;
+			GoalStatus			  status = GoalStatus::Available;
+			uint64_t			  goalId = 0;
 		};
 
 		/// Whether `child` brings goods to its root: a construction site's marks are its children too.
@@ -47,7 +47,7 @@ namespace ecs {
 		return *knowledge;
 	}
 
-	bool ColonySupply::keepGoals(uint64_t rootGoalId, std::span<const uint32_t> items) {
+	bool ColonySupply::keepGoals(uint64_t rootGoalId, std::span<const uint32_t> items, std::span<const uint32_t> anyOf) {
 		auto&			goals = GoalTaskRegistry::Get();
 		const GoalTask* root = goals.getGoal(rootGoalId);
 		if (root == nullptr) {
@@ -55,9 +55,9 @@ namespace ecs {
 		}
 		const bool			   noRoom = nowhereToStand(world, root->destinationEntity);
 		std::vector<SupplyWay> ways;
-		bool				   allIn = true;
-		const auto			   open = [&](GoalType type, uint32_t item, GoalStatus status) {
-			ways.push_back({.type = type, .item = item, .status = noRoom ? GoalStatus::NowhereToStand : status});
+		bool				   allIn = anyOf.empty();
+		const auto			   open = [&](GoalType type, std::vector<uint32_t> accepted, GoalStatus status) {
+			ways.push_back({.type = type, .items = std::move(accepted), .status = noRoom ? GoalStatus::NowhereToStand : status});
 		};
 		for (const uint32_t item : items) {
 			const uint32_t need = goals.remainingNeed(world, rootGoalId, item, NeedBasis::Stock);
@@ -69,11 +69,14 @@ namespace ecs {
 			const bool harvestable = known().harvest.knows(item);
 			if (inStock || !harvestable || known().fetches.contains({rootGoalId, item})) {
 				const bool waits = !inStock && !harvestable && known().claims.inFlight(rootGoalId, item, ClaimExclusion{}) < need;
-				open(GoalType::Haul, item, waits ? GoalStatus::NoSource : GoalStatus::Available);
+				open(GoalType::Haul, {item}, waits ? GoalStatus::NoSource : GoalStatus::Available);
 			}
 			if (harvestable) {
-				open(GoalType::Harvest, item, GoalStatus::Available);
+				open(GoalType::Harvest, {item}, GoalStatus::Available);
 			}
+		}
+		if (!anyOf.empty()) {
+			open(GoalType::Haul, {anyOf.begin(), anyOf.end()}, GoalStatus::NoSource);
 		}
 
 		std::vector<uint64_t> closed;
@@ -82,8 +85,7 @@ namespace ecs {
 				continue;
 			}
 			const auto way = std::ranges::find_if(ways, [&](const SupplyWay& candidate) {
-				return candidate.goalId == 0 && candidate.type == child->type &&
-					   std::ranges::find(child->acceptedDefNameIds, candidate.item) != child->acceptedDefNameIds.end();
+				return candidate.goalId == 0 && candidate.type == child->type && candidate.items == child->acceptedDefNameIds;
 			});
 			if (way != ways.end()) {
 				way->goalId = child->id;
@@ -104,10 +106,10 @@ namespace ecs {
 			child.owner = root->owner;
 			child.destinationEntity = root->destinationEntity;
 			child.destinationPosition = root->destinationPosition;
-			child.acceptedDefNameIds = {way.item};
+			child.acceptedDefNameIds = way.items;
 			child.parentGoalId = rootGoalId;
 			child.status = way.status;
-			child.yieldDefNameId = way.type == GoalType::Harvest ? way.item : 0U;
+			child.yieldDefNameId = way.type == GoalType::Harvest ? way.items.front() : 0U;
 			goals.createGoal(std::move(child));
 		}
 		return allIn;

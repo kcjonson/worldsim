@@ -31,7 +31,7 @@ namespace {
 				<< "<AssetDefinitions><AssetDef><defName>" << defName << "</defName><label>" << label
 				<< "</label><assetType>garment</assetType><category>Clothing</category><item><stackSize>1</stackSize><mass>1</mass></item>"
 				   "<garment fits=\"Human\" materialGroup=\"cloth\" "
-				<< worn << "><color name=\"main\"/><piece bone=\"torso\" from=\"0\" to=\"1\" standOff=\"0.01\"/></garment></AssetDef></AssetDefinitions>";
+				<< worn << "><color name=\"main\"/><plate bone=\"torso\" from=\"0\" to=\"1\" standOff=\"0.01\"/></garment></AssetDef></AssetDefinitions>";
 		}
 
 		/// A branch as "Name(children)", a garment as "Label=DefName".

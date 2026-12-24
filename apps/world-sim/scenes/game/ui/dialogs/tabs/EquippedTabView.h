@@ -1,9 +1,9 @@
 #pragma once
 
 // EquippedTabView - the dossier's Equipped tab: the colonist in what they have on, the clothing slots on either side of
-// them, and the selected slot in a sidebar, under the outfit they are assigned and over the button that copies their
-// setup to others. What they carry, the pack on their back included, is the Inventory tab's. Built once on mount;
-// update() sets the kept children, and what the player does goes to Args. Its size never changes.
+// them, and the selected slot in a sidebar, under the outfit they are assigned and over the buttons that copy their
+// setup to others and open their conditions. What they carry, the pack on their back included, is the Inventory tab's.
+// Built once on mount; update() sets the kept children, and what the player does goes to Args. Its size never changes.
 
 #include "scenes/game/ui/clothing/ClothingSlotBoxes.h"
 #include "scenes/game/ui/clothing/ClothingSlotSidebar.h"
@@ -52,6 +52,7 @@ namespace world_sim {
 		outfits::BySlot<ClothingSlotBoxData>  slots;
 		assets::ClothingSlot				  selected = assets::ClothingSlot::Tops;
 		ClothingSlotSidebarData				  sidebar;
+		std::string							  name;
 		std::vector<CopyClothingMenu::Person> others; // whom their setup can be copied to
 
 		bool operator==(const EquippedData&) const = default;
@@ -66,6 +67,7 @@ namespace world_sim {
 			std::function<void(int choice)>												 onChoose; // of the sidebar's
 			std::function<void(const std::optional<outfits::TypePath>& at, bool ticked)> onTick;   // `at` none for Nothing
 			std::function<void(const std::vector<ecs::EntityID>& colonists)>			 onCopy;
+			std::function<void()>														 onConditions;
 		};
 
 		explicit EquippedTabView(const Args& args);
@@ -78,8 +80,7 @@ namespace world_sim {
 		void onMount() override;
 
 	  private:
-		/// `label`, or as much of it as both the outfit's field and its list have room for.
-		[[nodiscard]] std::string cutOutfitLabel(const std::string& label);
+		void nameConditions(const std::string& name);
 
 		Args									args;
 		std::vector<EquippedData::OutfitChoice> shownOutfits;
@@ -90,6 +91,7 @@ namespace world_sim {
 		sitka::Ref<EquippedFigure>				figure;
 		sitka::Ref<ClothingSlotSidebar>			sidebar;
 		sitka::Ref<sitka::Button>				copyButton;
+		sitka::Ref<sitka::Button>				conditionsButton;
 	};
 
 } // namespace world_sim

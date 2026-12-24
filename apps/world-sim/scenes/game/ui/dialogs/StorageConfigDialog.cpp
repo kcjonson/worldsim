@@ -341,7 +341,7 @@ namespace world_sim {
 		if (onNotify) {
 			for (const UnobtainableItem& item : model.newlyUnobtainableItems()) {
 				if (item.missingTool.empty()) {
-					onNotify("No known source", registry.labelOf(item.defName) + " - no colonist has seen a source. Take direct control to fetch it.");
+					onNotify("No known source", item.label + " - no colonist has seen a source. Take direct control to fetch it.");
 				} else {
 					onNotify(kMissingToolHeading, missingToolText(item));
 				}

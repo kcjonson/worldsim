@@ -97,6 +97,7 @@ namespace world_sim {
 			.onProductionSelected = args.onProductionSelected,
 			.onStructureSelected = args.onStructureSelected,
 			.onWork = [this] { showWorkPriorities(); },
+			.onConditions = [this] { showConditions(); },
 			.onRoomsToggle = args.onRoomsToggle,
 			.onWallViewStep = args.onWallViewStep,
 		});
@@ -157,6 +158,7 @@ namespace world_sim {
 			.onCancelRemoval = args.onCancelRemoval,
 			.markOrders = args.markOrders,
 			.onOwnerChosen = args.onOwnerChosen,
+			.onCommunalChosen = args.onCommunalChosen,
 		});
 
 		// The right: the minimap, the resources and the global task list, restacking as they grow.
@@ -186,6 +188,7 @@ namespace world_sim {
 			.traits = args.traits,
 			.onClose = [this] { hideColonistDetails(); },
 			.onWorkPriorities = [this](ecs::EntityID colonist) { showWorkPriorities(colonist); },
+			.onConditions = [this](ecs::EntityID colonist) { showConditions(colonist); },
 		});
 		craftingDialog = std::make_unique<CraftingDialog>(CraftingDialog::Args{
 			.onClose = [this] { hideCraftingDialog(); }, .onQueueRecipe = args.onQueueRecipe, .onCancelJob = args.onCancelJob
@@ -201,6 +204,9 @@ namespace world_sim {
 			.onClose = [this] { hideWorkPriorities(); },
 			.onOpenColonist = [this](ecs::EntityID colonist) { showColonistDetails(colonist); },
 		});
+		conditionsDialog = std::make_unique<ConditionsDialog>(
+			ConditionsDialog::Args{.workRows = args.entries.workRows, .onClose = [this] { hideConditions(); }}
+		);
 		pauseMenuDialog = std::make_unique<PauseMenuDialog>(PauseMenuDialog::Args{
 			.onClose = args.onPauseMenuClosed,
 			.onSettings = args.onSettings,
@@ -216,6 +222,7 @@ namespace world_sim {
 		craftingDialog->close();
 		storageConfigDialog->close();
 		workPrioritiesDialog->close();
+		conditionsDialog->close();
 		pauseMenuDialog->close();
 	}
 
@@ -323,6 +330,9 @@ namespace world_sim {
 		}
 		if (workPrioritiesDialog->isOpen()) {
 			workPrioritiesDialog->update(ecsWorld);
+		}
+		if (conditionsDialog->isOpen()) {
+			conditionsDialog->update(ecsWorld, deltaTime);
 		}
 	}
 
@@ -482,6 +492,18 @@ namespace world_sim {
 
 	bool GameUI::isWorkPrioritiesVisible() const {
 		return workPrioritiesDialog->isOpen();
+	}
+
+	void GameUI::showConditions(std::optional<ecs::EntityID> colonist) {
+		conditionsDialog->open(*root.get(), colonist);
+	}
+
+	void GameUI::hideConditions() {
+		conditionsDialog->close();
+	}
+
+	bool GameUI::isConditionsVisible() const {
+		return conditionsDialog->isOpen();
 	}
 
 	void GameUI::showPauseMenu() {

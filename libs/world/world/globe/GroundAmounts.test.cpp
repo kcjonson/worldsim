@@ -1,11 +1,13 @@
 #include "GroundAmounts.h"
 
 #include "BiomeContest.h"
+#include "GroundEdges.h"
 #include "GroundSamples.test.h"
 #include "GroundTestWorld.h"
 #include "MeshSlope.h"
 #include "WaterDepth.h"
 
+#include <glm/geometric.hpp>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -97,6 +99,47 @@ TEST(GroundAmountsTests, MudIsAsWideAsTheSheets) {
 	EXPECT_GT(shareOfMud(1.79F), 0.9); // the rest is rock
 	EXPECT_NEAR(shareOfMud(2.4F), shareOfMud(1.79F) / 2.0, 0.05);
 	EXPECT_EQ(shareOfMud(3.01F), 0.0);
+}
+
+// Land that the sea only nearly covers is no shore.
+TEST(GroundAmountsTests, MudHasWaterNearIt) {
+	const Planet						planet(geometry::globe::testing::kEarthRadiusMillimeters);
+	const GroundChunks					chunks(planet);
+	const GroundMesh&					mesh = chunks.mesh();
+	const worldgen::globe::PlanetBiomes shores(test_support::makeWorld(planet, 64, [](worldgen::TileId tile) {
+		return tile % 2 == 0 ? worldgen::Biome::Ocean : worldgen::Biome::TemperateGrassland;
+	}));
+	std::int64_t						muddy = 0;
+	std::int64_t						dry = 0;
+	for (std::int32_t band = 5; band < 9; ++band) {
+		const ChunkName	   name = test_support::nextShoreChunk(chunks, shores, {.band = band * 1000, .number = 5});
+		const MeshWindow   window = chunks.window(name, kGroundEdgeMeters);
+		const BiomeRegions regions = biomeRegions({.mesh = mesh, .window = window, .planet = shores});
+		ASSERT_FALSE(regions.sea.empty());
+		const GroundCover cover = groundCover({.mesh = mesh, .window = window, .biomes = regions, .depth = regions.sea, .worldSeed = 1});
+		const MeshWindow  own = chunks.window(name);
+		for (std::int64_t row = own.firstRow(); row <= own.lastRow(); ++row) {
+			own.eachIn(row, [&](std::int64_t index, double turn, std::size_t) {
+				if (cover.here[window.number({.row = row, .index = index})] != 0) {
+					return;
+				}
+				++muddy;
+				const glm::dvec3 spot = mesh.row(row).spot(index);
+				bool			 hasWater = false;
+				for (std::int64_t beside = row - 5; beside <= row + 5 && !hasWater; ++beside) {
+					const GroundMesh::Row there = mesh.row(beside);
+					const auto			  middle = std::llround(turn * static_cast<double>(there.points()));
+					for (std::int64_t near = middle - 5; near <= middle + 5 && !hasWater; ++near) {
+						const MeshPoint point{.row = beside, .index = there.wrapped(near)};
+						hasWater = regions.sea[window.number(point)] >= 0.0F && glm::length(there.spot(point.index) - spot) <= 4.5;
+					}
+				}
+				dry += hasWater ? 0 : 1;
+			});
+		}
+	}
+	EXPECT_GT(muddy, 2000);
+	EXPECT_EQ(dry, 0);
 }
 
 // Where a biome ends, its patches don't.

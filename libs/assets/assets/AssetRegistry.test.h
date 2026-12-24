@@ -104,7 +104,7 @@ namespace assets {
 	// which a Debug build on a slow CI runner can stretch well past the old 10 s budget,
 	// and that budget couldn't tell a slow runner from a hang. The worker always ends by
 	// setting done (a throw terminates the process), so a load that never finishes is a
-	// hang, caught by the TIMEOUT on the assets-tests ctest entry. Every kHeartbeat the
+	// hang, caught by the TIMEOUT on the assets-tests ctest entries. Every kHeartbeat the
 	// wait prints how many definitions have loaded, so a timed-out log shows whether the
 	// load was still advancing.
 	inline void waitForAsyncLoad(const AssetRegistry& reg) {
