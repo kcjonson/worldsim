@@ -11,7 +11,9 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <utility>
@@ -227,6 +229,8 @@ namespace construction {
 		// stays that close to the wall as drawn, however many walls join it.
 		geometry::Vec2i64 lineStart;
 		geometry::Vec2i64 lineEnd;
+		// Put in by a merge to join two walls, so it is built as soon as both stand (mergeTouching).
+		bool madeByMerge = false;
 	};
 
 	// A finished wall, the only kind nav cuts doors in and an opening is built on.
@@ -309,15 +313,18 @@ namespace construction {
 		std::vector<FloorMerge>						 floors;		// in order
 		std::vector<WallHandover>					 handovers;		// in order
 		std::vector<SegmentId>						 links;
-		std::vector<std::pair<SegmentId, SegmentId>> replacedWalls; // each gone, with the wall that stands there now
+		std::vector<SegmentId>						 finished;		// short planned pieces that stand now, between two walls that do
+		std::vector<std::pair<SegmentId, SegmentId>> replacedWalls; // each gone, with the one standing at its middle now
 
-		[[nodiscard]] bool empty() const { return floors.empty() && replacedWalls.empty(); }
+		[[nodiscard]] bool empty() const { return floors.empty() && replacedWalls.empty() && finished.empty(); }
 	};
 
-	// Which pieces have a demolition order, which the store doesn't know.
-	struct ComingDown {
-		std::function<bool(const Foundation&)>	floor = [](const Foundation&) { return false; };
-		std::function<bool(const WallSegment&)> wall = [](const WallSegment&) { return false; };
+	// What the store doesn't know of its pieces' sites: which have a demolition order, and how far a wall not built yet has
+	// come, from 0 to 1.
+	struct SiteStates {
+		std::function<bool(const Foundation&)>	  floorOrderedDown = [](const Foundation&) { return false; };
+		std::function<bool(const WallSegment&)>	  wallOrderedDown = [](const WallSegment&) { return false; };
+		std::function<double(const WallSegment&)> wallProgress = [](const WallSegment&) { return 0.0; };
 	};
 
 	// What a floor would be with every floor it touches of its own material, once all of them are built.
@@ -387,12 +394,19 @@ namespace construction {
 		// wall, and of two side by side along it one is left. Doors and windows stay where they are on the ground. A floor
 		// with a change pending on it (an extension, a removal, a demolition order) waits until that is over. Call it when
 		// the version has moved; the version moves again only when something changed.
-		Merged mergeTouching(const ComingDown& comingDown);
+		Merged mergeTouching(const SiteStates& sites);
 
 		// `ring` as it is stored, in `frame`'s millimetres: a gap or an overlap of at most kFloorGapClosedMm between it and
 		// a floor beside it is closed, its corners moved onto that floor's outline. Two floors can be turned from each other
 		// by a hair, and the wedge between them is nothing a player drew. `of` is the floor it changes, if any.
 		[[nodiscard]] geometry::Ring fitted(const world::Frame& frame, geometry::Ring ring, FoundationId of = kInvalidFoundation) const;
+
+		// A drawn rectangle whose sides take the edges they are drawn along. The tool draws square to its own frame, and a
+		// floor begun elsewhere or drawn freely can face up to a few degrees another way, so a side set against one from a
+		// corner leaves it by more than `fitted` closes. Such a side is put in the line of that edge: its corner there stays,
+		// and the other goes along the side it ends to where the two lines meet.
+		[[nodiscard]] geometry::Ring alongNeighbours(const world::Frame& frame, geometry::Ring ring) const;
+
 		// What a floor of `ring` and `material` would be once all is built and removed that is ordered. Both are in `frame`'s
 		// millimetres, and floors it doesn't reach are left out. `of` is the floor whose outline `ring` replaces, if any.
 		[[nodiscard]] JoinedOutline joinedOutline(
@@ -677,8 +691,17 @@ namespace construction {
 		class WallJoiner;
 		// The pairs of built floors of one material whose boxes touch, the younger's id first.
 		[[nodiscard]] std::vector<std::pair<FoundationId, FoundationId>> builtSideBySide() const;
-		[[nodiscard]] bool canMerge(const Foundation& older, const Foundation& younger, const ComingDown& comingDown) const;
-		bool merge(FoundationId into, FoundationId from, const ComingDown& comingDown, Merged& merged);
+		// A wall split or given up in a merge: where its middle was, and what stands in its place.
+		struct ReplacedWall {
+			geometry::Vec2i64	   middle;
+			std::vector<SegmentId> by;
+		};
+		using ReplacedWalls = std::map<SegmentId, ReplacedWall>;
+		// What stands now of a wall that was split or given up, nearest `place`; kInvalidSegment when nothing does.
+		[[nodiscard]] SegmentId standsFor(SegmentId wall, const geometry::Vec2i64& place, const ReplacedWalls& replaced) const;
+
+		[[nodiscard]] bool canMerge(const Foundation& older, const Foundation& younger, const SiteStates& sites) const;
+		bool merge(FoundationId into, FoundationId from, const SiteStates& sites, Merged& merged, ReplacedWalls& replaced, std::set<SegmentId>& joining);
 
 		// Structural invariant gate shared by commit and the edit paths, worked in the ring's structure's frame.
 		// `ignoreA`/`ignoreB` exclude foundations from the overlap check (the one

@@ -580,6 +580,7 @@ namespace construction {
 		const geometry::Vec2i64 lineStart = s->lineStart;
 		const geometry::Vec2i64 lineEnd = s->lineEnd;
 		const StructureId		structure = s->structure;
+		const bool				madeByMerge = s->madeByMerge;
 
 		const Vertex* v0 = getVertex(oldV0);
 		const Vertex* v1 = getVertex(oldV1);
@@ -611,6 +612,7 @@ namespace construction {
 		first.splitFrom = splitFrom;
 		first.lineStart = lineStart;
 		first.lineEnd = lineEnd;
+		first.madeByMerge = madeByMerge;
 
 		WallSegment second;
 		second.id = nextSegmentId_++;
@@ -626,6 +628,7 @@ namespace construction {
 		second.splitFrom = splitFrom;
 		second.lineStart = lineStart;
 		second.lineEnd = lineEnd;
+		second.madeByMerge = madeByMerge;
 
 		const SegmentId firstId = first.id;
 		const SegmentId secondId = second.id;

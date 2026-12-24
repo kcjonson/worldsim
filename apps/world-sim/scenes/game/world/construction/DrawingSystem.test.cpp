@@ -2149,6 +2149,139 @@ TEST_F(DrawingCutTest, BuiltFoundationsThatTouchBecomeOneHoldingWhatBothCost) {
 	EXPECT_EQ(drawing->snapshot().modifyTarget, west);
 }
 
+namespace {
+
+	// Foundations side by side along x = 5, each piece with its site, merged by the tool as the game does it.
+	class DrawingMergeTest : public DrawingCutTest {
+	  protected:
+		void SetUp() override {
+			DrawingCutTest::SetUp();
+			floors();
+		}
+		void floors() {
+			west = floorAt(0.0F, 5.0F);
+			east = floorAt(5.0F, 10.0F);
+		}
+		construction::FoundationId floorAt(float low, float high) {
+			const construction::FoundationId floor = builtFloor({{low, 0.0F}, {high, 0.0F}, {high, 6.0F}, {low, 6.0F}});
+			drawing->spawnBlueprintEntity(floor);
+			return floor;
+		}
+		construction::SegmentId wall(construction::FoundationId host, glm::vec2 from, glm::vec2 to, bool built = true) {
+			EXPECT_EQ(drawing->devCommitWalls(pointsFromLanding({from, to}), "Wood", "Standard", host, built).committed, 1);
+			return drawing->world().segments().back().id;
+		}
+		ecs::StructureBlueprint& site(construction::SegmentId wall) {
+			return *seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().getSegment(wall)->entity);
+		}
+		ecs::StructureHealth& healthOf(construction::SegmentId wall) {
+			return *seen.world.getComponent<ecs::StructureHealth>(drawing->world().getSegment(wall)->entity);
+		}
+		// The walls between the two foundations, wherever the merge put them.
+		std::vector<construction::SegmentId> between() const {
+			std::vector<construction::SegmentId> walls;
+			for (const construction::WallSegment& segment : drawing->world().segments()) {
+				const auto alongLine = [&](construction::VertexId end) { return std::abs(ecs::test::metersFromSheetZero(drawing->world().getVertex(end)->point).x - 5.0F) < 0.2F; };
+				if (alongLine(segment.v0) && alongLine(segment.v1)) {
+					walls.push_back(segment.id);
+				}
+			}
+			return walls;
+		}
+
+		static constexpr glm::vec2 kWestTop{4.898F, 0.102F};
+		static constexpr glm::vec2 kWestBottom{4.898F, 5.898F};
+		static constexpr glm::vec2 kEastTop{5.102F, 0.102F};
+		static constexpr glm::vec2 kEastBottom{5.102F, 5.898F};
+		construction::FoundationId west = construction::kInvalidFoundation;
+		construction::FoundationId east = construction::kInvalidFoundation;
+	};
+
+} // namespace
+
+// Both pieces come down as the whole wall would have, however far that had got, and a damaged wall's are as damaged.
+TEST_F(DrawingMergeTest, ThePiecesOfASplitWallKeepItsOrderAndItsDamage) {
+	for (const bool ordered : {false, true}) {
+		SCOPED_TRACE(ordered ? "ordered down" : "standing");
+		restartDrawing();
+		seen.world.getSystem<ecs::ConstructionSystem>().setConstructionWorld(&drawing->world());
+		floors();
+		const construction::SegmentId down = wall(west, kWestTop, kWestBottom);
+		const float					  work = site(down).workTotal;
+		healthOf(down).hp = healthOf(down).maxHp * 0.25F;
+		if (ordered) {
+			ASSERT_TRUE(drawing->demolishWall(down).given);
+			site(down).teardownBegun = true;
+			site(down).workDone = work * 0.5F;
+		}
+		wall(east, {5.102F, 3.0F}, {9.898F, 3.0F});
+		drawing->mergeTouchingFloors();
+		const std::vector<construction::SegmentId> pieces = between();
+		ASSERT_EQ(pieces.size(), 2U);
+		float left = 0.0F;
+		for (const construction::SegmentId piece : pieces) {
+			EXPECT_EQ(site(piece).demolishing, ordered);
+			EXPECT_EQ(site(piece).teardownBegun, ordered);
+			EXPECT_NEAR(healthOf(piece).hp, healthOf(piece).maxHp * 0.25F, 0.01F);
+			left += site(piece).workDone;
+		}
+		EXPECT_NEAR(left, ordered ? work * 0.5F : work, work * 0.05F);
+	}
+}
+
+// A wall ordered down beside another: what stays is the other, planned or built, as if the first had come down before the
+// foundations joined, and what it was made of is given back. With both ordered down, the one left still is.
+TEST_F(DrawingMergeTest, AWallOrderedDownGivesWayToTheOneBesideIt) {
+	struct Round {
+		const char* name;
+		bool		otherBuilt;
+		bool		otherOrdered;
+	};
+	for (const bool firstIsOrdered : {true, false}) {
+		for (const Round& round : {Round{"a plan", false, false}, Round{"a standing wall", true, false}, Round{"one ordered down too", true, true}}) {
+			SCOPED_TRACE(round.name);
+			restartDrawing();
+			seen.world.getSystem<ecs::ConstructionSystem>().setConstructionWorld(&drawing->world());
+			drops.clear();
+			floors();
+			const bool					  downIsWest = firstIsOrdered;
+			const construction::SegmentId down = downIsWest ? wall(west, kWestTop, kWestBottom) : wall(east, kEastTop, kEastBottom);
+			const construction::SegmentId other =
+				downIsWest ? wall(east, kEastTop, kEastBottom, round.otherBuilt) : wall(west, kWestTop, kWestBottom, round.otherBuilt);
+			ASSERT_TRUE(drawing->demolishWall(down).given);
+			if (round.otherOrdered) {
+				ASSERT_TRUE(drawing->demolishWall(other).given);
+			}
+			drawing->mergeTouchingFloors();
+			const std::vector<construction::SegmentId> left = between();
+			ASSERT_EQ(left.size(), 1U);
+			EXPECT_EQ(construction::isBuilt(*drawing->world().getSegment(left.front())), round.otherBuilt);
+			EXPECT_EQ(site(left.front()).demolishing, round.otherOrdered);
+			EXPECT_EQ(drops.empty(), round.otherBuilt) << "a built twin holds what both were made of";
+		}
+	}
+}
+
+TEST_F(DrawingMergeTest, OfTwoHalfBuiltWallsTheFurtherAlongStays) {
+	for (const bool westIsFurther : {true, false}) {
+		restartDrawing();
+		seen.world.getSystem<ecs::ConstructionSystem>().setConstructionWorld(&drawing->world());
+		floors();
+		const construction::SegmentId westWall = wall(west, kWestTop, kWestBottom, false);
+		const construction::SegmentId eastWall = wall(east, kEastTop, kEastBottom, false);
+		for (const construction::SegmentId begun : {westWall, eastWall}) {
+			ecs::StructureBlueprint& plan = site(begun);
+			plan.delivered = plan.required;
+			plan.phase = ecs::StructureBlueprint::BuildPhase::UnderConstruction;
+			plan.workDone = plan.workTotal * ((begun == westWall) == westIsFurther ? 0.8F : 0.2F);
+		}
+		drawing->mergeTouchingFloors();
+		const std::vector<construction::SegmentId> left = between();
+		ASSERT_EQ(left.size(), 1U);
+		EXPECT_NEAR(site(left.front()).progress(), 0.8F, 0.02F);
+	}
+}
+
 // The 8 m blueprint floor with every material delivered and half its work done, two wall blueprints
 // the notch x 4..8, y 0..4 leaves outside (one in it, one whose band straddles its top edge, with a
 // door) and one wholly inside the rest. Before the click the strip lists what the cut takes; the click
@@ -3432,6 +3565,55 @@ TEST_F(DrawingRectangleTest, TwoClicksCommitTheRectangleWithItsSidesRoundedFromT
 	EXPECT_EQ(onlyFoundationRing(), ringOf({{2.37F, 0.83F}, {6.37F, 0.83F}, {6.37F, 4.23F}, {2.37F, 4.23F}})) << lastToast();
 	EXPECT_EQ(drawing->status().pointCount, 0);
 	EXPECT_TRUE(drawing->isRectangleTool()) << "the tool stays on for the next one";
+}
+
+// A house square to the tool and one turned from it, 5 m apart. A rectangle drawn from the first to the second's corner
+// takes the second's edge, previewed as it is placed, and so does what Modify adds to the first, its points put about
+// where a square one's would be. Turned the least and the most two houses can be, and not at all.
+TEST_F(DrawingRectangleTest, WhatIsDrawnBesideATurnedHouseJoinsIt) {
+	constexpr float kDepth = 6.0F;
+	for (const float degrees : {0.0F, 0.01F, 0.5F, 1.0F, 2.0F, -0.5F, -2.0F}) {
+		for (const bool modify : {false, true}) {
+			SCOPED_TRACE(std::to_string(degrees) + (modify ? " degrees, added to" : " degrees, a rectangle"));
+			restartDrawing();
+			seen.world.getSystem<ecs::ConstructionSystem>().setConstructionWorld(&drawing->world());
+			const construction::FoundationId west = builtFloor({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, kDepth}, {0.0F, kDepth}});
+			const float						 turn = degrees * std::numbers::pi_v<float> / 180.0F;
+			const auto						 turned = [turn](float x, float y) {
+				  return cedar::Vec2{13.0F + x * std::cos(turn) - y * std::sin(turn), x * std::sin(turn) + y * std::cos(turn)};
+			};
+			builtFloor({turned(0.0F, 0.0F), turned(5.0F, 0.0F), turned(5.0F, kDepth), turned(0.0F, kDepth)});
+			if (modify) {
+				drawing->activateModifyTool(west);
+				for (const glm::vec2 point : {glm::vec2{8.0F, 0.0F}, glm::vec2{13.0F, 0.0F}, glm::vec2{13.0F, kDepth}, glm::vec2{8.0F, kDepth}}) {
+					hover(point);
+					EXPECT_TRUE(drawing->status().valid) << drawing->status().message;
+					click(point);
+				}
+			} else {
+				drawing->activateRectangleTool();
+				clickCorner({8.0F, 0.0F});
+				hover({turned(0.0F, kDepth).x, turned(0.0F, kDepth).y});
+				const world_sim::DrawingSnapshot shown = drawing->snapshot();
+				EXPECT_TRUE(shown.verdict.valid) << shown.verdict.reason;
+				std::vector<geometry::Vec2i64> preview;
+				for (const cedar::Vec2 corner : shown.rectangleCorners) {
+					preview.push_back(construction::test::millimeters(shown.frame.point(corner)));
+				}
+				clickCorner({turned(0.0F, kDepth).x, turned(0.0F, kDepth).y});
+				ASSERT_EQ(drawing->world().foundations().size(), 3U) << lastToast();
+				const geometry::Ring placed = construction::test::millimeters(drawing->world().foundations().back().ring);
+				ASSERT_EQ(preview.size(), 4U);
+				for (const geometry::Vec2i64& corner : preview) {
+					EXPECT_TRUE(geometry::vertexTouchesRing(corner, placed, 1)) << corner.x << ", " << corner.y;
+				}
+			}
+			ASSERT_EQ(drawing->world().foundations().size(), 3U) << lastToast();
+			drawing->world().setState(drawing->world().foundations().back().id, construction::FoundationState::Built);
+			drawing->mergeTouchingFloors();
+			EXPECT_EQ(drawing->world().foundations().size(), 1U);
+		}
+	}
 }
 
 TEST_F(DrawingRectangleTest, ADragCommitsTheRectangle) {
@@ -5571,4 +5753,41 @@ TEST_F(DrawingWallChainTest, ABentChainRunsAlongAStandingWallAtTheLeastClearance
 	}
 	drawing->finishChain();
 	EXPECT_EQ(drawing->world().segments().size(), 6U) << lastToast();
+}
+
+// Where two foundations became one, the wall tool finds one edge: flush along it past where they met, no snap to the line
+// that is gone, and flush to the corners and to a wall that came from either.
+TEST_F(DrawingMergeTest, TheWallToolSnapsAcrossWhereFoundationsJoined) {
+	wall(west, {0.102F, 0.102F}, {0.102F, 5.898F});
+	wall(east, {9.898F, 0.102F}, {9.898F, 5.898F});
+	drawing->mergeTouchingFloors();
+	ASSERT_EQ(drawing->world().foundations().size(), 1U);
+	drawing->activateWallTool();
+	struct Aim {
+		glm::vec2	 at;
+		glm::vec2	 lands;
+		construction::SnapKind kind;
+	};
+	for (const Aim& aim :
+		 {Aim{{4.95F, 0.06F}, {4.95F, 0.102F}, construction::SnapKind::Edge},
+		  Aim{{5.05F, 5.95F}, {5.05F, 5.898F}, construction::SnapKind::Edge},
+		  Aim{{4.9F, 3.0F}, {4.9F, 3.0F}, construction::SnapKind::None}}) {
+		hover(aim.at);
+		const auto shot = drawing->snapshot();
+		ASSERT_TRUE(shot.snap.has_value());
+		EXPECT_EQ(shot.snap->kind, aim.kind) << aim.at.x << ", " << aim.at.y;
+		const glm::vec2 landed = landingMeters(shot, shot.snap->point);
+		EXPECT_NEAR(landed.x, aim.lands.x, 0.002F);
+		EXPECT_NEAR(landed.y, aim.lands.y, 0.002F);
+	}
+	click({0.15F, 0.15F});
+	click({9.85F, 0.05F});
+	drawing->finishChain();
+	const construction::WallSegment& drawn = drawing->world().segments().back();
+	const auto						 from = construction::test::millimeters(drawing->world().getVertex(drawn.v0)->point);
+	const auto						 to = construction::test::millimeters(drawing->world().getVertex(drawn.v1)->point);
+	EXPECT_EQ(drawing->world().segments().size(), 3U) << lastToast();
+	EXPECT_EQ(from.y, 102);
+	EXPECT_EQ(to.y, 102);
+	EXPECT_EQ(std::abs(to.x - from.x), 9796);
 }

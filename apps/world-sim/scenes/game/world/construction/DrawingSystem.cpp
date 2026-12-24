@@ -825,7 +825,9 @@ namespace world_sim {
 			snapMemoRectangleLabel_.clear();
 			if (!points_.empty()) {
 				if (const std::optional<construction::RectangleShape> rectangle = construction::rectangleFromCorners(*firstCorner, corner.placed)) {
-					snapMemoRectangleCorners_ = ec::metersFloatOf(rectangle->ring);
+					snapMemoRectangleCorners_ = ec::metersFloatOf(constructionWorld_.fitted(
+						frame_, freeform ? rectangle->ring : constructionWorld_.alongNeighbours(frame_, rectangle->ring)
+					));
 					snapMemoRectangleLabel_ = rectangle->label;
 				}
 			}
@@ -1719,11 +1721,25 @@ namespace world_sim {
 			const auto* blueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(entity);
 			return blueprint != nullptr && blueprint->demolishing;
 		};
+		const auto siteOf = [](const ec::WallSegment& wall) { return wall.entity != ecs::kInvalidEntity ? wall.entity : wall.splitFrom; };
 		const ec::Merged merged = constructionWorld_.mergeTouching({
-			.floor = [&orderedDown](const ec::Foundation& floor) { return orderedDown(floor.entity); },
-			.wall = [&orderedDown](const ec::WallSegment& wall) {
-				return orderedDown(wall.entity != ecs::kInvalidEntity ? wall.entity : wall.splitFrom);
-			},
+			.floorOrderedDown = [&orderedDown](const ec::Foundation& floor) { return orderedDown(floor.entity); },
+			.wallOrderedDown = [&](const ec::WallSegment& wall) { return orderedDown(siteOf(wall)); },
+			// Half for the materials brought and half for the work, which starts once they are all there.
+			.wallProgress =
+				[&](const ec::WallSegment& wall) {
+					const auto* blueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(siteOf(wall));
+					if (blueprint == nullptr) {
+						return 0.0;
+					}
+					double brought = 0.0;
+					double needed = 0.0;
+					for (const auto& [defName, quantity] : blueprint->required) {
+						needed += static_cast<double>(quantity);
+						brought += static_cast<double>(quantity - blueprint->remaining(defName));
+					}
+					return ((needed > 0.0 ? brought / needed : 0.0) + static_cast<double>(blueprint->progress())) * 0.5;
+				},
 		});
 		if (!merged.empty()) {
 			for (const ec::FloorMerge& floors : merged.floors) {
@@ -1744,6 +1760,20 @@ namespace world_sim {
 			}
 			for (const ec::WallSegment& wall : constructionWorld_.segments()) {
 				placeWallEntity(wall);
+			}
+			auto* constructionSystem = ecsWorld_->tryGetSystem<ecs::ConstructionSystem>();
+			for (const ec::SegmentId id : merged.finished) {
+				const ec::WallSegment* piece = constructionWorld_.getSegment(id);
+				if (piece == nullptr) {
+					continue;
+				}
+				auto* blueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(piece->entity);
+				blueprint->required.clear();
+				blueprint->workDone = blueprint->workTotal;
+				blueprint->phase = ecs::StructureBlueprint::BuildPhase::Complete;
+				if (const auto* position = ecsWorld_->getComponent<ecs::Location>(piece->entity); position != nullptr && constructionSystem != nullptr) {
+					constructionSystem->dropDeliveredBeyondRequired(piece->entity, position->point);
+				}
 			}
 			if (callbacks_.onMerged) {
 				callbacks_.onMerged(merged);
@@ -1806,12 +1836,23 @@ namespace world_sim {
 			std::erase_if(taken, [](const auto& entry) { return entry.second == 0; });
 			return taken;
 		};
+		auto* constructionSystem = ecsWorld_->tryGetSystem<ecs::ConstructionSystem>();
+		// A standing wall nobody ordered down still stands once it is one with a wall that was.
+		if (handover.fromBuilt && into != nullptr && into->demolishing && !from->demolishing && constructionSystem != nullptr) {
+			constructionSystem->withdrawDemolition(handover.into);
+		}
 		const Manifest required = takeShare(from->required);
 		const bool	   added = into != nullptr && handover.fromBuilt == handover.intoBuilt &&
 						   (handover.fromBuilt || handover.reason == ec::WallHandover::Reason::RunsOn);
 		if (!added) {
-			// A wall planned twice over is planned once: what was brought for the other lies where it was to stand.
-			if (auto* constructionSystem = ecsWorld_->tryGetSystem<ecs::ConstructionSystem>()) {
+			// A wall planned twice over is planned once: what was brought for the other lies where it was to stand. A wall
+			// ordered down that gives way to a plan leaves what tearing it down would.
+			if (handover.fromBuilt) {
+				ecs::StructureBlueprint torn;
+				torn.delivered = takeShare(from->delivered);
+				addManifest(from->delivered, torn.salvage(ConstructionRegistry::Get().constraints().refundPercent));
+			}
+			if (constructionSystem != nullptr) {
 				constructionSystem->dropDeliveredBeyondRequired(handover.from, handover.middle);
 			}
 			return;
@@ -1825,6 +1866,9 @@ namespace world_sim {
 		};
 		takePart(from->workTotal, into->workTotal);
 		takePart(from->workDone, into->workDone);
+		if (handover.intoBuilt && !into->demolishing) {
+			into->workDone = into->workTotal;
+		}
 		auto* fromHealth = ecsWorld_->getComponent<ecs::StructureHealth>(handover.from);
 		auto* intoHealth = ecsWorld_->getComponent<ecs::StructureHealth>(handover.into);
 		if (fromHealth != nullptr && intoHealth != nullptr) {
@@ -2989,10 +3033,22 @@ namespace world_sim {
 			}
 		}
 
+		// An order to take the wall down, and what of that is done, is each piece's, and so is its damage.
+		const auto* parentHealth = ecsWorld_->getComponent<ecs::StructureHealth>(parent);
+		for (const Piece& piece : ordered) {
+			piece.blueprint->demolishing = parentBlueprint->demolishing;
+			piece.blueprint->teardownBegun = parentBlueprint->teardownBegun;
+			auto* health = ecsWorld_->getComponent<ecs::StructureHealth>(constructionWorld_.getSegment(piece.id)->entity);
+			if (health != nullptr && parentHealth != nullptr && parentHealth->maxHp > 0.0F) {
+				health->hp = health->maxHp * (parentHealth->hp / parentHealth->maxHp);
+			}
+		}
+
 		// A built wall's pieces are built, holding what they need.
 		if (parentBlueprint->phase == ecs::StructureBlueprint::BuildPhase::Complete) {
 			for (ecs::StructureBlueprint* blueprint : blueprints) {
 				blueprint->delivered = blueprint->required;
+				blueprint->workDone = parentBlueprint->demolishing ? blueprint->workTotal * parentBlueprint->progress() : blueprint->workTotal;
 			}
 			return;
 		}
