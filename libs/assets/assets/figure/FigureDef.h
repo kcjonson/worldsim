@@ -695,13 +695,21 @@ namespace assets {
 		"Underwear", "Tops", "Bottoms", "Footwear", "Midlayer", "Belt", "Outerwear", "Hands", "Neck", "Face", "Eyes", "Head"
 	};
 
+	/// How much of one thing a garment holds off (<garment> <effect>): warmth, in degrees Celsius.
+	struct GarmentEffectDef {
+		std::string name;
+		float		value = 0.0F; ///< in a garment whose material doesn't change it (ItemProperties::effectFactors)
+	};
+
 	struct GarmentDef {
 		std::string					 fits; ///< the figure def it is cut for
 		std::vector<ClothingSlot>	 wornIn; ///< each once, the first saying what it lies over; none for one worn only on the back
 		bool						 onBack = false; ///< it takes up the back, which holds one thing and is no slot
 		bool						 armour = false;
+		bool						 everyday = true; ///< somebody would wear it with nothing asking for it: not a nightshirt
 		std::vector<std::string>	 type; ///< the branches it is under in the tree of types, broadest first (GarmentTypes.h)
 		std::string					 materialGroup; ///< the item group of what it is made of: cloth, leather
+		std::vector<GarmentEffectDef> effects; ///< each name once; one it doesn't have is one it doesn't help with
 		std::vector<GarmentColorDef> colors; ///< `main` first
 		std::vector<GarmentPieceDef> pieces;
 		std::vector<GarmentHangDef>	 hangs;

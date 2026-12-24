@@ -3196,22 +3196,11 @@ namespace geometry::nav {
 		}
 	}
 
-	namespace {
-
-		// A solid ring with a water or obstacle tag can only close ground: whatever it
-		// covers it blocks, and the smallest solid ring decides a face, so a smaller one
-		// already inside keeps its faces.
-		bool onlyCloses(const NavInputPolygon& ring) {
-			return ring.blocked && !ring.holeCapable && ring.openingId == kNoOpening && ring.provenanceId < 0 && ring.provenanceId != kNoProvenance;
-		}
-
-	} // namespace
-
 	PatchReport PatchableMesh::applyPatch(const PatchEdits& edits) {
 		Patch patch(*this, edits);
 		patchEpoch = nextMeshGeneration();
 		PatchReport report = patch.run();
-		report.opens	   = !edits.removes.empty() || !edits.moves.empty() || !std::all_of(edits.adds.begin(), edits.adds.end(), onlyCloses);
+		report.opens	   = !edits.removes.empty() || !edits.moves.empty() || !std::all_of(edits.adds.begin(), edits.adds.end(), onlyCloses<Vec2i64>);
 		labels.update(view(), report);
 		return report;
 	}

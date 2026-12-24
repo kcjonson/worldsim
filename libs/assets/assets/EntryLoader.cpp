@@ -213,6 +213,7 @@ namespace assets {
 				// They walk the chains an order or an episode runs, so they wait until none runs itself.
 				if (result.errors.empty()) {
 					checkOrderChains();
+					checkGearIsPutOnAgain();
 					checkToolFetches();
 					checkLowMood();
 					checkMealTakes();

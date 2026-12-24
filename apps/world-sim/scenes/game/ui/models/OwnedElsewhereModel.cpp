@@ -8,6 +8,7 @@
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
+#include <ecs/components/LaidByPack.h>
 #include <ecs/components/Owner.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/UniqueItem.h>
@@ -66,6 +67,14 @@ namespace world_sim {
 					ecs::forEachStackIn(holder, inventory, [&](const ecs::PlacedStack& stack) { found(holder, stack.uniqueItem); });
 					if (inventory.carryingPackagedEntity.has_value()) {
 						found(holder, static_cast<ecs::EntityID>(*inventory.carryingPackagedEntity));
+					}
+					return !unplaced.empty();
+				});
+			}
+			if (!unplaced.empty()) {
+				world.visitEach<ecs::LaidByPack>([&](ecs::EntityID pack, const ecs::LaidByPack& laidBy) {
+					for (const ecs::ItemStack& stack : laidBy.goods.items) {
+						found(pack, stack.uniqueItem);
 					}
 					return !unplaced.empty();
 				});

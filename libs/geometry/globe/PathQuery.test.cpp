@@ -1,0 +1,726 @@
+#include "PathQuery.h"
+#include "../nav/PatchableMesh.h"
+#include "../nav/PathLayouts.test.h"
+#include "../nav/PathQuery.h"
+#include "../predicates/Predicates.h"
+#include "PatchableMesh.h"
+#include "PlaceSamples.test.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <iterator>
+#include <numbers>
+#include <random>
+#include <string>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+using namespace geometry;
+using namespace geometry::globe;
+using namespace geometry::globe::testing;
+
+namespace {
+
+	using Known = std::unordered_set<std::uint64_t>;
+	using Meters = glm::dvec2;
+
+	double lengthOf(const Planet& planet, const PathResult& path) {
+		double meters = 0.0;
+		for (std::size_t at = 1; at < path.points.size(); ++at) {
+			meters += groundDistanceMeters(planet, path.points[at - 1], path.points[at]);
+		}
+		return meters * 1000.0;
+	}
+
+	double distanceBetween(const Vec2i64& one, const Vec2i64& other) {
+		return std::hypot(static_cast<double>(one.x - other.x), static_cast<double>(one.y - other.y));
+	}
+
+	// A flat layout, and the same one laid on the planet.
+	struct Laid {
+		Frame				 frame;
+		nav::PatchableMesh	 flat;
+		bool				 same = false; // whether both meshes were cut into the same triangles
+		globe::PatchableMesh round;
+
+		Laid(const Planet& planet, const Place& middle, const nav::NavMeshInput& layout)
+			: frame(planet, middle),
+			  round(planet) {
+			globe::PatchEdits edits;
+			for (const nav::NavInputPolygon& polygon : layout.polygons) {
+				NavOutline outline{
+					.ring = {},
+					.blocked = polygon.blocked,
+					.provenanceId = polygon.provenanceId,
+					.openingId = polygon.openingId,
+				};
+				outline.blockerGroup = polygon.blockerGroup;
+				for (const Vec2i64& corner : polygon.ring) {
+					outline.ring.push_back(frame.toPlace(corner));
+				}
+				edits.adds.push_back(std::move(outline));
+			}
+			round.applyPatch(edits);
+			for (const nav::DoorPortal& door : layout.doors) {
+				round.addDoor({door.openingId, frame.toPlace(door.a), frame.toPlace(door.b), door.clearWidthMm});
+			}
+			round.refreshWidths();
+			// Four corners all but on a circle are cut one way or the other by how they round, so try other roundings.
+			const std::vector<nav::NavInputPolygon> split = splitLikeTheGround(layout.polygons);
+			for (std::uint64_t attempt = 0; attempt < 20 && !same; ++attempt) {
+				const auto nudged = [attempt](const Vec2i64& corner) {
+					std::mt19937_64 random(attempt * 7'919 + static_cast<std::uint64_t>(corner.x * 1'000'003 + corner.y));
+					random.discard(3);
+					return attempt == 0 ? corner : corner + Vec2i64{wholeBetween(random, -1, 1), wholeBetween(random, -1, 1)};
+				};
+				nav::PatchEdits edits{.adds = split};
+				for (nav::NavInputPolygon& polygon : edits.adds) {
+					std::ranges::transform(polygon.ring, polygon.ring.begin(), nudged);
+				}
+				flat = nav::PatchableMesh();
+				flat.applyPatch(edits);
+				for (const nav::DoorPortal& door : layout.doors) {
+					flat.addDoor({door.openingId, nudged(door.a), nudged(door.b), door.clearWidthMm});
+				}
+				same = sameTriangles();
+			}
+			flat.refreshWidths();
+		}
+
+		// Whether both meshes were cut into the same triangles. Four corners all but on a circle can go either way.
+		bool sameTriangles() const {
+			using Corners = std::array<Vec2i64, 3>;
+			const auto before = [](const Vec2i64& one, const Vec2i64& other) {
+				return std::pair(one.x, one.y) < std::pair(other.x, other.y);
+			};
+			std::vector<Vec2i64> known;
+			std::vector<Corners> ours;
+			std::vector<Corners> theirs;
+			for (std::size_t at = 0; at < flat.triangles().size(); ++at) {
+				if (flat.triangleLive(static_cast<int>(at))) {
+					Corners& corners = ours.emplace_back();
+					std::ranges::transform(flat.triangles()[at].v, corners.begin(), [&](int id) {
+						return flat.vertices()[static_cast<std::size_t>(id)];
+					});
+					known.insert(known.end(), corners.begin(), corners.end());
+				}
+			}
+			for (std::size_t at = 0; at < round.triangles().size(); ++at) {
+				if (round.triangleLive(static_cast<int>(at))) {
+					Corners& corners = theirs.emplace_back();
+					std::ranges::transform(round.triangles()[at].v, corners.begin(), [&](int id) {
+						const Meters where = frame.toMeters(round.vertices()[static_cast<std::size_t>(id)]) * 1000.0;
+						return *std::ranges::min_element(known, {}, [&](const Vec2i64& corner) {
+							return std::hypot(static_cast<double>(corner.x) - where.x, static_cast<double>(corner.y) - where.y);
+						});
+					});
+				}
+			}
+			for (std::vector<Corners>* triangles : {&ours, &theirs}) {
+				for (Corners& corners : *triangles) {
+					std::ranges::sort(corners, before);
+				}
+				std::ranges::sort(*triangles, [&](const Corners& one, const Corners& other) {
+					return std::ranges::lexicographical_compare(one, other, before);
+				});
+			}
+			return ours == theirs;
+		}
+
+		// Whether rounding to a place could put the spot in the next triangle.
+		bool nearALine(const Vec2i64& spot) const {
+			for (std::size_t at = 0; at < flat.triangles().size(); ++at) {
+				for (std::size_t side = 0; flat.triangleLive(static_cast<int>(at)) && side < 3; ++side) {
+					const auto&	   corners = flat.triangles()[at].v;
+					const Vec2i64& from = flat.vertices()[corners[side]];
+					if (distanceToSegment(spot, from, flat.vertices()[corners[(side + 1) % 3]]) < 2.0) {
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+
+		// Where a line crosses an edge of the cube it has a corner more on the ground. The flat outlines get it too, so
+		// that both searches walk the same triangles.
+		std::vector<nav::NavInputPolygon> splitLikeTheGround(std::vector<nav::NavInputPolygon> polygons) const {
+			std::vector<Vec2i64> corners;
+			for (std::size_t at = 0; at < round.triangles().size(); ++at) {
+				if (!round.triangleLive(static_cast<int>(at))) {
+					continue;
+				}
+				for (const int corner : round.triangles()[at].v) {
+					const Meters where = frame.toMeters(round.vertices()[static_cast<std::size_t>(corner)]) * 1000.0;
+					corners.push_back({std::llround(where.x), std::llround(where.y)});
+				}
+			}
+			std::ranges::sort(corners, {}, [](const Vec2i64& corner) { return std::pair(corner.x, corner.y); });
+			corners.erase(std::ranges::unique(corners).begin(), corners.end());
+			for (nav::NavInputPolygon& polygon : polygons) {
+				std::vector<Vec2i64> ring;
+				for (std::size_t at = 0; at < polygon.ring.size(); ++at) {
+					const Vec2i64							from = polygon.ring[at];
+					const Vec2i64							to = polygon.ring[(at + 1) % polygon.ring.size()];
+					std::vector<std::pair<double, Vec2i64>> between;
+					for (const Vec2i64& corner : corners) {
+						const double along = distanceBetween(from, corner);
+						if (along > 3.0 && distanceBetween(corner, to) > 3.0 && distanceToSegment(corner, from, to) < 1.6) {
+							between.emplace_back(along, corner);
+						}
+					}
+					std::ranges::sort(between, {}, &std::pair<double, Vec2i64>::first);
+					ring.push_back(from);
+					for (const auto& [along, corner] : between) {
+						ring.push_back(corner);
+					}
+				}
+				polygon.ring = std::move(ring);
+			}
+			return polygons;
+		}
+	};
+
+	struct Layout {
+		std::string								 name;
+		nav::NavMeshInput						 input;
+		std::vector<std::pair<Vec2i64, Vec2i64>> walks;
+	};
+
+	// Moves every corner up to `most` millimetres, the same way wherever it is found, so that no four are on one circle:
+	// which way a square's diagonal runs is chance, and a disc's walk is pulled in along it.
+	Vec2i64 shaken(const Vec2i64& corner, std::int64_t most) {
+		std::mt19937_64 random(static_cast<std::uint64_t>(corner.x * 1'000'003 + corner.y));
+		random.discard(3);
+		return corner + Vec2i64{wholeBetween(random, -most, most), wholeBetween(random, -most, most)};
+	}
+
+	std::vector<Layout> layouts() {
+		using namespace nav::testing;
+		std::vector<Layout> all{
+			{"sealed room", buildBoxRoom(false), {{kOutside, kInside}}},
+			{"room with a door", buildBoxRoom(true), {{kOutside, kInside}}},
+			{"T junction", tJunction(false), {{kSouthOfT, kNorthOfT}}},
+			{"T junction group", tJunction(true), {{kSouthOfT, kNorthOfT}}},
+			{"gapped band", buildGappedBand(), {{{2000, 300}, {2000, 1700}}}},
+			{"wall gap",
+			 buildWallGap(400),
+			 {{belowWallGap(400), aboveWallGap(400)}, {{2000, 880}, {3500, 300}}, {{2000, 880}, aboveWallGap(400)}}},
+			{"wall by water", buildWallGap(400, -11), {{belowWallGap(400), aboveWallGap(400)}}},
+			{"slot", slotLayout(), {{{2000, 300}, {2000, 1700}}}},
+			{"strip", sliverStrip(), {{{200, 20}, {5800, 20}}}},
+			{"narrow door", clearWidthRoom(), {{{1500, 500}, {1500, 1500}}}},
+			{"door between walls", doorBetweenWalls(), {{kOutside, kInside}}},
+			{"facing tips", facingTips(), {{{2000, 200}, {2000, 1800}}}},
+			{"filled slot", filledSlot(), {{{-2500, 0}, {2500, 0}}, {{-2500, 0}, {0, 0}}}},
+			{"referee", refereeInput(refereeRects()), {{{5400, 3000}, {4300, 3000}}}},
+		};
+		for (std::uint32_t seed = 0; seed < 6; ++seed) {
+			std::mt19937 random(seed);
+			all.push_back({"wall and posts " + std::to_string(seed), refereeInput(wallAndPosts(random)), {}});
+			all.push_back({"walls and posts " + std::to_string(seed), refereeInput(wallsAndPosts(random), true), {}});
+		}
+		for (Layout& layout : all) {
+			const std::int64_t most = layout.name == "slot" || layout.name == "strip" ? 6 : 30;
+			for (nav::NavInputPolygon& polygon : layout.input.polygons) {
+				for (Vec2i64& corner : polygon.ring) {
+					corner = shaken(corner, most);
+				}
+			}
+			for (nav::DoorPortal& door : layout.input.doors) {
+				door.a = shaken(door.a, most);
+				door.b = shaken(door.b, most);
+			}
+		}
+		return all;
+	}
+
+	NavOutline outline(const Frame& frame, const std::vector<Meters>& corners, bool blocked, std::int64_t name) {
+		NavOutline made{.ring = {}, .blocked = blocked, .provenanceId = name};
+		for (const Meters& corner : corners) {
+			made.ring.push_back(frame.toPlace(corner));
+		}
+		return made;
+	}
+
+	std::vector<Meters> circle(const Meters& middle, double radius, int corners, double turn = 0.0) {
+		std::vector<Meters> ring;
+		for (int corner = 0; corner < corners; ++corner) {
+			const double angle = turn + 2.0 * std::numbers::pi * corner / corners;
+			ring.push_back(middle + Meters{std::cos(angle), std::sin(angle)} * radius);
+		}
+		return ring;
+	}
+
+	globe::PatchableMesh meshOf(const Planet& planet, std::vector<NavOutline> outlines) {
+		globe::PatchableMesh mesh(planet);
+		mesh.applyPatch({.adds = std::move(outlines)});
+		mesh.refreshWidths();
+		return mesh;
+	}
+
+	double millimetersBetween(const Planet& planet, const Place& one, const Place& other) {
+		return groundDistanceMeters(planet, one, other) * 1000.0;
+	}
+
+} // namespace
+
+TEST(GlobePathQuery, FlatLayoutsOnTheGround) {
+	std::mt19937_64			  random(21);
+	const std::vector<Planet> all = planets();
+	const std::vector<Layout> laidOut = layouts();
+	std::size_t				  turn = 0;
+	int						  alike = 0;
+	int						  unlike = 0;
+	int						  found = 0;
+	int						  refused = 0;
+	int						  longer = 0;
+	for (const Spot& spot :
+		 {Spot{0.0, 10.0}, Spot{60.0, 40.0}, Spot{80.0, -100.0}, Spot{89.99999, 20.0}, Spot{90.0, 0.0}, Spot{35.264389682754654, 45.0}}) {
+		for (const Layout& layout : laidOut) {
+			const Planet& planet = all[turn++ % all.size()];
+			const Laid	  laid(planet, placeAtLatitudeLongitude(planet, spot.latitude, spot.longitude), layout.input);
+			SCOPED_TRACE(layout.name + " at latitude " + std::to_string(spot.latitude));
+			ASSERT_EQ(laid.round.validate(), "");
+			++(laid.same ? alike : unlike);
+			std::vector<std::pair<Vec2i64, Vec2i64>> walks = layout.walks;
+			Vec2i64									 low = layout.input.polygons.front().ring.front();
+			Vec2i64									 high = low;
+			for (const Vec2i64& corner : layout.input.polygons.front().ring) {
+				low = {std::min(low.x, corner.x), std::min(low.y, corner.y)};
+				high = {std::max(high.x, corner.x), std::max(high.y, corner.y)};
+			}
+			const auto anywhere = [&] {
+				return Vec2i64{wholeBetween(random, low.x, high.x), wholeBetween(random, low.y, high.y)};
+			};
+			while (walks.size() < 14) {
+				const std::pair<Vec2i64, Vec2i64> walk{anywhere(), anywhere()};
+				if (!laid.nearALine(walk.first) && !laid.nearALine(walk.second)) {
+					walks.push_back(walk);
+				}
+			}
+			const Known none;
+			Known		some;
+			Known		doors;
+			for (const nav::NavInputPolygon& polygon : layout.input.polygons) {
+				if (polygon.provenanceId > 1 && random() % 2 == 0) {
+					some.insert(static_cast<std::uint64_t>(polygon.provenanceId));
+				}
+				if (random() % 2 == 0) {
+					doors.insert(static_cast<std::uint64_t>(polygon.openingId));
+				}
+			}
+			for (const nav::BeliefFilter& belief :
+				 {nav::BeliefFilter{}, nav::BeliefFilter{&none, &none}, nav::BeliefFilter{&some, &doors}}) {
+				for (const auto& [from, to] : walks) {
+					for (const std::int64_t radius : {0, 15, 150, 300}) {
+						const nav::PathResult flat = nav::pathThrough(laid.flat.view(), from, to, radius, belief);
+						const PathResult	  walk =
+							pathThrough(laid.round.view(), laid.frame.toPlace(from), laid.frame.toPlace(to), radius, belief);
+						ASSERT_EQ(walk.reachable, flat.reachable) << radius;
+						if (!flat.reachable) {
+							++refused;
+							continue;
+						}
+						++found;
+						double flatLength = 0.0;
+						for (std::size_t at = 1; at < flat.points.size(); ++at) {
+							flatLength += distanceBetween(flat.points[at - 1], flat.points[at]);
+						}
+						if (belief.knownSegments != nullptr && walk.cost > flat.cost + 4.0) {
+							++longer; // a gap past a wall it doesn't know, which the flat widths let it through too wide for
+							continue;
+						}
+						if (!laid.same) {
+							ASSERT_NEAR(walk.cost, flat.cost, 100.0) << radius; // each pulled in along its own diagonals
+							continue;
+						}
+						ASSERT_NEAR(walk.cost, flat.cost, 4.0) << radius;
+						ASSERT_NEAR(lengthOf(planet, walk), flatLength, 4.0) << radius;
+					}
+				}
+			}
+		}
+	}
+	EXPECT_GT(alike, 5 * unlike);
+	EXPECT_GT(found, 10'000);
+	EXPECT_GT(refused, 1'000);
+	EXPECT_LT(longer, found / 500);
+}
+
+TEST(GlobePathQuery, OverAPole) {
+	for (const Planet& planet : planets()) {
+		for (const double latitude : {90.0, -90.0}) {
+			for (const double size : {30.0, 40'000.0}) {
+				const Frame frame(planet, placeAtLatitudeLongitude(planet, latitude, 0.0));
+				const Place from = frame.toPlace(Meters{size * 0.8, size * 0.1});
+				const Place to = frame.toPlace(Meters{size * -0.8, size * -0.1});
+				const auto	ice = outline(frame, circle({}, size, 24, 0.1), false, 1);
+
+				const globe::PatchableMesh open = meshOf(planet, {ice});
+				const PathResult		   over = pathThrough(open.view(), from, to, 300);
+				ASSERT_TRUE(over.reachable);
+				EXPECT_EQ(over.points.size(), 2U);
+				EXPECT_NEAR(over.cost, millimetersBetween(planet, from, to), 1e-3);
+				EXPECT_LT(over.cost, 0.7 * std::numbers::pi * size * 806.0);
+
+				// A square pond on it: past one corner of it or the other, or two.
+				const auto				   pond = outline(frame, circle({}, size * 0.2, 4, 0.7), true, -2);
+				const globe::PatchableMesh ringed = meshOf(planet, {ice, pond});
+				double					   shortest = 1e300;
+				for (std::size_t first = 0; first < 4; ++first) {
+					for (const std::size_t second : {first, (first + 1) % 4, (first + 3) % 4}) {
+						const Meters one = frame.toMeters(pond.ring[first]);
+						const Meters other = frame.toMeters(pond.ring[second]);
+						const Meters start = frame.toMeters(from);
+						const Meters end = frame.toMeters(to);
+						bool		 clear = true;
+						for (const auto& [a, b] : {std::pair{start, one}, std::pair{one, other}, std::pair{other, end}}) {
+							for (int step = 1; step < 400; ++step) {
+								const Meters spot = a + (b - a) * (step / 400.0);
+								bool		 inside = true;
+								for (std::size_t side = 0; side < 4; ++side) {
+									const Meters corner = frame.toMeters(pond.ring[side]);
+									const Meters way = frame.toMeters(pond.ring[(side + 1) % 4]) - corner;
+									const Meters gap = spot - corner;
+									inside = inside && way.x * gap.y - way.y * gap.x > 1e-3 * size;
+								}
+								clear = clear && !inside;
+							}
+						}
+						if (clear) {
+							shortest = std::min(
+								shortest,
+								millimetersBetween(planet, from, pond.ring[first]) +
+									millimetersBetween(planet, pond.ring[first], pond.ring[second]) +
+									millimetersBetween(planet, pond.ring[second], to)
+							);
+						}
+					}
+				}
+				const PathResult round = pathThrough(ringed.view(), from, to, 0);
+				ASSERT_TRUE(round.reachable);
+				EXPECT_NEAR(round.cost, shortest, 4.0);
+			}
+		}
+	}
+}
+
+// A road round the planet along the 80th parallel, cut in one place, so that the only way is the long one, more than half
+// way round, along the corners of its northern side.
+TEST(GlobePathQuery, LapAtEightyDegrees) {
+	constexpr int kPieces = 360;
+	for (const Planet& planet : planets()) {
+		const auto corner = [&](double latitude, int piece) {
+			return placeAtLatitudeLongitude(planet, latitude, piece - 180.0);
+		};
+		std::vector<NavOutline> road;
+		for (int piece = 0; piece + 1 < kPieces; ++piece) {
+			road.push_back({
+				.ring = {corner(79.99, piece), corner(79.99, piece + 1), corner(80.0, piece + 1), corner(80.0, piece)},
+				.blocked = false,
+				.provenanceId = 1,
+			});
+		}
+		const globe::PatchableMesh mesh = meshOf(planet, std::move(road));
+		const PathResult		   lap = pathThrough(mesh.view(), corner(80.0, 0), corner(80.0, kPieces - 1), 0);
+		ASSERT_TRUE(lap.reachable);
+		EXPECT_EQ(lap.points.size(), static_cast<std::size_t>(kPieces));
+		// By the haversine of one piece.
+		const double half = std::cos(80.0 * std::numbers::pi / 180.0) * std::sin(std::numbers::pi / kPieces);
+		const double expected = (kPieces - 1) * 2.0 * static_cast<double>(planet.radiusMillimeters()) * std::asin(half);
+		EXPECT_NEAR(lap.cost, expected, 100.0); // a corner is rounded to a millimetre, 360 times
+	}
+}
+
+TEST(GlobePathQuery, PatchedInAnyOrder) {
+	std::mt19937_64			  random(8);
+	const std::vector<Planet> all = planets();
+	int						  found = 0;
+	int						  refused = 0;
+	for (std::size_t at = 0; at < 24; ++at) {
+		const Planet&			planet = all[at % all.size()];
+		const Spot&				spot = kSpots[at % kSpots.size()];
+		const Frame				frame(planet, placeAtLatitudeLongitude(planet, spot.latitude, spot.longitude));
+		std::vector<NavOutline> outlines;
+		for (const Meters& corner : {Meters{-9, -9}, Meters{0, -9}, Meters{-9, 0}, Meters{0, 0}}) {
+			outlines.push_back(outline(frame, {corner, corner + Meters{9, 0}, corner + Meters{9, 9}, corner + Meters{0, 9}}, false, 1));
+		}
+		for (std::int64_t name = 2; name < 40; ++name) {
+			const Meters middle{between(random, -9, 9), between(random, -9, 9)};
+			const double angle = between(random, 0.0, 6.3);
+			const Meters along = Meters{std::cos(angle), std::sin(angle)} * between(random, 0.2, 3.0);
+			const Meters aside = Meters{-std::sin(angle), std::cos(angle)} * between(random, 0.05, 0.3);
+			outlines.push_back(outline(
+				frame,
+				{middle - along - aside, middle + along - aside, middle + along + aside, middle - along + aside},
+				true,
+				name % 3 == 0 ? -name : name
+			));
+		}
+		const globe::PatchableMesh whole = meshOf(planet, outlines);
+
+		for (std::size_t last = outlines.size() - 1; last > 0; --last) {
+			std::swap(outlines[last], outlines[random() % (last + 1)]);
+		}
+		globe::PatchableMesh	 patched(planet);
+		std::vector<nav::RingId> passing;
+		for (std::size_t next = 0; next < outlines.size();) {
+			globe::PatchEdits edits{.removes = std::exchange(passing, {})};
+			for (std::uint64_t some = 1 + random() % 6; some > 0 && next < outlines.size(); --some) {
+				edits.adds.push_back(outlines[next++]);
+			}
+			const bool extra = next < outlines.size();
+			if (extra) {
+				edits.adds.push_back(outline(frame, circle({between(random, -9, 9), between(random, -9, 9)}, 1.5, 5), true, 99));
+			}
+			const PatchReport report = patched.applyPatch(edits);
+			if (extra) {
+				passing.push_back(report.added.back());
+			}
+			ASSERT_EQ(patched.validate(), "");
+			if (random() % 2 == 0) {
+				patched.refreshWidths();
+			}
+		}
+		patched.refreshWidths();
+		ASSERT_EQ(patched.validate(), "");
+
+		const Known				some{2, 4, 5, 7, 10, 11, 13, 20, 22, 25, 31};
+		const nav::BeliefFilter partly{&some, nullptr};
+		for (int walk = 0; walk < 40; ++walk) {
+			const Place from = placeNear(frame, random, 18);
+			const Place to = placeNear(frame, random, 18);
+			for (const std::int64_t radius : {0, 100, 300}) {
+				const nav::BeliefFilter belief = walk % 2 == 0 ? nav::BeliefFilter{} : partly;
+				const PathResult		one = pathThrough(whole.view(), from, to, radius, belief);
+				const PathResult		other = pathThrough(patched.view(), from, to, radius, belief);
+				ASSERT_EQ(one.reachable, other.reachable);
+				++(one.reachable ? found : refused);
+				ASSERT_NEAR(one.cost, other.cost, 0.01);
+
+				// A little at a time, from both ends, gives the same length.
+				SearchState search(
+					SearchArgs{
+						.start = from,
+						.goals = {to},
+						.agentRadiusMm = radius,
+						.belief = nav::copyBelief(belief),
+						.goalSidePhase = 0,
+					}
+				);
+				while (search.step(patched.view(), 5) == nav::SearchProgress::Running) {}
+				ASSERT_EQ(search.result().reachable, one.reachable);
+				ASSERT_NEAR(search.result().cost, one.cost, 0.01);
+			}
+		}
+	}
+	EXPECT_GT(found, 500);
+	EXPECT_GT(refused, 100);
+}
+
+// A gap lets through the walkers that fit it and no other, whichever way it lies.
+TEST(GlobePathQuery, NarrowGaps) {
+	std::mt19937_64 random(3);
+	for (const Planet& planet : planets()) {
+		for (const Spot& spot : kSpots) {
+			const Frame	 frame(planet, placeAtLatitudeLongitude(planet, spot.latitude, spot.longitude));
+			const double turn = between(random, 0.0, 6.3);
+			const double gap = between(random, 0.02, 0.9);
+			const auto	 at = [&](double x, double y) {
+				  return Meters{std::cos(turn) * x - std::sin(turn) * y, std::sin(turn) * x + std::cos(turn) * y};
+			};
+			// Two tips that face each other, each on a wall across the ground.
+			const NavOutline		   left = outline(frame, {at(-6, -1), at(-gap / 2, 0), at(-6, 1)}, true, 10);
+			const NavOutline		   right = outline(frame, {at(6, -1), at(gap / 2, 0), at(6, 1)}, true, 11);
+			const globe::PatchableMesh mesh =
+				meshOf(planet, {outline(frame, {at(-5, -4), at(5, -4), at(5, 4), at(-5, 4)}, false, 1), left, right});
+			const double wide = millimetersBetween(planet, left.ring[1], right.ring[1]);
+			for (std::int64_t radius = static_cast<std::int64_t>(wide / 2) - 3; radius <= static_cast<std::int64_t>(wide / 2) + 3;
+				 ++radius) {
+				if (radius < 0) {
+					continue;
+				}
+				const auto diameter = static_cast<double>(2 * radius);
+				const bool through = pathThrough(mesh.view(), frame.toPlace(at(0.1, -3)), frame.toPlace(at(-0.1, 3)), radius).reachable;
+				if (diameter <= wide - 1.0) {
+					EXPECT_TRUE(through) << diameter << " through " << wide;
+				} else if (diameter > wide + 1.0) {
+					EXPECT_FALSE(through) << diameter << " through " << wide;
+				}
+			}
+		}
+	}
+}
+
+// A colonist fits a 0.9 m door wherever in it an edge of the cube crosses a face of the wall. That puts a corner there, and
+// a third of the way across is a radius from one jamb and a diameter from the other with nothing to spare.
+TEST(GlobePathQuery, DoorsOnAnEdgeOfTheCube) {
+	const glm::dvec3 onEdge{0.0, 1.0, 1.0};
+	const auto		 expectThrough = [&onEdge](const Planet& planet, double turn, double off, double door, double thick) {
+		  const Frame frame(planet, placeToward(planet, onEdge));
+		  const auto  at = [&](double x, double y) {
+			   return Meters{std::cos(turn) * x - std::sin(turn) * (y + off), std::sin(turn) * x + std::cos(turn) * (y + off)};
+		  };
+		  const auto box = [&at](double left, double right, double half) {
+			  return std::vector{at(left, -half), at(right, -half), at(right, half), at(left, half)};
+		  };
+		  NavOutline doorway = outline(frame, box(door, door + 0.9, thick / 2), true, 10);
+		  doorway.openingId = 7;
+		  globe::PatchableMesh mesh = meshOf(
+			  planet,
+			  {outline(frame, box(-6, 6, 6), false, 1),
+			   outline(frame, box(-7, door, thick / 2), true, 10),
+			   doorway,
+			   outline(frame, box(door + 0.9, 7, thick / 2), true, 10)}
+		  );
+		  mesh.addDoor({7, frame.toPlace(at(door, 0)), frame.toPlace(at(door + 0.9, 0)), 900});
+		  mesh.refreshWidths();
+		  const Place from = frame.toPlace(at(door + 0.6, -3));
+		  const Place to = frame.toPlace(at(door - 0.2, 3));
+		  EXPECT_TRUE(pathThrough(mesh.view(), from, to, 300).reachable) << turn << ' ' << off << ' ' << door << ' ' << thick;
+		  EXPECT_FALSE(pathThrough(mesh.view(), from, to, 460).reachable) << turn << ' ' << off << ' ' << door << ' ' << thick;
+	};
+	expectThrough(Planet(kEarthRadiusMillimeters), 1.8201273943164353, 0.4958, -0.1990, 0.20);
+
+	std::mt19937_64 random(5);
+	for (const Planet& planet : planets()) {
+		const Meters along =
+			glm::normalize(Frame(planet, placeToward(planet, onEdge)).toMeters(placeToward(planet, onEdge + glm::dvec3{1e-8, 0.0, 0.0})));
+		for (int turned = 0; turned < 60; ++turned) {
+			const double turn = between(random, 0.0, 6.3);
+			const double across = along.y * std::cos(turn) - along.x * std::sin(turn);
+			if (std::abs(across) < 0.05) {
+				continue; // all but along the wall
+			}
+			const double half = turned % 2 == 0 ? 0.1 : -0.1;
+			const double corner = half * (along.x * std::cos(turn) + along.y * std::sin(turn)) / across;
+			expectThrough(planet, turn, 0.0, corner - between(random, 0.2985, 0.3012), 0.20);
+			expectThrough(planet, turn, 0.0, corner - between(random, 0.5988, 0.6015), 0.20);
+		}
+	}
+}
+
+// This way turns straight round at a corner in the open. The path has to say where, or it is shorter than its cost.
+TEST(GlobePathQuery, StraightBack) {
+	const Planet			   planet(kEarthRadiusMillimeters);
+	const Frame				   frame(planet, placeToward(planet, glm::dvec3{1.0, -1.0, 0.0}));
+	const globe::PatchableMesh mesh = meshOf(
+		planet,
+		{outline(frame, {{0.4, -6}, {0.36, -0.85}, {-6, -0.8}}, false, 1),
+		 outline(frame, {{-6, -0.8}, {0.36, -0.85}, {0.4, 6}}, false, 1),
+		 outline(frame, {{0.4, -6}, {6, -0.855}, {0.35, -0.85}}, false, 1),
+		 outline(frame, {{0.35, -0.85}, {6, -0.9}, {0.4, 6}}, false, 1),
+		 outline(frame, {{0.5, -1.3}, {0.5, -1.1}, {-0.7, -1.2}}, true, 14),
+		 outline(frame, {{0.2, -0.4}, {2.4, -2.7}, {0.5, -0.1}}, true, 15)}
+	);
+	const Known		 known{14};
+	const Known		 none;
+	const PathResult path =
+		pathThrough(mesh.view(), frame.toPlace(Meters{1.5, -4.9}), frame.toPlace(Meters{0.5, -1.0}), 450, {&known, &none});
+	ASSERT_TRUE(path.reachable);
+	EXPECT_NEAR(lengthOf(planet, path), path.cost, 5.0);
+}
+
+// Ice tens of kilometres across with next to nothing on it: lines this long must still pass a corner on the right side.
+TEST(GlobePathQuery, BareIce) {
+	constexpr double kSize = 30'000.0;
+	std::mt19937_64	 random(4);
+	for (const Planet& planet : planets()) {
+		for (const Spot& spot : kSpots) {
+			const Frame				   frame(planet, placeAtLatitudeLongitude(planet, spot.latitude, spot.longitude));
+			const double			   reach = between(random, -2'000, 2'000);
+			const auto				   wall = outline(frame, {{-kSize, -1}, {reach, -1}, {reach, 1}, {-kSize, 1}}, true, 10);
+			const globe::PatchableMesh mesh = meshOf(
+				planet, {outline(frame, {{-kSize * 0.9, -kSize}, {kSize, -kSize}, {kSize, kSize}, {-kSize * 0.9, kSize}}, false, 1), wall}
+			);
+			ASSERT_EQ(mesh.validate(), "");
+			for (int walk = 0; walk < 10; ++walk) {
+				// Nearly in line with the end of the wall, on one side or the other.
+				const double	 away = between(random, 5'000, 20'000);
+				const double	 lean = between(random, -0.7, 0.7);
+				const double	 past = between(random, -0.02, 0.02);
+				const Place		 from = frame.toPlace(Meters{reach - lean * away + past, -away});
+				const Place		 to = frame.toPlace(Meters{reach + lean * away + past, away});
+				const double	 straight = millimetersBetween(planet, from, to);
+				const PathResult path = pathThrough(mesh.view(), from, to, 0);
+				ASSERT_TRUE(path.reachable);
+				double expected = straight;
+				for (const Place& bend : {wall.ring[1], wall.ring[2]}) {
+					if (sideOf(from, to, bend) == Side::Right) {
+						expected = std::max(expected, millimetersBetween(planet, from, bend) + millimetersBetween(planet, bend, to));
+					}
+				}
+				EXPECT_GE(path.cost, straight - 1e-3);
+				EXPECT_NEAR(path.cost, expected, 2.0);
+				EXPECT_NEAR(lengthOf(planet, path), path.cost, 1e-2);
+			}
+		}
+	}
+}
+
+// Lines tens of kilometres long that pass the tip of a wall by some 1e-8 mm, less than a double can tell, bend there only
+// if they must. On one face of the cube the three places are on a flat grid of whole millimetres. So two gaps whose cross
+// product is one put the line as near the tip as it can be without touching it.
+TEST(GlobePathQuery, PastATipByAHair) {
+	std::mt19937_64 random(12);
+	int				bends = 0;
+	int				straight = 0;
+	for (const Planet& planet : planets()) {
+		for (const Spot& spot : kSpots) {
+			const Frame				   frame(planet, placeAtLatitudeLongitude(planet, spot.latitude, spot.longitude));
+			const Meters			   tipAt{3, 5}; // off the spot, which may be on an edge of the cube
+			const NavOutline		   wall = outline(frame, {tipAt, {40, 3'000}, {-40, 3'000}}, true, 10);
+			const globe::PatchableMesh mesh = meshOf(
+				planet, {outline(frame, {{-45'000, -30'000}, {45'000, -30'000}, {45'000, 30'000}, {-45'000, 30'000}}, false, 1), wall}
+			);
+			const glm::i64vec3 tip = directionOf(wall.ring.front());
+			int				   up = 0;
+			while (std::abs(tip[up]) != planet.radiusMillimeters()) {
+				++up;
+			}
+			const int first = (up + 1) % 3;
+			const int second = (up + 2) % 3;
+			for (int attempt = 0; attempt < 30; ++attempt) {
+				const Place		   from = frame.toPlace(tipAt - Meters{between(random, 12'000, 20'000), between(random, -10'000, 10'000)});
+				const glm::i64vec3 back = tip - directionOf(from);
+				// Euclid's steps, which end with the numbers that make back's cross product with them one.
+				std::int64_t whole = back[first];
+				std::int64_t left = back[second];
+				std::int64_t alongFirst = 0;
+				std::int64_t nextFirst = 1;
+				std::int64_t alongSecond = 1;
+				std::int64_t nextSecond = 0;
+				while (left != 0) {
+					const std::int64_t times = whole / left;
+					whole = std::exchange(left, whole - times * left);
+					alongSecond = std::exchange(nextSecond, alongSecond - times * nextSecond);
+					alongFirst = std::exchange(nextFirst, alongFirst - times * nextFirst);
+				}
+				glm::i64vec3 ahead = back;
+				ahead[first] -= alongFirst;
+				ahead[second] += alongSecond;
+				const glm::i64vec3 beyond = tip + ahead;
+				if (std::abs(whole) != 1 || back[up] != 0 || std::abs(beyond[first]) > std::abs(tip[up]) ||
+					std::abs(beyond[second]) > std::abs(tip[up])) {
+					continue;
+				}
+				const Place to = placeToward(planet, beyond);
+				ASSERT_EQ(std::abs(back[first] * ahead[second] - back[second] * ahead[first]), 1);
+
+				const PathResult path = pathThrough(mesh.view(), from, to, 0);
+				ASSERT_TRUE(path.reachable);
+				// Eastward, with the wall to the south: in the way when its tip is left of the line.
+				const bool blocked = sideOf(from, to, wall.ring.front()) == Side::Left;
+				EXPECT_EQ(path.points.size(), blocked ? 3U : 2U);
+				++(blocked ? bends : straight);
+			}
+		}
+	}
+	EXPECT_GT(bends, 100);
+	EXPECT_GT(straight, 100);
+}

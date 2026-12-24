@@ -74,6 +74,7 @@ namespace conditions {
 		/// The condition of `<idle>` row `row` of the behavior at `behavior` in the library.
 		[[nodiscard]] std::optional<uint32_t> ofIdle(std::size_t behavior, std::size_t row) const { return found(idleRows, behavior, row); }
 
+
 		/// The condition of `<weight>` row `row` of the behavior at `behavior`'s `<lowMood>`; none for a `per` row.
 		[[nodiscard]] std::optional<uint32_t> ofLowMoodWeight(std::size_t behavior, std::size_t row) const {
 			return found(lowMoodWeightRows, behavior, row);

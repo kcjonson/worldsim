@@ -54,6 +54,11 @@ namespace world_sim::adapters {
 						return *card;
 					}
 					break;
+				case ecs::ChainEntryKind::Change:
+					if (const std::string* label = world.getSystem<ecs::AIDecisionSystem>().changeLabelOf(task)) {
+						return *label;
+					}
+					break;
 				case ecs::ChainEntryKind::None: break;
 			}
 			return ecs::kRunningChainLabel;

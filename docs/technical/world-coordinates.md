@@ -187,7 +187,7 @@ A frame is a flat patch that touches the globe at one place. Measuring happens t
 
 Today a frame reaches 537 km from its anchor (`WorldGrid.h`, `frameReachNanometers`), and one structure may span nearly that (`StructureFrame.h`). Neither limit survives.
 
-**Open:** how far one structure may stretch (section 13, step 7).
+One structure may reach 2 km from its frame's origin. Out there on the smallest planet its own numbers are 1 mm too long in 100 m, and it grows with the square of the distance: 25 mm at 10 km. A building that goes farther goes on as a second structure, joined as in section 5.
 
 ## 5. Buildings
 
@@ -201,13 +201,17 @@ Today a frame reaches 537 km from its anchor (`WorldGrid.h`, `frameReachNanomete
 
 Two bases begun apart may grow into each other, and the join is never refused for the way they face. One may be a hair out of square with the other. (Agreed)
 
-The join starts from code the game has. `SeamClosure` (`libs/sim/construction/SeamClosure.h`) already joins walls across two foundations that touch, at any angle on the plan, by adding a solid piece that overlaps both. It gives rooms and nav the same answer, and forgives 4 mm (`kSeamSlackMm`). Three things are missing:
+A small solid piece bridges the gap between them and holds 12 mm of the wall on each side, or nearly all of a run of wall thinner than that. Rounding and cutting move an edge by 3.2 mm at most, so they can't open it. In 59,000 random joints the least hold on anything 12 mm wide or more was 9.2 mm, in a sharp point. Only slivers of 5 mm or less, in junctions, were held by under 3.2 mm. One can vanish, but the wall beside it has its own piece. `joinPieces` (`libs/geometry/globe/StructureJoin.h`) works it out from both structures' walls whenever it is wanted. Nothing is stored, and neither building's numbers change.
 
-- **Its two foundations share one frame, and are drawn to fit.** Two houses begun apart have a wedge between them. At 1.1 degrees the end of a 0.2 m wall leaves 4 mm at its far corner, all of the slack, and a 0.3 m wall leaves 6. Today's rules can also refuse the foundations, because a corner close to its neighbour's edge but not touching it is a sliver (`foundationsTooClose` in `ConstructionValidator.cpp`).
-- **Sight doesn't read it.** `PlayerVisibilitySystem` takes the walls alone, so a colonist would see through the join.
-- **Pulling the wall's corner onto the other wall's edge isn't enough.** That left 13,177 of 20,000 random joins open. Running the wall's end 10 mm into the other left none. (Review: wall end against wall side, turns up to 1 degree)
+- **It holds up to 5 degrees.** Two structures that each reach 2 km, 50 km from a pole, are turned 4.6 at most.
+- **It closes every gap under 28 mm, whatever the walls' shape,** corners down to 20 degrees and the notches of a junction included: the 9 mm today's walls can be apart across two foundations, what the turn adds, and rounding. A wider gap too narrow to walk through stays open to sight, so the validator snaps or refuses it.
+- **Nav and sight each ask for their own pieces,** because a window is solid to a walker and open to sight. One set for both would shut two windows that line up, back to back.
+- **Sight has to take its pieces as solid.** `GeometryIndex` sees through a body under 600 mm across.
+- **Three or more structures at one spot** are joined two at a time, and nothing gets through.
+- **A wedge can keep a slit with a dead end.** A piece is no bigger than its hold takes, so part of the wedge beside it can stay open. Nothing passes it. Where a wall's end meets another wall there is none at 0.5 and 2 degrees. At 4.6 degrees it is up to 150 mm deep in the thickest wall, with a mouth of 17 to 33 mm, or 43 when the walls are 20 mm apart. Between long walls nearly side by side it is longer: 1 m at 1 degree, 1.9 m at 0.5, and 9.6 m between 20 m walls at 0.1, and under 30 mm wide.
+- **What the player notices:** nearly every piece stays within 37 mm of a wall. The farthest seen between two structures was 47 mm, and 57 where three met. Beside a door or a window it takes no more than that off the opening. Step 12 judges how joints look, and may draw the slit shut.
 
-So a wall's end runs into the other wall, or a piece fills the wedge. **Open:** ends that meet end to end, and the game's own sight code, are untested. Step 7 of section 13 settles both before any lane starts.
+Running a wall's end on into the other wall was tried too. It left about one in six of the hard cases open: walls that meet only at their corners. `SeamClosure` still joins walls across two foundations of one structure. Today's rules can also refuse the two foundations, because a corner close to its neighbour's edge but not touching it is a sliver (`foundationsTooClose` in `ConstructionValidator.cpp`).
 
 ### 5.1 What each system stores
 
@@ -233,7 +237,7 @@ There is one nav mesh for the planet, as now. Only movers make it, and it never 
 - A box round a group of places is a box in space round their spots on the globe, not round their numbers, made a little larger, because the ground bulges between two far points.
 - Sight lines are straight on the ground.
 - What colonists have seen is one mesh for the whole planet too, never cut by chunk. (Stated: "straight seams are unaccptable, as are kinks at the borders".)
-- On places, `Arrangement` cuts lines where they cross, in one pass (below). Putting several crossings in order along an edge can pass 128 bits, so those compares use 256. The flat `Arrangement` keeps its loop and shares only the graph and faces. On the one-pass cutter it counted overlapping turned squares as apart more often (171 against 81 in 20,000 random cases) and left 412 mm² bare at a wall corner, against a limit of 50, and the nav mesh cuts its own output again, which one pass forbids.
+- On places, `Arrangement` cuts lines where they cross, in one pass (below). Putting several crossings in order along an edge can pass 128 bits, so those compares use 256. The flat `Arrangement` keeps its loop and shares only the graph and faces. On the one-pass cutter it counted overlapping turned squares as apart more often (171 against 81 in 20,000 random cases) and left 412 mm² bare at a wall corner, against a limit of 50, and the flat nav mesh cuts its own output again, which one pass forbids. The nav mesh on places never does: it keeps the outlines as they were drawn and cuts from those.
 
 **Cutting lines.** A line that goes over a cube edge is first split there. Then, on each face, the hot points are all ends and every crossing of the original lines, rounded to the grid, and each line becomes the chain of hot points whose 1 mm squares it passes through, in order. There is no loop. It leaves nothing crossing, because the squares are all one shape and the lines straight, and no line moves more than 1.8 mm, the rounding of its ends included. **Never cut the output again,** which can change it: keep the original lines and cut from them.
 
@@ -243,11 +247,19 @@ Two chunks agree to the last bit when each has every whole line within 8 mm, and
 
 **Prototype:** corridor widths, routes, and sight ran on places at 60 and 80 degrees; 50, 10, and 1 km and 100 m from the pole; and across it, on planets of 0.1, 1, and 10 Earth radii.
 
+**Corridor widths.** A width is the distance from a corner to the nearest thing in the way between two sides of a triangle. The flat search finds it by a theorem that counts on every fixed edge being in the way. A wall the walker doesn't know about isn't, so beyond one of those the flat width can be wrong by any amount, either way. On places the search measures the space between the two sides itself. Checked against a separate measurement on meshes from 3 cm to 40 km across, it is never too wide, and up to 1 mm too narrow, because it is rounded down.
+
+An outline that crosses an edge of the cube gets a corner there. In a doorway, or on a wall the walker doesn't know about, that corner is in the open. A walker gets past one that is their half width from everything in the way, less 1 mm. With one such corner in it, a gap may refuse a walker who fits if it is under one and a half times their width. A 0.9 m door is exactly that for a colonist (0.6 m), and the 1 mm is what lets them through every one: rounding can bring each jamb 0.44 mm nearer. Where several walls the walker doesn't know about overlap in the gap, there is no such limit. Colonists were refused at 1.04 and 1.49 m among crowded random walls, and at nothing over 0.8 m with walls and doors of the game's own sizes. The flat search does the same at a corner of a wall the walker doesn't know about, without the 1 mm.
+
+Now and then a walker gets through a gap too narrow for them: 37 of 74,514 routes among crowded random walls, the narrowest 0.48 m for 0.6 m. The flat search lets nearly all of the same ones through. There are two causes. The triangles a route starts and ends in aren't measured, so that a walker who already stands in a gap can leave it. And a corner's width is asked only when the route turns round that corner, so a wall across from one it passes on the other side is missed. Asking there too, or cutting the mesh until no such corner is left, would stop it.
+
 **Proof:** the game's own mesh building, corridor widths, and route search, moved to places, gave the same routes as today's flat mesh on the same ground, from 60 degrees to the pole, on 0.1 and 1 Earth. A colonist walked them round trunks, walls, and through doors. It took one ground outline at a time, and left out `groundBoundaries`, which lets outlines overlap, and all of `PatchableMesh`, which the game uses.
 
-**Not proven:** a mesh that grows chunk by chunk and is patched as things change, outlines that overlap, routing by what a colonist believes, connected-area labels, sight in the game's code, and speed. The first two are the biggest, so they come early (section 13, step 6).
+Step 6 (section 13) then proved, by tests, a mesh that grows chunk by chunk and is patched as things change, outlines that overlap, routing by what a colonist believes, and connected-area labels.
 
-**What changes.** In `libs/geometry`: `core/Vec2i64.h`, `core/Period.h` (deleted), `predicates/Predicates.cpp`, `triangulation/ConstrainedDelaunay.cpp`, `arrangement/Arrangement.cpp`, `visibility/`, and in `nav/` `PatchableMesh.cpp`, `NavMesh.cpp`, `BoxGrid.h`, `CorridorWidth.h`, and `PathQuery.cpp`. In the game: `WorldPoint`, `libs/sim/nav/NavCoords.h`, `libs/sim/vision/SightPoints.h`, `NavigationSystem.cpp`, and `MovementSystem.cpp`.
+**Not proven:** sight in the game's code, and speed.
+
+**What changes.** In `libs/geometry`: `core/Vec2i64.h`, `core/Period.h` (deleted), `predicates/Predicates.cpp`, `triangulation/ConstrainedDelaunay.cpp`, `arrangement/Arrangement.cpp`, `visibility/`, and in `nav/` `PatchableMesh.cpp`, `NavMesh.cpp`, `CorridorWidth.h`, and `PathQuery.cpp`, whose search moves to `PathSearch.h` for both kinds of point. In the game: `WorldPoint`, `libs/sim/nav/NavCoords.h`, `libs/sim/vision/SightPoints.h`, `NavigationSystem.cpp`, and `MovementSystem.cpp`.
 
 ## 7. The view
 
@@ -556,17 +568,17 @@ About 400 files name `WorldPoint` or `ChunkCoordinate`, a third of them tests, a
    - Perf: an open land, a river, and a shore chunk, against the same three today (`BM_ChunkGenerate`, `BM_ChunkSampleAndGenerate`, `BM_TerrainPolygonBuilder`, `BM_TerrainDistanceField`, and `BM_ChunkMemory`); finding a place's chunk; and the ground's shader at every zoom, on dry ground, edges, and rivers.
    - **Stop rule:** any of its numbers missed. If tuning fails, Kevin chooses between paying the cost and one surface at each mesh point (section 11), after a look at its edges.
    - Needs: nothing for the first timing; 2, 3, and 4 for the rest. Files: the `globe` folders of the Ground lane, and the part of the Water lane's that reads the planet at a place.
-6. **Nav, chunk by chunk, on places.** `groundBoundaries` first, because every chunk's ground overlaps or touches the next. Then `PatchableMesh`, corridor widths, routes, and labels.
+6. **Nav, chunk by chunk, on places.** `PatchableMesh`, then corridor widths, routes, and labels. Every chunk's ground overlaps or touches the next, but places need no step like the flat `groundBoundaries`: cutting the outlines says what is on each side of an edge, and a ground edge with ground on both sides is left out.
    - Try sharing the code first, with the kind of point as a template parameter. The proof's `PathQuery.cpp` differs from the game's by about 120 lines, and `CorridorWidth.h` by 13. Copy only what sharing makes worse.
-   - The circle test picks the outer rectangle's first diagonal. Test corridor widths by direct measurement: they lean on a theorem about true circles.
+   - Test corridor widths by direct measurement (section 6).
    - Proof: overlapping outlines round a corner of three chunks, and across a pole where several meet, added and patched in shuffled orders. Each gives the routes of one built whole. The same at the equator and at 80 degrees. Neighbours use the same points along a border, each other's corners included (section 2.2). Bare ice too. Perf: `PatchableMesh.bench.cpp` and `NavMesh.bench.cpp`, against main.
    - **Stop rule:** any case that can't be made right, or a number missed. Then the lanes don't start, and Kevin gets the choice.
    - Needs: 2 and 3. Files: `libs/geometry/globe/`, and `libs/geometry/nav/` where code is shared.
 7. **Join two structures.** Two begun apart, one turned from the other, joined with no gap for walking or for sight. It is a unit test on flat numbers and places, with no game round it. It also settles how far one structure may stretch.
-   - Start from `SeamClosure` (section 5). Each structure keeps its own frame. A wall's end runs into the other wall, or a piece fills the wedge, and sight reads the piece too.
-   - Proof: turns from a thousandth of a degree to two degrees, every wall thickness, walls from 1 to 100 m, meeting end to end and end to side. No route and no sight line gets through, and each building's own numbers don't change. The foundations are allowed to meet. Sight is tested with the game's own code, in one flat frame.
+   - Each structure keeps its own frame, and a piece bridges the gap (section 5). Nav and sight each ask for their own.
+   - Proof: turns from a thousandth of a degree to five degrees, every wall thickness, walls from 1 to 100 m, meeting end to end, end to side, at corners, and at junctions of up to four walls. Three structures at one spot, and a door and a window beside a join. No route and no sight line gets through, and each building's own numbers don't change. The foundations are allowed to meet. Sight is tested with the game's own code, in one flat frame.
    - **Stop rule:** neither way closes every case. Then the lanes don't start. Kevin hears, having agreed that a join is never refused.
-   - Needs: 3. Files: `libs/geometry/globe/`, and `libs/sim/construction/`.
+   - Needs: 3. Files: `libs/geometry/globe/`.
 8. **Walk round a pole, in a test scene.** It is a scene in the game's program, on a planet the game generated. The game itself stays on the flat map until step 15.
    - **Kept by the switch:** the code that loads chunks round a mover (`libs/world/world/globe/`), and the code that turns their ground into nav patches (`libs/sim/nav/globe/`). Step 15 puts them behind `ChunkManager` and `NavigationSystem`.
    - **Thrown away in step 15:** the scene itself, `apps/world-sim/scenes/walk/`.
@@ -593,7 +605,9 @@ All six run at once. They start when steps 1 to 8 are done and no stop rule has 
     - Proof: walls, light, order, and box selection are right at several turns.
     - Perf: the game's views with no turn and with a small one, against main.
     - **Kevin sees:** today's game with its view turned by a dev control, with real walls, doors, and trees. He picks how far a wall may turn before it is redrawn, if any of it shows.
-12. **Each structure keeps its frame.** Walls and floors are stored in their structure's own millimetres, with a stored frame. Touching walls and joined structures use step 7's way.
+12. **Each structure keeps its frame.** Walls and floors are stored in their structure's own millimetres, with a stored frame. Touching walls are joined before they are rounded (section 5), and joined structures use step 7's pieces.
+    - The validator snaps or refuses a gap of 28 mm or more that is too narrow to walk through. Nav and sight each get their own pieces, and sight's are marked opaque.
+    - Still to test: rooms across a join.
     - Files that change most: `StructureFrame`, `ConstructionWorld`, `SnapEngine`, and `ConstructionValidator`.
     - Proof: the construction suite, and scenarios 3, 4, 16, 20, 26, and 30.
     - Kevin sees nothing new until the switch. Two houses at 51 km need the whole game on the globe.
@@ -602,7 +616,7 @@ All six run at once. They start when steps 1 to 8 are done and no stop rule has 
     - The panels and dev views of section 7.4, and the herds of section 8.1 (`WildAnimals.cpp`).
     - Proof: the suites, and scenario 38. A herd's animals to the hectare don't change. Perf: chunk holds and placement, against main.
     - **Kevin sees:** the task list and the memory tab with a distance and a direction.
-14. **Sight, and the rest of nav.** Sight, the seen area, sight through forest, door tags, and routing by what a colonist believes.
+14. **Sight, and the rest of nav.** Sight, the seen area, sight through forest, door tags, and routing by what a colonist believes. `GeometryIndex` takes the join pieces.
     - Proof: the prototype's cases, and the existing suites moved to places. No sight through step 7's joins. Perf: `SeenRecord.bench.cpp` and `Visibility.bench.cpp`, against main.
     - **Stop rule:** step 6's.
 
@@ -651,10 +665,8 @@ A stop rule that fires, or a look that may be worse, goes to Kevin too.
 
 **For the build to answer**
 
-- How all water becomes one outline that every chunk rounds the same way, with nothing crossing after thinning. Step 4.
 - What the new ground costs to make, to hold on the graphics card, and to draw. Step 5.
-- Whether a mesh can grow chunk by chunk on places, and whether nav and sight there are fast enough. Steps 6 and 14.
-- How two structures join without a gap, and how far one may stretch. Step 7.
+- Whether nav and sight on places are fast enough. Steps 6 and 14.
 
 ## 15. Historical addendum
 

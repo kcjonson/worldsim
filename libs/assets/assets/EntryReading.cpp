@@ -52,6 +52,10 @@ namespace assets::entry_loading {
 				return "loose_item";
 			case ActionTarget::Kind::Packaged:
 				return "packaged";
+			case ActionTarget::Kind::Clothes:
+				return "clothes";
+			case ActionTarget::Kind::Armour:
+				return "armour";
 			case ActionTarget::Kind::Capability:
 				break;
 		}
