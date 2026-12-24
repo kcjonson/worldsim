@@ -4,7 +4,6 @@
 
 #include <cedar/primitives/Primitives.h>
 #include <cedar/utils/Log.h>
-#include <debug/Tunables.h>
 #include <world/chunk/SurfaceField.h>
 #include <world/globe/GroundAmounts.h>
 
@@ -31,107 +30,11 @@ namespace worldview::globe {
 
 		constexpr double kClockSeconds = 3600.0;
 
-		// The ground's look, by the tunables ChunkRenderer registers, so that both grounds are tuned at once. The first to ask
-		// for one sets its value, so these are its values.
-		struct Tunable {
-			const char*			 name;
-			const char*			 uniform;
-			std::array<float, 3> value;
-			std::size_t			 count = 1;
-		};
-		constexpr std::array kTunables = {
-			Tunable{"terrain/ground/blendContrast", "u_groundBlendContrast", {7.0F}, 1},
-
-			Tunable{"terrain/shore/wobbleAmp", "u_wobbleAmp", {0.12F}, 1},
-			Tunable{"terrain/shore/alongAmp", "u_alongAmp", {0.35F}, 1},
-			Tunable{"terrain/shore/drySandW", "u_drySandW", {1.6F}, 1},
-			Tunable{"terrain/shore/wetSandW", "u_wetSandW", {0.9F}, 1},
-			Tunable{"terrain/shore/mudW", "u_mudW", {1.1F}, 1},
-			Tunable{"terrain/shore/bandTail", "u_bandTail", {0.65F}, 1},
-			Tunable{"terrain/shore/edgeW", "u_edgeW", {0.12F}, 1},
-			Tunable{"terrain/shore/edgeSlopeGain", "u_edgeSlopeGain", {2.5F}, 1},
-			Tunable{"terrain/shore/edgeMin", "u_edgeMin", {0.15F}, 1},
-			Tunable{"terrain/shore/edgeMax", "u_edgeMax", {0.85F}, 1},
-			Tunable{"terrain/shore/lodBandM", "u_lodBandM", {0.4F}, 1},
-
-			Tunable{"terrain/water/shallowsK", "u_shallowsK", {0.9F}, 1},
-			Tunable{"terrain/water/shallowsMin", "u_shallowsMin", {0.5F}, 1},
-			Tunable{"terrain/water/shallowsMax", "u_shallowsMax", {6.0F}, 1},
-			Tunable{"terrain/water/slopeMin", "u_slopeMin", {0.15F}, 1},
-			Tunable{"terrain/water/midAt", "u_midAt", {0.45F}, 1},
-			Tunable{"terrain/water/bedOpacity", "u_bedOpacity", {0.5F}, 1},
-			Tunable{"terrain/water/bedFade", "u_bedFade", {0.35F}, 1},
-			Tunable{"terrain/water/patchAmp", "u_patchAmp", {0.2F}, 1},
-			Tunable{"terrain/water/barT0", "u_barT0", {0.3F}, 1},
-			Tunable{"terrain/water/barT1", "u_barT1", {0.6F}, 1},
-			Tunable{"terrain/water/weedT0", "u_weedT0", {0.3F}, 1},
-			Tunable{"terrain/water/weedT1", "u_weedT1", {0.6F}, 1},
-			Tunable{"terrain/water/shimmerAmp", "u_shimmerAmp", {0.025F}, 1},
-			Tunable{"terrain/water/foamW", "u_foamW", {0.4F}, 1},
-
-			Tunable{"terrain/river/thalwegInner", "u_thalwegInner", {0.6F}, 1},
-			Tunable{"terrain/river/thalwegOuter", "u_thalwegOuter", {1.1F}, 1},
-			Tunable{"terrain/river/thalwegDepth", "u_thalwegDepth", {0.9F}, 1},
-			Tunable{"terrain/river/riffleWavelength", "u_riffleWavelength", {1.5F}, 1},
-			Tunable{"terrain/river/riffleAmp", "u_riffleAmp", {0.3F}, 1},
-			Tunable{"terrain/river/poolAmp", "u_poolAmp", {0.35F}, 1},
-			Tunable{"terrain/river/flowSpeed", "u_flowSpeed", {0.6F}, 1},
-
-			Tunable{"terrain/color/drySand", "u_drySand", {0.84F, 0.75F, 0.53F}, 3},
-			Tunable{"terrain/color/wetSand", "u_wetSand", {0.62F, 0.53F, 0.37F}, 3},
-			Tunable{"terrain/color/mudBank", "u_mudBank", {0.36F, 0.28F, 0.18F}, 3},
-			Tunable{"terrain/color/bedGrass", "u_bedGrass", {0.30F, 0.38F, 0.24F}, 3},
-			Tunable{"terrain/color/edge", "u_edgeColor", {0.16F, 0.13F, 0.09F}, 3},
-			Tunable{"terrain/color/waterShallow", "u_waterShallow", {0.42F, 0.64F, 0.64F}, 3},
-			Tunable{"terrain/color/waterMid", "u_waterMid", {0.16F, 0.44F, 0.55F}, 3},
-			Tunable{"terrain/color/waterDeep", "u_waterDeep", {0.07F, 0.24F, 0.42F}, 3},
-			Tunable{"terrain/color/riffleLight", "u_riffleLight", {0.70F, 0.84F, 0.86F}, 3},
-			Tunable{"terrain/color/bar", "u_barColor", {0.62F, 0.66F, 0.52F}, 3},
-			Tunable{"terrain/color/weed", "u_weedColor", {0.20F, 0.36F, 0.26F}, 3},
-			Tunable{"terrain/color/foam", "u_foam", {0.92F, 0.95F, 0.95F}, 3},
-		};
-
-		// GroundMacro's and the forest floor's (ChunkRenderer.cpp).
-		constexpr float				   kLodBias = 0.25F;
-		constexpr float				   kMixPixelsPerMeter = 16.0F;
-		constexpr float				   kGainNearPixelsPerMeter = 48.0F;
-		constexpr std::array<float, 3> kBlendGain = {0.75F, 0.65F, 0.5F};
-		constexpr float				   kMidValue = 0.045F;
-		constexpr float				   kFineValue = 0.035F;
-		constexpr std::array<float, 3> kForestFloorLitter = {75.0F / 80.2F, 80.0F / 105.9F, 37.0F / 48.6F};
-
 		// The amounts bring an edge's shape down to a metre or two, and this adds the rest, so it is less than the whole warp of
 		// today's edges.
 		constexpr float kWobbleShare = 0.55F;
 		constexpr int	kWobbleWaves = 3;
 		constexpr float kLongestWobbleMeters = 2.0F;
-
-		float tuned(const char* name, float value) {
-			return *cedar::Tunables::instance().add(name, std::span<const float>(&value, 1));
-		}
-
-		float blendGainExponent(float pixelsPerMeter) {
-			const float* gain = cedar::Tunables::instance().add("terrain/ground/blendGain", std::span<const float>(kBlendGain));
-			const float	 far = std::log2(kMixPixelsPerMeter);
-			const float	 near = std::log2(kGainNearPixelsPerMeter);
-			const float	 share = std::clamp((std::log2(pixelsPerMeter) - far) / (near - far), 0.0F, 1.0F);
-			const float	 r = share < 0.5F ? std::lerp(gain[2], gain[1], 2.0F * share) : std::lerp(gain[1], gain[0], 2.0F * share - 1.0F);
-			return -std::log2(1.0F - std::clamp(r, 0.01F, 0.99F));
-		}
-
-		int rotateCode(assets::GroundRotate rotate) {
-			switch (rotate) {
-				case assets::GroundRotate::Free:
-					return 0;
-				case assets::GroundRotate::Quarter:
-					return 1;
-				case assets::GroundRotate::None:
-					return 2;
-				case assets::GroundRotate::Mirror:
-					return 3;
-			}
-			return 0;
-		}
 
 		// As far apart as nine ways can be, near enough, so that no two grounds' edges are moved alike.
 		glm::vec3 wobbleWay(std::size_t level) {
@@ -193,6 +96,9 @@ namespace worldview::globe {
 			tried = true;
 			if (!shader.LoadFromFile("globe_ground.vert", "globe_ground.frag")) {
 				LOG_ERROR(Renderer, "GlobeGroundRenderer: the ground's shader doesn't build");
+			} else {
+				look = GroundLook::get();
+				lookUniforms = groundLookUniforms(shader.getProgram(), "u_wetlandMudGain"); // no wider mud in wetlands here
 			}
 		}
 		return shader.IsValid();
@@ -270,14 +176,7 @@ namespace worldview::globe {
 	void GlobeGroundRenderer::setLook(const RenderArgs& args) {
 		const auto	pixelsPerMeter = static_cast<float>(args.camera.pixelsPerMeter());
 		const float drawnPerMeter = pixelsPerMeter * args.framebufferScale;
-		for (const Tunable& tunable : kTunables) {
-			const float* value = cedar::Tunables::instance().add(tunable.name, std::span<const float>(tunable.value.data(), tunable.count));
-			if (tunable.count == 3) {
-				glUniform3fv(uniform(tunable.uniform), 1, value);
-			} else {
-				glUniform1f(uniform(tunable.uniform), *value);
-			}
-		}
+		setGroundLook(lookUniforms);
 
 		std::array<glm::ivec4, kLevels>			layers{};
 		std::array<glm::vec4, kLevels>			params{};
@@ -286,8 +185,8 @@ namespace worldview::globe {
 		std::array<glm::vec3, kLevels>			floorTint{};
 		std::array<glm::vec4, kLevels>			wobble{};
 		std::array<float, world::kSurfaceCount> mipLevels{};
-		const float								bias = tuned("terrain/ground/lodBias", kLodBias);
-		const float								tintShare = tuned("terrain/ground/macroAmp", 1.0F);
+		const float								bias = *look.lodBias;
+		const float								tintShare = *look.macroAmp;
 		const int								grasses = tiles.surface(world::Surface::Grass).hashSurface;
 		const world::SurfaceFieldTunables&		field = world::SurfaceFieldTunables::get();
 		for (std::size_t level = 0; level < kLevels; ++level) {
@@ -295,14 +194,16 @@ namespace worldview::globe {
 			const auto					   id = static_cast<std::size_t>(surface);
 			const GroundTileBank::Surface& tile = tiles.surface(surface);
 			mipLevels[id] = tile.texelsPerMeter > 0.0F ? std::log2(tile.texelsPerMeter / drawnPerMeter) + bias : 0.0F;
-			layers[level] = {tile.array, tile.firstLayer, std::max(tile.layerCount, 1), rotateCode(tile.rotate) | tile.hashSurface << 2};
+			layers[level] = {
+				tile.array, tile.firstLayer, std::max(tile.layerCount, 1), groundRotateCode(tile.rotate) | tile.hashSurface << 2
+			};
 			params[level] = {tile.invPeriod, mipLevels[id], 0.0F, 0.0F};
 			const float share = tile.macro.amplitude * tintShare;
 			for (int c = 0; c < 3; ++c) {
 				const auto channel = static_cast<std::size_t>(c);
 				tintBase[level][c] = 1.0F + share * (tile.macro.dry[channel] - 1.0F);
 				tintLush[level][c] = share * (tile.macro.lush[channel] - tile.macro.dry[channel]);
-				floorTint[level][c] = tile.hashSurface == grasses ? kForestFloorLitter[channel] : 1.0F;
+				floorTint[level][c] = tile.hashSurface == grasses ? kForestFloorTint[channel] : 1.0F;
 			}
 			wobble[level] = glm::vec4(wobbleWay(level) * (*field.warpFineM[id] * kWobbleShare), 0.0F);
 		}
@@ -316,12 +217,12 @@ namespace worldview::globe {
 		std::array<float, kLandPairFloats> pairs{};
 		packGroundPairs(tiles.pairs(), mipLevels, 1.0F / drawnPerMeter, pairs);
 		glUniform4fv(uniform("u_landPair"), static_cast<GLsizei>(kLandPairs * kLandPairVec4s), pairs.data());
-		const float mid = tuned("terrain/ground/macroMidAmp", kMidValue);
-		const float fine = tuned("terrain/ground/macroFineAmp", kFineValue);
+		const float mid = *look.macroMidAmp;
+		const float fine = *look.macroFineAmp;
 		glUniform3f(uniform("u_groundTintValue"), 1.0F - mid - fine, 2.0F * mid, 2.0F * fine);
 		glUniform1ui(uniform("u_groundSeed"), args.seed);
-		glUniform1i(uniform("u_groundMixes"), drawnPerMeter >= tuned("terrain/ground/hexMinPxPerMeter", kMixPixelsPerMeter) ? 1 : 0);
-		glUniform1f(uniform("u_groundBlendGainK"), blendGainExponent(drawnPerMeter));
+		glUniform1i(uniform("u_groundMixes"), drawnPerMeter >= *look.hexMinPxPerMeter ? 1 : 0);
+		glUniform1f(uniform("u_groundBlendGainK"), look.blendGainExponent(drawnPerMeter));
 
 		// A wave of a few pixels would only roughen an edge.
 		int waves = 0;

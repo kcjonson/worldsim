@@ -4,6 +4,7 @@ add_library(world-view
     world/rendering/BakedChunkRenderer.cpp
     world/rendering/Bc3.cpp
     world/rendering/GroundcoverRenderer.cpp
+    world/rendering/GroundLook.cpp
     world/rendering/GroundPairs.cpp
     world/rendering/GroundTileBank.cpp
     world/rendering/GroundTileBaker.cpp

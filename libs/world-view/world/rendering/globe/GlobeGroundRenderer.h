@@ -3,6 +3,7 @@
 #include "ChunkPicture.h"
 #include "GroundCamera.h"
 
+#include "world/rendering/GroundLook.h"
 #include "world/rendering/GroundTileBank.h"
 
 #include <cedar/backend/gl/GLBuffer.h>
@@ -73,6 +74,8 @@ namespace worldview::globe {
 		cedar::Shader								shader;
 		bool										tried = false;
 		std::unordered_map<std::string, int>		uniforms;
+		GroundLook									look;
+		std::vector<GroundLookUniform>				lookUniforms;
 		std::map<world::globe::ChunkName, Textures> onCard;
 	};
 
