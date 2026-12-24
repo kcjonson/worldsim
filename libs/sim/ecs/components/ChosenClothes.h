@@ -29,7 +29,7 @@ namespace ecs {
 			std::uint64_t					  revision = 0;	  ///< ColonyOutfits::revisionOf them
 			std::vector<outfits::ConditionId> conditions;	  ///< those that hold
 			std::vector<std::size_t>		  amounts;		  ///< the definitions with an amount that hold, by index
-			std::vector<EntityID>			  keptFromThem; ///< what they were told to wear and another colonist has
+			std::vector<EntityID>			  keptFromThem; ///< what they were told to wear and can't have yet: another colonist has it, or it is being put down
 
 			bool operator==(const Asked&) const = default;
 		};

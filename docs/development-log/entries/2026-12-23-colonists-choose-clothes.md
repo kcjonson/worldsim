@@ -18,6 +18,8 @@ The game adds up the work of that kind the colonist knows of near them, at an un
 
 A garment that proves out of reach is given up until something else gives a reason. One they are on their way to counts as in reach however far they have walked from the spot they chose at. A garment in somebody's list of steps is offered to nobody else.
 
+Goods put down reach the ground a moment after they leave a colonist. Somebody told to wear a coat could look in that moment, find it nowhere, and never look again, so a told garment that is nowhere counts as one to look for again.
+
 ### Bed
 
 A step can be marked `beforeBed`. It is offered on the rung of the sleep and ahead of it, only when that sleep is what they would do next, so it never jumps ahead of a meal. The first version chose for bed as soon as tiredness ranked first, in the middle of felling a tree, and by the end of the tree they were too tired to change. It now waits until they would really set off. In the morning the day's clothes are chosen after the pack is back on, which saves putting the work gloves away and fetching them again.
@@ -35,7 +37,7 @@ A garment that a new one makes useless is shared again. The check is strict, and
 - `docs/technical/outfits.md` ("When they choose")
 - `docs/technical/queries-and-chains.md` ("Changing clothes")
 - `docs/design/game-systems/colonists/clothing/dressing.md` ("Build notes")
-- `docs/testing/scenarios/53-colonists-choose-clothes.md`
+- `docs/testing/scenarios/55-colonists-choose-clothes.md`
 
 ## Next Steps
 

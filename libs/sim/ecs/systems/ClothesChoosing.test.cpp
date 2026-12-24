@@ -251,6 +251,20 @@ namespace ecs::test {
 			EXPECT_TRUE(uniqueItemFaults(*world).empty()) << ::testing::PrintToString(uniqueItemFaults(*world));
 		}
 
+		TEST_F(ChoosingClothesTest, AGarmentToldWhileOnItsWayToTheGroundIsPutOnOnceThere) {
+			dress(ada);
+			const EntityID ben = createColonist({4.0F, 0.0F});
+			dress(ben);
+			const EntityID coat = wearing(ben, "Coat");
+			runFrames(200);
+			Goods falling = takeOff(*world, ben, coat);
+			colony().tellToWear(ada, {.item = coat, .slots = {ClothingSlot::Outerwear}});
+			runFrames(200);
+			ASSERT_EQ(chosen(ada).reason, Reason::Setup) << "she looked while it was nowhere";
+			land(std::move(falling), kLanding + glm::vec2{4.0F, 0.0F});
+			EXPECT_TRUE(runUntil([&] { return hasOn(ada, coat); }));
+		}
+
 		TEST_F(ChoosingClothesTest, AGarmentDestroyedOnThemIsReplaced) {
 			const auto on = dress(ada);
 			const EntityID box = wardrobe({6.0F, 0.0F});

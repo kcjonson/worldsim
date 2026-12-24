@@ -365,8 +365,12 @@ namespace ecs {
 		}
 		std::ranges::transform(moment.amounts, std::back_inserter(asked.amounts), &outfits::AmountNow::definition);
 		for (const outfits::ToldToWear& told : colony.clothingOf(decision.entity).told) {
-			const std::optional<ItemWhere> where = hasOn(decision.inventory, told.item) ? std::nullopt : findItem(*world, told.item);
-			if (where.has_value() && where->holder != decision.entity && world->hasComponent<Colonist>(where->holder)) {
+			if (hasOn(decision.inventory, told.item)) {
+				continue;
+			}
+			// Nowhere is on its way between two places: put down, and not yet on the ground.
+			const std::optional<ItemWhere> where = findItem(*world, told.item);
+			if (!where.has_value() || (where->holder != decision.entity && world->hasComponent<Colonist>(where->holder))) {
 				asked.keptFromThem.push_back(told.item);
 			}
 		}

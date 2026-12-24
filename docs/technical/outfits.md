@@ -160,7 +160,7 @@ The world holds one `ColonyOutfits`, given to it as it is made (`ecs::setUpColon
 | Reason | When |
 |---|---|
 | a first look | once, for each colonist |
-| their setup changed | `revisionOf` them moved, or a garment they were told to wear and another colonist had can be had now |
+| their setup changed | `revisionOf` them moved, or a garment they were told to wear can be had now: another colonist had it, or it was just being put down |
 | a condition started or stopped | the conditions that hold, or the amounts, are others than when they last chose |
 | a stretch of work | the same, because one began or ended ([below](#a-stretch-of-work)) |
 | bound for bed, up | [below](#bed) |
