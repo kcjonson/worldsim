@@ -4,7 +4,9 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace outfits;
@@ -325,6 +327,42 @@ namespace {
 		colony.deleteOutfit(sunday);
 		EXPECT_EQ(colony.conditionsOf(kAna)[0].from, ConditionFrom::ColonyChanged) << "it had nothing to do with this one";
 		EXPECT_EQ(colony.conditionsOf(kBo)[0].from, ConditionFrom::Colony) << "what is left is what the colony has";
+	}
+
+	TEST_F(ColonyOutfitsTest, AColonistsRevisionMovesOnlyWithWhatTheyAreAskedToWear) {
+		const OutfitId logging = colony.createOutfit("Logging");
+		const OutfitId heavy = colony.createOutfit("Heavy");
+		const OutfitId guard = colony.createOutfit("Guard");
+		uint64_t	   anas = colony.revisionOf(kAna);
+		uint64_t	   bos = colony.revisionOf(kBo);
+		// Who `written` is about, by whose revision moved with it.
+		const auto		 movedFor = [&](const auto& write) {
+			  const uint64_t before = colony.revision();
+			  write();
+			  EXPECT_GT(colony.revision(), before) << "a screen shows it";
+			  std::string who;
+			  who += std::exchange(anas, colony.revisionOf(kAna)) != anas ? "Ana" : "";
+			  who += std::exchange(bos, colony.revisionOf(kBo)) != bos ? "Bo" : "";
+			  return who;
+		};
+		ConditionId work{};
+		EXPECT_EQ(movedFor([&] { work = colony.addCondition(condition("activity", {logging})); }), "AnaBo");
+		EXPECT_EQ(movedFor([&] { colony.setOutfits(kAna, work, {heavy}); }), "Ana");
+		EXPECT_EQ(movedFor([&] { colony.assign(kBo, guard); }), "Bo");
+		EXPECT_EQ(movedFor([&] { colony.setSlot(logging, ClothingSlot::Tops, ticksOf(shirts)); }), "Bo") << "Ana has another there";
+		EXPECT_EQ(movedFor([&] { colony.setSlot(heavy, ClothingSlot::Tops, ticksOf(shirts)); }), "Ana");
+		EXPECT_EQ(movedFor([&] { colony.setSlot(guard, ClothingSlot::Tops, ticksOf(shirts)); }), "Bo") << "assigned it";
+		EXPECT_EQ(movedFor([&] { colony.renameOutfit(guard, "Sentry"); }), "");
+		EXPECT_EQ(movedFor([&] { colony.tellToWear(kAna, {.item = 7, .slots = {ClothingSlot::Head}}); }), "Ana");
+		EXPECT_EQ(movedFor([&] { colony.garmentIsGone(7); }), "Ana");
+		EXPECT_EQ(movedFor([&] { colony.deleteOutfit(guard); }), "Bo");
+		EXPECT_EQ(movedFor([&] { colony.deleteOutfit(logging); }), "AnaBo") << "the condition is the colony's";
+		EXPECT_EQ(movedFor([&] { colony.setWork(work, "gathering"); }), "AnaBo");
+
+		const uint64_t before = colony.revision();
+		colony.garmentIsGone(7);
+		colony.deleteOutfit(guard);
+		EXPECT_EQ(colony.revision(), before) << "neither was there";
 	}
 
 	TEST_F(ColonyOutfitsTest, HoursRunPastMidnightAndWorkIsAnyRowAboveTheOneTheyAreAt) {

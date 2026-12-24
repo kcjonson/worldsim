@@ -1,9 +1,8 @@
 #include "WorkRowNumbers.h"
 
 #include "WorkSparkline.h"
+#include "scenes/game/ui/components/CutText.h"
 #include "scenes/shared/SalalUi.h"
-
-#include <ecs/ThoughtTypes.h>
 
 #include <sitka/Context.h>
 
@@ -172,11 +171,7 @@ namespace world_sim {
 		);
 		status.get()->setStyle(style);
 		// One that names more than there is room for ends in an ellipsis; its hover has all of it.
-		status.get()->setText(shown->status);
-		const float room = kStatus.width - kLeftPad;
-		for (std::size_t length = shown->status.size(); length > 1 && status.get()->measureExtent().size.x > room; --length) {
-			status.get()->setText(ecs::shortenSubjectName(shown->status, length - 1) + "...");
-		}
+		cutToFit(*status.get(), shown->status, kStatus.width - kLeftPad);
 	}
 
 } // namespace world_sim
