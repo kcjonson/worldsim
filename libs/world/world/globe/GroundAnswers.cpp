@@ -42,7 +42,7 @@ namespace world::globe {
 		}
 	}
 
-	Surface GroundAnswers::surfaceAt(const Place& place) const {
+	std::optional<Surface> GroundAnswers::surfaceAt(const Place& place) const {
 		const glm::dvec3			direction(directionOf(place));
 		std::array<float, kGrounds> into{};
 		std::array<bool, kGrounds>	isNear{};
@@ -71,6 +71,9 @@ namespace world::globe {
 			return best;
 		};
 		const std::size_t plain = highest();
+		if (plain == kGrounds) {
+			return std::nullopt;
+		}
 		if (into[plain] > wobble.reachMeters()) {
 			return kGroundSurfaces[plain];
 		}
@@ -81,14 +84,14 @@ namespace world::globe {
 		return kGroundSurfaces[highest()];
 	}
 
-	Biome GroundAnswers::biomeAt(const Place& place) const {
-		if (ground.biomes.isOne()) {
-			return ground.biomes.first();
-		}
+	std::optional<Biome> GroundAnswers::biomeAt(const Place& place) const {
 		const MeshTriangle triangle = meshTriangleAt(mesh, glm::dvec3(directionOf(place)));
 		const auto		   nearest = std::ranges::max_element(triangle.weights) - triangle.weights.begin();
 		const MeshPoint&   point = triangle.points[static_cast<std::size_t>(nearest)];
-		return ground.biomes.has(point) ? ground.biomes.at(point) : ground.biomes.first();
+		if (!ground.biomes.has(point)) {
+			return std::nullopt;
+		}
+		return ground.biomes.at(point);
 	}
 
 	bool GroundAnswers::isInsideWater(const Place& place) const {
@@ -114,8 +117,15 @@ namespace world::globe {
 		return out;
 	}
 
-	float GroundAnswers::speedModifierAt(const Place& place, const SurfaceSpeedModifiers& land, float wading) const {
-		return isInsideWater(place) ? wading : land[static_cast<std::size_t>(surfaceAt(place))];
+	std::optional<float> GroundAnswers::speedModifierAt(const Place& place, const SurfaceSpeedModifiers& land, float wading) const {
+		if (isInsideWater(place)) {
+			return wading;
+		}
+		const std::optional<Surface> surface = surfaceAt(place);
+		if (!surface) {
+			return std::nullopt;
+		}
+		return land[static_cast<std::size_t>(*surface)];
 	}
 
 } // namespace world::globe

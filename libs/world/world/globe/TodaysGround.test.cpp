@@ -139,7 +139,7 @@ TEST(TodaysGround, HasAsMuchOfEachGroundInABiome) {
 				const Place		 place = frame.toPlace(glm::dvec2(i % kSide - kSide / 2, i / kSide - kSide / 2) * kStep);
 				const auto		 today = maps.today(glm::normalize(glm::dvec3(directionOf(place))));
 				constexpr double kShare = 1.0 / (kChunks * kSide * kSide);
-				shares[0][static_cast<std::size_t>(maps.round(place).surfaceAt(place))] += kShare;
+				shares[0][static_cast<std::size_t>(maps.round(place).surfaceAt(place).value())] += kShare;
 				shares[1][static_cast<std::size_t>(world::drawnSurfaceAt(today.chunk, today.point))] += kShare;
 			}
 		}

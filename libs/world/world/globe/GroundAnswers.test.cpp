@@ -153,7 +153,7 @@ TEST(GroundAnswers, WaterIsWhereItsOutlineIs) {
 			const double	 toShore = metersFrom(all, frame, flat);
 			const bool		 isWet = answers.isInsideWater(place);
 			// The mesh knows the sea by its own points.
-			if (toShore > 1.5 && world::isBiomeWater(answers.biomeAt(place))) {
+			if (toShore > 1.5 && world::isBiomeWater(answers.biomeAt(place).value())) {
 				EXPECT_TRUE(isWet);
 				++inSea;
 			}
@@ -207,7 +207,7 @@ TEST(GroundAnswers, GroundIsWhatTheAmountsSay) {
 			const auto*			 amounts = &ground.amounts[number * kGroundSurfaces.size()];
 			const auto*			 most = std::max_element(amounts, amounts + kGroundSurfaces.size());
 			const world::Surface here = kGroundSurfaces[static_cast<std::size_t>(most - amounts)];
-			const world::Surface answer = answers.surfaceAt(chunks.mesh().place({.row = row, .index = index}));
+			const world::Surface answer = answers.surfaceAt(chunks.mesh().place({.row = row, .index = index})).value();
 			if (metersOf(*most) > reach + 0.01F) {
 				ASSERT_EQ(answer, here);
 				++seen[here];
@@ -346,7 +346,7 @@ TEST(GroundAnswers, BiomesPastTheBorderAreTheNeighbours) {
 					frame.toPlace(frame.toMeters(chunks.mesh().place(point)) + meters * glm::dvec2(std::cos(way), std::sin(way)));
 				const auto there = others.find(chunks.chunkAt(place));
 				if (there != others.end()) {
-					const world::Biome biome = there->second.biomeAt(place);
+					const world::Biome biome = there->second.biomeAt(place).value();
 					ASSERT_EQ(answers.biomeAt(place), biome) << meters;
 					seen.insert(biome);
 					++beyond;
@@ -358,37 +358,55 @@ TEST(GroundAnswers, BiomesPastTheBorderAreTheNeighbours) {
 	EXPECT_GE(seen.size(), 4U);
 }
 
-// On every side and past every corner, and round a pole: no spot is too far to ask about.
-TEST(GroundAnswers, BiomesFurtherOffThanItKnowsAreItsFirst) {
+// On every side and past every corner, and round a pole, for a chunk of one biome and of several.
+TEST(GroundAnswers, FurtherOffThanItKnowsIsEmpty) {
 	const Planet small{geometry::globe::testing::kEarthRadiusMillimeters / 10};
 	// So small that the biomes change within a chunk by the pole.
-	const Planet tiny{geometry::globe::testing::kEarthRadiusMillimeters / 1000};
-	for (const bool isAtPole : {false, true}) {
+	const Planet					   tiny{geometry::globe::testing::kEarthRadiusMillimeters / 1000};
+	const world::SurfaceSpeedModifiers land{};
+	for (const auto [isAtPole, isOne] : {std::pair{false, false}, {false, true}, {true, false}, {true, true}}) {
+		SCOPED_TRACE(::testing::Message() << "at pole " << isAtPole << " of one biome " << isOne);
 		const Planet&						planet = isAtPole ? tiny : small;
 		const GroundChunks					chunks{planet};
-		const worldgen::globe::PlanetBiomes biomes{test_support::makePatchwork(planet)};
-		const ChunkName name = isAtPole ? ChunkName{.band = chunks.lastBand(), .number = 0} : ChunkName{.band = 1147, .number = 113};
-		SCOPED_TRACE(::testing::Message() << "band " << name.band << " number " << name.number);
+		const worldgen::globe::PlanetBiomes biomes{
+			isOne ? test_support::makeUniform(planet, worldgen::Biome::TemperateGrassland) : test_support::makePatchwork(planet)
+		};
+		const ChunkName		name = isAtPole ? ChunkName{.band = chunks.lastBand(), .number = 0} : ChunkName{.band = 1147, .number = 113};
 		const Frame			frame = chunks.frame(name);
 		const ChunkGround	ground = makeChunkGround({.chunks = chunks, .planet = biomes, .water = {}, .name = name});
 		const GroundAnswers answers(chunks, ground, kField);
-		ASSERT_FALSE(ground.biomes.isOne());
+		ASSERT_EQ(ground.biomes.isOne(), isOne);
 		glm::dvec2 low(0.0);
 		glm::dvec2 high(0.0);
 		for (const MeshPoint& point : chunks.border(name)) {
-			const glm::dvec2 at = frame.toMeters(chunks.mesh().place(point));
-			low = glm::min(low, at);
-			high = glm::max(high, at);
+			const Place		 place = chunks.mesh().place(point);
+			const glm::dvec2 rim = frame.toMeters(place);
+			low = glm::min(low, rim);
+			high = glm::max(high, rim);
+			ASSERT_TRUE(answers.surfaceAt(place).has_value());
+			ASSERT_TRUE(answers.speedModifierAt(place, land, 0.25F).has_value());
+			for (int way = 0; way < 8; ++way) {
+				const double	 turn = way * std::numbers::pi / 4.0;
+				const glm::dvec2 off = double{kBiomesBeyondMeters} * glm::dvec2(std::cos(turn), std::sin(turn));
+				ASSERT_TRUE(answers.biomeAt(frame.toPlace(rim + off)).has_value());
+			}
 		}
-		for (const double meters : {100.0, 1'000.0}) {
+		for (const double meters : {2.0, 100.0, 1'000.0}) {
 			for (const double east : {-1.0, 0.0, 1.0}) {
 				for (const double south : {-1.0, 0.0, 1.0}) {
+					if (east == 0.0 && south == 0.0) {
+						continue;
+					}
 					const glm::dvec2 at(
 						east < 0.0 ? low.x - meters : (east > 0.0 ? high.x + meters : 0.0),
 						south < 0.0 ? low.y - meters : (south > 0.0 ? high.y + meters : 0.0)
 					);
-					if (east != 0.0 || south != 0.0) {
-						EXPECT_EQ(answers.biomeAt(frame.toPlace(at)), ground.biomes.first()) << at.x << " " << at.y;
+					SCOPED_TRACE(::testing::Message() << at.x << " " << at.y);
+					const Place place = frame.toPlace(at);
+					EXPECT_EQ(answers.surfaceAt(place), std::nullopt);
+					EXPECT_EQ(answers.speedModifierAt(place, land, 0.25F), std::nullopt);
+					if (meters >= 100.0) {
+						EXPECT_EQ(answers.biomeAt(place), std::nullopt);
 					}
 				}
 			}
