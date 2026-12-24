@@ -101,6 +101,16 @@ TEST(GroundAmountsTests, MudIsNoEvenRibbon) {
 	EXPECT_NEAR(shareOfMud(2.0F), 0.5, 0.15);
 	EXPECT_GT(shareOfMud(3.0F), 0.15);
 	EXPECT_EQ(shareOfMud(4.0F), 0.0);
+
+	// Under 1.5 m of water the mud ends 1.5 m further out, or sooner towards the bank where it is narrow.
+	const std::vector<float> depth(window.size(), 1.5F);
+	const GroundCover cover = groundCover({.mesh = chunks.mesh(), .window = window, .biomes = regions, .depth = depth, .worldSeed = 1});
+	std::size_t		  thinner = 0;
+	for (std::size_t point = 0; point < window.size(); ++point) {
+		const float meters = metersOf(cover.amounts[point * kGroundSurfaces.size()]);
+		thinner += meters > 0.0F && meters < 1.3F ? 1 : 0;
+	}
+	EXPECT_GT(static_cast<double>(thinner) / static_cast<double>(window.size()), 0.06);
 }
 
 // Land that the sea only nearly covers is no shore.
