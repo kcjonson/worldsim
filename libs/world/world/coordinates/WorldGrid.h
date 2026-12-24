@@ -232,9 +232,10 @@ namespace world {
 			const std::int64_t size = cellSize.nanometers();
 			const CellSpan	   span = cellSpanCovering(low, sizeMeters, size);
 			const WorldCell	   first = cell(low, cellSize);
+			const CellBounds   bounds = cellBounds(first.sheet(), size);
 			for (std::int64_t column = 0; column <= span.lastColumnStep; ++column) {
 				for (std::int64_t row = 0; row <= span.lastRowStep; ++row) {
-					const std::optional<WorldCell> stepped = steppedCell(first, {.columnSteps = column, .rowSteps = row}, size);
+					const std::optional<WorldCell> stepped = steppedCell(first, {.columnSteps = column, .rowSteps = row}, bounds);
 					if (stepped.has_value() && !visit(*stepped)) {
 						return false;
 					}
@@ -281,8 +282,15 @@ namespace world {
 			std::int64_t lastRowStep = -1;
 		};
 		CellSpan cellSpanCovering(WorldPoint low, glm::dvec2 sizeMeters, std::int64_t cellNanometers) const;
+		// The cells a sheet has: columns from 0 up to endColumn, rows from lowestRow up to endRow.
+		struct CellBounds {
+			std::int64_t endColumn;
+			std::int64_t lowestRow;
+			std::int64_t endRow;
+		};
+		CellBounds cellBounds(Sheet sheet, std::int64_t cellNanometers) const;
 		// The cell a step from `from` lands on: the column wrapped on a sheet that wraps, absent past an edge.
-		std::optional<WorldCell> steppedCell(WorldCell from, CellStep step, std::int64_t cellNanometers) const;
+		static std::optional<WorldCell> steppedCell(WorldCell from, CellStep step, const CellBounds& bounds);
 
 		std::int32_t columns = 0;
 		std::int32_t rows = 0;

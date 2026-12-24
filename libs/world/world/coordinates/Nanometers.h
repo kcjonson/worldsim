@@ -26,6 +26,11 @@ namespace world::nanometers {
 	}
 
 	constexpr std::int64_t floorModulo(std::int64_t value, std::int64_t divisor) {
+		// Most values are in range or one turn below it, and the division is slow where points and cells are made by the
+		// thousand
+		if (value < divisor && value >= -divisor) {
+			return value < 0 ? value + divisor : value;
+		}
 		return value - floorDivide(value, divisor) * divisor;
 	}
 

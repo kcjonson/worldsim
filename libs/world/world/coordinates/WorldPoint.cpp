@@ -65,8 +65,7 @@ namespace world {
 	WorldPoint WorldPoint::onSheet(const WorldGrid& grid, Sheet sheet, Nanometers place) {
 		const SheetExtent extent = grid.extent(sheet);
 		WorldPoint		  point;
-		// The division only for the few off the sheet's width: placement makes hundreds of thousands of points a chunk
-		point.xNanometers = place.x >= 0 && place.x < extent.highX ? place.x : floorModulo(place.x, extent.highX);
+		point.xNanometers = floorModulo(place.x, extent.highX);
 		point.yNanometers = packSheetIntoY(sheet, std::clamp(place.y, extent.lowY, extent.highY - 1));
 		return point;
 	}

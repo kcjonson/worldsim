@@ -1919,10 +1919,12 @@ namespace queries {
 				grid.cellsNear(walk.origin, meters, ecs::kMemoryCellSize, circle);
 			}
 			const bool tooWide = circle.empty();
-			std::erase_if(circle, [&](const world::WorldCell& at) {
-				const float away = grid.metersToCell(walk.origin, at, ecs::kMemoryCellSize);
-				return away * away < step.distanceSquared; // the narrower circle looked in it
-			});
+			if (step.distanceSquared > 0.0F) {
+				std::erase_if(circle, [&](const world::WorldCell& at) {
+					const float away = grid.metersToCell(walk.origin, at, ecs::kMemoryCellSize);
+					return away * away < step.distanceSquared; // the narrower circle looked in it
+				});
+			}
 			if (tooWide || walk.lookups + circle.size() > remembered.cells.size()) {
 				for (uint32_t cell = 0; cell < remembered.cells.size(); ++cell) {
 					if (!walk.found[cell]) {

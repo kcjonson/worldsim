@@ -346,21 +346,27 @@ namespace world {
 		out.clear();
 		const std::int64_t size = cellSize.nanometers();
 		const WorldCell	   center = cell(point, cellSize);
+		const CellBounds   bounds = cellBounds(center.sheet(), size);
 		eachCellStepNear(point, radiusMeters, size, [&](const CellStep& step) {
-			if (const std::optional<WorldCell> stepped = steppedCell(center, step, size)) {
+			if (const std::optional<WorldCell> stepped = steppedCell(center, step, bounds)) {
 				out.push_back(*stepped);
 			}
 		});
 	}
 
-	std::optional<WorldCell> WorldGrid::steppedCell(WorldCell from, CellStep step, std::int64_t cellNanometers) const {
-		const SheetExtent  bounds = extent(from.sheet());
-		const std::int64_t endColumn = floorDivide(bounds.highX - 1, cellNanometers) + 1;
-		const std::int64_t lowestRow = floorDivide(bounds.lowY, cellNanometers);
-		const std::int64_t endRow = floorDivide(bounds.highY - 1, cellNanometers) + 1;
-		const std::int64_t column = floorModulo(from.column + step.columnSteps, endColumn);
+	WorldGrid::CellBounds WorldGrid::cellBounds(Sheet sheet, std::int64_t cellNanometers) const {
+		const SheetExtent reach = extent(sheet);
+		return {
+			.endColumn = floorDivide(reach.highX - 1, cellNanometers) + 1,
+			.lowestRow = floorDivide(reach.lowY, cellNanometers),
+			.endRow = floorDivide(reach.highY - 1, cellNanometers) + 1,
+		};
+	}
+
+	std::optional<WorldCell> WorldGrid::steppedCell(WorldCell from, CellStep step, const CellBounds& bounds) {
+		const std::int64_t column = floorModulo(from.column + step.columnSteps, bounds.endColumn);
 		const std::int64_t row = from.row + step.rowSteps;
-		if (row < lowestRow || row >= endRow) {
+		if (row < bounds.lowestRow || row >= bounds.endRow) {
 			return std::nullopt;
 		}
 		return WorldCell(from.sheet(), column, row);
