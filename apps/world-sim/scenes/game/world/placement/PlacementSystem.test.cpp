@@ -1265,6 +1265,55 @@ namespace {
 			return {hips - along - across, hips + along - across, hips + along + across, hips - along + across};
 		}
 
+		// Lays a breastplate and then a pack by for somebody standing at `at` to go to bed on the Straw Bed about `bedAt`,
+		// and expects both beside the bed: near it, and off it, each other, and the walls.
+		void expectGearBesideTheBed(glm::vec2 at, glm::vec2 bedAt) {
+			constexpr glm::vec2 bedHalf{1.0F, 0.45F}; // its frame and headboard
+			constexpr glm::vec2 flush{0.001F, 0.001F}; // against it is not on it
+			ecs::setPosition(seen.world, sleeper, pointFromLanding(at));
+			sleeping.asleep = false;
+			seen.world.getComponent<ecs::Task>(sleeper)->boundForSleep = true;
+			std::vector<std::vector<glm::vec2>> kept = construction::wallOutlines(walls, construction::test::landingFrame());
+			const auto rectangle = [](glm::vec2 low, glm::vec2 high) { return std::vector<glm::vec2>{low, {high.x, low.y}, high, {low.x, high.y}}; };
+			kept.push_back(rectangle(bedAt - bedHalf + flush, bedAt + bedHalf - flush));
+			std::vector<ecs::EntityID> gear;
+			for (const char* defName : {"Breastplate", "Backpack"}) {
+				SCOPED_TRACE(defName);
+				assets::AssetRegistry&		registry = assets::AssetRegistry::Get();
+				const assets::AssetDefinition* definition = registry.getDefinition(defName);
+				ASSERT_NE(definition, nullptr);
+				placement->dropPiles(ecs::makeGoods(seen.world, defName, 1), pointFromLanding(at), pointFromLanding(at), ecs::DropOrder::CloseFirst);
+				std::optional<glm::vec2> lies;
+				for (auto [pile, location, appearance, stack] : seen.world.view<ecs::Location, ecs::Appearance, ecs::ResourceStack>()) {
+					if (appearance.defName == defName) {
+						lies = metersFromSheetZero(location.point);
+						gear.push_back(pile);
+					}
+				}
+				ASSERT_TRUE(lies.has_value());
+				const glm::vec2 offEdge = glm::max(glm::abs(*lies - bedAt) - bedHalf, glm::vec2{0.0F});
+				EXPECT_LE(glm::length(offEdge), 1.5F) << "from the bed's edge, at (" << lies->x - bedAt.x << ", " << lies->y - bedAt.y << ")";
+				const cedar::Rect drawn = worldview::pileBounds(
+					worldview::templateBounds(registry.getTemplate(defName, {})), 1.0F, worldview::pileItem(definition), 1
+				);
+				const glm::vec2 low = *lies + glm::vec2{drawn.x, drawn.y};
+				kept.push_back(rectangle(low, low + glm::vec2{drawn.width, drawn.height}));
+				EXPECT_FALSE(meetsAny(kept.back(), {kept.begin(), kept.end() - 1})) << "on something, at (" << lies->x - bedAt.x << ", " << lies->y - bedAt.y << ")";
+			}
+			for (const ecs::EntityID pile : gear) {
+				seen.world.destroyEntity(pile);
+			}
+		}
+
+		// The shipped garments and the figure they are drawn on.
+		static void loadGarments() {
+			for (const char* folder : {"creatures/Human", "garments"}) {
+				ASSERT_GT(
+					assets::AssetRegistry::Get().loadDefinitionsFromFolder((test_support::repoRoot() / "assets" / "world" / folder).string(), assets::AssetChecks::Game), 0U
+				);
+			}
+		}
+
 		void squareRoom(glm::vec2 center) {
 			buildRoom(
 				{{center.x - 1.5F, center.y - 1.5F}, {center.x + 1.5F, center.y - 1.5F}, {center.x + 1.5F, center.y + 1.5F}, {center.x - 1.5F, center.y + 1.5F}}
@@ -1365,6 +1414,29 @@ TEST_F(DropBySleeperTest, ByABedItLiesOffTheBedAndWhereOneStandsToUseIt) {
 	const glm::vec2 wood = droppedWood(standing);
 	EXPECT_GT(std::max(std::abs(wood.x - bedAt.x) - 1.0F, std::abs(wood.y - bedAt.y) - 0.5F), kWoodHalfLength - 0.1F)
 		<< "wood at (" << wood.x << ", " << wood.y << ")";
+}
+
+// Whichever side he stands on.
+TEST_F(DropBySleeperTest, GearLaidByLiesBesideTheBed) {
+	ASSERT_NO_FATAL_FAILURE(loadGarments());
+	const glm::vec2 bedAt{10.0F, kCreekY + 8.0F};
+	sleeperAt({bedAt.x, bedAt.y + 0.8F}, "StrawBed", bedAt);
+	for (const glm::vec2 side : {glm::vec2{0.0F, 0.8F}, glm::vec2{0.0F, -0.8F}, glm::vec2{1.3F, 0.0F}, glm::vec2{-1.3F, 0.0F}}) {
+		SCOPED_TRACE("standing at (" + std::to_string(side.x) + ", " + std::to_string(side.y) + ")");
+		expectGearBesideTheBed(bedAt + side, bedAt);
+	}
+}
+
+// With the bed's far side or its head along a wall there is less ground by it, and none of the gear goes through the wall.
+TEST_F(DropBySleeperTest, GearLaidByABedAlongAWallLiesBesideItInTheRoom) {
+	ASSERT_NO_FATAL_FAILURE(loadGarments());
+	const glm::vec2 bedAt{10.0F, kCreekY + 8.0F};
+	buildRoom({{bedAt.x - 1.2F, bedAt.y - 0.7F}, {bedAt.x + 3.3F, bedAt.y - 0.7F}, {bedAt.x + 3.3F, bedAt.y + 3.3F}, {bedAt.x - 1.2F, bedAt.y + 3.3F}});
+	sleeperAt({bedAt.x, bedAt.y + 0.8F}, "StrawBed", bedAt);
+	for (const glm::vec2 side : {glm::vec2{0.0F, 0.8F}, glm::vec2{1.3F, 0.0F}}) {
+		SCOPED_TRACE("standing at (" + std::to_string(side.x) + ", " + std::to_string(side.y) + ")");
+		expectGearBesideTheBed(bedAt + side, bedAt);
+	}
 }
 
 // Whoever sets goods down knows of the pile at once, a new one or one they top up.

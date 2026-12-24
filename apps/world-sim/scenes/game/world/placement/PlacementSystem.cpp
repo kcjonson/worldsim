@@ -567,7 +567,7 @@ namespace world_sim {
 		};
 	}
 
-	void PlacementSystem::dropPiles(ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback) {
+	void PlacementSystem::dropPiles(ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback, ecs::DropOrder order) {
 		const std::string			   defName = goods.defName();
 		const uint32_t				   quantity = goods.quantity();
 		const assets::AssetRegistry&   registry = assets::AssetRegistry::Get();
@@ -596,7 +596,7 @@ namespace world_sim {
 			 .kept = [&sites](world::WorldPoint point) { return ecs::anyFootprintContains(sites, point); },
 			 .offWalls = offWalls(frame, within),
 			 .offThings = offThings(frame, sites, within)},
-			fallback
+			fallback, ecs::DropSearch::Anywhere, order
 		);
 		const uint32_t defNameId = registry.getDefNameId(defName);
 		for (const auto& [index, added] : plan.topUps) {

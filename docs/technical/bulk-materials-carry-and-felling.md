@@ -221,7 +221,9 @@ first). Not code — engine touch-points are named so the work is concrete.
   and 0.3 m from every other centre so that no two are drawn as one, then off every sleeper without
   that spacing, then least over a sleeper, then
   anywhere. A pile crosses a wall's line only where the space is too small to hold it, and the smaller
-  last pile of a split drop looks again from the start. One laid where
+  last pile of a split drop looks again from the start. Gear laid by to sleep lies there all night, so for it alone
+  the 0.1 m rings are searched first (`DropOrder::CloseFirst`): the wide rings step by a breastplate's whole diagonal,
+  over free ground right by the bed. One laid where
   only its present size fits takes no top-up that would grow it into a wall, furniture, or another
   thing, or further over a sleeper.
   Only past all of those does clearance alone decide, from the fallback, so a drop where no mesh is

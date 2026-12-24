@@ -181,6 +181,10 @@ public:
 	/// stowed-tool drop).
 	void setDropResourceCallback(DropResourceCallback callback) { m_onDropResource = std::move(callback); }
 
+	/// Lays what somebody takes off to sleep on the ground as near them as it can lie, clear of the bed and of what else is
+	/// there (DropOrder::CloseFirst): it is beside them all night, where any other drop goes where a heap of it has room.
+	void setLayGearByCallback(DropResourceCallback callback) { m_onLayGearBy = std::move(callback); }
+
 	/// Where a packaged thing a creature sets down before it sleeps lands.
 	void setSetDownSpotCallback(SetDownSpotCallback callback) { onSetDownSpot = std::move(callback); }
 
@@ -893,6 +897,7 @@ private:
 
 	/// Callback for dropping loose units as a ground pile
 	DropResourceCallback m_onDropResource = nullptr;
+	DropResourceCallback m_onLayGearBy = nullptr;
 	SetDownSpotCallback	 onSetDownSpot = nullptr;
 
 	EpisodeActCallback m_onEpisodeAct = nullptr;

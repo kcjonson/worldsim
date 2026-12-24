@@ -173,7 +173,7 @@ namespace ecs {
 				}
 				fileLaidByStep(*world, actor.entity, item, std::move(putOnFor));
 			}
-			storeOrDrop(*world, std::move(off), actor.position, m_onDropResource);
+			storeOrDrop(*world, std::move(off), actor.position, m_onLayGearBy);
 		}
 	}
 

@@ -135,6 +135,10 @@ struct DropGround {
 /// all, so that nothing is left unlaid.
 enum class DropSearch : uint8_t { Clear, OnGround, Anywhere };
 
+/// Which rings a drop searches first: the wide ones, where room for the fullest pile is worth a longer walk, or the close
+/// ones, for a thing that is to lie as near as it can.
+enum class DropOrder : uint8_t { WideFirst, CloseFirst };
+
 /// What a drop does to the ground: units added to existing piles (index into the `nearby`
 /// list, units added) and new piles to spawn (position, quantity).
 struct PileDropPlan {
@@ -164,6 +168,9 @@ struct PileDropPlan {
 /// Only then is the rest laid by clearance alone, spiralling from the fallback, so a drop where no ground is known still
 /// lands. An `until` that stops sooner leaves what it found no spot for out of the plan. A spot that is `kept` is never used.
 ///
+/// `CloseFirst` takes a spot of the close rings clear of everything before any of that: the nearest there is to within
+/// kCloseRingStep, which the wide rings may step over.
+///
 /// A stackCap of 0 or UINT32_MAX means unbounded: everything lands in one pile. The spiral is laid in a frame anchored at
 /// the origin.
 [[nodiscard]] inline PileDropPlan resourcePileDrops(
@@ -174,7 +181,8 @@ struct PileDropPlan {
 	const std::vector<GroundOccupant>& nearby,
 	const DropGround&				   ground = {},
 	std::optional<world::WorldPoint>   fallback = std::nullopt,
-	DropSearch						   until = DropSearch::Anywhere
+	DropSearch						   until = DropSearch::Anywhere,
+	DropOrder						   order = DropOrder::WideFirst
 ) {
 	PileDropPlan plan;
 	if (totalQty == 0) {
@@ -451,6 +459,17 @@ struct PileDropPlan {
 		}
 	};
 
+	const auto searchClose = [&] {
+		gather(closeGround, kCloseSearchRings, kCloseRingStep);
+		search(closeGround, Spot::ClearFullest, true);
+	};
+	if (order == DropOrder::CloseFirst) {
+		searchClose();
+		if (remaining == 0) {
+			return plan;
+		}
+	}
+
 	// Room for the fullest pile is worth a longer walk; anything less goes as near as it can.
 	gather(wideGround, kWalkableSearchRings, step);
 	for (std::size_t i = 0; remaining > 0 && i < wideGround.spots.size(); ++i) {
@@ -465,8 +484,9 @@ struct PileDropPlan {
 	if (remaining == 0) {
 		return plan;
 	}
-	gather(closeGround, kCloseSearchRings, kCloseRingStep);
-	search(closeGround, Spot::ClearFullest, true);
+	if (order == DropOrder::WideFirst) {
+		searchClose();
+	}
 
 	const auto drawnAtFullest = [&] {
 		const auto atFullest = [&](std::size_t index) { return occupied[index].drawn == occupied[index].fullest; };
