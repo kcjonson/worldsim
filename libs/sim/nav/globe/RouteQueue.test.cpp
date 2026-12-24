@@ -500,9 +500,19 @@ TEST_F(GlobeRouteQueue, TheGroundUnderAHouse) {
 		// Half on the water.
 		ground.polygons.push_back(solid({20500, 1000}, {21500, 2000}, nav::kProvenancePlaced));
 		site.change(ground, {});
-		const Site::Ids walls = site.change(wallsWith({true, true, true, true}), {});
-		const auto		isOpenBeneath = [&](const Vec2i64& at) {
-			 return flat::truthTraversable(nav::globe::groundBeneath(site.roundMesh, site.roundMesh.locate(site.on(at))));
+		const Walls		built = wallsWith({true, true, true, true});
+		const Site::Ids walls = site.change(built, {});
+		// No route tells whether these are there: a portal runs along the middle of its wall, where no triangle has an edge.
+		const auto portals = nav::globe::outlinesOf(site.frame, built.polygons, built.doors).doors;
+		ASSERT_EQ(portals.size(), kHouses.size());
+		for (std::size_t at = 0; at < portals.size(); ++at) {
+			EXPECT_EQ(portals[at].openingId, built.doors[at].openingId);
+			EXPECT_EQ(portals[at].a, site.on(built.doors[at].a));
+			EXPECT_EQ(portals[at].b, site.on(built.doors[at].b));
+			EXPECT_EQ(portals[at].clearWidthMm, built.doors[at].clearWidthMm);
+		}
+		const auto isOpenBeneath = [&](const Vec2i64& at) {
+			return flat::truthTraversable(nav::globe::groundBeneath(site.roundMesh, site.roundMesh.locate(site.on(at))));
 		};
 		EXPECT_TRUE(isOpenBeneath({24500, 1500}));
 		EXPECT_TRUE(isOpenBeneath({21300, 1500}));
