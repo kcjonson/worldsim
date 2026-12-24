@@ -262,6 +262,23 @@ namespace world::globe {
 			GroundNoise		   island;
 		};
 
+		constexpr float		  kAbsent = std::numeric_limits<float>::lowest(); // the score of a biome with no share at a point
+		constexpr std::size_t kNobody = std::numeric_limits<std::size_t>::max();
+
+		// Windows have their candidates in different orders, so of two as high it is the one that Biome has first.
+		template <typename Among>
+		std::size_t highest(const std::vector<Candidate>& candidates, const std::vector<float>& scores, const Among& isAmong) {
+			std::size_t best = kNobody;
+			for (std::size_t i = 0; i < candidates.size(); ++i) {
+				if (scores[i] != kAbsent && isAmong(candidates[i]) &&
+					(best == kNobody || scores[i] > scores[best] ||
+					 (scores[i] == scores[best] && candidates[i].biome < candidates[best].biome))) {
+					best = i;
+				}
+			}
+			return best;
+		}
+
 	} // namespace
 
 	BiomeRegions biomeRegions(const BiomeRegionsArgs& args) {
@@ -309,7 +326,8 @@ namespace world::globe {
 			out.water.push_back({.rules = openWater, .meters = {}});
 		}
 		// All of the window is the one's, as it would be point by point below.
-		if (out.land.size() + out.water.size() < 2) {
+		if (candidates.size() == 1 && out.land.size() + out.water.size() < 2) {
+			out.biomes = {candidates.front().biome};
 			return out;
 		}
 
@@ -345,6 +363,10 @@ namespace world::globe {
 		}
 		std::vector<float> shares(candidates.size());
 		std::vector<float> atPoint(candidates.size());
+		std::vector<float> scores(candidates.size()); // atPoint with the waves between regions
+		std::vector<float> biomeScores(candidates.size());
+		std::vector<Biome> landBiomes(out.land.empty() ? 0 : window.size());
+		std::vector<Biome> waterBiomes(out.water.empty() ? 0 : window.size());
 		std::vector<float> inRegion(contests.size());
 		const auto		   regionOf = [&](const Candidate& candidate) {
 			return candidate.water ? lands + candidate.region : candidate.region;
@@ -359,6 +381,33 @@ namespace world::globe {
 				contests[region].set(number, inRegion[region], others);
 			}
 		};
+		// The biome that has a point of the land, or of the water. Those of one region had the ground as one, so among them it
+		// takes waves of their own.
+		const auto biomeOf = [&](bool water, std::size_t count, const auto& waves) {
+			const std::size_t ground = highest(candidates, scores, [&](const Candidate& candidate) { return candidate.water == water; });
+			if (count < 2) {
+				return ground;
+			}
+			const auto isSameGround = [&](const Candidate& candidate) {
+				return regionOf(candidate) == regionOf(candidates[ground]);
+			};
+			float first = kAbsent;
+			float second = kAbsent;
+			for (std::size_t i = 0; i < candidates.size(); ++i) {
+				biomeScores[i] = shares[i] > 0.0F && isSameGround(candidates[i]) ? atPoint[i] : kAbsent;
+				second = std::max(second, std::min(first, biomeScores[i]));
+				first = std::max(first, biomeScores[i]);
+			}
+			if (second == kAbsent) {
+				return ground;
+			}
+			if (const float near = nearEdge(first - second); near > 0.0F) {
+				for (std::size_t i = 0; i < candidates.size(); ++i) {
+					biomeScores[i] += biomeScores[i] == kAbsent ? 0.0F : near * waves(i);
+				}
+			}
+			return highest(candidates, biomeScores, isSameGround);
+		};
 		for (std::int64_t row = window.firstRow(); row <= window.lastRow(); ++row) {
 			const double					 north = mesh.rows().northMeters(row);
 			CoarseLattice::Reader			 blend = coarse.reader(north);
@@ -372,10 +421,14 @@ namespace world::globe {
 				// Everything here comes from the biomes with a share at this point.
 				const CoarseLattice::Blend at = blend.at(turn);
 				std::ranges::fill(inRegion, kNoShare);
+				std::array<std::size_t, 2> counts{}; // of land biomes and of water's
 				for (std::size_t i = 0; i < candidates.size(); ++i) {
 					shares[i] = at.of(candidates[i].shares);
+					scores[i] = kAbsent;
 					if (shares[i] > 0.0F) {
 						atPoint[i] = at.of(candidates[i].score);
+						scores[i] = atPoint[i];
+						++counts[candidates[i].water ? 1 : 0];
 						float& best = inRegion[regionOf(candidates[i])];
 						best = std::max({best, atPoint[i], 0.0F});
 					}
@@ -418,11 +471,24 @@ namespace world::globe {
 							score += ownIslands * waves * island[i].at(turn);
 							++out.noiseSamples;
 						}
+						scores[i] = score;
 						float& best = inRegion[regionOf(candidates[i])];
 						best = std::max(best, score);
 						float& atSea = isWater ? waterAtSea : landAtSea;
 						atSea = std::max(atSea, scoreAtSea);
 					}
+				}
+				const auto biomeWaves = [&](std::size_t i) {
+					const bool isWater = candidates[i].water;
+					out.noiseSamples += isWater ? 1 : 2;
+					return std::min(1.0F, shares[i] / kFullWavesShare) *
+						   (kFineWave.height * fine[i].at(turn) + (isWater ? 0.0F : kIslandWave.height * island[i].at(turn)));
+				};
+				if (counts[0] > 0) {
+					landBiomes[number] = candidates[biomeOf(false, counts[0], biomeWaves)].biome;
+				}
+				if (counts[1] > 0) {
+					waterBiomes[number] = candidates[biomeOf(true, counts[1], biomeWaves)].biome;
 				}
 				if (sea) {
 					sea->set(number, waterAtSea, landAtSea);
@@ -433,6 +499,10 @@ namespace world::globe {
 				setContests(number, 0, lands);
 				setContests(number, lands, inRegion.size());
 			});
+		}
+		if (contests.size() < 2) {
+			out.biomes = std::move(out.allWater ? waterBiomes : landBiomes);
+			return out;
 		}
 		std::vector<const Contest*> met;
 		for (const Contest& contest : contests) {
@@ -463,6 +533,10 @@ namespace world::globe {
 				});
 			}
 			measureLand(mesh, window, out.sea);
+		}
+		out.biomes = std::move(out.allWater ? waterBiomes : landBiomes);
+		for (std::size_t point = 0; point < out.sea.size(); ++point) {
+			out.biomes[point] = out.sea[point] >= 0.0F ? waterBiomes[point] : out.biomes[point];
 		}
 		return out;
 	}

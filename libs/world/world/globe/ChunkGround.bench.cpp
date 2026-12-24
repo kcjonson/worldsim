@@ -4,10 +4,13 @@
 // nothing gathers the planet's rivers on the globe yet, so take BM_ChunkSample_RiverTrunk off the sheet's.
 
 #include "ChunkGround.h"
+#include "GroundAnswers.h"
 #include "GroundTestWorld.h"
 
 #include "world/chunk/Chunk.h"
 #include "world/chunk/LakeShoreTestWorld.h"
+#include "world/chunk/TerrainSpeeds.h"
+#include "world/coordinates/Frame.h"
 #include "world/coordinates/WorldGrid.h"
 #include "world/coordinates/WorldPoint.h"
 #include "world/coordinates/WorldPointTestSupport.h"
@@ -97,6 +100,50 @@ namespace {
 		}
 	}
 
+	// What a plant asks of a spot, and a mover of the ground under it: all over a chunk with a shore.
+	void BM_GlobeGroundAnswers(benchmark::State& state) {
+		const GroundChunks					chunks(earth());
+		const worldgen::globe::PlanetBiomes planet(test_support::makeWorld(earth(), 64, [](worldgen::TileId tile) {
+			return tile % 2 == 0 ? Biome::Lake : Biome::TemperateGrassland;
+		}));
+		const ChunkName						name = test_support::nextShoreChunk(chunks, planet, middling(chunks));
+		const ChunkGround					ground = makeChunkGround({.chunks = chunks, .planet = planet, .water = {}, .name = name});
+		const GroundAnswers					answers(chunks, ground, world::defaultSurfaceFieldParams(kSeed));
+		const geometry::globe::Frame		frame = chunks.frame(name);
+		std::vector<Place>					places;
+		for (int i = 0; i < 1024; ++i) {
+			places.push_back(frame.toPlace(glm::dvec2((i * 379) % 480 - 240.3, (i * 211) % 480 - 240.6)));
+		}
+		std::size_t next = 0;
+		for (auto _ : state) {
+			const Place& place = places[next];
+			benchmark::DoNotOptimize(answers.isInsideWater(place));
+			benchmark::DoNotOptimize(answers.biomeAt(place));
+			benchmark::DoNotOptimize(answers.surfaceAt(place));
+			next = (next + 1) % places.size();
+		}
+	}
+
+	void BM_SheetGroundAnswers(benchmark::State& state) {
+		const world::WorldGrid::Scope grid{world::test::earthSheet()};
+		auto						  chunk = std::make_unique<world::Chunk>(
+			 world::shore_test::kLakeShoreChunk, world::shore_test::lakeShoreSample(), kSeed, world::WorldGrid::active()
+		 );
+		chunk->generate();
+		std::vector<world::WorldPoint> points;
+		for (int i = 0; i < 1024; ++i) {
+			points.push_back(world::Frame(chunk->coordinate()).point(glm::dvec2((i * 379) % 480 + 15.7, (i * 211) % 480 + 15.4)));
+		}
+		std::size_t next = 0;
+		for (auto _ : state) {
+			const world::WorldPoint point = points[next];
+			benchmark::DoNotOptimize(chunk->isInsideWater(point));
+			benchmark::DoNotOptimize(chunk->biomeAt(point));
+			benchmark::DoNotOptimize(world::drawnSurfaceAt(*chunk, point));
+			next = (next + 1) % points.size();
+		}
+	}
+
 	// Places all over the planet, one after another.
 	void BM_GlobeChunkAt(benchmark::State& state) {
 		const GroundChunks chunks(earth());
@@ -130,5 +177,7 @@ BENCHMARK(BM_GlobeChunkGround_OpenLand)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_GlobeChunkGround_River)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_GlobeChunkGround_Shore)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_ChunkGenerate_LakeShore)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_GlobeGroundAnswers)->Unit(benchmark::kMicrosecond);
+BENCHMARK(BM_SheetGroundAnswers)->Unit(benchmark::kMicrosecond);
 BENCHMARK(BM_GlobeChunkAt)->Unit(benchmark::kMicrosecond);
 BENCHMARK(BM_SheetChunkAt)->Unit(benchmark::kMicrosecond);

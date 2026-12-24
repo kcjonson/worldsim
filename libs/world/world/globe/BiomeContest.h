@@ -26,6 +26,10 @@ namespace world::globe {
 		std::vector<float> sea;
 		bool			   allWater = false;
 
+		// The biome at each point: in a sea, lake, or wetland the water's, and elsewhere the land's, under a river too. One for
+		// all where all of the window has the same.
+		std::vector<Biome> biomes;
+
 		std::int64_t noiseSamples = 0;
 	};
 

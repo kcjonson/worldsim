@@ -4,8 +4,9 @@
 //
 //   today: GeneratedWorldSampler::sampleChunk, rivers and ponds with it; Chunk::generate, which also makes the tiles it is
 //          drawn from; and Chunk::buildView, the distance field and the large-scale colour. 512 m square.
-//   round: PlanetWater::around; makeChunkGround; and makeChunkPicture, whose neighbours' ground is made beforehand, as each
-//          is made once for all who ask. About as large, and not square, so the time for a hectare is given too.
+//   round: PlanetWater::around; makeChunkGround and the GroundAnswers over it; and makeChunkPicture, whose neighbours' ground
+//          is made beforehand, as each is made once for all who ask. About as large, and not square, so the time for a hectare
+//          is given too.
 //
 // The two put a river's bends and a shore's waves in different places, so a spot counts only where both chunks have about as
 // much shore and water for their size: `shorePerHectare` and `waterShare` tell how much.
@@ -19,6 +20,7 @@
 #include <world/chunk/Chunk.h>
 #include <world/chunk/GeneratedWorldSampler.h>
 #include <world/coordinates/WorldGrid.h>
+#include <world/globe/GroundAnswers.h>
 #include <world/planet/PlanetLocator.h>
 #include <worldgen/globe/PlanetWater.h>
 #include <worldgen/io/PlanetIO.h>
@@ -202,6 +204,7 @@ namespace {
 
 	struct RoundChunk {
 		ChunkGround					   ground;
+		std::size_t					   answersBytes = 0;
 		worldview::globe::ChunkPicture picture;
 		Times						   times;
 	};
@@ -215,7 +218,8 @@ namespace {
 		Stopwatch		 watch;
 		const RoundWater water = waterFor(world, name);
 		times.water = watch.lapMilliseconds();
-		ChunkGround ground = groundOf(world, name, water);
+		ChunkGround						  ground = groundOf(world, name, water);
+		const world::globe::GroundAnswers answers(world.chunks, ground, world::defaultSurfaceFieldParams(world.planet->params.seed));
 		times.ground = watch.lapMilliseconds();
 		worldview::globe::ChunkPicture picture = worldview::globe::makeChunkPicture(
 			{.chunks = world.chunks,
@@ -226,7 +230,7 @@ namespace {
 			 .canopy = world.canopy}
 		);
 		times.picture = watch.lapMilliseconds();
-		return {.ground = std::move(ground), .picture = std::move(picture), .times = times};
+		return {.ground = std::move(ground), .answersBytes = answers.bytes(), .picture = std::move(picture), .times = times};
 	}
 
 	std::vector<ChunkGround> groundsBeside(const World& world, ChunkName name) {
@@ -448,7 +452,7 @@ namespace {
 			double seconds = 0.0;
 			for (std::size_t i = 0; i < spots->size(); ++i) {
 				const RoundChunk made = makeRound(world, (*spots)[i].round, beside[i]);
-				tally.add(made.times, (*spots)[i].roundShape, made.ground.bytes(), made.picture.bytes());
+				tally.add(made.times, (*spots)[i].roundShape, made.ground.bytes() + made.answersBytes, made.picture.bytes());
 				seconds += secondsOf(made.times);
 			}
 			state.SetIterationTime(seconds / static_cast<double>(spots->size()));
