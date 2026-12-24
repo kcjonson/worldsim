@@ -13,9 +13,18 @@
 
 #include <assets/figure/GarmentTypes.h>
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <initializer_list>
 #include <map>
 #include <optional>
+#include <random>
 #include <set>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace ecs::test {
 
