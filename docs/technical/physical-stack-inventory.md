@@ -213,7 +213,7 @@ A pack lying beside its sleeping owner has what was in it on its own item entity
 
 A garment stores no colour. `assets::garmentColors(registry, garment, material)` works them out from the two definitions wherever a look is made: main is the material's colour, and the others are shades of it or fixed ([Garments](../public/data/garments.md#what-it-is-made-of)). With no material, or one that is gone from the definitions, main is a magenta no cloth has, and the log says so once for each garment and material. A `WornLooks` names each garment and its material. Neither changes once a garment is made, so what draws a colonist compares the ids it has with the ids worn (`wearsExactly`), and reads names only when they differ.
 
-A garment that lands on a colonist is made of what the wardrobe drew for it. A crafted one has no material until crafting passes it on (WOR-1617 "Recipes that take any item of a group, such as any cloth").
+A garment that lands on a colonist is made of what the wardrobe drew for it. A crafted one is made of the cloth its craft settled on ([Recipes with a choice of material](./crafting-provisioning-architecture.md#6-recipes-with-a-choice-of-material)).
 
 On the ground a garment is a pile of one, drawn as its front view with nobody in it, in the colours of what it is made of ([Garments drawn on slots](rendering/garment-slots.md), section 8). Colonists change clothes when told to, and only the dev verb `dress` tells them yet; packs and armour come off to sleep by themselves. Once a garment is in a pack it is an item like any other: a shared one can be set on the ground to make room to eat, or carried in to storage, and one that is somebody's is neither stored nor set down to make room.
 

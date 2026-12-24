@@ -120,7 +120,7 @@ namespace world_sim {
 				recipe.defName = kRecipe;
 				recipe.label = kRecipe;
 				recipe.stationDefName = kStation;
-				recipe.inputs.push_back({kWood, 0, kWoodNeeded});
+				recipe.inputs.push_back({kWood, kWoodNeeded});
 				recipe.workAmount = workAmount;
 				assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 				ecs::WorkQueue queue;
@@ -485,6 +485,91 @@ namespace world_sim {
 			EXPECT_EQ(refresh(), CraftingDialogModel::UpdateType::Full);
 			EXPECT_EQ(materialLineText(model.selectedDetails().materials[0]), "6x Wood [no Axe]");
 			EXPECT_EQ(queueBlocked(), "needs a tool");
+		}
+
+		/// A shirt takes six of any one cloth: Reed Cloth and Wool Cloth here.
+		class CraftingChoiceTest : public CraftingDialogModelTest {
+		  protected:
+			void SetUp() override {
+				CraftingDialogModelTest::SetUp();
+				for (const auto& [name, label] : {std::pair{kWool, "Wool Cloth"}, std::pair{kReed, "Reed Cloth"}}) {
+					assets::AssetDefinition cloth;
+					cloth.defName = name;
+					cloth.label = label;
+					cloth.category = assets::ItemCategory::RawMaterial;
+					cloth.placement.groups = {"cloth"};
+					cloth.capabilities.carryable = assets::CarryableCapability{1};
+					cloth.itemProperties = assets::ItemProperties{};
+					cloth.itemProperties->stackSize = 40;
+					cloth.itemProperties->color.emplace();
+					assets::AssetRegistry::Get().registerTestDefinition(std::move(cloth));
+				}
+				assets::RecipeDef recipe;
+				recipe.defName = kRecipe;
+				recipe.label = "Shirt";
+				recipe.stationDefName = kStation;
+				recipe.inputs = {{.count = 6, .group = "cloth"}};
+				assets::RecipeRegistry::Get().registerTestRecipe(recipe);
+				world.addComponent<ecs::WorkQueue>(station);
+				ecs::setPosition(world, station, ecs::test::pointFromLanding(glm::vec2{0.0F, 0.0F}));
+			}
+
+			[[nodiscard]] static uint32_t id(const char* item) { return assets::AssetRegistry::Get().getDefNameId(item); }
+
+			static constexpr const char* kReed = "Test_ReedCloth";
+			static constexpr const char* kWool = "Test_WoolCloth";
+		};
+
+		TEST_F(CraftingChoiceTest, SaysWhetherThereIsEnoughOfOneCloth) {
+			world.getComponent<ecs::WorkQueue>(station)->addJob(kRecipe, 1);
+			EXPECT_EQ(materialLineText(details().materials.at(0)), "6x Any Cloth [X]");
+			EXPECT_EQ(panelBlocked(), "no materials found nearby");
+			EXPECT_EQ(panelList(kUnknownSourceHeading), std::vector<std::string>{"Any Cloth"});
+
+			const ecs::EntityID container = store(kReed, 5);
+			auto&				stored = *world.getComponent<ecs::Inventory>(container);
+			addItem(stored, kWool, 5);
+			EXPECT_EQ(materialLineText(details().materials.at(0)), "6x Any Cloth [too few]");
+			EXPECT_FALSE(details().canCraft);
+			EXPECT_EQ(queueBlocked(), "not enough of one cloth");
+			EXPECT_EQ(panelBlocked(), "not enough of one cloth");
+			EXPECT_TRUE(panelList(kUnknownSourceHeading).empty());
+
+			addItem(stored, kWool, 1);
+			EXPECT_EQ(materialLineText(details().materials.at(0)), "6x Any Cloth [OK]");
+			EXPECT_TRUE(details().canCraft);
+			EXPECT_TRUE(queueBlocked().empty());
+			EXPECT_TRUE(panelBlocked().empty());
+		}
+
+		// A chosen cloth is what the lines, the order, and its reason are about, and choosing another recipe forgets it.
+		TEST_F(CraftingChoiceTest, AnOrderInOneClothIsNamedAndBlockedByIt) {
+			store(kWool, 6);
+			ASSERT_EQ(details().choices.size(), 3U);
+			EXPECT_EQ(details().choices[0], (MaterialChoice{.defName = "", .label = "Any Cloth"}));
+			EXPECT_EQ(details().choices[1], (MaterialChoice{.defName = kReed, .label = "Reed Cloth"}));
+			EXPECT_EQ(details().choices[2], (MaterialChoice{.defName = kWool, .label = "Wool Cloth"}));
+			EXPECT_EQ(model.onlyMaterial(), 0U);
+
+			model.chooseMaterial(kReed);
+			EXPECT_EQ(refresh(), CraftingDialogModel::UpdateType::Full);
+			EXPECT_EQ(model.onlyMaterial(), id(kReed));
+			EXPECT_EQ(materialLineText(model.selectedDetails().materials.at(0)), "6x Reed Cloth [X]");
+			EXPECT_FALSE(model.selectedDetails().canCraft);
+
+			auto& queue = *world.getComponent<ecs::WorkQueue>(station);
+			queue.addJob(kRecipe, 1, id(kReed));
+			queue.addJob(kRecipe, 2);
+			(void)refresh();
+			ASSERT_EQ(model.queue().size(), 2U) << "an order in any cloth is another order";
+			EXPECT_EQ(model.queue()[0].label, "Shirt in Reed Cloth");
+			EXPECT_EQ(model.queue()[0].onlyMaterial, id(kReed));
+			EXPECT_EQ(model.queue()[0].blockedReason, "no materials found nearby");
+			EXPECT_EQ(model.queue()[1].label, "Shirt");
+			EXPECT_EQ(panelList("Work Orders"), (std::vector<std::string>{"Shirt in Reed Cloth x1", "Shirt x2"}));
+
+			model.selectRecipe("another");
+			EXPECT_EQ(model.onlyMaterial(), 0U);
 		}
 
 	} // namespace

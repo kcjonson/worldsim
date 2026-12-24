@@ -79,7 +79,15 @@ The script draws the item itself, a bolt in the item's `<color>`. To land settle
 
 Nothing in the game makes any of these but Reed Cloth yet. They are in `assets/world/materials/`.
 
-Crafting a garment isn't supported yet. A recipe with one as its output loads with a warning in the log, and what it makes has no material, so it is drawn magenta.
+A recipe that makes a garment takes its material, and the garment is made of whichever cloth went in. This input is four of any one cloth, and the player reads it as "Any Cloth":
+
+```xml
+<inputs>
+  <input group="cloth" count="4"/>
+</inputs>
+```
+
+An input has a `thing` or a `group`, not both. A group's input takes the group's materials a colonist can carry, those with `<carryable/>` in their `<capabilities>`. All of one garment comes from one of them, and an order can name which. A recipe can have other inputs that name a `thing`, and more than one input of its group, but not two groups. These are load errors that name the recipe: a group nothing is in, one with no material to carry, and a garment made from no material of its `materialGroup`.
 
 #### What can be worn together
 

@@ -324,10 +324,11 @@ public:
 	/// teardown needs work done above 0. The decision offers a `<work>` only where they pass.
 	[[nodiscard]] static bool workMayStart(const WorkRow& row, const struct StructureBlueprint& blueprint);
 
-	/// The `<craft>` guard a start passes: the station's store (none: no store) holds every input of `recipe`, an item on
+	/// The `<craft>` guard a start passes: the station's store (none: no store) holds every input of a unit of `recipe` made
+	/// of `material` (0 for one that hasn't settled, which has no more than its named inputs), an item on
 	/// several lines summed, and one in `claimed` is not held. The decision offers a craft only where it passes.
 	[[nodiscard]] static bool
-	craftInputsHeld(const World& world, const struct Inventory* store, const assets::RecipeDef& recipe, const ItemsClaimed& claimed = {});
+	craftInputsHeld(const World& world, const struct Inventory* store, const assets::RecipeDef& recipe, uint32_t material, const ItemsClaimed& claimed = {});
 
 	/// Whether `task`, a work chain whose source is a foundation's builder spot, has lost that spot: the goal no longer
 	/// has its index, or where he stands for it no longer serves it by the rule the query accepted it by
@@ -799,9 +800,9 @@ private:
 		float		   workAmount = 0.0F;
 	};
 
-	/// The `<craft>` service's start: the recipe at the station, when the station's store holds every input; none
-	/// (logged) otherwise.
-	[[nodiscard]] std::optional<CraftReady> craftReady(const std::string& recipeDefName, uint64_t stationEntityId);
+	/// The `<craft>` service's start: the unit in progress of the station's job, when the station's store holds every input;
+	/// none (logged) otherwise.
+	[[nodiscard]] std::optional<CraftReady> craftReady(const struct CraftingJob& job, uint64_t stationEntityId);
 
 	/// A running craft's tick: `gameSeconds` of work at the job rate onto its station's current job, which keeps it
 	/// when the craft is interrupted, up to the recipe's work amount.

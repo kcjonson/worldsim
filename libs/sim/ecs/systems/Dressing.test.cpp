@@ -660,7 +660,7 @@ namespace ecs {
 					world->registerSystem<CraftingGoalSystem>();
 					assets::RecipeDef recipe;
 					recipe.defName = recipe.label = "Recipe_Statue";
-					recipe.inputs.push_back({"Stone", 0, 2});
+					recipe.inputs.push_back({"Stone", 2});
 					recipe.workAmount = 100000.0F;
 					assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 					world->addComponent<WorkQueue>(place).addJob(recipe.defName, 1);
@@ -1248,7 +1248,7 @@ namespace ecs {
 			}
 			assets::RecipeDef statue;
 			statue.defName = statue.label = "Recipe_Statue";
-			statue.inputs.push_back({"Stone", 0, 20000});
+			statue.inputs.push_back({"Stone", 20000});
 			assets::RecipeRegistry::Get().registerTestRecipe(statue);
 			const EntityID station = world->createEntity();
 			setPosition(*world, station, kLanding + glm::vec2{4.0F, 10.0F});

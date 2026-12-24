@@ -3038,6 +3038,7 @@ namespace world_sim::testing {
 
 		auto* queue = scene.ecsWorld().getComponent<ecs::WorkQueue>(scene.entities().station);
 		ASSERT_NE(queue, nullptr);
+		queue->addJob("Winter Overcoat Lined in Fur With Wooden Toggles in Reed Cloth"); // an unknown recipe's name is its label
 		constexpr int kLongQueue = 30;
 		for (int job = 0; job < kLongQueue; ++job) {
 			queue->addJob("Recipe_Queued" + std::to_string(job));

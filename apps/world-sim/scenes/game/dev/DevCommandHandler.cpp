@@ -331,7 +331,7 @@ namespace world_sim {
 			 {DevParam::id("seg"), DevParam::text("pt"), DevParam::text("type"), DevParam::number("t", 0.0, 1.0),
 			  DevParam::text("thickness"), DevParam::flag("built")},
 			 &DevCommandHandler::devOpening);
-		verb("craft", {DevParam::text("recipe"), DevParam::whole("n", 1.0), DevParam::text("at")}, &DevCommandHandler::devCraft);
+		verb("craft", {DevParam::text("recipe"), DevParam::whole("n", 1.0), DevParam::text("at"), DevParam::text("madeOf")}, &DevCommandHandler::devCraft);
 		verb("tunable", {DevParam::text("name"), DevParam::text("value"), DevParam::text("reset")}, &DevCommandHandler::devTunable);
 		route("give",
 			 {DevParam::text("material"), DevParam::whole("n", 1.0), DevParam::text("where"), DevParam::text("at"),
@@ -2232,6 +2232,15 @@ namespace world_sim {
 			return refuse("craft: " + recipeName + " is made at no station; place it from the Production menu");
 		}
 
+		uint32_t onlyMaterial = 0;
+		if (const std::string madeOf = param(cmd, "madeOf"); !madeOf.empty()) {
+			const assets::RecipeInput* choice = recipe->choice();
+			onlyMaterial = assets::AssetRegistry::Get().getDefNameId(madeOf);
+			if (choice == nullptr || !choice->takes(onlyMaterial)) {
+				return refuse("craft: " + recipeName + " offers no choice of '" + madeOf + "'");
+			}
+		}
+
 		// The nearest installed station of the kind the recipe names, whether or not it has room to stand: a blocked
 		// station keeps its orders, and the blocked-station checks queue at one.
 		const DevPoint point = pointParam(cmd, "at");
@@ -2254,7 +2263,7 @@ namespace world_sim {
 			return refuse("craft: " + recipeName + " is made at a " + recipe->stationDefName + ", and no " + recipe->stationDefName + " is installed");
 		}
 
-		m_ctx.world->getComponent<ecs::WorkQueue>(station)->addJob(recipeName, quantity);
+		m_ctx.world->getComponent<ecs::WorkQueue>(station)->addJob(recipeName, quantity, onlyMaterial);
 		LOG_INFO(
 			Game, "[DevAPI] craft: queued %u x %s at station #%llu", quantity, recipeName.c_str(), static_cast<unsigned long long>(station)
 		);
@@ -2889,7 +2898,9 @@ namespace world_sim {
 			bool firstJob = true;
 			for (const auto& job : workQueue.jobs) {
 				out << (firstJob ? "" : ",") << "{\"recipe\":\"" << jsonEscape(job.recipeDefName) << "\",\"completed\":" << job.completed
-					<< ",\"quantity\":" << job.quantity << ",\"workDone\":" << job.workDone << "}";
+					<< ",\"quantity\":" << job.quantity << ",\"workDone\":" << job.workDone << ",\"onlyMaterial\":\""
+					<< jsonEscape(assets::AssetRegistry::Get().getDefName(job.onlyMaterial)) << "\",\"material\":\""
+					<< jsonEscape(assets::AssetRegistry::Get().getDefName(job.material())) << "\"}";
 				firstJob = false;
 			}
 			out << "]";

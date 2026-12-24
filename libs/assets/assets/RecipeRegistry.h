@@ -29,7 +29,8 @@ namespace assets {
 		/// <RecipeDef> a file, and resolve their def-name ids against AssetRegistry's index as it stands, so
 		/// AssetRegistry must already hold the definitions (loadAssetSystem orders the two). False, with
 		/// problems() saying why and no recipes held, when the folder can't be read or any file has a mistake,
-		/// a thing or station that names no definition included.
+		/// a thing or station that names no definition, a group with nothing to take, and a garment made of nothing its
+		/// colour could come from included.
 		bool loadRecipesFromFolder(const std::filesystem::path& folder);
 
 		/// What the files got wrong: each names the file (relative to the folder), the <RecipeDef> and the element.
@@ -49,12 +50,15 @@ namespace assets {
 		/// writes no label.
 		[[nodiscard]] std::string labelOf(const std::string& defName) const;
 
+		/// The name the player reads for what an input takes: the thing's label, or "Any Cloth" for the group "cloth".
+		[[nodiscard]] static std::string labelOf(const RecipeInput& input);
+
 		/// Get all recipes that can be crafted at a specific station
 		/// @param stationDefName The station definition name (e.g., "CraftingArea")
 		/// @return Vector of recipes (pointers to internal storage)
 		[[nodiscard]] std::vector<const RecipeDef*> getRecipesForStation(const std::string& stationDefName) const;
 
-		/// Get all recipes that a colonist can craft (knows all inputs)
+		/// Get all recipes that a colonist can craft (knows all inputs, a group by any one of its items)
 		/// @param knownDefs Set of defNameIds the colonist knows
 		/// @return Vector of recipes the colonist can make
 		[[nodiscard]] std::vector<const RecipeDef*> getAvailableRecipes(const std::unordered_set<uint32_t>& knownDefs) const;

@@ -1,4 +1,5 @@
 #include "../ActionSystem.h"
+#include "../CraftMaterials.h"
 
 #include "../../ColonyClothing.h"
 #include "../../GoalTaskRegistry.h"
@@ -98,6 +99,7 @@ namespace ecs {
 				return false;
 			}
 			static_cast<void>(stationInv->addItem(removeShared(*world, inventory, receiver.itemDefName, added)));
+			settleMaterial(*world, stationEntity, registry.getDefNameId(receiver.itemDefName));
 
 			LOG_INFO(
 				Engine,

@@ -337,7 +337,7 @@ namespace ecs {
 		} else if (action.context.consumedDefNameId != 0) {
 			about = action.context.consumedDefNameId;
 		} else if (action.hasCraftAtStation() && !action.craftAtStation().outputs.empty()) {
-			about = registry.getDefNameId(action.craftAtStation().outputs.front().first);
+			about = registry.getDefNameId(action.craftAtStation().outputs.front().defName);
 		} else if (action.hasTakeSource()) {
 			about = registry.getDefNameId(action.takeSource().sourceDefName);
 		} else if (action.hasPutReceiver()) {
@@ -365,7 +365,7 @@ namespace ecs {
 			const CraftAtStation& craft = action.craftAtStation();
 			const WorkQueue*	  queue = world->getComponent<WorkQueue>(static_cast<EntityID>(craft.stationEntityId));
 			const CraftingJob*	  job = queue != nullptr ? queue->getNextJob() : nullptr;
-			return job != nullptr && job->recipeDefName == craft.recipeDefName && (job->completed > 0 || job->workDone > 0.0F);
+			return job != nullptr && job->isFor(craft.recipeDefName, craft.material) && (job->completed > 0 || job->workDone > 0.0F);
 		}
 		return false;
 	}

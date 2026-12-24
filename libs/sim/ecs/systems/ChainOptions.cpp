@@ -8,6 +8,7 @@
 #include "ActionSystem.h"
 #include "ChainClaims.h"
 #include "ColonyStock.h"
+#include "CraftMaterials.h"
 #include "GoalSystemHelpers.h"
 #include "MarkSystem.h"
 #include "NavigationSystem.h"
@@ -2074,41 +2075,87 @@ namespace ecs {
 		});
 	}
 
-	void AIDecisionSystem::listFetchers(const ChainDecision& decision, uint32_t item) {
+	void AIDecisionSystem::listFetchers(uint32_t item, std::vector<Fetcher>& listed) const {
+		listed.clear();
+		const bool haveMesh = m_navSystem != nullptr && m_navSystem->hasMesh();
+		for (auto [colonist, reach, memory, member, location] : world->view<SourceReachMemo, Memory, ColonyMember, Location>()) {
+			const auto* priorities = world->getComponent<WorkPriorities>(colonist);
+			if (priorities == nullptr || priorities->settings.empty() || mayCarry(*priorities, item)) {
+				const auto* radius = world->getComponent<AgentRadius>(colonist);
+				listed.push_back({
+					.colonist = colonist,
+					.position = location.point,
+					.reach = &reach,
+					.memory = &memory,
+					.label = haveMesh ? m_navSystem->componentAt(location.point) : geometry::nav::kNoComponent,
+					.radius = radius != nullptr ? radius->radiusMeters : AgentRadius{}.radiusMeters,
+				});
+			}
+		}
+	}
+
+	void AIDecisionSystem::findFetchers(const ChainDecision& decision, uint32_t item) {
 		if (fetchedItem == item) {
 			return;
 		}
 		fetchedItem = item;
-		fetchers.clear();
-		if (!decision.haveMesh) {
-			return;
-		}
-		const auto add = [&](EntityID colonist, const SourceReachMemo& reach, const Memory& memory, world::WorldPoint at) {
-			const auto* radius = world->getComponent<AgentRadius>(colonist);
+		listFetchers(item, fetchers);
+		if (fetchers.empty() && decision.haveMesh) {
 			fetchers.push_back({
-				.reach = &reach,
-				.memory = &memory,
-				.label = m_navSystem->componentAt(at),
-				.radius = radius != nullptr ? radius->radiusMeters : AgentRadius{}.radiusMeters,
+				.colonist = decision.entity,
+				.position = decision.position,
+				.reach = &decision.sourceReach,
+				.memory = &decision.memory,
+				.label = decision.hisLabel,
+				.radius = decision.agentRadius,
 			});
-		};
-		for (auto [colonist, reach, memory, member, location] : world->view<SourceReachMemo, Memory, ColonyMember, Location>()) {
-			const auto* priorities = world->getComponent<WorkPriorities>(colonist);
-			if (priorities == nullptr || priorities->settings.empty() || mayCarry(*priorities, item)) {
-				add(colonist, reach, memory, location.point);
-			}
-		}
-		if (fetchers.empty()) {
-			add(decision.entity, decision.sourceReach, decision.memory, decision.position);
 		}
 	}
 
-	bool AIDecisionSystem::someoneCanFetch(const ChainDecision& decision, const PlaceKey& goods, world::WorldPoint at, bool stored) {
-		if (!decision.haveMesh) {
+	void AIDecisionSystem::listWhoCanSupply(EntityID destination, world::WorldPoint at, std::vector<EntityID>& listed) const {
+		listed.clear();
+		struct Ground {
+			geometry::nav::ComponentLabel label = geometry::nav::kNoComponent;
+			float						  radius = 0.0F;
+			bool						  stands = false;
+		};
+		std::vector<Ground> grounds; // a colony stands on one or two, so each is asked about once
+		const bool			haveMesh = m_navSystem != nullptr && m_navSystem->hasMesh();
+		const PlaceKey		verdict = verdictKeyOf(EntityKey{destination}, at);
+		const auto			isOnWorkForIt = [&](EntityID colonist) {
+			 const auto*	 task = world->getComponent<Task>(colonist);
+			 const GoalTask* root = task != nullptr && task->chain.active() ? GoalTaskRegistry::Get().getGoal(task->chain.goal.rootGoalId) : nullptr;
+			 return root != nullptr && root->destinationEntity == destination;
+		};
+		const auto standsBeside = [&](geometry::nav::ComponentLabel label, float radius) {
+			const auto asked = std::ranges::find_if(grounds, [&](const Ground& ground) { return ground.label == label && ground.radius == radius; });
+			return asked != grounds.end()
+					   ? asked->stands
+					   : grounds.emplace_back(Ground{.label = label, .radius = radius, .stands = standsBesideGoods(label, radius, at, true)}).stands;
+		};
+		for (auto [colonist, member, location] : world->view<ColonyMember, Location>()) {
+			if (metersApart(location.point, at) > kWorkDistanceLimitMeters && !isOnWorkForIt(colonist)) {
+				continue;
+			}
+			if (haveMesh) {
+				const auto* reach = world->getComponent<SourceReachMemo>(colonist);
+				const auto* radius = world->getComponent<AgentRadius>(colonist);
+				if ((reach != nullptr && reach->hasVerdict(verdict)) ||
+					!standsBeside(m_navSystem->componentAt(location.point), radius != nullptr ? radius->radiusMeters : AgentRadius{}.radiusMeters)) {
+					continue;
+				}
+			}
+			listed.push_back(colonist);
+		}
+		std::ranges::sort(listed);
+	}
+
+	bool AIDecisionSystem::someoneCanFetch(std::span<const Fetcher> listed, const PlaceKey& goods, world::WorldPoint at, bool stored) const {
+		if (m_navSystem == nullptr || !m_navSystem->hasMesh()) {
 			return true;
 		}
-		const bool tried = std::ranges::any_of(fetchers, [&](const Fetcher& fetcher) { return fetcher.reach->hasVerdict(goods); });
-		return std::ranges::any_of(fetchers, [&](const Fetcher& fetcher) {
+		const bool tried = std::ranges::any_of(listed, [&](const Fetcher& fetcher) { return fetcher.reach->hasVerdict(goods); });
+		return std::ranges::any_of(listed, [&](const Fetcher& fetcher) {
 			if (tried && (fetcher.reach->hasVerdict(goods) || (!stored && fetcher.memory->getWorldEntity(goods) == nullptr))) {
 				return false;
 			}
@@ -2129,7 +2176,7 @@ namespace ecs {
 			const uint32_t claimed = m_claims.sourceClaimed(ClaimTarget::entity(container.storageContainer), item, self);
 			const uint32_t held =
 				sharedQuantity(*world, *world->getComponent<Inventory>(container.storageContainer), m_registry.getDefName(item), byId);
-			if (held > claimed && someoneCanFetch(decision, container.key, container.position, true)) {
+			if (held > claimed && someoneCanFetch(fetchers, container.key, container.position, true)) {
 				const uint32_t unclaimed = held - claimed;
 				stored.all += unclaimed;
 				stored.spare += unitsAboveMinimum(*world, m_registry, container.storageContainer, item, unclaimed);
@@ -2161,7 +2208,7 @@ namespace ecs {
 		CutShortfall		 shortfall{.item = item};
 		const ClaimExclusion self = ClaimExclusion::of(decision.currentTask);
 		shortfall.coming = comingFromCutsLeft(decision, item);
-		listFetchers(decision, item);
+		findFetchers(decision, item);
 		StoredUnits stored = countStored(decision, item);
 		for (const uint64_t goalId : nearGoals) {
 			const GoalTask* root = GoalTaskRegistry::Get().getGoal(goalId);
@@ -2212,7 +2259,7 @@ namespace ecs {
 		if (m_loosePiles == nullptr || covered()) {
 			return lying;
 		}
-		listFetchers(decision, item);
+		findFetchers(decision, item);
 		const ClaimExclusion self = ClaimExclusion::of(decision.currentTask);
 		countedPiles.clear();
 		for (auto [colonist, memory, member] : colonyMemories(*world)) {
@@ -2227,7 +2274,7 @@ namespace ecs {
 				}
 				const uint32_t units = world->getComponent<ResourceStack>(pile)->quantity;
 				const uint32_t claimed = m_claims.sourceClaimed(ClaimTarget::worldKey(key), item, self);
-				if (units <= claimed || !someoneCanFetch(decision, key, at, false)) {
+				if (units <= claimed || !someoneCanFetch(fetchers, key, at, false)) {
 					continue;
 				}
 				lying += units - claimed;
@@ -3016,7 +3063,8 @@ namespace ecs {
 			}
 		}
 		// Read from the station, as its goal is kept up only at its system's poll: a crated station, or one with no job left,
-		// is no craft. Nothing inside an update moves a station's job or store, so every colonist deciding in it reads alike.
+		// is no craft. Inside an update a job moves only as somebody sets out for its cloth (settleMaterial), and the station
+		// awaits its goods before and after, so every colonist deciding in it reads alike.
 		CraftStationReading		 reading;
 		const auto*				 queue = world->isAlive(station) && isWorkingStation(*world, station) ? world->getComponent<WorkQueue>(station) : nullptr;
 		const CraftingJob*		 job = queue != nullptr ? queue->getNextJob() : nullptr;
@@ -3030,7 +3078,7 @@ namespace ecs {
 			// Provisioning is the gathering's, for the craft goal's children; the craft is workable once the store holds
 			// every input of the job.
 			reading.state = item != nullptr && item->use == UseState::Unexplored									  ? CraftStationReading::State::Unexplored
-							: !ActionSystem::craftInputsHeld(*world, world->getComponent<Inventory>(station), *recipe, {.index = &m_claims, .self = {}}) ? CraftStationReading::State::Awaiting
+							: !ActionSystem::craftInputsHeld(*world, world->getComponent<Inventory>(station), *recipe, job->material(), {.index = &m_claims, .self = {}}) ? CraftStationReading::State::Awaiting
 																												  : CraftStationReading::State::Ready;
 		}
 		m_craftStations.emplace_back(station, reading);
@@ -3783,6 +3831,12 @@ namespace ecs {
 			carryAbandonedOn(task, offer.goal.item, offer.goal.quantity);
 		} else if (run == ChainRun::Running && cargo) {
 			carryAbandonedOn(task);
+		}
+		// Setting out with, or for, one of the materials a craft may be made of settles it, for whoever decides after him too.
+		if (const GoalTask* root = run == ChainRun::Running ? GoalTaskRegistry::Get().getGoal(offer.goal.rootGoalId) : nullptr;
+			root != nullptr && root->type == GoalType::Craft && offer.goal.item != 0) {
+			settleMaterial(*world, root->destinationEntity, offer.goal.item);
+			m_needs.invalidate();
 		}
 		// Choosing a gathering's carry-in is choosing the delivery: no further leg turns it back.
 		if (run == ChainRun::Running && offer.carriesIn && offer.gatheringLeg) {

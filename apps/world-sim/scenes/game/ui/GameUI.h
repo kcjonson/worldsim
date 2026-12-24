@@ -69,7 +69,7 @@ namespace world_sim {
 			std::function<void(const std::string&)> onOrderSelected;		 ///< Called when an order tool is picked: a mark kind's id, "" for Cancel
 			std::function<void(const std::string&)> onProductionSelected;	 ///< Called when production item selected (e.g., CraftingArea)
 			QueueRecipeCallback						onQueueRecipe;			 ///< Called when recipe queued at station
-			std::function<void(const std::string&)> onCancelJob;			 ///< Called when job canceled from queue
+			CancelJobCallback						onCancelJob;			 ///< Called when job canceled from queue
 			std::function<void(ecs::EntityID, const std::string&)> onOpenCraftingDialog; ///< Called to open crafting dialog
 			std::function<void(ecs::EntityID, const std::string&)> onOpenStorageConfig;	 ///< Called to open storage config dialog
 			std::function<void()>								   onPause;				 ///< Called when pause button clicked

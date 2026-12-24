@@ -83,7 +83,7 @@ namespace ecs::test {
 				assets::RecipeDef stool;
 				stool.defName = "Stool";
 				stool.skillDefName = "Woodworking";
-				stool.inputs = {{.defName = "Wood", .defNameId = definitions.getDefNameId("Wood"), .count = 4}};
+				stool.inputs = {{.defName = "Wood", .count = 4}};
 				assets::RecipeRegistry::Get().registerTestRecipe(stool);
 
 				world.registerSystem<TimeSystem>(testPlanetClock());
@@ -1118,6 +1118,50 @@ namespace ecs::test {
 			EXPECT_EQ(why("mine").stall, WorkStall::YetToLook);
 			*world.getComponent<Memory>(bob) = Memory{};
 			EXPECT_EQ(why("mine").stall, WorkStall::EveryoneBusy) << "he hasn't seen it, which takes no decision to know";
+		}
+
+		// A stool of any one plank wants a group, not two items, and once there is enough of either it is one stool to supply.
+		TEST_F(WorkHistoryTest, AJobThatTakesAnyOneOfAGroupIsMissingTheGroup) {
+			for (const char* name : {"Oak", "Pine"}) {
+				assets::AssetDefinition plank;
+				plank.defName = name;
+				plank.category = assets::ItemCategory::RawMaterial;
+				plank.placement.groups = {"planks"};
+				plank.capabilities.carryable = assets::CarryableCapability{};
+				plank.itemProperties = assets::ItemProperties{};
+				plank.itemProperties->stackSize = 100;
+				plank.itemProperties->color.emplace();
+				definitions.registerTestDefinition(std::move(plank));
+			}
+			assets::RecipeDef recipe;
+			recipe.defName = "PlankStool";
+			recipe.skillDefName = "Woodworking";
+			recipe.inputs = {{.count = 4, .group = "planks"}};
+			assets::RecipeRegistry::Get().registerTestRecipe(recipe);
+			const EntityID ann = colonist();
+			const EntityID bench = station();
+			*world.getComponent<WorkQueue>(bench) = WorkQueue{};
+			world.getComponent<WorkQueue>(bench)->addJob("PlankStool");
+			const auto lies = [&](const char* plank, glm::vec2 at) {
+				pile(plank, at, 3);
+				knows(ann, plank, at);
+			};
+			lies("Oak", {3.0F, 0.0F});
+			lies("Pine", {0.0F, 3.0F});
+			raiseGoals();
+			puts(ann, ChainEntryKind::Need, "human/sleep");
+			EXPECT_EQ(why("woodworking").missing, (std::vector<MissingForWork>{{.group = "planks"}}));
+
+			lies("Oak", {6.0F, 0.0F});
+			lies("Pine", {0.0F, 6.0F});
+			raiseGoals();
+			EXPECT_NE(why("woodworking").stall, WorkStall::Missing);
+			const OpenWorkCount count = countOpenWork(world, library());
+			EXPECT_TRUE(count.missingGroup.empty());
+			EXPECT_EQ(
+				std::ranges::count_if(count.work, [&](const OpenWork& work) { return work.item == definitions.getDefNameId("Oak") || work.item == definitions.getDefNameId("Pine"); }),
+				1
+			);
 		}
 
 		TEST_F(WorkHistoryTest, HoursAreSampledFromTheRowEachColonistIsOnAndForgottenWithTheConfig) {

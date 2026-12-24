@@ -616,6 +616,28 @@ public:
 
 	[[nodiscard]] const char* name() const override { return "AIDecision"; }
 
+	/// Somebody who could fetch goods: where he is and on what ground, and what he knows of and has found no way to.
+	struct Fetcher {
+		EntityID					  colonist = kInvalidEntity;
+		world::WorldPoint			  position;
+		const struct SourceReachMemo* reach = nullptr;
+		const struct Memory*		  memory = nullptr;
+		geometry::nav::ComponentLabel label = geometry::nav::kNoComponent;
+		float						  radius = 0.0F;
+	};
+	/// Into `listed`, whoever the player lets carry `item` in to anything. With no mesh each is on no ground.
+	void listFetchers(uint32_t item, std::vector<Fetcher>& listed) const;
+	/// One of `listed` can get to the goods filed as `goods` at `at`, as far as is known: there is somewhere on his ground to
+	/// stand beside them (standsBesideGoods), and he holds no verdict on them. A wall splits no component, so goods behind
+	/// one are out only once a fetcher has found no way there, and in again for another who knows of them and hasn't.
+	/// `stored`: in a storage container, which every colonist knows of once one does; a pile he has to know himself.
+	[[nodiscard]] bool someoneCanFetch(std::span<const Fetcher> listed, const PlaceKey& goods, world::WorldPoint at, bool stored) const;
+
+	/// Into `listed`, by id, the colony's members who can bring goods to `destination`, a station or a building site at
+	/// `at`, as far as is known: within kWorkDistanceLimitMeters of it or already on work for it, with somewhere on their
+	/// ground to stand beside it, and holding no verdict on it.
+	void listWhoCanSupply(EntityID destination, world::WorldPoint at, std::vector<EntityID>& listed) const;
+
 private:
 	/// Check if entity should re-evaluate its current task
 	/// @param entity Whose task it is
@@ -716,7 +738,8 @@ private:
 	askRouteEnd(world::WorldPoint from, geometry::nav::ComponentLabel his, float radius, world::WorldPoint target) const;
 
 	/// Whether a colonist of `radius` on the ground labelled `label` has somewhere to stand to take `goods`, wherever on that
-	/// ground he is: in the use areas of the storage container they are in (`stored`), else NavigationSystem::hasStandPointOn.
+	/// ground he is: in the use areas of the storage container or station they are in (`stored`), else
+	/// NavigationSystem::hasStandPointOn.
 	[[nodiscard]] bool standsBesideGoods(geometry::nav::ComponentLabel label, float radius, world::WorldPoint goods, bool stored) const;
 
 	/// askRouteEnd, answered once per target per decision (m_routeEnds), whichever option or query asks.
@@ -1316,17 +1339,12 @@ private:
 		uint32_t all = 0;
 		uint32_t spare = 0;
 	};
-	/// The units of `item` in storage near him that nobody has claimed and someone can fetch (someoneCanFetch).
+	/// The units of `item` in storage near him that nobody has claimed and one of fetchers can fetch.
 	[[nodiscard]] StoredUnits countStored(const ChainDecision& decision, uint32_t item);
 
-	/// Into fetchers, whoever the player lets carry `item` in to anything; the deciding colonist when that is nobody. None
-	/// with no mesh, when nothing is known to be out of reach. Listed once for an item asked about again.
-	void listFetchers(const ChainDecision& decision, uint32_t item);
-	/// One of fetchers can get to the goods filed as `goods` at `at`, as far as is known: there is somewhere on his ground to
-	/// stand beside them (standsBesideGoods), and he holds no verdict on them. A wall splits no component, so goods behind
-	/// one are out only once a fetcher has found no way there, and in again for another who knows of them and hasn't.
-	/// `stored`: in a storage container, which every colonist knows of once one does; a pile he has to know himself.
-	[[nodiscard]] bool someoneCanFetch(const ChainDecision& decision, const PlaceKey& goods, world::WorldPoint at, bool stored);
+	/// Into fetchers, whoever could fetch `item` (listFetchers); the deciding colonist when that is nobody. Listed once for
+	/// an item asked about again.
+	void findFetchers(const ChainDecision& decision, uint32_t item);
 
 	/// Offer work entry `workIndex`, whose goals are marks, for the marks nearest the colonist that he could take, as far
 	/// out as a mark could still be the one selected (GoalTaskRegistry::forEachMarkedPlaceNearestFirst).
@@ -1711,13 +1729,7 @@ private:
 	/// The deciding colonist's shortfalls (cutShortfallOf), and the piles one has been counted from; reused across colonists.
 	std::vector<CutShortfall>	 cutShortfalls;
 	std::unordered_set<PlaceKey> countedPiles;
-	/// Whoever could fetch `fetchedItem` (listFetchers), 0 before the decision asks.
-	struct Fetcher {
-		const struct SourceReachMemo* reach = nullptr;
-		const struct Memory*		  memory = nullptr;
-		geometry::nav::ComponentLabel label = geometry::nav::kNoComponent;
-		float						  radius = 0.0F;
-	};
+	/// Whoever could fetch `fetchedItem` (findFetchers), 0 before the decision asks.
 	std::vector<Fetcher> fetchers;
 	uint32_t			 fetchedItem = 0;
 #ifdef DEVELOPMENT_BUILD

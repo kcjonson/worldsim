@@ -10,6 +10,8 @@
 #include <ecs/systems/TimeSystem.h>
 
 #include <assets/AssetRegistry.h>
+#include <assets/RecipeDef.h>
+#include <assets/RecipeRegistry.h>
 
 #include <algorithm>
 #include <cctype>
@@ -76,7 +78,11 @@ namespace world_sim {
 			const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 			std::vector<std::string>	 names;
 			for (const ecs::MissingForWork& each : missing) {
-				names.push_back(each.item != 0 ? registry.labelOf(registry.getDefName(each.item)) : each.tool);
+				names.push_back(
+					each.item != 0		  ? registry.labelOf(registry.getDefName(each.item))
+					: !each.group.empty() ? assets::RecipeRegistry::labelOf(assets::RecipeInput{.group = each.group})
+										  : each.tool
+				);
 			}
 			std::ranges::sort(names);
 			const auto repeats = std::ranges::unique(names);
@@ -116,7 +122,7 @@ namespace world_sim {
 				case ecs::WorkStall::NobodyAllowed: return "Not allowed";
 				case ecs::WorkStall::YetToLook: return "Hasn't looked yet";
 				case ecs::WorkStall::Missing:
-					return (reason.missing.front().item == 0 ? "Has no " : "Missing ") + missingNames(reason.missing);
+					return (!reason.missing.front().tool.empty() ? "Has no " : "Missing ") + missingNames(reason.missing);
 				case ecs::WorkStall::NotReady: return "Not ready yet";
 				case ecs::WorkStall::NoRoom: return "No room";
 				case ecs::WorkStall::Unseen: return "Hasn't seen it";
