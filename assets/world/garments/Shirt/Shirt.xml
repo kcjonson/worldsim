@@ -18,6 +18,7 @@
       <carryable quantity="1"/>
     </capabilities>
     <garment fits="Human" wornIn="Tops" type="Shirts" materialGroup="cloth">
+      <effect name="warmth" value="4"/>
       <color name="main"/>
       <color name="collar" shade="0.84"/>
       <color name="trim" shade="0.62"/>

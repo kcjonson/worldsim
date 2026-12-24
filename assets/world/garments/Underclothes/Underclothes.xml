@@ -14,6 +14,7 @@
       <carryable quantity="1"/>
     </capabilities>
     <garment fits="Human" wornIn="Underwear" materialGroup="cloth">
+      <effect name="warmth" value="3"/>
       <color name="main"/>
       <color name="seam" shade="0.72"/>
       <slot name="body" loose="0.006"/>

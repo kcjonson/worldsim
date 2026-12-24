@@ -14,6 +14,7 @@
       <carryable quantity="1"/>
     </capabilities>
     <garment fits="Human" wornIn="Footwear" materialGroup="leather">
+      <effect name="warmth" value="1"/>
       <color name="main"/>
       <color name="sole" shade="0.55"/>
       <slot name="left-foot" loose="0.008"/>
