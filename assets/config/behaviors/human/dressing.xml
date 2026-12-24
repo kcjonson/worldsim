@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Changing clothes: a colonist who has garments to put on or take off goes through them between jobs, one chain a
+     garment. See /docs/technical/queries-and-chains.md (Changing clothes). -->
+<behavior id="dressing" label="Changing clothes">
+  <!-- putAwayWithin is metres. -->
+  <changeClothes putOn="put_on" takeOff="take_off" putAway="put_away" takeBack="take_back" rung="own_unfinished_work"
+                 putAwayWithin="30"/>
+
+  <chain id="put_on">
+    <go to="target"/>
+    <do action="take" claims="use"/>
+    <do action="put_on"/>
+  </chain>
+  <chain id="take_off">
+    <do action="take_off" on="target"/>
+  </chain>
+  <!-- What came off is on them, or beside them when there was nowhere on them for it. -->
+  <chain id="put_away">
+    <go to="target"/>
+    <do action="take" claims="use"/>
+    <go to="destination"/>
+    <do action="deposit"/>
+  </chain>
+  <!-- What they set down for a garment, for want of a free hand or slot. -->
+  <chain id="take_back">
+    <go to="target"/>
+    <do action="take" claims="use"/>
+  </chain>
+</behavior>

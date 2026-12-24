@@ -24,6 +24,7 @@
 #include "../TargetIdentity.h"
 #include "../WorkServices.h"
 #include "../components/DecisionTrace.h"
+#include "../components/Inventory.h"
 #include "../components/Memory.h"
 #include "../components/MemoryQueries.h"
 #include "../components/Needs.h"
@@ -258,10 +259,10 @@ struct ChainOffer {
 	[[nodiscard]] bool searches() const { return idleRow != nullptr && needs != 0; }
 };
 
-/// A need's chain, a player's order, or an episode keeps the colonist's suspended work record, so he goes back to that
-/// work after it; any other chain discards it.
+/// A need's chain, a player's order, an episode, or a change of clothes keeps the colonist's suspended work record, so he
+/// goes back to that work after it; any other chain discards it.
 [[nodiscard]] inline bool keepsSuspendedWork(const ChainOffer& offer) {
-	return offer.needs != 0 || offer.kind == ChainEntryKind::Order || offer.kind == ChainEntryKind::LowMood;
+	return offer.needs != 0 || offer.kind == ChainEntryKind::Order || offer.kind == ChainEntryKind::LowMood || offer.kind == ChainEntryKind::Change;
 }
 
 /// The running chain is the offered option by the identity rule (queries-and-chains.md, The runner): the entry, the goal,
@@ -287,6 +288,13 @@ struct ChainOffer {
 /// `containers`; the number returned moves whenever what they list does.
 uint64_t listStorageContainers(
 	World& world, const assets::AssetRegistry& registry, ColonyStorageKnowledge& knowledge, std::vector<queries::KnownStorageContainer>& containers
+);
+
+/// What is in the packs `colonist` laid by to sleep, where they lie, as listStorageContainers lists a storage container:
+/// theirs alone to take from, with no storage goal, no minimum, and no knowing of it but their own. Costs a look for the
+/// pack while there is one.
+uint64_t listOwnPack(
+	const World& world, const assets::AssetRegistry& registry, EntityID colonist, std::vector<queries::KnownStorageContainer>& rows
 );
 
 /// The chance per game hour of an episode at `mood`, the curve slid up the mood axis by `shift`: 0 at the roll's line
@@ -428,6 +436,9 @@ public:
 
 	/// The roster card's text for the low-mood behavior whose episode `task` runs (its `card`); none for any other task.
 	[[nodiscard]] const std::string* lowMoodCardOf(const Task& task) const;
+
+	/// What the player reads for the change of clothes `task` runs, its behavior's label; none for any other task.
+	[[nodiscard]] const std::string* changeLabelOf(const Task& task) const;
 
 	/// The toast an episode's act raises: its behavior's level, and its label with `{target}` named ("Venting to Rin"),
 	/// which the player reads under the colonist's name (mood.md, Toasts and alerts).
@@ -844,6 +855,13 @@ private:
 			std::optional<assets::StepFill> fill;
 		};
 		std::vector<LowMoodBehavior> lowMood;
+		struct ChangeClothes {
+			/// The row as the wired library holds it.
+			const assets::ChangeClothesRow* row = nullptr;
+			const char*						label = "";
+		};
+		/// How it changes clothes; none for a creature that never does.
+		std::optional<ChangeClothes> changeClothes;
 	};
 
 	/// Per work entry, what its options read beyond the entry, resolved once when the library is wired.
@@ -949,6 +967,17 @@ private:
 		float secondsPerMeter = 0.0F;
 		/// His column of the player's work table, found with the runner; null while nothing is set in it.
 		const struct WorkPriorities* priorities = nullptr;
+		/// What he can take out of the pack he laid by to sleep (listOwnPack), and its stamp; found with the runner.
+		std::vector<queries::KnownStorageContainer> ownPack;
+		uint64_t									ownPackStamp = 0;
+		/// What he carries once that pack is on again (withLaidByPacks), as he puts it on before any work; none laid by, nothing.
+		std::optional<Inventory> dressed;
+		/// What room for work is judged by, whether his pack is on him or beside his bed: read here and nowhere else, or work
+		/// he has room for only without the pack gets him up to dress and lie down again.
+		[[nodiscard]] const Inventory& forWork() const { return dressed.has_value() ? *dressed : inventory; }
+		/// Garments he was to put away that no storage container takes any more: they stay with him, or lie where he stands
+		/// (settleGarments).
+		std::vector<EntityID> garmentsToSettle;
 		/// A search the selection came to drew no point that will do.
 		bool searchDrewNothing = false;
 		/// And ended the selection with nothing selected, for him to draw again at the next decision: the search row's label.
@@ -1040,6 +1069,27 @@ private:
 		const ChainDecision& decision, const CreatureChains& creature, std::size_t row, uint8_t tier, NeedMask searchedNeeds,
 		struct DecisionTrace& trace
 	);
+	/// The first step of his change of clothes (ClothesChange) that can be done now, between jobs: nothing while he is at a
+	/// need, work, an order, or an episode, or would only go to sleep after it (staysForSleep). A sleeper that work is about
+	/// to get up dresses first. Steps with nothing left to do are dropped.
+	void addChangeOption(ChainDecision& decision, const CreatureChains& creature, struct DecisionTrace& trace);
+	/// He sleeps, or sleep is among the options in `trace`, and no work he could take ranks above it: he stays as he is, or
+	/// would put on what he takes off again for bed.
+	[[nodiscard]] bool staysForSleep(const ChainDecision& decision, struct DecisionTrace& trace);
+	/// What a step of his change of clothes comes to at this decision, and why it is over when it could not be done.
+	struct StepOutlook {
+		enum class Kind : uint8_t { Offered, NotNow, Over };
+		Kind		kind = Kind::Over;
+		const char* givenUp = nullptr;
+	};
+	/// Each judges its step and changes nothing; `offer` takes the step's targets when it is Offered. The first is for what
+	/// he goes to and takes up, to put on or to have back; `last` says no other step can still make room for it.
+	[[nodiscard]] StepOutlook outlookOnFetching(const ChainDecision& decision, const struct ClothesStep& step, bool last, ChainOffer& offer);
+	[[nodiscard]] StepOutlook outlookOnPutAway(
+		ChainDecision& decision, const struct ClothesStep& step, const assets::ChangeClothesRow& row, bool last, ChainOffer& offer
+	);
+	/// Let `decision`'s garmentsToSettle go where they stay. True when there were any, so he decides again on what he holds.
+	bool settleGarments(const ChainDecision& decision, struct Inventory& inventory);
 	void addWorkOptions(const ChainDecision& decision, struct DecisionTrace& trace);
 	/// The order the colonist holds, on the player_order rung until its work is under way and on own_unfinished_work
 	/// from then, put down or not; an order whose chain has ended, or that cannot be done, is dropped instead.
@@ -1125,8 +1175,9 @@ private:
 	/// rung it waits.
 	void settleUnstartedOrder(EntityID colonist, const struct DecisionTrace& trace, const EvaluatedOption* selected);
 	/// `task` runs an order's chain whose order `colonist` no longer holds (replaced or dropped), or an episode's chain whose
-	/// episode he no longer holds (ended by its own `<ends>`): no hold keeps it.
-	[[nodiscard]] bool runsAnOrderOrEpisodeNotHeld(EntityID colonist, const Task& task) const;
+	/// episode he no longer holds (ended by its own `<ends>`), or a change of clothes whose step was taken back: no hold keeps
+	/// it.
+	[[nodiscard]] bool runsWhatIsNoLongerHeld(EntityID colonist, const Task& task) const;
 
 	/// Offer work entry `workIndex` for `goal`, once for each item it is offered for (collectWorkItems), while the goal is
 	/// offered: available, or a root waiting on its materials for work that brings goods to it or crafts, its root
@@ -1238,6 +1289,10 @@ private:
 	};
 	/// The station's reading, worked out the first time a colonist asks in an update (m_craftStations).
 	const CraftStationReading& craftStationReading(EntityID station, world::WorldPoint goalPosition);
+
+	/// Units of `item` one take for work lifts (pickupUnitsThatFit), judged with everything of his on him
+	/// (ChainDecision::forWork).
+	[[nodiscard]] uint32_t liftForWork(const ChainDecision& decision, uint32_t item) const;
 
 	/// A work option's planned amount and a cut's expected yield, from its source; NoRoom at zero. `containerRoom` is a
 	/// storage root's room net of others' inbound, unbounded toward any other root.

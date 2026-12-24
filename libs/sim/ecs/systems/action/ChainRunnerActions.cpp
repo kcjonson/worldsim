@@ -9,6 +9,7 @@
 #include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"
 #include "../../Ownership.h"
+#include "../../WhereItGoes.h"
 #include "../../WorkServices.h"
 #include "../../World.h"
 #include "../../components/Action.h"
@@ -27,6 +28,7 @@
 #include "../ColonyStock.h"
 
 #include <assets/AssetRegistry.h>
+#include <assets/figure/FigureDef.h>
 
 #include <cedar/utils/Log.h>
 
@@ -53,6 +55,7 @@ namespace ecs {
 		const auto& registry = assets::AssetRegistry::Get();
 		const auto* packaged = target.entity() != kInvalidEntity ? world->getComponent<Packaged>(target.entity()) : nullptr;
 		const auto* def = registry.getDefinitionById(target.defNameId);
+		const auto* garment = def != nullptr ? def->garment.get() : nullptr;
 		const bool	pile = target.kind() == ChainTarget::Kind::Thing && def != nullptr && def->capabilities.carryable.has_value() &&
 						  !def->capabilities.harvestable.has_value();
 		for (const auto& member : group.members) {
@@ -62,6 +65,8 @@ namespace ecs {
 			}
 			const bool matches = (on->kind == assets::ActionTarget::Kind::Packaged && packaged != nullptr) ||
 								 (on->kind == assets::ActionTarget::Kind::LooseItem && pile) ||
+								 (on->kind == assets::ActionTarget::Kind::Clothes && garment != nullptr && !garment->armour) ||
+								 (on->kind == assets::ActionTarget::Kind::Armour && garment != nullptr && garment->armour) ||
 								 (on->kind == assets::ActionTarget::Kind::Capability && packaged == nullptr &&
 				 (target.kind() == ChainTarget::Kind::StorageContainer ? on->capability == assets::CapabilityType::Storage
 																	   : registry.hasCapability(target.defNameId, on->capability)));
@@ -113,6 +118,8 @@ namespace ecs {
 		bool crafts = false;
 		bool installs = false;
 		bool kills = false;
+		bool wears = false;
+		bool undresses = false;
 		bool bySleepQuality = false;
 		bool onTarget = false;
 		bool consumes = false;
@@ -123,6 +130,9 @@ namespace ecs {
 			crafts = crafts || std::holds_alternative<CraftRow>(row);
 			installs = installs || std::holds_alternative<InstallRow>(row);
 			kills = kills || std::holds_alternative<KillRow>(row);
+			wears = wears || std::holds_alternative<WearRow>(row);
+			const auto* undress = std::get_if<UndressRow>(&row);
+			undresses = undresses || (undress != nullptr && !undress->gear);
 			consumes = consumes || std::holds_alternative<ConsumeRow>(row);
 			if (const auto* restore = std::get_if<RestoreRow>(&row)) {
 				bySleepQuality = bySleepQuality || restore->bySleepQuality;
@@ -178,6 +188,11 @@ namespace ecs {
 			const DoStart kill = buildKill(actor, target, started);
 			if (kill != DoStart::Started) {
 				return kill;
+			}
+		} else if (wears || undresses) {
+			const DoStart change = buildChangeOfClothes(actor, target, wears, started);
+			if (change != DoStart::Started) {
+				return change;
 			}
 		}
 		if (values.holdsTarget && target.kind() == ChainTarget::Kind::Mover) {
@@ -236,9 +251,11 @@ namespace ecs {
 		// The goods already carried beyond what the chain was handed, what he held when the work was offered, and what it
 		// has taken: the take is done as having lifted them, before anything about the source is asked. A chain whose goal
 		// wants no item (a site clear) carries nothing toward it, so whatever it holds is never its take.
+		// A garment to put on goes on from wherever on him it is.
+		const bool changing = progress.entryKind == ChainEntryKind::Change;
 		if (target.uniqueItem != kInvalidEntity) {
 			const auto isInHand = [&target](const std::optional<ItemStack>& hand) { return hand.has_value() && hand->uniqueItem == target.uniqueItem; };
-			if (isInHand(actor.inventory.leftHand) || isInHand(actor.inventory.rightHand)) {
+			if (isInHand(actor.inventory.leftHand) || isInHand(actor.inventory.rightHand) || (changing && holdsItem(actor.inventory, target.uniqueItem))) {
 				alreadyHeld = {.item = target.item, .quantity = 1, .uniqueItem = target.uniqueItem};
 				return DoStart::AlreadyHeld;
 			}
@@ -252,7 +269,11 @@ namespace ecs {
 			}
 		}
 
-		const bool tool = toolFetchOf(*chainWiring.library, progress) != nullptr;
+		if (changing) {
+			makeRoomForGarment(actor, target.uniqueItem);
+		}
+		// A garment to put on is no cargo either: its weight is no reason to leave it.
+		const bool asEquipment = changing || toolFetchOf(*chainWiring.library, progress) != nullptr;
 		const auto amountOf = [&](uint32_t item) -> uint32_t {
 			if (step.amount == assets::StepAmount::Carried) {
 				return carriedForChain(actor, item);
@@ -281,7 +302,7 @@ namespace ecs {
 		};
 
 		if (target.kind() == ChainTarget::Kind::StorageContainer) {
-			if (world->getComponent<Inventory>(target.entity()) == nullptr || world->hasComponent<Packaged>(target.entity())) {
+			if (goodsAt(*world, target.entity()) == nullptr || world->hasComponent<Packaged>(target.entity())) {
 				LOG_DEBUG(
 					Engine, "[Chain] Storage container %llu is gone or being moved", static_cast<unsigned long long>(target.entity())
 				);
@@ -302,7 +323,7 @@ namespace ecs {
 				if (target.uniqueItem != kInvalidEntity) {
 					return !keepsMinimum || isBeyondMinimum(*world, registry, target.entity(), target.uniqueItem) ? 1U : 0U;
 				}
-				const uint32_t held = sharedQuantity(*world, *world->getComponent<Inventory>(target.entity()), registry.getDefName(item), claimedItems());
+				const uint32_t held = sharedQuantity(*world, *goodsAt(*world, target.entity()), registry.getDefName(item), claimedItems());
 				if (sizedHere) {
 					return sizeHere(item, held);
 				}
@@ -345,7 +366,7 @@ namespace ecs {
 			withdraw.sourceStorageId = static_cast<uint64_t>(target.entity());
 			withdraw.uniqueItem = target.uniqueItem;
 			withdraw.leavesMinimum = keepsMinimum;
-			withdraw.asEquipment = tool;
+			withdraw.asEquipment = asEquipment;
 			started.rowTarget =withdraw;
 			return DoStart::Started;
 		}
@@ -421,7 +442,7 @@ namespace ecs {
 			collection.quantity = target.uniqueItem != kInvalidEntity ? 1U : quantity;
 			collection.uniqueItem = target.uniqueItem;
 			collection.destroySource = true;
-			collection.asEquipment = tool;
+			collection.asEquipment = asEquipment;
 		}
 		started.rowTarget =collection;
 		return DoStart::Started;
@@ -429,6 +450,19 @@ namespace ecs {
 
 	bool ActionSystem::buildPut(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target, Action& started) {
 		const ChainProgress& progress = actor.task.chain;
+		// A change of clothes puts away the one garment its option names, his own.
+		if (progress.entryKind == ChainEntryKind::Change) {
+			if (!holdsItem(actor.inventory, progress.target.uniqueItem) || !containerTakes(*world, actor.entity, target.entity(), progress.target.uniqueItem)) {
+				LOG_DEBUG(Engine, "[Chain] Its put has no garment to put away, or nowhere to put it");
+				return false;
+			}
+			started.rowTarget = PutReceiver{
+				.itemDefName = assets::AssetRegistry::Get().getDefName(progress.target.item),
+				.receiverEntityId = static_cast<uint64_t>(target.entity()),
+				.uniqueItem = progress.target.uniqueItem,
+			};
+			return true;
+		}
 		const uint32_t item = progress.takenItem != 0 ? progress.takenItem : progress.goal.item != 0 ? progress.goal.item : target.item;
 		if (item == 0 || target.entity() == kInvalidEntity || world->hasComponent<Packaged>(target.entity())) {
 			LOG_DEBUG(Engine, "[Chain] Its put has nothing to put, or nowhere to put it");

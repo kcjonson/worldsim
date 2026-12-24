@@ -1843,7 +1843,7 @@ namespace ecs::test {
 	TEST_F(ChainsTest, AnIdleRowIsOfferedOnlyWhileItsConditionHolds) {
 		const auto&	   rungs = assets::PriorityConfig::Get().decisionRungs();
 		const EntityID colonist = createTester({0.0F, 0.0F}, "Chooser");
-		// The idle rows offered, by their rank: 255 for the creature's first row as written, 254 for its second. A met
+		// The idle rows offered, by their rank: 254 for the creature's first row as written, 253 for its second. A met
 		// need's satisfied row sits on the idle rung too, and is no idle row.
 		const auto idleRanks = [&] {
 			std::vector<int> ranks;
@@ -1860,16 +1860,16 @@ namespace ecs::test {
 		};
 
 		world->update(kTick);
-		EXPECT_EQ(idleRanks(), (std::vector<int>{255, 254}));
+		EXPECT_EQ(idleRanks(), (std::vector<int>{254, 253}));
 		EXPECT_TRUE(running(colonist, "stroll")) << "warm, so the first idle row applies and ranks first";
 
 		setNeed(colonist, "temperature", 40.0F);
 		ASSERT_TRUE(decidesAgain());
-		EXPECT_EQ(idleRanks(), (std::vector<int>{254})) << "the first row is not offered to a cold creature, and the second keeps its place";
+		EXPECT_EQ(idleRanks(), (std::vector<int>{253})) << "the first row is not offered to a cold creature, and the second keeps its place";
 
 		setNeed(colonist, "temperature", 100.0F);
 		ASSERT_TRUE(decidesAgain());
-		EXPECT_EQ(idleRanks(), (std::vector<int>{255, 254}));
+		EXPECT_EQ(idleRanks(), (std::vector<int>{254, 253}));
 	}
 
 	// A condition that does not parse is one load error naming the file, the entry, and the row, however many creatures

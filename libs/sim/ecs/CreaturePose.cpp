@@ -48,6 +48,68 @@ namespace ecs {
 			return furthest;
 		}
 
+		/// The pose of `entity` at what its chain's step is on, playing `motion` unless the item there names its own.
+		[[nodiscard]] CreaturePose poseAtTarget(const World& world, EntityID entity, const Task& task, std::string_view motion) {
+			CreaturePose pose{.motion = motion};
+
+			const ChainTarget&		target = task.chain.stepTarget;
+			const ChainTarget::Kind kind = target.kind();
+			if (kind != ChainTarget::Kind::Thing && kind != ChainTarget::Kind::Entity) {
+				return pose;
+			}
+			const auto*		location = world.getComponent<Location>(entity);
+			const glm::vec2 toTarget = location != nullptr ? world::offset(location->point, target.position) : glm::vec2{0.0F};
+			const bool		apart = glm::length(toTarget) > kFacingMinimumMeters;
+			// He faces what he works on, whichever way he walked up to it.
+			if (!pose.motion.empty() && apart) {
+				pose.turnRadians = turnToward(toTarget);
+			}
+
+			// The item installed there says what it is: a goal's target (a craft at its station) names what the goal is
+			// for, which need not be the item.
+			const auto*					  items = world.tryGetSystem<PlacedItemSystem>();
+			const PlacedItemIndex::Entry* item = items != nullptr ? items->items().installedAt(target.position) : nullptr;
+			if (item == nullptr) {
+				return pose;
+			}
+			const assets::AssetRegistry&   registry = assets::AssetRegistry::Get();
+			const uint32_t				   defNameId = registry.getDefNameId(item->defName);
+			const assets::AssetDefinition* def = registry.getDefinitionById(defNameId);
+			if (def == nullptr || !def->usePose.has_value()) {
+				return pose;
+			}
+			const assets::UsePose& use = *def->usePose;
+			pose.motion = use.motion;
+			if (use.point.has_value()) {
+				pose.point = item->position + turned(*use.point, item->turnRadians);
+			}
+			if (use.facingRadians.has_value()) {
+				pose.turnRadians = item->turnRadians + *use.facingRadians;
+			} else if (apart) {
+				pose.turnRadians = turnToward(toTarget);
+			}
+			if (use.restTopMeters.has_value()) {
+				pose.restsOn = CreaturePose::RestsOn{
+					.defNameId = defNameId,
+					.position = item->position,
+					.turnRadians = item->turnRadians,
+					.topMeters = *use.restTopMeters,
+					.cover = use.cover.has_value() ? &*use.cover : nullptr,
+				};
+			}
+			if (use.hands.has_value()) {
+				pose.handSurfaceMeters = use.hands->topMeters;
+				pose.handForwardMeters = kHandReachMeters;
+				if (pose.turnRadians.has_value() && location != nullptr) {
+					// In the item's frame: where he stands, and the way he faces.
+					const glm::vec2 standing = turned(world::offset(item->position, pose.point.value_or(location->point)), -item->turnRadians);
+					const glm::vec2 ahead = turned({0.0F, 1.0F}, *pose.turnRadians - item->turnRadians);
+					pose.handForwardMeters = handForwardMeters(use.hands->outline, standing, ahead);
+				}
+			}
+			return pose;
+		}
+
 	} // namespace
 
 	float turnToward(glm::vec2 direction) {
@@ -65,64 +127,12 @@ namespace ecs {
 		if (action == nullptr || !action->isActive() || task == nullptr || task->state != TaskState::Arrived) {
 			return {};
 		}
-		CreaturePose pose{.motion = action->values->motion};
+		return poseAtTarget(world, entity, *task, action->values->motion);
+	}
 
-		const ChainTarget&		target = task->chain.stepTarget;
-		const ChainTarget::Kind kind = target.kind();
-		if (kind != ChainTarget::Kind::Thing && kind != ChainTarget::Kind::Entity) {
-			return pose;
-		}
-		const auto*		location = world.getComponent<Location>(entity);
-		const glm::vec2 toTarget = location != nullptr ? world::offset(location->point, target.position) : glm::vec2{0.0F};
-		const bool		apart = glm::length(toTarget) > kFacingMinimumMeters;
-		// He faces what he works on, whichever way he walked up to it.
-		if (!pose.motion.empty() && apart) {
-			pose.turnRadians = turnToward(toTarget);
-		}
-
-		// The item installed there says what it is: a goal's target (a craft at its station) names what the goal is
-		// for, which need not be the item.
-		const auto*					  items = world.tryGetSystem<PlacedItemSystem>();
-		const PlacedItemIndex::Entry* item = items != nullptr ? items->items().installedAt(target.position) : nullptr;
-		if (item == nullptr) {
-			return pose;
-		}
-		const assets::AssetRegistry&   registry = assets::AssetRegistry::Get();
-		const uint32_t				   defNameId = registry.getDefNameId(item->defName);
-		const assets::AssetDefinition* def = registry.getDefinitionById(defNameId);
-		if (def == nullptr || !def->usePose.has_value()) {
-			return pose;
-		}
-		const assets::UsePose& use = *def->usePose;
-		pose.motion = use.motion;
-		if (use.point.has_value()) {
-			pose.point = item->position + turned(*use.point, item->turnRadians);
-		}
-		if (use.facingRadians.has_value()) {
-			pose.turnRadians = item->turnRadians + *use.facingRadians;
-		} else if (apart) {
-			pose.turnRadians = turnToward(toTarget);
-		}
-		if (use.restTopMeters.has_value()) {
-			pose.restsOn = CreaturePose::RestsOn{
-				.defNameId = defNameId,
-				.position = item->position,
-				.turnRadians = item->turnRadians,
-				.topMeters = *use.restTopMeters,
-				.cover = use.cover.has_value() ? &*use.cover : nullptr,
-			};
-		}
-		if (use.hands.has_value()) {
-			pose.handSurfaceMeters = use.hands->topMeters;
-			pose.handForwardMeters = kHandReachMeters;
-			if (pose.turnRadians.has_value() && location != nullptr) {
-				// In the item's frame: where he stands, and the way he faces.
-				const glm::vec2 standing = turned(world::offset(item->position, pose.point.value_or(location->point)), -item->turnRadians);
-				const glm::vec2 ahead = turned({0.0F, 1.0F}, *pose.turnRadians - item->turnRadians);
-				pose.handForwardMeters = handForwardMeters(use.hands->outline, standing, ahead);
-			}
-		}
-		return pose;
+	CreaturePose poseToSleepIn(const World& world, EntityID entity) {
+		const auto* task = world.getComponent<Task>(entity);
+		return task != nullptr ? poseAtTarget(world, entity, *task, {}) : CreaturePose{};
 	}
 
 } // namespace ecs

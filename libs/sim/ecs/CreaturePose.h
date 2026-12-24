@@ -60,6 +60,10 @@ namespace ecs {
 	/// definition has a <usePose>, the item's; otherwise the action's motion, turned toward what it works on.
 	[[nodiscard]] CreaturePose creaturePose(const World& world, EntityID entity);
 
+	/// The pose `entity`, whose walk to where it will sleep has ended, takes once it sleeps: creaturePose's, before the sleep
+	/// begins. With no item there, no more than that it lies where it stands.
+	[[nodiscard]] CreaturePose poseToSleepIn(const World& world, EntityID entity);
+
 	/// The turn that faces along `direction` (metres, +y down the screen).
 	[[nodiscard]] float turnToward(glm::vec2 direction);
 

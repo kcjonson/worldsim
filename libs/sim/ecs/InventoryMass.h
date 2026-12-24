@@ -261,6 +261,40 @@ namespace ecs {
 		return goods;
 	}
 
+	/// The pack slot that makes way for its owner's garment, which stays with them: the last counted stack, food only when
+	/// there is nothing else. A thing with an id never goes.
+	[[nodiscard]] inline std::optional<size_t> slotToMakeWay(const Inventory& inv, const assets::AssetRegistry& registry) {
+		for (const bool food : {false, true}) {
+			for (size_t slot = inv.items.size(); slot-- > 0;) {
+				const auto* def = registry.getDefinition(inv.items[slot].defName);
+				if (inv.items[slot].uniqueItem == kInvalidEntity && (def != nullptr && def->isEdible()) == food) {
+					return slot;
+				}
+			}
+		}
+		return std::nullopt;
+	}
+
+	/// Whether what the hands hold can be put aside for an armful or a crate: a garment in them needs a belt slot, a free
+	/// pack slot, or one that makes way (slotToMakeWay), since it is never dropped for one.
+	[[nodiscard]] inline bool handsCanBeFreed(const Inventory& inv, const assets::AssetRegistry& registry) {
+		bool	 garment = false;
+		uint32_t held = 0;
+		for (const auto* hand : {&inv.leftHand, &inv.rightHand}) {
+			if (hand->has_value()) {
+				const auto* def = registry.getDefinition((*hand)->defName);
+				garment = garment || (def != nullptr && def->garment != nullptr);
+				++held;
+			}
+		}
+		if (!garment) {
+			return true;
+		}
+		const auto onBelt = static_cast<uint32_t>(std::ranges::count_if(inv.belt, [](const auto& slot) { return !slot.has_value(); }));
+		const auto counted = static_cast<uint32_t>(std::ranges::count(inv.items, kInvalidEntity, &ItemStack::uniqueItem));
+		return held <= onBelt + inv.freeSlots() + counted;
+	}
+
 	/// How many units of `defName` a pickup could lift right now: a two-hand good as an armful (growing
 	/// one of the same good, or seating a new one once held one-hand items are stowed, so an armful of
 	/// another good blocks it; pack slots don't bound it), anything else into the pack, bounded by weight
@@ -280,6 +314,9 @@ namespace ecs {
 			const uint32_t byWeight = massUnitsThatFit(inv.carryCapacityKg - carriedKg, massKg, UINT32_MAX);
 			return std::min(byWeight, inv.addableCount(defName, stackCap));
 		}
+		if (!handsCanBeFreed(inv, registry)) {
+			return 0;
+		}
 		for (const auto* hand : {&inv.leftHand, &inv.rightHand}) {
 			if (hand->has_value() && (*hand)->defName != defName && itemIsTwoHand(registry, (*hand)->defName)) {
 				return 0;
@@ -297,6 +334,9 @@ namespace ecs {
 			const uint32_t byWeight = massUnitsThatFit(inv.carryCapacityKg - carriedKg, registry.getItemMassKg(defName), UINT32_MAX);
 			return std::min(byWeight, inv.addableCount(defName));
 		}
+		if (!handsCanBeFreed(inv, registry)) {
+			return 0;
+		}
 		for (const auto* hand : {&inv.leftHand, &inv.rightHand}) {
 			if (hand->has_value() && (*hand)->defName != defName && itemIsTwoHand(registry, (*hand)->defName)) {
 				return 0;
@@ -310,8 +350,8 @@ namespace ecs {
 	/// A two-hand item already in the hands (an existing armful mirrored across both hands) is left
 	/// alone -- it can't be stowed anywhere, and a fresh two-hand pickup grows it rather than needing
 	/// free hands. A stowed tool (an axe) stays valid for the harvest tool-check once belted/packed, so
-	/// the colonist keeps working after stowing. `onDrop(goods)` performs the loose-ground drop
-	/// for whatever neither the belt nor the pack can take.
+	/// the colonist keeps working after stowing. `onDrop(goods)` gets rid of whatever neither the
+	/// belt nor the pack can take (storeOrDropHeld).
 	template <typename DropFn>
 	inline void stowHeldOneHandItemsToFreeHands(Inventory& inv, const assets::AssetRegistry& registry, DropFn&& onDrop) {
 		auto stowOne = [&](std::optional<ItemStack>& hand) {
@@ -334,7 +374,7 @@ namespace ecs {
 			}
 			// 2. Pack: only as many units as fit under the cargo cap, which a tool, being equipment, is no part of.
 			held.join(inv.addItem(held.split(tool ? held.quantity() : fits)));
-			// 3. Ground: whatever the belt and pack couldn't take drops at the colonist's feet.
+			// 3. What the belt and pack couldn't take goes.
 			if (!held.empty()) {
 				onDrop(std::move(held));
 			}

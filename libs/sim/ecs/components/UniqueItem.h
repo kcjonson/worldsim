@@ -16,6 +16,7 @@ namespace ecs {
 	struct UniqueItem {
 		std::string defName;
 		std::string material; ///< the item it was made of (WovenCloth), empty for a thing made of several
+		std::string putOnFor; ///< the condition a garment that is on was put on for; empty for none, and while it is off
 	};
 
 } // namespace ecs

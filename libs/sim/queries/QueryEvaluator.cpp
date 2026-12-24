@@ -1108,8 +1108,25 @@ namespace queries {
 			if (consideredStorage != nullptr && isOf(*consideredStorage)) {
 				return consideredStorage;
 			}
-			const auto row = std::ranges::find_if(world.storageContainers, isOf);
-			return row != world.storageContainers.end() ? &*row : nullptr;
+			for (const std::span<const KnownStorageContainer> rows : {world.storageContainers, ownPack()}) {
+				if (const auto row = std::ranges::find_if(rows, isOf); row != rows.end()) {
+					return &*row;
+				}
+			}
+			return nullptr;
+		}
+
+		/// The rows of the creature's laid-by pack this request may take from: their own tools are theirs to work with, but
+		/// nothing else in it is the colony's.
+		[[nodiscard]] std::span<const KnownStorageContainer> ownPack() const {
+			return !request.sharedOnly || !request.toolType.empty() ? world.ownPack : std::span<const KnownStorageContainer>{};
+		}
+
+		/// Each row a `<from container>` row reads.
+		template <typename Visit>
+		void eachStorageContainer(const Visit& visit) const {
+			std::ranges::for_each(world.storageContainers, visit);
+			std::ranges::for_each(ownPack(), visit);
 		}
 
 		// --- Pass-overs ---
@@ -1282,7 +1299,7 @@ namespace queries {
 		[[nodiscard]] uint32_t unitsClaimedById(const QueryCandidate& candidate, std::optional<ecs::ClaimHolder>& holder) const {
 			const assets::AssetDefinition* definition = evaluator.registry.getDefinitionById(candidate.item);
 			const auto* store = world.world != nullptr && world.claims != nullptr && definition != nullptr && definition->isUniqueItem()
-									? world.world->getComponent<ecs::Inventory>(candidate.entity())
+									? ecs::goodsAt(*world.world, candidate.entity())
 									: nullptr;
 			uint32_t	units = 0;
 			if (store == nullptr) {
@@ -1307,7 +1324,9 @@ namespace queries {
 			candidate.claimTarget = ecs::ClaimTarget::entity(candidate.uniqueItem);
 			candidate.wanted = 1;
 			candidate.left = 1;
-			const ecs::EntityID taker = request.sharedOnly ? ecs::kInvalidEntity : request.creature;
+			const std::span<const KnownStorageContainer> inPack = ownPack();
+			const bool	theirs = std::ranges::find(inPack, candidate.uniqueItem, &KnownStorageContainer::uniqueItem) != inPack.end();
+			const ecs::EntityID taker = request.sharedOnly && !theirs ? ecs::kInvalidEntity : request.creature;
 			if (world.world == nullptr || !ecs::mayTake(*world.world, taker, candidate.uniqueItem)) {
 				return PassOverReason::Owned;
 			}
@@ -1584,13 +1603,12 @@ namespace queries {
 				if (source.source != assets::CandidateSource::StorageContainer || source.fallback) {
 					continue;
 				}
-				for (const KnownStorageContainer& container : world.storageContainers) {
-					if (container.key != keepKey || !storageContainerWanted(source, container)) {
-						continue;
+				eachStorageContainer([&](const KnownStorageContainer& container) {
+					if (container.key == keepKey && storageContainerWanted(source, container)) {
+						considerStorageContainer(source, container, false);
+						storageContainerAsked = true;
 					}
-					considerStorageContainer(source, container, false);
-					storageContainerAsked = true;
-				}
+				});
 			}
 			if (storageContainerAsked) {
 				keptConsidered = KeptTarget{.kind = CandidateKind::StorageContainer, .identity = keepKey};
@@ -2302,11 +2320,11 @@ namespace queries {
 						if (placesBelow) {
 							break;
 						}
-						for (const KnownStorageContainer& container : world.storageContainers) {
+						eachStorageContainer([&](const KnownStorageContainer& container) {
 							if (storageContainerWanted(source, container)) {
 								considerStorageContainer(source, container, fallbackPhase);
 							}
-						}
+						});
 						break;
 					case assets::CandidateSource::Kind:
 						if (placesBelow || source.mover == 0) {
@@ -2476,6 +2494,7 @@ namespace queries {
 				.readyAt = firstReadyAt,
 				.verdictGeneration = request.reach != nullptr ? request.reach->verdictChanges().version() : 0,
 				.storageContainersStamp = world.storageContainersStamp,
+				.ownPackStamp = world.ownPackStamp,
 				.requestStamp = requestStamp,
 			};
 			if (passedOverClaimed) {
@@ -2499,7 +2518,7 @@ namespace queries {
 			const bool placeHolds = wait.position.has_value() ? *wait.position == request.position : wait.component == hisLabel;
 			return memory.worldEntityChanges.version() == wait.memoryVersion && world.now < wait.readyAt && claimsHold &&
 				   (request.reach != nullptr ? request.reach->verdictChanges().version() : 0) == wait.verdictGeneration &&
-				   world.storageContainersStamp == wait.storageContainersStamp && requestStamp == wait.requestStamp && epochHolds &&
+				   world.storageContainersStamp == wait.storageContainersStamp && world.ownPackStamp == wait.ownPackStamp && requestStamp == wait.requestStamp && epochHolds &&
 				   placeHolds;
 		}
 
