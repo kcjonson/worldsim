@@ -20,8 +20,10 @@ add_library(geometry
     globe/CornerView.cpp
     globe/Cutting.cpp
     globe/Frame.cpp
+    globe/PatchableMesh.cpp
     globe/Place.cpp
     globe/PlacePredicates.cpp
+    globe/SnappedOutline.cpp
     silhouette/Silhouette.cpp
     triangulation/ConstrainedDelaunay.cpp
     visibility/ForestDepth.cpp

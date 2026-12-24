@@ -20,25 +20,25 @@ namespace geometry::globe {
 
 			const Planet& planet;
 
-			static Orientation orientation(const Place& a, const Place& b, const Place& p) {
-				const Side side = sideOf(a, b, p);
+			static Orientation orientation(const Place& from, const Place& to, const Place& place) {
+				const Side side = sideOf(from, to, place);
 				return side == Side::Left ? Orientation::CounterClockwise
 										  : (side == Side::Right ? Orientation::Clockwise : Orientation::Collinear);
 			}
 
-			static InCircle inCircle(const Place& a, const Place& b, const Place& c, const Place& p) {
-				return globe::inCircle(a, b, c, p);
+			static InCircle inCircle(const Place& first, const Place& second, const Place& third, const Place& place) {
+				return globe::inCircle(first, second, third, place);
 			}
 
-			// The turn from a to p and the turn from a to b, as cross products, point the same way.
-			static bool sameWay(const Place& a, const Place& b, const Place& p) {
+			// The turns from `from` to the place and to `to`, as cross products, point the same way.
+			static bool sameWay(const Place& from, const Place& to, const Place& place) {
 				using Wide = WideInteger<4>;
 				const auto dot = [](const Place& first, const Place& second) {
 					return Wide(
 						Int128::product(first.x, second.x) + Int128::product(first.y, second.y) + Int128::product(first.z, second.z)
 					);
 				};
-				return (dot(a, a) * dot(b, p) - dot(a, p) * dot(b, a)).sign() > 0;
+				return (dot(from, from) * dot(to, place) - dot(from, place) * dot(to, from)).sign() > 0;
 			}
 
 			bool addFrame(std::vector<Place>& vertices) const {
@@ -70,11 +70,11 @@ namespace geometry::globe {
 	} // namespace
 
 	void buildConstrainedDelaunay(
-		const Planet&									planet,
-		const std::vector<Place>&						places,
+		const Planet&									 planet,
+		const std::vector<Place>&						 places,
 		const std::vector<std::array<std::uint32_t, 2>>& constraints,
-		CdtWorkspace&									workspace,
-		PlaceTriangulation&								out
+		CdtWorkspace&									 workspace,
+		PlaceTriangulation&								 out
 	) {
 		cdt::triangulate(PlaceKind{planet}, places, constraints, workspace, out);
 	}

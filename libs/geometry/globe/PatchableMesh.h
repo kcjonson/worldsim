@@ -1,0 +1,201 @@
+#pragma once
+
+#include "../core/PagedVector.h"
+#include "../nav/NavMesh.h"
+#include "../nav/PatchableMesh.h"
+#include "ConstrainedDelaunay.h"
+#include "Cutting.h"
+#include "Place.h"
+#include "PlacePredicates.h"
+#include "SnappedOutline.h"
+#include "SpaceGrid.h"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+// The ground of a round planet as a nav mesh that grows by patches. It answers what nav/PatchableMesh.h does and
+// shares its tags, ids and triangles, but not its way of patching.
+//
+// What the mesh holds depends only on the outlines in it, not on the order they came in:
+//   - Every outline's edges are cut against each other in one pass, by cutLines.
+//   - Ground is what is inside any outline that isn't blocked. Its edge is where that changes, and there is nothing in the
+//     mesh where one piece of ground runs on into the next.
+//   - The mesh's fixed edges are the links that are ground's edge, and those of a blocked outline with ground on either
+//     side. Its vertices are their ends. The rest is triangles.
+// Only four places exactly on one circle leave a diagonal to the order.
+//
+// A patch never cuts what was cut before. It cuts the drawn outlines' edges again: those that come near a changed one, and
+// for those to come out right the ones near them. No edge further off can change, so once is enough.
+
+namespace geometry::globe {
+
+	using NavOutline = nav::NavPolygon<Place>;
+
+	struct OutlineMove {
+		nav::RingId		   ring = nav::kNoRing;
+		std::vector<Place> corners;
+	};
+
+	struct PatchEdits {
+		std::vector<NavOutline>	 adds;
+		std::vector<nav::RingId> removes;
+		std::vector<OutlineMove> moves;
+	};
+
+	struct PatchReport {
+		std::vector<nav::RingId>		  added;	   // ids of the adds, in order; kNoRing for one refused
+		std::vector<nav::ChangedTriangle> changes;	   // every id touched, ascending, each once
+		std::int32_t					  refused = 0; // adds and moves SnappedOutline::canHold turned down
+		std::int64_t					  linesCut = 0;
+	};
+
+	class PatchableMesh {
+	  public:
+		explicit PatchableMesh(const Planet& planet);
+
+		// Edits that touch each other are made in one hole, and others one after another, so they may lie anywhere. One
+		// hole has to fit buildConstrainedDelaunay. A corner that isn't a place on this planet throws
+		// std::invalid_argument, and nothing is changed. A hole that can't be filled throws std::logic_error and leaves the
+		// mesh unfit for use; no input is known to do it.
+		PatchReport applyPatch(const PatchEdits& edits);
+
+		// Triangle and vertex ids are stable: a patch reuses those it frees, and leaves the rest as they were. Triangles run
+		// counter-clockwise seen from above. Their corridor widths are not filled in.
+		const std::vector<Place>&			 vertices() const { return places; }
+		const PagedVector<nav::NavTriangle>& triangles() const { return tris; }
+		bool								 triangleLive(std::int32_t triangle) const { return coverIds[index(triangle)] >= 0; }
+		std::int32_t						 liveTriangleCount() const { return liveTriangles; }
+
+		// The outline edges a triangle's edge lies on, ascending; none for an edge that isn't fixed. An outline's edge where
+		// ground runs on across it is not among them.
+		std::vector<nav::EdgeSource> edgeSources(std::int32_t triangle, int edge) const;
+
+		// The blocked outlines a triangle is inside, ascending, after kGroundToken.
+		const std::vector<nav::RingId>& cover(std::int32_t triangle) const { return covers[index(coverIds[index(triangle)])].rings; }
+
+		const NavOutline& outline(nav::RingId ring) const { return outlines[index(ring)]->drawn; }
+
+		// The live triangle that holds a place, its edges and corners included, the lowest id if several do. -1 off the mesh.
+		std::int32_t locate(const Place& place) const;
+
+		// Live triangles near a box, and maybe some that aren't, ascending.
+		std::vector<std::int32_t> trianglesNear(const SpaceBox& box) const { return triangleGrid.idsIn(box); }
+
+		// Moves on every patch, to a value no mesh has had before.
+		std::uint64_t epoch() const { return patchEpoch; }
+
+		// Checks all of it; the first thing wrong, or nothing.
+		std::string validate() const;
+
+	  private:
+		class Patch;
+
+		struct Outline {
+			NavOutline				  drawn;
+			SnappedOutline			  snapped;
+			SpaceBox				  box;
+			std::vector<std::int32_t> lines; // per edge
+		};
+
+		// An outline's edge, whole, as it was drawn.
+		struct Line {
+			nav::RingId	 ring = nav::kNoRing;
+			std::int32_t edge = 0;
+		};
+
+		// A piece of the cut, in the mesh or not.
+		struct Link {
+			Place						from; // the lesser of its two
+			Place						to;
+			std::vector<LinkSource>		sources; // by line id
+			bool						groundLeft = false;
+			bool						groundRight = false;
+			bool						fixed = false;	   // an edge of the mesh
+			std::array<std::int32_t, 2> halfEdges{-1, -1}; // the triangle edges on its left and right, as triangle * 3 + edge
+		};
+
+		struct Cover {
+			std::vector<nav::RingId> rings;
+			nav::FaceTags			 tags;
+			std::int32_t			 uses = 0;
+		};
+
+		using LinkEnds = std::pair<Place, Place>;
+		struct LinkHash {
+			std::size_t operator()(const LinkEnds& ends) const {
+				return std::hash<Place>{}(ends.first) * 31 + std::hash<Place>{}(ends.second);
+			}
+		};
+
+		static std::size_t index(std::int32_t id) { return static_cast<std::size_t>(id); }
+
+		bool blocked(const LinkSource& source) const {
+			return outlines[index(lines[index(static_cast<std::int32_t>(source.line))].ring)]->drawn.blocked;
+		}
+		// Whether a link's sources and ground make it an edge of the mesh.
+		bool		 belongs(const Link& link) const;
+		SpaceBox	 lineBox(std::int32_t line) const;
+		SpaceBox	 triangleBox(std::int32_t triangle) const;
+		const Place& corner(std::int32_t triangle, int at) const { return places[tris[index(triangle)].v[static_cast<std::size_t>(at)]]; }
+
+		bool groundBeside(const Place& from, const Place& to, Side side) const;
+		// For a triangle no fixed edge enters.
+		bool					 groundIn(std::int32_t triangle) const;
+		std::vector<nav::RingId> coverBeside(const Place& from, const Place& to, Side side) const;
+
+		std::int32_t  useCover(const std::vector<nav::RingId>& rings);
+		void		  dropCover(std::int32_t cover);
+		nav::FaceTags tagsOf(const std::vector<nav::RingId>& rings) const;
+
+		// Which of a link's half edges a triangle's edge is.
+		std::size_t sideOnLink(const Link& link, std::int32_t triangle, int edge) const {
+			return corner(triangle, edge) == link.from ? 0 : 1;
+		}
+		void		 setEdge(std::int32_t triangle, int edge, std::int32_t neighbor, std::int32_t link);
+		std::int64_t provenanceOf(const Link& link) const;
+		void		 legalize(std::vector<std::pair<std::int32_t, int>>& stack, std::vector<std::int32_t>& flipped);
+		void		 flip(std::int32_t triangle, int edge);
+
+		Planet planet;
+
+		std::vector<std::optional<Outline>> outlines;
+		std::vector<nav::RingId>			freeOutlines;
+		SpaceGrid							outlineGrid;
+
+		std::vector<Line>		  lines;
+		std::vector<std::int32_t> freeLines;
+		SpaceGrid				  lineGrid;
+
+		std::vector<Link>									 links;
+		std::vector<std::int32_t>							 freeLinks;
+		std::unordered_map<LinkEnds, std::int32_t, LinkHash> linkAt;
+		std::unordered_map<Place, std::int32_t>				 fixedLinksAt; // how many end at a place
+
+		std::vector<Place>						 places;
+		std::vector<std::int32_t>				 placeUses; // corners of live triangles
+		std::vector<std::uint32_t>				 freePlaces;
+		std::unordered_map<Place, std::uint32_t> placeAt;
+
+		PagedVector<nav::NavTriangle>			 tris;
+		PagedVector<std::array<std::int32_t, 3>> edgeLinks; // -1 for an edge that isn't fixed
+		PagedVector<std::int32_t>				 coverIds;	// -1 for a triangle that isn't live
+		std::vector<std::int32_t>				 freeTriangles;
+		std::int32_t							 liveTriangles = 0;
+		SpaceGrid								 triangleGrid;
+
+		std::vector<Cover>								 covers;
+		std::vector<std::int32_t>						 freeCovers;
+		std::map<std::vector<nav::RingId>, std::int32_t> coverOf;
+
+		CdtWorkspace  workspace;
+		std::uint64_t patchEpoch = nav::nextMeshGeneration();
+	};
+
+} // namespace geometry::globe

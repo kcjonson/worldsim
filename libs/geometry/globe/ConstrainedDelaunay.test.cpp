@@ -25,8 +25,8 @@ namespace {
 
 	// Random lines, and some that share ends, fan out, or lie one over another, cut where they cross.
 	Drawing drawingAt(const Planet& planet, const Place& middle, double spanMeters, std::mt19937_64& random) {
-		const Frame			frame(planet, middle);
-		std::vector<Place>	ends{middle};
+		const Frame		   frame(planet, middle);
+		std::vector<Place> ends{middle};
 		for (int count = 0; count < 24; ++count) {
 			ends.push_back(placeNear(frame, random, spanMeters));
 		}
@@ -100,8 +100,9 @@ namespace {
 				if (back == 3 || other.neighbor[back] != static_cast<std::int32_t>(index) || other.constraint[back] != tag) {
 					return "the two sides of an edge disagree";
 				}
-				if (tag < 0 && inCircle(places[triangle.v[0]], places[triangle.v[1]], places[triangle.v[2]], places[other.v[(back + 2) % 3]]) ==
-								   InCircle::Inside) {
+				if (tag < 0 &&
+					inCircle(places[triangle.v[0]], places[triangle.v[1]], places[triangle.v[2]], places[other.v[(back + 2) % 3]]) ==
+						InCircle::Inside) {
 					return "an edge fails the circle test";
 				}
 			}
@@ -142,5 +143,7 @@ TEST(GlobeConstrainedDelaunay, PlacesTooFarApartAreRefused) {
 	PlaceTriangulation mesh;
 	const Place		   here = placeAtLatitudeLongitude(planet, 0.0, 0.0);
 	EXPECT_NO_THROW(buildConstrainedDelaunay(planet, {here, placeAtLatitudeLongitude(planet, 0.0, 44.0)}, {}, workspace, mesh));
-	EXPECT_THROW(buildConstrainedDelaunay(planet, {here, placeAtLatitudeLongitude(planet, 0.0, 46.0)}, {}, workspace, mesh), std::invalid_argument);
+	EXPECT_THROW(
+		buildConstrainedDelaunay(planet, {here, placeAtLatitudeLongitude(planet, 0.0, 46.0)}, {}, workspace, mesh), std::invalid_argument
+	);
 }

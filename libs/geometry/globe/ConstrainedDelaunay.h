@@ -22,11 +22,11 @@ namespace geometry::globe {
 	// places, three times as wide as they are, has to fit on the ground a Frame can see: all of them must lie less than an
 	// eighth of the way round the planet from the first, or this throws std::invalid_argument.
 	void buildConstrainedDelaunay(
-		const Planet&									planet,
-		const std::vector<Place>&						places,
+		const Planet&									 planet,
+		const std::vector<Place>&						 places,
 		const std::vector<std::array<std::uint32_t, 2>>& constraints,
-		CdtWorkspace&									workspace,
-		PlaceTriangulation&								out
+		CdtWorkspace&									 workspace,
+		PlaceTriangulation&								 out
 	);
 
 } // namespace geometry::globe
