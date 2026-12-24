@@ -1,4 +1,5 @@
 #include "assets/TreeTraits.h"
+#include "assets/PlantFields.h"
 
 #include "assets/AssetDefinition.h"
 #include "assets/AssetRegistry.h"
@@ -94,11 +95,10 @@ namespace assets {
 
 		int thicketTrees = 0;
 		int thicketSaplings = 0;
-		const world::grove::SheetGroveField grove(world::WorldGrid::active(), kSeed);
+		const world::WorldGrid& grid = world::WorldGrid::active();
+		const PlantFields		fields(grid, kSeed);
 		for (const world::WorldPoint& spot : spreadSpots(200000)) {
-			const world::WorldGrid&			  grid = world::WorldGrid::active();
-			const world::WorldGrid::NoiseSpot at = grid.noiseSpot(grid.cell(spot, kTraitCellSize), kTraitCellSize);
-			if (world::grove::thicketWeight(grove.groveValue(at.x, at.y)) > 0.5F) {
+			if (world::grove::thicketWeight(fields.grove(grid.cell(spot, kTraitCellSize), kTraitCellSize)) > 0.5F) {
 				++thicketTrees;
 				thicketSaplings += traitsAt(def, spot).ageClass == 0 ? 1 : 0;
 			}

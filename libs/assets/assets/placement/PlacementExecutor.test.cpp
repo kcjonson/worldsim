@@ -1031,7 +1031,7 @@ TEST(PlacementExecutorTests, PlacementIsTheSameWhateverOrderDefsLoadIn) {
 		executor.initialize();
 		return Placed{
 			registry.getDefinitionNames(), executor.getSpawnOrder(),
-			executor.computeChunkEntities(createTestContext(world::test::chunkAt(-3, 4), 99)).entities
+			executor.computeChunkEntities(createTestContext(world::test::chunkFrom(world::test::chunkAt(0, 0), -3, 4), 99)).entities
 		};
 	};
 	const Placed forward = placeLoading(false);
@@ -1164,6 +1164,62 @@ TEST(PlacementExecutorTests, ABorderReadsTheNeighboursOwnBiome) {
 // most the def's relationships can lift it to, since this chunk can't see what stands near it there.
 TEST(PlacementExecutorTests, ABorderHoldsTheCandidatesARelationshipLifts) {
 	expectFernsShunTheGrassAcrossTheBorder(1.5F);
+}
+
+// Every one of the eight chunks round one is looked in: a fern that has to stand near grass grows by the border of the
+// one chunk that has any.
+TEST(PlacementExecutorTests, ABorderIsReadOnEverySideAndCorner) {
+	auto& registry = AssetRegistry::Get();
+	registry.clear();
+	registry.registerTestDefinition(makeFloraDef("Border_Grass", world::Biome::TemperateGrassland, Distribution::Uniform, 1.0F, 0.0F));
+	AssetDefinition fern = makeFloraDef("Border_Fern", world::Biome::TemperateDeciduousForest, Distribution::Uniform, 1.0F, 0.0F);
+	fern.placement.relationships.push_back(relationship(RelationshipKind::Requires, EntityRef::Type::DefName, "Border_Grass", 30.0F, 1.0F));
+	registry.registerTestDefinition(fern);
+	PlacementExecutor executor(registry);
+	executor.initialize();
+
+	const world::ChunkCoordinate middle = world::test::chunkAt(4, 4);
+	ChunkPlacementContext		 ctx = createTestContext(middle, 11, world::Biome::TemperateDeciduousForest);
+	EXPECT_TRUE(executor.computeChunkEntities(ctx).entities.empty()) << "no grass anywhere";
+	for (int32_t south = -1; south <= 1; ++south) {
+		for (int32_t east = -1; east <= 1; ++east) {
+			if (east == 0 && south == 0) {
+				continue;
+			}
+			const world::ChunkCoordinate grassy = world::test::chunkFrom(middle, east, south);
+			ctx.neighborBiome = [grassy](world::ChunkCoordinate neighbor, uint16_t, uint16_t) {
+				return neighbor == grassy ? world::Biome::TemperateGrassland : world::Biome::TemperateDeciduousForest;
+			};
+			EXPECT_FALSE(executor.computeChunkEntities(ctx).entities.empty()) << east << " east, " << south << " south";
+		}
+	}
+	registry.clear();
+}
+
+// A box is laid in the asker's axes: it finds what stands in it, edges included, over a border, and by chunk.
+TEST(PlacementExecutorTests, ABoxFindsWhatStandsInItOverABorder) {
+	auto& registry = AssetRegistry::Get();
+	registry.clear();
+	registry.registerTestDefinition(makeFloraDef("Box_Grass", world::Biome::TemperateGrassland, Distribution::Uniform, 0.5F, 0.0F));
+	PlacementExecutor executor(registry);
+	executor.initialize();
+	const world::ChunkCoordinate east = world::test::chunkAt(1, 0);
+	const world::ChunkCoordinate west = world::test::chunkAt(0, 0);
+	const world::WorldPoint		 low = world::test::origin(east) + glm::dvec2(-20.0, 100.0);
+	const glm::vec2				 size(45.0F, 30.0F);
+	size_t						 expected = 0;
+	for (const world::ChunkCoordinate chunk : {west, east}) {
+		for (const PlacedEntity& entity : executor.processChunk(createTestContext(chunk, 3)).entities) {
+			const glm::vec2 at = world::offset(low, entity.point(world::WorldGrid::active(), chunk));
+			expected += at.x >= 0.0F && at.y >= 0.0F && at.x <= size.x && at.y <= size.y ? 1 : 0;
+		}
+	}
+	EXPECT_GT(executor.placedIn(west, low, size).size(), 0U);
+	EXPECT_GT(executor.placedIn(east, low, size).size(), 0U);
+	EXPECT_EQ(executor.placedIn(low, size).size(), expected);
+	EXPECT_EQ(executor.placedIn(west, low, size).size() + executor.placedIn(east, low, size).size(), expected);
+	EXPECT_TRUE(executor.placedIn(world::test::chunkAt(2, 0), low, size).empty()) << "not placed";
+	registry.clear();
 }
 
 // The two chunks either side of the seam are neighbours like any two: the relationships across it read the candidates the

@@ -21,7 +21,6 @@
 
 #include <math/DeterministicMath.h>
 #include <random/SplitMix64.h>
-#include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldGrid.h>
 
 #include <algorithm>
@@ -61,7 +60,6 @@ namespace ecs {
 	herdsInChunk(const assets::EntryLibrary& library, world::ChunkCoordinate chunk, uint64_t worldSeed, const HerdGround& ground) {
 		std::vector<HerdAnimal> animals;
 		const world::WorldGrid&				 grid = world::WorldGrid::active();
-		const world::Frame					 frame(chunk);
 		const std::vector<world::ChunkPiece> pieces = grid.pieces(chunk, kHerdPieceMeters);
 		for (const assets::CreatureEntry& creature : library.creatures) {
 			if (creature.herds.empty()) {
@@ -88,18 +86,13 @@ namespace ecs {
 				if (row == creature.herds.end() || roll >= static_cast<double>(row->chance) * share) {
 					continue;
 				}
-				const uint32_t	 count = row->fewest + static_cast<uint32_t>(sizeDraw * static_cast<double>(row->most - row->fewest + 1));
-				const glm::dvec2 corner = frame.metersExact(piece.at(0.0, 0.0));
-				const glm::dvec2 centre = corner + glm::dvec2(across, down) * (frame.metersExact(piece.at(1.0, 1.0)) - corner);
+				const uint32_t count = row->fewest + static_cast<uint32_t>(sizeDraw * static_cast<double>(row->most - row->fewest + 1));
 				for (uint32_t member = 0; member < count; ++member) {
-					const double	 angle = spreads[member][0] * 2.0 * std::numbers::pi;
-					const double	 distance = std::sqrt(spreads[member][1]) * kHerdSpreadMeters;
-					const glm::dvec2 inChunk = glm::clamp(
-						centre + glm::dvec2(foundation::det_math::cos(angle), foundation::det_math::sin(angle)) * distance,
-						glm::dvec2(0.0),
-						glm::dvec2(static_cast<double>(world::kChunkWorldSize) - 0.001)
+					const double			angle = spreads[member][0] * 2.0 * std::numbers::pi;
+					const double			distance = std::sqrt(spreads[member][1]) * kHerdSpreadMeters;
+					const world::WorldPoint point = piece.inChunkBy(
+						across, down, glm::dvec2(foundation::det_math::cos(angle), foundation::det_math::sin(angle)) * distance
 					);
-					const world::WorldPoint point(chunk, inChunk);
 					if (ground.standable(point)) {
 						animals.push_back({.creature = creature.name, .point = point});
 					}

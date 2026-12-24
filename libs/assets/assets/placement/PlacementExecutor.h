@@ -89,6 +89,7 @@ namespace world {
 namespace assets {
 
 	class AssetRegistry;
+	class PlantFields;
 
 	/// The numbers placement draws: explicit 64-bit hashes and explicit maps from their bits to a range, so the same key
 	/// gives the same number with every compiler and standard library (no std:: engine or distribution decides the
@@ -249,6 +250,9 @@ namespace assets {
 		/// index's order.
 		[[nodiscard]] std::vector<PlacedHit> placedIn(world::WorldPoint low, glm::vec2 size) const;
 
+		/// Those of one chunk alone; none when it isn't placed.
+		[[nodiscard]] std::vector<PlacedHit> placedIn(world::ChunkCoordinate chunk, world::WorldPoint low, glm::vec2 size) const;
+
 		/// Drop the chunk's index (call when chunk is unloaded). What was removed from the chunk,
 		/// and its entities' cooldowns and resource pools, are kept for when it is placed again.
 		void unloadChunk(world::ChunkCoordinate coord);
@@ -365,6 +369,8 @@ namespace assets {
 		void clear();
 
 	  private:
+		void addPlacedIn(world::ChunkCoordinate chunk, world::WorldPoint low, glm::vec2 size, std::vector<PlacedHit>& hits) const;
+
 		const AssetRegistry&	 m_registry;
 		DependencyGraph			 m_dependencyGraph;
 		std::vector<std::string> m_spawnOrder; // Topologically sorted entity types
@@ -386,7 +392,7 @@ namespace assets {
 		std::unordered_map<world::ChunkCoordinate, StaticEdits> m_staticEdits;
 
 		/// One entity's identity for its cooldown and resource pool: its point's 0.1 m cell, the cell colonist
-		/// Memory's place key cuts, named by the point's chunk and the cell's place in it, and its interned def id.
+		/// Memory's place key cuts, named by the point's chunk and WorldGrid::cellInChunk, and its interned def id.
 		/// Two bushes of one def in the same tile are two entities and never share a regrowth timer or a pool.
 		struct EntityStateKey {
 			world::ChunkCoordinate chunk;
@@ -517,17 +523,17 @@ namespace assets {
 
 		/// The neighbours' candidates near the chunk, for every def a relationship names, each within the farthest
 		/// distance a relationship naming it reaches: worked out from the neighbours' keyed draws in each neighbour's
-		/// own biome, in its own square, rolled at the def's spawn chance times its mostBoost, and before any other
+		/// own biome, on its own ground, rolled at the def's spawn chance times its mostBoost, and before any other
 		/// veto (water, spacing, relationships). Every candidate a neighbour places is among them. The neighbours are
 		/// the context grid's, however many it has, so no other grid enters a relationship.
-		[[nodiscard]] std::vector<BorderStrip> borderCandidates(const ChunkPlacementContext& context) const;
+		[[nodiscard]] std::vector<BorderStrip> borderCandidates(const ChunkPlacementContext& context, const PlantFields& fields) const;
 
 		/// Place all entities of a given type in a chunk. Relationships are tested against `chunkIndex`, what the
 		/// chunk has placed so far, and `border`, the neighbours' candidates.
 		void placeEntityType(
 			const std::string&				defName,
 			const ChunkPlacementContext&	context,
-			uint64_t						chunkSeed,
+			const PlantFields&				fields,
 			SpatialIndex&					chunkIndex,
 			const std::vector<BorderStrip>& border,
 			CrownRadii&						crowns,

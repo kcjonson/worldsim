@@ -90,6 +90,8 @@ namespace world {
 	  public:
 		// The place a share of the way across the piece, west to east, and down it, north to south, each 0 to 1.
 		WorldPoint at(double across, double down) const;
+		// The place `metersAway` east and south of that one, or by the edge of the chunk where that is past it.
+		WorldPoint inChunkBy(double across, double down, glm::dvec2 metersAway) const;
 		WorldPoint middle() const { return at(0.5, 0.5); }
 		double	   squareMeters() const { return sizeMeters.x * sizeMeters.y; }
 
@@ -110,6 +112,12 @@ namespace world {
 		std::int64_t highX = 0;
 		std::int64_t lowY = 0;
 		std::int64_t highY = 0;
+	};
+
+	// A box laid along the axes of some place or chunk, in metres east and south of it.
+	struct MeterBox {
+		glm::dvec2 low{0.0};
+		glm::dvec2 size{0.0};
 	};
 
 	class WorldGrid {
@@ -152,6 +160,19 @@ namespace world {
 		// A place in the chunk's own frame, as Frame(chunk).metersExact gives it, on this grid rather than the active
 		// one and with no limit on how far off it is.
 		glm::dvec2 metersInChunk(ChunkCoordinate chunk, WorldPoint point) const;
+
+		// The way from one place to another in the axes at `from`, on this grid rather than the active one.
+		glm::dvec2 metersFrom(WorldPoint from, WorldPoint to) const;
+
+		// A box in `chunk`'s axes that holds the whole of the box laid from `low` in the axes at `low`. The two may be
+		// turned from each other, so it can hold more: test what is found in it with metersFrom.
+		MeterBox boxInChunk(ChunkCoordinate chunk, WorldPoint low, glm::dvec2 sizeMeters) const;
+
+		// A box in `chunk`'s axes that holds all of `other`'s ground.
+		MeterBox boxRound(ChunkCoordinate other, ChunkCoordinate chunk) const;
+
+		// A number for the cell of `cellSize` a place is in, which no other cell of its chunk has.
+		std::uint32_t cellInChunk(WorldPoint point, CellSize cellSize) const;
 
 		// How far a place lies outside a chunk's ground, 0 inside it.
 		double metersToChunk(ChunkCoordinate chunk, WorldPoint point) const;

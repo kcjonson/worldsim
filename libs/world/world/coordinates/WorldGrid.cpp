@@ -9,6 +9,8 @@
 #include <worldgen/data/PhysicalConstants.h>
 #include <worldgen/grid/WrappedLattice.h>
 
+#include <glm/common.hpp>
+
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -198,9 +200,35 @@ namespace world {
 		return corner + glm::dvec2(across, down) * sizeMeters;
 	}
 
+	WorldPoint ChunkPiece::inChunkBy(double across, double down, glm::dvec2 metersAway) const {
+		constexpr double kLast = kChunkSize - 0.001;
+		const glm::dvec2 inChunk = corner.metersInChunk() + glm::dvec2(across, down) * sizeMeters + metersAway;
+		return WorldPoint(corner.chunk(), glm::clamp(inChunk, glm::dvec2(0.0), glm::dvec2(kLast)));
+	}
+
 	glm::dvec2 WorldGrid::metersInChunk(ChunkCoordinate chunk, WorldPoint point) const {
-		const WorldPoint::Nanometers gap = WorldPoint::difference(*this, WorldPoint(*this, chunk, glm::dvec2(0.0)), point);
+		return metersFrom(WorldPoint(*this, chunk, glm::dvec2(0.0)), point);
+	}
+
+	glm::dvec2 WorldGrid::metersFrom(WorldPoint from, WorldPoint to) const {
+		const WorldPoint::Nanometers gap = WorldPoint::difference(*this, from, to);
 		return {toMeters(gap.x), toMeters(gap.y)};
+	}
+
+	MeterBox WorldGrid::boxInChunk(ChunkCoordinate chunk, WorldPoint low, glm::dvec2 sizeMeters) const {
+		return {.low = metersInChunk(chunk, low), .size = sizeMeters};
+	}
+
+	MeterBox WorldGrid::boxRound(ChunkCoordinate other, ChunkCoordinate chunk) const {
+		return {.low = metersInChunk(chunk, WorldPoint(*this, other, glm::dvec2(0.0))), .size = glm::dvec2(kChunkSize)};
+	}
+
+	std::uint32_t WorldGrid::cellInChunk(WorldPoint point, CellSize cellSize) const {
+		const std::int64_t			 size = cellSize.nanometers();
+		const std::int64_t			 perSide = kPerChunk / size;
+		const WorldPoint::Nanometers place = point.nanometers();
+		assert(perSide <= UINT16_MAX);
+		return static_cast<std::uint32_t>(floorModulo(place.y, kPerChunk) / size * perSide + floorModulo(place.x, kPerChunk) / size);
 	}
 
 	double WorldGrid::metersToChunk(ChunkCoordinate chunk, WorldPoint point) const {

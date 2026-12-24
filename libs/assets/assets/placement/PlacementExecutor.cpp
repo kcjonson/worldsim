@@ -3,6 +3,7 @@
 #include "world/generation/GroveField.h"
 
 #include "assets/AssetRegistry.h"
+#include "assets/PlantFields.h"
 #include "assets/TreeTraits.h"
 
 #include <assets/placement/WorldDepthSort.h> // meshYExtent, computeAnchorY
@@ -14,13 +15,11 @@
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
 
-#include <glm/common.hpp>
 #include <glm/vec2.hpp>
 
 #include <algorithm>
 #include <cassert>
 #include <cmath>
-#include <limits>
 #include <map>
 #include <optional>
 
@@ -124,60 +123,107 @@ namespace assets {
 			float grove = 0.0F;
 		};
 
-		// The grove field on `grid`, read at a tile of a chunk.
-		struct GroveReader {
-			const world::WorldGrid&		   grid;
-			world::grove::SheetGroveField field;
-		};
+		// The spots in one chunk where plants may start, and what the ground is at them: the chunk being placed, or a chunk
+		// beside it. Placement knows only here that a chunk is tiles in a square.
+		class ChunkSpots {
+		  public:
+			ChunkSpots(const ChunkPlacementContext& placedContext, const PlantFields& plantFields, world::ChunkCoordinate spotsChunk)
+				: context(placedContext),
+				  fields(plantFields),
+				  chunk(spotsChunk),
+				  chunkSeed(draws::chunkSeed(spotsChunk, placedContext.worldSeed)) {}
 
-		// `chunk` is the sampled tile's chunk.
-		SampleChance
-		chanceAt(const BiomePlacement& placement, const GroveReader& grove, world::ChunkCoordinate chunk, int32_t localX, int32_t localY) {
-			SampleChance result{.chance = placement.spawnChance};
-			if (placement.distribution != Distribution::Spaced) {
+			[[nodiscard]] uint64_t seed() const { return chunkSeed; }
+
+			// Calls `visit` with every spot of a def that starts one to about `stride` metres each way.
+			template <typename Visit> void each(uint64_t defKey, int32_t stride, const Visit& visit) const {
+				eachBetween(defKey, stride, {0, world::kChunkSize}, {0, world::kChunkSize}, visit);
+			}
+
+			// Calls `visit` with at least those that can come within `margin` metres of a box in the chunk's axes.
+			template <typename Visit>
+			void eachNear(const world::MeterBox& box, double margin, uint64_t defKey, int32_t stride, const Visit& visit) const {
+				const glm::dvec2 high = box.low + box.size;
+				eachBetween(defKey, stride, spanNear(box.low.x, high.x, stride, margin), spanNear(box.low.y, high.y, stride, margin), visit);
+			}
+
+			// As the chunk itself has it, whichever chunk is being placed.
+			[[nodiscard]] world::Biome biomeAt(const Sample& sample) const {
+				const auto column = static_cast<uint16_t>(sample.localX);
+				const auto row = static_cast<uint16_t>(sample.localY);
+				return chunk == context.coord ? context.getBiome(column, row) : context.neighborBiome(chunk, column, row);
+			}
+
+			[[nodiscard]] SampleChance chanceAt(const BiomePlacement& placement, const Sample& sample) const {
+				SampleChance result{.chance = placement.spawnChance};
+				if (placement.distribution != Distribution::Spaced) {
+					return result;
+				}
+				const world::WorldPoint at(context.grid, chunk, glm::dvec2(sample.localX, sample.localY));
+				result.grove = fields.grove(at);
+				result.chance *= fields.spawnScale(result.grove, at);
 				return result;
 			}
-			const world::WorldGrid::NoiseSpot spot = grove.grid.noiseSpot(world::WorldPoint(grove.grid, chunk, glm::dvec2(localX, localY)));
-			result.grove = grove.field.groveValue(spot.x, spot.y);
-			result.chance *= grove.field.spawnScale(result.grove, spot.x, spot.y);
-			return result;
-		}
 
-		// The box round one chunk's ground in another's frame, along one axis.
-		struct Extent {
-			double low = 0.0;
-			double high = 0.0;
-		};
-
-		struct ChunkBox {
-			Extent east;
-			Extent south;
-		};
-
-		ChunkBox boxInFrameOf(const world::WorldGrid& grid, world::ChunkCoordinate frame, world::ChunkCoordinate chunk) {
-			constexpr double kSide = world::kChunkSize;
-			glm::dvec2		 low(std::numeric_limits<double>::max());
-			glm::dvec2		 high(std::numeric_limits<double>::lowest());
-			for (const glm::dvec2 corner : {glm::dvec2(0.0), glm::dvec2(kSide, 0.0), glm::dvec2(0.0, kSide), glm::dvec2(kSide)}) {
-				const glm::dvec2 at = grid.metersInChunk(frame, world::WorldPoint(grid, chunk, corner));
-				low = glm::min(low, at);
-				high = glm::max(high, at);
+			// Where a plant at `metersInChunk` stands, stored to the micrometre; none off the chunk's own ground, where it is
+			// the neighbour's to place.
+			[[nodiscard]] std::optional<ChunkOffset> own(glm::dvec2 metersInChunk) const {
+				if (world::WorldPoint(context.grid, chunk, metersInChunk).chunk() != chunk) {
+					return std::nullopt;
+				}
+				return ChunkOffset::fromMeters(metersInChunk);
 			}
-			return {.east = {low.x, high.x}, .south = {low.y, high.y}};
-		}
 
-		// The first sampled tile, and the end, along one axis of a neighbour whose spots can come within `margin` metres of
-		// `chunk`, this chunk's extent in the neighbour's frame: a spot lies in its tile's stride, give or take a clump's
-		// radius.
-		struct BaseSpan {
-			int32_t first = 0;
-			int32_t end = 0;
+			// The next two are for the chunk being placed alone, the only one whose water and land the context has.
+
+			[[nodiscard]] bool isWaterAt(const Sample& sample) const { return context.isWater(middleOf(sample.localX, sample.localY)); }
+
+			// Whether the surface named `surfaceName` lies within `reach` metres each way (at least 1), as far as the chunk
+			// goes: water where the polygons hold it, else the painted land.
+			[[nodiscard]] bool isSurfaceNear(const Sample& sample, const std::string& surfaceName, float reach) const {
+				const int32_t steps = std::max(static_cast<int32_t>(reach), 1);
+				const int32_t lastRow = std::min(sample.localY + steps, world::kChunkSize - 1);
+				const int32_t lastColumn = std::min(sample.localX + steps, world::kChunkSize - 1);
+				for (int32_t row = std::max(sample.localY - steps, 0); row <= lastRow; ++row) {
+					for (int32_t column = std::max(sample.localX - steps, 0); column <= lastColumn; ++column) {
+						const glm::dvec2	 middle = middleOf(column, row);
+						const world::Surface surface = context.isWater(middle) ? world::Surface::Water : context.landSurface(middle);
+						if (world::surfaceToString(surface) == surfaceName) {
+							return true;
+						}
+					}
+				}
+				return false;
+			}
+
+		  private:
+			// The first sampled tile, and the end, along one axis.
+			struct Span {
+				int32_t first = 0;
+				int32_t end = 0;
+			};
+
+			// A spot lies in its tile's stride, give or take a clump's radius, which `margin` counts.
+			static Span spanNear(double low, double high, int32_t stride, double margin) {
+				const auto first = static_cast<int32_t>(std::floor((low - stride - margin) / stride)) * stride;
+				return {std::clamp(first, 0, world::kChunkSize), std::clamp(static_cast<int32_t>(std::ceil(high + margin)), 0, world::kChunkSize)};
+			}
+
+			template <typename Visit> void eachBetween(uint64_t defKey, int32_t stride, Span columns, Span rows, const Visit& visit) const {
+				for (int32_t row = rows.first; row < rows.end; row += stride) {
+					for (int32_t column = columns.first; column < columns.end; column += stride) {
+						visit(sampleAt(chunkSeed, defKey, column, row, stride));
+					}
+				}
+			}
+
+			static glm::dvec2 middleOf(int32_t column, int32_t row) { return {column + 0.5, row + 0.5}; }
+
+			const ChunkPlacementContext& context;
+			const PlantFields&			 fields;
+			world::ChunkCoordinate		 chunk;
+			uint64_t					 chunkSeed = 0;
 		};
-
-		BaseSpan baseSpan(Extent chunk, int32_t stride, double margin) {
-			const auto first = static_cast<int32_t>(std::floor((chunk.low - stride - margin) / stride)) * stride;
-			return {std::clamp(first, 0, world::kChunkSize), std::clamp(static_cast<int32_t>(std::ceil(chunk.high + margin)), 0, world::kChunkSize)};
-		}
 
 	} // namespace
 
@@ -356,7 +402,7 @@ namespace assets {
 		return boost;
 	}
 
-	std::vector<PlacementExecutor::BorderStrip> PlacementExecutor::borderCandidates(const ChunkPlacementContext& context) const {
+	std::vector<PlacementExecutor::BorderStrip> PlacementExecutor::borderCandidates(const ChunkPlacementContext& context, const PlantFields& fields) const {
 		std::vector<BorderStrip> border;
 
 		// The farthest a relationship reaches each def it names from, by name so the candidates are filed in one order
@@ -377,19 +423,17 @@ namespace assets {
 			return border;
 		}
 
-		const GroveReader grove{.grid = context.grid, .field = {context.grid, context.worldSeed}};
-
 		struct Neighbor {
 			world::ChunkCoordinate chunk;
-			uint64_t			   seed = 0;
-			ChunkBox			   thisChunk; // in the neighbour's frame
+			ChunkSpots			   spots;
+			world::MeterBox		   thisChunk; // in the neighbour's axes
 		};
 		std::vector<Neighbor> neighbors;
 		for (const world::ChunkCoordinate& chunk : context.grid.neighbors(context.coord)) {
 			neighbors.push_back({
 				.chunk = chunk,
-				.seed = draws::chunkSeed(chunk, context.worldSeed),
-				.thisChunk = boxInFrameOf(context.grid, chunk, context.coord),
+				.spots = ChunkSpots(context, fields, chunk),
+				.thisChunk = context.grid.boxRound(context.coord, chunk),
 			});
 			border.push_back({.neighbor = chunk, .candidates = SpatialIndex{}});
 		}
@@ -415,10 +459,10 @@ namespace assets {
 			for (std::size_t index = 0; index < neighbors.size(); ++index) {
 				const Neighbor& neighbor = neighbors[index];
 
-				// Files a spot of the neighbour's, in its frame, when it is on the neighbour's ground, where the neighbour
-				// places it, and within reach of this chunk's
+				// Files a spot of the neighbour's, in its frame, when it is the neighbour's to place and within reach of
+				// this chunk's ground
 				auto file = [&](glm::dvec2 inNeighbor, uint32_t number) {
-					const std::optional<ChunkOffset> offset = ChunkOffset::fromMeters(inNeighbor);
+					const std::optional<ChunkOffset> offset = neighbor.spots.own(inNeighbor);
 					if (!offset) {
 						return;
 					}
@@ -433,33 +477,26 @@ namespace assets {
 					border[index].candidates.insert(candidate);
 				};
 
-				const BaseSpan across = baseSpan(neighbor.thisChunk.east, stride, margin);
-				const BaseSpan down = baseSpan(neighbor.thisChunk.south, stride, margin);
-				for (int32_t baseY = down.first; baseY < down.end; baseY += stride) {
-					for (int32_t baseX = across.first; baseX < across.end; baseX += stride) {
-						const Sample	   sample = sampleAt(neighbor.seed, defKey, baseX, baseY, stride);
-						const world::Biome biome =
-							context.neighborBiome(neighbor.chunk, static_cast<uint16_t>(sample.localX), static_cast<uint16_t>(sample.localY));
-						const BiomePlacement* placement = def->placement.findBiome(world::biomeToString(biome));
-						if (placement == nullptr) {
-							continue;
-						}
-						const SampleChance chance = chanceAt(*placement, grove, neighbor.chunk, sample.localX, sample.localY);
-						if (draws::unit(drawn(sample.key, Draw::Chance)) >= chance.chance * boost) {
-							continue;
-						}
-						const glm::dvec2 spot = spotInTile(sample);
-						if (placement->distribution != Distribution::Clumped) {
-							file(spot, sample.number);
-							continue;
-						}
-						const Clump clump = clumpOf(sample, *placement);
-						for (int32_t member = 0; member < clump.size; ++member) {
-							const uint32_t number = sample.number | static_cast<uint32_t>(member);
-							file(memberSpot(draws::candidateKey(neighbor.seed, defKey, number), spot, clump.radius), number);
-						}
+				neighbor.spots.eachNear(neighbor.thisChunk, margin, defKey, stride, [&](const Sample& sample) {
+					const BiomePlacement* placement = def->placement.findBiome(world::biomeToString(neighbor.spots.biomeAt(sample)));
+					if (placement == nullptr) {
+						return;
 					}
-				}
+					const SampleChance chance = neighbor.spots.chanceAt(*placement, sample);
+					if (draws::unit(drawn(sample.key, Draw::Chance)) >= chance.chance * boost) {
+						return;
+					}
+					const glm::dvec2 spot = spotInTile(sample);
+					if (placement->distribution != Distribution::Clumped) {
+						file(spot, sample.number);
+						return;
+					}
+					const Clump clump = clumpOf(sample, *placement);
+					for (int32_t member = 0; member < clump.size; ++member) {
+						const uint32_t number = sample.number | static_cast<uint32_t>(member);
+						file(memberSpot(draws::candidateKey(neighbor.spots.seed(), defKey, number), spot, clump.radius), number);
+					}
+				});
 			}
 		}
 		std::erase_if(border, [](const BorderStrip& strip) { return strip.candidates.size() == 0; });
@@ -469,7 +506,7 @@ namespace assets {
 	void PlacementExecutor::placeEntityType(
 		const std::string&				defName,
 		const ChunkPlacementContext&	context,
-		uint64_t						chunkSeed,
+		const PlantFields&				fields,
 		SpatialIndex&					chunkIndex,
 		const std::vector<BorderStrip>& border,
 		CrownRadii&						crowns,
@@ -595,12 +632,11 @@ namespace assets {
 			return modifier;
 		};
 
-		const GroveReader grove{.grid = context.grid, .field = {context.grid, context.worldSeed}};
+		const ChunkSpots spots(context, fields, context.coord);
 
-		// An instance belongs to this chunk only inside its square (beyond it, to the neighbor), where it is stored to
-		// the micrometre, and never stands in water.
+		// An instance stands on the chunk's own ground, and never in water.
 		auto placeable = [&](glm::dvec2 inChunk) -> std::optional<ChunkOffset> {
-			const std::optional<ChunkOffset> offset = ChunkOffset::fromMeters(inChunk);
+			const std::optional<ChunkOffset> offset = spots.own(inChunk);
 			if (!offset || context.isWater(offset->meters())) {
 				return std::nullopt;
 			}
@@ -611,149 +647,118 @@ namespace assets {
 		// 512x512 chunk tries (512/4)^2 = 16,384 tiles, down from 262K, while keeping coverage.
 		const int32_t stride = def->placement.samplePitch;
 
-		for (int32_t baseY = 0; baseY < world::kChunkSize; baseY += stride) {
-			for (int32_t baseX = 0; baseX < world::kChunkSize; baseX += stride) {
-				const Sample sample = sampleAt(chunkSeed, defKey, baseX, baseY, stride);
-				const int32_t localX = sample.localX;
-				const int32_t localY = sample.localY;
+		spots.each(defKey, stride, [&](const Sample& sample) {
+			// Find placement config for this biome
+			const BiomePlacement* bp = def->placement.findBiome(world::biomeToString(spots.biomeAt(sample)));
+			if (bp == nullptr) {
+				return; // This entity doesn't spawn in this biome
+			}
 
-				// Find placement config for this biome
-				const world::Biome	  biome = context.getBiome(static_cast<uint16_t>(localX), static_cast<uint16_t>(localY));
-				const BiomePlacement* bp = def->placement.findBiome(world::biomeToString(biome));
-				if (bp == nullptr) {
-					continue; // This entity doesn't spawn in this biome
-				}
+			// Skip water - entities should not spawn in it
+			if (spots.isWaterAt(sample)) {
+				return;
+			}
 
-				// Skip water tiles - entities should not spawn in water
-				if (context.isWater({localX + 0.5, localY + 0.5})) {
-					continue;
-				}
+			// Surface proximity ("near Mud" etc)
+			if (!bp->nearTileType.empty() && !spots.isSurfaceNear(sample, bp->nearTileType, bp->nearDistance)) {
+				return;
+			}
 
-				// Surface proximity ("near Mud" etc): the surface drawn at the tile centers
-				// around this one, water where the polygons hold it, else the painted land.
-				if (!bp->nearTileType.empty()) {
-					bool foundNearby = false;
-					int	 searchRadius = static_cast<int>(bp->nearDistance);
-					if (searchRadius < 1) {
-						searchRadius = 1;
-					}
+			// Roll for spawn. Spaced flora (trees) sample the grove field: its low tail
+			// thins out into open glades here (via spawn chance), rising to stand cores, and
+			// the gap field opens small gaps inside stands; its high tail tightens spacing
+			// into denser thickets below (via minDistance). Relationships scale the chance
+			// where the candidate stands; no relationship can lift it past mostBoost.
+			const SampleChance sampleChance = spots.chanceAt(*bp, sample);
+			const float		   chance = draws::unit(drawn(sample.key, Draw::Chance));
+			if (chance >= sampleChance.chance * boost) {
+				return;
+			}
+			const glm::dvec2 spot = spotInTile(sample);
 
-					for (int dy = -searchRadius; dy <= searchRadius && !foundNearby; ++dy) {
-						for (int dx = -searchRadius; dx <= searchRadius && !foundNearby; ++dx) {
-							const int checkX = localX + dx;
-							const int checkY = localY + dy;
-
-							if (checkX >= 0 && checkX < world::kChunkSize && checkY >= 0 && checkY < world::kChunkSize) {
-								const glm::dvec2	 center{checkX + 0.5, checkY + 0.5};
-								const world::Surface surface = context.isWater(center) ? world::Surface::Water : context.landSurface(center);
-								if (world::surfaceToString(surface) == bp->nearTileType) {
-									foundNearby = true;
-								}
-							}
-						}
-					}
-
-					if (!foundNearby) {
-						continue;
-					}
-				}
-
-				// Roll for spawn. Spaced flora (trees) sample the grove field: its low tail
-				// thins out into open glades here (via spawn chance), rising to stand cores, and
-				// the gap field opens small gaps inside stands; its high tail tightens spacing
-				// into denser thickets below (via minDistance). Relationships scale the chance
-				// where the candidate stands; no relationship can lift it past mostBoost.
-				const SampleChance sampleChance = chanceAt(*bp, grove, context.coord, localX, localY);
-				const float		   chance = draws::unit(drawn(sample.key, Draw::Chance));
-				if (chance >= sampleChance.chance * boost) {
-					continue;
-				}
-				const glm::dvec2 spot = spotInTile(sample);
-
-				switch (bp->distribution) {
-					case Distribution::Clumped: {
-						// The clump's relationships are read at its centre, so its own members never thin it
-						if (chance >= sampleChance.chance * modifierAt(spot)) {
-							break;
-						}
-						const Clump clump = clumpOf(sample, *bp);
-						for (int32_t member = 0; member < clump.size; ++member) {
-							const uint32_t	 number = sample.number | static_cast<uint32_t>(member);
-							const uint64_t	 memberKey = draws::candidateKey(chunkSeed, defKey, number);
-							const std::optional<ChunkOffset> offset = placeable(memberSpot(memberKey, spot, clump.radius));
-							if (!offset) {
-								continue;
-							}
-							PlacedEntity entity;
-							entity.defName = defName;
-							entity.offset = *offset;
-							entity.candidate = number;
-							// A member stands only where a requirement holds
-							if (modifierAt(offset->meters()) <= 0.0F) {
-								continue;
-							}
-							drawLook(entity, memberKey);
-							record(entity, resolve(entity));
-						}
+			switch (bp->distribution) {
+				case Distribution::Clumped: {
+					// The clump's relationships are read at its centre, so its own members never thin it
+					if (chance >= sampleChance.chance * modifierAt(spot)) {
 						break;
 					}
-
-					case Distribution::Spaced: {
-						// Poisson-style spacing: a single candidate per sampled tile,
-						// rejected if another of the same type already sits within
-						// minDistance.
-						const std::optional<ChunkOffset> offset = placeable(spot);
+					const Clump clump = clumpOf(sample, *bp);
+					for (int32_t member = 0; member < clump.size; ++member) {
+						const uint32_t	 number = sample.number | static_cast<uint32_t>(member);
+						const uint64_t	 memberKey = draws::candidateKey(spots.seed(), defKey, number);
+						const std::optional<ChunkOffset> offset = placeable(memberSpot(memberKey, spot, clump.radius));
 						if (!offset) {
-							break;
-						}
-
-						// Enforce minimum spacing against already-placed instances of this
-						// type in the chunk, and crown spacing against every crown-spaced
-						// instance of any type (makes a "spaced" stand pack to a natural canopy
-						// instead of random clumps). In thicket cores (grove field high tail)
-						// both tighten so small patches read denser than the forest.
-						const float tighten = 1.0F - world::grove::kThicketTighten * world::grove::thicketWeight(sampleChance.grove);
-						const float effMinDist = bp->spacing.minDistance * tighten;
-						PlacedEntity entity;
-						entity.defName = defName;
-						entity.offset = *offset;
-						entity.candidate = sample.number;
-						if (effMinDist > 0.0F && chunkIndex.hasNearby(offset->meters(), effMinDist, defName)) {
-							break;
-						}
-						const ResolvedTemplate& tmpl = resolve(entity);
-						if (crowded(entity, tighten)) {
-							break;
-						}
-						if (chance >= sampleChance.chance * modifierAt(offset->meters())) {
-							break;
-						}
-						drawLook(entity, sample.key);
-						record(entity, tmpl);
-						break;
-					}
-
-					case Distribution::Uniform:
-					default: {
-						// Single entity at random position within tile
-						const std::optional<ChunkOffset> offset = placeable(spot);
-						if (!offset) {
-							break;
+							continue;
 						}
 						PlacedEntity entity;
 						entity.defName = defName;
 						entity.offset = *offset;
-						entity.candidate = sample.number;
-						if (chance >= sampleChance.chance * modifierAt(offset->meters())) {
-							break;
+						entity.candidate = number;
+						// A member stands only where a requirement holds
+						if (modifierAt(offset->meters()) <= 0.0F) {
+							continue;
 						}
-						drawLook(entity, sample.key);
+						drawLook(entity, memberKey);
 						record(entity, resolve(entity));
+					}
+					break;
+				}
+
+				case Distribution::Spaced: {
+					// Poisson-style spacing: a single candidate per sampled tile,
+					// rejected if another of the same type already sits within
+					// minDistance.
+					const std::optional<ChunkOffset> offset = placeable(spot);
+					if (!offset) {
 						break;
 					}
+
+					// Enforce minimum spacing against already-placed instances of this
+					// type in the chunk, and crown spacing against every crown-spaced
+					// instance of any type (makes a "spaced" stand pack to a natural canopy
+					// instead of random clumps). In thicket cores (grove field high tail)
+					// both tighten so small patches read denser than the forest.
+					const float tighten = 1.0F - world::grove::kThicketTighten * world::grove::thicketWeight(sampleChance.grove);
+					const float effMinDist = bp->spacing.minDistance * tighten;
+					PlacedEntity entity;
+					entity.defName = defName;
+					entity.offset = *offset;
+					entity.candidate = sample.number;
+					if (effMinDist > 0.0F && chunkIndex.hasNearby(offset->meters(), effMinDist, defName)) {
+						break;
+					}
+					const ResolvedTemplate& tmpl = resolve(entity);
+					if (crowded(entity, tighten)) {
+						break;
+					}
+					if (chance >= sampleChance.chance * modifierAt(offset->meters())) {
+						break;
+					}
+					drawLook(entity, sample.key);
+					record(entity, tmpl);
+					break;
+				}
+
+				case Distribution::Uniform:
+				default: {
+					// Single entity at random position within tile
+					const std::optional<ChunkOffset> offset = placeable(spot);
+					if (!offset) {
+						break;
+					}
+					PlacedEntity entity;
+					entity.defName = defName;
+					entity.offset = *offset;
+					entity.candidate = sample.number;
+					if (chance >= sampleChance.chance * modifierAt(offset->meters())) {
+						break;
+					}
+					drawLook(entity, sample.key);
+					record(entity, resolve(entity));
+					break;
 				}
 			}
-		}
+		});
 	}
 
 	const SpatialIndex* PlacementExecutor::getChunkIndex(world::ChunkCoordinate coord) const {
@@ -855,13 +860,31 @@ namespace assets {
 			return hits;
 		}
 		for (const world::ChunkCoordinate& chunk : m_grid->chunksCovering(low, size)) {
-			if (const SpatialIndex* index = getChunkIndex(chunk)) {
-				for (const PlacedEntity* entity : index->queryBox(metersInChunk(*m_grid, chunk, low), size)) {
-					hits.push_back({chunk, entity, entity->point(*m_grid, chunk)});
-				}
-			}
+			addPlacedIn(chunk, low, size, hits);
 		}
 		return hits;
+	}
+
+	std::vector<PlacementExecutor::PlacedHit>
+	PlacementExecutor::placedIn(world::ChunkCoordinate chunk, world::WorldPoint low, glm::vec2 size) const {
+		std::vector<PlacedHit> hits;
+		addPlacedIn(chunk, low, size, hits);
+		return hits;
+	}
+
+	void PlacementExecutor::addPlacedIn(world::ChunkCoordinate chunk, world::WorldPoint low, glm::vec2 size, std::vector<PlacedHit>& hits) const {
+		const SpatialIndex* index = getChunkIndex(chunk);
+		if (index == nullptr) {
+			return;
+		}
+		const world::MeterBox box = m_grid->boxInChunk(chunk, low, size);
+		for (const PlacedEntity* entity : index->queryBox(box.low, glm::vec2(box.size))) {
+			const world::WorldPoint point = entity->point(*m_grid, chunk);
+			const glm::vec2			at(m_grid->metersFrom(low, point));
+			if (at.x >= 0.0F && at.y >= 0.0F && at.x <= size.x && at.y <= size.y) {
+				hits.push_back({chunk, entity, point});
+			}
+		}
 	}
 
 	void PlacementExecutor::unloadChunk(world::ChunkCoordinate coord) {
@@ -889,13 +912,13 @@ namespace assets {
 		// Create local spatial index (not stored in m_chunkIndices yet)
 		result.spatialIndex.clear();
 
-		const uint64_t				   chunkSeed = draws::chunkSeed(context.coord, context.worldSeed);
-		const std::vector<BorderStrip> border = borderCandidates(context);
+		const PlantFields			   fields(context.grid, context.worldSeed);
+		const std::vector<BorderStrip> border = borderCandidates(context, fields);
 
 		// Process entity types in dependency order
 		CrownRadii crowns;
 		for (const auto& defName : m_spawnOrder) {
-			placeEntityType(defName, context, chunkSeed, result.spatialIndex, border, crowns, result.entities);
+			placeEntityType(defName, context, fields, result.spatialIndex, border, crowns, result.entities);
 		}
 
 		// After every roll, so what stands in the rest of the chunk does not depend on what was removed
@@ -1109,12 +1132,10 @@ namespace assets {
 	}
 
 	PlacementExecutor::EntityStateKey PlacementExecutor::makeEntityStateKey(world::WorldPoint point, uint32_t defNameId) {
-		constexpr uint32_t kCellMicrometers = 100'000;
-		constexpr auto	   kCellsPerSide = static_cast<uint32_t>(world::kChunkMicrometers / kCellMicrometers);
-		const ChunkOffset  offset = ChunkOffset::of(point);
+		constexpr world::CellSize kStateCellSize = *world::CellSize::fromMillimeters(100);
 		return EntityStateKey{
 			.chunk = point.chunk(),
-			.cellInChunk = (offset.yMicrometers() / kCellMicrometers) * kCellsPerSide + offset.xMicrometers() / kCellMicrometers,
+			.cellInChunk = world::WorldGrid::active().cellInChunk(point, kStateCellSize),
 			.defNameId = defNameId,
 		};
 	}

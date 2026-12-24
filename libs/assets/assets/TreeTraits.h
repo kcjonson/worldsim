@@ -25,9 +25,6 @@ namespace assets {
 	/// The size of the cells a tree's traits are drawn from (docs/technical/world-coordinates.md section 8).
 	inline constexpr world::CellSize kTraitCellSize = *world::CellSize::fromMillimeters(100);
 
-	/// Feature size of the age field: old stands and young regrowth form patches about this wide.
-	inline constexpr float kAgeFeatureMeters = 30.0F;
-
 	/// The traits of an instance of `def` at a spot: from its trait cell, so callers holding slightly different
 	/// places for one tree agree, with the age and grove fields read on `grid` once for the cell.
 	[[nodiscard]] TreeTraits

@@ -1,5 +1,6 @@
 #include "TreeTraits.h"
 
+#include "PlantFields.h"
 #include "assets/AssetDefinition.h"
 #include "world/generation/GroveField.h"
 
@@ -11,7 +12,6 @@ namespace assets {
 
 	namespace {
 
-		constexpr uint64_t kAgeFieldSalt = 0xA6EF1E1D5EEDULL;
 		constexpr uint64_t kAgeHashSalt = 0x7EE5A9E5C0FFEEULL;
 		constexpr uint64_t kVariantSalt = 0x5A71A27B10CCULL;
 
@@ -83,8 +83,8 @@ namespace assets {
 		}
 
 		struct FieldReads {
-			float age = 0.0F;	// the age field, warpedNoise at kAgeFeatureMeters
-			float grove = 0.0F; // the grove field
+			float age = 0.0F;
+			float grove = 0.0F;
 		};
 
 		template <typename ReadFields> TreeTraits traitsOf(const AssetDefinition& def, world::WorldCell cell, uint64_t worldSeed, ReadFields readFields) {
@@ -123,15 +123,9 @@ namespace assets {
 	TreeTraits computeTreeTraits(const AssetDefinition& def, const world::WorldGrid& grid, world::WorldPoint point, uint64_t worldSeed) {
 		const world::WorldCell cell = grid.cell(point, kTraitCellSize);
 		return traitsOf(def, cell, worldSeed, [&grid, cell, worldSeed] {
-			const world::WorldGrid::NoiseSpot spot = grid.noiseSpot(cell, kTraitCellSize);
-			return FieldReads{
-				.age = world::grove::warpedNoise(
-					grid.lattice(kAgeFeatureMeters, world::grove::kClosingMultiple), spot.x, spot.y, worldSeed ^ kAgeFieldSalt
-				),
-				.grove = world::grove::SheetGroveField(grid, worldSeed).groveValue(spot.x, spot.y),
-			};
+			const PlantFields fields(grid, worldSeed);
+			return FieldReads{.age = fields.age(cell, kTraitCellSize), .grove = fields.grove(cell, kTraitCellSize)};
 		});
 	}
-
 
 } // namespace assets

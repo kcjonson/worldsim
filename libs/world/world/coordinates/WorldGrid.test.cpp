@@ -12,6 +12,8 @@
 #include <cmath>
 #include <limits>
 #include <optional>
+#include <set>
+#include <vector>
 
 using namespace world;
 
@@ -269,6 +271,33 @@ TEST_F(SmallSheetTest, PiecesCoverTheChunkAndShareNoGround) {
 	EXPECT_EQ(pieces.front().at(0.0, 0.0), test::origin(chunk));
 	EXPECT_EQ(pieces[1].middle(), test::origin(chunk) + glm::dvec2(192.0, 64.0)) << "west to east along the northern strip";
 	EXPECT_EQ(pieces[4].middle(), test::origin(chunk) + glm::dvec2(64.0, 192.0));
+	EXPECT_EQ(pieces[1].inChunkBy(0.5, 0.25, {-3.0, 4.0}), test::origin(chunk) + glm::dvec2(189.0, 36.0));
+	EXPECT_EQ(pieces[3].inChunkBy(1.0, 0.0, {5.0, -5.0}).chunk(), chunk) << "past the chunk's corner it stays by it";
+}
+
+TEST_F(SmallSheetTest, ACellsNumberInItsChunkIsItsOwn) {
+	const WorldGrid&		sheet = WorldGrid::active();
+	const CellSize			eightMeters = *CellSize::fromMillimeters(8'000);
+	std::set<std::uint32_t> numbers;
+	for (double south = 4.0; south < kChunkSize; south += 8.0) {
+		for (double east = 4.0; east < kChunkSize; east += 8.0) {
+			const std::uint32_t number = sheet.cellInChunk(at(east - kChunkSize, south - kChunkSize), eightMeters);
+			EXPECT_EQ(number, sheet.cellInChunk(at(east - kChunkSize + 3.9, south - kChunkSize - 3.9), eightMeters));
+			numbers.insert(number);
+		}
+	}
+	EXPECT_EQ(numbers.size(), 64U * 64U);
+}
+
+TEST_F(SmallSheetTest, ABoxIsTakenIntoAChunksAxesOverTheSeam) {
+	const WorldGrid& sheet = WorldGrid::active();
+	const MeterBox	 box = sheet.boxInChunk(test::chunkAt(0, 0), at(-3.0, 7.0), {10.0, 2.0});
+	EXPECT_EQ(box.low, glm::dvec2(-3.0, 7.0));
+	EXPECT_EQ(box.size, glm::dvec2(10.0, 2.0));
+	const MeterBox beside = sheet.boxRound(at(-1.0, 1.0).chunk(), test::chunkAt(0, 0));
+	EXPECT_EQ(beside.low, glm::dvec2(-512.0, 0.0));
+	EXPECT_EQ(beside.size, glm::dvec2(512.0));
+	EXPECT_EQ(sheet.metersFrom(at(-3.0, 7.0), at(2.0, 6.0)), glm::dvec2(5.0, -1.0));
 }
 
 TEST_F(SmallSheetTest, AChunksFrameReachesPlacesBeyondItOverTheSeam) {
