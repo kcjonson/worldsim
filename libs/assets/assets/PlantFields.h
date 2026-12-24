@@ -19,13 +19,14 @@ namespace assets {
 		/// `worldGrid` has to outlast it.
 		PlantFields(const world::WorldGrid& worldGrid, uint64_t worldSeed);
 
-		/// The grove field: what grove::gladeWeight and grove::thicketWeight go by.
-		[[nodiscard]] float grove(world::WorldPoint point) const;
-		/// One value for a whole cell, as for `age`.
-		[[nodiscard]] float grove(world::WorldCell cell, world::CellSize cellSize) const;
+		struct Stand {
+			float grove = 0.0F;		 // the grove field: what grove::gladeWeight and grove::thicketWeight go by
+			float spawnScale = 1.0F; // the share of its chance to grow that a spaced plant keeps there
+		};
+		[[nodiscard]] Stand standAt(world::WorldPoint point) const;
 
-		/// The share of its chance to grow that a spaced plant keeps at a place whose grove field is `groveThere`.
-		[[nodiscard]] float spawnScale(float groveThere, world::WorldPoint point) const;
+		/// The grove field, one value for a whole cell, as for `age`.
+		[[nodiscard]] float grove(world::WorldCell cell, world::CellSize cellSize) const;
 
 		/// The age field, distributed as grove::warpedNoise.
 		[[nodiscard]] float age(world::WorldCell cell, world::CellSize cellSize) const;

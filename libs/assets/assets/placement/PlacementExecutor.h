@@ -64,6 +64,7 @@
 #include <world/Biome.h>
 #include <world/ChangeLog.h>
 #include <world/chunk/ChunkCoordinate.h>
+#include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <glm/vec2.hpp>
@@ -518,6 +519,7 @@ namespace assets {
 		/// One neighbour's candidates near the chunk, each stored in the neighbour's own frame.
 		struct BorderStrip {
 			world::ChunkCoordinate neighbor;
+			world::MeterBox		   ground; // the neighbour's, in the placed chunk's axes
 			SpatialIndex		   candidates;
 		};
 

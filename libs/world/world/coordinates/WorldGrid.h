@@ -10,6 +10,8 @@
 
 #include <worldgen/sampling/SheetMapping.h>
 
+#include <glm/common.hpp>
+#include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
 
 #include <compare>
@@ -114,10 +116,35 @@ namespace world {
 		std::int64_t highY = 0;
 	};
 
-	// A box laid along the axes of some place or chunk, in metres east and south of it.
+	// A box along the axes of some chunk, in metres east and south of its north-west corner.
 	struct MeterBox {
 		glm::dvec2 low{0.0};
 		glm::dvec2 size{0.0};
+
+		bool isWithin(double meters, glm::dvec2 spot) const {
+			const glm::dvec2 gap = glm::max(glm::max(low - spot, spot - (low + size)), glm::dvec2(0.0));
+			return glm::dot(gap, gap) <= meters * meters;
+		}
+	};
+
+	// A box laid from a place in the axes there, as a chunk sees it. The two may be turned from each other.
+	struct BoxInChunk {
+		glm::dvec2 corner{0.0};		// the place it is laid from, in the chunk's axes
+		glm::dvec2 east{1.0, 0.0};	// its own axes, in the chunk's
+		glm::dvec2 south{0.0, 1.0};
+		glm::vec2  size{0.0F};
+		MeterBox   around;		   // holds the whole box
+		bool	   isTurned = false; // then `around` holds more than the box
+
+		// Whether a spot of the chunk that is in `around` is in the box, edges included.
+		bool holds(glm::dvec2 metersInChunk) const {
+			if (!isTurned) {
+				return true;
+			}
+			const glm::dvec2 gap = metersInChunk - corner;
+			const glm::vec2	 at(glm::dot(gap, east), glm::dot(gap, south));
+			return at.x >= 0.0F && at.x <= size.x && at.y >= 0.0F && at.y <= size.y;
+		}
 	};
 
 	class WorldGrid {
@@ -161,12 +188,8 @@ namespace world {
 		// one and with no limit on how far off it is.
 		glm::dvec2 metersInChunk(ChunkCoordinate chunk, WorldPoint point) const;
 
-		// The way from one place to another in the axes at `from`, on this grid rather than the active one.
-		glm::dvec2 metersFrom(WorldPoint from, WorldPoint to) const;
-
-		// A box in `chunk`'s axes that holds the whole of the box laid from `low` in the axes at `low`. The two may be
-		// turned from each other, so it can hold more: test what is found in it with metersFrom.
-		MeterBox boxInChunk(ChunkCoordinate chunk, WorldPoint low, glm::dvec2 sizeMeters) const;
+		// The box of a size in metres east and south of `low`, laid in the axes at `low`, as `chunk` sees it.
+		BoxInChunk boxInChunk(ChunkCoordinate chunk, WorldPoint low, glm::vec2 sizeMeters) const;
 
 		// A box in `chunk`'s axes that holds all of `other`'s ground.
 		MeterBox boxRound(ChunkCoordinate other, ChunkCoordinate chunk) const;

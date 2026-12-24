@@ -12,19 +12,15 @@ namespace assets {
 		  ages(worldGrid.lattice(kAgeFeatureMeters, world::grove::kClosingMultiple)),
 		  ageSeed(worldSeed ^ kAgeFieldSalt) {}
 
-	float PlantFields::grove(world::WorldPoint point) const {
+	PlantFields::Stand PlantFields::standAt(world::WorldPoint point) const {
 		const world::WorldGrid::NoiseSpot spot = grid.noiseSpot(point);
-		return groves.groveValue(spot.x, spot.y);
+		const float						  grove = groves.groveValue(spot.x, spot.y);
+		return {.grove = grove, .spawnScale = groves.spawnScale(grove, spot.x, spot.y)};
 	}
 
 	float PlantFields::grove(world::WorldCell cell, world::CellSize cellSize) const {
 		const world::WorldGrid::NoiseSpot spot = grid.noiseSpot(cell, cellSize);
 		return groves.groveValue(spot.x, spot.y);
-	}
-
-	float PlantFields::spawnScale(float groveThere, world::WorldPoint point) const {
-		const world::WorldGrid::NoiseSpot spot = grid.noiseSpot(point);
-		return groves.spawnScale(groveThere, spot.x, spot.y);
 	}
 
 	float PlantFields::age(world::WorldCell cell, world::CellSize cellSize) const {

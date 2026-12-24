@@ -207,16 +207,13 @@ namespace world {
 	}
 
 	glm::dvec2 WorldGrid::metersInChunk(ChunkCoordinate chunk, WorldPoint point) const {
-		return metersFrom(WorldPoint(*this, chunk, glm::dvec2(0.0)), point);
-	}
-
-	glm::dvec2 WorldGrid::metersFrom(WorldPoint from, WorldPoint to) const {
-		const WorldPoint::Nanometers gap = WorldPoint::difference(*this, from, to);
+		const WorldPoint::Nanometers gap = WorldPoint::difference(*this, WorldPoint(*this, chunk, glm::dvec2(0.0)), point);
 		return {toMeters(gap.x), toMeters(gap.y)};
 	}
 
-	MeterBox WorldGrid::boxInChunk(ChunkCoordinate chunk, WorldPoint low, glm::dvec2 sizeMeters) const {
-		return {.low = metersInChunk(chunk, low), .size = sizeMeters};
+	BoxInChunk WorldGrid::boxInChunk(ChunkCoordinate chunk, WorldPoint low, glm::vec2 sizeMeters) const {
+		const glm::dvec2 corner = metersInChunk(chunk, low);
+		return {.corner = corner, .size = sizeMeters, .around = {.low = corner, .size = glm::dvec2(sizeMeters)}};
 	}
 
 	MeterBox WorldGrid::boxRound(ChunkCoordinate other, ChunkCoordinate chunk) const {

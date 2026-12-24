@@ -291,13 +291,19 @@ TEST_F(SmallSheetTest, ACellsNumberInItsChunkIsItsOwn) {
 
 TEST_F(SmallSheetTest, ABoxIsTakenIntoAChunksAxesOverTheSeam) {
 	const WorldGrid& sheet = WorldGrid::active();
-	const MeterBox	 box = sheet.boxInChunk(test::chunkAt(0, 0), at(-3.0, 7.0), {10.0, 2.0});
-	EXPECT_EQ(box.low, glm::dvec2(-3.0, 7.0));
-	EXPECT_EQ(box.size, glm::dvec2(10.0, 2.0));
+	const BoxInChunk box = sheet.boxInChunk(test::chunkAt(0, 0), at(-3.0, 7.0), {10.0F, 2.0F});
+	EXPECT_EQ(box.around.low, glm::dvec2(-3.0, 7.0));
+	EXPECT_EQ(box.around.size, glm::dvec2(10.0, 2.0));
 	const MeterBox beside = sheet.boxRound(at(-1.0, 1.0).chunk(), test::chunkAt(0, 0));
 	EXPECT_EQ(beside.low, glm::dvec2(-512.0, 0.0));
 	EXPECT_EQ(beside.size, glm::dvec2(512.0));
-	EXPECT_EQ(sheet.metersFrom(at(-3.0, 7.0), at(2.0, 6.0)), glm::dvec2(5.0, -1.0));
+}
+
+TEST(BoxInChunk, ATurnedBoxHoldsWhatIsInItAndNotItsSurroundings) {
+	const double	 half = std::sqrt(0.5);
+	const BoxInChunk box{.corner = {100.0, 100.0}, .east = {half, half}, .south = {-half, half}, .size = {10.0F, 2.0F}, .around = {}, .isTurned = true};
+	EXPECT_TRUE(box.holds({105.0, 106.0}));
+	EXPECT_FALSE(box.holds({105.0, 101.0})) << "north of it, though in the box round it";
 }
 
 TEST_F(SmallSheetTest, AChunksFrameReachesPlacesBeyondItOverTheSeam) {

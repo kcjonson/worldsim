@@ -155,14 +155,12 @@ namespace assets {
 			}
 
 			[[nodiscard]] SampleChance chanceAt(const BiomePlacement& placement, const Sample& sample) const {
-				SampleChance result{.chance = placement.spawnChance};
 				if (placement.distribution != Distribution::Spaced) {
-					return result;
+					return {.chance = placement.spawnChance};
 				}
-				const world::WorldPoint at(context.grid, chunk, glm::dvec2(sample.localX, sample.localY));
-				result.grove = fields.grove(at);
-				result.chance *= fields.spawnScale(result.grove, at);
-				return result;
+				const PlantFields::Stand stand =
+					fields.standAt(world::WorldPoint(context.grid, chunk, glm::dvec2(sample.localX, sample.localY)));
+				return {.chance = placement.spawnChance * stand.spawnScale, .grove = stand.grove};
 			}
 
 			// Where a plant at `metersInChunk` stands, stored to the micrometre; none off the chunk's own ground, where it is
@@ -435,7 +433,7 @@ namespace assets {
 				.spots = ChunkSpots(context, fields, chunk),
 				.thisChunk = context.grid.boxRound(context.coord, chunk),
 			});
-			border.push_back({.neighbor = chunk, .candidates = SpatialIndex{}});
+			border.push_back({.neighbor = chunk, .ground = context.grid.boxRound(chunk, context.coord), .candidates = SpatialIndex{}});
 		}
 
 		for (const auto& [defName, reach] : reachByDef) {
@@ -616,6 +614,10 @@ namespace assets {
 			for (const ResolvedRelationship& relationship : relationships) {
 				const bool nearby = chunkIndex.hasNearbyGroup(inChunk, relationship.distance, relationship.targets) ||
 									std::ranges::any_of(border, [&](const BorderStrip& strip) {
+										// A millimetre over, for the float test the index makes
+										if (!strip.ground.isWithin(static_cast<double>(relationship.distance) + 0.001, inChunk)) {
+											return false;
+										}
 										const world::WorldPoint at(context.grid, context.coord, inChunk);
 										return strip.candidates.hasNearbyGroup(
 											metersInChunk(context.grid, strip.neighbor, at), relationship.distance, relationship.targets
@@ -877,12 +879,10 @@ namespace assets {
 		if (index == nullptr) {
 			return;
 		}
-		const world::MeterBox box = m_grid->boxInChunk(chunk, low, size);
-		for (const PlacedEntity* entity : index->queryBox(box.low, glm::vec2(box.size))) {
-			const world::WorldPoint point = entity->point(*m_grid, chunk);
-			const glm::vec2			at(m_grid->metersFrom(low, point));
-			if (at.x >= 0.0F && at.y >= 0.0F && at.x <= size.x && at.y <= size.y) {
-				hits.push_back({chunk, entity, point});
+		const world::BoxInChunk box = m_grid->boxInChunk(chunk, low, size);
+		for (const PlacedEntity* entity : index->queryBox(box.around.low, glm::vec2(box.around.size))) {
+			if (box.holds(entity->offset.meters())) {
+				hits.push_back({chunk, entity, entity->point(*m_grid, chunk)});
 			}
 		}
 	}
