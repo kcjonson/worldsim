@@ -167,6 +167,42 @@ namespace assets {
 		return out;
 	}
 
+	Ring shrunk(std::span<const glm::vec2> ring, float distance) {
+		const float			 sign = turnOf(ring);
+		Ring				 subject(ring.begin(), ring.end());
+		ScratchVector<float> sides;
+		for (size_t i = 0; i < ring.size() && subject.size() >= 3; ++i) {
+			const glm::vec2 edge = ring[(i + 1) % ring.size()] - ring[i];
+			const float		inside = distance * glm::length(edge);
+			sides.clear();
+			for (const glm::vec2 point : subject) {
+				sides.push_back(sign * sideOf(edge, ring[i], point) - inside);
+			}
+			subject = clipToSides(subject, sides);
+		}
+		return subject.size() >= 3 ? subject : Ring{};
+	}
+
+	std::optional<std::pair<float, float>> stretchInside(std::span<const glm::vec2> ring, glm::vec2 from, glm::vec2 to) {
+		const float sign = turnOf(ring);
+		float		enters = 0.0F;
+		float		leaves = 1.0F;
+		for (size_t i = 0; i < ring.size(); ++i) {
+			const glm::vec2 along = ring[(i + 1) % ring.size()] - ring[i];
+			const float		fromInside = sign * sideOf(along, ring[i], from);
+			const float		toInside = sign * sideOf(along, ring[i], to);
+			if (fromInside < 0.0F && toInside < 0.0F) {
+				return std::nullopt;
+			}
+			if (fromInside < 0.0F) {
+				enters = std::max(enters, fromInside / (fromInside - toInside));
+			} else if (toInside < 0.0F) {
+				leaves = std::min(leaves, fromInside / (fromInside - toInside));
+			}
+		}
+		return enters < leaves ? std::optional{std::pair{enters, leaves}} : std::nullopt;
+	}
+
 	void appendStarFill(std::span<const glm::vec2> ring, cedar::Color color, TriangleWork& out) {
 		if (ring.size() < 3) {
 			return;

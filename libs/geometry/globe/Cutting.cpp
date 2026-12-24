@@ -2,6 +2,7 @@
 
 #include "../arrangement/SnapRounding.h"
 #include "../core/NearestWhole.h"
+#include "PlaceNumbers.h"
 
 #include <algorithm>
 #include <array>
@@ -17,12 +18,6 @@ namespace geometry::globe {
 	namespace {
 
 		static_assert(kLargestPlanetRadiusMillimeters <= kLargestSnapCoordinate);
-
-		using Numbers = std::array<std::int64_t, 3>;
-
-		Numbers numbersOf(const Place& place) {
-			return {place.x, place.y, place.z};
-		}
 
 		// Whether the numbers are a place on this planet: none beyond the radius, and one of them at it.
 		bool onPlanet(const Planet& planet, const Numbers& numbers) {
