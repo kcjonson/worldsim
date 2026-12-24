@@ -16,9 +16,18 @@ namespace world_sim::walk {
 		// Jump, with no easing.
 		void lookAt(const glm::dvec3& direction);
 
-		// `way` is no longer than 1, x east and y south. Stops just short of a pole, where there is no way on that is north.
-		void move(const glm::dvec2& way, double seconds, double radiusMeters);
+		// How fast it goes, in metres a second, while a key asks for `way`: no longer than 1, x east and y south.
+		glm::dvec2 speedFor(const glm::dvec2& way) const;
+
+		// Goes east along its circle of latitude and south along its meridian, so that east is as true a way beside a pole as
+		// anywhere and comes back to where it began.
+		void move(const glm::dvec2& meters, double radiusMeters);
+		// The same, with no easing.
+		void shift(const glm::dvec2& meters, double radiusMeters);
 		void update(double seconds, double radiusMeters);
+
+		// Stops short of a pole, where the rock is near the edge of a view this many pixels high.
+		void keepOffPoles(double radiusMeters, double viewportHeight);
 
 		// To the game's next level from any zoom.
 		void  zoomIn();
