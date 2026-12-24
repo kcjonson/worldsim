@@ -18,6 +18,7 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -57,6 +58,8 @@ namespace assets {
 		constexpr float kNapeElevation = -30.0F;
 		// A lump's rim is a stroke this many rim widths wide, centred on its outline.
 		constexpr float kLumpRimWidths = 1.5F;
+		// A lump painted over the head's rim goes this many of the rim's half-widths out, past the points of its corners.
+		constexpr float kPastRim = 1.5F;
 		// A seam redraws the neighbour's segments within this many seam radii of the joint; a masked one inside a disc
 		// of this many sides.
 		constexpr float kSeamReach = 1.6F;
@@ -93,11 +96,6 @@ namespace assets {
 		constexpr float kCarriedAtChest = 0.62F;
 		constexpr float kCarriedOutShare = 0.85F;
 		constexpr float kCarriedOverArms = 0.02F;
-
-		float smoothStep(float low, float high, float value) {
-			const float share = std::clamp((value - low) / (high - low), 0.0F, 1.0F);
-			return share * share * (3.0F - 2.0F * share);
-		}
 
 		/// How far a tone of `outline` is shifted off it: `share` of its smaller side, a pixel and a half at least, and
 		/// never past kMostToneShift of that side.
@@ -258,10 +256,9 @@ namespace assets {
 			void				  drawDecals(const Part& part, const PartLayer& layer, float from, float to);
 			void				  drawHead();
 			[[nodiscard]] std::vector<PartCloth> wrapHead(const Ellipsoid& head) const;
-			void				  drawLump(
-								 std::span<const glm::vec2> outline, cedar::Color color, bool flat, float opacity, bool rimmed, float toneLod, float rimLod,
-								 std::span<const glm::vec2> rimOutside = {}
-							 );
+			void drawLump(std::span<const glm::vec2> outline, cedar::Color color, bool flat, float toneLod, float rimLod);
+			/// Strokes the runs of a closed `outline` that are outside the convex `shape`.
+			void strokeOutside(std::span<const glm::vec2> outline, std::span<const glm::vec2> shape, cedar::Color color, float width);
 			void				  fillLump(std::span<const glm::vec2> outline, std::span<const glm::vec2> within, cedar::Color color, bool flat, float toneLod);
 			void				  noteOutline(std::span<const glm::vec2> outline);
 			void				  keepHull(std::span<const glm::vec2> ring);
@@ -1042,7 +1039,7 @@ namespace assets {
 			}
 			for (const size_t cap : part.caps) {
 				const std::vector<glm::vec2> outline = outlineOf(garments.caps[cap].volume, args.figure.tessellation.lumpPoints[level], projection);
-				drawLump(outline, garments.caps[cap].color, false, 1.0F, true, part.def->toneLod, part.def->rimLod);
+				drawLump(outline, garments.caps[cap].color, false, part.def->toneLod, part.def->rimLod);
 				keepHull(grown(outline, rimWidth));
 			}
 			part.drawn = true;
@@ -1056,53 +1053,49 @@ namespace assets {
 			}
 			const float off = toneShift(outline, kLumpLitShift, pixelsPerMeter);
 			const Ring	lit = clipConvex(shifted(outline, {-off, -0.8F * off}), within);
-			// The shaded tone only where the lit one is not, so a lump fading in blends once.
-			for (const Ring& piece : convexDifference(within, lit)) {
-				appendConvexFill(piece, shaded(color, args.figure.shade), work);
-			}
+			appendConvexFill(within, shaded(color, args.figure.shade), work);
 			appendConvexFill(lit, color, work);
 		}
 
-		/// With `rimOutside`, the rim is drawn only along the outline's runs outside that shape.
-		void Builder::drawLump(
-			std::span<const glm::vec2> outline, cedar::Color color, bool flat, float opacity, bool rimmed, float toneLod, float rimLod,
-			std::span<const glm::vec2> rimOutside
-		) {
-			color.a = opacity;
+		void Builder::drawLump(std::span<const glm::vec2> outline, cedar::Color color, bool flat, float toneLod, float rimLod) {
 			fillLump(outline, outline, color, flat, toneLod);
-			if (!rimmed || !draws(rimLod)) {
+			if (draws(rimLod)) {
+				stroke(outline, view.outlineColor, kLumpRimWidths * view.outlineHalfWidthMeters(), true);
+			}
+		}
+
+		void Builder::strokeOutside(std::span<const glm::vec2> outline, std::span<const glm::vec2> shape, cedar::Color color, float width) {
+			const size_t edges = outline.size();
+			const auto	 inside = [&](size_t edge) {
+				  return stretchInside(shape, outline[edge % edges], outline[(edge + 1) % edges]);
+			};
+			// From an edge that is partly inside round to itself, so no run outside is cut in two at the ring's seam.
+			size_t first = 0;
+			while (first < edges && !inside(first)) {
+				++first;
+			}
+			if (first == edges) {
+				stroke(outline, color, width, true);
 				return;
 			}
-			cedar::Color rimColor = view.outlineColor;
-			rimColor.a = opacity;
-			const float width = kLumpRimWidths * view.outlineHalfWidthMeters();
-			if (rimOutside.empty()) {
-				stroke(outline, rimColor, width, true);
-				return;
-			}
-			// From a point inside the shape round to itself, so no run outside it is cut in two at the ring's seam.
-			const float	 turn = turnOf(rimOutside);
-			const auto	 inside = std::ranges::find_if(outline, [&](glm::vec2 point) { return insideConvex(rimOutside, turn, point); });
-			if (inside == outline.end()) {
-				stroke(outline, rimColor, width, true);
-				return;
-			}
-			const size_t first = static_cast<size_t>(inside - outline.begin());
-			Ring		 run;
-			for (size_t step = 1; step <= outline.size(); ++step) {
-				const glm::vec2 point = outline[(first + step) % outline.size()];
-				if (!insideConvex(rimOutside, turn, point)) {
-					if (run.empty()) {
-						run.push_back(outline[(first + step - 1) % outline.size()]);
-					}
-					run.push_back(point);
+			Ring run;
+			for (size_t edge = first; edge <= first + edges; ++edge) {
+				const glm::vec2 from = outline[edge % edges];
+				const glm::vec2 to = outline[(edge + 1) % edges];
+				const auto		stretch = inside(edge);
+				if (!stretch) {
+					run.push_back(to);
 					continue;
 				}
 				if (!run.empty()) {
-					run.push_back(point);
-					stroke(run, rimColor, width, false);
+					const glm::vec2 end = glm::mix(from, to, stretch->first);
+					if (run.size() > 1 || end != run.front()) {
+						run.push_back(end);
+						stroke(run, color, width, false);
+					}
 					run.clear();
 				}
+				run.push_back(glm::mix(from, to, stretch->second));
 			}
 		}
 
@@ -1190,62 +1183,102 @@ namespace assets {
 			const glm::vec3 normal = seenNormal(volume, projection);
 
 			struct PlacedLump {
-				const HeadLump*		   lump = nullptr;
-				std::vector<glm::vec2> outline;
-				float				   show = 0.0F;
+				const HeadLump* lump = nullptr;
+				LumpSeen		seen;
 			};
 			std::vector<PlacedLump> lumps;
 			for (const HeadLump& lump : head.lumps) {
-				const Ellipsoid lumpVolume{.centre = surfacePoint(volume, lump.direction), .radii = lump.radii, .axes = pose.headAxes};
-				const float		toward = glm::dot(glm::normalize(lump.direction), normal);
-				lumps.push_back({
-					.lump = &lump,
-					.outline = lump.rooted ? outlineOutside(volume, lump.direction, lump.radii, lumpPoints, projection)
-										   : outlineOf(lumpVolume, lumpPoints, projection),
-					.show = !lump.rooted ? smoothStep(0.0F, 0.2F, toward) : toward < 0.0F ? 0.0F : 1.0F,
-				});
-				noteOutline(lumps.back().outline);
-				keepHull(lumps.back().outline);
+				lumps.push_back({.lump = &lump, .seen = lumpSeen(volume, lump.direction, lump.radii, lumpPoints, projection)});
+				noteOutline(lumps.back().seen.outline);
+				keepHull(lumps.back().seen.outline);
 			}
-			// Lumps behind the head, the head, then lumps in front, so nothing pops as they come round: a rooted one is past the
-			// head's outline when it changes sides, and any other fades in.
-			const auto drawPlaced = [&](const PlacedLump& placed, float opacity, bool rimmed) {
-				drawLump(placed.outline, placed.lump->color, placed.lump->flat, opacity, rimmed, figure.body.headToneLod, figure.body.headRimLod);
+			const bool	rims = draws(figure.body.headRimLod);
+			const float rimWidthMeters = kLumpRimWidths * view.outlineHalfWidthMeters();
+			const float rimInset = rims ? lineWidth(rimWidthMeters) / 2.0F : 0.0F;
+			const auto	behind = [](const PlacedLump& placed) {
+				 return !placed.seen.toward || placed.lump->behind;
+			};
+			// The head hides some of it but not all.
+			const auto comingRound = [](const PlacedLump& placed) {
+				return !placed.lump->behind && !placed.seen.runs.empty();
+			};
+			// What stands off the head (a bun, a crest) is over its cloth; hair that lies on it, and an ear, are under.
+			const auto overCloth = [&](const PlacedLump& placed) {
+				return !headCloth.empty() && placed.lump->hair && !placed.lump->blend;
+			};
+			const auto fillOf = [&](const PlacedLump& placed, std::span<const glm::vec2> within) {
+				fillLump(placed.seen.outline, within, placed.lump->color, placed.lump->flat, figure.body.headToneLod);
+			};
+			// What is seen over the head of a lump, inside `within`: all of one that is toward the viewer, and of one coming
+			// round what is between the line where it meets the head and the outside of the head's rim, or of the hat's. The half
+			// of that line's own rim is left clear, and where the line has none the head's rim gives way to the lump bit by bit.
+			const auto fillOver = [&](const PlacedLump& placed, std::span<const glm::vec2> within, bool openMeeting) {
+				const LumpSeen& seen = placed.seen;
+				if (seen.toward) {
+					fillOf(placed, within);
+					return;
+				}
+				const glm::vec2 middle = project(volume.centre);
+				const float		off = openMeeting ? rimInset * seen.hidden : rimInset;
+				const float		clear = rimInset * kPastRim + (overCloth(placed) ? headCloth.back().loose : 0.0F);
+				for (const LumpSeen::Run& run : seen.runs) {
+					for (size_t point = 0; point + 1 < run.meeting.size(); ++point) {
+						const glm::vec2	 out = glm::normalize(run.edge[point] - middle);
+						const glm::vec2	 nextOut = glm::normalize(run.edge[point + 1] - middle);
+						const std::array strip{
+							run.meeting[point] + out * off,
+							run.edge[point] + out * clear,
+							run.edge[point + 1] + nextOut * clear,
+							run.meeting[point + 1] + nextOut * off
+						};
+						const Ring inside = clipConvex(strip, within);
+						if (!inside.empty()) {
+							fillOf(placed, inside);
+						}
+					}
+				}
 			};
 			// Masses of hair drawn together are one shape: each is painted again inside its own rim, over the others'.
-			const float rimInset = lineWidth(kLumpRimWidths * view.outlineHalfWidthMeters()) / 2.0F;
-			const auto	joinHair = [&](const auto& inGroup) {
-				 if (!draws(figure.body.headRimLod) || std::ranges::count_if(lumps, [&](const PlacedLump& placed) { return placed.lump->hair && inGroup(placed); }) < 2) {
-					 return;
-				 }
-				 for (const PlacedLump& placed : lumps) {
-					 const Box box = boxOf(placed.outline);
-					 if (!placed.lump->hair || !inGroup(placed) || std::min(box.high.x - box.low.x, box.high.y - box.low.y) < 4.0F * rimInset) {
-						 continue;
-					 }
-					 fillLump(placed.outline, grown(placed.outline, -rimInset), placed.lump->color, placed.lump->flat, figure.body.headToneLod);
-				 }
+			const auto joinHair = [&](const auto& inGroup, const auto& fill) {
+				if (!rims ||
+					std::ranges::count_if(lumps, [&](const PlacedLump& placed) { return placed.lump->hair && inGroup(placed); }) < 2) {
+					return;
+				}
+				for (const PlacedLump& placed : lumps) {
+					const Box box = boxOf(placed.seen.outline);
+					if (!placed.lump->hair || !inGroup(placed) ||
+						std::min(box.high.x - box.low.x, box.high.y - box.low.y) < 4.0F * rimInset) {
+						continue;
+					}
+					// Nothing is left inside the rim of a thin mass that lies aslant in its box.
+					const Ring within = shrunk(placed.seen.outline, rimInset);
+					if (!within.empty()) {
+						fill(placed, within);
+					}
+				}
 			};
-			const auto behind = [](const PlacedLump& placed) { return placed.show < 1.0F || placed.lump->behind; };
-			const auto inFront = [](const PlacedLump& placed) { return placed.show >= 1.0F && !placed.lump->behind; };
+			// The head is painted over these, so of a rim only what is outside its outline is seen.
+			const std::vector<glm::vec2> outline = outlineOf(volume, lumpPoints, projection);
 			for (const PlacedLump& placed : lumps) {
+				if (placed.lump->rimUnder && rims) {
+					strokeOutside(placed.seen.outline, outline, view.outlineColor, rimWidthMeters);
+				}
 				if (behind(placed)) {
-					drawPlaced(placed, 1.0F, true);
+					fillOf(placed, placed.seen.outline);
+					if (rims && !placed.lump->rimUnder) {
+						strokeOutside(placed.seen.outline, outline, view.outlineColor, rimWidthMeters);
+					}
 				}
 			}
-			joinHair(behind);
+			joinHair(behind, fillOf);
 			const std::vector<PartCloth> cloths = wrapHead(volume);
 			for (const PartCloth& cloth : cloths) {
 				for (const Ring& rim : cloth.rims) {
-					if (draws(figure.body.headRimLod)) {
-						appendConvexFill(rim, view.outlineColor, work);
-					}
 					noteOutline(rim);
 					keepHull(rim);
 				}
 			}
 
-			const std::vector<glm::vec2> outline = outlineOf(volume, lumpPoints, projection);
 			noteOutline(outline);
 			keepHull(grown(outline, rimWidth));
 			appendConvexFill(outline, head.skin, work);
@@ -1313,41 +1346,94 @@ namespace assets {
 					appendConvexFill(piece, kCrescentColor, work);
 				}
 			}
-			if (draws(figure.body.headRimLod)) {
-				stroke(outline, view.outlineColor, kLumpRimWidths * view.outlineHalfWidthMeters(), true);
+			if (rims) {
+				stroke(outline, view.outlineColor, rimWidthMeters, true);
 			}
-			// What stands off the head (a bun, a crest) is over its cloth; hair that lies on it, and an ear, are under.
-			const auto overCloth = [&](const PlacedLump& placed) { return !cloths.empty() && placed.lump->hair && !placed.lump->blend; };
+			// What is seen of a lump grows from the head's edge as it comes round, so nothing pops.
+			const auto drawOver = [&](const PlacedLump& placed) {
+				const LumpSeen& seen = placed.seen;
+				if (!rims || placed.lump->rimUnder) {
+					fillOver(placed, seen.outline, placed.lump->blend || placed.lump->rimUnder);
+					return;
+				}
+				const Ring within = shrunk(seen.outline, rimInset);
+				if (placed.lump->blend) {
+					// All of it up to the head's rim, and past that what is inside its own, so the two rims run on as one.
+					for (const Ring& part : {clipConvex(seen.outline, shrunk(outline, rimInset)), within}) {
+						if (!part.empty()) {
+							fillOver(placed, part, true);
+						}
+					}
+					if (seen.toward) {
+						strokeOutside(seen.outline, outline, view.outlineColor, rimWidthMeters);
+					}
+					return;
+				}
+				if (seen.toward) {
+					fillOver(placed, seen.outline, false);
+					stroke(seen.outline, view.outlineColor, rimWidthMeters, true);
+					return;
+				}
+				// The rim of one coming round is there from behind the head, unless a hat went over it.
+				if (overCloth(placed)) {
+					fillOver(placed, seen.outline, false);
+					strokeOutside(seen.outline, outline, view.outlineColor, rimWidthMeters);
+				} else if (!within.empty()) {
+					fillOver(placed, within, false);
+				}
+				for (const LumpSeen::Run& run : seen.runs) {
+					stroke(run.meeting, view.outlineColor, rimWidthMeters, false);
+				}
+			};
 			const auto drawFront = [&](bool over) {
 				for (const PlacedLump& placed : lumps) {
-					if (placed.show > 0.0F && !placed.lump->behind && overCloth(placed) == over) {
-						drawLump(
-							placed.outline, placed.lump->color, placed.lump->flat, placed.show, placed.lump->rimmed, figure.body.headToneLod,
-							figure.body.headRimLod, placed.lump->blend ? std::span<const glm::vec2>(outline) : std::span<const glm::vec2>()
-						);
+					if (comingRound(placed) && overCloth(placed) == over) {
+						drawOver(placed);
 					}
 				}
-				joinHair([&](const PlacedLump& placed) { return inFront(placed) && overCloth(placed) == over; });
-			};
-			drawFront(false);
-			// From above a mass behind the head stands well clear of it. At eye level little of it does, and the rims of the
-			// head and of a mass in front would cover that, so what is past the head is painted again.
-			if (projection.steepCheats < 1.0F && draws(figure.body.headRimLod)) {
 				for (const PlacedLump& placed : lumps) {
-					if (!placed.lump->hair || !behind(placed)) {
+					if (!behind(placed) && overCloth(placed) == over) {
+						drawOver(placed);
+					}
+				}
+				joinHair(
+					[&](const PlacedLump& placed) { return (!behind(placed) || comingRound(placed)) && overCloth(placed) == over; },
+					[&](const PlacedLump& placed, const Ring& within) { fillOver(placed, within, false); }
+				);
+				// From above a mass behind the head stands well clear of it. At eye level little of it does, and the rims of the
+				// head and of a mass in front would cover that, so what is past the head is painted again, clear of a hat unless
+				// it is coming round over it.
+				if (projection.steepCheats >= 1.0F || !rims) {
+					return;
+				}
+				for (const PlacedLump& placed : lumps) {
+					if (!placed.lump->hair || !behind(placed) || overCloth(placed) != over) {
 						continue;
 					}
-					ScratchVector<Ring> past = convexDifference(grown(placed.outline, -rimInset), outline);
-					for (const PartCloth& cloth : cloths) {
-						past = convexDifference(std::move(past), cloth.rims);
+					ScratchVector<Ring> past = convexDifference(shrunk(placed.seen.outline, rimInset), outline);
+					if (!over || !comingRound(placed)) {
+						for (const PartCloth& cloth : cloths) {
+							past = convexDifference(std::move(past), cloth.rims);
+						}
 					}
 					for (const Ring& piece : past) {
-						fillLump(placed.outline, piece, placed.lump->color, placed.lump->flat, figure.body.headToneLod);
+						fillOf(placed, piece);
+					}
+				}
+			};
+			drawFront(false);
+			// Past the head a hat's outline is over the hair and ears under it, and leaves its openings as they are.
+			if (rims) {
+				for (const PartCloth& cloth : cloths) {
+					for (const Ring& rim : cloth.rims) {
+						for (const Ring& piece : convexDifference(rim, outline)) {
+							appendConvexFill(piece, view.outlineColor, work);
+						}
 					}
 				}
 			}
 			for (const PartCloth& cloth : cloths) {
-				if (draws(figure.body.headRimLod)) {
+				if (rims) {
 					drawClothEdges(cloth.wrapped.nearSide);
 				}
 				paintCloth(cloth, nullptr);

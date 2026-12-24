@@ -638,6 +638,41 @@ TEST_F(HeadClothTest, HairBehindTheHeadIsNotOverAHatAtEyeLevel) {
 	}
 }
 
+// A bun coming round over a headband is one piece of hair, as on a bare head: no line where the head's edge goes under it.
+TEST_F(HeadClothTest, ABunComingRoundIsWholeOverAHeadband) {
+	const FigureBody body = person("Bun");
+	for (const Viewpoint viewpoint : {Viewpoint::Game, Viewpoint::Front}) {
+		const ViewProjection view = viewProjection(viewpoint, human->view);
+		size_t				 hair = 0;
+		for (const float degrees : {30.0F, 45.0F, 315.0F, 330.0F}) {
+			const auto argsIn = [&](const std::vector<FigureWorn>& outfit) {
+				FigureMeshArgs args = argsOf(body, outfit, "stand", degrees, 96.0F);
+				args.viewpoint = viewpoint;
+				return args;
+			};
+			const FigurePose pose = poseOf(argsIn({}));
+			const Ellipsoid	 skull{.centre = pose.joints[kHeadJoint], .radii = body.headRadii, .axes = pose.headAxes};
+			const glm::vec2	 middle = projectToView(skull.centre, view);
+			const FigureMesh bare = nearTo(buildFigureMesh(argsIn({})), middle, 0.25F);
+			const FigureMesh banded = nearTo(buildFigureMesh(argsIn(wearing({"Headband"}))), middle, 0.25F);
+			for (const glm::vec2 at : outlineOf(skull, 48, view)) {
+				// From the head's edge out past the band's outline.
+				for (const float past : {0.0F, 0.004F, 0.014F}) {
+					const glm::vec2 point = at + past * glm::normalize(at - middle);
+					if (const auto top = topColorAt(bare, point); top.has_value() && isTone(*top, body.parameters.hairColor)) {
+						++hair;
+						const auto over = topColorAt(banded, point);
+						EXPECT_TRUE(over.has_value() && isTone(*over, body.parameters.hairColor))
+							<< (viewpoint == Viewpoint::Game ? "from above" : "from the front") << " at " << degrees << ", " << past
+							<< " past the head at " << at.x - middle.x << ", " << at.y - middle.y;
+					}
+				}
+			}
+		}
+		EXPECT_GT(hair, 40U);
+	}
+}
+
 // Far off a hat is a few shapes: a mask and a helmet together are under a hundred triangles, where a bare head's hair is
 // about ten. And at every level all three are one mesh, under the limit.
 TEST_F(HeadClothTest, AHatFarOffIsAFewShapes) {
