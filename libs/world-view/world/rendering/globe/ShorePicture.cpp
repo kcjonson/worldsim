@@ -46,6 +46,7 @@ namespace worldview::globe {
 			glm::dvec2 to{0.0};
 			glm::dvec2 arc{0.0};
 			glm::dvec2 halfWidth{0.0};
+			double	   widestHalf = 0.0;
 			glm::dvec2 bend{0.0};
 			double	   meanHalfWidth = 1.0;
 		};
@@ -217,7 +218,15 @@ namespace worldview::globe {
 		inline InChannel channelAt(const std::vector<Reach>& reaches, const std::vector<std::uint32_t>& near, const glm::dvec2& at) {
 			InChannel out;
 			for (const std::uint32_t number : near) {
-				const Reach&	 reach = reaches[number];
+				const Reach& reach = reaches[number];
+				// Most are further than the best so far even where they are widest.
+				constexpr double kSpare = 1.0 + 1.0e-9;
+				const glm::dvec2 along = reach.to - reach.from;
+				const glm::dvec2 off = gapTo(at - reach.from, along, glm::dot(along, along));
+				const double	 most = out.fromMiddle * reach.widestHalf * kSpare;
+				if (glm::dot(off, off) > most * most) {
+					continue;
+				}
 				const double	 share = nearestShare(at, reach.from, reach.to);
 				const glm::dvec2 gap = at - glm::mix(reach.from, reach.to, share);
 				const double	 halfWidth = std::lerp(reach.halfWidth.x, reach.halfWidth.y, share);
@@ -396,6 +405,7 @@ namespace worldview::globe {
 							 .to = to,
 							 .arc = {arc, arc + length},
 							 .halfWidth = {river.points[i].halfWidthMeters, river.points[i + 1].halfWidthMeters},
+							 .widestHalf = std::max(river.points[i].halfWidthMeters, river.points[i + 1].halfWidthMeters),
 							 .bend = {bendAt(i), bendAt(i + 1)},
 							 .meanHalfWidth = meanHalfWidth}
 						);

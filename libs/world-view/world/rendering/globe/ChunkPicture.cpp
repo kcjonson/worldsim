@@ -237,22 +237,41 @@ namespace worldview::globe {
 			const double			  radius = mesh.rows().radiusMeters();
 			const MeshWindow&		  window = args.ground.points;
 
-			// The squares that a triangle with a corner at some neighbouring points of one row may reach into.
-			struct Reached {
-				glm::i32vec2 first{0};
-				glm::i32vec2 last{-1};
+			// Some neighbouring points of a row with one ground, and as long as none goes past these, all their triangles reach
+			// into the same rows of squares.
+			struct Stretch {
 				std::uint8_t ground = kNothing;
+				double		 west = 0.0;
+				double		 east = 0.0;
+				int			 firstRow = 0;
+				int			 lastRow = -1;
+				double		 north = 0.0;
+				double		 south = 0.0;
 			};
-			const auto mark = [&](const Reached& reached) {
-				for (int row = reached.first.y; row <= reached.last.y; ++row) {
-					for (int column = reached.first.x; column <= reached.last.x; ++column) {
+			const auto squareAt = [](double meters, double origin) {
+				return static_cast<int>(std::floor((meters - origin) / kSquareMeters));
+			};
+			const auto begin = [&](std::uint8_t ground, const glm::dvec2& at) {
+				const double top = squares.origin.y;
+				Stretch		 stretch{.ground = ground, .west = at.x, .east = at.x};
+				stretch.firstRow = squareAt(at.y - kTriangleMeters, top);
+				stretch.lastRow = squareAt(at.y + kTriangleMeters, top);
+				stretch.north =
+					top + std::max(stretch.firstRow * kSquareMeters + kTriangleMeters, stretch.lastRow * kSquareMeters - kTriangleMeters);
+				stretch.south =
+					top + kSquareMeters +
+					std::min(stretch.firstRow * kSquareMeters + kTriangleMeters, stretch.lastRow * kSquareMeters - kTriangleMeters);
+				return stretch;
+			};
+			const auto mark = [&](const Stretch& stretch) {
+				const int first = std::max(squareAt(stretch.west - kTriangleMeters, squares.origin.x), 0);
+				const int last = std::min(squareAt(stretch.east + kTriangleMeters, squares.origin.x), squares.count.x - 1);
+				for (int row = std::max(stretch.firstRow, 0); row <= std::min(stretch.lastRow, squares.count.y - 1); ++row) {
+					for (int column = first; column <= last; ++column) {
 						std::uint8_t& square = out[squares.at(column, row)];
-						square = square == kNothing || square == reached.ground ? reached.ground : kEdgeNear;
+						square = square == kNothing || square == stretch.ground ? stretch.ground : kEdgeNear;
 					}
 				}
-			};
-			const auto squareAt = [&](double meters, double origin, int count) {
-				return std::clamp(static_cast<int>((meters - origin) / kSquareMeters), 0, count - 1);
 			};
 			// Worked out for one point in so many and turned on from there, which is micrometres off at most.
 			constexpr std::int64_t kTurned = 32;
@@ -262,39 +281,38 @@ namespace worldview::globe {
 				const double		   step = 2.0 * std::numbers::pi / static_cast<double>(run.points);
 				const double		   cosine = foundation::det_math::cos(step);
 				const double		   sine = foundation::det_math::sin(step);
-				glm::dvec3			   spot(0.0);
-				Reached				   reached;
-				for (std::int64_t i = 0; i < run.count; ++i) {
-					spot = i % kTurned == 0 ? line.spot(run.first + i)
-											: glm::dvec3{spot.x * cosine - spot.y * sine, spot.x * sine + spot.y * cosine, spot.z};
-					const std::uint16_t packed = nearest[run.offset + static_cast<std::size_t>(i)];
-					const bool			edge = world::globe::metersOf(static_cast<std::uint8_t>(128 + (packed >> 8U))) < kEdgeReachMeters;
-					const glm::dvec2	at = flatOf(frame, radius, spot);
-					const Reached		here{
-							  .first =
-							  {squareAt(at.x - kTriangleMeters, squares.origin.x, squares.count.x),
-								   squareAt(at.y - kTriangleMeters, squares.origin.y, squares.count.y)},
-							  .last =
-							  {squareAt(at.x + kTriangleMeters, squares.origin.x, squares.count.x),
-								   squareAt(at.y + kTriangleMeters, squares.origin.y, squares.count.y)},
-							  .ground = edge ? kEdgeNear : static_cast<std::uint8_t>(packed & 15U)
-					  };
-					if (here.ground == reached.ground && here.first.y == reached.first.y && here.last.y == reached.last.y) {
-						reached.first.x = std::min(reached.first.x, here.first.x);
-						reached.last.x = std::max(reached.last.x, here.last.x);
-					} else {
-						mark(reached);
-						reached = here;
+				const std::uint16_t*   packed = nearest.data() + run.offset;
+				Stretch				   stretch;
+				for (std::int64_t from = 0; from < run.count; from += kTurned) {
+					glm::dvec3	 spot = line.spot(run.first + from);
+					const double upward = spot.z * frame.up().z;
+					const double southward = spot.z * frame.south().z;
+					for (std::int64_t i = from; i < std::min(from + kTurned, run.count); ++i) {
+						const double	 scale = radius / (spot.x * frame.up().x + spot.y * frame.up().y + upward);
+						const glm::dvec2 at{
+							(spot.x * frame.east().x + spot.y * frame.east().y) * scale,
+							(spot.x * frame.south().x + spot.y * frame.south().y + southward) * scale
+						};
+						const bool edge = world::globe::metersOf(static_cast<std::uint8_t>(128 + (packed[i] >> 8U))) < kEdgeReachMeters;
+						const std::uint8_t ground = edge ? kEdgeNear : static_cast<std::uint8_t>(packed[i] & 15U);
+						if (ground == stretch.ground && at.y >= stretch.north && at.y < stretch.south) {
+							stretch.west = std::min(stretch.west, at.x);
+							stretch.east = std::max(stretch.east, at.x);
+						} else {
+							mark(stretch);
+							stretch = begin(ground, at);
+						}
+						spot = {spot.x * cosine - spot.y * sine, spot.x * sine + spot.y * cosine, spot.z};
 					}
 				}
-				mark(reached);
+				mark(stretch);
 			}
 			std::ranges::replace(out, kNothing, kEdgeNear);
 			return out;
 		}
 
 		inline std::uint8_t unitByte(float share) {
-			return static_cast<std::uint8_t>(std::lround(std::clamp(share, 0.0F, 1.0F) * 255.0F));
+			return static_cast<std::uint8_t>(std::clamp(share, 0.0F, 1.0F) * 255.0F + 0.5F);
 		}
 
 		// Today's GroundMacro and forest floor, their noises read from the globe instead of a sheet.
@@ -348,40 +366,66 @@ namespace worldview::globe {
 				const auto	at = [&](int x, int y) {
 					 return cover[static_cast<std::size_t>(y * coverSize.x + x)];
 				};
+				if (at(i, j) == at(i + 1, j) && at(i, j) == at(i, j + 1) && at(i, j) == at(i + 1, j + 1)) {
+					return at(i, j);
+				}
 				return std::lerp(std::lerp(at(i, j), at(i + 1, j), u), std::lerp(at(i, j + 1), at(i + 1, j + 1), u), v);
 			};
 
 			const glm::dmat2x3 axes(frame.east(), frame.south());
-			const auto		   floorAt = [&](const glm::dvec2& flat, float covered) {
-				if (covered <= 0.0F) {
-					return 0.0F;
-				}
+			const auto		   floorAt = [&](const glm::dvec2& flat, float covered, float second, float gaps) {
 				namespace groves = world::grove;
 				// Bent on the planet's axes, so that every chunk bends it alike.
 				const glm::dvec2 bend = (glm::dvec3(groveBend.at(flat)) - 0.5) * axes * (1.1 * groves::kFeatureMeters);
-				const float		 stand = 0.65F * grove.firstAt(flat + bend) + 0.35F * groveFine.firstAt(flat);
+				const float		 stand = 0.65F * grove.firstAt(flat + bend) + 0.35F * second;
 				const float		 edge = groves::smooth01(groves::kFloorEdgeLo, groves::kFloorEdgeHi, stand);
 				if (edge <= 0.0F) {
 					return 0.0F;
 				}
-				const float open =
-					groves::smooth01(groves::kGapBandLo, groves::kGapBandHi, 0.65F * gap.firstAt(flat) + 0.35F * gapFine.firstAt(flat));
+				const float open = groves::smooth01(groves::kGapBandLo, groves::kGapBandHi, gaps);
 				return covered * edge * std::lerp(groves::kFloorLoose, 1.0F, groves::gladeWeight(stand)) *
 					   std::lerp(groves::kFloorInGap, 1.0F, open);
 			};
 
+			// A row at a time.
+			const auto wide = static_cast<std::size_t>(size.x);
+			const auto rowOf = [&](LatticeNoise& of, int row, std::vector<float>& values) {
+				values.resize(wide);
+				of.firstsAlong(squares.origin + glm::dvec2{0, row} * squares.metersPerSquare, squares.metersPerSquare, values);
+			};
+			std::vector<float>		 coarses;
+			std::vector<float>		 mixeds;
+			std::vector<float>		 mids;
+			std::vector<float>		 fines;
+			std::vector<float>		 covers(wide);
+			std::vector<float>		 seconds;
+			std::vector<float>		 gaps;
+			std::vector<float>		 fineGaps;
 			std::vector<glm::u8vec4> out;
-			out.reserve(static_cast<std::size_t>(size.x) * static_cast<std::size_t>(size.y));
+			out.reserve(wide * static_cast<std::size_t>(size.y));
 			for (int row = 0; row < size.y; ++row) {
+				rowOf(coarse, row, coarses);
+				rowOf(mixed, row, mixeds);
+				rowOf(mid, row, mids);
+				rowOf(fine, row, fines);
+				bool hasFloor = false;
 				for (int column = 0; column < size.x; ++column) {
-					const glm::dvec2 flat = squares.origin + glm::dvec2{column, row} * squares.metersPerSquare;
-					const float		 lush = 0.65F * coarse.firstAt(flat) + 0.35F * mixed.firstAt(flat);
-					out.emplace_back(
-						unitByte(0.5F + 1.2F * (lush - 0.5F)),
-						unitByte(mid.firstAt(flat)),
-						unitByte(fine.firstAt(flat)),
-						unitByte(floorAt(flat, coverAt(column, row)))
-					);
+					covers[static_cast<std::size_t>(column)] = coverAt(column, row);
+					hasFloor = hasFloor || covers[static_cast<std::size_t>(column)] > 0.0F;
+				}
+				if (hasFloor) {
+					rowOf(groveFine, row, seconds);
+					rowOf(gap, row, gaps);
+					rowOf(gapFine, row, fineGaps);
+				}
+				for (std::size_t i = 0; i < wide; ++i) {
+					const float lush = 0.65F * coarses[i] + 0.35F * mixeds[i];
+					float		floor = 0.0F;
+					if (covers[i] > 0.0F) {
+						const glm::dvec2 flat = squares.origin + glm::dvec2{i, row} * squares.metersPerSquare;
+						floor = floorAt(flat, covers[i], seconds[i], 0.65F * gaps[i] + 0.35F * fineGaps[i]);
+					}
+					out.emplace_back(unitByte(0.5F + 1.2F * (lush - 0.5F)), unitByte(mids[i]), unitByte(fines[i]), unitByte(floor));
 				}
 			}
 			return out;
