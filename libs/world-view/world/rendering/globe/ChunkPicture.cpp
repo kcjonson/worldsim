@@ -2,6 +2,7 @@
 
 #include <world/globe/GroundAmounts.h>
 #include <world/globe/GroundMesh.h>
+#include <world/globe/Groves.h>
 #include <world/globe/RowLattice.h>
 
 #include <glm/geometric.hpp>
@@ -318,13 +319,13 @@ namespace worldview::globe {
 
 		// Today's GroundMacro and forest floor, their noises read from the globe instead of a sheet.
 		std::vector<glm::u8vec4> tintsOver(const ChunkPictureArgs& args, const geometry::globe::Frame& frame, const FlatSquares& squares) {
+			namespace groves = world::globe;
 			const double radius = args.chunks.mesh().rows().radiusMeters();
-			const auto	 seed = static_cast<std::uint32_t>(args.planet.world().params.seed ^ args.planet.world().params.seed >> 32U);
 			const auto	 noise = [&](double waveMeters, std::uint32_t salt) {
 				  return LatticeNoise({
 					  .radiusMeters = radius,
 					  .waveMeters = waveMeters,
-					  .seed = seed ^ salt,
+					  .seed = groves::groveSeed(args.planet.world().params.seed, salt),
 					  .frame = frame,
 					  .reachMeters = glm::length(glm::dvec2(squares.count)) * squares.metersPerSquare + 150.0,
 				  });
@@ -333,11 +334,14 @@ namespace worldview::globe {
 			LatticeNoise mixed = noise(14.0, 0x3AC20002U);
 			LatticeNoise mid = noise(10.0, 0x3AC20003U);
 			LatticeNoise fine = noise(6.0, 0x3AC20004U);
-			LatticeNoise groveBend = noise(world::grove::kFeatureMeters / 0.6, 0x6A0F0001U);
-			LatticeNoise grove = noise(world::grove::kFeatureMeters, 0x6A0F0002U);
-			LatticeNoise groveFine = noise(world::grove::kFeatureMeters / 2.1, 0x6A0F0003U);
-			LatticeNoise gap = noise(world::grove::kGapFeatureMeters, 0x6A0F0004U);
-			LatticeNoise gapFine = noise(world::grove::kGapFeatureMeters / 2.1, 0x6A0F0005U);
+			const auto	 waveOf = [&](const groves::GroveWave& wave) {
+				  return noise(wave.meters, wave.salt);
+			};
+			LatticeNoise standBend = waveOf(groves::kStandBendWave);
+			LatticeNoise stand = waveOf(groves::kStandWave);
+			LatticeNoise standFine = waveOf(groves::kStandFineWave);
+			LatticeNoise gap = waveOf(groves::kGapWave);
+			LatticeNoise gapFine = waveOf(groves::kGapFineWave);
 
 			// The share of tree cover changes over hundreds of metres.
 			constexpr int	   kCoverStride = 16;
@@ -374,18 +378,9 @@ namespace worldview::globe {
 			};
 
 			const glm::dmat2x3 axes(frame.east(), frame.south());
-			const auto		   floorAt = [&](const glm::dvec2& flat, float covered, float second, float gaps) {
-				namespace groves = world::grove;
-				// Bent on the planet's axes, so that every chunk bends it alike.
-				const glm::dvec2 bend = (glm::dvec3(groveBend.at(flat)) - 0.5) * axes * (1.1 * groves::kFeatureMeters);
-				const float		 stand = 0.65F * grove.firstAt(flat + bend) + 0.35F * second;
-				const float		 edge = groves::smooth01(groves::kFloorEdgeLo, groves::kFloorEdgeHi, stand);
-				if (edge <= 0.0F) {
-					return 0.0F;
-				}
-				const float open = groves::smooth01(groves::kGapBandLo, groves::kGapBandHi, gaps);
-				return covered * edge * std::lerp(groves::kFloorLoose, 1.0F, groves::gladeWeight(stand)) *
-					   std::lerp(groves::kFloorInGap, 1.0F, open);
+			const auto		   floorAt = [&](const glm::dvec2& flat, float covered, float fine, float gaps) {
+				const glm::dvec2 bend = groves::standBend(standBend.at(flat)) * axes;
+				return groves::forestFloor(covered, groves::twoWaves(stand.firstAt(flat + bend), fine), gaps);
 			};
 
 			// A row at a time.
@@ -399,7 +394,7 @@ namespace worldview::globe {
 			std::vector<float>		 mids;
 			std::vector<float>		 fines;
 			std::vector<float>		 covers(wide);
-			std::vector<float>		 seconds;
+			std::vector<float>		 standFines;
 			std::vector<float>		 gaps;
 			std::vector<float>		 fineGaps;
 			std::vector<glm::u8vec4> out;
@@ -415,7 +410,7 @@ namespace worldview::globe {
 					hasFloor = hasFloor || covers[static_cast<std::size_t>(column)] > 0.0F;
 				}
 				if (hasFloor) {
-					rowOf(groveFine, row, seconds);
+					rowOf(standFine, row, standFines);
 					rowOf(gap, row, gaps);
 					rowOf(gapFine, row, fineGaps);
 				}
@@ -424,7 +419,7 @@ namespace worldview::globe {
 					float		floor = 0.0F;
 					if (covers[i] > 0.0F) {
 						const glm::dvec2 flat = squares.origin + glm::dvec2{i, row} * squares.metersPerSquare;
-						floor = floorAt(flat, covers[i], seconds[i], 0.65F * gaps[i] + 0.35F * fineGaps[i]);
+						floor = floorAt(flat, covers[i], standFines[i], groves::twoWaves(gaps[i], fineGaps[i]));
 					}
 					out.emplace_back(unitByte(0.5F + 1.2F * (lush - 0.5F)), unitByte(mids[i]), unitByte(fines[i]), unitByte(floor));
 				}

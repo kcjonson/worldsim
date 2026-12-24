@@ -4,7 +4,9 @@
 #include "ChunkPicture.h"
 #include "GlobeLattice.h"
 
+#include <world/globe/GroundAnswers.h>
 #include <world/globe/GroundTestWorld.h>
+#include <world/globe/Groves.h>
 
 #include <glm/geometric.hpp>
 #include <gtest/gtest.h>
@@ -32,18 +34,16 @@ namespace {
 	  public:
 		explicit Country(double latitude, double longitude = 40.0)
 			: chunks(kEarth),
-			  planet(
-				  world::globe::test_support::makeWorld(
-					  kEarth,
-					  64,
-					  // Dry land of every kind, for the river to have two banks anywhere.
-					  [](worldgen::TileId tile) {
-						  constexpr auto kFirst = static_cast<std::uint32_t>(worldgen::Biome::TropicalRainforest);
-						  constexpr auto kCount = static_cast<std::uint32_t>(worldgen::Biome::Count) - kFirst;
-						  return static_cast<worldgen::Biome>(kFirst + (tile * 2'654'435'761U >> 8U) % kCount);
-					  }
-				  )
-			  ),
+			  planet(world::globe::test_support::makeWorld(
+				  kEarth,
+				  64,
+				  // Dry land of every kind, for the river to have two banks anywhere.
+				  [](worldgen::TileId tile) {
+					  constexpr auto kFirst = static_cast<std::uint32_t>(worldgen::Biome::TropicalRainforest);
+					  constexpr auto kCount = static_cast<std::uint32_t>(worldgen::Biome::Count) - kFirst;
+					  return static_cast<worldgen::Biome>(kFirst + (tile * 2'654'435'761U >> 8U) % kCount);
+				  }
+			  )),
 			  middle(chunks.chunkAt(geometry::globe::placeAtLatitudeLongitude(kEarth, latitude, longitude))) {
 			canopy.byBiome.fill(1.0F);
 			const std::vector<MeshPoint> border = chunks.border(middle);
@@ -405,6 +405,66 @@ TEST(ChunkPicture, noEdgeIsNearASquareThatNamesItsGround) {
 			const glm::ivec2 square(glm::floor(at));
 			EXPECT_EQ(picture.squares[picture.mask.at(square.x, square.y)] & 15U, kEdgeNear);
 		});
+	}
+}
+
+// What is asked of the ground at a place is what is drawn there: its ground, its water, how far the shore is, and the floor of
+// the woods that the trees go by.
+TEST(ChunkPicture, isWhatTheGroundAnswers) {
+	for (const double latitude : {-10.0, 70.0}) {
+		SCOPED_TRACE(latitude);
+		Country							  country(latitude);
+		const ChunkPicture				  picture = country.picture(country.middle);
+		const double					  radius = country.chunks.mesh().rows().radiusMeters();
+		const auto						  frame = country.chunks.frame(picture.name);
+		const world::globe::GroundAnswers answers(
+			country.chunks, country.ground(country.middle), world::defaultSurfaceFieldParams(country.planet.world().params.seed)
+		);
+		const world::globe::Groves groves(radius, country.planet.world().params.seed);
+		std::map<int, int>		   grounds;
+		int						   open = 0;
+		int						   shores = 0;
+		int						   floors = 0;
+		for (int row = 0; row < picture.mask.count.y; ++row) {
+			for (int column = 0; column < picture.mask.count.x; ++column) {
+				const std::size_t number = picture.mask.at(column, row);
+				const glm::dvec2  corner = picture.mask.origin + glm::dvec2(column, row) * picture.mask.metersPerSquare;
+				const glm::dvec2  part(0.13 + 0.07 * (row % 11), 0.13 + 0.07 * (column % 11));
+				const glm::dvec2  flat = corner + part * picture.mask.metersPerSquare;
+				const auto		  place = frame.toPlace(flat);
+				if (country.chunks.chunkAt(place) != picture.name) {
+					continue;
+				}
+				if (const int ground = picture.squares[number] & 15U; ground != kEdgeNear) {
+					ASSERT_EQ(answers.surfaceAt(place), world::globe::kGroundSurfaces[static_cast<std::size_t>(ground)]);
+					++grounds[ground];
+				}
+				const bool isWet = answers.isInsideWater(place);
+				const auto water = static_cast<ShorePicture::Water>(picture.squares[number] >> 4U);
+				ASSERT_TRUE(water == ShorePicture::Water::Near || isWet == (water == ShorePicture::Water::Open));
+				open += water == ShorePicture::Water::Open ? 1 : 0;
+				// Below 0 in water.
+				const double drawn = shoreAt(picture.shore, flat);
+				if (std::abs(drawn) < 1.5) {
+					if (std::abs(drawn) > 0.05) {
+						ASSERT_EQ(isWet, drawn < 0.0);
+					}
+					if (!isWet) {
+						ASSERT_NEAR(answers.metersToWater(place, 5.0), std::abs(drawn), 0.05);
+					}
+					++shores;
+				}
+				const glm::dvec3 way(directionOf(frame.toPlace(corner)));
+				const float		 floor = world::globe::forestFloor(1.0F, groves.standAt(way), groves.gapAt(way));
+				const auto		 texel = picture.tints[static_cast<std::size_t>(row * (picture.mask.count.x + 1) + column)].w;
+				ASSERT_NEAR(static_cast<double>(floor) * 255.0, static_cast<double>(texel), 1.0);
+				floors += texel > 0 ? 1 : 0;
+			}
+		}
+		EXPECT_GE(grounds.size(), 2U);
+		EXPECT_GT(open + shores, 100);
+		EXPECT_GT(shores, 50);
+		EXPECT_GT(floors, 1'000);
 	}
 }
 
