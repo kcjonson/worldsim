@@ -13,7 +13,7 @@
     <capabilities>
       <carryable quantity="1"/>
     </capabilities>
-    <garment fits="Human" kind="jacket" places="body" layer="Over" materialGroup="cloth">
+    <garment fits="Human" wornIn="Outerwear" type="Jackets" materialGroup="cloth">
       <color name="main"/>
       <color name="trim" shade="0.66"/>
       <piece bone="torso" from="0.2" to="1" standOff="0.042">

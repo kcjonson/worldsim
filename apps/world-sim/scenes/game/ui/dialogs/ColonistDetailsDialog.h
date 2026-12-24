@@ -1,22 +1,25 @@
 #pragma once
 
 // ColonistDetailsDialog - a colonist's dossier, a non-modal sitka::Dialog: a header band (the Avatar and a
-// 2x2 Stat grid) over eight tabs, Bio, Needs, Skills, Social, Gear, Memory, Tasks and Log, and a footer
-// of Close, Work Priorities and Draft. Only the selected tab's view is mounted. It is 760 wide and as tall
+// 2x2 Stat grid) over nine tabs, Bio, Needs, Skills, Social, Equipped, Inventory, Memory, Tasks and Log, and a
+// footer of Close, Work Priorities and Draft. Only the selected tab's view is mounted. It is 760 wide and as tall
 // as its tallest tab needs, measured when it opens and held until it closes, whatever tab or colonist it then
-// shows. Tasks and Log, lists that grow with what the colonist knows and has thought, aren't measured: they
-// fill the tab area the others set, and scroll. The game runs on while it is open, and update() feeds it from
+// shows. Inventory, Tasks and Log, lists that grow with what the colonist has, knows and has thought, aren't
+// measured: they fill the tab area the others set, and scroll. The game runs on while it is open, and update() feeds it from
 // the world every frame.
 
 #include "ColonistDetailsModel.h"
 #include "tabs/BioTabView.h"
-#include "tabs/GearTabView.h"
+#include "tabs/EquippedTabView.h"
+#include "tabs/InventoryTabView.h"
 #include "tabs/LogTabView.h"
 #include "tabs/MemoryTabView.h"
 #include "tabs/NeedsTabView.h"
 #include "tabs/SkillsTabView.h"
 #include "tabs/SocialTabView.h"
 #include "tabs/TasksTabView.h"
+
+#include "scenes/game/ui/models/OwnedElsewhereModel.h"
 
 #include <ecs/EntityID.h>
 #include <ecs/World.h>
@@ -79,6 +82,8 @@ namespace world_sim {
 		ColonistDetailsModel  model;
 		// Built only while the Log tab is shown.
 		ThoughtLogModel thoughtLog;
+		// Read only while the Inventory tab is shown.
+		OwnedElsewhereModel ownedElsewhere;
 
 		sitka::Ref<sitka::Dialog>	   dialog;
 		sitka::Ref<sitka::Component> avatarSlot;
@@ -93,7 +98,8 @@ namespace world_sim {
 		sitka::Ref<NeedsTabView>  needsTab;
 		sitka::Ref<SkillsTabView> skillsTab;
 		sitka::Ref<SocialTabView> socialTab;
-		sitka::Ref<GearTabView>   gearTab;
+		sitka::Ref<EquippedTabView> equippedTab;
+		sitka::Ref<InventoryTabView> inventoryTab;
 		sitka::Ref<MemoryTabView> memoryTab;
 		sitka::Ref<TasksTabView>  tasksTab;
 		sitka::Ref<LogTabView>	   logTab;

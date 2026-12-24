@@ -333,6 +333,7 @@ spec, and the `/perf-nightly` skill runs it.
 | 48 | Garments are things | [scenarios/48-garments-are-things.md](./scenarios/48-garments-are-things.md) |
 | 49 | What a garment is made of | [scenarios/49-what-a-garment-is-made-of.md](./scenarios/49-what-a-garment-is-made-of.md) |
 | 50 | The supply chain | [scenarios/50-supply-chain.md](./scenarios/50-supply-chain.md) |
+| 52 | Inventory tab | [scenarios/52-inventory-tab.md](./scenarios/52-inventory-tab.md) |
 
 **Scenarios that look away from the colonists turn reveal on** (`/api/dev/reveal?on=1`), since ground no colonist has seen is black (player visibility); a launch starts with it off. Scenario 14 is the one that tests the cover itself.
 

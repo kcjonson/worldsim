@@ -13,7 +13,7 @@
     <capabilities>
       <carryable quantity="1"/>
     </capabilities>
-    <garment fits="Human" kind="trousers" places="legs" layer="Clothes" materialGroup="cloth">
+    <garment fits="Human" wornIn="Bottoms" materialGroup="cloth">
       <color name="main"/>
       <color name="trim" value="#2B2119"/> <!-- the belt, whatever the cloth -->
       <piece bone="torso" from="0" to="0.44" standOff="0.01"/>

@@ -3,6 +3,7 @@
 #include "assets/ConvexFill.h"
 #include "assets/DetailLevels.h"
 #include "assets/figure/FigureCloth.h"
+#include "assets/figure/FigureGarments.h"
 #include "assets/figure/GarmentSlots.h"
 
 #include <glm/geometric.hpp>
@@ -185,6 +186,17 @@ namespace assets {
 			}
 		}
 		return worn;
+	}
+
+	bool DressedPart::coveredOver(const GarmentDef& inner, float from, float to) const {
+		const auto covers = [&](const FigureWorn* worn, const StandOff& standOff) {
+			return worn != nullptr && standOff.from <= from && standOff.to >= to && wornInside(inner, *worn->garment);
+		};
+		const auto bothSides = [](const GarmentSlotDef& slot) {
+			return std::ranges::none_of(slot.cuts.back()->sides, [](const ClothSide& side) { return side.pieces.empty(); });
+		};
+		return std::ranges::any_of(layers, [&](const PartLayer& layer) { return covers(layer.worn, layer.standOff); }) ||
+			   std::ranges::any_of(cloth, [&](const ClothLayer& layer) { return covers(layer.worn, layer.standOff) && bothSides(*layer.slot); });
 	}
 
 	namespace {
@@ -382,7 +394,7 @@ namespace assets {
 			}
 			wearSlots(worn, figure.skeleton, body, level, parts);
 		}
-		// A shell lies on everything the outfit puts on its stretch, whatever the order they are worn in.
+		// A shell lies on everything the outfit puts on its stretch, but for a garment over it that covers it whole.
 		for (const FigureWorn& worn : outfit) {
 			if (!worn.garment->wornDuring(clip)) {
 				continue;
@@ -393,7 +405,7 @@ namespace assets {
 					continue;
 				}
 				for (size_t part = 0; part < parts.size(); ++part) {
-					if (figure.skeleton.partBone(part) != *boneIndex) {
+					if (figure.skeleton.partBone(part) != *boneIndex || parts[part].coveredOver(*worn.garment, shell.from, shell.to)) {
 						continue;
 					}
 					const float off = parts[part].wornBetween(shell.from, shell.to) + shell.standOff;

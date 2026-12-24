@@ -195,7 +195,7 @@ namespace ecs::test {
 		EXPECT_TRUE(of(ada).worn.empty());
 	}
 
-	// What a figure and the Gear tab keep is remade only when this is false.
+	// What a figure and the Equipped tab keep is remade only when this is false.
 	TEST_F(WearingTest, WearsExactlyTellsEveryChange) {
 		std::vector<EntityID> kept = wornItems(of(ada));
 		EXPECT_TRUE(wearsExactly(of(ada), kept));

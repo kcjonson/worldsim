@@ -27,7 +27,7 @@ WX,WY is open ground beside Bob, (-20, -32) at the Quick Start landing. A spawn 
 8. Click that Loom, then Open Crafting Menu: Reed Cloth is the one recipe, its work time "1 hour", its need 4 Plant Fiber. Add 2 to the queue and close the dialog.
 9. `time?speed=1`: Bob takes 4 Plant Fiber from the box to the Loom, then stands at the middle of its front, facing it, his hands on the cloth.
 10. `time?speed=3`, and give no more orders: `what=storage` ends with `ReedCloth` 2 and no `PlantFiber`, and the Loom's queue is empty.
-11. Press P: Tailoring is a row under Crafting, Clothing one under Stock, and Loom one under Supply, Workbenches. `what=work-rows` has hours done in `tailoring` and `supply_loom`. Escape.
+11. Press P: Tailoring is a row under Crafting, and Loom one under Supply, Workbenches. Tick Show all work: Clothing is one under Stock, not listed before, as no garment has been hauled. `what=work-rows` has hours done in `tailoring` and `supply_loom`. Escape.
 12. `give?material=ReedCloth&n=5&where=loose` on open ground: a heap of tied bolts of tan cloth, the colour of the cloth on the Loom.
 13. Exit the game (`curl.exe "http://127.0.0.1:<PORT>/api/control?action=exit"`).
 

@@ -41,6 +41,7 @@ add_library(world-sim-game STATIC
     scenes/game/ui/models/GlobalTaskListModel.cpp
     scenes/game/ui/models/EntityInfoModel.cpp
     scenes/game/ui/models/ResourcesModel.cpp
+    scenes/game/ui/models/OwnedElsewhereModel.cpp
     scenes/game/ui/models/ThoughtLogModel.cpp
     # Game scene UI - dialogs
     scenes/game/ui/dialogs/ColonistDetailsDialog.cpp
@@ -66,7 +67,8 @@ add_library(world-sim-game STATIC
     scenes/game/ui/dialogs/tabs/NeedsTabView.cpp
     scenes/game/ui/dialogs/tabs/SkillsTabView.cpp
     scenes/game/ui/dialogs/tabs/SocialTabView.cpp
-    scenes/game/ui/dialogs/tabs/GearTabView.cpp
+    scenes/game/ui/dialogs/tabs/EquippedTabView.cpp
+    scenes/game/ui/dialogs/tabs/InventoryTabView.cpp
     scenes/game/ui/dialogs/tabs/MemoryTabView.cpp
     scenes/game/ui/dialogs/tabs/TasksTabView.cpp
     scenes/game/ui/dialogs/tabs/LogTabView.cpp
@@ -258,6 +260,7 @@ if(BUILD_TESTING)
         scenes/game/ui/dialogs/StorageConfigDialogModel.test.cpp
         scenes/game/ui/dialogs/WorkPrioritiesModel.test.cpp
         scenes/game/ui/models/EntityInfoModel.test.cpp
+        scenes/game/ui/models/OwnedElsewhereModel.test.cpp
         scenes/game/ui/models/ThoughtLogModel.test.cpp
         scenes/game/ui/views/DrawingKeyGuide.test.cpp
         scenes/loading/GameConfig.test.cpp
