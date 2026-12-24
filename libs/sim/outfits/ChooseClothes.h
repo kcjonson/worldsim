@@ -33,7 +33,7 @@ namespace outfits {
 	struct Candidate {
 		ecs::EntityID				  item = ecs::kInvalidEntity;
 		std::string_view			  defName;
-		const assets::GarmentDef*	  garment = nullptr;
+		const assets::GarmentDef*	  garment = nullptr; ///< the caller always gives one
 		const assets::ItemProperties* material = nullptr;			 ///< of what it is made of; null leaves its effects as they are
 		ecs::EntityID				  owner = ecs::kInvalidEntity; ///< kInvalidEntity for a shared one
 		float						  distance = 0.0F;			 ///< metres to walk; 0 for what is on them or in their pack
@@ -74,8 +74,8 @@ namespace outfits {
 
 	struct Worn {
 		size_t candidate = 0; ///< an index
-		/// The caller stores it with the garment and gives it back as Candidate::putOnFor. That goes for one they had on already
-		/// too: what it was on for may be over, and it stays, on for nothing now.
+		/// The caller stores it with the garment, for every garment in the answer, and gives it back as Candidate::putOnFor. That
+		/// goes for one they had on already too: what it was on for may be over, and it stays, on for nothing now.
 		PutOnFor putOnFor;
 	};
 
@@ -87,7 +87,9 @@ namespace outfits {
 	struct ChooseClothesArgs {
 		const ColonyOutfits& colony;
 		ecs::EntityID		 colonist = ecs::kInvalidEntity;
-		const Moment&		 moment;
+		const Moment&		 moment; ///< read with `colony.definitions()`
+		/// In the same order every run: of two as good, the first is chosen.
+		///
 		/// What `colonist` has on, the garment they were told to wear, wherever and whoever's it is, and what they know of
 		/// nearby. For notWorn to tell its reasons apart it also needs one garment, if there is any, of each kind asked for:
 		/// the nearest, however far off or whoever's.
@@ -97,7 +99,8 @@ namespace outfits {
 
 	/// What `colonist` would wear, and would choose again once it is on.
 	///
-	/// A garment worn in no clothing slot, a pack, is gear and is left out of it.
+	/// A garment worn in no clothing slot, a pack, is gear and is left out of it. Armour is chosen like anything else, asleep
+	/// or not, so the caller takes it off for sleep.
 	///
 	/// The caller goes through with a choice once they set off, and asks again only for a new reason. Halfway to a shirt the
 	/// rest of the choice may be over the limit on the walk, and they'd turn back.

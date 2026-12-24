@@ -32,6 +32,7 @@ namespace outfits {
 		/// What one thing the player set up asks for in a slot.
 		struct Wish {
 			std::vector<const TypeTicks*> ticked; ///< any of these: a condition can have several outfits
+			bool						  everydayWillDo = false; ///< everyday wear within reach meets it
 
 			[[nodiscard]] bool isEmpty() const { return ticked.empty(); }
 			[[nodiscard]] bool isMetBare() const { return std::ranges::any_of(ticked, &TypeTicks::nothing); }
@@ -67,11 +68,13 @@ namespace outfits {
 			return std::ranges::any_of(asks, [&](const Ask& ask) { return callsFor(ask, candidate); });
 		}
 
-		/// Whether `candidate` is ticked in one of `asks`, with Nothing beside it or not.
-		bool anyTicks(const Asks& asks, const Candidate& candidate) {
+		/// Whether one of `asks` is a reason to wear `candidate`, which isn't everyday wear: it is ticked, with Nothing beside it
+		/// or not, where nothing everyday will do.
+		bool isWanted(const Asks& asks, const Candidate& candidate) {
 			return std::ranges::any_of(asks, [&](const Ask& ask) {
 				return std::ranges::any_of(candidate.garment->wornIn, [&](assets::ClothingSlot slot) {
-					return ask.slots[static_cast<size_t>(slot)].isMetBy(candidate);
+					const Wish& wish = ask.slots[static_cast<size_t>(slot)];
+					return !wish.everydayWillDo && wish.isMetBy(candidate);
 				});
 			});
 		}
@@ -104,6 +107,35 @@ namespace outfits {
 
 		bool isTooFar(const Candidate& candidate, const ChooseClothesArgs& args) {
 			return candidate.distance > args.weights.farthest && !isTold(candidate, args);
+		}
+
+		/// Whether what was set by hand for somebody, in a slot `candidate` goes in, rules it out.
+		bool isRuledOut(const Candidate& candidate, const Asks& asks, const ChooseClothesArgs& args) {
+			return std::ranges::any_of(candidate.garment->wornIn, [&](assets::ClothingSlot slot) {
+				return std::ranges::any_of(args.colony.clothingOf(args.colonist).told, [&](const ToldToWear& told) {
+						   return told.item != candidate.item && std::ranges::find(told.slots, slot) != told.slots.end();
+					   }) ||
+					   std::ranges::any_of(asks, [&](const Ask& ask) {
+						   const Wish& wish = ask.slots[static_cast<size_t>(slot)];
+						   return ask.by.from == AskedFrom::Hand && !wish.isEmpty() && !wish.isMetBy(candidate);
+					   });
+			});
+		}
+
+		/// Marks the wishes that everyday wear will do for. It goes by what is within reach and not by what is on, so it is the
+		/// same however often they choose.
+		void findEveryday(Asks& asks, const ChooseClothesArgs& args) {
+			for (const Candidate& candidate : args.candidates) {
+				if (!candidate.garment->everyday || !mayWear(candidate, args) || isTooFar(candidate, args) || isRuledOut(candidate, asks, args)) {
+					continue;
+				}
+				for (Ask& ask : asks) {
+					for (const assets::ClothingSlot slot : candidate.garment->wornIn) {
+						Wish& wish = ask.slots[static_cast<size_t>(slot)];
+						wish.everydayWillDo = wish.everydayWillDo || wish.isMetBy(candidate);
+					}
+				}
+			}
 		}
 
 		Asks whatIsAsked(const ChooseClothesArgs& args) {
@@ -148,6 +180,7 @@ namespace outfits {
 				}
 				asks.push_back(std::move(ask));
 			}
+			findEveryday(asks, args);
 			return asks;
 		}
 
@@ -262,7 +295,7 @@ namespace outfits {
 			/// that is over, while an amount holds: if it cost more on, it would come off, cost less, and go on again.
 			void weigh(Option& option) const {
 				const Candidate& candidate = *option.candidate;
-				const bool		 isUnasked = !candidate.garment->everyday && !anyTicks(asks, candidate);
+				const bool		 isUnasked = !candidate.garment->everyday && !isWanted(asks, candidate);
 				const bool		 over = isOver(candidate, asks, args);
 				if (hasOn(candidate, args) && !over && !isUnasked) {
 					option.worth = weights.alreadyOn;
@@ -604,9 +637,9 @@ namespace outfits {
 		}
 
 		bool isWhatIsOn(const std::vector<Worn>& wear, const ChooseClothesArgs& args) {
-			return std::ranges::all_of(wear, [&](const Worn& each) { return hasOn(args.candidates[each.candidate], args); }) &&
-				   std::ranges::count_if(args.candidates, [&](const Candidate& candidate) { return hasOn(candidate, args); }) ==
-					   std::ssize(wear);
+			const auto isClothingOn = [&](const Candidate& candidate) { return hasOn(candidate, args) && !candidate.garment->wornIn.empty(); };
+			return std::ranges::all_of(wear, [&](const Worn& each) { return isClothingOn(args.candidates[each.candidate]); }) &&
+				   std::ranges::count_if(args.candidates, isClothingOn) == std::ssize(wear);
 		}
 
 		/// `args.candidates` once they have changed into `wear`.
@@ -647,19 +680,6 @@ namespace outfits {
 				}
 			}
 			return first;
-		}
-
-		/// Whether what was set by hand for somebody, in a slot `candidate` goes in, rules it out.
-		bool isRuledOut(const Candidate& candidate, const Asks& asks, const ChooseClothesArgs& args) {
-			return std::ranges::any_of(candidate.garment->wornIn, [&](assets::ClothingSlot slot) {
-				return std::ranges::any_of(args.colony.clothingOf(args.colonist).told, [&](const ToldToWear& told) {
-						   return told.item != candidate.item && std::ranges::find(told.slots, slot) != told.slots.end();
-					   }) ||
-					   std::ranges::any_of(asks, [&](const Ask& ask) {
-						   const Wish& wish = ask.slots[static_cast<size_t>(slot)];
-						   return ask.by.from == AskedFrom::Hand && !wish.isEmpty() && !wish.isMetBy(candidate);
-					   });
-			});
 		}
 
 		struct WhyNotArgs {

@@ -781,6 +781,11 @@ namespace {
 		inPack("HazmatSuit");
 		EXPECT_EQ(atRest(), ordinary);
 		calm();
+		holdsBy("radiation", 1.0F);
+		EXPECT_EQ(wears(), ordinary) << "too little to change for";
+		const ConditionId radiation = colony.addCondition(triggers("radiation", {outfit({"HazmatSuit"})}));
+		EXPECT_EQ(wears(), Names{"HazmatSuit"}) << "asked for, however little";
+		colony.removeCondition(radiation);
 		holdsBy("radiation", 25.0F);
 		EXPECT_EQ(changed(), Names{"HazmatSuit"}) << "though no outfit names it";
 		EXPECT_EQ(changed(), Names{"HazmatSuit"});
@@ -790,6 +795,65 @@ namespace {
 		changed();
 		candidates.erase(candidates.begin() + 3);
 		EXPECT_EQ(atRest(), Names{"HazmatSuit"}) << "nobody goes barefoot to be rid of it";
+	}
+
+	// ─── Ticks that everyday clothes meet as well ────────────────────────────────────────────────────────
+
+	TEST_F(ChooseClothesTest, EverythingTickedIsNoReasonToStayInANightshirt) {
+		for (const bool byHand : {true, false}) {
+			for (const bool noTShirts : {false, true}) {
+				SCOPED_TRACE(std::string(byHand ? "by hand" : "in an outfit") + (noTShirts ? ", all but T-shirts" : ", all"));
+				colony = ColonyOutfits(definitions);
+				candidates.clear();
+				TypeTicks ticks = TypeTicks::startOf(ClothingSlot::Tops);
+				tick(ticks, "TShirt", !noTShirts);
+				colony.addCondition(triggers("sleep", {outfit({"Nightshirt"})}));
+				if (byHand) {
+					colony.setSlot(kAna, ClothingSlot::Tops, ticks);
+				} else {
+					colony.addCondition(triggers("always", {outfitOf(ClothingSlot::Tops, ticks)}));
+				}
+				wearing({"Shirt", "Trousers"});
+				inPack("Nightshirt");
+				EXPECT_EQ(asleep(), Names{"Nightshirt"});
+				EXPECT_EQ(atRest(), (Names{"Shirt", "Trousers"}));
+				EXPECT_EQ(asleep(), Names{"Nightshirt"});
+				EXPECT_EQ(atWork(), (Names{"Shirt", "Trousers"}));
+			}
+		}
+	}
+
+	TEST_F(ChooseClothesTest, EverythingTickedIsNoReasonToPutOnAHazmatSuit) {
+		using enum ClothingSlot;
+		define("HazmatSuit", {Underwear, Tops, Bottoms, Footwear}, "Suits", 2.0F);
+		garments.at("HazmatSuit").everyday = false;
+		for (const char* name : {"Underclothes", "Shirt", "Trousers", "Shoes"}) {
+			shared(name, 20.0F);
+		}
+		inPack("HazmatSuit");
+		colony.setSlot(kAna, Tops, TypeTicks::startOf(Tops));
+		EXPECT_EQ(wears(), (Names{"Underclothes", "Shirt", "Trousers", "Shoes"}));
+	}
+
+	TEST_F(ChooseClothesTest, WithNightshirtsAndShirtsTickedTheySleepInTheShirtIfTheyMay) {
+		define("SleepShirt", {ClothingSlot::Tops}, "Nightclothes", 3.0F);
+		garments.at("SleepShirt").everyday = false;
+		const OutfitId sleep = outfitOf(ClothingSlot::Tops, ticksOf({"Nightshirt", "SleepShirt", "Shirt"}));
+		colony.addCondition(triggers("sleep", {sleep}));
+		for (const char* name : {"Nightshirt", "SleepShirt", "Shirt", "DressShirt", "Trousers"}) {
+			inPack(name);
+		}
+		EXPECT_EQ(asleep(), (Names{"Shirt", "Trousers"}));
+
+		// Ruled out by hand, that shirt is no reason to leave the nightclothes off, and a dress shirt isn't ticked for sleep.
+		candidates.resize(4);
+		candidates.erase(candidates.begin());
+		candidates[1].worn = false;
+		colony.setSlot(sleep, ClothingSlot::Tops, orNothing(ticksOf({"SleepShirt", "Shirt"})));
+		TypeTicks anyOther = orNothing(TypeTicks::startOf(ClothingSlot::Tops));
+		tick(anyOther, "Shirt", false);
+		colony.setSlot(kAna, ClothingSlot::Tops, anyOther);
+		EXPECT_EQ(asleep(0.3F), Names{"SleepShirt"});
 	}
 
 	TEST_F(ChooseClothesTest, WhatWentOnInFourSlotsStaysWithNothingForOneOfThem) {

@@ -35,7 +35,7 @@ A `<handsRequired>` is 1 or left out. Give the garment a `<mass>` in kilograms i
 | type | string | - | - | names with a `/` between two, each starting with a capital | no | Its branch in the [tree of types](#the-tree-of-types), from broad to narrow: `Coats/Bulletproof Coats`. Without one it is directly under its slot. A garment with no `wornIn` has none. |
 | materialGroup | string | - | - | an [item group](asset-definitions.md#placement) with a material in it | yes | What the garment is made of: any material of this group. See [What it is made of](#what-it-is-made-of). |
 | armour | bool | - | false | true, false | no | It is off its wearer while he is asleep, in a bed or on the ground, and back on when he gets up. He keeps it on to sit. Armour goes in any slot. |
-| everyday | bool | - | true | true, false | no | Colonists may choose it by themselves. With `false`, as for a nightshirt or a hazmat suit, they wear it when an outfit or the player asks for it, or when they have nothing better, and take it off when that is over. |
+| everyday | bool | - | true | true, false | no | Colonists may choose it by themselves. With `false`, as for a nightshirt or a hazmat suit, they wear it when an outfit or the player asks for it and no everyday clothes would do, or when they have nothing better, and take it off when that is over. |
 
 Children: `<color>` (one or more, the first `<color name="main"/>`), any number of [`<effect>`](#effect), and at least one of `<piece>`, `<hang>`, `<cap>`, `<pack>`, `<shell>`, `<cover>`, and a [drawing](#drawings) in its folder, with a `<slot>` where the drawing needs one. A `<garment>` on a def of another type is a load error.
 

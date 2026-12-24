@@ -18,7 +18,7 @@
   <askedByCondition>10300</askedByCondition>
   <!-- Against a garment that is on only for something that is over, such as work boots after work. For each slot below that
        it goes in; what goes in none of them comes off anyway. More than `farthest` and `notTheirs` together, so it makes
-       way for any one garment in reach. While they're cold or hot it doesn't count. -->
+       way for any everyday garment in reach that goes in the same slots. While they're cold or hot it doesn't count. -->
   <noLongerAskedFor>260</noLongerAskedFor>
   <!-- Against a garment that isn't everyday wear, a nightshirt for one, while nothing asks for it: on or off, for each slot
        below that it goes in. More than `noLongerAskedFor`, so nobody changes out of their work clothes into it. It never

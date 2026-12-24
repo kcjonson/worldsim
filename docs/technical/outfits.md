@@ -43,7 +43,7 @@ Tops and Bottoms can be bare only if they are already, or if something asks for 
 | Nobody owns it | 150 |
 | They have it on | 75 the other way |
 | It's on, what it went on for is over, and they're neither cold nor hot | 260 for each of Underwear, Tops, Bottoms, and Footwear that it goes in |
-| It isn't everyday wear, and nothing asks for it | 400 for each of those slots, on or off, but always less than one of them empty |
+| It isn't everyday wear, and [nothing asks for it](#when-a-condition-ends) | 400 for each of those slots, on or off, but always less than one of them empty |
 | Going without a granted ask | 29500 by hand or assigned, 10300 for a condition |
 | An empty slot | 1500 in Underwear, Tops, Bottoms, and Footwear, unless Nothing was granted there |
 | Too cold at all, short of the amount by however little | 350 |
@@ -94,7 +94,7 @@ Copying a colonist's setup leaves it out, since two can't wear one garment.
 
 ## When a condition ends
 
-Every garment remembers which condition asked for it when it went on. Once nothing asks for it any more, it makes way for whatever else is in reach, or for a bare slot where there may be one. It doesn't matter why: the condition isn't so any more, it is deleted, its outfit is, the type is unticked in the outfit, or they opted out.
+Every garment remembers which condition asked for it when it went on. Once nothing asks for it any more, it makes way for other everyday clothes in reach that go in just its slots, or for a bare slot where there may be one. It doesn't matter why: the condition isn't so any more, it is deleted, its outfit is, the type is unticked in the outfit, or they opted out.
 
 - With nothing else in reach for Underwear, Tops, Bottoms, or Footwear, it stays on. Nobody goes barefoot because their boots were for work. Gloves and hats just come off.
 - With two shirts that would do as well, one put on for work is changed for the other after it. If Logging takes either, that happens once, since the second one didn't go on for Logging.
@@ -106,7 +106,11 @@ Every garment remembers which condition asked for it when it went on. Once nothi
 
 An amount no outfit asks for, radiation for one, is remembered only by a garment in none of the four slots, such as a mask. In the four slots what they have on is just their clothes.
 
-**Everyday clothes.** A garment is everyday wear unless its definition says `everyday="false"`, as a nightshirt or a hazmat suit would. Nobody puts on one that isn't, or keeps it on, unless something asks for it by type, they'd have nothing on in a slot otherwise, or they need what it protects from. Ticked beside Nothing counts as asked for. So a nightshirt comes off in the morning, cold or hot too, and a hazmat suit isn't worn to save fetching four garments.
+**Everyday clothes.** A garment is everyday wear unless its definition says `everyday="false"`, as a nightshirt or a hazmat suit would. Nobody puts on one that isn't, or keeps it on, unless something asks for it by type, they'd have nothing on in a slot otherwise, or they need enough of what it protects from. So a nightshirt comes off in the morning, cold or hot too, and a hazmat suit isn't worn to save fetching four garments.
+
+- Ticks don't ask for it where everyday clothes in reach, that they may wear, meet the same ticks. With every type ticked for Tops, or all but T-shirts, the nightshirt still comes off in the morning. With nightshirts and shirts ticked there for Sleep, they may sleep in the shirt.
+- Nothing isn't clothes, so a nightshirt ticked beside it and no more is asked for.
+- A small amount of radiation isn't worth changing into a suit that isn't everyday. An outfit for that condition is how a player asks for it at any amount.
 
 Overalls are everyday clothes. On Auto somebody may choose them by themselves, since they're one garment to put on where a shirt and trousers are two, and then they stay on after work. A player who doesn't want that sets the slot. A modder can mark them as not everyday.
 
