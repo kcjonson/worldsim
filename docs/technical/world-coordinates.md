@@ -503,7 +503,44 @@ Steps 1 to 14 merge to main as they are done. New code goes into `globe` folders
 | Routes, from asking to the first step | No slower | No slower |
 | Panning at full speed | No more unmade ground on screen | The same |
 
-**What the numbers are.** The limits are choices, not measurements: how much worse a player could put up with. The last column keeps a fifth of the room for the lanes. "No slower" is what `scripts/perf.mjs` calls no regression: within three times the noise, or under 0.02 ms for a frame and 5% for a benchmark. Main's own figures come from step 2.
+**What the numbers are.** The limits are choices, not measurements: how much worse a player could put up with. The last column keeps a fifth of the room for the lanes. "No slower" is what `scripts/perf.mjs` calls no regression: within three times the noise, or under 0.02 ms for a frame and 5% for a benchmark. Main's own figures are below.
+
+**Main's own figures, on this machine** (Ryzen 9 5950X, RTX 3090), 2026-12-24, at `308f25e67` (runs 1 and 2 one commit earlier, the same game): main with north up. Three runs of `scripts/perf.mjs budget`, which measures the finished game the same way. The machine read `idle` before and after each; runs 1 and 2 were marked void because their routes were timed unwatched.
+
+| What | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| Loading Quick Start | 12.8 s | 12.4 s | 12.4 s |
+| The process's memory, after loading / highest in the pan | 6,366 / 9,069 MB | 6,369 / 8,998 MB | 6,368 / 9,002 MB |
+| The graphics card's memory, the same | 381 / 815 MB | 383 / 813 MB | 383 / 815 MB |
+
+The pans were measured again the same day, in two runs of their own at the same game, because the first three had the GPU hold on (the extra work that keeps the card at its top clock). The machine read `idle` before and after each, and neither is void:
+
+| Pan at full speed, without the hold | Run 1 | Run 2 |
+|---|---|---|
+| Zoom 0.25, frame: median / 99th percentile / longest | 13 / 273 / 319 ms | 13 / 252 / 340 ms |
+| Zoom 0.5, the same | 15 / 78 / 110 ms | 15 / 88 / 127 ms |
+| Zoom 1, the same | 11 / 45 / 92 ms | 10 / 45 / 97 ms |
+| Zoom 3, the same | 10 / 40 / 134 ms | 10 / 38 / 219 ms |
+| Ground covered, zooms 0.25 / 0.5 / 1 / 3 | 781 / 398 / 199 / 66 m/s | 786 / 398 / 199 / 66 m/s |
+| Frames with unmade ground, all four zooms | 0 of 4,313 | 0 of 4,435 |
+
+- **The hold was not what made the pan's frames long.** They read the same with it on, to within the runs' own spread, so the time is the game's.
+- **Memory and loading** are the first three runs'. The hold is off while the game loads, and its target is 1 MB of the graphics card's memory. While loading, memory never read above what it settles at: 5,535 MB at most for the process and 101 MB for the graphics card, read once a second until the game answers.
+
+- **Loading** is from asking for Quick Start to a game that answers, with the assets ready and the planet file in the system's cache.
+- **Routes,** from the order to the end of the tick of the first step, ticking back to back: 0.109 and 0.107 ms for one colonist, 1.73 and 1.77 ms for 20 asking at once. Always 2 game ticks. Timed at the last commit only.
+- **Frames in play,** at the median, reach the 120 a second the game allows (8.33 ms) at every view and zoom, but for the river at zoom 0.25 in run 1 (11.5 ms), which neither later run repeated. The graphics card's part, in ms, runs 1 to 3:
+
+| View | Zoom 20 | Zoom 8 | Zoom 3 | Zoom 1.5 | Zoom 0.75 | Zoom 0.5 | Zoom 0.25 |
+|---|---|---|---|---|---|---|---|
+| river | 0.77, 0.76, 0.77 | 0.73, 0.73, 0.73 | 1.27, 1.27, 1.27 | 1.60, 1.62, 1.62 | 2.89, 2.91, 2.92 | 4.03, 4.02, 3.97 | 1.38, 1.36, 1.39 |
+| river-cover |  |  | 1.91, 1.92, 1.91 | 2.66, 2.67, 2.68 | 3.35, 3.37, 3.36 |  |  |
+| coast | 0.90, 0.90, 0.90 | 0.92, 0.91, 0.91 | 1.04, 1.03, 1.03 | 0.58, 0.58, 0.59 | 0.76, 0.77, 0.76 | 0.93, 0.94, 0.93 | 0.46, 0.47, 0.45 |
+| desert | 1.11, 1.10, 1.10 | 1.12, 1.12, 1.11 | 1.14, 1.14, 1.13 | 0.43, 0.42, 0.43 | 0.67, 0.66, 0.66 | 1.09, 1.07, 1.09 | 0.44, 0.44, 0.44 |
+
+- **The main thread's part of a frame does not repeat** (river at zoom 0.5: 5.5, 4.7, and 7.0 ms), so a step can't be judged on it from two runs.
+- **Main shows no unmade ground in a pan at full speed,** at zooms 0.25, 0.5, 1 and 3, straight west over grassland. At the farthest zoom that is 800 m a second, of which it covers about 780: a frame over 250 ms moves the camera by 250 ms only, so a slower game pans over less ground, and the distance is to be read beside the unmade ground. The camera asks for two chunks past the screen, and they are always there in time, though the longest frames take a third of a second. So the limit for the finished game is none.
+- It is counted every frame, with the visibility cover off, at 64 by 36 points of the screen: a point whose chunk the frame didn't draw is unmade. Trees and plants still to come don't count.
 
 **How a step is judged.** Time today's part and the new one side by side on the same work, and compare sizes the same way. If no part of loading takes more than 1.4 times its old time, the whole can't either, so each part is held to the limit alone. Graphics memory is added up over every chunk instead.
 
@@ -559,8 +596,8 @@ About 400 files name `WorldPoint` or `ChunkCoordinate`, a third of them tests, a
 1. **North up.** Built. The ground's y runs south, as the screen draws it, so north is at the top. It came first because it settles which way y runs, in about 150 files that every lane works in.
    - Proof: a map of the landing beside the globe; scenarios 14, 27, and 35.
    - **Kevin sees:** Quick Start with north at the top, matching the globe. Needs: nothing.
-2. **What main does now.** Main measured against each line of the budget on an idle machine, graphics memory included. Nothing measures unmade ground today, so `scripts/perf.mjs` gets a pan at full speed that does.
-   - Proof: two runs of main agree.
+2. **What main does now.** Built. Main measured against each line of the budget on an idle machine, graphics memory included (section 13.1). `scripts/perf.mjs budget` does it in one command, with a pan at full speed that counts unmade ground.
+   - Proof: runs of main agree, all but the main thread's part of a frame.
    - Needs: 1.
 3. **Places, and cutting lines.** Places, frames, and the side, circle, and crossing tests, written properly: section 3's rounding, in whole numbers, wider sums for the circle test, and 256-bit compares for order along an edge. `Arrangement` is made to work on flat points and on places, because buildings use it too. Places get section 6's one pass; flat points keep their loop (section 6). The agreements above are written out as function names.
    - Proof: the circle, rounding, and cutting rows of section 12, on every machine the checks run on, with the cases that broke the proof kept as tests. Why one pass leaves nothing crossing is written down with the code.
