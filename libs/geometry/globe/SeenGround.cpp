@@ -5,6 +5,8 @@
 #include "SnappedOutline.h"
 #include "Spots.h"
 
+#include <math/DeterministicMath.h>
+
 #include <glm/common.hpp>
 #include <glm/ext/vector_int3_sized.hpp>
 #include <glm/geometric.hpp>
@@ -14,10 +16,14 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <iterator>
 #include <ranges>
+#include <tuple>
 
 namespace geometry::globe {
+
+	namespace det_math = foundation::det_math;
 
 	namespace {
 
@@ -295,8 +301,10 @@ namespace geometry::globe {
 		template <typename Visit>
 		void forEachCellOnGround(const Planet& planet, const SpaceBox& box, const Visit& visit) {
 			constexpr auto kCell = static_cast<double>(SeenGround::kCellMillimeters);
-			const auto	   cellOf = [](double at) { return static_cast<std::int64_t>(std::floor(at / kCell)); };
-			const auto	   radius = static_cast<double>(planet.radiusMillimeters());
+			const auto	   cellOf = [](double at) {
+				return static_cast<std::int64_t>(std::floor(at / kCell));
+			};
+			const auto radius = static_cast<double>(planet.radiusMillimeters());
 			// The least and the most of a square of what lies between two numbers.
 			const auto squares = [](double low, double high) {
 				const double most = std::max(low * low, high * high);
@@ -463,14 +471,14 @@ namespace geometry::globe {
 		constexpr double kStretchMeters = 500.0;
 		const glm::dvec3 start = glm::normalize(glm::dvec3(directionOf(from)));
 		const glm::dvec3 end = glm::normalize(glm::dvec3(directionOf(to)));
-		const double	 angle = std::atan2(glm::length(glm::cross(start, end)), glm::dot(start, end));
+		const double	 angle = det_math::atan2(glm::length(glm::cross(start, end)), glm::dot(start, end));
 		const auto		 stretches = static_cast<std::int64_t>(std::ceil(groundDistanceMeters(planet, from, to) / kStretchMeters));
 		const auto		 splitAt = [&](std::int64_t split) {
 			  if (split == 0 || split == stretches) {
 				  return split == 0 ? from : to;
 			  }
 			  const double part = angle * static_cast<double>(split) / static_cast<double>(stretches);
-			  return placeToward(planet, start * std::sin(angle - part) + end * std::sin(part));
+			  return placeToward(planet, start * det_math::sin(angle - part) + end * det_math::sin(part));
 		};
 		std::vector<double> along;
 		for (std::int64_t stretch = stretches; stretch-- > 0;) {
@@ -560,9 +568,15 @@ namespace geometry::globe {
 	}
 
 	void SeenGround::appendSeenBoxes(const SpaceBox& box, Waiting waiting, std::vector<SpaceBox>& out) const {
+		const auto first = static_cast<std::ptrdiff_t>(out.size());
 		anyBox(box, waiting, [&out](const SpaceBox& seen) {
 			out.push_back(seen);
 			return false;
+		});
+		// A wide box reads the cells in no order of their own.
+		std::sort(out.begin() + first, out.end(), [](const SpaceBox& one, const SpaceBox& other) {
+			return std::tie(one.low.x, one.low.y, one.low.z, one.high.x, one.high.y, one.high.z) <
+				   std::tie(other.low.x, other.low.y, other.low.z, other.high.x, other.high.y, other.high.z);
 		});
 	}
 

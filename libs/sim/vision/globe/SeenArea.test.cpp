@@ -1,0 +1,689 @@
+#include "SeenArea.h"
+
+#include "LaidGround.test.h"
+#include "SightFeed.h"
+#include "SightTurn.h"
+
+#include <predicates/Predicates.h>
+#include <visibility/ForestShape.h>
+#include <visibility/SightClip.h>
+#include <visibility/SightPolygon.h>
+#include <visibility/Visibility.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <numbers>
+#include <optional>
+#include <random>
+#include <set>
+#include <utility>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+using geometry::PointInPolygon;
+using geometry::Ring;
+using geometry::Vec2i64;
+using geometry::globe::Frame;
+using geometry::globe::Place;
+using geometry::globe::SeenShape;
+using geometry::globe::SpaceBox;
+using vision::SightRanges;
+using vision::globe::SeenArea;
+using vision::globe::SightTurn;
+using vision::globe::testing::LaidGround;
+
+namespace {
+
+	constexpr std::int64_t kSightMm = 30'000;
+	const SightRanges	   kPlainRim = vision::equalRanges(kSightMm);
+
+	Vec2i64 metres(double x, double y) {
+		return {std::llround(x * 1000.0), std::llround(y * 1000.0)};
+	}
+
+	Ring square(double x, double y, double half) {
+		return {metres(x - half, y - half), metres(x + half, y - half), metres(x + half, y + half), metres(x - half, y + half)};
+	}
+
+	template <typename Area>
+	void drain(Area& seen) {
+		for (int tick = 0; tick < 2000 && (seen.shapesPending() > 0 || seen.sweepsWaiting() > 0); ++tick) {
+			seen.update();
+		}
+		ASSERT_EQ(seen.shapesPending(), 0U);
+		ASSERT_EQ(seen.sweepsWaiting(), 0U);
+	}
+
+	double distanceToOutline(const Vec2i64& point, const Ring& outline) {
+		double nearest = 1e300;
+		for (std::size_t corner = 0; corner < outline.size(); ++corner) {
+			nearest = std::min(nearest, geometry::distanceToSegment(point, outline[corner], outline[(corner + 1) % outline.size()]));
+		}
+		return nearest;
+	}
+
+	// Whether every corner of one ring is in another or within a hair of it.
+	void expectHolds(const Ring& outer, const Ring& inner, const char* what) {
+		constexpr double kHair = 2.0;
+		for (const Vec2i64& corner : inner) {
+			EXPECT_TRUE(geometry::pointInPolygon(corner, outer) != PointInPolygon::Outside || distanceToOutline(corner, outer) <= kHair)
+				<< what << ": " << distanceToOutline(corner, outer) << " mm out";
+		}
+	}
+
+	double areaOf(const Ring& ring) {
+		double doubled = 0.0;
+		for (std::size_t corner = 0; corner < ring.size(); ++corner) {
+			doubled += geometry::cross(ring[corner], ring[(corner + 1) % ring.size()]).toDouble();
+		}
+		return doubled / 2.0;
+	}
+
+	SightRanges rangesWithDip(std::int64_t radius, std::size_t first, std::size_t count, std::int64_t deep) {
+		SightRanges ranges = vision::equalRanges(radius);
+		for (std::size_t side = first; side < first + count; ++side) {
+			ranges[side % geometry::kSightSides] = radius - deep;
+		}
+		return ranges;
+	}
+
+	class RoundSeenArea : public ::testing::TestWithParam<vision::globe::testing::Spot> {
+	  protected:
+		LaidGround ground{GetParam()};
+		SeenArea   seen{ground.planet};
+
+		void commit(const Vec2i64& at, std::int64_t radius) { seen.commitNow(ground.eyeAt(at), geometry::sightPolygon({0, 0}, radius)); }
+		void queue(const Vec2i64& at, std::int64_t radius) { seen.queue(ground.eyeAt(at), geometry::sightPolygon({0, 0}, radius)); }
+		// Over a pole the 64 sides of a rim face other ways than the flat one's, and a side's middle is 36 mm nearer than its ends.
+		double rimsAgreeTo() const { return GetParam().latitude == 90.0 ? 45.0 : 8.0; }
+
+		bool isSeen(const Vec2i64& point) const { return seen.isSeen(ground.at(point)); }
+	};
+
+	INSTANTIATE_TEST_SUITE_P(Spots, RoundSeenArea, ::testing::ValuesIn(vision::globe::testing::kSpots), [](const auto& given) {
+		return std::string(given.param.name);
+	});
+
+} // namespace
+
+TEST_P(RoundSeenArea, ALandingGoesInAtOnceAsOneRing) {
+	commit(metres(12.0, -7.0), 150'000);
+	EXPECT_EQ(seen.ringsRegistered(), 1U);
+	EXPECT_EQ(seen.shapesPending(), 0U);
+	EXPECT_NEAR(seen.record().squareMeters(), 32.0 * std::sin(std::numbers::pi / 32.0) * 150.0 * 150.0, 5.0);
+	for (int step = 0; step < 32; ++step) {
+		const double angle = step * std::numbers::pi / 16.0 + 0.01;
+		EXPECT_TRUE(isSeen(metres(12.0 + 149.7 * std::cos(angle), -7.0 + 149.7 * std::sin(angle))));
+		EXPECT_FALSE(isSeen(metres(12.0 + 150.01 * std::cos(angle), -7.0 + 150.01 * std::sin(angle))));
+	}
+}
+
+TEST_P(RoundSeenArea, WhatWaitsIsSeenButNotInTheRecord) {
+	commit({0, 0}, 5'000);
+	queue(metres(20.0, 0.0), 5'000);
+	const std::uint64_t before = seen.epoch();
+	EXPECT_TRUE(isSeen(metres(20.0, 0.0)));
+	EXPECT_TRUE(seen.covers(ground.places(square(20.0, 0.0, 2.0))));
+	EXPECT_FALSE(seen.record().holds(ground.at(metres(20.0, 0.0))));
+	seen.update();
+	EXPECT_TRUE(seen.record().holds(ground.at(metres(20.0, 0.0))));
+	EXPECT_NE(seen.epoch(), before);
+	EXPECT_EQ(seen.shapesPending(), 0U);
+
+	// The same ground again adds nothing.
+	const std::size_t rings = seen.ringsRegistered();
+	queue(metres(20.5, 0.0), 3'000);
+	seen.update();
+	EXPECT_EQ(seen.ringsRegistered(), rings);
+	EXPECT_EQ(seen.shapesDropped(), 1U);
+}
+
+// A shape that adds six pieces registers four and then two, and nothing is cut while four wait; the tests go on meanwhile.
+TEST_P(RoundSeenArea, FourPiecesATickAndTestsWhileTheyWait) {
+	commit({0, 0}, 5'000);
+	const Frame middle = ground.eyeAt({0, 0});
+	for (int spoke = 0; spoke < 6; ++spoke) {
+		const double angle = spoke * std::numbers::pi / 3.0;
+		const auto	 corner = [&](double along, double across) {
+			  return metres(along * std::cos(angle) - across * std::sin(angle), along * std::sin(angle) + across * std::cos(angle));
+		};
+		const Frame eye = ground.eyeAt(corner(20.0, 0.0));
+		seen.commitNow(eye, ground.ringFrom(eye, Ring{corner(3.0, -4.0), corner(45.0, -4.0), corner(45.0, 4.0), corner(3.0, 4.0)}));
+	}
+	seen.update();
+	const std::size_t landed = seen.ringsRegistered();
+	seen.queue(middle, geometry::sightPolygon({0, 0}, kSightMm));
+	queue(metres(100.0, 0.0), 5'000);
+	seen.update();
+	EXPECT_EQ(seen.lastTickWork().shapesTested, 2U);
+	EXPECT_EQ(seen.lastTickWork().shapesCut, 1U);
+	EXPECT_EQ(seen.lastTickWork().piecesRegistered, 4U);
+	EXPECT_EQ(seen.pending().piecesWaiting, 2U);
+	EXPECT_EQ(seen.pending().shapesWaiting, 1U);
+	const std::size_t droppedBefore = seen.shapesDropped();
+	for (int covered = 0; covered < 10; ++covered) {
+		queue(metres(-2.0 + 0.4 * covered, 0.0), 1'500);
+	}
+	seen.update();
+	EXPECT_EQ(seen.shapesDropped(), droppedBefore + 10);
+	EXPECT_EQ(seen.ringsRegistered(), landed + 7);
+	EXPECT_EQ(seen.shapesPending(), 0U);
+	for (int between = 0; between < 6; ++between) {
+		const double angle = (between + 0.5) * std::numbers::pi / 3.0;
+		EXPECT_TRUE(isSeen(metres(25.0 * std::cos(angle), 25.0 * std::sin(angle))));
+	}
+}
+
+TEST_P(RoundSeenArea, AnswersAcrossTheRecordAndWhatWaits) {
+	commit({0, 0}, 10'000);
+	queue(metres(40.0, 0.0), 10'000);
+	queue(metres(15.0, 0.0), 10'000);
+	const std::vector<Place> across = ground.places(Ring{metres(-5.0, -1.0), metres(20.0, -1.0), metres(20.0, 1.0), metres(-5.0, 1.0)});
+	const std::vector<Place> past = ground.places(Ring{metres(-5.0, -1.0), metres(28.0, -1.0), metres(28.0, 1.0), metres(-5.0, 1.0)});
+	const Place				 west = ground.at({0, 0});
+	const auto				 last = [&](const Vec2i64& to) {
+		  return seen.lastSeenToward(west, ground.at(to));
+	};
+	for (const bool committed : {false, true}) {
+		EXPECT_TRUE(seen.covers(across)) << committed;
+		EXPECT_FALSE(seen.covers(past)) << committed;
+		EXPECT_EQ(last(metres(45.0, 0.0)), std::optional(ground.at(metres(45.0, 0.0))));
+		const std::optional<Place> farther = last(metres(80.0, 0.0));
+		ASSERT_TRUE(farther.has_value());
+		EXPECT_NEAR(static_cast<double>(ground.frame.toMillimeters(*farther).x), 50'000.0, 50.0);
+		EXPECT_FALSE(seen.lastSeenToward(ground.at(metres(0.0, 50.0)), ground.at(metres(40.0, 50.0))).has_value());
+		drain(seen);
+	}
+}
+
+TEST_P(RoundSeenArea, SeenBoxesHoldEverythingSeen) {
+	commit(metres(20.0, 5.0), 150'000);
+	queue(metres(300.0, 0.0), 10'000);
+	const auto boxAt = [&](const Vec2i64& point) {
+		return geometry::globe::boxRound(ground.planet, std::vector{ground.at(point)});
+	};
+	std::mt19937 random(7);
+	int			 held = 0;
+	for (int sample = 0; sample < 2'000; ++sample) {
+		const Vec2i64 point{
+			static_cast<std::int64_t>(random() % 700'000) - 350'000, static_cast<std::int64_t>(random() % 400'000) - 200'000
+		};
+		if (isSeen(point)) {
+			++held;
+			EXPECT_TRUE(seen.anySeenBox(boxAt(point)));
+		}
+	}
+	EXPECT_GT(held, 300);
+	EXPECT_FALSE(seen.anySeenBox(boxAt(metres(1'000.0, 0.0))));
+}
+
+// The boxes hold every change to the record's edge, once each, and stay few whoever reads them.
+TEST_P(RoundSeenArea, ChangedBoxesHoldEveryChangeOfTheEdge) {
+	const auto edges = [&] {
+		std::set<std::pair<Place, Place>> out;
+		const std::vector<Place>		  round = ground.places(square(0.0, 0.0, 500.0));
+		for (const geometry::globe::Segment& edge : seen.record().mesh().meshEdgesNear(geometry::globe::boxRound(ground.planet, round))) {
+			out.emplace(edge.start, edge.end);
+		}
+		return out;
+	};
+	commit({0, 0}, kSightMm);
+	std::vector<SpaceBox> boxes;
+	seen.takeChangedBoxes(boxes);
+	ASSERT_EQ(boxes.size(), 1U);
+	std::mt19937 random(3);
+	for (int shape = 0; shape < 40; ++shape) {
+		const auto before = edges();
+		queue({static_cast<std::int64_t>(random() % 200'000) - 100'000, static_cast<std::int64_t>(random() % 200'000) - 100'000}, 12'000);
+		seen.update();
+		boxes.clear();
+		seen.takeChangedBoxes(boxes);
+		std::vector<std::pair<Place, Place>> changed;
+		std::ranges::set_symmetric_difference(before, edges(), std::back_inserter(changed));
+		for (const auto& [start, end] : changed) {
+			const SpaceBox box = geometry::globe::boxRound(ground.planet, std::vector{start, end});
+			EXPECT_TRUE(std::ranges::any_of(boxes, [&](const SpaceBox& taken) { return taken.meets(box); }));
+		}
+		drain(seen);
+		boxes.clear();
+		seen.takeChangedBoxes(boxes);
+	}
+	for (int shape = 0; shape < 300; ++shape) {
+		commit(metres(20.0 * (shape % 20), 300.0 + 20.0 * (shape / 20)), 6'000);
+	}
+	boxes.clear();
+	seen.takeChangedBoxes(boxes);
+	EXPECT_LE(boxes.size(), vision::kSeenChangedBoxesMost);
+	EXPECT_GT(boxes.size(), 1U);
+	const SpaceBox last = geometry::globe::boxRound(ground.planet, std::vector{ground.at(metres(380.0, 580.0))});
+	const SpaceBox first = geometry::globe::boxRound(ground.planet, std::vector{ground.at(metres(0.0, 300.0))});
+	for (const SpaceBox& box : {first, last}) {
+		EXPECT_TRUE(std::ranges::any_of(boxes, [&](const SpaceBox& taken) { return taken.meets(box); }));
+	}
+}
+
+// In the frame at its start a leg is the flat one, corner for corner.
+TEST_P(RoundSeenArea, ALegIsTheFlatLeg) {
+	const Frame								 start = ground.eyeAt(metres(3.0, -2.0));
+	const SightRanges						 first = rangesWithDip(29'950, 4, 6, 3'000);
+	const SightRanges						 second = rangesWithDip(29'950, 36, 8, 4'000);
+	vision::SeenArea						 flat;
+	std::vector<const std::vector<Vec2i64>*> flatRings;
+	for (int step = 0; step <= 40; ++step) {
+		const Place		   at = start.toPlace(Vec2i64{250 * step, 40 * step});
+		const Vec2i64	   middle = start.toMillimeters(at);
+		const SightRanges& ranges = step < 20 ? first : second;
+		ASSERT_TRUE(flat.setOpenLeg(1, {0, 0}, middle, ranges, std::nullopt));
+		ASSERT_TRUE(seen.setOpenLeg(1, start, {start, at, ranges}, std::nullopt));
+		flatRings.clear();
+		flat.appendPendingShapes(flatRings);
+		ASSERT_EQ(seen.pendingInOrder().size(), 1U);
+		EXPECT_EQ(seen.pendingInOrder().front()->outline, *flatRings.front()) << step;
+	}
+	EXPECT_TRUE(seen.isSeen(start.toPlace(metres(35.0, 1.6))));
+	seen.closeLeg(1);
+	drain(seen);
+	EXPECT_EQ(seen.registrations(SeenArea::Origin::Leg), 1U);
+}
+
+// Whichever way north is at each eye: a leg holds what was seen from everywhere on it, and what was drawn when it began.
+TEST_P(RoundSeenArea, ALegHoldsEveryRimOnIt) {
+	const auto rimAt = [&](const Frame& eye, const SightRanges& ranges) {
+		return vision::rimOf({0, 0}, ranges);
+	};
+	const Frame								   start = ground.eyeAt(metres(-8.0, 0.4));
+	const Frame								   before = ground.eyeAt(metres(-9.0, 0.2));
+	const SightRanges						   drawn = rangesWithDip(29'000, 50, 9, 6'000);
+	std::vector<std::pair<Frame, SightRanges>> looks;
+	looks.emplace_back(before, drawn);
+	std::mt19937 random(5);
+	for (int step = 0; step <= 16; ++step) {
+		// Shorter to the ground's east, whichever sides those are here.
+		const Frame	  eye = ground.eyeAt(metres(-8.0 + step, 0.4));
+		const Vec2i64 east = eye.toMillimeters(ground.at(metres(20.0, 0.4)));
+		SightRanges	  ranges = vision::equalRanges(29'950);
+		for (std::size_t side = 0; side < geometry::kSightSides; ++side) {
+			const Vec2i64 normal{geometry::kSightSideNormals[side][0], geometry::kSightSideNormals[side][1]};
+			if (geometry::dot(normal, east).toDouble() >
+				0.9 * static_cast<double>(geometry::kSightSideNormalScale) * std::hypot(east.x, east.y)) {
+				ranges[side] -= 4'000 + static_cast<std::int64_t>(random() % 50);
+			}
+		}
+		looks.emplace_back(eye, ranges);
+		const Place eyePlace = eye.origin();
+		ASSERT_TRUE(seen.setOpenLeg(1, start, {eye, eyePlace, ranges}, SeenArea::Rim{before, before.origin(), drawn}));
+	}
+	const Ring& leg = seen.pendingInOrder().front()->outline;
+	for (const auto& [eye, ranges] : looks) {
+		expectHolds(leg, geometry::globe::carried(eye, start, rimAt(eye, ranges)), "a rim");
+	}
+	// No further than the farthest saw.
+	EXPECT_FALSE(isSeen(metres(8.0 + 26.1, 0.4)));
+	EXPECT_FALSE(isSeen(metres(-39.1, 0.2)));
+}
+
+TEST_P(RoundSeenArea, ALegTooLongOrWithTooManyCornersIsLeftAsItWas) {
+	const Frame start = ground.eyeAt({0, 0});
+	const Place far = start.toPlace(Vec2i64{SeenArea::kLegReachMillimeters + 10, 0});
+	ASSERT_TRUE(seen.setOpenLeg(1, start, {start, start.origin(), kPlainRim}, std::nullopt));
+	const Ring began = seen.pendingInOrder().front()->outline;
+	EXPECT_FALSE(seen.setOpenLeg(1, start, {start, far, kPlainRim}, std::nullopt));
+	EXPECT_EQ(seen.pendingInOrder().front()->outline, began);
+
+	bool refused = false;
+	Ring before;
+	for (int step = 1; step < 400 && !refused; ++step) {
+		before = seen.pendingInOrder().front()->outline;
+		const double angle = 0.05 * step;
+		const Place	 at = start.toPlace(metres(40.0 * std::cos(angle), 40.0 * std::sin(angle)));
+		refused = !seen.setOpenLeg(
+			1, start, {start, at, rangesWithDip(29'950, static_cast<std::size_t>(step) * 5, 3, 2'000 + 37 * (step % 11))}, std::nullopt
+		);
+	}
+	ASSERT_TRUE(refused);
+	EXPECT_EQ(seen.pendingInOrder().front()->outline, before);
+}
+
+// What a turned rim holds the first one holds too, for any turn.
+TEST(SightTurn, SidesTurnedAreInsideTheOldOnes) {
+	const LaidGround ground(vision::globe::testing::kSpots[3]);
+	std::mt19937	 random(9);
+	const auto		 coordinate = [&] {
+		  return static_cast<std::int64_t>(random() % 40'000) - 20'000;
+	};
+	double least = 1.0;
+	for (int pair = 0; pair < 300; ++pair) {
+		const Frame		from = ground.eyeAt({coordinate(), coordinate()});
+		const Frame		to = ground.eyeAt({coordinate(), coordinate()});
+		const SightTurn turn(from, to);
+		SightRanges		ranges{};
+		std::ranges::generate(ranges, [&] { return 20'000 + static_cast<std::int64_t>(random() % 10'000); });
+		const Ring before = turn.ring(geometry::forestShape({0, 0}, ranges));
+		const Ring after = geometry::forestShape({0, 0}, turn.sides(ranges));
+		expectHolds(before, after, "a turned side");
+		least = std::min(least, areaOf(after) / areaOf(before));
+	}
+	EXPECT_GT(least, 0.6); // it is no use if it is empty
+	const Frame here = ground.eyeAt(metres(5.0, 5.0));
+	EXPECT_EQ(SightTurn(here, here).sides(kPlainRim), kPlainRim);
+}
+
+namespace {
+
+	// The same colonists walked over the same flat ground through the flat feed and the round one.
+	class BothWalks {
+	  public:
+		BothWalks(const LaidGround& ground, std::vector<geometry::OccluderSegment> walls, bool forest)
+			: round(ground.planet),
+			  ground(ground),
+			  walls(std::move(walls)),
+			  forest(forest) {
+			flat.setSightBuilder([this](const Vec2i64& eye, std::int64_t, const SightRanges& rim) {
+				const SightRanges ranges = lesser(rim, rangesAt(kFlatEast));
+				return vision::SeenArea::BuiltSight{flatLook(eye, ranges), ranges};
+			});
+			round.setSightBuilder([this](const Frame& eye, std::int64_t, const SightRanges& rim) {
+				const SightRanges ranges = lesser(rim, rangesAt(eastFrom(eye)));
+				return SeenArea::BuiltSight{roundLook(eye, ranges), ranges};
+			});
+		}
+
+		void walk(std::uint64_t id, const std::vector<Vec2i64>& corners, std::int64_t stepMm) {
+			vision::SightFeed		 flatFeed;
+			vision::globe::SightFeed roundFeed;
+			std::uint64_t			 revision = 0;
+			std::optional<Vec2i64>	 builtAt;
+			SightRanges				 flatRanges{};
+			SightRanges				 roundRanges{};
+			std::optional<Frame>	 eye;
+			Ring					 flatPolygon;
+			Ring					 roundPolygon;
+			for (std::size_t corner = 0; corner + 1 < corners.size(); ++corner) {
+				const Vec2i64 way = corners[corner + 1] - corners[corner];
+				const auto	  steps = static_cast<std::int64_t>(std::hypot(way.x, way.y)) / stepMm;
+				for (std::int64_t step = 0; step <= steps; ++step) {
+					const Vec2i64 at = corners[corner] + Vec2i64{way.x * step / steps, way.y * step / steps};
+					if (!builtAt.has_value() || geometry::distanceToSegment(at, *builtAt, *builtAt) > 500.0) {
+						builtAt = at;
+						++revision;
+						eye = ground.eyeAt(at);
+						flatRanges = rangesAt(kFlatEast);
+						roundRanges = rangesAt(eastFrom(*eye));
+						flatPolygon = geometry::computeVisibilityPolygon(at, kSightMm + 700, walls);
+						roundPolygon = geometry::computeVisibilityPolygon({0, 0}, kSightMm + 700, ground.edgesFrom(*eye, walls));
+					}
+					const bool walled = std::ranges::any_of(walls, [&](const geometry::OccluderSegment& edge) {
+						return geometry::withinDistanceOfSegment(*builtAt, edge.a, edge.b, kSightMm + 700);
+					});
+					flatFeed.follow(
+						flat,
+						id,
+						at,
+						{.buildRevision = revision,
+						 .polygonRevision = revision,
+						 .eye = *builtAt,
+						 .sightMm = kSightMm,
+						 .ranges = &flatRanges,
+						 .polygon = walled ? &flatPolygon : nullptr,
+						 .opaqueWallInReach = walled},
+						500,
+						400
+					);
+					roundFeed.follow(
+						round,
+						id,
+						ground.eyeAt(at),
+						{.buildRevision = revision,
+						 .polygonRevision = revision,
+						 .eye = &*eye,
+						 .sightMm = kSightMm,
+						 .ranges = &roundRanges,
+						 .polygon = walled ? &roundPolygon : nullptr,
+						 .opaqueWallInReach = walled},
+						500,
+						400
+					);
+					expectDrawnIsSeen(roundFeed, at);
+					flat.update();
+					round.update();
+				}
+			}
+			flatFeed.leave(flat, id);
+			roundFeed.leave(round, id);
+			legs.first += flatFeed.legsOpened();
+			legs.second += roundFeed.legsOpened();
+		}
+
+		// Every spot further than `reach` from the edge of what the flat colonists saw is seen by both or by neither.
+		void expectSame(double halfMetres, double reach) {
+			drain(flat);
+			drain(round);
+			std::vector<std::pair<Vec2i64, Vec2i64>> edges;
+			flat.appendEdges(metres(-halfMetres, -halfMetres), metres(halfMetres, halfMetres), edges);
+			ASSERT_GT(edges.size(), 50U);
+			const auto isClear = [&](const Vec2i64& point) {
+				const auto far = static_cast<std::int64_t>(reach);
+				return std::ranges::none_of(edges, [&](const auto& edge) {
+					return geometry::withinDistanceOfSegment(point, edge.first, edge.second, far);
+				});
+			};
+			int	 compared = 0;
+			int	 apart = 0;
+			auto compare = [&](const Vec2i64& point) {
+				if (!isClear(point)) {
+					return;
+				}
+				++compared;
+				if (flat.isSeen(point) != round.isSeen(ground.at(point))) {
+					++apart;
+					ADD_FAILURE() << (flat.isSeen(point) ? "lost " : "gained ") << point.x << ", " << point.y;
+				}
+			};
+			// Just off each edge, where a difference would be, and anywhere.
+			for (const auto& [start, end] : edges) {
+				const glm::dvec2 along(static_cast<double>(end.x - start.x), static_cast<double>(end.y - start.y));
+				const double	 length = std::hypot(along.x, along.y);
+				for (const double side : {-1.0, 1.0}) {
+					const double off = side * (reach + 2.0) / length;
+					compare({(start.x + end.x) / 2 + std::llround(-along.y * off), (start.y + end.y) / 2 + std::llround(along.x * off)});
+				}
+				if (apart > 10) {
+					return;
+				}
+			}
+			std::mt19937 random(1);
+			const auto	 span = static_cast<std::uint32_t>(halfMetres * 2000.0);
+			for (int sample = 0; sample < 3'000 && apart <= 10; ++sample) {
+				compare({static_cast<std::int64_t>(random() % span) - span / 2, static_cast<std::int64_t>(random() % span) - span / 2});
+			}
+			EXPECT_GT(compared, 2'000);
+		}
+
+		vision::SeenArea					flat;
+		SeenArea							round;
+		std::pair<std::size_t, std::size_t> legs{0, 0};
+
+	  private:
+		static constexpr Vec2i64 kFlatEast{100'000, 0};
+
+		static SightRanges lesser(const SightRanges& first, const SightRanges& second) {
+			SightRanges out{};
+			std::ranges::transform(first, second, out.begin(), [](std::int64_t one, std::int64_t other) {
+				return std::max(geometry::kForestShapeLeastRangeMm, std::min(one, other));
+			});
+			return out;
+		}
+
+		// A wood to the ground's east thins sight that way.
+		SightRanges rangesAt(const Vec2i64& east) const {
+			SightRanges	 ranges = kPlainRim;
+			const double length = std::hypot(static_cast<double>(east.x), static_cast<double>(east.y));
+			for (std::size_t side = 0; forest && side < geometry::kSightSides; ++side) {
+				const Vec2i64 normal{geometry::kSightSideNormals[side][0], geometry::kSightSideNormals[side][1]};
+				const double  cosine =
+					geometry::dot(normal, east).toDouble() / length / static_cast<double>(geometry::kSightSideNormalScale);
+				ranges[side] -= std::llround(6'000.0 * std::max(0.0, cosine));
+			}
+			return ranges;
+		}
+
+		Vec2i64 eastFrom(const Frame& eye) const {
+			const Vec2i64 here = ground.frame.toMillimeters(eye.origin());
+			return eye.toMillimeters(ground.at(here + Vec2i64{100'000, 0}));
+		}
+
+		Ring flatLook(const Vec2i64& eye, const SightRanges& ranges) const {
+			return geometry::starClippedToConvex(
+				geometry::computeVisibilityPolygon(eye, std::ranges::max(ranges), walls), eye, vision::rimOf(eye, ranges)
+			);
+		}
+
+		Ring roundLook(const Frame& eye, const SightRanges& ranges) const {
+			return geometry::starClippedToConvex(
+				geometry::computeVisibilityPolygon({0, 0}, std::ranges::max(ranges), ground.edgesFrom(eye, walls)),
+				{0, 0},
+				vision::rimOf({0, 0}, ranges)
+			);
+		}
+
+		// The rim drawn round him in the open is ground he has seen.
+		void expectDrawnIsSeen(const vision::globe::SightFeed& feed, const Vec2i64& at) const {
+			const Frame here = ground.eyeAt(at);
+			const auto	offsets = feed.drawnOffsets(here);
+			if (!walls.empty() || !offsets.has_value()) {
+				return;
+			}
+			for (const Vec2i64& corner : geometry::forestShape({0, 0}, vision::SightFeed::rangesOfOffsets(*offsets))) {
+				EXPECT_TRUE(round.isSeen(here.toPlace(corner)));
+			}
+		}
+
+		LaidGround							   ground;
+		std::vector<geometry::OccluderSegment> walls;
+		bool								   forest;
+	};
+
+	const std::vector<Vec2i64> kOpenWalk{metres(-40.0, -9.0), metres(-10.0, 2.0), metres(12.0, 1.0), metres(20.0, 25.0), metres(-6.0, 0.7)};
+
+} // namespace
+
+TEST_P(RoundSeenArea, AWalkInTheOpenSeesWhatTheFlatOneSees) {
+	BothWalks both(ground, {}, false);
+	both.walk(1, kOpenWalk, 133);
+	both.walk(2, {metres(30.0, 30.0), metres(-20.0, -30.0)}, 333);
+	EXPECT_NEAR(static_cast<double>(both.legs.first), static_cast<double>(both.legs.second), 2.0);
+	both.expectSame(90.0, rimsAgreeTo());
+}
+
+TEST_P(RoundSeenArea, AWalkByAWoodSeesWhatTheFlatOneSees) {
+	BothWalks both(ground, {}, true);
+	both.walk(1, kOpenWalk, 133);
+	both.expectSame(90.0, rimsAgreeTo());
+}
+
+// Past a wall with a doorway, and through it.
+TEST_P(RoundSeenArea, AWalkThroughADoorwaySeesWhatTheFlatOneSees) {
+	const std::vector<geometry::OccluderSegment> walls = {
+		{metres(-20.0, 0.0), metres(-0.5, 0.0)},
+		{metres(0.5, 0.0), metres(20.0, 0.0)},
+		{metres(-0.5, 0.0), metres(-0.5, 0.2)},
+		{metres(0.5, 0.0), metres(0.5, 0.2)},
+		{metres(-20.0, 0.2), metres(-0.5, 0.2)},
+		{metres(0.5, 0.2), metres(20.0, 0.2)},
+		{metres(-20.0, 0.0), metres(-20.0, 0.2)},
+		{metres(20.0, 0.0), metres(20.0, 0.2)},
+	};
+	BothWalks both(ground, walls, false);
+	both.walk(1, {metres(-6.0, -4.0), metres(0.0, -3.0), metres(0.0, 6.0)}, 100);
+	both.expectSame(45.0, rimsAgreeTo());
+	EXPECT_GT(both.round.sweepsBuilt(), 0U);
+	EXPECT_GT(both.round.registrations(SeenArea::Origin::Sweep), 0U);
+}
+
+// Points strictly between the two looks, kSeenSweepSpacingMm apart, four a tick; none for a look that adds nothing.
+TEST_P(RoundSeenArea, ALookThatAddsGroundIsSwept) {
+	const std::vector<geometry::OccluderSegment> walls = {{metres(3.0, -10.0), metres(3.0, 10.0)}};
+	std::vector<Place>							 builtAt;
+	const auto									 lookFrom = [&](const Frame& eye, std::int64_t reach) {
+		  return geometry::computeVisibilityPolygon({0, 0}, reach, ground.edgesFrom(eye, walls));
+	};
+	seen.setSightBuilder([&](const Frame& eye, std::int64_t, const SightRanges& rim) {
+		builtAt.push_back(eye.origin());
+		return SeenArea::BuiltSight{geometry::starClippedToConvex(lookFrom(eye, kSightMm), {0, 0}, vision::rimOf({0, 0}, rim)), rim};
+	});
+	const Frame first = ground.eyeAt(metres(-0.5, 0.0));
+	const Frame second = ground.eyeAt(metres(0.5, 0.0));
+	seen.queueSightPolygon(first, lookFrom(first, kSightMm), {kSightMm, kPlainRim, {}});
+	drain(seen);
+	EXPECT_EQ(seen.sweepsBuilt(), 0U);
+	const SeenArea::Look walked{kSightMm, kPlainRim, {{first.origin()}, kPlainRim}};
+	seen.queueSightPolygon(second, lookFrom(second, kSightMm), walked);
+	seen.update();
+	EXPECT_GT(seen.lastTickWork().sweepPointsBuilt, 0U);
+	EXPECT_LE(seen.lastTickWork().sweepPointsBuilt, vision::kSeenSweepPointsPerTick);
+	drain(seen);
+	ASSERT_EQ(builtAt.size(), 9U);
+	for (std::size_t point = 0; point < builtAt.size(); ++point) {
+		const Vec2i64 off = ground.frame.toMillimeters(builtAt[point]) - metres(-0.4 + 0.1 * static_cast<double>(point), 0.0);
+		EXPECT_LE(std::max(std::abs(off.x), std::abs(off.y)), 1);
+	}
+	const std::size_t rings = seen.ringsRegistered();
+	seen.queueSightPolygon(second, lookFrom(second, kSightMm), walked);
+	drain(seen);
+	EXPECT_EQ(seen.ringsRegistered(), rings);
+	EXPECT_EQ(builtAt.size(), 9U);
+}
+
+// A full queue thins each run between its ends, and drops the oldest whole when that gives nothing.
+TEST_P(RoundSeenArea, AFullSweepQueueThinsEachRunKeepingItsEnds) {
+	std::vector<double> builtAt;
+	seen.setSightBuilder([&](const Frame& eye, std::int64_t, const SightRanges& rim) {
+		builtAt.push_back(static_cast<double>(ground.frame.toMillimeters(eye.origin()).x));
+		return SeenArea::BuiltSight{vision::rimOf({0, 0}, rim), rim};
+	});
+	// Ten runs of 39 points, each on ground of its own.
+	for (int run = 0; run < 10; ++run) {
+		const Frame from = ground.eyeAt(metres(200.0 * run - 900.0, 0.0));
+		const Frame to = ground.eyeAt(metres(200.0 * run - 896.0, 0.0));
+		seen.queueSightPolygon(to, vision::rimOf({0, 0}, kPlainRim), {kSightMm, kPlainRim, {{from.origin()}, kPlainRim}});
+	}
+	std::size_t mostWaiting = 0;
+	for (int tick = 0; tick < 2'000 && (seen.shapesPending() > 0 || seen.sweepsWaiting() > 0); ++tick) {
+		seen.update();
+		mostWaiting = std::max(mostWaiting, seen.sweepsWaiting());
+	}
+	EXPECT_LE(mostWaiting, vision::kSeenSweepPointsMost);
+	EXPECT_GT(seen.sweepPointsDropped(), 0U);
+	EXPECT_EQ(seen.sweepRunsDroppedWhole(), 0U);
+	for (int run = 0; run < 10; ++run) {
+		for (const double end : {-899.9, -896.1}) {
+			EXPECT_TRUE(std::ranges::any_of(builtAt, [&](double x) { return std::abs(x - (200.0 * run + end) * 1000.0) <= 5.0; })) << run;
+		}
+	}
+}
+
+// A jump is not walked: nothing between is seen, and the leg before it ends.
+TEST_P(RoundSeenArea, AJumpLeavesTheGroundBetweenUnseen) {
+	vision::globe::SightFeed feed;
+	const auto				 stand = [&](const Vec2i64& at, std::uint64_t revision) {
+		  const Frame eye = ground.eyeAt(at);
+		  feed.follow(seen, 1, eye, {.buildRevision = revision, .eye = &eye, .sightMm = kSightMm, .ranges = &kPlainRim}, 500, 400);
+		  seen.update();
+	};
+	stand({0, 0}, 1);
+	stand(metres(200.0, 0.0), 2);
+	EXPECT_EQ(feed.legsEndedBy(vision::LegEnd::Jump), 1U);
+	EXPECT_FALSE(isSeen(metres(100.0, 0.0)));
+	EXPECT_TRUE(isSeen({0, 0}));
+	EXPECT_TRUE(isSeen(metres(200.0, 0.0)));
+	// To the far side of the planet, which no frame reaches.
+	const Place farPlace(-ground.frame.origin().x, -ground.frame.origin().y, -ground.frame.origin().z);
+	const Frame far(ground.planet, farPlace);
+	feed.follow(seen, 1, far, {.buildRevision = 3, .eye = &far, .sightMm = kSightMm, .ranges = &kPlainRim}, 500, 400);
+	EXPECT_EQ(feed.legsEndedBy(vision::LegEnd::Jump), 2U);
+	feed.leave(seen, 1);
+	drain(seen);
+	EXPECT_TRUE(seen.isSeen(farPlace));
+}

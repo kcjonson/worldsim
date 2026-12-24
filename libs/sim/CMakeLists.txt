@@ -138,6 +138,10 @@ add_library(sim
     vision/SightFeed.cpp
     vision/SightHeight.cpp
     vision/SightTunables.cpp
+    vision/globe/LegHull.cpp
+    vision/globe/SeenArea.cpp
+    vision/globe/SightFeed.cpp
+    vision/globe/SightTurn.cpp
 )
 
 target_include_directories(sim
