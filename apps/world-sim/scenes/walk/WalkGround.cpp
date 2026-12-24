@@ -81,9 +81,7 @@ namespace world_sim::walk {
 
 	void WalkGround::update() {
 		chunks.update();
-		const auto near = world::globe::chunksNear(
-			*ground->chunks, corners, pictureMeters, {.meters = speed * kPictureSeconds, .marginMeters = kPictureMeters}
-		);
+		const auto near = chunks.near(corners, pictureMeters, {.meters = speed * kPictureSeconds, .marginMeters = kPictureMeters});
 		// What it shows, before what it is about to.
 		wanted.clear();
 		for (const bool isShown : {true, false}) {
@@ -152,7 +150,7 @@ namespace world_sim::walk {
 
 	std::vector<world::globe::ChunkName> WalkGround::inView(const worldview::globe::GroundCamera& camera) const {
 		std::vector<ChunkName> out;
-		for (const world::globe::ChunkNear& chunk : world::globe::chunksNear(*ground->chunks, cornersOf(ground->planet(), camera), 0.0)) {
+		for (const world::globe::ChunkNear& chunk : chunks.near(cornersOf(ground->planet(), camera), 0.0)) {
 			out.push_back(chunk.name);
 		}
 		return out;

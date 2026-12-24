@@ -19,6 +19,7 @@ using namespace world::globe;
 using geometry::globe::Frame;
 using geometry::globe::Place;
 using geometry::globe::placeAtLatitudeLongitude;
+using geometry::globe::placeToward;
 using geometry::globe::Planet;
 
 namespace {
@@ -159,6 +160,27 @@ TEST_P(ChunkLoaderTests, PacingABorderMakesNothingAgain) {
 		}
 		EXPECT_EQ(loader.totalMade(), made);
 		EXPECT_EQ(static_cast<std::size_t>(made), loader.madeCount());
+	}
+}
+
+// What is a quarter of the way round or more doesn't fit in the flat ground that distances are measured in.
+TEST_P(ChunkLoaderTests, AHoldThatJumpsLeavesNothingBehind) {
+	const std::vector<Place> places = spots(planet);
+	for (const Place& from : places) {
+		const Frame		   frame(planet, from);
+		std::vector<Place> across = places;
+		for (const double turn : {1.0, 1.5, 1.5705, 1.5707, 1.6, 3.0}) {
+			across.push_back(placeToward(planet, std::cos(turn) * frame.up() + std::sin(turn) * frame.east()));
+		}
+		for (const Place& to : across) {
+			ChunkLoader jumping = makeLoader();
+			ChunkLoader fresh = makeLoader();
+			jumping.move(jumping.hold(askAt(from, 900.0, 4100.0)), askAt(to, 900.0, 4100.0));
+			fresh.hold(askAt(to, 900.0, 4100.0));
+			if (groundDistanceMeters(planet, from, to) > 6000.0) {
+				EXPECT_EQ(jumping.heldCount(), fresh.heldCount());
+			}
+		}
 	}
 }
 

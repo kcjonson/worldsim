@@ -84,19 +84,19 @@ namespace world::globe {
 		const GroundAsk&			 ask = hold.ask;
 		const double				 behind = ask.takeMeters + glm::length(ask.metersPerSecond) * GroundAsk::kSecondsBehind;
 		const double				 keep = std::max(ask.keepMeters, behind);
+		const std::vector<ChunkName> before = std::exchange(hold.chunks, {});
 		const std::vector<ChunkNear> near = chunksNear(
-			borders, ask.outline, keep, {.meters = ask.metersPerSecond * GroundAsk::kSecondsAhead, .marginMeters = ask.takeMeters}
+			borders,
+			ask.outline,
+			ask.takeMeters + stepOf(ask),
+			{.meters = ask.metersPerSecond * GroundAsk::kSecondsAhead, .marginMeters = ask.takeMeters},
+			{.names = before, .meters = keep}
 		);
 		double reach = 0.0; // to the middle of the farthest chunk that has ground inside
 		for (const ChunkNear& chunk : near) {
 			reach = chunk.meters == 0.0 ? std::max(reach, chunk.metersFromMiddle) : reach;
 		}
-		const std::vector<ChunkName> before = std::exchange(hold.chunks, {});
 		for (const ChunkNear& chunk : near) {
-			const bool wasHeld = std::ranges::binary_search(before, chunk.name);
-			if (chunk.meters > (wasHeld ? keep : ask.takeMeters + stepOf(ask)) && !chunk.isAhead) {
-				continue;
-			}
 			hold.chunks.push_back(chunk.name);
 			const Holder holder{
 				.id = id,
@@ -104,7 +104,7 @@ namespace world::globe {
 				.canWait = ask.kind == HoldKind::View && chunk.meters > 0.0,
 				.rank = chunk.meters == 0.0 ? chunk.metersFromMiddle : reach + chunk.meters,
 			};
-			if (wasHeld) {
+			if (std::ranges::binary_search(before, chunk.name)) {
 				*std::ranges::find(records.at(chunk.name).holders, id, &Holder::id) = holder;
 				continue;
 			}
@@ -266,7 +266,7 @@ namespace world::globe {
 
 	std::vector<ChunkName> ChunkLoader::unmadeIn(std::span<const Place> outline) const {
 		std::vector<ChunkName> out;
-		for (const ChunkNear& chunk : chunksNear(*allChunks, outline, 0.0)) {
+		for (const ChunkNear& chunk : near(outline, 0.0)) {
 			if (ground(chunk.name) == nullptr) {
 				out.push_back(chunk.name);
 			}

@@ -5,6 +5,7 @@
 #include <globe/Place.h>
 
 #include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -37,11 +38,12 @@ namespace world::globe {
 		explicit ChunkBorders(const GroundChunks& chunks)
 			: allChunks(chunks) {}
 
+		// In metres from the planet's centre.
 		struct Border {
-			std::vector<geometry::globe::Place> corners; // a few of its points
-			geometry::globe::Place				middle{0, 0, 0};
-			double								reachMeters = 0.0; // from its middle to its farthest ground, or a little more
-			std::vector<ChunkName>				neighbours;
+			std::vector<glm::dvec3> corners; // a few of its points
+			glm::dvec3				middle{0.0};
+			double					reachMeters = 0.0; // from its middle to its farthest ground, or a little more
+			std::vector<ChunkName>	neighbours;
 		};
 		// Good until the next call.
 		const Border& of(ChunkName name);
@@ -66,6 +68,12 @@ namespace world::globe {
 		double	   marginMeters = 0.0;
 	};
 
+	// Chunks to find as far out as `meters`, where that is farther than the rest are looked for.
+	struct ChunksHeld {
+		std::span<const ChunkName> names; // sorted
+		double					   meters = 0.0;
+	};
+
 	// Every chunk with ground within `meters` of an outline or inside it, or ahead of it, the nearest to its middle first. The
 	// outline is one place, the two ends of a line, or the corners of a shape that doesn't cross itself, all within a
 	// sixteenth of the way round the planet of each other. Distances are never too long, so none that belongs is left out.
@@ -74,8 +82,13 @@ namespace world::globe {
 	//
 	// It goes from chunk to neighbour, so a pole, longitude 0, and a chunk with many neighbours are nothing special to it.
 	inline constexpr double kChunksNearSlackMeters = 2.0;
-	std::vector<ChunkNear>
-	chunksNear(ChunkBorders& borders, std::span<const geometry::globe::Place> outline, double meters, const GroundAhead& ahead = {});
+	std::vector<ChunkNear> chunksNear(
+		ChunkBorders&							borders,
+		std::span<const geometry::globe::Place> outline,
+		double									meters,
+		const GroundAhead&						ahead = {},
+		const ChunksHeld&						held = {}
+	);
 
 	// The same for a search that comes once.
 	std::vector<ChunkNear>

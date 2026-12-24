@@ -84,6 +84,11 @@ namespace world::globe {
 
 		bool isHeldBy(ChunkName name, HoldKind kind) const;
 
+		// chunksNear, with the borders that the holds' own searches keep.
+		std::vector<ChunkNear> near(std::span<const geometry::globe::Place> outline, double meters, const GroundAhead& ahead = {}) const {
+			return chunksNear(borders, outline, meters, ahead);
+		}
+
 		// The chunks with ground inside an outline that aren't made, whether anyone asked for them or not, the nearest to its
 		// middle first.
 		std::vector<ChunkName> unmadeIn(std::span<const geometry::globe::Place> outline) const;
@@ -136,7 +141,7 @@ namespace world::globe {
 
 		std::shared_ptr<const GroundChunks> allChunks;
 		MakeGround							make;
-		ChunkBorders						borders;
+		mutable ChunkBorders				borders; // what a search of any kind has worked out
 		std::int64_t						looks = 0;
 
 		std::vector<std::optional<Hold>> holds; // by id
