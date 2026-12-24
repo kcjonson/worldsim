@@ -6,6 +6,8 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
 #include <numbers>
 #include <random>
 #include <set>
@@ -57,6 +59,65 @@ namespace {
 		EXPECT_EQ(wrong, 0) << "band " << name.band << " number " << name.number;
 		return area;
 	}
+
+	// The same questions as GroundChunks::chunkAt, all of them put to the mesh's own points and none to the rough spot, which
+	// only says where to begin.
+	class PlainSearch {
+	  public:
+		explicit PlainSearch(const GroundChunks& chunks)
+			: chunks(chunks),
+			  mesh(chunks.mesh()) {}
+
+		ChunkName chunkAt(const Place& place) const {
+			const RoughSpot rough = roughSpot(mesh.rows().radiusMeters(), glm::dvec3(directionOf(place)));
+			std::int64_t	row = mesh.rows().rowsRound(rough.northMeters).row;
+			while (!isNorthOf(row, place, rough.turn)) {
+				--row;
+			}
+			while (row + 1 < mesh.rows().northPole() && isNorthOf(row + 1, place, rough.turn)) {
+				++row;
+			}
+			const auto		   band = static_cast<std::int32_t>(std::floor(static_cast<double>(row) / static_cast<double>(kBandRows)));
+			const std::int64_t count = chunks.chunksIn(band);
+			const std::int64_t south = mesh.rows().pointsIn(row);
+			const std::int64_t north = mesh.rows().pointsIn(row + 1);
+			const auto		   isEastOf = [&](std::int64_t number) {
+				const Meridian meridian{.part = number, .whole = count};
+				const double   laps = rough.turn - static_cast<double>(number) / static_cast<double>(count);
+				const double   aside = laps - std::round(laps);
+				if (std::abs(aside) * static_cast<double>(std::max(south, north)) > 3.0) {
+					return aside > 0.0;
+				}
+				const Side side = sideOf(
+					mesh.place({.row = row, .index = meridian.nearestPoint(south)}),
+					mesh.place({.row = row + 1, .index = meridian.nearestPoint(north)}),
+					place
+				);
+				return side == Side::Right || (side == Side::On && std::abs(aside) < 0.25);
+			};
+			auto number = static_cast<std::int64_t>(rough.turn * static_cast<double>(count)) + 1;
+			while (!isEastOf(number)) {
+				--number;
+			}
+			return {.band = band, .number = static_cast<std::int32_t>((number + count) % count)};
+		}
+
+	  private:
+		bool isNorthOf(std::int64_t row, const Place& place, double turn) const {
+			if (mesh.rows().isPole(row)) {
+				return row < 0;
+			}
+			const Place pole(0, 0, mesh.planet().radiusMillimeters());
+			auto		index = static_cast<std::int64_t>(turn * static_cast<double>(mesh.rows().pointsIn(row))) + 2;
+			while (sideOf(mesh.place({.row = row, .index = index}), pole, place) == Side::Left) {
+				--index;
+			}
+			return sideOf(mesh.place({.row = row, .index = index}), mesh.place({.row = row, .index = index + 1}), place) != Side::Right;
+		}
+
+		const GroundChunks& chunks;
+		const GroundMesh&	mesh;
+	};
 
 } // namespace
 
@@ -188,6 +249,89 @@ TEST(GroundChunksTests, PlacesFindTheirChunk) {
 		EXPECT_EQ(chunks.chunkAt(Place(0, 0, planet.radiusMillimeters())), (ChunkName{chunks.lastBand(), 0}));
 		EXPECT_EQ(chunks.chunkAt(Place(0, 0, -planet.radiusMillimeters())), (ChunkName{chunks.firstBand(), 0}));
 	}
+}
+
+// The rough spot answers for nearly every place, and has to give what the mesh's points would.
+TEST(GroundChunksTests, TheQuickAnswerIsTheExactOne) {
+	const char* const more = std::getenv("WORLDSIM_CHUNK_PLACES"); // for each planet
+	const int		  places = more == nullptr ? 40'000 : std::atoi(more);
+	std::mt19937_64	  random(20'261'224);
+	using geometry::globe::testing::between;
+	for (const Planet& planet : world::globe::testing::planets()) {
+		const GroundChunks chunks(planet);
+		const PlainSearch  plain(chunks);
+		const RowLattice&  rows = chunks.mesh().rows();
+		for (int i = 0; i < places; ++i) {
+			// All over the planet, then by a pole, then by the north end of some band, and by the east side of some chunk.
+			const std::int64_t row = geometry::globe::testing::wholeBetween(random, rows.southPole(), rows.northPole() - 1);
+			const auto		   band = static_cast<std::int32_t>(std::floor(static_cast<double>(row) / static_cast<double>(kBandRows)));
+			double			   north = rows.northMeters(row) + between(random, 0.0, 1.0);
+			double			   turn = between(random, 0.0, 1.0);
+			const double	   reach = std::pow(10.0, between(random, -3.0, 1.0));
+			if (i % 4 == 1) {
+				north = (i % 8 == 1 ? 1.0 : -1.0) * (rows.poleMeters() - std::pow(10.0, between(random, -3.0, 4.0)));
+			} else if (i % 4 == 2) {
+				north = rows.northMeters(chunks.lastRow(band)) + between(random, -reach, reach);
+			} else if (i % 4 == 3) {
+				const Meridian side = chunks.eastSide({.band = band, .number = static_cast<std::int32_t>(turn * chunks.chunksIn(band))});
+				turn = static_cast<double>(side.part) / static_cast<double>(side.whole) +
+					   between(random, -reach, reach) / static_cast<double>(std::max<std::int64_t>(rows.pointsIn(row), 1));
+			}
+			const double latitude = north / rows.radiusMeters();
+			const double longitude = 2.0 * std::numbers::pi * turn;
+			const Place	 place = placeToward(
+				 planet, glm::dvec3(std::cos(latitude) * std::cos(longitude), std::cos(latitude) * std::sin(longitude), std::sin(latitude))
+			 );
+			if (place.x == 0 && place.y == 0) {
+				continue;
+			}
+			ASSERT_EQ(chunks.chunkAt(place), plain.chunkAt(place))
+				<< planet.radiusMillimeters() << ": " << place.x << " " << place.y << " " << place.z;
+		}
+		for (const ChunkName name : world::globe::testing::chunkSamples(chunks)) {
+			for (const MeshPoint& point : chunks.border(name)) {
+				if (const Place place = chunks.mesh().place(point); !rows.isPole(point.row)) {
+					ASSERT_EQ(chunks.chunkAt(place), plain.chunkAt(place)) << point.row << " " << point.index;
+				}
+			}
+		}
+	}
+}
+
+// What the quick answer leans on: how far a rough spot can be off.
+TEST(GroundChunksTests, ARoughSpotIsOffByAHundredMillionthOfTheRadiusAtMost) {
+	const Planet	planet(geometry::globe::kLargestPlanetRadiusMillimeters);
+	const double	radius = static_cast<double>(planet.radiusMillimeters()) / 1000.0;
+	std::mt19937_64 random(7);
+	double			most = 0.0;
+	for (int i = 0; i < 100'000; ++i) {
+		const double	 latitude = geometry::globe::testing::between(random, -0.5, 0.5) * std::numbers::pi;
+		const double	 longitude = geometry::globe::testing::between(random, 0.0, 2.0) * std::numbers::pi;
+		const glm::dvec3 way(std::cos(latitude) * std::cos(longitude), std::cos(latitude) * std::sin(longitude), std::sin(latitude));
+		const RoughSpot	 rough = roughSpot(radius, way);
+		const double	 laps = rough.turn - longitude / (2.0 * std::numbers::pi);
+		const double	 east = (laps - std::round(laps)) * 2.0 * std::numbers::pi * std::cos(latitude);
+		most = std::max({most, std::abs(rough.northMeters / radius - latitude), std::abs(east)});
+	}
+	// And the mesh's points, which are put down by the same sums the other way.
+	const GroundChunks chunks(planet);
+	const RowLattice&  rows = chunks.mesh().rows();
+	for (int i = 0; i < 100'000; ++i) {
+		const std::int64_t row = geometry::globe::testing::wholeBetween(random, rows.southPole() + 1, rows.northPole() - 1);
+		const std::int64_t points = rows.pointsIn(row);
+		const std::int64_t index = geometry::globe::testing::wholeBetween(random, 0, points - 1);
+		const glm::dvec3   spot = chunks.mesh().row(row).spot(index);
+		const double	   fromAxis = std::hypot(spot.x, spot.y);
+		const double	   laps =
+			std::atan2(spot.y, spot.x) / (2.0 * std::numbers::pi) - static_cast<double>(index) / static_cast<double>(points);
+		most = std::max(
+			{most,
+			 std::abs(std::atan2(spot.z, fromAxis) - rows.northMeters(row) / radius),
+			 std::abs(laps - std::round(laps)) * 2.0 * std::numbers::pi * fromAxis / radius}
+		);
+	}
+	RecordProperty("most", std::to_string(most * 1.0e12));
+	EXPECT_LT(2.0 * most, 1.0e-8);
 }
 
 // Any size of planet leaves its own few points round the pole. Four put two sides of a wedge in one line.

@@ -20,7 +20,13 @@ namespace world::globe {
 	GroundChunks::GroundChunks(const geometry::globe::Planet& planet)
 		: groundMesh(planet),
 		  southBand(bandOfRow(groundMesh.rows().southPole())),
-		  northBand(bandOfRow(groundMesh.rows().northPole() - 1)) {}
+		  northBand(bandOfRow(groundMesh.rows().northPole() - 1)) {
+		counts.reserve(static_cast<std::size_t>(northBand - southBand + 1));
+		for (std::int32_t band = southBand; band <= northBand; ++band) {
+			const std::int64_t points = groundMesh.rows().pointsIn((firstRow(band) + lastRow(band)) / 2);
+			counts.push_back(static_cast<std::int32_t>(std::max(kFewestChunks, (points + kBandRows / 2) / kBandRows)));
+		}
+	}
 
 	std::int32_t GroundChunks::bandOfRow(std::int64_t row) const {
 		return static_cast<std::int32_t>(geometry::floorDiv(row, kBandRows));
@@ -34,11 +40,6 @@ namespace world::globe {
 		return std::min((band + 1) * kBandRows, groundMesh.rows().northPole());
 	}
 
-	std::int32_t GroundChunks::chunksIn(std::int32_t band) const {
-		const std::int64_t points = groundMesh.rows().pointsIn((firstRow(band) + lastRow(band)) / 2);
-		return static_cast<std::int32_t>(std::max(kFewestChunks, (points + kBandRows / 2) / kBandRows));
-	}
-
 	Meridian GroundChunks::westSide(ChunkName name) const {
 		return {.part = name.number, .whole = chunksIn(name.band)};
 	}
@@ -48,22 +49,39 @@ namespace world::globe {
 	}
 
 	ChunkName GroundChunks::chunkAt(const Place& place) const {
-		const RowLattice&  rows = groundMesh.rows();
-		const std::int64_t row = groundMesh.rowUnder(place);
-		const std::int32_t band = bandOfRow(row);
-		const std::int64_t count = chunksIn(band);
 		if (place.x == 0 && place.y == 0) {
-			return {.band = band, .number = 0};
+			return {.band = place.z > 0 ? northBand : southBand, .number = 0};
+		}
+		// The exact tests work out points of the mesh, which takes thirty times as long as all the rest. The rough spot settles
+		// it for all but the few places within a metre or so of a border.
+		const RoughSpot rough = roughSpot(groundMesh.rows().radiusMeters(), glm::dvec3(directionOf(place)));
+		std::int32_t	band = bandOfRow(groundMesh.rows().rowsRound(rough.northMeters).row);
+		if (!groundMesh.isNorthOf(firstRow(band), place, rough)) {
+			--band;
+		} else if (band < northBand && groundMesh.isNorthOf(lastRow(band), place, rough)) {
+			++band;
 		}
 
+		const std::int64_t count = chunksIn(band);
+		const double	   turn = rough.turn;
+		const double	   chunksEast = turn * static_cast<double>(count);
+		auto			   number = static_cast<std::int64_t>(chunksEast);
+		// No row of the band has fewer points: from one row to the next they change by 2 pi at most, over half a band here, and
+		// the count was rounded. A side is never more than half a step off its meridian.
+		const auto	 fewestPoints = static_cast<double>((count - 4) * kBandRows);
+		const double intoChunk = chunksEast - static_cast<double>(number);
+		if (std::min(intoChunk, 1.0 - intoChunk) * fewestPoints > static_cast<double>(count)) {
+			return {.band = band, .number = static_cast<std::int32_t>(number)};
+		}
+
+		const std::int64_t	  row = groundMesh.rowUnder(place);
 		const GroundMesh::Row south = groundMesh.row(row);
 		const GroundMesh::Row north = groundMesh.row(row + 1);
-		const double		  turn = roughSpot(rows.radiusMeters(), glm::dvec3(directionOf(place))).turn;
 		const auto			  isEastOf = [&](std::int64_t side) {
 			   const Meridian meridian{.part = side, .whole = count};
 			   const double	  laps = turn - static_cast<double>(side) / static_cast<double>(count);
 			   const double	  aside = laps - std::round(laps);
-			   // A mesh edge says nothing of ground far along the row, and the rough turn is enough there.
+			   // A mesh edge says nothing of ground far along the row.
 			   if (std::abs(aside) * static_cast<double>(std::max(south.points(), north.points())) > 3.0) {
 				   return aside > 0.0;
 			   }
@@ -73,7 +91,6 @@ namespace world::globe {
 			   // Beside a pole the line goes on over it, and is no side of the chunk there.
 			   return onSide == Side::Right || (onSide == Side::On && std::abs(aside) < 0.25);
 		};
-		auto number = static_cast<std::int64_t>(turn * static_cast<double>(count));
 		if (!isEastOf(number)) {
 			do {
 				--number;

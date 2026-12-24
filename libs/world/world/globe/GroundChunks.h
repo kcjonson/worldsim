@@ -34,7 +34,7 @@ namespace world::globe {
 
 		std::int32_t firstBand() const { return southBand; }
 		std::int32_t lastBand() const { return northBand; }
-		std::int32_t chunksIn(std::int32_t band) const;
+		std::int32_t chunksIn(std::int32_t band) const { return counts[static_cast<std::size_t>(band - southBand)]; }
 
 		// The chunk's south and north rows. A pole counts as a row.
 		std::int64_t firstRow(std::int32_t band) const;
@@ -65,6 +65,8 @@ namespace world::globe {
 		GroundMesh	 groundMesh;
 		std::int32_t southBand;
 		std::int32_t northBand;
+
+		std::vector<std::int32_t> counts; // of chunks by band. 40,000 of them on an Earth.
 	};
 
 } // namespace world::globe

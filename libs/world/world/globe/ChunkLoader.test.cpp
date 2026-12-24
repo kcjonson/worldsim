@@ -109,6 +109,30 @@ INSTANTIATE_TEST_SUITE_P(Planets, ChunkLoaderTests, ::testing::Values(637'100'00
 	return std::to_string(info.param / 1'000'000) + "km";
 });
 
+TEST_P(ChunkLoaderTests, FindsEveryChunkWithinAFewMeters) {
+	ChunkBorders borders(*chunks);
+	std::size_t	 alone = 0;
+	std::size_t	 several = 0;
+	for (const Place& spot : spots(planet)) {
+		const Frame round(planet, spot);
+		for (int step = 0; step < 300; ++step) {
+			const Place	 place = round.toPlace(glm::dvec2((step * 379) % 1201 - 600.0, (step * 211) % 1201 - 600.0));
+			const Frame	 frame(planet, place);
+			const double reach = step % 90;
+			const auto	 near = chunksNear(borders, std::span(&place, 1), reach);
+			for (int way = 0; way < 48; ++way) {
+				const double	turn = way * std::numbers::pi / 24.0;
+				const ChunkName name = chunks->chunkAt(frame.toPlace(glm::dvec2(std::cos(turn), std::sin(turn)) * reach));
+				ASSERT_TRUE(std::ranges::find(near, name, &ChunkNear::name) != near.end())
+					<< name.band << ", " << name.number << " from " << place.x << " " << place.y << " " << place.z << " within " << reach;
+			}
+			++(near.size() == 1 ? alone : several);
+		}
+	}
+	EXPECT_GT(alone, 500U);
+	EXPECT_GT(several, 500U);
+}
+
 // Every spot of ground within reach is in a held chunk, and no chunk is held that has none.
 TEST_P(ChunkLoaderTests, HoldsTheGroundRoundAPlaceAndNoMore) {
 	constexpr double kTake = 700.0;
@@ -370,14 +394,42 @@ TEST_F(ChunkLineTests, NothingIsMissedAlongAThinOutline) {
 }
 
 TEST_F(ChunkLineTests, ABorderNotAskedForInALongTimeIsDropped) {
-	constexpr std::int32_t kOthers = 2100; // over twice as many as are kept as recent
+	constexpr std::int32_t kOthers = 7000;
 	ChunkBorders		   borders(*chunks);
 	ASSERT_GT(chunks->chunksIn(20), kOthers);
+	std::size_t most = 0;
 	for (std::int32_t number = 0; number <= kOthers; ++number) {
-		borders.of({.band = 20, .number = number});
+		borders.frame({.band = 20, .number = number});
+		borders.frame({.band = 20, .number = 1}); // asked for all along
+		most = std::max(most, borders.kept());
 	}
-	borders.of({.band = 20, .number = 0});
+	EXPECT_EQ(borders.workedOut(), kOthers + 1);
+	borders.frame({.band = 20, .number = 0});
 	EXPECT_EQ(borders.workedOut(), kOthers + 2);
+	EXPECT_LT(most, 2100U);
+}
+
+// Some look round places near each other and some far off, so that borders are found, made twice at once, and dropped.
+TEST_F(ChunkLineTests, BordersAreForManyThreadsAtOnce) {
+	constexpr std::int32_t	 kThreads = 8;
+	ChunkBorders			 borders(*chunks);
+	std::atomic<int>		 wrong = 0;
+	std::vector<std::thread> threads;
+	for (std::int32_t thread = 0; thread < kThreads; ++thread) {
+		threads.emplace_back([&, thread] {
+			for (std::int32_t step = 0; step < 1500; ++step) {
+				const bool		isShared = step % 3 == 0;
+				const ChunkName name{.band = isShared ? 20 : 30 + thread / 2, .number = isShared ? step % 100 : step};
+				const Place		middle = middleOf(name.band, name.number);
+				const auto		near = chunksNear(borders, std::span(&middle, 1), 100.0);
+				wrong += near.size() == 1 && near.front().name == name && borders.place(name, glm::dvec2(0.0)) == middle ? 0 : 1;
+			}
+		});
+	}
+	for (std::thread& thread : threads) {
+		thread.join();
+	}
+	EXPECT_EQ(wrong, 0);
 }
 
 // However many nearer ones keep coming.
