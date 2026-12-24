@@ -113,9 +113,6 @@ namespace geometry::globe {
 
 		const NavOutline& outline(nav::RingId ring) const { return outlines[index(ring)]->drawn; }
 
-		// Outlines near a box, and maybe some that aren't, ascending.
-		std::vector<nav::RingId> outlinesNear(const SpaceBox& box) const { return outlineGrid.idsIn(box); }
-
 		// The live triangle that holds a place, its edges and corners included, and of several the one whose corners sort first,
 		// whatever ids they have. -1 off the mesh.
 		std::int32_t locate(const Place& place) const;

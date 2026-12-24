@@ -702,7 +702,6 @@ TEST(SeenGround, AskingReadsNoOutlineThatIsBuried) {
 		);
 		seen.add(buried.frame, std::span(&buried.outline, 1));
 	}
-	EXPECT_GT(seen.mesh().outlinesNear(boxRound(site.planet, outline)).size(), 100U);
 	std::int64_t after = 0;
 	EXPECT_TRUE(seen.isSeen(outline, waitingOnes, &after));
 	EXPECT_EQ(after, before);
