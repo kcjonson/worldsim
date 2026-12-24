@@ -122,7 +122,7 @@ Overalls are everyday clothes. On Auto somebody may choose them by themselves, s
 
 One change at a time finds a good answer and not always the best, and it can stop short of an ask that takes several changes at once. Settling the asks has already found garments that meet them all, so when the first answer leaves one out, it looks again from those and keeps the better of the two.
 
-Then it chooses again as if they had changed, and answers with what that settles on. Something can cost less once the first choice is on. A shirt that was for work is only an ordinary shirt again once it's off, and an ask that leaves them with bare legs may not be granted any more once something covers their legs. Without this they would change, and change again. It looks four times at most, and if that doesn't settle it, the first choice stands. In a million random choices two took a third look, and none a fourth.
+Then it chooses again as if they had changed, and answers with what that settles on. Something can cost less once the first choice is on. A shirt that was for work is only an ordinary shirt again once it's off, and an ask that leaves them with bare legs may not be granted any more once something covers their legs. Without this they would change, and change again. It looks four times at most, and if that doesn't settle it, the first choice stands. In a million random choices a few took a third look, and none a fourth.
 
 A test takes random wardrobes through five moments each. Conditions start and stop, it gets cold and hot, outfits are edited and deleted, and garments change hands. It checks each choice, most of it against every combination of what is in reach:
 
