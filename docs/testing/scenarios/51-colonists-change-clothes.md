@@ -1,7 +1,7 @@
 # Scenario 51: Colonists change clothes
 
 **Status:** ready  
-**Last verified:** 2026-12-23 (RelWithDebInfo), every step in one launch, read from the state views. The Inventory tab (step 5) was looked at in an earlier launch. How she is drawn (steps 2 and 5), the garments on the ground, and the piles in step 13 not looked at
+**Last verified:** 2026-12-23 (RelWithDebInfo), every step in one launch, read from the state views; the gear by the bed, and her dressed again, looked at in the open and in a walled bedroom. The Inventory tab (step 5) was looked at in an earlier launch. The coat on her (step 2) and the piles in step 13 not looked at
 
 Told what to wear, a colonist fetches it and changes between jobs. Packs and armour come off to sleep and go back on in the morning ([dressing](../../design/game-systems/colonists/clothing/dressing.md), [Changing clothes](../../technical/queries-and-chains.md#changing-clothes)).
 

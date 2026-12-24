@@ -498,7 +498,7 @@ namespace world_sim {
 			const float				headingRadians = heading != nullptr ? heading->radians : 0.0F;
 			glm::vec2				toFeet{std::cos(headingRadians), std::sin(headingRadians)};
 			world::WorldPoint		hips = location.point;
-			const ecs::CreaturePose pose = ecs::creaturePose(*ecsWorld, entity);
+			const ecs::CreaturePose pose = action.asleep() ? ecs::creaturePose(*ecsWorld, entity) : ecs::poseToSleepIn(*ecsWorld, entity);
 			if (pose.turnRadians.has_value()) {
 				toFeet = {-std::sin(*pose.turnRadians), std::cos(*pose.turnRadians)};
 			}

@@ -1271,7 +1271,9 @@ namespace {
 			constexpr glm::vec2 bedHalf{1.0F, 0.45F}; // its frame and headboard
 			constexpr glm::vec2 flush{0.001F, 0.001F}; // against it is not on it
 			ecs::setPosition(seen.world, sleeper, pointFromLanding(at));
-			sleeping.asleep = false;
+			// It lands as the action that laid it by is over, and the sleep not begun, with him still standing there facing the bed.
+			seen.world.getComponent<ecs::Rotation>(sleeper)->radians = std::atan2(bedAt.y - at.y, bedAt.x - at.x);
+			seen.world.getComponent<ecs::Action>(sleeper)->values = nullptr;
 			seen.world.getComponent<ecs::Task>(sleeper)->boundForSleep = true;
 			std::vector<std::vector<glm::vec2>> kept = construction::wallOutlines(walls, construction::test::landingFrame());
 			const auto rectangle = [](glm::vec2 low, glm::vec2 high) { return std::vector<glm::vec2>{low, {high.x, low.y}, high, {low.x, high.y}}; };
