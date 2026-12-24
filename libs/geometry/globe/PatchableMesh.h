@@ -6,6 +6,7 @@
 #include "../nav/PatchableMesh.h"
 #include "ConstrainedDelaunay.h"
 #include "Cutting.h"
+#include "IdsByHash.h"
 #include "Place.h"
 #include "PlacePredicates.h"
 #include "SnappedOutline.h"
@@ -18,7 +19,6 @@
 #include <optional>
 #include <span>
 #include <string>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -57,9 +57,11 @@ namespace geometry::globe {
 	struct PatchReport {
 		std::vector<nav::RingId>		  added;	   // ids of the adds, in order; kNoRing for one refused
 		std::vector<nav::ChangedTriangle> changes;	   // every id touched, ascending, each once
-		std::int32_t					  refused = 0; // adds and moves SnappedOutline::canHold turned down
+		std::int32_t					  refused = 0; // edits that were not made
+		std::vector<nav::RingId>		  kept;		   // the outlines whose remove or move was refused, as they were before
 		std::int64_t					  linesCut = 0;
 		bool							  opens = false; // as nav::PatchReport::opens
+		std::int64_t					  boxesCompared = 0; // to find which edits touch each other
 	};
 
 	struct PatchableMeshArgs {
@@ -75,10 +77,15 @@ namespace geometry::globe {
 	  public:
 		explicit PatchableMesh(const Planet& planet, const PatchableMeshArgs& args = {});
 
-		// Edits that touch each other are made in one hole, and others one after another, so they may lie anywhere. One
-		// hole has to fit buildConstrainedDelaunay. A corner that isn't a place on this planet throws
-		// std::invalid_argument, and nothing is changed. A hole that can't be filled throws std::logic_error and leaves the
-		// mesh unfit for use; no input is known to do it.
+		// Edits that touch each other are made in one hole, and others one after another, so they may lie anywhere. An
+		// outline edited twice takes the first edit, removes before moves, and one that isn't there takes none.
+		//
+		// A hole can't be wider than the ground a Frame can see. Edits that together would need a wider one are made one at
+		// a time. One that still would, or whose outline SnappedOutline::canHold turns down, is refused and leaves the mesh as
+		// it was.
+		//
+		// A corner that isn't a place on this planet throws std::invalid_argument, and nothing is changed. A hole that can't
+		// be filled throws std::logic_error and leaves the mesh unfit for use; no input is known to do it.
 		PatchReport applyPatch(const PatchEdits& edits);
 
 		// Triangle and vertex ids are stable: a patch reuses those it frees, and leaves the rest as they were. Triangles run
@@ -143,6 +150,7 @@ namespace geometry::globe {
 
 	  private:
 		class Patch;
+		struct Change;
 
 		struct Outline {
 			NavOutline				  drawn;
@@ -165,6 +173,8 @@ namespace geometry::globe {
 			bool						groundLeft = false;
 			bool						groundRight = false;
 			bool						fixed = false;	   // an edge of the mesh
+			bool						walled = false;	   // while a patch runs: whether it is in the filling
+			std::int32_t				touchedAt = -1;	   // while a patch runs: where the patch keeps how it was
 			std::array<std::int32_t, 2> halfEdges{-1, -1}; // the triangle edges on its left and right, as triangle * 3 + edge
 		};
 
@@ -174,21 +184,39 @@ namespace geometry::globe {
 			std::int32_t			 uses = 0;
 		};
 
-		using LinkEnds = std::pair<Place, Place>;
-		struct LinkHash {
-			std::size_t operator()(const LinkEnds& ends) const {
-				return std::hash<Place>{}(ends.first) * 31 + std::hash<Place>{}(ends.second);
-			}
+		// What buildConstrainedDelaunay works in, which a copied mesh starts without.
+		struct Workspace {
+			CdtWorkspace storage;
+
+			Workspace() = default;
+			Workspace(const Workspace& /*other*/) {}
+			Workspace(Workspace&&) noexcept = default;
+			Workspace& operator=(const Workspace& /*other*/) { return *this; }
+			Workspace& operator=(Workspace&&) noexcept = default;
+			~Workspace() = default;
 		};
+
+		using LinkEnds = std::pair<Place, Place>;
+		static std::size_t hashOf(const LinkEnds& ends) { return std::hash<Place>{}(ends.first) * 31 + std::hash<Place>{}(ends.second); }
 
 		static std::size_t index(std::int32_t id) { return static_cast<std::size_t>(id); }
 
 		bool blocked(const LinkSource& source) const {
 			return outlines[index(lines[index(static_cast<std::int32_t>(source.line))].ring)]->drawn.blocked;
 		}
+		// -1 for none.
+		std::int32_t linkWith(const LinkEnds& ends) const;
+		std::int32_t vertexAt(const Place& place) const;
+
+		// Whether these changes can be made in one hole.
+		bool fits(std::span<const Change* const> changes) const;
+		// Which of the changes touch, each group in order.
+		static std::vector<std::vector<Change*>> touching(std::vector<Change>& changes, PatchReport& report);
+		// Makes one that is too wide to be made with others, unless it is too wide alone.
+		bool applyAlone(Change& change, PatchReport& report);
+
 		// Whether a link's sources and ground make it an edge of the mesh.
 		bool		 belongs(const Link& link) const;
-		SpaceBox	 lineBox(std::int32_t line) const;
 		SpaceBox	 triangleBox(std::int32_t triangle) const;
 		const Place& corner(std::int32_t triangle, int at) const { return places[tris[index(triangle)].v[static_cast<std::size_t>(at)]]; }
 
@@ -230,19 +258,21 @@ namespace geometry::globe {
 		std::vector<std::int32_t> freeLines;
 		SpaceGrid				  lineGrid;
 
-		std::vector<Link>									 links;
-		std::vector<std::int32_t>							 freeLinks;
-		std::unordered_map<LinkEnds, std::int32_t, LinkHash> linkAt;
-		std::unordered_map<Place, std::int32_t>				 fixedLinksAt; // how many end at a place
+		std::vector<Link>		  links;
+		std::vector<std::int32_t> freeLinks;
+		IdsByHash				  linkAt; // by hashOf its ends
 
-		std::vector<Place>						 places;
-		std::vector<std::int32_t>				 placeUses; // corners of live triangles
-		std::vector<std::uint32_t>				 freePlaces;
-		std::unordered_map<Place, std::uint32_t> placeAt;
+		std::vector<Place>		   places;
+		std::vector<std::int32_t>  placeUses;	 // corners of live triangles
+		std::vector<std::int32_t>  fixedLinksAt; // how many end there
+		std::vector<std::int32_t>  fillPlaceAt;	 // while a patch runs: which place of the filling it is, or -1
+		std::vector<std::uint32_t> freePlaces;
+		IdsByHash				   placeAt;
 
 		PagedVector<nav::NavTriangle>			 tris;
 		PagedVector<std::array<std::int32_t, 3>> edgeLinks; // -1 for an edge that isn't fixed
 		PagedVector<std::int32_t>				 coverIds;	// -1 for a triangle that isn't live
+		PagedVector<std::uint8_t>				 inHole;	// while a patch runs
 		std::vector<std::int32_t>				 freeTriangles;
 		std::int32_t							 liveTriangles = 0;
 		SpaceGrid								 triangleGrid;
@@ -251,7 +281,7 @@ namespace geometry::globe {
 		std::vector<std::int32_t>						 freeCovers;
 		std::map<std::vector<nav::RingId>, std::int32_t> coverOf;
 
-		CdtWorkspace  workspace;
+		Workspace	  workspace;
 		std::uint64_t patchEpoch = nav::nextMeshGeneration();
 
 		// What routes, widths, and labels need.

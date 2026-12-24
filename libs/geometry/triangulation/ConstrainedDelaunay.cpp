@@ -18,16 +18,17 @@ namespace geometry {
 		struct FlatKind {
 			using Point = Vec2i64;
 
+			static constexpr bool kRestoresAtEnd = true;
+
 			static Orientation orientation(const Vec2i64& a, const Vec2i64& b, const Vec2i64& p) { return geometry::orientation(a, b, p); }
 
-			static InCircle inCircle(const Vec2i64& a, const Vec2i64& b, const Vec2i64& c, const Vec2i64& p) {
-				return geometry::inCircle(a, b, c, p);
+			static InCircle inCircle(const std::vector<Vec2i64>& vertices, std::uint32_t a, std::uint32_t b, std::uint32_t c, std::uint32_t p) {
+				return geometry::inCircle(vertices[a], vertices[b], vertices[c], vertices[p]);
 			}
 
 			static bool sameWay(const Vec2i64& a, const Vec2i64& b, const Vec2i64& p) { return dot(p - a, b - a).sign() > 0; }
 
-			// A rectangle's corners are on one circle, so either diagonal will do.
-			static bool addFrame(std::vector<Vec2i64>& vertices) {
+			static void addFrame(std::vector<Vec2i64>& vertices) {
 				Vec2i64 lo = vertices.front();
 				Vec2i64 hi = vertices.front();
 				for (const Vec2i64& p : vertices) {
@@ -44,7 +45,6 @@ namespace geometry {
 				vertices.push_back({hi.x + margin, lo.y - margin});
 				vertices.push_back({hi.x + margin, hi.y + margin});
 				vertices.push_back({lo.x - margin, hi.y + margin});
-				return true;
 			}
 		};
 

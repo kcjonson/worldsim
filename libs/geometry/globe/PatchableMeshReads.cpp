@@ -138,7 +138,7 @@ namespace geometry::globe {
 				for (const auto& [first, second] : taken) {
 					if (first > reached) {
 						const Place middle = frame.toPlace((line.from + (line.to - line.from) * ((reached + first) / 2)) / kMillimeters);
-						if (outline.middleOf(middle, middle, middle).inside) {
+						if (outline.middleOf(corners, middle, middle, middle).inside) {
 							middles.push_back(middle);
 						}
 					}
@@ -309,12 +309,13 @@ namespace geometry::globe {
 		std::vector<std::int32_t> found;
 		for (const std::int32_t line : lineGrid.idsIn(box.grown(kGatherMillimeters))) {
 			const Line&					 at = lines[index(line)];
-			const std::span<const Place> chain = outlines[index(at.ring)]->snapped.chain(index(at.edge));
+			const Outline&				 ring = *outlines[index(at.ring)];
+			const std::span<const Place> chain = ring.snapped.chain(ring.drawn.ring, index(at.edge));
 			for (std::size_t step = 0; step + 1 < chain.size(); ++step) {
 				if (chain[step] == chain[step + 1]) {
 					continue;
 				}
-				const std::int32_t link = linkAt.at(std::minmax(chain[step], chain[step + 1]));
+				const std::int32_t link = linkWith(std::minmax(chain[step], chain[step + 1]));
 				if (links[index(link)].groundLeft != links[index(link)].groundRight &&
 					boxRound(planet, std::array{chain[step], chain[step + 1]}).meets(box)) {
 					found.push_back(link);

@@ -13,10 +13,11 @@
 
 // The body of buildConstrainedDelaunay, whatever kind of point it is given. A Kind has
 //   Point;
-//   orientation(a, b, p) and inCircle(a, b, c, p), as predicates/Predicates.h has them;
+//   orientation(a, b, p), as predicates/Predicates.h has it;
+//   inCircle(vertices, a, b, c, p), the same but by index;
 //   sameWay(a, b, p): of a p on the line through a and b, whether it is on b's side of a;
-//   addFrame(vertices): puts four corners counter-clockwise round the vertices, and says
-//   whether the first diagonal runs from the first corner to the third.
+//   addFrame(vertices): puts four corners counter-clockwise round the vertices;
+//   kRestoresAtEnd: whether every edge is tested once more at the end (restoreDelaunay).
 
 namespace geometry {
 
@@ -73,7 +74,7 @@ namespace geometry {
 		  public:
 			using Point = typename Kind::Point;
 
-			CdtBuilder(const std::vector<Point>& input, CdtWorkspace::Storage& s, Triangulation<Point>& out, const Kind& pointKind)
+			CdtBuilder(const std::vector<Point>& input, CdtWorkspace::Storage& s, Triangulation<Point>& out, Kind& pointKind)
 				: kind(pointKind), vertices(out.vertices), tris(out.triangles), frameStart(out.frameStart), vertexTri(s.vertexTri),
 				  stack(s.stack), mark(s.mark), cavity(s.cavity), leftChain(s.leftChain), rightChain(s.rightChain), boundary(s.boundary),
 				  hanging(s.hanging), pending(s.pending), fresh(s.fresh) {
@@ -89,13 +90,10 @@ namespace geometry {
 				fresh.clear();
 				frameStart = static_cast<std::uint32_t>(input.size());
 				const std::uint32_t c = frameStart;
-				if (kind.addFrame(vertices)) {
-					tris.push_back({{c, c + 1, c + 2}, {kNone, kNone, 1}, {kNone, kNone, kNone}});
-					tris.push_back({{c, c + 2, c + 3}, {0, kNone, kNone}, {kNone, kNone, kNone}});
-				} else {
-					tris.push_back({{c, c + 1, c + 3}, {kNone, 1, kNone}, {kNone, kNone, kNone}});
-					tris.push_back({{c + 1, c + 2, c + 3}, {kNone, kNone, 0}, {kNone, kNone, kNone}});
-				}
+				pointKind.addFrame(vertices);
+				// Whichever diagonal it is, the first vertex tests it.
+				tris.push_back({{c, c + 1, c + 2}, {kNone, kNone, 1}, {kNone, kNone, kNone}});
+				tris.push_back({{c, c + 2, c + 3}, {0, kNone, kNone}, {kNone, kNone, kNone}});
 			}
 
 			void insertVertices() {
@@ -295,7 +293,7 @@ namespace geometry {
 				}
 				const CdtTriangle&	y = tri(u);
 				const std::uint32_t d = y.v[prev3(edgeTo(y, t))];
-				return kind.inCircle(at(x.v[0]), at(x.v[1]), at(x.v[2]), at(d)) == InCircle::Inside;
+				return kind.inCircle(vertices, x.v[0], x.v[1], x.v[2], d) == InCircle::Inside;
 			}
 
 			// Flip edge i of t = (x, y, p) against u = (y, x, d): t becomes (p, x, d) and u
@@ -522,7 +520,7 @@ namespace geometry {
 					}
 					std::size_t c = pp.lo;
 					for (std::size_t i = pp.lo + 1; i < pp.hi; ++i) {
-						if (kind.inCircle(at(pp.a), at(pp.b), at(chain[c]), at(chain[i])) == InCircle::Inside) {
+						if (kind.inCircle(vertices, pp.a, pp.b, chain[c], chain[i]) == InCircle::Inside) {
 							c = i;
 						}
 					}
@@ -550,7 +548,7 @@ namespace geometry {
 		};
 
 		template <typename Kind>
-		void triangulate(const Kind& kind, const std::vector<typename Kind::Point>& vertices,
+		void triangulate(Kind kind, const std::vector<typename Kind::Point>& vertices,
 						 const std::vector<std::array<std::uint32_t, 2>>& constraints, CdtWorkspace& workspace,
 						 Triangulation<typename Kind::Point>& out) {
 			if (vertices.empty()) {
@@ -568,7 +566,9 @@ namespace geometry {
 					builder.insertConstraint(static_cast<std::int32_t>(c), a, b);
 				}
 			}
-			builder.restoreDelaunay();
+			if constexpr (Kind::kRestoresAtEnd) {
+				builder.restoreDelaunay();
+			}
 		}
 
 	} // namespace cdt
