@@ -375,11 +375,22 @@ namespace geometry::globe {
 
 		constexpr std::array<Shape, 5>
 			kShapes{Shape::EndToSide, Shape::EndToEnd, Shape::SlantedEnd, Shape::RoomCornerToSide, Shape::RoomCornerToRoomCorner};
-		constexpr std::array<double, 7>		  kTurns{0.001, 0.01, 0.1, 0.5, 1.0, 1.5, 2.0};
+		// Two structures that each reach 2 km from their origins, 50 km from a pole, are turned 4.6 degrees at most.
+		constexpr std::array<double, 7>		  kTurns{0.001, 0.01, 0.1, 0.5, 1.0, 3.0, 5.0};
 		constexpr std::array<std::int64_t, 5> kLengths{1'000, 3'000, 10'000, 30'000, 100'000};
 
 		// A wall's end `gap` millimetres short of the other structure's wall, or run into it when below zero.
-		Meeting meetingOf(Shape shape, double turnDegrees, std::int64_t gap, const Planet& planet, std::mt19937_64& random) {
+		// Where along the other wall an end comes to it: at one of the hard spots or anywhere, or always just past its corner.
+		enum class Along { Any, PastTheCorner };
+
+		Meeting meetingOf(
+			Shape			 shape,
+			double			 turnDegrees,
+			std::int64_t	 gap,
+			const Planet&	 planet,
+			std::mt19937_64& random,
+			Along			 where = Along::Any
+		) {
 			const auto oneOf = [&](const auto& from) {
 				return from[random() % from.size()];
 			};
@@ -407,7 +418,11 @@ namespace geometry::globe {
 				}
 				return point;
 			};
-			const Vec2i64	   start{wholeBetween(random, -200'000, 200'000), wholeBetween(random, -200'000, 200'000)};
+			// Half way between the two origins.
+			const auto halfWay = static_cast<std::int64_t>(
+				radiusMeters * 1000.0 * std::cos(latitude * kDegree) / std::sin(latitude * kDegree) * turnDegrees * kDegree / 2.0
+			);
+			const Vec2i64	   start{halfWay + wholeBetween(random, -200'000, 200'000), wholeBetween(random, -200'000, 200'000)};
 			const std::int64_t hostHalf = oneOf(kHalfThicknesses);
 			const std::int64_t guestHalf = oneOf(kHalfThicknesses);
 			const std::int64_t hostLength = oneOf(kLengths);
@@ -444,7 +459,8 @@ namespace geometry::globe {
 						wholeBetween(random, 0, hostLength / 2),
 						hostLength / 2
 					};
-					const std::int64_t along = oneOf(spots);
+					const std::int64_t anywhere = oneOf(spots);
+					const std::int64_t along = where == Along::Any ? anywhere : spots.front();
 					const auto		   right = static_cast<double>(along);
 					meeting.first.walls = {{host(0, 0), host(hostLength, 0), hostHalf}};
 					const Vec2i64 end = guestAt(right, hostSide + gapOut);
@@ -461,7 +477,8 @@ namespace geometry::globe {
 					const std::array<std::int64_t, 7> spots{
 						0, hostHalf - guestHalf, most, most - 2, most + 7, -most + 2, wholeBetween(random, -most, most)
 					};
-					const std::int64_t sideways = oneOf(spots);
+					const std::int64_t anywhere = oneOf(spots);
+					const std::int64_t sideways = where == Along::Any ? anywhere : most + 7;
 					meeting.first.walls = {{host(0, 0), host(hostLength, 0), hostHalf}};
 					const Vec2i64 end = guestAt(-gapOut, static_cast<double>(sideways));
 					meeting.second.walls = {{end, end + turned({-guestLength, 0}), guestHalf}};
@@ -486,7 +503,7 @@ namespace geometry::globe {
 					meeting.halfWindow = 900.0;
 					const glm::dvec2 beside = end + way * 600.0;
 					const glm::dvec2 across{way.y, -way.x};
-					apart = {beside + across * (guestSide + 40.0), beside - across * (guestSide + 40.0), {right, -hostSide - 60.0}};
+					apart = {beside + across * (guestSide + 100.0), beside - across * (guestSide + 100.0), {right, -hostSide - 60.0}};
 					break;
 				}
 				case Shape::RoomCornerToSide:
@@ -593,7 +610,7 @@ namespace geometry::globe {
 						const Solids  solids = placesOf(meeting, Joining::Pieces);
 						const Site	  site(meeting.planet, meeting.joint, meeting.halfWindow, solids);
 						EXPECT_EQ(leaks(meeting, site, random), "") << meeting.name;
-						EXPECT_LT(farthestFromWalls(site, solids.walls), 17.0) << meeting.name;
+						EXPECT_LT(farthestFromWalls(site, solids.walls), 21.0) << meeting.name;
 
 						const Site worst(meeting.planet, meeting.joint, meeting.halfWindow, placesOf(meeting, Joining::ShavedPieces));
 						EXPECT_EQ(leaks(meeting, worst, random), "") << "with the worst rounding, " << meeting.name;
@@ -609,11 +626,27 @@ namespace geometry::globe {
 
 	INSTANTIATE_TEST_SUITE_P(Shapes, StructureJoin, ::testing::ValuesIn(kShapes), nameOf);
 
+	// Turned about its middle, the end of the widest wall has a corner 13 mm farther off, and 7 mm past the other wall's
+	// corner nothing faces it.
+	TEST(StructureJoinPieces, CloseCornersThatMissEachOtherAtFiveDegrees) {
+		std::mt19937_64 random(5);
+		for (const Shape shape : {Shape::EndToSide, Shape::EndToEnd, Shape::RoomCornerToRoomCorner}) {
+			for (const double turn : {-5.0, -4.0, -3.0, 3.0, 4.0, 5.0}) {
+				for (int count = 0; count < 20; ++count) {
+					const Planet  planet(count % 2 == 0 ? testing::kEarthRadiusMillimeters / 10 : testing::kEarthRadiusMillimeters);
+					const Meeting meeting = meetingOf(shape, turn, 9, planet, random, Along::PastTheCorner);
+					const Site	  site(planet, meeting.joint, meeting.halfWindow, placesOf(meeting, Joining::Pieces));
+					EXPECT_EQ(leaks(meeting, site, random), "") << meeting.name;
+				}
+			}
+		}
+	}
+
 	TEST(StructureJoinPieces, AreTheSameWhicheverStructureIsFirst) {
 		std::mt19937_64 random(7);
 		std::size_t		pieces = 0;
 		for (int count = 0; count < 200; ++count) {
-			const Meeting meeting = meetingOf(kShapes[count % kShapes.size()], between(random, -2.0, 2.0), 3, Planet(637'100'000), random);
+			const Meeting meeting = meetingOf(kShapes[count % kShapes.size()], between(random, -5.0, 5.0), 3, Planet(637'100'000), random);
 			const std::vector<Ring> firstSolids = meeting.first.solids();
 			const std::vector<Ring> secondSolids = meeting.second.solids();
 			const StructureSolids	first{meeting.first.frame, firstSolids};
@@ -627,7 +660,7 @@ namespace geometry::globe {
 
 	TEST(StructureJoinPieces, LeaveRealGapsOpen) {
 		std::mt19937_64 random(11);
-		for (const double turn : {-2.0, -0.01, 0.01, 2.0}) {
+		for (const double turn : {-5.0, -0.01, 0.01, 5.0}) {
 			for (const std::int64_t radius : {testing::kEarthRadiusMillimeters / 10, testing::kEarthRadiusMillimeters}) {
 				const Planet planet(radius);
 				const double latitude = 90.0 - 51'000'000.0 / static_cast<double>(radius) / kDegree;
@@ -664,7 +697,7 @@ namespace geometry::globe {
 				EXPECT_FALSE(site.walks(left, beyond, 1)) << turn;
 
 				// The guest's wall stops short, by a crack and by enough to walk through.
-				for (const std::int64_t gap : {40, 750}) {
+				for (const std::int64_t gap : {50, 750}) {
 					Meeting		  cut = door;
 					const Vec2i64 stop = guestAt({0, 100 + gap});
 					cut.first.gaps.clear();

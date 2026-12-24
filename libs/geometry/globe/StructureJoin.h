@@ -23,10 +23,11 @@ namespace geometry::globe {
 	// distance. A building that goes farther goes on as a second structure, joined like any other.
 	inline constexpr double kStructureReachMeters = 2'000.0;
 
-	// How far the nearest corner of one structure's wall may be from the other structure and still be joined: the 9 mm two
-	// walls can be apart across a foundation seam (SeamClosure.cpp), 5 for the widest wall's end turned 2 degrees about its
-	// middle, and 3 for rounding, with some to spare. Two corners that meet at a point have it to share between two ways.
-	inline constexpr std::int64_t kJoinGapMillimeters = 20;
+	// How far apart two structures' walls may be and still be joined, across whichever way they miss each other: the 9 mm two
+	// walls can be apart across a foundation seam (SeamClosure.cpp), 13 for a corner of the widest wall's end turned 5
+	// degrees about its middle, and 3 for rounding, with some to spare. Two structures within their reach, 50 km from a pole
+	// where building starts, are turned 4.6 degrees at most.
+	inline constexpr std::int64_t kJoinGapMillimeters = 28;
 
 	// The least width of a piece, and of what it overlaps of the wall on each side. Rounding a corner to whole millimetres
 	// and then to a place, and cutting, moves an edge up to 3.2 mm, so the two edges of a piece can't meet.
@@ -51,8 +52,9 @@ namespace geometry::globe {
 	// One piece for each pair of rings that come within kJoinGapMillimeters of each other, or overlap by too little to
 	// outlast rounding. A pair farther apart is a real gap and stays open. Which structure is first changes no piece.
 	//
-	// The caller gives sight the pieces as solid whatever their size: alone, one is under the least size GeometryIndex takes
-	// for opaque.
+	// The caller has to:
+	// - mark the pieces opaque for sight, because GeometryIndex sees through a body under 600 mm across;
+	// - snap or refuse a gap of kJoinGapMillimeters or more that is too narrow to walk through, because it stays open here.
 	std::vector<JoinPiece> joinPieces(const Planet& planet, const StructureSolids& first, const StructureSolids& second);
 
 } // namespace geometry::globe

@@ -181,25 +181,49 @@ namespace geometry::globe {
 			return hullOf(planet, places);
 		}
 
+		enum class Facing { NearlyParallel, AnyWay };
+
+		// Whether a side of the first and one of the second face each other, within 6 degrees: more than two structures are
+		// ever turned.
+		bool faceEachOther(const Pair& pair, std::size_t firstSide, std::size_t secondSide) {
+			constexpr double kCosineOfSixDegrees = 0.9945;
+			const glm::dvec2 first = outwardNormal(pair.first[firstSide], pair.first[(firstSide + 1) % pair.first.size()]);
+			const glm::dvec2 second =
+				outwardNormal(pair.secondSeen[secondSide], pair.secondSeen[(secondSide + 1) % pair.secondSeen.size()]);
+			return glm::dot(first, second) < -kCosineOfSixDegrees;
+		}
+
+		std::optional<Hull> smallestGrowingOneSide(const Planet& planet, const Pair& pair, double reach, Facing facing) {
+			std::optional<Hull> best;
+			for (std::size_t firstSide = 0; firstSide < pair.first.size(); ++firstSide) {
+				for (std::size_t secondSide = 0; secondSide < pair.second.size(); ++secondSide) {
+					if (facing == Facing::NearlyParallel && !faceEachOther(pair, firstSide, secondSide)) {
+						continue;
+					}
+					std::optional<Hull> piece = pieceGrowing(planet, pair, firstSide, secondSide, reach);
+					if (piece && (!best || std::tie(piece->area, piece->corners) < std::tie(best->area, best->corners))) {
+						best = std::move(piece);
+					}
+				}
+			}
+			return best;
+		}
+
 		std::optional<Hull> pieceBetween(const Planet& planet, const Pair& pair) {
 			if (narrowestWidth(partWithin(pair.first, pair.secondSeen, kNoSide, 0.0)) >= kOverlap) {
 				return std::nullopt; // joined already
 			}
 			// Growing only the two sides that face each other keeps the piece within the walls' own faces: a wall's end grows
-			// along the wall and not out to its sides. Two corners that meet at a point have no such sides. Either way it
-			// grows no farther than it takes, so little sticks out.
+			// along the wall and not out to its sides. Two that are nearly parallel have a wedge between them, and go all the way
+			// to fill it.
+			if (std::optional<Hull> piece = smallestGrowingOneSide(planet, pair, kReach, Facing::NearlyParallel)) {
+				return piece;
+			}
+			// Others grow no farther than it takes, so little sticks out. Two corners that miss each other have no sides that
+			// face, and grow every side.
 			for (double reach = kOverlap; reach <= kReach; reach += 1.0) {
-				std::optional<Hull> best;
-				for (std::size_t firstSide = 0; firstSide < pair.first.size(); ++firstSide) {
-					for (std::size_t secondSide = 0; secondSide < pair.second.size(); ++secondSide) {
-						std::optional<Hull> piece = pieceGrowing(planet, pair, firstSide, secondSide, reach);
-						if (piece && (!best || std::tie(piece->area, piece->corners) < std::tie(best->area, best->corners))) {
-							best = std::move(piece);
-						}
-					}
-				}
-				if (best) {
-					return best;
+				if (std::optional<Hull> piece = smallestGrowingOneSide(planet, pair, reach, Facing::AnyWay)) {
+					return piece;
 				}
 			}
 			for (double reach = kOverlap; reach <= kReach; reach += 1.0) {
