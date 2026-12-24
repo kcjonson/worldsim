@@ -147,6 +147,7 @@ TEST(BiomeContestTests, NothingDependsOnTheWindow) {
 	const GroundChunks chunks(Planet(geometry::globe::testing::kEarthRadiusMillimeters / 10));
 	const ChunkName	   besideWetland{.band = 137, .number = 6747}; // it has the sea, and the wetland is past its border
 	const ChunkName	   dry{.band = 1198, .number = 1935};
+	const ChunkName	   besideSea{.band = 35, .number = 3063}; // it has a wetland's bed, and open water's is past its border
 	expectNoWindow(
 		chunks,
 		1024,
@@ -154,6 +155,7 @@ TEST(BiomeContestTests, NothingDependsOnTheWindow) {
 		std::array{
 			Case{.name = besideWetland, .water = deepWater(chunks, besideWetland)},
 			Case{.name = dry, .water = test_support::makeRiver({.planet = chunks.mesh().planet(), .middle = chunks.frame(dry).origin()})},
+			Case{.name = besideSea, .water = deepWater(chunks, besideSea)},
 			Case{.name = {.band = 1083, .number = 3739}}, // all water
 		}
 	);
