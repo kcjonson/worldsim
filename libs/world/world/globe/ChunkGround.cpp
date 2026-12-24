@@ -159,14 +159,20 @@ namespace world::globe {
 		constexpr std::size_t kGrounds = kGroundSurfaces.size();
 		out.amounts.reserve(out.points.size() * kGrounds);
 		for (std::int64_t row = out.points.firstRow(); row <= out.points.lastRow(); ++row) {
-			out.points.eachIn(row, [&](std::int64_t index, double, std::size_t) {
-				const std::size_t from = window.number({.row = row, .index = index}) * kGrounds;
+			const MeshWindow::Run& run = window.run(row);
+			const std::int64_t	   first = run.within(out.points.run(row).first);
+			const std::int64_t	   count = out.points.run(row).count;
+			const std::int64_t	   beforeEnd = std::min(count, run.count - first);
+			const auto			   add = [&](std::int64_t from, std::int64_t to) {
+				const auto start = cover.amounts.begin() + static_cast<std::ptrdiff_t>(run.offset * kGrounds);
 				out.amounts.insert(
 					out.amounts.end(),
-					cover.amounts.begin() + static_cast<std::ptrdiff_t>(from),
-					cover.amounts.begin() + static_cast<std::ptrdiff_t>(from + kGrounds)
+					start + from * static_cast<std::ptrdiff_t>(kGrounds),
+					start + to * static_cast<std::ptrdiff_t>(kGrounds)
 				);
-			});
+			};
+			add(first, first + beforeEnd);
+			add(0, count - beforeEnd); // round a pole
 		}
 		out.noiseSamples = biomes.noiseSamples + cover.noiseSamples;
 		return out;

@@ -137,6 +137,18 @@ TEST(GlobeConstrainedDelaunay, CutLinesOnEveryKindOfGround) {
 	EXPECT_GT(otherDiagonal, 0) << "no frame needed the diagonal a flat one doesn't use";
 }
 
+// One face's places, near enough to its edge that the frame round them reaches onto the next face.
+TEST(GlobeConstrainedDelaunay, PlacesByACubesEdge) {
+	const Planet			 planet(kEarthRadiusMillimeters);
+	const std::int64_t		 radius = planet.radiusMillimeters();
+	const std::vector<Place> places{{radius, radius - 90, -40}, {radius, radius - 5000, 0}, {radius, radius - 90, 40}};
+	CdtWorkspace			 workspace;
+	PlaceTriangulation		 mesh;
+	buildConstrainedDelaunay(planet, places, {}, workspace, mesh);
+	EXPECT_EQ(violation(mesh, {}), "");
+	EXPECT_TRUE(std::ranges::any_of(mesh.vertices, [radius](const Place& corner) { return corner.x != radius; }));
+}
+
 TEST(GlobeConstrainedDelaunay, PlacesTooFarApartAreRefused) {
 	const Planet	   planet(kEarthRadiusMillimeters);
 	CdtWorkspace	   workspace;

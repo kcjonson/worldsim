@@ -7,7 +7,8 @@
 #include <optional>
 
 // Exact questions about places (docs/technical/world-coordinates.md section 3.1). Lines are the shortest on the ground.
-// Every answer is worked out in whole numbers with nothing rounded, for any places on the planet, near or far.
+// Every answer is the one whole numbers give with nothing rounded, for any places on the planet, near or far. Doubles
+// answer first where they can't be wrong.
 
 namespace geometry::globe {
 
@@ -34,7 +35,7 @@ namespace geometry::globe {
 	// 2^40 times how far a place is from the planet's centre in its own numbers, rounded down.
 	Int128 size(const Place& place);
 
-	// inCircle for places whose sizes are known. Working one out costs more than the rest of the test.
+	// inCircle for places whose sizes are known. Working them out costs more than the rest of the test.
 	struct SizedPlace {
 		const Place&  place;
 		const Int128& size;

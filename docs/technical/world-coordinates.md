@@ -105,6 +105,8 @@ Everything the ground's shader reads is a square lattice fitted to a square chun
 
 To find an edge, the shader reads a table of the chunk's rows, as floats can't hold a place.
 
+Every ground texture is laid with north up, for its light, its blades, or its ripples. Turned to the real pole, sand's ripples circle the Polar Rock. So the textures go by a pole of their own, 15 km from the real one, inside the ground nobody can build on. By 50 km they are 17 degrees off north at most, and by 500 km 2. Round their own pole a smooth noise turns them, out to 1.5 km, and within 30 m of it each cell is also turned by a roll of its own, so nothing circles that one either. Their light and blades are turned with them there.
+
 **Proof:** a shore, a stream and its mouth, mud, sand, grass, and rock were drawn over a corner of three chunks at 60 degrees on two planet sizes, and at 51 km from a pole. Dry ground was drawn right round the rock. No snow was drawn.
 
 ### 2.6 Cost
@@ -163,7 +165,7 @@ The circle test gives each place a height, `size(p) = floor(2^40 * sqrt(p.p))`. 
 
 Positive means inside, when the three run counter-clockwise seen from above. The sum is 189 bits and a sign at most, worked in 256 (`PlacePredicates.cpp`).
 
-It holds while 2^40 is over 11.3 times the radius in millimetres, and ten Earths has 17.26. **A patch of any size works,** so bare ice ringed by walkers needs nothing special, and stays as a test. (Review: 593 meshes checked, none wrong.) If the test is slow, try doubles first as a quick check, with the exact sum only when they can't tell. Heights are rounded, so a hair from the circle the answer may not be the true one, though it is the same whichever three of the four are the circle. Only an exact tie lets the order points are added in pick a diagonal. So the new mesh has to give today's routes, not today's triangles.
+It holds while 2^40 is over 11.3 times the radius in millimetres, and ten Earths has 17.26. **A patch of any size works,** so bare ice ringed by walkers needs nothing special, and stays as a test. (Review: 593 meshes checked, none wrong.) Doubles are tried first, with the exact sum only when they can't tell. The triangulation of places that all lie on one face of the cube, which is nearly every one, does less: the sum there is a flat one in small whole numbers (`globe/ConstrainedDelaunay.cpp`). Heights are rounded, so a hair from the circle the answer may not be the true one, though it is the same whichever three of the four are the circle. Only an exact tie lets the order points are added in pick a diagonal. So the new mesh has to give today's routes, not today's triangles.
 
 ### 3.2 Rules for code
 
