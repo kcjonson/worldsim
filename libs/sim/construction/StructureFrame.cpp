@@ -211,13 +211,23 @@ namespace construction {
 	}
 
 	std::optional<WallInFrame> inFrame(const world::Frame& frame, const ConstructionWorld& world, const WallSegment& wall) {
-		const std::optional<geometry::Vec2i64> start = vertexInFrame(frame, world, wall.v0);
-		const std::optional<geometry::Vec2i64> end = vertexInFrame(frame, world, wall.v1);
-		const std::optional<geometry::Ring>	   line = movedToFrame(world.structureFrame(wall.structure), frame, {wall.lineStart, wall.lineEnd});
-		if (!start || !end || !line) {
+		const Vertex* first = world.getVertex(wall.v0);
+		const Vertex* last = world.getVertex(wall.v1);
+		if (first == nullptr || last == nullptr) {
 			return std::nullopt;
 		}
-		return WallInFrame{.start = *start, .end = *end, .lineStart = line->front(), .lineEnd = line->back()};
+		const world::Frame& own = world.structureFrame(wall.structure); // the vertices' too
+		if (own == frame) {
+			return WallInFrame{.start = first->millimeters, .end = last->millimeters, .lineStart = wall.lineStart, .lineEnd = wall.lineEnd};
+		}
+		const std::optional<geometry::Vec2i64> start = inFrame(frame, first->point);
+		const std::optional<geometry::Vec2i64> end = inFrame(frame, last->point);
+		const std::optional<geometry::Vec2i64> lineStart = inFrame(frame, own.point(wall.lineStart));
+		const std::optional<geometry::Vec2i64> lineEnd = inFrame(frame, own.point(wall.lineEnd));
+		if (!start || !end || !lineStart || !lineEnd) {
+			return std::nullopt;
+		}
+		return WallInFrame{.start = *start, .end = *end, .lineStart = *lineStart, .lineEnd = *lineEnd};
 	}
 
 	std::optional<geometry::Vec2i64> vertexInFrame(const world::Frame& frame, const ConstructionWorld& world, VertexId id) {
