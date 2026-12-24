@@ -30,6 +30,9 @@ namespace construction {
 	// nearest first, and of two as near, the one whose frame is `frame`, then the one begun first.
 	[[nodiscard]] std::vector<StructureId> structuresNear(const ConstructionWorld& world, const world::Frame& frame, const geometry::Ring& points);
 
+	// How far apart the boxes of two rings of one frame are along the axis they are farther apart on; 0 where they meet.
+	[[nodiscard]] std::int64_t gapBetweenBoxes(const geometry::Ring& ring, const geometry::Ring& other);
+
 	// `points` of `from` in `to`'s millimetres: the same numbers where the frames are one, else each through its place;
 	// nullopt where `to` does not reach them all.
 	[[nodiscard]] std::optional<geometry::Ring> movedToFrame(const world::Frame& from, const world::Frame& to, const geometry::Ring& points);

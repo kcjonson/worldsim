@@ -225,6 +225,24 @@ namespace {
 			return farthest;
 		}
 
+		// That the searches by place, asked just before and after a change, see the store as it stands.
+		static void expectFoundByPlace(const ConstructionWorld& store, const std::vector<Plan>& plans) {
+			for (const Plan& plan : plans) {
+				const Vec2d			 across = (plan.corners[0] + plan.corners[2]) * 0.5;
+				const world::WorldPoint middle = construction::test::landingFrame().point(rounded(across));
+				const auto			 under = std::ranges::find_if(store.foundations(), [&](const Foundation& floor) {
+					const Vec2i64 at = store.structureFrame(floor.structure).millimeters(middle);
+					return geometry::pointInPolygon(at, floor.ringMillimeters) != geometry::PointInPolygon::Outside;
+				});
+				const bool none = under == store.foundations().end();
+				EXPECT_EQ(store.lowestFoundationAt(middle), none ? construction::kInvalidFoundation : under->id);
+				if (!none) {
+					EXPECT_EQ(store.structuresAbout(middle, 0.0), std::vector{under->structure});
+					EXPECT_EQ(store.frameAt(middle), store.structureFrame(under->structure));
+				}
+			}
+		}
+
 		static std::string describe(const std::vector<Plan>& plans) {
 			std::string text;
 			for (const Plan& plan : plans) {
@@ -314,6 +332,7 @@ namespace {
 					placed = placed && verdict(store, plans[index]) == ValidationCode::Ok;
 					if (placed) {
 						floors[index] = floorOf(store, plans[index]);
+						expectFoundByPlace(store, plans);
 					}
 				}
 				if (!placed) {
@@ -353,10 +372,12 @@ namespace {
 					store.setState(floors[index], FoundationState::Built);
 					if (eachTime) {
 						(void)store.mergeTouching({});
+						expectFoundByPlace(store, plans);
 					}
 				}
 				const ConstructionWorld copy = store;
 				(void)store.mergeTouching({});
+				expectFoundByPlace(store, plans);
 				ConstructionWorld again = copy;
 				(void)again.mergeTouching({});
 				ASSERT_EQ(store.foundations().size(), 1U) << "attempt " << attempt << ": " << describe(plans) << describe(store);

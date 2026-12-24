@@ -7,9 +7,12 @@
 #include <assets/ConstructionRegistry.h>
 #include <predicates/Predicates.h>
 
+#include <glm/common.hpp>
+
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <numeric>
 #include <utility>
 
 namespace construction {
@@ -52,6 +55,34 @@ namespace construction {
 			return static_cast<float>(num / den);
 		}
 
+		// The half of the plane well inside one edge of a hull: where x * across + y * down > least.
+		struct InsideEdge {
+			double across = 0.0;
+			double down = 0.0;
+			double least = 0.0;
+		};
+
+		// Of the hull of `ring`, far enough in that neither rounding nor reading both in another frame takes a point out.
+		std::vector<InsideEdge> insideHullOf(const geometry::Ring& ring) {
+			constexpr double		kSpareMillimeters = 10.0;
+			const geometry::Ring	hull = geometry::convexHull(ring);
+			std::vector<InsideEdge> edges;
+			for (std::size_t corner = 0; corner < hull.size(); ++corner) {
+				const geometry::Vec2d along = world::differenceMillimeters(hull[corner], hull[(corner + 1) % hull.size()]);
+				const double		  length = std::hypot(along.x, along.y);
+				InsideEdge			  edge{.across = -along.y / length, .down = along.x / length};
+				edge.least = edge.across * static_cast<double>(hull[corner].x) + edge.down * static_cast<double>(hull[corner].y) + kSpareMillimeters;
+				edges.push_back(edge);
+			}
+			return edges;
+		}
+
+		bool insideAll(const std::vector<InsideEdge>& edges, const geometry::Vec2i64& point) {
+			return std::ranges::all_of(edges, [&point](const InsideEdge& edge) {
+				return edge.across * static_cast<double>(point.x) + edge.down * static_cast<double>(point.y) > edge.least;
+			});
+		}
+
 		// A ring of places in the frame at its first, or empty when that doesn't reach them all.
 		geometry::Ring inOwnFrame(const world::PointRing& ring) {
 			return ring.empty() ? geometry::Ring{} : inFrame(ringFrame(ring), ring).value_or(geometry::Ring{});
@@ -78,8 +109,7 @@ namespace construction {
 		const world::WorldPoint first = frame.point(points.front());
 		const world::Frame		begun = world::Frame::at(first);
 		for (const world::Frame& own : {frame, begun}) {
-			const bool taken = std::ranges::any_of(structures_, [&own](const Structure& structure) { return structure.frame == own; });
-			if (taken && own != begun) {
+			if (own != begun && std::ranges::any_of(structures_, [&own](const Structure& structure) { return structure.frame == own; })) {
 				continue;
 			}
 			std::optional<geometry::Ring> moved = movedToFrame(frame, own, points);
@@ -114,7 +144,7 @@ namespace construction {
 	}
 
 	CommitStatus ConstructionWorld::validateStructure(
-		geometry::Ring& ring, const world::Frame& frame, FoundationId ignoreA, FoundationId ignoreB
+		geometry::Ring& ring, const world::Frame& frame, FoundationId ignore
 	) const {
 		if (!geometry::isSimple(ring).pass) {
 			return CommitStatus::NotSimple;
@@ -129,11 +159,11 @@ namespace construction {
 		}
 
 		// A foundation the frame does not reach shares no ground with this one.
-		for (const Foundation& other : foundations_) {
-			if (other.id == ignoreA || other.id == ignoreB) {
+		for (const Foundation* other : floorsNear(frame, ring)) {
+			if (other->id == ignore) {
 				continue;
 			}
-			const std::optional<geometry::Ring> otherRing = inFrame(frame, *this, other);
+			const std::optional<geometry::Ring> otherRing = inFrame(frame, *this, *other);
 			if (otherRing && sharesGround(ring, *otherRing)) {
 				return CommitStatus::OverlapsExisting;
 			}
@@ -180,7 +210,7 @@ namespace construction {
 
 		const FoundationId id = foundation.id;
 		foundations_.push_back(std::move(foundation));
-		++version_;
+		piecesChanged();
 		return {CommitStatus::Ok, id};
 	}
 
@@ -225,7 +255,7 @@ namespace construction {
 			floor.floorDirection = floorDirectionOf(berth->points, floorDirectionRule());
 		}
 		setRing(floor, berth->frame, std::move(berth->points));
-		++version_;
+		piecesChanged();
 		return CommitStatus::Ok;
 	}
 
@@ -288,7 +318,7 @@ namespace construction {
 
 		const FoundationId id = extension.id;
 		foundations_.push_back(std::move(extension));
-		++version_;
+		piecesChanged();
 		return {CommitStatus::Ok, id};
 	}
 
@@ -319,7 +349,7 @@ namespace construction {
 		}
 		std::erase_if(removals_, [id](const FloorRemoval& removal) { return removal.target == id; });
 		pruneStructures();
-		++version_;
+		piecesChanged();
 		return true;
 	}
 
@@ -888,7 +918,7 @@ namespace construction {
 			created.push_back(id);
 		}
 
-		++version_;
+		piecesChanged();
 		SegmentCommitResult result;
 		result.status = SegmentStatus::Ok;
 		result.createdSegments = std::move(created);
@@ -926,7 +956,7 @@ namespace construction {
 		pruneVertexIfOrphan(v0);
 		pruneVertexIfOrphan(v1);
 		pruneStructures();
-		++version_;
+		piecesChanged();
 		return true;
 	}
 
@@ -1153,48 +1183,213 @@ namespace construction {
 		return it == groups.end() ? nullptr : &*it;
 	}
 
-	const ConstructionWorld::FoundationBox* ConstructionWorld::topmostFoundationAt(const world::WorldPoint& point, bool builtOnly) const {
-		if (!foundationBoxesRead_ || foundationBoxesVersion_ != version_) {
-			foundationBoxes_.clear();
-			for (std::size_t index = 0; index < foundations_.size(); ++index) {
-				const Foundation& foundation = foundations_[index];
-				const geometry::Vec2i64 first = foundation.ringMillimeters.front();
-				FoundationBox			box{
-					.frame = structureFrame(foundation.structure),
-					.lowCorner = first,
-					.highCorner = first,
-					.index = index,
-					.built = foundation.state == FoundationState::Built
-				};
-				for (const geometry::Vec2i64& corner : foundation.ringMillimeters) {
-					box.lowCorner = {std::min(box.lowCorner.x, corner.x), std::min(box.lowCorner.y, corner.y)};
-					box.highCorner = {std::max(box.highCorner.x, corner.x), std::max(box.highCorner.y, corner.y)};
-				}
-				if (const assets::MaterialDef* material = assets::ConstructionRegistry::Get().getMaterial(foundation.material)) {
-					box.speedModifier = material->speedModifier;
-				}
-				foundationBoxes_.push_back(box);
-			}
-			foundationBoxesVersion_ = version_;
-			foundationBoxesRead_ = true;
+	void ConstructionWorld::piecesChanged() {
+		++version_;
+		++piecesVersion_;
+	}
+
+	void ConstructionWorld::refreshFoundationBoxes() const {
+		if (foundationBoxesRead_ && foundationBoxesVersion_ == version_) {
+			return;
 		}
-		// Inside or on the outline counts. foundations_ is in ascending id order, so the last match is the highest
+		foundationBoxes_.clear();
+		for (std::size_t index = 0; index < foundations_.size(); ++index) {
+			const Foundation& foundation = foundations_[index];
+			const geometry::Vec2i64 first = foundation.ringMillimeters.front();
+			FoundationBox			box{
+				.frame = structureFrame(foundation.structure),
+				.lowCorner = first,
+				.highCorner = first,
+				.index = index,
+				.built = foundation.state == FoundationState::Built
+			};
+			for (const geometry::Vec2i64& corner : foundation.ringMillimeters) {
+				box.lowCorner = {std::min(box.lowCorner.x, corner.x), std::min(box.lowCorner.y, corner.y)};
+				box.highCorner = {std::max(box.highCorner.x, corner.x), std::max(box.highCorner.y, corner.y)};
+			}
+			if (const assets::MaterialDef* material = assets::ConstructionRegistry::Get().getMaterial(foundation.material)) {
+				box.speedModifier = material->speedModifier;
+			}
+			foundationBoxes_.push_back(box);
+		}
+		foundationBoxesVersion_ = version_;
+		foundationBoxesRead_ = true;
+	}
+
+	void ConstructionWorld::refreshPieceRounds() const {
+		if (pieceRoundsVersion_ == piecesVersion_) {
+			return;
+		}
+		pieceRounds_.clear();
+		std::vector<PieceRound> pieces = roundsOfPieces();
+		for (auto rest = std::span(pieces); !rest.empty();) {
+			// No distance runs from one sheet to another, so each has a round of its own.
+			const auto others = std::ranges::partition(rest, [sheet = rest.front().middle.sheet()](const PieceRound& piece) {
+				return piece.middle.sheet() == sheet;
+			});
+			holdRounds(rest.first(rest.size() - others.size()));
+			rest = rest.last(others.size());
+		}
+		pieceRoundsVersion_ = piecesVersion_;
+	}
+
+	std::vector<ConstructionWorld::PieceRound> ConstructionWorld::roundsOfPieces() const {
+		// More than frames of one place differ by, in how far apart they read two points.
+		constexpr double kSpareMeters = 0.1;
+		const auto		 roundOf = [this](StructureId structure, const geometry::Vec2i64& low, const geometry::Vec2i64& high, std::size_t piece) {
+			  const geometry::Vec2i64 middle{std::midpoint(low.x, high.x), std::midpoint(low.y, high.y)};
+			  const geometry::Vec2i64 half = high - middle;
+			  const geometry::Vec2i64 otherHalf = middle - low;
+			  const double			  across = static_cast<double>(std::max(half.x, otherHalf.x));
+			  const double			  down = static_cast<double>(std::max(half.y, otherHalf.y));
+			  return PieceRound{
+					  .middle = structureFrame(structure).point(middle),
+					  .radiusMeters = std::sqrt(across * across + down * down) / static_cast<double>(geometry::kMillimetersPerMeter) + kSpareMeters,
+					  .piece = piece,
+					  .structure = structure
+			  };
+		};
+		refreshFoundationBoxes();
+		std::vector<PieceRound> rounds;
+		for (const FoundationBox& box : foundationBoxes_) {
+			rounds.push_back(roundOf(foundations_[box.index].structure, box.lowCorner, box.highCorner, box.index));
+		}
+		// A foundation's walls mostly follow one another.
+		const Foundation*		host = nullptr;
+		std::vector<InsideEdge> insideHost;
+		for (std::size_t index = 0; index < segments_.size(); ++index) {
+			const WallSegment& wall = segments_[index];
+			const Vertex*	   start = getVertex(wall.v0);
+			const Vertex*	   end = getVertex(wall.v1);
+			if (start == nullptr || end == nullptr) {
+				continue;
+			}
+			if (host == nullptr || host->id != wall.hostFoundation) {
+				host = find(wall.hostFoundation);
+				insideHost = host != nullptr ? insideHullOf(host->ringMillimeters) : std::vector<InsideEdge>{};
+			}
+			if (host != nullptr && host->structure == wall.structure) {
+				if (insideAll(insideHost, start->millimeters) && insideAll(insideHost, end->millimeters)) {
+					continue;
+				}
+			}
+			const geometry::Vec2i64 low{std::min(start->millimeters.x, end->millimeters.x), std::min(start->millimeters.y, end->millimeters.y)};
+			const geometry::Vec2i64 high{std::max(start->millimeters.x, end->millimeters.x), std::max(start->millimeters.y, end->millimeters.y)};
+			rounds.push_back(roundOf(wall.structure, low, high, foundations_.size() + index));
+		}
+		return rounds;
+	}
+
+	void ConstructionWorld::holdRounds(std::span<PieceRound> pieces) const {
+		const std::size_t at = pieceRounds_.size();
+		pieceRounds_.push_back(pieces.front());
+		if (pieces.size() > 1) {
+			const world::WorldPoint from = pieces.front().middle;
+			glm::dvec2				low(0.0);
+			glm::dvec2				high(0.0);
+			for (const PieceRound& piece : pieces) {
+				const glm::dvec2 offset = world::offsetExact(from, piece.middle);
+				low = glm::min(low, offset);
+				high = glm::max(high, offset);
+			}
+			PieceRound whole{.middle = from + (low + high) / 2.0, .structure = pieces.front().structure};
+			for (const PieceRound& piece : pieces) {
+				if (piece.structure != whole.structure) {
+					whole.structure = kInvalidStructure;
+				}
+				whole.radiusMeters = std::max(whole.radiusMeters, world::distanceMeters(whole.middle, piece.middle) + piece.radiusMeters);
+			}
+			pieceRounds_[at] = whole;
+
+			const bool		  alongX = high.x - low.x >= high.y - low.y;
+			const std::size_t half = pieces.size() / 2;
+			std::ranges::nth_element(pieces, pieces.begin() + static_cast<std::ptrdiff_t>(half), {}, [&](const PieceRound& piece) {
+				const glm::dvec2 offset = world::offsetExact(from, piece.middle);
+				return alongX ? offset.x : offset.y;
+			});
+			holdRounds(pieces.first(half));
+			holdRounds(pieces.subspan(half));
+		}
+		pieceRounds_[at].next = pieceRounds_.size();
+	}
+
+	template <typename Visit>
+	void ConstructionWorld::visitRoundsNear(const world::WorldPoint& point, double meters, const Visit& visit) const {
+		refreshPieceRounds();
+		for (std::size_t at = 0; at < pieceRounds_.size();) {
+			const PieceRound& round = pieceRounds_[at];
+			at = round.next;
+			if (round.middle.sheet() != point.sheet()) {
+				continue;
+			}
+			const glm::dvec2 offset = world::offsetExact(point, round.middle);
+			const double	 reach = round.radiusMeters + meters;
+			if (offset.x * offset.x + offset.y * offset.y > reach * reach) {
+				continue;
+			}
+			const Onward onward = visit(round);
+			if (onward == Onward::Stop) {
+				return;
+			}
+			if (onward == Onward::Into) {
+				at = static_cast<std::size_t>(&round - pieceRounds_.data()) + 1;
+			}
+		}
+	}
+
+	void ConstructionWorld::visitPiecesNear(const world::WorldPoint& point, double meters, const PieceVisitor& visit) const {
+		visitRoundsNear(point, meters, [&](const PieceRound& round) {
+			if (round.piece == PieceRound::kSeveral) {
+				return Onward::Into;
+			}
+			const bool done = round.piece < foundations_.size() ? visit(&foundations_[round.piece], nullptr)
+																: visit(nullptr, &segments_[round.piece - foundations_.size()]);
+			return done ? Onward::Stop : Onward::Past;
+		});
+	}
+
+	std::vector<StructureId> ConstructionWorld::structuresAbout(const world::WorldPoint& point, double meters) const {
+		std::vector<StructureId> about;
+		visitRoundsNear(point, meters, [&about](const PieceRound& round) {
+			if (round.structure == kInvalidStructure) {
+				return Onward::Into;
+			}
+			about.push_back(round.structure);
+			return Onward::Past;
+		});
+		std::ranges::sort(about);
+		const auto repeats = std::ranges::unique(about);
+		about.erase(repeats.begin(), repeats.end());
+		return about;
+	}
+
+	const ConstructionWorld::FoundationBox* ConstructionWorld::topmostFoundationAt(const world::WorldPoint& point, bool builtOnly) const {
+		// Inside or on the outline counts. foundations_ is in ascending id order, so the last in it is the highest
 		// id: the documented tie-break for the shared-edge adjacency case.
 		// The point is lifted into each outline's own frame, never the outline into the point's (world-coordinates.md
 		// section 4).
+		refreshFoundationBoxes();
 		const FoundationBox* hit = nullptr;
-		for (const FoundationBox& box : foundationBoxes_) {
+		visitRoundsNear(point, 0.0, [&](const PieceRound& round) {
+			if (round.piece == PieceRound::kSeveral) {
+				return Onward::Into;
+			}
+			if (round.piece >= foundationBoxes_.size() || (hit != nullptr && round.piece < hit->index)) {
+				return Onward::Past;
+			}
+			const FoundationBox& box = foundationBoxes_[round.piece];
 			if ((builtOnly && !box.built) || !box.frame.reaches(point)) {
-				continue;
+				return Onward::Past;
 			}
 			const geometry::Vec2i64 local = box.frame.millimeters(point);
 			if (local.x < box.lowCorner.x || local.y < box.lowCorner.y || local.x > box.highCorner.x || local.y > box.highCorner.y) {
-				continue;
+				return Onward::Past;
 			}
 			if (geometry::pointInPolygon(local, foundations_[box.index].ringMillimeters) != geometry::PointInPolygon::Outside) {
 				hit = &box;
 			}
-		}
+			return Onward::Past;
+		});
 		return hit;
 	}
 
@@ -1223,12 +1418,14 @@ namespace construction {
 	}
 
 	FoundationId ConstructionWorld::lowestFoundationAt(const world::WorldPoint& point) const {
-		for (const Foundation& foundation : foundations_) {
-			if (onOutline(*this, foundation, point)) {
-				return foundation.id;
+		FoundationId lowest = kInvalidFoundation;
+		visitPiecesNear(point, 0.0, [&](const Foundation* foundation, const WallSegment* /*wall*/) {
+			if (foundation != nullptr && (lowest == kInvalidFoundation || foundation->id < lowest) && onOutline(*this, *foundation, point)) {
+				lowest = foundation->id;
 			}
-		}
-		return kInvalidFoundation;
+			return false;
+		});
+		return lowest;
 	}
 
 	std::vector<FoundationId> ConstructionWorld::foundationsAt(const world::WorldPoint& point) const {
@@ -1289,13 +1486,13 @@ namespace construction {
 	}
 
 	Foundation* ConstructionWorld::find(FoundationId id) {
-		const auto it = std::find_if(foundations_.begin(), foundations_.end(), [id](const Foundation& f) { return f.id == id; });
-		return it == foundations_.end() ? nullptr : &*it;
+		const auto it = std::ranges::lower_bound(foundations_, id, {}, &Foundation::id);
+		return it != foundations_.end() && it->id == id ? &*it : nullptr;
 	}
 
 	const Foundation* ConstructionWorld::find(FoundationId id) const {
-		const auto it = std::find_if(foundations_.begin(), foundations_.end(), [id](const Foundation& f) { return f.id == id; });
-		return it == foundations_.end() ? nullptr : &*it;
+		const auto it = std::ranges::lower_bound(foundations_, id, {}, &Foundation::id);
+		return it != foundations_.end() && it->id == id ? &*it : nullptr;
 	}
 
 } // namespace construction

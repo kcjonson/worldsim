@@ -298,7 +298,7 @@ namespace construction {
 						link(next->end, next->partnerEnd, next->wall);
 						break;
 				}
-				++world.version_;
+				world.piecesChanged();
 			}
 		}
 
@@ -792,7 +792,7 @@ namespace construction {
 			// The keeper is stretched over the other first, so the other's openings land on it.
 			moveEnd(keeper, joint, end);
 			replace(goes, keeper, WallHandover::Reason::RunsOn);
-			++world.version_;
+			world.piecesChanged();
 		}
 
 		geometry::Ring	   outline; // the floor the two are about to be
@@ -801,34 +801,51 @@ namespace construction {
 		Merged&		   changes;
 	};
 
-	bool ConstructionWorld::mergeNext(const ComingDown& comingDown, Merged& changes) {
-		const auto whole = [&](const Foundation& floor) {
-			return floor.state == FoundationState::Built && floor.mergeTarget == kInvalidFoundation &&
-				   pendingExtensionOf(floor.id) == kInvalidFoundation && pendingRemovalOf(floor.id) == kInvalidRemoval && !comingDown.floor(floor);
+	std::vector<std::pair<FoundationId, FoundationId>> ConstructionWorld::builtSideBySide() const {
+		struct Placed {
+			const Foundation* floor;
+			Vec2i64			  low;
+			Vec2i64			  high;
 		};
-		for (std::size_t index = 0; index < foundations_.size(); ++index) {
-			const Foundation& added = foundations_[index];
-			if (added.mergeTarget != kInvalidFoundation) {
-				const Foundation* target = find(added.mergeTarget);
-				if (added.state == FoundationState::Built && target != nullptr && target->state == FoundationState::Built &&
-					merge(target->id, added.id, comingDown, changes)) {
-					return true;
+		std::vector<Placed> placed;
+		for (const Foundation& floor : foundations_) {
+			if (floor.state != FoundationState::Built) {
+				continue;
+			}
+			Placed box{&floor, floor.ringMillimeters.front(), floor.ringMillimeters.front()};
+			for (const Vec2i64& corner : floor.ringMillimeters) {
+				box.low = {std::min(box.low.x, corner.x), std::min(box.low.y, corner.y)};
+				box.high = {std::max(box.high.x, corner.x), std::max(box.high.y, corner.y)};
+			}
+			placed.push_back(box);
+		}
+		std::ranges::sort(placed, {}, [](const Placed& box) { return std::tuple(box.floor->structure, box.low.x, box.floor->id); });
+		std::vector<std::pair<FoundationId, FoundationId>> pairs;
+		for (std::size_t first = 0; first < placed.size(); ++first) {
+			const Placed& one = placed[first];
+			for (std::size_t second = first + 1; second < placed.size(); ++second) {
+				const Placed& other = placed[second];
+				if (other.floor->structure != one.floor->structure || other.low.x > one.high.x + kFoundationTouchToleranceMm) {
+					break;
 				}
-				continue;
-			}
-			if (!whole(added)) {
-				continue;
-			}
-			for (std::size_t older = 0; older < index; ++older) {
-				const Foundation& floor = foundations_[older];
-				if (floor.structure == added.structure && floor.material == added.material && whole(floor) &&
-					geometry::ringsTouch(floor.ringMillimeters, added.ringMillimeters, kFoundationTouchToleranceMm) &&
-					merge(floor.id, added.id, comingDown, changes)) {
-					return true;
+				if (other.low.y <= one.high.y + kFoundationTouchToleranceMm && one.low.y <= other.high.y + kFoundationTouchToleranceMm &&
+					other.floor->material == one.floor->material) {
+					const auto [older, younger] = std::minmax(one.floor->id, other.floor->id);
+					pairs.emplace_back(younger, older);
 				}
 			}
 		}
-		return false;
+		return pairs;
+	}
+
+	bool ConstructionWorld::canMerge(const Foundation& older, const Foundation& younger, const ComingDown& comingDown) const {
+		if (younger.mergeTarget != kInvalidFoundation || older.mergeTarget != kInvalidFoundation) {
+			return younger.mergeTarget == older.id;
+		}
+		const auto whole = [&](const Foundation& floor) {
+			return pendingExtensionOf(floor.id) == kInvalidFoundation && pendingRemovalOf(floor.id) == kInvalidRemoval && !comingDown.floor(floor);
+		};
+		return whole(older) && whole(younger) && geometry::ringsTouch(older.ringMillimeters, younger.ringMillimeters, kFoundationTouchToleranceMm);
 	}
 
 	bool ConstructionWorld::merge(FoundationId intoId, FoundationId fromId, const ComingDown& comingDown, Merged& changes) {
@@ -839,10 +856,7 @@ namespace construction {
 			return false;
 		}
 		const world::Frame frame = structureFrame(into.structure);
-		if (validateStructure(merged.ring, frame, intoId, fromId) != CommitStatus::Ok) {
-			return false;
-		}
-		const bool extension = from.mergeTarget == intoId;
+		const bool		   extension = from.mergeTarget == intoId;
 		changes.floors.push_back({.into = intoId, .from = fromId, .intoEntity = into.entity, .fromEntity = from.entity, .extension = extension});
 		if (!extension) {
 			WallJoiner(*this, comingDown, changes, merged.ring).join(intoId, fromId);
@@ -861,7 +875,7 @@ namespace construction {
 		setRing(*find(intoId), frame, withoutStraightCorners(merged.ring, holdsWalls));
 		std::erase_if(foundations_, [fromId](const Foundation& foundation) { return foundation.id == fromId; });
 		keepWallsOn(intoId);
-		++version_;
+		piecesChanged();
 		return true;
 	}
 
@@ -917,7 +931,32 @@ namespace construction {
 
 	Merged ConstructionWorld::mergeTouching(const ComingDown& comingDown) {
 		Merged changes;
-		while (mergeNext(comingDown, changes)) {
+		// Every pair is found before the first merge, which makes no two touch that did not: the one that goes hands its
+		// neighbours to the one that stays.
+		auto pairs = builtSideBySide();
+		for (bool merged = true; merged;) {
+			merged = false;
+			std::ranges::sort(pairs);
+			const auto repeats = std::ranges::unique(pairs);
+			pairs.erase(repeats.begin(), repeats.end());
+			for (const auto& [younger, older] : pairs) {
+				if (canMerge(*find(older), *find(younger), comingDown) && merge(older, younger, comingDown, changes)) {
+					merged = true;
+					break;
+				}
+			}
+			if (!merged) {
+				break;
+			}
+			const FloorMerge& last = changes.floors.back();
+			for (auto& [younger, older] : pairs) {
+				younger = younger == last.from ? last.into : younger;
+				older = older == last.from ? last.into : older;
+				if (younger < older) {
+					std::swap(younger, older);
+				}
+			}
+			std::erase_if(pairs, [](const auto& pair) { return pair.first == pair.second; });
 		}
 		WallJoiner(*this, comingDown, changes, {}).straighten();
 		// Each wall gone is given the one standing there now, however many took its place in turn.
@@ -1002,19 +1041,42 @@ namespace construction {
 		}
 	}
 
+	std::vector<const Foundation*> ConstructionWorld::floorsNear(const world::Frame& frame, const geometry::Ring& ring) const {
+		constexpr double kSpareMeters = 1.0;
+		Vec2i64			 low = ring.front();
+		Vec2i64			 high = low;
+		for (const Vec2i64& corner : ring) {
+			low = {std::min(low.x, corner.x), std::min(low.y, corner.y)};
+			high = {std::max(high.x, corner.x), std::max(high.y, corner.y)};
+		}
+		std::vector<const Foundation*> near;
+		visitPiecesNear(
+			frame.point(Vec2i64{std::midpoint(low.x, high.x), std::midpoint(low.y, high.y)}),
+			distanceBetween(low, high) / 2.0 / static_cast<double>(geometry::kMillimetersPerMeter) + kSpareMeters,
+			[&near](const Foundation* floor, const WallSegment* /*wall*/) {
+				if (floor != nullptr) {
+					near.push_back(floor);
+				}
+				return false;
+			}
+		);
+		std::ranges::sort(near, {}, &Foundation::id);
+		return near;
+	}
+
 	std::optional<ConstructionWorld::Berth>
 	ConstructionWorld::berthOf(const world::Frame& frame, const geometry::Ring& points, FoundationId of) const {
 		std::set<StructureId> touched;
 		if (const Foundation* own = find(of)) {
 			touched.insert(own->structure);
 		}
-		for (const Foundation& other : foundations_) {
-			if (touched.contains(other.structure)) {
+		for (const Foundation* other : floorsNear(frame, points)) {
+			if (touched.contains(other->structure)) {
 				continue;
 			}
-			const std::optional<geometry::Ring> ring = inFrame(frame, *this, other);
+			const std::optional<geometry::Ring> ring = inFrame(frame, *this, *other);
 			if (ring && bandsCloserThan(points, *ring, kFoundationTouchToleranceMm + 1)) {
-				touched.insert(other.structure);
+				touched.insert(other->structure);
 			}
 		}
 		if (touched.empty()) {
@@ -1032,8 +1094,9 @@ namespace construction {
 
 	geometry::Ring ConstructionWorld::fitted(const world::Frame& frame, geometry::Ring ring, FoundationId of) const {
 		const auto within = [](const Vec2i64& first, const Vec2i64& second) { return distanceBetween(first, second) <= kFloorGapClosedMm; };
-		for (const Foundation& floor : foundations_) {
-			const std::optional<geometry::Ring> found = floor.id == of || (of != kInvalidFoundation && floor.mergeTarget == of) ? std::nullopt : inFrame(frame, *this, floor);
+		for (const Foundation* floor : floorsNear(frame, ring)) {
+			const bool							own = floor->id == of || (of != kInvalidFoundation && floor->mergeTarget == of);
+			const std::optional<geometry::Ring> found = own ? std::nullopt : inFrame(frame, *this, *floor);
 			if (!found) {
 				continue;
 			}
@@ -1076,47 +1139,46 @@ namespace construction {
 	JoinedOutline ConstructionWorld::joinedOutline(
 		const world::Frame& frame, const geometry::Ring& ring, const std::string& material, FoundationId of
 	) const {
-		std::vector<geometry::Ring> others;
-		for (const Foundation& floor : foundations_) {
-			if (floor.id == of || floor.material != material) {
-				continue;
-			}
-			// A part waiting to be removed is gone by the time its floor can merge.
-			const FloorRemoval*			  removal = getRemoval(pendingRemovalOf(floor.id));
-			std::optional<geometry::Ring> other;
-			if (removal != nullptr) {
-				if (std::optional<RemovalInFrame> left = inFrame(frame, *this, *removal)) {
-					other = std::move(left->outline);
+		// The floors not yet part of the outline that come near it, as they will be: a part waiting to be removed is gone by
+		// the time its floor can merge.
+		std::set<FoundationId> taken{of};
+		const auto			   othersNear = [&](const geometry::Ring& outline) {
+			std::vector<std::pair<FoundationId, geometry::Ring>> others;
+			for (const Foundation* floor : floorsNear(frame, outline)) {
+				if (taken.contains(floor->id) || floor->material != material) {
+					continue;
 				}
-			} else {
-				other = inFrame(frame, *this, floor);
+				const FloorRemoval* removal = getRemoval(pendingRemovalOf(floor->id));
+				if (removal == nullptr) {
+					if (std::optional<geometry::Ring> other = inFrame(frame, *this, *floor)) {
+						others.emplace_back(floor->id, std::move(*other));
+					}
+				} else if (std::optional<RemovalInFrame> left = inFrame(frame, *this, *removal)) {
+					others.emplace_back(floor->id, std::move(left->outline));
+				}
 			}
-			if (other) {
-				others.push_back(std::move(*other));
-			}
-		}
+			return others;
+		};
 		JoinedOutline joined{.ring = ring};
 		geometry::ensureCounterClockwise(joined.ring);
 		// One that would close round ground a later one stands on waits for that one, as the built floors do.
 		for (bool grew = true; grew;) {
 			grew = false;
 			joined.closesRoundGround = false;
-			for (std::size_t index = 0; index < others.size();) {
-				if (!geometry::ringsTouch(joined.ring, others[index], kFoundationTouchToleranceMm)) {
-					++index;
+			for (const auto& [floor, other] : othersNear(joined.ring)) {
+				if (!geometry::ringsTouch(joined.ring, other, kFoundationTouchToleranceMm)) {
 					continue;
 				}
-				geometry::BooleanResult merged = unionOfTouching(joined.ring, others[index]);
+				geometry::BooleanResult merged = unionOfTouching(joined.ring, other);
 				if (!merged.ok()) {
 					joined.closesRoundGround = joined.closesRoundGround || merged.status == geometry::BooleanStatus::ResultHasHole ||
 											   merged.status == geometry::BooleanStatus::PinchVertex;
-					++index;
 					continue;
 				}
 				joined.ring = std::move(merged.ring);
 				joined.withOthers = true;
 				grew = true;
-				others.erase(others.begin() + static_cast<std::ptrdiff_t>(index));
+				taken.insert(floor);
 			}
 		}
 		return joined;

@@ -1281,7 +1281,7 @@ namespace construction {
 				continue;
 			}
 			const std::optional<geometry::Ring> otherRing = inFrame(frame_, *world_, other);
-			if (!otherRing) {
+			if (!otherRing || gapBetweenBoxes(ring, *otherRing) > c.pathingClearanceMm) {
 				continue;
 			}
 			if (sharesGround(ring, *otherRing)) {
