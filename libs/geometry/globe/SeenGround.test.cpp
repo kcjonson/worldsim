@@ -465,6 +465,30 @@ TEST(SeenGround, HairThinGapsAndSliversCanClose) {
 	EXPECT_GT(bare, 1'000);
 }
 
+// Three pieces of what was seen in a town. The second has a tip as thin as a needle that ends 2 mm past the first one's corner,
+// and the third runs along the same wall. nav::PatchableMesh rounds the tip to a line, which no triangle has. Then it leaves
+// that line out of the third patch and drops the ground all round it, and a few patches later refreshWidths never returns.
+TEST(SeenGround, ANeedlePastACornerKeepsTheGround) {
+	const std::array<Ring, 3> pieces{
+		Ring{{46'899, 24'600}, {46'752, 29'449}, {44'784, 29'449}},
+		Ring{{46'754, 29'449}, {46'499, 29'449}, {46'499, 29'518}, {44'846, 29'449}, {17'570, 25'730}},
+		Ring{{47'513, 24'551}, {47'309, 29'449}, {46'499, 29'449}},
+	};
+	for (const Site& site : sites()) {
+		const Frame				 ground = groundAt(site);
+		std::array<std::size_t, 3> order{0, 1, 2};
+		do {
+			SeenGround seen(site.planet);
+			for (const std::size_t piece : order) {
+				seen.add(ground, std::span(&pieces[piece], 1));
+				ASSERT_EQ(seen.mesh().validate(), "") << "at latitude " << site.spot.latitude;
+			}
+			// All three together, worked out from the outlines.
+			EXPECT_NEAR(seen.squareMeters(), 9.945, 0.03) << "at latitude " << site.spot.latitude;
+		} while (std::ranges::next_permutation(order).found);
+	}
+}
+
 // A new line has to be cut a good way into the ground there is. With kDeepMillimeters at 1, each of these left a hole that
 // didn't close.
 TEST(SeenGround, SmallShapesAcrossEachOtherClose) {
