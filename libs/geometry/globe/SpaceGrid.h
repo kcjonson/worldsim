@@ -58,20 +58,23 @@ namespace geometry::globe {
 		return box.grown(1 + static_cast<std::int64_t>(across * across / static_cast<double>(planet.radiusMillimeters())));
 	}
 
-	// Boxes by id: a grid for each doubling of size, an id in the one whose cells are at least as large as its box, in the
-	// up to eight cells the box touches. nav/BoxGrid.h is the flat one; it holds two numbers a corner and knows
-	// how to wrap, and neither is any use here.
+	// Boxes by id: grids laid on the six faces of a cube round the planet, one for each fourfold size. An id is in the one
+	// whose cells are at least as large as its box, in the up to four cells its box covers of each face it reaches: what is
+	// near what on the ground is near on a face, and most of the space in a box is empty. nav/BoxGrid.h is the flat one.
 	//
-	// Each box is kept once, and a cell lists only ids. Cells are told apart by a hash alone: two that share one share a
-	// list, and a box from the wrong cell is turned away like any other that is too far off.
+	// Any two boxes that meet share a spot, and so the face it is on, which makes this right for any boxes at all.
+	//
+	// Each box is kept once. A cell keeps ids, each with its box as it lies in that cell in 256ths, so that most boxes that
+	// don't meet the one asked about are never read. Cells are told apart by a hash alone: two that share one share a list, and
+	// a box from the wrong cell is turned away by its own numbers.
 	class SpaceGrid {
 	  public:
 		SpaceGrid() = default;
 
-		// With no cells smaller than `leastCell` millimetres, for small things that are always asked for from a wide box: one
-		// that spans more cells than there are ids has to look at every id.
+		// With no cells smaller than `leastCell` millimetres, for small things that are asked for from a wide box: one that
+		// spans more cells than there are ids has to look at every id.
 		explicit SpaceGrid(std::int64_t leastCell) {
-			while (leastLevel < kLevels - 1 && (kSmallestCell << leastLevel) < leastCell) {
+			while (leastLevel < kLevels - 1 && sideAt(leastLevel) < leastCell) {
 				++leastLevel;
 			}
 		}
@@ -84,22 +87,12 @@ namespace geometry::globe {
 			boxes[static_cast<std::size_t>(id)] = box;
 			const int level = levelFor(box);
 			++idsAt[static_cast<std::size_t>(level)];
-			forEachCell(level, box, [&](std::uint32_t cell) {
-				std::int32_t* first = cells.find(cell);
-				const Entry	  entry{id, first == nullptr ? kNone : *first};
-				std::int32_t  at = freeEntry;
-				if (at == kNone) {
-					at = static_cast<std::int32_t>(entries.size());
-					entries.push_back(entry);
-				} else {
-					freeEntry = entries[static_cast<std::size_t>(at)].next;
-					entries[static_cast<std::size_t>(at)] = entry;
-				}
-				if (first == nullptr) {
-					cells.insert(cell, at);
-				} else {
-					*first = at;
-				}
+			forEachFace(box, [&](int face) {
+				const FaceBox flat = flatOn(face, box);
+				return forEachCell(level, face, flat, [&](const Cell& cell) {
+					add(cell.key, {id, partIn(cell, level, flat)});
+					return false;
+				});
 			});
 		}
 
@@ -108,21 +101,11 @@ namespace geometry::globe {
 			SpaceBox& box = boxes[static_cast<std::size_t>(id)];
 			const int level = levelFor(box);
 			--idsAt[static_cast<std::size_t>(level)];
-			forEachCell(level, box, [&](std::uint32_t cell) {
-				std::int32_t* link = cells.find(cell);
-				assert(link != nullptr);
-				const bool alone = entries[static_cast<std::size_t>(*link)].next == kNone;
-				while (entries[static_cast<std::size_t>(*link)].id != id) {
-					link = &entries[static_cast<std::size_t>(*link)].next;
-				}
-				const std::int32_t gone = *link;
-				Entry&			   entry = entries[static_cast<std::size_t>(gone)];
-				*link = entry.next;
-				entry.next = freeEntry;
-				freeEntry = gone;
-				if (alone) {
-					cells.erase(cell);
-				}
+			forEachFace(box, [&](int face) {
+				return forEachCell(level, face, flatOn(face, box), [&](const Cell& cell) {
+					take(cell.key, id);
+					return false;
+				});
 			});
 			box = kNowhere;
 		}
@@ -130,49 +113,78 @@ namespace geometry::globe {
 		// The box an id in it was put in with.
 		const SpaceBox& boxOf(std::int32_t id) const { return boxes[static_cast<std::size_t>(id)]; }
 
-		// Calls `visit(id)` for every id whose box meets this one, some more than once, until it returns true, and returns
-		// whether it did. Adds how many boxes it looked at to `compared`.
+		// Calls `visit(id)` for every id whose box meets this one until it returns true, and returns whether it did. An id comes
+		// once for each face that both boxes reach, so near an edge of the cube it can come again. Adds how many ids it looked at
+		// to `compared`.
 		template <typename Visit>
 		bool any(const SpaceBox& box, const Visit& visit, std::int64_t* compared = nullptr) const {
-			const auto take = [&](std::int32_t id) {
+			const auto count = [compared](std::int64_t looked) {
 				if (compared != nullptr) {
-					++*compared;
+					*compared += looked;
 				}
-				return boxes[static_cast<std::size_t>(id)].meets(box) && visit(id);
 			};
 			double cellCount = 0.0;
-			for (int level = 0; level < kLevels; ++level) {
+			for (int level = leastLevel; level < kLevels; ++level) {
 				if (idsAt[static_cast<std::size_t>(level)] > 0) {
-					const glm::dvec3 across(cellOf(level, box.high) - cellOf(level, box.low) + glm::i64vec3(1));
-					cellCount += across.x * across.y * across.z;
+					forEachFace(box, [&](int face) {
+						const FaceBox flat = flatOn(face, box);
+						cellCount += static_cast<double>(cellAt(level, flat.high[0]) - cellAt(level, flat.low[0]) + 1) *
+									 static_cast<double>(cellAt(level, flat.high[1]) - cellAt(level, flat.low[1]) + 1);
+						return false;
+					});
 				}
 			}
 			if (cellCount > static_cast<double>(boxes.size())) {
+				count(static_cast<std::int64_t>(boxes.size()));
 				for (std::int32_t id = 0; id < static_cast<std::int32_t>(boxes.size()); ++id) {
-					if (take(id)) {
+					if (boxes[static_cast<std::size_t>(id)].meets(box) && visit(id)) {
 						return true;
 					}
 				}
 				return false;
 			}
-			bool found = false;
-			for (int level = 0; level < kLevels && !found; ++level) {
-				if (idsAt[static_cast<std::size_t>(level)] == 0) {
-					continue;
-				}
-				forEachCell(level, box, [&](std::uint32_t cell) {
-					const std::int32_t* first = found ? nullptr : cells.find(cell);
-					for (std::int32_t at = first == nullptr ? kNone : *first; at != kNone && !found;) {
-						const Entry& entry = entries[static_cast<std::size_t>(at)];
-						found = take(entry.id);
-						at = entry.next;
+			return forEachFace(box, [&](int face) {
+				const FaceBox flat = flatOn(face, box);
+				for (int level = leastLevel; level < kLevels; ++level) {
+					if (idsAt[static_cast<std::size_t>(level)] == 0) {
+						continue;
 					}
-				});
-			}
-			return found;
+					const std::array first{cellAt(level, flat.low[0]), cellAt(level, flat.low[1])};
+					const bool		 found = forEachCell(level, face, flat, [&](const Cell& cell) {
+						  const std::int32_t* list = cells.find(cell.key);
+						  if (list == nullptr) {
+							  return false;
+						  }
+						  const Part asked = partIn(cell, level, flat);
+						  for (std::int32_t at = *list; at != kNone;) {
+							  const Entries& entries = lists[static_cast<std::size_t>(at)];
+							  count(entries.count);
+							  for (std::int32_t slot = 0; slot < entries.count; ++slot) {
+								  const Entry& entry = entries.held[static_cast<std::size_t>(slot)];
+								  if (!entry.part.meets(asked)) {
+									  continue;
+								  }
+								  // From the first cell the two boxes share, and no other.
+								  const SpaceBox& other = boxes[static_cast<std::size_t>(entry.id)];
+								  const FaceBox	  otherFlat = flatOn(face, other);
+								  if (other.meets(box) && cell.at[0] == std::max(first[0], cellAt(level, otherFlat.low[0])) &&
+									  cell.at[1] == std::max(first[1], cellAt(level, otherFlat.low[1])) && visit(entry.id)) {
+									  return true;
+								  }
+							  }
+							  at = entries.next;
+						  }
+						  return false;
+					  });
+					if (found) {
+						return true;
+					}
+				}
+				return false;
+			});
 		}
 
-		// Adds every id whose box meets this one to `out`, some more than once.
+		// Adds every id whose box meets this one to `out`, one near an edge of the cube more than once.
 		void find(const SpaceBox& box, std::vector<std::int32_t>& out, std::int64_t* compared = nullptr) const {
 			any(
 				box,
@@ -195,9 +207,13 @@ namespace geometry::globe {
 
 	  private:
 		static constexpr std::int32_t kNone = -1;
-		static constexpr int		  kLevels = 32;
-		static constexpr std::int64_t kSmallestCell = 256;
-		static_assert((kSmallestCell << (kLevels - 1)) > 4 * kLargestPlanetRadiusMillimeters);
+		static constexpr int		  kLevels = 15;
+		static constexpr int		  kPartBits = 8;
+		static constexpr int		  kLeastPartBits = 3; // of the smallest cells, which are 2 m
+		static constexpr int		  partShift(int level) { return kLeastPartBits + 2 * level; }
+		static constexpr int		  cellShift(int level) { return kPartBits + partShift(level); }
+		static constexpr std::int64_t sideAt(int level) { return std::int64_t{1} << cellShift(level); }
+		static_assert((std::int64_t{1} << (kPartBits + kLeastPartBits + 2 * (kLevels - 1))) > 4 * kLargestPlanetRadiusMillimeters);
 
 		// Meets nothing.
 		static constexpr SpaceBox kNowhere{
@@ -205,10 +221,39 @@ namespace geometry::globe {
 			glm::i64vec3(std::numeric_limits<std::int64_t>::min())
 		};
 
-		// One id in one cell's list.
+		// A box on a face, by the two axes the face runs along.
+		struct FaceBox {
+			std::array<std::int64_t, 2> low;
+			std::array<std::int64_t, 2> high;
+		};
+
+		// The part of one in a cell, in 256ths of the cell.
+		struct Part {
+			std::array<std::uint8_t, 2> low;
+			std::array<std::uint8_t, 2> high;
+
+			bool meets(const Part& other) const {
+				return low[0] <= other.high[0] && other.low[0] <= high[0] && low[1] <= other.high[1] && other.low[1] <= high[1];
+			}
+		};
+
 		struct Entry {
 			std::int32_t id = kNone;
-			std::int32_t next = kNone;
+			Part		 part{};
+		};
+
+		// Some of a cell's ids. Only a cell's first can have room left.
+		struct Entries {
+			static constexpr std::int32_t kMost = 3;
+
+			std::array<Entry, kMost> held;
+			std::int32_t			 count = 0;
+			std::int32_t			 next = kNone;
+		};
+
+		struct Cell {
+			std::array<std::int64_t, 2> at;
+			std::uint32_t				key;
 		};
 
 		struct AsItIs {
@@ -219,34 +264,118 @@ namespace geometry::globe {
 			const glm::i64vec3 across = box.high - box.low;
 			const std::int64_t side = std::max({across.x, across.y, across.z});
 			int				   level = leastLevel;
-			while (level < kLevels - 1 && (kSmallestCell << level) < side) {
+			while (level < kLevels - 1 && sideAt(level) < side) {
 				++level;
 			}
 			return level;
 		}
 
-		static glm::i64vec3 cellOf(int level, const glm::i64vec3& corner) {
-			const std::int64_t side = kSmallestCell << level;
-			return {floorDiv(corner.x, side), floorDiv(corner.y, side), floorDiv(corner.z, side)};
+		static std::int64_t cellAt(int level, std::int64_t number) { return number >> cellShift(level); }
+
+		static FaceBox flatOn(int face, const SpaceBox& box) {
+			const int first = face / 2 == 0 ? 1 : 0;
+			const int second = face / 2 == 2 ? 1 : 2;
+			return {{box.low[first], box.low[second]}, {box.high[first], box.high[second]}};
+		}
+
+		// Calls `visit(face)` for each face some spot of the box is over, until it returns true, and returns whether it did.
+		template <typename Visit>
+		static bool forEachFace(const SpaceBox& box, const Visit& visit) {
+			// How near nothing a number of the box comes on each axis.
+			std::array<std::int64_t, 3> least{};
+			for (int axis = 0; axis < 3; ++axis) {
+				least[static_cast<std::size_t>(axis)] = std::max({box.low[axis], std::int64_t{0}, -box.high[axis]});
+			}
+			for (int axis = 0; axis < 3; ++axis) {
+				const std::int64_t others =
+					std::max(least[static_cast<std::size_t>((axis + 1) % 3)], least[static_cast<std::size_t>((axis + 2) % 3)]);
+				if ((box.high[axis] >= others && visit(2 * axis)) || (-box.low[axis] >= others && visit(2 * axis + 1))) {
+					return true;
+				}
+			}
+			return false;
 		}
 
 		template <typename Visit>
-		static void forEachCell(int level, const SpaceBox& box, const Visit& visit) {
-			const glm::i64vec3 low = cellOf(level, box.low);
-			const glm::i64vec3 high = cellOf(level, box.high);
-			for (std::int64_t z = low.z; z <= high.z; ++z) {
-				for (std::int64_t y = low.y; y <= high.y; ++y) {
-					for (std::int64_t x = low.x; x <= high.x; ++x) {
-						visit(static_cast<std::uint32_t>(std::hash<Place>{}(Place{x * kLevels + level, y, z})));
+		static bool forEachCell(int level, int face, const FaceBox& box, const Visit& visit) {
+			const std::int64_t endFirst = cellAt(level, box.high[0]);
+			const std::int64_t endSecond = cellAt(level, box.high[1]);
+			for (std::int64_t second = cellAt(level, box.low[1]); second <= endSecond; ++second) {
+				for (std::int64_t first = cellAt(level, box.low[0]); first <= endFirst; ++first) {
+					std::uint64_t mixed = static_cast<std::uint64_t>(first) * 0x9E3779B97F4A7C15U;
+					mixed = (mixed ^ (mixed >> 32U) ^ static_cast<std::uint64_t>(second)) * 0xC2B2AE3D27D4EB4FU;
+					mixed = (mixed ^ (mixed >> 32U) ^ static_cast<std::uint64_t>(level * 6 + face)) * 0x9E3779B97F4A7C15U;
+					if (visit(Cell{{first, second}, static_cast<std::uint32_t>(mixed >> 32U)})) {
+						return true;
 					}
 				}
 			}
+			return false;
+		}
+
+		static Part partIn(const Cell& cell, int level, const FaceBox& box) {
+			Part part{};
+			for (std::size_t axis = 0; axis < 2; ++axis) {
+				const std::int64_t start = cell.at[axis] << cellShift(level);
+				part.low[axis] = static_cast<std::uint8_t>(std::max<std::int64_t>(box.low[axis] - start, 0) >> partShift(level));
+				part.high[axis] = static_cast<std::uint8_t>(std::min<std::int64_t>((box.high[axis] - start) >> partShift(level), 255));
+			}
+			return part;
+		}
+
+		void add(std::uint32_t key, const Entry& entry) {
+			std::int32_t* first = cells.find(key);
+			if (first == nullptr || lists[static_cast<std::size_t>(*first)].count == Entries::kMost) {
+				std::int32_t at = freeList;
+				if (at == kNone) {
+					at = static_cast<std::int32_t>(lists.size());
+					lists.push_back({});
+				} else {
+					freeList = lists[static_cast<std::size_t>(at)].next;
+				}
+				lists[static_cast<std::size_t>(at)].count = 0;
+				lists[static_cast<std::size_t>(at)].next = first == nullptr ? kNone : *first;
+				if (first == nullptr) {
+					cells.insert(key, at);
+					first = cells.find(key);
+				}
+				*first = at;
+			}
+			Entries& entries = lists[static_cast<std::size_t>(*first)];
+			entries.held[static_cast<std::size_t>(entries.count++)] = entry;
+		}
+
+		void take(std::uint32_t key, std::int32_t id) {
+			std::int32_t* first = cells.find(key);
+			assert(first != nullptr);
+			Entries& front = lists[static_cast<std::size_t>(*first)];
+			for (std::int32_t at = *first; at != kNone; at = lists[static_cast<std::size_t>(at)].next) {
+				Entries& entries = lists[static_cast<std::size_t>(at)];
+				for (std::int32_t slot = 0; slot < entries.count; ++slot) {
+					if (entries.held[static_cast<std::size_t>(slot)].id != id) {
+						continue;
+					}
+					entries.held[static_cast<std::size_t>(slot)] = front.held[static_cast<std::size_t>(--front.count)];
+					if (front.count == 0) {
+						const std::int32_t empty = *first;
+						if (front.next == kNone) {
+							cells.erase(key);
+						} else {
+							*first = front.next;
+						}
+						front.next = freeList;
+						freeList = empty;
+					}
+					return;
+				}
+			}
+			assert(false && "SpaceGrid: an id that isn't in it");
 		}
 
 		PagedVector<SpaceBox>									boxes; // by id
-		PagedVector<Entry>										entries;
-		std::int32_t											freeEntry = kNone;
-		IncrementalHashMap<std::uint32_t, std::int32_t, AsItIs> cells; // the first entry of each cell that has any
+		PagedVector<Entries>									lists;
+		std::int32_t											freeList = kNone;
+		IncrementalHashMap<std::uint32_t, std::int32_t, AsItIs> cells; // the first list of each cell that has any
 		std::array<std::int32_t, kLevels>						idsAt{};
 		int														leastLevel = 0;
 	};

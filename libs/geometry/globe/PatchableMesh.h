@@ -33,8 +33,13 @@
 //     side. Its vertices are their ends. The rest is triangles.
 // Only four places exactly on one circle leave a diagonal to the order.
 //
-// A patch never cuts what was cut before. It cuts the drawn outlines' edges again: those that come near a changed one, and
-// for those to come out right the ones near them. No edge further off can change, so once is enough.
+// A patch never cuts what was cut before. It cuts the drawn outlines' edges again, those that come near a changed one. That
+// finds every spot near the changed one where edges cross or end, so each edge takes what it runs through there from this
+// cut, and what it runs through further off stays.
+//
+// A mesh that only grows (PatchableMeshArgs::onlyGrows) goes by the edge its ground has and not by the outlines that made
+// it. Once there is ground on both sides of all of a line, no later patch reads the line again: the walls of a street gather
+// an edge from every look that ends on them, and cutting them all at every look costs more with each.
 //
 // Corridor widths, component labels, and door tags mean what they do on the flat mesh.
 
@@ -60,7 +65,7 @@ namespace geometry::globe {
 		std::int32_t					  refused = 0; // edits that were not made
 		std::vector<nav::RingId>		  kept;		   // the outlines whose remove or move was refused, as they were before
 		std::int64_t					  linesCut = 0;
-		bool							  opens = false; // as nav::PatchReport::opens
+		bool							  opens = false;	 // as nav::PatchReport::opens
 		std::int64_t					  boxesCompared = 0; // to find which edits touch each other
 	};
 
@@ -69,6 +74,10 @@ namespace geometry::globe {
 		std::int64_t maxClearanceMillimeters = nav::kDefaultMaxClearanceMm;
 		// The face tags component labels read as open ground.
 		std::vector<std::int64_t> componentOpenTags;
+		// Ground is all that ever comes, and none goes: applyPatch throws std::invalid_argument for anything else. A new line
+		// isn't cut where it is deep in ground already, nor any line that is an edge nowhere. So the mesh depends on the order
+		// the outlines came in, by a millimetre or two: along its edge, and in whether a crack that wide is there.
+		bool onlyGrows = false;
 	};
 
 	struct NavView;
@@ -104,9 +113,6 @@ namespace geometry::globe {
 
 		const NavOutline& outline(nav::RingId ring) const { return outlines[index(ring)]->drawn; }
 
-		// Outlines near a box, and maybe some that aren't, ascending.
-		std::vector<nav::RingId> outlinesNear(const SpaceBox& box) const { return outlineGrid.idsIn(box); }
-
 		// The live triangle that holds a place, its edges and corners included, and of several the one whose corners sort first,
 		// whatever ids they have. -1 off the mesh.
 		std::int32_t locate(const Place& place) const;
@@ -132,7 +138,7 @@ namespace geometry::globe {
 		// whose widths changed. A corner more than a quarter of the way round the planet from another of its triangle is
 		// not supported.
 		PatchReport refreshWidths();
-		bool		widthsCurrent() const { return freshWidthTriangles.empty() && widthSeeds.empty(); }
+		bool		widthsCurrent() const { return freshWidthTriangles.empty(); }
 
 		// What path queries read (PathQuery.h).
 		NavView view() const;
@@ -166,6 +172,7 @@ namespace geometry::globe {
 		struct Line {
 			nav::RingId	 ring = nav::kNoRing;
 			std::int32_t edge = 0;
+			std::int32_t openLinks = 0; // how many of its links have a side that isn't ground
 		};
 
 		// A piece of the cut, in the mesh or not.
@@ -173,7 +180,7 @@ namespace geometry::globe {
 			Place						from; // the lesser of its two
 			Place						to;
 			std::vector<LinkSource>		sources; // by line id
-			bool						groundLeft = false;
+			bool						groundLeft = false; // in a mesh that only grows, both are true when neither is
 			bool						groundRight = false;
 			bool						fixed = false;	   // an edge of the mesh
 			bool						walled = false;	   // while a patch runs: whether it is in the filling
@@ -244,9 +251,11 @@ namespace geometry::globe {
 
 		nav::TriangleTable triangleTable() const;
 		// The end of a patch: what it changed is in `report`.
-		void				settle(PatchReport& report);
-		void				applyDoorTags(std::int32_t triangle);
-		void				retagEdge(const DoorPortal& door);
+		void settle(PatchReport& report);
+		// Adds the corners, as triangle * 3 + corner, of triangles older than the fresh ones whose widths may have changed.
+		void findStaleCorners(std::vector<std::int32_t>& stale);
+		void applyDoorTags(std::int32_t triangle);
+		void retagEdge(const DoorPortal& door);
 		// The edges a door's line runs along: one, or two or more where it crosses an edge of the cube and is split.
 		std::vector<LinkEnds> edgesOf(const DoorPortal& door) const;
 		// Of what validate checks: widths, labels, doors, and groups.
@@ -269,14 +278,14 @@ namespace geometry::globe {
 		std::vector<Place>		   places;
 		std::vector<std::int32_t>  placeUses;	 // corners of live triangles
 		std::vector<std::int32_t>  fixedLinksAt; // how many end there
-		std::vector<std::int32_t>  fillPlaceAt;	 // while a patch runs: which place of the filling it is, or -1
+		std::vector<std::int32_t>  scratchAt;	 // while a patch runs: which place of the filling it is, or -1; refreshWidths' too
 		std::vector<std::uint32_t> freePlaces;
 		IdsByHash				   placeAt;
 
 		PagedVector<nav::NavTriangle>			 tris;
 		PagedVector<std::array<std::int32_t, 3>> edgeLinks; // -1 for an edge that isn't fixed
 		PagedVector<std::int32_t>				 coverIds;	// -1 for a triangle that isn't live
-		PagedVector<std::uint8_t>				 inHole;	// while a patch runs
+		PagedVector<std::uint8_t>				 marks;		// a patch's, or refreshWidths', and zero between them
 		std::vector<std::int32_t>				 freeTriangles;
 		std::int32_t							 liveTriangles = 0;
 		SpaceGrid								 triangleGrid;
@@ -290,6 +299,7 @@ namespace geometry::globe {
 
 		// What routes, widths, and labels need.
 		std::int64_t			  maxClearance;
+		bool					  onlyGrows;
 		PagedVector<std::uint8_t> live; // 1 for a live triangle, by id
 		nav::MeshComponents		  labels;
 
@@ -302,7 +312,6 @@ namespace geometry::globe {
 
 		nav::WidthSearch		  widthSearch;
 		std::vector<std::int32_t> freshWidthTriangles; // made since refreshWidths
-		std::vector<LinkEnds>	  widthSeeds;		   // and where they met older ones
 	};
 
 	// The mesh as path queries and width searches read it, good until the next patch; resolved() is good now.

@@ -323,12 +323,14 @@ namespace geometry::nav::search {
 	struct StarMemo {
 		IncrementalHashMap<std::uint32_t, Star, IdHash> star; // by vertex
 
-		template <typename View>
-		Star starAt(const View& mesh, std::int32_t t, int i) {
+		// Calls `reads` when the star is walked: the search hasn't asked about this vertex.
+		template <typename View, typename Reads>
+		Star starAt(const View& mesh, std::int32_t t, int i, Reads&& reads) {
 			const std::uint32_t v = mesh.triangle(t).v[i];
 			if (const Star* known = star.find(v)) {
 				return *known;
 			}
+			reads();
 			const Star s = starOf(mesh, t, i);
 			star.insert(v, s);
 			return s;
@@ -340,9 +342,9 @@ namespace geometry::nav::search {
 	struct CornerAnswers {
 		IncrementalHashMap<std::uint32_t, std::uint8_t, IdHash> known; // by vertex: 1 a corner, 0 not
 
-		template <typename View>
-		bool at(const View& mesh, StarMemo& stars, std::int32_t t, int i, const SearchBelief& belief) {
-			const Star s = stars.starAt(mesh, t, i);
+		template <typename View, typename Reads>
+		bool at(const View& mesh, StarMemo& stars, std::int32_t t, int i, const SearchBelief& belief, Reads&& reads) {
+			const Star s = stars.starAt(mesh, t, i, std::forward<Reads>(reads));
 			if (s != Star::Walls) {
 				return s != Star::Open;
 			}
@@ -541,19 +543,14 @@ namespace geometry::nav::search {
 		if (radius <= 0.0) {
 			return span;
 		}
-		const double len = surface.distance(span.left, span.right);
-		if (len <= 0.0) {
-			return span;
-		}
-		const bool	 leftEnd   = cornerAt(e);
-		const bool	 rightEnd  = cornerAt((e + 1) % 3);
-		const double off	   = std::min(radius, leftEnd && rightEnd ? len * 0.5 : len);
-		const Spot	 tail	   = span.left;
+		const bool leftEnd	= cornerAt(e);
+		const bool rightEnd = cornerAt((e + 1) % 3);
+		const Spot tail		= span.left;
 		if (leftEnd) {
-			span.left = surface.along(tail, span.right, len, off);
+			span.left = surface.pulledIn(tail, span.right, radius, rightEnd);
 		}
 		if (rightEnd) {
-			span.right = surface.along(span.right, tail, len, off);
+			span.right = surface.pulledIn(span.right, tail, radius, leftEnd);
 		}
 		return span;
 	}
@@ -751,6 +748,31 @@ namespace geometry::nav::search {
 		bool		 closed	  = false;
 		bool		 exact	  = false; // best is the corridor's taut length to goal `goal`
 		std::int32_t goal	  = -1;
+		// Its funnel's lengths to its entry (reachOf), once another corridor has come to its state.
+		std::array<double, 3> reach{};
+		bool				  reachKnown = false;
+	};
+
+	// Labels by id, in pages that never move. A search makes thousands, and a page is small enough for the heap to hand on
+	// from one search to the next.
+	template <typename Spot> class LabelPages {
+	  public:
+		std::size_t		   size() const { return count; }
+		Label<Spot>&	   operator[](std::size_t id) { return pages[id / kPageSize][id % kPageSize]; }
+		const Label<Spot>& operator[](std::size_t id) const { return pages[id / kPageSize][id % kPageSize]; }
+
+		void push_back(const Label<Spot>& label) {
+			if (count == pages.size() * kPageSize) {
+				pages.push_back(std::make_unique_for_overwrite<Label<Spot>[]>(kPageSize));
+			}
+			(*this)[count++] = label;
+		}
+
+	  private:
+		static constexpr std::size_t kPageSize = 64;
+
+		std::vector<std::unique_ptr<Label<Spot>[]>> pages;
+		std::size_t									count = 0;
 	};
 
 	// A state holds up to kLabelsPerState corridors at once. Corridors that bend at
@@ -932,14 +954,9 @@ namespace geometry::nav::search {
 
 		const StateLabels* heldAt(std::int32_t key) const { return heldMap.find(key); }
 
-		// Every triangle round corner i of t, once per vertex for the sweep: what the
-		// corner's star and walls answer depends on.
+		// Every triangle round corner i of t: what the corner's star and walls answer depends on.
 		void touchFan(const View& mesh, std::int32_t t, int i) {
 			const std::uint32_t v = mesh.triangle(t).v[i];
-			if (fanTouched.find(v) != nullptr) {
-				return;
-			}
-			fanTouched.insert(v, 1);
 			std::int32_t cur = t;
 			int			 li	 = i;
 			bool		 boundary = false;
@@ -987,10 +1004,9 @@ namespace geometry::nav::search {
 		bool				 goalsShareTriangle = true;
 		std::int32_t		 goalLabel			= -1;
 
-		std::vector<Label<Spot>>											 labels;
+		LabelPages<Spot>												 labels;
 		std::priority_queue<Node, std::vector<Node>, NodeWorse>			 open;
 		IncrementalHashMap<std::int32_t, StateLabels, IdHash>  heldMap; // by state
-		IncrementalHashMap<std::uint32_t, std::uint8_t, IdHash> fanTouched;
 		CornerAnswers										   corners;
 		std::vector<Portal<Spot>>							   replay;
 		std::vector<Point>									   points; // a candidate corridor's string-pull
@@ -1143,8 +1159,7 @@ namespace geometry::nav::search {
 			const NavTriangle& tri	  = mesh.triangle(ti);
 			const Funnel<Spot> funnel = labels[static_cast<std::size_t>(li)].funnel;
 			auto			   cornerAt = [&](int i) {
-				touchFan(mesh, ti, i);
-				return corners.at(mesh, stars, ti, i, belief);
+				return corners.at(mesh, stars, ti, i, belief, [&] { touchFan(mesh, ti, i); });
 			};
 			for (int e = 0; e < 3; ++e) {
 				if (e == entry) {
@@ -1192,8 +1207,15 @@ namespace geometry::nav::search {
 					}
 				}
 				const std::int32_t label = static_cast<std::int32_t>(labels.size()); // the label a new one would take
-				const PortalSpan<Spot> span = portalSpan(surface, mesh, ti, e, radius, cornerAt);
-				const Portal<Spot>	   step{span.left, span.right, label};
+				// A state is entered through one portal, so a corridor it holds has worked it out.
+				Portal<Spot> step;
+				if (held.count > 0) {
+					step = labels[static_cast<std::size_t>(held.ids[0])].entry;
+				} else {
+					const PortalSpan<Spot> span = portalSpan(surface, mesh, ti, e, radius, cornerAt);
+					step						= {span.left, span.right, label};
+				}
+				step.label = label;
 				Funnel<Spot>		   next = funnel;
 				advance(li, next, step, surface.spot(mesh.vertex(tri.v[e])), surface.spot(mesh.vertex(tri.v[(e + 1) % 3])));
 				// Width gate (walls): the same squeeze measured against what this belief
@@ -1217,8 +1239,12 @@ namespace geometry::nav::search {
 				int												   dominated = 0;
 				bool											   discard	 = false;
 				for (int k = 0; k < held.count; ++k) {
-					const Label<Spot>& other = labels[static_cast<std::size_t>(held.ids[static_cast<std::size_t>(k)])];
-					otherReaches[static_cast<std::size_t>(k)] = reachOf(surface, other.funnel, step);
+					Label<Spot>& other = labels[static_cast<std::size_t>(held.ids[static_cast<std::size_t>(k)])];
+					if (!other.reachKnown) {
+						other.reach		 = reachOf(surface, other.funnel, step);
+						other.reachKnown = true;
+					}
+					otherReaches[static_cast<std::size_t>(k)] = other.reach;
 					if (other.exact ? score >= other.best : noLonger(otherReaches[static_cast<std::size_t>(k)], reach)) {
 						discard = dominated < 2;
 						break;
@@ -1274,6 +1300,8 @@ namespace geometry::nav::search {
 				fresh.best	   = score;
 				fresh.state	   = ns;
 				fresh.cameFrom = li;
+				fresh.reach		 = reach;
+				fresh.reachKnown = held.count > 0;
 				if (slot < 0) {
 					slot = label;
 					if (heldFound != nullptr) {

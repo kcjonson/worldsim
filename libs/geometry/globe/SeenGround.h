@@ -78,7 +78,7 @@ namespace geometry::globe {
 
 		// What a shape would add, as pieces in its frame that overlap what is there. Its outline is straightened first.
 		nav::SightFrontier frontier(const SeenShape& shape, std::vector<Ring>& pieces);
-		// One patch. The mesh is the same whatever order the pieces come in.
+		// One patch. In another order the pieces make the same ground, but for a millimetre or two along its edge.
 		PatchReport add(const Frame& frame, std::span<const Ring> pieces);
 
 		// Whether a place has been seen, going by what is in the mesh.
@@ -88,8 +88,10 @@ namespace geometry::globe {
 		using Waiting = std::span<const SeenShape* const>;
 
 		bool isSeen(const Place& place, Waiting waiting) const;
-		// The whole of an outline. It can be a strip of PatchableMesh::kCoverSlackMillimeters short.
-		bool isSeen(std::span<const Place> outline, Waiting waiting) const;
+		// The whole of an outline. It can be a strip of PatchableMesh::kCoverSlackMillimeters short, and a gap up to
+		// 5 mm wide can count as seen: that is how near seen ground is known. `edgesRead` adds up the edges of the seen ground it
+		// read.
+		bool isSeen(std::span<const Place> outline, Waiting waiting, std::int64_t* edgesRead = nullptr) const;
 		// The seen place nearest `to` on the line from `from` to it, or none when nothing on the line has been seen.
 		// `edgesRead` adds up the edges of the seen ground it read.
 		std::optional<Place> lastSeenToward(const Place& from, const Place& to, Waiting waiting, std::int64_t* edgesRead = nullptr) const;

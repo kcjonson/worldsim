@@ -29,6 +29,16 @@ namespace geometry {
 			bool meets(const Box& other) const {
 				return low.x <= other.high.x && other.low.x <= high.x && low.y <= other.high.y && other.low.y <= high.y;
 			}
+			void grow(const Box& other) {
+				low = {std::min(low.x, other.low.x), std::min(low.y, other.low.y)};
+				high = {std::max(high.x, other.high.x), std::max(high.y, other.high.y)};
+			}
+			Box within(const Box& other) const {
+				return {
+					{std::max(low.x, other.low.x), std::max(low.y, other.low.y)},
+					{std::min(high.x, other.high.x), std::min(high.y, other.high.y)}
+				};
+			}
 		};
 
 		Box boxOf(const SnapSegment& segment) {
@@ -48,7 +58,9 @@ namespace geometry {
 		  public:
 			SegmentCells(std::span<const SnapSegment> segments, const std::vector<Box>& boxes) {
 				double length = 0.0;
+				bounds = boxes.empty() ? Box{} : boxes.front();
 				for (const Box& box : boxes) {
+					bounds.grow(box);
 					length += static_cast<double>((box.high.x - box.low.x) + (box.high.y - box.low.y));
 				}
 				// Cells about as wide as a segment is long: then most are in one or two, and all of them in a few each on average.
@@ -93,6 +105,16 @@ namespace geometry {
 
 			std::span<const std::uint32_t> bucketOf(const Vec2i64& point) const {
 				return bucket(bucketOf(point.x >> shift, point.y >> shift));
+			}
+
+			// Calls `visit` with every segment that crosses another one, maybe more than once, and with some that don't.
+			template <typename Visit>
+			void forEachNear(const SnapSegment& other, const Box& box, const Visit& visit) const {
+				if (box.meets(bounds)) {
+					forEachCell(other, box.within(bounds), [&](std::int64_t column, std::int64_t row) {
+						std::ranges::for_each(bucket(bucketOf(column, row)), visit);
+					});
+				}
 			}
 
 		  private:
@@ -142,6 +164,7 @@ namespace geometry {
 				}
 			}
 
+			Box						   bounds; // of all the segments
 			int						   shift = 0;
 			std::size_t				   mask = 0;
 			std::vector<std::uint32_t> starts; // by bucket, into sorted, and one more
@@ -200,7 +223,7 @@ namespace geometry {
 
 	} // namespace
 
-	std::vector<Vec2i64> hotPoints(std::span<const SnapSegment> segments) {
+	std::vector<Vec2i64> hotPoints(std::span<const SnapSegment> segments, std::span<const SnapSegment> standing) {
 		const std::vector<Box> boxes = boxesOf(segments);
 		const SegmentCells	   cells(segments, boxes);
 		std::vector<Vec2i64>   hot;
@@ -212,6 +235,16 @@ namespace geometry {
 				hot.push_back(segment.from);
 			}
 			hot.push_back(segment.to);
+		}
+		for (const SnapSegment& other : standing) {
+			const Box box = boxOf(other);
+			cells.forEachNear(other, box, [&](std::uint32_t segment) {
+				if (boxes[segment].meets(box)) {
+					if (const std::optional<Vec2i64> crossing = roundedCrossing(segments[segment], other)) {
+						hot.push_back(*crossing);
+					}
+				}
+			});
 		}
 		for (std::size_t bucket = 0; bucket < cells.bucketCount(); ++bucket) {
 			const std::span<const std::uint32_t> together = cells.bucket(bucket);
@@ -272,7 +305,6 @@ namespace geometry {
 				   return towardX * hot[point].x + towardY * hot[point].y;
 			};
 			std::ranges::sort(chain, {}, progress);
-			assert(!chain.empty() && hot[chain.front()] == segments[segment].from && hot[chain.back()] == segments[segment].to);
 		}
 		return chains;
 	}

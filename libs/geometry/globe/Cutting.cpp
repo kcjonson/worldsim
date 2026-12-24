@@ -124,9 +124,9 @@ namespace geometry::globe {
 		};
 
 		struct Sheet {
-			std::vector<SnapSegment>  segments;
-			std::vector<std::int64_t> lines; // which input line each segment is part of
-			std::vector<Vec2i64>	  hot;
+			std::vector<SnapSegment>   segments;
+			std::vector<std::uint32_t> lines; // which of the lines given each segment is part of
+			std::vector<Vec2i64>	   hot;
 		};
 
 		using Sheets = std::array<Sheet, kFaceCount>;
@@ -134,7 +134,7 @@ namespace geometry::globe {
 		// Puts a piece that lies in one face on that face's sheet. One along an edge lies in two, and either will do, because
 		// the sheets share the hot points on their edges.
 		bool
-		addToSheet(const std::array<Face, kFaceCount>& faces, Sheets& sheets, const Numbers& from, const Numbers& to, std::int64_t line) {
+		addToSheet(const std::array<Face, kFaceCount>& faces, Sheets& sheets, const Numbers& from, const Numbers& to, std::uint32_t line) {
 			for (std::size_t index = 0; index < kFaceCount; ++index) {
 				const Face& face = faces[index];
 				if (face.holds(from) && face.holds(to)) {
@@ -148,10 +148,36 @@ namespace geometry::globe {
 			return false;
 		}
 
-		void findHotPoints(const std::array<Face, kFaceCount>& faces, Sheets& sheets) {
+		Sheets sheetsOf(const Planet& planet, const std::array<Face, kFaceCount>& faces, std::span<const GroundLine> lines) {
+			Sheets sheets;
+			for (std::uint32_t line = 0; line < lines.size(); ++line) {
+				const Numbers from = numbersOf(lines[line].from);
+				const Numbers to = numbersOf(lines[line].to);
+				if (!onPlanet(planet, from) || !onPlanet(planet, to)) {
+					throw std::invalid_argument("cutLines: a line ends at a place that isn't on this planet");
+				}
+				if ((Int128::product(from[0], to[0]) + Int128::product(from[1], to[1]) + Int128::product(from[2], to[2])).sign() <= 0) {
+					throw std::invalid_argument("cutLines: a line's ends are a quarter of the way round apart or more");
+				}
+				if (addToSheet(faces, sheets, from, to, line)) {
+					continue;
+				}
+				Numbers				  last = from;
+				[[maybe_unused]] bool placed = true;
+				for (const EdgeCrossing& crossing : EdgeCrossings(planet, from, to)) {
+					placed = addToSheet(faces, sheets, last, crossing.spot, line) && placed;
+					last = crossing.spot;
+				}
+				placed = addToSheet(faces, sheets, last, to, line) && placed;
+				assert(placed);
+			}
+			return sheets;
+		}
+
+		void findHotPoints(const std::array<Face, kFaceCount>& faces, Sheets& sheets, const Sheets& standing) {
 			std::vector<Numbers> onEdges;
 			for (std::size_t index = 0; index < kFaceCount; ++index) {
-				sheets[index].hot = hotPoints(sheets[index].segments);
+				sheets[index].hot = hotPoints(sheets[index].segments, standing[index].segments);
 				const std::int64_t radius = std::abs(faces[index].height);
 				for (const Vec2i64& point : sheets[index].hot) {
 					if (std::abs(point.x) == radius || std::abs(point.y) == radius) {
@@ -164,7 +190,7 @@ namespace geometry::globe {
 			}
 			for (std::size_t index = 0; index < kFaceCount; ++index) {
 				std::vector<Vec2i64>& hot = sheets[index].hot;
-				if (hot.empty()) {
+				if (hot.empty() && standing[index].segments.empty()) {
 					continue;
 				}
 				for (const Numbers& numbers : onEdges) {
@@ -246,29 +272,8 @@ namespace geometry::globe {
 
 	IndexedCutLines cutLinesIndexed(const Planet& planet, std::span<const GroundLine> lines) {
 		const std::array<Face, kFaceCount> faces = facesOf(planet);
-		Sheets							   sheets;
-		for (const GroundLine& line : lines) {
-			const Numbers from = numbersOf(line.from);
-			const Numbers to = numbersOf(line.to);
-			if (!onPlanet(planet, from) || !onPlanet(planet, to)) {
-				throw std::invalid_argument("cutLines: a line ends at a place that isn't on this planet");
-			}
-			if ((Int128::product(from[0], to[0]) + Int128::product(from[1], to[1]) + Int128::product(from[2], to[2])).sign() <= 0) {
-				throw std::invalid_argument("cutLines: a line's ends are a quarter of the way round apart or more");
-			}
-			if (addToSheet(faces, sheets, from, to, line.line)) {
-				continue;
-			}
-			Numbers				  last = from;
-			[[maybe_unused]] bool placed = true;
-			for (const EdgeCrossing& crossing : EdgeCrossings(planet, from, to)) {
-				placed = addToSheet(faces, sheets, last, crossing.spot, line.line) && placed;
-				last = crossing.spot;
-			}
-			placed = addToSheet(faces, sheets, last, to, line.line) && placed;
-			assert(placed);
-		}
-		findHotPoints(faces, sheets);
+		Sheets							   sheets = sheetsOf(planet, faces, lines);
+		findHotPoints(faces, sheets, {});
 
 		HotPlaces				 hot = placesOf(faces, sheets);
 		std::vector<SourcedLink> found;
@@ -285,7 +290,7 @@ namespace geometry::globe {
 				for (std::size_t at = 0; at + 1 < chain.size(); ++at) {
 					const std::uint32_t start = placeOf[chain[at]];
 					const std::uint32_t end = placeOf[chain[at + 1]];
-					found.push_back({std::min(start, end), std::max(start, end), {sheet.lines[segment], start < end}});
+					found.push_back({std::min(start, end), std::max(start, end), {lines[sheet.lines[segment]].line, start < end}});
 				}
 			}
 		}
@@ -310,6 +315,83 @@ namespace geometry::globe {
 		for (const IndexedLink& link : cut.links) {
 			out.links.push_back({cut.places[link.from], cut.places[link.to], link.firstSource, link.sourceCount});
 		}
+		return out;
+	}
+
+	AddedLines
+	addLines(const Planet& planet, std::span<const GroundLine> fresh, std::span<const GroundLine> standing, std::span<const Place> cutAt) {
+		const std::array<Face, kFaceCount> faces = facesOf(planet);
+		Sheets							   sheets = sheetsOf(planet, faces, fresh);
+		const Sheets					   standingSheets = sheetsOf(planet, faces, standing);
+		findHotPoints(faces, sheets, standingSheets);
+
+		struct Run {
+			std::uint32_t line;
+			std::uint32_t sheet;
+			std::uint32_t segment;
+		};
+		using Chains = std::array<SnappedChains, kFaceCount>;
+		const auto snapped = [&](const Sheets& on, Chains& chains) {
+			std::vector<Run> runs;
+			for (std::uint32_t index = 0; index < kFaceCount; ++index) {
+				if (!on[index].segments.empty()) {
+					chains[index] = snapToHotPoints(on[index].segments, sheets[index].hot);
+				}
+				for (std::uint32_t segment = 0; segment < on[index].segments.size(); ++segment) {
+					runs.push_back({on[index].lines[segment], index, segment});
+				}
+			}
+			std::ranges::stable_sort(runs, {}, &Run::line);
+			return runs;
+		};
+		const auto placeAt = [&](const Run& run, std::uint32_t hot) {
+			const Numbers numbers = faces[run.sheet].numbers(sheets[run.sheet].hot[hot]);
+			return Place{numbers[0], numbers[1], numbers[2]};
+		};
+
+		AddedLines out;
+		Chains	   chains;
+		for (const Run& run : snapped(standingSheets, chains)) {
+			out.standing.starts.resize(run.line + 1, out.standing.places.size());
+			for (const std::uint32_t hot : chains[run.sheet].chain(run.segment)) {
+				out.standing.places.push_back(placeAt(run, hot));
+			}
+		}
+		out.standing.starts.resize(standing.size() + 1, out.standing.places.size());
+
+		for (std::size_t index = 0; index < kFaceCount; ++index) {
+			std::vector<Vec2i64>& hot = sheets[index].hot;
+			if (sheets[index].segments.empty()) {
+				continue;
+			}
+			for (const Place& place : cutAt) {
+				if (const Numbers numbers = numbersOf(place); faces[index].holds(numbers)) {
+					hot.push_back(faces[index].flat(numbers));
+				}
+			}
+			std::ranges::sort(hot);
+			hot.erase(std::ranges::unique(hot).begin(), hot.end());
+		}
+		std::vector<Run> runs = snapped(sheets, chains);
+		for (auto next = runs.begin(); next != runs.end();) {
+			const std::uint32_t line = next->line;
+			out.fresh.starts.resize(line + 1, out.fresh.places.size());
+			out.fresh.places.push_back(fresh[line].from);
+			// A line in several pieces lies on several sheets, each piece starting where one of the others ends.
+			const auto end = std::find_if(next, runs.end(), [&](const Run& run) { return run.line != line; });
+			for (; next != end; ++next) {
+				const auto from = std::find_if(next, end, [&](const Run& run) {
+					return placeAt(run, chains[run.sheet].chain(run.segment).front()) == out.fresh.places.back();
+				});
+				assert(from != end);
+				std::iter_swap(next, from);
+				for (const std::uint32_t hot : chains[next->sheet].chain(next->segment).subspan(1)) {
+					out.fresh.places.push_back(placeAt(*next, hot));
+				}
+			}
+			assert(out.fresh.places.back() == fresh[line].to);
+		}
+		out.fresh.starts.resize(fresh.size() + 1, out.fresh.places.size());
 		return out;
 	}
 

@@ -371,6 +371,7 @@ namespace {
 		);
 		Patched	   patched(planet);
 		const auto check = [&] {
+			patched.mesh.refreshWidths();
 			ASSERT_EQ(patched.mesh.validate(), "");
 			const PatchableMesh whole = wholeMesh(planet, patched.drawn);
 			ASSERT_EQ(whole.validate(), "");
@@ -472,6 +473,30 @@ TEST(GlobePatchableMesh, ChunksRoundAPole) {
 				   << " mm, latitude " << latitude << (overlapping ? ", overlapping" : ", touching");
 			}
 		}
+	}
+}
+
+// Ground made of outlines with long spokes, all over each other as looks from nearly the same spot are, and walls through
+// it. Every edge crosses many others, some of them within a millimetre or two of where others cross.
+TEST(GlobePatchableMesh, OutlinesAllOverEachOther) {
+	std::mt19937_64 random(21);
+	const Planet	planet(kEarthRadiusMillimeters);
+	for (const Spot& spot : {Spot{0.0, 10.0}, Spot{60.0, 40.0}, Spot{90.0, 0.0}, Spot{35.264389682754654, 45.0}, Spot{45.0, 0.0}}) {
+		const Frame						 frame(planet, placeAtLatitudeLongitude(planet, spot.latitude, spot.longitude));
+		std::vector<std::vector<Meters>> looks;
+		for (int look = 0; look < 8; ++look) {
+			const Meters eye{between(random, -2.0, 2.0), between(random, -2.0, 2.0)};
+			for (int corner = 0; corner < 24; ++corner) {
+				const double angle = corner * 2.0 * std::numbers::pi / 24;
+				if (corner == 0) {
+					looks.emplace_back();
+				}
+				looks.back().push_back(
+					eye + Meters{std::cos(angle), std::sin(angle)} * (corner % 2 == 0 ? between(random, 6.0, 12.0) : 1.5)
+				);
+			}
+		}
+		ASSERT_NO_FATAL_FAILURE(expectSameHoweverBuilt(planet, frame.origin(), looks, 12.0, random)) << "latitude " << spot.latitude;
 	}
 }
 
