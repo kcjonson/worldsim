@@ -364,17 +364,31 @@ namespace geometry::globe {
 		std::vector<std::int32_t>& /*scratch*/,
 		std::vector<std::pair<Vec2i64, Vec2i64>>& out
 	) const {
-		out.clear();
-		const std::array<Vec2i64, 4> corners{low, Vec2i64{high.x, low.y}, high, Vec2i64{low.x, high.y}};
-		for (const Segment& edge : mesh.meshEdgesNear(boxRound(mesh.globe(), placesOf(frame, corners)))) {
-			// Left seen from above is right by the flat tests.
-			const Vec2i64 from = frame.toMillimeters(edge.end);
-			const Vec2i64 to = frame.toMillimeters(edge.start);
-			if (std::max(from.x, to.x) >= low.x && std::min(from.x, to.x) <= high.x && std::max(from.y, to.y) >= low.y &&
-				std::min(from.y, to.y) <= high.y) {
-				out.emplace_back(from, to);
+		const bool isRead = read.eye == frame.origin() && read.epoch == mesh.epoch() && read.low.x <= low.x && read.low.y <= low.y &&
+							read.high.x >= high.x && read.high.y >= high.y;
+		if (!isRead) {
+			// Enough for the same look with its skirt on.
+			constexpr std::int64_t kMore = 2 * kSeenSkirtMm;
+			read = {
+				.eye = frame.origin(),
+				.epoch = mesh.epoch(),
+				.low = low - Vec2i64{kMore, kMore},
+				.high = high + Vec2i64{kMore, kMore},
+				.edges = std::move(read.edges),
+			};
+			read.edges.clear();
+			const std::array<Vec2i64, 4> corners{read.low, Vec2i64{read.high.x, read.low.y}, read.high, Vec2i64{read.low.x, read.high.y}};
+			for (const Segment& edge : mesh.meshEdgesNear(boxRound(mesh.globe(), placesOf(frame, corners)))) {
+				// Left seen from above is right by the flat tests.
+				read.edges.emplace_back(frame.toMillimeters(edge.end), frame.toMillimeters(edge.start));
 			}
 		}
+		out.clear();
+		std::ranges::copy_if(read.edges, std::back_inserter(out), [&](const std::pair<Vec2i64, Vec2i64>& edge) {
+			const auto& [from, to] = edge;
+			return std::max(from.x, to.x) >= low.x && std::min(from.x, to.x) <= high.x && std::max(from.y, to.y) >= low.y &&
+				   std::min(from.y, to.y) <= high.y;
+		});
 	}
 
 	SeenGround::SeenGround(const Planet& planet)
@@ -382,11 +396,11 @@ namespace geometry::globe {
 		  ground(planet, {.maxClearanceMillimeters = 1, .onlyGrows = true}) {} // nobody walks on it, so its widths should cost nothing
 
 	bool SeenGround::covers(const SeenShape& shape) {
-		return nav::sightShapeCovered(SeenGroundInFrame(ground, shape.frame), shape.outline, {0, 0}, coverScratch);
+		return nav::sightShapeCovered(SeenGroundInFrame(ground, shape.frame, edgesRead), shape.outline, {0, 0}, coverScratch);
 	}
 
 	nav::SightFrontier SeenGround::frontier(const SeenShape& shape, std::vector<Ring>& pieces) {
-		const SeenGroundInFrame seen(ground, shape.frame);
+		const SeenGroundInFrame seen(ground, shape.frame, edgesRead);
 		Vec2i64					low = shape.outline.front();
 		Vec2i64					high = low;
 		for (const Vec2i64& corner : shape.outline) {

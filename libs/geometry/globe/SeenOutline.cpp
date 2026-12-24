@@ -32,11 +32,26 @@ namespace geometry::globe {
 			return {std::llround(point.x), std::llround(point.y)};
 		}
 
-		// How far to push a side out, along `outward`, to cover the corners just outside it.
-		double pushOf(const Vec2i64& from, const glm::dvec2& along, double length, const glm::dvec2& outward, std::span<const Vec2i64> corners) {
+		// How far to push a side out, along `outward`, to cover the corners just outside it. The corners come by their x.
+		double pushOf(
+			const Vec2i64&			 from,
+			const Vec2i64&			 to,
+			const glm::dvec2&		 along,
+			double					 length,
+			const glm::dvec2&		 outward,
+			std::span<const Vec2i64> corners
+		) {
 			constexpr double kEnds = 3.0; // the corners at a side's own ends stay
-			double			 push = 0.0;
-			for (const Vec2i64& corner : corners) {
+			// No corner further from the side than this moves it.
+			constexpr std::int64_t kNear = kPushMillimeters + 1;
+			const auto [lowY, highY] = std::minmax(from.y, to.y);
+			const auto first = std::ranges::lower_bound(corners, std::min(from.x, to.x) - kNear, {}, &Vec2i64::x);
+			const auto last = std::ranges::upper_bound(corners, std::max(from.x, to.x) + kNear, {}, &Vec2i64::x);
+			double	   push = 0.0;
+			for (const Vec2i64& corner : std::ranges::subrange(first, last)) {
+				if (corner.y < lowY - kNear || corner.y > highY + kNear) {
+					continue;
+				}
 				const glm::dvec2 offset = asDoubles(corner - from);
 				const double	 at = glm::dot(offset, along);
 				const double	 needed = glm::dot(offset, outward) + kClearMillimeters;
@@ -83,7 +98,8 @@ namespace geometry::globe {
 			while (outerCount < piece.size() && cornerAt(piece[outerCount]) < count) {
 				++outerCount;
 			}
-			if (const std::size_t last = cornerAt(piece[outerCount - 1]); last < count && outerCount < piece.size() && isOn(piece[outerCount], last)) {
+			if (const std::size_t last = cornerAt(piece[outerCount - 1]);
+				last < count && outerCount < piece.size() && isOn(piece[outerCount], last)) {
 				cut.endSide = last;
 				++outerCount;
 			}
@@ -100,6 +116,8 @@ namespace geometry::globe {
 		if (!simpleAround(straight, {0, 0})) {
 			straight = outline;
 		}
+		std::vector<Vec2i64> byX(corners.begin(), corners.end());
+		std::ranges::sort(byX, {}, &Vec2i64::x);
 		struct Side {
 			glm::dvec2 outward;
 			double	   push = 0.0;
@@ -112,7 +130,7 @@ namespace geometry::globe {
 			const double	 length = std::sqrt(glm::dot(way, way));
 			const glm::dvec2 along = way / length;
 			const glm::dvec2 outward{along.y, -along.x};
-			sides.push_back({outward, pushOf(straight[side], along, length, outward, corners)});
+			sides.push_back({outward, pushOf(straight[side], straight[(side + 1) % count], along, length, outward, byX)});
 		}
 		Ring pushed = straight;
 		for (std::size_t corner = 0; corner < count; ++corner) {
@@ -126,11 +144,12 @@ namespace geometry::globe {
 			const double	 turn = before.outward.x * after.outward.y - before.outward.y * after.outward.x;
 			glm::dvec2		 move = std::max(before.push, after.push) * (before.push < after.push ? after.outward : before.outward);
 			if (std::abs(turn) >= kLeastTurn) {
-				move = glm::dvec2{
-						   before.push * after.outward.y - after.push * before.outward.y,
-						   after.push * before.outward.x - before.push * after.outward.x
-					   } /
-					   turn;
+				move =
+					glm::dvec2{
+						before.push * after.outward.y - after.push * before.outward.y,
+						after.push * before.outward.x - before.push * after.outward.x
+					} /
+					turn;
 			}
 			pushed[corner] = pushed[corner] + rounded(move);
 		}
@@ -153,7 +172,8 @@ namespace geometry::globe {
 		std::vector<Cut> cuts;
 		for (const Ring& piece : pieces) {
 			Cut cut = cutOf(piece, outline);
-			if (!cuts.empty() && cut.startSide && cut.startSide == cuts.back().endSide && goesAlong(cuts.back().outer.back(), cut.outer.front())) {
+			if (!cuts.empty() && cut.startSide && cut.startSide == cuts.back().endSide &&
+				goesAlong(cuts.back().outer.back(), cut.outer.front())) {
 				Cut& before = cuts.back();
 				before.outer.pop_back();
 				before.outer.insert(before.outer.end(), cut.outer.begin() + 1, cut.outer.end());

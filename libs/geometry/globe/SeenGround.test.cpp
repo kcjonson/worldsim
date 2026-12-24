@@ -152,7 +152,8 @@ TEST(SeenGround, HoldsWhatTheFlatRecordDoes) {
 			}
 			std::vector<std::pair<Vec2i64, Vec2i64>> edges;
 			std::vector<std::int32_t>				 scratch;
-			SeenGroundInFrame(seen.mesh(), eye).meshEdgesNear({-kSight, -kSight}, {kSight, kSight}, scratch, edges);
+			SeenEdgesRead read;
+			SeenGroundInFrame(seen.mesh(), eye, read).meshEdgesNear({-kSight, -kSight}, {kSight, kSight}, scratch, edges);
 			edgesRead += static_cast<std::int64_t>(edges.size());
 
 			// Grown by as much as this one, so that the two areas can be compared; the game grows a flat look by kSeenSkirtMm.
@@ -757,7 +758,8 @@ TEST(SeenGround, GroundCoversAnOutlineInAFrame) {
 	const SeenShape disc = discRound(planet, placeAtLatitudeLongitude(planet, 60.0, 40.0), kSight);
 	SeenGround		seen(planet);
 	seen.add(disc.frame, std::span(&disc.outline, 1));
-	const SeenGroundInFrame inFrame(seen.mesh(), disc.frame);
+	SeenEdgesRead read;
+	const SeenGroundInFrame inFrame(seen.mesh(), disc.frame, read);
 	EXPECT_TRUE(inFrame.groundCovers(sightPolygon({5'000, 0}, 20'000)));
 	EXPECT_FALSE(inFrame.groundCovers(sightPolygon({15'000, 0}, 20'000)));
 }
