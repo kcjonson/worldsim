@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <numbers>
 
 namespace world_sim::walk {
 
@@ -15,7 +16,31 @@ namespace world_sim::walk {
 		constexpr double kPanSpeed = 200.0; // the game scene's
 		constexpr double kEasing = 10.0;
 		constexpr double kSettledMeters = 1e-3;
-		constexpr double kPoleMeters = 2.0;
+
+		// Between the rock and the edge of the view at the stop: this share of the view's height, or as far as shows it whole.
+		constexpr double kStopShare = 0.05;
+		constexpr double kStopMeters = 1.5;
+
+		struct Angles {
+			double latitude;
+			double longitude;
+		};
+		Angles anglesOf(const glm::dvec3& direction) {
+			return {std::atan2(direction.z, std::hypot(direction.x, direction.y)), std::atan2(direction.y, direction.x)};
+		}
+		glm::dvec3 directionAt(const Angles& angles) {
+			const double ring = std::cos(angles.latitude);
+			return {ring * std::cos(angles.longitude), ring * std::sin(angles.longitude), std::sin(angles.latitude)};
+		}
+
+		glm::dvec3 movedBy(const glm::dvec3& direction, const glm::dvec2& radians) {
+			constexpr double kNearestPole = std::numbers::pi / 2.0 - 1e-9;
+			const Angles	 at = anglesOf(direction);
+			return directionAt(
+				{.latitude = std::clamp(at.latitude - radians.y, -kNearestPole, kNearestPole),
+				 .longitude = at.longitude + radians.x / std::cos(at.latitude)}
+			);
+		}
 
 	} // namespace
 
@@ -24,11 +49,28 @@ namespace world_sim::walk {
 		target = middle;
 	}
 
-	void WalkCamera::move(const glm::dvec2& way, double seconds, double radiusMeters) {
-		const worldview::globe::GroundCamera flat({.above = target, .radiusMeters = radiusMeters});
-		const glm::dvec3					 next = flat.directionAt(way * (kPanSpeed / level * seconds));
-		if (std::sqrt(next.x * next.x + next.y * next.y) * radiusMeters > kPoleMeters) {
-			target = next;
+	glm::dvec2 WalkCamera::speedFor(const glm::dvec2& way) const {
+		return way * (kPanSpeed / level);
+	}
+
+	void WalkCamera::move(const glm::dvec2& meters, double radiusMeters) {
+		target = movedBy(target, meters / radiusMeters);
+	}
+
+	void WalkCamera::shift(const glm::dvec2& meters, double radiusMeters) {
+		middle = movedBy(middle, meters / radiusMeters);
+		target = movedBy(target, meters / radiusMeters);
+	}
+
+	void WalkCamera::keepOffPoles(double radiusMeters, double viewportHeight) {
+		const double height = viewportHeight / (kPixelsPerMeter * level);
+		const double stop = height / 2.0 - std::max(kStopMeters, height * kStopShare);
+		const double furthest = std::numbers::pi / 2.0 - std::max(stop, 0.0) / radiusMeters;
+		for (glm::dvec3* direction : {&middle, &target}) {
+			const Angles at = anglesOf(*direction);
+			if (std::abs(at.latitude) > furthest) {
+				*direction = directionAt({.latitude = std::copysign(furthest, at.latitude), .longitude = at.longitude});
+			}
 		}
 	}
 
