@@ -188,6 +188,8 @@ TEST(SeenGround, HoldsWhatTheFlatRecordDoes) {
 	EXPECT_GT(samples, 2'000);
 	EXPECT_LT(worst, 0.5);
 	EXPECT_GE(seenAgain, looks * 9 / 10);
+	// These houses are turned, so flat has the corners along walls that straightening takes out here.
+	EXPECT_LT(triangles, flatTriangles / 2);
 	std::printf(
 		"[seen ground] %d looks, %d samples; %.0f m2 seen, at most %.4f m2 (%.5f%%) more or less than flat; pieces %d, flat %d; "
 		"edges read %lld, flat %lld; lines cut %lld; triangles %zu, flat %zu; %d looks taken again found nothing\n",
