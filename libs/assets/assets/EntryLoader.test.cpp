@@ -1515,7 +1515,7 @@ TEST_F(WorkLoaderTest, MarkedWorkIsNoLegOfAGathering) {
 TEST_F(WorkLoaderTest, RowsNestInTheOrderWrittenAndAnotherFilesRowGoesUnderItsParentAfterThem) {
 	write("config/work/tree.xml", R"(<colonyWork>
   <row id="hauling" label="Hauling">
-    <row id="stock" label="Stock"><row id="stock_food" label="Food"/></row>
+    <row id="stock" label="Stock"><row id="stock_food" label="Food" doing="storing food"/></row>
     <row id="supply" label="Supply"><row id="supply_sites" label="Build sites"/></row>
   </row>
   <row id="recreation" label="Recreation"/>
@@ -1540,6 +1540,8 @@ TEST_F(WorkLoaderTest, RowsNestInTheOrderWrittenAndAnotherFilesRowGoesUnderItsPa
 	EXPECT_EQ(library.workRows[kiln.index].parent, supply);
 	EXPECT_EQ(library.workRows[supply.index].branchEnd, supply.index + 4) << "its own row, two under it, and one under those";
 	EXPECT_EQ(library.workRows[library.findWorkRow("stock_food").index].branchEnd, library.findWorkRow("stock_food").index + 1);
+	EXPECT_EQ(library.workRows[library.findWorkRow("stock_food").index].doing, "storing food");
+	EXPECT_EQ(library.workRows[kiln.index].doing, "at work: Kiln");
 }
 
 TEST_F(WorkLoaderTest, ATaskFallsUnderTheNarrowestMatchThatFitsItElseItsEntrysCategory) {
@@ -1609,6 +1611,7 @@ TEST_F(WorkLoaderTest, RowMistakesNameTheRowAndWhatIsWrong) {
 		{R"(<row id="b" label="B"><match work="  "/></row>)",
 		 "<row id=\"b\"> <match> work must be a work entry's id, or several, got \"  \""},
 		{R"(<row id="b" label=" "/>)", "<row id=\"b\"> label must be a label, got \" \""},
+		{R"(<row id="b" label="B" doing=" "/>)", "<row id=\"b\"> doing must be what somebody at it is doing, got \" \""},
 		{R"(<row id="b" label="B"><match work="w" cut="chop"/></row>)", "<row id=\"b\"> <match> cut \"chop\" names no mark"},
 		{R"(<row id="b" label="B"><match work="w" itemCategory="Wood"/></row>)",
 		 "<row id=\"b\"> <match> itemCategory must be one of RawMaterial, Food, Tool, Furniture, Clothing, got \"Wood\""},
