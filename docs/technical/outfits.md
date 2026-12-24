@@ -199,12 +199,12 @@ A condition that asks for a kind of work holds from when they are about to do a 
 
 It is measured from the job and not from where they stand, so they dress before they walk 60 m to it and not after the first tree. What is cut counts where it stands, wherever the goods go, and each tree once, however many storage containers want its wood.
 
-It goes on until the last of it is done, however little is left. It ends when they set off on other work and no more of it is near that work or themselves, when that other work is a real stretch itself, or after `idleHours` with nothing to do. Carrying one log between two trees doesn't end it. The numbers are on the `<changeClothes>` of `assets/config/behaviors/human/dressing.xml`.
+It goes on until the last of it is done, however little is left. It ends when they set off on other work and no more of it is near that work, the goods they are to haul for it, or themselves, when that other work is a real stretch itself, or after `idleHours` with nothing to do. Carrying one log between two trees doesn't end it. The numbers are on the `<changeClothes>` of `assets/config/behaviors/human/dressing.xml`.
 
 ### The garments
 
 - What they have on and carry, and what is theirs anywhere, which they always know the place of.
-- What nobody owns, lying about or in storage they may take from, that they have seen. Whether they can have one they have seen is asked of the same check any fetching goes through (`outlookOnFetching`), so a garment another colonist has claimed, or with no way to it, is out.
+- What nobody owns and nobody else was told to wear, lying about or in storage they may take from, that they have seen. Whether they can have one they have seen is asked of the same check any fetching goes through (`outlookOnFetching`), so a garment another colonist has claimed, or with no way to it, is out.
 - The nearest of each kind and material is enough. For the reasons, the nearest of each kind that is too far, unseen, or somebody else's is given too, and never chosen.
 - What they were told to wear, wherever it is. It becomes theirs as they choose. If another colonist has it on, that one takes it off when they next look, and leaves it where they stand.
 

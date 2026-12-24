@@ -312,6 +312,30 @@ namespace ecs::test {
 			EXPECT_TRUE(runUntil([&] { return hasOn(ada, gloves); }, 40000));
 		}
 
+		// Back at the container with the first load, she is 60 m from the trees still to cut and is sent for a pile among them.
+		TEST_F(ChoosingClothesTest, HaulingAPileFromAmongTheTreesToAFarContainerIsNoReasonToChangeBack) {
+			world->registerSystem<StorageGoalSystem>();
+			dress(ada);
+			const EntityID gloves = store(wardrobe({6.0F, 0.0F}), "Gloves");
+			when("activity", outfitOf("Felling", {{ClothingSlot::Hands, "Gloves"}}), "fell_trees");
+			const EntityID box = stoneStore({0.0F, 4.0F}, 20);
+			for (const float across : {0.0F, 4.0F, 8.0F}) {
+				realTree(ada, {60.0F, across});
+			}
+			ASSERT_TRUE(runUntil([&] { return inventoryOf(box).hasItem("Stone"); }, 40000));
+			ASSERT_TRUE(hasOn(ada, gloves));
+			land(makeGoods(*world, "Stone", 1), kLanding + glm::vec2{60.0F, 2.0F});
+			remember(ada, {60.0F, 2.0F}, "Stone", assets::CapabilityType::Carryable);
+			bool hauled = false;
+			bool bare = false;
+			ASSERT_TRUE(runUntil([&] {
+				hauled = hauled || isRunning(ada, "haul_from_pile");
+				bare = bare || !hasOn(ada, gloves);
+				return hauled && performs(ada, "human/chop");
+			}, 40000));
+			EXPECT_FALSE(bare);
+		}
+
 		TEST_F(ChoosingClothesTest, ATreeThereIsNoWayToHoldsNoStretchOpen) {
 			meshGround();
 			dress(ada);
@@ -521,6 +545,33 @@ namespace ecs::test {
 			const EntityID without = whereIs(gloves).holder == ada ? ben : ada;
 			EXPECT_FALSE(isChanging(*world, without));
 			EXPECT_EQ(answer(without, ClothingSlot::Hands).notWorn->why, outfits::WhyNot::SomebodyElses);
+		}
+
+		// Ben has a tree to finish before he goes for the pair he was told to wear, and until then nobody owns it.
+		TEST_F(ChoosingClothesTest, APairAnotherWasToldToWearNeitherHidesOneLikeItNorCountsAsOneTheyCouldHave) {
+			dress(ada);
+			const EntityID ben = createColonist({30.0F, 0.0F});
+			dress(ben);
+			const EntityID cleo = createColonist({8.0F, 0.0F});
+			dress(cleo);
+			const EntityID box = wardrobe({6.0F, 0.0F});
+			remember(cleo, {6.0F, 0.0F}, "Wardrobe", assets::CapabilityType::Storage);
+			const EntityID bens = store(box, "Gloves");
+			realTreeToChop(ben, {32.0F, 0.0F});
+			ASSERT_TRUE(runUntil([&] { return isRunning(ben, "cut_marked"); }));
+			colony().tellToWear(ben, {.item = bens, .slots = {ClothingSlot::Hands}});
+
+			const outfits::OutfitId gloved = outfitOf("Gloved", {{ClothingSlot::Hands, "Gloves"}});
+			colony().assign(ada, gloved);
+			ASSERT_TRUE(runUntil([&] { return slotAnswersOf(*world, ada) != nullptr; }));
+			EXPECT_EQ(whyNot(ada, ClothingSlot::Hands, "gloves"), "no gloves but Ben's");
+			const EntityID madeLater = store(box, "Gloves");
+			EXPECT_TRUE(runUntil([&] { return hasOn(ada, madeLater); }, 500)) << "with his alone when she first looked";
+
+			const EntityID besideHis = store(box, "Gloves");
+			colony().assign(cleo, gloved);
+			EXPECT_TRUE(runUntil([&] { return hasOn(cleo, besideHis); }, 500)) << "with his there too when she first looked";
+			EXPECT_EQ(ownerOf(*world, bens), kInvalidEntity) << "he looked before they had chosen";
 		}
 
 		TEST_F(ChoosingClothesTest, ToldToWearACoatAnotherHasOnTheOtherTakesItOffForThem) {

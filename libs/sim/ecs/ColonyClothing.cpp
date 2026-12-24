@@ -152,8 +152,7 @@ namespace ecs {
 					const bool	   onThem = stack.holder == colonist || (pack != nullptr && pack->colonist == colonist);
 					const auto*	   at = world.getComponent<Location>(stack.holder);
 					const double   meters = onThem ? 0.0 : at != nullptr ? world::distanceMeters(here->point, at->point) : std::numeric_limits<double>::max();
-					const EntityID told = colony.toldToWear(stack.uniqueItem);
-					const EntityID whose = told != kInvalidEntity ? told : whoseToWear(world, spokenFor, stack.uniqueItem, stack.holder);
+					const EntityID whose = whoseToWear(world, spokenFor, stack.uniqueItem, stack.holder);
 					if (whose != kInvalidEntity && whose != colonist) {
 						if (findings.nearestOwner == kInvalidEntity || meters < findings.ownersMeters) {
 							findings.nearestOwner = whose;
@@ -274,6 +273,10 @@ namespace ecs {
 	EntityID whoseToWear(
 		const World& world, const std::vector<std::pair<EntityID, EntityID>>& spokenFor, EntityID item, EntityID holder
 	) {
+		const outfits::ColonyOutfits* colony = colonyOutfits(world);
+		if (const EntityID told = colony != nullptr ? colony->toldToWear(item) : kInvalidEntity; told != kInvalidEntity) {
+			return told;
+		}
 		if (const EntityID owner = ownerOf(world, item); owner != kInvalidEntity) {
 			return owner;
 		}

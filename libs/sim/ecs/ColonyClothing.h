@@ -60,8 +60,8 @@ namespace ecs {
 
 	/// The garments other colonists than `colonist` are to put on, each with who is.
 	[[nodiscard]] std::vector<std::pair<EntityID, EntityID>> garmentsSpokenFor(const World& world, EntityID colonist);
-	/// Whose `item`, which `holder` has, is to wear: its owner's, or of a shared one whoever has it on them or is to put
-	/// it on (`spokenFor`). kInvalidEntity for one anybody may have.
+	/// Whose `item`, which `holder` has, is to wear: that of whoever was told to wear it, or else its owner's, or of a shared
+	/// one whoever has it on them or is to put it on (`spokenFor`). kInvalidEntity for one anybody may have.
 	[[nodiscard]] EntityID whoseToWear(
 		const World& world, const std::vector<std::pair<EntityID, EntityID>>& spokenFor, EntityID item, EntityID holder
 	);

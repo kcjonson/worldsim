@@ -49,8 +49,6 @@ add_library(world-sim-game STATIC
     scenes/game/ui/models/ResourcesModel.cpp
     scenes/game/ui/models/OwnedElsewhereModel.cpp
     scenes/game/ui/models/ThoughtLogModel.cpp
-    # Game scene UI - clothing
-    scenes/game/ui/clothing/CopyClothingMenu.cpp
     # Game scene UI - dialogs
     scenes/game/ui/dialogs/ColonistDetailsDialog.cpp
     scenes/game/ui/dialogs/ColonistDetailsModel.cpp

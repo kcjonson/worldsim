@@ -440,7 +440,7 @@ namespace ecs {
 			std::erase_if(chosen.activities, [&](RowHandle held) {
 				return isElsewhere(held) &&
 					   (anotherStretch ||
-						workNear(decision, {.row = held, .places = {there, decision.position}, .haulsFrom = haulsFrom, .enough = 1.0F}) <= 0.0F);
+						workNear(decision, {.row = held, .places = {there, haulsFrom, decision.position}, .haulsFrom = haulsFrom, .enough = 1.0F}) <= 0.0F);
 			});
 		}
 	}
@@ -639,8 +639,7 @@ namespace ecs {
 			if (!wouldDo(kind.first) || std::ranges::find(lacking.offered, kind) != lacking.offered.end() || at == nullptr) {
 				return;
 			}
-			const EntityID told = colony.toldToWear(stack.uniqueItem);
-			const EntityID whose = told != kInvalidEntity ? told : whoseToWear(*world, spokenFor, stack.uniqueItem, stack.holder);
+			const EntityID whose = whoseToWear(*world, spokenFor, stack.uniqueItem, stack.holder);
 			const float	   meters = metersApart(decision.position, at->point);
 			if ((whose == kInvalidEntity || whose == decision.entity) && meters <= lacking.farthest &&
 				mayTake(*world, decision.entity, stack.holder) && knowsPlaceOf(*world, decision.entity, stack.uniqueItem, stack.holder)) {
