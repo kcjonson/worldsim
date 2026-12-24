@@ -6,6 +6,7 @@
 #include "../visibility/Visibility.h"
 #include "Arrangement.h"
 #include "PlaceSamples.test.h"
+#include "SightBodies.h"
 
 #include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
@@ -62,7 +63,7 @@ namespace geometry::globe {
 
 		struct Solids {
 			std::vector<std::vector<Place>> rings;	   // of nav: both structures' solids, then the pieces
-			std::vector<Segment>			outline;   // of sight
+			std::vector<SightBody>			toSight;   // each structure's outline, then the pieces
 			std::size_t						walls = 0; // how many of the rings are structures' own
 		};
 
@@ -71,7 +72,9 @@ namespace geometry::globe {
 		class Site {
 		  public:
 			Site(const Planet& planet, const Frame& frame, double halfWindowMillimeters, const Solids& solids)
-				: frame(frame) {
+				: planet(planet),
+				  frame(frame),
+				  bodies(planet) {
 				std::vector<GroundLine> lines;
 				const auto				addRing = [&](const std::vector<Place>& ring, std::int64_t name) {
 					 for (std::size_t corner = 0; corner < ring.size(); ++corner) {
@@ -101,16 +104,17 @@ namespace geometry::globe {
 				for (const Ring& ring : flat) {
 					input.polygons.push_back({.ring = ring, .blocked = true, .provenanceId = -1});
 				}
-				for (const Segment& edge : solids.outline) {
-					occluders.push_back({flatOf(edge.start), flatOf(edge.end)});
+				for (const SightBody& body : solids.toSight) {
+					bodies.add(body);
+					for (const Segment& edge : body.edges) {
+						occluders.push_back({flatOf(edge.start), flatOf(edge.end)});
+					}
 				}
 				navMesh = nav::buildNavMesh(input);
 			}
 
-			Vec2i64 flatOf(const Place& place) const {
-				const glm::dvec2 meters = frame.toMeters(place);
-				return {roundHalfUp(meters.x * 1000.0), roundHalfUp(meters.y * 1000.0)};
-			}
+			Vec2i64 flatOf(const Place& place) const { return frame.toMillimeters(place); }
+			Place	placeOf(const Vec2i64& point) const { return frame.toPlace(point); }
 
 			// The open ground `point` is on, or nothing for one in a solid, on an edge, or outside the window. Two points on the
 			// same ground have the same number, and nothing however thin gets from one ground to another.
@@ -141,6 +145,20 @@ namespace geometry::globe {
 			}
 
 			Ring seenFrom(const Vec2i64& eye) const { return computeVisibilityPolygon(eye, 30'000, occluders); }
+
+			// The same look as the game takes it, in the eye's own frame, with the faces that look away left out.
+			struct Look {
+				Frame frame;
+				Ring  seen;
+
+				bool holds(const Place& place) const {
+					return pointInPolygon(frame.toMillimeters(place), seen) != PointInPolygon::Outside;
+				}
+			};
+			Look lookFrom(const Vec2i64& eye) const {
+				const Frame own(planet, frame.toPlace(eye));
+				return {own, computeVisibilityPolygon({0, 0}, 30'000, bodies.facing(own, 30'000).edges)};
+			}
 
 			std::vector<Ring>			 flat; // nav's solids
 			std::vector<OccluderSegment> occluders;
@@ -197,7 +215,9 @@ namespace geometry::globe {
 				}
 			}
 
+			Planet						planet;
 			Frame						frame;
+			SightBodies					bodies;
 			Ring						window;
 			std::optional<HalfEdgeMesh> mesh;
 			std::vector<bool>			open;
@@ -293,8 +313,9 @@ namespace geometry::globe {
 					out.rings.push_back(placesOf(structure.frame, ring));
 				}
 				toSight.push_back(structure.withOpenWindows());
+				SightBody& body = out.toSight.emplace_back();
 				for (const OutlineEdge& edge : toSight.back().outline()) {
-					out.outline.push_back({structure.frame.toPlace(edge.from), structure.frame.toPlace(edge.to)});
+					body.edges.push_back({structure.frame.toPlace(edge.from), structure.frame.toPlace(edge.to)});
 				}
 			}
 			out.walls = out.rings.size();
@@ -302,8 +323,9 @@ namespace geometry::globe {
 				out.rings.push_back(std::move(piece));
 			}
 			for (const std::vector<Place>& piece : piecesOf(meeting, toSight, joining)) {
+				SightBody& body = out.toSight.emplace_back();
 				for (std::size_t corner = 0; corner < piece.size(); ++corner) {
-					out.outline.push_back({piece[corner], piece[(corner + 1) % piece.size()]});
+					body.edges.push_back({piece[corner], piece[(corner + 1) % piece.size()]});
 				}
 			}
 			return out;
@@ -357,7 +379,8 @@ namespace geometry::globe {
 				addSpot(spot);
 			}
 			for (const Spot& eye : spots) {
-				const Ring seen = site.seenFrom(eye.point);
+				const Ring		 seen = site.seenFrom(eye.point);
+				const Site::Look look = site.lookFrom(eye.point);
 				for (const Spot& target : spots) {
 					if (eye.ground == target.ground) {
 						continue;
@@ -367,6 +390,9 @@ namespace geometry::globe {
 					}
 					if (pointInPolygon(target.point, seen) != PointInPolygon::Outside) {
 						return "the seen area gets through";
+					}
+					if (look.holds(site.placeOf(target.point))) {
+						return "a look in the eye's own frame gets through";
 					}
 				}
 			}
