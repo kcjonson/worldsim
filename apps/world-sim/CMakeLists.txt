@@ -48,6 +48,12 @@ add_library(world-sim-game STATIC
     # Game scene UI - dialogs
     scenes/game/ui/dialogs/ColonistDetailsDialog.cpp
     scenes/game/ui/dialogs/ColonistDetailsModel.cpp
+    scenes/game/ui/dialogs/ConditionsDialog.cpp
+    scenes/game/ui/dialogs/ConditionsModel.cpp
+    scenes/game/ui/dialogs/conditions/ConditionHoursMenu.cpp
+    scenes/game/ui/dialogs/conditions/ConditionOutfitMenu.cpp
+    scenes/game/ui/dialogs/conditions/ConditionPicker.cpp
+    scenes/game/ui/dialogs/conditions/ConditionRow.cpp
     scenes/game/ui/dialogs/CraftingDialog.cpp
     scenes/game/ui/dialogs/CraftingDialogModel.cpp
     scenes/game/ui/dialogs/DialogSize.cpp
@@ -258,6 +264,7 @@ if(BUILD_TESTING)
         scenes/game/ui/adapters/TaskRowText.test.cpp
         scenes/game/ui/adapters/TimeAdapter.test.cpp
         scenes/game/ui/dialogs/ColonistDetailsModel.test.cpp
+        scenes/game/ui/dialogs/ConditionsModel.test.cpp
         scenes/game/ui/dialogs/CraftingDialogModel.test.cpp
         scenes/game/ui/dialogs/StorageConfigDialogModel.test.cpp
         scenes/game/ui/dialogs/WorkPrioritiesModel.test.cpp

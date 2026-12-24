@@ -27,6 +27,8 @@ namespace world_sim {
 		static constexpr int kNewFromHour = 22;
 		static constexpr int kNewToHour = 6;
 
+		[[nodiscard]] static std::string clockOf(int hour); // "06:00"
+
 		explicit ConditionsModel(std::span<const assets::WorkRow> newWorkRows)
 			: workRows(newWorkRows) {}
 
@@ -40,6 +42,7 @@ namespace world_sim {
 
 		struct Row {
 			outfits::ConditionId	 id{};
+			std::string				 definition;
 			std::string				 statement;
 			std::vector<std::string> outfitNames;
 			Difference				 difference = Difference::None; // from the colony's, in a colonist's list
@@ -106,8 +109,8 @@ namespace world_sim {
 		// Every condition there is, by group. A search finds the ones that say it, unfolded, under their groups and the rows
 		// they are in.
 		[[nodiscard]] std::vector<Offer> offers(std::string_view search) const;
-		// Only the kinds of work, for a condition that has one.
-		[[nodiscard]] std::vector<Offer> workOffers(std::string_view search) const;
+		// Only the kinds of work, for the condition `id` to have another.
+		[[nodiscard]] std::vector<Offer> workOffers(outfits::ConditionId id, std::string_view search) const;
 		void							 toggleFold(const std::string& key);
 
 	  private:

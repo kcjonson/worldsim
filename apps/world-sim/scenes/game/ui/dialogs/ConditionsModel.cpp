@@ -1,8 +1,8 @@
 #include "ConditionsModel.h"
 
-#include "scenes/game/ui/adapters/ColonistAdapter.h"
-
 #include <ecs/ColonyClothing.h>
+#include <ecs/ColonyMembership.h>
+#include <ecs/components/Colonist.h>
 #include <ecs/systems/TimeSystem.h>
 
 #include <algorithm>
@@ -54,11 +54,15 @@ namespace world_sim {
 
 	} // namespace
 
+	std::string ConditionsModel::clockOf(int hour) {
+		return std::format("{:02}:00", hour);
+	}
+
 	bool ConditionsModel::refresh(ecs::World& world) {
 		colony = ecs::colonyOutfits(world);
 		std::vector<Colonist> now;
-		for (const adapters::ColonistData& each : adapters::getColonists(world)) {
-			now.push_back({.id = each.id, .name = each.name});
+		for (auto [entity, each, member] : world.view<ecs::Colonist, ecs::ColonyMember>()) {
+			now.push_back({.id = entity, .name = each.name});
 		}
 		const bool samePeople = now == people;
 		people = std::move(now);
@@ -99,6 +103,7 @@ namespace world_sim {
 			const ClothingCondition* definition = colony->definitions().find(condition.definition);
 			Row						 row{
 									 .id = condition.id,
+									 .definition = condition.definition,
 									 .statement = statementOf(condition),
 									 .difference = difference,
 									 .isOwn = isOwn,
@@ -145,7 +150,7 @@ namespace world_sim {
 			return filledIn(
 				definition->label,
 				kHours,
-				std::format("{:02}:00 and {:02}:00", static_cast<int>(condition.fromHour), static_cast<int>(condition.toHour))
+				clockOf(static_cast<int>(condition.fromHour)) + " and " + clockOf(static_cast<int>(condition.toHour))
 			);
 		}
 		return definition->label;
@@ -252,13 +257,18 @@ namespace world_sim {
 	}
 
 	void ConditionsModel::copyTo(const std::vector<ecs::EntityID>& others) {
+		if (!colonist.has_value()) {
+			return; // gone since the player ticked the others
+		}
 		for (const ecs::EntityID other : others) {
 			colony->copyClothing(*colonist, other);
 		}
 	}
 
 	void ConditionsModel::sameAsEveryone() {
-		colony->sameAsColony(*colonist);
+		if (colonist.has_value()) {
+			colony->sameAsColony(*colonist);
+		}
 	}
 
 	bool ConditionsModel::isListed(const ClothingCondition& definition, const std::string& work) const {
@@ -345,12 +355,11 @@ namespace world_sim {
 		return all;
 	}
 
-	std::vector<ConditionsModel::Offer> ConditionsModel::workOffers(std::string_view search) const {
+	std::vector<ConditionsModel::Offer> ConditionsModel::workOffers(ConditionId id, std::string_view search) const {
 		std::vector<Offer> all;
-		for (const ClothingCondition& definition : colony->definitions().all) {
-			if (definition.asks == ConditionAsks::Work) {
-				addWorkOffers(all, definition, 0, search);
-			}
+		const Row*		   condition = row(id);
+		if (const ClothingCondition* definition = condition != nullptr ? colony->definitions().find(condition->definition) : nullptr) {
+			addWorkOffers(all, *definition, 0, search);
 		}
 		return all;
 	}
