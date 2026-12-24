@@ -142,9 +142,8 @@ namespace {
 				today->draw(viewport(), camera.zoom());
 				return;
 			}
-			if (prepareNew()) {
-				drawNew();
-			}
+			prepareNew();
+			drawNew();
 		}
 
 		std::string exportState() const override { return describe(); }
@@ -183,13 +182,14 @@ namespace {
 
 		void goTo(const geometry::globe::Place& place) { camera.lookAt(glm::dvec3(geometry::globe::directionOf(place))); }
 
-		// Where the camera is, for the chunks in view; false while there are none to draw.
-		bool prepareNew() {
+		// The chunks in view that are made, for the camera where it is.
+		void prepareNew() {
 			const worldview::globe::GroundCamera ground = camera.ground(radiusMeters, glm::dvec2(viewport()));
 			const auto							 names = chunks->inView(ground);
 			shown = chunks->pictures(names);
-			isComplete = shown.size() == names.size();
-			return !shown.empty();
+			// Those made last frame may not all have gone to the graphics card.
+			isComplete =
+				shown.size() == names.size() && std::ranges::all_of(shown, [&](const auto& chunk) { return renderer->has(*chunk); });
 		}
 
 		void drawNew() {
@@ -302,6 +302,7 @@ namespace {
 			return {std::atan2(at.z, std::sqrt(at.x * at.x + at.y * at.y)) * kDegrees, std::atan2(at.y, at.x) * kDegrees};
 		}
 
+		// `failed` names chunks that couldn't be made, for which `complete` stays false.
 		std::string describe() const {
 			std::array<char, 512> text{};
 			const glm::dvec2	  at = latitudeLongitude();
@@ -334,6 +335,14 @@ namespace {
 						chunk.waterBytes
 					);
 					out += text.data();
+				}
+			}
+			out += "],\"failed\":[";
+			if (chunks) {
+				for (const auto& [name, why] : chunks->failures()) {
+					out += out.back() == '[' ? "" : ",";
+					out += R"({"band":)" + std::to_string(name.band) + R"(,"number":)" + std::to_string(name.number) + R"(,"why":")" +
+						   world_sim::jsonEscape(why) + R"("})";
 				}
 			}
 			return out + "]}";

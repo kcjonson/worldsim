@@ -13,6 +13,7 @@
 #include <mutex>
 #include <set>
 #include <stop_token>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -34,6 +35,9 @@ namespace world_sim::walk {
 
 		// Those of the chunks in view that are made, and from now on the others are being.
 		std::vector<std::shared_ptr<const worldview::globe::ChunkPicture>> pictures(const std::vector<world::globe::ChunkName>& wanted);
+
+		// Those that couldn't be made, and why. They aren't tried again, and neither they nor their neighbours are drawn.
+		std::map<world::globe::ChunkName, std::string> failures();
 
 	  private:
 		using ChunkName = world::globe::ChunkName;
@@ -57,6 +61,7 @@ namespace world_sim::walk {
 		std::map<ChunkName, std::vector<ChunkName>> neighbours; // of those wanted
 		std::map<ChunkName, Ground>					grounds;
 		std::map<ChunkName, Picture>				made;
+		std::map<ChunkName, std::string>			failed;
 		std::set<ChunkName>							groundsInHand;
 		std::set<ChunkName>							picturesInHand;
 

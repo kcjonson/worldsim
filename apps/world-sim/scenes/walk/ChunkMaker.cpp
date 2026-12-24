@@ -93,6 +93,11 @@ namespace world_sim::walk {
 		return out;
 	}
 
+	std::map<world::globe::ChunkName, std::string> ChunkMaker::failures() {
+		const std::lock_guard lock(guard);
+		return failed;
+	}
+
 	bool ChunkMaker::takeTask(Task& task) {
 		for (const ChunkName& name : wanted) {
 			if (made.contains(name) || picturesInHand.contains(name)) {
@@ -127,8 +132,9 @@ namespace world_sim::walk {
 				return;
 			}
 			lock.unlock();
-			Ground	newGround;
-			Picture newPicture;
+			Ground		newGround;
+			Picture		newPicture;
+			std::string failure;
 			try {
 				if (task.isPicture) {
 					std::vector<const world::globe::ChunkGround*> beside;
@@ -149,8 +155,8 @@ namespace world_sim::walk {
 					));
 				}
 			} catch (const std::exception& error) {
-				// Left in hand, so that it isn't tried over and over.
-				LOG_ERROR(World, "Walk: chunk %d, %d can't be made: %s", task.name.band, task.name.number, error.what());
+				failure = error.what();
+				LOG_ERROR(World, "Walk: chunk %d, %d can't be made: %s", task.name.band, task.name.number, failure.c_str());
 			}
 			lock.lock();
 			if (newPicture) {
@@ -159,6 +165,8 @@ namespace world_sim::walk {
 			} else if (newGround) {
 				groundsInHand.erase(task.name);
 				grounds[task.name] = std::move(newGround);
+			} else {
+				failed[task.name] = std::move(failure); // and left in hand, so that it isn't tried over and over
 			}
 			wake.notify_all();
 		}
