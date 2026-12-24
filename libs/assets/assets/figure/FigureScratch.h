@@ -73,7 +73,7 @@ namespace assets {
 		bool				 operator==(const ScratchAllocator&) const = default;
 	};
 
-	/// A vector for use inside a FigureScratch::Use. One that grows leaves its old memory behind until the build ends,
+	/// A vector for use inside a FigureScratch::Use. One that grows leaves its old memory behind until that Use ends,
 	/// so reserve what is known.
 	template <typename Value>
 	using ScratchVector = std::vector<Value, ScratchAllocator<Value>>;

@@ -647,17 +647,17 @@ TEST_F(FigureGarmentsTest, APlateKeepsItsOutlineOverTheClothItIsWornOn) {
 	constexpr int	kAcross = 300; // a square on the screen round his feet
 	for (const auto& [clip, phase] : {std::pair{"stand", 0.0F}, std::pair{"walk", 0.0F}, std::pair{"walk", 0.25F}}) {
 		for (int turn = 0; turn < 8; ++turn) {
-			const FigureMesh		   built = mesh(human->body, guard, clip, phase, static_cast<float>(turn) * 45.0F, 24.0F);
-			std::vector<Seen>		   seen(static_cast<size_t>(kAcross) * kAcross, Seen::Neither);
+			const FigureMesh  built = mesh(human->body, guard, clip, phase, static_cast<float>(turn) * 45.0F, 24.0F);
+			std::vector<Seen> seen(static_cast<size_t>(kAcross) * kAcross, Seen::Neither);
 			for (size_t corner = 0; corner < built.mesh.indices.size(); corner += 3) {
 				std::array<glm::vec2, 3> points;
 				for (size_t which = 0; which < 3; ++which) {
 					const cedar::Vec2 vertex = built.mesh.vertices[built.mesh.indices[corner + which]];
 					points[which] = glm::vec2{vertex.x, vertex.y} / kCell + static_cast<float>(kAcross) / 2.0F;
 				}
-				const Seen		   painted = seenAs(built.mesh.colors[built.mesh.indices[corner]]);
-				const float		   way = turnOf(points);
-				const Box		   box = boxOf(points);
+				const Seen	painted = seenAs(built.mesh.colors[built.mesh.indices[corner]]);
+				const float way = turnOf(points);
+				const Box	box = boxOf(points);
 				for (int row = std::max(0, static_cast<int>(box.low.y)); row <= std::min(kAcross - 1, static_cast<int>(box.high.y)); ++row) {
 					for (int column = std::max(0, static_cast<int>(box.low.x)); column <= std::min(kAcross - 1, static_cast<int>(box.high.x)); ++column) {
 						if (insideConvex(points, way, glm::vec2{column, row} + 0.5F)) {
@@ -682,7 +682,7 @@ TEST_F(FigureGarmentsTest, APlateKeepsItsOutlineOverTheClothItIsWornOn) {
 // draws no lines.
 TEST_F(FigureGarmentsTest, ClothHasAFaintEdgeWhereItEndsOnSkin) {
 	const auto faint = [&](const std::vector<std::string>& names, float density) {
-		const FigureMesh built = mesh(human->body, wearing(names), "stand", 0.0F, 0.0F, density);
+		const FigureMesh   built = mesh(human->body, wearing(names), "stand", 0.0F, 0.0F, density);
 		const cedar::Color line = human->view.outlineColor;
 		return std::ranges::count_if(built.mesh.colors, [&](const cedar::Color& vertex) { return vertex.r == line.r && vertex.g == line.g && vertex.b == line.b && vertex.a < 1.0F; });
 	};

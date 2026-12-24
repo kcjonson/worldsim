@@ -285,7 +285,7 @@ namespace assets {
 	void appendSkinEdges(const ClothFace& face, const ViewConfig& view, float pixelsPerMeter, TriangleWork& out) {
 		cedar::Color faint = view.outlineColor;
 		faint.a *= kSkinEdgeOpacity;
-		appendEdges(face, faint, view.lineMinimumMeters(pixelsPerMeter), nullptr, out);
+		appendEdges(face, faint, view.lineWidthMeters(view.outlineHalfWidthMeters(), pixelsPerMeter), nullptr, out);
 	}
 
 	void appendClothEdges(const ClothFace& face, const ViewConfig& view, float pixelsPerMeter, const Ring* within, TriangleWork& out) {
