@@ -4,6 +4,7 @@
 #include "GroundNoise.h"
 #include "MeshSlope.h"
 #include "MeshStrips.h"
+#include "WindowSpots.h"
 
 #include "world/chunk/TerrainPolygonBuilder.h"
 #include "world/chunk/TileBiomes.h"
@@ -20,6 +21,7 @@
 #include <numbers>
 #include <optional>
 #include <span>
+#include <utility>
 
 namespace world::globe {
 
@@ -106,26 +108,63 @@ namespace world::globe {
 				leads[number] = std::max(own, 0.0F) - std::max(others, 0.0F);
 				isMet[number] = own != kNoShare && others != kNoShare;
 				isHere[number] = own != kNoShare;
-				isAnyMet = isAnyMet || isMet[number];
 			}
 
 			// Where only one side has a share the edge is as far as can be told, or how steeply that one's score rises would
 			// say how near the other is, and only windows that have the other would hear of it.
-			std::vector<float> toMeters(const GroundMesh& mesh, const MeshWindow& window) const {
-				std::vector<float> out = isAnyMet ? slopesOf(mesh, window, leads) : std::vector<float>(leads.size());
-				for (std::size_t number = 0; number < out.size(); ++number) {
-					out[number] = isMet[number]	   ? metersFromEdge(leads[number], out[number], kFlattestLead)
-								  : isHere[number] ? kFarthestFromEdge
-												   : -kFarthestFromEdge;
+			static std::vector<std::vector<float>>
+			toMeters(const GroundMesh& mesh, const MeshWindow& window, const std::vector<const Contest*>& contests) {
+				std::vector<std::vector<float>> out(contests.size(), std::vector<float>(window.size()));
+				std::vector<double>				turns;
+				for (std::int64_t row = window.firstRow(); row <= window.lastRow(); ++row) {
+					const MeshWindow::Run& run = window.run(row);
+					turns.clear();
+					window.eachIn(row, [&](std::int64_t, double turn, std::size_t) { turns.push_back(turn); });
+					for (std::int64_t first = 0; first < run.count; first += kBlockPoints) {
+						const auto				  count = static_cast<std::size_t>(std::min(kBlockPoints, run.count - first));
+						std::optional<SlopeBlock> slopes;
+						for (std::size_t i = 0; i < contests.size(); ++i) {
+							contests[i]->toMeters(
+								{.mesh = mesh,
+								 .window = window,
+								 .row = row,
+								 .first = first,
+								 .turns = std::span(turns).subspan(static_cast<std::size_t>(first), count)},
+								slopes,
+								std::span(out[i]).subspan(run.offset + static_cast<std::size_t>(first), count)
+							);
+						}
+					}
 				}
 				return out;
 			}
 
 		  private:
+			void toMeters(const SlopeBlock::Args& args, std::optional<SlopeBlock>& slopes, std::span<float> out) const {
+				const std::size_t				number = args.window.run(args.row).offset + static_cast<std::size_t>(args.first);
+				std::array<float, kBlockPoints> steepness;
+				const auto						met = std::span(isMet).subspan(number, out.size());
+				if (std::ranges::find(met, std::uint8_t{1}) != met.end()) {
+					if (!slopes) {
+						slopes.emplace(args);
+					}
+					const auto rowOf = [&](std::int64_t row) {
+						return leads.data() + args.window.run(row).offset;
+					};
+					slopes->read(
+						rowOf(slopes->southRow()), rowOf(args.row), rowOf(slopes->northRow()), std::span(steepness).first(out.size())
+					);
+				}
+				for (std::size_t i = 0; i < out.size(); ++i) {
+					out[i] = met[i] != 0			   ? metersFromEdge(leads[number + i], steepness[i], kFlattestLead)
+							 : isHere[number + i] != 0 ? kFarthestFromEdge
+													   : -kFarthestFromEdge;
+				}
+			}
+
 			std::vector<float>		  leads;
 			std::vector<std::uint8_t> isMet;
 			std::vector<std::uint8_t> isHere;
-			bool					  isAnyMet = false;
 		};
 
 		glm::dvec3 directionAt(double latitude, double turn) {
@@ -149,10 +188,10 @@ namespace world::globe {
 				const GroundMesh::Row south = mesh.row(strip.row);
 				const GroundMesh::Row north = mesh.row(strip.row + 1);
 				const auto			  numbersFrom = [](const MeshWindow::Run& run, std::int64_t from) {
-					 return [&run, from, start = run.within(from)](std::int64_t index) {
-						 const std::int64_t within = start + index - from;
-						 return run.offset + static_cast<std::size_t>(within >= run.points ? within - run.points : within);
-					 };
+					   return [&run, from, start = run.within(from)](std::int64_t index) {
+						   const std::int64_t within = start + index - from;
+						   return run.offset + static_cast<std::size_t>(within >= run.points ? within - run.points : within);
+					   };
 				};
 				const auto southNumber = numbersFrom(window.run(strip.row), strip.southFrom);
 				const auto northNumber = numbersFrom(window.run(strip.row + 1), strip.northFrom);
@@ -161,8 +200,8 @@ namespace world::globe {
 					const std::array<std::size_t, 3> numbers = {
 						southNumber(a.index), southern ? southNumber(b.index) : northNumber(b.index), northNumber(c.index)
 					};
-					const auto						 isSea = [&](std::size_t corner) {
-						  return sea[numbers[corner]] >= 0.0F;
+					const auto isSea = [&](std::size_t corner) {
+						return sea[numbers[corner]] >= 0.0F;
 					};
 					if (isSea(0) == isSea(1) && isSea(0) == isSea(2)) {
 						return;
@@ -187,31 +226,24 @@ namespace world::globe {
 
 			std::vector<float> nearest(sea.size(), kFarthestFromEdge);
 			const RowLattice&  rows = mesh.rows();
+			WindowSpots		   spots(mesh, window);
 			for (const glm::dvec3& spot : shore) {
 				const RoughSpot rough = roughSpot(rows.radiusMeters(), spot);
 				const double	reach = static_cast<double>(kFarthestFromEdge) + 1.0;
 				const auto		first = std::max(static_cast<std::int64_t>(std::floor(rough.northMeters - reach)), window.firstRow());
 				const auto		last = std::min(static_cast<std::int64_t>(std::ceil(rough.northMeters + reach)), window.lastRow());
+				const auto		isAsked = [&](std::size_t point) {
+					 return sea[point] < 0.0F && isBesideSea[point] == 0;
+				};
 				for (std::int64_t number = first; number <= last; ++number) {
-					const MeshWindow::Run& run = window.run(number);
-					const GroundMesh::Row  row = mesh.row(number);
-					// Close to a pole a row bends round the spot.
-					const double	   fromPole = rows.poleMeters() - std::abs(rows.northMeters(number));
-					const auto		   aside = static_cast<std::int64_t>(std::ceil(fromPole < 50.0 * reach ? 1.6 * reach : reach));
-					const bool		   whole = fromPole < 2.0 * reach || 2 * aside + 1 >= run.points;
-					const auto		   middle = static_cast<std::int64_t>(rough.turn * static_cast<double>(run.points));
-					const std::int64_t steps = whole ? run.points : 2 * aside + 1;
-					for (std::int64_t step = 0; step < steps; ++step) {
-						const std::int64_t index = whole ? step : middle - aside + step;
-						const std::int64_t within = run.within(index);
-						if (within >= run.count) {
-							continue;
+					spots.eachNear(number, rough, reach, isAsked, [&](std::size_t point, const glm::dvec3& at) {
+						const glm::dvec3 gap = at - spot;
+						const double	 squared = glm::dot(gap, gap);
+						const double	 best = nearest[point];
+						if (squared < best * best) {
+							nearest[point] = static_cast<float>(std::sqrt(squared));
 						}
-						const std::size_t point = run.offset + static_cast<std::size_t>(within);
-						if (sea[point] < 0.0F && isBesideSea[point] == 0) {
-							nearest[point] = std::min(nearest[point], static_cast<float>(glm::length(row.spot(index) - spot)));
-						}
-					}
+					});
 				}
 			}
 			for (std::size_t point = 0; point < sea.size(); ++point) {
@@ -403,12 +435,20 @@ namespace world::globe {
 				setContests(number, lands, inRegion.size());
 			});
 		}
+		std::vector<const Contest*> met;
+		for (const Contest& contest : contests) {
+			met.push_back(&contest);
+		}
+		if (sea) {
+			met.push_back(&*sea);
+		}
+		std::vector<std::vector<float>> meters = Contest::toMeters(mesh, window, met);
 		for (std::size_t region = 0; region < contests.size(); ++region) {
-			(region < lands ? out.land[region] : out.water[region - lands]).meters = contests[region].toMeters(mesh, window);
+			(region < lands ? out.land[region] : out.water[region - lands]).meters = std::move(meters[region]);
 		}
 
 		if (sea) {
-			out.sea = sea->toMeters(mesh, window);
+			out.sea = std::move(meters.back());
 			std::array<GroundNoise, 2> noises = {waveOf(kShoreWaves[0], kShoreField), waveOf(kShoreWaves[1], kShoreField + 8)};
 			for (std::int64_t row = window.firstRow(); row <= window.lastRow(); ++row) {
 				const double		north = mesh.rows().northMeters(row);

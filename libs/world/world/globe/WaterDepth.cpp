@@ -1,5 +1,7 @@
 #include "WaterDepth.h"
 
+#include "WindowSpots.h"
+
 #include <globe/Frame.h>
 
 #include <algorithm>
@@ -72,28 +74,10 @@ namespace world::globe {
 			bool  inside = false;
 		};
 
-		// Points beside a shore are asked for by every line of it near them.
-		class Spots {
-		  public:
-			explicit Spots(std::size_t count)
-				: numbers(count, 0) {}
-
-			const glm::dvec3& of(std::size_t number, const GroundMesh::Row& row, std::int64_t index) {
-				std::uint32_t& kept = numbers[number];
-				if (kept == 0) {
-					spots.push_back(row.spot(index));
-					kept = static_cast<std::uint32_t>(spots.size());
-				}
-				return spots[kept - 1];
-			}
-
-		  private:
-			std::vector<std::uint32_t> numbers;
-			std::vector<glm::dvec3>	   spots;
-		};
-
 		// Whether any point is within reach of the line.
-		bool measure(const GroundMesh& mesh, const MeshWindow& window, const Link& link, Spots& spots, std::vector<Nearest>& nearest) {
+		bool
+		measure(const GroundMesh& mesh, const MeshWindow& window, const Link& link, WindowSpots& spots, std::vector<Nearest>& nearest) {
+			constexpr double  kSquaredReach = static_cast<double>(kWaterDepthReach) * static_cast<double>(kWaterDepthReach);
 			bool			  isNear = false;
 			const RowLattice& rows = mesh.rows();
 			const double	  radius = rows.radiusMeters();
@@ -101,44 +85,41 @@ namespace world::globe {
 			const glm::dvec3  to = glm::normalize(glm::dvec3(directionOf(link.to))) * radius;
 			const glm::dvec3  along = to - from;
 			const double	  length = glm::length(along);
+			const double	  squaredLength = length * length;
 			const glm::dvec3  leftward = glm::cross(from, along) / (radius * length);
 			const RoughSpot	  start = roughSpot(radius, from);
 			const double	  reach = static_cast<double>(kWaterDepthReach) + length + 1.0;
 			const auto		  southRow = std::max(static_cast<std::int64_t>(std::floor(start.northMeters - reach)), window.firstRow());
 			const auto		  northRow = std::min(static_cast<std::int64_t>(std::ceil(start.northMeters + reach)), window.lastRow());
 			for (std::int64_t number = southRow; number <= northRow; ++number) {
-				const MeshWindow::Run& run = window.run(number);
-				const GroundMesh::Row  row = mesh.row(number);
-				// A row bends too little to matter but close to a pole, and closest the way across it is as short.
-				const double	   fromPole = rows.poleMeters() - std::abs(rows.northMeters(number));
-				const bool		   overPole = fromPole < 2.0 * reach;
-				const auto		   aside = static_cast<std::int64_t>(std::ceil(fromPole < 50.0 * reach ? 1.6 * reach : reach + 1.0));
-				const auto		   middle = static_cast<std::int64_t>(start.turn * static_cast<double>(run.points));
-				const bool		   whole = overPole || 2 * aside + 1 >= run.points;
-				const std::int64_t steps = whole ? run.points : 2 * aside + 1;
-				for (std::int64_t step = 0; step < steps; ++step) {
-					const std::int64_t index = whole ? step : middle - aside + step;
-					const std::int64_t within = run.within(index);
-					if (within >= run.count) {
-						continue;
+				const auto isAsked = [](std::size_t) {
+					return true;
+				};
+				spots.eachNear(number, start, reach, isAsked, [&](std::size_t point, const glm::dvec3& spot) {
+					const glm::dvec3 out = spot - from;
+					const double	 share = std::clamp(glm::dot(out, along) / squaredLength, 0.0, 1.0);
+					const glm::dvec3 gap = out - along * share;
+					const double	 squared = glm::dot(gap, gap);
+					if (squared >= kSquaredReach) {
+						return;
 					}
-					const std::size_t point = run.offset + static_cast<std::size_t>(within);
-					const glm::dvec3  out = spots.of(point, row, index) - from;
-					const double	  share = std::clamp(glm::dot(out, along) / (length * length), 0.0, 1.0);
-					const auto		  distance = static_cast<float>(glm::length(out - along * share));
+					const auto distance = static_cast<float>(std::sqrt(squared));
 					if (distance >= kWaterDepthReach) {
-						continue;
+						return;
 					}
 					isNear = true;
 					// Where two lines meet, the corner is as near by both, and the one the point is more square to knows the side.
+					Nearest& best = nearest[point];
+					if (distance >= best.distance + 1.0e-5F) {
+						return;
+					}
 					const double left = glm::dot(leftward, out);
 					const float	 facing = distance > 0.0F ? static_cast<float>(std::abs(left)) / distance : 1.0F;
-					Nearest&	 best = nearest[point];
 					if (distance < best.distance - 1.0e-5F || (distance < best.distance + 1.0e-5F && facing > best.facing)) {
 						best = {.distance = best.distance, .facing = facing, .known = true, .inside = left > 0.0};
 					}
 					best.distance = std::min(distance, best.distance); // whichever line came first
-				}
+				});
 			}
 			return isNear;
 		}
@@ -167,7 +148,7 @@ namespace world::globe {
 		const std::int64_t			 middleRow = (window.firstRow() + window.lastRow()) / 2;
 		const MeshWindow::Run&		 middle = window.run(middleRow);
 		const geometry::globe::Frame frame(mesh.planet(), mesh.place({.row = middleRow, .index = middle.first + middle.count / 2}));
-		Spots						 spots(window.size());
+		WindowSpots					 spots(mesh, window);
 		std::vector<Nearest>		 nearest(window.size());
 		for (const std::vector<Link>& outline : joinedOutlines(water)) {
 			bool										   isNear = false;
