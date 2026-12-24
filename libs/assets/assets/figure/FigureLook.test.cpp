@@ -3,6 +3,7 @@
 #include "assets/figure/FigureLook.h"
 
 #include "assets/AssetRegistry.h"
+#include "assets/AssetRegistry.test.h"
 #include "assets/RecipeRegistry.h"
 
 #include <cedar/utils/Log.h>
@@ -102,6 +103,29 @@ namespace assets {
 				EXPECT_GT(std::hypot(cloth.r - lost.r, cloth.g - lost.g, cloth.b - lost.b), 0.5F) << name;
 			}
 		}
+	}
+
+	// Two shirts of one cloth share a mesh, another cloth has its own, and one of nothing said is the usual cloth's.
+	TEST_F(FigureLookTest, AGarmentByItselfIsATemplateForEachMaterial) {
+		ASSERT_TRUE(loadShippedViewConfig());
+		const uint32_t rust = registry.garmentTemplate("Shirt", "RustLinen");
+		const uint32_t denim = registry.garmentTemplate("Shirt", "BlueDenim");
+		EXPECT_NE(rust, denim);
+		EXPECT_EQ(registry.garmentTemplate("Shirt", "BlueDenim"), denim);
+		EXPECT_EQ(registry.garmentTemplate("Shirt", ""), rust);
+		EXPECT_EQ(registry.templateId("Shirt", {}), rust);
+
+		const auto holds = [&](uint32_t id, const char* material) {
+			const cedar::TessellatedMesh* mesh = registry.getTemplate(id);
+			const cedar::Color			  main = garmentColors(registry, "Shirt", material).front();
+			return mesh != nullptr && std::ranges::any_of(mesh->colors, [&](const cedar::Color& color) {
+				return std::hypot(color.r - main.r, color.g - main.g, color.b - main.b) < 0.01F;
+			});
+		};
+		EXPECT_TRUE(holds(denim, "BlueDenim"));
+		EXPECT_FALSE(holds(denim, "RustLinen"));
+		EXPECT_EQ(registry.getDefinition("Shirt")->detailLevels, registry.getDefinition("Human")->figure->detailLevels);
+		EXPECT_NE(registry.getSilhouette(denim), nullptr) << "for its outline and its hit area";
 	}
 
 	// A craft has no material to give, so a mod whose recipe makes a garment is told when the recipe loads.

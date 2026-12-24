@@ -5,9 +5,9 @@
 #include "MeshSlope.h"
 
 #include "world/chunk/TerrainPolygonBuilder.h"
+#include "world/chunk/TileBiomes.h"
 
 #include <math/DeterministicMath.h>
-#include <random/HashNoise.h>
 
 #include <algorithm>
 #include <array>
@@ -20,16 +20,21 @@ namespace world::globe {
 
 	namespace {
 
-		// ChunkBiomes' waves (world/chunk/TileBiomes.cpp), which it keeps to itself.
 		struct Wave {
 			double wavelengthMeters = 0.0;
 			float  height = 0.0F; // in shares of the planet
 		};
-		constexpr std::array<Wave, 2> kWideWaves = {{{200.0, 0.23F}, {50.0, 0.06F}}};
-		constexpr Wave				  kFineWave = {12.0, 0.02F};
-		// Islands and bays of 3 to 10 m along the edge between two lands. There it is one wave for each pair, 0.08 high.
-		// Here each biome has its own, as high between two, or three biomes could each lose to the next and leave none.
-		constexpr Wave kIslandWave = {8.0, 0.0566F};
+		constexpr Wave waveLike(const BiomeEdgeOctave& octave) {
+			return {.wavelengthMeters = static_cast<double>(octave.wavelengthM), .height = octave.amplitude};
+		}
+		constexpr std::array<Wave, 2> kWideWaves = {waveLike(kBiomeEdgeCoarseOctaves[0]), waveLike(kBiomeEdgeCoarseOctaves[1])};
+		constexpr Wave				  kFineWave = waveLike(kBiomeEdgeFineOctave);
+		// Islands and bays of 3 to 10 m along the edge between two lands. On the sheet it is one wave for each pair. Here
+		// each biome has its own, as high between two, or three biomes could each lose to the next and leave none.
+		constexpr Wave kIslandWave = {
+			.wavelengthMeters = static_cast<double>(kEcotoneOctave.wavelengthM),
+			.height = kEcotoneOctave.amplitude / std::numbers::sqrt2_v<float>,
+		};
 
 		constexpr double kCoarseMeters = 8.0;
 
@@ -48,31 +53,26 @@ namespace world::globe {
 		constexpr float kOpenWaterScore = 0.01F;
 
 		// The seaside's own wander (TerrainPolygonBuilder's bank and shore), in metres, near the shore only.
-		constexpr std::array<Wave, 2> kShoreWaves = {{{26.0, 1.2F}, {6.0, 0.25F}}};
+		constexpr std::array<Wave, 2> kShoreWaves = {{
+			{.wavelengthMeters = TerrainPolygonBuilder::kShoreLowWavelengthM,
+			 .height = static_cast<float>(TerrainPolygonBuilder::kShoreLowAmpMm) / 1000.0F},
+			{.wavelengthMeters = TerrainPolygonBuilder::kBankNoiseWavelengthM,
+			 .height = static_cast<float>(TerrainPolygonBuilder::kBankNoiseAmpMm) / 1000.0F},
+		}};
 		constexpr float				  kShoreFadeFrom = 4.0F;
 		constexpr float				  kShoreFadeTo = 7.0F;
 
-		constexpr std::uint32_t kSaltBiomeEdge = 0xB10E0001U;
-		constexpr std::int32_t	kShoreField = 0x7FFE;
+		constexpr std::int32_t kShoreField = 0x7FFE; // past every biome's
 
-		std::uint32_t fieldSeed(std::uint64_t worldSeed, std::int32_t field) {
-			return foundation::hash3(
-				static_cast<std::int32_t>(kSaltBiomeEdge),
-				static_cast<std::int32_t>(worldSeed >> 32U),
-				field,
-				static_cast<std::uint32_t>(worldSeed)
-			);
+		// How much of the fine waves there are where one leads another by this much.
+		float nearEdge(float lead) {
+			return fade(std::abs(lead), kLeadFadeFrom, kLeadFadeTo);
 		}
 
-		// 1 up to `from`, 0 past `to`.
-		float fade(float value, float from, float to) {
-			const float along = std::clamp((to - value) / (to - from), 0.0F, 1.0F);
-			return along * along * (3.0F - 2.0F * along);
-		}
-
+		// The two highest scores. None is below 0, what a biome with no share has.
 		struct Leads {
-			float first = std::numeric_limits<float>::lowest() / 4.0F;
-			float second = std::numeric_limits<float>::lowest() / 2.0F;
+			float first = 0.0F;
+			float second = 0.0F;
 		};
 		Leads leadsIn(std::span<const float> scores) {
 			Leads out;
@@ -108,10 +108,7 @@ namespace world::globe {
 		const MeshWindow&	window = args.window;
 		const std::uint64_t seed = args.planet.world().params.seed;
 		const auto			waveOf = [&](const Wave& shape, std::int32_t field) {
-			 return GroundNoise({.planet = mesh.planet(), .wavelengthMeters = shape.wavelengthMeters, .seed = fieldSeed(seed, field)});
-		};
-		const auto fieldOf = [](Biome biome, std::int32_t octave) {
-			return static_cast<std::int32_t>(biome) * 8 + octave;
+			 return GroundNoise({.planet = mesh.planet(), .wavelengthMeters = shape.wavelengthMeters, .seed = biomeEdgeSeed(seed, field)});
 		};
 
 		const CoarseLattice	   coarse(mesh, window, kCoarseMeters);
@@ -125,8 +122,8 @@ namespace world::globe {
 						 .water = isBiomeWater(entry.biome),
 						 .shares = std::vector<float>(coarse.size(), 0.0F),
 						 .score = {},
-						 .fine = waveOf(kFineWave, fieldOf(entry.biome, 2)),
-						 .island = waveOf(kIslandWave, fieldOf(entry.biome, 3))}
+						 .fine = waveOf(kFineWave, biomeEdgeField(entry.biome, 2)),
+						 .island = waveOf(kIslandWave, biomeEdgeField(entry.biome, 3))}
 					);
 					found = candidates.end() - 1;
 				}
@@ -145,6 +142,9 @@ namespace world::globe {
 			}
 		}
 		out.allWater = out.land.empty();
+		// With no other in the window its edges are far, as they are for a window that has others elsewhere. Where no other has a
+		// share, the highest biome has a third at least, and an edge could only seem near with the waves of two or three
+		// biomes all at their lowest there.
 		if (out.land.size() + out.water.size() < 2) {
 			return out;
 		}
@@ -158,7 +158,7 @@ namespace world::globe {
 		for (Candidate& candidate : candidates) {
 			candidate.score = candidate.shares;
 			for (std::size_t octave = 0; octave < kWideWaves.size(); ++octave) {
-				const GroundNoise	noise = waveOf(kWideWaves[octave], fieldOf(candidate.biome, static_cast<std::int32_t>(octave)));
+				const GroundNoise	noise = waveOf(kWideWaves[octave], biomeEdgeField(candidate.biome, static_cast<std::int32_t>(octave)));
 				double				readerNorth = std::numeric_limits<double>::max();
 				GroundNoise::Reader reader;
 				coarse.each([&](double north, double turn, std::size_t number) {
@@ -182,7 +182,10 @@ namespace world::globe {
 		std::vector<float>				seaLead(out.land.empty() || out.water.empty() ? 0 : window.size());
 		std::vector<float>				atPoint(candidates.size());
 		std::vector<float>				inRegion(scores.size());
-		constexpr float					kNone = std::numeric_limits<float>::lowest() / 4.0F;
+		std::vector<float>				beforeWaves(scores.size());
+		const auto						regionOf = [&](const Candidate& candidate) {
+			 return candidate.water ? lands + candidate.region : candidate.region;
+		};
 		for (std::int64_t row = window.firstRow(); row <= window.lastRow(); ++row) {
 			const double					 north = mesh.rows().northMeters(row);
 			CoarseLattice::Reader			 blend = coarse.reader(north);
@@ -194,10 +197,8 @@ namespace world::globe {
 			}
 			window.eachIn(row, [&](std::int64_t, double turn, std::size_t number) {
 				const CoarseLattice::Blend at = blend.at(turn);
-				std::ranges::fill(inRegion, kNone);
-				const auto regionOf = [&](const Candidate& candidate) {
-					return candidate.water ? lands + candidate.region : candidate.region;
-				};
+				// A biome with no share here has to do as if the window had none of it at all: a neighbour's may not.
+				std::ranges::fill(inRegion, 0.0F);
 				for (std::size_t i = 0; i < candidates.size(); ++i) {
 					atPoint[i] = at.of(candidates[i].score);
 					float& best = inRegion[regionOf(candidates[i])];
@@ -205,31 +206,50 @@ namespace world::globe {
 				}
 				const Leads land = leadsIn(std::span(inRegion).first(lands));
 				const Leads water = leadsIn(std::span(inRegion).subspan(lands));
-				const float landGap = land.first - land.second;
-				const float gap = std::min({landGap, water.first - water.second, std::abs(water.first - land.first)});
-				const float fineHeight = kFineWave.height * fade(gap, kLeadFadeFrom, kLeadFadeTo);
-				const float islandHeight = kIslandWave.height * fade(landGap, kLeadFadeFrom, kLeadFadeTo);
-				if (fineHeight > 0.0F) {
-					std::ranges::fill(inRegion, kNone);
+				float		landAtSea = land.first;
+				float		waterAtSea = water.first;
+				// Each edge has its own fine waves' height, so that how far the sea is changes nothing between two lands.
+				const float seaHeight = seaLead.empty() ? 0.0F : kFineWave.height * nearEdge(waterAtSea - landAtSea);
+				const float landHeight = lands < 2 ? 0.0F : kFineWave.height * nearEdge(land.first - land.second);
+				const float islandHeight = lands < 2 ? 0.0F : kIslandWave.height * nearEdge(land.first - land.second);
+				const float waterHeight = scores.size() - lands < 2 ? 0.0F : kFineWave.height * nearEdge(water.first - water.second);
+				if (seaHeight > 0.0F || landHeight > 0.0F || waterHeight > 0.0F) {
+					beforeWaves = inRegion;
+					std::ranges::fill(inRegion, 0.0F);
+					landAtSea = 0.0F;
+					waterAtSea = 0.0F;
 					for (std::size_t i = 0; i < candidates.size(); ++i) {
-						atPoint[i] += fineHeight * fine[i].at(turn);
-						++out.noiseSamples;
-						float& best = inRegion[regionOf(candidates[i])];
-						best = std::max(best, atPoint[i]);
+						const bool		  isWater = candidates[i].water;
+						const std::size_t region = regionOf(candidates[i]);
+						const float		  highest = isWater ? water.first : land.first;
+						const float		  fineHeight = isWater ? waterHeight : landHeight;
+						const float		  ownIslands = isWater ? 0.0F : islandHeight;
+						// One that no waves can make the highest of its region, or of all land or water, goes without.
+						// Waves change a score by their heights at most.
+						const bool	turnsSea = seaHeight > 0.0F && highest - atPoint[i] <= 2.0F * seaHeight;
+						const bool	turnsRegion = fineHeight > 0.0F && beforeWaves[region] - atPoint[i] <= 2.0F * (fineHeight + ownIslands);
+						const float waves = turnsSea || turnsRegion ? std::min(1.0F, at.of(candidates[i].shares) / kFullWavesShare) : 0.0F;
+						float		score = atPoint[i];
+						float		scoreAtSea = atPoint[i];
+						if (waves > 0.0F) {
+							const float wave = waves * fine[i].at(turn);
+							++out.noiseSamples;
+							scoreAtSea += turnsSea ? seaHeight * wave : 0.0F;
+							if (turnsRegion) {
+								score += fineHeight * wave;
+								if (ownIslands > 0.0F) {
+									score += ownIslands * waves * island[i].at(turn);
+									++out.noiseSamples;
+								}
+							}
+						}
+						inRegion[region] = std::max(inRegion[region], score);
+						float& atSea = isWater ? waterAtSea : landAtSea;
+						atSea = std::max(atSea, scoreAtSea);
 					}
 				}
 				if (!seaLead.empty()) {
-					seaLead[number] = leadsIn(std::span(inRegion).subspan(lands)).first - leadsIn(std::span(inRegion).first(lands)).first;
-				}
-				if (islandHeight > 0.0F) {
-					std::fill_n(inRegion.begin(), lands, kNone);
-					for (std::size_t i = 0; i < candidates.size(); ++i) {
-						if (!candidates[i].water) {
-							float& best = inRegion[candidates[i].region];
-							best = std::max(best, atPoint[i] + islandHeight * island[i].at(turn));
-							++out.noiseSamples;
-						}
-					}
+					seaLead[number] = waterAtSea - landAtSea;
 				}
 				for (std::size_t region = 0; region < scores.size(); ++region) {
 					const bool isOpen = region >= lands && out.water[region - lands].rules == openWater;
@@ -252,7 +272,7 @@ namespace world::globe {
 			std::vector<float> lead(window.size());
 			for (std::size_t region = 0; region < regions.size(); ++region) {
 				for (std::size_t number = 0; number < window.size(); ++number) {
-					float others = kNone;
+					float others = 0.0F;
 					for (std::size_t other = 0; other < regions.size(); ++other) {
 						others = other == region ? others : std::max(others, scores[first + other][number]);
 					}

@@ -77,7 +77,7 @@ A shore should curve like a shore, with no stair steps and no sign of the rows u
 - **Rivers and ponds stay drawn outlines,** as they are today. A thin river held as an amount runs dry between points. The outlines are joined with the sea's into one, so a river mouth has no line across it.
 - Three grounds can meet at a sharp corner, and the proof shows it as a hard point. Whether that looks worse than today is judged in section 13, step 9.
 - An amount is a function of the place alone. Two chunks work out the same value for a shared point.
-- Noise is worked out on rows counted from the equator, each cut into a whole number of cells round the planet. Wide waves are sampled every 2 or 4 m and blended, and fine ones only near an edge. That cut a chunk's samples from over 7 million to between 1.1 and 2.1 million. (Proof)
+- Noise is worked out on rows counted from the equator, each cut into a whole number of cells round the planet. Waves of 50 m or more are sampled every 8 m and blended, and moisture's 22 m one every 2 m. Shorter ones lose their peaks that way, which left rare patches on every other row, so they are read at every point, or only near an edge where they are fine ones. A chunk takes up to 1.3 million samples on the test planets, and 1.9 million where small tiles put several biomes in one chunk.
 
 Today the game goes the other way. Tiles say water or not, and the shore is rebuilt from a blurred copy of those tiles (`TerrainPolygonBuilder.h`, `isBiomeWater`). Land edges do the same with each tile's surface (`SurfaceField.h`).
 
@@ -85,16 +85,14 @@ Today the game goes the other way. Tiles say water or not, and the shore is rebu
 
 ### 2.4 Lines that match across a border
 
-A traced line is smoothed, cut where it crosses others, and thinned. Both chunks must keep the same corners.
+A traced line is smoothed and thinned, and water is first cut where its lines cross. Both chunks must keep the same corners on their border.
 
 - **Water comes as whole closed patches:** a stretch of river between two cuts across it, a pond, a square of sea. Patches side by side share every corner along their common line, which then cancels out. A chunk gathers every patch with any ground near it, one that covers the whole chunk included, and never clips one. A clip makes a corner the neighbour doesn't have.
 - **The patches are cut once** (section 6). Counting patches in and out across the lines says which side is water.
-- **Then the shore is thinned.** A corner may go when no other corner, a border's included, lies in the triangle it makes with its two neighbours. Lines don't cross, so one that crossed the new line would need a corner in that triangle. So nothing can cross afterwards. Neighbours never go in the same round, and a number worked out from the place picks which goes first. Corners on a border always stay.
+- **Then the shore is thinned.** A corner may go when no other corner, a border's included, lies in the triangle it makes with its two neighbours. Lines don't cross, so one that crossed the new line would need a corner there, and nothing can cross afterwards. Neighbours never go in the same round, and a number worked out from the place picks which goes first. Corners on a border always stay.
 - **How far a chunk looks.** For its own shores, the sea's included, 8 mm. For the shores past its border, 20 m and 8 mm further than it wants them.
 - Shores are thinned to 1 cm. The game thins to 10 cm today (`kRingSimplifyEpsMm`), and short straight pieces show close up. Step 5 of section 13 times 1 cm on whole chunks, and may raise it.
-- For land edges, each chunk reads about 22 m past its edge, as in the prototype. Today it reads 20 m (`kApronTiles` in `ChunkCoordinate.h`).
-
-**Prototype:** every piece of line two chunks shared was the same to the last bit, corners where three chunks meet included. Lines bent no more at a border than anywhere else.
+- For land edges, a chunk reads about 6 m past its border (20 m today, `kApronTiles`), and thins only its own part, to 1.5 cm. Where an edge leaves the chunk its line ends, and ends always stay. Both chunks get that corner from the same amounts, within centimetres of the border.
 
 ### 2.5 What the ground is drawn from
 
@@ -105,7 +103,7 @@ Everything the ground's shader reads is a square lattice fitted to a square chun
 - `GroundMacro`, the large-scale colour.
 - `TerrainDistanceField`, the distance to shore.
 
-The CPU gives the shader a table of the chunk's rows, because a shader's floats can't hold a place.
+The CPU gives the shader a table of the chunk's rows, as floats can't hold a place.
 
 **Proof:** a shore, a stream and its mouth, mud, sand, grass, and rock were drawn over a corner of three chunks at 60 degrees on two planet sizes, and at 51 km from a pole. Dry ground was drawn right round the rock. No snow was drawn.
 
@@ -119,9 +117,9 @@ The CPU gives the shader a table of the chunk's rows, because a shader's floats 
 | Land edge | 12 to 16 | 38 to 44 |
 | River | About 8 | About 44 |
 
-Most of the extra is reading two rows where a square lattice needs one read. Two changes come first: a one-read mask that says no edge is near, and the large-scale colour resampled for each chunk. Together they should bring dry ground to 5 to 8 reads (an estimate). That is still more than today, so drawing is the likeliest limit to miss.
+Most of the extra is reading two rows where a square lattice needs one read. Two changes come first: a one-read mask that says no edge is near, and the large-scale colour resampled for each chunk. Together they should bring dry ground to 5 to 8 reads (an estimate), still more than today, so drawing is the likeliest limit to miss.
 
-Sizes don't depend on load. What a chunk hands the graphics card is 2.6 MB on dry land, against 0.8 today, and 7.6 to 8.5 MB with water, against 5.5 to 6.1. The proof held eight amounts, with the snow one empty and none for mud. The ninth adds about 0.3 MB.
+Sizes don't depend on load. What a chunk hands the graphics card is 2.6 MB on dry land, against 0.8 today, and 7.6 to 8.5 MB with water, against 5.5 to 6.1. The proof held eight amounts, and the ninth adds about 0.3 MB. In memory a chunk takes up to 3.0 MB, 2.4 of it amounts.
 
 Step 5 of section 13 settles it before the lanes start.
 
@@ -423,8 +421,8 @@ A place only means something with its planet's radius. The radius and the row an
 | Part | Test |
 |---|---|
 | **Walked distance** | A colonist walks measured lengths east and north, and a 628 m lap, at 0, 60, and 80 degrees and 100 m from a pole. The time and the length match the globe within a part in a thousand. **Today's map must fail this test,** or it isn't testing anything |
-| Ground | No gaps and no overlaps, and chunk areas add up to the globe's. Shared borders and lines are the same to the last bit whichever chunk is made first. Run at the equator, 45, 60, and 80 degrees, 50 and 1 km from a pole, and at it |
-| Edges | Lines bend no more at a border than elsewhere, traced areas match their amounts, and river widths are true |
+| Ground | No gaps and no overlaps, and chunk areas add up to the globe's. Shared points, amounts, and line ends are the same to the last bit whichever chunk is made first. Run at the equator, 45, 60, and 80 degrees, 50 and 1 km from a pole, and at it |
+| Edges | Lines never cross, and bend no more at a border than elsewhere, traced areas match their amounts, and river widths are true |
 | Side and circle tests | Compared with unlimited-size whole numbers, on random and nearly-in-line points, at the largest planet. **Bare ice** several km wide, ringed by walkers with nothing inside, meshes right in a release build |
 | Rounding and cutting | A place rounded again is itself. Cutting leaves nothing crossing and moves no line more than 1.8 mm, and two chunks given what section 6 asks agree to the last bit. On all three planet sizes, **with cases across the cube's edges and corners** |
 | Water | Every chunk rounds the same outline, with three rivers meeting on a chunk corner and each chunk given a different set of patches |
@@ -509,15 +507,15 @@ A file belongs to one lane, and no two lanes write the same file. The tests besi
 
 Nobody writes the rest of `libs/sim/nav`, `libs/sim/vision`, or the rest of `libs/world` and `libs/worldgen/worldgen/sampling` before step 15. Other work stays out of those, and out of the mesh, route, and sight folders of `libs/geometry`, from step 6 on, because any copies in `globe` would miss it. A fix that can't wait goes into both.
 
-**Agreed before the lanes start,** in step 3. Any call here that a lane needs from another's file is added to main then, answering for today's map, so nobody waits for it.
+**Agreed before the lanes start,** in step 3. They answer for today's map until step 15. In `libs/world/world/` unless said:
 
-- **Places.** The one form, the one function that makes it, and what a mover carries.
+- **Places** (`libs/geometry/globe/`). The one form, `Place`; the one function that makes it, `placeToward`; and what a mover carries, `MoverPosition`.
 - **Axes.** In every frame x runs east and y runs south, as the screen does.
-- **What the ground answers.** At a place: the surface, the biome, whether it is water, and how far the water is. Only three files outside `libs/world` read a chunk's tiles today: `GameScene.cpp`, `AsyncChunkProcessor.h`, and `ChunkRenderer.cpp`.
-- **What the map answers.** The chunk a place is in, the chunks near a place, a chunk's neighbours as a list, a chunk's own frame, a chunk cut into pieces of about a given size (section 8.1), the cube of space a place is in, and the distance and direction from one place to another. Nobody outside `libs/world` reads a chunk's column or row.
-- **What the view answers.** The four corners of the ground it shows, as places. The minimap, the drawing tools, and the dev views read an upright box today.
-- **What buildings answer.** `ConstructionWorld` keeps handing out corners as places, whatever it stores. Its readers outside `libs/sim/construction` don't change.
-- **One door each for nav and sight.** `NavCoords.h` and `SightPoints.h` stay the only way a place reaches them.
+- **What the ground answers,** at a place. The surface is `drawnSurfaceAt` (`chunk/TerrainSpeeds.h`). The biome, whether it is water, and how far the water is are `Chunk::biomeAt`, `isInsideWater`, and `distanceToWaterMm` (`chunk/Chunk.h`).
+- **What the map answers** (`coordinates/`). A place's chunk is `WorldPoint::chunk`, the chunks near it `WorldGrid::chunksNear`, and its cube of space `WorldGrid::cell`. A chunk's own frame is `Frame(chunk)`. From one place to another, the distance is `distanceMeters` and the direction is that of `offset`. Step 13 adds a chunk's neighbours as a list and its pieces of about a given size (section 8.1), because only its own files ask. After steps 11 and 13 (the View lane's files have readers of their own), nobody outside `libs/world` reads a chunk's column or row.
+- **What the view answers.** `WorldCamera::visibleGround` (`camera/WorldCamera.h`) gives the four corners as places, and `boxFrom` the upright box round them.
+- **What buildings answer.** `ConstructionWorld` (`libs/sim/construction/`) keeps handing out corners as places (`Foundation::ring`, `Vertex::point`) and each structure's frame (`StructureGroup::frame`), whatever it stores.
+- **One door each for nav and sight.** `sheetMillimeters` (`libs/sim/nav/NavCoords.h`) and `millimetersOf` (`libs/sim/vision/SightPoints.h`) stay the only way a place reaches them.
 
 ### 13.3 How much changes
 

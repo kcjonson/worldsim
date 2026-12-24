@@ -58,7 +58,8 @@ namespace world::globe {
 			out.water = geometry::globe::waterOutline(
 				{.planet = mesh.planet(), .water = water, .chunk = ground, .neighbourBorders = neighbourBorders}
 			);
-			out.water.shoresBeyond = {};
+			out.water.shoresBeyond.clear();
+			out.water.shoresBeyond.shrink_to_fit(); // = {} would keep the memory
 			out.water.shores.shrink_to_fit();
 			out.water.coveredBorder.shrink_to_fit();
 		}

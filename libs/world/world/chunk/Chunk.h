@@ -220,6 +220,9 @@ class Chunk {
 	/// (millimetres from its south-west corner) but for the shore points.
 	[[nodiscard]] const ChunkTerrainPolygons& terrainPolygons() const { return *m_terrainPolygons; }
 
+	/// The biome of the ground at a world point in this chunk.
+	[[nodiscard]] Biome biomeAt(WorldPoint point) const;
+
 	/// Whether a world point in this chunk lies in its water, and how far it is from the water (up to
 	/// `searchMm`): the stored rings read in the chunk's frame, the one way a point reaches them.
 	[[nodiscard]] bool   isInsideWater(WorldPoint point) const;

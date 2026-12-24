@@ -1,5 +1,7 @@
 #include "PlanetBiomes.h"
 
+#include "worldgen/sampling/PlanetSampler.h"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -9,9 +11,6 @@
 namespace worldgen::globe {
 
 	namespace {
-
-		// Each side of a line between two tiles, as PlanetSampler has it.
-		constexpr double kBlendMeters = 500.0;
 
 		// Of the distance between tiles. Past this a tile beyond the neighbours would have a share too.
 		constexpr double kWidestBlend = 0.25;
@@ -57,7 +56,7 @@ namespace worldgen::globe {
 		// shares continuous where three meet.
 		const double tileArea = 4.0 * std::numbers::pi / static_cast<double>(planet->grid->tileCount());
 		const double apart = std::sqrt(tileArea * 2.0 / std::numbers::sqrt3);
-		blendsPerTile = 1.0 / std::min(kBlendMeters / (apart * radius), kWidestBlend);
+		blendsPerTile = 1.0 / std::min(kBiomeBlendMeters / (apart * radius), kWidestBlend);
 	}
 
 	Biome PlanetBiomes::biomeOf(TileId tile) const {

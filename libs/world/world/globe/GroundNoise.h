@@ -2,10 +2,17 @@
 
 #include "RowLattice.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 
 namespace world::globe {
+
+	// 1 up to `from`, 0 past `to`, and smooth between.
+	inline float fade(float value, float from, float to) {
+		const float along = std::clamp((to - value) / (to - from), 0.0F, 1.0F);
+		return along * along * (3.0F - 2.0F * along);
+	}
 
 	// One wave of gradient noise on the globe: foundation::gradientNoise2, but on a RowLattice, so it goes a whole number of
 	// times round. Each of the two rows beside a place is read along itself, and then the two are mixed, so their cells

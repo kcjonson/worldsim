@@ -1233,6 +1233,32 @@ TEST_F(FigureDrawingTest, AnArmfulIsDrawnBetweenTheTwoRunsOfItsCarriersMesh) {
 	}
 }
 
+// A parts item in his arms with no crate is carried at the size of its view, which a view config change draws again under
+// the same template.
+TEST_F(FigureDrawingTest, WhatHeCarriesFollowsTheViewConfig) {
+	world.addComponent<ecs::Inventory>(colonist, ecs::Inventory{});
+	world.getComponent<ecs::Inventory>(colonist)->leftHand = ecs::ItemStack{"Workbench", 1};
+	world.getComponent<ecs::Inventory>(colonist)->rightHand = ecs::ItemStack{"Workbench", 1};
+	const auto carriedAt = [&] {
+		static_cast<void>(settled());
+		const std::vector<assets::EntitySprite>& records = render.getRenderData();
+		EXPECT_EQ(records.size(), 3U);
+		return records.size() == 3U ? records[1].position : glm::vec2{0.0F};
+	};
+	static_cast<void>(carriedAt());
+
+	assets::ViewConfig steeper = assets::GameViewConfig::Get().config();
+	steeper.heightRatio = 0.7F;
+	assets::GameViewConfig::Get().run(steeper);
+	assets::AssetRegistry::Get().followViewConfig();
+	const glm::vec2 followed = carriedAt();
+
+	rewrite("Workbench/Workbench.xml", "<AssetDefinitions>", "<AssetDefinitions> ");
+	const glm::vec2 anew = carriedAt();
+	EXPECT_NEAR(followed.x, anew.x, 1e-5F) << "as a registry loaded under that config has it";
+	EXPECT_NEAR(followed.y, anew.y, 1e-5F);
+}
+
 // Packaged furniture (4.11) is drawn by its carrier as the item on its crate, both parts items at his own turn step:
 // their strips between the two runs of his mesh at his key, the deck first and something of the crate after the item,
 // each with a layout asked for that frame. A click on the item is a click on him, a mesh cut for another thing is not

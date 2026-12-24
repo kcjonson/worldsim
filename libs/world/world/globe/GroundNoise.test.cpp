@@ -11,6 +11,20 @@
 using namespace world::globe;
 using geometry::globe::testing::between;
 
+// Beside a pole the last row can be over a wavelength from it.
+TEST(GroundNoiseTests, NeverPassesOne) {
+	const geometry::globe::Planet planet(geometry::globe::testing::kEarthRadiusMillimeters);
+	std::mt19937_64				  random(1655);
+	float						  highest = 0.0F;
+	for (std::uint32_t seed = 0; seed < 40'000; ++seed) {
+		const GroundNoise noise({.planet = planet, .wavelengthMeters = 10.0, .seed = seed});
+		const double	  north = RowLattice(planet, 10.0).poleMeters() - between(random, 6.0, 9.0);
+		highest = std::max(highest, std::abs(noise.reader(north).at(between(random, 0.0, 1.0))));
+	}
+	EXPECT_GT(highest, 0.95F);
+	EXPECT_LE(highest, 1.0F);
+}
+
 // A centimetre never changes a wave by more than its slope allows: at any place, over longitude 0 and the equator, and all
 // round and over a pole, where the last few rows hold a handful of cells.
 TEST(GroundNoiseTests, NeverJumps) {

@@ -5,14 +5,16 @@
 #include "GroundRules.h"
 #include "MeshSlope.h"
 
-#include <random/HashNoise.h>
+#include "world/chunk/TilePostProcessor.h"
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <optional>
 
 namespace world::globe {
 
+	using generation::kPatchFieldCount;
 	using generation::PatchField;
 
 	namespace {
@@ -21,12 +23,10 @@ namespace world::globe {
 		constexpr std::size_t kGroundCount = kGroundSurfaces.size();
 		using Meters = std::array<float, kGroundCount>;
 
-		// PatchNoise's.
-		constexpr std::uint32_t kSaltPatch = 0x9A7C0001U;
-		constexpr float			kFineShare = 0.5F;
-		constexpr float			kWavesTotal = 1.0F + kFineShare;
-
+		// Between points 2 m apart a wave loses its peaks, and most between rows of them, so that patches would show the rows.
+		// It takes a wave this long for that not to matter. Shorter ones are read at every point.
 		constexpr double kCoarseMeters = 2.0;
+		constexpr double kShortestBlendedMeters = 20.0;
 
 		// The finer wave moves a field by a third at most, and hardly ever by 0.22. Further from every threshold than that it
 		// fades, and past the second it is left out.
@@ -36,10 +36,18 @@ namespace world::globe {
 		// A patch field usually changes by 0.05 to 0.1 a metre.
 		constexpr float kFlattestPatch = 0.02F;
 
-		// Mud goes 1.8 to 3 m up the bank, as wide on average as today's scattered tiles (TilePostProcessor::kMudBands), and
-		// as far in under the water. Further in, the bed is the water's own.
-		constexpr float		   kMudMeters = 2.4F;
-		constexpr float		   kMudWander = 0.6F;
+		// Mud goes 1.8 to 3 m up the bank: as wide on average as the sheet's scattered tiles, and never wider. It goes as far
+		// in under the water. Further in, the bed is the water's own.
+		constexpr float kMudMeters = [] {
+			double meters = 0.0;
+			double from = 0.0;
+			for (const TilePostProcessor::MudBand& band : TilePostProcessor::kMudBands) {
+				meters += (band.reachMm - from) * band.probability / 1000.0;
+				from = band.reachMm;
+			}
+			return static_cast<float>(meters);
+		}();
+		constexpr float		   kMudWander = static_cast<float>(TilePostProcessor::kMudBands.back().reachMm / 1000.0) - kMudMeters;
 		constexpr double	   kMudWavelengthMeters = 6.0;
 		constexpr float		   kBedMeters = 3.0F;
 		constexpr std::int32_t kMudField = 0x40;
@@ -50,15 +58,6 @@ namespace world::globe {
 
 		bool takesMud(std::size_t ground) {
 			return kGroundSurfaces[ground] != Surface::Rock && kGroundSurfaces[ground] != Surface::Snow && ground != kMud;
-		}
-
-		std::uint32_t patchSeed(std::uint64_t worldSeed, std::int32_t field) {
-			return foundation::hash3(
-				static_cast<std::int32_t>(kSaltPatch),
-				static_cast<std::int32_t>(worldSeed >> 32U),
-				field,
-				static_cast<std::uint32_t>(worldSeed)
-			);
 		}
 
 		// The rules of one region with their fields read, as metres past each threshold.
@@ -99,8 +98,8 @@ namespace world::globe {
 				const auto wanted = [&](std::size_t number) {
 					return isWanted(number) && (region.meters.empty() || region.meters[number] > -kFarthestFromEdge);
 				};
-				std::array<std::vector<float>, kPatchFields> values;
-				std::array<std::vector<float>, kPatchFields> slopes;
+				std::array<std::vector<float>, kPatchFieldCount> values;
+				std::array<std::vector<float>, kPatchFieldCount> slopes;
 				for (const GroundPatchRule& rule : region.rules->patches()) {
 					const auto field = static_cast<std::size_t>(rule.field);
 					if (values[field].empty()) {
@@ -118,35 +117,40 @@ namespace world::globe {
 			}
 
 		  private:
-			struct WideWave {
-				std::vector<float> values;
-			};
-
 			template <typename Wanted>
 			std::vector<float> readField(PatchField field, std::span<const GroundPatchRule> rules, const Wanted& wanted) {
-				const auto				  number = static_cast<std::size_t>(field);
-				const std::uint32_t		  seed = patchSeed(args.worldSeed, static_cast<std::int32_t>(field));
-				const std::vector<float>& wide = wideWave(number, seed);
-				const GroundNoise		  fine(
-					{.planet = args.mesh.planet(), .wavelengthMeters = kPatchWavelengthsMeters[number] / 2.0, .seed = seed + 1U}
-				);
+				const auto			number = static_cast<std::size_t>(field);
+				const std::uint32_t seed = generation::patchSeed(args.worldSeed, static_cast<std::int32_t>(field));
+				const double		wavelength = generation::kPatchWavelengthsM[number];
+				const GroundNoise	wide({.planet = args.mesh.planet(), .wavelengthMeters = wavelength, .seed = seed});
+				const GroundNoise	fine({.planet = args.mesh.planet(), .wavelengthMeters = wavelength / 2.0, .seed = seed + 1U});
+				const bool			isBlended = wavelength >= kShortestBlendedMeters;
+				if (isBlended) {
+					readCoarse(wide, coarse[number]);
+				}
 				std::vector<float> out(args.window.size());
 				for (std::int64_t row = args.window.firstRow(); row <= args.window.lastRow(); ++row) {
-					const double		  north = args.mesh.rows().northMeters(row);
-					CoarseLattice::Reader blend = lattice->reader(north);
-					GroundNoise::Reader	  reader = fine.reader(north);
+					const double						 north = args.mesh.rows().northMeters(row);
+					GroundNoise::Reader					 wideReader = wide.reader(north);
+					GroundNoise::Reader					 fineReader = fine.reader(north);
+					std::optional<CoarseLattice::Reader> blend;
+					if (isBlended) {
+						blend = lattice->reader(north);
+					}
 					args.window.eachIn(row, [&](std::int64_t, double turn, std::size_t point) {
 						if (!wanted(point)) {
 							return;
 						}
-						float value = blend.at(turn).of(wide) / kWavesTotal;
+						float value = blend ? blend->at(turn).of(coarse[number]) : wideReader.at(turn);
+						samples += blend ? 0 : 1;
+						value /= generation::kPatchOctavesTotal;
 						float nearest = 1.0F;
 						for (const GroundPatchRule& rule : rules) {
 							nearest = rule.field == field ? std::min(nearest, std::abs(value - rule.threshold)) : nearest;
 						}
-						const float along = std::clamp((kFineFadeTo - nearest) / (kFineFadeTo - kFineFadeFrom), 0.0F, 1.0F);
-						if (along > 0.0F) {
-							value += along * along * (3.0F - 2.0F * along) * (kFineShare / kWavesTotal) * reader.at(turn);
+						const float near = fade(nearest, kFineFadeFrom, kFineFadeTo);
+						if (near > 0.0F) {
+							value += near * (generation::kPatchSecondOctave / generation::kPatchOctavesTotal) * fineReader.at(turn);
 							++samples;
 						}
 						out[point] = value;
@@ -155,36 +159,30 @@ namespace world::globe {
 				return out;
 			}
 
-			const std::vector<float>& wideWave(std::size_t field, std::uint32_t seed) {
+			void readCoarse(const GroundNoise& noise, std::vector<float>& values) {
 				if (!lattice) {
 					lattice.emplace(args.mesh, args.window, kCoarseMeters);
 				}
-				std::vector<float>& values = wide[field];
-				if (values.empty()) {
-					values.resize(lattice->size());
-					const GroundNoise noise(
-						{.planet = args.mesh.planet(), .wavelengthMeters = kPatchWavelengthsMeters[field], .seed = seed}
-					);
-					GroundNoise::Reader reader;
-					double				readerNorth = 0.0;
-					bool				started = false;
-					lattice->each([&](double north, double turn, std::size_t number) {
-						if (!started || north != readerNorth) {
-							reader = noise.reader(north);
-							readerNorth = north;
-							started = true;
-						}
-						values[number] = reader.at(turn);
-					});
-					samples += static_cast<std::int64_t>(values.size());
+				if (!values.empty()) {
+					return;
 				}
-				return values;
+				values.resize(lattice->size());
+				GroundNoise::Reader reader;
+				double				readerNorth = std::numeric_limits<double>::max();
+				lattice->each([&](double north, double turn, std::size_t number) {
+					if (north != readerNorth) {
+						reader = noise.reader(north);
+						readerNorth = north;
+					}
+					values[number] = reader.at(turn);
+				});
+				samples += static_cast<std::int64_t>(values.size());
 			}
 
-			const GroundCoverArgs&						 args;
-			std::int64_t&								 samples;
-			std::optional<CoarseLattice>				 lattice;
-			std::array<std::vector<float>, kPatchFields> wide;
+			const GroundCoverArgs&							 args;
+			std::int64_t&									 samples;
+			std::optional<CoarseLattice>					 lattice;
+			std::array<std::vector<float>, kPatchFieldCount> coarse; // of fields that are blended
 		};
 
 	} // namespace
@@ -216,7 +214,9 @@ namespace world::globe {
 
 		const std::size_t sand = numberOf(Surface::Sand);
 		const GroundNoise mudNoise(
-			{.planet = args.mesh.planet(), .wavelengthMeters = kMudWavelengthMeters, .seed = patchSeed(args.worldSeed, kMudField)}
+			{.planet = args.mesh.planet(),
+			 .wavelengthMeters = kMudWavelengthMeters,
+			 .seed = generation::patchSeed(args.worldSeed, kMudField)}
 		);
 		for (std::int64_t row = window.firstRow(); row <= window.lastRow(); ++row) {
 			GroundNoise::Reader mudReader = mudNoise.reader(args.mesh.rows().northMeters(row));

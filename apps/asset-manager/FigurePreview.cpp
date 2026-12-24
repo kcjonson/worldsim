@@ -112,7 +112,7 @@ namespace asset_manager {
 	}
 
 	void FigureStageView::update(float dt) {
-		const assets::AssetDefinition* def = worldview::shownFigure(defName);
+		const assets::AssetDefinition* def = worldview::figureDefinition(defName);
 		if (def == nullptr || !assets::GameViewConfig::Get().loaded()) {
 			return;
 		}
@@ -199,7 +199,7 @@ namespace asset_manager {
 		  onChange(args.onChange) {}
 
 	void FigurePreview::onMount() {
-		const assets::AssetDefinition* def = worldview::shownFigure(defName);
+		const assets::AssetDefinition* def = worldview::figureDefinition(defName);
 		if (def == nullptr) {
 			return;
 		}
@@ -224,7 +224,7 @@ namespace asset_manager {
 	}
 
 	void FigurePreview::buildStage(sitka::Ref<sitka::Component> column) {
-		const assets::FigureDef& figure = *worldview::shownFigure(defName)->figure;
+		const assets::FigureDef& figure = *worldview::figureDefinition(defName)->figure;
 		const auto				 labelled = [](sitka::Ref<sitka::Component> parent, const char* label) {
 			  sitka::Ref<sitka::Component> entry = parent.addChild<sitka::Component>({.layout = row(kLabelGap)});
 			  entry.addChild<sitka::Text>({.layout = kKeepHeight, .style = sitka::styles::text::secondary, .text = label});
@@ -353,7 +353,7 @@ namespace asset_manager {
 
 	void FigurePreview::buildFacts(sitka::Ref<sitka::Component> column) {
 		const assets::AssetDefinition& def = *assets::AssetRegistry::Get().getDefinition(defName);
-		const assets::FigureDef&	   figure = *worldview::shownFigure(defName)->figure;
+		const assets::FigureDef&	   figure = *worldview::figureDefinition(defName)->figure;
 		const auto					   heading = [&column](const char* text) {
 			column.addChild<sitka::Text>({.layout = kKeepHeight, .style = sitka::styles::label, .text = text});
 		};
@@ -380,12 +380,9 @@ namespace asset_manager {
 		};
 
 		heading("LOOK");
-		if (def.garment == nullptr) {
-			picker(
-				"am_figure_outfit", "outfit", worldview::outfitOptions(figure), state.picks->outfit,
-				[](worldview::FigurePicks& picks, const std::string& picked) { picks.outfit = picked; }
-			);
-		}
+		picker("am_figure_outfit", "outfit", worldview::outfitOptions(figure), state.picks->outfit, [](worldview::FigurePicks& picks, const std::string& picked) {
+			picks.outfit = picked;
+		});
 		picker("am_figure_hair", "hair", worldview::hairOptions(figure), state.picks->body.hairStyle, [](worldview::FigurePicks& picks, const std::string& picked) {
 			picks.body.hairStyle = picked;
 		});
@@ -427,7 +424,7 @@ namespace asset_manager {
 			.controlSize = sitka::ControlSize::Sm,
 			.onPress =
 				[this] {
-					const assets::AssetDefinition* shown = worldview::shownFigure(defName);
+					const assets::AssetDefinition* shown = worldview::figureDefinition(defName);
 					if (shown == nullptr) {
 						return;
 					}
@@ -457,9 +454,6 @@ namespace asset_manager {
 		if (!def.label.empty()) {
 			value("label", "am_figure_label", def.label);
 		}
-		if (def.garment != nullptr) {
-			value("fits", "am_figure_fits", def.garment->fits);
-		}
 		item = value("shown with", "am_figure_item");
 		pace = value("clip", "am_figure_pace");
 		level = value("level", "am_figure_level_fact");
@@ -470,7 +464,7 @@ namespace asset_manager {
 	}
 
 	void FigurePreview::changed() {
-		const assets::AssetDefinition* def = worldview::shownFigure(defName);
+		const assets::AssetDefinition* def = worldview::figureDefinition(defName);
 		if (def == nullptr) {
 			return;
 		}
