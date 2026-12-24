@@ -92,11 +92,11 @@ inline worldgen::TileId carveRiver(worldgen::GeneratedWorld& world, worldgen::Ti
 struct CarvedRiverWorld {
 	std::shared_ptr<worldgen::GeneratedWorld> world;
 	WorldPoint								  source; // the source tile's centre
-	ChunkCoordinate							  corner; // the chunk north-east of the corner the source sits at
+	ChunkCoordinate							  corner; // the chunk south-east of the corner the source sits at
 
-	// The chunk the given number of chunks east and north of `corner`.
-	[[nodiscard]] ChunkCoordinate chunk(std::int32_t east, std::int32_t north) const {
-		return WorldGrid::active().neighbor(corner, east, north).value();
+	// The chunk the given number of chunks east and south of `corner`.
+	[[nodiscard]] ChunkCoordinate chunk(std::int32_t east, std::int32_t south) const {
+		return WorldGrid::active().neighbor(corner, east, south).value();
 	}
 };
 

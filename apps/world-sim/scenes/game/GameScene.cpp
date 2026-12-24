@@ -11,6 +11,7 @@
 #include "scenes/game/dev/DevCommandHandler.h"
 #include "scenes/game/dev/DevJson.h"
 #include "scenes/game/dev/GpuHold.h"
+#include "scenes/game/dev/UnmadeGround.h"
 #include "scenes/game/ui/GameUI.h"
 #include "scenes/game/world/Arrival.h"
 #include "scenes/game/world/DeferredEditsSystem.h"
@@ -747,6 +748,14 @@ namespace {
 			}));
 			m_devRegistrations.push_back(owner->devServer().stateProvider("gpuhold", [this]() { return gpuHold->statusJson(); }));
 
+			// The frames of a perf capture's pan and how much of each showed ground not made yet
+			unmadeGround = {};
+			m_devRegistrations.push_back(owner->devServer().control("unmadeground", [this](const app::DevRequest& request) {
+				std::string						 error;
+				const std::optional<std::string> body = unmadeGround.control(request.params, error);
+				return body ? app::DevResponse{.body = *body} : app::DevResponse{.status = 400, .body = R"({"error":")" + error + "\"}"};
+			}));
+
 			// The depth-sorted upright stream's draws (trees and actors), which /api/metrics folds into
 			// its totals, split out for perf captures (/api/state?what=uprights)
 			// and the detail levels the trees drew at (/api/state?what=uprights)
@@ -1477,6 +1486,13 @@ namespace {
 			cedar::Primitives::flush();
 
 			m_gpuTimer.end();
+
+			if (unmadeGround.running()) {
+				unmadeGround.add(world_sim::unmadeGroundShare(
+					*m_camera, {.width = w, .height = h, .pixelsPerMeter = kPixelsPerMeter},
+					[this](world::ChunkCoordinate chunk) { return m_renderer->chunkTextureBytes(chunk).drawnLastFrame; }
+				));
+			}
 
 			// Perf captures' GPU work, outside every scene timer and into its own target. No-op unless on.
 			gpuHold->render(m_gpuTimer.getTimeMs());
@@ -2872,6 +2888,8 @@ namespace {
 
 		// Holds the GPU at its top clocks for a perf capture, while the gpuhold control has it on
 		std::unique_ptr<world_sim::GpuHold> gpuHold;
+
+		world_sim::UnmadeGroundRecording unmadeGround;
 
 		// World interaction subsystems (extracted from GameScene)
 		std::unique_ptr<world_sim::PlacementSystem>		  m_placementSystem;

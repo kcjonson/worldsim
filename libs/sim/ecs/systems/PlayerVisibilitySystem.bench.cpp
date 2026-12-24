@@ -139,7 +139,7 @@ namespace {
 	// --- A base beyond the landing area ------------------------------------------------------
 	//
 	// Eight rooms in two rows (columns 5, 8, 4 and 6.5 m, rows 6 and 4.5 m), Wood walls of the Standard
-	// preset with a 1 m gap in the middle of every inner wall and of the two west and the two south
+	// preset with a 1 m gap in the middle of every inner wall and of the two west and the two north
 	// outer walls of the end rooms, 250 m east of a landing of 150 m: the record starts with nothing
 	// of it. Colonists walk at 2 m/s (20 m/s at 10x) from room to room through the gaps, and one walk
 	// in four goes out of the west gap of the first room to a point 3 to 40 m out and back. Walls

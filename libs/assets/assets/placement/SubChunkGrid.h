@@ -18,7 +18,7 @@ inline constexpr int kSubChunkTileSize = world::kChunkSize / kSubChunkGridSize;
 inline constexpr float kSubChunkWorldSize = static_cast<float>(kSubChunkTileSize) * world::kTileSize;
 inline constexpr int kSubChunkCount = kSubChunkGridSize * kSubChunkGridSize;
 
-/// The sub-region a static `inChunk` metres from its chunk's south-west corner belongs to.
+/// The sub-region a static `inChunk` metres from its chunk's north-west corner belongs to.
 [[nodiscard]] inline int subChunkIndexOf(glm::dvec2 inChunk) {
 	const int subX = std::clamp(static_cast<int>(inChunk.x / kSubChunkWorldSize), 0, kSubChunkGridSize - 1);
 	const int subY = std::clamp(static_cast<int>(inChunk.y / kSubChunkWorldSize), 0, kSubChunkGridSize - 1);

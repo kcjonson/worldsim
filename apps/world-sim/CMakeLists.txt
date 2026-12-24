@@ -158,6 +158,7 @@ add_library(world-sim-game STATIC
     scenes/game/dev/GpuHold.cpp
     scenes/game/dev/GpuHoldCommand.cpp
     scenes/game/dev/GroundRefusal.cpp
+    scenes/game/dev/UnmadeGround.cpp
     scenes/game/dev/ItemsStateJson.cpp
     scenes/game/dev/DevCoordinate.cpp
     scenes/game/dev/TestBase.cpp
@@ -246,6 +247,7 @@ if(BUILD_TESTING)
         scenes/game/dev/RoomStateJson.test.cpp
         scenes/game/dev/SightJson.test.cpp
         scenes/game/dev/TestBase.test.cpp
+        scenes/game/dev/UnmadeGround.test.cpp
         scenes/game/dev/ViewConfigCommand.test.cpp
         scenes/game/dev/WallViewCommand.test.cpp
         scenes/game/dev/WorkPriorityCommand.test.cpp

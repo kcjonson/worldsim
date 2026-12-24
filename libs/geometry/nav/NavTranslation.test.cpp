@@ -151,7 +151,7 @@ TEST(NavTranslation, RoutesAreTheSameUnderWholeChunkShifts) {
 		{kChunkMm, kChunkMm},
 		{-3 * kChunkMm, 2 * kChunkMm},
 		{-kChunkMm, -5 * kChunkMm},
-		{10'000 * kChunkMm, -4'000 * kChunkMm},	 // 5,120 km east, 2,048 km south
+		{10'000 * kChunkMm, -4'000 * kChunkMm},	 // 5,120 km east, 2,048 km north
 		{-20'000 * kChunkMm, 9'000 * kChunkMm}, // 10,240 km west
 	};
 	for (const Vec2i64& shift : shifts) {

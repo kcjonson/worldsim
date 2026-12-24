@@ -7,6 +7,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import os from 'node:os';
 import { isBuilder, kGames, processNamesAsync } from '../machine-load.mjs';
 import { withTimeout } from './game.mjs';
+import { firstSeconds, kSettleLimitMs, metresBetween, panGame, panSummary, settleGround } from './pan.mjs';
 
 export const kDefaultZooms = [20, 8, 3, 1.5, 0.75, 0.5, 0.25];
 export const kForeignMaxPct = 10;
@@ -40,11 +41,11 @@ async function getJsonIfPresent(url) {
 // P-state and clocks, read-only; nulls where nvidia-smi isn't installed
 function gpuClocks() {
 	try {
-		const line = execFileSync('nvidia-smi', ['--query-gpu=pstate,clocks.gr,clocks.mem', '--format=csv,noheader'], { encoding: 'utf8', timeout: 10000 }).split('\n')[0];
-		const [pstate, gr, mem] = line.split(',').map((part) => part.trim());
-		return { pstate, gpuClockMHz: parseInt(gr, 10), memClockMHz: parseInt(mem, 10) };
+		const line = execFileSync('nvidia-smi', ['--query-gpu=pstate,clocks.gr,clocks.mem,clocks.max.gr', '--format=csv,noheader'], { encoding: 'utf8', timeout: 10000 }).split('\n')[0];
+		const [pstate, gr, mem, max] = line.split(',').map((part) => part.trim());
+		return { pstate, gpuClockMHz: parseInt(gr, 10), memClockMHz: parseInt(mem, 10), gpuMaxClockMHz: parseInt(max, 10) };
 	} catch {
-		return { pstate: null, gpuClockMHz: null, memClockMHz: null };
+		return { pstate: null, gpuClockMHz: null, memClockMHz: null, gpuMaxClockMHz: null };
 	}
 }
 
@@ -91,29 +92,22 @@ export function parseLoadLine(line, columns, { gamePid, cpuCount }) {
 	};
 }
 
-// CPU and GPU use by everything that isn't the game, from typeperf for the whole capture. The
-// game is matched by PID (Process V2 names its instances image:pid), so another copy of the game
-// counts as other load. Elsewhere than Windows, and if typeperf won't start or won't line up,
-// read() answers nulls and the capture is void: nobody watched the machine.
-export function startLoadSampler(gamePid, gameImage) {
+// typeperf on `counters`, once a second until stopped. `parse(line, columns)` reads a line as
+// parseLoadLine does. take() answers the rows since the last take: none if typeperf won't start or
+// won't line up, or on anything but Windows.
+export function startTypeperf(counters, parse) {
 	const pending = [];
 	let columns = null;
 	let child = null;
 	let starts = 0;
 	let stopped = false;
-	const context = { gamePid, cpuCount: os.cpus().length };
 
 	function start() {
 		columns = null;
 		child = null;
 		if (stopped || starts >= kMaxSamplerStarts) return;
 		starts++;
-		const own = spawn('typeperf', [
-			'\\Processor(_Total)\\% Processor Time',
-			`\\Process V2(${gameImage}:${gamePid ?? '*'})\\% Processor Time`,
-			'\\GPU Engine(*engtype_3D)\\Utilization Percentage',
-			'-si', '1',
-		], { stdio: ['ignore', 'pipe', 'ignore'] });
+		const own = spawn('typeperf', [...counters, '-si', '1'], { stdio: ['ignore', 'pipe', 'ignore'] });
 		child = own;
 		own.on('error', () => { if (child === own) child = null; });
 		let buffer = '';
@@ -123,7 +117,7 @@ export function startLoadSampler(gamePid, gameImage) {
 			const lines = buffer.split(/\r?\n/);
 			buffer = lines.pop();
 			for (const line of lines) {
-				const parsed = parseLoadLine(line, columns, context);
+				const parsed = parse(line, columns);
 				if (!parsed) continue;
 				if (parsed.misaligned) {
 					own.kill();
@@ -138,17 +132,33 @@ export function startLoadSampler(gamePid, gameImage) {
 
 	if (process.platform === 'win32') start();
 	return {
-		// The mean since the last read
-		read() {
-			if (pending.length === 0) return { foreignCpuPct: null, foreignGpuPct: null };
-			const rows = pending.splice(0);
-			const mean = (key) => Math.round(10 * rows.reduce((total, row) => total + row[key], 0) / rows.length) / 10;
-			return { foreignCpuPct: mean('foreignCpuPct'), foreignGpuPct: mean('foreignGpuPct') };
-		},
+		take: () => pending.splice(0),
 		stop() {
 			stopped = true;
 			if (child) child.kill();
 		},
+	};
+}
+
+// CPU and GPU use by everything that isn't the game, for the whole capture. The game is matched by
+// PID (Process V2 names its instances image:pid), so another copy of the game counts as other load.
+// With no readings read() answers nulls and the capture is void: nobody watched the machine.
+export function startLoadSampler(gamePid, gameImage) {
+	const context = { gamePid, cpuCount: os.cpus().length };
+	const watch = startTypeperf([
+		'\\Processor(_Total)\\% Processor Time',
+		`\\Process V2(${gameImage}:${gamePid ?? '*'})\\% Processor Time`,
+		'\\GPU Engine(*engtype_3D)\\Utilization Percentage',
+	], (line, columns) => parseLoadLine(line, columns, context));
+	return {
+		// The mean since the last read
+		read() {
+			const rows = watch.take();
+			if (rows.length === 0) return { foreignCpuPct: null, foreignGpuPct: null };
+			const mean = (key) => Math.round(10 * rows.reduce((total, row) => total + row[key], 0) / rows.length) / 10;
+			return { foreignCpuPct: mean('foreignCpuPct'), foreignGpuPct: mean('foreignGpuPct') };
+		},
+		stop: () => watch.stop(),
 	};
 }
 
@@ -191,14 +201,23 @@ export function startProcessWatch(gameImage) {
 	};
 }
 
+// Off the hold the card runs at a fraction of its clock, where the desktop alone reads as 10 to 25% of it. So that use
+// is counted as its share of the card's full speed; work heavy enough to matter raises the clock and still counts.
+function atFullClock(sample) {
+	const share = sample.gpuClockMHz / sample.gpuMaxClockMHz;
+	return share > 0 && share < 1 ? { ...sample, foreignGpuPct: sample.foreignGpuPct === null ? null : sample.foreignGpuPct * share } : sample;
+}
+
 // `gpu: false` for a CPU-only measurement, where other processes' GPU use doesn't count
 export function voidReasons(scenarios, { gpu = true } = {}) {
 	const reasons = [];
-	const samples = scenarios.flatMap((scenario) => scenario.samples);
+	const samples = scenarios.flatMap((scenario) => (scenario.ownClocks ? scenario.samples.map(atFullClock) : scenario.samples));
 	const over = (sample) => sample.foreignCpuPct > kForeignMaxPct || (gpu && sample.foreignGpuPct > kForeignMaxPct);
 	const read = (sample) => sample.foreignCpuPct !== null && (!gpu || sample.foreignGpuPct !== null);
-	const offP0 = samples.filter((sample) => sample.pstate !== null && sample.pstate !== 'P0').length;
-	if (offP0 > 0) reasons.push(`${offP0} of ${samples.length} samples off P0`);
+	// A scenario on its own clocks ran without the hold, so the card sits where the driver puts it, as in play
+	const held = scenarios.filter((scenario) => !scenario.ownClocks).flatMap((scenario) => scenario.samples);
+	const offP0 = held.filter((sample) => sample.pstate !== null && sample.pstate !== 'P0').length;
+	if (offP0 > 0) reasons.push(`${offP0} of ${held.length} samples off P0`);
 	const loaded = samples.filter(over).length;
 	if (loaded > samples.length * kForeignSampleShare) {
 		reasons.push(`${loaded} of ${samples.length} samples saw other processes over ${kForeignMaxPct}% ${gpu ? 'CPU or GPU' : 'CPU'}`);
@@ -220,9 +239,12 @@ export function voidReasons(scenarios, { gpu = true } = {}) {
 // `testBase: { buildings }` builds the scripted base (/api/dev/test-base) at x,y before anything is timed, and
 // then pauses one settle interval. The verb refuses a second base on the same ground, so each capture needs a fresh
 // launch. A build without the verb can't be captured at this view: the SHA being captured must contain it.
+// `pan: { x, y, east, south, zooms, seconds }` adds a pan at full speed from x,y at each zoom, whose scenario
+// carries `unmade`: how much of the screen showed ground not made yet, and the ground really covered (pan.mjs). It
+// runs without the GPU hold, whose own work would be most of its frames. It needs a build with the unmadeground control.
 export async function capture({
 	port, x, y, gamePid = null, gameImage = 'world-sim', zooms = kDefaultZooms, scroll = true,
-	settleMs = 1500, gpuHold = true, gpuHoldTarget = 0.8, reveal = true, testBase = null, log = console.log,
+	settleMs = 1500, gpuHold = true, gpuHoldTarget = 0.8, reveal = true, testBase = null, pan = null, log = console.log,
 	stallSlackMs = kScenarioStallSlackMs,
 }) {
 	const base = `http://127.0.0.1:${port}`;
@@ -233,6 +255,7 @@ export async function capture({
 	const scenarios = [];
 	let revealVerb = false;
 	let built = null;
+	let holding = gpuHold;
 
 	// `prepare` (the camera move and settle before it) counts toward the scenario's stall timeout
 	function sampleScenario(name, { count = 9, intervalMs = 600, prepare = async () => {}, prepareMs = 0 } = {}) {
@@ -246,7 +269,7 @@ export async function capture({
 			await sleep(intervalMs);
 			const metrics = await getJson(`${base}/api/metrics`);
 			const uprights = await getJsonIfPresent(`${base}/api/state?what=uprights`);
-			const hold = gpuHold ? await getJson(`${base}/api/state?what=gpuhold`) : null;
+			const hold = holding ? await getJson(`${base}/api/state?what=gpuhold`) : null;
 			samples.push({
 				fps: metrics.fps, frameTimeMs: metrics.frameTimeMs, frameTimeMaxMs: metrics.frameTimeMaxMs,
 				p99Ms: metrics.frameTime1PercentLow, spikes16: metrics.spikeCount16ms, spikes33: metrics.spikeCount33ms,
@@ -269,6 +292,7 @@ export async function capture({
 			+ `tris=${Math.max(...pick('triangles'))} upDraws=${median(pick('uprightDrawCalls')) ?? '?'} `
 			+ `otherCpu=${fixed(median(pick('foreignCpuPct')), 1)}% otherGpu=${fixed(median(pick('foreignGpuPct')), 1)}%`);
 		scenarios.push(scenario);
+		return scenario;
 	}
 
 	try {
@@ -329,10 +353,43 @@ export async function capture({
 			});
 			await camera('panx=0&pany=0');
 		}
+
+		if (pan) {
+			if (holding) await control('gpuhold&value=0');
+			holding = false;
+			const game = panGame(getJson, base);
+			for (const zoom of pan.zooms) {
+				let from = null;
+				const scenario = await sampleScenario(`pan zoom=${zoom}`, {
+					count: pan.seconds, intervalMs: 1000, prepareMs: kSettleLimitMs,
+					prepare: async () => {
+						await settleGround(game, { x: pan.x, y: pan.y, zoom });
+						sampler.read(); // the settling's load is not the pan's
+						await game.pan(pan);
+						await game.startRecording();
+						from = await game.place();
+					},
+				});
+				const to = await game.place();
+				const recorded = await game.stopRecording();
+				await game.halt();
+				const frames = firstSeconds(recorded, pan.seconds);
+				scenario.ownClocks = true;
+				scenario.unmade = panSummary(frames);
+				scenario.covered = metresBetween(from, to, recorded);
+				const { worstPct, meanPct, framesWithUnmade, frameMs } = scenario.unmade;
+				const { metres, seconds } = scenario.covered;
+				log(`${''.padEnd(18)} unmade worst=${worstPct.toFixed(1)}% mean=${meanPct.toFixed(2)}% in ${framesWithUnmade} of ${frames.length} frames, `
+					+ `frame p50=${frameMs.p50.toFixed(2)}ms p99=${frameMs.p99.toFixed(2)}ms max=${frameMs.max.toFixed(1)}ms, `
+					+ `covered ${metres.toFixed(0)} m in ${seconds.toFixed(1)} s`);
+			}
+		}
 	} finally {
 		sampler.stop();
 		processWatch.stop();
-		if (gpuHold) await control('gpuhold&value=0').catch(() => {});
+		if (holding) await control('gpuhold&value=0').catch(() => {});
+		// A pan that failed leaves the game recording every frame; after one that didn't there is nothing to stop, a 400
+		if (pan) await control('unmadeground&op=stop').catch(() => {});
 		await control('vsync&value=1').catch(() => {});
 		if (reveal) await getJsonIfPresent(`${base}/api/dev/reveal?on=0`).catch(() => {});
 		await camera(`x=${x}&y=${y}&zoom=3&panx=0&pany=0`).catch(() => {});

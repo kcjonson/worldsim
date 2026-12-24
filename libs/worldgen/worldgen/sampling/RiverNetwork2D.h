@@ -14,7 +14,7 @@
 // The result is a set of 2D channel segments the chunk layer rasterizes to water.
 //
 // Unit contract matches PlanetSampler: 2D positions are meters (+x east, +y
-// north) from a gather's frame (GatherFrame.h), the sheet's zero unless the
+// south) from a gather's frame (GatherFrame.h), the sheet's zero unless the
 // caller names one; widths are meters. On a sheet that wraps, each segment is
 // worked out relative to its upstream tile and moved into the frame by whole
 // metres, so every frame that gathers it holds the same points to the bit.

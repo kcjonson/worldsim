@@ -74,7 +74,7 @@ namespace worldview {
 	LandWarpCells landWarpCells(const world::WorldGrid& grid, std::int32_t fineWavelengthM, std::int32_t lowWavelengthM) {
 		const world::Lattice fine = grid.lattice(fineWavelengthM);
 		const world::Lattice low = grid.lattice(lowWavelengthM);
-		const glm::dvec4	 meters{fine.cellMetersEast(), fine.cellMetersNorth(), low.cellMetersEast(), low.cellMetersNorth()};
+		const glm::dvec4	 meters{fine.cellMetersEast(), fine.cellMetersSouth(), low.cellMetersEast(), low.cellMetersSouth()};
 		const glm::dvec4	 whole = glm::round(meters);
 		return {
 			.meters = glm::vec4(meters),
@@ -100,8 +100,8 @@ namespace worldview {
 			const world::Lattice	  lattice = grid.lattice(look.wavelengthM[noise], kWaterNoiseClosing);
 			const world::LatticePlace corner = lattice.chunkOrigin(chunk);
 			const double			  cellEast = lattice.cellMetersEast();
-			const double			  cellNorth = lattice.cellMetersNorth();
-			origins.cellsPerMeter[noise] = {static_cast<float>(1.0 / cellEast), static_cast<float>(1.0 / cellNorth)};
+			const double			  cellSouth = lattice.cellMetersSouth();
+			origins.cellsPerMeter[noise] = {static_cast<float>(1.0 / cellEast), static_cast<float>(1.0 / cellSouth)};
 
 			// The corner's coordinate on the base lattice is a whole cell, exact, plus a small
 			// double: how far into the cell, and how far the noise has drifted.
@@ -109,7 +109,7 @@ namespace worldview {
 			ExactVector period{lattice.cellsAround(), 0, 1};
 			glm::dvec2	rest{
 				 corner.column.remainderMeters / cellEast + static_cast<double>(look.driftCellsPerSecond[noise].x) * seconds,
-				 corner.row.remainderMeters / cellNorth + static_cast<double>(look.driftCellsPerSecond[noise].y) * seconds,
+				 corner.row.remainderMeters / cellSouth + static_cast<double>(look.driftCellsPerSecond[noise].y) * seconds,
 			 };
 			for (std::int32_t octave = 0; octave < kWaterNoiseOctaves[noise]; ++octave) {
 				const Split x = split(whole.x, whole.denominator, rest.x);

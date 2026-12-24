@@ -91,8 +91,8 @@ namespace world_sim::walk {
 
 	TodaysGround::~TodaysGround() = default;
 
-	void TodaysGround::lookAt(const glm::dvec2& onScreenMeters) {
-		looksAt = onScreenMeters;
+	void TodaysGround::lookAt(const glm::dvec2& eastSouthMeters) {
+		looksAt = eastSouthMeters;
 		camera.setCenter(start + looksAt);
 	}
 

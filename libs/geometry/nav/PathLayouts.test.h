@@ -31,40 +31,40 @@ namespace geometry::nav::testing {
 
 	// Wall segment ids for the four walls of a 2000x2000 box room (walls at the
 	// border edges, 200 mm thick, inward). Each wall is its own belief-gated segment.
-	inline constexpr std::int64_t kSegS = 100; // south
-	inline constexpr std::int64_t kSegN = 101; // north
+	inline constexpr std::int64_t kSegN = 100; // north
+	inline constexpr std::int64_t kSegS = 101; // south
 	inline constexpr std::int64_t kSegW = 102; // west
 	inline constexpr std::int64_t kSegE = 103; // east
-	inline constexpr std::int64_t kDoorOp = 7; // a door in the south wall
+	inline constexpr std::int64_t kDoorOp = 7; // a door in the north wall
 
-	inline const Vec2i64 kOutside{1000, -500}; // below the south wall, outside the box
+	inline const Vec2i64 kOutside{1000, -500}; // above the north wall, outside the box
 	inline const Vec2i64 kInside{1000, 1000};	// box centre
 
 	// A 2000x2000 box room, walls 200 mm thick inset from the border (the interior is
 	// [200,1800]^2). The border is padded so `kOutside` is on-mesh outside the box.
 	// Each wall ring is tagged with its own segment id; nothing is physically cut, so
-	// the box is SEALED under truth. With `withDoor`, the south wall's middle span
+	// the box is SEALED under truth. With `withDoor`, the north wall's middle span
 	// [800,1200] is a pathable door span instead of solid.
 	inline NavMeshInput buildBoxRoom(bool withDoor) {
 		NavMeshInput in;
 		in.polygons.push_back(border({{-2000, -2000}, {4000, -2000}, {4000, 4000}, {-2000, 4000}}));
-		// North wall (top), west, east: solid full spans.
-		in.polygons.push_back(blocked({{0, 1800}, {2000, 1800}, {2000, 2000}, {0, 2000}}, kSegN));
+		// South wall (bottom), west, east: solid full spans.
+		in.polygons.push_back(blocked({{0, 1800}, {2000, 1800}, {2000, 2000}, {0, 2000}}, kSegS));
 		in.polygons.push_back(blocked({{0, 0}, {200, 0}, {200, 2000}, {0, 2000}}, kSegW));
 		in.polygons.push_back(blocked({{1800, 0}, {2000, 0}, {2000, 2000}, {1800, 2000}}, kSegE));
-		// South wall (bottom), y in [0,200]: solid, or split into flanks + door span.
+		// North wall (top), y in [0,200]: solid, or split into flanks + door span.
 		if (withDoor) {
-			in.polygons.push_back(blocked({{0, 0}, {800, 0}, {800, 200}, {0, 200}}, kSegS));					// left flank
-			in.polygons.push_back(doorSpan({{800, 0}, {1200, 0}, {1200, 200}, {800, 200}}, kSegS, kDoorOp));	// door span
-			in.polygons.push_back(blocked({{1200, 0}, {2000, 0}, {2000, 200}, {1200, 200}}, kSegS));			// right flank
+			in.polygons.push_back(blocked({{0, 0}, {800, 0}, {800, 200}, {0, 200}}, kSegN));					// left flank
+			in.polygons.push_back(doorSpan({{800, 0}, {1200, 0}, {1200, 200}, {800, 200}}, kSegN, kDoorOp));	// door span
+			in.polygons.push_back(blocked({{1200, 0}, {2000, 0}, {2000, 200}, {1200, 200}}, kSegN));			// right flank
 		} else {
-			in.polygons.push_back(blocked({{0, 0}, {2000, 0}, {2000, 200}, {0, 200}}, kSegS)); // solid south
+			in.polygons.push_back(blocked({{0, 0}, {2000, 0}, {2000, 200}, {0, 200}}, kSegN)); // solid north
 		}
 		return in;
 	}
 
 	// A T: a through wall along y in [1900, 2100] from x = 0 to 4000, in two pieces either side of
-	// the junction square [1900, 2100]^2, and a stub north from it with the lowest id and a door.
+	// the junction square [1900, 2100]^2, and a stub south from it with the lowest id and a door.
 	// The junction is its own tag, standing for all three walls.
 	inline constexpr std::int64_t kStub		= 10;
 	inline constexpr std::int64_t kThroughWest = 20;
@@ -74,8 +74,8 @@ namespace geometry::nav::testing {
 
 	inline const std::vector<Vec2i64> kTJunctionRing = {{1900, 1900}, {2100, 1900}, {2100, 2100}, {1900, 2100}};
 	// The straight line between them crosses the through wall at the junction's centre.
-	inline const Vec2i64 kSouthOfT{1500, 1000};
-	inline const Vec2i64 kNorthOfT{2500, 3000};
+	inline const Vec2i64 kNorthOfT{1500, 1000};
+	inline const Vec2i64 kSouthOfT{2500, 3000};
 
 	inline std::vector<NavInputPolygon> tWalls(bool junctionIsGroup) {
 		std::vector<NavInputPolygon> walls;
@@ -282,16 +282,16 @@ namespace geometry::nav::testing {
 		return in;
 	}
 
-	// The box room with a 0.9 m door between its south wall's flanks.
+	// The box room with a 0.9 m door between its north wall's flanks.
 	inline NavMeshInput doorBetweenWalls() {
 		NavMeshInput in;
 		in.polygons.push_back(border({{-2000, -2000}, {4000, -2000}, {4000, 4000}, {-2000, 4000}}));
-		in.polygons.push_back(blocked({{0, 1800}, {2000, 1800}, {2000, 2000}, {0, 2000}}, kSegN));
+		in.polygons.push_back(blocked({{0, 1800}, {2000, 1800}, {2000, 2000}, {0, 2000}}, kSegS));
 		in.polygons.push_back(blocked({{0, 0}, {200, 0}, {200, 2000}, {0, 2000}}, kSegW));
 		in.polygons.push_back(blocked({{1800, 0}, {2000, 0}, {2000, 2000}, {1800, 2000}}, kSegE));
-		in.polygons.push_back(blocked({{0, 0}, {550, 0}, {550, 200}, {0, 200}}, kSegS));
-		in.polygons.push_back(doorSpan({{550, 0}, {1450, 0}, {1450, 200}, {550, 200}}, kSegS, kDoorOp));
-		in.polygons.push_back(blocked({{1450, 0}, {2000, 0}, {2000, 200}, {1450, 200}}, kSegS));
+		in.polygons.push_back(blocked({{0, 0}, {550, 0}, {550, 200}, {0, 200}}, kSegN));
+		in.polygons.push_back(doorSpan({{550, 0}, {1450, 0}, {1450, 200}, {550, 200}}, kSegN, kDoorOp));
+		in.polygons.push_back(blocked({{1450, 0}, {2000, 0}, {2000, 200}, {1450, 200}}, kSegN));
 		in.doors.push_back({kDoorOp, {550, 100}, {1450, 100}, 900});
 		return in;
 	}

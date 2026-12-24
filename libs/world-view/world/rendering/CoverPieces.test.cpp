@@ -500,7 +500,7 @@ TEST(CoverPieces, TheFollowedCornerSwitchesAcrossAFacesLineAndTheApexEases) {
 	EXPECT_EQ(drawn.shadows.edges()[0].ease, 1.0);
 }
 
-// Limit 8e on a ring of many faces (a 24-sided rock 1 m round, 5 m off): walking north past it, the
+// Limit 8e on a ring of many faces (a 24-sided rock 1 m round, 5 m off): walking south past it, the
 // tangent corner moves a corner every 1.3 m or so and each build every 0.5 m tags it from its own eye,
 // some builds several corners on from where the apex is easing. The apex never jumps: each frame it
 // moves at most the face's length times that frame's walk over shadowCornerEaseMm, and a running ease
