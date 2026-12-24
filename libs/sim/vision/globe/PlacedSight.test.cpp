@@ -1,0 +1,206 @@
+#include "PlacedSight.h"
+
+#include "../PlacedOccluderIndex.h"
+#include "LaidGround.test.h"
+
+#include <visibility/ForestShape.h>
+#include <visibility/Visibility.h>
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <random>
+#include <string>
+#include <utility>
+#include <vector>
+
+using geometry::Ring;
+using geometry::Vec2i64;
+using geometry::globe::Frame;
+using vision::BodyKind;
+using vision::globe::PlacedOccluder;
+using vision::globe::PlacedSight;
+using vision::globe::testing::kSpots;
+using vision::globe::testing::LaidGround;
+using vision::globe::testing::Spot;
+
+namespace {
+
+	Ring rectangle(Vec2i64 low, Vec2i64 high) {
+		return {low, {high.x, low.y}, high, {low.x, high.y}};
+	}
+
+	const Ring kSquare = rectangle({-200, -200}, {200, 200});
+	const Ring kChevron = {{0, 0}, {300, 300}, {0, 100}, {-300, 300}};
+
+	class RoundPlacedSight : public ::testing::TestWithParam<Spot> {
+	  protected:
+		PlacedSight::Key keyAt(const Vec2i64& at, std::int64_t kind = 1) const { return {ground.at(at), kind}; }
+
+		// An outline round a spot, in the frame at the spot, which is turned from the ground's beside the pole.
+		Ring outlineAt(const Vec2i64& at, const Ring& outline) const {
+			Ring there;
+			for (const Vec2i64& corner : outline) {
+				there.push_back(corner + at);
+			}
+			return ground.ringFrom(ground.eyeAt(at), there);
+		}
+
+		std::vector<const PlacedOccluder*> within(const Vec2i64& at, std::int64_t radiusMm) const {
+			std::vector<const PlacedOccluder*> found;
+			placed.within(ground.eyeAt(at), radiusMm, found);
+			return found;
+		}
+
+		LaidGround					 ground{GetParam()};
+		geometry::globe::SightBodies bodies{ground.planet};
+		PlacedSight					 placed{ground.planet, bodies};
+	};
+
+} // namespace
+
+TEST_P(RoundPlacedSight, MeasuresFindsAndForgets) {
+	const std::vector<Ring> clockwise = {{kSquare.rbegin(), kSquare.rend()}};
+	placed.add(keyAt({0, 0}), clockwise, "Bush", 5'000);
+	placed.add(keyAt({50'000, 0}), std::vector<Ring>{rectangle({-500, -500}, {500, 500})}, "Boulder", 6'000);
+	EXPECT_EQ(placed.size(), 2U);
+
+	// 800 mm from the edge's nearest point.
+	EXPECT_EQ(within({1'000, 0}, 802).size(), 1U);
+	EXPECT_TRUE(within({1'000, 0}, 798).empty());
+	EXPECT_TRUE(within({1'000, 0}, -1).empty());
+	const PlacedOccluder bush = *within({1'000, 0}, 802).front();
+	EXPECT_EQ(bush.perimeterMm, 1'600);
+	EXPECT_EQ(bush.diameterMm, 565);
+	EXPECT_EQ(bush.kind, BodyKind::Soft);
+	EXPECT_EQ(bush.arrivedMs, 5'000);
+	EXPECT_EQ(bush.defName, "Bush");
+
+	const Frame				eye = ground.eyeAt({1'000, 0});
+	const vision::SightBody body = bush.sightBody(eye, 77);
+	EXPECT_EQ(body.id, bush.serial);
+	EXPECT_EQ(body.arrival, 77);
+	EXPECT_EQ(body.edges.size(), 4U);
+	EXPECT_TRUE(body.faces.empty());
+	geometry::Int128 doubled(0);
+	for (std::size_t edge = 0; edge < body.edges.size(); ++edge) {
+		doubled = doubled + geometry::cross(body.edges[edge].a, body.edges[edge].b);
+		EXPECT_EQ(body.edges[body.previousEdge[edge]].b, body.edges[edge].a);
+	}
+	EXPECT_GT(doubled.sign(), 0) << "the solid is on the left";
+
+	const std::vector<const PlacedOccluder*> boulder = within({50'000, 1'000}, 1'000);
+	ASSERT_EQ(boulder.size(), 1U);
+	EXPECT_EQ(boulder.front()->kind, BodyKind::Opaque);
+	EXPECT_EQ(boulder.front()->sightBody(ground.eyeAt({50'000, 1'000}), 0).faces.size(), 4U);
+	EXPECT_TRUE(bodies.insideSolid(ground.at({50'000, 0})));
+	EXPECT_FALSE(bodies.insideSolid(ground.at({0, 0})));
+
+	placed.add(keyAt({0, 0}), std::vector<Ring>{kSquare}, "Bush", 9'000);
+	EXPECT_EQ(placed.size(), 2U);
+	EXPECT_GT(within({0, 0}, 1'000).front()->serial, bush.serial) << "one put in again is another";
+	placed.remove(keyAt({50'000, 0}));
+	placed.remove(keyAt({70'000, 0}));
+	EXPECT_EQ(placed.size(), 1U);
+	EXPECT_FALSE(bodies.insideSolid(ground.at({50'000, 0})));
+	placed.add(keyAt({0, 0}), std::vector<Ring>{Ring{{0, 0}, {100, 0}}}, "Line", 0);
+	EXPECT_EQ(placed.size(), 0U);
+}
+
+TEST_P(RoundPlacedSight, KindIsTheWholeBodysAndFollowsTheLeastSize) {
+	placed.add(keyAt({0, 0}), std::vector<Ring>{kChevron}, "Chevron", 0);
+	EXPECT_EQ(within({0, 0}, 2'000).front()->kind, BodyKind::Opaque) << "concave";
+	// Small ones far enough apart are opaque together.
+	placed.add(keyAt({10'000, 0}), std::vector<Ring>{rectangle({-900, -100}, {-700, 100}), rectangle({700, -100}, {900, 100})}, "Pair", 0);
+	for (const PlacedOccluder* part : within({10'000, 0}, 2'000)) {
+		EXPECT_EQ(part->kind, BodyKind::Opaque);
+		EXPECT_EQ(part->diameterMm, 282);
+	}
+	const auto inPair = ground.eyeAt({10'000, 0}).toPlace(Vec2i64{800, 0});
+	placed.add(keyAt({20'000, 0}), std::vector<Ring>{kSquare}, "Bush", 0);
+	const Vec2i64 inBush{20'000, 0};
+	EXPECT_FALSE(bodies.insideSolid(ground.at(inBush)));
+	EXPECT_TRUE(bodies.insideSolid(inPair));
+	placed.setOpaqueLeastDiameterMm(500);
+	EXPECT_EQ(within(inBush, 500).front()->kind, BodyKind::Opaque);
+	EXPECT_TRUE(bodies.insideSolid(ground.at(inBush)));
+	placed.setOpaqueLeastDiameterMm(5'000);
+	EXPECT_FALSE(bodies.insideSolid(ground.at(inBush)));
+	EXPECT_FALSE(bodies.insideSolid(inPair));
+	EXPECT_EQ(within({0, 0}, 2'000).front()->kind, BodyKind::Opaque) << "concave still";
+}
+
+// A wood of trunks and boulders, asked from many spots: the same ones in the same order, of the same size and kind, and the
+// range the forest leaves on each side the same within what a millimetre moves it.
+TEST_P(RoundPlacedSight, AWoodIsTheFlatOne) {
+	vision::PlacedOccluderIndex flat;
+	std::mt19937_64				random(1'723);
+	const auto					between = [&](std::int64_t low, std::int64_t high) {
+		 return low + static_cast<std::int64_t>(random() % static_cast<std::uint64_t>(high - low + 1));
+	};
+	for (std::uint32_t tree = 0; tree < 600; ++tree) {
+		const Vec2i64	   at{between(-40'000, 40'000), between(-40'000, 40'000)};
+		const std::int64_t half = between(60, 420);
+		const Ring		   shape = {{-half, -half / 2}, {half / 3, -half}, {half, half / 2}, {-half / 4, half}};
+		Ring			   there;
+		for (const Vec2i64& corner : shape) {
+			there.push_back(corner + at);
+		}
+		placed.add(keyAt(at, tree), std::vector<Ring>{outlineAt(at, shape)}, "Tree", tree * 10);
+		flat.add(static_cast<geometry::nav::RingId>(tree + 1), there, "Tree", tree * 10);
+	}
+	const geometry::ForestTunables forest = vision::SightTunables{}.forest();
+	std::size_t					   found = 0;
+	for (int look = 0; look < 60; ++look) {
+		const Vec2i64							   at{between(-30'000, 30'000), between(-30'000, 30'000)};
+		const std::int64_t						   radius = between(5'000, 24'000);
+		std::vector<const vision::PlacedOccluder*> asFlat;
+		flat.within(at, radius, asFlat);
+		const std::vector<const PlacedOccluder*> asRound = within(at, radius);
+		// Within two millimetres of the radius either may have one the other hasn't.
+		std::vector<std::uint64_t> flatSerials;
+		std::vector<std::uint64_t> roundSerials;
+		std::ranges::transform(asFlat, std::back_inserter(flatSerials), &vision::PlacedOccluder::serial);
+		std::ranges::transform(asRound, std::back_inserter(roundSerials), &PlacedOccluder::serial);
+		std::vector<const vision::PlacedOccluder*> surely;
+		std::vector<const vision::PlacedOccluder*> perhaps;
+		flat.within(at, radius - 2, surely);
+		flat.within(at, radius + 2, perhaps);
+		if (surely.size() == perhaps.size()) {
+			ASSERT_EQ(roundSerials, flatSerials);
+		}
+		found += asRound.size();
+
+		const Frame						  eye = ground.eyeAt(at);
+		std::vector<geometry::ForestBody> flatBodies;
+		std::vector<geometry::ForestBody> roundBodies;
+		for (const vision::PlacedOccluder* tree : asFlat) {
+			flatBodies.push_back({tree->centre, geometry::forestWidthFactor(tree->perimeterMm, forest), geometry::kFractionOne});
+		}
+		for (const PlacedOccluder* tree : asRound) {
+			// The ground's own directions, which over the pole aren't the eye's.
+			geometry::ForestBody body = tree->forestBody(eye, geometry::kFractionOne, forest);
+			EXPECT_LE(
+				std::abs(
+					geometry::distanceToSegment(body.centre, {0, 0}, {0, 0}) -
+					geometry::distanceToSegment(ground.frame.toMillimeters(tree->centre), at, at)
+				),
+				2.0
+			);
+			body.centre = ground.frame.toMillimeters(tree->centre) - at;
+			roundBodies.push_back(body);
+		}
+		const auto flatRanges = geometry::forestRanges(at, 20'000, 20'000, flatBodies, forest);
+		const auto roundRanges = geometry::forestRanges({0, 0}, 20'000, 20'000, roundBodies, forest);
+		for (std::size_t side = 0; side < flatRanges.size(); ++side) {
+			EXPECT_LE(std::abs(flatRanges[side] - roundRanges[side]), 200) << "side " << side;
+		}
+	}
+	EXPECT_GT(found, 2'000U);
+}
+
+INSTANTIATE_TEST_SUITE_P(Spots, RoundPlacedSight, ::testing::ValuesIn(kSpots), [](const auto& spot) {
+	return std::string(spot.param.name);
+});
