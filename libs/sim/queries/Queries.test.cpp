@@ -13,15 +13,18 @@
 #include <conditions/ConditionVocabulary.h>
 #include <conditions/RowConditions.h>
 #include <ecs/ClaimIndex.h>
+#include <ecs/ColliderEntityIndex.h>
 #include <ecs/ColonistRules.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/LoosePileIndex.h>
+#include <ecs/PlacedItemIndex.h>
 #include <ecs/UniqueItems.h>
 #include <ecs/WorldSource.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/ActionEntries.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
+#include <ecs/components/Appearance.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Memory.h>
@@ -36,6 +39,7 @@
 #include <ecs/systems/ShippedPriorityConfig.test.h>
 
 #include <assets/AssetRegistry.h>
+#include <assets/PartsAsset.h>
 
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
@@ -1480,6 +1484,68 @@ namespace queries::test {
 		const QueryResult passed = ask("shirt", bo);
 		EXPECT_EQ(passed.outcome, QueryOutcome::AllPassedOver);
 		EXPECT_EQ(passed.waitingOnReason, PassOverReason::Claimed);
+	}
+
+	// A placed thing somebody else owns is passed over by a step that would use it, and by nothing else; its owner may use
+	// his own whatever he is at.
+	TEST_F(QueriesTest, APlacedThingIsUsedByItsOwnerAlone) {
+		load(R"(<query id="beds"><from capability="sleepable"/><weigh fact="distance" by="-1"/></query>
+			<query id="own_first"><from capability="sleepable"/><weigh fact="distance" by="-1"/><weigh fact="owned_by_self" by="200"/></query>)");
+		assets::AssetDefinition definition;
+		definition.defName = "PlacedBed";
+		definition.assetType = assets::AssetType::Parts;
+		definition.parts = std::make_shared<const assets::PartsAsset>();
+		definition.capabilities.sleepable = assets::SleepableCapability{.quality = 70.0F};
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(definition));
+		const uint32_t bedId = assets::AssetRegistry::Get().getDefNameId("PlacedBed");
+		ecs::World	   bedWorld;
+		const auto	   placeBed = [&](glm::vec2 at) {
+			const ecs::EntityID bed = bedWorld.createEntity();
+			ecs::setPosition(bedWorld, bed, kLanding + at);
+			bedWorld.addComponent<ecs::Rotation>(bed, ecs::Rotation{0.0F});
+			bedWorld.addComponent<ecs::Appearance>(bed, ecs::Appearance{"PlacedBed"});
+			remember(at, bedId, assets::CapabilityType::Sleepable);
+			return bed;
+		};
+		const ecs::EntityID ana = bedWorld.createEntity();
+		const ecs::EntityID bo = bedWorld.createEntity();
+		const ecs::EntityID nearBed = placeBed({3.0F, 0.0F});
+		const ecs::EntityID farBed = placeBed({40.0F, 0.0F});
+		ecs::ColliderEntityIndex obstacles;
+		static_cast<void>(obstacles.refresh(bedWorld, assets::AssetRegistry::Get()));
+		ecs::PlacedItemIndex placed;
+		placed.refresh(obstacles, bedWorld, assets::AssetRegistry::Get());
+		world.world = &bedWorld;
+		world.placedItems = &placed;
+		const auto ask = [&](std::string_view name, ecs::EntityID creature, uint8_t kinds = kUseClaim, bool sharedOnly = false) {
+			QueryRequest asked = request(name);
+			asked.creature = creature;
+			asked.sharedOnly = sharedOnly;
+			asked.claims = readingAt(kinds, "ordinary_need");
+			return run(asked);
+		};
+		const auto distanceOf = [&](const QueryResult& result) { return pickOf(result).distance; };
+		EXPECT_FLOAT_EQ(distanceOf(ask("own_first", bo)), 3.0F) << "both shared";
+
+		ecs::setOwner(bedWorld, nearBed, ana);
+		ecs::setOwner(bedWorld, farBed, bo);
+		EXPECT_FLOAT_EQ(distanceOf(ask("beds", ana)), 3.0F);
+		EXPECT_FLOAT_EQ(distanceOf(ask("beds", bo)), 40.0F) << "the nearer one is hers";
+		EXPECT_FLOAT_EQ(distanceOf(ask("beds", ana, kUseClaim, true)), 3.0F) << "her own, in a low mood too";
+		EXPECT_FLOAT_EQ(distanceOf(ask("beds", bo, uint8_t{0})), 3.0F) << "a step that uses nothing may draw hers";
+
+		ecs::setOwner(bedWorld, nearBed, ecs::kInvalidEntity);
+		EXPECT_FLOAT_EQ(distanceOf(ask("beds", bo)), 3.0F);
+		EXPECT_FLOAT_EQ(distanceOf(ask("own_first", bo)), 40.0F) << "his own, past a shared one";
+
+		// With nothing he may use he asks afresh each time, since nothing marks when an owner lets go.
+		ecs::setOwner(bedWorld, nearBed, ana);
+		ecs::setOwner(bedWorld, farBed, bedWorld.createEntity());
+		const QueryResult none = ask("beds", bo);
+		EXPECT_EQ(none.outcome, QueryOutcome::AllPassedOver);
+		EXPECT_EQ(none.waitingOnReason, PassOverReason::Owned);
+		ecs::setOwner(bedWorld, farBed, ecs::kInvalidEntity);
+		EXPECT_FLOAT_EQ(distanceOf(ask("beds", bo)), 40.0F);
 	}
 
 	// Each item somebody owns in a storage container is a row of its own beside the shared ones, no part of the colony's

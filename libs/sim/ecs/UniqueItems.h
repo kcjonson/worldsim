@@ -23,8 +23,25 @@ namespace ecs {
 	/// The colonist who owns `entity`, or the item in it when it is a pile; kInvalidEntity when it is shared.
 	[[nodiscard]] EntityID ownerOf(const World& world, EntityID entity);
 
-	/// Give `entity`, or the item in it when it is a pile, to `colonist`, who has a Colonist; kInvalidEntity shares it.
+	/// Give `entity`, or the item in it when it is a pile, to `colonist`, who has a Colonist; kInvalidEntity shares it. A bed
+	/// is communal no longer, whoever gave it. A colonist has one bed, so one given another lets go of the first, and he
+	/// knows where the new one stands.
 	void setOwner(World& world, EntityID entity, EntityID colonist);
+
+	/// Whether `entity` is something colonists sleep on, in its crate or out of it.
+	[[nodiscard]] bool isBed(const World& world, EntityID entity);
+
+	/// Whether the player has set the bed `entity` for anyone to sleep in and nobody to own.
+	[[nodiscard]] bool isCommunal(const World& world, EntityID entity);
+
+	/// Set the bed `bed` communal, taking it from its owner. Anything that is no bed is left as it is.
+	void setCommunal(World& world, EntityID bed);
+
+	/// `colonist` has fallen asleep in `bed`: it is his from now on when it is shared, not communal, and he has none.
+	void ownBedSleptIn(World& world, EntityID colonist, EntityID bed);
+
+	/// The owner of `bed` knows where it stands, seen or not, unless it is in its crate. Nothing for a bed with no owner.
+	void rememberOwnBed(World& world, EntityID bed);
 
 	/// What `colonist` owns and doesn't have on them is shared: they have left the colony without it.
 	void shareLeftBehind(World& world, EntityID colonist);

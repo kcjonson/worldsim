@@ -12,6 +12,7 @@
 #include "../../InventoryMass.h"
 #include "../../Ownership.h"
 #include "../../StoreOrDrop.h"
+#include "../../UniqueItems.h"
 #include "../../World.h"
 #include "../../components/Action.h"
 #include "../../components/AgentRadius.h"
@@ -470,6 +471,13 @@ namespace ecs {
 		return item != nullptr && !item->world.useAreas.empty();
 	}
 
+	EntityID ActionSystem::placedItemAt(const ChainTarget& target) const {
+		const PlacedItemSystem*		  items = world->tryGetSystem<PlacedItemSystem>();
+		const PlacedItemIndex::Entry* item =
+			items != nullptr && target.kind() == ChainTarget::Kind::Thing ? items->items().installedAt(target.position) : nullptr;
+		return item != nullptr ? item->entity : kInvalidEntity;
+	}
+
 	bool ActionSystem::besideCreature(const ChainActor& actor, const ChainTarget& target, bool follows) const {
 		const auto* at = target.kind() == ChainTarget::Kind::Mover && world->isAlive(target.entity())
 							 ? world->getComponent<Location>(target.entity())
@@ -910,6 +918,7 @@ namespace ecs {
 					task.boundForSleep = action.values->asleep;
 					if (action.values->asleep) {
 						setDownForSleep(actor);
+						ownBedSleptIn(*world, actor.entity, placedItemAt(doTarget(task, *doStep)));
 					}
 					markEpisodeAct(actor.entity, task);
 					actionStarted(actor.entity, task, action, actor.memory);
@@ -1048,6 +1057,9 @@ namespace ecs {
 		const auto*			  ai = decisionSystem();
 		if (acting == nullptr || acting->claims == 0 || ai == nullptr || !target.resolved()) {
 			return false;
+		}
+		if ((acting->claims & bit(assets::ClaimKind::Use)) != 0 && !mayTake(*world, actor.entity, placedItemAt(target))) {
+			return true;
 		}
 		const queries::ClaimReading reading = claimReading(actor, acting);
 		const bool					food = queries::isFood(assets::AssetRegistry::Get(), target.defNameId, target.item);

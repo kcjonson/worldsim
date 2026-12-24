@@ -633,6 +633,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
     <from capability="sleepable"/>
     <from place="here"/>
     <prefer fact="is_place"/>
+    <weigh fact="owned_by_self" by="200"/>
     <weigh fact="sleep_quality" by="100"/>
     <weigh fact="distance" by="-1"/>
   </query>
@@ -749,7 +750,11 @@ stands.
 Sleep takes any known bed it can get to before the ground, at any distance (`prefer is_place` puts the ground in the
 lower class), and the ground where the colonist stands when it knows none it can get to. Among beds a quality point
 is worth a metre (`sleep_quality` weighed by 100 against distance by -1), so a Straw Bed (70) is taken over a
-Sleeping Spot (55) up to 15 m farther. A bed is claimed (`claims="use"` on the sleep) from selection until the
+Sleeping Spot (55) up to 15 m farther. A colonist's own bed is worth another 200 m (`owned_by_self`), so he passes
+nearer shared ones for it, and takes one of those when his own is farther than that or he can't get to it. Another
+colonist's bed is passed over, as the evaluator does for any placed thing a step would use. He comes to own a shared
+bed as he falls asleep in it, when it isn't communal and he has none
+([Beds](./physical-stack-inventory.md#beds)). A bed is claimed (`claims="use"` on the sleep) from selection until the
 sleep ends or the chain does, so a second tired colonist passes it over for the next bed or the ground; the ground
 is a place and is never claimed. A bed crated, torn down, or destroyed under a sleeper is forgotten when he sees it
 gone (vision does not remember a crated item), and the sleep's `target_gone` ends it with what it has paid
@@ -957,8 +962,10 @@ A definition-scoped fact of a harvestable reads the definition of its yield, so 
 Every query also passes over, without rows of its own, what the decision already passes over: a target
 with a route verdict ([AI behavior](../design/game-systems/colonists/ai-behavior.md#what-a-colonist-can-get-to)),
 a source that is regrowing (a goal's blocker excepted) or exhausted, a target not joined to the creature on the nav mesh, a
-packaged storage container as a source or destination, and a target claims take against the creature
-([Claims and the query](#claims-and-the-query)).
+packaged storage container as a source or destination, a target claims take against the creature
+([Claims and the query](#claims-and-the-query)), and what somebody else owns: a loose or stored item always, and a placed
+thing (a bed) when the step names a `use` claim, so a behavior that is about somebody's bed without using it can still
+draw it.
 
 ### Facts
 
@@ -3723,6 +3730,7 @@ Made in building the work entries' texts, so the gathering's and the pull's rows
 - 2026-12-14: A need's nearest-of route request races only the sources as good as the pick apart from distance, so a nearer, worse source can't win on its shorter walk; a better one it can't reach takes a verdict and the next decision takes the next best (the owner's choice of three, WOR-1086).
 - 2026-12-20: Work on marks of a kind is offered for the marks nearest the creature, read from a per-kind index of the marks' places, as far out as one could still outrank the best option found; the pick is the one offering every mark would make (WOR-1492).
 - 2026-12-23: Owned things in queries (WOR-1586): `has_owner` and `owned_by_self` answered, each owned item a candidate of its own, somebody else's passed over, and work and low mood drawing shared goods only.
+- 2026-12-23: Beds have owners (WOR-1587): somebody else's placed thing is passed over by a step naming a `use` claim, a walk to one given away asks its query again, and `human/place_to_sleep` weighs `owned_by_self` by 200 and `human/sleep_spot`, a weighted draw, by 1000. An `asleep` action started on a bed claims it for its sleeper, with nothing named in XML.
 
 Choices made in writing this document, not put to the owner:
 

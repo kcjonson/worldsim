@@ -1224,6 +1224,13 @@ namespace queries {
 			}
 			candidate.claimTarget = candidate.thing() != nullptr ? ecs::ClaimTarget::worldKey(*candidate.thing())
 																 : ecs::ClaimTarget::entity(candidate.entity());
+			// A placed thing (a bed) is its owner's to use, whatever he is at; a step that uses nothing may still be about it.
+			if (namesClaim(reading.kinds, assets::ClaimKind::Use)) {
+				const ecs::EntityID owner = ownerOf(candidate);
+				if (owner != ecs::kInvalidEntity && owner != request.creature) {
+					return PassOverReason::Owned;
+				}
+			}
 			if (claims == nullptr) {
 				return PassOverReason::None;
 			}
@@ -1471,8 +1478,9 @@ namespace queries {
 
 		void notePassedOver(const QueryCandidate& candidate, PassOverReason reason, const std::optional<ecs::ClaimHolder>& holder) {
 			passedOverAny = true;
-			// What no stamp covers: where a mover is now, and a pile's live count.
-			waitable = waitable && candidate.kind() != CandidateKind::Mover && !(isPile(candidate) && liveCountRead);
+			// What no stamp covers: where a mover is now, a pile's live count, and whose a placed thing is.
+			waitable = waitable && candidate.kind() != CandidateKind::Mover && !(isPile(candidate) && liveCountRead) &&
+					   !(candidate.kind() == CandidateKind::Thing && reason == PassOverReason::Owned);
 			passedOverUnreachable = passedOverUnreachable || reason == PassOverReason::Unreachable;
 			passedOverClaimed = passedOverClaimed || reason == PassOverReason::Claimed;
 			if (!waitingOn.has_value() || tellingness(reason) > tellingness(waitingOnReason) ||

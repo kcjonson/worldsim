@@ -478,6 +478,8 @@ private:
 	void headToTarget(EntityID entity, struct Task& task, const ChainTarget& target);
 	/// Whether `target` is an item used from its use areas, whose stand point a creature must reach, not just come near.
 	[[nodiscard]] bool usedFromUseArea(const ChainTarget& target) const;
+	/// The placed item `target` is, as he remembers it standing there; kInvalidEntity for anything else.
+	[[nodiscard]] EntityID placedItemAt(const ChainTarget& target) const;
 	/// He is beside the creature `target` names: within kActionReachMeters of its edge, where it stands when `follows`, else
 	/// where it stood as the walk set off (the target's position). Two creatures push each other apart, so neither ever
 	/// reaches the other's own spot.
@@ -601,7 +603,8 @@ private:
 	/// left (the chain ends when nobody is). One who died after his burst landed leaves the run to finish.
 	void restartBurstRun(const ChainActor& actor);
 
-	/// Whether another creature's claim takes the current `go`'s target from this one, as its query reads claims.
+	/// Whether another creature's claim takes the current `go`'s target from this one, as its query reads claims, or the
+	/// step after it would use what is now somebody else's.
 	[[nodiscard]] bool goTargetTaken(const ChainActor& actor, const ChainTarget& target);
 
 	/// Where `target` stands now: its entity's position while it exists, else where it was resolved.

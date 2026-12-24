@@ -2,6 +2,7 @@
 
 #include "EntityPosition.h"
 #include "PlacedItemIndex.h"
+#include "UniqueItems.h"
 #include "World.h"
 #include "components/Appearance.h"
 #include "components/Location.h"
@@ -115,6 +116,7 @@ namespace ecs {
 		}
 		world.removeComponent<Packaged>(entity);
 		setChunkHolder(world, entity, at, itemHolder(world, entity));
+		rememberOwnBed(world, entity);
 	}
 
 } // namespace ecs

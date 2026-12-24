@@ -194,7 +194,7 @@ Nothing in the game removes a colonist yet; only the dev kill verb does, and wha
 
 ### Owner and material
 
-`Owner` holds one colonist's id and sits on the unique item, the bed, or the storage container. No component means shared. It's changed only by adding and removing the component, which the destroy observer does when a colonist goes, so `World::revisionOf<Owner>` tells the storage list when to rebuild. A pile isn't owned; what lies in it is, and `ownerOf(world, entity)` reads through a pile to its item. A communal bed is a fact about the bed and belongs with beds.
+`Owner` holds one colonist's id and sits on the unique item, the bed, or the storage container. No component means shared. It's changed only by adding and removing the component, which the destroy observer does when a colonist goes, so `World::revisionOf<Owner>` tells the storage list when to rebuild. A pile isn't owned; what lies in it is, and `ownerOf(world, entity)` reads through a pile to its item.
 
 `material` is the definition name of the item it was cut from, such as Reed Cloth, or empty for something like an axe that's made of several.
 
@@ -213,6 +213,14 @@ A garment that lands on a colonist is made of what the wardrobe drew for it. A c
 How a garment looks lying on the ground isn't built (WOR-1572 "Show a garment by itself from the front"). A pile of one is a real pile that nothing draws. Nothing in the game takes a garment off or makes one yet, so only the dev verbs start one moving. Once it is in a pack it is an item like any other: a shared one can be set on the ground to make room to eat, or carried in to storage, and one that is somebody's stays in the pack. Taking clothes off and making them both wait for that drawing.
 
 Clothes given to somebody else stay on whoever wears them. They are the new owner's at once, but nobody takes a shirt off because it was given away, and nobody is sent for it. Once it comes off into a pack it is set down, like anything else they hold that isn't theirs. Nothing in the game gives away what somebody wears yet; the dev owner verb does. A colonist who leaves the colony keeps the clothes they have on, and when a colonist dies the clothes they wear end with them.
+
+### Beds
+
+A bed is anything placed with the `sleepable` capability, a Sleeping Spot included, and `Owner` sits on its entity. `setOwner` keeps a colonist to one bed: given another, they let go of the first. It also writes the bed into its owner's memory, seen or not, as setting an owned bed up in a new place does, since a colonist only goes to a bed they know of. A bed in its crate keeps its owner and still counts as theirs. A bed that is destroyed takes its `Owner` with it.
+
+`Communal` is a tag on the bed, set only by the player: anyone sleeps in it and nobody comes to own it. `setCommunal` takes the bed from its owner, and `setOwner` ends communal, whether it gives the bed to somebody or shares it.
+
+`ownBedSleptIn` is where a colonist comes to own one: as the sleep starts, not on the walk there, if the bed is shared and not communal and they have none. Who may sleep where is the query's to say ([The human behaviors](./queries-and-chains.md#the-human-behaviors)). A bed given away under a sleeper is the new owner's at once, and the sleeper sleeps on until they wake.
 
 ### Asking by count, and asking for one
 

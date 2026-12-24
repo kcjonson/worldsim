@@ -19,6 +19,7 @@
 #include <ecs/ThoughtTesting.test.h>
 #include <ecs/UniqueItems.h>
 #include <ecs/World.h>
+#include <ecs/components/Appearance.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/LowMood.h>
@@ -79,6 +80,62 @@ namespace world_sim {
 	}
 
 	// A shirt says what it is made of and whose it is, in the pack, on the belt, and lying on the ground; a shared one names nobody.
+	// A bed's panel gives it to a colonist, shares it, and sets it communal, in its crate and out of it; a shelf's doesn't.
+	TEST_F(SelectionAdapterTest, ABedsPanelChoosesItsOwnerOrSetsItCommunal) {
+		assets::AssetRegistry&	registry = assets::AssetRegistry::Get();
+		assets::AssetDefinition definition;
+		definition.defName = "Bed";
+		definition.capabilities.sleepable = assets::SleepableCapability{.quality = 70.0F};
+		registry.registerTestDefinition(definition);
+		definition.defName = "Shelf";
+		definition.capabilities.sleepable.reset();
+		definition.capabilities.storage = assets::StorageCapability{};
+		registry.registerTestDefinition(definition);
+		const ecs::EntityID ana = world.createEntity();
+		world.addComponent<ecs::Colonist>(ana, ecs::Colonist{"Ana"});
+		ecs::joinColony(world, ana);
+		const auto choiceOf = [&](const char* defName, ecs::EntityID entity, bool packaged) -> std::optional<ChoiceSlot> {
+			const PanelContent panel = adaptFurniture(
+				world, registry, FurnitureSelection{.entityId = entity, .defName = defName, .point = {}, .isPackaged = packaged}, {}, {}, {},
+				[this](ecs::EntityID item, ecs::EntityID owner) { ecs::setOwner(world, item, owner); },
+				[this](ecs::EntityID bed) { ecs::setCommunal(world, bed); }
+			);
+			for (const InfoSlot& slot : panel.slots) {
+				if (const auto* choice = std::get_if<ChoiceSlot>(&slot)) {
+					return *choice;
+				}
+			}
+			return std::nullopt;
+		};
+		const auto placed = [this](const char* defName) {
+			const ecs::EntityID entity = world.createEntity();
+			world.addComponent<ecs::Appearance>(entity, ecs::Appearance{defName});
+			return entity;
+		};
+		const ecs::EntityID bed = placed("Bed");
+		for (const bool packaged : {false, true}) {
+			std::optional<ChoiceSlot> owner = choiceOf("Bed", bed, packaged);
+			ASSERT_TRUE(owner.has_value());
+			ASSERT_EQ(owner->options.size(), 3U);
+			EXPECT_EQ(owner->label, "Owner");
+			EXPECT_EQ(owner->options[0].label, "Shared");
+			EXPECT_EQ(owner->options[1].label, "Communal");
+			EXPECT_EQ(owner->options[2].label, "Ana");
+			EXPECT_EQ(owner->value, owner->options[0].value);
+
+			owner->onChoose(owner->options[2].value);
+			EXPECT_EQ(ecs::ownerOf(world, bed), ana);
+			EXPECT_EQ(choiceOf("Bed", bed, packaged)->value, owner->options[2].value);
+			owner->onChoose(owner->options[1].value);
+			EXPECT_TRUE(ecs::isCommunal(world, bed));
+			EXPECT_EQ(ecs::ownerOf(world, bed), ecs::kInvalidEntity);
+			EXPECT_EQ(choiceOf("Bed", bed, packaged)->value, owner->options[1].value);
+			owner->onChoose(owner->options[0].value);
+			EXPECT_FALSE(ecs::isCommunal(world, bed));
+		}
+		EXPECT_FALSE(choiceOf("Shelf", placed("Shelf"), false).has_value());
+	}
+
 	TEST_F(SelectionAdapterTest, AUniqueItemNamesItsMaterialAndOwner) {
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		registry.loadDefinitionsFromFolder((test_support::repoRoot() / "assets" / "world" / "garments" / "Shirt").string(), assets::AssetChecks::Authoring);

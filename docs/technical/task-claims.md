@@ -124,8 +124,8 @@ A colonist deciding about a target applies, in order:
    source storage container. The exception covers colony-placed storage only. Its cost is handled by the per-update
    memo under performance requirements.
 2. Permission: `mayTake` (`libs/sim/ecs/Ownership.h`). An item somebody else owns is passed over, and
-   counts by name leave out every owned item. Bed owners and work orders restricted to someone are
-   planned.
+   counts by name leave out every owned item. A bed somebody else owns is passed over by whoever would sleep
+   in it. Work orders restricted to someone are planned.
 3. Claims: what is left after other tasks' claims.
 4. Scoring: (tier, score) arbitration.
 
@@ -232,9 +232,10 @@ Built, each by a chain that runs:
 - Need chains claiming the food they walk to (Use on a bush, source quantity of one meal on a pile or
   storage container), so two hungry colonists do not converge on the last berries.
 - Sleep claiming its bed (Use on the bed, `claims="use"` on the sleep step), from selection until the sleep
-  or the chain ends, so one sleeper lies in a bed; the ground is a place and is never claimed.
+  or the chain ends, so one sleeper lies in a bed; the ground is a place and is never claimed. The claim is also what
+  keeps two colonists from both coming to own a shared bed, since only the one holding it can fall asleep there.
 
-Planned, none of which needs a new kind: toilet and medical slots, bed ownership,
+Planned, none of which needs a new kind: toilet and medical slots,
 Chain_Rescue's patient and medical bed, mobile targets (hunting and taming, an Entity key with a
 last-known position from Memory's dynamic entities), slots on deconstruction, and colonist death and
 incapacitation, which do not exist in `libs/` yet.

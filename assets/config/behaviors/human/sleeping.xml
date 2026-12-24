@@ -15,11 +15,13 @@
   </chain>
 
   <!-- Any bed he can get to before the ground, at any distance; among beds a quality point is worth a
-       metre, so a Straw Bed (70) beats a Sleeping Spot (55) up to 15 m farther. -->
+       metre, so a Straw Bed (70) beats a Sleeping Spot (55) up to 15 m farther, and his own bed beats one as
+       good that he shares up to 200 m farther. Another colonist's is never his to use. -->
   <query id="place_to_sleep">
     <from capability="sleepable"/>
     <from place="here"/>
     <prefer fact="is_place"/>
+    <weigh fact="owned_by_self" by="200"/>
     <weigh fact="sleep_quality" by="100"/>
     <weigh fact="distance" by="-1"/>
   </query>
