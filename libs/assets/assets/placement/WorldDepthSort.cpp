@@ -97,9 +97,9 @@ namespace assets {
 	const WorldDepthGather::ChunkStatics& WorldDepthGather::staticsOf(
 		world::ChunkCoordinate coord, const SpatialIndex& index, double turn
 	) {
-		// A chunk turned by less since it was laid out has only the statics side by side out of order: over 512 m the
-		// ground at one end has gone half a metre down the screen.
-		constexpr double kKeptRadians = 0.05 * std::numbers::pi / 180.0;
+		// A chunk turned by less since it was laid out is nearly in order, and a frame sorts what it shows. More than a
+		// chunk turns in a pan where anything may be built, so one is laid out once.
+		constexpr double kKeptRadians = 2.0 * std::numbers::pi / 180.0;
 		ChunkStatics& chunk = chunks[coord];
 		if (chunk.index != &index || chunk.version != index.version()) {
 			chunk.index = &index;
@@ -178,6 +178,7 @@ namespace assets {
 		// between chunks draw the same way frame to frame.
 		segmentEnds.clear();
 		walked = 0;
+		const auto byAnchor = [](const DepthSortItem& a, const DepthSortItem& b) { return a.anchorY < b.anchorY; };
 		for (const world::ChunkCoordinate& coord : ctx.viewChunks) {
 			++walked;
 			const auto* index = ctx.executor.getChunkIndex(coord);
@@ -228,8 +229,7 @@ namespace assets {
 					}
 				}
 			} else {
-				// Placed and keyed as staticUprightOf does at the chunk's turn, then each moved back past those it has
-				// come out behind.
+				// Placed and keyed as staticUprightOf does at the chunk's turn, and sorted.
 				const world::ViewTurn axes(turn);
 				for (auto s = first; s != last; ++s) {
 					const ChunkStatics::Standing& standing = chunk.standing[static_cast<size_t>(s - chunk.statics.begin())];
@@ -237,20 +237,15 @@ namespace assets {
 					if (!shows(position)) {
 						continue;
 					}
-					const DepthSortItem item{position.y + standing.anchorRise + staticOrigin.y, &*s, position + staticOrigin};
-					auto				place = out.end();
-					while (place - out.begin() > segment && item.anchorY < std::prev(place)->anchorY) {
-						--place;
-					}
-					out.insert(place, item);
+					out.push_back({position.y + standing.anchorRise + staticOrigin.y, &*s, position + staticOrigin});
 				}
+				std::stable_sort(out.begin() + segment, out.end(), byAnchor);
 			}
 			segmentEnds.push_back(out.size());
 		}
 
 		// Merges the sorted stretches from the `from`th on, pairwise until one is left. inplace_merge keeps
 		// the earlier stretch first among equal keys, which is what one stable sort would do.
-		const auto byAnchor = [](const DepthSortItem& a, const DepthSortItem& b) { return a.anchorY < b.anchorY; };
 		const auto mergeFrom = [&](size_t from) {
 			while (segmentEnds.size() > from + 1) {
 				size_t kept = from;

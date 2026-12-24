@@ -153,9 +153,9 @@ namespace assets {
 	// per-entity string/mesh lookups.
 	//
 	// Each chunk's statics are kept as Uprights sorted between frames, rebuilt when its index
-	// changes and laid out again when the chunk has turned by more than a little, so a frame culls
-	// the stretch of each list the view's rows can reach, moves the few that a small turn since has
-	// put out of order, and merges them, instead of querying and sorting every static in view. The result is the same sequence
+	// changes and laid out again when the chunk has turned by a couple of degrees, so a frame culls
+	// the stretch of each list the view's rows can reach, sorts what a turn since has put out of
+	// order, and merges them, instead of querying every static in view. The result is the same sequence
 	// a stable sort of the chunks' queries, in the view's order, then the wall stretches, then
 	// the dynamic entities, would give. Its items point into the gather and the stretches, valid
 	// until the next gather.
