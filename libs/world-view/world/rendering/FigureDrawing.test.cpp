@@ -692,12 +692,12 @@ TEST_F(FigureDrawingTest, OnlyFiguresByTheCameraHoldMeshes) {
 // A mesh past what one mesh holds at every level cannot be built. It is tried once: the figure keeps the mesh he held,
 // and no later frame tries again.
 TEST_F(FigureDrawingTest, AMeshThatCannotBeBuiltIsTriedOnce) {
-	const std::string patch = R"(<patch color="lining" points="0.99,-30 0.8,4 0.99,34 1,12 1,-10" lod="24"/>)";
-	std::string		  tooMany;
+	const std::string greave = R"(<piece bone="shin" from="0.1" to="0.6" standOff="0.015")";
+	std::string		  tooMany = greave + ">";
 	for (int index = 0; index < 12000; ++index) {
-		tooMany += R"(<patch color="lining" points="0.99,-30 0.8,4 0.99,34 1,12 1,-10"/>)";
+		tooMany += R"(<patch color="trim" points="0.2,-20 0.5,-5 0.5,5 0.2,20"/>)";
 	}
-	rewrite("garments/LongCoat/LongCoat.xml", patch, tooMany);
+	rewrite("garments/Breastplate/Breastplate.xml", greave + "/>", tooMany + "</piece>");
 	const ecs::EntityID stander = add({3.0F, 0.0F});
 	asleepWhereHeStands();
 	world.update(kFrameSeconds);
@@ -718,7 +718,7 @@ TEST_F(FigureDrawingTest, AMeshThatCannotBeBuiltIsTriedOnce) {
 
 	world.addComponent<ecs::Colonist>(stander, ecs::Colonist{});
 	world.addComponent<ecs::Inventory>(stander, ecs::Inventory::createForColonist());
-	ecs::dressIn(world, stander, ecs::wornOutfit(*human->figure->outfit("Coat"), assets::AssetRegistry::Get()));
+	ecs::dressIn(world, stander, ecs::wornOutfit(*human->figure->outfit("Guard"), assets::AssetRegistry::Get()));
 	render.setScreenDensity(96.0F);
 	static_cast<void>(settled());
 	EXPECT_EQ(built(), 1U) << "the sleeper's";
@@ -736,17 +736,23 @@ TEST_F(FigureDrawingTest, AMeshThatCannotBeBuiltIsTriedOnce) {
 
 // A figure with more vertices than one mesh holds is drawn as at the finest level under it that fits: nobody vanishes for what he wears.
 TEST_F(FigureDrawingTest, AFigureTooFineForOneMeshIsDrawnAtTheNextLevelDown) {
-	const std::string rings = "ringPoints=\"6 6 8 12 16\" roundEndRings=\"0 0 1 2 2\" midStations=\"0 0 0 1 1\"";
-	const std::string lumps = "lumpPoints=\"8 10 16 24 30\"";
-	const auto		  verticesAt = [&](float density) {
-		   render.setScreenDensity(density);
-		   const assets::EntitySprite& sprite = settled();
-		   EXPECT_TRUE(sprite.figureMesh != nullptr);
-		   return sprite.figureMesh != nullptr ? sprite.figureMesh->mesh.vertices.size() : 0U;
+	const std::string greave = R"(<piece bone="shin" from="0.1" to="0.6" standOff="0.015")";
+	std::string		  tooFine = greave + ">";
+	for (int index = 0; index < 12000; ++index) {
+		tooFine += R"(<patch color="trim" points="0.2,-20 0.5,-5 0.5,5 0.2,20" lod="96"/>)";
+	}
+	const auto verticesAt = [&](float density) {
+		render.setScreenDensity(density);
+		const assets::EntitySprite& sprite = settled();
+		EXPECT_TRUE(sprite.figureMesh != nullptr);
+		return sprite.figureMesh != nullptr ? sprite.figureMesh->mesh.vertices.size() : 0U;
 	};
+	world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{});
+	world.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist());
+	ecs::dressIn(world, colonist, ecs::wornOutfit(*human->figure->outfit("Guard"), assets::AssetRegistry::Get()));
 	const size_t nextLevel = verticesAt(48.0F);
-	rewrite("Human/Human.xml", rings, "ringPoints=\"6 6 8 12 32\" roundEndRings=\"0 0 1 2 4\" midStations=\"0 0 0 1 4\"");
-	rewrite("Human/Human.xml", lumps, "lumpPoints=\"8 10 16 24 48\"");
+	EXPECT_GT(verticesAt(96.0F), nextLevel);
+	rewrite("garments/Breastplate/Breastplate.xml", greave + "/>", tooFine + "</piece>");
 	EXPECT_EQ(verticesAt(96.0F), nextLevel);
 	EXPECT_EQ(verticesAt(48.0F), nextLevel);
 }

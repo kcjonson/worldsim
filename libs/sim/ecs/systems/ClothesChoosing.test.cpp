@@ -6,6 +6,7 @@
 #include "../ColonyClothing.h"
 #include "../components/ChosenClothes.h"
 #include "../components/Owner.h"
+#include "PlacedItemSystem.h"
 
 #include <outfits/ChooseClothes.h>
 #include <outfits/ClothingConditions.h>
@@ -43,10 +44,7 @@ namespace ecs::test {
 				registerGarment("GuardShirt", {ClothingSlot::Tops});
 				registerGarment("Gloves", {ClothingSlot::Hands});
 				registerGarment("Nightshirt", {ClothingSlot::Tops, ClothingSlot::Bottoms}).everyday = false;
-				assets::AssetDefinition bed;
-				bed.defName = "Bed";
-				bed.capabilities.sleepable = assets::SleepableCapability{.quality = 70.0F};
-				assets::AssetRegistry::Get().registerTestDefinition(std::move(bed));
+				registerBed();
 
 				const std::vector<std::string> noEffects;
 				auto						   loaded =
@@ -593,6 +591,36 @@ namespace ecs::test {
 			EXPECT_TRUE(hasOn(ada, pack));
 			EXPECT_EQ(chosen(ada).reason, Reason::Woke);
 			EXPECT_TRUE(uniqueItemFaults(*world).empty()) << ::testing::PrintToString(uniqueItemFaults(*world));
+		}
+
+		// Her bed is another's by the time she has her nightshirt on: she sleeps elsewhere in it, and in the morning dresses for the day.
+		TEST_F(ChoosingClothesTest, HerBedGivenAwayAsSheChangesForItSheKeepsHerNightClothes) {
+			meshGround();
+			world->registerSystem<PlacedItemSystem>();
+			const auto on = dress(ada);
+			const EntityID nightshirt = store(ada, "Nightshirt");
+			setOwner(*world, nightshirt, ada);
+			const EntityID bed = makeBed({5.0F, 0.0F});
+			const EntityID other = makeBed({12.0F, 0.0F});
+			const EntityID ben = createColonist({30.0F, 0.0F});
+			dress(ben);
+			giveTo(*world, bed, ada);
+			when("sleep", outfitOf("Night", {{ClothingSlot::Tops, "Nightshirt"}, {ClothingSlot::Bottoms, "Nightshirt"}}));
+			runFrames(100);
+			setNeed(ada, "energy", 25.0F);
+			ASSERT_TRUE(runUntil([&] { return hasOn(ada, nightshirt); }));
+			ASSERT_FALSE(performs(ada, "human/sleep"));
+			giveTo(*world, bed, ben);
+			ASSERT_TRUE(runUntil([&] { return performs(ada, "human/sleep"); }));
+			EXPECT_TRUE(hasOn(ada, nightshirt));
+			EXPECT_EQ(ownerOf(*world, bed), ben);
+			EXPECT_EQ(ownerOf(*world, other), ada);
+			EXPECT_EQ(chosen(ada).reason, Reason::BoundForSleep);
+			setNeed(ada, "energy", 100.0F);
+			world->getComponent<Task>(ada)->clear();
+			world->getComponent<Action>(ada)->clear();
+			ASSERT_TRUE(runUntil([&] { return hasOn(ada, on.at("Shirt")) && !isChanging(*world, ada); }));
+			EXPECT_FALSE(hasOn(ada, nightshirt));
 		}
 
 		TEST_F(ChoosingClothesTest, AboutToDropTheySleepAsTheyAre) {

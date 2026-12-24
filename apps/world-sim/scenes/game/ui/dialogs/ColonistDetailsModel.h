@@ -7,7 +7,6 @@
 // Supports per-frame refresh with change detection for live updates.
 
 #include "tabs/BioTabView.h"
-#include "tabs/EquippedTabView.h"
 #include "tabs/InventoryTabView.h"
 #include "tabs/NeedsTabView.h"
 #include "tabs/MemoryTabView.h"
@@ -59,7 +58,6 @@ namespace world_sim {
 		[[nodiscard]] const BioData&	 bio() const { return bioData; }
 		[[nodiscard]] const NeedsData&	 needs() const { return needsData; }
 		[[nodiscard]] const SocialData&  social() const { return socialData; }
-		[[nodiscard]] const EquippedData&  equipped() const { return equippedData; }
 		[[nodiscard]] const InventoryData& inventory() const { return inventoryData; }
 		[[nodiscard]] const MemoryData&  memory() const { return memoryData; }
 		[[nodiscard]] const TasksTabData& tasks() const { return tasksData; }
@@ -77,9 +75,6 @@ namespace world_sim {
 
 		/// Extract Social tab data (placeholder for now)
 		void extractSocialData();
-
-		/// Extract Equipped tab data; true when it changed. The person's body and looks are copied only when they did.
-		[[nodiscard]] bool extractEquippedData(const ecs::World& world, ecs::EntityID colonistId);
 
 		/// Extract Inventory tab data, but for what is owned elsewhere (OwnedElsewhereModel); true when it changed.
 		[[nodiscard]] bool extractInventoryData(const ecs::World& world, ecs::EntityID colonistId);
@@ -102,8 +97,6 @@ namespace world_sim {
 		BioData		 bioData;
 		NeedsData	 needsData;
 		SocialData	 socialData;
-		EquippedData equippedData;
-		std::vector<ecs::EntityID> wornIds; // the garments equippedData's person was read from
 		InventoryData inventoryData;
 		MemoryData	 memoryData;
 		TasksTabData tasksData;

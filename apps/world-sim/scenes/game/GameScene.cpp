@@ -331,6 +331,7 @@ namespace {
 							ecs::giveTo(*ecsWorld, item, colonist);
 						}
 					},
+				.onCommunalChosen = [this](ecs::EntityID bed) { ecs::setCommunal(*ecsWorld, bed); },
 				.onStructureSelected =
 					[this](const std::string& structure) {
 						if (!m_drawingSystem) {

@@ -65,7 +65,7 @@ Colonists choose and change by this, except for too cold and too hot, which need
 - They change for bed only if a condition asks for something else there than by day, and not when they're about to drop.
 - Somebody without something they were asked to wear, or barefoot, goes for it once they see one, are given one, or somebody lets one go. They don't know of one only because the colony has it.
 - A garment they were told to wear that another colonist has on comes off that one first, and is left on the ground for them.
-- There are no screens yet: outfits and conditions are set up through the dev server.
+- The Equipped tab sets one colonist's slots and assigned outfit. Outfits and conditions have no screens yet, and are set up through the dev server.
 
 ## Open
 

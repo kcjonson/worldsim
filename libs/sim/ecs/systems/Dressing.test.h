@@ -33,6 +33,7 @@
 #include "../components/Structure.h"
 #include "../components/StructureBlueprint.h"
 #include "../components/Task.h"
+#include "../components/Transform.h"
 #include "../components/UniqueItem.h"
 #include "../components/WorkPriorities.h"
 #include "../components/WorkQueue.h"
@@ -57,6 +58,7 @@
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
 #include <assets/MoodConfig.h>
+#include <assets/PartsAsset.h>
 #include <assets/RecipeRegistry.h>
 #include <assets/figure/FigureDef.h>
 
@@ -149,6 +151,27 @@ namespace ecs::test {
 				placeKey(kLanding + position, assets::AssetRegistry::Get().getDefNameId(defName)),
 				{.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = world->getComponent<Memory>(colonist)->beliefVersion}, 0
 			);
+		}
+
+		/// "Bed", with somewhere to lie on it.
+		static void registerBed() {
+			assets::AssetDefinition bed;
+			bed.defName = "Bed";
+			bed.assetType = assets::AssetType::Parts;
+			assets::PartsAsset parts;
+			parts.useAreas.push_back({.name = {}, .polygons = {{.outer = {{-1.0F, -0.5F}, {1.0F, -0.5F}, {1.0F, 0.5F}, {-1.0F, 0.5F}}}}});
+			bed.parts = std::make_shared<const assets::PartsAsset>(std::move(parts));
+			bed.capabilities.sleepable = assets::SleepableCapability{.quality = 70.0F};
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(bed));
+		}
+		/// One that ada knows of.
+		EntityID makeBed(glm::vec2 position) {
+			const EntityID bed = world->createEntity();
+			setPosition(*world, bed, kLanding + position);
+			world->addComponent<Rotation>(bed, Rotation{0.0F});
+			world->addComponent<Appearance>(bed, Appearance{"Bed"});
+			remember(ada, position, "Bed", assets::CapabilityType::Sleepable);
+			return bed;
 		}
 
 		static assets::AssetDefinition& registerItem(const std::string& name, assets::ItemCategory category, uint32_t stackSize) {

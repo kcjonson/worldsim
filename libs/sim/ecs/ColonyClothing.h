@@ -36,7 +36,7 @@ namespace ecs {
 	/// choose again: a reason is never for an ask that is gone.
 	///
 	/// Whether there is a garment they could have is read as it is now, and with one there is no reason given: they look at
-	/// it next. For that every garment is gone through, so a screen reads this once each time it is drawn anew.
+	/// it next. For that every garment is gone through, so a screen reads this as it refreshes and not each frame.
 	[[nodiscard]] const outfits::BySlot<outfits::SlotAnswer>* slotAnswersOf(const World& world, EntityID colonist);
 
 	/// Keeps `answers`, just chosen by what `colonist` is asked to wear now.

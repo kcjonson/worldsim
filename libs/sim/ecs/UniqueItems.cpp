@@ -1,12 +1,17 @@
 #include "UniqueItems.h"
 
 #include "ColonyClothing.h"
+#include "ColonyMembership.h"
 #include "World.h"
 #include "components/Appearance.h"
 #include "components/Colonist.h"
+#include "components/Communal.h"
 #include "components/Inventory.h"
 #include "components/LaidByPack.h"
+#include "components/Location.h"
+#include "components/Memory.h"
 #include "components/Owner.h"
+#include "components/Packaged.h"
 #include "components/ResourceStack.h"
 #include "components/UniqueItem.h"
 
@@ -32,18 +37,35 @@ namespace ecs {
 			return owned;
 		}
 
+		/// The bed `colonist` owns, standing or in its crate; kInvalidEntity with none.
+		EntityID bedOf(const World& world, EntityID colonist) {
+			const std::vector<EntityID> owned = ownedBy(world, colonist);
+			const auto					bed = std::ranges::find_if(owned, [&world](EntityID thing) { return isBed(world, thing); });
+			return bed != owned.end() ? *bed : kInvalidEntity;
+		}
+
 		std::string named(EntityID entity) {
 			return std::to_string(static_cast<unsigned long long>(entity));
 		}
 
 		void makeOwner(World& world, EntityID thing, Owner owner) {
+			if (!world.isAlive(thing)) {
+				return;
+			}
+			world.removeComponent<Communal>(thing);
 			const auto* before = world.getComponent<Owner>(thing);
-			if (!world.isAlive(thing) || (before != nullptr ? *before == owner : owner.colonist == kInvalidEntity)) {
+			if (before != nullptr ? *before == owner : owner.colonist == kInvalidEntity) {
 				return;
 			}
 			world.removeComponent<Owner>(thing);
 			if (owner.colonist != kInvalidEntity) {
+				if (isBed(world, thing)) {
+					if (const EntityID former = bedOf(world, owner.colonist); former != kInvalidEntity) {
+						world.removeComponent<Owner>(former);
+					}
+				}
 				world.addComponent<Owner>(thing, owner);
+				rememberOwnBed(world, thing);
 			}
 			if (outfits::ColonyOutfits* colony = colonyOutfits(world)) {
 				colony->ownerChanged(thing, owner.colonist);
@@ -63,13 +85,48 @@ namespace ecs {
 	}
 
 	void setOwner(World& world, EntityID entity, EntityID colonist) {
-		if (ownerOf(world, entity) != colonist) {
-			makeOwner(world, ownedThing(world, entity), {.colonist = colonist});
+		const EntityID thing = ownedThing(world, entity);
+		if (ownerOf(world, thing) != colonist || isCommunal(world, thing)) {
+			makeOwner(world, thing, {.colonist = colonist});
 		}
 	}
 
 	void giveTo(World& world, EntityID entity, EntityID colonist) {
 		makeOwner(world, ownedThing(world, entity), {.colonist = colonist, .given = colonist != kInvalidEntity});
+	}
+
+	bool isBed(const World& world, EntityID entity) {
+		const auto* appearance = world.getComponent<Appearance>(entity);
+		const auto* definition = appearance != nullptr ? assets::AssetRegistry::Get().getDefinition(appearance->defName) : nullptr;
+		return definition != nullptr && definition->capabilities.sleepable.has_value();
+	}
+
+	bool isCommunal(const World& world, EntityID entity) { return world.hasComponent<Communal>(entity); }
+
+	void setCommunal(World& world, EntityID bed) {
+		if (!world.isAlive(bed) || !isBed(world, bed) || isCommunal(world, bed)) {
+			return;
+		}
+		world.removeComponent<Owner>(bed);
+		world.addComponent<Communal>(bed);
+	}
+
+	void ownBedSleptIn(World& world, EntityID colonist, EntityID bed) {
+		if (isBed(world, bed) && !isCommunal(world, bed) && ownerOf(world, bed) == kInvalidEntity && isColonyMember(world, colonist) &&
+			bedOf(world, colonist) == kInvalidEntity) {
+			setOwner(world, bed, colonist);
+		}
+	}
+
+	void rememberOwnBed(World& world, EntityID bed) {
+		const auto* location = world.getComponent<Location>(bed);
+		auto*		memory = world.getComponent<Memory>(ownerOf(world, bed));
+		if (memory == nullptr || location == nullptr || world.hasComponent<Packaged>(bed) || !isBed(world, bed)) {
+			return;
+		}
+		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		const std::uint32_t			 defNameId = registry.getDefNameId(world.getComponent<Appearance>(bed)->defName);
+		memory->rememberWorldEntity(location->point, defNameId, registry.getCapabilityMask(defNameId));
 	}
 
 	const Inventory* goodsAt(const World& world, EntityID place) {
@@ -106,6 +163,10 @@ namespace ecs {
 	void shareLeftBehind(World& world, EntityID colonist) {
 		std::vector<EntityID> onThem;
 		readThingsOn(world, colonist, onThem);
+		// A crate in their arms is set down as they turn to go.
+		if (const auto* inventory = world.getComponent<Inventory>(colonist); inventory != nullptr && inventory->carryingPackagedEntity.has_value()) {
+			std::erase(onThem, static_cast<EntityID>(*inventory->carryingPackagedEntity));
+		}
 		for (const EntityID thing : ownedBy(world, colonist)) {
 			if (std::ranges::find(onThem, thing) == onThem.end()) {
 				world.removeComponent<Owner>(thing);

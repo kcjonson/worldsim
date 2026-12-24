@@ -2,6 +2,7 @@
 // what they fetch, put on, take off and put away, and what cuts in.
 
 #include "Dressing.test.h"
+#include "PlacedItemSystem.h"
 
 using ecs::test::DressingTest;
 using ecs::test::kLanding;
@@ -421,6 +422,7 @@ namespace ecs {
 			}
 		};
 
+
 		// No way there as she decides is no way there now: she waits, and goes once there is one.
 		TEST_F(DressingOnGroundTest, WithNoWayToItNowSheWaitsForOne) {
 			const EntityID coat = lying("Coat", {6.0F, 0.0F});
@@ -559,10 +561,7 @@ namespace ecs {
 			void SetUp() override {
 				DressingTest::SetUp();
 				registerItem("Axe", assets::ItemCategory::Tool, 1);
-				assets::AssetDefinition bed;
-				bed.defName = "Bed";
-				bed.capabilities.sleepable = assets::SleepableCapability{.quality = 70.0F};
-				assets::AssetRegistry::Get().registerTestDefinition(std::move(bed));
+				registerBed();
 				shirt = wearing(ada, "Shirt");
 				armour = wearing(ada, "Breastplate");
 				pack = wearing(ada, "Backpack");
@@ -585,14 +584,6 @@ namespace ecs {
 				setNeed(ada, "energy", energy);
 				world->getComponent<Task>(ada)->clear();
 				world->getComponent<Action>(ada)->clear();
-			}
-
-			EntityID makeBed(glm::vec2 position) {
-				const EntityID bed = world->createEntity();
-				setPosition(*world, bed, kLanding + position);
-				world->addComponent<Appearance>(bed, Appearance{"Bed"});
-				remember(ada, position, "Bed", assets::CapabilityType::Sleepable);
-				return bed;
 			}
 
 			/// Units of `defName` anywhere in the world: in an inventory, a pile, or a pack laid by.
@@ -1050,6 +1041,88 @@ namespace ecs {
 			walking = false;
 			ASSERT_TRUE(runUntil([&] { return inventoryOf(box).getQuantity("Stone") == 4; }));
 			expectNothingLostOrDoubled("the haul done");
+		}
+
+		/// ToBedTest with beds that stand in the world, where whose they are is read.
+		class ToWhoseBedTest : public ToBedTest {
+		  protected:
+			void SetUp() override {
+				ToBedTest::SetUp();
+				meshGround();
+				world->registerSystem<PlacedItemSystem>();
+			}
+		};
+
+		// Whoever's the bed is, the gear comes off beside it and goes on again in the morning, and she comes to own the shared one.
+		TEST_F(ToWhoseBedTest, InHerOwnBedOrACommunalOneTheGearWaitsBesideIt) {
+			const EntityID bed = makeBed({5.0F, 0.0F});
+			for (const bool communal : {false, true}) {
+				SCOPED_TRACE(communal ? "communal" : "shared, then hers");
+				if (communal) {
+					setCommunal(*world, bed);
+				}
+				tire();
+				fallAsleep();
+				EXPECT_EQ(ownerOf(*world, bed), communal ? kInvalidEntity : ada);
+				EXPECT_LT(
+					world::distanceMeters(world->getComponent<Location>(whereIs(pack).holder)->point, world->getComponent<Location>(bed)->point), 3.0
+				);
+				wake();
+				ASSERT_TRUE(runUntilChanged(ada));
+				expectDressedWithEverything();
+				expectNothingLostOrDoubled("in the morning");
+			}
+		}
+
+		// Given to Bo the moment her gear is off, with no decision left before she would lie down, it is his: she sleeps elsewhere, and her gear is still hers.
+		TEST_F(ToWhoseBedTest, HerBedGivenAwayAsSheLaysHerGearBySheSleepsElsewhere) {
+			const EntityID bed = makeBed({5.0F, 0.0F});
+			const EntityID other = makeBed({12.0F, 0.0F});
+			const EntityID bo = createColonist({30.0F, 0.0F});
+			setOwner(*world, bed, ada);
+			ASSERT_TRUE(runUntil([&] { return whereIs(pack).holder != ada; }));
+			ASSERT_FALSE(performs(ada, "human/sleep"));
+			setOwner(*world, bed, bo);
+			fallAsleep();
+			EXPECT_EQ(ownerOf(*world, bed), bo);
+			EXPECT_EQ(ownerOf(*world, other), ada);
+			EXPECT_LT(world::distanceMeters(world->getComponent<Location>(ada)->point, world->getComponent<Location>(other)->point), 2.0);
+			wake();
+			ASSERT_TRUE(runUntilChanged(ada));
+			expectDressedWithEverything();
+			expectNothingLostOrDoubled("in the morning");
+		}
+
+		// With no other bed she lies on the ground beside it, not on it as if it were ground, and nothing is laid by twice.
+		TEST_F(ToWhoseBedTest, HerOnlyBedGivenAwayAsSheLaysHerGearBySheLiesBesideIt) {
+			const EntityID bed = makeBed({5.0F, 0.0F});
+			const EntityID bo = createColonist({30.0F, 0.0F});
+			setOwner(*world, bed, ada);
+			ASSERT_TRUE(runUntil([&] { return whereIs(pack).holder != ada; }));
+			ASSERT_FALSE(performs(ada, "human/sleep"));
+			setOwner(*world, bed, bo);
+			fallAsleep();
+			const PlacedItemIndex::Entry& placed = *world->getSystem<PlacedItemSystem>().items().find(bed);
+			EXPECT_GE(metersFromItem(placed, world->getComponent<Location>(ada)->point), 0.94F);
+			EXPECT_LE(metersFromItem(placed, world->getComponent<Location>(ada)->point), 2.0F);
+			EXPECT_EQ(ownerOf(*world, bed), bo);
+			wake();
+			ASSERT_TRUE(runUntilChanged(ada));
+			expectDressedWithEverything();
+			expectNothingLostOrDoubled("in the morning");
+		}
+
+		// Whose the bed is says nothing of what was dropped in the middle of it.
+		TEST_F(ToWhoseBedTest, SheTakesTrousersLyingInTheMiddleOfSomebodysBed) {
+			const EntityID bed = makeBed({5.0F, 0.0F});
+			setOwner(*world, bed, createColonist({30.0F, 0.0F}));
+			wake();
+			const EntityID trousers = lying("Trousers", {5.0F, 0.0F});
+			remember(ada, {5.0F, 0.0F}, "Trousers", assets::CapabilityType::Carryable);
+			tellAda({on(trousers)});
+			ASSERT_TRUE(runUntilChanged(ada));
+			EXPECT_EQ(whereIs(trousers).holder, ada);
+			EXPECT_EQ(whereIs(trousers).place, ItemPlace::Worn);
 		}
 
 		// Whoever finds the pack finds what was in it, beside it, once.

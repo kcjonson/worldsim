@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 330">
+  <path data-color="main" d="M0,252 H100 V330 H0 Z"/>
+  <path data-color="trim" data-lod="24" d="M0,252 H100 V270 H0 Z"/>
+  <g data-lod="48" data-color="trim">
+    <path d="M0,304 H100 V311 H0 Z"/>
+  </g>
+</svg>

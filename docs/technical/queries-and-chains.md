@@ -643,6 +643,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
     <from capability="sleepable"/>
     <from place="here"/>
     <prefer fact="is_place"/>
+    <weigh fact="owned_by_self" by="200"/>
     <weigh fact="sleep_quality" by="100"/>
     <weigh fact="distance" by="-1"/>
   </query>
@@ -780,15 +781,20 @@ stands.
 Sleep takes any known bed it can get to before the ground, at any distance (`prefer is_place` puts the ground in the
 lower class), and the ground where the colonist stands when it knows none it can get to. Among beds a quality point
 is worth a metre (`sleep_quality` weighed by 100 against distance by -1), so a Straw Bed (70) is taken over a
-Sleeping Spot (55) up to 15 m farther. Packs and armour come off first ([Gear laid by to sleep](#gear-laid-by-to-sleep)).
-A bed is claimed (`claims="use"` on both `do` steps) from selection until the
-sleep ends or the chain does, so a second tired colonist passes it over for the next bed or the ground; the ground
+Sleeping Spot (55) up to 15 m farther. A colonist's own bed is worth another 200 m (`owned_by_self`), so he passes
+nearer shared ones for it, and takes one of those when his own is farther than that or he can't get to it. Another
+colonist's bed is passed over, as the evaluator does for any placed thing a step would use. He comes to own a shared
+bed as he falls asleep in it, when it isn't communal and he has none
+([Beds](./physical-stack-inventory.md#beds)). Packs and armour come off first
+([Gear laid by to sleep](#gear-laid-by-to-sleep)). A bed is claimed (`claims="use"` on both `do` steps) from selection
+until the sleep ends or the chain does, so a second tired colonist passes it over for the next bed or the ground; the ground
 is a place and is never claimed. A bed crated, torn down, or destroyed under a sleeper is forgotten when he sees it
 gone (vision does not remember a crated item), and the sleep's `target_gone` ends it with what it has paid
 so far; he decides again. A
 sleepable thing must sleep better than the ground, or the game config load fails,
 since the query would send a colonist to it over the ground. A sleep on the ground starts where the colonist stands,
-with no walk; one walked to a bed is
+with no walk, unless he stands on a bed he may not use, when it's the [ground beside it](#ground-beside-a-bed). One
+walked to a bed is
 [re-checked on arrival](#re-checked-on-arrival), so a colonist whose Energy is no longer below seek there does not
 lie down.
 
@@ -984,7 +990,7 @@ A `<from>` row names one source of candidates, and a query may have several:
 | `<from pile="Wood"/>` or `pile="edible"` | remembered loose piles of the item, or of any item with the capability |
 | `<from container="Wood"/>` or `container="edible"` | storage containers the colony knows that hold the item, or any item with the capability; each (storage container, item) pair is a candidate, so a storage container with two foods is two. An item somebody owns is a candidate of its own, by its id, apart from the shared ones it lies with. The creature's own pack, laid by to sleep, is listed too, for it alone ([Gear laid by to sleep](#gear-laid-by-to-sleep)) |
 | `<from pile="tool"/>`, `<from container="tool"/>` | the same, of any item whose `toolType` is the one the option's source takes to cut; only in the query a tool's fetch names ([A cut whose tool he goes for](#a-cut-whose-tool-he-goes-for)) |
-| `<from place="here"/>` | where the creature stands, as a place with no thing in it |
+| `<from place="here"/>` | where the creature stands, as a place with no thing in it; for a step that sleeps, never a bed it may not use ([Ground beside a bed](#ground-beside-a-bed)) |
 | any row with `fallback="true"` | its candidates are taken only when no candidate of the other rows survives, and no exclusion or prefer row removes them |
 | `<from place="around" radius="r" count="n" minRadius="m"/>` | up to `n` points: for each, an angle and then a distance between `m` (default 0) and `r` drawn from the sim's seeded generator, and the point skipped where the creature's disc does not fit on walkable ground joined to it, clear of built walls too; with no generator nothing is drawn. In a decision the row draws once for the creature at its spot: the query asked again in the same decision (sibling chains whose first `go` asks it) answers from the same points and draws nothing, so the siblings tie, and each new decision draws afresh. A weighted query with no `weigh` or `prefer` row whose one `<from>` row this is, asked for no alternates, stops drawing at the first point that survives, since its candidates are alike and the first is as likely as any. A query only counted (`count_of`) may not have this row, a load error, since counting would draw |
 | `<from place="slept"/>`, `"ate"`, `"worked"` | where the creature last slept, ate, or worked, as a place with no thing in it; no candidate while it has not, or when it can't get to it or stand there. `within="m"` leaves it out further than `m` from where the creature stands ([The place he idles about](#the-place-he-idles-about)) |
@@ -1001,8 +1007,10 @@ A definition-scoped fact of a harvestable reads the definition of its yield, so 
 Every query also passes over, without rows of its own, what the decision already passes over: a target
 with a route verdict ([AI behavior](../design/game-systems/colonists/ai-behavior.md#what-a-colonist-can-get-to)),
 a source that is regrowing (a goal's blocker excepted) or exhausted, a target not joined to the creature on the nav mesh, a
-packaged storage container as a source or destination, and a target claims take against the creature
-([Claims and the query](#claims-and-the-query)).
+packaged storage container as a source or destination, a target claims take against the creature
+([Claims and the query](#claims-and-the-query)), and what somebody else owns: a loose or stored item always, and a placed
+thing (a bed) when the step names a `use` claim, so a behavior that is about somebody's bed without using it can still
+draw it.
 
 ### Facts
 
@@ -1431,6 +1439,20 @@ chain whose first step finds no target is not offered, except as below.
 
 A chain whose query finds nothing but a `<from place="here"/>` candidate runs where the creature
 stands, so a relief or a sleep with no better place falls back to the ground.
+
+#### Ground beside a bed
+
+A Sleeping Spot is flat, so a colonist refused there is already standing on it, and `<from place="here"/>` would have
+him lie in it after all. So in a query that also looks for beds, asked for a step naming a `use` claim, "here" isn't
+ground while the creature's disc touches the body or a use area of a placed bed that is somebody else's or that
+somebody else is using. The candidate is then the nearest ground clear of every bed and of everyone asleep or on their way to lie down:
+
+1. straight out from where he stands, up to 4 m, with nothing his disc can't pass in between, so not across a wall. Room
+   to lie clear (0.95 m) comes first, then room to stand. The walk may end 0.4 m short, so both are measured with that added.
+2. failing that, room to lie clear up to 20 m off, anywhere joined to where he stands.
+
+It's a place like any other: it's walked to, kept while he walks, and left out once a route to it has failed. With no such
+ground he has nowhere to sleep, and asks again at his next decision.
 
 ### Claims on steps
 
@@ -4011,6 +4033,7 @@ Made in building the work entries' texts, so the gathering's and the pull's rows
 - 2026-12-14: A need's nearest-of route request races only the sources as good as the pick apart from distance, so a nearer, worse source can't win on its shorter walk; a better one it can't reach takes a verdict and the next decision takes the next best (the owner's choice of three, WOR-1086).
 - 2026-12-20: Work on marks of a kind is offered for the marks nearest the creature, read from a per-kind index of the marks' places, as far out as one could still outrank the best option found; the pick is the one offering every mark would make (WOR-1492).
 - 2026-12-23: Owned things in queries (WOR-1586): `has_owner` and `owned_by_self` answered, each owned item a candidate of its own, somebody else's passed over, and work and low mood drawing shared goods only.
+- 2026-12-23: Beds have owners (WOR-1587): somebody else's placed thing is passed over by a step naming a `use` claim, a walk to one given away asks its query again, a step that would use one given away meanwhile starts nothing, and `human/place_to_sleep` weighs `owned_by_self` by 200 and `human/sleep_spot`, a weighted draw, by 1000. An `asleep` action started on a bed claims it for its sleeper, with nothing named in XML. Whoever lies in a bed as it is given away lies on through the chain's next steps, the lie-in included. A bed he may not use is never the ground he falls back to: he lies beside it.
 
 Choices made in writing this document, not put to the owner:
 

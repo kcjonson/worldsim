@@ -1,6 +1,6 @@
 # Outfits
 
-**Status:** Built, and colonists dress by it ([When they choose](#when-they-choose)). It has no screens; the dev server's `outfit`, `condition`, and `clothing` verbs set it up ([Testing](../testing/README.md)).
+**Status:** Built, and colonists dress by it ([When they choose](#when-they-choose)). The Equipped tab of a colonist's details sets their slots and assigned outfit; the screens for outfits and conditions aren't built, and the dev server's `outfit`, `condition`, and `clothing` verbs set those up ([Testing](../testing/README.md)).
 
 The code behind [Outfits](../design/game-systems/colonists/clothing/outfits.md), [Conditions](../design/game-systems/colonists/clothing/conditions.md), and [Dressing](../design/game-systems/colonists/clothing/dressing.md). It is in `libs/sim/outfits`. It answers one question: given what the player set up, what is so right now, and the garments a colonist could reach, what would they have on, and why not something that was asked for?
 
@@ -147,11 +147,11 @@ For each slot the result also says which ask it met, and, when one above that is
 
 ## In the game
 
-The world holds one `ColonyOutfits`, given to it as it is made (`ecs::setUpColonyOutfits`), and `ecs::colonyOutfits(world)` is how the screens and the choosing both reach it (`libs/sim/ecs/ColonyClothing.h`). A screen reads and writes it directly.
+The world holds one `ColonyOutfits`, given to it as it is made (`ecs::setUpColonyOutfits`), and `ecs::colonyOutfits(world)` is how the screens and the choosing both reach it (`libs/sim/ecs/ColonyClothing.h`). A screen reads and writes it directly. The slots, the sidebar, and the tree that screens share are in `apps/world-sim/scenes/game/ui/clothing` and take plain data, a colonist's or an outfit's.
 
 - A colonist who dies or leaves the colony is forgotten. A garment that is destroyed, or that `setOwner` gives to somebody else, is one nobody is told to wear any more, unless it went to the one who was told.
 - `revision()` moves on every write, so a screen is drawn again only then. `revisionOf(colonist)` moves when what they are asked to wear may have changed: their setup, a condition of the colony's, or the types in an outfit any of those has.
-- `ecs::slotAnswersOf(world, colonist)` is how each slot came out when they last chose, for a screen to say why something asked for isn't worn. There is none before they have chosen, and none from the moment what they are asked to wear changes until they choose again, so a reason is never for an ask that is gone. Whether there is a garment for it is read as it is at that moment ([below](#something-turns-up)), which goes through every garment there is, so a screen reads it once each time it is drawn anew.
+- `ecs::slotAnswersOf(world, colonist)` is how each slot came out when they last chose, for a screen to say why something asked for isn't worn. There is none before they have chosen, and none from the moment what they are asked to wear changes until they choose again, so a reason is never for an ask that is gone. Whether there is a garment for it is read as it is at that moment ([below](#something-turns-up)), which goes through every garment there is, so a screen reads it as it refreshes and not each frame.
 
 ## When they choose
 
@@ -249,7 +249,7 @@ Radiation would be this, a term each for `irradiated` and `radiation_dose` from 
 - A condition only one colonist has counts before all the colony's, except one that always holds, which counts after them all.
 - Setting a colonist's outfits for a condition to what the colony has is the same as having no difference. No outfits at all is always a difference, even while the colony has none there either: they opt out.
 - Assigning an outfit puts the slots it names back on Auto for the outfit to fill. A slot ticked by hand afterwards comes first.
-- A slot taken off Auto starts as `TypeTicks::startOf` says: everything ticked, and Nothing too, except in Underwear, Tops, Bottoms, and Footwear. Unticking every box puts it back on Auto, one at a time or together: `TypeTicks::set` is given the slot's tree, and unticks a branch once nothing under it is ticked.
+- A slot taken off Auto starts as `TypeTicks::startOf` says: everything ticked, and Nothing too, except in Underwear, Tops, Bottoms, and Footwear. Unticking every box puts it back on Auto, one at a time or together: `TypeTicks::set` is given the slot's tree, and unticks a branch once nothing under it is ticked. It ticks one the same way, once everything under it is.
 
 Deleting an outfit:
 
