@@ -26,6 +26,10 @@ namespace ecs {
 	/// refused: no garment, somebody else's, on another colonist, or a shared one `colonist` doesn't know the place of.
 	std::vector<EntityID> changeClothes(World& world, EntityID colonist, std::span<const ClothesStep> steps);
 
+	/// Whether `colonist` knows where `item` is, which `holder` has: they do of anything of theirs, and of what they have
+	/// on them, and else must have seen the pile or the storage container.
+	[[nodiscard]] bool knowsPlaceOf(const World& world, EntityID colonist, EntityID item, EntityID holder);
+
 	/// Whether `colonist` still has a garment to put on, take off, or put away.
 	[[nodiscard]] bool isChanging(const World& world, EntityID colonist);
 

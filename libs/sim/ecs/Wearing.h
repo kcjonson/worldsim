@@ -25,9 +25,9 @@ namespace ecs {
 	/// What comes off when a garment of `defName` goes on, innermost first.
 	[[nodiscard]] std::vector<EntityID> wouldComeOff(const Inventory& inventory, const std::string& defName);
 
-	/// Puts `garment` on `colonist`, whose it is from now on, for `putOnFor`, which it keeps while it is on. What it clashes with (wouldComeOff) comes off and is returned, still whose it was, for the
-	/// caller to put somewhere. Goods that aren't one garment, or for somebody who is no colonist, are returned as they
-	/// came.
+	/// Puts `garment` on `colonist`, whose it is from now on, for `putOnFor`, which it keeps while it is on. What it
+	/// clashes with (wouldComeOff) comes off and is returned, still whose it was, for the caller to put somewhere. Goods
+	/// that aren't one garment, or for somebody who is no colonist, are returned as they came.
 	[[nodiscard]] std::vector<Goods> putOn(World& world, EntityID colonist, Goods garment, const outfits::PutOnFor& putOnFor = {});
 
 	/// Takes `garment` off `colonist`, for the caller to put somewhere. Empty when they don't have it on.

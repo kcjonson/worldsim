@@ -50,6 +50,7 @@
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/ClothesChange.h>
+#include <ecs/ColonyClothing.h>
 #include <ecs/InventoryMass.h>
 #include <ecs/Ownership.h>
 #include <ecs/ColonyMembership.h>
@@ -630,6 +631,7 @@ namespace world_sim {
 			const std::string slot = where == "colonist" ? param(cmd, "slot", "pack") : "pack";
 			const uint32_t	  added = std::min(n, giveRoom(*inventory, material, slot));
 			ecs::Goods		  goods = ecs::makeGoods(*m_ctx.world, material, added, madeOf);
+			const std::vector<ecs::EntityID> items(goods.uniqueItems().begin(), goods.uniqueItems().end());
 			if (slot == "hands") {
 				const auto& registry = assets::AssetRegistry::Get();
 				goods = ecs::itemIsTwoHand(registry, material) ? ecs::addArmful(*inventory, registry, std::move(goods))
@@ -642,6 +644,9 @@ namespace world_sim {
 			assert(goods.empty() && "a give made more than its slot takes");
 			if (where == "storage" && added > 0) {
 				ecs::storageChanged(*m_ctx.world);
+				for (const ecs::EntityID item : items) {
+					ecs::garmentMoved(*m_ctx.world, item);
+				}
 			}
 			const std::string target = where == "storage" ? "the nearest storage" : "the nearest colonist's " + slot;
 			return answer(added, target, added < n ? giveShortfallReason(*inventory, material, slot) : std::string{});

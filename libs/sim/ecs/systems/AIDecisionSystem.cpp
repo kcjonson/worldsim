@@ -1206,7 +1206,7 @@ namespace ecs {
 		return chainDecision;
 	}
 
-	std::optional<uint8_t> AIDecisionSystem::sleepComesFirst(const ChainDecision& decision, const DecisionTrace& trace) {
+	std::optional<EvaluatedOption> AIDecisionSystem::bestOption(const ChainDecision& decision, const DecisionTrace& trace) {
 		const OptionPriority priority{
 			.world = *world,
 			.containers = m_storageContainerRooms,
@@ -1224,6 +1224,11 @@ namespace ecs {
 				}
 			}
 		}
+		return best;
+	}
+
+	std::optional<uint8_t> AIDecisionSystem::sleepComesFirst(const ChainDecision& decision, const DecisionTrace& trace) {
+		const std::optional<EvaluatedOption> best = bestOption(decision, trace);
 		return best.has_value() && isSleepOnOffer(decision, *best) ? std::optional(best->tier) : std::nullopt;
 	}
 

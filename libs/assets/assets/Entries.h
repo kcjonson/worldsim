@@ -501,11 +501,15 @@ namespace assets {
 		uint8_t rung = 0;
 		/// How far the creature takes what came off to a storage container, metres.
 		float putAwayWithin = 0.0F;
-		/// Work is worth dressing for from this many game hours of it, at an untrained pace, within so many metres of the
-		/// creature. One dressed for it stops being so after this many game hours with nothing to do.
+		/// Work is worth dressing for from this many game hours of it, at an untrained pace, within so many metres of where
+		/// it is. One dressed for it stops being so after this many game hours with nothing to do.
 		float stretchHours = 0.0F;
 		float stretchWithin = 0.0F;
 		float idleHours = 0.0F;
+		/// A garment replaces one like it when each of their effects is within this share of the larger.
+		float replacesWithin = 0.0F;
+		/// One short of a garment looks every so many game hours for one that has come within reach.
+		float lookAgainHours = 0.0F;
 	};
 
 	/// The one placeholder a low-mood behavior's label may name, in a behavior whose `<lowMood>` draws a `<target>`: the

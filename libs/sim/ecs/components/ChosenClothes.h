@@ -17,12 +17,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace ecs {
 
 	struct ChosenClothes {
-		enum class Reason : std::uint8_t { None, FirstLook, Setup, Conditions, Activity, BoundForSleep, Woke, GarmentGone };
+		enum class Reason : std::uint8_t { None, FirstLook, Setup, Conditions, Activity, BoundForSleep, Woke, GarmentGone, TurnedUp };
 
 		/// What is asked of them at one moment.
 		struct Asked {
@@ -58,6 +60,24 @@ namespace ecs {
 		};
 		/// Shared, and put away, once `by` is on.
 		std::vector<Replaced> replaced;
+
+		/// What they went without as they last chose, for them to look again once a garment that would do turns up.
+		struct Lacking {
+			using Kind = std::pair<std::uint32_t, std::string>; ///< a garment's definition and its material
+
+			std::vector<std::uint32_t> wouldDo; ///< the garment definitions, sorted; empty for somebody who lacks nothing
+			std::vector<Kind>		   offered; ///< of those, what they could have had, and rather didn't
+			/// Of those, near enough and seen, and not to be had: no way there, or another colonist is at it.
+			std::vector<EntityID> outOfReach;
+			float				  farthest = 0.0F; ///< metres they walk for one; 0 before they have chosen
+
+			// What had changed as they last looked for one.
+			std::uint64_t memory = 0;	///< Memory::worldEntityChanges
+			std::uint64_t garments = 0; ///< garmentMoves
+			std::uint64_t colony = 0;	///< ColonyOutfits::revision
+			double		  lookedAt = 0.0;
+		};
+		Lacking lacking;
 	};
 
 	/// As the log and the dev server read it.

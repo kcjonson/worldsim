@@ -283,7 +283,12 @@ namespace assets::entry_loading {
 	}
 
 	ChangeClothesRow FileReader::changeClothes(pugi::xml_node node, const std::string& label) {
-		attributesOnly(node, {"putOn", "takeOff", "putAway", "takeBack", "rung", "putAwayWithin", "stretchHours", "stretchWithin", "idleHours"}, label);
+		attributesOnly(
+			node,
+			{"putOn", "takeOff", "putAway", "takeBack", "rung", "putAwayWithin", "stretchHours", "stretchWithin", "idleHours", "replacesWithin",
+			 "lookAgainHours"},
+			label
+		);
 		childrenOnly(node, {}, label);
 		const auto above0 = [&](const char* name) { return boundedNumber(node, name, label, 0.0F, std::numeric_limits<float>::max(), true); };
 		return {
@@ -296,6 +301,8 @@ namespace assets::entry_loading {
 			.stretchHours = above0("stretchHours"),
 			.stretchWithin = above0("stretchWithin"),
 			.idleHours = above0("idleHours"),
+			.replacesWithin = above0("replacesWithin"),
+			.lookAgainHours = above0("lookAgainHours"),
 		};
 	}
 

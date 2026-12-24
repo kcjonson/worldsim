@@ -3,6 +3,7 @@
 // A world where colonists change their clothes through the shipped chains, for the tests of changing and of choosing.
 
 #include "../ClothesChange.h"
+#include "../ColonyClothing.h"
 #include "../ColonyMembership.h"
 #include "../EntityPosition.h"
 #include "../GoalTaskRegistry.h"
@@ -123,10 +124,31 @@ namespace ecs::test {
 				spend(*world, std::move(goods));
 			}
 			assets::MoodConfig::Get().clear();
+			assets::ConstructionRegistry::Get().clear();
 			assets::RecipeRegistry::Get().clear();
 			assets::AssetRegistry::Get().clearDefinitions();
 			GoalTaskRegistry::Get().clear();
 			world.reset();
+		}
+
+		/// Open ground with a navigation mesh, where a route may be known to fail.
+		void meshGround() {
+			assets::ConstructionRegistry::Get().clear();
+			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+			nav = &world->registerSystem<NavigationSystem>();
+			nav->setChunkManager(testing::openLandChunks());
+			nav->setPlacementData(&placement.executor);
+			nav->setConstructionWorld(&construction);
+			ai->setNavigationSystem(nav);
+			nav->finishPendingBuilds();
+		}
+
+		/// Until what `colonist` believes of the ground next changes, there is no way for them to the `defName` at `position`.
+		void noWayTo(EntityID colonist, const std::string& defName, glm::vec2 position) {
+			world->getComponent<SourceReachMemo>(colonist)->recordVerdict(
+				placeKey(kLanding + position, assets::AssetRegistry::Get().getDefNameId(defName)),
+				{.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = world->getComponent<Memory>(colonist)->beliefVersion}, 0
+			);
 		}
 
 		static assets::AssetDefinition& registerItem(const std::string& name, assets::ItemCategory category, uint32_t stackSize) {
@@ -197,6 +219,7 @@ namespace ecs::test {
 			Goods		   goods = makeGoods(*world, defName, 1);
 			const EntityID item = goods.uniqueItems().front();
 			EXPECT_EQ(spend(*world, inventoryOf(holder).addItem(std::move(goods))), 0U);
+			garmentMoved(*world, item);
 			return item;
 		}
 
@@ -332,6 +355,9 @@ namespace ecs::test {
 		std::vector<std::pair<Goods, world::WorldPoint>> drops;
 		EntityID										 ada = kInvalidEntity;
 		bool											 walking = false; ///< nobody arrives while set
+		construction::ConstructionWorld					 construction;
+		EmptyPlacement									 placement;
+		NavigationSystem*								 nav = nullptr; ///< with meshGround
 	};
 
 } // namespace ecs::test

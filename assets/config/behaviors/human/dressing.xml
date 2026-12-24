@@ -3,10 +3,12 @@
      garment. See /docs/technical/queries-and-chains.md (Changing clothes). -->
 <behavior id="dressing" label="Changing clothes">
   <!-- putAwayWithin is metres. An outfit for a kind of work is worth changing into from stretchHours of that work, at an
-       untrained pace, within stretchWithin metres; felling one tree takes 3 hours. It comes off once there is no more of
-       it near, or after idleHours with nothing to do. -->
+       untrained pace, within stretchWithin metres of where the work is; felling one tree takes 3 hours. It comes off once
+       there is no more of it near, or after idleHours with nothing to do. What a new garment replaces is let go of when
+       the two are within replacesWithin of each other in warmth and everything else, as a share of the larger.
+       Somebody short of a garment looks again every lookAgainHours for one that has come within reach. -->
   <changeClothes putOn="put_on" takeOff="take_off" putAway="put_away" takeBack="take_back" rung="own_unfinished_work"
-                 putAwayWithin="30" stretchHours="4" stretchWithin="50" idleHours="1"/>
+                 putAwayWithin="30" stretchHours="4" stretchWithin="50" idleHours="1" replacesWithin="0.15" lookAgainHours="1"/>
 
   <chain id="put_on">
     <go to="target"/>

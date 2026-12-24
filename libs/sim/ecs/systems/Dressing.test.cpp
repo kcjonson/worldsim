@@ -320,17 +320,21 @@ namespace ecs {
 			EXPECT_EQ(whereIs(coat).place, ItemPlace::Worn);
 		}
 
-		// The coat she had fetched and was putting on goes back to the box, the colony's again; one that was hers stays hers.
+		// The coat she had fetched and was putting on goes back to the box, the colony's again; one that was hers, or that the player
+		// gave her meanwhile, stays hers.
 		TEST_F(DressingTest, AFetchedGarmentNoLongerWantedIsPutBack) {
-			for (const bool hers : {false, true}) {
-				SCOPED_TRACE(hers);
+			for (const auto& [hers, given] : {std::pair(false, false), std::pair(true, false), std::pair(true, true)}) {
+				SCOPED_TRACE(::testing::Message() << hers << given);
 				const EntityID box = wardrobe({6.0F, 0.0F});
 				const EntityID coat = store(box, "Coat");
-				if (hers) {
+				if (hers && !given) {
 					setOwner(*world, coat, ada);
 				}
 				tellAda({on(coat)});
 				ASSERT_TRUE(runUntil([&] { return performs(ada, "put_on_clothes"); }));
+				if (given) {
+					giveTo(*world, coat, ada);
+				}
 				tellAda({});
 				ASSERT_TRUE(runUntilChanged(ada));
 				EXPECT_TRUE(inventoryOf(ada).worn.empty());
@@ -412,25 +416,9 @@ namespace ecs {
 		class DressingOnGroundTest : public DressingTest {
 		  protected:
 			void SetUp() override {
-				assets::ConstructionRegistry::Get().clear();
-				ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
 				DressingTest::SetUp();
-				nav = &world->registerSystem<NavigationSystem>();
-				nav->setChunkManager(testing::openLandChunks());
-				nav->setPlacementData(&placement.executor);
-				nav->setConstructionWorld(&construction);
-				ai->setNavigationSystem(nav);
-				nav->finishPendingBuilds();
+				meshGround();
 			}
-
-			void TearDown() override {
-				DressingTest::TearDown();
-				assets::ConstructionRegistry::Get().clear();
-			}
-
-			construction::ConstructionWorld construction;
-			EmptyPlacement					placement;
-			NavigationSystem*				nav = nullptr;
 		};
 
 		// No way there as she decides is no way there now: she waits, and goes once there is one.
@@ -438,16 +426,12 @@ namespace ecs {
 			const EntityID coat = lying("Coat", {6.0F, 0.0F});
 			remember(ada, {6.0F, 0.0F}, "Coat", assets::CapabilityType::Carryable);
 			runFrames(5);
-			auto& memory = *world->getComponent<Memory>(ada);
-			world->getComponent<SourceReachMemo>(ada)->recordVerdict(
-				placeKey(kLanding + glm::vec2{6.0F, 0.0F}, assets::AssetRegistry::Get().getDefNameId("Coat")),
-				{.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, 0
-			);
+			noWayTo(ada, "Coat", {6.0F, 0.0F});
 			tellAda({on(coat)});
 			runFrames(10);
 			EXPECT_TRUE(isChanging(*world, ada));
 			EXPECT_FALSE(isRunning(ada, "human/put_on"));
-			++memory.beliefVersion;
+			++world->getComponent<Memory>(ada)->beliefVersion;
 			ASSERT_TRUE(runUntilChanged(ada));
 			EXPECT_EQ(whereIs(coat).place, ItemPlace::Worn);
 		}

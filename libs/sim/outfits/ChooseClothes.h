@@ -41,6 +41,8 @@ namespace outfits {
 	struct AskedBy {
 		AskedFrom	from = AskedFrom::Hand;
 		ConditionId condition{}; ///< for Condition
+
+		bool operator==(const AskedBy&) const = default;
 	};
 
 	/// Why somebody isn't wearing what was asked for.
@@ -48,6 +50,8 @@ namespace outfits {
 		NoneInColony,
 		SomebodyElses, ///< every one of them is
 		TooFar,		   ///< every one they may take is
+		Unseen,		   ///< they have seen none of those they may take. Only the caller can tell, as with OutOfReach.
+		OutOfReach,	   ///< each one they may take is too far, unseen, or not to be got to, or another colonist is at it
 		RuledOut,	   ///< by what was set by hand for a slot it goes in
 		RatherAnother, ///< what they have on there counted for more
 		RatherWithout  ///< with nothing on there: it goes in other slots too, where something counted for more

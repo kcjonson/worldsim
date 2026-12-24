@@ -1,5 +1,6 @@
 #include "../ActionSystem.h"
 
+#include "../../ColonyClothing.h"
 #include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"
 #include "../../Ownership.h"
@@ -29,6 +30,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace ecs {
 
@@ -48,6 +50,7 @@ namespace ecs {
 			[[maybe_unused]] const Goods left = world->getComponent<Inventory>(container)->addItem(takeItem(inventory, receiver.uniqueItem));
 			assert(left.empty() && "a storage container that takes it has room");
 			storageChanged(*world);
+			garmentMoved(*world, receiver.uniqueItem);
 			LOG_INFO(
 				Engine, "[Action] Put %s away in storage %llu", receiver.itemDefName.c_str(), static_cast<unsigned long long>(receiver.receiverEntityId)
 			);
@@ -139,8 +142,13 @@ namespace ecs {
 				);
 			}
 			if (added > 0) {
-				static_cast<void>(storageInv->addItem(removeShared(*world, inventory, receiver.itemDefName, added)));
+				Goods						goods = removeShared(*world, inventory, receiver.itemDefName, added);
+				const std::vector<EntityID> items(goods.uniqueItems().begin(), goods.uniqueItems().end());
+				static_cast<void>(storageInv->addItem(std::move(goods)));
 				storageChanged(*world);
+				for (const EntityID item : items) {
+					garmentMoved(*world, item);
+				}
 			}
 			LOG_INFO(
 				Engine,

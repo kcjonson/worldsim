@@ -5,6 +5,7 @@
 
 #include "../ColonyClothing.h"
 #include "../components/ChosenClothes.h"
+#include "../components/Owner.h"
 
 #include <outfits/ChooseClothes.h>
 #include <outfits/ClothingConditions.h>
@@ -95,6 +96,15 @@ namespace ecs::test {
 
 			/// A tree is three game hours' work.
 			void realTreeToChop(EntityID colonist, glm::vec2 position) {
+				registerTree();
+				treeToChop(colonist, position);
+			}
+			/// One nobody marked, for what a storage container is short of.
+			void realTree(EntityID colonist, glm::vec2 position) {
+				registerTree();
+				remember(colonist, position, "Tree", assets::CapabilityType::Harvestable);
+			}
+			static void registerTree() {
 				if (assets::AssetRegistry::Get().getDefinition("Tree") == nullptr) {
 					assets::AssetDefinition tree;
 					tree.defName = "Tree";
@@ -105,7 +115,6 @@ namespace ecs::test {
 					tree.capabilities.harvestable->durability = 1800.0F;
 					assets::AssetRegistry::Get().registerTestDefinition(std::move(tree));
 				}
-				treeToChop(colonist, position);
 			}
 
 			[[nodiscard]] const ChosenClothes& chosen(EntityID colonist) { return *world->getComponent<ChosenClothes>(colonist); }
@@ -119,6 +128,65 @@ namespace ecs::test {
 			}
 			[[nodiscard]] const outfits::SlotAnswer& answer(EntityID colonist, ClothingSlot slot) {
 				return (*slotAnswersOf(*world, colonist))[static_cast<size_t>(slot)];
+			}
+			/// Why `colonist` isn't wearing what was asked for in `slot`, as the player reads it now; "" with no reason to read.
+			[[nodiscard]] std::string whyNot(EntityID colonist, ClothingSlot slot, const std::string& asked) {
+				const std::optional<outfits::NotWorn> notWorn = answer(colonist, slot).notWorn;
+				return notWorn.has_value() ? outfits::describe(*notWorn, asked, "Ben") : std::string{};
+			}
+
+			/// A storage container that takes stone, short of `wanted` of it.
+			EntityID stoneStore(glm::vec2 position, uint32_t wanted) {
+				const EntityID box = world->createEntity();
+				setPosition(*world, box, kLanding + position);
+				world->addComponent<Appearance>(box, Appearance{"Wardrobe"});
+				world->addComponent<Inventory>(box, Inventory::createForStorage());
+				StorageConfiguration config;
+				config.setRule(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = wanted});
+				world->addComponent<StorageConfiguration>(box, std::move(config));
+				remember(ada, position, "Wardrobe", assets::CapabilityType::Storage);
+				return box;
+			}
+
+			/// How often `colonist` chose what to wear in `frames` more.
+			int looksIn(EntityID colonist, int frames) {
+				int	   looks = 0;
+				double last = world->hasComponent<ChosenClothes>(colonist) ? chosen(colonist).chosenAt : 0.0;
+				runUntil([&] {
+					if (world->hasComponent<ChosenClothes>(colonist) && chosen(colonist).chosenAt != last) {
+						last = chosen(colonist).chosenAt;
+						++looks;
+					}
+					return false;
+				}, frames);
+				return looks;
+			}
+			[[nodiscard]] int framesOfHours(double hours) {
+				const auto& time = world->getSystem<TimeSystem>();
+				const double before = time.simulationSeconds();
+				runFrames(1);
+				return static_cast<int>(hours * 3600.0 / (time.simulationSeconds() - before)) + 1;
+			}
+
+			/// Those of `settlers` cutting a tree 64 m off with two more there that none of them is at.
+			std::vector<EntityID> atTheClump(const std::vector<EntityID>& settlers) {
+				std::size_t standing = 0;
+				const auto	kind = testing::shippedEntries().findMark("chop");
+				GoalTaskRegistry::Get().forEachMarkedPlaceNearestFirst(
+					kind, kLanding + glm::vec2{64.0F, 7.0F}, [](MarkedPlaceGroup) { return true; },
+					[&](const GoalTask&, float meters) {
+						standing += meters < 10.0F ? 1U : 0U;
+						return meters < 10.0F;
+					}
+				);
+				std::vector<EntityID> felling;
+				for (const EntityID settler : settlers) {
+					const bool there = world::distanceMeters(world->getComponent<Location>(settler)->point, kLanding + glm::vec2{64.0F, 7.0F}) < 10.0;
+					if (standing >= settlers.size() + 2 && there && isRunning(settler, "cut_marked")) {
+						felling.push_back(settler);
+					}
+				}
+				return felling;
 			}
 
 			outfits::ClothingConditions definitions;
@@ -178,12 +246,100 @@ namespace ecs::test {
 			// On through the last tree, though that one alone is no stretch, and off once it is down.
 			bool offEarly = false;
 			ASSERT_TRUE(runUntil([&] {
-				offEarly = offEarly || (atWork(ada) && isRunning(ada, "human/cut_marked") && !hasOn(ada, gloves));
+				offEarly = offEarly || (atWork(ada) && isRunning(ada, "cut_marked") && !hasOn(ada, gloves));
 				return !hasOn(ada, gloves) && !isChanging(*world, ada);
 			}, 40000));
 			EXPECT_FALSE(offEarly);
 			EXPECT_EQ(ownerOf(*world, gloves), ada);
 			EXPECT_EQ(whereIs(gloves).place, ItemPlace::Pack) << "for the next time";
+		}
+
+		// The trees are what a stretch is measured round, wherever they stand from her and wherever the wood goes.
+		TEST_F(ChoosingClothesTest, ForTreesFarFromWhereSheStandsGlovesGoOnBeforeSheSetsOff) {
+			dress(ada);
+			const EntityID gloves = store(wardrobe({6.0F, 0.0F}), "Gloves");
+			when("activity", outfitOf("Felling", {{ClothingSlot::Hands, "Gloves"}}), "fell_trees");
+			for (const float away : {48.0F, 64.0F}) {
+				SCOPED_TRACE(away);
+				setPosition(*world, ada, kLanding);
+				for (const float across : {0.0F, 4.0F, 8.0F}) {
+					realTreeToChop(ada, {away, across});
+				}
+				ASSERT_TRUE(runUntil([&] { return isRunning(ada, "cut_marked"); }));
+				EXPECT_TRUE(hasOn(ada, gloves));
+				bool bare = false;
+				ASSERT_TRUE(runUntil([&] {
+					bare = bare || (isRunning(ada, "cut_marked") && !hasOn(ada, gloves));
+					return !hasOn(ada, gloves) && !isChanging(*world, ada);
+				}, 40000));
+				EXPECT_FALSE(bare);
+			}
+		}
+
+		// The wood of each tree is wanted in store and still on her as she turns to the next: she is between two jobs all the same.
+		TEST_F(ChoosingClothesTest, WithWoodToBringInSheStillLooksBetweenOneTreeAndTheNext) {
+			world->registerSystem<StorageGoalSystem>();
+			dress(ada);
+			stoneStore({0.0F, 4.0F}, 20);
+			const EntityID gloves = store(wardrobe({6.0F, 0.0F}), "Gloves");
+			when("activity", outfitOf("Felling", {{ClothingSlot::Hands, "Gloves"}}), "fell_trees");
+			realTreeToChop(ada, {58.0F, 0.0F});
+			ASSERT_TRUE(runUntil([&] { return isRunning(ada, "cut_marked"); }));
+			ASSERT_FALSE(hasOn(ada, gloves)) << "one tree is no stretch";
+			for (const float across : {4.0F, 8.0F, 12.0F, 16.0F}) {
+				realTreeToChop(ada, {58.0F, across});
+			}
+			ASSERT_TRUE(runUntil([&] { return hasOn(ada, gloves); }, 40000));
+			EXPECT_GE(GoalTaskRegistry::Get().goalCount(GoalType::Marked), 4U) << "she went on felling without them";
+		}
+
+		// What a storage container is short of is cut where the trees are, not where it stands, and a tree counts once however
+		// many containers want its wood.
+		TEST_F(ChoosingClothesTest, CuttingForStorageGoesByWhereTheTreesAreAndCountsEachOnce) {
+			world->registerSystem<StorageGoalSystem>();
+			dress(ada);
+			const EntityID gloves = store(wardrobe({6.0F, 0.0F}), "Gloves");
+			when("activity", outfitOf("Felling", {{ClothingSlot::Hands, "Gloves"}}), "fell_trees");
+			stoneStore({0.0F, 4.0F}, 3);
+			stoneStore({0.0F, 8.0F}, 3);
+			realTree(ada, {70.0F, 0.0F});
+			realTree(ada, {-70.0F, 0.0F});
+			ASSERT_TRUE(runUntil([&] { return performs(ada, "human/chop") || inventoryOf(ada).hasItem("Stone") || !drops.empty(); }, 20000));
+			EXPECT_FALSE(hasOn(ada, gloves)) << "one tree at each end is no stretch";
+
+			for (const float across : {4.0F, 8.0F}) {
+				realTree(ada, {70.0F, across});
+				realTree(ada, {-70.0F, across});
+			}
+			EXPECT_TRUE(runUntil([&] { return hasOn(ada, gloves); }, 40000));
+		}
+
+		TEST_F(ChoosingClothesTest, ATreeThereIsNoWayToHoldsNoStretchOpen) {
+			meshGround();
+			dress(ada);
+			const EntityID gloves = store(wardrobe({6.0F, 0.0F}), "Gloves");
+			when("activity", outfitOf("Felling", {{ClothingSlot::Hands, "Gloves"}}), "fell_trees");
+			for (const float across : {0.0F, 3.0F, 6.0F}) {
+				realTreeToChop(ada, {8.0F, across});
+			}
+			ASSERT_TRUE(runUntil([&] { return hasOn(ada, gloves) && isRunning(ada, "cut_marked"); }));
+			realTreeToChop(ada, {12.0F, 12.0F});
+			noWayTo(ada, "Tree", {12.0F, 12.0F});
+			// Three things to set up keep her from idling, which would end the stretch by itself.
+			ASSERT_TRUE(runUntil([&] {
+				noWayTo(ada, "Tree", {12.0F, 12.0F});
+				return GoalTaskRegistry::Get().goalCount(GoalType::Marked) == 1;
+			}, 40000));
+			crateToPlace({4.0F, 4.0F}, false);
+			ASSERT_TRUE(runUntil([&] {
+				noWayTo(ada, "Tree", {12.0F, 12.0F});
+				return atWork(ada) || !hasOn(ada, gloves);
+			}));
+			EXPECT_TRUE(runUntil([&] {
+				noWayTo(ada, "Tree", {12.0F, 12.0F});
+				return !hasOn(ada, gloves);
+			}, framesOfHours(0.8)));
+			EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Marked), 1U);
 		}
 
 		// ===== What the player set =====
@@ -217,13 +373,107 @@ namespace ecs::test {
 			EXPECT_EQ(answer(ada, ClothingSlot::Hands).notWorn->owner, ben);
 			// A pair no nearer than a walk nobody makes for clothes.
 			const EntityID far = lying("Gloves", {150.0F, 0.0F});
+			EXPECT_EQ(whyNot(ada, ClothingSlot::Hands, "gloves"), "no gloves they have seen");
 			remember(ada, {150.0F, 0.0F}, "Gloves", assets::CapabilityType::Carryable);
-			when("always", outfitOf("Again", {{ClothingSlot::Hands, "Gloves"}}));
-			runFrames(300);
-			EXPECT_EQ(answer(ada, ClothingSlot::Hands).notWorn->why, outfits::WhyNot::TooFar);
+			EXPECT_EQ(whyNot(ada, ClothingSlot::Hands, "gloves"), "no gloves close enough");
+			EXPECT_EQ(looksIn(ada, 300), 0);
+			EXPECT_EQ(whyNot(ada, ClothingSlot::Hands, "gloves"), "no gloves close enough");
 			EXPECT_EQ(ownerOf(*world, far), kInvalidEntity);
 			EXPECT_FALSE(isChanging(*world, ada));
 		}
+
+		// ===== What turns up =====
+
+		TEST_F(ChoosingClothesTest, GlovesMadeAfterSheWasAskedForThemGoOnWhenTheyComeIntoStore) {
+			dress(ada);
+			const EntityID ben = createColonist({4.0F, 0.0F});
+			dress(ben);
+			const EntityID box = wardrobe({6.0F, 0.0F});
+			colony().assign(ada, outfitOf("Gloved", {{ClothingSlot::Hands, "Gloves"}}));
+			ASSERT_TRUE(runUntil([&] { return slotAnswersOf(*world, ada) != nullptr; }));
+			EXPECT_EQ(whyNot(ada, ClothingSlot::Hands, "gloves"), "no gloves in the colony");
+			EXPECT_EQ(looksIn(ada, 1000), 0);
+			store(box, "Shoes");
+			EXPECT_EQ(looksIn(ada, 300), 0) << "nothing she lacks";
+			const EntityID gloves = store(box, "Gloves");
+			EXPECT_EQ(whyNot(ada, ClothingSlot::Hands, "gloves"), "") << "there is a pair, and she'll look at it next";
+			ASSERT_TRUE(runUntil([&] { return hasOn(ada, gloves); }));
+			EXPECT_EQ(chosen(ada).reason, Reason::TurnedUp);
+			EXPECT_EQ(whyNot(ada, ClothingSlot::Hands, "gloves"), "");
+			EXPECT_TRUE(chosen(ben).lacking.wouldDo.empty()) << "he goes without nothing";
+		}
+
+		TEST_F(ChoosingClothesTest, AGarmentNobodyToldThemOfCountsFromWhenTheySeeIt) {
+			dress(ada);
+			colony().assign(ada, outfitOf("Gloved", {{ClothingSlot::Hands, "Gloves"}}));
+			ASSERT_TRUE(runUntil([&] { return slotAnswersOf(*world, ada) != nullptr; }));
+			const EntityID gloves = lying("Gloves", {5.0F, 0.0F});
+			EXPECT_EQ(looksIn(ada, framesOfHours(3.0)), 0);
+			EXPECT_EQ(ownerOf(*world, gloves), kInvalidEntity);
+			EXPECT_EQ(whyNot(ada, ClothingSlot::Hands, "gloves"), "no gloves they have seen");
+			remember(ada, {5.0F, 0.0F}, "Gloves", assets::CapabilityType::Carryable);
+			EXPECT_TRUE(runUntil([&] { return hasOn(ada, gloves); }));
+		}
+
+		TEST_F(ChoosingClothesTest, BarefootTheyTakeShoesTheyComeToSeeAreGivenOrSomebodyLetsGo) {
+			for (const char* way : {"seen", "given", "let go"}) {
+				SCOPED_TRACE(way);
+				const EntityID who = createColonist({0.0F, 0.0F});
+				for (const char* garment : {"Underclothes", "Shirt", "Trousers"}) {
+					wearing(who, garment);
+				}
+				const EntityID ben = createColonist({30.0F, 0.0F});
+				dress(ben);
+				const glm::vec2 at{5.0F, 3.0F};
+				const EntityID	shoes = lying("Shoes", at);
+				if (way == std::string("let go")) {
+					setOwner(*world, shoes, ben);
+					remember(who, at, "Shoes", assets::CapabilityType::Carryable);
+				}
+				runFrames(300);
+				ASSERT_FALSE(isChanging(*world, who));
+				if (way == std::string("seen")) {
+					remember(who, at, "Shoes", assets::CapabilityType::Carryable);
+				} else if (way == std::string("given")) {
+					giveTo(*world, shoes, who);
+				} else {
+					setOwner(*world, shoes, kInvalidEntity);
+				}
+				EXPECT_TRUE(runUntil([&] { return hasOn(who, shoes); }, 500));
+				EXPECT_EQ(looksIn(who, 500), 0);
+			}
+		}
+
+		// Nothing tells her that she has come near enough, so she looks round every hour.
+		TEST_F(ChoosingClothesTest, BackWithinReachOfWhatWasTooFarSheGoesForItWithinTheHour) {
+			dress(ada);
+			const EntityID gloves = lying("Gloves", {150.0F, 0.0F});
+			remember(ada, {150.0F, 0.0F}, "Gloves", assets::CapabilityType::Carryable);
+			colony().assign(ada, outfitOf("Gloved", {{ClothingSlot::Hands, "Gloves"}}));
+			ASSERT_TRUE(runUntil([&] { return slotAnswersOf(*world, ada) != nullptr; }));
+			walking = true;
+			setPosition(*world, ada, kLanding + glm::vec2{100.0F, 0.0F});
+			EXPECT_EQ(whyNot(ada, ClothingSlot::Hands, "gloves"), "");
+			ASSERT_TRUE(runUntil([&] { return isChanging(*world, ada); }, framesOfHours(1.2)));
+			walking = false;
+			EXPECT_TRUE(runUntil([&] { return hasOn(ada, gloves); }));
+		}
+
+		// Something she'd rather not wear lies there, day after day: she looks once, and a second one like it is no news.
+		TEST_F(ChoosingClothesTest, WhatSheRatherDoesNotWearIsNoReasonToLookAgain) {
+			const auto on = dress(ada);
+			const EntityID box = wardrobe({6.0F, 0.0F});
+			colony().tellToWear(ada, {.item = on.at("Shirt"), .slots = {ClothingSlot::Tops}});
+			when("always", outfitOf("Night", {{ClothingSlot::Bottoms, "Nightshirt"}}));
+			ASSERT_TRUE(runUntil([&] { return slotAnswersOf(*world, ada) != nullptr; }));
+			EXPECT_EQ(whyNot(ada, ClothingSlot::Bottoms, "nightshirts"), "no nightshirts in the colony");
+			store(box, "Nightshirt");
+			EXPECT_LE(looksIn(ada, framesOfHours(5.0)), 1);
+			EXPECT_EQ(whyNot(ada, ClothingSlot::Bottoms, "nightshirts"), "ruled out by their own slots");
+			store(box, "Nightshirt");
+			EXPECT_EQ(looksIn(ada, framesOfHours(5.0)), 0);
+		}
+
 
 		TEST_F(ChoosingClothesTest, TwoNeverGoForOnePair) {
 			const EntityID ben = createColonist({4.0F, 0.0F});
@@ -349,11 +599,76 @@ namespace ecs::test {
 			EXPECT_EQ(ownerOf(*world, bens.at("Shirt")), ben);
 		}
 
+		// Given on before the new one was, or while the old one waited to come off.
+		TEST_F(ChoosingClothesTest, WhatThePlayerGivesOrTellsThemToWearMeanwhileIsNotLetGo) {
+			dress(ada);
+			for (const bool told : {false, true}) {
+				SCOPED_TRACE(told);
+				const EntityID who = createColonist({0.0F, 0.0F});
+				const auto	   on = dress(who);
+				const glm::vec2 at{6.0F, told ? 6.0F : 0.0F};
+				const EntityID	box = wardrobe(at);
+				remember(who, at, "Wardrobe", assets::CapabilityType::Storage);
+				const EntityID guard = store(box, "GuardShirt");
+				runFrames(100);
+				colony().assign(who, outfitOf("Guard", {{ClothingSlot::Tops, "GuardShirt"}}));
+				walking = true;
+				ASSERT_TRUE(runUntil([&] { return isChanging(*world, who); }));
+				ASSERT_FALSE(chosen(who).replaced.empty());
+				if (told) {
+					// Theirs already, so it is only marked as given.
+					colony().tellToWear(who, {.item = on.at("Shirt"), .slots = {ClothingSlot::Tops}});
+				} else {
+					giveTo(*world, on.at("Shirt"), who);
+				}
+				walking = false;
+				runFrames(2000);
+				EXPECT_EQ(hasOn(who, guard), !told);
+				ASSERT_NE(world->getComponent<Owner>(on.at("Shirt")), nullptr);
+				EXPECT_EQ(world->getComponent<Owner>(on.at("Shirt"))->colonist, who);
+				EXPECT_TRUE(world->getComponent<Owner>(on.at("Shirt"))->given);
+			}
+		}
+
+		// The player sets something else just as the new shirt goes on: the old one is let go of all the same.
+		TEST_F(ChoosingClothesTest, ANewReasonInTheSameMomentLosesNoLettingGo) {
+			const auto	   on = dress(ada);
+			const EntityID box = wardrobe({6.0F, 0.0F});
+			const EntityID guard = store(box, "GuardShirt");
+			runFrames(100);
+			colony().assign(ada, outfitOf("Guard", {{ClothingSlot::Tops, "GuardShirt"}}));
+			ASSERT_TRUE(runUntil([&] { return hasOn(ada, guard); }));
+			ASSERT_FALSE(chosen(ada).replaced.empty());
+			when("always", outfitOf("Coat", {{ClothingSlot::Outerwear, "Coat"}}));
+			runFrames(500);
+			EXPECT_EQ(ownerOf(*world, on.at("Shirt")), kInvalidEntity);
+			EXPECT_EQ(whereIs(on.at("Shirt")).holder, box);
+		}
+
+		// Her only shirt was given to Ben, who dies before she has it off. Shared, and still what she'd wear, it is hers again,
+		// and she looks no more.
+		TEST_F(ChoosingClothesTest, WhatTheyKeepOnWhileNobodyOwnsItIsTheirsAndSettled) {
+			const auto on = dress(ada);
+			realTreeToChop(ada, {4.0F, 4.0F});
+			const EntityID ben = createColonist({8.0F, 0.0F});
+			dress(ben);
+			ASSERT_TRUE(runUntil([&] { return isRunning(ada, "cut_marked"); }));
+			colony().tellToWear(ben, {.item = on.at("Shirt"), .slots = {ClothingSlot::Tops}});
+			ASSERT_TRUE(runUntil([&] { return ownerOf(*world, on.at("Shirt")) == ben; }));
+			ASSERT_TRUE(isRunning(ada, "cut_marked") && hasOn(ada, on.at("Shirt")));
+			world->destroyEntity(ben);
+			ASSERT_EQ(ownerOf(*world, on.at("Shirt")), kInvalidEntity);
+			EXPECT_LE(looksIn(ada, 20000), 2);
+			EXPECT_TRUE(hasOn(ada, on.at("Shirt")));
+			EXPECT_EQ(ownerOf(*world, on.at("Shirt")), ada);
+		}
+
 		// ===== Twelve days =====
 
 		// Four colonists with work, needs, and nights, while the player makes and deletes outfits and conditions, and gives,
 		// makes, and destroys garments. Left alone they settle, nobody who had shoes is barefoot, no garment is lost, doubled, or
-		// gone for by two, and the work gets done.
+		// gone for by two, and the work gets done. One wants a hat, and has it on the day the first is made; and a clump of trees
+		// 64 m off is felled in gloves from the first.
 		TEST_F(ChoosingClothesTest, TwelveDaysOfOutfitsMadeAndDeletedAndGarmentsComingAndGoing) {
 			registerItem("Berry", assets::ItemCategory::Food, 20).itemProperties->massKg = 0.01F;
 			world->registerSystem<NeedsDecaySystem>().setRates(testing::shippedEntries(), testing::shippedRowConditions());
@@ -387,6 +702,10 @@ namespace ecs::test {
 				setPosition(*world, bed, kLanding + glm::vec2{at, -8.0F});
 				world->addComponent<Appearance>(bed, Appearance{"Bed"});
 			}
+			registerGarment("Hat", {ClothingSlot::Head});
+			colony().setSlot(ada, ClothingSlot::Head, ticking(ClothingSlot::Head, "Hat"));
+			EntityID hat = kInvalidEntity;
+
 			std::set<EntityID> garments;
 			world->visitEach<UniqueItem>([&](EntityID item, const UniqueItem&) { return garments.insert(item).second; });
 
@@ -420,7 +739,11 @@ namespace ecs::test {
 			std::map<EntityID, double> lastChoice;
 			std::map<EntityID, int>	   choicesToday;
 			auto day = clock.clockTime().day;
+			const auto firstDay = day;
 			const auto lastDay = day + 12;
+			// Too many trees for all four to be at the last of them.
+			constexpr std::size_t kClump = 8;
+			int					  felledInTheClump = 0;
 			bool meddling = true;
 			for (int frame = 0; day < lastDay; ++frame) {
 				SCOPED_TRACE("frame " + std::to_string(frame) + ", day " + std::to_string(day));
@@ -454,6 +777,15 @@ namespace ecs::test {
 					if (!isChanging(*world, settler)) {
 						const bool shod = std::ranges::any_of(inventoryOf(settler).worn, [](const ItemStack& each) { return each.defName == "Shoes"; });
 						ASSERT_TRUE(shod) << "barefoot";
+					}
+				}
+
+				if (!meddling) {
+					const std::vector<EntityID> felling = atTheClump(settlers);
+					felledInTheClump += static_cast<int>(felling.size());
+					for (const EntityID settler : felling) {
+						ASSERT_TRUE(std::ranges::any_of(inventoryOf(settler).worn, [](const ItemStack& each) { return each.defName == "Gloves"; }))
+							<< "settler " << settler << " fells the clump without gloves";
 					}
 				}
 
@@ -512,8 +844,33 @@ namespace ecs::test {
 							EXPECT_LE(count, 12) << "settler " << settler;
 						}
 					}
-					meddling = lastDay - day > 4;
+					const bool wasMeddling = std::exchange(meddling, lastDay - day > 4);
 					choicesToday.clear();
+					if (day == firstDay + 3) {
+						EXPECT_EQ(whyNot(ada, ClothingSlot::Head, "hats"), "no hats in the colony");
+						hat = store(box, "Hat");
+					} else if (day == firstDay + 4) {
+						EXPECT_TRUE(hasOn(ada, hat)) << "a day after it was made";
+					}
+					if (wasMeddling && !meddling) {
+						for (const outfits::ConditionId each : std::exchange(set, {})) {
+							colony().removeCondition(each);
+						}
+						for (const outfits::OutfitId each : std::exchange(made, {})) {
+							colony().deleteOutfit(each);
+						}
+						when("activity", outfitOf("Felling", {{ClothingSlot::Hands, "Gloves"}}), "fell_trees");
+						for (std::size_t pair = 0; pair < settlers.size(); ++pair) {
+							garments.insert(store(box, "Gloves"));
+						}
+					}
+					if (!meddling) {
+						for (std::size_t tree = 0; tree < kClump; ++tree) {
+							for (const EntityID settler : settlers) {
+								realTreeToChop(settler, {64.0F, 2.0F * static_cast<float>(tree)});
+							}
+						}
+					}
 					for (const EntityID settler : settlers) {
 						spend(*world, inventoryOf(settler).addItem(makeGoods(*world, "Berry", 20)));
 					}
@@ -531,6 +888,7 @@ namespace ecs::test {
 			EXPECT_GE(quiet, 3);
 			EXPECT_GT(choices, 30);
 			EXPECT_GT(felled, 15);
+			EXPECT_GT(felledInTheClump, 0);
 			RecordProperty("choices", choices);
 			RecordProperty("felled", felled);
 		}

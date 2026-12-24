@@ -151,11 +151,11 @@ The world holds one `ColonyOutfits`, given to it as it is made (`ecs::setUpColon
 
 - A colonist who dies or leaves the colony is forgotten. A garment that is destroyed, or that `setOwner` gives to somebody else, is one nobody is told to wear any more, unless it went to the one who was told.
 - `revision()` moves on every write, so a screen is drawn again only then. `revisionOf(colonist)` moves when what they are asked to wear may have changed: their setup, a condition of the colony's, or the types in an outfit any of those has.
-- `ecs::slotAnswersOf(world, colonist)` is how each slot came out when they last chose, for a screen to say why something asked for isn't worn. There is none before they have chosen, and none from the moment what they are asked to wear changes until they choose again, so a reason is never for an ask that is gone.
+- `ecs::slotAnswersOf(world, colonist)` is how each slot came out when they last chose, for a screen to say why something asked for isn't worn. There is none before they have chosen, and none from the moment what they are asked to wear changes until they choose again, so a reason is never for an ask that is gone. Whether there is a garment for it is read as it is at that moment ([below](#something-turns-up)), which goes through every garment there is, so a screen reads it once each time it is drawn anew.
 
 ## When they choose
 
-`AIDecisionSystem::chooseClothes` (`libs/sim/ecs/systems/ClothesChoosing.cpp`) is the caller. It runs as a colonist is about to begin something else, never in the middle of a job, a need, an order, or a mood episode, and not with goods or a crate still on them. It asks the rule only for one of these reasons:
+`AIDecisionSystem::chooseClothes` (`libs/sim/ecs/systems/ClothesChoosing.cpp`) is the caller. It runs as a colonist is about to begin something else, never in the middle of a job, a need, an order, or a mood episode, and not with a crate in their arms or goods they are about to bring in. Between one tree and the next is between jobs, whatever wood they still have on them. It asks the rule only for one of these reasons:
 
 | Reason | When |
 |---|---|
@@ -165,21 +165,46 @@ The world holds one `ColonyOutfits`, given to it as it is made (`ecs::setUpColon
 | a stretch of work | the same, because one began or ended ([below](#a-stretch-of-work)) |
 | bound for bed, up | [below](#bed) |
 | a garment is gone | something they chose is neither on nor on its way: destroyed, given to somebody else, or out of reach after all |
+| a garment turned up | they go without something asked for, or are bare in a basic slot, and can now have what would fill it ([below](#something-turns-up)) |
 
 With nothing set up and no amount that holds, somebody in their own everyday clothes, with nothing bare in Underwear, Tops, Bottoms, and Footwear, isn't put to the rule at all. That is most colonists in most games, and costs a look at what they have on.
 
-The answer goes to `ecs::changeClothes` ([Changing clothes](queries-and-chains.md#changing-clothes)), which does it one garment at a time. They set off with it and see it through: the garments they are on their way to count as within reach until a new reason comes, and nobody else is offered them. A garment that couldn't be had after all isn't chosen again until something else gives a reason, so nobody goes for it over and over. What was chosen last, and why, is the colonist's `ChosenClothes`.
+The answer goes to `ecs::changeClothes` ([Changing clothes](queries-and-chains.md#changing-clothes)), which does it one garment at a time. They set off with it and see it through: the garments they are on their way to count as within reach until a new reason comes, and nobody else is offered them. A garment that couldn't be had after all isn't chosen again until something else gives a reason, so nobody goes for it over and over. A garment that was shared while they had it on, and that they keep on, is theirs again. What was chosen last, and why, is the colonist's `ChosenClothes`.
+
+### Something turns up
+
+Somebody who goes without looks again when a garment that would do becomes one they can have: they have come to see it, it was given to them, or whoever had it let it go. That the colony has it is nothing they know. Whoever lacks nothing is never asked.
+
+As they choose, `ChosenClothes::lacking` takes down the garment definitions that would fill what they lack, and which of those they could have had and rather didn't. From then on a decision compares three counts: what they remember (`Memory::worldEntityChanges`), the clothes that changed hands or place (`garmentMoves`), and the player's setup. Only when one of them has moved are its latest entries read, and only when one of those is a garment that would do, or a storage container they hadn't seen, are the garments gone through, once. Whatever hands a garment over or puts it somewhere new calls `garmentMoved`.
+
+Nothing tells of the rest: they have walked back within reach, a way has opened, or another colonist has given up on it. For those they go through the garments every `lookAgainHours`.
+
+Something of a kind and material they could have had when they last chose is no news, so nobody looks at the same nightshirt every hour.
+
+The reason a slot gives is as true as the last look and what there is now: a pair of gloves put into store ends "no gloves in the colony" at once. With one there that they could have, there is no reason until they have looked. Otherwise:
+
+| There is | The reason |
+|---|---|
+| none | no gloves in the colony |
+| only other colonists', or ones they are on their way to | no gloves but Ben's |
+| too far | no gloves close enough |
+| unseen | no gloves they have seen |
+| no way there, somebody at it, in somebody's own storage container, or some of each of these | no gloves they can get to |
+
+"No way there" and "somebody at it" are from their last look, so up to `lookAgainHours` old.
 
 ### A stretch of work
 
-A condition that asks for a kind of work holds from when they are about to do a real stretch of it. That is work under that row of the table that they know of, may do, and nobody else has taken, within `stretchWithin` metres, adding up to `stretchHours` at an untrained pace: the marks, the cutting a goal still needs, the crafts queued, the building left, and the walks of the hauling. One tree is 3 hours and the limit is 4, so one tree is no stretch and two are.
+A condition that asks for a kind of work holds from when they are about to do a real stretch of it. That is work under that row of the table that they know of, can get to, may do, and nobody else has taken, within `stretchWithin` metres of the job they are about to begin, adding up to `stretchHours` at an untrained pace: the marks, the cutting a goal still needs, the crafts queued, the building left, and the walks of the hauling. One tree is 3 hours and the limit is 4, so one tree is no stretch and two are.
 
-It goes on until the last of it is done, however little is left. It ends when they set off on other work and no more of it is near, when that other work is a real stretch itself, or after `idleHours` with nothing to do. Carrying one log between two trees doesn't end it. The numbers are on the `<changeClothes>` of `assets/config/behaviors/human/dressing.xml`.
+It is measured from the job and not from where they stand, so they dress before they walk 60 m to it and not after the first tree. What is cut counts where it stands, wherever the goods go, and each tree once, however many storage containers want its wood.
+
+It goes on until the last of it is done, however little is left. It ends when they set off on other work and no more of it is near that work or themselves, when that other work is a real stretch itself, or after `idleHours` with nothing to do. Carrying one log between two trees doesn't end it. The numbers are on the `<changeClothes>` of `assets/config/behaviors/human/dressing.xml`.
 
 ### The garments
 
 - What they have on and carry, and what is theirs anywhere, which they always know the place of.
-- What nobody owns, lying about or in storage they may take from, that they have seen. Whether they can have it is asked of the same check any fetching goes through (`outlookOnFetching`), so a garment another colonist has claimed, or with no way to it, is out.
+- What nobody owns, lying about or in storage they may take from, that they have seen. Whether they can have one they have seen is asked of the same check any fetching goes through (`outlookOnFetching`), so a garment another colonist has claimed, or with no way to it, is out.
 - The nearest of each kind and material is enough. For the reasons, the nearest of each kind that is too far, unseen, or somebody else's is given too, and never chosen.
 - What they were told to wear, wherever it is. It becomes theirs as they choose. If another colonist has it on, that one takes it off when they next look, and leaves it where they stand.
 
@@ -193,7 +218,7 @@ Packs and armour are the sleep's own to take off and put back on (`lay_gear_by`)
 
 ### Letting go
 
-What came off for something they took from what nobody owns is shared, and put away, once the new one is on. That is only when the new one goes in the same slots, comes within 15% of it in warmth and everything else, is in every outfit and among the ticks that have the old one, and isn't on for something that will be over. What the player gave them (`Owner::given`) or told them to wear is never let go.
+What came off for something they took from what nobody owns is shared, and put away, once the new one is on. That is only when the new one goes in the same slots, comes within `replacesWithin` of it, 15%, in warmth and everything else, is in every outfit and among the ticks that have the old one, and isn't on for something that will be over. All of that is asked again at the moment it goes. What the player gave them (`Owner::given`) or told them to wear is never let go; being told to wear one makes it given, if it was theirs already too.
 
 ## Conditions
 

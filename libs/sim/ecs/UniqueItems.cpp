@@ -48,6 +48,7 @@ namespace ecs {
 			if (outfits::ColonyOutfits* colony = colonyOutfits(world)) {
 				colony->ownerChanged(thing, owner.colonist);
 			}
+			garmentMoved(world, thing);
 		}
 	} // namespace
 
@@ -108,6 +109,7 @@ namespace ecs {
 		for (const EntityID thing : ownedBy(world, colonist)) {
 			if (std::ranges::find(onThem, thing) == onThem.end()) {
 				world.removeComponent<Owner>(thing);
+				garmentMoved(world, thing);
 			}
 		}
 	}
@@ -117,6 +119,7 @@ namespace ecs {
 			if (world.hasComponent<Colonist>(holder)) {
 				for (const EntityID thing : ownedBy(world, holder)) {
 					world.removeComponent<Owner>(thing);
+					garmentMoved(world, thing);
 				}
 			}
 			std::vector<EntityID> held;

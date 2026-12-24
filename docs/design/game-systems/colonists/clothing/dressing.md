@@ -61,8 +61,9 @@ Changing happens between jobs, never in the middle of one, and it has to be wort
 
 Colonists choose and change by this, except for too cold and too hot, which need an air temperature. How it works is in [Outfits](../../../../technical/outfits.md#when-they-choose).
 
-- A stretch of work is 4 hours of it within 50 m, at an untrained pace. Felling a tree takes 3, so one tree is no reason to change and two are. They change back once there is no more of it, or after an hour with nothing to do.
+- A stretch of work is 4 hours of it within 50 m of the job they are about to begin, at an untrained pace. Felling a tree takes 3, so one tree is no reason to change and two are. They change back once there is no more of it, or after an hour with nothing to do.
 - They change for bed only if a condition asks for something else there than by day, and not when they're about to drop.
+- Somebody without something they were asked to wear, or barefoot, goes for it once they see one, are given one, or somebody lets one go. They don't know of one only because the colony has it.
 - A garment they were told to wear that another colonist has on comes off that one first, and is left on the ground for them.
 - There are no screens yet: outfits and conditions are set up through the dev server.
 
