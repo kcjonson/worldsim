@@ -89,7 +89,8 @@ Configs load in dependency order:
                                               its <row> entries
 5. The colonist rules    ← traits, attributes, conditions, thoughts; the thought sources'
                            actions are resolved against the behavior library
-6. The entries' names, their row conditions, and the chain entries
+6. The clothing conditions ← written in the vocabulary
+7. The entries' names, their row conditions, and the chain entries
                          ← checked against the traits, kinds, thought types, and
                            vocabulary the colonist rules loaded
 ```
@@ -106,6 +107,7 @@ assets/config/facts/*.xml
 assets/config/construction/*.xml
 assets/config/conditions/*.xml
 assets/config/thoughts/*.xml
+assets/config/outfits/conditions/*.xml
 assets/world/creatures/<Name>/<Name>.xml (the <creature> block)
 assets/world/creatures/Human/mood.xml
 assets/world/creatures/Human/memory.xml

@@ -32,8 +32,8 @@ namespace outfits {
 		[[nodiscard]] static TypeTicks startOf(assets::ClothingSlot slot);
 
 		/// Ticks or unticks `at` and everything under it, which isn't Nothing. `types` is the slot's tree
-		/// (assets::garmentTypes): a branch in it with every garment under it unticked is unticked itself, the whole slot
-		/// included, so unticking them one at a time comes to the same as unticking the branch.
+		/// (assets::garmentTypes): a branch in it with every garment under it ticked is ticked itself, and with every one
+		/// unticked is unticked, the whole slot included, so going one at a time comes to the same as setting the branch.
 		void set(const TypePath& at, bool ticked, const assets::GarmentType& types);
 		void setNothing(bool ticked) { isNothingTicked = ticked; }
 
@@ -55,8 +55,13 @@ namespace outfits {
 			bool	 ticked = false;
 		};
 		void mark(const TypePath& at, bool ticked);
-		/// Unticks the branches of `type`, which is at `at`, with nothing ticked under them. Whether it has something ticked.
-		bool untickEmptied(const assets::GarmentType& type, const TypePath& at);
+		/// What the garments under a branch are.
+		struct Under {
+			bool anyTicked = false;
+			bool anyUnticked = false;
+		};
+		/// Sets `type`, which is at `at`, and each branch under it as the garments under it are, where those are all the same.
+		Under settle(const assets::GarmentType& type, const TypePath& at);
 
 		/// The places the player set. The nearest one at or above a place decides it; with none it is unticked.
 		std::vector<Mark> marks;

@@ -50,6 +50,7 @@ add_library(sim
     ecs/ClaimIndex.cpp
     ecs/ColliderEntityIndex.cpp
     ecs/ColonistRules.cpp
+    ecs/ColonyClothing.cpp
     ecs/ColonyMembership.cpp
     ecs/CreaturePose.cpp
     ecs/ChunkHolding.cpp
@@ -119,6 +120,8 @@ add_library(sim
     construction/WallStand.cpp
     nav/NavInputBuilder.cpp
     nav/RouteQueue.cpp
+    nav/globe/NavFeed.cpp
+    nav/globe/NavOutlines.cpp
     outfits/ChooseClothes.cpp
     outfits/ClothingConditions.cpp
     outfits/ColonyOutfits.cpp

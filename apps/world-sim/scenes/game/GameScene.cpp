@@ -85,6 +85,7 @@
 #include <core/Vec2i64.h>
 #include <ecs/ChainEntries.h>
 #include <ecs/ColonistRules.h>
+#include <ecs/ColonyClothing.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/components/Location.h>
 #include <ecs/figure/BodyRoll.h>
@@ -211,6 +212,7 @@ namespace {
 			entries = std::move(loadedState->entries);
 			chainEntries = std::move(loadedState->chainEntries);
 			rowConditions = std::move(loadedState->rowConditions);
+			clothingConditions = std::move(loadedState->clothingConditions);
 			needLevels = loadedState->needLevels;
 			wildAnimals = loadedState->wildAnimals;
 			LOG_INFO(Game, "Loaded world: %zu chunks, %zu placed", m_chunkManager->loadedChunkCount(), m_chunkManager->placedChunks().size());
@@ -1531,6 +1533,7 @@ namespace {
 			ecsWorld.reset();
 			queryEvaluator.reset();
 			rowConditions = {};
+			clothingConditions = {};
 			colonistRules = {};
 			actionEntries = {};
 			chainEntries = {};
@@ -1886,6 +1889,7 @@ namespace {
 				.appendClaims = [&aiDecisionSystem](ecs::EntityID creature, const ecs::Task& task) { aiDecisionSystem.appendClaims(creature, task); },
 			});
 			ecs::followDestroyedHoldersAndOwners(*ecsWorld);
+			ecs::setUpColonyOutfits(*ecsWorld, clothingConditions);
 			ecsWorld->addDestroyObserver([evaluator = queryEvaluator.get()](ecs::EntityID entity) { evaluator->forget(entity); });
 
 			// Wire up ActionSystem to take a harvested or picked-up source from the world as the action
@@ -2773,6 +2777,8 @@ namespace {
 		assets::EntryLibrary								entries;
 		ecs::ChainEntries									chainEntries;
 		conditions::RowConditions							rowConditions;
+		// What can trigger an outfit; the world's ColonyOutfits holds on to it.
+		outfits::ClothingConditions							clothingConditions;
 		// The human's need levels, drains, and mood costs, which each spawned colonist's needs are built from.
 		ecs::NeedLevels										needLevels;
 		// The wild creatures, which placeHerds and the dev spawn verb spawn.

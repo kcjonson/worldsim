@@ -28,6 +28,8 @@ add_library(world
     world/generation/PatchNoise.cpp
     world/globe/BiomeContest.cpp
     world/globe/ChunkGround.cpp
+    world/globe/ChunkLoader.cpp
+    world/globe/ChunksNear.cpp
     world/globe/CoarseLattice.cpp
     world/globe/EdgeTrace.cpp
     world/globe/GroundAmounts.cpp
