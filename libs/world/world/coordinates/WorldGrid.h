@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <tuple>
 #include <vector>
 
 namespace world {
@@ -56,8 +57,14 @@ namespace world {
 			return sheetBits == kPlaceless ? std::optional(static_cast<std::uint64_t>(column)) : std::nullopt;
 		}
 
-		bool				 operator==(const WorldCell&) const = default;
-		std::strong_ordering operator<=>(const WorldCell&) const = default;
+		bool operator==(const WorldCell&) const = default;
+		// Written out because Clang refuses a defaulted one over bit-fields.
+		std::strong_ordering operator<=>(const WorldCell& other) const {
+			const auto fields = [](const WorldCell& cell) {
+				return std::tuple<std::int64_t, std::int64_t, std::int64_t>(cell.column, cell.row, cell.sheetBits);
+			};
+			return fields(*this) <=> fields(other);
+		}
 
 		// The cell as one number, for random draws: a cell of 0.1 m or more shares it with no other of its size.
 		std::uint64_t key() const;
