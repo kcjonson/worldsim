@@ -26,6 +26,10 @@ add_library(world
     world/coordinates/WorldPoint.cpp
     world/generation/GroveField.cpp
     world/generation/PatchNoise.cpp
+    world/globe/GroundChunks.cpp
+    world/globe/GroundMesh.cpp
+    world/globe/MeshWindow.cpp
+    world/globe/RowLattice.cpp
     world/planet/PlanetLocator.cpp
 )
 
