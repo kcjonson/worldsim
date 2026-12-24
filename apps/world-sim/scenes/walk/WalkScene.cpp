@@ -507,16 +507,10 @@ namespace {
 
 		std::string describeTimes() const {
 			std::array<char, 400> text{};
-			std::snprintf(
-				text.data(),
-				text.size(),
-				R"({"running":%s,"error":"%s","count":%zu,"tolerance":%.3f,"times":[)",
-				run ? "true" : "false",
-				world_sim::jsonEscape(timesError).c_str(),
-				kKinds.size() * world::kZoomLevels.size() * kSpots,
-				kTolerance
-			);
-			std::string out = text.data();
+			std::string			  out = std::string(R"({"running":)") + (run ? "true" : "false") + R"(,"error":")" +
+							  world_sim::jsonEscape(timesError) + R"(","count":)" +
+							  std::to_string(kKinds.size() * world::kZoomLevels.size() * kSpots) + R"(,"tolerance":)" +
+							  world_sim::jsonNumber(kTolerance) + R"(,"times":[)";
 			const auto	side = [](double milliseconds, const GroundShares& shares) {
 				 std::array<char, 160> one{};
 				 std::snprintf(

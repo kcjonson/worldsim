@@ -1,8 +1,16 @@
 #include "GroundSurvey.h"
+#include "WalkPlanet.h"
 
+#include <world/globe/ChunkGround.h>
+
+#include <glm/geometric.hpp>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
+#include <set>
+#include <vector>
 
 using namespace world_sim::walk;
 
@@ -57,4 +65,60 @@ TEST(GroundSurvey, viewsOfTwoCountriesAreFoundAlike) {
 		EXPECT_EQ(other.in(pair.otherAt, view).furthestFrom(pair.other), 0.0);
 	}
 	EXPECT_NE(pairs[0].oneAt, pairs[1].oneAt);
+}
+
+// Over a chunk with a river past its middle.
+TEST(GroundSurvey, kindsAreThoseOfTheMeshPointsAndTheRiver) {
+	WalkPlanet planet = makeWalkPlanet(6'371'000.0);
+	const auto tundra =
+		findBorder(planet, {.latitudeDegrees = 50.0, .one = worldgen::Biome::AlpineTundra, .other = worldgen::Biome::AlpineTundra});
+	ASSERT_TRUE(tundra);
+	const auto name = planet.chunks->chunkAt(*tundra);
+	const auto frame = planet.chunks->frame(name);
+	layRiver(planet, {.middle = frame.origin(), .widthMeters = 12.0});
+	const auto ground =
+		world::globe::makeChunkGround({.chunks = *planet.chunks, .planet = *planet.biomes, .water = planet.water, .name = name});
+	const auto chunk = worldview::globe::makeChunkPicture(
+		{.chunks = *planet.chunks, .planet = *planet.biomes, .ground = ground, .neighbours = {}, .rivers = planet.rivers, .canopy = {}}
+	);
+
+	constexpr double		kNearMeters = 200.0; // well inside the chunk
+	constexpr double		kMostHalfWidth = 7.5;
+	std::vector<glm::dvec2> course;
+	for (const auto& point : planet.rivers.front().points) {
+		course.push_back(frame.toMeters(point.place));
+		if (glm::length(course.back()) < kNearMeters) {
+			EXPECT_EQ(kindOfGround(chunk, glm::dvec3(geometry::globe::directionOf(point.place))), GroundSurvey::kWater);
+		}
+	}
+
+	constexpr std::size_t  kGrounds = world::globe::kGroundSurfaces.size();
+	std::set<std::uint8_t> seen;
+	int					   wrong = 0;
+	int					   flooded = 0;
+	for (std::int64_t row = ground.points.firstRow(); row <= ground.points.lastRow(); row += 5) {
+		const auto line = planet.chunks->mesh().row(row);
+		ground.points.eachIn(row, [&](std::int64_t index, double, std::size_t number) {
+			const glm::dvec3   way = line.spot(index);
+			const std::uint8_t kind = kindOfGround(chunk, way);
+			if (kind == GroundSurvey::kWater) {
+				if (index % 5 == 0) {
+					const glm::dvec2 at = frame.toMeters(planet.chunks->mesh().place({.row = row, .index = index}));
+					double			 nearest = std::numeric_limits<double>::max();
+					for (const glm::dvec2& middle : course) {
+						nearest = std::min(nearest, glm::length(at - middle));
+					}
+					flooded += nearest > kMostHalfWidth + 1.0 ? 1 : 0;
+				}
+				return;
+			}
+			const auto first = ground.amounts.begin() + static_cast<std::ptrdiff_t>(number * kGrounds);
+			const auto here = std::max_element(first, first + static_cast<std::ptrdiff_t>(kGrounds)) - first;
+			wrong += kind == here ? 0 : 1;
+			seen.insert(kind);
+		});
+	}
+	EXPECT_EQ(wrong, 0);
+	EXPECT_EQ(flooded, 0);
+	EXPECT_GT(seen.size(), 1U);
 }

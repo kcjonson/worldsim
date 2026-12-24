@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <exception>
+#include <optional>
 #include <utility>
 
 namespace world_sim::walk {
@@ -15,9 +16,13 @@ namespace world_sim::walk {
 
 		constexpr int kThreads = 3;
 
-		// What is drawn of a chunk, seen by the camera: a few points of its border are enough to tell whether it is in view.
-		bool
-		isInView(const world::globe::GroundChunks& chunks, world::globe::ChunkName name, const worldview::globe::GroundCamera& camera) {
+		// How near a chunk comes to the middle of the view, or nothing when none of it is in view. A few points of its border
+		// are enough to tell.
+		std::optional<double> metersFromMiddle(
+			const world::globe::GroundChunks&	  chunks,
+			world::globe::ChunkName				  name,
+			const worldview::globe::GroundCamera& camera
+		) {
 			constexpr int	 kPoints = 8;
 			constexpr double kSlackMeters = 4.0;
 			const auto		 west = chunks.westSide(name);
@@ -35,7 +40,10 @@ namespace world_sim::walk {
 				}
 			}
 			const glm::dvec2 half = camera.viewport() / (2.0 * camera.pixelsPerMeter()) + kSlackMeters;
-			return low.x < half.x && low.y < half.y && high.x > -half.x && high.y > -half.y;
+			if (low.x >= half.x || low.y >= half.y || high.x <= -half.x || high.y <= -half.y) {
+				return std::nullopt;
+			}
+			return glm::length(glm::max(glm::max(low, -high), 0.0));
 		}
 
 	} // namespace
@@ -56,14 +64,26 @@ namespace world_sim::walk {
 
 	std::vector<world::globe::ChunkName> ChunkMaker::inView(const worldview::globe::GroundCamera& camera) const {
 		const world::globe::GroundChunks& chunks = *ground.chunks;
-		std::vector<ChunkName>			  out{chunks.chunkAt(geometry::globe::placeToward(ground.planet(), camera.up()))};
+		struct Seen {
+			ChunkName name;
+			double	  meters = 0.0;
+		};
+		std::vector<Seen> seen{{.name = chunks.chunkAt(geometry::globe::placeToward(ground.planet(), camera.up()))}};
 		// Outward from the middle, through chunks that are in view themselves.
-		for (std::size_t i = 0; i < out.size(); ++i) {
-			for (const ChunkName& next : chunks.neighbours(out[i])) {
-				if (std::ranges::find(out, next) == out.end() && isInView(chunks, next, camera)) {
-					out.push_back(next);
+		for (std::size_t i = 0; i < seen.size(); ++i) {
+			for (const ChunkName& next : chunks.neighbours(seen[i].name)) {
+				if (std::ranges::find(seen, next, &Seen::name) != seen.end()) {
+					continue;
+				}
+				if (const std::optional<double> meters = metersFromMiddle(chunks, next, camera)) {
+					seen.push_back({.name = next, .meters = *meters});
 				}
 			}
+		}
+		std::ranges::stable_sort(seen, {}, &Seen::meters);
+		std::vector<ChunkName> out;
+		for (const Seen& each : seen) {
+			out.push_back(each.name);
 		}
 		return out;
 	}

@@ -22,18 +22,18 @@ namespace world_sim::walk {
 		using worldview::globe::ChunkPicture;
 		using worldview::globe::ShorePicture;
 
-		// Metres to the shore, below 0 in the water.
-		double shoreMeters(const ShorePicture& shore, const glm::dvec2& flat) {
+		// Near a shore, by the shore's own distances.
+		bool isInWater(const ShorePicture& shore, const glm::dvec2& flat) {
 			const glm::dvec2 at = (flat - shore.tiles.origin) / shore.tiles.metersPerSquare;
 			const glm::ivec2 tile(glm::floor(at));
 			const int		 number = shore.tileAt[shore.tiles.at(tile.x, tile.y)];
 			if (number < shore.firstShore) {
-				return -ShorePicture::kDistanceRange; // out in a river
+				return true; // out in a river
 			}
 			const glm::ivec2 texel(
 				(at - glm::dvec2(tile)) * shore.tiles.metersPerSquare * static_cast<double>(ShorePicture::kDistancesPerMeter) + 1.0
 			);
-			return shore.distances.texels[shore.distances.at(number - shore.firstShore, texel.x, texel.y)];
+			return shore.distances.texels[shore.distances.at(number - shore.firstShore, texel.x, texel.y)] < 0;
 		}
 
 		// Between the mesh points round a place, by the amounts of the two rows it is between.
@@ -256,7 +256,7 @@ namespace world_sim::walk {
 		const glm::ivec2   inside = glm::clamp(square, glm::ivec2(0), glm::ivec2(chunk.mask.count) - 1);
 		const std::uint8_t packed = chunk.squares[chunk.mask.at(inside.x, inside.y)];
 		const auto		   water = static_cast<ShorePicture::Water>(packed >> 4U);
-		if (water == ShorePicture::Water::Open || (water == ShorePicture::Water::Near && shoreMeters(chunk.shore, flat) < 0.0)) {
+		if (water == ShorePicture::Water::Open || (water == ShorePicture::Water::Near && isInWater(chunk.shore, flat))) {
 			return GroundSurvey::kWater;
 		}
 		const std::uint8_t ground = packed & 15U;

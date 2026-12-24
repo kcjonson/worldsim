@@ -30,7 +30,7 @@ namespace world_sim::walk {
 
 		const WalkPlanet& planet() const { return ground; }
 
-		// The chunks any of which is in view, the nearest to its middle first.
+		// The chunks any of which is in view, by how near the view's middle each comes.
 		std::vector<world::globe::ChunkName> inView(const worldview::globe::GroundCamera& camera) const;
 
 		// Those of the chunks in view that are made, and from now on the others are being.
