@@ -794,8 +794,9 @@ namespace geometry::globe {
 			for (std::size_t at = 0; at < group.size(); ++at) {
 				for (std::size_t other = 0; other < at; ++other) {
 					if (boxes[at].meets(boxes[other])) {
-						const auto [low, high] = std::minmax(rootOf(at), rootOf(other));
-						group[high] = low;
+						const std::size_t root = rootOf(at);
+						const std::size_t otherRoot = rootOf(other);
+						group[std::max(root, otherRoot)] = std::min(root, otherRoot);
 					}
 				}
 			}

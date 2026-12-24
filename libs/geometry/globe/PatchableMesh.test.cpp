@@ -366,7 +366,9 @@ namespace {
 		all.push_back(all.back());
 		all.back().provenanceId = 19;
 		const std::vector<Place>& border = all.front().ring;
-		all.push_back(blocked({border.begin() + 3, border.begin() + 9}, 20));
+		all.push_back(
+			blocked({border.begin(), border.begin() + static_cast<std::ptrdiff_t>(std::max<std::size_t>(3, border.size() / 12))}, 20)
+		);
 		Patched	   patched(planet);
 		const auto check = [&] {
 			ASSERT_EQ(patched.mesh.validate(), "");
