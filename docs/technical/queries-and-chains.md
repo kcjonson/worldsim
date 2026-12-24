@@ -1818,7 +1818,9 @@ The player's table of [work priorities](../design/game-systems/colonists/work-pr
 </colonyWork>
 ```
 
-A `<row>` has an `id` and a `label`, and holds rows to any depth, shown in the order written. It says what falls under it
+A `<row>` has an `id` and a `label`, may say what a colonist at it is `doing` ("felling trees", which the
+[conditions](../design/game-systems/colonists/clothing/conditions.md) for clothes read as "Colonist is felling trees"; without it,
+"at work: " and the label), and holds rows to any depth, shown in the order written. It says what falls under it
 with any number of `<match>` elements, whether or not it holds rows. What a match names is what a task must be:
 
 | Attribute | What it names |

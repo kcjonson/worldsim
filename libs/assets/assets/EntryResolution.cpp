@@ -253,7 +253,7 @@ namespace assets::entry_loading {
 			const WrittenRow&		   written = writtenRows[position];
 			const EntryHandle<WorkRow> row{static_cast<uint32_t>(library.workRows.size())};
 			library.workRows.push_back(
-				WorkRow{.id = written.id, .file = written.file, .label = written.label, .parent = parent, .depth = depth}
+				WorkRow{.id = written.id, .file = written.file, .label = written.label, .doing = written.doing, .parent = parent, .depth = depth}
 			);
 			for (const WrittenMatch& match : written.matches) {
 				rowMatches.emplace_back(row, match);

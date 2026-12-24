@@ -2,7 +2,7 @@
 
 ## Summary
 
-Colonists look at what they have on when something changes, choose by the outfit rules, and go and change. Until now the rules answered nobody and only the dev verb `dress` made anyone change. There are no screens: three dev verbs set outfits and conditions up, and a state view says who chose what and why.
+Colonists look at what they have on when something changes, choose by the outfit rules, and go and change. Until now the rules answered nobody and only the dev verb `dress` made anyone change. Outfits have no screen yet, so a dev verb fills them. Two more set conditions and one colonist's clothes, and a state view says who chose what and why.
 
 ## Details
 
@@ -56,4 +56,4 @@ A garment that a new one makes useless is shared again. The check is strict, and
 
 ## Next Steps
 
-Too cold and too hot wait for an air temperature. The screens for outfits and conditions are their own work.
+Too cold and too hot wait for an air temperature. The screen for outfits is its own work.

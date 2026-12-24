@@ -1,6 +1,6 @@
 # Outfits
 
-**Status:** Built, and colonists dress by it ([When they choose](#when-they-choose)). The Equipped tab of a colonist's details sets their slots and assigned outfit; the screens for outfits and conditions aren't built, and the dev server's `outfit`, `condition`, and `clothing` verbs set those up ([Testing](../testing/README.md)).
+**Status:** Built, and colonists dress by it ([When they choose](#when-they-choose)). The Equipped tab of a colonist's details sets their slots and assigned outfit, and the Conditions screen (`ConditionsDialog` in `apps/world-sim/scenes/game/ui/dialogs`) the conditions. The screen for outfits isn't built. The dev server's `outfit`, `condition`, and `clothing` verbs set all three up ([Testing](../testing/README.md)).
 
 The code behind [Outfits](../design/game-systems/colonists/clothing/outfits.md), [Conditions](../design/game-systems/colonists/clothing/conditions.md), and [Dressing](../design/game-systems/colonists/clothing/dressing.md). It is in `libs/sim/outfits`. It answers one question: given what the player set up, what is so right now, and the garments a colonist could reach, what would they have on, and why not something that was asked for?
 
@@ -246,8 +246,9 @@ Radiation would be this, a term each for `irradiated` and `radiation_dose` from 
 ## The player's setup
 
 - A new condition goes at the bottom, but above the ones there that always hold.
-- A condition only one colonist has counts before all the colony's, except one that always holds, which counts after them all.
+- A condition only one colonist has starts above all the colony's, or below them all when it always holds, and can be moved anywhere among them. It keeps its place by the colony's condition it stands before: it moves with that one, and stays where it is when that one is deleted. The colony's own can't be put in another order for one colonist.
 - Setting a colonist's outfits for a condition to what the colony has is the same as having no difference. No outfits at all is always a difference, even while the colony has none there either: they opt out.
+- When the colony's outfits come to equal a colonist's change, the change is kept but is no difference while they're the same. If the colony's change again, the colonist keeps theirs.
 - Assigning an outfit puts the slots it names back on Auto for the outfit to fill. A slot ticked by hand afterwards comes first.
 - A slot taken off Auto starts as `TypeTicks::startOf` says: everything ticked, and Nothing too, except in Underwear, Tops, Bottoms, and Footwear. Unticking every box puts it back on Auto, one at a time or together: `TypeTicks::set` is given the slot's tree, and unticks a branch once nothing under it is ticked. It ticks one the same way, once everything under it is.
 

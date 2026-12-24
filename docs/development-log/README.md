@@ -65,6 +65,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 #### December 2026
 
 - [2026-12-23 - Colonists choose their clothes](./entries/2026-12-23-colonists-choose-clothes.md)
+- [2026-12-23 - The Conditions screen](./entries/2026-12-23-conditions-screen.md)
 - [2026-12-23 - Equipped tab: clothing slots and an assigned outfit](./entries/2026-12-23-equipped-tab.md)
 - [2026-12-23 - The shipped garments, redrawn](./entries/2026-12-23-redrawn-garments.md)
 - [2026-12-23 - Colonists change clothes](./entries/2026-12-23-colonists-change-clothes.md)
@@ -211,7 +212,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 ## Quick Stats
 
-- **Total Entries:** 172 (entry files; the Major Milestones list below highlights notable ones)
+- **Total Entries:** 179 (entry files; the Major Milestones list below highlights notable ones)
 - **Latest Entry:** 2026-12-23
 - **Major Milestones:**
   - Colony orders: mark things to chop, harvest, mine, and hunt, with badges, asset-drawn marks, order tools, and region clears (2026-12-19)

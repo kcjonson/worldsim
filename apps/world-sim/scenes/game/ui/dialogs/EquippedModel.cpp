@@ -59,6 +59,8 @@ namespace world_sim {
 		}
 		colony = ecs::colonyOutfits(world);
 		const EquippedData before = data;
+		const auto* named = world.getComponent<ecs::Colonist>(colonist);
+		data.name = named != nullptr ? named->name : std::string{};
 		readPerson(world, inventory);
 		readTypes();
 		data.outfits = {{.label = kAuto, .value = ""}};

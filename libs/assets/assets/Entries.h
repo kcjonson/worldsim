@@ -638,6 +638,7 @@ namespace assets {
 		std::string			 id;
 		std::string			 file;
 		std::string			 label;
+		std::string			 doing; ///< after "Colonist is": "felling trees"
 		/// The row it is under; none for a top-level row.
 		EntryHandle<WorkRow> parent;
 		uint32_t			 depth = 0;
