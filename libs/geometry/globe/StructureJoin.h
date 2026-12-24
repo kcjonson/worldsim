@@ -59,7 +59,9 @@ namespace geometry::globe {
 	//
 	// The caller has to:
 	// - ask once with nav's solids and once with sight's, and give each only its own pieces;
-	// - mark the pieces opaque for sight, because GeometryIndex sees through a body under 600 mm across;
+	// - mark the pieces opaque for sight, which sees through a body under 600 mm across;
+	// - for sight, join a structure's own wall graphs to each other too: two that touch without a shared corner can part by a
+	//   millimetre in the eye's frame;
 	// - snap or refuse a gap of kJoinGapMillimeters or more that is too narrow to walk through, because it stays open here.
 	std::vector<JoinPiece> joinPieces(const Planet& planet, const StructureSolids& first, const StructureSolids& second);
 

@@ -257,7 +257,15 @@ Now and then a walker gets through a gap too narrow for them: 37 of 74,514 route
 
 Step 6 (section 13) then proved, by tests, a mesh that grows chunk by chunk and is patched as things change, outlines that overlap, routing by what a colonist believes, and connected-area labels.
 
-**Not proven:** sight in the game's code, and speed.
+**Sight.** A look is worked out in whole millimetres in the frame at the eye, by the same code as before (`visibility/`), so its rules are the same. Every corner is rounded once from its place. That moves it up to 0.71 mm, so a line that grazes a corner near the eye can end some way off at the rim, as it does on flat ground when a wall moves by 1 mm.
+
+- `globe/SightBodies.h` holds what stops sight, as outlines, and gives a look the edges within its reach that face it. An outline that runs into another keeps the faces that look away, because they can matter there.
+- The pieces that join two structures (section 5) go in as opaque bodies. So do pieces from joining a structure to itself: two of its walls that touch without a shared corner can part by a millimetre when rounded, and 126 of 6,400 looks at such walls leaked without them, none with them.
+- `globe/SeenGround.h` is the seen area. A look carries its frame. It is tested, cut to what it adds, and asked about in that frame, by the same code as the flat record, and put into the mesh as places. A walk's outline takes each rim from the frame at its own spot, because north turns near a pole.
+
+**Proof of sight:** the flat visibility tests run again on places at 0, 60, 80, and 90 degrees on 0.1 and 1 Earth. 855,000 targets round random houses and trunks were seen or hidden exactly as the line on the ground says, and no look got through a join. In 4,796 looks round random buildings, none differed from flat by more than 1.5 times what moving the walls 1 mm does (the largest, past a corner beside the eye, 19 m² of 1,417). The seen area of 200 such places differed by 1.4 m² at most, and is the same mesh in any order.
+
+**Not proven:** speed. By count, a look among 64 houses compares 232 edges of 2,992, where the flat index goes through all of them. The seen area reads 19% more edges than the flat one, has 18% more triangles, and takes 44% fewer bytes.
 
 **What changes.** In `libs/geometry`: `core/Vec2i64.h`, `core/Period.h` (deleted), `predicates/Predicates.cpp`, `triangulation/ConstrainedDelaunay.cpp`, `arrangement/Arrangement.cpp`, `visibility/`, and in `nav/` `PatchableMesh.cpp`, `NavMesh.cpp`, `CorridorWidth.h`, and `PathQuery.cpp`, whose search moves to `PathSearch.h` for both kinds of point. In the game: `WorldPoint`, `libs/sim/nav/NavCoords.h`, `libs/sim/vision/SightPoints.h`, `NavigationSystem.cpp`, and `MovementSystem.cpp`.
 

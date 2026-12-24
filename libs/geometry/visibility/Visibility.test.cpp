@@ -768,15 +768,16 @@ TEST(Visibility, StarCheckIsSoundOnBuildings) {
 	EXPECT_GE(polygons, 140);
 }
 
-// The looks above, on places (globe/SightReplay.test.h).
+// More looks like those above, on places (globe/SightReplay.test.h). It prints what every test of this run has added up.
 TEST(VisibilityOnPlaces, SeesWhatFlatGroundDoes) {
 	std::mt19937 rng(0x1664u);
-	for (int scene = 0; scene < 120; ++scene) {
+	const int	 before = replayTally().looks;
+	for (int scene = 0; scene < 240; ++scene) {
 		const PinnedScene pinned = pinnedScene(rng);
 		lookOnPlacesToo(pinned.observer, pinned.radius, pinned.occluders);
 	}
 	const ReplayTally& tally = replayTally();
 	std::printf("[sight on places] %d looks, %d left out with the eye on a wall; at most %.0f mm2 and %.4f%% of a look seen from only one\n",
 				tally.looks, tally.onAWall, tally.worstSquareMillimeters, tally.worstShare * 100.0);
-	EXPECT_GT(tally.looks, 80);
+	EXPECT_GT(tally.looks - before, 80);
 }

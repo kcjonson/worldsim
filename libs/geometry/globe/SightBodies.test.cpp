@@ -6,6 +6,7 @@
 #include "../visibility/SightPolygon.h"
 #include "../visibility/Visibility.h"
 #include "SightReplay.test.h"
+#include "StructureJoin.h"
 
 #include <gtest/gtest.h>
 
@@ -278,6 +279,62 @@ TEST(SightBodies, KeepsBackFacesWhereTheyCount) {
 			);
 		}
 	}
+}
+
+// Two walls of one structure that touch without a shared corner, a thick one's end against a thin one's. Rounded in the
+// eye's frame the ends can part by a millimetre. The structure joined to itself closes that.
+TEST(SightBodies, WallsThatOnlyTouchAreJoined) {
+	std::mt19937_64 random(21);
+	int				looks = 0;
+	int				leaksUnjoined = 0;
+	for (const Site& site : sites()) {
+		const Frame ground(site.planet, placeAtLatitudeLongitude(site.planet, site.spot.latitude, site.spot.longitude));
+		for (int count = 0; count < 40; ++count) {
+			const double angle = between(random, 0.0, 6.28);
+			const Ring	 thin = band(turned(-9'000.0, 0.0, angle), {0, 0}, 100);
+			const Ring	 thick = band({0, 0}, turned(9'000.0, 0.0, angle), 150);
+			SightBodies	 bodies(site.planet);
+			const auto	 add = [&](const std::vector<Place>& corners) {
+				  SightBody body{.isOpaque = true};
+				  for (std::size_t corner = 0; corner < corners.size(); ++corner) {
+					  body.edges.push_back({corners[corner], corners[(corner + 1) % corners.size()]});
+				  }
+				  bodies.add(body);
+			};
+			for (const Ring* ring : {&thin, &thick}) {
+				std::vector<Place> corners;
+				for (const Vec2i64& corner : *ring) {
+					corners.push_back(ground.toPlace(corner));
+				}
+				add(corners);
+			}
+			std::vector<Frame> eyes;
+			for (int spot = 0; spot < 20; ++spot) {
+				eyes.emplace_back(site.planet, ground.toPlace(turned(between(random, -6.0, 6.0), between(random, 400.0, 6'000.0), angle)));
+			}
+			const auto leaks = [&] {
+				int out = 0;
+				for (const Frame& eye : eyes) {
+					const Ring look = computeVisibilityPolygon({0, 0}, kSight, bodies.facing(eye, kSight).edges);
+					out += std::ranges::any_of(look, [&](const Vec2i64& corner) {
+						const glm::dvec2 seen = ground.toMeters(eye.toPlace(corner));
+						const double	 across = seen.y * std::cos(angle) - seen.x * std::sin(angle);
+						const double	 along = seen.x * std::cos(angle) + seen.y * std::sin(angle);
+						return across < -0.2 && std::abs(along) < 5.0;
+					});
+				}
+				return out;
+			};
+			looks += static_cast<int>(eyes.size());
+			leaksUnjoined += leaks();
+			for (const JoinPiece& piece :
+				 joinPieces(site.planet, {ground, std::span(&thin, 1)}, {ground, std::span(&thick, 1)})) {
+				add(piece.corners);
+			}
+			EXPECT_EQ(leaks(), 0);
+		}
+	}
+	std::printf("[sight bodies] %d looks at walls that only touch; %d leak unjoined\n", looks, leaksUnjoined);
 }
 
 TEST(SightBodies, SolidIsTheWallAndNotTheRoom) {
