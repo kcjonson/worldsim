@@ -312,7 +312,8 @@ namespace worldview::globe {
 		}
 
 		inline std::uint8_t unitByte(float share) {
-			return static_cast<std::uint8_t>(std::clamp(share, 0.0F, 1.0F) * 255.0F + 0.5F);
+			// The float below 0.5: with 0.5 itself what is a hair less would be rounded up twice.
+			return static_cast<std::uint8_t>(std::clamp(share, 0.0F, 1.0F) * 255.0F + 0.49999997F);
 		}
 
 		// Today's GroundMacro and forest floor, their noises read from the globe instead of a sheet.
