@@ -546,7 +546,7 @@ About 400 files name `WorldPoint` or `ChunkCoordinate`, a third of them tests, a
    - Needs: nothing for the first timing; 2, 3, and 4 for the rest. Files: the `globe` folders of the Ground lane, and the part of the Water lane's that reads the planet at a place.
 6. **Nav, chunk by chunk, on places.** `groundBoundaries` first, because every chunk's ground overlaps or touches the next. Then `PatchableMesh`, corridor widths, routes, and labels.
    - Try sharing the code first, with the kind of point as a template parameter. The proof's `PathQuery.cpp` differs from the game's by about 120 lines, and `CorridorWidth.h` by 13. Copy only what sharing makes worse.
-   - The circle test picks the outer rectangle's first diagonal. Test corridor widths by direct measurement: they lean on a theorem about true circles.
+   - Test corridor widths by direct measurement: they lean on a theorem about true circles.
    - Proof: overlapping outlines round a corner of three chunks, and across a pole where several meet, added and patched in shuffled orders. Each gives the routes of one built whole. The same at the equator and at 80 degrees. Neighbours use the same points along a border, each other's corners included (section 2.2). Bare ice too. Perf: `PatchableMesh.bench.cpp` and `NavMesh.bench.cpp`, against main.
    - **Stop rule:** any case that can't be made right, or a number missed. Then the lanes don't start, and Kevin gets the choice.
    - Needs: 2 and 3. Files: `libs/geometry/globe/`, and `libs/geometry/nav/` where code is shared.
