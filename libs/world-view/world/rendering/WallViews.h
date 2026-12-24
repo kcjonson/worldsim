@@ -77,6 +77,7 @@ namespace worldview {
 		std::size_t regions = 0;
 		float		level = 0.0F; ///< the density of the level it last drew, the reference level's before any draw
 		std::size_t viewsResident = 0;
+		double		turn = 0.0; ///< its strips are laid for, in radians; what it draws may be older
 		/// Per segment, in the shape's order, how many height steps of it stand (section 5.6).
 		std::vector<std::uint16_t> heightSteps;
 	};

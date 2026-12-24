@@ -762,6 +762,7 @@ namespace worldview {
 				.regions = graph.regions.size(),
 				.level = level < levels.size() ? levels[level] : 0.0F,
 				.viewsResident = resident,
+				.turn = graph.laid->turn,
 				.heightSteps = graph.steps,
 			});
 		}

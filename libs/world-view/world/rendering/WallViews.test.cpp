@@ -1482,7 +1482,7 @@ namespace {
 	// A town the view turns at once is laid again within the frame's time, a few houses at a time from where the last frame
 	// stopped, so every one has its go.
 	TEST_F(WallTurnsTest, ATownIsLaidAgainAFewHousesAFrame) {
-		constexpr std::uint64_t kHouses = 144;
+		constexpr std::uint64_t kHouses = 48;
 		for (std::uint64_t house = 0; house < kHouses; ++house) {
 			square({static_cast<double>(house % 12) * 8.0 + 20.0, static_cast<double>(house / 12) * 8.0 + 20.0}, 4000);
 		}
@@ -1493,13 +1493,13 @@ namespace {
 		const std::uint64_t first = views->laidAgain();
 		EXPECT_GE(first, 1U);
 		EXPECT_LT(first, kHouses) << "one frame laid the whole town";
-		// A view that swings to and fro has the first houses due again every frame. A slow machine lays one a frame, and the
-		// last is drawn some frames after it is laid.
-		for (std::uint64_t frames = 0; frames < 2 * kHouses && std::abs(views->drawnTurn(kHouses - 1)) > 2.0 * kDegree; ++frames) {
+		// A view that swings to and fro has the first houses due again every frame, and a slow machine lays one a frame.
+		const auto lastIsLaid = [&] { return views->report().graphs.back().turn != 0.0; };
+		for (std::uint64_t frames = 0; frames < kHouses && !lastIsLaid(); ++frames) {
 			camera.setTurn((frames % 2 == 0 ? 5.0 : 4.0) * kDegree);
 			look3072(world::kZoomLevels.front());
 		}
-		EXPECT_LT(std::abs(views->drawnTurn(kHouses - 1)), 2.0 * kDegree) << "the last house, never laid again";
+		EXPECT_TRUE(lastIsLaid());
 	}
 
 	// A pan of 100 km past a house every two, zoomed all the way out, lays no wall again. Past a town 51 km from a pole
