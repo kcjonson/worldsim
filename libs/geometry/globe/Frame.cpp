@@ -2,6 +2,7 @@
 
 #include <glm/geometric.hpp>
 
+#include <cassert>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -33,6 +34,12 @@ namespace geometry::globe {
 		}
 		const double scale = static_cast<double>(planet.radiusMillimeters()) / height / kMillimeters;
 		return {glm::dot(gap, eastAxis) * scale, glm::dot(gap, southAxis) * scale};
+	}
+
+	Vec2i64 Frame::toMillimeters(const Place& place) const {
+		const glm::dvec2 meters = toMeters(place);
+		assert(std::isfinite(meters.x));
+		return {roundHalfUp(meters.x * kMillimeters), roundHalfUp(meters.y * kMillimeters)};
 	}
 
 	Place Frame::toPlace(const glm::dvec2& meters) const {
