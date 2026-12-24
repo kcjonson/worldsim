@@ -33,17 +33,21 @@ namespace {
 	class Country {
 	  public:
 		explicit Country(double latitude, double longitude = 40.0)
-			: chunks(kEarth),
-			  planet(world::globe::test_support::makeWorld(
-				  kEarth,
-				  64,
+			: Country(
+				  latitude,
+				  longitude,
 				  // Dry land of every kind, for the river to have two banks anywhere.
 				  [](worldgen::TileId tile) {
 					  constexpr auto kFirst = static_cast<std::uint32_t>(worldgen::Biome::TropicalRainforest);
 					  constexpr auto kCount = static_cast<std::uint32_t>(worldgen::Biome::Count) - kFirst;
 					  return static_cast<worldgen::Biome>(kFirst + (tile * 2'654'435'761U >> 8U) % kCount);
 				  }
-			  )),
+			  ) {}
+
+		template <typename BiomeOfTile>
+		Country(double latitude, double longitude, const BiomeOfTile& biomeOfTile)
+			: chunks(kEarth),
+			  planet(world::globe::test_support::makeWorld(kEarth, 64, biomeOfTile)),
 			  middle(chunks.chunkAt(geometry::globe::placeAtLatitudeLongitude(kEarth, latitude, longitude))) {
 			canopy.byBiome.fill(1.0F);
 			const std::vector<MeshPoint> border = chunks.border(middle);
@@ -466,6 +470,53 @@ TEST(ChunkPicture, isWhatTheGroundAnswers) {
 		EXPECT_GT(shores, 50);
 		EXPECT_GT(floors, 1'000);
 	}
+}
+
+// Sand laid over a muddy bank would be a thin line along it. There is sand by the water only where the ground there is sand.
+TEST(ChunkPicture, noLineOfSandRunsThroughMud) {
+	int sandy = 0;
+	for (const worldgen::Biome biome : {worldgen::Biome::TemperateDeciduousForest, worldgen::Biome::HotDesert}) {
+		SCOPED_TRACE(worldgen::biomeToString(biome));
+		Country							  country(50.0, 40.0, [biome](worldgen::TileId) { return biome; });
+		const ChunkPicture				  picture = country.picture(country.middle);
+		const ShorePicture&				  shore = picture.shore;
+		const auto						  frame = country.chunks.frame(picture.name);
+		const world::globe::GroundAnswers answers(
+			country.chunks, country.ground(country.middle), world::defaultSurfaceFieldParams(country.planet.world().params.seed)
+		);
+		int muddy = 0;
+		int lined = 0;
+		for (std::size_t tile = 0; tile < shore.tiles.size(); ++tile) {
+			const int number = shore.tileAt[tile];
+			if (number == ShorePicture::kNoTile || number < shore.firstShore) {
+				continue;
+			}
+			const auto		 columns = static_cast<std::size_t>(shore.tiles.count.x);
+			const glm::dvec2 corner =
+				shore.tiles.origin +
+				glm::dvec2(static_cast<double>(tile % columns), static_cast<double>(tile / columns)) * shore.tiles.metersPerSquare;
+			for (int row = 1; row <= ShorePicture::kTileMeters / ShorePicture::kLookMeters; ++row) {
+				for (int column = 1; column <= ShorePicture::kTileMeters / ShorePicture::kLookMeters; ++column) {
+					const glm::dvec2 at = corner + (glm::dvec2(column, row) - 0.5) * double{ShorePicture::kLookMeters};
+					const auto		 place = frame.toPlace(at);
+					const double	 meters = shoreAt(shore, at);
+					if (meters < 0.1 || meters > 1.5 || country.chunks.chunkAt(place) != picture.name) {
+						continue;
+					}
+					const int sand = shore.looks.texels[shore.looks.at(number - shore.firstShore, column, row)].z;
+					if (answers.surfaceAt(place) == world::Surface::Mud) {
+						++muddy;
+						lined += sand > 25 ? 1 : 0;
+					} else {
+						sandy += sand > 100 ? 1 : 0;
+					}
+				}
+			}
+		}
+		EXPECT_GT(muddy, 100);
+		EXPECT_LE(lined, muddy / 50);
+	}
+	EXPECT_GT(sandy, 5);
 }
 
 // What is left out to save time may not show: here each spot looks at everything.

@@ -4,8 +4,7 @@
 #include "GroundNoise.h"
 #include "GroundRules.h"
 #include "MeshSlope.h"
-
-#include "world/chunk/TilePostProcessor.h"
+#include "WaterDepth.h"
 
 #include <algorithm>
 #include <cmath>
@@ -35,21 +34,49 @@ namespace world::globe {
 		// A patch field usually changes by 0.05 to 0.1 a metre.
 		constexpr float kFlattestPatch = 0.02F;
 
-		// Mud goes 1.8 to 3 m up the bank: as wide on average as the sheet's scattered tiles, and never wider. It goes as far
-		// in under the water. Further in, the bed is the water's own.
-		constexpr float kMudMeters = [] {
-			double meters = 0.0;
-			double from = 0.0;
-			for (const TilePostProcessor::MudBand& band : TilePostProcessor::kMudBands) {
-				meters += (band.reachMm - from) * band.probability / 1000.0;
-				from = band.reachMm;
+		// How far mud goes up the bank swells and shrinks along the water, and where it is below 0 grass comes down to it. It
+		// goes 3 m in under the water. Further in, the bed is the water's own.
+		constexpr float					kMudMiddleMeters = 1.65F;
+		constexpr float					kMudSwellMeters = 2.35F;
+		constexpr float					kWidestMudMeters = kMudMiddleMeters + kMudSwellMeters;
+		constexpr float					kBedMeters = 3.0F;
+		constexpr std::int32_t			kMudField = 0x40;
+		constexpr std::array<double, 2> kMudWaves = {30.0, 11.0}; // metres
+		static_assert(kWidestMudMeters + kAmountMeters <= std::min(kWaterDepthReach, kFarthestFromEdge));
+
+		class MudWidth {
+		  public:
+			explicit MudWidth(const GroundCoverArgs& args)
+				: broad(waveOf(args, 0)),
+				  narrow(waveOf(args, 1)) {}
+
+			void goTo(double north) {
+				broadReader = broad.reader(north);
+				narrowReader = narrow.reader(north);
 			}
-			return static_cast<float>(meters);
-		}();
-		constexpr float		   kMudWander = static_cast<float>(TilePostProcessor::kMudBands.back().reachMm / 1000.0) - kMudMeters;
-		constexpr double	   kMudWavelengthMeters = 6.0;
-		constexpr float		   kBedMeters = 3.0F;
-		constexpr std::int32_t kMudField = 0x40;
+
+			// In metres, always less than kWidestMudMeters.
+			float at(double turn) {
+				const float swell = 0.4F + 4.5F * broadReader.at(turn) + 2.0F * narrowReader.at(turn);
+				return kMudMiddleMeters + kMudSwellMeters * swell / std::sqrt(1.0F + swell * swell);
+			}
+
+			static constexpr std::int64_t kSamples = static_cast<std::int64_t>(kMudWaves.size());
+
+		  private:
+			static GroundNoise waveOf(const GroundCoverArgs& args, std::size_t number) {
+				return GroundNoise(
+					{.planet = args.mesh.planet(),
+					 .wavelengthMeters = kMudWaves[number],
+					 .seed = generation::patchSeed(args.worldSeed, kMudField) + static_cast<std::uint32_t>(number)}
+				);
+			}
+
+			GroundNoise			broad;
+			GroundNoise			narrow;
+			GroundNoise::Reader broadReader;
+			GroundNoise::Reader narrowReader;
+		};
 
 		std::size_t numberOf(Surface surface) {
 			return static_cast<std::size_t>(std::ranges::find(kGroundSurfaces, surface) - kGroundSurfaces.begin());
@@ -426,17 +453,13 @@ namespace world::globe {
 			}
 		}
 
-		const GroundNoise mudNoise(
-			{.planet = args.mesh.planet(),
-			 .wavelengthMeters = kMudWavelengthMeters,
-			 .seed = generation::patchSeed(args.worldSeed, kMudField)}
-		);
+		MudWidth	mudWidth(args);
 		RowTurns	turns(window);
 		BlockMeters meters;
 		Block		inside;
 		for (std::int64_t row = window.firstRow(); row <= window.lastRow(); ++row) {
 			const MeshWindow::Run& run = window.run(row);
-			GroundNoise::Reader	   mudReader = mudNoise.reader(args.mesh.rows().northMeters(row));
+			mudWidth.goTo(args.mesh.rows().northMeters(row));
 			for (std::int64_t first = 0; first < run.count; first += kBlockPoints) {
 				const auto	   count = static_cast<std::size_t>(std::min(kBlockPoints, run.count - first));
 				const RowBlock block{
@@ -477,12 +500,11 @@ namespace world::globe {
 						rules.addTo(meters, block, inside, slopes, slopeArgs, turns);
 					}
 				}
-				if (depths.second > -(kMudMeters + kMudWander + kAmountMeters) && depths.first < kBedMeters + kAmountMeters) {
+				if (depths.second > -(kWidestMudMeters + kAmountMeters) && depths.first < kBedMeters + kAmountMeters) {
 					for (std::size_t i = 0; i < count; ++i) {
-						if (depth[i] > -(kMudMeters + kMudWander + kAmountMeters) && depth[i] < kBedMeters + kAmountMeters) {
-							const float width = kMudMeters + kMudWander * mudReader.at(block.turns[i]);
-							const float into = std::min(width + depth[i], kBedMeters - depth[i]);
-							++out.noiseSamples;
+						if (depth[i] > -(kWidestMudMeters + kAmountMeters) && depth[i] < kBedMeters + kAmountMeters) {
+							const float into = std::min(mudWidth.at(block.turns[i]) + depth[i], kBedMeters - depth[i]);
+							out.noiseSamples += MudWidth::kSamples;
 							for (const std::size_t ground : grounds) {
 								if (takesMud(ground)) {
 									meters[kMud][i] = std::max(meters[kMud][i], std::min(meters[ground][i], into));
