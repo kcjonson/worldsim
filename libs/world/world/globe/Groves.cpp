@@ -12,7 +12,9 @@ namespace world::globe {
 			return 0.0F;
 		}
 		const float open = grove::smooth01(grove::kGapBandLo, grove::kGapBandHi, gap);
-		return cover * edge * std::lerp(grove::kFloorLoose, 1.0F, grove::gladeWeight(stand)) * std::lerp(grove::kFloorInGap, 1.0F, open);
+		// Spelled out rather than std::lerp, whose rounding is left to each standard library (D14).
+		const float loose = grove::kFloorLoose + (1.0F - grove::kFloorLoose) * grove::gladeWeight(stand);
+		return cover * edge * loose * (grove::kFloorInGap + (1.0F - grove::kFloorInGap) * open);
 	}
 
 	Groves::Groves(double radiusMeters, std::uint64_t worldSeed)
@@ -39,7 +41,7 @@ namespace world::globe {
 
 	float Groves::spawnScale(float standThere, const glm::dvec3& direction) const {
 		const float open = grove::gladeWeight(standThere) * grove::smooth01(grove::kGapBandLo, grove::kGapBandHi, gapAt(direction));
-		return std::lerp(grove::kGladeSpawnMin, 1.0F, open);
+		return grove::kGladeSpawnMin + (1.0F - grove::kGladeSpawnMin) * open; // not std::lerp, as above
 	}
 
 } // namespace world::globe

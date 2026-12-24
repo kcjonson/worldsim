@@ -297,7 +297,11 @@ TEST(GroundAnswers, OpenWaterIsWetUpToTheBorder) {
 		const GroundAnswers					answers(chunks, ground, kField);
 		int									inChunk = 0;
 		int									isDry = 0;
+		int									isWetBeyond = 0;
 		for (const MeshPoint& point : chunks.border(name)) {
+			const glm::dvec2 rim = frame.toMeters(chunks.mesh().place(point));
+			// 3 cm out from the middle is past any rounding.
+			isWetBeyond += answers.isInsideWater(frame.toPlace(rim * (1.0 + 0.03 / glm::length(rim)))) ? 1 : 0;
 			for (int i = 0; i < 10; ++i) {
 				const Place place = frame.toPlace(frame.toMeters(chunks.mesh().place(point)) + glm::dvec2(few(random), few(random)));
 				if (chunks.chunkAt(place) == name) {
@@ -308,6 +312,7 @@ TEST(GroundAnswers, OpenWaterIsWetUpToTheBorder) {
 		}
 		EXPECT_GT(inChunk, 5'000);
 		EXPECT_EQ(isDry, 0);
+		EXPECT_EQ(isWetBeyond, 0);
 	}
 }
 
@@ -351,6 +356,62 @@ TEST(GroundAnswers, BiomesPastTheBorderAreTheNeighbours) {
 	}
 	EXPECT_GT(beyond, 8'000U);
 	EXPECT_GE(seen.size(), 4U);
+}
+
+// On every side and past every corner, and round a pole: no spot is too far to ask about.
+TEST(GroundAnswers, BiomesFurtherOffThanItKnowsAreItsFirst) {
+	const Planet small{geometry::globe::testing::kEarthRadiusMillimeters / 10};
+	// So small that the biomes change within a chunk by the pole.
+	const Planet tiny{geometry::globe::testing::kEarthRadiusMillimeters / 1000};
+	for (const bool isAtPole : {false, true}) {
+		const Planet&						planet = isAtPole ? tiny : small;
+		const GroundChunks					chunks{planet};
+		const worldgen::globe::PlanetBiomes biomes{test_support::makePatchwork(planet)};
+		const ChunkName name = isAtPole ? ChunkName{.band = chunks.lastBand(), .number = 0} : ChunkName{.band = 1147, .number = 113};
+		SCOPED_TRACE(::testing::Message() << "band " << name.band << " number " << name.number);
+		const Frame			frame = chunks.frame(name);
+		const ChunkGround	ground = makeChunkGround({.chunks = chunks, .planet = biomes, .water = {}, .name = name});
+		const GroundAnswers answers(chunks, ground, kField);
+		ASSERT_FALSE(ground.biomes.isOne());
+		glm::dvec2 low(0.0);
+		glm::dvec2 high(0.0);
+		for (const MeshPoint& point : chunks.border(name)) {
+			const glm::dvec2 at = frame.toMeters(chunks.mesh().place(point));
+			low = glm::min(low, at);
+			high = glm::max(high, at);
+		}
+		for (const double meters : {100.0, 1'000.0}) {
+			for (const double east : {-1.0, 0.0, 1.0}) {
+				for (const double south : {-1.0, 0.0, 1.0}) {
+					const glm::dvec2 at(
+						east < 0.0 ? low.x - meters : (east > 0.0 ? high.x + meters : 0.0),
+						south < 0.0 ? low.y - meters : (south > 0.0 ? high.y + meters : 0.0)
+					);
+					if (east != 0.0 || south != 0.0) {
+						EXPECT_EQ(answers.biomeAt(frame.toPlace(at)), ground.biomes.first()) << at.x << " " << at.y;
+					}
+				}
+			}
+		}
+	}
+}
+
+// Land narrower than the spots stand off their shore has none: they would be in the water across it.
+TEST(ShorePoints, NoneStandsOverAnotherShore) {
+	const Planet planet{geometry::globe::testing::kEarthRadiusMillimeters};
+	const Frame	 frame(planet, geometry::globe::placeAtLatitudeLongitude(planet, 10.0, 20.0));
+	const auto	 spotsBetween = [&](double landMeters) {
+		  // Water north of the line going east and south of the one going west.
+		  geometry::globe::WaterOutline water;
+		  water.shores = {
+			  {.from = frame.toPlace(glm::dvec2(0.0, 0.0)), .to = frame.toPlace(glm::dvec2(10.0, 0.0))},
+			  {.from = frame.toPlace(glm::dvec2(10.0, landMeters)), .to = frame.toPlace(glm::dvec2(0.0, landMeters))},
+		  };
+		  std::ranges::sort(water.shores, std::less(), &geometry::globe::ShoreLink::from);
+		  return shorePoints(frame, water.shores, WaterIndex(frame, water)).size();
+	};
+	EXPECT_EQ(spotsBetween(1.0), 20U);
+	EXPECT_EQ(spotsBetween(0.15), 0U);
 }
 
 // All along the shores of a chunk and those round it, where a river winds over a border again and again.
@@ -407,6 +468,17 @@ TEST(ShorePoints, AreEvenlySpacedOnLandAlongEveryShore) {
 		}
 		EXPECT_GT(own, 300U);
 		EXPECT_GT(all.size(), own + 300U);
+		// Asked for a short reach, it gives those within it and no others, from north to south.
+		const std::vector<Place> mine = answers.at(name).shorePointsNear(frame.origin(), 5'000.0);
+		for (std::size_t i = 0; i < mine.size(); i += 50) {
+			const glm::dvec2   middle = frame.toMeters(mine[i]);
+			std::vector<Place> within;
+			std::ranges::copy_if(mine, std::back_inserter(within), [&](const Place& point) {
+				return glm::length(frame.toMeters(point) - middle) <= 7.0;
+			});
+			ASSERT_EQ(answers.at(name).shorePointsNear(mine[i], 7.0), within);
+		}
+		EXPECT_TRUE(std::ranges::is_sorted(mine, std::less(), [&](const Place& point) { return frame.toMeters(point).y; }));
 		std::size_t bare = 0;
 		double		meters = 0.0;
 		for (const geometry::globe::ShoreLink& shore : grounds.at(name).water.shores) {

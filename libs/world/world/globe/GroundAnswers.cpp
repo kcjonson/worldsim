@@ -87,7 +87,8 @@ namespace world::globe {
 		}
 		const MeshTriangle triangle = meshTriangleAt(mesh, glm::dvec3(directionOf(place)));
 		const auto		   nearest = std::ranges::max_element(triangle.weights) - triangle.weights.begin();
-		return ground.biomes.at(triangle.points[static_cast<std::size_t>(nearest)]);
+		const MeshPoint&   point = triangle.points[static_cast<std::size_t>(nearest)];
+		return ground.biomes.has(point) ? ground.biomes.at(point) : ground.biomes.first();
 	}
 
 	bool GroundAnswers::isInsideWater(const Place& place) const {

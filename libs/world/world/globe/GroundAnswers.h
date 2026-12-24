@@ -29,6 +29,7 @@ namespace world::globe {
 
 		// As the nearest point of the mesh has it. Beside a sea that can be the sea's, up to half a metre from the shore. It
 		// answers up to kBiomesBeyondMeters past the border too, as the chunk there does.
+		// Further off it may not know the spot, and then gives the biome of the first point it keeps.
 		Biome biomeAt(const geometry::globe::Place& place) const;
 
 		bool isInsideWater(const geometry::globe::Place& place) const;
@@ -37,7 +38,8 @@ namespace world::globe {
 		// past the border.
 		double metersToWater(const geometry::globe::Place& place, double searchMeters) const;
 
-		// Where one can stand to drink within so many metres, at the shores in this chunk. See ShorePoints.h.
+		// Where one can stand to drink within so many metres, at the shores in this chunk. See ShorePoints.h. A spot may lie up to
+		// kShorePointOffsetMeters past the border, so pick chunks that much wider than the reach.
 		std::vector<geometry::globe::Place> shorePointsNear(const geometry::globe::Place& place, double meters) const;
 
 		// How fast one walks there: `wading` in water, and elsewhere what `land` has for the ground.

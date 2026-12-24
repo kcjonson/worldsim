@@ -193,6 +193,20 @@ TEST_P(ChunkGroundTests, NeighboursHaveTheSameBorder) {
 	EXPECT_GE(shoreCrossings, 8U);
 }
 
+// A window that has a whole row by a pole can have it begin anywhere in it, and what is kept of it run round its end.
+TEST(PointBiomesTests, KeptRunsGoRoundTheEndOfAWholeRow) {
+	const MeshWindow		  window(0, {{.first = 0, .count = 10, .points = 10}, {.first = 0, .count = 10, .points = 10}});
+	const MeshWindow		  kept(0, {{.first = 7, .count = 6, .points = 10}, {.first = 0, .count = 10, .points = 10}});
+	std::vector<world::Biome> biomes;
+	for (int i = 0; i < 20; ++i) {
+		biomes.push_back(static_cast<world::Biome>(i));
+	}
+	const PointBiomes points(window, kept, biomes);
+	for (const std::int64_t index : {7, 8, 9, 0, 1, 2}) {
+		EXPECT_EQ(points.at({.row = 0, .index = index}), biomes[static_cast<std::size_t>(index)]) << index;
+	}
+}
+
 // Small tiles, a biome for each, and three rivers side by side, on a shore.
 TEST(ChunkGroundBytes, AFullChunkFits) {
 	const Planet						planet{geometry::globe::testing::kEarthRadiusMillimeters / 10};

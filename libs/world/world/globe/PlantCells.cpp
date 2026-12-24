@@ -63,7 +63,8 @@ namespace world::globe {
 				const std::int64_t	cell = ((i % count) + count) % count;
 				const std::uint64_t roll =
 					mixed(mixed(seed ^ static_cast<std::uint64_t>(row) * 0x9E3779B97F4A7C15U) + static_cast<std::uint64_t>(cell));
-				const double	 latitude = std::lerp(from, to, unitOf(mixed(roll ^ 1U))) / radius;
+				// Not std::lerp, whose rounding is left to each standard library (D14).
+				const double	 latitude = (from + (to - from) * unitOf(mixed(roll ^ 1U))) / radius;
 				const double	 longitude = 2.0 * std::numbers::pi * ((static_cast<double>(cell) + unitOf(mixed(roll ^ 2U))) / perTurn);
 				const double	 ring = det_math::cos(latitude);
 				const glm::dvec3 way{ring * det_math::cos(longitude), ring * det_math::sin(longitude), det_math::sin(latitude)};
