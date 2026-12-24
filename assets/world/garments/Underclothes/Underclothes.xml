@@ -16,9 +16,10 @@
     <garment fits="Human" wornIn="Underwear" materialGroup="cloth">
       <effect name="warmth" value="3"/>
       <color name="main"/>
-      <piece bone="torso" from="0" to="0.34" standOff="0.006"/>
-      <piece bone="thigh" from="0" to="0.3" standOff="0.006"/>
-      <piece bone="torso" from="0.64" to="0.88" standOff="0.006"/>
+      <color name="seam" shade="0.72"/>
+      <slot name="body" loose="0.006"/>
+      <slot name="left-leg" loose="0.006 0.03"/>
+      <slot name="right-leg" mirror="left-leg"/>
     </garment>
   </AssetDef>
 </AssetDefinitions>

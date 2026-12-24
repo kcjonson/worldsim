@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 330">
+  <path data-color="main" d="M0,0 H100 V76 H0 Z"/>
+  <path data-color="seam" data-lod="96" d="M0,67 H100 V70 H0 Z"/>
+</svg>

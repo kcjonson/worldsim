@@ -92,6 +92,23 @@ namespace assets {
 		return covered;
 	}
 
+	CoveredCells clothedCells(const WornCut& one, std::span<const WornCut> others) {
+		const ClothGrid& grid = one.cut->grid;
+		const size_t	 across = grid.columnCount();
+		CoveredCells	 clothed;
+		for (std::vector<uint8_t>& side : clothed) {
+			side.assign(grid.rowCount() * across, 0);
+		}
+		for (const WornCut& other : onGrid(others, grid)) {
+			for (size_t side = 0; side < clothed.size(); ++side) {
+				for (const ClothPiece& piece : other.cut->sides[side].pieces) {
+					clothed[side][grid.cell(piece.row, other.mirrored != one.mirrored ? across - 1 - piece.column : piece.column)] = 1;
+				}
+			}
+		}
+		return clothed;
+	}
+
 	std::vector<BareSpan> bareSpans(std::span<const WornCut> all) {
 		if (all.empty()) {
 			return {};
@@ -252,8 +269,8 @@ namespace assets {
 			const CoveredCells* leftOut = nullptr;
 		};
 
-		bool isLeftOut(const ClothWrapArgs& args, const FaceArgs& face, SlotSide side, size_t row, size_t column) {
-			return face.leftOut != nullptr && (*face.leftOut)[static_cast<size_t>(side)][args.cut.grid.cell(row, column)] != 0;
+		bool isIn(const CoveredCells* cells, const ClothWrapArgs& args, SlotSide side, size_t row, size_t column) {
+			return cells != nullptr && (*cells)[static_cast<size_t>(side)][args.cut.grid.cell(row, column)] != 0;
 		}
 
 		/// Whether a ring turns the same way at every corner.
@@ -349,7 +366,7 @@ namespace assets {
 				const size_t	  firstPatch = out.patches.size();
 				size_t			  end = first;
 				for (; end < pieces.size() && pieces[end]->shape == index; ++end) {
-					if (isLeftOut(args, face, side, pieces[end]->row, pieces[end]->column)) {
+					if (isIn(face.leftOut, args, side, pieces[end]->row, pieces[end]->column)) {
 						continue;
 					}
 					ring.clear();
@@ -364,7 +381,7 @@ namespace assets {
 					outlinePatches(patches, args.hollow, out.hulls);
 				}
 				// A stroke's pieces lie over each other, so their areas don't say how much of a row it covers.
-				if (!args.wholeRows || shape.stroke || patches.size() < 2) {
+				if (args.joined == JoinedPatches::None || shape.stroke || patches.size() < 2) {
 					continue;
 				}
 				std::vector<glm::vec2> all;
@@ -392,7 +409,8 @@ namespace assets {
 			};
 			for (size_t index = 0; index + 1 < line.points.size(); ++index) {
 				const ClothLine::Point& start = line.points[index];
-				if (start.row < args.firstRow || start.row >= args.firstRow + args.rowCount || isLeftOut(args, face, side, start.row, start.column)) {
+				if (start.row < args.firstRow || start.row >= args.firstRow + args.rowCount || isIn(face.leftOut, args, side, start.row, start.column) ||
+					isIn(args.linesLeftOut, args, side, start.row, start.column)) {
 					closeRun();
 					continue;
 				}
@@ -444,40 +462,73 @@ namespace assets {
 			}
 		}
 
-		/// Joins the patches of one colour that the two sides' shapes have at one place in their painting order.
-		void joinShapes(std::vector<ClothPatch>& patches) {
+		/// Whether two convex rings have no more than an edge in common.
+		bool apart(std::span<const glm::vec2> one, std::span<const glm::vec2> other) {
+			const auto pastAnEdge = [](std::span<const glm::vec2> ring, std::span<const glm::vec2> points) {
+				const float turn = signedArea(ring) < 0.0F ? -1.0F : 1.0F;
+				for (size_t corner = 0; corner < ring.size(); ++corner) {
+					const glm::vec2 edge = ring[(corner + 1) % ring.size()] - ring[corner];
+					const float		slack = kTouching * glm::length(edge);
+					if (std::ranges::all_of(points, [&](glm::vec2 point) {
+							const glm::vec2 to = point - ring[corner];
+							return turn * (edge.x * to.y - edge.y * to.x) <= slack;
+						})) {
+						return true;
+					}
+				}
+				return false;
+			};
+			return pastAnEdge(one, other) || pastAnEdge(other, one);
+		}
+
+		/// Joins patches of one colour, over the rows and the two sides, where that stays about convex. The later one goes
+		/// down to the earlier one's place, so it never passes another colour that it covers.
+		void joinPatches(std::vector<ClothPatch>& patches) {
 			struct Joined {
 				ClothPatch patch;
-				float	   area = 0.0F; ///< of the cloth in it, less than its ring's
+				float	   area = 0.0F; ///< of the cloth in it, no more than its ring's
 			};
-			std::ranges::stable_sort(patches, {}, &ClothPatch::shape);
-			std::vector<Joined> joined;
+			std::vector<Joined> all;
 			for (ClothPatch& patch : patches) {
-				Joined next{.patch = std::move(patch)};
-				next.area = std::abs(signedArea(next.patch.ring));
-				// What it was joined with may in turn join another.
-				for (size_t at = 0; at < joined.size() && !next.patch.stroke;) {
-					const ClothPatch& other = joined[at].patch;
-					if (other.shape == next.patch.shape && !other.stroke && other.color.r == next.patch.color.r && other.color.g == next.patch.color.g &&
-						other.color.b == next.patch.color.b) {
-						std::vector<glm::vec2> both = other.ring;
-						both.insert(both.end(), next.patch.ring.begin(), next.patch.ring.end());
-						both = convexHull(std::move(both));
-						const float area = joined[at].area + next.area;
-						if (area >= kWholeRow * std::abs(signedArea(both))) {
-							next.patch.ring = std::move(both);
-							next.area = area;
-							joined.erase(joined.begin() + static_cast<std::ptrdiff_t>(at));
-							at = 0;
-							continue;
+				const float area = std::abs(signedArea(patch.ring));
+				all.push_back({.patch = std::move(patch), .area = area});
+			}
+			std::vector<glm::vec2> both;
+			// Puts a patch into one under it that it can be joined with.
+			const auto sinks = [&](size_t from) {
+				const Joined& next = all[from];
+				for (size_t under = from; under > 0 && !next.patch.stroke;) {
+					Joined&	   other = all[--under];
+					const bool alike = !other.patch.stroke && other.patch.color.r == next.patch.color.r && other.patch.color.g == next.patch.color.g &&
+									   other.patch.color.b == next.patch.color.b;
+					if (!alike) {
+						if (!apart(other.patch.ring, next.patch.ring)) {
+							return false;
 						}
+						continue;
 					}
-					++at;
+					both = other.patch.ring;
+					both.insert(both.end(), next.patch.ring.begin(), next.patch.ring.end());
+					both = convexHull(std::move(both));
+					if (other.area + next.area >= kWholeRow * std::abs(signedArea(both))) {
+						other.patch.ring = both;
+						// Cloth over cloth counts once, or a gap beside it would pass for covered.
+						other.area = std::min(other.area + next.area, std::abs(signedArea(both)));
+						all.erase(all.begin() + static_cast<std::ptrdiff_t>(from));
+						return true;
+					}
 				}
-				joined.push_back(std::move(next));
+				return false;
+			};
+			// What was joined can take in more than its halves could.
+			for (size_t before = all.size() + 1; all.size() < before;) {
+				before = all.size();
+				for (size_t from = 1; from < all.size();) {
+					from += sinks(from) ? 0 : 1;
+				}
 			}
 			patches.clear();
-			for (Joined& entry : joined) {
+			for (Joined& entry : all) {
 				dropSmallCorners(entry.patch.ring);
 				patches.push_back(std::move(entry.patch));
 			}
@@ -508,8 +559,8 @@ namespace assets {
 					wrapRow(args, face, corners, side, byRow[static_cast<size_t>(side)][row], out);
 				}
 			}
-			if (args.ball && args.wholeRows) {
-				joinShapes(out.patches);
+			if (args.joined == JoinedPatches::All) {
+				joinPatches(out.patches);
 			}
 			std::erase_if(out.hulls, [](const std::vector<glm::vec2>& hull) { return hull.size() < 3; });
 			for (const SlotSide side : kSides) {
