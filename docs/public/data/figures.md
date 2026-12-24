@@ -227,7 +227,7 @@ A limb is a mount point and exactly three `<bone>` children. It is made on both 
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
-| name | string | - | - | - | yes | The bone, which a part and a garment piece name. |
+| name | string | - | - | - | yes | The bone, which a part and a garment's plate name. |
 | length | string | - | - | a body length | yes | Its length. |
 | to | string | - | - | - | yes | The joint at its far end. |
 | end | enum | - | - | foot, straight | third bone only | How the limb's last bone lies: `foot` turns it forward from the second bone, `straight` carries on along it. The first two bones have none. |
@@ -518,7 +518,7 @@ All are required but `eyeLevelFringe`.
 | lift | number | degrees | - | - | yes | How far features near the front of the face slide up the head while the figure faces the viewer. The view looks down on a head, so without this a face is mostly hidden. It eases to nothing as the figure turns away or lies down. |
 | tip | number | degrees | - | - | yes | How far the head tips back while the figure faces the viewer, easing off the same way. |
 | fringe | number | degrees | - | - | yes | The elevation a hair edge across the forehead is raised to while he faces the viewer, to clear the brows. |
-| eyeLevelFringe | number | degrees | none | - | no | Front view only: the elevation a hair edge across the forehead goes to. A higher edge comes three quarters of the way down to it, so the hair is no sliver along the crown, and a lower one goes all the way up, clear of the brows. Not set, the edge stays where the style has it. A helmet's edge is not moved. |
+| eyeLevelFringe | number | degrees | none | - | no | Front view only: the elevation a hair edge across the forehead goes to. A higher edge comes three quarters of the way down to it, so the hair is no sliver along the crown, and a lower one goes all the way up, clear of the brows. Not set, the edge stays where the style has it. |
 | whiteColor | colour | - | - | `#RRGGBB` | yes | Eye whites and glints. |
 | irisColor | colour | - | - | `#RRGGBB` | yes | Irises. |
 | blushColor | colour | - | - | `#RRGGBB` | yes | Cheeks. |

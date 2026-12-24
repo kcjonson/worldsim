@@ -139,6 +139,21 @@ namespace {
 			ASSERT_TRUE(human != nullptr && human->figure != nullptr);
 		}
 
+		/// Gives the Breastplate more lines down each shin than one mesh holds, each with the attributes `tag` too. A line has
+		/// two vertices a point, so these come to 72,000 on one shin.
+		void overfillTheBreastplate(const std::string& tag) {
+			const std::string greave = R"(<plate bone="shin" from="0.1" to="0.6" standOff="0.015"/>)";
+			std::string		  marked = greave + R"(<shell bone="shin" from="0.1" to="0.6" standOff="0.004">)";
+			for (int index = 0; index < 12000; ++index) {
+				marked += R"(<line color="trim" width="0.01" points="0.2,0 0.35,0 0.5,0")" + tag + "/>";
+			}
+			rewrite("garments/Breastplate/Breastplate.xml", greave, marked + "</shell>");
+			const assets::AssetDefinition* breastplate = assets::AssetRegistry::Get().getDefinition("Breastplate");
+			ASSERT_TRUE(breastplate != nullptr && breastplate->garment != nullptr);
+			ASSERT_EQ(breastplate->garment->shells.size(), 1U);
+			ASSERT_EQ(breastplate->garment->shells.front().decals.size(), 12000U);
+		}
+
 		/// Puts `sleeper` to bed in a Straw Bed at `at`, which the world's PlacedItemSystem must know.
 		void asleepInABedAt(ecs::EntityID sleeper, world::WorldPoint at) {
 			ecs::setPosition(world, sleeper, at + glm::vec2{0.0F, 0.8F});
@@ -692,12 +707,7 @@ TEST_F(FigureDrawingTest, OnlyFiguresByTheCameraHoldMeshes) {
 // A mesh past what one mesh holds at every level cannot be built. It is tried once: the figure keeps the mesh he held,
 // and no later frame tries again.
 TEST_F(FigureDrawingTest, AMeshThatCannotBeBuiltIsTriedOnce) {
-	const std::string greave = R"(<plate bone="shin" from="0.1" to="0.6" standOff="0.015")";
-	std::string		  tooMany = greave + ">";
-	for (int index = 0; index < 12000; ++index) {
-		tooMany += R"(<patch color="trim" points="0.2,-20 0.5,-5 0.5,5 0.2,20"/>)";
-	}
-	rewrite("garments/Breastplate/Breastplate.xml", greave + "/>", tooMany + "</piece>");
+	ASSERT_NO_FATAL_FAILURE(overfillTheBreastplate(""));
 	const ecs::EntityID stander = add({3.0F, 0.0F});
 	asleepWhereHeStands();
 	world.update(kFrameSeconds);
@@ -736,11 +746,6 @@ TEST_F(FigureDrawingTest, AMeshThatCannotBeBuiltIsTriedOnce) {
 
 // A figure with more vertices than one mesh holds is drawn as at the finest level under it that fits: nobody vanishes for what he wears.
 TEST_F(FigureDrawingTest, AFigureTooFineForOneMeshIsDrawnAtTheNextLevelDown) {
-	const std::string greave = R"(<plate bone="shin" from="0.1" to="0.6" standOff="0.015")";
-	std::string		  tooFine = greave + ">";
-	for (int index = 0; index < 12000; ++index) {
-		tooFine += R"(<patch color="trim" points="0.2,-20 0.5,-5 0.5,5 0.2,20" lod="96"/>)";
-	}
 	const auto verticesAt = [&](float density) {
 		render.setScreenDensity(density);
 		const assets::EntitySprite& sprite = settled();
@@ -752,7 +757,7 @@ TEST_F(FigureDrawingTest, AFigureTooFineForOneMeshIsDrawnAtTheNextLevelDown) {
 	ecs::dressIn(world, colonist, ecs::wornOutfit(*human->figure->outfit("Guard"), assets::AssetRegistry::Get()));
 	const size_t nextLevel = verticesAt(48.0F);
 	EXPECT_GT(verticesAt(96.0F), nextLevel);
-	rewrite("garments/Breastplate/Breastplate.xml", greave + "/>", tooFine + "</piece>");
+	ASSERT_NO_FATAL_FAILURE(overfillTheBreastplate(R"( lod="96")"));
 	EXPECT_EQ(verticesAt(96.0F), nextLevel);
 	EXPECT_EQ(verticesAt(48.0F), nextLevel);
 }

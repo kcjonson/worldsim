@@ -52,7 +52,7 @@ How the shape is made.
 | procedural | A Lua generator. | `generator`, below |
 | parts | A placed item built from upright parts. | [Parts elements](#parts-elements) |
 | figure | A creature drawn from a skeleton: joints in metres, posed by clips, wrapped in lofted body parts, and dressed in garments. The colonist is one. | [Figures](figures.md) |
-| garment | One thing a figure wears, as pieces on its bones. | [Garments](garments.md) |
+| garment | One thing a figure wears: cloth drawn on the parts of the body, and solid parts on its bones. | [Garments](garments.md) |
 
 ### role
 
