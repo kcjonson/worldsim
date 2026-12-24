@@ -44,55 +44,10 @@ namespace worldview {
 		constexpr int kUnitChannelFrame = 6;
 		constexpr int kUnitGroundTiles	= 7;
 
-		// The ground (docs/technical/ground-textures.md, "Shader"): mip levels a quarter
-		// level blurrier than the screen's density, hex blending from 16 px/m up (one
-		// sample at 12 looks the same and saves 0.05 to 0.10 ms), and Mikkelsen's gain r
-		// of 0.75 at 48 px/m and up, 0.65 midway (in log2 px/m) and 0.5, none, at 16 and
-		// under. Densities are screen pixels a meter.
-		constexpr float				   kGroundLodBias			  = 0.25F;
-		constexpr float				   kGroundHexMinPxPerMeter	  = 16.0F;
-		constexpr std::array<float, 3> kGroundBlendGain			  = {0.75F, 0.65F, 0.5F};
-		constexpr float				   kGroundBlendNearPxPerMeter = 48.0F;
-		constexpr float				   kGroundBlendFarPxPerMeter  = 16.0F;
-		constexpr float				   kGroundMacroAmp			  = 1.0F;
-		constexpr uint32_t			   kSaltGroundCells			  = 0x6E0D7A11U;
-		// The macro layer's value swing at its mid (10 m) and fine (5 m) octaves.
-		constexpr float kGroundMacroMidAmp	= 0.045F;
-		constexpr float kGroundMacroFineAmp = 0.035F;
-
-		// The forest floor (ground-textures.md, "Forest floor"): at full canopy weight the grass
-		// family's sRGB color is multiplied toward leaf litter, Grass's tile mean (80.2, 105.9, 48.6)
-		// to about (75, 80, 37), 9 L* darker and 15 degrees of hue toward brown, by this strength.
-		constexpr float				   kForestFloorStrength = 1.0F;
-		constexpr std::array<float, 3> kForestFloorLitter	= {75.0F / 80.2F, 80.0F / 105.9F, 37.0F / 48.6F};
-
-		/// u_groundLayers.w: how land.glsl turns a hex cell's tile.
-		int groundRotateCode(assets::GroundRotate rotate) {
-			switch (rotate) {
-				case assets::GroundRotate::Free:
-					return 0;
-				case assets::GroundRotate::Quarter:
-					return 1;
-				case assets::GroundRotate::None:
-					return 2;
-				case assets::GroundRotate::Mirror:
-					return 3;
-			}
-			return 0;
-		}
+		constexpr uint32_t kSaltGroundCells = 0x6E0D7A11U;
 
 		uint32_t groundCellSeed(uint64_t worldSeed) {
 			return foundation::hash3(static_cast<int32_t>(kSaltGroundCells), static_cast<int32_t>(worldSeed >> 32U), 0, static_cast<uint32_t>(worldSeed));
-		}
-
-		/// Mikkelsen's gain exponent log(1 - r) / log(0.5) at a screen density, r from
-		/// the near, mid and far tunables, linear in log2 px/m.
-		float groundBlendGainK(const float* gain, float screenPixelsPerMeter) {
-			const float nearLog = std::log2(kGroundBlendNearPxPerMeter);
-			const float farLog	= std::log2(kGroundBlendFarPxPerMeter);
-			const float t		= std::clamp((std::log2(std::max(screenPixelsPerMeter, 1.0e-3F)) - farLog) / (nearLog - farLog), 0.0F, 1.0F);
-			const float r		= t < 0.5F ? std::lerp(gain[2], gain[1], 2.0F * t) : std::lerp(gain[1], gain[0], 2.0F * t - 1.0F);
-			return -std::log2(1.0F - std::clamp(r, 0.01F, 0.99F));
 		}
 
 		// Wraps shader time so its float precision holds; the animations jump once an hour.
@@ -112,75 +67,6 @@ namespace worldview {
 		constexpr float kShimmerDriftCellsPerSecond = 0.25F;
 		constexpr float kFoamWavelengthM = 1.2F;
 		constexpr float kFoamDriftCellsPerSecond = 0.3F;
-
-		/// A debug-server tunable (10.5) and the shader uniform it drives.
-		struct ShaderTunable {
-			const char*			 name;
-			const char*			 uniform;
-			std::array<float, 3> value;
-			size_t				 count;
-		};
-
-		// Water: starting values from terrain-polygons-architecture.md 10.5; the ones
-		// 10.5 leaves open (colors, patch thresholds, shimmer, foam motion, flow speed,
-		// wetland mud gain) are WOR-460's first pass. Widths are meters.
-		constexpr std::array kShaderTunables = {
-			// Ground: Mikkelsen's weight exponent.
-			ShaderTunable{"terrain/ground/blendContrast", "u_groundBlendContrast", {7.0F}, 1},
-
-			ShaderTunable{"terrain/shore/wobbleAmp", "u_wobbleAmp", {0.12F}, 1},
-			ShaderTunable{"terrain/shore/alongAmp", "u_alongAmp", {0.35F}, 1},
-			ShaderTunable{"terrain/shore/drySandW", "u_drySandW", {1.6F}, 1},
-			ShaderTunable{"terrain/shore/wetSandW", "u_wetSandW", {0.9F}, 1},
-			ShaderTunable{"terrain/shore/mudW", "u_mudW", {1.1F}, 1},
-			ShaderTunable{"terrain/shore/bandTail", "u_bandTail", {0.65F}, 1},
-			ShaderTunable{"terrain/shore/wetlandMudGain", "u_wetlandMudGain", {1.8F}, 1},
-			ShaderTunable{"terrain/shore/edgeW", "u_edgeW", {0.12F}, 1},
-			ShaderTunable{"terrain/shore/edgeSlopeGain", "u_edgeSlopeGain", {2.5F}, 1},
-			ShaderTunable{"terrain/shore/edgeMin", "u_edgeMin", {0.15F}, 1},
-			ShaderTunable{"terrain/shore/edgeMax", "u_edgeMax", {0.85F}, 1},
-			// 10.5 says 0.5, which leaves zoom 0.25 (exactly 0.5 m a pixel) on the fine
-			// path; 10.2 means 2 px/m to take the far one, where patches only speckle.
-			ShaderTunable{"terrain/shore/lodBandM", "u_lodBandM", {0.4F}, 1},
-
-			ShaderTunable{"terrain/water/shallowsK", "u_shallowsK", {0.9F}, 1},
-			ShaderTunable{"terrain/water/shallowsMin", "u_shallowsMin", {0.5F}, 1},
-			ShaderTunable{"terrain/water/shallowsMax", "u_shallowsMax", {6.0F}, 1},
-			ShaderTunable{"terrain/water/slopeMin", "u_slopeMin", {0.15F}, 1},
-			ShaderTunable{"terrain/water/midAt", "u_midAt", {0.45F}, 1},
-			ShaderTunable{"terrain/water/bedOpacity", "u_bedOpacity", {0.5F}, 1},
-			ShaderTunable{"terrain/water/bedFade", "u_bedFade", {0.35F}, 1},
-			// 10.5 says 0.45; at that amplitude open water read as camouflage, not a bottom.
-			ShaderTunable{"terrain/water/patchAmp", "u_patchAmp", {0.2F}, 1},
-			ShaderTunable{"terrain/water/barT0", "u_barT0", {0.3F}, 1},
-			ShaderTunable{"terrain/water/barT1", "u_barT1", {0.6F}, 1},
-			ShaderTunable{"terrain/water/weedT0", "u_weedT0", {0.3F}, 1},
-			ShaderTunable{"terrain/water/weedT1", "u_weedT1", {0.6F}, 1},
-			ShaderTunable{"terrain/water/shimmerAmp", "u_shimmerAmp", {0.025F}, 1},
-			ShaderTunable{"terrain/water/foamW", "u_foamW", {0.4F}, 1},
-
-			ShaderTunable{"terrain/river/thalwegInner", "u_thalwegInner", {0.6F}, 1},
-			ShaderTunable{"terrain/river/thalwegOuter", "u_thalwegOuter", {1.1F}, 1},
-			ShaderTunable{"terrain/river/thalwegDepth", "u_thalwegDepth", {0.9F}, 1},
-			// 10.5 gives the riffle frequency as 2 pi / 1.5 m; the shader snaps the wavelength to tile the 64 m arc wrap.
-			ShaderTunable{"terrain/river/riffleWavelength", "u_riffleWavelength", {1.5F}, 1},
-			ShaderTunable{"terrain/river/riffleAmp", "u_riffleAmp", {0.3F}, 1},
-			ShaderTunable{"terrain/river/poolAmp", "u_poolAmp", {0.35F}, 1},
-			ShaderTunable{"terrain/river/flowSpeed", "u_flowSpeed", {0.6F}, 1},
-
-			ShaderTunable{"terrain/color/drySand", "u_drySand", {0.84F, 0.75F, 0.53F}, 3},
-			ShaderTunable{"terrain/color/wetSand", "u_wetSand", {0.62F, 0.53F, 0.37F}, 3},
-			ShaderTunable{"terrain/color/mudBank", "u_mudBank", {0.36F, 0.28F, 0.18F}, 3},
-			ShaderTunable{"terrain/color/bedGrass", "u_bedGrass", {0.30F, 0.38F, 0.24F}, 3},
-			ShaderTunable{"terrain/color/edge", "u_edgeColor", {0.16F, 0.13F, 0.09F}, 3},
-			ShaderTunable{"terrain/color/waterShallow", "u_waterShallow", {0.42F, 0.64F, 0.64F}, 3},
-			ShaderTunable{"terrain/color/waterMid", "u_waterMid", {0.16F, 0.44F, 0.55F}, 3},
-			ShaderTunable{"terrain/color/waterDeep", "u_waterDeep", {0.07F, 0.24F, 0.42F}, 3},
-			ShaderTunable{"terrain/color/riffleLight", "u_riffleLight", {0.70F, 0.84F, 0.86F}, 3},
-			ShaderTunable{"terrain/color/bar", "u_barColor", {0.62F, 0.66F, 0.52F}, 3},
-			ShaderTunable{"terrain/color/weed", "u_weedColor", {0.20F, 0.36F, 0.26F}, 3},
-			ShaderTunable{"terrain/color/foam", "u_foam", {0.92F, 0.95F, 0.95F}, 3},
-		};
 
 		cedar::GLTexture makeTexture(int width, int height, GLenum internalFormat, GLenum format, GLenum type, const void* data, GLint filter) {
 			cedar::GLTexture texture(width, height, internalFormat, format, type, data);
@@ -320,12 +206,7 @@ namespace worldview {
 		auto addLook = [&tunables](const std::string& name, const float& value) {
 			return tunables.add(name, std::span<const float>(&value, 1));
 		};
-		groundLook.lodBias = addLook("terrain/ground/lodBias", kGroundLodBias);
-		groundLook.hexMinPxPerMeter = addLook("terrain/ground/hexMinPxPerMeter", kGroundHexMinPxPerMeter);
-		groundLook.blendGain = tunables.add("terrain/ground/blendGain", std::span<const float>(kGroundBlendGain));
-		groundLook.macroAmp = addLook("terrain/ground/macroAmp", kGroundMacroAmp);
-		groundLook.macroMidAmp = addLook("terrain/ground/macroMidAmp", kGroundMacroMidAmp);
-		groundLook.macroFineAmp = addLook("terrain/ground/macroFineAmp", kGroundMacroFineAmp);
+		groundLook = GroundLook::get();
 		waterNoise.wobbleWavelength = addLook("terrain/shore/wobbleWavelength", kWobbleWavelengthM);
 		waterNoise.alongWavelength = addLook("terrain/shore/alongWavelength", kAlongWavelengthM);
 		waterNoise.patchWavelength = addLook("terrain/water/patchWavelength", kPatchWavelengthM);
@@ -333,16 +214,7 @@ namespace worldview {
 		waterNoise.shimmerDrift = addLook("terrain/water/shimmerDrift", kShimmerDriftCellsPerSecond);
 		waterNoise.foamWavelength = addLook("terrain/water/foamWavelength", kFoamWavelengthM);
 		waterNoise.foamDrift = addLook("terrain/water/foamDrift", kFoamDriftCellsPerSecond);
-		tunableUniforms.clear();
-		tunableUniforms.reserve(kShaderTunables.size());
-		for (const ShaderTunable& t : kShaderTunables) {
-			const float* values = tunables.add(t.name, std::span<const float>(t.value.data(), t.count));
-			const int	 location = glGetUniformLocation(program, t.uniform);
-			if (location < 0) {
-				LOG_WARNING(Renderer, "ChunkRenderer: tunable uniform %s is not active in tile.frag", t.uniform);
-			}
-			tunableUniforms.push_back({location, values, t.count});
-		}
+		lookUniforms = groundLookUniforms(program);
 
 		// Unit quad as triangle strip: (0,0) (1,0) (0,1) (1,1)
 		constexpr float kQuad[] = {0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 1.0F, 1.0F, 1.0F};
@@ -581,19 +453,6 @@ namespace worldview {
 		}
 	}
 
-	void ChunkRenderer::applyTunables() const {
-		for (const TunableUniform& t : tunableUniforms) {
-			if (t.location < 0) {
-				continue;
-			}
-			if (t.count == 3) {
-				glUniform3fv(t.location, 1, t.values);
-			} else {
-				glUniform1f(t.location, t.values[0]);
-			}
-		}
-	}
-
 	glm::ivec2 ChunkRenderer::applyLandUniforms(const world::WorldGrid& grid, uint64_t worldSeed, float metersPerPixel) const {
 		const world::SurfaceFieldParams field = world::SurfaceFieldTunables::get().params(worldSeed);
 		glUniform1fv(loc.landWarpFine, static_cast<GLsizei>(world::kSurfaceCount), field.warpFineM.data());
@@ -668,7 +527,7 @@ namespace worldview {
 			for (size_t c = 0; c < 3; ++c) {
 				tintBase[id * 3 + c] = 1.0F + amp * (s.macro.dry[c] - 1.0F);
 				tintLush[id * 3 + c] = amp * (s.macro.lush[c] - s.macro.dry[c]);
-				floorTint[id * 3 + c] = s.hashSurface == grassFamily ? 1.0F + kForestFloorStrength * (kForestFloorLitter[c] - 1.0F) : 1.0F;
+				floorTint[id * 3 + c] = s.hashSurface == grassFamily ? kForestFloorTint[c] : 1.0F;
 			}
 		}
 		glUniform4iv(loc.groundLayers, static_cast<GLsizei>(kCount), layers.data());
@@ -684,7 +543,7 @@ namespace worldview {
 		glUniform3f(loc.groundMacroValue, 1.0F - mid - fine, 2.0F * mid, 2.0F * fine);
 		glUniform1ui(loc.groundSeed, groundCellSeed(worldSeed));
 		glUniform1i(loc.groundHex, screenPixelsPerMeter >= *groundLook.hexMinPxPerMeter ? 1 : 0);
-		glUniform1f(loc.groundBlendGainK, groundBlendGainK(groundLook.blendGain, screenPixelsPerMeter));
+		glUniform1f(loc.groundBlendGainK, groundLook.blendGainExponent(screenPixelsPerMeter));
 	}
 
 	void ChunkRenderer::render(const world::ChunkManager& chunkManager, const assets::DrawBound& drawBound, const assets::RenderFrame& frame) {
@@ -738,7 +597,7 @@ namespace worldview {
 		glUniform1f(loc.metersPerPixel, metersPerPixel);
 		const double seconds = std::fmod(std::chrono::duration<double>(std::chrono::steady_clock::now() - startTime).count(), kTimeWrapSeconds);
 		glUniform1f(loc.time, static_cast<float>(seconds));
-		applyTunables();
+		setGroundLook(lookUniforms);
 		const world::WorldGrid& grid = world::WorldGrid::active();
 		const glm::ivec2		warpWavelengthM = applyLandUniforms(grid, visibleChunks.front()->worldSeed(), metersPerPixel);
 		const WaterNoiseLook   waterLook = waterNoiseLook();
