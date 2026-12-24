@@ -27,6 +27,11 @@ namespace worldview::globe {
 
 		constexpr double kClockSeconds = 3600.0;
 
+		// The textures are lit from the north and have ripples and blades that go by it, so each cell is laid with north up. At a
+		// pole north turns with every step, and they would circle it and show where it is. So they go by a pole of their own,
+		// this far from the real one. By 50 km, where building begins, they are 17 degrees off north at most, and by 500 km 2.
+		constexpr double kTexturePoleMeters = 15'000.0;
+
 		// The amounts bring an edge's shape down to a metre or two, and this adds the rest, so it is less than the whole warp of
 		// today's edges.
 		constexpr float kWobbleShare = 0.55F;
@@ -301,7 +306,14 @@ namespace worldview::globe {
 			picture.lastStripMeters,
 			static_cast<float>(picture.rows.size())
 		);
-		glUniform2f(uniform("u_north"), static_cast<float>(picture.south.z), static_cast<float>(picture.up.z / radius));
+		const double	 aside = kTexturePoleMeters / radius;
+		const glm::dvec3 texturePole{std::sin(aside), 0.0, std::cos(aside)};
+		glUniform3f(
+			uniform("u_textureNorth"),
+			static_cast<float>(glm::dot(picture.east, texturePole) * radius),
+			static_cast<float>(glm::dot(picture.south, texturePole) * radius),
+			static_cast<float>(glm::dot(picture.up, texturePole))
+		);
 
 		glUniform2fv(uniform("u_squaresOrigin"), 1, glm::value_ptr(glm::vec2(picture.mask.origin)));
 		glUniform2fv(uniform("u_shoreOrigin"), 1, glm::value_ptr(glm::vec2(picture.shore.tiles.origin)));

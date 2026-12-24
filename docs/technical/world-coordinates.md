@@ -106,6 +106,8 @@ Everything the ground's shader reads is a square lattice fitted to a square chun
 
 To find an edge, the shader reads a table of the chunk's rows, as floats can't hold a place.
 
+Every ground texture is laid with north up, for its light, its blades, or its ripples. Turned to the real pole, sand's ripples circle the Polar Rock. So the textures go by a pole of their own, 15 km from the real one, inside the ground nobody can build on. By 50 km they are 17 degrees off north at most, and by 500 km 2. Round their own pole a smooth noise turns them, out to 1.5 km, and within 30 m of it each cell is also turned by a roll of its own, so nothing circles that one either. Their light and blades are turned with them there.
+
 **Proof:** a shore, a stream and its mouth, mud, sand, grass, and rock were drawn over a corner of three chunks at 60 degrees on two planet sizes, and at 51 km from a pole. Dry ground was drawn right round the rock. No snow was drawn.
 
 ### 2.6 Cost

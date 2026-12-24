@@ -19,6 +19,26 @@ namespace world_sim::walk {
 	using geometry::globe::Place;
 	using worldgen::Biome;
 
+	WalkPlanet walkPlanetOf(std::shared_ptr<const worldgen::GeneratedWorld> world) {
+		const auto planet = geometry::globe::Planet::ofRadiusMeters(world->params.planetRadius * worldgen::kEarthRadiusMeters);
+		return {
+			.chunks = std::make_shared<world::globe::GroundChunks>(planet),
+			.biomes = std::make_shared<worldgen::globe::PlanetBiomes>(std::move(world)),
+		};
+	}
+
+	worldgen::PlanetParams walkPlanetParams(double earthRadii) {
+		worldgen::PlanetParams params;
+		params.planetRadius = earthRadii;
+		params.planetMass = earthRadii * earthRadii; // as heavy underfoot as Earth
+		params.axialTilt = 54.0;
+		params.semiMajorAxis = 0.8;
+		params.waterAmount = 0.5;
+		params.gridSubdivision = 128;
+		params.seed = earthRadii < 0.5 ? 18 : 17;
+		return params;
+	}
+
 	WalkPlanet makeWalkPlanet(double radiusMeters) {
 		using namespace worldgen;
 		constexpr std::uint32_t kSubdivision = 256;
@@ -40,11 +60,7 @@ namespace world_sim::walk {
 			world->data.flags[tile] = biome == Biome::Ocean ? kFlagOcean : (biome == Biome::Lake ? kFlagLake : 0);
 			world->data.elevation[tile] = biome == Biome::Ocean ? -100.0F : 100.0F;
 		}
-		const auto planet = geometry::globe::Planet::ofRadiusMeters(radiusMeters);
-		return {
-			.chunks = std::make_shared<world::globe::GroundChunks>(planet),
-			.biomes = std::make_shared<globe::PlanetBiomes>(std::move(world)),
-		};
+		return walkPlanetOf(std::move(world));
 	}
 
 	void layRiver(WalkPlanet& planet, const RiverArgs& args) {
