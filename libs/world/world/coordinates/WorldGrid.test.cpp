@@ -300,7 +300,7 @@ TEST_F(SmallSheetTest, ABoxIsTakenIntoAChunksAxesOverTheSeam) {
 }
 
 TEST(WorldGrid, CellsBetweenTwoCirclesAreThoseTheNarrowerMisses) {
-	const WorldGrid		   sheet = WorldGrid::wrappingSheet(8, 4);
+	const WorldGrid		   sheet = WorldGrid::wrappingSheet(256, 4);
 	const WorldGrid::Scope scope(sheet);
 	const CellSize		   sixteenMeters = *CellSize::fromMillimeters(16'000);
 	const WorldPoint	   from = WorldPoint(test::chunkAt(0, 0), glm::dvec2(3.0, 20.0)); // by the seam
