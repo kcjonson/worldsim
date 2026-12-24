@@ -29,6 +29,10 @@ namespace geometry::nav::search {
 
 		// Where it crosses an edge of the cube.
 		static constexpr bool kDoorCornersAreFree = true;
+		// Three radii of a colonist are exactly a 0.9 m door, so a corner in it is a radius from one side or a diameter from the
+		// other, but only as drawn: rounding moves each side by up to 0.44 mm at an edge of the cube, so they can be 0.87 mm
+		// closer.
+		static constexpr std::int64_t kFreeCornerSlackMm = 1;
 
 		PathSurface(const globe::NavView& mesh, const globe::Place&)
 			: planet(mesh.mesh->globe()),
@@ -92,7 +96,8 @@ namespace geometry::nav::search {
 			return onGrid(from + way * (height * (angle + angle * angle * angle / 3.0) / std::sqrt(glm::dot(way, way))));
 		}
 
-		// The walk's length is convex along [a, b] while all of it is within a quarter of the way round.
+		// The walk's length is convex along [a, b] while both ends of that are within a quarter of the way round of both ends
+		// of the walk, however far apart those two are.
 		static glm::dvec3 shortestCrossing(const glm::dvec3& a, const glm::dvec3& b, const glm::dvec3& from, const glm::dvec3& target) {
 			const glm::dvec3 way = b - a;
 			const glm::dvec3 normal = glm::cross(a, way);
@@ -103,8 +108,10 @@ namespace geometry::nav::search {
 			const double fromSide = glm::dot(normal, from - a);
 			const double targetSide = glm::dot(normal, target - a);
 			const auto	 at = [&](double first, double second) {
-				  const double whole = first + second;
-				  return a + way * (whole > 0.0 ? std::clamp(first / whole, 0.0, 1.0) : 0.5);
+				  if (first > 0.0 && second > 0.0) {
+					  return a + way * (first / (first + second));
+				  }
+				  return second > first ? a : b;
 			};
 			// On the line, to within what a double can tell: the spot of [a, b] nearest `from`.
 			if (std::abs(fromSide) <= 0x1p-48 * std::sqrt(squared * glm::dot(from - a, from - a))) {
@@ -116,12 +123,17 @@ namespace geometry::nav::search {
 		}
 
 		static bool pastSight(const glm::dvec3& apex, const glm::dvec3& a, const glm::dvec3& b, const glm::dvec3& target) {
-			return glm::dot(apex, target) <= 0.0 || glm::dot(apex, a) <= 0.0 || glm::dot(apex, b) <= 0.0 || glm::dot(target, a) <= 0.0 ||
-				   glm::dot(target, b) <= 0.0;
+			return glm::dot(apex, a) <= 0.0 || glm::dot(apex, b) <= 0.0 || glm::dot(target, a) <= 0.0 || glm::dot(target, b) <= 0.0;
 		}
 
 		static bool onLine(const globe::Place& a, const globe::Place& b, const globe::Place& place) {
 			return sideOf(a, b, place) == globe::Side::On;
+		}
+
+		static bool runsOn(const globe::Place& a, const globe::Place& b, const globe::Place& place) {
+			const glm::dvec3 first = spot(a);
+			const glm::dvec3 middle = spot(b);
+			return onLine(a, b, place) && glm::dot(glm::cross(first, middle - first), glm::cross(middle, spot(place) - middle)) > 0.0;
 		}
 
 		static std::uint64_t

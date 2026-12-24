@@ -557,6 +557,75 @@ TEST(GlobePathQuery, NarrowGaps) {
 	}
 }
 
+// A colonist fits a 0.9 m door wherever in it an edge of the cube crosses a face of the wall. That puts a corner there, and
+// a third of the way across is a radius from one jamb and a diameter from the other with nothing to spare.
+TEST(GlobePathQuery, DoorsOnAnEdgeOfTheCube) {
+	const glm::dvec3 onEdge{0.0, 1.0, 1.0};
+	const auto		 expectThrough = [&onEdge](const Planet& planet, double turn, double off, double door, double thick) {
+		  const Frame frame(planet, placeToward(planet, onEdge));
+		  const auto  at = [&](double x, double y) {
+			   return Meters{std::cos(turn) * x - std::sin(turn) * (y + off), std::sin(turn) * x + std::cos(turn) * (y + off)};
+		  };
+		  const auto box = [&at](double left, double right, double half) {
+			  return std::vector{at(left, -half), at(right, -half), at(right, half), at(left, half)};
+		  };
+		  NavOutline doorway = outline(frame, box(door, door + 0.9, thick / 2), true, 10);
+		  doorway.openingId = 7;
+		  globe::PatchableMesh mesh = meshOf(
+			  planet,
+			  {outline(frame, box(-6, 6, 6), false, 1),
+			   outline(frame, box(-7, door, thick / 2), true, 10),
+			   doorway,
+			   outline(frame, box(door + 0.9, 7, thick / 2), true, 10)}
+		  );
+		  mesh.addDoor({7, frame.toPlace(at(door, 0)), frame.toPlace(at(door + 0.9, 0)), 900});
+		  mesh.refreshWidths();
+		  const Place from = frame.toPlace(at(door + 0.6, -3));
+		  const Place to = frame.toPlace(at(door - 0.2, 3));
+		  EXPECT_TRUE(pathThrough(mesh.view(), from, to, 300).reachable) << turn << ' ' << off << ' ' << door << ' ' << thick;
+		  EXPECT_FALSE(pathThrough(mesh.view(), from, to, 460).reachable) << turn << ' ' << off << ' ' << door << ' ' << thick;
+	};
+	expectThrough(Planet(kEarthRadiusMillimeters), 1.8201273943164353, 0.4958, -0.1990, 0.20);
+
+	std::mt19937_64 random(5);
+	for (const Planet& planet : planets()) {
+		const Meters along =
+			glm::normalize(Frame(planet, placeToward(planet, onEdge)).toMeters(placeToward(planet, onEdge + glm::dvec3{1e-8, 0.0, 0.0})));
+		for (int turned = 0; turned < 60; ++turned) {
+			const double turn = between(random, 0.0, 6.3);
+			const double across = along.y * std::cos(turn) - along.x * std::sin(turn);
+			if (std::abs(across) < 0.05) {
+				continue; // all but along the wall
+			}
+			const double half = turned % 2 == 0 ? 0.1 : -0.1;
+			const double corner = half * (along.x * std::cos(turn) + along.y * std::sin(turn)) / across;
+			expectThrough(planet, turn, 0.0, corner - between(random, 0.2985, 0.3012), 0.20);
+			expectThrough(planet, turn, 0.0, corner - between(random, 0.5988, 0.6015), 0.20);
+		}
+	}
+}
+
+// This way turns straight round at a corner in the open. The path has to say where, or it is shorter than its cost.
+TEST(GlobePathQuery, StraightBack) {
+	const Planet			   planet(kEarthRadiusMillimeters);
+	const Frame				   frame(planet, placeToward(planet, glm::dvec3{1.0, -1.0, 0.0}));
+	const globe::PatchableMesh mesh = meshOf(
+		planet,
+		{outline(frame, {{0.4, -6}, {0.36, -0.85}, {-6, -0.8}}, false, 1),
+		 outline(frame, {{-6, -0.8}, {0.36, -0.85}, {0.4, 6}}, false, 1),
+		 outline(frame, {{0.4, -6}, {6, -0.855}, {0.35, -0.85}}, false, 1),
+		 outline(frame, {{0.35, -0.85}, {6, -0.9}, {0.4, 6}}, false, 1),
+		 outline(frame, {{0.5, -1.3}, {0.5, -1.1}, {-0.7, -1.2}}, true, 14),
+		 outline(frame, {{0.2, -0.4}, {2.4, -2.7}, {0.5, -0.1}}, true, 15)}
+	);
+	const Known		 known{14};
+	const Known		 none;
+	const PathResult path =
+		pathThrough(mesh.view(), frame.toPlace(Meters{1.5, -4.9}), frame.toPlace(Meters{0.5, -1.0}), 450, {&known, &none});
+	ASSERT_TRUE(path.reachable);
+	EXPECT_NEAR(lengthOf(planet, path), path.cost, 5.0);
+}
+
 // Ice tens of kilometres across with next to nothing on it: lines this long must still pass a corner on the right side.
 TEST(GlobePathQuery, BareIce) {
 	constexpr double kSize = 30'000.0;

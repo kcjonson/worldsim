@@ -42,7 +42,9 @@
 //   pastSight(apex, a, b, target)
 //                       too far apart for a bound through [a, b]; the straight distance is the bound
 //   onLine(a, b, point), tieKey(corners, entry, apex)
+//   runsOn(a, b, point) whether the walk a -> b -> point goes straight on at b, which then says nothing
 //   kDoorCornersAreFree whether a door's outline can have a corner out in the open, clear of the walls
+//   kFreeCornerSlackMm  how much less than a disc's radius clear such a corner may be
 
 namespace geometry::nav::search {
 
@@ -220,20 +222,15 @@ namespace geometry::nav::search {
 		return (agentRadiusMm > 0) ? agentRadiusMm * 2 : 0;
 	}
 
-	// Collapse consecutive duplicate points and points collinear with their
-	// neighbours (the middle of three collinear points carries no information).
+	// Collapse consecutive duplicate points and points the walk goes straight on at.
 	template <typename Surface>
 	void appendTaut(std::vector<typename Surface::Point>& out, const typename Surface::Point& p) {
 		if (!out.empty() && out.back() == p) {
 			return;
 		}
-		if (out.size() >= 2) {
-			if (Surface::onLine(out[out.size() - 2], out.back(), p)) {
-				// The last point is redundant: the funnel advances monotonically, so p
-				// extends past it along the same ray.
-				out.back() = p;
-				return;
-			}
+		if (out.size() >= 2 && Surface::runsOn(out[out.size() - 2], out.back(), p)) {
+			out.back() = p;
+			return;
 		}
 		out.push_back(p);
 	}
@@ -388,7 +385,8 @@ namespace geometry::nav::search {
 	// From a wall face the belief crosses, the all-walls width is measured from inside the
 	// wall and bounds nothing, so the pair is measured.
 	//  - At the corner of a wall the belief does not hold, the pair admits when the corner is
-	//    at least the radius from every obstacle edge the belief holds (a free apex).
+	//    at least the radius, less kFreeCornerSlackMm, from every obstacle edge the belief holds
+	//    (a free apex).
 	//  - Else a width search against the belief, capped at the disc's diameter so it reads
 	//    only triangles within one diameter of the apex.
 	// Every triangle asked about is touched, so a patch there restarts the search. A
@@ -506,7 +504,7 @@ namespace geometry::nav::search {
 				};
 				if (corridor::anyAroundVertex(mesh, tri, corner, unheldWall)) {
 					restamp();
-					if (corridor::clearOfObstacles(mesh, blocked, firstVisit, tri, corner, radiusMm, queue)) {
+					if (corridor::clearOfObstacles(mesh, blocked, firstVisit, tri, corner, radiusMm - PathSurface<View>::kFreeCornerSlackMm, queue)) {
 						return true;
 					}
 				}

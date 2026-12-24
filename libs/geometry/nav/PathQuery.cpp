@@ -83,7 +83,8 @@ namespace geometry::nav::search {
 		using Point = Vec2i64;
 		using Spot	= Vec2d;
 
-		static constexpr bool kDoorCornersAreFree = false;
+		static constexpr bool		  kDoorCornersAreFree = false;
+		static constexpr std::int64_t kFreeCornerSlackMm  = 0;
 
 		std::int64_t period;
 		Vec2i64		 origin;
@@ -114,6 +115,8 @@ namespace geometry::nav::search {
 		}
 		static constexpr bool pastSight(const Vec2d&, const Vec2d&, const Vec2d&, const Vec2d&) { return false; }
 		static bool			  onLine(const Vec2i64& a, const Vec2i64& b, const Vec2i64& p) { return orientation(a, b, p) == Orientation::Collinear; }
+		// True of a walk that turns straight back at b as well: it loses b, though its cost counts the way there.
+		static bool			  runsOn(const Vec2i64& a, const Vec2i64& b, const Vec2i64& p) { return onLine(a, b, p); }
 
 		static std::uint64_t tieKey(const std::array<Vec2i64, 3>& corners, const std::array<Vec2i64, 2>& entry, const Vec2d& apex) {
 			const Vec2i64 cornerSum = corners[0] + corners[1] + corners[2];
