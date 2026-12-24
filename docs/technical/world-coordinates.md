@@ -92,7 +92,7 @@ A traced line is smoothed and thinned, and water is first cut where its lines cr
 - **Then the shore is thinned.** A corner may go when no other corner, a border's included, lies in the triangle it makes with its two neighbours. Lines don't cross, so one that crossed the new line would need a corner there, and nothing can cross afterwards. Neighbours never go in the same round, and a number worked out from the place picks which goes first. Corners on a border always stay.
 - **How far a chunk looks.** For its own shores, the sea's included, 8 mm. For the shores past its border, 20 m and 8 mm further than it wants them.
 - Shores are thinned to 1 cm. The game thins to 10 cm today (`kRingSimplifyEpsMm`), and short straight pieces show close up. Step 5 of section 13 times 1 cm on whole chunks, and may raise it.
-- For land edges, a chunk reads about 6 m past its border (20 m today, `kApronTiles`), and thins only its own part, to 1.5 cm. Where an edge leaves the chunk its line ends, and ends always stay. Both chunks get that corner from the same amounts, within centimetres of the border.
+- For land edges, a chunk reads 11 m past its border (20 m today, `kApronTiles`), and thins only its own part, to 1.5 cm. Where an edge leaves the chunk its line ends, and ends always stay. Both chunks get that corner from the same amounts, within centimetres of the border.
 
 ### 2.5 What the ground is drawn from
 
@@ -370,6 +370,7 @@ A chunk is made, loaded, and simulated while anything holds it. It unloads when 
 - A chunk is ready in two steps: first its ground, then the things placed on it. A reader names the step it needs, and tries again next frame if it isn't there.
 - Chunks report changes. Nothing loops over every chunk every frame.
 - The work runs on one queue, on two fewer workers than the machine has threads. A chunk the camera draws starts one second ahead. A job that fails is tried again 30 frames later, then 60, then given up with an error logged.
+- On the globe, a view that pans also holds the ground it gets to in three seconds, and what it has within the distance it goes in four. One that pans back and forth, a second each way, has nothing made again. At 800 m a second that is 106 chunks and 278 MB of ground, against 41 chunks and 107 MB when it stands still.
 - A chunk can unload in the middle of a tick, so no code keeps a pointer to one across a call that moves or destroys something.
 
 ### 9.4 What it costs
@@ -581,6 +582,7 @@ About 400 files name `WorldPoint` or `ChunkCoordinate`, a third of them tests, a
    - Needs: 3. Files: `libs/geometry/globe/`.
 8. **Walk round a pole, in a test scene.** It is a scene in the game's program, on a planet the game generated. The game itself stays on the flat map until step 15.
    - **Kept by the switch:** the code that loads chunks round a mover (`libs/world/world/globe/`), and the code that turns their ground into nav patches (`libs/sim/nav/globe/`). Step 15 puts them behind `ChunkManager` and `NavigationSystem`.
+   - Nav's ground is what each mover sees round him and 16 m more, a disc wherever he has been, as today. It is not whole chunks. A disc goes in once every chunk it needs is made and has its things placed.
    - **Thrown away in step 15:** the scene itself, `apps/world-sim/scenes/walk/`.
    - Faked: he walks his route by a simple loop, trees are stand-ins, the rock is a plain shape, and the camera and its stop are the scene's own. There are no rivers, buildings, needs, tasks, sight, saving, or HUD. Use a planet with land at a pole.
    - The camera goes to a colonist when he is double-clicked, once, and doesn't follow him, as in the game. Double-click him again past the pole and the view jumps to his side, turned to put north up.
@@ -598,8 +600,8 @@ All six run at once. They start when steps 1 to 8 are done and no stop rule has 
 9. **The rest of the ground.** Everything else a chunk holds or answers: its ground at a place, the amounts of every biome, plant density, walking speeds, distance to shore, and the large-scale colour.
    - Proof: a chunk made alone and one made with its neighbours are the same; plant density is the same at 10 and 70 degrees. Perf: step 5's, for the whole chunk.
    - **Kevin sees:** the new ground in the walking scene beside today's, at a shore, a wood's edge, and a desert, close up and far out.
-10. **Rivers, ponds, and landing.** Laid out from places on the globe, in true metres, with rivers that join and wide ones, and joined by step 4's outline. Water is handed to it as closed patches that share their cross cuts, smoothed first. It takes over from `RiverNetwork2D`, `PondNetwork2D`, `PlanetSampler`, `SpawnSite`, and `LandingSite`, which step 15 deletes.
-    - Proof: river widths and pond sizes measured on the globe at several latitudes; no line where two rivers join or meet the sea; landings at several latitudes come down beside water. Perf: step 5's, with the planet's own rivers and ponds.
+10. **Rivers, ponds, and landing.** Laid out from places on the globe, in true metres, with rivers that join and wide ones, and joined by step 4's outline. Water is handed to it as closed patches that share their cross cuts, smoothed first. A river is split where it gets 1.2 m wide: what is narrower can be waded, and goes in apart from the rest (`ChunkGroundArgs::wadedWater`), so that nav can tell the two. Rivers whose tile is a pole meet to one side of it and keep 10 m of dry ground between their banks and the pole (section 8.2). A stream that might come nearer is left out. A chunk's own water leaves out rivers under a wetland, as the ground has water there anyway, but the landing search still goes by them. It takes over from `RiverNetwork2D`, `PondNetwork2D`, `PlanetSampler`, `SpawnSite`, and `LandingSite`, which step 15 deletes.
+    - Proof: river widths and pond sizes measured on the globe at several latitudes; no line where two rivers join or meet the sea; landings at several latitudes come down beside water; the widest river goes past both poles. Perf: step 5's, with the planet's own rivers and ponds.
     - **Kevin sees:** a river joining another and running into the sea, in the walking scene.
 11. **The view can turn.** Drawing, sorting, clipping, and selecting follow the camera's turn, and each chunk is drawn turned from its own frame.
     - Proof: walls, light, order, and box selection are right at several turns.

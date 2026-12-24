@@ -1,10 +1,15 @@
 #include "assets/figure/GarmentPicture.h"
 
+#include "assets/ConvexFill.h"
 #include "assets/StrokeBands.h"
+#include "assets/ViewProjection.h"
 #include "assets/figure/FigureCloth.h"
+#include "assets/figure/FigureGarments.h"
 #include "assets/figure/FigureHead.h"
+#include "assets/figure/FigureLoft.h"
+#include "assets/figure/FigurePose.h"
+#include "assets/figure/FigureRings.h"
 #include "assets/figure/GarmentCut.h"
-#include "assets/figure/GarmentPictureParts.h"
 #include "assets/figure/GarmentSlots.h"
 #include "assets/figure/HeadCloth.h"
 
@@ -44,7 +49,131 @@ namespace assets {
 		constexpr float kWholeRowsTo = 24.0F;
 		// Pixels: a hollow in a cloth's edge this deep on average is not seen filled in.
 		constexpr float kOutlineHollow = 0.15F;
-		constexpr float kPatchRimWidth = 0.008F;
+
+		/// In painting order.
+		enum class PictureLayer : uint8_t { Leg, Skirt, Trunk, Arm, Hand, Foot, Head, Over };
+
+		/// One piece of a garment in its picture. Every piece's rims are painted first, then the inside of every piece, then the
+		/// pieces by layer: a sleeve runs on into a shirt with no line across it, and what shows in a collar is the back's inside.
+		struct PicturePiece {
+			PictureLayer	  layer = PictureLayer::Trunk;
+			size_t			  side = kLeftSide;
+			std::vector<Ring> rims;
+			TriangleWork	  inside;
+			TriangleWork	  outside;
+		};
+
+		/// The nobody a garment is on.
+		struct PictureStand {
+			const FigureDef&				figure; ///< cut for the picture's one level
+			const FigureBody&				body;
+			const FigureWorn&				worn;
+			const FigurePose&				pose;
+			std::span<const FigurePartSpan> spans;
+			std::span<const LoftSpec>		specs; ///< by part, with every key a bone has
+			std::span<const DressedPart>	dressed;
+			const FigureGarments&			garments;
+			const ClipDef&					clip;
+			ViewProjection					projection;
+			const ViewConfig&				view;
+			float							pixelsPerMeter = 0.0F;
+			float							rimWidth = 0.0F;
+			float							hollow = 0.0F; ///< metres: an edge this far off on average is not seen to be
+			RingShares&						ringShares;
+			float							insideShade = 1.0F; ///< the inside of a back, of its colour
+
+			[[nodiscard]] LoftDetail loftDetail() const {
+				return {
+					.roundEndRings = figure.tessellation.roundEndRings.front(),
+					.midStations = figure.tessellation.midStations.front(),
+				};
+			}
+		};
+
+		/// Joins a convex ring to one it is beside, when what that takes in between them is no deeper than `hollow` on average,
+		/// and leaves out the corners that are nearer than that to the line past them. False when it is deeper.
+		bool joinRing(std::vector<glm::vec2>& ring, std::span<const glm::vec2> next, float hollow) {
+			Ring both(ring.begin(), ring.end());
+			both.insert(both.end(), next.begin(), next.end());
+			both = hullOf(std::move(both));
+			if (both.size() < 3) {
+				return false;
+			}
+			const Box	box = boxOf(both);
+			const float slack = hollow * glm::distance(box.low, box.high);
+			if (std::abs(signedArea(both)) - std::abs(signedArea(ring)) - std::abs(signedArea(next)) > slack) {
+				return false;
+			}
+			const auto held = [&both](size_t corner) {
+				const std::array around = {both[(corner + both.size() - 1) % both.size()], both[corner], both[(corner + 1) % both.size()]};
+				return std::abs(signedArea(around)) * 2.0F / std::max(glm::distance(around[0], around[2]), 1.0e-6F);
+			};
+			while (both.size() > 3) {
+				size_t least = 0;
+				for (size_t corner = 1; corner < both.size(); ++corner) {
+					least = held(corner) < held(least) ? corner : least;
+				}
+				if (held(least) >= hollow / 2.0F) {
+					break;
+				}
+				both.erase(both.begin() + static_cast<std::ptrdiff_t>(least));
+			}
+			ring.assign(both.begin(), both.end());
+			return true;
+		}
+
+		/// Gives a piece the outlines round `hulls`.
+		void addRims(std::span<const std::vector<glm::vec2>> hulls, const PictureStand& stand, PicturePiece& piece) {
+			std::vector<std::vector<glm::vec2>> joined;
+			for (const std::vector<glm::vec2>& hull : hulls) {
+				if (std::ranges::none_of(joined, [&](std::vector<glm::vec2>& other) { return joinRing(other, hull, stand.hollow); })) {
+					joined.push_back(hull);
+				}
+			}
+			for (const std::vector<glm::vec2>& hull : joined) {
+				piece.rims.push_back(grown(hull, stand.rimWidth));
+			}
+		}
+
+		/// Paints a stretch of a loft in one colour.
+		void addLoft(PicturePiece& piece, const PictureStand& stand, const LoftSpec& spec, float from, float to, const StandOff& standOff, cedar::Color color) {
+			const LoftGeometry					geometry = loftGeometry(spec, from, to, standOff, stand.loftDetail(), stand.ringShares);
+			std::vector<std::vector<glm::vec2>> hulls;
+			for (size_t ring = 0; ring + 1 < geometry.rings.size(); ++ring) {
+				Ring both;
+				for (const std::vector<glm::vec3>& points : {geometry.rings[ring], geometry.rings[ring + 1]}) {
+					for (const glm::vec3 point : points) {
+						both.push_back(projectToView(point, stand.projection));
+					}
+				}
+				both = hullOf(std::move(both));
+				if (hulls.empty() || !joinRing(hulls.back(), both, stand.hollow)) {
+					hulls.emplace_back(both.begin(), both.end());
+				}
+			}
+			addRims(hulls, stand, piece);
+			for (const std::vector<glm::vec2>& hull : hulls) {
+				appendConvexFill(hull, color, piece.outside);
+			}
+		}
+
+		/// Paints marks on a loft.
+		void addDecals(PicturePiece& piece, const PictureStand& stand, const LoftSpec& spec, const StandOff& standOff, std::span<const GarmentDecalDef> decals) {
+			for (const DecalShape& shape : placeDecals({
+					 .spec = spec,
+					 .standOff = standOff,
+					 .decals = decals,
+					 .colors = stand.worn.colors,
+					 .from = standOff.from,
+					 .to = standOff.to,
+					 .pixelsPerMeter = stand.pixelsPerMeter,
+					 .view = stand.projection,
+				 })) {
+				cedar::TessellatedMesh line;
+				appendOpenStroke(shape.points, shape.color, stand.view.lineWidthMeters(shape.width, stand.pixelsPerMeter), 0.0F, line);
+				piece.outside.append(line);
+			}
+		}
 
 		/// `figure` with one detail level: the fewest columns of cloth, since a picture is flat, no more rows than its places
 		/// down a body, and all else as `level` has it.
@@ -155,7 +284,9 @@ namespace assets {
 			std::vector<PicturePiece>& pieces
 		) {
 			PicturePiece piece{.layer = layerOf(slot), .side = side};
-			const auto	 wrap = [&](size_t firstRow, size_t rowCount, bool inside) {
+			// A trunk's front joined over its rows would close its neck, and joinRows below knows a hollow.
+			const JoinedPatches whole = slot == GarmentSlot::Head ? JoinedPatches::All : JoinedPatches::AlongRows;
+			const auto			wrap = [&](size_t firstRow, size_t rowCount, bool inside) {
 				WrappedCloth cloth = wrapCloth({
 					.cut = cut,
 					.firstRow = firstRow,
@@ -165,7 +296,7 @@ namespace assets {
 					.view = stand.projection,
 					.colors = stand.worn.colors,
 					.keepFarSide = inside,
-					.wholeRows = stand.pixelsPerMeter <= kWholeRowsTo,
+					.joined = stand.pixelsPerMeter <= kWholeRowsTo ? whole : JoinedPatches::None,
 					.ball = slot == GarmentSlot::Head,
 					.hollow = stand.hollow,
 				});
@@ -212,9 +343,6 @@ namespace assets {
 			std::optional<BodySkirt>  skirt;
 			const std::vector<float>* skirtRows = nullptr;
 			for (const FigureHang& hang : stand.garments.hangs) {
-				if (hang.cloth == nullptr) {
-					continue;
-				}
 				skirt = BodySkirt{
 					.surface = surfaceOf(hang, loftOf(hang, stand.pose, torso.exponent), &torso, stand.figure, stand.body),
 					.overlap = bodyFootOn(hang, stand.figure, stand.body),
@@ -268,6 +396,32 @@ namespace assets {
 			}
 		}
 
+		PictureLayer layerOf(const SkeletonDef& skeleton, const FigurePartSpan& span) {
+			if (!span.limb.has_value()) {
+				return PictureLayer::Trunk;
+			}
+			const bool arm = skeleton.limbs[*span.limb].mount == skeleton.spineTopJoint;
+			return span.limbBone < 2 ? (arm ? PictureLayer::Arm : PictureLayer::Leg) : (arm ? PictureLayer::Hand : PictureLayer::Foot);
+		}
+
+		void addPlatesAndShells(const PictureStand& stand, std::vector<PicturePiece>& pieces) {
+			for (size_t part = 0; part < stand.spans.size(); ++part) {
+				const DressedPart& dressed = stand.dressed[part];
+				PicturePiece	   piece{.layer = layerOf(stand.figure.skeleton, stand.spans[part]), .side = stand.spans[part].side};
+				for (const PartStretch& stretch : dressed.stretches) {
+					if (const PartLayer& layer = dressed.layers[stretch.layer]; layer.worn != nullptr) {
+						addLoft(piece, stand, stand.specs[part], stretch.from, stretch.to, layer.standOff, layer.color);
+					}
+				}
+				for (const PartShell& shell : dressed.shells) {
+					addDecals(piece, stand, stand.specs[part], shell.standOff, shell.def->decals);
+				}
+				if (!piece.outside.indices.empty()) {
+					pieces.push_back(std::move(piece));
+				}
+			}
+		}
+
 		void addCapsAndPacks(const PictureStand& stand, std::vector<PicturePiece>& pieces) {
 			for (const FigureCap& cap : stand.garments.caps) {
 				PicturePiece& piece = pieces.emplace_back(PicturePiece{.layer = PictureLayer::Over});
@@ -284,7 +438,7 @@ namespace assets {
 				spec.roundStart = false;
 				spec.roundEnd = false;
 				addLoft(piece, stand, spec, pack.from, pack.to, {}, pack.color);
-				addDecals(piece, stand, spec, {}, pack.trim, pack.from, pack.to);
+				addDecals(piece, stand, spec, {.from = pack.from, .to = pack.to}, pack.trim);
 			}
 		}
 
@@ -378,96 +532,6 @@ namespace assets {
 
 	} // namespace
 
-	bool joinRing(std::vector<glm::vec2>& ring, std::span<const glm::vec2> next, float hollow) {
-		Ring both(ring.begin(), ring.end());
-		both.insert(both.end(), next.begin(), next.end());
-		both = hullOf(std::move(both));
-		if (both.size() < 3) {
-			return false;
-		}
-		const Box	box = boxOf(both);
-		const float slack = hollow * glm::distance(box.low, box.high);
-		if (std::abs(signedArea(both)) - std::abs(signedArea(ring)) - std::abs(signedArea(next)) > slack) {
-			return false;
-		}
-		const auto held = [&both](size_t corner) {
-			const std::array around = {both[(corner + both.size() - 1) % both.size()], both[corner], both[(corner + 1) % both.size()]};
-			return std::abs(signedArea(around)) * 2.0F / std::max(glm::distance(around[0], around[2]), 1.0e-6F);
-		};
-		while (both.size() > 3) {
-			size_t least = 0;
-			for (size_t corner = 1; corner < both.size(); ++corner) {
-				least = held(corner) < held(least) ? corner : least;
-			}
-			if (held(least) >= hollow / 2.0F) {
-				break;
-			}
-			both.erase(both.begin() + static_cast<std::ptrdiff_t>(least));
-		}
-		ring.assign(both.begin(), both.end());
-		return true;
-	}
-
-	void addRims(std::span<const std::vector<glm::vec2>> hulls, const PictureStand& stand, PicturePiece& piece) {
-		std::vector<std::vector<glm::vec2>> joined;
-		for (const std::vector<glm::vec2>& hull : hulls) {
-			if (std::ranges::none_of(joined, [&](std::vector<glm::vec2>& other) { return joinRing(other, hull, stand.hollow); })) {
-				joined.push_back(hull);
-			}
-		}
-		for (const std::vector<glm::vec2>& hull : joined) {
-			piece.rims.push_back(grown(hull, stand.rimWidth));
-		}
-	}
-
-	void addLoft(PicturePiece& piece, const PictureStand& stand, const LoftSpec& spec, float from, float to, const StandOff& standOff, cedar::Color color) {
-		const LoftGeometry					geometry = loftGeometry(spec, from, to, standOff, stand.loftDetail(), stand.ringShares);
-		std::vector<std::vector<glm::vec2>> hulls;
-		for (size_t ring = 0; ring + 1 < geometry.rings.size(); ++ring) {
-			Ring both;
-			for (const std::vector<glm::vec3>& points : {geometry.rings[ring], geometry.rings[ring + 1]}) {
-				for (const glm::vec3 point : points) {
-					both.push_back(projectToView(point, stand.projection));
-				}
-			}
-			both = hullOf(std::move(both));
-			if (hulls.empty() || !joinRing(hulls.back(), both, stand.hollow)) {
-				hulls.emplace_back(both.begin(), both.end());
-			}
-		}
-		addRims(hulls, stand, piece);
-		for (const std::vector<glm::vec2>& hull : hulls) {
-			appendConvexFill(hull, color, piece.outside);
-		}
-	}
-
-	void addDecals(
-		PicturePiece& piece, const PictureStand& stand, const LoftSpec& spec, const StandOff& standOff, std::span<const GarmentDecalDef> decals, float from, float to
-	) {
-		for (const DecalShape& shape : placeDecals({
-				 .spec = spec,
-				 .standOff = standOff,
-				 .decals = decals,
-				 .colors = stand.worn.colors,
-				 .skin = shaded(stand.worn.colors.front(), stand.insideShade),
-				 .from = from,
-				 .to = to,
-				 .pixelsPerMeter = stand.pixelsPerMeter,
-				 .view = stand.projection,
-			 })) {
-			cedar::TessellatedMesh line;
-			if (!shape.fill) {
-				appendOpenStroke(shape.points, shape.color, stand.view.lineWidthMeters(shape.width, stand.pixelsPerMeter), 0.0F, line);
-			} else {
-				appendStarFill(shape.points, shape.color, piece.outside);
-				if (shape.rim) {
-					appendClosedStroke(shape.points, stand.view.outlineColor, stand.view.lineWidthMeters(kPatchRimWidth, stand.pixelsPerMeter), line);
-				}
-			}
-			piece.outside.append(line);
-		}
-	}
-
 	cedar::TessellatedMesh
 	buildGarmentPicture(const GarmentDef& garment, std::span<const cedar::Color> colors, const FigureDef& figure, uint8_t level, const ViewConfig& view) {
 		const ClipDef* stand = figure.clip(kStandClip);
@@ -482,7 +546,7 @@ namespace assets {
 		const std::span<const FigureWorn>	 outfit(&worn, 1);
 		const FigureBody					 body = resolveBody(flat, flat.body.base);
 		const float							 pixelsPerMeter = flat.detailLevels.front();
-		const bool							 onlyPack = !cut->packs.empty() && cut->pieces.empty() && cut->hangs.empty() && cut->caps.empty() && cut->slots.empty() && !cut->cover.has_value();
+		const bool							 onlyPack = !cut->packs.empty() && cut->plates.empty() && cut->caps.empty() && cut->slots.empty();
 		const FigurePose					 pose = poseStand(flat, body, *stand, onlyPack);
 		const std::vector<FigurePartSpan>	 spans = figurePartSpans(flat.skeleton, pose);
 		const std::vector<LoftSpec>			 specs = specsOf(flat, body, pose, spans);
@@ -510,7 +574,7 @@ namespace assets {
 			.insideShade = std::pow(figure.shade, kInsideShades),
 		};
 		std::vector<PicturePiece> pieces;
-		addMeasuredPieces(on, pieces);
+		addPlatesAndShells(on, pieces);
 		addSlots(on, pieces);
 		addCapsAndPacks(on, pieces);
 		std::ranges::stable_sort(pieces, {}, &PicturePiece::layer);

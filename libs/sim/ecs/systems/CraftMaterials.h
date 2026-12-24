@@ -1,0 +1,98 @@
+#pragma once
+
+// Which one material a craft with a choice of them ("4 of any cloth") is made of. The goal system and the crafting
+// dialog read the same answer, so what the player is told is short is what the station waits on. See
+// /docs/technical/crafting-provisioning-architecture.md (Recipes with a choice of material).
+
+#include "ColonyHarvest.h"
+
+#include "../ClaimIndex.h"
+#include "../EntityID.h"
+#include "../PlaceKey.h"
+
+#include <world/coordinates/WorldPoint.h>
+
+#include <queries/QueryEvaluator.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <optional>
+#include <unordered_map>
+#include <vector>
+
+namespace assets {
+	struct RecipeDef;
+}
+
+namespace ecs {
+
+	class World;
+
+	/// How much of each material the colony has and what is promised of it, as one poll or refresh finds it. Each part is
+	/// read when first asked about, so a colony whose recipes offer no choice pays for the claims alone.
+	class CraftMaterials {
+	  public:
+		explicit CraftMaterials(World& ecsWorld);
+
+		/// Whether the next unit of `recipe` at `station` could be finished in `item`: the station lacks none, a colonist
+		/// can cut it, or what those who can get to the station can bring of it covers what is lacking and what every other
+		/// craft made of it, and every building site that takes it, still waits for of the same goods. A storage container's
+		/// minimum may be used up. What a crafting station holds is that station's.
+		[[nodiscard]] bool enough(EntityID station, const assets::RecipeDef& recipe, uint32_t item);
+
+		/// Whether there would be enough with a way to all of it: what is short is only out of reach, for now.
+		[[nodiscard]] bool enoughOnceReached(EntityID station, const assets::RecipeDef& recipe, uint32_t item);
+
+		/// `quantity` units of `item` are about to leave `station` for the ground by it, or storage there: they count from now
+		/// on, so a station read later in the same poll has them.
+		void puttingOut(EntityID station, uint32_t item, uint32_t quantity);
+
+		[[nodiscard]] const ClaimIndex& claims() const { return claimIndex; }
+
+	  private:
+		/// Shared units in one place, less those somebody is on his way for by their ids: a pile or a storage container some
+		/// member knows, a member's hands and pack, one laid by to sleep included, or beside a station that puts them out.
+		struct Goods {
+			uint32_t		  quantity = 0;
+			PlaceKey		  key;
+			world::WorldPoint at;
+			bool			  everyoneKnows = false; ///< a storage container's, or a station's; a pile each has to know himself
+			EntityID		  carrier = kInvalidEntity;
+		};
+
+		/// What a destination could be brought of an item.
+		struct Units {
+			uint32_t		  reached = 0;	  ///< one of the destination's crew has them, or can get to them, as far as is known
+			uint32_t		  outOfReach = 0;
+			std::vector<bool> which;		  ///< by index in goodsOf, those reached
+		};
+
+		/// Those who can get to a destination (AIDecisionSystem::listWhoCanSupply). Stations with the same ones share it, so
+		/// a colony on one ground counts an item once however many it has.
+		struct Crew {
+			std::vector<EntityID>				members; // by id
+			std::unordered_map<uint32_t, Units> unitsOf;
+		};
+
+		[[nodiscard]] std::vector<Goods>& goods(uint32_t item);
+		[[nodiscard]] Crew&				  crew(EntityID destination, world::WorldPoint at);
+		[[nodiscard]] const Units&		  units(EntityID destination, world::WorldPoint at, uint32_t item);
+		/// Units of `item` the other crafts settled on it, or that take nothing else, and the building sites still lack. With
+		/// `from`, only those that could be brought some of the goods it reached: the rest take none of them.
+		[[nodiscard]] uint32_t promisedElsewhere(EntityID station, uint32_t item, const Units* from);
+
+		World&														world;
+		ClaimIndex													claimIndex;
+		std::optional<ColonyHarvest>								harvest;
+		std::optional<std::vector<queries::KnownStorageContainer>> stores;
+		std::unordered_map<uint32_t, std::vector<Goods>>			goodsOf;
+		std::deque<Crew>											crews; // a reference to one outlives the next's arrival
+		std::unordered_map<EntityID, std::size_t>					crewOf;
+	};
+
+	/// `item` is on its way to `station` or has reached it: a unit that hadn't settled, and may settle on it, is made of it
+	/// from here on, and no other station's unit may settle on it until the goal system next finds there is enough for both.
+	void settleMaterial(World& world, EntityID station, uint32_t item);
+
+} // namespace ecs

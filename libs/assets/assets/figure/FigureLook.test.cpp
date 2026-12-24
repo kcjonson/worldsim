@@ -4,7 +4,6 @@
 
 #include "assets/AssetRegistry.h"
 #include "assets/AssetRegistry.test.h"
-#include "assets/RecipeRegistry.h"
 
 #include <cedar/utils/Log.h>
 
@@ -29,7 +28,7 @@ namespace assets {
 				write("Cape", R"(<label>Cape</label><assetType>garment</assetType><category>Clothing</category>
 					<item><stackSize>1</stackSize><mass>1</mass></item>
 					<garment fits="Human" wornIn="Neck" materialGroup="cloth"><color name="main"/>
-					<piece bone="torso" from="0" to="1" standOff="0.01"/></garment>)");
+					<plate bone="torso" from="0" to="1" standOff="0.01"/></garment>)");
 				write("BagOfRags", "<assetType>simple</assetType><item/><placement><groups><group>cloth</group></groups></placement>");
 				load();
 				ASSERT_NE(registry.getDefinition("Human")->figure, nullptr);
@@ -126,22 +125,6 @@ namespace assets {
 		EXPECT_FALSE(holds(denim, "RustLinen"));
 		EXPECT_EQ(registry.getDefinition("Shirt")->detailLevels, registry.getDefinition("Human")->figure->detailLevels);
 		EXPECT_NE(registry.getSilhouette(denim), nullptr) << "for its outline and its hit area";
-	}
-
-	// A craft has no material to give, so a mod whose recipe makes a garment is told when the recipe loads.
-	TEST_F(FigureLookTest, ARecipeThatMakesAGarmentLoadsWithAWarning) {
-		const test_support::TempFolder recipes{"figure-look-recipes"};
-		const auto					   recipe = [&](const std::string& name, const std::string& output) {
-			std::ofstream(recipes.path() / (name + ".xml")) << "<RecipeDef><defName>" << name << "</defName><outputs><output thing=\"" << output
-															<< "\"/></outputs><workAmount>1</workAmount></RecipeDef>";
-		};
-		recipe("SewCape", "Cape");
-		recipe("WeaveDenim", "BlueDenim");
-		const std::vector<std::string> lines =
-			magentaLines([&] { EXPECT_TRUE(RecipeRegistry::Get().loadRecipesFromFolder(recipes.path())); });
-		ASSERT_EQ(lines.size(), 1U);
-		EXPECT_NE(lines[0].find("\"SewCape\"> makes the garment Cape"), std::string::npos) << lines[0];
-		RecipeRegistry::Get().clear();
 	}
 
 } // namespace assets

@@ -545,6 +545,8 @@ namespace queries {
 			bool hasStorageContainerRows = false;
 			/// A `<from kind>` row naming a mover, whose sightings move no memory version.
 			bool hasMoverRows = false;
+			/// Some row looks for beds, so where the creature stands is ground to sleep on.
+			bool seeksBeds = false;
 			/// A weighted pick of alike candidates drawn from one `place="around"` row: with no alternates asked, the first
 			/// that survives is the pick.
 			bool drawsToFirstSurvivor = false;

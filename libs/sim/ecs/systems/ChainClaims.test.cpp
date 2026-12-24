@@ -27,6 +27,8 @@
 #include "../components/Memory.h"
 #include "../components/Movement.h"
 #include "../components/Needs.h"
+#include "../components/ClothesChange.h"
+#include "../components/LaidByPack.h"
 #include "../components/Packaged.h"
 #include "../components/PlayerControlled.h"
 #include "../components/ResourceStack.h"
@@ -38,6 +40,7 @@
 #include "../components/Task.h"
 #include "../components/Traits.h"
 #include "../components/Transform.h"
+#include "../components/UniqueItem.h"
 #include "../components/WorkQueue.h"
 #include "FootprintRectangle.test.h"
 #include "AIDecisionSystem.h"
@@ -50,6 +53,7 @@
 #include "ObtainableTools.h"
 #include "ColonyStock.h"
 #include "ConstructionSystem.h"
+#include "CraftMaterials.h"
 #include "CraftingGoalSystem.h"
 #include "FootprintRectangle.test.h"
 #include "MovementSystem.h"
@@ -301,7 +305,7 @@ namespace ecs::test {
 			assets::RecipeDef recipe;
 			recipe.defName = "Recipe_" + item;
 			recipe.label = recipe.defName;
-			recipe.inputs.push_back({item, 0, count});
+			recipe.inputs.push_back({item, count});
 			recipe.workAmount = assets::kTestRecipeWorkAmount;
 			assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 			world->addComponent<WorkQueue>(station).addJob(recipe.defName, 1);
@@ -3092,7 +3096,7 @@ namespace ecs::test {
 	TEST_F(ChainFlowTest, MultiUnitCraftWithFetchedAndHarvestedInputsCompletes) {
 		// Longer than the goal systems' poll, which finds the first unit under way with nothing left to bring.
 		constexpr float kCraftWork = 200.0F;
-		const EntityID	station = makeStation({0.0F, 6.0F}, {{"Stone", 0, 2}, {"Stick", 0, 2}}, 2, "Berry", kCraftWork);
+		const EntityID	station = makeStation({0.0F, 6.0F}, {{"Stone", 2}, {"Stick", 2}}, 2, "Berry", kCraftWork);
 		const glm::vec2 pilePos{3.0F, 0.0F};
 		const EntityID	pile = makePile(pilePos, stoneId, 10);
 		const EntityID	colonist = createColonist({0.0F, 0.0F});
@@ -3121,7 +3125,7 @@ namespace ecs::test {
 	// colonist fetches instead of idling with a need and a known source.
 	TEST_F(ChainFlowTest, AnInputOffersBothItsBushAndAKnownPile) {
 		ai->setSourceRegrowthCallback([](uint32_t, world::WorldPoint, double) { return std::optional<double>{1.0e9}; });
-		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stick", 0, 2}}, 1);
+		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stick", 2}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		remember(colonist, {-3.0F, 0.0F}, "StickBush", assets::CapabilityType::Harvestable);
 
@@ -3318,7 +3322,7 @@ namespace ecs::test {
 	// second from fetching what the first is bringing: the station gets exactly three, the pile loses
 	// exactly three, and nobody is left holding a fourth.
 	TEST_F(ChainFlowTest, TwoColonistsServingOneGoalNeverOverDeliver) {
-		const EntityID	station = makeStation({0.0F, 6.0F}, {{"Stone", 0, 3}}, 1);
+		const EntityID	station = makeStation({0.0F, 6.0F}, {{"Stone", 3}}, 1);
 		const glm::vec2 pilePos{3.0F, 0.0F};
 		const EntityID	pile = makePile(pilePos, stoneId, 10);
 		const EntityID	first = createColonist({0.0F, 0.0F});
@@ -3341,7 +3345,7 @@ namespace ecs::test {
 	// Two colonists, one bush, a craft short two sticks: the first cut's expected yield covers the need,
 	// so the second does not cut too.
 	TEST_F(ChainFlowTest, TwoColonistsDoNotBothCutWhatOneCutCovers) {
-		makeStation({0.0F, 6.0F}, {{"Stick", 0, 2}}, 1);
+		makeStation({0.0F, 6.0F}, {{"Stick", 2}}, 1);
 		const EntityID first = createColonist({0.0F, 0.0F});
 		const EntityID second = createColonist({0.5F, 0.0F});
 		for (EntityID colonist : {first, second}) {
@@ -3458,7 +3462,7 @@ namespace ecs::test {
 
 	// The storage container's priority keeps its goods from no craft, and nothing hauls back what the craft took.
 	TEST_F(CraftFromStorageTest, MaterialOnlyInStorageIsFetchedAndTheCraftFinishes) {
-		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stone", 0, 3}, {"Stick", 0, 1}}, 2);
+		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stone", 3}, {"Stick", 1}}, 2);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		const EntityID stones = storageHolding({3.0F, 0.0F}, "Stone", 8, {colonist}, StoragePriority::Critical);
 		const EntityID sticks = storageHolding({-3.0F, 0.0F}, "Stick", 2, {colonist}, StoragePriority::Low);
@@ -3478,7 +3482,7 @@ namespace ecs::test {
 	// Loose or stored, the nearer goes first, and either is taken before a slow cut nearer than both.
 	TEST_F(CraftFromStorageTest, LooseAndStoredMaterialBothServeNearestFirst) {
 		registerHarvestable("SlowStickBush", "Stick", 2, 3, /*durability=*/200.0F);
-		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stick", 0, 4}}, 1);
+		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stick", 4}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		const EntityID container = storageHolding({4.0F, 0.0F}, "Stick", 2, {colonist});
 		const EntityID pile = makePile({-20.0F, 0.0F}, stickId, 5);
@@ -3498,7 +3502,7 @@ namespace ecs::test {
 	}
 
 	TEST_F(CraftFromStorageTest, ANearerPileGoesBeforeStorage) {
-		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stick", 0, 2}}, 1);
+		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stick", 2}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		const EntityID container = storageHolding({20.0F, 0.0F}, "Stick", 2, {colonist});
 		makePile({4.0F, 0.0F}, stickId, 2);
@@ -3509,8 +3513,8 @@ namespace ecs::test {
 
 	// Three stones for two stations that want two each: no unit is promised twice, and none is lost.
 	TEST_F(CraftFromStorageTest, TwoColonistsAndTwoStationsNeverClaimTheSameStoredUnits) {
-		const EntityID west = makeStation({-5.0F, 6.0F}, {{"Stone", 0, 2}}, 1);
-		const EntityID east = makeStation({5.0F, 6.0F}, {{"Stone", 0, 2}}, 1);
+		const EntityID west = makeStation({-5.0F, 6.0F}, {{"Stone", 2}}, 1);
+		const EntityID east = makeStation({5.0F, 6.0F}, {{"Stone", 2}}, 1);
 		const EntityID first = createColonist({0.0F, 0.0F});
 		const EntityID second = createColonist({0.5F, 0.0F});
 		const EntityID container = storageHolding({0.0F, -4.0F}, "Stone", 3, {first, second});
@@ -3533,7 +3537,7 @@ namespace ecs::test {
 
 	// What nobody has seen is nobody's to fetch.
 	TEST_F(CraftFromStorageTest, AnUnknownStorageContainerServesNothing) {
-		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stone", 0, 2}}, 1);
+		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stone", 2}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		const EntityID unseen = storageHolding({3.0F, 0.0F}, "Stone", 5, {});
 		EXPECT_FALSE(runUntil([&] { return hauling(colonist); }, 300));
@@ -3551,7 +3555,7 @@ namespace ecs::test {
 	// A minimum is what the colony refills to, not what it keeps: the craft empties a storage container standing at its
 	// minimum, and that alone opens the cuts that bring it back up.
 	TEST_F(CraftFromStorageTest, AStorageContainerAtItsMinimumFeedsTheCraftAndIsFilledAgain) {
-		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stick", 0, 4}}, 1);
+		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stick", 4}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		const EntityID container = storageHolding({3.0F, 0.0F}, "Stick", 4, {colonist});
 		setMinimum(container, "Stick", 4);
@@ -3584,7 +3588,7 @@ namespace ecs::test {
 
 	// Goods for another storage container leave the minimum. So do goods whose goal is gone: nothing wants them now.
 	TEST_F(CraftFromStorageTest, OnlyGoodsForStorageOrForNothingLeaveTheMinimum) {
-		const EntityID	station = makeStation({0.0F, 6.0F}, {{"Stone", 0, 2}}, 1);
+		const EntityID	station = makeStation({0.0F, 6.0F}, {{"Stone", 2}}, 1);
 		const EntityID	container = storageHolding({3.0F, 0.0F}, "Stone", 5, {});
 		const auto&		goals = GoalTaskRegistry::Get();
 		ASSERT_TRUE(runUntil([&] {
@@ -3623,7 +3627,7 @@ namespace ecs::test {
 		ASSERT_EQ(claimedUnits(hauler, ClaimKind::SourceQuantity), 5U);
 
 		getTask(hauler)->timeSinceEvaluation = -1000.0F; // he keeps the pull rather than take the craft himself
-		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stick", 0, 8}}, 1);
+		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stick", 8}}, 1);
 		const auto& goals = GoalTaskRegistry::Get();
 		const auto	craftOpen = [&] {
 			const GoalTask* craft = goals.getGoalByDestination(station);
@@ -3643,7 +3647,7 @@ namespace ecs::test {
 
 	// A storage container short of its minimum, of the highest priority and beside him, waits for a craft far off.
 	TEST_F(CraftFromStorageTest, FillingAStorageContainerToItsMinimumNeverGoesBeforeACraft) {
-		const EntityID station = makeStation({0.0F, 40.0F}, {{"Stone", 0, 2}}, 1);
+		const EntityID station = makeStation({0.0F, 40.0F}, {{"Stone", 2}}, 1);
 		const EntityID container = storageHolding({2.0F, 0.0F}, "Stick", 0, {}, StoragePriority::Critical);
 		world->getComponent<StorageConfiguration>(container)->setRule(StorageRule{
 			.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Critical, .minAmount = 5
@@ -3667,7 +3671,7 @@ namespace ecs::test {
 	}
 
 	TEST_F(CraftFromStorageTest, AStorageContainerRemovedOnTheWayReleasesTheFetch) {
-		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stone", 0, 2}}, 1);
+		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stone", 2}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		const EntityID container = storageHolding({3.0F, 0.0F}, "Stone", 5, {colonist});
 		ASSERT_TRUE(setsOutToStorage(colonist));
@@ -3683,7 +3687,7 @@ namespace ecs::test {
 	}
 
 	TEST_F(CraftFromStorageTest, GoodsTakenOutOnTheWayAreMadeUpFromElsewhere) {
-		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stone", 0, 3}}, 1);
+		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stone", 3}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		const EntityID near = storageHolding({3.0F, 0.0F}, "Stone", 5, {colonist});
 		const EntityID far = storageHolding({-9.0F, 0.0F}, "Stone", 5, {colonist});
@@ -3700,7 +3704,7 @@ namespace ecs::test {
 	}
 
 	TEST_F(CraftFromStorageTest, AMinimumRaisedOnTheWayOrDuringTheWithdrawHoldsNothingBack) {
-		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stone", 0, 4}}, 1);
+		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stone", 4}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		const EntityID container = storageHolding({3.0F, 0.0F}, "Stone", 5, {colonist});
 		ASSERT_TRUE(setsOutToStorage(colonist));
@@ -3713,7 +3717,7 @@ namespace ecs::test {
 	}
 
 	TEST_F(CraftFromStorageTest, AFetchWithNothingLeftToTakeEndsOnceAndClaimsNothing) {
-		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stone", 0, 4}}, 1);
+		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stone", 4}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		const EntityID container = storageHolding({3.0F, 0.0F}, "Stone", 5, {colonist});
 		ASSERT_TRUE(setsOutToStorage(colonist));
@@ -3729,7 +3733,7 @@ namespace ecs::test {
 
 	// The second of two withdraws lifts nothing: he walks in what the first gave, still claimed.
 	TEST_F(CraftFromStorageTest, AWithdrawThatLiftsNothingKeepsWhatHeCarries) {
-		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stone", 0, 4}}, 1);
+		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stone", 4}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		storageHolding({3.0F, 0.0F}, "Stone", 2, {colonist});
 		const EntityID second = storageHolding({-9.0F, 0.0F}, "Stone", 2, {colonist});
@@ -3744,7 +3748,7 @@ namespace ecs::test {
 	}
 
 	TEST_F(CraftFromStorageTest, ABushBesideHimIsCutBeforeSticksStoredFarOffAreFetched) {
-		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stick", 0, 2}}, 1);
+		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stick", 2}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		const EntityID container = storageHolding({25.0F, 0.0F}, "Stick", 2, {colonist});
 		remember(colonist, {0.0F, 1.0F}, "StickBush", assets::CapabilityType::Harvestable);
@@ -3755,7 +3759,7 @@ namespace ecs::test {
 
 	// The bush costs 186 game seconds; the box 197, of which the withdraw's 30 are 24.
 	TEST_F(CraftFromStorageTest, TheWithdrawsTimeCountsBesideTheWalk) {
-		makeStation({0.0F, 6.0F}, {{"Stick", 0, 2}}, 1);
+		makeStation({0.0F, 6.0F}, {{"Stick", 2}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		storageHolding({2.0F, 3.0F}, "Stick", 2, {colonist});
 		remember(colonist, {0.0F, 1.0F}, "StickBush", assets::CapabilityType::Harvestable);
@@ -4040,14 +4044,14 @@ namespace ecs::test {
 	}
 
 	TEST_F(CraftFromStorageTest, TheLastStoredGoodsKeepTheirHaulWhileHeCarriesThemIn) {
-		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stone", 0, 3}}, 1);
+		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stone", 3}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		storageHolding({3.0F, 0.0F}, "Stone", 3, {colonist});
 		expectHaulServedBy(colonist, "Stone", 3, station, GoalStatus::Available, 1);
 	}
 
 	TEST_F(CraftFromStorageTest, SticksFromTwoStorageContainersComeInOneTrip) {
-		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stick", 0, 4}}, 1);
+		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stick", 4}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		storageHolding({3.0F, 0.0F}, "Stick", 2, {colonist});
 		storageHolding({-3.0F, 0.0F}, "Stick", 2, {colonist});
@@ -4058,7 +4062,7 @@ namespace ecs::test {
 	// Hunger interrupts the walk to the station: he eats, and carries the same goods in, the storage container never
 	// getting them back.
 	TEST_F(CraftFromStorageTest, AFetchInterruptedByANeedResumesWithTheGoods) {
-		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stone", 0, 3}}, 1);
+		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stone", 3}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		const EntityID container = storageHolding({3.0F, 0.0F}, "Stone", 5, {colonist});
 		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
@@ -4074,13 +4078,500 @@ namespace ecs::test {
 
 	// The job is cancelled while its stones are in his hands: they go back to storage, with none lost.
 	TEST_F(CraftFromStorageTest, GoodsFetchedForACancelledJobGoBackToStorage) {
-		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stone", 0, 3}}, 1);
+		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stone", 3}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		const EntityID container = storageHolding({3.0F, 0.0F}, "Stone", 5, {colonist});
 		ASSERT_TRUE(runUntil([&] { return carried(colonist, "Stone") == 3; }));
 		world->getComponent<WorkQueue>(station)->removeJob("Recipe_Flow");
 		ASSERT_TRUE(runUntil([&] { return stored(container, "Stone") == 5; }));
 		EXPECT_EQ(carried(colonist, "Stone") + stored(station, "Stone"), 0U);
+	}
+
+	/// A Coat takes four of any one cloth and comes out made of it. Each cloth is a stack of its own kind; what a station
+	/// puts out lies by it, where everybody has seen it.
+	class ClothCraftTest : public CraftFromStorageTest {
+	  protected:
+		static constexpr uint32_t kCoatCloth = 4;
+
+		void SetUp() override {
+			CraftFromStorageTest::SetUp();
+			registerCloth("ReedCloth", 40);
+			registerCloth("WoolCloth", 40);
+			auto garment = std::make_shared<assets::GarmentDef>();
+			garment->materialGroup = "cloth";
+			assets::AssetDefinition coat;
+			coat.defName = "Coat";
+			coat.label = "Coat";
+			coat.category = assets::ItemCategory::Clothing;
+			coat.capabilities.carryable = assets::CarryableCapability{1};
+			coat.itemProperties = assets::ItemProperties{};
+			coat.itemProperties->stackSize = 1;
+			coat.itemProperties->massKg = 1.0F;
+			coat.garment = std::move(garment);
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(coat));
+			assets::RecipeDef recipe;
+			recipe.defName = "Recipe_Coat";
+			recipe.label = recipe.defName;
+			recipe.workAmount = 50.0F;
+			recipe.inputs = {{.count = kCoatCloth, .group = "cloth"}};
+			recipe.outputs = {{.defName = "Coat", .count = 1}};
+			assets::RecipeRegistry::Get().registerTestRecipe(std::move(recipe));
+			const auto land = [this](Goods goods, world::WorldPoint at, world::WorldPoint) { landings.emplace_back(std::move(goods), at); };
+			ai->setDropResourceCallback(land);
+			actions->setDropResourceCallback(land);
+			world->getSystem<CraftingGoalSystem>().setDropResourceCallback([this](Goods goods, world::WorldPoint at, world::WorldPoint) {
+				putOut[goods.defName()] += goods.quantity();
+				landings.emplace_back(std::move(goods), at);
+			});
+		}
+
+		void TearDown() override {
+			for (auto& [goods, at] : landings) {
+				spend(*world, std::move(goods));
+			}
+			landings.clear();
+			CraftFromStorageTest::TearDown();
+		}
+
+		static void registerCloth(const char* name, uint32_t stackSize) {
+			assets::AssetDefinition cloth;
+			cloth.defName = name;
+			cloth.label = name;
+			cloth.category = assets::ItemCategory::RawMaterial;
+			cloth.placement.groups = {"cloth"};
+			cloth.capabilities.carryable = assets::CarryableCapability{1};
+			cloth.itemProperties = assets::ItemProperties{};
+			cloth.itemProperties->stackSize = stackSize;
+			cloth.itemProperties->massKg = 0.5F;
+			cloth.itemProperties->color.emplace();
+			// A cloth that is its own thing can be somebody's, as a blanket is.
+			if (stackSize == 1) {
+				cloth.capabilities.sleepable = assets::SleepableCapability{};
+			}
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(cloth));
+		}
+
+		static uint32_t id(const char* item) { return assets::AssetRegistry::Get().getDefNameId(item); }
+
+		EntityID tailorsBench(glm::vec2 position, uint32_t coats = 1, const char* only = nullptr) {
+			const EntityID station = world->createEntity();
+			ecs::setPosition(*world, station, kLanding + position);
+			world->addComponent<WorkQueue>(station).addJob("Recipe_Coat", coats, only != nullptr ? id(only) : 0U);
+			world->addComponent<Inventory>(station, Inventory::createForStorage());
+			return station;
+		}
+
+		/// Two cloths are all `colonist` can carry at once, half a coat.
+		void carriesTwo(EntityID colonist) { world->getComponent<Inventory>(colonist)->carryCapacityKg = 1.0F; }
+
+		[[nodiscard]] const CraftingJob& job(EntityID station) { return *world->getComponent<WorkQueue>(station)->getNextJob(); }
+
+		/// Runs until `done`, what the stations put out landing each frame, and says whether a station ever held two cloths.
+		template <typename Done> bool sew(Done done, int maxFrames = 6000) {
+			return runUntil(
+				[&] {
+					for (auto& [goods, at] : std::exchange(landings, {})) {
+						const std::string item = goods.defName();
+						// A unique item has a pile to itself.
+						const uint32_t perPile = goods.uniqueItems().empty() ? goods.quantity() : 1U;
+						while (!goods.empty()) {
+							const EntityID pile = world->createEntity();
+							ecs::setPosition(*world, pile, at);
+							world->addComponent<Appearance>(pile, Appearance{item});
+							ecs::makeLoosePile(*world, pile, at, goods.split(perPile));
+						}
+						for (auto [colonist, memory] : world->view<Memory>()) {
+							memory.rememberWorldEntity(
+								at, id(item.c_str()), static_cast<uint16_t>(1U << static_cast<size_t>(assets::CapabilityType::Carryable))
+							);
+						}
+					}
+					for (auto [station, queue, store] : world->view<WorkQueue, Inventory>()) {
+						mixed = mixed || (store.getQuantity("ReedCloth") > 0 && store.getQuantity("WoolCloth") > 0);
+					}
+					return done();
+				},
+				maxFrames
+			);
+		}
+
+		/// What each coat in the world is made of, in name order.
+		[[nodiscard]] std::vector<std::string> coats() {
+			std::vector<std::string> materials;
+			for (auto [entity, item] : world->view<UniqueItem>()) {
+				if (item.defName == "Coat") {
+					materials.push_back(item.material);
+				}
+			}
+			std::ranges::sort(materials);
+			return materials;
+		}
+
+		/// Units of `item` in the world's stores, packs, hands, and piles.
+		[[nodiscard]] uint32_t everywhere(const char* item) {
+			uint32_t total = 0;
+			for (auto [entity, inventory] : world->view<Inventory>()) {
+				total += availableQuantity(inventory, item);
+			}
+			for (auto [entity, pile] : world->view<ResourceStack>()) {
+				const auto* appearance = world->getComponent<Appearance>(entity);
+				total += appearance != nullptr && appearance->defName == item ? pile.quantity : 0U;
+			}
+			return total;
+		}
+
+		std::vector<std::pair<Goods, world::WorldPoint>> landings;
+		std::map<std::string, uint32_t>					 putOut;
+		bool											 mixed = false;
+	};
+
+	// Three of the near cloth can't make a coat and four of the far one can.
+	TEST_F(ClothCraftTest, SettlesOnAClothItCanFinishWithHoweverNearTheOther) {
+		const EntityID station = tailorsBench({0.0F, 6.0F});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const EntityID reed = storageHolding({1.0F, 0.0F}, "ReedCloth", 3, {colonist});
+		storageHolding({20.0F, 0.0F}, "WoolCloth", 4, {colonist});
+		ASSERT_TRUE(sew([&] { return crafted(station); }));
+		EXPECT_EQ(coats(), std::vector<std::string>{"WoolCloth"});
+		EXPECT_EQ(stored(reed, "ReedCloth"), 3U);
+		EXPECT_TRUE(putOut.empty());
+		EXPECT_TRUE(world->getComponent<Inventory>(station)->items.empty());
+	}
+
+	// Two reeds at hand and two farther off than anyone goes for work make no coat, and the bench doesn't start on them.
+	TEST_F(ClothCraftTest, ClothFartherOffThanAnyoneGoesForWorkIsNotCounted) {
+		const EntityID station = tailorsBench({0.0F, 6.0F});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const EntityID reed = storageHolding({3.0F, 0.0F}, "ReedCloth", 2, {colonist});
+		storageHolding({kWorkDistanceLimitMeters + 100.0F, 0.0F}, "ReedCloth", 2, {colonist});
+		storageHolding({12.0F, 0.0F}, "WoolCloth", 4, {colonist});
+		ASSERT_TRUE(sew([&] { return crafted(station); }));
+		EXPECT_EQ(coats(), std::vector<std::string>{"WoolCloth"});
+		EXPECT_EQ(stored(reed, "ReedCloth"), 2U);
+	}
+
+	// Cloth in the pack of somebody that far off counts while they are bringing it, and not otherwise.
+	TEST_F(ClothCraftTest, ClothInAPackFarOffCountsOnlyOnItsWay) {
+		const EntityID station = tailorsBench({0.0F, 6.0F});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		storageHolding({3.0F, 0.0F}, "ReedCloth", 4, {colonist});
+		const assets::RecipeDef& recipe = *assets::RecipeRegistry::Get().getRecipe("Recipe_Coat");
+		ASSERT_TRUE(sew([&] { return carried(colonist, "ReedCloth") == 4; }));
+		ecs::setPosition(*world, colonist, kLanding + glm::vec2(kWorkDistanceLimitMeters + 100.0F, 0.0F));
+		EXPECT_TRUE(CraftMaterials(*world).enough(station, recipe, id("ReedCloth")));
+		getTask(colonist)->clear();
+		EXPECT_FALSE(CraftMaterials(*world).enough(station, recipe, id("ReedCloth")));
+	}
+
+	// Either would do, so the nearer one settles it as he sets out, and the rest of the coat is the same cloth though the
+	// other is nearer by then.
+	TEST_F(ClothCraftTest, TheFirstClothSetOutForIsTheWholeCoats) {
+		const EntityID station = tailorsBench({0.0F, 6.0F});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		storageHolding({3.0F, 0.0F}, "ReedCloth", 2, {colonist});
+		storageHolding({30.0F, 0.0F}, "ReedCloth", 2, {colonist});
+		const EntityID wool = storageHolding({-8.0F, 0.0F}, "WoolCloth", 4, {colonist});
+		ASSERT_TRUE(runUntil([&] { return running(colonist, "haul_from_container"); }));
+		EXPECT_EQ(job(station).settledMaterial, id("ReedCloth"));
+		EXPECT_TRUE(job(station).openMaterials.empty());
+		ASSERT_TRUE(sew([&] { return crafted(station); }));
+		EXPECT_EQ(coats(), std::vector<std::string>{"ReedCloth"});
+		EXPECT_EQ(stored(wool, "WoolCloth"), 4U);
+		EXPECT_FALSE(mixed);
+	}
+
+	// Seven cloths and no coat: nothing is brought, one goal says what is waited for, and the eighth starts it.
+	TEST_F(ClothCraftTest, BringsNothingUntilThereIsEnoughOfOne) {
+		const EntityID station = tailorsBench({0.0F, 6.0F});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const EntityID reed = storageHolding({3.0F, 0.0F}, "ReedCloth", 3, {colonist});
+		const EntityID wool = storageHolding({-3.0F, 0.0F}, "WoolCloth", 3, {colonist});
+		EXPECT_FALSE(sew([&] { return stored(reed, "ReedCloth") + stored(wool, "WoolCloth") < 6; }, 1500));
+		const auto&		goals = GoalTaskRegistry::Get();
+		const GoalTask* craft = goals.getGoalByDestination(station);
+		ASSERT_NE(craft, nullptr);
+		const auto waits = goals.getChildGoals(craft->id);
+		ASSERT_EQ(waits.size(), 1U);
+		EXPECT_EQ(waits.front()->status, GoalStatus::NoSource);
+		EXPECT_EQ(waits.front()->acceptedDefNameIds, (std::vector<uint32_t>{id("ReedCloth"), id("WoolCloth")}));
+
+		addItem(*world->getComponent<Inventory>(wool), "WoolCloth", 1);
+		ecs::storageChanged(*world);
+		ASSERT_TRUE(sew([&] { return crafted(station); }));
+		EXPECT_EQ(coats(), std::vector<std::string>{"WoolCloth"});
+	}
+
+	// Two reeds are in when the others are taken: the station puts them out and the coat is made of wool.
+	TEST_F(ClothCraftTest, WhenItsClothRunsOutItGivesItUpForOneThatWillDo) {
+		const EntityID station = tailorsBench({0.0F, 6.0F});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		storageHolding({3.0F, 0.0F}, "ReedCloth", 2, {colonist});
+		const EntityID farther = storageHolding({12.0F, 0.0F}, "ReedCloth", 2, {colonist});
+		carriesTwo(colonist);
+		ASSERT_TRUE(sew([&] { return stored(station, "ReedCloth") > 0; }));
+		const uint32_t in = stored(station, "ReedCloth");
+		ASSERT_LT(in, kCoatCloth);
+		takeOut(farther, "ReedCloth", stored(farther, "ReedCloth"));
+		const uint32_t reedLeft = everywhere("ReedCloth");
+		const EntityID wool = storageHolding({30.0F, 0.0F}, "WoolCloth", 4, {colonist});
+		ASSERT_TRUE(sew([&] { return crafted(station); }));
+		EXPECT_EQ(coats(), std::vector<std::string>{"WoolCloth"});
+		EXPECT_EQ(stored(wool, "WoolCloth"), 0U);
+		EXPECT_GE(putOut["ReedCloth"], in);
+		EXPECT_EQ(everywhere("ReedCloth"), reedLeft) << "none lost";
+		EXPECT_TRUE(world->getComponent<Inventory>(station)->items.empty());
+		EXPECT_FALSE(mixed);
+	}
+
+	// With no other cloth it still puts them out, so what it can't use is there for whoever can, and takes them back when
+	// there is enough.
+	TEST_F(ClothCraftTest, WhenItsClothRunsOutAndNoOtherWillDoItWaitsWithAnEmptyStore) {
+		const EntityID station = tailorsBench({0.0F, 6.0F});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		storageHolding({3.0F, 0.0F}, "ReedCloth", 2, {colonist});
+		const EntityID farther = storageHolding({12.0F, 0.0F}, "ReedCloth", 2, {colonist});
+		carriesTwo(colonist);
+		ASSERT_TRUE(sew([&] { return stored(station, "ReedCloth") > 0; }));
+		takeOut(farther, "ReedCloth", stored(farther, "ReedCloth"));
+		ASSERT_TRUE(sew([&] { return world->getComponent<Inventory>(station)->items.empty() && !putOut.empty(); }));
+		EXPECT_FALSE(sew([&] { return stored(station, "ReedCloth") > 0; }, 1500));
+		EXPECT_EQ(job(station).material(), 0U);
+		addItem(*world->getComponent<Inventory>(farther), "ReedCloth", 4);
+		ecs::storageChanged(*world);
+		ASSERT_TRUE(sew([&] { return crafted(station); }));
+		EXPECT_EQ(coats(), std::vector<std::string>{"ReedCloth"});
+		EXPECT_TRUE(world->getComponent<Inventory>(station)->items.empty());
+	}
+
+	// The box the rest of its cloth is in goes back in its crate, cloth and all. The bench puts its own out once and nobody
+	// carries that in and out again; with the box set down the coat is made.
+	TEST_F(ClothCraftTest, WhenAContainerOfItsClothIsPackedUpItLetsGoOnceAndWaits) {
+		const EntityID station = tailorsBench({0.0F, 6.0F});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		storageHolding({3.0F, 0.0F}, "ReedCloth", 2, {colonist});
+		const EntityID farther = storageHolding({12.0F, 0.0F}, "ReedCloth", 2, {colonist});
+		carriesTwo(colonist);
+		ASSERT_TRUE(sew([&] { return stored(station, "ReedCloth") > 0; }));
+		ASSERT_EQ(stored(farther, "ReedCloth"), 2U);
+		world->addComponent<Packaged>(farther, Packaged{});
+		ASSERT_TRUE(sew([&] { return world->getComponent<Inventory>(station)->items.empty() && !putOut.empty(); }));
+		EXPECT_FALSE(sew([&] { return stored(station, "ReedCloth") > 0; }, 3000));
+		EXPECT_EQ(putOut["ReedCloth"], 2U);
+		EXPECT_EQ(everywhere("ReedCloth"), 4U);
+
+		world->removeComponent<Packaged>(farther);
+		ecs::storageChanged(*world);
+		ASSERT_TRUE(sew([&] { return crafted(station); }));
+		EXPECT_EQ(coats(), std::vector<std::string>{"ReedCloth"});
+		EXPECT_EQ(putOut["ReedCloth"], 2U);
+		EXPECT_TRUE(world->getComponent<Inventory>(station)->items.empty());
+	}
+
+	// Seven of one cloth for two benches that want four each: one coat, and nothing held at the other. Four of another cloth
+	// then make the second.
+	TEST_F(ClothCraftTest, TwoBenchesShareScarceClothWithoutEachHoldingHalf) {
+		const EntityID west = tailorsBench({-5.0F, 6.0F});
+		const EntityID east = tailorsBench({5.0F, 6.0F});
+		const EntityID ann = createColonist({-5.0F, 0.0F});
+		const EntityID bo = createColonist({5.0F, 0.0F});
+		storageHolding({0.0F, 0.0F}, "ReedCloth", 7, {ann, bo});
+		ASSERT_TRUE(sew([&] { return coats().size() == 1; }));
+		EXPECT_FALSE(sew([&] { return coats().size() == 2; }, 1500));
+		EXPECT_NE(crafted(west), crafted(east));
+		EXPECT_EQ(stored(west, "ReedCloth") + stored(east, "ReedCloth"), 0U);
+		EXPECT_EQ(everywhere("ReedCloth"), 3U);
+
+		storageHolding({0.0F, -10.0F}, "WoolCloth", 4, {ann, bo});
+		ASSERT_TRUE(sew([&] { return crafted(west) && crafted(east); }));
+		EXPECT_EQ(coats(), (std::vector<std::string>{"ReedCloth", "WoolCloth"}));
+		EXPECT_FALSE(mixed);
+	}
+
+	// Each bench holds half a coat of the only cloth and there is no more: one gives its half up, and the other is finished
+	// with it.
+	TEST_F(ClothCraftTest, TwoBenchesHoldingHalfACoatEachMakeOne) {
+		const EntityID west = tailorsBench({-5.0F, 6.0F});
+		const EntityID east = tailorsBench({5.0F, 6.0F});
+		createColonist({0.0F, 0.0F});
+		for (const EntityID bench : {west, east}) {
+			addItem(*world->getComponent<Inventory>(bench), "ReedCloth", 2);
+			world->getComponent<WorkQueue>(bench)->getNextJob()->settledMaterial = id("ReedCloth");
+		}
+		ASSERT_TRUE(sew([&] { return !putOut.empty(); }));
+		EXPECT_EQ(putOut["ReedCloth"], 2U);
+		EXPECT_EQ(stored(west, "ReedCloth") + stored(east, "ReedCloth"), 2U);
+		ASSERT_TRUE(sew([&] { return crafted(west) || crafted(east); }));
+		EXPECT_EQ(coats(), std::vector<std::string>{"ReedCloth"});
+		EXPECT_EQ(everywhere("ReedCloth"), 0U);
+		EXPECT_EQ(putOut["ReedCloth"], 2U) << "only the one bench gave any up";
+	}
+
+	// Hunger takes him from a half-made coat: the bench keeps its cloth and the work, though nearer wool has come in, and he
+	// finishes the same coat.
+	TEST_F(ClothCraftTest, AnInterruptedCoatResumesInItsCloth) {
+		const EntityID station = tailorsBench({0.0F, 6.0F});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		storageHolding({3.0F, 0.0F}, "ReedCloth", 4, {colonist});
+		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
+		ASSERT_TRUE(sew([&] { return job(station).workDone > 5.0F; }));
+		const EntityID wool = storageHolding({0.0F, 5.0F}, "WoolCloth", 8, {colonist});
+		world->getComponent<Action>(colonist)->clear();
+		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "human/eat_a_meal"));
+		const float workDone = job(station).workDone;
+		ASSERT_GT(workDone, 0.0F);
+		ASSERT_TRUE(sew([&] {
+			if (!crafted(station)) {
+				EXPECT_EQ(job(station).settledMaterial, id("ReedCloth"));
+				EXPECT_GE(job(station).workDone, workDone);
+			}
+			return crafted(station);
+		}));
+		EXPECT_EQ(coats(), std::vector<std::string>{"ReedCloth"});
+		EXPECT_EQ(stored(wool, "WoolCloth"), 8U);
+		EXPECT_TRUE(putOut.empty());
+	}
+
+	// Four quilts lie in store and one is Ann's: three are no coat. One given away once it is in the station goes out, still
+	// hers, and takes the rest of the coat with it.
+	TEST_F(ClothCraftTest, ClothSomebodyOwnsIsNotCountedAndLeavesTheStation) {
+		registerCloth("Quilt", 1);
+		assets::RecipeRegistry::Get().clear();
+		assets::RecipeDef recipe;
+		recipe.defName = "Recipe_Coat";
+		recipe.workAmount = 5000.0F;
+		recipe.inputs = {{.count = kCoatCloth, .group = "cloth"}};
+		recipe.outputs = {{.defName = "Coat", .count = 1}};
+		assets::RecipeRegistry::Get().registerTestRecipe(std::move(recipe));
+		const EntityID station = tailorsBench({0.0F, 6.0F});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const EntityID ann = world->createEntity();
+		const EntityID quilts = storageHolding({3.0F, 0.0F}, "Quilt", 0, {colonist});
+		ASSERT_EQ(addItem(*world, *world->getComponent<Inventory>(quilts), "Quilt", 4), 4U);
+		const EntityID hers = world->getComponent<Inventory>(quilts)->items.front().uniqueItem;
+		setOwner(*world, hers, ann);
+		EXPECT_FALSE(sew([&] { return stored(quilts, "Quilt") < 4; }, 1500));
+
+		setOwner(*world, hers, kInvalidEntity);
+		ASSERT_TRUE(sew([&] { return job(station).workDone > 0.0F; }));
+		ASSERT_EQ(stored(station, "Quilt"), 4U);
+		setOwner(*world, hers, ann);
+		ASSERT_TRUE(sew([&] { return world->getComponent<Inventory>(station)->items.empty(); }));
+		EXPECT_EQ(ownerOf(*world, hers), ann);
+		EXPECT_EQ(everywhere("Quilt"), 4U);
+		EXPECT_FLOAT_EQ(job(station).workDone, 0.0F) << "the work was in the cloth it gave up";
+		EXPECT_TRUE(coats().empty());
+	}
+
+	// Ordered in reed, it waits for reed with wool enough beside it.
+	TEST_F(ClothCraftTest, AnOrderInOneClothWaitsForIt) {
+		const EntityID station = tailorsBench({0.0F, 6.0F}, 1, "ReedCloth");
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const EntityID wool = storageHolding({3.0F, 0.0F}, "WoolCloth", 8, {colonist});
+		EXPECT_FALSE(sew([&] { return stored(wool, "WoolCloth") < 8; }, 1500));
+		const auto&		goals = GoalTaskRegistry::Get();
+		const GoalTask* craft = goals.getGoalByDestination(station);
+		ASSERT_NE(craft, nullptr);
+		const auto waits = goals.getChildGoals(craft->id);
+		ASSERT_EQ(waits.size(), 1U);
+		EXPECT_EQ(waits.front()->status, GoalStatus::NoSource);
+		EXPECT_EQ(waits.front()->acceptedDefNameIds, std::vector<uint32_t>{id("ReedCloth")});
+		storageHolding({-3.0F, 0.0F}, "ReedCloth", 4, {colonist});
+		ASSERT_TRUE(sew([&] { return crafted(station); }));
+		EXPECT_EQ(coats(), std::vector<std::string>{"ReedCloth"});
+		EXPECT_EQ(stored(wool, "WoolCloth"), 8U);
+	}
+
+	class ClothCraftOnRealGroundTest : public ClothCraftTest {
+	  protected:
+		void SetUp() override {
+			ClothCraftTest::SetUp();
+			nav = &world->registerSystem<NavigationSystem>();
+			nav->setChunkManager(ecs::testing::openLandChunks());
+			nav->setPlacementData(&emptyPlacement.executor);
+			ai->setNavigationSystem(nav);
+		}
+
+		EmptyPlacement	  emptyPlacement;
+		NavigationSystem* nav = nullptr;
+	};
+
+	// A cloth nobody finds a way to makes no coat.
+	TEST_F(ClothCraftOnRealGroundTest, ClothEverybodyFoundNoWayToIsNotCounted) {
+		const EntityID station = tailorsBench({0.0F, 6.0F});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		storageHolding({3.0F, 0.0F}, "ReedCloth", 2, {colonist});
+		const EntityID islandReed = storageHolding({9.0F, 0.0F}, "ReedCloth", 2, {colonist});
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(nav->hasMesh());
+		const PlaceKey island = placeKey(world->getComponent<Location>(islandReed)->point, id("StorageContainer"));
+		const assets::RecipeDef& recipe = *assets::RecipeRegistry::Get().getRecipe("Recipe_Coat");
+		EXPECT_TRUE(CraftMaterials(*world).enough(station, recipe, id("ReedCloth")));
+		world->getComponent<SourceReachMemo>(colonist)->recordVerdict(island, {}, 0);
+		EXPECT_FALSE(CraftMaterials(*world).enough(station, recipe, id("ReedCloth")));
+	}
+
+	// Half its cloth is in and the rest is there with no way to it: the bench keeps its half through every poll, however
+	// often the way comes and goes, and gives it up once another cloth will do.
+	TEST_F(ClothCraftOnRealGroundTest, WhenTheRestIsOnlyOutOfReachItKeepsWhatItHasUntilAnotherWillDo) {
+		const EntityID station = tailorsBench({0.0F, 6.0F});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		addItem(*world->getComponent<Inventory>(station), "ReedCloth", 2);
+		world->getComponent<WorkQueue>(station)->getNextJob()->settledMaterial = id("ReedCloth");
+		const EntityID islandReed = storageHolding({9.0F, 0.0F}, "ReedCloth", 2, {colonist});
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(nav->hasMesh());
+		const PlaceKey island = placeKey(world->getComponent<Location>(islandReed)->point, id("StorageContainer"));
+		const auto	   poll = [&](bool wayThere) {
+			auto& memo = *world->getComponent<SourceReachMemo>(colonist);
+			memo = {};
+			if (!wayThere) {
+				memo.recordVerdict(island, {}, 0);
+			}
+			for (int frame = 0; frame < 60; ++frame) {
+				world->getSystem<CraftingGoalSystem>().update(0.016F);
+			}
+		};
+		for (const bool wayThere : {false, true, false, true, false}) {
+			poll(wayThere);
+			EXPECT_EQ(job(station).settledMaterial, id("ReedCloth"));
+			EXPECT_EQ(stored(station, "ReedCloth"), 2U);
+		}
+		EXPECT_TRUE(putOut.empty());
+
+		storageHolding({3.0F, 0.0F}, "WoolCloth", 4, {colonist});
+		poll(false);
+		EXPECT_EQ(putOut["ReedCloth"], 2U);
+		EXPECT_EQ(job(station).openMaterials, std::vector<uint32_t>{id("WoolCloth")});
+	}
+
+	// Cloth in the pack its carrier laid by to sleep comes back on with him, so a bench waiting for it keeps what it has.
+	TEST_F(ClothCraftTest, ClothInAPackLaidByToSleepStillCounts) {
+		const EntityID station = tailorsBench({0.0F, 6.0F});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		addItem(*world->getComponent<Inventory>(station), "ReedCloth", 2);
+		const assets::RecipeDef& recipe = *assets::RecipeRegistry::Get().getRecipe("Recipe_Coat");
+		EXPECT_FALSE(CraftMaterials(*world).enough(station, recipe, id("ReedCloth")));
+		const EntityID pack = world->createEntity();
+		LaidByPack	   laidBy{.colonist = colonist, .goods = {}};
+		ASSERT_EQ(addItem(laidBy.goods, "ReedCloth", 2), 2U);
+		world->addComponent<LaidByPack>(pack, std::move(laidBy));
+		ClothesChange change;
+		change.steps.push_back({.kind = ClothesStep::Kind::PutOn, .item = pack, .putOnFor = {}, .laidBy = true});
+		world->addComponent<ClothesChange>(colonist, std::move(change));
+		EXPECT_TRUE(CraftMaterials(*world).enough(station, recipe, id("ReedCloth")));
+	}
+
+	// What a cancelled job had brought in leaves the station, which has no use for it.
+	TEST_F(ClothCraftTest, ACancelledJobLeavesNothingInTheStation) {
+		const EntityID station = tailorsBench({0.0F, 6.0F}, 2);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		storageHolding({3.0F, 0.0F}, "ReedCloth", 4, {colonist});
+		ASSERT_TRUE(sew([&] { return stored(station, "ReedCloth") > 0; }));
+		world->getComponent<WorkQueue>(station)->removeJob("Recipe_Coat");
+		ASSERT_TRUE(sew([&] { return world->getComponent<Inventory>(station)->items.empty(); }));
+		EXPECT_EQ(everywhere("ReedCloth"), 4U);
 	}
 
 	/// Construction sites, supplied the way the stations above are.
@@ -4201,7 +4692,7 @@ namespace ecs::test {
 	// Three stones for a site and a station that want two each: no unit is promised twice, and none is lost.
 	TEST_F(SiteFromStorageTest, ASiteAndAStationNeverClaimTheSameStoredUnits) {
 		const EntityID site = foundationWanting({-5.0F, 6.0F}, "Stone", 2);
-		const EntityID station = makeStation({5.0F, 6.0F}, {{"Stone", 0, 2}}, 1);
+		const EntityID station = makeStation({5.0F, 6.0F}, {{"Stone", 2}}, 1);
 		const EntityID first = createColonist({0.0F, 0.0F});
 		const EntityID second = createColonist({0.5F, 0.0F});
 		const EntityID container = storageHolding({0.0F, -4.0F}, "Stone", 3, {first, second});
@@ -7657,8 +8148,8 @@ namespace ecs::test {
 			assets::RecipeDef recipe;
 			recipe.defName = "Recipe_Kit";
 			recipe.label = recipe.defName;
-			recipe.inputs.push_back({"Stone", 0, 2});
-			recipe.inputs.push_back({"Stick", 0, 1});
+			recipe.inputs.push_back({"Stone", 2});
+			recipe.inputs.push_back({"Stick", 1});
 			recipe.workAmount = assets::kTestRecipeWorkAmount;
 			assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 			world->addComponent<WorkQueue>(station).addJob(recipe.defName, 1);
@@ -7958,7 +8449,7 @@ namespace ecs::test {
 		assets::RecipeDef recipe;
 		recipe.defName = recipe.label = "Recipe_Bench";
 		recipe.workAmount = 10.0F;
-		recipe.inputs = {{"Wood", 0, 4}};
+		recipe.inputs = {{"Wood", 4}};
 		recipe.outputs.push_back({"Berry", 0, 1});
 		assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 		const EntityID station = world->createEntity();
@@ -8194,14 +8685,14 @@ namespace ecs::test {
 		if (name == "build") {
 			buildSite({10.0F, 0.0F}, {{8.0F, 0.0F}});
 		} else if (name == "craft") {
-			const EntityID station = makeStation({10.0F, 0.0F}, {{"Stone", 0, 1}}, 1);
+			const EntityID station = makeStation({10.0F, 0.0F}, {{"Stone", 1}}, 1);
 			addItem(*world->getComponent<Inventory>(station), "Stone", 1);
 		} else if (name == "haul") {
 			ruledStorageContainer({10.0F, 0.0F}, storageBoxRules());
 			makePile({5.0F, 0.0F}, stoneId, 3);
 			remember(colonist, {5.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
 		} else {
-			makeStation({10.0F, 0.0F}, {{"Stick", 0, 2}}, 1);
+			makeStation({10.0F, 0.0F}, {{"Stick", 2}}, 1);
 			remember(colonist, {5.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
 		}
 		ASSERT_TRUE(runStill([&] { return running(colonist, work.chain); }));
@@ -8243,7 +8734,7 @@ namespace ecs::test {
 	TEST_F(WorkTableDecisionTest, ACutPassesOverOnlyThePlantsSwitchedOff) {
 		registerTree("StickTree", "Stick");
 		registerHarvestable("StickReed", "Stick", 2, 2, 100.0F);
-		makeStation({0.0F, 6.0F}, {{"Stick", 0, 2}}, 1);
+		makeStation({0.0F, 6.0F}, {{"Stick", 2}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		remember(colonist, {5.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
 		remember(colonist, {20.0F, 0.0F}, "StickReed", assets::CapabilityType::Harvestable);
@@ -8264,7 +8755,7 @@ namespace ecs::test {
 		registerItem("Root", 1, 0.1F, 1, /*edible=*/true, assets::ItemCategory::Food);
 		registerTree("RootPlant", "Root", 2, "harvest");
 		registerTree("StickPlant", "Stick", 2, "harvest");
-		makeStation({0.0F, 6.0F}, {{"Root", 0, 2}, {"Stick", 0, 2}}, 1);
+		makeStation({0.0F, 6.0F}, {{"Root", 2}, {"Stick", 2}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		remember(colonist, {20.0F, 0.0F}, "RootPlant", assets::CapabilityType::Harvestable);
 		remember(colonist, {5.0F, 0.0F}, "StickPlant", assets::CapabilityType::Harvestable);
@@ -8283,7 +8774,7 @@ namespace ecs::test {
 	// where they were bound.
 	TEST_F(WorkTableDecisionTest, ASecondCutStopsAndTheFirstOnesGoodsAreDelivered) {
 		registerTree("StickTree", "Stick");
-		const EntityID station = makeStation({0.0F, 40.0F}, {{"Stick", 0, 6}}, 1);
+		const EntityID station = makeStation({0.0F, 40.0F}, {{"Stick", 6}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		for (const float east : {3.0F, 4.0F, 5.0F, 6.0F}) {
 			remember(colonist, {east, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
@@ -8342,7 +8833,7 @@ namespace ecs::test {
 	// The table is the colony's work. With every row off he still picks himself something to eat, one bush's worth, and
 	// none for the bench that wants it.
 	TEST_F(WorkTableDecisionTest, WithEveryRowOffHeStillGathersHisOwnFoodAndNoneForTheColony) {
-		const EntityID station = makeStation({0.0F, 6.0F}, {{"Berry", 0, 20}}, 1);
+		const EntityID station = makeStation({0.0F, 6.0F}, {{"Berry", 20}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		remember(colonist, {5.0F, 0.0F}, "BerryBush", assets::CapabilityType::Harvestable);
 		remember(colonist, {8.0F, 0.0F}, "BerryBush", assets::CapabilityType::Harvestable);
@@ -8391,7 +8882,7 @@ namespace ecs::test {
 	// Within a rung a step is worth 12 m of walking: Crafting at 1 takes him past a haul 25 m nearer. A rung is never
 	// crossed: with Stock at 1 and Crafting at 9 he still crafts before he stocks.
 	TEST_F(WorkTableDecisionTest, APriorityOutweighsDistanceWithinItsRungAndNeverCrossesIt) {
-		const EntityID station = makeStation({30.0F, 0.0F}, {{"Stone", 0, 1}}, 1);
+		const EntityID station = makeStation({30.0F, 0.0F}, {{"Stone", 1}}, 1);
 		addItem(*world->getComponent<Inventory>(station), "Stone", 1);
 		constructionSite({-5.0F, 0.0F}, "Stone", 3);
 		ruledStorageContainer({-4.0F, 0.0F}, storageBoxRules(StoragePriority::Critical));
@@ -8415,7 +8906,7 @@ namespace ecs::test {
 	TEST_F(WorkTableDecisionTest, AStoredSourceIsTakenOverANearerTreeByPriority) {
 		const auto colonistBesideTheTree = [&] {
 			registerTree("StickTree", "Stick");
-			makeStation({0.0F, 6.0F}, {{"Stick", 0, 2}}, 1);
+			makeStation({0.0F, 6.0F}, {{"Stick", 2}}, 1);
 			const EntityID colonist = createColonist({0.0F, 0.0F});
 			storageHolding({40.0F, 0.0F}, "Stick", 4, {colonist});
 			remember(colonist, {0.0F, 1.0F}, "StickTree", assets::CapabilityType::Harvestable);
@@ -8743,7 +9234,7 @@ namespace ecs::test {
 	// same scores.
 	TEST_F(WorkTableDecisionTest, EveryRowAtTheMiddleChangesNothing) {
 		registerTree("StickTree", "Stick");
-		makeStation({0.0F, 6.0F}, {{"Stick", 0, 2}, {"Stone", 0, 2}}, 1);
+		makeStation({0.0F, 6.0F}, {{"Stick", 2}, {"Stone", 2}}, 1);
 		buildSite({12.0F, 0.0F}, {{10.0F, 0.0F}});
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		storageHolding({20.0F, 0.0F}, "Stick", 4, {colonist});
@@ -8897,7 +9388,7 @@ namespace ecs::test {
 	TEST_F(CutAndLeaveTest, ACrafterIsNeverKeptFromStoredWoodByATreeBeingCut) {
 		const EntityID chopper = createChopper({0.0F, 0.0F}, {{-30.0F, 0.0F}, {-30.0F, 9.0F}});
 		const EntityID container = storageHolding({3.0F, 0.0F}, "Wood", 2, {chopper});
-		makeStation({0.0F, 6.0F}, {{"Wood", 0, 2}}, 1);
+		makeStation({0.0F, 6.0F}, {{"Wood", 2}}, 1);
 		EXPECT_FALSE(runStill([&] { return running(chopper, "cut_and_leave"); })) << "the box holds what the bench wants";
 
 		ecs::removeItem(*world->getComponent<Inventory>(container), "Wood", 2);
@@ -8913,7 +9404,7 @@ namespace ecs::test {
 	// The tree a chopper is felling to leave covers the bench for a colonist who would carry his own cut in, and wood on its
 	// way to storage covers it for the chopper: nobody cuts a second time for goods already coming.
 	TEST_F(CutAndLeaveTest, GoodsComingAreNotCutForAgain) {
-		makeStation({0.0F, 6.0F}, {{"Wood", 0, 2}}, 1);
+		makeStation({0.0F, 6.0F}, {{"Wood", 2}}, 1);
 		ruledStorageContainer({0.0F, -40.0F}, storageBoxRules());
 		const EntityID chopper = createChopper({0.0F, 0.0F}, {{-30.0F, 0.0F}, {-30.0F, 9.0F}});
 		ASSERT_TRUE(runStill([&] { return running(chopper, "cut_and_leave"); }));
@@ -8938,7 +9429,7 @@ namespace ecs::test {
 
 	// A pile someone has set out for is counted once, off what the bench wants: the rest is still to cut.
 	TEST_F(CutAndLeaveTest, APileOnItsWayIsNotCountedTwice) {
-		makeStation({0.0F, 6.0F}, {{"Wood", 0, 8}}, 1);
+		makeStation({0.0F, 6.0F}, {{"Wood", 8}}, 1);
 		makePile({20.0F, 0.0F}, woodId, 6);
 		const EntityID hauler = createColonist({1.0F, 0.0F});
 		set(hauler, "gathering", kWorkForbidden);
@@ -8964,7 +9455,7 @@ namespace ecs::test {
 					makePile({20.0F, 0.0F}, woodId, 8);
 					remember(hauler, {20.0F, 0.0F}, "Wood", assets::CapabilityType::Carryable);
 				}
-				makeStation({0.0F, 6.0F}, {{"Wood", 0, 2}}, 1);
+				makeStation({0.0F, 6.0F}, {{"Wood", 2}}, 1);
 				ASSERT_TRUE(runStill([&] { return claimedUnits(hauler, ClaimKind::SourceQuantity) == 2; }));
 				setMinimum(ruledStorageContainer({0.0F, 8.0F}, storageBoxRules()), "Wood", minimum);
 				const EntityID chopper = createChopper({0.0F, 0.0F}, {{-30.0F, 0.0F}});
@@ -8975,7 +9466,7 @@ namespace ecs::test {
 
 	// A hauler brings the bench two of the fourteen in his arms. The twelve over are as good as lying there, counted once.
 	TEST_F(CutAndLeaveTest, WoodInAHaulersArmsPastWhatHeIsBringingCounts) {
-		makeStation({0.0F, 6.0F}, {{"Wood", 0, 2}}, 1);
+		makeStation({0.0F, 6.0F}, {{"Wood", 2}}, 1);
 		const EntityID hauler = createColonist({1.0F, 0.0F});
 		set(hauler, "gathering", kWorkForbidden);
 		runStill([] { return false; }); // the bench asks before he has the wood, or he would set it down as unwanted
@@ -9067,7 +9558,7 @@ namespace ecs::test {
 
 	// The bench has first call on what lies there, and the storage container what is over.
 	TEST_F(CutAndLeaveTest, WoodForTheBenchIsNotCountedForTheStorageContainerToo) {
-		makeStation({0.0F, 6.0F}, {{"Wood", 0, kTreeYield}}, 1);
+		makeStation({0.0F, 6.0F}, {{"Wood", kTreeYield}}, 1);
 		setMinimum(ruledStorageContainer({0.0F, 8.0F}, storageBoxRules()), "Wood", kTreeYield);
 		createChopper({0.0F, 0.0F}, {{-30.0F, 0.0F}, {-30.0F, 9.0F}, {-30.0F, 18.0F}});
 		runLanding([] { return false; });
@@ -9088,7 +9579,7 @@ namespace ecs::test {
 		const WoodInStorage& wood = GetParam();
 		const EntityID		 chopper = createChopper({0.0F, 0.0F}, {{-30.0F, 0.0F}});
 		if (wood.bench > 0) {
-			makeStation({0.0F, 6.0F}, {{"Wood", 0, wood.bench}}, 1);
+			makeStation({0.0F, 6.0F}, {{"Wood", wood.bench}}, 1);
 		}
 		float east = 0.0F;
 		for (const auto& [held, minimum] : wood.containers) {
@@ -9164,7 +9655,7 @@ namespace ecs::test {
 	// Goods farther off than anyone goes for work are nobody's to fetch.
 	TEST_F(CutAndLeaveTest, WoodTooFarOffToFetchDoesNotStopTheCutting) {
 		constexpr float kFar = kWorkDistanceLimitMeters + 100.0F;
-		makeStation({0.0F, 6.0F}, {{"Wood", 0, 2}}, 1);
+		makeStation({0.0F, 6.0F}, {{"Wood", 2}}, 1);
 		const EntityID chopper = createChopper({0.0F, 0.0F}, {{-30.0F, 0.0F}});
 		storageHolding({kFar, 0.0F}, "Wood", 20, {chopper});
 		makePile({0.0F, kFar}, woodId, 20);
@@ -9176,7 +9667,7 @@ namespace ecs::test {
 	// same plant for the other one, though he has heard of one a little nearer.
 	TEST_F(CutAndLeaveTest, TheGoalHeCutForMetHeGoesOnToTheSamePlant) {
 		const std::vector<EntityID> stations{
-			makeStation({0.0F, 6.0F}, {{"Wood", 0, 2}}, 1), makeStation({3.0F, 6.0F}, {{"Wood", 0, 2}}, 1)
+			makeStation({0.0F, 6.0F}, {{"Wood", 2}}, 1), makeStation({3.0F, 6.0F}, {{"Wood", 2}}, 1)
 		};
 		const EntityID chopper = createChopper({0.0F, 0.0F}, {{-30.0F, 0.0F}});
 		set(chopper, "crafting", kWorkForbidden);
@@ -9206,7 +9697,7 @@ namespace ecs::test {
 
 		ecs::removeItem(*world->getComponent<Inventory>(container), "Wood", stored(container, "Wood"));
 		setMinimum(container, "Wood", 0);
-		makeStation({0.0F, 6.0F}, {{"Wood", 0, 2}}, 1);
+		makeStation({0.0F, 6.0F}, {{"Wood", 2}}, 1);
 		ASSERT_TRUE(runLanding([&] { return running(colonist, "cut_and_leave"); }));
 		EXPECT_TRUE(runLanding([&] { return lying(woodId) == kTreeYield; }));
 	}
@@ -9216,7 +9707,7 @@ namespace ecs::test {
 		for (const float east : {0.0F, 4.0F, 8.0F}) {
 			setMinimum(ruledStorageContainer({east, 8.0F}, storageBoxRules()), "Wood", 10);
 		}
-		makeStation({0.0F, 6.0F}, {{"Wood", 0, 2}}, 1);
+		makeStation({0.0F, 6.0F}, {{"Wood", 2}}, 1);
 		const EntityID chopper = createChopper({0.0F, 0.0F}, {{-30.0F, 0.0F}, {-30.0F, 9.0F}});
 		ASSERT_TRUE(runStill([&] { return running(chopper, "cut_and_leave"); }));
 		const uint64_t before = shortfallsCounted();
@@ -9230,7 +9721,7 @@ namespace ecs::test {
 	TEST_F(CutAndLeaveTest, GoodsHeMayNoLongerCarryAreSetDownAndHisOwnThingsKept) {
 		registerItem("Axe", 1, 1.0F, 1, false, assets::ItemCategory::Tool);
 		registerTree("StickTree", "Stick", 2);
-		makeStation({0.0F, 6.0F}, {{"Stick", 0, 5}}, 1);
+		makeStation({0.0F, 6.0F}, {{"Stick", 5}}, 1);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		remember(colonist, {-10.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
 		set(colonist, "supply", kWorkForbidden);
@@ -9257,7 +9748,7 @@ namespace ecs::test {
 	// supplies the bench, and goes on cutting for the jobs after.
 	TEST_F(CutAndLeaveTest, ASpareInHisPackHoldsUpNoWork) {
 		registerTree("StickTree", "Stick", 2);
-		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stick", 0, 1}}, 4);
+		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stick", 1}}, 4);
 		const EntityID chopper = createChopper({0.0F, 0.0F}, {});
 		ecs::addItem(*world->getComponent<Inventory>(chopper), "Stick", 1);
 		for (const float south : {0.0F, 9.0F, 18.0F}) {
@@ -9278,7 +9769,7 @@ namespace ecs::test {
 		set(chopper, "hauling", workPriorityOn());
 		set(chopper, "supply", kWorkForbidden);
 		remember(chopper, {-10.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
-		makeStation({0.0F, 6.0F}, {{"Stick", 0, 1}, {"Wood", 0, 2}}, 1);
+		makeStation({0.0F, 6.0F}, {{"Stick", 1}, {"Wood", 2}}, 1);
 		// The bench asks before he has the wood in hand: with nobody asking he would set it down as unwanted.
 		set(chopper, "gathering", kWorkForbidden);
 		runLanding([] { return false; }, 120);
@@ -9304,7 +9795,7 @@ namespace ecs::test {
 		set(chopper, "hauling", workPriorityOn());
 		set(chopper, "supply", kWorkForbidden);
 		set(chopper, "gathering", kWorkForbidden);
-		makeStation({0.0F, 6.0F}, {{"Wood", 0, 8}}, 1);
+		makeStation({0.0F, 6.0F}, {{"Wood", 8}}, 1);
 		runLanding([] { return false; }, 120);
 		set(chopper, "gathering", workPriorityOn());
 		ASSERT_EQ(ecs::liftArmful(*world->getComponent<Inventory>(chopper), assets::AssetRegistry::Get(), "Wood", 2), 2U);
@@ -9375,7 +9866,7 @@ namespace ecs::test {
 				}
 				ecs::storageChanged(*world);
 				remember(chopper, {-10.0F, 0.0F}, "SmockBush", assets::CapabilityType::Harvestable);
-				makeStation({0.0F, 6.0F}, {{"Smock", 0, 1}}, 1);
+				makeStation({0.0F, 6.0F}, {{"Smock", 1}}, 1);
 				EXPECT_EQ(runStill([&] { return running(chopper, "cut_and_leave"); }), whose != "nobody's");
 			}
 		}
@@ -9390,7 +9881,7 @@ namespace ecs::test {
 		ASSERT_TRUE(world->getComponent<Inventory>(container)->addItem(std::move(two)).empty());
 		ecs::storageChanged(*world);
 		remember(chopper, {-10.0F, 0.0F}, "SmockBush", assets::CapabilityType::Harvestable);
-		makeStation({0.0F, 6.0F}, {{"Smock", 0, 2}}, 1);
+		makeStation({0.0F, 6.0F}, {{"Smock", 2}}, 1);
 		EXPECT_TRUE(runStill([&] { return running(chopper, "cut_and_leave"); }));
 	}
 
@@ -9691,7 +10182,7 @@ namespace ecs::test {
 		set(ann, "crafting", kWorkForbidden);
 		set(ann, "fell_trees", workPriorityOn());
 		EXPECT_FALSE(runStill([&] { return fetching(ann); }));
-		const EntityID station = makeStation({0.0F, -4.0F}, {{"Stone", 0, 1}}, 1, "Axe");
+		const EntityID station = makeStation({0.0F, -4.0F}, {{"Stone", 1}}, 1, "Axe");
 		addItem(*world->getComponent<Inventory>(station), "Stone", 1);
 		watcher = ann;
 		ASSERT_TRUE(runLanding([&] { return axesOn(ann) == 1U; }));
@@ -9971,7 +10462,7 @@ namespace ecs::test {
 		refuseStart(another);
 		decide(another);
 		ASSERT_FALSE(fetching(another));
-		makeStation({3.0F, 0.0F}, {{"Wood", 0, 4}}, 1);
+		makeStation({3.0F, 0.0F}, {{"Wood", 4}}, 1);
 		EXPECT_TRUE(runStill([&] { return fetching(another); }));
 	}
 
@@ -10016,7 +10507,7 @@ namespace ecs::test {
 			if (load.anotherLies) {
 				looseAxe({5.0F, 1.0F}, {feller});
 			}
-			makeStation({3.0F, 0.0F}, {{"Wood", 0, 4}}, 1);
+			makeStation({3.0F, 0.0F}, {{"Wood", 4}}, 1);
 			bool fetched = false;
 			ASSERT_TRUE(runStill([&] {
 				fetched = fetched || fetching(feller);

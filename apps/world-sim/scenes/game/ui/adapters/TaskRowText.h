@@ -32,6 +32,7 @@ namespace world_sim::adapters {
 		int	  teardownPercent = 0;		 // teardown site: how much is torn down
 		bool  blocked = false;			 // goal status Blocked
 		bool  noSource = false;			 // goal status NoSource
+		std::string tooFewOfOne;		 // NoSource with some known: why, "not enough of one cloth"
 		bool  nowhereToStand = false;	 // goal status NowhereToStand: its item has no room in any use area
 		bool  allSourcesClaimed = false;
 		std::string missingTool;		 // the tool type a cut waits on, "" when a colonist could cut for it
@@ -53,7 +54,7 @@ namespace world_sim::adapters {
 		bool		unassigned = false;
 	};
 
-	/// The row's status, by precedence Blocked: nowhere to stand (over every other, a build site's too), Blocked, Waiting (no known source)
+	/// The row's status, by precedence Blocked: nowhere to stand (over every other, a build site's too), Blocked, Waiting (no known source), or (not enough of one cloth) for a craft that takes any
 	/// (the detail names whoever carries in part of what is wanted), Working, Blocked: needs a tool (the detail names it), Waiting (`waitsOn`), Waiting (all known sources claimed), then Available (further than 50m) or Unassigned; a build site reads Needs
 	/// materials, Building, or Ready to build, and a teardown site Blocked (something still stands on
 	/// it), Deconstructing, or Ready to deconstruct. The detail joins with "; " the status's own part, the

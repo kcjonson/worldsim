@@ -92,19 +92,6 @@ namespace assets {
 		std::vector<HeadLump>  lumps;
 	};
 
-	/// A helmet on the head (a garment's <cover>), with the lines the level draws: the head's cover is the helmet's, in
-	/// its colour along its edge, and the hair and ears under it are not drawn.
-	struct HeadHelmet {
-		const HairEdgeDef* edge = nullptr;
-		float			   scale = 1.0F; ///< the head's ellipsoid under it, times this
-		cedar::Color	   color;
-		cedar::Color	   trim;
-		const GarmentCoverDef* marks = nullptr; ///< the sizes of the lines below
-		bool			   edgeLine = false;
-		bool			   ridge = false;
-		bool			   nasal = false;
-	};
-
 	struct HeadArgs {
 		const FigureDef&	 figure;
 		const FigureBody&	 body;
@@ -114,11 +101,10 @@ namespace assets {
 		float				 steepCheats = 1.0F; ///< ViewProjection's
 		std::array<glm::vec3, 3> headAxes{}; ///< FigurePose's, for the hair's shine, which stays where the light is
 		glm::vec3			 light{0.0F, 0.0F, 1.0F}; ///< ViewProjection's
-		cedar::Color		 outlineColor; ///< the view's part outline colour: the lashes, lid lines, and a helmet's edge
+		cedar::Color		 outlineColor; ///< the view's part outline colour: the lashes, and lid lines
 		float				 pixelsPerMeter = 0.0F; ///< the detail level's density: what its lod tags are read against
 		int					 coverColumns = 60;
 		int					 coverRows = 3;
-		const HeadHelmet*	 helmet = nullptr; ///< null for a bare head
 		std::span<const HeadClothLayer> cloth; ///< the drawn cloth on it: an ear or a mass of hair under it is left out
 	};
 
@@ -137,7 +123,7 @@ namespace assets {
 		const FigureBody& body;
 		const FigurePose& pose;
 		float			  wornOnBack = 0.0F; ///< the stand-off of what the back wears where the fall lies on it
-		bool			  covered = false;	 ///< under a helmet or a hat it leaves the skull lower and further back
+		bool			  covered = false;	 ///< under a hat it leaves the skull lower and further back
 		float			  pixelsPerMeter = 0.0F;
 	};
 

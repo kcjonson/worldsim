@@ -1,5 +1,6 @@
 #include "StoreOrDrop.h"
 
+#include "ColonyClothing.h"
 #include "InventoryMass.h"
 #include "Ownership.h"
 #include "StorageChanges.h"
@@ -99,10 +100,15 @@ namespace ecs {
 					break;
 				}
 				const uint32_t before = goods.quantity();
-				goods.join(container.inventory->addItem(goods.split(container.room)));
+				Goods						some = goods.split(container.room);
+				const std::vector<EntityID> items(some.uniqueItems().begin(), some.uniqueItems().end());
+				goods.join(container.inventory->addItem(std::move(some)));
 				const uint32_t added = before - goods.quantity();
 				if (added > 0) {
 					storageChanged(world);
+					for (const EntityID item : items) {
+						garmentMoved(world, item);
+					}
 					if (stored) {
 						stored(container.entity);
 					}

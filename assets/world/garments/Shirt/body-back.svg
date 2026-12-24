@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 260">
+  <path data-color="main" d="M0,0 H200 V190 L150,195 L100,206 L50,195 L0,190 Z"/>
+  <path data-color="collar" data-lod="48" d="M0,0 H200 L150,20 H50 Z"/>
+  <g data-lod="48" data-color="trim" fill="none" stroke="#000000" stroke-width="3">
+    <path d="M0,56 Q100,72 200,56"/>
+    <path d="M94,66 V202"/>
+    <path d="M106,66 V202"/>
+  </g>
+</svg>

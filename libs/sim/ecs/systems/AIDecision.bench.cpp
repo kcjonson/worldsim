@@ -265,13 +265,13 @@ namespace {
 			assets::RecipeDef recipe;
 			recipe.defName = kRecipe;
 			recipe.label   = kRecipe;
-			recipe.inputs.push_back({kWoodDef, 0, 400});
+			recipe.inputs.push_back({kWoodDef, 400});
 			recipe.workAmount = assets::kTestRecipeWorkAmount;
 			assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 			assets::RecipeDef small;
 			small.defName = kSmallRecipe;
 			small.label	  = kSmallRecipe;
-			small.inputs.push_back({kWoodDef, 0, 2});
+			small.inputs.push_back({kWoodDef, 2});
 			small.workAmount = assets::kTestRecipeWorkAmount;
 			assets::RecipeRegistry::Get().registerTestRecipe(small);
 			return true;

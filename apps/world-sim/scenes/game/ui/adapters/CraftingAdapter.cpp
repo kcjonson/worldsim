@@ -23,7 +23,13 @@ namespace world_sim {
 ObtainableMaterials collectObtainableMaterials(ecs::World& world, ecs::EntityID station) {
 	const auto&			registry = assets::AssetRegistry::Get();
 	ecs::ColonyHarvest	harvest = ecs::collectColonyHarvest(world, registry);
-	ObtainableMaterials materials{.obtainable = std::move(harvest.cuttable), .staged = {}, .missingTool = std::move(harvest.missingTool)};
+	ObtainableMaterials materials{
+		.obtainable = std::move(harvest.cuttable),
+		.staged = {},
+		.missingTool = std::move(harvest.missingTool),
+		.station = station,
+		.choices = ecs::CraftMaterials(world),
+	};
 	materials.obtainable.merge(ecs::collectColonyStock(world, registry));
 
 	const auto*	   craft = ecs::GoalTaskRegistry::Get().getGoalByDestination(station);
@@ -100,11 +106,45 @@ const std::string& missingToolFor(const ObtainableMaterials& materials, const st
 	return found != materials.missingTool.end() ? found->second : kNone;
 }
 
-std::vector<UnobtainableItem> unobtainableInputs(const ObtainableMaterials& materials, const assets::RecipeDef& recipe) {
+std::string inputLabel(const assets::RecipeInput& input, uint32_t onlyMaterial) {
+	const auto& registry = assets::AssetRegistry::Get();
+	return onlyMaterial != 0 && input.itemOf(onlyMaterial) != 0 ? registry.labelOf(registry.getDefName(input.itemOf(onlyMaterial)))
+																: assets::RecipeRegistry::labelOf(input);
+}
+
+std::optional<UnobtainableItem>
+unobtainable(ObtainableMaterials& materials, const assets::RecipeDef& recipe, const assets::RecipeInput& input, uint32_t onlyMaterial) {
+	const auto&			  registry = assets::AssetRegistry::Get();
+	const std::string	  label = inputLabel(input, onlyMaterial);
+	if (const uint32_t item = input.itemOf(onlyMaterial); item != 0) {
+		const std::string& name = registry.getDefName(item);
+		return isMaterialObtainable(materials, name, input.count)
+				   ? std::nullopt
+				   : std::optional(UnobtainableItem{.label = label, .missingTool = missingToolFor(materials, name), .tooFewOfOne = {}});
+	}
+	if (std::ranges::any_of(input.items, [&](uint32_t item) { return materials.choices.enough(materials.station, recipe, item); })) {
+		return std::nullopt;
+	}
+	UnobtainableItem missing{.label = label, .missingTool = {}, .tooFewOfOne = {}};
+	for (const uint32_t item : input.items) {
+		if (isMaterialObtainable(materials, registry.getDefName(item), 1)) {
+			missing.missingTool.clear();
+			missing.tooFewOfOne = input.group;
+			break;
+		}
+		if (missing.missingTool.empty()) {
+			missing.missingTool = missingToolFor(materials, registry.getDefName(item));
+		}
+	}
+	return missing;
+}
+
+std::vector<UnobtainableItem>
+unobtainableInputs(ObtainableMaterials& materials, const assets::RecipeDef& recipe, uint32_t onlyMaterial) {
 	std::vector<UnobtainableItem> missing;
 	for (const auto& input : recipe.inputs) {
-		if (!isMaterialObtainable(materials, input.defName, input.count)) {
-			missing.push_back({.defName = input.defName, .missingTool = missingToolFor(materials, input.defName)});
+		if (auto item = unobtainable(materials, recipe, input, onlyMaterial)) {
+			missing.push_back(std::move(*item));
 		}
 	}
 	return missing;
@@ -114,14 +154,27 @@ std::string blockedReason(const std::vector<UnobtainableItem>& missing) {
 	if (missing.empty()) {
 		return {};
 	}
-	const bool unknownSource = std::any_of(missing.begin(), missing.end(), [](const UnobtainableItem& input) {
-		return input.missingTool.empty();
-	});
-	return unknownSource ? "no materials found nearby" : "needs a tool";
+	if (std::ranges::any_of(missing, [](const UnobtainableItem& input) { return input.missingTool.empty() && input.tooFewOfOne.empty(); })) {
+		return "no materials found nearby";
+	}
+	const auto tooFew = std::ranges::find_if(missing, [](const UnobtainableItem& input) { return !input.tooFewOfOne.empty(); });
+	return tooFew != missing.end() ? tooFewOfOneText(tooFew->tooFewOfOne) : "needs a tool";
+}
+
+std::string tooFewOfOneText(const std::string& group) {
+	std::string words = group;
+	std::ranges::replace_if(words, [](char letter) { return letter == '-' || letter == '_'; }, ' ');
+	return "not enough of one " + words;
 }
 
 std::string missingToolText(const UnobtainableItem& item) {
-	return assets::AssetRegistry::Get().labelOf(item.defName) + ": " + item.missingTool;
+	return item.label + ": " + item.missingTool;
+}
+
+std::string orderLabel(const ecs::CraftingJob& job) {
+	const auto&		  registry = assets::AssetRegistry::Get();
+	const std::string label = assets::RecipeRegistry::Get().labelOf(job.recipeDefName);
+	return job.onlyMaterial != 0 ? label + " in " + registry.labelOf(registry.getDefName(job.onlyMaterial)) : label;
 }
 
 PanelContent adaptCraftingStatus(ecs::World& world, ecs::EntityID entityId, const std::string& stationDefName) {
@@ -154,7 +207,7 @@ PanelContent adaptCraftingStatus(ecs::World& world, ecs::EntityID entityId, cons
 		if (currentJob != nullptr) {
 			// Show what's being crafted
 			std::ostringstream jobStream;
-			jobStream << assets::RecipeRegistry::Get().labelOf(currentJob->recipeDefName);
+			jobStream << orderLabel(*currentJob);
 			const auto* recipe			 = assets::RecipeRegistry::Get().getRecipe(currentJob->recipeDefName);
 			const float recipeWorkAmount = recipe != nullptr ? recipe->workAmount : 0.0F;
 			jobStream << " (" << currentJob->completed << "/" << currentJob->quantity << ")";
@@ -194,14 +247,15 @@ PanelContent adaptCraftingStatus(ecs::World& world, ecs::EntityID entityId, cons
 	if (const auto* currentJob = workQueue->getNextJob(); currentJob != nullptr) {
 		const auto* recipe = assets::RecipeRegistry::Get().getRecipe(currentJob->recipeDefName);
 		if (recipe != nullptr) {
-			const auto				 missing = unobtainableInputs(collectObtainableMaterials(world, entityId), *recipe);
+			ObtainableMaterials		 materials = collectObtainableMaterials(world, entityId);
+			const auto				 missing = unobtainableInputs(materials, *recipe, currentJob->onlyMaterial);
 			std::vector<std::string> unknown;
 			std::vector<std::string> needingTool;
 			for (const auto& input : missing) {
-				if (input.missingTool.empty()) {
-					unknown.push_back(assets::AssetRegistry::Get().labelOf(input.defName));
-				} else {
+				if (!input.missingTool.empty()) {
 					needingTool.push_back(missingToolText(input));
+				} else if (input.tooFewOfOne.empty()) {
+					unknown.push_back(input.label);
 				}
 			}
 			if (!missing.empty()) {
@@ -237,7 +291,7 @@ PanelContent adaptCraftingStatus(ecs::World& world, ecs::EntityID entityId, cons
 		jobStrings.reserve(workQueue->jobs.size());
 		for (const auto& job : workQueue->jobs) {
 			std::ostringstream itemStream;
-			itemStream << assets::RecipeRegistry::Get().labelOf(job.recipeDefName) << " x" << job.remaining();
+			itemStream << orderLabel(job) << " x" << job.remaining();
 			if (job.completed > 0) {
 				itemStream << " (" << job.completed << " done)";
 			}

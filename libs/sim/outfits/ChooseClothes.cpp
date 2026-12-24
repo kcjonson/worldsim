@@ -788,6 +788,10 @@ namespace outfits {
 				return none + " but " + std::string(ownerName) + "'s";
 			case WhyNot::TooFar:
 				return none + " close enough";
+			case WhyNot::Unseen:
+				return none + " they have seen";
+			case WhyNot::OutOfReach:
+				return none + " they can get to";
 			case WhyNot::RuledOut:
 				return "ruled out by their own slots";
 			case WhyNot::RatherAnother:

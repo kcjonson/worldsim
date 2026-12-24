@@ -1157,7 +1157,7 @@ namespace ecs::test {
 				assets::RecipeDef recipe;
 				recipe.defName = "Recipe_" + item;
 				recipe.label = recipe.defName;
-				recipe.inputs.push_back({item, 0, count});
+				recipe.inputs.push_back({item, count});
 				recipe.workAmount = 10.0F;
 				assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 				ecs::setPosition(*world, station, kLanding + where);

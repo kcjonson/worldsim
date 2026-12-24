@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <path data-color="main" d="M0,0 H200 V153 L189,149 Q100,132 11,149 L0,153 Z"/>
+  <path data-color="ridge" data-lod="48" d="M95,0 H105 V133 H95 Z"/>
+  <path data-color="trim" data-lod="48" d="M0,145 L11,141 Q100,124 189,141 L200,145 V153 L189,149 Q100,132 11,149 L0,153 Z"/>
+</svg>

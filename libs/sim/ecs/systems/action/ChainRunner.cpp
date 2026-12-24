@@ -533,6 +533,19 @@ namespace ecs {
 		return item != nullptr && !item->world.useAreas.empty();
 	}
 
+	EntityID ActionSystem::placedItemAt(const ChainTarget& target) const {
+		const PlacedItemSystem*		  items = world->tryGetSystem<PlacedItemSystem>();
+		const PlacedItemIndex::Entry* item =
+			items != nullptr && target.kind() == ChainTarget::Kind::Thing ? items->items().installedAt(target.position) : nullptr;
+		// Something else may lie at the very point, as a garment dropped in the middle of a Sleeping Spot.
+		const bool same = item != nullptr && assets::AssetRegistry::Get().getDefNameId(item->defName) == target.defNameId;
+		return same ? item->entity : kInvalidEntity;
+	}
+
+	bool ActionSystem::usesSomebodyElses(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target) const {
+		return (step.claims & bit(assets::ClaimKind::Use)) != 0 && !mayTake(*world, actor.entity, placedItemAt(target));
+	}
+
 	bool ActionSystem::besideCreature(const ChainActor& actor, const ChainTarget& target, bool follows) const {
 		const auto* at = target.kind() == ChainTarget::Kind::Mover && world->isAlive(target.entity())
 							 ? world->getComponent<Location>(target.entity())
@@ -647,6 +660,7 @@ namespace ecs {
 				}
 				nameEpisodeTarget(actor, progress.stepTarget, target);
 				progress.stepTarget = target;
+				progress.liesDown = false;
 				progress.targetAtStepStart = standingAt(target);
 				startBurstWalk(actor, *go, target);
 				if (!claimForGo(actor, target)) {
@@ -972,6 +986,10 @@ namespace ecs {
 				case DoStart::Started:
 					if (action.values->asleep) {
 						setDownForSleep(actor);
+						if (!task.chain.liesDown) {
+							ownBedSleptIn(*world, actor.entity, placedItemAt(doTarget(task, *doStep)));
+						}
+						task.chain.liesDown = true;
 					}
 					markEpisodeAct(actor.entity, task);
 					noteLastPlaces(actor.memory.lastPlaces, task.chain, *action.values, actor.position);
@@ -1142,6 +1160,9 @@ namespace ecs {
 		const auto*			  ai = decisionSystem();
 		if (acting == nullptr || acting->claims == 0 || ai == nullptr || !target.resolved()) {
 			return false;
+		}
+		if (usesSomebodyElses(actor, *acting, target)) {
+			return true;
 		}
 		const queries::ClaimReading reading = claimReading(actor, acting);
 		const bool					food = queries::isFood(assets::AssetRegistry::Get(), target.defNameId, target.item);

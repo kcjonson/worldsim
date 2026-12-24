@@ -59,6 +59,8 @@ namespace world_sim {
 		}
 		colony = ecs::colonyOutfits(world);
 		const EquippedData before = data;
+		const auto* named = world.getComponent<ecs::Colonist>(colonist);
+		data.name = named != nullptr ? named->name : std::string{};
 		readPerson(world, inventory);
 		readTypes();
 		data.outfits = {{.label = kAuto, .value = ""}};
@@ -210,7 +212,8 @@ namespace world_sim {
 				issues[index] = outfits::describe(*notWorn, asked, owner != nullptr ? owner->name : "somebody");
 				box.hasIssue = true;
 				isMissing = notWorn->why == outfits::WhyNot::NoneInColony || notWorn->why == outfits::WhyNot::SomebodyElses ||
-							notWorn->why == outfits::WhyNot::TooFar;
+							notWorn->why == outfits::WhyNot::TooFar || notWorn->why == outfits::WhyNot::Unseen ||
+							notWorn->why == outfits::WhyNot::OutOfReach;
 			}
 			if (worn[index].empty()) {
 				box.isEmpty = true;

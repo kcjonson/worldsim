@@ -1,6 +1,7 @@
 #include "QueryEvaluator.h"
 
 #include <ecs/ColonyMembership.h>
+#include <ecs/EntityPosition.h>
 #include <ecs/FoodServices.h>
 #include <ecs/InventoryMass.h>
 #include <ecs/GoalTaskRegistry.h>
@@ -11,6 +12,7 @@
 #include <ecs/UniqueItems.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
+#include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Memory.h>
@@ -18,8 +20,10 @@
 #include <ecs/components/Owner.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/SourceReachMemo.h>
+#include <ecs/components/Task.h>
 #include <ecs/components/Thoughts.h>
 #include <ecs/components/Location.h>
+#include <ecs/systems/ActionSystem.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/UseRoom.h>
 #include <ecs/systems/WallStandPoint.h>
@@ -41,6 +45,7 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cassert>
 #include <cmath>
@@ -60,6 +65,16 @@ namespace queries {
 		/// A candidate this far past its horizon may still tie the score it would have to beat, so it is visited;
 		/// covers the rounding of the horizon's division.
 		constexpr float kHorizonSlackMeters = 1.0e-4F;
+
+		/// How far a sleeper on the ground reaches from where he stood, to his head and to his feet.
+		constexpr float kSleeperReachMeters = 0.95F;
+		/// Ground beside a bed is looked for along this many directions, a step at a time: straight out from where he stands
+		/// first, then anywhere he can walk to.
+		constexpr std::size_t kBesideBedDirections = 16;
+		constexpr float		  kBesideBedStepMeters = 0.25F;
+		constexpr float		  kBesideBedMeters = 4.0F;
+		constexpr float		  kAwayFromBedStepMeters = 1.0F;
+		constexpr float		  kAwayFromBedMeters = 20.0F;
 
 		/// The most candidates a weighted pick draws from.
 		constexpr std::size_t kWeightedPool = 16;
@@ -394,6 +409,7 @@ namespace queries {
 				case assets::CandidateSource::GoalSpots:
 					break;
 			}
+			plan.seeksBeds = plan.seeksBeds || source.required == assets::CapabilityType::Sleepable;
 			plan.sources.push_back(std::move(source));
 		}
 		assert(plan.sources.size() <= 32 && "a seed names its rows in 32 bits");
@@ -1276,6 +1292,13 @@ namespace queries {
 			}
 			candidate.claimTarget = candidate.thing() != nullptr ? ecs::ClaimTarget::worldKey(*candidate.thing())
 																 : ecs::ClaimTarget::entity(candidate.entity());
+			// A placed thing (a bed) is its owner's to use, whatever he is at; a step that uses nothing may still be about it.
+			if (namesClaim(reading.kinds, assets::ClaimKind::Use)) {
+				const ecs::EntityID owner = ownerOf(candidate);
+				if (owner != ecs::kInvalidEntity && owner != request.creature) {
+					return PassOverReason::Owned;
+				}
+			}
 			if (claims == nullptr) {
 				return PassOverReason::None;
 			}
@@ -1525,8 +1548,9 @@ namespace queries {
 
 		void notePassedOver(const QueryCandidate& candidate, PassOverReason reason, const std::optional<ecs::ClaimHolder>& holder) {
 			passedOverAny = true;
-			// What no stamp covers: where a mover is now, and a pile's live count.
-			waitable = waitable && candidate.kind() != CandidateKind::Mover && !(isPile(candidate) && liveCountRead);
+			// What no stamp covers: where a mover is now, a pile's live count, and whose a placed thing is.
+			waitable = waitable && candidate.kind() != CandidateKind::Mover && !(isPile(candidate) && liveCountRead) &&
+					   !(candidate.kind() == CandidateKind::Thing && reason == PassOverReason::Owned);
 			passedOverUnreachable = passedOverUnreachable || reason == PassOverReason::Unreachable;
 			passedOverClaimed = passedOverClaimed || reason == PassOverReason::Claimed;
 			if (!waitingOn.has_value() || tellingness(reason) > tellingness(waitingOnReason) ||
@@ -2113,9 +2137,116 @@ namespace queries {
 			return fresh.points;
 		}
 
+		/// The beds, standing or to be set up, within `meters` of the creature.
+		[[nodiscard]] std::vector<const ecs::PlacedItemIndex::Entry*> bedsWithin(float meters) const {
+			std::vector<const ecs::PlacedItemIndex::Entry*> beds;
+			const glm::vec2									reach{meters, meters};
+			world.placedItems->query(request.position + -reach, request.position + reach, beds);
+			std::erase_if(beds, [this](const ecs::PlacedItemIndex::Entry* item) {
+				return !evaluator.registry.hasCapability(evaluator.registry.getDefNameId(item->defName), assets::CapabilityType::Sleepable);
+			});
+			return beds;
+		}
+
+		/// Where the others lie, or will once they get there.
+		[[nodiscard]] std::vector<world::WorldPoint> otherSleepers() const {
+			std::vector<world::WorldPoint> sleepers;
+			world.world->visitEach<ecs::Colonist>([&](ecs::EntityID other, const ecs::Colonist&) {
+				const auto* task = world.world->getComponent<ecs::Task>(other);
+				const auto* location = world.world->getComponent<ecs::Location>(other);
+				if (other != request.creature && task != nullptr && location != nullptr && task->boundForSleep) {
+					sleepers.push_back(task->state == ecs::TaskState::Moving ? task->targetPosition : location->point);
+				}
+				return true;
+			});
+			return sleepers;
+		}
+
+		/// The nearest ground clear of every bed and sleeper: straight out from where he stands, with room for all of him, else
+		/// room to stand; else wherever he can walk to. None when there is none.
+		[[nodiscard]] std::optional<world::WorldPoint> groundBesideBeds() const {
+			const std::vector<const ecs::PlacedItemIndex::Entry*> beds = bedsWithin(kAwayFromBedMeters + kSleeperReachMeters);
+			const std::vector<world::WorldPoint>				  sleepers = otherSleepers();
+			const auto											  clearance = [&](world::WorldPoint point) {
+				float nearest = kInfinity;
+				for (const ecs::PlacedItemIndex::Entry* bed : beds) {
+					nearest = std::min(nearest, ecs::metersFromItem(*bed, point));
+				}
+				for (const world::WorldPoint sleeper : sleepers) {
+					nearest = std::min(nearest, ecs::metersApart(sleeper, point));
+				}
+				return nearest;
+			};
+			const auto standsAt = [&](world::WorldPoint point) { return (!haveMesh || discFits(point)) && !hasVerdict({}, point); };
+			const auto pointAt = [&](std::size_t direction, float meters) {
+				const float angle = static_cast<float>(direction) * 2.0F * std::numbers::pi_v<float> / static_cast<float>(kBesideBedDirections);
+				return request.position + glm::vec2{std::cos(angle) * meters, std::sin(angle) * meters};
+			};
+			// A walk is over within reach of its end, so he may lie that much nearer.
+			constexpr float					 kLies = kSleeperReachMeters + ecs::ActionSystem::kActionReachMeters;
+			const float						 stands = request.agentRadius + ecs::ActionSystem::kActionReachMeters;
+			std::array<bool, kBesideBedDirections> blocked{};
+			std::optional<world::WorldPoint>	   room;
+			for (float meters = kBesideBedStepMeters; meters <= kBesideBedMeters; meters += kBesideBedStepMeters) {
+				for (std::size_t direction = 0; direction < kBesideBedDirections; ++direction) {
+					const world::WorldPoint point = pointAt(direction, meters);
+					blocked[direction] = blocked[direction] || !standsAt(point);
+					const float clear = blocked[direction] ? 0.0F : clearance(point);
+					if (clear >= kLies) {
+						return point;
+					}
+					if (clear >= stands && !room.has_value()) {
+						room = point;
+					}
+				}
+			}
+			for (float meters = kAwayFromBedStepMeters; !room.has_value() && meters <= kAwayFromBedMeters; meters += kAwayFromBedStepMeters) {
+				for (std::size_t direction = 0; direction < kBesideBedDirections && !room.has_value(); ++direction) {
+					const world::WorldPoint point = pointAt(direction, meters);
+					if (clearance(point) >= kLies && standsAt(point)) {
+						room = point;
+					}
+				}
+			}
+			return room;
+		}
+
+		/// Where the creature stands. For a step that would sleep there, a bed it stands in and may not use is not ground: it
+		/// is the ground beside the beds.
+		void considerHere(const SourcePlan& source, bool fallbackPhase) {
+			QueryCandidate here = directCandidate(ecs::PointPlace{}, source, fallbackPhase, request.position);
+			if (plan.seeksBeds && !counting && world.placedItems != nullptr && world.world != nullptr &&
+				namesClaim(request.claims.kinds, assets::ClaimKind::Use)) {
+				for (const ecs::PlacedItemIndex::Entry* bed : bedsWithin(request.agentRadius)) {
+					if (bed->pending || ecs::metersFromItem(*bed, request.position) >= request.agentRadius) {
+						continue;
+					}
+					const uint32_t defNameId = evaluator.registry.getDefNameId(bed->defName);
+					QueryCandidate asked{.identity = ecs::placeKey(bed->position, defNameId), .defNameId = defNameId};
+					asked.position = bed->position;
+					std::optional<ecs::ClaimHolder> holder;
+					const PassOverReason			reason = readClaims(asked, holder);
+					if (reason == PassOverReason::None) {
+						continue;
+					}
+					// Whose the beds are and who sleeps where are stamped nowhere.
+					waitable = false;
+					const std::optional<world::WorldPoint> beside = groundBesideBeds();
+					if (!beside.has_value()) {
+						anyCandidate = true;
+						notePassedOver(here, reason, holder);
+						return;
+					}
+					here = directCandidate(ecs::PointPlace{}, source, fallbackPhase, *beside);
+					break;
+				}
+			}
+			consider(here, nullptr);
+		}
+
 		void considerPlaces(const SourcePlan& source, bool fallbackPhase) {
 			if (source.source == assets::CandidateSource::PlaceHere) {
-				consider(directCandidate(ecs::PointPlace{}, source, fallbackPhase, request.position), nullptr);
+				considerHere(source, fallbackPhase);
 				return;
 			}
 			if (assets::isLastPlace(source.source)) {

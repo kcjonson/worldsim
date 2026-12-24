@@ -27,20 +27,6 @@ namespace ecs {
 	namespace {
 		using CraftInputs = std::vector<std::pair<std::string, uint32_t>>;
 
-		/// The recipe's inputs, an item listed on several lines summed: the total is what checking and spending need.
-		[[nodiscard]] CraftInputs craftInputs(const assets::RecipeDef& recipe) {
-			CraftInputs required;
-			for (const auto& input : recipe.inputs) {
-				const auto line = std::ranges::find(required, input.defName, &std::pair<std::string, uint32_t>::first);
-				if (line != required.end()) {
-					line->second += input.count;
-				} else {
-					required.emplace_back(input.defName, input.count);
-				}
-			}
-			return required;
-		}
-
 		/// The first input the station's store holds fewer units of than the craft needs, counting what is shared and not in
 		/// `claimed`; null when it holds them all.
 		[[nodiscard]] const std::pair<std::string, uint32_t>*
@@ -93,7 +79,7 @@ namespace ecs {
 		// The colonist crafts standing at the station.
 		const world::WorldPoint dropPos = action.targetPosition;
 		bool			crated = false;
-		for (const auto& [itemName, count] : craft.outputs) {
+		for (const auto& [itemName, count, material] : craft.outputs) {
 			const auto* outputDef = assetRegistry.getDefinition(itemName);
 			const bool	isFurniture =
 				outputDef != nullptr && outputDef->category == assets::ItemCategory::Furniture;
@@ -120,7 +106,7 @@ namespace ecs {
 			}
 
 			const uint32_t carried = ecs::giveItemToColonist(
-				inventory, assetRegistry, makeGoods(*world, itemName, count),
+				inventory, assetRegistry, makeGoods(*world, itemName, count, material),
 				[&](Goods goods) {
 					// Overflow goes into storage within reach, else a loose ground pile at the
 					// colonist's position -- which is on the mesh, so the pile is reachable/haulable.
@@ -152,9 +138,9 @@ namespace ecs {
 
 		if (workQueue != nullptr) {
 			auto* job = workQueue->getNextJob();
-			if (job != nullptr && job->recipeDefName == craft.recipeDefName) {
+			if (job != nullptr && job->isFor(craft.recipeDefName, craft.material)) {
 				job->completed++;
-				job->workDone = 0.0F;
+				job->unsettle();
 				LOG_INFO(
 					Engine, "[Action] Updated WorkQueue: %s %u/%u complete", job->recipeDefName.c_str(), job->completed, job->quantity
 				);
@@ -168,10 +154,10 @@ namespace ecs {
 		return true;
 	}
 
-	std::optional<ActionSystem::CraftReady> ActionSystem::craftReady(const std::string& recipeDefName, uint64_t stationEntityId) {
-		const auto* recipe = assets::RecipeRegistry::Get().getRecipe(recipeDefName);
+	std::optional<ActionSystem::CraftReady> ActionSystem::craftReady(const CraftingJob& job, uint64_t stationEntityId) {
+		const auto* recipe = assets::RecipeRegistry::Get().getRecipe(job.recipeDefName);
 		if (recipe == nullptr) {
-			LOG_ERROR(Engine, "[Action] Unknown recipe: %s", recipeDefName.c_str());
+			LOG_ERROR(Engine, "[Action] Unknown recipe: %s", job.recipeDefName.c_str());
 			return std::nullopt;
 		}
 
@@ -182,10 +168,19 @@ namespace ecs {
 			LOG_WARNING(Engine, "[Action] Cannot craft %s - station has no Inventory store", recipe->label.c_str());
 			return std::nullopt;
 		}
-		CraftReady ready{.workAmount = recipe->workAmount};
-		ready.craft.recipeDefName = recipeDefName;
+		const uint32_t material = job.material();
+		if (!recipe->isSettledBy(material)) {
+			LOG_WARNING(Engine, "[Action] Cannot craft %s - no material is settled on", recipe->label.c_str());
+			return std::nullopt;
+		}
+		const auto& definitions = assets::AssetRegistry::Get();
+		CraftReady	ready{.workAmount = recipe->workAmount};
+		ready.craft.recipeDefName = job.recipeDefName;
+		ready.craft.material = material;
 		ready.craft.stationEntityId = stationEntityId;
-		ready.craft.inputs = craftInputs(*recipe);
+		for (const assets::RecipeItem& input : recipe->itemsFor(material)) {
+			ready.craft.inputs.emplace_back(definitions.getDefName(input.item), input.count);
+		}
 		if (const auto* missing = firstMissingInput(*world, *stationInv, ready.craft.inputs, claimedItems())) {
 			LOG_WARNING(
 				Engine, "[Action] Cannot craft %s - station missing %u x %s", recipe->label.c_str(), missing->second, missing->first.c_str()
@@ -193,7 +188,11 @@ namespace ecs {
 			return std::nullopt;
 		}
 		for (const auto& output : recipe->outputs) {
-			ready.craft.outputs.emplace_back(output.defName, output.count);
+			ready.craft.outputs.push_back({
+				.defName = output.defName,
+				.count = output.count,
+				.material = output.madeOf.has_value() ? definitions.getDefName(recipe->inputs[*output.madeOf].itemOf(material)) : std::string{},
+			});
 		}
 		return ready;
 	}
@@ -201,7 +200,7 @@ namespace ecs {
 	void ActionSystem::addCraftWork(float gameSeconds, const CraftAtStation& craft) {
 		auto*		 queue = world->getComponent<WorkQueue>(static_cast<EntityID>(craft.stationEntityId));
 		CraftingJob* job = queue != nullptr ? queue->getNextJob() : nullptr;
-		const auto*	 recipe = job != nullptr && job->recipeDefName == craft.recipeDefName
+		const auto*	 recipe = job != nullptr && job->isFor(craft.recipeDefName, craft.material)
 								  ? assets::RecipeRegistry::Get().getRecipe(craft.recipeDefName)
 								  : nullptr;
 		if (recipe == nullptr) {
@@ -211,14 +210,12 @@ namespace ecs {
 		job->workDone				  = std::min(job->workDone + (gameSeconds * workPerGameSecond), recipe->workAmount);
 	}
 
-	bool ActionSystem::craftInputsHeld(const World& world, const Inventory* store, const assets::RecipeDef& recipe, const ItemsClaimed& claimed) {
+	bool ActionSystem::craftInputsHeld(const World& world, const Inventory* store, const assets::RecipeDef& recipe, uint32_t material, const ItemsClaimed& claimed) {
 		// Asked per colonist and craft at each decision, so it sums each item's lines in place rather than building them.
 		return store != nullptr && std::ranges::all_of(recipe.inputs, [&](const assets::RecipeInput& input) {
-				   uint32_t total = 0;
-				   for (const assets::RecipeInput& line : recipe.inputs) {
-					   total += line.defName == input.defName ? line.count : 0U;
-				   }
-				   return sharedQuantity(world, *store, input.defName, claimed) >= total;
+				   const uint32_t item = input.itemOf(material);
+				   return item != 0 &&
+						  sharedQuantity(world, *store, assets::AssetRegistry::Get().getDefName(item), claimed) >= recipe.countOf(item, material);
 			   });
 	}
 

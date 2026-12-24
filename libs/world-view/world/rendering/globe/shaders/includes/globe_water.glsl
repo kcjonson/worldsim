@@ -182,8 +182,11 @@ vec3 waterColor(WaterPixel water, vec3 ground, LatticePlace place) {
 			float riffle = smoothstep(1.1, 1.3, width) * (1.0 - bend) * inside;
 			float pool	 = (1.0 - smoothstep(0.8, 0.95, width)) * bend * inside;
 			float wave	 = kArcLap / max(1.0, floor(kArcLap / u_riffleWavelength + 0.5));
-			float phase	 = (channel.r * kArcRange - u_time * u_flowSpeed) * (kTurn / wave) + latticeWaves(place, 1, 2, 67u).x * 2.0;
-			color		 = mix(color, u_riffleLight, riffle * (0.5 + 0.5 * sin(phase)) * u_riffleAmp * (1.0 - deep));
+			// Light runs down the river, but only broken patches of the water catch it: whole waves would line the banks like a comb.
+			vec4  broken = latticeWaves(place, 1, 2, 67u);
+			float phase	 = (channel.r * kArcRange - u_time * u_flowSpeed) * (kTurn / wave) + broken.x * 6.0;
+			float glint	 = smoothstep(0.0, 0.5, broken.y) * (0.5 + 0.5 * sin(phase));
+			color		 = mix(color, u_riffleLight, riffle * glint * u_riffleAmp * (1.0 - deep));
 			color		 = mix(color, u_waterDeep, pool * u_poolAmp);
 		}
 	}
