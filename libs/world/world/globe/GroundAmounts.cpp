@@ -95,9 +95,11 @@ namespace world::globe {
 				ReadRules out;
 				out.region = &region.meters;
 				out.otherwise = numberOf(region.rules->otherwise);
-				const auto wanted = [&](std::size_t number) {
-					return isWanted(number) && (region.meters.empty() || region.meters[number] > -kFarthestFromEdge);
-				};
+				std::vector<std::uint8_t> wanted(args.window.size());
+				for (std::size_t number = 0; number < wanted.size(); ++number) {
+					wanted[number] = isWanted(number) && (region.meters.empty() || region.meters[number] > -kFarthestFromEdge) ? 1 : 0;
+				}
+				addSlopePoints(args.mesh, args.window, wanted);
 				std::array<std::vector<float>, kPatchFieldCount> values;
 				std::array<std::vector<float>, kPatchFieldCount> slopes;
 				for (const GroundPatchRule& rule : region.rules->patches()) {
@@ -117,8 +119,8 @@ namespace world::globe {
 			}
 
 		  private:
-			template <typename Wanted>
-			std::vector<float> readField(PatchField field, std::span<const GroundPatchRule> rules, const Wanted& wanted) {
+			std::vector<float>
+			readField(PatchField field, std::span<const GroundPatchRule> rules, const std::vector<std::uint8_t>& wanted) {
 				const auto			number = static_cast<std::size_t>(field);
 				const std::uint32_t seed = generation::patchSeed(args.worldSeed, static_cast<std::int32_t>(field));
 				const double		wavelength = generation::kPatchWavelengthsM[number];
@@ -138,7 +140,7 @@ namespace world::globe {
 						blend = lattice->reader(north);
 					}
 					args.window.eachIn(row, [&](std::int64_t, double turn, std::size_t point) {
-						if (!wanted(point)) {
+						if (wanted[point] == 0) {
 							return;
 						}
 						float value = blend ? blend->at(turn).of(coarse[number]) : wideReader.at(turn);
