@@ -5,6 +5,9 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
+#include <cmath>
+#include <numbers>
 #include <vector>
 
 using namespace world;
@@ -53,6 +56,12 @@ namespace {
 		record();
 		session.endChunk = camera.currentChunk();
 		return session;
+	}
+
+	constexpr std::array<double, 7> kTurnsDegrees{0.0, 1.0, 5.0, 17.0, 45.0, 90.0, -135.0};
+
+	double radiansOf(double degrees) {
+		return degrees * std::numbers::pi / 180.0;
 	}
 
 	void expectSameOffsets(const Session& here, const Session& there) {
@@ -183,4 +192,65 @@ TEST_F(SmallSheetCameraTest, PanZoomAndPointerAreTheSameAcrossTheWrap) {
 	const Session	 seam = runSession(nearSeam);
 	expectSameOffsets(home, seam);
 	EXPECT_EQ(seam.endChunk.column(), 0) << "the centre crossed the seam meridian into column 0";
+}
+
+// Turned, a place goes round the centre of the screen clockwise, and the point under a pixel is drawn at that pixel.
+TEST_F(EarthSheetCameraTest, ATurnedViewTurnsPlacesClockwiseAboutItsCentre) {
+	const std::array<glm::vec2, 4> pixels{{{0.0F, 0.0F}, {1279.0F, 13.5F}, {640.0F, 360.0F}, {201.0F, 700.0F}}};
+	for (const double degrees : kTurnsDegrees) {
+		SCOPED_TRACE(degrees);
+		WorldCamera camera;
+		camera.setCenter(at(120.25, -40.5));
+		camera.setZoom(2.0F);
+		camera.setTurn(radiansOf(degrees));
+		// 16 px a metre: ten metres east is 160 px from the middle, that far round from the right.
+		const cedar::Vec2 east = camera.worldToScreen(at(130.25, -40.5), kViewportWidth, kViewportHeight, kPixelsPerMeter);
+		EXPECT_NEAR(east.x, 640.0 + 160.0 * std::cos(radiansOf(degrees)), 1e-3);
+		EXPECT_NEAR(east.y, 360.0 + 160.0 * std::sin(radiansOf(degrees)), 1e-3);
+		for (const glm::vec2 pixel : pixels) {
+			const WorldPoint  under = camera.screenToWorld(pixel.x, pixel.y, kViewportWidth, kViewportHeight, kPixelsPerMeter);
+			const cedar::Vec2 back = camera.worldToScreen(under, kViewportWidth, kViewportHeight, kPixelsPerMeter);
+			EXPECT_NEAR(back.x, pixel.x, 1e-3F);
+			EXPECT_NEAR(back.y, pixel.y, 1e-3F);
+		}
+		const VisibleGround visible = camera.visibleGround(kViewportWidth, kViewportHeight, kPixelsPerMeter);
+		const cedar::Vec2	bottomRight = camera.worldToScreen(visible.corners[2], kViewportWidth, kViewportHeight, kPixelsPerMeter);
+		EXPECT_NEAR(bottomRight.x, 1280.0F, 1e-3F);
+		EXPECT_NEAR(bottomRight.y, 720.0F, 1e-3F);
+	}
+}
+
+TEST_F(EarthSheetCameraTest, APanFollowsTheScreenAtAnyTurn) {
+	for (const double degrees : kTurnsDegrees) {
+		SCOPED_TRACE(degrees);
+		WorldCamera camera;
+		camera.setCenter(at(0.0, 0.0));
+		camera.setTurn(radiansOf(degrees));
+		camera.move(1.0F, 0.0F, kFrameSeconds);
+		for (int frame = 0; frame < 60; ++frame) {
+			camera.update(kFrameSeconds);
+		}
+		const cedar::Vec2 left = camera.worldToScreen(at(0.0, 0.0), kViewportWidth, kViewportHeight, kPixelsPerMeter);
+		EXPECT_LT(left.x, 640.0F - 1.0F) << "what was in the middle has gone left";
+		EXPECT_NEAR(left.y, 360.0F, 1e-2F);
+	}
+}
+
+// What is drawn for one direction of the screen keeps its turn until the view has left it by more than the redraw turn,
+// and then takes the view's own, to a hundredth of a degree.
+TEST_F(EarthSheetCameraTest, TheDrawnTurnFollowsTheTurnInSteps) {
+	WorldCamera camera;
+	camera.setRedrawTurn(0.5);
+	const auto drawnAt = [&](double degrees) {
+		camera.setTurn(radiansOf(degrees));
+		return camera.drawnTurn() / radiansOf(1.0);
+	};
+	EXPECT_EQ(drawnAt(0.0), 0.0);
+	EXPECT_EQ(drawnAt(0.4), 0.0);
+	EXPECT_NEAR(drawnAt(0.604), 0.6, 1e-9);
+	EXPECT_NEAR(drawnAt(0.2), 0.6, 1e-9);
+	EXPECT_NEAR(drawnAt(90.0), 90.0, 1e-9) << "a jump turns at once";
+	EXPECT_NEAR(drawnAt(179.9), 179.9, 1e-9);
+	EXPECT_NEAR(drawnAt(-179.9), 179.9, 1e-9) << "a fifth of a degree on, over the half turn";
+	EXPECT_EQ(drawnAt(0.0), 0.0) << "back at no turn nothing is left over";
 }
