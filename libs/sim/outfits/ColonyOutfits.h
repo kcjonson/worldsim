@@ -37,6 +37,7 @@ namespace outfits {
 		OutfitId		  id{};
 		std::string		  name;
 		BySlot<TypeTicks> slots;
+		uint64_t		  written = 0; ///< ColonyOutfits::revision() when its slots were last set
 	};
 
 	/// A condition the player set up. The same definition can be set up more than once: two kinds of work.
@@ -85,6 +86,12 @@ namespace outfits {
 			: conditionDefinitions(&newDefinitions) {}
 
 		[[nodiscard]] const ClothingConditions& definitions() const { return *conditionDefinitions; }
+
+		/// Moves on every write, so a screen is drawn again only then.
+		[[nodiscard]] uint64_t revision() const { return lastWrite; }
+		/// Moves when what `colonist` is asked to wear may have: their setup, a condition of the colony's, or the slots of an
+		/// outfit any of those has. Not when an outfit is renamed or somebody else's setup changes.
+		[[nodiscard]] uint64_t revisionOf(ecs::EntityID colonist) const;
 
 		// --- Outfits, in the order they were made ---
 
@@ -154,14 +161,19 @@ namespace outfits {
 		/// The ones there are, each once. None when it named some and all are gone.
 		[[nodiscard]] std::optional<std::vector<OutfitId>> stillThere(std::vector<OutfitId> outfits) const;
 		ConditionId insertCondition(std::vector<TriggeringCondition>& list, TriggeringCondition condition);
-		/// Null for one who is gone.
+		/// For a write; null for one who is gone.
 		[[nodiscard]] ColonistClothing* clothingToChange(ecs::EntityID colonist);
+		/// For a write, null when there is no such condition of the colony's.
+		[[nodiscard]] TriggeringCondition* conditionToChange(ConditionId id);
 
 		const ClothingConditions*							conditionDefinitions;
 		std::vector<Outfit>									outfitList;
 		std::vector<TriggeringCondition>					conditionList;
 		std::unordered_map<ecs::EntityID, ColonistClothing> colonists;
 		std::unordered_set<ecs::EntityID>					forgotten;
+		std::unordered_map<ecs::EntityID, uint64_t>			colonistsWritten; ///< when each one's setup last changed
+		uint64_t											conditionsWritten = 0; ///< and the colony's conditions
+		uint64_t											lastWrite = 0;
 		uint32_t											lastId = 0; ///< of outfits and conditions together
 	};
 

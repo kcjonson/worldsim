@@ -85,6 +85,26 @@ namespace {
 		EXPECT_TRUE(ticks.noneTicked());
 	}
 
+	TEST(TypeTicks, ABranchWithEverythingUnderItTickedIsTickedItself) {
+		TypeTicks ticks;
+		ticks.set(kAll, true, kTypes);
+		ticks.set(kCoats, false, kTypes);
+		ticks.set(kLongCoat, true, kTypes);
+		ticks.set(kRed, true, kTypes);
+		EXPECT_EQ(ticks.stateOf(kCoats), TickState::Mixed) << "the grey one is still unticked";
+		ticks.set({.branches = kBulletproof.branches, .garment = "GreyBulletproofCoat"}, true, kTypes);
+		EXPECT_EQ(ticks.stateOf(kBulletproof), TickState::Ticked);
+		EXPECT_EQ(ticks.stateOf(kCoats), TickState::Ticked);
+		EXPECT_EQ(ticks.stateOf(kAll), TickState::Ticked);
+		EXPECT_TRUE(ticks.includes(kBulletproof.branches, "AddedByAMod"));
+		EXPECT_FALSE(ticks.nothing()) << "it isn't one of the types";
+
+		TypeTicks fromNone;
+		fromNone.set(kJacket, true, kTypes);
+		EXPECT_EQ(fromNone.stateOf({.branches = {"Jackets"}, .garment = {}}), TickState::Ticked);
+		EXPECT_EQ(fromNone.stateOf(kAll), TickState::Mixed);
+	}
+
 	TEST(TypeTicks, NothingIsABoxOfItsOwn) {
 		TypeTicks ticks;
 		ticks.setNothing(true);

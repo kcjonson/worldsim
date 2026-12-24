@@ -1,6 +1,6 @@
 #include "EquippedTabView.h"
-#include "ItemNameLine.h"
 #include "TabStyles.h"
+#include "scenes/game/ui/components/CutText.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
@@ -9,18 +9,25 @@
 #include <world/rendering/ItemViewDrawing.h>
 
 #include <sitka/Context.h>
+#include <sitka/components/Tooltip.h>
+#include <sitka/shapes/Text.h>
+#include <sitka/theme/Variants.h>
 
 #include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace world_sim {
 
 	namespace {
 
-		constexpr float kFigureWidth = 130.0F;
-		constexpr float kFigureHeight = 250.0F;
+		constexpr float kSidebarWidth = 228.0F;
+		constexpr float kOutfitWidth = 200.0F;
+		constexpr float kOutfitFieldRoom = kOutfitWidth - 38.0F; // less sitka::Select's padding, and its caret with the gap
+		constexpr float kOutfitListRoom = kOutfitWidth - 24.0F;	 // less sitka::Menu's padding and its rows'
 
 	} // namespace
 
@@ -42,7 +49,7 @@ namespace world_sim {
 		}
 
 	  protected:
-		void onMount() override { setSize({kFigureWidth, kFigureHeight}); }
+		void onMount() override { setSize({sitka::percent(100.0F), sitka::percent(100.0F)}); }
 
 		void render() override {
 			const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
@@ -89,67 +96,92 @@ namespace world_sim {
 		std::optional<uint64_t>				   generation; ///< the registry's when `box` and `shown` were built
 	};
 
+	EquippedTabView::EquippedTabView(const Args& newArgs)
+		: args(newArgs) {}
+
 	void EquippedTabView::onMount() {
 		const sitka::Theme& theme = getContext()->getTheme();
-		sitka::Layout		 row = getLayout();
-		row.display = sitka::Display::Flex;
-		row.gap = theme.get(tokens::spacing::space4);
-		setLayout(row);
+		const float			gap = theme.get(tokens::spacing::space3);
+		// The tab area clips, so its edges leave the focus rings their room.
+		const float	  ring = focusRingReach(theme);
+		sitka::Layout column = getLayout();
+		column.display = sitka::Display::Flex;
+		column.flexDirection = sitka::FlexDirection::Column;
+		column.gap = gap;
+		column.padding = ring;
+		column.flexShrink = 0.0F;
+		setLayout(column);
 
-		sitka::Ref<sitka::Component> worn = addChild<sitka::Component>({
-			.size = {0.0F, sitka::kAuto},
-			.layout = {
-				.display = sitka::Display::Flex,
-				.flexDirection = sitka::FlexDirection::Column,
-				.gap = theme.get(tokens::spacing::space15),
-				.flexGrow = 1.0F,
-			},
-		});
-		worn.addChild<sitka::Text>({.style = tabs::headingText(theme), .text = "Worn"});
-		for (sitka::Ref<tabs::ItemNameLine>& line : wornRows) {
-			line = worn.addChild<tabs::ItemNameLine>({.id = "equipped_worn_row", .visible = false, .textStyle = tabs::labelText(theme)});
-		}
-		wornMoreRow = worn.addChild<sitka::Text>(
-			{.visible = false, .style = world_sim::text(theme, {.size = tokens::fontSize::fs2xs, .color = tokens::color::textFaint})}
+		sitka::Ref<sitka::Component> top = addChild<sitka::Component>(
+			{.layout = {.display = sitka::Display::Flex, .gap = gap, .alignItems = sitka::AlignItems::Center}}
 		);
-		wornEmptyRow = worn.addChild<sitka::Text>(
-			{.id = "equipped_nothing_worn",
-			 .style = world_sim::text(theme, {.size = tokens::fontSize::fsXs, .color = tokens::color::textFaint}),
-			 .text = "Nothing worn"}
+		top.addChild<sitka::Text>({.style = tabs::headingText(theme), .text = "Outfit"});
+		outfit = top.addChild<sitka::Select>(
+			{.id = "equipped_outfit",
+			 .size = {kOutfitWidth, sitka::kAuto},
+			 .controlSize = sitka::ControlSize::Sm,
+			 .onChange = args.onAssign}
+		);
+		outfitProbe = top.addChild<sitka::Text>({.visible = false});
+
+		sitka::Ref<sitka::Component> middle = addChild<sitka::Component>({.layout = {.display = sitka::Display::Flex, .gap = gap}});
+		slots = middle.addChild<ClothingSlotBoxes>(
+			{.id = "equipped_slots", .size = {0.0F, sitka::kAuto}, .layout = {.flexGrow = 1.0F}, .onSelect = args.onSelect}
+		);
+		figure = slots.get()->middle().addChild<EquippedFigure>({.id = "equipped_figure"});
+		sidebar = middle.addChild<ClothingSlotSidebar>(
+			{.id = "equipped_sidebar",
+			 .size = {kSidebarWidth, ClothingSlotBoxes::kHeight},
+			 .onChoose = args.onChoose,
+			 .onTick = args.onTick}
 		);
 
-		sitka::Ref<sitka::Component> figureColumn = addChild<sitka::Component>({
-			.size = {0.0F, sitka::kAuto},
-			.layout = {
-				.display = sitka::Display::Flex,
-				.flexDirection = sitka::FlexDirection::Column,
-				.alignItems = sitka::AlignItems::Center,
-				.flexGrow = 1.0F,
-			},
+		copyButton = addChild<sitka::Button>({
+			.id = "equipped_copy",
+			.layout = {.alignSelf = sitka::AlignItems::Start},
+			.label = "Copy to...",
+			.controlSize = sitka::ControlSize::Sm,
+			.onPress = [this] { CopyClothingMenu::open(*copyButton.get(), {.id = "copy_clothing", .colonists = others, .onCopy = args.onCopy}); },
 		});
-		figure = figureColumn.addChild<EquippedFigure>({.id = "equipped_figure"});
 		update({});
 	}
 
 	void EquippedTabView::update(const EquippedData& equipped) {
-		if (figure.get() == nullptr) {
-			return;
-		}
-		figure.get()->show(equipped.person);
-		for (size_t i = 0; i < kWornRowPool; ++i) {
-			tabs::ItemNameLine& line = *wornRows[i].get();
-			line.setVisible(i < equipped.worn.size());
-			if (i < equipped.worn.size()) {
-				line.setName(equipped.worn[i]);
+		if (equipped.outfits != shownOutfits) { // the list closes as it is set
+			shownOutfits = equipped.outfits;
+			std::vector<sitka::SelectOption> options;
+			for (const EquippedData::OutfitChoice& choice : shownOutfits) {
+				options.push_back({.label = cutOutfitLabel(choice.label), .value = choice.value});
 			}
+			outfit.get()->setOptions(std::move(options));
+			outfit.get()->setEnabled(shownOutfits.size() > 1);
 		}
-		const bool more = equipped.worn.size() > kWornRowPool;
-		wornMoreRow.get()->setVisible(more);
-		if (more) {
-			wornMoreRow.get()->setText("+" + std::to_string(equipped.worn.size() - kWornRowPool) + " more");
-		}
-		const std::optional<ecs::WornLooks>& all = equipped.person.worn; // the back too, which `worn` leaves out
-		wornEmptyRow.get()->setVisible(!all.has_value() || all->garments.empty());
+		outfit.get()->setValue(equipped.assigned);
+		const auto assigned = std::ranges::find(shownOutfits, equipped.assigned, &EquippedData::OutfitChoice::value);
+		const bool isCut = assigned != shownOutfits.end() && outfit.get()->getSelectedLabel() != assigned->label;
+		outfit.get()->setTooltip(isCut ? sitka::tooltip({.description = assigned->label}) : TooltipOpener{});
+		figure.get()->show(equipped.person);
+		slots.get()->show(equipped.slots, equipped.selected);
+		sidebar.get()->show(equipped.sidebar);
+		others = equipped.others;
+		copyButton.get()->setEnabled(!others.empty());
+	}
+
+	std::string EquippedTabView::cutOutfitLabel(const std::string& label) {
+		sitka::Text&	   probe = *outfitProbe.get();
+		const sitka::Style field = outfit.get()->getStyle();
+		probe.setStyle({
+			.fontFamily = field.fontFamily,
+			.fontSize = sitka::sizeMetrics(getContext()->getTheme(), sitka::ControlSize::Sm).fontSize,
+			.letterSpacing = field.letterSpacing,
+			.textTransform = field.textTransform,
+			.fontWeight = field.fontWeight,
+		});
+		cutToFit(probe, label, kOutfitFieldRoom);
+		std::string inField = probe.getText();
+		probe.setStyle({}); // the list's rows are in Text's own style
+		cutToFit(probe, label, kOutfitListRoom);
+		return probe.getText().size() < inField.size() ? probe.getText() : inField;
 	}
 
 } // namespace world_sim
