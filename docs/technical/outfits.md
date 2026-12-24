@@ -1,6 +1,6 @@
 # Outfits
 
-**Status:** Built, and the game holds one colony's outfits ([In the game](#in-the-game)). Nobody changes clothes by it yet, and it has no screens.
+**Status:** Built, and the game holds one colony's outfits ([In the game](#in-the-game)). Nobody changes clothes by it yet. The Conditions screen sets it up (`ConditionsDialog` in `apps/world-sim/scenes/game/ui/dialogs`); the other screens aren't built.
 
 The code behind [Outfits](../design/game-systems/colonists/clothing/outfits.md), [Conditions](../design/game-systems/colonists/clothing/conditions.md), and [Dressing](../design/game-systems/colonists/clothing/dressing.md). It is in `libs/sim/outfits`. It answers one question: given what the player set up, what is so right now, and the garments a colonist could reach, what would they have on, and why not something that was asked for?
 

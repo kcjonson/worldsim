@@ -249,6 +249,8 @@ Four command category buttons, each with an icon + label + chevron-up caret. Cli
 - Build (hammer): Foundation, Wall, Door, Floor
 - Production (box): Campfire, Crafting Area, Shelf
 
+Beside them, with no menu: Work, the [work priorities](../../game-systems/colonists/work-priorities.md), and Conditions, [what sets off a change of clothes](../../game-systems/colonists/clothing/screens.md#conditions). Each opens a dialog.
+
 **Active state** — the button background goes to `--bg-active`, label to `--accent-bright`.
 
 **Popup menu** — floats 8px above the button, left-aligned, `--bg-panel-raised`, `--line-edge` border, `--shadow-pop`. Each item row: icon (14px) + label. Hover: `--bg-active`, `--accent-bright`. Enters with `menuRise` (opacity + translateY(6px) → normal, `--dur-fast`).
