@@ -22,7 +22,8 @@ namespace geometry::nav::search {
 	// A spot is a direction from the planet's centre. A mesh corner, or a place pulled in from one, is on a grid
 	// 2^17 to the millimetre on the same cube places are on: whole numbers a double holds exactly, so the string-pull's
 	// turns can be settled exactly. A mix of two is off the grid and only ever measured.
-	template <> struct PathSurface<globe::NavView> {
+	template <>
+	struct PathSurface<globe::NavView> {
 		using Point = globe::Place;
 		using Spot = glm::dvec3;
 
@@ -154,7 +155,9 @@ namespace geometry::nav::search {
 		glm::dvec3 onGrid(const glm::dvec3& direction) const {
 			const double largest = std::max({std::abs(direction.x), std::abs(direction.y), std::abs(direction.z)});
 			const double scale = radius * kGrid / largest;
-			const auto	 number = [&](double of) { return std::abs(of) == largest ? std::copysign(radius * kGrid, of) : std::floor(of * scale + 0.5); };
+			const auto	 number = [&](double of) {
+				  return std::abs(of) == largest ? std::copysign(radius * kGrid, of) : std::floor(of * scale + 0.5);
+			};
 			return {number(direction.x), number(direction.y), number(direction.z)};
 		}
 

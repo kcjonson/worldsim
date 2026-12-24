@@ -95,14 +95,18 @@ namespace {
 		// Whether both meshes were cut into the same triangles. Four corners all but on a circle can go either way.
 		bool sameTriangles() const {
 			using Corners = std::array<Vec2i64, 3>;
-			const auto before = [](const Vec2i64& one, const Vec2i64& other) { return std::pair(one.x, one.y) < std::pair(other.x, other.y); };
+			const auto before = [](const Vec2i64& one, const Vec2i64& other) {
+				return std::pair(one.x, one.y) < std::pair(other.x, other.y);
+			};
 			std::vector<Vec2i64> known;
 			std::vector<Corners> ours;
 			std::vector<Corners> theirs;
 			for (std::size_t at = 0; at < flat.triangles().size(); ++at) {
 				if (flat.triangleLive(static_cast<int>(at))) {
 					Corners& corners = ours.emplace_back();
-					std::ranges::transform(flat.triangles()[at].v, corners.begin(), [&](int id) { return flat.vertices()[static_cast<std::size_t>(id)]; });
+					std::ranges::transform(flat.triangles()[at].v, corners.begin(), [&](int id) {
+						return flat.vertices()[static_cast<std::size_t>(id)];
+					});
 					known.insert(known.end(), corners.begin(), corners.end());
 				}
 			}
@@ -133,7 +137,7 @@ namespace {
 			for (std::size_t at = 0; at < flat.triangles().size(); ++at) {
 				for (std::size_t side = 0; flat.triangleLive(static_cast<int>(at)) && side < 3; ++side) {
 					const auto&	   corners = flat.triangles()[at].v;
-					const Vec2i64& from	   = flat.vertices()[corners[side]];
+					const Vec2i64& from = flat.vertices()[corners[side]];
 					if (distanceToSegment(spot, from, flat.vertices()[corners[(side + 1) % 3]]) < 2.0) {
 						return true;
 					}
@@ -160,8 +164,8 @@ namespace {
 			for (nav::NavInputPolygon& polygon : polygons) {
 				std::vector<Vec2i64> ring;
 				for (std::size_t at = 0; at < polygon.ring.size(); ++at) {
-					const Vec2i64 from = polygon.ring[at];
-					const Vec2i64 to   = polygon.ring[(at + 1) % polygon.ring.size()];
+					const Vec2i64							from = polygon.ring[at];
+					const Vec2i64							to = polygon.ring[(at + 1) % polygon.ring.size()];
 					std::vector<std::pair<double, Vec2i64>> between;
 					for (const Vec2i64& corner : corners) {
 						const double along = distanceBetween(from, corner);
@@ -182,8 +186,8 @@ namespace {
 	};
 
 	struct Layout {
-		std::string							  name;
-		nav::NavMeshInput					  input;
+		std::string								 name;
+		nav::NavMeshInput						 input;
 		std::vector<std::pair<Vec2i64, Vec2i64>> walks;
 	};
 
@@ -203,7 +207,9 @@ namespace {
 			{"T junction", tJunction(false), {{kSouthOfT, kNorthOfT}}},
 			{"T junction group", tJunction(true), {{kSouthOfT, kNorthOfT}}},
 			{"gapped band", buildGappedBand(), {{{2000, 300}, {2000, 1700}}}},
-			{"wall gap", buildWallGap(400), {{belowWallGap(400), aboveWallGap(400)}, {{2000, 880}, {3500, 300}}, {{2000, 880}, aboveWallGap(400)}}},
+			{"wall gap",
+			 buildWallGap(400),
+			 {{belowWallGap(400), aboveWallGap(400)}, {{2000, 880}, {3500, 300}}, {{2000, 880}, aboveWallGap(400)}}},
 			{"wall by water", buildWallGap(400, -11), {{belowWallGap(400), aboveWallGap(400)}}},
 			{"slot", slotLayout(), {{{2000, 300}, {2000, 1700}}}},
 			{"strip", sliverStrip(), {{{200, 20}, {5800, 20}}}},
@@ -288,7 +294,9 @@ TEST(GlobePathQuery, FlatLayoutsOnTheGround) {
 				low = {std::min(low.x, corner.x), std::min(low.y, corner.y)};
 				high = {std::max(high.x, corner.x), std::max(high.y, corner.y)};
 			}
-			const auto anywhere = [&] { return Vec2i64{wholeBetween(random, low.x, high.x), wholeBetween(random, low.y, high.y)}; };
+			const auto anywhere = [&] {
+				return Vec2i64{wholeBetween(random, low.x, high.x), wholeBetween(random, low.y, high.y)};
+			};
 			while (walks.size() < 14) {
 				const std::pair<Vec2i64, Vec2i64> walk{anywhere(), anywhere()};
 				if (!laid.nearALine(walk.first) && !laid.nearALine(walk.second)) {
@@ -306,7 +314,8 @@ TEST(GlobePathQuery, FlatLayoutsOnTheGround) {
 					doors.insert(static_cast<std::uint64_t>(polygon.openingId));
 				}
 			}
-			for (const nav::BeliefFilter& belief : {nav::BeliefFilter{}, nav::BeliefFilter{&none, &none}, nav::BeliefFilter{&some, &doors}}) {
+			for (const nav::BeliefFilter& belief :
+				 {nav::BeliefFilter{}, nav::BeliefFilter{&none, &none}, nav::BeliefFilter{&some, &doors}}) {
 				for (const auto& [from, to] : walks) {
 					for (const std::int64_t radius : {0, 15, 150, 300}) {
 						const nav::PathResult flat = nav::pathThrough(laid.flat.view(), from, to, radius, belief);
@@ -387,7 +396,8 @@ TEST(GlobePathQuery, OverAPole) {
 							shortest = std::min(
 								shortest,
 								millimetersBetween(planet, from, pond.ring[first]) +
-									millimetersBetween(planet, pond.ring[first], pond.ring[second]) + millimetersBetween(planet, pond.ring[second], to)
+									millimetersBetween(planet, pond.ring[first], pond.ring[second]) +
+									millimetersBetween(planet, pond.ring[second], to)
 							);
 						}
 					}
@@ -405,7 +415,9 @@ TEST(GlobePathQuery, OverAPole) {
 TEST(GlobePathQuery, LapAtEightyDegrees) {
 	constexpr int kPieces = 360;
 	for (const Planet& planet : planets()) {
-		const auto				corner = [&](double latitude, int piece) { return placeAtLatitudeLongitude(planet, latitude, piece - 180.0); };
+		const auto corner = [&](double latitude, int piece) {
+			return placeAtLatitudeLongitude(planet, latitude, piece - 180.0);
+		};
 		std::vector<NavOutline> road;
 		for (int piece = 0; piece + 1 < kPieces; ++piece) {
 			road.push_back({
@@ -443,16 +455,19 @@ TEST(GlobePathQuery, PatchedInAnyOrder) {
 			const double angle = between(random, 0.0, 6.3);
 			const Meters along = Meters{std::cos(angle), std::sin(angle)} * between(random, 0.2, 3.0);
 			const Meters aside = Meters{-std::sin(angle), std::cos(angle)} * between(random, 0.05, 0.3);
-			outlines.push_back(
-				outline(frame, {middle - along - aside, middle + along - aside, middle + along + aside, middle - along + aside}, true, name % 3 == 0 ? -name : name)
-			);
+			outlines.push_back(outline(
+				frame,
+				{middle - along - aside, middle + along - aside, middle + along + aside, middle - along + aside},
+				true,
+				name % 3 == 0 ? -name : name
+			));
 		}
 		const globe::PatchableMesh whole = meshOf(planet, outlines);
 
 		for (std::size_t last = outlines.size() - 1; last > 0; --last) {
 			std::swap(outlines[last], outlines[random() % (last + 1)]);
 		}
-		globe::PatchableMesh	patched(planet);
+		globe::PatchableMesh	 patched(planet);
 		std::vector<nav::RingId> passing;
 		for (std::size_t next = 0; next < outlines.size();) {
 			globe::PatchEdits edits{.removes = std::exchange(passing, {})};
@@ -489,15 +504,16 @@ TEST(GlobePathQuery, PatchedInAnyOrder) {
 				ASSERT_NEAR(one.cost, other.cost, 0.01);
 
 				// A little at a time, from both ends, gives the same length.
-				SearchState search(SearchArgs{
-					.start = from,
-					.goals = {to},
-					.agentRadiusMm = radius,
-					.belief = nav::copyBelief(belief),
-					.goalSidePhase = 0,
-				});
-				while (search.step(patched.view(), 5) == nav::SearchProgress::Running) {
-				}
+				SearchState search(
+					SearchArgs{
+						.start = from,
+						.goals = {to},
+						.agentRadiusMm = radius,
+						.belief = nav::copyBelief(belief),
+						.goalSidePhase = 0,
+					}
+				);
+				while (search.step(patched.view(), 5) == nav::SearchProgress::Running) {}
 				ASSERT_EQ(search.result().reachable, one.reachable);
 				ASSERT_NEAR(search.result().cost, one.cost, 0.01);
 			}
@@ -519,12 +535,13 @@ TEST(GlobePathQuery, NarrowGaps) {
 				  return Meters{std::cos(turn) * x - std::sin(turn) * y, std::sin(turn) * x + std::cos(turn) * y};
 			};
 			// Two tips that face each other, each on a wall across the ground.
-			const NavOutline left = outline(frame, {at(-6, -1), at(-gap / 2, 0), at(-6, 1)}, true, 10);
-			const NavOutline right = outline(frame, {at(6, -1), at(gap / 2, 0), at(6, 1)}, true, 11);
+			const NavOutline		   left = outline(frame, {at(-6, -1), at(-gap / 2, 0), at(-6, 1)}, true, 10);
+			const NavOutline		   right = outline(frame, {at(6, -1), at(gap / 2, 0), at(6, 1)}, true, 11);
 			const globe::PatchableMesh mesh =
 				meshOf(planet, {outline(frame, {at(-5, -4), at(5, -4), at(5, 4), at(-5, 4)}, false, 1), left, right});
 			const double wide = millimetersBetween(planet, left.ring[1], right.ring[1]);
-			for (std::int64_t radius = static_cast<std::int64_t>(wide / 2) - 3; radius <= static_cast<std::int64_t>(wide / 2) + 3; ++radius) {
+			for (std::int64_t radius = static_cast<std::int64_t>(wide / 2) - 3; radius <= static_cast<std::int64_t>(wide / 2) + 3;
+				 ++radius) {
 				if (radius < 0) {
 					continue;
 				}
@@ -555,12 +572,12 @@ TEST(GlobePathQuery, BareIce) {
 			ASSERT_EQ(mesh.validate(), "");
 			for (int walk = 0; walk < 10; ++walk) {
 				// Nearly in line with the end of the wall, on one side or the other.
-				const double away = between(random, 5'000, 20'000);
-				const double lean = between(random, -0.7, 0.7);
-				const double past = between(random, -0.02, 0.02);
-				const Place	 from = frame.toPlace(Meters{reach - lean * away + past, -away});
-				const Place	 to = frame.toPlace(Meters{reach + lean * away + past, away});
-				const double straight = millimetersBetween(planet, from, to);
+				const double	 away = between(random, 5'000, 20'000);
+				const double	 lean = between(random, -0.7, 0.7);
+				const double	 past = between(random, -0.02, 0.02);
+				const Place		 from = frame.toPlace(Meters{reach - lean * away + past, -away});
+				const Place		 to = frame.toPlace(Meters{reach + lean * away + past, away});
+				const double	 straight = millimetersBetween(planet, from, to);
 				const PathResult path = pathThrough(mesh.view(), from, to, 0);
 				ASSERT_TRUE(path.reachable);
 				double expected = straight;

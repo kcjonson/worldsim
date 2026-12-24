@@ -47,9 +47,10 @@ TEST(GlobeMeshReads, DoorsAndWhatOpens) {
 		NavOutline frontDoor{.ring = placesOf(frame, box(-0.5, -0.1, 0.5, 0.1)), .blocked = true, .provenanceId = 10, .openingId = 7};
 		EXPECT_TRUE(mesh.applyPatch({.adds = {{.ring = placesOf(frame, box(-4, -4, 4, 4)), .provenanceId = 1}}}).opens);
 		mesh.applyPatch({
-			.adds =
-				{{.ring = placesOf(frame, box(-5, -0.1, -0.5, 0.1)), .blocked = true, .provenanceId = 10},
-				 {.ring = placesOf(frame, box(0.5, -0.1, 5, 0.1)), .blocked = true, .provenanceId = 10}},
+			.adds = {
+				{.ring = placesOf(frame, box(-5, -0.1, -0.5, 0.1)), .blocked = true, .provenanceId = 10},
+				{.ring = placesOf(frame, box(0.5, -0.1, 5, 0.1)), .blocked = true, .provenanceId = 10}
+			},
 		});
 		const nav::RingId filled = mesh.applyPatch({.adds = {frontDoor}}).added.front();
 		mesh.refreshWidths();
@@ -72,7 +73,9 @@ TEST(GlobeMeshReads, DoorsAndWhatOpens) {
 		EXPECT_FALSE(pathThrough(mesh.view(), south, north, 300, {&wall, &door}).reachable);
 		EXPECT_TRUE(pathThrough(mesh.view(), south, north, 199, {&wall, &door}).reachable);
 		// It stays through a patch that makes the triangles there again.
-		EXPECT_FALSE(mesh.applyPatch({.adds = {{.ring = placesOf(frame, box(-0.1, 1.0, 0.1, 1.05)), .blocked = true, .provenanceId = -3}}}).opens);
+		EXPECT_FALSE(
+			mesh.applyPatch({.adds = {{.ring = placesOf(frame, box(-0.1, 1.0, 0.1, 1.05)), .blocked = true, .provenanceId = -3}}}).opens
+		);
 		mesh.refreshWidths();
 		ASSERT_EQ(mesh.validate(), "");
 		EXPECT_FALSE(pathThrough(mesh.view(), south, north, 300, {&wall, &door}).reachable);
@@ -109,11 +112,12 @@ TEST(GlobeMeshReads, CoverAndEdges) {
 		PatchableMesh mesh(planet);
 		// Four strips round a square with nothing in it, three metres to a side; they share their borders.
 		mesh.applyPatch({
-			.adds =
-				{{.ring = placesOf(frame, {{-9, -9}, {9, -9}, {9, -1.5}, {1.5, -1.5}, {-1.5, -1.5}, {-9, -1.5}}), .provenanceId = 1},
-				 {.ring = placesOf(frame, {{-9, 1.5}, {-1.5, 1.5}, {1.5, 1.5}, {9, 1.5}, {9, 9}, {-9, 9}}), .provenanceId = 1},
-				 {.ring = placesOf(frame, box(-9, -1.5, -1.5, 1.5)), .provenanceId = 1},
-				 {.ring = placesOf(frame, box(1.5, -1.5, 9, 1.5)), .provenanceId = 1}},
+			.adds = {
+				{.ring = placesOf(frame, {{-9, -9}, {9, -9}, {9, -1.5}, {1.5, -1.5}, {-1.5, -1.5}, {-9, -1.5}}), .provenanceId = 1},
+				{.ring = placesOf(frame, {{-9, 1.5}, {-1.5, 1.5}, {1.5, 1.5}, {9, 1.5}, {9, 9}, {-9, 9}}), .provenanceId = 1},
+				{.ring = placesOf(frame, box(-9, -1.5, -1.5, 1.5)), .provenanceId = 1},
+				{.ring = placesOf(frame, box(1.5, -1.5, 9, 1.5)), .provenanceId = 1}
+			},
 		});
 		ASSERT_EQ(mesh.validate(), "");
 		for (int count = 0; count < 150; ++count) {
@@ -123,7 +127,8 @@ TEST(GlobeMeshReads, CoverAndEdges) {
 			// How far it reaches into the hole.
 			const double inner = std::min(1.5 + half.x - std::abs(middle.x), 1.5 + half.y - std::abs(middle.y));
 			const double over = std::max(outer, inner);
-			const bool	 covers = mesh.groundCovers(placesOf(frame, box(middle.x - half.x, middle.y - half.y, middle.x + half.x, middle.y + half.y)));
+			const bool	 covers =
+				mesh.groundCovers(placesOf(frame, box(middle.x - half.x, middle.y - half.y, middle.x + half.x, middle.y + half.y)));
 			if (over < -0.003) {
 				ASSERT_TRUE(covers) << middle.x << " " << middle.y << " " << half.x << " " << half.y;
 				++covered;

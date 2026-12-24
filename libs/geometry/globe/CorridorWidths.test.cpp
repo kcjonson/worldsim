@@ -31,7 +31,8 @@ namespace {
 	};
 
 	// Every edge with a blocked face on one side only, for one way of saying what is blocked.
-	template <typename Blocked> std::vector<Wall> wallsOf(const PatchableMesh& mesh, const Blocked& blocked) {
+	template <typename Blocked>
+	std::vector<Wall> wallsOf(const PatchableMesh& mesh, const Blocked& blocked) {
 		std::vector<Wall> walls;
 		for (std::size_t at = 0; at < mesh.triangles().size(); ++at) {
 			const nav::NavTriangle& triangle = mesh.triangles()[at];
@@ -53,29 +54,29 @@ namespace {
 	// at the corner. It looks at every wall there is, and knows nothing of triangles.
 	struct Gap {
 		double least = kNothing; // counting what is a hair outside the sides
-		double most	 = kNothing; // and not counting what is a hair inside
+		double most = kNothing;	 // and not counting what is a hair inside
 	};
 	Gap measuredGap(const Planet& planet, const std::vector<Wall>& walls, const Place& corner, const Place& right, const Place& left) {
-		const glm::dvec3 up	   = glm::normalize(glm::dvec3(corner.x, corner.y, corner.z));
-		const glm::dvec3 east  = glm::normalize(glm::cross(std::abs(up.x) < 0.5 ? glm::dvec3(1, 0, 0) : glm::dvec3(0, 1, 0), up));
+		const glm::dvec3 up = glm::normalize(glm::dvec3(corner.x, corner.y, corner.z));
+		const glm::dvec3 east = glm::normalize(glm::cross(std::abs(up.x) < 0.5 ? glm::dvec3(1, 0, 0) : glm::dvec3(0, 1, 0), up));
 		const glm::dvec3 north = glm::cross(up, east);
-		const auto		 flat  = [&](const Place& place) {
-			   // From the corner in whole numbers, so that nothing is lost beside the size of the planet.
-			   const glm::dvec3 off	  = glm::dvec3(place.x - corner.x, place.y - corner.y, place.z - corner.z);
-			   const double		scale = static_cast<double>(planet.radiusMillimeters()) / glm::dot(glm::dvec3(place.x, place.y, place.z), up);
-			   return glm::dvec2(glm::dot(off, east), glm::dot(off, north)) * scale;
+		const auto		 flat = [&](const Place& place) {
+			  // From the corner in whole numbers, so that nothing is lost beside the size of the planet.
+			  const glm::dvec3 off = glm::dvec3(place.x - corner.x, place.y - corner.y, place.z - corner.z);
+			  const double	   scale = static_cast<double>(planet.radiusMillimeters()) / glm::dot(glm::dvec3(place.x, place.y, place.z), up);
+			  return glm::dvec2(glm::dot(off, east), glm::dot(off, north)) * scale;
 		};
 		const glm::dvec2 rightSide = glm::normalize(flat(right));
-		const glm::dvec2 leftSide  = glm::normalize(flat(left));
+		const glm::dvec2 leftSide = glm::normalize(flat(left));
 		Gap				 gap;
 		for (const Wall& wall : walls) {
 			if (wall.from == corner || wall.to == corner) {
 				continue;
 			}
 			const glm::dvec2 from = flat(wall.from);
-			const glm::dvec2 way  = flat(wall.to) - from;
+			const glm::dvec2 way = flat(wall.to) - from;
 			for (const double hair : {kHairMillimeters, -kHairMillimeters}) {
-				double first  = 0.0;
+				double first = 0.0;
 				double second = 1.0;
 				for (const auto& [start, slope] :
 					 {std::pair{cross(rightSide, from), cross(rightSide, way)}, std::pair{-cross(leftSide, from), -cross(leftSide, way)}}) {
@@ -89,8 +90,8 @@ namespace {
 				}
 				if (first <= second) {
 					const double nearest = std::clamp(-glm::dot(from, way) / glm::dot(way, way), first, second);
-					double&		 bound	 = hair > 0.0 ? gap.least : gap.most;
-					bound				 = std::min(bound, glm::length(from + way * nearest));
+					double&		 bound = hair > 0.0 ? gap.least : gap.most;
+					bound = std::min(bound, glm::length(from + way * nearest));
 				}
 			}
 		}
@@ -98,21 +99,21 @@ namespace {
 	}
 
 	struct Worst {
-		double tooWide	 = -kNothing;
+		double tooWide = -kNothing;
 		double tooNarrow = -kNothing;
-		int	   measured	 = 0;
-		int	   open		 = 0;
+		int	   measured = 0;
+		int	   open = 0;
 	};
 
 	// Of the ways round a corner that a walker could take: neither side of the triangle there is a wall.
 	template <typename Blocked>
 	void measureAmong(
-		const Planet&		 planet,
-		const PatchableMesh& mesh,
-		std::int64_t		 widest,
-		const Blocked&		 blocked,
-		std::array<std::int64_t, 3> nav::NavTriangle::*widths,
-		Worst&				 worst
+		const Planet&				planet,
+		const PatchableMesh&		mesh,
+		std::int64_t				widest,
+		const Blocked&				blocked,
+		std::array<std::int64_t, 3> nav::NavTriangle::* widths,
+		Worst&											worst
 	) {
 		const std::vector<Wall> walls = wallsOf(mesh, blocked);
 		for (std::size_t at = 0; at < mesh.triangles().size(); ++at) {
@@ -127,12 +128,14 @@ namespace {
 				if (shut(apex) || shut((apex + 2) % 3)) {
 					continue;
 				}
-				const auto vertex = [&](std::size_t corner) -> const Place& { return mesh.vertices()[triangle.v[(apex + corner) % 3]]; };
-				const Gap		   gap	  = measuredGap(planet, walls, vertex(0), vertex(1), vertex(2));
+				const auto vertex = [&](std::size_t corner) -> const Place& {
+					return mesh.vertices()[triangle.v[(apex + corner) % 3]];
+				};
+				const Gap		   gap = measuredGap(planet, walls, vertex(0), vertex(1), vertex(2));
 				const std::int64_t stored = (triangle.*widths)[apex];
-				const auto		   cap	  = static_cast<double>(widest);
-				const double	   width  = stored >= widest ? cap : static_cast<double>(stored);
-				worst.tooWide	= std::max(worst.tooWide, width - std::min(gap.most, cap));
+				const auto		   cap = static_cast<double>(widest);
+				const double	   width = stored >= widest ? cap : static_cast<double>(stored);
+				worst.tooWide = std::max(worst.tooWide, width - std::min(gap.most, cap));
 				worst.tooNarrow = std::max(worst.tooNarrow, std::min(gap.least, cap) - width);
 				++(stored >= widest ? worst.open : worst.measured);
 			}
@@ -140,8 +143,12 @@ namespace {
 	}
 
 	void measure(const Planet& planet, const PatchableMesh& mesh, std::int64_t widest, Worst& worst) {
-		const auto anyWall = [](const nav::NavTriangle& triangle) { return triangle.faceBlocker != nav::kNoBlocker; };
-		const auto known   = [](const nav::NavTriangle& triangle) { return triangle.faceBlocker != nav::kNoBlocker && triangle.faceBlocker < 0; };
+		const auto anyWall = [](const nav::NavTriangle& triangle) {
+			return triangle.faceBlocker != nav::kNoBlocker;
+		};
+		const auto known = [](const nav::NavTriangle& triangle) {
+			return triangle.faceBlocker != nav::kNoBlocker && triangle.faceBlocker < 0;
+		};
 		measureAmong(planet, mesh, widest, anyWall, &nav::NavTriangle::edgePairWallWidthMm, worst);
 		measureAmong(planet, mesh, widest, known, &nav::NavTriangle::edgePairWidthMm, worst);
 	}
@@ -173,14 +180,18 @@ namespace {
 			const glm::dvec2		middle{between(random, -half, half), between(random, -half, half)};
 			const double			turn = between(random, 0.0, 6.3);
 			std::vector<glm::dvec2> ring;
-			const bool				wall	= random() % 2 == 0;
+			const bool				wall = random() % 2 == 0;
 			const int				corners = wall ? 4 : 3 + static_cast<int>(random() % 5);
-			const double			length	= size * between(random, 0.02, wall ? 0.4 : 0.1);
-			const double			thick	= wall ? std::max(0.002, size * between(random, 0.0002, 0.02)) : length;
+			const double			length = size * between(random, 0.02, wall ? 0.4 : 0.1);
+			const double			thick = wall ? std::max(0.002, size * between(random, 0.0002, 0.02)) : length;
 			for (int at = 0; at < corners; ++at) {
 				const double	 angle = 2 * std::numbers::pi * (at + 0.5) / corners;
-				const glm::dvec2 spot  = glm::dvec2{std::cos(angle) * length, std::sin(angle) * thick} * (wall ? 1.0 : between(random, 0.5, 1.0));
-				ring.push_back(middle + glm::dvec2{std::cos(turn) * spot.x - std::sin(turn) * spot.y, std::sin(turn) * spot.x + std::cos(turn) * spot.y});
+				const glm::dvec2 spot =
+					glm::dvec2{std::cos(angle) * length, std::sin(angle) * thick} * (wall ? 1.0 : between(random, 0.5, 1.0));
+				ring.push_back(
+					middle +
+					glm::dvec2{std::cos(turn) * spot.x - std::sin(turn) * spot.y, std::sin(turn) * spot.x + std::cos(turn) * spot.y}
+				);
 			}
 			outlines.push_back(outline(frame, ring, true, random() % 3 == 0 ? -name : name));
 		}
@@ -194,7 +205,8 @@ TEST(GlobeCorridorWidths, AreWhatAMeasurementGives) {
 	std::mt19937_64			  random(5);
 	constexpr std::int64_t	  kWidest = 2'000;
 	const std::vector<Planet> all = planets();
-	for (const auto& [size, count] : {std::pair{0.03, 12}, std::pair{0.4, 25}, std::pair{6.0, 40}, std::pair{40.0, 50}, std::pair{40'000.0, 25}}) {
+	for (const auto& [size, count] :
+		 {std::pair{0.03, 12}, std::pair{0.4, 25}, std::pair{6.0, 40}, std::pair{40.0, 50}, std::pair{40'000.0, 25}}) {
 		Worst worst;
 		for (std::size_t at = 0; at < kSpots.size(); ++at) {
 			const Planet&			planet = all[at % all.size()];

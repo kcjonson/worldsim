@@ -25,9 +25,7 @@ namespace geometry::globe {
 			  frame(mesh.mesh->globe(), mesh.vertex(apex)) {}
 
 		const nav::NavTriangle& triangle(std::int32_t id) const { return mesh.triangle(id); }
-		glm::dvec2				vertex(std::uint32_t id) const {
-			 return frame.toMeters(mesh.vertex(id)) * static_cast<double>(kMillimetersPerMeter);
-		}
+		glm::dvec2 vertex(std::uint32_t id) const { return frame.toMeters(mesh.vertex(id)) * static_cast<double>(kMillimetersPerMeter); }
 
 	  private:
 		const NavView& mesh;
@@ -41,7 +39,8 @@ namespace geometry::globe {
 
 	// How near the apex, which is the frame's middle, the part of a line between two sides comes; infinitely far for a line
 	// that isn't between them. `right` and `left` are unit vectors, and a line on a side counts as between.
-	inline NearestOnLine nearestBetweenSides(const glm::dvec2& right, const glm::dvec2& left, const glm::dvec2& from, const glm::dvec2& to) {
+	inline NearestOnLine
+	nearestBetweenSides(const glm::dvec2& right, const glm::dvec2& left, const glm::dvec2& from, const glm::dvec2& to) {
 		constexpr double kOnSideMillimeters = 1e-6;
 		const glm::dvec2 way = to - from;
 		double			 first = 0.0;
@@ -56,7 +55,9 @@ namespace geometry::globe {
 				  last = std::min(last, -start / slope);
 			  }
 		};
-		const auto turn = [](const glm::dvec2& side, const glm::dvec2& spot) { return side.x * spot.y - side.y * spot.x; };
+		const auto turn = [](const glm::dvec2& side, const glm::dvec2& spot) {
+			return side.x * spot.y - side.y * spot.x;
+		};
 		// A frame's y runs south, so left of a line on the ground is where this is negative.
 		clip(-turn(right, from), -turn(right, way));
 		clip(turn(left, from), turn(left, way));
@@ -85,7 +86,9 @@ namespace geometry::globe {
 		int					 apex,
 		nav::corridor::Width width
 	) {
-		const auto			vertexOf = [&view](std::int32_t of, int at) { return view.triangle(of).v[static_cast<std::size_t>(at % 3)]; };
+		const auto vertexOf = [&view](std::int32_t of, int at) {
+			return view.triangle(of).v[static_cast<std::size_t>(at % 3)];
+		};
 		const std::uint32_t own = vertexOf(triangle, apex);
 		const glm::dvec2	right = glm::normalize(view.vertex(vertexOf(triangle, apex + 1)));
 		const glm::dvec2	left = glm::normalize(view.vertex(vertexOf(triangle, apex + 2)));
@@ -106,7 +109,8 @@ namespace geometry::globe {
 			return found;
 		};
 		const auto enter = [&](const auto& self, std::int32_t from, int edge) -> void {
-			const NearestOnLine at = nearestBetweenSides(right, left, view.vertex(vertexOf(from, edge)), view.vertex(vertexOf(from, edge + 1)));
+			const NearestOnLine at =
+				nearestBetweenSides(right, left, view.vertex(vertexOf(from, edge)), view.vertex(vertexOf(from, edge + 1)));
 			if (at.distance >= nearest) {
 				return;
 			}

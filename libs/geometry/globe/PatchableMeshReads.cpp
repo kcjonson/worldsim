@@ -125,9 +125,8 @@ namespace geometry::globe {
 				std::vector<std::pair<double, double>> taken;
 				for (const std::int32_t edge : grid.idsIn(box.grown(static_cast<std::int64_t>(reach) + 1))) {
 					const auto at = static_cast<std::size_t>(edge);
-					const auto stretch = stretchNear(
-						line, {frame.toMeters(corners[at]) * kMillimeters, frame.toMeters(next(at)) * kMillimeters}, reach
-					);
+					const auto stretch =
+						stretchNear(line, {frame.toMeters(corners[at]) * kMillimeters, frame.toMeters(next(at)) * kMillimeters}, reach);
 					if (stretch.first <= stretch.second) {
 						taken.push_back(stretch);
 					}
@@ -372,11 +371,11 @@ namespace geometry::globe {
 	}
 
 	std::string PatchableMesh::validateReads() const {
-		const NavView							 read = view();
-		nav::WidthSearch						 search;
-		std::vector<nav::ComponentLabel>		 flooded(tris.size(), nav::kNoComponent);
+		const NavView								read = view();
+		nav::WidthSearch							search;
+		std::vector<nav::ComponentLabel>			flooded(tris.size(), nav::kNoComponent);
 		std::map<nav::ComponentLabel, std::int32_t> sizes;
-		std::vector<std::int32_t>				 walk;
+		std::vector<std::int32_t>					walk;
 		search.visited.growTo(tris.size());
 		for (std::int32_t triangle = 0; triangle < static_cast<std::int32_t>(tris.size()); ++triangle) {
 			if (triangleLive(triangle) != (coverIds[index(triangle)] >= 0)) {
@@ -390,7 +389,7 @@ namespace geometry::globe {
 			};
 			const NavTriangle& at = tris[index(triangle)];
 			for (int edge = 0; edge < 3; ++edge) {
-				const auto found = doorsAt.find(std::minmax(corner(triangle, edge), corner(triangle, edge == 2 ? 0 : edge + 1)));
+				const auto		   found = doorsAt.find(std::minmax(corner(triangle, edge), corner(triangle, edge == 2 ? 0 : edge + 1)));
 				const std::int64_t opening = found == doorsAt.end() ? nav::kNoOpening : doors[index(found->second.front())]->openingId;
 				if (at.edgeOpening[index(edge)] != opening) {
 					return wrong("has the wrong door on an edge");
