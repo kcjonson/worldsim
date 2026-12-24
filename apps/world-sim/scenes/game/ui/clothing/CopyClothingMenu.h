@@ -19,6 +19,8 @@ namespace world_sim {
 		struct Person {
 			ecs::EntityID id = 0;
 			std::string	  name;
+
+			bool operator==(const Person&) const = default;
 		};
 
 		struct Args {
