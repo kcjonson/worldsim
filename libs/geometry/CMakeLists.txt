@@ -25,6 +25,7 @@ add_library(geometry
     globe/PathQuery.cpp
     globe/Place.cpp
     globe/PlacePredicates.cpp
+    globe/StructureJoin.cpp
     globe/ShoreThinning.cpp
     globe/SnappedOutline.cpp
     globe/WaterOutline.cpp
