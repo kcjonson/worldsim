@@ -4,6 +4,8 @@
 
 #include <world/globe/GroundAmounts.h>
 #include <world/globe/GroundMesh.h>
+#include <world/globe/GroundNoise.h>
+#include <world/globe/MeshTriangle.h>
 
 #include <glm/geometric.hpp>
 
@@ -24,6 +26,14 @@ namespace worldview::globe {
 		constexpr double kTile = ShorePicture::kTileMeters;
 		// Anything nearer to a tile's middle than this may matter to a corner of it.
 		constexpr double kTileReach = 0.5 * (kTile + 2.0) * std::numbers::sqrt2 + ShorePicture::kWaterMeters + 0.5;
+
+		constexpr std::size_t numberOf(Surface surface) {
+			return static_cast<std::size_t>(
+				std::ranges::find(world::globe::kGroundSurfaces, surface) - world::globe::kGroundSurfaces.begin()
+			);
+		}
+		constexpr std::size_t kSand = numberOf(Surface::Sand);
+		constexpr std::size_t kMud = numberOf(Surface::Mud);
 
 		struct Look {
 			float slope = 0.5F;
@@ -278,25 +288,16 @@ namespace worldview::globe {
 				const glm::dvec3 direction = towards(middle);
 				const auto		 biomes = args.planet.at(direction);
 				const bool		 sea = biomes.of(worldgen::Biome::Ocean) > 0.25F;
-				const float		 land = 1.0F - biomes.of(worldgen::Biome::Ocean) - biomes.of(worldgen::Biome::Lake);
 				const float		 open = openings.firstAt(middle);
 				Look			 look;
 				look.slope = std::clamp((sea ? 0.40F : 0.45F) + 0.35F * (slopes.firstAt(middle) - 0.5F) * 2.0F, 0.06F, 0.94F);
 				look.open = sea ? open : 0.0F;
-				// The mud along a shore lies on the ground that is beyond it, and sand shows at the water's edge as it does today.
-				constexpr double	   kPastMudMeters = 4.0;
-				std::optional<Surface> beside = groundAt(ground, middle + inland * 0.8);
-				if (beside == Surface::Mud && groundAt(ground, middle + inland * kPastMudMeters) == Surface::Sand) {
-					beside = Surface::Sand;
-				}
-				if (beside && *beside != Surface::Rock) {
-					const bool sandy = *beside == Surface::Sand || biomes.of(worldgen::Biome::Beach) > 0.5F * land;
-					const bool muddy = *beside == Surface::Mud || *beside == Surface::Dirt;
-					if (sandy || muddy) {
-						look.sand = std::clamp((sandy ? 0.8F : 0.2F) + 0.3F * (2.0F * open - 1.0F), 0.0F, 1.0F);
-						look.mud = 1.0F - look.sand;
-					}
-				}
+				// Only sand shows any of its own at the water's edge, and none where mud begins, as a strip laid over a bank of
+				// mud would be a line along it.
+				const float sandy = sandiness(ground, middle + inland * 0.8);
+				const float sand = std::clamp(0.8F + 0.3F * (2.0F * open - 1.0F), 0.0F, 1.0F);
+				look.sand = sandy * sand;
+				look.mud = sandy * (1.0F - sand);
 				return look;
 			}
 
@@ -316,21 +317,25 @@ namespace worldview::globe {
 				return glm::normalize(args.frame.up() * radius + args.frame.east() * flat.x + args.frame.south() * flat.y);
 			}
 
-			std::optional<Surface> groundAt(const world::globe::ChunkGround& ground, const glm::dvec2& flat) const {
-				const auto&					  rows = args.chunks.mesh().rows();
-				const world::globe::RoughSpot spot = world::globe::roughSpot(rows.radiusMeters(), towards(flat));
-				const std::int64_t			  row = std::clamp(
-					   static_cast<std::int64_t>(std::llround(spot.northMeters)), ground.points.firstRow(), ground.points.lastRow()
-				   );
-				const world::globe::MeshPoint point{.row = row, .index = std::llround(spot.turn * static_cast<double>(rows.pointsIn(row)))};
-				if (!ground.points.has(point)) {
-					return std::nullopt;
+			// 1 on sand with no mud near, 0 off it or beside mud, and smooth between.
+			float sandiness(const world::globe::ChunkGround& ground, const glm::dvec2& flat) const {
+				constexpr float					 kMudNear = 1.0F;
+				constexpr float					 kMudFar = 1.4F;
+				const world::globe::MeshTriangle triangle = world::globe::meshTriangleAt(args.chunks.mesh(), towards(flat));
+				float							 sandMeters = 0.0F;
+				float							 mudMeters = 0.0F;
+				float							 total = 0.0F;
+				for (std::size_t i = 0; i < triangle.points.size(); ++i) {
+					if (ground.points.has(triangle.points[i])) {
+						const std::uint8_t* amounts =
+							&ground.amounts[ground.points.number(triangle.points[i]) * world::globe::kGroundSurfaces.size()];
+						const auto weight = static_cast<float>(triangle.weights[i]);
+						sandMeters += weight * world::globe::metersOf(amounts[kSand]);
+						mudMeters += weight * world::globe::metersOf(amounts[kMud]);
+						total += weight;
+					}
 				}
-				const std::size_t first = ground.points.number(point) * world::globe::kGroundSurfaces.size();
-				const auto*		  amounts = ground.amounts.data() + first;
-				return world::globe::kGroundSurfaces[static_cast<std::size_t>(
-					std::max_element(amounts, amounts + world::globe::kGroundSurfaces.size()) - amounts
-				)];
+				return sandMeters > 0.0F ? 1.0F - world::globe::fade(-mudMeters / total, kMudNear, kMudFar) : 0.0F;
 			}
 
 			const ShorePictureArgs& args;

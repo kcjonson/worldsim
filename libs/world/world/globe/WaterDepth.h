@@ -11,7 +11,7 @@
 namespace world::globe {
 
 	// How far this reaches from a shore, either way.
-	inline constexpr float kWaterDepthReach = 7.5F;
+	inline constexpr float kWaterDepthReach = 8.0F;
 
 	// Metres from the nearest shore of rivers and ponds at each point of a window, positive in the water, and no further than
 	// kWaterDepthReach. Empty without any water. All the patches are one water: a line that two have in common is no shore, and
