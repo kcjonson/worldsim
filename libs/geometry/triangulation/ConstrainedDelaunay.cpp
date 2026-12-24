@@ -20,13 +20,17 @@ namespace geometry {
 
 			static constexpr bool kRestoresAtEnd = true;
 
-			static Orientation orientation(const Vec2i64& a, const Vec2i64& b, const Vec2i64& p) { return geometry::orientation(a, b, p); }
+			static Orientation orientation(const std::vector<Vec2i64>& vertices, std::uint32_t a, std::uint32_t b, std::uint32_t p) {
+				return geometry::orientation(vertices[a], vertices[b], vertices[p]);
+			}
 
 			static InCircle inCircle(const std::vector<Vec2i64>& vertices, std::uint32_t a, std::uint32_t b, std::uint32_t c, std::uint32_t p) {
 				return geometry::inCircle(vertices[a], vertices[b], vertices[c], vertices[p]);
 			}
 
-			static bool sameWay(const Vec2i64& a, const Vec2i64& b, const Vec2i64& p) { return dot(p - a, b - a).sign() > 0; }
+			static bool sameWay(const std::vector<Vec2i64>& vertices, std::uint32_t a, std::uint32_t b, std::uint32_t p) {
+				return dot(vertices[p] - vertices[a], vertices[b] - vertices[a]).sign() > 0;
+			}
 
 			static void addFrame(std::vector<Vec2i64>& vertices) {
 				Vec2i64 lo = vertices.front();

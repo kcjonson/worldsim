@@ -13,9 +13,8 @@
 
 // The body of buildConstrainedDelaunay, whatever kind of point it is given. A Kind has
 //   Point;
-//   orientation(a, b, p), as predicates/Predicates.h has it;
-//   inCircle(vertices, a, b, c, p), the same but by index;
-//   sameWay(a, b, p): of a p on the line through a and b, whether it is on b's side of a;
+//   orientation(vertices, a, b, p) and inCircle(vertices, a, b, c, p), by index, as predicates/Predicates.h has them;
+//   sameWay(vertices, a, b, p): of a p on the line through a and b, whether it is on b's side of a;
 //   addFrame(vertices): puts four corners counter-clockwise round the vertices;
 //   kRestoresAtEnd: whether every edge is tested once more at the end (restoreDelaunay).
 
@@ -151,8 +150,8 @@ namespace geometry {
 				return tris[static_cast<std::size_t>(t)];
 			}
 
-			const Point& at(std::uint32_t v) const {
-				return vertices[v];
+			Orientation orientation(std::uint32_t a, std::uint32_t b, std::uint32_t p) const {
+				return kind.orientation(vertices, a, b, p);
 			}
 
 			static int indexOf(const CdtTriangle& t, std::uint32_t v) {
@@ -188,13 +187,13 @@ namespace geometry {
 			// Visibility walk. The triangulation is Delaunay whenever this runs (every
 			// vertex goes in before any constraint), and a walk in a Delaunay
 			// triangulation never cycles (Edelsbrunner).
-			std::int32_t locate(const Point& p, std::int32_t t) const {
+			std::int32_t locate(std::uint32_t p, std::int32_t t) const {
 				std::int32_t cameFrom = kNone;
 				for (;;) {
 					const CdtTriangle& x	= tris[static_cast<std::size_t>(t)];
 					std::int32_t	   step = kNone;
 					for (int i = 0; i < 3; ++i) {
-						if (x.neighbor[i] != cameFrom && kind.orientation(at(x.v[i]), at(x.v[next3(i)]), p) == Orientation::Clockwise) {
+						if (x.neighbor[i] != cameFrom && orientation(x.v[i], x.v[next3(i)], p) == Orientation::Clockwise) {
 							step = x.neighbor[i];
 							break;
 						}
@@ -208,12 +207,12 @@ namespace geometry {
 			}
 
 			std::int32_t insertVertex(std::uint32_t p, std::int32_t hint) {
-				const std::int32_t t	  = locate(at(p), hint);
+				const std::int32_t t	  = locate(p, hint);
 				const CdtTriangle& x	  = tri(t);
 				int				   onEdge = -1;
 				int				   onLines = 0;
 				for (int i = 0; i < 3; ++i) {
-					if (kind.orientation(at(x.v[i]), at(x.v[next3(i)]), at(p)) == Orientation::Collinear) {
+					if (orientation(x.v[i], x.v[next3(i)], p) == Orientation::Collinear) {
 						onEdge = i;
 						++onLines;
 					}
@@ -342,9 +341,6 @@ namespace geometry {
 			// segment (b itself, or a vertex lying on it). Returns that vertex, or a when a
 			// crossing constraint blocks the way.
 			std::uint32_t insertConstraintPiece(std::int32_t id, std::uint32_t a, std::uint32_t b) {
-				const Point& pa = at(a);
-				const Point& pb = at(b);
-
 				// Turn counterclockwise around a until the segment either runs along an
 				// edge or enters a triangle's interior between its other two vertices.
 				std::int32_t t = vertexTri[a];
@@ -356,12 +352,12 @@ namespace geometry {
 					const CdtTriangle&	x = tri(t);
 					const std::uint32_t u = x.v[next3(k)];
 					const std::uint32_t w = x.v[prev3(k)];
-					if (kind.orientation(pa, pb, at(u)) == Orientation::Collinear && kind.sameWay(pa, pb, at(u))) {
+					if (orientation(a, b, u) == Orientation::Collinear && kind.sameWay(vertices, a, b, u)) {
 						markConstraint(t, k, id);
 						return u;
 					}
-					if (kind.orientation(pa, pb, at(u)) == Orientation::Clockwise &&
-						kind.orientation(pa, pb, at(w)) == Orientation::CounterClockwise) {
+					if (orientation(a, b, u) == Orientation::Clockwise &&
+						orientation(a, b, w) == Orientation::CounterClockwise) {
 						break;
 					}
 					t = x.neighbor[prev3(k)];
@@ -391,7 +387,7 @@ namespace geometry {
 					if (apex == b) {
 						break;
 					}
-					const Orientation side = kind.orientation(pa, pb, at(apex));
+					const Orientation side = orientation(a, b, apex);
 					if (side == Orientation::Collinear) {
 						end = apex; // a vertex on the segment ends this piece
 						break;

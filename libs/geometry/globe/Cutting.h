@@ -64,8 +64,25 @@ namespace geometry::globe {
 		bool operator==(const CutLines&) const = default;
 	};
 
-	// Throws std::invalid_argument for an end that isn't a place on this planet, or for ends a quarter of the way round
+	// The same with the places apart from the links, each there once and sorted.
+	struct IndexedLink {
+		std::size_t from = 0; // into the places, less than `to`
+		std::size_t to = 0;
+		std::size_t firstSource = 0;
+		std::size_t sourceCount = 0;
+
+		bool operator==(const IndexedLink&) const = default;
+	};
+
+	struct IndexedCutLines {
+		std::vector<Place>		 places;
+		std::vector<IndexedLink> links;
+		std::vector<LinkSource>	 sources;
+	};
+
+	// Both throw std::invalid_argument for an end that isn't a place on this planet, or for ends a quarter of the way round
 	// apart or more.
-	CutLines cutLines(const Planet& planet, std::span<const GroundLine> lines);
+	IndexedCutLines cutLinesIndexed(const Planet& planet, std::span<const GroundLine> lines);
+	CutLines		cutLines(const Planet& planet, std::span<const GroundLine> lines);
 
 } // namespace geometry::globe

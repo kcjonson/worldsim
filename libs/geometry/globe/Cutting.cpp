@@ -23,7 +23,7 @@ namespace geometry::globe {
 		bool onPlanet(const Planet& planet, const Numbers& numbers) {
 			const std::int64_t radius = planet.radiusMillimeters();
 			const auto		   within = [radius](std::int64_t number) {
-				  return number >= -radius && number <= radius;
+				return number >= -radius && number <= radius;
 			};
 			const auto at = [radius](std::int64_t number) {
 				return number == radius || number == -radius;
@@ -177,31 +177,74 @@ namespace geometry::globe {
 			}
 		}
 
+		// The hot points of all the sheets as places, sorted, each once.
+		struct HotPlaces {
+			std::vector<Place>								   places;
+			std::array<std::vector<std::uint32_t>, kFaceCount> ofSheet; // for each of a sheet's hot points, which place it is
+		};
+
+		HotPlaces placesOf(const std::array<Face, kFaceCount>& faces, const Sheets& sheets) {
+			struct Found {
+				Place		  place;
+				std::uint32_t sheet;
+				std::uint32_t hot;
+			};
+			std::vector<Found> found;
+			HotPlaces		   out;
+			for (std::uint32_t index = 0; index < kFaceCount; ++index) {
+				const std::vector<Vec2i64>& hot = sheets[index].hot;
+				out.ofSheet[index].resize(hot.size());
+				found.reserve(found.size() + hot.size());
+				for (std::uint32_t at = 0; at < hot.size(); ++at) {
+					const Numbers numbers = faces[index].numbers(hot[at]); // on the face, so a place as they are
+					found.push_back({{numbers[0], numbers[1], numbers[2]}, index, at});
+				}
+			}
+			// One sheet's are often in order already.
+			if (!std::ranges::is_sorted(found, {}, &Found::place)) {
+				std::ranges::sort(found, {}, &Found::place);
+			}
+			out.places.reserve(found.size());
+			for (const Found& at : found) {
+				if (out.places.empty() || out.places.back() != at.place) {
+					out.places.push_back(at.place);
+				}
+				out.ofSheet[at.sheet][at.hot] = static_cast<std::uint32_t>(out.places.size() - 1);
+			}
+			return out;
+		}
+
 		struct SourcedLink {
-			Place	   from;
-			Place	   to;
-			LinkSource source;
+			std::uint32_t from;
+			std::uint32_t to;
+			LinkSource	  source;
 
 			auto operator<=>(const SourcedLink&) const = default;
 		};
 
-		CutLines merged(std::vector<SourcedLink>& found) {
-			std::sort(found.begin(), found.end());
-			CutLines out;
-			out.sources.reserve(found.size());
+		// Sorted. Few links leave any one place, so they are dealt out by that first.
+		std::vector<SourcedLink> sortedLinks(const std::vector<SourcedLink>& found, std::size_t placeCount) {
+			std::vector<std::size_t> starts(placeCount + 1, 0);
 			for (const SourcedLink& link : found) {
-				if (out.links.empty() || out.links.back().from != link.from || out.links.back().to != link.to) {
-					out.links.push_back({.from = link.from, .to = link.to, .firstSource = out.sources.size(), .sourceCount = 0});
-				}
-				++out.links.back().sourceCount;
-				out.sources.push_back(link.source);
+				++starts[link.from + 1];
+			}
+			for (std::size_t place = 0; place < placeCount; ++place) {
+				starts[place + 1] += starts[place];
+			}
+			std::vector<std::size_t> ends(starts.begin(), starts.end() - 1);
+			std::vector<SourcedLink> out(found.size());
+			for (const SourcedLink& link : found) {
+				out[ends[link.from]++] = link;
+			}
+			for (std::size_t place = 0; place < placeCount; ++place) {
+				std::ranges::sort(std::span(out).subspan(starts[place], ends[place] - starts[place]));
 			}
 			return out;
 		}
 
 	} // namespace
 
-	CutLines cutLines(const Planet& planet, std::span<const GroundLine> lines) {
+	IndexedCutLines cutLinesIndexed(const Planet& planet, std::span<const GroundLine> lines) {
 		const std::array<Face, kFaceCount> faces = facesOf(planet);
 		Sheets							   sheets;
 		for (const GroundLine& line : lines) {
@@ -227,25 +270,47 @@ namespace geometry::globe {
 		}
 		findHotPoints(faces, sheets);
 
+		HotPlaces				 hot = placesOf(faces, sheets);
 		std::vector<SourcedLink> found;
 		for (std::size_t index = 0; index < kFaceCount; ++index) {
-			const Sheet&		sheet = sheets[index];
-			const SnappedChains chains = snapToHotPoints(sheet.segments, sheet.hot);
-			const auto			placeAt = [&planet, &face = faces[index]](const Vec2i64& point) {
-				 const Numbers numbers = face.numbers(point);
-				 return placeToward(planet, glm::i64vec3{numbers[0], numbers[1], numbers[2]}); // which leaves it as it is
-			};
+			const Sheet& sheet = sheets[index];
+			if (sheet.segments.empty()) {
+				continue;
+			}
+			const SnappedChains				  chains = snapToHotPoints(sheet.segments, sheet.hot);
+			const std::vector<std::uint32_t>& placeOf = hot.ofSheet[index];
+			found.reserve(found.size() + chains.points.size());
 			for (std::size_t segment = 0; segment < sheet.segments.size(); ++segment) {
-				const std::span<const Vec2i64> chain = chains.chain(segment);
+				const std::span<const std::uint32_t> chain = chains.chain(segment);
 				for (std::size_t at = 0; at + 1 < chain.size(); ++at) {
-					const Place start = placeAt(chain[at]);
-					const Place end = placeAt(chain[at + 1]);
-					const bool	forward = start < end;
-					found.push_back({forward ? start : end, forward ? end : start, {sheet.lines[segment], forward}});
+					const std::uint32_t start = placeOf[chain[at]];
+					const std::uint32_t end = placeOf[chain[at + 1]];
+					found.push_back({std::min(start, end), std::max(start, end), {sheet.lines[segment], start < end}});
 				}
 			}
 		}
-		return merged(found);
+
+		IndexedCutLines out{.places = std::move(hot.places), .links = {}, .sources = {}};
+		out.links.reserve(found.size());
+		out.sources.reserve(found.size());
+		for (const SourcedLink& link : sortedLinks(found, out.places.size())) {
+			if (out.links.empty() || out.links.back().from != link.from || out.links.back().to != link.to) {
+				out.links.push_back({.from = link.from, .to = link.to, .firstSource = out.sources.size(), .sourceCount = 0});
+			}
+			++out.links.back().sourceCount;
+			out.sources.push_back(link.source);
+		}
+		return out;
+	}
+
+	CutLines cutLines(const Planet& planet, std::span<const GroundLine> lines) {
+		IndexedCutLines cut = cutLinesIndexed(planet, lines);
+		CutLines		out{.links = {}, .sources = std::move(cut.sources)};
+		out.links.reserve(cut.links.size());
+		for (const IndexedLink& link : cut.links) {
+			out.links.push_back({cut.places[link.from], cut.places[link.to], link.firstSource, link.sourceCount});
+		}
+		return out;
 	}
 
 } // namespace geometry::globe
