@@ -2,29 +2,11 @@
 
 #include "world/chunk/TerrainPolygonBuilder.h"
 
-#include <random/HashNoise.h>
-
 #include <algorithm>
 
 namespace world {
 
 	namespace {
-
-		struct Octave {
-			int32_t wavelengthM = 0;
-			int32_t shiftM = 0;		  ///< moves the octave's lattice off its neighbors', whose zeros would otherwise coincide
-			float	amplitude = 0.0F; ///< in biome weight
-		};
-
-		// Across a planet blend band (500 m each side of a cell edge) a biome's weight changes 0.001 a
-		// meter, so a weight difference changes 0.002 and a unit of noise difference moves the boundary
-		// about amplitude / 0.002 m: tens of meters at 200 m, a few at 12 m.
-		constexpr std::array<Octave, 2> kCoarseOctaves = {{{200, 0, 0.23F}, {50, 23, 0.06F}}};
-		constexpr Octave				kFineOctave = {12, 7, 0.02F};
-		// The ecotone: one octave shared by every pair, deciding a land pair whose edge scores lie within
-		// its amplitude, so islands and bays of 3 to 10 m stand off the edge. A finer octave adds no
-		// islands, only fragments of a tile or two.
-		constexpr Octave kEcotoneOctave = {8, 0, 0.08F};
 
 		// The coarse octaves change little over a few meters, so they are summed at every 8th tile and
 		// read bilinearly; the error is under 1e-3 of a weight.
@@ -34,22 +16,11 @@ namespace world {
 
 		// Gradient noise stays within [-1, 1] (gradientNoise2's corners are at most sqrt(2) long), so an
 		// octave moves a score by at most its amplitude, and a bilinear read of octaves by at most theirs.
-		constexpr float kCoarseReach = kCoarseOctaves[0].amplitude + kCoarseOctaves[1].amplitude;
-		constexpr float kFineReach = kFineOctave.amplitude;
+		constexpr float kCoarseReach = kBiomeEdgeCoarseOctaves[0].amplitude + kBiomeEdgeCoarseOctaves[1].amplitude;
+		constexpr float kFineReach = kBiomeEdgeFineOctave.amplitude;
 		constexpr float kEcotoneReach = kEcotoneOctave.amplitude;
 
-		constexpr uint32_t kSaltBiomeEdge = 0xB10E0001U;
-		constexpr int32_t  kEcotoneField = 0x7FFF;
-
-		uint32_t fieldSeed(uint64_t worldSeed, int32_t field) {
-			return foundation::hash3(
-				static_cast<int32_t>(kSaltBiomeEdge), static_cast<int32_t>(worldSeed >> 32U), field, static_cast<uint32_t>(worldSeed)
-			);
-		}
-
-		int32_t edgeField(Biome biome, int32_t octave) {
-			return static_cast<int32_t>(biome) * 8 + octave;
-		}
+		constexpr int32_t kEcotoneField = 0x7FFF;
 
 		uint8_t weightByte(float weight) {
 			return static_cast<uint8_t>(std::clamp(weight * 255.0F + 0.5F, 0.0F, 255.0F));
@@ -88,35 +59,36 @@ namespace world {
 		fineNoise.reserve(count);
 		for (size_t k = 0; k < count; ++k) {
 			float* coarse = &coarseNoise[k * static_cast<size_t>(kCoarseSide) * kCoarseSide];
-			for (size_t o = 0; o < kCoarseOctaves.size(); ++o) {
+			for (size_t o = 0; o < kBiomeEdgeCoarseOctaves.size(); ++o) {
 				// Sample (i, j) is tile (8i, 8j)'s center; the last row and column are the neighbors' first.
 				const NoiseOctaveGrid octave({
-					.lattice = grid.lattice(kCoarseOctaves[o].wavelengthM),
+					.lattice = grid.lattice(kBiomeEdgeCoarseOctaves[o].wavelengthM),
 					.chunk = coord,
-					.offsetX = kCoarseOctaves[o].shiftM,
-					.offsetY = kCoarseOctaves[o].shiftM,
+					.offsetX = kBiomeEdgeCoarseOctaves[o].shiftM,
+					.offsetY = kBiomeEdgeCoarseOctaves[o].shiftM,
 					.side = kCoarseSide,
 					.stepM = kCoarseStep,
 					.phaseM = 0.5F,
-					.seed = fieldSeed(worldSeed, edgeField(candidates[k].biome, static_cast<int32_t>(o))),
+					.seed = biomeEdgeSeed(worldSeed, biomeEdgeField(candidates[k].biome, static_cast<int32_t>(o))),
 				});
 				for (int32_t j = 0; j < kCoarseSide; ++j) {
 					for (int32_t i = 0; i < kCoarseSide; ++i) {
 						coarse[static_cast<size_t>(j) * kCoarseSide + static_cast<size_t>(i)] +=
-							kCoarseOctaves[o].amplitude * octave.at(i, j);
+							kBiomeEdgeCoarseOctaves[o].amplitude * octave.at(i, j);
 					}
 				}
 			}
 			fineNoise.emplace_back(
 				NoiseOctaveGrid::Args{
-					.lattice = grid.lattice(kFineOctave.wavelengthM),
+					.lattice = grid.lattice(kBiomeEdgeFineOctave.wavelengthM),
 					.chunk = coord,
-					.offsetX = kFineOctave.shiftM,
-					.offsetY = kFineOctave.shiftM,
+					.offsetX = kBiomeEdgeFineOctave.shiftM,
+					.offsetY = kBiomeEdgeFineOctave.shiftM,
 					.side = kChunkSize,
 					.stepM = 1,
 					.phaseM = 0.5F,
-					.seed = fieldSeed(worldSeed, edgeField(candidates[k].biome, static_cast<int32_t>(kCoarseOctaves.size()))),
+					.seed =
+						biomeEdgeSeed(worldSeed, biomeEdgeField(candidates[k].biome, static_cast<int32_t>(kBiomeEdgeCoarseOctaves.size()))),
 				}
 			);
 		}
@@ -132,7 +104,7 @@ namespace world {
 					.side = kChunkSize,
 					.stepM = 1,
 					.phaseM = 0.5F,
-					.seed = fieldSeed(worldSeed, kEcotoneField),
+					.seed = biomeEdgeSeed(worldSeed, kEcotoneField),
 				}
 			);
 		}
@@ -219,7 +191,7 @@ namespace world {
 		if (!settled(kFineReach)) {
 			for (size_t k = 0; k < count; ++k) {
 				if ((active & (1U << k)) != 0) {
-					score[k] += kFineOctave.amplitude * fineNoise[k].at(localX, localY);
+					score[k] += kBiomeEdgeFineOctave.amplitude * fineNoise[k].at(localX, localY);
 				}
 			}
 			rank();
