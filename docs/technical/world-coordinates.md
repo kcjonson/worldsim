@@ -85,12 +85,14 @@ Today the game goes the other way. Tiles say water or not, and the shore is rebu
 
 ### 2.4 Lines that match across a border
 
-A traced line is smoothed, thinned, and cut at kept points. Both chunks must keep the same points.
+A traced line is smoothed, cut where it crosses others, and thinned. Both chunks must keep the same corners.
 
-- Each point on a line gets a number worked out from where it is, and is kept when its number beats those of the points near it on the line. Both chunks work out the same numbers. Today the kept points are where the line crosses a 16 m lattice (`TerrainPolygonBuilder::kPinLatticeMm`).
-- For land edges and the sea's shore, each chunk reads about 22 m past its edge, so it sees all of the line that matters. Today it reads 20 m (`kApronTiles` in `ChunkCoordinate.h`).
-- For rivers and ponds it gathers whole original segments, every one that comes near it, and never clips them at a distance. A clip makes a corner the neighbour doesn't have. The outlines are cut where they cross first, and thinned after.
-- Shorelines are thinned to 10 cm in the game today (`kRingSimplifyEpsMm`). Short straight pieces show close up. The prototype thinned land edges to 1 cm, which didn't show.
+- **Water comes as whole closed patches:** a stretch of river between two cuts across it, a pond, a square of sea. Patches side by side share every corner along their common line, which then cancels out. A chunk gathers every patch with any ground near it, one that covers the whole chunk included, and never clips one. A clip makes a corner the neighbour doesn't have.
+- **The patches are cut once** (section 6). Counting patches in and out across the lines says which side is water.
+- **Then the shore is thinned.** A corner may go when no other corner, a border's included, lies in the triangle it makes with its two neighbours. Lines don't cross, so one that crossed the new line would need a corner in that triangle. So nothing can cross afterwards. Neighbours never go in the same round, and a number worked out from the place picks which goes first. Corners on a border always stay.
+- **How far a chunk looks.** For its own shores, the sea's included, 8 mm. For the shores past its border, 20 m and 8 mm further than it wants them.
+- Shores are thinned to 1 cm. The game thins to 10 cm today (`kRingSimplifyEpsMm`), and short straight pieces show close up. Step 5 of section 13 times 1 cm on whole chunks, and may raise it.
+- For land edges, each chunk reads about 22 m past its edge, as in the prototype. Today it reads 20 m (`kApronTiles` in `ChunkCoordinate.h`).
 
 **Prototype:** every piece of line two chunks shared was the same to the last bit, corners where three chunks meet included. Lines bent no more at a border than anywhere else.
 
@@ -425,7 +427,7 @@ A place only means something with its planet's radius. The radius and the row an
 | Edges | Lines bend no more at a border than elsewhere, traced areas match their amounts, and river widths are true |
 | Side and circle tests | Compared with unlimited-size whole numbers, on random and nearly-in-line points, at the largest planet. **Bare ice** several km wide, ringed by walkers with nothing inside, meshes right in a release build |
 | Rounding and cutting | A place rounded again is itself. Cutting leaves nothing crossing and moves no line more than 1.8 mm, and two chunks given what section 6 asks agree to the last bit. On all three planet sizes, **with cases across the cube's edges and corners** |
-| Water | Every chunk rounds the same outline, with three rivers meeting on a chunk corner and each chunk given a different set of segments |
+| Water | Every chunk rounds the same outline, with three rivers meeting on a chunk corner and each chunk given a different set of patches |
 | Nav and sight | The existing suites on places, and the prototype's cases, across a pole too. A mesh grown chunk by chunk, in any order, gives the routes of one built whole. Routes must match, triangles needn't |
 | Touching walls | Nobody sees or walks through a join, at any angle, end to end or end to side |
 | Anywhere is the same | One scenario played at the landing and again elsewhere |
@@ -533,10 +535,12 @@ About 400 files name `WorldPoint` or `ChunkCoordinate`, a third of them tests, a
    - Proof: the circle, rounding, and cutting rows of section 12, on every machine the checks run on, with the cases that broke the proof kept as tests. Why one pass leaves nothing crossing is written down with the code.
    - **Stop rule:** one wrong answer, one crossing left after a cut, or its number missed. Steps 4, 6, and 7 wait for a better method.
    - Needs: 2 for the number. Files: `libs/geometry/globe/`, `libs/geometry/arrangement/`, `libs/geometry/core/`, and the agreed calls.
-4. **One outline for all water.** Rivers, ponds, and the sea joined into one outline that every chunk rounds the same way. The proof used one shared local frame, which a whole planet doesn't have.
-   - Start from section 6's cut, on the whole original segments of section 2.4, and thin after. Still to prove: thinning could make lines cross again, and no real river outline has been through it.
-   - Proof, on water laid out by hand: a river that joins another, a pond on a river, and a mouth, each across a border and where three chunks meet, at 60 degrees and 51 km from a pole. The hardest is three rivers joining right on a chunk corner, with each chunk given a different set of segments. Every chunk gets the same outline to the last bit, in whatever order the water comes. Nothing crosses after thinning, and outlines from the game's own river code pass too.
-   - **Stop rule:** any case where two chunks differ, or lines cross. Then the lanes don't start, and Kevin gets the choice.
+4. **One outline for all water.** Built. Rivers, ponds, and the sea join into one outline that every chunk rounds the same way (section 2.4, `WaterOutline.h`).
+   - Proved by an argument beside the code and by tests: nothing crosses after thinning, every loop closes, the area is right, and a chunk given only the patches it needs, in any order, matches its neighbours to the last bit.
+   - Tested on water laid out by hand: rivers joining, a pond on a river, a mouth, islands, banks a hair apart, and three rivers joining on a corner of three chunks. Also on segments from `RiverNetwork2D`, run on its unit test's made-up world. Each on 0.1, 1, and 10 Earths, at the equator, 60 degrees, 51 km from a pole, and a pole.
+   - Left for step 5: whole chunks (the tests used 44 m ones) and speed. Left for step 10: the planet's own rivers, bank noise, mouth flares, smoothing lines before they are made into patches, and a chunk that rings a pole.
+   - The outline doesn't say which water can be waded. Nav decides, by asking for an outline of only the patches that block.
+   - **Stop rule:** any case where two chunks differ, or lines cross. It has not fired.
    - Needs: 3. Files: `libs/geometry/globe/`.
 5. **Time the new ground.** First the proof's ground as it stands. Then with nine amounts, snow drawn, and section 2.6's two changes to the shader. Then a chunk whose amounts come from a real generated planet.
    - Its river chunk uses step 4's real outline, on a river laid by hand. The planet's own rivers come in step 10, and are timed there.
@@ -574,7 +578,7 @@ All six run at once. They start when steps 1 to 8 are done and no stop rule has 
 9. **The rest of the ground.** Everything else a chunk holds or answers: its ground at a place, the amounts of every biome, plant density, walking speeds, distance to shore, and the large-scale colour.
    - Proof: a chunk made alone and one made with its neighbours are the same; plant density is the same at 10 and 70 degrees. Perf: step 5's, for the whole chunk.
    - **Kevin sees:** the new ground in the walking scene beside today's, at a shore, a wood's edge, and a desert, close up and far out.
-10. **Rivers, ponds, and landing.** Laid out from places on the globe, in true metres, with rivers that join and wide ones, and joined by step 4's outline. It takes over from `RiverNetwork2D`, `PondNetwork2D`, `PlanetSampler`, `SpawnSite`, and `LandingSite`, which step 15 deletes.
+10. **Rivers, ponds, and landing.** Laid out from places on the globe, in true metres, with rivers that join and wide ones, and joined by step 4's outline. Water is handed to it as closed patches that share their cross cuts, smoothed first. It takes over from `RiverNetwork2D`, `PondNetwork2D`, `PlanetSampler`, `SpawnSite`, and `LandingSite`, which step 15 deletes.
     - Proof: river widths and pond sizes measured on the globe at several latitudes; no line where two rivers join or meet the sea; landings at several latitudes come down beside water. Perf: step 5's, with the planet's own rivers and ponds.
     - **Kevin sees:** a river joining another and running into the sea, in the walking scene.
 11. **The view can turn.** Drawing, sorting, clipping, and selecting follow the camera's turn, and each chunk is drawn turned from its own frame.
