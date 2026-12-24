@@ -104,7 +104,7 @@ namespace ecs {
 				result.spatialIndex = std::move(index);
 				executor.storeChunkResult(std::move(result));
 			}
-			placeNothingElsewhere(executor, {world::Sheet::Main, originChunk.column() - 2, originChunk.row() - 2}, {world::Sheet::Main, originChunk.column() + 2, originChunk.row() + 2});
+			placeNothingElsewhere(executor, world::test::chunksAround(originChunk, 2));
 			world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(7, world::SyntheticMap{}));
 			chunks.setLoadRadius(1);
 			chunks.setUnloadRadius(2);
@@ -230,7 +230,7 @@ namespace ecs {
 		{
 			// The Earth-sized main sheet the sim tests run on.
 			SCOPED_TRACE("Earth-sized main sheet, by the sheet's zero");
-			base = runScenario({world::Sheet::Main, 3, 2});
+			base = runScenario(world::test::chunkAt(3, 2));
 		}
 
 		// The scenario did what it is here for: the passers kept their radii apart, the wall's free end and the
@@ -261,17 +261,17 @@ namespace ecs {
 			EXPECT_EQ(shifted.bits, base.bits);
 			EXPECT_EQ(shifted.route, base.route);
 		};
-		expectSame("Earth-sized main sheet, a few chunks over", {world::Sheet::Main, 8, -2});
-		expectSame("Earth-sized main sheet, 3,000 km east and 1,000 km north", {world::Sheet::Main, 6003, -1998});
-		expectSame("Earth-sized main sheet, just over 10,000 km east", {world::Sheet::Main, 19532, 0});
+		expectSame("Earth-sized main sheet, a few chunks over", world::test::chunkAt(8, -2));
+		expectSame("Earth-sized main sheet, 3,000 km east and 1,000 km north", world::test::chunkAt(6003, -1998));
+		expectSame("Earth-sized main sheet, just over 10,000 km east", world::test::chunkAt(19532, 0));
 
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
-		expectSame("small wrapping sheet", {world::Sheet::Main, 5, 3});
-		expectSame("small wrapping sheet, astride the seam meridian", {world::Sheet::Main, 0, -2});
+		expectSame("small wrapping sheet", world::test::chunkAt(5, 3));
+		expectSame("small wrapping sheet, astride the seam meridian", world::test::chunkAt(0, -2));
 		// The tree in the last column, just west of the seam, where the grid's sweeps ask
 		// for it by its wrapped column.
-		expectSame("small wrapping sheet, the tree west of the seam", {world::Sheet::Main, world::test::kSmallSheetColumns - 1, -2});
-		expectSame("small wrapping sheet, astride the half-width line", {world::Sheet::Main, world::test::kSmallSheetColumns / 2, 1});
+		expectSame("small wrapping sheet, the tree west of the seam", world::test::chunkAt(world::test::kSmallSheetColumns - 1, -2));
+		expectSame("small wrapping sheet, astride the half-width line", world::test::chunkAt(world::test::kSmallSheetColumns / 2, 1));
 	}
 
 	// Until the caps exist a join line is the edge of the world (world-coordinates.md 2.4): a push (collision) that
@@ -279,10 +279,9 @@ namespace ecs {
 	// one standing a hand's width from the line and shoves him at it; the one shoved never leaves the row, and ends at
 	// its edge.
 	TEST_F(MovementTranslationGateTest, APushAcrossAJoinLineClampsThere) {
-		const std::int32_t rowsEachWay = world::WorldGrid::active().rowsEachWay();
 		for (const bool low : {true, false}) {
 			SCOPED_TRACE(low ? "the lowest row" : "the highest row");
-			const world::ChunkCoordinate edgeRow{world::Sheet::Main, 7000, low ? -rowsEachWay : rowsEachWay - 1};
+			const world::ChunkCoordinate edgeRow = world::test::chunkAtTheWorldsEnd(low, 7000);
 			const auto					 fromTheLine = [&](double inward) {
 				return world::WorldPoint(edgeRow, glm::dvec2(100.0, low ? inward : static_cast<double>(world::kChunkSize) - inward));
 			};

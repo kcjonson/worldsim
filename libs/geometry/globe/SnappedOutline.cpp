@@ -1,5 +1,6 @@
 #include "SnappedOutline.h"
 
+#include <glm/common.hpp>
 #include <glm/geometric.hpp>
 
 #include <algorithm>
@@ -30,6 +31,23 @@ namespace geometry::globe {
 
 		int dotSign(const glm::i64vec3& a, const Wide& b) {
 			return (Int128(a.x) * b.x + Int128(a.y) * b.y + Int128(a.z) * b.z).sign();
+		}
+
+		// dotSign(direction, cross(right, left)), where `direction` is `parts` places added up. Taking `right` out of the others
+		// changes nothing, and leaves numbers no larger than the ground between them, so doubles nearly always settle it.
+		int turnSign(const glm::i64vec3& direction, std::int64_t parts, const glm::i64vec3& right, const glm::i64vec3& left) {
+			const glm::dvec3 near(direction - right * parts);
+			const glm::dvec3 way(left - right);
+			const glm::dvec3 start(right);
+			const double	 turn = glm::dot(near, glm::cross(start, way));
+			const auto		 size = [](const glm::dvec3& numbers) {
+				  return std::abs(numbers.x) + std::abs(numbers.y) + std::abs(numbers.z);
+			};
+			constexpr double kRounding = 1e-15; // nine roundings of 2^-53, more than there are
+			if (std::abs(turn) > kRounding * size(near) * size(start) * size(way)) {
+				return turn > 0.0 ? 1 : -1;
+			}
+			return dotSign(direction, cross(right, left));
 		}
 
 		// For a place on the great circle that `direction` and an axis are on.
@@ -155,7 +173,8 @@ namespace geometry::globe {
 	// `middle` is to the left of the link walked from its right end to its left. An end exactly on the circle counts as to
 	// the right, as if the line were moved a hair to its left.
 	SnappedOutline::Crossings
-	SnappedOutline::crossingsFrom(std::span<const Place> corners, const glm::i64vec3& middle, const Segment* along) const {
+	SnappedOutline::crossingsFrom(std::span<const Place> corners, const glm::i64vec3& middle, std::int64_t parts, const Segment* along)
+		const {
 		const double angle = angleOf(glm::dvec3(middle));
 		if (angle < lowAngle) {
 			return {};
@@ -164,15 +183,27 @@ namespace geometry::globe {
 		if (slot >= edgeCount) {
 			return {};
 		}
-		const Wide circle = cross(middle, axis);
-		Crossings  found;
+		Crossings found;
+		// Which side of the circle through `middle` and the axis a place is on.
+		// Its numbers are whole and under 2^53, so `circle` is exact, and `middle` can be taken out of the place.
+		const glm::dvec3 circle = glm::cross(glm::dvec3(middle), glm::dvec3(axis));
+		const auto		 sideOfCircle = [&](const Place& place) {
+			  const glm::dvec3 near(directionOf(place) * parts - middle);
+			  const double	   side = glm::dot(near, circle);
+			  const glm::dvec3 sizes = glm::abs(near * circle);
+			  constexpr double kRounding = 1e-15;
+			  if (std::abs(side) > kRounding * (sizes.x + sizes.y + sizes.z)) {
+				  return side > 0.0 ? 1 : -1;
+			  }
+			  return dotSign(directionOf(place), cross(middle, axis));
+		};
 		const auto meet = [&](const Place& from, const Place& to) {
 			if (along != nullptr && ((from == along->start && to == along->end) || (from == along->end && to == along->start))) {
 				found.oddAlong = !found.oddAlong;
 				return;
 			}
-			const int fromSign = dotSign(directionOf(from), circle);
-			const int toSign = dotSign(directionOf(to), circle);
+			const int fromSign = sideOfCircle(from);
+			const int toSign = sideOfCircle(to);
 			if ((fromSign == 0 && sameWay(middle, from)) || (toSign == 0 && sameWay(middle, to))) {
 				found.on = Segment{from, to};
 				return;
@@ -183,7 +214,7 @@ namespace geometry::globe {
 			}
 			const Place& right = fromLeft ? to : from;
 			const Place& left = fromLeft ? from : to;
-			const int	 half = dotSign(middle, cross(directionOf(right), directionOf(left)));
+			const int	 half = turnSign(middle, parts, directionOf(right), directionOf(left));
 			if (half > 0) {
 				found.odd = !found.odd;
 			} else if (half == 0) {
@@ -203,7 +234,7 @@ namespace geometry::globe {
 		assert(side != Side::On);
 		const glm::i64vec3 middle = directionOf(from) + directionOf(to);
 		const Segment	   link{from, to};
-		const Crossings	   found = crossingsFrom(corners, middle, &link);
+		const Crossings	   found = crossingsFrom(corners, middle, 2, &link);
 		if (!found.oddAlong) {
 			return found.odd;
 		}
@@ -221,7 +252,7 @@ namespace geometry::globe {
 
 	SnappedOutline::Middle
 	SnappedOutline::middleOf(std::span<const Place> corners, const Place& first, const Place& second, const Place& third) const {
-		const Crossings found = crossingsFrom(corners, directionOf(first) + directionOf(second) + directionOf(third), nullptr);
+		const Crossings found = crossingsFrom(corners, directionOf(first) + directionOf(second) + directionOf(third), 3, nullptr);
 		return {found.odd, found.on};
 	}
 

@@ -1,5 +1,6 @@
 #include "ClaimIndex.h"
 
+#include "PointText.h"
 #include "World.h"
 #include "systems/ChainClaims.h"
 
@@ -306,8 +307,7 @@ namespace ecs {
 				return std::holds_alternative<EntityID>(target) ? "entity " + std::to_string(target.entityId())
 																: "goal " + std::to_string(target.goalId());
 			}
-			return "(" + std::to_string(place->column) + ", " + std::to_string(place->row) + ", sheet " +
-				   std::to_string(static_cast<int>(place->sheet)) + ", def " + std::to_string(place->defNameId) + ")";
+			return "place " + pointText(placeKeyCentre(*place)) + " def " + std::to_string(place->defNameId);
 		}
 
 		auto order(const auto& claim) {

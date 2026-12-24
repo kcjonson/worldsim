@@ -34,11 +34,10 @@ namespace world_sim {
 		const glm::dvec2 position = devMetersFromLanding(camera.center());
 		cameraLine.get()->setText(
 			std::format(
-				"Position: ({}, {}) Chunk: ({}, {})",
+				"Position: ({}, {}) Chunk: {}",
 				static_cast<int>(position.x),
 				static_cast<int>(position.y),
-				chunk.column(),
-				chunk.row()
+				world::chunkText(chunk)
 			)
 		);
 		const auto* current = chunkManager.getChunk(chunk);

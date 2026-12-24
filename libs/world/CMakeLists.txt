@@ -32,18 +32,27 @@ add_library(world
     world/globe/ChunksNear.cpp
     world/globe/CoarseLattice.cpp
     world/globe/EdgeTrace.cpp
+    world/globe/GlobeLattice.cpp
     world/globe/GroundAmounts.cpp
+    world/globe/GroundAnswers.cpp
     world/globe/GroundChunks.cpp
     world/globe/GroundEdges.cpp
     world/globe/GroundMesh.cpp
     world/globe/GroundNoise.cpp
     world/globe/GroundRules.cpp
+    world/globe/GroundWobble.cpp
+    world/globe/Groves.cpp
     world/globe/MeshSlope.cpp
     world/globe/MeshStrips.cpp
+    world/globe/MeshTriangle.cpp
     world/globe/MeshWindow.cpp
+    world/globe/PlantCells.cpp
+    world/globe/PointBiomes.cpp
     world/globe/RowLattice.cpp
     world/globe/SeaPatch.cpp
+    world/globe/ShorePoints.cpp
     world/globe/WaterDepth.cpp
+    world/globe/WaterIndex.cpp
     world/planet/PlanetLocator.cpp
 )
 

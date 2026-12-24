@@ -11,15 +11,16 @@
 namespace ecs::test {
 
 	namespace {
-		constexpr uint64_t kPileColumn = 0xA11CE;
-		constexpr uint64_t kTreeColumn = 0x7EE;
+		constexpr uint64_t kPileNumber = 0xA11CE;
+		constexpr uint64_t kTreeNumber = 0x7EE;
 
-		PlaceKey placeAt(uint64_t column) {
-			return {.column = static_cast<int64_t>(column)};
+		// The claims read a key's identity alone, so any two do. Made with no grid, since these are statics.
+		PlaceKey placeAt(uint64_t number) {
+			return {world::WorldCell::placeless(number), 0};
 		}
 
-		const PlaceKey	   kPile = placeAt(kPileColumn);
-		const PlaceKey	   kTree = placeAt(kTreeColumn);
+		const PlaceKey	   kPile = placeAt(kPileNumber);
+		const PlaceKey	   kTree = placeAt(kTreeNumber);
 		constexpr EntityID kStorageContainer = 501;
 		constexpr EntityID kStation = 502;
 		constexpr uint64_t kRoot = 77;
@@ -87,7 +88,7 @@ namespace ecs::test {
 		// The station's one unnumbered slot is held against every numbered slot on it too.
 		EXPECT_EQ(index.slotHolder(kStationTarget, 0, {})->instanceId, 4U);
 		// The same integer in another key space is a different target.
-		EXPECT_FALSE(index.useHolder(ClaimTarget::entity(kTreeColumn), {}).has_value());
+		EXPECT_FALSE(index.useHolder(ClaimTarget::entity(kTreeNumber), {}).has_value());
 	}
 
 	TEST(ClaimIndexTest, QueriesLeaveOutTheExcludedInstance) {
@@ -238,10 +239,10 @@ namespace ecs::test {
 		for (uint64_t colonist = 1; colonist <= 100; ++colonist) {
 			addColonist(world, {.instanceId = colonist,
 				 .claims = {
-					 Claim::sourceQuantity(placeAt(kPileColumn + colonist), kWood, 2),
+					 Claim::sourceQuantity(placeAt(kPileNumber + colonist), kWood, 2),
 					 Claim::inbound(kStorageContainer + colonist, kWood, 2),
 					 Claim::inFlight(kRoot, kWood, 2),
-					 Claim::use(placeAt(kTreeColumn + colonist))
+					 Claim::use(placeAt(kTreeNumber + colonist))
 				 }}
 			);
 		}
@@ -253,9 +254,9 @@ namespace ecs::test {
 		EXPECT_EQ(index.size(), 400U);
 		EXPECT_EQ(index.inFlight(kRoot, kWood, {}), 200U);
 		for (uint64_t colonist = 1; colonist <= 100; ++colonist) {
-			ASSERT_EQ(index.sourceClaimed(ClaimTarget::worldKey(placeAt(kPileColumn + colonist)), kWood, {}), 2U);
+			ASSERT_EQ(index.sourceClaimed(ClaimTarget::worldKey(placeAt(kPileNumber + colonist)), kWood, {}), 2U);
 			ASSERT_EQ(index.inboundItems(kStorageContainer + colonist, kWood, {}), 2U);
-			ASSERT_EQ(index.useHolder(ClaimTarget::worldKey(placeAt(kTreeColumn + colonist)), {})->instanceId, colonist);
+			ASSERT_EQ(index.useHolder(ClaimTarget::worldKey(placeAt(kTreeNumber + colonist)), {})->instanceId, colonist);
 		}
 	}
 

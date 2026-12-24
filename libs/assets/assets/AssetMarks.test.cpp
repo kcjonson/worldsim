@@ -9,6 +9,7 @@
 
 #include <world/chunk/Chunk.h>
 #include <world/coordinates/WorldGrid.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
@@ -246,7 +247,7 @@ TEST_F(MarkedPlantsFixture, MarkingSwapsTemplatesAndBatchesTheRebake) {
 	PlacementExecutor executor(registry);
 	executor.initialize();
 
-	const world::ChunkCoordinate coord{world::Sheet::Main, 3, 2};
+	const world::ChunkCoordinate coord = world::test::chunkAt(3, 2);
 	const world::WorldPoint		 corner(coord, glm::dvec2(0.0));
 	const world::WorldPoint		 tree = corner + glm::vec2{10.0F, 10.0F};
 	std::vector<world::WorldPoint> bushes;
@@ -299,7 +300,7 @@ TEST_F(MarkedPlantsFixture, ChunkPlacedAgainDrawsItsMarks) {
 	PlacementExecutor executor(registry);
 	executor.initialize();
 
-	const world::ChunkCoordinate coord{world::Sheet::Main, 4, 5};
+	const world::ChunkCoordinate coord = world::test::chunkAt(4, 5);
 	const world::WorldPoint		 bush = world::WorldPoint(coord, glm::dvec2(0.0)) + glm::vec2{20.0F, 30.0F};
 	executor.setMark(bush, "MarkedBush", "harvest");
 	EXPECT_EQ(executor.drawnMark(bush, "MarkedBush"), "harvest") << "kept while the chunk isn't placed";
@@ -323,7 +324,7 @@ TEST_F(MarkedPlantsFixture, AMarkAMicrometreOffMarksNothing) {
 	PlacementExecutor executor(registry);
 	executor.initialize();
 
-	const world::ChunkCoordinate coord{world::Sheet::Main, 6, 4};
+	const world::ChunkCoordinate coord = world::test::chunkAt(6, 4);
 	const world::WorldPoint		 bush = world::WorldPoint(coord, glm::dvec2(0.0)) + glm::dvec2{20.0, 30.0};
 	const world::WorldPoint		 beside = bush + glm::dvec2{0.000001, 0.0};
 	ASSERT_NE(ChunkOffset::of(beside), ChunkOffset::of(bush));
@@ -343,7 +344,7 @@ TEST_F(MarkedPlantsFixture, AMarkAMicrometreOffMarksNothing) {
 TEST_F(MarkedPlantsFixture, UnmarkingDrawsItUnmarkedAndBakesItsRegionAgain) {
 	PlacementExecutor executor(registry);
 	executor.initialize();
-	const world::ChunkCoordinate coord{world::Sheet::Main, 2, 2};
+	const world::ChunkCoordinate coord = world::test::chunkAt(2, 2);
 	const world::WorldPoint		 bush = world::WorldPoint(coord, glm::dvec2(0.0)) + glm::vec2{30.0F, 40.0F};
 	AsyncChunkPlacementResult	 chunk{.grid = world::WorldGrid::active()};
 	chunk.coord = coord;
@@ -362,7 +363,7 @@ TEST_F(MarkedPlantsFixture, UnmarkingDrawsItUnmarkedAndBakesItsRegionAgain) {
 TEST_F(MarkedPlantsFixture, MarkingAndUnmarkingMoveTheIndexRevision) {
 	PlacementExecutor executor(registry);
 	executor.initialize();
-	const world::ChunkCoordinate coord{world::Sheet::Main, 5, 1};
+	const world::ChunkCoordinate coord = world::test::chunkAt(5, 1);
 	const world::WorldPoint		 corner(coord, glm::dvec2(0.0));
 	const world::WorldPoint		 tree = corner + glm::vec2{12.0F, 12.0F};
 	const world::WorldPoint		 bush = corner + glm::vec2{40.0F, 40.0F};
@@ -390,7 +391,7 @@ namespace {
 	// A rolled plant, every one tall, drawing a chop mark from its SVG: what the placement roll puts down, so a chunk can
 	// be placed, unloaded, and placed again.
 	struct RolledMarksFixture : MarkedPlantsFixture {
-		const world::ChunkCoordinate coord{world::Sheet::Main, 1, 3};
+		const world::ChunkCoordinate coord = world::test::chunkAt(1, 3);
 		ChunkPlacementContext		 context{.grid = world::WorldGrid::active()};
 
 		void SetUp() override {
@@ -498,7 +499,7 @@ TEST_F(RolledMarksFixture, AMarkSetAcrossTheSeamLandsOnItsThing) {
 	constexpr int32_t			  kColumns = 256;
 	const world::WorldGrid		  sheet = world::WorldGrid::wrappingSheet(kColumns, 8);
 	const world::WorldGrid::Scope wrapped(sheet);
-	const world::ChunkCoordinate  eastChunk{world::Sheet::Main, kColumns - 1, 0};
+	const world::ChunkCoordinate  eastChunk = world::test::chunkAt(kColumns - 1, 0);
 	ChunkPlacementContext		  seamContext = context;
 	seamContext.grid = sheet;
 	seamContext.coord = eastChunk;
@@ -509,7 +510,7 @@ TEST_F(RolledMarksFixture, AMarkSetAcrossTheSeamLandsOnItsThing) {
 	ASSERT_GT(entities.size(), 1U);
 	const PlacedEntity& tree = entities[entities.size() / 2];
 	const glm::dvec2	inChunk = tree.offset.meters();
-	const world::WorldPoint westCorner(sheet, world::ChunkCoordinate{world::Sheet::Main, 0, 0}, glm::dvec2(0.0));
+	const world::WorldPoint westCorner(sheet, world::test::chunkAt(0, 0), glm::dvec2(0.0));
 	const world::WorldPoint markAt = westCorner + glm::dvec2{inChunk.x - static_cast<double>(world::kChunkMillimeters) / 1000.0, inChunk.y};
 	ASSERT_EQ(markAt.chunk(), eastChunk);
 	executor.setMark(markAt, "RolledTree", "chop");

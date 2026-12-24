@@ -1,7 +1,7 @@
 #pragma once
 
 // Mark badges thinned where they crowd (colony-orders.md, How a mark looks), the way map markers cluster. Badges are
-// binned by where they sit into cells of a grid laid on the ground from the sheet's origin, one grid per zoom step: a
+// binned by where they sit into cells tied to the ground (WorldGrid::cell), one size of cell per zoom step: a
 // cell's side is the next power of two metres at least the badge spacing on the ground, so the grid changes only when
 // the zoom crosses a step, never with a pan. Within one cell and one group (a kind and a look), badges draw alone only
 // while each stands the spacing clear of the others; otherwise they merge into one badge counting them all, held inside

@@ -4,6 +4,7 @@
 // update here also runs the development-build validator, which aborts on a violation.
 
 #include "ChainClaims.h"
+#include "../PlaceKeys.test.h"
 #include <construction/ConstructionPoints.test.h>
 #include "../ColonyMembership.h"
 #include "../GoalTaskRegistry.h"
@@ -4737,7 +4738,7 @@ namespace ecs::test {
 				startHandedLeg(
 					colonist,
 					{.work = "cut_for_goal",
-					 .source = plantSource({50.0F, 50.0F}, {.column = 1}, woodId),
+					 .source = plantSource({50.0F, 50.0F}, ecs::test::numberedKey(1), woodId),
 					 .destination = gathered.blueprint,
 					 .destinationAt = {0.0F, 30.0F},
 					 .root = gathered.umbrella,
@@ -5409,7 +5410,7 @@ namespace ecs::test {
 			startHandedLeg(
 				colonist,
 				{.work = "cut_for_goal",
-				 .source = plantSource({50.0F, 50.0F}, {.column = 1}, fibreId),
+				 .source = plantSource({50.0F, 50.0F}, ecs::test::numberedKey(1), fibreId),
 				 .destination = site.blueprint,
 				 .destinationAt = {0.0F, 12.0F},
 				 .root = site.umbrella,

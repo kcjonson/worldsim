@@ -85,4 +85,26 @@ namespace geometry::globe {
 	IndexedCutLines cutLinesIndexed(const Planet& planet, std::span<const GroundLine> lines);
 	CutLines		cutLines(const Planet& planet, std::span<const GroundLine> lines);
 
+	// The places that each of some lines runs through, in order, by where the line is among those given.
+	class LineChains {
+	  public:
+		std::span<const Place> chain(std::size_t line) const {
+			return std::span(places).subspan(starts[line], starts[line + 1] - starts[line]);
+		}
+
+		std::vector<Place>		 places;
+		std::vector<std::size_t> starts{0};
+	};
+
+	struct AddedLines {
+		LineChains fresh;	 // whole, each from its line's `from` to its `to`
+		LineChains standing; // only what the fresh lines bring: places where one of them ends, or crosses another or a standing one
+	};
+
+	// Adds fresh lines to standing ones that were cut already. `cutAt` holds every place the standing ones run through near a
+	// fresh one, in any order and as often as may be. Together with those the answer is what cutLines gives for all of the
+	// lines, without crossing the standing ones with each other again. No standing line crosses an edge of the cube.
+	AddedLines
+	addLines(const Planet& planet, std::span<const GroundLine> fresh, std::span<const GroundLine> standing, std::span<const Place> cutAt);
+
 } // namespace geometry::globe

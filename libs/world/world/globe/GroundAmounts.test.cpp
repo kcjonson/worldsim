@@ -84,8 +84,8 @@ TEST(GroundAmountsTests, OneWaterDoesntHideAnother) {
 	EXPECT_EQ(waterDepth(chunks.mesh(), window, both), waterDepth(chunks.mesh(), window, outer));
 }
 
-// 2.4 m up the bank on average, as the sheet's scattered tiles go, and between 1.8 and 3 m everywhere.
-TEST(GroundAmountsTests, MudIsAsWideAsTheSheets) {
+// Wide in one place, narrow in another, and none in a third, where the ground beyond comes down to the water.
+TEST(GroundAmountsTests, MudIsNoEvenRibbon) {
 	const Planet						planet(geometry::globe::testing::kEarthRadiusMillimeters);
 	const GroundChunks					chunks(planet);
 	const worldgen::globe::PlanetBiomes uniform(test_support::makeUniform(planet, worldgen::Biome::HotDesert));
@@ -96,9 +96,21 @@ TEST(GroundAmountsTests, MudIsAsWideAsTheSheets) {
 		 const GroundCover cover = groundCover({.mesh = chunks.mesh(), .window = window, .biomes = regions, .depth = depth, .worldSeed = 1});
 		 return static_cast<double>(std::ranges::count(cover.here, std::uint8_t{0})) / static_cast<double>(window.size());
 	};
-	EXPECT_GT(shareOfMud(1.79F), 0.9); // the rest is rock
-	EXPECT_NEAR(shareOfMud(2.4F), shareOfMud(1.79F) / 2.0, 0.05);
-	EXPECT_EQ(shareOfMud(3.01F), 0.0);
+	EXPECT_GT(shareOfMud(0.0F), 0.6);
+	EXPECT_LT(shareOfMud(0.0F), 0.9);
+	EXPECT_NEAR(shareOfMud(2.0F), 0.5, 0.15);
+	EXPECT_GT(shareOfMud(3.0F), 0.15);
+	EXPECT_EQ(shareOfMud(4.0F), 0.0);
+
+	// Under 1.5 m of water the mud ends 1.5 m further out, or sooner towards the bank where it is narrow.
+	const std::vector<float> depth(window.size(), 1.5F);
+	const GroundCover cover = groundCover({.mesh = chunks.mesh(), .window = window, .biomes = regions, .depth = depth, .worldSeed = 1});
+	std::size_t		  thinner = 0;
+	for (std::size_t point = 0; point < window.size(); ++point) {
+		const float meters = metersOf(cover.amounts[point * kGroundSurfaces.size()]);
+		thinner += meters > 0.0F && meters < 1.3F ? 1 : 0;
+	}
+	EXPECT_GT(static_cast<double>(thinner) / static_cast<double>(window.size()), 0.06);
 }
 
 // Land that the sea only nearly covers is no shore.

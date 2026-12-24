@@ -59,42 +59,6 @@ namespace ecs {
 		return world::WorldGrid::active().cell(point, kMemoryCellSize);
 	}
 
-	/// The north-west corner of a memory cell.
-	[[nodiscard]] inline world::WorldPoint memoryCellCorner(world::WorldCell cell) {
-		constexpr std::int64_t kCellMillimeters = kMemoryCellSize.nanometers() / 1'000'000;
-		return world::WorldPoint::fromMillimeters(cell.sheet, {cell.column * kCellMillimeters, cell.row * kCellMillimeters});
-	}
-
-	/// How many memory cells the sheet has around.
-	[[nodiscard]] inline std::int64_t memoryCellsAround() {
-		return world::WorldGrid::active().widthNanometers() / kMemoryCellSize.nanometers();
-	}
-
-	/// Steps from one memory cell to another on one sheet, the short way round.
-	struct MemoryCellSteps {
-		std::int64_t columns = 0;
-		std::int64_t rows = 0;
-	};
-
-	[[nodiscard]] inline MemoryCellSteps memoryCellSteps(world::WorldCell from, world::WorldCell to) {
-		std::int64_t		 columns = to.column - from.column;
-		const std::int64_t around = memoryCellsAround();
-		columns = ((columns % around) + around) % around;
-		if (columns >= around - around / 2) {
-			columns -= around;
-		}
-		return {.columns = columns, .rows = to.row - from.row};
-	}
-
-	/// The memory cell `steps` from `cell`, round the wrap.
-	[[nodiscard]] inline world::WorldCell memoryCellStepped(world::WorldCell cell, MemoryCellSteps steps) {
-		cell.column += steps.columns;
-		cell.row += steps.rows;
-		const std::int64_t around = memoryCellsAround();
-		cell.column = ((cell.column % around) + around) % around;
-		return cell;
-	}
-
 	/// What a creature remembers of one definition: every key in no order, and the same keys by the grid
 	/// cell they lie in, so a walk nearest first opens only the cells near enough to matter
 	/// (/docs/technical/queries-and-chains.md, Evaluation).

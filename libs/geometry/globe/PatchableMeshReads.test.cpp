@@ -91,6 +91,29 @@ TEST(GlobeMeshReads, DoorsAndWhatOpens) {
 	}
 }
 
+// A stone put into a wall is what's nearest a stake behind another, 20 m long. The way from one to the other crosses the
+// long wall in its middle, where neither end of the edges it crosses is anywhere near.
+TEST(GlobeMeshReads, WidthsAcrossTheMiddleOfALongWall) {
+	const Planet  planet(kEarthRadiusMillimeters);
+	const Frame	  frame = frameAt(planet, {60.0, 40.0});
+	PatchableMesh mesh(planet);
+	const auto	  blocked = [&](const std::vector<Meters>& corners, std::int64_t name) {
+		   return NavOutline{.ring = placesOf(frame, corners), .blocked = true, .provenanceId = name};
+	};
+	mesh.applyPatch({
+		.adds = {
+			{.ring = placesOf(frame, box(-15, -10, 15, 10)), .provenanceId = 1},
+			blocked(box(-10, -0.1, 10, 0.1), 10),
+			blocked({{0, -0.3}, {-1, -1.3}, {1, -1.3}}, 11),
+			blocked({{0, 1}, {0.3, 1.5}, {-0.3, 1.5}}, -3),
+		},
+	});
+	mesh.refreshWidths();
+	mesh.applyPatch({.adds = {blocked(box(-0.1, -0.8, 0.1, -0.6), -4)}});
+	mesh.refreshWidths();
+	EXPECT_EQ(mesh.validate(), "");
+}
+
 TEST(GlobeMeshReads, GroupsOfBlockers) {
 	const Planet	   planet(kEarthRadiusMillimeters);
 	const Frame		   frame = frameAt(planet, kSpots[7]);

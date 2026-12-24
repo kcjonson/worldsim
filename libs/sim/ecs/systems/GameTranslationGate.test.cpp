@@ -185,10 +185,7 @@ namespace ecs {
 					executor.storeChunkResult(std::move(result));
 				}
 			}
-			placeNothingElsewhere(
-				executor, {world::Sheet::Main, originChunk.column() - 3, originChunk.row() - 3},
-				{world::Sheet::Main, originChunk.column() + 3, originChunk.row() + 3}
-			);
+			placeNothingElsewhere(executor, world::test::chunksAround(originChunk, 3));
 			world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(7, world::SyntheticMap{}));
 			chunks.setLoadRadius(2);
 			chunks.setUnloadRadius(3);
@@ -430,7 +427,7 @@ namespace ecs {
 		};
 
 		// The scenario where nothing on the sheet ends or wraps near it: the trace every shifted run is held to.
-		constexpr world::ChunkCoordinate kInterior{world::Sheet::Main, 7000, 100};
+		constexpr world::ChunkCoordinate kInterior = world::test::chunkAt(7000, 100);
 
 		// The scenario did what it is here for: the harvester learned of the tree by sight, went round the boulder, and
 		// harvested it; the builder built the door from its blueprint; the record holds ground.
@@ -468,7 +465,7 @@ namespace ecs {
 
 	// The scenario lies across its origin chunk's west edge (the harvest) and its north edge (the build).
 	TEST_F(GameTranslationGateTest, TenThousandKilometresOutPlaysTheSame) {
-		expectSameAsInterior("Earth-sized main sheet, just over 10,000 km east of the sheet's zero", {world::Sheet::Main, 19532, 0});
+		expectSameAsInterior("Earth-sized main sheet, just over 10,000 km east of the sheet's zero", world::test::chunkAt(19532, 0));
 	}
 
 	// Astride the seam meridian, where the sheet's millimetres wrap from the width back to 0. Read there afterwards, a
@@ -482,7 +479,7 @@ namespace ecs {
 				for (const double west : {0.0000004, 0.0004, 0.0005}) {
 					const world::WorldPoint justWest = ended.at(-west, south);
 					SCOPED_TRACE(::testing::Message() << west * 1000.0 << " mm west of the seam, " << south << " m south");
-					EXPECT_EQ(justWest.chunk().column(), world::WorldGrid::active().columnsAround() - 1) << "the place is west of the seam";
+					EXPECT_EQ(justWest.chunk(), world::test::chunkFrom(atSeam.chunk(), -1, 0)) << "the place is west of the seam";
 					// Nav and sight are handed the seam's own millimetre. Every read below lifts what it compares to
 					// its own reference (section 6), so they would answer alike for the copy a period east too.
 					EXPECT_EQ(nav::sheetMillimeters(justWest), nav::sheetMillimeters(atSeam));
@@ -505,7 +502,7 @@ namespace ecs {
 			EXPECT_TRUE(ended.nav.isOnMesh(ended.at(0.0, 6.0))) << "the seam's ground is meshed";
 			EXPECT_TRUE(ended.seen.isSeen(vision::millimetersOf(ended.at(0.0, 6.0)))) << "the seam's ground is seen";
 		};
-		expectSameAsInterior("Earth-sized main sheet, astride the seam meridian", {world::Sheet::Main, 0, 0}, millimetersAtTheSeam);
+		expectSameAsInterior("Earth-sized main sheet, astride the seam meridian", world::test::chunkAt(0, 0), millimetersAtTheSeam);
 		EXPECT_GT(seamReads, 300U);
 	}
 
@@ -514,7 +511,7 @@ namespace ecs {
 	TEST_F(GameTranslationGateTest, AstrideTheHalfWidthLinePlaysTheSame) {
 		expectSameAsInterior(
 			"Earth-sized main sheet, astride the half-width line",
-			{world::Sheet::Main, world::test::earthSheet().columnsAround() / 2, 0}
+			world::test::chunkHalfwayRound()
 		);
 	}
 
@@ -523,7 +520,7 @@ namespace ecs {
 	TEST_F(GameTranslationGateTest, AgainstTheHighestRowPlaysTheSame) {
 		expectSameAsInterior(
 			"Earth-sized main sheet, against the highest row",
-			{world::Sheet::Main, 7000, world::test::earthSheet().rowsEachWay() - 1}
+			world::test::chunkAtTheWorldsEnd(false, 7000)
 		);
 	}
 
@@ -531,7 +528,7 @@ namespace ecs {
 	TEST_F(GameTranslationGateTest, AgainstTheLowestRowPlaysTheSame) {
 		expectSameAsInterior(
 			"Earth-sized main sheet, against the lowest row",
-			{world::Sheet::Main, 7000, -world::test::earthSheet().rowsEachWay() + 1}
+			world::test::chunkFrom(world::test::chunkAtTheWorldsEnd(true, 7000), 0, 1)
 		);
 	}
 
@@ -545,11 +542,11 @@ namespace ecs {
 		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
 		{
 			SCOPED_TRACE("small wrapping sheet, astride the seam meridian");
-			expectSame(runScenario({world::Sheet::Main, 0, 1}), base);
+			expectSame(runScenario(world::test::chunkAt(0, 1)), base);
 		}
 		{
 			SCOPED_TRACE("small wrapping sheet, astride the half-width line");
-			expectSame(runScenario({world::Sheet::Main, world::test::kSmallSheetColumns / 2, 1}), base);
+			expectSame(runScenario(world::test::chunkAt(world::test::kSmallSheetColumns / 2, 1)), base);
 		}
 	}
 

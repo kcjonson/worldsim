@@ -20,7 +20,7 @@ namespace {
 	class PointIndexTest : public ::testing::Test {
 	  protected:
 		world::WorldGrid::Scope	 grid{world::test::smallWrappingSheet()};
-		world::test::TestPoints	 at{world::test::origin({world::Sheet::Main, 7, 3})};
+		world::test::TestPoints	 at{world::test::origin(world::test::chunkAt(7, 3))};
 		PointIndex				 index{kCells};
 
 		/// Every id, nearest first from `from`, with its distance.

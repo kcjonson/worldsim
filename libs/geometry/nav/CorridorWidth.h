@@ -44,9 +44,6 @@
 #include "../core/Vec2i64.h"
 #include "NavMesh.h"
 
-#include <glm/geometric.hpp>
-#include <glm/vec2.hpp>
-
 #include <cmath>
 #include <cstdint>
 #include <vector>
@@ -239,36 +236,6 @@ namespace geometry::nav::corridor {
 	// plane needs no shift.
 	inline NavView readFrom(const NavView& view, std::uint32_t apex) {
 		return view.periodMm != 0 ? view.from(view.vertices[apex]) : view;
-	}
-
-	// The same measures in a frame's millimetres. Near the frame's origin, where a width is, they
-	// are good to a millionth of one however long the edges are.
-	inline double lineCross(const glm::dvec2& edge, const glm::dvec2& offset) {
-		return edge.x * offset.y - edge.y * offset.x;
-	}
-
-	inline std::int64_t floorLength(const glm::dvec2& offset) {
-		return static_cast<std::int64_t>(std::sqrt(glm::dot(offset, offset)));
-	}
-
-	inline bool lengthBelow(const glm::dvec2& offset, std::int64_t bound) {
-		return glm::dot(offset, offset) < static_cast<double>(bound) * static_cast<double>(bound);
-	}
-
-	inline bool lineDistanceBelow(const glm::dvec2& point, const glm::dvec2& from, const glm::dvec2& to, std::int64_t bound) {
-		const glm::dvec2 edge = to - from;
-		const double	 cross = lineCross(edge, point - from);
-		return cross * cross < static_cast<double>(bound) * static_cast<double>(bound) * glm::dot(edge, edge);
-	}
-
-	inline bool segmentDistanceBelow(const glm::dvec2& point, const glm::dvec2& from, const glm::dvec2& to, std::int64_t bound) {
-		if (glm::dot(point - from, to - from) <= 0.0) {
-			return lengthBelow(point - from, bound);
-		}
-		if (glm::dot(point - to, from - to) <= 0.0) {
-			return lengthBelow(point - to, bound);
-		}
-		return lineDistanceBelow(point, from, to, bound);
 	}
 
 	// Demyen Algorithm 2: SearchWidth. Walk across non-obstacle edges from apex C, bounded above
@@ -470,6 +437,11 @@ namespace geometry::nav::corridor {
 		return true;
 	}
 
+	// Whether a width through a view is the nearest obstacle in the wedge whatever the predicate leaves out, which Demyen's
+	// search doesn't promise.
+	template <typename View>
+	inline constexpr bool kFindsNearest = false;
+
 	// The stored widths of one apex (corridorWidthMm). `search` marks as many triangles as the mesh
 	// has slots.
 	template <typename View>
@@ -519,7 +491,11 @@ namespace geometry::nav::corridor {
 			return false;
 		});
 		widths.commonKnowledge = widths.allWalls;
-		if (readWall) {
+		// On open ground every way into a wall crosses its edge. So where the nearest of all is no wall, it is the nearest
+		// without the walls too. From inside something blocked, a wall can hide the edge of what it stands on.
+		const bool nearestIsShared = kFindsNearest<View> && view.triangle(ti).faceBlocker == kNoBlocker &&
+									 (allWalls.face < 0 || view.triangle(allWalls.face).faceBlocker < 0);
+		if (readWall && !nearestIsShared) {
 			// Water and placed obstacles. A path query measures the walls its belief holds.
 			auto blocked = [&view](std::int32_t triangle) { return isCommonKnowledgeTerrainFace(view.triangle(triangle)); };
 			restamp();

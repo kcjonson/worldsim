@@ -940,9 +940,9 @@ namespace world_sim {
 		auto&		assetRegistry = assets::AssetRegistry::Get();
 		const auto* assetDef = assetRegistry.getDefinition(defName);
 		ecs::Appearance appearance{defName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}};
-		// Traits come from the sheet the world was placed on, as a placed tree's do.
+		// Traits come from the grid the world was placed on, as a placed tree's do.
 		if (assetDef != nullptr && placementExecutor != nullptr) {
-			appearance.traits = assets::computeTreeTraits(*assetDef, placementExecutor->placedGrid(), point.chunk(), point.metersInChunk(), worldSeed);
+			appearance.traits = assets::computeTreeTraits(*assetDef, placementExecutor->placedGrid(), point, worldSeed);
 		}
 		ecsWorld->addComponent<ecs::Appearance>(entity, std::move(appearance));
 

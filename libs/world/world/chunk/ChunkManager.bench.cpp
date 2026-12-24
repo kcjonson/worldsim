@@ -156,7 +156,7 @@ namespace {
 	void BM_ChunkMemory_AllLand(benchmark::State& state) {
 		const world::WorldGrid::Scope grid{world::test::earthSheet()};
 		const world::MockWorldSampler sampler(kSeed);
-		const world::ChunkCoordinate  coord{world::Sheet::Main, 0, 0};
+		const world::ChunkCoordinate  coord = world::test::chunkAt(0, 0);
 		runChunkMemory(state, coord, sampler.sampleChunk(coord), kSeed);
 	}
 

@@ -32,13 +32,6 @@ namespace world {
 
 	namespace {
 
-		bool coordLess(const ChunkCoordinate& a, const ChunkCoordinate& b) {
-			if (a.sheet() != b.sheet()) {
-				return a.sheet() < b.sheet();
-			}
-			return a.row() != b.row() ? a.row() < b.row() : a.column() < b.column();
-		}
-
 		/// The chunks a view centred on `center` touches, edges included, and `margin` more on each side.
 		ChunkSpan viewSpanOf(WorldPoint center, glm::dvec2 viewSizeMeters, int32_t margin) {
 			const glm::dvec2 inChunk = center.metersInChunk();
@@ -64,7 +57,7 @@ namespace world {
 		}
 
 		/// Whether the span has the chunk: its steps from the span's centre, the column counted the short way round on a
-		/// sheet that wraps, as WorldGrid::chebyshevDistance counts it.
+		/// sheet that wraps, as WorldGrid::neighbor steps it.
 		bool spanHas(const WorldGrid& grid, const ChunkSpan& span, ChunkCoordinate chunk) {
 			if (chunk.sheet() != span.center.sheet()) {
 				return false;
@@ -202,7 +195,7 @@ namespace world {
 		generationRetries.erase(coordinate);
 		groundOrder.erase(coordinate);
 		if (chunks.erase(coordinate) > 0) {
-			LOG_DEBUG(Engine, "Unloaded chunk (%d, %d)", coordinate.column(), coordinate.row());
+			LOG_DEBUG(Engine, "Unloaded chunk %s", chunkText(coordinate).c_str());
 			placedChunkSet.erase(coordinate);
 			unloaded.push_back(coordinate);
 			return;
@@ -255,9 +248,9 @@ namespace world {
 		}
 		std::vector<ChunkCoordinate> handedOver(placedChunkSet.begin(), placedChunkSet.end());
 		std::vector<ChunkCoordinate> viewed(viewHeld);
-		std::sort(generated.begin(), generated.end(), coordLess);
-		std::sort(handedOver.begin(), handedOver.end(), coordLess);
-		std::sort(viewed.begin(), viewed.end(), coordLess);
+		std::sort(generated.begin(), generated.end());
+		std::sort(handedOver.begin(), handedOver.end());
+		std::sort(viewed.begin(), viewed.end());
 		for (const ChunkCoordinate& coord : generated) {
 			reader->changes.push_back({coord, ChunkChangeKind::GroundReady});
 		}
@@ -273,7 +266,7 @@ namespace world {
 	}
 
 	void ChunkManager::reportInOrder(std::vector<ChunkCoordinate>& coords, ChunkChangeKind kind) {
-		std::sort(coords.begin(), coords.end(), coordLess);
+		std::sort(coords.begin(), coords.end());
 		for (const ChunkCoordinate& coord : coords) {
 			report(coord, kind);
 		}
@@ -296,7 +289,7 @@ namespace world {
 		for (const auto& [coord, chunk] : chunks) {
 			result.push_back(chunk.get());
 		}
-		std::sort(result.begin(), result.end(), [](const Chunk* a, const Chunk* b) { return coordLess(a->coordinate(), b->coordinate()); });
+		std::sort(result.begin(), result.end(), [](const Chunk* a, const Chunk* b) { return a->coordinate() < b->coordinate(); });
 		return result;
 	}
 
@@ -335,7 +328,7 @@ namespace world {
 			}
 		).first;
 		groundOrder.try_emplace(coord, queued->second.job.order());
-		LOG_DEBUG(Engine, "Loading chunk (%d, %d)", coord.column(), coord.row());
+		LOG_DEBUG(Engine, "Loading chunk %s", chunkText(coord).c_str());
 	}
 
 	void ChunkManager::pollGeneratedChunks() {
@@ -351,7 +344,7 @@ namespace world {
 			try {
 				chunks.emplace(coord, generation.job.take());
 			} catch (const std::exception& failure) {
-				LOG_ERROR(Engine, "Chunk (%d, %d) failed to generate: %s", coord.column(), coord.row(), failure.what());
+				LOG_ERROR(Engine, "Chunk %s failed to generate: %s", chunkText(coord).c_str(), failure.what());
 				retryGeneration(coord, generation.attempts);
 				continue;
 			}
@@ -416,7 +409,7 @@ namespace world {
 				++builtViewCount;
 			} catch (const std::exception& failure) {
 				LOG_ERROR(
-					Engine, "Chunk (%d, %d) failed to build its view (attempt %d): %s", coord.column(), coord.row(), build.attempts, failure.what()
+					Engine, "Chunk %s failed to build its view (attempt %d): %s", chunkText(coord).c_str(), build.attempts, failure.what()
 				);
 				if (build.attempts < kRetryAttempts) {
 					viewRetries[coord] = {build.attempts, retryWaitFrames(build.attempts)};
@@ -435,7 +428,7 @@ namespace world {
 			due.emplace_back(it->first, it->second.attempts);
 			it = viewRetries.erase(it);
 		}
-		std::sort(due.begin(), due.end(), [](const auto& a, const auto& b) { return coordLess(a.first, b.first); });
+		std::sort(due.begin(), due.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
 		for (const auto& [coord, attemptsMade] : due) {
 			buildView(coord, attemptsMade + 1);
 		}
@@ -444,7 +437,7 @@ namespace world {
 	void ChunkManager::retryGeneration(ChunkCoordinate coord, int32_t attemptsMade) {
 		assert(holdRecords.contains(coord) && "a chunk nothing holds is not generating");
 		if (attemptsMade >= kRetryAttempts) {
-			LOG_ERROR(Engine, "Chunk (%d, %d) gave up after %d attempts; it stays unloaded while it is held", coord.column(), coord.row(), attemptsMade);
+			LOG_ERROR(Engine, "Chunk %s gave up after %d attempts; it stays unloaded while it is held", chunkText(coord).c_str(), attemptsMade);
 			return;
 		}
 		generationRetries[coord] = {attemptsMade, retryWaitFrames(attemptsMade)};
@@ -460,7 +453,7 @@ namespace world {
 			due.emplace_back(it->first, it->second.attempts);
 			it = generationRetries.erase(it);
 		}
-		std::sort(due.begin(), due.end(), [](const auto& a, const auto& b) { return coordLess(a.first, b.first); });
+		std::sort(due.begin(), due.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
 		for (const auto& [coord, attemptsMade] : due) {
 			loadChunk(coord, priorityOf(coord), attemptsMade + 1);
 		}

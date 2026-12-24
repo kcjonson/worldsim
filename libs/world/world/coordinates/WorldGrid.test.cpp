@@ -12,6 +12,8 @@
 #include <cmath>
 #include <limits>
 #include <optional>
+#include <set>
+#include <vector>
 
 using namespace world;
 
@@ -120,12 +122,25 @@ TEST_F(SmallSheetTest, MarginNeighborWrapsTheColumnAndRunsPastTheLastRow) {
 	) << "the apron reads ground past the join line";
 }
 
-TEST_F(SmallSheetTest, ChebyshevDistanceTakesTheShortWayRoundTheSeam) {
+TEST_F(SmallSheetTest, NeighborsAreEveryChunkThatTouchesAndFewerAtTheEdge) {
 	const WorldGrid& sheet = WorldGrid::active();
-	EXPECT_EQ(sheet.chebyshevDistance({Sheet::Main, 255, 0}, {Sheet::Main, 1, 0}), 2);
-	EXPECT_EQ(sheet.chebyshevDistance({Sheet::Main, 10, 3}, {Sheet::Main, 12, -4}), 7);
-	EXPECT_EQ(sheet.chebyshevDistance({Sheet::Main, -1, 0}, {Sheet::Main, 300, 0}), 45) << "held columns more than a sheet apart";
-	EXPECT_EQ(sheet.chebyshevDistance({Sheet::Main, 0, 0}, {Sheet::North, 0, 0}), std::numeric_limits<std::int32_t>::max()) << "another sheet is never near";
+	EXPECT_EQ(
+		sheet.neighbors({Sheet::Main, 0, 0}),
+		(std::vector<ChunkCoordinate>{
+			{Sheet::Main, 255, -1}, {Sheet::Main, 0, -1}, {Sheet::Main, 1, -1}, {Sheet::Main, 255, 0},
+			{Sheet::Main, 1, 0}, {Sheet::Main, 255, 1}, {Sheet::Main, 0, 1}, {Sheet::Main, 1, 1},
+		})
+	);
+	EXPECT_EQ(sheet.neighbors({Sheet::Main, 10, test::kSmallSheetRows - 1}).size(), 5U);
+}
+
+TEST_F(SmallSheetTest, NeighborsNameEachOther) {
+	const WorldGrid&	  sheet = WorldGrid::active();
+	const ChunkCoordinate chunk(Sheet::Main, 255, 7);
+	for (const ChunkCoordinate& beside : sheet.neighbors(chunk)) {
+		const std::vector<ChunkCoordinate> back = sheet.neighbors(beside);
+		EXPECT_TRUE(std::find(back.begin(), back.end(), chunk) != back.end()) << chunkText(beside);
+	}
 }
 
 TEST_F(SmallSheetTest, ChunksNearReachAcrossTheSeam) {
@@ -202,32 +217,151 @@ TEST_F(SmallSheetTest, CellWrapsWithTheSheet) {
 	const WorldCell lastCell = WorldGrid::active().cell(at(-0.05, 0.05), decimeter);
 	const WorldCell firstCell = WorldGrid::active().cell(at(0.05, 0.05), decimeter);
 	const WorldCell wrapped = WorldGrid::active().cell(at(kSmallWidthMeters + 0.05, 0.05), decimeter);
-	EXPECT_EQ(lastCell.column, static_cast<std::int64_t>(kSmallWidthMeters * 10.0) - 1);
-	EXPECT_EQ(firstCell.column, 0);
+	EXPECT_NE(lastCell, firstCell);
 	EXPECT_EQ(firstCell, wrapped);
 	EXPECT_EQ(std::hash<WorldCell>{}(firstCell), std::hash<WorldCell>{}(wrapped));
-	EXPECT_EQ(WorldGrid::active().cell(at(1.0, -0.05), decimeter).row, -1);
+	EXPECT_NE(lastCell.key(), firstCell.key());
+	EXPECT_EQ(firstCell.key(), wrapped.key());
+	EXPECT_EQ(WorldGrid::active().cellCenter(lastCell, decimeter), at(-0.05, 0.05));
+	EXPECT_EQ(WorldGrid::active().cellCenter(WorldGrid::active().cell(at(1.0, -0.02), decimeter), decimeter), at(1.05, -0.05));
+}
+
+TEST_F(SmallSheetTest, TheDistanceToACellIsToItsNearestSpotEitherWayRound) {
+	const WorldGrid& sheet = WorldGrid::active();
+	const CellSize	 sixteenMeters = *CellSize::fromMillimeters(16'000);
+	const WorldCell	 cell = sheet.cell(at(1.0, 1.0), sixteenMeters);
+	EXPECT_EQ(sheet.metersToCell(at(15.0, 0.5), cell, sixteenMeters), 0.0F);
+	EXPECT_EQ(sheet.metersToCell(at(18.0, 5.0), cell, sixteenMeters), 2.0F);
+	EXPECT_EQ(sheet.metersToCell(at(-3.0, 20.0), cell, sixteenMeters), 5.0F) << "over the seam, to the corner";
+	EXPECT_EQ(sheet.metersToCell(at(-3.0, -4.0), cell, sixteenMeters), 5.0F);
+	EXPECT_EQ(sheet.metersToCell(at(4.0, -7.0), cell, sixteenMeters), 7.0F);
+}
+
+TEST_F(SmallSheetTest, ACellsNearListHoldsExactlyTheCellsThatNear) {
+	const WorldGrid&	   sheet = WorldGrid::active();
+	const CellSize		   sixteenMeters = *CellSize::fromMillimeters(16'000);
+	const WorldPoint	   from = at(-5.0, 3.0);
+	std::vector<WorldCell> near;
+	sheet.cellsNear(from, 40.0F, sixteenMeters, near);
+	for (const WorldCell& cell : sheet.cellsCovering(at(-85.0, -77.0), glm::dvec2(160.0), sixteenMeters)) {
+		const bool listed = std::find(near.begin(), near.end(), cell) != near.end();
+		EXPECT_EQ(listed, sheet.metersToCell(from, cell, sixteenMeters) <= 40.0F);
+	}
+}
+
+TEST_F(SmallSheetTest, PiecesCoverTheChunkAndShareNoGround) {
+	const WorldGrid&	  sheet = WorldGrid::active();
+	const ChunkCoordinate chunk(Sheet::Main, 255, -3);
+	for (const double about : {128.0, 100.0, 512.0, 3'000.0}) {
+		const std::vector<ChunkPiece> pieces = sheet.pieces(chunk, about);
+		double						  area = 0.0;
+		for (const ChunkPiece& piece : pieces) {
+			area += piece.squareMeters();
+			EXPECT_EQ(piece.middle().chunk(), chunk);
+			for (const ChunkPiece& other : pieces) {
+				if (&other != &piece) {
+					EXPECT_GE(distanceMeters(piece.middle(), other.middle()), std::sqrt(piece.squareMeters()) - 1e-6);
+				}
+			}
+		}
+		EXPECT_NEAR(area, kChunkMeters * kChunkMeters, 1e-3) << "about " << about;
+	}
+	const std::vector<ChunkPiece> pieces = sheet.pieces(chunk, 128.0);
+	ASSERT_EQ(pieces.size(), 16U);
+	EXPECT_EQ(pieces.front().at(0.0, 0.0), test::origin(chunk));
+	EXPECT_EQ(pieces[1].middle(), test::origin(chunk) + glm::dvec2(192.0, 64.0)) << "west to east along the northern strip";
+	EXPECT_EQ(pieces[4].middle(), test::origin(chunk) + glm::dvec2(64.0, 192.0));
+	EXPECT_EQ(pieces[1].inChunkBy(0.5, 0.25, {-3.0, 4.0}), test::origin(chunk) + glm::dvec2(189.0, 36.0));
+	EXPECT_EQ(pieces[3].inChunkBy(1.0, 0.0, {5.0, -5.0}).chunk(), chunk) << "past the chunk's corner it stays by it";
+}
+
+TEST_F(SmallSheetTest, ACellsNumberInItsChunkIsItsOwn) {
+	const WorldGrid&		sheet = WorldGrid::active();
+	const CellSize			eightMeters = *CellSize::fromMillimeters(8'000);
+	std::set<std::uint32_t> numbers;
+	for (double south = 4.0; south < kChunkSize; south += 8.0) {
+		for (double east = 4.0; east < kChunkSize; east += 8.0) {
+			const std::uint32_t number = sheet.cellInChunk(at(east - kChunkSize, south - kChunkSize), eightMeters);
+			EXPECT_EQ(number, sheet.cellInChunk(at(east - kChunkSize + 3.9, south - kChunkSize - 3.9), eightMeters));
+			numbers.insert(number);
+		}
+	}
+	EXPECT_EQ(numbers.size(), 64U * 64U);
+}
+
+TEST_F(SmallSheetTest, ABoxIsTakenIntoAChunksAxesOverTheSeam) {
+	const WorldGrid& sheet = WorldGrid::active();
+	const BoxInChunk box = sheet.boxInChunk(test::chunkAt(0, 0), at(-3.0, 7.0), {10.0F, 2.0F});
+	EXPECT_EQ(box.around.low, glm::dvec2(-3.0, 7.0));
+	EXPECT_EQ(box.around.size, glm::dvec2(10.0, 2.0));
+	const MeterBox beside = sheet.boxRound(at(-1.0, 1.0).chunk(), test::chunkAt(0, 0));
+	EXPECT_EQ(beside.low, glm::dvec2(-512.0, 0.0));
+	EXPECT_EQ(beside.size, glm::dvec2(512.0));
+}
+
+TEST(WorldGrid, CellsBetweenTwoCirclesAreThoseTheNarrowerMisses) {
+	const WorldGrid		   sheet = WorldGrid::wrappingSheet(256, 4);
+	const WorldGrid::Scope scope(sheet);
+	const CellSize		   sixteenMeters = *CellSize::fromMillimeters(16'000);
+	const WorldPoint	   from = WorldPoint(test::chunkAt(0, 0), glm::dvec2(3.0, 20.0)); // by the seam
+	std::vector<WorldCell> narrow;
+	std::vector<WorldCell> between;
+	std::vector<WorldCell> wide;
+	sheet.cellsNear(from, 32.0F, sixteenMeters, narrow);
+	sheet.cellsBetween(from, 32.0F, 64.0F, sixteenMeters, between);
+	sheet.cellsNear(from, 64.0F, sixteenMeters, wide);
+	EXPECT_FALSE(between.empty());
+	std::vector<WorldCell> both = narrow;
+	both.insert(both.end(), between.begin(), between.end());
+	std::ranges::sort(both);
+	std::ranges::sort(wide);
+	EXPECT_EQ(both, wide);
+}
+
+TEST(BoxInChunk, ATurnedBoxHoldsWhatIsInItAndNotItsSurroundings) {
+	const double	 half = std::sqrt(0.5);
+	const BoxInChunk box{.corner = {100.0, 100.0}, .east = {half, half}, .south = {-half, half}, .size = {10.0F, 2.0F}, .around = {}, .isTurned = true};
+	EXPECT_TRUE(box.holds({105.0, 106.0}));
+	EXPECT_FALSE(box.holds({105.0, 101.0})) << "north of it, though in the box round it";
+}
+
+TEST_F(SmallSheetTest, AChunksFrameReachesPlacesBeyondItOverTheSeam) {
+	const WorldGrid& sheet = WorldGrid::active();
+	EXPECT_EQ(sheet.metersInChunk(ChunkCoordinate(Sheet::Main, 0, 0), at(-3.0, 520.0)), glm::dvec2(-3.0, 520.0));
+	EXPECT_EQ(sheet.metersToChunk(ChunkCoordinate(Sheet::Main, 0, 0), at(-3.0, 516.0)), 5.0);
+	EXPECT_EQ(sheet.metersToChunk(ChunkCoordinate(Sheet::Main, 0, 0), at(3.0, 500.0)), 0.0);
+}
+
+TEST_F(SmallSheetTest, AChunkIsFoundByItsBandAndNumber) {
+	const WorldGrid& sheet = WorldGrid::active();
+	EXPECT_EQ(at(10.0, -10.0).chunk().band(), 0) << "the first band north of the equator";
+	EXPECT_EQ(at(10.0, 10.0).chunk().band(), -1);
+	for (const WorldPoint& point : {at(10.0, -700.0), at(-10.0, 700.0)}) {
+		const ChunkCoordinate chunk = point.chunk();
+		EXPECT_EQ(sheet.chunkNamed(chunk.band(), chunk.number()), chunk);
+	}
+	EXPECT_EQ(chunkText(at(600.0, -700.0).chunk()), "1,1");
+	EXPECT_FALSE(sheet.chunkNamed(0, test::kSmallSheetColumns).has_value());
+	EXPECT_FALSE(sheet.chunkNamed(test::kSmallSheetRows, 0).has_value());
 }
 
 TEST_F(SmallSheetTest, CellsNearWrapAcrossTheSeam) {
 	const CellSize				 sixteenMeters = *CellSize::fromMillimeters(16'000);
 	std::vector<WorldCell>		 cells;
 	WorldGrid::active().cellsNear(at(-1.0, 8.0), 2.0F, sixteenMeters, cells);
-	const std::int64_t			 cellsAround = static_cast<std::int64_t>(kSmallWidthMeters / 16.0);
-	ASSERT_EQ(cells.size(), 2U);
-	EXPECT_TRUE(std::find(cells.begin(), cells.end(), WorldCell{Sheet::Main, cellsAround - 1, 0}) != cells.end());
-	EXPECT_TRUE(std::find(cells.begin(), cells.end(), WorldCell{Sheet::Main, 0, 0}) != cells.end());
+	EXPECT_EQ(cells, (std::vector{WorldGrid::active().cell(at(-8.0, 8.0), sixteenMeters), WorldGrid::active().cell(at(8.0, 8.0), sixteenMeters)}));
 }
 
 TEST_F(SmallSheetTest, BoxCoveringWalksColumnsFromTheLowCornerAcrossTheSeam) {
 	const CellSize				 sixteenMeters = *CellSize::fromMillimeters(16'000);
-	const std::int64_t			 cellsAround = static_cast<std::int64_t>(kSmallWidthMeters / 16.0);
 	const std::vector<WorldCell> cells = WorldGrid::active().cellsCovering(at(-17.0, -1.0), glm::dvec2(17.0, 16.0), sixteenMeters);
 	// Both edges count: x from -17 to 0 touches three columns, y from -1 to 15 two rows; columns outer, from the low corner's.
-	const std::vector<WorldCell> expected{
-		{Sheet::Main, cellsAround - 2, -1}, {Sheet::Main, cellsAround - 2, 0}, {Sheet::Main, cellsAround - 1, -1},
-		{Sheet::Main, cellsAround - 1, 0},	{Sheet::Main, 0, -1},			   {Sheet::Main, 0, 0},
-	};
+	std::vector<WorldCell> expected;
+	for (const double east : {-24.0, -8.0, 8.0}) {
+		for (const double south : {-8.0, 8.0}) {
+			expected.push_back(WorldGrid::active().cell(at(east, south), sixteenMeters));
+		}
+	}
 	EXPECT_EQ(cells, expected);
 	EXPECT_TRUE(WorldGrid::active().cellsCovering(at(0.0, 0.0), glm::dvec2(-1.0, 4.0), sixteenMeters).empty());
 }

@@ -10,7 +10,6 @@
 
 #include <compare>
 #include <cstdint>
-#include <limits>
 #include <type_traits>
 #include <variant>
 
@@ -86,14 +85,14 @@ namespace ecs {
 		return std::get_if<PlaceKey>(&identity);
 	}
 
-	/// A creature's own key for its route verdicts, so one holds as it moves: its entity in a row no cell reaches.
+	/// A creature's own key for its route verdicts, so one holds as it moves: its entity, under a name no place has.
 	[[nodiscard]] inline PlaceKey creatureVerdictKey(EntityID creature) {
-		return {.column = static_cast<std::int64_t>(creature), .row = std::numeric_limits<std::int64_t>::min()};
+		return {world::WorldCell::placeless(creature), 0};
 	}
 
 	/// The creature a creatureVerdictKey names; kInvalidEntity for any other key.
 	[[nodiscard]] inline EntityID creatureOfVerdictKey(const PlaceKey& key) {
-		return key.row == std::numeric_limits<std::int64_t>::min() ? static_cast<EntityID>(key.column) : kInvalidEntity;
+		return key.placelessNumber().value_or(kInvalidEntity);
 	}
 
 	/// The key a route's verdict on a target is held under (SourceReachMemo): a thing's or a storage container's place key,
