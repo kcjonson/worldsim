@@ -1202,34 +1202,34 @@ The top level is the approved look. The lower rows are this design's and are jud
 
 Where the first build's time went, at 24 px/m: over half to seams, a fifth to cutting parts to their visible stretches, and the rest to the head, rims, and fills in that order. A seam clipped every segment of its neighbour against a disc and against each of this part's hulls, and each clip allocated a ring. Now a segment whose box is clear of the disc or the hull is skipped, and a seam under a mask skips the rims; the triangles are the same, and the build at 24 px/m took a little over half the time it had. The rest of the fall at 8 and 24 is data: no rim at 8, and at 24 a limb part lofts from its end keys alone and is drawn in one tone, which took 970 triangles off the figure. At 24 px/m the triangles are 495 of rim, 437 of seam, 568 of fill, 575 of lit tone, and 388 of head before that change.
 
-These are above this section's first estimates at the fine levels (3,500 at 48, 7,000 at 96). Every hull is drawn three times (rim, shade, lit) as the estimate assumed, but there are more hulls than the approved look's 377: a station between keys doubles a part's segments at 48 and up, and each seam redraws its neighbour's segments. The largest mesh in the tables below is 17,364 vertices (the Coat at 96 px/m; a covered sleeper has far fewer, since the parts under the cloth are not drawn), well inside the 65,535 one mesh can index.
+These are above this section's first estimates at the fine levels (3,500 at 48, 7,000 at 96). Every hull is drawn three times (rim, shade, lit) as the estimate assumed, but there are more hulls than the approved look's 377: a station between keys doubles a part's segments at 48 and up, and each seam redraws its neighbour's segments. The largest mesh in the tables below is 17,327 vertices (the Guard at 96 px/m; a covered sleeper has far fewer, since the parts under the cloth are not drawn), well inside the 65,535 one mesh can index.
 
 **Each shipped outfit**, the most vertices any of its meshes has over the lean, heavy, brawny, and heavy and brawny ends of the body, standing, walking, working at a surface, and asleep, at four turns (`FigureGarments.test.cpp` prints them and holds each under 65,535):
 
 | Outfit | 4 px/m | 8 | 24 | 48 | 96 |
 |---|---|---|---|---|---|
-| Underclothes | 282 | 394 | 2,661 | 9,907 | 12,593 |
-| Settler | 530 | 900 | 3,309 | 12,144 | 13,340 |
-| Coat | 798 | 1,260 | 4,734 | 16,095 | 17,364 |
-| Jacket | 652 | 1,044 | 3,618 | 14,183 | 15,404 |
-| Guard | 708 | 1,175 | 4,007 | 15,713 | 17,014 |
-| Traveller | 584 | 954 | 3,671 | 13,501 | 14,828 |
+| Underclothes | 282 | 394 | 2,506 | 9,601 | 12,175 |
+| Settler | 530 | 900 | 3,210 | 11,982 | 13,104 |
+| Coat | 798 | 1,260 | 4,635 | 15,789 | 16,946 |
+| Jacket | 652 | 1,044 | 3,519 | 14,035 | 15,168 |
+| Guard | 708 | 1,175 | 4,129 | 15,943 | 17,327 |
+| Traveller | 584 | 954 | 3,575 | 13,353 | 14,592 |
 
 **Each shipped hair style** with a full beard on the base body in the Settler outfit, the most vertices over standing and walking at twelve turns (`FigureHead.test.cpp` prints them and holds each under 65,535):
 
 | Style | 4 px/m | 8 | 24 | 48 | 96 |
 |---|---|---|---|---|---|
-| Bald | 490 | 852 | 3,262 | 11,664 | 12,461 |
-| Crop | 524 | 900 | 3,456 | 12,146 | 13,183 |
-| Short | 524 | 902 | 3,456 | 12,235 | 13,318 |
-| Bun | 524 | 902 | 3,608 | 12,483 | 13,716 |
-| Bob | 524 | 902 | 3,312 | 11,991 | 13,034 |
-| Long | 524 | 902 | 3,432 | 12,340 | 13,456 |
-| Crest | 524 | 900 | 4,167 | 13,319 | 14,671 |
+| Bald | 490 | 852 | 3,047 | 11,274 | 11,958 |
+| Crop | 524 | 900 | 3,241 | 11,732 | 12,644 |
+| Short | 524 | 902 | 3,241 | 11,831 | 12,801 |
+| Bun | 524 | 902 | 3,399 | 12,072 | 13,195 |
+| Bob | 524 | 902 | 3,128 | 11,637 | 12,587 |
+| Long | 524 | 902 | 3,249 | 11,979 | 12,988 |
+| Crest | 524 | 900 | 3,924 | 12,845 | 14,046 |
 
-The crest is the heaviest, its four masses each a lump drawn twice, and is under a quarter of the limit. The most any head costs on any body: the crest with a full beard on the heavy and brawny body is 18,001 vertices at most over every outfit, standing and seated (in the Coat, standing), a little over a quarter of the limit; the same test holds it, and fails on a build that reports an error. Hair has no simpler copy for far zooms: at 4 and 8 px/m every style is its cover alone, and masses, the fall, and a full beard come in at 24, stubble and the lines at 48, the marks at 96, each by its own `lod`.
+The crest is the heaviest, its four masses each a lump drawn twice, and is under a quarter of the limit. The most any head costs on any body: the crest with a full beard on the heavy and brawny body is 17,450 vertices at most over every outfit, standing and seated (in the Coat, standing), a little over a quarter of the limit; the same test holds it, and fails on a build that reports an error. Hair has no simpler copy for far zooms: at 4 and 8 px/m every style is its cover alone, and masses, the fall, and a full beard come in at 24, stubble and the lines at 48, the marks at 96, each by its own `lod`.
 
-The heaviest outfit, the Coat, is a little over a quarter of the way to the limit.
+The heaviest outfit, the Guard, is a little over a quarter of the way to the limit.
 
 ### 5.14 Caching
 

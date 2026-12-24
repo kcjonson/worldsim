@@ -34,22 +34,22 @@ The most over standing, walking, sitting, and sleeping, at four moments and eigh
 
 | Pixels a metre | 4 | 8 | 24 | 48 | 96 |
 |---|---|---|---|---|---|
-| Settler, before | 138 | 148 | 1,755 | 8,522 | 11,378 |
-| Settler | 274 | 466 | 1,897 | 7,158 | 8,208 |
-| Coat, before | 156 | 166 | 1,863 | 8,141 | 10,698 |
-| Coat | 430 | 648 | 2,672 | 9,232 | 10,214 |
-| Jacket, before | 150 | 160 | 1,897 | 9,560 | 12,664 |
-| Jacket | 338 | 526 | 2,021 | 8,305 | 9,160 |
-| Guard, before | 182 | 192 | 1,875 | 7,719 | 10,269 |
-| Guard | 384 | 639 | 2,395 | 9,661 | 10,700 |
-| Traveller, before | 163 | 173 | 1,875 | 9,209 | 12,283 |
-| Traveller | 307 | 498 | 2,128 | 8,040 | 9,007 |
+| Settler, before | 138 | 148 | 1,691 | 8,475 | 11,306 |
+| Settler | 274 | 466 | 1,868 | 7,058 | 8,073 |
+| Coat, before | 156 | 166 | 1,806 | 8,035 | 10,559 |
+| Coat | 430 | 648 | 2,642 | 9,184 | 10,155 |
+| Jacket, before | 150 | 160 | 1,868 | 9,515 | 12,606 |
+| Jacket | 338 | 526 | 1,996 | 8,252 | 9,058 |
+| Guard, before | 182 | 192 | 1,761 | 7,705 | 10,261 |
+| Guard | 384 | 639 | 2,405 | 9,604 | 10,690 |
+| Traveller, before | 163 | 173 | 1,803 | 9,147 | 12,199 |
+| Traveller | 307 | 498 | 2,099 | 7,987 | 8,906 |
 
 The target was about 1,540 at 24 for a dressed figure. The body with nothing on takes about 1,570 on average, so drawings can't reach it. The two farthest levels cost two to four times what they did.
 
 ### Tests
 
-The tests that need a measured coat or helmet have one of their own, in `figure/MeasuredGarments.test.h`. The step down to a coarser level for a figure too fine for one mesh is tested in `FigureDrawing.test.cpp` alone; `FigureMesh.test.cpp` had a second copy, and drawn clothes no longer come near that size.
+The tests that need a measured coat or helmet have one of their own, in `figure/MeasuredGarments.test.h`. The step down to a coarser level for a figure too fine for one mesh is tested in `FigureDrawing.test.cpp` alone; `FigureMesh.test.cpp` had a second copy, and drawn clothes no longer come near that size: three layers of the finest drawings with a hat, a crest, and a full beard take 49,807 vertices at most in 480 poses, where they took 64,888 before the outlines were joined.
 
 ## Related Documentation
 

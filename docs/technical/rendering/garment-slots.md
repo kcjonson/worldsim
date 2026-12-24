@@ -273,11 +273,12 @@ Nothing is copied each frame. A mesh is uploaded once, when it is first drawn, a
 
 | | Measured | Drawn |
 |---|---|---|
-| Settler | 1,611 | 1,897 |
-| Jacket | 1,776 | 2,007 |
-| Guard | 1,516 | 2,391 |
-| Coat | 1,701 | 2,672 |
-| Tuxedo | | 2,130 |
+| Settler | 1,579 | 1,868 |
+| Jacket | 1,744 | 1,979 |
+| Guard | 1,516 | 2,405 |
+| Coat | 1,669 | 2,642 |
+| Tuxedo | | 2,098 |
+| Dress under an open coat | | 2,146 |
 
 On the head, with nothing else worn, the most at eight headings, walking, with a bun and with long hair:
 
@@ -290,7 +291,7 @@ On the head, with nothing else worn, the most at eight headings, walking, with a
 | Drawn helmet | 149 | 194 | 2,101 | 11,180 | 14,289 |
 | Drawn mask under the helmet | 173 | 219 | 2,384 | 11,570 | 14,698 |
 
-Asleep is the most a dress under an open coat takes at 24, 2,562, because both insides show.
+Asleep is the most a dress under an open coat takes at 24, 2,270, because both insides show.
 
 So a colonist in drawn clothes has from an eighth to nearly three fifths more triangles to build, upload, and draw, and about half of them are the outline. The shipped garments were redrawn before that was timed; the timing (WOR-1595, Time fifty dressed colonists and set the garment triangle budget) says what it costs. Until then tests hold a ceiling at 24, the proof's counts rounded up: 2,200 for the tuxedo and 2,600 for the dress under a coat. If fifty figures cost too much, the numbers to turn, in order: `clothColumns` at 24, the big shapes' 12%, then the lit pass on cloth.
 
