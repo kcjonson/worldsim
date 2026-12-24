@@ -63,6 +63,7 @@
 #include <numbers>
 #include <optional>
 #include <random>
+#include <set>
 #include <string>
 #include <string_view>
 #include <array>
@@ -1113,6 +1114,11 @@ namespace queries::test {
 				}
 			}
 			EXPECT_GT(remembered.rememberedOfDefinition(kWater)->cells.size(), 32U);
+			std::set<world::ChunkCoordinate> chunksUnder;
+			for (const auto& [key, known] : remembered.knownWorldEntities) {
+				chunksUnder.insert(known.position.chunk());
+			}
+			EXPECT_EQ(chunksUnder, (std::set{world::test::chunkFrom(chunk, -1, 0), chunk})) << "the block lies on both sides of the chunk's west border";
 			// Ranked as the query scores them: by distance, then offset. Far off, two things whose squared distances
 			// differ can share one float distance.
 			const auto bruteForce = [&](world::WorldPoint from) {
@@ -1141,7 +1147,11 @@ namespace queries::test {
 			}
 			return walked;
 		};
-		const Walked astride = walk(world::test::chunkAt(0, 2));
+		const world::ChunkCoordinate eastOfTheSeam = world::test::chunkAt(0, 2);
+		const world::ChunkCoordinate westOfTheSeam = world::test::chunkFrom(eastOfTheSeam, -1, 0);
+		ASSERT_EQ(eastOfTheSeam.number(), 0);
+		ASSERT_FALSE(world::WorldGrid::active().chunkNamed(westOfTheSeam.band(), westOfTheSeam.number() + 1).has_value()) << "the last of its band";
+		const Walked astride = walk(eastOfTheSeam);
 		const Walked away = walk(world::test::chunkAt(90, 2));
 		EXPECT_EQ(astride.offsets, away.offsets);
 		EXPECT_EQ(astride.cellsTouched, away.cellsTouched) << "the seam costs the walk nothing";
