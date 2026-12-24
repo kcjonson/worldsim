@@ -22,6 +22,11 @@
 
 namespace worldview::globe {
 
+	// A picture's triangles, but with those that all meet in the chunk's middle, its last corner, laid as a ring that loses every
+	// other corner until none are left. The card shades pixels in blocks of four, and a block again for each triangle in it, so
+	// from far off a fan's hundreds of long sides cost up to a fifth of the ground's time.
+	std::vector<std::uint16_t> withoutFan(std::span<const ChunkPicture::Corner> corners, std::span<const std::uint16_t> triangles);
+
 	// Draws the ground of a round planet's chunks. What it puts on the graphics card for a chunk goes when the chunk is no
 	// longer among those it is given to draw.
 	class GlobeGroundRenderer {
@@ -57,6 +62,7 @@ namespace worldview::globe {
 			cedar::GLVertexArray				shape;
 			cedar::GLBuffer						corners;
 			cedar::GLBuffer						triangles;
+			GLsizei								indexCount = 0;
 			cedar::GLTexture					squares;
 			cedar::GLTexture					tints;
 			cedar::GLTexture					points;

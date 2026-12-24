@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <utility>
 
 namespace worldview::globe {
@@ -73,6 +74,65 @@ namespace worldview::globe {
 	} // namespace
 
 	GlobeGroundRenderer::GlobeGroundRenderer(const GroundTileBank& tiles)
+	std::vector<std::uint16_t> withoutFan(std::span<const ChunkPicture::Corner> corners, std::span<const std::uint16_t> triangles) {
+		const auto							   middle = static_cast<std::uint16_t>(corners.size() - 1);
+		std::vector<std::uint16_t>			   out;
+		std::map<std::uint16_t, std::uint16_t> after;
+		for (std::size_t i = 0; i + 2 < triangles.size(); i += 3) {
+			const std::uint16_t one = triangles[i];
+			const std::uint16_t two = triangles[i + 1];
+			const std::uint16_t three = triangles[i + 2];
+			if (three == middle) {
+				after[one] = two;
+			} else {
+				out.insert(out.end(), {one, two, three});
+			}
+		}
+		std::vector<std::uint16_t> ring;
+		for (auto at = after.begin(); at != after.end() && ring.size() < after.size(); at = after.find(at->second)) {
+			ring.push_back(at->first);
+		}
+		// A chunk too small for a fan is one polygon.
+		if (ring.size() < 3 || ring.size() < after.size() || after.at(ring.back()) != ring.front()) {
+			return {triangles.begin(), triangles.end()};
+		}
+
+		const auto height = [&](std::uint16_t from, std::uint16_t tip, std::uint16_t to) {
+			const glm::dvec2 side = glm::dvec2(corners[to].flat) - glm::dvec2(corners[from].flat);
+			const glm::dvec2 way = glm::dvec2(corners[tip].flat) - glm::dvec2(corners[from].flat);
+			return (way.x * side.y - way.y * side.x) / glm::length(side);
+		};
+		// A border goes up to a metre aside from row to row, and the ring with it, so a triangle may fold back this far over the
+		// rim round it, which is the same ground. The rim is 4 m wide, or as wide as the ring's nearest corner is far in a
+		// smaller chunk (outlineOf).
+		double nearest = std::numeric_limits<double>::max();
+		for (const std::uint16_t corner : ring) {
+			nearest = std::min(nearest, glm::length(glm::dvec2(corners[corner].flat)));
+		}
+		const double fold = std::min(1.0, 0.25 * nearest);
+		const double outward = height(ring[0], ring[1], middle) > 0.0 ? 1.0 : -1.0;
+		while (ring.size() > 3) {
+			std::vector<std::uint16_t> left{ring.front()};
+			std::size_t				   count = ring.size();
+			for (std::size_t i = 1; i < ring.size(); ++i) {
+				const std::uint16_t next = ring[(i + 1) % ring.size()];
+				const bool			isCut = count > 3 && left.back() == ring[i - 1] && outward * height(left.back(), ring[i], next) > -fold;
+				if (isCut) {
+					out.insert(out.end(), {left.back(), ring[i], next});
+					--count;
+				} else {
+					left.push_back(ring[i]);
+				}
+			}
+			if (left.size() == ring.size()) {
+				return {triangles.begin(), triangles.end()};
+			}
+			ring = std::move(left);
+		}
+		out.insert(out.end(), ring.begin(), ring.end());
+		return outward * height(ring[0], ring[1], ring[2]) > -fold ? out : std::vector(triangles.begin(), triangles.end());
+	}
+
 		: tiles(tiles) {}
 
 	bool GlobeGroundRenderer::start() {
@@ -115,6 +175,8 @@ namespace worldview::globe {
 			GL_STATIC_DRAW
 		);
 		out.triangles = cedar::GLBuffer(
+		const std::vector<std::uint16_t> triangles = withoutFan(picture->corners, picture->triangles);
+		out.indexCount = static_cast<GLsizei>(triangles.size());
 			GL_ELEMENT_ARRAY_BUFFER,
 			static_cast<GLsizeiptr>(picture->triangles.size() * sizeof(std::uint16_t)),
 			picture->triangles.data(),
@@ -353,7 +415,7 @@ namespace worldview::globe {
 		for (const auto& [name, textures] : onCard) {
 			setChunk(textures, args.camera);
 			textures.shape.bind();
-			glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(textures.picture->triangles.size()), GL_UNSIGNED_SHORT, nullptr);
+			glDrawElements(GL_TRIANGLES, textures.indexCount, GL_UNSIGNED_SHORT, nullptr);
 		}
 		cedar::GLVertexArray::unbind();
 		glActiveTexture(GL_TEXTURE0);
