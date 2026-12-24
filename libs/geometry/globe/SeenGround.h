@@ -88,8 +88,10 @@ namespace geometry::globe {
 		using Waiting = std::span<const SeenShape* const>;
 
 		bool isSeen(const Place& place, Waiting waiting) const;
-		// The whole of an outline. It can be a strip of PatchableMesh::kCoverSlackMillimeters short.
-		bool isSeen(std::span<const Place> outline, Waiting waiting) const;
+		// The whole of an outline. It can be a strip of PatchableMesh::kCoverSlackMillimeters short, and a gap less than
+		// 3 mm wide counts as seen: that is how near seen ground is known. `edgesRead` adds up the edges of the seen ground it
+		// read.
+		bool isSeen(std::span<const Place> outline, Waiting waiting, std::int64_t* edgesRead = nullptr) const;
 		// The seen place nearest `to` on the line from `from` to it, or none when nothing on the line has been seen.
 		// `edgesRead` adds up the edges of the seen ground it read.
 		std::optional<Place> lastSeenToward(const Place& from, const Place& to, Waiting waiting, std::int64_t* edgesRead = nullptr) const;
