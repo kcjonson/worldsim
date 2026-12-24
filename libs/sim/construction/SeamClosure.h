@@ -32,7 +32,7 @@ namespace construction {
 		EndToEnd,		// two wall ends facing each other across the seam
 		EndToWallSide,	// a wall end against the side of the neighbour's flush wall
 		BackToBack,		// two flush walls along the seam, one each side
-		CornerToCorner, // two wall ends flush at the corner where the two foundations touch at a point
+		CornerToCorner, // two wall ends flush with the line the foundations share, slantwise across it from one another
 	};
 
 	// Which walls stand: the built ones (rooms, nav, walking), or every wall with a blueprint counted as built (the
