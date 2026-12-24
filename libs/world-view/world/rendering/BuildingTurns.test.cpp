@@ -49,6 +49,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -59,6 +60,8 @@
 #include <optional>
 #include <ostream>
 #include <string>
+#include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -232,6 +235,24 @@ namespace {
 		EXPECT_EQ(buildings.at(kLanding + glm::dvec2(-39.0, 9.0))->size, glm::dvec2(8.0, 10.0));
 		buildings.setPreview({});
 		EXPECT_EQ(buildings.at(kLanding + glm::dvec2(-39.0, 9.0)), nullptr);
+
+		// Walls that meet at a corner and stand on no floor.
+		const world::WorldPoint corner = kLanding + glm::dvec2(60.0, 0.0);
+		ASSERT_TRUE(world
+						.commitSegment(
+							corner + glm::dvec2(-9.0, 0.0), corner, "Wood", "Standard", construction::kInvalidFoundation, world.version()
+						)
+						.ok());
+		ASSERT_TRUE(
+			world
+				.commitSegment(corner, corner + glm::dvec2(0.0, 9.0), "Wood", "Standard", construction::kInvalidFoundation, world.version())
+				.ok()
+		);
+		buildings.sync(world);
+		EXPECT_EQ(buildings.count(), 3U);
+		ASSERT_NE(buildings.at(corner + glm::dvec2(-8.0, 0.0)), nullptr);
+		EXPECT_EQ(buildings.at(corner + glm::dvec2(-8.0, 0.0)), buildings.at(corner + glm::dvec2(0.0, 8.0)));
+		EXPECT_EQ(buildings.at(corner + glm::dvec2(-8.0, 0.0))->size, glm::dvec2(9.0, 9.0));
 	}
 
 	// A click on a turned building is on the place drawn there.
@@ -283,17 +304,7 @@ namespace {
 			cedar::Primitives::init(std::move(null), base_shader::source());
 			cedar::Primitives::setViewport(kWidth, kHeight);
 
-			const construction::CommitResult made = world.commitFoundation(rectangle({kHouse.x, kHouse.y}, {50, 50}), "Wood");
-			ASSERT_TRUE(made.ok());
-			world.setState(made.id, construction::FoundationState::Built);
-			const world::PointRing corners = rectangle(kHouse, {50, 50});
-			for (std::size_t corner = 0; corner < corners.size(); ++corner) {
-				const construction::SegmentCommitResult wall =
-					world.commitSegment(corners[corner], corners[(corner + 1) % corners.size()], "Wood", "Standard", made.id, world.version());
-				ASSERT_TRUE(wall.ok());
-				world.setSegmentState(wall.id, construction::FoundationState::Built);
-			}
-			buildings.sync(world);
+			build(kFlush);
 			camera.setBuildings(&buildings);
 			camera.setCenter(kLanding + (kHouse + glm::dvec2(-30.0, 20.0)));
 			camera.setZoom(3.0F);
@@ -303,6 +314,23 @@ namespace {
 			cedar::Primitives::shutdown();
 			assets::ConstructionRegistry::Get().clear();
 			PartsTest::TearDown();
+		}
+
+		/// The house alone, its walls' middles this far in from the foundation's edge.
+		void build(double inset) {
+			world = construction::ConstructionWorld{};
+			const construction::CommitResult made = world.commitFoundation(rectangle(kHouse, glm::dvec2(kSide)), "Wood");
+			ASSERT_TRUE(made.ok());
+			world.setState(made.id, construction::FoundationState::Built);
+			const world::PointRing corners = rectangle(kHouse + inset, glm::dvec2(kSide - 2.0 * inset));
+			for (std::size_t corner = 0; corner < corners.size(); ++corner) {
+				const construction::SegmentCommitResult wall = world.commitSegment(
+					corners[corner], corners[(corner + 1) % corners.size()], "Wood", "Standard", made.id, world.version()
+				);
+				ASSERT_TRUE(wall.ok());
+				world.setSegmentState(wall.id, construction::FoundationState::Built);
+			}
+			buildings.sync(world);
 		}
 
 		void turnBy(double degrees) {
@@ -337,6 +365,9 @@ namespace {
 		}
 
 		static constexpr glm::dvec2 kHouse{490.0, 180.0}; // over a border of chunks
+		static constexpr double		kSide = 50.0;
+		static constexpr double		kFlush = 0.102; // half a wall and the snap's 2 mm: its outer face on the foundation's edge
+		static constexpr double		kInset = 1.0;
 
 		construction::ConstructionWorld world;
 		worldview::Buildings			buildings;
@@ -344,13 +375,20 @@ namespace {
 		NullBackend*					backend = nullptr;
 	};
 
+	void syncWalls(worldview::WallViews& views, const DrawersTest& test, const assets::RenderFrame& frame) {
+		views.sync(
+			{.world = test.world,
+			 .config = assets::GameViewConfig::Get().config(),
+			 .viewRevision = 1,
+			 .renderingRevision = assets::ConstructionRegistry::Get().renderingRevision(),
+			 .frame = &frame}
+		);
+	}
+
 	std::pair<world::WorldPoint, Drawn> drawWalls(DrawersTest& test) {
 		worldview::WallViews	  views;
 		const assets::RenderFrame frame = test.frame();
-		const assets::ViewConfig& config = assets::GameViewConfig::Get().config();
-		views.sync({
-			.world = test.world, .config = config, .viewRevision = 1, .renderingRevision = assets::ConstructionRegistry::Get().renderingRevision(), .frame = &frame
-		});
+		syncWalls(views, test, frame);
 		worldview::UploadBudget uploads;
 		for (const assets::WallStretch& stretch : views.beginFrame({.frame = frame, .uploads = uploads})) {
 			for (const assets::Upright& upright : stretch.uprights) {
@@ -361,7 +399,19 @@ namespace {
 		}
 		const Drawn drawn = test.lastInstance();
 		views.endFrame();
-		return {construction::wallGraphShapes(test.world, test.world.structures().front(), config.walls.taperFraction).front().originPoint, drawn};
+		return {
+			construction::wallGraphShapes(
+				test.world, test.world.structures().front(), assets::GameViewConfig::Get().config().walls.taperFraction
+			)
+				.front()
+				.originPoint,
+			drawn
+		};
+	}
+
+	std::pair<world::WorldPoint, Drawn> drawInsetWalls(DrawersTest& test) {
+		test.build(DrawersTest::kInset);
+		return drawWalls(test);
 	}
 
 	void syncFloors(worldview::FloorViews& views, const DrawersTest& test, const assets::RenderFrame& frame) {
@@ -470,6 +520,62 @@ namespace {
 
 	world::Footing standsAtTheColonist(DrawersTest& test) { return test.camera.ground().footing(kLanding + (DrawersTest::kHouse + glm::dvec2(3.0, 20.0))); }
 
+	/// An edge of the seen record, last drawn from 2 km west and now from here, by its ends' nearest drawn corners.
+	std::pair<world::WorldPoint, Drawn> drawSeenEdge(DrawersTest& test) {
+		ecs::World entities;
+		entities.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
+		entities.registerSystem<ecs::VisionSystem>();
+		entities.registerSystem<ecs::NavigationSystem>();
+		auto& visibility = entities.registerSystem<ecs::PlayerVisibilitySystem>();
+		visibility.revealLanding(kLanding + (DrawersTest::kHouse + glm::dvec2(-160.0, 20.0)), 150.0F);
+		worldview::VisibilityCoverRenderer cover;
+		const world::WorldPoint			   here = test.camera.center();
+		for (const double west : {2000.0, 0.0}) {
+			test.camera.setCenter(here + glm::dvec2(-west, 0.0));
+			test.backend->clearRecord();
+			cedar::Primitives::beginFrame();
+			cover.render(entities, test.camera, kWidth, kHeight, world::kBasePixelsPerMeter, 1.0F / 60.0F);
+			cedar::Primitives::endFrame();
+		}
+		std::vector<std::pair<Vec2i64, Vec2i64>> edges;
+		const Vec2i64							 middle = vision::millimetersOf(here);
+		visibility.seenArea().appendEdges(middle, middle + Vec2i64{30'000, 5'000}, edges);
+		if (edges.empty()) {
+			ADD_FAILURE() << "no edge in view";
+			return {};
+		}
+		std::vector<glm::dvec2> corners; // the record's, as its draws have them on the screen
+		for (const NullBackend::RecordedDraw& draw : test.backend->draws()) {
+			if (draw.call.writes != cedar::backend::ChannelWrites::None || draw.uniforms.instanced != 1) {
+				continue;
+			}
+			const cedar::backend::GeometryDesc& geometry = *test.backend->geometry(draw.call.geometry);
+			const std::span<const uint8_t>		vertices = test.backend->bufferContents(geometry.vertices);
+			const world::ViewTurn				turn = world::ViewTurn(
+				  std::atan2(static_cast<double>(draw.uniforms.cameraTurn.y), static_cast<double>(draw.uniforms.cameraTurn.x))
+			  );
+			constexpr std::size_t kVertexBytes = sizeof(cedar::Vec2) + sizeof(cedar::Color);
+			for (std::size_t at = 0; at + kVertexBytes <= vertices.size(); at += kVertexBytes) {
+				cedar::Vec2 vertex;
+				std::memcpy(&vertex, vertices.data() + at, sizeof(vertex));
+				corners.push_back(
+					turn.toView(glm::dvec2(vertex - draw.uniforms.cameraPosition)) * test.scale() + DrawersTest::screenMiddle()
+				);
+			}
+		}
+		if (corners.empty()) {
+			ADD_FAILURE() << "no record drew";
+			return {};
+		}
+		const auto drawnAt = [&](const Vec2i64& end) {
+			const world::WorldPoint place = vision::pointOf(end);
+			const glm::dvec2 due = test.camera.ground().footing(place.chunk()).meters(place) * test.scale() + DrawersTest::screenMiddle();
+			return *std::ranges::min_element(corners, {}, [&](glm::dvec2 corner) { return glm::distance(corner, due); });
+		};
+		const auto& [from, to] = edges.front();
+		return {vision::pointOf(from), DrawersTest::between(drawnAt(from), drawnAt(to), glm::dvec2((to - from).x, (to - from).y))};
+	}
+
 	const world::ChunkCoordinate kGroundChunk{world::Sheet::Main, 0, 0};
 	constexpr glm::vec2			 kOnGround{450.0F, 230.0F};
 
@@ -542,16 +648,106 @@ namespace {
 		DrawersTest,
 		::testing::Values(
 			Drawer{"walls", 0.4, drawWalls},
+			Drawer{"insetWalls", 0.4, drawInsetWalls},
 			Drawer{"floors", 0.4, drawFloors},
 			Drawer{"items", 0.4, drawItem},
 			Drawer{"rooms", 0.4, drawRoom},
 			Drawer{"outlines", 0.4, drawOutline},
 			Drawer{"cover", 0.4, drawCover, standsAtTheColonist},
+			Drawer{"seenEdge", 4.0, drawSeenEdge, standsAsTheChunk},
 			Drawer{"ground", 4.0, drawGround, standsAsTheChunk},
 			Drawer{"tufts", 4.0, drawTufts, standsAsTheChunk, true}
 		),
 		[](const ::testing::TestParamInfo<Drawer>& drawer) { return std::string(drawer.param.name); }
 	);
+
+	// Walls flush with the foundation's edge or in from it, the floor, and its south face turn as one: each corner of the
+	// foundation is one place on the screen whichever of them says where.
+	TEST_F(DrawersTest, WallsAndTheirFloorPartNowhere) {
+		for (const double inset : {kFlush, kInset}) {
+			build(inset);
+			for (const double degrees : {0.0, 0.1, 0.4}) {
+				turnBy(degrees);
+				const auto [wallPlace, walls] = drawWalls(*this);
+				const auto [floorPlace, floor] = drawFloors(*this);
+				for (const world::WorldPoint& corner : rectangle(kHouse, glm::dvec2(kSide))) {
+					const auto by = [&](world::WorldPoint place, const Drawn& drawn) {
+						return drawn.at + world::ViewTurn(drawn.turn).toView(world::offsetExact(place, corner)) * scale();
+					};
+					EXPECT_LT(glm::distance(by(wallPlace, walls), by(floorPlace, floor)), 0.05) << inset << " m in, at " << degrees;
+				}
+			}
+		}
+	}
+
+	// Between two layings a wall's place in the order moves down the screen with it.
+	TEST_F(DrawersTest, ATurnedWallSortsWhereItStands) {
+		worldview::WallViews views;
+		for (const double degrees : {0.0, 0.45}) {
+			turnBy(degrees);
+			const assets::RenderFrame frame = this->frame();
+			syncWalls(views, *this, frame);
+			worldview::UploadBudget uploads;
+			const auto				stretches = views.beginFrame({.frame = frame, .uploads = uploads});
+			ASSERT_EQ(stretches.size(), 1U);
+			const world::WorldPoint origin =
+				construction::wallGraphShapes(world, world.structures().front(), assets::GameViewConfig::Get().config().walls.taperFraction)
+					.front()
+					.originPoint;
+			const world::WorldPoint middle = kLanding + (kHouse + kSide * 0.5);
+			const double			key = static_cast<double>(stretches[0].origin.y + stretches[0].turnedDown) +
+							   world::offsetExact(world::WorldPoint(origin.chunk(), glm::dvec2(0.0)), middle).y;
+			EXPECT_NEAR(key, static_cast<double>(frame.meters(camera.ground().footing(origin), middle).y), 0.005) << degrees;
+			views.endFrame();
+		}
+		EXPECT_EQ(views.laidAgain(), 0U);
+	}
+
+	// After a jump of the view a level laid for a turn far off gives way to the reference level; one near it stays.
+	TEST_F(DrawersTest, ALevelLaidFarOffIsNotDrawn) {
+		camera.setZoom(1.0F); // the reference level is the default zoom's
+		worldview::WallViews  walls;
+		worldview::FloorViews floors;
+		const auto			  draw = [&] {
+			   const assets::RenderFrame frame = this->frame();
+			   syncWalls(walls, *this, frame);
+			   syncFloors(floors, *this, frame);
+			   worldview::UploadBudget uploads;
+			   (void)walls.beginFrame({.frame = frame, .uploads = uploads});
+			   walls.endFrame();
+			   floors.draw({.frame = frame, .uploads = uploads});
+		};
+		const auto drawnAtTheCamerasLevel = [&] {
+			return std::pair{
+				walls.report().graphs.front().level == walls.report().level, floors.report().groups.front().level == walls.report().level
+			};
+		};
+		constexpr std::pair kBoth{true, true};
+		const auto			drawUntil = [&](const auto& done) {
+			 for (int waited = 0; waited < 5000 && !done(); ++waited) {
+				 std::this_thread::sleep_for(std::chrono::milliseconds(1));
+				 draw();
+			 }
+			 return done();
+		};
+		draw();
+		ASSERT_NE(drawnAtTheCamerasLevel(), kBoth);
+		ASSERT_TRUE(drawUntil([&] { return drawnAtTheCamerasLevel() == kBoth; }));
+
+		const double kept = worldview::kKeptTurnRadians / kDegree;
+		turnBy(kept - 0.1);
+		draw();
+		EXPECT_EQ(drawnAtTheCamerasLevel(), kBoth);
+		// What the turn had laid again has all come before the jump.
+		ASSERT_TRUE(drawUntil([&] { return walls.report().stepsBehind == 0 && walls.report().pending == 0; }));
+
+		turnBy(3.0 * kept);
+		draw();
+		EXPECT_FALSE(drawnAtTheCamerasLevel().second);
+		// The walls' reference is laid again off this thread: from the frame it lands in, nothing of the old laying draws.
+		ASSERT_TRUE(drawUntil([&] { return walls.report().stepsBehind == 0; }));
+		EXPECT_LT(std::abs(static_cast<double>(walls.drawnTurn(0))), worldview::kKeptTurnRadians);
+	}
 
 	TEST_F(DrawersTest, AFloorIsLaidAgainPastAStep) {
 		worldview::FloorViews views;
