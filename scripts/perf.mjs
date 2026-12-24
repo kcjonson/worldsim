@@ -40,7 +40,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readMachineLoad } from './machine-load.mjs';
 import { capture, kDefaultZooms } from './perf/capture.mjs';
-import { budgetTable, memoryReading, startMemoryWatch } from './perf/budget.mjs';
+import { budgetTable, memoryReading, startMemoryWatch, unusableReasons } from './perf/budget.mjs';
 import { kPanSeconds, kPanZooms } from './perf/pan.mjs';
 import { exeRefusal, kRepoRootMarker, kSnapshotsFolder, runBenchmarks, snapshotRoot, stageSnapshotRoot } from './perf/bench.mjs';
 import { topScene, waitForGame, withTimeout } from './perf/game.mjs';
@@ -414,7 +414,8 @@ async function getJsonOrNull(url, timeoutMs = 2000) {
 // port. It opens on the game scene, or with `throughSplash` on the splash, which readies the assets and the
 // ground as for a player, and then on a Quick Start, whose loading `body` is told in seconds. A load that fails (the loading scene's `failed`), a launch that isn't ready in time, and a
 // take that runs past its limit all fail the take with what the game said.
-async function withGame(dir, port, body, { throughSplash = false } = {}) {
+// `beforeLoad` is given the game's process id at the splash, a few seconds before Quick Start is asked for
+async function withGame(dir, port, body, { throughSplash = false, beforeLoad = () => {} } = {}) {
 	const base = `http://127.0.0.1:${port}`;
 	if (await answers(`${base}/api/state?what=scene`)) throw new Error(`something already answers on port ${port}`);
 	const child = spawn(path.join(dir, kWindows ? 'world-sim.exe' : 'world-sim'), [...(throughSplash ? [] : ['--scene=game']), '--no-settings', '--http-port', String(port)], { cwd: dir, stdio: 'ignore' });
@@ -428,6 +429,7 @@ async function withGame(dir, port, body, { throughSplash = false } = {}) {
 		let loadSeconds = null;
 		if (throughSplash) {
 			await waitFor(async () => topScene(await readScene())?.state?.done === true, 500);
+			beforeLoad(child.pid);
 			await sleep(kSplashSettleMs);
 			const asked = Date.now();
 			if (!(await answers(`${base}/api/control?action=scene&scene=game`))) throw new Error('the splash did not start the game');
@@ -769,21 +771,18 @@ async function captureCommand(options) {
 // Two launches a run: the pan leaves the game holding what it passed over, which the views shouldn't be timed with
 async function budgetRun(dir, benchExe, port) {
 	const loadSeconds = [];
+	let memory = null;
 	const loading = await withGame(dir, port, async (gamePid, seconds) => {
 		loadSeconds.push(seconds);
 		progress(`loaded in ${seconds.toFixed(2)} s`);
-		const memory = startMemoryWatch(gamePid);
-		try {
-			await sleep(kGameSettleMs);
-			memory.take();
-			await sleep(5000);
-			const afterLoading = memoryReading(memory.take(), 'typical');
-			const pan = await capture({ port, x: kPan.x, y: kPan.y, gamePid, zooms: [], scroll: false, pan: kPan, log: progress });
-			return { afterLoading, highestInPan: memoryReading(memory.take(), 'highest'), pan };
-		} finally {
-			memory.stop();
-		}
-	}, { throughSplash: true });
+		const highestLoading = memoryReading(memory.take(), 'highest');
+		await sleep(kGameSettleMs);
+		memory.take();
+		await sleep(5000);
+		const afterLoading = memoryReading(memory.take(), 'typical');
+		const pan = await capture({ port, x: kPan.x, y: kPan.y, gamePid, zooms: [], scroll: false, gpuHold: false, pan: kPan, log: progress });
+		return { highestLoading, afterLoading, highestInPan: memoryReading(memory.take(), 'highest'), pan };
+	}, { throughSplash: true, beforeLoad: (gamePid) => { memory = startMemoryWatch(gamePid); } }).finally(() => memory?.stop());
 	const views = await withGame(dir, port, async (gamePid, seconds) => {
 		loadSeconds.push(seconds);
 		progress(`loaded in ${seconds.toFixed(2)} s`);
@@ -823,13 +822,14 @@ async function budget(options) {
 		await sleep(3000);
 		checks.push(await readMachineLoad({ seconds: 5 }));
 	}
-	const table = budgetTable(runs);
+	const unusable = unusableReasons(runs, checks);
+	const table = budgetTable(runs, unusable);
 	console.error(`\n${table}\n`);
 	const stamp = new Date().toISOString().slice(0, 19).replaceAll(':', '').replace('T', '-');
 	const out = path.resolve(typeof options.out === 'string' ? options.out : path.join('perf-results', `budget-${stamp}.json`));
 	fs.mkdirSync(path.dirname(out), { recursive: true });
-	fs.writeFileSync(out, `${JSON.stringify({ commit: git(path.dirname(benchExe), 'rev-parse', 'HEAD'), checks, runs, table }, null, 1)}\n`);
-	return { file: out, machine: checks.map((check) => check.verdict), void: runs.some((run) => run.void), voidReasons: runs.map((run) => run.voidReasons) };
+	fs.writeFileSync(out, `${JSON.stringify({ commit: git(path.dirname(benchExe), 'rev-parse', 'HEAD'), checks, unusable, runs, table }, null, 1)}\n`);
+	return { file: out, machine: checks.map((check) => check.verdict), unusable };
 }
 
 // --- state, setup ---

@@ -200,9 +200,9 @@ a different spot, and a night whose base predates the planet stops without measu
 A `town` capture needs a fresh launch each time, since the verb refuses a second base on the same ground.
 The SHA captured must contain the verb.
 `--pan` adds a pan at full speed over land at zooms 0.25, 0.5, 1 and 3, and counts how much of the screen showed ground
-not made yet, frame by frame; the nightly batch leaves it out. The whole budget of
+not made yet, frame by frame, and the ground really covered; the GPU hold is off for it, so its frames are the ones a player gets. The nightly batch leaves it out. The whole budget of
 [world-coordinates.md](../technical/world-coordinates.md) 13.1, that pan included, is one command, which launches the game
-itself (twice a run) and prints the table:
+itself (twice a run) and prints the table, marked "Not to be used" when a run was void or the machine read busy:
 
 ```
 node scripts/perf.mjs budget --game build/apps/world-sim/RelWithDebInfo --bench build/libs/sim/RelWithDebInfo/sim-benchmarks.exe

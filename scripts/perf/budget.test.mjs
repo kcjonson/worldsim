@@ -1,7 +1,7 @@
 // node --test scripts/perf/budget.test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { budgetTable, memoryReading, parseMemoryLine } from './budget.mjs';
+import { budgetTable, memoryReading, parseMemoryLine, unusableReasons } from './budget.mjs';
 
 const line = (cells) => cells.map((cell) => `"${cell}"`).join(',');
 const kMebibyte = 1024 * 1024;
@@ -23,11 +23,12 @@ test("a memory reading sums the game's adapters, and one that doesn't line up or
 test('the table has a row a line, a column a run, and how far the runs lie apart', () => {
 	const run = (load, gpuMs) => ({
 		loadSeconds: [load, load + 1],
+		highestLoading: { processMb: 950, graphicsMb: 600 },
 		afterLoading: { processMb: 900, graphicsMb: 500 },
 		highestInPan: { processMb: 1000, graphicsMb: 700 },
 		views: { river: { scenarios: [{ scenario: 'idle zoom=3', samples: [1, 2, 9].map((times) => ({ frameTimeMs: 8, gpuMs: gpuMs * times, sceneUpdateMs: 1, sceneRenderMs: 2 })) }] } },
 		routes: [{ name: 'BM_OrderToFirstStep/20/iterations:64/manual_time', realTimeMs: 5, ticks: 3 }],
-		pan: { scenarios: [{ scenario: 'pan zoom=0.25', unmade: { worstPct: 50, meanPct: 0, framesWithUnmade: 1, frames: 4, frameMs: { p50: 8, p99: 20, max: 40 } } }] },
+		pan: { scenarios: [{ scenario: 'pan zoom=0.25', unmade: { worstPct: 50, meanPct: 0, framesWithUnmade: 1, frames: 4, frameMs: { p50: 8, p99: 20, max: 40 } }, covered: { metres: 1500, seconds: 2 } }] },
 	});
 	const rows = budgetTable([run(4, 1), run(6, 1.5)]).split('\n');
 	assert.equal(rows[0], '| What | Run 1 | Run 2 | Apart |');
@@ -36,4 +37,13 @@ test('the table has a row a line, a column a run, and how far the runs lie apart
 	assert.ok(rows.includes('| Route from asking to the first step, 20 at once | 5.000 ms | 5.000 ms | 0% |'));
 	assert.ok(rows.includes('| Pan at zoom 0.25, unmade ground: worst / mean | 50.00 / 0.00 % of the screen | 50.00 / 0.00 % of the screen | 0% / 0% |'));
 	assert.ok(rows.includes('| Pan at zoom 0.25, frames with any | 1 of 4 | 1 of 4 | 0% |'));
+	assert.ok(rows.includes('| Pan at zoom 0.25, ground covered | 750 m/s | 750 m/s | 0% |'));
+	assert.match(budgetTable([run(4, 1)], ['run 1: loaded']), /^\*\*Not to be used:\*\* run 1: loaded\n\n\| What /);
+});
+
+test('a void run or a busy check makes the figures unusable', () => {
+	const idle = { verdict: 'idle' };
+	const clean = { voidReasons: [] };
+	assert.deepEqual(unusableReasons([clean, clean], [idle, { verdict: 'mostly-idle' }, idle]), []);
+	assert.deepEqual(unusableReasons([clean, { voidReasons: ['pan: loaded'] }], [idle, idle, { verdict: 'busy' }]), ['run 2: pan: loaded', 'the machine was busy after run 2']);
 });

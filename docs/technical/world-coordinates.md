@@ -495,18 +495,27 @@ Steps 1 to 14 merge to main as they are done. New code goes into `globe` folders
 
 **What the numbers are.** The limits are choices, not measurements: how much worse a player could put up with. The last column keeps a fifth of the room for the lanes. "No slower" is what `scripts/perf.mjs` calls no regression: within three times the noise, or under 0.02 ms for a frame and 5% for a benchmark. Main's own figures are below.
 
-**Main's own figures, on this machine** (Ryzen 9 5950X, RTX 3090), 2026-12-24, at `308f25e67` (runs 1 and 2 one commit earlier, the same game): main with north up. Three runs of `scripts/perf.mjs budget`, which measures the finished game the same way. The machine read `idle` before and after each.
+**Main's own figures, on this machine** (Ryzen 9 5950X, RTX 3090), 2026-12-24, at `308f25e67` (runs 1 and 2 one commit earlier, the same game): main with north up. Three runs of `scripts/perf.mjs budget`, which measures the finished game the same way. The machine read `idle` before and after each; runs 1 and 2 were marked void because their routes were timed unwatched.
 
 | What | Run 1 | Run 2 | Run 3 |
 |---|---|---|---|
 | Loading Quick Start | 12.8 s | 12.4 s | 12.4 s |
 | The process's memory, after loading / highest in the pan | 6,366 / 9,069 MB | 6,369 / 8,998 MB | 6,368 / 9,002 MB |
 | The graphics card's memory, the same | 381 / 815 MB | 383 / 813 MB | 383 / 815 MB |
-| Pan at zoom 0.25, frame: median / 99th percentile / longest | 13 / 259 / 324 ms | 13 / 271 / 349 ms | 13 / 266 / 303 ms |
-| Pan at zoom 0.5, frame: median / 99th percentile / longest | 18 / 101 / 142 ms | 16 / 84 / 128 ms | 15 / 87 / 124 ms |
-| Pan at zoom 1, frame: median / 99th percentile / longest | 12 / 49 / 90 ms | 13 / 51 / 96 ms | 12 / 43 / 77 ms |
-| Pan at zoom 3, frame: median / 99th percentile / longest | 11 / 41 / 229 ms | 11 / 40 / 190 ms | 11 / 40 / 153 ms |
-| Pan, frames with unmade ground, all four zooms | 0 of 4,130 | 0 of 4,073 | 0 of 4,252 |
+
+The pans were measured again the same day, in two runs of their own at the same game, because the first three had the GPU hold on (the extra work that keeps the card at its top clock). The machine read `idle` before and after each, and neither is void:
+
+| Pan at full speed, without the hold | Run 1 | Run 2 |
+|---|---|---|
+| Zoom 0.25, frame: median / 99th percentile / longest | 13 / 273 / 319 ms | 13 / 252 / 340 ms |
+| Zoom 0.5, the same | 15 / 78 / 110 ms | 15 / 88 / 127 ms |
+| Zoom 1, the same | 11 / 45 / 92 ms | 10 / 45 / 97 ms |
+| Zoom 3, the same | 10 / 40 / 134 ms | 10 / 38 / 219 ms |
+| Ground covered, zooms 0.25 / 0.5 / 1 / 3 | 781 / 398 / 199 / 66 m/s | 786 / 398 / 199 / 66 m/s |
+| Frames with unmade ground, all four zooms | 0 of 4,313 | 0 of 4,435 |
+
+- **The hold was not what made the pan's frames long.** They read the same with it on, to within the runs' own spread, so the time is the game's.
+- **Memory and loading** are the first three runs'. The hold is off while the game loads, and its target is 1 MB of the graphics card's memory. While loading, memory never read above what it settles at: 5,535 MB at most for the process and 101 MB for the graphics card, read once a second until the game answers.
 
 - **Loading** is from asking for Quick Start to a game that answers, with the assets ready and the planet file in the system's cache.
 - **Routes,** from the order to the end of the tick of the first step, ticking back to back: 0.109 and 0.107 ms for one colonist, 1.73 and 1.77 ms for 20 asking at once. Always 2 game ticks. Timed at the last commit only.
@@ -520,7 +529,7 @@ Steps 1 to 14 merge to main as they are done. New code goes into `globe` folders
 | desert | 1.11, 1.10, 1.10 | 1.12, 1.12, 1.11 | 1.14, 1.14, 1.13 | 0.43, 0.42, 0.43 | 0.67, 0.66, 0.66 | 1.09, 1.07, 1.09 | 0.44, 0.44, 0.44 |
 
 - **The main thread's part of a frame does not repeat** (river at zoom 0.5: 5.5, 4.7, and 7.0 ms), so a step can't be judged on it from two runs.
-- **Main shows no unmade ground in a pan at full speed,** at zooms 0.25, 0.5, 1 and 3, straight west over grassland. At the farthest zoom that is 800 m a second for 16 km. The camera asks for two chunks past the screen, and they are always there in time, though the longest frames take a third of a second. So the limit for the finished game is none.
+- **Main shows no unmade ground in a pan at full speed,** at zooms 0.25, 0.5, 1 and 3, straight west over grassland. At the farthest zoom that is 800 m a second, of which it covers about 780: a frame over 250 ms moves the camera by 250 ms only, so a slower game pans over less ground, and the distance is to be read beside the unmade ground. The camera asks for two chunks past the screen, and they are always there in time, though the longest frames take a third of a second. So the limit for the finished game is none.
 - It is counted every frame, with the visibility cover off, at 64 by 36 points of the screen: a point whose chunk the frame didn't draw is unmade. Trees and plants still to come don't count.
 
 **How a step is judged.** Time today's part and the new one side by side on the same work, and compare sizes the same way. If no part of loading takes more than 1.4 times its old time, the whole can't either, so each part is held to the limit alone. Graphics memory is added up over every chunk instead.

@@ -43,12 +43,12 @@ export function memoryReading(rows, pick) {
 // The lines of the table for one run: [{ line, values, unit, digits }], a line's values read together.
 // `views` and `pan` are captures. A frame is the median of its samples, with its graphics and main-thread
 // times beside it, because at a light view the frame itself reads the 120 fps cap.
-export function budgetLines({ loadSeconds, afterLoading, highestInPan, views, pan, routes }) {
+export function budgetLines({ loadSeconds, highestLoading, afterLoading, highestInPan, views, pan, routes }) {
 	const lines = [];
 	const add = (line, unit, digits, ...values) => lines.push({ line, unit, digits, values });
 	add('Loading Quick Start', 's', 2, mean(loadSeconds));
-	add("The process's memory: after loading / highest in the pan", 'MB', 0, afterLoading.processMb, highestInPan.processMb);
-	add("The graphics card's memory: after loading / highest in the pan", 'MB', 0, afterLoading.graphicsMb, highestInPan.graphicsMb);
+	add("The process's memory: highest while loading / after loading / highest in the pan", 'MB', 0, highestLoading.processMb, afterLoading.processMb, highestInPan.processMb);
+	add("The graphics card's memory: highest while loading / after loading / highest in the pan", 'MB', 0, highestLoading.graphicsMb, afterLoading.graphicsMb, highestInPan.graphicsMb);
 	for (const [view, capture] of Object.entries(views)) {
 		for (const { scenario, samples } of capture.scenarios) {
 			add(`Frame, ${view} at zoom ${scenario.replace('idle zoom=', '')}: whole / graphics card / main thread`, 'ms', 2,
@@ -63,11 +63,12 @@ export function budgetLines({ loadSeconds, afterLoading, highestInPan, views, pa
 		add(`Route from asking to the first step, ${who}`, 'ms', 3, realTimeMs);
 		add(`The same, ${who}`, 'game ticks', 1, ticks);
 	}
-	for (const { scenario, unmade } of pan.scenarios) {
+	for (const { scenario, unmade, covered } of pan.scenarios) {
 		const name = `Pan at zoom ${scenario.replace('pan zoom=', '')}`;
 		add(`${name}, unmade ground: worst / mean`, '% of the screen', 2, unmade.worstPct, unmade.meanPct);
 		add(`${name}, frames with any`, `of ${unmade.frames}`, 0, unmade.framesWithUnmade);
 		add(`${name}, frame: median / 99th percentile / longest`, 'ms', 1, unmade.frameMs.p50, unmade.frameMs.p99, unmade.frameMs.max);
+		add(`${name}, ground covered`, 'm/s', 0, covered.metres / covered.seconds);
 	}
 	return lines;
 }
@@ -78,13 +79,22 @@ function spreadPct(values) {
 	return middle === 0 ? 0 : (100 * (Math.max(...values) - Math.min(...values))) / middle;
 }
 
-// One row a line, a column a run, and each value's spread
-export function budgetTable(runs) {
+// Why a budget's figures can't be used: a void run, or a machine found busy between or after runs. Empty when they can.
+export function unusableReasons(runs, checks) {
+	return [
+		...runs.flatMap((run, i) => run.voidReasons.map((reason) => `run ${i + 1}: ${reason}`)),
+		...checks.flatMap((check, i) => (check.verdict === 'busy' ? [`the machine was busy ${i === 0 ? 'before run 1' : `after run ${i}`}`] : [])),
+	];
+}
+
+// One row a line, a column a run, and each value's spread, under a warning when there are reasons not to use it
+export function budgetTable(runs, unusable = []) {
 	const columns = runs.map(budgetLines);
 	const rows = columns[0].map(({ line, digits, values }, row) => {
 		const cells = columns.map((lines) => `${lines[row].values.map((value) => value.toFixed(digits)).join(' / ')} ${lines[row].unit}`);
 		const apart = values.map((_, i) => `${spreadPct(columns.map((lines) => lines[row].values[i])).toFixed(0)}%`);
 		return `| ${line} | ${cells.join(' | ')} | ${runs.length > 1 ? apart.join(' / ') : ''} |`;
 	});
-	return [`| What | ${runs.map((_, i) => `Run ${i + 1}`).join(' | ')} | Apart |`, `|---|${runs.map(() => '---|').join('')}---|`, ...rows].join('\n');
+	const warning = unusable.length > 0 ? [`**Not to be used:** ${unusable.join('; ')}`, ''] : [];
+	return [...warning, `| What | ${runs.map((_, i) => `Run ${i + 1}`).join(' | ')} | Apart |`, `|---|${runs.map(() => '---|').join('')}---|`, ...rows].join('\n');
 }

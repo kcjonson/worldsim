@@ -21,6 +21,8 @@ export function panGame(getJson, base) {
 		stand: ({ x, y, zoom }) => control(`camera&x=${x}&y=${y}&zoom=${zoom}&panx=0&pany=0`),
 		// east and south from -1 to 1, held until halt
 		pan: ({ east, south }) => control(`camera&panx=${east}&pany=${south}`),
+		// Where the camera is, as { x, y }
+		place: async () => (await getJson(`${base}/api/state?what=camera`)).center,
 		halt: () => control('camera&panx=0&pany=0'),
 		// Every frame between the two, as [milliseconds, share of the screen whose ground wasn't drawn, 0 to 1]
 		startRecording: () => control('unmadeground&op=start'),
@@ -42,11 +44,17 @@ export async function settleGround(game, at) {
 	await sleep(kSettledMs);
 }
 
-// The first `seconds` of a recording, so every pan covers the same ground however long its last sample took
+// The first `seconds` of a recording, so every pan is as long however long its last sample took. Not the same ground:
+// a frame over 250 ms moves the camera by 250 ms only (the App's maxFrameDelta), so a slower game covers less.
 export function firstSeconds(frames, seconds) {
 	let elapsed = 0;
 	const end = frames.findIndex(([ms]) => (elapsed += ms) >= seconds * 1000);
 	return end < 0 ? frames : frames.slice(0, end + 1);
+}
+
+// The ground a whole recording covered, from the camera's own places at its two ends
+export function metresBetween(from, to, frames) {
+	return { metres: Math.hypot(to.x - from.x, to.y - from.y), seconds: frames.reduce((sum, [ms]) => sum + ms, 0) / 1000 };
 }
 
 // { seconds, frames, framesWithUnmade, worstPct, meanPct, frameMs: { p50, p99, max } }. The mean is over the
