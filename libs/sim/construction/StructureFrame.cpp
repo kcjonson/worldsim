@@ -9,8 +9,10 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
-#include <map>
+#include <numbers>
+#include <numeric>
 #include <tuple>
+#include <utility>
 
 namespace construction {
 
@@ -38,6 +40,10 @@ namespace construction {
 
 	} // namespace
 
+	std::int64_t gapBetweenBoxes(const geometry::Ring& ring, const geometry::Ring& other) {
+		return Box(ring).gapTo(Box(other));
+	}
+
 	bool withinStructureReach(const geometry::Ring& points) {
 		constexpr double kReachMillimeters = geometry::globe::kStructureReachMeters * static_cast<double>(geometry::kMillimetersPerMeter);
 		return std::ranges::all_of(points, [](const geometry::Vec2i64& point) {
@@ -46,25 +52,49 @@ namespace construction {
 	}
 
 	std::vector<StructureId> structuresNear(const ConstructionWorld& world, const world::Frame& frame, const geometry::Ring& points) {
-		const Box						   box(points);
-		std::map<StructureId, std::int64_t> gaps;
-		const auto						   take = [&](StructureId structure, const geometry::Ring& piece) {
-			  const std::int64_t gap = box.gapTo(Box(piece));
-			  if (gap <= kStructureJoinMillimeters) {
-				  const auto [entry, added] = gaps.try_emplace(structure, gap);
-				  entry->second = std::min(entry->second, gap);
-			  }
+		const Box				box(points);
+		const geometry::Vec2i64 middle{std::midpoint(box.low.x, box.high.x), std::midpoint(box.low.y, box.high.y)};
+		const geometry::Vec2i64 corner = box.high - middle;
+		// Apart by the join's length on both axes is apart by its diagonal.
+		constexpr double kSpareMillimeters = 1'000.0;
+		const double	 reach = std::hypot(static_cast<double>(corner.x), static_cast<double>(corner.y)) +
+							 std::numbers::sqrt2 * static_cast<double>(kStructureJoinMillimeters) + kSpareMillimeters;
+		const world::WorldPoint about = frame.point(middle);
+		const double			reachMeters = reach / static_cast<double>(geometry::kMillimetersPerMeter);
+		// How near it is matters only beside another structure's.
+		const bool alone = world.structuresAbout(about, reachMeters).size() == 1;
+
+		std::vector<std::pair<StructureId, std::int64_t>> gaps;
+		const auto										  take = [&](StructureId structure, const geometry::Ring& piece) {
+			   if (const std::int64_t gap = box.gapTo(Box(piece)); gap <= kStructureJoinMillimeters) {
+				   gaps.emplace_back(structure, gap);
+			   }
 		};
-		for (const Foundation& foundation : world.foundations()) {
-			if (const std::optional<geometry::Ring> ring = inFrame(frame, world, foundation)) {
-				take(foundation.structure, *ring);
-			}
-		}
-		for (const WallSegment& wall : world.segments()) {
+		const auto takeWall = [&](const WallSegment& wall) {
 			if (const std::optional<WallInFrame> ends = inFrame(frame, world, wall)) {
 				take(wall.structure, {ends->start, ends->end});
 			}
-		}
+		};
+		world.visitPiecesNear(about, reachMeters, [&](const Foundation* foundation, const WallSegment* wall) {
+			if (wall != nullptr) {
+				takeWall(*wall);
+			} else if (world.structureFrame(foundation->structure) == frame) {
+				take(foundation->structure, foundation->ringMillimeters);
+			} else if (const std::optional<geometry::Ring> ring = inFrame(frame, world, *foundation)) {
+				take(foundation->structure, *ring);
+			} else {
+				// The walls it covers were left to it, and the frame may reach one of them.
+				for (const WallSegment& covered : world.segments()) {
+					if (covered.hostFoundation == foundation->id) {
+						takeWall(covered);
+					}
+				}
+			}
+			return alone && !gaps.empty();
+		});
+		std::ranges::sort(gaps);
+		const auto farther = std::ranges::unique(gaps, {}, &std::pair<StructureId, std::int64_t>::first);
+		gaps.erase(farther.begin(), farther.end());
 		std::vector<std::tuple<std::int64_t, bool, StructureId>> ranked;
 		for (const auto& [structure, gap] : gaps) {
 			ranked.emplace_back(gap, world.structureFrame(structure) != frame, structure);

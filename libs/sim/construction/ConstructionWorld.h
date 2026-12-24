@@ -10,7 +10,9 @@
 #include <world/coordinates/WorldPoint.h>
 
 #include <cstdint>
+#include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -402,10 +404,24 @@ namespace construction {
 
 		// The lowest-id foundation `point` is on, its outline included, or kInvalidFoundation. Where foundations
 		// meet the wall tool takes this one, the same tie as construction::pointedFoundation.
+		// Main thread only: the first query after a change rebuilds the index it reads.
 		FoundationId lowestFoundationAt(const world::WorldPoint& point) const;
 
 		// Every foundation `point` is on, its outline included, in ascending id.
 		std::vector<FoundationId> foundationsAt(const world::WorldPoint& point) const;
+
+		// A foundation or a wall: the other is null.
+		using PieceVisitor = std::function<bool(const Foundation* foundation, const WallSegment* wall)>;
+		// Calls `visit`, until it returns true, with every foundation that has a point within `meters` of `point`, and
+		// every wall that has one and that its foundation does not cover, in no set order. A covered wall has both ends
+		// inside its foundation's hull, so in any frame that foundation's box holds its. A piece a little farther off may
+		// be among them.
+		// Main thread only: the first query after a change rebuilds the index it reads.
+		void visitPiecesNear(const world::WorldPoint& point, double meters, const PieceVisitor& visit) const;
+
+		// The structures that have, or may have, one of those pieces, each once.
+		// Main thread only: the first query after a change rebuilds the index it reads.
+		[[nodiscard]] std::vector<StructureId> structuresAbout(const world::WorldPoint& point, double meters) const;
 
 		// Whether a wall hosted on `foundation` ends at `vertex`.
 		bool vertexOnFoundation(const Vertex& vertex, FoundationId foundation) const;
@@ -566,7 +582,7 @@ namespace construction {
 		// The frame of structure `id`, which must be one a piece names.
 		[[nodiscard]] const world::Frame& structureFrame(StructureId id) const;
 		// The frame a new piece begun at `point` is stored in: the one of the foundation under it or the structure it would
-		// join, else one at the point.
+		// join, else one at the point. Main thread only: the first query after a change rebuilds the index it reads.
 		[[nodiscard]] world::Frame frameAt(const world::WorldPoint& point) const;
 
 		// --- Versioning -----------------------------------------------------
@@ -659,19 +675,47 @@ namespace construction {
 		// when `builtOnly`; null where none does.
 		const FoundationBox* topmostFoundationAt(const world::WorldPoint& point, bool builtOnly) const;
 
+		// A round of ground, by its middle as a place, so that a search works anywhere on the planet: one piece's, or one
+		// holding the rounds of the pieces after it, up to `next`.
+		struct PieceRound {
+			static constexpr std::size_t kSeveral = static_cast<std::size_t>(-1);
+
+			world::WorldPoint middle;
+			double			  radiusMeters = 0.0;
+			std::size_t		  piece = kSeveral; // into foundations_, or past its end into segments_
+			StructureId		  structure = kInvalidStructure; // of all it holds; kInvalidStructure when they differ
+			std::size_t		  next = 0;			// the first round past this one and those it holds
+		};
+		// Counts a change to where a foundation or a wall is, or to which there are.
+		void piecesChanged();
+		void refreshFoundationBoxes() const;
+		void refreshPieceRounds() const;
+		// A round for each foundation and each wall its foundation does not cover.
+		[[nodiscard]] std::vector<PieceRound> roundsOfPieces() const;
+		// Appends `pieces`, which it reorders, to pieceRounds_ under rounds that hold them. They must not be empty.
+		void holdRounds(std::span<PieceRound> pieces) const;
+		// What a visitor of rounds wants next: the rounds this one holds, the rounds past them, or none.
+		enum class Onward { Into, Past, Stop };
+		// Calls `visit` with each round that comes within `meters` of `point`.
+		template <typename Visit> void visitRoundsNear(const world::WorldPoint& point, double meters, const Visit& visit) const;
+
 		std::vector<Structure> structures_; // ascending id: the order they were begun
 		StructureId			   nextStructureId_ = 1;
 
 		mutable std::vector<StructureGroup> groups_;
 		mutable std::uint64_t				groupsVersion_ = 0;
 		mutable bool						groupsRead_ = false;
-		std::vector<Foundation> foundations_; // stable insertion order
+		std::vector<Foundation> foundations_; // insertion order, so ascending id
 		FoundationId			nextFoundationId_ = 1;
 		std::uint64_t			version_ = 0;
 
-		mutable std::vector<FoundationBox> foundationBoxes_;
+		mutable std::vector<FoundationBox> foundationBoxes_; // one for each of foundations_, in its order
 		mutable std::uint64_t			   foundationBoxesVersion_ = 0;
 		mutable bool					   foundationBoxesRead_ = false;
+
+		std::uint64_t				    piecesVersion_ = 0; // moves with version_, but not for a state, an entity, or an opening
+		mutable std::vector<PieceRound> pieceRounds_;
+		mutable std::uint64_t		    pieceRoundsVersion_ = 0;
 
 		std::vector<FloorRemoval> removals_; // stable insertion order
 		RemovalId				  nextRemovalId_ = 1;
