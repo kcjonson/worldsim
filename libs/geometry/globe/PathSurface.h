@@ -2,7 +2,7 @@
 
 #include "../nav/PathSearch.h"
 #include "Frame.h"
-#include "PathQuery.h"
+#include "PatchableMesh.h"
 #include "PlacePredicates.h"
 #include "PlainVector.h"
 
