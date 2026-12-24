@@ -3,6 +3,7 @@
 #include "GroundAmounts.h"
 #include "GroundChunks.h"
 #include "GroundEdges.h"
+#include "PointBiomes.h"
 
 #include <globe/WaterOutline.h>
 #include <worldgen/globe/PlanetBiomes.h>
@@ -22,6 +23,10 @@ namespace world::globe {
 
 	inline constexpr std::int64_t kShoresBeyondMeters = 7;
 
+	// How far past a chunk's border it knows the biomes. The next chunk's plants are chosen by them, and those within 18 m or so
+	// have a say in what grows here.
+	inline constexpr std::int64_t kBiomesBeyondMeters = 20;
+
 	struct ChunkGround {
 		ChunkName  name;
 		MeshWindow points; // the chunk's own, its borders and corners included
@@ -29,8 +34,9 @@ namespace world::globe {
 		// kGroundSurfaces.size() bytes for each point, in the order of `points`. See amountOf.
 		std::vector<std::uint8_t> amounts;
 
-		// The biome at each point, or one for all of them. See BiomeRegions::biomes.
-		std::vector<Biome> biomes;
+		// The biome at each of its points, and at those within kBiomesBeyondMeters past the border, where it is what the
+		// neighbour has. See BiomeRegions::biomes.
+		PointBiomes biomes;
 
 		// Under water too.
 		GroundEdges edges;
@@ -58,7 +64,7 @@ namespace world::globe {
 	};
 	ChunkGround makeChunkGround(const ChunkGroundArgs& args);
 
-	// The same, worked out over any window with the chunk and kGroundEdgeMeters round it. A larger one changes nothing.
+	// The same, worked out over any window with the chunk and kBiomesBeyondMeters round it. A larger one changes nothing.
 	ChunkGround makeChunkGround(const ChunkGroundArgs& args, const MeshWindow& window);
 
 } // namespace world::globe

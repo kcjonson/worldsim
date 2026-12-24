@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -25,7 +26,7 @@ namespace {
 	// without all the points between.
 	MeshWindow withArms(const GroundChunks& chunks, ChunkName name, std::int64_t length) {
 		constexpr std::int64_t		 kHalfWidth = 10;
-		const MeshWindow			 own = chunks.window(name, kGroundEdgeMeters);
+		const MeshWindow			 own = chunks.window(name, kBiomesBeyondMeters);
 		const std::int64_t			 middle = (own.firstRow() + own.lastRow()) / 2;
 		const MeshWindow::Run&		 across = own.run(middle);
 		const double				 turn = static_cast<double>(across.first + across.count / 2) / static_cast<double>(across.points);
@@ -98,7 +99,7 @@ namespace {
 		const worldgen::globe::PlanetBiomes biomes(world);
 		for (const Case& each : cases) {
 			SCOPED_TRACE(::testing::Message() << "band " << each.name.band << " number " << each.name.number);
-			const MeshWindow   own = chunks.window(each.name, kGroundEdgeMeters);
+			const MeshWindow   own = chunks.window(each.name, kBiomesBeyondMeters);
 			const MeshWindow   wide = withArms(chunks, each.name, each.reach);
 			const BiomeRegions some = biomeRegions({.mesh = chunks.mesh(), .window = own, .planet = biomes});
 			const BiomeRegions all = biomeRegions({.mesh = chunks.mesh(), .window = wide, .planet = biomes});
@@ -168,4 +169,37 @@ TEST(BiomeContestTests, NothingDependsOnTheWindow) {
 	};
 	expectNoWindow(chunks, 256, kCoasts, alone);
 	expectNoWindow(chunks, 256, kWetlands, std::array{Case{.name = {.band = 1186, .number = 18}, .reach = 1200}});
+}
+
+// Two forests have one ground, so only the biomes tell where one ends. It winds, with islands, as any other edge does.
+TEST(BiomeContestTests, BiomesOfOneGroundHaveWavesToo) {
+	const Planet						planet(geometry::globe::testing::kEarthRadiusMillimeters);
+	const GroundChunks					chunks(planet);
+	const worldgen::globe::PlanetBiomes forests(test_support::makeWorld(planet, 64, [](worldgen::TileId tile) {
+		return tile % 2 == 0 ? worldgen::Biome::BorealForest : worldgen::Biome::TemperateRainforest;
+	}));
+	const std::int32_t					band = chunks.lastBand() / 2;
+	std::int64_t						rows = 0;
+	std::int64_t						changes = 0;
+	for (std::int32_t number = 0; number < chunks.chunksIn(band) && rows < 400; ++number) {
+		const ChunkName					   name{.band = band, .number = number};
+		const worldgen::globe::BiomeShares shares = forests.at(test_support::directionOfMiddle(chunks, name));
+		if (std::abs(shares.of(worldgen::Biome::BorealForest) - 0.5F) > 0.02F) {
+			continue;
+		}
+		const MeshWindow   window = chunks.window(name);
+		const BiomeRegions regions = biomeRegions({.mesh = chunks.mesh(), .window = window, .planet = forests});
+		ASSERT_EQ(regions.biomes.size(), window.size());
+		for (std::int64_t row = window.firstRow(); row <= window.lastRow(); ++row) {
+			const MeshWindow::Run& run = window.run(row);
+			std::int64_t		   inRow = 0;
+			for (std::size_t point = run.offset + 1; point < run.offset + static_cast<std::size_t>(run.count); ++point) {
+				inRow += regions.biomes[point] != regions.biomes[point - 1] ? 1 : 0;
+			}
+			rows += inRow > 0 ? 1 : 0;
+			changes += inRow;
+		}
+	}
+	ASSERT_GE(rows, 400);
+	EXPECT_GT(static_cast<double>(changes) / static_cast<double>(rows), 2.0);
 }

@@ -1,16 +1,23 @@
 #include "GroundAnswers.h"
 #include "GroundSamples.test.h"
 #include "GroundTestWorld.h"
+#include "ShorePoints.h"
 
 #include <glm/geometric.hpp>
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <map>
+#include <numbers>
+#include <numeric>
 #include <random>
+#include <set>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -188,7 +195,8 @@ TEST(GroundAnswers, GroundIsWhatTheAmountsSay) {
 	const worldgen::globe::PlanetBiomes biomes{test_support::makeUniform(planet, worldgen::Biome::AlpineTundra)};
 	const ChunkName						name = world::globe::testing::chunkSamples(chunks)[2];
 	const ChunkGround					ground = makeChunkGround({.chunks = chunks, .planet = biomes, .water = {}, .name = name});
-	EXPECT_EQ(ground.biomes, std::vector{world::Biome::AlpineTundra});
+	EXPECT_TRUE(ground.biomes.isOne());
+	EXPECT_EQ(ground.biomes.first(), world::Biome::AlpineTundra);
 	const GroundAnswers			  answers(chunks, ground, kField);
 	const float					  reach = GroundWobble(planet.radiusMillimeters() / 1000.0, kField).reachMeters();
 	std::map<world::Surface, int> seen;
@@ -212,4 +220,202 @@ TEST(GroundAnswers, GroundIsWhatTheAmountsSay) {
 	EXPECT_GE(seen.size(), 2U);
 	EXPECT_GT(moved, nearEdge / 50);
 	EXPECT_LT(moved, nearEdge / 2);
+}
+
+// The whole sum that globe_land.glsl does for a pixel by an edge, with nothing left out and its numbers written out here.
+TEST(GroundAnswers, GroundIsWhatTheShaderDraws) {
+	const Planet						planet{geometry::globe::testing::kEarthRadiusMillimeters};
+	const GroundChunks					chunks{planet};
+	const worldgen::globe::PlanetBiomes biomes{test_support::makeUniform(planet, worldgen::Biome::TemperateGrassland)};
+	const ChunkName						name = world::globe::testing::chunkSamples(chunks)[2];
+	const ChunkGround					ground = makeChunkGround({.chunks = chunks, .planet = biomes, .water = {}, .name = name});
+	const GroundAnswers					answers(chunks, ground, kField);
+	const GlobeLattice					lattice(chunks.mesh().rows().radiusMeters(), 4.0);
+	std::mt19937						random(5);
+	int									nearEdge = 0;
+	for (const Place& place : placesIn(chunks, name, 20'000, random)) {
+		const glm::dvec3   direction(directionOf(place));
+		const MeshTriangle triangle = meshTriangleAt(chunks.mesh(), direction);
+		glm::dvec3		   noise(0.0);
+		for (int wave = 0; wave < 3; ++wave) {
+			const GlobeLattice::Triangle cell = lattice.triangleAt(direction, 1 + wave);
+			const glm::dvec3			 smooth(smoothWeights(cell.weights));
+			glm::dvec3					 sum(0.0);
+			for (int corner = 0; corner < 3; ++corner) {
+				const std::uint32_t hash =
+					latticeHash(cell.names[static_cast<std::size_t>(corner)], 0x1A7D0001U + static_cast<std::uint32_t>(wave) * 101U);
+				sum += smooth[corner] * glm::dvec3(hash & 0xFFU, hash >> 8U & 0xFFU, hash >> 16U & 0xFFU) / 255.0;
+			}
+			noise += (sum / (smooth.x + smooth.y + smooth.z) * 2.0 - 1.0) * std::pow(0.5, wave) / 1.75;
+		}
+		// Only what is one of the nearest two at a corner of the triangle can be drawn.
+		std::map<double, world::Surface, std::greater<>> into;
+		std::set<std::size_t>							 grounds;
+		std::array<std::array<std::size_t, 2>, 3>		 nearest{};
+		std::array<double, 3>							 meters{};
+		for (std::size_t corner = 0; corner < 3; ++corner) {
+			const auto*				 amounts = &ground.amounts[ground.points.number(triangle.points[corner]) * kGroundSurfaces.size()];
+			std::vector<std::size_t> order(kGroundSurfaces.size());
+			std::iota(order.begin(), order.end(), std::size_t{0});
+			std::ranges::stable_sort(order, [&](std::size_t one, std::size_t other) { return amounts[one] > amounts[other]; });
+			nearest[corner] = {order[0], order[1]};
+			meters[corner] = (amounts[order[0]] - 127.5) * 4.0 / 127.5;
+			grounds.insert({order[0], order[1]});
+		}
+		for (const std::size_t level : grounds) {
+			const double	 height = 1.0 - (2.0 * static_cast<double>(level) + 1.0) / 9.0;
+			const double	 turn = 2.399963229728653 * static_cast<double>(level);
+			const double	 ring = std::sqrt(1.0 - height * height);
+			const glm::dvec3 way(ring * std::cos(turn), ring * std::sin(turn), height);
+			double			 sum = glm::dot(way, noise) * 0.55 * kField.warpFineM[static_cast<std::size_t>(kGroundSurfaces[level])];
+			for (std::size_t corner = 0; corner < 3; ++corner) {
+				sum += triangle.weights[corner] * (level == nearest[corner][0]	 ? meters[corner]
+												   : level == nearest[corner][1] ? -meters[corner]
+																				 : std::max(-meters[corner] - 0.75, -4.0));
+			}
+			into.emplace(sum, kGroundSurfaces[level]);
+		}
+		// Two that are as far in, but for the rounding of floats, may go either way.
+		if (into.size() == 1 || into.begin()->first - std::next(into.begin())->first > 1e-4) {
+			ASSERT_EQ(answers.surfaceAt(place), into.begin()->second);
+		}
+		nearEdge += into.size() > 1 && into.begin()->first < 1.0 ? 1 : 0;
+	}
+	EXPECT_GT(nearEdge, 3'000);
+}
+
+// Rounding leaves some places of a chunk outside the line of its border.
+TEST(GroundAnswers, OpenWaterIsWetUpToTheBorder) {
+	std::mt19937						   random(13);
+	std::uniform_real_distribution<double> few(-0.002, 0.002);
+	for (const Planet& planet : world::globe::testing::planets()) {
+		const GroundChunks					chunks{planet};
+		const worldgen::globe::PlanetBiomes sea{test_support::makeUniform(planet, worldgen::Biome::Ocean)};
+		const ChunkName						name = world::globe::testing::chunkSamples(chunks)[3];
+		const Frame							frame = chunks.frame(name);
+		const ChunkGround					ground = makeChunkGround({.chunks = chunks, .planet = sea, .water = {}, .name = name});
+		const GroundAnswers					answers(chunks, ground, kField);
+		int									inChunk = 0;
+		int									isDry = 0;
+		for (const MeshPoint& point : chunks.border(name)) {
+			for (int i = 0; i < 10; ++i) {
+				const Place place = frame.toPlace(frame.toMeters(chunks.mesh().place(point)) + glm::dvec2(few(random), few(random)));
+				if (chunks.chunkAt(place) == name) {
+					++inChunk;
+					isDry += answers.isInsideWater(place) && answers.metersToWater(place, 1.0) == 0.0 ? 0 : 1;
+				}
+			}
+		}
+		EXPECT_GT(inChunk, 5'000);
+		EXPECT_EQ(isDry, 0);
+	}
+}
+
+// Past its border a chunk says what the chunk there does.
+TEST(GroundAnswers, BiomesPastTheBorderAreTheNeighbours) {
+	const Planet						   planet{geometry::globe::testing::kEarthRadiusMillimeters / 10};
+	const GroundChunks					   chunks{planet};
+	const worldgen::globe::PlanetBiomes	   biomes{test_support::makePatchwork(planet)};
+	std::mt19937						   random(17);
+	std::uniform_real_distribution<double> turn(0.0, 2.0 * std::numbers::pi);
+	std::set<world::Biome>				   seen;
+	std::size_t							   beyond = 0;
+	const auto							   samples = world::globe::testing::chunkSamples(chunks);
+	for (const ChunkName name :
+		 {test_support::nextShoreChunk(chunks, biomes, samples[0]), ChunkName{.band = 1147, .number = 113}, samples[5]}) {
+		SCOPED_TRACE(::testing::Message() << "band " << name.band << " number " << name.number);
+		const Frame						   frame = chunks.frame(name);
+		const ChunkGround				   ground = makeChunkGround({.chunks = chunks, .planet = biomes, .water = {}, .name = name});
+		const GroundAnswers				   answers(chunks, ground, kField);
+		std::map<ChunkName, ChunkGround>   grounds;
+		std::map<ChunkName, GroundAnswers> others;
+		for (const ChunkName near : chunks.neighbours(name)) {
+			const ChunkGround& theirs =
+				grounds.emplace(near, makeChunkGround({.chunks = chunks, .planet = biomes, .water = {}, .name = near})).first->second;
+			others.emplace(std::piecewise_construct, std::forward_as_tuple(near), std::forward_as_tuple(chunks, theirs, kField));
+		}
+		for (const MeshPoint& point : chunks.border(name)) {
+			for (const double meters : {0.5, 7.0, 18.0, double{kBiomesBeyondMeters}}) {
+				const double way = turn(random);
+				const Place	 place =
+					frame.toPlace(frame.toMeters(chunks.mesh().place(point)) + meters * glm::dvec2(std::cos(way), std::sin(way)));
+				const auto there = others.find(chunks.chunkAt(place));
+				if (there != others.end()) {
+					const world::Biome biome = there->second.biomeAt(place);
+					ASSERT_EQ(answers.biomeAt(place), biome) << meters;
+					seen.insert(biome);
+					++beyond;
+				}
+			}
+		}
+	}
+	EXPECT_GT(beyond, 8'000U);
+	EXPECT_GE(seen.size(), 4U);
+}
+
+// All along the shores of a chunk and those round it, where a river winds over a border again and again.
+TEST(ShorePoints, AreEvenlySpacedOnLandAlongEveryShore) {
+	const Planet						planet{geometry::globe::testing::kEarthRadiusMillimeters};
+	const GroundChunks					chunks{planet};
+	const worldgen::globe::PlanetBiomes biomes{test_support::makePatchwork(planet)};
+	const auto							samples = world::globe::testing::chunkSamples(chunks);
+	for (const std::size_t sample : {0, 2, 3}) {
+		const ChunkName name = test_support::nextShoreChunk(chunks, biomes, samples[sample]);
+		SCOPED_TRACE(::testing::Message() << "band " << name.band << " number " << name.number);
+		const Frame					   frame = chunks.frame(name);
+		const std::vector<MeshPoint>   border = chunks.border(name);
+		const std::vector<GroundPatch> river =
+			test_support::makeRiver({.planet = planet, .middle = chunks.mesh().place(border[border.size() / 8]), .heading = 0.0});
+		std::vector<ChunkName> names = chunks.neighbours(name);
+		names.push_back(name);
+		std::map<ChunkName, ChunkGround>		grounds;
+		std::map<ChunkName, GroundAnswers>		answers;
+		std::vector<geometry::globe::ShoreLink> shores;
+		std::vector<Place>						all;
+		for (const ChunkName each : names) {
+			const ChunkGround& ground =
+				grounds.emplace(each, makeChunkGround({.chunks = chunks, .planet = biomes, .water = river, .name = each})).first->second;
+			answers.emplace(std::piecewise_construct, std::forward_as_tuple(each), std::forward_as_tuple(chunks, ground, kField));
+			shores.insert(shores.end(), ground.water.shores.begin(), ground.water.shores.end());
+			const std::vector<Place> theirs = answers.at(each).shorePointsNear(frame.origin(), 5'000.0);
+			all.insert(all.end(), theirs.begin(), theirs.end());
+		}
+		EXPECT_EQ(std::set<Place>(all.begin(), all.end()).size(), all.size());
+
+		std::vector<glm::dvec2> flat;
+		for (const Place& point : all) {
+			flat.push_back(frame.toMeters(point));
+		}
+		const auto nearestPoint = [&](const glm::dvec2& at) {
+			double nearest = 1.0e9;
+			for (const glm::dvec2& point : flat) {
+				nearest = std::min(nearest, glm::length(point - at));
+			}
+			return nearest;
+		};
+		std::size_t own = 0;
+		for (std::size_t i = 0; i < all.size(); ++i) {
+			const ChunkName owner = chunks.chunkAt(all[i]);
+			if (owner != name) {
+				continue;
+			}
+			++own;
+			ASSERT_FALSE(answers.at(name).isInsideWater(all[i]));
+			const double meters = metersFrom(shores, frame, flat[i]);
+			ASSERT_GT(meters, 0.08);
+			ASSERT_LT(meters, kShorePointOffsetMeters + 0.002);
+		}
+		EXPECT_GT(own, 300U);
+		EXPECT_GT(all.size(), own + 300U);
+		std::size_t bare = 0;
+		double		meters = 0.0;
+		for (const geometry::globe::ShoreLink& shore : grounds.at(name).water.shores) {
+			const glm::dvec2 from = frame.toMeters(shore.from);
+			const glm::dvec2 to = frame.toMeters(shore.to);
+			meters += glm::length(to - from);
+			bare += nearestPoint(0.5 * (from + to)) > 1.0 ? 1 : 0;
+		}
+		EXPECT_EQ(bare, 0U);
+		EXPECT_NEAR(static_cast<double>(own) / meters, 1.0 / kShorePointSpacingMeters, 0.05);
+	}
 }

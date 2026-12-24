@@ -13,6 +13,7 @@
 #include <globe/Place.h>
 
 #include <cstddef>
+#include <vector>
 
 namespace world::globe {
 
@@ -26,7 +27,8 @@ namespace world::globe {
 		// The land that is painted there. Under water it is the bed, so it is never Water.
 		Surface surfaceAt(const geometry::globe::Place& place) const;
 
-		// As the nearest point of the mesh has it. Beside a sea that can be the sea's, up to half a metre from the shore.
+		// As the nearest point of the mesh has it. Beside a sea that can be the sea's, up to half a metre from the shore. It
+		// answers up to kBiomesBeyondMeters past the border too, as the chunk there does.
 		Biome biomeAt(const geometry::globe::Place& place) const;
 
 		bool isInsideWater(const geometry::globe::Place& place) const;
@@ -35,10 +37,13 @@ namespace world::globe {
 		// past the border.
 		double metersToWater(const geometry::globe::Place& place, double searchMeters) const;
 
+		// Where one can stand to drink within so many metres, at the shores in this chunk. See ShorePoints.h.
+		std::vector<geometry::globe::Place> shorePointsNear(const geometry::globe::Place& place, double meters) const;
+
 		// How fast one walks there: `wading` in water, and elsewhere what `land` has for the ground.
 		float speedModifierAt(const geometry::globe::Place& place, const SurfaceSpeedModifiers& land, float wading) const;
 
-		std::size_t bytes() const { return water.bytes(); }
+		std::size_t bytes() const { return water.bytes() + shorePoints.capacity() * sizeof(geometry::globe::Place); }
 
 	  private:
 		// The triangle's points that are the chunk's. Rounding can take a place on the border into the triangle past it.
@@ -50,6 +55,8 @@ namespace world::globe {
 		geometry::globe::Frame frame;
 		GroundWobble		   wobble;
 		WaterIndex			   water;
+
+		std::vector<geometry::globe::Place> shorePoints; // from north to south in the frame
 	};
 
 } // namespace world::globe

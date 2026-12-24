@@ -93,109 +93,131 @@ namespace world::globe {
 			return out;
 		}
 
+		// The land and the water of a smaller window.
+		void cutTo(const MeshWindow& smaller, const MeshWindow& window, BiomeRegions& biomes) {
+			const auto cut = [&](std::vector<float>& values) {
+				if (!values.empty()) {
+					values = ofPoints(values, window, smaller);
+				}
+			};
+			for (std::vector<BiomeRegions::Region>* regions : {&biomes.land, &biomes.water}) {
+				for (BiomeRegions::Region& region : *regions) {
+					cut(region.meters);
+				}
+			}
+			cut(biomes.sea);
+		}
+
 		std::size_t linksHeld(const WaterOutline& water) {
 			return water.shores.capacity() + water.coveredBorder.capacity() + water.shoresBeyond.capacity();
+		}
+
+		ChunkGround makeGround(const ChunkGroundArgs& args, const MeshWindow& window, BiomeRegions biomes, PointBiomes pointBiomes) {
+			const GroundChunks& chunks = args.chunks;
+			const GroundMesh&	mesh = chunks.mesh();
+
+			std::vector<float> sea = std::move(biomes.sea);
+			if (biomes.allWater) {
+				sea.assign(window.size(), kFarthestFromEdge);
+			}
+			std::vector<GroundPatch>	   deep = inReach(args, args.water);
+			const std::vector<GroundPatch> waded = inReach(args, args.wadedWater);
+			std::vector<GroundPatch>	   water = deep;
+			water.insert(water.end(), waded.begin(), waded.end());
+			std::vector<float> depth = waterDepth(mesh, window, water);
+			if (!sea.empty()) {
+				GroundPatch patch = seaPatch(mesh, window, sea);
+				if (!patch.loops.empty()) {
+					water.push_back(patch);
+					deep.push_back(std::move(patch));
+				}
+			}
+
+			ChunkGround out{.name = args.name, .points = chunks.window(args.name), .amounts = {}, .biomes = std::move(pointBiomes)};
+			if (!water.empty()) {
+				GroundPatch ground{.loops = {{}}};
+				for (const MeshPoint& point : chunks.border(args.name)) {
+					ground.loops.front().push_back(mesh.place(point));
+				}
+				const MeshWindow near = chunks.window(args.name, kShoresBeyondMeters);
+				const auto		 isNear = [&](const geometry::globe::Place& place) {
+					  const RoughSpot	 rough = roughSpot(mesh.rows().radiusMeters(), glm::dvec3(directionOf(place)));
+					  const auto		 between = mesh.rows().rowsRound(rough.northMeters);
+					  const std::int64_t row = between.row + (between.share < 0.5 ? 0 : 1);
+					  const auto		 points = static_cast<double>(mesh.rows().pointsIn(row));
+					  return near.has({.row = row, .index = static_cast<std::int64_t>(std::floor(rough.turn * points + 0.5))});
+				};
+				std::vector<GroundLine> neighbourBorders;
+				for (const ChunkName neighbour : chunks.neighbours(args.name)) {
+					const std::vector<MeshPoint> border = chunks.border(neighbour);
+					for (std::size_t i = 0; i < border.size(); ++i) {
+						const MeshPoint& from = border[i];
+						const MeshPoint& to = border[(i + 1) % border.size()];
+						if (window.has(from) || window.has(to)) {
+							neighbourBorders.push_back({.from = mesh.place(from), .to = mesh.place(to)});
+						}
+					}
+				}
+				const auto outlineOf = [&](std::span<const GroundPatch> patches, bool hasShoresBeyond) {
+					WaterOutline outline = geometry::globe::waterOutline(
+						{.planet = mesh.planet(), .water = patches, .chunk = ground, .neighbourBorders = neighbourBorders}
+					);
+					std::erase_if(outline.shoresBeyond, [&](const geometry::globe::ShoreLink& shore) {
+						return !hasShoresBeyond || !isNear(shore.from) || !isNear(shore.to);
+					});
+					outline.shoresBeyond.shrink_to_fit(); // = {} would keep the memory
+					outline.shores.shrink_to_fit();
+					outline.coveredBorder.shrink_to_fit();
+					return outline;
+				};
+				out.water = outlineOf(water, true);
+				if (!waded.empty()) {
+					out.wadedWater = outlineOf(waded, false);
+					if (!out.wadedWater.shores.empty() || !out.wadedWater.coveredBorder.empty()) {
+						out.deepWater = outlineOf(deep, false);
+					}
+				}
+			}
+
+			if (depth.empty()) {
+				depth = std::move(sea);
+			} else if (!sea.empty()) {
+				for (std::size_t number = 0; number < depth.size(); ++number) {
+					depth[number] = std::max(depth[number], sea[number]);
+				}
+			}
+			const GroundCover cover =
+				groundCover({.mesh = mesh, .window = window, .biomes = biomes, .depth = depth, .worldSeed = args.planet.world().params.seed}
+				);
+			out.edges = groundEdges({.chunks = chunks, .name = args.name, .window = window, .cover = cover});
+
+			out.amounts = ofPoints(cover.amounts, window, out.points);
+			out.noiseSamples = biomes.noiseSamples + cover.noiseSamples;
+			return out;
 		}
 
 	} // namespace
 
 	std::size_t ChunkGround::bytes() const {
-		return amounts.capacity() + biomes.capacity() * sizeof(Biome) + edges.runs.capacity() * sizeof(GroundEdges::Run) +
+		return amounts.capacity() + biomes.bytes() + edges.runs.capacity() * sizeof(GroundEdges::Run) +
 			   edges.steps.capacity() * sizeof(GroundEdges::Step) +
 			   static_cast<std::size_t>(points.lastRow() - points.firstRow() + 1) * sizeof(MeshWindow::Run) +
 			   (linksHeld(water) + linksHeld(deepWater) + linksHeld(wadedWater)) * sizeof(geometry::globe::ShoreLink);
 	}
 
 	ChunkGround makeChunkGround(const ChunkGroundArgs& args) {
-		return makeChunkGround(args, args.chunks.window(args.name, kGroundEdgeMeters));
+		const MeshWindow wide = args.chunks.window(args.name, kBiomesBeyondMeters);
+		const MeshWindow window = args.chunks.window(args.name, kGroundEdgeMeters);
+		BiomeRegions	 biomes = biomeRegions({.mesh = args.chunks.mesh(), .window = wide, .planet = args.planet});
+		PointBiomes		 pointBiomes(wide, wide, biomes.biomes);
+		cutTo(window, wide, biomes);
+		return makeGround(args, window, std::move(biomes), std::move(pointBiomes));
 	}
 
 	ChunkGround makeChunkGround(const ChunkGroundArgs& args, const MeshWindow& window) {
-		const GroundChunks& chunks = args.chunks;
-		const GroundMesh&	mesh = chunks.mesh();
-		const BiomeRegions	biomes = biomeRegions({.mesh = mesh, .window = window, .planet = args.planet});
-
-		std::vector<float> sea = biomes.sea;
-		if (biomes.allWater) {
-			sea.assign(window.size(), kFarthestFromEdge);
-		}
-		std::vector<GroundPatch>	   deep = inReach(args, args.water);
-		const std::vector<GroundPatch> waded = inReach(args, args.wadedWater);
-		std::vector<GroundPatch>	   water = deep;
-		water.insert(water.end(), waded.begin(), waded.end());
-		std::vector<float> depth = waterDepth(mesh, window, water);
-		if (!sea.empty()) {
-			GroundPatch patch = seaPatch(mesh, window, sea);
-			if (!patch.loops.empty()) {
-				water.push_back(patch);
-				deep.push_back(std::move(patch));
-			}
-		}
-
-		ChunkGround out{.name = args.name, .points = chunks.window(args.name)};
-		if (!water.empty()) {
-			GroundPatch ground{.loops = {{}}};
-			for (const MeshPoint& point : chunks.border(args.name)) {
-				ground.loops.front().push_back(mesh.place(point));
-			}
-			const MeshWindow near = chunks.window(args.name, kShoresBeyondMeters);
-			const auto		 isNear = [&](const geometry::globe::Place& place) {
-				  const RoughSpot	 rough = roughSpot(mesh.rows().radiusMeters(), glm::dvec3(directionOf(place)));
-				  const auto		 between = mesh.rows().rowsRound(rough.northMeters);
-				  const std::int64_t row = between.row + (between.share < 0.5 ? 0 : 1);
-				  const auto		 points = static_cast<double>(mesh.rows().pointsIn(row));
-				  return near.has({.row = row, .index = static_cast<std::int64_t>(std::floor(rough.turn * points + 0.5))});
-			};
-			std::vector<GroundLine> neighbourBorders;
-			for (const ChunkName neighbour : chunks.neighbours(args.name)) {
-				const std::vector<MeshPoint> border = chunks.border(neighbour);
-				for (std::size_t i = 0; i < border.size(); ++i) {
-					const MeshPoint& from = border[i];
-					const MeshPoint& to = border[(i + 1) % border.size()];
-					if (window.has(from) || window.has(to)) {
-						neighbourBorders.push_back({.from = mesh.place(from), .to = mesh.place(to)});
-					}
-				}
-			}
-			const auto outlineOf = [&](std::span<const GroundPatch> patches, bool hasShoresBeyond) {
-				WaterOutline outline = geometry::globe::waterOutline(
-					{.planet = mesh.planet(), .water = patches, .chunk = ground, .neighbourBorders = neighbourBorders}
-				);
-				std::erase_if(outline.shoresBeyond, [&](const geometry::globe::ShoreLink& shore) {
-					return !hasShoresBeyond || !isNear(shore.from) || !isNear(shore.to);
-				});
-				outline.shoresBeyond.shrink_to_fit(); // = {} would keep the memory
-				outline.shores.shrink_to_fit();
-				outline.coveredBorder.shrink_to_fit();
-				return outline;
-			};
-			out.water = outlineOf(water, true);
-			if (!waded.empty()) {
-				out.wadedWater = outlineOf(waded, false);
-				if (!out.wadedWater.shores.empty() || !out.wadedWater.coveredBorder.empty()) {
-					out.deepWater = outlineOf(deep, false);
-				}
-			}
-		}
-
-		if (depth.empty()) {
-			depth = std::move(sea);
-		} else if (!sea.empty()) {
-			for (std::size_t number = 0; number < depth.size(); ++number) {
-				depth[number] = std::max(depth[number], sea[number]);
-			}
-		}
-		const GroundCover cover =
-			groundCover({.mesh = mesh, .window = window, .biomes = biomes, .depth = depth, .worldSeed = args.planet.world().params.seed});
-		out.edges = groundEdges({.chunks = chunks, .name = args.name, .window = window, .cover = cover});
-
-		out.amounts = ofPoints(cover.amounts, window, out.points);
-		out.biomes = biomes.biomes.size() == 1 ? biomes.biomes : ofPoints(biomes.biomes, window, out.points);
-		if (std::ranges::all_of(out.biomes, [&](Biome biome) { return biome == out.biomes.front(); })) {
-			out.biomes = std::vector<Biome>(1, out.biomes.front());
-		}
-		out.noiseSamples = biomes.noiseSamples + cover.noiseSamples;
-		return out;
+		BiomeRegions biomes = biomeRegions({.mesh = args.chunks.mesh(), .window = window, .planet = args.planet});
+		PointBiomes	 pointBiomes(window, args.chunks.window(args.name, kBiomesBeyondMeters), biomes.biomes);
+		return makeGround(args, window, std::move(biomes), std::move(pointBiomes));
 	}
 
 } // namespace world::globe

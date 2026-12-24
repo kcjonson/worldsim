@@ -1,4 +1,5 @@
 #include "ChunkGround.h"
+#include "GroundAnswers.h"
 #include "GroundRules.h"
 #include "GroundSamples.test.h"
 #include "GroundTestWorld.h"
@@ -93,7 +94,12 @@ namespace {
 	}
 
 	world::Biome biomeOf(const ChunkGround& ground, const MeshPoint& point) {
-		return ground.biomes[ground.biomes.size() == 1 ? 0 : ground.points.number(point)];
+		return ground.biomes.at(point);
+	}
+
+	// All that is kept of a chunk's ground.
+	std::size_t bytesOf(const GroundChunks& chunks, const ChunkGround& ground) {
+		return ground.bytes() + GroundAnswers(chunks, ground, world::defaultSurfaceFieldParams(1)).bytes();
 	}
 
 	class ChunkGroundTests : public ::testing::TestWithParam<std::int64_t> {
@@ -142,7 +148,7 @@ TEST_P(ChunkGroundTests, NeighboursHaveTheSameBorder) {
 
 		const ChunkGround mine = make(name, river);
 		const ChunkGround theirs = make(other, river);
-		EXPECT_LE(std::max(mine.bytes(), theirs.bytes()), 3'300'000U);
+		EXPECT_LE(std::max(bytesOf(chunks, mine), bytesOf(chunks, theirs)), 3'300'000U);
 		EXPECT_LE(std::max(mine.noiseSamples, theirs.noiseSamples), 1'410'000);
 
 		std::size_t shared = 0;
@@ -185,6 +191,24 @@ TEST_P(ChunkGroundTests, NeighboursHaveTheSameBorder) {
 	}
 	EXPECT_GE(crossings, 40U);
 	EXPECT_GE(shoreCrossings, 8U);
+}
+
+// Small tiles, a biome for each, and three rivers side by side, on a shore.
+TEST(ChunkGroundBytes, AFullChunkFits) {
+	const Planet						planet{geometry::globe::testing::kEarthRadiusMillimeters / 10};
+	const GroundChunks					chunks{planet};
+	const worldgen::globe::PlanetBiomes biomes{test_support::makePatchwork(planet)};
+	const ChunkName						name{.band = 1147, .number = 113};
+	const Frame							frame = chunks.frame(name);
+	std::vector<GroundPatch>			water;
+	for (int i = 0; i < 3; ++i) {
+		const auto river =
+			test_support::makeRiver({.planet = planet, .middle = frame.toPlace(glm::dvec2(0.0, 90.0 * (i - 1))), .heading = 0.1 * i});
+		water.insert(water.end(), river.begin(), river.end());
+	}
+	const ChunkGround ground = makeChunkGround({.chunks = chunks, .planet = biomes, .water = water, .name = name});
+	EXPECT_GT(ground.water.shores.size(), 3'000U);
+	EXPECT_LE(bytesOf(chunks, ground), 3'300'000U);
 }
 
 // The slope is worked out for a block of a row at a time, of which the values it goes by may not all be there yet.

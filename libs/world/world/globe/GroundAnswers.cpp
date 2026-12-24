@@ -1,7 +1,13 @@
 #include "GroundAnswers.h"
 
+#include "ShorePoints.h"
+
+#include <glm/geometric.hpp>
+
 #include <algorithm>
 #include <array>
+#include <functional>
+#include <iterator>
 #include <limits>
 
 namespace world::globe {
@@ -24,7 +30,8 @@ namespace world::globe {
 		  ground(ground),
 		  frame(chunks.frame(ground.name)),
 		  wobble(chunks.mesh().rows().radiusMeters(), field),
-		  water(frame, ground.water) {}
+		  water(frame, ground.water),
+		  shorePoints(world::globe::shorePoints(frame, ground.water.shores, water)) {}
 
 	template <typename Visit>
 	void GroundAnswers::eachPoint(const MeshTriangle& triangle, const Visit& visit) const {
@@ -75,18 +82,12 @@ namespace world::globe {
 	}
 
 	Biome GroundAnswers::biomeAt(const Place& place) const {
-		if (ground.biomes.size() == 1) {
-			return ground.biomes.front();
+		if (ground.biomes.isOne()) {
+			return ground.biomes.first();
 		}
-		std::size_t nearest = 0;
-		float		most = -1.0F;
-		eachPoint(meshTriangleAt(mesh, glm::dvec3(directionOf(place))), [&](std::size_t point, float weight) {
-			if (weight > most) {
-				most = weight;
-				nearest = point;
-			}
-		});
-		return ground.biomes[nearest];
+		const MeshTriangle triangle = meshTriangleAt(mesh, glm::dvec3(directionOf(place)));
+		const auto		   nearest = std::ranges::max_element(triangle.weights) - triangle.weights.begin();
+		return ground.biomes.at(triangle.points[static_cast<std::size_t>(nearest)]);
 	}
 
 	bool GroundAnswers::isInsideWater(const Place& place) const {
@@ -96,6 +97,20 @@ namespace world::globe {
 	double GroundAnswers::metersToWater(const Place& place, double searchMeters) const {
 		const glm::dvec2 flat = frame.toMeters(place);
 		return water.has(flat) ? 0.0 : water.metersToShore(flat, searchMeters);
+	}
+
+	std::vector<Place> GroundAnswers::shorePointsNear(const Place& place, double meters) const {
+		const glm::dvec2 middle = frame.toMeters(place);
+		const auto		 southOf = [&](const Place& point) {
+			  return frame.toMeters(point).y;
+		};
+		const auto		   first = std::ranges::lower_bound(shorePoints, middle.y - meters, std::less(), southOf);
+		const auto		   end = std::ranges::upper_bound(shorePoints, middle.y + meters, std::less(), southOf);
+		std::vector<Place> out;
+		std::copy_if(first, end, std::back_inserter(out), [&](const Place& point) {
+			return glm::length(frame.toMeters(point) - middle) <= meters;
+		});
+		return out;
 	}
 
 	float GroundAnswers::speedModifierAt(const Place& place, const SurfaceSpeedModifiers& land, float wading) const {

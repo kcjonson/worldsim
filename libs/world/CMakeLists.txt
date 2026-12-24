@@ -47,8 +47,10 @@ add_library(world
     world/globe/MeshTriangle.cpp
     world/globe/MeshWindow.cpp
     world/globe/PlantCells.cpp
+    world/globe/PointBiomes.cpp
     world/globe/RowLattice.cpp
     world/globe/SeaPatch.cpp
+    world/globe/ShorePoints.cpp
     world/globe/WaterDepth.cpp
     world/globe/WaterIndex.cpp
     world/planet/PlanetLocator.cpp
