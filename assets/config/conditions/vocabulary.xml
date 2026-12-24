@@ -106,6 +106,8 @@
   <Term name="asleep" result="Truth"/>
   <!-- True while he has on a pack or armour, what comes off to sleep. -->
   <Term name="wears_gear" result="Truth"/>
+  <!-- True from the choice to sleep until he wakes, the walk to bed included. -->
+  <Term name="bound_for_sleep" result="Truth"/>
   <!-- The edible units in the pack, which an action that consumes eats from. -->
   <Term name="carried_food" result="Number"/>
   <!-- The mass in kilograms he can still carry: his carry capacity less what he carries, tools aside. -->

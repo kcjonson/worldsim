@@ -253,6 +253,27 @@ TEST_F(FigureLoaderTest, AGarmentsPiecesAndColours) {
 	EXPECT_NE(report.issues.front().message.find("has text in it (#112233), which colours nothing"), std::string::npos) << report.issues.front().message;
 }
 
+TEST_F(FigureLoaderTest, AGarmentSaysHowMuchOfEachEffectItHas) {
+	const auto withEffects = [&](const std::string& effects) {
+		report = {};
+		return garment("<garment fits=\"Human\" wornIn=\"Tops\" materialGroup=\"cloth\">" + effects + "<color name=\"main\"/><piece bone=\"torso\" from=\"0\" to=\"1\" standOff=\"0.01\"/></garment>", report);
+	};
+	const std::shared_ptr<const GarmentDef> vest = withEffects("<effect name=\"warmth\" value=\"2.5\"/><effect name=\"radiation\" value=\"-1\"/>");
+	ASSERT_NE(vest, nullptr);
+	ASSERT_EQ(vest->effects.size(), 2U);
+	EXPECT_EQ(vest->effects[0].name, "warmth");
+	EXPECT_FLOAT_EQ(vest->effects[0].value, 2.5F);
+	for (const auto& [effects, message] : std::initializer_list<std::pair<const char*, const char*>>{
+			 {"<effect value=\"1\"/>", "<effect> needs a 'name'"},
+			 {"<effect name=\"warmth\"/>", "<effect name=\"warmth\"> needs a 'value'"},
+			 {"<effect name=\"warmth\" value=\"1\"/><effect name=\"warmth\" value=\"2\"/>", "<garment> has two <effect name=\"warmth\">"},
+		 }) {
+		EXPECT_EQ(withEffects(effects), nullptr) << effects;
+		ASSERT_EQ(report.issues.size(), 1U) << effects;
+		EXPECT_EQ(report.issues[0].message, message);
+	}
+}
+
 TEST_F(FigureLoaderTest, AGarmentStatesItsSlotsAndItsPlaceInTheTreeOfTypes) {
 	const auto worn = [&](const std::string& attributes) {
 		report = {};
@@ -262,13 +283,14 @@ TEST_F(FigureLoaderTest, AGarmentStatesItsSlotsAndItsPlaceInTheTreeOfTypes) {
 	ASSERT_NE(dress, nullptr);
 	EXPECT_EQ(dress->wornIn, (std::vector<ClothingSlot>{ClothingSlot::Tops, ClothingSlot::Bottoms}));
 	EXPECT_FALSE(dress->onBack || dress->armour);
-	EXPECT_TRUE(dress->type.empty());
+	EXPECT_TRUE(dress->everyday && dress->type.empty());
 	const std::shared_ptr<const GarmentDef> pack = worn("onBack=\"true\"");
 	ASSERT_NE(pack, nullptr);
 	EXPECT_TRUE(pack->wornIn.empty() && pack->onBack);
-	const std::shared_ptr<const GarmentDef> coat = worn("wornIn=\"Outerwear\" armour=\"true\" type=\"Coats/Bulletproof Coats\"");
+	const std::shared_ptr<const GarmentDef> coat = worn("wornIn=\"Outerwear\" armour=\"true\" everyday=\"false\" type=\"Coats/Bulletproof Coats\"");
 	ASSERT_NE(coat, nullptr);
 	EXPECT_TRUE(coat->armour);
+	EXPECT_FALSE(coat->everyday);
 	EXPECT_EQ(coat->type, (std::vector<std::string>{"Coats", "Bulletproof Coats"}));
 	const std::string coats = "\xE5\xA4\x96\xE5\xA5\x97"; // in Chinese, which has no capitals
 	const std::shared_ptr<const GarmentDef> translated = worn("wornIn=\"Outerwear\" type=\"" + coats + "\"");
@@ -283,6 +305,7 @@ TEST_F(FigureLoaderTest, AGarmentStatesItsSlotsAndItsPlaceInTheTreeOfTypes) {
 			 {"wornIn=\"Back\"", "'wornIn' has 'Back', which is none of"},
 			 {"wornIn=\"Tops Tops\"", "'wornIn' has 'Tops' twice"},
 			 {"onBack=\"yes\" wornIn=\"Neck\"", "<garment>: 'onBack' is true or false (yes)"},
+			 {"everyday=\"no\" wornIn=\"Tops\"", "<garment>: 'everyday' is true or false (no)"},
 			 {"onBack=\"true\" type=\"Packs\"", "a garment with no 'wornIn' is in no slot's tree of types, so it has no 'type'"},
 			 {"wornIn=\"Outerwear\" type=\"\"", "each starting with a capital, as in Coats/Bulletproof Coats ('')"},
 			 {"wornIn=\"Outerwear\" type=\"coats\"", "('coats')"},

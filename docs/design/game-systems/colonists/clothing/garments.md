@@ -18,6 +18,10 @@ With no wearer, an open collar shows the inside of the back, in a darker shade, 
 
 Every garment has a number for each effect it protects against: warmth, and later radiation, germs, and the rest. An effect it says nothing about is one it doesn't help with. The numbers are data in its definition, so a mod can add an effect and garments for it, and the material it's made from shifts them: a wool coat is warmer than a linen one. Colonists use them to find what's [enough, and not much more](./dressing.md#enough-and-not-much-more).
 
+## Everyday clothes
+
+Most garments are everyday clothes: a colonist may pick them by themselves. A few aren't, such as a nightshirt or a hazmat suit, and the garment says so itself. Those are for when a condition or the player asks for them, or when there's nothing better. Overalls are everyday clothes; a mod can say its own aren't.
+
 ## Materials and colour
 
 A garment asks for a kind of material, such as "any cloth", and the material it was made from decides its colour. One Shirt definition is a linen shirt or a wool one. Later the material also decides warmth, mass, and how fast it wears.
