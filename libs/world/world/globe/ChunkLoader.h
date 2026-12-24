@@ -1,0 +1,148 @@
+#pragma once
+
+#include "ChunkGround.h"
+#include "ChunksNear.h"
+#include "GroundChunks.h"
+
+#include "world/chunk/ChunkHold.h"
+#include "world/chunk/ChunkJobs.h"
+
+#include <globe/Place.h>
+
+#include <glm/vec2.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <span>
+#include <string>
+#include <vector>
+
+// Keeps the ground made round whoever asks for it (docs/technical/world-coordinates.md section 9).
+//
+// Everyone who needs ground has a hold: movers, buildings, and the camera alike. It is asked for by place, and which chunks
+// that takes is the loader's affair. A chunk is made while anything holds it, on workers, and dropped when nothing does.
+// All of this is called from one thread, and made chunks are handed over in `update`, on that thread.
+
+namespace world::globe {
+
+	// Ground round an outline: a place, the two ends of a line, or the corners of a shape, as chunksNear takes it.
+	struct GroundAsk {
+		HoldKind							kind = HoldKind::Mover;
+		std::vector<geometry::globe::Place> outline;
+
+		// Everything within `takeMeters` is held, and a chunk already held stays so until it is `keepMeters` away. The room
+		// between is what lets a mover pace a border without a chunk being made again and again.
+		double takeMeters = 0.0;
+		double keepMeters = 0.0;
+
+		// How fast the outline moves over the ground, x east and y south at its middle. The ground it gets to in kSecondsAhead
+		// is held as well. A view that stops keeps of that what is within `keepMeters`.
+		glm::dvec2				metersPerSecond{0.0};
+		static constexpr double kSecondsAhead = 3.0;
+	};
+
+	class ChunkLoader {
+	  public:
+		using HoldId = std::int32_t;
+
+		// Called on several workers at once.
+		using MakeGround = std::function<ChunkGround(ChunkName)>;
+
+		ChunkLoader(std::shared_ptr<const GroundChunks> chunks, MakeGround make, std::size_t workers = ChunkJobs::defaultWorkerCount());
+
+		const GroundChunks& chunks() const { return *allChunks; }
+
+		HoldId hold(GroundAsk ask);
+		// Takes the ground at the new place before it gives up any at the old. Cheap to call each tick.
+		void move(HoldId id, GroundAsk ask);
+		void release(HoldId id);
+
+		// What happened since the last update, the dropped ones first.
+		struct News {
+			std::vector<ChunkName> dropped; // of those that were made
+			std::vector<ChunkName> made;
+			std::vector<ChunkName> failed; // for good: tried kAttempts times
+		};
+		// Once a frame: takes in what the workers finished and gives them more. What a view shows, and all that anything else
+		// asks for, goes before what is round a view or ahead of it. Then the nearest goes first: inside an outline to its
+		// middle, and outside to the outline. One that waits moves up, but what is only ahead of a view never passes what is
+		// in one.
+		News update();
+
+		// Waits until everything held is made or has failed for good. The next update tells of it.
+		void finish();
+
+		// Null until it is made.
+		std::shared_ptr<const ChunkGround> ground(ChunkName name) const;
+
+		bool isHeldBy(ChunkName name, HoldKind kind) const;
+
+		// The chunks with ground inside an outline that aren't made, whether anyone asked for them or not, the nearest to its
+		// middle first.
+		std::vector<ChunkName> unmadeIn(std::span<const geometry::globe::Place> outline) const;
+
+		// A chunk whose making throws is tried again after 30 updates and then 60. After that it stays unmade until nobody
+		// holds it. Each one that failed and is still held is here with what it last threw, those to be tried again too.
+		static constexpr int					kAttempts = 3;
+		const std::map<ChunkName, std::string>& failures() const { return failed; }
+
+		std::size_t	 heldCount() const { return records.size() - orphans; }
+		std::size_t	 madeCount() const { return madeNow; }
+		std::size_t	 unmadeCount() const { return unmade.size(); } // but for those that failed for good
+		std::size_t	 bytesHeld() const;							   // by the ground of the made ones
+		std::int64_t totalMade() const { return madeEver; }
+
+		// The workers, for what else a chunk needs made.
+		ChunkJobs& jobs() { return workers; }
+
+	  private:
+		struct Hold {
+			GroundAsk			   ask; // as it was when its chunks were last looked for
+			std::vector<ChunkName> chunks;
+		};
+
+		struct Holder {
+			HoldId	 id = 0;
+			HoldKind kind = HoldKind::Mover;
+			bool	 canWait = false; // round a view or ahead of it, and not in it
+			double	 rank = 0.0;	  // the lowest goes first
+		};
+
+		struct Record {
+			std::vector<Holder>							 holders; // empty only while a job nobody wants runs to its end
+			std::shared_ptr<const ChunkGround>			 ground;
+			ChunkJob<std::shared_ptr<const ChunkGround>> job;
+			int											 attempts = 0;
+			int											 updatesToWait = 0; // before the next try
+			std::int64_t								 updatesWaited = 0; // in line
+		};
+
+		void lookAgain(HoldId id);
+		void giveUp(ChunkName name, HoldId id);
+		void forget(std::map<ChunkName, Record>::iterator record);
+		void takeFinished();
+		void startMore();
+
+		std::shared_ptr<const GroundChunks> allChunks;
+		MakeGround							make;
+
+		std::vector<std::optional<Hold>> holds; // by id
+		std::vector<HoldId>				 freeHolds;
+		std::map<ChunkName, Record>		 records;
+		std::set<ChunkName>				 unmade; // of the records, but for those that failed for good
+		std::map<ChunkName, std::string> failed;
+		std::size_t						 orphans = 0; // records with no holder
+		std::size_t						 madeNow = 0;
+		std::int64_t					 madeEver = 0;
+		News							 news;
+
+		// Last, so that no job outlives what it reads.
+		ChunkJobs workers;
+	};
+
+} // namespace world::globe
