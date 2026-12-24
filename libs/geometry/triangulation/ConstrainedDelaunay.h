@@ -21,6 +21,8 @@
 // every input vertex is interior and there is no convex-hull special case.
 // Triangles touching a frame corner are part of the result; a caller that wants
 // only the input's own region drops them.
+//
+// globe/ConstrainedDelaunay.h runs the same code (CdtBuilder.h) for places on the planet.
 
 namespace geometry {
 
@@ -30,12 +32,15 @@ namespace geometry {
 		std::array<std::int32_t, 3>	 constraint; // index of the input constraint covering edge i, else -1
 	};
 
-	struct ConstrainedDelaunay {
+	template <typename Point>
+	struct Triangulation {
 		// The input vertices, then the four frame corners from frameStart on.
-		std::vector<Vec2i64>	 vertices;
+		std::vector<Point>		 vertices;
 		std::vector<CdtTriangle> triangles;
 		std::uint32_t			 frameStart = 0;
 	};
+
+	using ConstrainedDelaunay = Triangulation<Vec2i64>;
 
 	// Triangulate `vertices` with every edge in `constraints` (index pairs into
 	// `vertices`) present in the result, each edge tagged with its constraint's index.

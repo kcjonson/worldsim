@@ -227,7 +227,7 @@ There is one nav mesh for the planet, as now. Only movers make it, and it never 
 - A box round a group of places is a box in space round their spots on the globe, not round their numbers, made a little larger, because the ground bulges between two far points.
 - Sight lines are straight on the ground.
 - What colonists have seen is one mesh for the whole planet too, never cut by chunk. (Stated: "straight seams are unaccptable, as are kinks at the borders".)
-- On places, `Arrangement` cuts lines where they cross, in one pass (below). Putting several crossings in order along an edge can pass 128 bits, so those compares use 256. The flat `Arrangement` keeps its loop and shares only the graph and faces. On the one-pass cutter it counted overlapping turned squares as apart more often (171 against 81 in 20,000 random cases) and left 412 mm² bare at a wall corner, against a limit of 50, and the nav mesh cuts its own output again, which one pass forbids.
+- On places, `Arrangement` cuts lines where they cross, in one pass (below). Putting several crossings in order along an edge can pass 128 bits, so those compares use 256. The flat `Arrangement` keeps its loop and shares only the graph and faces. On the one-pass cutter it counted overlapping turned squares as apart more often (171 against 81 in 20,000 random cases) and left 412 mm² bare at a wall corner, against a limit of 50, and the flat nav mesh cuts its own output again, which one pass forbids. The nav mesh on places never does: it keeps the outlines as they were drawn and cuts from those.
 
 **Cutting lines.** A line that goes over a cube edge is first split there. Then, on each face, the hot points are all ends and every crossing of the original lines, rounded to the grid, and each line becomes the chain of hot points whose 1 mm squares it passes through, in order. There is no loop. It leaves nothing crossing, because the squares are all one shape and the lines straight, and no line moves more than 1.8 mm, the rounding of its ends included. **Never cut the output again,** which can change it: keep the original lines and cut from them.
 
@@ -237,11 +237,19 @@ Two chunks agree to the last bit when each has every whole line within 8 mm, and
 
 **Prototype:** corridor widths, routes, and sight ran on places at 60 and 80 degrees; 50, 10, and 1 km and 100 m from the pole; and across it, on planets of 0.1, 1, and 10 Earth radii.
 
+**Corridor widths.** A width is the distance from a corner to the nearest thing in the way between two sides of a triangle. The flat search finds it by a theorem that counts on every fixed edge being in the way. A wall the walker doesn't know about isn't, so beyond one of those the flat width can be wrong by any amount, either way. On places the search measures the space between the two sides itself. Checked against a separate measurement on meshes from 3 cm to 40 km across, it is never too wide, and up to 1 mm too narrow, because it is rounded down.
+
+An outline that crosses an edge of the cube gets a corner there. In a doorway, or on a wall the walker doesn't know about, that corner is in the open. A walker gets past one that is their half width from everything in the way, less 1 mm. With one such corner in it, a gap may refuse a walker who fits if it is under one and a half times their width. A 0.9 m door is exactly that for a colonist (0.6 m), and the 1 mm is what lets them through every one: rounding can bring each jamb 0.44 mm nearer. Where several walls the walker doesn't know about overlap in the gap, there is no such limit. Colonists were refused at 1.04 and 1.49 m among crowded random walls, and at nothing over 0.8 m with walls and doors of the game's own sizes. The flat search does the same at a corner of a wall the walker doesn't know about, without the 1 mm.
+
+Now and then a walker gets through a gap too narrow for them: 37 of 74,514 routes among crowded random walls, the narrowest 0.48 m for 0.6 m. The flat search lets nearly all of the same ones through. There are two causes. The triangles a route starts and ends in aren't measured, so that a walker who already stands in a gap can leave it. And a corner's width is asked only when the route turns round that corner, so a wall across from one it passes on the other side is missed. Asking there too, or cutting the mesh until no such corner is left, would stop it.
+
 **Proof:** the game's own mesh building, corridor widths, and route search, moved to places, gave the same routes as today's flat mesh on the same ground, from 60 degrees to the pole, on 0.1 and 1 Earth. A colonist walked them round trunks, walls, and through doors. It took one ground outline at a time, and left out `groundBoundaries`, which lets outlines overlap, and all of `PatchableMesh`, which the game uses.
 
-**Not proven:** a mesh that grows chunk by chunk and is patched as things change, outlines that overlap, routing by what a colonist believes, connected-area labels, sight in the game's code, and speed. The first two are the biggest, so they come early (section 13, step 6).
+Step 6 (section 13) then proved, by tests, a mesh that grows chunk by chunk and is patched as things change, outlines that overlap, routing by what a colonist believes, and connected-area labels.
 
-**What changes.** In `libs/geometry`: `core/Vec2i64.h`, `core/Period.h` (deleted), `predicates/Predicates.cpp`, `triangulation/ConstrainedDelaunay.cpp`, `arrangement/Arrangement.cpp`, `visibility/`, and in `nav/` `PatchableMesh.cpp`, `NavMesh.cpp`, `BoxGrid.h`, `CorridorWidth.h`, and `PathQuery.cpp`. In the game: `WorldPoint`, `libs/sim/nav/NavCoords.h`, `libs/sim/vision/SightPoints.h`, `NavigationSystem.cpp`, and `MovementSystem.cpp`.
+**Not proven:** sight in the game's code, and speed.
+
+**What changes.** In `libs/geometry`: `core/Vec2i64.h`, `core/Period.h` (deleted), `predicates/Predicates.cpp`, `triangulation/ConstrainedDelaunay.cpp`, `arrangement/Arrangement.cpp`, `visibility/`, and in `nav/` `PatchableMesh.cpp`, `NavMesh.cpp`, `CorridorWidth.h`, and `PathQuery.cpp`, whose search moves to `PathSearch.h` for both kinds of point. In the game: `WorldPoint`, `libs/sim/nav/NavCoords.h`, `libs/sim/vision/SightPoints.h`, `NavigationSystem.cpp`, and `MovementSystem.cpp`.
 
 ## 7. The view
 
@@ -550,9 +558,9 @@ About 400 files name `WorldPoint` or `ChunkCoordinate`, a third of them tests, a
    - Perf: an open land, a river, and a shore chunk, against the same three today (`BM_ChunkGenerate`, `BM_ChunkSampleAndGenerate`, `BM_TerrainPolygonBuilder`, `BM_TerrainDistanceField`, and `BM_ChunkMemory`); finding a place's chunk; and the ground's shader at every zoom, on dry ground, edges, and rivers.
    - **Stop rule:** any of its numbers missed. If tuning fails, Kevin chooses between paying the cost and one surface at each mesh point (section 11), after a look at its edges.
    - Needs: nothing for the first timing; 2, 3, and 4 for the rest. Files: the `globe` folders of the Ground lane, and the part of the Water lane's that reads the planet at a place.
-6. **Nav, chunk by chunk, on places.** `groundBoundaries` first, because every chunk's ground overlaps or touches the next. Then `PatchableMesh`, corridor widths, routes, and labels.
+6. **Nav, chunk by chunk, on places.** `PatchableMesh`, then corridor widths, routes, and labels. Every chunk's ground overlaps or touches the next, but places need no step like the flat `groundBoundaries`: cutting the outlines says what is on each side of an edge, and a ground edge with ground on both sides is left out.
    - Try sharing the code first, with the kind of point as a template parameter. The proof's `PathQuery.cpp` differs from the game's by about 120 lines, and `CorridorWidth.h` by 13. Copy only what sharing makes worse.
-   - The circle test picks the outer rectangle's first diagonal. Test corridor widths by direct measurement: they lean on a theorem about true circles.
+   - Test corridor widths by direct measurement (section 6).
    - Proof: overlapping outlines round a corner of three chunks, and across a pole where several meet, added and patched in shuffled orders. Each gives the routes of one built whole. The same at the equator and at 80 degrees. Neighbours use the same points along a border, each other's corners included (section 2.2). Bare ice too. Perf: `PatchableMesh.bench.cpp` and `NavMesh.bench.cpp`, against main.
    - **Stop rule:** any case that can't be made right, or a number missed. Then the lanes don't start, and Kevin gets the choice.
    - Needs: 2 and 3. Files: `libs/geometry/globe/`, and `libs/geometry/nav/` where code is shared.
@@ -647,9 +655,8 @@ A stop rule that fires, or a look that may be worse, goes to Kevin too.
 
 **For the build to answer**
 
-- How all water becomes one outline that every chunk rounds the same way, with nothing crossing after thinning. Step 4.
 - What the new ground costs to make, to hold on the graphics card, and to draw. Step 5.
-- Whether a mesh can grow chunk by chunk on places, and whether nav and sight there are fast enough. Steps 6 and 14.
+- Whether nav and sight on places are fast enough. Steps 6 and 14.
 
 ## 15. Historical addendum
 

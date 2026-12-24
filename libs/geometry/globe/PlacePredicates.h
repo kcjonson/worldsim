@@ -34,6 +34,13 @@ namespace geometry::globe {
 	// 2^40 times how far a place is from the planet's centre in its own numbers, rounded down.
 	Int128 size(const Place& place);
 
+	// inCircle for places whose sizes are known. Working one out costs more than the rest of the test.
+	struct SizedPlace {
+		const Place&  place;
+		const Int128& size;
+	};
+	InCircle inCircle(const SizedPlace& first, const SizedPlace& second, const SizedPlace& third, const SizedPlace& place);
+
 	// The shortest line on the ground between two places, which are not opposite each other on the planet.
 	struct Segment {
 		Place start;
