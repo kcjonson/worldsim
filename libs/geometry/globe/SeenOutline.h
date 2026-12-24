@@ -15,7 +15,9 @@
 
 namespace geometry::globe {
 
-	// How far straightened can move a shape's outline, before rounding: what it leaves out of line, and what it pushes out.
+	// How far straightened can move a shape's side, before rounding: what it leaves out of line, and what it pushes out. A sharp
+	// corner goes to where its two pushed sides meet, which is farther: up to 20 mm on random spikes, 5 on looks, whose tips the
+	// skirt has made blunt.
 	// Always from the shape as it was seen and never from what an earlier one was moved to, so it doesn't add up look after
 	// look.
 	inline constexpr std::int64_t kStraightenMillimeters = 2;

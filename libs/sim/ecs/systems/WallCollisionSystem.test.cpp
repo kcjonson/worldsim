@@ -132,8 +132,8 @@ TEST_F(WallCollisionSystemTest, AgentInSolidWallIsPushedOut) {
 // has a real gap there, so it stays put inside the gap. Proves doors stay passable.
 TEST_F(WallCollisionSystemTest, AgentInDoorGapIsNotPushed) {
 	ConstructionWorld cw;
-	SegmentId		  south = buildWall(cw, {0, 0}, {4000, 0});
-	OpeningId		  door = cw.addOpening(south, 0.5F, "Door", "Wood", "Regular"); // t=0.5 -> x=2.0
+	SegmentId		  north = buildWall(cw, {0, 0}, {4000, 0});
+	OpeningId		  door = cw.addOpening(north, 0.5F, "Door", "Wood", "Regular"); // t=0.5 -> x=2.0
 	ASSERT_NE(door, kInvalidOpening);
 	ASSERT_TRUE(cw.setOpeningState(door, FoundationState::Built));
 
@@ -155,8 +155,8 @@ TEST_F(WallCollisionSystemTest, AgentInDoorGapIsNotPushed) {
 // the band solid. Proves the door exemption is pathable-only.
 TEST_F(WallCollisionSystemTest, AgentAtWindowIsPushedOut) {
 	ConstructionWorld cw;
-	SegmentId		  south = buildWall(cw, {0, 0}, {4000, 0});
-	OpeningId		  win = cw.addOpening(south, 0.5F, "Window", "Wood", "Regular");
+	SegmentId		  north = buildWall(cw, {0, 0}, {4000, 0});
+	OpeningId		  win = cw.addOpening(north, 0.5F, "Window", "Wood", "Regular");
 	ASSERT_NE(win, kInvalidOpening);
 	ASSERT_TRUE(cw.setOpeningState(win, FoundationState::Built));
 
@@ -216,12 +216,12 @@ TEST_F(WallCollisionSystemTest, AgentFarFromWallIsUnchanged) {
 }
 
 // An agent wedged into the inside corner of two perpendicular built walls ends up
-// clear of BOTH after the relaxation iterations. Walls: south along y=0 and west
+// clear of BOTH after the relaxation iterations. Walls: north along y=0 and west
 // along x=0; the inside corner is at the origin, interior is +x,+y. The agent
 // starts just inside that corner.
 TEST_F(WallCollisionSystemTest, CornerWedgeClearsBothWalls) {
 	ConstructionWorld cw;
-	buildWall(cw, {0, 0}, {4000, 0}); // south, along y=0
+	buildWall(cw, {0, 0}, {4000, 0}); // north, along y=0
 	buildWall(cw, {0, 0}, {0, 4000}); // west,  along x=0
 
 	World			world;
@@ -237,8 +237,8 @@ TEST_F(WallCollisionSystemTest, CornerWedgeClearsBothWalls) {
 	ASSERT_NE(location, nullptr);
 
 	const float clearance = standardHalfThicknessMeters() + radius;
-	// Clear of south wall (centerline y=0) => |y| >= clearance.
-	EXPECT_GE(std::abs(world::offset(kLanding, location->point).y), clearance - 1e-3F) << "not clear of south wall";
+	// Clear of north wall (centerline y=0) => |y| >= clearance.
+	EXPECT_GE(std::abs(world::offset(kLanding, location->point).y), clearance - 1e-3F) << "not clear of north wall";
 	// Clear of west wall (centerline x=0) => |x| >= clearance.
 	EXPECT_GE(std::abs(world::offset(kLanding, location->point).x), clearance - 1e-3F) << "not clear of west wall";
 	// Pushed into the interior, not out the back.

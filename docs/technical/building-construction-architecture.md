@@ -32,7 +32,7 @@ The tools and previews work in float metres in a frame near the work (`world::Fr
 
 1 mm resolution is far below any gameplay constraint (smallest constraint is the 0.3 m opening margin) and invisible at render scale.
 
-A structure keeps one flat frame for its whole life, with its own axes and its own whole millimetres in it, wherever on the planet it stands. A building that joins another takes that one's frame; otherwise its axes are north and east where it is begun. Two structures begun apart may grow into each other, one a hair out of square with the other; how their frames are merged is open. No floor, wall, furniture, or field goes within 50 km of a pole. [World coordinates](./world-coordinates.md) sections 5 and 8.2 have the rules; none of this is built yet.
+A structure keeps one flat frame for its whole life, with its own axes and its own whole millimetres in it, wherever on the planet it stands. A building that joins another takes that one's frame; otherwise its axes are east and south where it is begun. Two structures begun apart may grow into each other, one a hair out of square with the other; how their frames are merged is open. No floor, wall, furniture, or field goes within 50 km of a pole. [World coordinates](./world-coordinates.md) sections 5 and 8.2 have the rules; none of this is built yet.
 
 ### D2: No new dependencies — geometry built in-house, concepts borrowed
 

@@ -1303,7 +1303,7 @@ TEST(InsetOutline, ShortEdgeDrops) {
 }
 
 TEST(JoinCollinearEdges, JoinsUntilNoTwoNeighboursJoin) {
-	// Along the south side, the corner at 10 m is 2.5 mm off the line to the next point, so the first two edges are
+	// Along the north side, the corner at 10 m is 2.5 mm off the line to the next point, so the first two edges are
 	// not one line. The second and third are (1.7 mm), and once they are joined the first is one line with the edge
 	// they make (1.5 mm): a pair that did not join is tried again when a join lengthens one of its edges.
 	std::vector<RegionEdge> loop{

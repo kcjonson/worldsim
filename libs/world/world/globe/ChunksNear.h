@@ -5,8 +5,12 @@
 #include <globe/Place.h>
 
 #include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
 
+#include <cstddef>
+#include <cstdint>
 #include <span>
+#include <unordered_map>
 #include <vector>
 
 namespace world::globe {
@@ -18,10 +22,56 @@ namespace world::globe {
 		bool	  isAhead = false;		  // within reach of where it is going
 	};
 
+	struct ChunkNameHash {
+		std::size_t operator()(const ChunkName& name) const noexcept {
+			const std::uint64_t mixed =
+				(std::uint64_t{static_cast<std::uint32_t>(name.band)} << 32U | static_cast<std::uint32_t>(name.number)) *
+				0x9E3779B97F4A7C15U;
+			return static_cast<std::size_t>(mixed ^ mixed >> 32U);
+		}
+	};
+
+	// Chunks' borders and neighbours, kept from one search to the next, as working them out is most of a search. What hasn't
+	// been asked for in a while is dropped.
+	class ChunkBorders {
+	  public:
+		explicit ChunkBorders(const GroundChunks& chunks)
+			: allChunks(chunks) {}
+
+		// In metres from the planet's centre.
+		struct Border {
+			std::vector<glm::dvec3> corners; // a few of its points
+			glm::dvec3				middle{0.0};
+			double					reachMeters = 0.0; // from its middle to its farthest ground, or a little more
+			std::vector<ChunkName>	neighbours;
+		};
+		// Good until the next call.
+		const Border& of(ChunkName name);
+
+		const GroundChunks& chunks() const { return allChunks; }
+
+		std::int64_t workedOut() const { return made; }
+
+	  private:
+		static constexpr std::size_t kMostRecent = 1024;
+
+		const GroundChunks& allChunks;
+		using Kept = std::unordered_map<ChunkName, Border, ChunkNameHash>;
+		Kept		 recent;
+		Kept		 older; // those of `recent` when it was last full
+		std::int64_t made = 0;
+	};
+
 	// Where an outline goes from here, x east and y south at its middle, and how far to each side of all it passes over.
 	struct GroundAhead {
 		glm::dvec2 meters{0.0};
 		double	   marginMeters = 0.0;
+	};
+
+	// Chunks to find as far out as `meters`, where that is farther than the rest are looked for.
+	struct ChunksHeld {
+		std::span<const ChunkName> names; // sorted
+		double					   meters = 0.0;
 	};
 
 	// Every chunk with ground within `meters` of an outline or inside it, or ahead of it, the nearest to its middle first. The
@@ -32,6 +82,15 @@ namespace world::globe {
 	//
 	// It goes from chunk to neighbour, so a pole, longitude 0, and a chunk with many neighbours are nothing special to it.
 	inline constexpr double kChunksNearSlackMeters = 2.0;
+	std::vector<ChunkNear> chunksNear(
+		ChunkBorders&							borders,
+		std::span<const geometry::globe::Place> outline,
+		double									meters,
+		const GroundAhead&						ahead = {},
+		const ChunksHeld&						held = {}
+	);
+
+	// The same for a search that comes once.
 	std::vector<ChunkNear>
 	chunksNear(const GroundChunks& chunks, std::span<const geometry::globe::Place> outline, double meters, const GroundAhead& ahead = {});
 

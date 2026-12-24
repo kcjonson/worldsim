@@ -41,7 +41,7 @@ TEST(LatticeTest, AnyOtherSizeTakesTheNearestWholeCountAround) {
 	const double  widthMeters = static_cast<double>(kSmallWidth) / static_cast<double>(kPerMeter);
 	EXPECT_EQ(lattice.cellsAround(), std::llround(widthMeters / 380.0));
 	EXPECT_DOUBLE_EQ(lattice.cellMetersEast(), widthMeters / static_cast<double>(lattice.cellsAround()));
-	EXPECT_EQ(lattice.cellMetersNorth(), 380.0);
+	EXPECT_EQ(lattice.cellMetersSouth(), 380.0);
 
 	// The last cell ends at the wrap and the first starts there.
 	const LatticeAxis justBefore = lattice.column(kSmallWidth - 1);

@@ -190,14 +190,24 @@ node scripts/perf.mjs compare --base <main>.json --tip <branch>.json
 `--view` is `river`, `coast` or `desert` (or `--x` and `--y` in world meters). These time the world with the player
 visibility cover off. `river-cover` is the river with the cover drawn, at zooms 3, 1.5 and 0.75 with no scroll.
 `town` is a scripted base of 60 walled buildings and their colonists, built by `/api/dev/test-base` about 110 m
-north-west of the landing, at zooms 0.25, 1, 3 and 8 with no scroll.
-The places are recorded for the n=4096 Quick Start planet: `coast` is the south shore of a bay 14.5 km east of the landing
-(its zoom 3 scroll runs east onto land, its zoom 0.75 scroll north over the bay, which draws as one call of open water),
-`desert` a grass and sand edge 106 km south, and `town` sits clear of the landing river and inside the ground the colonists
+north-east of the landing, at zooms 0.25, 1, 3 and 8 with no scroll.
+The places are recorded for the n=4096 Quick Start planet: `coast` is the south shore of a lake 14.6 km north of the landing
+(its zoom 3 scroll runs east onto land, its zoom 0.75 scroll north over the lake, which draws as one call of open water),
+`desert` a grass and sand edge 106 km north, and `town` sits clear of the landing river and inside the ground the colonists
 have meshed. A build from before that planet opens an n=2048 bake instead, a different world, so the same numbers there are
-a different spot, and a night whose base predates the planet compares two different places at every view.
+a different spot, and a night whose base predates the planet stops without measuring
+([nightly-perf-batch.md](./nightly-perf-batch.md), R3).
 A `town` capture needs a fresh launch each time, since the verb refuses a second base on the same ground.
 The SHA captured must contain the verb.
+`--pan` adds a pan at full speed over land at zooms 0.25, 0.5, 1 and 3, and counts how much of the screen showed ground
+not made yet, frame by frame, and the ground really covered; the GPU hold is off for it, so its frames are the ones a player gets. The nightly batch leaves it out. The whole budget of
+[world-coordinates.md](../technical/world-coordinates.md) 13.1, that pan included, is one command, which launches the game
+itself (twice a run) and prints the table, marked "Not to be used" when a run was void or the machine read busy:
+
+```
+node scripts/perf.mjs budget --game build/apps/world-sim/RelWithDebInfo --bench build/libs/sim/RelWithDebInfo/sim-benchmarks.exe
+```
+
 The nightly batch leaves `town` out unless a command names it: `measure --views town` and `compare --night --views town`.
 `compare` answers `unjudged` for `town` captures whose bases differ in buildings, walls, or doors, or when only one has a base. Leave out `--zooms` and `--no-scroll` for every zoom and the two scroll scenarios.
 `compare` answers `unjudged` for a pair of cover captures when only one build has the cover. The capture also watches the machine
@@ -456,14 +466,14 @@ shown as `curl.exe` (Windows); drop `.exe` on Linux/macOS.
 ### Coordinates
 
 Every place a verb takes (`at`, `to`, `target`, `pt`, `near`, and each item of a `pts` list) is a dev
-coordinate: an offset in metres east and north, optionally followed by `@` and the anchor it is measured from
+coordinate: an offset in metres east and south, optionally followed by `@` and the anchor it is measured from
 ([World coordinates, 10](../technical/world-coordinates.md)). With no anchor the offset is from the landing, so
-`at=12,8` is 12 m east and 8 m north of the landing, as it always was. An anchor alone is that place itself.
+`at=12,8` is 12 m east and 8 m south of the landing. An anchor alone is that place itself.
 
 | Anchor | Example | Place |
 |--------|---------|-------|
 | `landing` | `at=12,8@landing`, `at=landing` | The landing point, the default |
-| `chunk:<sheet>,<column>,<row>` | `to=3,4@chunk:main,2,-1` | The south-west corner of that chunk; the sheet is `main`, `north`, or `south` (only `main` exists) |
+| `chunk:<sheet>,<column>,<row>` | `to=3,4@chunk:main,2,-1` | The north-west corner of that chunk; the sheet is `main`, `north`, or `south` (only `main` exists) |
 | `entity:<id>` | `to=0,5@entity:42`, `to=entity:42` | Where that entity stands now |
 | `latlon:<latitude>,<longitude>` | `at=latlon:-41.3,174.8` | Parses, and is refused: the world's grid does not map latitude and longitude yet |
 
@@ -472,7 +482,7 @@ or runs past a sheet's edge is a 400 naming why; a list with one bad item is ref
 `/api/dev/visibility`'s `x=&y=` stay in metres from the landing.
 
 The views print a place as `x`, `y` (metres from the landing, as floats, which every script reads) and beside
-them `point`: `{sheet, chunk:[column, row], inChunk:[east, north], fromLanding:[east, north]}`, `inChunk` to
+them `point`: `{sheet, chunk:[column, row], inChunk:[east, south], fromLanding:[east, south]}`, `inChunk` to
 the millimetre and `fromLanding` to the nanometre. `colonists`, `placement` (the ghost and each item), `stations`,
 `storage`, `ground` (each point), and the camera's `center` carry it, and `spawn` (its centre), `colonist`,
 and `teleport` answer the place they used.
@@ -665,7 +675,7 @@ Every key but the last is true or false, and `foundationTool` is `Rectangle` or 
 
 A screenshot is in framebuffer pixels (twice the logical size on a HiDPI display), and `/api/ui/tree` is in ui px (times `layoutScale` from `what=uiscale` for logical pixels); neither is `window`'s unit without that conversion.
 
-Y runs down the screen and down the world alike: a larger world y is lower in the window, so pixel y grows with world y and there is no flip. The two formulas, with `c` the `center`, `s` the `pixelsPerMeter` and `w`, `h` the `window`:
+North is up. Y runs down the screen and south on the ground: a larger world y is lower in the window, so pixel y grows with world y and there is no flip. The two formulas, with `c` the `center`, `s` the `pixelsPerMeter` and `w`, `h` the `window`:
 
 ```
 pixelX = w / 2 + (worldX - c.x) * s        worldX = c.x + (pixelX - w / 2) / s
@@ -709,6 +719,7 @@ The `?` key is a typed character: inject `char,63` (a `keydown` of `?` answers 4
 | `GET /api/control?action=reload` | Rebuilds the top scene. In the game it goes back through the loading scene and loads a Quick Start world, whatever the game started as (a New Game from the creator included). |
 | `GET /api/control?action=camera&x=&y=&anchor=&zoom=&panx=&pany=` | Moves the camera (the game scene's control; applied at its next update, so not while paused). `x` and `y` together, from the landing or from `anchor=`; `panx`/`pany` -1..1 hold until set to 0. A bad or missing parameter is a 400. |
 | `GET /api/control?action=gpuhold&value=0\|1&target=0.8` | The game scene's GPU hold for perf captures: extra GPU work after the scene's timers, into its own offscreen target, sized each frame so scene plus hold GPU time sits near `target` (0.05 to 0.95) of the frame time, which keeps the card at P0. Off by default. Either parameter may be left out; it answers the hold's state, and a bad value is a 400. |
+| `GET /api/control?action=unmadeground&op=start\|stop` | Records every frame of the game scene between the two: `stop` answers `{"frames":[[ms,share],...]}`, each frame's time and the share of the screen (0 to 1, read at 64 by 36 points) whose ground wasn't drawn. With the visibility cover on, ground under it counts too, so turn `reveal` on first. A `stop` with nothing running, or another `op`, is a 400. |
 | `GET /api/input?ev=click,x,y` | Synthetic input (logical pixels). Event types: `move`/`down`/`up`/`click`/`scroll,x,y,delta`, `keydown,<key>`/`keyup,<key>`, `char,<codepoint>`. A modifier's `keydown` (`shift`, `ctrl`, `alt`, `super`) holds it until its `keyup`, and the keys, clicks, drags and scrolls between carry it. It goes the way real input does: keys reach the focused ui component, a scroll the ui doesn't take zooms the camera, and while paused it waits for resume. A malformed event is a 400. The injected pointer position holds (hover persists) until the real cursor moves over the window or a real mouse button or scroll event lands. Since salal v0.41.1 an injected move also sets the window's pointer-in-window flag, so hover-driven things (the placement ghost, the drawing tools' preview) follow it. A screenshot is in framebuffer pixels, which on a HiDPI display are twice the logical size (on Windows they're the same). `/api/ui/tree` and `/api/ui/lint` are in ui px, which the interface scale makes larger than a logical pixel: a tree position times `layoutScale` from `/api/state?what=uiscale` (`{factor, layoutScale, pixelScale}`, every scene, all three apps) is the logical position. A click that lands on nothing still answers 200. |
 
 ---

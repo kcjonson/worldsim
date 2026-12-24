@@ -122,13 +122,15 @@ add_library(world-sim-game STATIC
     scenes/shared/LoadFailureView.cpp
     scenes/shared/SalalUi.cpp
     scenes/splash/SplashScene.cpp
-    scenes/walk/ChunkMaker.cpp
     scenes/walk/GroundSurvey.cpp
     scenes/walk/GroundTimes.cpp
     scenes/walk/TodaysGround.cpp
     scenes/walk/WalkCamera.cpp
+    scenes/walk/Walkers.cpp
+    scenes/walk/WalkGround.cpp
     scenes/walk/WalkPlanet.cpp
     scenes/walk/WalkScene.cpp
+    scenes/walk/WalkThings.cpp
     scenes/menu/MainMenuScene.cpp
     scenes/scenario-select/ScenarioSelectScene.cpp
     scenes/party-select/PartySelectScene.cpp
@@ -158,6 +160,7 @@ add_library(world-sim-game STATIC
     scenes/game/dev/GpuHold.cpp
     scenes/game/dev/GpuHoldCommand.cpp
     scenes/game/dev/GroundRefusal.cpp
+    scenes/game/dev/UnmadeGround.cpp
     scenes/game/dev/ItemsStateJson.cpp
     scenes/game/dev/DevCoordinate.cpp
     scenes/game/dev/TestBase.cpp
@@ -246,6 +249,7 @@ if(BUILD_TESTING)
         scenes/game/dev/RoomStateJson.test.cpp
         scenes/game/dev/SightJson.test.cpp
         scenes/game/dev/TestBase.test.cpp
+        scenes/game/dev/UnmadeGround.test.cpp
         scenes/game/dev/ViewConfigCommand.test.cpp
         scenes/game/dev/WallViewCommand.test.cpp
         scenes/game/dev/WorkPriorityCommand.test.cpp

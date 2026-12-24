@@ -200,7 +200,7 @@ namespace queries {
 		/// measured from anywhere else.
 		struct CellFrame {
 			world::WorldCell center;
-			glm::vec2		 inside{0.0F, 0.0F}; // the origin from its cell's south-west corner, each in [0, 16)
+			glm::vec2		 inside{0.0F, 0.0F}; // the origin from its cell's north-west corner, each in [0, 16)
 
 			CellFrame() = default;
 

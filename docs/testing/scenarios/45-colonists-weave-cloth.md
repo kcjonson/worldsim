@@ -9,9 +9,9 @@ A colonist makes a Loom at a Workbench, sets it up where the player places it, a
 
 ## Preconditions
 
-Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings` (RelWithDebInfo), dev server on 127.0.0.1:8081, or the port given with `--http-port`; `<PORT>` below is that port. Then `curl.exe "http://127.0.0.1:<PORT>/api/dev/reveal?on=1"` and `time?speed=0`.
+Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings` (RelWithDebInfo), dev server on 127.0.0.1:8081, or the port given with `--http-port`; `<PORT>` below is that port. Then `curl.exe "http://127.0.0.1:<PORT>/api/dev/reveal?on=1"` and `time?speed=0`. The crew lands east of the river and the bench is west of it, so teleport Bob across: `teleport?colonist=<bob>&to=-23,-29`.
 
-WX,WY is open ground beside Bob, (-20, -32) at the Quick Start landing. A spawn is `/api/dev/spawn?def=<def>&at=<x>,<y>&n=1&scatter=0&turn=<degrees>`; a gift is `/api/dev/give?material=<item>&n=<count>&where=<loose|storage>&at=<x>,<y>`. Pixel positions come from `/api/ui/tree` times `layoutScale` from `/api/state?what=uiscale`.
+WX,WY is open ground, (-24, -27) at the Quick Start landing. A spawn is `/api/dev/spawn?def=<def>&at=<x>,<y>&n=1&scatter=0&turn=<degrees>`; a gift is `/api/dev/give?material=<item>&n=<count>&where=<loose|storage>&at=<x>,<y>`. Pixel positions come from `/api/ui/tree` times `layoutScale` from `/api/state?what=uiscale`.
 
 ---
 
