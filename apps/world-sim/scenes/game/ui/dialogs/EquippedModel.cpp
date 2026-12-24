@@ -212,7 +212,8 @@ namespace world_sim {
 				issues[index] = outfits::describe(*notWorn, asked, owner != nullptr ? owner->name : "somebody");
 				box.hasIssue = true;
 				isMissing = notWorn->why == outfits::WhyNot::NoneInColony || notWorn->why == outfits::WhyNot::SomebodyElses ||
-							notWorn->why == outfits::WhyNot::TooFar;
+							notWorn->why == outfits::WhyNot::TooFar || notWorn->why == outfits::WhyNot::Unseen ||
+							notWorn->why == outfits::WhyNot::OutOfReach;
 			}
 			if (worn[index].empty()) {
 				box.isEmpty = true;

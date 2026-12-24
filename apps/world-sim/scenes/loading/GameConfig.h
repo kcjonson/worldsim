@@ -11,6 +11,7 @@
 #include <ecs/NeedLevels.h>
 #include <ecs/WildAnimals.h>
 #include <outfits/ClothingConditions.h>
+#include <outfits/OutfitWeights.h>
 
 #include <filesystem>
 #include <string>
@@ -34,6 +35,7 @@ namespace world_sim {
 		conditions::RowConditions rowConditions;
 		/// The conditions that can trigger an outfit, written in the rules' vocabulary.
 		outfits::ClothingConditions clothingConditions;
+		outfits::OutfitWeights		outfitWeights;
 		std::vector<std::string>  errors;
 	};
 

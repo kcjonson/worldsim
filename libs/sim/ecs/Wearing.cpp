@@ -36,7 +36,7 @@ namespace ecs {
 		return off;
 	}
 
-	std::vector<Goods> putOn(World& world, EntityID colonist, Goods garment, const std::string& putOnFor) {
+	std::vector<Goods> putOn(World& world, EntityID colonist, Goods garment, const outfits::PutOnFor& putOnFor) {
 		std::vector<Goods> off;
 		auto*			   inventory = world.getComponent<Inventory>(colonist);
 		if (inventory == nullptr || !world.hasComponent<Colonist>(colonist) || garment.uniqueItems().size() != 1 || garmentDefOf(garment.defName()) == nullptr) {
@@ -69,7 +69,7 @@ namespace ecs {
 		Goods off = liftFrom(*worn, 1);
 		inventory->worn.erase(worn);
 		if (auto* thing = world.getComponent<UniqueItem>(garment)) {
-			thing->putOnFor.clear();
+			thing->putOnFor = {};
 		}
 		return off;
 	}

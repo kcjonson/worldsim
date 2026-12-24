@@ -1376,7 +1376,9 @@ namespace ecs {
 	}
 
 	AIDecisionSystem::StepOutlook
-	AIDecisionSystem::outlookOnFetching(const ChainDecision& decision, const ClothesStep& step, bool last, ChainOffer& offer) {
+	AIDecisionSystem::outlookOnFetching(
+		const ChainDecision& decision, const ClothesStep& step, const std::optional<ItemWhere>& where, bool last, ChainOffer& offer
+	) {
 		constexpr StepOutlook kOver{StepOutlook::Kind::Over};
 		constexpr StepOutlook kNotNow{StepOutlook::Kind::NotNow};
 		const ChainProgress&  running = decision.currentTask.chain;
@@ -1389,7 +1391,6 @@ namespace ecs {
 		if (!world->isAlive(step.item)) {
 			return {.givenUp = "it is gone"};
 		}
-		const std::optional<ItemWhere> where = findItem(*world, step.item);
 		if (!mayTake(*world, decision.entity, step.item) ||
 			(where.has_value() && where->holder != decision.entity && world->hasComponent<Colonist>(where->holder))) {
 			return {.givenUp = "it is somebody else's now"};
@@ -1397,7 +1398,7 @@ namespace ecs {
 		if ((where.has_value() && where->holder == decision.entity && where->place == ItemPlace::Worn) || (has && step.kind == ClothesStep::Kind::TakeBack)) {
 			return kOver;
 		}
-		const std::optional<ChainTarget> target = targetOfItem(*world, m_registry, decision.entity, step.item);
+		const std::optional<ChainTarget> target = targetOfItem(*world, m_registry, decision.entity, step.item, where);
 		// On its way between two places, or another has claimed it.
 		if (!target.has_value() || m_claims.useHolder(ClaimTarget::entity(step.item), ClaimExclusion::of(decision.currentTask)).has_value()) {
 			return kNotNow;
@@ -1433,7 +1434,7 @@ namespace ecs {
 		if (where.has_value() && where->holder != decision.entity && world->hasComponent<Inventory>(where->holder)) {
 			return {}; // it is in storage
 		}
-		const StepOutlook fetching = outlookOnFetching(decision, step, last, offer);
+		const StepOutlook fetching = outlookOnFetching(decision, step, where, last, offer);
 		if (fetching.kind != StepOutlook::Kind::Offered) {
 			return fetching;
 		}
@@ -1490,8 +1491,7 @@ namespace ecs {
 		const Task&			   task = decision.currentTask;
 		std::optional<uint8_t> sleep = task.chain.active() && task.boundForSleep ? std::optional(task.rankedTier(m_rungs.idle)) : std::nullopt;
 		for (const EvaluatedOption& option : trace.options) {
-			if (option.status == OptionStatus::Available && option.chainOffer < chainOffers.size() &&
-				decision.actions->sleepsFrom(chainOffers[option.chainOffer].chain, 0, 0)) {
+			if (isSleepOnOffer(decision, option)) {
 				sleep = std::min(sleep.value_or(option.tier), option.tier);
 			}
 		}
@@ -1523,22 +1523,33 @@ namespace ecs {
 		const Task&							 task = decision.currentTask;
 		const ChainEntryKind				 at = task.chain.active() ? task.chain.entryKind : ChainEntryKind::None;
 		const bool between = at == ChainEntryKind::None || at == ChainEntryKind::Idle || at == ChainEntryKind::Change || task.boundForSleep;
-		if (!between || world->hasComponent<PlayerOrder>(decision.entity) || staysForSleep(decision, trace)) {
+		// Goods still on their way somewhere, or a crate, are seen to first, but by somebody with their pack on.
+		// Goods whose claims ended count as such while bringing them in is what he would do next, and not once he is changing.
+		const bool holdsGoods = task.suspended.has_value() || !task.abandoned.empty();
+		const std::optional<EvaluatedOption> next = holdsGoods && at != ChainEntryKind::Change ? bestOption(decision, trace) : std::nullopt;
+		const bool midJob = isMidJob(decision, next.has_value() && next->chainOffer < chainOffers.size() && chainOffers[next->chainOffer].carriesIn);
+		// What they put on for the night goes on ahead of the sleep it is for, whatever job that sleep takes them off.
+		std::optional<uint8_t> bedtime;
+		if (std::ranges::any_of(change->steps, &ClothesStep::beforeBed) && !task.boundForSleep && !midJob) {
+			bedtime = sleepComesFirst(decision, trace);
+			bedtime = bedtime > m_rungs.criticalNeed ? bedtime : std::nullopt;
+		}
+		if (world->hasComponent<PlayerOrder>(decision.entity) || (!bedtime.has_value() && (!between || staysForSleep(decision, trace)))) {
 			return;
 		}
-		// Goods still on their way somewhere, or a crate, are a job half done: they are seen to first, but by somebody with
-		// their pack on.
-		const bool midJob = task.suspended.has_value() || !task.abandoned.empty() || taskCargo(task) > 0 ||
-							decision.inventory.carryingPackagedEntity.has_value();
 		for (std::size_t index = 0; index < change->steps.size();) {
 			const ClothesStep& step = change->steps[index];
+			if (step.beforeBed != bedtime.has_value()) {
+				++index;
+				continue;
+			}
 			const bool		   last = index + 1 == change->steps.size();
 			ChainOffer		   offer{.kind = ChainEntryKind::Change};
 			StepOutlook		   outlook;
 			switch (step.kind) {
 				case ClothesStep::Kind::PutOn:
 					offer.chain = row.putOn.handle;
-					outlook = outlookOnFetching(decision, step, last, offer);
+					outlook = outlookOnFetching(decision, step, findItem(*world, step.item), last, offer);
 					break;
 				case ClothesStep::Kind::TakeOff:
 					offer.chain = row.takeOff.handle;
@@ -1557,7 +1568,7 @@ namespace ecs {
 					break;
 				case ClothesStep::Kind::TakeBack:
 					offer.chain = row.takeBack.handle;
-					outlook = outlookOnFetching(decision, step, last, offer);
+					outlook = outlookOnFetching(decision, step, findItem(*world, step.item), last, offer);
 					break;
 			}
 			if (outlook.kind == StepOutlook::Kind::Over) {
@@ -1577,7 +1588,8 @@ namespace ecs {
 			const auto		stableKey = static_cast<uint64_t>(offer.target.uniqueItem);
 			const bool		waits = midJob && !step.laidBy;
 			EvaluatedOption option;
-			option.tier = waits ? m_rungs.idle : row.rung;
+			option.tier = waits ? m_rungs.idle : bedtime.value_or(row.rung);
+			option.beforeSleep = bedtime.has_value();
 			option.orderRank = waits ? kAboveIdleRows : uint8_t{0};
 			option.reason = changing.label;
 			offerChain(decision, std::move(offer), option, stableKey, trace);

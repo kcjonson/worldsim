@@ -49,8 +49,6 @@ add_library(world-sim-game STATIC
     scenes/game/ui/models/ResourcesModel.cpp
     scenes/game/ui/models/OwnedElsewhereModel.cpp
     scenes/game/ui/models/ThoughtLogModel.cpp
-    # Game scene UI - clothing
-    scenes/game/ui/clothing/CopyClothingMenu.cpp
     # Game scene UI - dialogs
     scenes/game/ui/dialogs/ColonistDetailsDialog.cpp
     scenes/game/ui/dialogs/ColonistDetailsModel.cpp
@@ -145,6 +143,7 @@ add_library(world-sim-game STATIC
     scenes/game/dev/CameraCommand.cpp
     scenes/game/dev/CameraStateJson.cpp
     scenes/game/dev/ChunkMemoryJson.cpp
+    scenes/game/dev/ClothingCommand.cpp
     scenes/game/dev/ConstructionStateJson.cpp
     scenes/game/dev/DevCommandHandler.cpp
     scenes/game/dev/DevJson.cpp
@@ -160,7 +159,6 @@ add_library(world-sim-game STATIC
     scenes/game/dev/GpuHoldCommand.cpp
     scenes/game/dev/GroundRefusal.cpp
     scenes/game/dev/ItemsStateJson.cpp
-    scenes/game/dev/OutfitCommand.cpp
     scenes/game/dev/DevCoordinate.cpp
     scenes/game/dev/TestBase.cpp
     scenes/game/dev/ViewConfigCommand.cpp
@@ -232,6 +230,7 @@ if(BUILD_TESTING)
         scenes/game/dev/CameraCommand.test.cpp
         scenes/game/dev/CameraStateJson.test.cpp
         scenes/game/dev/ChunkMemoryJson.test.cpp
+        scenes/game/dev/ClothingCommand.test.cpp
         scenes/game/dev/ConstructionStateJson.test.cpp
         scenes/game/dev/DevJson.test.cpp
         scenes/game/dev/DevParams.test.cpp
@@ -241,7 +240,6 @@ if(BUILD_TESTING)
         scenes/game/dev/GarmentMoves.test.cpp
         scenes/game/dev/GiveShortfall.test.cpp
         scenes/game/dev/ItemsStateJson.test.cpp
-        scenes/game/dev/OutfitCommand.test.cpp
         scenes/game/dev/GpuHoldCommand.test.cpp
         scenes/game/dev/GroundRefusal.test.cpp
         scenes/game/dev/DevCoordinate.test.cpp

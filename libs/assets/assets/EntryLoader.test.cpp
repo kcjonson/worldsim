@@ -162,7 +162,7 @@ namespace {
   <action id="undress" on="armour" seconds="1" interruptable="true"><undress/></action>
   <action id="stow" seconds="1" interruptable="false"><put/></action>)";
 	constexpr const char* kChange =
-		R"(<changeClothes putOn="dress" takeOff="undress" putAway="stow" takeBack="regain" rung="idle" putAwayWithin="9"/>)";
+		R"(<changeClothes putOn="dress" takeOff="undress" putAway="stow" takeBack="regain" rung="idle" putAwayWithin="9" stretchHours="4" stretchWithin="50" idleHours="1" replacesWithin="0.25" lookAgainHours="2"/>)";
 
 	constexpr const char* kIdleSample = R"(<idle chain="go_there"/>
   <chain id="go_there"><go query="spot"/></chain>
@@ -823,14 +823,14 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		 "<think> to=\"target\" or to=\"witnesses\" outside a fetch"},
 		{R"(<chain id="c"><go to="target" follow="no"/></chain>)", "<chain id=\"c\"> step 1 <go> follow must be true or false, got \"no\""},
 		// A change of clothes names four chains and a rung, one to a behavior.
-		{std::string(kChangeChains) + R"(<changeClothes putOn="dress" takeOff="undress" takeBack="regain" rung="idle" putAwayWithin="9"/>)",
+		{std::string(kChangeChains) + R"(<changeClothes putOn="dress" takeOff="undress" takeBack="regain" rung="idle" putAwayWithin="9" stretchHours="4" stretchWithin="50" idleHours="1" replacesWithin="0.25" lookAgainHours="2"/>)",
 		 "<behavior id=\"sample\"> <changeClothes> putAway is missing"},
-		{std::string(kChangeChains) + R"(<changeClothes putOn="dres" takeOff="undress" putAway="stow" takeBack="regain" rung="idle" putAwayWithin="9"/><need id="n" label="N" seek="3" urgent="2" critical="1"><drains perGameMinute="1"/><satisfiedBy chain="dress"/></need>)",
+		{std::string(kChangeChains) + R"(<changeClothes putOn="dres" takeOff="undress" putAway="stow" takeBack="regain" rung="idle" putAwayWithin="9" stretchHours="4" stretchWithin="50" idleHours="1" replacesWithin="0.25" lookAgainHours="2"/><need id="n" label="N" seek="3" urgent="2" critical="1"><drains perGameMinute="1"/><satisfiedBy chain="dress"/></need>)",
 		 "<behavior id=\"sample\"> <changeClothes> putOn \"dres\" names no chain"},
-		{std::string(kChangeChains) + R"(<changeClothes putOn="dress" takeOff="undress" putAway="stow" takeBack="regain" rung="low" putAwayWithin="9"/>)",
+		{std::string(kChangeChains) + R"(<changeClothes putOn="dress" takeOff="undress" putAway="stow" takeBack="regain" rung="low" putAwayWithin="9" stretchHours="4" stretchWithin="50" idleHours="1" replacesWithin="0.25" lookAgainHours="2"/>)",
 		 "<behavior id=\"sample\"> <changeClothes> rung must be a rung of the ladder (survival, critical_need, low_mood, player_order, urgent_need, "
 		 "own_unfinished_work, committed_work, ordinary_need, opportunistic_work, idle), got \"low\""},
-		{std::string(kChangeChains) + R"(<changeClothes putOn="dress" takeOff="undress" putAway="stow" takeBack="regain" rung="idle" putAwayWithin="0"/>)",
+		{std::string(kChangeChains) + R"(<changeClothes putOn="dress" takeOff="undress" putAway="stow" takeBack="regain" rung="idle" putAwayWithin="0" stretchHours="4" stretchWithin="50" idleHours="1" replacesWithin="0.25" lookAgainHours="2"/>)",
 		 "<behavior id=\"sample\"> <changeClothes> putAwayWithin must be a number above 0, got \"0\""},
 		{std::string(kChangeChains) + kChange + kChange, "<behavior id=\"sample\"> has more than one <changeClothes>; a behavior holds one"},
 		// A weight's multiplier is bounded, so a per row raised to its term's value stays a number a draw is made over.
@@ -1982,6 +1982,8 @@ TEST_F(CreatureLoaderTest, ACreatureChangesItsClothesOneWay) {
 	EXPECT_EQ(row->putAway.handle, loaded.library.findChain("common/stow"));
 	EXPECT_EQ(row->takeBack.handle, loaded.library.findChain("common/regain"));
 	EXPECT_FLOAT_EQ(row->putAwayWithin, 9.0F);
+	EXPECT_FLOAT_EQ(row->replacesWithin, 0.25F);
+	EXPECT_FLOAT_EQ(row->lookAgainHours, 2.0F);
 
 	write("config/behaviors/herbivore/dressing.xml", "<behavior id=\"dressing\">" + changing);
 	cow(R"(<creature mood="false"><behavior id="common/dressing"/><behavior id="herbivore/dressing"/></creature>)");

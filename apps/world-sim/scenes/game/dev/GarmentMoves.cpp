@@ -4,6 +4,7 @@
 
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
+#include <ecs/ColonyClothing.h>
 #include <ecs/Goods.h>
 #include <ecs/StorageChanges.h>
 #include <ecs/UniqueItems.h>
@@ -138,6 +139,7 @@ namespace world_sim {
 		if (storage) {
 			ecs::storageChanged(world);
 		}
+		ecs::garmentMoved(world, garment);
 		return {};
 	}
 
