@@ -109,6 +109,12 @@ add_library(world-sim-game STATIC
     scenes/shared/LoadFailureView.cpp
     scenes/shared/SalalUi.cpp
     scenes/splash/SplashScene.cpp
+    scenes/walk/ChunkMaker.cpp
+    scenes/walk/GroundTimes.cpp
+    scenes/walk/TodaysGround.cpp
+    scenes/walk/WalkCamera.cpp
+    scenes/walk/WalkPlanet.cpp
+    scenes/walk/WalkScene.cpp
     scenes/menu/MainMenuScene.cpp
     scenes/scenario-select/ScenarioSelectScene.cpp
     scenes/party-select/PartySelectScene.cpp
