@@ -258,7 +258,7 @@ namespace construction {
 			if (record.state != FoundationState::Built || !structure.holdsFoundation(record.id)) {
 				continue;
 			}
-			if (std::optional<geometry::Ring> outline = inFrame(frame, record.ring)) {
+			if (std::optional<geometry::Ring> outline = inFrame(frame, world, record)) {
 				built.push_back(&record);
 				outlines.push_back(std::move(*outline));
 			}

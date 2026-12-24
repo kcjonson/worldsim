@@ -212,8 +212,8 @@ namespace construction {
 		const WallStand rightStand{.midpoint = leftStand.midpoint, .outward = -left, .halfThicknessMeters = halfThickness, .halfLengthMeters = halfLength};
 		sides = {leftStand, rightStand};
 		frame = builtClosures.frame();
-		const std::optional<geometry::Vec2i64> firstMm = inFrame(frame, first->point);
-		const std::optional<geometry::Vec2i64> secondMm = inFrame(frame, second->point);
+		const std::optional<geometry::Vec2i64> firstMm = inFrame(frame, world, *first);
+		const std::optional<geometry::Vec2i64> secondMm = inFrame(frame, world, *second);
 		if (!firstMm || !secondMm) {
 			return;
 		}

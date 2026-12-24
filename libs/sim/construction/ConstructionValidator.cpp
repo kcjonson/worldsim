@@ -138,7 +138,7 @@ namespace construction {
 		bool acrossASeam(const ConstructionWorld& world, const world::Frame& frame, FoundationId host, FoundationId other) {
 			const Foundation* first = world.get(host);
 			const Foundation* second = world.get(other);
-			return first != nullptr && second != nullptr && areSeamPartners(frame, *first, *second);
+			return first != nullptr && second != nullptr && areSeamPartners(frame, world, *first, *second);
 		}
 
 		// Whether any of `added` comes within `clearanceMm` of a wall of `world` across a seam. The foundations meeting
@@ -198,10 +198,10 @@ namespace construction {
 			const Foundation* own = world.get(host);
 			const Foundation*  other = world.get(neighbour);
 			const std::int64_t reach = halfThicknessMm + snap_guides::kFlushInsetSafetyMm + kSeamSlackMm;
-			if (own == nullptr || other == nullptr || !areSeamPartners(frame, *own, *other)) {
+			if (own == nullptr || other == nullptr || !areSeamPartners(frame, world, *own, *other)) {
 				return false;
 			}
-			const std::optional<geometry::Ring> outline = inFrame(frame, other->ring);
+			const std::optional<geometry::Ring> outline = inFrame(frame, world, *other);
 			return outline && geometry::vertexTouchesRing(point, *outline, reach);
 		}
 
@@ -222,6 +222,7 @@ namespace construction {
 			const WallSegment* wall = nullptr;
 			geometry::Vec2i64  start;
 			geometry::Vec2i64  end;
+			geometry::Vec2i64  lineDirection; // of the wall it was drawn as
 			std::int64_t	   halfThicknessMm = 0;
 			geometry::Ring	   band;
 			bool			   startFree = false;
@@ -486,7 +487,7 @@ namespace construction {
 					return false;
 				}
 				const double angle = angleBetweenDegrees(
-					millimetersBetween(one.wall->lineStart, one.wall->lineEnd), millimetersBetween(other.wall->lineStart, other.wall->lineEnd)
+					one.lineDirection, other.lineDirection
 				);
 				if (tighterThanJunction(std::min(angle, 180.0 - angle), constraints_)) {
 					return true;
@@ -645,7 +646,7 @@ namespace construction {
 			if (wall == nullptr || type == nullptr) {
 				return false;
 			}
-			const geometry::Vec2i64 direction = millimetersBetween(world.getVertex(wall->v0)->point, world.getVertex(wall->v1)->point);
+			const geometry::Vec2i64 direction = world.getVertex(wall->v1)->millimeters - world.getVertex(wall->v0)->millimeters;
 			const double			length = std::sqrt(geometry::dot(direction, direction).toDouble());
 			const double			reach = (static_cast<double>(type->widthMeters) / 2.0 + marginMeters) * static_cast<double>(geometry::kMillimetersPerMeter);
 			const double			centre = static_cast<double>(opening.t) * length;
@@ -856,7 +857,7 @@ namespace construction {
 			const Vertex*			wallStart = world.getVertex(wall->v0);
 			const Vertex*			wallEnd = world.getVertex(wall->v1);
 			const geometry::Vec2i64 spanAlong = spanEnd - spanStart;
-			const geometry::Vec2i64 wallAlong = millimetersBetween(wallStart->point, wallEnd->point);
+			const geometry::Vec2i64 wallAlong = wallEnd->millimeters - wallStart->millimeters;
 			const double			spanLength = std::sqrt(geometry::dot(spanAlong, spanAlong).toDouble());
 			const double			wallLength = std::sqrt(geometry::dot(wallAlong, wallAlong).toDouble());
 			const double			sine = std::abs(geometry::cross(spanAlong, wallAlong).toDouble()) / (spanLength * wallLength);
@@ -1019,7 +1020,8 @@ namespace construction {
 			}
 			return walls;
 		}
-		const world::Frame					frame = ringFrame(outline);
+		const Foundation*					foundation = world.get(host);
+		const world::Frame					frame = foundation != nullptr ? world.structureFrame(foundation->structure) : ringFrame(outline);
 		const std::optional<geometry::Ring> outlineInFrame = inFrame(frame, outline);
 		for (const WallSegment& wall : world.segments()) {
 			if (wall.hostFoundation != host) {
@@ -1030,8 +1032,8 @@ namespace construction {
 			if (start == nullptr || end == nullptr) {
 				continue;
 			}
-			const std::optional<geometry::Vec2i64> startInFrame = inFrame(frame, start->point);
-			const std::optional<geometry::Vec2i64> endInFrame = inFrame(frame, end->point);
+			const std::optional<geometry::Vec2i64> startInFrame = inFrame(frame, world, *start);
+			const std::optional<geometry::Vec2i64> endInFrame = inFrame(frame, world, *end);
 			if (!outlineInFrame || !startInFrame || !endInFrame ||
 				!bandContainedInRing(*startInFrame, *endInFrame, halfThicknessMm(wall), *outlineInFrame)) {
 				walls.push_back(wall.id);
@@ -1230,7 +1232,7 @@ namespace construction {
 			if (other.id == ignore) {
 				continue;
 			}
-			const std::optional<geometry::Ring> otherRing = inFrame(frame_, other.ring);
+			const std::optional<geometry::Ring> otherRing = inFrame(frame_, *world_, other);
 			if (!otherRing) {
 				continue;
 			}
@@ -1246,17 +1248,16 @@ namespace construction {
 
 	ValidationResult ConstructionValidator::checkClearOfRemovals(const geometry::Ring& ring, FoundationId changing) const {
 		const Foundation*					edited = world_->get(changing);
-		const std::optional<geometry::Ring> editedRing = edited != nullptr ? inFrame(frame_, edited->ring) : std::nullopt;
+		const std::optional<geometry::Ring> editedRing = edited != nullptr ? inFrame(frame_, *world_, *edited) : std::nullopt;
 		for (const FloorRemoval& removal : world_->removals()) {
 			const Foundation* target = world_->get(removal.target);
 			if (removal.target == changing || target == nullptr) {
 				continue;
 			}
-			const std::optional<geometry::Ring> piece = inFrame(frame_, removal.piece);
-			const std::optional<geometry::Ring> outline = inFrame(frame_, removal.outline);
-			const std::optional<geometry::Ring> targetRing = inFrame(frame_, target->ring);
-			if (piece && outline && targetRing &&
-				touchesRemovedPart(ring, editedRing ? &*editedRing : nullptr, *piece, *outline, *targetRing)) {
+			const std::optional<RemovalInFrame> removed = inFrame(frame_, *world_, removal);
+			const std::optional<geometry::Ring> targetRing = inFrame(frame_, *world_, *target);
+			if (removed && targetRing &&
+				touchesRemovedPart(ring, editedRing ? &*editedRing : nullptr, removed->piece, removed->outline, *targetRing)) {
 				return {ValidationCode::BeingRemoved, 0, 0, 0.0};
 			}
 		}
@@ -1309,7 +1310,7 @@ namespace construction {
 	ValidationResult
 	ConstructionValidator::validateModifyPoint(FoundationId targetId, const geometry::Ring& pointsMm, geometry::Vec2i64 candidateMm) const {
 		const Foundation*					target = world_->get(targetId);
-		const std::optional<geometry::Ring> targetRing = target != nullptr ? inFrame(frame_, target->ring) : std::nullopt;
+		const std::optional<geometry::Ring> targetRing = target != nullptr ? inFrame(frame_, *world_, *target) : std::nullopt;
 		if (!targetRing) {
 			return {ValidationCode::FoundationNotFound, 0, 0, 0.0};
 		}
@@ -1380,7 +1381,7 @@ namespace construction {
 		}
 
 		const Foundation*					target = world_->get(targetId);
-		const std::optional<geometry::Ring> targetRing = inFrame(frame_, target->ring);
+		const std::optional<geometry::Ring> targetRing = inFrame(frame_, *world_, *target);
 		if (!targetRing) {
 			return rejectCode(ValidationCode::FoundationNotFound);
 		}
@@ -1462,7 +1463,7 @@ namespace construction {
 			return true; // no host to contain the wall (freestanding, future tool)
 		}
 		const Foundation*					f = world_->get(host);
-		const std::optional<geometry::Ring> ring = f != nullptr ? inFrame(frame_, f->ring) : std::nullopt;
+		const std::optional<geometry::Ring> ring = f != nullptr ? inFrame(frame_, *world_, *f) : std::nullopt;
 		return ring && bandContainedInRing(a, b, halfThicknessMillimeters, *ring);
 	}
 
@@ -1572,7 +1573,7 @@ namespace construction {
 		const geometry::Vec2i64		 end = b;
 		const std::vector<AddedWall> added{{.start = start, .end = end, .halfThicknessMm = thickness.halfThicknessMm, .host = host}};
 		ConstructionWorld			 trial = *world_;
-		if (!trial.commitSegment(frame_.point(start), frame_.point(end), thickness.material, thickness.name, host, trial.version()).ok()) {
+		if (!trial.commitSegment(frame_, start, end, thickness.material, thickness.name, host, trial.version()).ok()) {
 			return {};
 		}
 		if (!checkWallClearance(trial, added).ok()) {
@@ -1786,9 +1787,8 @@ namespace construction {
 		for (const WallSegment& segment : after.segments()) {
 			const Vertex*						   start = after.getVertex(segment.v0);
 			const Vertex*						   end = after.getVertex(segment.v1);
-			const std::optional<geometry::Vec2i64> startInFrame = start != nullptr ? inFrame(frame_, start->point) : std::nullopt;
-			const std::optional<geometry::Vec2i64> endInFrame = end != nullptr ? inFrame(frame_, end->point) : std::nullopt;
-			if (!startInFrame || !endInFrame || !withinReachOfAnAddedWall(*startInFrame, *endInFrame)) {
+			const std::optional<WallInFrame>	   wall = inFrame(frame_, after, segment);
+			if (!wall || !withinReachOfAnAddedWall(wall->start, wall->end)) {
 				continue;
 			}
 			const assets::ThicknessPreset* preset = registry.getThicknessPreset(segment.material, segment.thicknessPreset);
@@ -1797,12 +1797,13 @@ namespace construction {
 			}
 			walls.push_back({
 				.wall = &segment,
-				.start = *startInFrame,
-				.end = *endInFrame,
+				.start = wall->start,
+				.end = wall->end,
+				.lineDirection = wall->lineEnd - wall->lineStart,
 				.halfThicknessMm = preset->halfThicknessMm,
 				.startFree = start->segments.size() == 1,
 				.endFree = end->segments.size() == 1,
-				.added = alongAdded(*startInFrame, *endInFrame),
+				.added = alongAdded(wall->start, wall->end),
 			});
 		}
 		// Every wall whose centre line comes within reach of an added wall's, so near enough to its band to matter.
@@ -1819,7 +1820,7 @@ namespace construction {
 			for (const VertexId vertex : {wall.v0, wall.v1}) {
 				for (const SegmentId id : after.getVertex(vertex)->segments) {
 					const WallSegment* piece = after.getSegment(id);
-					if (piece != nullptr && piece->lineStart == other.lineStart && piece->lineEnd == other.lineEnd) {
+					if (piece != nullptr && wall.structure == other.structure && piece->lineStart == other.lineStart && piece->lineEnd == other.lineEnd) {
 						return true;
 					}
 				}
@@ -2055,7 +2056,7 @@ namespace construction {
 		// A refused commit means a hard topology rule the wall validators check on their own (the segment validator's
 		// loops cover every commitSegment refusal; the point validator defers to the commit), so it is not an opening's.
 		ConstructionWorld trial = *world_;
-		if (!trial.commitSegment(frame_.point(spanStart), frame_.point(spanEnd), thickness.material, thickness.name, host, trial.version()).ok()) {
+		if (!trial.commitSegment(frame_, spanStart, spanEnd, thickness.material, thickness.name, host, trial.version()).ok()) {
 			return {};
 		}
 		// A shortfall of a few micrometres is float round-off from the split's rescale of t, not a lost margin: its

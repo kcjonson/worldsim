@@ -290,7 +290,7 @@ namespace world_sim {
 		// gate, which checks only the ground an addition adds (its piece).
 		if (activeTool_ == ToolKind::FoundationModify) {
 			const auto*							 target = constructionWorld_.get(modifyTarget_);
-			const std::optional<geometry::Ring> ring = target != nullptr ? ec::inFrame(frame_, target->ring) : std::nullopt;
+			const std::optional<geometry::Ring> ring = target != nullptr ? ec::inFrame(frame_, constructionWorld_, *target) : std::nullopt;
 			if (ring && geometry::pointInPolygon(ec::nearestMillimeter(p), *ring) != geometry::PointInPolygon::Outside) {
 				return true;
 			}
@@ -318,7 +318,7 @@ namespace world_sim {
 	std::optional<cedar::Vec2> DrawingSystem::followPointer(world::WorldPoint pointer) {
 		const bool gesture = !points_.empty() || rectangleGesture_.pending();
 		if (!gesture) {
-			const world::Frame at = world::Frame::at(pointer);
+			const world::Frame at = constructionWorld_.frameAt(pointer);
 			if (!(at == frame_)) {
 				frame_ = at;
 				snapMemoValid_ = false;
@@ -1132,7 +1132,7 @@ namespace world_sim {
 			return;
 		}
 
-		const auto commit = constructionWorld_.commitFoundation(frame_.ring(ec::nearestMillimeters(closingShape())), activeMaterial_);
+		const auto commit = constructionWorld_.commitFoundation(frame_, ec::nearestMillimeters(closingShape()), activeMaterial_);
 		if (!commit.ok()) {
 			// The structural/overlap reject path: surface it plainly. The validator
 			// already gates most of these, so this catches the rare race / rounding.
@@ -1306,7 +1306,7 @@ namespace world_sim {
 
 		// The remainder keeps exactly what sizeFoundation gives its outline; the order holds the rest, so the
 		// target's teardown later and the order's salvage now refund each share once.
-		const auto				remainderArea = static_cast<float>(geometry::signedAreaSquareMeters(ec::ringFrame(removal->outline).millimeters(removal->outline)));
+		const auto				remainderArea = static_cast<float>(geometry::signedAreaSquareMeters(removal->outlineMillimeters));
 		const FoundationSizing	remainder = sizeFoundation(remainderArea, target->material);
 		ecs::StructureBlueprint order;
 		order.phase = ecs::StructureBlueprint::BuildPhase::Complete;
@@ -1608,15 +1608,16 @@ namespace world_sim {
 
 	DrawingSystem::FoundationModifyOutcome
 	DrawingSystem::applyModify(ec::FoundationId target, const std::vector<world::WorldPoint>& chain, bool subtract) {
-		// The two ends land on the target as the tool lands them, once, and the chain is judged in millimetres, in a
-		// frame at its first point (the tool's frame follows its pointer).
+		// The two ends land on the target as the tool lands them, once, and the chain is judged in the target's
+		// structure's millimetres.
 		if (chain.empty()) {
 			// No chain to read: validateModify refuses it, in any frame.
 			const world::Frame frame{world::ChunkCoordinate{}};
 			const construction::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), constructionWorld_, frame, placedItems());
 			return applyValidatedModify(target, frame, 0, validator.validateModify(target, {}, subtract, foundationBlueprint(target)));
 		}
-		const world::Frame frame = world::Frame::at(chain.front());
+		const auto*		   edited = constructionWorld_.get(target);
+		const world::Frame frame = edited != nullptr ? constructionWorld_.structureFrame(edited->structure) : constructionWorld_.frameAt(chain.front());
 		geometry::Ring	   chainMm;
 		chainMm.reserve(chain.size());
 		for (const world::WorldPoint& point : chain) {
@@ -1649,7 +1650,7 @@ namespace world_sim {
 		const auto* foundation = constructionWorld_.get(target);
 		if (foundation->state == ec::FoundationState::Built && result.subtract) {
 			// The built outline stays as it is until the order's floor work is done.
-			const ec::RemovalCommitResult removal = constructionWorld_.commitRemoval(target, frame.ring(result.piece), frame.ring(result.outline));
+			const ec::RemovalCommitResult removal = constructionWorld_.commitRemoval(target, frame, result.piece, result.outline);
 			if (!removal.ok()) {
 				outcome.reason = removalRefusal(removal.status);
 				return outcome;
@@ -1665,7 +1666,7 @@ namespace world_sim {
 			takeDownWalls(result);
 		} else if (foundation->state == ec::FoundationState::Built) {
 			// The built outline stays as it is; the merge finds the stretch the piece shares with it.
-			const ec::CommitResult extension = constructionWorld_.commitExtension(target, frame.ring(result.piece));
+			const ec::CommitResult extension = constructionWorld_.commitExtension(target, frame, result.piece);
 			if (!extension.ok()) {
 				outcome.reason = "extension rejected";
 				return outcome;
@@ -1674,7 +1675,7 @@ namespace world_sim {
 			outcome.entity = spawnBlueprintEntity(extension.id);
 		} else {
 			const float areaBefore = constructionWorld_.areaSquareMeters(target);
-			if (constructionWorld_.reshapeFoundation(target, frame.ring(result.outline)) != ec::CommitStatus::Ok) {
+			if (constructionWorld_.reshapeFoundation(target, frame, result.outline) != ec::CommitStatus::Ok) {
 				outcome.reason = "modify rejected";
 				return outcome;
 			}
@@ -1764,7 +1765,7 @@ namespace world_sim {
 		construction::FoundationId target, const world::Frame& frame, geometry::Vec2d pointMillimeters, const assets::SnappingConfig& snapping
 	) const {
 		const auto*							 foundation = constructionWorld_.get(target);
-		const std::optional<geometry::Ring> ring = foundation != nullptr ? ec::inFrame(frame, foundation->ring) : std::nullopt;
+		const std::optional<geometry::Ring> ring = foundation != nullptr ? ec::inFrame(frame, constructionWorld_, *foundation) : std::nullopt;
 		if (!ring) {
 			return std::nullopt;
 		}
@@ -2523,8 +2524,7 @@ namespace world_sim {
 				continue;
 			}
 			const construction::SegmentCommitResult result = into.commitSegment(
-				frame_.point(ec::nearestMillimeter(start)), frame_.point(ec::nearestMillimeter(end)), activeMaterial_, activeThicknessPreset_, host,
-				placementOrder
+				frame_, ec::nearestMillimeter(start), ec::nearestMillimeter(end), activeMaterial_, activeThicknessPreset_, host, placementOrder
 			);
 			if (!result.ok()) {
 				skip("segment rejected");
@@ -2562,8 +2562,8 @@ namespace world_sim {
 		if (pts.empty()) {
 			return outcome;
 		}
-		// The chain is read in a frame at its first point.
-		const world::Frame frame = world::Frame::at(pts.front());
+		const auto*		   floor = constructionWorld_.get(host);
+		const world::Frame frame = floor != nullptr ? constructionWorld_.structureFrame(floor->structure) : constructionWorld_.frameAt(pts.front());
 		for (std::size_t i = 0; i + 1 < pts.size(); ++i) {
 			const geometry::Vec2i64 qa = frame.millimeters(pts[i]);
 			const geometry::Vec2i64 qb = frame.millimeters(pts[i + 1]);
@@ -2577,7 +2577,7 @@ namespace world_sim {
 				++outcome.skippedOnRemoval;
 				continue;
 			}
-			const auto				result = constructionWorld_.commitSegment(frame.point(qa), frame.point(qb), material, thicknessPreset, host, placementOrder);
+			const auto				result = constructionWorld_.commitSegment(frame, qa, qb, material, thicknessPreset, host, placementOrder);
 			if (!result.ok()) {
 				continue;
 			}
@@ -2601,7 +2601,7 @@ namespace world_sim {
 					if (v0 == nullptr || v1 == nullptr) {
 						continue;
 					}
-					if (onEdge(frame.millimeters(v0->point)) && onEdge(frame.millimeters(v1->point))) {
+					if (onEdge(*ec::inFrame(frame, constructionWorld_, *v0)) && onEdge(*ec::inFrame(frame, constructionWorld_, *v1))) {
 						constructionWorld_.setSegmentState(id, ec::FoundationState::Built);
 					}
 				}
@@ -2627,7 +2627,7 @@ namespace world_sim {
 		}
 
 		const auto*							 foundation = constructionWorld_.get(host);
-		const std::optional<geometry::Ring> footprint = foundation != nullptr ? ec::inFrame(frame_, foundation->ring) : std::nullopt;
+		const std::optional<geometry::Ring> footprint = foundation != nullptr ? ec::inFrame(frame_, constructionWorld_, *foundation) : std::nullopt;
 		if (!footprint || footprint->size() < 2) {
 			return false;
 		}
@@ -2708,7 +2708,7 @@ namespace world_sim {
 
 		// Geometry from THIS segment's own endpoints, so a sub-segment of a split
 		// span is priced by its real length, not the whole drawn span.
-		const geometry::Vec2i64 span = ec::millimetersBetween(vert0->point, vert1->point);
+		const geometry::Vec2i64 span = vert1->millimeters - vert0->millimeters;
 		const double			dx = static_cast<double>(span.x) * 1.0e-3;
 		const double			dy = static_cast<double>(span.y) * 1.0e-3;
 		const float				lengthMeters = static_cast<float>(std::sqrt(dx * dx + dy * dy));
@@ -2737,7 +2737,7 @@ namespace world_sim {
 
 		// Its Location at the segment midpoint; the build site / haul
 		// destination centers on the wall.
-		const world::Frame at = world::Frame::at(vert0->point);
+		const world::Frame&		at = constructionWorld_.structureFrame(segment->structure);
 		const world::WorldPoint midpoint = at.point(at.metersExact(vert0->point) + glm::dvec2{dx, dy} * 0.5);
 
 		ecsWorld_->addComponent<ecs::Structure>(entity, ecs::Structure{ecs::StructureKind::Wall, segmentId});
@@ -2862,13 +2862,11 @@ namespace world_sim {
 			ecs::StructureBlueprint* blueprint;
 		};
 		std::vector<Piece> ordered;
-		// The pieces of one wall, read in a frame at the first.
-		const world::Frame frame = world::Frame::at(constructionWorld_.getVertex(constructionWorld_.getSegment(pieces.front())->v0)->point);
 		for (const ec::SegmentId id : pieces) {
 			const ec::WallSegment*	segment = constructionWorld_.getSegment(id);
-			const geometry::Vec2i64 from = frame.millimeters(constructionWorld_.getVertex(segment->v0)->point);
-			const geometry::Vec2i64 to = frame.millimeters(constructionWorld_.getVertex(segment->v1)->point);
-			const geometry::Vec2i64 line = ec::millimetersBetween(segment->lineStart, segment->lineEnd);
+			const geometry::Vec2i64 from = constructionWorld_.getVertex(segment->v0)->millimeters;
+			const geometry::Vec2i64 to = constructionWorld_.getVertex(segment->v1)->millimeters;
+			const geometry::Vec2i64 line = segment->lineEnd - segment->lineStart;
 			const bool				 alongX = std::abs(line.x) >= std::abs(line.y);
 			const bool				 fromLower = std::tie(from.x, from.y) < std::tie(to.x, to.y);
 			ordered.push_back(
@@ -3117,8 +3115,8 @@ namespace world_sim {
 
 		// Centerline world point at parameter t (lerp v0 -> v1, dequantized). This is
 		// the opening's gameplay position (haul destination / build site).
-		const world::Frame		at = world::Frame::at(vert0->point);
-		const geometry::Vec2i64 span = ec::millimetersBetween(vert0->point, vert1->point);
+		const world::Frame&		at = constructionWorld_.structureFrame(segment->structure);
+		const geometry::Vec2i64 span = vert1->millimeters - vert0->millimeters;
 		const double			t = static_cast<double>(opening->t);
 		const glm::dvec2		center =
 			at.metersExact(vert0->point) + glm::dvec2{static_cast<double>(span.x), static_cast<double>(span.y)} * (t * 1.0e-3);
@@ -3865,7 +3863,7 @@ namespace world_sim {
 			const StyleColor highlight =
 				previewStyle.guideColorMode == assets::GuideColorMode::BySource ? previewStyle.guideColorShape : previewStyle.guideColor;
 			drawRing(
-				ec::inFrame(frame_, target->ring).value_or(geometry::Ring{}),
+				ec::inFrame(frame_, constructionWorld_, *target).value_or(geometry::Ring{}),
 				toColor(highlight, previewStyle.markerOpacity),
 				previewStyle.lineWidth * kModifyTargetWidthFactor,
 				"drawing_modify_target",

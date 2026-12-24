@@ -2452,7 +2452,7 @@ namespace {
 			const geometry::Vec2i64						to = geometry::quantize(cedar::Vec2{kSlantTo.x, kSlantTo.y});
 			std::vector<const ecs::StructureBlueprint*> found;
 			for (const construction::WallSegment& wall : drawing->world().segments()) {
-				if (construction::test::millimeters(wall.lineStart) == from && construction::test::millimeters(wall.lineEnd) == to) {
+				if (construction::test::drawnLine(drawing->world(), wall)[0] == from && construction::test::drawnLine(drawing->world(), wall)[1] == to) {
 					found.push_back(seen.world.getComponent<ecs::StructureBlueprint>(wall.entity));
 				}
 			}
@@ -2545,7 +2545,7 @@ TEST_F(DrawingWallSplitTest, AnEvenSplitSharesTheSameWayWhicheverEndTheWallWasDr
 		EXPECT_GT(drawing->devCommitWalls(pointsFromLanding({{4.0F, y - 0.4F}, {4.0F, y}}), "Wood", "Standard", target, false).committed, 0);
 		ASSERT_EQ(drawing->world().getSegment(bar), nullptr) << "split";
 		for (const construction::WallSegment& wall : drawing->world().segments()) {
-			if (construction::test::millimeters(wall.lineStart).y != geometry::quantize(cedar::Vec2{0.0F, y}).y || construction::test::millimeters(wall.lineEnd).y != construction::test::millimeters(wall.lineStart).y) {
+			if (construction::test::drawnLine(drawing->world(), wall)[0].y != geometry::quantize(cedar::Vec2{0.0F, y}).y || construction::test::drawnLine(drawing->world(), wall)[1].y != construction::test::drawnLine(drawing->world(), wall)[0].y) {
 				continue;
 			}
 			const bool	   lowerPiece = std::min(construction::test::millimeters(drawing->world().getVertex(wall.v0)->point).x, construction::test::millimeters(drawing->world().getVertex(wall.v1)->point).x) == 1000;
@@ -2569,7 +2569,7 @@ TEST_F(DrawingWallSplitTest, AnEvenSplitSharesTheSameWayWhicheverEndTheWallWasDr
 		ASSERT_EQ(drawing->world().getSegment(bar), nullptr) << "split";
 		int pieces = 0;
 		for (const construction::WallSegment& wall : drawing->world().segments()) {
-			if (construction::test::millimeters(wall.lineStart) != from || construction::test::millimeters(wall.lineEnd) != to) {
+			if (construction::test::drawnLine(drawing->world(), wall)[0] != from || construction::test::drawnLine(drawing->world(), wall)[1] != to) {
 				continue;
 			}
 			++pieces;
@@ -2609,7 +2609,7 @@ TEST_F(DrawingWallSplitTest, DemolishingThePiecesOfABuiltWallReturnsNoMoreThanTh
 	EXPECT_LE(returned, wholeWall);
 	std::vector<construction::SegmentId> ids;
 	for (const construction::WallSegment& wall : drawing->world().segments()) {
-		if (construction::test::millimeters(wall.lineStart) == geometry::quantize(cedar::Vec2{kSlantFrom.x, kSlantFrom.y})) {
+		if (construction::test::drawnLine(drawing->world(), wall)[0] == geometry::quantize(cedar::Vec2{kSlantFrom.x, kSlantFrom.y})) {
 			ids.push_back(wall.id);
 		}
 	}

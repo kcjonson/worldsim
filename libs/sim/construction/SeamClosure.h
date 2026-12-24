@@ -68,7 +68,7 @@ namespace construction {
 	// Whether two foundations meet at a seam: they touch (a corner of one within kFoundationTouchToleranceMm of the
 	// other's outline, both read in `frame`) and neither is the other's pending extension, which counts as part of its
 	// target. Two the frame does not both reach do not meet.
-	[[nodiscard]] bool areSeamPartners(const world::Frame& frame, const Foundation& first, const Foundation& second);
+	[[nodiscard]] bool areSeamPartners(const world::Frame& frame, const ConstructionWorld& world, const Foundation& first, const Foundation& second);
 
 	// The foundations that meet at seams, from one pass over the foundations' bounding boxes, and how near a seam a
 	// wall stands for a closure or an unclosed pair to read it: its band's box within `reachMm` of both foundations of

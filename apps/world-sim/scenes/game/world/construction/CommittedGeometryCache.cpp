@@ -139,24 +139,14 @@ namespace world_sim {
 		};
 		const std::int64_t reach = liftMm + ec::kFoundationTouchToleranceMm;
 		for (FoundationGeom& geom : foundations_) {
-			// Read in the blueprint's structure's frame, among the built floors of that structure.
-			const ec::Foundation*	  record = world.get(geom.id);
-			const ec::StructureGroup* structure = world.structureOfFoundation(geom.id);
-			if (record == nullptr || record->ring.empty() || structure == nullptr) {
-				continue;
-			}
-			const world::Frame&					frame = structure->frame;
-			// The lines are found in the structure's frame and drawn in the ring's: whole chunks apart, exact.
-			const geometry::Vec2i64				toRingFrame = geom.frame.millimeters(frame.point(geometry::Vec2i64{0, 0}));
-			const std::optional<geometry::Ring> outline = ec::inFrame(frame, record->ring);
-			if (!outline) {
+			const ec::Foundation* record = world.get(geom.id);
+			if (record == nullptr) {
 				continue;
 			}
 			std::vector<geometry::Ring> builtOutlines;
-			for (const ec::FoundationId member : structure->foundations) {
-				const ec::Foundation* built = world.get(member);
-				if (built != nullptr && built->state == ec::FoundationState::Built && !built->ring.empty()) {
-					if (std::optional<geometry::Ring> builtOutline = ec::inFrame(frame, built->ring)) {
+			for (const ec::Foundation& built : world.foundations()) {
+				if (built.state == ec::FoundationState::Built) {
+					if (std::optional<geometry::Ring> builtOutline = ec::inFrame(geom.frame, world, built)) {
 						builtOutlines.push_back(std::move(*builtOutline));
 					}
 				}
@@ -166,7 +156,7 @@ namespace world_sim {
 				const auto [least, most] = boxOf(builtOutline);
 				builtFloors.push_back({.ring = &builtOutline, .least = least, .most = most});
 			}
-			const geometry::Ring& ring = *outline;
+			const geometry::Ring& ring = record->ringMillimeters;
 			const auto [least, most] = boxOf(ring);
 			std::vector<geometry::Ring> builtRings;
 			for (const BuiltFloor& built : builtFloors) {
@@ -205,7 +195,7 @@ namespace world_sim {
 			}
 			geom.stepLines.reserve(lines.size());
 			for (const std::array<geometry::Vec2i64, 2>& line : lines) {
-				geom.stepLines.push_back({toMeters(line[0] + toRingFrame), toMeters(line[1] + toRingFrame)});
+				geom.stepLines.push_back({toMeters(line[0]), toMeters(line[1])});
 			}
 		}
 	}
@@ -225,15 +215,10 @@ namespace world_sim {
 			if (f.ring.size() < 3 || f.state == ec::FoundationState::Built) {
 				continue; // a built one is the floor views'
 			}
-			const world::Frame					frame = ec::ringFrame(f.ring);
-			const std::optional<geometry::Ring> outline = ec::inFrame(frame, f.ring);
-			if (!outline) {
-				continue;
-			}
 			FoundationGeom g;
 			g.id = f.id;
-			g.frame = frame;
-			g.ring = dequantizeRing(*outline);
+			g.frame = world.structureFrame(f.structure);
+			g.ring = dequantizeRing(f.ringMillimeters);
 			// Triangulated in world space: the camera transform is affine, so the
 			// triangles stay valid once the vertices are projected each frame. A ring
 			// the tessellator refuses (past its 16-bit index range) is skipped, not
@@ -253,14 +238,9 @@ namespace world_sim {
 			if (removal.piece.empty()) {
 				continue;
 			}
-			const world::Frame					frame = ec::ringFrame(removal.piece);
-			const std::optional<geometry::Ring> piece = ec::inFrame(frame, removal.piece);
-			if (!piece) {
-				continue;
-			}
 			RemovalGeom part;
-			part.frame = frame;
-			part.ring = dequantizeRing(*piece);
+			part.frame = world.structureFrame(removal.structure);
+			part.ring = dequantizeRing(removal.pieceMillimeters);
 			if (!tessellator.Tessellate(cedar::VectorPath{part.ring, true}, mesh) || mesh.indices.size() < 3) {
 				LOG_WARNING(Game, "Removal #%llu failed to tessellate, not rendered", static_cast<unsigned long long>(removal.id));
 				continue;

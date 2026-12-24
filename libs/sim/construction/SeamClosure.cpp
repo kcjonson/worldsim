@@ -880,12 +880,12 @@ namespace construction {
 
 	} // namespace
 
-	bool areSeamPartners(const world::Frame& frame, const Foundation& first, const Foundation& second) {
+	bool areSeamPartners(const world::Frame& frame, const ConstructionWorld& world, const Foundation& first, const Foundation& second) {
 		if (!partnersByRecord(first, second)) {
 			return false;
 		}
-		const std::optional<geometry::Ring> firstRing = inFrame(frame, first.ring);
-		const std::optional<geometry::Ring> secondRing = inFrame(frame, second.ring);
+		const std::optional<geometry::Ring> firstRing = inFrame(frame, world, first);
+		const std::optional<geometry::Ring> secondRing = inFrame(frame, world, second);
 		return firstRing && secondRing && outlinesTouch(*firstRing, *secondRing);
 	}
 
@@ -919,7 +919,7 @@ namespace construction {
 			if (!structure.holdsFoundation(foundation.id)) {
 				continue;
 			}
-			if (std::optional<geometry::Ring> ring = inFrame(structure.frame, foundation.ring); ring && !ring->empty()) {
+			if (std::optional<geometry::Ring> ring = inFrame(structure.frame, world, foundation); ring && !ring->empty()) {
 				outlines.emplace(foundation.id, std::move(*ring));
 			}
 		}

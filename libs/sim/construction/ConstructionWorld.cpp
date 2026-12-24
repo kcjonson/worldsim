@@ -53,21 +53,80 @@ namespace construction {
 			return static_cast<float>(num / den);
 		}
 
+		// A ring of places in the frame at its first, or empty when that doesn't reach them all.
+		geometry::Ring inOwnFrame(const world::PointRing& ring) {
+			return ring.empty() ? geometry::Ring{} : inFrame(ringFrame(ring), ring).value_or(geometry::Ring{});
+		}
+
+		// A foundation of another structure was rounded in other numbers, so an edge the two share can cross by a
+		// millimetre or two; its corners are put on the outline they touch first.
+		bool sharesGround(const geometry::Ring& ring, const geometry::Ring& other, bool oneStructure) {
+			if (oneStructure || !geometry::ringsInteriorOverlap(ring, other)) {
+				return geometry::ringsInteriorOverlap(ring, other);
+			}
+			return geometry::ringsInteriorOverlap(geometry::withPointsOnOutline(ring, other), geometry::withPointsOnOutline(other, ring));
+		}
+
 	} // namespace
 
 	geometry::BooleanResult ConstructionWorld::unionSharingStretch(const geometry::Ring& target, const geometry::Ring& extension) {
 		return geometry::unionRings(geometry::withPointsOnOutline(target, extension), geometry::withPointsOnOutline(extension, target));
 	}
 
-	CommitStatus ConstructionWorld::validateStructure(world::PointRing& points, FoundationId ignoreA, FoundationId ignoreB) const {
-		if (points.size() < 3) {
-			return CommitStatus::TooFewVertices;
+	std::optional<ConstructionWorld::Berth>
+	ConstructionWorld::berthIn(StructureId structure, const world::Frame& frame, const geometry::Ring& points) const {
+		const world::Frame&			  own = structureFrame(structure);
+		std::optional<geometry::Ring> moved = movedToFrame(frame, own, points);
+		if (!moved || !withinStructureReach(*moved)) {
+			return std::nullopt;
 		}
-		if (!withinStructureSpan(points) || !fitsAStructure(points, ignoreA, ignoreB)) {
-			return CommitStatus::StructureTooLarge;
+		return Berth{structure, own, std::move(*moved)};
+	}
+
+	std::optional<ConstructionWorld::Berth> ConstructionWorld::berthNear(const world::Frame& frame, const geometry::Ring& points) const {
+		for (const StructureId near : structuresNear(*this, frame, points)) {
+			if (std::optional<Berth> berth = berthIn(near, frame, points)) {
+				return berth;
+			}
 		}
-		const world::Frame frame = ringFrame(points);
-		geometry::Ring	   ring = frame.millimeters(points);
+		const world::WorldPoint first = frame.point(points.front());
+		const world::Frame		begun = world::Frame::at(first);
+		for (const world::Frame& own : {frame, begun}) {
+			const bool taken = std::ranges::any_of(structures_, [&own](const Structure& structure) { return structure.frame == own; });
+			if (taken && own != begun) {
+				continue;
+			}
+			std::optional<geometry::Ring> moved = movedToFrame(frame, own, points);
+			if (moved && withinStructureReach(*moved)) {
+				return Berth{kInvalidStructure, own, std::move(*moved)};
+			}
+		}
+		return std::nullopt;
+	}
+
+	StructureId ConstructionWorld::settle(const Berth& berth) {
+		if (berth.structure != kInvalidStructure) {
+			return berth.structure;
+		}
+		structures_.push_back({nextStructureId_++, berth.frame});
+		return structures_.back().id;
+	}
+
+	void ConstructionWorld::pruneStructures() {
+		std::erase_if(structures_, [this](const Structure& structure) {
+			const auto holds = [&structure](const auto& piece) { return piece.structure == structure.id; };
+			return std::ranges::none_of(foundations_, holds) && std::ranges::none_of(segments_, holds);
+		});
+	}
+
+	void ConstructionWorld::setRing(Foundation& foundation, const world::Frame& frame, geometry::Ring ring) {
+		foundation.ring = frame.ring(ring);
+		foundation.ringMillimeters = std::move(ring);
+	}
+
+	CommitStatus ConstructionWorld::validateStructure(
+		geometry::Ring& ring, StructureId structure, const world::Frame& frame, FoundationId ignoreA, FoundationId ignoreB
+	) const {
 		if (!geometry::isSimple(ring).pass) {
 			return CommitStatus::NotSimple;
 		}
@@ -78,37 +137,54 @@ namespace construction {
 
 		if (geometry::windingOrder(ring) == geometry::Winding::Clockwise) {
 			std::ranges::reverse(ring);
-			std::ranges::reverse(points);
 		}
 
-		// A foundation the frame does not reach is in another structure and shares no ground with this one
-		// (StructureFrame.h).
+		// A foundation the frame does not reach shares no ground with this one.
 		for (const Foundation& other : foundations_) {
 			if (other.id == ignoreA || other.id == ignoreB) {
 				continue;
 			}
-			const std::optional<geometry::Ring> otherRing = inFrame(frame, other.ring);
-			if (otherRing && geometry::ringsInteriorOverlap(ring, *otherRing)) {
+			const std::optional<geometry::Ring> otherRing = inFrame(frame, *this, other);
+			if (otherRing && sharesGround(ring, *otherRing, other.structure == structure)) {
 				return CommitStatus::OverlapsExisting;
 			}
 		}
 		return CommitStatus::Ok;
 	}
 
-	CommitResult ConstructionWorld::commitFoundation(world::PointRing ring, std::string material) {
-		const CommitStatus status = validateStructure(ring, kInvalidFoundation);
+	CommitResult ConstructionWorld::commitFoundation(const world::PointRing& ring, std::string material) {
+		if (ring.size() < 3) {
+			return {CommitStatus::TooFewVertices, kInvalidFoundation};
+		}
+		const geometry::Ring own = inOwnFrame(ring);
+		if (own.empty()) {
+			return {CommitStatus::StructureTooLarge, kInvalidFoundation};
+		}
+		return commitFoundation(ringFrame(ring), own, std::move(material));
+	}
+
+	CommitResult ConstructionWorld::commitFoundation(const world::Frame& frame, const geometry::Ring& ring, std::string material) {
+		if (ring.size() < 3) {
+			return {CommitStatus::TooFewVertices, kInvalidFoundation};
+		}
+		std::optional<Berth> berth = berthNear(frame, ring);
+		if (!berth) {
+			return {CommitStatus::StructureTooLarge, kInvalidFoundation};
+		}
+		const CommitStatus status = validateStructure(berth->points, berth->structure, berth->frame, kInvalidFoundation);
 		if (status != CommitStatus::Ok) {
 			return {status, kInvalidFoundation};
 		}
 
 		Foundation foundation;
 		foundation.id = nextFoundationId_++;
-		foundation.ring = std::move(ring);
+		foundation.structure = settle(*berth);
 		foundation.material = std::move(material);
 		foundation.state = FoundationState::Blueprint;
 		foundation.entity = ecs::kInvalidEntity;
-		foundation.floorDirection = floorDirectionOf(ringFrame(foundation.ring).millimeters(foundation.ring), floorDirectionRule());
+		foundation.floorDirection = floorDirectionOf(berth->points, floorDirectionRule());
 		foundation.placementOrder = version_;
+		setRing(foundation, berth->frame, std::move(berth->points));
 
 		const FoundationId id = foundation.id;
 		foundations_.push_back(std::move(foundation));
@@ -116,26 +192,58 @@ namespace construction {
 		return {CommitStatus::Ok, id};
 	}
 
-	CommitStatus ConstructionWorld::reshapeFoundation(FoundationId id, world::PointRing ring) {
+	CommitStatus ConstructionWorld::reshapeFoundation(FoundationId id, const world::PointRing& ring) {
+		if (find(id) == nullptr) {
+			return CommitStatus::UnknownFoundation;
+		}
+		if (ring.size() < 3) {
+			return CommitStatus::TooFewVertices;
+		}
+		const geometry::Ring own = inOwnFrame(ring);
+		return own.empty() ? CommitStatus::StructureTooLarge : reshapeFoundation(id, ringFrame(ring), own);
+	}
+
+	CommitStatus ConstructionWorld::reshapeFoundation(FoundationId id, const world::Frame& frame, const geometry::Ring& ring) {
 		Foundation* foundation = find(id);
 		if (foundation == nullptr) {
 			return CommitStatus::UnknownFoundation;
 		}
-		const CommitStatus status = validateStructure(ring, id);
+		if (ring.size() < 3) {
+			return CommitStatus::TooFewVertices;
+		}
+		std::optional<Berth> berth = berthIn(foundation->structure, frame, ring);
+		if (!berth) {
+			return CommitStatus::StructureTooLarge;
+		}
+		const CommitStatus status = validateStructure(berth->points, berth->structure, berth->frame, id);
 		if (status != CommitStatus::Ok) {
 			return status;
 		}
-		foundation->ring = std::move(ring);
 		// A blueprint's boards follow its shape until it is built. A built floor's, and a pending extension's
 		// (its target's), stay as they are.
 		if (foundation->state == FoundationState::Blueprint && foundation->mergeTarget == kInvalidFoundation) {
-			foundation->floorDirection = floorDirectionOf(ringFrame(foundation->ring).millimeters(foundation->ring), floorDirectionRule());
+			foundation->floorDirection = floorDirectionOf(berth->points, floorDirectionRule());
 		}
+		setRing(*foundation, berth->frame, std::move(berth->points));
 		++version_;
 		return CommitStatus::Ok;
 	}
 
-	CommitResult ConstructionWorld::commitExtension(FoundationId target, world::PointRing ring) {
+	CommitResult ConstructionWorld::commitExtension(FoundationId target, const world::PointRing& ring) {
+		if (find(target) == nullptr) {
+			return {CommitStatus::UnknownFoundation, kInvalidFoundation};
+		}
+		if (ring.empty()) {
+			return {CommitStatus::TooFewVertices, kInvalidFoundation};
+		}
+		const geometry::Ring own = inOwnFrame(ring);
+		if (own.empty()) {
+			return {CommitStatus::StructureTooLarge, kInvalidFoundation};
+		}
+		return commitExtension(target, ringFrame(ring), own);
+	}
+
+	CommitResult ConstructionWorld::commitExtension(FoundationId target, const world::Frame& frame, const geometry::Ring& ring) {
 		const Foundation* host = find(target);
 		if (host == nullptr) {
 			return {CommitStatus::UnknownFoundation, kInvalidFoundation};
@@ -149,34 +257,31 @@ namespace construction {
 		if (pendingRemovalOf(target) != kInvalidRemoval) {
 			return {CommitStatus::RemovalPending, kInvalidFoundation};
 		}
-
-		const CommitStatus status = validateStructure(ring, target);
+		if (ring.size() < 3) {
+			return {CommitStatus::TooFewVertices, kInvalidFoundation};
+		}
+		std::optional<Berth> berth = berthIn(host->structure, frame, ring);
+		if (!berth) {
+			return {CommitStatus::StructureTooLarge, kInvalidFoundation};
+		}
+		const CommitStatus status = validateStructure(berth->points, berth->structure, berth->frame, target);
 		if (status != CommitStatus::Ok) {
 			return {status, kInvalidFoundation};
 		}
-		// The extension grows the host's structure, the host still in it.
-		if (!fitsAStructure(ring, kInvalidFoundation)) {
-			return {CommitStatus::StructureTooLarge, kInvalidFoundation};
-		}
-		// Read in the extension's frame: the two are one structure, so it reaches the host too (StructureFrame.h).
-		const world::Frame					frame = ringFrame(ring);
-		const std::optional<geometry::Ring> hostRing = inFrame(frame, host->ring);
-		if (!hostRing) {
-			return {CommitStatus::BooleanDisjoint, kInvalidFoundation};
-		}
-		const geometry::BooleanResult merged = unionSharingStretch(*hostRing, frame.millimeters(ring));
+		const geometry::BooleanResult merged = unionSharingStretch(host->ringMillimeters, berth->points);
 		if (!merged.ok()) {
 			return {translateBooleanStatus(merged.status), kInvalidFoundation};
 		}
 
 		Foundation extension;
 		extension.id = nextFoundationId_++;
-		extension.ring = std::move(ring);
+		extension.structure = host->structure;
 		extension.material = host->material;
 		extension.state = FoundationState::Blueprint;
 		extension.mergeTarget = target;
 		extension.floorDirection = host->floorDirection;
 		extension.placementOrder = version_;
+		setRing(extension, berth->frame, std::move(berth->points));
 
 		const FoundationId id = extension.id;
 		foundations_.push_back(std::move(extension));
@@ -203,24 +308,19 @@ namespace construction {
 			return CommitStatus::TargetNotBuilt;
 		}
 
-		// Worked in the target's frame, where its stored outline keeps its own millimetres.
-		const world::Frame					frame = ringFrame(target->ring);
-		const std::optional<geometry::Ring> extensionRing = inFrame(frame, extension->ring);
-		if (!extensionRing) {
-			return CommitStatus::BooleanDisjoint;
-		}
-		const geometry::BooleanResult merged = unionSharingStretch(frame.millimeters(target->ring), *extensionRing);
+		const geometry::BooleanResult merged = unionSharingStretch(target->ringMillimeters, extension->ringMillimeters);
 		if (!merged.ok()) {
 			return translateBooleanStatus(merged.status);
 		}
-		world::PointRing   outline = frame.ring(merged.ring);
-		const CommitStatus status = validateStructure(outline, target->id, extensionId);
+		const world::Frame& frame = structureFrame(target->structure);
+		geometry::Ring		outline = merged.ring;
+		const CommitStatus	status = validateStructure(outline, target->structure, frame, target->id, extensionId);
 		if (status != CommitStatus::Ok) {
 			return status;
 		}
 
 		const FoundationId targetId = target->id;
-		target->ring = std::move(outline);
+		setRing(*target, frame, std::move(outline));
 		for (WallSegment& segment : segments_) {
 			if (segment.hostFoundation == extensionId) {
 				segment.hostFoundation = targetId;
@@ -255,15 +355,34 @@ namespace construction {
 			if (f.mergeTarget == id) {
 				// An extension whose target has gone is a blueprint of its own, and its boards run by its own outline.
 				f.mergeTarget = kInvalidFoundation;
-				f.floorDirection = floorDirectionOf(ringFrame(f.ring).millimeters(f.ring), floorDirectionRule());
+				f.floorDirection = floorDirectionOf(f.ringMillimeters, floorDirectionRule());
 			}
 		}
 		std::erase_if(removals_, [id](const FloorRemoval& removal) { return removal.target == id; });
+		pruneStructures();
 		++version_;
 		return true;
 	}
 
-	RemovalCommitResult ConstructionWorld::commitRemoval(FoundationId target, world::PointRing piece, world::PointRing outline) {
+	RemovalCommitResult
+	ConstructionWorld::commitRemoval(FoundationId target, const world::PointRing& piece, const world::PointRing& outline) {
+		if (find(target) == nullptr) {
+			return {CommitStatus::UnknownFoundation, kInvalidRemoval};
+		}
+		if (piece.empty() || outline.empty()) {
+			return {CommitStatus::TooFewVertices, kInvalidRemoval};
+		}
+		const geometry::Ring				own = inOwnFrame(piece);
+		const std::optional<geometry::Ring> ownOutline = inFrame(ringFrame(piece), outline);
+		if (own.empty() || !ownOutline) {
+			return {CommitStatus::StructureTooLarge, kInvalidRemoval};
+		}
+		return commitRemoval(target, ringFrame(piece), own, *ownOutline);
+	}
+
+	RemovalCommitResult ConstructionWorld::commitRemoval(
+		FoundationId target, const world::Frame& frame, const geometry::Ring& piece, const geometry::Ring& outline
+	) {
 		const Foundation* host = find(target);
 		if (host == nullptr) {
 			return {CommitStatus::UnknownFoundation, kInvalidRemoval};
@@ -277,19 +396,29 @@ namespace construction {
 		if (pendingRemovalOf(target) != kInvalidRemoval) {
 			return {CommitStatus::RemovalPending, kInvalidRemoval};
 		}
-		// The piece lies on the target's own ground, so both are judged against the other foundations only.
-		if (const CommitStatus status = validateStructure(piece, target); status != CommitStatus::Ok) {
-			return {status, kInvalidRemoval};
+		if (piece.size() < 3 || outline.size() < 3) {
+			return {CommitStatus::TooFewVertices, kInvalidRemoval};
 		}
-		if (const CommitStatus status = validateStructure(outline, target); status != CommitStatus::Ok) {
-			return {status, kInvalidRemoval};
+		std::optional<Berth> taken = berthIn(host->structure, frame, piece);
+		std::optional<Berth> left = berthIn(host->structure, frame, outline);
+		if (!taken || !left) {
+			return {CommitStatus::StructureTooLarge, kInvalidRemoval};
+		}
+		// The piece lies on the target's own ground, so both are judged against the other foundations only.
+		for (Berth* const part : {&*taken, &*left}) {
+			if (const CommitStatus status = validateStructure(part->points, part->structure, part->frame, target); status != CommitStatus::Ok) {
+				return {status, kInvalidRemoval};
+			}
 		}
 
 		FloorRemoval removal;
 		removal.id = nextRemovalId_++;
 		removal.target = target;
-		removal.piece = std::move(piece);
-		removal.outline = std::move(outline);
+		removal.structure = host->structure;
+		removal.piece = taken->frame.ring(taken->points);
+		removal.outline = left->frame.ring(left->points);
+		removal.pieceMillimeters = std::move(taken->points);
+		removal.outlineMillimeters = std::move(left->points);
 		const RemovalId id = removal.id;
 		removals_.push_back(std::move(removal));
 		++version_;
@@ -301,7 +430,7 @@ namespace construction {
 		if (it == removals_.end()) {
 			return CommitStatus::UnknownRemoval;
 		}
-		const CommitStatus status = reshapeFoundation(it->target, it->outline);
+		const CommitStatus status = reshapeFoundation(it->target, structureFrame(it->structure), it->outlineMillimeters);
 		if (status != CommitStatus::Ok) {
 			return status;
 		}
@@ -371,9 +500,8 @@ namespace construction {
 
 	RemovalId ConstructionWorld::removalAt(const world::WorldPoint& point) const {
 		for (const FloorRemoval& removal : removals_) {
-			const world::Frame						frame = ringFrame(removal.piece);
-			const std::optional<geometry::Vec2i64> local = inFrame(frame, point);
-			if (local && geometry::pointInPolygon(*local, frame.millimeters(removal.piece)) == geometry::PointInPolygon::Inside) {
+			const std::optional<geometry::Vec2i64> local = inFrame(structureFrame(removal.structure), point);
+			if (local && geometry::pointInPolygon(*local, removal.pieceMillimeters) == geometry::PointInPolygon::Inside) {
 				return removal.id;
 			}
 		}
@@ -387,8 +515,8 @@ namespace construction {
 		const world::Frame	 frame = ringFrame(ring);
 		const geometry::Ring local = frame.millimeters(ring);
 		for (const FloorRemoval& removal : removals_) {
-			const std::optional<geometry::Ring> piece = inFrame(frame, removal.piece);
-			if (piece && geometry::ringsInteriorOverlap(local, *piece)) {
+			const std::optional<RemovalInFrame> stored = inFrame(frame, *this, removal);
+			if (stored && geometry::ringsInteriorOverlap(local, stored->piece)) {
 				return removal.id;
 			}
 		}
@@ -399,14 +527,21 @@ namespace construction {
 	// Wall topology
 	// ========================================================================
 
-	VertexId ConstructionWorld::findOrCreateVertex(const world::WorldPoint& point) {
-		const VertexId existing = vertexAt(point);
+	VertexId ConstructionWorld::vertexIn(StructureId structure, const geometry::Vec2i64& at) const {
+		const auto it = std::ranges::find_if(vertices_, [&](const Vertex& vertex) { return vertex.structure == structure && vertex.millimeters == at; });
+		return it == vertices_.end() ? kInvalidVertex : it->id;
+	}
+
+	VertexId ConstructionWorld::findOrCreateVertex(StructureId structure, const geometry::Vec2i64& at) {
+		const VertexId existing = vertexIn(structure, at);
 		if (existing != kInvalidVertex) {
 			return existing;
 		}
 		Vertex vertex;
 		vertex.id = nextVertexId_++;
-		vertex.point = point;
+		vertex.structure = structure;
+		vertex.millimeters = at;
+		vertex.point = structureFrame(structure).point(at);
 		const VertexId id = vertex.id;
 		assert((vertices_.empty() || vertices_.back().id < id) && "ConstructionWorld: vertices_ must stay in ascending id order");
 		vertices_.push_back(std::move(vertex));
@@ -438,7 +573,7 @@ namespace construction {
 		}
 	}
 
-	VertexId ConstructionWorld::splitSegmentAt(SegmentId host, const world::Frame& frame, const geometry::Vec2i64& at, std::vector<SegmentId>& createdOut) {
+	VertexId ConstructionWorld::splitSegmentAt(SegmentId host, const geometry::Vec2i64& at, std::vector<SegmentId>& createdOut) {
 		WallSegment* s = findSegment(host);
 		if (s == nullptr) {
 			return kInvalidVertex;
@@ -453,16 +588,17 @@ namespace construction {
 		const FoundationState state = s->state;
 		const std::uint64_t	  placementOrder = s->placementOrder;
 		const ecs::EntityID	  splitFrom = s->entity != ecs::kInvalidEntity ? s->entity : s->splitFrom;
-		const world::WorldPoint lineStart = s->lineStart;
-		const world::WorldPoint lineEnd = s->lineEnd;
+		const geometry::Vec2i64 lineStart = s->lineStart;
+		const geometry::Vec2i64 lineEnd = s->lineEnd;
+		const StructureId		structure = s->structure;
 
-		const std::optional<geometry::Vec2i64> v0 = vertexInFrame(frame, *this, oldV0);
-		const std::optional<geometry::Vec2i64> v1 = vertexInFrame(frame, *this, oldV1);
-		if (!v0 || !v1) {
+		const Vertex* v0 = getVertex(oldV0);
+		const Vertex* v1 = getVertex(oldV1);
+		if (v0 == nullptr || v1 == nullptr) {
 			return kInvalidVertex;
 		}
-		const geometry::Vec2i64 p0 = *v0;
-		const geometry::Vec2i64 p1 = *v1;
+		const geometry::Vec2i64 p0 = v0->millimeters;
+		const geometry::Vec2i64 p1 = v1->millimeters;
 
 		// Re-scale openings into the half they fall in before the segment dies.
 		// t < splitParam -> first half (v0..mid), rescaled t/splitParam.
@@ -470,10 +606,11 @@ namespace construction {
 		const float splitParam = splitParamFloat(at, p0, p1);
 
 		// Allocate the midpoint vertex and the two replacement segments.
-		const VertexId mid = findOrCreateVertex(frame.point(at));
+		const VertexId mid = findOrCreateVertex(structure, at);
 
 		WallSegment first;
 		first.id = nextSegmentId_++;
+		first.structure = structure;
 		first.v0 = oldV0;
 		first.v1 = mid;
 		first.material = material;
@@ -488,6 +625,7 @@ namespace construction {
 
 		WallSegment second;
 		second.id = nextSegmentId_++;
+		second.structure = structure;
 		second.v0 = mid;
 		second.v1 = oldV1;
 		second.material = material;
@@ -557,19 +695,38 @@ namespace construction {
 		FoundationId			 host,
 		std::uint64_t			 placementOrder
 	) {
+		const world::Frame					   frame = world::Frame::at(start);
+		const std::optional<geometry::Vec2i64> end = inFrame(frame, finish);
+		if (!end) {
+			return {SegmentStatus::StructureTooLarge, kInvalidSegment};
+		}
+		return commitSegment(frame, frame.millimeters(start), *end, std::move(material), std::move(thicknessPreset), host, placementOrder);
+	}
+
+	SegmentCommitResult ConstructionWorld::commitSegment(
+		const world::Frame&		 drawnIn,
+		const geometry::Vec2i64& start,
+		const geometry::Vec2i64& finish,
+		std::string				 material,
+		std::string				 thicknessPreset,
+		FoundationId			 host,
+		std::uint64_t			 placementOrder
+	) {
 		if (start == finish) {
 			return {SegmentStatus::ZeroLength, kInvalidSegment};
 		}
-		if (!withinStructureSpan({start, finish}) || !fitsAStructure({start, finish}, kInvalidFoundation)) {
-			return {SegmentStatus::StructureTooLarge, kInvalidSegment};
-		}
-		if (host != kInvalidFoundation && find(host) == nullptr) {
+		const Foundation* hostFoundation = find(host);
+		if (host != kInvalidFoundation && hostFoundation == nullptr) {
 			return {SegmentStatus::UnknownHost, kInvalidSegment};
 		}
-		// Worked in the frame at the wall's first end: a wall it can meet lies wholly in it (StructureFrame.h).
-		const world::Frame		frame = world::Frame::at(start);
-		const geometry::Vec2i64 a = frame.millimeters(start);
-		const geometry::Vec2i64 b = frame.millimeters(finish);
+		const geometry::Ring	   ends{start, finish};
+		const std::optional<Berth> berth = hostFoundation != nullptr ? berthIn(hostFoundation->structure, drawnIn, ends) : berthNear(drawnIn, ends);
+		if (!berth) {
+			return {SegmentStatus::StructureTooLarge, kInvalidSegment};
+		}
+		const world::Frame&		frame = berth->frame;
+		const geometry::Vec2i64 a = berth->points.front();
+		const geometry::Vec2i64 b = berth->points.back();
 
 		// X-crossing rejection (D4: no X-crossings in v1; draw across a wall and
 		// you make two T-junctions, not a cross). A wall end resting on another
@@ -591,9 +748,8 @@ namespace construction {
 		breakPoints.push_back(a);
 		breakPoints.push_back(b);
 		for (const Vertex& v : vertices_) {
-			const std::optional<geometry::Vec2i64> local = inFrame(frame, v.point);
-			if (local && restsOnWallInterior(*local, a, b)) {
-				breakPoints.push_back(*local);
+			if (v.structure == berth->structure && restsOnWallInterior(v.millimeters, a, b)) {
+				breakPoints.push_back(v.millimeters);
 			}
 		}
 		std::sort(breakPoints.begin(), breakPoints.end(), [&](const geometry::Vec2i64& p, const geometry::Vec2i64& q) {
@@ -615,22 +771,28 @@ namespace construction {
 		// the halves an existing segment would split into at a break point on its
 		// interior. Build that post-split adjacency set from positions alone.
 		// The wall each break point lands on the interior of, which the mutation
-		// phase splits there (WallJoin.h's wallUnderEnd; none for a vertex).
+		// phase splits there (WallJoin.h's wallUnderEnd; none for a vertex). A wall of
+		// another structure is never split: a join piece closes against it.
+		const auto splitUnder = [&](const geometry::Vec2i64& p) {
+			const SegmentId	   under = wallUnderEnd(*this, frame, p);
+			const WallSegment* wall = getSegment(under);
+			return wall != nullptr && wall->structure == berth->structure ? under : kInvalidSegment;
+		};
 		std::vector<SegmentId> landsOn;
 		landsOn.reserve(breakPoints.size());
 		for (const geometry::Vec2i64& p : breakPoints) {
-			landsOn.push_back(wallUnderEnd(*this, frame, p));
+			landsOn.push_back(splitUnder(p));
 		}
 
 		std::vector<std::pair<geometry::Vec2i64, geometry::Vec2i64>> connectedPairs;
 		for (const WallSegment& s : segments_) {
-			const std::optional<geometry::Vec2i64> sv0 = vertexInFrame(frame, *this, s.v0);
-			const std::optional<geometry::Vec2i64> sv1 = vertexInFrame(frame, *this, s.v1);
-			if (!sv0 || !sv1) {
+			const Vertex* sv0 = getVertex(s.v0);
+			const Vertex* sv1 = getVertex(s.v1);
+			if (s.structure != berth->structure || sv0 == nullptr || sv1 == nullptr) {
 				continue;
 			}
-			const geometry::Vec2i64 s0 = *sv0;
-			const geometry::Vec2i64 s1 = *sv1;
+			const geometry::Vec2i64 s0 = sv0->millimeters;
+			const geometry::Vec2i64 s1 = sv1->millimeters;
 
 			// Collect this segment's interior split points (break points landing on
 			// its interior), ordered along s0->s1, then emit the resulting halves.
@@ -697,23 +859,23 @@ namespace construction {
 		// is rescanned each time because a prior split rewrites it. `created`
 		// accumulates every new segment id: the two halves of each split host here,
 		// plus the chain segments below, so the caller can spawn one ECS entity per.
+		const StructureId	   structure = settle(*berth);
 		std::vector<SegmentId> created;
 		std::vector<VertexId>  chainVertices;
 		chainVertices.reserve(breakPoints.size());
 		for (const geometry::Vec2i64& p : breakPoints) {
-			const world::WorldPoint point = frame.point(p);
-			VertexId				existing = vertexAt(point);
+			const VertexId existing = vertexIn(structure, p);
 			if (existing != kInvalidVertex) {
 				chainVertices.push_back(existing);
 				continue;
 			}
 			// Asked again of the graph as it is now: a host split at an earlier
 			// break point has been replaced by its halves.
-			const SegmentId hostSegment = wallUnderEnd(*this, frame, p);
+			const SegmentId hostSegment = splitUnder(p);
 			if (hostSegment != kInvalidSegment) {
-				chainVertices.push_back(splitSegmentAt(hostSegment, frame, p, created));
+				chainVertices.push_back(splitSegmentAt(hostSegment, p, created));
 			} else {
-				chainVertices.push_back(findOrCreateVertex(point));
+				chainVertices.push_back(findOrCreateVertex(structure, p));
 			}
 		}
 
@@ -744,6 +906,7 @@ namespace construction {
 
 			WallSegment segment;
 			segment.id = nextSegmentId_++;
+			segment.structure = structure;
 			segment.v0 = u;
 			segment.v1 = w;
 			segment.material = material;
@@ -752,8 +915,8 @@ namespace construction {
 			segment.state = FoundationState::Blueprint;
 			segment.entity = ecs::kInvalidEntity;
 			segment.placementOrder = placementOrder;
-			segment.lineStart = start;
-			segment.lineEnd = finish;
+			segment.lineStart = a;
+			segment.lineEnd = b;
 
 			const SegmentId id = segment.id;
 			assert((segments_.empty() || segments_.back().id < id) && "ConstructionWorld: segments_ must stay in ascending id order");
@@ -800,21 +963,21 @@ namespace construction {
 		removeAdjacency(v1, id);
 		pruneVertexIfOrphan(v0);
 		pruneVertexIfOrphan(v1);
+		pruneStructures();
 		++version_;
 		return true;
 	}
 
 	SegmentId ConstructionWorld::segmentAt(const world::WorldPoint& point, std::int64_t pickRadiusMm) const {
-		const world::Frame		frame = world::Frame::at(point);
-		const geometry::Vec2i64 local = frame.millimeters(point);
-		SegmentId				hit = kInvalidSegment;
+		SegmentId hit = kInvalidSegment;
 		for (const WallSegment& s : segments_) {
-			const std::optional<geometry::Vec2i64> v0 = vertexInFrame(frame, *this, s.v0);
-			const std::optional<geometry::Vec2i64> v1 = vertexInFrame(frame, *this, s.v1);
-			if (!v0 || !v1) {
+			const std::optional<geometry::Vec2i64> local = inFrame(structureFrame(s.structure), point);
+			const Vertex*						   v0 = getVertex(s.v0);
+			const Vertex*						   v1 = getVertex(s.v1);
+			if (!local || v0 == nullptr || v1 == nullptr) {
 				continue;
 			}
-			if (geometry::withinDistanceOfSegment(local, *v0, *v1, pickRadiusMm)) {
+			if (geometry::withinDistanceOfSegment(*local, v0->millimeters, v1->millimeters, pickRadiusMm)) {
 				// segments_ is in ascending-id order, so the last match is the
 				// highest id: the documented tie-break (matches foundationAt).
 				hit = s.id;
@@ -974,12 +1137,40 @@ namespace construction {
 	}
 
 	const std::vector<StructureGroup>& ConstructionWorld::structures() const {
-		if (!structuresRead_ || structuresVersion_ != version_) {
-			structures_ = groupStructures(*this);
-			structuresVersion_ = version_;
-			structuresRead_ = true;
+		if (!groupsRead_ || groupsVersion_ != version_) {
+			groups_.clear();
+			for (const Structure& structure : structures_) {
+				groups_.push_back({.id = structure.id, .frame = structure.frame, .foundations = {}, .walls = {}, .removals = {}});
+			}
+			const auto groupOf = [this](StructureId id) -> StructureGroup& { return *std::ranges::lower_bound(groups_, id, {}, &StructureGroup::id); };
+			for (const Foundation& foundation : foundations_) {
+				groupOf(foundation.structure).foundations.push_back(foundation.id);
+			}
+			for (const WallSegment& wall : segments_) {
+				groupOf(wall.structure).walls.push_back(wall.id);
+			}
+			for (const FloorRemoval& removal : removals_) {
+				groupOf(removal.structure).removals.push_back(removal.id);
+			}
+			groupsVersion_ = version_;
+			groupsRead_ = true;
 		}
-		return structures_;
+		return groups_;
+	}
+
+	const world::Frame& ConstructionWorld::structureFrame(StructureId id) const {
+		const auto it = std::ranges::lower_bound(structures_, id, {}, &Structure::id);
+		assert(it != structures_.end() && it->id == id && "a piece's structure is in the store");
+		return it->frame;
+	}
+
+	world::Frame ConstructionWorld::frameAt(const world::WorldPoint& point) const {
+		if (const Foundation* under = find(lowestFoundationAt(point))) {
+			return structureFrame(under->structure);
+		}
+		const world::Frame		   frame = world::Frame::at(point);
+		const std::optional<Berth> berth = berthNear(frame, {frame.millimeters(point)});
+		return berth ? berth->frame : frame;
 	}
 
 	const StructureGroup* ConstructionWorld::structureOfFoundation(FoundationId id) const {
@@ -1000,30 +1191,20 @@ namespace construction {
 		return it == groups.end() ? nullptr : &*it;
 	}
 
-	bool ConstructionWorld::fitsAStructure(const world::PointRing& points, FoundationId ignoreA, FoundationId ignoreB) const {
-		return pieceFitsAStructure(*this, points, ignoreA, ignoreB);
-	}
-
 	const ConstructionWorld::FoundationBox* ConstructionWorld::topmostFoundationAt(const world::WorldPoint& point, bool builtOnly) const {
 		if (!foundationBoxesRead_ || foundationBoxesVersion_ != version_) {
 			foundationBoxes_.clear();
 			for (std::size_t index = 0; index < foundations_.size(); ++index) {
 				const Foundation& foundation = foundations_[index];
-				if (foundation.ring.empty()) {
-					continue;
-				}
-				const world::Frame	 frame = ringFrame(foundation.ring);
-				geometry::Ring		 outline = frame.millimeters(foundation.ring);
-				const geometry::Vec2i64 first = outline.front();
-				FoundationBox box{
-					.frame = frame,
-					.outline = std::move(outline),
+				const geometry::Vec2i64 first = foundation.ringMillimeters.front();
+				FoundationBox			box{
+					.frame = structureFrame(foundation.structure),
 					.lowCorner = first,
 					.highCorner = first,
 					.index = index,
 					.built = foundation.state == FoundationState::Built
 				};
-				for (const geometry::Vec2i64& corner : box.outline) {
+				for (const geometry::Vec2i64& corner : foundation.ringMillimeters) {
 					box.lowCorner = {std::min(box.lowCorner.x, corner.x), std::min(box.lowCorner.y, corner.y)};
 					box.highCorner = {std::max(box.highCorner.x, corner.x), std::max(box.highCorner.y, corner.y)};
 				}
@@ -1048,7 +1229,7 @@ namespace construction {
 			if (local.x < box.lowCorner.x || local.y < box.lowCorner.y || local.x > box.highCorner.x || local.y > box.highCorner.y) {
 				continue;
 			}
-			if (geometry::pointInPolygon(local, box.outline) != geometry::PointInPolygon::Outside) {
+			if (geometry::pointInPolygon(local, foundations_[box.index].ringMillimeters) != geometry::PointInPolygon::Outside) {
 				hit = &box;
 			}
 		}
@@ -1067,25 +1248,21 @@ namespace construction {
 
 	namespace {
 
-		bool onOutline(const world::PointRing& ring, const world::WorldPoint& point) {
-			if (ring.empty()) {
-				return false;
-			}
-			const world::Frame						frame = ringFrame(ring);
-			const std::optional<geometry::Vec2i64> local = inFrame(frame, point);
-			return local && geometry::pointInPolygon(*local, frame.millimeters(ring)) != geometry::PointInPolygon::Outside;
+		bool onOutline(const ConstructionWorld& world, const Foundation& foundation, const world::WorldPoint& point) {
+			const std::optional<geometry::Vec2i64> local = inFrame(world.structureFrame(foundation.structure), point);
+			return local && geometry::pointInPolygon(*local, foundation.ringMillimeters) != geometry::PointInPolygon::Outside;
 		}
 
 	} // namespace
 
 	bool ConstructionWorld::isOnFoundation(FoundationId id, const world::WorldPoint& point) const {
 		const Foundation* foundation = find(id);
-		return foundation != nullptr && onOutline(foundation->ring, point);
+		return foundation != nullptr && onOutline(*this, *foundation, point);
 	}
 
 	FoundationId ConstructionWorld::lowestFoundationAt(const world::WorldPoint& point) const {
 		for (const Foundation& foundation : foundations_) {
-			if (onOutline(foundation.ring, point)) {
+			if (onOutline(*this, foundation, point)) {
 				return foundation.id;
 			}
 		}
@@ -1095,7 +1272,7 @@ namespace construction {
 	std::vector<FoundationId> ConstructionWorld::foundationsAt(const world::WorldPoint& point) const {
 		std::vector<FoundationId> on;
 		for (const Foundation& foundation : foundations_) {
-			if (onOutline(foundation.ring, point)) {
+			if (onOutline(*this, foundation, point)) {
 				on.push_back(foundation.id);
 			}
 		}
@@ -1118,7 +1295,7 @@ namespace construction {
 		if (foundation == nullptr) {
 			return 0.0F;
 		}
-		return static_cast<float>(geometry::signedAreaSquareMeters(ringFrame(foundation->ring).millimeters(foundation->ring)));
+		return static_cast<float>(geometry::signedAreaSquareMeters(foundation->ringMillimeters));
 	}
 
 	float ConstructionWorld::removalAreaSquareMeters(RemovalId id) const {
@@ -1126,7 +1303,7 @@ namespace construction {
 		if (removal == nullptr) {
 			return 0.0F;
 		}
-		return static_cast<float>(std::abs(geometry::signedAreaSquareMeters(ringFrame(removal->piece).millimeters(removal->piece))));
+		return static_cast<float>(std::abs(geometry::signedAreaSquareMeters(removal->pieceMillimeters)));
 	}
 
 	bool ConstructionWorld::setState(FoundationId id, FoundationState state) {

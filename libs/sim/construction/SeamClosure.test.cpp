@@ -333,7 +333,7 @@ namespace {
 			target.id, construction::test::points({frame.at(kSide, 0), frame.at(2 * kSide, 0), frame.at(2 * kSide, kSide), frame.at(kSide, kSide)})
 		);
 		ASSERT_TRUE(extension.ok());
-		EXPECT_FALSE(areSeamPartners(construction::test::landingFrame(), *world.get(target.id), *world.get(extension.id)));
+		EXPECT_FALSE(areSeamPartners(construction::test::landingFrame(), world, *world.get(target.id), *world.get(extension.id)));
 		first = target.id;
 		second = extension.id;
 		pairFrame = frame;
@@ -427,7 +427,7 @@ namespace {
 			const RemovalCommitResult removal = world.commitRemoval(second, construction::test::points(piece), construction::test::points(outline));
 			ASSERT_TRUE(removal.ok());
 			ASSERT_EQ(world.completeRemoval(removal.id), CommitStatus::Ok);
-			EXPECT_EQ(areSeamPartners(construction::test::landingFrame(), *world.get(first), *world.get(second)), !alongTheSeam);
+			EXPECT_EQ(areSeamPartners(construction::test::landingFrame(), world, *world.get(first), *world.get(second)), !alongTheSeam);
 			EXPECT_EQ(seamClosures(world, construction::piecesInReach(world, construction::test::landingFrame()), SeamWalls::Built).size(), alongTheSeam ? 0U : 2U);
 		}
 	}
