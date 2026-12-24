@@ -10,6 +10,7 @@ uniform vec4  u_faceGrow[kMaxFaces];	 // xy: what the metres are divided by grow
 uniform vec4  u_faceMeters[kMaxFaces];	 // metres for each step: x and y along u, x and y along v
 uniform ivec2 u_faceOrigin[kMaxFaces];	 // the whole steps at the frame's origin
 uniform uvec2 u_faceFirst[kMaxFaces];	 // a corner's name: first * steps + u * stepU + v * stepV, wrapping
+uniform uvec2 u_faceName[kMaxFaces];	 // of the corner at the whole steps
 uniform uvec2 u_faceStepU[kMaxFaces];
 uniform uvec2 u_faceStepV[kMaxFaces];
 uniform int	  u_latticeSteps; // on a face's side
@@ -46,43 +47,43 @@ LatticePlace latticePlace(vec2 flatMeters) {
 	return place;
 }
 
-// The triangle round a place on the lattice with its steps halved `finer` times, or doubled where that is below 0.
+// The triangle round a place on the lattice with its steps halved `finer` times, or doubled where that is below 0. Its corners
+// are (0, 0), or (1, 1) in the far half of a square, then (1, 0) and (0, 1), in steps from the square's first. They are never in
+// an array: one looked up at run time is copied to memory for every pixel.
 struct LatticeTriangle {
-	vec2  corner[3]; // steps of that lattice, past its own origin
+	vec2  part; // of a step, from the square's first corner
+	bool  isFar;
 	vec3  weight;
-	ivec2 origin;
-	int	  steps;
-	vec2  at;
+	uvec2 name; // of that corner
 };
 
 LatticeTriangle latticeTriangle(LatticePlace place, int finer) {
-	LatticeTriangle triangle;
-	ivec2			origin = u_faceOrigin[place.face];
+	int	  face = place.face;
+	uvec2 name;
+	vec2  at;
 	if (finer >= 0) {
-		triangle.origin = origin << finer;
-		triangle.steps	= u_latticeSteps << finer;
-		triangle.at		= place.steps * float(1 << finer);
+		name = u_faceName[face] << uint(finer);
+		at	 = place.steps * float(1 << finer);
 	} else {
-		int coarser		= -finer;
-		triangle.origin = origin >> coarser;
-		triangle.steps	= u_latticeSteps >> coarser;
-		triangle.at		= (place.steps + vec2(origin & ((1 << coarser) - 1))) / float(1 << coarser);
+		int	  coarser = -finer;
+		ivec2 origin  = u_faceOrigin[face];
+		uvec2 whole	  = uvec2(origin >> coarser);
+		name = u_faceFirst[face] * uint(u_latticeSteps >> coarser) + whole.x * u_faceStepU[face] + whole.y * u_faceStepV[face];
+		at	 = (place.steps + vec2(origin & ((1 << coarser) - 1))) / float(1 << coarser);
 	}
-	vec2 base = floor(triangle.at);
-	vec2 part = triangle.at - base;
-	bool far  = part.x + part.y >= 1.0;
-	triangle.corner[0] = base + (far ? vec2(1.0) : vec2(0.0));
-	triangle.corner[1] = base + vec2(1.0, 0.0);
-	triangle.corner[2] = base + vec2(0.0, 1.0);
-	triangle.weight	   = far ? vec3(part.x + part.y - 1.0, 1.0 - part.y, 1.0 - part.x) : vec3(1.0 - part.x - part.y, part.x, part.y);
+	vec2			first = floor(at);
+	vec2			part  = at - first;
+	LatticeTriangle triangle;
+	triangle.part	= part;
+	triangle.isFar	= part.x + part.y >= 1.0;
+	triangle.weight = triangle.isFar ? vec3(part.x + part.y - 1.0, 1.0 - part.y, 1.0 - part.x) : vec3(1.0 - part.x - part.y, part.x, part.y);
+	triangle.name	= name + uint(int(first.x)) * u_faceStepU[face] + uint(int(first.y)) * u_faceStepV[face];
 	return triangle;
 }
 
 // GlobeLattice.cpp's latticeHash.
-uint cornerHash(int face, LatticeTriangle triangle, vec2 corner, uint seed) {
-	uvec2 at   = uvec2(triangle.origin + ivec2(corner));
-	uvec2 name = u_faceFirst[face] * uint(triangle.steps) + at.x * u_faceStepU[face] + at.y * u_faceStepV[face];
-	uint  hash = (name.x ^ seed) * 0xBF58476Du;
+uint latticeHash(uvec2 name, uint seed) {
+	uint hash = (name.x ^ seed) * 0xBF58476Du;
 	hash ^= hash >> 16u;
 	hash = (hash ^ name.y) * 0x94D049BBu;
 	hash ^= hash >> 15u;
@@ -92,8 +93,15 @@ uint cornerHash(int face, LatticeTriangle triangle, vec2 corner, uint seed) {
 	return hash ^ (hash >> 16u);
 }
 
-vec4 hashShares(uint hash) {
-	return vec4((uvec4(hash) >> uvec4(0u, 8u, 16u, 24u)) & 0xFFu) * (1.0 / 255.0);
+// The hash of each of a triangle's corners.
+uvec3 cornerHashes(int face, LatticeTriangle triangle, uint seed) {
+	uvec2 stepU = u_faceStepU[face];
+	uvec2 stepV = u_faceStepV[face];
+	return uvec3(
+		latticeHash(triangle.isFar ? triangle.name + stepU + stepV : triangle.name, seed),
+		latticeHash(triangle.name + stepU, seed),
+		latticeHash(triangle.name + stepV, seed)
+	);
 }
 
 vec3 smoothWeights(vec3 weight) {
@@ -105,11 +113,8 @@ vec3 smoothWeights(vec3 weight) {
 vec4 latticeNoise(LatticePlace place, int finer, uint seed) {
 	LatticeTriangle triangle = latticeTriangle(place, finer);
 	vec3			weight	 = smoothWeights(triangle.weight);
-	vec4			sum		 = vec4(0.0);
-	for (int i = 0; i < 3; ++i) {
-		sum += weight[i] * hashShares(cornerHash(place.face, triangle, triangle.corner[i], seed));
-	}
-	return sum * 2.0 - 1.0;
+	uvec3			hash	 = cornerHashes(place.face, triangle, seed);
+	return (weight.x * unpackUnorm4x8(hash.x) + weight.y * unpackUnorm4x8(hash.y) + weight.z * unpackUnorm4x8(hash.z)) * 2.0 - 1.0;
 }
 
 // `octaves` of them, each half as long and half as strong as the one before.

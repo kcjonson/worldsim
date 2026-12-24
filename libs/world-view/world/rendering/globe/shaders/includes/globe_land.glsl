@@ -9,6 +9,7 @@ const uint kEdgeNear = 15u; // ChunkPicture.h
 
 // ChunkPicture::points and rows.
 uniform usampler2D u_points;
+uniform vec2	   u_pointsShare; // 1 over its size
 uniform sampler2D  u_rows;
 uniform vec4	   u_rowFrame;	// sine and cosine of the origin's latitude, metres from it to the planet's axis, 1 / radius
 uniform vec4	   u_rowStrips; // the origin's row, the first strip's metres, the last one's, and how many strips
@@ -24,7 +25,8 @@ uniform vec3		   u_groundTintBase[kLevels];
 uniform vec3		   u_groundTintLush[kLevels];
 uniform vec3		   u_groundFloorTint[kLevels];
 uniform vec4		   u_groundWobble[kLevels]; // which way and how far, in metres, the noise moves a ground's edges
-uniform vec4		   u_landPair[72];			// GroundPairs.h
+uniform vec4		   u_landPair[72];				// GroundPairs.h
+uniform float		   u_groundEdgeReach[kLevels];	// further into a ground than this, no edge shows however it wobbles
 uniform uint		   u_groundSeed;
 uniform bool		   u_groundMixes; // cells are mixed where they meet
 uniform float		   u_groundBlendContrast;
@@ -35,8 +37,10 @@ uniform int			   u_wobbleWaves;
 // The textures' own pole, kTexturePoleMeters off the real one (GlobeGroundRenderer.cpp). The way to it, in metres, from a spot
 // in the chunk's frame is u_textureNorth.xy - u_textureNorth.z * the spot.
 uniform vec3 u_textureNorth;
+uniform bool u_hasWhorl; // whether any of the chunk is within kWhorlMeters of it
 
 uniform sampler2D u_tints; // ChunkPicture::tints
+uniform vec2	  u_tintsShare; // 1 over its size
 
 // ============================================================================
 // EDGES
@@ -97,7 +101,6 @@ MeshTriangle meshTriangle(vec2 flatMeters) {
 	float eastOf	= (1.0 - share) * (column.x - joined.x) * spread.y + share * (column.y - joined.y) * spread.x;
 	bool  eastward	= eastOf >= 0.0;
 	float way		= eastward ? 1.0 : -1.0;
-	vec2  corner[3];
 	bool  southern	= true;
 	float past		= 0.0;
 	for (int i = 0; i < 3; ++i) {
@@ -127,12 +130,11 @@ MeshTriangle meshTriangle(vec2 flatMeters) {
 	triangle.weight /= triangle.weight.x + triangle.weight.y + triangle.weight.z;
 
 	// Both rows' points are nearly always in the same two columns, which is one read.
-	vec2  texel = 1.0 / vec2(textureSize(u_points, 0));
 	vec2  west	= joined + min(vec2(way, way) * vec2(southern, !southern), vec2(0.0));
 	// The row with one point may have it in either column, and goes along with the other row where it can.
 	float first = southern ? west.x : west.y;
 	float lone	= southern ? joined.y : joined.x;
-	uvec4 quad	= textureGather(u_points, vec2(first + 1.0, strip + 1.0) * texel); // (0, 1), (1, 1), (1, 0), (0, 0)
+	uvec4 quad	= textureGather(u_points, vec2(first + 1.0, strip + 1.0) * u_pointsShare); // (0, 1), (1, 1), (1, 0), (0, 0)
 	uvec2 pair	= southern ? quad.wz : quad.xy;
 	triangle.point.xy = way > 0.0 ? pair : pair.yx;
 	float beside	  = lone - first;
@@ -155,12 +157,32 @@ vec3 metersInto(int level, ivec3 here, ivec3 other, vec3 meters) {
 	return mix(into, meters, vec3(equal(here, ivec3(level))));
 }
 
+// latticeWaves from the second lattice, with no loop: as many as a uniform says cost more in one.
+vec4 wobbleNoise(LatticePlace place) {
+	vec4 sum = vec4(0.0);
+	if (u_wobbleWaves > 0) {
+		sum = latticeNoise(place, 1, 0x1A7D0001u);
+		if (u_wobbleWaves > 1) {
+			sum += 0.5 * latticeNoise(place, 2, 0x1A7D0001u + 101u);
+			if (u_wobbleWaves > 2) {
+				sum += 0.25 * latticeNoise(place, 3, 0x1A7D0001u + 202u);
+			}
+		}
+		sum *= u_wobbleWaves == 1 ? 1.0 : (u_wobbleWaves == 2 ? 1.0 / 1.5 : 1.0 / 1.75);
+	}
+	return sum;
+}
+
 Ground groundNearEdge(vec2 flatMeters, LatticePlace place) {
 	MeshTriangle triangle = meshTriangle(flatMeters);
 	ivec3		 here	  = ivec3(triangle.point & 15u);
 	ivec3		 other	  = ivec3((triangle.point >> 4u) & 15u);
 	vec3		 meters	  = (vec3((triangle.point >> 8u) & 127u) + 0.5) * (4.0 / 127.5);
-	vec4		 noise	  = u_wobbleWaves > 0 ? latticeWaves(place, 1, u_wobbleWaves, 0x1A7D0001u) : vec4(0.0);
+	// Most of the ground that is marked as near an edge is still too far from it for one to show.
+	if (here.x == here.y && here.x == here.z && dot(triangle.weight, meters) > u_groundEdgeReach[here.x]) {
+		return Ground(here.x, here.x, 1.0e9, 0.0);
+	}
+	vec4 noise = wobbleNoise(place);
 
 	Ground ground  = Ground(here.x, here.x, 1.0e9, noise.w);
 	float  most	   = -1.0e9;
@@ -216,23 +238,28 @@ const float kWhorlRadians = 4.0;
 
 // A ground as one cell lays it, its height in alpha: which variant, how it is turned, and where it starts are rolled for the
 // cell. The textures' north is up in every cell, as seen from the cell's own middle, so the same cell looks the same from every
-// chunk.
+// chunk. `corner` is the cell's middle, in steps as LatticeTriangle's corners are.
 vec4 cellSample(int level, vec2 flatMeters, LatticePlace place, LatticeTriangle triangle, vec2 corner) {
-	ivec4 layers = u_groundLayers[level];
-	uint  hash	 = cornerHash(place.face, triangle, corner, u_groundSeed + uint(layers.w >> 2) * 0x9E3779B9u);
-	vec2  steps	 = triangle.at - corner;
-	vec4  perStep = u_faceMeters[place.face];
-	vec2  offset = perStep.xy * steps.x + perStep.zw * steps.y;
-	vec2  north	 = u_textureNorth.xy - u_textureNorth.z * (flatMeters - offset);
-	float away	 = dot(north, north);
-	north		 = away > 0.0 ? north * inversesqrt(away) : vec2(0.0, -1.0);
-	if (away < kWhorlMeters * kWhorlMeters) {
-		float most	= kWhorlRadians * min((1.0 - away / (kWhorlMeters * kWhorlMeters)) * (4.0 / 3.0), 1.0);
-		float aside = most * latticeNoise(LatticePlace(place.face, corner), -4, 0x1A7D0002u).x;
-		aside += max(1.0 - away / (kMiddleMeters * kMiddleMeters), 0.0) * (float((hash >> 9u) & 0x7Fu) * (6.2831853 / 127.0) - 3.1415927);
-		north		= cos(aside) * north + sin(aside) * vec2(-north.y, north.x);
+	ivec4 layers  = u_groundLayers[level];
+	vec4  params  = u_groundParams[level];
+	int	  face	  = place.face;
+	uvec2 name	  = triangle.name + (corner.x > 0.5 ? u_faceStepU[face] : uvec2(0u)) + (corner.y > 0.5 ? u_faceStepV[face] : uvec2(0u));
+	uint  hash	  = latticeHash(name, u_groundSeed + uint(layers.w >> 2) * 0x9E3779B9u);
+	vec2  steps	  = triangle.part - corner;
+	vec4  perStep = u_faceMeters[face];
+	vec2  offset  = perStep.xy * steps.x + perStep.zw * steps.y;
+	vec2  north	  = u_textureNorth.xy - u_textureNorth.z * (flatMeters - offset);
+	float away	  = dot(north, north);
+	north *= inversesqrt(max(away, 1.0e-6));
+	if (u_hasWhorl) {
+		if (away < kWhorlMeters * kWhorlMeters) {
+			float most	= kWhorlRadians * min((1.0 - away / (kWhorlMeters * kWhorlMeters)) * (4.0 / 3.0), 1.0);
+			float aside = most * latticeNoise(LatticePlace(face, place.steps - steps), -4, 0x1A7D0002u).x;
+			aside += max(1.0 - away / (kMiddleMeters * kMiddleMeters), 0.0) * (float((hash >> 9u) & 0x7Fu) * (6.2831853 / 127.0) - 3.1415927);
+			north		= cos(aside) * north + sin(aside) * vec2(-north.y, north.x);
+		}
 	}
-	vec2 at		 = vec2(dot(offset, vec2(-north.y, north.x)), -dot(offset, north)) * u_groundParams[level].x;
+	vec2 at = vec2(dot(offset, vec2(-north.y, north.x)), -dot(offset, north)) * params.x;
 
 	int	 turns = layers.w & 3;
 	vec2 turn  = vec2(1.0, 0.0);
@@ -247,8 +274,9 @@ vec4 cellSample(int level, vec2 flatMeters, LatticePlace place, LatticeTriangle 
 	}
 	vec2  start = vec2(float((hash >> 16u) & 0xFFu), float(hash >> 24u)) * (1.0 / 256.0);
 	vec2  uv	= vec2(turn.x * at.x - turn.y * at.y, turn.y * at.x + turn.x * at.y) + start;
-	float layer = float(layers.y) + floor(float(hash & 0xFFu) * float(layers.z) * (1.0 / 256.0));
-	return groundFetch(layers.x, vec3(uv, layer), u_groundParams[level].y);
+	// The first layer and one of so many after it: byte * layers / 256, rounded down.
+	float layer = float(uint(layers.y) + ((hash & 0xFFu) * uint(layers.z) >> 8u));
+	return groundFetch(layers.x, vec3(uv, layer), params.y);
 }
 
 vec3 blendGain(vec3 weight, float k) {
@@ -260,25 +288,26 @@ vec3 blendGain(vec3 weight, float k) {
 
 // A ground's linear colour, its height in alpha.
 vec4 groundTexture(int level, vec2 flatMeters, LatticePlace place, LatticeTriangle triangle) {
-	vec3 weight = triangle.weight;
-	bool first	= weight.x >= weight.y && weight.x >= weight.z;
-	bool second = !first && weight.y >= weight.z;
-	int	 top	= first ? 0 : (second ? 1 : 2);
-	vec4 most	= cellSample(level, flatMeters, place, triangle, triangle.corner[top]);
+	// The heaviest of the three cells, then the other two in their order.
+	vec3 weight	   = triangle.weight;
+	bool isFirst   = weight.x >= weight.y && weight.x >= weight.z;
+	bool isSecond  = !isFirst && weight.y >= weight.z;
+	vec2 firstMid  = triangle.isFar ? vec2(1.0) : vec2(0.0);
+	vec2 secondMid = vec2(1.0, 0.0);
+	vec2 thirdMid  = vec2(0.0, 1.0);
+	vec4 most	   = cellSample(level, flatMeters, place, triangle, isFirst ? firstMid : (isSecond ? secondMid : thirdMid));
 	if (!u_groundMixes) {
 		return most;
 	}
 	weight = pow(weight, vec3(u_groundBlendContrast));
 	weight /= weight.x + weight.y + weight.z;
-	if (weight[top] >= kGroundTopWeight) {
+	vec3 ordered = isFirst ? weight : (isSecond ? weight.yxz : weight.zxy);
+	if (ordered.x >= kGroundTopWeight) {
 		return most;
 	}
-	int	  next	= first ? 1 : 0;
-	int	  last	= first || second ? 2 : 1;
-	vec3  ordered = vec3(weight[top], weight[next], weight[last]);
-	float least	= 1.0 - kGroundTopWeight;
-	vec4  nextColor = ordered.y > least ? cellSample(level, flatMeters, place, triangle, triangle.corner[next]) : vec4(0.0);
-	vec4  lastColor = ordered.z > least ? cellSample(level, flatMeters, place, triangle, triangle.corner[last]) : vec4(0.0);
+	float least		= 1.0 - kGroundTopWeight;
+	vec4  nextColor = ordered.y > least ? cellSample(level, flatMeters, place, triangle, isFirst ? secondMid : firstMid) : vec4(0.0);
+	vec4  lastColor = ordered.z > least ? cellSample(level, flatMeters, place, triangle, isFirst || isSecond ? thirdMid : secondMid) : vec4(0.0);
 	ordered *= vec3(greaterThan(ordered, vec3(least))) * (0.4 + 0.6 * vec3(most.a, nextColor.a, lastColor.a));
 	ordered /= ordered.x + ordered.y + ordered.z;
 	if (u_groundBlendGainK != 1.0) {
@@ -311,7 +340,7 @@ vec3 landColor(uint inside, vec2 flatMeters, LatticePlace place, vec2 square) {
 	if (inside == kEdgeNear) {
 		ground = groundNearEdge(flatMeters, place);
 	}
-	vec4			tints	   = textureLod(u_tints, (square + 0.5) / vec2(textureSize(u_tints, 0)), 0.0);
+	vec4			tints	   = textureLod(u_tints, (square + 0.5) * u_tintsShare, 0.0);
 	float			floorShare = forestFloor(tints);
 	LatticeTriangle cells	   = latticeTriangle(place, 0);
 	vec4			painted	   = groundTexture(ground.level, flatMeters, place, cells);
