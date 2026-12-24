@@ -211,7 +211,7 @@ A side is drawn as somebody facing it sees it, so on a front the wearer's left i
 - A drawing is paths and basic shapes, in groups. Text, images, `<use>`, `<style>`, clip paths, masks, filters, dashes, and `fill-rule="evenodd"` are errors.
 - A drawing stays within 10 units of its viewBox, comes to 4,000 points at most, and has no stroke wider than 40 units. What is past the viewBox isn't drawn. Wrapped on the body it is cut into pieces, whose corners come to 1,400 at most, and the outlined edge of a big shape counts four times, so a ragged edge uses that up soonest; small shapes that only show close up take a `data-lod`.
 - Somebody in many garments all drawn nearly that fine can be too much to draw at the closest zoom: over 65,535 vertices. They are then drawn with the detail of a zoom further out, and the log says so once. Three layers and a hat, all that fine, are about the most that fit.
-- A shape over 12% of the viewBox (5% on `head`) is cloth and gets an outline. A smaller one is a mark on it and gets none.
+- A shape over 12% of the viewBox (5% on `head`) is cloth and gets an outline. A smaller one is a mark on it and gets none. At the default zoom the outline goes round the whole figure, with a faint line where cloth ends on bare skin; closer in it follows every edge of the cloth.
 
 ### slot
 
@@ -275,7 +275,7 @@ The asset manager's front view of somebody sitting shows the inside of a skirt b
 
 ### piece
 
-A layer on one bone's part. A piece on a limb's bone is worn on both sides.
+A hard plate on one bone's part, such as a greave. A piece on a limb's bone is worn on both sides. Cloth is [drawn](#drawings), not made of pieces.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
@@ -293,7 +293,7 @@ Children: any number of the decals below.
 
 ### hang
 
-A piece that hangs from the hips over both legs: a coat's skirt, a dress. It is one shape wide enough to hold both legs wherever a pose puts them, and the legs under it are not drawn through it.
+The measured way to hang cloth from the hips over both legs. Draw a new skirt on the [`legs` slot](#drawings) instead. It is one shape wide enough to hold both legs wherever a pose puts them, and the legs under it are not drawn through it.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
@@ -364,7 +364,7 @@ Children: decals.
 
 ### cover
 
-A helmet: it replaces the hair's cover on the head with the garment's colour, down to a named edge, and hides the ears and the hair above that edge. One a garment.
+The measured way to make a helmet. Draw a new one on the [`head` slot](#drawings) instead. It replaces the hair's cover on the head with the garment's colour, down to a named edge, and hides the ears and the hair above that edge. One a garment.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
@@ -429,7 +429,7 @@ A stroke round the bone at one fraction: a cuff, a quilting line.
 
 ### Level of detail
 
-A garment has no simpler version for far zooms. Tag the pieces and decals that should drop out when the wearer is small, with the same `lod` a figure uses ([Figures: level of detail](figures.md#level-of-detail)): a number of pixels a metre, and the node is drawn at a detail level whose density is at or above it. The shipped garments tag belts, collars, and cuffs 24 and buttons, pockets, stitching, and buckles 48, so a colonist a few pixels tall is a shirt, trousers, and shoes in flat colour.
+A garment has no simpler version for far zooms. Tag the pieces and decals that should drop out when the wearer is small, with the same `lod` a figure uses ([Figures: level of detail](figures.md#level-of-detail)): a number of pixels a metre, and the node is drawn at a detail level whose density is at or above it. The shipped garments tag belts, collars, and cuffs 24 and buttons, pockets, stitching, and buckles 48, so a colonist a few pixels tall is a shirt and trousers in flat colour. Don't tag everything a garment has: with nothing left to draw at a far zoom, it disappears where it lies on the ground.
 
 ### Outfits
 
