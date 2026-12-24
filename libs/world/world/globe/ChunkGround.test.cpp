@@ -208,6 +208,7 @@ TEST_P(ChunkGroundTests, OnlyWaterNearAChunkMatters) {
 	EXPECT_EQ(one.edges, other.edges);
 	EXPECT_EQ(one.water.shores, other.water.shores);
 	EXPECT_EQ(one.water.coveredBorder, other.water.coveredBorder);
+	EXPECT_EQ(one.bytes(), other.bytes());
 }
 
 // The ground doesn't change faster over longitude 180, a band's edge, or a pole than anywhere else.
