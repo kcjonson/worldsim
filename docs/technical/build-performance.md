@@ -216,7 +216,8 @@ the heavy bucket is, into four entries (`sim-tests-0` to `sim-tests-3`, `SIM_TES
 geometry-tests (2026-12), those were sharded too, geometry-tests into six entries
 (`geometry-tests-0` to `geometry-tests-5`; in three, round-robin put its three slowest tests
 in one shard) and world-view-tests into two (`world-view-tests-0`,
-`world-view-tests-1`), and the heavy bucket went from four shards to twelve. Each TIMEOUT is
+`world-view-tests-1`), and the heavy bucket went from four shards to twelve. assets-tests followed
+when it outgrew its 1600 s, into four (`assets-tests-0` to `assets-tests-3`). Each TIMEOUT is
 at least 2.5x its slowest shard on a 2x-slow Windows runner, with the figures in the comment
 beside it; the next exe to outgrow its timeout gets the same treatment.
 
