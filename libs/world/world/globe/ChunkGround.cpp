@@ -5,6 +5,8 @@
 #include "SeaPatch.h"
 #include "WaterDepth.h"
 
+#include <glm/geometric.hpp>
+
 #include <algorithm>
 #include <utility>
 
@@ -12,6 +14,63 @@ namespace world::globe {
 
 	using geometry::globe::GroundLine;
 	using geometry::globe::GroundPatch;
+
+	namespace {
+
+		// Part of the planet round a spot, by straight lines through it, in metres.
+		struct Cap {
+			glm::dvec3 middle{0.0};
+			double	   reach = 0.0;
+		};
+
+		Cap capOver(const glm::dvec3& middle, const std::vector<glm::dvec3>& corners) {
+			Cap out{.middle = middle};
+			for (const glm::dvec3& corner : corners) {
+				out.reach = std::max(out.reach, glm::length(corner - middle));
+			}
+			return out;
+		}
+
+		// The patches that may have ground within kChunkWaterMeters of the chunk. What takes them can't look right round the
+		// planet. A cap smaller than half of it has all the ground between its corners, so none that matters is left out.
+		std::vector<GroundPatch> waterInReach(const ChunkGroundArgs& args) {
+			std::vector<GroundPatch> out;
+			if (args.water.empty()) {
+				return out;
+			}
+			const GroundMesh& mesh = args.chunks.mesh();
+			const double	  radius = mesh.rows().radiusMeters();
+			const auto		  spotToward = [&](const glm::dvec3& direction) {
+				   return direction * (radius / glm::length(direction));
+			};
+			std::vector<glm::dvec3> corners;
+			for (const MeshPoint& point : args.chunks.border(args.name)) {
+				corners.push_back(spotToward(glm::dvec3(directionOf(mesh.place(point)))));
+			}
+			const Cap chunk = capOver(args.chunks.frame(args.name).up() * radius, corners);
+			for (const GroundPatch& patch : args.water) {
+				corners.clear();
+				glm::dvec3 sum(0.0);
+				for (const std::vector<geometry::globe::Place>& loop : patch.loops) {
+					for (const geometry::globe::Place& place : loop) {
+						corners.push_back(spotToward(glm::dvec3(directionOf(place))));
+						sum += corners.back();
+					}
+				}
+				if (corners.empty()) {
+					continue;
+				}
+				const bool hasMiddle = glm::length(sum) > 0.0;
+				const Cap  water = capOver(hasMiddle ? spotToward(sum) : corners.front(), corners);
+				const bool isSmall = water.reach < radius;
+				if (!isSmall || glm::length(water.middle - chunk.middle) <= water.reach + chunk.reach + kChunkWaterMeters) {
+					out.push_back(patch);
+				}
+			}
+			return out;
+		}
+
+	} // namespace
 
 	std::size_t ChunkGround::bytes() const {
 		return amounts.capacity() + edges.runs.capacity() * sizeof(GroundEdges::Run) + edges.steps.capacity() * sizeof(GroundEdges::Step) +
@@ -33,7 +92,8 @@ namespace world::globe {
 		if (biomes.allWater) {
 			sea.assign(window.size(), kFarthestFromEdge);
 		}
-		std::vector<GroundPatch> water(args.water.begin(), args.water.end());
+		std::vector<GroundPatch> water = waterInReach(args);
+		std::vector<float>		 depth = waterDepth(mesh, window, water);
 		if (!sea.empty()) {
 			GroundPatch patch = seaPatch(mesh, window, sea);
 			if (!patch.loops.empty()) {
@@ -67,7 +127,6 @@ namespace world::globe {
 			out.water.coveredBorder.shrink_to_fit();
 		}
 
-		std::vector<float> depth = waterDepth(mesh, window, args.water);
 		if (depth.empty()) {
 			depth = std::move(sea);
 		} else if (!sea.empty()) {

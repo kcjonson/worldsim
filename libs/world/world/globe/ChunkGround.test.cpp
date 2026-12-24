@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <map>
 #include <random>
@@ -209,6 +210,40 @@ TEST_P(ChunkGroundTests, OnlyWaterNearAChunkMatters) {
 	EXPECT_EQ(one.water.shores, other.water.shores);
 	EXPECT_EQ(one.water.coveredBorder, other.water.coveredBorder);
 	EXPECT_EQ(one.bytes(), other.bytes());
+}
+
+// Rivers and a pond all over the planet, the far side of it included.
+TEST_P(ChunkGroundTests, WaterRightRoundThePlanetChangesNothing) {
+	std::vector<GroundPatch>						   far;
+	constexpr std::array<std::pair<double, double>, 5> kPlaces = {{{50.0, 20.0}, {-50.0, -160.0}, {0.0, 110.0}, {-89.0, 0.0}, {10.0, -70.0}}
+	};
+	for (const auto& [latitude, longitude] : kPlaces) {
+		const auto river = test_support::makeRiver({.planet = planet, .middle = placeAtLatitudeLongitude(planet, latitude, longitude)});
+		far.insert(far.end(), river.begin(), river.end());
+	}
+	const Frame pond(planet, placeAtLatitudeLongitude(planet, 30.0, 30.0));
+	far.push_back(
+		{.loops = {{pond.toPlace(glm::dvec2(0.0, 0.0)), pond.toPlace(glm::dvec2(0.0, -40.0)), pond.toPlace(glm::dvec2(-40.0, 0.0))}}}
+	);
+
+	for (const double longitude : {-160.0, 20.0}) {
+		SCOPED_TRACE(longitude);
+		const ChunkName name = chunks.chunkAt(placeAtLatitudeLongitude(planet, -48.0, longitude));
+		const auto		river = test_support::makeRiver({.planet = planet, .middle = chunks.frame(name).origin()});
+		auto			all = far;
+		all.insert(all.end(), river.begin(), river.end());
+		const ChunkGround dry = make(name, {});
+		const ChunkGround sameDry = make(name, far);
+		EXPECT_EQ(dry.amounts, sameDry.amounts);
+		EXPECT_EQ(dry.water.shores, sameDry.water.shores);
+		const ChunkGround wet = make(name, river);
+		const ChunkGround sameWet = make(name, all);
+		EXPECT_FALSE(wet.water.shores.empty());
+		EXPECT_EQ(wet.amounts, sameWet.amounts);
+		EXPECT_EQ(wet.edges, sameWet.edges);
+		EXPECT_EQ(wet.water.shores, sameWet.water.shores);
+		EXPECT_EQ(wet.water.coveredBorder, sameWet.water.coveredBorder);
+	}
 }
 
 // The ground doesn't change faster over longitude 180, a band's edge, or a pole than anywhere else.
