@@ -281,6 +281,9 @@ namespace worldview::globe {
 				edgeReach[lower] = std::max(edgeReach[lower], band[1] / band[0] + moved);
 			}
 		}
+		if (!args.skips) {
+			edgeReach.fill(std::numeric_limits<float>::max());
+		}
 		glUniform1fv(uniform("u_groundEdgeReach"), kCount, edgeReach.data());
 
 		glUniform1f(uniform("u_metersPerPixel"), 1.0F / pixelsPerMeter);
@@ -316,7 +319,8 @@ namespace worldview::globe {
 		}
 	}
 
-	void GlobeGroundRenderer::setChunk(const Textures& textures, const GroundCamera& camera) {
+	void GlobeGroundRenderer::setChunk(const Textures& textures, const RenderArgs& args) {
+		const GroundCamera& camera = args.camera;
 		const ChunkPicture& picture = *textures.picture;
 		const double		radius = picture.radiusMeters;
 		const auto			along = [&](const glm::dvec3& axis) {
@@ -390,7 +394,8 @@ namespace worldview::globe {
 		const double	 perMeterNorth = glm::dot(picture.up, texturePole);
 		glUniform3f(uniform("u_textureNorth"), static_cast<float>(north.x), static_cast<float>(north.y), static_cast<float>(perMeterNorth));
 		const double cellReach = picture.reachMeters + 2.0 * kGroundCellMeters; // to the middle of any cell that shows
-		glUniform1i(uniform("u_hasWhorl"), glm::length(north) - std::abs(perMeterNorth) * cellReach < kWhorlMeters ? 1 : 0);
+		const bool	 hasWhorl = glm::length(north) - std::abs(perMeterNorth) * cellReach < kWhorlMeters;
+		glUniform1i(uniform("u_hasWhorl"), hasWhorl || !args.skips ? 1 : 0);
 
 		const ShorePicture& shore = picture.shore;
 		const auto			setShare = [&](const char* name, const glm::ivec2& size) {
@@ -439,7 +444,7 @@ namespace worldview::globe {
 		shader.use();
 		setLook(args);
 		for (const auto& [name, textures] : onCard) {
-			setChunk(textures, args.camera);
+			setChunk(textures, args);
 			textures.shape.bind();
 			glDrawElements(GL_TRIANGLES, textures.indexCount, GL_UNSIGNED_SHORT, nullptr);
 		}

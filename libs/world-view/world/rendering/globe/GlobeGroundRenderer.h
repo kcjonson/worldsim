@@ -40,6 +40,7 @@ namespace worldview::globe {
 			std::uint32_t										 seed = 0;				  // of the planet
 			double												 seconds = 0.0;			  // the water's clock
 			float												 framebufferScale = 1.0F; // its pixels for each of the camera's
+			bool												 skips = true; // false works out edges and whorls everywhere, for tests
 		};
 		// Over whatever is in the frame. One chunk that wasn't drawn before goes to the graphics card in each call, and shows
 		// from then on. False when the shader doesn't build or the ground's textures aren't baked.
@@ -77,7 +78,7 @@ namespace worldview::globe {
 		int				uniform(const char* name);
 		static Textures upload(std::shared_ptr<const ChunkPicture> picture);
 		void			setLook(const RenderArgs& args);
-		void			setChunk(const Textures& textures, const GroundCamera& camera);
+		void			setChunk(const Textures& textures, const RenderArgs& args);
 
 		const GroundTileBank&						tiles;
 		cedar::Shader								shader;
