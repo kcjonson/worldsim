@@ -247,6 +247,7 @@ namespace assets {
 			[[nodiscard]] bool	  wornAt(const Part& part, const ClothLayer& layer, glm::vec3 joint) const;
 			[[nodiscard]] bool	  clothAt(const Part& part, glm::vec3 joint) const;
 			void				  paintOutlines(std::span<const Ring* const> rims);
+			[[nodiscard]] ScratchVector<Ring> besidePlates(const Part& part, const FigureWorn* worn, const Ring& region) const;
 			void				  joinCloth(size_t index);
 			void				  paintCloth(const PartCloth& cloth, const Ring* within);
 			[[nodiscard]] ScratchVector<Segment> segmentsOf(const LoftGeometry& geometry) const;
@@ -549,6 +550,16 @@ namespace assets {
 				const auto		joint = std::ranges::find(cut.grid.rows, bones.marks[1]);
 				const size_t	jointRow = bones.boneCount == 2 ? static_cast<size_t>(joint - cut.grid.rows.begin()) : cut.grid.rowCount();
 				const bool		mirrored = layer.slot->mirrorOf.has_value();
+				CoveredCells	onCloth;
+				if (drawsSkinEdgesAlone(pixelsPerMeter)) {
+					std::vector<WornCut> others;
+					for (const ClothLayer& other : part.dressed->cloth) {
+						if (&other != &layer && other.slot->slot == layer.slot->slot) {
+							others.push_back({.cut = other.slot->cuts[level].get(), .mirrored = other.slot->mirrorOf.has_value()});
+						}
+					}
+					onCloth = clothedCells({.cut = &cut, .mirrored = mirrored}, others);
+				}
 				std::optional<BodySkirt> skirt;
 				const auto				 ownHang = std::ranges::find_if(hangParts, [&](size_t hang) { return parts[hang].hang != nullptr && parts[hang].hang->worn == layer.worn; });
 				if (layer.slot->slot == GarmentSlot::Body && !args.clip.seated && ownHang != hangParts.end()) {
@@ -563,6 +574,7 @@ namespace assets {
 					.view = projection,
 					.colors = layer.worn->colors,
 					.leftOut = &layer.covered,
+					.linesLeftOut = drawsSkinEdgesAlone(pixelsPerMeter) ? &onCloth : nullptr,
 					.wholeRows = !draws(kClothCellsLod),
 				}));
 				if (skirt.has_value()) {
@@ -718,8 +730,17 @@ namespace assets {
 				Box	  box;
 				float area = 0.0F; ///< of what it was joined from, not of the ring
 			};
+			const FigureScratch::Use painting;
 			const float			   trace = kOutlineTrace / (pixelsPerMeter * pixelsPerMeter);
 			ScratchVector<Outline> outlines;
+			outlines.reserve(rims.size());
+			// Every pair near each other is tried, hundreds on a coat, so they are all tried in these.
+			Ring points;
+			Ring both;
+			const auto areaInBoth = [](const Ring& one, const Ring& other) {
+				const FigureScratch::Use clipping;
+				return std::abs(signedArea(clipConvex(one, other)));
+			};
 			for (const Ring* rim : rims) {
 				if (rim->size() < 3) {
 					continue;
@@ -732,16 +753,20 @@ namespace assets {
 						++at;
 						continue;
 					}
-					Ring both = other.ring;
-					both.insert(both.end(), next.ring.begin(), next.ring.end());
-					both = hullOf(std::move(both));
-					const float filled = other.area + next.area - std::abs(signedArea(clipConvex(other.ring, next.ring)));
-					if (std::abs(signedArea(both)) - filled > trace) {
+					points.assign(other.ring.begin(), other.ring.end());
+					points.insert(points.end(), next.ring.begin(), next.ring.end());
+					hullOf(points, both);
+					const float most = std::abs(signedArea(both)) - trace;
+					const float apart = other.area + next.area;
+					// What both have is only looked at when they could fill enough without it.
+					const float filled = apart < most ? apart : apart - areaInBoth(other.ring, next.ring);
+					if (filled < most) {
 						++at;
 						continue;
 					}
-					const Box box = boxOf(both);
-					next = {.ring = std::move(both), .box = box, .area = filled};
+					next.ring.assign(both.begin(), both.end());
+					next.box = boxOf(next.ring);
+					next.area = filled;
 					outlines.erase(outlines.begin() + static_cast<std::ptrdiff_t>(at));
 					at = 0;
 				}
@@ -765,6 +790,7 @@ namespace assets {
 		/// Paints a layer's pieces: the shaded tone, then the full one where the part is lit. `within` holds it inside a
 		/// convex shape.
 		void Builder::paintCloth(const PartCloth& cloth, const Ring* within) {
+			const FigureScratch::Use	   painting;
 			const std::vector<ClothPatch>& patches = cloth.wrapped.nearSide.patches;
 			const bool					   twoTone = !cloth.lit.empty();
 			const auto					   inShade = [&](cedar::Color color) {
@@ -798,9 +824,29 @@ namespace assets {
 			}
 		}
 
+		/// `region` less what a part has over the cloth of `worn`, outlines included: another garment's plates and caps.
+		ScratchVector<Ring> Builder::besidePlates(const Part& part, const FigureWorn* worn, const Ring& region) const {
+			ScratchVector<Ring> plates;
+			for (const Chunk& chunk : part.chunks) {
+				if (chunk.layer->worn != nullptr && chunk.layer->worn > worn) {
+					for (const Segment& segment : chunk.segments) {
+						plates.push_back(grown(segment.hull, rimWidth));
+					}
+				}
+			}
+			for (const size_t cap : part.caps) {
+				const std::vector<glm::vec2> outline = outlineOf(garments.caps[cap].volume, args.figure.tessellation.lumpPoints[level], projection);
+				plates.push_back(grown(outline, lineWidth(kLumpRimWidths * view.outlineHalfWidthMeters()) / 2.0F));
+			}
+			ScratchVector<Ring> all;
+			all.push_back(region);
+			return convexDifference(std::move(all), plates);
+		}
+
 		/// Where this part and one already drawn wear one garment at their joint, the other's is painted again over this
 		/// part's rim, so the cloth runs on with no line across it.
 		void Builder::joinCloth(size_t index) {
+			const FigureScratch::Use painting;
 			const Part& part = parts[index];
 			for (const Seam& seam : seams) {
 				if (seam.first != index && seam.second != index) {
@@ -845,17 +891,20 @@ namespace assets {
 				}
 				if (const Ring region = clipConvex(disc, hullOf(std::move(reach))); region.size() >= 3) {
 					// What it wears over that further from the joint (trousers over a shirt's tail) goes back on, and this
-					// part's rim over it.
-					paintCloth(*theirs, &region);
-					for (auto cloth = theirs.base(); cloth != other.cloths.end(); ++cloth) {
-						paintCloth(*cloth, &region);
-						for (const ClothPatch& patch : cloth->wrapped.nearSide.patches) {
-							if (!patch.big) {
-								continue;
-							}
-							const Ring over = clipConvex(patch.ring, region);
-							for (const Ring& rim : mine->rims) {
-								appendConvexFill(clipConvex(over, rim), view.outlineColor, work);
+					// part's rim over it. A greave or a pauldron stays as it is.
+					for (const Ring& beside : besidePlates(other, theirs->layer->worn, region)) {
+						paintCloth(*theirs, &beside);
+						for (auto cloth = theirs.base(); cloth != other.cloths.end(); ++cloth) {
+							paintCloth(*cloth, &beside);
+							for (const ClothPatch& patch : cloth->wrapped.nearSide.patches) {
+								if (!patch.big) {
+									continue;
+								}
+								const FigureScratch::Use clipping;
+								const Ring				 over = clipConvex(patch.ring, beside);
+								for (const Ring& rim : mine->rims) {
+									appendConvexFill(clipConvex(over, rim), view.outlineColor, work);
+								}
 							}
 						}
 					}
@@ -932,6 +981,7 @@ namespace assets {
 		}
 
 		void Builder::drawPart(size_t index) {
+			const FigureScratch::Use painting;
 			Part&			   part = parts[index];
 			const float		   shade = args.figure.shade;
 			const bool		   twoTone = draws(part.def->toneLod);
@@ -1085,7 +1135,10 @@ namespace assets {
 				if (cloth.skirt.has_value() && (!part.chunks.empty() || &cloth != &part.cloths.front())) {
 					paintSkirtOver(part, cloth, rimmed);
 				}
-				if (rimmed) {
+				// Hanging cloth has its outlines over the legs.
+				if (rimmed && part.hang == nullptr && drawsSkinEdgesAlone(pixelsPerMeter)) {
+					appendSkinEdges(cloth.wrapped.nearSide, view, pixelsPerMeter, work);
+				} else if (rimmed) {
 					drawClothEdges(cloth.wrapped.nearSide);
 				}
 				paintCloth(cloth, nullptr);
@@ -1218,8 +1271,8 @@ namespace assets {
 				}
 				// Round all of it is one shape to paint, but where an opening is at the skull's edge it would be filled in.
 				float spill = 0.0F;
-				for (const Ring& piece : convexDifference(convexDifference(whole, skull), cloth.rims)) {
-					spill += std::abs(signedArea(piece));
+				for (const Ring& piece : convexDifference(whole, skull)) {
+					spill += areaLess(piece, cloth.rims);
 				}
 				if (spill * pixelsPerMeter * pixelsPerMeter < kOutlineSpill) {
 					cloth.rims.assign(1, std::move(whole));
@@ -1229,6 +1282,7 @@ namespace assets {
 		}
 
 		void Builder::drawHead() {
+			const FigureScratch::Use painting;
 			const FigureDef&	 figure = args.figure;
 			const ExpressionDef* expression = args.expression;
 			if (expression == nullptr) {
@@ -1501,6 +1555,7 @@ namespace assets {
 			if (rims) {
 				for (const PartCloth& cloth : cloths) {
 					for (const Ring& rim : cloth.rims) {
+						const FigureScratch::Use cutting;
 						for (const Ring& piece : convexDifference(rim, outline)) {
 							appendConvexFill(piece, view.outlineColor, work);
 						}

@@ -23,6 +23,10 @@ namespace assets {
 		// Cloth's own drawn edges are a line this far past them, from this density up.
 		constexpr float kClothEdgeWidth = 0.008F;
 		constexpr float kClothEdgeLod = 48.0F;
+		// From this one, those on skin are: with no line there pale cloth is lost against it. A pixel of the full colour
+		// takes over a garment a few pixels high.
+		constexpr float kSkinEdgeLod = 24.0F;
+		constexpr float kSkinEdgeOpacity = 0.5F;
 
 		/// Which side of the line along `edge` through `from` a point is on, and how far times the edge's length:
 		/// positive to its left.
@@ -114,11 +118,16 @@ namespace assets {
 	}
 
 	Ring hullOf(Ring points) {
+		Ring hull;
+		hullOf(points, hull);
+		return hull;
+	}
+
+	void hullOf(Ring& points, Ring& hull) {
 		std::ranges::sort(points, beforeInHull);
 		points.erase(std::unique(points.begin(), points.end()), points.end());
-		Ring hull(points.size() * 2);
+		hull.resize(points.size() * 2);
 		hull.resize(hullOfSorted(points, hull));
-		return hull;
 	}
 
 	ScratchVector<Ring> convexDifference(ScratchVector<Ring> pieces, const ScratchVector<Ring>& holes) {
@@ -134,6 +143,22 @@ namespace assets {
 			pieces = std::move(left);
 		}
 		return pieces;
+	}
+
+	float areaLess(std::span<const glm::vec2> piece, std::span<const Ring> holes) {
+		const Box box = boxOf(piece);
+		while (!holes.empty() && boxOf(holes.front()).apartFrom(box)) {
+			holes = holes.subspan(1);
+		}
+		if (holes.empty()) {
+			return std::abs(signedArea(piece));
+		}
+		const FigureScratch::Use cutting;
+		float					 area = 0.0F;
+		for (const Ring& left : convexDifference(piece, holes.front())) {
+			area += areaLess(left, holes.subspan(1));
+		}
+		return area;
 	}
 
 	Ring grown(std::span<const glm::vec2> ring, float distance) {
@@ -222,35 +247,50 @@ namespace assets {
 		out.indices.insert(out.indices.end(), {centre, previous, first});
 	}
 
-	void appendClothEdges(const ClothFace& face, const ViewConfig& view, float pixelsPerMeter, const Ring* within, TriangleWork& out) {
-		if (!drawnAt(kClothEdgeLod, pixelsPerMeter)) {
-			return;
-		}
-		for (const std::vector<glm::vec2>& line : face.lines) {
-			// It is broken where it doubles back, as a cuff seen edge on does, since a mitre there is a spike.
-			size_t from = 0;
-			for (size_t point = 1; point < line.size(); ++point) {
-				if (point + 1 < line.size() && glm::dot(line[point] - line[point - 1], line[point + 1] - line[point]) > 0.0F) {
-					continue;
-				}
-				cedar::TessellatedMesh band;
-				appendOpenStroke(
-					std::span(line).subspan(from, point + 1 - from), view.outlineColor, 2.0F * view.lineWidthMeters(kClothEdgeWidth, pixelsPerMeter), 0.0F, band
-				);
-				if (within == nullptr) {
-					out.append(band);
-				} else {
-					for (size_t corner = 0; corner + 2 < band.indices.size(); corner += 3) {
-						Ring triangle;
-						for (size_t next = 0; next < 3; ++next) {
-							const cedar::Vec2 vertex = band.vertices[band.indices[corner + next]];
-							triangle.emplace_back(vertex.x, vertex.y);
-						}
-						appendConvexFill(clipConvex(triangle, *within), view.outlineColor, out);
+	namespace {
+
+		void appendEdges(const ClothFace& face, cedar::Color color, float width, const Ring* within, TriangleWork& out) {
+			for (const std::vector<glm::vec2>& line : face.lines) {
+				// It is broken where it doubles back, as a cuff seen edge on does, since a mitre there is a spike.
+				size_t from = 0;
+				for (size_t point = 1; point < line.size(); ++point) {
+					if (point + 1 < line.size() && glm::dot(line[point] - line[point - 1], line[point + 1] - line[point]) > 0.0F) {
+						continue;
 					}
+					cedar::TessellatedMesh band;
+					appendOpenStroke(std::span(line).subspan(from, point + 1 - from), color, 2.0F * width, 0.0F, band);
+					if (within == nullptr) {
+						out.append(band);
+					} else {
+						for (size_t corner = 0; corner + 2 < band.indices.size(); corner += 3) {
+							Ring triangle;
+							for (size_t next = 0; next < 3; ++next) {
+								const cedar::Vec2 vertex = band.vertices[band.indices[corner + next]];
+								triangle.emplace_back(vertex.x, vertex.y);
+							}
+							appendConvexFill(clipConvex(triangle, *within), color, out);
+						}
+					}
+					from = point;
 				}
-				from = point;
 			}
+		}
+
+	} // namespace
+
+	bool drawsSkinEdgesAlone(float pixelsPerMeter) {
+		return drawnAt(kSkinEdgeLod, pixelsPerMeter) && !drawnAt(kClothEdgeLod, pixelsPerMeter);
+	}
+
+	void appendSkinEdges(const ClothFace& face, const ViewConfig& view, float pixelsPerMeter, TriangleWork& out) {
+		cedar::Color faint = view.outlineColor;
+		faint.a *= kSkinEdgeOpacity;
+		appendEdges(face, faint, view.lineMinimumMeters(pixelsPerMeter), nullptr, out);
+	}
+
+	void appendClothEdges(const ClothFace& face, const ViewConfig& view, float pixelsPerMeter, const Ring* within, TriangleWork& out) {
+		if (drawnAt(kClothEdgeLod, pixelsPerMeter)) {
+			appendEdges(face, view.outlineColor, view.lineWidthMeters(kClothEdgeWidth, pixelsPerMeter), within, out);
 		}
 	}
 

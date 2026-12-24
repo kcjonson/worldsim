@@ -436,6 +436,22 @@ TEST(FigureScratchTest, ABuildStartsWhereTheLastOneDidHoweverMuchThatTook) {
 	EXPECT_EQ(firstOf(1), first);
 }
 
+TEST(FigureScratchTest, AStepOfABuildGivesBackWhatItTookAndNoMore) {
+	const FigureScratch::Use build;
+	int* const				 kept = static_cast<int*>(FigureScratch::take(sizeof(int), alignof(int)));
+	*kept = 7;
+	const auto step = [] {
+		const FigureScratch::Use painting;
+		void* const				 first = FigureScratch::take(FigureScratch::kKeptBytes / 2, 8);
+		std::ranges::fill_n(static_cast<std::byte*>(first), FigureScratch::kKeptBytes / 2, std::byte{1});
+		return first;
+	};
+	void* const first = step();
+	EXPECT_EQ(step(), first);
+	EXPECT_EQ(step(), first);
+	EXPECT_EQ(*kept, 7);
+}
+
 TEST_F(FigureMeshTest, CrownIsTheTopOfTheHeadOnTheScreen) {
 	const FigureMesh standing = build("stand", 0.0F, 0.0F, 96.0F);
 	float			 top = 1.0e9F;
