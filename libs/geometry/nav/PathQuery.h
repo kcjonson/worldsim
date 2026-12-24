@@ -57,9 +57,10 @@ namespace geometry::nav {
 		std::uint32_t maxWork = 0;
 	};
 
-	struct PathResult {
+	// On points of the mesh's own kind: Vec2i64, or Place on the round planet (globe/PathQuery.h).
+	template <typename Point> struct PathResultOn {
 		bool				 reachable = false; // false => no path (off-mesh or disconnected)
-		std::vector<Vec2i64> points;			// taut polyline start..goal in mm; empty when !reachable
+		std::vector<Point>	 points;			// taut polyline start..goal in mm; empty when !reachable
 		PathStop			 stop	   = PathStop::NoPath;
 		std::uint32_t		 work	   = 0; // as PathLimits::maxWork counts it (SearchState::work)
 
@@ -79,6 +80,7 @@ namespace geometry::nav {
 		// The returned walk's length: what PathLimits::maxCost caps.
 		double cost = 0.0;
 	};
+	using PathResult = PathResultOn<Vec2i64>;
 
 	// Per-agent belief overlay on the shared truth mesh (see pathfinding-architecture
 	// section 5). The mesh triangulates the whole region, wall interiors included, and
@@ -125,9 +127,9 @@ namespace geometry::nav {
 	// step()'s count for "until the search ends".
 	constexpr std::uint32_t kRunToEnd = std::numeric_limits<std::uint32_t>::max();
 
-	struct SearchArgs {
-		Vec2i64				 start;
-		std::vector<Vec2i64> goals; // the answer is the one with the shortest walk
+	template <typename Point> struct SearchArgsOn {
+		Point				 start;
+		std::vector<Point>	 goals; // the answer is the one with the shortest walk
 		std::int64_t		 agentRadiusMm = 0;
 		SearchBelief		 belief;
 		// PathLimits::maxCost.
@@ -137,6 +139,7 @@ namespace geometry::nav {
 		// searches from the start. 0 searches from the start only.
 		std::uint32_t goalSidePhase = kGoalSidePhase;
 	};
+	using SearchArgs = SearchArgsOn<Vec2i64>;
 
 	enum class SearchProgress { Running, Found, Exhausted };
 
@@ -157,7 +160,7 @@ namespace geometry::nav {
 	// corridor is scored by a lower bound on its walk to the nearest goal (its funnel so
 	// far, then the best way on through the portal it last crossed), and a goal is
 	// accepted only at its exact string-pulled length, so the search returns the
-	// shortest walk of the corridors it keeps (see PathQuery.cpp's label cap).
+	// shortest walk of the corridors it keeps (see PathSearch.h's label cap).
 	//
 	// Every step must be given the same mesh, unchanged since the search began or last
 	// restarted: ids it holds name that mesh's triangles. A caller that patches the mesh
@@ -169,20 +172,24 @@ namespace geometry::nav {
 	// A search's state is its own (belief included), so any number of searches, on any
 	// threads, may read one mesh at once while nothing writes it; one search is stepped by
 	// one thread at a time.
-	class SearchState {
+	template <typename View> class PathSearch {
 	  public:
-		explicit SearchState(SearchArgs args);
-		SearchState(SearchState&&) noexcept;
-		SearchState& operator=(SearchState&&) noexcept;
-		~SearchState();
+		using Point	 = typename View::Point;
+		using Args	 = SearchArgsOn<Point>;
+		using Result = PathResultOn<Point>;
+
+		explicit PathSearch(Args args);
+		PathSearch(PathSearch&&) noexcept;
+		PathSearch& operator=(PathSearch&&) noexcept;
+		~PathSearch();
 
 		// Reads the mesh; the corridor widths must be current (a mesh whose widths lag
 		// does no work and stays Running).
-		SearchProgress step(const NavView& mesh, std::uint32_t expansions);
+		SearchProgress step(const View& mesh, std::uint32_t expansions);
 		SearchProgress progress() const;
 
 		// Running: stop LimitReached, nothing reachable. Counts are of all the work done.
-		PathResult result() const;
+		Result result() const;
 		// The index in args().goals of the goal answered; -1 unless Found.
 		std::int32_t goalIndex() const;
 		// Expansions so far, the goal-side phase included.
@@ -198,13 +205,15 @@ namespace geometry::nav {
 		bool						  touches(std::int32_t triangle) const;
 
 		// Back to before the first step, the arguments kept.
-		void			  restart();
-		const SearchArgs& args() const;
+		void		restart();
+		const Args& args() const;
 
 	  private:
 		struct Impl;
 		std::unique_ptr<Impl> impl;
 	};
+	extern template class PathSearch<NavView>;
+	using SearchState = PathSearch<NavView>;
 
 	// Path for a disc of radius agentRadiusMm from start to goal: a SearchState from the
 	// start only, run to the end (or to limits.maxWork), unless the mesh's component

@@ -5,6 +5,7 @@
 #include "NavMesh.h"
 
 #include <cstdint>
+#include <span>
 #include <vector>
 
 // Connected components of a PatchableMesh's ground, one label per triangle, kept up to
@@ -20,7 +21,7 @@
 
 namespace geometry::nav {
 
-	struct PatchReport;
+	struct ChangedTriangle;
 
 	using ComponentLabel					= std::int32_t;
 	constexpr ComponentLabel kNoComponent	= -1;
@@ -47,7 +48,8 @@ namespace geometry::nav {
 
 		// Brings the labels up to date with a patch: the report's freed, new, and border
 		// triangles, read from the mesh the view shows after it.
-		void update(const NavView& view, const PatchReport& report);
+		template <typename Report> void update(const TriangleTable& mesh, const Report& report) { update(mesh, report.changes, report.opens); }
+		void update(const TriangleTable& mesh, std::span<const ChangedTriangle> changes, bool opens);
 
 		ComponentLabel label(std::int32_t t) const;
 		// False when either id is off the mesh or on ground that blocks.
@@ -91,15 +93,15 @@ namespace geometry::nav {
 			std::size_t				  head	= 0;
 		};
 
-		bool		   passableAt(const NavView& view, std::int32_t t) const;
+		bool		   passableAt(const TriangleTable& view, std::int32_t t) const;
 		std::int32_t   markOf(std::int32_t t) const;
 		void		   setMark(std::int32_t t, std::int32_t value);
 		std::int32_t   findGroup(std::int32_t g);
 		void		   uniteGroups(std::int32_t a, std::int32_t b);
 		ComponentLabel takeLabel();
 		void		   dropTriangles(ComponentLabel label, std::int32_t count);
-		void		   checkSplit(const NavView& view, ComponentLabel label, std::size_t begin, std::size_t end);
-		std::int32_t   relabelRest(const NavView& view, const Piece& rest, std::int32_t root, ComponentLabel to);
+		void		   checkSplit(const TriangleTable& view, ComponentLabel label, std::size_t begin, std::size_t end);
+		std::int32_t   relabelRest(const TriangleTable& view, const Piece& rest, std::int32_t root, ComponentLabel to);
 
 		std::vector<std::int64_t> openTags;
 		PagedVector<ComponentLabel> labels; // per triangle slot

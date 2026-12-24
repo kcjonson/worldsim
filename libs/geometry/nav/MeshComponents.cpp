@@ -32,7 +32,7 @@ namespace geometry::nav {
 		return !isCommonKnowledgeTerrainFace(t) || std::find(openTags.begin(), openTags.end(), t.faceBlocker) != openTags.end();
 	}
 
-	bool MeshComponents::passableAt(const NavView& view, std::int32_t t) const {
+	bool MeshComponents::passableAt(const TriangleTable& view, std::int32_t t) const {
 		return view.isLive(t) && passable(view.triangle(t));
 	}
 
@@ -92,7 +92,7 @@ namespace geometry::nav {
 
 	// Floods the rest from its meeting triangles in this class. Listed pieces of the same
 	// label in the class are relabelled first, so the flood never enters them.
-	std::int32_t MeshComponents::relabelRest(const NavView& view, const Piece& rest, std::int32_t root, ComponentLabel to) {
+	std::int32_t MeshComponents::relabelRest(const TriangleTable& view, const Piece& rest, std::int32_t root, ComponentLabel to) {
 		const ComponentLabel from = rest.label;
 		flood.clear();
 		for (std::int32_t k = rest.begin; k < rest.end; ++k) {
@@ -113,7 +113,7 @@ namespace geometry::nav {
 		return static_cast<std::int32_t>(flood.size());
 	}
 
-	void MeshComponents::checkSplit(const NavView& view, ComponentLabel l, std::size_t begin, std::size_t end) {
+	void MeshComponents::checkSplit(const TriangleTable& view, ComponentLabel l, std::size_t begin, std::size_t end) {
 		if (++markStamp == 0) {
 			marks.zero();
 			markStamp = 1;
@@ -235,7 +235,7 @@ namespace geometry::nav {
 		pieces[largest].rest = true;
 	}
 
-	void MeshComponents::update(const NavView& view, const PatchReport& report) {
+	void MeshComponents::update(const TriangleTable& view, std::span<const ChangedTriangle> changes, bool opens) {
 		upkeep					= {};
 		const std::size_t slots = static_cast<std::size_t>(view.triangleSlots());
 		while (labels.size() < slots) {
@@ -245,7 +245,7 @@ namespace geometry::nav {
 		lost.resize(sizes.size(), 0);
 		lostLabels.clear();
 
-		for (const ChangedTriangle& c : report.changes) {
+		for (const ChangedTriangle& c : changes) {
 			if ((c.why & kTriangleFreed) == 0) {
 				continue;
 			}
@@ -264,8 +264,7 @@ namespace geometry::nav {
 		groupBegin.clear();
 		groupParent.clear();
 		attachments.clear();
-		const std::vector<ChangedTriangle>& changes	  = report.changes;
-		auto								isCreated = [&](std::int32_t t) {
+		auto isCreated = [&](std::int32_t t) {
 			   const auto it = std::lower_bound(changes.begin(), changes.end(), t, [](const ChangedTriangle& c, std::int32_t id) { return c.id < id; });
 			   return it != changes.end() && it->id == t && (it->why & kTriangleCreated) != 0;
 		};
@@ -306,7 +305,7 @@ namespace geometry::nav {
 			}
 		}
 		const std::int32_t groupsWithTris = static_cast<std::int32_t>(groupBegin.size());
-		for (const ChangedTriangle& c : report.changes) {
+		for (const ChangedTriangle& c : changes) {
 			if ((c.why & kTriangleBorder) == 0 || (c.why & kTriangleCreated) != 0 || !passableAt(view, c.id) || markOf(c.id) >= 0) {
 				continue;
 			}
@@ -427,7 +426,7 @@ namespace geometry::nav {
 		// A split whose whole component was re-derived shows as fresh labels, not a split. A
 		// component whose every triangle was re-derived shows as emptied, whether its ground
 		// went or joined another component (an open-tag ring laid over what bounded it).
-		if (report.opens || upkeep.splits > 0 || upkeep.merges > 0 || upkeep.fresh > 0 || upkeep.emptied > 0) {
+		if (opens || upkeep.splits > 0 || upkeep.merges > 0 || upkeep.fresh > 0 || upkeep.emptied > 0) {
 			connectivityEpoch = nextMeshGeneration();
 		}
 	}
