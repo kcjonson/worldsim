@@ -92,7 +92,7 @@ A traced line is smoothed and thinned, and water is first cut where its lines cr
 - **Then the shore is thinned.** A corner may go when no other corner, a border's included, lies in the triangle it makes with its two neighbours. Lines don't cross, so one that crossed the new line would need a corner there, and nothing can cross afterwards. Neighbours never go in the same round, and a number worked out from the place picks which goes first. Corners on a border always stay.
 - **How far a chunk looks.** For its own shores, the sea's included, 8 mm. For the shores past its border, 20 m and 8 mm further than it wants them.
 - Shores are thinned to 1 cm. The game thins to 10 cm today (`kRingSimplifyEpsMm`), and short straight pieces show close up. Step 5 of section 13 times 1 cm on whole chunks, and may raise it.
-- For land edges, a chunk reads about 6 m past its border (20 m today, `kApronTiles`), and thins only its own part, to 1.5 cm. Where an edge leaves the chunk its line ends, and ends always stay. Both chunks get that corner from the same amounts, within centimetres of the border.
+- For land edges, a chunk reads 11 m past its border (20 m today, `kApronTiles`), and thins only its own part, to 1.5 cm. Where an edge leaves the chunk its line ends, and ends always stay. Both chunks get that corner from the same amounts, within centimetres of the border.
 
 ### 2.5 What the ground is drawn from
 
