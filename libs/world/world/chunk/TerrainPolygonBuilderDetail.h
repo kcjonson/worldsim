@@ -59,7 +59,7 @@ namespace world::terrain_detail {
 								 static_cast<uint32_t>(worldSeed));
 	}
 
-	// The builder works in its chunk's frame: millimetres from the chunk's south-west
+	// The builder works in its chunk's frame: millimetres from the chunk's north-west
 	// corner, which may reach past the chunk. Its world-space noise reads the sheet
 	// point a frame millimetre names, the chunk's corner plus it, so every chunk
 	// reads one place's noise alike.

@@ -97,9 +97,9 @@ namespace world {
 		// The cells of `cellSize` a circle reaches, into `out` (cleared first), which a caller keeps to reuse.
 		void						   cellsNear(WorldPoint point, float radiusMeters, CellSize cellSize, std::vector<WorldCell>& out) const;
 
-		// The cells and chunks a box touches, edges included: a low corner and a size in metres east and north,
+		// The cells and chunks a box touches, edges included: a low corner and a size in metres east and south,
 		// at most a frame's reach on an axis. Cells come column by column from the low corner's, each column's
-		// rows south to north; chunks row by row, each row's columns west to east. Both orders are the box's own
+		// rows north to south; chunks row by row, each row's columns west to east. Both orders are the box's own
 		// steps, so they read the same wherever the box is.
 		std::vector<WorldCell>		 cellsCovering(WorldPoint low, glm::dvec2 sizeMeters, CellSize cellSize) const;
 		std::vector<ChunkCoordinate> chunksCovering(WorldPoint low, glm::dvec2 sizeMeters) const;
@@ -141,7 +141,7 @@ namespace world {
 			std::int64_t rowSteps;
 		};
 
-		// Calls `visit` with each step from the point's cell to a cell the circle reaches, rows south to north, each
+		// Calls `visit` with each step from the point's cell to a cell the circle reaches, rows north to south, each
 		// row's columns west to east.
 		template <typename Visit> void eachCellStepNear(WorldPoint point, float radiusMeters, std::int64_t cellNanometers, Visit&& visit) const;
 		// How many cells past the low corner's a box reaches, each way; -1 for a box of negative size.

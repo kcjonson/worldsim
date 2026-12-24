@@ -26,4 +26,4 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 13. Set up another Crafting Area, open its menu, and kill it with the dialog open: the dialog and the panel close together, and the next Escape opens the pause menu.
 14. The same with a Storage Box: Configure, Wood, type 7 in Min, open the Priority menu, and kill the box: the menu, the dialog, and the panel all close, and the next Escape opens the pause menu.
 15. Pause, `/api/dev/spawn?def=RedDeer&at=<X+4>,<Y+4>&n=1&scatter=0`, click the deer, and kill it (`kill?colonist=<its id>`): the panel closes.
-16. `/api/dev/reveal?on=1`, move the camera 1.5 km off (`/api/control?action=camera&x=-1500&y=-600&zoom=6`), and click a tree there. Move the camera back to the colonist: that ground unloads and the panel closes.
+16. `/api/dev/reveal?on=1`, move the camera 1.5 km off (`/api/control?action=camera&x=1500&y=-600&zoom=6`), and click a tree there. Move the camera back to the colonist: that ground unloads and the panel closes.

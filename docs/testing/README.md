@@ -190,12 +190,13 @@ node scripts/perf.mjs compare --base <main>.json --tip <branch>.json
 `--view` is `river`, `coast` or `desert` (or `--x` and `--y` in world meters). These time the world with the player
 visibility cover off. `river-cover` is the river with the cover drawn, at zooms 3, 1.5 and 0.75 with no scroll.
 `town` is a scripted base of 60 walled buildings and their colonists, built by `/api/dev/test-base` about 110 m
-north-west of the landing, at zooms 0.25, 1, 3 and 8 with no scroll.
-The places are recorded for the n=4096 Quick Start planet: `coast` is the south shore of a bay 14.5 km east of the landing
-(its zoom 3 scroll runs east onto land, its zoom 0.75 scroll north over the bay, which draws as one call of open water),
-`desert` a grass and sand edge 106 km south, and `town` sits clear of the landing river and inside the ground the colonists
+north-east of the landing, at zooms 0.25, 1, 3 and 8 with no scroll.
+The places are recorded for the n=4096 Quick Start planet: `coast` is the south shore of a lake 14.6 km north of the landing
+(its zoom 3 scroll runs east onto land, its zoom 0.75 scroll north over the lake, which draws as one call of open water),
+`desert` a grass and sand edge 106 km north, and `town` sits clear of the landing river and inside the ground the colonists
 have meshed. A build from before that planet opens an n=2048 bake instead, a different world, so the same numbers there are
-a different spot, and a night whose base predates the planet compares two different places at every view.
+a different spot, and a night whose base predates the planet stops without measuring
+([nightly-perf-batch.md](./nightly-perf-batch.md), R3).
 A `town` capture needs a fresh launch each time, since the verb refuses a second base on the same ground.
 The SHA captured must contain the verb.
 The nightly batch leaves `town` out unless a command names it: `measure --views town` and `compare --night --views town`.
@@ -452,14 +453,14 @@ shown as `curl.exe` (Windows); drop `.exe` on Linux/macOS.
 ### Coordinates
 
 Every place a verb takes (`at`, `to`, `target`, `pt`, `near`, and each item of a `pts` list) is a dev
-coordinate: an offset in metres east and north, optionally followed by `@` and the anchor it is measured from
+coordinate: an offset in metres east and south, optionally followed by `@` and the anchor it is measured from
 ([World coordinates, 10](../technical/world-coordinates.md)). With no anchor the offset is from the landing, so
-`at=12,8` is 12 m east and 8 m north of the landing, as it always was. An anchor alone is that place itself.
+`at=12,8` is 12 m east and 8 m south of the landing. An anchor alone is that place itself.
 
 | Anchor | Example | Place |
 |--------|---------|-------|
 | `landing` | `at=12,8@landing`, `at=landing` | The landing point, the default |
-| `chunk:<sheet>,<column>,<row>` | `to=3,4@chunk:main,2,-1` | The south-west corner of that chunk; the sheet is `main`, `north`, or `south` (only `main` exists) |
+| `chunk:<sheet>,<column>,<row>` | `to=3,4@chunk:main,2,-1` | The north-west corner of that chunk; the sheet is `main`, `north`, or `south` (only `main` exists) |
 | `entity:<id>` | `to=0,5@entity:42`, `to=entity:42` | Where that entity stands now |
 | `latlon:<latitude>,<longitude>` | `at=latlon:-41.3,174.8` | Parses, and is refused: the world's grid does not map latitude and longitude yet |
 
@@ -468,7 +469,7 @@ or runs past a sheet's edge is a 400 naming why; a list with one bad item is ref
 `/api/dev/visibility`'s `x=&y=` stay in metres from the landing.
 
 The views print a place as `x`, `y` (metres from the landing, as floats, which every script reads) and beside
-them `point`: `{sheet, chunk:[column, row], inChunk:[east, north], fromLanding:[east, north]}`, `inChunk` to
+them `point`: `{sheet, chunk:[column, row], inChunk:[east, south], fromLanding:[east, south]}`, `inChunk` to
 the millimetre and `fromLanding` to the nanometre. `colonists`, `placement` (the ghost and each item), `stations`,
 `storage`, `ground` (each point), and the camera's `center` carry it, and `spawn` (its centre), `colonist`,
 and `teleport` answer the place they used.
@@ -657,7 +658,7 @@ Every key but the last is true or false, and `foundationTool` is `Rectangle` or 
 
 A screenshot is in framebuffer pixels (twice the logical size on a HiDPI display), and `/api/ui/tree` is in ui px (times `layoutScale` from `what=uiscale` for logical pixels); neither is `window`'s unit without that conversion.
 
-Y runs down the screen and down the world alike: a larger world y is lower in the window, so pixel y grows with world y and there is no flip. The two formulas, with `c` the `center`, `s` the `pixelsPerMeter` and `w`, `h` the `window`:
+North is up. Y runs down the screen and south on the ground: a larger world y is lower in the window, so pixel y grows with world y and there is no flip. The two formulas, with `c` the `center`, `s` the `pixelsPerMeter` and `w`, `h` the `window`:
 
 ```
 pixelX = w / 2 + (worldX - c.x) * s        worldX = c.x + (pixelX - w / 2) / s

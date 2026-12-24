@@ -272,18 +272,18 @@ namespace ecs {
 	// is installed, then as Furniture.
 	TEST_F(ChunkHoldsTest, FurnitureTurnedAcrossABorderHoldsTheChunkPastIt) {
 		registerLongBench();
-		const world::ChunkCoordinate north{world::Sheet::Main, 0, 1};
+		const world::ChunkCoordinate south{world::Sheet::Main, 0, 1};
 		const EntityID				 bench = world->createEntity();
 		setPosition(*world, bench, fromLanding(256.0F, 505.0F)); // 7 m short of (0, 1)
 		world->addComponent<Rotation>(bench, Rotation{0.0F});
 		world->addComponent<Appearance>(bench, Appearance{kBench});
 		package(*world, bench, Packaged{});
 		EXPECT_TRUE(chunks->heldBy(kOrigin, world::HoldKind::Crate));
-		EXPECT_FALSE(chunks->held(north)) << "lying east to west, it stays south of the border";
+		EXPECT_FALSE(chunks->held(south)) << "lying east to west, it stays north of the border";
 
 		// Installed where it lies, turned a quarter.
 		install(*world, bench, fromLanding(256.0F, 505.0F), std::numbers::pi_v<float> * 0.5F);
-		EXPECT_TRUE(chunks->heldBy(north, world::HoldKind::Furniture)) << "north to south, it reaches 3 m past the border";
+		EXPECT_TRUE(chunks->heldBy(south, world::HoldKind::Furniture)) << "north to south, it reaches 3 m past the border";
 		EXPECT_TRUE(chunks->heldBy(kOrigin, world::HoldKind::Furniture));
 		EXPECT_FALSE(chunks->heldBy(kOrigin, world::HoldKind::Crate));
 		EXPECT_TRUE(world->chunkHolds().strayHolders(*world).empty());

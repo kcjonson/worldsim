@@ -19,7 +19,7 @@ namespace world {
 	};
 
 	[[nodiscard]] LatticeCoordinate latticeEast(const Lattice& lattice, std::int64_t xNanometers);
-	[[nodiscard]] LatticeCoordinate latticeNorth(const Lattice& lattice, std::int64_t yNanometers);
+	[[nodiscard]] LatticeCoordinate latticeSouth(const Lattice& lattice, std::int64_t yNanometers);
 
 	/// The coordinate scaled by numerator / denominator and moved by offset cells, with the cell kept
 	/// whole: (cell + fraction) * numerator / denominator + offset, as a cell and a fraction.

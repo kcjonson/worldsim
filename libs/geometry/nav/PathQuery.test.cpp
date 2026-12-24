@@ -329,7 +329,7 @@ TEST(PathQuery, TruthSealedRoomUnreachable) {
 
 TEST(PathQuery, BeliefEmptyWalksStraightThroughUnseenWall) {
 	// Same sealed box, but the agent has seen NOTHING: every wall is absent, so the
-	// interior is reachable and the route crosses the south wall line where the wall
+	// interior is reachable and the route crosses the north wall line where the wall
 	// physically sits. This is the optimistic freespace assumption: plan through the
 	// unseen wall.
 	NavMesh m = buildNavMesh(buildBoxRoom(/*withDoor=*/false));
@@ -342,7 +342,7 @@ TEST(PathQuery, BeliefEmptyWalksStraightThroughUnseenWall) {
 	ASSERT_TRUE(path.reachable) << "an unseen wall is absent: the sealed room is reachable in belief";
 	EXPECT_EQ(path.points.front(), kOutside);
 	EXPECT_EQ(path.points.back(), kInside);
-	EXPECT_TRUE(crossesWallLine(path)) << "the path passes through where the (unseen) south wall sits";
+	EXPECT_TRUE(crossesWallLine(path)) << "the path passes through where the (unseen) north wall sits";
 }
 
 TEST(PathQuery, BeliefKnowsWallsIsBlocked) {
@@ -351,7 +351,7 @@ TEST(PathQuery, BeliefKnowsWallsIsBlocked) {
 	NavMesh m = buildNavMesh(buildBoxRoom(/*withDoor=*/false));
 
 	std::unordered_set<std::uint64_t> segs{
-		static_cast<std::uint64_t>(kSegS), static_cast<std::uint64_t>(kSegN),
+		static_cast<std::uint64_t>(kSegN), static_cast<std::uint64_t>(kSegS),
 		static_cast<std::uint64_t>(kSegW), static_cast<std::uint64_t>(kSegE)};
 	std::unordered_set<std::uint64_t> noOps;
 	BeliefFilter belief{&segs, &noOps};
@@ -362,13 +362,13 @@ TEST(PathQuery, BeliefKnowsWallsIsBlocked) {
 }
 
 TEST(PathQuery, BeliefKnowsWallButNotItsDoorIsBlocked) {
-	// Box WITH a door in the south wall, but the agent knows the south wall and has
+	// Box WITH a door in the north wall, but the agent knows the north wall and has
 	// not discovered the door: the known wall blocks and the undiscovered door does
 	// not help. (Knows all four walls, knows no openings.)
 	NavMesh m = buildNavMesh(buildBoxRoom(/*withDoor=*/true));
 
 	std::unordered_set<std::uint64_t> segs{
-		static_cast<std::uint64_t>(kSegS), static_cast<std::uint64_t>(kSegN),
+		static_cast<std::uint64_t>(kSegN), static_cast<std::uint64_t>(kSegS),
 		static_cast<std::uint64_t>(kSegW), static_cast<std::uint64_t>(kSegE)};
 	std::unordered_set<std::uint64_t> noOps;
 	BeliefFilter belief{&segs, &noOps};
@@ -377,12 +377,12 @@ TEST(PathQuery, BeliefKnowsWallButNotItsDoorIsBlocked) {
 }
 
 TEST(PathQuery, BeliefKnowsWallAndDoorRoutesThroughDoor) {
-	// Box WITH a door; the agent knows the walls AND the south door. It routes in
+	// Box WITH a door; the agent knows the walls AND the north door. It routes in
 	// through the door span (x in [800,1200]), like a truth query would.
 	NavMesh m = buildNavMesh(buildBoxRoom(/*withDoor=*/true));
 
 	std::unordered_set<std::uint64_t> segs{
-		static_cast<std::uint64_t>(kSegS), static_cast<std::uint64_t>(kSegN),
+		static_cast<std::uint64_t>(kSegN), static_cast<std::uint64_t>(kSegS),
 		static_cast<std::uint64_t>(kSegW), static_cast<std::uint64_t>(kSegE)};
 	std::unordered_set<std::uint64_t> ops{static_cast<std::uint64_t>(kDoorOp)};
 	BeliefFilter belief{&segs, &ops};
@@ -405,21 +405,21 @@ TEST(PathQuery, BeliefKnowsWallAndDoorRoutesThroughDoor) {
 TEST(PathQuery, BeliefKnowingAnyWallOfAJunctionBlocksIt) {
 	const NavMesh mesh = buildNavMesh(tJunction(/*junctionIsGroup=*/true));
 
-	// The through wall seen from the south, the stub (the junction's lowest id) not: the junction is
+	// The through wall seen from the north, the stub (the junction's lowest id) not: the junction is
 	// known, so the route goes round an end of the through wall.
 	std::unordered_set<std::uint64_t> through{static_cast<std::uint64_t>(kThroughWest), static_cast<std::uint64_t>(kThroughEast)};
 	std::unordered_set<std::uint64_t> noOps;
-	const PathResult				  around = pathThrough(mesh, kSouthOfT, kNorthOfT, 0, BeliefFilter{&through, &noOps});
+	const PathResult				  around = pathThrough(mesh, kNorthOfT, kSouthOfT, 0, BeliefFilter{&through, &noOps});
 	ASSERT_TRUE(around.reachable);
 	EXPECT_FALSE(pathHitsRing(around, kTJunctionRing)) << "a junction one of whose walls is known blocks";
 
 	// The stub alone known blocks it the same.
 	std::unordered_set<std::uint64_t> stub{static_cast<std::uint64_t>(kStub)};
-	EXPECT_FALSE(pathHitsRing(pathThrough(mesh, kSouthOfT, kNorthOfT, 0, BeliefFilter{&stub, &noOps}), kTJunctionRing));
+	EXPECT_FALSE(pathHitsRing(pathThrough(mesh, kNorthOfT, kSouthOfT, 0, BeliefFilter{&stub, &noOps}), kTJunctionRing));
 
 	// No wall of the junction known: it is absent, and the route runs straight through it.
 	std::unordered_set<std::uint64_t> noSegs;
-	const PathResult				  straight = pathThrough(mesh, kSouthOfT, kNorthOfT, 0, BeliefFilter{&noSegs, &noOps});
+	const PathResult				  straight = pathThrough(mesh, kNorthOfT, kSouthOfT, 0, BeliefFilter{&noSegs, &noOps});
 	ASSERT_TRUE(straight.reachable);
 	EXPECT_EQ(straight.points.size(), 2u);
 	EXPECT_TRUE(pathHitsRing(straight, kTJunctionRing));
@@ -431,9 +431,9 @@ TEST(PathQuery, BeliefKnowingAnyWallOfAJunctionBlocksIt) {
 	patched.applyPatch(edits);
 	patched.refreshWidths();
 	EXPECT_EQ(patched.validate(), "");
-	const PathResult patchedAround = pathThrough(patched.view(), kSouthOfT, kNorthOfT, 0, BeliefFilter{&through, &noOps});
+	const PathResult patchedAround = pathThrough(patched.view(), kNorthOfT, kSouthOfT, 0, BeliefFilter{&through, &noOps});
 	EXPECT_EQ(patchedAround.points, around.points);
-	EXPECT_TRUE(pathHitsRing(pathThrough(patched.view(), kSouthOfT, kNorthOfT, 0, BeliefFilter{&noSegs, &noOps}), kTJunctionRing));
+	EXPECT_TRUE(pathHitsRing(pathThrough(patched.view(), kNorthOfT, kSouthOfT, 0, BeliefFilter{&noSegs, &noOps}), kTJunctionRing));
 
 	// A group tag whose list the mesh has lost reads as known, so it never opens a way where knowing
 	// nothing would cross it. A debug build stops at the assert first.
@@ -441,7 +441,7 @@ TEST(PathQuery, BeliefKnowingAnyWallOfAJunctionBlocksIt) {
 	lost.blockerGroupIn = [](const void*, std::int64_t) -> const std::vector<std::int64_t>* { return nullptr; };
 	EXPECT_DEBUG_DEATH(
 		{
-			const PathResult lostPath = pathThrough(lost, kSouthOfT, kNorthOfT, 0, BeliefFilter{&noSegs, &noOps});
+			const PathResult lostPath = pathThrough(lost, kNorthOfT, kSouthOfT, 0, BeliefFilter{&noSegs, &noOps});
 			ASSERT_TRUE(lostPath.reachable);
 			EXPECT_FALSE(pathHitsRing(lostPath, kTJunctionRing));
 		},
@@ -449,9 +449,9 @@ TEST(PathQuery, BeliefKnowingAnyWallOfAJunctionBlocksIt) {
 
 	// Truth is what it was with the junction tagged as one plain wall.
 	const NavMesh plain = buildNavMesh(tJunction(/*junctionIsGroup=*/false));
-	const PathResult truth = pathThrough(mesh, kSouthOfT, kNorthOfT, 0);
+	const PathResult truth = pathThrough(mesh, kNorthOfT, kSouthOfT, 0);
 	ASSERT_TRUE(truth.reachable);
-	EXPECT_EQ(truth.points, pathThrough(plain, kSouthOfT, kNorthOfT, 0).points);
+	EXPECT_EQ(truth.points, pathThrough(plain, kNorthOfT, kSouthOfT, 0).points);
 	EXPECT_FALSE(pathHitsRing(truth, kTJunctionRing));
 }
 
@@ -462,7 +462,7 @@ TEST(PathQuery, BlockerGroupFollowsItsRingThroughPatches) {
 	const std::unordered_set<std::uint64_t> stub{static_cast<std::uint64_t>(kStub)};
 	const std::unordered_set<std::uint64_t> noOps;
 	auto junctionOpenToStubKnower = [&](const PatchableMesh& mesh) {
-		return pathHitsRing(pathThrough(mesh.view(), kSouthOfT, kNorthOfT, 0, BeliefFilter{&stub, &noOps}), kTJunctionRing);
+		return pathHitsRing(pathThrough(mesh.view(), kNorthOfT, kSouthOfT, 0, BeliefFilter{&stub, &noOps}), kTJunctionRing);
 	};
 	auto junction = [](std::vector<std::int64_t> group) {
 		NavInputPolygon ring = blocked(kTJunctionRing, kTJunction);
@@ -546,12 +546,12 @@ TEST(PathQuery, BlockerGroupFollowsItsRingThroughPatches) {
 TEST(PathQuery, BeliefKnowingOneBlockerOfACornerOrACrossBlocksTheJunction) {
 	const std::vector<Vec2i64> square	= {{1900, 1900}, {2100, 1900}, {2100, 2100}, {1900, 2100}};
 	// Off the square's diagonal, so the straight line crosses its sides, not its corners.
-	const Vec2i64			   southEast{2700, 1400};
-	const Vec2i64			   northWest{1300, 2700};
+	const Vec2i64			   northEast{2700, 1400};
+	const Vec2i64			   southWest{1300, 2700};
 	const NavInputPolygon	   west		= blocked({{0, 1900}, {1900, 1900}, {1900, 2100}, {0, 2100}}, 30);
-	const NavInputPolygon	   north	= blocked({{1900, 2100}, {2100, 2100}, {2100, 4000}, {1900, 4000}}, 31);
+	const NavInputPolygon	   south	= blocked({{1900, 2100}, {2100, 2100}, {2100, 4000}, {1900, 4000}}, 31);
 	const NavInputPolygon	   east		= blocked({{2100, 1900}, {4000, 1900}, {4000, 2100}, {2100, 2100}}, 32);
-	const NavInputPolygon	   south	= blocked({{1900, 0}, {2100, 0}, {2100, 1900}, {1900, 1900}}, 33);
+	const NavInputPolygon	   north	= blocked({{1900, 0}, {2100, 0}, {2100, 1900}, {1900, 1900}}, 33);
 	const std::unordered_set<std::uint64_t> none;
 	const std::unordered_set<std::uint64_t> noOps;
 
@@ -559,8 +559,8 @@ TEST(PathQuery, BeliefKnowingOneBlockerOfACornerOrACrossBlocksTheJunction) {
 		std::vector<NavInputPolygon>	  arms;
 		std::unordered_set<std::uint64_t> known;
 	};
-	const Junction corner{{west, north}, {31}};
-	const Junction cross{{west, north, east, south}, {30}};
+	const Junction corner{{west, south}, {31}};
+	const Junction cross{{west, south, east, north}, {30}};
 	for (const Junction& shape : {corner, cross}) {
 		SCOPED_TRACE(shape.arms.size());
 		NavMeshInput input;
@@ -573,10 +573,10 @@ TEST(PathQuery, BeliefKnowingOneBlockerOfACornerOrACrossBlocksTheJunction) {
 		input.polygons.push_back(std::move(ring));
 		const NavMesh mesh = buildNavMesh(input);
 
-		const PathResult known = pathThrough(mesh, southEast, northWest, 0, BeliefFilter{&shape.known, &noOps});
+		const PathResult known = pathThrough(mesh, northEast, southWest, 0, BeliefFilter{&shape.known, &noOps});
 		ASSERT_TRUE(known.reachable);
 		EXPECT_FALSE(pathHitsRing(known, square));
-		const PathResult blind = pathThrough(mesh, southEast, northWest, 0, BeliefFilter{&none, &noOps});
+		const PathResult blind = pathThrough(mesh, northEast, southWest, 0, BeliefFilter{&none, &noOps});
 		ASSERT_TRUE(blind.reachable);
 		EXPECT_TRUE(pathHitsRing(blind, square));
 	}
@@ -802,7 +802,7 @@ TEST(PathQuery, DoorBetweenWallsPassesUpToItsClearWidth) {
 	EXPECT_TRUE(pathThrough(m, kOutside, kInside, 300).reachable);
 	EXPECT_TRUE(pathThrough(m, kOutside, kInside, 450).reachable) << "diameter 900 is the clear width";
 	EXPECT_FALSE(pathThrough(m, kOutside, kInside, 451).reachable);
-	const std::unordered_set<std::uint64_t> walls = knowing({kSegS, kSegN, kSegW, kSegE});
+	const std::unordered_set<std::uint64_t> walls = knowing({kSegN, kSegS, kSegW, kSegE});
 	const std::unordered_set<std::uint64_t> door  = knowing({kDoorOp});
 	EXPECT_TRUE(pathThrough(m, kOutside, kInside, 300, BeliefFilter{&walls, &door}).reachable);
 }
@@ -812,29 +812,29 @@ TEST(PathQuery, DoorBetweenWallsPassesUpToItsClearWidth) {
 // water, 400 mm short of wall 40; believed absent, the gap is the 600 mm from the water. Its
 // walls stand well away from the gap.
 TEST(PathQuery, KnowingOneWallOfAJunctionMeasuresTheGapFromIt) {
-	constexpr std::int64_t kSouthArm = 30;
-	constexpr std::int64_t kNorthArm = 31;
+	constexpr std::int64_t kNorthArm = 30;
+	constexpr std::int64_t kSouthArm = 31;
 	constexpr std::int64_t kFarWall	 = 40;
 	NavMeshInput		   in;
 	in.polygons.push_back(border({{0, 0}, {4000, 0}, {4000, 2000}, {0, 2000}}));
 	in.polygons.push_back(water({{-10, -10}, {1800, -10}, {1800, 2010}, {-10, 2010}}, -5));
 	NavInputPolygon junction = blocked({{1800, -10}, {2000, -10}, {2000, 2010}, {1800, 2010}}, kBlockerGroupTagBase + 5);
-	junction.blockerGroup	 = {kSouthArm, kNorthArm};
+	junction.blockerGroup	 = {kNorthArm, kSouthArm};
 	in.polygons.push_back(std::move(junction));
-	in.polygons.push_back(blocked({{3600, 200}, {3800, 200}, {3800, 300}, {3600, 300}}, kSouthArm));
-	in.polygons.push_back(blocked({{3600, 1700}, {3800, 1700}, {3800, 1800}, {3600, 1800}}, kNorthArm));
+	in.polygons.push_back(blocked({{3600, 200}, {3800, 200}, {3800, 300}, {3600, 300}}, kNorthArm));
+	in.polygons.push_back(blocked({{3600, 1700}, {3800, 1700}, {3800, 1800}, {3600, 1800}}, kSouthArm));
 	in.polygons.push_back(blocked({{2400, 900}, {4010, 900}, {4010, 1100}, {2400, 1100}}, kFarWall));
 	const NavMesh m = buildNavMesh(in);
 	const Vec2i64 below{2200, 300};
 	const Vec2i64 above{2200, 1700};
 
 	const std::unordered_set<std::uint64_t> noOpenings;
-	const std::unordered_set<std::uint64_t> northAndFar = knowing({kNorthArm, kFarWall});
 	const std::unordered_set<std::uint64_t> southAndFar = knowing({kSouthArm, kFarWall});
+	const std::unordered_set<std::uint64_t> northAndFar = knowing({kNorthArm, kFarWall});
 	const std::unordered_set<std::uint64_t> farOnly		= knowing({kFarWall});
 	EXPECT_FALSE(pathThrough(m, below, above, 300).reachable);
-	EXPECT_FALSE(pathThrough(m, below, above, 300, BeliefFilter{&northAndFar, &noOpenings}).reachable);
 	EXPECT_FALSE(pathThrough(m, below, above, 300, BeliefFilter{&southAndFar, &noOpenings}).reachable);
+	EXPECT_FALSE(pathThrough(m, below, above, 300, BeliefFilter{&northAndFar, &noOpenings}).reachable);
 	EXPECT_TRUE(pathThrough(m, below, above, 300, BeliefFilter{&farOnly, &noOpenings}).reachable);
 }
 
@@ -1274,7 +1274,7 @@ TEST(PathQuery, AMeshRebuiltInPlaceForgetsItsCorners) {
 	};
 	NavMesh		  m		= build(obstacleRect(4000, 4000, 6000, 6000));
 	const NavMesh door	= build({{{4000, 4000}, {6000, 4000}, {6000, 6000}, {4000, 6000}}, true, 7, 3});
-	// 100 mm inside the square's south edge: straight through the door span, but past the
+	// 100 mm inside the square's north edge: straight through the door span, but past the
 	// obstacle only round its corners.
 	const Vec2i64	 start{1000, 4100};
 	const Vec2i64	 goal{9000, 4100};
@@ -1820,7 +1820,7 @@ TEST(PathQuery, MaxCostFindsPathsWithinItAndNoOthers) {
 // a cap above everything reachable, and a low cap stops it first (LimitReached).
 TEST(PathQuery, SealedGoalStopsOnTheCapOrRunsDry) {
 	const NavMesh					  m = buildNavMesh(buildBoxRoom(/*withDoor=*/false));
-	std::unordered_set<std::uint64_t> segs{static_cast<std::uint64_t>(kSegS), static_cast<std::uint64_t>(kSegN), static_cast<std::uint64_t>(kSegW),
+	std::unordered_set<std::uint64_t> segs{static_cast<std::uint64_t>(kSegN), static_cast<std::uint64_t>(kSegS), static_cast<std::uint64_t>(kSegW),
 										   static_cast<std::uint64_t>(kSegE)};
 	std::unordered_set<std::uint64_t> noOps;
 	const BeliefFilter				  belief{&segs, &noOps};
@@ -1918,7 +1918,7 @@ namespace {
 	// and through a gap between walls that the wall clearance passes or refuses.
 	std::vector<SearchCase> searchCases(const NavMesh& referee, const NavMesh& obstacleRow, const NavMesh& sealedRoom, const NavMesh& doorRoom,
 										const NavMesh& wallGap) {
-		static const std::unordered_set<std::uint64_t> walls{kSegS, kSegN, kSegW, kSegE};
+		static const std::unordered_set<std::uint64_t> walls{kSegN, kSegS, kSegW, kSegE};
 		static const std::unordered_set<std::uint64_t> door{kDoorOp};
 		static const std::unordered_set<std::uint64_t> noDoors;
 		static const std::unordered_set<std::uint64_t> westWall{kWestWall};
@@ -1992,7 +1992,7 @@ TEST(PathQuerySearch,SlicesOfAnySizeGiveTheOneShotAnswer) {
 // from the start alone it floods everything outside first.
 TEST(PathQuerySearch,GoalSidePhaseFindsASealedGoalCheaply) {
 	const NavMesh							m = buildNavMesh(buildBoxRoom(false));
-	const std::unordered_set<std::uint64_t> walls{kSegS, kSegN, kSegW, kSegE};
+	const std::unordered_set<std::uint64_t> walls{kSegN, kSegS, kSegW, kSegE};
 	const std::unordered_set<std::uint64_t> noDoors;
 	const NavView							view = navView(m);
 	const SearchRun phase = runInSlices(view, argsFor(kOutside, {kInside}, 0, BeliefFilter{&walls, &noDoors}), kRunToEnd);

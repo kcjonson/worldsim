@@ -88,7 +88,7 @@ TEST(DevCoordinate, TheTextReadsBackAsTheSameCoordinate) {
 	EXPECT_EQ(world_sim::devCoordinateText(parsed("0,0@chunk:main,1,1")), "chunk:main,1,1");
 }
 
-TEST(DevCoordinate, AChunkAnchorIsItsSouthWestCorner) {
+TEST(DevCoordinate, AChunkAnchorIsItsNorthWestCorner) {
 	const world::WorldPoint point = resolved("1.5,2@chunk:main,3,-2");
 	EXPECT_EQ(point.chunk(), world::ChunkCoordinate(world::Sheet::Main, 3, -2));
 	EXPECT_EQ(point.metersInChunk(), glm::dvec2(1.5, 2.0));
