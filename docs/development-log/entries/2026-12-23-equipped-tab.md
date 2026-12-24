@@ -11,7 +11,8 @@ The Equipped tab of a colonist's details shows them in what they wear with the t
 - A slot is said to be set by what counts most there: told to wear one garment, then ticked by hand, then the assigned outfit, then Auto.
 - Unticking a slot's last box puts it on Auto, and the tree stays until another slot is selected, so a player can untick everything and then tick one.
 - Nothing in the tab moves or changes size with what it shows. A name too long for its slot ends in "..." and is whole in the sidebar.
-- "Copy to..." copies the slots, the outfit, and the conditions to the colonists ticked in its list.
+- "Copy to..." copies the slots, the outfit, and the conditions to the colonists ticked in its list. The list is `CopyClothingMenu`, with the parts above, for the Conditions screen to open too.
+- A branch of the tree with only some of it ticked shows a dash, and a list of outfits longer than the room under it scrolls. Both came with sitka v0.3.0 (salal v0.48.0).
 - `/api/dev/outfit` makes an outfit and assigns it, since there is no Outfits screen yet.
 - The list of what they wear is gone, and with it "Nothing worn".
 - There is no button to the colonist's own conditions. It comes with WOR-1645, "Conditions screen".

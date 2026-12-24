@@ -1,7 +1,7 @@
 # Scenario 48: Garments are things
 
 **Status:** ready  
-**Last verified:** 2026-12-23, every step (RelWithDebInfo); steps 1 to 9 but 2 again the same day with owners and materials both in, step 8 over two days; steps 2 and 3 once more with the Equipped and Inventory tabs; step 10 the same day, alone; steps 11 to 15 the same day, but the click on the grass beside a sleeve in 12; steps 10 to 15 once more with the clothing slots, that click too
+**Last verified:** 2026-12-23, every step (RelWithDebInfo); steps 1 to 9 but 2 again the same day with owners and materials both in, step 8 over two days; steps 2 and 3 once more with the Equipped and Inventory tabs; step 10 the same day, alone; steps 11 to 15 the same day, but the click on the grass beside a sleeve in 12; steps 10 to 15 once more with the clothing slots, that click too; steps 2 and 3 on the Equipped tab's slots, on Bob
 
 A shirt is one thing with its own id, material, and owner, worn, in a pack, or in a Storage Box ([Worn](../../technical/physical-stack-inventory.md#worn)). On the ground it is drawn by itself, from the front, nobody in it.
 

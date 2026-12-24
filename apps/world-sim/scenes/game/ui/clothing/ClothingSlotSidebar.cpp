@@ -13,7 +13,7 @@ namespace world_sim {
 	namespace {
 
 		constexpr float kPad = 12.0F;
-		constexpr float kAboutHeight = 40.0F; // two lines, so that an issue under what is there moves nothing below it
+		constexpr float kAboutHeight = 48.0F; // a name of two lines and an issue under it, so that neither moves what is below
 		constexpr float kRing = 24.0F;		  // sitka::RadioGroup's ring, and the gap to its label
 
 	} // namespace
