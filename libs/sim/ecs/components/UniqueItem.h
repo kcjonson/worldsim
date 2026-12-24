@@ -9,6 +9,8 @@
 // Related docs:
 // - /docs/technical/physical-stack-inventory.md (Items that are their own thing)
 
+#include <outfits/PutOnFor.h>
+
 #include <string>
 
 namespace ecs {
@@ -16,7 +18,7 @@ namespace ecs {
 	struct UniqueItem {
 		std::string defName;
 		std::string material; ///< the item it was made of (WovenCloth), empty for a thing made of several
-		std::string putOnFor; ///< the condition a garment that is on was put on for; empty for none, and while it is off
+		outfits::PutOnFor putOnFor; ///< for a garment that is on; empty while it is off
 	};
 
 } // namespace ecs

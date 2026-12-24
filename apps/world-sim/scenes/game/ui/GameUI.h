@@ -3,11 +3,12 @@
 // GameUI - the game scene's ui, mounted under the scene's root: the top bar, the roster down the left,
 // the selected entity's panel and its task list at the bottom left, the minimap, resources and global
 // task list down the right, the gameplay bar, construction strip and key guide at the bottom middle, the zoom
-// column at the bottom right, toasts, the four dialogs and the pause menu. It feeds
+// column at the bottom right, toasts, the dialogs and the pause menu. It feeds
 // them from the world each frame; salal's ui lays them out, draws them and takes their input, so a
 // press on any of them never reaches the world.
 
 #include "scenes/game/ui/dialogs/ColonistDetailsDialog.h"
+#include "scenes/game/ui/dialogs/ConditionsDialog.h"
 #include "scenes/game/ui/dialogs/CraftingDialog.h"
 #include "scenes/game/ui/dialogs/PauseMenuDialog.h"
 #include "scenes/game/ui/dialogs/StorageConfigDialog.h"
@@ -170,6 +171,10 @@ namespace world_sim {
 		void			   showWorkPriorities(std::optional<ecs::EntityID> colonist = std::nullopt);
 		void			   hideWorkPriorities();
 		[[nodiscard]] bool isWorkPrioritiesVisible() const;
+		// The conditions that set off a change of clothes: the colony's, or a colonist's.
+		void			   showConditions(std::optional<ecs::EntityID> colonist = std::nullopt);
+		void			   hideConditions();
+		[[nodiscard]] bool isConditionsVisible() const;
 		void			   showPauseMenu();
 		[[nodiscard]] bool isPauseMenuVisible() const;
 		// The selected colonist's task list, over the info panel.
@@ -205,6 +210,7 @@ namespace world_sim {
 		std::unique_ptr<CraftingDialog>		   craftingDialog;
 		std::unique_ptr<StorageConfigDialog>   storageConfigDialog;
 		std::unique_ptr<WorkPrioritiesDialog>  workPrioritiesDialog;
+		std::unique_ptr<ConditionsDialog>	   conditionsDialog;
 		std::unique_ptr<PauseMenuDialog>	   pauseMenuDialog;
 
 		TimeModel			timeModel;

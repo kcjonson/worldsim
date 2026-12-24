@@ -212,6 +212,12 @@ namespace world_sim::test {
 
 		answer(Slot::Outerwear, {.askedBy = assigned, .why = outfits::WhyNot::SomebodyElses, .owner = bob});
 		EXPECT_EQ(sidebar().issue, "no coats but Bob's");
+		answer(Slot::Outerwear, {.askedBy = assigned, .why = outfits::WhyNot::Unseen});
+		EXPECT_EQ(box(Slot::Outerwear), "! no coats | Winter");
+		EXPECT_EQ(sidebar().issue, "no coats they have seen");
+		answer(Slot::Outerwear, {.askedBy = assigned, .why = outfits::WhyNot::OutOfReach});
+		EXPECT_EQ(box(Slot::Outerwear), "! no coats | Winter");
+		EXPECT_EQ(sidebar().issue, "no coats they can get to");
 		answer(Slot::Outerwear, {.askedBy = assigned, .why = outfits::WhyNot::RatherWithout});
 		EXPECT_EQ(box(Slot::Outerwear), "! Nothing | Winter");
 		EXPECT_EQ(sidebar().text, "Nothing");

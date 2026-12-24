@@ -82,6 +82,9 @@ namespace ecs {
 		// equal. A need's own option serves its one need; work and idle serve none.
 		uint8_t needsServed = 0;
 
+		// Changing for bed, on the rung of the sleep it is for: it ranks first in the tier, or they would lie down as they are.
+		bool beforeSleep = false;
+
 		// Within a tier, after serving a need: an idle row's place in its creature's order, earlier rows higher, so a
 		// creature's idle rows rank in its order ahead of any score, one that searches for a need's source on that need's
 		// rung included. 0 for everything else.
@@ -186,6 +189,9 @@ namespace ecs {
 			assert(a.tier != kUnrankedTier && b.tier != kUnrankedTier && "an option is classified before it is ranked");
 			if (a.tier != b.tier) {
 				return a.tier < b.tier;
+			}
+			if (a.beforeSleep != b.beforeSleep) {
+				return a.beforeSleep;
 			}
 			if ((a.needsServed > 0) != (b.needsServed > 0)) {
 				return a.needsServed > 0;

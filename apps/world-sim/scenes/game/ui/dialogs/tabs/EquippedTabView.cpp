@@ -1,5 +1,6 @@
 #include "EquippedTabView.h"
 #include "TabStyles.h"
+#include "scenes/game/ui/components/CutSelectLabel.h"
 #include "scenes/game/ui/components/CutText.h"
 
 #include <assets/AssetRegistry.h>
@@ -26,8 +27,9 @@ namespace world_sim {
 
 		constexpr float kSidebarWidth = 228.0F;
 		constexpr float kOutfitWidth = 200.0F;
-		constexpr float kOutfitFieldRoom = kOutfitWidth - 38.0F; // less sitka::Select's padding, and its caret with the gap
-		constexpr float kOutfitListRoom = kOutfitWidth - 24.0F;	 // less sitka::Menu's padding and its rows'
+		constexpr float kMostConditionsLabel = 340.0F; // the button has as much, and its padding, beside "Copy to..."
+
+		const char* const kConditionsOf = "'s conditions"; // after a name
 
 	} // namespace
 
@@ -136,12 +138,18 @@ namespace world_sim {
 			 .onTick = args.onTick}
 		);
 
-		copyButton = addChild<sitka::Button>({
+		sitka::Ref<sitka::Component> buttons = addChild<sitka::Component>({.layout = {.display = sitka::Display::Flex, .gap = gap}});
+		copyButton = buttons.addChild<sitka::Button>({
 			.id = "equipped_copy",
-			.layout = {.alignSelf = sitka::AlignItems::Start},
 			.label = "Copy to...",
 			.controlSize = sitka::ControlSize::Sm,
 			.onPress = [this] { CopyClothingMenu::open(*copyButton.get(), {.id = "copy_clothing", .colonists = others, .onCopy = args.onCopy}); },
+		});
+		conditionsButton = buttons.addChild<sitka::Button>({
+			.id = "equipped_conditions",
+			.label = kConditionsOf,
+			.controlSize = sitka::ControlSize::Sm,
+			.onPress = args.onConditions,
 		});
 		update({});
 	}
@@ -151,7 +159,7 @@ namespace world_sim {
 			shownOutfits = equipped.outfits;
 			std::vector<sitka::SelectOption> options;
 			for (const EquippedData::OutfitChoice& choice : shownOutfits) {
-				options.push_back({.label = cutOutfitLabel(choice.label), .value = choice.value});
+				options.push_back({.label = cutSelectLabel(*outfit.get(), *outfitProbe.get(), choice.label), .value = choice.value});
 			}
 			outfit.get()->setOptions(std::move(options));
 			outfit.get()->setEnabled(shownOutfits.size() > 1);
@@ -165,23 +173,18 @@ namespace world_sim {
 		sidebar.get()->show(equipped.sidebar);
 		others = equipped.others;
 		copyButton.get()->setEnabled(!others.empty());
+		nameConditions(equipped.name);
 	}
 
-	std::string EquippedTabView::cutOutfitLabel(const std::string& label) {
-		sitka::Text&	   probe = *outfitProbe.get();
-		const sitka::Style field = outfit.get()->getStyle();
-		probe.setStyle({
-			.fontFamily = field.fontFamily,
-			.fontSize = sitka::sizeMetrics(getContext()->getTheme(), sitka::ControlSize::Sm).fontSize,
-			.letterSpacing = field.letterSpacing,
-			.textTransform = field.textTransform,
-			.fontWeight = field.fontWeight,
-		});
-		cutToFit(probe, label, kOutfitFieldRoom);
-		std::string inField = probe.getText();
-		probe.setStyle({}); // the list's rows are in Text's own style
-		cutToFit(probe, label, kOutfitListRoom);
-		return probe.getText().size() < inField.size() ? probe.getText() : inField;
+	// A long name is cut and what follows it isn't.
+	void EquippedTabView::nameConditions(const std::string& name) {
+		sitka::Button& button = *conditionsButton.get();
+		auto&		   label = static_cast<sitka::Text&>(*getContext()->find(button.getChildren().front()));
+		label.setText(kConditionsOf);
+		cutToFit(label, name, kMostConditionsLabel - label.measureExtent().size.x);
+		const std::string shown = label.getText();
+		button.setLabel(shown + kConditionsOf);
+		button.setTooltip(shown != name ? sitka::tooltip({.description = name + kConditionsOf}) : TooltipOpener{});
 	}
 
 } // namespace world_sim

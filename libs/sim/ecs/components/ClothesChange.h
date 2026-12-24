@@ -11,8 +11,9 @@
 
 #include "../EntityID.h"
 
+#include <outfits/PutOnFor.h>
+
 #include <cstdint>
-#include <string>
 #include <vector>
 
 namespace ecs {
@@ -24,8 +25,8 @@ namespace ecs {
 
 		Kind	 kind = Kind::PutOn;
 		EntityID item = kInvalidEntity;
-		/// The condition a garment goes on for, kept as UniqueItem::putOnFor while it is on; empty for none.
-		std::string putOnFor;
+		/// Kept as UniqueItem::putOnFor while the garment is on.
+		outfits::PutOnFor putOnFor;
 		/// Set on what they took off to sleep and will put on again: only its going on, or its being theirs no longer, ends
 		/// the step.
 		bool laidBy = false;
@@ -33,6 +34,8 @@ namespace ecs {
 		/// they are told not to put it on after all.
 		bool taken = false;
 		bool madeTheirs = false;
+		/// Set on a step to be done on the way to bed, ahead of the sleep it is for.
+		bool beforeBed = false;
 	};
 
 	struct ClothesChange {

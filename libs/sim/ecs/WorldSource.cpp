@@ -1,5 +1,6 @@
 #include "WorldSource.h"
 
+#include "ColonyClothing.h"
 #include "ColonyMembership.h"
 #include "SpawnedThings.h"
 #include "World.h"
@@ -25,6 +26,7 @@ namespace ecs {
 	void makeLoosePile(World& world, EntityID entity, world::WorldPoint position, Goods goods) {
 		const uint32_t defNameId = assets::AssetRegistry::Get().getDefNameId(goods.defName());
 		layOnPile(world.addComponent<ResourceStack>(entity, ResourceStack{}), std::move(goods));
+		garmentMoved(world, world.getComponent<ResourceStack>(entity)->uniqueItem);
 		if (auto* actions = world.tryGetSystem<ActionSystem>()) {
 			actions->loosePiles().add(entity, defNameId, position);
 		}

@@ -47,6 +47,31 @@ namespace ecs {
 		std::string named(EntityID entity) {
 			return std::to_string(static_cast<unsigned long long>(entity));
 		}
+
+		void makeOwner(World& world, EntityID thing, Owner owner) {
+			if (!world.isAlive(thing)) {
+				return;
+			}
+			world.removeComponent<Communal>(thing);
+			const auto* before = world.getComponent<Owner>(thing);
+			if (before != nullptr ? *before == owner : owner.colonist == kInvalidEntity) {
+				return;
+			}
+			world.removeComponent<Owner>(thing);
+			if (owner.colonist != kInvalidEntity) {
+				if (isBed(world, thing)) {
+					if (const EntityID former = bedOf(world, owner.colonist); former != kInvalidEntity) {
+						world.removeComponent<Owner>(former);
+					}
+				}
+				world.addComponent<Owner>(thing, owner);
+				rememberOwnBed(world, thing);
+			}
+			if (outfits::ColonyOutfits* colony = colonyOutfits(world)) {
+				colony->ownerChanged(thing, owner.colonist);
+			}
+			garmentMoved(world, thing);
+		}
 	} // namespace
 
 	EntityID ownedThing(const World& world, EntityID entity) {
@@ -61,27 +86,13 @@ namespace ecs {
 
 	void setOwner(World& world, EntityID entity, EntityID colonist) {
 		const EntityID thing = ownedThing(world, entity);
-		if (!world.isAlive(thing)) {
-			return;
+		if (ownerOf(world, thing) != colonist || isCommunal(world, thing)) {
+			makeOwner(world, thing, {.colonist = colonist});
 		}
-		world.removeComponent<Communal>(thing);
-		if (ownerOf(world, thing) == colonist) {
-			return;
-		}
-		world.removeComponent<Owner>(thing);
-		if (colonist == kInvalidEntity) {
-			return;
-		}
-		if (isBed(world, thing)) {
-			if (const EntityID former = bedOf(world, colonist); former != kInvalidEntity) {
-				world.removeComponent<Owner>(former);
-			}
-		}
-		world.addComponent<Owner>(thing, Owner{colonist});
-		rememberOwnBed(world, thing);
-		if (outfits::ColonyOutfits* colony = colonyOutfits(world)) {
-			colony->ownerChanged(thing, colonist);
-		}
+	}
+
+	void giveTo(World& world, EntityID entity, EntityID colonist) {
+		makeOwner(world, ownedThing(world, entity), {.colonist = colonist, .given = colonist != kInvalidEntity});
 	}
 
 	bool isBed(const World& world, EntityID entity) {
@@ -159,6 +170,7 @@ namespace ecs {
 		for (const EntityID thing : ownedBy(world, colonist)) {
 			if (std::ranges::find(onThem, thing) == onThem.end()) {
 				world.removeComponent<Owner>(thing);
+				garmentMoved(world, thing);
 			}
 		}
 	}
@@ -168,6 +180,7 @@ namespace ecs {
 			if (world.hasComponent<Colonist>(holder)) {
 				for (const EntityID thing : ownedBy(world, holder)) {
 					world.removeComponent<Owner>(thing);
+					garmentMoved(world, thing);
 				}
 			}
 			std::vector<EntityID> held;

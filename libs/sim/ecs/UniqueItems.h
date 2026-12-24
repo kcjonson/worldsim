@@ -30,6 +30,9 @@ namespace ecs {
 	/// knows where the new one stands.
 	void setOwner(World& world, EntityID entity, EntityID colonist);
 
+	/// The same as the player's own choice (Owner::given).
+	void giveTo(World& world, EntityID entity, EntityID colonist);
+
 	/// Whether `entity` is something colonists sleep on, in its crate or out of it.
 	[[nodiscard]] bool isBed(const World& world, EntityID entity);
 

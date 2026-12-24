@@ -4,6 +4,7 @@
 // garment's colours, whose it is, and where it is, and what uniqueItemFaults says of them.
 
 #include <ecs/EntityID.h>
+#include <outfits/PutOnFor.h>
 
 #include <span>
 #include <string>
@@ -17,6 +18,9 @@ namespace world_sim {
 
 	/// The colours of a garment, a unique item, as `["#RRGGBB",...]`; empty for any other item.
 	std::string garmentColorsJson(const ecs::World& world, ecs::EntityID garment);
+
+	/// What a garment is on for: the condition's definition, or the id `what=clothing` gives the player's own.
+	std::string putOnForText(const outfits::PutOnFor& putOnFor);
 
 	/// What `colonist` has still to put on, take off, and put away, in order, as `[{"step","id","for"},...]`: `changing` in
 	/// `what=colonists`.
