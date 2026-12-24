@@ -309,7 +309,7 @@ It wraps the garment on the figure's base body, standing, seen by `Viewpoint::Fr
 
 - The arms are turned out 17 degrees. That lifts the ball of the shoulder above the collar, so each sleeve, its glove with it, is let down until its top is no higher than the trunk beside it. A pair of gloves with no sleeves is brought together, 5 cm apart.
 - Order: every outline; the inside of every back, in its colour times `shade` cubed (about 0.44); then the outsides, the near side of each leg, `legs`, `body`, the arms, hands, feet, and `head`; then caps. No order rule runs.
-- It's flat, so it is cut with the coarsest level's columns and one row at each place down a body, with the asked level's curve and `data-lod`. Outlines of neighbouring cells are joined where the hollow between them is under 0.15 of a pixel. A shirt is 218 triangles at 24, against the proof's 1,223, and the most any garment takes there is 375, the Long Coat.
+- It's flat, so it is cut with the coarsest level's columns and one row at each place down a body, with the asked level's curve and `data-lod`. Outlines of neighbouring cells are joined where the hollow between them is under 0.15 of a pixel. Up to 24 a shape's patches are too, down its rows. Patches of different shapes are joined on the head alone: on a trunk that would close the neck. A shirt is 218 triangles at 24, against the proof's 1,223, and the most any garment takes there is 375, the Long Coat.
 - Cloth below the hips on `body` follows the line of the skirt under it, so the two meet without a step.
 - A garment that is only a pack is seen from behind, the side with something on it.
 

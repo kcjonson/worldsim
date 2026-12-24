@@ -305,7 +305,7 @@ TEST_F(FigureClothTest, AWholeRowIsOnePatchOnlyWhereOneShapeFillsIt) {
 							 .place = [](SlotSide /*side*/, glm::vec2 at) { return glm::vec3{at.x * 0.002F, 0.0F, (260.0F - at.y) * 0.002F}; },
 							 .view = viewProjection(Viewpoint::Front, human->view),
 							 .colors = colors,
-							 .wholeRows = whole,
+							 .joined = whole ? JoinedPatches::All : JoinedPatches::None,
 						 })
 			 .nearSide.patches;
 	};
@@ -365,7 +365,7 @@ TEST_F(FigureClothTest, RowsOfOneColorAreJoinedAndStayOverWhatTheyCover) {
 			},
 			.view = viewProjection(Viewpoint::Front, human->view),
 			.colors = colors,
-			.wholeRows = true,
+			.joined = JoinedPatches::All,
 		}).nearSide.patches;
 		std::string painted;
 		for (const ClothPatch& patch : patches) {
@@ -375,6 +375,37 @@ TEST_F(FigureClothTest, RowsOfOneColorAreJoinedAndStayOverWhatTheyCover) {
 	};
 	EXPECT_EQ(redOrGreen({0.52F, 0.42F, 0.19F, 0.0F}, {}), "rg");
 	EXPECT_EQ(redOrGreen({0.50F, 0.30F, 0.45F, 0.20F}, {0.0F, 0.0F, 0.05F, 0.1F}), "rgr") << "the last row hangs over the stripe, and the one between is turned away";
+}
+
+// Two fronts of one colour, each drawn three times over: cloth on cloth is no more cloth, and the gap stays open.
+TEST_F(FigureClothTest, AGapBesideClothDrawnOverItselfStaysOpen) {
+	const GarmentDef&		 shirt = *human->garments.at("StripedShirt");
+	const std::string		 fronts = R"(<path data-color="main" d="M0,0 H60 V260 H0 Z M140,0 H200 V260 H140 Z"/>)";
+	std::vector<std::string> issues;
+	const auto				 shapes = readSlotDrawing(
+		  {.svg = R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 260">)" + fronts + fronts + fronts + "</svg>",
+		   .file = "body-front.svg",
+		   .slot = GarmentSlot::Body,
+		   .colors = shirt.colors},
+		  issues
+	  );
+	ASSERT_TRUE(issues.empty()) << issues.front();
+	ClothCut cut{.grid = slotGrid(GarmentSlot::Body, 4, 0), .sides = {}};
+	cut.sides[0] = cutSide(shapes, {}, GarmentSlot::Body, cut.grid, 4.0F);
+	const std::vector<cedar::Color>	colors(2);
+	const std::vector<ClothPatch>	patches = wrapCloth({
+		  .cut = cut,
+		  .firstRow = 0,
+		  .rowCount = cut.grid.rowCount(),
+		  .place = [](SlotSide /*side*/, glm::vec2 at) { return glm::vec3{at.x * 0.002F, 0.0F, (260.0F - at.y) * 0.002F}; },
+		  .view = viewProjection(Viewpoint::Front, human->view),
+		  .colors = colors,
+		  .joined = JoinedPatches::All,
+	  }).nearSide.patches;
+	ASSERT_EQ(patches.size(), 2U) << "one each side of the gap";
+	for (const ClothPatch& patch : patches) {
+		EXPECT_NEAR(areaOf(patch.ring), 0.12F * 0.52F, 1.0e-4F);
+	}
 }
 
 // A line that starts a cell behind the cloth is a run of its own, not joined to what it was in the cell before.

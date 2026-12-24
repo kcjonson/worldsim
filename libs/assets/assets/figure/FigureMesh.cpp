@@ -575,7 +575,7 @@ namespace assets {
 					.colors = layer.worn->colors,
 					.leftOut = &layer.covered,
 					.linesLeftOut = drawsSkinEdgesAlone(pixelsPerMeter) ? &onCloth : nullptr,
-					.wholeRows = !draws(kClothCellsLod),
+					.joined = draws(kClothCellsLod) ? JoinedPatches::None : JoinedPatches::All,
 				}));
 				if (skirt.has_value()) {
 					part.cloths.back().skirt = *ownHang;
@@ -630,7 +630,7 @@ namespace assets {
 				.colors = layer.worn->colors,
 				.leftOut = &layer.covered,
 				.keepFarSide = part.insideSeen,
-				.wholeRows = !draws(kClothCellsLod),
+				.joined = draws(kClothCellsLod) ? JoinedPatches::None : JoinedPatches::All,
 				.hollow = kOutlineHollow / pixelsPerMeter,
 			}));
 			if (draws(part.def->toneLod)) {
@@ -1246,7 +1246,7 @@ namespace assets {
 					.view = projection,
 					.colors = layer.worn->colors,
 					.leftOut = &layer.covered,
-					.wholeRows = !draws(kClothCellsLod),
+					.joined = draws(kClothCellsLod) ? JoinedPatches::None : JoinedPatches::All,
 					.ball = true,
 					.hollow = kOutlineHollow / pixelsPerMeter,
 				});

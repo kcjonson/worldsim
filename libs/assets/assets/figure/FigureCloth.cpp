@@ -381,7 +381,7 @@ namespace assets {
 					outlinePatches(patches, args.hollow, out.hulls);
 				}
 				// A stroke's pieces lie over each other, so their areas don't say how much of a row it covers.
-				if (!args.wholeRows || shape.stroke || patches.size() < 2) {
+				if (args.joined == JoinedPatches::None || shape.stroke || patches.size() < 2) {
 					continue;
 				}
 				std::vector<glm::vec2> all;
@@ -486,7 +486,7 @@ namespace assets {
 		void joinPatches(std::vector<ClothPatch>& patches) {
 			struct Joined {
 				ClothPatch patch;
-				float	   area = 0.0F; ///< of the cloth in it, less than its ring's
+				float	   area = 0.0F; ///< of the cloth in it, no more than its ring's
 			};
 			std::vector<Joined> all;
 			for (ClothPatch& patch : patches) {
@@ -512,7 +512,8 @@ namespace assets {
 					both = convexHull(std::move(both));
 					if (other.area + next.area >= kWholeRow * std::abs(signedArea(both))) {
 						other.patch.ring = both;
-						other.area += next.area;
+						// Cloth over cloth counts once, or a gap beside it would pass for covered.
+						other.area = std::min(other.area + next.area, std::abs(signedArea(both)));
 						all.erase(all.begin() + static_cast<std::ptrdiff_t>(from));
 						return true;
 					}
@@ -558,7 +559,7 @@ namespace assets {
 					wrapRow(args, face, corners, side, byRow[static_cast<size_t>(side)][row], out);
 				}
 			}
-			if (args.wholeRows) {
+			if (args.joined == JoinedPatches::All) {
 				joinPatches(out.patches);
 			}
 			std::erase_if(out.hulls, [](const std::vector<glm::vec2>& hull) { return hull.size() < 3; });
