@@ -14,7 +14,9 @@
 #include <glm/vec2.hpp>
 
 #include <limits>
+#include <optional>
 #include <span>
+#include <utility>
 
 namespace assets {
 
@@ -58,6 +60,12 @@ namespace assets {
 
 	/// A convex ring grown outward by `distance`, its corners mitred and its sharp ones rounded.
 	[[nodiscard]] Ring grown(std::span<const glm::vec2> ring, float distance);
+
+	/// A convex ring less the strip within `distance` of its edge.
+	[[nodiscard]] Ring shrunk(std::span<const glm::vec2> ring, float distance);
+
+	/// The stretch of the line `from` `to` that is inside the convex `ring`, as shares of the line.
+	[[nodiscard]] std::optional<std::pair<float, float>> stretchInside(std::span<const glm::vec2> ring, glm::vec2 from, glm::vec2 to);
 
 	/// A shape that is star-shaped about the mean of its points, as a fan from there.
 	void appendStarFill(std::span<const glm::vec2> ring, cedar::Color color, TriangleWork& out);
