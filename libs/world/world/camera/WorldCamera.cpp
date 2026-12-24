@@ -1,5 +1,6 @@
 #include "WorldCamera.h"
 
+#include <glm/common.hpp>
 #include <glm/vec2.hpp>
 
 namespace world {
@@ -13,6 +14,18 @@ namespace world {
 		}
 
 	} // namespace
+
+	GroundBox VisibleGround::boxFrom(WorldPoint place) const {
+		// The corners are read from the first, so a place half way round the world never sees two of them on opposite sides.
+		glm::dvec2 low(0.0);
+		glm::dvec2 high(0.0);
+		for (const WorldPoint& corner : corners) {
+			const glm::dvec2 fromFirst = offsetExact(corners.front(), corner);
+			low = glm::min(low, fromFirst);
+			high = glm::max(high, fromFirst);
+		}
+		return {.low = offsetExact(place, corners.front()) + low, .size = high - low};
+	}
 
 	void WorldCamera::move(float dx, float dy, float dt) {
 		// Scale pan speed inversely with zoom so screen distance feels consistent
@@ -48,9 +61,14 @@ namespace world {
 		};
 	}
 
-	VisibleArea WorldCamera::visibleArea(int viewportWidth, int viewportHeight, float pixelsPerMeter) const {
-		const glm::dvec2 view = viewMeters(viewportWidth, viewportHeight, pixelsPerMeter, m_zoom);
-		return {.low = m_center + view * -0.5, .sizeMeters = view};
+	VisibleGround WorldCamera::visibleGround(int viewportWidth, int viewportHeight, float pixelsPerMeter) const {
+		const glm::dvec2 half = viewMeters(viewportWidth, viewportHeight, pixelsPerMeter, m_zoom) * 0.5;
+		return {.corners = {
+					m_center + glm::dvec2(-half.x, -half.y),
+					m_center + glm::dvec2(half.x, -half.y),
+					m_center + glm::dvec2(half.x, half.y),
+					m_center + glm::dvec2(-half.x, half.y),
+				}};
 	}
 
 } // namespace world

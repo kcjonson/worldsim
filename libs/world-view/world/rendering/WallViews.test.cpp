@@ -255,9 +255,10 @@ namespace {
 
 		/// What the camera shows, in metres from the landing, where the walls are held.
 		[[nodiscard]] cedar::Rect visibleRect() const {
-			const world::VisibleArea visible = camera.visibleArea(viewportPixels, viewportPixels, kBasePixelsPerMeter);
-			const glm::vec2			 low = world::offset(kLanding, visible.low);
-			return {low.x, low.y, static_cast<float>(visible.sizeMeters.x), static_cast<float>(visible.sizeMeters.y)};
+			const world::GroundBox box = camera.visibleGround(viewportPixels, viewportPixels, kBasePixelsPerMeter).boxFrom(kLanding);
+			const glm::vec2		   low(box.low);
+			const glm::vec2		   size(box.size);
+			return {low.x, low.y, size.x, size.y};
 		}
 
 		world::WorldCamera camera;

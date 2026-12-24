@@ -65,8 +65,8 @@ namespace world_sim {
 		const assets::VisibleBounds view = frame.visible(0.0F);
 		const bool			   drawVertexDots = camera->worldDistanceToScreen(1.0F, kPixelsPerMeter) >= kVertexDotMinPixelsPerMeter;
 
-		const world::VisibleArea			   area = camera->visibleArea(viewportW, viewportH, kPixelsPerMeter);
-		const std::vector<const world::Chunk*> visible = chunks->getVisibleChunks(area.low, area.sizeMeters);
+		const world::GroundBox				   area = camera->visibleGround(viewportW, viewportH, kPixelsPerMeter).boxFrom(camera->center());
+		const std::vector<const world::Chunk*> visible = chunks->getVisibleChunks(camera->center() + area.low, area.size);
 
 		// Draw one ring set (rings or navRings): every edge, colored by kind, with
 		// small vertex dots once zoomed in enough to make them useful rather than
