@@ -2,6 +2,7 @@
 
 #include "WalkCamera.h"
 
+#include <assets/placement/AsyncChunkProcessor.h>
 #include <assets/placement/DrawBound.h>
 #include <assets/placement/RenderFrame.h>
 #include <world/BiomeWeights.h>
@@ -11,6 +12,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
+#include <unordered_map>
 #include <utility>
 
 namespace world_sim::walk {
@@ -82,13 +85,29 @@ namespace world_sim::walk {
 		chunks->setLoadRadius(1);
 		chunks->setUnloadRadius(2);
 		renderer = std::make_unique<worldview::ChunkRenderer>(tiles, *chunks);
-		camera.setCenter(middle);
+		start = middle;
+		camera.setCenter(start);
 	}
 
 	TodaysGround::~TodaysGround() = default;
 
-	void TodaysGround::moveBy(const glm::dvec2& onScreenMeters) {
-		camera.setCenter(camera.center() + onScreenMeters);
+	void TodaysGround::lookAt(const glm::dvec2& onScreenMeters) {
+		looksAt = onScreenMeters;
+		camera.setCenter(start + looksAt);
+	}
+
+	GroundSurvey TodaysGround::survey(const glm::dvec2& size) const {
+		std::unordered_map<world::ChunkCoordinate, std::unique_ptr<assets::PlacementReader>> readers;
+		return {size, [&](const glm::dvec2& meters) {
+					const world::WorldPoint at = start + meters;
+					auto&					reader = readers[at.chunk()];
+					if (!reader) {
+						reader = std::make_unique<assets::PlacementReader>(assets::placementInput(chunks->sharedChunk(at.chunk())));
+					}
+					const assets::ChunkPlacementContext& ground = reader->context();
+					return ground.isWater(at.metersInChunk()) ? GroundSurvey::kWater
+															  : static_cast<std::uint8_t>(ground.landSurface(at.metersInChunk()));
+				}};
 	}
 
 	bool TodaysGround::prepare(const glm::ivec2& viewport, float zoom) {

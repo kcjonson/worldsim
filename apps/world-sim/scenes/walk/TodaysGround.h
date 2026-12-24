@@ -1,8 +1,11 @@
 #pragma once
 
+#include "GroundSurvey.h"
+
 #include <world/camera/WorldCamera.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/coordinates/WorldGrid.h>
+#include <world/coordinates/WorldPoint.h>
 #include <world/generation/GroveField.h>
 #include <world/rendering/ChunkRenderer.h>
 #include <world/rendering/GroundTileBank.h>
@@ -26,8 +29,12 @@ namespace world_sim::walk {
 		TodaysGround(const worldview::GroundTileBank& tiles, const world::grove::CanopyCover& canopy, const Args& args);
 		~TodaysGround();
 
-		// Right and down the screen, where the game draws south at the top.
-		void moveBy(const glm::dvec2& onScreenMeters);
+		// Metres right and down the screen from where it starts, where the game draws south at the top.
+		void lookAt(const glm::dvec2& onScreenMeters);
+		void moveBy(const glm::dvec2& onScreenMeters) { lookAt(looksAt + onScreenMeters); }
+
+		// The country round where it starts. All of it has to be made, which `prepare` sees to for a view that has it.
+		GroundSurvey survey(const glm::dvec2& size) const;
 
 		// False while chunks in view are still being made.
 		bool prepare(const glm::ivec2& viewport, float zoom);
@@ -41,6 +48,8 @@ namespace world_sim::walk {
 		std::unique_ptr<world::ChunkManager>	  chunks;
 		std::unique_ptr<worldview::ChunkRenderer> renderer;
 		world::WorldCamera						  camera;
+		world::WorldPoint						  start;
+		glm::dvec2								  looksAt{0.0};
 	};
 
 } // namespace world_sim::walk

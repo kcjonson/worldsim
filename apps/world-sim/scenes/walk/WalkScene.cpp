@@ -2,10 +2,11 @@
 // from above, north up, with the game's pan and zoom. Nothing lives on it.
 //
 // /api/control?action=walk goes to a place and says how it is looked at; /api/state?what=walk tells what is drawn.
-// action=walktimes times the ground's shader against today's (scripts/walk-times.mjs).
+// action=walktimes times the ground's shader against today's over views that are alike (scripts/walk-times.mjs).
 
 #include "ChunkMaker.h"
 #include "GameBootstrap.h"
+#include "GroundSurvey.h"
 #include "GroundTimes.h"
 #include "SceneTypes.h"
 #include "TodaysGround.h"
@@ -36,6 +37,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -354,23 +356,37 @@ namespace {
 			const char* name;
 			Biome		biome;
 			double		riverMeters;
+			double GroundShares::* share; // what its views should have more and less of
 		};
 		static constexpr std::array<Kind, 3> kKinds = {{
-			{.name = "dry", .biome = Biome::HotDesert, .riverMeters = 0.0},
-			{.name = "edges", .biome = Biome::AlpineTundra, .riverMeters = 0.0},
-			{.name = "river", .biome = Biome::SemiDesert, .riverMeters = 12.0},
+			{.name = "dry", .biome = Biome::HotDesert, .riverMeters = 0.0, .share = &GroundShares::edge},
+			{.name = "edges", .biome = Biome::AlpineTundra, .riverMeters = 0.0, .share = &GroundShares::edge},
+			{.name = "river", .biome = Biome::SemiDesert, .riverMeters = 12.0, .share = &GroundShares::water},
 		}};
+		static constexpr std::size_t		 kSpots = 3;	 // at each zoom
+		static constexpr double				 kCountry = 1.3; // the furthest view's size, for the country to find them in
+
+		// How far apart two views' shares of edge, water, and shore may be for them to be alike.
+		static constexpr double kTolerance = 0.02;
+
 		struct Timed {
-			const char* kind;
-			float		zoom;
-			double		newMilliseconds;
-			double		todayMilliseconds;
+			const char*			  kind;
+			float				  zoom;
+			AlikeViews			  views;
+			std::array<double, 2> milliseconds; // the new and today's
+		};
+		struct Spot {
+			float	   zoom;
+			AlikeViews views; // the new ground's and today's
 		};
 		struct TimedRun {
-			std::size_t kind = 0;
-			std::size_t zoom = 0;
-			bool		isPlaced = false;
-			GroundTimes times;
+			std::size_t							 kind = 0;
+			bool								 isPlaced = false;
+			glm::dvec3							 start{1.0, 0.0, 0.0};
+			std::vector<world::globe::ChunkName> country; // kept until all spots are timed
+			std::vector<Spot>					 spots;	  // empty until the country is surveyed
+			std::size_t							 spot = 0;
+			GroundTimes							 times;
 		};
 
 		app::DevResponse startTimes() {
@@ -378,65 +394,153 @@ namespace {
 				return {.status = 409, .body = R"({"error":"walktimes: the ground is still being baked, or timed"})"};
 			}
 			timed.clear();
+			timesError.clear();
 			run = std::make_unique<TimedRun>();
 			return {.body = R"({"status":"started"})"};
 		}
 
+		static glm::dvec2 viewMeters(float zoom) { return glm::dvec2(viewport()) / (WalkCamera::kPixelsPerMeter * zoom); }
+
+		void stopTimes(const std::string& error = {}) {
+			timesError = error;
+			run.reset();
+			today.reset();
+			setPlanet(withRiver(0.0));
+		}
+
 		void stepTimes() {
 			const Kind& kind = kKinds[run->kind];
-			if (!run->isPlaced) {
-				run->isPlaced = true;
-				setPlanet(withRiver(0.0));
-				if (const auto found = findBorder(chunks->planet(), {.latitudeDegrees = 50.0, .one = kind.biome, .other = kind.biome})) {
-					goTo(*found);
-				} else {
-					LOG_ERROR(Game, "Walk: there is no %s to time at this latitude", worldgen::biomeToString(kind.biome));
+			if (!run->isPlaced && !placeTimes(kind)) {
+				return;
+			}
+			if (const auto failures = chunks->failures(); !failures.empty()) {
+				stopTimes("a chunk can't be made: " + failures.begin()->second);
+				return;
+			}
+			if (run->spots.empty()) {
+				if (today->prepare(viewport(), world::kZoomLevels.front()) &&
+					chunks->pictures(run->country).size() == run->country.size()) {
+					planTimes(kind);
 				}
-				setPlanet(withRiver(kind.riverMeters));
-				today.reset(); // two can't have their sheets active at once
-				today = std::make_unique<TodaysGround>(
-					world_sim::groundTiles(),
-					canopy,
-					TodaysGround::Args{.one = kind.biome, .other = kind.biome, .hasRiver = kind.riverMeters > 0.0}
-				);
-			}
-			const float zoom = world::kZoomLevels[run->zoom];
-			camera.setZoom(zoom);
-			const bool isTodayReady = today->prepare(viewport(), zoom);
-			prepareNew();
-			if (!isTodayReady || !isComplete) {
 				return;
 			}
-			if (!run->times.step({[this] { drawNew(); }, [this, zoom] { today->draw(viewport(), zoom); }})) {
+
+			const Spot& spot = run->spots[run->spot];
+			camera.lookAt(run->start);
+			camera.lookAt(camera.ground(radiusMeters, glm::dvec2(1.0)).directionAt(spot.views.oneAt));
+			camera.setZoom(spot.zoom);
+			today->lookAt(spot.views.otherAt);
+			const bool isTodayReady = today->prepare(viewport(), spot.zoom);
+			shown = chunks->pictures(run->country);
+			const auto inView = chunks->inView(camera.ground(radiusMeters, glm::dvec2(viewport())));
+			std::erase_if(shown, [&](const auto& chunk) { return std::ranges::find(inView, chunk->name) == inView.end(); });
+			if (!std::ranges::all_of(shown, [&](const auto& chunk) { return renderer->has(*chunk); })) {
+				drawNew(); // takes one to the graphics card
 				return;
 			}
-			const auto [newTime, todayTime] = run->times.finish();
-			timed.push_back({.kind = kind.name, .zoom = zoom, .newMilliseconds = newTime, .todayMilliseconds = todayTime});
-			if (++run->zoom < world::kZoomLevels.size()) {
+			if (!isTodayReady || !run->times.step({[this] { drawNew(); }, [this, zoom = spot.zoom] { today->draw(viewport(), zoom); }})) {
 				return;
 			}
-			run->zoom = 0;
+			timed.push_back({.kind = kind.name, .zoom = spot.zoom, .views = spot.views, .milliseconds = run->times.finish()});
+			if (++run->spot < run->spots.size()) {
+				return;
+			}
+			run->spots.clear();
+			run->spot = 0;
 			run->isPlaced = false;
 			if (++run->kind == kKinds.size()) {
-				run.reset();
-				today.reset();
-				setPlanet(withRiver(0.0));
+				stopTimes();
+			}
+		}
+
+		// The planet and today's ground of a kind.
+		bool placeTimes(const Kind& kind) {
+			run->isPlaced = true;
+			setPlanet(withRiver(0.0));
+			const auto found = findBorder(chunks->planet(), {.latitudeDegrees = 50.0, .one = kind.biome, .other = kind.biome});
+			if (!found) {
+				stopTimes(std::string("there is no ") + worldgen::biomeToString(kind.biome) + " to time at this latitude");
+				return false;
+			}
+			goTo(*found);
+			setPlanet(withRiver(kind.riverMeters));
+			today.reset(); // two can't have their sheets active at once
+			today = std::make_unique<TodaysGround>(
+				world_sim::groundTiles(),
+				canopy,
+				TodaysGround::Args{.one = kind.biome, .other = kind.biome, .hasRiver = kind.riverMeters > 0.0}
+			);
+			run->start = camera.direction();
+			camera.setZoom(world::kZoomLevels.front());
+			run->country = chunks->inView(camera.ground(radiusMeters, glm::dvec2(viewport()) * kCountry));
+			return true;
+		}
+
+		// Where to look at every zoom, once the country is made.
+		void planTimes(const Kind& kind) {
+			using world::globe::ChunkName;
+			std::map<ChunkName, std::shared_ptr<const worldview::globe::ChunkPicture>> pictures;
+			for (const auto& chunk : chunks->pictures(run->country)) {
+				pictures[chunk->name] = chunk;
+			}
+			const glm::dvec2   size = viewMeters(world::kZoomLevels.front()) * kCountry;
+			const auto		   ground = camera.ground(radiusMeters, glm::dvec2(1.0));
+			const WalkPlanet&  planet = chunks->planet();
+			bool			   isWhole = true;
+			const GroundSurvey one(size, [&](const glm::dvec2& meters) -> std::uint8_t {
+				const glm::dvec3 way = ground.directionAt(meters);
+				const auto		 found = pictures.find(planet.chunks->chunkAt(geometry::globe::placeToward(planet.planet(), way)));
+				isWhole = isWhole && found != pictures.end();
+				return found == pictures.end() ? 0 : kindOfGround(*found->second, way);
+			});
+			if (!isWhole) {
+				stopTimes("the country to time in isn't all made");
+				return;
+			}
+			const GroundSurvey other = today->survey(size);
+			for (const float zoom : world::kZoomLevels) {
+				for (const AlikeViews& views : alikeViews(one, other, viewMeters(zoom), kind.share, kSpots)) {
+					run->spots.push_back({.zoom = zoom, .views = views});
+				}
 			}
 		}
 
 		std::string describeTimes() const {
-			std::string			  out = std::string("{\"running\":") + (run ? "true" : "false") + ",\"times\":[";
-			std::array<char, 200> text{};
+			std::array<char, 400> text{};
+			std::snprintf(
+				text.data(),
+				text.size(),
+				R"({"running":%s,"error":"%s","count":%zu,"tolerance":%.3f,"times":[)",
+				run ? "true" : "false",
+				world_sim::jsonEscape(timesError).c_str(),
+				kKinds.size() * world::kZoomLevels.size() * kSpots,
+				kTolerance
+			);
+			std::string out = text.data();
+			const auto	side = [](double milliseconds, const GroundShares& shares) {
+				 std::array<char, 160> one{};
+				 std::snprintf(
+					 one.data(),
+					 one.size(),
+					 R"({"ms":%.4f,"edge":%.3f,"water":%.3f,"shore":%.3f})",
+					 milliseconds,
+					 shares.edge,
+					 shares.water,
+					 shares.shore
+				 );
+				 return std::string(one.data());
+			};
 			for (const Timed& entry : timed) {
 				std::snprintf(
 					text.data(),
 					text.size(),
-					R"(%s{"kind":"%s","zoom":%.2f,"newMs":%.4f,"todayMs":%.4f})",
+					R"(%s{"kind":"%s","zoom":%.2f,"alike":%s,"new":%s,"today":%s})",
 					out.back() == '[' ? "" : ",",
 					entry.kind,
 					static_cast<double>(entry.zoom),
-					entry.newMilliseconds,
-					entry.todayMilliseconds
+					entry.views.one.furthestFrom(entry.views.other) <= kTolerance ? "true" : "false",
+					side(entry.milliseconds[0], entry.views.one).c_str(),
+					side(entry.milliseconds[1], entry.views.other).c_str()
 				);
 				out += text.data();
 			}
@@ -459,6 +563,7 @@ namespace {
 
 		std::unique_ptr<TimedRun> run;
 		std::vector<Timed>		  timed;
+		std::string				  timesError;
 	};
 
 } // namespace

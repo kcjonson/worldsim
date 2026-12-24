@@ -110,6 +110,7 @@ add_library(world-sim-game STATIC
     scenes/shared/SalalUi.cpp
     scenes/splash/SplashScene.cpp
     scenes/walk/ChunkMaker.cpp
+    scenes/walk/GroundSurvey.cpp
     scenes/walk/GroundTimes.cpp
     scenes/walk/TodaysGround.cpp
     scenes/walk/WalkCamera.cpp
@@ -272,6 +273,7 @@ if(BUILD_TESTING)
         scenes/loading/GameConfig.test.cpp
         scenes/SceneLayout.test.cpp
         scenes/shared/LandingSiteSurvey.test.cpp
+        scenes/walk/GroundSurvey.test.cpp
     )
     # Not beside world-sim: the tests must not find the files staged for the game (the quickstart
     # planet the menu's backdrop loads, the assets, the fonts), only what they ask for by path.
