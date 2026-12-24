@@ -1404,7 +1404,8 @@ TEST_F(DrawingCloseTest, AnAdditionToABuiltFloorPlacesAnExtensionThatMergesIntoT
 	EXPECT_NEAR(drawing->world().areaSquareMeters(extension), 16.0F, 1e-3F);
 	EXPECT_EQ(construction::test::millimeters(drawing->world().get(target)->ring), before) << "the built outline is never touched for the extension";
 	drawing->world().setState(extension, construction::FoundationState::Built);
-	EXPECT_NE(drawing->mergeExtension(extension), ecs::kInvalidEntity);
+	drawing->mergeTouchingFloors();
+	EXPECT_EQ(drawing->world().get(extension), nullptr);
 	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 80.0F, 1e-3F);
 	EXPECT_EQ(drawing->world().get(target)->ring.size(), 8U) << "no corner left on a straight line";
 }
@@ -2083,6 +2084,70 @@ namespace {
 	};
 
 } // namespace
+
+// Two rooms side by side on foundations of their own, all built: the two become one foundation holding what both cost,
+// the two walls along the line one wall holding what both cost, and the tool's target, on the one gone, is the one left.
+TEST_F(DrawingCutTest, BuiltFoundationsThatTouchBecomeOneHoldingWhatBothCost) {
+	const auto floorAt = [this](float west, float east) {
+		const auto floor = drawing->world().commitFoundation(
+			construction::test::pointsAtMeters({{west, 0.0F}, {east, 0.0F}, {east, 4.0F}, {west, 4.0F}}), "Wood"
+		);
+		EXPECT_TRUE(floor.ok());
+		drawing->spawnBlueprintEntity(floor.id);
+		ecs::StructureBlueprint& site = siteOf(floor.id);
+		site.delivered = site.required;
+		site.workDone = site.workTotal;
+		site.phase = ecs::StructureBlueprint::BuildPhase::Complete;
+		EXPECT_TRUE(drawing->world().setState(floor.id, construction::FoundationState::Built));
+		EXPECT_EQ(
+			drawing->devCommitWalls(
+				pointsFromLanding({{west + 0.102F, 0.102F}, {east - 0.102F, 0.102F}, {east - 0.102F, 3.898F}, {west + 0.102F, 3.898F}, {west + 0.102F, 0.102F}}),
+				"Wood", "Standard", floor.id, true
+			).committed,
+			4
+		);
+		return floor.id;
+	};
+	const construction::FoundationId west = floorAt(0.0F, 5.0F);
+	const construction::FoundationId east = floorAt(5.0F, 9.0F);
+	const auto						 held = [this] {
+		  struct Totals {
+			  uint32_t required = 0;
+			  uint32_t delivered = 0;
+			  float	   work = 0.0F;
+			  float	   health = 0.0F;
+			  int	   structures = 0;
+		  } totals;
+		  for (auto [entity, blueprint, health] : seen.world.view<ecs::StructureBlueprint, ecs::StructureHealth>()) {
+			  for (const auto& [defName, quantity] : blueprint.required) {
+				  totals.required += quantity;
+			  }
+			  for (const auto& [defName, quantity] : blueprint.delivered) {
+				  totals.delivered += quantity;
+			  }
+			  totals.work += blueprint.workDone;
+			  totals.health += health.maxHp;
+			  ++totals.structures;
+		  }
+		  return totals;
+	};
+	const auto before = held();
+	ASSERT_EQ(before.structures, 10);
+	drawing->activateModifyTool(east);
+	drawing->mergeTouchingFloors();
+
+	ASSERT_EQ(drawing->world().foundations().size(), 1U);
+	EXPECT_EQ(drawing->world().foundations().front().id, west);
+	EXPECT_EQ(drawing->world().segments().size(), 7U);
+	const auto after = held();
+	EXPECT_EQ(after.structures, 8);
+	EXPECT_EQ(after.required, before.required);
+	EXPECT_EQ(after.delivered, before.delivered);
+	EXPECT_NEAR(after.work, before.work, 1.0F);
+	EXPECT_NEAR(after.health, before.health, 0.5F);
+	EXPECT_TRUE(drops.empty());
+	EXPECT_EQ(drawing->snapshot().modifyTarget, west);
+}
 
 // The 8 m blueprint floor with every material delivered and half its work done, two wall blueprints
 // the notch x 4..8, y 0..4 leaves outside (one in it, one whose band straddles its top edge, with a

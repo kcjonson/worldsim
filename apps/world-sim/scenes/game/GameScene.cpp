@@ -443,7 +443,22 @@ namespace {
 					.onToolActive = [this](bool /*active*/) { wallDoubleClick.forget(); },
 					.onToast = [this](
 								   const std::string& title, const std::string& message
-							   ) { gameUI->pushNotification(title, message, sitka::ToastSeverity::Warning); }
+							   ) { gameUI->pushNotification(title, message, sitka::ToastSeverity::Warning); },
+					.onMerged = [this](const construction::Merged& merged) {
+						world_sim::Selection selected = m_selectionSystem->current();
+						if (auto* floor = std::get_if<world_sim::FoundationSelection>(&selected)) {
+							for (const construction::FloorMerge& floors : merged.floors) {
+								floor->id = floor->id == floors.from ? floors.into : floor->id;
+							}
+						} else if (auto* wall = std::get_if<world_sim::WallSegmentSelection>(&selected)) {
+							for (const auto& [gone, stands] : merged.replacedWalls) {
+								wall->id = wall->id == gone ? stands : wall->id;
+							}
+						}
+						if (selected != m_selectionSystem->current()) {
+							m_selectionSystem->setSelection(selected);
+						}
+					}
 				}
 			});
 
@@ -530,23 +545,9 @@ namespace {
 						static_cast<uint32_t>(blueprintEntity)
 					);
 
-					// A finished extension merges into its target; its own entity goes on the
-					// deferred-destroy queue (this fires inside a live system iteration).
 					const auto* built = m_drawingSystem->world().get(structure->graphId);
-					if (built != nullptr && built->mergeTarget != construction::kInvalidFoundation) {
-						const construction::FoundationId mergeTarget = built->mergeTarget; // the merge erases the record
-						const ecs::EntityID extensionEntity = m_drawingSystem->mergeExtension(structure->graphId);
-						if (extensionEntity != ecs::kInvalidEntity) {
-							if (const auto* selected = std::get_if<world_sim::FoundationSelection>(&m_selectionSystem->current());
-								selected != nullptr && selected->id == structure->graphId) {
-								m_selectionSystem->setSelection(world_sim::FoundationSelection{.id = mergeTarget});
-							}
-							m_pendingEntityRemoval.push_back(extensionEntity);
-							gameUI->pushNotification("Construction complete", "Foundation extended", sitka::ToastSeverity::Info);
-							return;
-						}
-					}
-					gameUI->pushNotification("Construction complete", "Foundation built", sitka::ToastSeverity::Info);
+					const bool	extends = built != nullptr && built->mergeTarget != construction::kInvalidFoundation;
+					gameUI->pushNotification("Construction complete", extends ? "Foundation extended" : "Foundation built", sitka::ToastSeverity::Info);
 				};
 				actionSys.setStructureCompletedCallback(structureCompleted);
 				constructionSystem.setStructureCompletedCallback(structureCompleted);
@@ -1272,6 +1273,7 @@ namespace {
 				dynamicEntityRender.setVisibleGround(low, low + glm::vec2(shown.size));
 			}
 			ecsWorld->update(dt);
+			m_drawingSystem->mergeTouchingFloors();
 
 			// A selection ends with its thing, whatever took it, and follows a crate that is installed or packed up.
 			if (world_sim::Selection live = world_sim::liveSelection(

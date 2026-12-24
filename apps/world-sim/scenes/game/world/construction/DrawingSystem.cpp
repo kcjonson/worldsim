@@ -16,6 +16,7 @@
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/StructureHealth.h>
 #include <ecs/ChunkHolding.h>
+#include <ecs/WorldSource.h>
 #include <ecs/EntityPosition.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/ConstructionSystem.h>
@@ -1012,7 +1013,7 @@ namespace world_sim {
 		}
 		const char* title = activeTool_ == ToolKind::FoundationRectangle ? "Cannot place" : "Cannot close";
 		const construction::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), constructionWorld_, frame_);
-		const construction::ValidationResult	  ring = validator.validateRing(ec::nearestMillimeters(closingShape()));
+		const construction::ValidationResult	  ring = validator.validateRing(ec::nearestMillimeters(closingShape()), activeMaterial_);
 		snapMemoClosedShape_ = ring.ok() ? CloseVerdict{} : refusedClose(title, construction::validationReason(ring.code));
 		return *snapMemoClosedShape_;
 	}
@@ -1702,62 +1703,134 @@ namespace world_sim {
 		return outcome;
 	}
 
-	ecs::EntityID DrawingSystem::mergeExtension(ec::FoundationId extensionId) {
-		const auto* extension = constructionWorld_.get(extensionId);
-		if (extension == nullptr) {
-			return ecs::kInvalidEntity;
+	void DrawingSystem::mergeTouchingFloors() {
+		if (ecsWorld_ == nullptr) {
+			return;
 		}
-		const ec::FoundationId targetId = extension->mergeTarget;
-		const ecs::EntityID	   extensionEntity = extension->entity;
-		const auto*			   target = constructionWorld_.get(targetId);
-		if (target == nullptr) {
-			return ecs::kInvalidEntity;
+		// An order withdrawn moves no version, and frees a floor to merge.
+		std::size_t ordered = 0;
+		for (auto [entity, structure, blueprint] : ecsWorld_->view<ecs::Structure, ecs::StructureBlueprint>()) {
+			ordered += blueprint.demolishing ? 1U : 0U;
 		}
-		const ecs::EntityID targetEntity = target->entity;
-
-		const ec::CommitStatus status = constructionWorld_.mergeExtension(extensionId);
-		if (status != ec::CommitStatus::Ok) {
-			LOG_ERROR(
-				Game,
-				"Extension #%llu failed to merge into #%llu (status %d)",
-				static_cast<unsigned long long>(extensionId),
-				static_cast<unsigned long long>(targetId),
-				static_cast<int>(status)
-			);
-			return ecs::kInvalidEntity;
+		if (const MergeState now{constructionWorld_.version(), ordered}; now == mergedAt_) {
+			return;
 		}
-
-		// The merged foundation owns what both halves cost and did, so demolishing it
-		// refunds and un-builds the whole thing.
-		if (ecsWorld_ != nullptr) {
-			auto*		targetBp = ecsWorld_->getComponent<ecs::StructureBlueprint>(targetEntity);
-			const auto* extensionBp = ecsWorld_->getComponent<ecs::StructureBlueprint>(extensionEntity);
-			if (targetBp != nullptr && extensionBp != nullptr) {
-				addManifest(targetBp->required, extensionBp->required);
-				addManifest(targetBp->delivered, extensionBp->delivered);
-				targetBp->workTotal += extensionBp->workTotal;
-				targetBp->workDone += extensionBp->workDone;
+		const auto orderedDown = [this](ecs::EntityID entity) {
+			const auto* blueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(entity);
+			return blueprint != nullptr && blueprint->demolishing;
+		};
+		const ec::Merged merged = constructionWorld_.mergeTouching({
+			.floor = [&orderedDown](const ec::Foundation& floor) { return orderedDown(floor.entity); },
+			.wall = [&orderedDown](const ec::WallSegment& wall) {
+				return orderedDown(wall.entity != ecs::kInvalidEntity ? wall.entity : wall.splitFrom);
+			},
+		});
+		if (!merged.empty()) {
+			for (const ec::FloorMerge& floors : merged.floors) {
+				takeOverFloor(floors);
 			}
-			auto*		targetHp = ecsWorld_->getComponent<ecs::StructureHealth>(targetEntity);
-			const auto* extensionHp = ecsWorld_->getComponent<ecs::StructureHealth>(extensionEntity);
-			if (targetHp != nullptr && extensionHp != nullptr) {
-				targetHp->hp += extensionHp->hp;
-				targetHp->maxHp += extensionHp->maxHp;
+			for (const ec::WallHandover& handover : merged.handovers) {
+				takeOverWall(handover);
 			}
-			if (ecsWorld_->hasComponent<ecs::Location>(targetEntity)) {
-				const world::PointRing& merged = constructionWorld_.get(targetId)->ring;
-				ecs::placeStructure(*ecsWorld_, targetEntity, sitePosition(merged), merged, ecs::siteScanReachMeters());
+			reconcileSegmentEntities();
+			// A short piece the merge put in cost nobody anything, so it gives nothing back.
+			for (const ec::SegmentId id : merged.links) {
+				const ec::WallSegment* link = constructionWorld_.getSegment(id);
+				if (link != nullptr && ec::isBuilt(*link)) {
+					auto* blueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(link->entity);
+					blueprint->required.clear();
+					blueprint->delivered.clear();
+				}
+			}
+			for (const ec::WallSegment& wall : constructionWorld_.segments()) {
+				placeWallEntity(wall);
+			}
+			if (callbacks_.onMerged) {
+				callbacks_.onMerged(merged);
 			}
 		}
+		mergedAt_ = {constructionWorld_.version(), ordered};
+	}
 
+	void DrawingSystem::takeOverFloor(const ec::FloorMerge& floors) {
+		for (ec::FoundationId* const held : {&modifyTarget_, &wallHost_, &wallPointHost_, &snapMemoWallPointHost_}) {
+			if (*held == floors.from) {
+				*held = floors.into;
+			}
+		}
+		// The one foundation owns what the two cost and did, so demolishing it refunds and un-builds the whole thing.
+		auto*		blueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(floors.intoEntity);
+		const auto* fromBlueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(floors.fromEntity);
+		if (blueprint != nullptr && fromBlueprint != nullptr) {
+			addManifest(blueprint->required, fromBlueprint->required);
+			addManifest(blueprint->delivered, fromBlueprint->delivered);
+			blueprint->workTotal += fromBlueprint->workTotal;
+			blueprint->workDone += fromBlueprint->workDone;
+		}
+		auto*		health = ecsWorld_->getComponent<ecs::StructureHealth>(floors.intoEntity);
+		const auto* fromHealth = ecsWorld_->getComponent<ecs::StructureHealth>(floors.fromEntity);
+		if (health != nullptr && fromHealth != nullptr) {
+			health->hp += fromHealth->hp;
+			health->maxHp += fromHealth->maxHp;
+		}
+		// Gone already where another took it in turn, whose own hand-over places the whole.
+		const ec::Foundation* floor = constructionWorld_.get(floors.into);
+		if (floor != nullptr && ecsWorld_->hasComponent<ecs::Location>(floors.intoEntity)) {
+			ecs::placeStructure(*ecsWorld_, floors.intoEntity, sitePosition(floor->ring), floor->ring, 0.0F);
+		}
+		if (floors.fromEntity != ecs::kInvalidEntity) {
+			ecs::destroyWorldEntity(*ecsWorld_, floors.fromEntity);
+		}
 		LOG_INFO(
 			Game,
-			"Extension #%llu merged into foundation #%llu: %.1f m^2",
-			static_cast<unsigned long long>(extensionId),
-			static_cast<unsigned long long>(targetId),
-			static_cast<double>(constructionWorld_.areaSquareMeters(targetId))
+			"Foundation #%llu merged into #%llu",
+			static_cast<unsigned long long>(floors.from),
+			static_cast<unsigned long long>(floors.into)
 		);
-		return extensionEntity;
+	}
+
+	void DrawingSystem::takeOverWall(const ec::WallHandover& handover) {
+		auto* from = ecsWorld_->getComponent<ecs::StructureBlueprint>(handover.from);
+		auto* into = ecsWorld_->getComponent<ecs::StructureBlueprint>(handover.into);
+		if (from == nullptr) {
+			return;
+		}
+		const auto takeShare = [&handover](Manifest& manifest) {
+			Manifest taken;
+			for (auto& [defName, quantity] : manifest) {
+				const auto share = static_cast<uint32_t>(std::lround(static_cast<double>(quantity) * handover.share));
+				taken.emplace_back(defName, share);
+				quantity -= share;
+			}
+			std::erase_if(manifest, [](const auto& entry) { return entry.second == 0; });
+			std::erase_if(taken, [](const auto& entry) { return entry.second == 0; });
+			return taken;
+		};
+		const Manifest required = takeShare(from->required);
+		const bool	   added = into != nullptr && handover.fromBuilt == handover.intoBuilt &&
+						   (handover.fromBuilt || handover.reason == ec::WallHandover::Reason::RunsOn);
+		if (!added) {
+			// A wall planned twice over is planned once: what was brought for the other lies where it was to stand.
+			if (auto* constructionSystem = ecsWorld_->tryGetSystem<ecs::ConstructionSystem>()) {
+				constructionSystem->dropDeliveredBeyondRequired(handover.from, handover.middle);
+			}
+			return;
+		}
+		addManifest(into->required, required);
+		addManifest(into->delivered, takeShare(from->delivered));
+		const auto takePart = [&handover](float& held, float& taking) {
+			const float part = held * static_cast<float>(handover.share);
+			held -= part;
+			taking += part;
+		};
+		takePart(from->workTotal, into->workTotal);
+		takePart(from->workDone, into->workDone);
+		auto* fromHealth = ecsWorld_->getComponent<ecs::StructureHealth>(handover.from);
+		auto* intoHealth = ecsWorld_->getComponent<ecs::StructureHealth>(handover.into);
+		if (fromHealth != nullptr && intoHealth != nullptr) {
+			takePart(fromHealth->hp, intoHealth->hp);
+			takePart(fromHealth->maxHp, intoHealth->maxHp);
+		}
 	}
 
 	std::optional<geometry::Vec2i64>
@@ -2735,11 +2808,6 @@ namespace world_sim {
 
 		auto entity = ecsWorld_->createEntity();
 
-		// Its Location at the segment midpoint; the build site / haul
-		// destination centers on the wall.
-		const world::Frame&		at = constructionWorld_.structureFrame(segment->structure);
-		const world::WorldPoint midpoint = at.point(at.metersExact(vert0->point) + glm::dvec2{dx, dy} * 0.5);
-
 		ecsWorld_->addComponent<ecs::Structure>(entity, ecs::Structure{ecs::StructureKind::Wall, segmentId});
 
 		const bool				built = segment->state == ec::FoundationState::Built;
@@ -2769,10 +2837,8 @@ namespace world_sim {
 
 		const float maxHp = areaEquivalent * hpRate;
 		ecsWorld_->addComponent<ecs::StructureHealth>(entity, ecs::StructureHealth{maxHp, maxHp});
-		const std::array<world::WorldPoint, 2> ends{vert0->point, vert1->point};
-		ecs::placeStructure(*ecsWorld_, entity, midpoint, ends, thicknessMeters * 0.5F);
-
 		constructionWorld_.setSegmentEntity(segmentId, entity);
+		placeWallEntity(*segment);
 
 		LOG_INFO(
 			Game,
@@ -2789,6 +2855,19 @@ namespace world_sim {
 			built ? "built" : "blueprint"
 		);
 		return entity;
+	}
+
+	void DrawingSystem::placeWallEntity(const ec::WallSegment& wall) {
+		const ec::Vertex* start = constructionWorld_.getVertex(wall.v0);
+		const ec::Vertex* end = constructionWorld_.getVertex(wall.v1);
+		if (wall.entity == ecs::kInvalidEntity || start == nullptr || end == nullptr) {
+			return;
+		}
+		const auto*							   preset = ConstructionRegistry::Get().getThicknessPreset(wall.material, wall.thicknessPreset);
+		const world::Frame&					   frame = constructionWorld_.structureFrame(wall.structure);
+		const world::WorldPoint				   midpoint = frame.point((frame.metersExact(start->point) + frame.metersExact(end->point)) * 0.5);
+		const std::array<world::WorldPoint, 2> ends{start->point, end->point};
+		ecs::placeStructure(*ecsWorld_, wall.entity, midpoint, ends, preset != nullptr ? preset->thicknessMeters * 0.5F : 0.0F);
 	}
 
 	void DrawingSystem::reconcileSegmentEntities() {

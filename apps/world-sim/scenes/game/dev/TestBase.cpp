@@ -155,7 +155,7 @@ namespace world_sim {
 			if (reason.empty()) {
 				if (const std::string material = foundationMaterialRefusal("Wood"); !material.empty()) {
 					reason = "foundation: " + material;
-				} else if (const construction::ValidationResult ring = validator.validateRing(frame.millimeters(pointsOf(frame, building.footprint))); !ring.ok()) {
+				} else if (const construction::ValidationResult ring = validator.validateRing(frame.millimeters(pointsOf(frame, building.footprint)), "Wood"); !ring.ok()) {
 					reason = "foundation: " + construction::validationReason(ring.code);
 				}
 			}
