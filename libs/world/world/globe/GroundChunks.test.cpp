@@ -158,6 +158,20 @@ namespace {
 		return more == nullptr ? 1 : std::atoi(more);
 	}
 
+	// One of them for each pair of first rows by a pole that there is, or all when more is asked for.
+	std::vector<Planet> planetsByFirstRows() {
+		std::set<std::pair<std::int64_t, std::int64_t>> seen;
+		std::vector<Planet>								out;
+		for (const Planet& planet : sliderPlanets()) {
+			const RowLattice rows(planet, 1.0);
+			if (seen.emplace(rows.pointsIn(rows.northPole() - 1), rows.pointsIn(rows.northPole() - 2)).second || timesMore() > 1) {
+				out.push_back(planet);
+			}
+		}
+		EXPECT_TRUE(seen.contains({4, 11}));
+		return out;
+	}
+
 } // namespace
 
 // Each link of a border is run the other way by exactly one neighbour, so chunks leave no gap and don't overlap, and the
@@ -403,7 +417,7 @@ TEST(GroundChunksTests, PolesCloseWhateverIsLeftOver) {
 TEST(GroundChunksTests, EveryPlaceByAPoleIsInOneChunkOnEverySizeOfPlanet) {
 	std::mt19937_64 random(20'261'225);
 	using geometry::globe::testing::between;
-	for (const Planet& planet : sliderPlanets()) {
+	for (const Planet& planet : planetsByFirstRows()) {
 		const GroundChunks chunks(planet);
 		const PlainSearch  plain(chunks);
 		ChunkBorders	   borders(chunks);
@@ -411,7 +425,7 @@ TEST(GroundChunksTests, EveryPlaceByAPoleIsInOneChunkOnEverySizeOfPlanet) {
 		for (const double pole : {1.0, -1.0}) {
 			const Place					 middle(0, 0, pole > 0.0 ? planet.radiusMillimeters() : -planet.radiusMillimeters());
 			const geometry::globe::Frame frame(planet, middle);
-			for (int i = 0; i < 40 * timesMore(); ++i) {
+			for (int i = 0; i < 100 * timesMore(); ++i) {
 				const double turn = between(random, 0.0, 2.0 * std::numbers::pi);
 				const double meters = i % 2 == 0 ? std::pow(10.0, between(random, -3.0, 1.0)) : between(random, 0.0, 3.5);
 				const Place	 place = frame.toPlace(glm::dvec2(std::cos(turn), std::sin(turn)) * meters);
@@ -446,21 +460,16 @@ TEST(GroundChunksTests, EveryPlaceByAPoleIsInOneChunkOnEverySizeOfPlanet) {
 	}
 }
 
-// One planet for each pair of first rows there is. A cell's spot is between its two rows, so each row of cells has to come out
+// A cell's spot is between its two rows, so each row of cells has to come out
 // whole from the chunks round the pole, with no spot twice and each in the chunk that gives it.
 TEST(GroundChunksTests, EveryPlantSpotByAPoleIsInOneChunk) {
-	std::set<std::pair<std::int64_t, std::int64_t>> seen;
-	const bool										isThorough = timesMore() > 1;
-	const double									spacing = isThorough ? 4.0 : 8.0;
-	for (const Planet& planet : sliderPlanets()) {
+	const double spacing = timesMore() > 1 ? 4.0 : 8.0;
+	for (const Planet& planet : planetsByFirstRows()) {
 		const GroundChunks chunks(planet);
 		const RowLattice&  rows = chunks.mesh().rows();
-		if (!seen.emplace(rows.pointsIn(rows.northPole() - 1), rows.pointsIn(rows.northPole() - 2)).second && !isThorough) {
-			continue;
-		}
-		const PlainSearch plain(chunks);
-		const PlantCells  plants({.chunks = chunks, .spacingMeters = spacing, .seed = 11});
-		const RowLattice  cells(planet, spacing);
+		const PlainSearch  plain(chunks);
+		const PlantCells   plants({.chunks = chunks, .spacingMeters = spacing, .seed = 11});
+		const RowLattice   cells(planet, spacing);
 		for (const std::int32_t band : {chunks.firstBand(), chunks.lastBand()}) {
 			std::map<std::int64_t, std::int64_t> inRow;
 			std::map<std::int64_t, std::int64_t> onLine; // that rounding can have put on either side of a row's south line
@@ -499,6 +508,4 @@ TEST(GroundChunksTests, EveryPlantSpotByAPoleIsInOneChunk) {
 			}
 		}
 	}
-	EXPECT_TRUE(seen.contains({4, 11}));
-	RecordProperty("pairs", static_cast<int>(seen.size()));
 }
