@@ -1,7 +1,9 @@
 #include "WorldGround.h"
 
+#include <world/chunk/HoldKind.h>
 #include <world/chunk/SurfaceFieldParams.h>
 #include <world/coordinates/WorldGrid.h>
+#include <world/globe/ChunksNear.h>
 #include <world/rendering/globe/ChunkPicture.h>
 
 #include <algorithm>
@@ -54,7 +56,10 @@ namespace world_sim {
 	} // namespace
 
 	WorldGround::WorldGround(
-		std::shared_ptr<const worldgen::GeneratedWorld> world, const world::grove::CanopyCover& canopy, const worldview::GroundTileBank& tiles
+		std::shared_ptr<const worldgen::GeneratedWorld> world,
+		const world::grove::CanopyCover&				canopy,
+		const worldview::GroundTileBank&				tiles,
+		const Landing&									landing
 	)
 		: planet(std::make_shared<const world::PlanetGround>(world, gridChunks())),
 		  seed(world->params.seed),
@@ -69,7 +74,35 @@ namespace world_sim {
 						   const world::globe::ChunkGround& ground, std::span<const world::globe::ChunkGround* const> neighbours
 					   ) { return makePicture(*planet, canopy, ground, neighbours); }}
 		  ),
-		  renderer(tiles) {}
+		  renderer(tiles) {
+		landingHold = kept.hold(
+			{.kind = world::HoldKind::Landing, .outline = {landing.drop}, .takeMeters = landing.meters, .keepMeters = landing.meters}
+		);
+		for (const world::globe::ChunkNear& chunk : kept.loader().near(std::span(&landing.drop, 1), landing.meters)) {
+			landingChunks.push_back(chunk.name);
+		}
+	}
+
+	void WorldGround::letGoOfLanding() {
+		if (landingHold) {
+			kept.release(*landingHold);
+			landingHold.reset();
+			landingChunks.clear();
+		}
+	}
+
+	WorldGround::Readiness WorldGround::readiness() const {
+		const auto placed = [this](const std::vector<world::ChunkCoordinate>& chunks, world::globe::GroundScope scope) {
+			return static_cast<std::size_t>(
+				std::ranges::count_if(chunks, [&](world::ChunkCoordinate chunk) { return kept.isPlaced(chunk, scope); })
+			);
+		};
+		return {
+			.ready = placed(seen, world::globe::GroundScope::View) + picturesInView() +
+					 placed(landingChunks, world::globe::GroundScope::Simulation),
+			.wanted = 2 * seen.size() + landingChunks.size(),
+		};
+	}
 
 	void WorldGround::update(const View& view) {
 		const worldview::globe::GroundCamera camera = groundCamera(view);

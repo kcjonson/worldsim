@@ -128,10 +128,12 @@ namespace {
 			for (int row = 0; row < 5; ++row) {
 				for (int column = 0; column < 6; ++column) {
 					const geometry::Vec2i64 low{(2 * column - 6) * 7'000 + 1'500, (2 * row - 5) * 7'000 + 1'500};
+					const world::Frame			house = world::Frame::at(construction::test::at(low));
 					const auto				wall = [&](geometry::Vec2i64 from, geometry::Vec2i64 to, bool hasDoor) {
 						 const auto made = walls.commitSegment(
-							 construction::test::landingFrame(), low + from,
-							 low + to,
+							 house,
+							 from,
+							 to,
 							 "Wood",
 							 "Standard",
 							 construction::kInvalidFoundation,

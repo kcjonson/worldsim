@@ -24,6 +24,7 @@ add_library(world
     world/globe/GroundMesh.cpp
     world/globe/GroundNoise.cpp
     world/globe/GroundRules.cpp
+    world/globe/GroundSpecks.cpp
     world/globe/GroundWobble.cpp
     world/globe/Groves.cpp
     world/globe/MeshSlope.cpp

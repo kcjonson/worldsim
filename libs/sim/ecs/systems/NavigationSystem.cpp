@@ -802,20 +802,30 @@ namespace ecs {
 		routeWorker->wait();
 	}
 
+	namespace {
+		double obstacleReachMeters() {
+			// Rounding to places moves a corner a millimetre at most.
+			constexpr double kPlaceSlackMeters = 0.002;
+			return static_cast<double>(nav::placedObstacleReachMeters(assets::AssetRegistry::Get())) + kPlaceSlackMeters;
+		}
+	} // namespace
+
+	double NavigationSystem::landingGroundMeters() {
+		return nav::globe::reachOfGroundRound(static_cast<double>(kLandingSightMeters)) + obstacleReachMeters();
+	}
+
 	void NavigationSystem::setGround(world::globe::GroundKeeper* keeper) {
 		settle();
 		ground = keeper;
 		groundChanges = keeper != nullptr ? keeper->subscribe(world::globe::GroundScope::Simulation) : nullptr;
 		feed = nullptr;
 		if (keeper != nullptr) {
-			// Rounding to places moves a corner a millimetre at most.
-			constexpr double kPlaceSlackMeters = 0.002;
 			feed = std::make_unique<NavFeed>(nav::globe::NavFeedArgs{
 				.loader = keeper->loader(),
 				.obstaclesNear = [this](const Place& middle, double meters, std::vector<ObstacleKey>& out) { obstaclesNear(middle, meters, out); },
 				.outlineOf = [this](const ObstacleKey& key) { return outlineOf(key); },
 				.isPlaced = [this](world::globe::ChunkName name) { return isPlaced(name); },
-				.obstacleReachMeters = [] { return static_cast<double>(nav::placedObstacleReachMeters(assets::AssetRegistry::Get())) + kPlaceSlackMeters; },
+				.obstacleReachMeters = obstacleReachMeters,
 			});
 			wallsVersion = UINT64_MAX;
 		}

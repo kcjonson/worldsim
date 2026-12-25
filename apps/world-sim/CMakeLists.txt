@@ -221,6 +221,7 @@ if(BUILD_TESTING)
     add_executable(world-sim-tests
         PlanetGrid.test.cpp
         UserSettings.test.cpp
+        WorldGround.test.cpp
         WorldSaver.test.cpp
         scenes/game/dev/CameraCommand.test.cpp
         scenes/game/dev/CameraStateJson.test.cpp

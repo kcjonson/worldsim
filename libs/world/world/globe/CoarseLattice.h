@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstddef>
+#include <span>
 #include <vector>
 
 namespace world::globe {
@@ -45,6 +46,9 @@ namespace world::globe {
 		class Reader {
 		  public:
 			Blend at(double turn);
+
+			// at(turn).of(values) for a run of places, in less time.
+			void read(std::span<const double> turns, const std::vector<float>& values, std::span<float> out) const;
 
 		  private:
 			friend class CoarseLattice;

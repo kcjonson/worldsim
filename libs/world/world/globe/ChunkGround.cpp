@@ -1,6 +1,7 @@
 #include "ChunkGround.h"
 
 #include "BiomeContest.h"
+#include "GroundSpecks.h"
 #include "MeshSlope.h"
 #include "SeaPatch.h"
 #include "WaterDepth.h"
@@ -204,9 +205,10 @@ namespace world::globe {
 					depth[number] = std::max(depth[number], sea[number]);
 				}
 			}
-			const GroundCover cover = groundCover(
-				{.mesh = mesh, .window = window, .biomes = biomes, .depth = depth, .worldSeed = args.planet.world().params.seed}
-			);
+			GroundCover cover =
+				groundCover({.mesh = mesh, .window = window, .biomes = biomes, .depth = depth, .worldSeed = args.planet.world().params.seed}
+				);
+			dropSpecks(cover, mesh, window);
 			out.edges = groundEdges({.chunks = chunks, .name = args.name, .window = window, .cover = cover});
 
 			out.amounts = ofPoints(cover.amounts, window, out.points);

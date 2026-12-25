@@ -61,7 +61,7 @@ namespace geometry {
 			// centre the short way: how many lie in the angular span (from, to], negative when the step runs
 			// clockwise.
 			[[nodiscard]] std::int64_t advance(const Vec2i64& from, std::size_t fromSide, const Vec2i64& to, std::size_t toSide) const {
-				const int turn = cross(from - centre, to - centre).sign();
+				const int turn = crossSign(from - centre, to - centre);
 				if (turn == 0) {
 					return 0;
 				}
@@ -201,7 +201,7 @@ namespace geometry {
 			meetings.clear();
 			const std::size_t fromSide = round.sideOf(from - centre);
 			const std::size_t toSide   = round.sideOf(to - centre);
-			const int		  turn	   = cross(from - centre, to - centre).sign();
+			const int		  turn	   = crossSign(from - centre, to - centre);
 			for (std::size_t side = fromSide;; side = turn >= 0 ? (side + 1) % sides : (side + sides - 1) % sides) {
 				const Vec2i64&			  sideFrom = round.sideStart(side);
 				const Vec2i64&			  sideTo   = round.sideEnd(side);

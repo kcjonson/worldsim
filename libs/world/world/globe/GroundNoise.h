@@ -55,6 +55,9 @@ namespace world::globe {
 				float				 north = 0.0F; // from the row to the place, in cells
 				std::int64_t		 cell = -1;	   // the one between the middle two of the slopes
 				std::array<Slope, 4> slopes;
+				// Those worked out so far, from one point of the row on.
+				std::int64_t	   knownFrom = 0;
+				std::vector<Slope> known;
 			};
 			// A point of a row so near a pole that its circle is no straight line, and its slope, over flat ground round the pole.
 			struct PolePoint {
@@ -62,9 +65,12 @@ namespace world::globe {
 				float y = 0.0F;
 				Slope slope;
 			};
-			void addRow(Row& row, std::span<const double> turns, std::span<float> out) const;
-			void addPolePoints(std::span<const double> turns, std::span<float> out) const;
-			void moveTo(Row& row, std::int64_t cell) const;
+			static constexpr std::size_t kAtOnce = 32;
+			using Sums = std::array<float, kAtOnce>; // for a few places at a time
+			void  addRow(Row& row, std::span<const double> turns, Sums& sums) const;
+			void  addPolePoints(std::span<const double> turns, Sums& sums) const;
+			void  moveTo(Row& row, std::int64_t cell) const;
+			Slope slopeAt(Row& row, std::int64_t point) const;
 
 			static constexpr std::size_t kMostRows = 5;
 			std::array<Row, kMostRows>	 rows;
@@ -74,6 +80,8 @@ namespace world::globe {
 			std::uint32_t				 seed = 0;
 		};
 		Reader reader(double northMeters) const;
+		// The same on another circle. One near the last costs less this way.
+		void moveTo(Reader& reader, double northMeters) const;
 
 	  private:
 		RowLattice	  lattice;

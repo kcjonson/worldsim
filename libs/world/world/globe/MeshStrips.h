@@ -13,6 +13,9 @@ namespace world::globe {
 	// stepped already.
 	std::int64_t northJoinedTo(std::int64_t south, std::int64_t i, std::int64_t north);
 
+	// The same the other way: the southern row's point joined to point `j` of the northern just before the step from it.
+	std::int64_t southJoinedTo(std::int64_t south, std::int64_t j, std::int64_t north);
+
 	// The triangles whose corners a window has, between each of its rows and the next, but for the odd one at either end of a
 	// row.
 	std::vector<GroundMesh::StripArgs> stripsOf(const MeshWindow& window);

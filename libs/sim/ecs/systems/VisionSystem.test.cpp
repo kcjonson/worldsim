@@ -45,6 +45,7 @@
 #include <fstream>
 #include <iterator>
 #include <optional>
+#include <set>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -947,9 +948,43 @@ TEST_F(VisionSystemTest, LongWallSeenViaEdgeCrossing) {
 	EXPECT_TRUE(mem->knowsSegment(wall)) << "long wall span must be seen via the edge-crossing fallback";
 }
 
+// The middle of a wall, seen through a gap that hides both its ends and lets few rays by, is seen however their hits on it
+// are rounded, and the wall behind it is not.
+TEST_F(VisionSystemTest, WallSeenThroughAGapHoweverItsHitsRoundAndTheOneBehindHidden) {
+	int unseen = 0;
+	int seenThrough = 0;
+	for (int turn = 0; turn < 120; ++turn) {
+		const double	 angle = 0.05 * turn + 0.013;
+		const glm::dvec2 along{std::cos(angle), std::sin(angle)};
+		const glm::dvec2 away{-along.y, along.x};
+		const auto		 at = [&](double onward, double outward) {
+			  const glm::dvec2 spot = along * onward + away * outward;
+			  return Vec2i64{std::llround(spot.x), std::llround(spot.y)};
+		};
+		ConstructionWorld cw;
+		const double	  distance = 3800.0 + 23.0 * turn;
+		buildWall(cw, at(-6'000, 3'000), at(-150, 3'000));
+		buildWall(cw, at(150, 3'000), at(6'000, 3'000));
+		const SegmentId	  wall = buildWall(cw, at(-5'000, distance), at(5'000, distance));
+		const SegmentId	  behind = buildWall(cw, at(-4'500, distance + 400), at(4'500, distance + 400));
+
+		World world;
+		world.registerSystem<TimeSystem>(testPlanetClock());
+		VisionSystem& sys = world.registerSystem<VisionSystem>();
+		sys.setConstructionWorld(&cw);
+		const EntityID observer = spawnObserver(world, {0.0F, 0.0F});
+		tick(sys);
+		const Memory* mem = world.getComponent<Memory>(observer);
+		unseen += mem->knowsSegment(wall) ? 0 : 1;
+		seenThrough += mem->knowsSegment(behind) ? 1 : 0;
+	}
+	EXPECT_EQ(unseen, 0);
+	EXPECT_EQ(seenThrough, 0);
+}
+
 // The structure pass skips the walls' back faces and finds the same walls as testing every
 // edge would: from each eye of a grid round a room with a door and a window, an L corner and a
-// T junction, the walls seen are those with an edge on or across the sight polygon.
+// T junction, the walls seen are those with an edge on, across, or along the sight polygon.
 TEST_F(VisionSystemTest, StructurePassSkippingBackFacesSeesTheSameWalls) {
 	ConstructionWorld cw;
 	const SegmentId north = buildWall(cw, {0, 0}, {4000, 0});
@@ -962,6 +997,31 @@ TEST_F(VisionSystemTest, StructurePassSkippingBackFacesSeesTheSameWalls) {
 	buildWall(cw, {11000, 0}, {11000, 3000});
 	buildWall(cw, {7000, 6000}, {11000, 6000});
 	buildWall(cw, {9000, 6000}, {9000, 9000});
+
+	// Whether a side of the outline runs along an edge: what they share ends at an end of one that is near the other.
+	const auto runsAlong = [](const geometry::OccluderSegment& edge, const Vec2i64& from, const Vec2i64& to, std::int64_t nearMm, double acrossMm) {
+		std::vector<Vec2i64> shared;
+		for (const Vec2i64& end : {from, to}) {
+			if (geometry::withinDistanceOfSegment(end, edge.a, edge.b, nearMm)) {
+				shared.push_back(end);
+			}
+		}
+		for (const Vec2i64& end : {edge.a, edge.b}) {
+			if (geometry::withinDistanceOfSegment(end, from, to, nearMm)) {
+				shared.push_back(end);
+			}
+		}
+		const auto lengthOf = [](const Vec2i64& point) { return std::hypot(static_cast<double>(point.x), static_cast<double>(point.y)); };
+		double	   across = 0.0;
+		for (const Vec2i64& first : shared) {
+			for (const Vec2i64& second : shared) {
+				const double turn = static_cast<double>(first.x) * static_cast<double>(second.y) -
+									static_cast<double>(first.y) * static_cast<double>(second.x);
+				across = std::max(across, std::abs(turn) / std::max({lengthOf(first), lengthOf(second), 1.0}));
+			}
+		}
+		return across >= acrossMm;
+	};
 
 	constexpr float kSightMeters = 6.0F;
 	constexpr float kGridMeters	 = 0.7F;
@@ -977,29 +1037,36 @@ TEST_F(VisionSystemTest, StructurePassSkippingBackFacesSeesTheSameWalls) {
 			tick(sys);
 			const auto shape = sys.sightShape(observer);
 			ASSERT_TRUE(shape.has_value());
-			std::vector<SegmentId> expected;
+			// The walls surely in sight, and those that may be by a hair.
+			std::set<SegmentId> sure;
+			std::set<SegmentId> possible;
 			if (shape->polygon != nullptr) {
 				const std::int64_t	 radiusMm = std::llround(static_cast<double>(shape->radius) * 1000.0);
 				const geometry::Ring sight	  = geometry::starClippedToConvex(*shape->polygon, {0, 0}, geometry::sightPolygon({0, 0}, radiusMm));
 				for (const auto& [wall, edge] : sys.walls().wallEdges(*sys.sightBodies(observer)->bodies, radiusMm)) {
 					bool seen = geometry::pointInPolygon(edge.a, sight) != geometry::PointInPolygon::Outside ||
 								geometry::pointInPolygon(edge.b, sight) != geometry::PointInPolygon::Outside;
+					bool maybeSeen = false;
 					for (std::size_t side = 0; side < sight.size() && !seen; ++side) {
-						seen = geometry::intersectSegments(edge.a, edge.b, sight[side], sight[(side + 1) % sight.size()]).relation !=
-							   geometry::SegmentRelation::Disjoint;
+						const Vec2i64& from = sight[side];
+						const Vec2i64& to = sight[(side + 1) % sight.size()];
+						const bool	   facesEye = !geometry::globe::SightBodies::facesAway(edge);
+						seen = geometry::intersectSegments(edge.a, edge.b, from, to).relation != geometry::SegmentRelation::Disjoint ||
+							   (facesEye && runsAlong(edge, from, to, 1, 8.0));
+						maybeSeen |= facesEye && runsAlong(edge, from, to, 3, 2.0);
 					}
 					if (seen) {
-						expected.push_back(wall);
+						sure.insert(wall);
+					}
+					if (seen || maybeSeen) {
+						possible.insert(wall);
 					}
 				}
 			}
-			std::ranges::sort(expected);
-			expected.erase(std::unique(expected.begin(), expected.end()), expected.end());
-			std::vector<SegmentId> found = *shape->segmentsSeen;
-			std::ranges::sort(found);
-			if (found != expected && ++differ <= 5) {
+			const std::set<SegmentId> found(shape->segmentsSeen->begin(), shape->segmentsSeen->end());
+			if ((!std::ranges::includes(found, sure) || !std::ranges::includes(possible, found)) && ++differ <= 5) {
 				ADD_FAILURE() << "from (" << x << ", " << y << ") the pass sees " << found.size() << " walls, every edge "
-							  << expected.size();
+							  << sure.size() << " to " << possible.size();
 			}
 		}
 	}

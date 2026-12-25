@@ -222,6 +222,94 @@ TEST(GroundAnswers, GroundIsWhatTheAmountsSay) {
 	EXPECT_LT(moved, nearEdge / 2);
 }
 
+// The points are a metre apart, and what is narrower than that between them would be specks and thorns.
+TEST(GroundAnswers, NoPatchIsASpeckAndFewEndInAThorn) {
+	const Planet	   planet{geometry::globe::testing::kEarthRadiusMillimeters};
+	const GroundChunks chunks{planet};
+	constexpr double   kStep = 0.2;
+	constexpr int	   kSide = 700;
+	int				   specks = 0;
+	int				   atEdges = 0;
+	int				   thorns = 0;
+	for (const worldgen::Biome biome :
+		 {worldgen::Biome::TemperateGrassland, worldgen::Biome::BorealForest, worldgen::Biome::AlpineTundra, worldgen::Biome::SemiDesert}) {
+		const worldgen::globe::PlanetBiomes biomes{test_support::makeUniform(planet, biome)};
+		const ChunkName						name = world::globe::testing::chunkSamples(chunks)[2];
+		const ChunkGround					ground = makeChunkGround({.chunks = chunks, .planet = biomes, .water = {}, .name = name});
+		const GroundAnswers					answers(chunks, ground, kField);
+		const Frame							frame = chunks.frame(name);
+		const auto							groundAt = [&](const glm::dvec2& cell) {
+			 return answers.surfaceAt(frame.toPlace((cell - 0.5 * kSide) * kStep)).value();
+		};
+		const auto numberOf = [](int column, int row) {
+			return static_cast<std::size_t>(row * kSide + column);
+		};
+		std::vector<world::Surface> cells(numberOf(0, kSide));
+		for (int row = 0; row < kSide; ++row) {
+			for (int column = 0; column < kSide; ++column) {
+				cells[numberOf(column, row)] = groundAt({column, row});
+			}
+		}
+
+		std::vector<bool>		isSeen(cells.size(), false);
+		std::vector<glm::ivec2> patch;
+		for (int row = 0; row < kSide; ++row) {
+			for (int column = 0; column < kSide; ++column) {
+				if (isSeen[numberOf(column, row)]) {
+					continue;
+				}
+				const world::Surface	 own = cells[numberOf(column, row)];
+				std::set<world::Surface> round;
+				bool					 isWhole = true;
+				patch.assign(1, {column, row});
+				isSeen[numberOf(column, row)] = true;
+				for (std::size_t next = 0; next < patch.size(); ++next) {
+					const glm::ivec2 at = patch[next];
+					for (const glm::ivec2 beside :
+						 {at + glm::ivec2(1, 0), at - glm::ivec2(1, 0), at + glm::ivec2(0, 1), at - glm::ivec2(0, 1)}) {
+						if (beside.x < 0 || beside.y < 0 || beside.x >= kSide || beside.y >= kSide) {
+							isWhole = false;
+						} else if (cells[numberOf(beside.x, beside.y)] != own) {
+							round.insert(cells[numberOf(beside.x, beside.y)]);
+						} else if (!isSeen[numberOf(beside.x, beside.y)]) {
+							isSeen[numberOf(beside.x, beside.y)] = true;
+							patch.push_back(beside);
+						}
+					}
+				}
+				specks += isWhole && round.size() == 1 && static_cast<double>(patch.size()) * kStep * kStep < 0.35 ? 1 : 0;
+			}
+		}
+
+		// On an edge half of what is round a spot is either ground's, and in a corner of less than 45 degrees an eighth.
+		for (int row = 0; row < kSide; ++row) {
+			for (int column = 0; column + 1 < kSide; ++column) {
+				const world::Surface west = cells[numberOf(column, row)];
+				if (west == cells[numberOf(column + 1, row)]) {
+					continue;
+				}
+				double from = column;
+				double to = column + 1.0;
+				for (int halving = 0; halving < 6; ++halving) {
+					const double middle = 0.5 * (from + to);
+					(groundAt({middle, row}) == west ? from : to) = middle;
+				}
+				constexpr int kSpots = 24;
+				int			  onWest = 0;
+				for (int i = 0; i < kSpots; ++i) {
+					const double turn = 2.0 * std::numbers::pi * i / kSpots;
+					onWest += groundAt(glm::dvec2(from, row) + glm::dvec2(std::cos(turn), std::sin(turn)) * (0.4 / kStep)) == west ? 1 : 0;
+				}
+				++atEdges;
+				thorns += std::min(onWest, kSpots - onWest) <= kSpots / 8 ? 1 : 0;
+			}
+		}
+	}
+	EXPECT_EQ(specks, 0);
+	EXPECT_GT(atEdges, 10'000);
+	EXPECT_LT(thorns, atEdges / 3000);
+}
+
 // The whole sum that globe_land.glsl does for a pixel by an edge, with nothing left out and its numbers written out here.
 TEST(GroundAnswers, GroundIsWhatTheShaderDraws) {
 	const Planet						planet{geometry::globe::testing::kEarthRadiusMillimeters};

@@ -1261,6 +1261,7 @@ namespace {
 				dynamicEntityRender.setVisibleGround({shown.minX, shown.minY}, {shown.maxX, shown.maxY});
 			}
 			ecsWorld->update(dt);
+			ground->letGoOfLanding(); // the crew took holds of their own in that update
 			m_drawingSystem->mergeTouchingFloors();
 
 			// A selection ends with its thing, whatever took it, and follows a crate that is installed or packed up.
@@ -1977,8 +1978,8 @@ namespace {
 			}
 
 			// The crew saw the landing area as they came down (player-visibility rule 17): each knows
-			// what is within the nav landing limit's radius of the drop. groupSpawnPoints has already
-			// waited for that area's chunks and cleared round the crew, so nothing cleared is remembered.
+			// what is within the nav landing limit's radius of the drop. The loading scene waited for that area's
+			// chunks, and groupSpawnPoints cleared round the crew, so nothing cleared is remembered.
 			for (const ecs::EntityID member : crew) {
 				visionSystem.rememberArea(member, drop, ecs::NavigationSystem::kLandingSightMeters);
 				if (const auto* memory = ecsWorld->getComponent<ecs::Memory>(member)) {

@@ -834,6 +834,31 @@ TEST_F(VisibilityCoverTest, DrawBoundHoldsWhatTheCoverLeavesShowing) {
 	EXPECT_EQ(whole->maxY, 5.0F);
 }
 
+// The boxes seen ground is noted by stop at planes across the planet's own axes. 26.7 km from a pole the ground meets one so
+// nearly level that a tenth of a millimetre of its height is 25 mm of its length, and the draw bound leaves no gap there,
+// though more is seen to one side of the plane than to the other and the boxes' middles lie apart.
+TEST_F(VisibilityCoverTest, DrawBoundHasNoGapWhereTheGroundIsNearlyLevelWithABoxsEnd) {
+	constexpr float				   kClosePixelsPerMeter = 400.0F;
+	const geometry::globe::Planet& planet = world::WorldGrid::active().planet();
+	const auto					   radius = static_cast<double>(planet.radiusMillimeters());
+	constexpr auto				   kBox = static_cast<double>(geometry::globe::SeenGround::kCellMillimeters);
+	const double				   latitude = std::asin(std::floor(radius / kBox) * kBox / radius) * 180.0 / std::numbers::pi;
+	for (int longitude = 5; longitude < 360; longitude += 30) {
+		const world::WorldPoint middle = geometry::globe::placeAtLatitudeLongitude(planet, latitude, longitude);
+		visibility.revealLanding(middle, 3.0F);
+		visibility.revealLanding(middle + glm::vec2(0.0F, 25.0F), 20.0F);
+		camera.setCenter(middle);
+		const assets::RenderFrame frame(camera, kViewportWidth, kViewportHeight, kClosePixelsPerMeter);
+		const assets::DrawBound	  bound = worldview::coverDrawBound(world, frame);
+		int						  left = 0;
+		for (int step = -300; step <= 300; ++step) {
+			const glm::vec2 at = frame.meters(middle) + glm::vec2(0.0F, 0.002F * static_cast<float>(step));
+			left += bound.meets({at.x, at.x, at.y, at.y}) ? 0 : 1;
+		}
+		EXPECT_EQ(left, 0) << "of 601 points, 2 mm apart, at longitude " << longitude;
+	}
+}
+
 namespace {
 
 	// The cover as GL draws it over white.

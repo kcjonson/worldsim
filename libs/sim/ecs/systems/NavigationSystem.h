@@ -114,6 +114,8 @@ class NavigationSystem : public ISystem {
 
 	// The radius of ground the landing meshes round the drop: the crew saw it as they came down.
 	static constexpr float kLandingSightMeters = 150.0F;
+	// How far round the drop the ground has to be held and placed before the landing: all that meshing it reads.
+	[[nodiscard]] static double landingGroundMeters();
 	// The farthest point along `from` -> `to` that `mover` may walk to with what he sees (his sight
 	// distance round him) still inside the last limit of his in the mesh: `to` when all of it is,
 	// the point where the step leaves it, or, already past it, `to` only when that comes no farther

@@ -65,7 +65,7 @@ namespace world_sim {
 
 	namespace {
 
-		constexpr std::array<const char*, world::kHoldKindCount> kHoldKindNames = {"mover", "building", "furniture", "crate", "site", "view"};
+		constexpr std::array<const char*, world::kHoldKindCount> kHoldKindNames = {"mover", "building", "furniture", "crate", "site", "landing", "view"};
 
 		void writeHolds(std::ostringstream& out, const std::array<bool, world::kHoldKindCount>& holds) {
 			out << "\"holds\":{";

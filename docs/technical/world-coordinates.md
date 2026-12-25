@@ -339,6 +339,7 @@ A chunk is made, loaded, and simulated while anything holds it. It unloads when 
 | Building | Foundations, walls, openings, rooms | The chunks under its outline |
 | Site | Construction and removal orders | The same, plus as far as it looks for things in the way |
 | Furniture, Crate | Things set up, and things waiting to be | The chunks under it |
+| Landing | The place a new game's crew comes down, from the loading screen until they hold ground of their own | All that the crew knows and walks on as they land, 150 m round the drop and a little more |
 | View | The camera | The chunks it shows, and a trail behind it |
 
 - A holder that moves takes its new chunks before it gives up the old ones, so a chunk it needs in both places never unloads in between.
@@ -346,7 +347,7 @@ A chunk is made, loaded, and simulated while anything holds it. It unloads when 
 - The two mover ranges keep a colonist who paces a border from loading the same chunk again and again.
 - Fields, fires, machines, and vehicles don't exist yet. Their kinds come with them. A craft in flight, and whoever is aboard, would hold nothing until it lands.
 - The camera's hold is for drawing. It never affects the simulation.
-- Only a mover's hold grows the nav mesh.
+- Only a mover's hold and the landing's grow the nav mesh.
 
 **What the player notices:** a storage container on the far side of the planet is still there, and still real, when nobody is near it.
 

@@ -607,6 +607,17 @@ namespace world_sim {
 			return std::vector<std::string>{};
 		};
 		EXPECT_EQ(unknown(), std::vector<std::string>{"Wood"});
+
+		// A tree to clear from the site that no colonist has seen.
+		ecs::GoalTask clearing;
+		clearing.type = ecs::GoalType::Marked;
+		clearing.owner = ecs::GoalOwner::MarkRegistry;
+		clearing.destinationPosition = ecs::test::fromLanding(1.0F, 0.0F);
+		clearing.status = ecs::GoalStatus::NoSource;
+		clearing.parentGoalId = goals.getGoalByDestination(foundationEntity)->id;
+		goals.createGoal(std::move(clearing));
+		EXPECT_EQ(unknown(), std::vector<std::string>{"Wood"});
+
 		goals.updateGoal(haulId, [](ecs::GoalTask& goal) { goal.status = ecs::GoalStatus::Available; });
 		EXPECT_TRUE(unknown().empty());
 		goals.clear();
