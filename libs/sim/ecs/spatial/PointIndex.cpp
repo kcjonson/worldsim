@@ -113,7 +113,7 @@ namespace ecs {
 		const auto				farther = fartherThan<Found>;
 		heap.clear();
 		for (const PointIndex* index : indexes) {
-			assert(index->cellSize == cellSize && "one ring is read in every index");
+			assert(index->cellSize.meters() == cellSize.meters() && "one ring is read in every index");
 			index->readCells.clear();
 		}
 		const auto take = [&](const PointIndex& index, const world::WorldCell& cell, const std::vector<Entry>& entries) {
