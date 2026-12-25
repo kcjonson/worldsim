@@ -6314,9 +6314,14 @@ TEST_F(ForwardSnapTest, SnapAndCollisionNeverTakeAMoverBack) {
 	world.addComponent<Velocity>(moving, Velocity{{2.0F, 0.0F}});
 
 	const std::array<EntityID, 3> movers{onRoute, noneAhead, moving};
-	std::array<float, 3>		  was{};
+	// How far each has come along its route or heading, in the frame at its own start, which near a pole is turned from the landing's.
+	std::array<world::WorldPoint, 3> startedAt;
+	std::array<glm::vec2, 3>		 heading;
+	std::array<float, 3>			 was{};
 	for (std::size_t k = 0; k < movers.size(); ++k) {
-		was[k] = world::offset(kLanding, world.getComponent<ecs::Location>(movers[k])->point).x; // every route and heading runs +x
+		startedAt[k] = world.getComponent<ecs::Location>(movers[k])->point;
+		const NavPath* path = world.getComponent<NavPath>(movers[k]);
+		heading[k] = glm::normalize(path != nullptr ? world::offset(startedAt[k], path->waypoints.back()) - world::offset(startedAt[k], path->waypoints.front()) : world.getComponent<Velocity>(movers[k])->value);
 	}
 	const glm::vec2 stuckAt = world::offset(kLanding, world.getComponent<ecs::Location>(noneAhead)->point);
 	bool			held	= false;
@@ -6324,9 +6329,9 @@ TEST_F(ForwardSnapTest, SnapAndCollisionNeverTakeAMoverBack) {
 		step(world, *sys);
 		held = held || sys->snapHolds(noneAhead);
 		for (std::size_t k = 0; k < movers.size(); ++k) {
-			const float x = world::offset(kLanding, world.getComponent<ecs::Location>(movers[k])->point).x;
-			EXPECT_GE(x, was[k] - test::kPlaceRoundingMeters) << "mover " << k << " went back on tick " << tick;
-			was[k] = std::max(was[k], x);
+			const float along = glm::dot(world::offset(startedAt[k], world.getComponent<ecs::Location>(movers[k])->point), heading[k]);
+			EXPECT_GE(along, was[k] - test::kPlaceRoundingMeters) << "mover " << k << " went back on tick " << tick;
+			was[k] = std::max(was[k], along);
 		}
 	}
 	ASSERT_FALSE(meshClear(*sys, onRouteObstacle)) << "the obstacles landed";
