@@ -351,9 +351,8 @@ namespace world {
 			ready.push_back(coord);
 			LOG_DEBUG(
 				Engine,
-				"Loaded chunk (%d, %d) %.1f ms after its request",
-				coord.column(),
-				coord.row(),
+				"Loaded chunk %s %.1f ms after its request",
+				chunkText(coord).c_str(),
 				std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - generation.requested).count()
 			);
 		}

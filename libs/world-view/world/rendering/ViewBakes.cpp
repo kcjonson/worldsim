@@ -133,7 +133,7 @@ namespace worldview {
 		BakeRetry& retry = retries[coordinate];
 		++retry.attempts;
 		if (retry.attempts >= world::ChunkManager::kRetryAttempts) {
-			LOG_ERROR(Engine, "Baking chunk (%d, %d) failed %d times, giving up; it draws without its short statics: %s", coordinate.column(), coordinate.row(), retry.attempts, reason);
+			LOG_ERROR(Engine, "Baking chunk %s failed %d times, giving up; it draws without its short statics: %s", world::chunkText(coordinate).c_str(), retry.attempts, reason);
 			retries.erase(coordinate);
 			// Counted as baked, so the loading scene's hand-over doesn't wait on it.
 			drawnChunks.at(coordinate) = BakeState::Baked;
@@ -141,7 +141,7 @@ namespace worldview {
 		}
 		retry.framesLeft = world::ChunkManager::retryWaitFrames(retry.attempts);
 		markUnbaked(coordinate);
-		LOG_ERROR(Engine, "Baking chunk (%d, %d) failed, trying again in %d frames: %s", coordinate.column(), coordinate.row(), retry.framesLeft, reason);
+		LOG_ERROR(Engine, "Baking chunk %s failed, trying again in %d frames: %s", world::chunkText(coordinate).c_str(), retry.framesLeft, reason);
 	}
 
 	size_t ViewBakes::jobCount() const {

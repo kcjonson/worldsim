@@ -149,10 +149,16 @@ namespace world_sim {
 			return "{\"error\":\"" + jsonEscape(message) + "\"}";
 		}
 
-		// A chunk's ground, in metres east and south of the landing.
+		// A box that holds a chunk's ground, in metres east and south of the landing.
 		assets::FloraRect groundFromLanding(world::ChunkCoordinate chunk) {
-			const glm::vec2 corner(devMetersFromLanding(world::WorldPoint::fromCorner(chunk)));
-			return {corner.x, corner.y, corner.x + world::kChunkWorldSize, corner.y + world::kChunkWorldSize};
+			glm::dvec2 low(std::numeric_limits<double>::max());
+			glm::dvec2 high(std::numeric_limits<double>::lowest());
+			for (const world::WorldPoint corner : world::WorldGrid::active().outline(chunk)) {
+				const glm::dvec2 meters = devMetersFromLanding(corner);
+				low = glm::min(low, meters);
+				high = glm::max(high, meters);
+			}
+			return {static_cast<float>(low.x), static_cast<float>(low.y), static_cast<float>(high.x), static_cast<float>(high.y)};
 		}
 
 		app::DevResponse badRequest(const std::string& message) {

@@ -14,7 +14,7 @@ namespace world_sim {
 		}
 		return [radians = degrees * std::numbers::pi / 180.0](world::WorldPoint place) {
 			const world::ChunkCoordinate chunk = place.chunk();
-			return (chunk.column() + chunk.row()) % 2 == 0 ? 0.0 : radians;
+			return (chunk.band() + chunk.number()) % 2 == 0 ? 0.0 : radians;
 		};
 	}
 

@@ -78,17 +78,17 @@ namespace world::terrain_detail {
 					if (!areaBelowFloor(hole)) {
 						const Vec2d	 at	   = toMeters(hole.front());
 						const double area2 = std::abs(geometry::signedAreaDoubled(hole).toDouble()); // a hole winds clockwise
-						LOG_WARNING(World, "Chunk (%d, %d): a self-overlapping %s encloses %.1f m2 of land at (%.1f, %.1f) m, drawn as water",
-									coord.column(), coord.row(), what, area2 / (2.0 * kMmPerMeter * kMmPerMeter), at.x, at.y);
+						LOG_WARNING(World, "Chunk %s: a self-overlapping %s encloses %.1f m2 of land at (%.1f, %.1f) m, drawn as water",
+									chunkText(coord).c_str(), what, area2 / (2.0 * kMmPerMeter * kMmPerMeter), at.x, at.y);
 					}
 				}
 				outlines.push_back(std::move(polygon.outer));
 			}
 			if (outlines.empty()) {
-				LOG_WARNING(World, "Chunk (%d, %d): a self-overlapping %s (%zu vertices) left no outline, dropped", coord.column(), coord.row(), what,
+				LOG_WARNING(World, "Chunk %s: a self-overlapping %s (%zu vertices) left no outline, dropped", chunkText(coord).c_str(), what,
 							ring.size());
 			}
-			LOG_DEBUG(World, "Chunk (%d, %d): a self-overlapping %s (%zu vertices) resolved into %zu outlines", coord.column(), coord.row(), what,
+			LOG_DEBUG(World, "Chunk %s: a self-overlapping %s (%zu vertices) resolved into %zu outlines", chunkText(coord).c_str(), what,
 					  ring.size(), outlines.size());
 			return outlines;
 		}

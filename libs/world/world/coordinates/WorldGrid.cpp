@@ -165,6 +165,16 @@ namespace world {
 		return contains(chunk) ? std::optional(chunk) : std::nullopt;
 	}
 
+	PointRing WorldGrid::outline(ChunkCoordinate chunk) const {
+		constexpr double kSide = kChunkSize;
+		return {
+			WorldPoint::fromCorner(*this, chunk),
+			WorldPoint::fromCorner(*this, chunk, {kSide, 0.0}),
+			WorldPoint::fromCorner(*this, chunk, {kSide, kSide}),
+			WorldPoint::fromCorner(*this, chunk, {0.0, kSide}),
+		};
+	}
+
 	std::vector<ChunkCoordinate> WorldGrid::neighbors(ChunkCoordinate chunk) const {
 		std::vector<ChunkCoordinate> result;
 		result.reserve(8);

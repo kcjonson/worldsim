@@ -72,8 +72,8 @@ namespace {
 	// How far past the boundary a push lands: far enough that its mm rounding is outside.
 	constexpr float kLandingMeters = 1.5e-3F;
 
-	// The frame millimetres of a point `meters` from the landing, in the landing chunk's frame, which the resolve reads
-	// its outline in: west of the landing is across the sheet's seam.
+	// The frame millimetres of a point `meters` from the landing, in the frame at it: the millimetres the resolve reads
+	// its outline in. West of the landing is across the sheet's seam.
 	geometry::Vec2i64 frameMm(glm::vec2 meters) {
 		return world::Frame::at(kLanding).millimeters(kLanding + meters);
 	}

@@ -2175,15 +2175,11 @@ namespace {
 			// Medicine: 0 (untrained) - omitted from map
 			ecsWorld->addComponent<ecs::Skills>(entity, std::move(skills));
 
-			const glm::dvec2 inChunk = newPosition.metersFromCorner();
 			LOG_INFO(
 				Game,
-				"Spawned colonist '%s' in chunk (%d, %d) at (%.1f, %.1f)",
+				"Spawned colonist '%s' in %s",
 				newName.c_str(),
-				newPosition.chunk().column(),
-				newPosition.chunk().row(),
-				inChunk.x,
-				inChunk.y
+				ecs::pointText(newPosition).c_str()
 			);
 			return entity;
 		}
@@ -2236,7 +2232,7 @@ namespace {
 					}
 				}
 				if (!animals.empty()) {
-					LOG_DEBUG(Game, "Herds: %zu animal(s) in chunk (%d, %d)", animals.size(), coord.column(), coord.row());
+					LOG_DEBUG(Game, "Herds: %zu animal(s) in chunk %s", animals.size(), world::chunkText(coord).c_str());
 				}
 			}
 		}

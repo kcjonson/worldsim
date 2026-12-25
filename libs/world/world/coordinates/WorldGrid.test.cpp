@@ -334,6 +334,10 @@ TEST_F(SmallSheetTest, AChunksFrameReachesPlacesBeyondItOverTheSeam) {
 	EXPECT_EQ(sheet.metersToChunk(ChunkCoordinate(Sheet::Main, 0, 0), at(3.0, 500.0)), 0.0);
 }
 
+TEST_F(SmallSheetTest, AChunksOutlineRunsRoundItsCorners) {
+	EXPECT_EQ(WorldGrid::active().outline(at(-3.0, 520.0).chunk()), (PointRing{at(-512.0, 512.0), at(0.0, 512.0), at(0.0, 1024.0), at(-512.0, 1024.0)}));
+}
+
 TEST_F(SmallSheetTest, AChunkIsFoundByItsBandAndNumber) {
 	const WorldGrid& sheet = WorldGrid::active();
 	EXPECT_EQ(at(10.0, -10.0).chunk().band(), 0) << "the first band north of the equator";

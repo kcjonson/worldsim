@@ -95,13 +95,13 @@ namespace ecs {
 		// Holds in `items` the entry refresh() makes of the entity, replacing the one it held unless that is the same
 		// obstacle; a replaced or new entry is reported in `removed` and `added` when given. True when `items` changed.
 		static bool keepEntry(std::map<EntityID, Entry>& items, Entry&& made, std::vector<Entry>* removed, std::vector<Entry>* added);
-		void		indexByChunk();
+		void		indexByCell();
 
 		std::map<EntityID, Entry>			  entries;
 		std::map<EntityID, Entry>			  partsItems;
-		// Each chunk's entries in entity order, pointing into `entries`: what queryBox reads. Rebuilt when they change.
-		static constexpr world::CellSize kChunkCell = *world::CellSize::fromMillimeters(world::kChunkMillimeters);
-		std::unordered_map<world::WorldCell, std::vector<const Entry*>> byChunk;
+		// Each cell's entries in entity order, pointing into `entries`: what queryBox reads. Rebuilt when they change.
+		static constexpr world::CellSize kCellSize = *world::CellSize::fromMillimeters(512'000);
+		std::unordered_map<world::WorldCell, std::vector<const Entry*>> byCell;
 		// The registry's generation when the entries' colliders were last read from it: an entry the same since then
 		// needs no second look.
 		std::uint64_t registryGeneration = 0;

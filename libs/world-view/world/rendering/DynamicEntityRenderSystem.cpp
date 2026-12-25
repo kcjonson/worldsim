@@ -60,11 +60,12 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         .visibleHigh = visibleHigh,
     });
 
-    // A thing that does not walk is made into records only within a chunk of the ground the camera shows, wider than
-    // any sprite reaches: one far off (a storage container holding its chunks) costs the frame nothing. Creatures are
+    // A thing that does not walk is made into records only within kStillReach of the ground the camera shows, wider
+    // than any sprite reaches: one far off (a storage container holding its chunks) costs the frame nothing. Creatures are
     // all made, as the figures' builds and markers read every one.
-    const glm::vec2 nearLow = visibleLow - glm::vec2(world::kChunkWorldSize);
-    const glm::vec2 nearHigh = visibleHigh + glm::vec2(world::kChunkWorldSize);
+    constexpr glm::vec2 kStillReach(512.0F);
+    const glm::vec2 nearLow = visibleLow - kStillReach;
+    const glm::vec2 nearHigh = visibleHigh + kStillReach;
 
     // Collect all entities with position and appearance
     for (auto [entity, location, rot, appearance] :

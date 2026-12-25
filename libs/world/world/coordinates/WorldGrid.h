@@ -185,6 +185,9 @@ namespace world {
 		// The chunk of a band and a number in it (ChunkCoordinate::band), absent when the world has none.
 		std::optional<ChunkCoordinate> chunkNamed(std::int32_t band, std::int32_t number) const;
 
+		// The chunk's corners in order round it, on its ground's edge: what to draw or measure for its shape.
+		PointRing outline(ChunkCoordinate chunk) const;
+
 		// The chunks that touch `chunk`, at an edge or a corner, north to south and each row west to east. How many
 		// there are varies: a chunk at the world's edge has fewer.
 		std::vector<ChunkCoordinate> neighbors(ChunkCoordinate chunk) const;

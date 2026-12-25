@@ -5,9 +5,9 @@
 #include <world/chunk/Chunk.h>
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/chunk/TerrainPolygons.h>
+#include <world/coordinates/WorldGrid.h>
 
 #include <algorithm>
-#include <array>
 #include <limits>
 #include <string>
 
@@ -67,6 +67,8 @@ namespace world_sim {
 
 		const world::GroundBox				   area = camera->visibleGround(viewportW, viewportH, kPixelsPerMeter).boxFrom(camera->center());
 		const std::vector<const world::Chunk*> visible = chunks->getVisibleChunks(camera->center() + area.low, area.size);
+
+		const auto onScreen = [&](world::WorldPoint place) { return camera->worldToScreen(place, viewportW, viewportH, kPixelsPerMeter); };
 
 		// Draw one ring set (rings or navRings): every edge, colored by kind, with
 		// small vertex dots once zoomed in enough to make them useful rather than
@@ -140,22 +142,17 @@ namespace world_sim {
 
 		for (const world::Chunk* chunk : visible) {
 			const world::ChunkCoordinate coord = chunk->coordinate();
-			const std::string					 idBase = "terrainpoly_" + std::to_string(coord.column()) + "_" + std::to_string(coord.row());
+			const std::string					 idBase = "terrainpoly_" + world::chunkText(coord);
 
-			// Chunk square outline, thin and faint, so seams between chunks are
+			// The chunk's outline, thin and faint, so seams between chunks are
 			// easy to spot.
-			const std::array<cedar::Vec2, 4> squareCorners = {
-				frame.toScreen(frame.origin(coord)),
-				frame.toScreen(frame.meters(coord, {world::kChunkWorldSize, 0.0F})),
-				frame.toScreen(frame.meters(coord, {world::kChunkWorldSize, world::kChunkWorldSize})),
-				frame.toScreen(frame.meters(coord, {0.0F, world::kChunkWorldSize})),
-			};
-			for (int i = 0; i < 4; ++i) {
-				const std::string edgeId = idBase + "_sq" + std::to_string(i);
+			const world::PointRing outline = world::WorldGrid::active().outline(coord);
+			for (std::size_t i = 0; i < outline.size(); ++i) {
+				const std::string edgeId = idBase + "_edge" + std::to_string(i);
 				cedar::Primitives::drawLine(
 					cedar::Primitives::LineArgs{
-						.start = squareCorners[i],
-						.end = squareCorners[(i + 1) % 4],
+						.start = onScreen(outline[i]),
+						.end = onScreen(outline[(i + 1) % outline.size()]),
 						.style =
 							cedar::LineStyle{
 								.color = kChunkOutline,

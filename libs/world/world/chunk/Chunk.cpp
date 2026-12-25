@@ -128,9 +128,8 @@ namespace world {
 		// Permanent worker-thread generation cost by stage. DEBUG: dev-tools log server.
 		LOG_DEBUG(
 			World,
-			"[ChunkGen] (%d, %d) %.1f ms: tiles %.1f, apron %.1f, polygons %.1f, surfaces %.1f, render tiles %.1f",
-			m_coord.column(),
-			m_coord.row(),
+			"[ChunkGen] %s %.1f ms: tiles %.1f, apron %.1f, polygons %.1f, surfaces %.1f, render tiles %.1f",
+			chunkText(m_coord).c_str(),
 			std::chrono::duration<double, std::milli>(stageEnd - start).count(),
 			tilesMs,
 			apronMs,
@@ -167,9 +166,8 @@ namespace world {
 		// Permanent worker-thread view cost. DEBUG: dev-tools log server.
 		LOG_DEBUG(
 			World,
-			"[ChunkView] (%d, %d) %.1f ms: distance field %.1f, macro %.1f",
-			m_coord.column(),
-			m_coord.row(),
+			"[ChunkView] %s %.1f ms: distance field %.1f, macro %.1f",
+			chunkText(m_coord).c_str(),
 			std::chrono::duration<double, std::milli>(Clock::now() - start).count(),
 			std::chrono::duration<double, std::milli>(baked - start).count(),
 			std::chrono::duration<double, std::milli>(Clock::now() - baked).count()
