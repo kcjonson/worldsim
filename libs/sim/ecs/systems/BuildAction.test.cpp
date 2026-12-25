@@ -40,7 +40,7 @@
 #include <utility>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
-#include <ecs/LandingPoints.test.h>
+#include <ecs/NearPlaces.test.h>
 
 using ecs::test::fromLanding;
 using ecs::test::kLanding;
@@ -191,8 +191,7 @@ namespace ecs::test {
 		const auto& action = *world->getComponent<Action>(builder);
 		EXPECT_TRUE(ecs::testing::isPerforming(action, "build"));
 		EXPECT_TRUE(action.interruptable);
-		EXPECT_FLOAT_EQ(world::offset(kLanding, action.targetPosition).x, 3.0F);
-		EXPECT_FLOAT_EQ(world::offset(kLanding, action.targetPosition).y, 4.0F);
+		EXPECT_TRUE(isNear(action.targetPosition, glm::vec2(3.0F, 4.0F)));
 
 		ASSERT_TRUE(action.hasWorkedBlueprint());
 		const auto& worked = action.workedBlueprint();
@@ -579,8 +578,8 @@ namespace ecs::test {
 		// A Standard Wood wall (0.2 m) from `from` to `to` in meters, built or a blueprint.
 		construction::SegmentId wall(glm::vec2 from, glm::vec2 to, bool built) {
 			const auto result = construction.commitSegment(
-				construction::test::at({static_cast<int64_t>(from.x * 1000.0F), static_cast<int64_t>(from.y * 1000.0F)}),
-				construction::test::at({static_cast<int64_t>(to.x * 1000.0F), static_cast<int64_t>(to.y * 1000.0F)}), "Wood", "Standard",
+				construction::test::landingFrame(), {static_cast<int64_t>(from.x * 1000.0F), static_cast<int64_t>(from.y * 1000.0F)},
+				{static_cast<int64_t>(to.x * 1000.0F), static_cast<int64_t>(to.y * 1000.0F)}, "Wood", "Standard",
 				construction::kInvalidFoundation, construction.version()
 			);
 			EXPECT_TRUE(result.ok());
@@ -648,8 +647,8 @@ namespace ecs::test {
 		EXPECT_EQ(site->phase, StructureBlueprint::BuildPhase::UnderConstruction) << "the wall is not";
 		EXPECT_EQ(completions, 0);
 		EXPECT_EQ(heldBy, std::vector<EntityID>{standing}) << "the hold is told once, naming who holds it";
-		EXPECT_EQ(world::offset(kLanding, world->getComponent<ecs::Location>(standing)->point), glm::vec2(2.0F, 0.35F)) << "a controlled colonist is the player's to move";
-		EXPECT_EQ(world::offset(kLanding, world->getComponent<ecs::Location>(crossing)->point), glm::vec2(1.0F, 0.1F)) << "nobody is moved while the wall waits";
+		EXPECT_EQ(world->getComponent<ecs::Location>(standing)->point, kLanding + glm::vec2(2.0F, 0.35F)) << "a controlled colonist is the player's to move";
+		EXPECT_EQ(world->getComponent<ecs::Location>(crossing)->point, kLanding + glm::vec2(1.0F, 0.1F)) << "nobody is moved while the wall waits";
 		EXPECT_TRUE(world->getComponent<Action>(builder)->interruptable) << "waiting is no work to commit to";
 
 		ecs::setPosition(*world, standing, fromLanding(2.0F, 0.45F));
@@ -673,7 +672,7 @@ namespace ecs::test {
 			EXPECT_LT(at.y, 0.0F) << "outside the room, which lies at y > 0";
 			EXPECT_FALSE(band->overlaps(at, AgentRadius{}.radiusMeters));
 		}
-		EXPECT_NEAR(world::offset(kLanding, world->getComponent<ecs::Location>(inside)->point).x, 1.0F, 1e-4F) << "level with where he stood";
+		EXPECT_NEAR(world::offset(kLanding, world->getComponent<ecs::Location>(inside)->point).x, 1.0F, kPlaceRoundingMeters) << "level with where he stood";
 	}
 
 	// A wall that closes nothing: a colonist in its band keeps the side he is on, and one exactly on its
@@ -707,7 +706,7 @@ namespace ecs::test {
 		ecs::setPosition(*world, standing, fromLanding(2.0F, 2.0F));
 		world->update(0.0F);
 		EXPECT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::UnderConstruction);
-		EXPECT_EQ(world::offset(kLanding, world->getComponent<ecs::Location>(crossing)->point), glm::vec2(1.0F, 0.1F));
+		EXPECT_EQ(world->getComponent<ecs::Location>(crossing)->point, kLanding + glm::vec2(1.0F, 0.1F));
 
 		world->update(0.5F);
 		EXPECT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::Complete);
@@ -756,7 +755,7 @@ namespace ecs::test {
 		world->update(0.5F);
 		world->update(0.5F);
 		EXPECT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::UnderConstruction) << "it waits for the one leaving";
-		EXPECT_EQ(world::offset(kLanding, world->getComponent<ecs::Location>(leaving)->point), glm::vec2(2.0F, 1.0F)) << "nobody is moved while it waits";
+		EXPECT_EQ(world->getComponent<ecs::Location>(leaving)->point, kLanding + glm::vec2(2.0F, 1.0F)) << "nobody is moved while it waits";
 
 		ecs::setPosition(*world, leaving, fromLanding(2.0F, -1.0F));
 		world->update(0.5F);

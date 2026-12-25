@@ -14,7 +14,7 @@
 #include "../World.h"
 #include "../WorldSource.h"
 #include "TimeSystem.h"
-#include "VisionSystem.h"
+#include "NavigationSystem.h"
 #include "FootprintRectangle.test.h"
 #include "../components/Action.h"
 #include "../components/Appearance.h"
@@ -2175,7 +2175,7 @@ class FellingTest : public ::testing::Test {
 		inventory->rightHand = ItemStack{"Wood", 14};
 
 		auto packaged = world->createEntity();
-		ecs::setPosition(*world, packaged, fromLanding(1.0F, 1.0F));
+		ecs::setPosition(*world, packaged, world->getComponent<Location>(colonist)->point);
 		world->addComponent<Appearance>(packaged, Appearance{"Shelf", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 		world->addComponent<Packaged>(packaged, Packaged{fromLanding(5.0F, 5.0F), false});
 
@@ -2363,7 +2363,7 @@ TEST_F(FellingTest, FullOrNonAcceptingStorageContainerInReachStillDrops) {
 }
 
 // Store-first past built walls: the fixture owns the ConstructionWorld (it outlives the world's
-// VisionSystem, which holds a pointer to it) and the global ConstructionRegistry it needs.
+// NavigationSystem, which holds a pointer to it) and the global ConstructionRegistry it needs.
 class FellingWallTest : public FellingTest {
   protected:
 	void SetUp() override {
@@ -2371,7 +2371,7 @@ class FellingWallTest : public FellingTest {
 		const std::filesystem::path root = test_support::repoRoot();
 		assets::ConstructionRegistry::Get().clear();
 		ASSERT_TRUE(assets::ConstructionRegistry::Get().load((root / "assets" / "config" / "construction").string()));
-		world->registerSystem<VisionSystem>().setConstructionWorld(&constructionWorld);
+		world->registerSystem<NavigationSystem>().setConstructionWorld(&constructionWorld);
 	}
 
 	void TearDown() override {
@@ -2379,13 +2379,14 @@ class FellingWallTest : public FellingTest {
 		assets::ConstructionRegistry::Get().clear();
 	}
 
-	void buildWall(geometry::Vec2i64 a, geometry::Vec2i64 b) {
+	construction::SegmentId buildWall(geometry::Vec2i64 a, geometry::Vec2i64 b) {
 		const auto wall =
-			constructionWorld.commitSegment(construction::test::at(a), construction::test::at(b), "Wood", "Standard", construction::kInvalidFoundation, constructionWorld.version());
-		ASSERT_TRUE(wall.ok());
+			constructionWorld.commitSegment(construction::test::landingFrame(), a, b, "Wood", "Standard", construction::kInvalidFoundation, constructionWorld.version());
+		EXPECT_TRUE(wall.ok());
 		for (construction::SegmentId id : wall.createdSegments) {
 			constructionWorld.setSegmentState(id, construction::FoundationState::Built);
 		}
+		return wall.id;
 	}
 
 	construction::ConstructionWorld constructionWorld;
@@ -2401,6 +2402,32 @@ TEST_F(FellingWallTest, StorageContainerBehindWallIsIgnored) {
 	EXPECT_EQ(world->getComponent<Inventory>(container)->getQuantity("Wood"), 0U);
 	EXPECT_EQ(dropCalls, 1);
 	EXPECT_EQ(lastDropQty, 14U);
+}
+
+// A built door or window in the wall is a gap he reaches through; one not built yet is wall.
+TEST_F(FellingWallTest, AStorageContainerBehindABuiltOpeningIsReached) {
+	const construction::SegmentId wall = buildWall({1500, 0}, {1500, 4000});
+	const construction::OpeningId window = constructionWorld.addOpening(wall, 0.25F, "Window", "Wood", "Regular");
+	const construction::OpeningId door = constructionWorld.addOpening(wall, 0.75F, "Door", "Wood", "Regular");
+	ASSERT_NE(window, construction::kInvalidOpening);
+	ASSERT_NE(door, construction::kInvalidOpening);
+	const auto	   byTheWindow = createColonist({1.0F, 1.0F});
+	const EntityID pastTheWindow = createStorageContainer({2.0F, 1.0F}, 4);
+	const auto	   byTheDoor = createColonist({1.0F, 3.0F});
+	const EntityID pastTheDoor = createStorageContainer({2.0F, 3.0F}, 4);
+	const auto	   storedPast = [&](EntityID container) { return world->getComponent<Inventory>(container)->getQuantity("Wood"); };
+
+	pickUpPackagedHoldingWood(byTheWindow);
+	EXPECT_EQ(storedPast(pastTheWindow), 0U);
+	EXPECT_EQ(dropCalls, 1);
+
+	ASSERT_TRUE(constructionWorld.setOpeningState(window, construction::FoundationState::Built));
+	ASSERT_TRUE(constructionWorld.setOpeningState(door, construction::FoundationState::Built));
+	pickUpPackagedHoldingWood(byTheDoor);
+	EXPECT_EQ(storedPast(pastTheDoor), 14U);
+	pickUpPackagedHoldingWood(createColonist({1.0F, 1.0F}));
+	EXPECT_EQ(storedPast(pastTheWindow), 14U);
+	EXPECT_EQ(dropCalls, 1);
 }
 
 // A wall nearby that doesn't stand between the colonist and the storage container leaves the storage container reachable.
