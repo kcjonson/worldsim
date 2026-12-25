@@ -34,7 +34,7 @@ is read back from `what=walls` and the button's label from `/api/ui/tree`. In th
 0.875 m up the screen from its foot, so at `-40.5,-13.6` Bob, north of the south wall, is behind its face.
 Steps 212 to 221 are blueprints in a new game: step 212 reloads, then builds the Preconditions' floor again and
 a second beside it (x -36 to -26) for the walls at an angle.
-Steps 194 to 211 are walls on two floors that meet, on the open ground east of the river. Steps 141 to 193 are walls under
+Steps 194 to 211 are walls on two floors that meet, on the open ground east of the river: the walls go up on two foundation blueprints, which become one foundation as `complete` builds them, the second of the two joining the walls. Steps 141 to 193 are walls under
 work, on a second floor east of the first, steps 177 to 179 in the full-height view too. Step 98 begins a new
 game, and steps 99 to 140 build nothing east of x -38, so the second floor (x -36 to -26) lies on bare ground.
 `work?id=<entity>&done=<share>` sets the work done on a wall without a colonist: a blueprint stands that share
@@ -381,16 +381,16 @@ No shipped preset is thicker than a shipped wall, so steps 55 to 71 make one by 
 191. `time?speed=0`: time stands still.
 192. `what=walls` twice a few seconds apart: `viewBuilds`, `levelBuilds`, and `viewKeys` hold still.
 193. The second of those reads: `pending` is 0 and `stepsBehind` is 0.
-194. `foundation?pts=67,6.2;71,6.2;71,9.7;67,9.7&material=Wood&built=1` and `foundation?pts=71,6.2;75,6.2;75,9.7;71,9.7&material=Wood&built=1`: two floors meet along x 71 (`<WEST>`, `<EAST>`).
+194. `foundation?pts=67,6.2;71,6.2;71,9.7;67,9.7&material=Wood&built=0` and `foundation?pts=71,6.2;75,6.2;75,9.7;71,9.7&material=Wood&built=0`: two foundation blueprints meet along x 71 (`<WEST>`, `<EAST>`).
 195. `walls?pts=70.898,6.302;67.102,6.302;67.102,9.598;70.898,9.598&material=Wood&thickness=Standard&host=<WEST>&built=1&close=0`: three walls, open to the east.
-196. `walls?pts=71.102,6.302;74.898,6.302;74.898,9.598;71.102,9.598&material=Wood&thickness=Standard&host=<EAST>&built=1&close=0`: three more, open to the west.
-197. `camera&x=71&y=8&zoom=20`: one room across both floors. Its north wall and its south wall each run unbroken over the line where the floors meet: one cap, one outline, no gap and no line across.
-198. `what=walls`: the six walls are one graph.
+196. `walls?pts=71.102,6.302;74.898,6.302;74.898,9.598;71.102,9.598&material=Wood&thickness=Standard&host=<EAST>&built=1&close=0`: three more, open to the west. Then `complete?id=` with each foundation's entity: they become one.
+197. `camera&x=71&y=8&zoom=20`: one room. Its north wall and its south wall each run unbroken over the line where the two foundations met: one cap, one outline, no gap and no line across.
+198. `what=walls`: four walls, one graph.
 199. `wall-view?view=full`, then `zoom=3` and `zoom=1`: the tall walls run unbroken too, and far out each is one line.
-200. `wall-view?view=short`, then `foundation?pts=76.4,6.2;78.6,6.2;78.6,8.7;76.4,8.7&material=Wood&built=1` and `foundation?pts=78.6,6.2;80.8,6.2;80.8,8.7;78.6,8.7&material=Wood&built=1` (`<LEFT>`, `<RIGHT>`).
-201. `walls?pts=76.7,7.45;78.498,7.45&material=Wood&thickness=Standard&host=<LEFT>&built=1&close=0` and `walls?pts=78.702,7.45;80.5,7.45&material=Wood&thickness=Standard&host=<RIGHT>&built=0&close=0`.
+200. `wall-view?view=short`, then `foundation?pts=76.4,6.2;78.6,6.2;78.6,8.7;76.4,8.7&material=Wood&built=0` and `foundation?pts=78.6,6.2;80.8,6.2;80.8,8.7;78.6,8.7&material=Wood&built=0` (`<LEFT>`, `<RIGHT>`).
+201. `walls?pts=76.7,7.45;78.498,7.45&material=Wood&thickness=Standard&host=<LEFT>&built=1&close=0` and `walls?pts=78.702,7.45;80.5,7.45&material=Wood&thickness=Standard&host=<RIGHT>&built=0&close=0`. Then `complete?id=` with each foundation's entity: they become one.
 202. `camera&x=78.6&y=7.45&zoom=20`: a built wall, and east of it light blue lines that start at the built wall's end, with no gap between the two.
-203. `work` on the east wall with `done=0.5`: it stands half built inside its lines, and so does the ground between it and the built wall, which ends in its dark outline where the lower wall begins.
+203. `work` on the east wall with `done=0.5`: it stands half built inside its lines, right up to the built wall, which ends in its dark outline where the lower wall begins.
 204. `foundation?pts=67,10.7;70,10.7;70,13.7;67,13.7&material=Wood&built=0` and `foundation?pts=70,10.7;73,10.7;73,13.7;70,13.7&material=Wood&built=0` (`<ROOM>`, `<BESIDE>`).
 205. `walls?pts=67.102,10.802;69.898,10.802;69.898,13.598;67.102,13.598&material=Wood&thickness=Standard&host=<ROOM>&built=1&close=1`: a room. `walls?pts=70.102,12.2;71.401,12.95&material=Wood&thickness=Standard&host=<BESIDE>&built=1&close=0`: a wall that leaves the room's east wall at a slant. Then `complete?id=` with each foundation's entity: they become one.
 206. `camera&x=70&y=12.2&zoom=20`: the slanted wall runs on and meets the room's wall: one cap, one outline, no gap and no line across. `wall-view?view=full`: the same, tall.

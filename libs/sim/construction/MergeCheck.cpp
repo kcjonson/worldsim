@@ -194,9 +194,11 @@ namespace construction {
 		const ConstructionValidator		judge(constraints, after, structure.frame);
 		const ConstructionValidator		judgeBefore(constraints, before, stood.frame);
 		return after.openings().size() == before.openings().size() && std::ranges::all_of(after.openings(), [&](const Opening& opening) {
-			const auto holds = [&opening](const ConstructionValidator& judging, const ConstructionWorld& world) {
+			const auto holds = [&](const ConstructionValidator& judging, const ConstructionWorld& world) {
 				const Opening& there = *world.getOpening(opening.id);
-				return judging.validateOpening(there.segment, there.t, there.type, there.material, there.thicknessPreset, there.id).ok();
+				return holdsAfterSplit(
+					judging.validateOpening(there.segment, there.t, there.type, there.material, there.thicknessPreset, there.id), static_cast<double>(constraints.openingMarginMeters)
+				);
 			};
 			return after.getSegment(opening.segment)->structure != structure.id || holds(judge, after) || !holds(judgeBefore, before);
 		});

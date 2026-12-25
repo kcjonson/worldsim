@@ -2186,7 +2186,8 @@ TEST(ConstructionValidator, TouchingOneLegDoesNotExcuseASliverAtTheOther) {
 	ConstructionValidator validator(cfg, world, construction::test::drawing::landingFrame());
 	// Flush against the notch's vertical leg, 0.3 m off its horizontal one.
 	std::vector<Vec2> inNotch = {{4.0F, 4.3F}, {9.0F, 4.3F}, {9.0F, 9.0F}, {4.0F, 9.0F}};
-	EXPECT_EQ(validator.validateRing(snap_test::stored(inNotch), "Wood").code, ValidationCode::TooCloseToFoundation);
+	EXPECT_EQ(validator.validateRing(snap_test::stored(inNotch), "Wood").code, ValidationCode::JoinedEdgesTooClose);
+	EXPECT_EQ(validator.validateRing(snap_test::stored(inNotch), "Stone").code, ValidationCode::TooCloseToFoundation);
 	// Flush against both legs is fine.
 	std::vector<Vec2> fitted = {{4.0F, 4.0F}, {9.0F, 4.0F}, {9.0F, 9.0F}, {4.0F, 9.0F}};
 	EXPECT_TRUE(validator.validateRing(snap_test::stored(fitted), "Wood").ok());
