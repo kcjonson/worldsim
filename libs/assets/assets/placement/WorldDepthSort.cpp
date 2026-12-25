@@ -188,8 +188,8 @@ namespace assets {
 			const double		turn = ctx.frame.ground().of(coord);
 			const ChunkStatics& chunk = staticsOf(coord, *index, turn);
 			// How far a static may be from where it was laid out.
-			const float moves = 1.5F * world::kChunkWorldSize * static_cast<float>(std::abs(world::turnPast(chunk.turn, turn)));
-			// Each chunk's statics are measured from its corner along the frame's axes: culled there, and keyed in the frame.
+			const float moves = glm::length(glm::max(glm::abs(chunk.min), glm::abs(chunk.max))) * static_cast<float>(std::abs(world::turnPast(chunk.turn, turn)));
+			// Each chunk's statics are measured from its middle along the frame's axes: culled there, and keyed in the frame.
 			const glm::vec2		staticOrigin = ctx.frame.origin(coord);
 			const VisibleBounds view = moved(frameView, -staticOrigin);
 			const glm::vec2		low = chunk.min - moves;

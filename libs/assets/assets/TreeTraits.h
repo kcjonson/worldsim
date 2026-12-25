@@ -6,7 +6,7 @@
 // a def and a position, so they agree without saving anything or drawing from the
 // chunk's placement RNG.
 
-#include "world/coordinates/WorldGrid.h"
+#include "world/coordinates/WorldCell.h"
 #include "world/coordinates/WorldPoint.h"
 
 #include <cstdint>
@@ -26,8 +26,7 @@ namespace assets {
 	inline constexpr world::CellSize kTraitCellSize = *world::CellSize::fromMillimeters(100);
 
 	/// The traits of an instance of `def` at a spot: from its trait cell, so callers holding slightly different
-	/// places for one tree agree, with the age and grove fields read on `grid` once for the cell.
-	[[nodiscard]] TreeTraits
-	computeTreeTraits(const AssetDefinition& def, const world::WorldGrid& grid, world::WorldPoint point, uint64_t worldSeed);
+	/// places for one tree agree, with the age and grove fields read once for the cell.
+	[[nodiscard]] TreeTraits computeTreeTraits(const AssetDefinition& def, world::WorldPoint point, uint64_t worldSeed);
 
 } // namespace assets

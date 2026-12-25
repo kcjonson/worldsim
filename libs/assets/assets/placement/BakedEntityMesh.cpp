@@ -39,14 +39,16 @@ namespace assets {
 		/// A sub-region with its culling bounds set and nothing baked into it yet
 		BakedSubChunkCPUData emptySubChunk(int subIndex) {
 			BakedSubChunkCPUData subChunk;
-			subChunk.minX = static_cast<float>(subIndex % kSubChunkGridSize) * kSubChunkWorldSize;
-			subChunk.minY = static_cast<float>(subIndex / kSubChunkGridSize) * kSubChunkWorldSize;
-			subChunk.maxX = subChunk.minX + kSubChunkWorldSize;
-			subChunk.maxY = subChunk.minY + kSubChunkWorldSize;
+			const SubChunkSpan	 columns = subChunkSpan(subIndex % kSubChunkGridSize);
+			const SubChunkSpan	 rows = subChunkSpan(subIndex / kSubChunkGridSize);
+			subChunk.minX = columns.low;
+			subChunk.minY = rows.low;
+			subChunk.maxX = columns.high;
+			subChunk.maxY = rows.high;
 			return subChunk;
 		}
 
-		/// Transform one sub-region's entities into vertices measured from their chunk's corner.
+		/// Transform one sub-region's entities into vertices measured from their chunk's middle.
 		void bakeInto(
 			BakedMeshCPU&									bucket,
 			const std::vector<const assets::PlacedEntity*>& entities,

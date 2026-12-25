@@ -1,6 +1,6 @@
 #include "SpatialIndex.h"
 
-#include <world/coordinates/Nanometers.h>
+#include <world/coordinates/WorldGrid.h>
 
 #include <algorithm>
 #include <atomic>
@@ -12,7 +12,18 @@ namespace assets {
 
 	namespace {
 
-		constexpr int64_t kNanometersPerMicrometer = 1'000;
+		constexpr double kPerMeter = 1'000'000.0;
+		// Past any chunk's farthest corner.
+		constexpr double kMostMeters = 2'000.0;
+
+		// Cells are counted from the chunk's middle, both ways.
+		int32_t cellAt(int32_t micrometers, int32_t cellMicrometers) {
+			const int32_t cell = micrometers / cellMicrometers;
+			return micrometers % cellMicrometers < 0 ? cell - 1 : cell;
+		}
+		uint32_t cellKey(int32_t column, int32_t row) {
+			return static_cast<uint32_t>(row) << 16U | (static_cast<uint32_t>(column) & 0xFFFFU);
+		}
 
 		/// The entity's place less `from`, in metres, as a float.
 		[[nodiscard]] glm::vec2 offsetFrom(glm::dvec2 from, const PlacedEntity& entity) {
@@ -21,86 +32,70 @@ namespace assets {
 
 		/// The one test for "this is the entity at that place": find(), and through it remove()
 		/// and contains(), use it.
-		[[nodiscard]] bool isEntityAt(const PlacedEntity& entity, glm::dvec2 metersFromCorner, const std::string& defName) {
+		[[nodiscard]] bool isEntityAt(const PlacedEntity& entity, glm::dvec2 metersFromMiddle, const std::string& defName) {
 			constexpr float kEpsilon = 0.001F;
-			const glm::vec2 diff = offsetFrom(metersFromCorner, entity);
+			const glm::vec2 diff = offsetFrom(metersFromMiddle, entity);
 			return entity.defName == defName && diff.x * diff.x + diff.y * diff.y < kEpsilon * kEpsilon;
-		}
-
-		[[nodiscard]] std::optional<uint32_t> micrometersOf(double meters) {
-			const int64_t micrometers = world::nanometers::floorDivide(world::nanometers::fromMeters(meters), kNanometersPerMicrometer);
-			if (micrometers < 0 || micrometers >= world::kChunkMicrometers) {
-				return std::nullopt;
-			}
-			return static_cast<uint32_t>(micrometers);
 		}
 
 	} // namespace
 
-	std::optional<ChunkOffset> ChunkOffset::fromMeters(glm::dvec2 metersFromCorner) {
-		if (!std::isfinite(metersFromCorner.x) || !std::isfinite(metersFromCorner.y)) {
-			return std::nullopt;
-		}
-		const std::optional<uint32_t> east = micrometersOf(metersFromCorner.x);
-		const std::optional<uint32_t> south = micrometersOf(metersFromCorner.y);
-		if (!east || !south) {
+	std::optional<ChunkOffset> ChunkOffset::fromMeters(glm::dvec2 metersFromMiddle) {
+		if (!(std::abs(metersFromMiddle.x) <= kMostMeters && std::abs(metersFromMiddle.y) <= kMostMeters)) {
 			return std::nullopt;
 		}
 		ChunkOffset offset;
-		offset.x = *east;
-		offset.y = *south;
+		offset.x = static_cast<int32_t>(std::lround(metersFromMiddle.x * kPerMeter));
+		offset.y = static_cast<int32_t>(std::lround(metersFromMiddle.y * kPerMeter));
 		return offset;
 	}
 
 	ChunkOffset ChunkOffset::of(world::WorldPoint point) {
-		const std::optional<ChunkOffset> offset = fromMeters(point.metersFromCorner());
+		const std::optional<ChunkOffset> offset = fromMeters(point.metersFromMiddle());
 		assert(offset.has_value() && "a point's metres in its chunk are in the chunk");
 		return *offset;
 	}
 
 	glm::dvec2 ChunkOffset::meters() const {
-		constexpr double kPerMeter = 1'000'000.0;
 		return {static_cast<double>(x) / kPerMeter, static_cast<double>(y) / kPerMeter};
 	}
 
-	world::WorldPoint PlacedEntity::point(const world::WorldGrid& grid, world::ChunkCoordinate chunk) const {
-		return world::WorldPoint::fromCorner(grid, chunk, offset.meters());
+	world::WorldPoint PlacedEntity::point(world::ChunkCoordinate chunk) const {
+		return world::WorldPoint::fromMiddle(chunk, offset.meters());
 	}
 
 	SpatialIndex::SpatialIndex(world::CellSize cellSize)
-		: m_cellMicrometers(static_cast<uint32_t>(cellSize.nanometers() / kNanometersPerMicrometer)),
-		  m_cellsPerSide(static_cast<int32_t>(world::kChunkMicrometers / m_cellMicrometers)) {}
+		: m_cellMicrometers(static_cast<int32_t>(std::lround(cellSize.meters() * kPerMeter))) {}
 
 	uint64_t SpatialIndex::nextVersion() {
 		static std::atomic<uint64_t> counter{0};
 		return counter.fetch_add(1, std::memory_order_relaxed) + 1;
 	}
 
-	std::optional<uint32_t> SpatialIndex::cellOf(glm::dvec2 metersFromCorner) const {
-		const std::optional<ChunkOffset> offset = ChunkOffset::fromMeters(metersFromCorner);
+	std::optional<uint32_t> SpatialIndex::cellOf(glm::dvec2 metersFromMiddle) const {
+		const std::optional<ChunkOffset> offset = ChunkOffset::fromMeters(metersFromMiddle);
 		if (!offset) {
 			return std::nullopt;
 		}
-		return (offset->yMicrometers() / m_cellMicrometers) * static_cast<uint32_t>(m_cellsPerSide) + offset->xMicrometers() / m_cellMicrometers;
+		return cellKey(cellAt(offset->xMicrometers(), m_cellMicrometers), cellAt(offset->yMicrometers(), m_cellMicrometers));
 	}
 
 	template <typename Visit> void SpatialIndex::eachInBox(glm::dvec2 low, glm::dvec2 size, Visit&& visit) const {
 		if (size.x < 0.0 || size.y < 0.0) {
 			return;
 		}
-		// The cells the box touches, edges included, kept to the chunk's own: the rest hold nothing
-		const double cellMeters = static_cast<double>(m_cellMicrometers) / 1'000'000.0;
-		const auto	 cellAt = [&](double meters) {
-			  return static_cast<int64_t>(std::floor(meters / cellMeters));
+		// The cells the box touches, edges included, as far as any chunk goes: the rest hold nothing
+		const double cellMeters = static_cast<double>(m_cellMicrometers) / kPerMeter;
+		const auto	 cellOfMeters = [cellMeters](double meters) {
+			  return static_cast<int32_t>(std::floor(std::clamp(meters, -kMostMeters, kMostMeters) / cellMeters));
 		};
-		const int64_t lastCell = m_cellsPerSide - 1;
-		const int64_t firstColumn = std::max<int64_t>(cellAt(low.x), 0);
-		const int64_t lastColumn = std::min<int64_t>(cellAt(low.x + size.x), lastCell);
-		const int64_t firstRow = std::max<int64_t>(cellAt(low.y), 0);
-		const int64_t lastRow = std::min<int64_t>(cellAt(low.y + size.y), lastCell);
-		for (int64_t column = firstColumn; column <= lastColumn; ++column) {
-			for (int64_t row = firstRow; row <= lastRow; ++row) {
-				const auto cellIt = m_cells.find(static_cast<uint32_t>(row * m_cellsPerSide + column));
+		const int32_t firstColumn = cellOfMeters(low.x);
+		const int32_t lastColumn = cellOfMeters(low.x + size.x);
+		const int32_t firstRow = cellOfMeters(low.y);
+		const int32_t lastRow = cellOfMeters(low.y + size.y);
+		for (int32_t column = firstColumn; column <= lastColumn; ++column) {
+			for (int32_t row = firstRow; row <= lastRow; ++row) {
+				const auto cellIt = m_cells.find(cellKey(column, row));
 				if (cellIt == m_cells.end()) {
 					continue;
 				}
@@ -115,14 +110,13 @@ namespace assets {
 
 	void SpatialIndex::insert(const PlacedEntity& entity) {
 		const ChunkOffset offset = entity.offset;
-		m_cells[(offset.yMicrometers() / m_cellMicrometers) * static_cast<uint32_t>(m_cellsPerSide) + offset.xMicrometers() / m_cellMicrometers]
-			.push_back(entity);
+		m_cells[cellKey(cellAt(offset.xMicrometers(), m_cellMicrometers), cellAt(offset.yMicrometers(), m_cellMicrometers))].push_back(entity);
 		++m_entityCount;
 		membershipChanged();
 	}
 
-	const PlacedEntity* SpatialIndex::find(glm::dvec2 metersFromCorner, const std::string& defName) const {
-		const std::optional<uint32_t> cell = cellOf(metersFromCorner);
+	const PlacedEntity* SpatialIndex::find(glm::dvec2 metersFromMiddle, const std::string& defName) const {
+		const std::optional<uint32_t> cell = cellOf(metersFromMiddle);
 		if (!cell) {
 			return nullptr;
 		}
@@ -130,16 +124,16 @@ namespace assets {
 		if (cellIt == m_cells.end()) {
 			return nullptr;
 		}
-		const auto it = std::ranges::find_if(cellIt->second, [&](const PlacedEntity& e) { return isEntityAt(e, metersFromCorner, defName); });
+		const auto it = std::ranges::find_if(cellIt->second, [&](const PlacedEntity& e) { return isEntityAt(e, metersFromMiddle, defName); });
 		return it != cellIt->second.end() ? &*it : nullptr;
 	}
 
-	bool SpatialIndex::remove(glm::dvec2 metersFromCorner, const std::string& defName) {
-		const PlacedEntity* found = find(metersFromCorner, defName);
+	bool SpatialIndex::remove(glm::dvec2 metersFromMiddle, const std::string& defName) {
+		const PlacedEntity* found = find(metersFromMiddle, defName);
 		if (found == nullptr) {
 			return false;
 		}
-		const auto cellIt	= m_cells.find(*cellOf(metersFromCorner));
+		const auto cellIt	= m_cells.find(*cellOf(metersFromMiddle));
 		auto&	   entities = cellIt->second;
 		entities.erase(entities.begin() + (found - entities.data()));
 		--m_entityCount;
@@ -175,8 +169,8 @@ namespace assets {
 		return true;
 	}
 
-	bool SpatialIndex::contains(glm::dvec2 metersFromCorner, const std::string& defName) const {
-		return find(metersFromCorner, defName) != nullptr;
+	bool SpatialIndex::contains(glm::dvec2 metersFromMiddle, const std::string& defName) const {
+		return find(metersFromMiddle, defName) != nullptr;
 	}
 
 	void SpatialIndex::clear() {

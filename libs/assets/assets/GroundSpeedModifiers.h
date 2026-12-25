@@ -1,9 +1,9 @@
 #pragma once
 
 // Every land surface's walking speed modifier, resolved from the loaded definitions once at load, for
-// world::TerrainSpeeds to read per mover per frame.
+// GroundAnswers::speedModifierAt to read per mover per frame.
 
-#include <world/chunk/TerrainSpeeds.h>
+#include <world/Surface.h>
 
 namespace assets {
 

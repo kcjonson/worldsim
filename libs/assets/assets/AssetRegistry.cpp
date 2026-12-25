@@ -28,7 +28,7 @@
 #include <cedar/utils/Log.h>
 #include <cedar/vector/MeshBounds.h>
 #include <cedar/vector/SVGLoader.h>
-#include <world/chunk/Chunk.h>
+#include <world/Surface.h>
 
 #include <pugixml.hpp>
 

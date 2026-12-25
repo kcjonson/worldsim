@@ -5,7 +5,7 @@
 // (spawn chance over sample pitch squared), ramped from open land to a closed canopy. Chunk
 // generation takes the table; the world library can't read defs itself.
 
-#include "world/generation/GroveField.h"
+#include "world/generation/GroveShape.h"
 
 namespace assets {
 

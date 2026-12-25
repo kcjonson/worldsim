@@ -53,7 +53,6 @@ add_library(assets
     assets/GroundTint.cpp
     assets/GroundTransition.cpp
     assets/TessellatedPaths.cpp
-    assets/PlantFields.cpp
     assets/TreeDefSchema.cpp
     assets/TraitRegistry.cpp
     assets/TreeTraits.cpp

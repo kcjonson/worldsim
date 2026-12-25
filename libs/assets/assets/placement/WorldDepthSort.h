@@ -119,13 +119,13 @@ namespace assets {
 	/// The upright a sprite draws as; animated when it carries part transforms.
 	[[nodiscard]] Upright uprightOf(const EntitySprite& sprite);
 
-	/// The upright a placed static draws as in the depth gather: measured from the corner of the chunk whose index holds
+	/// The upright a placed static draws as in the depth gather: measured from the middle of the chunk whose index holds
 	/// it along the frame's axes (RenderFrame::axesOf that chunk), so its key is the same wherever the camera is. Anything that must
 	/// match a static's key bit for bit (a selection outline) takes it from here.
 	[[nodiscard]] Upright staticUprightOf(const PlacedEntity& entity, const world::ViewTurn& axes);
 
 	// One sortable reference into the merged upright-occluder + actor stream, keyed and placed in the render frame: the
-	// upright's own key and position are measured from a chunk's corner.
+	// upright's own key and position are measured from a chunk's middle.
 	struct DepthSortItem {
 		float		   anchorY = 0.0F;
 		const Upright* upright = nullptr;
@@ -133,7 +133,7 @@ namespace assets {
 	};
 
 	// One wall graph's strips in view, their uprights ascending by anchor and measured from `origin` in the render frame,
-	// where the corner of the graph's chunk is along the axes the graph was laid for.
+	// where the middle of the graph's chunk is along the axes the graph was laid for.
 	struct WallStretch {
 		std::span<const Upright> uprights;
 		glm::vec2				 origin{0.0F, 0.0F};

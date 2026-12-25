@@ -1,7 +1,6 @@
 #include "assets/GroundTransition.h"
 
-#include <world/chunk/Chunk.h>
-#include <world/chunk/SurfaceField.h>
+#include <world/Surface.h>
 
 #include <pugixml.hpp>
 
