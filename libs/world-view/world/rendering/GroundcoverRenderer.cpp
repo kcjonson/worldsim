@@ -4,7 +4,6 @@
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/chunk/ChunkMemory.h"
 #include "world/rendering/GroundcoverUniforms.h"
-#include "world/rendering/TileNoiseLattices.h"
 
 #include <algorithm>
 #include <array>
@@ -72,6 +71,7 @@ void GroundcoverRenderer::buildGroundcoverChunk(
 ) {
 	cache.byDef.clear();
 	cache.built = true;
+	cache.bounds.reset();
 	cache.uprightAtTurn = 0.0;
 
 	const auto* index = executor.getChunkIndex(coord);
@@ -83,30 +83,36 @@ void GroundcoverRenderer::buildGroundcoverChunk(
 	cache.edits = edits != nullptr ? edits->groundcover : assets::PlacementExecutor::SubRegionCounts{};
 
 	auto&					registry = assets::AssetRegistry::Get();
-	auto					entities = index->queryBox(glm::dvec2(0.0), glm::vec2{world::kChunkWorldSize, world::kChunkWorldSize});
-	const world::WorldGrid& grid = world::WorldGrid::active();
-	for (const auto* e : entities) {
+	const auto				chunkDraws = static_cast<uint32_t>((coord.key() >> 32U) * 0x9E3779B9U + coord.key());
+	index->forEach([&](const assets::PlacedEntity& placed) {
+		const auto* e = &placed;
 		const auto* def = registry.getDefinition(e->defName);
 		if (def == nullptr || def->role != assets::AssetRole::Groundcover) {
-			continue;
+			return;
 		}
 		const uint32_t variantCount = std::max<uint32_t>(1, def->variantCount);
 		auto&		   buckets = cache.byDef[e->defName];
 		if (buckets.size() != variantCount) {
 			buckets.resize(variantCount);
 		}
-		// The variant from the instance's quarter-meter cell, taken round the sheet, so a chunk
-		// rebuilds identically and the cell is the same at any distance.
-		// Kept from the chunk's corner, so the list never changes as the camera moves.
-		const glm::vec2		  local(e->offset.meters());
-		const GroundcoverCell cell = groundcoverVariantCell(grid, coord, local);
-		const auto hx = static_cast<uint32_t>(cell.column);
-		const auto hy = static_cast<uint32_t>(cell.row);
-		uint32_t   v = ((hx * 73856093u) ^ (hy * 19349663u)) % variantCount;
+		// The variant from the instance's quarter-meter cell in its chunk, so a chunk rebuilds identically.
+		// Kept from the chunk's middle, so the list never changes as the camera moves.
+		constexpr float kVariantCellMeters = 0.25F;
+		const glm::vec2 local(e->offset.meters());
+		const auto		hx = static_cast<uint32_t>(static_cast<int32_t>(std::floor(local.x / kVariantCellMeters))) + chunkDraws;
+		const auto		hy = static_cast<uint32_t>(static_cast<int32_t>(std::floor(local.y / kVariantCellMeters)));
+		const uint32_t	v = ((hx * 73856093u) ^ (hy * 19349663u)) % variantCount;
+		if (!cache.bounds.has_value()) {
+			cache.bounds = assets::VisibleBounds{local.x, local.x, local.y, local.y};
+		}
+		cache.bounds->minX = std::min(cache.bounds->minX, local.x);
+		cache.bounds->maxX = std::max(cache.bounds->maxX, local.x);
+		cache.bounds->minY = std::min(cache.bounds->minY, local.y);
+		cache.bounds->maxY = std::max(cache.bounds->maxY, local.y);
 		buckets[v].emplace_back(
 			cedar::Vec2(local.x, local.y), e->rotation, e->scale, cedar::Color(e->colorTint)
 		);
-	}
+	});
 }
 
 void GroundcoverRenderer::dropRemovedGroundcover(
@@ -156,9 +162,8 @@ void GroundcoverRenderer::render(const assets::RenderContext& ctx, RenderStats& 
 		return;
 	}
 
-	// Each chunk's instances are kept from its corner along its axes (world-coordinates.md 7) and drawn with its camera.
+	// Each chunk's instances are kept from its middle along its axes (world-coordinates.md 7) and drawn with its camera.
 	const assets::VisibleBounds vis = ctx.frame.visible(assets::kMinCullMarginMeters);
-	constexpr float				kSize = world::kChunkWorldSize;
 
 	// Full-size clumps at rest, no interaction deform yet (cursor radius 0)
 	setGroundcoverUniforms({.enabled = 1, .openness = 1.0F, .reach = kGroundcoverReachM, .cursorRadius = 0.0F});
@@ -175,7 +180,10 @@ void GroundcoverRenderer::render(const assets::RenderContext& ctx, RenderStats& 
 		} else {
 			dropRemovedGroundcover(ctx.executor, coord, cache);
 		}
-		const assets::VisibleBounds whole = ctx.frame.boundsFrom(coord, {0.0F, kSize, 0.0F, kSize});
+		if (!cache.bounds.has_value()) {
+			continue;
+		}
+		const assets::VisibleBounds whole = ctx.frame.boundsFrom(coord, *cache.bounds);
 		if (whole.maxX < vis.minX || whole.minX > vis.maxX || whole.maxY < vis.minY || whole.minY > vis.maxY ||
 			!ctx.drawBound.meets(whole, std::max(kGroundcoverReachM, assets::kMinCullMarginMeters))) {
 			continue;

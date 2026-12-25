@@ -453,10 +453,10 @@ namespace worldview {
 		// cloth is spread again, and not the next sleeper's or his own the next night.
 		uint32_t coverSeed = 0;
 		if (cover != nullptr) {
-			const ecs::PlaceKey place = ecs::placeKey(pose.restsOn->position, pose.restsOn->defNameId);
+			const std::uint64_t place = std::hash<ecs::PlaceKey>{}(ecs::placeKey(pose.restsOn->position, pose.restsOn->defNameId));
 			coverSeed = foundation::hash3(
-				static_cast<int32_t>(static_cast<uint32_t>(entity)), static_cast<int32_t>(static_cast<uint32_t>(place.column)),
-				static_cast<int32_t>(static_cast<uint32_t>(place.row)), 0x5EEDC10FU + animation.timesLain * 0x9E3779B9U
+				static_cast<int32_t>(static_cast<uint32_t>(entity)), static_cast<int32_t>(static_cast<uint32_t>(place)),
+				static_cast<int32_t>(static_cast<uint32_t>(place >> 32U)), 0x5EEDC10FU + animation.timesLain * 0x9E3779B9U
 			);
 			// Until his cloth is spread he is keyed, and so drawn, as a sleeper with no cover.
 			if (!clothReady(

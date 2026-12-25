@@ -24,23 +24,23 @@ namespace worldview {
 		};
 	}
 
-	ViewBakes::ViewBakes(world::ChunkManager& chunks, const assets::PlacementExecutor& executor, assets::TemplateLookup templates)
-		: chunks(chunks),
+	ViewBakes::ViewBakes(world::globe::GroundKeeper& ground, const assets::PlacementExecutor& executor, assets::TemplateLookup templates)
+		: ground(ground),
 		  executor(executor),
 		  templates(std::move(templates)),
-		  changes(chunks.subscribe()) {}
+		  changes(ground.subscribe(world::globe::GroundScope::View)) {}
 
 	ViewBakes::~ViewBakes() {
 		for (auto& [coordinate, job] : pending) {
-			static_cast<void>(chunks.jobs().cancel(job));
+			static_cast<void>(ground.jobs().cancel(job));
 		}
 	}
 
-	ViewDrawingChanges ViewBakes::update() {
+	ViewDrawingChanges ViewBakes::update(std::span<const world::ChunkCoordinate> inView) {
 		ViewDrawingChanges out;
 		followChanges(out);
 		followRetries();
-		queueWaiting();
+		queueWaiting(inView);
 		for (auto it = pending.begin(); it != pending.end();) {
 			if (!it->second.done()) {
 				++it;
@@ -64,46 +64,44 @@ namespace worldview {
 	}
 
 	void ViewBakes::followChanges(ViewDrawingChanges& out) {
-		for (const world::ChunkChange& change : changes->take()) {
+		using world::globe::GroundChangeKind;
+		for (const world::globe::GroundChange& change : changes->take()) {
 			switch (change.kind) {
-				case world::ChunkChangeKind::ViewEntered:
-					if (drawnChunks.try_emplace(change.coordinate, BakeState::Unbaked).second) {
-						unbaked.insert(change.coordinate);
+				case GroundChangeKind::Ready:
+					if (drawnChunks.try_emplace(change.name, BakeState::Unbaked).second) {
+						unbaked.insert(change.name);
 					}
 					break;
-				case world::ChunkChangeKind::ViewLeft:
-				case world::ChunkChangeKind::Unloaded:
-					if (drawnChunks.erase(change.coordinate) > 0) {
-						cancelBake(change.coordinate);
-						unbaked.erase(change.coordinate);
-						out.dropped.push_back(change.coordinate);
+				case GroundChangeKind::Dropped:
+					if (drawnChunks.erase(change.name) > 0) {
+						cancelBake(change.name);
+						unbaked.erase(change.name);
+						out.dropped.push_back(change.name);
 					}
 					break;
-				case world::ChunkChangeKind::Placed:
-				case world::ChunkChangeKind::GroundRebuilt:
+				case GroundChangeKind::Placed:
+				case GroundChangeKind::Remade:
 					// What was drawn came from the placement before; the new one is baked once it is placed and in view.
-					if (drawnChunks.contains(change.coordinate)) {
-						cancelBake(change.coordinate);
-						markUnbaked(change.coordinate);
-						out.dropped.push_back(change.coordinate);
+					if (drawnChunks.contains(change.name)) {
+						cancelBake(change.name);
+						markUnbaked(change.name);
+						out.dropped.push_back(change.name);
 					}
-					break;
-				case world::ChunkChangeKind::GroundReady:
 					break;
 			}
 		}
 	}
 
-	void ViewBakes::queueWaiting() {
+	void ViewBakes::queueWaiting(std::span<const world::ChunkCoordinate> inView) {
 		if (unbaked.empty()) {
 			return;
 		}
 		int32_t snapshotsLeft = kSnapshotsPerFrame;
-		for (const world::ChunkCoordinate& coordinate : chunks.viewChunks()) {
+		for (const world::ChunkCoordinate& coordinate : inView) {
 			if (snapshotsLeft == 0) {
 				return;
 			}
-			if (!unbaked.contains(coordinate) || !chunks.placed(coordinate)) {
+			if (!unbaked.contains(coordinate) || !ground.isPlaced(coordinate, world::globe::GroundScope::View)) {
 				continue;
 			}
 			const auto retry = retries.find(coordinate);
@@ -132,14 +130,14 @@ namespace worldview {
 	void ViewBakes::bakeFailed(world::ChunkCoordinate coordinate, const char* reason) {
 		BakeRetry& retry = retries[coordinate];
 		++retry.attempts;
-		if (retry.attempts >= world::ChunkManager::kRetryAttempts) {
+		if (retry.attempts >= world::globe::ChunkLoader::kAttempts) {
 			LOG_ERROR(Engine, "Baking chunk %s failed %d times, giving up; it draws without its short statics: %s", world::chunkText(coordinate).c_str(), retry.attempts, reason);
 			retries.erase(coordinate);
 			// Counted as baked, so the loading scene's hand-over doesn't wait on it.
 			drawnChunks.at(coordinate) = BakeState::Baked;
 			return;
 		}
-		retry.framesLeft = world::ChunkManager::retryWaitFrames(retry.attempts);
+		retry.framesLeft = world::globe::ChunkLoader::updatesToNextTry(retry.attempts);
 		markUnbaked(coordinate);
 		LOG_ERROR(Engine, "Baking chunk %s failed, trying again in %d frames: %s", world::chunkText(coordinate).c_str(), retry.framesLeft, reason);
 	}
@@ -168,7 +166,7 @@ namespace worldview {
 		const assets::PlacementExecutor::StaticEdits* edits = executor.staticEdits(coordinate);
 		pending.emplace_back(
 			coordinate,
-			chunks.jobs().submit<ViewBake>(
+			ground.jobs().submit<ViewBake>(
 				world::ChunkJobPriority::View,
 				[coordinate, statics = std::move(statics), edits = edits != nullptr ? edits->baked : assets::PlacementExecutor::SubRegionCounts{}, lookup = templates]() {
 					std::vector<const assets::PlacedEntity*> entities;
@@ -191,7 +189,7 @@ namespace worldview {
 			return;
 		}
 		// A job already running finishes into a handle nobody holds.
-		static_cast<void>(chunks.jobs().cancel(found->second));
+		static_cast<void>(ground.jobs().cancel(found->second));
 		pending.erase(found);
 	}
 
@@ -220,9 +218,9 @@ namespace worldview {
 		}
 	}
 
-	bool ViewBakes::viewBaked() const {
-		return std::ranges::all_of(chunks.viewChunks(), [this](const world::ChunkCoordinate& coordinate) {
-			if (!chunks.placed(coordinate)) {
+	bool ViewBakes::viewBaked(std::span<const world::ChunkCoordinate> inView) const {
+		return std::ranges::all_of(inView, [this](const world::ChunkCoordinate& coordinate) {
+			if (!ground.isPlaced(coordinate, world::globe::GroundScope::View)) {
 				return true;
 			}
 			const auto drawnChunk = drawnChunks.find(coordinate);

@@ -2,8 +2,8 @@
 
 // ViewFrame - metres from a place of its own along the screen's axes, x right and y down, for a view that stands turned
 // against the ground. What draws upright, and what is drawn for one direction of the screen, is laid out, sorted, and hit
-// in these. The render frame has the same axes (assets::RenderFrame), so records measured from a chunk's corner here go
-// into it shifted by that corner's place there.
+// in these. The render frame has the same axes (assets::RenderFrame), so records measured from a chunk's middle here go
+// into it shifted by that middle's place there.
 //
 // A side, a heading, or an item's turn is that of a thing standing somewhere: at() gives it, by the building it is in or
 // its own place on open ground (world::GroundTurn::footing).
@@ -52,10 +52,9 @@ namespace worldview {
 
 	class ViewFrame {
 	  public:
-		ViewFrame() = default;
 		/// `ground` is the camera's (world::WorldCamera::ground).
 		explicit ViewFrame(world::WorldPoint origin, world::GroundTurn ground = {});
-		/// Measured from where the chunk's own ground has its corner, whatever stands on it.
+		/// Measured from the chunk's middle, as its own ground has it, whatever stands on it.
 		explicit ViewFrame(world::ChunkCoordinate chunk, world::GroundTurn ground = {});
 
 		/// What stands at `subject`.
@@ -65,12 +64,12 @@ namespace worldview {
 		[[nodiscard]] const world::GroundTurn& turns() const { return ground; }
 
 		[[nodiscard]] glm::vec2 meters(world::WorldPoint point) const {
-			return ground.flat() ? ground.meters(originPoint, point) : glm::vec2(ground.footing(point).meters(point) - originFromMiddle);
+			return glm::vec2(ground.footing(point).meters(point) - originFromMiddle);
 		}
 		/// The same place along the ground's own axes, x east and y south.
 		[[nodiscard]] glm::vec2			onGround(world::WorldPoint point) const { return world::offset(originPoint, point); }
 		[[nodiscard]] world::WorldPoint point(glm::vec2 meters) const {
-			return ground.flat() ? ground.place(originPoint, glm::dvec2(meters)) : ground.placeFromMiddle(originFromMiddle + glm::dvec2(meters));
+			return ground.placeFromMiddle(originFromMiddle + glm::dvec2(meters));
 		}
 
 	  private:
@@ -79,7 +78,6 @@ namespace worldview {
 		world::WorldPoint originPoint;
 		world::GroundTurn ground;
 		glm::dvec2		  originFromMiddle{0.0};
-		StandingView	  whenFlat; // of every place, at the origin
 	};
 
 } // namespace worldview

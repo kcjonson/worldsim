@@ -8,16 +8,16 @@
 
 namespace worldview {
 
-	EntityRenderer::EntityRenderer(world::ChunkManager& chunks, const assets::PlacementExecutor& executor, assets::TemplateLookup templates)
-		: chunks(chunks),
+	EntityRenderer::EntityRenderer(world::globe::GroundKeeper& ground, const assets::PlacementExecutor& executor, assets::TemplateLookup templates)
+		: ground(ground),
 		  executor(executor),
-		  bakes(chunks, executor, templates),
+		  bakes(ground, executor, templates),
 		  baked(std::move(templates)) {}
 
 	EntityRenderer::~EntityRenderer() = default;
 
-	void EntityRenderer::followView() {
-		ViewDrawingChanges changes = bakes.update();
+	void EntityRenderer::followView(std::span<const world::ChunkCoordinate> inView) {
+		ViewDrawingChanges changes = bakes.update(inView);
 		for (const world::ChunkCoordinate& coord : changes.dropped) {
 			baked.forgetChunk(coord);
 			groundcover.forgetChunk(coord);
@@ -28,25 +28,24 @@ namespace worldview {
 		}
 	}
 
-	bool EntityRenderer::bakeView() {
-		followView();
+	bool EntityRenderer::bakeView(std::span<const world::ChunkCoordinate> inView) {
+		followView(inView);
 		baked.processPendingUploads(std::numeric_limits<size_t>::max());
-		return bakes.viewBaked() && baked.uploadsDone();
+		return bakes.viewBaked(inView) && baked.uploadsDone();
 	}
 
 	void EntityRenderer::render(
-		const std::unordered_set<world::ChunkCoordinate>& groundDrawn,
+		std::span<const world::ChunkCoordinate> shown,
 		const std::vector<assets::EntitySprite>& dynamicEntities,
 		world::ChunkCoordinate					 dynamicOrigin,
 		const assets::DrawBound&				 drawBound,
 		const assets::RenderFrame&				 frame
 	) {
-		followView();
-		// The placed chunks in view the ground pass drew: one whose ground was rebuilt keeps its old index until it is
-		// placed again, and one whose ground isn't drawn yet would stand its entities over nothing.
+		followView(shown);
+		// One whose ground was made again keeps its old index until it is placed again.
 		placedInView.clear();
-		for (const world::ChunkCoordinate& coord : chunks.viewChunks()) {
-			if (groundDrawn.contains(coord)) {
+		for (const world::ChunkCoordinate& coord : shown) {
+			if (ground.isPlaced(coord, world::globe::GroundScope::View)) {
 				placedInView.push_back(coord);
 			}
 		}

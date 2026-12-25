@@ -230,7 +230,6 @@ class InstancedEntityRenderer {
 	};
 	std::deque<Upload> uploadQueue;
 	uint64_t		   frameIndex = 0;
-	double			   preparedAtTurn = 0.0; // what the view's turn lays items for, when prepareFirstViews last ran
 	LevelStats		   lastLevelStats;
 
 	// A parts item's view (def, turn, level) on the GPU (rotatable-placed-items 9.2 and 10), uploaded once: its

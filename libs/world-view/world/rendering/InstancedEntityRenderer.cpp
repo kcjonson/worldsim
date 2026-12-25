@@ -767,9 +767,8 @@ namespace worldview {
 		// replacement after a view config change takes its place here, before anything draws it.
 		collectAndUpload(uploads);
 		wantReplacements();
-		// The first frame, and one whose turn asks for the items' next step, want a view for every item in sight at once.
-		if (const double laid = frame.ground().laidFor(frame.ground().view()); frameIndex == 1 || preparedAtTurn != laid) {
-			preparedAtTurn = laid;
+		// The first frame wants a view for every item in sight at once.
+		if (frameIndex == 1) {
 			prepareFirstViews(items, scale);
 		}
 

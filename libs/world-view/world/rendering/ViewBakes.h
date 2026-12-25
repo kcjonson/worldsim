@@ -1,22 +1,21 @@
 #pragma once
 
 // ViewBakes - What drawing a placed chunk holds follows the camera's view (docs/technical/world-coordinates.md section 9).
-// It follows the chunk manager's changes: a placed chunk's short statics are baked as a chunk job once the View hold has
-// taken it (ViewEntered) and it is in view, again when it is placed again, and what its drawing holds goes when the hold
-// gives it back past the trail (ViewLeft). A chunk no camera draws is never baked. A bake that
-// throws is tried again on the chunk manager's schedule (ChunkManager::kRetryAttempts), then given up on.
+// It follows the ground keeper's changes: a placed chunk's short statics are baked as a chunk job once a view holds it and
+// it is in view, again when it is placed again, and what its drawing holds goes when no view holds it any more. A chunk no
+// camera draws is never baked. A bake that throws is tried again as ground is (ChunkLoader::kAttempts), then given up on.
 
 #include "assets/placement/BakedEntityMesh.h"
 #include "assets/placement/PlacementExecutor.h"
 #include "world/rendering/StandingFlora.h"
-#include "world/chunk/ChunkChanges.h"
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/chunk/ChunkJobs.h"
-#include "world/chunk/ChunkManager.h"
+#include "world/globe/GroundKeeper.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -34,7 +33,7 @@ namespace worldview {
 
 	/// What changed in the chunks drawn since the last update, in the order to apply it.
 	struct ViewDrawingChanges {
-		/// Chunks whose drawing goes: they left the trail, or what they were placed with went.
+		/// Chunks whose drawing goes: no view holds them, or what they were placed with went.
 		std::vector<world::ChunkCoordinate> dropped;
 		/// Bakes that finished, for upload, in the order they were queued.
 		std::vector<ViewBake> baked;
@@ -47,7 +46,7 @@ namespace worldview {
 	class ViewBakes {
 	  public:
 		/// `templates` must be safe to call on a chunk worker.
-		ViewBakes(world::ChunkManager& chunks, const assets::PlacementExecutor& executor, assets::TemplateLookup templates = registryTemplates());
+		ViewBakes(world::globe::GroundKeeper& ground, const assets::PlacementExecutor& executor, assets::TemplateLookup templates = registryTemplates());
 
 		ViewBakes(const ViewBakes&) = delete;
 		ViewBakes& operator=(const ViewBakes&) = delete;
@@ -57,15 +56,15 @@ namespace worldview {
 		/// nobody holds.
 		~ViewBakes();
 
-		/// Follows the chunk manager's changes since the last call, then hands out the bakes that finished. Costs the
-		/// changes, the jobs in flight, and the chunks waiting for a bake; never the placed chunks or the trail.
-		[[nodiscard]] ViewDrawingChanges update();
+		/// Follows the keeper's changes since the last call, asks for bakes of those in view that need one, the first first,
+		/// then hands out the bakes that finished.
+		[[nodiscard]] ViewDrawingChanges update(std::span<const world::ChunkCoordinate> inView);
 
 		/// Blocks until every bake queued is done; its results go out with the next update. A bake waiting to be tried again
 		/// is not queued yet.
 		void waitAll() const;
 
-		/// Whether the View hold has the chunk, in view or in its trail, so its drawing is kept.
+		/// Whether a view holds the chunk, so its drawing is kept.
 		[[nodiscard]] bool drawn(world::ChunkCoordinate coordinate) const { return drawnChunks.contains(coordinate); }
 
 		/// Bakes queued or running, and those waiting to be tried again.
@@ -75,15 +74,15 @@ namespace worldview {
 		[[nodiscard]] uint64_t bakesQueued() const { return queuedTotal; }
 
 		/// Whether every placed chunk in view has had its bake handed out, or been given up on.
-		[[nodiscard]] bool viewBaked() const;
+		[[nodiscard]] bool viewBaked(std::span<const world::ChunkCoordinate> inView) const;
 
 	  private:
-		/// Where a held chunk's bake stands since it entered the View hold or was last placed.
+		/// Where a held chunk's bake stands since a view first held it or was last placed.
 		enum class BakeState : uint8_t { Unbaked, Queued, Baked };
 
 		void followChanges(ViewDrawingChanges& out);
 		/// Queues the bake of each unbaked chunk that is placed and in view, past any wait for a retry.
-		void queueWaiting();
+		void queueWaiting(std::span<const world::ChunkCoordinate> inView);
 		void queueBake(world::ChunkCoordinate coordinate);
 		void markUnbaked(world::ChunkCoordinate coordinate);
 		void cancelBake(world::ChunkCoordinate coordinate);
@@ -92,15 +91,15 @@ namespace worldview {
 		/// Whether a bake takes the static: tall occluders draw live, and groundcover is instanced.
 		[[nodiscard]] bool bakesStatic(const assets::PlacedEntity& entity);
 
-		world::ChunkManager&				 chunks;
+		world::globe::GroundKeeper&				 ground;
 		const assets::PlacementExecutor&	 executor;
 		assets::TemplateLookup				 templates;
-		std::shared_ptr<world::ChunkChanges> changes;
+		std::shared_ptr<world::globe::GroundChanges> changes;
 
-		/// Every chunk the View hold has, with its bake's state.
+		/// Every chunk a view holds, with its bake's state.
 		std::unordered_map<world::ChunkCoordinate, BakeState> drawnChunks;
-		/// The chunks of drawnChunks still Unbaked: not placed yet, in the trail since they were placed again, or waiting
-		/// for a retry. Usually empty, so the frame walks nothing; otherwise the view is walked in its order.
+		/// The chunks of drawnChunks still Unbaked: not placed yet, out of view, or waiting
+		/// for a retry. Usually empty, so the frame walks nothing; otherwise the view is walked.
 		std::unordered_set<world::ChunkCoordinate> unbaked;
 
 		/// In the order queued.
