@@ -424,7 +424,8 @@ namespace world_sim {
 			std::vector<std::string> unknown;
 			if (const ecs::GoalTask* site = goals.getGoalByDestination(entity); site != nullptr) {
 				for (const ecs::GoalTask* child : goals.getChildGoals(site->id)) {
-					if (child->status == ecs::GoalStatus::NoSource) {
+					// A thing to clear that no colonist has seen waits so too, and for no material.
+					if (child->status == ecs::GoalStatus::NoSource && !child->acceptedDefNameIds.empty()) {
 						unknown.push_back(registry.labelOf(registry.getDefName(child->acceptedDefNameIds.front())));
 					}
 				}
