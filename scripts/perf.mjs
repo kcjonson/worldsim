@@ -5,7 +5,7 @@
 //             [--pan] [--no-gpu-hold] [--no-reveal] [--out file]      against a world-sim you started with --no-settings,
 //             in the game scene, with player visibility revealed unless --no-reveal (which times the cover);
 //             river-cover is the river with the cover drawn, at zooms 3, 1.5 and 0.75, no scroll;
-//             town is a scripted base of 60 walled buildings, built about 110 m from the landing by
+//             town is a scripted 60 walled buildings, built about 110 m from the landing by
 //             /api/dev/test-base, with colonists, at zooms 0.25, 1, 3 and 8, no scroll; measure and
 //             compare --night run it only when --views names it;
 //             --pan adds a pan at full speed at each of the pan's zooms, counting the ground not made yet
@@ -23,8 +23,8 @@
 //             --plan [--views ...] [--runs 2]     print the captures and launches a night would take, run nothing
 //   bench     --refs <base>,<tip> --targets world,assets,worldgen,sim [--runs 2] [--stop-at 07:00] [--night <dir>]
 //             --exe <a *-benchmarks executable> [--filter <benchmark_filter>] [--out file]      one run of one you
-//             built (a target's repetitions and filter, from kBenchTargets, apply unless --filter replaces the
-//             filter; every run gets the shared planet in WORLDSIM_PLANET, and the exe reads the assets/
+//             built (a target's repetitions, from kBenchTargets, apply, and --filter picks cases;
+//             every run gets the shared planet in WORLDSIM_PLANET, and the exe reads the assets/
 //             of the checkout it stands in, this one or another worktree's; refused for an exe with no
 //             checkout above it, for an assets or sim exe that does not hold the root marker's name,
 //             which is one built before benchmarks found assets/ by the marker, and for an exe in a
@@ -77,15 +77,12 @@ const kNeverPerf = [/\.test\.cpp$/, /\.bench\.cpp$/, /\.md$/];
 // many times the runner repeats it (repetitions; the median is the time). `world` samples chunks
 // through worldgen's data, so a worldgen change reaches it too. `sim` links geometry, world and
 // assets and loads the planet for its landing benches; its benchmarks are one cold iteration each,
-// so it repeats where the others, which average many iterations themselves, run once. An optional
-// filter is passed as --benchmark_filter (a leading '-' leaves cases out): sim's nightly leaves out
-// the sight-forest benches, one pass of which takes about ten minutes, and a change to that code
-// times them by hand with `bench --exe ... --filter`.
+// so it repeats where the others, which average many iterations themselves, run once.
 const kBenchTargets = {
 	world: { paths: [/^libs\/(world|worldgen)\//], repetitions: 1 },
 	assets: { paths: [/^libs\/assets\//, /^assets\//], repetitions: 1 },
 	worldgen: { paths: [/^libs\/worldgen\//], repetitions: 1 },
-	sim: { paths: [/^libs\/(sim|geometry|world|worldgen|assets)\//, /^assets\//], repetitions: 3, filter: '-BM_SightForest', readsPlanet: true },
+	sim: { paths: [/^libs\/(sim|geometry|world|worldgen|assets)\//, /^assets\//], repetitions: 3, readsPlanet: true },
 };
 const kIdleChecksNeeded = 2;
 const kBatchPort = 8097;
@@ -598,7 +595,7 @@ async function benchExe(options) {
 	// A target timed for changes under assets/ is one whose benchmarks read them
 	const refusal = exeRefusal(exe, target.paths?.some((pattern) => pattern.test('assets/')) ?? false);
 	if (refusal !== null) fail(refusal);
-	const filter = typeof options.filter === 'string' ? options.filter : target.filter;
+	const filter = typeof options.filter === 'string' ? options.filter : undefined;
 	const result = await runBenchmarks({ exe, planet: kSharedPlanet, repetitions: target.repetitions, filter, log: progress });
 	const stamp = new Date().toISOString().slice(0, 19).replaceAll(':', '').replace('T', '-');
 	const out = path.resolve(typeof options.out === 'string' ? options.out : path.join('perf-results', `bench-${stamp}.json`));
@@ -623,7 +620,7 @@ async function benchRefs(options) {
 	if (result.stopped) return result;
 	await takeInterleaved(run, result, {
 		built, items: targets, key: 'target', folder: 'bench',
-		take: ({ exes, planet }, target) => runBenchmarks({ exe: exes[target], planet, repetitions: kBenchTargets[target].repetitions, filter: kBenchTargets[target].filter, stopAt: run.stopAt, log: progress }),
+		take: ({ exes, planet }, target) => runBenchmarks({ exe: exes[target], planet, repetitions: kBenchTargets[target].repetitions, stopAt: run.stopAt, log: progress }),
 	});
 	result.errors = result.taken.flatMap((entry) => (entry.file ? readJson(entry.file).errors ?? [] : []));
 	return result;
