@@ -127,7 +127,7 @@ const kTownBuildings = 60;
 // town's cells of 15 m meet, in the open between its buildings, those by its middle first, where its colonists are.
 const kCellMeters = 15;
 const kSiteMeters = 3;
-const kMostSites = 24;
+const kMostSites = 48;
 const kWoodPerSite = 40;
 const kLeastSites = 8;
 const kLeastWorking = 0.5;
