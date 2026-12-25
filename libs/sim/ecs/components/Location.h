@@ -10,8 +10,8 @@ namespace ecs {
 	/// Written only by ecs::setPosition.
 	struct Location {
 		world::WorldPoint point;
-		/// What the last step came to beyond `point`, less than a millimetre, for the next step to begin with. Physics alone
-		/// keeps it: a position set is where the entity is, with nothing left over.
+		/// What the last step came to beyond `point`, at most half a nanometre each way, for the next step to begin with.
+		/// Physics alone keeps it: a position set is where the entity is, with nothing left over.
 		glm::dvec2 remainderMillimeters{0.0};
 	};
 
