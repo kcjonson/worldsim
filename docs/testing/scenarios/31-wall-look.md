@@ -130,12 +130,12 @@ it; one taken a moment later shows the new height, and `what=walls` reads `steps
 29. `camera&x=-42&y=-12&zoom=20`: the band is about 8 px deep, the rows about 40 px apart, `level` 160.
 30. `camera&x=-42&y=-15&zoom=1`: the floor is one flat colour, no joints and no band, with a line a pixel wide round it in a darker shade of the floor, lighter than zoom 3's outline.
 31. `zoom=2`: the band below the south edge is a pixel of that darker shade, and no other edge has a dark rim (a trace under a pixel at most).
-32. `foundation?pts=-38,-18;-35,-18;-35,-12;-38,-12&material=Wood&built=1`, zoom 3: its joints run north to south.
+32. `foundation?pts=-38,-18;-35,-18;-35,-12;-38,-12&material=Wood&built=1`, zoom 3: it joins the first floor.
     Its east edge runs under step 16's box, which stands from x -35.6 to -34.4: the verb lays the floor
     all the same.
-33. Same view: a hairline along x -38 between the two floors, the first as it was, the band below both.
-34. `what=floors`: one group of two foundations, `seams` 1; note `groupings` and `viewBuilds`.
-35. `what=construction`: the new foundation's `floorBearingDegrees` is 0.
+33. Same view: one floor with no line at x -38, all its joints running east to west, the band below the whole.
+34. `what=floors`: one group of one foundation, `seams` 0; note `groupings` and `viewBuilds`.
+35. `what=construction`: one foundation in place of the two, its `floorBearingDegrees` still 90.
 36. `foundation?pts=-46,-11;-38,-11;-38,-9;-46,-9&material=Wood&built=0`: a faint blueprint, blue outline, no joints.
 37. `what=floors`: `groupings` and `viewBuilds` are as step 34 noted.
 38. `camera&x=-42&y=-9&zoom=20`: a second blue line about 8 px below its south edge, closed at each end.
@@ -391,13 +391,13 @@ No shipped preset is thicker than a shipped wall, so steps 55 to 71 make one by 
 201. `walls?pts=76.7,7.45;78.498,7.45&material=Wood&thickness=Standard&host=<LEFT>&built=1&close=0` and `walls?pts=78.702,7.45;80.5,7.45&material=Wood&thickness=Standard&host=<RIGHT>&built=0&close=0`.
 202. `camera&x=78.6&y=7.45&zoom=20`: a built wall, and east of it light blue lines that start at the built wall's end, with no gap between the two.
 203. `work` on the east wall with `done=0.5`: it stands half built inside its lines, and so does the ground between it and the built wall, which ends in its dark outline where the lower wall begins.
-204. `foundation?pts=67,10.7;70,10.7;70,13.7;67,13.7&material=Wood&built=1` and `foundation?pts=70,10.7;73,10.7;73,13.7;70,13.7&material=Wood&built=1` (`<ROOM>`, `<BESIDE>`).
-205. `walls?pts=67.102,10.802;69.898,10.802;69.898,13.598;67.102,13.598&material=Wood&thickness=Standard&host=<ROOM>&built=1&close=1`: a room. `walls?pts=70.102,12.2;71.401,12.95&material=Wood&thickness=Standard&host=<BESIDE>&built=1&close=0`: a wall that leaves the room's east wall at a slant.
-206. `camera&x=70&y=12.2&zoom=20`: the slanted wall turns at its end and meets the room's wall: one cap, one outline, no gap and no line across. `wall-view?view=full`: the same, tall.
+204. `foundation?pts=67,10.7;70,10.7;70,13.7;67,13.7&material=Wood&built=0` and `foundation?pts=70,10.7;73,10.7;73,13.7;70,13.7&material=Wood&built=0` (`<ROOM>`, `<BESIDE>`).
+205. `walls?pts=67.102,10.802;69.898,10.802;69.898,13.598;67.102,13.598&material=Wood&thickness=Standard&host=<ROOM>&built=1&close=1`: a room. `walls?pts=70.102,12.2;71.401,12.95&material=Wood&thickness=Standard&host=<BESIDE>&built=1&close=0`: a wall that leaves the room's east wall at a slant. Then `complete?id=` with each foundation's entity: they become one.
+206. `camera&x=70&y=12.2&zoom=20`: the slanted wall runs on and meets the room's wall: one cap, one outline, no gap and no line across. `wall-view?view=full`: the same, tall.
 207. `zoom=1`, in both views: the slanted wall's line ends on the room's east wall. It does not stop short of it or run on into the room.
-208. `wall-view?view=short`, then `foundation?pts=74.148,12.325;76.780,10.884;78.220,13.516;75.589,14.956&material=Wood&built=1` and `foundation?pts=76.780,10.884;79.411,9.444;80.852,12.075;78.220,13.516&material=Wood&built=1`: two floors at an angle that share an edge (`<NEAR>`, `<FAR>`).
-209. `walls?pts=74.287,12.365;76.739,11.023;78.082,13.475;75.629,14.818&material=Wood&thickness=Standard&host=<NEAR>&built=1&close=1` and `walls?pts=76.918,10.925;79.371,9.582;80.713,12.035;78.261,13.377&material=Wood&thickness=Standard&host=<FAR>&built=1&close=1`: two rooms back to back.
-210. `camera&x=77.5&y=12.2&zoom=20`: the wall between the two rooms is one wall twice as thick, with one cap and no line or gap down its middle. `wall-view?view=full`: the same, tall.
+208. `wall-view?view=short`, then `foundation?pts=74.148,12.325;76.780,10.884;78.220,13.516;75.589,14.956&material=Wood&built=0` and `foundation?pts=76.780,10.884;79.411,9.444;80.852,12.075;78.220,13.516&material=Wood&built=0`: two floors at an angle that share an edge (`<NEAR>`, `<FAR>`).
+209. `walls?pts=74.287,12.365;76.739,11.023;78.082,13.475;75.629,14.818&material=Wood&thickness=Standard&host=<NEAR>&built=1&close=1` and `walls?pts=76.918,10.925;79.371,9.582;80.713,12.035;78.261,13.377&material=Wood&thickness=Standard&host=<FAR>&built=1&close=1`: two rooms back to back. Then `complete?id=` with each foundation's entity: they become one.
+210. `camera&x=77.5&y=12.2&zoom=20`: the wall between the two rooms is one wall as thick as the others, with one cap. `wall-view?view=full`: the same, tall.
 211. `zoom=1`, in both views: the wall between the rooms is one dark line from end to end, not a row of dots, and in the tall view nothing pale runs on from it down the front wall.
 212. `control?action=reload`, and once `what=scene` names `game`: `reveal?on=1`, `time?speed=0`, the Preconditions' foundation (`<FLOOR>`), and `foundation?pts=-36,-18;-26,-18;-26,-10;-36,-10&material=Wood&built=1` (`<ANGLED>`): two built floors side by side.
 213. `foundation?pts=-46,-11;-38,-11;-38,-9;-46,-9&material=Wood&built=0`: a blueprint foundation next to the first.

@@ -268,25 +268,25 @@ TEST(ConstructionWorldTests, FloorSpeedModifierIsTheTopmostBuiltFloors) {
 	const CommitResult second = world.commitFoundation(points(box(4000, 0, 8000, 4000)), "Plain");
 	ASSERT_TRUE(first.ok());
 	ASSERT_TRUE(second.ok());
-	EXPECT_EQ(world.floorSpeedModifierAt((world::WorldPoint{} + glm::vec2{2.0F, 2.0F})), std::nullopt) << "a blueprint is not floor";
+	EXPECT_EQ(world.floorSpeedModifierAt((world::test::origin() + glm::vec2{2.0F, 2.0F})), std::nullopt) << "a blueprint is not floor";
 
 	ASSERT_TRUE(world.setState(first.id, FoundationState::Built));
-	EXPECT_EQ(world.floorSpeedModifierAt((world::WorldPoint{} + glm::vec2{2.0F, 2.0F})), wood->speedModifier);
-	EXPECT_EQ(world.floorSpeedModifierAt((world::WorldPoint{} + glm::vec2{0.0F, 2.0F})), wood->speedModifier) << "on the outline";
-	EXPECT_EQ(world.floorSpeedModifierAt((world::WorldPoint{} + glm::vec2{9.0F, 9.0F})), std::nullopt) << "off every floor";
+	EXPECT_EQ(world.floorSpeedModifierAt((world::test::origin() + glm::vec2{2.0F, 2.0F})), wood->speedModifier);
+	EXPECT_EQ(world.floorSpeedModifierAt((world::test::origin() + glm::vec2{0.0F, 2.0F})), wood->speedModifier) << "on the outline";
+	EXPECT_EQ(world.floorSpeedModifierAt((world::test::origin() + glm::vec2{9.0F, 9.0F})), std::nullopt) << "off every floor";
 	EXPECT_EQ(world.foundationAt(at({4000, 2000})), second.id);
-	EXPECT_EQ(world.floorSpeedModifierAt((world::WorldPoint{} + glm::vec2{4.0F, 2.0F})), wood->speedModifier) << "a higher blueprint on the edge is not floor";
+	EXPECT_EQ(world.floorSpeedModifierAt((world::test::origin() + glm::vec2{4.0F, 2.0F})), wood->speedModifier) << "a higher blueprint on the edge is not floor";
 
 	// Built on both sides of a shared edge, the higher id answers, whichever material that is.
 	ASSERT_TRUE(world.setState(second.id, FoundationState::Built));
-	EXPECT_EQ(world.floorSpeedModifierAt((world::WorldPoint{} + glm::vec2{4.0F, 2.0F})), 1.0F) << "the higher id is Plain, a floor that leaves the pace alone";
+	EXPECT_EQ(world.floorSpeedModifierAt((world::test::origin() + glm::vec2{4.0F, 2.0F})), 1.0F) << "the higher id is Plain, a floor that leaves the pace alone";
 	const CommitResult third = world.commitFoundation(points(box(8000, 0, 12000, 4000)), "Wood");
 	ASSERT_TRUE(third.ok());
 	ASSERT_TRUE(world.setState(third.id, FoundationState::Built));
-	EXPECT_EQ(world.floorSpeedModifierAt((world::WorldPoint{} + glm::vec2{8.0F, 2.0F})), wood->speedModifier) << "the higher id is Wood";
+	EXPECT_EQ(world.floorSpeedModifierAt((world::test::origin() + glm::vec2{8.0F, 2.0F})), wood->speedModifier) << "the higher id is Wood";
 
 	ASSERT_TRUE(world.removeFoundation(first.id));
-	EXPECT_EQ(world.floorSpeedModifierAt((world::WorldPoint{} + glm::vec2{2.0F, 2.0F})), std::nullopt) << "a removed floor";
+	EXPECT_EQ(world.floorSpeedModifierAt((world::test::origin() + glm::vec2{2.0F, 2.0F})), std::nullopt) << "a removed floor";
 	registry.clear();
 }
 
@@ -1034,7 +1034,7 @@ TEST(ConstructionWorldExtensionTests, PlacementOrderIsTheVersionAPlacementBegan)
 	ASSERT_EQ(world.reshapeFoundation(shed.id, points(box(0, 10000, 5000, 13000))), CommitStatus::Ok);
 	EXPECT_EQ(world.get(shed.id)->placementOrder, before);
 	world.setState(ext.id, FoundationState::Built);
-	ASSERT_EQ(world.mergeExtension(ext.id), CommitStatus::Ok);
+	ASSERT_EQ(world.mergeTouching({}).floors.size(), 1U);
 	EXPECT_EQ(world.get(target)->placementOrder, 0U);
 
 	// A segment takes the order its caller passes, not version(): the drawing tool reads version()
@@ -1093,24 +1093,17 @@ TEST(ConstructionWorldExtensionTests, MergeUnionsRingRehostsWallsAndRemovesExten
 	const SegmentCommitResult wall = world.commitSegment(at({4500, 1000}), at({6500, 1000}), "Stone", "Standard", ext.id, world.version());
 	ASSERT_TRUE(wall.ok());
 
-	EXPECT_EQ(world.mergeExtension(ext.id), CommitStatus::ExtensionNotBuilt);
+	EXPECT_TRUE(world.mergeTouching({}).empty()) << "not built";
 	world.setState(ext.id, FoundationState::Built);
 
 	const std::uint64_t before = world.version();
-	ASSERT_EQ(world.mergeExtension(ext.id), CommitStatus::Ok);
+	ASSERT_EQ(world.mergeTouching({}).floors.size(), 1U);
 	EXPECT_GT(world.version(), before);
 	EXPECT_EQ(world.get(ext.id), nullptr);
 	EXPECT_EQ(world.foundations().size(), 1U);
 	EXPECT_FLOAT_EQ(world.areaSquareMeters(target), 28.0F);
 	EXPECT_EQ(world.getSegment(wall.id)->hostFoundation, target);
 	EXPECT_EQ(world.pendingExtensionOf(target), kInvalidFoundation);
-}
-
-TEST(ConstructionWorldExtensionTests, MergeRejectsOrdinaryFoundation) {
-	ConstructionWorld	   world;
-	const cw::FoundationId plain = builtBox(world, 0, 0, 4000, 4000);
-	EXPECT_EQ(world.mergeExtension(plain), CommitStatus::NotAnExtension);
-	EXPECT_EQ(world.mergeExtension(999), CommitStatus::UnknownFoundation);
 }
 
 TEST(ConstructionWorldExtensionTests, RemovingTargetDetachesExtension) {
@@ -1265,7 +1258,7 @@ TEST(ConstructionWorldFloorDirectionTests, MergeKeepsIt) {
 	const CommitResult	   extension = world.commitExtension(target, points(box(0, 7000, 4000, 13000)));
 	ASSERT_TRUE(extension.ok());
 	ASSERT_TRUE(world.setState(extension.id, FoundationState::Built));
-	ASSERT_EQ(world.mergeExtension(extension.id), CommitStatus::Ok);
+	ASSERT_EQ(world.mergeTouching({}).floors.size(), 1U);
 	EXPECT_FLOAT_EQ(world.areaSquareMeters(target), 87.0F);
 	EXPECT_DOUBLE_EQ(bearingOf(world, target), 90.0);
 }

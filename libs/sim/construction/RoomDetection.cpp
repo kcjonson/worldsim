@@ -185,6 +185,7 @@ namespace construction {
 		inputs.reserve(world.segments().size() + closures.size());
 		// What is solid: each wall's band and each closure's fill, for faces a closure bounds.
 		std::vector<geometry::Ring> solid;
+		std::int64_t				widestHalf = 0;
 		for (const SeamClosure& closure : closures) {
 			solid.push_back(closure.fill);
 		}
@@ -203,6 +204,7 @@ namespace construction {
 				assets::ConstructionRegistry::Get().getThicknessPreset(seg.material, seg.thicknessPreset);
 			if (preset != nullptr && preset->halfThicknessMm > 0 && v0 != v1) {
 				solid.push_back(grownBand(v0, v1, preset->halfThicknessMm));
+				widestHalf = std::max(widestHalf, preset->halfThicknessMm);
 			}
 			// SegmentId is uint64 but InputSegment::index is int64. SegmentIds are
 			// allocated from a counter starting at 1 and never approach INT64_MAX, so
@@ -282,7 +284,12 @@ namespace construction {
 				}
 				return geometry::regionOfFills({{ring}}, without).empty();
 			};
-			if (slot || (std::ranges::any_of(face.provenance, [](std::int64_t provenance) { return provenance < 0; }) && covered())) {
+			// So is a pocket no bigger than the square between four corners at one point: the short walls that join others
+			// where foundations became one can leave one there.
+			const std::int64_t across = 2 * (widestHalf + kClosedGapGrowthMm);
+			const bool		   pocket = face.signedAreaDoubled <= geometry::Int128::product(2 * across, across);
+			const bool		   linked = std::ranges::any_of(face.provenance, [](std::int64_t provenance) { return provenance < 0; });
+			if (slot || pocket || (linked && covered())) {
 				continue;
 			}
 

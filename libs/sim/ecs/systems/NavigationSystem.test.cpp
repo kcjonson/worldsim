@@ -8185,7 +8185,7 @@ namespace {
 
 		[[nodiscard]] world::WorldPoint operator()(double along, double inward) const {
 			constexpr double kLength = static_cast<double>(world::kChunkSize);
-			return {chunk, glm::dvec2(kLength / 2.0 + along, low ? inward : kLength - inward)};
+			return world::WorldPoint::fromCorner(chunk, {kLength / 2.0 + along, low ? inward : kLength - inward});
 		}
 		[[nodiscard]] std::int64_t lineMillimeters() const {
 			return nav::sheetMillimeters(world::WorldPoint::fromCorner(chunk)).y + (low ? 0 : world::kChunkMillimeters);

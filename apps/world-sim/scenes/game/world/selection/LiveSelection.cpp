@@ -52,6 +52,18 @@ namespace world_sim {
 		return ecs::isWorkingStation(entities, item) ? ItemState::Station : ItemState::Furniture;
 	}
 
+	Selection selectionAfterMerge(Selection selection, const construction::Merged& merged) {
+		if (auto* foundation = std::get_if<FoundationSelection>(&selection)) {
+			for (const construction::FloorMerge& foundations : merged.floors) {
+				foundation->id = foundation->id == foundations.from ? foundations.into : foundation->id;
+			}
+		} else if (auto* wall = std::get_if<WallSegmentSelection>(&selection)) {
+			const auto replaced = std::ranges::find(merged.replacedWalls, wall->id, &std::pair<construction::SegmentId, construction::SegmentId>::first);
+			wall->id = replaced != merged.replacedWalls.end() ? replaced->second : wall->id;
+		}
+		return selection;
+	}
+
 	Selection liveSelection(const Selection& selection, const SelectableWorld& world) {
 		return std::visit(
 			[&](const auto& thing) -> Selection {

@@ -27,12 +27,12 @@ namespace world_sim::testing {
 
 	// The frame at the landing, where the drawing cases' shapes are.
 	inline world::Frame landingFrame() {
-		return world::Frame::at(world::WorldPoint{});
+		return world::Frame::at(world::test::origin());
 	}
 
 	// A place the drawing snapshot holds (metres in its frame), as metres east and south of the landing.
 	inline glm::vec2 landingMeters(const world_sim::DrawingSnapshot& shot, cedar::Vec2 frameMeters) {
-		return world::offset(world::WorldPoint{}, shot.frame.point(frameMeters));
+		return world::offset(world::test::origin(), shot.frame.point(frameMeters));
 	}
 
 	inline std::string constructionConfigFolder() {

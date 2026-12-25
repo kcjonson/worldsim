@@ -24,8 +24,12 @@ namespace world_sim {
 
 	/// `selection` as it stands now: NoSelection once its thing is gone, and for a thing that is still there but reads
 	/// otherwise, what it is now (a crate installed is its furniture or its station, furniture packed up is a crate). A
-	/// wall another wall split and an extension that merged into its foundation are gone: their ids are.
+	/// wall another wall split is gone: its id is.
 	[[nodiscard]] Selection liveSelection(const Selection& selection, const SelectableWorld& world);
+
+	/// `selection` once `merged` has made foundations one: the foundation that stayed, and for a wall that was split or
+	/// gave way, the one standing where its middle was.
+	[[nodiscard]] Selection selectionAfterMerge(Selection selection, const construction::Merged& merged);
 
 	/// What a piece of furniture or a station is now: one entity, in its crate or out of it, until it is gone.
 	enum class ItemState { Gone, Crated, Furniture, Station };

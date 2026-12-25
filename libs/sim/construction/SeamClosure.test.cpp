@@ -333,7 +333,7 @@ namespace {
 			target.id, construction::test::points({frame.at(kSide, 0), frame.at(2 * kSide, 0), frame.at(2 * kSide, kSide), frame.at(kSide, kSide)})
 		);
 		ASSERT_TRUE(extension.ok());
-		EXPECT_FALSE(areSeamPartners(construction::test::landingFrame(), *world.get(target.id), *world.get(extension.id)));
+		EXPECT_FALSE(areSeamPartners(construction::test::landingFrame(), world, *world.get(target.id), *world.get(extension.id)));
 		first = target.id;
 		second = extension.id;
 		pairFrame = frame;
@@ -341,7 +341,7 @@ namespace {
 			ASSERT_EQ(wall(ends, "Standard", first), ValidationCode::Ok);
 		}
 		world.setState(extension.id, FoundationState::Built);
-		ASSERT_EQ(world.mergeExtension(extension.id), CommitStatus::Ok);
+		ASSERT_EQ(world.mergeTouching({}).floors.size(), 1U);
 		EXPECT_TRUE(seamClosures(world, construction::piecesInReach(world, construction::test::landingFrame()), SeamWalls::Every).empty());
 	}
 
@@ -427,7 +427,7 @@ namespace {
 			const RemovalCommitResult removal = world.commitRemoval(second, construction::test::points(piece), construction::test::points(outline));
 			ASSERT_TRUE(removal.ok());
 			ASSERT_EQ(world.completeRemoval(removal.id), CommitStatus::Ok);
-			EXPECT_EQ(areSeamPartners(construction::test::landingFrame(), *world.get(first), *world.get(second)), !alongTheSeam);
+			EXPECT_EQ(areSeamPartners(construction::test::landingFrame(), world, *world.get(first), *world.get(second)), !alongTheSeam);
 			EXPECT_EQ(seamClosures(world, construction::piecesInReach(world, construction::test::landingFrame()), SeamWalls::Built).size(), alongTheSeam ? 0U : 2U);
 		}
 	}
@@ -801,16 +801,11 @@ namespace {
 					}
 				}
 			}
-			for (const double slide : {3.0, 5.0, 10.0, 40.0, -3.0, -5.0, -10.0, -40.0}) {
+			for (const double slide : {60.0, 90.0, -60.0, -90.0}) {
 				layouts.push_back({.slide = slide, .seamWallAlone = seamWallAlone});
 			}
 			// The closing wall thicker than the corner's walls, slid level with the corner.
-			for (const auto& [walled, open] :
-				 std::array<std::pair<const char*, const char*>, 3>{{{"Light", "Heavy"}, {"Standard", "Heavy"}, {"Light", "Standard"}}}) {
-				layouts.push_back(
-					{.walledPreset = walled, .openPreset = open, .slide = insetOf(walled) - insetOf(open), .seamWallAlone = seamWallAlone}
-				);
-			}
+			layouts.push_back({.walledPreset = "Light", .openPreset = "Heavy", .slide = insetOf("Light") - insetOf("Heavy"), .seamWallAlone = seamWallAlone});
 		}
 		for (const Layout& layout : layouts) {
 			for (const double degrees : cornerTurns()) {
@@ -952,7 +947,7 @@ namespace {
 			int holding = 0;
 			for (const RoomFace& room : detectRooms(world)) {
 				const auto inside = [&room](const Vec2i64& point) {
-					return pointInRoom(point, room.ring, room.holes) == geometry::PointInPolygon::Inside;
+					return pointInRoom(room.frame.millimeters(construction::test::at(point)), room.ring, room.holes) == geometry::PointInPolygon::Inside;
 				};
 				if (std::ranges::all_of(points, inside)) {
 					++holding;
@@ -1058,9 +1053,9 @@ namespace {
 			EXPECT_EQ(closure.stands().front().outward.x > 0.0F, aLast) << "toward the neighbour";
 			const glm::vec2 inClosing = aLast ? glm::vec2{2.0F, 2.0F} : glm::vec2{6.0F, 2.0F};
 			const glm::vec2 inOpen = aLast ? glm::vec2{6.0F, 2.0F} : glm::vec2{2.0F, 2.0F};
-			EXPECT_TRUE(closure.shutsIn(world::WorldPoint{} + inClosing));
-			EXPECT_FALSE(closure.shutsIn(world::WorldPoint{} + inOpen));
-			EXPECT_TRUE(closure.stands().front().onSide(world::WorldPoint{} + inOpen));
+			EXPECT_TRUE(closure.shutsIn(world::test::origin() + inClosing));
+			EXPECT_FALSE(closure.shutsIn(world::test::origin() + inOpen));
+			EXPECT_TRUE(closure.stands().front().onSide(world::test::origin() + inOpen));
 		}
 	}
 

@@ -77,8 +77,8 @@ namespace {
 		}
 		void TearDown() override { assets::ConstructionRegistry::Get().clear(); }
 
-		FoundationId place(const Ring& ring, FoundationState state = FoundationState::Built) {
-			const construction::CommitResult result = world.commitFoundation(construction::test::points(ring), "Wood");
+		FoundationId place(const Ring& ring, FoundationState state = FoundationState::Built, const std::string& material = "Wood") {
+			const construction::CommitResult result = world.commitFoundation(construction::test::points(ring), material);
 			EXPECT_TRUE(result.ok());
 			world.setState(result.id, state);
 			return result.id;
@@ -314,9 +314,9 @@ namespace {
 		EXPECT_NEAR(upper.minX, 4.0F, 1e-4F);
 		EXPECT_NEAR(upper.maxX, 8.0F, 1e-4F);
 
-		// Two the dev verb put 0.02 m apart are two floors: the north one's face stops at the south one's edge.
+		// Two the dev verb put 0.051 m apart, just too far for the gap to be closed, are two floors: the north one's face stops at the south one's edge.
 		construction::ConstructionWorld apart;
-		for (const Ring& ring : {box(0, 0, 4000, 4000), box(0, 4020, 4000, 8000)}) {
+		for (const Ring& ring : {box(0, 0, 4000, 4000), box(0, 4051, 4000, 8000)}) {
 			const construction::CommitResult result = apart.commitFoundation(construction::test::points(ring), "Wood");
 			ASSERT_TRUE(result.ok());
 			apart.setState(result.id, FoundationState::Built);
@@ -326,15 +326,17 @@ namespace {
 		const Box face = boxIn(worldview::buildFloorView(buildOf(pair[0], 24.0F)), faceColor(kSouth));
 		ASSERT_FALSE(face.empty());
 		EXPECT_NEAR(face.minY, 4.0F, 1e-4F);
-		EXPECT_NEAR(face.maxY, 4.02F, 1e-4F);
+		EXPECT_NEAR(face.maxY, 4.051F, 1e-4F);
 	}
 
 	TEST_F(FloorViewTest, CourtyardNorthSideOnly) {
 		// Four round a 4 by 4 m courtyard: within it only its north side, the south edge of the north foundation,
 		// has a face. The group's own south edge has the other.
-		for (const Ring& ring : {box(0, 0, 12000, 4000), box(0, 8000, 12000, 12000), box(0, 4000, 4000, 8000), box(8000, 4000, 12000, 8000)}) {
+		for (const Ring& ring : {box(0, 0, 12000, 4000), box(0, 8000, 12000, 12000), box(0, 4000, 4000, 8000)}) {
 			place(ring);
 		}
+		// Of one material the four would close round open ground, which is refused.
+		place(box(8000, 4000, 12000, 8000), FoundationState::Built, "Stone");
 		const FloorView view = viewAt(24.0F);
 		EXPECT_EQ(view.faceEdges, 2U);
 		EXPECT_EQ(view.seams, 4U);

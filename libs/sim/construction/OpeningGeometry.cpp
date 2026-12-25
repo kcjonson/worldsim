@@ -25,7 +25,7 @@ namespace construction {
 			if (v0 == nullptr || v1 == nullptr) {
 				return 0.0;
 			}
-			const geometry::Vec2i64 run = millimetersBetween(v0->point, v1->point);
+			const geometry::Vec2i64 run = v1->millimeters - v0->millimeters;
 			const auto				dx = static_cast<double>(run.x);
 			const auto				dy = static_cast<double>(run.y);
 			return std::sqrt(dx * dx + dy * dy);
@@ -36,8 +36,10 @@ namespace construction {
 		struct WallIndex {
 			std::unordered_map<SegmentId, const WallSegment*> segments;
 			std::unordered_map<VertexId, const Vertex*>		  vertices;
+			const ConstructionWorld&						  world;
 
-			explicit WallIndex(const ConstructionWorld& world) {
+			explicit WallIndex(const ConstructionWorld& indexed)
+				: world(indexed) {
 				segments.reserve(world.segments().size());
 				for (const WallSegment& wall : world.segments()) {
 					segments.emplace(wall.id, &wall);
@@ -64,10 +66,12 @@ namespace construction {
 			const Vertex*	   v0 = index.vertex(wall.v0);
 			const Vertex*	   v1 = index.vertex(wall.v1);
 			const std::int64_t half = halfThicknessMm(wall);
-			if (v0 == nullptr || v1 == nullptr || half <= 0 || !frame.reaches(v0->point) || !frame.reaches(v1->point)) {
+			if (v0 == nullptr || v1 == nullptr || half <= 0) {
 				return std::nullopt;
 			}
-			return geometry::WallSegment{frame.millimeters(v0->point), frame.millimeters(v1->point), half};
+			const std::optional<geometry::Vec2i64> start = inFrame(frame, index.world, *v0);
+			const std::optional<geometry::Vec2i64> end = inFrame(frame, index.world, *v1);
+			return start && end ? std::optional<geometry::WallSegment>({*start, *end, half}) : std::nullopt;
 		}
 
 		// A stored wall with its place in the frame it is worked in.
@@ -129,13 +133,13 @@ namespace construction {
 		}
 
 		// The trims of `wall`'s band at its v0 and v1 ends that openingRange measures from
-		// (OpeningGeometry.h): the larger of the drawn graph's and nav's built graph's, worked in the frame at its v0.
+		// (OpeningGeometry.h): the larger of the drawn graph's and nav's built graph's, worked in its structure's frame.
 		Trims openingTrims(const WallIndex& index, const WallSegment& wall) {
 			const Vertex* v0 = index.vertex(wall.v0);
 			if (v0 == nullptr) {
 				return Trims{0, 0};
 			}
-			const world::Frame						   frame = world::Frame::at(v0->point);
+			const world::Frame						   frame = index.world.structureFrame(v0->structure);
 			const std::optional<geometry::WallSegment> own = drawnWall(index, frame, wall);
 			if (!own) {
 				return Trims{0, 0};
@@ -221,8 +225,8 @@ namespace construction {
 				before.push_back(member.drawn);
 				continue;
 			}
-			const auto endsAt = [&index, &wall = *member.wall](const world::WorldPoint& lineEnd) {
-				return index.vertex(wall.v0)->point == lineEnd || index.vertex(wall.v1)->point == lineEnd;
+			const auto endsAt = [&index, &wall = *member.wall](const geometry::Vec2i64& lineEnd) {
+				return index.vertex(wall.v0)->millimeters == lineEnd || index.vertex(wall.v1)->millimeters == lineEnd;
 			};
 			walls.push_back(member.drawn);
 			pieces.push_back(endsAt(member.wall->lineStart) && endsAt(member.wall->lineEnd) ? Piece::WholeWall : Piece::OfALongerWall);
@@ -349,7 +353,7 @@ namespace construction {
 		}
 
 		double lengthOf(const ConstructionWorld& world, const WallSegment& segment) {
-			const geometry::Vec2i64 run = millimetersBetween(world.getVertex(segment.v0)->point, world.getVertex(segment.v1)->point);
+			const geometry::Vec2i64 run = world.getVertex(segment.v1)->millimeters - world.getVertex(segment.v0)->millimeters;
 			return std::hypot(static_cast<double>(run.x), static_cast<double>(run.y));
 		}
 	} // namespace

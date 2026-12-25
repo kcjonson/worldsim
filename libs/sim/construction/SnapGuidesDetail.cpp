@@ -275,7 +275,7 @@ namespace construction::snap_guides {
 		};
 
 		for (const Foundation& foundation : context.world->foundations()) {
-			const std::optional<geometry::Ring> inReach = inFrame(*context.frame, foundation.ring);
+			const std::optional<geometry::Ring> inReach = inFrame(*context.frame, *context.world, foundation);
 			const std::size_t					count = foundation.ring.size();
 			if (!inReach || distanceToBounds(context.cursor, *inReach) > range) {
 				order += count;
@@ -309,7 +309,7 @@ namespace construction::snap_guides {
 
 		if (wallTool) {
 			for (const Vertex& vertex : context.world->vertices()) {
-				const std::optional<geometry::Vec2i64> vertexInReach = inFrame(*context.frame, vertex.point);
+				const std::optional<geometry::Vec2i64> vertexInReach = inFrame(*context.frame, *context.world, vertex);
 				if (!vertexInReach) {
 					++order;
 					continue;
@@ -377,7 +377,7 @@ namespace construction::snap_guides {
 		};
 
 		for (const Foundation& foundation : context.world->foundations()) {
-			const std::optional<geometry::Ring> inReach = inFrame(*context.frame, foundation.ring);
+			const std::optional<geometry::Ring> inReach = inFrame(*context.frame, *context.world, foundation);
 			const std::size_t					count = foundation.ring.size();
 			if (!inReach || distanceToBounds(context.cursor, *inReach) > range) {
 				order += count;

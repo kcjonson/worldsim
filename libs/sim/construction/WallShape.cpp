@@ -154,11 +154,11 @@ namespace construction {
 			std::vector<geometry::WallSegment> usableSegments;
 			for (std::size_t index = 0; index < records.size(); ++index) {
 				const WallSegment& record = records[index];
-				const Vertex*	   start = world.getVertex(record.v0);
-				const Vertex*	   end = world.getVertex(record.v1);
+				const auto		   start = vertexInFrame(frame, world, record.v0);
+				const auto		   end = vertexInFrame(frame, world, record.v1);
 				const std::int64_t half = halfThicknessMm(record);
-				if (start != nullptr && end != nullptr && half > 0 && structure.holdsWall(record.id)) {
-					const geometry::WallSegment wall{frame.millimeters(start->point), frame.millimeters(end->point), half};
+				if (start && end && half > 0 && structure.holdsWall(record.id)) {
+					const geometry::WallSegment wall{*start, *end, half};
 					if (wall.a != wall.b) {
 						usable.push_back(index);
 						usableSegments.push_back(wall);

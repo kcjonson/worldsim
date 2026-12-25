@@ -96,7 +96,7 @@ namespace {
 
 		ecs::EntityID install(const char* defName, glm::vec2 at, float turnRadians = 0.0F) {
 			const ecs::EntityID entity = world.createEntity();
-			ecs::setPosition(world, entity, world::WorldPoint{} + at);
+			ecs::setPosition(world, entity, world::test::origin() + at);
 			world.addComponent<ecs::Rotation>(entity, ecs::Rotation{turnRadians});
 			world.addComponent<ecs::Appearance>(entity, ecs::Appearance{defName});
 			refresh();
@@ -229,13 +229,13 @@ TEST_F(ItemClearanceTest, ClearancesMayOverlap) {
 // is not tested against its own target.
 TEST_F(ItemClearanceTest, APendingTargetRefusesLikeAnInstalledItem) {
 	const ecs::EntityID crate = world.createEntity();
-	ecs::setPosition(world, crate, world::WorldPoint{} + glm::vec2{2.0F, 2.0F});
+	ecs::setPosition(world, crate, world::test::origin() + glm::vec2{2.0F, 2.0F});
 	world.addComponent<ecs::Appearance>(crate, ecs::Appearance{kBox});
 	world.addComponent<ecs::Packaged>(crate, ecs::Packaged{});
 	refresh();
 	EXPECT_EQ(refusal(kBox, {2.0F, 2.0F}), std::nullopt);
 
-	world.getComponent<ecs::Packaged>(crate)->targetPosition = world::WorldPoint{} + glm::vec2{30.0F, 30.0F};
+	world.getComponent<ecs::Packaged>(crate)->targetPosition = world::test::origin() + glm::vec2{30.0F, 30.0F};
 	refresh();
 	EXPECT_EQ(refusal(kBox, {30.2F, 30.0F}), PlacementRefusal::OverlapsItem);
 	EXPECT_EQ(bodyRefusal(items, landing, {}, held(kBox, {30.2F, 30.0F}), crate), std::nullopt) << "its own target";
@@ -352,15 +352,15 @@ TEST_F(ItemClearanceTest, AnItemOnTheCutRefusesItAndThePartBeingRemovedRefusesAn
 			.ok()
 	) << "with no item index nothing refuses it";
 
-	ecs::setPosition(world, box, world::WorldPoint{} + glm::vec2{3.0F, 3.0F});
+	ecs::setPosition(world, box, world::test::origin() + glm::vec2{3.0F, 3.0F});
 	refresh();
 	const FoundationModifyResult cut = validator.validateModify(floor.id, cornerCut, true, nullptr);
 	ASSERT_TRUE(cut.ok()) << validationReason(cut.validation.code);
 
 	const ecs::EntityID crate = world.createEntity();
-	ecs::setPosition(world, crate, world::WorldPoint{} + glm::vec2{1.0F, 1.0F});
+	ecs::setPosition(world, crate, world::test::origin() + glm::vec2{1.0F, 1.0F});
 	world.addComponent<ecs::Appearance>(crate, ecs::Appearance{kBox});
-	world.addComponent<ecs::Packaged>(crate, ecs::Packaged{world::WorldPoint{} + glm::vec2{9.0F, 3.0F}});
+	world.addComponent<ecs::Packaged>(crate, ecs::Packaged{world::test::origin() + glm::vec2{9.0F, 3.0F}});
 	refresh();
 	EXPECT_EQ(validator.validateModify(floor.id, cornerCut, true, nullptr).validation.code, ValidationCode::ItemInstalledThere)
 		<< "a pending install target too";

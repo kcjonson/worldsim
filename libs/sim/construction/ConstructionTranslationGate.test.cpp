@@ -98,7 +98,7 @@ namespace construction {
 
 		// One build's pieces, by id, so a trace names them by their place in the build whatever ids the store gave.
 		struct Build {
-			world::Frame			  frame = world::Frame::at(world::WorldPoint{});
+			world::Frame			  frame = world::Frame::at(world::test::origin());
 			FoundationId			  west = kInvalidFoundation;
 			FoundationId			  east = kInvalidFoundation;
 			std::vector<std::int64_t> statuses;
@@ -160,7 +160,7 @@ namespace construction {
 				// A partition across the west room, splitting its south and north walls.
 				wall(turned(-kSide * 0.5, in), turned(-kSide * 0.5, kSide - in), west.id);
 				for (const WallSegment& segment : store.segments()) {
-					if (frame.reaches(segment.lineStart)) {
+					if (frame.reaches(store.getVertex(segment.v0)->point)) {
 						store.setSegmentState(segment.id, FoundationState::Built);
 					}
 				}
@@ -190,7 +190,7 @@ namespace construction {
 				EXPECT_TRUE(removal.ok());
 
 				// An extension onto the west floor's north side, which commitExtension merges with the floor
-				// (unionSharingStretch) in the extension's frame.
+				// (unionOfTouching) in the extension's frame.
 				const CommitResult extension = store.commitExtension(
 					built.west, frame.ring(Ring{turned(-kSide, 0), turned(-kSide, -kSide * 0.5), turned(-kSide * 0.5, -kSide * 0.5), turned(-kSide * 0.5, 0)})
 				);
@@ -202,7 +202,7 @@ namespace construction {
 				const Vec2i64 wallStart = judged.millimeters(frame.point(turned(-kSide * 0.25, inset())));
 				const Vec2i64 wallEnd = judged.millimeters(frame.point(turned(-kSide * 0.25, kSide * 0.5)));
 				trace.add(static_cast<std::int64_t>(validator.validateWallPoint({wallStart}, wallEnd, thickness, built.west).code));
-				trace.add(static_cast<std::int64_t>(validator.validateRing(judged.millimeters(frame.ring(Ring{turned(-kSide * 0.5, kSide * 0.5), turned(kSide * 2, kSide * 0.5), turned(kSide * 2, kSide * 2), turned(-kSide * 0.5, kSide * 2)}))).code));
+				trace.add(static_cast<std::int64_t>(validator.validateRing(judged.millimeters(frame.ring(Ring{turned(-kSide * 0.5, kSide * 0.5), turned(kSide * 2, kSide * 0.5), turned(kSide * 2, kSide * 2), turned(-kSide * 0.5, kSide * 2)})), "Wood").code));
 			}
 
 			// Everything one build stores and derives, read where the game reads it and traced in its own frame's
@@ -223,9 +223,10 @@ namespace construction {
 					}
 				}
 				for (const WallSegment& segment : store.segments()) {
-					if (mine(segment.lineStart)) {
-						trace.add(frame.millimeters(segment.lineStart));
-						trace.add(frame.millimeters(segment.lineEnd));
+					if (mine(store.getVertex(segment.v0)->point)) {
+						const std::optional<WallInFrame> wall = inFrame(frame, store, segment);
+						trace.add(wall->lineStart);
+						trace.add(wall->lineEnd);
 						trace.add(built.foundationIndex(segment.hostFoundation));
 					}
 				}
@@ -247,12 +248,13 @@ namespace construction {
 				const auto& registry = assets::ConstructionRegistry::Get();
 				std::size_t structures = 0;
 				for (const StructureGroup& structure : store.structures()) {
-					if (!mine(structure.anchor)) {
+					const world::WorldPoint first = store.get(structure.foundations.front())->ring.front();
+					if (!mine(first)) {
 						continue;
 					}
 					++structures;
 					const world::Frame& at = structure.frame;
-					trace.add(frame.millimeters(structure.anchor));
+					trace.add(frame.millimeters(first));
 					for (const WallGraphShape& shape : wallGraphShapes(store, structure, 0.2)) {
 						for (const geometry::OutlineEdge& edge : shape.footprint) {
 							trace.add(here(at, edge.from));
@@ -298,7 +300,7 @@ namespace construction {
 				trace.add(static_cast<std::int64_t>(structures));
 				for (const Opening& opening : store.openings()) {
 					const StructureGroup* structure = store.structureOfWall(opening.segment);
-					if (structure != nullptr && mine(structure->anchor)) {
+					if (structure != nullptr && mine(store.get(structure->foundations.front())->ring.front())) {
 						trace.add(hereRing(structure->frame, openingFootprint(store, structure->frame, opening)));
 					}
 				}
@@ -342,7 +344,7 @@ namespace construction {
 					}
 				}
 				for (const WallSegment& segment : store.segments()) {
-					if (!mine(segment.lineStart)) {
+					if (!mine(store.getVertex(segment.v0)->point)) {
 						continue;
 					}
 					const WallClosure closure(store, segment.id);
@@ -443,21 +445,53 @@ namespace construction {
 		}
 	}
 
-	// A structure spans no more than the frame reach less a chunk: a wall that would stretch one past it is refused,
-	// whether it alone or the structure it joins is too large, and a piece out on its own is a structure of its own.
-	TEST_F(ConstructionTranslationGateTest, AStructureLargerThanItsSpanIsRefused) {
+	// A structure holds what is within its reach of its frame's origin. A piece near it and past that is a structure of
+	// its own, and one no frame at its own corner could hold is refused.
+	TEST_F(ConstructionTranslationGateTest, APiecePastAStructuresReachIsAnother) {
 		const world::Frame frame = world::Frame::at(world::test::origin({world::Sheet::Main, 3, 2}));
-		const std::int64_t span = structureSpanMillimeters();
 		const auto		   at = [&frame](std::int64_t eastMillimeters) { return frame.point(Vec2i64{eastMillimeters, 0}); };
+		const std::int64_t reach = 2'000'000;
+		const auto		   wall = [&](ConstructionWorld& store, std::int64_t from, std::int64_t to) {
+			return store.commitSegment(at(from), at(to), "Wood", "Standard", kInvalidFoundation, 0).status;
+		};
+		ConstructionWorld store;
+		EXPECT_EQ(wall(store, 0, reach + 1), SegmentStatus::StructureTooLarge);
+		EXPECT_TRUE(store.structures().empty());
+		ASSERT_EQ(wall(store, 0, reach), SegmentStatus::Ok);
+		ASSERT_EQ(store.structures().size(), 1U);
+		ASSERT_EQ(wall(store, reach, reach + 10'000), SegmentStatus::Ok) << "goes on from the first wall's end";
+		ASSERT_EQ(store.structures().size(), 2U);
+		EXPECT_EQ(store.structures().back().frame, world::Frame::at(at(reach)));
+		EXPECT_EQ(store.vertices().size(), 4U) << "walls on no foundation, as only a test places them, share no vertex across structures";
+	}
+
+	// A structure keeps its frame and its numbers whatever is built near it later, the oldest of those that come to touch
+	// the same, and goes when its last piece does.
+	TEST_F(ConstructionTranslationGateTest, AStructureKeepsItsFrameForItsWholeLife) {
+		const world::Frame frame = world::Frame::at(world::test::origin({world::Sheet::Main, 3, 2}));
+		const auto		   square = [](std::int64_t west, std::int64_t side) {
+			return Ring{{west, 0}, {west + side, 0}, {west + side, side}, {west, side}};
+		};
 		ConstructionWorld  store;
-		EXPECT_EQ(store.commitSegment(at(0), at(span + 1), "Wood", "Standard", kInvalidFoundation, 0).status, SegmentStatus::StructureTooLarge);
-		ASSERT_TRUE(store.commitSegment(at(0), at(span / 2 + 1000), "Wood", "Standard", kInvalidFoundation, 0).ok());
-		EXPECT_EQ(
-			store.commitSegment(at(span / 2 + 1000), at(span + 2000), "Wood", "Standard", kInvalidFoundation, 0).status, SegmentStatus::StructureTooLarge
-		) << "joins the first wall, and the two together are over the span";
-		ASSERT_TRUE(store.commitSegment(at(span / 2 + 200'000), at(span + 2000), "Wood", "Standard", kInvalidFoundation, 0).ok())
-			<< "far enough off the first to be a structure of its own";
-		EXPECT_EQ(store.structures().size(), 2U);
+		const FoundationId west = store.commitFoundation(frame, square(0, 10'000), "Wood").id;
+		const FoundationId east = store.commitFoundation(frame.ring(square(700'000, 10'000)), "Wood").id;
+		ASSERT_EQ(store.structures().size(), 2U) << "begun too far apart to be one";
+		EXPECT_FALSE(store.structureOfFoundation(east)->frame == frame);
+		const Ring westNumbers = store.get(west)->ringMillimeters;
+
+		// A floor between them reaches both, and they are one from then on, in the older's frame.
+		const FoundationId between = store.commitFoundation(frame, Ring{{10'000, 0}, {700'000, 0}, {700'000, 10'000}, {10'000, 10'000}}, "Wood").id;
+		EXPECT_EQ(store.get(between)->structure, store.get(west)->structure);
+		EXPECT_EQ(store.get(between)->ringMillimeters, (Ring{{10'000, 0}, {700'000, 0}, {700'000, 10'000}, {10'000, 10'000}}));
+		ASSERT_EQ(store.structures().size(), 1U) << "two begun apart become one when they touch";
+		EXPECT_EQ(store.get(west)->ringMillimeters, westNumbers);
+		EXPECT_EQ(store.get(east)->ringMillimeters, square(700'000, 10'000));
+		EXPECT_EQ(store.frameAt(frame.point(Vec2i64{705'000, 5'000})), frame) << "over the east floor";
+
+		ASSERT_TRUE(store.removeFoundation(west));
+		EXPECT_EQ(store.structures().front().frame, frame) << "its first piece gone, the frame stands";
+		ASSERT_TRUE(store.removeFoundation(between));
+		EXPECT_EQ(store.structures().size(), 1U);
 	}
 
 } // namespace construction
