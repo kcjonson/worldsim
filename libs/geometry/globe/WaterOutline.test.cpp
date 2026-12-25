@@ -1,7 +1,5 @@
 #include "WaterOutline.h"
 
-#include "../contour/CatmullRom.h"
-#include "../contour/Stroke.h"
 #include "Frame.h"
 #include "PlacePredicates.h"
 #include "PlaceSamples.test.h"
@@ -354,50 +352,93 @@ namespace geometry::globe {
 			};
 		}
 
-		// Strings segments into chains and strokes them with the game's own curve and banks, a stretch at a time.
+		struct MiddlePoint {
+			Point  at;
+			double halfWidth;
+		};
+
+		// A centripetal Catmull-Rom curve through the points, sampled about every half metre.
+		std::vector<MiddlePoint> curveThrough(const std::vector<MiddlePoint>& points) {
+			std::vector<MiddlePoint> out;
+			for (std::size_t i = 0; i + 1 < points.size(); ++i) {
+				const Point& from = points[i].at;
+				const Point& to = points[i + 1].at;
+				const Point	 before = i > 0 ? points[i - 1].at : from * 2.0 - to;
+				const Point	 after = i + 2 < points.size() ? points[i + 2].at : to * 2.0 - from;
+				const double knotFrom = std::sqrt(glm::distance(before, from));
+				const double knotTo = knotFrom + std::sqrt(glm::distance(from, to));
+				const double knotAfter = knotTo + std::sqrt(glm::distance(to, after));
+				const int	 steps = std::max(1, static_cast<int>(std::ceil(glm::distance(from, to) / 0.5)));
+				for (int step = 0; step < steps; ++step) {
+					const double share = static_cast<double>(step) / steps;
+					const double knot = knotFrom + share * (knotTo - knotFrom);
+					const Point	 first = glm::mix(before, from, knot / knotFrom);
+					const Point	 second = glm::mix(from, to, share);
+					const Point	 third = glm::mix(to, after, (knot - knotTo) / (knotAfter - knotTo));
+					const Point	 lower = glm::mix(first, second, knot / knotTo);
+					const Point	 upper = glm::mix(second, third, (knot - knotFrom) / (knotAfter - knotFrom));
+					out.push_back({glm::mix(lower, upper, share), glm::mix(points[i].halfWidth, points[i + 1].halfWidth, share)});
+				}
+			}
+			out.push_back(points.back());
+			return out;
+		}
+
+		// Strings segments into chains and lays each out as a curve with banks, a stretch at a time and round at its ends.
 		void addGameRivers(std::vector<GameSegment> segments, Water& water) {
 			const auto fromOf = [](const GameSegment& segment) {
-				return Vec2d{segment.fromEast, segment.fromNorth};
+				return Point{segment.fromEast, segment.fromNorth};
 			};
 			const auto toOf = [](const GameSegment& segment) {
-				return Vec2d{segment.toEast, segment.toNorth};
+				return Point{segment.toEast, segment.toNorth};
 			};
 			while (!segments.empty()) {
 				const auto first = std::ranges::find_if(segments, [&](const GameSegment& segment) {
 					return std::ranges::none_of(segments, [&](const GameSegment& other) { return toOf(other) == fromOf(segment); });
 				});
 				ASSERT_NE(first, segments.end());
-				std::vector<Vec2d>	points{fromOf(*first)};
-				std::vector<double> halfWidths{first->halfWidthFrom};
+				std::vector<MiddlePoint> points{{fromOf(*first), first->halfWidthFrom}};
 				for (auto at = first; at != segments.end();
-					 at = std::ranges::find_if(segments, [&](const GameSegment& segment) { return fromOf(segment) == points.back(); })) {
-					points.push_back(toOf(*at));
-					halfWidths.push_back(at->halfWidthTo);
+					 at = std::ranges::find_if(segments, [&](const GameSegment& segment) { return fromOf(segment) == points.back().at; })) {
+					points.push_back({toOf(*at), at->halfWidthTo});
 					segments.erase(at);
 				}
 
-				std::vector<Vec2d>	middle;
-				std::vector<double> half;
-				for (const CenterlineSample& sample : sampleCatmullRom(points, halfWidths, 0.5)) {
-					middle.push_back(sample.position);
-					half.push_back(sample.halfWidthM);
-				}
+				const std::vector<MiddlePoint> middle = curveThrough(points);
+				const std::size_t			   last = middle.size() - 1;
+				const auto					   aheadAt = [&](std::size_t i) {
+					  const Point in = i > 0 ? glm::normalize(middle[i].at - middle[i - 1].at) : Point{0.0, 0.0};
+					  const Point out = i < last ? glm::normalize(middle[i + 1].at - middle[i].at) : Point{0.0, 0.0};
+					  return glm::normalize(in + out);
+				};
+				// The bank `turn` round from straight ahead, to the millimetre.
+				const auto bankAt = [&](std::size_t i, double turn) {
+					const Point ahead = aheadAt(i);
+					const Point off = ahead * std::cos(turn) + Point{-ahead.y, ahead.x} * std::sin(turn);
+					return glm::floor((middle[i].at + off * middle[i].halfWidth) * 1000.0 + 0.5) / 1000.0;
+				};
+				constexpr double kQuarter = std::numbers::pi / 2.0;
+				const auto		 addEnd = [&](Loop& loop, std::size_t i, double turn) {
+					  const int steps = std::max(2, static_cast<int>(std::ceil(2.0 * kQuarter * middle[i].halfWidth / 0.5)));
+					  for (int step = 1; step < steps; ++step) {
+						  loop.push_back(bankAt(i, turn + 2.0 * kQuarter * step / steps));
+					  }
+				};
 				constexpr std::size_t kStretch = 16;
-				for (std::size_t start = 0; start + 1 < middle.size(); start += kStretch) {
-					const std::size_t end = std::min(start + kStretch, middle.size() - 1);
-					const auto		  part = std::span(half).subspan(start, end - start + 1);
-					const Ring		  ring = strokePolyline({
-							   .centerline = std::span(middle).subspan(start, end - start + 1),
-							   .leftOffsetM = part,
-							   .rightOffsetM = part,
-							   .startCap = start == 0 ? StrokeCap::Round : StrokeCap::Butt,
-							   .endCap = end + 1 == middle.size() ? StrokeCap::Round : StrokeCap::Butt,
-							   .startNormal = strokeNormal(middle, start),
-							   .endNormal = strokeNormal(middle, end),
-					   });
+				for (std::size_t start = 0; start < last; start += kStretch) {
+					const std::size_t end = std::min(start + kStretch, last);
 					Loop			  loop;
-					for (const Vec2i64& corner : ring) {
-						loop.push_back(Point(static_cast<double>(corner.x), static_cast<double>(corner.y)) / 1000.0);
+					for (std::size_t i = start; i <= end; ++i) {
+						loop.push_back(bankAt(i, -kQuarter));
+					}
+					if (end == last) {
+						addEnd(loop, last, -kQuarter);
+					}
+					for (std::size_t i = end + 1; i-- > start;) {
+						loop.push_back(bankAt(i, kQuarter));
+					}
+					if (start == 0) {
+						addEnd(loop, 0, kQuarter);
 					}
 					water.push_back({loop});
 				}

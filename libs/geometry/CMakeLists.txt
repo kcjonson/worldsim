@@ -8,13 +8,6 @@ add_library(geometry
     offset/WallOffset.cpp
     offset/WallPrism.cpp
     boolean/RingBoolean.cpp
-    contour/CatmullRom.cpp
-    contour/ClipRing.cpp
-    contour/MarchingSquares.cpp
-    contour/RingPins.cpp
-    contour/Smoothing.cpp
-    contour/Stroke.cpp
-    contour/WarpField.cpp
     globe/Arrangement.cpp
     globe/ConstrainedDelaunay.cpp
     globe/CornerView.cpp
