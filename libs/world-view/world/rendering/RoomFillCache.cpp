@@ -36,7 +36,7 @@ namespace worldview {
 		glm::vec2					   high{std::numeric_limits<float>::lowest()};
 		const world::Footing footing = camera.ground().footing(fill.origin);
 		for (const glm::vec2& corner : corners) {
-			const glm::vec2 onScreen = camera.worldToScreen(footing, fill.origin + corner, viewportWidth, viewportHeight, pixelsPerMeter);
+			const glm::vec2 onScreen = camera.worldToScreen(footing, fill.placeOf(corner), viewportWidth, viewportHeight, pixelsPerMeter);
 			low = glm::min(low, onScreen);
 			high = glm::max(high, onScreen);
 		}
@@ -55,17 +55,16 @@ namespace worldview {
 		screen.reserve(fill.mesh.vertices.size());
 		const world::Footing footing = camera.ground().footing(fill.origin);
 		for (const cedar::Vec2& vertex : fill.mesh.vertices) {
-			screen.push_back(camera.worldToScreen(footing, fill.origin + vertex, viewportWidth, viewportHeight, pixelsPerMeter));
+			screen.push_back(camera.worldToScreen(footing, fill.placeOf(vertex), viewportWidth, viewportHeight, pixelsPerMeter));
 		}
 	}
 
 	void RoomFillCache::sync(const std::vector<RoomRecord>& rooms) {
 		for (const RoomRecord& room : rooms) {
-			const world::WorldPoint origin = room.frame.point(room.ring.front());
 			const auto [entry, added] = fills.try_emplace(room.roomId);
 			RoomFill& fill = entry->second;
-			if (added || fill.origin != origin || fill.ring != room.ring || fill.holes != room.holes) {
-				tessellate(room, origin, fill);
+			if (added || !(fill.frame == room.frame) || fill.ring != room.ring || fill.holes != room.holes) {
+				tessellate(room, fill);
 			}
 		}
 		if (fills.size() > rooms.size()) {
@@ -82,9 +81,11 @@ namespace worldview {
 		return entry == fills.end() ? nullptr : &entry->second;
 	}
 
-	void RoomFillCache::tessellate(const RoomRecord& room, const world::WorldPoint& origin, RoomFill& fill) {
+	void RoomFillCache::tessellate(const RoomRecord& room, RoomFill& fill) {
 		++tessellations;
-		fill.origin = origin;
+		fill.frame = room.frame;
+		fill.inFrame = glm::dvec2(static_cast<double>(room.ring.front().x), static_cast<double>(room.ring.front().y)) * 0.001;
+		fill.origin = room.frame.point(room.ring.front());
 		fill.ring = room.ring;
 		fill.holes = room.holes;
 		fill.mesh.clear();
