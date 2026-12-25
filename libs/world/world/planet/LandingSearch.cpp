@@ -24,7 +24,7 @@
 #include <map>
 #include <numbers>
 #include <queue>
-#include <set>
+#include <stop_token>
 #include <tuple>
 #include <utility>
 
@@ -49,9 +49,13 @@ namespace world {
 		// The water of the chunks one search has been through, which is what the ground there will have.
 		class MadeGround {
 		  public:
-			explicit MadeGround(const PlanetGround& planet)
+			MadeGround(const PlanetGround& planet, std::stop_token stopToken)
 				: ground(planet),
-				  borders(*planet.chunks()) {}
+				  borders(*planet.chunks()),
+				  stop(std::move(stopToken)) {}
+
+			// Making the ground is what takes the time, so each search asks before every chunk of it.
+			bool isStopped() const { return stop.stop_requested(); }
 
 			const PlanetGround&			   planet() const { return ground; }
 			const geometry::globe::Planet& sphere() const { return ground.water().planet(); }
@@ -117,6 +121,7 @@ namespace world {
 
 			const PlanetGround&				  ground;
 			globe::ChunkBorders				  borders;
+			std::stop_token					  stop;
 			std::map<globe::ChunkName, Chunk> made;
 		};
 
@@ -147,13 +152,20 @@ namespace world {
 							.around({.middle = frame.up(), .reachMeters = (radius + kReachMeters) * std::numbers::sqrt2 + 1.0})
 							.ponds;
 				for (const globe::ChunkNear& near : made.chunksNear(outline, kReachMeters)) {
+					if (made.isStopped()) {
+						return;
+					}
 					for (const ShoreLink& shore : made.shores(near.name)) {
 						addShore(near.name, shore);
 					}
 				}
 			}
 
+			// Empty too once stopped.
 			std::optional<WatersideDrop> best() {
+				if (made.isStopped()) {
+					return std::nullopt;
+				}
 				std::array<std::vector<Choice>, kKinds> clear;
 				std::array<std::vector<Choice>, kKinds> narrow;
 				std::vector<Choice>						open;
@@ -364,7 +376,8 @@ namespace world {
 				(tileToward(world, spotAt(middle)) == land ? inside : outside) = middle;
 			}
 			const double last = std::min(inside + static_cast<double>(kBiomeBlendMeters), whole);
-			for (double meters = std::max(inside - static_cast<double>(kBiomeBlendMeters), 0.0); meters <= last; meters += kStepMeters) {
+			for (double meters = std::max(inside - static_cast<double>(kBiomeBlendMeters), 0.0); meters <= last && !made.isStopped();
+				 meters += kStepMeters) {
 				const Place				   place = placeToward(made.sphere(), spotAt(meters));
 				const std::optional<Biome> biome = made.isInsideWater(place) ? made.biomeOfWater(place) : std::nullopt;
 				if (biome && isWater(*biome)) {
@@ -419,32 +432,91 @@ namespace world {
 			WatersideDrop drop;
 		};
 
-		// The nearest tile with dry ground, on the side the pick is.
-		std::optional<Ashore> goAshore(MadeGround& made, const glm::dvec3& pick) {
-			const GeneratedWorld& world = made.world();
-			using Near = std::pair<double, TileId>;
-			std::priority_queue<Near, std::vector<Near>, std::greater<>> waiting;
-			std::set<TileId>											 seen;
-			const auto													 add = [&](TileId tile) {
-				  if (seen.insert(tile).second) {
-					  waiting.emplace(-glm::dot(middleOf(world, tile), pick), tile);
-				  }
-			};
-			add(tileToward(world, pick));
-			while (!waiting.empty()) {
-				const TileId tile = waiting.top().second;
-				waiting.pop();
-				if (!isUnderWater(made.planet(), tile)) {
-					const Place anchor = shoreAnchor(made, tile, pick, isBiomeWater).value_or(middlePlaceOf(made, tile));
-					const auto	drop =
-						 isUnbuildable(world, unitToward(anchor)) ? std::nullopt : DropSearch(made, anchor, kSpawnSearchRadiusMeters).best();
-					if (drop) {
-						return Ashore{.origin = anchor, .tile = tile, .drop = *drop};
+		// The tiles that aren't under water, nearest a spot first, and by their numbers where two are as near. The grid is taken a
+		// square of tiles at a time, so none is looked at in a square farther off than the tile asked for.
+		class DryTilesByDistance {
+		  public:
+			DryTilesByDistance(const MadeGround& ground, const glm::dvec3& spot)
+				: made(ground),
+				  grid(*ground.world().grid),
+				  from(spot),
+				  perSide(grid.subdivision()) {
+				const double reach = kSquareTiles * kWidestTileStep / perSide;
+				for (TileId rhombus = 0; rhombus < kRhombi; ++rhombus) {
+					for (TileId row = 0; row < perSide; row += kSquareTiles) {
+						for (TileId column = 0; column < perSide; column += kSquareTiles) {
+							const TileId corner = (rhombus * perSide + row) * perSide + column;
+							const TileId middle = (rhombus * perSide + std::min(row + kSquareTiles / 2, perSide - 1)) * perSide +
+												  std::min(column + kSquareTiles / 2, perSide - 1);
+							waiting.push({.distance = distanceTo(middle) - reach, .isTile = false, .tile = corner});
+						}
 					}
 				}
-				std::array<TileId, 6> around{};
-				const std::uint32_t	  count = world.grid->neighbors(tile, around);
-				std::for_each(around.begin(), around.begin() + count, add);
+				add(grid.northPole());
+				add(grid.southPole());
+			}
+
+			// Empty too once stopped.
+			std::optional<TileId> next() {
+				while (!waiting.empty() && !made.isStopped()) {
+					const Near nearest = waiting.top();
+					waiting.pop();
+					if (nearest.isTile) {
+						return nearest.tile;
+					}
+					const TileId rows = std::min(kSquareTiles, perSide - nearest.tile / perSide % perSide);
+					const TileId columns = std::min(kSquareTiles, perSide - nearest.tile % perSide);
+					for (TileId row = 0; row < rows; ++row) {
+						for (TileId column = 0; column < columns; ++column) {
+							add(nearest.tile + row * perSide + column);
+						}
+					}
+				}
+				return std::nullopt;
+			}
+
+		  private:
+			static constexpr TileId kRhombi = 10;
+			static constexpr TileId kSquareTiles = 64;
+			// Between two tiles side by side, times the grid's subdivision, on a planet of radius 1: an icosahedron's edge over the
+			// distance of its faces from its middle.
+			static constexpr double kWidestTileStep = 1.3232;
+
+			struct Near {
+				double distance = 0.0; // for a square, less than any of its tiles'
+				bool   isTile = false;
+				TileId tile = kInvalidTile; // a square's first
+
+				bool operator>(const Near& other) const {
+					return std::tie(distance, isTile, tile) > std::tie(other.distance, other.isTile, other.tile);
+				}
+			};
+
+			double distanceTo(TileId tile) const { return glm::distance(middleOf(made.world(), tile), from); }
+			void   add(TileId tile) {
+				  if (!isUnderWater(made.planet(), tile)) {
+					  waiting.push({.distance = distanceTo(tile), .isTile = true, .tile = tile});
+				  }
+			}
+
+			const MadeGround&											 made;
+			const SphereGrid&											 grid;
+			glm::dvec3													 from;
+			TileId														 perSide;
+			std::priority_queue<Near, std::vector<Near>, std::greater<>> waiting;
+		};
+
+		// The nearest tile with dry ground, on the side the pick is.
+		std::optional<Ashore> goAshore(MadeGround& made, const glm::dvec3& pick) {
+			DryTilesByDistance tiles(made, pick);
+			while (const std::optional<TileId> tile = tiles.next()) {
+				const Place anchor = shoreAnchor(made, *tile, pick, isBiomeWater).value_or(middlePlaceOf(made, *tile));
+				const auto	drop = isUnbuildable(made.world(), unitToward(anchor))
+									   ? std::nullopt
+									   : DropSearch(made, anchor, kSpawnSearchRadiusMeters).best();
+				if (drop) {
+					return Ashore{.origin = anchor, .tile = *tile, .drop = *drop};
+				}
 			}
 			return std::nullopt;
 		}
@@ -525,12 +597,13 @@ namespace world {
 	} // namespace
 
 	std::optional<WatersideDrop> findWatersideDrop(const PlanetGround& ground, const Place& origin, double searchRadiusMeters) {
-		MadeGround made(ground);
+		MadeGround made(ground, {});
 		return DropSearch(made, origin, searchRadiusMeters).best();
 	}
 
-	Landing resolveLanding(const PlanetGround& ground, const BiomeProvisionTable& provisions, const Place& pick) {
-		MadeGround			  made(ground);
+	Landing
+	resolveLanding(const PlanetGround& ground, const BiomeProvisionTable& provisions, const Place& pick, const std::stop_token& stopToken) {
+		MadeGround			  made(ground, stopToken);
 		const GeneratedWorld& world = made.world();
 		const glm::dvec3	  direction = unitToward(pick);
 		const TileId		  picked = tileToward(world, direction);
@@ -630,9 +703,9 @@ namespace world {
 					if (!goOn()) {
 						return out;
 					}
-					MadeGround made(ground);
+					MadeGround made(ground, query.stopToken);
 					entry.landing = landOnTile(made, provisions, candidate.tile, middle);
-					if (!entry.landing || !entry.landing->recommended()) {
+					if (!entry.landing) {
 						entry.isDone = true;
 						continue;
 					}

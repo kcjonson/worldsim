@@ -84,7 +84,7 @@ namespace world_sim {
 	) {
 		query.stopToken = stop;
 		query.checkpoint = [&] {
-			resolveWaitingPick(ground, provisions);
+			resolveWaitingPick(stop, ground, provisions);
 		};
 		std::vector<worldgen::globe::Landing> found = world::findSuggestedLandings(ground, provisions, query);
 		{
@@ -102,11 +102,15 @@ namespace world_sim {
 					return;
 				}
 			}
-			resolveWaitingPick(ground, provisions);
+			resolveWaitingPick(stop, ground, provisions);
 		}
 	}
 
-	void LandingSiteSurvey::resolveWaitingPick(const world::PlanetGround& ground, const worldgen::BiomeProvisionTable& provisions) {
+	void LandingSiteSurvey::resolveWaitingPick(
+		const std::stop_token&				 stop,
+		const world::PlanetGround&			 ground,
+		const worldgen::BiomeProvisionTable& provisions
+	) {
 		worldgen::LatLon pick;
 		{
 			const std::scoped_lock lock(mutex);
@@ -118,7 +122,7 @@ namespace world_sim {
 			pickInProgress = true;
 		}
 		worldgen::globe::Landing landing = world::resolveLanding(
-			ground, provisions, geometry::globe::placeAtLatitudeLongitude(ground.water().planet(), pick.latDeg, pick.lonDeg)
+			ground, provisions, geometry::globe::placeAtLatitudeLongitude(ground.water().planet(), pick.latDeg, pick.lonDeg), stop
 		);
 		const std::scoped_lock lock(mutex);
 		pickInProgress = false;

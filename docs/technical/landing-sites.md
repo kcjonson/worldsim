@@ -95,7 +95,8 @@ struct WatersideDrop {
 // libs/world/world/planet/LandingSearch.h
 std::optional<WatersideDrop> findWatersideDrop(const PlanetGround& ground, const Place& origin,
                                                double searchRadiusMeters = kSpawnSearchRadiusMeters);
-Landing resolveLanding(const PlanetGround& ground, const BiomeProvisionTable& provisions, const Place& pick);
+Landing resolveLanding(const PlanetGround& ground, const BiomeProvisionTable& provisions, const Place& pick,
+                       const std::stop_token& stopToken = {});
 std::vector<Landing> findSuggestedLandings(const PlanetGround& ground, const BiomeProvisionTable& provisions,
                                            const SuggestedSiteQuery& query);
 ```
@@ -118,7 +119,7 @@ A planet tile is about 3.5 km across at n=2048, and the area a pick names is the
 
 Ties break to the lowest `TileId`. For each anchor, `findWatersideDrop` runs with the anchor as origin; the anchor is accepted when the drop is `clear` and beside a river or a lake. When no anchor passes, the landing stays at the pick and the drop is what the search there gives (clear or not), `feature` is `None`, and the water class is `Coastal` when `T` has an ocean neighbour (a water tile that is not a lake), otherwise `RainFed`. Such a landing is never recommended.
 
-**No land at the pick.** Where all the ground round the pick is under water, as in a wetland, the crew comes ashore: the landing goes to the nearest tile that isn't under water.
+**No land at the pick.** Where all the ground round the pick is under water, as in a wetland, the crew comes ashore: the landing goes to the nearest tile that isn't under water, by the distance from the pick to the tile's middle, and there to the shore on the pick's side. A wide wetland is that far to cross, thousands of kilometres on a ten-Earth planet. Where no ground anywhere is dry the pick is refused.
 
 **Near a pole.** Nobody lands on the unbuildable ground, within 50 km of a pole ([World coordinates, 8.2](./world-coordinates.md)). A pick there is refused: the landing is the pick with `refused` set, no feature and no drop, and is never recommended. The globe shows that ground before the click, under a light veil with a thin rim, whether or not suggested sites are shown. An anchor or a drop there is passed over, so the spot landed on is outside too; where there is no other, the pick is refused.
 
@@ -129,7 +130,7 @@ Why the anchors land on water:
 - **River.** A river's course goes through its tile's middle, so a landing origin there has the river through it, and the bank is well inside the 200 m search.
 - **Lake.** The shore is found on the made ground: from `T`'s middle toward the lake's, the search looks from 500 m before the line between the tiles to 500 m past it for the first of the lake's water, and the anchor is `kLakeShoreInsetMeters` back from it, on land.
 
-**Idempotent.** Resolving a landing's origin gives the same landing: a river anchor is its own tile's centre (step 1 on that tile), and a lake anchor is found again from the tile it is in. Anchors are computed from tile centres, never from the pick, so the float lat/lon the globe holds loses nothing. So a free click anywhere on a suggested site's own tile lands on that site.
+**The same anchors for every pick.** Anchors are computed from tile centres, never from the pick, so a free click anywhere on a suggested site's own tile lands on that site, unless the tile has several lakes beside it and the click is nearer another. Resolving a landing's own origin is another matter: a river's origin is its tile's centre and gives the same landing, but a lake's shore winds past the line between the tiles, so a lake landing's origin can lie on dry ground in the lake's own tile, which has no anchors, and resolves to a landing with no feature. Nothing does that: a marker click, and the start of a game, take the landing already found.
 
 ## 4. Suggested sites
 
@@ -159,9 +160,9 @@ Candidates are sorted by rank. Selection runs in rounds `r = 1, 2, ...` up to `k
 1. it is at least `kMinimumSiteSeparationDegrees` of arc from every taken site's tile centre;
 2. fewer than `r` taken sites share its biome (no limit in the final pass);
 3. fewer than `kMaximumSitesOfOneKind` taken sites share its kind (no limit in the final pass);
-4. its own tile's anchors (section 3's steps 1 and 2, nearest to its centre first) give a landing that is `recommended()` and lies on the candidate's tile.
+4. its own tile's anchors (section 3's steps 1 and 2, nearest to its centre first) give a landing, which lies on the candidate's tile and is `recommended()`, since the scan has checked the rest of the bar.
 
-Check 4 runs last and at most once per candidate (a failure is remembered). Check 3 reads the kind the scan gave a candidate until check 4 has run, and the kind its landing resolved to after: a site's kind is its resolved `feature`, so a lake candidate with a river inside the spawn search resolves as a river site (the search prefers a river) and counts as one. An unverified candidate whose scanned kind is at its limit is therefore skipped in every round before the final pass, even one that would resolve to the other kind (Decision 21). Selection stops at `query.maximumSites`. The first site taken is the best-ranked candidate whose resolution passes, so `sites[0]` is the default site. The scan checks `stopToken` every 65,536 tiles and before each resolution, calling `query.checkpoint` (when set) each time. A stop requested during the tile scan returns no sites; one requested during selection returns the sites taken so far.
+Check 4 runs last and at most once per candidate (a failure is remembered). Check 3 reads the kind the scan gave a candidate until check 4 has run, and the kind its landing resolved to after: a site's kind is its resolved `feature`, so a lake candidate with a river inside the spawn search resolves as a river site (the search prefers a river) and counts as one. An unverified candidate whose scanned kind is at its limit is therefore skipped in every round before the final pass, even one that would resolve to the other kind (Decision 21). Selection stops at `query.maximumSites`. The first site taken is the best-ranked candidate whose resolution passes, so `sites[0]` is the default site. The scan checks `stopToken` every 65,536 tiles and before each resolution, calling `query.checkpoint` (when set) each time; a resolution checks it before each chunk of ground it makes. A stop requested during the tile scan returns no sites; one requested during selection returns the sites taken so far.
 
 ### 4.3 Where it runs
 
@@ -184,7 +185,7 @@ class LandingSiteSurvey {
     };
     [[nodiscard]] std::optional<ResolvedPick> takeResolved();
 
-    void cancel(); // requests stop and joins
+    void cancel(); // requests stop and joins, within a chunk's making whatever the worker is doing
 };
 ```
 
@@ -301,8 +302,8 @@ The synthetic worlds (a block of grassland in an ocean, rivers carved across it,
 
 - **Bar** (`LandingSearch.test.cpp`). A river tile passes with food, wood, and livable temperatures, and fails with each one taken away in turn (no wood; no food; a mild mean with a coldest season below -15 degrees Celsius). A dry, cold, rain-fed tile rates Harsh.
 - **Provisions** (`BiomeProvisions.test.cpp`, in `assets-tests`). `biomeProvisionsFromDefinitions` on registered test definitions: an edible-yield clumped bush counts its mean clump in its biome's food, a tree whose yield item declares the `wood` group counts as wood, an item merely named Wood and a stick yield do not, and a `near="Mud"` entry counts not at all.
-- **Landing search** (`LandingSearch.test.cpp`, in `world-tests`). Every landing is checked against the chunks as the game makes them, not as the search does: the drop is dry, the nearest shore is 27 to 33 m off, and its water is the feature's. By rivers from the equator to 51 km from a pole, by lakes at four latitudes and on planets of a tenth, one, and ten Earth radii, just off a lake's tile, where ponds are thick, and for each suggested site; a pick in a wetland comes ashore. `PlanetWaterChunks.test.cpp` holds `makeWater` to `make`'s water.
-- **Resolution** (`LandingSearch.test.cpp`). A pick on a river tile resolves to that tile's centre with its drop 30 m from the river; a pick beside a lake to a drop 30 m from the lake, the lake read independently round it; a pick one tile from a river to the river tile, with `tile` the river tile; a river tile past 45 degrees of latitude that meets the bar is recommended when picked and is never a suggested site; a dry pick resolves to itself with `feature` `None`, and is `Coastal` once a neighbour lies below sea level with no flag, which `isWaterTile` calls water; on a narrow strip, where the search finds fresh water but no clear drop, the anchor is not accepted and the resolution lands on the river neighbour, whose drop is clear. Each resolved landing resolves to itself.
+- **Landing search** (`LandingSearch.test.cpp`, in `world-tests`). Every landing is checked against the chunks as the game makes them, not as the search does: the drop is dry, the nearest shore is 27 to 33 m off, and its water is the feature's. By rivers from the equator to 51 km from a pole, by lakes at four latitudes and on planets of a tenth, one, and ten Earth radii, just off a lake's tile, where ponds are thick, and for each suggested site; a pick in a wetland comes ashore on the nearest land, and is refused where there is none. `PlanetWaterChunks.test.cpp` holds `makeWater` to `make`'s water.
+- **Resolution** (`LandingSearch.test.cpp`). A pick on a river tile resolves to that tile's centre with its drop 30 m from the river; a pick beside a lake to a drop 30 m from the lake, the lake read independently round it; a pick one tile from a river to the river tile, with `tile` the river tile; a river tile past 45 degrees of latitude that meets the bar is recommended when picked and is never a suggested site; a dry pick resolves to itself with `feature` `None`, and is `Coastal` once a neighbour lies below sea level with no flag, which `isWaterTile` calls water; on a narrow strip, where the search finds fresh water but no clear drop, the anchor is not accepted and the resolution lands on the river neighbour, whose drop is clear. A river's landing resolves to itself.
 - **Finder** (`LandingSearch.test.cpp`). Every site meets the bar and has a clear drop; sites are at least the separation apart; on a fixture with river and lake candidates in two biomes, both kinds and both biomes appear, a forest river with ample provisions outranks a grassland river with a lower `TileId`, and with `quickStartSiteQuery()` a forest river outranks a grassland river with a lower `TileId` and the same score; with more river sites to be had than the cap and lakes elsewhere, the rivers stop at `kMaximumSitesOfOneKind` and the rest are lakes; two runs give identical lists; an all-desert world and an all-ocean world give an empty list; a stop during the tile scan returns nothing, and a stop before the second resolution returns the first site.
 - **Survey** (`LandingSiteSurvey.test.cpp`, in `world-sim-tests`). The sites are handed back once, then the newest of two picks is the one resolved; a cancel leaves no survey running, no pick waiting, and no sites to take.
 - **Setting** (`UserSettings.test.cpp`, in `world-sim-tests`). `landing.showSuggestedSites` comes back as it was stored, and an empty file (what a `--no-settings` launch loads) or a malformed value reads as off whatever was on before.
