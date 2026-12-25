@@ -1325,9 +1325,7 @@ namespace construction {
 			if (round.middle.sheet() != point.sheet()) {
 				continue;
 			}
-			const glm::dvec2 offset = world::offsetExact(point, round.middle);
-			const double	 reach = round.radiusMeters + meters;
-			if (offset.x * offset.x + offset.y * offset.y > reach * reach) {
+			if (world::distanceMeters(point, round.middle) > round.radiusMeters + meters) {
 				continue;
 			}
 			const Onward onward = visit(round);
