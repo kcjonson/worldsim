@@ -976,6 +976,10 @@ namespace world_sim {
 		return {.accepted = false, .title = std::move(title), .reason = std::move(reason)};
 	}
 
+	bool DrawingSystem::closesTheWallChain() const {
+		return ec::closesWallChain(ec::nearestMillimeters(points_), ec::nearestMillimeter(cursor_));
+	}
+
 	DrawingSystem::CloseVerdict DrawingSystem::closeVerdict() {
 		// The ground checks (seen, buildable) run on every call, since they read player
 		// visibility and the navigation mesh, which the snap memo's key does not cover. It is
@@ -2318,7 +2322,7 @@ namespace world_sim {
 			cursorOffBuildableGround = !wallSegmentRefusal_.empty();
 		}
 
-		willClose_ = preset != nullptr && lastSnap_.closesShape() && lastValidation_.ok() && !cursorOffBuildableGround;
+		willClose_ = preset != nullptr && closesTheWallChain() && lastValidation_.ok() && !cursorOffBuildableGround;
 		pendingClose_ = willClose_ ? closeVerdict() : CloseVerdict{};
 	}
 
@@ -2398,7 +2402,7 @@ namespace world_sim {
 			return true;
 		}
 
-		const bool closes = ec::closesWallChain(ec::nearestMillimeters(points_), ec::nearestMillimeter(cursor_));
+		const bool closes = closesTheWallChain();
 		if (closes && !pendingClose_.accepted) {
 			if (callbacks_.onToast) {
 				callbacks_.onToast(pendingClose_.title, pendingClose_.reason);

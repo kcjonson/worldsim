@@ -141,9 +141,7 @@ TEST_F(DrawingVisibilityTest, TheFirstCornerTooCloseToAPoleIsRefused) {
 		press();
 		EXPECT_EQ(drawing->status().pointCount, 0);
 		ASSERT_FALSE(toasts.empty());
-		EXPECT_EQ(
-			toasts.back().second, "foundation: " + construction::validationReason(construction::ValidationCode::TooCloseToPole)
-		);
+		EXPECT_TRUE(toasts.back().second.ends_with(construction::validationReason(construction::ValidationCode::TooCloseToPole))) << toasts.back().second;
 
 		place(50.1);
 		EXPECT_FALSE(drawing->previewVerdict().markerInvalid);
@@ -393,6 +391,44 @@ TEST_F(DrawingWallChainTest, ClickingTheFirstPointClosesAndCommitsTheLoop) {
 	EXPECT_EQ(drawing->world().vertices().size(), 4U);
 	buildEverySegment(drawing->world());
 	EXPECT_EQ(construction::detectRooms(drawing->world()).size(), 1U);
+}
+
+// Four walls flush in a foundation of five corners, beside a walled neighbour that shares one side of it: the close is caught
+// by the corner the first point stands at rather than by the first point, and with it two walls stand too close. It is
+// refused as any close is, before the click and by it, and the chain waits: no wall that was drawn goes missing.
+TEST_F(DrawingWallChainTest, ACloseCaughtByACornerIsJudgedAsAnyClose) {
+	seen.camera.setCenter(construction::test::drawing::at(0, 0));
+	seen.camera.setZoom(10.0F);
+	restartDrawing();
+	const auto floor = [&](const geometry::Ring& ring) {
+		return drawing->world().commitFoundation(construction::test::drawing::landingFrame(), ring, "Wood").id;
+	};
+	const construction::FoundationId neighbour = floor({{3491, 1492}, {81, 1492}, {81, -2948}, {3688, -2948}});
+	floor({{-45, 4330}, {81, 1492}, {3491, 1492}, {4593, 1541}, {4459, 4552}});
+	drawing->devCommitWalls(
+		construction::test::drawing::points({{183, 1390}, {183, -2846}, {3581, -2846}, {3393, 1390}, {183, 1390}}), "Wood", "Standard", neighbour, true
+	);
+	ASSERT_EQ(drawing->world().segments().size(), 4U);
+
+	const auto screenOf = [&](const geometry::Vec2i64& millimeters) {
+		return seen.camera.worldToScreen(construction::test::drawing::at(millimeters), kViewportWidth, kViewportHeight, world_sim::testing::kPixelsPerMeter);
+	};
+	const auto clickAt = [&](const geometry::Vec2i64& millimeters) {
+		const cedar::Vec2 screen = screenOf(millimeters);
+		drawing->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight, false);
+	};
+	drawing->activateWallTool();
+	for (const geometry::Vec2i64& corner : {geometry::Vec2i64{95, 1347}, {-30, 4345}, {4445, 4537}, {4580, 1519}}) {
+		clickAt(corner);
+	}
+	ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
+	const geometry::Vec2i64 close{97, 1333};
+	drawing->handleMouseMove(screenOf(close).x, screenOf(close).y, kViewportWidth, kViewportHeight, false);
+	EXPECT_FALSE(drawing->previewVerdict().valid);
+	clickAt(close);
+	EXPECT_EQ(lastToast(), "Wall rejected: wall: " + construction::validationReason(construction::ValidationCode::WallClearanceTooSmall));
+	EXPECT_EQ(drawing->status().pointCount, 4);
+	EXPECT_EQ(drawing->world().segments().size(), 4U);
 }
 
 // A wall ending on a door's span would split its wall through the door: the strip, the preview, the

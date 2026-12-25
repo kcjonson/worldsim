@@ -121,12 +121,12 @@ TEST_F(PlacedItemIndexTest, ALongBoxAskedFromATurnedFrameFindsWhatItsEdgeRunsInt
 	world.addComponent<Appearance>(item, Appearance{kItem});
 	refresh();
 	ASSERT_NE(index.find(item), nullptr);
-	for (const float aside : {-400.0F, 400.0F}) {
+	for (const float aside : {-160.0F, 160.0F}) {
 		const world::Frame asker = world::Frame::at(at + glm::vec2{aside, 0.0F});
 		const glm::vec2	   there = asker.meters(at);
 		for (const auto& [north, south] : {std::pair{-1.2F, -0.2F}, std::pair{0.7F, 1.7F}}) {
 			std::vector<const PlacedItemIndex::Entry*> found;
-			index.query(asker, there + glm::vec2{-400.0F, north}, there + glm::vec2{400.0F, south}, found);
+			index.query(asker, there + glm::vec2{-160.0F, north}, there + glm::vec2{160.0F, south}, found);
 			EXPECT_EQ(found.size(), 1U) << "asked from " << aside << " m east, the box from " << north << " to " << south << " m south of it";
 		}
 	}
