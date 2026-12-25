@@ -26,7 +26,7 @@ namespace world_sim {
 
 	struct TestBaseBuilding {
 		// Its places are metres in the base's frame, a frame at the base's centre.
-		world::Frame				  frame{world::ChunkCoordinate{}};
+		world::Frame				  frame;
 		int							  rank = 0;
 		cedar::Vec2			  centre;
 		float						  turnDegrees = 0.0F; // clockwise on screen; 0 is square to it

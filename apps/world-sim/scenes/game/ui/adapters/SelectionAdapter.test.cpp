@@ -581,11 +581,13 @@ namespace world_sim {
 		blueprint->phase = ecs::StructureBlueprint::BuildPhase::AwaitingMaterials;
 		blueprint->required = {{wood, 4}};
 		ecs::GoalTask site;
+		site.destinationPosition = world::test::origin();
 		site.type = ecs::GoalType::Build;
 		site.owner = ecs::GoalOwner::ConstructionGoalSystem;
 		site.destinationEntity = foundationEntity;
 		site.destinationPosition = ecs::test::fromLanding(0.0F, 0.0F);
 		ecs::GoalTask haul;
+		haul.destinationPosition = world::test::origin();
 		haul.type = ecs::GoalType::Haul;
 		haul.owner = site.owner;
 		haul.destinationEntity = foundationEntity;

@@ -1243,7 +1243,7 @@ namespace {
 			if (floorWent) {
 				ASSERT_TRUE(store.removeFoundation(gone));
 			}
-			const ConstructionValidator validator(rules(), store, construction::test::drawing::landingFrame());
+			const ConstructionValidator validator(rules(), store, construction::test::landingFrame());
 			EXPECT_TRUE(validator.validateNewOpening(alone, 0.5F, "Door", "Wood", thickness).ok());
 			EXPECT_TRUE(store.joinsWhole({gone}));
 

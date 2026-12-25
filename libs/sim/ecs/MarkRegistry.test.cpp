@@ -8,6 +8,7 @@
 
 #include <optional>
 #include <vector>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 namespace ecs::test {
 

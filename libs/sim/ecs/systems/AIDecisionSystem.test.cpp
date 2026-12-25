@@ -12976,6 +12976,7 @@ namespace ecs::test {
 	// its goal is workable (rotatable-placed-items 12): the status survives the port of work to chains.
 	TEST_F(AIDecisionSystemTest, ARunningChainForANowhereToStandGoalIsDropped) {
 		GoalTask craft;
+		craft.destinationPosition = world::test::origin();
 		craft.type = GoalType::Craft;
 		craft.owner = GoalOwner::CraftingGoalSystem;
 		craft.destinationEntity = world->createEntity();
