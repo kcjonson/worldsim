@@ -19,10 +19,12 @@
          whose middle is in the biome holds a herd of fewest to most deer with the chance given. -->
     <creature mood="false" walkSpeed="1.4" sightRadius="12">
       <behavior id="herbivore/grazing"/>
+      <!-- Off for now, so no animals live in the world; see /docs/technical/colony-orders.md (Animals and hunting).
       <herd biome="TemperateDeciduousForest" chance="0.3" fewest="2" most="4"/>
       <herd biome="TemperateGrassland" chance="0.2" fewest="3" most="6"/>
       <herd biome="TemperateRainforest" chance="0.2" fewest="2" most="3"/>
       <herd biome="BorealForest" chance="0.1" fewest="2" most="3"/>
+      -->
     </creature>
   </AssetDef>
 

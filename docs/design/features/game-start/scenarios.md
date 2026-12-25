@@ -52,7 +52,7 @@ Four switches change how hard the game is without leaving a story scenario. They
 
 ### Pacifist
 
-- No person or animal attacks a colonist or anything the colony built. Visitors still come, and wild animals still live around the colony.
+- No person or animal attacks a colonist or anything the colony built. Visitors still come, and wild animals still live around the colony, once the game has them: none live in the world for now.
 - Guns don't exist in that game: not as items, recipes, salvage, or trade.
 - Hunting for food stays, as colony work like any other.
 - Fist fights leave the list of [low-mood behaviors](../../game-systems/colonists/mood.md). Colonists still argue and snipe.

@@ -23,9 +23,6 @@ namespace construction {
 		using geometry::Vec2d;
 		using geometry::Vec2i64;
 
-		// How far a corner strays for the rounding of a merge.
-		constexpr std::int64_t kRoundingMm = 2;
-
 		struct Line {
 			Vec2i64		 start;
 			Vec2i64		 end;

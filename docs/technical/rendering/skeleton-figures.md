@@ -1180,7 +1180,7 @@ A figure is drawn by one route, moving or not, where the cutout colonist switche
 
 ### 5.15 Budget and how it is measured
 
-Expected counts: three colonists at the start, the `town` perf view's fifteen (a quarter of its sixty buildings; `test-base` takes `colonists=<n>`), herds of two to six deer. The budget this design sets: **fifty figures on screen at the default zoom inside 1 ms of CPU and with no change the `compare` verdict calls a regression.** At the default zoom that is about 77,000 triangles a frame (1,540 a figure; this section first supposed 1,200); at the near limit three or four figures fit on screen at 10,400 each.
+Expected counts: three colonists at the start, the `town` perf view's fifteen (a quarter of its sixty buildings; `test-base` takes `colonists=<n>`), herds of two to six deer (none for now). The budget this design sets: **fifty figures on screen at the default zoom inside 1 ms of CPU and with no change the `compare` verdict calls a regression.** At the default zoom that is about 77,000 triangles a frame (1,540 a figure; this section first supposed 1,200); at the near limit three or four figures fit on screen at 10,400 each.
 
 **Read from the counters** in the game, colonists wandering at the default zoom: 3 figures are 4,700 triangles a frame, 15 are 23,000, and 50 are 77,000. No time is written here: none has been taken on an idle machine, and a number from a loaded one is not a baseline (the perf rules below).
 

@@ -59,6 +59,9 @@ namespace construction {
 	// for the placement validator, the merge, and the floor groups (walls-with-height 17.4).
 	constexpr std::int64_t kFoundationTouchToleranceMm = 4;
 
+	// How far a corner strays for the rounding of a merge, or of a move into another frame.
+	constexpr std::int64_t kRoundingMm = 2;
+
 	// The widest gap or overlap between a floor drawn and the one beside it that is closed for the player
 	// (ConstructionWorld::fitted): 10 m along a floor turned 0.3 degrees from it, more than two begun a
 	// structure's reach apart are turned by until near the poles.

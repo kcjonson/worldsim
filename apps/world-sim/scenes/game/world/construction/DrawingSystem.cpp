@@ -7,6 +7,7 @@
 #include <assets/DetailLevels.h>
 #include <assets/ViewConfig.h>
 #include <construction/BuildableGround.h>
+#include <construction/BuilderSpots.h>
 #include <construction/ItemClearance.h>
 #include <construction/OpeningGeometry.h>
 #include <construction/RectangleSnap.h>
@@ -76,6 +77,25 @@ namespace world_sim {
 			return frame.point(glm::dvec2{mm.x / mmPerM, mm.y / mmPerM});
 		}
 
+		// How many items a floor or a wall of an area needs: whole ones, and one at least. Its corners are rounded to places,
+		// which may leave the area a little over what was drawn, and that little never costs an item.
+		uint32_t itemsFor(double areaSquareMeters, double perimeterMeters, double itemsPerSquareMeter) {
+			if (areaSquareMeters <= 0.0 || itemsPerSquareMeter <= 0.0) {
+				return 0;
+			}
+			const double roundedOver = perimeterMeters * static_cast<double>(ec::kRoundingMm) / static_cast<double>(geometry::kMillimetersPerMeter);
+			return static_cast<uint32_t>(std::max(1.0, std::ceil((areaSquareMeters - roundedOver) * itemsPerSquareMeter)));
+		}
+
+		uint32_t itemsForWall(double lengthMeters, const assets::ThicknessPreset& preset, const assets::MaterialDef& material) {
+			const double thickness = static_cast<double>(preset.thicknessMeters);
+			return itemsFor(
+				lengthMeters * thickness,
+				2.0 * (lengthMeters + thickness),
+				static_cast<double>(material.costRatePerSquareMeter) * static_cast<double>(preset.costMultiplier)
+			);
+		}
+
 		// Area-driven foundation sizing, the one formula for spawn and in-place
 		// resize. Invariant: the manifest defName IS the material name; construction
 		// config keys materials by name and the haul chain resolves items by that
@@ -86,15 +106,15 @@ namespace world_sim {
 			float	 maxHp = 0.0F;
 		};
 
-		FoundationSizing sizeFoundation(float areaSquareMeters, const std::string& materialName) {
+		FoundationSizing sizeFoundation(const geometry::Ring& ring, const std::string& materialName) {
 			FoundationSizing sizing;
 			const auto*		 material = ConstructionRegistry::Get().getMaterial(materialName);
 			if (material == nullptr) {
 				return sizing;
 			}
-			sizing.requiredQty = static_cast<uint32_t>(
-				std::ceil(static_cast<double>(areaSquareMeters) * static_cast<double>(material->costRatePerSquareMeter))
-			);
+			const double area = geometry::signedAreaSquareMeters(ring);
+			const auto	 areaSquareMeters = static_cast<float>(area);
+			sizing.requiredQty = itemsFor(area, ec::ringPerimeterMeters(ring), static_cast<double>(material->costRatePerSquareMeter));
 			sizing.workTotal = areaSquareMeters * material->workRatePerSquareMeter;
 			sizing.maxHp = areaSquareMeters * material->hp;
 			return sizing;
@@ -1205,7 +1225,7 @@ namespace world_sim {
 		}
 
 		const float			   area = constructionWorld_.areaSquareMeters(id);
-		const FoundationSizing sizing = sizeFoundation(area, foundation->material);
+		const FoundationSizing sizing = sizeFoundation(foundation->ringMillimeters, foundation->material);
 
 		auto entity = ecsWorld_->createEntity();
 
@@ -1252,7 +1272,7 @@ namespace world_sim {
 		auto& constructionSystem = ecsWorld_->getSystem<ecs::ConstructionSystem>();
 
 		const float			   areaAfter = constructionWorld_.areaSquareMeters(id);
-		const FoundationSizing sizing = sizeFoundation(areaAfter, foundation->material);
+		const FoundationSizing sizing = sizeFoundation(foundation->ringMillimeters, foundation->material);
 		blueprint->required.clear();
 		if (sizing.requiredQty > 0) {
 			blueprint->required.emplace_back(foundation->material, sizing.requiredQty);
@@ -1340,8 +1360,7 @@ namespace world_sim {
 
 		// The remainder keeps exactly what sizeFoundation gives its outline; the order holds the rest, so the
 		// target's teardown later and the order's salvage now refund each share once.
-		const auto				remainderArea = static_cast<float>(geometry::signedAreaSquareMeters(removal->outlineMillimeters));
-		const FoundationSizing	remainder = sizeFoundation(remainderArea, target->material);
+		const FoundationSizing	remainder = sizeFoundation(removal->outlineMillimeters, target->material);
 		ecs::StructureBlueprint order;
 		order.phase = ecs::StructureBlueprint::BuildPhase::Complete;
 		order.demolishing = true;
@@ -1404,7 +1423,7 @@ namespace world_sim {
 				targetBlueprint->workDone = std::min(targetBlueprint->workDone, targetBlueprint->workTotal);
 			}
 			if (auto* health = ecsWorld_->getComponent<ecs::StructureHealth>(target->entity)) {
-				const FoundationSizing sizing = sizeFoundation(constructionWorld_.areaSquareMeters(targetId), target->material);
+				const FoundationSizing sizing = sizeFoundation(target->ringMillimeters, target->material);
 				const float			   share = health->maxHp > 0.0F ? health->hp / health->maxHp : 1.0F;
 				*health = ecs::StructureHealth{sizing.maxHp * share, sizing.maxHp};
 			}
@@ -2888,11 +2907,9 @@ namespace world_sim {
 		// times the material's per-m^2 rate, times the preset multiplier
 		// (materials.xml: "length x thicknessMeters x rate x multiplier").
 		const float areaEquivalent = lengthMeters * thicknessMeters;
-		float		costRate = 0.0F;
 		float		workRate = 0.0F;
 		float		hpRate = 0.0F;
 		if (material != nullptr && preset != nullptr) {
-			costRate = material->costRatePerSquareMeter * preset->costMultiplier;
 			workRate = material->workRatePerSquareMeter * preset->workMultiplier;
 			hpRate = material->hp * preset->hpMultiplier;
 		}
@@ -2903,7 +2920,8 @@ namespace world_sim {
 
 		const bool				built = segment->state == ec::FoundationState::Built;
 		ecs::StructureBlueprint blueprint;
-		const auto requiredQty = static_cast<uint32_t>(std::ceil(static_cast<double>(areaEquivalent) * static_cast<double>(costRate)));
+		const uint32_t			requiredQty =
+			material != nullptr && preset != nullptr ? itemsForWall(static_cast<double>(lengthMeters), *preset, *material) : 0U;
 		blueprint.workTotal = areaEquivalent * workRate;
 		if (built) {
 			// A Built segment's halves come from splitting an already-finished wall:
@@ -3412,12 +3430,15 @@ namespace world_sim {
 			}
 			s.totalLengthMeters = total + s.segmentLengthMeters;
 
-			// Cost / work preview = (chain length) x thickness x rate x multiplier.
+			// Each wall of the chain needs whole items of its own, as it will once placed.
 			const auto* preset = activePreset();
 			const auto* material = ConstructionRegistry::Get().getMaterial(activeMaterial_);
 			if (preset != nullptr && material != nullptr) {
 				const float areaEq = s.totalLengthMeters * preset->thicknessMeters;
-				s.wallCost = areaEq * material->costRatePerSquareMeter * preset->costMultiplier;
+				for (std::size_t i = 0; i + 1 < points_.size(); ++i) {
+					s.wallCost += itemsForWall(static_cast<double>(dist(points_[i], points_[i + 1])), *preset, *material);
+				}
+				s.wallCost += itemsForWall(static_cast<double>(s.segmentLengthMeters), *preset, *material);
 				s.wallWork = areaEq * material->workRatePerSquareMeter * preset->workMultiplier;
 			}
 			return s;
