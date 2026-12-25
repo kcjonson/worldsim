@@ -90,7 +90,7 @@ TEST(DevCoordinate, TheTextReadsBackAsTheSameCoordinate) {
 TEST(DevCoordinate, AChunkAnchorIsItsCorner) {
 	const world::WorldPoint point = resolved("1.5,2@chunk:1,3");
 	EXPECT_EQ(point.chunk(), world::test::chunkAt(3, -2));
-	EXPECT_EQ(point.metersInChunk(), glm::dvec2(1.5, 2.0));
+	EXPECT_EQ(point.metersFromCorner(), glm::dvec2(1.5, 2.0));
 	EXPECT_NE(refusal("chunk:0,-1").find("not a chunk of the world's grid"), std::string::npos);
 }
 
@@ -114,7 +114,7 @@ TEST(DevCoordinate, AnOffsetWrapsAroundASheetAndStopsAtItsEdge) {
 	const world::WorldGrid::Scope grid{world::test::smallWrappingSheet()};
 	const world::WorldPoint		  pastSeam = resolved("600,0@chunk:-1,255");
 	EXPECT_EQ(pastSeam.chunk(), world::test::chunkAt(0, 0));
-	EXPECT_NEAR(pastSeam.metersInChunk().x, 88.0, 1e-9);
+	EXPECT_NEAR(pastSeam.metersFromCorner().x, 88.0, 1e-9);
 	EXPECT_NE(refusal("0,600@chunk:-53,0").find("past the edge"), std::string::npos);
 }
 

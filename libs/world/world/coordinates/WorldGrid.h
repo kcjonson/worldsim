@@ -144,8 +144,8 @@ namespace world {
 		bool	   isTurned = false; // then `around` holds more than the box; else it is the box
 
 		// Whether a spot of the chunk is in the box, edges included.
-		bool holds(glm::dvec2 metersInChunk) const {
-			const glm::dvec2 gap = metersInChunk - corner;
+		bool holds(glm::dvec2 metersFromCorner) const {
+			const glm::dvec2 gap = metersFromCorner - corner;
 			const glm::vec2	 at(glm::dot(gap, east), glm::dot(gap, south));
 			return at.x >= 0.0F && at.x <= size.x && at.y >= 0.0F && at.y <= size.y;
 		}
@@ -188,9 +188,9 @@ namespace world {
 		// ground: strips from the north, each strip's pieces from the west.
 		std::vector<ChunkPiece> pieces(ChunkCoordinate chunk, double aboutMeters) const;
 
-		// A place in the chunk's own frame, as Frame(chunk).metersExact gives it, on this grid rather than the active
-		// one and with no limit on how far off it is.
-		glm::dvec2 metersInChunk(ChunkCoordinate chunk, WorldPoint point) const;
+		// A place in metres east and south of the chunk's north-west corner, on this grid rather than the active one and
+		// with no limit on how far off it is.
+		glm::dvec2 metersFromCorner(ChunkCoordinate chunk, WorldPoint point) const;
 
 		// The box of a size in metres east and south of `low`, laid in the axes at `low`, as `chunk` sees it.
 		BoxInChunk boxInChunk(ChunkCoordinate chunk, WorldPoint low, glm::vec2 sizeMeters) const;

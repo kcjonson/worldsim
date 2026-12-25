@@ -303,7 +303,7 @@ TEST(WorldGrid, CellsBetweenTwoCirclesAreThoseTheNarrowerMisses) {
 	const WorldGrid		   sheet = WorldGrid::wrappingSheet(256, 4);
 	const WorldGrid::Scope scope(sheet);
 	const CellSize		   sixteenMeters = *CellSize::fromMillimeters(16'000);
-	const WorldPoint	   from = WorldPoint(test::chunkAt(0, 0), glm::dvec2(3.0, 20.0)); // by the seam
+	const WorldPoint	   from = WorldPoint::fromCorner(test::chunkAt(0, 0), glm::dvec2(3.0, 20.0)); // by the seam
 	std::vector<WorldCell> narrow;
 	std::vector<WorldCell> between;
 	std::vector<WorldCell> wide;
@@ -327,7 +327,7 @@ TEST(BoxInChunk, ATurnedBoxHoldsWhatIsInItAndNotItsSurroundings) {
 
 TEST_F(SmallSheetTest, AChunksFrameReachesPlacesBeyondItOverTheSeam) {
 	const WorldGrid& sheet = WorldGrid::active();
-	EXPECT_EQ(sheet.metersInChunk(ChunkCoordinate(Sheet::Main, 0, 0), at(-3.0, 520.0)), glm::dvec2(-3.0, 520.0));
+	EXPECT_EQ(sheet.metersFromCorner(ChunkCoordinate(Sheet::Main, 0, 0), at(-3.0, 520.0)), glm::dvec2(-3.0, 520.0));
 	EXPECT_EQ(sheet.metersToChunk(ChunkCoordinate(Sheet::Main, 0, 0), at(-3.0, 516.0)), 5.0);
 	EXPECT_EQ(sheet.metersToChunk(ChunkCoordinate(Sheet::Main, 0, 0), at(3.0, 500.0)), 0.0);
 }
@@ -396,7 +396,7 @@ TEST_F(SmallSheetTest, LeavesAndTheEdgeClampAtTheLastRow) {
 
 	const WorldPoint northEdge = at(100.0, -southEdge) + glm::vec2(0.0F, -3.0F);
 	EXPECT_EQ(northEdge.chunk().row(), -test::kSmallSheetRows);
-	EXPECT_EQ(northEdge.metersInChunk().y, 0.0);
+	EXPECT_EQ(northEdge.metersFromCorner().y, 0.0);
 	EXPECT_FALSE(WorldGrid::active().leaves(northEdge, glm::vec2(0.0F, 0.0F)));
 	EXPECT_TRUE(WorldGrid::active().leaves(northEdge, glm::vec2(0.0F, -0.001F)));
 }

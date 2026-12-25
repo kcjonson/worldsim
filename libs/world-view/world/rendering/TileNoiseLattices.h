@@ -91,6 +91,6 @@ namespace worldview {
 		std::int64_t row = 0;
 	};
 
-	[[nodiscard]] GroundcoverCell groundcoverVariantCell(const world::WorldGrid& grid, world::ChunkCoordinate chunk, glm::vec2 metersInChunk);
+	[[nodiscard]] GroundcoverCell groundcoverVariantCell(const world::WorldGrid& grid, world::ChunkCoordinate chunk, glm::vec2 metersFromCorner);
 
 } // namespace worldview

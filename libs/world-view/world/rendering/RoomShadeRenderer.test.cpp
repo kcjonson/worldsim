@@ -127,7 +127,7 @@ namespace {
 
 TEST_F(RoomShadeRendererTest, ARoomIsSubmittedOnceAtTheConfiguredStrengthLessItsHoles) {
 	// At the landing and some 10,000 km from the origin, where float metres along x hold no fraction.
-	const world::WorldPoint farAway(world::ChunkCoordinate(world::Sheet::Main, 19000, -4000), glm::dvec2(0.0));
+	const world::WorldPoint farAway = world::WorldPoint::fromCorner(world::ChunkCoordinate(world::Sheet::Main, 19000, -4000));
 	for (const world::WorldPoint& place : {kLanding, farAway}) {
 		camera.setCenter(place + glm::vec2(5.0F, 5.0F));
 		constexpr geometry::Vec2i64 kLow{137, 263};

@@ -151,7 +151,7 @@ namespace world_sim {
 
 		// A chunk's ground, in metres east and south of the landing.
 		assets::FloraRect groundFromLanding(world::ChunkCoordinate chunk) {
-			const glm::vec2 corner(devMetersFromLanding(world::WorldPoint(chunk, glm::dvec2(0.0))));
+			const glm::vec2 corner(devMetersFromLanding(world::WorldPoint::fromCorner(chunk)));
 			return {corner.x, corner.y, corner.x + world::kChunkWorldSize, corner.y + world::kChunkWorldSize};
 		}
 

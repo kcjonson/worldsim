@@ -44,7 +44,7 @@ namespace world {
 			return {.turn = viewRadians, .axes = axes, .pivot = middle};
 		}
 		constexpr double kInside = 1e-6; // of the far edges, which are the next chunk's
-		const WorldPoint pivot = nearestToMiddle(WorldPoint(chunk, glm::dvec2(0.0)), glm::dvec2(static_cast<double>(kChunkWorldSize) - kInside));
+		const WorldPoint pivot = nearestToMiddle(WorldPoint::fromCorner(chunk), glm::dvec2(static_cast<double>(kChunkWorldSize) - kInside));
 		const double	 turn = viewRadians + ownTurn(pivot);
 		return {.turn = turn, .axes = ViewTurn(turn), .pivot = pivot, .pivotMeters = axes.toView(offsetExact(middle, pivot))};
 	}

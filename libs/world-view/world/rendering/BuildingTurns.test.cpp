@@ -588,7 +588,7 @@ namespace {
 			return {};
 		}
 		return {
-			world::WorldPoint(kGroundChunk, glm::dvec2(kOnGround)),
+			world::WorldPoint::fromCorner(kGroundChunk, glm::dvec2(kOnGround)),
 			{.at = glm::dvec2(draw->turn.toView(draw->origin + kOnGround - draw->cameraPosition)) * test.scale() + DrawersTest::screenMiddle(),
 			 .turn = std::atan2(draw->turn.sine, draw->turn.cosine)}
 		};
@@ -607,7 +607,7 @@ namespace {
 		registry.registerTestDefinition(std::move(tuft));
 		assets::PlacementExecutor executor(registry);
 		assets::PlacedEntity	  placed;
-		const world::WorldPoint	  grows(kGroundChunk, glm::dvec2(kOnGround));
+		const world::WorldPoint grows = world::WorldPoint::fromCorner(kGroundChunk, glm::dvec2(kOnGround));
 		placed.defName = "Tuft";
 		placed.offset = assets::ChunkOffset::of(grows);
 		assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
@@ -696,7 +696,7 @@ namespace {
 					.originPoint;
 			const world::WorldPoint middle = kLanding + (kHouse + kSide * 0.5);
 			const double			key = static_cast<double>(stretches[0].origin.y + stretches[0].turnedDown) +
-							   world::offsetExact(world::WorldPoint(origin.chunk(), glm::dvec2(0.0)), middle).y;
+							   world::offsetExact(world::WorldPoint::fromCorner(origin.chunk()), middle).y;
 			EXPECT_NEAR(key, static_cast<double>(frame.meters(camera.ground().footing(origin), middle).y), 0.005) << degrees;
 			views.endFrame();
 		}

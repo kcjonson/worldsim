@@ -1489,11 +1489,11 @@ TEST_F(VisionSystemTest, MoversJustInsideSightAreSeenAndJustPastItAreNotFromACel
 	};
 	{
 		SCOPED_TRACE("a cell corner");
-		expectRing(world::WorldPoint(world::test::chunkAt(3, 2), glm::dvec2(32.0, 32.0)));
+		expectRing(world::WorldPoint::fromCorner(world::test::chunkAt(3, 2), glm::dvec2(32.0, 32.0)));
 	}
 	const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
 	SCOPED_TRACE("a metre west of the small sheet's seam");
-	expectRing(world::WorldPoint(world::test::chunkAt(0, 2), glm::dvec2(0.0, 32.0)) + glm::dvec2(-1.0, 0.0));
+	expectRing(world::WorldPoint::fromCorner(world::test::chunkAt(0, 2), glm::dvec2(0.0, 32.0)) + glm::dvec2(-1.0, 0.0));
 }
 
 // Seeing a mover again moves its one entry to the new place and time.

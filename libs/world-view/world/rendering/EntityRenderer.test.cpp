@@ -98,7 +98,7 @@ namespace {
 	};
 
 	world::WorldPoint inChunk(world::ChunkCoordinate chunk, glm::dvec2 meters) {
-		return world::WorldPoint(chunk, meters);
+		return world::WorldPoint::fromCorner(chunk, meters);
 	}
 
 	world::WorldPoint bushAt(int bush) {
@@ -200,7 +200,7 @@ namespace {
 			assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
 			result.coord = chunk;
 			for (int bush = 0; bush < bushes; ++bush) {
-				result.spatialIndex.insert(entity("TestBush", inChunk(chunk, bushAt(bush).metersInChunk()), 1));
+				result.spatialIndex.insert(entity("TestBush", inChunk(chunk, bushAt(bush).metersFromCorner()), 1));
 			}
 			result.spatialIndex.insert(entity("TestGrass", inChunk(chunk, {300.0, 300.0}), 0));
 			assets::PlacedEntity tree = entity("TestTree", inChunk(chunk, {200.0, 200.0}), 0);
@@ -472,7 +472,7 @@ TEST(ChunkRendererTrailTest, GroundTexturesAreKeptThroughTheTrailAndReleasedPast
 	world::WorldCamera camera;
 	camera.setZoom(0.25F);
 	const auto showAt = [&](int column, int row) {
-		camera.setCenter(world::WorldPoint({world::Sheet::Main, column, row}, {world::kChunkWorldSize / 2.0, world::kChunkWorldSize / 2.0}));
+		camera.setCenter(world::WorldPoint::fromCorner({world::Sheet::Main, column, row}, {world::kChunkWorldSize / 2.0, world::kChunkWorldSize / 2.0}));
 		const glm::dvec2 viewSize = camera.visibleGround(kWidth, kHeight, kPixelsPerMeter).boxFrom(camera.center()).size;
 		manager.update(camera.center(), viewSize);
 		manager.finishPendingGeneration();

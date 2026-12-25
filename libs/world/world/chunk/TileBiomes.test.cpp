@@ -140,7 +140,7 @@ namespace world {
 		std::set<Biome> seen;
 		for (uint16_t y = 0; y < kChunkSize; y += 73) {
 			for (uint16_t x = 0; x < kChunkSize; ++x) {
-				const Biome biome = chunk->biomeAt(WorldPoint(coord, glm::dvec2(x + 0.999999999, y + 0.25)));
+				const Biome biome = chunk->biomeAt(WorldPoint::fromCorner(coord, glm::dvec2(x + 0.999999999, y + 0.25)));
 				ASSERT_EQ(biome, chunk->getTile(x, y).primaryBiome) << x << ", " << y;
 				seen.insert(biome);
 			}

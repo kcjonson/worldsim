@@ -106,10 +106,10 @@ namespace {
 			return neighbors.at(neighbor).at(x, y).primary;
 		};
 		// The sampled world is all land, so the polygon water test the processor uses is false everywhere too.
-		ctx.isWater = [](glm::dvec2 /*metersInChunk*/) {
+		ctx.isWater = [](glm::dvec2 /*metersFromCorner*/) {
 			return false;
 		};
-		ctx.landSurface = [](glm::dvec2 /*metersInChunk*/) {
+		ctx.landSurface = [](glm::dvec2 /*metersFromCorner*/) {
 			return world::Surface::Grass;
 		};
 		return layoutOf(executor.computeChunkEntities(ctx).entities);

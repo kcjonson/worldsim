@@ -131,7 +131,7 @@ TEST(GeneratedWorldSamplerRivers, RiverWaterCarriesDepthFromWidth) {
 TEST(GeneratedWorldSamplerRivers, ApronReachesRiverJustAcrossChunkCorner) {
     const CarvedRiverWorld carved = makeCarvedRiverWorld();
     const GeneratedWorldSampler sampler(carved.world, WorldGrid::active());
-    const glm::dvec2 fromCorner = offsetExact(WorldPoint(WorldGrid::active(), carved.corner, glm::dvec2(0.0)), carved.source);
+    const glm::dvec2 fromCorner = offsetExact(WorldPoint::fromCorner(WorldGrid::active(), carved.corner), carved.source);
     ASSERT_LT(glm::length(fromCorner), 8.0) << "the source sits at the corner";
     const int32_t east = fromCorner.x >= 0.0 ? 0 : -1;
     const int32_t south = fromCorner.y >= 0.0 ? 0 : -1;

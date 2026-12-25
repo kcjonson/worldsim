@@ -29,14 +29,16 @@ namespace world {
 	class WorldPoint {
 	  public:
 		WorldPoint();
-		WorldPoint(ChunkCoordinate chunk, glm::dvec2 metersInChunk);
-		// The same place reduced on `grid`, for a reader that names the grid it was given rather than the active one.
-		WorldPoint(const WorldGrid& grid, ChunkCoordinate chunk, glm::dvec2 metersInChunk);
+		WorldPoint(ChunkCoordinate chunk, glm::dvec2 metersFromCorner); // fromCorner, as construction's tests still spell it
+		// The place so many metres east and south of a chunk's north-west corner, on the active grid, or on `grid` for a
+		// reader that names the grid it was given.
+		static WorldPoint fromCorner(ChunkCoordinate chunk, glm::dvec2 meters = glm::dvec2(0.0));
+		static WorldPoint fromCorner(const WorldGrid& grid, ChunkCoordinate chunk, glm::dvec2 meters = glm::dvec2(0.0));
 		static WorldPoint fromMillimeters(Sheet sheet, geometry::Vec2i64 sheetMillimeters);
 
 		Sheet			  sheet() const;
 		ChunkCoordinate	  chunk() const;
-		glm::dvec2		  metersInChunk() const;
+		glm::dvec2		  metersFromCorner() const; // east and south of its chunk's north-west corner
 		geometry::Vec2i64 millimeters() const;
 		bool			  onMillimeterLattice() const;
 

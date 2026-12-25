@@ -179,7 +179,7 @@ namespace {
 		const world::ChunkTerrainPolygons& polygons = chunk.terrainPolygons();
 		// The chunk's corner in millimetres from the landing chunk's corner.
 		const geometry::Vec2i64 corner =
-			world::Frame::at(landingCorner).millimeters(world::WorldPoint(world::WorldGrid::active(), chunk.coordinate(), glm::dvec2(0.0)));
+			world::Frame::at(landingCorner).millimeters(world::WorldPoint::fromCorner(world::WorldGrid::active(), chunk.coordinate()));
 		Hasher							   hasher;
 		addRings(hasher, polygons.rings, corner);
 		addRings(hasher, polygons.navRings, corner);
@@ -275,11 +275,11 @@ TEST_F(QuickStartChunks, PlaceWhatTheyPlacedBefore) {
 	executor.initialize();
 	assets::AsyncChunkProcessor				   processor(*chunks, executor);
 	const world::GeneratedWorldSampler		   sampler(planet, world::WorldGrid::active());
-	const world::WorldPoint					   landingCorner(world::WorldGrid::active(), landingChunk, glm::dvec2(0.0));
+	const world::WorldPoint landingCorner = world::WorldPoint::fromCorner(world::WorldGrid::active(), landingChunk);
 
 	for (const PinnedChunk& pinned : kPinned) {
 		const world::ChunkCoordinate coord = fromLanding(pinned.coord);
-		chunks->update(world::WorldPoint(world::WorldGrid::active(), coord, glm::dvec2(world::kChunkSize / 2.0)));
+		chunks->update(world::WorldPoint::fromCorner(world::WorldGrid::active(), coord, glm::dvec2(world::kChunkSize / 2.0)));
 		chunks->finishPendingGeneration();
 		const world::Chunk* chunk = chunks->getChunk(coord);
 		ASSERT_NE(chunk, nullptr);

@@ -190,7 +190,7 @@ namespace world {
 		result.reserve(static_cast<std::size_t>(perSide) * static_cast<std::size_t>(perSide));
 		for (int strip = 0; strip < perSide; ++strip) {
 			for (int along = 0; along < perSide; ++along) {
-				result.push_back(ChunkPiece(WorldPoint(*this, chunk, glm::dvec2(along, strip) * side), glm::dvec2(side)));
+				result.push_back(ChunkPiece(WorldPoint::fromCorner(*this, chunk, glm::dvec2(along, strip) * side), glm::dvec2(side)));
 			}
 		}
 		return result;
@@ -202,22 +202,22 @@ namespace world {
 
 	WorldPoint ChunkPiece::inChunkBy(double across, double down, glm::dvec2 metersAway) const {
 		constexpr double kLast = kChunkSize - 0.001;
-		const glm::dvec2 inChunk = corner.metersInChunk() + glm::dvec2(across, down) * sizeMeters + metersAway;
-		return WorldPoint(corner.chunk(), glm::clamp(inChunk, glm::dvec2(0.0), glm::dvec2(kLast)));
+		const glm::dvec2 inChunk = corner.metersFromCorner() + glm::dvec2(across, down) * sizeMeters + metersAway;
+		return WorldPoint::fromCorner(corner.chunk(), glm::clamp(inChunk, glm::dvec2(0.0), glm::dvec2(kLast)));
 	}
 
-	glm::dvec2 WorldGrid::metersInChunk(ChunkCoordinate chunk, WorldPoint point) const {
-		const WorldPoint::Nanometers gap = WorldPoint::difference(*this, WorldPoint(*this, chunk, glm::dvec2(0.0)), point);
+	glm::dvec2 WorldGrid::metersFromCorner(ChunkCoordinate chunk, WorldPoint point) const {
+		const WorldPoint::Nanometers gap = WorldPoint::difference(*this, WorldPoint::fromCorner(*this, chunk), point);
 		return {toMeters(gap.x), toMeters(gap.y)};
 	}
 
 	BoxInChunk WorldGrid::boxInChunk(ChunkCoordinate chunk, WorldPoint low, glm::vec2 sizeMeters) const {
-		const glm::dvec2 corner = metersInChunk(chunk, low);
+		const glm::dvec2 corner = metersFromCorner(chunk, low);
 		return {.corner = corner, .size = sizeMeters, .around = {.low = corner, .size = glm::dvec2(sizeMeters)}};
 	}
 
 	MeterBox WorldGrid::boxRound(ChunkCoordinate other, ChunkCoordinate chunk) const {
-		return {.low = metersInChunk(chunk, WorldPoint(*this, other, glm::dvec2(0.0))), .size = glm::dvec2(kChunkSize)};
+		return {.low = metersFromCorner(chunk, WorldPoint::fromCorner(*this, other)), .size = glm::dvec2(kChunkSize)};
 	}
 
 	std::uint32_t WorldGrid::cellInChunk(WorldPoint point, CellSize cellSize) const {
@@ -230,7 +230,7 @@ namespace world {
 
 	double WorldGrid::metersToChunk(ChunkCoordinate chunk, WorldPoint point) const {
 		constexpr double kSide = kChunkSize;
-		const glm::dvec2 inChunk = metersInChunk(chunk, point);
+		const glm::dvec2 inChunk = metersFromCorner(chunk, point);
 		const double	 outsideX = std::max({-inChunk.x, 0.0, inChunk.x - kSide});
 		const double	 outsideY = std::max({-inChunk.y, 0.0, inChunk.y - kSide});
 		return std::sqrt(outsideX * outsideX + outsideY * outsideY);

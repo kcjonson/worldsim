@@ -24,7 +24,7 @@ namespace worldview {
 		: ViewFrame(origin, ground, ground.footing(origin)) {}
 
 	ViewFrame::ViewFrame(world::ChunkCoordinate chunk, world::GroundTurn ground)
-		: ViewFrame(world::WorldPoint(chunk, glm::dvec2(0.0)), ground, ground.footing(chunk)) {}
+		: ViewFrame(world::WorldPoint::fromCorner(chunk), ground, ground.footing(chunk)) {}
 
 	StandingView ViewFrame::at(world::WorldPoint subject) const {
 		if (ground.flat()) {

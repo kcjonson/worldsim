@@ -3198,7 +3198,7 @@ TEST_F(NavigationSystemTest, LandingClearingLeavesTheCrewOnClearGround) {
 		for (const world::WorldPoint at : round) {
 			const ChunkCoordinate coord = at.chunk();
 			std::vector<std::pair<std::string, world::WorldPoint>> victims;
-			for (const PlacedEntity* e : executor.getChunkIndex(coord)->queryRadius(assets::metersInChunk(world::WorldGrid::active(), coord, at), kClearRadius)) {
+			for (const PlacedEntity* e : executor.getChunkIndex(coord)->queryRadius(world::WorldGrid::active().metersFromCorner(coord, at), kClearRadius)) {
 				victims.emplace_back(e->defName, e->point(world::WorldGrid::active(), coord));
 			}
 			for (const auto& [defName, point] : victims) {
@@ -8190,7 +8190,7 @@ namespace {
 			return {chunk, glm::dvec2(kLength / 2.0 + along, low ? inward : kLength - inward)};
 		}
 		[[nodiscard]] std::int64_t lineMillimeters() const {
-			return nav::sheetMillimeters(world::WorldPoint(chunk, glm::dvec2(0.0))).y + (low ? 0 : world::kChunkMillimeters);
+			return nav::sheetMillimeters(world::WorldPoint::fromCorner(chunk)).y + (low ? 0 : world::kChunkMillimeters);
 		}
 		// How far in from the line a place of the mesh is, in millimetres: negative past it.
 		[[nodiscard]] std::int64_t inwardMillimeters(const Vec2i64& place) const {

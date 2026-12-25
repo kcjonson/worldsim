@@ -5,7 +5,7 @@
 // One chunk's placed entities, each stored as where it stands in that chunk (ChunkOffset), filed in square cells of the
 // chunk's own frame. The chunk is the index's key in whatever holds it, so the index itself knows no sheet, no grid, and
 // no world point (docs/technical/world-coordinates.md section 5): every query is in metres from the chunk's north-west
-// corner, and a reader with a world point takes it into the chunk's frame first (metersInChunk).
+// corner, and a reader with a world point takes it into the chunk's frame first (metersFromCorner).
 //
 // Key Operations:
 // - insert(): O(1) - add entity to appropriate cell
@@ -46,9 +46,9 @@ namespace assets {
 	class ChunkOffset {
 	  public:
 
-		/// The spot `metersInChunk` east and south of the corner, taken to the nanometre as a world point takes it and
+		/// The spot `metersFromCorner` east and south of the corner, taken to the nanometre as a world point takes it and
 		/// floored to the micrometre. None when the spot is outside the chunk on either axis.
-		[[nodiscard]] static std::optional<ChunkOffset> fromMeters(glm::dvec2 metersInChunk);
+		[[nodiscard]] static std::optional<ChunkOffset> fromMeters(glm::dvec2 metersFromCorner);
 
 		/// Where `point` stands in its own chunk, point.chunk().
 		[[nodiscard]] static ChunkOffset of(world::WorldPoint point);
@@ -64,11 +64,6 @@ namespace assets {
 		uint32_t y = 0;
 	};
 	static_assert(sizeof(ChunkOffset) == 8);
-
-	/// A world point in the frame of `chunk`, as a query of the chunk's index takes it.
-	[[nodiscard]] inline glm::dvec2 metersInChunk(const world::WorldGrid& grid, world::ChunkCoordinate chunk, world::WorldPoint point) {
-		return grid.metersInChunk(chunk, point);
-	}
 
 	/// A placed entity in the world: what placement makes and a chunk's index files.
 	struct PlacedEntity {
@@ -119,12 +114,12 @@ namespace assets {
 		/// Insert an entity into the index
 		void insert(const PlacedEntity& entity);
 
-		/// The entity with matching defName within 1 mm of `metersInChunk`, the match remove() takes;
+		/// The entity with matching defName within 1 mm of `metersFromCorner`, the match remove() takes;
 		/// null when there is none. Valid until the index changes.
-		[[nodiscard]] const PlacedEntity* find(glm::dvec2 metersInChunk, const std::string& defName) const;
+		[[nodiscard]] const PlacedEntity* find(glm::dvec2 metersFromCorner, const std::string& defName) const;
 
 		/// Remove the entity find() gives; true if there was one.
-		bool remove(glm::dvec2 metersInChunk, const std::string& defName);
+		bool remove(glm::dvec2 metersFromCorner, const std::string& defName);
 
 		/// The entity of `defName` standing at exactly `offset`; null when there is none. Valid until the index changes.
 		[[nodiscard]] const PlacedEntity* at(ChunkOffset offset, const std::string& defName) const;
@@ -134,7 +129,7 @@ namespace assets {
 		bool setTemplateId(ChunkOffset offset, const std::string& defName, uint32_t templateId);
 
 		/// True if remove() with the same arguments would find an entity to remove
-		[[nodiscard]] bool contains(glm::dvec2 metersInChunk, const std::string& defName) const;
+		[[nodiscard]] bool contains(glm::dvec2 metersFromCorner, const std::string& defName) const;
 
 		/// Clear all entities from the index
 		void clear();
@@ -221,8 +216,8 @@ namespace assets {
 		/// A version no index has had, from a counter shared by every index and thread.
 		[[nodiscard]] static uint64_t nextVersion();
 
-		/// The cell `metersInChunk` lies in, none outside the chunk.
-		[[nodiscard]] std::optional<uint32_t> cellOf(glm::dvec2 metersInChunk) const;
+		/// The cell `metersFromCorner` lies in, none outside the chunk.
+		[[nodiscard]] std::optional<uint32_t> cellOf(glm::dvec2 metersFromCorner) const;
 
 		/// Each entity filed in a cell the box from `low` touches, column by column.
 		template <typename Visit> void eachInBox(glm::dvec2 low, glm::dvec2 size, Visit&& visit) const;

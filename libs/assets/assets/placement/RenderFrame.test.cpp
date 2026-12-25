@@ -21,7 +21,7 @@ namespace assets {
 		// A point moved by whole chunks: the same place in its chunk.
 		world::WorldPoint shifted(world::WorldPoint point, std::int32_t columns, std::int32_t rows) {
 			const world::ChunkCoordinate chunk = point.chunk();
-			return {world::ChunkCoordinate(world::Sheet::Main, chunk.column() + columns, chunk.row() + rows), point.metersInChunk()};
+			return {world::ChunkCoordinate(world::Sheet::Main, chunk.column() + columns, chunk.row() + rows), point.metersFromCorner()};
 		}
 
 		struct Shift {

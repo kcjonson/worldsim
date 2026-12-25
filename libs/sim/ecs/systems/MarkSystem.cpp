@@ -89,7 +89,7 @@ namespace ecs {
 			return false;
 		}
 		if (index->contains(
-				assets::metersInChunk(placementExecutor->placedGrid(), coord, mark.position),
+				placementExecutor->placedGrid().metersFromCorner(coord, mark.position),
 				assets::AssetRegistry::Get().getDefName(mark.defNameId)
 			)) {
 			heldBySpawned.erase(thing);

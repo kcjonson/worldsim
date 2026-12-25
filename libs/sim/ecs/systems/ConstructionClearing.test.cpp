@@ -309,7 +309,7 @@ namespace ecs::test {
 			bool treeStands(glm::vec2 pos, const char* defName = kTree) const {
 				const world::ChunkCoordinate chunk = (kLanding + glm::vec2(pos.x, pos.y)).chunk();
 				const auto*					 index = executor.getChunkIndex(chunk);
-				return index != nullptr && index->hasNearby(assets::metersInChunk(world::WorldGrid::active(), chunk, kLanding + pos), 0.1F, defName);
+				return index != nullptr && index->hasNearby(world::WorldGrid::active().metersFromCorner(chunk, kLanding + pos), 0.1F, defName);
 			}
 
 			/// Run frames, arriving each colonist at its task target at once (unless `held`, who stays
@@ -960,9 +960,9 @@ namespace ecs::test {
 
 		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::UnderConstruction; }, 300)) << "grass does not block the site";
 		const assets::SpatialIndex* index = executor.getChunkIndex(coord);
-		EXPECT_FALSE(index->contains(assets::metersInChunk(world::WorldGrid::active(), coord, kLanding + tuft), kGrass)) << "no grass is built over";
-		EXPECT_FALSE(index->contains(assets::metersInChunk(world::WorldGrid::active(), coord, kLanding + berry), "Berry"));
-		EXPECT_TRUE(index->contains(assets::metersInChunk(world::WorldGrid::active(), coord, kLanding + outside), kGrass)) << "grass beside the site still grows";
+		EXPECT_FALSE(index->contains(world::WorldGrid::active().metersFromCorner(coord, kLanding + tuft), kGrass)) << "no grass is built over";
+		EXPECT_FALSE(index->contains(world::WorldGrid::active().metersFromCorner(coord, kLanding + berry), "Berry"));
+		EXPECT_TRUE(index->contains(world::WorldGrid::active().metersFromCorner(coord, kLanding + outside), kGrass)) << "grass beside the site still grows";
 		ASSERT_EQ(drops.size(), 1U) << "the berry is dropped again, not lost";
 		EXPECT_GT(drops.front().x, 8.0F) << "out past the nearest edge";
 	}
@@ -1041,10 +1041,10 @@ namespace ecs::test {
 
 		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::UnderConstruction; }, 300));
 		const assets::SpatialIndex* index = executor.getChunkIndex(coord);
-		EXPECT_FALSE(index->contains(assets::metersInChunk(world::WorldGrid::active(), coord, kLanding + floorTuft), kGrass));
-		EXPECT_TRUE(index->contains(assets::metersInChunk(world::WorldGrid::active(), coord, kLanding + notchTuft), kGrass)) << "grass in the notch still grows";
-		EXPECT_FALSE(index->contains(assets::metersInChunk(world::WorldGrid::active(), coord, kLanding + floorStone), "Berry"));
-		EXPECT_TRUE(index->contains(assets::metersInChunk(world::WorldGrid::active(), coord, kLanding + notchStone), "Berry")) << "a stone in the notch is not carried off";
+		EXPECT_FALSE(index->contains(world::WorldGrid::active().metersFromCorner(coord, kLanding + floorTuft), kGrass));
+		EXPECT_TRUE(index->contains(world::WorldGrid::active().metersFromCorner(coord, kLanding + notchTuft), kGrass)) << "grass in the notch still grows";
+		EXPECT_FALSE(index->contains(world::WorldGrid::active().metersFromCorner(coord, kLanding + floorStone), "Berry"));
+		EXPECT_TRUE(index->contains(world::WorldGrid::active().metersFromCorner(coord, kLanding + notchStone), "Berry")) << "a stone in the notch is not carried off";
 		EXPECT_FALSE(world->isAlive(floorPile));
 		EXPECT_TRUE(world->isAlive(notchPile)) << "a pile in the notch is not moved";
 		ASSERT_EQ(drops.size(), 2U) << "the floor's stone and pile";

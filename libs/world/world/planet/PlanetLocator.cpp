@@ -22,7 +22,7 @@ namespace world {
 		const double			   column = std::floor(at.x / kChunkSize);
 		const double			   row = std::floor(at.y / kChunkSize);
 		const ChunkCoordinate	   chunk(Sheet::Main, static_cast<std::int32_t>(column), static_cast<std::int32_t>(row));
-		return WorldPoint(grid, chunk, {at.x - column * kChunkSize, at.y - row * kChunkSize});
+		return WorldPoint::fromCorner(grid, chunk, {at.x - column * kChunkSize, at.y - row * kChunkSize});
 	}
 
 } // namespace world

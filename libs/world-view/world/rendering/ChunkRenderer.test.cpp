@@ -67,7 +67,7 @@ namespace {
 	std::vector<Picked> drawnAt(world::WorldPoint camera, float zoom, int framebufferScale, std::int32_t columns, std::int32_t rows) {
 		const world::WorldGrid& grid = world::WorldGrid::active();
 		world::WorldCamera		view;
-		view.setCenter(world::WorldPoint(grid.neighbor(camera.chunk(), columns, rows).value(), camera.metersInChunk()));
+		view.setCenter(world::WorldPoint::fromCorner(grid.neighbor(camera.chunk(), columns, rows).value(), camera.metersFromCorner()));
 		view.setZoom(zoom);
 		const assets::RenderFrame frame(view, kViewportWidth, kViewportHeight, kPixelsPerMeter);
 		const assets::DrawBound	  bound = assets::DrawBound::everywhere();

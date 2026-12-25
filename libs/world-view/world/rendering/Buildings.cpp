@@ -87,7 +87,7 @@ namespace worldview {
 	}
 
 	Buildings::Cell Buildings::cellOf(world::WorldPoint place) {
-		const glm::ivec2 cell(glm::floor(place.metersInChunk() / kCellMeters));
+		const glm::ivec2 cell(glm::floor(place.metersFromCorner() / kCellMeters));
 		return {.chunk = place.chunk(), .inChunk = cell.y * kCellsAcross + cell.x};
 	}
 

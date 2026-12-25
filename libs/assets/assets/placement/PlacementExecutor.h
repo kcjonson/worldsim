@@ -144,12 +144,12 @@ namespace assets {
 
 		/// Whether a spot, in metres from the chunk's north-west corner, is in water, from the chunk's terrain polygons
 		/// (terrain-polygons-architecture.md D1), which are in the chunk's frame.
-		std::function<bool(glm::dvec2 metersInChunk)> isWater;
+		std::function<bool(glm::dvec2 metersFromCorner)> isWater;
 
 		/// The land surface painted at a spot in the chunk square, in metres from its north-west corner:
 		/// the ground shader's field (SurfaceField, D16), so what grows on a spot is
 		/// what is drawn there. Never Water; isWater answers that.
-		std::function<world::Surface(glm::dvec2 metersInChunk)> landSurface;
+		std::function<world::Surface(glm::dvec2 metersFromCorner)> landSurface;
 	};
 
 	/// Result of placing entities in a chunk
@@ -227,7 +227,7 @@ namespace assets {
 		[[nodiscard]] std::vector<world::ChunkCoordinate> recordedChunks() const;
 
 		/// The sheet the stored chunks were placed on, which a reader of getChunkIndex() takes a point into a chunk's
-		/// frame with (metersInChunk) and reads a placed entity's point with. Only while a chunk is stored.
+		/// frame with (metersFromCorner) and reads a placed entity's point with. Only while a chunk is stored.
 		[[nodiscard]] const world::WorldGrid& placedGrid() const;
 
 		/// Moves whenever a chunk's index is stored, dropped, has an entity taken out, or has one drawn with or without a

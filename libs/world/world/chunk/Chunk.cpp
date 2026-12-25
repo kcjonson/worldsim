@@ -316,7 +316,7 @@ namespace world {
 
 	Biome Chunk::biomeAt(WorldPoint point) const {
 		assert(point.chunk() == m_coord && "a chunk answers for its own ground");
-		const glm::dvec2 inChunk = point.metersInChunk();
+		const glm::dvec2 inChunk = point.metersFromCorner();
 		return getTile(static_cast<uint16_t>(inChunk.x), static_cast<uint16_t>(inChunk.y)).primaryBiome;
 	}
 
@@ -335,7 +335,7 @@ namespace world {
 	TilePoint Chunk::renderTileAt(WorldPoint point) const {
 		// The render tiles are numbered by whole tiles on the sheet: the point's metres in the chunk find its tile there,
 		// and the chunk's corner tile is added in integers.
-		const glm::dvec2 inChunk = grid.metersInChunk(m_coord, point);
+		const glm::dvec2 inChunk = grid.metersFromCorner(m_coord, point);
 		TilePoint		 at = tilePointOf(inChunk.x, inChunk.y);
 		at.x += static_cast<int64_t>(m_coord.column()) * kChunkSize;
 		at.y += static_cast<int64_t>(m_coord.row()) * kChunkSize;

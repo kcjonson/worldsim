@@ -940,8 +940,8 @@ namespace ecs {
 		if (chunk != o.chunk) {
 			return chunk < o.chunk;
 		}
-		const glm::dvec2 here  = point.metersInChunk();
-		const glm::dvec2 there = o.point.metersInChunk();
+		const glm::dvec2 here  = point.metersFromCorner();
+		const glm::dvec2 there = o.point.metersFromCorner();
 		return std::tie(here.x, here.y, defName, entity, ring) < std::tie(there.x, there.y, o.defName, o.entity, o.ring);
 	}
 
@@ -1585,7 +1585,7 @@ namespace ecs {
 
 
 		nav::SheetBox chunkBox(world::ChunkCoordinate coord, std::int64_t periodMm) {
-			const geometry::Vec2i64 lo = nav::sheetMillimeters(world::WorldPoint(coord, glm::dvec2(0.0)));
+			const geometry::Vec2i64 lo = nav::sheetMillimeters(world::WorldPoint::fromCorner(coord));
 			// Just inside the far sides, so the box meets this chunk and not its neighbours.
 			return nav::SheetBox::between(lo, {lo.x + world::kChunkMillimeters - 1, lo.y + world::kChunkMillimeters - 1}, periodMm);
 		}

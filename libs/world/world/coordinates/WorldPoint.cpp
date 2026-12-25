@@ -31,24 +31,23 @@ namespace world {
 
 	WorldPoint::WorldPoint() = default;
 
-	WorldPoint::WorldPoint(ChunkCoordinate chunk, glm::dvec2 metersInChunk)
-		: WorldPoint(onSheet(
-			  chunk.sheet(),
-			  {
-				  .x = chunk.column() * kPerChunk + fromMeters(metersInChunk.x),
-				  .y = chunk.row() * kPerChunk + fromMeters(metersInChunk.y),
-			  }
-		  )) {}
+	WorldPoint::WorldPoint(ChunkCoordinate chunk, glm::dvec2 metersFromCorner)
+		: WorldPoint(fromCorner(chunk, metersFromCorner)) {}
 
-	WorldPoint::WorldPoint(const WorldGrid& grid, ChunkCoordinate chunk, glm::dvec2 metersInChunk)
-		: WorldPoint(onSheet(
-			  grid,
-			  chunk.sheet(),
-			  {
-				  .x = chunk.column() * kPerChunk + fromMeters(metersInChunk.x),
-				  .y = chunk.row() * kPerChunk + fromMeters(metersInChunk.y),
-			  }
-		  )) {}
+	WorldPoint WorldPoint::fromCorner(ChunkCoordinate chunk, glm::dvec2 meters) {
+		return fromCorner(WorldGrid::active(), chunk, meters);
+	}
+
+	WorldPoint WorldPoint::fromCorner(const WorldGrid& grid, ChunkCoordinate chunk, glm::dvec2 meters) {
+		return onSheet(
+			grid,
+			chunk.sheet(),
+			{
+				.x = chunk.column() * kPerChunk + fromMeters(meters.x),
+				.y = chunk.row() * kPerChunk + fromMeters(meters.y),
+			}
+		);
+	}
 
 	WorldPoint WorldPoint::fromMillimeters(Sheet sheet, geometry::Vec2i64 sheetMillimeters) {
 		constexpr std::int64_t kMillimeterLimit = kEncodingLimit / kPerMillimeter;
@@ -110,7 +109,7 @@ namespace world {
 		return {sheet(), static_cast<std::int32_t>(floorDivide(place.x, kPerChunk)), static_cast<std::int32_t>(floorDivide(place.y, kPerChunk))};
 	}
 
-	glm::dvec2 WorldPoint::metersInChunk() const {
+	glm::dvec2 WorldPoint::metersFromCorner() const {
 		const Nanometers place = nanometers();
 		return {toMeters(floorModulo(place.x, kPerChunk)), toMeters(floorModulo(place.y, kPerChunk))};
 	}

@@ -479,7 +479,7 @@ TEST_F(DynamicEntityTranslationTest, TheSameThingsHandCedarTheSameDrawsAtAnyWhol
 	const std::array<glm::dvec2, 3>			 around{glm::dvec2(2.0, 1.0), glm::dvec2(9.75, -6.5), glm::dvec2(-0.003, 4.004)};
 	const auto drawnAt = [&](std::int32_t columns, std::int32_t rows) {
 		const auto shifted = [&](world::WorldPoint point) {
-			return world::WorldPoint(world::ChunkCoordinate(world::Sheet::Main, point.chunk().column() + columns, point.chunk().row() + rows), point.metersInChunk());
+			return world::WorldPoint::fromCorner(world::ChunkCoordinate(world::Sheet::Main, point.chunk().column() + columns, point.chunk().row() + rows), point.metersFromCorner());
 		};
 		ecs::World							  things;
 		things.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());

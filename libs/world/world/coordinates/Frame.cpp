@@ -11,7 +11,7 @@ namespace world {
 	using namespace nanometers;
 
 	Frame::Frame(ChunkCoordinate anchorChunk)
-		: anchor(anchorChunk, glm::dvec2(0.0)),
+		: anchor(WorldPoint::fromCorner(anchorChunk)),
 		  reachNanometers(WorldGrid::active().frameReachNanometers()) {
 		assert(WorldGrid::active().contains(anchor.chunk()) && "a frame is anchored at a chunk of the sheet");
 	}

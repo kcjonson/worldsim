@@ -41,9 +41,9 @@ TEST(WorldPointTest, DefaultIsTheMainSheetsZero) {
 }
 
 TEST_F(SmallSheetPointTest, OneEncodingPerPlaceAcrossTheWrap) {
-	const WorldPoint place(ChunkCoordinate(Sheet::Main, 3, 2), glm::dvec2(1.5, 2.25));
-	const WorldPoint aroundOnce(ChunkCoordinate(Sheet::Main, 3 + test::kSmallSheetColumns, 2), glm::dvec2(1.5, 2.25));
-	const WorldPoint aroundBack(ChunkCoordinate(Sheet::Main, 3 - test::kSmallSheetColumns, 2), glm::dvec2(1.5, 2.25));
+	const WorldPoint place = WorldPoint::fromCorner(ChunkCoordinate(Sheet::Main, 3, 2), glm::dvec2(1.5, 2.25));
+	const WorldPoint aroundOnce = WorldPoint::fromCorner(ChunkCoordinate(Sheet::Main, 3 + test::kSmallSheetColumns, 2), glm::dvec2(1.5, 2.25));
+	const WorldPoint aroundBack = WorldPoint::fromCorner(ChunkCoordinate(Sheet::Main, 3 - test::kSmallSheetColumns, 2), glm::dvec2(1.5, 2.25));
 	const WorldPoint byOffset = place + glm::dvec2(kSmallWidthMeters, 0.0);
 
 	EXPECT_EQ(place, aroundOnce);
@@ -58,10 +58,10 @@ TEST_F(SmallSheetPointTest, OneEncodingPerPlaceAcrossTheWrap) {
 }
 
 TEST_F(SmallSheetPointTest, MetersInChunkAndChunkRoundTrip) {
-	const WorldPoint place(ChunkCoordinate(Sheet::Main, 7, -4), glm::dvec2(100.25, 3.5));
+	const WorldPoint place = WorldPoint::fromCorner(ChunkCoordinate(Sheet::Main, 7, -4), glm::dvec2(100.25, 3.5));
 	EXPECT_EQ(place.chunk(), ChunkCoordinate(Sheet::Main, 7, -4));
-	EXPECT_EQ(place.metersInChunk(), glm::dvec2(100.25, 3.5));
-	EXPECT_EQ(WorldPoint(place.chunk(), place.metersInChunk()), place);
+	EXPECT_EQ(place.metersFromCorner(), glm::dvec2(100.25, 3.5));
+	EXPECT_EQ(WorldPoint::fromCorner(place.chunk(), place.metersFromCorner()), place);
 }
 
 TEST_F(SmallSheetPointTest, OffsetGoesTheShortWayAcrossTheSeam) {
@@ -126,8 +126,8 @@ TEST_F(EarthSheetPointTest, ChunkIsFlooredForNegativeCoordinates) {
 	EXPECT_EQ(at(-0.5, -512.0).chunk(), ChunkCoordinate(Sheet::Main, lastColumn, -1));
 	EXPECT_EQ(at(-512.0, -512.000000001).chunk(), ChunkCoordinate(Sheet::Main, lastColumn, -2));
 	EXPECT_EQ(at(-1e-9, 0.0).chunk(), ChunkCoordinate(Sheet::Main, lastColumn, 0));
-	EXPECT_DOUBLE_EQ(at(-1e-9, 0.0).metersInChunk().x, 511.999999999);
-	EXPECT_EQ(at(-512.0, -1024.0).metersInChunk(), glm::dvec2(0.0, 0.0));
+	EXPECT_DOUBLE_EQ(at(-1e-9, 0.0).metersFromCorner().x, 511.999999999);
+	EXPECT_EQ(at(-512.0, -1024.0).metersFromCorner(), glm::dvec2(0.0, 0.0));
 }
 
 TEST_F(EarthSheetPointTest, MillimeterRoundingTiesUp) {

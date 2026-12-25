@@ -60,7 +60,7 @@ namespace ecs::test {
 		const std::vector<HerdAnimal> otherSeed = herdsInChunk(library, kChunk, 424243, ground);
 		const std::vector<HerdAnimal> otherChunk = herdsInChunk(library, world::test::chunkAt(13, -7), 424242, ground);
 		EXPECT_NE(first.front().point, otherSeed.front().point);
-		EXPECT_NE(first.front().point.metersInChunk(), otherChunk.front().point.metersInChunk());
+		EXPECT_NE(first.front().point.metersFromCorner(), otherChunk.front().point.metersFromCorner());
 	}
 
 	// A seed's herds are these to the nanometre with every compiler and standard library: the whole chunk's count, its
@@ -79,8 +79,8 @@ namespace ecs::test {
 			{40, {444.398191396, 458.548870755}},
 		};
 		for (const auto& [index, inChunk] : pinned) {
-			const glm::dvec2 stands = animals[index].point.metersInChunk();
-			EXPECT_EQ(animals[index].point, world::WorldPoint(kChunk, inChunk)) << index << " stands at " << stands.x << ", " << stands.y;
+			const glm::dvec2 stands = animals[index].point.metersFromCorner();
+			EXPECT_EQ(animals[index].point, world::WorldPoint::fromCorner(kChunk, inChunk)) << index << " stands at " << stands.x << ", " << stands.y;
 		}
 	}
 
@@ -114,7 +114,7 @@ namespace ecs::test {
 		double farthest = 0.0;
 		for (size_t first = 0; first < animals.size(); ++first) {
 			for (size_t second = first + 1; second < (first / assets::kMostInHerd + 1) * assets::kMostInHerd; ++second) {
-				farthest = std::max(farthest, glm::distance(animals[first].point.metersInChunk(), animals[second].point.metersInChunk()));
+				farthest = std::max(farthest, glm::distance(animals[first].point.metersFromCorner(), animals[second].point.metersFromCorner()));
 			}
 		}
 		EXPECT_LE(farthest, 2.0 * kHerdSpreadMeters + 1e-6);
@@ -175,7 +175,7 @@ namespace ecs::test {
 		EXPECT_FALSE(animals.isWild("Wolf"));
 
 		World					world;
-		const world::WorldPoint at(kChunk, glm::dvec2(100.0, 100.0));
+		const world::WorldPoint at = world::WorldPoint::fromCorner(kChunk, glm::dvec2(100.0, 100.0));
 		EXPECT_EQ(animals.spawn(world, "Wolf", at), kInvalidEntity);
 		EXPECT_EQ(animals.spawn(world, kHumanDefinition, at), kInvalidEntity);
 		const EntityID deer = animals.spawn(world, "RedDeer", at);

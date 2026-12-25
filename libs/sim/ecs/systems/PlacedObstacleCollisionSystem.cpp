@@ -252,7 +252,7 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 			const world::Frame		frame = world::Frame::at(location.point);
 			const glm::vec2			start = frame.meters(location.point);
 			glm::vec2				center = start;
-			const geometry::Vec2i64 anchorMm = nav::sheetMillimeters(world::WorldPoint(location.point.chunk(), glm::dvec2(0.0)));
+			const geometry::Vec2i64 anchorMm = nav::sheetMillimeters(world::WorldPoint::fromCorner(location.point.chunk()));
 			const std::int64_t		periodMm = nav::sheetPeriodMillimeters(location.point.sheet());
 
 			// --- Gather the nearby obstacles: every placed one whose position is within the padded collision reach ---

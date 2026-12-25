@@ -52,7 +52,7 @@ namespace nav {
 			const Vec2i64 corner = world::test::origin(chunk).millimeters();
 			// The chunk manager holds the chunk the grid names, and the synthetic sampler lays its pond in that chunk's
 			// numbering: its column times the chunk's width, the sheet's millimetres as the point stores them.
-			const world::WorldPoint				centre = world::WorldPoint(chunk, glm::dvec2(kPondEastM, kPondSouthM));
+			const world::WorldPoint				centre = world::WorldPoint::fromCorner(chunk, glm::dvec2(kPondEastM, kPondSouthM));
 			const Vec2i64						pondCentre = centre.millimeters();
 			const worldgen::PondNetwork2D::Pond pond{
 				.cx = static_cast<double>(pondCentre.x) / 1000.0,

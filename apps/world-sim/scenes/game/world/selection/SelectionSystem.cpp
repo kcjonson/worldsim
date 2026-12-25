@@ -840,7 +840,7 @@ void SelectionSystem::handleClick(float screenX, float screenY, int viewportW, i
 
 	// Convert screen position to world position
 	const world::WorldPoint point = camera->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter);
-	const glm::dvec2		inChunk = point.metersInChunk();
+	const glm::dvec2		inChunk = point.metersFromCorner();
 
 	LOG_DEBUG(
 		Game, "Click at screen (%.1f, %.1f) -> chunk (%d, %d) at (%.2f, %.2f)", screenX, screenY, point.chunk().column(), point.chunk().row(),

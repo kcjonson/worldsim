@@ -239,7 +239,7 @@ namespace worldview {
 		laid->cutKey = cutKey;
 		laid->cut = std::make_shared<const assets::StripCut>(wallStripCut(graph.shape, config));
 		// Measured from the corner of the origin's chunk, exactly, so the graph is the same wherever it is.
-		laid->origin = world::ViewTurn(assets::turnRadiansFromQuanta(turnQuanta)).toView(glm::vec2(graph.shape.originPoint.metersInChunk()));
+		laid->origin = world::ViewTurn(assets::turnRadiansFromQuanta(turnQuanta)).toView(glm::vec2(graph.shape.originPoint.metersFromCorner()));
 		laid->uprights.assign(laid->cut->strips.size(), {});
 		for (std::size_t strip = 0; strip < laid->uprights.size(); ++strip) {
 			assets::Upright& upright = laid->uprights[strip];

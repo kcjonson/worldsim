@@ -165,7 +165,7 @@ namespace assets {
 				}
 				if (placement.distribution == Distribution::Spaced) {
 					const PlantFields::Stand stand =
-						fields.standAt(world::WorldPoint(context.grid, chunk, glm::dvec2(sample.localX, sample.localY)));
+						fields.standAt(world::WorldPoint::fromCorner(context.grid, chunk, glm::dvec2(sample.localX, sample.localY)));
 					start.chance *= stand.spawnScale;
 					start.grove = stand.grove;
 					if (start.roll >= start.chance * boost) {
@@ -175,13 +175,13 @@ namespace assets {
 				return start;
 			}
 
-			// Where a plant at `metersInChunk` stands, stored to the micrometre; none off the chunk's own ground, where it is
+			// Where a plant at `metersFromCorner` stands, stored to the micrometre; none off the chunk's own ground, where it is
 			// the neighbour's to place.
-			[[nodiscard]] std::optional<ChunkOffset> own(glm::dvec2 metersInChunk) const {
-				if (world::WorldPoint(context.grid, chunk, metersInChunk).chunk() != chunk) {
+			[[nodiscard]] std::optional<ChunkOffset> own(glm::dvec2 metersFromCorner) const {
+				if (world::WorldPoint::fromCorner(context.grid, chunk, metersFromCorner).chunk() != chunk) {
 					return std::nullopt;
 				}
-				return ChunkOffset::fromMeters(metersInChunk);
+				return ChunkOffset::fromMeters(metersFromCorner);
 			}
 
 			// The next two are for the chunk being placed alone, the only one whose water and land the context has.
@@ -476,7 +476,7 @@ namespace assets {
 					if (!offset) {
 						return;
 					}
-					const world::WorldPoint at(context.grid, neighbor.chunk, offset->meters());
+					const world::WorldPoint at = world::WorldPoint::fromCorner(context.grid, neighbor.chunk, offset->meters());
 					if (context.grid.metersToChunk(context.coord, at) > static_cast<double>(reach)) {
 						return;
 					}
@@ -629,9 +629,9 @@ namespace assets {
 										if (!strip.ground.isWithin(static_cast<double>(relationship.distance) + 0.001, inChunk)) {
 											return false;
 										}
-										const world::WorldPoint at(context.grid, context.coord, inChunk);
+										const world::WorldPoint at = world::WorldPoint::fromCorner(context.grid, context.coord, inChunk);
 										return strip.candidates.hasNearbyGroup(
-											metersInChunk(context.grid, strip.neighbor, at), relationship.distance, relationship.targets
+											context.grid.metersFromCorner(strip.neighbor, at), relationship.distance, relationship.targets
 										);
 									});
 				if (relationship.kind == RelationshipKind::Requires) {
@@ -858,7 +858,7 @@ namespace assets {
 		m_grid->chunksNear(center, radius, chunks);
 		for (const world::ChunkCoordinate& chunk : chunks) {
 			if (const SpatialIndex* index = getChunkIndex(chunk)) {
-				for (const PlacedEntity* entity : index->queryRadius(metersInChunk(*m_grid, chunk, center), radius)) {
+				for (const PlacedEntity* entity : index->queryRadius(m_grid->metersFromCorner(chunk, center), radius)) {
 					hits.push_back({chunk, entity, entity->point(*m_grid, chunk)});
 				}
 			}
@@ -1021,7 +1021,7 @@ namespace assets {
 		const world::ChunkCoordinate chunk = point.chunk();
 		ChunkOffset					 offset = ChunkOffset::of(point);
 		if (const SpatialIndex* index = getChunkIndex(chunk)) {
-			if (const PlacedEntity* entity = index->find(metersInChunk(*m_grid, chunk, point), defName)) {
+			if (const PlacedEntity* entity = index->find(m_grid->metersFromCorner(chunk, point), defName)) {
 				offset = entity->offset;
 			}
 		}
@@ -1175,7 +1175,7 @@ namespace assets {
 			return false;
 		}
 
-		const PlacedEntity* found = it->second.find(metersInChunk(*m_grid, coord, point), defName);
+		const PlacedEntity* found = it->second.find(m_grid->metersFromCorner(coord, point), defName);
 		if (found == nullptr) {
 			return false;
 		}
@@ -1217,8 +1217,8 @@ namespace assets {
 			Engine,
 			"PlacementExecutor: Removed entity %s at (%.3f, %.3f) m in chunk %s",
 			defName.c_str(),
-			stored.metersInChunk().x,
-			stored.metersInChunk().y,
+			stored.metersFromCorner().x,
+			stored.metersFromCorner().y,
 			world::chunkText(coord).c_str()
 		);
 		return true;
