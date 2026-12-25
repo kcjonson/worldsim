@@ -99,8 +99,8 @@ namespace world_sim::testing {
 			ASSERT_TRUE(foundation.ok());
 			built.setState(foundation.id, construction::FoundationState::Built);
 			const auto wall = built.commitSegment(
-				construction::test::at(geometry::quantize(cedar::Vec2{32.0F, 0.0F})),
-				construction::test::at(geometry::quantize(cedar::Vec2{58.0F, 0.0F})),
+				construction::test::landingFrame(), geometry::quantize(cedar::Vec2{32.0F, 0.0F}),
+				geometry::quantize(cedar::Vec2{58.0F, 0.0F}),
 				"Wood",
 				"Standard",
 				foundation.id,

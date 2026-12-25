@@ -167,8 +167,9 @@ namespace ecs {
 
 			// A built wall north to south, its door not built yet.
 			construction::ConstructionWorld			construction;
+			const world::Frame						wallFrame = world::Frame::at(origin);
 			const construction::SegmentCommitResult wall =
-				construction.commitSegment(point(kWallNorth), point(kWallSouth), "Wood", "Standard", construction::kInvalidFoundation, construction.version());
+				construction.commitSegment(wallFrame, wallFrame.millimeters(point(kWallNorth)), wallFrame.millimeters(point(kWallSouth)), "Wood", "Standard", construction::kInvalidFoundation, construction.version());
 			EXPECT_TRUE(wall.ok());
 			for (const construction::SegmentId id : wall.createdSegments) {
 				construction.setSegmentState(id, construction::FoundationState::Built);

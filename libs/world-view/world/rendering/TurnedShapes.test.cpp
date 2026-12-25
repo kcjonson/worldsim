@@ -156,7 +156,7 @@ namespace {
 			ASSERT_TRUE(floor.ok());
 			world.setState(floor.id, FoundationState::Built);
 			const auto wall = [&](world::WorldPoint from, world::WorldPoint to) {
-				const construction::SegmentCommitResult result = world.commitSegment(from, to, "Wood", "Standard", floor.id, world.version());
+				const construction::SegmentCommitResult result = world.commitSegment(site.frame, site.frame.millimeters(from), site.frame.millimeters(to), "Wood", "Standard", floor.id, world.version());
 				EXPECT_TRUE(result.ok());
 				world.setSegmentState(result.id, FoundationState::Built);
 				return result.id;

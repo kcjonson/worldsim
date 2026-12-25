@@ -38,7 +38,7 @@ namespace {
 
 		SegmentId wall(Vec2i64 from, Vec2i64 to, FoundationState state) {
 			const construction::SegmentCommitResult result =
-				world.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", "Standard", construction::kInvalidFoundation, world.version());
+				world.commitSegment(construction::test::landingFrame(), from, to, "Wood", "Standard", construction::kInvalidFoundation, world.version());
 			EXPECT_TRUE(result.ok());
 			world.setSegmentState(result.id, state);
 			return result.id;

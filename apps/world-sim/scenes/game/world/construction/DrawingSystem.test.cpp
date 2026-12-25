@@ -570,8 +570,8 @@ namespace {
 			DrawingWallChainTest::SetUp();
 			const construction::FoundationId host = hostFoundation(*drawing);
 			const auto wall = drawing->world().commitSegment(
-				construction::test::at(geometry::quantize(cedar::Vec2{-1.0F, 0.0F})),
-				construction::test::at(geometry::quantize(cedar::Vec2{1.0F, 0.0F})),
+				construction::test::landingFrame(), geometry::quantize(cedar::Vec2{-1.0F, 0.0F}),
+				geometry::quantize(cedar::Vec2{1.0F, 0.0F}),
 				"Wood",
 				"Standard",
 				host,
@@ -649,7 +649,7 @@ TEST_F(DrawingWallCloseTest, ASegmentRefusedAtTheEndOfTheChainIsToldNotDropped) 
 	const construction::FoundationId host = drawing->world().foundations().front().id;
 	ASSERT_TRUE(drawing->world()
 					.commitSegment(
-						construction::test::at(geometry::quantize(cedar::Vec2{2.0F, -0.5F})), construction::test::at(geometry::quantize(cedar::Vec2{3.4F, -0.5F})), "Wood", "Standard", host,
+						construction::test::landingFrame(), geometry::quantize(cedar::Vec2{2.0F, -0.5F}), geometry::quantize(cedar::Vec2{3.4F, -0.5F}), "Wood", "Standard", host,
 						drawing->world().version()
 					)
 					.ok());
@@ -669,7 +669,7 @@ TEST_F(DrawingWallCloseTest, ARefusedClosePlacesNothingOfTheChain) {
 	const construction::FoundationId host = drawing->world().foundations().front().id;
 	ASSERT_TRUE(drawing->world()
 					.commitSegment(
-						construction::test::at(geometry::quantize(cedar::Vec2{2.0F, -0.5F})), construction::test::at(geometry::quantize(cedar::Vec2{3.4F, -0.5F})), "Wood", "Standard", host,
+						construction::test::landingFrame(), geometry::quantize(cedar::Vec2{2.0F, -0.5F}), geometry::quantize(cedar::Vec2{3.4F, -0.5F}), "Wood", "Standard", host,
 						drawing->world().version()
 					)
 					.ok());
@@ -704,8 +704,8 @@ TEST_F(DrawingWallCloseTest, AWallAddedBetweenHoversDropsTheHalo) {
 	ASSERT_TRUE(drawing->previewVerdict().closeHalo);
 	const construction::FoundationId host = drawing->world().foundations().front().id;
 	const auto wall = drawing->world().commitSegment(
-		construction::test::at(geometry::quantize(cedar::Vec2{4.5F, 1.0F})),
-		construction::test::at(geometry::quantize(cedar::Vec2{4.5F, -1.0F})),
+		construction::test::landingFrame(), geometry::quantize(cedar::Vec2{4.5F, 1.0F}),
+		geometry::quantize(cedar::Vec2{4.5F, -1.0F}),
 		"Wood",
 		"Standard",
 		host,
@@ -2539,7 +2539,7 @@ TEST_F(DrawingCutTest, ARemovalDoesNotCompleteUnderAWall) {
 	order->workDone = 0.0F;
 	// A wall over the part, committed past the tools as only a dev verb or an older save could.
 	const auto wall =
-		drawing->world().commitSegment(construction::test::at(geometry::quantize({5.0F, 1.0F})), construction::test::at(geometry::quantize({7.0F, 1.0F})), "Wood", "Standard", target, 0);
+		drawing->world().commitSegment(construction::test::landingFrame(), geometry::quantize({5.0F, 1.0F}), geometry::quantize({7.0F, 1.0F}), "Wood", "Standard", target, 0);
 	ASSERT_TRUE(wall.ok());
 	EXPECT_FALSE(drawing->completeRemoval(outcome.removal).has_value());
 	EXPECT_NE(drawing->world().getRemoval(outcome.removal), nullptr);
@@ -2579,7 +2579,7 @@ TEST_F(DrawingCutTest, ACancelledOrderHasNothingLeftToFinishOrSalvage) {
 TEST_F(DrawingCutTest, ARemovalWithNoSiteToWorkIsRefusedBeforeItsWallsGo) {
 	const construction::FoundationId target = builtFloor({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});
 	const auto						 wall =
-		drawing->world().commitSegment(construction::test::at(geometry::quantize({5.0F, 1.0F})), construction::test::at(geometry::quantize({7.0F, 1.0F})), "Wood", "Standard", target, 0);
+		drawing->world().commitSegment(construction::test::landingFrame(), geometry::quantize({5.0F, 1.0F}), geometry::quantize({7.0F, 1.0F}), "Wood", "Standard", target, 0);
 	ASSERT_TRUE(wall.ok());
 	const auto outcome = drawing->applyModify(target, pointsFromLanding({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
 	EXPECT_FALSE(outcome.ok);
@@ -3488,7 +3488,7 @@ TEST(DrawingCutText, CountsTheWallsAndTheOpeningsByType) {
 	const auto						host =
 		world.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {20.0F, 0.0F}, {20.0F, 20.0F}, {0.0F, 20.0F}}), "Wood");
 	ASSERT_TRUE(host.ok());
-	const auto wall = world.commitSegment(construction::test::at({1000, 1000}), construction::test::at({9000, 1000}), "Wood", "Standard", host.id, world.version());
+	const auto wall = world.commitSegment(construction::test::landingFrame(), {1000, 1000}, {9000, 1000}, "Wood", "Standard", host.id, world.version());
 	ASSERT_TRUE(wall.ok());
 	construction::FoundationModifyResult cut;
 	cut.subtract = true;
@@ -3518,9 +3518,9 @@ TEST(DrawingCutText, ABuiltCutSaysWhatItDemolishesThenWhatItCancels) {
 	const auto						host =
 		world.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {20.0F, 0.0F}, {20.0F, 20.0F}, {0.0F, 20.0F}}), "Wood");
 	ASSERT_TRUE(host.ok());
-	const auto built = world.commitSegment(construction::test::at({1000, 1000}), construction::test::at({9000, 1000}), "Wood", "Standard", host.id, world.version());
-	const auto alsoBuilt = world.commitSegment(construction::test::at({1000, 4000}), construction::test::at({9000, 4000}), "Wood", "Standard", host.id, world.version());
-	const auto planned = world.commitSegment(construction::test::at({1000, 7000}), construction::test::at({9000, 7000}), "Wood", "Standard", host.id, world.version());
+	const auto built = world.commitSegment(construction::test::landingFrame(), {1000, 1000}, {9000, 1000}, "Wood", "Standard", host.id, world.version());
+	const auto alsoBuilt = world.commitSegment(construction::test::landingFrame(), {1000, 4000}, {9000, 4000}, "Wood", "Standard", host.id, world.version());
+	const auto planned = world.commitSegment(construction::test::landingFrame(), {1000, 7000}, {9000, 7000}, "Wood", "Standard", host.id, world.version());
 	ASSERT_TRUE(built.ok() && alsoBuilt.ok() && planned.ok());
 	ASSERT_TRUE(world.setSegmentState(built.id, construction::FoundationState::Built));
 	ASSERT_TRUE(world.setSegmentState(alsoBuilt.id, construction::FoundationState::Built));
@@ -5103,7 +5103,7 @@ namespace {
 			host = builtFloor({{-10.0F, -30.0F}, {10.0F, -30.0F}, {10.0F, -20.0F}, {-10.0F, -20.0F}});
 			construction::ConstructionWorld& built = drawing->world();
 			const auto						 placed = built.commitSegment(
-				construction::test::at(geometry::quantize(cedar::Vec2{1.0F, -26.0F})), construction::test::at(geometry::quantize(cedar::Vec2{7.0F, -26.0F})), "Wood", "Standard", host, built.version()
+				construction::test::landingFrame(), geometry::quantize(cedar::Vec2{1.0F, -26.0F}), geometry::quantize(cedar::Vec2{7.0F, -26.0F}), "Wood", "Standard", host, built.version()
 			);
 			ASSERT_TRUE(placed.ok());
 			wall = placed.id;
@@ -5147,7 +5147,7 @@ TEST_F(DrawingOpeningSnapshotTest, OffAnyWallThereIsNoSnapAndTheStripsReason) {
 TEST_F(DrawingOpeningSnapshotTest, AWallJoinedToAPieceTooShortForItsCornerTakesADoor) {
 	construction::ConstructionWorld& built = drawing->world();
 	const auto						 leaning = [&](cedar::Vec2 from, cedar::Vec2 to) {
-		return built.commitSegment(construction::test::at(geometry::quantize(from)), construction::test::at(geometry::quantize(to)), "Wood", "Standard", host, built.version()).ok();
+		return built.commitSegment(construction::test::landingFrame(), geometry::quantize(from), geometry::quantize(to), "Wood", "Standard", host, built.version()).ok();
 	};
 	ASSERT_TRUE(leaning({7.0F, -26.0F}, {6.85F, -25.85F}));
 	hover({4.0F, -26.0F});
@@ -5723,7 +5723,7 @@ namespace {
 			ASSERT_TRUE(foundation.ok());
 			drawing->world().setState(foundation.id, construction::FoundationState::Built);
 			const auto standing = drawing->world().commitSegment(
-				construction::test::at(geometry::quantize(at(standingFrom))), construction::test::at(geometry::quantize(at(standingTo))), "Wood", "Standard", foundation.id, drawing->world().version()
+				construction::test::landingFrame(), geometry::quantize(at(standingFrom)), geometry::quantize(at(standingTo)), "Wood", "Standard", foundation.id, drawing->world().version()
 			);
 			ASSERT_TRUE(standing.ok());
 			drawing->activateWallTool();
@@ -5817,8 +5817,8 @@ TEST_F(DrawingWallChainTest, AShortStubHoversGreenDrawnEitherWay) {
 			const glm::vec2					 wallEnd = at(8.0F, 0.0F);
 			ASSERT_TRUE(drawing->world()
 							.commitSegment(
-								construction::test::at(geometry::quantize(cedar::Vec2{wallStart.x, wallStart.y})),
-								construction::test::at(geometry::quantize(cedar::Vec2{wallEnd.x, wallEnd.y})),
+								construction::test::landingFrame(), geometry::quantize(cedar::Vec2{wallStart.x, wallStart.y}),
+								geometry::quantize(cedar::Vec2{wallEnd.x, wallEnd.y}),
 								"Wood",
 								"Standard",
 								host,

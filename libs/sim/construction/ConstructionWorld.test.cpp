@@ -1156,7 +1156,7 @@ TEST(ConstructionWorldExtensionTests, PiecesGivenAsPlacesAreStoredWithinTheirRou
 	ASSERT_TRUE(extension.ok());
 	expectNear(world.get(extension.id)->ringMillimeters, box(4000, 0, 7000, 4000));
 
-	const SegmentCommitResult wall = world.commitSegment(at({500, 1000}), at({3500, 1000}), "Wood", "Standard", target, world.version());
+	const SegmentCommitResult wall = world.commitSegment(landingFrame(), {500, 1000}, {3500, 1000}, "Wood", "Standard", target, world.version());
 	ASSERT_TRUE(wall.ok());
 	expectNear({world.getSegment(wall.id)->lineStart, world.getSegment(wall.id)->lineEnd}, {{500, 1000}, {3500, 1000}});
 }

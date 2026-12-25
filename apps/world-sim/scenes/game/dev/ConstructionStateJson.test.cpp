@@ -28,7 +28,7 @@ namespace {
 
 	construction::SegmentId commitWall(construction::ConstructionWorld& world, Vec2 start, Vec2 end) {
 		const construction::SegmentCommitResult wall = world.commitSegment(
-			construction::test::at(geometry::quantize(start)), construction::test::at(geometry::quantize(end)), "Wood", "Standard", construction::kInvalidFoundation, world.version()
+			construction::test::landingFrame(), geometry::quantize(start), geometry::quantize(end), "Wood", "Standard", construction::kInvalidFoundation, world.version()
 		);
 		EXPECT_TRUE(wall.ok());
 		return wall.id;

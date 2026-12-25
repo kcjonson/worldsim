@@ -221,7 +221,7 @@ namespace {
 	} // namespace reference
 
 	SegmentId buildWall(ConstructionWorld& world, Vec2i64 a, Vec2i64 b, const std::string& thickness = "Standard") {
-		const SegmentCommitResult result = world.commitSegment(construction::test::at(a), construction::test::at(b), "Wood", thickness, kInvalidFoundation, world.version());
+		const SegmentCommitResult result = world.commitSegment(construction::test::landingFrame(), a, b, "Wood", thickness, kInvalidFoundation, world.version());
 		EXPECT_TRUE(result.ok());
 		for (const SegmentId id : result.createdSegments) {
 			world.setSegmentState(id, FoundationState::Built);

@@ -130,8 +130,8 @@ namespace {
 					const geometry::Vec2i64 low{(2 * column - 6) * 7'000 + 1'500, (2 * row - 5) * 7'000 + 1'500};
 					const auto				wall = [&](geometry::Vec2i64 from, geometry::Vec2i64 to, bool hasDoor) {
 						 const auto made = walls.commitSegment(
-							 construction::test::at(low + from),
-							 construction::test::at(low + to),
+							 construction::test::landingFrame(), low + from,
+							 low + to,
 							 "Wood",
 							 "Standard",
 							 construction::kInvalidFoundation,

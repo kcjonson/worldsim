@@ -3522,12 +3522,12 @@ TEST_F(NavigationSystemTest, StandPointsBesideATargetInABuiltWall) {
 	ConstructionWorld cw;
 	const SegmentId	  north = buildRoom(cw, /*withOpening=*/false, /*pathableOpening=*/false);
 	ASSERT_NE(cw.addOpening(north, 0.5F, "Door", "Wood", "Regular"), kInvalidOpening);
-	const SegmentCommitResult heavy = cw.commitSegment(construction::test::at({0, -6000}), construction::test::at({4000, -6000}), "Wood", "Heavy", kInvalidFoundation, cw.version());
+	const SegmentCommitResult heavy = cw.commitSegment(construction::test::landingFrame(), {0, -6000}, {4000, -6000}, "Wood", "Heavy", kInvalidFoundation, cw.version());
 	ASSERT_TRUE(heavy.ok());
 	for (const SegmentId id : heavy.createdSegments) {
 		cw.setSegmentState(id, FoundationState::Built);
 	}
-	const SegmentCommitResult blueprintWall = cw.commitSegment(construction::test::at({0, -12000}), construction::test::at({4000, -12000}), "Wood", "Standard", kInvalidFoundation, cw.version());
+	const SegmentCommitResult blueprintWall = cw.commitSegment(construction::test::landingFrame(), {0, -12000}, {4000, -12000}, "Wood", "Standard", kInvalidFoundation, cw.version());
 	ASSERT_TRUE(blueprintWall.ok());
 	buildWall(cw, {6000, -9000}, {9000, -9000});
 	buildWall(cw, {6000, -9700}, {9000, -9700});

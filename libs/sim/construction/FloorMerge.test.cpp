@@ -121,15 +121,15 @@ namespace {
 		}
 
 		static void wallAt(ConstructionWorld& store, FoundationId host, const Vec2d& from, const Vec2d& to, const char* thickness = "Standard") {
-			const world::Frame frame = construction::test::drawing::landingFrame();
-			EXPECT_TRUE(store.commitSegment(frame.point(rounded(from)), frame.point(rounded(to)), "Wood", thickness, host, store.version()).ok());
+			const world::Frame& frame = construction::test::drawing::landingFrame();
+			EXPECT_TRUE(store.commitSegment(frame, rounded(from), rounded(to), "Wood", thickness, host, store.version()).ok());
 		}
 
 		void wallsOf(ConstructionWorld& store, const Plan& plan, FoundationId host, const char* thickness = "Standard") const {
 			for (std::size_t edge = 0; edge < plan.corners.size(); ++edge) {
 				if (plan.walled[edge]) {
 					const SegmentCommitResult wall = store.commitSegment(
-						construction::test::drawing::landingFrame().point(rounded(insetCorner(plan, edge))), construction::test::drawing::landingFrame().point(rounded(insetCorner(plan, edge + 1))), "Wood",
+						construction::test::drawing::landingFrame(), rounded(insetCorner(plan, edge)), rounded(insetCorner(plan, edge + 1)), "Wood",
 						thickness, host, store.version()
 					);
 					EXPECT_TRUE(wall.ok()) << static_cast<int>(wall.status) << " edge " << edge << " on " << host << describe(store);

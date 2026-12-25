@@ -102,7 +102,7 @@ namespace world_sim {
 			);
 			ASSERT_TRUE(foundation.ok());
 			const auto wall = construction.commitSegment(
-				construction::test::at({1000, 1000}), construction::test::at({9000, 1000}), "Wood", "Standard", foundation.id, construction.version()
+				construction::test::landingFrame(), {1000, 1000}, {9000, 1000}, "Wood", "Standard", foundation.id, construction.version()
 			);
 			ASSERT_TRUE(wall.ok());
 			const construction::OpeningId door = construction.addOpening(wall.id, 0.5F, "Door", "Wood", "Regular");
@@ -135,7 +135,7 @@ namespace world_sim {
 				return placed.id;
 			};
 			const auto wall = [&](construction::FoundationId host, geometry::Vec2i64 from, geometry::Vec2i64 to) {
-				const auto placed = construction.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", "Standard", host, construction.version());
+				const auto placed = construction.commitSegment(construction::test::landingFrame(), from, to, "Wood", "Standard", host, construction.version());
 				EXPECT_TRUE(placed.ok());
 				construction.setSegmentState(placed.id, construction::FoundationState::Built);
 				return placed.id;

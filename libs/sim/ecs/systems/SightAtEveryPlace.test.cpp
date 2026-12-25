@@ -152,8 +152,9 @@ namespace ecs {
 			placeNothingElsewhere(executor, world::test::chunksAround(at.origin.chunk(), 2));
 
 			construction::ConstructionWorld			construction;
+			const world::Frame						wallFrame = world::Frame::at(at.origin);
 			const construction::SegmentCommitResult wall = construction.commitSegment(
-				point(kWallNorth), point(kWallSouth), "Wood", "Standard", construction::kInvalidFoundation, construction.version()
+				wallFrame, wallFrame.millimeters(point(kWallNorth)), wallFrame.millimeters(point(kWallSouth)), "Wood", "Standard", construction::kInvalidFoundation, construction.version()
 			);
 			EXPECT_TRUE(wall.ok());
 			for (const construction::SegmentId id : wall.createdSegments) {

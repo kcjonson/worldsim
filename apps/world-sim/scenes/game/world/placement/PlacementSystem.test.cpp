@@ -448,8 +448,8 @@ TEST_F(PlacementFordTest, AWallBuiltBesideAStillGhostSlidesItOnTheNextUpdate) {
 	const double centreline = static_cast<double>(pivot.y) - 0.3 - 0.15 - 0.1;
 	ASSERT_TRUE(walls
 					.commitSegment(
-						construction::test::at(geometry::quantize({pivot.x - 2.0F, static_cast<float>(centreline)})),
-						construction::test::at(geometry::quantize({pivot.x + 2.0F, static_cast<float>(centreline)})), "Wood", "Standard", construction::kInvalidFoundation, 0
+						construction::test::landingFrame(), geometry::quantize({pivot.x - 2.0F, static_cast<float>(centreline)}),
+						geometry::quantize({pivot.x + 2.0F, static_cast<float>(centreline)}), "Wood", "Standard", construction::kInvalidFoundation, 0
 					)
 					.ok());
 	hover(pivot);
@@ -472,8 +472,8 @@ TEST_F(PlacementFordTest, AZoomUnderAStillPointerSettlesTheFlushSlideAgain) {
 	const double centreline = static_cast<double>(pivot.y) - 0.3 - 0.5 - 0.1;
 	ASSERT_TRUE(walls
 					.commitSegment(
-						construction::test::at(geometry::quantize({pivot.x - 2.0F, static_cast<float>(centreline)})),
-						construction::test::at(geometry::quantize({pivot.x + 2.0F, static_cast<float>(centreline)})), "Wood", "Standard", construction::kInvalidFoundation, 0
+						construction::test::landingFrame(), geometry::quantize({pivot.x - 2.0F, static_cast<float>(centreline)}),
+						geometry::quantize({pivot.x + 2.0F, static_cast<float>(centreline)}), "Wood", "Standard", construction::kInvalidFoundation, 0
 					)
 					.ok());
 	hover(pivot);
@@ -545,7 +545,7 @@ TEST_F(PlacementFordTest, AGhostAcrossAWallIsRefused) {
 	const auto		wallThrough = [&](glm::vec2 point) {
 		 ASSERT_TRUE(walls
 						 .commitSegment(
-							 construction::test::at(geometry::quantize({point.x - 3.0F, point.y})), construction::test::at(geometry::quantize({point.x + 3.0F, point.y})), "Wood", "Standard",
+							 construction::test::landingFrame(), geometry::quantize({point.x - 3.0F, point.y}), geometry::quantize({point.x + 3.0F, point.y}), "Wood", "Standard",
 							 construction::kInvalidFoundation, 0
 						 )
 						 .ok());
@@ -622,7 +622,7 @@ TEST_F(PlacementFordTest, AFlushSlideOntoRefusedGroundIsNotTaken) {
 	// A 0.2 m wall: its south face at bank - 0.1.
 	ASSERT_TRUE(walls
 					.commitSegment(
-						construction::test::at(geometry::quantize({6.0F, bank - 0.2F})), construction::test::at(geometry::quantize({14.0F, bank - 0.2F})), "Wood", "Standard",
+						construction::test::landingFrame(), geometry::quantize({6.0F, bank - 0.2F}), geometry::quantize({14.0F, bank - 0.2F}), "Wood", "Standard",
 						construction::kInvalidFoundation, 0
 					)
 					.ok());
@@ -858,7 +858,7 @@ TEST_F(PlacementFordTest, AFlatFootprintIsHeldToTheBodyRules) {
 	const float centreline = boxAt.y + 9.0F;
 	ASSERT_TRUE(walls
 					.commitSegment(
-						construction::test::at(geometry::quantize({boxAt.x - 3.0F, centreline})), construction::test::at(geometry::quantize({boxAt.x + 3.0F, centreline})), "Wood", "Standard",
+						construction::test::landingFrame(), geometry::quantize({boxAt.x - 3.0F, centreline}), geometry::quantize({boxAt.x + 3.0F, centreline}), "Wood", "Standard",
 						construction::kInvalidFoundation, 0
 					)
 					.ok());
@@ -1034,8 +1034,8 @@ namespace {
 	void buildWallRing(construction::ConstructionWorld& walls, const std::vector<glm::vec2>& corners) {
 		for (std::size_t i = 0; i < corners.size(); ++i) {
 			const construction::SegmentCommitResult result = walls.commitSegment(
-				construction::test::at(geometry::quantize(corners[i])),
-				construction::test::at(geometry::quantize(corners[(i + 1) % corners.size()])),
+				construction::test::landingFrame(), geometry::quantize(corners[i]),
+				geometry::quantize(corners[(i + 1) % corners.size()]),
 				"Wood",
 				"Standard",
 				construction::kInvalidFoundation,
@@ -1146,8 +1146,8 @@ TEST_F(PlacementFordTest, ACrateSetDownBehindAStationIsClearOfTheWall) {
 	const float wallY = stationAt.y - 0.3F - 0.5F;
 	ASSERT_TRUE(walls
 					.commitSegment(
-						construction::test::at(geometry::quantize({6.0F, wallY})),
-						construction::test::at(geometry::quantize({14.0F, wallY})),
+						construction::test::landingFrame(), geometry::quantize({6.0F, wallY}),
+						geometry::quantize({14.0F, wallY}),
 						"Wood",
 						"Standard",
 						construction::kInvalidFoundation,
@@ -1671,8 +1671,8 @@ TEST_F(CrateInARoomTest, APlannedWallDoesNotKeepACrateFromTheGroundBeyondIt) {
 	const float		wallX = center.x + 0.4F;
 	ASSERT_TRUE(walls
 					.commitSegment(
-						construction::test::at(geometry::quantize({wallX, center.y - 2.0F})),
-						construction::test::at(geometry::quantize({wallX, center.y + 2.0F})),
+						construction::test::landingFrame(), geometry::quantize({wallX, center.y - 2.0F}),
+						geometry::quantize({wallX, center.y + 2.0F}),
 						"Wood",
 						"Standard",
 						construction::kInvalidFoundation,
@@ -1697,7 +1697,7 @@ TEST_F(CrateInARoomTest, ACrateSetDownInADoorwayLandsOnReachableBuildableGround)
 	placement->setConstructionWorld(&walls);
 	const float								wallY = kCreekY - 1.2F;
 	const construction::SegmentCommitResult result = walls.commitSegment(
-		construction::test::at(geometry::quantize({6.0F, wallY})), construction::test::at(geometry::quantize({14.0F, wallY})), "Wood", "Standard", construction::kInvalidFoundation, 0
+		construction::test::landingFrame(), geometry::quantize({6.0F, wallY}), geometry::quantize({14.0F, wallY}), "Wood", "Standard", construction::kInvalidFoundation, 0
 	);
 	ASSERT_TRUE(result.ok());
 	for (const construction::SegmentId id : result.createdSegments) {
@@ -1767,8 +1767,8 @@ TEST_F(CrateInARoomTest, AnItemTallerThanAWallIsRefusedInARoomEachWayItIsSetUp) 
 		const glm::vec2 end = planned[(corner + 1) % planned.size()];
 		ASSERT_TRUE(walls
 						.commitSegment(
-							construction::test::at(geometry::quantize(start)),
-							construction::test::at(geometry::quantize(end)),
+							construction::test::landingFrame(), geometry::quantize(start),
+							geometry::quantize(end),
 							"Wood",
 							"Standard",
 							construction::kInvalidFoundation,

@@ -187,7 +187,7 @@ TEST_F(SelectionVisibilityTest, APendingRemovalIsPickedAfterAWallAndBeforeItsFlo
 		construction.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}), "Wood");
 	ASSERT_TRUE(floor.ok());
 	ASSERT_TRUE(construction.setState(floor.id, construction::FoundationState::Built));
-	const auto wall = construction.commitSegment(construction::test::at({5000, 1000}), construction::test::at({7000, 1000}), "Wood", "Standard", floor.id, construction.version());
+	const auto wall = construction.commitSegment(construction::test::landingFrame(), {5000, 1000}, {7000, 1000}, "Wood", "Standard", floor.id, construction.version());
 	ASSERT_TRUE(wall.ok());
 	const auto removal = construction.commitRemoval(
 		floor.id, construction::test::points(geometry::Ring{{4000, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}}),

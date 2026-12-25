@@ -1071,7 +1071,7 @@ namespace world_sim::testing {
 		press("entity_action_demolish_foundation");
 		EXPECT_EQ(scene.calls, std::vector<std::string>{"demolish foundation"});
 
-		ASSERT_TRUE(topology.commitSegment(construction::test::at({21000, 1000}), construction::test::at({25000, 1000}), "Wood", "Standard", floor.id, topology.version()).ok());
+		ASSERT_TRUE(topology.commitSegment(construction::test::landingFrame(), {21000, 1000}, {25000, 1000}, "Wood", "Standard", floor.id, topology.version()).ok());
 		frame();
 		EXPECT_EQ(labelOf("entity_action_demolish_building"), "Demolish building");
 		EXPECT_EQ(shown("entity_action_demolish_foundation"), nullptr);
@@ -1237,7 +1237,7 @@ namespace world_sim::testing {
 				built.commitFoundation(construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{-3.0F, -8.0F}, {3.0F, -8.0F}, {3.0F, -4.0F}, {-3.0F, -4.0F}}), "Wood");
 			ASSERT_TRUE(floor.ok());
 			built.setState(floor.id, construction::FoundationState::Built);
-			const auto wall = built.commitSegment(construction::test::at({-2000, -6000}), construction::test::at({2000, -6000}), "Wood", "Standard", floor.id, built.version());
+			const auto wall = built.commitSegment(construction::test::landingFrame(), {-2000, -6000}, {2000, -6000}, "Wood", "Standard", floor.id, built.version());
 			ASSERT_TRUE(wall.ok());
 			built.setSegmentState(wall.id, construction::FoundationState::Built);
 			opened.drawing().activateOpeningTool("Door");

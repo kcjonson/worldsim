@@ -544,7 +544,7 @@ namespace construction {
 
 		// --- Walls: commit ---------------------------------------------------
 
-		// Commit a wall segment between points `a` and `b` on host
+		// Commit a wall segment between `a` and `b`, whole millimetres of `frame`, on host
 		// foundation `host`. Enforces the wall topology invariants and, on
 		// success, allocates a stable SegmentId, merges endpoints into vertices
 		// (exact-position dedup), and wires the adjacency. Returns the new id.
@@ -576,14 +576,6 @@ namespace construction {
 			const world::Frame&		 frame,
 			const geometry::Vec2i64& a,
 			const geometry::Vec2i64& b,
-			std::string				 material,
-			std::string				 thicknessPreset,
-			FoundationId			 host,
-			std::uint64_t			 placementOrder
-		);
-		SegmentCommitResult commitSegment(
-			const world::WorldPoint& a,
-			const world::WorldPoint& b,
 			std::string				 material,
 			std::string				 thicknessPreset,
 			FoundationId			 host,

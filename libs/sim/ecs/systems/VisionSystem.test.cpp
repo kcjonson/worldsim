@@ -81,7 +81,7 @@ namespace {
 
 	// Build a built wall segment (every created sub-segment marked Built).
 	SegmentId buildWall(ConstructionWorld& cw, Vec2i64 a, Vec2i64 b, const std::string& thickness = "Standard") {
-		SegmentCommitResult r = cw.commitSegment(construction::test::at(a), construction::test::at(b), "Wood", thickness, kInvalidFoundation, cw.version());
+		SegmentCommitResult r = cw.commitSegment(construction::test::landingFrame(), a, b, "Wood", thickness, kInvalidFoundation, cw.version());
 		EXPECT_TRUE(r.ok());
 		for (SegmentId id : r.createdSegments) {
 			cw.setSegmentState(id, FoundationState::Built);
@@ -1327,8 +1327,9 @@ TEST_F(VisionSystemTest, ShorePointsInSightAreRemembered) {
 
 		ConstructionWorld		  construction;
 		const SegmentCommitResult wall = construction.commitSegment(
-			frame.point(glm::dvec2(5.0, 10.0)),
-			frame.point(glm::dvec2(15.0, 10.0)),
+			frame,
+			{5000, 10000},
+			{15000, 10000},
 			"Wood",
 			"Standard",
 			kInvalidFoundation,

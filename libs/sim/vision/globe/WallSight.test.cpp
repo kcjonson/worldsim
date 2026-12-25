@@ -190,8 +190,8 @@ namespace {
 				 build(world, {0, 0}, {500, 0});
 				 build(world, {5'000, 0}, {7'000, 0});
 				 world.commitSegment(
-					 construction::test::at({0, 4'000}),
-					 construction::test::at({4'000, 4'000}),
+					 construction::test::landingFrame(), {0, 4'000},
+					 {4'000, 4'000},
 					 "Wood",
 					 "Standard",
 					 construction::kInvalidFoundation,
