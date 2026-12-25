@@ -18,6 +18,7 @@
 #include "scenes/game/world/EscapeKey.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
 #include "scenes/game/world/nav/NavOverlay.h"
+#include "scenes/game/world/vision/VisionOverlay.h"
 #include "scenes/game/world/MoveOrderGoal.h"
 #include "scenes/game/world/placement/PendingSpawns.h"
 #include "scenes/game/world/placement/PlacementSystem.h"
@@ -67,6 +68,7 @@
 #include <world/rendering/NightShade.h>
 #include <world/rendering/RoomFillCache.h>
 #include <world/rendering/RoomShadeRenderer.h>
+#include <world/rendering/VisibilityCoverRenderer.h>
 
 #include <assets/AssetRegistry.h>
 #include <assets/DetailLevels.h>
@@ -197,6 +199,7 @@ namespace {
 			m_camera = std::move(loadedState->camera);
 			m_camera->setBuildings(&buildings);
 			m_entityRenderer = std::move(loadedState->entityRenderer);
+			m_visibilityCover = std::make_unique<worldview::VisibilityCoverRenderer>();
 			m_placementExecutor = std::move(loadedState->placementExecutor);
 			m_colony = loadedState->colony;
 			m_planet = std::move(loadedState->planet);
@@ -393,6 +396,15 @@ namespace {
 						}
 					},
 			});
+			// The cover's soft edges need a window with alpha and depth; without them every fill of the cover
+			// draws nothing and the whole map would show, so the player is told.
+			if (!worldview::coverTargetHoldsPartialMasks()) {
+				LOG_ERROR(Game, "The window has no 8-bit alpha or 24-bit depth: the player visibility cover cannot be drawn");
+				gameUI->pushNotification(
+					"Display", "This display can't draw the cover over unexplored areas, so the whole map shows.", sitka::ToastSeverity::Critical
+				);
+			}
+
 			// Initialize ECS World
 			initializeECS();
 
@@ -666,6 +678,7 @@ namespace {
 				.camera = m_camera.get(),
 				.pixelsPerMeter = kPixelsPerMeter,
 				.dialogOpen = [this] { return modalDialogOpen(); },
+				.cover = m_visibilityCover.get(),
 				.nightShade = &nightShade,
 				.roomFills = &roomFills,
 				.roomShade = &roomShade,
@@ -852,6 +865,14 @@ namespace {
 				.world = ecsWorld.get(),
 				.camera = m_camera.get(),
 				.navigation = &ecsWorld->getSystem<ecs::NavigationSystem>(),
+			});
+
+			// Vision debug overlay: draws each colonist's sight and the bodies that
+			// bound it when toggled on (V). Off by default.
+			m_visionOverlay = std::make_unique<world_sim::VisionOverlay>(world_sim::VisionOverlay::Args{
+				.world = ecsWorld.get(),
+				.camera = m_camera.get(),
+				.vision = &ecsWorld->getSystem<ecs::VisionSystem>(),
 			});
 
 			// Water overlay: draws the shores of each chunk in view when toggled on (G). Off by default.
@@ -1307,7 +1328,8 @@ namespace {
 
 			// The frame this frame is drawn in, at the camera's chunk (world-coordinates.md section 7).
 			const assets::RenderFrame renderFrame(*m_camera, w, h, kPixelsPerMeter);
-			const assets::DrawBound frameBound = assets::DrawBound::everywhere();
+			// Everything outside the seen area is under the cover's opaque fill, so the world culls to it as to the view.
+			const assets::DrawBound frameBound = worldview::coverDrawBound(*ecsWorld, renderFrame);
 			roomFills.sync(ecsWorld->getSystem<ecs::RoomDetectionSystem>().rooms());
 
 			// Time tile rendering
@@ -1370,6 +1392,10 @@ namespace {
 				.pixelsPerMeter = kPixelsPerMeter,
 			});
 
+			// Player visibility: unseen ground black, seen ground out of sight tinted. Over everything the
+			// world draws, under every overlay, preview, marker and ghost drawn after it.
+			m_visibilityCover->render(*ecsWorld, *m_camera, w, h, kPixelsPerMeter, frameSeconds);
+
 			// In-progress drawing preview (rubber-band, snap guides, opening ghost)
 			// rides above the entities like the placement ghost; committed
 			// construction already went out in the ground sub-layer before the
@@ -1386,6 +1412,9 @@ namespace {
 			// Nav debug overlay (navmesh wireframe + agent routes) above wall bands.
 			// No-op unless toggled on (N).
 			m_navOverlay->render(w, h);
+
+			// Vision debug overlay (sight and its bodies). No-op unless on (V).
+			m_visionOverlay->render(w, h);
 
 			// Items with nowhere to stand.
 			world_sim::BlockedMarkers::render(
@@ -1529,6 +1558,7 @@ namespace {
 			herdChanges.reset();
 			entries = {};
 			// The drawing cancels its bakes with the ground keeper's jobs, so it goes first
+			m_visibilityCover.reset();
 			m_entityRenderer.reset();
 			m_placementExecutor.reset();
 			ground.reset();
@@ -1575,6 +1605,9 @@ namespace {
 					return true;
 				case sitka::Key::N: // the nav debug overlay: navmesh wireframe and agent routes
 					setNavOverlayActive(!m_navOverlay->isActive());
+					return true;
+				case sitka::Key::V: // the vision debug overlay: sight and the bodies that bound it
+					setVisionOverlayActive(!m_visionOverlay->isActive());
 					return true;
 				case sitka::Key::G: // the water overlay: the shores
 					setTerrainPolygonOverlayActive(!m_terrainPolygonOverlay->isActive());
@@ -2417,6 +2450,12 @@ namespace {
 			LOG_INFO(Game, "Nav overlay %s", active ? "ON" : "OFF");
 		}
 
+		/// Set the vision debug overlay active state. Plain hotkey toggle (V).
+		void setVisionOverlayActive(bool active) {
+			m_visionOverlay->setActive(active);
+			LOG_INFO(Game, "Vision overlay %s", active ? "ON" : "OFF");
+		}
+
 		/// Set the terrain polygon debug overlay active state. Plain hotkey toggle (G).
 		void setTerrainPolygonOverlayActive(bool active) {
 			m_terrainPolygonOverlay->setActive(active);
@@ -2758,6 +2797,7 @@ namespace {
 		std::unique_ptr<worldview::EntityRenderer>		   m_entityRenderer;
 		// How built walls are drawn; short walls when a game starts, never saved (walls-with-height 10.1).
 		worldview::WallLook								   m_wallLook = worldview::WallLook::ShortWalls;
+		std::unique_ptr<worldview::VisibilityCoverRenderer> m_visibilityCover;
 		worldview::NightShade								nightShade;
 		worldview::Buildings								buildings; // the camera reads them
 		// The rooms' areas as triangles, for the rooms overlay and the enclosed shade.
@@ -2842,6 +2882,7 @@ namespace {
 		std::unique_ptr<world_sim::RoomOverlay>			  m_roomOverlay;
 		std::unique_ptr<world_sim::TerrainPolygonOverlay> m_terrainPolygonOverlay;
 		std::unique_ptr<world_sim::NavOverlay>			  m_navOverlay;
+		std::unique_ptr<world_sim::VisionOverlay>		  m_visionOverlay;
 
 		// Dev/test command + state-readback surface (/api/dev, /api/state) and the camera
 		// control. Dev-only; constructed after the systems above exist, registered while

@@ -3,7 +3,6 @@
 #include <ecs/World.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Location.h>
-#include <vision/SightPoints.h>
 
 #include <visibility/ForestShape.h>
 #include <visibility/SightClip.h>
@@ -39,10 +38,6 @@ namespace world_sim {
 
 		constexpr int kSoftRaySegments = 32;
 
-		cedar::Vec2 toScreen(const world::WorldCamera& camera, const geometry::Vec2i64& point, int viewportW, int viewportH, float pixelsPerMeter) {
-			return camera.worldToScreen(vision::pointOf(point), viewportW, viewportH, pixelsPerMeter);
-		}
-
 		void drawOutline(const std::vector<cedar::Vec2>& ring, const cedar::Color& color, int key, const std::string& idBase) {
 			for (std::size_t index = 0; index < ring.size(); ++index) {
 				const std::string edgeId = idBase + std::to_string(index);
@@ -68,11 +63,14 @@ namespace world_sim {
 		if (!active || ecsWorld == nullptr || camera == nullptr || vision == nullptr) {
 			return;
 		}
-		const auto screenRing = [&](const geometry::Ring& ring) {
+		const auto toScreen = [&](const world::Frame& frame, const geometry::Vec2i64& point) {
+			return camera->worldToScreen(frame.point(point), viewportW, viewportH, kPixelsPerMeter);
+		};
+		const auto screenRing = [&](const world::Frame& frame, const geometry::Ring& ring) {
 			std::vector<cedar::Vec2> out;
 			out.reserve(ring.size());
 			for (const geometry::Vec2i64& vertex : ring) {
-				out.push_back(toScreen(*camera, vertex, viewportW, viewportH, kPixelsPerMeter));
+				out.push_back(toScreen(frame, vertex));
 			}
 			return out;
 		};
@@ -85,9 +83,10 @@ namespace world_sim {
 				continue;
 			}
 			const std::string		idBase	 = "vis_" + std::to_string(static_cast<unsigned long long>(entity));
-			// Worked in the build's copy, which the polygon and the bodies are in; each vertex goes to the screen on its own.
-			const geometry::Vec2i64 build	 = vision::millimetersOf(shape->center);
-			const geometry::Vec2i64 standing = vision::nearestCopy(vision::millimetersOf(location.point), build);
+			// Worked in the frame at his build's eye, which the polygon and the bodies are in.
+			const world::Frame&		eye		 = *shape->eye;
+			const geometry::Vec2i64 build{0, 0};
+			const geometry::Vec2i64 standing = eye.millimeters(location.point);
 			const std::int64_t		radiusMm = std::llround(static_cast<double>(shape->radius) * 1000.0);
 			if (radiusMm <= 0) {
 				continue;
@@ -98,11 +97,11 @@ namespace world_sim {
 			// The shape he sees by: the forest shape where he stands, or on the polygon path the polygon
 			// round its build cut to it.
 			const geometry::Ring sight = shape->polygon != nullptr ? geometry::starClippedToConvex(*shape->polygon, build, forest) : forest;
-			const std::vector<cedar::Vec2> sightScreen = screenRing(sight);
+			const std::vector<cedar::Vec2> sightScreen = screenRing(eye, sight);
 			if (sightScreen.size() >= 3) {
 				std::vector<cedar::Vec2> vertices;
 				vertices.reserve(sightScreen.size() + 1);
-				vertices.push_back(toScreen(*camera, shape->polygon != nullptr ? build : standing, viewportW, viewportH, kPixelsPerMeter));
+				vertices.push_back(toScreen(eye, shape->polygon != nullptr ? build : standing));
 				vertices.insert(vertices.end(), sightScreen.begin(), sightScreen.end());
 				std::vector<uint16_t> indices;
 				indices.reserve(sightScreen.size() * 3);
@@ -129,10 +128,10 @@ namespace world_sim {
 			if (!bodies.has_value()) {
 				continue;
 			}
-			drawOutline(screenRing(forest), kForestOutline, kZOutline, idBase + "_forest_");
+			drawOutline(screenRing(eye, forest), kForestOutline, kZOutline, idBase + "_forest_");
 			if (shape->polygon != nullptr) {
-				const geometry::Ring hard = geometry::starClippedToConvex(vision->hardPolygon(build, bodies->reachMm), build, inSight);
-				drawOutline(screenRing(hard), kHardOutline, kZOutline, idBase + "_hard_");
+				const geometry::Ring hard = geometry::starClippedToConvex(vision->hardPolygon(eye.globe(), bodies->reachMm), build, inSight);
+				drawOutline(screenRing(eye, hard), kHardOutline, kZOutline, idBase + "_hard_");
 			}
 			for (std::size_t body = 0; body < bodies->bodies->size(); ++body) {
 				const vision::SightBody& sightBody = (*bodies->bodies)[body];
@@ -141,8 +140,8 @@ namespace world_sim {
 					const std::string edgeId = idBase + "_body_" + std::to_string(body) + "_" + std::to_string(edge);
 					cedar::Primitives::drawLine(
 						cedar::Primitives::LineArgs{
-							.start = toScreen(*camera, sightBody.edges[edge].a, viewportW, viewportH, kPixelsPerMeter),
-							.end   = toScreen(*camera, sightBody.edges[edge].b, viewportW, viewportH, kPixelsPerMeter),
+							.start = toScreen(*bodies->eye, sightBody.edges[edge].a),
+							.end   = toScreen(*bodies->eye, sightBody.edges[edge].b),
 							.style = cedar::LineStyle{.color = color, .width = 1.5F},
 							.id	   = edgeId.c_str(),
 							.key   = kZBody,
@@ -156,10 +155,8 @@ namespace world_sim {
 			const double halfWidthMm = static_cast<double>(softRayWidthMm) / 2.0;
 			for (int segment = 0; segment < kSoftRaySegments; ++segment) {
 				const double angle = 2.0 * 3.14159265358979323846 * static_cast<double>(segment) / static_cast<double>(kSoftRaySegments);
-				const geometry::Vec2i64 point{
-					bodies->eyeCentre.x + std::llround(halfWidthMm * std::cos(angle)), bodies->eyeCentre.y + std::llround(halfWidthMm * std::sin(angle))
-				};
-				softRay.push_back(toScreen(*camera, point, viewportW, viewportH, kPixelsPerMeter));
+				const geometry::Vec2i64 point{std::llround(halfWidthMm * std::cos(angle)), std::llround(halfWidthMm * std::sin(angle))};
+				softRay.push_back(toScreen(*bodies->eye, point));
 			}
 			drawOutline(softRay, kSoftRay, kZBody, idBase + "_ray_");
 		}

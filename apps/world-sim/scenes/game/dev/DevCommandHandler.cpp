@@ -432,6 +432,12 @@ namespace world_sim {
 		}));
 		view("thoughttypes", &DevCommandHandler::serializeThoughtTypes);
 		registrations.push_back(server.stateProvider("visibility", [this] { return visibilityJson(std::nullopt); }));
+		registrations.push_back(server.stateProvider("cover", [this] {
+			if (m_ctx.cover == nullptr) {
+				return errorBody("no cover");
+			}
+			return coverJson(*m_ctx.cover, m_ctx.world->getSystem<ecs::VisionSystem>().sightTunables().sightFeatherMm);
+		}));
 		registrations.push_back(server.stateProvider("sightBodies", [this] { return sightBodiesView(); }));
 		registrations.push_back(server.stateProvider("sightTunables", [this] {
 			return sightTunablesJson(m_ctx.world->getSystem<ecs::VisionSystem>().sightTunables());
