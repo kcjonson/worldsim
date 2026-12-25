@@ -245,7 +245,7 @@ namespace world_sim {
 	void GameUI::update(
 		float								   deltaTime,
 		const world::WorldCamera&			   camera,
-		const world::ChunkManager&			   chunkManager,
+		const world::globe::GroundKeeper&	   ground,
 		ecs::World&							   ecsWorld,
 		const assets::AssetRegistry&		   assetRegistry,
 		const assets::RecipeRegistry&		   recipeRegistry,
@@ -258,7 +258,7 @@ namespace world_sim {
 		timeModel.refresh(ecsWorld, camera.center());
 		topBar.get()->updateData(timeModel, static_cast<int>(colonistListModel.colonists().size()));
 		topBar.get()->setAlertCount(criticalToastCount());
-		debugOverlay.get()->updateData(camera, chunkManager);
+		debugOverlay.get()->updateData(camera, ground);
 		zoomControlPanel.get()->setZoomPercent(camera.zoomPercent());
 
 		ecs::EntityID selectedColonist{0};

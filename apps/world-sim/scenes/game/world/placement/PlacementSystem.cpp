@@ -9,7 +9,6 @@
 #include <construction/ConstructionWorld.h>
 #include <construction/ItemSnap.h>
 #include <construction/RoomDetection.h>
-#include <world/chunk/ChunkSampleResult.h>
 #include <world/coordinates/Frame.h>
 #include <core/Vec2i64.h>
 #include <ecs/components/Action.h>
@@ -141,9 +140,7 @@ namespace world_sim {
 			return {center - half, {center.x + half.x, center.y - half.y}, center + half, {center.x - half.x, center.y + half.y}};
 		}
 
-		// The key of a spawned harvestable's resource pool: its def, the world seed, and its place exactly, the sheet and
-		// the integer nanometres std::hash<world::WorldPoint> reads. Spawns at one place roll one pool, and spawns at two
-		// places, the same spot in two chunks included, roll their own.
+		// The key of a spawned harvestable's resource pool: its def, the world seed, and its place exactly.
 		std::uint64_t resourcePoolSeed(const std::string& defName, world::WorldPoint point, std::uint64_t worldSeed) {
 			const std::uint64_t hash = assets::draws::combine(assets::draws::nameKey(defName), worldSeed);
 			return assets::draws::combine(hash, static_cast<std::uint64_t>(std::hash<world::WorldPoint>{}(point)));
@@ -961,9 +958,8 @@ namespace world_sim {
 		auto&		assetRegistry = assets::AssetRegistry::Get();
 		const auto* assetDef = assetRegistry.getDefinition(defName);
 		ecs::Appearance appearance{defName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}};
-		// Traits come from the grid the world was placed on, as a placed tree's do.
 		if (assetDef != nullptr && placementExecutor != nullptr) {
-			appearance.traits = assets::computeTreeTraits(*assetDef, placementExecutor->placedGrid(), point, worldSeed);
+			appearance.traits = assets::computeTreeTraits(*assetDef, point, worldSeed);
 		}
 		ecsWorld->addComponent<ecs::Appearance>(entity, std::move(appearance));
 

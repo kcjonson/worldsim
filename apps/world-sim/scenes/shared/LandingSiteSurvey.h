@@ -7,7 +7,9 @@
 // worker reads the planet and its own copy of the provisions table, nothing else.
 // docs/technical/landing-sites.md 4.3.
 
-#include <worldgen/sampling/LandingSite.h>
+#include <worldgen/data/LatLon.h>
+#include <worldgen/globe/PlanetLanding.h>
+#include <worldgen/globe/PlanetWater.h>
 
 #include <condition_variable>
 #include <memory>
@@ -36,7 +38,7 @@ namespace world_sim {
 		// True from start until the sites are ready (taken or not), and false once cancelled.
 		[[nodiscard]] bool surveying() const;
 		// The suggested sites, once, after the scan finishes.
-		[[nodiscard]] std::optional<std::vector<worldgen::LandingSite>> takeSites();
+		[[nodiscard]] std::optional<std::vector<worldgen::globe::Landing>> takeSites();
 
 		// Replaces any pick not yet resolved. Ignored when no survey is running.
 		void resolve(worldgen::LatLon pick);
@@ -44,7 +46,7 @@ namespace world_sim {
 		[[nodiscard]] bool resolving() const;
 		struct ResolvedPick {
 			worldgen::LatLon	  pick;
-			worldgen::LandingSite landing;
+			worldgen::globe::Landing landing;
 		};
 		// The newest pick's landing, once.
 		[[nodiscard]] std::optional<ResolvedPick> takeResolved();
@@ -54,17 +56,15 @@ namespace world_sim {
 
 	  private:
 		void run(
-			const std::stop_token&								   stop,
-			const std::shared_ptr<const worldgen::GeneratedWorld>& world,
-			const worldgen::BiomeProvisionTable&				   provisions,
-			worldgen::SuggestedSiteQuery						   query
+			const std::stop_token& stop, const worldgen::globe::PlanetWater& water, const worldgen::BiomeProvisionTable& provisions,
+			worldgen::SuggestedSiteQuery query
 		);
-		void resolveWaitingPick(const std::shared_ptr<const worldgen::GeneratedWorld>& world, const worldgen::BiomeProvisionTable& provisions);
+		void resolveWaitingPick(const worldgen::globe::PlanetWater& water, const worldgen::BiomeProvisionTable& provisions);
 
 		mutable std::mutex											mutex;
 		std::condition_variable_any									pickWaiting;
 		bool														scanning{false};
-		std::optional<std::vector<worldgen::LandingSite>>			sites;
+		std::optional<std::vector<worldgen::globe::Landing>>			sites;
 		std::optional<worldgen::LatLon>								waitingPick;
 		bool														pickInProgress{false};
 		std::optional<ResolvedPick>									resolved;

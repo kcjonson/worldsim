@@ -73,7 +73,7 @@ namespace world_sim {
 			}
 			return;
 		}
-		const double			side = static_cast<double>(cellSize.nanometers()) * 1e-9;
+		const double			side = cellSize.meters();
 		const world::WorldPoint middle = world::WorldGrid::active().cellCenter(cell.front().cell, cellSize);
 		glm::vec2 sum{0.0F};
 		glm::vec2 low{std::numeric_limits<float>::max()};

@@ -24,11 +24,11 @@ namespace world_sim {
 		biome = addChild<sitka::Text>({.id = "debug_biome", .style = line, .text = "Biome: Unknown"});
 	}
 
-	void DebugOverlay::updateData(const world::WorldCamera& camera, const world::ChunkManager& chunkManager) {
+	void DebugOverlay::updateData(const world::WorldCamera& camera, const world::globe::GroundKeeper& ground) {
 		if (chunks.get() == nullptr) {
 			return;
 		}
-		chunks.get()->setText(std::format("Chunks: {}", chunkManager.loadedChunkCount()));
+		chunks.get()->setText(std::format("Chunks: {}", ground.loader().heldCount()));
 		const auto		chunk = camera.center().chunk();
 		// A dev readout: the camera's metres from the landing, as the dev API's coordinates give them.
 		const glm::dvec2 position = devMetersFromLanding(camera.center());
@@ -40,9 +40,9 @@ namespace world_sim {
 				world::chunkText(chunk)
 			)
 		);
-		const auto* current = chunkManager.getChunk(chunk);
+		const auto  current = ground.ground(chunk, world::globe::GroundScope::All);
 		biome.get()->setText(
-			current != nullptr ? "Biome: " + std::string(world::biomeToString(current->primaryBiome())) : "Biome: Loading..."
+			current != nullptr ? "Biome: " + std::string(world::biomeToString(current->answers.biomeAt(camera.center().place()).value_or(world::Biome::Count))) : "Biome: Loading..."
 		);
 	}
 

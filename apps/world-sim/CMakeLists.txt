@@ -7,6 +7,7 @@ add_library(world-sim-game STATIC
     GameBootstrap.cpp
     UserSettings.cpp
     WorldSaver.cpp
+    WorldGround.cpp
     # Game scene UI - views
     scenes/game/ui/views/ColonistListView.cpp
     scenes/game/ui/views/EntityInfoView.cpp
@@ -111,7 +112,6 @@ add_library(world-sim-game STATIC
     scenes/game/world/construction/KeyGuideVisibility.cpp
     scenes/game/world/rooms/RoomOverlay.cpp
     scenes/game/world/nav/NavOverlay.cpp
-    scenes/game/world/vision/VisionOverlay.cpp
     scenes/game/world/terrain/TerrainPolygonOverlay.cpp
     scenes/game/ui/views/ConstructionConfigStrip.cpp
     scenes/game/ui/views/DrawingKeyGuide.cpp
@@ -122,15 +122,6 @@ add_library(world-sim-game STATIC
     scenes/shared/LoadFailureView.cpp
     scenes/shared/SalalUi.cpp
     scenes/splash/SplashScene.cpp
-    scenes/walk/GroundSurvey.cpp
-    scenes/walk/GroundTimes.cpp
-    scenes/walk/TodaysGround.cpp
-    scenes/walk/WalkCamera.cpp
-    scenes/walk/Walkers.cpp
-    scenes/walk/WalkGround.cpp
-    scenes/walk/WalkPlanet.cpp
-    scenes/walk/WalkScene.cpp
-    scenes/walk/WalkThings.cpp
     scenes/menu/MainMenuScene.cpp
     scenes/scenario-select/ScenarioSelectScene.cpp
     scenes/party-select/PartySelectScene.cpp
@@ -153,7 +144,6 @@ add_library(world-sim-game STATIC
     scenes/game/dev/DevWorldRefusal.cpp
     scenes/game/dev/EpisodeJson.cpp
     scenes/game/dev/RoomStateJson.cpp
-    scenes/game/dev/SightJson.cpp
     scenes/game/dev/DrawingStateJson.cpp
     scenes/game/dev/GarmentMoves.cpp
     scenes/game/dev/GiveShortfall.cpp
@@ -295,8 +285,7 @@ if(BUILD_TESTING)
         scenes/loading/GameConfig.test.cpp
         scenes/SceneLayout.test.cpp
         scenes/shared/LandingSiteSurvey.test.cpp
-        scenes/walk/GroundSurvey.test.cpp
-    )
+        )
     # Not beside world-sim: the tests must not find the files staged for the game (the quickstart
     # planet the menu's backdrop loads, the assets, the fonts), only what they ask for by path.
     set_target_properties(world-sim-tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/tests)

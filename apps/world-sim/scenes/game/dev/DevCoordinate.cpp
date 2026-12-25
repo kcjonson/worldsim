@@ -170,7 +170,7 @@ namespace world_sim {
 	}
 
 	std::string devChunkText(world::ChunkCoordinate chunk) {
-		return chunkAnchorText(chunk.band(), chunk.number());
+		return chunkAnchorText(chunk.band, chunk.number);
 	}
 
 	std::string devCoordinateText(const DevCoordinate& coordinate) {
@@ -214,14 +214,12 @@ namespace world_sim {
 				if (!chunk) {
 					return {.error = devCoordinateText({.anchor = coordinate.anchor}) + " is not a chunk of the world's grid"};
 				}
-				anchor = world::WorldPoint::fromCorner(*chunk);
+				anchor = world::WorldPoint::fromMiddle(*chunk);
 				break;
 			}
 			case DevAnchor::Kind::LatLon:
-				return {
-					.error = devCoordinateText({.anchor = coordinate.anchor}) +
-							 ": the world's grid does not map latitude and longitude to places yet; anchor on the landing, a chunk, or an entity"
-				};
+				anchor = geometry::globe::placeAtLatitudeLongitude(grid.planet(), coordinate.anchor.latitude, coordinate.anchor.longitude);
+				break;
 			case DevAnchor::Kind::Entity: {
 				const std::optional<world::WorldPoint> place =
 					entityPlace ? entityPlace(coordinate.anchor.entity) : std::optional<world::WorldPoint>{};
@@ -232,8 +230,8 @@ namespace world_sim {
 				break;
 			}
 		}
-		if (grid.leaves(anchor, coordinate.offsetMeters)) {
-			return {.error = devCoordinateText(coordinate) + " is past the edge of the world"};
+		if (glm::length(coordinate.offsetMeters) >= grid.widestSearchMeters()) {
+			return {.error = devCoordinateText(coordinate) + " is too far from its anchor"};
 		}
 		return {.point = anchor + coordinate.offsetMeters};
 	}
@@ -296,9 +294,9 @@ namespace world_sim {
 
 	std::string devPointJson(world::WorldPoint point) {
 		const world::ChunkCoordinate chunk = point.chunk();
-		const glm::dvec2			 inChunk = point.metersFromCorner();
+		const glm::dvec2			 inChunk = point.metersFromMiddle();
 		const glm::dvec2			 fromLanding = devMetersFromLanding(point);
-		return "{\"chunk\":[" + std::to_string(chunk.band()) + "," + std::to_string(chunk.number()) + "],\"inChunk\":[" + jsonNumber(inChunk.x) + "," + jsonNumber(inChunk.y) + "],\"fromLanding\":[" +
+		return "{\"chunk\":[" + std::to_string(chunk.band) + "," + std::to_string(chunk.number) + "],\"fromChunkMiddle\":[" + jsonNumber(inChunk.x) + "," + jsonNumber(inChunk.y) + "],\"fromLanding\":[" +
 			   doubleText(fromLanding.x) + "," + doubleText(fromLanding.y) + "]}";
 	}
 

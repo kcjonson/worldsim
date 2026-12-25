@@ -7,7 +7,7 @@
 // rating. The View (LandingSiteDetailsPanel) only lays out and draws what this
 // produces, so the wording and the difficulty heuristic live in one place.
 
-#include <worldgen/sampling/LandingSite.h>
+#include <worldgen/globe/PlanetLanding.h>
 
 #include <cedar/graphics/Color.h>
 
@@ -58,6 +58,6 @@ std::string landingCoordinates(double pickLatDeg, double pickLonDeg);
 // picked one. Fields are read defensively so a partially-generated world still produces a sensible
 // (if sparser) pane.
 LandingSiteDetails buildLandingSiteDetails(
-	const worldgen::GeneratedWorld& world, const worldgen::LandingSite& site, double pickLatDeg, double pickLonDeg);
+	const worldgen::GeneratedWorld& world, const worldgen::globe::Landing& site, double pickLatDeg, double pickLonDeg);
 
 } // namespace world_sim

@@ -200,7 +200,7 @@ namespace world_sim {
 		/// The drag's things to be marked, binned again only when the plan or the cell size changes, so a drag frame does
 		/// no work per thing; and the plan revision and cell size they were binned for.
 		BadgeClusters							 previewClusters;
-		std::optional<std::pair<uint64_t, int64_t>> previewBinned;
+		std::optional<std::pair<uint64_t, double>> previewBinned;
 		std::vector<std::string>				 previewClusterIds;
 		/// The things whose badges the drag's release would take off, sorted; kept to reuse its storage.
 		std::vector<ecs::MarkTarget> losing;

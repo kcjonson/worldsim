@@ -28,28 +28,26 @@
 #include <ecs/ColonistRules.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <cedar/graphics/Color.h>
-#include <cedar/primitives/Primitives.h>
 #include <theme/Keys.h>
 #include <cedar/utils/Log.h>
 #include <cedar/utils/ResourcePath.h>
 #include <world/camera/WorldCamera.h>
-#include <world/chunk/Chunk.h>
-#include <world/chunk/ChunkManager.h>
-#include <world/chunk/GeneratedWorldSampler.h>
-#include <world/planet/PlanetLocator.h>
-#include <world/rendering/ChunkRenderer.h>
+#include <cedar/primitives/Primitives.h>
+#include <world/coordinates/WorldGrid.h>
 #include <world/rendering/EntityRenderer.h>
 #include <world/rendering/GroundTileBank.h>
 
 #include <worldgen/data/Biome.h>
 #include <worldgen/io/PlanetIO.h>
 #include <worldgen/orbit/PlanetClock.h>
-#include <worldgen/sampling/LandingSite.h>
+#include <worldgen/globe/PlaceLatLon.h>
+#include <worldgen/globe/PlanetLanding.h>
 
 #include <sitka/components/ProgressBar.h>
 #include <sitka/shapes/Text.h>
 
 #include <algorithm>
+#include <map>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -58,14 +56,14 @@
 namespace {
 
 	constexpr const char* kSceneName = "gameloading";
-	constexpr float		  kPixelsPerMeter = 8.0F;
-	constexpr int		  kTargetChunks = 9; // 3×3 grid (center + 8 adjacent)
+	// Ground that can't be made is tried this many updates before the load gives up: past the keeper's own last try.
+	constexpr int kUpdatesToGiveUp = 200;
 
 	namespace tokens = world_sim::tokens;
 	namespace family = sitka::tokens::font::family;
 
 	/// Loading phases
-	enum class LoadingPhase { BakingGround, PreparingPlanet, ChoosingSite, Initializing, Failed, LoadingChunks, PlacingEntities, Complete, Cancelling };
+	enum class LoadingPhase { BakingGround, PreparingPlanet, ChoosingSite, Initializing, Failed, LoadingGround, Complete, Cancelling };
 
 	class GameLoadingScene : public app::Scene {
 	  public:
@@ -77,8 +75,7 @@ namespace {
 
 			phase = LoadingPhase::BakingGround;
 			progress = 0.0F;
-			chunksLoaded = 0;
-			chunksProcessed = 0;
+			updatesFailing = 0;
 			failureMessages.clear();
 			asyncProcessor.reset();
 
@@ -130,12 +127,8 @@ namespace {
 				case LoadingPhase::Failed:
 					break;
 
-				case LoadingPhase::LoadingChunks:
-					loadChunks();
-					break;
-
-				case LoadingPhase::PlacingEntities:
-					placeEntities();
+				case LoadingPhase::LoadingGround:
+					loadGround();
 					break;
 
 				case LoadingPhase::Complete:
@@ -337,7 +330,7 @@ namespace {
 		}
 
 		void chooseSite() {
-			std::optional<std::vector<worldgen::LandingSite>> sites = siteSurvey.takeSites();
+			std::optional<std::vector<worldgen::globe::Landing>> sites = siteSurvey.takeSites();
 			if (!sites) {
 				return;
 			}
@@ -347,12 +340,8 @@ namespace {
 				return;
 			}
 			startConfig->landing = sites->front();
-			LOG_DEBUG(
-				Game,
-				"GameLoadingScene - Quickstart landing site lat=%.2f lon=%.2f",
-				startConfig->landing.origin.latDeg,
-				startConfig->landing.origin.lonDeg
-			);
+			const worldgen::LatLon origin = worldgen::globe::latLonOf(startConfig->landing->origin);
+			LOG_DEBUG(Game, "GameLoadingScene - Quickstart landing site lat=%.2f lon=%.2f", origin.latDeg, origin.lonDeg);
 			phase = LoadingPhase::Initializing;
 		}
 
@@ -383,7 +372,7 @@ namespace {
 			// The drawing settings' defaults are the construction config's, loaded just now.
 			world_sim::UserSettings::Get().load(owner->settings());
 
-			// The world is laid on the planet's main sheet; its grid is installed before any worker starts.
+			// The planet's grid is installed before any worker starts.
 			const double					radius = startConfig->world->derived.planetRadiusMeters;
 			const std::optional<world::WorldGrid> grid = world::WorldGrid::planet(radius);
 			if (!grid) {
@@ -392,10 +381,7 @@ namespace {
 			}
 			worldState->grid = std::make_unique<world::WorldGrid::Scope>(*grid);
 
-			// Create world sampler and chunk manager from the generated planet
-			const worldgen::LatLon origin = startConfig->landing.origin;
-			auto sampler = std::make_unique<world::GeneratedWorldSampler>(startConfig->world, *grid);
-			worldState->landingPoint = world::pointAt(*grid, radius, origin);
+			const worldgen::LatLon origin = worldgen::globe::latLonOf(startConfig->landing->origin);
 			worldState->planet = startConfig->world;
 			worldState->landing = startConfig->landing;
 			// Until the landing screen has its orbital position slider, a landing comes down a fifth of a year before the
@@ -409,92 +395,67 @@ namespace {
 				worldState->clockStart.planetTimeOrigin.startOrbitFraction,
 				worldgen::longestDayOrbitFraction(startConfig->world->orbit, origin.latDeg).value_or(0.0));
 			worldState->party = std::move(startConfig->party);
-			worldState->chunkManager =
-				std::make_unique<world::ChunkManager>(std::move(sampler), assets::canopyCoverFromDefinitions(assets::AssetRegistry::Get()));
-
-			// Only load 3×3 grid (center + 8 adjacent) - chunks are large!
-			worldState->chunkManager->setLoadRadius(world::ChunkManager::kLandingLoadRadius);
-			worldState->chunkManager->setUnloadRadius(2);
-
-			// The drop the landing resolution chose, beside its water when it found one.
-			const worldgen::SpawnSite& spawn = worldState->landing.spawn;
-			LOG_DEBUG(
-				Game,
-				"GameLoadingScene - Spawn (%.1f, %.1f) water=%d at %.1f m",
-				spawn.xMeters,
-				spawn.yMeters,
-				static_cast<int>(spawn.water),
-				static_cast<double>(spawn.waterDistanceMeters)
+			worldState->ground = std::make_unique<world_sim::WorldGround>(
+				startConfig->world, assets::canopyCoverFromDefinitions(assets::AssetRegistry::Get()), world_sim::groundTiles()
 			);
 
-			// Create camera centered on the spawn point
+			// The drop the landing resolution chose, beside its water when it found one.
+			const worldgen::globe::WatersideDrop& drop = worldState->landing->drop;
+			LOG_DEBUG(
+				Game, "GameLoadingScene - Drop water=%d at %.1f m", static_cast<int>(drop.water), static_cast<double>(drop.waterDistanceMeters)
+			);
+
+			// Create camera centered on the drop
 			worldState->camera = std::make_unique<world::WorldCamera>();
 			worldState->camera->setPanSpeed(200.0F);
-			worldState->camera->setCenter(world_sim::landingDropPoint(worldState->landingPoint, spawn));
+			worldState->camera->setCenter(drop.place);
 
 			// Initialize placement executor
 			auto& assetRegistry = assets::AssetRegistry::Get();
 			worldState->placementExecutor = std::make_unique<assets::PlacementExecutor>(assetRegistry);
 			worldState->placementExecutor->initialize();
 
-			// Create renderers
-			worldState->renderer = std::make_unique<worldview::ChunkRenderer>(world_sim::groundTiles(), *worldState->chunkManager);
-			worldState->entityRenderer = std::make_unique<worldview::EntityRenderer>(*worldState->chunkManager, *worldState->placementExecutor);
+			worldState->entityRenderer = std::make_unique<worldview::EntityRenderer>(worldState->ground->keeper(), *worldState->placementExecutor);
+			asyncProcessor = std::make_unique<assets::AsyncChunkProcessor>(worldState->ground->placingWith(*worldState->placementExecutor));
 
 			LOG_INFO(Game, "PlacementExecutor initialized with %zu entity types", worldState->placementExecutor->getSpawnOrder().size());
 
 			// Move to next phase
-			phase = LoadingPhase::LoadingChunks;
+			phase = LoadingPhase::LoadingGround;
 			updateStatusText("Generating terrain...");
 		}
 
-		/// Phase 2: Load chunks (generation runs on workers; keep polling until ready)
-		void loadChunks() {
-			// ChunkManager::update() starts loads for the grid around the camera
-			// and integrates finished generation workers each call. No movers exist
-			// yet; the camera sits on the spawn, so the colony's chunk loads here.
-			worldState->chunkManager->update(worldState->camera->center());
+		/// Phase 2: the ground the camera will show first, with its things placed and all of it ready to draw.
+		void loadGround() {
+			int width = 0;
+			int height = 0;
+			cedar::Primitives::getLogicalViewport(width, height);
+			world_sim::WorldGround& ground = *worldState->ground;
+			ground.update({.camera = *worldState->camera, .viewport = {width, height}});
+			asyncProcessor->update();
+			const std::vector<world::ChunkCoordinate>& inView = ground.inView();
+			const bool								   viewBaked = worldState->entityRenderer->bakeView(inView);
 
-			// The chunks whose generation has finished
-			chunksLoaded = static_cast<int>(worldState->chunkManager->generatedChunkCount());
-
-			// Chunk loading covers 30-65% of the bar (planet was 0-30%)
-			progress = 0.3F + 0.35F * (static_cast<float>(chunksLoaded) / static_cast<float>(kTargetChunks));
-
-			if (chunksLoaded >= kTargetChunks) {
-				LOG_INFO(Game, "GameLoadingScene - %d chunks loaded", chunksLoaded);
-
-				// Create async processor for entity placement
-				asyncProcessor = std::make_unique<assets::AsyncChunkProcessor>(*worldState->chunkManager, *worldState->placementExecutor);
-				asyncProcessor->update();
-
-				LOG_INFO(Game, "GameLoadingScene - Queued %zu placement jobs", asyncProcessor->pendingCount());
-
-				phase = LoadingPhase::PlacingEntities;
-				updateStatusText("Placing entities...");
+			const std::map<world::ChunkCoordinate, std::string> failures = ground.failures();
+			updatesFailing = failures.empty() ? 0 : updatesFailing + 1;
+			if (updatesFailing > kUpdatesToGiveUp) {
+				std::vector<std::string> messages;
+				for (const auto& [chunk, why] : failures) {
+					messages.push_back("The ground of chunk " + world::chunkText(chunk) + " can't be made: " + why);
+				}
+				fail(std::move(messages));
+				return;
 			}
-		}
 
-		/// Phase 3: Place entities asynchronously for responsive UI
-		void placeEntities() {
-			// Chunks that finished generating after phase 2 still need placement
-			worldState->chunkManager->update(worldState->camera->center());
-			chunksProcessed += static_cast<int>(asyncProcessor->update());
-
-			// Bake and upload the landing square's chunks as they are placed, so the first frame of play draws them
-			const bool viewBaked = worldState->entityRenderer->bakeView();
-
-			// Entity placement covers 65-100%
-			progress = 0.65F + 0.35F * (static_cast<float>(chunksProcessed) / static_cast<float>(kTargetChunks));
-			progress = std::min(progress, 1.0F);
-
-			updateStatusText("Placing entities...");
-
-			// Check if all tasks are complete (every loaded chunk placed, the view baked, and
-			// nothing in flight; chunks still generating haven't launched yet)
-			if (!asyncProcessor->hasPending() && worldState->chunkManager->placedChunks().size() >= worldState->chunkManager->loadedChunkCount() &&
-				!worldState->chunkManager->viewsBuilding() && viewBaked) {
-				LOG_INFO(Game, "placeEntities: All %d chunks completed!", chunksProcessed);
+			const auto placed = static_cast<std::size_t>(std::ranges::count_if(inView, [&](world::ChunkCoordinate chunk) {
+				return ground.keeper().isPlaced(chunk, world::globe::GroundScope::View);
+			}));
+			const std::size_t ready = placed + ground.picturesInView();
+			const std::size_t wanted = 2 * inView.size();
+			// The planet was 0-30% of the bar.
+			progress = 0.3F + 0.7F * static_cast<float>(ready) / static_cast<float>(std::max<std::size_t>(wanted, 1));
+			if (wanted > 0 && ready == wanted && viewBaked) {
+				LOG_INFO(Game, "GameLoadingScene - %zu chunks in view ready", inView.size());
 				phase = LoadingPhase::Complete;
 				progress = 1.0F;
 				updateStatusText("Ready!");
@@ -503,9 +464,9 @@ namespace {
 
 		/// Transition to GameScene with fully loaded state
 		void transitionToGame() {
-			LOG_INFO(Game, "GameLoadingScene - Complete! %d chunks loaded, %d processed", chunksLoaded, chunksProcessed);
+			LOG_INFO(Game, "GameLoadingScene - Complete");
 
-			// The processor runs on the chunk manager's queue, which the game takes with the state
+			// The processor runs on the ground keeper's workers, which the game takes with the state
 			asyncProcessor.reset();
 			world_sim::GameWorldState::SetPending(std::move(worldState));
 
@@ -516,17 +477,8 @@ namespace {
 		/// Cancel loading - waits for async tasks to complete with UI feedback
 		void cancelLoading() {
 			siteSurvey.cancel();
-			// Poll for completed tasks (non-blocking)
-			if (asyncProcessor) {
-				asyncProcessor->pollCompleted();
-
-				// Still have pending tasks - wait for them
-				if (asyncProcessor->hasPending()) {
-					return; // Keep polling each frame
-				}
-			}
-
-			// All tasks done, safe to transition
+			// Waits for the placements that are running, and no more
+			asyncProcessor.reset();
 			LOG_INFO(Game, "GameLoadingScene - Cancelled, returning to main menu");
 			owner->scenes().switchTo(world_sim::scenes::MainMenu.name);
 		}
@@ -536,8 +488,7 @@ namespace {
 		// Loading state
 		LoadingPhase			 phase = LoadingPhase::Initializing;
 		float					 progress = 0.0F;
-		int						 chunksLoaded = 0;
-		int						 chunksProcessed = 0;
+		int						 updatesFailing = 0; // on end, with ground that can't be made
 		std::vector<std::string> failureMessages; // why the load failed, once phase is Failed
 
 		// World state being built (transferred to GameScene when complete). Before the workers, so its grid outlives them.

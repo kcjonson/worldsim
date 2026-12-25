@@ -397,10 +397,19 @@ namespace worldgen::globe {
 		return DropSearch(water, origin, searchRadiusMeters).best();
 	}
 
+	namespace {
+		bool isUnbuildable(const GeneratedWorld& world, const glm::dvec3& direction) {
+			return std::acos(std::min(std::abs(direction.z), 1.0)) * world.derived.planetRadiusMeters < kUnbuildablePoleMeters;
+		}
+	} // namespace
+
 	Landing resolveLanding(const PlanetWater& water, const BiomeProvisionTable& provisions, const Place& pick) {
 		const GeneratedWorld& world = water.world();
 		const glm::dvec3	  direction = unitToward(pick);
 		const TileId		  picked = tileToward(world, direction);
+		if (isUnbuildable(world, direction)) {
+			return {.origin = pick, .tile = picked, .drop = {.place = pick}, .refused = true};
+		}
 		if (!isWaterTile(world, picked)) {
 			if (auto landing = landOnTile(water, provisions, picked, direction)) {
 				return *landing;
@@ -409,6 +418,9 @@ namespace worldgen::globe {
 				return (world.data.flags[tile] & kFlagRiver) != 0 && !isWaterTile(world, tile);
 			};
 			for (const TileId river : neighboursNearestFirst(world, picked, direction, isLandRiver)) {
+				if (isUnbuildable(world, unitToward(middlePlaceOf(water, river)))) {
+					continue;
+				}
 				if (auto landing = landAt(water, provisions, middlePlaceOf(water, river))) {
 					return *landing;
 				}

@@ -5,6 +5,7 @@
 // then transferred to GameScene for gameplay.
 
 #include "NewGameSetup.h"
+#include "WorldGround.h"
 
 #include <assets/Entries.h>
 #include <assets/placement/PlacementExecutor.h>
@@ -18,29 +19,27 @@
 #include <outfits/ClothingConditions.h>
 #include <outfits/OutfitWeights.h>
 #include <world/camera/WorldCamera.h>
-#include <world/chunk/ChunkManager.h>
 #include <world/coordinates/WorldGrid.h>
-#include <world/rendering/ChunkRenderer.h>
 #include <world/rendering/EntityRenderer.h>
 
 #include <worldgen/data/GeneratedWorld.h>
 #include <worldgen/orbit/PlanetClock.h>
-#include <worldgen/sampling/LandingSite.h>
+#include <worldgen/globe/PlanetLanding.h>
 
 #include <memory>
+#include <optional>
 
 namespace world_sim {
 
 	/// Holds initialized world state for transfer between loading and game scenes.
 	/// Uses static SetPending()/Take() pattern for scene-to-scene handoff.
 	struct GameWorldState {
-		/// The world's grid, the planet's main sheet, installed once the planet is known, before any worker starts.
+		/// The planet's grid, installed once the planet is known, before any worker starts.
 		/// First, so it outlives everything else here; GameScene takes it.
 		std::unique_ptr<world::WorldGrid::Scope> grid;
 
-		std::unique_ptr<world::ChunkManager>	   chunkManager;
+		std::unique_ptr<WorldGround>			   ground;
 		std::unique_ptr<world::WorldCamera>		   camera;
-		std::unique_ptr<worldview::ChunkRenderer>	   renderer;
 		std::unique_ptr<worldview::EntityRenderer>	   entityRenderer;
 		std::unique_ptr<assets::PlacementExecutor> placementExecutor;
 
@@ -48,11 +47,9 @@ namespace world_sim {
 		/// GameScene can pass it to DevCommandHandler for /api/state?what=landing.
 		std::shared_ptr<const worldgen::GeneratedWorld> planet;
 
-		/// Where the crew lands: the landing point, its tile, and the raw drop beside its water. GameScene
-		/// snaps the drop to a cleared, on-mesh walkable tile center before spawning.
-		worldgen::LandingSite landing;
-		/// The landing's origin on the grid: what the drop and the dev coordinates are measured from.
-		world::WorldPoint landingPoint;
+		/// Where the crew lands: the landing point, which the dev coordinates are measured from, its tile, and the raw drop
+		/// beside its water. GameScene moves the drop to cleared, walkable ground before spawning.
+		std::optional<worldgen::globe::Landing> landing;
 
 		/// Where planet time 0 is in the orbit and the clock then, set at the landing (startClock). Kept for the session
 		/// like the colony; it belongs in the session save when there is one.

@@ -31,6 +31,7 @@ namespace worldgen::globe {
 		FreshWaterFeature	   feature = FreshWaterFeature::None;
 		WatersideDrop		   drop;
 		TileAssessment		   assessment;
+		bool				   refused = false; // within kUnbuildablePoleMeters of a pole: the origin is the pick, with no drop
 
 		bool recommended() const { return feature != FreshWaterFeature::None && assessment.meetsBar(); }
 	};

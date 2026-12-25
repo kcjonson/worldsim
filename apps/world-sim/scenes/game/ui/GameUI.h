@@ -40,7 +40,7 @@
 #include <ecs/systems/RoomDetectionSystem.h>
 #include <ecs/systems/TimeSystem.h>
 #include <world/camera/WorldCamera.h>
-#include <world/chunk/ChunkManager.h>
+#include <world/globe/GroundKeeper.h>
 
 #include <sitka/Component.h>
 #include <sitka/components/Toast.h>
@@ -118,7 +118,7 @@ namespace world_sim {
 		void update(
 			float								   deltaTime,
 			const world::WorldCamera&			   camera,
-			const world::ChunkManager&			   chunkManager,
+			const world::globe::GroundKeeper&	   ground,
 			ecs::World&							   ecsWorld,
 			const assets::AssetRegistry&		   assetRegistry,
 			const assets::RecipeRegistry&		   recipeRegistry,

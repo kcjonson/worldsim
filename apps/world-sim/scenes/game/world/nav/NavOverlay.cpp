@@ -2,13 +2,13 @@
 
 #include <ecs/World.h>
 #include <ecs/components/NavPath.h>
-#include <nav/NavCoords.h>
 
 #include <cedar/primitives/Primitives.h>
 
 #include <array>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace world_sim {
 
@@ -42,12 +42,16 @@ namespace world_sim {
 		// between neighbors, so this overdraws once per interior edge; fine for a debug layer.
 		// The mesh is every limit movers have meshed, out to its edge, so triangles wholly off one
 		// side of the viewport are skipped.
-		const geometry::nav::PatchableMesh& mesh = navigation->navMesh();
+		const geometry::globe::PatchableMesh& mesh = navigation->navMesh();
 		const auto&							tris = mesh.triangles();
 		const float							w	 = static_cast<float>(viewportW);
 		const float							h	 = static_cast<float>(viewportH);
-		const world::Sheet					sheet = camera->center().sheet();
-		for (std::int32_t t = 0; t < static_cast<std::int32_t>(tris.size()); ++t) {
+		// Only what is near the camera: a place on the planet's far half has no spot on the screen.
+		std::vector<geometry::globe::Place> corners;
+		for (const world::WorldPoint& corner : camera->visibleGround(viewportW, viewportH, kPixelsPerMeter).corners) {
+			corners.push_back(corner.place());
+		}
+		for (const std::int32_t t : mesh.trianglesNear(geometry::globe::boxRound(mesh.globe(), corners))) {
 			if (!mesh.triangleLive(t)) {
 				continue;
 			}
@@ -57,9 +61,7 @@ namespace world_sim {
 
 			std::array<cedar::Vec2, 3> screen;
 			for (int i = 0; i < 3; ++i) {
-				// The mesh is in nav's sheet millimetres.
-				const auto& v = mesh.vertices()[tri.v[i]];
-				screen[i]	  = camera->worldToScreen(nav::sheetPoint(sheet, geometry::Vec2i64{v.x, v.y}), viewportW, viewportH, kPixelsPerMeter);
+				screen[i] = camera->worldToScreen(mesh.vertices()[tri.v[i]], viewportW, viewportH, kPixelsPerMeter);
 			}
 			const auto offSide = [&](auto outside) { return outside(screen[0]) && outside(screen[1]) && outside(screen[2]); };
 			if (offSide([](cedar::Vec2 p) { return p.x < 0.0F; }) || offSide([w](cedar::Vec2 p) { return p.x > w; }) ||

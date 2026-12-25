@@ -524,7 +524,7 @@ namespace world_sim {
 		// To be placed. The things are binned by where they stand, needing no tops, once each time the plan or the cell
 		// size changes; a frame then reads only the clusters, and a top only for each badge drawn alone.
 		if (preview.plan->change == OrderChange::Mark) {
-			const std::pair<uint64_t, int64_t> binning{preview.planRevision, style.cellSize.nanometers()};
+			const std::pair<uint64_t, double> binning{preview.planRevision, style.cellSize.meters()};
 			if (previewBinned != binning) {
 				previewBinned = binning;
 				previewClusters.begin(style.cellSize, style.spacingMeters, style.diameterMeters);

@@ -138,6 +138,16 @@ namespace world::globe {
 		return chunk == nullptr ? nullptr : chunk->ground;
 	}
 
+	std::vector<ChunkName> GroundKeeper::names(GroundScope scope) const {
+		std::vector<ChunkName> out;
+		for (const auto& [name, chunk] : known) {
+			if (chunk.isIn(scope)) {
+				out.push_back(name);
+			}
+		}
+		return out;
+	}
+
 	std::uint64_t GroundKeeper::version(ChunkName name) const {
 		const Known* chunk = find(name, GroundScope::All);
 		return chunk == nullptr ? 0 : chunk->version;

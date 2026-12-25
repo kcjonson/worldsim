@@ -87,7 +87,7 @@ std::string landingCoordinates(double pickLatDeg, double pickLonDeg) {
 }
 
 LandingSiteDetails buildLandingSiteDetails(
-		const worldgen::GeneratedWorld& world, const worldgen::LandingSite& site, double pickLatDeg, double pickLonDeg) {
+		const worldgen::GeneratedWorld& world, const worldgen::globe::Landing& site, double pickLatDeg, double pickLonDeg) {
 	LandingSiteDetails out;
 
 	out.location = std::format("{:.2f} {}, {:.2f} {}",

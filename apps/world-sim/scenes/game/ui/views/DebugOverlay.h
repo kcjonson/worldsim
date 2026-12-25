@@ -6,7 +6,7 @@
 #include <sitka/Component.h>
 #include <sitka/shapes/Text.h>
 #include <world/camera/WorldCamera.h>
-#include <world/chunk/ChunkManager.h>
+#include <world/globe/GroundKeeper.h>
 
 namespace world_sim {
 
@@ -16,7 +16,7 @@ namespace world_sim {
 			UI_COMMON_ARGS
 		};
 
-		void updateData(const world::WorldCamera& camera, const world::ChunkManager& chunkManager);
+		void updateData(const world::WorldCamera& camera, const world::globe::GroundKeeper& ground);
 
 		[[nodiscard]] const char* typeName() const override { return "DebugOverlay"; }
 

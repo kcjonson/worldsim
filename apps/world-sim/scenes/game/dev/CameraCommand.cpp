@@ -3,31 +3,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
-#include <numbers>
 #include <utility>
 
 namespace world_sim {
-
-	std::function<double(world::WorldPoint)> checkeredTurns(double degrees) {
-		if (degrees == 0.0) {
-			return {};
-		}
-		return [radians = degrees * std::numbers::pi / 180.0](world::WorldPoint place) {
-			const world::ChunkCoordinate chunk = place.chunk();
-			return (chunk.band() + chunk.number()) % 2 == 0 ? 0.0 : radians;
-		};
-	}
-
-	std::function<double(world::WorldPoint)> turnsAtLatitude(double degrees, const world::WorldCamera& camera) {
-		if (degrees == 0.0) {
-			return {};
-		}
-		constexpr double kEarthRadiusMeters = 6'371'000.0;
-		// The parallels curve toward the pole, up the screen in the north: what stands east leans anticlockwise.
-		return [&camera, perMeter = -std::tan(degrees * std::numbers::pi / 180.0) / kEarthRadiusMeters](world::WorldPoint place) {
-			return world::offsetExact(camera.center(), place).x * perMeter;
-		};
-	}
 
 	std::optional<CameraCommand>
 	parseCameraCommand(const std::map<std::string, std::string>& params, const EntityPlace& entityPlace, std::string& error) {
@@ -85,11 +63,8 @@ namespace world_sim {
 			cmd.hasZoom = parseFloat("zoom", cmd.zoom);
 			malformed |= !cmd.hasZoom;
 		}
-		for (const auto& [name, degrees] : {std::pair{"turn", &cmd.turnDegrees}, std::pair{"redrawturn", &cmd.redrawTurnDegrees}, std::pair{"chunkturn", &cmd.chunkTurnDegrees},
-									  std::pair{"latitude", &cmd.latitudeDegrees}}) {
-			if (has(name)) {
-				malformed |= !parseNumber(name, degrees->emplace());
-			}
+		if (has("redrawturn")) {
+			malformed |= !parseNumber("redrawturn", cmd.redrawTurnDegrees.emplace());
 		}
 		if (has("panx") || has("pany")) {
 			cmd.hasPan = true;
@@ -103,11 +78,11 @@ namespace world_sim {
 			cmd.panY = std::clamp(cmd.panY, -1.0F, 1.0F);
 		}
 		if (malformed) {
-			error = "Camera parameters must be finite numbers (x+y together, zoom, turn, redrawturn, chunkturn, latitude, panx, pany)";
+			error = "Camera parameters must be finite numbers (x+y together, zoom, redrawturn, panx, pany)";
 			return std::nullopt;
 		}
-		if (!cmd.center && !cmd.hasZoom && !cmd.turnDegrees && !cmd.redrawTurnDegrees && !cmd.chunkTurnDegrees && !cmd.latitudeDegrees && !cmd.hasPan) {
-			error = "Camera action requires x+y, anchor, zoom, turn, redrawturn, chunkturn, latitude, panx, or pany parameters";
+		if (!cmd.center && !cmd.hasZoom && !cmd.redrawTurnDegrees && !cmd.hasPan) {
+			error = "Camera action requires x+y, anchor, zoom, redrawturn, panx, or pany parameters";
 			return std::nullopt;
 		}
 		return cmd;

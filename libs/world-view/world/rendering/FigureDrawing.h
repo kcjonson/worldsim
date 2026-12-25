@@ -86,7 +86,7 @@ namespace worldview {
 		/// metres, which is everywhere until a caller says.
 		struct Frame {
 			float			  seconds = 0.0F;
-			ViewFrame		  view;
+			ViewFrame		  view{world::ChunkCoordinate{}};
 			float			  pixelsPerMeter = 0.0F;
 			glm::vec2		  visibleLow{std::numeric_limits<float>::lowest()};
 			glm::vec2		  visibleHigh{std::numeric_limits<float>::max()};

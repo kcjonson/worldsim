@@ -39,8 +39,10 @@ namespace ecs {
 	struct NeedsComponent;
 }
 namespace world {
-	class ChunkManager;
 	class WorldCamera;
+}
+namespace world::globe {
+	class GroundKeeper;
 }
 namespace assets {
 	class PlacementExecutor;
@@ -55,10 +57,11 @@ namespace construction {
 }
 namespace worldgen {
 	struct GeneratedWorld;
-	struct LandingSite;
+}
+namespace worldgen::globe {
+	struct Landing;
 }
 namespace worldview {
-	class VisibilityCoverRenderer;
 	class NightShade;
 	class RoomFillCache;
 	class RoomShadeRenderer;
@@ -81,13 +84,12 @@ namespace world_sim {
 		world_sim::PlacementSystem*	 placement = nullptr;
 		world_sim::SelectionSystem*	 selection = nullptr;
 		world_sim::GameUI*			 ui = nullptr;
-		world::ChunkManager* chunks = nullptr;
+		const world::globe::GroundKeeper* ground = nullptr;
 		ecs::NavigationSystem*		 navigation = nullptr; // the ground gates (isValidPosition and the build predicates)
 		const assets::PlacementExecutor* placementIndex = nullptr; // placed statics, for the flora view
 		const world::WorldCamera*		 camera = nullptr;		   // the flora view's default rect
 		float							 pixelsPerMeter = 0.0F;	   // world-to-screen at zoom 1
 		std::function<bool()>			 dialogOpen;			   // a dialog is open over the game (the drawing view's dialogOpen)
-		const worldview::VisibilityCoverRenderer* cover = nullptr; // the player visibility cover, for its state view
 		const worldview::NightShade*			  nightShade = nullptr; // the night over the view, for the time view's light
 		const worldview::RoomFillCache*			  roomFills = nullptr; // the rooms' areas, for the rooms view
 		const worldview::RoomShadeRenderer*		  roomShade = nullptr; // the enclosed shade, for the rooms view
@@ -99,7 +101,7 @@ namespace world_sim {
 		// serializeLanding (/api/state?what=landing) for biome + water readback. May be
 		// null for test/fallback sessions that have no planet (readback degrades gracefully).
 		std::shared_ptr<const worldgen::GeneratedWorld> planet;
-		const worldgen::LandingSite* landing = nullptr; // the origin, its tile, and the raw drop, for the landing view
+		const worldgen::globe::Landing* landing = nullptr; // the origin, its tile, and the raw drop, for the landing view
 
 		// GameScene::spawnColonists: the ids, in the order asked.
 		std::function<std::vector<ecs::EntityID>(std::span<const Arrival>)> spawnColonists;
@@ -137,8 +139,6 @@ namespace world_sim {
 	  private:
 		// --- write verbs ---
 		DevRefusal devFreeBuild(const DevCall& cmd);
-		// reveal?on=1|0: player visibility off or on (player-visibility.md 3.10)
-		DevRefusal devReveal(const DevCall& cmd);
 		// give?material=&n=&where=site|loose|colonist|storage&at=x,y&slot=pack|hands|belt&madeOf=: answers ok with
 		// added and asked, and with shortfall (what was in the way) when it added fewer than asked. A give
 		// that added nothing is a 400 naming why, as is one with nowhere or nothing to give. madeOf= is the item a
@@ -283,12 +283,6 @@ namespace world_sim {
 		// subject is a 400.
 		app::DevResponse devThought(const DevCall& cmd);
 		DevRefusal	devTunable(const DevCall& cmd);
-		// sight?name=<tunable>&value=<whole number>, or sight?reset=1: sets one sight tunable (or all to
-		// their start values) through VisionSystem's clamping setter and answers every tunable with its
-		// range. An unknown name or a value that is not a whole number is a 400.
-		app::DevResponse devSight(const DevCall& cmd);
-		// /api/state?what=sightBodies: each colonist's sight bodies from vision's last pass.
-		std::string sightBodiesView();
 
 		// Logs and toasts a verb's refusal message, when it is not empty, and returns it as the refusal.
 		DevRefusal refuse(const std::string& message);
@@ -325,9 +319,6 @@ namespace world_sim {
 		void serializeLanding(std::ostringstream& out);
 		void serializeSummary(std::ostringstream& out);
 		void serializeThoughtTypes(std::ostringstream& out);
-		// The seen record's totals, and with a point (metres from the landing) whether it is seen and visible
-		// (/api/state?what=visibility takes no parameters; /api/dev/visibility?x=&y= answers the point).
-		std::string visibilityJson(std::optional<glm::vec2> point);
 
 		// --- pure parsing helpers ---
 		static ecs::EntityID				 parseEntity(const std::string& spec);

@@ -1,22 +1,10 @@
 #include "scenes/shared/LandingSiteSurvey.h"
 
-#include <world/coordinates/WorldGrid.h>
-#include <worldgen/sampling/SheetMapping.h>
+#include <worldgen/globe/PlanetWater.h>
 
 #include <utility>
 
 namespace world_sim {
-
-	namespace {
-
-		// The sheet the crew lands on: the planet's main sheet. The world creator keeps a radius in the range a main
-		// sheet takes (WorldCreatorModel), as the shipped planet's is.
-		worldgen::SheetMapping landingSheet(const worldgen::GeneratedWorld& world) {
-			const double radius = world.derived.planetRadiusMeters;
-			return world::WorldGrid::planet(radius).value().sheetMapping(radius);
-		}
-
-	} // namespace
 
 	LandingSiteSurvey::~LandingSiteSurvey() {
 		cancel();
@@ -35,7 +23,7 @@ namespace world_sim {
 		worker = std::jthread(
 			[this, world = std::move(world), provisions = std::move(provisions), query = std::move(query)](
 				const std::stop_token& stop
-			) mutable { run(stop, world, provisions, std::move(query)); }
+			) mutable { run(stop, worldgen::globe::PlanetWater(world), provisions, std::move(query)); }
 		);
 	}
 
@@ -44,7 +32,7 @@ namespace world_sim {
 		return scanning;
 	}
 
-	std::optional<std::vector<worldgen::LandingSite>> LandingSiteSurvey::takeSites() {
+	std::optional<std::vector<worldgen::globe::Landing>> LandingSiteSurvey::takeSites() {
 		const std::scoped_lock lock(mutex);
 		return std::exchange(sites, std::nullopt);
 	}
@@ -86,13 +74,13 @@ namespace world_sim {
 
 	void LandingSiteSurvey::run(
 		const std::stop_token&								   stop,
-		const std::shared_ptr<const worldgen::GeneratedWorld>& world,
+		const worldgen::globe::PlanetWater& water,
 		const worldgen::BiomeProvisionTable&				   provisions,
 		worldgen::SuggestedSiteQuery						   query
 	) {
 		query.stopToken = stop;
-		query.checkpoint = [&] { resolveWaitingPick(world, provisions); };
-		std::vector<worldgen::LandingSite> found = worldgen::findSuggestedLandingSites(world, provisions, landingSheet(*world), query);
+		query.checkpoint = [&] { resolveWaitingPick(water, provisions); };
+		std::vector<worldgen::globe::Landing> found = worldgen::globe::findSuggestedLandings(water, provisions, query);
 		{
 			const std::scoped_lock lock(mutex);
 			if (!stop.stop_requested()) {
@@ -108,12 +96,12 @@ namespace world_sim {
 					return;
 				}
 			}
-			resolveWaitingPick(world, provisions);
+			resolveWaitingPick(water, provisions);
 		}
 	}
 
 	void LandingSiteSurvey::resolveWaitingPick(
-		const std::shared_ptr<const worldgen::GeneratedWorld>& world, const worldgen::BiomeProvisionTable& provisions
+		const worldgen::globe::PlanetWater& water, const worldgen::BiomeProvisionTable& provisions
 	) {
 		worldgen::LatLon pick;
 		{
@@ -125,7 +113,9 @@ namespace world_sim {
 			waitingPick.reset();
 			pickInProgress = true;
 		}
-		worldgen::LandingSite landing = worldgen::resolveLandingSite(world, provisions, landingSheet(*world), pick);
+		worldgen::globe::Landing landing = worldgen::globe::resolveLanding(
+			water, provisions, geometry::globe::placeAtLatitudeLongitude(water.planet(), pick.latDeg, pick.lonDeg)
+		);
 		const std::scoped_lock lock(mutex);
 		pickInProgress = false;
 		if (!waitingPick) {

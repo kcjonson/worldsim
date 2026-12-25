@@ -1,7 +1,6 @@
 #pragma once
 
-// What makes a good place to start a colony, wherever its places are kept: on a sheet (sampling/LandingSite.h) or on the
-// globe (PlanetLanding.h). docs/technical/landing-sites.md is the contract.
+// What makes a good place to start a colony, which globe/PlanetLanding.h finds. docs/technical/landing-sites.md is the contract.
 
 #include "worldgen/data/Biome.h"
 #include "worldgen/grid/SphereGrid.h" // TileId
@@ -52,6 +51,9 @@ namespace worldgen {
 	inline constexpr double kLandingWaterDistanceMeters = 30.0;
 	inline constexpr double kLandingWaterDistanceToleranceMeters = 3.0;
 	inline constexpr double kSpawnSearchRadiusMeters = 200.0;
+
+	// Nobody lands, or builds, nearer to a pole.
+	inline constexpr double kUnbuildablePoleMeters = 50'000.0;
 
 	enum class SpawnWater : uint8_t { None, River, Lake, Ocean };
 

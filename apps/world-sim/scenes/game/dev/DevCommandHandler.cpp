@@ -16,7 +16,6 @@
 #include "scenes/game/dev/EpisodeJson.h"
 #include "scenes/game/dev/ItemsStateJson.h"
 #include "scenes/game/dev/RoomStateJson.h"
-#include "scenes/game/dev/SightJson.h"
 #include "scenes/game/dev/WallViewCommand.h"
 #include "scenes/game/dev/TestBase.h"
 #include "scenes/game/dev/ViewConfigCommand.h"
@@ -110,8 +109,7 @@
 #include <cedar/utils/Log.h>
 
 #include <world/camera/WorldCamera.h>
-#include <world/chunk/ChunkManager.h>
-#include <world/chunk/TerrainSpeeds.h>
+#include <world/globe/GroundKeeper.h>
 #include <world/rendering/NightShade.h>
 #include <world/rendering/WallView.h>
 
@@ -122,7 +120,8 @@
 
 #include <worldgen/data/Biome.h>
 #include <worldgen/data/GeneratedWorld.h>
-#include <worldgen/sampling/LandingSite.h>
+#include <worldgen/globe/PlaceLatLon.h>
+#include <worldgen/globe/PlanetLanding.h>
 
 #include <algorithm>
 #include <cassert>
@@ -269,7 +268,6 @@ namespace world_sim {
 		};
 		verb("freebuild", {DevParam::flag("on"), DevParam::flag("freebuild")}, &DevCommandHandler::devFreeBuild);
 		verb("construction", {DevParam::flag("on"), DevParam::flag("freebuild")}, &DevCommandHandler::devFreeBuild);
-		verb("reveal", {DevParam::flag("on")}, &DevCommandHandler::devReveal);
 		verb("colonist", colonistParams(kMostSpawned), &DevCommandHandler::devColonist);
 		verb("need",
 			 {DevParam::id("colonist").required(), DevParam::text("need").required(), DevParam::number("value", 0.0, 100.0)},
@@ -364,20 +362,6 @@ namespace world_sim {
 		route("thought",
 			 {DevParam::id("colonist").required(), DevParam::text("type").required(), DevParam::id("subject")},
 			 [this](const DevCall& cmd) { return devThought(cmd); });
-		route("sight",
-			 {DevParam::text("name"), DevParam::text("value"), DevParam::flag("reset")},
-			 [this](const DevCall& cmd) { return devSight(cmd); });
-		route("visibility", {DevParam::number("x"), DevParam::number("y")}, [this](const DevCall& cmd) {
-			if (hasParam(cmd, "x") != hasParam(cmd, "y")) {
-				return badRequest(refuse("visibility: x= and y= go together").message);
-			}
-			if (!hasParam(cmd, "x")) {
-				return app::DevResponse{.body = visibilityJson(std::nullopt)};
-			}
-			return app::DevResponse{
-				.body = visibilityJson(glm::vec2(std::strtof(param(cmd, "x").c_str(), nullptr), std::strtof(param(cmd, "y").c_str(), nullptr)))
-			};
-		});
 
 		const auto view = [&](const char* what, void (DevCommandHandler::*serialize)(std::ostringstream&)) {
 			registrations.push_back(server.stateProvider(what, [this, serialize] {
@@ -427,21 +411,10 @@ namespace world_sim {
 		view("summary", &DevCommandHandler::serializeSummary);
 		registrations.push_back(server.stateProvider("chunks", [this] {
 			return chunkMemoryJson(
-				chunkMemoryReport({.chunks = m_ctx.chunks, .placement = m_ctx.placementIndex, .drawing = m_ctx.chunkDrawing}), processMemory()
+				chunkMemoryReport({.ground = m_ctx.ground, .placement = m_ctx.placementIndex, .drawing = m_ctx.chunkDrawing}), processMemory()
 			);
 		}));
 		view("thoughttypes", &DevCommandHandler::serializeThoughtTypes);
-		registrations.push_back(server.stateProvider("visibility", [this] { return visibilityJson(std::nullopt); }));
-		registrations.push_back(server.stateProvider("sightBodies", [this] { return sightBodiesView(); }));
-		registrations.push_back(server.stateProvider("cover", [this] {
-			if (m_ctx.cover == nullptr) {
-				return errorBody("no cover");
-			}
-			return coverJson(*m_ctx.cover, m_ctx.world->getSystem<ecs::VisionSystem>().sightTunables().sightFeatherMm);
-		}));
-		registrations.push_back(server.stateProvider("sightTunables", [this] {
-			return sightTunablesJson(m_ctx.world->getSystem<ecs::VisionSystem>().sightTunables());
-		}));
 		registrations.push_back(server.stateProvider("tunables", [] { return cedar::Tunables::instance().toJson(); }));
 		return registrations;
 	}
@@ -476,60 +449,6 @@ namespace world_sim {
 		return {};
 	}
 
-	app::DevResponse DevCommandHandler::devSight(const DevCall& cmd) {
-		// sight?name=wallOpaqueLeastDiameterMm&value=600, or sight?reset=1 for the start values. The
-		// answer is every tunable as the setter clamped it.
-		ecs::VisionSystem&	  vision   = m_ctx.world->getSystem<ecs::VisionSystem>();
-		vision::SightTunables tunables = vision.sightTunables();
-		if (devFlag(param(cmd, "reset"))) {
-			tunables = {};
-		} else {
-			const std::string name	= param(cmd, "name");
-			const std::string value = param(cmd, "value");
-			char*			  end	= nullptr;
-			const long long	  number = std::strtoll(value.c_str(), &end, 10);
-			if (name.empty() || value.empty()) {
-				return badRequest(refuse("sight: give name= and value=, or reset=1").message);
-			}
-			if (*end != '\0' || !setSightTunable(tunables, name, number)) {
-				return badRequest(refuse("sight: no tunable '" + name + "' or no whole number '" + value + "'").message);
-			}
-		}
-		vision.setSightTunables(tunables);
-		LOG_INFO(Game, "[DevAPI] sight tunables set");
-		return app::DevResponse{.body = sightTunablesJson(vision.sightTunables())};
-	}
-
-	std::string DevCommandHandler::sightBodiesView() {
-		const ecs::VisionSystem&		 vision = m_ctx.world->getSystem<ecs::VisionSystem>();
-		std::vector<ColonistSightBodies> colonists;
-		for (auto [entity, colonist, position] : m_ctx.world->view<ecs::Colonist, ecs::Location>()) {
-			const std::optional<ecs::VisionSystem::SightBodies> bodies = vision.sightBodies(entity);
-			const std::optional<ecs::VisionSystem::SightShape>	shape  = vision.sightShape(entity);
-			if (!bodies.has_value() || !shape.has_value()) {
-				continue;
-			}
-			const char* path = shape->path == ecs::VisionSystem::SightPath::Polygon ? "polygon"
-							   : shape->path == ecs::VisionSystem::SightPath::Leg	? "leg"
-																					: "open";
-			const vision::SightFeed* feed = m_ctx.world->getSystem<ecs::PlayerVisibilitySystem>().feedOf(entity);
-			colonists.push_back({
-				.id			 = static_cast<std::uint64_t>(entity),
-				.name		 = colonist.name,
-				.eyeCentre	 = bodies->eyeCentre,
-				.leadMm		 = bodies->leadMm,
-				.reachMm	 = bodies->reachMm,
-				.path		 = path,
-				.ranges		 = shape->ranges,
-				.rangeChangeMm		   = feed != nullptr ? feed->rangeChangeMm() : 0,
-				.greatestRangeChangeMm = feed != nullptr ? feed->greatestRangeChangeMm() : 0,
-				.bodies		 = bodies->bodies,
-				.shadowEdges = bodies->shadowEdges,
-			});
-		}
-		return sightBodiesJson(colonists);
-	}
-
 	DevRefusal DevCommandHandler::devFreeBuild(const DevCall& cmd) {
 		// Accept on= (freebuild verb) or freebuild= (construction verb); truthy on 1/on/true/yes.
 		std::string value = hasParam(cmd, "on") ? param(cmd, "on") : param(cmd, "freebuild", "1");
@@ -537,14 +456,6 @@ namespace world_sim {
 		m_ctx.world->getSystem<ecs::ConstructionSystem>().setFreeBuild(on);
 		LOG_INFO(Game, "[DevAPI] free-build %s", on ? "ON" : "OFF");
 		m_ctx.ui->pushNotification("Dev", on ? "Free-build ON" : "Free-build OFF", sitka::ToastSeverity::Info);
-		return {};
-	}
-
-	DevRefusal DevCommandHandler::devReveal(const DevCall& cmd) {
-		const bool on = devFlag(param(cmd, "on", "1"));
-		m_ctx.world->getSystem<ecs::PlayerVisibilitySystem>().setRevealed(on);
-		LOG_INFO(Game, "[DevAPI] reveal %s", on ? "ON" : "OFF");
-		m_ctx.ui->pushNotification("Dev", on ? "Reveal ON" : "Reveal OFF", sitka::ToastSeverity::Info);
 		return {};
 	}
 
@@ -1799,28 +1710,15 @@ namespace world_sim {
 
 	app::DevResponse DevCommandHandler::devGround(const DevCall& cmd) {
 		// Shore farther than this from a point is not looked for: toWaterM is then null.
-		constexpr double kShoreSearchMm = 32000.0;
-		// Far past any world this game makes, and small enough that a point in mm fits an int64.
-		constexpr float kMaxCoordinateMeters = 1.0e9F;
+		constexpr double kShoreSearchMeters = 32.0;
 		const auto		reject = [](const std::string& message) {
 			 LOG_WARNING(Game, "[DevAPI] ground: %s", message.c_str());
 			 return badRequest("ground: " + message);
 		};
-		const auto kindName = [](world::TerrainRingKind kind) {
-			switch (kind) {
-				case world::TerrainRingKind::Waterline:
-					return "Waterline";
-				case world::TerrainRingKind::Channel:
-					return "Channel";
-				case world::TerrainRingKind::Pond:
-					return "Pond";
-			}
-			return "Unknown";
-		};
 		const auto flag = [](bool value) { return value ? "true" : "false"; };
 
-		if (m_ctx.navigation == nullptr || m_ctx.chunks == nullptr) {
-			return reject("no nav system or chunk manager is wired");
+		if (m_ctx.navigation == nullptr || m_ctx.ground == nullptr) {
+			return reject("no nav system or ground is wired");
 		}
 		const DevPoints worldPoints = pointsParam(cmd, "pts");
 		if (!worldPoints.error.empty()) {
@@ -1828,12 +1726,6 @@ namespace world_sim {
 		}
 		if (worldPoints.points.empty()) {
 			return reject("pts needs at least one 'x,y' pair");
-		}
-		for (const world::WorldPoint point : worldPoints.points) {
-			const glm::dvec2 meters = devMetersFromLanding(point);
-			if (std::abs(meters.x) > kMaxCoordinateMeters || std::abs(meters.y) > kMaxCoordinateMeters) {
-				return reject("a point is out of range");
-			}
 		}
 
 		std::ostringstream out;
@@ -1847,34 +1739,21 @@ namespace world_sim {
 				<< flag(m_ctx.navigation->isPointBuildableOnceCleared(worldPoint)) << ",\"buildableNow\":"
 				<< flag(m_ctx.navigation->isAreaBuildableNow(std::vector<world::WorldPoint>{worldPoint}));
 			first = false;
-			const world::Chunk*		chunk = m_ctx.chunks->getChunk(worldPoint.chunk());
+			const auto chunk = m_ctx.ground->groundAt(worldPoint.place(), world::globe::GroundScope::All);
 			if (chunk == nullptr) {
 				out << ",\"chunk\":false}";
 				continue;
 			}
-			const double toWaterMm = chunk->distanceToWaterMm(worldPoint, kShoreSearchMm);
-			out << ",\"chunk\":true,\"surface\":\"" << world::surfaceToString(world::drawnSurfaceAt(*chunk, worldPoint))
-				<< "\",\"inWater\":" << flag(chunk->isInsideWater(worldPoint)) << ",\"toWaterM\":";
-			if (std::isfinite(toWaterMm)) {
-				out << toWaterMm / 1000.0;
+			const auto	 surface = chunk->answers.surfaceAt(worldPoint.place());
+			const double toWaterMeters = chunk->answers.metersToWater(worldPoint.place(), kShoreSearchMeters);
+			out << ",\"chunk\":true,\"surface\":\"" << (surface ? world::surfaceToString(*surface) : "none")
+				<< "\",\"inWater\":" << flag(chunk->answers.isInsideWater(worldPoint.place())) << ",\"toWaterM\":";
+			if (std::isfinite(toWaterMeters)) {
+				out << toWaterMeters;
 			} else {
 				out << "null";
 			}
-			out << ",\"rings\":[";
-			// The rings over the point, each measured from the chunk's corner.
-			const geometry::Vec2i64 mm = world::Frame::atCorner(chunk->coordinate()).millimeters(worldPoint);
-			bool					firstRing = true;
-			for (const world::TerrainRing& ring : chunk->terrainPolygons().rings) {
-				if (geometry::pointInPolygon(mm, ring.ring) == geometry::PointInPolygon::Outside) {
-					continue;
-				}
-				// A clockwise Waterline ring is an island in its water body: land.
-				const bool hole = geometry::windingOrder(ring.ring) == geometry::Winding::Clockwise;
-				out << (firstRing ? "" : ",") << "{\"kind\":\"" << kindName(ring.kind) << "\",\"hole\":" << flag(hole) << ",\"blocksMovement\":"
-					<< flag(ring.blocksMovement) << ",\"meanHalfWidthM\":" << ring.meanHalfWidthM << "}";
-				firstRing = false;
-			}
-			out << "]}";
+			out << "}";
 		}
 		out << "],\"meshTriangles\":" << m_ctx.navigation->navMesh().liveTriangleCount() << "}";
 		return app::DevResponse{.body = out.str()};
@@ -3041,19 +2920,25 @@ namespace world_sim {
 	}
 
 	void DevCommandHandler::serializeLanding(std::ostringstream& out) {
-		const worldgen::LandingSite landing = m_ctx.landing != nullptr ? *m_ctx.landing : worldgen::LandingSite{};
-		const worldgen::SpawnSite&	spawn = landing.spawn;
+		if (m_ctx.landing == nullptr) {
+			out << "null";
+			return;
+		}
+		const worldgen::globe::Landing&		  landing = *m_ctx.landing;
+		const worldgen::globe::WatersideDrop& drop = landing.drop;
+		const worldgen::LatLon				  origin = worldgen::globe::latLonOf(landing.origin);
+		const glm::dvec2					  fromOrigin = world::offsetExact(landing.origin, drop.place);
 		// Full double precision: the view is the check that a landing has not moved.
-		out << std::setprecision(std::numeric_limits<double>::max_digits10) << "{\"landingLatDeg\":" << landing.origin.latDeg
-			<< ",\"landingLonDeg\":" << landing.origin.lonDeg;
+		out << std::setprecision(std::numeric_limits<double>::max_digits10) << "{\"landingLatDeg\":" << origin.latDeg
+			<< ",\"landingLonDeg\":" << origin.lonDeg;
 
 		const bool	river = landing.feature == worldgen::FreshWaterFeature::River;
 		const bool	lake = landing.feature == worldgen::FreshWaterFeature::Lake;
 		const char* feature = river ? "river" : (lake ? "lake" : "none");
-		out << ",\"feature\":\"" << feature << "\",\"spawnXMeters\":" << spawn.xMeters << ",\"spawnYMeters\":" << spawn.yMeters
+		out << ",\"feature\":\"" << feature << "\",\"spawnXMeters\":" << fromOrigin.x << ",\"spawnYMeters\":" << fromOrigin.y
 			<< ",\"featureDistanceMeters\":";
 		if (river || lake) {
-			out << spawn.waterDistanceMeters;
+			out << drop.waterDistanceMeters;
 		} else {
 			out << "null";
 		}
@@ -3087,35 +2972,6 @@ namespace world_sim {
 		out << "}";
 	}
 
-	std::string DevCommandHandler::visibilityJson(std::optional<glm::vec2> point) {
-		// K is counted from the first time this view is read; the record keeps nothing for it before.
-		m_ctx.world->getSystem<ecs::PlayerVisibilitySystem>().countRingsMet();
-		const ecs::PlayerVisibilitySystem& visibility = m_ctx.world->getSystem<ecs::PlayerVisibilitySystem>();
-		const vision::SeenArea&			   seen		  = visibility.seenArea();
-		std::ostringstream				   out;
-		out << "{\"revealed\":" << (visibility.revealed() ? "true" : "false") << ",\"seenSquareMeters\":" << std::fixed
-			<< std::setprecision(1) << seen.committedSquareMeters() << ",\"ringsRegistered\":" << seen.ringsRegistered()
-			<< ",\"openLegs\":" << seen.pending().openLegs << ",\"shapesWaiting\":" << seen.pending().shapesWaiting
-			<< ",\"piecesWaiting\":" << seen.pending().piecesWaiting << ",\"shapesDropped\":" << seen.shapesDropped() << ",\"shapesSkipped\":" << seen.shapesSkipped()
-			<< ",\"sweepsBuilt\":" << seen.sweepsBuilt() << ",\"sweepsWaiting\":" << seen.sweepsWaiting() << ",\"sweepsDropped\":" << seen.sweepPointsDropped()
-			<< ",\"epoch\":" << seen.epoch() << ",\"ringsMetMean\":" << std::setprecision(1) << seen.ringsMetMean()
-			<< ",\"ringsMetMost\":" << seen.ringsMetMost();
-		std::int64_t greatestRangeChangeMm = 0;
-		for (auto [entity, colonist] : m_ctx.world->view<ecs::Colonist>()) {
-			if (const vision::SightFeed* feed = visibility.feedOf(entity)) {
-				greatestRangeChangeMm = std::max(greatestRangeChangeMm, feed->greatestRangeChangeMm());
-			}
-		}
-		out << ",\"greatestRangeChangeMm\":" << greatestRangeChangeMm;
-		if (point.has_value()) {
-			const world::WorldPoint asked = devPointFromLanding(glm::dvec2(*point));
-			out << ",\"x\":" << point->x << ",\"y\":" << point->y << ",\"seen\":" << (visibility.isSeen(asked) ? "true" : "false")
-			    << ",\"visible\":" << (visibility.isVisible(asked) ? "true" : "false");
-		}
-		out << "}";
-		return out.str();
-	}
-
 	void DevCommandHandler::serializeThoughtTypes(std::ostringstream& out) {
 		const ecs::ThoughtTypes& types = m_ctx.world->getSystem<ecs::ThoughtSystem>().types();
 		out << "{\"types\":[";
@@ -3133,8 +2989,8 @@ namespace world_sim {
 			++colonists;
 		}
 		out << "{\"colonists\":" << colonists << ",\"foundations\":" << m_ctx.drawing->world().foundations().size()
-			<< ",\"chunks\":" << m_ctx.chunks->loadedChunkCount()
-			<< ",\"heldChunks\":" << thingHeldChunkCount(*m_ctx.chunks) << "}";
+			<< ",\"chunks\":" << m_ctx.ground->loader().madeCount()
+			<< ",\"heldChunks\":" << thingHeldChunkCount(*m_ctx.ground) << "}";
 	}
 
 } // namespace world_sim
