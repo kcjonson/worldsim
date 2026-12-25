@@ -5,6 +5,7 @@
 
 #include <map>
 #include <random>
+#include <set>
 #include <vector>
 
 using namespace geometry::globe;
@@ -43,6 +44,26 @@ TEST(GlobeSpaceGrid, FindsWhatAPlainListDoes) {
 					}
 				}
 				ASSERT_EQ(grid.idsIn(asked), expected) << spread << " " << step;
+
+				// One spot, a corner of a box as often as not, or where faces of the cube meet.
+				glm::i64vec3 spot = asked.low;
+				if (step % 10 == 0 && !listed.empty()) {
+					spot = step % 20 == 0 ? listed.begin()->second.low : listed.begin()->second.high;
+				} else if (step % 15 == 0) {
+					spot.y = -spot.x;
+				}
+				std::set<std::int32_t> holding;
+				for (const auto& [other, box] : listed) {
+					if (box.meets({spot, spot})) {
+						holding.insert(other);
+					}
+				}
+				std::set<std::int32_t> found;
+				grid.anyAt(spot, [&found](std::int32_t other) {
+					found.insert(other);
+					return false;
+				});
+				ASSERT_EQ(found, holding) << spread << " " << step;
 			}
 		}
 	}
