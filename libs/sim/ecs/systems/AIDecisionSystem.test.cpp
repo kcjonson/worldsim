@@ -5223,7 +5223,7 @@ namespace ecs::test {
 			// tests place later is known by then. It is never placed.
 			assets::AssetDefinition widest;
 			widest.defName = "Test_WidestObstacle";
-			widest.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {3.0F, 3.0F}});
+			widest.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {6.0F, 6.0F}});
 			assets::AssetRegistry::Get().registerTestDefinition(std::move(widest));
 
 			nav = &world->registerSystem<NavigationSystem>();

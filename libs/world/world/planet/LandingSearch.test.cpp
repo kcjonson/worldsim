@@ -66,18 +66,17 @@ namespace {
 
 		bool isDry(const Place& place) { return !chunk(ground.chunks()->chunkAt(place)).answers.isInsideWater(place); }
 
-		static constexpr double kLooksMeters = 40.0;
 		struct Shore {
 			double				 meters = std::numeric_limits<double>::max();
 			std::optional<Biome> biome; // just into its water
 		};
-		// Of those within kLooksMeters, and maybe of some farther.
-		Shore nearestShore(const Place& place) {
+		// Of those within `looksMeters`, and maybe of some farther.
+		Shore nearestShore(const Place& place, double looksMeters = 40.0) {
 			const Frame						  frame(ground.water().planet(), place);
 			std::set<world::globe::ChunkName> names;
 			for (int side = 0; side < 9; ++side) {
 				names.insert(
-					ground.chunks()->chunkAt(frame.toPlace(glm::dvec2(kLooksMeters * (side % 3 - 1), kLooksMeters * (side / 3 - 1))))
+					ground.chunks()->chunkAt(frame.toPlace(glm::dvec2(looksMeters * (side % 3 - 1), looksMeters * (side / 3 - 1))))
 				);
 			}
 			Shore out;
@@ -405,26 +404,39 @@ TEST(LandingSearch, TheBarIsFreshWaterFoodWoodAndLivableSeasons) {
 	EXPECT_EQ(assessLandingTile(*world, BiomeProvisionTable{}, tile, WaterClass::RainFed).habitability, Habitability::Harsh);
 }
 
-// The pole's own tile is wider than the ground refused, and its river runs over the pole.
-TEST(LandingSearch, NobodyComesDownByAPole) {
-	const PlanetGround ground = groundOf(makeCrossings(kEarthMeters, 400.0F));
+// A tile is wider than the ground refused, and rivers run over the poles, so many of these picks are by a river whose tile's
+// middle is too near.
+TEST_P(LandingSearchEverywhere, NobodyComesDownByAPole) {
+	const double	   radius = GetParam() * kEarthMeters;
+	const PlanetGround ground = groundOf(makeCrossings(radius, 400.0F));
 	for (const double pole : {90.0, -90.0}) {
-		const auto pickAt = [&](double meters) {
-			const double degrees = meters / kEarthMeters * 180.0 / std::numbers::pi;
-			return placeToward(ground.water().planet(), toward(pole > 0.0 ? pole - degrees : pole + degrees, 70.0));
+		SCOPED_TRACE(pole);
+		const auto pickAt = [&](double meters, double longitude) {
+			const double degrees = meters / radius * 180.0 / std::numbers::pi;
+			return placeToward(ground.water().planet(), toward(pole > 0.0 ? pole - degrees : pole + degrees, longitude));
 		};
-		const Landing refused = resolveLanding(ground, provisions(), pickAt(kUnbuildablePoleMeters - 10.0));
-		EXPECT_TRUE(refused.refused);
-		EXPECT_EQ(refused.origin, pickAt(kUnbuildablePoleMeters - 10.0));
-		EXPECT_EQ(refused.feature, FreshWaterFeature::None);
-		EXPECT_EQ(refused.drop.water, SpawnWater::None);
-
-		const Landing landing = resolveLanding(ground, provisions(), pickAt(kUnbuildablePoleMeters + 10.0));
-		EXPECT_FALSE(landing.refused);
-		EXPECT_GE(
-			groundDistanceMeters(ground.water().planet(), landing.origin, placeToward(ground.water().planet(), toward(pole, 0.0))),
-			kUnbuildablePoleMeters
-		);
+		const auto toPole = [&](const Place& place) {
+			return groundDistanceMeters(ground.water().planet(), place, placeToward(ground.water().planet(), toward(pole, 0.0)));
+		};
+		for (const double longitude : {-80.0, -40.0, 40.0, 140.0}) {
+			SCOPED_TRACE(longitude);
+			for (const double meters : {0.0, 25'000.0, kUnbuildablePoleMeters - 10.0}) {
+				const Place	  pick = pickAt(meters, longitude);
+				const Landing landing = resolveLanding(ground, provisions(), pick);
+				EXPECT_TRUE(landing.refused);
+				EXPECT_FALSE(landing.recommended());
+				EXPECT_EQ(landing.origin, pick);
+				EXPECT_EQ(landing.feature, FreshWaterFeature::None);
+				EXPECT_EQ(landing.drop.water, SpawnWater::None);
+			}
+			for (const double meters : {10.0, 200.0, 2'000.0, 4'800.0, 10'000.0}) {
+				SCOPED_TRACE(meters);
+				const Landing landing = resolveLanding(ground, provisions(), pickAt(kUnbuildablePoleMeters + meters, longitude));
+				EXPECT_FALSE(landing.refused);
+				EXPECT_GE(toPole(landing.origin), kUnbuildablePoleMeters);
+				EXPECT_GE(toPole(landing.drop.place), kUnbuildablePoleMeters);
+			}
+		}
 	}
 }
 
@@ -488,7 +500,7 @@ TEST(LandingSearch, ALakeComesBeforeANearerSea) {
 	for (int step = 0; step < 169 && nearerSea < 2; ++step) {
 		const Place						   origin = corner.toPlace(glm::dvec2(100.0 * (step % 13 - 6), 100.0 * (step / 13 - 6)));
 		const std::optional<WatersideDrop> drop = findWatersideDrop(ground, origin);
-		if (drop && drop->water == SpawnWater::Lake && game.nearestShore(origin).biome == Biome::Ocean) {
+		if (drop && drop->water == SpawnWater::Lake && game.nearestShore(origin, kSpawnSearchRadiusMeters).biome == Biome::Ocean) {
 			game.expectGood({.origin = origin, .feature = FreshWaterFeature::Lake, .drop = *drop});
 			++nearerSea;
 		}

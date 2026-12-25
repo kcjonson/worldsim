@@ -436,7 +436,9 @@ namespace world {
 				waiting.pop();
 				if (!isUnderWater(made.planet(), tile)) {
 					const Place anchor = shoreAnchor(made, tile, pick, isBiomeWater).value_or(middlePlaceOf(made, tile));
-					if (const auto drop = DropSearch(made, anchor, kSpawnSearchRadiusMeters).best()) {
+					const auto	drop =
+						 isUnbuildable(world, unitToward(anchor)) ? std::nullopt : DropSearch(made, anchor, kSpawnSearchRadiusMeters).best();
+					if (drop) {
 						return Ashore{.origin = anchor, .tile = tile, .drop = *drop};
 					}
 				}
@@ -532,8 +534,9 @@ namespace world {
 		const GeneratedWorld& world = made.world();
 		const glm::dvec3	  direction = unitToward(pick);
 		const TileId		  picked = tileToward(world, direction);
+		const Landing		  refused{.origin = pick, .tile = picked, .drop = {.place = pick}, .refused = true};
 		if (isUnbuildable(world, direction)) {
-			return {.origin = pick, .tile = picked, .drop = {.place = pick}, .refused = true};
+			return refused;
 		}
 		if (isWaterTile(world, picked)) {
 			return {
@@ -562,6 +565,8 @@ namespace world {
 			at.drop = *drop;
 		} else if (const std::optional<Ashore> shore = goAshore(made, direction)) {
 			at = *shore;
+		} else {
+			return refused;
 		}
 		const bool isCoast =
 			anyNeighbour(world, at.tile, [&](TileId other) { return isWaterTile(world, other) && !isLakeTile(world, other); });

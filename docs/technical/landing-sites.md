@@ -120,7 +120,7 @@ Ties break to the lowest `TileId`. For each anchor, `findWatersideDrop` runs wit
 
 **No land at the pick.** Where all the ground round the pick is under water, as in a wetland, the crew comes ashore: the landing goes to the nearest tile that isn't under water.
 
-**The poles.** A pick within `kUnbuildablePoleMeters` (50 km) of a pole is refused: the landing is the pick with `refused` set, no feature and no drop, and is never recommended. An anchor or a drop there is passed over.
+**Near a pole.** Nobody lands on the unbuildable ground, within 50 km of a pole ([World coordinates, 8.2](./world-coordinates.md)). A pick there is refused: the landing is the pick with `refused` set, no feature and no drop, and is never recommended. The globe shows that ground before the click, under a light veil with a thin rim, whether or not suggested sites are shown. An anchor or a drop there is passed over, so the spot landed on is outside too; where there is no other, the pick is refused.
 
 Water tiles are `isWaterTile`: a lake or ocean flag, or an elevation below sea level, so a tile below sea level with no flag is ocean. A water pick resolves the same way with no anchors; the world creator rejects water picks with the same test before resolving, and the finder skips water tiles with it.
 
