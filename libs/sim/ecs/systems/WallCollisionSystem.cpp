@@ -164,7 +164,7 @@ void WallCollisionSystem::update(float /*deltaTime*/) {
 			}
 
 			if (p != start) {
-				setPosition(*world, entity, location.point + (p - start));
+				setPosition(*world, entity, frame.point(p));
 			}
 		}
 	}

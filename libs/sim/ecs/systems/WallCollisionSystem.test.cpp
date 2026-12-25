@@ -50,7 +50,7 @@ namespace {
 	// Build a built wall segment (every created sub-segment marked Built). Mirrors
 	// NavigationSystem.test.cpp's helper.
 	SegmentId buildWall(ConstructionWorld& cw, Vec2i64 a, Vec2i64 b, const char* thicknessPreset = "Standard") {
-		SegmentCommitResult r = cw.commitSegment(construction::test::at(a), construction::test::at(b), "Wood", thicknessPreset, kInvalidFoundation, cw.version());
+		SegmentCommitResult r = cw.commitSegment(construction::test::landingFrame(), a, b, "Wood", thicknessPreset, kInvalidFoundation, cw.version());
 		EXPECT_TRUE(r.ok());
 		for (SegmentId id : r.createdSegments) {
 			cw.setSegmentState(id, FoundationState::Built);
@@ -147,8 +147,7 @@ TEST_F(WallCollisionSystemTest, AgentInDoorGapIsNotPushed) {
 
 	auto* location = world.getComponent<Location>(agent);
 	ASSERT_NE(location, nullptr);
-	EXPECT_FLOAT_EQ(world::offset(kLanding, location->point).x, start.x);
-	EXPECT_FLOAT_EQ(world::offset(kLanding, location->point).y, start.y);
+	EXPECT_EQ(location->point, kLanding + start);
 }
 
 // An agent at a WINDOW (built non-pathable opening) IS pushed out: windows leave
@@ -179,7 +178,7 @@ TEST_F(WallCollisionSystemTest, AgentAtWindowIsPushedOut) {
 TEST_F(WallCollisionSystemTest, BlueprintWallDoesNotCollide) {
 	ConstructionWorld cw;
 	// Commit but leave Blueprint (do NOT setSegmentState to Built).
-	SegmentCommitResult r = cw.commitSegment(construction::test::at({0, 0}), construction::test::at({4000, 0}), "Wood", "Standard", kInvalidFoundation, cw.version());
+	SegmentCommitResult r = cw.commitSegment(construction::test::landingFrame(), {0, 0}, {4000, 0}, "Wood", "Standard", kInvalidFoundation, cw.version());
 	ASSERT_TRUE(r.ok());
 
 	World			world;
@@ -192,8 +191,7 @@ TEST_F(WallCollisionSystemTest, BlueprintWallDoesNotCollide) {
 
 	auto* location = world.getComponent<Location>(agent);
 	ASSERT_NE(location, nullptr);
-	EXPECT_FLOAT_EQ(world::offset(kLanding, location->point).x, start.x);
-	EXPECT_FLOAT_EQ(world::offset(kLanding, location->point).y, start.y);
+	EXPECT_EQ(location->point, kLanding + start);
 }
 
 // An agent far from any wall is unchanged.
@@ -211,8 +209,7 @@ TEST_F(WallCollisionSystemTest, AgentFarFromWallIsUnchanged) {
 
 	auto* location = world.getComponent<Location>(agent);
 	ASSERT_NE(location, nullptr);
-	EXPECT_FLOAT_EQ(world::offset(kLanding, location->point).x, start.x);
-	EXPECT_FLOAT_EQ(world::offset(kLanding, location->point).y, start.y);
+	EXPECT_EQ(location->point, kLanding + start);
 }
 
 // An agent wedged into the inside corner of two perpendicular built walls ends up
@@ -280,7 +277,7 @@ TEST_F(WallCollisionSystemTest, FreeEndHoldsTheAgentHisRadiusOffTheFlatCap) {
 			EXPECT_NEAR(glm::distance(pushed, atWallEnd({0.0F, half}, byTheEnd)), kRadiusMeters, 1e-3F)
 				<< "his radius off the cap's corner";
 			EXPECT_NEAR(pushed.y, half, 1e-3F) << "straight out from the cap";
-			EXPECT_FLOAT_EQ(world::offset(kLanding, world.getComponent<ecs::Location>(leftAlone)->point).x, roundEndHolds.x)
+			EXPECT_EQ(world.getComponent<ecs::Location>(leftAlone)->point, kLanding + roundEndHolds)
 				<< "clear of the cap, though a round end would hold him";
 		}
 	}
@@ -350,6 +347,5 @@ TEST_F(WallCollisionSystemTest, UnwiredUpdateIsNoOp) {
 
 	auto* location = world.getComponent<Location>(agent);
 	ASSERT_NE(location, nullptr);
-	EXPECT_FLOAT_EQ(world::offset(kLanding, location->point).x, start.x);
-	EXPECT_FLOAT_EQ(world::offset(kLanding, location->point).y, start.y);
+	EXPECT_EQ(location->point, kLanding + start);
 }

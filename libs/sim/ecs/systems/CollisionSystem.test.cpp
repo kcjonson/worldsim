@@ -103,8 +103,7 @@ TEST(CollisionSystem, PinnedAgentDoesNotMove) {
     auto* posB = f.world.getComponent<Location>(f.b);
 
     // B must not move.
-    EXPECT_FLOAT_EQ(world::offset(kLanding, posB->point).x, pinnedPos.x);
-    EXPECT_FLOAT_EQ(world::offset(kLanding, posB->point).y, pinnedPos.y);
+    EXPECT_EQ(posB->point, kLanding + pinnedPos);
 
     // A must have moved left (away from B).
     EXPECT_LT(world::offset(kLanding, posA->point).x, 0.0f);
@@ -118,8 +117,6 @@ TEST(CollisionSystem, NonOverlappingAgentsAreUnchanged) {
     auto* posA = f.world.getComponent<Location>(f.a);
     auto* posB = f.world.getComponent<Location>(f.b);
 
-    EXPECT_FLOAT_EQ(world::offset(kLanding, posA->point).x, 0.0f);
-    EXPECT_FLOAT_EQ(world::offset(kLanding, posA->point).y, 0.0f);
-    EXPECT_FLOAT_EQ(world::offset(kLanding, posB->point).x, 1.0f);
-    EXPECT_FLOAT_EQ(world::offset(kLanding, posB->point).y, 0.0f);
+    EXPECT_EQ(posA->point, kLanding);
+    EXPECT_EQ(posB->point, kLanding + glm::vec2(1.0f, 0.0f));
 }

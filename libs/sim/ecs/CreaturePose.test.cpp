@@ -13,7 +13,7 @@
 #include <assets/AssetRegistry.h>
 #include <assets/PartsAsset.h>
 #include <ecs/EntityPosition.h>
-#include <ecs/LandingPoints.test.h>
+#include <ecs/NearPlaces.test.h>
 
 #include <glm/vec2.hpp>
 #include <gtest/gtest.h>
@@ -24,8 +24,10 @@
 #include <numbers>
 
 using ecs::test::fromLanding;
+using ecs::test::isNear;
 using ecs::test::kLanding;
 using ecs::test::metersFromLanding;
+using ecs::test::kPlaceRoundingMeters;
 
 using namespace ecs;
 
@@ -104,6 +106,10 @@ namespace {
 
 		[[nodiscard]] CreaturePose pose() const { return creaturePose(world, creature); }
 
+		// From the landing, the spot `meters` from the one at `at` as whoever stands there has them: near a pole its east
+		// is not the landing's.
+		[[nodiscard]] static glm::vec2 beside(glm::vec2 at, glm::vec2 meters) { return metersFromLanding(world::Frame::at(kLanding + at).point(meters)); }
+
 		World				world;
 		ColliderEntityIndex obstacles;
 		PlacedItemSystem*	items = nullptr;
@@ -140,14 +146,15 @@ TEST_F(CreaturePoseTest, AnActionGivesItsMotionOnceItsWalkHasEnded) {
 
 // Working at something with no use pose, he faces it from wherever he stands.
 TEST_F(CreaturePoseTest, AWorkTargetWithNoUsePoseTurnsHimTowardIt) {
-	walkedTo(kBench, {4.0F, 1.0F}, 0.0F);
+	const float rounding = kPlaceRoundingMeters / 3.0F; // of a turn toward something 3 m off
+	walkedTo(kBench, beside({1.0F, 1.0F}, {3.0F, 0.0F}), 0.0F);
 	doing(working, TaskState::Arrived);
 	ASSERT_TRUE(pose().turnRadians.has_value());
-	EXPECT_NEAR(*pose().turnRadians, -kQuarterTurn, 1e-4F) << "the target is on his +x, the screen's right";
+	EXPECT_NEAR(*pose().turnRadians, -kQuarterTurn, rounding) << "the target is on his +x, the screen's right";
 
-	ecs::setPosition(world, creature, fromLanding(4.0F, -2.0F));
+	walkedTo(kBench, beside({1.0F, 1.0F}, {0.0F, 3.0F}), 0.0F);
 	ASSERT_TRUE(pose().turnRadians.has_value());
-	EXPECT_NEAR(*pose().turnRadians, 0.0F, 1e-4F) << "the target is down the screen, so he faces the viewer";
+	EXPECT_NEAR(*pose().turnRadians, 0.0F, rounding) << "the target is down the screen, so he faces the viewer";
 
 	doing(eating, TaskState::Arrived);
 	EXPECT_FALSE(pose().turnRadians.has_value()) << "an action with no motion turns nothing";
@@ -170,20 +177,20 @@ TEST(TurnTowardTest, IsTheTurnWhoseFrontIsTheDirection) {
 
 // A worktop puts his hands on its top, as far ahead as he can reach or its far edge allows.
 TEST_F(CreaturePoseTest, AWorktopGivesAHandSurfaceAndHowFarAheadTheHandsGo) {
-	walkedTo(kWorktop, {5.0F, 5.0F}, 0.0F);
 	ecs::setPosition(world, creature, fromLanding(5.0F, 5.7F));
+	walkedTo(kWorktop, beside({5.0F, 5.7F}, {0.0F, -0.7F}), 0.0F);
 	doing(working, TaskState::Arrived);
 	const CreaturePose reaching = pose();
 	EXPECT_EQ(reaching.motion, "workAtSurface");
 	EXPECT_FALSE(reaching.point.has_value()) << "he stays where he walked to";
 	ASSERT_TRUE(reaching.turnRadians.has_value());
-	EXPECT_NEAR(std::abs(*reaching.turnRadians), 2.0F * kQuarterTurn, 1e-4F) << "facing the item, up the screen";
+	EXPECT_NEAR(std::abs(*reaching.turnRadians), 2.0F * kQuarterTurn, kPlaceRoundingMeters / 0.7F) << "facing the item, up the screen";
 	ASSERT_TRUE(reaching.handSurfaceMeters.has_value());
 	EXPECT_FLOAT_EQ(*reaching.handSurfaceMeters, 0.85F);
 	EXPECT_NEAR(reaching.handForwardMeters, kHandReachMeters, 1e-4F) << "the far edge is 0.9 m off";
 
 	ecs::setPosition(world, creature, fromLanding(5.0F, 5.1F));
-	EXPECT_NEAR(pose().handForwardMeters, 0.25F, 1e-4F) << "0.05 m short of the far edge, 0.3 m ahead";
+	EXPECT_NEAR(pose().handForwardMeters, 0.25F, kPlaceRoundingMeters) << "0.05 m short of the far edge, 0.3 m ahead";
 }
 
 // A craft's target is its station as an entity, named for what the goal makes: the item installed there gives the pose.
@@ -208,8 +215,7 @@ TEST_F(CreaturePoseTest, AChairSeatsHimFacingItsFront) {
 	const CreaturePose seated = pose();
 	EXPECT_EQ(seated.motion, "sit");
 	ASSERT_TRUE(seated.point.has_value());
-	EXPECT_NEAR(metersFromLanding(*seated.point).x, 5.0F, 1e-4F);
-	EXPECT_NEAR(metersFromLanding(*seated.point).y, 5.25F, 1e-4F);
+	EXPECT_TRUE(isNear(*seated.point, beside({5.0F, 5.0F}, {0.0F, 0.25F})));
 	ASSERT_TRUE(seated.turnRadians.has_value());
 	EXPECT_FLOAT_EQ(*seated.turnRadians, 0.0F);
 	EXPECT_FALSE(seated.restsOn.has_value()) << "on the ground";
@@ -217,8 +223,7 @@ TEST_F(CreaturePoseTest, AChairSeatsHimFacingItsFront) {
 	walkedTo(kChair, {8.0F, 5.0F}, kQuarterTurn);
 	const CreaturePose turned = pose();
 	ASSERT_TRUE(turned.point.has_value());
-	EXPECT_NEAR(metersFromLanding(*turned.point).x, 7.75F, 1e-4F) << "a quarter turn puts its front on the -x side";
-	EXPECT_NEAR(metersFromLanding(*turned.point).y, 5.0F, 1e-4F);
+	EXPECT_TRUE(isNear(*turned.point, beside({8.0F, 5.0F}, {-0.25F, 0.0F}))) << "a quarter turn puts its front on the -x side";
 	ASSERT_TRUE(turned.turnRadians.has_value());
 	EXPECT_FLOAT_EQ(*turned.turnRadians, kQuarterTurn) << "the item's turn faces its front";
 }
@@ -230,14 +235,12 @@ TEST_F(CreaturePoseTest, ABedTurnsHimWithItAndRestsHimOnItsMattress) {
 	const CreaturePose lying = pose();
 	EXPECT_EQ(lying.motion, "sleep") << "the item's motion, over the action's";
 	ASSERT_TRUE(lying.point.has_value());
-	EXPECT_NEAR(metersFromLanding(*lying.point).x, 5.0F, 1e-4F);
-	EXPECT_NEAR(metersFromLanding(*lying.point).y, 5.5F, 1e-4F);
+	EXPECT_TRUE(isNear(*lying.point, beside({5.0F, 5.0F}, {0.0F, 0.5F})));
 	ASSERT_TRUE(lying.turnRadians.has_value());
 	EXPECT_NEAR(*lying.turnRadians, 0.0F, 1e-6F) << "the bed's quarter turn and its facing of a quarter turn back";
 	ASSERT_TRUE(lying.restsOn.has_value());
 	EXPECT_EQ(lying.restsOn->defNameId, assets::AssetRegistry::Get().getDefNameId(kBed));
-	EXPECT_NEAR(metersFromLanding(lying.restsOn->position).x, 5.0F, 1e-4F);
-	EXPECT_NEAR(metersFromLanding(lying.restsOn->position).y, 5.0F, 1e-4F);
+	EXPECT_EQ(lying.restsOn->position, kLanding + glm::vec2(5.0F, 5.0F));
 	EXPECT_FLOAT_EQ(lying.restsOn->turnRadians, kQuarterTurn);
 	EXPECT_FLOAT_EQ(lying.restsOn->topMeters, 0.36F);
 	const assets::AssetDefinition* bed = assets::AssetRegistry::Get().getDefinition(kBed);
