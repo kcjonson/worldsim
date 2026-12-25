@@ -85,6 +85,28 @@ TEST(PlanetPicker, RoundtripMultipleCameras) {
     }
 }
 
+// From over it the ground round a pole is a whole ring, from beside it the part this side of the horizon, and from
+// under the other pole none.
+TEST(PlanetPicker, GroundRoundAPoleIsCutOffAtTheHorizon) {
+    constexpr double kRadians = 0.08;
+    for (const bool north : {true, false}) {
+        const float side = north ? 1.0F : -1.0F;
+        const std::vector<glm::vec3> whole = groundRoundPole(north, kRadians, glm::vec3(0.0F, 0.0F, 3.0F * side));
+        ASSERT_GT(whole.size(), 100U);
+        for (const glm::vec3& corner : whole) {
+            EXPECT_NEAR(std::acos(corner.z * side), kRadians, 1e-4);
+        }
+        const glm::vec3 beside(3.0F, 0.0F, 0.95F * side);
+        const std::vector<glm::vec3> part = groundRoundPole(north, kRadians, beside);
+        ASSERT_GT(part.size(), 2U);
+        EXPECT_LT(part.size(), whole.size());
+        for (const glm::vec3& corner : part) {
+            EXPECT_GT(glm::dot(corner, beside), 1.0F - 1e-4F);
+        }
+        EXPECT_TRUE(groundRoundPole(north, kRadians, glm::vec3(0.0F, 0.0F, -3.0F * side)).empty());
+    }
+}
+
 TEST(PlanetPicker, MissReturnsNullopt) {
     OrbitCamera cam;
     cam.yaw = 0.0F; cam.pitch = 0.0F; cam.distance = 3.0F;
@@ -103,6 +125,17 @@ TEST(OrbitCamera, PitchClamped) {
     cam.drag(0.0F, 10000.0F); // drag hard downward
     EXPECT_LE(cam.pitch, 1.5F);
     EXPECT_GE(cam.pitch, -1.5F);
+}
+
+TEST(OrbitCamera, BothPolesComeIntoViewAtOneZoom) {
+    OrbitCamera cam;
+    cam.setDistance(1.5F);
+    cam.nudge(0.0F, 10.0F);
+    EXPECT_FLOAT_EQ(cam.pitch, 1.5F);
+    EXPECT_FALSE(groundRoundPole(true, 0.008, cam.position()).empty());
+    cam.nudge(0.0F, -10.0F);
+    EXPECT_FLOAT_EQ(cam.pitch, -1.5F);
+    EXPECT_FALSE(groundRoundPole(false, 0.008, cam.position()).empty());
 }
 
 TEST(OrbitCamera, DistanceClamped) {

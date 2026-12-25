@@ -1341,7 +1341,7 @@ namespace construction {
 			case ValidationCode::TooFarFromStart:
 				return "too far from where the building began";
 			case ValidationCode::TooCloseToPole:
-				return "too close to the pole";
+				return "the ground is unbuildable";
 			case ValidationCode::JoinedAngleTooSharp:
 				return "corner too tight once joined";
 			case ValidationCode::JoinedEdgesTooClose:

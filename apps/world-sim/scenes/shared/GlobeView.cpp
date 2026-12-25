@@ -195,4 +195,19 @@ bool GlobeView::projectLatLon(worldgen::LatLon site, const cedar::Rect& rect,
 	return true;
 }
 
+std::vector<cedar::Vec2> GlobeView::groundRoundPole(bool north, double meters, const cedar::Rect& rect) const {
+	std::vector<cedar::Vec2> outline;
+	if (!isReady() || rect.height <= 0.0F) {
+		return outline;
+	}
+	const float aspect = rect.width / rect.height;
+	for (const glm::vec3& corner : planetview::groundRoundPole(north, meters / currentWorld->derived.planetRadiusMeters, camera.position())) {
+		cedar::Vec2 at{};
+		if (planetview::projectToScreen(corner, camera, aspect, static_cast<int>(rect.width), static_cast<int>(rect.height), at.x, at.y)) {
+			outline.emplace_back(rect.x + at.x, rect.y + at.y);
+		}
+	}
+	return outline;
+}
+
 } // namespace world_sim

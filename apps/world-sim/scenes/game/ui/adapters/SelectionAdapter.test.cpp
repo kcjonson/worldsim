@@ -14,6 +14,7 @@
 #include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/ItemCounts.test.h>
+#include <ecs/LandingPoints.test.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/TestPlanetClock.test.h>
 #include <ecs/ThoughtTesting.test.h>
@@ -583,10 +584,12 @@ namespace world_sim {
 		site.type = ecs::GoalType::Build;
 		site.owner = ecs::GoalOwner::ConstructionGoalSystem;
 		site.destinationEntity = foundationEntity;
+		site.destinationPosition = ecs::test::fromLanding(0.0F, 0.0F);
 		ecs::GoalTask haul;
 		haul.type = ecs::GoalType::Haul;
 		haul.owner = site.owner;
 		haul.destinationEntity = foundationEntity;
+		haul.destinationPosition = site.destinationPosition;
 		haul.acceptedDefNameIds = {assets::AssetRegistry::Get().getDefNameId(wood)};
 		haul.status = ecs::GoalStatus::NoSource;
 		haul.parentGoalId = goals.createGoal(std::move(site));
@@ -789,6 +792,21 @@ namespace world_sim {
 		EXPECT_EQ(button.label, "Chop");
 		button.onClick();
 		EXPECT_TRUE(pressed);
+	}
+
+	TEST(SelectionAdapterWorldEntity, ANoteIsReadUnderTheName) {
+		assets::AssetDefinition definition;
+		definition.defName = "Test_Noted";
+		definition.label = "A Noted Thing";
+		definition.note = "Hello.";
+		assets::AssetRegistry::Get().registerTestDefinition(definition);
+		const PanelContent content =
+			adaptWorldEntity(assets::AssetRegistry::Get(), WorldEntitySelection{.defName = "Test_Noted", .point = {}}, {});
+		EXPECT_EQ(content.title, "A Noted Thing");
+		EXPECT_TRUE(std::ranges::any_of(content.slots, [](const InfoSlot& slot) {
+			const auto* text = std::get_if<TextSlot>(&slot);
+			return text != nullptr && text->label.empty() && text->value == "Hello.";
+		}));
 	}
 
 	TEST(SelectionAdapterAnimal, TheOrderButtonIsASlotOnlyWhenOffered) {

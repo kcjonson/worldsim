@@ -192,7 +192,7 @@ TEST_F(PlacementVisibilityTest, NothingIsPlacedTooCloseToAPole) {
 		}
 		EXPECT_EQ(lying, 4U);
 	}
-	EXPECT_EQ(construction::placementRefusalLabel(construction::PlacementRefusal::TooCloseToPole), "Too close to the pole");
+	EXPECT_EQ(construction::placementRefusalLabel(construction::PlacementRefusal::TooCloseToPole), "The ground is unbuildable");
 }
 
 TEST_F(PlacementVisibilityTest, RevealTurnsTheRuleOff) {
