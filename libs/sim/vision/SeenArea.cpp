@@ -74,10 +74,6 @@ namespace vision {
 
 		Vec2i64 shiftedEast(const Vec2i64& point, std::int64_t shiftMm) { return {point.x + shiftMm, point.y}; }
 
-		bool allEqual(const SightRanges& ranges) {
-			return std::all_of(ranges.begin(), ranges.end(), [&ranges](std::int64_t range) { return range == ranges.front(); });
-		}
-
 		std::int64_t mostOf(const SightRanges& ranges) { return *std::max_element(ranges.begin(), ranges.end()); }
 
 		double distanceBetween(const Vec2i64& first, const Vec2i64& second) {
@@ -222,29 +218,6 @@ namespace vision {
 		}
 
 	} // namespace
-
-	std::int64_t drawnVisibleRadiusMm(std::int64_t sightMm) {
-		std::int64_t diagonal = 0;
-		while (diagonal * diagonal < 2 * kSeenSlackMm * kSeenSlackMm) {
-			++diagonal;
-		}
-		return geometry::sightInradius(sightMm - kSeenSlackMm) - diagonal;
-	}
-
-	SightRanges equalRanges(std::int64_t radiusMm) {
-		SightRanges ranges;
-		ranges.fill(radiusMm);
-		return ranges;
-	}
-
-	// Both are integer constructions in offsets from the centre, so moving the centre by a whole
-	// millimetre vector moves the ring by it exactly.
-	std::vector<Vec2i64> rimOf(const Vec2i64& centre, const SightRanges& ranges) {
-		if (allEqual(ranges)) {
-			return geometry::sightPolygon(centre, ranges.front());
-		}
-		return geometry::forestShape(centre, ranges);
-	}
 
 	SeenArea::SeenArea()
 		: mesh(std::make_unique<geometry::nav::PatchableMesh>(geometry::nav::PatchableMeshArgs{.periodMm = periodMillimeters()})),

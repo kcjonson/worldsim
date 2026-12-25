@@ -1,7 +1,5 @@
 #include "PlacedSight.h"
 
-#include "../SightPoints.h"
-
 #include <predicates/Predicates.h>
 
 #include <glm/geometric.hpp>

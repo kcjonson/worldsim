@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../SeenArea.h"
+#include "../SeenRules.h"
 #include "LegHull.h"
 
 #include <globe/Frame.h>

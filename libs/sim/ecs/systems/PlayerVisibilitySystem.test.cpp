@@ -1136,9 +1136,9 @@ INSTANTIATE_TEST_SUITE_P(
 // and not at 10x, at 60 and at 20 frames a second with jittery frames; past a denser clump, spreading
 // more than 1,700 mm, it ends by the spread at 10x too.
 TEST(PlayerVisibilitySystem, TheSpreadEndsALegByTheGameSpeedsTolerance) {
-	EXPECT_EQ(vision::SightFeed::legToleranceMm(500, 1.0), 500);
-	EXPECT_EQ(vision::SightFeed::legToleranceMm(500, 10.0), 1667);
-	EXPECT_EQ(vision::SightFeed::legToleranceMm(500, 0.0), 500) << "paused";
+	EXPECT_EQ(vision::legToleranceMm(500, 1.0), 500);
+	EXPECT_EQ(vision::legToleranceMm(500, 10.0), 1667);
+	EXPECT_EQ(vision::legToleranceMm(500, 0.0), 500) << "paused";
 
 	// The most any side's range spread over the walk, and the legs the spread ended.
 	const auto walkPast = [](GameSpeed speed, int trunks, float framesPerSecond) {

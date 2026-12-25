@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../SightFeed.h"
+#include "../SeenRules.h"
 #include "SeenArea.h"
 
 #include <globe/Frame.h>
@@ -33,8 +33,6 @@ namespace vision::globe {
 
 	class SightFeed {
 	  public:
-		using SideOffsets = vision::SightFeed::SideOffsets;
-
 		// One frame, with him at the origin of `at`. True when a new look with something in its way went in.
 		bool follow(
 			SeenArea&					  seen,

@@ -5,7 +5,9 @@
 
 #include "../GeometryIndex.h"
 #include "../PlacedOccluderIndex.h"
+#include "../SeenArea.h"
 #include "../SightBody.h"
+#include "../SightFeed.h"
 #include "PlacedSight.h"
 #include "SeenArea.h"
 #include "SightFeed.h"
@@ -208,7 +210,7 @@ namespace {
 				 .ranges = &watcher.look.ranges,
 				 .polygon = watcher.look.polygon.empty() ? nullptr : &watcher.look.polygon,
 				 .opaqueWallInReach = watcher.look.hasWalls},
-				vision::SightFeed::legToleranceMm(vision::SightTunables{}.softLegToleranceMm, 1.0),
+				vision::legToleranceMm(vision::SightTunables{}.softLegToleranceMm, 1.0),
 				vision::SightTunables{}.rimEaseMm
 			);
 		}
@@ -338,7 +340,7 @@ namespace {
 				 .ranges = &watcher.look.ranges,
 				 .polygon = watcher.look.polygon.empty() ? nullptr : &watcher.look.polygon,
 				 .opaqueWallInReach = watcher.look.hasWalls},
-				vision::SightFeed::legToleranceMm(vision::SightTunables{}.softLegToleranceMm, 1.0),
+				vision::legToleranceMm(vision::SightTunables{}.softLegToleranceMm, 1.0),
 				vision::SightTunables{}.rimEaseMm
 			);
 		}

@@ -7,6 +7,7 @@
 // polygon is tagged with (3.1).
 
 #include <core/Int128.h>
+#include <core/IntegerDivision.h>
 #include <core/Vec2i64.h>
 #include <visibility/ForestDepth.h>
 #include <visibility/SightClip.h>
@@ -21,6 +22,13 @@
 #include <vector>
 
 namespace vision {
+
+	// The mean of `count` corners summing to `sum`, rounded down: moving every corner by the same whole millimetres moves
+	// it by exactly that, wherever they lie. Division alone rounds toward zero, which moves it a millimetre differently
+	// either side of the sheet's zero.
+	[[nodiscard]] inline geometry::Vec2i64 meanOf(const geometry::Vec2i64& sum, std::int64_t count) {
+		return {geometry::floorDiv(sum.x, count), geometry::floorDiv(sum.y, count)};
+	}
 
 	enum class BodyKind : std::uint8_t { Soft, Opaque };
 

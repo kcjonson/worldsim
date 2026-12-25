@@ -134,6 +134,7 @@ add_library(sim
     vision/GeometryIndex.cpp
     vision/PlacedOccluderIndex.cpp
     vision/SeenArea.cpp
+    vision/SeenRules.cpp
     vision/SightBody.cpp
     vision/SightFeed.cpp
     vision/SightHeight.cpp

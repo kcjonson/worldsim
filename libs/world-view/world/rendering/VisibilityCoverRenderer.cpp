@@ -287,7 +287,7 @@ namespace worldview {
 			ColonistCover cover{.colonist = entity, .bright = &state.bright, .rim = &state.rim, .featherAnchor = standing, .feather = &state.featherPieces};
 			cover.rimSides = static_cast<std::size_t>(std::ranges::count(state.rim, true));
 			if (const vision::SightFeed* feed = visibility.feedOf(entity)) {
-				if (const std::optional<vision::SightFeed::SideOffsets> offsets = feed->drawnOffsets()) {
+				if (const std::optional<vision::SideOffsets> offsets = feed->drawnOffsets()) {
 					if (state.hasOffsets) {
 						for (std::size_t side = 0; side < offsets->size(); ++side) {
 							cover.rimMovedMm = std::max(cover.rimMovedMm, std::abs((*offsets)[side] - state.lastOffsets[side]));

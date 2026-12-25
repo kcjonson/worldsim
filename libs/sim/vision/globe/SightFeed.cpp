@@ -179,7 +179,7 @@ namespace vision::globe {
 		}
 		// What is drawn round him this frame has to be in the next leg.
 		const auto drawn = [&] {
-			return ease.has_value() ? std::optional(Sides{ease->eye, vision::SightFeed::rangesOfOffsets(ease->drawn())}) : std::nullopt;
+			return ease.has_value() ? std::optional(Sides{ease->eye, rangesOfOffsets(ease->drawn())}) : std::nullopt;
 		};
 		SightRanges least = leg->least;
 		SightRanges most = leg->most;
@@ -344,7 +344,7 @@ namespace vision::globe {
 		ease = next;
 	}
 
-	SightFeed::SideOffsets SightFeed::Ease::drawn() const {
+	SideOffsets SightFeed::Ease::drawn() const {
 		const double blend = std::min(1.0, static_cast<double>(walkedMm) / static_cast<double>(rimEaseMm));
 		SideOffsets	 offsets{};
 		for (std::size_t side = 0; side < kSightSides; ++side) {
@@ -355,7 +355,7 @@ namespace vision::globe {
 		return offsets;
 	}
 
-	std::optional<SightFeed::SideOffsets> SightFeed::drawnOffsets(const Frame& at) const {
+	std::optional<SideOffsets> SightFeed::drawnOffsets(const Frame& at) const {
 		return ease.has_value() ? std::optional(SightTurn(ease->eye, at).sides(ease->drawn())) : std::nullopt;
 	}
 

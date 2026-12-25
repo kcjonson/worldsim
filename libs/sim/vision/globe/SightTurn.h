@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../SeenArea.h"
+#include "../SeenRules.h"
 
 #include <globe/Frame.h>
 #include <polygon/Polygon.h>
@@ -11,7 +11,7 @@
 
 namespace vision::globe {
 
-	// How the axes of one frame lie in another near by.
+	// How the axes of one frame lie in another once it is carried there the shortest way.
 	struct SightTurn {
 		SightTurn(const geometry::globe::Frame& from, const geometry::globe::Frame& to);
 
@@ -26,8 +26,8 @@ namespace vision::globe {
 		// less what the corner between those reaches past them.
 		SightRanges sides(const SightRanges& ranges) const;
 
-		double cosine;
-		double sine;
+		double cosine = 1.0;
+		double sine = 0.0;
 	};
 
 } // namespace vision::globe

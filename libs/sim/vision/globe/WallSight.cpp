@@ -1,7 +1,5 @@
 #include "WallSight.h"
 
-#include "../SightPoints.h"
-
 #include <predicates/Predicates.h>
 
 #include <algorithm>

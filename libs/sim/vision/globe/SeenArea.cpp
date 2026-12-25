@@ -43,10 +43,6 @@ namespace vision::globe {
 			return out;
 		}
 
-		bool allEqual(const SightRanges& ranges) {
-			return std::ranges::all_of(ranges, [&](std::int64_t range) { return range == ranges.front(); });
-		}
-
 		// Whether any corner lies within kSeenSweepRimBandMm of the rim, read against the range of the side it faces.
 		bool addsNearRim(const std::vector<Ring>& pieces, const SightRanges& ranges) {
 			const auto nearRim = [&](const Vec2i64& corner) {

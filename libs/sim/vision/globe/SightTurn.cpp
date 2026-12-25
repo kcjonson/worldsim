@@ -18,12 +18,17 @@ namespace vision::globe {
 
 	using geometry::Vec2i64;
 
-	SightTurn::SightTurn(const geometry::globe::Frame& from, const geometry::globe::Frame& to)
-		: cosine(glm::dot(from.east(), to.east())),
-		  sine(glm::dot(from.east(), to.south())) {
-		const double length = std::sqrt(cosine * cosine + sine * sine);
-		cosine /= length;
-		sine /= length;
+	SightTurn::SightTurn(const geometry::globe::Frame& from, const geometry::globe::Frame& to) {
+		// Two places as good as opposite have no one way between them, and neither turn is wrong.
+		constexpr double kOpposite = 1e-10;
+		const double	 together = 1.0 + glm::dot(from.up(), to.up());
+		if (together < kOpposite) {
+			return;
+		}
+		// The first frame's east, tipped over with the ground.
+		const double tipped = glm::dot(from.east(), to.up()) / together;
+		cosine = glm::dot(from.east(), to.east()) - tipped * glm::dot(from.up(), to.east());
+		sine = glm::dot(from.east(), to.south()) - tipped * glm::dot(from.up(), to.south());
 	}
 
 	geometry::Ring SightTurn::ring(const geometry::Ring& outline) const {

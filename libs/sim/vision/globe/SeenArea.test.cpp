@@ -1,5 +1,7 @@
 #include "SeenArea.h"
 
+#include "../SeenArea.h"
+#include "../SightFeed.h"
 #include "LaidGround.test.h"
 #include "SightFeed.h"
 #include "SightTurn.h"
@@ -221,46 +223,54 @@ TEST_P(RoundSeenArea, SeenBoxesHoldEverythingSeen) {
 
 // The boxes hold every change to the record's edge, once each, and stay few whoever reads them.
 TEST_P(RoundSeenArea, ChangedBoxesHoldEveryChangeOfTheEdge) {
-	const auto edges = [&] {
-		std::set<std::pair<Place, Place>> out;
-		const std::vector<Place>		  round = ground.places(square(0.0, 0.0, 500.0));
+	const auto cornersOfTheEdge = [&] {
+		std::set<Place>			 out;
+		const std::vector<Place> round = ground.places(square(0.0, 0.0, 500.0));
 		for (const geometry::globe::Segment& edge : seen.record().mesh().meshEdgesNear(geometry::globe::boxRound(ground.planet, round))) {
-			out.emplace(edge.start, edge.end);
+			out.insert({edge.start, edge.end});
 		}
 		return out;
+	};
+	const auto isIn = [&](const std::vector<SpaceBox>& boxes, const Place& place) {
+		const SpaceBox spot = geometry::globe::boxAt(ground.planet, directionOf(place));
+		return std::ranges::any_of(boxes, [&](const SpaceBox& box) { return box.meets(spot); });
 	};
 	commit({0, 0}, kSightMm);
 	std::vector<SpaceBox> boxes;
 	seen.takeChangedBoxes(boxes);
 	ASSERT_EQ(boxes.size(), 1U);
+	// A cut may move an edge by its rounding, so the box is a little larger than the shape's.
+	const SpaceBox shapeBox = SeenShape(ground.planet, ground.eyeAt({0, 0}), geometry::sightPolygon({0, 0}, kSightMm)).box;
+	EXPECT_EQ(boxes.front().low, shapeBox.low - glm::i64vec3(2));
+	EXPECT_EQ(boxes.front().high, shapeBox.high + glm::i64vec3(2));
 	std::mt19937 random(3);
 	for (int shape = 0; shape < 40; ++shape) {
-		const auto before = edges();
+		const std::set<Place> before = cornersOfTheEdge();
 		queue({static_cast<std::int64_t>(random() % 200'000) - 100'000, static_cast<std::int64_t>(random() % 200'000) - 100'000}, 12'000);
 		seen.update();
 		boxes.clear();
 		seen.takeChangedBoxes(boxes);
-		std::vector<std::pair<Place, Place>> changed;
-		std::ranges::set_symmetric_difference(before, edges(), std::back_inserter(changed));
-		for (const auto& [start, end] : changed) {
-			const SpaceBox box = geometry::globe::boxRound(ground.planet, std::vector{start, end});
-			EXPECT_TRUE(std::ranges::any_of(boxes, [&](const SpaceBox& taken) { return taken.meets(box); }));
+		std::vector<Place> changed;
+		std::ranges::set_symmetric_difference(before, cornersOfTheEdge(), std::back_inserter(changed));
+		for (const Place& corner : changed) {
+			EXPECT_TRUE(isIn(boxes, corner));
 		}
 		drain(seen);
 		boxes.clear();
 		seen.takeChangedBoxes(boxes);
 	}
+	const auto middleOf = [](int shape) {
+		return metres(20.0 * (shape % 20), 300.0 + 20.0 * (shape / 20));
+	};
 	for (int shape = 0; shape < 300; ++shape) {
-		commit(metres(20.0 * (shape % 20), 300.0 + 20.0 * (shape / 20)), 6'000);
+		commit(middleOf(shape), 6'000);
 	}
 	boxes.clear();
 	seen.takeChangedBoxes(boxes);
 	EXPECT_LE(boxes.size(), vision::kSeenChangedBoxesMost);
 	EXPECT_GT(boxes.size(), 1U);
-	const SpaceBox last = geometry::globe::boxRound(ground.planet, std::vector{ground.at(metres(380.0, 580.0))});
-	const SpaceBox first = geometry::globe::boxRound(ground.planet, std::vector{ground.at(metres(0.0, 300.0))});
-	for (const SpaceBox& box : {first, last}) {
-		EXPECT_TRUE(std::ranges::any_of(boxes, [&](const SpaceBox& taken) { return taken.meets(box); }));
+	for (int shape = 0; shape < 300; ++shape) {
+		EXPECT_TRUE(isIn(boxes, ground.at(middleOf(shape)))) << shape;
 	}
 }
 
@@ -368,6 +378,62 @@ TEST(SightTurn, SidesTurnedAreInsideTheOldOnes) {
 	EXPECT_GT(least, 0.6); // it is no use if it is empty
 	const Frame here = ground.eyeAt(metres(5.0, 5.0));
 	EXPECT_EQ(SightTurn(here, here).sides(kPlainRim), kPlainRim);
+}
+
+namespace {
+
+	// Latitude and longitude, of places with a quarter or half of the planet between them, along the equator, up a meridian, and
+	// over a pole. The two frames of some have no axis that leans the other's way at all.
+	const std::vector<std::pair<double, double>> kFarApart{
+		{0.0, 0.0},
+		{0.0, 90.0},
+		{0.0, 180.0},
+		{0.0, -90.0},
+		{45.0, 0.0},
+		{45.0, 90.0},
+		{45.0, 180.0},
+		{-45.0, 180.0},
+		{90.0, 0.0},
+		{-90.0, 0.0},
+	};
+
+} // namespace
+
+TEST(SightTurn, IsATurnHoweverFarItIs) {
+	const geometry::globe::Planet planet(vision::globe::testing::kSmallPlanet);
+	const auto					  frameAt = [&](const std::pair<double, double>& spot) {
+		   return Frame(planet, geometry::globe::placeAtLatitudeLongitude(planet, spot.first, spot.second));
+	};
+	for (const auto& from : kFarApart) {
+		for (const auto& to : kFarApart) {
+			const SightTurn there(frameAt(from), frameAt(to));
+			const SightTurn back(frameAt(to), frameAt(from));
+			EXPECT_NEAR(std::hypot(there.cosine, there.sine), 1.0, 1e-9);
+			EXPECT_NEAR(there.cosine, back.cosine, 1e-9);
+			EXPECT_NEAR(there.sine, -back.sine, 1e-9);
+		}
+	}
+}
+
+// Wherever he is put down he sees where he stands, though vision's last build is still that of where he was.
+TEST(SightTurn, AfterAJumpAnywhereHisOwnPlaceIsSeen) {
+	const geometry::globe::Planet planet(vision::globe::testing::kSmallPlanet);
+	const SightRanges			  ranges = rangesWithDip(kSightMm, 4, 6, 3'000);
+	for (const auto& [fromLatitude, fromLongitude] : kFarApart) {
+		for (const auto& [toLatitude, toLongitude] : kFarApart) {
+			const Frame				 from(planet, geometry::globe::placeAtLatitudeLongitude(planet, fromLatitude, fromLongitude));
+			const Frame				 to(planet, geometry::globe::placeAtLatitudeLongitude(planet, toLatitude, toLongitude));
+			SeenArea				 seen(planet);
+			vision::globe::SightFeed feed;
+			feed.follow(seen, 1, from, {.buildRevision = 1, .eye = &from, .sightMm = kSightMm, .ranges = &ranges}, 500, 400);
+			feed.follow(seen, 1, to, {.buildRevision = 1, .eye = &from, .sightMm = kSightMm, .ranges = &ranges}, 500, 400);
+			feed.leave(seen, 1);
+			for (const Vec2i64& way : {Vec2i64{25'000, 0}, Vec2i64{0, 25'000}, Vec2i64{-25'000, 0}, Vec2i64{0, -25'000}}) {
+				EXPECT_TRUE(seen.isSeen(to.toPlace(way))) << toLatitude << ", " << toLongitude << " toward " << way.x << ", " << way.y;
+			}
+			EXPECT_TRUE(seen.isSeen(to.origin())) << fromLatitude << ", " << fromLongitude << " to " << toLatitude << ", " << toLongitude;
+		}
+	}
 }
 
 namespace {
@@ -555,7 +621,7 @@ namespace {
 			if (!walls.empty() || !offsets.has_value()) {
 				return;
 			}
-			for (const Vec2i64& corner : geometry::forestShape({0, 0}, vision::SightFeed::rangesOfOffsets(*offsets))) {
+			for (const Vec2i64& corner : geometry::forestShape({0, 0}, vision::rangesOfOffsets(*offsets))) {
 				EXPECT_TRUE(round.isSeen(here.toPlace(corner)));
 			}
 		}
@@ -686,4 +752,42 @@ TEST_P(RoundSeenArea, AJumpLeavesTheGroundBetweenUnseen) {
 	feed.leave(seen, 1);
 	drain(seen);
 	EXPECT_TRUE(seen.isSeen(farPlace));
+}
+
+// The same beside a wall: neither his leg nor the look from before runs on to where he lands, and nothing is swept between.
+TEST_P(RoundSeenArea, AJumpBesideAWallLeavesTheGroundBetweenUnseen) {
+	const Ring look = vision::rimOf({0, 0}, kPlainRim);
+	seen.setSightBuilder([&](const Frame&, std::int64_t, const SightRanges& rim) {
+		return SeenArea::BuiltSight{vision::rimOf({0, 0}, rim), rim};
+	});
+	vision::globe::SightFeed feed;
+	std::uint64_t			 revision = 0;
+	const auto				 stand = [&](const Vec2i64& at, bool isByAWall) {
+		  const Frame eye = ground.eyeAt(at);
+		  ++revision;
+		  feed.follow(
+			  seen,
+			  1,
+			  eye,
+			  {.buildRevision = revision,
+						   .polygonRevision = revision,
+						   .eye = &eye,
+						   .sightMm = kSightMm,
+						   .ranges = &kPlainRim,
+						   .polygon = isByAWall ? &look : nullptr,
+						   .opaqueWallInReach = isByAWall},
+			  500,
+			  400
+		  );
+		  for (int tick = 0; tick < 30; ++tick) {
+			  seen.update();
+		  }
+	};
+	stand({0, 0}, false);
+	for (const auto& [x, isByAWall] : {std::pair{200.0, true}, {400.0, true}, {600.0, false}, {800.0, false}}) {
+		stand(metres(x, 0.0), isByAWall);
+		EXPECT_TRUE(isSeen(metres(x, 0.0)));
+		EXPECT_FALSE(isSeen(metres(x - 100.0, 0.0))) << x;
+	}
+	EXPECT_EQ(seen.sweepsBuilt(), 0U);
 }
