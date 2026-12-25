@@ -1,4 +1,3 @@
-#include "PlacedOccluderIndex.h"
 #include "SightBody.h"
 #include "SightHeight.h"
 #include "SightTunables.h"
@@ -153,73 +152,6 @@ TEST(SightBody, ForestCutKeepsCornersInsideAndAnUncuttablePolygonServesAsItIs) {
 	EXPECT_FALSE(uncut.cut);
 	EXPECT_EQ(uncut.polygon, onEye);
 	EXPECT_EQ(uncut.shadowEdges, tags);
-}
-
-// The index stores a ring counter-clockwise with its measures and a serial, never takes a refused
-// ring, finds a ring across a bucket's edge from either side, re-decides kinds when the threshold
-// moves, and gives a ring id handed out again a new serial with one entry.
-TEST(PlacedOccluderIndex, AddsMeasuresFindsAndRemovesBySerial) {
-	vision::PlacedOccluderIndex index;
-	geometry::Ring				clockwise = rectangle({15500, 0}, {16900, 1070});
-	std::reverse(clockwise.begin(), clockwise.end());
-	index.add(geometry::nav::kNoRing, clockwise, "Test_TallBody", 0);
-	EXPECT_EQ(index.size(), 0U) << "a refused ring never enters";
-
-	index.add(4, clockwise, "Test_TallBody", 250);
-	ASSERT_EQ(index.size(), 1U);
-	const vision::PlacedOccluder* rock = index.byRing(4);
-	ASSERT_NE(rock, nullptr);
-	EXPECT_EQ(rock->kind, BodyKind::Opaque);
-	EXPECT_EQ(rock->perimeterMm, 2 * (1400 + 1070));
-	EXPECT_EQ(rock->diameterMm, 1762);
-	EXPECT_EQ(rock->arrivedMs, 250);
-	EXPECT_EQ(rock->defName, "Test_TallBody");
-	EXPECT_GT(geometry::cross(rock->outline[1] - rock->outline[0], rock->outline[2] - rock->outline[1]).sign(), 0) << "counter-clockwise";
-	const std::uint64_t first = rock->serial;
-
-	std::vector<const vision::PlacedOccluder*> found;
-	index.within({15000, 500}, 600, found);
-	EXPECT_EQ(found.size(), 1U) << "from the bucket west of 16 m";
-	index.within({17500, 500}, 700, found);
-	EXPECT_EQ(found.size(), 1U) << "from the bucket east of it";
-	index.within({20000, 500}, 1000, found);
-	EXPECT_TRUE(found.empty());
-
-	index.setOpaqueLeastDiameterMm(2000);
-	EXPECT_EQ(index.byRing(4)->kind, BodyKind::Soft);
-
-	index.remove(4);
-	EXPECT_EQ(index.size(), 0U);
-	index.add(4, rectangle({0, 0}, {280, 280}), "Flora_TreePine", 500);
-	ASSERT_EQ(index.size(), 1U);
-	EXPECT_NE(index.byRing(4)->serial, first) << "serials never repeat";
-	EXPECT_EQ(index.byRing(4)->kind, BodyKind::Soft);
-	index.within({15000, 500}, 600, found);
-	EXPECT_TRUE(found.empty()) << "the old ring left its buckets";
-
-	// An id handed out again while still listed replaces its entry, buckets and all.
-	index.add(4, clockwise, "Test_TallBody", 750);
-	ASSERT_EQ(index.size(), 1U);
-	index.within({0, 0}, 1000, found);
-	EXPECT_TRUE(found.empty()) << "the replaced ring left its buckets";
-	index.within({15000, 500}, 600, found);
-	EXPECT_EQ(found.size(), 1U);
-}
-
-// A concave ring is opaque whatever its diameter, and stays so when the threshold moves; a convex one
-// as small is soft (sight-softening.md 2.2).
-TEST(PlacedOccluderIndex, AConcaveRingIsOpaqueWhateverItsSize) {
-	vision::PlacedOccluderIndex index;
-	// An L 0.6 m on each arm, 0.85 m across: under the placed threshold.
-	index.add(1, {{0, 0}, {600, 0}, {600, 300}, {300, 300}, {300, 600}, {0, 600}}, "Test_TallBody", 0);
-	index.add(2, rectangle({2000, 0}, {2600, 600}), "Test_TallBody", 0);
-	ASSERT_EQ(index.size(), 2U);
-	EXPECT_TRUE(index.byRing(1)->bodyConcave);
-	EXPECT_EQ(index.byRing(1)->kind, BodyKind::Opaque);
-	EXPECT_FALSE(index.byRing(2)->bodyConcave);
-	EXPECT_EQ(index.byRing(2)->kind, BodyKind::Soft);
-	index.setOpaqueLeastDiameterMm(2000);
-	EXPECT_EQ(index.byRing(1)->kind, BodyKind::Opaque) << "a threshold slider never makes it soft";
 }
 
 // A placed body is a sight body when its top reaches the eye (sight-softening.md 2.2): a simple def by

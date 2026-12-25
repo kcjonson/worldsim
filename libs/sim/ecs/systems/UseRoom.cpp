@@ -6,6 +6,7 @@
 #include <glm/common.hpp>
 
 #include <algorithm>
+#include <utility>
 
 namespace ecs {
 
@@ -70,6 +71,16 @@ namespace ecs {
 		assets::OpenGround ground{
 			.faces = std::move(meshed.open), .blocked = std::move(meshed.blocked), .edges = std::move(meshed.blockedEdges), .meshEdges = std::move(meshed.meshEdges)
 		};
+
+		if (inputs.visibility != nullptr) {
+			const world::Frame						there = world::Frame::at(position);
+			const glm::vec2							farthest = glm::max(glm::abs(lower - at), glm::abs(upper - at)) + reach;
+			std::vector<std::pair<geometry::Vec2i64, geometry::Vec2i64>> seenEdges;
+			inputs.visibility->appendSeenEdges(there, static_cast<double>(glm::max(farthest.x, farthest.y)), seenEdges);
+			for (const auto& [from, to] : seenEdges) {
+				ground.seenEdges.emplace_back(frame.millimeters(there.point(from)), frame.millimeters(there.point(to)));
+			}
+		}
 
 		// Each area as eroded on its own when its def loaded, put where the item stands: only the world is subtracted here.
 		for (const assets::StandingRegion& area : outlines.erodedAreas) {

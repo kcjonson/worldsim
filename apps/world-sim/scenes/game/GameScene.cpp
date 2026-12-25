@@ -447,8 +447,10 @@ namespace {
 				// its navmesh input; wired here for the same reason ConstructionSystem is.
 				ecsWorld->getSystem<ecs::NavigationSystem>().setConstructionWorld(&m_drawingSystem->world());
 
-				// The walls and openings a colonist remembers once he has seen them.
+				// The walls that block a colonist's sight, and with their openings, what he remembers once he has seen them.
 				ecsWorld->getSystem<ecs::VisionSystem>().setConstructionWorld(&m_drawingSystem->world());
+				// Their footprints join what the player has seen.
+				ecsWorld->getSystem<ecs::PlayerVisibilitySystem>().setConstructionWorld(&m_drawingSystem->world());
 
 				// WallCollisionSystem reads the same store for its built-wall safety net.
 				ecsWorld->getSystem<ecs::WallCollisionSystem>().setConstructionWorld(&m_drawingSystem->world());
@@ -1904,6 +1906,9 @@ namespace {
 			const size_t							crewSize = std::max<size_t>(m_party.size(), 1);
 			const world::WorldPoint					drop = landingSite->drop.place;
 			const ecs::NavigationSystem::GroupSpawn landing = prepareLandingClearing(drop, crewSize, navSystem);
+			// The landing area is seen before the crew exists (player-visibility rule 8), round the same drop and
+			// from the same radius as nav's landing limit.
+			ecsWorld->getSystem<ecs::PlayerVisibilitySystem>().revealLanding(drop, ecs::NavigationSystem::kLandingSightMeters);
 			// The clearing center is the colony's home anchor. Store it once here, in the one
 			// place that owns colony state for the session; every other consumer reads it from
 			// m_colony.originPosition rather than keeping its own copy.
