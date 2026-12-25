@@ -6325,8 +6325,8 @@ TEST_F(ForwardSnapTest, SnapAndCollisionNeverTakeAMoverBack) {
 		held = held || sys->snapHolds(noneAhead);
 		for (std::size_t k = 0; k < movers.size(); ++k) {
 			const float x = world::offset(kLanding, world.getComponent<ecs::Location>(movers[k])->point).x;
-			EXPECT_GE(x, was[k] - 1e-4F) << "mover " << k << " went back on tick " << tick;
-			was[k] = x;
+			EXPECT_GE(x, was[k] - test::kPlaceRoundingMeters) << "mover " << k << " went back on tick " << tick;
+			was[k] = std::max(was[k], x);
 		}
 	}
 	ASSERT_FALSE(meshClear(*sys, onRouteObstacle)) << "the obstacles landed";
