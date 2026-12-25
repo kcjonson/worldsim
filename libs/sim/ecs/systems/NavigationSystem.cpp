@@ -935,23 +935,17 @@ namespace ecs {
 		job.ms		 = msSince(start);
 	}
 
-	// Chunk first, then the point inside the chunk, which is exact.
 	bool NavigationSystem::ObstacleKey::operator<(const ObstacleKey& o) const {
-		if (chunk != o.chunk) {
-			return chunk < o.chunk;
-		}
-		const glm::dvec2 here  = point.metersFromCorner();
-		const glm::dvec2 there = o.point.metersFromCorner();
-		return std::tie(here.x, here.y, defName, entity, ring) < std::tie(there.x, there.y, o.defName, o.entity, o.ring);
+		return std::tie(point, defName, entity, ring) < std::tie(o.point, o.defName, o.entity, o.ring);
 	}
 
 	bool NavigationSystem::ObstacleKey::sameObstacle(const ObstacleKey& other) const {
-		return chunk == other.chunk && point == other.point && defName == other.defName && entity == other.entity;
+		return point == other.point && defName == other.defName && entity == other.entity;
 	}
 
 	NavigationSystem::ObstacleKey NavigationSystem::colliderEntityKey(const ColliderEntityIndex::Entry& entry, std::uint32_t ring) {
 		const world::WorldPoint at = entry.point;
-		return {at.chunk(), at, entry.placed.defName, entry.entity, ring};
+		return {at, entry.placed.defName, entry.entity, ring};
 	}
 
 	std::map<NavigationSystem::ObstacleKey, NavigationSystem::RingId>::const_iterator
@@ -1647,7 +1641,7 @@ namespace ecs {
 		}
 		placement->readRemovals(removalCursor, [this](const assets::PlacementExecutor::RemovedEntity& entry) {
 			const world::WorldPoint at = entry.point;
-			const ObstacleKey		key{at.chunk(), at, entry.defName};
+			const ObstacleKey		key{at, entry.defName};
 			if (const auto it = obstacleInMesh.find(key); it != obstacleInMesh.end()) {
 				// Removals are taken after the joined jobs are collected, so every gathered ring has its id.
 				assert(it->second >= 0);
@@ -1877,7 +1871,7 @@ namespace ecs {
 			for (const assets::PlacementExecutor::PlacedHit& hit : placement->placedIn(coord, low, size)) {
 				const assets::PlacedEntity* e = hit.entity;
 				const world::WorldPoint		at = hit.point;
-				ObstacleKey					key{at.chunk(), at, e->defName};
+				ObstacleKey					key{at, e->defName};
 				if (obstacleInMesh.contains(key)) {
 					continue;
 				}
@@ -1976,8 +1970,7 @@ namespace ecs {
 			const auto describe = [&](std::size_t i) {
 				if (i < keys.size()) {
 					const ObstacleKey& key = keys[i];
-					return "placed obstacle " + key.defName + " at " +
-						   pointText(key.point) + " in " + chunkName(key.chunk);
+					return "placed obstacle " + key.defName + " at " + pointText(key.point);
 				}
 				std::size_t at = keys.size();
 				for (std::size_t c = 0; c < waterChunks.size(); ++c) {
@@ -2086,7 +2079,7 @@ namespace ecs {
 	}
 
 	bool NavigationSystem::placedObstacleInNavMesh(world::WorldPoint at, const assets::PlacedEntity& entity) const {
-		const auto				it = obstacleInMesh.find(ObstacleKey{at.chunk(), at, entity.defName});
+		const auto				it = obstacleInMesh.find(ObstacleKey{at, entity.defName});
 		return it != obstacleInMesh.end() && it->second >= 0;
 	}
 
@@ -2522,9 +2515,8 @@ namespace ecs {
 			return PlacedObstacle{centre, std::sqrt(extent2)};
 		};
 		// The entity standing exactly here: its key sorts first among the keys of its position.
-		const ObstacleKey at{key.chunk(), key, {}};
-		if (const auto it = obstacleInMesh.lower_bound(at); it != obstacleInMesh.end() && it->first.chunk == at.chunk && it->first.point == at.point &&
-															 it->second >= 0) {
+		const ObstacleKey at{key, {}};
+		if (const auto it = obstacleInMesh.lower_bound(at); it != obstacleInMesh.end() && it->first.point == at.point && it->second >= 0) {
 			return obstacleOf(it->second);
 		}
 		const std::int32_t tri = detailMesh.locate(anchor);

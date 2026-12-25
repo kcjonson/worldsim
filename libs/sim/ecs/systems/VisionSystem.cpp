@@ -705,9 +705,28 @@ namespace ecs {
 		// (throttled to every m_updateInterval frames); a colonist's remembered
 		// set is realistically dozens-to-hundreds, and most entries fail the cheap
 		// radius/visible gate before ever touching the index.
+		//
+		// Looked for in every placed chunk in sight, which hold all of it: a thing's own chunk is asked for only when
+		// some chunk in sight is not placed and none of the rest holds it.
+		const bool readsPlaced = m_placementExecutor != nullptr && m_chunkManager != nullptr;
+		const bool readsShore  = m_chunkManager != nullptr && m_shoreDefNameId != 0;
+		std::vector<world::ChunkCoordinate>& chunksInSight = chunksInSightScratch;
+		chunksInSight.clear();
+		if (readsPlaced || readsShore) {
+			world::WorldGrid::active().chunksNear(center, radiusMeters, chunksInSight);
+		}
+		std::vector<PlacedChunk>& placedInSight = placedInSightScratch;
+		placedInSight.clear();
+		if (readsPlaced) {
+			for (const world::ChunkCoordinate coord : chunksInSight) {
+				if (const auto* index = m_chunkManager->placed(coord) ? m_placementExecutor->getChunkIndex(coord) : nullptr) {
+					placedInSight.push_back({coord, index});
+				}
+			}
+		}
 		std::vector<StaleCandidate>& stale = m_staleScratch;
 		stale.clear();
-		if (m_placementExecutor != nullptr && m_chunkManager != nullptr) {
+		if (!placedInSight.empty()) {
 			for (const auto& [key, known] : memory.knownWorldEntities) {
 				// Shore points are terrain, not placement entities -- never reconcile.
 				if (known.defNameId == m_shoreDefNameId) {
@@ -730,47 +749,29 @@ namespace ecs {
 					continue; // unknown id -> can't verify -> keep
 				}
 
-				const world::ChunkCoordinate coord = known.position.chunk();
-				if (!m_chunkManager->placed(coord)) {
-					continue; // chunk not placed -> can't verify -> keep
-				}
-				const auto* chunkIndex = m_placementExecutor->getChunkIndex(coord);
-				if (chunkIndex == nullptr) {
-					continue; // no index -> can't verify -> keep
-				}
-
 				constexpr float kPresenceEpsilon = 0.2F; // tiles; covers the 0.1m memory quantization
 				// hasNearby is the allocation-free presence check (queryRadius would
 				// build a vector just to test emptiness).
-				if (!chunkIndex->hasNearby(m_placementExecutor->placedGrid().metersFromCorner(coord, known.position), kPresenceEpsilon, defName)) {
-					stale.push_back({key, known.position, known.defNameId, false});
+				const bool present = std::ranges::any_of(placedInSight, [&](const PlacedChunk& chunk) {
+					return chunk.index->hasNearby(
+						m_placementExecutor->placedGrid().metersFromCorner(chunk.coordinate, known.position), kPresenceEpsilon, defName
+					);
+				});
+				if (present) {
+					continue;
 				}
+				if (placedInSight.size() < chunksInSight.size() &&
+					std::ranges::find(placedInSight, known.position.chunk(), &PlacedChunk::coordinate) == placedInSight.end()) {
+					continue; // chunk not placed -> can't verify -> keep
+				}
+				stale.push_back({key, known.position, known.defNameId, false});
 			}
 			std::ranges::sort(stale, {}, &StaleCandidate::key);
 		}
 
-		// The chunks within sight, worked out once a look for pass 1 and pass 3.
-		const bool readsPlaced = m_placementExecutor != nullptr && m_chunkManager != nullptr;
-		const bool readsShore  = m_chunkManager != nullptr && m_shoreDefNameId != 0;
-		std::vector<world::ChunkCoordinate>& chunksInSight = chunksInSightScratch;
-		chunksInSight.clear();
-		if (readsPlaced || readsShore) {
-			world::WorldGrid::active().chunksNear(center, radiusMeters, chunksInSight);
-		}
-
 		// Pass 1: placed entities from world generation (needs placement data wired).
 		if (readsPlaced) {
-			for (const world::ChunkCoordinate coord : chunksInSight) {
-				// Only query placed chunks for placed entities
-				if (!m_chunkManager->placed(coord)) {
-					continue;
-				}
-
-				const auto* chunkIndex = m_placementExecutor->getChunkIndex(coord);
-				if (chunkIndex == nullptr) {
-					continue;
-				}
-
+			for (const auto& [coord, chunkIndex] : placedInSight) {
 				// Remember each discovered entity
 				for (const auto* placedEntity : chunkIndex->queryRadius(m_placementExecutor->placedGrid().metersFromCorner(coord, center), radiusMeters)) {
 					const world::WorldPoint placedAt = placedEntity->point(m_placementExecutor->placedGrid(), coord);

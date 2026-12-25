@@ -32,6 +32,7 @@
 
 namespace assets {
 	class PlacementExecutor;
+	class SpatialIndex;
 }
 
 namespace world {
@@ -330,6 +331,11 @@ class VisionSystem : public ISystem {
 	std::vector<std::uint64_t> nearSeeables;
 	// The chunks within a look's sight, reused across looks.
 	std::vector<world::ChunkCoordinate> chunksInSightScratch;
+	struct PlacedChunk {
+		world::ChunkCoordinate		coordinate;
+		const assets::SpatialIndex* index = nullptr;
+	};
+	std::vector<PlacedChunk> placedInSightScratch;
 
 	// The game time movers seen this pass are stamped with, read from the clock at the first such sighting.
 	std::optional<double> m_sightingTime;
