@@ -119,7 +119,7 @@ namespace assets {
 		bool operator==(const EntityStateKey& other) const = default;
 	};
 
-	/// What an entity has to harvest when it is first placed.
+	/// What an entity has to harvest before anybody has harvested from it.
 	struct RolledPool {
 		uint64_t	   entity = 0; // PlacedEntity::key
 		EntityStateKey key;
@@ -132,7 +132,7 @@ namespace assets {
 		uint64_t				  worldSeed = 0;	///< World seed for deterministic resource count init
 		std::vector<PlacedEntity> entities;
 		SpatialIndex			  spatialIndex{};
-		std::vector<RolledPool>	  pools;
+		std::vector<RolledPool>	  pools; ///< In the order of their keys
 		uint64_t				  drawnMarksVersion = 0; ///< The executor's drawn marks it was drawn with
 		/// The entities it drew marked, by offset in the chunk and def: with the marks as they are now, what storing it
 		/// must redraw when they changed while it rolled.
@@ -168,8 +168,8 @@ namespace assets {
 
 		/// Store a pre-computed chunk result (main thread only).
 		/// Call this after computeChunkEntities() completes on a background thread. An entity's
-		/// resource pool is rolled once in a session, from its own key: one that has a
-		/// pool already keeps it.
+		/// resource pool is rolled from its own key, the same each time: one that has been
+		/// harvested from keeps what harvesting left it.
 		/// @param result The async result from computeChunkEntities()
 		/// @note NOT thread-safe - call only from main thread
 		void storeChunkResult(AsyncChunkPlacementResult&& result);
@@ -364,9 +364,16 @@ namespace assets {
 		static constexpr size_t kMinRegrowthSweepSize = 1024;
 		size_t					m_regrowthSweepSize = kMinRegrowthSweepSize;
 
-		/// Remaining resource pool (units left to harvest), per entity. An emptied pool stays here at
-		/// zero, which tells it from one never rolled, so placing its chunk again does not refill it.
-		std::unordered_map<EntityStateKey, uint32_t, EntityStateKeyHash> m_resourceCounts;
+		/// The pools each stored chunk was rolled with, in the order of their keys. They go when it unloads, and are rolled
+		/// the same when it is placed again.
+		std::unordered_map<world::ChunkCoordinate, std::vector<RolledPool>> rolledPools;
+
+		/// The units left to harvest in each entity harvested from, or spawned, this session, before what was rolled. An
+		/// emptied pool stays here at zero, so placing its chunk again does not refill it.
+		std::unordered_map<EntityStateKey, uint32_t, EntityStateKeyHash> changedPools;
+
+		/// The units left in an entity's pool, zero in an emptied one, or nullopt with no pool.
+		[[nodiscard]] std::optional<uint32_t> unitsIn(const EntityStateKey& key) const;
 
 		using RemovedEntityKeys = std::unordered_set<uint64_t>; // by PlacedEntity::key
 

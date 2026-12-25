@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cassert>
 #include <optional>
+#include <utility>
 
 namespace assets {
 
@@ -27,6 +28,16 @@ namespace assets {
 
 		uint64_t drawn(uint64_t key, Draw draw) {
 			return draws::combine(key, static_cast<uint64_t>(draw));
+		}
+
+		std::pair<uint32_t, uint32_t> placeInChunk(const RolledPool& pool) {
+			return {pool.key.cellInChunk, pool.key.defNameId};
+		}
+
+		// The pools with a key, of a chunk's own in the order of their keys. Two of one def in one cell are one entity, and the
+		// first is its pool.
+		auto poolsWithKey(auto& pools, const EntityStateKey& key) {
+			return std::ranges::equal_range(pools, std::pair(key.cellInChunk, key.defNameId), {}, placeInChunk);
 		}
 
 	} // namespace
@@ -172,9 +183,12 @@ namespace assets {
 				memory.records += world::hashNodeBytes<decltype(m_regrowthReadyAt)>();
 			}
 		}
-		for (const auto& [key, count] : m_resourceCounts) {
+		if (const auto rolled = rolledPools.find(chunk); rolled != rolledPools.end()) {
+			memory.records += world::hashNodeBytes<decltype(rolledPools)>() + rolled->second.capacity() * sizeof(RolledPool);
+		}
+		for (const auto& [key, count] : changedPools) {
 			if (key.chunk == chunk) {
-				memory.records += world::hashNodeBytes<decltype(m_resourceCounts)>();
+				memory.records += world::hashNodeBytes<decltype(changedPools)>();
 			}
 		}
 		return memory;
@@ -200,7 +214,10 @@ namespace assets {
 		for (const auto& [key, readyAt] : m_regrowthReadyAt) {
 			chunks.insert(key.chunk);
 		}
-		for (const auto& [key, count] : m_resourceCounts) {
+		for (const auto& [chunk, pools] : rolledPools) {
+			chunks.insert(chunk);
+		}
+		for (const auto& [key, count] : changedPools) {
 			chunks.insert(key.chunk);
 		}
 		return {chunks.begin(), chunks.end()};
@@ -256,6 +273,7 @@ namespace assets {
 			m_chunkIndices.erase(found);
 		}
 		m_staticEdits.erase(coord);
+		rolledPools.erase(coord);
 		++m_indexRevision;
 		return dropped;
 	}
@@ -326,6 +344,7 @@ namespace assets {
 		// After every roll, so what stands in the rest of the chunk does not depend on what was removed
 		dropRemovedEntities(result);
 		drawMarkedEntities(result);
+		std::ranges::stable_sort(result.pools, {}, placeInChunk);
 
 		return result;
 	}
@@ -452,9 +471,10 @@ namespace assets {
 	}
 
 	void PlacementExecutor::storeChunkResult(AsyncChunkPlacementResult&& result) {
-		// Kept only by an entity with no pool yet: one whose chunk is placed again keeps what harvesting left it
-		for (const RolledPool& pool : result.pools) {
-			m_resourceCounts.try_emplace(pool.key, pool.count);
+		if (result.pools.empty()) {
+			rolledPools.erase(result.coord);
+		} else {
+			rolledPools[result.coord] = std::move(result.pools);
 		}
 
 		// A new index is baked afresh when its chunk is in view, so its edit counts start level with it.
@@ -492,7 +512,8 @@ namespace assets {
 		++m_indexRevision;
 		m_regrowthReadyAt.clear();
 		m_regrowthSweepSize = kMinRegrowthSweepSize;
-		m_resourceCounts.clear();
+		rolledPools.clear();
+		changedPools.clear();
 		{
 			const std::lock_guard lock(removedEntitiesMutex);
 			removedEntities.clear();
@@ -594,7 +615,11 @@ namespace assets {
 	void PlacementExecutor::forgetEntityState(world::WorldPoint point, const std::string& defName) {
 		const EntityStateKey key = makeEntityStateKey(point, defName);
 		m_regrowthReadyAt.erase(key);
-		m_resourceCounts.erase(key);
+		changedPools.erase(key);
+		if (const auto rolled = rolledPools.find(key.chunk); rolled != rolledPools.end()) {
+			const auto gone = poolsWithKey(rolled->second, key);
+			rolled->second.erase(gone.begin(), gone.end());
+		}
 	}
 
 	void PlacementExecutor::startRegrowth(world::WorldPoint point, uint32_t defNameId, double now, double seconds) {
@@ -625,7 +650,7 @@ namespace assets {
 	}
 
 	void PlacementExecutor::initResourceCount(world::WorldPoint point, const std::string& defName, uint32_t count) {
-		m_resourceCounts[makeEntityStateKey(point, defName)] = count;
+		changedPools[makeEntityStateKey(point, defName)] = count;
 		LOG_DEBUG(
 			Engine,
 			"PlacementExecutor: Initialized resource count for %s at (%.3f, %.3f) m in chunk %s = %u",
@@ -636,24 +661,37 @@ namespace assets {
 	}
 
 	std::optional<uint32_t> PlacementExecutor::getResourceCount(world::WorldPoint point, const std::string& defName) const {
-		auto it = m_resourceCounts.find(makeEntityStateKey(point, defName));
-		if (it != m_resourceCounts.end() && it->second > 0) {
-			return it->second;
+		const std::optional<uint32_t> units = unitsIn(makeEntityStateKey(point, defName));
+		return units == 0U ? std::nullopt : units;
+	}
+
+	std::optional<uint32_t> PlacementExecutor::unitsIn(const EntityStateKey& key) const {
+		if (const auto changed = changedPools.find(key); changed != changedPools.end()) {
+			return changed->second;
 		}
-		return std::nullopt;
+		const auto rolled = rolledPools.find(key.chunk);
+		if (rolled == rolledPools.end()) {
+			return std::nullopt;
+		}
+		const auto pools = poolsWithKey(rolled->second, key);
+		return pools.empty() ? std::nullopt : std::optional(pools.front().count);
 	}
 
 	uint32_t PlacementExecutor::decrementResourceCount(world::WorldPoint point, const std::string& defName, uint32_t requested) {
-		auto it = m_resourceCounts.find(makeEntityStateKey(point, defName));
-		if (it == m_resourceCounts.end()) {
+		const EntityStateKey		  key = makeEntityStateKey(point, defName);
+		const std::optional<uint32_t> before = unitsIn(key);
+		if (!before.has_value()) {
 			// No resource tracking for this entity - nothing to withdraw
 			return 0;
 		}
 
-		const uint32_t removed = std::min(requested, it->second);
-		it->second -= removed;
+		const uint32_t removed = std::min(requested, *before);
+		const uint32_t left = *before - removed;
+		if (removed > 0) {
+			changedPools.insert_or_assign(key, left);
+		}
 
-		if (it->second == 0) {
+		if (left == 0) {
 			LOG_DEBUG(
 				Engine, "PlacementExecutor: Resource depleted for %s at (%.3f, %.3f) m in chunk %s", defName.c_str(),
 				point.metersFromMiddle().x, point.metersFromMiddle().y, world::chunkText(point.chunk()).c_str()
@@ -665,7 +703,7 @@ namespace assets {
 				removed,
 				defName.c_str(),
 				point.metersFromMiddle().x, point.metersFromMiddle().y, world::chunkText(point.chunk()).c_str(),
-				it->second
+				left
 			);
 		}
 		return removed;
