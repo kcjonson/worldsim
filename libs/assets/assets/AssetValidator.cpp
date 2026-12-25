@@ -644,6 +644,12 @@ namespace assets {
 					report.add(Severity::Warning, defName, "variantCount", "variantCount inside <rendering> is ignored; move it to a top-level <variantCount>", fileCtx);
 				}
 
+				if (const pugi::xml_node poleNode = assetDef.child("placement").child("pole")) {
+					if (const std::string pole = poleNode.text().as_string(); pole != "north" && pole != "south") {
+						report.add(Severity::Error, defName, "pole", "<pole> is north or south", pole);
+					}
+				}
+
 				std::vector<TreeDefIssue> treeIssues;
 				readAgeClasses(assetDef, treeIssues);
 				readPlacementScale(assetDef, treeIssues);

@@ -263,6 +263,7 @@ To inherit from an asset in a different folder, use `@defName`:
 | `label` | Yes | Human-readable name |
 | `noun` | For a harvestable or a huntable | `<noun one="tree" other="trees"/>`: what the player calls one and several where a count reads them (`Chop 5 trees`, `Hunt 3 deer`); defs sharing a noun count together. The config load refuses a harvestable or a huntable without one |
 | `description` | No | Tooltip/documentation text |
+| `note` | No | What the inspector says of the thing, under its name. A placed thing with a note can be selected though nothing can be done with it |
 | `assetType` | Yes | `simple`, `procedural`, or `parts` (a player-placed item, see [Rotatable placed items](../rendering/rotatable-placed-items.md#4-asset-schema)) |
 
 ### Simple Asset Elements
@@ -389,6 +390,7 @@ The reference level is the one the default view (24 px/m) picks. The load prewar
 | `scale/@min`, `scale/@max` | This def's placement scale range, with 0 < min <= max; default 0.8 to 1.2 for every def. A def that sets it moves only its own scales. |
 | `groups/group` | Groups this asset belongs to. An item with no biome rules can still declare groups here; `wood` marks an item as timber, so flora that yield it give their biomes wood for a landing site, and `cloth` marks an item as cloth to make garments from |
 | `relationships/*` | Entity relationship rules |
+| `pole` | `north` or `south`: one stands at that exact pole of every planet, on land or in water, turned and scaled as drawn, with nothing else on it, and nothing removes it. Of two defs for one pole the first by name stands there |
 
 ### Animation Elements
 

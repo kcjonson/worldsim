@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The two poles. Each is the pole itself, whatever it is drawn as: for now both are drawn as the Polar Rock.
+     One stands at each exact pole, for good. The collider is in the SVG's <metadata>. -->
+<AssetDefinitions>
+  <AssetDef>
+    <defName>NorthPole</defName>
+    <label>North Pole</label>
+    <note>Thank you, traveler! But Santa is in another castle.</note>
+    <assetType>simple</assetType>
+    <svgPath>polar-rock.svg</svgPath>
+    <worldHeight>2.0</worldHeight>
+    <placement>
+      <pole>north</pole>
+    </placement>
+  </AssetDef>
+
+  <AssetDef>
+    <defName>SouthPole</defName>
+    <label>South Pole</label>
+    <note>Thank you, traveler! But Santa is in another castle.</note>
+    <assetType>simple</assetType>
+    <svgPath>polar-rock.svg</svgPath>
+    <worldHeight>2.0</worldHeight>
+    <placement>
+      <pole>south</pole>
+    </placement>
+  </AssetDef>
+</AssetDefinitions>

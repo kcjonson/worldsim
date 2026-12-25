@@ -524,7 +524,8 @@ namespace assets {
 		}
 
 		const PlacedEntity* found = it->second.find(world::WorldGrid::active().metersFromMiddle(coord, point), defName);
-		if (found == nullptr) {
+		const AssetDefinition* const def = m_registry.getDefinition(defName);
+		if (found == nullptr || (def != nullptr && def->placement.pole)) { // a pole's thing is there for good
 			return false;
 		}
 		// The log records the stored point: the match allows 1 mm of slack, and the entry is
@@ -534,7 +535,6 @@ namespace assets {
 		const uint64_t			key = found->key;
 		const ChunkOffset		storedOffset = found->offset;
 		if (!found->isTallOccluder) {
-			const AssetDefinition* def = m_registry.getDefinition(defName);
 			StaticEdits&		   edits = m_staticEdits[coord];
 			SubRegionCounts&	   counts = def != nullptr && def->role == AssetRole::Groundcover ? edits.groundcover : edits.baked;
 			++counts[static_cast<size_t>(subChunkIndexOf(storedInChunk))];
