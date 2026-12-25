@@ -52,6 +52,15 @@ namespace {
 		return out;
 	}
 
+	// A wall 0.2 m thick, east and west.
+	NavOutline wallAt(const Frame& frame, const glm::dvec2& west, double length, std::int64_t segment) {
+		NavOutline wall{.ring = {}, .blocked = true, .provenanceId = segment};
+		for (const glm::dvec2 corner : {glm::dvec2(0.0), glm::dvec2(length, 0.0), glm::dvec2(length, 0.2), glm::dvec2(0.0, 0.2)}) {
+			wall.ring.push_back(frame.toPlace(west + corner));
+		}
+		return wall;
+	}
+
 	// What a mesh holds that mustn't depend on how it grew: its fixed edges, with what is on each side.
 	using FixedEdge = std::tuple<Place, Place, std::int64_t, bool, std::int64_t, bool>;
 	std::vector<FixedEdge> fixedEdges(const PatchableMesh& mesh) {
@@ -515,6 +524,118 @@ TEST_F(NavFeedRuleTests, WhatAMoverCantWaitForGoesFirst) {
 	EXPECT_EQ(walk.feed.shareOfStep(1, spot(13.0), spot(28.0)), 1.0);
 }
 
+// A wall 40 m long with a gap of 1 m in its middle that a door fills.
+TEST_F(NavFeedRuleTests, WallsGoInAtOnceAndStayWhoeverHasThem) {
+	walk.settle();
+	const auto		 bare = fixedEdges(walk.mesh);
+	const NavOutline west = wallAt(frame, {-20.0, 5.0}, 19.5, 11);
+	const NavOutline east = wallAt(frame, {0.5, 5.0}, 19.5, 12);
+	NavOutline		 doorway = wallAt(frame, {-0.5, 5.0}, 1.0, 11);
+	doorway.openingId = 7;
+	const DoorPortal	door{.openingId = 7, .a = spot(-0.5, 5.1), .b = spot(0.5, 5.1), .clearWidthMm = 900};
+	const std::array	straight{spot(0.0), spot(0.0, 10.0)};
+	const std::array	beside{spot(0.0), spot(10.0, 4.0)};
+	const NavFeedBudget none{.grounds = 0, .obstacles = 0, .removals = 0};
+	EXPECT_FALSE(walk.feed.hasWork());
+
+	std::uint64_t generation = walk.feed.generation();
+	const auto	  isNewGeneration = [&] {
+		   return std::exchange(generation, walk.feed.generation()) != generation;
+	};
+	walk.feed.takeLandedBoxes();
+	walk.feed.putStructure(1, {.walls = {west, east}, .doors = {}});
+	EXPECT_TRUE(walk.feed.hasWork());
+	EXPECT_EQ(walk.patch(none).adds.size(), 2U);
+	EXPECT_TRUE(isNewGeneration());
+	EXPECT_TRUE(walk.feed.staysOpen(straight, 0.3));
+	EXPECT_FALSE(walk.feed.staysOpen(straight, 0.6));
+	EXPECT_TRUE(walk.feed.staysOpen(beside, 0.3));
+	EXPECT_FALSE(walk.feed.staysOpen(beside, 1.1));
+	const std::vector<SpaceBox> boxes = walk.feed.takeLandedBoxes();
+	EXPECT_TRUE(std::ranges::any_of(boxes, [&](const SpaceBox& box) { return box.meets(boxRound(planet, west.ring)); }));
+	EXPECT_TRUE(walk.feed.takeLandedBoxes().empty());
+	EXPECT_NEAR(walk.routeTo(straight[1]).cost, 10'000.0, 2.0);
+
+	// The doorway is closed until there is a door.
+	NavOutline shut = doorway;
+	shut.openingId = geometry::nav::kNoOpening;
+	walk.feed.putStructure(1, {.walls = {west, east, shut}, .doors = {}});
+	EXPECT_EQ(walk.patch(none).adds.size(), 1U);
+	EXPECT_TRUE(isNewGeneration());
+	EXPECT_FALSE(walk.feed.staysOpen(straight, 0.3));
+	EXPECT_GT(walk.routeTo(straight[1]).cost, 40'000.0);
+	walk.feed.putStructure(1, {.walls = {west, east, doorway}, .doors = {door}});
+	const PatchEdits opened = walk.patch(none);
+	EXPECT_EQ(opened.adds.size() + opened.removes.size() + opened.doorAdds.size(), 3U);
+	EXPECT_TRUE(isNewGeneration());
+	EXPECT_NEAR(walk.routeTo(straight[1]).cost, 10'000.0, 2.0);
+
+	// Whoever went by it may not fit a narrower one.
+	DoorPortal narrow = door;
+	narrow.clearWidthMm = 500;
+	for (const DoorPortal& next : {narrow, door}) {
+		walk.feed.putStructure(1, {.walls = {west, east, doorway}, .doors = {next}});
+		const PatchEdits changed = walk.patch(none);
+		EXPECT_TRUE(changed.adds.empty() && changed.removes.empty());
+		EXPECT_EQ(changed.doorAdds.size() + changed.doorRemoves.size(), 2U);
+		EXPECT_TRUE(isNewGeneration());
+		EXPECT_FALSE(walk.feed.staysOpen(straight, 0.3));
+		EXPECT_TRUE(walk.feed.staysOpen(beside, 0.3));
+	}
+
+	// It becomes two, which changes nothing, and then the one with the door goes.
+	walk.feed.putStructure(1, {.walls = {east}, .doors = {}});
+	walk.feed.putStructure(2, {.walls = {doorway, west}, .doors = {door}});
+	const PatchEdits parted = walk.patch(none);
+	EXPECT_TRUE(parted.adds.empty() && parted.removes.empty() && parted.doorAdds.empty() && parted.doorRemoves.empty());
+	EXPECT_FALSE(isNewGeneration());
+	walk.feed.takeStructure(2);
+	const PatchEdits gone = walk.patch(none);
+	EXPECT_EQ(gone.removes.size(), 2U);
+	EXPECT_EQ(gone.doorRemoves.size(), 1U);
+	EXPECT_TRUE(isNewGeneration());
+	walk.feed.takeStructure(1);
+	walk.patch(none);
+	EXPECT_EQ(fixedEdges(walk.mesh), bare);
+	EXPECT_FALSE(walk.feed.hasWork());
+
+	// Of what stands about, only what comes onto ground can close a way.
+	walk.feed.put(postAt(planet, spot(0.0, 5.0), 0.3));
+	walk.patch();
+	EXPECT_TRUE(isNewGeneration());
+	EXPECT_FALSE(walk.feed.staysOpen(straight, 0.3));
+	walk.feed.take(postAt(planet, spot(0.0, 5.0), 0.3).key);
+	EXPECT_EQ(walk.patch().removes.size(), 1U);
+	EXPECT_FALSE(isNewGeneration());
+}
+
+TEST_F(NavFeedRuleTests, HeldGroundWaitsUnlessNobodyCanWaitForIt) {
+	const NavFeedBudget held{.holdGrounds = true};
+	stand(start);
+	EXPECT_FALSE(walk.feed.isServed(start));
+	EXPECT_EQ(groundsIn(walk.patch(held)), 1U);
+	EXPECT_TRUE(walk.feed.isServed(spot(kSight)));
+	EXPECT_FALSE(walk.feed.isServed(spot(60.0)));
+	stand(spot(5.0));
+	EXPECT_TRUE(walk.patch(held).adds.empty());
+	EXPECT_TRUE(walk.feed.hasWork());
+	stand(spot(13.0));
+	EXPECT_EQ(groundsIn(walk.patch(held)), 1U);
+
+	// Whoever waits for ground that won't come is told.
+	stand(spot(40.0));
+	const std::uint64_t awaited = walk.feed.awaitedGroundEpoch();
+	const std::uint64_t generation = walk.feed.generation();
+	EXPECT_TRUE(walk.feed.isComing(spot(80.0)));
+	walk.loader.move(walk.hold, {.kind = HoldKind::Mover, .outline = {onCircle(5000.0, 0.0)}, .takeMeters = 60.0, .keepMeters = 60.0});
+	walk.loader.finish();
+	walk.loader.update();
+	walk.feed.move(1, onCircle(5000.0, 0.0), kSight);
+	walk.feed.gather(walk.mesh, {.grounds = 0});
+	EXPECT_EQ(walk.feed.generation(), generation);
+	EXPECT_GT(walk.feed.awaitedGroundEpoch(), awaited);
+}
+
 TEST_F(NavFeedRuleTests, GroundLeftBehindIsGivenUp) {
 	walk.settle();
 	stand(spot(100.0));
@@ -628,12 +749,14 @@ TEST_F(NavFeedRuleTests, WhateverHappensItIsTheMeshBuiltWhole) {
 			world.placed.push_back(post(anywhere()));
 		}
 
-		std::vector<Goer>		  goers;
-		std::vector<NavOutline>	  grounds;
-		std::optional<PatchEdits> out;
-		const auto				  askOf = [&](const Goer& goer) {
-			   world.at = {.place = goer.place};
-			   return world.ask();
+		// Of two structures that pass walls to each other.
+		std::array<nav::globe::StructureOutlines, 2> structures;
+		std::vector<Goer>							 goers;
+		std::vector<NavOutline>						 grounds;
+		std::optional<PatchEdits>					 out;
+		const auto									 askOf = [&](const Goer& goer) {
+			  world.at = {.place = goer.place};
+			  return world.ask();
 		};
 		const auto add = [&](NavFeed::MoverId id) {
 			Goer goer{.id = id, .place = anywhere()};
@@ -675,6 +798,20 @@ TEST_F(NavFeedRuleTests, WhateverHappensItIsTheMeshBuiltWhole) {
 			} else if (what == 6) {
 				world.feed.renewWater({.band = world.chunks->lastBand(), .number = static_cast<std::int32_t>(upTo(3))});
 			}
+			if (what >= 7 && what <= 9) {
+				auto& walls = structures[upTo(2)].walls;
+				if (what == 7) {
+					walls.push_back(wallAt(Frame(planet, anywhere()), {}, 1.0 + upTo(12), 1000 + ticks));
+				} else if (!walls.empty()) {
+					if (what == 8) {
+						(&walls == &structures[0].walls ? structures[1] : structures[0]).walls.push_back(walls.back());
+					}
+					walls.pop_back();
+				}
+				for (std::size_t each = 0; each < structures.size(); ++each) {
+					world.feed.putStructure(each, structures[each]);
+				}
+			}
 			for (Goer& goer : goers) {
 				const Frame here(planet, goer.place);
 				const auto	step = glm::dvec2{static_cast<double>(upTo(5)) - 2.0, static_cast<double>(upTo(5)) - 2.0};
@@ -711,6 +848,9 @@ TEST_F(NavFeedRuleTests, WhateverHappensItIsTheMeshBuiltWhole) {
 		PatchEdits	  all{.adds = std::move(grounds), .removes = {}, .moves = {}};
 		for (const Obstacle& each : world.placed) {
 			all.adds.push_back(each.outline);
+		}
+		for (const auto& each : structures) {
+			all.adds.insert(all.adds.end(), each.walls.begin(), each.walls.end());
 		}
 		for (const auto& [name, ground] : wet) {
 			nav::globe::appendChunkWater(ground, all.adds);

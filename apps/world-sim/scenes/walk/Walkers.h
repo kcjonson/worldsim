@@ -69,6 +69,8 @@ namespace world_sim::walk {
 
 		const std::vector<Walker>& all() const { return walkers; }
 
+		void setHouse(const House& house);
+
 		void add(const std::string& name, const geometry::globe::Place& place);
 		void bring(std::size_t who, const geometry::globe::Place& place);
 		void send(std::size_t who, const geometry::globe::Place& goal);

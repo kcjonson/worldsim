@@ -15,6 +15,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <span>
@@ -57,16 +58,23 @@ namespace geometry::globe {
 		std::vector<NavOutline>	 adds;
 		std::vector<nav::RingId> removes;
 		std::vector<OutlineMove> moves;
+		std::vector<DoorPortal>	 doorAdds;
+		std::vector<nav::DoorId> doorRemoves;
+
+		bool isEmpty() const { return adds.empty() && removes.empty() && moves.empty() && doorAdds.empty() && doorRemoves.empty(); }
 	};
 
 	struct PatchReport {
-		std::vector<nav::RingId>		  added;	   // ids of the adds, in order; kNoRing for one refused
-		std::vector<nav::ChangedTriangle> changes;	   // every id touched, ascending, each once
-		std::int32_t					  refused = 0; // edits that were not made
-		std::vector<nav::RingId>		  kept;		   // the outlines whose remove or move was refused, as they were before
-		std::int64_t					  linesCut = 0;
-		bool							  opens = false;	 // as nav::PatchReport::opens
-		std::int64_t					  boxesCompared = 0; // to find which edits touch each other
+		std::vector<nav::RingId>		  added;	  // ids of the adds, in order; kNoRing for one refused
+		std::vector<nav::DoorId>		  doorsAdded; // ids of the doors, in order
+		std::vector<nav::ChangedTriangle> changes;	  // every id touched, ascending, each once
+		// Where: each triangle in `changes` that went or came has its corners in one of these, and each that stayed at least two of them.
+		std::vector<SpaceBox>	 changedGround;
+		std::int32_t			 refused = 0; // edits that were not made
+		std::vector<nav::RingId> kept;		  // the outlines whose remove or move was refused, as they were before
+		std::int64_t			 linesCut = 0;
+		bool					 opens = false;		// as nav::PatchReport::opens
+		std::int64_t			 boxesCompared = 0; // to find which edits touch each other
 	};
 
 	struct PatchableMeshArgs {
@@ -93,8 +101,12 @@ namespace geometry::globe {
 		// a time. One that still would, or whose outline SnappedOutline::canHold turns down, is refused and leaves the mesh as
 		// it was.
 		//
-		// A corner that isn't a place on this planet throws std::invalid_argument, and nothing is changed. A hole that can't
-		// be filled throws std::logic_error and leaves the mesh unfit for use; no input is known to do it.
+		// A door tags the triangle edge between its ends, or the pieces it is in where it crosses an edge of the cube, with its
+		// opening and clear width wherever that edge exists, through every later patch. The lowest id tags an edge two doors
+		// name. The triangles beside it count as changed, by kTriangleWidths. Doors come and go once the outlines have.
+		//
+		// A corner or a door's end that isn't a place on this planet throws std::invalid_argument, and nothing is changed. A hole that
+		// can't be filled throws std::logic_error and leaves the mesh unfit for use; no input is known to do it.
 		PatchReport applyPatch(const PatchEdits& edits);
 
 		// Triangle and vertex ids are stable: a patch reuses those it frees, and leaves the rest as they were. Triangles run
@@ -111,6 +123,9 @@ namespace geometry::globe {
 		// The blocked outlines a triangle is inside, ascending, after kGroundToken.
 		const std::vector<nav::RingId>& cover(std::int32_t triangle) const { return covers[index(coverIds[index(triangle)])].rings; }
 
+		// What a triangle would be tagged if the blocked outlines over it that `isLeftOut` names weren't there.
+		nav::FaceTags tagsWithout(std::int32_t triangle, const std::function<bool(nav::RingId)>& isLeftOut) const;
+
 		const NavOutline& outline(nav::RingId ring) const { return outlines[index(ring)]->drawn; }
 
 		// The live triangle that holds a place, its edges and corners included, and of several the one whose corners sort first,
@@ -120,6 +135,9 @@ namespace geometry::globe {
 		// Live triangles near a box, and maybe some that aren't, ascending.
 		std::vector<std::int32_t> trianglesNear(const SpaceBox& box) const { return triangleGrid.idsIn(box); }
 
+		// Holds a live triangle, and all the ground in it.
+		const SpaceBox& boxOf(std::int32_t triangle) const { return triangleGrid.boxOf(triangle); }
+
 		// Whether an outline is ground already, so that adding it as ground would be no use. A strip along its edge up to
 		// kCoverSlackMillimeters wide may be missing: cutting moves an edge about that much. False for one canHold turns down.
 		static constexpr double kCoverSlackMillimeters = 4.0;
@@ -128,11 +146,6 @@ namespace geometry::globe {
 		// The mesh's own edge, where ground ends, near a box: each link whose own box meets it, once, with the ground on its
 		// left. A long link's box is wide, so some may pass the box by.
 		std::vector<Segment> meshEdgesNear(const SpaceBox& box) const;
-
-		// A door tags the triangle edge between its ends, or the pieces it is in where it crosses an edge of the cube, with its
-		// opening and clear width wherever that edge exists, through every later patch. The lowest id tags an edge two doors name.
-		nav::DoorId addDoor(const DoorPortal& door);
-		void		removeDoor(nav::DoorId door);
 
 		// Brings every corridor width up to date, once for all the patches since the last call. The report lists the triangles
 		// whose widths changed. A corner more than a quarter of the way round the planet from another of its triangle is
@@ -151,7 +164,7 @@ namespace geometry::globe {
 
 		const Planet& globe() const { return planet; }
 
-		// Moves on every patch and door edit, to a value no mesh has had before.
+		// Moves on every patch, to a value no mesh has had before.
 		std::uint64_t epoch() const { return patchEpoch; }
 
 		// Checks all of it; the first thing wrong, or nothing.
@@ -179,7 +192,7 @@ namespace geometry::globe {
 		struct Link {
 			Place						from; // the lesser of its two
 			Place						to;
-			std::vector<LinkSource>		sources; // by line id
+			std::vector<LinkSource>		sources;			// by line id
 			bool						groundLeft = false; // in a mesh that only grows, both are true when neither is
 			bool						groundRight = false;
 			bool						fixed = false;	   // an edge of the mesh
@@ -256,8 +269,9 @@ namespace geometry::globe {
 		void settle(PatchReport& report);
 		// Adds the corners, as triangle * 3 + corner, of triangles older than the fresh ones whose widths may have changed.
 		void findStaleCorners(std::vector<std::int32_t>& stale);
-		void applyDoorTags(std::int32_t triangle);
-		void retagEdge(const DoorPortal& door);
+		// Whether it changed any.
+		bool applyDoorTags(std::int32_t triangle);
+		void editDoors(const PatchEdits& edits, PatchReport& report);
 		// The edges a door's line runs along: one, or two or more where it crosses an edge of the cube and is split.
 		std::vector<LinkEnds> edgesOf(const DoorPortal& door) const;
 		// Of what validate checks: widths, labels, doors, and groups.

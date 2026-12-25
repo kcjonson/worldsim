@@ -27,10 +27,14 @@ namespace world_sim::walk {
 		constexpr double kFullTurn = 2.0 * std::numbers::pi;
 		constexpr double kRockRadius = 1.0;
 		constexpr double kTrunkRadius = 0.3;
-		constexpr double kHutSite = 51'000.0; // metres from the pole
+		constexpr double kHouseSite = 51'000.0; // metres from the pole
 
-		constexpr glm::dvec2 kHutHalf{2.4, 1.6};
-		constexpr double	 kHutHeight = 1.7; // up the screen
+		// Millimetres from the house's middle, x east and y south.
+		constexpr geometry::Vec2i64 kHouseHalf{3000, 2500};
+		constexpr std::int64_t		kWall = 200;
+		constexpr std::int64_t		kDoorHalf = 450;
+		constexpr std::int64_t		kDoorId = 1;
+		constexpr double			kWallHeight = 0.4; // metres up the screen; low, to see who is inside
 
 		constexpr std::array<const char*, 3> kTrees = {"Flora_TreePine", "Flora_TreeOak", "Flora_TreePine"};
 
@@ -40,9 +44,6 @@ namespace world_sim::walk {
 		}
 
 		std::vector<glm::dvec2> cornersOf(Thing::Kind kind) {
-			if (kind == Thing::Kind::Hut) {
-				return {-kHutHalf, {kHutHalf.x, -kHutHalf.y}, kHutHalf, {-kHutHalf.x, kHutHalf.y}};
-			}
 			constexpr int			kSides = 10;
 			std::vector<glm::dvec2> out;
 			for (int i = 0; i < kSides; ++i) {
@@ -157,30 +158,71 @@ namespace world_sim::walk {
 			draw(kFoot, shade(0.37F, 0.37F, 0.39F));
 		}
 
-		void drawHut(const Thing& hut, const GroundCamera& camera) {
-			std::array<cedar::Vec2, 4> foot;
-			for (std::size_t i = 0; i < foot.size(); ++i) {
-				foot.at(i) = cedar::Vec2(onScreen(camera, hut.obstacle.outline.ring[i]));
+		void drawBlock(std::span<const Place> ring, double height, const glm::vec3& color, const GroundCamera& camera) {
+			std::vector<cedar::Vec2> foot;
+			for (const Place& corner : ring) {
+				foot.emplace_back(onScreen(camera, corner));
 			}
-			const cedar::Vec2 up(0.0F, static_cast<float>(-kHutHeight * camera.pixelsPerMeter()));
-			// Clockwise on the screen, so a wall that faces down it runs from right to left.
-			for (std::size_t i = 0; i < foot.size(); ++i) {
-				const cedar::Vec2 from = foot.at(i);
-				const cedar::Vec2 to = foot.at((i + 1) % foot.size());
+			const cedar::Vec2 up(0.0F, static_cast<float>(-height * camera.pixelsPerMeter()));
+			// Clockwise on the screen, so a side that faces down it runs from right to left.
+			for (std::size_t i = 0; i < foot.size() && height > 0.0; ++i) {
+				const cedar::Vec2 from = foot[i];
+				const cedar::Vec2 to = foot[(i + 1) % foot.size()];
 				if (from.x > to.x) {
-					const float light = std::abs(from.x - to.x) / std::hypot(from.x - to.x, from.y - to.y);
-					fill(
-						std::array{from, to, to + up, from + up}, shade(0.34F + 0.16F * light, 0.24F + 0.11F * light, 0.15F + 0.08F * light)
-					);
+					const float light = 0.55F + 0.25F * std::abs(from.x - to.x) / std::hypot(from.x - to.x, from.y - to.y);
+					fill(std::array{from, to, to + up, from + up}, shade(color.r * light, color.g * light, color.b * light));
 				}
 			}
-			fill(std::array{foot[0] + up, foot[1] + up, foot[2] + up, foot[3] + up}, shade(0.62F, 0.47F, 0.30F));
-			const cedar::Vec2 ridge = 0.5F * (foot[0] + foot[3]) + up;
-			const cedar::Vec2 end = 0.5F * (foot[1] + foot[2]) + up;
-			fill(std::array{ridge, end, foot[2] + up, foot[3] + up}, shade(0.54F, 0.40F, 0.25F));
+			for (cedar::Vec2& corner : foot) {
+				corner += up;
+			}
+			fill(foot, shade(color.r, color.g, color.b));
 		}
 
 	} // namespace
+
+	nav::globe::StructureOutlines House::outlines(const geometry::globe::Planet& planet) const {
+		using geometry::nav::NavInputPolygon;
+		std::vector<NavInputPolygon> walls;
+		const auto					 add = [&walls](const geometry::Vec2i64& low, const geometry::Vec2i64& high, std::int64_t opening) {
+			  walls.push_back(
+				  {.ring = {low, {high.x, low.y}, high, {low.x, high.y}},
+								   .blocked = true,
+								   .provenanceId = static_cast<std::int64_t>(walls.size()) + 1,
+								   .openingId = opening}
+			  );
+		};
+		const auto [east, south] = kHouseHalf;
+		add({-east, -south}, {-east + kWall, south}, geometry::nav::kNoOpening);
+		add({east - kWall, -south}, {east, south}, geometry::nav::kNoOpening);
+		add({-east + kWall, -south}, {east - kWall, -south + kWall}, geometry::nav::kNoOpening);
+		add({-east + kWall, south - kWall}, {-kDoorHalf, south}, geometry::nav::kNoOpening);
+		add({kDoorHalf, south - kWall}, {east - kWall, south}, geometry::nav::kNoOpening);
+		add({-kDoorHalf, south - kWall}, {kDoorHalf, south}, isOpen ? kDoorId : geometry::nav::kNoOpening);
+		std::vector<geometry::nav::DoorPortal> doors;
+		if (isOpen) {
+			const std::int64_t middle = south - kWall / 2;
+			doors.push_back({.openingId = kDoorId, .a = {-kDoorHalf, middle}, .b = {kDoorHalf, middle}, .clearWidthMm = 2 * kDoorHalf});
+		}
+		return nav::globe::outlinesOf(Frame(planet, place), walls, doors);
+	}
+
+	void drawHouse(const House& house, const geometry::globe::Planet& planet, const GroundCamera& camera) {
+		const Frame frame(planet, house.place);
+		const auto	outlines = house.outlines(planet);
+		const auto [east, south] = kHouseHalf;
+		std::vector<Place> floor;
+		for (const geometry::Vec2i64& corner : {geometry::Vec2i64{-east, -south}, {east, -south}, {east, south}, {-east, south}}) {
+			floor.push_back(frame.toPlace(corner));
+		}
+		drawBlock(floor, 0.0, {0.45F, 0.36F, 0.26F}, camera);
+		for (const geometry::globe::NavOutline& wall : outlines.walls) {
+			const bool isDoorway = &wall == &outlines.walls.back();
+			if (!house.isOpen || !isDoorway) {
+				drawBlock(wall.ring, kWallHeight, isDoorway ? glm::vec3(0.75F, 0.25F, 0.15F) : glm::vec3(0.62F, 0.47F, 0.30F), camera);
+			}
+		}
+	}
 
 	bool isDry(const WalkPlanet& planet, const Place& place, double meters) {
 		constexpr int kRound = 16;
@@ -230,11 +272,11 @@ namespace world_sim::walk {
 			}
 		}
 		laying.out.sites.push_back({.name = "north pole", .place = offPole(planet, 1.0, 1.0, 0.0)});
-		const double hutLatitude = 90.0 - kHutSite / planet.radiusMeters() * 360.0 / kFullTurn;
-		if (const auto place = dryAt(planet, hutLatitude)) {
-			laying.put(Thing::Kind::Hut, *place);
+		const double houseLatitude = 90.0 - kHouseSite / planet.radiusMeters() * 360.0 / kFullTurn;
+		if (const auto place = dryAt(planet, houseLatitude)) {
+			laying.out.house = House{.place = *place};
 			laying.putRound(*place, kGrove);
-			laying.out.sites.push_back({.name = "hut, 51 km from the pole", .place = *place});
+			laying.out.sites.push_back({.name = "house, 51 km from the pole", .place = *place});
 		}
 		if (const auto place = dryAt(planet, 45.0)) {
 			laying.putRound(*place, kGrove);
@@ -282,9 +324,6 @@ namespace world_sim::walk {
 				}
 				break;
 			}
-			case Thing::Kind::Hut:
-				drawHut(thing, camera);
-				break;
 		}
 	}
 

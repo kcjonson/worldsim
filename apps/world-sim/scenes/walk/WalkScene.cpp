@@ -5,7 +5,7 @@
 // set the time's speed, and a drag pans. Tab looks at the next place there is something to see, L sends the picked one round
 // the pole, B brings him to the middle of the view, and R makes the planet again at the other radius.
 //
-// /api/dev/go, send, speed, and trace do it all without a mouse, and /api/state?what=walk tells how it goes.
+// /api/dev/go, send, door, speed, and trace do it all without a mouse, and /api/state?what=walk tells how it goes.
 // /api/control?action=walktimes times the ground's shader against today's over views that are alike (scripts/walk-times.mjs).
 
 #include "GameBootstrap.h"
@@ -84,6 +84,7 @@ namespace {
 		DevParam::flag("bring"), // put him there at once
 		DevParam::flag("lap"),	 // round the pole he is nearest, as far from it as he is
 	};
+	constexpr std::array kDoorParams = {DevParam::flag("open")};
 	constexpr std::array kSpeedParams = {DevParam::number("value", 0.0, 10.0).required()};
 	constexpr std::array kTraceParams = {DevParam::whole("frames", 1.0, 20'000.0).required()};
 
@@ -105,6 +106,14 @@ namespace {
 			};
 			route("go", kGoParams, [this](const Given& given) { return go(given); });
 			route("send", kSendParams, [this](const Given& given) { return send(given); });
+			route("door", kDoorParams, [this](const Given& given) {
+				if (!things.house) {
+					return refused("door: there is no house");
+				}
+				things.house->isOpen = given.isOn("open");
+				walkers->setHouse(*things.house);
+				return app::DevResponse{.body = describe()};
+			});
 			route("speed", kSpeedParams, [this](const Given& given) {
 				setSpeed(*given.number("value"));
 				return app::DevResponse{.body = describe()};
@@ -262,6 +271,9 @@ namespace {
 			constexpr std::size_t kZoomIndex = 4; // shows both, with the view at the pole's stop
 			things = layThings(ground->planet());
 			walkers = std::make_unique<Walkers>(*ground, things.things);
+			if (things.house) {
+				walkers->setHouse(*things.house);
+			}
 			const double latitude = 90.0 - kFromPoleMeters / radiusMeters * 180.0 / std::numbers::pi;
 			walkers->add("Ada", geometry::globe::placeAtLatitudeLongitude(ground->planet().planet(), latitude, 0.0));
 			walkers->add("Bram", geometry::globe::placeAtLatitudeLongitude(ground->planet().planet(), latitude, 180.0));
@@ -456,6 +468,9 @@ namespace {
 			}
 			std::ranges::stable_sort(standing, {}, &Standing::y);
 
+			if (things.house) {
+				drawHouse(*things.house, ground->planet().planet(), view);
+			}
 			constexpr double kRingMeters = 0.5;
 			constexpr double kRingPixels = 7.0;
 			cedar::Primitives::drawCircle({
