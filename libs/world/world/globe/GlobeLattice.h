@@ -26,8 +26,11 @@ namespace world::globe {
 		// The steps on a side divide by this, so that waves up to so many cells long can use every such corner.
 		static constexpr std::int32_t kCoarsestCells = 64;
 
+		// The ways an icosahedron is turned to have cells that lie in other directions than the first's.
+		static constexpr int kTurns = 8;
+
 		// Cells of about `cellMeters`, from 0.75 to 1.2 of it.
-		GlobeLattice(double radiusMeters, double cellMeters);
+		GlobeLattice(double radiusMeters, double cellMeters, int turn = 0);
 
 		std::int32_t steps() const { return stepsOnSide; }
 
@@ -59,6 +62,7 @@ namespace world::globe {
 	  private:
 		double		 radius;
 		std::int32_t stepsOnSide;
+		int			 turned;
 	};
 
 	// Whether a face has a place given in its steps, sides included.
