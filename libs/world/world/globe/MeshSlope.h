@@ -54,17 +54,22 @@ namespace world::globe {
 			south.read(begin, end, valuesOf, values + first, below);
 			north.read(begin, end, valuesOf, values + first, above);
 
-			std::array<float, kBlockPoints + 2> along; // one place on from `out`, for the point west of the first
-			const std::int64_t					west = begin == 0 ? westOfFirst : from - 1;
-			const std::int64_t					east = to == first + count ? eastOfLast : to;
-			along[begin] = valuesOf(row, west, west + 1)[west];
-			std::copy(values + from, values + to, along.begin() + static_cast<std::ptrdiff_t>(begin) + 1);
-			along[end + 1] = valuesOf(row, east, east + 1)[east];
-			for (std::size_t i = begin; i < end; ++i) {
-				const float alongRow = 0.5F * (along[i + 2] - along[i]);
+			const std::int64_t west = begin == 0 ? westOfFirst : from - 1;
+			const std::int64_t east = to == first + count ? eastOfLast : to;
+			const float		   westward = valuesOf(row, west, west + 1)[west];
+			const float		   eastward = valuesOf(row, east, east + 1)[east];
+			const auto		   steepness = [&](std::size_t i, float westOf, float eastOf) {
+				const float alongRow = 0.5F * (eastOf - westOf);
 				const float acrossRows = (above[i] - below[i]) / apart;
-				out[i] = std::sqrt(alongRow * alongRow + acrossRows * acrossRows);
+				return std::sqrt(alongRow * alongRow + acrossRows * acrossRows);
+			};
+			const float* const own = values + first;
+			const std::size_t  last = end - 1;
+			for (std::size_t i = begin + 1; i < last; ++i) {
+				out[i] = steepness(i, own[i - 1], own[i + 1]);
 			}
+			out[begin] = steepness(begin, westward, begin == last ? eastward : own[begin + 1]);
+			out[last] = steepness(last, begin == last ? westward : own[last - 1], eastward);
 		}
 
 	  private:

@@ -51,7 +51,7 @@ namespace world::globe {
 					   .seed = generation::patchSeed(args.worldSeed, kMudField)}
 				  ) {}
 
-			void goTo(double north) { reader = wave.reader(north); }
+			void goTo(double north) { wave.moveTo(reader, north); }
 
 			// In metres, always less than kWidestMudMeters.
 			float at(double turn) {

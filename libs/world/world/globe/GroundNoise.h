@@ -65,8 +65,10 @@ namespace world::globe {
 				float y = 0.0F;
 				Slope slope;
 			};
-			void  addRow(Row& row, std::span<const double> turns, std::span<float> out) const;
-			void  addPolePoints(std::span<const double> turns, std::span<float> out) const;
+			static constexpr std::size_t kAtOnce = 32;
+			using Sums = std::array<float, kAtOnce>; // for a few places at a time
+			void  addRow(Row& row, std::span<const double> turns, Sums& sums) const;
+			void  addPolePoints(std::span<const double> turns, Sums& sums) const;
 			void  moveTo(Row& row, std::int64_t cell) const;
 			Slope slopeAt(Row& row, std::int64_t point) const;
 

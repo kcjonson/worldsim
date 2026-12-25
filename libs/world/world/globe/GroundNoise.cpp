@@ -145,59 +145,51 @@ namespace world::globe {
 		row.cell = cell;
 	}
 
-	void GroundNoise::Reader::addRow(Row& row, std::span<const double> turns, std::span<float> out) const {
-		// A few places at a time go through one loop for each of the points that reach them, whichever cells they are in: a cell
-		// has too few places for a loop of its own to be worth it.
-		constexpr std::size_t kAtOnce = 32;
-		constexpr std::size_t kPoints = std::tuple_size_v<decltype(row.slopes)>;
-		using Values = std::array<float, kAtOnce>;
-		Values							  past; // the cell's west end
-		std::array<Values, kPoints>		  slopes;
-		std::array<Values, kPoints>		  norths;
+	void GroundNoise::Reader::addRow(Row& row, std::span<const double> turns, Sums& sums) const {
+		// The places go through one loop for each of the points that reach them, whichever cells they are in: a cell has too
+		// few places for a loop of its own to be worth it.
+		constexpr std::size_t			  kPoints = std::tuple_size_v<decltype(row.slopes)>;
+		Sums							  past; // the cell's west end
+		std::array<Sums, kPoints>		  slopes;
+		std::array<Sums, kPoints>		  norths;
 		std::array<std::int32_t, kAtOnce> inCells; // a row has under 2^31 of them
-		Values							  sums;
+		const std::size_t				  count = std::min(kAtOnce, turns.size());
 		const auto						  cells = static_cast<double>(row.cells);
 		const double					  start = row.start;
 		const float						  north = row.north;
 		const float						  northSquared = north * north;
-		for (std::size_t from = 0; from < turns.size(); from += kAtOnce) {
-			const std::size_t	count = std::min(kAtOnce, turns.size() - from);
-			const double* const places = turns.data() + from;
+		for (std::size_t i = 0; i < count; ++i) {
+			const double at = turns[i] * cells + start;
+			inCells[i] = static_cast<std::int32_t>(at);
+			past[i] = static_cast<float>(at - static_cast<double>(inCells[i]));
+		}
+		for (std::size_t i = 0; i < count;) {
+			const std::int32_t cell = inCells[i];
+			moveTo(row, cell);
+			const auto [first, second, third, fourth] = row.slopes;
+			for (; i < count && inCells[i] == cell; ++i) {
+				slopes[0][i] = first.east;
+				slopes[1][i] = second.east;
+				slopes[2][i] = third.east;
+				slopes[3][i] = fourth.east;
+				norths[0][i] = first.north;
+				norths[1][i] = second.north;
+				norths[2][i] = third.north;
+				norths[3][i] = fourth.north;
+			}
+		}
+		for (std::size_t point = 0; point < kPoints; ++point) {
+			const float pointEast = static_cast<float>(point) - 1.0F;
+			const Sums& slope = slopes[point];
+			const Sums& northward = norths[point];
 			for (std::size_t i = 0; i < count; ++i) {
-				const double at = places[i] * cells + start;
-				inCells[i] = static_cast<std::int32_t>(at);
-				past[i] = static_cast<float>(at - static_cast<double>(inCells[i]));
+				const float gap = past[i] - pointEast;
+				sums[i] += leftAt(gap * gap + northSquared) * (slope[i] * gap + northward[i] * north);
 			}
-			for (std::size_t i = 0; i < count;) {
-				const std::int32_t cell = inCells[i];
-				moveTo(row, cell);
-				const auto [first, second, third, fourth] = row.slopes;
-				for (; i < count && inCells[i] == cell; ++i) {
-					slopes[0][i] = first.east;
-					slopes[1][i] = second.east;
-					slopes[2][i] = third.east;
-					slopes[3][i] = fourth.east;
-					norths[0][i] = first.north;
-					norths[1][i] = second.north;
-					norths[2][i] = third.north;
-					norths[3][i] = fourth.north;
-				}
-			}
-			std::copy_n(out.data() + from, count, sums.begin());
-			for (std::size_t point = 0; point < kPoints; ++point) {
-				const float	  pointEast = static_cast<float>(point) - 1.0F;
-				const Values& slope = slopes[point];
-				const Values& northward = norths[point];
-				for (std::size_t i = 0; i < count; ++i) {
-					const float gap = past[i] - pointEast;
-					sums[i] += leftAt(gap * gap + northSquared) * (slope[i] * gap + northward[i] * north);
-				}
-			}
-			std::copy_n(sums.begin(), count, out.data() + from);
 		}
 	}
 
-	void GroundNoise::Reader::addPolePoints(std::span<const double> turns, std::span<float> out) const {
+	void GroundNoise::Reader::addPolePoints(std::span<const double> turns, Sums& sums) const {
 		if (polePoints.empty()) {
 			return;
 		}
@@ -208,7 +200,7 @@ namespace world::globe {
 			for (const PolePoint& point : polePoints) {
 				const float gapX = x - point.x;
 				const float gapY = y - point.y;
-				out[i] += leftAt(gapX * gapX + gapY * gapY) * (point.slope.east * gapX + point.slope.north * gapY);
+				sums[i] += leftAt(gapX * gapX + gapY * gapY) * (point.slope.east * gapX + point.slope.north * gapY);
 			}
 		}
 	}
@@ -220,13 +212,16 @@ namespace world::globe {
 	}
 
 	void GroundNoise::Reader::read(std::span<const double> turns, std::span<float> out) {
-		std::ranges::fill(out, 0.0F);
-		for (std::size_t i = 0; i < rowCount; ++i) {
-			addRow(rows[i], turns, out);
-		}
-		addPolePoints(turns, out);
-		for (float& value : out) {
-			value = std::clamp(value, -1.0F, 1.0F);
+		for (std::size_t from = 0; from < turns.size(); from += kAtOnce) {
+			const std::span<const double> places = turns.subspan(from, std::min(kAtOnce, turns.size() - from));
+			Sums						  sums{};
+			for (std::size_t i = 0; i < rowCount; ++i) {
+				addRow(rows[i], places, sums);
+			}
+			addPolePoints(places, sums);
+			for (std::size_t i = 0; i < places.size(); ++i) {
+				out[from + i] = std::clamp(sums[i], -1.0F, 1.0F);
+			}
 		}
 	}
 
