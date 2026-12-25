@@ -71,15 +71,17 @@ float OrbitCamera::pitchUnlockDistance() {
 
 void OrbitCamera::clampPitch() {
     const float unlock = pitchUnlockDistance();
-    float r = 0.0F;
+    float north = 0.0F;
     if (distance < unlock) {
         const float span = unlock - minDist;
         float t = span > 0.0F ? (unlock - distance) / span : 1.0F;
         t = std::clamp(t, 0.0F, 1.0F);
-        r = t * kMaxPitchOffset;
+        north = t * kMaxPitchOffset;
     }
-    const float lo = std::max(kHomePitch - r, -kPolePitch);
-    const float hi = std::min(kHomePitch + r,  kPolePitch);
+    // The south swings further by its longer way from home, so both poles come into view at one zoom.
+    const float south = north * (kPolePitch + kHomePitch) / (kPolePitch - kHomePitch);
+    const float lo = std::max(kHomePitch - south, -kPolePitch);
+    const float hi = std::min(kHomePitch + north, kPolePitch);
     pitch = std::clamp(pitch, lo, hi);
 }
 

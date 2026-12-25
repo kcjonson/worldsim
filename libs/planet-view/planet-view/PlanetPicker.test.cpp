@@ -127,6 +127,17 @@ TEST(OrbitCamera, PitchClamped) {
     EXPECT_GE(cam.pitch, -1.5F);
 }
 
+TEST(OrbitCamera, BothPolesComeIntoViewAtOneZoom) {
+    OrbitCamera cam;
+    cam.setDistance(1.5F);
+    cam.nudge(0.0F, 10.0F);
+    EXPECT_FLOAT_EQ(cam.pitch, 1.5F);
+    EXPECT_FALSE(groundRoundPole(true, 0.008, cam.position()).empty());
+    cam.nudge(0.0F, -10.0F);
+    EXPECT_FLOAT_EQ(cam.pitch, -1.5F);
+    EXPECT_FALSE(groundRoundPole(false, 0.008, cam.position()).empty());
+}
+
 TEST(OrbitCamera, DistanceClamped) {
     OrbitCamera cam;
     cam.scroll(-1000.0F); // zoom way out (sets target; distance eases in update)
