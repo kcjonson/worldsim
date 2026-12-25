@@ -1,6 +1,6 @@
 # World coordinates: flat ground on a round planet
 
-**Status:** approved by Kevin, 2026-12-23, with its budget (section 13.1). Sections 2 to 10 are built, on the branch `round-planet`, and the flat map is deleted. Still to do before it merges: the budget (section 13.1) and the memory table (section 9.4) measured on it. Where a section says "today" beside a number, it means the flat map the numbers were taken against.
+**Status:** approved by Kevin, 2026-12-23, with its budget (section 13.1). Sections 2 to 10 are built, on the branch `round-planet`, and the flat map is deleted. The budget and the memory are measured (sections 13.1 and 9.4). Everything is within the limits but the time for 20 routes asked at once, which is accepted. Where a section says "today" beside a number, it means the flat map the numbers were taken against.
 
 **Companions:** [Terrain Polygons Architecture](./organic-terrain/terrain-polygons-architecture.md), [Nav Mesh: One Mesh, Variable Resolution](./nav-mesh-variable-resolution.md), [Building & Construction Architecture](./building-construction-architecture.md), [Player Visibility](./player-visibility.md), [Wall look](../design/game-systems/world/wall-look.md), [Landing Sites](./landing-sites.md), [Chunk Management System](./chunk-management-system.md), [3D to 2D Sampling](./3d-to-2d-sampling.md)
 
@@ -112,7 +112,7 @@ Every ground texture is laid with north up, for its light, its blades, or its ri
 
 ### 2.6 Cost
 
-**Not yet timed on an idle machine.** Texture reads for each pixel, by the shaders' code:
+Texture reads for each pixel, by the shaders' code (frame times are in section 13.1):
 
 | Pixel | Today | New |
 |---|---|---|
@@ -133,8 +133,6 @@ What a chunk hands the graphics card, in MB:
 | One of the three that touch a pole | None | 1.7 dry, 2.9 with a 30 m river over the pole, up to 3.8 seen where more of it is in one chunk |
 
 The three at a pole stay larger. In memory a chunk takes up to 3.0 MB, 2.4 of it amounts.
-
-Step 5 of section 13 settles it before the lanes start.
 
 ## 3. Places
 
@@ -362,7 +360,18 @@ A chunk is made, loaded, and simulated while anything holds it. It unloads when 
 
 ### 9.4 What it costs
 
-**To be measured again on the round planet.** The table is the flat map's: memory for each held chunk with no camera on it, in MB, medians of five on Quick Start, in its square chunks.
+The whole game on Quick Start, round planet against flat map, two runs each on an idle machine (section 13.1), in MB:
+
+| Memory | Flat map | Round planet |
+|---|---|---|
+| The process's: highest while loading | 5,483, 5,480 | 5,479, 5,479 |
+| The process's: after loading | 6,422, 6,408 | 5,923, 5,922 |
+| The process's: highest in the pans | 9,290, 9,246 | 8,479, 8,434 |
+| The graphics card's: highest while loading | 101, 101 | 101, 101 |
+| The graphics card's: after loading | 403, 403 | 224, 224 |
+| The graphics card's: highest in the pans | 897, 885 | 626, 626 |
+
+A held chunk's own cost hasn't been measured on the round planet. The next table is the flat map's: memory for each held chunk with no camera on it, in MB, medians of five on Quick Start, in its square chunks.
 
 | Chunk | Things placed | Held | Of the process |
 |---|---|---|---|
@@ -373,7 +382,7 @@ A chunk is made, loaded, and simulated while anything holds it. It unloads when 
 
 Every one has 2.51 MB of ground in it, and that is the part the round planet changed (section 2.6).
 
-A colonist holds up to four chunks. Twenty places with colonists are 80 chunks, less than one camera's trail. Two hundred are 800, which is 2.5 to 18 GB and doesn't fit. There is no limit on how many places a colony keeps; managing the memory is later work.
+A colonist holds up to four chunks. Twenty places with colonists are 80 chunks, about twice what the camera holds after a fast pan (section 9.3). Two hundred are 800, which is 2.5 to 18 GB and doesn't fit. There is no limit on how many places a colony keeps; managing the memory is later work.
 
 The nav mesh takes 435 to 490 MB for each square kilometre of forest. A colonist adds an estimated 40 to 45 MB for each kilometre walked through it, and about 1 MB in open ground.
 
@@ -486,42 +495,51 @@ Panning is measured over three kinds of ground: new ground, with a sharp turn as
 
 **What the numbers are.** The limits are choices, not measurements: how much worse a player could put up with. The last column keeps a fifth of the room for the lanes. "No slower" is what `scripts/perf.mjs` calls no regression: within three times the noise, or under 0.02 ms for a frame and 5% for a benchmark. Main's own figures are below.
 
-**Main's own figures, on this machine** (Ryzen 9 5950X, RTX 3090), 2026-12-24, at `308f25e67` (runs 1 and 2 one commit earlier, the same game): main with north up. Three runs of `scripts/perf.mjs budget`, which measures the finished game the same way. The machine read `idle` before and after each; runs 1 and 2 were marked void because their routes were timed unwatched.
+**Measured on the finished game.** Round planet at `f7cc89f8a` against main's flat map at `fc338da93`, two runs each of `scripts/perf.mjs budget` on this machine (Ryzen 9 5950X, RTX 3090), which read `idle` throughout.
 
-| What | Run 1 | Run 2 | Run 3 |
+Everything is within the limits but one, routes.
+
+| What | Flat map | Round planet | Outcome |
 |---|---|---|---|
-| Loading Quick Start | 12.8 s | 12.4 s | 12.4 s |
-| The process's memory, after loading / highest in the pan | 6,366 / 9,069 MB | 6,369 / 8,998 MB | 6,368 / 9,002 MB |
-| The graphics card's memory, the same | 381 / 815 MB | 383 / 813 MB | 383 / 815 MB |
+| Loading Quick Start | 11.44, 11.43 s | 11.17, 11.20 s | Within |
+| Memory, the process's and the graphics card's | Section 9.4 | Lower after loading and in the pans | Within |
+| Frame standing still, median, every view and zoom | 8.33 ms | 8.33 ms | Within |
+| Route from asking to the first step, one colonist | 0.087 ms | 0.093 ms | Within the noise |
+| The same, 20 at once | 1.55 ms | 1.70 ms | 10% over, the limit is 5% |
+| Panning, frames with unmade ground | None | None | Within |
 
-The pans were measured again the same day, in two runs of their own at the same game, because the first three had the GPU hold on (the extra work that keeps the card at its top clock). The machine read `idle` before and after each, and neither is void:
+- **Routes are accepted as they are.** It is 0.15 ms more for 20 routes chosen at one moment. The wasted lookups are out, and the rest is mostly the search's arithmetic on a globe. Both games take 2 game ticks.
+- **The flat game measured had herds of wild animals** and the round planet has them switched off, so part of the gain in update time is theirs, not the planet's.
+- **Frames standing still** reach the 120 a second the game allows in both. The main thread's part is lower on the round planet. The graphics card's part is lower or the same on coast and desert, and higher at some river views, most with the visibility cover on at zoom 3: 2.5 ms against 1.9.
 
-| Pan at full speed, without the hold | Run 1 | Run 2 |
-|---|---|---|
-| Zoom 0.25, frame: median / 99th percentile / longest | 13 / 273 / 319 ms | 13 / 252 / 340 ms |
-| Zoom 0.5, the same | 15 / 78 / 110 ms | 15 / 88 / 127 ms |
-| Zoom 1, the same | 11 / 45 / 92 ms | 10 / 45 / 97 ms |
-| Zoom 3, the same | 10 / 40 / 134 ms | 10 / 38 / 219 ms |
-| Ground covered, zooms 0.25 / 0.5 / 1 / 3 | 781 / 398 / 199 / 66 m/s | 786 / 398 / 199 / 66 m/s |
-| Frames with unmade ground, all four zooms | 0 of 4,313 | 0 of 4,435 |
+What it took:
 
-- **The hold was not what made the pan's frames long.** They read the same with it on, to within the runs' own spread, so the time is the game's.
-- **Memory and loading** are the first three runs'. The hold is off while the game loads, and its target is 1 MB of the graphics card's memory. While loading, memory never read above what it settles at: 5,535 MB at most for the process and 101 MB for the graphics card, read once a second until the game answers.
+- The view holds less ground, 2 s ahead (section 9.3).
+- Plants land and are freed off the main thread.
+- A flora bake reserves its room once.
+- Pictures go to the graphics card in one bounded queue.
+- The ground round colonists is drawn before the camera jumps there.
+- Resource pools don't outlive their chunk unless harvested.
+
+The pans, each figure the mean of the two runs. Ground in sight and simulated is the colony's.
+
+| Pan at full speed | Zoom | Frame, flat: median / 99th / longest | Frame, round | Update, flat / round |
+|---|---|---|---|---|
+| New ground | 0.25 | 9.0 / 116 / 157 ms | 8.3 / 14.2 / 27 ms | 7.0 / 0.3 ms |
+| New ground | 0.5 | 9.5 / 71 / 108 ms | 8.3 / 14.4 / 19.0 ms | 9.0 / 0.2 ms |
+| New ground | 1 | 8.7 / 30 / 63 ms | 8.3 / 9.6 / 15.1 ms | 8.1 / 0.1 ms |
+| New ground | 3 | 8.8 / 25 / 145 ms | 8.3 / 9.2 / 49 ms | 8.1 / 0.1 ms |
+| Explored, out of sight | 0.25 | 18.5 / 75 / 90 ms | 9.1 / 17.1 / 41 ms | 13.2 / 0.2 ms |
+| Explored, out of sight | 0.5 | 13.5 / 58 / 81 ms | 8.3 / 13.6 / 15.5 ms | 12.1 / 0.2 ms |
+| Explored, out of sight | 1 | 12.5 / 39 / 73 ms | 8.3 / 9.8 / 15.5 ms | 12.0 / 0.1 ms |
+| Explored, out of sight | 3 | 12.4 / 24 / 148 ms | 8.3 / 9.2 / 49 ms | 11.7 / 0.1 ms |
+| In sight and simulated | 1 | 18.8 / 32 / 34 ms | 15.4 / 21 / 24 ms | 8.9 / 5.0 ms |
+| In sight and simulated | 3 | 16.2 / 27 / 29 ms | 13.6 / 19.9 / 22 ms | 9.2 / 3.0 ms |
+| In sight and simulated | 8 | 13.6 / 22 / 23 ms | 9.6 / 15.8 / 18.4 ms | 10.0 / 2.1 ms |
+| Sharp turn, new ground | 0.25 | 13.4 / 105 / 168 ms | 8.4 / 21 / 55 ms | 10.9 / 0.4 ms |
 
 - **Loading** is from asking for Quick Start to a game that answers, with the assets ready and the planet file in the system's cache.
-- **Routes,** from the order to the end of the tick of the first step, ticking back to back: 0.109 and 0.107 ms for one colonist, 1.73 and 1.77 ms for 20 asking at once. Always 2 game ticks. Timed at the last commit only.
-- **Frames in play,** at the median, reach the 120 a second the game allows (8.33 ms) at every view and zoom, but for the river at zoom 0.25 in run 1 (11.5 ms), which neither later run repeated. The graphics card's part, in ms, runs 1 to 3:
-
-| View | Zoom 20 | Zoom 8 | Zoom 3 | Zoom 1.5 | Zoom 0.75 | Zoom 0.5 | Zoom 0.25 |
-|---|---|---|---|---|---|---|---|
-| river | 0.77, 0.76, 0.77 | 0.73, 0.73, 0.73 | 1.27, 1.27, 1.27 | 1.60, 1.62, 1.62 | 2.89, 2.91, 2.92 | 4.03, 4.02, 3.97 | 1.38, 1.36, 1.39 |
-| river-cover |  |  | 1.91, 1.92, 1.91 | 2.66, 2.67, 2.68 | 3.35, 3.37, 3.36 |  |  |
-| coast | 0.90, 0.90, 0.90 | 0.92, 0.91, 0.91 | 1.04, 1.03, 1.03 | 0.58, 0.58, 0.59 | 0.76, 0.77, 0.76 | 0.93, 0.94, 0.93 | 0.46, 0.47, 0.45 |
-| desert | 1.11, 1.10, 1.10 | 1.12, 1.12, 1.11 | 1.14, 1.14, 1.13 | 0.43, 0.42, 0.43 | 0.67, 0.66, 0.66 | 1.09, 1.07, 1.09 | 0.44, 0.44, 0.44 |
-
-- **The main thread's part of a frame does not repeat** (river at zoom 0.5: 5.5, 4.7, and 7.0 ms), so a step can't be judged on it from two runs.
-- **Main shows no unmade ground in a pan at full speed,** at zooms 0.25, 0.5, 1 and 3, straight west over grassland. At the farthest zoom that is 800 m a second, of which it covers about 780: a frame over 250 ms moves the camera by 250 ms only, so a slower game pans over less ground, and the distance is to be read beside the unmade ground. The camera asks for two chunks past the screen, and they are always there in time, though the longest frames take a third of a second. So the limit for the finished game is none.
-- It is counted every frame, with the visibility cover off, at 64 by 36 points of the screen: a point whose chunk the frame didn't draw is unmade. Trees and plants still to come don't count.
+- **Unmade ground** is counted every frame at 64 by 36 points of the screen: a point whose chunk the frame didn't draw is unmade. Trees and plants still to come don't count.
 
 **How a step is judged.** Time today's part and the new one side by side on the same work, and compare sizes the same way. If no part of loading takes more than 1.4 times its old time, the whole can't either, so each part is held to the limit alone. Graphics memory is added up over every chunk instead.
 
@@ -694,9 +712,9 @@ If a stop rule fires, the unused code goes, unless the answer Kevin picks still 
 
 A stop rule that fires, or a look that may be worse, goes to Kevin too.
 
-**For the last measuring to answer**
+**Not yet measured**
 
-- Whether the finished game meets the budget, and what a held chunk costs (sections 13.1 and 9.4). Step 17.
+- What a held chunk costs on the round planet (section 9.4).
 
 ## 15. Historical addendum
 
