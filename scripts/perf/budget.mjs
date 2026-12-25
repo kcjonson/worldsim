@@ -40,15 +40,21 @@ export function memoryReading(rows, pick) {
 	return { processMb: of(rows.map((row) => row.processMb)), graphicsMb: of(rows.map((row) => row.graphicsMb)) };
 }
 
-// The lines of the table for one run: [{ line, values, unit, digits }], a line's values read together.
+// The pans of a run, by the capture each is in, and what the table calls them
+const kPans = { pan: 'Pan', turn: 'Sharp turn', explored: 'Pan over explored ground', colony: 'Pan over the colony' };
+
+// The lines of the table for one run: [{ line, values, unit, digits }], a line's values read together. A run of one
+// layer has only that one's.
 // `views` and `pan` are captures. A frame is the median of its samples, with its graphics and main-thread
 // times beside it, because at a light view the frame itself reads the 120 fps cap.
-export function budgetLines({ loadSeconds, highestLoading, afterLoading, highestInPan, views, pan, routes }) {
+export function budgetLines({ loadSeconds, highestLoading, afterLoading, highestInPan, views = {}, routes = [], town, ...pans }) {
 	const lines = [];
 	const add = (line, unit, digits, ...values) => lines.push({ line, unit, digits, values });
 	add('Loading Quick Start', 's', 2, mean(loadSeconds));
-	add("The process's memory: highest while loading / after loading / highest in the pan", 'MB', 0, highestLoading.processMb, afterLoading.processMb, highestInPan.processMb);
-	add("The graphics card's memory: highest while loading / after loading / highest in the pan", 'MB', 0, highestLoading.graphicsMb, afterLoading.graphicsMb, highestInPan.graphicsMb);
+	if (highestInPan) {
+		add("The process's memory: highest while loading / after loading / highest in the pan", 'MB', 0, highestLoading.processMb, afterLoading.processMb, highestInPan.processMb);
+		add("The graphics card's memory: highest while loading / after loading / highest in the pan", 'MB', 0, highestLoading.graphicsMb, afterLoading.graphicsMb, highestInPan.graphicsMb);
+	}
 	for (const [view, capture] of Object.entries(views)) {
 		for (const { scenario, samples } of capture.scenarios) {
 			add(`Frame, ${view} at zoom ${scenario.replace('idle zoom=', '')}: whole / graphics card / main thread`, 'ms', 2,
@@ -63,13 +69,19 @@ export function budgetLines({ loadSeconds, highestLoading, afterLoading, highest
 		add(`Route from asking to the first step, ${who}`, 'ms', 3, realTimeMs);
 		add(`The same, ${who}`, 'game ticks', 1, ticks);
 	}
-	for (const { scenario, unmade, covered } of pan.scenarios) {
-		const name = `Pan at zoom ${scenario.replace('pan zoom=', '')}`;
+	const scenarios = Object.entries(kPans).flatMap(([key, title]) => (pans[key]?.scenarios ?? []).map((scenario) => ({ title, ...scenario })));
+	for (const { title, scenario, samples, unmade, covered } of scenarios) {
+		const name = `${title} at zoom ${scenario.replace(/^.*zoom=/, '')}`;
 		add(`${name}, unmade ground: worst / mean`, '% of the screen', 2, unmade.worstPct, unmade.meanPct);
 		add(`${name}, frames with any`, `of ${unmade.frames}`, 0, unmade.framesWithUnmade);
 		add(`${name}, frame: median / 99th percentile / longest`, 'ms', 1, unmade.frameMs.p50, unmade.frameMs.p99, unmade.frameMs.max);
+		add(`${name}, of the median frame: update / render / graphics card`, 'ms', 2,
+			median(samples.map((sample) => sample.sceneUpdateMs)),
+			median(samples.map((sample) => sample.sceneRenderMs)),
+			median(samples.map((sample) => sample.gpuMs)));
 		add(`${name}, ground covered`, 'm/s', 0, covered.metres / covered.seconds);
 	}
+	if (town) add('Colonists at work: before the pans / after', `of ${town.atStart.of}`, 0, town.atStart.working, town.atEnd.working);
 	return lines;
 }
 

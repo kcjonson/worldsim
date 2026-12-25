@@ -1,5 +1,10 @@
-// A pan at full speed over ground that has to be made: how much of the screen shows ground that isn't
-// there yet, frame by frame (docs/technical/world-coordinates.md 13.1).
+// A pan at full speed: how much of the screen shows ground that isn't there yet, frame by frame
+// (docs/technical/world-coordinates.md 13.1).
+//
+// A line is one such pan: { name, x, y, zoom, seconds } and the way it goes, one of
+//   east, south           straight on
+//   legs                  one direction after another, [{ east, south, seconds }]
+//   between: [west, east] to and fro between two eastings, setting out west
 //
 // panGame is everything the pan asks of the game, so the same pan runs over any other ground whose
 // scene answers it. Places are metres east and south of the landing; the pan's speed is the game's own,
@@ -13,6 +18,8 @@ const kSettleTimeoutMs = 60000;
 // Past the last unmade ground on screen, the chunks held beyond its edges are still being made
 const kSettledMs = 3000;
 export const kSettleLimitMs = kSettleTimeoutMs + 2 * kSettledMs;
+// How often a line that turns by its place reads where it is
+const kSteerMs = 50;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function panGame(getJson, base) {
@@ -52,9 +59,61 @@ export function firstSeconds(frames, seconds) {
 	return end < 0 ? frames : frames.slice(0, end + 1);
 }
 
-// The ground a whole recording covered, from the camera's own places at its two ends
-export function metresBetween(from, to, frames) {
-	return { metres: Math.hypot(to.x - from.x, to.y - from.y), seconds: frames.reduce((sum, [ms]) => sum + ms, 0) / 1000 };
+// The ground a whole recording covered, along the camera's own places from its start to its end
+export function metresAlong(places, frames) {
+	let metres = 0;
+	for (let i = 1; i < places.length; i++) metres += Math.hypot(places[i].x - places[i - 1].x, places[i].y - places[i - 1].y);
+	return { metres, seconds: frames.reduce((sum, [ms]) => sum + ms, 0) / 1000 };
+}
+
+// The direction a line sets out in
+export function setsOut({ east = 0, south = 0, legs, between }) {
+	if (between) return { east: -1, south: 0 };
+	return legs ? { east: legs[0].east, south: legs[0].south } : { east, south };
+}
+
+// Which way a line that goes to and fro heads next, from where it is
+export function headingBetween([west, east], heading, x) {
+	if (x <= west) return 1;
+	return x >= east ? -1 : heading;
+}
+
+// Turns a line that has set out wherever it turns, until stop(), which answers the places it was read at on the way
+export function steer(game, line, { steerMs = kSteerMs } = {}) {
+	const places = [];
+	let stopped = false;
+	async function follow() {
+		if (line.legs) {
+			for (let leg = 1, elapsed = 0; leg < line.legs.length && !stopped; leg++) {
+				elapsed += line.legs[leg - 1].seconds * 1000;
+				while (!stopped && Date.now() - started < elapsed) await sleep(Math.min(steerMs, Math.max(1, elapsed - (Date.now() - started))));
+				if (stopped) return;
+				await game.pan(line.legs[leg]);
+				places.push(await game.place());
+			}
+		} else if (line.between) {
+			let { east } = setsOut(line);
+			while (!stopped) {
+				await sleep(steerMs);
+				const at = await game.place();
+				places.push(at);
+				const next = headingBetween(line.between, east, at.x);
+				if (next !== east && !stopped) await game.pan({ east: next, south: 0 });
+				east = next;
+			}
+		}
+	}
+	const started = Date.now();
+	let failure = null;
+	const following = follow().catch((error) => { failure = error; });
+	return {
+		async stop() {
+			stopped = true;
+			await following;
+			if (failure) throw failure;
+			return places;
+		},
+	};
 }
 
 // { seconds, frames, framesWithUnmade, worstPct, meanPct, frameMs: { p50, p99, max } }. The mean is over the
