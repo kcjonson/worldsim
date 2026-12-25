@@ -43,7 +43,7 @@ namespace construction {
 
 	  private:
 		std::vector<WallStand>	 sides;
-		world::Frame			 frame = world::Frame::at(world::WorldPoint{}); // the frame rooms are in
+		world::Frame			 frame; // the frame rooms are in
 		bool					 oneSideOut = false;
 		std::size_t				 shutRoot = 0; // the region root of the side with no way out, when oneSideOut
 		std::vector<RoomFace>	 rooms;

@@ -28,12 +28,12 @@ namespace {
 
 	constexpr float kAgentRadius = 0.3F;
 
-	// Tests write places in metres from the landing, world::WorldPoint{}; stands take and give world points.
+	// Tests write places in metres from the landing, world::test::origin(); stands take and give world points.
 	world::WorldPoint pointAt(glm::vec2 meters) {
-		return world::WorldPoint{} + meters;
+		return world::test::origin() + meters;
 	}
 	glm::vec2 metersOf(const world::WorldPoint& point) {
-		return world::offset(world::WorldPoint{}, point);
+		return world::offset(world::test::origin(), point);
 	}
 
 	class WallStandTest : public ::testing::Test {

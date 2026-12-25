@@ -30,7 +30,7 @@ namespace world_sim {
 	/// An unbuilt foundation: the wireframe of its slab, with a fill over its floor.
 	struct FoundationGeom {
 		construction::FoundationId id = construction::kInvalidFoundation;
-		world::Frame			   frame{world::ChunkCoordinate{}}; // what every metre below is measured in
+		world::Frame			   frame; // what every metre below is measured in
 		std::vector<cedar::Vec2> ring; // frame meters, CCW (the outline)
 		// Tessellation of `ring` (frame meters; may add vertices). Merges and notches
 		// make concave foundations the normal case, so a vertex fan won't do.
@@ -56,7 +56,7 @@ namespace world_sim {
 
 	/// The part a pending removal is taking off a built foundation, drawn over its floor.
 	struct RemovalGeom {
-		world::Frame			   frame{world::ChunkCoordinate{}};
+		world::Frame			   frame;
 		std::vector<cedar::Vec2> ring; // frame meters, CCW
 		std::vector<cedar::Vec2> fillVertices;
 		std::vector<uint16_t>		  fillIndices;
@@ -65,7 +65,7 @@ namespace world_sim {
 
 	/// An opening drawn flat: one on a wall of a graph that has no wall view.
 	struct OpeningGeom {
-		world::Frame			   frame{world::ChunkCoordinate{}};
+		world::Frame			   frame;
 		std::vector<cedar::Vec2> footprint; // oriented rect, 4 corners in frame meters
 		cedar::Rect			  aabb;
 		cedar::Color			  matColor;
@@ -75,7 +75,7 @@ namespace world_sim {
 
 	/// A wall centreline drawn flat, in its structure's frame.
 	struct CenterlineGeom {
-		world::Frame frame{world::ChunkCoordinate{}};
+		world::Frame frame;
 		cedar::Vec2	 start;
 		cedar::Vec2	 end;
 	};

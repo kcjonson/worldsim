@@ -1632,7 +1632,7 @@ namespace world_sim {
 		// structure's millimetres.
 		if (chain.empty()) {
 			// No chain to read: validateModify refuses it, in any frame.
-			const world::Frame frame{world::ChunkCoordinate{}};
+			const world::Frame frame;
 			const construction::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), constructionWorld_, frame, placedItems());
 			return applyValidatedModify(target, frame, 0, validator.validateModify(target, {}, subtract, foundationBlueprint(target)));
 		}

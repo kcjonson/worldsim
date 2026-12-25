@@ -56,10 +56,11 @@ namespace {
 	// Without a free-standing inner wall group, detection is the plain bounded faces of
 	// the arrangement, unchanged: same order, rings, areas, points, and provenance.
 	void expectMatchesPlainFaces(const ConstructionWorld& world, const std::vector<RoomFace>& rooms) {
+		const world::Frame					frame = world::Frame::at(world::test::origin());
 		std::vector<geometry::InputSegment> inputs;
 		for (const WallSegment& seg : world.segments()) {
 			if (seg.state == FoundationState::Built) {
-				inputs.push_back({construction::test::millimeters(world.getVertex(seg.v0)->point), construction::test::millimeters(world.getVertex(seg.v1)->point), static_cast<std::int64_t>(seg.id)});
+				inputs.push_back({frame.millimeters(world.getVertex(seg.v0)->point), frame.millimeters(world.getVertex(seg.v1)->point), static_cast<std::int64_t>(seg.id)});
 			}
 		}
 		const geometry::HalfEdgeMesh mesh = geometry::extractFaces(geometry::buildArrangement(inputs));
@@ -72,7 +73,7 @@ namespace {
 			const RoomFace& room = rooms[roomIndex++];
 			geometry::Ring	ring;
 			for (std::size_t he : face.halfEdges) {
-				ring.push_back(mesh.vertices[mesh.halfEdges[he].origin]);
+				ring.push_back(room.frame.millimeters(frame.point(mesh.vertices[mesh.halfEdges[he].origin])));
 			}
 			std::vector<SegmentId> provenance;
 			for (std::int64_t p : face.provenance) {
@@ -82,7 +83,8 @@ namespace {
 			EXPECT_TRUE(room.holes.empty());
 			EXPECT_EQ(room.areaDoubled, face.signedAreaDoubled);
 			EXPECT_EQ(room.area, static_cast<float>(std::fabs(face.signedAreaDoubled.toDouble()) / 2.0e6));
-			EXPECT_EQ(room.representativePoint, *face.representativePoint);
+			// Each frame rounds the point to its own millimetre.
+			EXPECT_LT(world::distanceMeters(room.frame.point(room.representativePoint), frame.point(*face.representativePoint)), 0.0015);
 			EXPECT_EQ(room.boundingSegmentIds, provenance);
 		}
 		EXPECT_EQ(roomIndex, rooms.size());
@@ -322,7 +324,7 @@ TEST(RoomDetection, InnerRoomTouchingTheOuterWallAtACornerHasNoHole) {
 	expectMatchesPlainFaces(world, rooms);
 	const RoomFace* outer = roomWithRingArea(rooms, 23.0);
 	ASSERT_NE(outer, nullptr);
-	EXPECT_EQ(std::count(outer->ring.begin(), outer->ring.end(), Vec2i64{2500, 0}), 2);
+	EXPECT_EQ(std::count(outer->ring.begin(), outer->ring.end(), outer->frame.millimeters(construction::test::at({2500, 0}))), 2);
 }
 
 TEST(RoomDetection, InnerRoomSharingAWallWithTheOuterRoomHasNoHole) {
