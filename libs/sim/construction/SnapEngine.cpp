@@ -561,7 +561,7 @@ namespace construction {
 			if (foundation == nullptr) {
 				return std::nullopt;
 			}
-			std::optional<geometry::Ring> ring = inFrame(*limits.frame, foundation->ring);
+			std::optional<geometry::Ring> ring = inFrame(*limits.frame, world, *foundation);
 			if (!ring) {
 				return std::nullopt;
 			}
@@ -685,7 +685,7 @@ namespace construction {
 			const Vertex* nearest = nullptr;
 			Vec2i64		  nearestPosition;
 			for (const Vertex& vertex : world.vertices()) {
-				const std::optional<Vec2i64> position = inFrame(frame, vertex.point);
+				const std::optional<Vec2i64> position = inFrame(frame, world, vertex);
 				if (!position || (previous && *position == *previous)) {
 					continue;
 				}
@@ -830,7 +830,7 @@ namespace construction {
 			if (!world.isOnFoundation(limits.foundation, frame.point(placedPoint))) {
 				return result;
 			}
-			const std::optional<geometry::Ring> inReach = inFrame(frame, foundation->ring);
+			const std::optional<geometry::Ring> inReach = inFrame(frame, world, *foundation);
 			if (!inReach) {
 				return result;
 			}
@@ -902,7 +902,7 @@ namespace construction {
 			if (ringed.point == before.point || settled.point == ringed.point || !limits.previous || foundation == nullptr) {
 				return settled;
 			}
-			const std::optional<geometry::Ring> ring = inFrame(*limits.frame, foundation->ring);
+			const std::optional<geometry::Ring> ring = inFrame(*limits.frame, world, *foundation);
 			if (!ring) {
 				return settled;
 			}
@@ -1005,7 +1005,7 @@ namespace construction {
 				if (!readsFoundation(only, f.id)) {
 					continue;
 				}
-				const std::optional<geometry::Ring> ring = inFrame(frame, f.ring);
+				const std::optional<geometry::Ring> ring = inFrame(frame, world, f);
 				if (!ring) {
 					continue;
 				}
@@ -1030,7 +1030,7 @@ namespace construction {
 				if (!readsFoundation(only, f.id)) {
 					continue;
 				}
-				const std::optional<geometry::Ring> ring = inFrame(frame, f.ring);
+				const std::optional<geometry::Ring> ring = inFrame(frame, world, f);
 				if (!ring) {
 					continue;
 				}
@@ -1064,8 +1064,8 @@ namespace construction {
 		};
 
 		// Nothing when `frame` does not reach the foundation, which is then nowhere near the pointer.
-		std::optional<OutlineDistances> outlineDistances(const world::Frame& frame, const Foundation& foundation, Vec2d pointer) {
-			const std::optional<geometry::Ring> ring = inFrame(frame, foundation.ring);
+		std::optional<OutlineDistances> outlineDistances(const world::Frame& frame, const ConstructionWorld& world, const Foundation& foundation, Vec2d pointer) {
+			const std::optional<geometry::Ring> ring = inFrame(frame, world, foundation);
 			if (!ring) {
 				return std::nullopt;
 			}
@@ -1102,7 +1102,7 @@ namespace construction {
 		std::vector<FoundationId> inReach;
 		const world::WorldPoint	  pointerPoint = frame.point(nearestMillimeter(pointer));
 		for (const Foundation& foundation : world.foundations()) {
-			const std::optional<OutlineDistances> distances = outlineDistances(frame, foundation, toVec2d(pointer));
+			const std::optional<OutlineDistances> distances = outlineDistances(frame, world, foundation, toVec2d(pointer));
 			if (!distances) {
 				continue;
 			}
@@ -1131,7 +1131,7 @@ namespace construction {
 			if (!among.empty() && std::ranges::find(among, foundation.id) == among.end()) {
 				continue;
 			}
-			const std::optional<OutlineDistances> distances = outlineDistances(frame, foundation, toVec2d(pointer));
+			const std::optional<OutlineDistances> distances = outlineDistances(frame, world, foundation, toVec2d(pointer));
 			if (!distances) {
 				continue;
 			}
@@ -1168,7 +1168,7 @@ namespace construction {
 		float		best = radius;
 		bool		found = false;
 		for (const Vertex& v : world_->vertices()) {
-			const std::optional<Vec2i64> position = inFrame(frame_, v.point);
+			const std::optional<Vec2i64> position = inFrame(frame_, *world_, v);
 			if (!position) {
 				continue;
 			}
@@ -1432,7 +1432,7 @@ namespace construction {
 		}
 
 		if (const auto edge = nearestFoundationEdge(*world_, frame_, cursor, snapping_->edgeSnapRadiusMeters)) {
-			const geometry::Ring ring = *inFrame(frame_, world_->get(edge->foundation)->ring);
+			const geometry::Ring ring = *inFrame(frame_, *world_, *world_->get(edge->foundation));
 			SnapResult			  hit;
 			hit.kind = SnapKind::Edge;
 			buildFrom(hit, edge->foot.from, edge->foot.offsetMillimeters);
@@ -1543,7 +1543,7 @@ namespace construction {
 			.clearanceMeters = millimetersToMeters(input.minParallelClearanceMm),
 		};
 		if (const auto corner = nearestCornerOn(*world_, frame_, cursor, snapping_->vertexSnapRadiusMeters, input.wallFoundation)) {
-			const geometry::Ring ring = *inFrame(frame_, world_->get(corner->foundation)->ring);
+			const geometry::Ring ring = *inFrame(frame_, *world_, *world_->get(corner->foundation));
 			SnapResult			  hit;
 			hit.kind = SnapKind::Vertex;
 			buildOn(hit, insetMm > 0 ? outerFaceFlushCorner(ring, corner->vertexIndex, insetMm) : ring[corner->vertexIndex]);
@@ -1587,7 +1587,7 @@ namespace construction {
 		// inward by the half-thickness (outer-face-flush), and squaring is on that inset line.
 		// Near a corner the slide along the inset line stops at the inset corner.
 		if (const auto edge = nearestEdgeOn(*world_, frame_, cursor, snapping_->edgeSnapRadiusMeters, input.wallFoundation)) {
-			const geometry::Ring ring = *inFrame(frame_, world_->get(edge->foundation)->ring);
+			const geometry::Ring ring = *inFrame(frame_, *world_, *world_->get(edge->foundation));
 			const Vec2d			  edgeStart = metersOf(ring[edge->edgeIndex]);
 			const Vec2d			  edgeEnd = metersOf(ring[(edge->edgeIndex + 1) % ring.size()]);
 			Vec2d				  offset{};

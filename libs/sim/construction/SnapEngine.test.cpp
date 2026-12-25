@@ -2594,7 +2594,7 @@ TEST_F(WallRoomDrawing, WallsJoinedAlongAWallStayOnTheLineItWasDrawnAs) {
 
 				std::size_t pieces = 0;
 				for (const WallSegment& wall : built.world.segments()) {
-					if (construction::test::millimeters(wall.lineStart) != lineStart || construction::test::millimeters(wall.lineEnd) != lineEnd) {
+					if (construction::test::drawnLine(built.world, wall)[0] != lineStart || construction::test::drawnLine(built.world, wall)[1] != lineEnd) {
 						continue;
 					}
 					++pieces;
@@ -2635,7 +2635,7 @@ TEST_F(WallRoomDrawing, WallsJoinedAlongAWallStayOnTheLineItWasDrawnAs) {
 				EXPECT_FALSE(cut.takenWalls.empty()) << label << ": the cut takes the far wall";
 				for (const SegmentId taken : cut.takenWalls) {
 					const WallSegment* wall = built.world.getSegment(taken);
-					EXPECT_FALSE(construction::test::millimeters(wall->lineStart) == lineStart && construction::test::millimeters(wall->lineEnd) == lineEnd) << label << ": the cut takes a piece of the joined wall";
+					EXPECT_FALSE(construction::test::drawnLine(built.world, *wall)[0] == lineStart && construction::test::drawnLine(built.world, *wall)[1] == lineEnd) << label << ": the cut takes a piece of the joined wall";
 				}
 			}
 		}

@@ -64,7 +64,7 @@ TEST(ConstructionValidator, GoodSquareCommits) {
 	ConstraintConfig	  cfg = defaults();
 	ConstructionWorld	  world;
 	ConstructionValidator validator(cfg, world, construction::test::landingFrame());
-	EXPECT_TRUE(validator.validateRing(snap_test::stored(squareRing())).ok());
+	EXPECT_TRUE(validator.validateRing(snap_test::stored(squareRing()), "Wood").ok());
 }
 
 // Non-square rings are first-class: the tools draw freeform polygons (3+ points),
@@ -76,7 +76,7 @@ TEST(ConstructionValidator, AcceptsTriangle) {
 	ConstructionValidator validator(cfg, world, construction::test::landingFrame());
 	// Equilateral-ish triangle, ~10 m base: corners ~60 deg, area well above 4 m^2.
 	std::vector<Vec2> triangle = {{0.0F, 0.0F}, {10.0F, 0.0F}, {5.0F, 8.66F}};
-	EXPECT_TRUE(validator.validateRing(snap_test::stored(triangle)).ok());
+	EXPECT_TRUE(validator.validateRing(snap_test::stored(triangle), "Wood").ok());
 }
 
 TEST(ConstructionValidator, AcceptsPentagon) {
@@ -89,7 +89,7 @@ TEST(ConstructionValidator, AcceptsPentagon) {
 		const float angle = static_cast<float>(i) * (2.0F * 3.14159265F / 5.0F) - 3.14159265F / 2.0F;
 		pentagon.push_back({6.0F * std::cos(angle), 6.0F * std::sin(angle)});
 	}
-	EXPECT_TRUE(validator.validateRing(snap_test::stored(pentagon)).ok());
+	EXPECT_TRUE(validator.validateRing(snap_test::stored(pentagon), "Wood").ok());
 }
 
 TEST(ConstructionValidator, AcceptsConcaveLShape) {
@@ -99,7 +99,7 @@ TEST(ConstructionValidator, AcceptsConcaveLShape) {
 	// L-shape with a 90 deg concave (reflex-interior) notch. Simple, no self-cross,
 	// every corner >= 30 deg, opposite faces > 1 m apart.
 	std::vector<Vec2> lshape = {{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 3.0F}, {3.0F, 3.0F}, {3.0F, 8.0F}, {0.0F, 8.0F}};
-	EXPECT_TRUE(validator.validateRing(snap_test::stored(lshape)).ok());
+	EXPECT_TRUE(validator.validateRing(snap_test::stored(lshape), "Wood").ok());
 }
 
 TEST(ConstructionValidator, RejectsTooFewPoints) {
@@ -107,7 +107,7 @@ TEST(ConstructionValidator, RejectsTooFewPoints) {
 	ConstructionWorld	  world;
 	ConstructionValidator validator(cfg, world, construction::test::landingFrame());
 	std::vector<Vec2>	  two = {{0.0F, 0.0F}, {5.0F, 0.0F}};
-	EXPECT_EQ(validator.validateRing(snap_test::stored(two)).code, ValidationCode::TooFewPoints);
+	EXPECT_EQ(validator.validateRing(snap_test::stored(two), "Wood").code, ValidationCode::TooFewPoints);
 }
 
 TEST(ConstructionValidator, RejectsVerticesTooClose) {
@@ -137,7 +137,7 @@ TEST(ConstructionValidator, RejectsSelfIntersection) {
 	ConstructionValidator validator(cfg, world, construction::test::landingFrame());
 	// Bowtie: the closing edges cross.
 	std::vector<Vec2> bowtie = {{0.0F, 0.0F}, {5.0F, 5.0F}, {5.0F, 0.0F}, {0.0F, 5.0F}};
-	EXPECT_EQ(validator.validateRing(snap_test::stored(bowtie)).code, ValidationCode::SelfIntersects);
+	EXPECT_EQ(validator.validateRing(snap_test::stored(bowtie), "Wood").code, ValidationCode::SelfIntersects);
 }
 
 TEST(ConstructionValidator, RejectsAreaTooSmall) {
@@ -147,7 +147,7 @@ TEST(ConstructionValidator, RejectsAreaTooSmall) {
 	// 1.9x1.9 m square = 3.61 m^2, below the 4 m^2 floor, but with opposite edges
 	// 1.9 m apart (clears the 1.0 m segment clearance) so area is the live reason.
 	std::vector<Vec2> tiny = {{0.0F, 0.0F}, {1.9F, 0.0F}, {1.9F, 1.9F}, {0.0F, 1.9F}};
-	EXPECT_EQ(validator.validateRing(snap_test::stored(tiny)).code, ValidationCode::AreaTooSmall);
+	EXPECT_EQ(validator.validateRing(snap_test::stored(tiny), "Wood").code, ValidationCode::AreaTooSmall);
 }
 
 TEST(ConstructionValidator, RejectsTooManyPoints) {
@@ -170,7 +170,7 @@ TEST(ConstructionValidator, RejectsOverlapWithCommitted) {
 	ConstructionValidator validator(cfg, world, construction::test::landingFrame());
 	// A square overlapping the committed one's interior.
 	std::vector<Vec2> overlapping = {{2.0F, 2.0F}, {7.0F, 2.0F}, {7.0F, 7.0F}, {2.0F, 7.0F}};
-	EXPECT_EQ(validator.validateRing(snap_test::stored(overlapping)).code, ValidationCode::OverlapsExisting);
+	EXPECT_EQ(validator.validateRing(snap_test::stored(overlapping), "Wood").code, ValidationCode::OverlapsExisting);
 }
 
 TEST(ConstructionValidator, EdgeClearanceAtThresholdPasses) {
@@ -181,7 +181,7 @@ TEST(ConstructionValidator, EdgeClearanceAtThresholdPasses) {
 	// equal to segmentClearance. Strict-< clearance must permit the at-threshold
 	// gap (area 5.0 m^2 clears the floor, every edge >= 0.5 m spacing).
 	std::vector<Vec2> atThreshold = {{0.0F, 0.0F}, {5.0F, 0.0F}, {5.0F, 1.0F}, {0.0F, 1.0F}};
-	EXPECT_TRUE(validator.validateRing(snap_test::stored(atThreshold)).ok());
+	EXPECT_TRUE(validator.validateRing(snap_test::stored(atThreshold), "Wood").ok());
 }
 
 TEST(ConstructionValidator, EdgeClearanceJustBelowThresholdFails) {
@@ -190,7 +190,7 @@ TEST(ConstructionValidator, EdgeClearanceJustBelowThresholdFails) {
 	ConstructionValidator validator(cfg, world, construction::test::landingFrame());
 	// One mm closer than the threshold (0.999 m gap): edge clearance must reject.
 	std::vector<Vec2> tooClose = {{0.0F, 0.0F}, {5.0F, 0.0F}, {5.0F, 0.999F}, {0.0F, 0.999F}};
-	EXPECT_EQ(validator.validateRing(snap_test::stored(tooClose)).code, ValidationCode::EdgeClearanceTooSmall);
+	EXPECT_EQ(validator.validateRing(snap_test::stored(tooClose), "Wood").code, ValidationCode::EdgeClearanceTooSmall);
 }
 
 // --- Snap-to-close routing (the foundation tool's dead-zone fix) -----------
@@ -208,7 +208,7 @@ TEST(ConstructionValidator, SlightlyLongSquareClosesClean) {
 	// vs the 5.0 m bottom): still a clean closed quad -- right-ish angles, edges far
 	// apart, area ~26 m^2.
 	std::vector<Vec2> imperfect = {{0.0F, 0.0F}, {5.0F, 0.0F}, {5.3F, 5.0F}, {0.0F, 5.0F}};
-	EXPECT_TRUE(validator.validateRing(snap_test::stored(imperfect)).ok());
+	EXPECT_TRUE(validator.validateRing(snap_test::stored(imperfect), "Wood").ok());
 }
 
 TEST(ConstructionValidator, NearOriginClosingVertexStillRejectedAsOpenChain) {
@@ -232,7 +232,7 @@ TEST(ConstructionValidator, DisjointFoundationOk) {
 	ConstructionValidator validator(cfg, world, construction::test::landingFrame());
 	// A square well clear of the first one.
 	std::vector<Vec2> far = {{20.0F, 20.0F}, {25.0F, 20.0F}, {25.0F, 25.0F}, {20.0F, 25.0F}};
-	EXPECT_TRUE(validator.validateRing(snap_test::stored(far)).ok());
+	EXPECT_TRUE(validator.validateRing(snap_test::stored(far), "Wood").ok());
 }
 
 // --- Wall validation ------------------------------------------------------
@@ -524,8 +524,8 @@ TEST(ConstructionValidator, AShapeAcrossAJoinLineIsRefused) {
 			const std::int64_t bottom = low ? inward : world::kChunkMillimeters - inward - 5000;
 			return geometry::Ring{{0, bottom}, {5000, bottom}, {5000, bottom + 5000}, {0, bottom + 5000}};
 		};
-		EXPECT_TRUE(validator.validateRing(square(1)).ok());
-		EXPECT_EQ(validator.validateRing(square(-1)).code, ValidationCode::CrossesJoinLine);
+		EXPECT_TRUE(validator.validateRing(square(1), "Wood").ok());
+		EXPECT_EQ(validator.validateRing(square(-1), "Wood").code, ValidationCode::CrossesJoinLine);
 		const geometry::Ring inside{{0, square(1000).front().y}};
 		const std::int64_t	 pastTheLine = low ? -1 : world::kChunkMillimeters + 1;
 		EXPECT_EQ(validator.validatePoint(inside, {5000, pastTheLine}).code, ValidationCode::CrossesJoinLine);
@@ -2168,7 +2168,7 @@ TEST(ConstructionValidator, FoundationValidationUnchangedWithWalls) {
 	ConstructionValidator validator(cfg, world, construction::test::landingFrame());
 	// A disjoint square still validates clean.
 	std::vector<Vec2> far = {{20.0F, 20.0F}, {25.0F, 20.0F}, {25.0F, 25.0F}, {20.0F, 25.0F}};
-	EXPECT_TRUE(validator.validateRing(snap_test::stored(far)).ok());
+	EXPECT_TRUE(validator.validateRing(snap_test::stored(far), "Wood").ok());
 	// And a good in-progress foundation point still passes.
 	std::vector<Vec2> chain = {{20.0F, 20.0F}, {25.0F, 20.0F}};
 	EXPECT_TRUE(validator.validatePoint(snap_test::stored(chain), snap_test::stored({25.0F, 25.0F})).ok());
@@ -2183,7 +2183,7 @@ TEST(ConstructionValidator, FoundationTooCloseToAnotherRejected) {
 
 	ConstructionValidator validator(cfg, world, construction::test::landingFrame());
 	std::vector<Vec2>	  sliver = {{5.3F, 0.0F}, {10.0F, 0.0F}, {10.0F, 5.0F}, {5.3F, 5.0F}};
-	EXPECT_EQ(validator.validateRing(snap_test::stored(sliver)).code, ValidationCode::TooCloseToFoundation);
+	EXPECT_EQ(validator.validateRing(snap_test::stored(sliver), "Wood").code, ValidationCode::TooCloseToFoundation);
 }
 
 TEST(ConstructionValidator, FoundationSnappedEdgeToEdgeOk) {
@@ -2193,9 +2193,9 @@ TEST(ConstructionValidator, FoundationSnappedEdgeToEdgeOk) {
 
 	ConstructionValidator validator(cfg, world, construction::test::landingFrame());
 	std::vector<Vec2>	  adjacent = {{5.0F, 0.0F}, {10.0F, 0.0F}, {10.0F, 5.0F}, {5.0F, 5.0F}};
-	EXPECT_TRUE(validator.validateRing(snap_test::stored(adjacent)).ok());
+	EXPECT_TRUE(validator.validateRing(snap_test::stored(adjacent), "Wood").ok());
 	std::vector<Vec2> clear = {{5.7F, 0.0F}, {10.0F, 0.0F}, {10.0F, 5.0F}, {5.7F, 5.0F}};
-	EXPECT_TRUE(validator.validateRing(snap_test::stored(clear)).ok());
+	EXPECT_TRUE(validator.validateRing(snap_test::stored(clear), "Wood").ok());
 }
 
 TEST(ConstructionValidator, TouchingOneLegDoesNotExcuseASliverAtTheOther) {
@@ -2208,10 +2208,10 @@ TEST(ConstructionValidator, TouchingOneLegDoesNotExcuseASliverAtTheOther) {
 	ConstructionValidator validator(cfg, world, construction::test::landingFrame());
 	// Flush against the notch's vertical leg, 0.3 m off its horizontal one.
 	std::vector<Vec2> inNotch = {{4.0F, 4.3F}, {9.0F, 4.3F}, {9.0F, 9.0F}, {4.0F, 9.0F}};
-	EXPECT_EQ(validator.validateRing(snap_test::stored(inNotch)).code, ValidationCode::TooCloseToFoundation);
+	EXPECT_EQ(validator.validateRing(snap_test::stored(inNotch), "Wood").code, ValidationCode::TooCloseToFoundation);
 	// Flush against both legs is fine.
 	std::vector<Vec2> fitted = {{4.0F, 4.0F}, {9.0F, 4.0F}, {9.0F, 9.0F}, {4.0F, 9.0F}};
-	EXPECT_TRUE(validator.validateRing(snap_test::stored(fitted)).ok());
+	EXPECT_TRUE(validator.validateRing(snap_test::stored(fitted), "Wood").ok());
 }
 
 TEST(ConstructionValidator, SharedEdgeThatAnglesAwayOk) {
@@ -2223,7 +2223,7 @@ TEST(ConstructionValidator, SharedEdgeThatAnglesAwayOk) {
 	// Shares x = 5 from y 0 to 3 with the 5x5 square, then leaves it at an angle.
 	// The vertex at the end of the shared run touches; nothing else comes close.
 	std::vector<Vec2> angled = {{5.0F, 0.0F}, {10.0F, 0.0F}, {10.0F, 6.0F}, {7.0F, 6.0F}, {5.0F, 3.0F}};
-	EXPECT_TRUE(validator.validateRing(snap_test::stored(angled)).ok());
+	EXPECT_TRUE(validator.validateRing(snap_test::stored(angled), "Wood").ok());
 }
 
 // --- Foundation Modify ----------------------------------------------------
@@ -2376,10 +2376,10 @@ TEST_F(FoundationModifyValidation, APartBeingRemovedTakesNothingNew) {
 	EXPECT_TRUE(validator.validateWallSegment(snap_test::stored({6.9F, 0.5F}), snap_test::stored({6.9F, 3.5F}), *standard, target).ok()) << "its face on the cut line";
 	EXPECT_EQ(validationReason(ValidationCode::BeingRemoved), "being removed");
 
-	EXPECT_EQ(validator.validateRing(snap_test::stored(rect(10.0F, 0.0F, 13.0F, 3.0F))).code, ValidationCode::BeingRemoved) << "against the part's side";
-	EXPECT_EQ(validator.validateRing(snap_test::stored(rect(7.0F, -3.0F, 10.0F, 0.0F))).code, ValidationCode::BeingRemoved) << "below the part";
-	EXPECT_TRUE(validator.validateRing(snap_test::stored(rect(10.0F, 4.0F, 13.0F, 7.0F))).ok()) << "against the kept part, touching the cut's end";
-	EXPECT_TRUE(validator.validateRing(snap_test::stored(rect(0.0F, -3.0F, 7.0F, 0.0F))).ok()) << "below the kept part, touching the cut's other end";
+	EXPECT_EQ(validator.validateRing(snap_test::stored(rect(10.0F, 0.0F, 13.0F, 3.0F)), "Wood").code, ValidationCode::BeingRemoved) << "against the part's side";
+	EXPECT_EQ(validator.validateRing(snap_test::stored(rect(7.0F, -3.0F, 10.0F, 0.0F)), "Wood").code, ValidationCode::BeingRemoved) << "below the part";
+	EXPECT_TRUE(validator.validateRing(snap_test::stored(rect(10.0F, 4.0F, 13.0F, 7.0F)), "Wood").ok()) << "against the kept part, touching the cut's end";
+	EXPECT_TRUE(validator.validateRing(snap_test::stored(rect(0.0F, -3.0F, 7.0F, 0.0F)), "Wood").ok()) << "below the kept part, touching the cut's other end";
 }
 
 // A neighbour already flush against the part keeps that touch: a change on its far side is fine, and only a new touch
@@ -2479,7 +2479,7 @@ TEST_F(FoundationModifyValidation, AWallOffItsFoundationAfterARemovalIsTakenByAn
 	ASSERT_TRUE(addition.ok()) << validationReason(addition.validation.code);
 	const FoundationId extension = world.commitExtension(target, construction::test::points(addition.piece)).id;
 	world.setState(extension, FoundationState::Built);
-	ASSERT_EQ(world.mergeExtension(extension), CommitStatus::Ok);
+	ASSERT_EQ(world.mergeTouching({}).floors.size(), 1U);
 	EXPECT_FALSE(bandContainedInRing(geometry::quantize({6.1F, 0.5F}), geometry::quantize({6.1F, 4.9F}), 100, construction::test::millimeters(world.get(target)->ring)))
 		<< "y 0.5 to 1 is still off the floor";
 	EXPECT_TRUE(validator.validateWallSegment(snap_test::stored({7.5F, 1.5F}), snap_test::stored({7.5F, 4.5F}), *standard, target).ok()) << "the re-added floor takes a wall";
@@ -2513,7 +2513,7 @@ TEST_F(FoundationModifyValidation, ABuiltAdditionIsAnExtensionThatMergesIntoTheO
 	const auto extension = world.commitExtension(target, construction::test::points(result.piece));
 	ASSERT_TRUE(extension.ok());
 	world.setState(extension.id, FoundationState::Built);
-	ASSERT_EQ(world.mergeExtension(extension.id), CommitStatus::Ok);
+	ASSERT_EQ(world.mergeTouching({}).floors.size(), 1U);
 	EXPECT_NEAR(world.areaSquareMeters(target), 124.0, 1e-3);
 	const geometry::Ring& merged = construction::test::millimeters(world.get(target)->ring);
 	EXPECT_EQ(merged.size(), 8U);
@@ -2541,7 +2541,7 @@ TEST_F(FoundationModifyValidation, AnExtensionOnASlantedEdgeMergesWithTheTargetU
 	ASSERT_TRUE(extension.ok());
 	EXPECT_EQ(construction::test::millimeters(world.get(slanted.id)->ring), before);
 	world.setState(extension.id, FoundationState::Built);
-	ASSERT_EQ(world.mergeExtension(extension.id), CommitStatus::Ok);
+	ASSERT_EQ(world.mergeTouching({}).floors.size(), 1U);
 	EXPECT_NEAR(world.areaSquareMeters(slanted.id), areaOf(result.outline), 1e-2);
 }
 

@@ -155,7 +155,7 @@ namespace world_sim {
 			if (reason.empty()) {
 				if (const std::string material = foundationMaterialRefusal("Wood"); !material.empty()) {
 					reason = "foundation: " + material;
-				} else if (const construction::ValidationResult ring = validator.validateRing(frame.millimeters(pointsOf(frame, building.footprint))); !ring.ok()) {
+				} else if (const construction::ValidationResult ring = validator.validateRing(frame.millimeters(pointsOf(frame, building.footprint)), "Wood"); !ring.ok()) {
 					reason = "foundation: " + construction::validationReason(ring.code);
 				}
 			}
@@ -209,7 +209,7 @@ namespace world_sim {
 			}
 			const std::string&					 doorThickness = registry.defaultOpeningThickness();
 			const construction::ValidationResult door =
-				validator.validateOpening(southWall, 0.5F, doorType->name, doorType->material, doorThickness);
+				validator.validateNewOpening(southWall, 0.5F, doorType->name, doorType->material, doorThickness);
 			if (!door.ok()) {
 				return stop(building, "its door was refused: " + construction::validationReason(door.code));
 			}

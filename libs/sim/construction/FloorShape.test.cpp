@@ -65,8 +65,8 @@ namespace {
 		return std::min(apart, 180.0 - apart);
 	}
 
-	FoundationId place(ConstructionWorld& world, const Ring& ring, FoundationState state = FoundationState::Built) {
-		const construction::CommitResult result = world.commitFoundation(construction::test::points(ring), "Wood");
+	FoundationId place(ConstructionWorld& world, const Ring& ring, FoundationState state = FoundationState::Built, const std::string& material = "Wood") {
+		const construction::CommitResult result = world.commitFoundation(construction::test::points(ring), material);
 		EXPECT_TRUE(result.ok());
 		world.setState(result.id, state);
 		return result.id;
@@ -126,7 +126,7 @@ namespace {
 		// The pair is still one the player may place: the corner touches, so it is no sliver.
 		const assets::ConstraintConfig			   constraints;
 		const construction::ConstructionValidator validator(constraints, world, construction::test::landingFrame());
-		EXPECT_TRUE(validator.validateRing(construction::snap_test::stored({{4.0F, 4.0F}, {8.0F, 4.0F}, {8.0F, 8.0F}, {4.0F, 8.0F}})).ok());
+		EXPECT_TRUE(validator.validateRing(construction::snap_test::stored({{4.0F, 4.0F}, {8.0F, 4.0F}, {8.0F, 8.0F}, {4.0F, 8.0F}}), "Wood").ok());
 		place(world, second);
 		EXPECT_EQ(construction::floorGroups(world, construction::piecesInReach(world, construction::test::landingFrame()), kFaceReachMm).size(), 2U);
 	}
@@ -146,8 +146,9 @@ namespace {
 	TEST(FloorShape, CourtyardIsOneGroupWithAHole) {
 		const std::vector<Ring> rings{box(0, 0, 12000, 4000), box(0, 8000, 12000, 12000), box(0, 4000, 4000, 8000), box(8000, 4000, 12000, 8000)};
 		ConstructionWorld		world;
+		// The last of another material: one material closing round ground is refused.
 		for (const Ring& ring : rings) {
-			place(world, ring);
+			place(world, ring, FoundationState::Built, &ring == &rings.back() ? "Stone" : "Wood");
 		}
 		const std::vector<FloorGroup> groups = construction::floorGroups(world, construction::piecesInReach(world, construction::test::landingFrame()), kFaceReachMm);
 		ASSERT_EQ(groups.size(), 1U);
@@ -166,10 +167,10 @@ namespace {
 	}
 
 	TEST(FloorShape, DevPairCloseButApart) {
-		// 0.02 m apart, as only the dev verb places them: two floors, each in reach of the other's faces.
+		// 0.06 m apart, as only the dev verb places them: two floors, each in reach of the other's faces.
 		ConstructionWorld world;
 		const FoundationId north = place(world, box(0, 0, 4000, 4000));
-		const FoundationId south = place(world, box(0, 4020, 4000, 8000));
+		const FoundationId south = place(world, box(0, 4060, 4000, 8000));
 		const std::vector<FloorGroup> groups = construction::floorGroups(world, construction::piecesInReach(world, construction::test::landingFrame()), kFaceReachMm);
 		ASSERT_EQ(groups.size(), 2U);
 		EXPECT_EQ(groups[0].members[0].id, north);

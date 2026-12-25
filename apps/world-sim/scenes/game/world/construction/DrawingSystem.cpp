@@ -16,6 +16,7 @@
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/StructureHealth.h>
 #include <ecs/ChunkHolding.h>
+#include <ecs/WorldSource.h>
 #include <ecs/EntityPosition.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/ConstructionSystem.h>
@@ -290,7 +291,7 @@ namespace world_sim {
 		// gate, which checks only the ground an addition adds (its piece).
 		if (activeTool_ == ToolKind::FoundationModify) {
 			const auto*							 target = constructionWorld_.get(modifyTarget_);
-			const std::optional<geometry::Ring> ring = target != nullptr ? ec::inFrame(frame_, target->ring) : std::nullopt;
+			const std::optional<geometry::Ring> ring = target != nullptr ? ec::inFrame(frame_, constructionWorld_, *target) : std::nullopt;
 			if (ring && geometry::pointInPolygon(ec::nearestMillimeter(p), *ring) != geometry::PointInPolygon::Outside) {
 				return true;
 			}
@@ -332,7 +333,7 @@ namespace world_sim {
 	std::optional<cedar::Vec2> DrawingSystem::followPointer(world::WorldPoint pointer) {
 		const bool gesture = !points_.empty() || rectangleGesture_.pending();
 		if (!gesture) {
-			const world::Frame at = world::Frame::at(pointer);
+			const world::Frame at = constructionWorld_.frameAt(pointer);
 			if (!(at == frame_)) {
 				frame_ = at;
 				snapMemoValid_ = false;
@@ -838,8 +839,10 @@ namespace world_sim {
 			snapMemoRectangleLabel_.clear();
 			if (!points_.empty()) {
 				if (const std::optional<construction::RectangleShape> rectangle = construction::rectangleFromCorners(*firstCorner, corner.placed)) {
-					snapMemoRectangleCorners_ = ec::metersFloatOf(rectangle->ring);
-					snapMemoRectangleLabel_ = rectangle->label;
+					const construction::RectangleShape beside =
+						construction::rectangleBeside(constructionWorld_, frame_, *rectangle, /*turns=*/!freeform);
+					snapMemoRectangleCorners_ = ec::metersFloatOf(beside.ring);
+					snapMemoRectangleLabel_ = beside.label;
 				}
 			}
 		}
@@ -1026,7 +1029,7 @@ namespace world_sim {
 		}
 		const char* title = activeTool_ == ToolKind::FoundationRectangle ? "Cannot place" : "Cannot close";
 		const construction::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), constructionWorld_, frame_);
-		const construction::ValidationResult	  ring = validator.validateRing(ec::nearestMillimeters(closingShape()));
+		const construction::ValidationResult	  ring = validator.validateRing(ec::nearestMillimeters(closingShape()), activeMaterial_);
 		snapMemoClosedShape_ = ring.ok() ? CloseVerdict{} : refusedClose(title, construction::validationReason(ring.code));
 		return *snapMemoClosedShape_;
 	}
@@ -1146,7 +1149,7 @@ namespace world_sim {
 			return;
 		}
 
-		const auto commit = constructionWorld_.commitFoundation(frame_.ring(ec::nearestMillimeters(closingShape())), activeMaterial_);
+		const auto commit = constructionWorld_.commitFoundation(frame_, ec::nearestMillimeters(closingShape()), activeMaterial_);
 		if (!commit.ok()) {
 			// The structural/overlap reject path: surface it plainly. The validator
 			// already gates most of these, so this catches the rare race / rounding.
@@ -1170,8 +1173,11 @@ namespace world_sim {
 		clearRectangle();
 	}
 
-	const std::vector<cedar::Vec2>& DrawingSystem::closingShape() const {
-		return activeTool_ == ToolKind::FoundationRectangle ? rectangleCorners_ : points_;
+	std::vector<cedar::Vec2> DrawingSystem::closingShape() const {
+		if (activeTool_ == ToolKind::FoundationRectangle) {
+			return rectangleCorners_;
+		}
+		return ec::metersFloatOf(constructionWorld_.fitted(frame_, ec::nearestMillimeters(points_)));
 	}
 
 	ecs::EntityID DrawingSystem::spawnBlueprintEntity(ec::FoundationId id) {
@@ -1320,7 +1326,7 @@ namespace world_sim {
 
 		// The remainder keeps exactly what sizeFoundation gives its outline; the order holds the rest, so the
 		// target's teardown later and the order's salvage now refund each share once.
-		const auto				remainderArea = static_cast<float>(geometry::signedAreaSquareMeters(ec::ringFrame(removal->outline).millimeters(removal->outline)));
+		const auto				remainderArea = static_cast<float>(geometry::signedAreaSquareMeters(removal->outlineMillimeters));
 		const FoundationSizing	remainder = sizeFoundation(remainderArea, target->material);
 		ecs::StructureBlueprint order;
 		order.phase = ecs::StructureBlueprint::BuildPhase::Complete;
@@ -1622,15 +1628,16 @@ namespace world_sim {
 
 	DrawingSystem::FoundationModifyOutcome
 	DrawingSystem::applyModify(ec::FoundationId target, const std::vector<world::WorldPoint>& chain, bool subtract) {
-		// The two ends land on the target as the tool lands them, once, and the chain is judged in millimetres, in a
-		// frame at its first point (the tool's frame follows its pointer).
+		// The two ends land on the target as the tool lands them, once, and the chain is judged in the target's
+		// structure's millimetres.
 		if (chain.empty()) {
 			// No chain to read: validateModify refuses it, in any frame.
 			const world::Frame frame{world::ChunkCoordinate{}};
 			const construction::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), constructionWorld_, frame, placedItems());
 			return applyValidatedModify(target, frame, 0, validator.validateModify(target, {}, subtract, foundationBlueprint(target)));
 		}
-		const world::Frame frame = world::Frame::at(chain.front());
+		const auto*		   edited = constructionWorld_.get(target);
+		const world::Frame frame = edited != nullptr ? constructionWorld_.structureFrame(edited->structure) : constructionWorld_.frameAt(chain.front());
 		geometry::Ring	   chainMm;
 		chainMm.reserve(chain.size());
 		for (const world::WorldPoint& point : chain) {
@@ -1663,7 +1670,7 @@ namespace world_sim {
 		const auto* foundation = constructionWorld_.get(target);
 		if (foundation->state == ec::FoundationState::Built && result.subtract) {
 			// The built outline stays as it is until the order's floor work is done.
-			const ec::RemovalCommitResult removal = constructionWorld_.commitRemoval(target, frame.ring(result.piece), frame.ring(result.outline));
+			const ec::RemovalCommitResult removal = constructionWorld_.commitRemoval(target, frame, result.piece, result.outline);
 			if (!removal.ok()) {
 				outcome.reason = removalRefusal(removal.status);
 				return outcome;
@@ -1679,7 +1686,7 @@ namespace world_sim {
 			takeDownWalls(result);
 		} else if (foundation->state == ec::FoundationState::Built) {
 			// The built outline stays as it is; the merge finds the stretch the piece shares with it.
-			const ec::CommitResult extension = constructionWorld_.commitExtension(target, frame.ring(result.piece));
+			const ec::CommitResult extension = constructionWorld_.commitExtension(target, frame, result.piece);
 			if (!extension.ok()) {
 				outcome.reason = "extension rejected";
 				return outcome;
@@ -1688,7 +1695,7 @@ namespace world_sim {
 			outcome.entity = spawnBlueprintEntity(extension.id);
 		} else {
 			const float areaBefore = constructionWorld_.areaSquareMeters(target);
-			if (constructionWorld_.reshapeFoundation(target, frame.ring(result.outline)) != ec::CommitStatus::Ok) {
+			if (constructionWorld_.reshapeFoundation(target, frame, result.outline) != ec::CommitStatus::Ok) {
 				outcome.reason = "modify rejected";
 				return outcome;
 			}
@@ -1715,62 +1722,176 @@ namespace world_sim {
 		return outcome;
 	}
 
-	ecs::EntityID DrawingSystem::mergeExtension(ec::FoundationId extensionId) {
-		const auto* extension = constructionWorld_.get(extensionId);
-		if (extension == nullptr) {
-			return ecs::kInvalidEntity;
+	void DrawingSystem::mergeTouchingFloors() {
+		if (ecsWorld_ == nullptr) {
+			return;
 		}
-		const ec::FoundationId targetId = extension->mergeTarget;
-		const ecs::EntityID	   extensionEntity = extension->entity;
-		const auto*			   target = constructionWorld_.get(targetId);
-		if (target == nullptr) {
-			return ecs::kInvalidEntity;
+		// An order withdrawn moves no version, and frees a floor to merge.
+		std::size_t ordered = 0;
+		for (auto [entity, structure, blueprint] : ecsWorld_->view<ecs::Structure, ecs::StructureBlueprint>()) {
+			ordered += blueprint.demolishing ? 1U : 0U;
 		}
-		const ecs::EntityID targetEntity = target->entity;
-
-		const ec::CommitStatus status = constructionWorld_.mergeExtension(extensionId);
-		if (status != ec::CommitStatus::Ok) {
-			LOG_ERROR(
-				Game,
-				"Extension #%llu failed to merge into #%llu (status %d)",
-				static_cast<unsigned long long>(extensionId),
-				static_cast<unsigned long long>(targetId),
-				static_cast<int>(status)
-			);
-			return ecs::kInvalidEntity;
+		if (const MergeState now{constructionWorld_.version(), ordered}; now == mergedAt_) {
+			return;
 		}
-
-		// The merged foundation owns what both halves cost and did, so demolishing it
-		// refunds and un-builds the whole thing.
-		if (ecsWorld_ != nullptr) {
-			auto*		targetBp = ecsWorld_->getComponent<ecs::StructureBlueprint>(targetEntity);
-			const auto* extensionBp = ecsWorld_->getComponent<ecs::StructureBlueprint>(extensionEntity);
-			if (targetBp != nullptr && extensionBp != nullptr) {
-				addManifest(targetBp->required, extensionBp->required);
-				addManifest(targetBp->delivered, extensionBp->delivered);
-				targetBp->workTotal += extensionBp->workTotal;
-				targetBp->workDone += extensionBp->workDone;
+		const auto orderedDown = [this](ecs::EntityID entity) {
+			const auto* blueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(entity);
+			return blueprint != nullptr && blueprint->demolishing;
+		};
+		const auto siteOf = [](const ec::WallSegment& wall) { return wall.entity != ecs::kInvalidEntity ? wall.entity : wall.splitFrom; };
+		const ec::Merged merged = constructionWorld_.mergeTouching({
+			.floorOrderedDown = [&orderedDown](const ec::Foundation& floor) { return orderedDown(floor.entity); },
+			.wallOrderedDown = [&](const ec::WallSegment& wall) { return orderedDown(siteOf(wall)); },
+			// Half for the materials brought and half for the work, which starts once they are all there.
+			.wallProgress =
+				[&](const ec::WallSegment& wall) {
+					const auto* blueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(siteOf(wall));
+					if (blueprint == nullptr) {
+						return 0.0;
+					}
+					double brought = 0.0;
+					double needed = 0.0;
+					for (const auto& [defName, quantity] : blueprint->required) {
+						needed += static_cast<double>(quantity);
+						brought += static_cast<double>(quantity - blueprint->remaining(defName));
+					}
+					return ((needed > 0.0 ? brought / needed : 0.0) + static_cast<double>(blueprint->progress())) * 0.5;
+				},
+		});
+		if (!merged.empty()) {
+			for (const ec::FloorMerge& floors : merged.floors) {
+				takeOverFloor(floors);
 			}
-			auto*		targetHp = ecsWorld_->getComponent<ecs::StructureHealth>(targetEntity);
-			const auto* extensionHp = ecsWorld_->getComponent<ecs::StructureHealth>(extensionEntity);
-			if (targetHp != nullptr && extensionHp != nullptr) {
-				targetHp->hp += extensionHp->hp;
-				targetHp->maxHp += extensionHp->maxHp;
+			for (const ec::WallHandover& handover : merged.handovers) {
+				takeOverWall(handover);
 			}
-			if (ecsWorld_->hasComponent<ecs::Location>(targetEntity)) {
-				const world::PointRing& merged = constructionWorld_.get(targetId)->ring;
-				ecs::placeStructure(*ecsWorld_, targetEntity, sitePosition(merged), merged, ecs::siteScanReachMeters());
+			reconcileSegmentEntities();
+			// A short piece the merge put in cost nobody anything, so it gives nothing back.
+			for (const ec::SegmentId id : merged.links) {
+				const ec::WallSegment* link = constructionWorld_.getSegment(id);
+				if (link != nullptr && ec::isBuilt(*link)) {
+					auto* blueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(link->entity);
+					blueprint->required.clear();
+					blueprint->delivered.clear();
+				}
+			}
+			for (const ec::WallSegment& wall : constructionWorld_.segments()) {
+				placeWallEntity(wall);
+			}
+			auto* constructionSystem = ecsWorld_->tryGetSystem<ecs::ConstructionSystem>();
+			for (const ec::SegmentId id : merged.finished) {
+				const ec::WallSegment* piece = constructionWorld_.getSegment(id);
+				if (piece == nullptr) {
+					continue;
+				}
+				auto* blueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(piece->entity);
+				blueprint->required.clear();
+				blueprint->workDone = blueprint->workTotal;
+				blueprint->phase = ecs::StructureBlueprint::BuildPhase::Complete;
+				if (const auto* position = ecsWorld_->getComponent<ecs::Location>(piece->entity); position != nullptr && constructionSystem != nullptr) {
+					constructionSystem->dropDeliveredBeyondRequired(piece->entity, position->point);
+				}
+			}
+			if (callbacks_.onMerged) {
+				callbacks_.onMerged(merged);
 			}
 		}
+		mergedAt_ = {constructionWorld_.version(), ordered};
+	}
 
+	void DrawingSystem::takeOverFloor(const ec::FloorMerge& floors) {
+		for (ec::FoundationId* const held : {&modifyTarget_, &wallHost_, &wallPointHost_, &snapMemoWallPointHost_}) {
+			if (*held == floors.from) {
+				*held = floors.into;
+			}
+		}
+		// The one foundation owns what the two cost and did, so demolishing it refunds and un-builds the whole thing.
+		auto*		blueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(floors.intoEntity);
+		const auto* fromBlueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(floors.fromEntity);
+		if (blueprint != nullptr && fromBlueprint != nullptr) {
+			addManifest(blueprint->required, fromBlueprint->required);
+			addManifest(blueprint->delivered, fromBlueprint->delivered);
+			blueprint->workTotal += fromBlueprint->workTotal;
+			blueprint->workDone += fromBlueprint->workDone;
+		}
+		auto*		health = ecsWorld_->getComponent<ecs::StructureHealth>(floors.intoEntity);
+		const auto* fromHealth = ecsWorld_->getComponent<ecs::StructureHealth>(floors.fromEntity);
+		if (health != nullptr && fromHealth != nullptr) {
+			health->hp += fromHealth->hp;
+			health->maxHp += fromHealth->maxHp;
+		}
+		// Gone already where another took it in turn, whose own hand-over places the whole.
+		const ec::Foundation* floor = constructionWorld_.get(floors.into);
+		if (floor != nullptr && ecsWorld_->hasComponent<ecs::Location>(floors.intoEntity)) {
+			ecs::placeStructure(*ecsWorld_, floors.intoEntity, sitePosition(floor->ring), floor->ring, 0.0F);
+		}
+		if (floors.fromEntity != ecs::kInvalidEntity) {
+			ecs::destroyWorldEntity(*ecsWorld_, floors.fromEntity);
+		}
 		LOG_INFO(
 			Game,
-			"Extension #%llu merged into foundation #%llu: %.1f m^2",
-			static_cast<unsigned long long>(extensionId),
-			static_cast<unsigned long long>(targetId),
-			static_cast<double>(constructionWorld_.areaSquareMeters(targetId))
+			"Foundation #%llu merged into #%llu",
+			static_cast<unsigned long long>(floors.from),
+			static_cast<unsigned long long>(floors.into)
 		);
-		return extensionEntity;
+	}
+
+	void DrawingSystem::takeOverWall(const ec::WallHandover& handover) {
+		auto* from = ecsWorld_->getComponent<ecs::StructureBlueprint>(handover.from);
+		auto* into = ecsWorld_->getComponent<ecs::StructureBlueprint>(handover.into);
+		if (from == nullptr) {
+			return;
+		}
+		const auto takeShare = [&handover](Manifest& manifest) {
+			Manifest taken;
+			for (auto& [defName, quantity] : manifest) {
+				const auto share = static_cast<uint32_t>(std::lround(static_cast<double>(quantity) * handover.share));
+				taken.emplace_back(defName, share);
+				quantity -= share;
+			}
+			std::erase_if(manifest, [](const auto& entry) { return entry.second == 0; });
+			std::erase_if(taken, [](const auto& entry) { return entry.second == 0; });
+			return taken;
+		};
+		auto* constructionSystem = ecsWorld_->tryGetSystem<ecs::ConstructionSystem>();
+		// A standing wall nobody ordered down still stands once it is one with a wall that was.
+		if (handover.fromBuilt && into != nullptr && into->demolishing && !from->demolishing && constructionSystem != nullptr) {
+			constructionSystem->withdrawDemolition(handover.into);
+		}
+		const Manifest required = takeShare(from->required);
+		const bool	   added = into != nullptr && handover.fromBuilt == handover.intoBuilt &&
+						   (handover.fromBuilt || handover.reason == ec::WallHandover::Reason::RunsOn);
+		if (!added) {
+			// A wall planned twice over is planned once: what was brought for the other lies where it was to stand. A wall
+			// ordered down that gives way to a plan leaves what tearing it down would.
+			if (handover.fromBuilt) {
+				ecs::StructureBlueprint torn;
+				torn.delivered = takeShare(from->delivered);
+				addManifest(from->delivered, torn.salvage(ConstructionRegistry::Get().constraints().refundPercent));
+			}
+			if (constructionSystem != nullptr) {
+				constructionSystem->dropDeliveredBeyondRequired(handover.from, handover.middle);
+			}
+			return;
+		}
+		addManifest(into->required, required);
+		addManifest(into->delivered, takeShare(from->delivered));
+		const auto takePart = [&handover](float& held, float& taking) {
+			const float part = held * static_cast<float>(handover.share);
+			held -= part;
+			taking += part;
+		};
+		takePart(from->workTotal, into->workTotal);
+		takePart(from->workDone, into->workDone);
+		if (handover.intoBuilt && !into->demolishing) {
+			into->workDone = into->workTotal;
+		}
+		auto* fromHealth = ecsWorld_->getComponent<ecs::StructureHealth>(handover.from);
+		auto* intoHealth = ecsWorld_->getComponent<ecs::StructureHealth>(handover.into);
+		if (fromHealth != nullptr && intoHealth != nullptr) {
+			takePart(fromHealth->hp, intoHealth->hp);
+			takePart(fromHealth->maxHp, intoHealth->maxHp);
+		}
 	}
 
 	std::optional<geometry::Vec2i64>
@@ -1778,7 +1899,7 @@ namespace world_sim {
 		construction::FoundationId target, const world::Frame& frame, geometry::Vec2d pointMillimeters, const assets::SnappingConfig& snapping
 	) const {
 		const auto*							 foundation = constructionWorld_.get(target);
-		const std::optional<geometry::Ring> ring = foundation != nullptr ? ec::inFrame(frame, foundation->ring) : std::nullopt;
+		const std::optional<geometry::Ring> ring = foundation != nullptr ? ec::inFrame(frame, constructionWorld_, *foundation) : std::nullopt;
 		if (!ring) {
 			return std::nullopt;
 		}
@@ -2271,6 +2392,12 @@ namespace world_sim {
 		}
 
 		const bool closes = ec::closesWallChain(ec::nearestMillimeters(points_), ec::nearestMillimeter(cursor_));
+		if (closes && !pendingClose_.accepted) {
+			if (callbacks_.onToast) {
+				callbacks_.onToast(pendingClose_.title, pendingClose_.reason);
+			}
+			return true;
+		}
 		points_.push_back(cursor_);
 		recordPlacement();
 		if (closes) {
@@ -2441,6 +2568,15 @@ namespace world_sim {
 			if (verdict.ok()) {
 				return withTheClosesAsked(attempt.chain);
 			}
+			// What the chain has yet to close may be what its foundations need to join whole.
+			if (open && verdict.walls.empty()) {
+				if (!openEndMayClose) {
+					openEndMayClose = closesFromTheOpenEnd(from, chain, preset, host, closesAsked);
+				}
+				if (*openEndMayClose) {
+					return withTheClosesAsked(attempt.chain);
+				}
+			}
 			// The pairs a wall the verdict names runs along; when it names none of the chain's own, the last pair
 			// committed. The tool refuses the point that would make either (checkWallPoint), so only the chain's end
 			// (its last pair no longer open) or a world changed under the chain gets here.
@@ -2537,8 +2673,7 @@ namespace world_sim {
 				continue;
 			}
 			const construction::SegmentCommitResult result = into.commitSegment(
-				frame_.point(ec::nearestMillimeter(start)), frame_.point(ec::nearestMillimeter(end)), activeMaterial_, activeThicknessPreset_, host,
-				placementOrder
+				frame_, ec::nearestMillimeter(start), ec::nearestMillimeter(end), activeMaterial_, activeThicknessPreset_, host, placementOrder
 			);
 			if (!result.ok()) {
 				skip("segment rejected");
@@ -2576,8 +2711,8 @@ namespace world_sim {
 		if (pts.empty()) {
 			return outcome;
 		}
-		// The chain is read in a frame at its first point.
-		const world::Frame frame = world::Frame::at(pts.front());
+		const auto*		   floor = constructionWorld_.get(host);
+		const world::Frame frame = floor != nullptr ? constructionWorld_.structureFrame(floor->structure) : constructionWorld_.frameAt(pts.front());
 		for (std::size_t i = 0; i + 1 < pts.size(); ++i) {
 			const geometry::Vec2i64 qa = frame.millimeters(pts[i]);
 			const geometry::Vec2i64 qb = frame.millimeters(pts[i + 1]);
@@ -2591,7 +2726,7 @@ namespace world_sim {
 				++outcome.skippedOnRemoval;
 				continue;
 			}
-			const auto				result = constructionWorld_.commitSegment(frame.point(qa), frame.point(qb), material, thicknessPreset, host, placementOrder);
+			const auto				result = constructionWorld_.commitSegment(frame, qa, qb, material, thicknessPreset, host, placementOrder);
 			if (!result.ok()) {
 				continue;
 			}
@@ -2615,7 +2750,7 @@ namespace world_sim {
 					if (v0 == nullptr || v1 == nullptr) {
 						continue;
 					}
-					if (onEdge(frame.millimeters(v0->point)) && onEdge(frame.millimeters(v1->point))) {
+					if (onEdge(*ec::inFrame(frame, constructionWorld_, *v0)) && onEdge(*ec::inFrame(frame, constructionWorld_, *v1))) {
 						constructionWorld_.setSegmentState(id, ec::FoundationState::Built);
 					}
 				}
@@ -2641,7 +2776,7 @@ namespace world_sim {
 		}
 
 		const auto*							 foundation = constructionWorld_.get(host);
-		const std::optional<geometry::Ring> footprint = foundation != nullptr ? ec::inFrame(frame_, foundation->ring) : std::nullopt;
+		const std::optional<geometry::Ring> footprint = foundation != nullptr ? ec::inFrame(frame_, constructionWorld_, *foundation) : std::nullopt;
 		if (!footprint || footprint->size() < 2) {
 			return false;
 		}
@@ -2722,7 +2857,7 @@ namespace world_sim {
 
 		// Geometry from THIS segment's own endpoints, so a sub-segment of a split
 		// span is priced by its real length, not the whole drawn span.
-		const geometry::Vec2i64 span = ec::millimetersBetween(vert0->point, vert1->point);
+		const geometry::Vec2i64 span = vert1->millimeters - vert0->millimeters;
 		const double			dx = static_cast<double>(span.x) * 1.0e-3;
 		const double			dy = static_cast<double>(span.y) * 1.0e-3;
 		const float				lengthMeters = static_cast<float>(std::sqrt(dx * dx + dy * dy));
@@ -2748,11 +2883,6 @@ namespace world_sim {
 		}
 
 		auto entity = ecsWorld_->createEntity();
-
-		// Its Location at the segment midpoint; the build site / haul
-		// destination centers on the wall.
-		const world::Frame at = world::Frame::at(vert0->point);
-		const world::WorldPoint midpoint = at.point(at.metersExact(vert0->point) + glm::dvec2{dx, dy} * 0.5);
 
 		ecsWorld_->addComponent<ecs::Structure>(entity, ecs::Structure{ecs::StructureKind::Wall, segmentId});
 
@@ -2783,10 +2913,8 @@ namespace world_sim {
 
 		const float maxHp = areaEquivalent * hpRate;
 		ecsWorld_->addComponent<ecs::StructureHealth>(entity, ecs::StructureHealth{maxHp, maxHp});
-		const std::array<world::WorldPoint, 2> ends{vert0->point, vert1->point};
-		ecs::placeStructure(*ecsWorld_, entity, midpoint, ends, thicknessMeters * 0.5F);
-
 		constructionWorld_.setSegmentEntity(segmentId, entity);
+		placeWallEntity(*segment);
 
 		LOG_INFO(
 			Game,
@@ -2803,6 +2931,19 @@ namespace world_sim {
 			built ? "built" : "blueprint"
 		);
 		return entity;
+	}
+
+	void DrawingSystem::placeWallEntity(const ec::WallSegment& wall) {
+		const ec::Vertex* start = constructionWorld_.getVertex(wall.v0);
+		const ec::Vertex* end = constructionWorld_.getVertex(wall.v1);
+		if (wall.entity == ecs::kInvalidEntity || start == nullptr || end == nullptr) {
+			return;
+		}
+		const auto*							   preset = ConstructionRegistry::Get().getThicknessPreset(wall.material, wall.thicknessPreset);
+		const world::Frame&					   frame = constructionWorld_.structureFrame(wall.structure);
+		const world::WorldPoint				   midpoint = frame.point((frame.metersExact(start->point) + frame.metersExact(end->point)) * 0.5);
+		const std::array<world::WorldPoint, 2> ends{start->point, end->point};
+		ecs::placeStructure(*ecsWorld_, wall.entity, midpoint, ends, preset != nullptr ? preset->thicknessMeters * 0.5F : 0.0F);
 	}
 
 	void DrawingSystem::reconcileSegmentEntities() {
@@ -2876,13 +3017,11 @@ namespace world_sim {
 			ecs::StructureBlueprint* blueprint;
 		};
 		std::vector<Piece> ordered;
-		// The pieces of one wall, read in a frame at the first.
-		const world::Frame frame = world::Frame::at(constructionWorld_.getVertex(constructionWorld_.getSegment(pieces.front())->v0)->point);
 		for (const ec::SegmentId id : pieces) {
 			const ec::WallSegment*	segment = constructionWorld_.getSegment(id);
-			const geometry::Vec2i64 from = frame.millimeters(constructionWorld_.getVertex(segment->v0)->point);
-			const geometry::Vec2i64 to = frame.millimeters(constructionWorld_.getVertex(segment->v1)->point);
-			const geometry::Vec2i64 line = ec::millimetersBetween(segment->lineStart, segment->lineEnd);
+			const geometry::Vec2i64 from = constructionWorld_.getVertex(segment->v0)->millimeters;
+			const geometry::Vec2i64 to = constructionWorld_.getVertex(segment->v1)->millimeters;
+			const geometry::Vec2i64 line = segment->lineEnd - segment->lineStart;
 			const bool				 alongX = std::abs(line.x) >= std::abs(line.y);
 			const bool				 fromLower = std::tie(from.x, from.y) < std::tie(to.x, to.y);
 			ordered.push_back(
@@ -2926,10 +3065,22 @@ namespace world_sim {
 			}
 		}
 
+		// An order to take the wall down, and what of that is done, is each piece's, and so is its damage.
+		const auto* parentHealth = ecsWorld_->getComponent<ecs::StructureHealth>(parent);
+		for (const Piece& piece : ordered) {
+			piece.blueprint->demolishing = parentBlueprint->demolishing;
+			piece.blueprint->teardownBegun = parentBlueprint->teardownBegun;
+			auto* health = ecsWorld_->getComponent<ecs::StructureHealth>(constructionWorld_.getSegment(piece.id)->entity);
+			if (health != nullptr && parentHealth != nullptr && parentHealth->maxHp > 0.0F) {
+				health->hp = health->maxHp * (parentHealth->hp / parentHealth->maxHp);
+			}
+		}
+
 		// A built wall's pieces are built, holding what they need.
 		if (parentBlueprint->phase == ecs::StructureBlueprint::BuildPhase::Complete) {
 			for (ecs::StructureBlueprint* blueprint : blueprints) {
 				blueprint->delivered = blueprint->required;
+				blueprint->workDone = parentBlueprint->demolishing ? blueprint->workTotal * parentBlueprint->progress() : blueprint->workTotal;
 			}
 			return;
 		}
@@ -3018,7 +3169,7 @@ namespace world_sim {
 		if (openingSnap_.valid) {
 			ec::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), constructionWorld_, frame_);
 			openingValidation_ =
-				validator.validateOpening(openingSnap_.segment, openingSnap_.t, type->name, type->material, activeOpeningThickness());
+				validator.validateNewOpening(openingSnap_.segment, openingSnap_.t, type->name, type->material, activeOpeningThickness());
 		} else {
 			openingValidation_ = {};
 		}
@@ -3131,8 +3282,8 @@ namespace world_sim {
 
 		// Centerline world point at parameter t (lerp v0 -> v1, dequantized). This is
 		// the opening's gameplay position (haul destination / build site).
-		const world::Frame		at = world::Frame::at(vert0->point);
-		const geometry::Vec2i64 span = ec::millimetersBetween(vert0->point, vert1->point);
+		const world::Frame&		at = constructionWorld_.structureFrame(segment->structure);
+		const geometry::Vec2i64 span = vert1->millimeters - vert0->millimeters;
 		const double			t = static_cast<double>(opening->t);
 		const glm::dvec2		center =
 			at.metersExact(vert0->point) + glm::dvec2{static_cast<double>(span.x), static_cast<double>(span.y)} * (t * 1.0e-3);
@@ -3279,7 +3430,7 @@ namespace world_sim {
 		// The foundation tools: the area tracks the shape whatever its validity, once there is
 		// a closed one (three placed points, or a rectangle's two corners).
 		s.foundationTool = activeFoundationTool();
-		if (closingShape().size() >= kMinClosingShapePoints) {
+		if (rectangleCorners_.size() >= kMinClosingShapePoints || points_.size() >= kMinClosingShapePoints) {
 			s.areaSquareMeters = static_cast<float>(std::abs(geometry::signedAreaSquareMeters(ec::nearestMillimeters(closingShape()))));
 		}
 		return s;
@@ -3554,9 +3705,10 @@ namespace world_sim {
 			toColor(modifying && modifySubtracting() ? previewStyle.subtractColor : previewStyle.drawingColor);
 		const cedar::Color lineColor = valid ? drawnColor : badColor;
 
+		// A click that closes the shape places it fitted to its neighbours, so it is drawn so.
+		const bool				 closing = !modifying && willClose_;
 		std::vector<cedar::Vec2> screen;
-		screen.reserve(points_.size());
-		for (const auto& point : points_) {
+		for (const cedar::Vec2 point : closing ? closingShape() : points_) {
 			screen.push_back(toScreen(point));
 		}
 
@@ -3583,7 +3735,7 @@ namespace world_sim {
 		if (pointerPreview().snapFeedback && !points_.empty()) {
 			cedar::Primitives::drawLine({
 				.start = screen.back(),
-				.end = toScreen(cursor_),
+				.end = closing ? screen.front() : toScreen(cursor_),
 				.style = {.color = lineColor, .width = previewStyle.lineWidth},
 				.id = "drawing_rubberband",
 				.key = 902,
@@ -3879,7 +4031,7 @@ namespace world_sim {
 			const StyleColor highlight =
 				previewStyle.guideColorMode == assets::GuideColorMode::BySource ? previewStyle.guideColorShape : previewStyle.guideColor;
 			drawRing(
-				ec::inFrame(frame_, target->ring).value_or(geometry::Ring{}),
+				ec::inFrame(frame_, constructionWorld_, *target).value_or(geometry::Ring{}),
 				toColor(highlight, previewStyle.markerOpacity),
 				previewStyle.lineWidth * kModifyTargetWidthFactor,
 				"drawing_modify_target",

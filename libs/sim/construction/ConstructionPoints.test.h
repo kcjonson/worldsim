@@ -4,6 +4,8 @@
 // sheet the tests run on: readable literals, as the sheet's millimetres (WorldPoint::fromMillimeters), exact at any
 // distance, a literal west of the zero across the sheet's seam. They hand construction the world points they name.
 
+#include "ConstructionWorld.h"
+
 #include <world/coordinates/Frame.h>
 #include <world/coordinates/Nanometers.h>
 #include <world/coordinates/WorldGrid.h>
@@ -15,6 +17,7 @@
 
 #include <glm/vec2.hpp>
 
+#include <array>
 #include <cstdint>
 #include <vector>
 
@@ -66,6 +69,12 @@ namespace construction::test {
 			out.push_back(millimeters(point));
 		}
 		return out;
+	}
+
+	// The ends of the line a wall was drawn as.
+	[[nodiscard]] inline std::array<geometry::Vec2i64, 2> drawnLine(const ConstructionWorld& store, const WallSegment& wall) {
+		const world::Frame& frame = store.structureFrame(wall.structure);
+		return {millimeters(frame.point(wall.lineStart)), millimeters(frame.point(wall.lineEnd))};
 	}
 
 } // namespace construction::test

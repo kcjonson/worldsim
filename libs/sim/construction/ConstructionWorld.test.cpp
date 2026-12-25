@@ -1034,7 +1034,7 @@ TEST(ConstructionWorldExtensionTests, PlacementOrderIsTheVersionAPlacementBegan)
 	ASSERT_EQ(world.reshapeFoundation(shed.id, points(box(0, 10000, 5000, 13000))), CommitStatus::Ok);
 	EXPECT_EQ(world.get(shed.id)->placementOrder, before);
 	world.setState(ext.id, FoundationState::Built);
-	ASSERT_EQ(world.mergeExtension(ext.id), CommitStatus::Ok);
+	ASSERT_EQ(world.mergeTouching({}).floors.size(), 1U);
 	EXPECT_EQ(world.get(target)->placementOrder, 0U);
 
 	// A segment takes the order its caller passes, not version(): the drawing tool reads version()
@@ -1093,24 +1093,17 @@ TEST(ConstructionWorldExtensionTests, MergeUnionsRingRehostsWallsAndRemovesExten
 	const SegmentCommitResult wall = world.commitSegment(at({4500, 1000}), at({6500, 1000}), "Stone", "Standard", ext.id, world.version());
 	ASSERT_TRUE(wall.ok());
 
-	EXPECT_EQ(world.mergeExtension(ext.id), CommitStatus::ExtensionNotBuilt);
+	EXPECT_TRUE(world.mergeTouching({}).empty()) << "not built";
 	world.setState(ext.id, FoundationState::Built);
 
 	const std::uint64_t before = world.version();
-	ASSERT_EQ(world.mergeExtension(ext.id), CommitStatus::Ok);
+	ASSERT_EQ(world.mergeTouching({}).floors.size(), 1U);
 	EXPECT_GT(world.version(), before);
 	EXPECT_EQ(world.get(ext.id), nullptr);
 	EXPECT_EQ(world.foundations().size(), 1U);
 	EXPECT_FLOAT_EQ(world.areaSquareMeters(target), 28.0F);
 	EXPECT_EQ(world.getSegment(wall.id)->hostFoundation, target);
 	EXPECT_EQ(world.pendingExtensionOf(target), kInvalidFoundation);
-}
-
-TEST(ConstructionWorldExtensionTests, MergeRejectsOrdinaryFoundation) {
-	ConstructionWorld	   world;
-	const cw::FoundationId plain = builtBox(world, 0, 0, 4000, 4000);
-	EXPECT_EQ(world.mergeExtension(plain), CommitStatus::NotAnExtension);
-	EXPECT_EQ(world.mergeExtension(999), CommitStatus::UnknownFoundation);
 }
 
 TEST(ConstructionWorldExtensionTests, RemovingTargetDetachesExtension) {
@@ -1265,7 +1258,7 @@ TEST(ConstructionWorldFloorDirectionTests, MergeKeepsIt) {
 	const CommitResult	   extension = world.commitExtension(target, points(box(0, 7000, 4000, 13000)));
 	ASSERT_TRUE(extension.ok());
 	ASSERT_TRUE(world.setState(extension.id, FoundationState::Built));
-	ASSERT_EQ(world.mergeExtension(extension.id), CommitStatus::Ok);
+	ASSERT_EQ(world.mergeTouching({}).floors.size(), 1U);
 	EXPECT_FLOAT_EQ(world.areaSquareMeters(target), 87.0F);
 	EXPECT_DOUBLE_EQ(bearingOf(world, target), 90.0);
 }
