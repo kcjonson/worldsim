@@ -5219,6 +5219,13 @@ namespace ecs::test {
 		void SetUp() override {
 			AIDecisionSystemTest::SetUp();
 
+			// The nav mesh asks once, with its ground, how far an obstacle reaches from its place, so one as wide as any the
+			// tests place later is known by then. It is never placed.
+			assets::AssetDefinition widest;
+			widest.defName = "Test_WidestObstacle";
+			widest.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {3.0F, 3.0F}});
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(widest));
+
 			nav = &world->registerSystem<NavigationSystem>();
 			nav->setGround(land());
 			placeNothingElsewhere(placement);
