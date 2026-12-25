@@ -5,7 +5,7 @@
 //             [--pan] [--no-gpu-hold] [--no-reveal] [--out file]      against a world-sim you started with --no-settings,
 //             in the game scene, with player visibility revealed unless --no-reveal (which times the cover);
 //             river-cover is the river with the cover drawn, at zooms 3, 1.5 and 0.75, no scroll;
-//             town is a scripted base of 60 walled buildings, built about 110 m north-east of the landing by
+//             town is a scripted base of 60 walled buildings, built about 110 m from the landing by
 //             /api/dev/test-base, with colonists, at zooms 0.25, 1, 3 and 8, no scroll; measure and
 //             compare --night run it only when --views names it;
 //             --pan adds a pan at full speed at each of the pan's zooms, counting the ground not made yet
@@ -44,6 +44,7 @@ import { budgetTable, memoryReading, startMemoryWatch, unusableReasons } from '.
 import { kPanSeconds, kPanZooms } from './perf/pan.mjs';
 import { exeRefusal, kRepoRootMarker, kSnapshotsFolder, runBenchmarks, snapshotRoot, stageSnapshotRoot } from './perf/bench.mjs';
 import { topScene, waitForGame, withTimeout } from './perf/game.mjs';
+import { placeIn } from './perf/places.mjs';
 import { bakeArgs, bakedPlanetPath, maxGridSubdivisionIn, planetChoice, removeBake, stagePlanet } from './perf/planet.mjs';
 import { baseUnjudged, benchToMarkdown, compareBenchRuns, compareRuns, coverUnjudged, isNightFile, nightFileName, normalizeCapture, toMarkdown, unjudgedToMarkdown, worstVerdict } from './perf/compare.mjs';
 
@@ -51,24 +52,25 @@ import { baseUnjudged, benchToMarkdown, compareBenchRuns, compareRuns, coverUnju
 // drawn (reveal off), so the cover's cost reads in its own cell and the river's stays comparable with
 // history. Idle zooms only: the scroll scenarios walk off into black ground and mostly time chunk
 // generation, which the river cell already does, and the cover's fills cost the same at any zoom.
-// The places are metres east and south of the landing of the n=4096 Quick Start planet: coast is the
-// south shore of a lake 14.6 km north (its east scroll runs onto land, its north one over the lake),
-// desert a grass and sand edge 106 km north, town ground clear of the landing river. A SHA that opens an n=2048 bake
-// (nightly-perf-batch.md, R4) stands at the same numbers in a different world.
+// The places are in perf/places.mjs, on the n=4096 Quick Start planet: coast is the south shore of a lake north of the
+// landing (its east scroll runs onto land, its north one over the lake), desert a grass and sand edge about 1.2 degrees
+// north, town ground clear of the landing river. A SHA that opens an n=2048 bake (nightly-perf-batch.md, R4) stands at the
+// same numbers in a different world.
 const kViews = {
-	river: { at: [40, 40] },
-	'river-cover': { at: [40, 40], reveal: false, zooms: [3, 1.5, 0.75], scroll: false },
-	coast: { at: [4500, -13900] },
-	desert: { at: [-14848, -104687] },
-	town: { at: [100, -50], zooms: [0.25, 1, 3, 8], scroll: false, testBase: { buildings: 60 }, optIn: true },
+	river: { place: 'river' },
+	'river-cover': { place: 'river', reveal: false, zooms: [3, 1.5, 0.75], scroll: false },
+	coast: { place: 'coast' },
+	desert: { place: 'desert' },
+	town: { place: 'town', zooms: [0.25, 1, 3, 8], scroll: false, testBase: { buildings: 60 }, optIn: true },
 };
 const kNightlyViews = Object.keys(kViews).filter((view) => !kViews[view].optIn);
-const viewCapture = (view) => {
-	const { at, ...own } = kViews[view];
-	return { x: at[0], y: at[1], ...own };
-};
-// Where the pan starts and the way it goes, over land all the way at the farthest zoom (16 km)
-const kPan = { x: -4000, y: 0, east: -1, south: 0, zooms: kPanZooms, seconds: kPanSeconds };
+// What capture takes for a view, standing where the game on `port` has it
+async function viewCapture(port, view) {
+	const { place, optIn, ...own } = kViews[view];
+	return { ...own, ...(await placeIn(port, place)) };
+}
+// From where the pan starts it goes west, over grassland all the way at the farthest zoom (16 km)
+const panCapture = async (port) => ({ ...(await placeIn(port, 'pan')), east: -1, south: 0, zooms: kPanZooms, seconds: kPanSeconds });
 const kPerfPaths = [/^libs\/(world-view|world|sim|assets)\//, /^apps\/world-sim\//, /^assets\//];
 const kNeverPerf = [/\.test\.cpp$/, /\.bench\.cpp$/, /\.md$/];
 // Each library's Google Benchmark executable (<name>-benchmarks): the source it times (paths) and how
@@ -541,7 +543,7 @@ function measurePlan(options) {
 	const runs = options.runs ? Number(options.runs) : 2;
 	const shas = typeof options.refs === 'string' ? options.refs.split(',').length : 2;
 	const captures = views.map((view) => {
-		const { zooms = kDefaultZooms, scroll = true, reveal = true } = viewCapture(view);
+		const { zooms = kDefaultZooms, scroll = true, reveal = true } = kViews[view];
 		return { view, cover: !reveal, zooms, scenarios: zooms.length + (scroll ? 2 : 0) };
 	});
 	return { views: captures, runs, shas, launches: views.length * runs * shas, scenarioTakes: captures.reduce((total, capture) => total + capture.scenarios, 0) * runs * shas };
@@ -558,10 +560,7 @@ async function measure(options) {
 	if (result.stopped) return result;
 	await takeInterleaved(run, result, {
 		built, items: views, key: 'view', folder: 'captures',
-		take: (dir, view) => {
-			const { x, y, ...own } = viewCapture(view);
-			return withGame(dir, kBatchPort, (gamePid) => capture({ port: kBatchPort, x, y, gamePid, log: progress, ...own }));
-		},
+		take: (dir, view) => withGame(dir, kBatchPort, async (gamePid) => capture({ port: kBatchPort, gamePid, log: progress, ...(await viewCapture(kBatchPort, view)) })),
 	});
 	return result;
 }
@@ -749,14 +748,14 @@ function onlyGamePid() {
 async function captureCommand(options) {
 	const port = options.port ? Number(options.port) : 8081;
 	if (typeof options.view === 'string' && !(options.view in kViews)) fail(`unknown view: ${options.view}`);
-	const place = typeof options.view === 'string' ? viewCapture(options.view) : { x: Number(options.x ?? 256), y: Number(options.y ?? 256) };
+	const place = typeof options.view === 'string' ? await viewCapture(port, options.view) : { x: Number(options.x ?? 256), y: Number(options.y ?? 256) };
 	const result = await capture({
 		port, gamePid: onlyGamePid(), log: progress, ...place,
 		zooms: typeof options.zooms === 'string' ? options.zooms.split(',').map(Number) : place.zooms ?? kDefaultZooms,
 		scroll: !options['no-scroll'] && (place.scroll ?? true),
 		gpuHold: !options['no-gpu-hold'],
 		reveal: !options['no-reveal'] && (place.reveal ?? true),
-		pan: options.pan ? kPan : null,
+		pan: options.pan ? await panCapture(port) : null,
 	});
 	const stamp = new Date().toISOString().slice(0, 19).replaceAll(':', '').replace('T', '-');
 	const out = path.resolve(typeof options.out === 'string' ? options.out : path.join('perf-results', `capture-${stamp}.json`));
@@ -780,7 +779,8 @@ async function budgetRun(dir, benchExe, port) {
 		memory.take();
 		await sleep(5000);
 		const afterLoading = memoryReading(memory.take(), 'typical');
-		const pan = await capture({ port, x: kPan.x, y: kPan.y, gamePid, zooms: [], scroll: false, gpuHold: false, pan: kPan, log: progress });
+		const way = await panCapture(port);
+		const pan = await capture({ port, x: way.x, y: way.y, gamePid, zooms: [], scroll: false, gpuHold: false, pan: way, log: progress });
 		return { highestLoading, afterLoading, highestInPan: memoryReading(memory.take(), 'highest'), pan };
 	}, { throughSplash: true, beforeLoad: (gamePid) => { memory = startMemoryWatch(gamePid); } }).finally(() => memory?.stop());
 	const views = await withGame(dir, port, async (gamePid, seconds) => {
@@ -789,7 +789,7 @@ async function budgetRun(dir, benchExe, port) {
 		const captures = {};
 		for (const view of kNightlyViews) {
 			progress(view);
-			captures[view] = await capture({ port, gamePid, log: progress, ...viewCapture(view), scroll: false });
+			captures[view] = await capture({ port, gamePid, log: progress, ...(await viewCapture(port, view)), scroll: false });
 		}
 		return captures;
 	}, { throughSplash: true });
