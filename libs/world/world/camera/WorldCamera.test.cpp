@@ -23,6 +23,8 @@ namespace {
 	constexpr float	 kFrameSeconds = 1.0F / 60.0F;
 	constexpr double kMillimetre = 0.0011; // a place's own rounding
 
+	constexpr CoveredEdges kBars{.top = 52.0F, .bottom = 60.0F}; // the game's, at an interface scale of 1
+
 	double radiansOf(double degrees) {
 		return degrees * std::numbers::pi / 180.0;
 	}
@@ -150,19 +152,20 @@ TEST(WorldCameraTest, AViewStopsWithThePoleAtItsEdge) {
 	camera.setCenter(test::pointAt({.name = "", .latitude = 89.9991, .longitude = 10.0}));
 	for (int frame = 0; frame < 600; ++frame) {
 		camera.move(0.0F, -1.0F, kFrameSeconds);
-		camera.keepOffPoles(kViewportHeight, kPixelsPerMeter);
+		camera.keepOffPoles(kViewportHeight, kPixelsPerMeter, kBars);
 		camera.update(kFrameSeconds);
 	}
 	// Zoom 3 shows 30 m from top to bottom.
 	EXPECT_NEAR(distanceMeters(camera.center(), pole), 11.4, 0.01);
 	EXPECT_NEAR(pixelOf(camera, pole).y, 86.4F, 1.0F);
 	camera.setCenter(test::origin());
-	camera.keepOffPoles(kViewportHeight, kPixelsPerMeter);
+	camera.keepOffPoles(kViewportHeight, kPixelsPerMeter, kBars);
 	EXPECT_EQ(camera.center(), test::origin());
 }
 
-// At every zoom, by either pole and from the pole itself: the pole near the edge, the rock whole, and north up.
-TEST(WorldCameraTest, TheStopFollowsTheZoom) {
+// At every zoom, window, and interface size, by either pole and from the pole itself: the pole near the edge, the rock whole
+// and clear of the bars, and north up.
+TEST(WorldCameraTest, TheStopFollowsTheZoomAndTheBars) {
 	for (const WorldGrid& planet : {test::earth(), test::smallPlanet()}) {
 		const WorldGrid::Scope grid{planet};
 		for (const double latitude : {90.0, -90.0}) {
@@ -171,19 +174,88 @@ TEST(WorldCameraTest, TheStopFollowsTheZoom) {
 			camera.setCenter(pole);
 			for (std::size_t zoom = 0; zoom < kZoomLevels.size(); ++zoom) {
 				camera.setZoomIndex(zoom);
-				for (int frame = 0; frame < 300; ++frame) {
-					camera.move(0.3F, latitude > 0.0 ? -1.0F : 1.0F, kFrameSeconds);
-					camera.update(kFrameSeconds);
-					camera.keepOffPoles(kViewportHeight, kPixelsPerMeter);
+				const float rock = kPixelsPerMeter * kZoomLevels[zoom]; // a metre from its middle to its edge
+				for (const int windowHeight : {600, 720, 1080, 2160}) {
+					for (const float scale : {1.0F, 1.2F, 2.0F}) {
+						SCOPED_TRACE(::testing::Message() << "zoom " << kZoomLevels[zoom] << " height " << windowHeight << " scale " << scale);
+						const CoveredEdges bars{.top = kBars.top * scale, .bottom = kBars.bottom * scale};
+						for (int frame = 0; frame < 300; ++frame) {
+							camera.move(0.3F, latitude > 0.0 ? -1.0F : 1.0F, kFrameSeconds);
+							camera.keepOffPoles(windowHeight, kPixelsPerMeter, bars);
+							camera.update(kFrameSeconds);
+						}
+						const cedar::Vec2 pixel = camera.worldToScreen(pole, kViewportWidth, windowHeight, kPixelsPerMeter);
+						const float		  height = static_cast<float>(windowHeight);
+						const float		  fromEdge = latitude > 0.0 ? pixel.y : height - pixel.y;
+						const float		  bar = latitude > 0.0 ? bars.top : bars.bottom;
+						EXPECT_GT(fromEdge - rock, bar);
+						EXPECT_NEAR(fromEdge, std::min(std::max(0.12F * height, bar + 1.2F * rock), 0.5F * height), 1.5F);
+						EXPECT_NEAR(pixel.x, kViewportWidth / 2.0F, 1.0F);
+					}
 				}
-				const cedar::Vec2 pixel = pixelOf(camera, pole);
-				const float		  margin = std::max(86.4F, 1.8F * kPixelsPerMeter * kZoomLevels[zoom]);
-				const float		  fromEdge = latitude > 0.0 ? pixel.y : static_cast<float>(kViewportHeight) - pixel.y;
-				EXPECT_NEAR(fromEdge, std::min(margin, kViewportHeight / 2.0F), 1.0F) << "zoom " << kZoomLevels[zoom];
-				EXPECT_NEAR(pixel.x, kViewportWidth / 2.0F, 1.0F);
 			}
 		}
 	}
+}
+
+// Held into the stop and east, then east alone, the view turns about the pole no faster than 45 degrees a second at any zoom,
+// and goes as fast as that lets it.
+TEST(WorldCameraTest, APanRoundAPoleTurnsTheViewSlowly) {
+	for (const WorldGrid& planet : {test::earth(), test::smallPlanet()}) {
+		const WorldGrid::Scope grid{planet};
+		for (const double latitude : {90.0, -90.0}) {
+			const WorldPoint pole = test::pointAt({.name = "", .latitude = latitude, .longitude = 0.0});
+			for (const float zoom : kZoomLevels) {
+				WorldCamera camera;
+				camera.setZoom(zoom);
+				camera.setCenter(test::pointAt({.name = "", .latitude = latitude > 0.0 ? 89.9999 : -89.9999, .longitude = 10.0}));
+				const Frame	 round = Frame::at(pole);
+				double		 fastest = 0.0;
+				double		 turned = 0.0;
+				const auto	 pan = [&](float down) {
+					  const glm::dvec2 before = round.metersExact(camera.center());
+					  camera.move(1.0F, down, kFrameSeconds);
+					  camera.keepOffPoles(kViewportHeight, kPixelsPerMeter, kBars);
+					  camera.update(kFrameSeconds);
+					  const glm::dvec2 after = round.metersExact(camera.center());
+					  const double	   turn = std::abs(std::atan2(before.x * after.y - before.y * after.x, glm::dot(before, after)));
+					  turned += turn;
+					  fastest = std::max(fastest, turn);
+				};
+				for (int frame = 0; frame < 120; ++frame) {
+					pan(latitude > 0.0 ? -1.0F : 1.0F);
+				}
+				const double ring = distanceMeters(camera.center(), pole);
+				turned = 0.0;
+				for (int frame = 0; frame < 60; ++frame) {
+					pan(0.0F);
+				}
+				EXPECT_LT(fastest, radiansOf(45.0) * kFrameSeconds + 2.0 * kMillimetre / ring) << "zoom " << zoom << ", but for the rounding of places";
+				EXPECT_NEAR(turned, std::min(radiansOf(45.0), 500.0 / zoom / ring), radiansOf(1.0)) << "zoom " << zoom;
+			}
+		}
+	}
+}
+
+// Away from a pole a pan goes at its own speed, and it slows without a jump where the bound begins, east and west alike.
+TEST(WorldCameraTest, ThePansBoundComesInSmoothly) {
+	const WorldGrid::Scope grid{test::earth()};
+	WorldCamera			   camera;
+	const double		   full = static_cast<double>(500.0F / 3.0F);
+	double				   before = full;
+	for (double fromPole = 0.01; fromPole > 0.0; fromPole -= 0.00002) {
+		camera.setCenter(test::pointAt({.name = "", .latitude = 90.0 - fromPole, .longitude = 0.0}));
+		const glm::dvec2 speed = camera.speedFor(1.0F, 0.0F);
+		EXPECT_EQ(camera.speedFor(-1.0F, 0.0F).x, -speed.x);
+		EXPECT_NEAR(camera.speedFor(0.0F, 1.0F).y, full, 0.001) << "north and south are not held back";
+		EXPECT_LE(speed.x, before);
+		EXPECT_LT(before - speed.x, 2.0);
+		if (fromPole > 0.002) {
+			EXPECT_NEAR(speed.x, full, 0.001);
+		}
+		before = speed.x;
+	}
+	EXPECT_LT(before, 5.0);
 }
 
 // A chunk stands by its own axes, and where it says a point of it is, the point is.

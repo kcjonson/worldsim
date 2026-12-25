@@ -1069,26 +1069,35 @@ TEST_F(VisionSystemTest, RemovedEntityInViewIsForgotten) {
 // One of two alike a hand apart across a chunk line is forgotten once it is gone: the other is not taken for it.
 TEST_F(VisionSystemTest, RemovedEntityIsNotTakenForItsLikeAcrossAChunkLine) {
 	PlacementExecutor executor(AssetRegistry::Get());
-	constexpr glm::vec2 kWest{-0.05F, 0.05F};
-	constexpr glm::vec2 kEast{0.05F, 0.05F};
-	placeTargets(executor, {kWest, kEast});
+	// The chunk line east of the landing.
+	const ChunkCoordinate landingChunk = kLanding.chunk();
+	float inside = 0.0F;
+	float outside = 1000.0F;
+	ASSERT_NE((kLanding + glm::vec2(outside, 0.0F)).chunk(), landingChunk);
+	while (outside - inside > 0.001F) {
+		const float middle = (inside + outside) / 2.0F;
+		((kLanding + glm::vec2(middle, 0.0F)).chunk() == landingChunk ? inside : outside) = middle;
+	}
+	const glm::vec2 west{inside - 0.05F, 0.0F};
+	const glm::vec2 east{outside + 0.05F, 0.0F};
+	placeTargets(executor, {west, east});
 
 	World world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
-	sys.setChunkManager(ecs::testing::openLandChunks());
+	sys.setGround(ecs::testing::openLand());
 	sys.setPlacementData(&executor);
-	const EntityID observer = spawnObserver(world, {3.0F, 3.0F});
+	const EntityID observer = spawnObserver(world, east + glm::vec2(3.0F, 3.0F));
 
 	tick(sys);
-	ASSERT_TRUE(remembers(world, observer, kWest));
-	ASSERT_TRUE(remembers(world, observer, kEast));
-	ASSERT_NE((kLanding + kWest).chunk(), (kLanding + kEast).chunk());
+	ASSERT_TRUE(remembers(world, observer, west));
+	ASSERT_TRUE(remembers(world, observer, east));
+	ASSERT_NE((kLanding + west).chunk(), (kLanding + east).chunk());
 
-	ASSERT_TRUE(executor.removeEntity((kLanding + kWest).chunk(), kLanding + kWest, kTargetDefName));
+	ASSERT_TRUE(executor.removeEntity((kLanding + west).chunk(), kLanding + west, kTargetDefName));
 	tick(sys);
-	EXPECT_FALSE(remembers(world, observer, kWest));
-	EXPECT_TRUE(remembers(world, observer, kEast));
+	EXPECT_FALSE(remembers(world, observer, west));
+	EXPECT_TRUE(remembers(world, observer, east));
 }
 
 // An entity still present in the index (e.g. on a regrowth cooldown -- cooldown

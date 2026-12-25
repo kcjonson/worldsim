@@ -1,6 +1,6 @@
 #pragma once
 
-// What makes a good place to start a colony, which globe/PlanetLanding.h finds. docs/technical/landing-sites.md is the contract.
+// What makes a good place to start a colony, which world/planet/LandingSearch.h finds. docs/technical/landing-sites.md is the contract.
 
 #include "worldgen/data/Biome.h"
 #include "worldgen/grid/SphereGrid.h" // TileId

@@ -290,6 +290,7 @@ What stays true of the renderer: it is handed small numbers. Each frame is drawn
 - The pan stops short of the rock (Stated: "to make sure that north was always up"), and the stop follows the zoom. (Agreed) At the stop the rock sits near the top of the screen at the north pole, and near the bottom at the south pole.
 - Zooming in at the stop lets the player pan a little closer. Zooming out there moves the camera back.
 - The view never crosses the pole, so the stop hides the ground beyond the rock, all but a strip. To see it, the player pans round or jumps to a colonist there.
+- Panning turns the view about the pole by at most 45 degrees a second, so that a held pan at the stop never spins it.
 
 ### 7.4 Panels that show a place
 

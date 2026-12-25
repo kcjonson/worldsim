@@ -10,6 +10,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -68,7 +69,18 @@ namespace world::globe {
 	};
 	ChunkGround makeChunkGround(const ChunkGroundArgs& args);
 
-	// The same, worked out over any window with the chunk and those two round it. A larger one changes nothing.
+	// The water a chunk's ground has, for who needs nothing else of it. It takes a tenth of the time or less where there is no
+	// sea, lake, or wetland.
+	struct ChunkWater {
+		geometry::globe::WaterOutline outline; // as ChunkGround::water
+
+		// Those of the ground, up to kGroundEdgeMeters past its border. Empty where the chunk has no sea, lake, or wetland.
+		std::optional<PointBiomes> biomes;
+	};
+	ChunkWater makeChunkWater(const ChunkGroundArgs& args);
+
+	// The same ground, worked out over any window with the chunk, kBiomesBeyondMeters, and kSlopeBeyondMeters round it. A larger one
+	// changes nothing.
 	ChunkGround makeChunkGround(const ChunkGroundArgs& args, const MeshWindow& window);
 
 } // namespace world::globe

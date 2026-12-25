@@ -334,7 +334,16 @@ namespace worldview {
 				frameCounts.piecesBuilt += state.featherPieces.size();
 			}
 
-			ColonistCover cover{.colonist = entity, .frame = drawn->frame, .bright = &state.bright, .rim = &state.rim, .feather = &state.featherPieces};
+			state.bodies = drawn->bodies;
+
+			ColonistCover cover{
+				.colonist = entity,
+				.frame = drawn->frame,
+				.bright = &state.bright,
+				.bodies = &state.bodies,
+				.rim = &state.rim,
+				.feather = &state.featherPieces
+			};
 			cover.rimSides = static_cast<std::size_t>(std::ranges::count(state.rim, true));
 			if (const vision::globe::SightFeed* feed = visibility.feedOf(entity)) {
 				if (const std::optional<vision::SideOffsets> offsets = feed->drawnOffsets()) {
@@ -547,6 +556,9 @@ namespace worldview {
 		std::size_t pointCount = 4;
 		for (const ColonistCover& cover : frameColonists) {
 			pointCount += cover.bright->size();
+			for (const geometry::Ring& body : *cover.bodies) {
+				pointCount += body.size();
+			}
 		}
 		for (const SeenFeather::Cluster* cluster : feather.clustersInView()) {
 			for (const std::vector<glm::dvec2>& grown : cluster->grown) {
@@ -558,8 +570,8 @@ namespace worldview {
 		}
 		screenPoints.clear();
 		screenPoints.reserve(pointCount);
-		// The tint (7.5): the view at 1, then a group a colonist, darkened in, holding his bright shape at 0
-		// and over it his feather and drawn shadows, each clipped to his bright shape.
+		// The tint (7.5): the view at 1, then a group a colonist, darkened in, holding his bright shape and the solid
+		// things he sees at 0, and over it his feather and drawn shadows, each clipped to his bright shape.
 		const std::array<cedar::Vec2, 4> viewCorners = {
 			cedar::Vec2{view.x, view.y}, cedar::Vec2{view.x + view.width, view.y}, cedar::Vec2{view.x + view.width, view.y + view.height},
 			cedar::Vec2{view.x, view.y + view.height}
@@ -580,6 +592,12 @@ namespace worldview {
 			insideBrightShapes.push_back({{{.image = Primitives::MaskImage::polygon(bright)}}});
 			Primitives::MaskElement group{.blend = Primitives::MixBlendMode::Darken};
 			group.children.push_back({.points = bright, .paint = Primitives::MaskPaint::solid(0.0F)});
+			for (const geometry::Ring& body : *cover.bodies) {
+				group.children.push_back(
+					{.points = addOnScreen(screenPoints, std::span<const geometry::Vec2i64>(body), mapOf(footing)), .paint = Primitives::MaskPaint::solid(0.0F)}
+				);
+			}
+			const std::size_t firstPiece = group.children.size();
 			const Primitives::WorldCamera followCamera = cameraOf(footing);
 			for (const cedar::InstancedMeshHandle& mesh : *cover.followMeshes) {
 				group.children.push_back({.mesh = {mesh, followCamera}, .mask = insideBrightShapes.back(), .blend = Primitives::MixBlendMode::Lighten});
@@ -595,8 +613,9 @@ namespace worldview {
 			}
 			frameCounts.tintElements += group.children.size();
 			frameTint.groups += 1;
+			frameTint.bodies += cover.bodies->size();
 			frameTint.everyGroupDarkens = frameTint.everyGroupDarkens && group.blend == Primitives::MixBlendMode::Darken;
-			for (std::size_t child = 1; child < group.children.size(); ++child) {
+			for (std::size_t child = firstPiece; child < group.children.size(); ++child) {
 				frameTint.everyPieceInsideItsBrightShape = frameTint.everyPieceInsideItsBrightShape &&
 														   group.children[child].mask.data() == insideBrightShapes.back().data() &&
 														   group.children[child].blend == Primitives::MixBlendMode::Lighten;
