@@ -95,6 +95,9 @@ add_library(assets
     assets/placement/FloraMeasure.cpp
     assets/placement/BiomeProvisions.cpp
     assets/placement/CanopyCover.cpp
+    assets/placement/globe/GroundAround.cpp
+    assets/placement/globe/PlantRules.cpp
+    assets/placement/globe/PlantTraits.cpp
 )
 
 target_include_directories(assets
