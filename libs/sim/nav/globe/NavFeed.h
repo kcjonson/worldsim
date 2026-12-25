@@ -134,6 +134,10 @@ namespace nav::globe {
 		bool isComing(const geometry::globe::Place& place) const;
 
 		bool isIn(const ObstacleKey& key) const { return obstacles.contains(key); }
+		// Its outline in the mesh, once its patch has landed.
+		std::optional<geometry::nav::RingId> ringOf(const ObstacleKey& key) const;
+		// The first of those that stand at a place.
+		std::optional<geometry::nav::RingId> ringAt(const geometry::globe::Place& place) const;
 
 		// Moves with each patch that can change which way is best: ground, water, walls, doors, or something solid come onto
 		// ground. One that only takes something solid away leaves it.

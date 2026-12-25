@@ -12,7 +12,6 @@
 #include <assets/placement/PlacementExecutor.h>
 #include <assets/placement/SpatialIndex.h>
 
-#include <nav/NavCoords.h>
 #include <nav/NavInputBuilder.h>
 #include <nav/PlacedObstacle.h>
 
@@ -207,7 +206,7 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 
 	const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 	// Any placed entity whose padded collider can reach the agent has its position this close.
-	const float queryHalfSize = nav::placedObstacleReachMeters(registry);
+	const float queryMeters = nav::placedObstacleReachMeters(registry);
 
 	struct Obstacle {
 		world::WorldPoint			  point; // where `entity` stands
@@ -221,8 +220,7 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 	std::vector<const ColliderEntityIndex::Entry*> colliderEntities; // reused per agent
 	geometry::Ring									 outline;		   // reused per obstacle
 
-	// Nav cuts rings in sheet millimetres: an entity's point is read into the frame at the agent, and the ring is
-	// moved into it by the anchor's whole millimetres, so the push is against that very ring wherever it is.
+	// The ring nav cuts is read into the frame at the agent, so the push is against that very ring.
 	// This collider's own reach, not the largest any def has: most of what the query finds is trees
 	// whose trunk is nowhere near the agent. The slack covers the mm rounding of the ring and of the
 	// centre the inside test takes.
@@ -252,14 +250,10 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 			const world::Frame		frame = world::Frame::at(location.point);
 			const glm::vec2			start = frame.meters(location.point);
 			glm::vec2				center = start;
-			const geometry::Vec2i64 anchorMm = nav::sheetMillimeters(frame.point(geometry::Vec2i64(0, 0)));
-			const std::int64_t		periodMm = nav::sheetPeriodMillimeters(location.point.sheet());
 
 			// --- Gather the nearby obstacles: every placed one whose position is within the padded collision reach ---
 			obstacles.clear();
-			const world::WorldPoint queryLow = location.point + glm::vec2{-queryHalfSize, -queryHalfSize};
-			const glm::vec2			querySize{2.0F * queryHalfSize};
-			for (const assets::PlacementExecutor::PlacedHit& hit : placement->placedIn(queryLow, querySize)) {
+			for (const assets::PlacementExecutor::PlacedHit& hit : placement->placedNear(location.point, queryMeters)) {
 				const assets::PlacedEntity&	  placed	= *hit.entity;
 				const glm::vec2				  position	= frame.meters(hit.point);
 				const assets::CollisionShape* collision = collisionNear(placed, position, center);
@@ -275,7 +269,7 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 			}
 
 			colliderEntities.clear();
-			detail->colliderEntities().queryBox(queryLow, querySize, colliderEntities);
+			detail->colliderEntities().queryNear(location.point, queryMeters, colliderEntities);
 			for (const ColliderEntityIndex::Entry* entry : colliderEntities) {
 				const assets::AssetDefinition* def = registry.getDefinition(entry->placed.defName);
 				if (def == nullptr || !detail->placedObstacleInNavMesh(entry->entity)) {
@@ -313,11 +307,9 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 			});
 
 			for (const Obstacle& obstacle : obstacles) {
-				if (!nav::placedObstacleOutline(obstacle.point, *obstacle.entity, *obstacle.collision, outline)) {
+				outline = frame.millimeters(nav::placedObstacleRing(obstacle.point, *obstacle.entity, *obstacle.collision));
+				if (outline.empty()) {
 					continue;
-				}
-				for (geometry::Vec2i64& vertex : outline) {
-					vertex = geometry::relative(vertex, anchorMm, periodMm);
 				}
 				if (const std::optional<glm::vec2> corrected = resolveCenterAgainstOutline(center, outline)) {
 					center = *corrected;

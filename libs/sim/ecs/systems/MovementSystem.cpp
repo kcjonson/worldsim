@@ -11,8 +11,8 @@
 #include "TimeSystem.h"
 
 #include <construction/ConstructionWorld.h>
-#include <world/chunk/TerrainSpeeds.h>
 #include <world/coordinates/Frame.h>
+#include <world/globe/GroundKeeper.h>
 
 #include <numbers>
 #include <optional>
@@ -47,7 +47,9 @@ float MovementSystem::groundSpeedScale(world::WorldPoint position) const {
             return *floor;
         }
     }
-    return terrainSpeeds != nullptr ? terrainSpeeds->speedModifierAt(position) : 1.0F;
+    const std::shared_ptr<const world::globe::KeptGround> kept =
+        ground != nullptr ? ground->groundAt(position.place(), world::globe::GroundScope::Simulation) : nullptr;
+    return kept != nullptr ? kept->answers.speedModifierAt(position.place(), landModifiers, wadingModifier).value_or(1.0F) : 1.0F;
 }
 
 void MovementSystem::update(float deltaTime) {

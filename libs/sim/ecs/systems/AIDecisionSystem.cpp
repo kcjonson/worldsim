@@ -50,7 +50,6 @@
 #include "assets/ItemProperties.h"
 #include "assets/PriorityConfig.h"
 #include "assets/WorkConfig.h"
-#include "world/chunk/ChunkManager.h"
 
 #include <random/SplitMix64.h>
 #include <cedar/utils/Log.h>

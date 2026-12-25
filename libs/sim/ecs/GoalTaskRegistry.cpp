@@ -9,7 +9,6 @@
 #include "components/StructureBlueprint.h"
 #include "components/WorkQueue.h"
 
-#include "nav/NavCoords.h"
 #include "nav/NavInputBuilder.h"
 #include <assets/AssetRegistry.h>
 #include <assets/RecipeRegistry.h>
@@ -204,9 +203,9 @@ namespace ecs {
 			return false;
 		}
 		std::vector<glm::vec2> footprint;
-		geometry::Ring		   outline;
 		for (const assets::CollisionShape& collider : nav::placedObstacleColliders(*def, placed.traits.ageClass)) {
-			if (!nav::placedObstacleOutline(at, placed, collider, outline)) {
+			const world::PointRing outline = nav::placedObstacleRing(at, placed, collider);
+			if (outline.empty()) {
 				continue;
 			}
 			if (footprint.empty()) {
@@ -216,11 +215,10 @@ namespace ecs {
 					footprint.emplace_back(meters.x, meters.y);
 				}
 			}
-			// The outline is in nav's sheet millimetres.
 			std::vector<glm::vec2> body;
 			body.reserve(outline.size());
-			for (const geometry::Vec2i64& corner : outline) {
-				const auto meters = geometry::dequantize(frame.millimeters(nav::sheetPoint(at.sheet(), corner)));
+			for (const world::WorldPoint& corner : outline) {
+				const auto meters = geometry::dequantize(frame.millimeters(corner));
 				body.emplace_back(meters.x, meters.y);
 			}
 			if (construction::ringsMeet(body, footprint)) {

@@ -2,14 +2,15 @@
 
 #include "../ISystem.h"
 
+#include <world/Surface.h>
 #include <world/coordinates/WorldPoint.h>
 
 namespace construction {
 	class ConstructionWorld;
 }
 
-namespace world {
-	class TerrainSpeeds;
+namespace world::globe {
+class GroundKeeper;
 }
 
 namespace ecs {
@@ -29,7 +30,11 @@ public:
     /// The construction world answers the built floor under a mover, the terrain the ground where there is none.
     /// Without either, every mover walks at his own speed.
     void setConstructionWorld(const construction::ConstructionWorld* world) { constructionWorld = world; }
-    void setTerrainSpeeds(const world::TerrainSpeeds* speeds) { terrainSpeeds = speeds; }
+    void setGround(const world::globe::GroundKeeper* chunkGround, const world::SurfaceSpeedModifiers& land, float wading) {
+        ground = chunkGround;
+        landModifiers = land;
+        wadingModifier = wading;
+    }
 
     /// The speed scale of the ground at `position`: a built floor's modifier where one is, whatever is under it,
     /// else the terrain's.
@@ -37,7 +42,9 @@ public:
 
 private:
     const construction::ConstructionWorld* constructionWorld = nullptr;
-    const world::TerrainSpeeds*            terrainSpeeds = nullptr;
+    const world::globe::GroundKeeper*      ground = nullptr;
+    world::SurfaceSpeedModifiers           landModifiers{};
+    float                                  wadingModifier = 1.0F;
 };
 
 }  // namespace ecs

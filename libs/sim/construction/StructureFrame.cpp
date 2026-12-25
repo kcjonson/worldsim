@@ -1,18 +1,17 @@
 #include "StructureFrame.h"
 
-#include <world/coordinates/Nanometers.h>
-#include <world/coordinates/WorldGrid.h>
+#include <globe/StructureJoin.h>
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <cstdlib>
 #include <initializer_list>
 
 namespace construction {
 
 	std::int64_t structureSpanMillimeters() {
-		using namespace world::nanometers;
-		return (world::WorldGrid::active().frameReachNanometers() - kPerChunk) / kPerMillimeter;
+		return std::llround(geometry::globe::kStructureReachMeters * static_cast<double>(geometry::kMillimetersPerMeter));
 	}
 
 	namespace {
@@ -82,30 +81,17 @@ namespace construction {
 			return pieces;
 		}
 
-		// Each piece's first point in millimetres from the first piece on its sheet: exact for every piece one could
-		// join, as a joined pair lies within two spans of each other.
-		std::vector<geometry::Vec2i64> placesOf(const std::vector<Piece>& pieces) {
-			std::vector<geometry::Vec2i64> places;
-			places.reserve(pieces.size());
-			for (const Piece& piece : pieces) {
-				const auto reference = std::ranges::find_if(pieces, [&](const Piece& other) { return other.first.sheet() == piece.first.sheet(); });
-				places.push_back(millimetersBetween(reference->first, piece.first));
-			}
-			return places;
-		}
-
-		// `to`'s place less `from`'s, the short way round.
-		geometry::Vec2i64 shiftBetween(const geometry::Vec2i64& from, const geometry::Vec2i64& to) {
-			geometry::Vec2i64  shift = to - from;
-			const std::int64_t width = world::WorldGrid::active().widthNanometers() / world::nanometers::kPerMillimeter;
-			shift.x = world::nanometers::floorModulo(shift.x + width / 2, width) - width / 2;
-			return shift;
+		// Whether two pieces' first points are farther apart than any join, by their places alone.
+		bool farApart(const Piece& a, const Piece& b) {
+			const std::int64_t			 farthest = 4 * (structureSpanMillimeters() + kStructureJoinMillimeters);
+			const geometry::globe::Place first = a.first.place();
+			const geometry::globe::Place second = b.first.place();
+			return std::abs(first.x - second.x) > farthest || std::abs(first.y - second.y) > farthest || std::abs(first.z - second.z) > farthest;
 		}
 
 		// Labels each piece with the lowest index of the pieces it is joined with, directly or through others.
 		std::vector<std::size_t> joinPieces(const std::vector<Piece>& pieces) {
-			const std::vector<geometry::Vec2i64> places = placesOf(pieces);
-			std::vector<std::size_t>			 root(pieces.size());
+			std::vector<std::size_t> root(pieces.size());
 			for (std::size_t index = 0; index < pieces.size(); ++index) {
 				root[index] = index;
 			}
@@ -125,11 +111,11 @@ namespace construction {
 				for (std::size_t second = first + 1; second < pieces.size(); ++second) {
 					const Piece& a = pieces[first];
 					const Piece& b = pieces[second];
-					if (a.first.sheet() != b.first.sheet()) {
+					if (farApart(a, b)) {
 						continue;
 					}
 					const bool named = (a.kind == PieceKind::Foundation && b.joins == a.id) || (b.kind == PieceKind::Foundation && a.joins == b.id);
-					const geometry::Vec2i64 shift = shiftBetween(places[first], places[second]);
+					const geometry::Vec2i64 shift = millimetersBetween(a.first, b.first);
 					const bool near = b.box.low.x + shift.x <= a.box.high.x + kStructureJoinMillimeters &&
 									  a.box.low.x <= b.box.high.x + shift.x + kStructureJoinMillimeters &&
 									  b.box.low.y + shift.y <= a.box.high.y + kStructureJoinMillimeters &&
@@ -187,12 +173,11 @@ namespace construction {
 		std::vector<Piece> pieces = piecesOf(world, ignoreA, ignoreB);
 		pieces.push_back({PieceKind::Candidate, 0, points.front(), boxFrom(points.front(), {&points}), kInvalidFoundation});
 		const std::vector<std::size_t>		 root = joinPieces(pieces);
-		const std::vector<geometry::Vec2i64> places = placesOf(pieces);
 		const std::size_t					 candidate = pieces.size() - 1;
 		Box									 joined = pieces[candidate].box;
 		for (std::size_t index = 0; index < candidate; ++index) {
 			if (root[index] == root[candidate]) {
-				joined.take(pieces[index].box, shiftBetween(places[candidate], places[index]));
+				joined.take(pieces[index].box, millimetersBetween(pieces[candidate].first, pieces[index].first));
 			}
 		}
 		return joined.withinSpan(structureSpanMillimeters());
@@ -287,8 +272,8 @@ namespace construction {
 	geometry::Vec2i64 millimetersBetween(const world::WorldPoint& from, const world::WorldPoint& to) {
 		const glm::dvec2 meters = world::offsetExact(from, to);
 		return {
-			geometry::roundHalfUp(meters.x * static_cast<double>(world::nanometers::kPerMeter / world::nanometers::kPerMillimeter)),
-			geometry::roundHalfUp(meters.y * static_cast<double>(world::nanometers::kPerMeter / world::nanometers::kPerMillimeter)),
+			geometry::roundHalfUp(meters.x * static_cast<double>(geometry::kMillimetersPerMeter)),
+			geometry::roundHalfUp(meters.y * static_cast<double>(geometry::kMillimetersPerMeter)),
 		};
 	}
 

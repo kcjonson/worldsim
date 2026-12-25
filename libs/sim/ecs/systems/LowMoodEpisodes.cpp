@@ -251,7 +251,7 @@ namespace ecs {
 	queries::QueryWorld AIDecisionSystem::lowMoodQueryWorld(bool listsStorageContainers, double now, std::mt19937* generator) {
 		queries::QueryWorld queryWorld{
 			.navigation = m_navSystem,
-			.chunks = m_chunkManager,
+			.ground = ground,
 			.claims = &m_claims,
 			.world = world,
 			.piles = m_loosePiles,

@@ -3252,7 +3252,7 @@ namespace ecs {
 	queries::QueryWorld AIDecisionSystem::queryWorldOf(const ChainDecision& decision) {
 		queries::QueryWorld queryWorld{
 			.navigation = m_navSystem,
-			.chunks = m_chunkManager,
+			.ground = ground,
 			.claims = &m_claims,
 			.world = world,
 			.piles = m_loosePiles,

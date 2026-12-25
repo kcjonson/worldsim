@@ -18,8 +18,7 @@ namespace {
 
 TimeSystem::TimeSystem(Args args)
 	: orbit(std::move(args.orbit)),
-	  clockStart(args.clockStart),
-	  locator(std::move(args.locator)) {
+	  clockStart(args.clockStart) {
 	assert(orbit != nullptr && "TimeSystem needs the planet's orbit");
 }
 
@@ -81,7 +80,7 @@ worldgen::PlanetTime TimeSystem::planetTime() const {
 }
 
 worldgen::SunState TimeSystem::sunAt(world::WorldPoint point) const {
-	return worldgen::sunAt(*orbit, planetTime(), locator.latLonAt(point));
+	return worldgen::sunAt(*orbit, planetTime(), latLonAt(point));
 }
 
 void TimeSystem::skipTime(double gameSeconds) {

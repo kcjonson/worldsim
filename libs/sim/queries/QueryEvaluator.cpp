@@ -34,9 +34,8 @@
 
 #include <construction/BuilderSpots.h>
 
-#include <world/chunk/Chunk.h>
 #include <world/chunk/ChunkCoordinate.h>
-#include <world/chunk/ChunkManager.h>
+#include <world/globe/GroundKeeper.h>
 
 #include <core/Vec2i64.h>
 
@@ -829,15 +828,13 @@ namespace queries {
 		// --- Item facts ---
 
 		[[nodiscard]] bool onShore(world::WorldPoint at) const {
-			if (world.chunks == nullptr) {
+			if (world.ground == nullptr) {
 				return false;
 			}
-			const world::Chunk* chunk = world.chunks->getChunk(at.chunk());
-			if (chunk == nullptr) {
-				return false;
-			}
-			const double withinMm = static_cast<double>(evaluator.library.factTuning[fact::kOnShore]) * 1000.0;
-			return onShoreAtDistance(chunk->distanceToWaterMm(at, withinMm), evaluator.library.factTuning[fact::kOnShore]);
+			const float within = evaluator.library.factTuning[fact::kOnShore];
+			return onShoreAtDistance(
+				world.ground->metersToWater(at.place(), static_cast<double>(within), world::globe::GroundScope::Simulation) * 1000.0, within
+			);
 		}
 
 		/// How close the nearest remembered thing with `capability` is to `point`: 1 - d / r for the nearest at distance d

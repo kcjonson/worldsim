@@ -4,7 +4,7 @@
 // mover holds by its ranges (ChunkHolds::holdAsMover); everything else holds through this one component, the chunks its
 // footprint box covers, so having one is what holding is. Written only through setChunkHolder.
 
-#include <world/chunk/ChunkHold.h>
+#include <world/chunk/HoldKind.h>
 
 #include <glm/vec2.hpp>
 

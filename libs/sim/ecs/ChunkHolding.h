@@ -8,7 +8,7 @@
 #include "components/ChunkHolder.h"
 #include "components/Packaged.h"
 
-#include <world/chunk/ChunkHold.h>
+#include <world/chunk/HoldKind.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <optional>

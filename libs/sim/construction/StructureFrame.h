@@ -18,9 +18,8 @@
 
 namespace construction {
 
-	// How far one structure may stretch on each axis, its every point from every other: a frame's reach less a chunk
-	// (world-coordinates.md section 5). The frame at any point of a structure, anchored at that point's chunk up to a
-	// chunk away, then reaches all of it.
+	// How far one structure may stretch on each axis, its every point from every other: a structure's reach from where its
+	// frame stands (world-coordinates.md section 5).
 	[[nodiscard]] std::int64_t structureSpanMillimeters();
 
 	// Pieces this close belong to one structure: farther than any join, seam, snap, or clearance between two pieces
@@ -51,8 +50,7 @@ namespace construction {
 	[[nodiscard]] std::optional<geometry::Vec2i64> inFrame(const world::Frame& frame, const world::WorldPoint& point);
 	[[nodiscard]] std::optional<geometry::Ring>	   inFrame(const world::Frame& frame, const world::PointRing& ring);
 
-	// `to` less `from` in millimetres, the short way round on a sheet that wraps: exact for lattice points up to
-	// 9,000 km apart, and the same whichever frame would read them.
+	// `to` less `from` in millimetres, in the frame at `from`.
 	[[nodiscard]] geometry::Vec2i64 millimetersBetween(const world::WorldPoint& from, const world::WorldPoint& to);
 
 	// A stored wall in a frame's millimetres: its ends, and the ends of the line it was drawn as.

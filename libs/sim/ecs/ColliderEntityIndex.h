@@ -12,7 +12,7 @@
 // Derived data: refresh() reads the ECS and diffs it against what the index held, so it is never
 // saved and a world whose entities were restored is indexed by its first refresh. Nothing creating,
 // moving, or destroying an entity has to tell it. A refresh that finds nothing changed allocates nothing,
-// and queryBox reads only the chunks its box touches, so far-off held things cost a query nothing.
+// and queryNear reads only the cells its circle reaches, so far-off held things cost a query nothing.
 
 #include "EntityID.h"
 
@@ -64,9 +64,8 @@ namespace ecs {
 		[[nodiscard]] Changes refresh(World& world, const assets::AssetRegistry& registry);
 
 		[[nodiscard]] const Entry* find(EntityID entity) const;
-		// The entries whose point lies in the box with low corner `low` and `size` metres east and south, edges
-		// included, in entity order, appended to `out`. Reads only the entries of the chunks the box touches.
-		void					  queryBox(world::WorldPoint low, glm::vec2 size, std::vector<const Entry*>& out) const;
+		// The entries whose point is within `meters` of `center`, edge included, in entity order, appended to `out`.
+		void					  queryNear(world::WorldPoint center, float meters, std::vector<const Entry*>& out) const;
 		[[nodiscard]] std::size_t size() const { return entries.size(); }
 		/// Moves on every refresh that changed anything, so a reader deriving from the entries re-reads them only then.
 		[[nodiscard]] std::uint64_t revision() const { return revisionCount; }
@@ -99,7 +98,7 @@ namespace ecs {
 
 		std::map<EntityID, Entry>			  entries;
 		std::map<EntityID, Entry>			  partsItems;
-		// Each cell's entries in entity order, pointing into `entries`: what queryBox reads. Rebuilt when they change.
+		// Each cell's entries in entity order, pointing into `entries`: what queryNear reads. Rebuilt when they change.
 		static constexpr world::CellSize kCellSize = *world::CellSize::fromMillimeters(512'000);
 		std::unordered_map<world::WorldCell, std::vector<const Entry*>> byCell;
 		// The registry's generation when the entries' colliders were last read from it: an entry the same since then

@@ -3,8 +3,8 @@
 #include "World.h"
 #include "components/Location.h"
 
-#include <world/chunk/ChunkManager.h>
-#include <world/coordinates/WorldGrid.h>
+#include <world/chunk/HoldKind.h>
+#include <world/coordinates/Frame.h>
 
 #include <algorithm>
 #include <cassert>
@@ -12,36 +12,50 @@
 
 namespace ecs {
 
-	namespace {
-
-		bool contains(const std::vector<world::ChunkCoordinate>& chunks, const world::ChunkCoordinate& chunk) {
-			return std::find(chunks.begin(), chunks.end(), chunk) != chunks.end();
+	world::globe::GroundAsk ChunkHolds::askOf(const Holder& holder) {
+		world::globe::GroundAsk ask{.kind = holder.kind, .outline = {holder.at.place()}};
+		if (!holder.footprint.has_value()) {
+			ask.takeMeters = world::moverNearRange(holder.rangeMeters);
+			ask.keepMeters = world::moverFarRange(holder.rangeMeters);
+			return ask;
 		}
-
-		std::vector<world::ChunkCoordinate> coveredBy(world::WorldPoint at, const Footprint& footprint) {
-			const glm::dvec2 low = glm::dvec2(footprint.lower) - glm::dvec2(footprint.marginMeters);
-			const glm::dvec2 size = glm::dvec2(footprint.upper - footprint.lower) + glm::dvec2(2.0 * footprint.marginMeters);
-			return world::WorldGrid::active().chunksCovering(at + low, size);
+		const Footprint&   box = *holder.footprint;
+		const world::Frame frame = world::Frame::at(holder.at);
+		if (box.lower != box.upper) {
+			ask.outline = {
+				frame.point(box.lower).place(),
+				frame.point(glm::vec2(box.upper.x, box.lower.y)).place(),
+				frame.point(box.upper).place(),
+				frame.point(glm::vec2(box.lower.x, box.upper.y)).place(),
+			};
 		}
+		ask.takeMeters = box.marginMeters;
+		ask.keepMeters = box.marginMeters;
+		return ask;
+	}
 
-		bool sameChunks(const std::vector<world::ChunkCoordinate>& held, const std::vector<world::ChunkCoordinate>& wanted) {
-			return held.size() == wanted.size() &&
-				   std::ranges::all_of(wanted, [&](const world::ChunkCoordinate& chunk) { return contains(held, chunk); });
+	void ChunkHolds::ask(Holder& holder) {
+		if (ground == nullptr) {
+			return;
 		}
-
-	} // namespace
+		if (holder.hold.has_value()) {
+			ground->move(*holder.hold, askOf(holder));
+		} else {
+			holder.hold = ground->hold(askOf(holder));
+		}
+	}
 
 	ChunkHolds::ChunkHolds(ChunkHolds&& other) noexcept
 		: slotOfIndex(std::move(other.slotOfIndex)),
 		  holders(std::move(other.holders)),
-		  manager(std::exchange(other.manager, nullptr)) {}
+		  ground(std::exchange(other.ground, nullptr)) {}
 
 	ChunkHolds& ChunkHolds::operator=(ChunkHolds&& other) noexcept {
 		if (this != &other) {
 			releaseAll();
 			slotOfIndex = std::move(other.slotOfIndex);
 			holders = std::move(other.holders);
-			manager = std::exchange(other.manager, nullptr);
+			ground = std::exchange(other.ground, nullptr);
 		}
 		return *this;
 	}
@@ -49,24 +63,22 @@ namespace ecs {
 	ChunkHolds::~ChunkHolds() { releaseAll(); }
 
 	void ChunkHolds::releaseAll() {
-		if (manager == nullptr) {
-			return;
-		}
-		for (const Holder& holder : holders) {
-			manager->release(holder.kind, holder.chunks);
+		for (Holder& holder : holders) {
+			if (holder.hold.has_value()) {
+				ground->release(*holder.hold);
+				holder.hold.reset();
+			}
 		}
 	}
 
-	void ChunkHolds::attach(world::ChunkManager* to) {
-		if (to == manager) {
+	void ChunkHolds::attach(world::globe::GroundKeeper* to) {
+		if (to == ground) {
 			return;
 		}
 		releaseAll();
-		manager = to;
-		if (manager != nullptr) {
-			for (const Holder& holder : holders) {
-				manager->hold(holder.kind, holder.chunks);
-			}
+		ground = to;
+		for (Holder& holder : holders) {
+			ask(holder);
 		}
 	}
 
@@ -89,9 +101,9 @@ namespace ecs {
 			holder = &add(entity, world::HoldKind::Mover);
 		}
 		assert(!holder->footprint.has_value() && "a footprint holder registered as a mover");
-		holder->nearMeters = world::moverNearRange(rangeMeters);
-		holder->farMeters = world::moverFarRange(rangeMeters);
-		reach(*holder, at);
+		holder->rangeMeters = rangeMeters;
+		holder->at = at;
+		ask(*holder);
 	}
 
 	ChunkHolds::Holder& ChunkHolds::add(EntityID entity, world::HoldKind kind) {
@@ -110,82 +122,25 @@ namespace ecs {
 		if (holder == nullptr) {
 			holder = &add(entity, kind);
 		}
-		assert((holder->footprint.has_value() || holder->chunks.empty()) && "a mover given a footprint");
-		if (holder->kind != kind) {
-			// Taken under the new kind before the old gives them back, so a chunk held under both never unloads between.
-			if (manager != nullptr) {
-				manager->hold(kind, holder->chunks);
-				manager->release(holder->kind, holder->chunks);
-			}
-			holder->kind = kind;
-		}
 		holder->footprint = footprint;
-		cover(*holder, at);
-	}
-
-	void ChunkHolds::cover(Holder& holder, world::WorldPoint at) {
-		std::vector<world::ChunkCoordinate> covered = coveredBy(at, *holder.footprint);
-		std::vector<world::ChunkCoordinate> givenBack;
-		for (const world::ChunkCoordinate& chunk : holder.chunks) {
-			if (!contains(covered, chunk)) {
-				givenBack.push_back(chunk);
-			}
+		holder->at = at;
+		if (holder->kind == kind) {
+			ask(*holder);
+			return;
 		}
-		std::vector<world::ChunkCoordinate> taken;
-		for (const world::ChunkCoordinate& chunk : covered) {
-			if (!contains(holder.chunks, chunk)) {
-				taken.push_back(chunk);
-			}
-		}
-		holder.chunks = std::move(covered);
-		if (manager != nullptr) {
-			manager->hold(holder.kind, taken);
-			manager->release(holder.kind, givenBack);
+		// Taken under the new kind before the old gives them back, so a chunk held under both never unloads between.
+		const std::optional<world::globe::GroundKeeper::HoldId> before = std::exchange(holder->hold, std::nullopt);
+		holder->kind = kind;
+		ask(*holder);
+		if (before.has_value()) {
+			ground->release(*before);
 		}
 	}
 
 	void ChunkHolds::moved(EntityID entity, world::WorldPoint at) {
-		Holder* holder = find(entity);
-		if (holder == nullptr) {
-			return;
-		}
-		if (holder->footprint.has_value()) {
-			cover(*holder, at);
-			return;
-		}
-		if (world::chunksWithin(at, holder->nearMeters) == holder->nearSpan && world::chunksWithin(at, holder->farMeters) == holder->farSpan) {
-			return;
-		}
-		reach(*holder, at);
-	}
-
-	void ChunkHolds::reach(Holder& holder, world::WorldPoint at) {
-		const world::WorldGrid& grid = world::WorldGrid::active();
-		holder.nearSpan = world::chunksWithin(at, holder.nearMeters);
-		holder.farSpan = world::chunksWithin(at, holder.farMeters);
-		std::vector<world::ChunkCoordinate> nearChunks;
-		std::vector<world::ChunkCoordinate> farChunks;
-		world::appendSpan(grid, holder.nearSpan, nearChunks);
-		world::appendSpan(grid, holder.farSpan, farChunks);
-
-		std::vector<world::ChunkCoordinate> givenBack;
-		std::erase_if(holder.chunks, [&](const world::ChunkCoordinate& chunk) {
-			if (contains(farChunks, chunk)) {
-				return false;
-			}
-			givenBack.push_back(chunk);
-			return true;
-		});
-		std::vector<world::ChunkCoordinate> taken;
-		for (const world::ChunkCoordinate& chunk : nearChunks) {
-			if (!contains(holder.chunks, chunk)) {
-				taken.push_back(chunk);
-			}
-		}
-		holder.chunks.insert(holder.chunks.end(), taken.begin(), taken.end());
-		if (manager != nullptr) {
-			manager->hold(holder.kind, taken);
-			manager->release(holder.kind, givenBack);
+		if (Holder* holder = find(entity); holder != nullptr && holder->at != at) {
+			holder->at = at;
+			ask(*holder);
 		}
 	}
 
@@ -194,8 +149,8 @@ namespace ecs {
 		if (holder == nullptr) {
 			return;
 		}
-		if (manager != nullptr) {
-			manager->release(holder->kind, holder->chunks);
+		if (holder->hold.has_value()) {
+			ground->release(*holder->hold);
 		}
 		const uint32_t slot = slotOfIndex[getIndex(entity)];
 		slotOfIndex[getIndex(entity)] = 0;
@@ -206,36 +161,20 @@ namespace ecs {
 		holders.pop_back();
 	}
 
-	std::span<const world::ChunkCoordinate> ChunkHolds::chunksOf(EntityID entity) const {
-		const Holder* holder = find(entity);
-		return holder != nullptr ? std::span<const world::ChunkCoordinate>(holder->chunks) : std::span<const world::ChunkCoordinate>();
-	}
-
 	std::vector<EntityID> ChunkHolds::strayHolders(const World& world) const {
-		const world::WorldGrid& grid = world::WorldGrid::active();
-		std::vector<EntityID>	stray;
+		std::vector<EntityID> stray;
 		for (const Holder& holder : holders) {
 			const Location* location = world.getComponent<Location>(holder.entity);
-			if (location == nullptr) {
+			if (location == nullptr || location->point != holder.at) {
 				stray.push_back(holder.entity);
 				continue;
 			}
 			if (holder.footprint.has_value()) {
 				const ChunkHolder* component = world.getComponent<ChunkHolder>(holder.entity);
 				const bool written = component != nullptr && component->kind == holder.kind && component->footprint == *holder.footprint;
-				if (!written || !sameChunks(holder.chunks, coveredBy(location->point, *holder.footprint))) {
+				if (!written) {
 					stray.push_back(holder.entity);
 				}
-				continue;
-			}
-			std::vector<world::ChunkCoordinate> nearChunks;
-			std::vector<world::ChunkCoordinate> farChunks;
-			world::appendSpan(grid, world::chunksWithin(location->point, holder.nearMeters), nearChunks);
-			world::appendSpan(grid, world::chunksWithin(location->point, holder.farMeters), farChunks);
-			const bool nearHeld = std::ranges::all_of(nearChunks, [&](const world::ChunkCoordinate& chunk) { return contains(holder.chunks, chunk); });
-			const bool insideFar = std::ranges::all_of(holder.chunks, [&](const world::ChunkCoordinate& chunk) { return contains(farChunks, chunk); });
-			if (!nearHeld || !insideFar) {
-				stray.push_back(holder.entity);
 			}
 		}
 		world.visitEach<ChunkHolder>([&](EntityID entity, const ChunkHolder&) {

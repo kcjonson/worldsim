@@ -6,9 +6,7 @@
 
 #include <assets/placement/InstanceTransform.h>
 #include <cedar/utils/Log.h>
-#include <contour/ClipRing.h>
 #include <core/Vec2i64.h>
-#include <nav/LimitPolygon.h>
 #include <offset/WallOffset.h>
 #include <polygon/Polygon.h>
 
@@ -67,57 +65,6 @@ namespace nav {
 		return tagInRange(3, packedPair(lower, higher));
 	}
 
-	gnav::NavInputPolygon meshLimit(const geometry::Vec2i64& centreMm, std::int64_t rangeMm) {
-		return {gnav::limitPolygon(centreMm, rangeMm), false, kProvenanceBorder};
-	}
-
-	geometry::Ring limitOnSheet(const geometry::Ring& outline, const SheetRows& rows) {
-		const auto [west, east] = std::minmax_element(
-			outline.begin(), outline.end(), [](const geometry::Vec2i64& a, const geometry::Vec2i64& b) { return a.x < b.x; }
-		);
-		// Only the rows cut: the box is a millimetre wider than the outline east and west.
-		std::vector<geometry::Ring> pieces = geometry::clipRingToRect(outline, {{west->x - 1, rows.lowMm}, {east->x + 1, rows.highMm}});
-		assert(pieces.size() == 1 && "a convex outline round a place on the sheet is cut to one piece");
-		return std::move(pieces.front());
-	}
-
-	void appendChunkWater(
-		world::ChunkCoordinate chunk, const world::ChunkTerrainPolygons& polygons, std::vector<gnav::NavInputPolygon>& out
-	) {
-		const geometry::Vec2i64 corner = sheetMillimeters(world::WorldPoint::fromCorner(chunk));
-		for (const world::TerrainRing& terrain : polygons.navRings) {
-			if (terrain.ring.size() < 3) {
-				continue;
-			}
-			geometry::Ring ring;
-			ring.reserve(terrain.ring.size());
-			for (const geometry::Vec2i64& vertex : terrain.ring) {
-				ring.push_back(corner + vertex);
-			}
-			if (terrain.blocksMovement) {
-				out.push_back({std::move(ring), true, kProvenanceWater, gnav::kNoOpening, terrain.holeCapable});
-			} else {
-				out.push_back({.ring = std::move(ring), .blocked = true, .provenanceId = kProvenanceFord, .coverOnly = true});
-			}
-		}
-	}
-
-	bool faceInFord(const gnav::PatchableMesh& mesh, std::int32_t tri) {
-		const std::vector<gnav::RingId>& cover = mesh.cover(tri);
-		return std::any_of(cover.begin(), cover.end(), [&mesh](gnav::RingId ring) {
-			return ring != gnav::kGroundToken && mesh.ring(ring).polygon.provenanceId == kProvenanceFord;
-		});
-	}
-
-	std::optional<gnav::NavInputPolygon>
-	placedObstacleRing(world::WorldPoint at, const assets::PlacedEntity& entity, const assets::AssetRegistry& registry) {
-		geometry::Ring ring;
-		if (!placedObstacleOutline(at, entity, registry, ring)) {
-			return std::nullopt;
-		}
-		return gnav::NavInputPolygon{std::move(ring), true, kProvenancePlaced};
-	}
-
 	namespace {
 
 		// How far the pad can add to a collider's reach: its corner, at scale 1.
@@ -143,35 +90,18 @@ namespace nav {
 		return collision.reachMeters() + padCornerReachMeters();
 	}
 
-	bool placedObstacleOutline(
-		world::WorldPoint at, const assets::PlacedEntity& entity, const assets::AssetRegistry& registry, geometry::Ring& ring
-	) {
-		const assets::AssetDefinition* def = registry.getDefinition(entity.defName);
-		if (def == nullptr) {
-			ring.clear();
-			return false;
-		}
-		return placedObstacleOutline(at, entity, def->collisionFor(entity.traits.ageClass), ring);
-	}
-
-	bool placedObstacleOutline(
-		world::WorldPoint at, const assets::PlacedEntity& entity, const assets::CollisionShape& collision, geometry::Ring& ring
-	) {
+	bool placedObstacleOutline(const assets::PlacedEntity& entity, const assets::CollisionShape& collision, geometry::Ring& ring) {
 		ring.clear();
 		if (!collision.blocks()) {
 			return false;
 		}
 
-		// Every shape goes to the world through the one instance transform: a rect as its four
-		// corners, padded in its local frame before scale, a polygon as its points. Each corner is
-		// its offset from the entity's point, rounded to the millimetre once from the exact point, and taken as the copy
-		// nearest the entity's own millimetres: those jump by the period at the half-width line, which an
-		// outline astride it would otherwise be torn across.
+		// Every shape goes through the one instance transform: a rect as its four corners, padded in its local frame before
+		// scale, a polygon as its points.
 		const assets::InstanceTransform transform({0.0F, 0.0F}, entity.rotation, entity.scale);
-		const geometry::Vec2i64			middle = sheetMillimeters(at);
-		const std::int64_t				period = sheetPeriodMillimeters(at.sheet());
 		const auto						cornerAt = [&](glm::vec2 local) {
-			 return geometry::lift(sheetMillimeters(at + glm::dvec2(transform.toWorld(local))), middle, period);
+			 const glm::dvec2 millimeters = glm::dvec2(transform.toWorld(local)) * static_cast<double>(kTileMm);
+			 return geometry::Vec2i64{std::llround(millimeters.x), std::llround(millimeters.y)};
 		};
 		if (collision.type == assets::CollisionShapeType::Rect) {
 			const float		pad	  = static_cast<float>(kPlacedObstaclePadMm) / static_cast<float>(kTileMm);
@@ -196,20 +126,18 @@ namespace nav {
 		return geometry::windingOrder(ring) != geometry::Winding::Degenerate;
 	}
 
-	void shiftWalls(std::vector<gnav::NavInputPolygon>& polys, std::size_t firstPolygon, std::vector<gnav::DoorPortal>& doors,
-					std::size_t firstDoor, const geometry::Vec2i64& offsetMm) {
-		if (offsetMm == geometry::Vec2i64{0, 0}) {
-			return;
+	world::PointRing placedObstacleRing(world::WorldPoint at, const assets::PlacedEntity& entity, const assets::CollisionShape& collision) {
+		geometry::Ring outline;
+		return placedObstacleOutline(entity, collision, outline) ? world::Frame::at(at).ring(outline) : world::PointRing{};
+	}
+
+	geometry::globe::NavOutline
+	placedObstacleNavOutline(world::WorldPoint at, const assets::PlacedEntity& entity, const assets::CollisionShape& collision) {
+		geometry::globe::NavOutline out{.ring = {}, .blocked = true, .provenanceId = kProvenancePlaced};
+		for (const world::WorldPoint& corner : placedObstacleRing(at, entity, collision)) {
+			out.ring.push_back(corner.place());
 		}
-		for (std::size_t index = firstPolygon; index < polys.size(); ++index) {
-			for (geometry::Vec2i64& point : polys[index].ring) {
-				point = point + offsetMm;
-			}
-		}
-		for (std::size_t index = firstDoor; index < doors.size(); ++index) {
-			doors[index].a = doors[index].a + offsetMm;
-			doors[index].b = doors[index].b + offsetMm;
-		}
+		return out;
 	}
 
 	void extractWalls(const construction::ConstructionWorld& world, const construction::StructureGroup& structure,
@@ -411,17 +339,6 @@ namespace nav {
 				 .blockerGroup = {static_cast<std::int64_t>(closure.wall), static_cast<std::int64_t>(closure.partner)}}
 			);
 		}
-	}
-
-	gnav::NavInputPolygon borderRing(geometry::Vec2i64 minMm, geometry::Vec2i64 maxMm) {
-		geometry::Ring ring = {
-			{minMm.x, minMm.y},
-			{maxMm.x, minMm.y},
-			{maxMm.x, maxMm.y},
-			{minMm.x, maxMm.y},
-		};
-		geometry::ensureCounterClockwise(ring);
-		return {std::move(ring), false, kProvenanceBorder};
 	}
 
 } // namespace nav

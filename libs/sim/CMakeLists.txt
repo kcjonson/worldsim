@@ -44,7 +44,6 @@ add_library(sim
     ecs/systems/UseRoom.cpp
     ecs/systems/PlacedObstacleCollisionSystem.cpp
     ecs/systems/NavigationSystem.cpp
-    ecs/systems/PlayerVisibilitySystem.cpp
     ecs/spatial/AgentSpatialHash.cpp
     ecs/spatial/PointIndex.cpp
     ecs/ActionEntries.cpp
@@ -121,7 +120,6 @@ add_library(sim
     construction/WallSides.cpp
     construction/WallStand.cpp
     nav/NavInputBuilder.cpp
-    nav/RouteQueue.cpp
     nav/globe/GroundNear.cpp
     nav/globe/NavFeed.cpp
     nav/globe/NavOutlines.cpp
@@ -134,12 +132,8 @@ add_library(sim
     outfits/TypeTicks.cpp
     queries/Facts.cpp
     queries/QueryEvaluator.cpp
-    vision/GeometryIndex.cpp
-    vision/PlacedOccluderIndex.cpp
-    vision/SeenArea.cpp
     vision/SeenRules.cpp
     vision/SightBody.cpp
-    vision/SightFeed.cpp
     vision/SightHeight.cpp
     vision/SightTunables.cpp
     vision/globe/LegHull.cpp

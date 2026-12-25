@@ -32,7 +32,7 @@
 #include <assets/ConstructionRegistry.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <world/chunk/ChunkCoordinate.h>
-#include <world/chunk/ChunkManager.h>
+#include <world/globe/GroundKeeper.h>
 #include <world/coordinates/WorldGrid.h>
 
 #include <cedar/utils/Log.h>
@@ -506,7 +506,7 @@ namespace ecs {
 			check(spawned.defNameId, spawned.point, spawned.placed);
 		}
 
-		if (m_placementExecutor == nullptr || chunkManager == nullptr) {
+		if (m_placementExecutor == nullptr || ground == nullptr) {
 			return scan;
 		}
 
@@ -514,7 +514,7 @@ namespace ecs {
 		const SiteBox box = siteBoxOf(bounds, reach);
 		for (const world::ChunkCoordinate& coord : chunksUnder(bounds, reach)) {
 			// A chunk whose flora isn't placed yet may hold a blocker: not known clear, so the site waits.
-			if (!chunkManager->placed(coord) || m_placementExecutor->getChunkIndex(coord) == nullptr) {
+			if (!ground->isPlaced(coord, world::globe::GroundScope::Simulation) || m_placementExecutor->getChunkIndex(coord) == nullptr) {
 				scan.unplacedChunk = true;
 				continue;
 			}

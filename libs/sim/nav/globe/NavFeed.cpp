@@ -429,6 +429,17 @@ namespace nav::globe {
 		}
 	}
 
+	std::optional<RingId> NavFeed::ringOf(const ObstacleKey& key) const {
+		const auto found = obstacles.find(key);
+		return found != obstacles.end() && found->second != kNoRing ? std::optional(found->second) : std::nullopt;
+	}
+
+	std::optional<RingId> NavFeed::ringAt(const Place& place) const {
+		const auto first = obstacles.lower_bound({place, std::numeric_limits<std::int64_t>::min()});
+		return first != obstacles.end() && first->first.place == place && first->second != kNoRing ? std::optional(first->second)
+																								   : std::nullopt;
+	}
+
 	bool NavFeed::staysOpen(std::span<const Place> restOfRoute, double radiusMeters) const {
 		return std::ranges::none_of(closed, [&](const std::vector<Place>& outline) {
 			return passesWithin(args.loader.chunks().mesh().planet(), restOfRoute, outline, radiusMeters);

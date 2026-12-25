@@ -77,16 +77,17 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <world/chunk/ChunkCoordinate.h>
+
 #include <functional>
 #include <span>
 #include <string>
 #include <unordered_set>
 #include <vector>
 
-namespace world {
-	struct ChunkCoordinate;
-	class ChunkManager;
-} // namespace world
+namespace world::globe {
+	class GroundKeeper;
+} // namespace world::globe
 
 namespace assets {
 	class PlacementExecutor;
@@ -147,9 +148,9 @@ namespace ecs {
 		/// data used to detect footprint blockers. Called once from GameScene after both
 		/// the ConstructionWorld and PlacementExecutor exist.
 		void setConstructionWorld(construction::ConstructionWorld* constructionWorld) { m_constructionWorld = constructionWorld; }
-		void setPlacementData(assets::PlacementExecutor* placementExecutor, const world::ChunkManager* chunks) {
+		void setPlacementData(assets::PlacementExecutor* placementExecutor, const world::globe::GroundKeeper* chunkGround) {
 			m_placementExecutor = placementExecutor;
-			chunkManager = chunks;
+			ground = chunkGround;
 		}
 
 		/// Debug: count of blueprints the system is actively driving this tick.
@@ -381,7 +382,7 @@ namespace ecs {
 
 		construction::ConstructionWorld*				  m_constructionWorld = nullptr;
 		assets::PlacementExecutor*						  m_placementExecutor = nullptr;
-		const world::ChunkManager* chunkManager = nullptr;
+		const world::globe::GroundKeeper* ground = nullptr;
 
 		// DEV/TEST: instant-build flag and the completion callback it (and
 		// forceCompleteBlueprint) fire. Off / null in normal play.

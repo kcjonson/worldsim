@@ -2,7 +2,7 @@
 
 #include <world/coordinates/WorldPoint.h>
 
-#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
 
 namespace ecs {
 
@@ -12,7 +12,7 @@ namespace ecs {
 		world::WorldPoint point;
 		/// What the last step came to beyond `point`, less than a millimetre, for the next step to begin with. Physics alone
 		/// keeps it: a position set is where the entity is, with nothing left over.
-		glm::dvec2 remainderMillimeters{0.0};
+		glm::dvec3 remainderMillimeters{0.0};
 	};
 
 } // namespace ecs

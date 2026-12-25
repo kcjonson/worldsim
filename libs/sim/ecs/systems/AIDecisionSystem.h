@@ -76,7 +76,9 @@ struct OutfitWeights;
 }
 
 namespace world {
-class ChunkManager;
+namespace globe {
+class GroundKeeper;
+}
 }
 
 namespace ecs {
@@ -365,8 +367,8 @@ public:
 
 	void update(float deltaTime) override;
 
-	/// Set the ChunkManager for terrain queries (required for smart toilet location)
-	void setChunkManager(world::ChunkManager* chunkManager) { m_chunkManager = chunkManager; }
+	/// The ground a query's water facts read; none knows no water
+	void setGround(const world::globe::GroundKeeper* chunkGround) { ground = chunkGround; }
 
 	/// Set the NavigationSystem used to resolve a navmesh path when a task picks a destination.
 	/// The running game always wires this; null is only for headless tests, where movement is a
@@ -1674,8 +1676,7 @@ private:
 	/// The recipes a craft's station's current job is read against.
 	const assets::RecipeRegistry& m_recipeRegistry;
 
-	/// ChunkManager for terrain queries (optional, fallback to current position if null)
-	world::ChunkManager* m_chunkManager = nullptr;
+	const world::globe::GroundKeeper* ground = nullptr;
 
 	/// NavigationSystem for navmesh path queries (null only in headless tests: direct movement)
 	NavigationSystem* m_navSystem = nullptr;

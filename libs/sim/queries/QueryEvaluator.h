@@ -45,7 +45,9 @@ namespace assets {
 }
 
 namespace world {
-	class ChunkManager;
+	namespace globe {
+		class GroundKeeper;
+	}
 }
 
 namespace ecs {
@@ -265,11 +267,11 @@ namespace queries {
 	using RouteEnds = std::vector<std::pair<world::WorldPoint, std::optional<world::WorldPoint>>>;
 
 	/// The world a query reads beyond the creature's memory, shared by every creature deciding in one update.
-	/// Anything left null is read as absent: no nav system reaches everything, no chunks know no water, no
+	/// Anything left null is read as absent: no nav system reaches everything, no ground knows no water, no
 	/// claim index holds nothing.
 	struct QueryWorld {
 		const ecs::NavigationSystem* navigation = nullptr;
-		const world::ChunkManager*	 chunks = nullptr;
+		const world::globe::GroundKeeper* ground = nullptr;
 		const ecs::ClaimIndex*		 claims = nullptr;
 		/// The world a row's condition is asked in (none leaves every condition Unknown, so its row does not apply),
 		/// and with `piles`, a remembered pile's live count.

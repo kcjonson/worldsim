@@ -108,12 +108,12 @@ namespace ecs {
 		std::vector<Found>&				  heap = indexes.front()->heap;
 		std::vector<world::WorldCell>&	  ring = indexes.front()->ringCells;
 		const world::WorldGrid& grid = world::WorldGrid::active();
-		const float				cellMeters = static_cast<float>(static_cast<double>(cellSize.nanometers()) * 1e-9);
+		const float				cellMeters = static_cast<float>(cellSize.meters());
 		const double			reachMeters = grid.widestSearchMeters();
 		const auto				farther = fartherThan<Found>;
 		heap.clear();
 		for (const PointIndex* index : indexes) {
-			assert(index->cellSize.nanometers() == cellSize.nanometers() && "one ring is read in every index");
+			assert(index->cellSize == cellSize && "one ring is read in every index");
 			index->readCells.clear();
 		}
 		const auto take = [&](const PointIndex& index, const world::WorldCell& cell, const std::vector<Entry>& entries) {

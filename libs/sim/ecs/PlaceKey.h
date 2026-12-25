@@ -28,7 +28,7 @@ namespace ecs {
 	}
 
 	/// How far the thing a key names stands from placeKeyCentre at most, rounded up.
-	inline constexpr float kPlaceKeyCentreReachMeters = 0.08F;
+	inline constexpr float kPlaceKeyCentreReachMeters = 0.09F;
 	static_assert(static_cast<double>(kPlaceKeyCentreReachMeters) >= world::WorldGrid::metersFromCellCenter(kPlaceKeyCellSize));
 
 	/// The middle of the key's cell.

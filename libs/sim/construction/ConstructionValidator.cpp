@@ -913,8 +913,6 @@ namespace construction {
 				return "need at least 3 points";
 			case ValidationCode::TooManyPoints:
 				return "too many points";
-			case ValidationCode::CrossesJoinLine:
-				return "past the edge of the world";
 			case ValidationCode::VerticesTooClose:
 				return "points too close";
 			case ValidationCode::AngleTooSharp:
@@ -1041,10 +1039,7 @@ namespace construction {
 	}
 
 	ValidationResult ConstructionValidator::checkShape(const std::vector<geometry::Vec2i64>& ring, bool closed) const {
-		ValidationResult result = checkOnSheet(ring);
-		if (result.ok()) {
-			result = checkSpacing(ring, closed);
-		}
+		ValidationResult result = checkSpacing(ring, closed);
 		if (result.ok()) {
 			result = checkAngles(ring, closed);
 		}
@@ -1055,21 +1050,6 @@ namespace construction {
 			result = checkEdgeClearance(ring, closed);
 		}
 		return result;
-	}
-
-	// A structure's points are all on one sheet (world-coordinates.md 2.4): a shape with a point past a join line is
-	// refused, the way an overlapping one is. A point past the line is past the sheet's last row, so a shape crosses
-	// the line exactly when one of its points does.
-	ValidationResult ConstructionValidator::checkOnSheet(const std::vector<geometry::Vec2i64>& ring) const {
-		const world::WorldGrid& grid = world::WorldGrid::active();
-		const world::WorldPoint origin = frame_.point(geometry::Vec2i64{0, 0});
-		for (std::size_t i = 0; i < ring.size(); ++i) {
-			const glm::dvec2 meters(static_cast<double>(ring[i].x) / 1000.0, static_cast<double>(ring[i].y) / 1000.0);
-			if (grid.leaves(origin, meters)) {
-				return {ValidationCode::CrossesJoinLine, i, 0, 0.0};
-			}
-		}
-		return {};
 	}
 
 	ValidationResult ConstructionValidator::checkSpacing(const std::vector<geometry::Vec2i64>& ring, bool closed) const {
