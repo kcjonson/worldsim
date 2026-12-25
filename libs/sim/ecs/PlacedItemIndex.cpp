@@ -233,7 +233,7 @@ namespace ecs {
 		++revisionCount;
 	}
 
-	// The chunks a box meets come from the grid, which wraps.
+	// Each chunk a box meets.
 	template <typename Visit> void PlacedItemIndex::eachBucket(world::WorldPoint lower, world::WorldPoint upper, Visit&& visit) {
 		for (const world::ChunkCoordinate& chunk : world::WorldGrid::active().chunksCovering(lower, world::offsetExact(lower, upper))) {
 			visit(chunk);

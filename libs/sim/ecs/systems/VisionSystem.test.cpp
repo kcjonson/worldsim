@@ -134,7 +134,7 @@ namespace {
 
 	// An observer colonist at `where` and a target entity at `target`, both ECS
 	// entities so pass 2 (pure ECS Appearance scan) exercises them with no
-	// PlacementExecutor or ChunkManager wired. Returns the observer's id.
+	// PlacementExecutor wired. Returns the observer's id.
 	EntityID spawnObserver(World& world, glm::vec2 where) {
 		EntityID e = world.createEntity();
 		ecs::setPosition(world, e, kLanding + where);

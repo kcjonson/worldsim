@@ -60,7 +60,6 @@ namespace worldview::globe {
 		struct Chunk {
 			world::globe::ChunkName name;
 			std::size_t				bytes = 0;
-			std::size_t				waterBytes = 0;
 		};
 		// What is on the graphics card now, a chunk twice while a new picture of it waits.
 		std::vector<Chunk> uploaded() const;

@@ -16,8 +16,7 @@
 #include <span>
 #include <vector>
 
-// Routes over the round planet's nav mesh, by ticket. It is nav/RouteQueue.h and the tickets of NavigationSystem.h in one,
-// with their rules:
+// Routes over the round planet's nav mesh, by ticket (nav/RouteQueue.h has the limits):
 //   - A request that no search is needed for is answered at once: the mesh's component labels say when no goal can be
 //     reached from the start whatever a mover's size and belief.
 //   - The others share kRouteWorkPerSlice work a tick, and a search goes on over the ticks until it ends. Work is counted

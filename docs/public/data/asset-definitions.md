@@ -580,7 +580,7 @@ Transition messages, the second `%s` of the transition line:
 | `width + |offset| must be at most 1.5 m, as far as the land field reports an edge` | The band reaches past 1.5 m. |
 | `A second default <transition>; only the first is read` | Two default blocks. |
 | `over must name a land surface` | over is unknown or Water. |
-| `over must name a surface below this one in the D13 order: Mud, Sand, Dirt, GrassShort, Grass, GrassMeadow, GrassTall, Rock, Snow` | over is not below this def's surface. |
+| `over must name a surface below this one in the stack's order: Mud, Sand, Dirt, GrassShort, Grass, GrassMeadow, GrassTall, Rock, Snow` | over is not below this def's surface. |
 | `A second <transition> over this surface; only the first is read` | Two overrides for one surface. |
 
 Macro messages, the third `%s` of the macro line: `must be three numbers, r,g,b`, `channels must be from 0 to 2`, `must be a number`, `must be from 0 to 1`, `must be two numbers, coarse,fine (meters)`, `must both be above 0`.

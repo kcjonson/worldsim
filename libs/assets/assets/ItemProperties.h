@@ -46,11 +46,4 @@ namespace assets {
 		return info;
 	}
 
-	/// Check if an item is edible (convenience wrapper)
-	/// Queries the AssetRegistry for AssetDefinition.itemProperties data.
-	[[nodiscard]] inline bool isItemEdible(const std::string& itemDefName) {
-		const auto* def = AssetRegistry::Get().getDefinition(itemDefName);
-		return def != nullptr && def->isEdible();
-	}
-
 } // namespace assets

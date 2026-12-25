@@ -12,9 +12,8 @@
 #include <construction/StructureFrame.h>
 #include <construction/WallHostInvariant.test.h>
 #include <ecs/components/AgentRadius.h>
+#include <nav/FlatNavMesh.h>
 #include <nav/NavInputBuilder.h>
-#include <nav/NavMesh.h>
-#include <nav/PathQuery.h>
 
 #include <glm/geometric.hpp>
 #include <gtest/gtest.h>

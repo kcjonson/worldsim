@@ -45,7 +45,7 @@ The render path is shared at the lowest sensible layer. Both frontends turn an a
 
 ## The shared render path
 
-Today there is no "render this asset" function. Scenes assemble the pieces by hand: `GrassScene` calls `getTemplate`, builds per-instance transforms, batches with `AssetBatcher`, and submits with `Primitives::drawTriangles`; `SvgScene` loads an SVG, tessellates, then scales and centers into screen pixels by hand. We replace that hand-assembly with two shared pieces.
+Rendering one asset by name is two shared pieces, declared in `assets/AssetRenderer.h`, so no frontend assembles them by hand.
 
 ### Geometry prep (CPU, no GL)
 

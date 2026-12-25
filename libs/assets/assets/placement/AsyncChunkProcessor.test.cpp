@@ -46,7 +46,7 @@ namespace {
 			  keeper(
 				  {.chunks = grassland()->chunks(),
 				   .make = [](world::ChunkCoordinate chunk) { return grassland()->make(chunk); },
-				   .field = world::defaultSurfaceFieldParams(worldSeed),
+				   .field = world::defaultSurfaceFieldParams(),
 				   .workers = 1}
 			  ) {
 			takeAgain();
@@ -63,7 +63,7 @@ namespace {
 		[[nodiscard]] bool isPlaced() const { return keeper.isPlaced(chunk, world::globe::GroundScope::All); }
 
 		[[nodiscard]] AsyncChunkProcessor::Args with(PlacementExecutor& executor) {
-			return {.ground = keeper, .planet = grassland(), .placement = executor, .worldSeed = seed, .field = world::defaultSurfaceFieldParams(seed)};
+			return {.ground = keeper, .planet = grassland(), .placement = executor, .worldSeed = seed, .field = world::defaultSurfaceFieldParams()};
 		}
 
 		const world::ChunkCoordinate chunk = world::test::origin().chunk();
@@ -311,7 +311,7 @@ TEST_F(AsyncChunkProcessorTests, TheFinishedPlacementOfADroppedChunkIsNeverPubli
 	EXPECT_FALSE(world.isPlaced());
 }
 
-// A chunk's things are freed on a worker when it goes: the thread that drops it only queues that.
+// The thread that drops a chunk frees nothing itself, and its things go in the job that frees its ground.
 TEST_F(AsyncChunkProcessorTests, ADroppedChunksThingsAreFreedOnAWorker) {
 	AsyncChunkProcessor processor(world.with(*executor));
 	ASSERT_TRUE(placeAndWait(processor, world));
@@ -328,7 +328,7 @@ TEST_F(AsyncChunkProcessorTests, ADroppedChunksThingsAreFreedOnAWorker) {
 	const std::size_t queued = world.keeper.jobs().queuedCount();
 	processor.update();
 	EXPECT_EQ(executor->getChunkIndex(world.chunk), nullptr);
-	EXPECT_EQ(world.keeper.jobs().queuedCount(), queued + 1);
+	EXPECT_EQ(world.keeper.jobs().queuedCount(), queued);
 	release.set_value();
 	held.wait();
 }
@@ -376,7 +376,9 @@ TEST_F(AsyncChunkProcessorTests, ChunksLandAFewAtATimeAndInTheirTurn) {
 	}();
 	const world::ChunkCoordinate colonists = holdAt(-1200.0, world::HoldKind::Mover);
 	processor.update(0);
-	ASSERT_EQ(processor.pendingCount(), 4U);
+	for (const world::ChunkCoordinate chunk : {viewed[0], viewed[1], viewed[2], colonists}) {
+		ASSERT_TRUE(processor.isProcessing(chunk));
+	}
 	auto after = world.keeper.jobs().submit<int>(world::ChunkJobPriority::Hold, [] { return 0; });
 	after.wait();
 

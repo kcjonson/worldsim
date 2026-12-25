@@ -175,10 +175,6 @@ namespace assets {
 		/// Whether an entity of `defName` lies within `radius` metres of `center`, edge included.
 		[[nodiscard]] bool hasNearby(glm::dvec2 center, float radius, const std::string& defName) const;
 
-		/// Whether an entity of any of `defNames` (typically a group's members) lies within `radius` metres of
-		/// `center`, edge included.
-		[[nodiscard]] bool hasNearbyGroup(glm::dvec2 center, float radius, const std::unordered_set<std::string>& defNames) const;
-
 		/// The entities in the box with low corner `low` and `size` metres east and south, edges included, in the
 		/// same order.
 		[[nodiscard]] std::vector<const PlacedEntity*> queryBox(glm::dvec2 low, glm::vec2 size) const;

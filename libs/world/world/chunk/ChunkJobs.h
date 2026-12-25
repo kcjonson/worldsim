@@ -194,6 +194,10 @@ namespace world {
 			return job.valid() && cancelQueued(*job.state);
 		}
 
+		/// Frees things on a worker, once nobody else holds them. One job at a time does it for everyone: several would wait on
+		/// each other for the heap, and every other job on them.
+		void freeLater(std::shared_ptr<void> things);
+
 		[[nodiscard]] size_t workerCount() const { return workers.size(); }
 
 		/// Jobs waiting for a worker.
@@ -206,6 +210,7 @@ namespace world {
 		void							enqueue(const std::shared_ptr<detail::ChunkJobState>& state, Clock::time_point order);
 		bool cancelQueued(detail::ChunkJobState& state);
 		void workLoop();
+		void freeSpent();
 
 		Clock::duration					   viewHeadStart;
 		std::function<Clock::time_point()> now;
@@ -215,6 +220,9 @@ namespace world {
 		std::map<QueueKey, std::shared_ptr<detail::ChunkJobState>> queue;
 		uint64_t												   nextSequence = 0;
 		bool													   stopping = false;
+		std::mutex												   spentMutex;
+		std::vector<std::shared_ptr<void>>						   spent; // to be freed
+		bool													   isFreeing = false; // a job is queued or running that will
 		std::vector<std::thread>								   workers;
 	};
 

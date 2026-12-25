@@ -19,16 +19,12 @@ The biome influence system is a **rendering technique** for 2D tiles. The actual
 ```
 3D Spherical World
   ↓ (spherical tiles ~5km across, each with single definitive biome)
-Chunk Loading
-  ↓ (load 512×512 tile regions (512m) by sampling 3D world)
-Tile Biome Lookup
-  ↓ (each tile gets biome percentages from its chunk)
+Chunks of ground
+  ↓ (each spot gets biome shares from the planet's tiles near it)
 2D Tile Rendering
 ```
 
-**Key Architectural Point**: The 3D world stores sharp biome boundaries (Forest tile next to Grassland tile). The 2D rendering system loads **chunks** (fixed-size regions of 512×512 tiles) by sampling the 3D world, then creates smooth transitions by **blending** those sharp boundaries for tiles near spherical boundaries.
-
-**Chunk-Level Efficiency**: Most chunks (~64%) are "pure" - entirely within one spherical biome, so all 262,144 tiles in the chunk have identical biome data. Only chunks near spherical boundaries (~36%) need per-tile blending calculations.
+**Key Architectural Point**: The 3D world stores sharp biome boundaries (Forest tile next to Grassland tile). The ground **blends** the two near the line between them.
 
 ### Hybrid Approach: Two-Scale Transitions
 

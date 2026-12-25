@@ -14,8 +14,8 @@
 #include <ecs/systems/OpenLand.test.h>
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/systems/PlacedNothing.test.h>
+#include <globe/PatchableMesh.h>
 #include <nav/NavInputBuilder.h>
-#include <nav/PatchableMesh.h>
 #include <world/globe/MadeUpGround.h>
 
 #include <nav/globe/NavOutlines.h>

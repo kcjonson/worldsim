@@ -40,9 +40,6 @@ class ColonistListModel {
 	/// Set the selected colonist ID (UI-only state)
 	void setSelectedId(ecs::EntityID id) { selectedIdValue = id; }
 
-	/// Check if a colonist is currently selected
-	[[nodiscard]] bool hasSelectedColonist() const { return selectedIdValue != ecs::EntityID{0}; }
-
   private:
 	/// Compare new data with cached data
 	[[nodiscard]] bool hasChanged(const std::vector<ColonistData>& newData) const;

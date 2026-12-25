@@ -1,7 +1,7 @@
 # Scenario 26: Colonists build openings
 
 **Status:** ready  
-**Last verified:** 2026-12-22, step 6, on a freshly built foundation and wall. 2026-12-13: steps 1 to 5, in full, at these points (`FX` -46, `FY` 0) on main. 2026-12-12: Setup and steps 1 to 3 by dev verbs, the openings read from `what=construction`.
+**Last verified:** 2026-12-25, setup and steps 1 to 7 on the round planet. 2026-12-22, step 6, on a freshly built foundation and wall. 2026-12-13: steps 1 to 5, in full, at these points (`FX` -46, `FY` 0) on main. 2026-12-12: Setup and steps 1 to 3 by dev verbs, the openings read from `what=construction`.
 
 A door or window not yet built sits inside its wall, where no route ends. The colonist carries its
 materials to beside the wall, on a side he can get to, delivers them there, builds it, and later
@@ -24,10 +24,10 @@ seconds at `time?speed=3`. The log is read with `curl.exe -m 3 http://127.0.0.1:
 ## Setup
 
 The site is a foundation like [scenario 04](./04-build-walls.md)'s, grown to 16 m by 12 m, with its
-corner at (-46, -16). Every coordinate below is written as an offset from it, `FX = -46`, `FY = -16`.
+corner at (-46, 0). Every coordinate below is written as an offset from it, `FX = -46`, `FY = 0`.
 
 1. `/api/dev/time?speed=0`, then `/api/dev/reveal?on=1`.
-2. Check the ground: `/api/dev/ground?pts=-46,-16;-30,-16;-30,-4;-46,-4` reads `buildableNow` true at all four.
+2. Check the ground: `/api/dev/ground?pts=-46,0;-30,0;-30,12;-46,12` reads `buildableNow` true at all four.
    If any is false, add the same amount to every x (or y) below until all four are true, and use the
    shifted values for `FX`, `FY` from then on.
 3. Build the foundation: `/api/dev/foundation?pts=<FX>,<FY>;<FX+16>,<FY>;<FX+16>,<FY+12>;<FX>,<FY+12>&material=Wood&built=1`,
@@ -63,7 +63,7 @@ corner at (-46, -16). Every coordinate below is written as an offset from it, `F
      `entity_action_demolish_opening`, labelled Demolish, and click its middle, its `screenBounds` times `layoutScale`
      from `/api/state?what=uiscale`. Don't send Escape with no tool active and nothing selected: it opens the pause menu.
    - Set `time?speed=3`: within about 50 s `<DOOR_OPEN>` is gone from `what=construction`.
-5. Demolish the open wall the same way, clicking it at (`FX+4`, `FY+10`) and then
+5. Demolish the open wall the same way, clicking it at (`FX+10`, `FY+10`, clear of tree canopies) and then
    `entity_action_demolish_segment`: within about 1.5 minutes (10 m of Standard wall is 10 game hours)
    `<SEG_OPEN>` is gone from `what=construction`. This shows a built wall taken down from beside it;
    both its sides are open ground.

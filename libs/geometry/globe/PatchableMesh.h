@@ -3,7 +3,6 @@
 #include "../core/PagedVector.h"
 #include "../nav/MeshComponents.h"
 #include "../nav/NavMesh.h"
-#include "../nav/PatchableMesh.h"
 #include "ConstrainedDelaunay.h"
 #include "Cutting.h"
 #include "IdsByHash.h"
@@ -23,8 +22,7 @@
 #include <utility>
 #include <vector>
 
-// The ground of a round planet as a nav mesh that grows by patches. It answers what nav/PatchableMesh.h does and
-// shares its tags, ids and triangles, but not its way of patching.
+// The ground of a round planet as a nav mesh that grows by patches.
 //
 // What the mesh holds depends only on the outlines in it, not on the order they came in:
 //   - Every outline's edges are cut against each other in one pass, by cutLines.
@@ -42,7 +40,7 @@
 // it. Once there is ground on both sides of all of a line, no later patch reads the line again: the walls of a street gather
 // an edge from every look that ends on them, and cutting them all at every look costs more with each.
 //
-// Corridor widths, component labels, and door tags mean what they do on the flat mesh.
+// Corridor widths, component labels, and door tags are nav/NavMesh.h's and nav/MeshComponents.h's.
 
 namespace geometry::globe {
 
@@ -73,7 +71,8 @@ namespace geometry::globe {
 		std::int32_t			 refused = 0; // edits that were not made
 		std::vector<nav::RingId> kept;		  // the outlines whose remove or move was refused, as they were before
 		std::int64_t			 linesCut = 0;
-		bool					 opens = false;		// as nav::PatchReport::opens
+		// The patch may have opened a way for some mover and belief: anything but water and obstacles arriving.
+		bool		 opens = false;
 		std::int64_t			 boxesCompared = 0; // to find which edits touch each other
 	};
 

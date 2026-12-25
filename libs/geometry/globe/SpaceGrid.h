@@ -60,7 +60,7 @@ namespace geometry::globe {
 
 	// Boxes by id: grids laid on the six faces of a cube round the planet, one for each fourfold size. An id is in the one
 	// whose cells are at least as large as its box, in the up to four cells its box covers of each face it reaches: what is
-	// near what on the ground is near on a face, and most of the space in a box is empty. nav/BoxGrid.h is the flat one.
+	// near what on the ground is near on a face, and most of the space in a box is empty.
 	//
 	// Any two boxes that meet share a spot, and so the face it is on, which makes this right for any boxes at all.
 	//

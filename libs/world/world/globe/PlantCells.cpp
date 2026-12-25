@@ -113,7 +113,7 @@ namespace world::globe {
 		namespace det_math = foundation::det_math;
 		const double from = cells.northMeters(cell.row);
 		const double to = cells.northMeters(cell.row + 1);
-		// Not std::lerp, whose rounding is left to each standard library (D14).
+		// Not std::lerp, whose rounding is left to each standard library, and every machine has to grow the same plants.
 		const double latitude = (from + (to - from) * unitOf(mixed(cell.roll ^ 1U))) / cells.radiusMeters();
 		const double longitude =
 			2.0 * std::numbers::pi * ((static_cast<double>(cell.number) + unitOf(mixed(cell.roll ^ 2U))) / static_cast<double>(cell.inRow));

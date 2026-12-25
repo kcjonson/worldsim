@@ -1,7 +1,5 @@
 #pragma once
 
-#include "../core/Vec2i64.h"
-#include "NavMesh.h"
 
 #include <cstdint>
 #include <limits>
@@ -10,12 +8,11 @@
 #include <unordered_set>
 #include <vector>
 
-// Path queries over a built NavMesh: locate the triangle containing a point,
-// and find a taut, radius-clamped polyline from start to goal for a disc agent.
+// Path queries over a nav mesh: a taut, radius-clamped polyline from start to goal for a
+// disc agent. globe/PathQuery.h has them on the planet.
 //
-// EXACT / FLOAT BOUNDARY. Topology is exact via the integer predicates:
-// locateTriangle uses orientation(), and the A* corridor only follows the
-// mesh's integer adjacency, so reachability (start/goal on-mesh, corridor
+// EXACT / FLOAT BOUNDARY. Topology is exact via the integer predicates: they locate
+// an end, and the A* corridor only follows the mesh's integer adjacency, so reachability (start/goal on-mesh, corridor
 // connectivity) is decided entirely by exact arithmetic. The path SHAPE is not:
 // A* edge costs and heuristics are doubles (they only order the search), and the
 // funnel does its apex/bound math in double, then rounds each emitted corner to
@@ -57,7 +54,7 @@ namespace geometry::nav {
 		std::uint32_t maxWork = 0;
 	};
 
-	// On points of the mesh's own kind: Vec2i64, or Place on the round planet (globe/PathQuery.h).
+	// On points of the mesh's own kind.
 	template <typename Point> struct PathResultOn {
 		bool				 reachable = false; // false => no path (off-mesh or disconnected)
 		std::vector<Point>	 points;			// taut polyline start..goal in mm; empty when !reachable
@@ -80,14 +77,13 @@ namespace geometry::nav {
 		// The returned walk's length: what PathLimits::maxCost caps.
 		double cost = 0.0;
 	};
-	using PathResult = PathResultOn<Vec2i64>;
 
 	// Per-agent belief overlay on the shared truth mesh (see pathfinding-architecture
 	// section 5). The mesh triangulates the whole region, wall interiors included, and
 	// each triangle carries a faceBlocker/faceOpening tag; this filter decides, per
 	// agent, which blocked faces that agent may cross:
-	//   knownSegments == nullptr  -> TRUTH query: knows everything, reproduces v1
-	//                                routing exactly (doors pass, solid walls block).
+	//   knownSegments == nullptr  -> TRUTH query: knows everything (doors pass, solid walls
+	//                                block).
 	//   knownSegments != nullptr  -> BELIEF query: a wall segment the agent has not
 	//                                seen is treated as ABSENT (path goes straight
 	//                                through it); a seen wall blocks unless the agent
@@ -111,16 +107,6 @@ namespace geometry::nav {
 	};
 	SearchBelief copyBelief(const BeliefFilter& belief);
 
-	// The triangle a search stands an end at p on under `belief`: the located triangle, or for a p
-	// on its edge or corner a neighbour holding p that the belief crosses. -1 when p is off the mesh
-	// or stands on nothing the belief may cross (inside a placed obstacle, or a wall it knows).
-	std::int32_t standingTriangle(const NavView& mesh, const Vec2i64& p, const BeliefFilter& belief = {});
-
-	// Triangle containing p (CCW point-in-triangle, on-edge counts as inside);
-	// -1 if p is outside every triangle. Linear scan (walking-locate is a later
-	// optimization behind the same signature).
-	std::int32_t locateTriangle(const NavMesh& mesh, const Vec2i64& p);
-
 	// Expansions a single-goal search spends searching from the goal before it searches
 	// from the start. A goal sealed in a pocket the belief knows runs dry within it.
 	constexpr std::uint32_t kGoalSidePhase = 2000;
@@ -139,7 +125,6 @@ namespace geometry::nav {
 		// searches from the start. 0 searches from the start only.
 		std::uint32_t goalSidePhase = kGoalSidePhase;
 	};
-	using SearchArgs = SearchArgsOn<Vec2i64>;
 
 	enum class SearchProgress { Running, Found, Exhausted };
 
@@ -212,18 +197,5 @@ namespace geometry::nav {
 		struct Impl;
 		std::unique_ptr<Impl> impl;
 	};
-	extern template class PathSearch<NavView>;
-	using SearchState = PathSearch<NavView>;
-
-	// Path for a disc of radius agentRadiusMm from start to goal: a SearchState from the
-	// start only, run to the end (or to limits.maxWork), unless the mesh's component
-	// labels put the goal in another component first (no expansions then). A default
-	// (empty) BeliefFilter is a truth query that routes exactly as v1 did.
-	PathResult pathThrough(const NavMesh& mesh, const Vec2i64& start, const Vec2i64& goal, std::int64_t agentRadiusMm,
-						   const BeliefFilter& belief = {}, const PathLimits& limits = {});
-	// Any mesh through its view (see NavView). Without component labels in the view the
-	// pre-check is skipped and the A* decides alone.
-	PathResult pathThrough(const NavView& mesh, const Vec2i64& start, const Vec2i64& goal, std::int64_t agentRadiusMm,
-						   const BeliefFilter& belief = {}, const PathLimits& limits = {});
 
 } // namespace geometry::nav

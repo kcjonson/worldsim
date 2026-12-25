@@ -111,7 +111,7 @@ namespace {
 		const world::globe::KeptGround& chunk(world::globe::ChunkName name) {
 			std::unique_ptr<world::globe::KeptGround>& kept = made[name];
 			if (!kept) {
-				kept = std::make_unique<world::globe::KeptGround>(*ground.chunks(), ground.make(name), defaultSurfaceFieldParams(1));
+				kept = std::make_unique<world::globe::KeptGround>(*ground.chunks(), ground.make(name), defaultSurfaceFieldParams());
 			}
 			return *kept;
 		}

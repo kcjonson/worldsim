@@ -33,7 +33,7 @@ namespace assets::globe {
 				: planet(6'371'000'000),
 				  chunks(planet),
 				  biomes(test_support::makeMixed(planet)),
-				  field(world::defaultSurfaceFieldParams(biomes.world().params.seed)) {
+				  field(world::defaultSurfaceFieldParams()) {
 				for (const ChunkName name : names()) {
 					for (const double heading : {0.6, 2.2}) {
 						const auto river = world::globe::test_support::makeRiver(

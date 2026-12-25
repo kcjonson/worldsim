@@ -224,7 +224,7 @@ TEST(PlanetWaterChunks, ARiverRunsIntoTheSeaAndALakeWithNoLineAcross) {
 		for (const WaterOutline* outline : {&ground.water, &ground.deepWater, &ground.wadedWater}) {
 			expectClosedAndUncrossed(chunks.frame(name), *outline);
 		}
-		EXPECT_LE(ground.bytes() + GroundAnswers(chunks, ground, world::defaultSurfaceFieldParams(1)).bytes(), 3'300'000U);
+		EXPECT_LE(ground.bytes() + GroundAnswers(chunks, ground, world::defaultSurfaceFieldParams()).bytes(), 3'300'000U);
 
 		// A river that ends here does so under water that isn't its own.
 		for (const RiverLine& line : water.rivers) {

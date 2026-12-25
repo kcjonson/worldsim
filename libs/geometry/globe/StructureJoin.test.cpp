@@ -1,7 +1,6 @@
 #include "StructureJoin.h"
 
-#include "../nav/NavMesh.h"
-#include "../nav/PathQuery.h"
+#include "../nav/FlatNavMesh.h"
 #include "../offset/WallOffset.h"
 #include "../visibility/Visibility.h"
 #include "Arrangement.h"

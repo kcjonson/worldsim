@@ -24,7 +24,6 @@
 #include <limits>
 #include <map>
 #include <memory>
-#include <optional>
 #include <utility>
 #include <vector>
 
@@ -103,7 +102,6 @@ namespace assets {
 		static constexpr size_t kPublishedPerUpdate = 2;
 		static constexpr size_t kAll = std::numeric_limits<size_t>::max();
 
-		[[nodiscard]] size_t pendingCount() const { return pending.size(); }
 		[[nodiscard]] bool	 hasPending() const { return !pending.empty(); }
 		[[nodiscard]] bool	 isProcessing(world::ChunkCoordinate chunk) const { return pending.contains(chunk); }
 
@@ -153,7 +151,7 @@ namespace assets {
 				pending.erase(placing);
 			}
 			if (with.placement.getChunkIndex(chunk) != nullptr) {
-				freeOnWorker(with.placement.unloadChunk(chunk));
+				spend(with.placement.unloadChunk(chunk));
 			}
 		}
 
@@ -161,16 +159,9 @@ namespace assets {
 			return with.ground.ground(chunk, world::globe::GroundScope::Simulation) != nullptr;
 		}
 
-		// Whichever thread lets go of a chunk's things last frees them all, one by one.
 		template <typename Things>
-		void freeOnWorker(Things things) {
-			static_cast<void>(with.ground.jobs().submit<bool>(
-				world::ChunkJobPriority::Hold,
-				[held = std::make_shared<std::optional<Things>>(std::move(things))] {
-					held->reset();
-					return true;
-				}
-			));
+		void spend(Things things) {
+			with.ground.jobs().freeLater(std::make_shared<Things>(std::move(things)));
 		}
 
 		size_t publishFinished(size_t most) {
@@ -178,7 +169,7 @@ namespace assets {
 				if (!job.done()) {
 					return false;
 				}
-				freeOnWorker(std::move(job));
+				spend(std::move(job));
 				return true;
 			});
 			std::vector<std::pair<uint64_t, world::ChunkCoordinate>> simulated;

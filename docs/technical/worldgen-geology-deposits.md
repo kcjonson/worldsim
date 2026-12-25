@@ -49,7 +49,7 @@ Richness is smooth over tiles, with sparse high peaks so there are discoverable 
 ## Storage and access
 
 - `WorldData` gains `rockType` (u8) and a fixed-size deposit richness array (u8 per class). PlanetIO version bumps.
-- `PlanetSampler` exposes rock type and richness at a world position; chunk generation and placement read them.
+- `world::PlanetGround` exposes rock type and richness at a world position; chunk generation and placement read them.
 - A globe color mode per deposit class for the world creator, and the landing-site rating lists the best nearby deposits.
 
 ## Out of scope

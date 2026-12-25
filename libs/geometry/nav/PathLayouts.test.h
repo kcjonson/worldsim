@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../core/Vec2i64.h"
-#include "NavMesh.h"
+#include "FlatNavMesh.h"
 
 #include <algorithm>
 #include <cstdint>

@@ -39,7 +39,6 @@ class PlanetMesh {
     bool isBuilt() const { return indexCount > 0; }
 
     const RhombusMesh& rhombus(uint32_t r) const { return rhombi[r]; }
-    GLuint sharedIbo() const { return ibo; }
     uint32_t indexCount{ 0 };
     uint32_t vertsPerSide{ 0 }; // V+1
 

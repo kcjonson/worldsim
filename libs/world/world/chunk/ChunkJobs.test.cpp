@@ -177,6 +177,36 @@ TEST(ChunkJobs, WhatAJobThrowsComesBackFromTake) {
 	EXPECT_THROW((void)job.take(), std::runtime_error);
 }
 
+// However many ask, and however many workers there are, one job frees it all.
+TEST(ChunkJobs, OneJobAtATimeFreesWhatIsSpent) {
+	std::atomic<int>		 freed{0};
+	std::atomic<int>		 freeing{0};
+	std::atomic<int>		 most{0};
+	std::atomic<bool>		 isOnMain{false};
+	const std::thread::id	 main = std::this_thread::get_id();
+	constexpr int			 kThings = 40;
+	{
+		ChunkJobs jobs(4);
+		for (int thing = 0; thing < kThings; ++thing) {
+			jobs.freeLater(std::shared_ptr<void>(&freed, [&](void*) {
+				most = std::max(most.load(), ++freeing);
+				isOnMain = isOnMain || std::this_thread::get_id() == main;
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+				--freeing;
+				++freed;
+			}));
+			EXPECT_LE(jobs.queuedCount(), 1U);
+		}
+		const auto giveUpAt = Clock::now() + std::chrono::minutes(2);
+		while (freed < kThings && Clock::now() < giveUpAt) {
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		EXPECT_EQ(freed, kThings);
+	}
+	EXPECT_EQ(most, 1);
+	EXPECT_FALSE(isOnMain);
+}
+
 // The queue's destructor cancels what has not started and waits for what has.
 TEST(ChunkJobs, DestroyingTheQueueCancelsQueuedJobs) {
 	std::promise<void> release;

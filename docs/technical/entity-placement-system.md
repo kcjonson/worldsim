@@ -367,7 +367,7 @@ assets/definitions/
 
 ### Phase 2: Executor
 - [ ] Create PlacementExecutor
-- [ ] Integrate with ChunkManager (including adjacent chunk queries)
+- [ ] Integrate with the chunks (including adjacent chunk queries)
 - [ ] Wire up to GameScene
 
 ### Phase 3: Content

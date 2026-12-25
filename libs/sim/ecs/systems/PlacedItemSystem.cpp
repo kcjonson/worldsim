@@ -68,7 +68,6 @@ namespace ecs {
 			const bool		  pending = entry->pending;
 			const std::string defName = entry->defName;
 			UseVerdict		  verdict = judgeUse({.navigation = *navigation, .items = index, .visibility = visibility, .self = entity}, entry->world, entry->frame, entry->position, entry->turnRadians);
-			++judgementCount;
 			const UseState				  after = verdict.use;
 			const std::optional<UseState> before = index.setUse(entity, pending, after, std::move(verdict.standing), verdict.reachesUnexplored);
 			if (after == UseState::Blocked && before.has_value() && *before != UseState::Blocked && !pending && onBlocked) {

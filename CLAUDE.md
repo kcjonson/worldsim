@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-World-sim is a C++20 game with 3D procedural world generation, 2D tile-based gameplay, vector-based assets (SVG), and a custom ECS. Built as a monorepo of modular libraries. For full details, see [README.md](README.md).
+World-sim is a C++20 game with 3D procedural world generation, top-down 2D gameplay on the true round planet (one continuous ground, no grid), vector-based assets (SVG), and a custom ECS. Built as a monorepo of modular libraries. For full details, see [README.md](README.md).
 
 **Critical Architectural Decisions:**
 - Vector assets (SVG) with procedural variation → `/docs/technical/vector-graphics/INDEX.md`
@@ -149,7 +149,7 @@ void renderV2() { }  // Just name it render() and delete the old one
 
 **Engine libraries (salal, cedar, sitka):** salal (`foundation`, `app`) comes from github.com/kcjonson/salal via FetchContent, pinned by `GIT_TAG` in the root CMakeLists.txt, and salal fetches cedar (the renderer: `cedar::core`, `cedar::renderer`, namespace `cedar`, `<cedar/...>`) and sitka (the ui: `sitka::input`, `sitka::ui`, namespace `sitka`, `<sitka/...>`) at the tags it pins, so salal's tag decides all three. To build against sibling checkouts instead of the tags: `cmake -S . -B build -DFETCHCONTENT_SOURCE_DIR_SALAL=C:/Users/kevin/Code/salal`, and `FETCHCONTENT_SOURCE_DIR_CEDAR` / `FETCHCONTENT_SOURCE_DIR_SITKA` the same way. Each is cached in `build/` until `-U` removes it. Whatever branch a checkout has is what builds, so a worldsim PR must work against a tagged salal before it is marked ready. On GCC and Clang, `-ffp-contract=off` is inherited from `salal::foundation` (PUBLIC, the deterministic math needs it); don't add it again here. cedar's base shader is assembled into `world-view` at build time with the game's hooks (`libs/world-view/world/rendering/hooks/`, one so far: the groundcover deform) by `cedar_base_shader()`, checked by `glslangValidator` from the vcpkg `glslang[tools]` host dependency, and compiled in; cedar's `docs/shader-hooks.md` is the contract. `base_shader::source()` is what `Primitives::init` takes.
 
-**Game libraries:** `worldgen` (the planet pipeline), `world` (chunks, tiles, terrain and the world camera), `assets` (definitions, registries, Lua and placement), `sim` (the ECS and its systems, nav, vision and construction) and `world-view` (the world's rendering, which draws what the rest hold). Each folder is one CMake target, with its include root at the folder (`libs/sim/ecs/...` is `<ecs/...>`). `world` and `sim` link neither cedar's renderer nor sitka's ui; `assets` links `cedar::renderer` for SVG tessellation and asset thumbnails, so sim still reaches it through assets.
+**Game libraries:** `worldgen` (the planet pipeline), `world` (places on the planet, chunks, ground and the world camera), `assets` (definitions, registries, Lua and placement), `sim` (the ECS and its systems, nav, vision and construction) and `world-view` (the world's rendering, which draws what the rest hold). Each folder is one CMake target, with its include root at the folder (`libs/sim/ecs/...` is `<ecs/...>`). `world` and `sim` link neither cedar's renderer nor sitka's ui; `assets` links `cedar::renderer` for SVG tessellation and asset thumbnails, so sim still reaches it through assets.
 
 **Naming:**
 - Classes/Structs/Enums: PascalCase (`Shader`, `TextureManager`)

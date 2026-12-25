@@ -1,7 +1,7 @@
 # Scenario 34: Crafts put down for needs
 
 **Status:** ready  
-**Last verified:** 2026-12-14, regression pass over the finished behavior migration (WOR-1406). 2026-12-13, setup and steps 1 to 13
+**Last verified:** 2026-12-25, on the round planet, setup and steps 1 to 13. 2026-12-14, regression pass over the finished behavior migration (WOR-1406). 2026-12-13, setup and steps 1 to 13
 
 A colonist on a long craft puts it down when a need turns urgent (below its urgent level, before it is
 critical), sees to the need, and comes back to the craft, which carries on from the work already done.
