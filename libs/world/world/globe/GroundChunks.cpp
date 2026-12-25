@@ -77,19 +77,28 @@ namespace world::globe {
 		const std::int64_t	  row = groundMesh.rowUnder(place);
 		const GroundMesh::Row south = groundMesh.row(row);
 		const GroundMesh::Row north = groundMesh.row(row + 1);
-		const auto			  isEastOf = [&](std::int64_t side) {
-			   const Meridian meridian{.part = side, .whole = count};
-			   const double	  laps = turn - static_cast<double>(side) / static_cast<double>(count);
-			   const double	  aside = laps - std::round(laps);
-			   // A mesh edge says nothing of ground far along the row.
-			   if (std::abs(aside) * static_cast<double>(std::max(south.points(), north.points())) > 3.0) {
-				   return aside > 0.0;
-			   }
-			   const Place from = placeToward(groundMesh.planet(), south.spot(meridian.nearestPoint(south.points())));
-			   const Place to = placeToward(groundMesh.planet(), north.spot(meridian.nearestPoint(north.points())));
-			   const Side  onSide = sideOf(from, to, place);
-			   // Beside a pole the line goes on over it, and is no side of the chunk there.
-			   return onSide == Side::Right || (onSide == Side::On && std::abs(aside) < 0.25);
+		// A side's points are half a step off its meridian at most, and one at a pole not at all. The rest is for the rough spot.
+		const std::int64_t fewest = south.points() == 1	  ? north.points()
+									: north.points() == 1 ? south.points()
+														  : std::min(south.points(), north.points());
+		const double	   mostAside = 0.6 / static_cast<double>(fewest) + 1.0e-8;
+		const Place		   pole(0, 0, groundMesh.planet().radiusMillimeters());
+		const auto		   isEastOf = [&](std::int64_t side) {
+			const Meridian meridian{.part = side, .whole = count};
+			const double   laps = turn - static_cast<double>(side) / static_cast<double>(count);
+			const double   aside = laps - std::round(laps);
+			if (std::abs(aside) > mostAside) {
+				return aside > 0.0;
+			}
+			const Place from = placeToward(groundMesh.planet(), south.spot(meridian.nearestPoint(south.points())));
+			const Place to = placeToward(groundMesh.planet(), north.spot(meridian.nearestPoint(north.points())));
+			// The side goes no further round than between its two points. Its line goes on past them, and beside a pole soon has
+			// ground on its other hand that the side doesn't.
+			const Side ofFrom = sideOf(from, pole, place);
+			if (ofFrom != Side::On && ofFrom == sideOf(to, pole, place)) {
+				return ofFrom == Side::Right;
+			}
+			return sideOf(from, to, place) != Side::Left;
 		};
 		if (!isEastOf(number)) {
 			do {
@@ -144,6 +153,21 @@ namespace world::globe {
 		std::ranges::sort(out);
 		out.erase(std::ranges::unique(out).begin(), out.end());
 		return out;
+	}
+
+	std::set<ChunkName> GroundChunks::reachedFrom(std::set<ChunkName> chunks, const std::function<bool(ChunkName)>& goesOn) const {
+		std::vector<ChunkName> waiting(chunks.begin(), chunks.end());
+		while (!waiting.empty()) {
+			const ChunkName name = waiting.back();
+			waiting.pop_back();
+			for (const ChunkName& beside : neighbours(name)) {
+				if (!chunks.contains(beside) && goesOn(beside)) {
+					chunks.insert(beside);
+					waiting.push_back(beside);
+				}
+			}
+		}
+		return chunks;
 	}
 
 	std::vector<MeshPoint> GroundChunks::border(ChunkName name) const {

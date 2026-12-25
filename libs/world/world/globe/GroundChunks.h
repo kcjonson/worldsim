@@ -8,6 +8,8 @@
 
 #include <compare>
 #include <cstdint>
+#include <functional>
+#include <set>
 #include <vector>
 
 // How the mesh is shared out between chunks (docs/technical/world-coordinates.md section 2.2).
@@ -48,6 +50,9 @@ namespace world::globe {
 
 		// Every other chunk with a mesh point in common, sorted.
 		std::vector<ChunkName> neighbours(ChunkName name) const;
+
+		// These chunks, and all that one gets to from them by going from neighbour to neighbour through chunks that `goesOn`.
+		std::set<ChunkName> reachedFrom(std::set<ChunkName> chunks, const std::function<bool(ChunkName)>& goesOn) const;
 
 		// The mesh points round it, counter-clockwise seen from above, each once and by the index inside its row.
 		// Neighbours have the same points along what they share, and each has the corners of the other.

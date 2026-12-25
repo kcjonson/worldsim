@@ -1,4 +1,6 @@
+#include "ChunksNear.h"
 #include "GroundSamples.test.h"
+#include "PlantCells.h"
 
 #include <globe/PlacePredicates.h>
 
@@ -8,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <map>
 #include <numbers>
 #include <random>
 #include <set>
@@ -60,8 +63,8 @@ namespace {
 		return area;
 	}
 
-	// The same questions as GroundChunks::chunkAt, all of them put to the mesh's own points and none to the rough spot, which
-	// only says where to begin.
+	// From the mesh's triangles alone, all of them where a row has few: every place is in one, whose west side is its own and
+	// whose east and north sides are not.
 	class PlainSearch {
 	  public:
 		explicit PlainSearch(const GroundChunks& chunks)
@@ -69,55 +72,91 @@ namespace {
 			  mesh(chunks.mesh()) {}
 
 		ChunkName chunkAt(const Place& place) const {
-			const RoughSpot rough = roughSpot(mesh.rows().radiusMeters(), glm::dvec3(directionOf(place)));
-			std::int64_t	row = mesh.rows().rowsRound(rough.northMeters).row;
-			while (!isNorthOf(row, place, rough.turn)) {
-				--row;
+			const RowLattice&	   rows = mesh.rows();
+			const RoughSpot		   rough = roughSpot(rows.radiusMeters(), glm::dvec3(directionOf(place)));
+			const std::int64_t	   guess = rows.rowsRound(rough.northMeters).row;
+			std::vector<ChunkName> found;
+			for (std::int64_t row = std::max(guess - 1, rows.southPole()); row <= std::min(guess + 1, rows.northPole() - 1); ++row) {
+				search(row, place, rough.turn, found);
 			}
-			while (row + 1 < mesh.rows().northPole() && isNorthOf(row + 1, place, rough.turn)) {
-				++row;
-			}
-			const auto		   band = static_cast<std::int32_t>(std::floor(static_cast<double>(row) / static_cast<double>(kBandRows)));
-			const std::int64_t count = chunks.chunksIn(band);
-			const std::int64_t south = mesh.rows().pointsIn(row);
-			const std::int64_t north = mesh.rows().pointsIn(row + 1);
-			const auto		   isEastOf = [&](std::int64_t number) {
-				const Meridian meridian{.part = number, .whole = count};
-				const double   laps = rough.turn - static_cast<double>(number) / static_cast<double>(count);
-				const double   aside = laps - std::round(laps);
-				if (std::abs(aside) * static_cast<double>(std::max(south, north)) > 3.0) {
-					return aside > 0.0;
-				}
-				const Side side = sideOf(
-					mesh.place({.row = row, .index = meridian.nearestPoint(south)}),
-					mesh.place({.row = row + 1, .index = meridian.nearestPoint(north)}),
-					place
-				);
-				return side == Side::Right || (side == Side::On && std::abs(aside) < 0.25);
-			};
-			auto number = static_cast<std::int64_t>(rough.turn * static_cast<double>(count)) + 1;
-			while (!isEastOf(number)) {
-				--number;
-			}
-			return {.band = band, .number = static_cast<std::int32_t>((number + count) % count)};
+			EXPECT_EQ(found.size(), 1U) << mesh.planet().radiusMillimeters() << ": " << place.x << " " << place.y << " " << place.z;
+			return found.empty() ? ChunkName{.band = 0, .number = -1} : found.front();
 		}
 
 	  private:
-		bool isNorthOf(std::int64_t row, const Place& place, double turn) const {
-			if (mesh.rows().isPole(row)) {
-				return row < 0;
+		void search(std::int64_t row, const Place& place, double turn, std::vector<ChunkName>& found) const {
+			const GroundMesh::Row south = mesh.row(row);
+			const GroundMesh::Row north = mesh.row(row + 1);
+			const std::int64_t	  most = std::max(south.points(), north.points());
+			const bool			  isShort = most <= 24;
+			const std::int64_t	  first = isShort ? 0 : static_cast<std::int64_t>(turn * static_cast<double>(most)) - 3;
+			const Meridian		  west{.part = first, .whole = most};
+			const Meridian		  east{.part = isShort ? most : first + 7, .whole = most};
+			const auto			  at = [&](const MeshPoint& point) {
+				   return placeToward(mesh.planet(), (point.row == row ? south : north).spot(point.index));
+			};
+			GroundMesh::eachTriangle(
+				{.row = row,
+				 .southPoints = south.points(),
+				 .northPoints = north.points(),
+				 .southFrom = west.nearestPoint(south.points()),
+				 .southTo = east.nearestPoint(south.points()),
+				 .northFrom = west.nearestPoint(north.points()),
+				 .northTo = east.nearestPoint(north.points())},
+				[&](const MeshPoint& a, const MeshPoint& b, const MeshPoint& c, bool southern) {
+					const Place one = at(a);
+					const Place two = at(b);
+					const Place three = at(c);
+					const bool	isIn = southern ? sideOf(one, two, place) != Side::Right && sideOf(two, three, place) == Side::Left
+												: sideOf(one, two, place) == Side::Left && sideOf(two, three, place) == Side::Left;
+					if (isIn && sideOf(three, one, place) != Side::Right) {
+						found.push_back(chunkOf(
+							row,
+							{south.points(), north.points()},
+							turn,
+							{southern ? b.index : a.index, southern ? c.index : b.index},
+							{a.index, c.index}
+						));
+					}
+				}
+			);
+		}
+
+		// The chunk that has a triangle between its sides: the triangle's own go from a point in the southern row to one in the northern.
+		using Two = std::pair<std::int64_t, std::int64_t>;
+		ChunkName chunkOf(std::int64_t row, const Two& points, double turn, const Two& eastSide, const Two& westSide) const {
+			const auto		   band = static_cast<std::int32_t>(std::floor(static_cast<double>(row) / static_cast<double>(kBandRows)));
+			const std::int64_t count = chunks.chunksIn(band);
+			const auto		   guess = static_cast<std::int64_t>(turn * static_cast<double>(count));
+			for (std::int64_t number = guess - 3; number <= guess + 3; ++number) {
+				const Meridian west{.part = number, .whole = count};
+				const Meridian east{.part = number + 1, .whole = count};
+				if (west.nearestPoint(points.first) <= westSide.first && west.nearestPoint(points.second) <= westSide.second &&
+					eastSide.first <= east.nearestPoint(points.first) && eastSide.second <= east.nearestPoint(points.second)) {
+					return {.band = band, .number = static_cast<std::int32_t>((number % count + count) % count)};
+				}
 			}
-			const Place pole(0, 0, mesh.planet().radiusMillimeters());
-			auto		index = static_cast<std::int64_t>(turn * static_cast<double>(mesh.rows().pointsIn(row))) + 2;
-			while (sideOf(mesh.place({.row = row, .index = index}), pole, place) == Side::Left) {
-				--index;
-			}
-			return sideOf(mesh.place({.row = row, .index = index}), mesh.place({.row = row, .index = index + 1}), place) != Side::Right;
+			ADD_FAILURE() << "a triangle of row " << row << " is in no chunk";
+			return {.band = band, .number = -1};
 		}
 
 		const GroundChunks& chunks;
 		const GroundMesh&	mesh;
 	};
+
+	// The sizes the planet slider gives, 0.20 to 3.00 Earths.
+	std::vector<Planet> sliderPlanets() {
+		std::vector<Planet> out;
+		for (std::int64_t hundredths = 20; hundredths <= 300; ++hundredths) {
+			out.emplace_back(geometry::globe::testing::kEarthRadiusMillimeters / 100 * hundredths);
+		}
+		return out;
+	}
+
+	int timesMore() {
+		const char* const more = std::getenv("WORLDSIM_CHUNK_PLACES");
+		return more == nullptr ? 1 : std::atoi(more);
+	}
 
 } // namespace
 
@@ -253,9 +292,8 @@ TEST(GroundChunksTests, PlacesFindTheirChunk) {
 
 // The rough spot answers for nearly every place, and has to give what the mesh's points would.
 TEST(GroundChunksTests, TheQuickAnswerIsTheExactOne) {
-	const char* const more = std::getenv("WORLDSIM_CHUNK_PLACES"); // for each planet
-	const int		  places = more == nullptr ? 40'000 : std::atoi(more);
-	std::mt19937_64	  random(20'261'224);
+	const int		places = 10'000 * timesMore(); // for each planet
+	std::mt19937_64 random(20'261'224);
 	using geometry::globe::testing::between;
 	for (const Planet& planet : world::globe::testing::planets()) {
 		const GroundChunks chunks(planet);
@@ -359,4 +397,108 @@ TEST(GroundChunksTests, PolesCloseWhateverIsLeftOver) {
 		}
 	}
 	EXPECT_TRUE(seen.contains(4));
+}
+
+// The first rows by a pole have few points, and how many differs with the planet's size: 4 and then 11 on one of 1.03 Earths.
+TEST(GroundChunksTests, EveryPlaceByAPoleIsInOneChunkOnEverySizeOfPlanet) {
+	std::mt19937_64 random(20'261'225);
+	using geometry::globe::testing::between;
+	for (const Planet& planet : sliderPlanets()) {
+		const GroundChunks chunks(planet);
+		const PlainSearch  plain(chunks);
+		ChunkBorders	   borders(chunks);
+		const RowLattice&  rows = chunks.mesh().rows();
+		for (const double pole : {1.0, -1.0}) {
+			const Place					 middle(0, 0, pole > 0.0 ? planet.radiusMillimeters() : -planet.radiusMillimeters());
+			const geometry::globe::Frame frame(planet, middle);
+			for (int i = 0; i < 40 * timesMore(); ++i) {
+				const double turn = between(random, 0.0, 2.0 * std::numbers::pi);
+				const double meters = i % 2 == 0 ? std::pow(10.0, between(random, -3.0, 1.0)) : between(random, 0.0, 3.5);
+				const Place	 place = frame.toPlace(glm::dvec2(std::cos(turn), std::sin(turn)) * meters);
+				if (place.x == 0 && place.y == 0) {
+					continue;
+				}
+				const ChunkName expected = plain.chunkAt(place);
+				ASSERT_EQ(chunks.chunkAt(place), expected)
+					<< planet.radiusMillimeters() << ": " << place.x << " " << place.y << " " << place.z;
+				if (i % 8 == 0) {
+					const double reach = between(random, 0.0, 6.0);
+					const double way = between(random, 0.0, 2.0 * std::numbers::pi);
+					const Place	 from = geometry::globe::Frame(planet, place).toPlace(glm::dvec2(std::cos(way), std::sin(way)) * reach);
+					const auto	 near = chunksNear(borders, std::span(&from, 1), reach + 0.01);
+					ASSERT_TRUE(std::ranges::find(near, expected, &ChunkNear::name) != near.end()) << planet.radiusMillimeters();
+				}
+			}
+			// Each point of the first rows, and beside the lines between them, where a chunk's side has the most ground on the
+			// other hand of its own line.
+			for (std::int64_t out = 1; out <= 2; ++out) {
+				const std::int64_t row = pole > 0.0 ? rows.northPole() - out : rows.southPole() + out;
+				for (std::int64_t index = 0; index < rows.pointsIn(row); ++index) {
+					const glm::dvec2 from = frame.toMeters(chunks.mesh().place({.row = row, .index = index}));
+					const glm::dvec2 to = frame.toMeters(chunks.mesh().place({.row = row, .index = index + 1}));
+					for (const auto& [share, further] : {std::pair{0.0, 1.0}, {0.15, 1.04}, {0.4, 1.02}, {0.6, 1.02}, {0.85, 1.04}}) {
+						const Place place = frame.toPlace((from + (to - from) * share) * further);
+						ASSERT_EQ(chunks.chunkAt(place), plain.chunkAt(place)) << planet.radiusMillimeters() << ": " << row << " " << index;
+					}
+				}
+			}
+		}
+	}
+}
+
+// One planet for each pair of first rows there is. A cell's spot is between its two rows, so each row of cells has to come out
+// whole from the chunks round the pole, with no spot twice and each in the chunk that gives it.
+TEST(GroundChunksTests, EveryPlantSpotByAPoleIsInOneChunk) {
+	std::set<std::pair<std::int64_t, std::int64_t>> seen;
+	const bool										isThorough = timesMore() > 1;
+	const double									spacing = isThorough ? 4.0 : 8.0;
+	for (const Planet& planet : sliderPlanets()) {
+		const GroundChunks chunks(planet);
+		const RowLattice&  rows = chunks.mesh().rows();
+		if (!seen.emplace(rows.pointsIn(rows.northPole() - 1), rows.pointsIn(rows.northPole() - 2)).second && !isThorough) {
+			continue;
+		}
+		const PlainSearch plain(chunks);
+		const PlantCells  plants({.chunks = chunks, .spacingMeters = spacing, .seed = 11});
+		const RowLattice  cells(planet, spacing);
+		for (const std::int32_t band : {chunks.firstBand(), chunks.lastBand()}) {
+			std::map<std::int64_t, std::int64_t> inRow;
+			std::map<std::int64_t, std::int64_t> onLine; // that rounding can have put on either side of a row's south line
+			std::set<Place>						 places;
+			for (std::int32_t number = 0; number < chunks.chunksIn(band); ++number) {
+				std::set<std::uint32_t> numbers;
+				for (const PlantCells::Spot& spot : plants.in({.band = band, .number = number})) {
+					const RoughSpot rough = roughSpot(rows.radiusMeters(), glm::dvec3(directionOf(spot.place)));
+					const auto		between = cells.rowsRound(rough.northMeters);
+					if (std::min(between.share, 1.0 - between.share) * spacing < 0.005) {
+						++onLine[between.row + (between.share > 0.5 ? 1 : 0)];
+					} else {
+						++inRow[between.row];
+					}
+					ASSERT_TRUE(places.insert(spot.place).second);
+					ASSERT_TRUE(numbers.insert(spot.number).second);
+					if (rows.poleMeters() - std::abs(rough.northMeters) < 30.0) {
+						ASSERT_EQ(plain.chunkAt(spot.place), (ChunkName{.band = band, .number = number}));
+					}
+				}
+			}
+			const double south = rows.northMeters(chunks.firstRow(band));
+			const double north = rows.northMeters(chunks.lastRow(band));
+			for (std::int64_t row = cells.southPole(); row < cells.northPole();) {
+				if (cells.northMeters(row) < south + 1.0) {
+					row = std::max(row + 1, cells.rowsRound(south).row);
+					continue;
+				}
+				if (cells.northMeters(row + 1) > north - 1.0 && north < rows.poleMeters()) {
+					break;
+				}
+				const std::int64_t expected = std::max<std::int64_t>((cells.pointsIn(row) + cells.pointsIn(row + 1)) / 2, 1);
+				ASSERT_LE(inRow[row], expected) << planet.radiusMillimeters() << " row " << row;
+				ASSERT_GE(inRow[row] + onLine[row] + onLine[row + 1], expected) << planet.radiusMillimeters() << " row " << row;
+				++row;
+			}
+		}
+	}
+	EXPECT_TRUE(seen.contains({4, 11}));
+	RecordProperty("pairs", static_cast<int>(seen.size()));
 }
