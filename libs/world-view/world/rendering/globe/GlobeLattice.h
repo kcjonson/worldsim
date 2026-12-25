@@ -26,6 +26,7 @@ namespace worldview::globe {
 			std::uint32_t				  seed = 0;
 			const geometry::globe::Frame& frame;
 			double						  reachMeters = 0.0; // the furthest from the frame's origin it is read
+			int							  turn = 0;			 // of the lattice
 		};
 		explicit LatticeNoise(const Args& args);
 
