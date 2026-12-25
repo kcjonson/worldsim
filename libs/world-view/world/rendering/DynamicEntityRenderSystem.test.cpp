@@ -1,6 +1,8 @@
 #include "DynamicEntityRenderSystem.h"
+#include "TurnedView.test.h"
 
 #include <ecs/EntityPosition.h>
+#include <ecs/PlaceRounding.test.h>
 #include <assets/ItemView.h>
 #include <assets/PartsAsset.test.h>
 #include <ecs/World.h>
@@ -21,6 +23,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <limits>
 #include <numbers>
 #include <ecs/TestPlanetClock.test.h>
 
@@ -29,7 +32,9 @@
 #include <assets/placement/WorldDepthSort.h>
 
 #include <array>
+#include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 #include <memory>
 #include <span>
@@ -40,14 +45,13 @@
 #include <cedar/backend/NullBackend.h>
 #include <cedar/primitives/Primitives.h>
 #include <world/camera/WorldCamera.h>
-#include <world/chunk/ChunkManager.h>
-#include <world/chunk/SyntheticWorldSampler.h>
 #include <world/coordinates/WorldPointTestSupport.h>
+#include <world/globe/MadeUpGround.h>
 
 namespace {
 
-	// Places in these tests are metres from the landing.
-	const world::WorldPoint kLanding = ecs::test::kLanding;
+	// Places in these tests are metres from the middle of a chunk, and so are the records of a view over it.
+	const world::WorldPoint kLanding = world::test::origin();
 
 	constexpr const char* kMoverDefName = "Test_RenderedMover";
 
@@ -55,6 +59,7 @@ namespace {
 	  protected:
 		void SetUp() override {
 			world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
+			worldview::test::lookAt(render, kLanding);
 			colonist = addEntity({0.0F, 0.0F}, "Test_RenderedColonist");
 			world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Tester"});
 			ecs::joinColony(world, colonist);
@@ -118,12 +123,12 @@ TEST_F(MoverRenderTest, ColonistsAndThingsThatDoNotMoveDrawWhereThePlayerCannotS
 	EXPECT_EQ(drawn("Test_RenderedColonist"), 1U);
 }
 
-// A thing that does not move is made into a record only within a chunk of the ground the camera shows; a creature is
+// A thing that does not move is made into a record only within 512 m of the ground the camera shows; a creature is
 // made wherever it stands, as are the colonists.
 TEST_F(MoverRenderTest, AStillThingFarOutsideTheViewMakesNoRecord) {
 	render.setVisibleGround({-20.0F, -20.0F}, {20.0F, 20.0F});
-	addEntity({20.0F + world::kChunkWorldSize - 1.0F, 0.0F}, "Test_RenderedNear");
-	addEntity({20.0F + world::kChunkWorldSize + 1.0F, 0.0F}, "Test_RenderedFar");
+	addEntity({20.0F + 512.0F - 1.0F, 0.0F}, "Test_RenderedNear");
+	addEntity({20.0F + 512.0F + 1.0F, 0.0F}, "Test_RenderedFar");
 	addEntity({-14600.0F, 107880.0F}, "Test_RenderedFar");
 	visibility.setRevealed(true);
 	addMover({-14600.0F, 107880.0F});
@@ -150,6 +155,7 @@ namespace {
 		// A plain 3 m x 1 m bench, 0.8 m tall.
 		void SetUp() override {
 			PartsTest::SetUp();
+			worldview::test::lookAt(render, kLanding);
 			writeDef("Bench", "<parts>" + block("bench", -1.5F, -0.5F, 1.5F, 0.5F, 0.0F, 0.8F) + "</parts><placements>" + place("bench") + "</placements>");
 			ASSERT_NE(load("Bench"), nullptr);
 		}
@@ -384,6 +390,7 @@ namespace {
 			registry.loadDefinitionsFromFolder(folder.root.string(), assets::AssetChecks::Authoring);
 			ASSERT_NE(registry.getDefinition(kWalkerDefName), nullptr);
 
+			worldview::test::lookAt(render, kLanding);
 			walker = world.createEntity();
 			ecs::setPosition(world, walker, kLanding + glm::vec2{0.0F, 0.0F});
 			world.addComponent<ecs::Rotation>(walker, ecs::Rotation{0.0F});
@@ -449,8 +456,26 @@ namespace {
 		uint32_t				 instanceCount = 0;
 		std::vector<uint8_t>	 vertices;
 		std::vector<uint8_t>	 instances;
-		bool operator==(const HandedToCedar&) const = default;
 	};
+
+	// The most any number of one buffer is from the same of the other.
+	float furthestApart(const std::vector<uint8_t>& one, const std::vector<uint8_t>& other) {
+		if (one.size() != other.size()) {
+			return std::numeric_limits<float>::infinity();
+		}
+		float furthest = 0.0F;
+		for (std::size_t at = 0; at + sizeof(float) <= one.size(); at += sizeof(float)) {
+			if (std::memcmp(&one[at], &other[at], sizeof(float)) == 0) {
+				continue;
+			}
+			float first = 0.0F;
+			float second = 0.0F;
+			std::memcpy(&first, &one[at], sizeof(float));
+			std::memcpy(&second, &other[at], sizeof(float));
+			furthest = std::isnan(first - second) ? std::numeric_limits<float>::infinity() : std::max(furthest, std::abs(first - second));
+		}
+		return furthest;
+	}
 
 	class DynamicEntityTranslationTest : public ItemStripRecordTest {
 	  protected:
@@ -472,29 +497,25 @@ namespace {
 
 } // namespace
 
-// The translation gate for the moving things the renderer draws (world-coordinates.md sections 7 and 13): the same
-// benches, one selected, and camera moved by whole chunks, out to about 10,000 km, hand cedar the same draws, measured
-// from a chunk next to the camera's so the dynamic origin isn't the anchor; and the outline's keys equal its owner's.
-TEST_F(DynamicEntityTranslationTest, TheSameThingsHandCedarTheSameDrawsAtAnyWholeChunkShift) {
-	const world::WorldPoint					 camera = world::test::origin() + glm::dvec2(507.5, 3.25);
+// The same benches, one selected, and camera hand cedar the same draws wherever on the planet they are, measured from a
+// chunk next to the camera's so the dynamic origin isn't the anchor; and the outline's keys equal its owner's.
+TEST_F(DynamicEntityTranslationTest, TheSameThingsHandCedarTheSameDrawsEverywhere) {
 	const std::array<glm::dvec2, 3>			 around{glm::dvec2(2.0, 1.0), glm::dvec2(9.75, -6.5), glm::dvec2(-0.003, 4.004)};
-	const auto drawnAt = [&](std::int32_t columns, std::int32_t rows) {
-		const auto shifted = [&](world::WorldPoint point) {
-			return world::WorldPoint::fromCorner(world::ChunkCoordinate(world::Sheet::Main, point.chunk().column() + columns, point.chunk().row() + rows), point.metersFromCorner());
-		};
+	const auto drawnAt = [&](const world::test::TestPlace& place) {
+		const world::WorldPoint				  camera = world::test::origin(world::test::pointAt(place).chunk()) + glm::dvec2(3.5, 3.25);
 		ecs::World							  things;
 		things.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 		worldview::DynamicEntityRenderSystem& render = things.registerSystem<worldview::DynamicEntityRenderSystem>();
 		for (const glm::dvec2& offset : around) {
 			const ecs::EntityID entity = things.createEntity();
-			ecs::setPosition(things, entity, shifted(camera + offset));
+			ecs::setPosition(things, entity, camera + offset);
 			things.addComponent<ecs::Rotation>(entity, ecs::Rotation{0.3F});
 			things.addComponent<ecs::Appearance>(entity, ecs::Appearance{"Bench", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 		}
 		world::WorldCamera view;
-		view.setCenter(shifted(camera));
+		view.setCenter(camera);
 		view.setZoom(3.0F);
-		const world::ChunkCoordinate beside(world::Sheet::Main, view.currentChunk().column() + 1, view.currentChunk().row());
+		const world::ChunkCoordinate beside = world::WorldGrid::active().neighbors(view.currentChunk()).front();
 		render.setOrigin(beside, view.ground());
 		things.update(0.016F);
 		const std::vector<assets::EntitySprite>& records = render.getRenderData();
@@ -541,11 +562,11 @@ TEST_F(DynamicEntityTranslationTest, TheSameThingsHandCedarTheSameDrawsAtAnyWhol
 		}
 
 		// What the renderer hands cedar.
-		world::ChunkManager		  chunks(std::make_unique<world::SyntheticWorldSampler>(1, world::SyntheticMap{}));
-		worldview::EntityRenderer renderer(chunks, executor);
+		world::globe::test_support::MadeUpGround land(world::WorldGrid::active().planet());
+		worldview::EntityRenderer				 renderer(land.keeper(), executor);
 		renderer.setSelectionOutline(outline);
 		backend->clearRecord();
-		renderer.render(chunks.placedChunks(), records, render.renderDataOrigin(), bound, frame);
+		renderer.render({}, records, render.renderDataOrigin(), bound, frame);
 		cedar::Primitives::flush();
 		std::vector<HandedToCedar> handed;
 		for (const cedar::backend::NullBackend::RecordedDraw& draw : backend->draws()) {
@@ -562,10 +583,24 @@ TEST_F(DynamicEntityTranslationTest, TheSameThingsHandCedarTheSameDrawsAtAnyWhol
 		return handed;
 	};
 
-	const std::vector<HandedToCedar> near = drawnAt(0, 0);
+	const std::vector<HandedToCedar> near = drawnAt(world::test::kLandingPlace);
 	ASSERT_FALSE(near.empty());
-	EXPECT_EQ(drawnAt(4, -3), near);
-	EXPECT_EQ(drawnAt(19532, 0), near);
-	EXPECT_EQ(drawnAt(0, 11000), near);
-	EXPECT_EQ(drawnAt(-15000, -11000), near);
+	for (const world::test::TestPlace& place : world::test::kTestPlaces) {
+		if (std::abs(place.latitude) > 89.9) {
+			continue; // so near a pole each bench has a turn of its own
+		}
+		SCOPED_TRACE(place.name);
+		const std::vector<HandedToCedar> there = drawnAt(place);
+		ASSERT_EQ(there.size(), near.size());
+		for (std::size_t draw = 0; draw < near.size(); ++draw) {
+			EXPECT_LT(glm::distance(there[draw].cameraPosition, near[draw].cameraPosition), ecs::test::kPlaceRoundingMeters);
+			EXPECT_EQ(there[draw].transform, near[draw].transform);
+			EXPECT_EQ(there[draw].indexOffset, near[draw].indexOffset);
+			EXPECT_EQ(there[draw].indexCount, near[draw].indexCount);
+			EXPECT_EQ(there[draw].firstInstance, near[draw].firstInstance);
+			EXPECT_EQ(there[draw].instanceCount, near[draw].instanceCount);
+			EXPECT_LE(furthestApart(there[draw].vertices, near[draw].vertices), ecs::test::kPlaceRoundingMeters) << "draw " << draw;
+			EXPECT_LE(furthestApart(there[draw].instances, near[draw].instances), ecs::test::kPlaceRoundingMeters) << "draw " << draw;
+		}
+	}
 }

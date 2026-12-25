@@ -5,6 +5,7 @@
 
 #include "DynamicEntityRenderSystem.h"
 #include "PackagedLayout.h"
+#include "TurnedView.test.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/ItemView.h>
@@ -53,7 +54,7 @@
 
 namespace {
 
-	const world::WorldPoint kLanding = ecs::test::kLanding;
+	const world::WorldPoint kLanding = world::test::origin();
 	constexpr float			kPi = std::numbers::pi_v<float>;
 	constexpr float			kFrameSeconds = 0.1F;
 
@@ -78,6 +79,7 @@ namespace {
 			human = registry.getDefinition("Human");
 			ASSERT_TRUE(human != nullptr && human->figure != nullptr);
 			time.setSpeed(ecs::GameSpeed::Normal);
+			worldview::test::lookAt(render, kLanding);
 			colonist = add({0.0F, 0.0F});
 		}
 		void TearDown() override { assets::AssetRegistry::Get().clear(); }

@@ -9,6 +9,7 @@
 #include <assets/ConstructionRegistry.h>
 #include <cedar/backend/NullBackend.h>
 #include <cedar/primitives/Primitives.h>
+#include <ecs/PlaceRounding.test.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 #include <test-support/RepoRoot.h>
 #include <test-support/TempFolder.h>
@@ -127,9 +128,12 @@ namespace {
 } // namespace
 
 TEST_F(RoomShadeRendererTest, ARoomIsSubmittedOnceAtTheConfiguredStrengthLessItsHoles) {
-	// At the landing and some 10,000 km from the origin, where float metres along x hold no fraction.
-	const world::WorldPoint farAway = world::WorldPoint::fromCorner(world::ChunkCoordinate(world::Sheet::Main, 19000, -4000));
-	for (const world::WorldPoint& place : {kLanding, farAway}) {
+	for (const world::test::TestPlace& named : world::test::kTestPlaces) {
+		if (std::abs(named.latitude) > 89.9) {
+			continue; // so near a pole a room that is no building's stands turned across the view
+		}
+		SCOPED_TRACE(named.name);
+		const world::WorldPoint place = world::test::pointAt(named);
 		camera.setCenter(place + glm::vec2(5.0F, 5.0F));
 		constexpr geometry::Vec2i64 kLow{137, 263};
 		constexpr geometry::Vec2i64 kHigh{137 + 4870, 263 + 4870};
@@ -162,10 +166,11 @@ TEST_F(RoomShadeRendererTest, ARoomIsSubmittedOnceAtTheConfiguredStrengthLessIts
 
 		const cedar::Vec2 first = camera.worldToScreen(room.frame.point(kLow), kViewportWidth, kViewportHeight, kPixelsPerMeter);
 		const cedar::Vec2 opposite = camera.worldToScreen(room.frame.point(kHigh), kViewportWidth, kViewportHeight, kPixelsPerMeter);
-		EXPECT_NEAR(low.x, std::min(first.x, opposite.x), 0.01F);
-		EXPECT_NEAR(low.y, std::min(first.y, opposite.y), 0.01F);
-		EXPECT_NEAR(high.x, std::max(first.x, opposite.x), 0.01F);
-		EXPECT_NEAR(high.y, std::max(first.y, opposite.y), 0.01F);
+		const float rounding = ecs::test::kPlaceRoundingMeters * static_cast<float>(pixelsAMeter);
+		EXPECT_NEAR(low.x, std::min(first.x, opposite.x), rounding);
+		EXPECT_NEAR(low.y, std::min(first.y, opposite.y), rounding);
+		EXPECT_NEAR(high.x, std::max(first.x, opposite.x), rounding);
+		EXPECT_NEAR(high.y, std::max(first.y, opposite.y), rounding);
 	}
 }
 

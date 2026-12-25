@@ -12,6 +12,7 @@
 #include <ecs/EntityPosition.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
+#include <world/globe/MadeUpGround.h>
 #include <ecs/components/Location.h>
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
@@ -985,44 +986,17 @@ namespace {
 	constexpr glm::vec2 kRillTo{10.55F, 10.35F};
 	constexpr float		kRillHalfWidthMeters = 0.2F;
 
-	class RillSampler : public world::IWorldSampler {
-	  public:
-	  	RillSampler() : world::IWorldSampler(world::WorldGrid::active()) {}
-
-		[[nodiscard]] world::ChunkSampleResult sampleChunk(world::ChunkCoordinate) const override {
-			world::ChunkSampleResult result =
-				world::makeUniformChunkSampleResult(world::BiomeWeights::single(world::Biome::TemperateGrassland), 1.0F);
-			const double length = glm::length(kRillTo - kRillFrom);
-			result.riverSegments.push_back({.x0 = kRillFrom.x,
-											.y0 = kRillFrom.y,
-											.x1 = kRillTo.x,
-											.y1 = kRillTo.y,
-											.halfWidth0 = kRillHalfWidthMeters,
-											.halfWidth1 = kRillHalfWidthMeters,
-											.s0 = 0.0,
-											.s1 = length});
-			return result;
-		}
-		[[nodiscard]] uint64_t getWorldSeed() const override { return 7; }
-	};
-
-	world::ChunkManager* rillChunks() {
-		static const std::unique_ptr<world::ChunkManager> chunks = [] {
-			auto manager = std::make_unique<world::ChunkManager>(std::make_unique<RillSampler>());
-			manager->setLoadRadius(2);
-			manager->setUnloadRadius(4);
-			manager->update(pointFromLanding(glm::vec2(0.0F, 0.0F)));
-			manager->finishPendingGeneration();
-			ecs::placeEveryChunk(*manager);
-			return manager;
-		}();
-		return chunks.get();
+	world::globe::GroundKeeper* rillGround() {
+		static const std::unique_ptr<ecs::testing::LaidGround> ground = world_sim::testing::layStraightWater(
+			{.from = kRillFrom, .to = kRillTo, .halfWidth = kRillHalfWidthMeters, .isFord = true}
+		);
+		return &ground->made.keeper();
 	}
 
 	// The wall tool over ground with a rill in it.
 	class DrawingRillTest : public DrawingFordTest {
 	  protected:
-		ecs::NavigationSystem& meshTheWorld() override { return world_sim::testing::meshWorldOver(seen.world, emptyPlacement, rillChunks()); }
+		ecs::NavigationSystem& meshTheWorld() override { return world_sim::testing::meshWorldOver(seen.world, emptyPlacement, rillGround()); }
 	};
 
 } // namespace
@@ -1675,6 +1649,8 @@ TEST_F(DrawingCloseTest, AChainMustAttachAtTwoPoints) {
 // A blueprint grown across a chunk border holds the chunk it now reaches, though its Location stays where it was: the
 // reshape lays its footprint again, not only its position.
 TEST_F(DrawingCloseTest, ABlueprintGrownAcrossAChunkBorderHoldsTheNewChunk) {
+	world::globe::test_support::MadeUpGround ground(world::WorldGrid::active().planet());
+	seen.world.chunkHolds().attach(&ground.keeper());
 	drawing->activateFoundationTool();
 	for (const glm::vec2 corner : {glm::vec2{-12.0F, 2.0F}, glm::vec2{-4.0F, 2.0F}, glm::vec2{-4.0F, 10.0F}, glm::vec2{-12.0F, 10.0F}}) {
 		click(corner);
@@ -1686,10 +1662,7 @@ TEST_F(DrawingCloseTest, ABlueprintGrownAcrossAChunkBorderHoldsTheNewChunk) {
 	const world::ChunkCoordinate	 west = ecs::test::fromLanding(-4.0F, 4.0F).chunk();
 	const world::ChunkCoordinate	 east = ecs::test::fromLanding(2.0F, 4.0F).chunk();
 	ASSERT_NE(west, east);
-	const auto holds = [&](world::ChunkCoordinate chunk) {
-		const std::span<const world::ChunkCoordinate> held = seen.world.chunkHolds().chunksOf(site);
-		return std::ranges::find(held, chunk) != held.end();
-	};
+	const auto holds = [&](world::ChunkCoordinate chunk) { return ground.keeper().loader().isHeldBy(chunk, world::HoldKind::Site); };
 	ASSERT_EQ(seen.world.getComponent<ecs::ChunkHolder>(site)->kind, world::HoldKind::Site);
 	EXPECT_TRUE(holds(west));
 	EXPECT_FALSE(holds(east));
@@ -1700,17 +1673,8 @@ TEST_F(DrawingCloseTest, ABlueprintGrownAcrossAChunkBorderHoldsTheNewChunk) {
 	EXPECT_TRUE(holds(east)) << "the grown part's chunk";
 	EXPECT_TRUE(holds(west));
 	EXPECT_TRUE(seen.world.chunkHolds().strayHolders(seen.world).empty());
+	seen.world.chunkHolds().attach(nullptr);
 }
-
-namespace {
-
-	// Whether `entity`'s hold takes in `chunk`.
-	bool holdsChunk(const ecs::World& world, ecs::EntityID entity, world::ChunkCoordinate chunk) {
-		const std::span<const world::ChunkCoordinate> held = world.chunkHolds().chunksOf(entity);
-		return std::ranges::find(held, chunk) != held.end();
-	}
-
-} // namespace
 
 // A foundation site 2 m short of a chunk border, where a trunk 4 m across could stand over the border with its foot on
 // the site: the site's scan reads the chunk past the border, so the site holds it too, until it is built.
@@ -1720,6 +1684,9 @@ TEST_F(DrawingCloseTest, ASiteHoldsTheChunksItsScanReadsAndOnlyItsOutlineOnceBui
 	trunk.setCollisionAllClasses({.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {2.0F, 2.0F}});
 	assets::AssetRegistry::Get().registerTestDefinition(trunk);
 	ASSERT_GT(ecs::siteScanReachMeters(), 2.0F);
+	world::globe::test_support::MadeUpGround ground(world::WorldGrid::active().planet());
+	seen.world.chunkHolds().attach(&ground.keeper());
+	const world::globe::ChunkLoader& loader = ground.keeper().loader();
 
 	drawing->activateFoundationTool();
 	for (const glm::vec2 corner : {glm::vec2{-12.0F, 2.0F}, glm::vec2{-2.0F, 2.0F}, glm::vec2{-2.0F, 10.0F}, glm::vec2{-12.0F, 10.0F}}) {
@@ -1731,7 +1698,7 @@ TEST_F(DrawingCloseTest, ASiteHoldsTheChunksItsScanReadsAndOnlyItsOutlineOnceBui
 	const world::ChunkCoordinate east = ecs::test::fromLanding(2.0F, 4.0F).chunk();
 	ASSERT_NE(ecs::test::fromLanding(-2.0F, 4.0F).chunk(), east);
 	EXPECT_EQ(seen.world.getComponent<ecs::ChunkHolder>(site)->kind, world::HoldKind::Site);
-	EXPECT_TRUE(holdsChunk(seen.world, site, east)) << "the scan band crosses the border";
+	EXPECT_TRUE(loader.isHeldBy(east, world::HoldKind::Site)) << "the scan band crosses the border";
 
 	// Built, it never scans again: it holds only the chunks under its plain outline.
 	seen.world.getSystem<ecs::ConstructionSystem>().setFreeBuild(true);
@@ -1742,10 +1709,13 @@ TEST_F(DrawingCloseTest, ASiteHoldsTheChunksItsScanReadsAndOnlyItsOutlineOnceBui
 	EXPECT_EQ(seen.world.getComponent<ecs::ChunkHolder>(site)->kind, world::HoldKind::Building);
 	const std::vector<world::ChunkCoordinate> underOutline =
 		world::WorldGrid::active().chunksCovering(ecs::test::fromLanding(-12.0F, 2.0F), glm::dvec2{10.0, 8.0});
-	const std::span<const world::ChunkCoordinate> held = seen.world.chunkHolds().chunksOf(site);
-	EXPECT_EQ(std::vector<world::ChunkCoordinate>(held.begin(), held.end()), underOutline);
-	EXPECT_FALSE(holdsChunk(seen.world, site, east)) << "built, the neighbour past the border is given back";
+	for (const world::ChunkCoordinate chunk : world::WorldGrid::active().chunksCovering(ecs::test::fromLanding(-600.0F, -600.0F), glm::dvec2(1200.0))) {
+		EXPECT_EQ(loader.isHeldBy(chunk, world::HoldKind::Building), std::ranges::find(underOutline, chunk) != underOutline.end());
+		EXPECT_FALSE(loader.isHeldBy(chunk, world::HoldKind::Site));
+	}
+	EXPECT_EQ(std::ranges::find(underOutline, east), underOutline.end()) << "built, the neighbour past the border is given back";
 	EXPECT_TRUE(seen.world.chunkHolds().strayHolders(seen.world).empty());
+	seen.world.chunkHolds().attach(nullptr);
 	assets::AssetRegistry::Get().clearDefinitions();
 }
 
@@ -2179,7 +2149,7 @@ namespace {
 		std::vector<construction::SegmentId> between() const {
 			std::vector<construction::SegmentId> walls;
 			for (const construction::WallSegment& segment : drawing->world().segments()) {
-				const auto alongLine = [&](construction::VertexId end) { return std::abs(ecs::test::metersFromSheetZero(drawing->world().getVertex(end)->point).x - 5.0F) < 0.2F; };
+				const auto alongLine = [&](construction::VertexId end) { return std::abs(ecs::test::metersFromLanding(drawing->world().getVertex(end)->point).x - 5.0F) < 0.2F; };
 				if (alongLine(segment.v0) && alongLine(segment.v1)) {
 					walls.push_back(segment.id);
 				}

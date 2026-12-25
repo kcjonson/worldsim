@@ -24,6 +24,7 @@
 #include <ecs/LandingPoints.test.h>
 #include <ecs/ShippedConfig.test.h>
 #include <world/coordinates/WorldGrid.h>
+#include <world/rendering/TurnedView.test.h>
 
 #include <gtest/gtest.h>
 
@@ -32,6 +33,7 @@
 namespace world_sim {
 
 	namespace {
+		const world::GroundTurn kGround = worldview::test::groundRound(ecs::test::kLanding);
 		constexpr assets::EntryHandle<assets::MarkEntry> kChop{.index = 0};
 		constexpr assets::EntryHandle<assets::MarkEntry> kHarvest{.index = 1};
 		constexpr assets::EntryHandle<assets::MarkEntry> kMine{.index = 2};
@@ -522,7 +524,7 @@ namespace world_sim {
 
 		// The deer that walked out of sight under the player's mark is found by its held badge, ahead of the oak.
 		marks.markCreature(hunt.kind, away, assets::AssetRegistry::Get().getDefNameId(kDeer), edgeOakAt, 1.0);
-		sightings.update(world, marks, {}, boxes, {});
+		sightings.update(world, marks, {}, boxes, kGround);
 		const auto				   hidden = [&](world::WorldPoint point) { return point != edgeOakAt; };
 		const std::vector<ecs::EntityID> held{away};
 		const std::vector<OrderThing>	 heldUnder = orderThingsUnder(from({}, hidden), {}, held, placed);
@@ -547,15 +549,15 @@ namespace world_sim {
 		const assets::EntryHandle<assets::MarkEntry> hunt = entries().findMark("hunt");
 		marks.markCreature(hunt, hunted, assets::AssetRegistry::Get().getDefNameId(kDeer), seenAt, 1.0);
 
-		sightings.update(world, marks, {.visible = blind}, boxes, {});
+		sightings.update(world, marks, {.visible = blind}, boxes, kGround);
 		EXPECT_FALSE(sightings.lastSeen(hunted).has_value()) << "marked but never seen: no top";
 		EXPECT_TRUE(creatureOrderThings(from({}, blind), box).empty()) << "no held badge to find it by";
 
-		sightings.update(world, marks, {}, boxes, {});
+		sightings.update(world, marks, {}, boxes, kGround);
 		const std::optional<world::WorldPoint> top = sightings.lastSeen(hunted);
 		ASSERT_TRUE(top.has_value());
 		ecs::setPosition(world, hunted, ecs::test::pointFromLanding({40.0F, 40.0F}));
-		sightings.update(world, marks, {.visible = blind}, boxes, {});
+		sightings.update(world, marks, {.visible = blind}, boxes, kGround);
 		EXPECT_EQ(sightings.lastSeen(hunted), top) << "out of sight, the top holds";
 
 		const std::vector<OrderThing> found = creatureOrderThings(from({}, blind), box);

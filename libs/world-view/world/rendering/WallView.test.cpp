@@ -87,7 +87,7 @@ namespace {
 
 		SegmentId wall(Vec2i64 from, Vec2i64 to, const std::string& thickness = "Standard", FoundationState state = FoundationState::Built) {
 			const construction::SegmentCommitResult result =
-				world.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", thickness, construction::kInvalidFoundation, world.version());
+				world.commitSegment(standing, from, to, "Wood", thickness, construction::kInvalidFoundation, world.version());
 			EXPECT_TRUE(result.ok());
 			world.setSegmentState(result.id, state);
 			return result.id;
@@ -95,7 +95,7 @@ namespace {
 
 		/// A built foundation, and a wall on it.
 		construction::FoundationId foundation(const geometry::Ring& ring) {
-			const construction::CommitResult result = world.commitFoundation(construction::test::points(ring), "Wood");
+			const construction::CommitResult result = world.commitFoundation(standing, ring, "Wood");
 			EXPECT_TRUE(result.ok());
 			world.setState(result.id, FoundationState::Built);
 			return result.id;
@@ -103,7 +103,7 @@ namespace {
 		SegmentId wallOn(
 			construction::FoundationId host, Vec2i64 from, Vec2i64 to, const std::string& thickness = "Standard", FoundationState state = FoundationState::Built
 		) {
-			const construction::SegmentCommitResult result = world.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", thickness, host, world.version());
+			const construction::SegmentCommitResult result = world.commitSegment(standing, from, to, "Wood", thickness, host, world.version());
 			EXPECT_TRUE(result.ok());
 			world.setSegmentState(result.id, state);
 			return result.id;
@@ -159,7 +159,7 @@ namespace {
 				cut = std::make_shared<const assets::StripCut>(worldview::wallStripCut(build.shape, config));
 			}
 			build.strips = cut;
-			origin = construction::test::millimeters(build.shape.originPoint); // millimetres from the landing, as the tests measure
+			origin = standing.millimeters(build.shape.originPoint); // as the tests measure
 			shape = build.shape;
 			return worldview::buildWallView(build);
 		}
@@ -212,6 +212,8 @@ namespace {
 			};
 		}
 
+		// Where the tests' millimetres are measured from.
+		world::Frame standing = construction::test::landingFrame();
 		construction::ConstructionWorld world;
 		assets::ViewConfig				config;
 		cedar::Color				wallColor{0.6F, 0.45F, 0.3F, 1.0F};
@@ -3939,7 +3941,7 @@ namespace {
 			laid.leading = {wall(at(0.0, 0.0), at(5000.0, 0.0), thickness, state)};
 			if (plan == Plan::NarrowU) {
 				const double apart =
-					static_cast<double>(construction::wallGraphShapes(world, construction::piecesInReach(world, world::Frame::at(world::test::origin())), config.walls.taperFraction).front().geometrySegments.front().halfThicknessMm) * 2.0 +
+					static_cast<double>(construction::wallGraphShapes(world, construction::piecesInReach(world, construction::test::landingFrame()), config.walls.taperFraction).front().geometrySegments.front().halfThicknessMm) * 2.0 +
 					50.0;
 				laid.joining = {wall(at(0.0, 0.0), at(0.0, apart), thickness, state)};
 				laid.trailing = {wall(at(0.0, apart), at(5000.0, apart), thickness, state)};
@@ -4122,8 +4124,8 @@ namespace {
 		[[nodiscard]] Vec2i64 at(double along, double across) const {
 			const double radians = degrees * std::numbers::pi / 180.0;
 			return {
-				originMm + std::llround(10000.0 + along * std::cos(radians) - across * std::sin(radians)),
-				originMm + std::llround(10000.0 + along * std::sin(radians) + across * std::cos(radians))
+				std::llround(10000.0 + along * std::cos(radians) - across * std::sin(radians)),
+				std::llround(10000.0 + along * std::sin(radians) + across * std::cos(radians))
 			};
 		}
 
@@ -4160,8 +4162,8 @@ namespace {
 		[[nodiscard]] glm::dvec2 drawnAt(double along, double across, double liftMeters) const {
 			const double radians = degrees * std::numbers::pi / 180.0;
 			return {
-				(10000.0 + along * std::cos(radians) - across * std::sin(radians) - static_cast<double>(origin.x - originMm)) * 0.001,
-				(10000.0 + along * std::sin(radians) + across * std::cos(radians) - static_cast<double>(origin.y - originMm)) * 0.001 - liftMeters
+				(10000.0 + along * std::cos(radians) - across * std::sin(radians) - static_cast<double>(origin.x)) * 0.001,
+				(10000.0 + along * std::sin(radians) + across * std::cos(radians) - static_cast<double>(origin.y)) * 0.001 - liftMeters
 			};
 		}
 
@@ -4207,8 +4209,7 @@ namespace {
 			return over;
 		}
 
-		double		 degrees = 0.0;
-		std::int64_t originMm = 0;
+		double degrees = 0.0;
 	};
 
 	// Two foundations side by side, each walled on its three sides away from the seam: the south walls end 204 mm
@@ -4744,27 +4745,30 @@ namespace {
 		EXPECT_TRUE(overPoint(drawn, kSide + 300.0, kInset, liftOf(2)).cap) << "what stands of the wall being taken down";
 	}
 
-	// The joins 5 000 km east and south of the origin, near the main sheet's last row: walls end to end across a seam
-	// there are one wall, close and far out.
-	TEST_F(WallSeamViewTest, SeamJoinsAreDrawnFarFromTheOrigin) {
-		originMm = 5'000'000'000;
+	// Walls end to end across a seam are one wall wherever on the planet they stand, close and far out.
+	TEST_F(WallSeamViewTest, SeamJoinsAreDrawnEverywhere) {
 		degrees = 28.7;
-		walled(0.0, 0.0, {3, 0, 2});
-		walled(kSide, 0.0, {0, 1, 2});
-		for (const worldview::WallLook wallLook : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
-			look = wallLook;
-			pixelsPerMeter = 24.0F;
-			const worldview::WallView drawn = view();
-			ASSERT_TRUE(drawn.error.empty()) << drawn.error;
-			EXPECT_EQ(shape.segments.size(), 6U);
-			pixelsPerMeter = 8.0F;
-			const worldview::WallView farOut = view();
-			ASSERT_TRUE(farOut.error.empty()) << farOut.error;
-			for (const double along : {kSide - 60.0, kSide, kSide + 60.0}) {
-				const Over over = overPoint(drawn, along, kInset, liftOf(1));
-				EXPECT_TRUE(over.cap) << along;
-				EXPECT_FALSE(over.outline) << along;
-				EXPECT_TRUE(overPoint(farOut, along, kInset, liftOf(1)).line) << along;
+		for (const world::test::TestPlace& place : world::test::kTestPlaces) {
+			SCOPED_TRACE(place.name);
+			world = construction::ConstructionWorld();
+			standing = world::Frame::at(world::test::pointAt(place));
+			walled(0.0, 0.0, {3, 0, 2});
+			walled(kSide, 0.0, {0, 1, 2});
+			for (const worldview::WallLook wallLook : {worldview::WallLook::ShortWalls, worldview::WallLook::FullHeight}) {
+				look = wallLook;
+				pixelsPerMeter = 24.0F;
+				const worldview::WallView drawn = view();
+				ASSERT_TRUE(drawn.error.empty()) << drawn.error;
+				EXPECT_EQ(shape.segments.size(), 6U);
+				pixelsPerMeter = 8.0F;
+				const worldview::WallView farOut = view();
+				ASSERT_TRUE(farOut.error.empty()) << farOut.error;
+				for (const double along : {kSide - 60.0, kSide, kSide + 60.0}) {
+					const Over over = overPoint(drawn, along, kInset, liftOf(1));
+					EXPECT_TRUE(over.cap) << along;
+					EXPECT_FALSE(over.outline) << along;
+					EXPECT_TRUE(overPoint(farOut, along, kInset, liftOf(1)).line) << along;
+				}
 			}
 		}
 	}

@@ -1,12 +1,17 @@
 #include "scenes/shared/LandingSiteSurvey.h"
 
+#include <globe/Place.h>
 #include <worldgen/sampling/RiverWorld.test.h>
 
+#include <glm/trigonometric.hpp>
+#include <glm/vec3.hpp>
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <cmath>
 #include <memory>
 #include <thread>
+#include <utility>
 
 namespace world_sim {
 	namespace {
@@ -42,14 +47,17 @@ namespace world_sim {
 		LandingSiteSurvey									  survey;
 		survey.start(world, grasslandProvisions(), worldgen::SuggestedSiteQuery{});
 
-		std::optional<std::vector<worldgen::LandingSite>> sites;
+		std::optional<std::vector<worldgen::globe::Landing>> sites;
 		ASSERT_TRUE(waitFor([&] { return (sites = survey.takeSites()).has_value(); }));
 		ASSERT_FALSE(sites->empty());
 		EXPECT_FALSE(survey.surveying());
 		EXPECT_FALSE(survey.takeSites().has_value()) << "the sites are handed back once";
 
 		const worldgen::LatLon stale{1.0, 1.0};
-		const worldgen::LatLon newest = sites->front().origin;
+		const glm::dvec3	   toward(geometry::globe::directionOf(sites->front().origin));
+		const worldgen::LatLon newest{
+			.latDeg = glm::degrees(std::atan2(toward.z, std::hypot(toward.x, toward.y))), .lonDeg = glm::degrees(std::atan2(toward.y, toward.x))
+		};
 		survey.resolve(stale);
 		survey.resolve(newest);
 		std::optional<LandingSiteSurvey::ResolvedPick> resolved;
@@ -57,6 +65,19 @@ namespace world_sim {
 		EXPECT_EQ(resolved->pick.latDeg, newest.latDeg);
 		EXPECT_EQ(resolved->pick.lonDeg, newest.lonDeg);
 		EXPECT_EQ(resolved->landing.tile, sites->front().tile);
+		EXPECT_FALSE(resolved->landing.refused);
+	}
+
+	TEST(LandingSiteSurvey, APickNearAPoleIsRefused) {
+		LandingSiteSurvey survey;
+		survey.start(riverWorld(), grasslandProvisions(), worldgen::SuggestedSiteQuery{});
+		for (const auto& [latitude, isRefused] : {std::pair{89.6, true}, {-89.6, true}, {89.5, false}, {-89.5, false}}) {
+			SCOPED_TRACE(latitude);
+			survey.resolve({latitude, 120.0});
+			std::optional<LandingSiteSurvey::ResolvedPick> resolved;
+			ASSERT_TRUE(waitFor([&] { return !survey.resolving() && (resolved = survey.takeResolved()).has_value(); }));
+			EXPECT_EQ(resolved->landing.refused, isRefused);
+		}
 	}
 
 	// Whatever the worker was doing, a cancel leaves no survey, no pick waiting, and no sites to take.

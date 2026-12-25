@@ -591,7 +591,9 @@ namespace {
 
 		[[nodiscard]] geometry::nav::NavMesh mesh() const {
 			geometry::nav::NavMeshInput input;
-			input.polygons.push_back(nav::borderRing({-10000, -10000}, {10000, 10000}));
+			input.polygons.push_back(
+				{.ring = {{-10000, -10000}, {10000, -10000}, {10000, 10000}, {-10000, 10000}}, .blocked = false, .provenanceId = nav::kProvenanceBorder}
+			);
 			nav::extractWalls(drawing->world(), construction::piecesInReach(drawing->world(), landingFrame()), assets::ConstructionRegistry::Get(), input.polygons, input.doors);
 			nav::appendSeamClosures(drawing->world(), construction::piecesInReach(drawing->world(), landingFrame()), input.polygons);
 			return geometry::nav::buildNavMesh(input);

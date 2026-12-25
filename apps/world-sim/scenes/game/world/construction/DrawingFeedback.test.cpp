@@ -5,7 +5,7 @@
 #include <assets/ConstructionRegistry.h>
 #include <construction/CornerAngles.h>
 #include <world/camera/WorldCamera.h>
-#include <world/coordinates/WorldPointTestSupport.h>
+#include <ecs/LandingPoints.test.h>
 
 #include <gtest/gtest.h>
 
@@ -25,9 +25,7 @@
 
 namespace {
 
-	// The tests' metres are east and south of the landing.
-	const world::test::TestPoints fromLanding{world::test::earthOrigin()};
-
+	using ecs::test::fromLanding;
 	using construction::GuideRelation;
 	using construction::GuideSource;
 	using construction::SnapGuide;
@@ -119,7 +117,7 @@ namespace {
 		world_sim::DrawingSettings		display;
 		assets::PreviewStyle			style;
 		world::WorldCamera				camera;
-		world::Frame						landingFrame = world::Frame::at(world::test::origin());
+		world::Frame						landingFrame = construction::test::landingFrame();
 		float							closeRadiusMeters = 0.5F;
 		bool							canClose = false;
 		bool							willClose = false;
