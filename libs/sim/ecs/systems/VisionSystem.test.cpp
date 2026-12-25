@@ -45,6 +45,7 @@
 #include <fstream>
 #include <iterator>
 #include <optional>
+#include <set>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -997,6 +998,31 @@ TEST_F(VisionSystemTest, StructurePassSkippingBackFacesSeesTheSameWalls) {
 	buildWall(cw, {7000, 6000}, {11000, 6000});
 	buildWall(cw, {9000, 6000}, {9000, 9000});
 
+	// Whether a side of the outline runs along an edge: what they share ends at an end of one that is near the other.
+	const auto runsAlong = [](const geometry::OccluderSegment& edge, const Vec2i64& from, const Vec2i64& to, std::int64_t nearMm, double acrossMm) {
+		std::vector<Vec2i64> shared;
+		for (const Vec2i64& end : {from, to}) {
+			if (geometry::withinDistanceOfSegment(end, edge.a, edge.b, nearMm)) {
+				shared.push_back(end);
+			}
+		}
+		for (const Vec2i64& end : {edge.a, edge.b}) {
+			if (geometry::withinDistanceOfSegment(end, from, to, nearMm)) {
+				shared.push_back(end);
+			}
+		}
+		const auto lengthOf = [](const Vec2i64& point) { return std::hypot(static_cast<double>(point.x), static_cast<double>(point.y)); };
+		double	   across = 0.0;
+		for (const Vec2i64& first : shared) {
+			for (const Vec2i64& second : shared) {
+				const double turn = static_cast<double>(first.x) * static_cast<double>(second.y) -
+									static_cast<double>(first.y) * static_cast<double>(second.x);
+				across = std::max(across, std::abs(turn) / std::max({lengthOf(first), lengthOf(second), 1.0}));
+			}
+		}
+		return across >= acrossMm;
+	};
+
 	constexpr float kSightMeters = 6.0F;
 	constexpr float kGridMeters	 = 0.7F;
 	int				differ		 = 0;
@@ -1011,32 +1037,36 @@ TEST_F(VisionSystemTest, StructurePassSkippingBackFacesSeesTheSameWalls) {
 			tick(sys);
 			const auto shape = sys.sightShape(observer);
 			ASSERT_TRUE(shape.has_value());
-			std::vector<SegmentId> expected;
+			// The walls surely in sight, and those that may be by a hair.
+			std::set<SegmentId> sure;
+			std::set<SegmentId> possible;
 			if (shape->polygon != nullptr) {
 				const std::int64_t	 radiusMm = std::llround(static_cast<double>(shape->radius) * 1000.0);
 				const geometry::Ring sight	  = geometry::starClippedToConvex(*shape->polygon, {0, 0}, geometry::sightPolygon({0, 0}, radiusMm));
 				for (const auto& [wall, edge] : sys.walls().wallEdges(*sys.sightBodies(observer)->bodies, radiusMm)) {
 					bool seen = geometry::pointInPolygon(edge.a, sight) != geometry::PointInPolygon::Outside ||
 								geometry::pointInPolygon(edge.b, sight) != geometry::PointInPolygon::Outside;
+					bool maybeSeen = false;
 					for (std::size_t side = 0; side < sight.size() && !seen; ++side) {
 						const Vec2i64& from = sight[side];
 						const Vec2i64& to = sight[(side + 1) % sight.size()];
+						const bool	   facesEye = !geometry::globe::SightBodies::facesAway(edge);
 						seen = geometry::intersectSegments(edge.a, edge.b, from, to).relation != geometry::SegmentRelation::Disjoint ||
-							   (!geometry::globe::SightBodies::facesAway(edge) && geometry::withinDistanceOfSegment(from, edge.a, edge.b, 2) &&
-								geometry::withinDistanceOfSegment(to, edge.a, edge.b, 2));
+							   (facesEye && runsAlong(edge, from, to, 1, 8.0));
+						maybeSeen |= facesEye && runsAlong(edge, from, to, 3, 2.0);
 					}
 					if (seen) {
-						expected.push_back(wall);
+						sure.insert(wall);
+					}
+					if (seen || maybeSeen) {
+						possible.insert(wall);
 					}
 				}
 			}
-			std::ranges::sort(expected);
-			expected.erase(std::unique(expected.begin(), expected.end()), expected.end());
-			std::vector<SegmentId> found = *shape->segmentsSeen;
-			std::ranges::sort(found);
-			if (found != expected && ++differ <= 5) {
+			const std::set<SegmentId> found(shape->segmentsSeen->begin(), shape->segmentsSeen->end());
+			if ((!std::ranges::includes(found, sure) || !std::ranges::includes(possible, found)) && ++differ <= 5) {
 				ADD_FAILURE() << "from (" << x << ", " << y << ") the pass sees " << found.size() << " walls, every edge "
-							  << expected.size();
+							  << sure.size() << " to " << possible.size();
 			}
 		}
 	}
