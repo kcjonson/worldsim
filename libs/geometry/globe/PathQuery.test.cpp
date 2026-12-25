@@ -132,13 +132,13 @@ namespace {
 			return ours == theirs;
 		}
 
-		// Whether rounding to a place could put the spot in the next triangle.
+		// Whether rounding to a place, or how the corners here are nudged, could put the spot in the next triangle.
 		bool nearALine(const Vec2i64& spot) const {
 			for (std::size_t at = 0; at < flat.triangles().size(); ++at) {
 				for (std::size_t side = 0; flat.triangleLive(static_cast<int>(at)) && side < 3; ++side) {
 					const auto&	   corners = flat.triangles()[at].v;
 					const Vec2i64& from = flat.vertices()[corners[side]];
-					if (distanceToSegment(spot, from, flat.vertices()[corners[(side + 1) % 3]]) < 2.0) {
+					if (distanceToSegment(spot, from, flat.vertices()[corners[(side + 1) % 3]]) < 4.0) {
 						return true;
 					}
 				}
@@ -738,6 +738,113 @@ TEST(GlobePathQuery, PastATipByAHair) {
 	}
 	EXPECT_GT(bends, 100);
 	EXPECT_GT(straight, 100);
+}
+
+// Along the edges of obstacles, some of them across each other, and of the ground. Rounding puts about half of such spots on
+// the wrong side of the edge.
+TEST(GlobePathQuery, AnEndOnAnEdge) {
+	std::mt19937_64			  random(17);
+	const std::vector<Planet> all = planets();
+	int						  onEdges = 0;
+	int						  offTheMesh = 0;
+	int						  inObstacles = 0;
+	std::size_t				  turn = 0;
+	for (const Spot& spot :
+		 {Spot{0.0, 10.0}, Spot{60.0, 40.0}, Spot{89.5413, 20.0}, Spot{90.0, 0.0}, Spot{0.0, 45.0}, Spot{35.264389682754654, 45.0}}) {
+		for (int layout = 0; layout < 10; ++layout) {
+			const Planet& planet = all[turn++ % all.size()];
+			const Frame	  frame(planet, placeAtLatitudeLongitude(planet, spot.latitude, spot.longitude));
+			SCOPED_TRACE("latitude " + std::to_string(spot.latitude) + ", layout " + std::to_string(layout));
+			std::vector<std::vector<Vec2i64>> rings{{{-12'000, -12'000}, {12'000, -12'000}, {12'000, 12'000}, {-12'000, 12'000}}};
+			while (rings.size() < 25) {
+				// Whole numbers at each quarter of an edge, for the flat mesh.
+				const Vec2i64 low{wholeBetween(random, -10'000, 9'000), wholeBetween(random, -10'000, 9'000)};
+				const Vec2i64 along{wholeBetween(random, 320, 700), wholeBetween(random, -300, 300)};
+				const Vec2i64 aside{wholeBetween(random, -300, 300), wholeBetween(random, 320, 700)};
+				rings.push_back(
+					{low,
+					 low + Vec2i64{4 * along.x, 4 * along.y},
+					 low + Vec2i64{4 * (along.x + aside.x), 4 * (along.y + aside.y)},
+					 low + Vec2i64{4 * aside.x, 4 * aside.y}}
+				);
+			}
+			nav::PatchEdits			flatEdits;
+			std::vector<NavOutline> outlines;
+			for (const std::vector<Vec2i64>& ring : rings) {
+				const bool isGround = outlines.empty();
+				flatEdits.adds.push_back({.ring = ring, .blocked = !isGround, .provenanceId = isGround ? 1 : -3});
+				NavOutline& made = outlines.emplace_back(NavOutline{.ring = {}, .blocked = !isGround, .provenanceId = isGround ? 1 : -3});
+				for (const Vec2i64& corner : ring) {
+					made.ring.push_back(frame.toPlace(corner));
+				}
+			}
+			nav::PatchableMesh flat;
+			flat.applyPatch(flatEdits);
+			flat.refreshWidths();
+			const globe::PatchableMesh mesh = meshOf(planet, outlines);
+			std::ranges::reverse(outlines);
+			const globe::PatchableMesh otherIds = meshOf(planet, outlines);
+			const auto				   cornersOf = [](const globe::PatchableMesh& of, std::int32_t triangle) {
+				const auto&			 v = of.triangles()[static_cast<std::size_t>(triangle)].v;
+				std::array<Place, 3> corners{of.vertices()[v[0]], of.vertices()[v[1]], of.vertices()[v[2]]};
+				std::ranges::sort(corners);
+				return corners;
+			};
+			for (std::size_t ring = 0; ring < rings.size(); ++ring) {
+				for (std::size_t edge = 0; edge < 4; ++edge) {
+					const Vec2i64 from = rings[ring][edge];
+					const Vec2i64 way = rings[ring][(edge + 1) % 4] - from;
+					for (std::int64_t quarter = 0; quarter < 4; ++quarter) {
+						const Vec2i64	   at = from + Vec2i64{way.x * quarter / 4, way.y * quarter / 4};
+						const Place		   place = frame.toPlace(at);
+						const std::int32_t standing = standingTriangle(mesh.view(), place);
+						if (nav::standingTriangle(flat.view(), at) >= 0) {
+							ASSERT_GE(standing, 0) << "ring " << ring << ", edge " << edge << ", quarter " << quarter;
+							ASSERT_TRUE(nav::isFloorFace(mesh.triangles()[static_cast<std::size_t>(standing)]));
+							ASSERT_EQ(cornersOf(mesh, standing), cornersOf(otherIds, standingTriangle(otherIds.view(), place)));
+							++onEdges;
+							offTheMesh += mesh.locate(place) < 0 ? 1 : 0;
+						}
+						// Well inside it is still inside.
+						const Meters inward = glm::normalize(Meters{-static_cast<double>(way.y), static_cast<double>(way.x)}) * 0.005;
+						if (ring > 0 && quarter > 0) {
+							const Meters inside = Meters{static_cast<double>(at.x), static_cast<double>(at.y)} / 1000.0 + inward;
+							ASSERT_LT(standingTriangle(mesh.view(), frame.toPlace(inside)), 0);
+							++inObstacles;
+						}
+					}
+				}
+			}
+		}
+	}
+	// Between a wall he knows of and one he doesn't.
+	const Known		   knownWall{10};
+	std::array<int, 2> inKnown{};
+	for (const Spot& spot : kSpots) {
+		const Planet& planet = all[turn++ % all.size()];
+		const Frame	  frame(planet, placeAtLatitudeLongitude(planet, spot.latitude, spot.longitude));
+		const double  angle = between(random, 0.0, 6.3);
+		const auto	  at = [angle](double x, double y) {
+			   return Meters{std::cos(angle) * x - std::sin(angle) * y, std::sin(angle) * x + std::cos(angle) * y};
+		};
+		const globe::PatchableMesh mesh = meshOf(
+			planet,
+			{outline(frame, circle({}, 9.0, 8), false, 1),
+			 outline(frame, {at(-3, -1), at(0, -1), at(0, 1), at(-3, 1)}, true, 10),
+			 outline(frame, {at(0, -1), at(3, -1), at(3, 1), at(0, 1)}, true, 11)}
+		);
+		for (int step = -9; step <= 9; ++step) {
+			const Place place = frame.toPlace(at(0, step * 0.1));
+			++inKnown[mesh.triangles()[static_cast<std::size_t>(mesh.locate(place))].faceBlocker == 10 ? 1 : 0];
+			EXPECT_GE(standingTriangle(mesh.view(), place, {&knownWall, nullptr}), 0) << spot.latitude << ", " << step;
+			EXPECT_LT(standingTriangle(mesh.view(), place), 0);
+		}
+	}
+	EXPECT_GT(inKnown[0], 50);
+	EXPECT_GT(inKnown[1], 50);
+	EXPECT_GT(onEdges, 10'000);
+	EXPECT_GT(offTheMesh, 100);
+	EXPECT_GT(inObstacles, 10'000);
 }
 
 TEST(GlobePathQuery, WhatIsInAPathsWay) {

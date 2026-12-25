@@ -13,6 +13,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <numbers>
 
 // The ground a path is searched for on, as the string-pull reads it. Internal to geometry.
 
@@ -43,7 +44,8 @@ namespace geometry::nav::search {
 		const globe::NavView& reading(const globe::NavView& mesh) const { return mesh; }
 		const globe::Place&	  local(const globe::Place& place) const { return place; }
 		const globe::Place&	  global(const globe::Place& place) const { return place; }
-		std::int32_t		  locate(const globe::NavView& mesh, const globe::Place& place) const { return mesh.locate(place); }
+		// The triangle that holds a place, but one of floor if that isn't and rounding may have moved the place out of it.
+		std::int32_t locate(const globe::NavView& mesh, const globe::Place& place) const;
 
 		double				  costCap(double maxCost) const { return maxCost; }
 		static constexpr bool capsReach() { return true; }
@@ -116,9 +118,8 @@ namespace geometry::nav::search {
 			return !isNear && isPastSight(apex, a, b, target);
 		}
 
-		static bool onLine(const globe::Place& a, const globe::Place& b, const globe::Place& place) {
-			return sideOf(a, b, place) == globe::Side::On;
-		}
+		// Or off it by no more than rounding.
+		static bool onLine(const globe::Place& a, const globe::Place& b, const globe::Place& place);
 		static bool runsOn(const globe::Place& a, const globe::Place& b, const globe::Place& place);
 
 		static std::uint64_t
@@ -135,6 +136,11 @@ namespace geometry::nav::search {
 
 	  private:
 		static constexpr double kNearShare = 1.0 / 1000.0;
+
+		// How far from an edge a place on it as drawn can be. Rounding to a place moves a spot by half a millimetre each way at
+		// most, 0.71 mm in all, and it is done three times: to the place itself, to the edge's ends, and to where the edge is
+		// cut. It is done once more where the edge crosses an edge of the cube, but each moves things by 0.44 mm at most there.
+		static constexpr double kRoundingMillimeters = 3.0 * std::numbers::sqrt2 / 2.0;
 
 		static double flatDot(const Spot& a, const Spot& b) { return a.x * b.x + a.y * b.y; }
 		static double flatCross(const Spot& a, const Spot& b) { return a.x * b.y - a.y * b.x; }

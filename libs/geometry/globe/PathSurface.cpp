@@ -1,8 +1,15 @@
 #include "PathSurface.h"
+#include "Spots.h"
 
 #include <math/DeterministicMath.h>
 
 #include <glm/vec3.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cstdlib>
+#include <limits>
+#include <tuple>
 
 namespace geometry::nav::search {
 
@@ -29,6 +36,40 @@ namespace geometry::nav::search {
 		north = plain(-frame.south());
 		up = plain(frame.up());
 		originHeight = dot(PlainVector3(origin), up);
+	}
+
+	std::int32_t Surface::locate(const globe::NavView& mesh, const globe::Place& place) const {
+		const std::int32_t holding = mesh.locate(place);
+		if (holding >= 0 && isFloorFace(mesh.triangle(holding))) {
+			return holding;
+		}
+		using Corners = std::array<globe::Place, 3>;
+		std::int32_t					  best = holding;
+		std::tuple<bool, double, Corners> bestRank{
+			true, holding >= 0 ? -1.0 : std::numeric_limits<double>::infinity(), {place, place, place}
+		};
+		const PlainVector3	  spot = spotOf(planet, place);
+		const globe::SpaceBox round = boxAt(planet, directionOf(place)).grown(static_cast<std::int64_t>(kRoundingMillimeters) + 1);
+		for (const std::int32_t triangle : mesh.mesh->trianglesNear(round)) {
+			const NavTriangle& face = mesh.triangle(triangle);
+			Corners			   corners{mesh.vertex(face.v[0]), mesh.vertex(face.v[1]), mesh.vertex(face.v[2])};
+			double			   away = std::numeric_limits<double>::infinity();
+			for (std::size_t edge = 0; edge < 3; ++edge) {
+				const globe::SpotLine side{spotOf(planet, corners[edge]), spotOf(planet, corners[(edge + 1) % 3])};
+				away = std::min(away, side.distanceTo(spot));
+			}
+			if (away > kRoundingMillimeters) {
+				continue;
+			}
+			std::ranges::sort(corners);
+			// The nearest, so that a crack beyond an obstacle isn't taken for the open side.
+			const std::tuple rank{!isFloorFace(face), away, corners};
+			if (rank < bestRank) {
+				best = triangle;
+				bestRank = rank;
+			}
+		}
+		return best;
 	}
 
 	Surface::Spot Surface::farSpot(const globe::Place& place) const {
@@ -140,8 +181,13 @@ namespace geometry::nav::search {
 		return {direction.x * scale, direction.y * scale, direction.z * scale};
 	}
 
+	bool Surface::onLine(const globe::Place& a, const globe::Place& b, const globe::Place& place) {
+		const globe::Planet planet(std::max({std::abs(place.x), std::abs(place.y), std::abs(place.z)}));
+		return globe::SpotLine{spotOf(planet, a), spotOf(planet, b)}.distanceTo(spotOf(planet, place)) <= kRoundingMillimeters;
+	}
+
 	bool Surface::runsOn(const globe::Place& a, const globe::Place& b, const globe::Place& place) {
-		if (!onLine(a, b, place)) {
+		if (sideOf(a, b, place) != globe::Side::On) {
 			return false;
 		}
 		const PlainVector3 first(directionOf(a));
