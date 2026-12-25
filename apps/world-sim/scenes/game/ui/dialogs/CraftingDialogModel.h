@@ -146,7 +146,6 @@ class CraftingDialogModel {
 	[[nodiscard]] uint32_t onlyMaterial() const;
 
 	[[nodiscard]] const std::vector<QueuedJobItem>& queue() const { return queueItems; }
-	[[nodiscard]] bool hasQueuedJobs() const { return !queueItems.empty(); }
 
   private:
 	/// Extract recipe list from registry (materials = what the colony can source, built once per refresh)

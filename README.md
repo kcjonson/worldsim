@@ -1,12 +1,12 @@
 # World-Sim
 
-A C++20 game project featuring 3D procedural world generation and 2D tile-based gameplay.
+A C++20 game project featuring 3D procedural world generation and top-down gameplay on a round planet.
 
 ## Features
 
 - 3D spherical world generation
-- 2D top-down tile-based gameplay sampled from the 3D world
-- Infinite pannable world via chunk-based loading
+- Top-down gameplay on that planet's own ground, with true distances everywhere
+- Ground made in chunks as it is needed, all the way round
 - **Vector-based assets (SVG)** with procedural variation and seamless blending
 - Testable UI framework with inspection capabilities
 - Custom Entity Component System (ECS)
@@ -145,11 +145,11 @@ This hook automatically formats staged C++ files before each commit.
 world-sim/
 ├── libs/              # Modular libraries (dependency layers)
 │   ├── test-support/  # What tests and benchmarks share: the checkout's root, scratch folders
-│   ├── geometry/      # Exact integer-mm 2D geometry
+│   ├── geometry/      # Exact integer geometry, flat and on the planet
 │   ├── theme/         # Worldsim's design system on salal's ui
 │   ├── worldgen/      # Planet generation (the worldgen pipeline)
 │   ├── planet-view/   # The planet globe's rendering
-│   ├── world/         # Chunks, tiles, terrain, the world camera
+│   ├── world/         # The ground in chunks, places, the world camera
 │   ├── assets/        # Asset definitions, registries, Lua, placement
 │   ├── sim/           # ECS and systems, navigation, vision, construction
 │   └── world-view/    # The world's rendering

@@ -85,52 +85,43 @@ namespace assets {
 			return 1.0F - r * r / (2.0F * a * b);
 		}
 
-		struct FieldReads {
-			float age = 0.0F;
-			float grove = 0.0F;
-		};
-
-		template <typename ReadFields> TreeTraits traitsOf(const AssetDefinition& def, world::WorldCell cell, uint64_t worldSeed, ReadFields readFields) {
-			const uint64_t defSalt = worldSeed ^ nameHash(def.defName);
-
-			TreeTraits traits;
-			if (def.ageClasses.size() > 1) {
-				const FieldReads fields = readFields();
-				const float		 field = uniformFromField(fields.age);
-				const float		 own = unitFloat(cellHash(cell, defSalt ^ kAgeHashSalt));
-				const float		 thicket = world::grove::thicketWeight(fields.grove);
-				const float		 age = uniformFromBlend(kFieldShare * field + (1.0F - kFieldShare) * own) * (1.0F - kThicketYoungLean * thicket);
-
-				const size_t last = def.ageClasses.size() - 1;
-				size_t		 index = last;
-				float		 cumulative = 0.0F;
-				for (size_t i = 0; i < last; ++i) {
-					cumulative += def.ageClasses[i].weight;
-					if (age < cumulative) {
-						index = i;
-						break;
-					}
-				}
-				traits.ageClass = static_cast<uint8_t>(index);
-			}
-
-			const uint32_t variants = def.ageClasses.empty() ? def.variantCount : def.ageClasses[traits.ageClass].variants;
-			if (variants > 1) {
-				traits.variant = static_cast<uint16_t>(cellHash(cell, defSalt ^ kVariantSalt) % variants);
-			}
-			return traits;
-		}
-
 	} // namespace
+
+	uint8_t ageClassOf(const AssetDefinition& def, const AgeReads& reads) {
+		const float field = uniformFromField(reads.field);
+		const float thicket = world::grove::thicketWeight(reads.stand);
+		const float age = uniformFromBlend(kFieldShare * field + (1.0F - kFieldShare) * reads.own) * (1.0F - kThicketYoungLean * thicket);
+
+		const size_t last = def.ageClasses.size() - 1;
+		float		 cumulative = 0.0F;
+		for (size_t i = 0; i < last; ++i) {
+			cumulative += def.ageClasses[i].weight;
+			if (age < cumulative) {
+				return static_cast<uint8_t>(i);
+			}
+		}
+		return static_cast<uint8_t>(last);
+	}
 
 	TreeTraits computeTreeTraits(const AssetDefinition& def, world::WorldPoint point, uint64_t worldSeed) {
 		const world::WorldGrid& grid = world::WorldGrid::active();
 		const world::WorldCell	cell = grid.cell(point, kTraitCellSize);
-		return traitsOf(def, cell, worldSeed, [&grid, cell, worldSeed] {
+		const uint64_t			defSalt = worldSeed ^ nameHash(def.defName);
+
+		TreeTraits traits;
+		if (def.ageClasses.size() > 1) {
 			const world::globe::Groves groves(static_cast<double>(grid.planet().radiusMillimeters()) * 1e-3, worldSeed);
 			const glm::dvec3		   direction(directionOf(grid.cellCenter(cell, kTraitCellSize).place()));
-			return FieldReads{.age = groves.ageAt(direction), .grove = groves.standAt(direction)};
-		});
+			traits.ageClass = ageClassOf(
+				def,
+				{.field = groves.ageAt(direction), .stand = groves.standAt(direction), .own = unitFloat(cellHash(cell, defSalt ^ kAgeHashSalt))}
+			);
+		}
+		const uint32_t variants = def.ageClasses.empty() ? def.variantCount : def.ageClasses[traits.ageClass].variants;
+		if (variants > 1) {
+			traits.variant = static_cast<uint16_t>(cellHash(cell, defSalt ^ kVariantSalt) % variants);
+		}
+		return traits;
 	}
 
 } // namespace assets

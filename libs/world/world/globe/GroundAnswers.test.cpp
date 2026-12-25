@@ -74,7 +74,7 @@ namespace {
 		return nearest;
 	}
 
-	const world::SurfaceFieldParams kField = world::defaultSurfaceFieldParams(1);
+	const world::SurfaceFieldParams kField = world::defaultSurfaceFieldParams();
 
 } // namespace
 

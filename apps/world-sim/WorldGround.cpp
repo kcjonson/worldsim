@@ -66,7 +66,7 @@ namespace world_sim {
 		  kept(
 			  {.chunks = planet->chunks(),
 			   .make = [planet = planet](world::globe::ChunkName name) { return planet->make(name); },
-			   .field = world::defaultSurfaceFieldParams(seed)}
+			   .field = world::defaultSurfaceFieldParams()}
 		  ),
 		  pictures(
 			  {.keeper = kept,
@@ -98,7 +98,7 @@ namespace world_sim {
 			);
 		};
 		return {
-			.ready = placed(seen, world::globe::GroundScope::View) + picturesInView() +
+			.ready = placed(seen, world::globe::GroundScope::View) + pictures.of(seen).size() +
 					 placed(landingChunks, world::globe::GroundScope::Simulation),
 			.wanted = 2 * seen.size() + landingChunks.size(),
 		};
@@ -149,7 +149,7 @@ namespace world_sim {
 			.planet = planet,
 			.placement = placement,
 			.worldSeed = seed,
-			.field = world::defaultSurfaceFieldParams(seed),
+			.field = world::defaultSurfaceFieldParams(),
 		};
 	}
 

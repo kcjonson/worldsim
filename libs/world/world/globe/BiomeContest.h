@@ -12,7 +12,7 @@
 namespace world::globe {
 
 	// Where the biomes of a window end, in metres: positive inside. Each biome has its share of the planet there plus its
-	// own waves, and the highest has the ground, as in ChunkBiomes. Biomes with the same rules hold ground as one.
+	// own waves, and the highest has the ground. Biomes with the same rules hold ground as one.
 	struct BiomeRegions {
 		struct Region {
 			const GroundRules* rules = nullptr;

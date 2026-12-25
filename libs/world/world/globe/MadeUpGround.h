@@ -72,7 +72,7 @@ namespace world::globe::test_support {
 			  kept(
 				  {.chunks = allChunks,
 				   .make = [this](ChunkName name) { return make(name); },
-				   .field = defaultSurfaceFieldParams(biomes.world().params.seed),
+				   .field = defaultSurfaceFieldParams(),
 				   .workers = workers}
 			  ) {}
 

@@ -296,6 +296,7 @@ if(BUILD_TESTING)
         PRIVATE
             world-sim-game
             assets-test-support
+            geometry-test-support
             test-support
             nlohmann_json::nlohmann_json
             GTest::gtest
@@ -311,4 +312,7 @@ if(BUILD_TESTING)
     # The asset library the layout tests load reads all of assets, not just its config.
     worldsim_add_test(world-sim-tests world-sim-tests)
     worldsim_test_data(world-sim-tests assets fonts)
+    # TIMEOUT: 486 and 541 s on Windows CI (2026-12-25, Debug, ctest -j4). The slower doubled is 1082 s, and
+    # 2800 s is over 2.5x that. Keep it so.
+    set_tests_properties(world-sim-tests PROPERTIES TIMEOUT 2800)
 endif()

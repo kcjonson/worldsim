@@ -120,7 +120,7 @@ jobs:
           --exclude "$TEST_EXCLUDE" "${full[@]}"
 
     # Gating step: the selected unit-test targets. -j4 matches the runner's
-    # cores; the per-lib test exes are independent. The GL tests (SurfaceFieldGolden,
+    # cores; the per-lib test exes are independent. The GL tests (GlobeGroundRenderer,
     # GroundTileBaker, AssetRenderer) run on Mesa llvmpipe behind Xvfb, and
     # WORLDSIM_REQUIRE_GL makes them fail instead of skip if no context comes up.
     - name: Run fast tests

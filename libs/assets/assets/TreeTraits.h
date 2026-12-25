@@ -29,4 +29,13 @@ namespace assets {
 	/// places for one tree agree, with the age and grove fields read once for the cell.
 	[[nodiscard]] TreeTraits computeTreeTraits(const AssetDefinition& def, world::WorldPoint point, uint64_t worldSeed);
 
+	/// What an age is worked out from, each 0 to 1.
+	struct AgeReads {
+		float field = 0.0F; // Groves::ageAt
+		float stand = 0.0F; // Groves::standAt
+		float own = 0.0F;	// the tree's own draw, uniform
+	};
+	/// Which of `def`'s age classes, of which it has some.
+	[[nodiscard]] uint8_t ageClassOf(const AssetDefinition& def, const AgeReads& reads);
+
 } // namespace assets

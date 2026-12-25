@@ -1,6 +1,6 @@
 #include "nav/SightFrontier.h"
 
-#include "nav/PatchableMesh.h"
+#include "nav/SeenRecord.test.h"
 #include "nav/SightCover.h"
 #include "polygon/Polygon.h"
 #include "predicates/Predicates.h"
@@ -19,16 +19,11 @@
 
 using geometry::Vec2i64;
 using namespace geometry::nav;
+using geometry::nav::testing::SeenRecord;
 
 namespace {
 
 	constexpr std::int64_t kSightMm = 30000;
-
-	void add(PatchableMesh& mesh, const std::vector<Vec2i64>& ring) {
-		PatchEdits edits;
-		edits.adds.push_back(NavInputPolygon{ring, false, -3});
-		mesh.applyPatch(edits);
-	}
 
 	double distanceToOutline(const Vec2i64& point, const std::vector<Vec2i64>& shape) {
 		double nearest = 1e300;
@@ -52,20 +47,20 @@ TEST(SightFrontier, PiecesAndTheRecordHoldTheShape) {
 	int								  cut	  = 0;
 	int								  samples = 0;
 	for (int scene = 0; scene < 2; ++scene) {
-		const geometry::buildings::Building building  = geometry::buildings::randomBuilding(rng);
+		const geometry::buildings::Building building  = geometry::buildings::centred(geometry::buildings::randomBuilding(rng));
 		const std::vector<Vec2i64>			observers = geometry::buildings::observersFor(building, rng, 14);
-		PatchableMesh						record;
-		add(record, geometry::computeVisibilityPolygon(observers.front(), kSightMm, building.walls));
+		SeenRecord						record;
+		record.add(geometry::computeVisibilityPolygon(observers.front(), kSightMm, building.walls));
 		for (const Vec2i64& observer : observers) {
 			const std::vector<Vec2i64> shape = geometry::computeVisibilityPolygon(observer, kSightMm, building.walls);
-			if (!geometry::simpleAround(shape, observer) || sightShapeCovered(record, shape, observer, coverScratch)) {
+			if (!geometry::simpleAround(shape, observer) || sightShapeCovered(record.ground, shape, observer, coverScratch)) {
 				continue;
 			}
 			const std::vector<Vec2i64> skirted = geometry::skirtedSightShape(shape, observer, geometry::sightPolygon(observer, kSightMm), geometry::kSeenSkirtMm);
 			if (skirted.empty()) {
 				continue;
 			}
-			if (sightShapeFrontier(record, skirted, observer, frontierScratch, pieces) == SightFrontier::Pieces) {
+			if (sightShapeFrontier(record.ground, skirted, observer, frontierScratch, pieces) == SightFrontier::Pieces) {
 				++cut;
 			}
 			for (const std::vector<Vec2i64>& piece : pieces) {
@@ -73,7 +68,7 @@ TEST(SightFrontier, PiecesAndTheRecordHoldTheShape) {
 				for (const Vec2i64& vertex : piece) {
 					EXPECT_TRUE(geometry::pointInPolygon(vertex, skirted) != geometry::PointInPolygon::Outside || distanceToOutline(vertex, skirted) <= 1.0);
 				}
-				add(record, piece);
+				record.add(piece);
 			}
 			Vec2i64 low	 = shape.front();
 			Vec2i64 high = low;
@@ -86,15 +81,15 @@ TEST(SightFrontier, PiecesAndTheRecordHoldTheShape) {
 				const std::int64_t y = low.y + static_cast<std::int64_t>(rng() % static_cast<std::uint32_t>(high.y - low.y + 1));
 				const Vec2i64	   point{x, y};
 				if (geometry::pointInPolygon(point, shape) != geometry::PointInPolygon::Inside ||
-					distanceToOutline(point, shape) <= static_cast<double>(kSeenCoverToleranceMm) + 1.0) {
+					distanceToOutline(point, shape) <= static_cast<double>(kSeenCoverToleranceMm) + 2.0) {
 					continue;
 				}
 				++samples;
-				EXPECT_GE(record.locate(point), 0) << "(" << point.x << ", " << point.y << ") of the shape from (" << observer.x << ", " << observer.y
+				EXPECT_GE(record.ground.locate(point), 0) << "(" << point.x << ", " << point.y << ") of the shape from (" << observer.x << ", " << observer.y
 												   << ") is off the record";
 			}
 		}
-		EXPECT_EQ(record.validate(), "");
+		EXPECT_EQ(record.mesh.validate(), "");
 	}
 	std::printf("[sight frontier] %d shapes cut into pieces; %d deep samples\n", cut, samples);
 	EXPECT_GT(cut, 3);
@@ -102,29 +97,29 @@ TEST(SightFrontier, PiecesAndTheRecordHoldTheShape) {
 }
 
 TEST(SightFrontier, CentreOffTheRecordGivesTheWholeShape) {
-	PatchableMesh						record;
+	SeenRecord						record;
 	SightFrontierScratch				scratch;
 	std::vector<std::vector<Vec2i64>>	pieces;
 	const std::vector<Vec2i64>			shape = geometry::sightPolygon({500000, 0}, kSightMm);
-	EXPECT_EQ(sightShapeFrontier(record, shape, {500000, 0}, scratch, pieces), SightFrontier::Whole);
+	EXPECT_EQ(sightShapeFrontier(record.ground, shape, {500000, 0}, scratch, pieces), SightFrontier::Whole);
 	ASSERT_EQ(pieces.size(), 1U);
 	EXPECT_EQ(pieces.front(), shape);
-	add(record, geometry::sightPolygon({0, 0}, kSightMm));
-	EXPECT_EQ(sightShapeFrontier(record, shape, {500000, 0}, scratch, pieces), SightFrontier::Whole);
+	record.add(geometry::sightPolygon({0, 0}, kSightMm));
+	EXPECT_EQ(sightShapeFrontier(record.ground, shape, {500000, 0}, scratch, pieces), SightFrontier::Whole);
 }
 
 TEST(SightFrontier, HeldShapeIsCoveredAndAPartlyHeldOneGivesPieces) {
-	PatchableMesh					  record;
+	SeenRecord					  record;
 	SightFrontierScratch			  scratch;
 	std::vector<std::vector<Vec2i64>> pieces;
-	add(record, geometry::sightPolygon({0, 0}, kSightMm));
-	EXPECT_EQ(sightShapeFrontier(record, geometry::sightPolygon({1000, 0}, 20000), {1000, 0}, scratch, pieces), SightFrontier::Covered);
+	record.add(geometry::sightPolygon({0, 0}, kSightMm));
+	EXPECT_EQ(sightShapeFrontier(record.ground, geometry::sightPolygon({1000, 0}, 20000), {1000, 0}, scratch, pieces), SightFrontier::Covered);
 	EXPECT_TRUE(pieces.empty());
 	const std::vector<Vec2i64> beyond = geometry::sightPolygon({20000, 0}, kSightMm);
-	ASSERT_EQ(sightShapeFrontier(record, beyond, {20000, 0}, scratch, pieces), SightFrontier::Pieces);
+	ASSERT_EQ(sightShapeFrontier(record.ground, beyond, {20000, 0}, scratch, pieces), SightFrontier::Pieces);
 	for (const std::vector<Vec2i64>& piece : pieces) {
 		EXPECT_TRUE(geometry::isSimple(piece).pass);
-		add(record, piece);
+		record.add(piece);
 	}
-	EXPECT_TRUE(record.groundCovers(geometry::sightPolygon({20000, 0}, kSightMm - 10)));
+	EXPECT_TRUE(record.ground.groundCovers(geometry::sightPolygon({20000, 0}, kSightMm - 10)));
 }

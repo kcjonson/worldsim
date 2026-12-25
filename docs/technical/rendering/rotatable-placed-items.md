@@ -18,7 +18,7 @@ How a placed item (furniture, a workstation, storage, anything a colonist crafts
 | Template builds | `LevelBuilder` (`libs/world-view`), owned by `InstancedEntityRenderer`: builds (template, level) meshes on a worker pool, drops a request not wanted again by `endFrame`; the renderer uploads results within the frame's `UploadBudget` (`kUploadVertexBudget`, `RenderBudgets.h`), which the wall views spend first |
 | Culling | `WorldDepthGather` pads the view by `AssetRegistry::maxReachMeters()`, raised as templates are built, and culls by origin |
 | Placement | `PlacementMode`, `PlacementSystem::spawnEntity` (creates the ECS entity), `footprintAt` and `isAreaBuildableNow`, `GhostRenderer` (CPU triangle batch), `ecs::Packaged` (`targetPosition`) |
-| Placed obstacles | Nav carves, and `PlacedObstacleCollisionSystem` pushes against, the colliders of entities in the placement executor's chunk index (`placement->getChunkIndex`, `NavigationSystem::serveLimit`), keyed by chunk, position, and def. Every ring in the mesh enters the placed occluder index sight reads. A work target inside a placed obstacle routes to `standPointsBeside` (`routeEndOf` in `AIDecisionSystem.cpp`) |
+| Placed obstacles | Nav carves, and `PlacedObstacleCollisionSystem` pushes against, the colliders of entities in the placement executor's chunk index (`placement->getChunkIndex`, `nav::globe::NavFeed`), keyed by place and def. Every ring in the mesh enters the placed occluder index sight reads. A work target inside a placed obstacle routes to `standPointsBeside` (`routeEndOf` in `AIDecisionSystem.cpp`) |
 | Snapping | `construction::SnapEngine` (`libs/sim/construction/`) and `assets/config/construction/snapping.xml`, read through `SnappingConfig` |
 | Colliders | `CollisionShape` rect or polygon in the def's pivot frame; a polygon is one simple closed ring with area, concave allowed (`collisionPolygonProblem` in `AssetRegistry.cpp`), as nav's wall rings are concave; `nav::placedObstacleOutline` (`NavInputBuilder.h`) puts it in the world through `InstanceTransform` |
 | Selection | Per-template silhouette rings and hit region (`AssetRegistry::getSilhouette`, `geometry::silhouetteOfTriangles`, a vector union of the mesh's triangles) ([Entity selection silhouette](./entity-selection-silhouette.md)); the outline is injected into the stream in pieces, each at its anchor (`SelectionOutline`, `OutlineCursor`), one piece for anything but a parts item |
@@ -525,9 +525,9 @@ Nav carving and placed-obstacle collision read the placement executor's chunk in
 
 `NavigationSystem` takes the index's additions and removals each update, beside the wall diffs from the construction world: an obstacle added over meshed ground or not goes into the mesh at once (an Add, as a wall built is), one ring a collider ring; one removed comes out (as a felled tree does). An obstacle is in nav, collision, and sight whole or not at all: its rings go in together and leave together, and should the mesh refuse one ring the rest are taken out with it.
 
-Nav's lookups keyed by the executor's obstacle key (chunk, position bits, def) each have an entity-keyed counterpart:
+Nav's lookups keyed by the executor's obstacle key (place, def) each have an entity-keyed counterpart:
 
-- `obstacleInMesh` takes the key (entity id, ring index) beside the executor's.
+- `NavFeed` takes the key (entity id, ring index) beside the executor's.
 - `placedObstacleInNavMesh` has an overload by entity id, true when every ring of the item is in the mesh; `PlacedObstacleCollisionSystem`'s gate (the call beside its `placedIn` walk) calls it for an item.
 - `placedObstacleAt(meters)`, which finds the entity standing exactly at a point through the position key, finds an item there by its first ring before it falls back to the mesh's cover.
 

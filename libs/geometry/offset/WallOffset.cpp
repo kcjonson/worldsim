@@ -5,6 +5,7 @@
 #include <cedar/utils/Log.h>
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
@@ -502,11 +503,6 @@ namespace geometry {
 		return resolveJunctionStepping(vertex, incidents, miterLimit, {});
 	}
 
-	void simplifyRing(Ring& ring, std::int64_t epsilonMm) {
-		std::vector<std::uint8_t> pinned(ring.size(), 0);
-		simplifyRing(ring, epsilonMm, pinned);
-	}
-
 	namespace {
 
 		// Squared distance from p to segment [a, b], in double: only ranks
@@ -526,39 +522,26 @@ namespace geometry {
 
 	} // namespace
 
-	void simplifyRing(Ring& ring, std::int64_t epsilonMm, std::vector<std::uint8_t>& pinned) {
-		assert(pinned.size() == ring.size());
+	void simplifyRing(Ring& ring, std::int64_t epsilonMm) {
 		const std::size_t n = ring.size();
 		if (n <= 3) {
 			return;
 		}
 
-		// Runs between consecutive anchors: every pinned vertex, and with fewer than
-		// two pins also the vertex farthest from the first anchor, so every run has
-		// two distinct ends. Each run is simplified on its own, so its result
-		// depends only on the run, never on the ring's start vertex.
-		std::vector<std::size_t> anchors;
+		// Two runs, between the first vertex and the one farthest from it.
+		std::size_t farthestFromFirst = 0;
+		Int128		best(0);
 		for (std::size_t i = 0; i < n; ++i) {
-			if (pinned[i] != 0) {
-				anchors.push_back(i);
+			const Vec2i64 d = ring[i] - ring[0];
+			if (dot(d, d) > best) {
+				best			  = dot(d, d);
+				farthestFromFirst = i;
 			}
 		}
-		if (anchors.size() < 2) {
-			const std::size_t from	   = anchors.empty() ? 0 : anchors.front();
-			std::size_t		  farthest = from;
-			Int128			  best(0);
-			for (std::size_t i = 0; i < n; ++i) {
-				const Vec2i64 d = ring[i] - ring[from];
-				if (dot(d, d) > best) {
-					best	 = dot(d, d);
-					farthest = i;
-				}
-			}
-			if (farthest == from) {
-				return; // every vertex coincides
-			}
-			anchors = {std::min(from, farthest), std::max(from, farthest)};
+		if (farthestFromFirst == 0) {
+			return; // every vertex coincides
 		}
+		const std::array<std::size_t, 2> anchors = {0, farthestFromFirst};
 
 		// Douglas-Peucker per run: a span keeps its interior only where some vertex
 		// lies farther than epsilon from the span's chord (exact test), splitting at
@@ -603,11 +586,10 @@ namespace geometry {
 			kept += k;
 		}
 
-		// An anchor added only to split the ring (not pinned) may go too, under the
-		// same tolerance: when every vertex between its kept neighbors lies within
+		// An anchor only splits the ring, so it may go too, under the same tolerance: when every vertex between its kept neighbors lies within
 		// epsilon of their chord.
 		for (const std::size_t c : anchors) {
-			if (pinned[c] != 0 || kept <= 3) {
+			if (kept <= 3) {
 				continue;
 			}
 			std::size_t p = (c + n - 1) % n;
@@ -646,18 +628,15 @@ namespace geometry {
 			++kept;
 		}
 
-		Ring					  out(kept);
-		std::vector<std::uint8_t> outPinned(kept);
-		std::size_t				  w = 0;
+		Ring		out(kept);
+		std::size_t w = 0;
 		for (std::size_t i = 0; i < n; ++i) {
 			if (keep[i] != 0) {
-				out[w]		 = ring[i];
-				outPinned[w] = pinned[i];
+				out[w] = ring[i];
 				++w;
 			}
 		}
-		ring   = std::move(out);
-		pinned = std::move(outPinned);
+		ring = std::move(out);
 	}
 
 	namespace {

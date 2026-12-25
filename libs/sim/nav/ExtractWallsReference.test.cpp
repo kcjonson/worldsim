@@ -31,9 +31,9 @@
 #include <test-support/RepoRoot.h>
 #include <construction/StructureFrame.h>
 
-// nav::extractWalls pinned against a copy of itself as it stood before WOR-876, over the wall
-// layouts that change touches. Each layout says how it may differ (Expectation): not at all, by a
-// millimetre in the rings of a door's wall, or on purpose, which its own check then states.
+// nav::extractWalls pinned against a copy of itself as it stood before it read walls as graphs, over the wall layouts that
+// change touches. Each layout says how it may differ (Expectation): not at all, by a millimetre in the rings of a door's
+// wall, or on purpose, which its own check then states.
 
 namespace {
 

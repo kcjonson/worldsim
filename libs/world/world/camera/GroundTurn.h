@@ -108,7 +108,6 @@ namespace world {
 
 		// kRedrawTurnDegrees, unless the dev tools have set another.
 		void				 setRedrawTurn(double degrees) { redrawDegrees = degrees; }
-		[[nodiscard]] double redrawTurn() const { return redrawDegrees; }
 
 		// The turn to lay a thing for that stands turned by `turn`: the whole redraw steps in it, so one turned by less
 		// than a step is laid square; to a hundredth of a degree, an item's own step (assets::kTurnQuantaPerTurn).

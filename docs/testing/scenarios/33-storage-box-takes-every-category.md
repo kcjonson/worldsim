@@ -1,7 +1,7 @@
 # Scenario 33: A Storage Box takes every category it holds
 
 **Status:** ready  
-**Last verified:** 2026-12-11, steps 1 to 5 and 7 to 9 on a Quick Start game by dev verbs, step 7 read from a screenshot at 100%; step 6 (berries) is unverified; steps 9 to 11 on 2026-12-22; steps 1, 2, 7, and 9 to 14 on 2026-12-23, step 13 with Boots in place of the Shirt
+**Last verified:** 2026-12-25, steps 1 to 15 on the round planet. 2026-12-11, steps 1 to 5 and 7 to 9 on a Quick Start game by dev verbs, step 7 read from a screenshot at 100%; step 6 (berries) is unverified; steps 9 to 11 on 2026-12-22; steps 1, 2, 7, and 9 to 14 on 2026-12-23, step 13 with Boots in place of the Shirt
 
 A Storage Box starts with one rule each for raw materials, food, and clothing, and loose raw materials and food are
 hauled to it with no rule added. One step puts a shirt in the box by hand; clothing carried in from the ground is [scenario 48](./48-garments-are-things.md). Spec: [storage-system.md](../../design/features/storage-system.md) (Default Behavior).

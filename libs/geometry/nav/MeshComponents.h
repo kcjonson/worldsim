@@ -8,7 +8,7 @@
 #include <span>
 #include <vector>
 
-// Connected components of a PatchableMesh's ground, one label per triangle, kept up to
+// Connected components of a mesh's ground, one label per triangle, kept up to
 // date by every patch. Two triangles share a label when a disc of zero width can walk
 // from one to the other over the mesh with every wall read open, so a different label
 // means no mover of any size or belief can cross between them on meshed ground.
@@ -20,8 +20,6 @@
 // in openTags.
 
 namespace geometry::nav {
-
-	struct ChangedTriangle;
 
 	using ComponentLabel					= std::int32_t;
 	constexpr ComponentLabel kNoComponent	= -1;
@@ -57,15 +55,11 @@ namespace geometry::nav {
 		std::int32_t   componentSize(ComponentLabel label) const { return sizes[static_cast<std::size_t>(label)]; }
 
 		// Moves when labels join, split, or are taken for new ground, and on any patch that
-		// may open a way for some mover and belief inside a label (PatchReport::opens). A
+		// may open a way for some mover and belief inside a label (PatchReport::opens of globe/PatchableMesh.h). A
 		// patch that only closes ground and splits nothing leaves it, unless it re-derived a
 		// whole component (that takes a fresh label or empties one). Values never repeat
 		// (nextMeshGeneration).
 		std::uint64_t epoch() const { return connectivityEpoch; }
-		// A way may have opened for some belief with no patch (a door added): the epoch
-		// moves, the labels stay.
-		void noteOpening() { connectivityEpoch = nextMeshGeneration(); }
-
 		const ComponentUpkeep& lastUpkeep() const { return upkeep; }
 
 	  private:

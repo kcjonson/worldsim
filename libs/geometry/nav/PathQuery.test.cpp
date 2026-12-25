@@ -1,10 +1,7 @@
-#include "PathQuery.h"
+#include "FlatNavMesh.h"
 #include "../core/Vec2i64.h"
 #include "../predicates/Predicates.h"
-#include "CorridorWidth.h"
 #include "LimitPolygon.h"
-#include "NavMesh.h"
-#include "PatchableMesh.h"
 #include "PathLayouts.test.h"
 
 #include <algorithm>
@@ -424,21 +421,10 @@ TEST(PathQuery, BeliefKnowingAnyWallOfAJunctionBlocksIt) {
 	EXPECT_EQ(straight.points.size(), 2u);
 	EXPECT_TRUE(pathHitsRing(straight, kTJunctionRing));
 
-	// The same through a patched mesh.
-	PatchableMesh patched;
-	PatchEdits	  edits;
-	edits.adds = tJunction(/*junctionIsGroup=*/true).polygons;
-	patched.applyPatch(edits);
-	patched.refreshWidths();
-	EXPECT_EQ(patched.validate(), "");
-	const PathResult patchedAround = pathThrough(patched.view(), kNorthOfT, kSouthOfT, 0, BeliefFilter{&through, &noOps});
-	EXPECT_EQ(patchedAround.points, around.points);
-	EXPECT_TRUE(pathHitsRing(pathThrough(patched.view(), kNorthOfT, kSouthOfT, 0, BeliefFilter{&noSegs, &noOps}), kTJunctionRing));
-
 	// A group tag whose list the mesh has lost reads as known, so it never opens a way where knowing
 	// nothing would cross it. A debug build stops at the assert first.
-	NavView lost		= navView(mesh);
-	lost.blockerGroupIn = [](const void*, std::int64_t) -> const std::vector<std::int64_t>* { return nullptr; };
+	NavMesh lost = mesh;
+	lost.blockerGroups.clear();
 	EXPECT_DEBUG_DEATH(
 		{
 			const PathResult lostPath = pathThrough(lost, kNorthOfT, kSouthOfT, 0, BeliefFilter{&noSegs, &noOps});
@@ -453,92 +439,6 @@ TEST(PathQuery, BeliefKnowingAnyWallOfAJunctionBlocksIt) {
 	ASSERT_TRUE(truth.reachable);
 	EXPECT_EQ(truth.points, pathThrough(plain, kNorthOfT, kSouthOfT, 0).points);
 	EXPECT_FALSE(pathHitsRing(truth, kTJunctionRing));
-}
-
-// The mesh's index of blocker groups through patches: a group replaced in the patch that removes it,
-// once by a ring in a higher slot and once in a lower one, then removed outright. Each time the
-// belief answer is the group's as it is now.
-TEST(PathQuery, BlockerGroupFollowsItsRingThroughPatches) {
-	const std::unordered_set<std::uint64_t> stub{static_cast<std::uint64_t>(kStub)};
-	const std::unordered_set<std::uint64_t> noOps;
-	auto junctionOpenToStubKnower = [&](const PatchableMesh& mesh) {
-		return pathHitsRing(pathThrough(mesh.view(), kNorthOfT, kSouthOfT, 0, BeliefFilter{&stub, &noOps}), kTJunctionRing);
-	};
-	auto junction = [](std::vector<std::int64_t> group) {
-		NavInputPolygon ring = blocked(kTJunctionRing, kTJunction);
-		ring.blockerGroup	 = std::move(group);
-		return ring;
-	};
-
-	PatchableMesh mesh;
-	PatchEdits	  first;
-	first.adds.push_back(border({{-2000, -2000}, {6000, -2000}, {6000, 6000}, {-2000, 6000}}));
-	first.adds.push_back(blocked({{5000, 5000}, {5500, 5000}, {5500, 5500}, {5000, 5500}}, 50));
-	for (NavInputPolygon& wall : tWalls(/*junctionIsGroup=*/true)) {
-		first.adds.push_back(std::move(wall));
-	}
-	const PatchReport built = mesh.applyPatch(first);
-	mesh.refreshWidths();
-	ASSERT_EQ(mesh.validate(), "");
-	const RingId spare	 = built.added[1];
-	RingId		 current = built.added.back();
-	EXPECT_FALSE(junctionOpenToStubKnower(mesh));
-
-	// Without the stub in its group, knowing the stub leaves the junction absent. No slot is free,
-	// so the new ring takes a higher one.
-	PatchEdits withoutStub;
-	withoutStub.removes.push_back(current);
-	withoutStub.adds.push_back(junction({kThroughWest, kThroughEast}));
-	RingId next = mesh.applyPatch(withoutStub).added.front();
-	mesh.refreshWidths();
-	EXPECT_GT(next, current);
-	current = next;
-	ASSERT_EQ(mesh.validate(), "");
-	EXPECT_TRUE(junctionOpenToStubKnower(mesh));
-
-	// The stub back in the group, its ring in the slot the spare obstacle freed, below the old one.
-	PatchEdits freeSlot;
-	freeSlot.removes.push_back(spare);
-	mesh.applyPatch(freeSlot);
-	PatchEdits withStub;
-	withStub.removes.push_back(current);
-	withStub.adds.push_back(junction({kStub, kThroughWest, kThroughEast}));
-	next = mesh.applyPatch(withStub).added.front();
-	mesh.refreshWidths();
-	EXPECT_LT(next, current);
-	current = next;
-	ASSERT_EQ(mesh.validate(), "");
-	EXPECT_FALSE(junctionOpenToStubKnower(mesh));
-
-	// Removed outright: nothing indexed, and the square is floor.
-	PatchEdits removed;
-	removed.removes.push_back(current);
-	mesh.applyPatch(removed);
-	mesh.refreshWidths();
-	EXPECT_EQ(mesh.validate(), "");
-	EXPECT_TRUE(junctionOpenToStubKnower(mesh));
-
-	// Two live rings under one tag leave one of them out of the index when the other goes, and
-	// validate says so. (No test seam reaches the index itself; this is the public way to stale it.)
-	// Which of the two the index holds is the patch's business, so each is dropped in its own mesh.
-	auto validateAfterDropping = [&](std::size_t dropped) {
-		PatchableMesh twice;
-		PatchEdits	  both;
-		both.adds.push_back(border({{-2000, -2000}, {6000, -2000}, {6000, 6000}, {-2000, 6000}}));
-		both.adds.push_back(junction({kStub}));
-		NavInputPolygon elsewhere = blocked({{5000, 5000}, {5500, 5000}, {5500, 5500}, {5000, 5500}}, kTJunction);
-		elsewhere.blockerGroup	  = {kStub};
-		both.adds.push_back(std::move(elsewhere));
-		const PatchReport twiceBuilt = twice.applyPatch(both);
-		PatchEdits		  drop;
-		drop.removes.push_back(twiceBuilt.added[dropped]);
-		twice.applyPatch(drop);
-		return twice.validate();
-	};
-	const std::string firstDropped	= validateAfterDropping(1);
-	const std::string secondDropped = validateAfterDropping(2);
-	EXPECT_TRUE(firstDropped.find("not indexed") != std::string::npos || secondDropped.find("not indexed") != std::string::npos)
-		<< firstDropped << " / " << secondDropped;
 }
 
 // A corner of two blockers and a cross of four, each with one blocker known: the one known is the
@@ -916,36 +816,7 @@ TEST(PathQuery, MeshEdgeNarrowsCorridors) {
 	EXPECT_TRUE(freshPasses({g.ground, g.spike}, g, 400));
 	EXPECT_FALSE(freshPasses({g.ground, g.spike}, g, 600));
 	EXPECT_TRUE(freshPasses({g.ground}, g, 600)) << "without the obstacle the way is open";
-}
-
-// Ground added beside the edge dissolves it and the gap widens; removed again, the edge
-// returns and the gap narrows. The patched mesh's refreshed widths answer as a fresh build
-// of the same outlines does.
-TEST(PathQuery, DissolvedEdgeWidensAgain) {
-	const EdgeGap g;
-	PatchableMesh mesh;
-	PatchEdits	  first;
-	first.adds = {g.ground, g.spike};
-	mesh.applyPatch(first);
-	mesh.refreshWidths();
-	ASSERT_TRUE(mesh.validate().empty()) << mesh.validate();
-	EXPECT_FALSE(pathThrough(mesh.view(), g.west, g.east, 600).reachable);
-
-	PatchEdits widen;
-	widen.adds.push_back(g.above);
-	const RingId added = mesh.applyPatch(widen).added.front();
-	mesh.refreshWidths();
-	ASSERT_TRUE(mesh.validate().empty()) << mesh.validate();
-	EXPECT_TRUE(pathThrough(mesh.view(), g.west, g.east, 600).reachable) << "the edge beside the gap is dissolved";
-	EXPECT_TRUE(freshPasses({g.ground, g.spike, g.above}, g, 600));
-
-	PatchEdits narrow;
-	narrow.removes.push_back(added);
-	mesh.applyPatch(narrow);
-	mesh.refreshWidths();
-	ASSERT_TRUE(mesh.validate().empty()) << mesh.validate();
-	EXPECT_FALSE(pathThrough(mesh.view(), g.west, g.east, 600).reachable) << "the edge is back";
-	EXPECT_TRUE(pathThrough(mesh.view(), g.west, g.east, 400).reachable);
+	EXPECT_TRUE(freshPasses({g.ground, g.spike, g.above}, g, 600)) << "more ground beside it, and there is no edge there";
 }
 
 namespace {
@@ -1047,136 +918,6 @@ TEST(PathQuery, WaistBetweenFacingCornersIsTheirGap) {
 			expectWaist(m, top, bottom, {-5000, 0}, {5000, 0}, "gap " + std::to_string(gap) + " shift " + std::to_string(shift));
 		}
 	}
-}
-
-// ---------------------------------------------------------------------------
-// Grid-accelerated locateTriangle: correctness vs brute-force linear scan.
-// ---------------------------------------------------------------------------
-
-namespace {
-
-	// Brute-force linear scan over all triangles; returns the lowest-index match.
-	std::int32_t locateLinear(const NavMesh& mesh, const Vec2i64& p) {
-		for (std::int32_t ti = 0; ti < static_cast<std::int32_t>(mesh.triangles.size()); ++ti) {
-			const NavTriangle& t  = mesh.triangles[ti];
-			const Vec2i64&	   v0 = mesh.vertices[t.v[0]];
-			const Vec2i64&	   v1 = mesh.vertices[t.v[1]];
-			const Vec2i64&	   v2 = mesh.vertices[t.v[2]];
-			if (orientation(v0, v1, p) != Orientation::Clockwise &&
-				orientation(v1, v2, p) != Orientation::Clockwise &&
-				orientation(v2, v0, p) != Orientation::Clockwise) {
-				return ti;
-			}
-		}
-		return -1;
-	}
-
-	// Simple LCG (Knuth multiplicative): deterministic pseudo-random int64 sequence.
-	// Seeded with a constant so tests are reproducible.
-	struct LCG {
-		std::uint64_t state;
-		explicit LCG(std::uint64_t seed) : state(seed) {}
-		std::int64_t next(std::int64_t lo, std::int64_t hi) {
-			// LCG parameters from Knuth MMIX.
-			state = state * UINT64_C(6364136223846793005) + UINT64_C(1442695040888963407);
-			// Map the high 32 bits to [lo, hi].
-			const std::uint64_t range = static_cast<std::uint64_t>(hi - lo) + 1;
-			return lo + static_cast<std::int64_t>((state >> 32) % range);
-		}
-	};
-
-} // namespace
-
-TEST(LocateGrid, EmptyMeshReturnsMinusOne) {
-	// An empty NavMesh (no polygons -> no triangles) must return -1 for any point.
-	NavMesh empty;
-	EXPECT_EQ(locateTriangle(empty, Vec2i64{0, 0}), -1);
-	EXPECT_EQ(locateTriangle(empty, Vec2i64{500, 500}), -1);
-	EXPECT_EQ(locateTriangle(empty, Vec2i64{-1000, 999}), -1);
-}
-
-TEST(LocateGrid, GridMatchesLinearScanFuzzed) {
-	// Over a mesh with a central obstacle, compare grid locate vs brute-force linear
-	// scan for 500 deterministically-generated points spanning and surrounding the
-	// mesh AABB. The grid must agree for every point, including off-mesh (-1).
-	NavMeshInput in;
-	in.polygons.push_back(border({{0, 0}, {3000, 0}, {3000, 3000}, {0, 3000}}));
-	in.polygons.push_back(blocked({{1000, 1000}, {2000, 1000}, {2000, 2000}, {1000, 2000}}, 5));
-	NavMesh m = buildNavMesh(in);
-	ASSERT_FALSE(m.triangles.empty());
-
-	LCG rng(0xDEADBEEF42ULL);
-	// Points drawn from a range wider than the mesh AABB to include off-mesh points.
-	for (int i = 0; i < 500; ++i) {
-		const Vec2i64 p{rng.next(-500, 3500), rng.next(-500, 3500)};
-		EXPECT_EQ(locateTriangle(m, p), locateLinear(m, p))
-			<< "mismatch at p=(" << p.x << "," << p.y << ") i=" << i;
-	}
-}
-
-TEST(LocateGrid, SharedEdgeTieBreakMatchesLinearScan) {
-	// A point exactly on a shared edge between two triangles must resolve to the
-	// same (lowest-index) triangle as the linear scan.
-	NavMeshInput in;
-	in.polygons.push_back(border({{0, 0}, {2000, 0}, {2000, 2000}, {0, 2000}}));
-	NavMesh m = buildNavMesh(in);
-	ASSERT_GE(m.triangles.size(), 2u);
-
-	// Find a point on a shared interior edge by using a triangle's centroid of its
-	// shared edge.  Walk all triangles, find one with a neighbor, use the midpoint
-	// of their shared edge (which lies exactly on both triangles).
-	bool foundShared = false;
-	for (std::int32_t ti = 0; ti < static_cast<std::int32_t>(m.triangles.size()); ++ti) {
-		const NavTriangle& t = m.triangles[ti];
-		for (int e = 0; e < 3; ++e) {
-			if (t.neighbor[e] < 0) continue;
-			// Midpoint of shared edge (v[e], v[(e+1)%3]).
-			const Vec2i64& a = m.vertices[t.v[e]];
-			const Vec2i64& b = m.vertices[t.v[(e + 1) % 3]];
-			Vec2i64 mid{(a.x + b.x) / 2, (a.y + b.y) / 2};
-			const std::int32_t grid   = locateTriangle(m, mid);
-			const std::int32_t linear = locateLinear(m, mid);
-			EXPECT_EQ(grid, linear)
-				<< "shared-edge midpoint (" << mid.x << "," << mid.y
-				<< "): grid=" << grid << " linear=" << linear;
-			foundShared = true;
-			// Test one shared edge; the property must hold for all, but one is enough
-			// for this targeted test (the fuzz test covers the rest).
-			break;
-		}
-		if (foundShared) break;
-	}
-	EXPECT_TRUE(foundShared) << "expected at least one shared interior edge";
-}
-
-TEST(LocateGrid, SharedVertexTieBreakMatchesLinearScan) {
-	// A point exactly at a mesh vertex (shared by multiple triangles) must also
-	// agree with the linear scan's lowest-index result.
-	NavMeshInput in;
-	in.polygons.push_back(border({{0, 0}, {2000, 0}, {2000, 2000}, {0, 2000}}));
-	NavMesh m = buildNavMesh(in);
-	ASSERT_FALSE(m.vertices.empty());
-
-	// Test each vertex.
-	for (std::size_t vi = 0; vi < m.vertices.size(); ++vi) {
-		const Vec2i64& v = m.vertices[vi];
-		const std::int32_t grid   = locateTriangle(m, v);
-		const std::int32_t linear = locateLinear(m, v);
-		EXPECT_EQ(grid, linear)
-			<< "vertex[" << vi << "]=(" << v.x << "," << v.y
-			<< "): grid=" << grid << " linear=" << linear;
-	}
-}
-
-TEST(LocateGrid, OffMeshPointsReturnMinusOne) {
-	NavMeshInput in;
-	in.polygons.push_back(border({{0, 0}, {1000, 0}, {1000, 1000}, {0, 1000}}));
-	NavMesh m = buildNavMesh(in);
-
-	EXPECT_EQ(locateTriangle(m, Vec2i64{-1, 500}), -1);
-	EXPECT_EQ(locateTriangle(m, Vec2i64{500, -1}), -1);
-	EXPECT_EQ(locateTriangle(m, Vec2i64{1001, 500}), -1);
-	EXPECT_EQ(locateTriangle(m, Vec2i64{500, 1001}), -1);
 }
 
 // --- Placed obstacles ------------------------------------------------------------
@@ -2064,20 +1805,17 @@ TEST(PathQuerySearch,NearestOfReturnsTheGoalWithTheShortestWalk) {
 
 namespace {
 
-	// Posts on a 20 x 12 m field, as one patched mesh.
-	PatchableMesh postField() {
-		PatchableMesh mesh;
-		PatchEdits	  edits;
-		edits.adds.push_back({{{0, 0}, {20000, 0}, {20000, 12000}, {0, 12000}}, false, 1});
+	// Posts on a 20 x 12 m field.
+	NavMesh postField() {
+		NavMeshInput input;
+		input.polygons.push_back({{{0, 0}, {20000, 0}, {20000, 12000}, {0, 12000}}, false, 1});
 		for (std::int64_t x = 1500; x < 19000; x += 1700) {
 			for (std::int64_t y = 1200; y < 11000; y += 1500) {
 				const std::int64_t s = 300 + (x * 7 + y * 3) % 500;
-				edits.adds.push_back({{{x, y}, {x + s, y}, {x + s, y + s}, {x, y + s}}, true, kObstacleTag});
+				input.polygons.push_back({{{x, y}, {x + s, y}, {x + s, y + s}, {x, y + s}}, true, kObstacleTag});
 			}
 		}
-		mesh.applyPatch(edits);
-		mesh.refreshWidths();
-		return mesh;
+		return buildNavMesh(input);
 	}
 
 } // namespace
@@ -2085,8 +1823,8 @@ namespace {
 // Two searches on one mesh at once, interleaved a few expansions at a time on one thread
 // and run side by side on two, answer as each does alone: a search's state is its own.
 TEST(PathQuerySearch,ReadersSharingOneMeshAnswerAsAlone) {
-	const PatchableMesh mesh = postField();
-	const NavView		view = mesh.view();
+	const NavMesh		mesh = postField();
+	const NavView		view = navView(mesh);
 	const SearchArgs	a		= argsFor({500, 500}, {{19500, 11500}}, 300);
 	const SearchArgs	b		= argsFor({19000, 600}, {{1000, 11000}, {10000, 6000}}, 150);
 	const SearchRun		aloneA	= runInSlices(view, a, kRunToEnd);
@@ -2201,13 +1939,12 @@ namespace {
 
 	// A pen open only on the side away from the start, filled with posts: from a goal
 	// inside it by its closed side, a search must cross much of the pen to get out.
-	PatchableMesh postedPen() {
-		PatchableMesh mesh;
-		PatchEdits	  edits;
+	NavMesh postedPen() {
+		NavMeshInput input;
 		auto		  solid = [&](std::int64_t x0, std::int64_t y0, std::int64_t x1, std::int64_t y1) {
-			 edits.adds.push_back({{{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}}, true, kObstacleTag});
+			 input.polygons.push_back({{{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}}, true, kObstacleTag});
 		};
-		edits.adds.push_back({{{0, 0}, {120000, 0}, {120000, 120000}, {0, 120000}}, false, 1});
+		input.polygons.push_back({{{0, 0}, {120000, 0}, {120000, 120000}, {0, 120000}}, false, 1});
 		solid(40000, 20000, 40500, 100000);
 		solid(40000, 20000, 100000, 20500);
 		solid(40000, 99500, 100000, 100000);
@@ -2216,9 +1953,7 @@ namespace {
 				solid(x, y, x + 400, y + 400);
 			}
 		}
-		mesh.applyPatch(edits);
-		mesh.refreshWidths();
-		return mesh;
+		return buildNavMesh(input);
 	}
 
 } // namespace
@@ -2226,8 +1961,8 @@ namespace {
 // At the default phase length, a goal whose side runs neither dry nor into the start
 // within it: the search switches to the start side and answers as a start-only search.
 TEST(PathQuerySearch,GoalSidePhaseSwitchesAtItsDefaultLength) {
-	const PatchableMesh mesh  = postedPen();
-	const NavView		view  = mesh.view();
+	const NavMesh		mesh  = postedPen();
+	const NavView		view  = navView(mesh);
 	const Vec2i64		start{5000, 60000};
 	const Vec2i64		goal{41500, 60000};
 	const SearchRun		phase = runInSlices(view, argsFor(start, {goal}, 300), kRunToEnd);
@@ -2248,18 +1983,14 @@ TEST(PathQuerySearch,GoalSidePhaseSwitchesAtItsDefaultLength) {
 TEST(PathQuerySearch,HighDegreeVertexWalksItsWholeFan) {
 	constexpr int		 kSlices = 300;
 	constexpr int		 kNotch	 = kSlices * 3 / 4; // the rim point straight below the centre
-	PatchableMesh		 mesh;
-	PatchEdits			 edits;
 	std::vector<Vec2i64> outline{{0, 0}};
 	for (int step = 1; step < kSlices; ++step) {
 		const int	 k	  = (kNotch + step) % kSlices;
 		const double turn = 2.0 * 3.14159265358979323846 * k / kSlices;
 		outline.push_back({std::llround(100000.0 * std::cos(turn)), std::llround(100000.0 * std::sin(turn))});
 	}
-	edits.adds.push_back({outline, false, 1});
-	mesh.applyPatch(edits);
-	mesh.refreshWidths();
-	const NavView			  view = mesh.view();
+	const NavMesh			  mesh = buildNavMesh({.polygons = {{outline, false, 1}}, .doors = {}});
+	const NavView			  view = navView(mesh);
 	std::vector<std::int32_t> fan;
 	for (std::int32_t t = 0; t < view.triangleSlots(); ++t) {
 		if (!view.isLive(t)) {
@@ -2282,33 +2013,3 @@ TEST(PathQuerySearch,HighDegreeVertexWalksItsWholeFan) {
 		EXPECT_EQ(touched.count(t), 1U) << "fan triangle " << t;
 	}
 }
-
-// A search never reads the component labels: they hold the whole mesh, not what the
-// search has read, so a goal across water is still searched for (the search explores and
-// runs dry). pathThrough keeps the labels' reject, before any search. Labels read every
-// wall open, so a room sealed by walls is searched for by pathThrough too.
-TEST(PathQuerySearch,SearchNeverConsultsTheComponentLabels) {
-	PatchableMesh split;
-	PatchEdits	  edits;
-	edits.adds.push_back({{{0, 0}, {6000, 0}, {6000, 6000}, {0, 6000}}, false, 1});
-	edits.adds.push_back({{{0, 2800}, {6000, 2800}, {6000, 3200}, {0, 3200}}, true, -1});
-	split.applyPatch(edits);
-	split.refreshWidths();
-	const NavView	splitView = split.view();
-	const SearchRun run		  = runInSlices(splitView, argsFor({1000, 1000}, {{1000, 5000}, {5000, 5000}}, 0), kRunToEnd);
-	EXPECT_EQ(run.progress, SearchProgress::Exhausted);
-	EXPECT_GT(run.expansions, 0) << "the goals across the water were searched for, not dropped";
-	const PathResult across = pathThrough(splitView, {1000, 1000}, {1000, 5000}, 0);
-	EXPECT_EQ(across.stop, PathStop::NoPath);
-	EXPECT_EQ(across.nodesExpanded, 0) << "pathThrough rejects on the labels before it searches";
-
-	PatchableMesh room;
-	PatchEdits	  roomEdits;
-	roomEdits.adds = buildBoxRoom(false).polygons;
-	room.applyPatch(roomEdits);
-	room.refreshWidths();
-	const PathResult sealed = pathThrough(room.view(), kOutside, kInside, 0);
-	EXPECT_EQ(sealed.stop, PathStop::NoPath);
-	EXPECT_GT(sealed.nodesExpanded, 0) << "walls never split a label, so the sealed room is searched";
-}
-

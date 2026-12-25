@@ -14,8 +14,7 @@
 #include <construction/WallShape.h>
 
 #include <core/Vec2i64.h>
-#include <nav/NavMesh.h>
-#include <nav/PathQuery.h>
+#include <nav/FlatNavMesh.h>
 #include <offset/WallOffset.h>
 #include <polygon/Polygon.h>
 #include <predicates/Predicates.h>
@@ -881,8 +880,7 @@ namespace {
 // Two rooms sharing a wall drawn with the first room, so the shared wall has the lower id at both
 // of its T junctions with the outer walls. Doors in the first room's north wall and in the shared
 // wall. A colonist south of the far room who knows the outer walls and the outer door, but not the
-// shared wall behind them, is routed in through the outer door, never through a T, on a mesh built
-// whole and on one patched from the same rings.
+// shared wall behind them, is routed in through the outer door, never through a T.
 TEST_F(NavEndToEndTest, BeliefRoutesIntoRoomBehindSharedWallByItsDoor) {
 	ConstructionWorld cw;
 	const SegmentId	  firstNorth  = buildWall(cw, meters(25, 2), meters(28, 2));
@@ -913,16 +911,6 @@ TEST_F(NavEndToEndTest, BeliefRoutesIntoRoomBehindSharedWallByItsDoor) {
 	const DoorPortal sharedDoor = portalOf(doors[1]);
 	ASSERT_EQ(junctions.size(), 6u);
 
-	geometry::nav::PatchableMesh patched;
-	geometry::nav::PatchEdits	 edits;
-	edits.adds = input.polygons;
-	patched.applyPatch(edits);
-	for (const DoorPortal& door : input.doors) {
-		patched.addDoor(door);
-	}
-	patched.refreshWidths();
-	ASSERT_EQ(patched.validate(), "");
-
 	const Vec2i64					  outside = meters(29.5, 10);
 	const Vec2i64					  inside  = meters(29.5, 4.5);
 	std::unordered_set<std::uint64_t> walls{firstNorth, firstSouth, firstWest, secondNorth, secondEast, secondSouth};
@@ -937,14 +925,12 @@ TEST_F(NavEndToEndTest, BeliefRoutesIntoRoomBehindSharedWallByItsDoor) {
 	for (const WallJunction& junction : junctions) {
 		EXPECT_FALSE(pathEntersRing(believed, input.polygons[junction.polygon].ring)) << "through a junction one of whose walls is known";
 	}
-	EXPECT_EQ(geometry::nav::pathThrough(patched.view(), outside, inside, 300, {&walls, &openings}).points, believed.points);
 
 	// Once he knows the shared wall and its door too, the route takes both doors, as truth does.
 	walls.insert(shared);
 	openings.insert(doors[1]);
 	for (const geometry::nav::PathResult& path :
-		 {geometry::nav::pathThrough(mesh, outside, inside, 300, {&walls, &openings}), geometry::nav::pathThrough(mesh, outside, inside, 300),
-		  geometry::nav::pathThrough(patched.view(), outside, inside, 300, {&walls, &openings})}) {
+		 {geometry::nav::pathThrough(mesh, outside, inside, 300, {&walls, &openings}), geometry::nav::pathThrough(mesh, outside, inside, 300)}) {
 		ASSERT_TRUE(path.reachable);
 		EXPECT_TRUE(pathCrosses(path, outerDoor.a, outerDoor.b));
 		EXPECT_TRUE(pathCrosses(path, sharedDoor.a, sharedDoor.b));

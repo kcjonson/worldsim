@@ -96,7 +96,7 @@ namespace {
 
 	// All that is kept of a chunk's ground.
 	std::size_t bytesOf(const GroundChunks& chunks, const ChunkGround& ground) {
-		return ground.bytes() + GroundAnswers(chunks, ground, world::defaultSurfaceFieldParams(1)).bytes();
+		return ground.bytes() + GroundAnswers(chunks, ground, world::defaultSurfaceFieldParams()).bytes();
 	}
 
 	class ChunkGroundTests : public ::testing::TestWithParam<std::int64_t> {

@@ -4,9 +4,11 @@ Created: 2025-12-13
 Updated: 2026-11-10 (ground tile variants: tiles become SVG/Lua assets baked to texture arrays and mixed by a hex lattice in the shader, and the atlas goes away; spike results and the perf plan added. Later: the bank, the hex sampler and the macro texture are in the tile pass, the atlas is deleted, and the surfaces without art paint placeholder defs. Then: the bake runs each generator once, on the pool, and keeps its bakes in a disk cache the splash reads. Then: the tile pass back under main in every cell, through a leaner sampler, a cheaper land field, no ground under open water and hex blending from 16 px/m. Then: round 1 of the real art for the eight surfaces that painted placeholders, the grass family from `ground_grass.lua` and Dirt, Sand, Mud, Rock and Snow from one new generator, `ground_bare.lua`; the bank reads its cached defs side by side and the encode keeps a small mip's mean. Then: surface transitions specified, design only: baked heights in the ground arrays' alpha and a height contest that replaces the fringe and rim, pair parameters in the defs, and the band capped at the field's reach. Then: the heights are baked (WOR-559), the mip window is fitted and kept over per-mip equalization, and the grass family bakes from one seed group. Then: the height contest is built (WOR-560): the fringe and rim are deleted, every pair's band and shading come from the defs, the band reads a distance that stays continuous out to the field's reach, the grass family hashes its hex cells alike, and the field does less work a pixel, bit for bit. Then: round 2 of the bare surfaces' art, Rock, Mud, Sand and Snow redrawn from new `ground_bare.lua` layers (regions cut along spectral-field contours, joints, lichen colonies, sky-tinted puddles, ripple fragments, wind streaks), and the pair recipes retuned on the real edges, the grass family's band down to 0.2 m (WOR-561). Then: review fixes, the pair table stored as a triangle of 36 pairs, the shader's whole-number bias kept out of every sum a reordering compiler could fold it into, and the golden test run over negative tiles. Then: tested by hand and merged to main, #332 (tile variants) carried by #333 (surface blending), with the draft-state wording rewritten to what shipped. Then: SVG ground defs (WOR-584), each `<svgPath>` a fixed variant, read into the same paths a generator draws, with `data-lod` and `data-height` resolved in one pugixml pass and carried through NanoSVG on each shape's id. Then: the rest of WOR-583, BC3 arrays (14 MiB where RGBA8 took 56), a GL 4.1 context everywhere, the asset-manager's still previews drawn once into render targets, and the decisions on per-asset shader snippets and desert zoom 3. Then: the forest floor, the canopy weight in the macro texture's alpha shown as a tint on the grass family)
 Status: Built and merged, the follow-ups (Specboard WOR-583) included. Ideas not planned yet are under Later.
 
-The ground is painted by the tile pass: one quad per chunk whose fragment shader picks a land surface for every pixel, samples that surface's baked ground tiles, and paints water and shore over the result. Which surface a pixel gets is decided by the land field of [terrain-polygons-architecture.md](./organic-terrain/terrain-polygons-architecture.md) D16, so no surface boundary follows the tile grid. This doc covers the ground tile assets, the baker, how the shader samples them, and the per-chunk data the pass reads, and summarizes the field; the spec holds the field's details and defaults.
+The ground of a chunk is painted by one shader (`globe_ground.frag`), which picks a land for every pixel, samples that land's baked ground tiles, and paints water and shore over the result. Where each land ends is the chunk's own ([World Coordinates](./world-coordinates.md) section 2), so no edge follows a grid. This doc covers the ground tile assets, the baker, how the shader samples them, and how two lands meet.
 
-Each surface used to be one 512x512 pattern in a texture atlas, stamped on every 1 m tile. This doc describes what replaced it: a set of baked variants a surface, mixed by a hex lattice in the shader. The atlas is deleted. The sections on render tiles and the land field describe what stayed.
+**On the round planet.** The bank, the hex mixing, the art, and the look of an edge are the flat map's. What feeds them is new, and what says "tile pass", `land.glsl`, or `ChunkRenderer` below, in the records of how the art and the cost were tuned, means the flat map's shader, which is deleted. The timings were all taken on the flat map.
+
+Each surface used to be one 512x512 pattern in a texture atlas, stamped on every 1 m tile. This doc describes what replaced it: a set of baked variants a surface, mixed by a hex lattice in the shader. The atlas is deleted.
 
 ## Why change
 
@@ -23,8 +25,8 @@ Rollout: the tile variants shipped as #332 and the surface blending as #333, whi
 
 | Layer | What | Drawn by |
 |-------|------|----------|
-| Ground | each surface's baked tile variants, mixed per pixel by a hex lattice, the surface chosen per pixel by the land field | tile pass: `tile.frag`, `includes/land.glsl` |
-| Water and shore | from the chunk's terrain distance field (D10) | tile pass: `includes/water.glsl` |
+| Ground | each surface's baked tile variants, mixed per pixel by a hex lattice, the surface chosen per pixel by the amounts on the mesh | `globe_ground.frag`, `includes/globe_land.glsl` |
+| Water and shore | from the distance to the shore ([Terrain Polygons](./organic-terrain/terrain-polygons-architecture.md)) | `includes/globe_water.glsl` |
 | Grass tufts | `Groundcover_Grass`, a procedural Lua tuft, GPU-instanced | `GroundcoverRenderer` |
 | Flora and other entities | vector assets | `EntityRenderer` |
 
@@ -72,7 +74,7 @@ Lua gets two noise bindings (`LuaEngine.cpp`, `registerBindings`), both thin wra
 
 `tessellateAsset` used to wrap its `uint16` indices silently past 65,535 vertices (`AssetRegistry.cpp`). It splits into several meshes now, the way `SVGLoader.cpp` guards. Dense ground tiles hit the limit, and so could flora.
 
-| Surface | D13 level | Source | px/m |
+| Surface | Level in the stack | Source | px/m |
 |---------|-----------|--------|------|
 | Mud | 1 | `ground_bare.lua` | 64 |
 | Sand | 2 | `ground_bare.lua` | 64 |
@@ -178,32 +180,30 @@ The shader has its own, separate LOD for the hex blend (the single-sample cutoff
 
 ## Shader
 
-The tile pass (`tile.vert`, `tile.frag`, everything `land.glsl` includes) is GLSL 4.10 core. `textureGather` is core from 4.00, so no extension is needed, and 4.10 is what macOS caps OpenGL at. So every worldsim context asks for 4.1 core, forward compatible (`world/rendering/GlVersion.h`): the apps through salal's `WindowConfig::glVersion` (salal v0.40), `asset-cli` and the GL tests through their own hints, and the three apps log the version they got (salal's platform does). A driver that can't give 4.1 fails the window with that version in the log, where before it could hand back 3.3 and reject the tile shaders later. salal's own shaders stay at 330, which a 4.1 context compiles. The build compiles and links `tile.vert` and `tile.frag`, includes resolved, with `glslangValidator` before it stages them (`cmake/check-shaders.cmake`).
+The ground's shader is GLSL 4.10 core, which is what macOS caps OpenGL at. So every worldsim context asks for 4.1 core, forward compatible (`world/rendering/GlVersion.h`): the apps through salal's `WindowConfig::glVersion` (salal v0.40), `asset-cli` and the GL tests through their own hints, and the three apps log the version they got (salal's platform does). A driver that can't give 4.1 fails the window with that version in the log, where before it could hand back 3.3 and reject the ground's shader later. salal's own shaders stay at 330, which a 4.1 context compiles. The build compiles and links `globe_ground.vert` and `globe_ground.frag`, includes resolved, with `glslangValidator` before it stages them (`cmake/check-shaders.cmake`).
 
-`land.glsl` loses `u_tileAtlas`, `u_tileAtlasRects`, `u_tileAtlasRectCount` and `atlasColor`. In their place are one `sampler2DArray` per texel density and per-surface uniform arrays (array, first layer, layer count, inverse period, rotate mode, macro tints), indexed the way `u_landWarpFine[10]` already is.
+`GlobeGroundRenderer` hands the shader one `sampler2DArray` per texel density and per-surface uniform arrays (array, first layer, layer count, inverse period, rotate mode, macro tints).
 
-`groundColor(surface, local, mpp)` is stochastic hex-tiling (after Mikkelsen 2022, practical hex-tiling):
+The ground is stochastic hex-tiling (after Mikkelsen 2022, practical hex-tiling):
 
-- This is what is built, for square chunks. [World coordinates](./world-coordinates.md) section 2.5 ties the lattice, the macro texture and the noise to the place on the globe instead, in rows from the equator, so nothing has to divide or repeat with a chunk.
-- The lattice is hexagonal in chunk-local meters, with 4 m columns and 512/148 m rows (3.459 m against 3.464 m for a regular hex, 0.15% off). It repeats every 512 m, so it is continuous across chunk borders and precise anywhere, and each cell's id is an integer, so it hashes exactly.
-- Each cell picks a variant layer, a rotation (per `rotate`) and a uv offset with `noiseHash3` of its world id and the surface's seed group: the lowest surface id sharing the def's `<seedGroup>` (`GroundTileBank::Surface::hashSurface`, packed above the rotate bits of `u_groundLayers.w`). The grass family's members therefore pick the same variant, flip and offset in every cell, and their co-baked layouts meet across a family edge. The weights are barycentric, sharpened by a contrast exponent (`terrain/ground/blendContrast`) so flat-color shapes don't ghost.
+- The lattice is tied to the planet, never to a chunk: triangles on the faces of an icosahedron (`GlobeLattice`), cells of about 4 m. A cell has one name from every chunk and every face, so it hashes the same.
+- Each cell picks a variant layer, a rotation (per `rotate`) and a uv offset with a hash of its name and the surface's seed group: the lowest surface id sharing the def's `<seedGroup>` (`GroundTileBank::Surface::hashSurface`, packed above the rotate bits of `u_groundLayers.w`). The grass family's members therefore pick the same variant, flip and offset in every cell, and their co-baked layouts meet across a family edge. The weights are barycentric, sharpened by a contrast exponent (`terrain/ground/blendContrast`) so flat-color shapes don't ghost.
 - The weights are Mikkelsen's: barycentric to the power `terrain/ground/blendContrast` (7), times 0.4 + 0.6 x the sample's baked height (alpha; Mikkelsen weighs by luminance, and the height keeps tuft tops across cell seams and saves three dot products), then his gain with r from `terrain/ground/blendGain`: 0.75 at 48 px/m and up, 0.65 midway in log2 px/m, 0.5 (none) at 16 and under. The CPU turns r into the gain's exponent once a frame.
 - Where one cell dominates (its sharpened weight, before the luminance term, over 0.98: 58% of the area at contrast 7), the shader takes one sample. Only the transition bands between cells take 2 or 3, 1.48 samples a pixel on average. Every pixel takes its heaviest cell's sample from the same instructions and only the bands branch for more, so a warp straddling a band edge runs that sample once.
-- Below a density (`terrain/ground/hexMinPxPerMeter`, 16) it skips blending and takes the dominant cell's sample, the way `u_landWarpFineOctaves` drops warp octaves a pixel can't show. Cell interiors are the same sample either side of the cutoff, so crossing it only hardens the bands between cells. The spike ran with 6 px/m and the first build with 12. At 12 px/m (zoom 1.5) the one-sample ground matched the blend to the eye in screenshots, the hard cell edges a few levels of 255 at most in speckled art, and it saves 0.05 to 0.10 ms there, so the blend starts at 16, where the gain ramp starts.
+- Below a density (`terrain/ground/hexMinPxPerMeter`, 16) it skips blending and takes the dominant cell's sample, the way `u_wobbleWaves` drops the waves of an edge that a pixel can't show. Cell interiors are the same sample either side of the cutoff, so crossing it only hardens the bands between cells. The spike ran with 6 px/m and the first build with 12. At 12 px/m (zoom 1.5) the one-sample ground matched the blend to the eye in screenshots, the hard cell edges a few levels of 255 at most in speckled art, and it saves 0.05 to 0.10 ms there, so the blend starts at 16, where the gain ramp starts.
 - Variants are picked uniformly per cell, in float on the hash's low 12 bits: the same pick as `h % count` for every power-of-two count, within 1/4096 of uniform otherwise. Weighted picks (mostly quiet, a few busy) wait for a def that asks for them.
-- The sampler stays off the GPU's conversion unit, which runs at an eighth of the float rate and is what the pass is short of: cell ids stay floats and cross to int through a 1.5 x 2^23 bias, and the CPU folds the chunk's first cell id, the variant pick's constants, and the macro tint and value into per-draw uniforms. The bias is exact only in source order, so it never meets a sum a compiler could reorder it through: the variant pick rounds a floor, a cell's uv offset and angle come from a mantissa in [1, 2) (`byteFraction`), and the field's two whole numbers that meet a fraction (the noise's offset in its cell and the 4x4 block's gather corner) convert with `float()` (`hash_noise.glsl` has the reasoning; Perf ledger row 10).
 - Samples use `textureLod` at a mip level computed once per draw on the CPU for each surface, `log2(texels per meter / framebuffer pixels per meter) + terrain/ground/lodBias` (0.25, research rule 9). The view is an orthographic top-down projection, so texel density is the same at every pixel and rotation doesn't change it. That avoids `textureGrad` and per-pixel derivatives, and nothing jumps at tile or hex edges.
 - The samples come back linear (the arrays are sRGB) with the height in alpha, are blended linear, and `landColor` encodes the result to sRGB once, which water works in. The macro tint multiplies the sRGB color (`groundTint`).
 
-The macro layer comes from a per-chunk texture, not per-pixel noise. The chunk's generation worker fills a 2 m-per-texel texture (`GroundMacro.h`: 257x257 RGBA8, 264 KB a chunk, uploaded with the render tiles under the same version and LRU) from salal `HashNoise` gradient noise, each lattice corner hashed once a chunk. Texel (i, j) sits on chunk-local (2i, 2j) m, so the last row and column are the next chunk's first and a bilinear read matches across the border. R is the dry to lush mix (octaves at 36 and 14 m), G and B value noise at 10 m and 5 m (5 m is the shortest wave 2 m texels carry without a lattice pattern). The shader takes one bilinear sample a pixel: each surface mixes its def's dry and lush tints by R, scaled by the def's amplitude times `terrain/ground/macroAmp`, and every surface's value moves by G and B times `macroMidAmp` (4.5%) and `macroFineAmp` (3.5%). The def's `<wavelengths>` aren't read: one texture serves every surface. Per-pixel fBm is what cost about 30 ms in the December tile shader (`docs/debug-swapbuffers-performance.md`) and still costs 0.10 to 0.15 ms of GPU at the spike's scale. The same texture is where phase 2's climate and moisture data lands, and its C++ source can later tint groundcover tufts to match.
+The macro layer comes from a per-chunk texture, not per-pixel noise: `ChunkPicture::tints`, a texel every 2 m, made on a worker from noise on the planet's lattice, so neighbours match along their border. R is the dry to lush mix, G and B value noise at 10 m and 5 m (5 m is the shortest wave 2 m texels carry without a pattern), alpha the forest floor. The shader takes one bilinear sample a pixel: each surface mixes its def's dry and lush tints by R, scaled by the def's amplitude times `terrain/ground/macroAmp`, and every surface's value moves by G and B times `macroMidAmp` (4.5%) and `macroFineAmp` (3.5%). The def's `<wavelengths>` aren't read: one texture serves every surface.
 
 At a surface edge, the band of Surface transitions samples both surfaces through `groundTexture`, hex-blended, so the contest compares hex-blended heights and no pattern cut shows where the band meets the interior. Dominant-cell single taps inside the band were tried and dropped: a hex seam crossing a wide band shows as a hard cut through the blades at zoom 20.
 
-`landColor` samples the painted surface and, where a pixel lies in a band, the pair's other one, then runs the contest (Surface transitions). Of `evaluateLand` only the distance it reports for the edge look changed (`leadDistance`, Band cap); painted surface, field, margin and warp are bit for bit what they were. `SurfaceFieldGolden.test.cpp` holds the field to its C++ twin as before and the distance too since the contest (Testing has what it covers).
+`landColor` samples the painted surface and, where a pixel lies in a band, the pair's other one, then runs the contest (Surface transitions).
 
-Under open water the ground isn't evaluated at all. `tile.frag` asks `water.glsl` for the pixel's water coverage first (`waterPixel`: the distance field, its wobble, the coverage) and calls `landColor` only where some ground shows; where the coverage is 1 the water mixes the ground out entirely, so the picture is the same.
+Under open water the ground isn't evaluated at all: the shader works out the water's coverage first, and paints the land only where some of it shows.
 
-What a ground pixel costs, against main:
+What a ground pixel cost on the flat map, against the atlas (World Coordinates section 2.6 has today's):
 
 | | Main | New |
 |---|---|---|
@@ -220,16 +220,16 @@ Deleted with the atlas: `GameBootstrap::initializeTileAtlas`, `surfacePatternPat
 
 Under and between forest trees the grass gives way to a litter floor; meadows, glades and grassland keep their grass. This step lays the floor as a field and shows it as a tint; the litter texture comes later.
 
-The field is the macro texture's alpha, the canopy weight from `world::grove::canopyWeight` (`world/generation/GroveField.h`), the same grove and gap fields placement thins the trees by, so trees and floor agree by construction. With g the grove field at 105 m and cover the biome's canopy cover:
+The field is the macro texture's alpha, the canopy weight from `world::globe::Groves` (`GroveShape.h` has its shape), the same grove and gap fields placement thins the trees by, so trees and floor agree by construction. With g the grove field at 105 m and cover the biome's canopy cover:
 
-- edge = smoothstep(0.36, 0.42, g): no floor below 0.36, where the trees have thinned to about a third of a stand's; across a glade's edge it rises over about 5 m (along rows the last zero to half the edge floor runs 5, 7 and 11 m at the quartiles, `GroveField.test.cpp`).
+- edge = smoothstep(0.36, 0.42, g): no floor below 0.36, where the trees have thinned to about a third of a stand's; across a glade's edge it rises over about 5 m.
 - stand = 0.55 + 0.45 x gladeWeight(g): the loose forest near the edge carries 0.55 of a stand core's floor, rising with the trees to 1 at the top of the glade band (0.65).
-- gap = 0.25 + 0.75 x gapWeight: the small 22 m gaps keep a quarter of the floor, so they read greener without going bare.
+- gap = 0.25 + 0.75 x the gap field's weight: the small 22 m gaps keep a quarter of the floor, so they read greener without going bare.
 - weight = cover x edge x stand x gap, exactly 0 where cover or edge is.
 
-Each texel takes the biome its tile's chunk picks there (`ChunkNeighborhood::tileBiomeAt`, the tile's primary biome, the one placement reads), so the shared border texels match and a chunk border shows no seam (`GroundMacro.test.cpp`). A biome's canopy cover comes from the tree defs (`assets::canopyCoverFromDefinitions`): the spaced members of the `trees` group that place there, as candidate trees a square meter (spawn chance over sample pitch squared), ramped from 0.005 (open land; the grassland's lone maples and the beaches' palms are under it) to 0.02 (closed canopy). Today TemperateDeciduousForest, TemperateRainforest, BorealForest and MontaneForest are 1 and every other biome 0. The world library can't read defs, so world-sim hands the table to `ChunkManager`, which gives it to each chunk.
+Each texel takes the biome at its place, the one placement reads, so a chunk border shows no line. A biome's canopy cover comes from the tree defs (`assets::canopyCoverFromDefinitions`): the spaced members of the `trees` group that place there, as candidate trees a square meter (spawn chance over sample pitch squared), ramped from 0.005 (open land; the grassland's lone maples and the beaches' palms are under it) to 0.02 (closed canopy). Today TemperateDeciduousForest, TemperateRainforest, BorealForest and MontaneForest are 1 and every other biome 0. The world library can't read defs, so world-sim hands the table to what makes the pictures (`GroundPictures`).
 
-The shader (`groundFloor`, `groundTint` in `land.glsl`) breaks the weight's edge up with the macro's value noise, w + 0.8 x 4 x (B - 0.5 + 0.5 (G - 0.5)) x w (1 - w), which moves the middle of the edge and leaves 0 and 1 alone, then multiplies each surface's sRGB color by mix(1, u_groundFloorTint[surface], w). The floor tint is 1 for every surface outside Grass's seed group (Grass, GrassShort, GrassMeadow and GrassTall, which share a hash surface), so Mud, Sand, Rock, Dirt and Snow are untouched, and at full weight that group's is (75/80.2, 80/105.9, 37/48.6) toward 1 by `kForestFloorStrength` (`ChunkRenderer.cpp`, 1): Grass's tile mean to about (75, 80, 37). Measured in game at the landing at zoom 3, the same pixels before and after where the floor is full: (78, 104, 48) to (73, 79, 36), 8.6 L* darker and 13 degrees of hue toward brown, against a target of 9 and 15. Where the weight is 0 the factor is exactly 1 and the pixel is what it was. No ground def or generator changed, so the ground tile cache keys and bakes stay as they were; the macro texture is filled and uploaded under the render tiles' version as before.
+The shader (`forestFloor`, `groundTint` in `globe_land.glsl`) breaks the weight's edge up with the macro's value noise, w + 0.8 x 4 x (B - 0.5 + 0.5 (G - 0.5)) x w (1 - w), which moves the middle of the edge and leaves 0 and 1 alone, then multiplies each surface's sRGB color by mix(1, u_groundFloorTint[surface], w). The floor tint is 1 for every surface outside Grass's seed group (Grass, GrassShort, GrassMeadow and GrassTall, which share a hash surface), so Mud, Sand, Rock, Dirt and Snow are untouched, and at full weight that group's is (75/80.2, 80/105.9, 37/48.6) (`kForestFloorTint`, `GroundLook.h`): Grass's tile mean to about (75, 80, 37). Measured in game at the landing at zoom 3, the same pixels before and after where the floor is full: (78, 104, 48) to (73, 79, 36), 8.6 L* darker and 13 degrees of hue toward brown, against a target of 9 and 15. Where the weight is 0 the factor is exactly 1 and the pixel is what it was. No ground def or generator changed, so the ground tile cache keys and bakes stay as they were.
 
 Groundcover grass tufts don't read the field yet: they keep their density and color over the floor, so a stand's floor shows bright tufts on a browner ground. Thinning and tinting them by the same weight is the floor's next step, with the litter texture.
 
@@ -276,26 +276,11 @@ Blending risks, each surface's notes from round 1 with what round 2 changed. The
 - Rock's stone is high ground and its joints and fractures the lowest texels on it, so soil, sand and snow fill the joints and hollows first and the tops poke through (rock's warp amplitudes are already smaller). Round 1's Voronoi slabs read as crazy paving; round 2 has no slabs. Rock to Snow is the strongest pair, about 1.9 times the light, and the tundra paints it constantly.
 - Snow's heights are one flat tie group, so in a band the neighbor's heights alone decide where it lies: with a crisp window it fills the neighbor's low spots and leaves its tops, which reads as snow lying on the ground. Round 1's wide, soft, tinted recipe read as a foggy halo; round 2's is narrower, crisp and untinted, with a contact shadow and a ridge for a lip. Its sparkle is mip 0 only, so it never shows in a far band.
 
-## Render tiles
+## Where each land is
 
-A chunk's generation worker builds its render tiles (`Chunk::computeRenderData`, with `paintSurfaces` and `buildRenderTiles` from `SurfaceField.cpp`): 518x518 two-byte tiles covering the chunk square plus `kRenderApronTiles` = 3 on every side, uploaded as one RG8UI texture.
+Each mesh point, about a metre apart, holds how far it is into each land. The picture keeps the two nearest for each point (`ChunkPicture::points`), and a mask of 2 m squares that says where no edge is near, which most pixels are done with after one read. Near an edge the shader reads the three points round the pixel and takes the distance between them. A fine noise (`GroundWobble`) moves the edge, by an amount each land has of its own: rock's is smaller, so its edges stay harder.
 
-- R, the paint surface: the tile's final surface, or for a Water tile its bed, the surface of the nearest land tile within 3 tiles (Sand when there is none).
-- G, the edge byte: the edge surface in the low nibble (the highest surface within 2 tiles, whose warp amplitudes the tile takes), the interior bit, 0x80, set when every tile within 3 is one surface, and the near-interior bit, 0x40, set when every tile within 2 is.
-
-Apron tiles come from the chunk's own apron, post-processed the way the neighbor post-processes its own tiles (D11), so both sides of a border read the same tiles and draw the same field. `ChunkRenderer` keeps an LRU cache of 32 chunks' textures and re-uploads a chunk's render tiles when its `groundVersion` changes. Render tiles cost 524 KB a chunk; the RGBA32UI tile data they replaced, with neighbor ids and edge masks, was 4 MB. The macro texture is the chunk's view, with the distance field (world-coordinates.md section 9): built on a chunk job when the chunk comes into view, dropped when it leaves the camera's trail, and keyed by `viewVersion`, the ground version it was built from. A chunk in view whose view hasn't arrived is skipped that frame.
-
-## The land field
-
-A summary; D16 in the spec is the definition.
-
-1. For each surface among the 4x4 tiles around a point, its indicator at tile centers is blurred with the 3x3 binomial, guarded so 1-tile patches and 1-wide paths survive (the axis rule, floor 0.85, ceiling 0.15), and read bilinearly between tile centers.
-2. Every surface is read at one warped point: world-space vector fBm, a fine term (4 m base, 4 octaves) plus a low term (26 m base, 2 octaves), with amplitudes by surface blended from the tiles' edge surfaces (rock's are smaller, so its edges stay harder), each component clamped to 1.5 m.
-3. Surfaces paint low to high (D13): the highest whose field passes 0.5, else the one with the largest field.
-4. The edge look is the height contest of Surface transitions: in a band around the isoline, capped at the field's reach, the pair's two surfaces are mixed by their baked heights, the signed distance and the fine warp noise. It replaced the sparse fringe, the rim and the 1 px anti-aliasing line. A pixel in an interior tile costs one render-tile fetch, one macro sample and one ground sample.
-5. In a near-interior tile the fine warp moves the read at most its amplitude from where the low warp puts it, so after the low noise the field checks whether that range keeps the read's 4x4 block inside the tile's one-surface reach; when it does the surface is the tile's, with field 1, and the fine noise and the block are skipped. Failing that, it checks again once the fine term's first octave is in: each octave's gradient noise stays within [-1, 1], so the other three move the read at most the amplitude times their share of the weight (0.54 at the default gain), around where the first octave puts it. That share counts every later octave, so it holds for a far-zoom picture that sums fewer. Surface, field and margin are unchanged (`SurfaceFieldTest.NearInteriorShortcutMatchesTheFullField`, which also runs a 1 m fine amplitude where only the second check can pass; `WarpNoiseOctaveStaysWithinOne` holds the bound); only the reported warp is zero there. The fine term is summed an octave at a time in `fractalNoise2SplitPair`'s order, on both sides, so its sums are that function's bits.
-
-`world::evaluateSurfaceField` is the one evaluation. `land.glsl` does the same steps in the same order, and `SurfaceFieldGolden.test.cpp` renders the shader and compares the two. Placement asks the C++ evaluation, so flora grows on the surface that is drawn.
+`world::globe::GroundAnswers` answers with the same sums, so what grows, and how fast one walks, goes by the land that is drawn (`ChunkPicture.isWhatTheGroundAnswers` holds it).
 
 ## Surface transitions
 
@@ -303,9 +288,7 @@ Status: built. The heights in alpha are WOR-559; the contest, the pair parameter
 
 Where two land surfaces meet, a band around the field's isoline shows whichever surface stands taller at each texel. The ground arrays' alpha carries a baked height. The contest compares the two surfaces' heights, biased by the signed distance to the isoline, so grass tufts stand over dirt, sand fills the joints in rock, snow settles in hollows and rock tops poke through. It replaced the fringe, its breakup noise, the rim and the 1 px anti-aliasing line, and the band's second surface takes the samples the fringe's did, hex-blended now.
 
-The field is untouched: D13 levels, the warp, the block and the paint rule, and the C++ twin. So the contest is look-only (D1), placement still agrees with the painted surface, and inside the band the visible surface can differ from the painted one by at most the band width.
-
-The edges it is tuned on come from chunk generation, not the field. A biome boundary was a 16 m staircase (one biome per 16 x 16 m sector), which no band can hide; it is picked per tile now, with bays, headlands and islands (terrain spec, D16, biome edges; WOR-558). The same edges about doubled the waterline and nav ring vertices on coasts and lakes. That was measured against the sector pick (WOR-563, terrain spec section 6): no frame cost, since water draws from the distance field; on the worker a coast chunk generates in 113 ms against 86, mostly the longer shore's polygons and bake, and its water-only nav regions build in 0.3 ms against 0.1. The 100 mm ring tolerance stays: the extra vertices are 1 m tile steps the blur rounds but keeps, and a looser tolerance thins the shore profiles first.
+The contest is look-only: placement still agrees with the painted surface, and inside the band the visible surface can differ from the painted one by at most the band width.
 
 ### Heights in alpha
 
@@ -320,7 +303,7 @@ The edges it is tuned on come from chunk generation, not the field. A biome boun
 
 ### The contest
 
-For a pixel in the band, A is the pair's upper surface by D13 and B the lower. `landColor` swaps painted and across into that order, so both sides of the isoline evaluate one expression.
+For a pixel in the band, A is the pair's upper surface in the stack ([Terrain Polygons](./organic-terrain/terrain-polygons-architecture.md) section 3) and B the lower. `landColor` swaps painted and across into that order, so both sides of the isoline evaluate one expression.
 
 ```
 b     = clamp((sigma + o) / w, -1, 1)
@@ -333,13 +316,13 @@ color = mix(cB, cA, s)
 
 | Term | Unit | Meaning |
 |------|------|---------|
-| `sigma` | m | signed distance to the painted boundary between the pair (the field's `distance`, from `leadDistance`, Band cap), positive into A. Read-space meters, so the warp's local stretch varies the on-screen width along the edge |
+| `sigma` | m | signed distance to the painted boundary between the pair, positive into A |
 | `w` | m | band half-width |
 | `o` | m | offset. The band spans sigma in [-w - o, w - o]; positive means A spills over B, negative means B spills over A. `abs(o)` stays under `w` |
 | `hA`, `hB` | 0..1 | baked heights: the alpha of each surface's (hex-blended) sample |
 | `W` | height | window half-width, how far apart two heights must be to decide. Small is a crisp cut that follows the height pattern, large degrades toward a plain cross-fade. At least the pair's softness `W0` (mip window below) |
 | `nu` | height | breakup, the peak-to-peak amplitude of the along-edge noise |
-| `along` | -1..1 | the fine warp noise's x, `e.along`, which the field already computes. The breakup costs no noise of its own |
+| `along` | -1..1 | the noise that wobbles the edge, which is already worked out. The breakup costs no noise of its own |
 | `K` | height | slope of b in D. `1 + W + nu/2` makes s exactly 0 at b = -1 and 1 at b = 1 for any heights in [0, 1] |
 | `s` | 0..1 | weight of A |
 
@@ -347,9 +330,9 @@ The support is compact: at |b| = 1, s is exactly 0 or 1, so outside the band a p
 
 The colors mix in linear light, the way the hex blend mixes, and are encoded once (the single-encode A/B, kept). The macro tints multiply the sRGB result, each surface's mixed by the same weight the colors are.
 
-The CPU folds everything per pair and per draw into two vec4 (`GroundPairs.h`, `packGroundPairs`). The first holds 0.5 / w and 0.5 + 0.5 o / w, so (b + 1) / 2 is one saturated multiply-add of sigma, then 1 / (2W) and nu / (4W), so s is `saturate((hA - hB) / (2W) + b (1 / (2W) + nu / (4W) + 0.5) + along nu / (4W) + 0.5)`, with W this draw's mip window; the second holds the four shading strengths. The shader divides nothing. `ChunkRenderer::applyGroundUniforms` uploads the 72 vec4 once a frame from the table `GroundTileBank` builds from the defs at load.
+The CPU folds everything per pair and per draw into two vec4 (`GroundPairs.h`, `packGroundPairs`). The first holds 0.5 / w and 0.5 + 0.5 o / w, so (b + 1) / 2 is one saturated multiply-add of sigma, then 1 / (2W) and nu / (4W), so s is `saturate((hA - hB) / (2W) + b (1 / (2W) + nu / (4W) + 0.5) + along nu / (4W) + 0.5)`, with W this draw's mip window; the second holds the four shading strengths. The shader divides nothing. `GlobeGroundRenderer` uploads the 72 vec4 once a frame from the table `GroundTileBank` builds from the defs at load.
 
-`nu` starts at 0.5 everywhere and is tuned until the band's width swings 30 to 40% along the edge, the D15 rule that no along-edge parameter is constant.
+`nu` starts at 0.5 everywhere and is tuned until the band's width swings 30 to 40% along the edge, the rule that nothing along an edge is constant.
 
 ### The mip window
 
@@ -380,7 +363,7 @@ Summed over the zooms, the squared error is 0.103 equalized, 0.036 at the starti
 
 ### Pair parameters
 
-A pair's parameters live in the upper surface's def. They resolve at load into a table of the 36 pairs whose upper D13 level is above the lower, stored as a triangle at `upper * (upper - 1) / 2 + lower` (`landPairIndex`, `buildGroundPairTable`), which each draw packs into a uniform array of 72 vec4 (a uniform array is fine on NVIDIA, unlike a run-time-indexed const array). The square table of 81 it replaced took 648 of the 1024 fragment uniform components GL 4.1 guarantees, for 36 pairs that were ever read; the fragment shader's uniforms now come to about 550. One formula serves every pair, with no branch per kind: a strength of 0 multiplies by 1.
+A pair's parameters live in the upper surface's def. They resolve at load into a table of the 36 pairs whose upper level is above the lower, stored as a triangle at `upper * (upper - 1) / 2 + lower` (`landPairIndex`, `buildGroundPairTable`), which each draw packs into a uniform array of 72 vec4 (a uniform array is fine on NVIDIA, unlike a run-time-indexed const array). The square table of 81 it replaced took 648 of the 1024 fragment uniform components GL 4.1 guarantees, for 36 pairs that were ever read; the fragment shader's uniforms now come to about 550. One formula serves every pair, with no branch per kind: a strength of 0 multiplies by 1.
 
 ```xml
 <!-- Rock.xml: how Rock meets what lies below it. -->
@@ -410,7 +393,7 @@ A pair's parameters live in the upper surface's def. They resolve at load into a
 | `<ridge>` | | 0 to 1 | strength of the ridge lightening |
 | `<tint>` | | 0 to 1 | strength of the tint toward the upper surface |
 
-A def with no `<transition>` gets width 0.4, offset 0, softness 0.1, breakup 0.5, and no shading. `over` names a surface lower in D13 than the def's own. An override is checked as resolved, its fields over the default block's. The validator rejects an `over` that isn't a lower land surface, a width plus offset past the cap, an offset not strictly inside the width, a field that isn't a number in its range, and a second default or a second block over one surface; it warns on unknown elements. The loader runs the same rules (`readGroundTransitions`) and drops a block that breaks one, so its pair keeps the default block. Nothing registers per-pair tunables, so editing a pair takes a restart, which doesn't re-bake (the blocks are outside the cache key).
+A def with no `<transition>` gets width 0.4, offset 0, softness 0.1, breakup 0.5, and no shading. `over` names a surface lower in the stack than the def's own. An override is checked as resolved, its fields over the default block's. The validator rejects an `over` that isn't a lower land surface, a width plus offset past the cap, an offset not strictly inside the width, a field that isn't a number in its range, and a second default or a second block over one surface; it warns on unknown elements. The loader runs the same rules (`readGroundTransitions`) and drops a block that breaks one, so its pair keeps the default block. Nothing registers per-pair tunables, so editing a pair takes a restart, which doesn't re-bake (the blocks are outside the cache key).
 
 ### Shading terms
 
@@ -435,28 +418,11 @@ The shapes are starting values, tuned by eye with the recipes. They run in linea
 
 ### Band cap
 
-The field reports a boundary only within its reach. A surface's field is its tile indicator blurred by the 3 x 3 binomial and read bilinearly between tile centers. One tile of blur plus half a tile of bilinear footprint from the nearest tile of another surface (the "bilinear read spans the next tile center, and the blur one tile more" of `RenderTiles.h`), it is exactly 1 with a zero gradient. There the interior and near-interior bits return field 1 with no boundary (`across == painted`), and on the full path a field of 1 reads 1.5 m (below), the outer edge of any band the cap allows, so the pixel takes one sample. The reach constants:
-
-| Constant | Value | Where |
-|----------|-------|-------|
-| `kMaxLandWarpM` | 1.5 m a warp component | `SurfaceField.h` |
-| `kRenderApronTiles` | 3 | `RenderTiles.h` |
-| `kInteriorReachTiles` | 3 | `SurfaceField.h` |
-| `kNearInteriorReachTiles`, `kEdgeReachTiles` | 2 | `SurfaceField.h` |
-| `kBedReachTiles` | 3 | `SurfaceField.h` |
-| `kRenderSurfaceReachTiles` | 9 | `SurfaceField.h` |
-
-**Cap: `width + abs(offset)` at most 1.5 m**, read-space meters from the isoline (0.5 m of bilinear footprint plus 1 m of blur; the warp clamp is also 1.5 m, but that bounds how far the read moves, not how far the field extends). The band's outermost pixel sits at |sigma| = width + |offset|; a band reaching past 1.5 m would still be partial where the field stops reporting, a visible cut. The recipes keep 0.1 m in hand (1.4 m). Widening the reach means a bigger render apron, interior reaches and `kApronTiles`, which costs every view, and is out of scope.
-
-The distance, measured. `sigma` was `(F - 0.5) / |grad F|` of the bilinear cell the read falls in. Plotted offline against the true distance to the isoline (the field rebuilt from tile masks, no warp; scratch script, not kept): on a straight edge it is exact to 0.5 m and then jumps by 0.51 m, to 1.0, because the next cell's slope is half; on a diagonal it jumps by up to 3.7 m and on a convex corner by 2.5 m where the field flattens; at a concave notch and along a 1-wide path the gradient vanishes at the saddle and the estimate runs to the 1e4 clamp. In game the grass over Dirt band (0.65 m reach) showed it at zoom 20 as a straight cut through a dirt patch half a meter inside its edge.
-
-So `sigma` comes from the fields alone (`leadDistance` in `land.glsl`): `4u - 2 clamp(u, -0.25, 0.25)`, with u the painted surface's lead over the surface that would take over, which is `F - 0.5` between two surfaces. Across a straight tile edge F runs from 0.5 to 0.75 over the first half meter and half as steep to 1 at 1.5 m, and this inverts that, so it is exact on a straight edge all the way to the cap, reaches 1.5 m exactly where F does 0 or 1, and is continuous everywhere (the largest step in the plot is the 1 cm sampling). Elsewhere it is close: within 0.04 m on a diagonal out to 1 m (1.21 at a true 1.26), 0.79 at a true 0.97 outside a convex corner, 0.66 at a true 0.48 across a 1-wide path. The cut is gone in game, and the widest bands of the starting recipes (the grass family's 1.4 m, Snow's 1.2 + 0.2) show no step at their outer edge at zoom 20. It is also cheaper: no gradient, no inverse square root per surface. The field the golden test checks (painted, field, margin, warp) is bit for bit unchanged; only `distance` reads differently, and only the edge look reads it. The cap stays 1.5 m.
-
-Where three or more surfaces meet, u isn't any one surface's `F - 0.5`. Where nothing passes 0.5 the largest field paints, past every surface's own isoline, so a distance to an isoline doesn't vanish on the painted boundary, jumps across it, and has ridges where a field peaks just under 0.5. In the desert, where Grass and GrassShort mix tile by tile against Sand, the band ran along such a ridge out in the sand: a sliver of bare sand between the grass and a detached line of tufts and contact shadow, up to half a meter off the edge at notches and tight bends. So u is the lead the paint rule gives. The painted P beats a lower C while P passes or leads it, `u = max((fP - fC) / 2, fP - 0.5)`, and a higher C while C doesn't pass and P leads it, `u = min((fP - fC) / 2, 0.5 - fC)`; on each side the largest field is the nearest, and where nothing passes both come to half the gap to the second largest field. u is 0 exactly on the painted boundary and continuous across it, and the two sides name each other there. Between two surfaces both forms read `F - 0.5`, so every two-surface edge draws as before, and |u| stays within 0.5, so the cap holds. Where the surface with the nearest boundary changes, at a junction, the band's pair changes with it. `SurfaceFieldGoldenTest.BandDistanceMeetsAtThePaintedBoundary` renders the distance over the golden test's regions: on the two sides of each painted boundary it reads at most 0.25 m (two pixels at the test's step; 0.22 at worst), where the isoline distance read up to 0.53.
+**`width + abs(offset)` is at most 1.5 m**, from the edge. The validator holds every recipe to it, and the recipes keep 0.1 m in hand. The picture's mask leaves room for it and an edge's wobble (`kEdgeReachMeters`, 1.9 m): a band that reached further would be cut off where a square says that no edge is near.
 
 ### Recipes
 
-Rows are keyed the way they read on screen. The record column says where they live: the D13 upper surface's def, with `over` naming the lower. Sand over Rock is stored in Rock's def with a negative offset, because Rock paints above Sand. Tuned by eye in game at zoom 20, 3 and 1.5, and checked at 0.5 for shimmer, on round 2's art (WOR-561); the last column says what changed from the starting values, which came from the transition research trimmed to the cap.
+Rows are keyed the way they read on screen. The record column says where they live: the upper surface's def, with `over` naming the lower. Sand over Rock is stored in Rock's def with a negative offset, because Rock paints above Sand. Tuned by eye in game at zoom 20, 3 and 1.5, and checked at 0.5 for shimmer, on round 2's art (WOR-561); the last column says what changed from the starting values, which came from the transition research trimmed to the cap.
 
 | On screen | Record | w, m | o, m | W0 | Extras | From the start |
 |-----------|--------|------|------|----|--------|----------------|
@@ -475,6 +441,8 @@ The family band went from 1.4 m through 0.7 and 0.35 to 0.2: the co-baked layout
 As shipped, the grass defs name every pair (no default block); Rock's default block is the grass recipe and its Sand, Dirt and Mud overrides set shadow 0; Dirt and Sand name theirs; Snow's default is its recipe and its Mud override takes the Mud recipe (offset 0, no ridge or shadow), since anything over Mud stains. Each def's lead comment says what its blocks do. In game: tufts break over dirt with a faint shadow under them and over sand with a fainter one; sand creeps into a rock outcrop's joints and hollows as ragged lobes, without the horizontal streaks round 1's ripple crests drew; snow lies crisp on rock, filling its low spots first, with a dark contact line and a bright lip and no veil; grass darkens toward a mud bank while the puddles stay inside the mud; and a grass family edge is a soft change of sward. The hand-off screenshots of each pair at zoom 20, 3, 1.5 and 0.5 went with the PRs.
 
 ### Perf ledger
+
+The record of tuning on the flat map, for what each change to the look cost.
 
 **Deleted**
 
@@ -617,14 +585,11 @@ Desert zoom 3 reads 0.57 and 0.58 against main's 0.56 and 0.56, +0.01 to +0.02 a
 
 ## Tunables
 
-All are live through the debug server: set one with `/api/dev/tunable?name=<name>&value=<v>`, read them with `/api/state?what=tunables`. The land defaults are in section 4 of the spec.
+All are live through the debug server: set one with `/api/dev/tunable?name=<name>&value=<v>`, read them with `/api/state?what=tunables`.
 
 | Name | What |
 |------|------|
-| `terrain/land/warpFine/<Surface>`, `warpLow/<Surface>` | warp amplitudes in meters, by the edge's upper surface |
-| `terrain/land/warpFineWavelength`, `warpLowWavelength` | base wavelengths, whole meters |
-| `terrain/land/warpFineGain` | amplitude the fine term keeps per octave |
-| `terrain/land/thinFloor`, `thinCeil` | the thin-feature guard |
+| `terrain/land/warpFine/<Surface>` | how far the noise moves an edge, in metres, by the edge's upper surface. It moves the picture only, so what the simulation answers no longer matches until it is set back |
 | `terrain/ground/blendContrast` | exponent that sharpens the hex weights (7) |
 | `terrain/ground/blendGain` | Mikkelsen's gain r near (48 px/m and up), mid and far (16 and under): 0.75, 0.65, 0.5 |
 | `terrain/ground/hexMinPxPerMeter` | below this density the shader takes one sample (16) |
@@ -632,7 +597,7 @@ All are live through the debug server: set one with `/api/dev/tunable?name=<name
 | `terrain/ground/macroAmp` | scales every def's macro tint amplitude (1) |
 | `terrain/ground/macroMidAmp`, `macroFineAmp` | value swing of the macro's 10 m and 5 m octaves (0.045, 0.035) |
 
-The contest's parameters are not tunables. They are per pair, in the ground defs' `<transition>` blocks (Surface transitions), so nothing registers a 36-pair table. The ones the shader reads as they stand are in `kShaderTunables` (`GroundLook.cpp`), `blendContrast` among them. The rest of the ground's are turned into per-frame uniforms on the CPU (`ChunkRenderer::applyGroundUniforms`), registered in `GroundLook::get`: the gain's exponent from `blendGain`, the hex flag from `hexMinPxPerMeter`, mip levels from `lodBias`, and the macro tint and value folded from `macroAmp`, `macroMidAmp` and `macroFineAmp`.
+The contest's parameters are not tunables. They are per pair, in the ground defs' `<transition>` blocks (Surface transitions), so nothing registers a 36-pair table. The ones the shader reads as they stand are in `kShaderTunables` (`GroundLook.cpp`), `blendContrast` among them. The rest of the ground's are turned into per-frame uniforms on the CPU (`GlobeGroundRenderer`), registered in `GroundLook::get`: the gain's exponent from `blendGain`, the hex flag from `hexMinPxPerMeter`, mip levels from `lodBias`, and the macro tint and value folded from `macroAmp`, `macroMidAmp` and `macroFineAmp`.
 
 ## Memory
 
@@ -642,7 +607,7 @@ The contest's parameters are not tunables. They are per pair, in the ground defs
 | The rest | 5 | 64 | 256x256 | 40 | 2.5 MiB | 3.3 MiB |
 | Total | 9 | | | 72 | 10.5 MiB | 14 MiB |
 
-That is 8 variants per surface at a byte a texel, BC3 (four as RGBA8, which was 56 MiB). The atlas it replaces is 16 MB. Render tiles stay 524 KB a chunk and the macro texture adds 264 KB, so 8.3 MiB over the 32-chunk LRU.
+That is 8 variants per surface at a byte a texel, BC3 (four as RGBA8, which was 56 MiB). The atlas it replaces is 16 MB. What a chunk takes beside them is in [World Coordinates](./world-coordinates.md) section 2.6.
 
 Measured with today's content (every def's 8 variants, mips 0 to 6): 14.0 MiB, 10.7 MiB for the grass family's 32 layers and 3.3 MiB for the other five surfaces' 40, where RGBA8 took 56.0 (WOR-585, 2026-11-10). BC3 moves a Ground_Grass mip's mean by 0.09 (mip 0) to 1.0 (mip 6) delta E and its texels by 1.8 to 4.8 codes RMS, and at zoom 20 the blades, clover, pebbles and the sand's ripples hold, by eye. Its effect on the tile pass's GPU time (sampling a quarter of the bytes) isn't measured: timing doesn't run in working sessions any more, and the nightly batch on main that will run it (docs/testing/nightly-perf-batch.md) is specced, not built.
 
@@ -650,7 +615,7 @@ Measured with today's content (every def's 8 variants, mips 0 to 6): 14.0 MiB, 1
 
 ### Method
 
-The method is WOR-463's (section 6 of the terrain spec), so the numbers compare directly with its tables: RelWithDebInfo, an RTX 3090, a 3072x1728 window, the quickstart planet, vsync off, `node scripts/perf.mjs capture`, the median of 9 samples per scenario after settling. Three views: river `--x 0 --y 20` (mostly interior tiles), coast `--x 70030 --y 0` (along a chunk border) and desert `--x 540 --y 131480`. Each gets idle at zoom 20, 8, 3, 1.5, 0.75, 0.5 and 0.25, plus scroll at zoom 3 and 0.75. The script's zoom is one eighth of the screen's pixels per meter: zoom 3 is the default 24 px/m, zoom 0.25 is 2, zoom 20 is 160.
+How the tables below were taken, on the flat map: RelWithDebInfo, an RTX 3090, a 3072x1728 window, the quickstart planet, vsync off, `node scripts/perf.mjs capture`, the median of 9 samples per scenario after settling. Three views: river `--x 0 --y 20` (mostly interior tiles), coast `--x 70030 --y 0` (along a chunk border) and desert `--x 540 --y 131480`. Each gets idle at zoom 20, 8, 3, 1.5, 0.75, 0.5 and 0.25, plus scroll at zoom 3 and 0.75. The script's zoom is one eighth of the screen's pixels per meter: zoom 3 is the default 24 px/m, zoom 0.25 is 2, zoom 20 is 160.
 
 Recorded per run: `tileGpuMs` (the ground and water pass, GPU timestamp queries), scene `gpuMs`, frame p50 and p99 max, and the scroll scenarios' spikes. From the `[ChunkGen]` dev-tools log: chunk generation worker time (median, p90, max) and the main-thread upload per chunk. Plus the bake time added to the splash and the VRAM for the arrays and macro textures.
 
@@ -813,21 +778,20 @@ Not taken: storing the arrays as plain RGBA8 to drop the encode (about 0.01, but
 
 ## Testing
 
-- Seams: world-sim on 8081, Grass ground, `camera` control at `zoom=20`, `x = n - 0.0034` (the case that lights every column on main). No tile lines. Repeat at `x = n + 0.003` and at zoom 1 and 3, and pan across a chunk border (a multiple of 512 m): no seam at the lattice or the chunk edge.
+- Seams: world-sim on 8081, Grass ground, `camera` control at `zoom=20`, `x = n - 0.0034` (the case that lights every column on main). No tile lines. Repeat at `x = n + 0.003` and at zoom 1 and 3, and pan across a chunk border: no line at the lattice or the chunk edge.
 - Variety: screenshots at zoom 1, 3 and 20 on Grass, a GrassTall patch and a Dirt edge. No visible 1 m or 4 m repeat.
 - LOD: zoom out step by step over GrassMeadow. Flower heads tagged with `path:setLod` fade near their threshold, with no muddy tint left behind and no popping.
 - Asset-manager: the ground category lists all 9 land surfaces, the 3x3 preview shows no seam, an edit to a generator param followed by Reload shows the change, and validation is clean.
-- Unit tests: validator rules, periodic noise wraps, a mesh over 65,535 vertices splits, paths built once match a generator run per density, a bake on the pool matches one in turn bit for bit, and the bake cache's round trip, key and damaged files. `SurfaceFieldGolden` and the existing suite pass.
+- Unit tests: validator rules, periodic noise wraps, a mesh over 65,535 vertices splits, paths built once match a generator run per density, a bake on the pool matches one in turn bit for bit, and the bake cache's round trip, key and damaged files.
 - SVG ground defs: `GroundSvg.test.cpp` (`data-lod` the largest on a shape and its ancestors, `data-height` the nearest, user units in meters whatever the `width` and `height`, a mip keeping exactly the shapes at or below its density in document order, the edge-crossing one's copy right after it), the validator's SVG rules (`AssetValidator.test.cpp`), an SVG def baking each SVG as a variant with its LOD, wrap and heights (`GroundTileBaker.test.cpp`), and the key following each SVG's bytes (`GroundTileCache.test.cpp`).
-- Transitions: in game at zoom 20, 3, 1.5 and 0.5, one view a pair: grass over Dirt (tufts over the edge, contact shadow), grass over Sand (the desert view), Sand over Rock (the joints fill), Snow over Rock (the tundra, x 0, y 6000000), Mud at a river (the stain), and a grass family edge (no visible line). At 0.5 no shimmering line: the mip window holds. Unit tests: the height bake (rank normalization, alpha survives the filter, `setHeight` default), the `<transition>` parse (defaults, overrides, a broken block dropped) and validator rules (`over`, the band cap, the offset, ranges, duplicates, unknown fields), the pair table's build and per-draw pack and its compact support (`GroundPairs.test.cpp`), and the cache key ignoring comments, `<macro>` and `<transition>` blocks.
-- Golden: `SurfaceFieldGolden.test.cpp` runs on the dev box and on the Linux CI job, where Mesa llvmpipe behind Xvfb gives it a context and `WORLDSIM_REQUIRE_GL` makes a missing one a failure. It compiles the real `land.glsl` as GLSL 4.10 and renders five 32 m regions of a synthetic world in three chunks: the middle and two corners of one 70 km out, the middle of its mirror across the origin, and the far corner of chunk (-1, -1), whose reads cross zero, so the noise's floor division and hashing run on negative tiles too. `GlslMatchesCpp` holds the painted surface to the C++ wherever no field is within 1e-5 of flipping it, and the field and warp within 1e-4, except the warp of a pixel where only one side took the near-interior shortcut (`shortcutSplit`): both read one surface at field exactly 1 there, and the shortcut reports no warp, so rounding on one side of its bound would otherwise fail a pixel whose surface agrees. `BandDistanceMeetsAtThePaintedBoundary` holds the band's distance on both sides of each painted boundary to two pixels (0.22 m at worst), and `FarZoomLodMovesEdgesUnderAPixel` the far-zoom LOD to its bound.
+- Transitions: in game at zoom 20, 3, 1.5 and 0.5, one view a pair: grass over Dirt (tufts over the edge, contact shadow), grass over Sand (the desert view), Sand over Rock (the joints fill), Snow over Rock (the tundra), Mud at a river (the stain), and a grass family edge (no visible line). At 0.5 no shimmering line: the mip window holds. Unit tests: the height bake (rank normalization, alpha survives the filter, `setHeight` default), the `<transition>` parse (defaults, overrides, a broken block dropped) and validator rules (`over`, the band cap, the offset, ranges, duplicates, unknown fields), the pair table's build and per-draw pack and its compact support (`GroundPairs.test.cpp`), and the cache key ignoring comments, `<macro>` and `<transition>` blocks.
+- The shader: `GlobeGroundRenderer.test.cpp` compiles and draws with the real one, here and on the Linux CI job, where Mesa llvmpipe behind Xvfb gives it a context and `WORLDSIM_REQUIRE_GL` makes a missing one a failure. `ChunkPicture.test.cpp` holds what it reads to what the ground answers.
 - Performance: the final capture per the gates above, plus the transitions' own in Surface transitions.
 - Manual script: `docs/testing/scenarios/09-ground-tiles.md`, one numbered line a step.
 
 ## Open questions
 
 - The cold bake's render: the GPU time in salal's batched quad path, about 0.15 s a grass variant with today's art. A plain indexed-triangle draw for the baker is the next lever; the height pass's render at mip 0 adds 2.3 s to a cold bake, nearly all of the +10% it costs.
-- The cost of organic biome edges at mid zoom: desert zoom 3 reads 0.01 to 0.02 ms over main after WOR-564's second near-interior test (0.04 after round 2's 0.2 m family band, 0.06 before; Surface transitions, Perf ledger), from the field's full path on the many more boundary pixels WOR-558 made. Shortcuts have little left to take: the one-surface reads they can't prove lie in rings a few pixels wide beside true edges, whose warps hold edge pixels, and 38% of that view's pixels read a block of more than one surface, mostly Grass and GrassShort mixed tile by tile. The six noise octaves, the block, the loop and the band on those pixels are what's left, and must stay bit for bit with the C++ twin; a cheaper twin (C++ and GLSL changed together, placement re-verified) is the lever. WOR-591 closed the cell without a change (2026-11-10): what's left is the captures' noise floor, the one lever the code offers (the hex setup shared between a band's two surfaces, ledger row 13) measured slower, and timing has moved out of working sessions to a nightly batch on main (docs/testing/nightly-perf-batch.md, specced, not built yet), which is where this cell gets watched.
 - Grass family heights: rank-normalized per surface, as designed, or on one shared scale so taller blades overtop shorter ones across a family edge (short tips 0.35, grass 0.5, meadow 0.7, tall 0.95, ranked across the family only). Per surface holds so far: in round 2 a family edge reads as a change of sward even at 0.2 m, with no dissolve; the shared scale stays the fallback.
 - Tuning pair values: edits to `<transition>` blocks take a restart, with no re-bake (measured: 31 ms of warm bake steps after an edit). A dev verb that sets one pair field live is the cheap fix if that proves slow.
 - Two arrays by density against one array with every layer at 512x512 (the rest would cost about 40 MiB more). The spec picks two.
@@ -845,11 +809,12 @@ Not taken: storing the arrays as plain RGBA8 to drop the encode (about 0.01, but
 - A per-chunk ground-params texture (planet `temperatureMean` and `precipitation` tint, coherent moisture to replace today's per-tile white noise, lusher near water from the distance field), and groundcover tufts tinted by a C++ twin of the macro field.
 - Flora adopting `data-lod`.
 - A salal ticket to drop `TileAtlasBuilder`, `TilePatternBaker` and `setTileAtlas` if nothing else uses them.
-- The entity pass, which owns the frame from zoom 0.75 out (section 6 of the terrain spec), is not touched here; findings from profiling go in as their own items.
+- The entity pass, which owned the frame from zoom 0.75 out on the flat map, is not touched here; findings from profiling go in as their own items.
 
 ## Related documentation
 
-- [Terrain Polygons Architecture](./organic-terrain/terrain-polygons-architecture.md): D10 (water), D13 (surface order), D16 (the land field), section 6 (the perf method and tables)
+- [Terrain Polygons](./organic-terrain/terrain-polygons-architecture.md): water, the order of the lands, and how a shore should look
+- [World Coordinates](./world-coordinates.md): the ground itself
 - [Vector Graphics Architecture](./vector-graphics/INDEX.md): Tier 1/3 system
 - [Visual Style](../design/visual-style.md): art direction
 - [Entity Placement System](./entity-placement-system.md): flora and groundcover placement

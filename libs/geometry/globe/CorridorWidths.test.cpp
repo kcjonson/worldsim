@@ -1,3 +1,4 @@
+#include "ApexView.h"
 #include "PatchableMesh.h"
 #include "PlaceSamples.test.h"
 
@@ -199,6 +200,33 @@ namespace {
 	}
 
 } // namespace
+
+// A wrapped stamp would read the marks of searches long ago as this one's own.
+TEST(GlobeCorridorWidths, SurviveTheStampWrapping) {
+	const Planet		   planet(kEarthRadiusMillimeters);
+	const Frame			   frame(planet, placeAtLatitudeLongitude(planet, 60.0, 40.0));
+	std::mt19937_64		   random(7);
+	constexpr std::int64_t kWidest = 2'000;
+	PatchableMesh		   mesh(planet, {.maxClearanceMillimeters = kWidest, .componentOpenTags = {}});
+	mesh.applyPatch({.adds = scattered(frame, random, 40.0, 50)});
+	mesh.refreshWidths();
+	const NavView	 read = mesh.view();
+	nav::WidthSearch search;
+	search.visited.growTo(mesh.triangles().size());
+	for (std::int32_t triangle = 0; triangle < static_cast<std::int32_t>(mesh.triangles().size()); ++triangle) {
+		for (int corner = 0; mesh.triangleLive(triangle) && corner < 3; ++corner) {
+			const nav::NavTriangle& at = mesh.triangles()[static_cast<std::size_t>(triangle)];
+			const ApexView			apex(read, at.v[static_cast<std::size_t>(corner)]);
+			// About to wrap, with every triangle still marked by the search that had the number it wraps to.
+			search.stamp = std::numeric_limits<std::uint32_t>::max();
+			for (std::size_t slot = 0; slot < mesh.triangles().size(); ++slot) {
+				search.visited[slot] = 1;
+			}
+			const nav::CorridorWidths widths = nav::corridor::storedWidths(AtApex{apex}, search, triangle, corner, kWidest);
+			ASSERT_TRUE(nav::storesCorridorWidths(at, corner, widths)) << "triangle " << triangle << " corner " << corner;
+		}
+	}
+}
 
 // Too wide a width puts a walker through a wall, and too narrow shuts a gap it fits.
 TEST(GlobeCorridorWidths, AreWhatAMeasurementGives) {

@@ -34,7 +34,7 @@ namespace assets::testing {
 	inline ChunkPlacementContext contextOn(
 		const std::shared_ptr<const world::PlanetGround>& planet, const PlacementExecutor& executor, world::ChunkCoordinate chunk, std::uint64_t worldSeed
 	) {
-		const world::SurfaceFieldParams field = world::defaultSurfaceFieldParams(worldSeed);
+		const world::SurfaceFieldParams field = world::defaultSurfaceFieldParams();
 		return {
 			.coord = chunk,
 			.worldSeed = worldSeed,

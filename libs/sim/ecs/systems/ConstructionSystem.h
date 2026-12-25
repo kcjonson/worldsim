@@ -153,9 +153,6 @@ namespace ecs {
 			ground = chunkGround;
 		}
 
-		/// Debug: count of blueprints the system is actively driving this tick.
-		[[nodiscard]] size_t getActiveBlueprintCount() const { return m_activeBlueprintCount; }
-
 		/// DEV/TEST ONLY. When on, every committed blueprint is driven straight to Built
 		/// each tick (materials credited, work completed, phase flipped) without any
 		/// colonist clear/haul/build. Inert when off: normal play is untouched and
@@ -403,8 +400,6 @@ namespace ecs {
 		// blueprint can't be removed, so it re-enters the no-work branch every tick; this throttles
 		// the warning to once per entity (headless/test contexts where no callback is wired).
 		std::unordered_set<EntityID> m_warnedNoDeconstructCallback;
-
-		size_t m_activeBlueprintCount = 0;
 
 		// The topology version and wallSidesInputs() the wall umbrellas' sides were last worked out at.
 		std::uint64_t wallSidesVersion = 0;

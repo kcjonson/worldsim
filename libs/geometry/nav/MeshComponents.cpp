@@ -1,7 +1,5 @@
 #include "MeshComponents.h"
 
-#include "PatchableMesh.h"
-
 #include <algorithm>
 #include <cassert>
 #include <numeric>

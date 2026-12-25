@@ -1,7 +1,7 @@
 # Scenario 29: Crafting dialog
 
 **Status:** ready  
-**Last verified:** 2026-12-23, steps 1 to 5, 7 to 9, and 12 to 15, with the game paused but for 8 and 9; 2026-12-22, 16 to 25; 6, 10, and 11 2026-12-03
+**Last verified:** 2026-12-25, on the round planet, steps 1 to 20, and 25 at speed 1. 2026-12-23, steps 1 to 5, 7 to 9, and 12 to 15, with the game paused but for 8 and 9; 2026-12-22, 16 to 25; 6, 10, and 11 2026-12-03
 
 The crafting dialog shows a recipe's work time in game time. A material known only through sources
 whose tool none of the colonists who know them has or could get reads as blocked with the tool's name, here
@@ -58,7 +58,7 @@ the window.
 22. The same again with the box 20 m off holding 8 Sticks: he fetches all 8 in one trip and cuts no bush.
 23. The same again with no bushes, 1 Stick in a box 8 m off, and 10 in a second box 40 m off the same way, teleporting Bob past both first so he has seen them: he takes the 1, goes straight on for 7 more, and carries all 8 in at once. Same at speed 3.
 24. Relaunch, no Crafting Area. Drop 10 loose Sticks about 80 m from Bob (`give?material=Stick&n=10&where=loose`), spawn four Woody Bushes about 8 m from him, show him both, then spawn a box at his side and give it a Stick minimum of 8 and no maximum (`storage?at=<X>,<Y>&item=Stick&priority=High&min=8&max=0`): he cuts the bushes and carries in at least 8 before he goes near the loose Sticks.
-25. Relaunch and pause. With `<X>`,`<Y>` where Bob stands, drop Wood in three places (`give?material=Wood&n=<count>&where=loose&at=...`): 5 at `<X-36>,<Y-24>`, 4 at `<X+49>,<Y-53>`, and 1 at `<X-28>,<Y+1>` (move a pile a few metres if `ground` reads it not `valid`). Add a second colonist (`colonist?at=...&n=1&name=Ann`), teleport both past each pile so they have seen it, then put Bob at `<X+1>,<Y-2>` and Ann at `<X+16>,<Y-24>`. Spawn a box at `<X>,<Y>` with `storage?at=<X>,<Y>&item=Wood&priority=High&min=5&max=16` and resume: once done with any food gathering, one goes for the 5 and the other for the 4, neither turns round on the way, and the lone Wood is added after a pickup or fetched later. Same at speed 3.
+25. Relaunch and pause. With `<X>`,`<Y>` where Bob stands, drop Wood in three places (`give?material=Wood&n=<count>&where=loose&at=...`): 5 at `<X-36>,<Y-24>`, 4 at `<X+49>,<Y+53>`, and 1 at `<X-28>,<Y+1>` (move a pile a few metres if `ground` reads it not `valid`). Add a second colonist (`colonist?at=...&n=1&name=Ann`), teleport both past each pile so they have seen it, then put Bob at `<X+1>,<Y-2>` and Ann at `<X+16>,<Y+24>`. Spawn a box at `<X>,<Y>` with `storage?at=<X>,<Y>&item=Wood&priority=High&min=5&max=16` and resume: once done with any food gathering, one goes for the 5 and the other for the 4, neither turns round on the way, and the lone Wood is added after a pickup or fetched later. Same at speed 3.
 26. Exit the game (`curl.exe "http://127.0.0.1:<PORT>/api/control?action=exit"`).
 
 ---

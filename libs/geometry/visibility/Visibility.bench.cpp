@@ -1,5 +1,4 @@
-// computeVisibilityPolygon's cost in a base (player-visibility.md 6.8): the eight rooms of the
-// geometry bench's base (SeenRecord.bench.cpp), 3,000 viewpoints in and round it, on open floor,
+// computeVisibilityPolygon's cost in a building (player-visibility.md 6.8): eight rooms, 3,000 viewpoints in and round it, on open floor,
 // a few millimetres off wall corners and in doorways, each built at vision's radius, 30 m sight plus
 // its 0.5 m rebuild step, against every wall face of the building. A hash of every ring is printed so
 // two builds of the construction can be checked for the same output. The second row takes the same

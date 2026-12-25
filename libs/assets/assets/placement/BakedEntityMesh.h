@@ -24,7 +24,7 @@ namespace assets {
 
 /// Only statics of a def that routes short (FloraRouting.h) are baked. They can stop
 /// rendering as geometry once blades shrink below ~kImpostorCutoffPx on screen; the
-/// rasterized grass tile texture carries the appearance at that distance, keeping
+/// ground texture carries the appearance at that distance, keeping
 /// far-zoom triangle count independent of grass density. Tall occluders
 /// (PlacedEntity::isTallOccluder) are excluded from the bake and drawn live in the
 /// Y-sorted upright stream (WorldDepthSort) so they interleave with colonists by

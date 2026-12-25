@@ -157,26 +157,6 @@ TEST(SpatialIndexTests, HasNearbyReturnsFalseOnEmpty) {
 }
 
 // ============================================================================
-// HasNearbyGroup Tests
-// ============================================================================
-
-TEST(SpatialIndexTests, HasNearbyGroupReturnsTrueWhenMemberPresent) {
-	SpatialIndex index;
-	index.insert(placed("Oak", 5.0F, 0.0F));
-
-	std::unordered_set<std::string> trees = {"Oak", "Pine"};
-	EXPECT_TRUE(index.hasNearbyGroup(at(0.0F, 0.0F), 10.0F, trees));
-}
-
-TEST(SpatialIndexTests, HasNearbyGroupReturnsFalseWhenNoMember) {
-	SpatialIndex index;
-	index.insert(placed("Flower", 5.0F, 0.0F));
-
-	std::unordered_set<std::string> trees = {"Oak", "Pine"};
-	EXPECT_FALSE(index.hasNearbyGroup(at(0.0F, 0.0F), 10.0F, trees));
-}
-
-// ============================================================================
 // Cell Size Tests
 // ============================================================================
 

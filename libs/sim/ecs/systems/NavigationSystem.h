@@ -227,7 +227,7 @@ class NavigationSystem : public ISystem {
 	// is neither water nor a placed obstacle (as meshed); any wall face reads open. False off meshed
 	// ground. A placed obstacle no mover has meshed does not block it. Validity is owned by the runtime
 	// nav mesh; neither the 3D world source nor the placement data is consulted. This is the ONE
-	// predicate every world-positioning path goes through; do not reintroduce ad-hoc terrain/isWaterAt
+	// predicate every world-positioning path goes through; do not reintroduce ad-hoc terrain
 	// checks elsewhere.
 	[[nodiscard]] bool isValidPosition(world::WorldPoint point) const;
 

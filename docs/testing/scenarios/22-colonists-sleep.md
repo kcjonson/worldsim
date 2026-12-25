@@ -1,7 +1,7 @@
 # Scenario 22: Colonists sleep
 
 **Status:** ready  
-**Last verified:** 2026-12-11 (steps 1 to 24); step 66 and steps 68 to 81 on 2026-12-23 (RelWithDebInfo)
+**Last verified:** 2026-12-25 on the round planet, steps 1 to 62, 68 to 74 (one more night in 70), and 76. 2026-12-11 (steps 1 to 24); step 66 and steps 68 to 81 on 2026-12-23 (RelWithDebInfo)
 
 A tired colonist with no bed sleeps on the ground where he stands, his Energy rises steadily through
 the night while his other needs fall at half speed, and a critical need wakes him with what he has
@@ -25,7 +25,8 @@ A colonist with a pack or armour on takes them off first (scenario 51), one game
 
 Read the log with a bounded request, `curl.exe -m 3 http://127.0.0.1:<PORT>/stream/logs`, soon after
 the step that causes the line (it starts 1000 entries back). An `[AI]` line ends with the target
-point `(x, y)`; read that, not the arrow or the `(tier N, score N)` part before it.
+point, `→ chunk <band>,<number> + (x, y)`, metres from that chunk's middle (`ground` takes it as `x,y@chunk:<band>,<number>`);
+read that, not the `(tier N, score N)` part before it.
 
 ---
 
@@ -37,7 +38,7 @@ point `(x, y)`; read that, not the arrow or the `(tier N, score N)` part before 
 4. Set Bob's Energy to 25 (`/api/dev/need?colonist=<id>&need=Energy&value=25`).
 5. Resume (`/api/control?action=resume`): Bob's `action` turns `human/sleep`, at once or when the action he was in ends (a fresh Bob is often mid-`Harvest`, which a need that isn't critical doesn't interrupt).
 6. Read the log: an `[AI]` line for Bob reads "Energy at 24% (using ground)" or "Energy at 25% (using ground)".
-7. In that line, the final `(x, y)` is his own position.
+7. That line's final point is his own position.
 8. Read the log again: an `[Action]` line reads "Started human/sleep action (28800.0s duration)".
 9. Set `time?speed=3`.
 10. Read Bob about 20 s later: `action` still `human/sleep` and `x, y` unchanged.
@@ -80,7 +81,7 @@ The setup runs hours of game time at speed 3 (the bed is 50 game minutes of work
 40. Open Production and click Crafting Area, then open it again and click Sleeping Spot: `what=placement` reads `placing`, `def` `SleepingSpot`.
 41. Click open ground about 20 m from the bed: `what=placement` lists a `SleepingSpot` at once, with no crate and no colonist work.
 42. Set `time?speed=3` for the sleeps that follow.
-43. Teleport Bob to stand 2 m from the bed's front (`/api/dev/teleport?colonist=<id>&to=<x>,<y>`).
+43. Teleport Bob to stand 2 m from the bed's front, its south side (`/api/dev/teleport?colonist=<id>&to=<x>,<y>`).
 44. Set his Energy to 25: his task's `workTarget` is the bed's position.
 45. Read Bob: `action` is `human/sleep`, standing in the strip along the bed's front.
 46. Read the log once the 8 game hours are up: "Completed human/sleep action (restored 70.0%)".
@@ -110,7 +111,7 @@ The setup runs hours of game time at speed 3 (the bed is 50 game minutes of work
 70. Two more nights the same way, the other needs set to 95 before each: A's and B's owners sleep in their own beds, the third in C, and nothing about the beds changes.
 71. `time?speed=0`. Click A: the panel's Owner row names its owner. Its menu lists Shared, Communal, and the three colonists. Pick Communal: the row reads "Communal", and in `what=placement` A has no owner.
 72. Pick B's owner in A's menu: A is theirs, and B is shared.
-73. Pick Cy in B's menu, then press Move: the crate's Owner row still reads "Cy". Place it 40 m off; when it is set up it is still Cy's.
+73. Pick Cy in B's menu, then press Move: the crate's Owner row still reads "Cy". Place it 40 m south (north is over the river); when it is set up it is still Cy's.
 74. Set Cy's Energy to 25 and run: Cy walks past C to B, 40 m off.
 75. Put a pack on Cy (`/api/dev/wear?colonist=<Cy>&garment=Backpack`), set Cy's Energy to 25 again, and at `time?speed=1` give B to Bob while Cy walks to it or reads `lay_gear_by` beside it (`/api/dev/owner?thing=<B>&colonist=<Bob>`): Cy sleeps in C, and B is Bob's.
 76. Give B back to Cy, then `/api/dev/kill?colonist=<Cy>`: B is shared.

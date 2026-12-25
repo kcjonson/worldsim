@@ -3,7 +3,7 @@
 **Status:** Draft (planned, not implemented)
 **Created:** 2026-11-17
 **Epic:** Lakes and rivers that follow the water budget (see Specboard)
-**Related:** [generation-phases.md](../design/features/world-generation/generation-phases.md) phase 5C, [continental-margins.md](./continental-margins.md), `libs/worldgen/worldgen/sampling/RiverNetwork2D.h`, `PondNetwork2D.h`, `stages/DrainageRouting.h`
+**Related:** [generation-phases.md](../design/features/world-generation/generation-phases.md) phase 5C, [continental-margins.md](./continental-margins.md), `libs/worldgen/worldgen/globe/PlanetWater.h`, `stages/DrainageRouting.h`
 
 ## Problem
 
@@ -44,7 +44,7 @@ A below-sea-level basin separated from the ocean by a sill that is both shallow 
 
 ### 4. Channel width from discharge
 
-At landing scale (`RiverNetwork2D`), channel width is proportional to the square root of discharge (the standard hydraulic geometry exponent), with the coefficient chosen so the quickstart planet's main river keeps its current width. With the seasonal climate epic, width is set by bankfull (high-sample) discharge and the drawn water level by the current date's discharge.
+On the ground (`PlanetWater`), channel width is proportional to the square root of discharge (the standard hydraulic geometry exponent), with the coefficient chosen so the quickstart planet's main river keeps its current width. With the seasonal climate epic, width is set by bankfull (high-sample) discharge and the drawn water level by the current date's discharge.
 
 ### 5. River directness
 

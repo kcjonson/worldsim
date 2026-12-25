@@ -99,7 +99,6 @@ TEST_P(WorldCameraAt, TheVisibleGroundIsUnderTheScreensCorners) {
 	const GroundBox box = visible.boxFrom(at.origin);
 	EXPECT_LT(glm::length(box.low - corners[0]), 0.003);
 	EXPECT_LT(glm::length(box.size - glm::dvec2(80.0, 45.0)), 0.005);
-	EXPECT_LT(glm::length(box.centredSize() - glm::dvec2(80.0, 45.0)), 0.007);
 }
 
 // The point under a still pointer stops changing once a pan has eased out, whichever way the pan went.

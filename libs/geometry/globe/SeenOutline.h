@@ -9,7 +9,7 @@
 
 // Keeps the edge of the seen ground straight along a wall (docs/technical/world-coordinates.md section 6). Two looks work
 // out their hits along one wall in two frames, and rounded to places the hits lie up to a few millimetres aside of any one
-// line, so that each would stay a corner for good. On flat ground a wall along an axis has no such corners.
+// line, so that each would stay a corner for good.
 //
 // Every shape here goes once round zero, and `corners` are the seen ground's own, in the same frame.
 

@@ -67,8 +67,7 @@ namespace conditions {
 		/// where no engine is given (anywhere but a `<lowMood>`'s rows) checks this at load.
 		[[nodiscard]] std::optional<std::string> queryTermIn(const Condition& condition) const;
 
-		void			   freeze() { frozen = true; }
-		[[nodiscard]] bool isFrozen() const { return frozen; }
+		void freeze() { frozen = true; }
 
 		/// Parse an expression once, at load. Every error is reported here with its position, never later.
 		/// Refused before the freeze.

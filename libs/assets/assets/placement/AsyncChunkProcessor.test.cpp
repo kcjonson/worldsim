@@ -46,7 +46,7 @@ namespace {
 			  keeper(
 				  {.chunks = grassland()->chunks(),
 				   .make = [](world::ChunkCoordinate chunk) { return grassland()->make(chunk); },
-				   .field = world::defaultSurfaceFieldParams(worldSeed),
+				   .field = world::defaultSurfaceFieldParams(),
 				   .workers = 1}
 			  ) {
 			takeAgain();
@@ -63,7 +63,7 @@ namespace {
 		[[nodiscard]] bool isPlaced() const { return keeper.isPlaced(chunk, world::globe::GroundScope::All); }
 
 		[[nodiscard]] AsyncChunkProcessor::Args with(PlacementExecutor& executor) {
-			return {.ground = keeper, .planet = grassland(), .placement = executor, .worldSeed = seed, .field = world::defaultSurfaceFieldParams(seed)};
+			return {.ground = keeper, .planet = grassland(), .placement = executor, .worldSeed = seed, .field = world::defaultSurfaceFieldParams()};
 		}
 
 		const world::ChunkCoordinate chunk = world::test::origin().chunk();
@@ -376,7 +376,9 @@ TEST_F(AsyncChunkProcessorTests, ChunksLandAFewAtATimeAndInTheirTurn) {
 	}();
 	const world::ChunkCoordinate colonists = holdAt(-1200.0, world::HoldKind::Mover);
 	processor.update(0);
-	ASSERT_EQ(processor.pendingCount(), 4U);
+	for (const world::ChunkCoordinate chunk : {viewed[0], viewed[1], viewed[2], colonists}) {
+		ASSERT_TRUE(processor.isProcessing(chunk));
+	}
 	auto after = world.keeper.jobs().submit<int>(world::ChunkJobPriority::Hold, [] { return 0; });
 	after.wait();
 
