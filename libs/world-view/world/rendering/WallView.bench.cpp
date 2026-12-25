@@ -1,5 +1,6 @@
 // Wall view builds at the reference level (walls-with-height 7.7): one wall, a base like the town perf view's, one
-// room's rebuild, one wall of a block of rooms coming to another height step, and that block's view.
+// room's rebuild, a house a hair off square, one wall of a block of rooms coming to another height step, and that
+// block's view.
 
 #include "world/rendering/WallView.h"
 #include <construction/ConstructionPoints.test.h>
@@ -153,6 +154,24 @@ namespace {
 		countViews(state, {build});
 	}
 	BENCHMARK(oneRegionRebuild)->Unit(benchmark::kMicrosecond);
+
+	/// A house of 40 by 60 m turned a little off square, cut and built: its sides are cut each 2 mm they lean by. The turn
+	/// is in thousandths of a degree.
+	void houseNearSquare(benchmark::State& state) {
+		construction::ConstructionWorld	   world;
+		const double					   turn = static_cast<double>(state.range(0)) / 1000.0;
+		const std::array<Vec2i64, 4> corners = {turned(-20, -30, 0, 0, turn), turned(20, -30, 0, 0, turn), turned(20, 30, 0, 0, turn), turned(-20, 30, 0, 0, turn)};
+		for (std::size_t corner = 0; corner < corners.size(); ++corner) {
+			builtWall(world, corners[corner], corners[(corner + 1) % corners.size()]);
+		}
+		worldview::WallBuild build = buildOf(construction::wallGraphShapes(world, construction::piecesInReach(world, world::Frame::at(world::WorldPoint{})), setup().config.walls.taperFraction).front());
+		for (auto _ : state) {
+			build.strips = std::make_shared<const assets::StripCut>(worldview::wallStripCut(build.shape, setup().config));
+			benchmark::DoNotOptimize(worldview::buildWallView(build));
+		}
+		countViews(state, {build});
+	}
+	BENCHMARK(houseNearSquare)->Arg(0)->Arg(10)->Arg(100)->Arg(1000)->Unit(benchmark::kMicrosecond);
 
 	/// A block of `across` by `down` rooms 4 m square that share their walls: one connected graph of
 	/// across * (down + 1) + down * (across + 1) walls, one of them a blueprint. Returns the blueprint.
