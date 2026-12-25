@@ -231,6 +231,7 @@ namespace world {
 	}
 
 	std::uint32_t WorldGrid::cellInChunk(WorldPoint point, CellSize cellSize) const {
+		assert(point.isSomewhere() && "nowhere is in no cell");
 		const std::int64_t			 size = cellSize.nanometers();
 		const std::int64_t			 perSide = kPerChunk / size;
 		const WorldPoint::Nanometers place = point.nanometers();
@@ -330,6 +331,7 @@ namespace world {
 	}
 
 	WorldCell WorldGrid::cell(WorldPoint point, CellSize cellSize) const {
+		assert(point.isSomewhere() && "nowhere is in no cell");
 		const WorldPoint::Nanometers place = point.nanometers();
 		return {point.sheet(), floorDivide(place.x, cellSize.nanometers()), floorDivide(place.y, cellSize.nanometers())};
 	}

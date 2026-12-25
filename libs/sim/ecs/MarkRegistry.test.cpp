@@ -8,6 +8,7 @@
 
 #include <optional>
 #include <vector>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 namespace ecs::test {
 
@@ -31,6 +32,7 @@ namespace ecs::test {
 
 		static uint64_t buildRoot() {
 			GoalTask root;
+			root.destinationPosition = world::test::origin();
 			root.type = GoalType::Build;
 			root.owner = GoalOwner::ConstructionGoalSystem;
 			return GoalTaskRegistry::Get().createGoal(std::move(root));
