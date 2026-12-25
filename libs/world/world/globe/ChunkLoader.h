@@ -77,8 +77,12 @@ namespace world::globe {
 		void release(HoldId id);
 
 		// What these chunks are made of has changed: they are made again, by what `make` finds from now on, and one that failed
-		// for good is tried afresh. Those that aren't held are left out. Until all are made, `ground` has what it had, and new
-		// chunks wait for them, so that what it has of two neighbours always fits. One that can't be made keeps its old ground.
+		// for good is tried afresh. Those that aren't held are left out.
+		//
+		// What `ground` has of two neighbours always fits. So a chunk made again waits for each neighbour that still has old
+		// ground to be replaced, and through it for that one's own: all that hang together change in one update. New ground
+		// waits for such neighbours too. Nothing waits for a chunk further off. One that can't be made keeps its old ground, and
+		// is waited for until it has failed for good.
 		void remake(std::span<const ChunkName> names);
 
 		// What happened since the last update, the dropped ones first.
@@ -122,6 +126,7 @@ namespace world::globe {
 		// A chunk whose making throws is tried again after 30 updates and then 60. After that it stays unmade until nobody
 		// holds it. Each one that failed and is still held is here with what it last threw, those to be tried again too.
 		static constexpr int					kAttempts = 3;
+		static constexpr int					updatesToNextTry(int attempts) { return 30 << (attempts - 1); }
 		const std::map<ChunkName, std::string>& failures() const { return failed; }
 
 		std::size_t	 heldCount() const { return records.size() - orphans; }
@@ -154,7 +159,7 @@ namespace world::globe {
 			std::vector<Holder>							 holders; // empty only while a job nobody wants runs to its end
 			std::shared_ptr<const ChunkGround>			 ground;
 			std::uint64_t								 version = 0;
-			std::shared_ptr<const ChunkGround>			 next; // made, and waiting for those made again
+			std::shared_ptr<const ChunkGround>			 next; // made, and waiting for its neighbours
 			ChunkJob<std::shared_ptr<const ChunkGround>> job;
 			bool										 isStale = false; // what the job makes is no good any more
 			int											 attempts = 0;
@@ -179,7 +184,7 @@ namespace world::globe {
 		std::vector<HoldId>				 freeHolds;
 		std::map<ChunkName, Record>		 records;
 		std::set<ChunkName>				 unmade;   // of the records, or to be made again, but for those that failed for good
-		std::set<ChunkName>				 remaking; // of the made ones
+		std::set<ChunkName>				 remaking; // of the made ones, those whose `ground` is old and that have no `next` yet
 		std::vector<ChunkName>			 ready;	   // that have a `next`
 		std::map<ChunkName, std::string> failed;
 		std::size_t						 orphans = 0; // records with no holder

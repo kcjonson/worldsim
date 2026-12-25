@@ -135,6 +135,16 @@ TEST_P(BareKeeperTests, TheSimulationDoesNotSeeWhatOnlyTheCameraHolds) {
 	EXPECT_TRUE(simulated->take().empty());
 	EXPECT_EQ(namesOf(viewed->take(), Dropped), namesOf(ready, Ready));
 
+	// What it stands for can change too.
+	keeper.move(mover, ask(HoldKind::View));
+	keeper.update();
+	EXPECT_EQ(keeper.ground(name, GroundScope::Simulation), nullptr);
+	EXPECT_EQ(namesOf(simulated->take(), Dropped), namesOf(ready, Ready));
+	EXPECT_EQ(namesOf(viewed->take(), Ready), namesOf(ready, Ready));
+	keeper.move(mover, ask(HoldKind::Mover));
+	keeper.update();
+	EXPECT_EQ(namesOf(simulated->take(), Ready), namesOf(ready, Ready));
+
 	keeper.release(mover);
 	EXPECT_NE(keeper.ground(name, GroundScope::Simulation), nullptr); // until the update
 	keeper.update();

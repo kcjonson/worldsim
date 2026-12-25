@@ -98,7 +98,7 @@ namespace world::globe {
 		void finish();
 
 		// The rivers and ponds inside an outline have changed, as chunksNear takes one, and `make` finds the new ones already. All
-		// the ground they reach is made again on the workers, and changes in one update. Until then it is what it was.
+		// the ground they reach is made again on the workers, and neighbours change in one update. Until then it is what it was.
 		void remake(std::span<const geometry::globe::Place> outline);
 
 		// Null where there is none in that scope.

@@ -227,9 +227,7 @@ namespace world::globe {
 			}
 			takeJob(name, record);
 		}
-		if (remaking.empty()) {
-			handOver();
-		}
+		handOver();
 	}
 
 	void ChunkLoader::takeJob(ChunkName name, Record& record) {
@@ -241,7 +239,7 @@ namespace world::globe {
 			record.next = job.take();
 		} catch (const std::exception& error) {
 			++record.attempts;
-			record.updatesToWait = 30 << (record.attempts - 1);
+			record.updatesToWait = updatesToNextTry(record.attempts);
 			failed[name] = error.what();
 			LOG_ERROR(Engine, "Chunk %d, %d can't be made, attempt %d: %s", name.band, name.number, record.attempts, error.what());
 			if (record.attempts == kAttempts) {
@@ -259,8 +257,22 @@ namespace world::globe {
 	}
 
 	void ChunkLoader::handOver() {
+		if (ready.empty()) {
+			return;
+		}
+		const std::set<ChunkName> old = allChunks->reachedFrom(remaking, [this](ChunkName name) {
+			const auto record = records.find(name);
+			return record != records.end() && record->second.ground != nullptr && record->second.next != nullptr;
+		});
+		const auto				  isOld = [&old](ChunkName name) {
+			   return old.contains(name);
+		};
 		for (const ChunkName& name : std::exchange(ready, {})) {
 			Record& record = records.at(name);
+			if (!old.empty() && (isOld(name) || (record.ground == nullptr && std::ranges::any_of(allChunks->neighbours(name), isOld)))) {
+				ready.push_back(name);
+				continue;
+			}
 			if (record.ground == nullptr) {
 				news.made.push_back(name);
 				++madeNow;

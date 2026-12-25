@@ -8,8 +8,13 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdlib>
+#include <iterator>
+#include <map>
 #include <mutex>
 #include <numbers>
+#include <random>
+#include <set>
 #include <stdexcept>
 #include <thread>
 #include <vector>
@@ -59,6 +64,10 @@ namespace {
 		std::mutex			   guard;
 		std::vector<ChunkName> order; // in which they were made
 		std::atomic<bool>	   isBroken = false;
+		std::set<ChunkName>	   broken; // these alone
+
+		std::atomic<std::int64_t>		  changes = 0; // to the water so far. Each ground says how many it was made after
+		std::map<ChunkName, std::int64_t> finished;	   // what the last one made of each says
 
 		explicit Loading(std::int64_t radiusMillimeters)
 			: planet(radiusMillimeters) {}
@@ -70,11 +79,19 @@ namespace {
 				[this](ChunkName name) {
 					const std::lock_guard lock(guard);
 					order.push_back(name);
-					if (isBroken) {
+					const std::int64_t after = changes;
+					if (isBroken || broken.contains(name)) {
 						throw std::runtime_error("no ground");
 					}
 					const MeshWindow points = chunks->window(name);
-					return ChunkGround{.name = name, .points = points, .amounts = {}, .biomes = {points, points, {world::Biome::Ocean}}};
+					finished[name] = after;
+					return ChunkGround{
+						.name = name,
+						.points = points,
+						.amounts = {},
+						.biomes = {points, points, {world::Biome::Ocean}},
+						.noiseSamples = after,
+					};
 				},
 				workers
 			};
@@ -100,7 +117,39 @@ namespace {
 			loader.jobs().submit<int>(world::ChunkJobPriority::Hold, [] { return 0; }).wait();
 		}
 
+		// Everything given out so far is through, and taken in.
+		ChunkLoader::News updateAfterWorker() {
+			waitForWorker();
+			return loader.update();
+		}
+
 		Place middleOf(std::int32_t band, std::int32_t number) const { return chunks->frame({.band = band, .number = number}).origin(); }
+
+		std::int64_t groundAfter(ChunkName name) const {
+			const auto ground = loader.ground(name);
+			return ground == nullptr ? -1 : ground->noiseSamples;
+		}
+
+		void change(const std::vector<ChunkName>& names) {
+			++changes;
+			loader.remake(names);
+		}
+
+		void setBroken(std::set<ChunkName> names) {
+			const std::lock_guard lock(guard);
+			broken = std::move(names);
+		}
+
+		// Three in a row, all made, the first by a hold of its own. The third is no neighbour of the first.
+		const std::vector<ChunkName> row = {{.band = 20, .number = 5}, {.band = 20, .number = 6}, {.band = 20, .number = 7}};
+		ChunkLoader::HoldId			 holdRow() {
+			 const auto first = loader.hold(askAt(middleOf(20, 5), 1.0, 1.0));
+			 loader.hold(askAt(middleOf(20, 6), 1.0, 1.0));
+			 loader.hold(askAt(middleOf(20, 7), 1.0, 1.0));
+			 loader.finish();
+			 loader.update();
+			 return first;
+		}
 	};
 
 } // namespace
@@ -533,4 +582,341 @@ TEST_P(ChunkLoaderTests, AChunkThatCantBeMadeIsToldOf) {
 	hold = loader.hold(askAt(spot, 1.0, 1.0));
 	loader.finish();
 	EXPECT_NE(loader.ground(name), nullptr);
+}
+
+// One that can't be made again keeps back the ground beside it, and through that the ground beside that, until it is given up.
+TEST_F(ChunkLineTests, WhatHangsTogetherChangesInOneUpdateAndTheRestWaitsForNothing) {
+	holdRow();
+	setBroken({row.front()});
+	change(row);
+	const ChunkName beside{.band = 20, .number = 4};
+	const ChunkName besideTheLast{.band = 20, .number = 8};
+	const ChunkName far{.band = 26, .number = 5};
+	for (const ChunkName& name : {beside, besideTheLast, far}) {
+		loader.hold(askAt(middleOf(name.band, name.number), 1.0, 1.0));
+	}
+	int farUpdates = 0;
+	for (; loader.ground(far) == nullptr && farUpdates < 20; ++farUpdates) {
+		updateAfterWorker();
+	}
+	EXPECT_LE(farUpdates, 5);
+
+	int				  updates = 0;
+	ChunkLoader::News news;
+	for (; news.failed.empty() && updates < 200; ++updates) {
+		news = updateAfterWorker();
+		if (news.failed.empty()) {
+			ASSERT_EQ(groundAfter(row[1]), 0);
+			ASSERT_EQ(groundAfter(row[2]), 0);
+			ASSERT_EQ(loader.ground(beside), nullptr);
+			ASSERT_EQ(loader.ground(besideTheLast), nullptr);
+		}
+	}
+	EXPECT_EQ(news.failed, std::vector<ChunkName>{row.front()});
+	EXPECT_EQ(news.remade.size(), 2U);
+	EXPECT_EQ(news.made.size(), 2U);
+	EXPECT_EQ(groundAfter(row[0]), 0);
+	EXPECT_EQ(groundAfter(row[1]), 1);
+	EXPECT_EQ(groundAfter(row[2]), 1);
+}
+
+TEST_F(ChunkLineTests, ARemakeInEveryUpdateHoldsUpNothingFarOff) {
+	holdRow();
+	const ChunkName far{.band = 26, .number = 5};
+	loader.hold(askAt(middleOf(far.band, far.number), 1.0, 1.0));
+	int updates = 0;
+	for (; loader.ground(far) == nullptr && updates < 100; ++updates) {
+		change(row);
+		updateAfterWorker();
+	}
+	EXPECT_LE(updates, 10);
+}
+
+// Its neighbours are made and wait for it, and nobody holds it any more.
+TEST_F(ChunkLineTests, OneLetGoWhileItIsMadeAgainKeepsNothingWaiting) {
+	const auto first = holdRow();
+	setBroken({row.front()});
+	change(row);
+	for (int updates = 0; updates < 6; ++updates) {
+		updateAfterWorker();
+	}
+	ASSERT_EQ(groundAfter(row[1]), 0);
+	loader.release(first);
+	const ChunkLoader::News news = updateAfterWorker();
+	EXPECT_EQ(news.dropped, std::vector<ChunkName>{row.front()});
+	EXPECT_EQ(news.remade.size(), 2U);
+	EXPECT_EQ(groundAfter(row[1]), 1);
+	EXPECT_EQ(groundAfter(row[2]), 1);
+}
+
+// This time it is the one let go that is made and waits.
+TEST_F(ChunkLineTests, OneLetGoWhileItWaitsForItsNeighboursIsGone) {
+	const auto first = holdRow();
+	setBroken({row[1]});
+	change(row);
+	for (int updates = 0; updates < 6; ++updates) {
+		updateAfterWorker();
+	}
+	loader.release(first);
+	setBroken({});
+	loader.finish();
+	const ChunkLoader::News news = loader.update();
+	EXPECT_EQ(news.dropped, std::vector<ChunkName>{row.front()});
+	EXPECT_EQ(news.remade.size(), 2U);
+	EXPECT_EQ(loader.ground(row.front()), nullptr);
+	EXPECT_EQ(loader.madeCount(), 2U);
+}
+
+TEST_F(ChunkLineTests, OneLetGoWhileTheWorkerMakesItAgainIsDroppedAtOnce) {
+	const auto first = holdRow();
+	{
+		const std::lock_guard lock(guard); // the worker stands at it
+		change({row.front()});
+		loader.update();
+		while (loader.jobs().queuedCount() > 0) {
+			std::this_thread::yield();
+		}
+		loader.release(first);
+		EXPECT_EQ(loader.ground(row.front()), nullptr);
+		EXPECT_EQ(loader.update().dropped, std::vector<ChunkName>{row.front()});
+	}
+	EXPECT_TRUE(updateAfterWorker().made.empty());
+}
+
+TEST_F(ChunkLineTests, OneThatWaitsWhenItChangesOnceMoreIsMadeOnceMore) {
+	holdRow();
+	setBroken({row.front()});
+	change(row);
+	for (int updates = 0; updates < 6; ++updates) {
+		updateAfterWorker();
+	}
+	change(row);
+	setBroken({});
+	loader.finish();
+	EXPECT_EQ(loader.update().remade.size(), row.size());
+	for (const ChunkName& name : row) {
+		EXPECT_EQ(groundAfter(name), 2);
+	}
+}
+
+TEST_F(ChunkLineTests, OneMadeAgainAndLetGoBeforeTheUpdateIsOnlyDropped) {
+	const auto first = holdRow();
+	change(row);
+	loader.finish();
+	loader.release(first);
+	const ChunkLoader::News news = loader.update();
+	EXPECT_EQ(news.dropped, std::vector<ChunkName>{row.front()});
+	EXPECT_EQ(std::set<ChunkName>(news.remade.begin(), news.remade.end()), (std::set<ChunkName>{row[1], row[2]}));
+}
+
+// Whoever comes and goes, changes ground, and breaks it, two neighbours never differ about a change that both had. In the end all
+// is as new as it should be. With one worker it is known what is made, and all that has nothing old to wait for is there.
+TEST_P(ChunkLoaderTests, WhateverHappensNeighboursFitAndNothingIsLostOrLate) {
+	const char* const more = std::getenv("WORLDSIM_LOADER_RUNS");
+	const int		  runs = more == nullptr ? 36 : std::atoi(more);
+	std::mt19937_64	  random(1724);
+	const auto		  upTo = [&](std::uint64_t most) {
+		   return random() % most;
+	};
+	const std::vector<Place> places = spots(planet);
+	std::size_t				 waited = 0;
+	std::size_t				 newWaited = 0;
+	std::size_t				 givenUpOnce = 0;
+	for (int run = 0; run < runs; ++run) {
+		SCOPED_TRACE(run);
+		const std::size_t workers = 1 + static_cast<std::size_t>(run % 3);
+		const Frame		  frame(planet, places[static_cast<std::size_t>(run) % places.size()]);
+		changes = 0;
+		order.clear();
+		finished.clear();
+		broken.clear();
+		ChunkLoader						  loader = makeLoader(workers);
+		std::vector<ChunkLoader::HoldId>  held;
+		std::vector<std::set<ChunkName>>  reached(1); // by each change
+		std::map<ChunkName, std::int64_t> shown;	  // what each one's ground was made after
+		std::set<ChunkName>				  givenUp;
+		std::set<ChunkName>				  behind; // that were given up, and have old ground from then until they are made again
+		const auto						  lastChange = [&](ChunkName name) {
+			   std::int64_t last = static_cast<std::int64_t>(reached.size()) - 1;
+			   while (last > 0 && !reached[static_cast<std::size_t>(last)].contains(name)) {
+				   --last;
+			   }
+			   return last;
+		};
+		const auto isHeld = [&](ChunkName name) {
+			return loader.isHeldBy(name, HoldKind::View) || loader.isHeldByOtherThan(name, HoldKind::View);
+		};
+		// `finished` has only what the loader does if nothing is half made when chunks are given up or change.
+		const auto waitForTheOne = [&] {
+			if (workers == 1) {
+				loader.jobs().submit<int>(world::ChunkJobPriority::Hold, [] { return 0; }).wait();
+			}
+		};
+		const auto letGo = [&](const auto& release) {
+			waitForTheOne();
+			release();
+			const std::lock_guard lock(guard);
+			std::erase_if(finished, [&](const auto& entry) { return !isHeld(entry.first); });
+		};
+		const auto ask = [&] {
+			const glm::dvec2 at(static_cast<double>(upTo(5000)) - 2500.0, static_cast<double>(upTo(5000)) - 2500.0);
+			const double	 take = static_cast<double>(upTo(500));
+			return askAt(frame.toPlace(at), take, take + static_cast<double>(upTo(300)), upTo(2) == 0 ? HoldKind::View : HoldKind::Mover);
+		};
+		const auto look = [&](const ChunkLoader::News& news) {
+			for (const ChunkName& name : news.dropped) {
+				ASSERT_EQ(shown.erase(name), 1U);
+				behind.erase(name);
+				ASSERT_EQ(std::ranges::count(news.remade, name), 0);
+			}
+			for (const ChunkName& name : news.made) {
+				ASSERT_TRUE(shown.emplace(name, 0).second);
+			}
+			for (const ChunkName& name : news.remade) {
+				ASSERT_TRUE(shown.contains(name));
+			}
+			for (const ChunkName& name : news.failed) {
+				givenUp.insert(name);
+				behind.insert(name);
+				++givenUpOnce;
+			}
+			ASSERT_EQ(shown.size(), loader.madeCount());
+			for (auto& [name, after] : shown) {
+				const auto ground = loader.ground(name);
+				ASSERT_NE(ground, nullptr);
+				ASSERT_GE(ground->noiseSamples, after);
+				if (ground->noiseSamples > after) {
+					behind.erase(name);
+				}
+				after = ground->noiseSamples;
+			}
+			for (const auto& [name, after] : shown) {
+				for (const ChunkName& beside : chunks->neighbours(name)) {
+					const auto other = shown.find(beside);
+					if (other == shown.end() || behind.contains(name) || behind.contains(beside)) {
+						continue;
+					}
+					for (std::int64_t change = after + 1; change <= other->second; ++change) {
+						const std::set<ChunkName>& those = reached[static_cast<std::size_t>(change)];
+						ASSERT_FALSE(those.contains(name) && those.contains(beside)) << change;
+					}
+				}
+			}
+		};
+		for (int step = 0; step < 60; ++step) {
+			for (std::uint64_t doings = upTo(4); doings > 0; --doings) {
+				const std::size_t one = held.empty() ? 0 : upTo(held.size());
+				switch (upTo(7)) {
+					case 0:
+					case 1:
+						if (held.size() < 6) {
+							held.push_back(loader.hold(ask()));
+						}
+						break;
+					case 2:
+						if (!held.empty()) {
+							letGo([&] { loader.release(held[one]); });
+							held.erase(held.begin() + static_cast<std::ptrdiff_t>(one));
+						}
+						break;
+					case 3:
+						if (!held.empty()) {
+							letGo([&] { loader.move(held[one], ask()); });
+						}
+						break;
+					case 4: {
+						const std::lock_guard lock(guard);
+						broken.clear();
+						if (upTo(2) == 0 && !shown.empty()) {
+							broken.insert(std::next(shown.begin(), static_cast<std::ptrdiff_t>(upTo(shown.size())))->first);
+						}
+						break;
+					}
+					case 5:
+						if (upTo(4) == 0) {
+							loader.finish(); // what is broken is given up
+							for (const auto& [name, why] : loader.failures()) {
+								givenUp.insert(name);
+								behind.insert(name);
+							}
+						}
+						break;
+					default:
+						if (!shown.empty()) {
+							const ChunkName middle = std::next(shown.begin(), static_cast<std::ptrdiff_t>(upTo(shown.size())))->first;
+							std::vector<ChunkName> names{middle};
+							for (const ChunkName& beside : chunks->neighbours(middle)) {
+								if (upTo(3) > 0) {
+									names.push_back(beside);
+								}
+							}
+							reached.emplace_back(names.begin(), names.end());
+							waitForTheOne();
+							++changes;
+							loader.remake(names);
+							for (const ChunkName& name : names) {
+								givenUp.erase(name);
+							}
+						}
+				}
+			}
+			waitForTheOne();
+			std::map<ChunkName, std::int64_t> isMade;
+			{
+				const std::lock_guard lock(guard);
+				isMade = finished;
+			}
+			const ChunkLoader::News news = loader.update();
+			ASSERT_NO_FATAL_FAILURE(look(news));
+			std::erase_if(givenUp, [&](ChunkName name) { return !loader.failures().contains(name); });
+			if (workers != 1) {
+				continue;
+			}
+			const auto isNew = [&](ChunkName name) {
+				const auto made = isMade.find(name);
+				return made != isMade.end() && made->second >= lastChange(name);
+			};
+			const auto isOld = [&](ChunkName name) {
+				const auto there = shown.find(name);
+				return there != shown.end() && there->second < lastChange(name) && !givenUp.contains(name);
+			};
+			std::set<ChunkName> notMade;
+			for (const auto& [name, after] : shown) {
+				if (isOld(name) && !isNew(name)) {
+					notMade.insert(name);
+				}
+			}
+			const std::set<ChunkName> waiting = chunks->reachedFrom(notMade, isOld);
+			for (const auto& [name, after] : shown) {
+				ASSERT_TRUE(!isOld(name) || waiting.contains(name)) << name.band << ", " << name.number << " at " << step;
+				waited += isOld(name) && isNew(name) ? 1 : 0;
+			}
+			for (const auto& [name, after] : isMade) {
+				if (isHeld(name) && !shown.contains(name) && isNew(name)) {
+					const std::vector<ChunkName> beside = chunks->neighbours(name);
+					ASSERT_TRUE(std::ranges::any_of(beside, [&](ChunkName other) { return waiting.contains(other); }))
+						<< name.band << ", " << name.number << " at " << step;
+					++newWaited;
+				}
+			}
+		}
+		{
+			const std::lock_guard lock(guard);
+			broken.clear();
+		}
+		loader.finish();
+		ASSERT_NO_FATAL_FAILURE(look(loader.update()));
+		EXPECT_EQ(loader.unmadeCount(), 0U);
+		std::erase_if(givenUp, [&](ChunkName name) { return !loader.failures().contains(name); });
+		EXPECT_EQ(
+			shown.size() + static_cast<std::size_t>(std::ranges::count_if(givenUp, [&](ChunkName name) { return !shown.contains(name); })),
+			loader.heldCount()
+		);
+		for (const auto& [name, after] : shown) {
+			EXPECT_TRUE(after >= lastChange(name) || givenUp.contains(name));
+		}
+	}
+	EXPECT_GT(waited, 0U);
+	EXPECT_GT(newWaited, 0U);
+	EXPECT_GT(givenUpOnce, 0U);
 }
