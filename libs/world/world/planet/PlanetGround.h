@@ -19,6 +19,7 @@ namespace world {
 		// What the chunk's ground is made with.
 		worldgen::globe::WaterNear waterNear(globe::ChunkName name) const;
 		globe::ChunkGround		   make(globe::ChunkName name) const;
+		globe::ChunkWater		   makeWater(globe::ChunkName name) const; // make's, and nothing else
 
 		const std::shared_ptr<const globe::GroundChunks>& chunks() const { return allChunks; }
 		const worldgen::globe::PlanetBiomes&			  biomes() const { return planetBiomes; }

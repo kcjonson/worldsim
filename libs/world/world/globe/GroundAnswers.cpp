@@ -85,9 +85,7 @@ namespace world::globe {
 	}
 
 	std::optional<Biome> GroundAnswers::biomeAt(const Place& place) const {
-		const MeshTriangle triangle = meshTriangleAt(mesh, glm::dvec3(directionOf(place)));
-		const auto		   nearest = std::ranges::max_element(triangle.weights) - triangle.weights.begin();
-		const MeshPoint&   point = triangle.points[static_cast<std::size_t>(nearest)];
+		const MeshPoint point = nearestMeshPoint(mesh, glm::dvec3(directionOf(place)));
 		if (!ground.biomes.has(point)) {
 			return std::nullopt;
 		}
