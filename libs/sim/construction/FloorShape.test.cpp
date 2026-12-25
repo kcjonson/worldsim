@@ -66,7 +66,7 @@ namespace {
 	}
 
 	FoundationId place(ConstructionWorld& world, const Ring& ring, FoundationState state = FoundationState::Built, const std::string& material = "Wood") {
-		const construction::CommitResult result = world.commitFoundation(construction::test::points(ring), material);
+		const construction::CommitResult result = world.commitFoundation(construction::test::drawing::landingFrame(), ring, material);
 		EXPECT_TRUE(result.ok());
 		world.setState(result.id, state);
 		return result.id;
@@ -78,7 +78,7 @@ namespace {
 			ConstructionWorld world;
 			place(world, box(0, 0, 4000, 6000));
 			place(world, box(4000, 3000, 8000, 9000));
-			const std::vector<FloorGroup> groups = construction::floorGroups(world, construction::piecesInReach(world, construction::test::landingFrame()), kFaceReachMm);
+			const std::vector<FloorGroup> groups = construction::floorGroups(world, construction::piecesInReach(world, construction::test::drawing::landingFrame()), kFaceReachMm);
 			ASSERT_EQ(groups.size(), 1U);
 			EXPECT_EQ(groups[0].members.size(), 2U);
 			ASSERT_EQ(groups[0].floor.size(), 1U);
@@ -94,7 +94,7 @@ namespace {
 			ConstructionWorld world;
 			place(world, {{0, 0}, {4000, 3000}, {0, 3000}});
 			place(world, {{1001, 750}, {3001, 750}, {3001, 2250}});
-			const std::vector<FloorGroup> groups = construction::floorGroups(world, construction::piecesInReach(world, construction::test::landingFrame()), kFaceReachMm);
+			const std::vector<FloorGroup> groups = construction::floorGroups(world, construction::piecesInReach(world, construction::test::drawing::landingFrame()), kFaceReachMm);
 			ASSERT_EQ(groups.size(), 1U);
 			ASSERT_EQ(groups[0].floor.size(), 1U) << "no sliver between them splits the floor";
 			EXPECT_TRUE(groups[0].floor[0].holes.empty());
@@ -106,7 +106,7 @@ namespace {
 			place(world, box(0, 0, 4000, 4000));
 			place(world, box(5000, 0, 9000, 4000));
 			place(world, box(0, 4000, 4000, 8000), FoundationState::Blueprint);
-			const std::vector<FloorGroup> groups = construction::floorGroups(world, construction::piecesInReach(world, construction::test::landingFrame()), kFaceReachMm);
+			const std::vector<FloorGroup> groups = construction::floorGroups(world, construction::piecesInReach(world, construction::test::drawing::landingFrame()), kFaceReachMm);
 			ASSERT_EQ(groups.size(), 2U);
 			EXPECT_EQ(groups[0].members.size(), 1U);
 			EXPECT_EQ(groups[1].members.size(), 1U);
@@ -125,10 +125,10 @@ namespace {
 		place(world, first);
 		// The pair is still one the player may place: the corner touches, so it is no sliver.
 		const assets::ConstraintConfig			   constraints;
-		const construction::ConstructionValidator validator(constraints, world, construction::test::landingFrame());
+		const construction::ConstructionValidator validator(constraints, world, construction::test::drawing::landingFrame());
 		EXPECT_TRUE(validator.validateRing(construction::snap_test::stored({{4.0F, 4.0F}, {8.0F, 4.0F}, {8.0F, 8.0F}, {4.0F, 8.0F}}), "Wood").ok());
 		place(world, second);
-		EXPECT_EQ(construction::floorGroups(world, construction::piecesInReach(world, construction::test::landingFrame()), kFaceReachMm).size(), 2U);
+		EXPECT_EQ(construction::floorGroups(world, construction::piecesInReach(world, construction::test::drawing::landingFrame()), kFaceReachMm).size(), 2U);
 	}
 
 	TEST(FloorShape, RingsTouchNeedsASharedStretch) {
@@ -150,7 +150,7 @@ namespace {
 		for (const Ring& ring : rings) {
 			place(world, ring, FoundationState::Built, &ring == &rings.back() ? "Stone" : "Wood");
 		}
-		const std::vector<FloorGroup> groups = construction::floorGroups(world, construction::piecesInReach(world, construction::test::landingFrame()), kFaceReachMm);
+		const std::vector<FloorGroup> groups = construction::floorGroups(world, construction::piecesInReach(world, construction::test::drawing::landingFrame()), kFaceReachMm);
 		ASSERT_EQ(groups.size(), 1U);
 		EXPECT_EQ(groups[0].members.size(), 4U);
 		ASSERT_EQ(groups[0].floor.size(), 1U);
@@ -171,16 +171,16 @@ namespace {
 		ConstructionWorld world;
 		const FoundationId north = place(world, box(0, 0, 4000, 4000));
 		const FoundationId south = place(world, box(0, 4060, 4000, 8000));
-		const std::vector<FloorGroup> groups = construction::floorGroups(world, construction::piecesInReach(world, construction::test::landingFrame()), kFaceReachMm);
+		const std::vector<FloorGroup> groups = construction::floorGroups(world, construction::piecesInReach(world, construction::test::drawing::landingFrame()), kFaceReachMm);
 		ASSERT_EQ(groups.size(), 2U);
 		EXPECT_EQ(groups[0].members[0].id, north);
 		ASSERT_EQ(groups[0].neighbours.size(), 1U);
-		EXPECT_EQ(groups[0].neighbours[0], construction::test::millimeters(world.get(south)->ring));
+		EXPECT_EQ(groups[0].neighbours[0], world.get(south)->ringMillimeters);
 		ASSERT_EQ(groups[1].neighbours.size(), 1U);
 		// A neighbour's ring is in the group's hash: the group is built again when the neighbour goes.
 		const std::uint64_t hash = groups[0].shapeHash;
 		world.removeFoundation(south);
-		const std::vector<FloorGroup> alone = construction::floorGroups(world, construction::piecesInReach(world, construction::test::landingFrame()), kFaceReachMm);
+		const std::vector<FloorGroup> alone = construction::floorGroups(world, construction::piecesInReach(world, construction::test::drawing::landingFrame()), kFaceReachMm);
 		ASSERT_EQ(alone.size(), 1U);
 		EXPECT_NE(alone[0].shapeHash, hash);
 	}

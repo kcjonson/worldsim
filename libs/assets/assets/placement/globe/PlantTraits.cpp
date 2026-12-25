@@ -8,7 +8,9 @@
 
 #include <glm/vec3.hpp>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 
 namespace assets::globe {
@@ -107,6 +109,18 @@ namespace assets::globe {
 			traits.variant = static_cast<std::uint16_t>(drawn(kVariantSalt) % variants);
 		}
 		return traits;
+	}
+
+	float crownRadius(const cedar::TessellatedMesh& mesh) {
+		if (mesh.vertices.empty()) {
+			return 0.0F;
+		}
+		const auto [least, most] = std::ranges::minmax_element(mesh.vertices, {}, [](const auto& vertex) { return vertex.x; });
+		return 0.5F * (most->x - least->x);
+	}
+
+	float steppedCrown(float radius) {
+		return kCrownStepMeters * std::floor(radius / kCrownStepMeters + 0.5F);
 	}
 
 } // namespace assets::globe

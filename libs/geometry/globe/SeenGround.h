@@ -128,6 +128,7 @@ namespace geometry::globe {
 
 		// What is seen in a cell; the key is the cell's number on each axis. Only cells the ground passes through.
 		std::unordered_map<Place, SpaceBox> seenIn;
+		std::optional<SpaceBox>				seenAll; // round all of it
 
 		nav::SightCoverScratch	  coverScratch;
 		nav::SightFrontierScratch frontierScratch;

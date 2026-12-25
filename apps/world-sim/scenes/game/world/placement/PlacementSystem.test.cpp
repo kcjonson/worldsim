@@ -15,6 +15,7 @@
 #include <assets/UseAreaRoom.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <construction/ConstructionWorld.h>
+#include <construction/ItemClearance.h>
 #include <core/Vec2i64.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/CreaturePose.h>
@@ -37,6 +38,7 @@
 #include <ecs/systems/PlacedNothing.test.h>
 #include <ecs/systems/UseRoom.h>
 #include <ecs/components/ChunkHolder.h>
+#include <world/coordinates/WorldGrid.h>
 #include <ecs/systems/OpenLand.test.h>
 #include <world/globe/MadeUpGround.h>
 #include <world/coordinates/WorldPointTestSupport.h>
@@ -166,6 +168,24 @@ TEST_F(PlacementVisibilityTest, ADevSpawnOnUnseenMeshedGroundIsTaken) {
 		placement->refusalAt(shelf.defName, pointFromLanding({kUnseenPoint.x, kUnseenPoint.y}), 0, ecs::kInvalidEntity, world_sim::PlacementSystem::PlacementRules::Player),
 		construction::PlacementRefusal::Unexplored
 	) << "the player's rules refuse it";
+}
+
+// No furniture within 50 km of either pole, by the player or a dev verb; dropping a thing there is allowed.
+TEST_F(PlacementVisibilityTest, NothingIsPlacedTooCloseToAPole) {
+	using Rules = world_sim::PlacementSystem::PlacementRules;
+	const geometry::globe::Planet& planet = world::WorldGrid::active().planet();
+	const auto					   placeFromPole = [&planet](double kilometers, double sign) {
+		const double degrees = kilometers * 1e6 / static_cast<double>(planet.radiusMillimeters()) * 180.0 / std::numbers::pi;
+		return world::WorldPoint(geometry::globe::placeAtLatitudeLongitude(planet, sign * (90.0 - degrees), 31.0));
+	};
+	for (const double sign : {1.0, -1.0}) {
+		for (const Rules rules : {Rules::Player, Rules::Dev}) {
+			EXPECT_EQ(placement->refusalAt(kCrate, placeFromPole(49.9, sign), 0, ecs::kInvalidEntity, rules), construction::PlacementRefusal::TooCloseToPole);
+			EXPECT_NE(placement->refusalAt(kCrate, placeFromPole(50.1, sign), 0, ecs::kInvalidEntity, rules), construction::PlacementRefusal::TooCloseToPole);
+		}
+		EXPECT_TRUE(seen.world.isAlive(placement->spawnEntity(kCrate, placeFromPole(49.9, sign), 0)));
+	}
+	EXPECT_EQ(construction::placementRefusalLabel(construction::PlacementRefusal::TooCloseToPole), "Too close to the pole");
 }
 
 TEST_F(PlacementVisibilityTest, RevealTurnsTheRuleOff) {

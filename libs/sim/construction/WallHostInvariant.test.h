@@ -24,7 +24,7 @@ namespace construction::wall_host_test {
 			if (host == nullptr || v0 == nullptr || v1 == nullptr) {
 				return ::testing::AssertionFailure() << "wall " << wall.id << " has a missing host foundation or end";
 			}
-			if (!bandContainedInRing(construction::test::millimeters(v0->point), construction::test::millimeters(v1->point), halfThicknessMm(wall), construction::test::millimeters(host->ring))) {
+			if (!bandContainedInRing(v0->millimeters, v1->millimeters, halfThicknessMm(wall), host->ringMillimeters)) {
 				return ::testing::AssertionFailure() << "wall " << wall.id << " reaches outside foundation " << host->id;
 			}
 		}

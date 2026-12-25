@@ -31,8 +31,8 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
-#include <set>
 #include <span>
 #include <string>
 #include <unordered_map>
@@ -269,7 +269,8 @@ class VisionSystem : public ISystem {
 
 	const construction::ConstructionWorld* constructionWorld = nullptr;
 	std::uint64_t						   wallsVersion = ~std::uint64_t{0};
-	std::set<construction::StructureId>	   structuresStanding;
+	// Each structure with a wall built, and its walls' outlines as last worked out.
+	std::map<construction::StructureId, vision::globe::WallGraphOutlines> structuresStanding;
 
 	// Brings the walls to what is built.
 	void refreshWalls();

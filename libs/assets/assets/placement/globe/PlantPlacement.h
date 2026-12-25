@@ -10,12 +10,15 @@
 
 #include <globe/Frame.h>
 #include <globe/Place.h>
+#include <worldgen/globe/GroundArea.h>
+#include <worldgen/globe/PlanetWater.h>
 
 #include <glm/ext/vector_int2_sized.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <string>
 #include <vector>
@@ -62,12 +65,15 @@ namespace assets::globe {
 		explicit PlantPlacement(const Args& args);
 
 		struct ChunkArgs {
-			const worldgen::globe::PlanetBiomes&		  planet;
-			std::span<const geometry::globe::GroundPatch> water; // as the ground was made with; more changes nothing
-			std::span<const geometry::globe::GroundPatch> wadedWater;
-			const world::globe::ChunkGround&			  ground;
-			const world::globe::GroundAnswers&			  answers;
-			const world::SurfaceFieldParams&			  field;
+			const worldgen::globe::PlanetBiomes& planet;
+
+			// All rivers and ponds with any ground in an area, as PlanetWater::around gives them. It is asked for as far out as
+			// the plants here read, which is past what the chunk's ground was made with, and once more where that was too little.
+			std::function<worldgen::globe::WaterNear(const worldgen::globe::GroundArea&)> waterIn;
+
+			const world::globe::ChunkGround&   ground;
+			const world::globe::GroundAnswers& answers;
+			const world::SurfaceFieldParams&   field;
 		};
 		// Kind by kind. For any thread.
 		std::vector<PlacedPlant> place(const ChunkArgs& args) const;

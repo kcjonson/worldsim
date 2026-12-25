@@ -1,11 +1,3 @@
-// The game's grid for the whole run, as the game installs it for a world: the main sheet of an Earth-sized planet, so
-// entities placed by the tests here hold the positions they would in the game (docs/technical/world-coordinates.md).
+// The planet for the whole run, for the files that name a point without a header that installs it.
 
-#include <world/coordinates/WorldGrid.h>
-#include <worldgen/data/PhysicalConstants.h>
-
-namespace {
-
-	const world::WorldGrid::Scope kPlanetGrid{world::WorldGrid::planet(worldgen::kEarthRadiusMeters).value()};
-
-} // namespace
+#include <ecs/TestPlanet.test.h>

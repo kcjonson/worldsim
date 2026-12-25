@@ -1925,8 +1925,8 @@ namespace world_sim {
 		if (!attach) {
 			return std::nullopt;
 		}
-		const geometry::Ring ring = frame_.millimeters(constructionWorld_.get(modifyTarget_)->ring);
-		const bool			 corner = std::find(ring.begin(), ring.end(), *attach) != ring.end();
+		const std::optional<geometry::Ring> ring = ec::inFrame(frame_, constructionWorld_, *constructionWorld_.get(modifyTarget_));
+		const bool							corner = ring && std::ranges::find(*ring, *attach) != ring->end();
 		snapped.point = ec::metersFloatOf(*attach);
 		snapped.kind = corner ? ec::SnapKind::Vertex : ec::SnapKind::Edge;
 		return attach;

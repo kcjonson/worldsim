@@ -90,6 +90,7 @@ namespace world::globe::test_support {
 		double						   lengthMeters = 1400.0;
 		double						   widthMeters = 8.0;
 		double						   heading = 0.6; // radians south of east
+		bool						   winds = true;
 	};
 	inline std::vector<geometry::globe::GroundPatch> makeRiver(const RiverArgs& args) {
 		namespace det_math = foundation::det_math;
@@ -104,8 +105,8 @@ namespace world::globe::test_support {
 		std::vector<Place>			 right;
 		for (int i = 0; i <= steps; ++i) {
 			const double	 along = (i - steps / 2) * kStepMeters;
-			const double	 sway = 30.0 * det_math::sin(along / 45.0) + 6.0 * det_math::sin(along / 13.0);
-			const double	 slope = 30.0 / 45.0 * det_math::cos(along / 45.0) + 6.0 / 13.0 * det_math::cos(along / 13.0);
+			const double	 sway = !args.winds ? 0.0 : 30.0 * det_math::sin(along / 45.0) + 6.0 * det_math::sin(along / 13.0);
+			const double	 slope = !args.winds ? 0.0 : 30.0 / 45.0 * det_math::cos(along / 45.0) + 6.0 / 13.0 * det_math::cos(along / 13.0);
 			const glm::dvec2 middle = ahead * along + aside * sway;
 			// `aside` is to the right seen from above, as y runs south.
 			const glm::dvec2 across = (aside - ahead * slope) / std::sqrt(1.0 + slope * slope) * (args.widthMeters / 2.0);

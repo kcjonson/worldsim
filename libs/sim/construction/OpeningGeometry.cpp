@@ -10,6 +10,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -300,7 +301,13 @@ namespace construction {
 			}
 			const Vertex* v0 = world.getVertex(wall->v0);
 			const Vertex* v1 = world.getVertex(wall->v1);
-			if (v0 == nullptr || v1 == nullptr || !frame.reaches(v0->point) || !frame.reaches(v1->point)) {
+			if (v0 == nullptr || v1 == nullptr) {
+				return {};
+			}
+			// Its wall's own numbers: read through places the opening could stand a millimetre off the wall.
+			const std::optional<geometry::Vec2i64> from = vertexInFrame(frame, world, wall->v0);
+			const std::optional<geometry::Vec2i64> to = vertexInFrame(frame, world, wall->v1);
+			if (!from || !to) {
 				return {};
 			}
 			const auto* type = assets::ConstructionRegistry::Get().getOpeningType(opening.type);
@@ -316,9 +323,7 @@ namespace construction {
 			}
 
 			const geometry::WallGap span = clearSpanMm(opening, *type, lengthMm);
-			const geometry::Vec2i64 from = frame.millimeters(v0->point);
-			const geometry::Vec2i64 to = frame.millimeters(v1->point);
-			return geometry::band(pointAlong(from, to, span.fromMm), pointAlong(from, to, span.toMm), halfThick);
+			return geometry::band(pointAlong(*from, *to, span.fromMm), pointAlong(*from, *to, span.toMm), halfThick);
 		}
 
 	} // namespace

@@ -9,8 +9,8 @@
 // mesh exists. It pushes such an agent's center back out, while staying flush with
 // the navmesh boundary so it never fights the path.
 //
-// THE BOUNDARY: the very ring the nav mesh cuts for the obstacle, nav::placedObstacleOutline, moved into
-// the frame at the agent, in integer mm. Every collider shape comes through it the same way (the registry's shape in the def's
+// THE BOUNDARY: the very ring the nav mesh cuts for the obstacle, nav::placedObstacleRing, corner for
+// corner the same places. Every collider shape comes through it the same way (the registry's shape in the def's
 // pivot frame, put in the world by assets::InstanceTransform): a Rect is its four corners padded by
 // kPlacedObstaclePadMm in local space before scale, a Polygon its points as authored, convex or
 // concave. The push is the agent CENTER against that ring, at clearance 0; AgentRadius (0.3 m) is
@@ -38,12 +38,13 @@
 
 #include "../ISystem.h"
 
-#include <core/Vec2d.h>
-#include <polygon/Polygon.h>
+#include <world/coordinates/Frame.h>
+#include <world/coordinates/WorldPoint.h>
 
 #include <glm/vec2.hpp>
 
 #include <optional>
+#include <span>
 
 namespace assets {
 	class PlacementExecutor;
@@ -53,24 +54,20 @@ namespace ecs {
 
 class NavigationSystem;
 
-// Push `center` (metres) out of `outlineMm`, a simple ring in mm of the same frame, of either winding, convex
-// or concave. When `center` rounded to the mm is strictly inside (geometry::pointInPolygon, exact),
-// returns the boundary point nearest `center` (geometry::closestOnSegment on the unrounded centre, so
-// the coordinate along the edge is kept), stepped outward by the least multiple of a step (a quarter mm,
-// or the float spacing at that position when coarser) that makes the result, stored as a float and
-// rounded to the mm as nav will round it, strictly outside. Outward is decided by the unrounded
-// centre's side: one a hair outside whose rounding is inside is moved further out, never in. nullopt
-// when the rounded centre is outside or on the boundary, or when no step in reach lands outside. The
-// nearest boundary point is the push along the outward normal by the penetration depth, and at a
-// concave corner it is the corner itself. Ties between equally near edges go to the first in ring
-// order. No input gives a NaN. Pure and deterministic.
-[[nodiscard]] std::optional<glm::vec2> resolveCenterAgainstOutline(glm::vec2 center, const geometry::Ring& outlineMm);
+// Push `center` out of `outline`, a simple ring of either winding, convex or concave, both near enough to `frame` to be measured
+// in it. When `center` is inside, returns the place beside the boundary point nearest it (so the coordinate along the edge is
+// kept), stepped outward by the least multiple of a quarter mm that leaves the place it rounds to outside, where the nav mesh,
+// whose corners are the ring's places, finds it clear. nullopt when the centre is outside or on the boundary, or when no step
+// in reach lands outside. The nearest boundary point is the push along the outward normal by the penetration depth, and at a
+// concave corner it is the corner itself. Ties between equally near edges go to the first in ring order.
+[[nodiscard]] std::optional<world::WorldPoint>
+resolveCenterAgainstOutline(const world::Frame& frame, world::WorldPoint center, const world::PointRing& outline);
 
-// The landing step of resolveCenterAgainstOutline: from `boundaryMm` (frame mm, on the ring), walk along
-// the unit `outward` until the position, stored as a float and rounded to the mm, is strictly outside
-// the ring; failing that, the nearest point of a 9 by 9 grid round `boundaryMm` that is (in any pocket
-// of a concave ring); failing that, nullopt.
-[[nodiscard]] std::optional<glm::vec2> landOutside(const geometry::Vec2d& boundaryMm, const geometry::Vec2d& outward, const geometry::Ring& outlineMm);
+// The landing step of resolveCenterAgainstOutline, in metres of `frame`: from `boundary`, on the ring, walk along the unit
+// `outward` until the place there is outside the ring; failing that, the nearest of a 9 by 9 mm grid round `boundary` that is
+// (in any pocket of a concave ring); failing that, nullopt.
+[[nodiscard]] std::optional<world::WorldPoint>
+landOutside(const world::Frame& frame, const glm::dvec2& boundary, const glm::dvec2& outward, std::span<const glm::dvec2> outline);
 
 class PlacedObstacleCollisionSystem : public ISystem {
   public:

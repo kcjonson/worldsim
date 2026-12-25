@@ -34,9 +34,11 @@
 #include <tuple>
 #include <vector>
 #include <ecs/LandingPoints.test.h>
+#include <ecs/PlaceRounding.test.h>
 
 using ecs::test::fromLanding;
 using ecs::test::kLanding;
+using ecs::test::kPlaceRoundingMeters;
 
 using namespace ecs;
 
@@ -145,14 +147,15 @@ namespace {
 // An L's notch lies inside its bounding box but is not footprint; the ring's boundary is.
 TEST(FootprintBoundsTests, AnLsNotchIsOutsideItsFootprint) {
 	const MetersFootprint footprint{geometry::Ring{{0, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}, {4000, 8000}, {0, 8000}}};
-	EXPECT_EQ(footprint.min, glm::vec2(0.0F, 0.0F));
-	EXPECT_EQ(footprint.max, glm::vec2(8.0F, 8.0F));
+	EXPECT_LE(glm::distance(footprint.min, glm::vec2(0.0F, 0.0F)), kPlaceRoundingMeters);
+	EXPECT_LE(glm::distance(footprint.max, glm::vec2(8.0F, 8.0F)), kPlaceRoundingMeters);
 	EXPECT_TRUE(footprint.contains({2.0F, 6.0F}));
 	EXPECT_TRUE(footprint.contains({6.0F, 2.0F}));
-	EXPECT_TRUE(footprint.contains({6.0F, 4.0F})) << "on the inner edge";
+	EXPECT_TRUE(footprint.contains({6.0F, 4.0F - kPlaceRoundingMeters})) << "at the inner edge";
+	EXPECT_FALSE(footprint.contains({6.0F, 4.0F + kPlaceRoundingMeters})) << "just past it";
 	EXPECT_FALSE(footprint.contains({6.0F, 6.0F}));
 	EXPECT_TRUE(footprint.bounds.contains(footprint.bounds.interiorPoint()));
-	EXPECT_EQ(footprint.nearestOutside({6.0F, 6.0F}, 0.5F), glm::vec2(6.0F, 6.0F)) << "already outside";
+	EXPECT_EQ(footprint.bounds.nearestOutside(fromLanding(6.0F, 6.0F), 0.5F), fromLanding(6.0F, 6.0F)) << "already outside";
 }
 
 // A point just outside the edge, where a felled trunk standing over it lies, is pushed the margin out too: a pile
@@ -160,9 +163,9 @@ TEST(FootprintBoundsTests, AnLsNotchIsOutsideItsFootprint) {
 TEST(FootprintBoundsTests, NearestOutsideTakesAPointJustOutsideTheMarginOut) {
 	const MetersFootprint footprint{geometry::Ring{{0, 0}, {8000, 0}, {8000, 8000}, {0, 8000}}};
 	const glm::vec2		  out = footprint.nearestOutside({8.1F, 4.0F}, 0.5F);
-	EXPECT_NEAR(out.x, 8.5F, 1e-3F);
-	EXPECT_NEAR(out.y, 4.0F, 1e-3F);
-	EXPECT_EQ(footprint.nearestOutside({8.6F, 4.0F}, 0.5F), glm::vec2(8.6F, 4.0F));
+	EXPECT_NEAR(out.x, 8.5F, kPlaceRoundingMeters);
+	EXPECT_NEAR(out.y, 4.0F, kPlaceRoundingMeters);
+	EXPECT_EQ(footprint.bounds.nearestOutside(fromLanding(8.6F, 4.0F), 0.5F), fromLanding(8.6F, 4.0F));
 }
 
 // Out of a long diagonal strip, a point goes across the strip's near side, not to its bounding box's edge.
@@ -203,7 +206,7 @@ TEST(FootprintBoundsTests, NearestOutsideFromOtherSpotsOnTheFloor) {
 		EXPECT_LT(glm::distance(out, from), within) << what << " at (" << out.x << ", " << out.y << ")";
 	};
 	expectOutsideNear({0.2F, 4.0F}, 1.0F, "near the west edge");
-	expectOutsideNear({6.0F, 4.0F}, 1.0F, "on the inner edge");
+	expectOutsideNear({6.0F, 4.0F - kPlaceRoundingMeters}, 1.0F, "at the inner edge");
 	expectOutsideNear({8.0F, 0.0F}, 1.0F, "on a convex vertex");
 	expectOutsideNear({1.0F, 1.0F}, 1.6F, "near the outer corner");
 }
@@ -1130,18 +1133,15 @@ TEST_F(OpeningHostGateTest, DropDeliveredBeyondRequiredKeepsTheNeedAndDropsTheRe
 	ASSERT_EQ(blueprint->recordDelivery("Wood", 10), 10U);
 	blueprint->required = {{"Wood", 6}};
 	std::vector<std::pair<std::string, uint32_t>> drops;
-	glm::vec2									  droppedAt{0.0F, 0.0F};
+	world::WorldPoint							  droppedAt = kLanding;
 	construction->setDropResourceCallback(countedDrops([&](const std::string& defName, world::WorldPoint at, uint32_t qty, world::WorldPoint) {
-				const glm::vec2 landed = world::offset(kLanding, at);
-				const float		x = landed.x;
-				const float		y = landed.y;
 		drops.emplace_back(defName, qty);
-		droppedAt = {x, y};
+		droppedAt = at;
 	}));
 
 	construction->dropDeliveredBeyondRequired(site, fromLanding(5.0F, 7.0F));
 	EXPECT_EQ(drops, (std::vector<std::pair<std::string, uint32_t>>{{"Wood", 4}}));
-	EXPECT_EQ(droppedAt, glm::vec2(5.0F, 7.0F));
+	EXPECT_EQ(droppedAt, fromLanding(5.0F, 7.0F));
 	EXPECT_EQ(blueprint->delivered, (std::vector<std::pair<std::string, uint32_t>>{{"Wood", 6}}));
 	EXPECT_TRUE(blueprint->materialsComplete());
 

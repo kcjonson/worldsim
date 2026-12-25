@@ -59,13 +59,8 @@ namespace assets::globe {
 		// needs more, it is all done again with twice as much.
 		constexpr double kFirstHops = 1.0;
 
-		float crownRadius(const cedar::TessellatedMesh* mesh) {
-			if (mesh == nullptr || mesh->vertices.empty()) {
-				return 0.0F;
-			}
-			const auto [least, most] = std::ranges::minmax_element(mesh->vertices, {}, [](const auto& vertex) { return vertex.x; });
-			return 0.5F * (most->x - least->x);
-		}
+		// A spot goes by the biome of the nearest mesh point.
+		constexpr double kBiomesKnownMeters = static_cast<double>(world::globe::kBiomesBeyondMeters) - 1.0;
 
 		struct Look {
 			std::uint32_t templateId = 0;
@@ -128,15 +123,17 @@ namespace assets::globe {
 			  kinds(ofPlacement.rules.size()),
 			  onlyBiome(args.ground.biomes.isOne() ? std::optional(args.ground.biomes.first()) : std::nullopt),
 			  mostTrees(crownReach()),
+			  groundMeters(setReaches(hops)),
+			  water(args.waterIn(areaWithin(groundMeters))),
 			  around(
 				  {.chunks = ofPlacement.chunks,
 				   .planet = args.planet,
-				   .water = args.water,
-				   .wadedWater = args.wadedWater,
+				   .water = water.deep,
+				   .wadedWater = water.waded,
 				   .ground = args.ground,
 				   .answers = args.answers,
 				   .field = args.field,
-				   .meters = setReaches(hops)}
+				   .meters = groundMeters}
 			  ),
 			  answers(args.answers) {}
 
@@ -144,7 +141,7 @@ namespace assets::globe {
 		std::optional<std::vector<PlacedPlant>> place() {
 			std::vector<PlacedPlant> out;
 			for (std::uint32_t kind = 0; kind < kinds.size() && !isShort; ++kind) {
-				if (placement.rules[kind].mostChance > 0.0 && mayGrowHere(kind)) {
+				if (placement.rules[kind].mostChance > 0.0 && mayStandHere(kind)) {
 					placeKind(kind, out);
 				}
 			}
@@ -155,6 +152,9 @@ namespace assets::globe {
 		const PlantRule& ruleOf(std::uint32_t kind) const { return placement.rules[kind]; }
 
 		bool mayGrowHere(std::uint32_t kind) const { return !onlyBiome || ruleOf(kind).growthIn(*onlyBiome).placement != nullptr; }
+
+		// Whether any starts here, or can reach in from the nearest ground that may have another biome.
+		bool mayStandHere(std::uint32_t kind) const { return mayGrowHere(kind) || ruleOf(kind).clumpReach >= kBiomesKnownMeters; }
 
 		static bool isCrowned(const PlantRule& rule) { return rule.def != nullptr && rule.def->placement.crownSpacing > 0.0F; }
 
@@ -183,11 +183,8 @@ namespace assets::globe {
 		}
 
 		// How far past the border each kind's starts have to be known: for a clump's own plants to come in over it, and for
-		// what the later kinds read. Gives the furthest that the ground is asked for.
+		// what the later kinds read. Gives how far the ground is asked for.
 		double setReaches(double hops) {
-			// Past where a spot is, for the mud that it may have to be near, and the water by that.
-			constexpr double kGroundMeters = 16.0;
-
 			double furthest = 0.0;
 			double crownsAsked = 0.0; // by the later kinds that keep their crowns apart
 			for (std::size_t kind = kinds.size(); kind-- > 0;) {
@@ -217,9 +214,22 @@ namespace assets::globe {
 						}
 					}
 				}
-				furthest = std::max(furthest, meters + rule.clumpReach);
+				double beside = rule.clumpReach;
+				for (const PlantRule::Growth& growth : rule.growths) {
+					beside = std::max(beside, growth.near ? growth.near->meters + kWaterByLandMeters : 0.0);
+				}
+				furthest = std::max(furthest, meters + kBorderSlackMeters + beside);
 			}
-			return furthest + kGroundMeters;
+			return furthest;
+		}
+
+		worldgen::globe::GroundArea areaWithin(double meters) const {
+			const world::globe::GroundMesh& mesh = placement.chunks.mesh();
+			std::vector<Place>				border;
+			for (const world::globe::MeshPoint& point : placement.chunks.border(name)) {
+				border.push_back(mesh.place(point));
+			}
+			return worldgen::globe::areaRound(mesh.planet(), placement.chunks.frame(name).origin(), border, meters);
 		}
 
 		Start startOf(const PlantCells::Spot& spot, bool isOwn) const {
@@ -355,6 +365,10 @@ namespace assets::globe {
 			if (start.placement == nullptr) {
 				return Answer::No;
 			}
+			// Some come from further out than the ground is asked for, most of all by a corner.
+			if (!start.isOwn && around.metersToBorder(start.flat) > kinds[kind].meters + kBorderSlackMeters) {
+				return Answer::Unknown;
+			}
 			const PlantRule& rule = ruleOf(kind);
 			bool			 isSure = true;
 			if (start.placement->distribution == Distribution::Spaced) {
@@ -427,10 +441,8 @@ namespace assets::globe {
 		// them are known.
 		template <typename Visit>
 		bool eachNear(std::uint32_t number, const Start& reader, const glm::dvec2& at, double meters, const Visit& visit) {
-			// The biomes are known 20 m out, and a spot goes by the nearest mesh point.
-			constexpr double kKnownMeters = static_cast<double>(world::globe::kBiomesBeyondMeters) - 1.0;
-			const double	 out = reader.isOwn ? glm::length(at - reader.flat) : around.metersToBorder(at);
-			if (!mayGrowHere(number) && out + meters < kKnownMeters) {
+			const double out = reader.isOwn ? glm::length(at - reader.flat) : around.metersToBorder(at);
+			if (!mayGrowHere(number) && out + meters < kBiomesKnownMeters) {
 				return true;
 			}
 			gather(number);
@@ -597,7 +609,7 @@ namespace assets::globe {
 				look.templateId = registry.templateId(def.defName, traits);
 				const cedar::TessellatedMesh* mesh = registry.getTemplate(look.templateId);
 				look.extent = meshYExtent(mesh);
-				look.crown = look.templateId == 0 ? 0.0F : crownRadius(mesh);
+				look.crown = look.templateId == 0 || mesh == nullptr ? 0.0F : steppedCrown(crownRadius(*mesh));
 			}
 			return look;
 		}
@@ -689,6 +701,8 @@ namespace assets::globe {
 		std::vector<Kind>				   kinds;
 		std::optional<world::Biome>		   onlyBiome; // where the chunk, and all it knows past its border, has one
 		double							   mostTrees; // the largest crown's radius
+		double							   groundMeters;
+		worldgen::globe::WaterNear		   water; // that near
 		GroundAround					   around;
 		const world::globe::GroundAnswers& answers;
 		bool							   isShort = false;

@@ -78,17 +78,48 @@ namespace {
 		return first;
 	}
 
+	Ring box(std::int64_t west, std::int64_t north, std::int64_t east, std::int64_t south) {
+		return {{west, north}, {east, north}, {east, south}, {west, south}};
+	}
+
+	// The same in axes turned so that `along` is the way east points.
+	Ring turnedBox(glm::dvec2 along, glm::dvec2 origin, double west, double north, double east, double south) {
+		along = glm::normalize(along);
+		const glm::dvec2 across(-along.y, along.x);
+		Ring			 ring;
+		for (const glm::dvec2 corner :
+			 {glm::dvec2(west, north), glm::dvec2(east, north), glm::dvec2(east, south), glm::dvec2(west, south)}) {
+			const glm::dvec2 at = origin + along * corner.x + across * corner.y;
+			ring.push_back({std::llround(at.x), std::llround(at.y)});
+		}
+		return ring;
+	}
+
 	struct Scene {
 		const char*								name;
 		std::size_t								bodies; // one for each set of walls that meet
 		std::size_t								openings;
+		std::vector<Ring>						solids; // convex, together all of the walls that stops sight, worked out by hand
 		std::function<void(ConstructionWorld&)> make;
 	};
 
 	const std::vector<Scene>& scenes() {
 		static const std::vector<Scene> all = {
-			{"a wall", 1, 0, [](ConstructionWorld& world) { build(world, {0, 0}, {4'000, 0}); }},
-			{"a corner, a T, and a lone wall", 3, 0,
+			{"a wall",
+			 1,
+			 0,
+			 {box(0, -100, 4'000, 100)},
+			 [](ConstructionWorld& world) {
+				 build(world, {0, 0}, {4'000, 0});
+			 }},
+			{"a corner, a T, and a lone wall",
+			 3,
+			 0,
+			 {box(0, -100, 4'100, 100),
+			  box(3'900, -100, 4'100, 3'000),
+			  box(8'000, -100, 12'000, 100),
+			  box(9'900, 0, 10'100, 3'000),
+			  box(15'900, 0, 16'100, 3'000)},
 			 [](ConstructionWorld& world) {
 				 build(world, {0, 0}, {4'000, 0});
 				 build(world, {4'000, 0}, {4'000, 3'000});
@@ -96,13 +127,29 @@ namespace {
 				 build(world, {10'000, 0}, {10'000, 3'000});
 				 build(world, {16'000, 0}, {16'000, 3'000});
 			 }},
-			{"a room with a door and a window", 1, 2,
+			{"a room with a door and a window",
+			 1,
+			 2,
+			 // The door is 900 wide and the window 600, each about its share of the wall.
+			 {box(-100, -100, 1'050, 100),
+			  box(1'950, -100, 4'200, 100),
+			  box(4'800, -100, 6'100, 100),
+			  box(5'900, -100, 6'100, 6'100),
+			  box(-100, 5'900, 6'100, 6'100),
+			  box(-100, -100, 100, 6'100)},
 			 [](ConstructionWorld& world) {
 				 const SegmentId north = buildRoom(world, {0, 0}, 6'000);
 				 open(world, north, 0.25F, "Door");
 				 open(world, north, 0.75F, "Window");
 			 }},
-			{"a room turned, its door not built yet", 1, 1,
+			{"a room turned, its door not built yet",
+			 1,
+			 1,
+			 {turnedBox({3'464.0, 2'000.0}, {}, -100.0, -100.0, 4'100.0, 100.0),
+			  turnedBox({3'464.0, 2'000.0}, {}, 3'900.0, -100.0, 4'100.0, 4'100.0),
+			  turnedBox({3'464.0, 2'000.0}, {}, -100.0, 3'900.0, 1'550.0, 4'100.0),
+			  turnedBox({3'464.0, 2'000.0}, {}, 2'450.0, 3'900.0, 4'100.0, 4'100.0),
+			  turnedBox({3'464.0, 2'000.0}, {}, -100.0, -100.0, 100.0, 4'100.0)},
 			 [](ConstructionWorld& world) {
 				 const SegmentId north = build(world, {0, 0}, {3'464, 2'000});
 				 build(world, {3'464, 2'000}, {1'464, 5'464});
@@ -113,14 +160,32 @@ namespace {
 			 }},
 			// The outer faces of the first are on its foundation's edge, and so are the second's, so that the two are one line. The
 			// third's walls stand in from the edge, a porch between.
-			{"rooms on foundations that touch", 3, 1,
+			{"rooms on foundations that touch",
+			 3,
+			 1,
+			 {box(0, 0, 1'550, 200),
+			  box(2'450, 0, 4'000, 200),
+			  box(3'800, 0, 4'000, 4'000),
+			  box(0, 3'800, 4'000, 4'000),
+			  box(0, 0, 200, 4'000),
+			  box(4'000, 0, 8'000, 200),
+			  box(7'800, 0, 8'000, 4'000),
+			  box(4'000, 3'800, 8'000, 4'000),
+			  box(4'000, 0, 4'200, 4'000),
+			  box(8'500, 500, 11'700, 700),
+			  box(11'500, 500, 11'700, 3'700),
+			  box(8'500, 3'500, 11'700, 3'700),
+			  box(8'500, 500, 8'700, 3'700)},
 			 [](ConstructionWorld& world) {
 				 const SegmentId north = buildRoom(world, {100, 100}, 3'800);
 				 open(world, north, 0.5F, "Door");
 				 buildRoom(world, {4'100, 100}, 3'800);
 				 buildRoom(world, {8'600, 600}, 3'000);
 			 }},
-			{"a stub, and a wall not built yet", 2, 0,
+			{"a stub, and a wall not built yet",
+			 2,
+			 0,
+			 {box(5'000, -100, 7'000, 100)}, // the stub is too small
 			 [](ConstructionWorld& world) {
 				 build(world, {0, 0}, {500, 0});
 				 build(world, {5'000, 0}, {7'000, 0});
@@ -133,13 +198,26 @@ namespace {
 					 world.version()
 				 );
 			 }},
-			{"walls round a piece too short for its corners", 1, 0,
+			{"walls round a piece too short for its corners",
+			 1,
+			 0,
+			 // Each thick wall over its own length, the triangles at the two bends, and where the offset faces meet outside them.
+			 {turnedBox({1'000.0, -500.0}, {0.0, 500.0}, 0.0, -150.0, 1'118.0, 150.0),
+			  box(1'000, -150, 1'050, 150),
+			  turnedBox({1'000.0, 500.0}, {1'050.0, 0.0}, 0.0, -150.0, 1'118.0, 150.0),
+			  {{1'000, 0}, {933, -134}, {965, -150}, {1'000, -150}},
+			  {{1'050, 0}, {1'050, -150}, {1'085, -150}, {1'117, -134}}},
 			 [](ConstructionWorld& world) {
 				 build(world, {0, 500}, {1'000, 0}, "Heavy");
 				 build(world, {1'000, 0}, {1'050, 0}, "Heavy");
 				 build(world, {1'050, 0}, {2'050, 500}, "Heavy");
 			 }},
-			{"walls that cross and aren't joined", 2, 0, [](ConstructionWorld& world) {
+			{"walls that cross and aren't joined",
+			 2,
+			 0,
+			 {turnedBox({3'970.0, 487.0}, {}, 0.0, -100.0, 3'999.8, 100.0),
+			  turnedBox({3'970.0, 487.0}, {988.0, 159.0}, 0.0, -150.0, 3'999.8, 150.0)},
+			 [](ConstructionWorld& world) {
 				 build(world, {0, 0}, {3'970, 487});
 				 build(world, {988, 159}, {4'958, 646}, "Heavy");
 			 }},
@@ -147,25 +225,34 @@ namespace {
 		return all;
 	}
 
-	StructureOutline outlineOf(const LaidGround& ground, const ConstructionWorld& world) {
+	// In `frame`, on ground laid with the tests' millimetres.
+	StructureOutline
+	outlineOf(const LaidGround& ground, const Frame& frame, const ConstructionWorld& world, vision::globe::WallGraphOutlines& known) {
+		const auto placed = [&](construction::VertexId vertex) {
+			return frame.toMillimeters(ground.at(construction::test::millimeters(world.getVertex(vertex)->point)));
+		};
 		std::vector<BuiltWall> walls;
 		for (const construction::WallSegment& wall : world.segments()) {
 			if (wall.state == FoundationState::Built) {
-				walls.push_back(
-					{wall.id,
-					 construction::test::millimeters(world.getVertex(wall.v0)->point),
-					 construction::test::millimeters(world.getVertex(wall.v1)->point)}
-				);
+				walls.push_back({wall.id, placed(wall.v0), placed(wall.v1)});
 			}
 		}
 		return vision::globe::structureOutline(
 			ground.planet,
-			ground.frame,
+			frame,
 			world,
 			walls,
 			construction::openingGapsBySegment(world, {.builtOnly = true}),
-			construction::openingGapsBySegment(world, {})
+			construction::openingGapsBySegment(world, {}),
+			known
 		);
+	}
+	StructureOutline outlineOf(const LaidGround& ground, const Frame& frame, const ConstructionWorld& world) {
+		vision::globe::WallGraphOutlines none;
+		return outlineOf(ground, frame, world, none);
+	}
+	StructureOutline outlineOf(const LaidGround& ground, const ConstructionWorld& world) {
+		return outlineOf(ground, ground.frame, world);
 	}
 
 	class RoundWallSight : public ::testing::TestWithParam<Spot> {
@@ -197,12 +284,107 @@ namespace {
 			return geometry::pointInPolygon(eye.toMillimeters(ground.at(to)), lookFrom(eye)) != geometry::PointInPolygon::Outside;
 		}
 
+		struct Compared {
+			int spots = 0;
+			int hidden = 0;
+		};
+		// Looks from a grid of eyes at a grid of spots: a spot is seen when the straight line to it crosses none of `solids`. A spot
+		// where that changes within 40 mm is passed over.
+		void compareLooks(const std::vector<Ring>& solids, const Ring& eyes, Vec2i64 low, Vec2i64 high, Compared& compared) const {
+			const auto isOnTheLeft = [](const Vec2i64& from, const Vec2i64& to, const Vec2i64& point) {
+				return geometry::cross(to - from, point - from).toDouble() > 0.0;
+			};
+			const auto anySide = [&](const auto& test) {
+				return std::ranges::any_of(solids, [&](const Ring& solid) {
+					for (std::size_t corner = 0; corner < solid.size(); ++corner) {
+						if (test(solid[corner], solid[(corner + 1) % solid.size()])) {
+							return true;
+						}
+					}
+					return false;
+				});
+			};
+			const auto isOpenTo = [&](const Vec2i64& from, const Vec2i64& to) {
+				return !anySide([&](const Vec2i64& start, const Vec2i64& end) {
+					return isOnTheLeft(from, to, start) != isOnTheLeft(from, to, end) &&
+						   isOnTheLeft(start, end, from) != isOnTheLeft(start, end, to);
+				});
+			};
+			for (const Vec2i64& at : eyes) {
+				// Close by an edge, a millimetre turns the line past its end a long way.
+				if (anySide([&](const Vec2i64& start, const Vec2i64& end) { return geometry::withinDistanceOfSegment(at, start, end, 100); }
+					)) {
+					continue;
+				}
+				const Frame eye = ground.eyeAt(at);
+				const bool	isInside = std::ranges::any_of(solids, [&](const Ring& solid) {
+					 return geometry::pointInPolygon(at, solid) != geometry::PointInPolygon::Outside;
+				 });
+				EXPECT_EQ(bodies.insideSolid(eye.origin()), isInside) << at.x << ", " << at.y;
+				if (isInside) {
+					continue;
+				}
+				const Ring look = lookFrom(eye);
+				for (std::int64_t x = low.x; x < high.x; x += 331) {
+					for (std::int64_t y = low.y; y < high.y; y += 347) {
+						const Vec2i64 target{x, y};
+						const bool	  isOpen = isOpenTo(at, target);
+						if (std::ranges::any_of(std::vector<Vec2i64>{{40, 0}, {0, 40}, {-40, 0}, {0, -40}}, [&](const Vec2i64& off) {
+								return isOpenTo(at, target + off) != isOpen;
+							})) {
+							continue;
+						}
+						const bool isSeen =
+							geometry::pointInPolygon(eye.toMillimeters(ground.at(target)), look) != geometry::PointInPolygon::Outside;
+						ASSERT_EQ(isSeen, isOpen) << "from " << at.x << ", " << at.y << " to " << x << ", " << y;
+						++compared.spots;
+						compared.hidden += isSeen ? 0 : 1;
+					}
+				}
+			}
+		}
+
 		LaidGround					 ground{GetParam()};
 		geometry::globe::SightBodies bodies{ground.planet};
 		WallSight					 walls{ground.planet, bodies};
 	};
 
 } // namespace
+
+// A wall with a window in it, 600 wide in the middle of its 4 m, is one body of two blocks, and its window has a face 3 mm off
+// each side of it.
+TEST_P(RoundWallSight, AWallWithAWindowIsTwoBlocks) {
+	ConstructionWorld world;
+	const SegmentId	  wall = build(world, {0, 0}, {4'000, 0});
+	open(world, wall, 0.5F, "Window");
+	walls.set(1, ground.frame, outlineOf(ground, world));
+	const std::vector<std::int32_t> ids = walls.within(ground.frame, 10'000);
+	ASSERT_EQ(ids.size(), 1U);
+	const vision::SightBody body = walls.sightBody(ids.front(), ground.frame);
+	EXPECT_EQ(body.kind, BodyKind::Opaque);
+	EXPECT_EQ(body.diameterMm, 4'004) << "corner to corner";
+	EXPECT_EQ(body.centre, (Vec2i64{2'000, 0}));
+	EXPECT_EQ(body.faces.size(), 8U);
+	Ring corners;
+	std::ranges::transform(body.edges, std::back_inserter(corners), &OccluderSegment::a);
+	for (const Vec2i64& corner :
+		 Ring{{0, -100}, {1'700, -100}, {1'700, 100}, {0, 100}, {2'300, -100}, {4'000, -100}, {4'000, 100}, {2'300, 100}}) {
+		EXPECT_TRUE(std::ranges::any_of(
+			corners, [&](const Vec2i64& at) { return std::abs(at.x - corner.x) <= 1 && std::abs(at.y - corner.y) <= 1; }
+		)) << corner.x
+		   << ", " << corner.y;
+	}
+	EXPECT_EQ(corners.size(), 8U);
+
+	const std::vector<WallSight::OpeningSeen> openings = walls.openingsWithin(ground.frame, 10'000);
+	ASSERT_EQ(openings.size(), 1U);
+	for (const auto& [face, side] : {std::pair{openings.front().left, 103}, {openings.front().right, -103}}) {
+		EXPECT_NEAR(static_cast<double>(std::min(face.a.x, face.b.x)), 1'700.0, 1.0);
+		EXPECT_NEAR(static_cast<double>(std::max(face.a.x, face.b.x)), 2'300.0, 1.0);
+		EXPECT_NEAR(static_cast<double>(face.a.y), side, 1.0);
+		EXPECT_NEAR(static_cast<double>(face.b.y), side, 1.0);
+	}
+}
 
 // Body by body and edge by edge, to the millimetre the ground is laid to, they are the structure's outline: the wall each edge is
 // of, the edge before it, the faces, the size, and the kind.
@@ -296,85 +478,80 @@ TEST_P(RoundWallSight, WallsAreTheirOutlines) {
 	}
 }
 
-// Looks from all round and inside: a spot is seen when the straight line to it crosses no wall that stops sight. A spot where that
-// changes within 40 mm is passed over.
+// Looks from all round and inside end at the walls worked out by hand.
 TEST_P(RoundWallSight, LooksEndAtTheWalls) {
-	int compared = 0;
-	int hidden = 0;
+	Compared compared;
+	Ring	 eyes;
+	for (std::int64_t x = -1'370; x < 9'000; x += 1'700) {
+		for (std::int64_t y = -1'130; y < 7'000; y += 1'700) {
+			eyes.push_back({x, y});
+		}
+	}
 	for (const Scene& scene : scenes()) {
 		SCOPED_TRACE(scene.name);
 		ConstructionWorld world;
 		scene.make(world);
-		StructureOutline outline = outlineOf(ground, world);
-		walls.set(1, ground.frame, outline);
-		std::vector<std::vector<StructureOutline::Edge>> solids;
-		for (const auto& graph : outline.graphs) {
-			Ring corners;
-			std::ranges::transform(graph, std::back_inserter(corners), &StructureOutline::Edge::from);
-			if (vision::wholeSquareRoot(vision::diameterSquared(corners)) >= vision::SightTunables{}.wallOpaqueLeastDiameterMm) {
-				solids.push_back(graph);
+		walls.set(1, ground.frame, outlineOf(ground, world));
+		compareLooks(scene.solids, eyes, {-3'000, -3'000}, {14'000, 9'000}, compared);
+	}
+	EXPECT_GT(compared.spots, 100'000);
+	EXPECT_GT(compared.hidden, 20'000);
+}
+
+// Nine houses 1 m apart, each a structure begun at its own corner with a frame of its own, every other one with a door, and each
+// with a wall across it that only touches the sides. No look leaves a shut half of a house, and one down the lanes between
+// them, or out by a door, ends where the walls drawn on one flat sheet say.
+TEST_P(RoundWallSight, HousesOfTheirOwnFramesStandAsOneTown) {
+	constexpr std::int64_t kHouse = 4'000;
+	constexpr std::int64_t kPitch = 5'200;
+	std::vector<Ring>	   solids;
+	std::vector<Vec2i64>   shut;
+	Ring				   eyes;
+	for (std::int64_t row = 0; row < 3; ++row) {
+		for (std::int64_t column = 0; column < 3; ++column) {
+			const Vec2i64	  low{column * kPitch, row * kPitch};
+			ConstructionWorld house;
+			const SegmentId	  north = buildRoom(house, low, kHouse);
+			build(house, {low.x + 100, low.y + 2'000}, {low.x + 3'900, low.y + 2'000});
+			const bool hasDoor = (row + column) % 2 == 0;
+			if (hasDoor) {
+				open(house, north, 0.5F, "Door");
+				solids.push_back(box(low.x - 100, low.y - 100, low.x + 1'550, low.y + 100));
+				solids.push_back(box(low.x + 2'450, low.y - 100, low.x + 4'100, low.y + 100));
+			} else {
+				shut.push_back(low);
+				solids.push_back(box(low.x - 100, low.y - 100, low.x + 4'100, low.y + 100));
 			}
+			solids.push_back(box(low.x + 3'900, low.y - 100, low.x + 4'100, low.y + 4'100));
+			solids.push_back(box(low.x - 100, low.y + 3'900, low.x + 4'100, low.y + 4'100));
+			solids.push_back(box(low.x - 100, low.y - 100, low.x + 100, low.y + 4'100));
+			solids.push_back(box(low.x + 100, low.y + 1'900, low.x + 3'900, low.y + 2'100));
+			const Frame own = ground.eyeAt(low);
+			walls.set(static_cast<WallSight::StructureKey>(row * 3 + column), own, outlineOf(ground, own, house));
+			eyes.push_back(low + Vec2i64{1'730, 1'090});
+			eyes.push_back(low + Vec2i64{4'610, 1'870});
+			eyes.push_back(low + Vec2i64{1'130, 4'580});
+			eyes.push_back(low + Vec2i64{4'630, 4'590});
 		}
-		const auto isOnTheLeft = [](const Vec2i64& from, const Vec2i64& to, const Vec2i64& point) {
-			return geometry::cross(to - from, point - from).toDouble() > 0.0;
-		};
-		const auto isInside = [&](const Vec2i64& point) {
-			return std::ranges::any_of(solids, [&](const auto& solid) {
-				bool isIn = false;
-				for (const StructureOutline::Edge& edge : solid) {
-					if ((edge.from.y > point.y) != (edge.to.y > point.y)) {
-						isIn = isIn != (isOnTheLeft(edge.from, edge.to, point) == (edge.to.y > edge.from.y));
-					}
-				}
-				return isIn;
-			});
-		};
-		const auto isOpenTo = [&](const Vec2i64& from, const Vec2i64& to) {
-			return std::ranges::none_of(solids, [&](const auto& solid) {
-				return std::ranges::any_of(solid, [&](const StructureOutline::Edge& edge) {
-					return isOnTheLeft(from, to, edge.from) != isOnTheLeft(from, to, edge.to) &&
-						   isOnTheLeft(edge.from, edge.to, from) != isOnTheLeft(edge.from, edge.to, to);
-				});
-			});
-		};
-		for (std::int64_t x = -1'370; x < 9'000; x += 1'700) {
-			for (std::int64_t y = -1'130; y < 7'000; y += 1'700) {
-				const Vec2i64 at{x, y};
-				const Frame	  eye = ground.eyeAt(at);
-				// Close by an edge, a millimetre turns the line past its end a long way.
-				if (std::ranges::any_of(solids, [&](const auto& solid) {
-						return std::ranges::any_of(solid, [&](const auto& edge) {
-							return geometry::withinDistanceOfSegment(at, edge.from, edge.to, 100);
-						});
-					})) {
-					continue;
-				}
-				EXPECT_EQ(bodies.insideSolid(eye.origin()), isInside(at)) << x << ", " << y;
-				if (isInside(at)) {
-					continue;
-				}
-				const Ring look = lookFrom(eye);
-				for (std::int64_t targetX = -3'000; targetX < 14'000; targetX += 331) {
-					for (std::int64_t targetY = -3'000; targetY < 9'000; targetY += 347) {
-						const Vec2i64 target{targetX, targetY};
-						const bool	  isOpen = isOpenTo(at, target);
-						if (std::ranges::any_of(std::vector<Vec2i64>{{40, 0}, {0, 40}, {-40, 0}, {0, -40}}, [&](const Vec2i64& off) {
-								return isOpenTo(at, target + off) != isOpen;
-							})) {
-							continue;
-						}
-						const bool isSeen =
-							geometry::pointInPolygon(eye.toMillimeters(ground.at(target)), look) != geometry::PointInPolygon::Outside;
-						ASSERT_EQ(isSeen, isOpen) << "from " << x << ", " << y << " to " << targetX << ", " << targetY;
-						++compared;
-						hidden += isSeen ? 0 : 1;
+	}
+	Compared compared;
+	compareLooks(solids, eyes, {-2'000, -2'000}, {16'500, 16'500}, compared);
+	EXPECT_GT(compared.spots, 50'000);
+	EXPECT_GT(compared.hidden, 20'000);
+
+	for (const Vec2i64& low : shut) {
+		for (const Vec2i64& half : {Vec2i64{100, 100}, Vec2i64{100, 2'100}}) {
+			for (std::int64_t x = 40; x < 3'800; x += 411) {
+				for (std::int64_t y = 40; y < 1'800; y += 283) {
+					const Frame eye = ground.eyeAt(low + half + Vec2i64{x, y});
+					for (const Vec2i64& corner : lookFrom(eye)) {
+						const Vec2i64 at = ground.backFrom(eye, corner) - low - half;
+						ASSERT_TRUE(at.x >= -3 && at.y >= -3 && at.x <= 3'803 && at.y <= 1'803) << "sees " << at.x << ", " << at.y;
 					}
 				}
 			}
 		}
 	}
-	EXPECT_GT(compared, 100'000);
-	EXPECT_GT(hidden, 20'000);
 }
 
 // Nothing outside a shut room is seen from in it, by any crack at a corner, wherever the eye is.
@@ -475,6 +652,41 @@ TEST_P(RoundWallSight, WallsThatOnlyTouchAreShut) {
 	ConstructionWorld room;
 	buildRoom(room, {0, 0}, 6'000);
 	EXPECT_TRUE(outlineOf(ground, room).joins.empty());
+}
+
+// However one set of walls changes, the outline worked out with what is known of the last is that worked out from nothing.
+TEST_P(RoundWallSight, AChangeWorksOutWhatChanged) {
+	ConstructionWorld				 world;
+	vision::globe::WallGraphOutlines known;
+	const auto						 expectWhole = [&](std::size_t graphs) {
+		  const StructureOutline outline = outlineOf(ground, ground.frame, world, known);
+		  EXPECT_EQ(outline, outlineOf(ground, world));
+		  EXPECT_EQ(known.size(), graphs);
+		  walls.set(1, ground.frame, outline);
+		  geometry::globe::SightBodies freshBodies{ground.planet};
+		  WallSight					   fresh{ground.planet, freshBodies};
+		  fresh.set(1, ground.frame, outline);
+		  EXPECT_EQ(walls.edgeCount(), fresh.edgeCount());
+		  EXPECT_EQ(walls.openingsWithin(ground.frame, 20'000).size(), fresh.openingsWithin(ground.frame, 20'000).size());
+		  for (const Vec2i64& spot : Ring{{2'000, 1'500}, {6'000, 3'000}, {2'000, -2'000}}) {
+			  const Frame eye = ground.eyeAt(spot);
+			  EXPECT_EQ(bodies.facing(eye, 20'000).edges.size(), freshBodies.facing(eye, 20'000).edges.size());
+			  EXPECT_EQ(lookFrom(eye), geometry::computeVisibilityPolygon({0, 0}, kSightMm, freshBodies.facing(eye, kSightMm).edges));
+		  }
+	};
+	const SegmentId north = buildRoom(world, {100, 100}, 3'800);
+	expectWhole(1);
+	buildRoom(world, {8'100, 100}, 3'800);
+	expectWhole(2);
+	const construction::OpeningId door = world.addOpening(north, 0.5F, "Door", "Wood", "Regular");
+	expectWhole(2);
+	world.setOpeningState(door, FoundationState::Built);
+	expectWhole(2);
+	EXPECT_EQ(outlineOf(ground, ground.frame, world, known).openings.size(), 1U);
+	build(world, {3'900, 2'000}, {8'100, 2'000});
+	expectWhole(1);
+	world.setSegmentState(north, FoundationState::Blueprint);
+	expectWhole(1);
 }
 
 // Structures come, change, and go, each by itself; what isn't walls stands among them and isn't told as one.

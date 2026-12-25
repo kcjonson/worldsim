@@ -12,6 +12,7 @@
 #include <construction/StructureFrame.h>
 #include <globe/Frame.h>
 #include <nav/PatchableMesh.h>
+#include <nav/PathQuery.h>
 #include <predicates/Predicates.h>
 #include <test-support/RepoRoot.h>
 
@@ -93,7 +94,7 @@ namespace {
 			const auto	 inset =
 				  house.insetMillimeters < 0.0 ? half + construction::snap_guides::kFlushInsetSafetyMm : std::llround(house.insetMillimeters);
 			const construction::CommitResult foundation =
-				world.commitFoundation(construction::test::points(boxRing(house.low, house.high)), "Wood");
+				world.commitFoundation(construction::test::landingFrame(), boxRing(house.low, house.high), "Wood");
 			EXPECT_TRUE(foundation.ok());
 			world.setState(foundation.id, FoundationState::Built);
 			const Ring corners = boxRing(house.low + Vec2i64{inset, inset}, house.high - Vec2i64{inset, inset});
@@ -102,8 +103,9 @@ namespace {
 					continue;
 				}
 				const auto wall = world.commitSegment(
-					construction::test::at(corners[static_cast<std::size_t>(side)]),
-					construction::test::at(corners[static_cast<std::size_t>((side + 1) % 4)]),
+					construction::test::landingFrame(),
+					corners[static_cast<std::size_t>(side)],
+					corners[static_cast<std::size_t>((side + 1) % 4)],
 					"Wood",
 					"Standard",
 					foundation.id,
@@ -127,12 +129,11 @@ namespace {
 		return out;
 	}
 
-	// The same ground on a flat mesh and on the planet, each patched with the same things and asked by its own queue.
+	// The same ground on a flat mesh and on the planet, each patched with the same things.
 	struct Site {
 		Frame				   frame; // of the ground's low corner
 		flat::PatchableMesh	   flatMesh;
 		round::PatchableMesh   roundMesh;
-		nav::RouteQueue		   flatQueue;
 		nav::globe::RouteQueue roundQueue;
 
 		struct Ids {
@@ -163,15 +164,12 @@ namespace {
 			}
 			roundQueue.note(roundReport);
 			roundQueue.note(roundMesh.refreshWidths());
-			flatQueue.notePatches(flatReport);
-			flatQueue.notePatches(flatMesh.refreshWidths());
+			flatMesh.refreshWidths();
 			EXPECT_EQ(roundReport.refused, 0);
 			return ids;
 		}
 
 		void tick() {
-			flatQueue.admit();
-			flatQueue.runSlice(flatMesh.view(), {});
 			if (roundQueue.admit()) {
 				roundQueue.runSlice(roundMesh.view());
 			}
@@ -184,6 +182,15 @@ namespace {
 		std::int64_t		 radius = 300;
 		BeliefFilter		 belief;
 	};
+
+	// Of the walk to the nearest goal; under none where there is no way.
+	double flatMetersOf(const flat::PatchableMesh& mesh, const Ask& ask) {
+		if (ask.goals.empty()) {
+			return -1.0;
+		}
+		flat::SearchState search({.start = ask.start, .goals = ask.goals, .agentRadiusMm = ask.radius, .belief = flat::copyBelief(ask.belief)});
+		return search.step(mesh.view(), flat::kRunToEnd) == flat::SearchProgress::Found ? search.result().cost / 1000.0 : -1.0;
+	}
 
 	class GlobeRouteQueue : public ::testing::Test {
 	  protected:
@@ -199,10 +206,10 @@ namespace {
 
 } // namespace
 
-// Both queues, asked the same from place to place on the same ground: houses with doors that are built and taken down, a
+// The queue's answers beside a search of the flat mesh run to its end, from place to place on the same ground: houses with doors that are built and taken down, a
 // pond, a stream with a ford, posts that come and go, movers of three sizes, and half of them knowing only some of the
 // walls and doors.
-TEST_F(GlobeRouteQueue, TheFlatQueuesRoutes) {
+TEST_F(GlobeRouteQueue, TheFlatMeshsRoutes) {
 	int	   compared = 0;
 	int	   unreachable = 0;
 	int	   restarted = 0;
@@ -269,8 +276,9 @@ TEST_F(GlobeRouteQueue, TheFlatQueuesRoutes) {
 					knownDoors.insert(static_cast<std::uint64_t>(door.openingId));
 				}
 			}
-			std::vector<Ask>						asks;
-			std::vector<std::array<RouteTicket, 2>> tickets;
+			std::vector<Ask>		 asks;
+			std::vector<Ask>		 flatAsks;
+			std::vector<RouteTicket> tickets;
 			for (int i = 0; i < 100; ++i) {
 				Ask ask{
 					.start = anywhere(),
@@ -288,32 +296,28 @@ TEST_F(GlobeRouteQueue, TheFlatQueuesRoutes) {
 				if (upTo(2) == 0) {
 					ask.belief = {&knownWalls, &knownDoors};
 				}
-				nav::RouteRequestArgs args{
-					.start = nav::sheetPoint(world::Sheet::Main, ask.start), .goals = {}, .agentRadiusMm = ask.radius, .belief = ask.belief
-				};
+				Ask				   flatAsk{.start = ask.start, .goals = {}, .radius = ask.radius, .belief = ask.belief};
 				std::vector<Place> goals;
-				// The game asks the flat queue only for goals the labels say can be reached when it asks.
+				// The queue looks only for goals the labels say can be reached when it is asked.
 				const std::int32_t from = flat::standingTriangle(site.flatMesh.view(), ask.start, ask.belief);
 				for (const Vec2i64& goal : ask.goals) {
 					const std::int32_t to = flat::standingTriangle(site.flatMesh.view(), goal, ask.belief);
 					if (from >= 0 && to >= 0 && site.flatMesh.components().sameComponent(from, to)) {
-						args.goals.push_back(nav::sheetPoint(world::Sheet::Main, goal));
+						flatAsk.goals.push_back(goal);
 					}
 					goals.push_back(site.on(goal));
 				}
-				tickets.push_back(
-					{site.flatQueue.request(args),
-					 site.roundQueue.request(
-						 site.roundMesh,
-						 {.start = site.on(ask.start), .goals = goals, .radiusMillimeters = ask.radius, .belief = ask.belief},
-						 [](const Place&) { return false; }
-					 )}
-				);
+				tickets.push_back(site.roundQueue.request(
+					site.roundMesh,
+					{.start = site.on(ask.start), .goals = goals, .radiusMillimeters = ask.radius, .belief = ask.belief},
+					[](const Place&) { return false; }
+				));
 				asks.push_back(std::move(ask));
+				flatAsks.push_back(std::move(flatAsk));
 			}
 
 			std::vector<std::array<double, 2>> meters(asks.size()); // under none where there is no way
-			std::size_t						   left = 2 * asks.size();
+			std::size_t						   left = asks.size();
 			for (int tick = 0; left > 0; ++tick) {
 				ASSERT_LT(tick, 500);
 				site.tick();
@@ -326,14 +330,12 @@ TEST_F(GlobeRouteQueue, TheFlatQueuesRoutes) {
 						walls = wallsWith(isDoorBuilt);
 						wallIds = site.change(walls, wallIds);
 					}
+					for (std::size_t at = 0; at < flatAsks.size(); ++at) {
+						meters[at][0] = flatMetersOf(site.flatMesh, flatAsks[at]);
+					}
 				}
 				for (std::size_t at = 0; at < asks.size(); ++at) {
-					if (const auto answer = site.flatQueue.takeAnswer(tickets[at][0])) {
-						const bool isRouted = answer->outcome == RouteOutcome::Routed;
-						meters[at][0] = isRouted ? answer->path.cost / 1000.0 : -1.0;
-						--left;
-					}
-					if (const auto answer = site.roundQueue.take(tickets[at][1])) {
+					if (const auto answer = site.roundQueue.take(tickets[at])) {
 						const bool isRouted = answer->outcome == RouteOutcome::Routed;
 						meters[at][1] = isRouted ? answer->lengthMeters : -1.0;
 						restarted += answer->restarts > 0 ? 1 : 0;
