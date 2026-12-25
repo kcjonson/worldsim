@@ -7,9 +7,6 @@
 // AgentSpatialHash is rebuilt every frame for movers and answers "who is within r"; assets::SpatialIndex is one chunk's
 // placed entities in its own frame. This one is kept across frames, spans chunks, and walks in distance order, which
 // lets a caller stop at the first point that can't matter.
-//
-// Points on a sheet other than the walk's own are never in a ring (cellsNear stays on its sheet), so they come only once
-// every cell is read, after every point on its sheet. Nothing is marked on a polar cap yet, which has no chunks.
 
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>

@@ -29,6 +29,9 @@ namespace world::globe {
 	// plant that clumps, the clump's own biome is read up to sqrt(2) times its radius further, and that comes to 7.2 m at most.
 	inline constexpr std::int64_t kBiomesBeyondMeters = 20;
 
+	// Past those, as how far a point is from the sea goes by the points round it.
+	inline constexpr std::int64_t kSlopeBeyondMeters = 2;
+
 	struct ChunkGround {
 		ChunkName  name;
 		MeshWindow points; // the chunk's own, its borders and corners included
@@ -76,7 +79,8 @@ namespace world::globe {
 	};
 	ChunkWater makeChunkWater(const ChunkGroundArgs& args);
 
-	// The same ground, worked out over any window with the chunk and kBiomesBeyondMeters round it. A larger one changes nothing.
+	// The same ground, worked out over any window with the chunk, kBiomesBeyondMeters, and kSlopeBeyondMeters round it. A larger one
+	// changes nothing.
 	ChunkGround makeChunkGround(const ChunkGroundArgs& args, const MeshWindow& window);
 
 } // namespace world::globe

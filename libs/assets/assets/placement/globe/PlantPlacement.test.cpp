@@ -21,6 +21,7 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <numbers>
 #include <random>
 #include <set>
 #include <string>
@@ -506,6 +507,261 @@ namespace assets::globe {
 		}
 	}
 
+	// A lake lies past what a chunk's ground needs to know of, but not past what its plants go by: where one of them can't
+	// stand in the lake, another does nearer the border, and so on into the chunk. The chunks on both sides have to agree.
+	TEST_F(PlantPlacementTests, ALakePastTheBorderCountsOnBothSides) {
+		constexpr float	 kChance = 0.3F;
+		constexpr double kApart = 40.0;
+		add(
+			{.name = "Recluse",
+			 .chance = kChance,
+			 .relationships = {relationTo(RelationshipKind::Avoids, "", static_cast<float>(kApart), 0.0F)}}
+		);
+		PlantWorld					 on(kEarth, worldgen::Biome::TemperateGrassland);
+		const ChunkName				 name{.band = 3, .number = 4};
+		const geometry::globe::Frame frame = on.allChunks.frame(name);
+		double						 shore = 0.0;
+		for (const world::globe::MeshPoint& point : on.allChunks.border(name)) {
+			shore = std::max(shore, glm::length(frame.toMeters(on.allChunks.mesh().place(point))));
+		}
+		shore += world::globe::kChunkWaterMeters + 2.0;
+		constexpr int kPieces = 96;
+		for (int piece = 0; piece < kPieces; ++piece) {
+			const auto at = [&](int side, double meters) {
+				const double way = 2.0 * std::numbers::pi * side / kPieces;
+				return frame.toPlace(meters * glm::dvec2(std::cos(way), std::sin(way)));
+			};
+			const double far = shore + 60.0;
+			on.water.push_back({.loops = {{at(piece + 1, far), at(piece, far), at(piece, shore), at(piece + 1, shore)}}});
+		}
+
+		std::vector<ChunkName> chunks = on.allChunks.neighbours(name);
+		chunks.push_back(name);
+		std::map<ChunkName, std::vector<PlacedPlant>> made;
+		std::vector<Place>							  standing;
+		for (const ChunkName chunk : chunks) {
+			made[chunk] = on.place(chunk);
+			std::ranges::transform(made[chunk], std::back_inserter(standing), &PlacedPlant::place);
+		}
+		for (const ChunkName chunk : std::vector<ChunkName>(chunks.rbegin(), chunks.rend())) {
+			EXPECT_TRUE(on.place(chunk) == made[chunk]);
+		}
+
+		const std::set<Place> own = placesOf(made[name], 0);
+		EXPECT_GT(own.size(), 50U);
+		for (const PlantCells::Spot& spot : on.spots("Recluse", name)) {
+			if (spot.chance < static_cast<double>(kChance)) {
+				const bool isTaken = std::ranges::any_of(standing, [&](const Place& place) {
+					return place != spot.place && groundDistanceMeters(on.round, spot.place, place) <= kApart;
+				});
+				EXPECT_EQ(own.contains(spot.place), !isTaken);
+			}
+		}
+	}
+
+	namespace {
+
+		GroundAround::Args aroundArgs(const PlantWorld& on, const PlantWorld::Ground& ground) {
+			return {
+				.chunks = on.allChunks,
+				.planet = on.biomes,
+				.water = on.water,
+				.wadedWater = on.wadedWater,
+				.ground = ground.ground,
+				.answers = ground.answers,
+				.field = on.field
+			};
+		}
+
+		constexpr double kReachIn = 100.0;
+
+		// Grassland all through, and for as far past the border as it knows the biomes, with woods a little further.
+		ChunkName grassBesideWoods(const PlantWorld& on) {
+			constexpr auto	   kWoods = world::Biome::TemperateDeciduousForest;
+			const std::int32_t band = 40;
+			for (std::int32_t number = 0; number < on.allChunks.chunksIn(band); ++number) {
+				const ChunkName				 name{.band = band, .number = number};
+				const geometry::globe::Frame frame = on.allChunks.frame(name);
+				// Where woods hold more than about a third, some may stand.
+				const auto shareRound = [&](double meters) {
+					float most = 0.0F;
+					for (int way = 0; way < 16; ++way) {
+						const double angle = way * std::numbers::pi / 8.0;
+						const Place	 at = frame.toPlace(meters * glm::dvec2(std::cos(angle), std::sin(angle)));
+						most = std::max(most, on.biomes.at(glm::normalize(glm::dvec3(directionOf(at)))).of(kWoods));
+					}
+					return most;
+				};
+				if (shareRound(250.0) > 0.4F || shareRound(400.0) < 0.35F) {
+					continue;
+				}
+				const PlantWorld::Ground ground(on, name);
+				if (!ground.ground.biomes.isOne() || ground.ground.biomes.first() != world::Biome::TemperateGrassland) {
+					continue;
+				}
+				GroundAround							   around(aroundArgs(on, ground));
+				const std::vector<world::globe::MeshPoint> border = on.allChunks.border(name);
+				for (std::size_t i = 0; i < border.size(); i += 32) {
+					const glm::dvec2 at = frame.toMeters(on.allChunks.mesh().place(border[i]));
+					if (around.biomeAt(frame.toPlace(at * (1.0 + 0.6 * kReachIn / glm::length(at)))) == kWoods) {
+						return name;
+					}
+				}
+			}
+			ADD_FAILURE() << "no such chunk";
+			return {};
+		}
+
+	} // namespace
+
+	// What grows in another biome alone, further off than a chunk of one biome knows of others, still has its clumps reach in
+	// and its say.
+	TEST_F(PlantPlacementTests, AnotherBiomesPlantsReachIntoAChunkOfOne) {
+		constexpr auto	kWoods = world::Biome::TemperateDeciduousForest;
+		constexpr int	kMembers = 40;
+		constexpr float kBroadChance = 0.03F;
+		constexpr float kWaryChance = 0.5F;
+		add(
+			{.name = "Broad",
+			 .distribution = Distribution::Clumped,
+			 .chance = kBroadChance,
+			 .clumping =
+				 {.clumpSizeMin = kMembers,
+				  .clumpSizeMax = kMembers,
+				  .clumpRadiusMin = static_cast<float>(kReachIn),
+				  .clumpRadiusMax = static_cast<float>(kReachIn)},
+			 .only = kWoods}
+		);
+		add({.name = "First", .chance = 0.05F, .only = kWoods});
+		add(
+			{.name = "Wary",
+			 .chance = kWaryChance,
+			 .relationships = {relationTo(RelationshipKind::Avoids, "First", static_cast<float>(kReachIn), 0.0F)}}
+		);
+		const PlantWorld				   on(kSmall, world::globe::test_support::makeWorld(kSmall, 64, [](worldgen::TileId tile) {
+								  return (tile * 2'654'435'761U >> 8U) % 2U == 0U ? worldgen::Biome::TemperateGrassland
+																								  : worldgen::Biome::TemperateDeciduousForest;
+							  }));
+		const ChunkName					   name = grassBesideWoods(on);
+		std::map<std::uint64_t, ChunkName> in;
+		std::vector<Place>				   first;
+		std::vector<ChunkName>			   chunks = on.allChunks.neighbours(name);
+		chunks.push_back(name);
+		for (const ChunkName chunk : chunks) {
+			for (const PlacedPlant& plant : on.place(chunk)) {
+				in.emplace(plant.key, chunk);
+				if (plant.kind == on.kindOf("First")) {
+					first.push_back(plant.place);
+				}
+			}
+		}
+		const geometry::globe::Frame frame = on.allChunks.frame(name);
+		double						 furthest = 0.0;
+		for (const world::globe::MeshPoint& point : on.allChunks.border(name)) {
+			furthest = std::max(furthest, glm::length(frame.toMeters(on.allChunks.mesh().place(point))));
+		}
+		std::size_t reachedIn = 0;
+		std::size_t keptOff = 0;
+		for (const ChunkName chunk : chunks) {
+			for (const PlantCells::Spot& spot : on.spots("Broad", chunk)) {
+				// Of a clump any further off, some can be in a chunk that isn't looked at.
+				if (spot.chance >= static_cast<double>(kBroadChance) ||
+					glm::length(frame.toMeters(spot.place)) > furthest + kRoundOfSquare * kReachIn) {
+					continue;
+				}
+				int	 members = 0;
+				bool isInside = false;
+				for (std::uint64_t member = 1; member <= kMembers; ++member) {
+					const auto found = in.find(draws::combine(spot.roll, member));
+					members += found != in.end() ? 1 : 0;
+					isInside = isInside || (found != in.end() && found->second == name);
+				}
+				reachedIn += isInside ? 1 : 0;
+				EXPECT_TRUE(members == 0 || members == kMembers) << "a clump is cut off";
+			}
+		}
+		for (const PlantCells::Spot& spot : on.spots("Wary", name)) {
+			if (spot.chance < static_cast<double>(kWaryChance)) {
+				const bool isKeptOff = std::ranges::any_of(first, [&](const Place& place) {
+					return groundDistanceMeters(on.round, spot.place, place) <= kReachIn;
+				});
+				keptOff += isKeptOff ? 1 : 0;
+				EXPECT_EQ(in.contains(spot.roll), !isKeptOff);
+			}
+		}
+		EXPECT_GT(reachedIn, 3U);
+		EXPECT_GT(keptOff, 20U);
+	}
+
+	// A chunk's shores are thinned, which takes some over a plant that stood by them.
+	TEST_F(PlantPlacementTests, NothingStandsWhereAThinnedShoreCameOver) {
+		add({.name = "Lawn", .chance = 1.0F, .spotMeters = 1});
+		PlantWorld					 on(kEarth, worldgen::Biome::TemperateGrassland);
+		const ChunkName				 name = chunkSamples(on.allChunks)[2];
+		const geometry::globe::Frame frame = on.allChunks.frame(name);
+		// Canals from west to east with winding banks, whose corners are near enough together for thinning to leave some out.
+		constexpr double kStep = 0.5;
+		constexpr int	 kStretch = 48;
+		for (double canal = -240.0; canal <= 240.0; canal += 40.0) {
+			const auto bankAt = [&](int step, double off) {
+				const double east = step * kStep;
+				return frame.toPlace(glm::dvec2(east, canal + off + 3.0 * std::sin(east / 12.0)));
+			};
+			for (int from = -14 * kStretch; from < 14 * kStretch; from += kStretch) {
+				geometry::globe::GroundPatch patch{.loops = {{}}};
+				for (int step = from; step <= from + kStretch; ++step) {
+					patch.loops.front().push_back(bankAt(step, 5.0));
+				}
+				for (int step = from + kStretch; step >= from; --step) {
+					patch.loops.front().push_back(bankAt(step, -5.0));
+				}
+				on.water.push_back(std::move(patch));
+			}
+		}
+		const PlantWorld::Ground ground(on, name);
+		GroundAround			 around(aroundArgs(on, ground));
+		const std::set<Place>	 standing = placesOf(on.placement->place(on.argsOf(ground)), 0);
+		std::size_t				 cameOver = 0;
+		for (const PlantCells::Spot& spot : on.spots("Lawn", name)) {
+			const bool isUnder = ground.answers.isInsideWater(spot.place);
+			const bool isWet = around.isWet(spot.place);
+			EXPECT_EQ(standing.contains(spot.place), !isUnder && !isWet);
+			cameOver += isUnder && !isWet ? 1 : 0;
+		}
+		EXPECT_GT(cameOver, 5U);
+	}
+
+	// Each platform draws the game's trees with last bits of its own. No crown is so near the edge of a step that those take
+	// it over: where one is, another number of variants, or another shape, moves it.
+	TEST_F(PlantPlacementTests, NoShippedCrownLiesByTheEdgeOfAStep) {
+		constexpr float kLastBits = 4.0e-6F; // some, at a few metres
+		EXPECT_EQ(steppedCrown(2.0F - kLastBits), 2.0F);
+		EXPECT_EQ(steppedCrown(2.0F + kLastBits), 2.0F);
+
+		ASSERT_TRUE(test_support::loadShippedPlants());
+		auto&		registry = AssetRegistry::Get();
+		std::size_t crowns = 0;
+		for (const std::string& defName : registry.getDefinitionNames()) {
+			const AssetDefinition& def = *registry.getDefinition(defName);
+			if (def.placement.crownSpacing <= 0.0F) {
+				continue;
+			}
+			for (std::size_t ageClass = 0; ageClass < def.ageClasses.size(); ++ageClass) {
+				for (std::uint32_t variant = 0; variant < def.ageClasses[ageClass].variants; ++variant) {
+					const cedar::TessellatedMesh* mesh = registry.getTemplate(registry.templateId(
+						defName, {.ageClass = static_cast<std::uint8_t>(ageClass), .variant = static_cast<std::uint16_t>(variant)}
+					));
+					ASSERT_NE(mesh, nullptr);
+					const float radius = crownRadius(*mesh);
+					EXPECT_EQ(steppedCrown(radius - kLastBits), steppedCrown(radius + kLastBits))
+						<< defName << ", age class " << ageClass << ", variant " << variant << ": " << radius;
+					++crowns;
+				}
+			}
+		}
+		EXPECT_GT(crowns, 10U);
+	}
+
 	// Trees of two kinds and two ages: none nearer another than their crowns allow, over borders too, and closer only in
 	// thickets.
 	TEST_F(PlantPlacementTests, CrownsKeepApartAcrossBorders) {
@@ -545,9 +801,7 @@ asset:addPath(p)
 		const auto					   crownOf = [&](std::uint32_t templateId) {
 			auto [known, isNew] = crowns.try_emplace(templateId, 0.0F);
 			if (isNew) {
-				const auto& vertices = registry.getTemplate(templateId)->vertices;
-				const auto [least, most] = std::ranges::minmax_element(vertices, {}, [](const auto& vertex) { return vertex.x; });
-				known->second = 0.5F * (most->x - least->x);
+				known->second = steppedCrown(crownRadius(*registry.getTemplate(templateId)));
 			}
 			return known->second;
 		};

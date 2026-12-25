@@ -271,11 +271,9 @@ namespace assets {
 			return result;
 		}
 
-		const worldgen::globe::WaterNear near = context.planet->waterNear(context.coord);
 		const std::vector<globe::PlacedPlant> plants = context.plants->place(
 			{.planet = context.planet->biomes(),
-			 .water = near.deep,
-			 .wadedWater = near.waded,
+			 .waterIn = [&water = context.planet->water()](const worldgen::globe::GroundArea& area) { return water.around(area); },
 			 .ground = *context.ground,
 			 .answers = context.ground->answers,
 			 .field = context.field}

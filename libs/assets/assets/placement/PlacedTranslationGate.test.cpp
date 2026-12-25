@@ -1,9 +1,6 @@
-// The translation gate for the placed-entity index and the cell and chunk walks over it (docs/technical/world-coordinates.md
-// section 10, section 13 step 5): placed entities filed round a chunk corner, queried by point, give bit-identical answers
-// in the same order, measured from the scenario's origin, and hold the same offsets in their chunks, when the scenario is
-// shifted by whole chunks near and thousands of kilometres out (to 10,000 km) on the Earth-sized main sheet, and on a small
-// and a planet-sized wrapping sheet at the seam meridian, half the planet round, and 10,000 km out. An offset is in its
-// chunk or it is refused (section 5).
+// The gate for the placed-entity index and the chunk walks over it (docs/technical/world-coordinates.md section 10): things
+// filed round a corner of the chunks at any place on the planet are found by point and by box as a look at each finds them,
+// where they stand, and are taken out by the point they hold. An offset is in reach of its chunk or it is refused (section 5).
 
 #include "PlacementExecutor.h"
 #include "SpatialIndex.h"
@@ -17,12 +14,13 @@
 
 #include <glm/vec2.hpp>
 
-#include <bit>
-#include <cstdint>
+#include <algorithm>
+#include <cstddef>
 #include <limits>
 #include <map>
+#include <set>
 #include <string>
-#include <tuple>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -30,8 +28,7 @@
 namespace assets {
 	namespace {
 
-		// In metres from the scenario's origin, a chunk's north-west corner. They reach west and north of the
-		// corner, so the scenario lies across chunk edges, and across the seam meridian when the origin is in column 0.
+		// In metres from a corner where chunks meet, on every side of it.
 		struct Placed {
 			const char* defName;
 			glm::vec2	at;
@@ -44,158 +41,135 @@ namespace assets {
 			{"Test_GateBush", {511.75F, 511.75F}}, {"Test_GateTree", {2.0F, -511.75F}},
 		};
 
-		// Steps from the origin to a chunk, the short way round.
-		std::tuple<std::int64_t, std::int64_t> chunkSteps(world::WorldPoint origin, world::ChunkCoordinate chunk) {
-			const glm::dvec2 meters = world::offsetExact(origin, world::WorldPoint::fromCorner(chunk));
-			return {std::llround(meters.x / 512.0), std::llround(meters.y / 512.0)};
+		// The corner of the test place's chunk that is nearest, where at least three chunks meet.
+		world::WorldPoint cornerOf(world::ChunkCoordinate chunk) {
+			std::vector<world::ChunkCoordinate> meeting;
+			for (const world::WorldPoint& corner : world::WorldGrid::active().outline(chunk)) {
+				meeting.clear();
+				world::WorldGrid::active().chunksNear(corner, 0.5F, meeting);
+				if (meeting.size() >= 3) {
+					return corner;
+				}
+			}
+			ADD_FAILURE() << "test setup: no corner";
+			return world::WorldPoint::fromMiddle(chunk);
 		}
 
-		// Steps from the origin's cell to a cell, the short way round.
-		std::tuple<std::int64_t, std::int64_t> cellSteps(const world::WorldGrid& grid, world::WorldCell originCell, world::WorldCell cell) {
-			const glm::dvec2 meters = world::offsetExact(grid.cellCenter(originCell, kPlacedCellSize), grid.cellCenter(cell, kPlacedCellSize));
-			return {std::llround(meters.x / 4.0), std::llround(meters.y / 4.0)};
-		}
+		class PlacedTranslationGate : public ::testing::TestWithParam<world::test::TestPlace> {
+		  protected:
+			// Each entity filed as the game files it, in the chunk it lies in.
+			void SetUp() override {
+				std::map<world::ChunkCoordinate, AsyncChunkPlacementResult> byChunk;
+				for (const Placed& placed : kPlaced) {
+					const world::WorldPoint point = corner + placed.at;
+					points.push_back(point);
+					AsyncChunkPlacementResult& result = byChunk.try_emplace(point.chunk(), AsyncChunkPlacementResult{.coord = point.chunk()}).first->second;
+					result.add({.defName = placed.defName, .offset = ChunkOffset::of(point)});
+				}
+				ASSERT_GE(byChunk.size(), 3U) << "test setup: on every side of the corner";
+				for (auto& [chunk, result] : byChunk) {
+					executor.storeChunkResult(std::move(result));
+				}
+			}
 
-		// What each query answered, in its order: a chunk's or cell's steps, an entity's def and its offset from the origin's
-		// bits, and the offset it holds in its chunk.
-		struct Trace {
-			std::vector<std::tuple<std::int64_t, std::int64_t>>							chunks;
-			std::vector<std::tuple<std::int64_t, std::int64_t>>							cells;
-			std::vector<std::tuple<std::int64_t, std::int64_t, std::string, std::uint64_t, std::uint64_t>> hits;
-			std::vector<ChunkOffset>													held;
+			// Which of kPlaced were hit, checking that each is held where it stands.
+			std::set<std::size_t> found(const std::vector<PlacementExecutor::PlacedHit>& hits) const {
+				std::set<std::size_t> out;
+				for (const PlacementExecutor::PlacedHit& hit : hits) {
+					const auto point = std::ranges::find(points, hit.point);
+					if (point == points.end()) {
+						ADD_FAILURE() << hit.entity->defName << " isn't where it was put";
+						continue;
+					}
+					const auto index = static_cast<std::size_t>(point - points.begin());
+					EXPECT_EQ(hit.entity->defName, kPlaced[index].defName);
+					EXPECT_EQ(hit.chunk, hit.point.chunk());
+					EXPECT_TRUE(out.insert(index).second) << "found twice";
+				}
+				return out;
+			}
 
-			bool operator==(const Trace&) const = default;
+			std::set<std::size_t> within(world::WorldPoint center, double meters) const {
+				std::set<std::size_t> out;
+				for (std::size_t index = 0; index < points.size(); ++index) {
+					if (world::distanceMeters(center, points[index]) <= meters) {
+						out.insert(index);
+					}
+				}
+				return out;
+			}
+
+			std::set<std::size_t> inBox(world::WorldPoint low, glm::vec2 size) const {
+				std::set<std::size_t> out;
+				for (std::size_t index = 0; index < points.size(); ++index) {
+					const glm::vec2 at = world::offset(low, points[index]);
+					if (at.x >= 0.0F && at.y >= 0.0F && at.x <= size.x && at.y <= size.y) {
+						out.insert(index);
+					}
+				}
+				return out;
+			}
+
+			world::WorldPoint			   corner = cornerOf(world::test::pointAt(GetParam()).chunk());
+			std::vector<world::WorldPoint> points; // as kPlaced
+			PlacementExecutor			   executor{AssetRegistry::Get()};
 		};
 
-		void record(Trace& trace, world::WorldPoint origin, const std::vector<PlacementExecutor::PlacedHit>& hits) {
-			for (const PlacementExecutor::PlacedHit& hit : hits) {
-				const auto [column, row] = chunkSteps(origin, hit.chunk);
-				const glm::dvec2 at = world::offsetExact(origin, hit.point);
-				trace.hits.emplace_back(column, row, hit.entity->defName, std::bit_cast<std::uint64_t>(at.x), std::bit_cast<std::uint64_t>(at.y));
-				trace.held.push_back(hit.entity->offset);
-			}
-		}
-
-		Trace runScenario(const world::WorldGrid& grid, world::ChunkCoordinate originChunk) {
-			const world::WorldGrid::Scope scope{grid};
-			const world::test::TestPoints at{world::test::origin(originChunk)};
-			const world::WorldPoint		  origin = at(0.0, 0.0);
-
-			// Each entity filed as the game files it, in the chunk it lies in.
-			PlacementExecutor													  executor(AssetRegistry::Get());
-			std::map<world::ChunkCoordinate, AsyncChunkPlacementResult>		  byChunk;
-			for (const Placed& placed : kPlaced) {
-				const world::WorldPoint point = at(placed.at.x, placed.at.y);
-				PlacedEntity			entity;
-				entity.defName = placed.defName;
-				entity.offset = ChunkOffset::of(point);
-				const world::ChunkCoordinate held = point.chunk();
-				AsyncChunkPlacementResult&	 result =
-					byChunk.try_emplace(held, AsyncChunkPlacementResult{.coord = held, .grid = grid}).first->second;
-				result.spatialIndex.insert(entity);
-				result.entities.push_back(entity);
-			}
-			for (auto& [chunk, result] : byChunk) {
-				executor.storeChunkResult(std::move(result));
-			}
-
-			Trace trace;
-			std::vector<world::ChunkCoordinate> near;
-			grid.chunksNear(at(1.0, 1.0), 20.0F, near);
-			for (const world::ChunkCoordinate& chunk : near) {
-				trace.chunks.push_back(chunkSteps(origin, chunk));
-			}
-			for (const world::ChunkCoordinate& chunk : grid.chunksCovering(at(-20.0, -520.0), glm::dvec2(540.0, 1040.0))) {
-				trace.chunks.push_back(chunkSteps(origin, chunk));
-			}
-			const world::WorldCell originCell = grid.cell(origin, kPlacedCellSize);
-			for (const world::WorldCell& cell : grid.cellsCovering(at(-9.0, -9.0), glm::dvec2(17.5, 18.0), kPlacedCellSize)) {
-				trace.cells.push_back(cellSteps(grid, originCell, cell));
-			}
-			std::vector<world::WorldCell> nearCells;
-			grid.cellsNear(at(-0.5, 0.5), 6.0F, kPlacedCellSize, nearCells);
-			for (const world::WorldCell& cell : nearCells) {
-				trace.cells.push_back(cellSteps(grid, originCell, cell));
-			}
-
-			record(trace, origin, executor.placedNear(at(0.5, 0.25), 6.0F));
-			record(trace, origin, executor.placedNear(at(-1.0, 1.0), 13.0F));
-			record(trace, origin, executor.placedIn(at(-8.0, -7.5), glm::vec2(15.75F, 15.5F)));
-			record(trace, origin, executor.placedIn(at(-1.0, -600.0), glm::vec2(600.0F, 1200.0F)));
-			// Off the float lattice: the bush at (4, 0) is 3.70135 m from this centre, inside the radius by 0.15 mm, which a
-			// float measured from the landing loses far out.
-			record(trace, origin, executor.placedNear(at(0.3, 0.1), 3.7015F));
-
-			// Take one entity out by the point it holds, and ask again.
-			const std::vector<PlacementExecutor::PlacedHit> nearCorner = executor.placedNear(at(0.0, 0.0), 0.5F);
-			EXPECT_EQ(nearCorner.size(), 1U);
-			if (!nearCorner.empty()) {
-				const PlacementExecutor::PlacedHit hit = nearCorner.front();
-				EXPECT_TRUE(executor.removeEntity(hit.chunk, hit.point, hit.entity->defName));
-			}
-			record(trace, origin, executor.placedNear(at(0.0, 0.0), 13.0F));
-			return trace;
-		}
+		INSTANTIATE_TEST_SUITE_P(
+			Places,
+			PlacedTranslationGate,
+			::testing::ValuesIn(world::test::kTestPlaces),
+			[](const ::testing::TestParamInfo<world::test::TestPlace>& place) { return std::string(place.param.name); }
+		);
 
 	} // namespace
 
-	TEST(PlacedTranslationGate, IndexAnswersAreTheSameShiftedByWholeChunks) {
-		const world::WorldGrid earth = world::test::earthSheet();
-		const Trace			   reference = runScenario(earth, world::test::chunkAt(0, 0));
-		ASSERT_FALSE(reference.hits.empty());
+	TEST_P(PlacedTranslationGate, ThingsAreFoundAcrossChunksAnywhere) {
+		// The bush at (4, 0) is 3.70135 m from (0.3, 0.1): in by 3 mm at 3.7043 m, and out by as much at 3.6983 m
+		const std::vector<std::pair<glm::vec2, float>> circles{
+			{{0.5F, 0.25F}, 6.0F}, {{-1.0F, 1.0F}, 13.0F}, {{0.3F, 0.1F}, 3.7043F}, {{0.3F, 0.1F}, 3.6983F}, {{0.0F, 0.0F}, 600.0F}
+		};
+		for (const auto& [from, meters] : circles) {
+			const std::set<std::size_t> near = found(executor.placedNear(corner + from, meters));
+			EXPECT_FALSE(near.empty());
+			EXPECT_EQ(near, within(corner + from, meters)) << meters << " m";
+		}
+		const std::vector<std::pair<glm::vec2, glm::vec2>> boxes{
+			{{-8.1F, -7.6F}, {15.95F, 15.7F}}, {{-1.0F, -600.0F}, {600.0F, 1200.0F}}, {{-20.0F, -20.0F}, {40.0F, 40.0F}}
+		};
+		for (const auto& [low, size] : boxes) {
+			const std::set<std::size_t> held = found(executor.placedIn(corner + low, size));
+			EXPECT_FALSE(held.empty());
+			EXPECT_EQ(held, inBox(corner + low, size)) << size.x << " by " << size.y;
+		}
 
-		EXPECT_EQ(runScenario(earth, world::test::chunkAt(3, -2)), reference) << "a few chunks over";
-		EXPECT_EQ(runScenario(earth, world::test::chunkAt(-1, 7)), reference) << "across the sheet's zero";
-		// 6,000 chunks is 3,072 km: the scenario's floats are still exact there, its cells and chunks far from zero.
-		EXPECT_EQ(runScenario(earth, world::test::chunkAt(6000, -5800)), reference) << "thousands of kilometres out";
-		EXPECT_EQ(runScenario(earth, world::test::chunkAt(-6000, 5800)), reference) << "thousands of kilometres the other way";
-		EXPECT_EQ(runScenario(earth, world::test::chunkAt(19532, 0)), reference) << "just over 10,000 km east";
-
-		const world::WorldGrid smallSheet = world::test::smallWrappingSheet();
-		EXPECT_EQ(runScenario(smallSheet, world::test::chunkAt(0, 0)), reference) << "astride the seam meridian";
-		EXPECT_EQ(runScenario(smallSheet, world::test::chunkAt(1, 3)), reference) << "one chunk east of the seam";
-		EXPECT_EQ(runScenario(smallSheet, world::test::chunkAt(world::test::kSmallSheetColumns - 1, -4)), reference) << "one chunk west of the seam";
-		EXPECT_EQ(runScenario(smallSheet, world::test::chunkAt(world::test::kSmallSheetColumns / 2, 0)), reference) << "half the planet round";
-
-		// A sheet the size of the planet: 55,296 chunks round is 28,312 km.
-		constexpr std::int32_t kPlanetColumns = 55296;
-		const world::WorldGrid planetSheet = world::WorldGrid::wrappingSheet(kPlanetColumns, 20480);
-		EXPECT_EQ(runScenario(planetSheet, world::test::chunkAt(0, 0)), reference) << "astride the planet's seam meridian";
-		EXPECT_EQ(runScenario(planetSheet, world::test::chunkAt(kPlanetColumns / 2, -3)), reference) << "half the planet round";
-		EXPECT_EQ(runScenario(planetSheet, world::test::chunkAt(19532, 19000)), reference) << "10,000 km east, 9,700 km south";
+		// Take one out by the point it holds, and ask again
+		const std::vector<PlacementExecutor::PlacedHit> first = executor.placedNear(corner + glm::vec2(0.25F, 0.5F), 0.1F);
+		ASSERT_EQ(first.size(), 1U);
+		const PlacementExecutor::PlacedHit hit = first.front();
+		ASSERT_TRUE(executor.removeEntity(hit.chunk, hit.point, std::string(hit.entity->defName)));
+		std::set<std::size_t> rest = within(corner, 13.0);
+		EXPECT_EQ(rest.erase(0), 1U);
+		EXPECT_EQ(found(executor.placedNear(corner, 13.0F)), rest);
 	}
 
-	// An offset is in its chunk: [0, 512 m) east and south of its corner to the micrometre, or there is none. A spot is
-	// taken to the nanometre as a world point takes it, so one a hair under 512 m that rounds to it is out.
-	TEST(PlacedTranslationGate, AnOffsetOutsideItsChunkIsRefused) {
-		EXPECT_TRUE(ChunkOffset::fromMeters({0.0, 0.0}).has_value());
-		EXPECT_TRUE(ChunkOffset::fromMeters({511.999999, 511.999999}).has_value());
-		EXPECT_EQ(ChunkOffset::fromMeters({511.999999, 0.0})->xMicrometers(), world::kChunkMicrometers - 1);
-		EXPECT_EQ(ChunkOffset::fromMeters({1.0000019, 0.0})->xMicrometers(), 1'000'001U) << "floored to the micrometre";
+	// An offset goes as far as any chunk does, to the nearest micrometre, or there is none.
+	TEST(ChunkOffsetTest, OnePastAnyChunkIsRefused) {
+		EXPECT_EQ(ChunkOffset::fromMeters({1.0000019, -1.0000019})->xMicrometers(), 1'000'002);
+		EXPECT_EQ(ChunkOffset::fromMeters({1.0000019, -1.0000019})->yMicrometers(), -1'000'002);
 		for (const glm::dvec2 outside : {
-				 glm::dvec2(-0.000001, 3.0), glm::dvec2(3.0, -0.000001), glm::dvec2(512.0, 3.0), glm::dvec2(3.0, 512.0),
-				 glm::dvec2(511.9999999996, 3.0), glm::dvec2(3.0, 1024.0), glm::dvec2(-512.0, -512.0),
-				 glm::dvec2(std::numeric_limits<double>::quiet_NaN(), 3.0), glm::dvec2(3.0, std::numeric_limits<double>::infinity()),
+				 glm::dvec2(3'000.0, 3.0), glm::dvec2(3.0, -3'000.0), glm::dvec2(std::numeric_limits<double>::quiet_NaN(), 3.0),
+				 glm::dvec2(3.0, std::numeric_limits<double>::infinity()),
 			 }) {
 			EXPECT_FALSE(ChunkOffset::fromMeters(outside).has_value()) << outside.x << ", " << outside.y;
 		}
+	}
 
-		// Every point holds an offset in its own chunk, read back to within a micrometre below it, on either side of
-		// a chunk corner far from the landing.
-		const world::WorldGrid::Scope scope{world::WorldGrid::wrappingSheet(55296, 20480)};
-		const world::test::TestPoints at{world::test::origin(world::test::chunkAt(19532, -19000))};
-		for (const glm::dvec2 metres : {glm::dvec2(0.0, 0.0), glm::dvec2(-0.000000001, -0.000000001), glm::dvec2(511.9999999, 0.5),
-										glm::dvec2(-511.9999999, 1023.9999999), glm::dvec2(0.0000005, -0.0000005)}) {
-			const world::WorldPoint point = at(metres.x, metres.y);
-			const ChunkOffset		offset = ChunkOffset::of(point);
-			EXPECT_LT(offset.xMicrometers(), world::kChunkMicrometers);
-			EXPECT_LT(offset.yMicrometers(), world::kChunkMicrometers);
-			const PlacedEntity entity{.defName = "Test_GateTree", .offset = offset};
-			const glm::dvec2   below = world::offsetExact(entity.point(world::WorldGrid::active(), point.chunk()), point);
-			EXPECT_GE(below.x, 0.0);
-			EXPECT_GE(below.y, 0.0);
-			EXPECT_LT(below.x, 0.000001);
-			EXPECT_LT(below.y, 0.000001);
+	// A point's offset in its chunk gives back the very point, on every side of a corner of chunks.
+	TEST_P(PlacedTranslationGate, AnOffsetGivesBackItsVeryPlace) {
+		for (const world::WorldPoint& point : points) {
+			const PlacedEntity entity{.defName = "Test_GateTree", .offset = ChunkOffset::of(point)};
+			EXPECT_EQ(entity.point(point.chunk()), point);
 		}
 	}
 

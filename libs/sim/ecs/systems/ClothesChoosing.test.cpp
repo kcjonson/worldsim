@@ -292,7 +292,8 @@ namespace ecs::test {
 		}
 
 		// What a storage container is short of is cut where the trees are, not where it stands, and a tree counts once however
-		// many containers want its wood. The western trees are nearer, so which she cuts first is no tie.
+		// many containers want its wood. The western trees are nearer, so she fells those three first, and puts the gloves on
+		// for the eastern ones once she has carried that wood in.
 		TEST_F(ChoosingClothesTest, CuttingForStorageGoesByWhereTheTreesAreAndCountsEachOnce) {
 			world->registerSystem<StorageGoalSystem>();
 			dress(ada);
@@ -301,13 +302,13 @@ namespace ecs::test {
 			stoneStore({0.0F, 4.0F}, 3);
 			stoneStore({0.0F, 8.0F}, 3);
 			realTree(ada, {70.0F, 0.0F});
-			realTree(ada, {-69.0F, 0.0F});
+			realTree(ada, {-60.0F, 0.0F});
 			ASSERT_TRUE(runUntil([&] { return performs(ada, "harvest") || inventoryOf(ada).hasItem("Stone") || !drops.empty(); }, 20000));
 			EXPECT_FALSE(hasOn(ada, gloves)) << "one tree at each end is no stretch";
 
 			for (const float across : {4.0F, 8.0F}) {
 				realTree(ada, {70.0F, across});
-				realTree(ada, {-69.0F, across});
+				realTree(ada, {-60.0F, across});
 			}
 			EXPECT_TRUE(runUntil([&] { return hasOn(ada, gloves); }, 40000));
 		}

@@ -224,24 +224,26 @@ namespace world::globe {
 	}
 
 	ChunkGround makeChunkGround(const ChunkGroundArgs& args) {
-		const MeshWindow wide = args.chunks.window(args.name, kBiomesBeyondMeters);
+		const MeshWindow wide = args.chunks.window(args.name, kBiomesBeyondMeters + kSlopeBeyondMeters);
 		const MeshWindow window = args.chunks.window(args.name, kGroundEdgeMeters);
 		BiomeRegions	 biomes = biomeRegions({.mesh = args.chunks.mesh(), .window = wide, .planet = args.planet});
-		PointBiomes		 pointBiomes(wide, wide, biomes.biomes);
+		PointBiomes		 pointBiomes(wide, args.chunks.window(args.name, kBiomesBeyondMeters), biomes.biomes);
 		cutTo(window, wide, biomes);
 		return makeGround(args, window, std::move(biomes), std::move(pointBiomes));
 	}
 
 	ChunkWater makeChunkWater(const ChunkGroundArgs& args) {
 		const GroundMesh&		 mesh = args.chunks.mesh();
+		const MeshWindow		 wide = args.chunks.window(args.name, kGroundEdgeMeters + kSlopeBeyondMeters);
 		const MeshWindow		 window = args.chunks.window(args.name, kGroundEdgeMeters);
-		const BiomeRegionsArgs	 regions{.mesh = mesh, .window = window, .planet = args.planet};
+		const BiomeRegionsArgs	 regions{.mesh = mesh, .window = wide, .planet = args.planet};
 		ChunkWater				 out;
 		std::vector<GroundPatch> water = inReach(args, args.water);
 		std::ranges::copy(inReach(args, args.wadedWater), std::back_inserter(water));
 		if (hasBiomeWater(regions)) {
 			BiomeRegions biomes = biomeRegions(regions);
-			out.biomes.emplace(window, window, biomes.biomes);
+			cutTo(window, wide, biomes);
+			out.biomes.emplace(wide, window, biomes.biomes);
 			if (GroundPatch sea = seaPatch(mesh, window, takeSea(biomes, window)); !sea.loops.empty()) {
 				water.push_back(std::move(sea));
 			}

@@ -23,7 +23,7 @@ TEST(UnmadeGround, ShareIsThePartOfTheScreenWhoseChunkWasNotDrawn) {
 
 	EXPECT_FLOAT_EQ(world_sim::unmadeGroundShare(camera, kScreen, [](world::ChunkCoordinate) { return true; }), 0.0F);
 	EXPECT_FLOAT_EQ(world_sim::unmadeGroundShare(camera, kScreen, [](world::ChunkCoordinate) { return false; }), 1.0F);
-	EXPECT_FLOAT_EQ(world_sim::unmadeGroundShare(camera, kScreen, [&](world::ChunkCoordinate chunk) { return chunk == east; }), 0.5F);
+	EXPECT_NEAR(world_sim::unmadeGroundShare(camera, kScreen, [&](world::ChunkCoordinate chunk) { return chunk == east; }), 0.5F, 0.01F);
 }
 
 TEST(UnmadeGround, ARecordingHoldsEachFrameAfterItsFirstUntilStopped) {

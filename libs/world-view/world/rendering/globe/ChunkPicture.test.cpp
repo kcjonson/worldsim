@@ -55,6 +55,19 @@ namespace {
 			water = world::globe::test_support::makeRiver({.planet = kEarth, .middle = chunks.mesh().place(crossing)});
 		}
 
+		// A pond in place of the river.
+		void flood(const geometry::globe::Place& at, double radiusMeters) {
+			const geometry::globe::Frame frame(kEarth, at);
+			constexpr int				 kCorners = 100;
+			geometry::globe::GroundPatch pond{.loops = {{}}};
+			for (int i = 0; i < kCorners; ++i) {
+				const double angle = -2.0 * std::numbers::pi * i / kCorners;
+				pond.loops.front().push_back(frame.toPlace(glm::dvec2(std::cos(angle), std::sin(angle)) * radiusMeters));
+			}
+			water = {pond};
+			grounds.clear();
+		}
+
 		const ChunkGround& ground(ChunkName name) {
 			auto& made = grounds[name];
 			if (!made) {
@@ -126,6 +139,23 @@ namespace {
 					 ShorePicture::kDistanceRange;
 		};
 		return std::lerp(std::lerp(texel(0, 0), texel(1, 0), part.x), std::lerp(texel(0, 1), texel(1, 1), part.x), part.y);
+	}
+
+	// How far from a river's middle the shader finds a spot, in half widths, or a large number where no river is near.
+	double fromMiddleAt(const ShorePicture& shore, const glm::dvec2& flat) {
+		const glm::dvec2 inTiles = (flat - shore.tiles.origin) / shore.tiles.metersPerSquare;
+		const glm::ivec2 tile(glm::floor(inTiles));
+		const int		 number = shore.tileAt[shore.tiles.at(tile.x, tile.y)];
+		if (number >= shore.channelCount) {
+			return 1e9;
+		}
+		const glm::dvec2 at = (inTiles - glm::floor(inTiles)) * static_cast<double>(ShorePicture::kTileMeters) + 0.5;
+		const glm::ivec2 base(glm::floor(at));
+		const glm::dvec2 part = at - glm::floor(at);
+		const auto		 texel = [&](int x, int y) {
+			  return shore.channels.texels[shore.channels.at(number, base.x + x, base.y + y)].y / 32767.0 * ShorePicture::kFarFromChannel;
+		};
+		return std::abs(std::lerp(std::lerp(texel(0, 0), texel(1, 0), part.x), std::lerp(texel(0, 1), texel(1, 1), part.x), part.y));
 	}
 
 } // namespace
@@ -519,6 +549,54 @@ TEST(ChunkPicture, noLineOfSandRunsThroughMud) {
 	EXPECT_GT(sandy, 5);
 }
 
+// A stream narrower than the picture's step is one dark line down its middle, not a row of blobs, and where it runs into a river
+// no line shows in the water but the two middles.
+TEST(ChunkPicture, aNarrowStreamsMiddleIsWhole) {
+	Country			 country(60.0);
+	const auto		 frame = country.chunks.frame(country.middle);
+	const glm::dvec2 crossing = frame.toMeters(country.chunks.mesh().place(country.crossing));
+	const glm::dvec2 inland = glm::normalize(-crossing);
+	constexpr double kStreamHalf = 0.8;
+	constexpr double kRiverHalf = 6.0;
+	for (const double turned : {0.3, 0.8, 1.2}) {
+		SCOPED_TRACE(turned);
+		const glm::dvec2 mouth = crossing + inland * 60.0;
+		country.flood(frame.toPlace(mouth), 25.0);
+		const glm::dvec2 along(std::cos(turned), std::sin(turned));
+		const glm::dvec2 across(-along.y, along.x);
+		std::array<RiverCourse, 2> courses;
+		for (int i = -10; i <= 10; ++i) {
+			courses[0].points.push_back({.place = frame.toPlace(mouth + along * (3.0 * i)), .halfWidthMeters = kRiverHalf});
+		}
+		for (int i = 10; i >= 0; --i) {
+			courses[1].points.push_back({.place = frame.toPlace(mouth + across * (2.0 * i)), .halfWidthMeters = kStreamHalf});
+		}
+		const ShorePicture shore = country.picture(country.middle, courses).shore;
+		int				   seen = 0;
+		for (double down = -20.0; down <= 20.0; down += 0.1) {
+			for (double off = -8.0; off <= 18.0; off += 0.1) {
+				const double fromMiddle = fromMiddleAt(shore, mouth + along * down + across * off);
+				if (fromMiddle > 1e8) {
+					continue;
+				}
+				++seen;
+				const double truth = std::min(std::abs(off) / kRiverHalf, off < kRiverHalf ? 2.0 : std::abs(down) / kStreamHalf);
+				if (truth < 0.05 && !(off > kRiverHalf && off < kRiverHalf + 2.0)) { // the line begins within two steps of the bank
+					ASSERT_LT(fromMiddle, 0.35) << down << " m along, " << off << " m across";
+				}
+				constexpr double kWobble = 0.3; // the water's edge from where its half width has it
+				const bool		 isByWater = std::abs(off) < kRiverHalf + kWobble || std::abs(down) < kStreamHalf + kWobble;
+				// On the land at the corner of the two banks the sides are one's or the other's, within a step or two of the picture.
+				const bool isInCorner = off > kRiverHalf && off < kRiverHalf + 2.0 && std::abs(down) > kStreamHalf;
+				if (truth > 1.0 && isByWater && !isInCorner) {
+					ASSERT_GT(fromMiddle, 0.3) << down << " m along, " << off << " m across";
+				}
+			}
+		}
+		EXPECT_GT(seen, 90'000);
+	}
+}
+
 // What is left out to save time may not show: here each spot looks at everything.
 TEST(ChunkPicture, isWhatThePlainSlowWayMakes) {
 	constexpr double	  kGone = 1.0e9;
@@ -634,7 +712,7 @@ TEST(ChunkPicture, isWhatThePlainSlowWayMakes) {
 							const double texel =
 								shore.channels.texels[shore.channels.at(number, x, y)].y / 32767.0 * ShorePicture::kFarFromChannel;
 							++channelsSeen;
-							wrongChannels += std::abs(texel - fromMiddle) < 0.001 ? 0 : 1;
+							wrongChannels += std::abs(std::abs(texel) - fromMiddle) < 0.001 ? 0 : 1;
 						}
 					}
 				}

@@ -120,8 +120,8 @@ namespace worldview::globe {
 		TileSheet<std::int16_t> distances;
 		// The shore's slope, how open to the sea it is, its sand, its mud.
 		TileSheet<glm::u8vec4> looks;
-		// Metres along the river over kArcRange; the distance from its middle in half widths over kFarFromChannel; its width
-		// over the mean one, halved; its bend, in half widths.
+		// Metres along the river over kArcRange; the distance from its middle in half widths over kFarFromChannel, below 0 on one
+		// side; its width over the mean one, halved; its bend, in half widths.
 		TileSheet<glm::i16vec4> channels;
 
 		// Over squares of the mask.

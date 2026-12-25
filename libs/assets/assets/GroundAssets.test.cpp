@@ -7,7 +7,7 @@
 
 #include <random/HashNoise.h>
 #include <cedar/vector/Tessellator.h>
-#include <world/chunk/Chunk.h>
+#include <world/Surface.h>
 
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>

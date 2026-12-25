@@ -76,8 +76,7 @@
 #include <sitka/shapes/Text.h>
 #include <cedar/utils/ResourcePath.h>
 #include <world/camera/WorldCamera.h>
-#include <world/chunk/ChunkManager.h>
-#include <world/chunk/SyntheticWorldSampler.h>
+#include <world/globe/MadeUpGround.h>
 #include <world/rendering/WallView.h>
 
 #include <algorithm>
@@ -258,7 +257,7 @@ namespace world_sim::testing {
 				gameUI->update(
 					static_cast<float>(frame.dt),
 					camera,
-					chunks,
+					ground.keeper(),
 					world,
 					assets::AssetRegistry::Get(),
 					assets::RecipeRegistry::Get(),
@@ -383,7 +382,7 @@ namespace world_sim::testing {
 			ecs::World						 world;
 			const world_sim::DevLanding		 landing{ecs::test::kLanding};
 			world::WorldCamera				 camera;
-			world::ChunkManager				 chunks{std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{})};
+			world::globe::test_support::MadeUpGround ground{world::WorldGrid::active().planet()};
 			Entities						 spawned;
 			worldview::WallLook				 wallLook = worldview::WallLook::ShortWalls;
 			std::unique_ptr<GameUI>			 gameUI;

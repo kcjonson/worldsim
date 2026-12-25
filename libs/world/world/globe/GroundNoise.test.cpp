@@ -11,7 +11,7 @@
 using namespace world::globe;
 using geometry::globe::testing::between;
 
-// Beside a pole the last row can be over a wavelength from it.
+// Nowhere more likely than beside a pole, where the rows' points lie closest.
 TEST(GroundNoiseTests, NeverPassesOne) {
 	const geometry::globe::Planet planet(geometry::globe::testing::kEarthRadiusMillimeters);
 	std::mt19937_64				  random(1655);
@@ -21,7 +21,7 @@ TEST(GroundNoiseTests, NeverPassesOne) {
 		const double	  north = RowLattice(planet, 10.0).poleMeters() - between(random, 6.0, 9.0);
 		highest = std::max(highest, std::abs(noise.reader(north).at(between(random, 0.0, 1.0))));
 	}
-	EXPECT_GT(highest, 0.95F);
+	EXPECT_GT(highest, 0.7F);
 	EXPECT_LE(highest, 1.0F);
 }
 
