@@ -30,6 +30,9 @@ namespace assets::globe {
 	// How much further than the border GroundAround::metersToBorder may be.
 	inline constexpr double kBorderSlackMeters = 5.0;
 
+	// How far off water has a say in what the land is, with room for the mesh points that a spot goes by.
+	inline constexpr double kWaterByLandMeters = 12.0;
+
 	// The ground in a chunk and past its border, as whatever grows there finds it. An answer comes from the place alone: any two
 	// chunks give the same for one place, so neither has to ask the other what grows by their border. What the chunk's own
 	// ground holds is read from it. The rest is made a square at a time, where it is asked for. Not for two threads at once.
@@ -38,12 +41,14 @@ namespace assets::globe {
 		struct Args {
 			const world::globe::GroundChunks&			  chunks;
 			const worldgen::globe::PlanetBiomes&		  planet;
-			std::span<const geometry::globe::GroundPatch> water;
+			std::span<const geometry::globe::GroundPatch> water; // all within `meters` of the chunk; more changes nothing
 			std::span<const geometry::globe::GroundPatch> wadedWater;
 			const world::globe::ChunkGround&			  ground;
 			const world::globe::GroundAnswers&			  answers;
 			const world::SurfaceFieldParams&			  field;
-			double										  meters = 0.0; // how far past the border it is asked for
+
+			// How far past the border it is asked about, and kWaterByLandMeters more where that is about the land.
+			double meters = 0.0;
 		};
 		explicit GroundAround(const Args& args);
 		~GroundAround();

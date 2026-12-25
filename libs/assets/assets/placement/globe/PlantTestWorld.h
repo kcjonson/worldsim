@@ -5,17 +5,25 @@
 #include "PlantPlacement.h"
 
 #include "assets/AssetRegistry.h"
+#include "assets/AssetValidator.h"
+#include "assets/ViewConfig.h"
 #include "assets/placement/PlacementExecutor.h"
 
+#include <test-support/RepoRoot.h>
 #include <world/chunk/SurfaceFieldParams.h>
 #include <world/globe/ChunkGround.h>
 #include <world/globe/GroundAnswers.h>
 #include <world/globe/GroundChunks.h>
 #include <world/globe/GroundTestWorld.h>
 
+#include <glm/geometric.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -24,13 +32,25 @@
 
 namespace assets::globe::test_support {
 
-	// One of the made-up plants, that grows the same in every biome on land.
+	// The game's own plants, in place of whatever the registry has.
+	inline bool loadShippedPlants() {
+		const std::filesystem::path root = ::test_support::repoRoot() / "assets";
+		AssetRegistry&				registry = AssetRegistry::Get();
+		registry.clear();
+		registry.setSharedScriptsPath(root / "shared" / "scripts");
+		return GameViewConfig::Get().loadFromFile(root / "config", kViewConfigFile) &&
+			   registry.loadDefinitionsFromFolder((root / "world").string(), AssetChecks::Game) > 0;
+	}
+
+	// One of the made-up plants, that grows the same in every biome on land, or in one.
 	struct PlantArgs {
 		std::string						   name;
 		Distribution					   distribution = Distribution::Uniform;
 		float							   chance = 1.0F;
 		float							   minDistance = 0.0F;
 		ClumpingParams					   clumping{};
+		std::uint16_t					   spotMeters = 4;
+		std::optional<world::Biome>		   only{};
 		std::string						   near{};
 		float							   nearMeters = 0.0F;
 		std::vector<PlacementRelationship> relationships{};
@@ -42,7 +62,7 @@ namespace assets::globe::test_support {
 		def.maxRandomRotation = 1.0F;
 		for (std::size_t number = 0; number < static_cast<std::size_t>(world::Biome::Count); ++number) {
 			const auto biome = static_cast<world::Biome>(number);
-			if (world::isWater(biome)) {
+			if (world::isWater(biome) || (args.only && biome != *args.only)) {
 				continue;
 			}
 			BiomePlacement placement;
@@ -55,6 +75,7 @@ namespace assets::globe::test_support {
 			placement.nearDistance = args.nearMeters;
 			def.placement.biomes.push_back(placement);
 		}
+		def.placement.samplePitch = args.spotMeters;
 		def.placement.relationships = args.relationships;
 		return def;
 	}
@@ -122,7 +143,36 @@ namespace assets::globe::test_support {
 		};
 
 		PlantPlacement::ChunkArgs argsOf(const Ground& on) const {
-			return {.planet = biomes, .water = water, .wadedWater = wadedWater, .ground = on.ground, .answers = on.answers, .field = field};
+			return {.planet = biomes, .waterIn = waterIn(), .ground = on.ground, .answers = on.answers, .field = field};
+		}
+		// No more than what comes into the area, so that a plant that reads water it didn't ask for shows.
+		std::function<worldgen::globe::WaterNear(const worldgen::globe::GroundArea&)> waterIn() const {
+			return [this](const worldgen::globe::GroundArea& area) {
+				const geometry::globe::Frame frame(round, geometry::globe::placeToward(round, area.middle));
+				const auto					 isIn = [&](const geometry::globe::GroundPatch& patch) {
+					  bool isRoundMiddle = false;
+					  for (const std::vector<geometry::globe::Place>& loop : patch.loops) {
+						  glm::dvec2 from = frame.toMeters(loop.back());
+						  for (const geometry::globe::Place& place : loop) {
+							  const glm::dvec2 to = frame.toMeters(place);
+							  const glm::dvec2 way = to - from;
+							  const double	   along = std::clamp(-glm::dot(from, way) / std::max(glm::dot(way, way), 1.0e-12), 0.0, 1.0);
+							  if (glm::length(from + way * along) <= area.reachMeters) {
+								  return true;
+							  }
+							  if ((from.y > 0.0) != (to.y > 0.0) && from.x - from.y * way.x / way.y > 0.0) {
+								  isRoundMiddle = !isRoundMiddle;
+							  }
+							  from = to;
+						  }
+					  }
+					  return isRoundMiddle;
+				};
+				worldgen::globe::WaterNear out;
+				std::ranges::copy_if(water, std::back_inserter(out.deep), isIn);
+				std::ranges::copy_if(wadedWater, std::back_inserter(out.waded), isIn);
+				return out;
+			};
 		}
 		std::vector<PlacedPlant> place(world::globe::ChunkName name) const {
 			const Ground on(*this, name);
@@ -132,7 +182,9 @@ namespace assets::globe::test_support {
 		// All spots of a kind in a chunk, whether anything grows there or not.
 		std::vector<world::globe::PlantCells::Spot> spots(const std::string& defName, world::globe::ChunkName name) const {
 			const world::globe::PlantCells cells(
-				{.chunks = allChunks, .spacingMeters = 4.0, .seed = draws::combine(biomes.world().params.seed, draws::nameKey(defName))}
+				{.chunks = allChunks,
+				 .spacingMeters = static_cast<double>(AssetRegistry::Get().getDefinition(defName)->placement.samplePitch),
+				 .seed = draws::combine(biomes.world().params.seed, draws::nameKey(defName))}
 			);
 			return cells.in(name);
 		}
