@@ -15,35 +15,42 @@ namespace world::globe {
 		constexpr std::size_t kGroundCount = kGroundSurfaces.size();
 		constexpr float		  kClearMeters = 1.0F;
 
-		// How many of the points joined to one have another ground than it, and how many there are.
-		struct Beside {
-			int other = 0;
-			int all = 0;
+		// Whether so many of the points joined to one are alike, or not. What the window doesn't have counts as either.
+		struct BesideArgs {
+			const std::vector<std::uint8_t>& here;
+			const MeshWindow&				 window;
+			std::int64_t					 row = 0;
+			std::int64_t					 inRun = 0;
+			bool							 alike = false;
+			int								 count = 1;
 		};
-
-		Beside besideOf(const std::vector<std::uint8_t>& here, const MeshWindow& window, std::int64_t row, std::int64_t inRun) {
-			const MeshWindow::Run& run = window.run(row);
-			const std::uint8_t	   own = here[run.offset + static_cast<std::size_t>(inRun)];
-			const std::int64_t	   index = run.first + inRun;
-			Beside				   out;
+		bool hasBeside(const BesideArgs& args) {
+			const MeshWindow::Run& run = args.window.run(args.row);
+			const std::uint8_t	   own = args.here[run.offset + static_cast<std::size_t>(args.inRun)];
+			const std::int64_t	   index = run.first + args.inRun;
+			int					   left = args.count;
 			const auto			   look = [&](const MeshWindow::Run& there, std::int64_t from, std::int64_t to) {
-				for (std::int64_t at = from; at <= to; ++at) {
+				for (std::int64_t at = from; at <= to && left > 0; ++at) {
 					const std::int64_t within = there.within(at);
-					++out.all;
-					out.other += within < there.count && here[there.offset + static_cast<std::size_t>(within)] != own ? 1 : 0;
+					const bool		   isMissing = within >= there.count;
+					left -= isMissing || (args.here[there.offset + static_cast<std::size_t>(within)] == own) == args.alike ? 1 : 0;
 				}
+				return left <= 0;
 			};
-			look(run, index - 1, index - 1);
-			look(run, index + 1, index + 1);
-			if (row > window.firstRow()) {
-				const MeshWindow::Run& south = window.run(row - 1);
-				look(south, southJoinedTo(south.points, index - 1, run.points), southJoinedTo(south.points, index, run.points));
+			if (look(run, index - 1, index - 1) || look(run, index + 1, index + 1)) {
+				return true;
 			}
-			if (row < window.lastRow()) {
-				const MeshWindow::Run& north = window.run(row + 1);
-				look(north, northJoinedTo(run.points, index - 1, north.points), northJoinedTo(run.points, index, north.points));
+			if (args.row > args.window.firstRow()) {
+				const MeshWindow::Run& south = args.window.run(args.row - 1);
+				if (look(south, southJoinedTo(south.points, index - 1, run.points), southJoinedTo(south.points, index, run.points))) {
+					return true;
+				}
 			}
-			return out;
+			if (args.row < args.window.lastRow()) {
+				const MeshWindow::Run& north = args.window.run(args.row + 1);
+				return look(north, northJoinedTo(run.points, index - 1, north.points), northJoinedTo(run.points, index, north.points));
+			}
+			return false;
 		}
 
 	} // namespace
@@ -62,11 +69,8 @@ namespace world::globe {
 			const std::uint8_t* const here = cover.here.data() + run.offset;
 			for (std::int64_t i = 0; i < run.count; ++i) {
 				const bool isInside = i > 0 && i + 1 < run.count && here[i - 1] == here[i] && here[i + 1] == here[i];
-				if (!isInside) {
-					const Beside beside = besideOf(cover.here, window, row, i);
-					if (beside.all - beside.other < 2) {
-						dropped.push_back(run.offset + static_cast<std::size_t>(i));
-					}
+				if (!isInside && !hasBeside({.here = cover.here, .window = window, .row = row, .inRun = i, .alike = true, .count = 2})) {
+					dropped.push_back(run.offset + static_cast<std::size_t>(i));
 				}
 			}
 		});
@@ -82,7 +86,7 @@ namespace world::globe {
 		eachRow([&](std::int64_t row, const MeshWindow::Run& run) {
 			for (std::int64_t i = 0; i < run.count; ++i) {
 				const std::size_t number = run.offset + static_cast<std::size_t>(i);
-				if (cover.toEdge[number] >= kClearMeters || besideOf(cover.here, window, row, i).other > 0) {
+				if (cover.toEdge[number] >= kClearMeters || hasBeside({.here = cover.here, .window = window, .row = row, .inRun = i})) {
 					continue;
 				}
 				cover.toEdge[number] = kClearMeters;

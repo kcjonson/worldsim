@@ -80,4 +80,44 @@ namespace world::globe {
 		return out;
 	}
 
+	void CoarseLattice::Reader::read(std::span<const double> turns, const std::vector<float>& values, std::span<float> out) const {
+		constexpr std::size_t kAtOnce = 32;
+		using Floats = std::array<float, kAtOnce>;
+		for (std::size_t from = 0; from < turns.size(); from += kAtOnce) {
+			const std::size_t				  count = std::min(kAtOnce, turns.size() - from);
+			const double* const				  places = turns.data() + from;
+			std::array<std::int32_t, kAtOnce> inCells;
+			std::array<Floats, 2>			  easts;
+			std::array<Floats, 4>			  corners;
+			for (std::size_t side = 0; side < 2; ++side) {
+				const MeshWindow::Run& run = *runs[side];
+				const auto			   points = static_cast<double>(run.points); // under 2^31 of them
+				Floats&				   east = easts[side];
+				for (std::size_t i = 0; i < count; ++i) {
+					const double at = places[i] * points;
+					inCells[i] = static_cast<std::int32_t>(at);
+					east[i] = static_cast<float>(at - static_cast<double>(inCells[i]));
+				}
+				const float* const inRun = values.data() + run.offset;
+				for (std::size_t i = 0; i < count;) {
+					const std::int32_t cell = inCells[i];
+					const float		   westValue = inRun[run.within(cell)];
+					const float		   eastValue = inRun[run.within(std::int64_t{cell} + 1)];
+					for (; i < count && inCells[i] == cell; ++i) {
+						corners[2 * side][i] = westValue;
+						corners[2 * side + 1][i] = eastValue;
+					}
+				}
+			}
+			const float south = 1.0F - share;
+			const float north = share;
+			Floats		sums;
+			for (std::size_t i = 0; i < count; ++i) {
+				sums[i] = corners[0][i] * (south * (1.0F - easts[0][i])) + corners[1][i] * (south * easts[0][i]) +
+						  corners[2][i] * (north * (1.0F - easts[1][i])) + corners[3][i] * (north * easts[1][i]);
+			}
+			std::copy_n(sums.begin(), count, out.data() + from);
+		}
+	}
+
 } // namespace world::globe

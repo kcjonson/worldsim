@@ -218,7 +218,7 @@ namespace world::globe {
 					if (lattice) {
 						row.blend = lattice->reader(north);
 					} else {
-						row.wave = wave.reader(north);
+						wave.moveTo(row.wave, north);
 					}
 				}
 				for (auto block = static_cast<std::size_t>(from) / kBlock; block * kBlock < static_cast<std::size_t>(to); ++block) {
@@ -235,9 +235,7 @@ namespace world::globe {
 
 			void work(Row& row, std::span<const double> turns, std::span<float> out) {
 				if (row.blend) {
-					for (std::size_t i = 0; i < out.size(); ++i) {
-						out[i] = row.blend->at(turns[i]).of(*coarse);
-					}
+					row.blend->read(turns, *coarse, out);
 				} else {
 					row.wave.read(turns, out);
 					samples += static_cast<std::int64_t>(out.size());
