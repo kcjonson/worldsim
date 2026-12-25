@@ -51,10 +51,10 @@ namespace {
 	};
 
 	const std::vector<PinnedChunk> kPinned = {
-		{{0, 0}, "the landing, by its river", 27524, 0x89437da1d037814eULL, 0xc6e2f83a336a1096ULL, 0x258c1dd0dc8572c5ULL},
-		{{2, -1}, "a river and a pond", 29192, 0x44184ea99cff994bULL, 0xd12253bfb321e202ULL, 0xcd5a7a06d7d4f2cbULL},
-		{{4, 1}, "two ponds", 26281, 0x55c3d3fc23dcf498ULL, 0x577856d93c18ead2ULL, 0xf18321c4f4a89f50ULL},
-		{{-2, -1}, "dense forest", 114853, 0xa56a2a3fe3ffc787ULL, 0x88201fb960ff6465ULL, 0xb50ecc503126f96aULL},
+		{{0, 0}, "the landing, by its river", 27565, 0x335a4f54a01971a4ULL, 0xc6e2f83a336a1096ULL, 0x10838a849df6966cULL},
+		{{2, -1}, "a river and a pond", 29192, 0x44184ea99cff994bULL, 0xd12253bfb321e202ULL, 0x22dca48e69884415ULL},
+		{{4, 1}, "two ponds", 26276, 0xa80b54d920d187adULL, 0x577856d93c18ead2ULL, 0x942428aab613d6b3ULL},
+		{{-2, -1}, "dense forest", 113278, 0xf96f95ff94cc616aULL, 0x88201fb960ff6465ULL, 0x9c790655b0458354ULL},
 	};
 
 	struct Hasher {

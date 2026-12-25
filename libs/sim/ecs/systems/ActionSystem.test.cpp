@@ -2588,10 +2588,16 @@ class LoosePileHaulTest : public ::testing::Test {
 		return entity;
 	}
 
-	// 2 cm west of the middle of a place key's cell, so 4 cm east of it is in the same one.
+	// A spot whose place key is also that of the one 4 cm east of it.
 	static glm::vec2 westInACell() {
-		const world::WorldPoint middle = placeKeyCentre(placeKey(kLanding + glm::vec2{1.0F, 1.0F}, 0));
-		return glm::vec2(world::offset(kLanding, middle)) - glm::vec2{0.02F, 0.0F};
+		for (int step = 0; step < 100; ++step) {
+			const glm::vec2 at{1.0F + 0.01F * static_cast<float>(step), 1.0F};
+			if (placeKey(kLanding + at, 0) == placeKey(kLanding + at + glm::vec2{0.04F, 0.0F}, 0)) {
+				return at;
+			}
+		}
+		ADD_FAILURE() << "no such cell";
+		return {};
 	}
 
 	// Drive one Pickup of the loose pile at `pilePos` to completion. The loose-pile branch takes
