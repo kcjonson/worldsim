@@ -867,7 +867,7 @@ namespace ecs {
 		}
 
 		// Pass 3: shore points, sampled along each chunk's water rings when the
-		// chunk was generated (terrain polygons D11), in the chunk's own frame.
+		// chunk was generated (terrain polygons D11), measured from its corner.
 		if (readsShore) {
 			for (const world::ChunkCoordinate coord : chunksInSight) {
 				const auto* chunk = m_chunkManager->getChunk(coord);
@@ -875,9 +875,9 @@ namespace ecs {
 					continue;
 				}
 
-				// A shore point a box round him in the chunk's frame leaves out is past his sight; the metre of margin covers
+				// A shore point a box round him along the chunk's axes leaves out is past his sight; the metre of margin covers
 				// the float inRadius measures in.
-				const world::Frame		chunkFrame(coord);
+				const world::Frame		chunkFrame		  = world::Frame::atCorner(coord);
 				const geometry::Vec2i64 centerMillimeters = chunkFrame.millimeters(center);
 				const std::int64_t		reachMillimeters  = std::llround(static_cast<double>(radiusMeters) * 1000.0) + 1000;
 				for (const geometry::Vec2i64& shoreMillimeters : chunk->terrainPolygons().shorePoints) {

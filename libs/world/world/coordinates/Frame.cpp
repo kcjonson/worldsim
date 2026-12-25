@@ -10,14 +10,20 @@ namespace world {
 
 	using namespace nanometers;
 
-	Frame::Frame(ChunkCoordinate anchorChunk)
-		: anchor(WorldPoint::fromCorner(anchorChunk)),
-		  reachNanometers(WorldGrid::active().frameReachNanometers()) {
-		assert(WorldGrid::active().contains(anchor.chunk()) && "a frame is anchored at a chunk of the sheet");
+	Frame::Frame(ChunkCoordinate chunk)
+		: Frame(at(WorldPoint::fromCorner(chunk, glm::dvec2(kChunkSize / 2.0)))) {}
+
+	Frame Frame::atCorner(ChunkCoordinate chunk) {
+		return at(WorldPoint::fromCorner(chunk));
 	}
 
-	Frame Frame::at(WorldPoint subject) {
-		return Frame(subject.chunk());
+	Frame Frame::at(WorldPoint place) {
+		const auto wholeMillimeters = [](std::int64_t nanometers) { return floorDivide(nanometers, kPerMillimeter) * kPerMillimeter; };
+		const WorldPoint::Nanometers from = place.nanometers();
+		Frame						 frame;
+		frame.anchor = WorldPoint::onSheet(place.sheet(), {.x = wholeMillimeters(from.x), .y = wholeMillimeters(from.y)});
+		frame.reachNanometers = WorldGrid::active().frameReachNanometers();
+		return frame;
 	}
 
 	WorldPoint::Nanometers Frame::fromAnchor(WorldPoint point) const {

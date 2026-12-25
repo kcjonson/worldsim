@@ -68,7 +68,7 @@ namespace ecs {
 		struct RoomRecord {
 			uint64_t					roomId = 0;
 			std::string					name;
-			world::Frame				frame = world::Frame::at(world::WorldPoint{});
+			world::Frame				frame;
 			geometry::Ring				ring;
 			std::vector<geometry::Ring> holes;
 			world::WorldPoint			rep;

@@ -26,7 +26,7 @@ namespace assets {
 
 	RenderFrame::RenderFrame(const world::WorldCamera& camera, int viewportWidth, int viewportHeight, float pixelsPerMeter)
 		: anchorChunk(camera.center().chunk()),
-		  anchorPoint(anchorChunk, glm::dvec2(0.0)),
+		  anchorPoint(world::WorldPoint::fromCorner(anchorChunk)),
 		  groundTurn(camera.ground()),
 		  anchorFromMiddle(groundTurn.footing(anchorChunk).meters(anchorPoint)),
 		  cameraMeters(groundTurn.flat() ? groundTurn.meters(anchorPoint, camera.center()) : glm::vec2(-anchorFromMiddle)),

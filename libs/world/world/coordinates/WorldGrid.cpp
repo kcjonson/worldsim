@@ -291,7 +291,7 @@ namespace world {
 		if (ring.empty()) {
 			return {};
 		}
-		const Frame			 frame = Frame::at(ring.front());
+		const Frame			 frame = Frame::atCorner(ring.front().chunk());
 		const geometry::Ring local = frame.millimeters(ring);
 
 		geometry::Vec2i64 lowest = local.front();

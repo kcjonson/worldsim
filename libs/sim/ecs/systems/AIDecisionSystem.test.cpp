@@ -10049,8 +10049,8 @@ namespace ecs::test {
 			ASSERT_EQ(rooms.size(), hosts.size()) << run.what;
 			for (const EntityID builder : builders) {
 				const glm::vec2			standing = world::offset(kLanding, world->getComponent<ecs::Location>(builder)->point);
-				const geometry::Vec2i64 point{std::llround(standing.x * 1000.0F), std::llround(standing.y * 1000.0F)};
 				for (const construction::RoomFace& room : rooms) {
+					const geometry::Vec2i64 point = room.frame.millimeters(world->getComponent<ecs::Location>(builder)->point);
 					EXPECT_NE(construction::pointInRoom(point, room.ring, room.holes), geometry::PointInPolygon::Inside)
 						<< run.what << ": a builder shut in at (" << standing.x << ", " << standing.y << ")";
 				}

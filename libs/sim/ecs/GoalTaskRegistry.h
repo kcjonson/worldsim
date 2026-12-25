@@ -75,7 +75,7 @@ namespace ecs {
 		explicit FootprintBounds(const world::PointRing& footprintRing);
 
 		world::PointRing  ring;
-		world::Frame	  frame = world::Frame::at(world::WorldPoint{});
+		world::Frame	  frame; // at the ring's first corner
 		geometry::Ring	  millimeters; // ring in frame's millimetres
 		geometry::Vec2i64 lowest;	   // the box's corners in frame's millimetres
 		geometry::Vec2i64 highest;

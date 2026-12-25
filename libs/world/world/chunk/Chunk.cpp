@@ -347,7 +347,7 @@ namespace world {
 	}
 
 	double Chunk::distanceToWaterMm(WorldPoint point, double searchMm) const {
-		return TerrainPolygonQuery(*m_terrainPolygons).distanceToWaterMm(Frame(m_coord).millimeters(point), searchMm);
+		return TerrainPolygonQuery(*m_terrainPolygons).distanceToWaterMm(Frame::atCorner(m_coord).millimeters(point), searchMm);
 	}
 
 	ChunkMemory Chunk::memoryBytes() const {

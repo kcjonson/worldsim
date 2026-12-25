@@ -150,12 +150,12 @@ TEST(RoomDetectionSystem, SplittingARoomKeepsIdentityForTheRepContainingHalf) {
 
 	const uint64_t	  originalId = sys.rooms()[0].roomId;
 	const std::string originalName = sys.rooms()[0].name;
-	const Vec2i64	  originalRep = sys.rooms()[0].frame.millimeters(sys.rooms()[0].rep);
+	const world::WorldPoint originalRep = sys.rooms()[0].rep;
 
 	// Add an interior divider, offset so the original rep is not on the cut line.
 	// (If the rep landed on x=2000 the test would be ambiguous; the loop's rep is
 	// well off-center, so any vertical line away from it is safe.)
-	const std::int64_t cutX = (originalRep.x < 2000) ? 2800 : 1200;
+	const std::int64_t cutX = (construction::test::millimeters(originalRep).x < 2000) ? 2800 : 1200;
 	buildWall(cw, {cutX, 0}, {cutX, 3000});
 	sys.update(0.0f);
 
@@ -166,7 +166,7 @@ TEST(RoomDetectionSystem, SplittingARoomKeepsIdentityForTheRepContainingHalf) {
 	bool foundInheritor = false;
 	bool foundFresh = false;
 	for (const RoomDetectionSystem::RoomRecord& rec : sys.rooms()) {
-		const bool containsOriginalRep = geometry::pointInPolygon(originalRep, rec.ring) == geometry::PointInPolygon::Inside;
+		const bool containsOriginalRep = geometry::pointInPolygon(rec.frame.millimeters(originalRep), rec.ring) == geometry::PointInPolygon::Inside;
 		if (containsOriginalRep) {
 			EXPECT_EQ(rec.roomId, originalId);
 			EXPECT_EQ(rec.name, originalName);

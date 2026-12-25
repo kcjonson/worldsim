@@ -333,8 +333,8 @@ namespace ecs {
 		// The pond at `pondMeters` and the eye at `eyeMeters`, both from the chunk's corner; an eye west of it stands in the
 		// chunk to its west, looking across the line between them.
 		void expectShoreAsStored(world::ChunkCoordinate chunk, glm::dvec2 pondMeters = {40.0, 40.0}, glm::dvec2 eyeMeters = {40.0, 20.0}) {
-			const world::Frame	   frame(chunk);
-			const world::WorldPoint corner = frame.point(Vec2i64{0, 0});
+			const world::Frame	   frame = world::Frame::atCorner(chunk);
+			const world::WorldPoint corner = world::WorldPoint::fromCorner(chunk);
 			const Vec2i64			cornerMm = corner.millimeters();
 			const worldgen::PondNetwork2D::Pond pond{
 				.cx = static_cast<double>(cornerMm.x) / 1000.0 + pondMeters.x,

@@ -156,10 +156,26 @@ namespace world_sim {
 
 	const std::vector<std::vector<glm::vec2>>& PlacementSystem::wallRings(const world::Frame& frame) const {
 		const std::uint64_t version = constructionWorld != nullptr ? constructionWorld->version() + 1 : 0;
-		if (version != wallRingsVersion || wallRingsFrame != frame) {
-			wallRingsCache =
-				constructionWorld != nullptr ? construction::wallOutlines(*constructionWorld, frame) : std::vector<std::vector<glm::vec2>>{};
+		if (version != wallRingsVersion) {
+			standingWalls.clear();
+			if (constructionWorld != nullptr) {
+				for (const construction::StructureGroup& structure : constructionWorld->structures()) {
+					StructureWalls& walls = standingWalls.emplace_back(structure.frame);
+					construction::appendWallOutlines(*constructionWorld, structure, structure.frame, construction::WallsOf::Every, walls.rings);
+				}
+			}
+			wallRingsFrame.reset();
 			wallRingsVersion = version;
+		}
+		if (wallRingsFrame != frame) {
+			wallRingsCache.clear();
+			for (const StructureWalls& walls : standingWalls) {
+				for (const std::vector<glm::vec2>& ring : walls.rings) {
+					if (std::ranges::all_of(ring, [&](glm::vec2 vertex) { return frame.reaches(walls.frame.point(vertex)); })) {
+						wallRingsCache.push_back(ringIn(frame, walls.frame, ring));
+					}
+				}
+			}
 			wallRingsFrame = frame;
 		}
 		return wallRingsCache;

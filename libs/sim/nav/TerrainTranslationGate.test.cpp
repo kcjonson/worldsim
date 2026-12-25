@@ -99,7 +99,7 @@ namespace nav {
 			// Nav's water: each ring's vertices, back on the sheet, are the stored vertices where the chunk holds them.
 			std::vector<geometry::nav::NavInputPolygon> gathered;
 			appendChunkWater(chunk, generated->terrainPolygons(), gathered);
-			const world::Frame frame(chunk);
+			const world::Frame frame = world::Frame::atCorner(chunk);
 			std::size_t		   ring = 0;
 			for (const world::TerrainRing& terrain : generated->terrainPolygons().navRings) {
 				if (terrain.ring.size() < 3) {

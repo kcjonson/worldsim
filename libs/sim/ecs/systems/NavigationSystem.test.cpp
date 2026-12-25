@@ -3274,7 +3274,7 @@ TEST_F(NavigationSystemTest, LandAroundWaterPinchedAtAChunkCornerIsValid) {
 		const world::Chunk* chunk = chunks->getChunk(coord);
 		ASSERT_NE(chunk, nullptr);
 		// The landing's corner, in the chunk's frame.
-		const Vec2i64 corner = world::Frame(coord).millimeters(kLanding);
+		const Vec2i64 corner = world::Frame::atCorner(coord).millimeters(kLanding);
 		bool		  touchesCorner = false;
 		for (const world::TerrainRing& ring : chunk->terrainPolygons().navRings) {
 			touchesCorner = touchesCorner || (ring.blocksMovement && std::find(ring.ring.begin(), ring.ring.end(), corner) != ring.ring.end());

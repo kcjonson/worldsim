@@ -2,14 +2,13 @@
 
 #include "world/chunk/ChunkManager.h"
 #include "world/chunk/RenderTiles.h"
-#include "world/coordinates/Frame.h"
 
 namespace world {
 
 	Surface drawnSurfaceAt(const Chunk& chunk, WorldPoint point) {
 		// The render tiles are numbered by the chunk's whole tiles from the landing: the point's metres in the chunk
 		// find its tile there, and the chunk's corner tile is added in integers.
-		const glm::dvec2 inChunk = Frame(chunk.coordinate()).metersExact(point);
+		const glm::dvec2 inChunk = chunk.worldGrid().metersFromCorner(chunk.coordinate(), point);
 		TilePoint		 at = tilePointOf(inChunk.x, inChunk.y);
 		at.x += static_cast<int64_t>(chunk.coordinate().column()) * kChunkSize;
 		at.y += static_cast<int64_t>(chunk.coordinate().row()) * kChunkSize;

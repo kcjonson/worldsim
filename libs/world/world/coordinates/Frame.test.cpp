@@ -34,7 +34,7 @@ TEST(NanometerRoundingTest, TiesGoUp) {
 }
 
 TEST_F(SmallSheetFrameTest, ReachIsJustUnderAQuarterOfTheWidth) {
-	const Frame		   frame(ChunkCoordinate(Sheet::Main, 0, 0));
+	const Frame		   frame = Frame::at(at(0.0, 0.0));
 	const std::int64_t reach = WorldGrid::active().frameReachNanometers();
 	const double	   quarter = kSmallWidthMeters / 4.0;
 
@@ -50,7 +50,7 @@ TEST_F(SmallSheetFrameTest, ReachIsJustUnderAQuarterOfTheWidth) {
 TEST(FramePlanetTest, ReachIsTwoToTheTwentyNinthMillimeters) {
 	WorldGrid::Scope	   grid{*WorldGrid::planet(worldgen::kEarthRadiusMeters)};
 	const test::TestPoints at{test::origin({Sheet::Main, 100, 20})};
-	const Frame			   frame(ChunkCoordinate(Sheet::Main, 100, 20));
+	const Frame			   frame = Frame::at(at(0.0, 0.0));
 	const double		   reachMeters = static_cast<double>(std::int64_t{1} << 29) / 1000.0;
 
 	EXPECT_TRUE(frame.reaches(at(reachMeters, -reachMeters)));
@@ -61,7 +61,7 @@ TEST(FramePlanetTest, ReachIsTwoToTheTwentyNinthMillimeters) {
 
 TEST_F(SmallSheetFrameTest, ConversionIsBitIdenticalUnderAWholeChunkShift) {
 	const ChunkCoordinate		  anchor(Sheet::Main, 250, 3);
-	const Frame					  frame(anchor);
+	const Frame					  frame = Frame::atCorner(anchor);
 	const test::TestPoints		  near{test::origin(anchor)};
 	const std::vector<glm::dvec2> places = {
 		{0.0, 0.0},
@@ -75,7 +75,7 @@ TEST_F(SmallSheetFrameTest, ConversionIsBitIdenticalUnderAWholeChunkShift) {
 	for (const std::int32_t columnShift : {1, 6, 128, 200, -250, 256 * 3 + 5}) {
 		for (const std::int32_t rowShift : {0, -40, 30}) {
 			ChunkCoordinate		   shiftedAnchor(Sheet::Main, anchor.column() + columnShift, anchor.row() + rowShift);
-			const Frame			   shiftedFrame(shiftedAnchor);
+			const Frame			   shiftedFrame = Frame::atCorner(shiftedAnchor);
 			const test::TestPoints shiftedNear{test::origin(shiftedAnchor)};
 			for (const glm::dvec2& place : places) {
 				const WorldPoint original = near(place.x, place.y);
@@ -90,21 +90,34 @@ TEST_F(SmallSheetFrameTest, ConversionIsBitIdenticalUnderAWholeChunkShift) {
 }
 
 TEST_F(SmallSheetFrameTest, TwoFramesOnASheetDifferByWholeChunks) {
-	const Frame				west(ChunkCoordinate(Sheet::Main, 254, 0));
-	const Frame				east(ChunkCoordinate(Sheet::Main, 2, -1));
+	const Frame				west = Frame::atCorner(ChunkCoordinate(Sheet::Main, 254, 0));
+	const Frame				east = Frame::atCorner(ChunkCoordinate(Sheet::Main, 2, -1));
 	const WorldPoint		place = at(-17.25, 3.125);
 	const geometry::Vec2i64 shift = west.millimeters(place) - east.millimeters(place);
 	EXPECT_EQ(shift, geometry::Vec2i64(4 * kChunkMillimeters, -1 * kChunkMillimeters));
 	EXPECT_EQ(west.point(east.millimeters(place) + shift), place);
 }
 
-TEST_F(SmallSheetFrameTest, AtAnchorsAtTheSubjectsChunk) {
-	const WorldPoint subject = at(-0.5, 700.0);
+TEST_F(SmallSheetFrameTest, AFrameStandsAtItsPlaceToTheMillimeter) {
+	const WorldPoint subject = at(-0.4996, 700.0);
 	const Frame		 frame = Frame::at(subject);
-	EXPECT_EQ(frame.metersExact(subject), glm::dvec2(511.5, 188.0));
+	EXPECT_EQ(frame.point(geometry::Vec2i64(0, 0)), at(-0.5, 700.0));
+	EXPECT_NEAR(frame.metersExact(subject).x, 0.0004, 1e-12);
 	EXPECT_EQ(frame.point(frame.metersExact(subject)), subject);
-	EXPECT_EQ(frame.point(frame.meters(subject)), subject);
-	EXPECT_EQ(frame.point(geometry::Vec2i64(-1000, 0)), at(-513.0, 512.0));
+	EXPECT_EQ(frame.point(geometry::Vec2i64(-1000, 0)), at(-1.5, 700.0));
+}
+
+TEST_F(SmallSheetFrameTest, AChunksOwnFrameStandsAtItsMiddleAndItsCornerHasOneToo) {
+	const ChunkCoordinate chunk = at(-0.5, 700.0).chunk();
+	const WorldPoint	  corner = WorldPoint::fromCorner(chunk);
+	EXPECT_EQ(Frame(chunk).metersExact(corner), glm::dvec2(-256.0, -256.0));
+	EXPECT_EQ(Frame::atCorner(chunk).metersExact(corner), glm::dvec2(0.0));
+	EXPECT_EQ(Frame::atCorner(chunk).metersExact(at(-0.5, 700.0)), at(-0.5, 700.0).metersFromCorner());
+}
+
+TEST_F(SmallSheetFrameTest, AFrameNotYetPutAnywhereReachesNothing) {
+	EXPECT_FALSE(Frame{}.reaches(at(0.0, 0.0)));
+	EXPECT_NE(Frame{}, Frame::at(at(0.0, 0.0)));
 }
 
 TEST_F(SmallSheetFrameTest, RingsConvertBothWays) {
@@ -112,7 +125,7 @@ TEST_F(SmallSheetFrameTest, RingsConvertBothWays) {
 	const Frame			 frame = Frame::at(square.front());
 	const geometry::Ring local = frame.millimeters(square);
 	ASSERT_EQ(local.size(), 4U);
-	EXPECT_EQ(local[0], geometry::Vec2i64(502'000, 502'000));
-	EXPECT_EQ(local[2], geometry::Vec2i64(522'000, 522'000));
+	EXPECT_EQ(local[0], geometry::Vec2i64(0, 0));
+	EXPECT_EQ(local[2], geometry::Vec2i64(20'000, 20'000));
 	EXPECT_EQ(frame.ring(local), square);
 }

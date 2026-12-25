@@ -119,15 +119,16 @@ void WallCollisionSystem::update(float /*deltaTime*/) {
 	// perpendicular walls settles against BOTH: iteration 1 clears the wall it
 	// penetrates deepest, iteration 2 (re-projecting against the moved position)
 	// clears the other. Same pattern as CollisionSystem.
-	// Each agent is pushed in a frame at its chunk (world-coordinates.md section 4); the bands are read into each
-	// chunk's frame once.
+	// Each agent is pushed in its chunk's own frame (world-coordinates.md section 4), into which the bands are read
+	// once.
 	std::unordered_map<world::ChunkCoordinate, std::vector<SolidWall>> bandsByFrame;
 	for (int iter = 0; iter < 2; ++iter) {
 		for (auto [entity, location, radius] : world->view<Location, AgentRadius>()) {
-			const world::Frame frame = world::Frame::at(location.point);
-			auto			   cached = bandsByFrame.find(location.point.chunk());
+			const world::ChunkCoordinate chunk = location.point.chunk();
+			const world::Frame			 frame(chunk);
+			auto						 cached = bandsByFrame.find(chunk);
 			if (cached == bandsByFrame.end()) {
-				cached = bandsByFrame.emplace(location.point.chunk(), inFrame(bands, frame)).first;
+				cached = bandsByFrame.emplace(chunk, inFrame(bands, frame)).first;
 			}
 			const glm::vec2 start = frame.meters(location.point);
 			glm::vec2		p = start;

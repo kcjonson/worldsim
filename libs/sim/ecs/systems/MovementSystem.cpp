@@ -75,7 +75,7 @@ void MovementSystem::update(float deltaTime) {
         }
         const float speed = target.speed * groundSpeedScale(location.point);
 
-        // Steering runs in a frame at the mover's chunk (world-coordinates.md section 4), so the same state gives
+        // Steering runs in a frame at the mover (world-coordinates.md section 4), so the same state gives
         // the same floats wherever it is.
         const world::Frame frame = world::Frame::at(location.point);
         const glm::vec2    position = frame.meters(location.point);

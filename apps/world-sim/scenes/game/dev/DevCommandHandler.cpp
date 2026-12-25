@@ -1855,8 +1855,8 @@ namespace world_sim {
 				out << "null";
 			}
 			out << ",\"rings\":[";
-			// The rings over the point, each in the chunk's frame.
-			const geometry::Vec2i64 mm = world::Frame(chunk->coordinate()).millimeters(worldPoint);
+			// The rings over the point, each measured from the chunk's corner.
+			const geometry::Vec2i64 mm = world::Frame::atCorner(chunk->coordinate()).millimeters(worldPoint);
 			bool					firstRing = true;
 			for (const world::TerrainRing& ring : chunk->terrainPolygons().rings) {
 				if (geometry::pointInPolygon(mm, ring.ring) == geometry::PointInPolygon::Outside) {
@@ -2187,7 +2187,7 @@ namespace world_sim {
 		// frame.
 		const construction::StructureGroup*		  host = constructionWorld.structureOfWall(segment);
 		const construction::ConstructionValidator validator(
-			registry.constraints(), constructionWorld, host != nullptr ? host->frame : world::Frame::at(world::WorldPoint{})
+			registry.constraints(), constructionWorld, host != nullptr ? host->frame : world::Frame{}
 		);
 		const construction::ValidationResult	  validation =
 			validator.validateOpening(segment, t, typeDef->name, typeDef->material, thickness);

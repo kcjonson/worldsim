@@ -1,6 +1,10 @@
 #include "scenes/game/dev/DrawingStateJson.h"
 
+#include "scenes/game/dev/DevCoordinate.h"
 #include "scenes/game/world/construction/DrawingStatusHint.h"
+
+#include <ecs/LandingPoints.test.h>
+#include <world/coordinates/Frame.h>
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
@@ -18,9 +22,17 @@ namespace {
 		return json.find(piece) != std::string::npos;
 	}
 
+	// A snapshot in the frame at the landing.
+	DrawingSnapshot atLanding() {
+		DrawingSnapshot shot;
+		shot.frame = world::Frame::at(ecs::test::kLanding);
+		return shot;
+	}
+
 	// The view's answer, which must always be JSON a script can parse.
 	std::string render(const DrawingSnapshot& shot, const DrawingStateContext& context = {}) {
-		const std::string json = world_sim::drawingStateJson(shot, context);
+		const world_sim::DevLanding landing{ecs::test::kLanding};
+		const std::string			json = world_sim::drawingStateJson(shot, context);
 		EXPECT_TRUE(nlohmann::json::accept(json)) << json;
 		return json;
 	}
@@ -39,7 +51,7 @@ TEST(DrawingStateJson, NoToolIsNoneWithNothingProposed) {
 }
 
 TEST(DrawingStateJson, AFreeformShapeMidDrawNamesItsSnapGuidesAndRefusal) {
-	DrawingSnapshot shot;
+	DrawingSnapshot shot = atLanding();
 	shot.tool = world_sim::ToolKind::Foundation;
 	shot.followingPointer = true;
 	shot.pointer = cedar::Vec2{4.2F, -2.6F};
@@ -75,7 +87,7 @@ TEST(DrawingStateJson, AFreeformShapeMidDrawNamesItsSnapGuidesAndRefusal) {
 }
 
 TEST(DrawingStateJson, TheRectangleToolReportsItsCornersUnderTheRectangleKey) {
-	DrawingSnapshot shot;
+	DrawingSnapshot shot = atLanding();
 	shot.tool = world_sim::ToolKind::FoundationRectangle;
 	shot.followingPointer = true;
 	shot.pressPending = true;
@@ -93,7 +105,7 @@ TEST(DrawingStateJson, TheRectangleToolReportsItsCornersUnderTheRectangleKey) {
 }
 
 TEST(DrawingStateJson, TheOpeningToolNamesTheWallAndHowFarAlongItTheOpeningIs) {
-	DrawingSnapshot shot;
+	DrawingSnapshot shot = atLanding();
 	shot.tool = world_sim::ToolKind::Opening;
 	shot.followingPointer = true;
 	shot.openingType = "Door";

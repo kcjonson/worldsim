@@ -521,7 +521,8 @@ namespace world_sim {
 			const std::string	name = "Room " + std::to_string(roomId);
 			const ecs::EntityID entity = world.createEntity();
 			world.addComponent<ecs::Room>(entity, ecs::Room{.roomId = roomId, .boundingSegmentIds = std::move(walls), .name = name});
-			return {.roomId = roomId, .name = name, .ring = ring, .holes = std::move(holes), .entity = entity};
+			const world::Frame frame = world::Frame::at(world::test::origin());
+			return {.roomId = roomId, .name = name, .frame = frame, .ring = ring, .holes = std::move(holes), .entity = entity};
 		}
 
 		static constexpr float kFoundationHitPoints = 640.0F;

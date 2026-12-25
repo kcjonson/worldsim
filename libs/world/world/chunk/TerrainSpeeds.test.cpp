@@ -53,8 +53,8 @@ namespace world {
 				const cedar::Vec2 point{x, y};
 				const bool		  tileIsWater =
 					chunk->getTile(static_cast<uint16_t>(x), static_cast<uint16_t>(y)).surface == Surface::Water;
-				const WorldPoint at = WorldPoint{} + glm::vec2(x, y);
-				const bool		 inside = water.isInsideWater(Frame(chunk->coordinate()).millimeters(at));
+				const WorldPoint at = test::origin() + glm::vec2(x, y);
+				const bool		 inside = water.isInsideWater(Frame::atCorner(chunk->coordinate()).millimeters(at));
 				const float		 pace = terrain.speedModifierAt(at);
 				if (inside) {
 					ASSERT_EQ(pace, kWading) << x << ", " << y;
