@@ -27,6 +27,7 @@
 #include <worldgen/data/PlanetParams.h>
 #include <worldgen/data/WorldData.h>
 #include <worldgen/orbit/PlanetOrbit.h>
+#include <worldgen/globe/LandingRules.h>
 #include <worldgen/globe/PlaceLatLon.h>
 #include <worldgen/globe/PlanetLanding.h>
 
@@ -80,6 +81,10 @@ namespace {
 	constexpr float kSuggestedMarkerHitRadius = 10.0F;
 	constexpr float kSuggestedMarkerStroke = 1.5F;
 	constexpr float kSuggestedMarkerDotRadius = 2.0F;
+
+	// The ground round each pole where nobody can land.
+	constexpr float kNoLandingStroke = 1.0F; // ui px
+	constexpr float kNoLandingFillAlpha = 0.45F;
 
 	// Viz switcher options and their color modes (right-click cycling can still
 	// reach the other analyst modes; the dock then shows no active segment).
@@ -254,6 +259,7 @@ namespace {
 			const cedar::Rect rect = stageLogicalRect();
 			cedar::Primitives::flush();
 			globe.render(rect, owner->viewport());
+			renderNoLandingGround(rect, scale, theme);
 			renderSuggestedSites(rect, scale, theme);
 			renderMarker(rect, scale, theme);
 		}
@@ -1106,6 +1112,33 @@ namespace {
 				model.cancelGeneration();
 			}
 			owner->scenes().switchTo(world_sim::scenes::PartySelect.name);
+		}
+
+		// The ground round each pole where nobody can land: darkened, with a thin edge, in logical px.
+		void renderNoLandingGround(const cedar::Rect& rect, float scale, const sitka::Theme& theme) const {
+			cedar::Color fill = theme.get(tokens::color::bgVoid);
+			fill.a = kNoLandingFillAlpha;
+			const cedar::Color edge = theme.get(tokens::color::textDim);
+			cedar::Primitives::pushClip(rect);
+			for (const bool north : {true, false}) {
+				const std::vector<cedar::Vec2> outline = globe.groundRoundPole(north, worldgen::kUnbuildablePoleMeters, rect);
+				if (outline.size() < 3) {
+					continue;
+				}
+				std::vector<std::uint16_t> indices;
+				for (std::uint16_t corner = 1; corner + 1U < outline.size(); ++corner) {
+					indices.insert(indices.end(), {std::uint16_t{0}, corner, static_cast<std::uint16_t>(corner + 1U)});
+				}
+				cedar::Primitives::drawTriangles({
+					.vertices = outline.data(),
+					.indices = indices.data(),
+					.vertexCount = outline.size(),
+					.indexCount = indices.size(),
+					.color = fill,
+				});
+				cedar::Primitives::drawPolyline({.points = outline, .width = kNoLandingStroke * scale, .color = edge, .closed = true});
+			}
+			cedar::Primitives::popClip();
 		}
 
 		// Suggested site markers on screen, in logical px, sized in ui px by `scale`: a diamond for a
