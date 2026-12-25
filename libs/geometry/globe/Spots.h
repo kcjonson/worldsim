@@ -152,6 +152,20 @@ namespace geometry::globe {
 			return nearest < reach ? nearest : std::numeric_limits<double>::infinity();
 		}
 
+		// Calls `visit` with every line within `reach` of one, and maybe some that aren't.
+		template <typename Visit>
+		void forEachNear(const SpotLine& other, double reach, const Visit& visit) const {
+			any(runRound(other), reach, [&](const SpotLine& line) {
+				visit(line);
+				return false;
+			});
+		}
+
+		void clear() {
+			lines.clear();
+			runs.clear();
+		}
+
 		bool isWithin(const SpotLine& other, double reach) const {
 			return any(runRound(other), reach, [&](const SpotLine& line) { return line.isWithin(other, reach); });
 		}

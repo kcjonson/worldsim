@@ -165,7 +165,7 @@ namespace ecs {
 		if (vision != nullptr) {
 			// The player's speed alone, as walking.
 			const double	   timeScale = static_cast<double>(world->getSystem<TimeSystem>().speedScale());
-			const std::int64_t tolerance = vision::SightFeed::legToleranceMm(vision->sightTunables().softLegToleranceMm, timeScale);
+			const std::int64_t tolerance = vision::legToleranceMm(vision->sightTunables().softLegToleranceMm, timeScale);
 			const std::int64_t rimEaseMm = vision->sightTunables().rimEaseMm;
 			for (auto [entity, location, member, memory] : world->view<Location, ColonyMember, Memory>()) {
 				Observer& observer = observers[entity];
@@ -281,14 +281,14 @@ namespace ecs {
 		const std::int64_t drawnMm	= vision::drawnVisibleRadiusMm(sightMm);
 		// The same build, place, eased rim, and tunables draw the same shape: a colonist standing still, or
 		// asked twice in a frame, costs nothing here.
-		const std::optional<vision::SightFeed::SideOffsets> drawnOffsets = observer->second.feed.drawnOffsets();
+		const std::optional<vision::SideOffsets> drawnOffsets = observer->second.feed.drawnOffsets();
 		DrawnCache&											cache		 = drawnCaches[colonist];
 		const DrawnKey											key{
 				   .buildRevision	= shape->buildRevision,
 				   .polygonRevision = shape->polygonRevision,
 				   .holdsPolygon	= observer->second.feed.holdsPolygon(shape->polygonRevision),
 				   .standing		= standing,
-				   .offsets			= drawnOffsets.value_or(vision::SightFeed::SideOffsets{}),
+				   .offsets			= drawnOffsets.value_or(vision::SideOffsets{}),
 				   .hasOffsets		= drawnOffsets.has_value(),
 				   .sightMm			= sightMm,
 				   .rimEaseMm		= vision->sightTunables().rimEaseMm
@@ -357,11 +357,11 @@ namespace ecs {
 	// The eased forest shape round the origin, built when the drawn offsets change: every frame of an
 	// ease, then not again until the next build. It is built in offsets from its centre, so moving it by
 	// where he stands gives what building it there would.
-	const geometry::Ring& PlayerVisibilitySystem::drawnForestFor(EntityID colonist, const vision::SightFeed::SideOffsets& offsets) const {
+	const geometry::Ring& PlayerVisibilitySystem::drawnForestFor(EntityID colonist, const vision::SideOffsets& offsets) const {
 		DrawnForest& drawn = drawnForests[colonist];
 		if (drawn.forest.empty() || drawn.offsets != offsets) {
 			drawn.offsets = offsets;
-			drawn.forest  = geometry::forestShape({0, 0}, vision::SightFeed::rangesOfOffsets(offsets));
+			drawn.forest  = geometry::forestShape({0, 0}, vision::rangesOfOffsets(offsets));
 			++drawnForestBuilds;
 		}
 		return drawn.forest;

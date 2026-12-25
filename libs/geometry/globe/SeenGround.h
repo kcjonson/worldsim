@@ -44,26 +44,38 @@ namespace geometry::globe {
 	// at its own spot, because near a pole north there and at the leg's start are different ways.
 	Ring carried(const Frame& from, const Frame& to, std::span<const Vec2i64> ring);
 
+	// The edge of the seen ground near an eye, as last read. A look is tested, straightened, and cut from the same eye, often
+	// with nothing put in between, and reading the edge is most of the work.
+	struct SeenEdgesRead {
+		std::optional<Place>					 eye;
+		std::uint64_t							 epoch = 0; // the mesh's
+		Vec2i64									 low;
+		Vec2i64									 high;
+		std::vector<std::pair<Vec2i64, Vec2i64>> edges;
+	};
+
 	// The seen ground as sightShapeCovered and sightShapeFrontier read it, in the frame of the shape they are asked about.
 	class SeenGroundInFrame {
 	  public:
-		SeenGroundInFrame(const PatchableMesh& mesh, const Frame& frame)
+		SeenGroundInFrame(const PatchableMesh& mesh, const Frame& frame, SeenEdgesRead& read)
 			: mesh(mesh),
-			  frame(frame) {}
+			  frame(frame),
+			  read(read) {}
 
 		std::int32_t locate(const Vec2i64& point) const { return mesh.locate(frame.toPlace(point)); }
 		bool		 groundCovers(const Ring& outline) const;
 		// Those whose own flat box meets the one asked for: a box in space holds about a third more.
-		void		 meshEdgesNear(
-					const Vec2i64&							  low,
-					const Vec2i64&							  high,
-					std::vector<std::int32_t>&				  scratch,
-					std::vector<std::pair<Vec2i64, Vec2i64>>& out
-				) const;
+		void meshEdgesNear(
+			const Vec2i64&							  low,
+			const Vec2i64&							  high,
+			std::vector<std::int32_t>&				  scratch,
+			std::vector<std::pair<Vec2i64, Vec2i64>>& out
+		) const;
 
 	  private:
 		const PatchableMesh& mesh;
 		const Frame&		 frame;
+		SeenEdgesRead&		 read;
 	};
 
 	class SeenGround {
@@ -120,6 +132,7 @@ namespace geometry::globe {
 		nav::SightCoverScratch	  coverScratch;
 		nav::SightFrontierScratch frontierScratch;
 		std::vector<Vec2i64>	  cornerScratch;
+		SeenEdgesRead			  edgesRead;
 	};
 
 } // namespace geometry::globe

@@ -13,7 +13,6 @@
 
 #include <world/coordinates/WorldPoint.h>
 
-#include <core/IntegerDivision.h>
 #include <core/Period.h>
 #include <core/Vec2i64.h>
 #include <visibility/Visibility.h>
@@ -43,13 +42,6 @@ namespace vision {
 
 	// The period sight's millimetres wrap at: the main sheet's width.
 	[[nodiscard]] inline std::int64_t periodMillimeters() { return nav::sheetPeriodMillimeters(world::Sheet::Main); }
-
-	// The mean of `count` corners summing to `sum`, rounded down: moving every corner by the same whole millimetres moves
-	// it by exactly that, wherever they lie. Division alone rounds toward zero, which moves it a millimetre differently
-	// either side of the sheet's zero.
-	[[nodiscard]] inline geometry::Vec2i64 meanOf(const geometry::Vec2i64& sum, std::int64_t count) {
-		return {geometry::floorDiv(sum.x, count), geometry::floorDiv(sum.y, count)};
-	}
 
 	// `millimeters` as read from `reference`: the copy of it nearest the reference on a sheet that wraps.
 	[[nodiscard]] inline geometry::Vec2i64 nearestCopy(const geometry::Vec2i64& millimeters, const geometry::Vec2i64& reference) {

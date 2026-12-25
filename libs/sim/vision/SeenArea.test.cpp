@@ -701,7 +701,7 @@ namespace {
 					.polygon		   = &walker.polygon,
 					.opaqueWallInReach = true,
 				};
-				walker.feed.follow(seen, index, walker.at, build, vision::SightFeed::legToleranceMm(500, speed), 400);
+				walker.feed.follow(seen, index, walker.at, build, vision::legToleranceMm(500, speed), 400);
 			}
 			seen.update();
 			result.mostWaiting = std::max(result.mostWaiting, seen.sweepsWaiting());
