@@ -626,6 +626,10 @@ TEST(SeenGround, WhatWaitsAnswersToo) {
 			toward(at(0.0, 0.0), at(90.0, 0.0), at(70.0, 0.0));
 			toward(at(-50.0, 0.0), at(5'000.0, 0.0), at(70.0, 0.0));
 			toward(at(20'000.0, 0.0), at(-90.0, 0.0), at(-30.0, 0.0));
+			// Nearly the whole way round to the other side, straight on past the place 10 m east.
+			const glm::dvec3 here = glm::normalize(glm::dvec3(directionOf(at(0.0, 0.0))));
+			const glm::dvec3 there = glm::normalize(glm::dvec3(directionOf(at(10.0, 0.0))));
+			toward(at(0.0, 0.0), placeToward(site.planet, glm::normalize(there - here) * 0.02 - here), at(70.0, 0.0));
 			toward(at(0.0, 35.0), at(90.0, 35.0), std::nullopt);
 
 			const auto around = [&](double east, double south, double half) {
