@@ -85,7 +85,7 @@ namespace world_sim {
 		}
 
 		[[nodiscard]] std::string badgeId(const ecs::PlaceKey& key) {
-			return "mark-badge-" + std::to_string(key.key()) + "-" + std::to_string(key.defNameId);
+			return "mark-badge-" + cellText(key) + "-" + std::to_string(key.defNameId);
 		}
 	} // namespace
 
@@ -398,7 +398,7 @@ namespace world_sim {
 		std::string& id = ids[slot];
 		id.assign(prefix);
 		id += '-';
-		id += std::to_string(cluster.cell.key());
+		id += cellText(cluster.cell);
 		id += '-';
 		id += std::to_string(cluster.group);
 		return id.c_str();

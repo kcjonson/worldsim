@@ -220,8 +220,10 @@ TEST_F(SmallSheetTest, CellWrapsWithTheSheet) {
 	EXPECT_NE(lastCell, firstCell);
 	EXPECT_EQ(firstCell, wrapped);
 	EXPECT_EQ(std::hash<WorldCell>{}(firstCell), std::hash<WorldCell>{}(wrapped));
-	EXPECT_NE(lastCell.key(), firstCell.key());
-	EXPECT_EQ(firstCell.key(), wrapped.key());
+	EXPECT_NE(lastCell.drawNumber(), firstCell.drawNumber());
+	EXPECT_EQ(firstCell.drawNumber(), wrapped.drawNumber());
+	EXPECT_NE(cellText(lastCell), cellText(firstCell));
+	EXPECT_EQ(cellText(firstCell), cellText(wrapped));
 	EXPECT_EQ(WorldGrid::active().cellCenter(lastCell, decimeter), at(-0.05, 0.05));
 	EXPECT_EQ(WorldGrid::active().cellCenter(WorldGrid::active().cell(at(1.0, -0.02), decimeter), decimeter), at(1.05, -0.05));
 }

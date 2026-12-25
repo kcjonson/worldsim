@@ -344,9 +344,13 @@ namespace world {
 		return static_cast<float>(std::sqrt(metersX * metersX + metersY * metersY));
 	}
 
-	std::uint64_t WorldCell::key() const {
+	std::uint64_t WorldCell::drawNumber() const {
 		const std::uint64_t place = (static_cast<std::uint64_t>(static_cast<std::uint32_t>(column)) << 32) | static_cast<std::uint32_t>(row);
 		return place ^ (static_cast<std::uint64_t>(sheetBits) * 0x9e3779b97f4a7c15ULL);
+	}
+
+	std::string cellText(WorldCell cell) {
+		return std::to_string(cell.column) + "," + std::to_string(static_cast<std::int64_t>(cell.row)) + "," + std::to_string(static_cast<std::int64_t>(cell.sheetBits));
 	}
 
 	void WorldGrid::cellsNear(WorldPoint point, float radiusMeters, CellSize cellSize, std::vector<WorldCell>& out) const {

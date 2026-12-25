@@ -48,7 +48,7 @@ namespace assets {
 		}
 
 		uint64_t cellHash(world::WorldCell cell, uint64_t salt) {
-			return mix64(salt ^ mix64(cell.key()));
+			return mix64(salt ^ mix64(cell.drawNumber()));
 		}
 
 		// [0,1)

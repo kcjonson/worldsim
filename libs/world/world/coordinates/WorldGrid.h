@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <string>
 #include <tuple>
 #include <vector>
 
@@ -66,12 +67,13 @@ namespace world {
 			return fields(*this) <=> fields(other);
 		}
 
-		// The cell as one number, for random draws: a cell of 0.1 m or more shares it with no other of its size.
-		std::uint64_t key() const;
+		// A number for random draws, the same for the cell every time. It is no name for the cell: another may have it.
+		std::uint64_t drawNumber() const;
 
 	  private:
 		friend class WorldGrid;
 		friend struct std::hash<WorldCell>;
+		friend std::string cellText(WorldCell cell);
 
 		static constexpr std::int64_t kPlaceless = -1;
 
@@ -93,6 +95,9 @@ namespace world {
 		std::int64_t sheetBits : 8 = 0;
 	};
 	static_assert(sizeof(WorldCell) == 16);
+
+	// A cell as text, which no other of its size has: a name to put in an id.
+	std::string cellText(WorldCell cell);
 
 	// One of the pieces a chunk is cut into (WorldGrid::pieces).
 	class ChunkPiece {
@@ -215,8 +220,12 @@ namespace world {
 		void						   chunksNear(WorldPoint point, float radiusMeters, std::vector<ChunkCoordinate>& out) const;
 		std::vector<ChunkCoordinate>   chunksCovering(const PointRing& ring) const;
 		WorldCell					   cell(WorldPoint point, CellSize cellSize) const;
-		// The middle of a cell of `cellSize`.
-		WorldPoint cellCenter(WorldCell cell, CellSize cellSize) const;
+		// A place by the middle of a cell of `cellSize`, and how far from it a place in the cell can be.
+		WorldPoint				cellCenter(WorldCell cell, CellSize cellSize) const;
+		static constexpr double metersFromCellCenter(CellSize cellSize) {
+			constexpr double kHalfDiagonal = 0.7071067811865476; // of a square of side 1, rounded up
+			return static_cast<double>(cellSize.nanometers()) * 1e-9 * kHalfDiagonal;
+		}
 		// A distance no place in the cell is nearer to `point` than, 0 for the cell the point is in.
 		float metersToCell(WorldPoint point, WorldCell cell, CellSize cellSize) const;
 		// The widest radius cellsNear and chunksNear take.
