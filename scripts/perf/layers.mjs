@@ -49,10 +49,10 @@ async function getJson(url) {
 
 // --- seen ground ---
 
-// A colonist sees 30 m. A game makes a chunk nobody has seen any of only when somebody does, and the pan's count takes
-// it for ground that is missing. So something must have been seen of every chunk that comes on the screen, which spots
-// this far apart along a view's edges see to: a chunk is about 500 m across.
-const kEdgeStepMeters = 150;
+// A colonist sees 30 m. A game draws a chunk only when something seen of it is on the screen, and the pan's count takes
+// one it doesn't draw for ground that is missing. So whatever sliver of a chunk a view's corner shows has to have been
+// seen, which takes spots this near together along the view's edges.
+const kEdgeStepMeters = 70;
 const kScouts = 24;
 // Where a tree or a rock stands on the spot, a step aside will do
 const kAside = [[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4], [8, 8], [-8, 8], [8, -8], [-8, -8]];
