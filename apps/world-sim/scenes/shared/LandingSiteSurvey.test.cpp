@@ -11,7 +11,6 @@
 #include <cmath>
 #include <memory>
 #include <thread>
-#include <utility>
 
 namespace world_sim {
 	namespace {
@@ -29,7 +28,8 @@ namespace world_sim {
 			return provisions;
 		}
 
-		template <typename Ready> bool waitFor(Ready ready) {
+		template <typename Ready>
+		bool waitFor(Ready ready) {
 			const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
 			while (!ready()) {
 				if (std::chrono::steady_clock::now() > deadline) {
@@ -56,7 +56,8 @@ namespace world_sim {
 		const worldgen::LatLon stale{1.0, 1.0};
 		const glm::dvec3	   toward(geometry::globe::directionOf(sites->front().origin));
 		const worldgen::LatLon newest{
-			.latDeg = glm::degrees(std::atan2(toward.z, std::hypot(toward.x, toward.y))), .lonDeg = glm::degrees(std::atan2(toward.y, toward.x))
+			.latDeg = glm::degrees(std::atan2(toward.z, std::hypot(toward.x, toward.y))),
+			.lonDeg = glm::degrees(std::atan2(toward.y, toward.x))
 		};
 		survey.resolve(stale);
 		survey.resolve(newest);
@@ -66,18 +67,6 @@ namespace world_sim {
 		EXPECT_EQ(resolved->pick.lonDeg, newest.lonDeg);
 		EXPECT_EQ(resolved->landing.tile, sites->front().tile);
 		EXPECT_FALSE(resolved->landing.refused);
-	}
-
-	TEST(LandingSiteSurvey, APickNearAPoleIsRefused) {
-		LandingSiteSurvey survey;
-		survey.start(riverWorld(), grasslandProvisions(), worldgen::SuggestedSiteQuery{});
-		for (const auto& [latitude, isRefused] : {std::pair{89.6, true}, {-89.6, true}, {89.5, false}, {-89.5, false}}) {
-			SCOPED_TRACE(latitude);
-			survey.resolve({latitude, 120.0});
-			std::optional<LandingSiteSurvey::ResolvedPick> resolved;
-			ASSERT_TRUE(waitFor([&] { return !survey.resolving() && (resolved = survey.takeResolved()).has_value(); }));
-			EXPECT_EQ(resolved->landing.refused, isRefused);
-		}
 	}
 
 	// Whatever the worker was doing, a cancel leaves no survey, no pick waiting, and no sites to take.

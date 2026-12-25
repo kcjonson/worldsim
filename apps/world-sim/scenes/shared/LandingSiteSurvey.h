@@ -56,11 +56,12 @@ namespace world_sim {
 
 	  private:
 		void
-			 run(const std::stop_token&				  stop,
-				 const world::PlanetGround&			  ground,
-				 const worldgen::BiomeProvisionTable& provisions,
-				 worldgen::SuggestedSiteQuery		  query);
-		void resolveWaitingPick(const world::PlanetGround& ground, const worldgen::BiomeProvisionTable& provisions);
+		run(const std::stop_token&				 stop,
+			const world::PlanetGround&			 ground,
+			const worldgen::BiomeProvisionTable& provisions,
+			worldgen::SuggestedSiteQuery		 query);
+		void
+		resolveWaitingPick(const std::stop_token& stop, const world::PlanetGround& ground, const worldgen::BiomeProvisionTable& provisions);
 
 		mutable std::mutex									 mutex;
 		std::condition_variable_any							 pickWaiting;

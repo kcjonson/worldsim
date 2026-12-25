@@ -6,6 +6,7 @@
 #include <worldgen/globe/PlanetLanding.h>
 
 #include <optional>
+#include <stop_token>
 #include <vector>
 
 // Finds where a colony lands (docs/technical/landing-sites.md), on the ground the crew will stand on: the chunks round a spot
@@ -24,9 +25,14 @@ namespace world {
 
 	// A pick names its tile and the ones round it. The origin goes to the first spot there with a clear drop by fresh water:
 	// the tile's own river, a lake beside it, then a neighbour's river. It stays at the pick where there is none, and goes to
-	// the nearest shore where that is under water, as all of a wetland is.
-	worldgen::globe::Landing
-	resolveLanding(const PlanetGround& ground, const worldgen::BiomeProvisionTable& provisions, const geometry::globe::Place& pick);
+	// the nearest shore where that is under water, as all of a wetland is. Once stopped it gives up, and
+	// what it gives is no landing.
+	worldgen::globe::Landing resolveLanding(
+		const PlanetGround&					 ground,
+		const worldgen::BiomeProvisionTable& provisions,
+		const geometry::globe::Place&		 pick,
+		const std::stop_token&				 stopToken = {}
+	);
 
 	// The best places to start, best first, all recommended() and apart from each other. The same planet gives the same ones.
 	std::vector<worldgen::globe::Landing> findSuggestedLandings(
