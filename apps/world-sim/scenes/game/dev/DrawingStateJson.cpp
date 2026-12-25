@@ -123,7 +123,7 @@ namespace world_sim {
 				out << ",\"thicknessPreset\":\"" << jsonEscape(status.thicknessPreset)
 					<< "\",\"segmentLengthMeters\":" << jsonNumber(static_cast<double>(status.segmentLengthMeters))
 					<< ",\"totalLengthMeters\":" << jsonNumber(static_cast<double>(status.totalLengthMeters))
-					<< ",\"wallCost\":" << jsonNumber(static_cast<double>(status.wallCost)) << ",\"wallWork\":" << jsonNumber(static_cast<double>(status.wallWork));
+					<< ",\"wallCost\":" << status.wallCost << ",\"wallWork\":" << jsonNumber(static_cast<double>(status.wallWork));
 			}
 			if (status.modify) {
 				out << ",\"subtractToggle\":" << (status.subtractToggle ? "true" : "false")

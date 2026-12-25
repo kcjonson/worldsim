@@ -116,7 +116,7 @@ namespace world_sim {
 		std::string thicknessPreset;			// active preset name (Light/Standard/Heavy)
 		float		segmentLengthMeters = 0.0F; // length of the rubber-band segment
 		float		totalLengthMeters = 0.0F;	// summed length of the committed chain so far
-		float		wallCost = 0.0F;			// material cost of the chain so far
+		uint32_t	wallCost = 0;				// materials the walls of the chain so far will need
 		float		wallWork = 0.0F;			// work units of the chain so far
 
 		// Opening readouts (meaningful only when opening == true).
