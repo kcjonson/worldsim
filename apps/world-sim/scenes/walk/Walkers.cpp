@@ -18,6 +18,7 @@
 #include <numbers>
 #include <random>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 
 namespace world_sim::walk {
@@ -44,6 +45,25 @@ namespace world_sim::walk {
 
 		double longitudeOf(const Place& place) {
 			return std::atan2(static_cast<double>(place.y), static_cast<double>(place.x));
+		}
+
+		// Whether walls that are known keep a place from all ground yet to come.
+		bool isShutIn(const PatchableMesh& mesh, std::int32_t goal) {
+			std::vector<std::int32_t>		 pending{goal};
+			std::unordered_set<std::int32_t> reached{goal};
+			while (!pending.empty()) {
+				const auto& at = mesh.triangles()[static_cast<std::size_t>(pending.back())];
+				pending.pop_back();
+				for (const std::int32_t next : at.neighbor) {
+					if (next < 0) {
+						return false;
+					}
+					if (geometry::nav::truthTraversable(mesh.triangles()[static_cast<std::size_t>(next)]) && reached.insert(next).second) {
+						pending.push_back(next);
+					}
+				}
+			}
+			return true;
 		}
 
 		glm::dvec3 upAt(const Place& place) {
@@ -85,6 +105,11 @@ namespace world_sim::walk {
 		}
 	}
 
+	void Walkers::setHouse(const House& house) {
+		constexpr nav::globe::NavFeed::StructureId kHouse = 1;
+		feed.putStructure(kHouse, house.outlines(planet));
+	}
+
 	void Walkers::add(const std::string& name, const Place& place) {
 		Walker walker{.name = name, .id = ++ids, .at = {.place = place}, .start = place};
 		walker.heading = walker.facing = Frame(planet, place).south();
@@ -117,6 +142,7 @@ namespace world_sim::walk {
 		walker.goals = {goal};
 		walker.route.clear();
 		walker.corner = 0;
+		walker.isGoalOnRoute = false;
 		walker.plannedOn = 0;
 		walker.start = walker.at.place;
 		walker.walkedMeters = 0.0;
@@ -256,7 +282,7 @@ namespace world_sim::walk {
 			return;
 		}
 		geometry::globe::PatchEdits edits = feed.gather(mesh);
-		if (edits.adds.empty() && edits.removes.empty() && edits.moves.empty()) {
+		if (edits.isEmpty()) {
 			feed.landed({});
 			return;
 		}
@@ -267,13 +293,19 @@ namespace world_sim::walk {
 		});
 	}
 
-	// Ground that came in may show a shorter way, or the first way on. A straight way can't be bettered.
+	// Ground that came in may show a shorter way, or the first way on, and what stands on it may close the one he is on. A
+	// straight way can't be bettered.
 	bool Walkers::wantsPlan(const Walker& walker) const {
 		constexpr double kStraightMeters = 0.01;
 		if (walker.plannedOn == mesh.epoch()) {
 			return false;
 		}
 		if (!walker.isGoalOnRoute) {
+			return true;
+		}
+		std::vector<Place> rest{walker.at.place};
+		rest.insert(rest.end(), walker.route.begin() + static_cast<std::ptrdiff_t>(walker.corner), walker.route.end());
+		if (!feed.staysOpen(rest, kRadiusMillimeters / 1000.0)) {
 			return true;
 		}
 		double		 meters = 0.0;
@@ -307,7 +339,8 @@ namespace world_sim::walk {
 			walker.stopped = "nobody can stand there";
 			return;
 		}
-		if (!planTowards(walker, goal) && !feed.isComing(walker.at.place)) {
+		const bool isCutOff = isOnMesh && (isShutIn(now, now.locate(goal)) || isShutIn(now, now.locate(walker.at.place)));
+		if (isCutOff || (!planTowards(walker, goal) && !feed.isComing(walker.at.place))) {
 			walker.goals.clear();
 			walker.route.clear();
 			walker.stopped = "there is no way there";

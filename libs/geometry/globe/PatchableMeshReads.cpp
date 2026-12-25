@@ -219,24 +219,32 @@ namespace geometry::globe {
 		}
 		std::ranges::sort(report.changes, {}, &nav::ChangedTriangle::id);
 		report.changes.erase(std::ranges::unique(report.changes, {}, &nav::ChangedTriangle::id).begin(), report.changes.end());
+		for (const nav::ChangedTriangle& change : report.changes) {
+			const SpaceBox& box = triangleGrid.boxOf(change.id);
+			const auto		beside = std::ranges::find_if(report.changedGround, [&box](const SpaceBox& other) { return other.meets(box); });
+			if (beside != report.changedGround.end()) {
+				*beside = beside->with(box);
+			} else {
+				report.changedGround.push_back(box);
+			}
+		}
 		freshWidthTriangles.clear();
 		return report;
 	}
 
-	void PatchableMesh::applyDoorTags(std::int32_t triangle) {
+	bool PatchableMesh::applyDoorTags(std::int32_t triangle) {
 		NavTriangle& at = tris[index(triangle)];
+		bool		 changed = false;
 		for (int edge = 0; edge < 3; ++edge) {
-			const auto found = doorsAt.find(std::minmax(corner(triangle, edge), corner(triangle, next3(edge))));
-			const bool tagged = found != doorsAt.end();
-			at.edgeOpening[index(edge)] = tagged ? doors[index(found->second.front())]->openingId : nav::kNoOpening;
-			at.edgeClearWidthMm[index(edge)] = tagged ? doors[index(found->second.front())]->clearWidthMm : nav::kUnconstrainedWidth;
+			const auto		   found = doorsAt.find(std::minmax(corner(triangle, edge), corner(triangle, next3(edge))));
+			const DoorPortal*  door = found != doorsAt.end() ? &*doors[index(found->second.front())] : nullptr;
+			const std::int64_t opening = door != nullptr ? door->openingId : nav::kNoOpening;
+			const std::int64_t width = door != nullptr ? door->clearWidthMm : nav::kUnconstrainedWidth;
+			changed = changed || at.edgeOpening[index(edge)] != opening || at.edgeClearWidthMm[index(edge)] != width;
+			at.edgeOpening[index(edge)] = opening;
+			at.edgeClearWidthMm[index(edge)] = width;
 		}
-	}
-
-	void PatchableMesh::retagEdge(const DoorPortal& door) {
-		for (const std::int32_t triangle : trianglesNear(boxRound(planet, std::array{door.a, door.b}))) {
-			applyDoorTags(triangle);
-		}
+		return changed;
 	}
 
 	std::vector<PatchableMesh::LinkEnds> PatchableMesh::edgesOf(const DoorPortal& door) const {
@@ -247,40 +255,51 @@ namespace geometry::globe {
 		return edges;
 	}
 
-	DoorId PatchableMesh::addDoor(const DoorPortal& door) {
-		auto id = static_cast<DoorId>(doors.size());
-		if (freeDoors.empty()) {
-			doors.emplace_back(door);
-		} else {
-			id = freeDoors.back();
-			freeDoors.pop_back();
-			doors[index(id)].emplace(door);
+	void PatchableMesh::editDoors(const PatchEdits& edits, PatchReport& report) {
+		std::vector<SpaceBox> edited;
+		for (const DoorId id : edits.doorRemoves) {
+			assert(doors[index(id)]);
+			const DoorPortal door = *doors[index(id)];
+			for (const LinkEnds& edge : edgesOf(door)) {
+				const auto at = doorsAt.find(edge);
+				std::erase(at->second, id);
+				if (at->second.empty()) {
+					doorsAt.erase(at);
+				}
+			}
+			doors[index(id)].reset();
+			freeDoors.push_back(id);
+			edited.push_back(boxRound(planet, std::array{door.a, door.b}));
 		}
-		for (const LinkEnds& edge : edgesOf(door)) {
-			std::vector<DoorId>& named = doorsAt[edge];
-			named.insert(std::ranges::lower_bound(named, id), id);
+		for (const DoorPortal& door : edits.doorAdds) {
+			auto id = static_cast<DoorId>(doors.size());
+			if (freeDoors.empty()) {
+				doors.emplace_back(door);
+			} else {
+				id = freeDoors.back();
+				freeDoors.pop_back();
+				doors[index(id)].emplace(door);
+			}
+			for (const LinkEnds& edge : edgesOf(door)) {
+				std::vector<DoorId>& named = doorsAt[edge];
+				named.insert(std::ranges::lower_bound(named, id), id);
+			}
+			report.doorsAdded.push_back(id);
+			edited.push_back(boxRound(planet, std::array{door.a, door.b}));
 		}
-		retagEdge(door);
-		patchEpoch = nav::nextMeshGeneration();
-		labels.noteOpening();
-		return id;
-	}
-
-	void PatchableMesh::removeDoor(DoorId id) {
-		assert(doors[index(id)]);
-		const DoorPortal door = *doors[index(id)];
-		for (const LinkEnds& edge : edgesOf(door)) {
-			const auto at = doorsAt.find(edge);
-			std::erase(at->second, id);
-			if (at->second.empty()) {
-				doorsAt.erase(at);
+		// Once every door is in or out, so that one changed for the same changes no triangle.
+		for (const SpaceBox& box : edited) {
+			bool changed = false;
+			for (const std::int32_t triangle : trianglesNear(box)) {
+				if (applyDoorTags(triangle)) {
+					report.changes.push_back({triangle, nav::kTriangleWidths});
+					changed = true;
+				}
+			}
+			if (changed) {
+				report.changedGround.push_back(box);
 			}
 		}
-		doors[index(id)].reset();
-		freeDoors.push_back(id);
-		retagEdge(door);
-		patchEpoch = nav::nextMeshGeneration();
-		labels.noteOpening(); // whoever was too wide for it
 	}
 
 	const std::vector<std::int64_t>* PatchableMesh::blockerGroup(std::int64_t tag) const {
