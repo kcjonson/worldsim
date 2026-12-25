@@ -267,7 +267,7 @@ namespace world_sim {
 				place(kBerry, berryAt);
 				place(kStone, stoneAt);
 				for (auto& [coord, index] : indexes) {
-					assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
+					assets::AsyncChunkPlacementResult result{};
 					result.coord = coord;
 					result.spatialIndex = std::move(index);
 					executor.storeChunkResult(std::move(result));

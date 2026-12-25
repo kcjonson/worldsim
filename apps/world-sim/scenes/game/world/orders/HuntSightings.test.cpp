@@ -73,14 +73,14 @@ namespace world_sim {
 
 		const std::optional<world::WorldPoint> first = followSighting(std::nullopt, world, deer, seeing, boxes, {});
 		ASSERT_TRUE(first.has_value());
-		EXPECT_NEAR(ecs::test::metersFromSheetZero(*first).x, 2.0F, 0.01F) << "over the middle of its box";
-		EXPECT_LT(ecs::test::metersFromSheetZero(*first).y, 3.0F - 0.25F) << "its top, above where it stands";
+		EXPECT_NEAR(ecs::test::metersFromLanding(*first).x, 2.0F, 0.01F) << "over the middle of its box";
+		EXPECT_LT(ecs::test::metersFromLanding(*first).y, 3.0F - 0.25F) << "its top, above where it stands";
 
 		const world::GroundTurn				   quarterTurn(std::numbers::pi / 2.0);
 		const std::optional<world::WorldPoint> turned = followSighting(std::nullopt, world, deer, seeing, boxes, quarterTurn);
 		ASSERT_TRUE(turned.has_value());
-		EXPECT_LT(ecs::test::metersFromSheetZero(*turned).x, 2.0F - 0.25F) << "in a view with west at the top, it stands up the screen still";
-		EXPECT_NEAR(ecs::test::metersFromSheetZero(*turned).y, 3.0F, 0.01F);
+		EXPECT_LT(ecs::test::metersFromLanding(*turned).x, 2.0F - 0.25F) << "in a view with west at the top, it stands up the screen still";
+		EXPECT_NEAR(ecs::test::metersFromLanding(*turned).y, 3.0F, 0.01F);
 
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		const uint32_t		   templateId = registry.templateId(kDeer, {});
@@ -93,7 +93,7 @@ namespace world_sim {
 		EXPECT_EQ(held, first) << "out of sight, the top holds where it was last seen";
 		const std::optional<world::WorldPoint> followed = followSighting(held, world, deer, seeing, boxes, {});
 		ASSERT_TRUE(followed.has_value());
-		EXPECT_NEAR(ecs::test::metersFromSheetZero(*followed).x, 6.0F, 0.01F) << "back in sight, it follows";
+		EXPECT_NEAR(ecs::test::metersFromLanding(*followed).x, 6.0F, 0.01F) << "back in sight, it follows";
 
 		world.removeComponent<ecs::Appearance>(deer);
 		EXPECT_EQ(followSighting(followed, world, deer, seeing, boxes, {}), followed) << "nothing drawn: it holds";

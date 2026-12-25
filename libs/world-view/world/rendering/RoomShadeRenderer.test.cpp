@@ -38,7 +38,7 @@ namespace {
 	constexpr int	kViewportHeight = 600;
 	constexpr float kPixelsPerMeter = 8.0F;
 
-	const world::WorldPoint kLanding = world::test::earthOrigin();
+	const world::WorldPoint kLanding = ecs::test::kLanding;
 
 	// A square room with its low corner at `corner`, in millimetres from `place`.
 	RoomRecord squareRoom(std::uint64_t roomId, geometry::Vec2i64 corner, std::int64_t side, world::WorldPoint place = kLanding) {

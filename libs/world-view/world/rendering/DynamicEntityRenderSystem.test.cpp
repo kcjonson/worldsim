@@ -47,7 +47,7 @@
 namespace {
 
 	// Places in these tests are metres from the landing.
-	const world::WorldPoint kLanding = world::test::earthOrigin();
+	const world::WorldPoint kLanding = ecs::test::kLanding;
 
 	constexpr const char* kMoverDefName = "Test_RenderedMover";
 

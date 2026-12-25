@@ -61,12 +61,11 @@ namespace ecs {
 		TEST(TimeSystemTest, AClockStartedAtTheLandingReadsTheSunsTimeThere) {
 			for (const double solarDayHours : {24.0, 40.0}) {
 				const std::shared_ptr<const worldgen::PlanetOrbit> orbit = testPlanetOrbit(solarDayHours * kHour);
-				const worldgen::LatLon							   site{.latDeg = 0.0, .lonDeg = 0.0};
+				const worldgen::LatLon							   site = testLandingSite();
 				World											   world;
 				TimeSystem& time = world.registerSystem<TimeSystem>(TimeSystem::Args{
 					.orbit = orbit,
 					.clockStart = worldgen::startClock(*orbit, worldgen::landingOrbitFraction(*orbit, site), site),
-					.locator = testPlanetLocator(),
 				});
 				for (int step = 0; step < 4; ++step) {
 					const double sunSeconds = time.sunAt(fromLanding(0.0F, 0.0F)).localMeanTimeFraction * time.solarDaySeconds();

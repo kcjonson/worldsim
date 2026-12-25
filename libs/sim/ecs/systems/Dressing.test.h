@@ -138,7 +138,7 @@ namespace ecs::test {
 			assets::ConstructionRegistry::Get().clear();
 			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
 			nav = &world->registerSystem<NavigationSystem>();
-			nav->setChunkManager(testing::openLandChunks());
+			nav->setGround(testing::openLand());
 			nav->setPlacementData(&placement.executor);
 			nav->setConstructionWorld(&construction);
 			ai->setNavigationSystem(nav);

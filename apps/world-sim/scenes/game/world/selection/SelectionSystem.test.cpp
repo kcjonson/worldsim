@@ -118,7 +118,7 @@ namespace {
 			std::unordered_map<world::ChunkCoordinate, assets::AsyncChunkPlacementResult> byChunk;
 			for (const glm::vec2 at : positions) {
 				const world::ChunkCoordinate	   coord  = ecs::test::pointFromLanding(at).chunk();
-				assets::AsyncChunkPlacementResult& result = byChunk.try_emplace(coord, assets::AsyncChunkPlacementResult{.coord = coord, .grid = world::WorldGrid::active()}).first->second;
+				assets::AsyncChunkPlacementResult& result = byChunk.try_emplace(coord, assets::AsyncChunkPlacementResult{.coord = coord}).first->second;
 				assets::PlacedEntity tree;
 				tree.defName = kTree;
 				tree.offset = assets::ChunkOffset::of(ecs::test::pointFromLanding(at));

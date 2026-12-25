@@ -4489,7 +4489,7 @@ namespace ecs::test {
 		void SetUp() override {
 			ClothCraftTest::SetUp();
 			nav = &world->registerSystem<NavigationSystem>();
-			nav->setChunkManager(ecs::testing::openLandChunks());
+			nav->setGround(ecs::testing::openLand());
 			nav->setPlacementData(&emptyPlacement.executor);
 			ai->setNavigationSystem(nav);
 		}
@@ -7920,7 +7920,7 @@ namespace ecs::test {
 			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((root / "assets" / "config" / "construction").string()));
 			ChainClaimsTest::SetUp();
 			nav = &world->registerSystem<NavigationSystem>();
-			nav->setChunkManager(ecs::testing::openLandChunks());
+			nav->setGround(ecs::testing::openLand());
 			nav->setPlacementData(&emptyPlacement.executor);
 			nav->setConstructionWorld(&construction);
 			ai->setNavigationSystem(nav);
@@ -8233,10 +8233,10 @@ namespace ecs::test {
 
 		const std::vector<glm::vec2> spots{{2.0F, 0.0F}, {2.0F, 0.7F}, {-4.0F, 0.0F}};
 		const float					 radius = world->getComponent<AgentRadius>(builder)->radiusMeters;
-		const auto					 onTheWall = test::metersFromSheetZero(nav->nearestPathablePoint(kLanding + spots[0], radius));
+		const auto					 onTheWall = test::metersFromLanding(nav->nearestPathablePoint(kLanding + spots[0], radius));
 		ASSERT_TRUE(onTheWall.has_value());
 		ASSERT_GE(glm::distance(*onTheWall, spots[0]), 0.35F) << "the wall no longer pushes the stand point off the first spot";
-		const auto standPoint = test::metersFromSheetZero(nav->nearestPathablePoint(kLanding + spots[1], radius));
+		const auto standPoint = test::metersFromLanding(nav->nearestPathablePoint(kLanding + spots[1], radius));
 		ASSERT_TRUE(standPoint.has_value());
 
 		const Site site = buildSite({1.0F, 2.0F}, spots);
@@ -8272,12 +8272,12 @@ namespace ecs::test {
 		const std::vector<glm::vec2> spots{{2.0F, 0.0F}, {2.0F, 0.7F}, {-4.0F, 0.0F}};
 		constexpr float				 kSlack = 0.35F;
 		const float					 radius = world->getComponent<AgentRadius>(first)->radiusMeters;
-		const auto					 onTheWall = test::metersFromSheetZero(nav->nearestPathablePoint(kLanding + spots[0], radius));
+		const auto					 onTheWall = test::metersFromLanding(nav->nearestPathablePoint(kLanding + spots[0], radius));
 		ASSERT_TRUE(onTheWall.has_value());
 		ASSERT_GE(glm::distance(*onTheWall, spots[0]), kSlack) << "the wall no longer pushes the stand point off the first spot";
-		const auto nextStand = test::metersFromSheetZero(nav->nearestPathablePoint(kLanding + spots[1], radius));
-		const auto farStand = test::metersFromSheetZero(nav->nearestPathablePoint(kLanding + spots[2], radius));
-		const auto narrowStand = test::metersFromSheetZero(nav->nearestPathablePoint(kLanding + spots[0], kNarrowRadius));
+		const auto nextStand = test::metersFromLanding(nav->nearestPathablePoint(kLanding + spots[1], radius));
+		const auto farStand = test::metersFromLanding(nav->nearestPathablePoint(kLanding + spots[2], radius));
+		const auto narrowStand = test::metersFromLanding(nav->nearestPathablePoint(kLanding + spots[0], kNarrowRadius));
 		ASSERT_TRUE(nextStand.has_value() && farStand.has_value() && narrowStand.has_value());
 		ASSERT_LT(glm::distance(*narrowStand, spots[0]), kSlack) << "the narrow builder cannot stand off the wall within the limit";
 
@@ -9540,7 +9540,7 @@ namespace ecs::test {
 	// ten trees the one that covers the need falls.
 	TEST_F(CutAndLeaveOnRealGroundTest, APileTheHaulerHasNotSeenYetStopsTheCutting) {
 		NavigationSystem& nav = world->registerSystem<NavigationSystem>();
-		nav.setChunkManager(ecs::testing::openLandChunks());
+		nav.setGround(ecs::testing::openLand());
 		nav.setPlacementData(&emptyPlacement.executor);
 		ai->setNavigationSystem(&nav);
 		setMinimum(ruledStorageContainer({0.0F, 8.0F}, storageBoxRules()), "Wood", 5);
@@ -10325,7 +10325,7 @@ namespace ecs::test {
 			SCOPED_TRACE(stored ? "in storage" : "loose");
 			startOver();
 			NavigationSystem& nav = world->registerSystem<NavigationSystem>();
-			nav.setChunkManager(ecs::testing::openLandChunks());
+			nav.setGround(ecs::testing::openLand());
 			nav.setPlacementData(&emptyPlacement.executor);
 			nav.setConstructionWorld(&construction);
 			ai->setNavigationSystem(&nav);

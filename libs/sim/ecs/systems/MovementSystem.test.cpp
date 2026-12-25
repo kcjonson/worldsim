@@ -21,9 +21,7 @@
 #include <ecs/RouteMeters.test.h>
 #include <assets/ConstructionRegistry.h>
 #include <construction/ConstructionWorld.h>
-#include <world/chunk/ChunkManager.h>
-#include <world/chunk/SyntheticWorldSampler.h>
-#include <world/chunk/TerrainSpeeds.h>
+#include <ecs/systems/OpenLand.test.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
 #include <glm/geometric.hpp>
@@ -333,22 +331,20 @@ TEST_F(MovementTimeScaleTest, TerrainSetsThePaceAndABuiltFloorWinsOverIt) {
 								 << R"(</Foundation></ConstructionMaterials>)";
 	ASSERT_TRUE(construction.loadMaterials(materialsPath.string()));
 
-	// One desert chunk: sand with a few rock outcrops.
-	world::ChunkManager chunks(std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{.biome = world::Biome::HotDesert}));
-	chunks.setLoadRadius(0);
-	chunks.update(fromLanding(256.0F, 256.0F));
-	chunks.finishPendingGeneration();
-	const world::Chunk* chunk = chunks.getChunk(world::test::chunkAt(0, 0));
-	ASSERT_NE(chunk, nullptr);
-	const world::TerrainSpeeds terrain(chunks, modifiers, 0.5F);
-	MovementSystem&			   movement = world->getSystem<MovementSystem>();
-	movement.setTerrainSpeeds(&terrain);
+	// Desert: sand with a few rock outcrops.
+	testing::LaidGround							   desert(worldgen::Biome::HotDesert, 500.0);
+	world::globe::GroundKeeper&					   ground = desert.made.keeper();
+	MovementSystem&								   movement = world->getSystem<MovementSystem>();
+	movement.setGround(&ground, modifiers, 0.5F);
+	const auto surfaceAt = [&ground](world::WorldPoint point) {
+		return ground.groundAt(point.place(), world::globe::GroundScope::Simulation)->answers.surfaceAt(point.place());
+	};
 
 	// Two rows 4 m apart drawn Sand the whole walk, every half metre.
 	constexpr float kStartX = 20.5F;
 	const auto		sandAlong = [&](float y) {
 		 for (float x = kStartX - 1.0F; x <= kStartX + kTarget.x + 1.0F; x += 0.5F) {
-			 if (world::drawnSurfaceAt(*chunk, kLanding + glm::vec2{x, y}) != world::Surface::Sand) {
+			 if (surfaceAt(kLanding + glm::vec2{x, y}) != world::Surface::Sand) {
 				 return false;
 			 }
 		 }
@@ -379,9 +375,9 @@ TEST_F(MovementTimeScaleTest, TerrainSetsThePaceAndABuiltFloorWinsOverIt) {
 
 	const glm::vec2 sandStart{kStartX, sandY};
 	EXPECT_FLOAT_EQ(movement.groundSpeedScale(kLanding + sandStart), kSandModifier);
-	movement.setTerrainSpeeds(nullptr);
+	movement.setGround(nullptr, modifiers, 1.0F);
 	const int unscaledTicks = walkTicks(sandStart, 2.0F * kDt);
-	movement.setTerrainSpeeds(&terrain);
+	movement.setGround(&ground, modifiers, 0.5F);
 	EXPECT_NEAR(static_cast<float>(walkTicks(sandStart, 2.0F * kSandModifier * kDt)), static_cast<float>(unscaledTicks) / kSandModifier, 1.0F)
 		<< "Sand's pace";
 
@@ -405,7 +401,7 @@ TEST_F(MovementTimeScaleTest, TerrainSetsThePaceAndABuiltFloorWinsOverIt) {
 	EXPECT_EQ(walkTicks(plainStart, 2.0F * kDt), unscaledTicks);
 
 	movement.setConstructionWorld(nullptr);
-	movement.setTerrainSpeeds(nullptr);
+	movement.setGround(nullptr, modifiers, 1.0F);
 	construction.clear();
 }
 

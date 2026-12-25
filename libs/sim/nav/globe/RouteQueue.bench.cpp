@@ -5,7 +5,6 @@
 
 #include "RouteQueue.h"
 
-#include "../NavCoords.h"
 
 #include <globe/Frame.h>
 #include <nav/NavMeshDumpRings.test.h>

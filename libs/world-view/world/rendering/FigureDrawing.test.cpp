@@ -53,7 +53,7 @@
 
 namespace {
 
-	const world::WorldPoint kLanding = world::test::earthOrigin();
+	const world::WorldPoint kLanding = ecs::test::kLanding;
 	constexpr float			kPi = std::numbers::pi_v<float>;
 	constexpr float			kFrameSeconds = 0.1F;
 

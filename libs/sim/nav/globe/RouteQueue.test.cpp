@@ -3,7 +3,6 @@
 #include "GroundNear.h"
 #include "StructureOutlines.h"
 
-#include "../NavCoords.h"
 #include "../NavInputBuilder.h"
 
 #include <assets/ConstructionRegistry.h>

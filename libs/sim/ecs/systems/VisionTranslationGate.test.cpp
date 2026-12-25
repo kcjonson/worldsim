@@ -32,7 +32,6 @@
 #include <construction/ConstructionWorld.h>
 
 #include <vision/SeenArea.h>
-#include <vision/SightPoints.h>
 #include <visibility/SightPolygon.h>
 
 #include <world/chunk/Chunk.h>
@@ -135,7 +134,7 @@ namespace ecs {
 					const world::ChunkCoordinate coord = placed.chunk();
 					auto found = std::ranges::find_if(results, [&](const assets::AsyncChunkPlacementResult& result) { return result.coord == coord; });
 					if (found == results.end()) {
-						results.push_back(assets::AsyncChunkPlacementResult{.coord = coord, .grid = world::WorldGrid::active()});
+						results.push_back(assets::AsyncChunkPlacementResult{.coord = coord});
 						found = std::prev(results.end());
 					}
 					assets::PlacedEntity entity;
@@ -170,10 +169,10 @@ namespace ecs {
 			PlayerVisibilitySystem& visibility = world.registerSystem<PlayerVisibilitySystem>();
 			vision.setUpdateInterval(1);
 			vision.setPlacementData(&executor);
-			vision.setChunkManager(&chunks);
+			vision.setGround(&chunks);
 			vision.setConstructionWorld(&construction);
 			visibility.setConstructionWorld(&construction);
-			nav.setChunkManager(&chunks);
+			nav.setGround(&chunks);
 			nav.setPlacementData(&executor);
 			nav.setConstructionWorld(&construction);
 
@@ -374,7 +373,7 @@ namespace ecs {
 			world.registerSystem<TimeSystem>(testPlanetClock());
 			VisionSystem& vision = world.registerSystem<VisionSystem>();
 			vision.setUpdateInterval(1);
-			vision.setChunkManager(&chunks);
+			vision.setGround(&chunks);
 			const world::WorldPoint eye = corner + eyeMeters;
 			const EntityID			observer = world.createEntity();
 			setPosition(world, observer, eye);

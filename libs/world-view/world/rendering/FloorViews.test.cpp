@@ -35,7 +35,7 @@
 namespace {
 
 	// Places in these tests are metres from the landing.
-	const world::WorldPoint kLanding = world::test::earthOrigin();
+	const world::WorldPoint kLanding = ecs::test::kLanding;
 
 	using construction::FoundationId;
 	using construction::FoundationState;

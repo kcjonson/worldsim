@@ -6,7 +6,6 @@
 // by integers alone. Generation's shore noise follows the planet, so each place grows its own pond; the gate holds
 // each reader to its own chunk's rings rather than comparing ponds.
 
-#include "NavCoords.h"
 #include "NavInputBuilder.h"
 
 #include <world/chunk/Chunk.h>

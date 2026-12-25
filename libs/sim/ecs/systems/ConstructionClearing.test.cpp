@@ -218,7 +218,7 @@ namespace ecs::test {
 					bush.offset = assets::ChunkOffset::of(kLanding + pos);
 					index.insert(bush);
 				}
-				assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
+				assets::AsyncChunkPlacementResult result{};
 				result.coord = coord;
 				result.spatialIndex = std::move(index);
 				executor.storeChunkResult(std::move(result));
@@ -246,7 +246,7 @@ namespace ecs::test {
 				for (const assets::PlacedEntity& thing : things) {
 					index.insert(thing);
 				}
-				assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
+				assets::AsyncChunkPlacementResult result{};
 				result.coord = fromLanding(1.0F, 1.0F).chunk();
 				result.spatialIndex = std::move(index);
 				executor.storeChunkResult(std::move(result));
@@ -274,7 +274,7 @@ namespace ecs::test {
 
 			/// Place the chunk under `at` with nothing growing in it, as world generation would for bare ground.
 			void placeBareChunk(glm::vec2 at) {
-				assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
+				assets::AsyncChunkPlacementResult result{};
 				result.coord = (kLanding + glm::vec2(at.x, at.y)).chunk();
 				markChunkPlaced(result.coord);
 				executor.storeChunkResult(std::move(result));
@@ -949,7 +949,7 @@ namespace ecs::test {
 		const glm::vec2				 berry{5.0F, 4.0F};
 		const glm::vec2				 outside{9.0F, 3.0F};
 		const world::ChunkCoordinate coord = fromLanding(4.0F, 4.0F).chunk();
-		assets::AsyncChunkPlacementResult chunk{.grid = world::WorldGrid::active()};
+		assets::AsyncChunkPlacementResult chunk{};
 		chunk.coord = coord;
 		chunk.spatialIndex.insert({.defName = kGrass, .offset = assets::ChunkOffset::of(kLanding + tuft)});
 		chunk.spatialIndex.insert({.defName = "Berry", .offset = assets::ChunkOffset::of(kLanding + berry)});
@@ -1019,7 +1019,7 @@ namespace ecs::test {
 		const glm::vec2				 floorStone{6.0F, 3.0F};
 		const glm::vec2				 notchStone{7.0F, 5.0F};
 		const world::ChunkCoordinate coord = fromLanding(4.0F, 4.0F).chunk();
-		assets::AsyncChunkPlacementResult chunk{.grid = world::WorldGrid::active()};
+		assets::AsyncChunkPlacementResult chunk{};
 		chunk.coord = coord;
 		chunk.spatialIndex.insert({.defName = kGrass, .offset = assets::ChunkOffset::of(kLanding + floorTuft)});
 		chunk.spatialIndex.insert({.defName = kGrass, .offset = assets::ChunkOffset::of(kLanding + notchTuft)});

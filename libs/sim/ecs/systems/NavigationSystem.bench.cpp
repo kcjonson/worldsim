@@ -63,7 +63,6 @@
 #include <assets/placement/SpatialIndex.h>
 #include <construction/ConstructionWorld.h>
 #include <core/Period.h>
-#include <nav/NavCoords.h>
 #include <nav/LimitPolygon.h>
 #include <nav/NavInputBuilder.h>
 #include <nav/PatchableMesh.h>
@@ -326,7 +325,7 @@ namespace {
 			auto placement = std::make_unique<assets::PlacementExecutor>(assets::AssetRegistry::Get());
 			std::unordered_map<world::ChunkCoordinate, assets::AsyncChunkPlacementResult> byChunk;
 			for (const Obstacle& t : obstacles) {
-				assets::AsyncChunkPlacementResult& r = byChunk.try_emplace(t.coord, assets::AsyncChunkPlacementResult{.coord = t.coord, .grid = world::WorldGrid::active()}).first->second;
+				assets::AsyncChunkPlacementResult& r = byChunk.try_emplace(t.coord, assets::AsyncChunkPlacementResult{.coord = t.coord}).first->second;
 				assets::PlacedEntity e;
 				e.defName			= kObstacleDef;
 				e.offset			= assets::ChunkOffset::of(kLanding + t.position);
@@ -394,7 +393,7 @@ namespace {
 			  nav(world.registerSystem<ecs::NavigationSystem>()),
 			  gap(std::chrono::microseconds(gapMs * 1000)) {
 			world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
-			nav.setChunkManager(chunks);
+			nav.setGround(chunks);
 			nav.setPlacementData(placement.get());
 			nav.setConstructionWorld(&construction);
 		}
@@ -1550,8 +1549,8 @@ namespace {
 				const glm::vec2			p{x + std::fmod(y * 0.37F, 1.4F), y + std::fmod(x * 0.53F, 1.4F)};
 				const std::uint32_t		h	   = static_cast<std::uint32_t>(p.x * 131.0F + p.y * 7.0F) % 100U;
 				const float				e	   = halfExtents[h < 15 ? 0 : h < 75 ? 1 : 2];
-				const geometry::Vec2i64 middle = nav::sheetMillimeters(kLanding + p);
-				const auto				corner = [&](glm::vec2 at) { return geometry::lift(nav::sheetMillimeters(kLanding + at), middle, period); };
+				const geometry::Vec2i64 middle = (kLanding + p).place();
+				const auto				corner = [&](glm::vec2 at) { return geometry::lift((kLanding + at).place(), middle, period); };
 				obstacles.push_back({p,
 									 {{corner(p - glm::vec2{e}), corner({p.x + e, p.y - e}), corner(p + glm::vec2{e}), corner({p.x - e, p.y + e})},
 									  true,

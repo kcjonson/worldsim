@@ -37,7 +37,6 @@
 #include <ecs/RouteMeters.test.h>
 #include <assets/RecipeRegistry.h>
 
-#include "nav/NavCoords.h"
 #include "nav/NavInputBuilder.h"
 
 #include <assets/AssetRegistry.h>
@@ -86,7 +85,6 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
-#include <vision/SightPoints.h>
 #include <ecs/TestPlanetClock.test.h>
 
 using ecs::test::fromLanding;
@@ -154,7 +152,7 @@ namespace {
 	};
 
 	LandedSpawn spawnFromLanding(const NavigationSystem::GroupSpawn& spawn) {
-		return {world::offset(kLanding, spawn.center), test::metersFromSheetZero(spawn.points)};
+		return {world::offset(kLanding, spawn.center), test::metersFromLanding(spawn.points)};
 	}
 
 	std::vector<glm::vec2> standsFromLanding(const WorldStandPoints& stands) {
@@ -167,7 +165,7 @@ namespace {
 
 	bool meshClear(const NavigationSystem& sys, glm::vec2 meters) {
 		const geometry::nav::PatchableMesh& mesh = sys.navMesh();
-		const std::int32_t					tri	 = mesh.locate(nav::sheetMillimeters(kLanding + meters));
+		const std::int32_t					tri	 = mesh.locate((kLanding + meters).place());
 		return tri >= 0 && geometry::nav::terrainTraversable(mesh.triangles()[static_cast<std::size_t>(tri)]);
 	}
 
@@ -195,7 +193,7 @@ namespace {
 	// A built wall stands at `meters` in the mesh.
 	bool wallAt(const NavigationSystem& sys, glm::vec2 meters) {
 		const geometry::nav::PatchableMesh& mesh = sys.navMesh();
-		const std::int32_t					tri	 = mesh.locate(nav::sheetMillimeters(kLanding + meters));
+		const std::int32_t					tri	 = mesh.locate((kLanding + meters).place());
 		return tri >= 0 && mesh.triangles()[static_cast<std::size_t>(tri)].faceBlocker > 0;
 	}
 
@@ -301,7 +299,7 @@ namespace {
 			// border is the western chunk's.
 			const world::WorldPoint point = kLanding + p;
 			const ChunkCoordinate	coord = point.chunk();
-			auto&					r	  = byChunk.try_emplace(coord, assets::AsyncChunkPlacementResult{.coord = coord, .grid = world::WorldGrid::active()}).first->second;
+			auto&					r	  = byChunk.try_emplace(coord, assets::AsyncChunkPlacementResult{.coord = coord}).first->second;
 			PlacedEntity e;
 			e.defName  = defName;
 			e.offset   = assets::ChunkOffset::of(point);
@@ -348,13 +346,13 @@ namespace {
 		// The shared land chunks, nearly all of them meshed by one still mover in their middle, whose
 		// limit and its obstacle query stay inside them.
 		void wireArea(World& world, NavigationSystem& sys) {
-			sys.setChunkManager(landChunks());
+			sys.setGround(landChunks());
 			wireEmptyPlacement(sys);
 			meshDisc(world, kAreaCentre, kAreaRangeMeters);
 		}
 
 		void wireWaterPatch(World& world, NavigationSystem& sys, ConstructionWorld& cw) {
-			sys.setChunkManager(waterPatchChunks());
+			sys.setGround(waterPatchChunks());
 			wireEmptyPlacement(sys);
 			meshAround(world, {0.0F, 0.0F}, 60.0F);
 			sys.setConstructionWorld(&cw);
@@ -384,7 +382,7 @@ namespace {
 				if (answer->outcome != nav::RouteOutcome::Routed) {
 					return std::nullopt;
 				}
-				return test::metersFromSheetZero(answer->waypoints);
+				return test::metersFromLanding(answer->waypoints);
 			}
 			sys.update(0.016F);
 			sys.endTick();
@@ -795,7 +793,7 @@ TEST_F(NavigationSystemTest, MoverWithLongerSightMeshesALargerDisc) {
 		World			  world;
 		world.registerSystem<TimeSystem>(testPlanetClock());
 		NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-		sys.setChunkManager(landChunks());
+		sys.setGround(landChunks());
 		sys.setPlacementData(&executor);
 		sys.setConstructionWorld(&cw);
 		const EntityID mover = addColonist(world, {8.0F, 8.0F}, "Lookout");
@@ -841,7 +839,7 @@ TEST_F(NavigationSystemTest, PlacedObstaclesEnterWithinTheBudget) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	const EntityID mover = addColonist(world, at, "Lookout");
 	Memory		   memory;
 	memory.sightRadius = kDefaultSightRadius;
@@ -897,7 +895,7 @@ TEST_F(NavigationSystemTest, FreshMoverOnUnmeshedGroundStandsUntilHisFirstLimitL
 	ConstructionWorld cw;
 	World			  world;
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	sys.setPlacementData(&executor);
 	sys.setConstructionWorld(&cw);
 	world.registerSystem<TimeSystem>(testPlanetClock());
@@ -938,7 +936,7 @@ TEST_F(NavigationSystemTest, LatePlacementBringsItsObstaclesIn) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	addColonist(world, {0.0F, 0.0F}, "Lookout");
 	sys.setPlacementData(&executor);
 	sys.setConstructionWorld(&cw);
@@ -1006,7 +1004,7 @@ TEST_F(NavigationSystemTest, FelledObstaclePatchesOnlyItsHole) {
 		std::array<Vec2i64, 3>	   corners;
 	};
 	const geometry::nav::PatchableMesh& mesh = sys.navMesh();
-	const Vec2i64						obstacle = nav::sheetMillimeters(kLanding + obstacleAt);
+	const Vec2i64						obstacle = (kLanding + obstacleAt).place();
 	std::vector<Kept>					far;
 	for (std::int32_t t = 0; t < static_cast<std::int32_t>(mesh.triangles().size()); ++t) {
 		if (!mesh.triangleLive(t)) {
@@ -1103,7 +1101,7 @@ namespace {
 		std::unordered_map<ChunkCoordinate, assets::AsyncChunkPlacementResult> byChunk;
 		for (const auto& [defName, at] : entities) {
 			const ChunkCoordinate coord = (kLanding + at).chunk();
-			auto&				  result = byChunk.try_emplace(coord, assets::AsyncChunkPlacementResult{.coord = coord, .grid = world::WorldGrid::active()}).first->second;
+			auto&				  result = byChunk.try_emplace(coord, assets::AsyncChunkPlacementResult{.coord = coord}).first->second;
 			PlacedEntity entity;
 			entity.defName	= defName;
 			entity.offset	= assets::ChunkOffset::of(kLanding + at);
@@ -1129,7 +1127,7 @@ namespace {
 		const std::optional<VisionSystem::SightShape> shape = vision.sightShape(observer);
 		return shape.has_value() &&
 			   (shape->polygon == nullptr ||
-				geometry::pointInPolygon(vision::nearestCopy(nav::sheetMillimeters(kLanding + meters), shape->polygon->front()), *shape->polygon) !=
+				geometry::pointInPolygon(vision::nearestCopy((kLanding + meters).place(), shape->polygon->front()), *shape->polygon) !=
 					geometry::PointInPolygon::Outside);
 	}
 } // namespace
@@ -1146,7 +1144,7 @@ TEST_F(NavigationSystemTest, PlacedObstaclesOccludeByKindAndNothingElseDoes) {
 	VisionSystem&	  vision = world.registerSystem<VisionSystem>();
 	NavigationSystem& sys	 = world.registerSystem<NavigationSystem>();
 	vision.setUpdateInterval(1);
-	sys.setChunkManager(waterPatchChunks());
+	sys.setGround(waterPatchChunks());
 	sys.setPlacementData(&executor);
 	meshAround(world, {0.0F, 0.0F}, 60.0F);
 	addColonist(world, {-3.0F, 0.0F}, "In the way");
@@ -1196,7 +1194,7 @@ TEST_F(NavigationSystemTest, FellingATreeRebuildsSightAndNewGroundDoesNot) {
 	NavigationSystem& sys	 = world.registerSystem<NavigationSystem>();
 	vision.setUpdateInterval(1);
 	vision.setConstructionWorld(&cw);
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	sys.setPlacementData(&executor);
 	sys.setConstructionWorld(&cw);
 	meshDisc(world, {0.0F, 0.0F}, kColonistRange);
@@ -1243,7 +1241,7 @@ TEST_F(NavigationSystemTest, ATreeOnARingIdFreedInTheSameJobIsOneEntry) {
 	NavigationSystem& sys	 = world.registerSystem<NavigationSystem>();
 	vision.setUpdateInterval(1);
 	vision.setConstructionWorld(&cw);
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	sys.setPlacementData(&executor);
 	sys.setConstructionWorld(&cw);
 	meshDisc(world, {0.0F, 0.0F}, 2.0F * kColonistRange);
@@ -1272,7 +1270,7 @@ TEST_F(NavigationSystemTest, ATreeOnARingIdFreedInTheSameJobIsOneEntry) {
 	ASSERT_EQ(rings.size(), 1U);
 	ASSERT_EQ(rings.front()->ring, freed) << "the new tree took the freed id";
 	EXPECT_NE(rings.front()->serial, oldSerial);
-	EXPECT_EQ(rings.front()->centre, nav::sheetMillimeters(kLanding + grown));
+	EXPECT_EQ(rings.front()->centre, (kLanding + grown).place());
 	world.update(0.016F);
 	world.update(0.016F);
 	EXPECT_GT(vision.polygonBuildCount(), built) << "a new serial on the same id rebuilds his shape";
@@ -1345,7 +1343,7 @@ TEST_F(NavigationSystemTest, SpawnedColliderEntityInMeshedGroundIsCarvedGoneRoun
 	const std::vector<const vision::PlacedOccluder*> rings = occludersOf(sys);
 	ASSERT_EQ(rings.size(), 1U);
 	EXPECT_EQ(rings.front()->defName, kSpawnedBox);
-	EXPECT_EQ(rings.front()->centre, nav::sheetMillimeters(kLanding + boxAt));
+	EXPECT_EQ(rings.front()->centre, (kLanding + boxAt).place());
 	EXPECT_EQ(rings.front()->diameterMm, 1555) << "1.1 m square";
 	EXPECT_EQ(rings.front()->kind, vision::BodyKind::Opaque);
 
@@ -1397,7 +1395,7 @@ TEST_F(NavigationSystemTest, MovedOrRemovedColliderEntityMovesOrLeavesNavAndSigh
 	ASSERT_EQ(sys.placedOccluders().size(), 2U) << "the box once, not the old and the new";
 	for (const vision::PlacedOccluder* ring : occludersOf(sys)) {
 		if (ring->defName == kSpawnedBox) {
-			EXPECT_EQ(ring->centre, nav::sheetMillimeters(kLanding + to));
+			EXPECT_EQ(ring->centre, (kLanding + to).place());
 		}
 	}
 	world.update(0.016F);
@@ -1568,7 +1566,7 @@ TEST_F(NavigationSystemTest, ALowBodyIsNoSightBodyAndStillBlocksWalking) {
 	VisionSystem&	  vision = world.registerSystem<VisionSystem>();
 	NavigationSystem& sys	 = world.registerSystem<NavigationSystem>();
 	vision.setUpdateInterval(1);
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	sys.setPlacementData(&executor);
 	meshAround(world, {0.0F, 0.0F}, 60.0F);
 	const EntityID spawnedRock = spawnThing(world, kSightLowRock, {-5.0F, 0.0F});
@@ -1736,7 +1734,7 @@ TEST_F(NavigationSystemTest, MovedColliderEntityLeavesItsOldSpotPastARemovalBack
 	for (const vision::PlacedOccluder* ring : occludersOf(sys)) {
 		boxes += ring->defName == kSpawnedBox ? 1U : 0U;
 		if (ring->defName == kSpawnedBox) {
-			EXPECT_EQ(ring->centre, nav::sheetMillimeters(kLanding + to));
+			EXPECT_EQ(ring->centre, (kLanding + to).place());
 		}
 	}
 	EXPECT_EQ(boxes, 1U) << "the old and the new";
@@ -1755,7 +1753,7 @@ TEST_F(NavigationSystemTest, VisionNeverJoinsThePatchJob) {
 	VisionSystem&	  vision = world.registerSystem<VisionSystem>();
 	NavigationSystem& sys	 = world.registerSystem<NavigationSystem>();
 	vision.setUpdateInterval(1);
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	sys.setPlacementData(&executor);
 	meshDisc(world, {0.0F, 0.0F}, kColonistRange);
 	sightObserver(world, {0.0F, 0.0F});
@@ -1799,7 +1797,7 @@ TEST_F(NavigationSystemTest, PlainDiscKeepsItsBuildAmongSoftTrees) {
 	VisionSystem&	  vision = world.registerSystem<VisionSystem>();
 	NavigationSystem& sys	 = world.registerSystem<NavigationSystem>();
 	vision.setUpdateInterval(1);
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	sys.setPlacementData(&executor);
 	meshingMover(world, {0.0F, 0.0F});
 	const EntityID observer = sightObserver(world, {0.0F, 0.0F});
@@ -1877,7 +1875,7 @@ TEST_F(NavigationSystemTest, ForestShapeAmongSoftTreesPullsTheRimInTowardThem) {
 	VisionSystem&	  vision = world.registerSystem<VisionSystem>();
 	NavigationSystem& sys	 = world.registerSystem<NavigationSystem>();
 	vision.setUpdateInterval(1);
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	sys.setPlacementData(&executor);
 	meshingMover(world, {0.0F, 0.0F});
 	const EntityID observer = sightObserver(world, {0.0F, 0.0F});
@@ -1931,7 +1929,7 @@ TEST_F(NavigationSystemTest, ForestShapeIsBuiltOnceAStepWalkingAmongSoftTrees) {
 	VisionSystem&	  vision = world.registerSystem<VisionSystem>();
 	NavigationSystem& sys	 = world.registerSystem<NavigationSystem>();
 	vision.setUpdateInterval(1);
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	sys.setPlacementData(&executor);
 	meshingMover(world, {0.0F, 0.0F});
 	const EntityID observer = sightObserver(world, {0.0F, 0.0F});
@@ -1970,7 +1968,7 @@ TEST_F(NavigationSystemTest, RingArrivingPastSightKeepsTheBuild) {
 	VisionSystem&	  vision = world.registerSystem<VisionSystem>();
 	NavigationSystem& sys	 = world.registerSystem<NavigationSystem>();
 	vision.setUpdateInterval(1);
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	sys.setPlacementData(&executor);
 	meshingMover(world, {0.0F, 0.0F});
 	const EntityID observer = sightObserver(world, {0.0F, 0.0F});
@@ -1994,7 +1992,7 @@ TEST_F(NavigationSystemTest, BrightRimInForestIsTheSameOnEveryPath) {
 	enum class Blocker : std::uint8_t { None, TallBody, Wall };
 	registerSightBodies();
 	const glm::vec2		 standing{0.3F, 0.2F};
-	const geometry::Vec2i64 standingMm = nav::sheetMillimeters(kLanding + standing);
+	const geometry::Vec2i64 standingMm = (kLanding + standing).place();
 	std::array<std::int64_t, 3> eastmost{};
 	for (const Blocker blocker : {Blocker::None, Blocker::TallBody, Blocker::Wall}) {
 		PlacementExecutor					executor(AssetRegistry::Get());
@@ -2015,7 +2013,7 @@ TEST_F(NavigationSystemTest, BrightRimInForestIsTheSameOnEveryPath) {
 		PlayerVisibilitySystem& visibility = world.registerSystem<PlayerVisibilitySystem>();
 		vision.setUpdateInterval(1);
 		vision.setConstructionWorld(&cw);
-		sys.setChunkManager(landChunks());
+		sys.setGround(landChunks());
 		sys.setPlacementData(&executor);
 		sys.setConstructionWorld(&cw);
 		meshingMover(world, {0.0F, 0.0F});
@@ -2098,7 +2096,7 @@ TEST_F(NavigationSystemTest, TallBodyShapeIsItsVisibilityPolygonCutByTheForestSh
 	VisionSystem&	  vision = world.registerSystem<VisionSystem>();
 	NavigationSystem& sys	 = world.registerSystem<NavigationSystem>();
 	vision.setUpdateInterval(1);
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	sys.setPlacementData(&executor);
 	meshingMover(world, {0.0F, 0.0F});
 	const EntityID observer = sightObserver(world, {0.0F, 0.0F});
@@ -2158,7 +2156,7 @@ TEST_F(NavigationSystemTest, WallRunCutsItsExactShadowAmongTreesAndAStubNothing)
 		NavigationSystem& sys	 = world.registerSystem<NavigationSystem>();
 		vision.setUpdateInterval(1);
 		vision.setConstructionWorld(&cw);
-		sys.setChunkManager(landChunks());
+		sys.setGround(landChunks());
 		sys.setPlacementData(&executor);
 		sys.setConstructionWorld(&cw);
 		meshingMover(world, {0.0F, 0.0F});
@@ -2201,7 +2199,7 @@ TEST_F(NavigationSystemTest, ArrivalWithoutARunningClockKeepsNoBuildDue) {
 	NavigationSystem& sys	 = world.registerSystem<NavigationSystem>();
 	vision.setUpdateInterval(1);
 	vision.setConstructionWorld(&cw);
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	sys.setPlacementData(&executor);
 	sys.setConstructionWorld(&cw);
 	meshingMover(world, {0.0F, 0.0F});
@@ -2244,7 +2242,7 @@ TEST_F(NavigationSystemTest, ArrivalReadsTheWalkingClock) {
 	NavigationSystem& sys	 = world.registerSystem<NavigationSystem>();
 	vision.setUpdateInterval(1);
 	vision.setConstructionWorld(&cw);
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	sys.setPlacementData(&executor);
 	sys.setConstructionWorld(&cw);
 	meshingMover(world, {0.0F, 0.0F});
@@ -2292,7 +2290,7 @@ TEST_F(NavigationSystemTest, FelledBacklogDoesntHoldBackAdds) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	sys.setPlacementData(&executor);
 	sys.setConstructionWorld(&cw);
 	meshAround(world, {228.0F, 214.0F}, 40.0F);
@@ -2346,7 +2344,7 @@ TEST_F(NavigationSystemTest, PlacementSwapInOneTickKeepsAndScans) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	addColonist(world, {-10.0F, 10.0F}, "First");
 	sys.setPlacementData(&executor);
 	sys.setConstructionWorld(&cw);
@@ -2366,7 +2364,7 @@ TEST_F(NavigationSystemTest, PlacementSwapInOneTickKeepsAndScans) {
 	settle(sys);
 	EXPECT_TRUE(obstacleMeshed(sys, arriving)) << "the arriving chunk's obstacles are in";
 	const geometry::nav::PatchableMesh& mesh = sys.navMesh();
-	const std::vector<geometry::nav::RingId>& cover = mesh.cover(mesh.locate(nav::sheetMillimeters(kLanding + leaving)));
+	const std::vector<geometry::nav::RingId>& cover = mesh.cover(mesh.locate((kLanding + leaving).place()));
 	EXPECT_EQ(std::count_if(cover.begin(), cover.end(), [](geometry::nav::RingId id) { return id != geometry::nav::kGroundToken; }), 1)
 		<< "the obstacle that came back went in once";
 }
@@ -2405,7 +2403,7 @@ TEST_F(NavigationSystemTest, ColonistsFarApartRouteToEachOther) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	wireEmptyPlacement(sys);
 	sys.setConstructionWorld(&cw);
 	const glm::vec2 a{10.0F, 10.0F};
@@ -2442,7 +2440,7 @@ TEST_F(NavigationSystemTest, CameraMoveWithNoMoverNearbyMeshesNothing) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(chunks.get());
+	sys.setGround(chunks.get());
 	sys.setPlacementData(&executor);
 	sys.setConstructionWorld(&cw);
 	addColonist(world, {10.0F, 10.0F}, "Home");
@@ -2488,7 +2486,7 @@ TEST_F(NavigationSystemTest, AWildAnimalHoldsNoGroundAndStepsOnlyOnAnothersMesh)
 	World								world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(chunks.get());
+	sys.setGround(chunks.get());
 	sys.setPlacementData(&executor);
 	sys.setConstructionWorld(&cw);
 	const EntityID home	  = addColonist(world, {10.0F, 10.0F}, "Home");
@@ -2575,7 +2573,7 @@ TEST_F(NavigationSystemTest, ArrivingChunkJoinsItsNeighbour) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	wireEmptyPlacement(sys);
 	sys.setConstructionWorld(&cw);
 	constexpr float kRange = 40.0F;
@@ -2679,7 +2677,7 @@ TEST_F(NavigationSystemTest, RouteThroughPostsAcrossABorderIsAsLongAsInsideAChun
 		World			  world;
 		world.registerSystem<TimeSystem>(testPlanetClock());
 		NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-		sys.setChunkManager(landChunks());
+		sys.setGround(landChunks());
 		sys.setPlacementData(&executor);
 		sys.setConstructionWorld(&cw);
 		if (twoLimits) {
@@ -2719,7 +2717,7 @@ TEST_F(NavigationSystemTest, BorderInAPostFieldMeshesLikeTheInterior) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	sys.setPlacementData(&executor);
 	sys.setConstructionWorld(&cw);
 	constexpr float kRange = 50.0F;
@@ -2762,7 +2760,7 @@ TEST_F(NavigationSystemTest, WantedChunkTheCameraLoadsWaitsForAMover) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(chunks.get());
+	sys.setGround(chunks.get());
 	sys.setPlacementData(&executor);
 	sys.setConstructionWorld(&cw);
 	const EntityID mover = meshAround(world, {500.0F, 100.0F}, 30.0F); // wants (1, 0), which isn't loaded
@@ -2808,7 +2806,7 @@ TEST_F(NavigationSystemTest, UnloadedChunkKeepsItsGroundAndObstaclesAndReloadPat
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(chunks.get());
+	sys.setGround(chunks.get());
 	sys.setPlacementData(&executor);
 	sys.setConstructionWorld(&cw);
 	const EntityID mover = addColonist(world, {490.0F, 256.0F}, "Walker"); // its disc meets chunks (0, 0) and (1, 0)
@@ -2868,7 +2866,7 @@ TEST_F(NavigationSystemTest, SameScenarioSameMeshAndPaths) {
 
 	auto play = [&](Run& r) {
 		placeObstacles(r.executor, "Test_NavDeterminismObstacle", obstacles);
-		r.sys.setChunkManager(r.chunks);
+		r.sys.setGround(r.chunks);
 		r.sys.setPlacementData(&r.executor);
 		r.sys.setConstructionWorld(&r.cw);
 		addColonist(r.world, {0.0F, 0.0F}, "A");
@@ -2998,7 +2996,7 @@ TEST_F(NavigationSystemTest, FarGoalIsRoutedRoundTheFord) {
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
 	ConstructionWorld cw;
-	sys.setChunkManager(pondFieldChunks<150>());
+	sys.setGround(pondFieldChunks<150>());
 	wireEmptyPlacement(sys);
 	meshBand(world, {kPondStart, {150.0F, kPondStart.y}});
 	sys.setConstructionWorld(&cw);
@@ -3028,7 +3026,7 @@ TEST_F(NavigationSystemTest, FordFarAroundIsRoutedOverSeveralSlices) {
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
 	ConstructionWorld cw;
-	sys.setChunkManager(pondFieldChunks<1000>());
+	sys.setGround(pondFieldChunks<1000>());
 	wireEmptyPlacement(sys);
 	meshBand(world, {kPondStart, {1000.0F, kPondStart.y}});
 	sys.setConstructionWorld(&cw);
@@ -3058,7 +3056,7 @@ TEST_F(NavigationSystemTest, GenerationMovesOncePerGroundOrWallJob) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(chunks.get());
+	sys.setGround(chunks.get());
 	wireEmptyPlacement(sys);
 	sys.setConstructionWorld(&cw);
 	const EntityID mover = meshAround(world, {256.0F, 256.0F}, 30.0F); // holds and wants (0, 0) only
@@ -3091,7 +3089,7 @@ TEST_F(NavigationSystemTest, InSimAreaFalseBeforeBuild) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	sys.setConstructionWorld(&cw);
 	meshAround(world, {0.0F, 0.0F}, 60.0F);
 
@@ -3108,7 +3106,7 @@ TEST_F(NavigationSystemTest, InSimAreaIsTheUnionOfLimits) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	wireEmptyPlacement(sys);
 	sys.setConstructionWorld(&cw);
 	constexpr float kRange = 40.0F;
@@ -3153,7 +3151,7 @@ TEST_F(NavigationSystemTest, LandingMeshesOnlyTheDropLimit) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	sys.setPlacementData(&executor);
 	const LandedSpawn spawn = spawnFromLanding(sys.groupSpawnPoints(kLanding + drop, 1, 0.0F, 0.0F, kAgentRadius));
 	ASSERT_EQ(spawn.points.size(), 1U);
@@ -3186,7 +3184,7 @@ TEST_F(NavigationSystemTest, LandingClearingLeavesTheCrewOnClearGround) {
 	placeObstacles(executor, "Test_NavLandingCleared", obstacles);
 	World			  world;
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	sys.setPlacementData(&executor);
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	world.registerSystem<MovementSystem>();
@@ -3231,7 +3229,7 @@ TEST_F(NavigationSystemTest, IsValidPositionTrueOnWalkableFaceFalseOnWaterAndOff
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(waterPatchChunks());
+	sys.setGround(waterPatchChunks());
 	wireEmptyPlacement(sys);
 	meshAround(world, {0.0F, 0.0F}, 60.0F);
 	sys.setConstructionWorld(&cw);
@@ -3286,7 +3284,7 @@ TEST_F(NavigationSystemTest, LandAroundWaterPinchedAtAChunkCornerIsValid) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(chunks.get());
+	sys.setGround(chunks.get());
 	wireEmptyPlacement(sys);
 	meshAround(world, {5.33F, 4.2F}, 64.0F);
 	sys.setConstructionWorld(&cw);
@@ -3309,7 +3307,7 @@ TEST_F(NavigationSystemTest, WaterAcrossChunkBordersHasNoSeam) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(chunks.get());
+	sys.setGround(chunks.get());
 	wireEmptyPlacement(sys);
 	sys.setConstructionWorld(&cw);
 	meshAround(world, {0.0F, 0.0F}, 60.0F);
@@ -3334,7 +3332,7 @@ TEST_F(NavigationSystemTest, WaterStretchOfABorderStaysConstrained) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(chunks.get());
+	sys.setGround(chunks.get());
 	wireEmptyPlacement(sys);
 	sys.setConstructionWorld(&cw);
 	meshDisc(world, {-30.0F, 0.0F}, 50.0F);
@@ -3358,23 +3356,23 @@ TEST_F(NavigationSystemTest, NearestTerrainWalkablePointLeavesWater) {
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
 	EXPECT_FALSE(sys.nearestTerrainWalkablePoint(fromLanding(40.0F, 40.0F)).has_value()) << "no ground meshed";
-	sys.setChunkManager(waterPatchChunks());
+	sys.setGround(waterPatchChunks());
 	wireEmptyPlacement(sys);
 	meshAround(world, {40.0F, 40.0F}, 40.0F);
 	settle(sys);
 
 	const glm::vec2				   land{2.0F, 2.0F};
-	const std::optional<glm::vec2> stay = test::metersFromSheetZero(sys.nearestTerrainWalkablePoint(kLanding + land));
+	const std::optional<glm::vec2> stay = test::metersFromLanding(sys.nearestTerrainWalkablePoint(kLanding + land));
 	ASSERT_TRUE(stay.has_value());
 	EXPECT_EQ(*stay, land);
 
 	const float					   shore = patchPondNearestShore();
-	const std::optional<glm::vec2> moved = test::metersFromSheetZero(sys.nearestTerrainWalkablePoint(fromLanding(40.0F, 40.0F)));
+	const std::optional<glm::vec2> moved = test::metersFromLanding(sys.nearestTerrainWalkablePoint(fromLanding(40.0F, 40.0F)));
 	ASSERT_TRUE(moved.has_value());
 	const float d = glm::distance(*moved, glm::vec2{40.0F, 40.0F});
 	EXPECT_GT(d, shore - 0.5F) << "the snap must leave the water";
 	EXPECT_LT(d, shore + 1.5F) << "the snap must land on the nearest shore, not somewhere far";
-	const std::optional<glm::vec2> again = test::metersFromSheetZero(sys.nearestTerrainWalkablePoint(kLanding + *moved));
+	const std::optional<glm::vec2> again = test::metersFromLanding(sys.nearestTerrainWalkablePoint(kLanding + *moved));
 	ASSERT_TRUE(again.has_value());
 	EXPECT_EQ(*again, *moved) << "the snapped point is itself walkable terrain";
 }
@@ -3387,7 +3385,7 @@ TEST_F(NavigationSystemTest, GroupSpawnPointsFromWaterDropAllLandOnWalkableGroun
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(waterPatchChunks());
+	sys.setGround(waterPatchChunks());
 	wireEmptyPlacement(sys);
 
 	// The pond's west shore is x = 32; (34, 40) is ~2 m in from it.
@@ -3399,7 +3397,7 @@ TEST_F(NavigationSystemTest, GroupSpawnPointsFromWaterDropAllLandOnWalkableGroun
 	const LandedSpawn spawn = spawnFromLanding(sys.groupSpawnPoints(kLanding + drop, kCrew, kRing, kSeparation, kClearance));
 	expectMeshValid(sys);
 	ASSERT_EQ(spawn.points.size(), kCrew);
-	ASSERT_NE(test::metersFromSheetZero(sys.nearestTerrainWalkablePoint(kLanding + drop)), std::optional<glm::vec2>(drop)) << "the drop must be in the water";
+	ASSERT_NE(test::metersFromLanding(sys.nearestTerrainWalkablePoint(kLanding + drop)), std::optional<glm::vec2>(drop)) << "the drop must be in the water";
 
 	ConstructionWorld cw;
 	sys.setConstructionWorld(&cw);
@@ -3444,19 +3442,19 @@ TEST_F(NavigationSystemTest, NearestTerrainWalkablePointStepsOutOfBuiltWallBand)
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	wireEmptyPlacement(sys);
 	sys.setConstructionWorld(&cw);
 	meshAround(world, {0.0F, 0.0F}, 30.0F);
 	settle(sys);
 
 	const glm::vec2				   solid = {1.0F, 0.0F};
-	const std::optional<glm::vec2> moved = test::metersFromSheetZero(sys.nearestTerrainWalkablePoint(kLanding + solid));
+	const std::optional<glm::vec2> moved = test::metersFromLanding(sys.nearestTerrainWalkablePoint(kLanding + solid));
 	ASSERT_TRUE(moved.has_value());
 	EXPECT_GE(std::abs(moved->y - solid.y), kWallHalfThickness) << "the snap must clear the solid wall's band";
 
 	const glm::vec2				   atDoor	   = {3.0F, 0.0F};
-	const std::optional<glm::vec2> throughDoor = test::metersFromSheetZero(sys.nearestTerrainWalkablePoint(kLanding + atDoor));
+	const std::optional<glm::vec2> throughDoor = test::metersFromLanding(sys.nearestTerrainWalkablePoint(kLanding + atDoor));
 	ASSERT_TRUE(throughDoor.has_value());
 	EXPECT_EQ(*throughDoor, atDoor) << "a pathable door opening must stay walkable";
 }
@@ -3472,7 +3470,7 @@ TEST_F(NavigationSystemTest, GroupSpawnPointsNeverLandsInsideBuiltWallBand) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	wireEmptyPlacement(sys);
 	sys.setConstructionWorld(&cw);
 
@@ -3695,7 +3693,7 @@ TEST_F(NavigationSystemTest, OffMeshColonistSnappedOntoMesh) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& nav = world.registerSystem<NavigationSystem>();
-	nav.setChunkManager(waterPatchChunks());
+	nav.setGround(waterPatchChunks());
 	wireEmptyPlacement(nav);
 	nav.setConstructionWorld(&cw);
 	meshAround(world, {40.0F, 40.0F}, 60.0F);
@@ -3765,7 +3763,7 @@ TEST_F(NavigationSystemTest, RecoverySnapClearsWallCollisionBand) {
 	const float kClearance		   = kWallHalfThickness + kAgentRadius;
 
 	const glm::vec2				   nearWall{2.0F, 0.15F};
-	const std::optional<glm::vec2> clearSnap = test::metersFromSheetZero(sys.nearestPathablePoint(kLanding + nearWall, kAgentRadius));
+	const std::optional<glm::vec2> clearSnap = test::metersFromLanding(sys.nearestPathablePoint(kLanding + nearWall, kAgentRadius));
 	ASSERT_TRUE(clearSnap.has_value());
 	EXPECT_TRUE(meshClear(sys, *clearSnap));
 	EXPECT_GE(std::abs(clearSnap->y), kClearance) << "band-aware snap landed inside the wall collision band";
@@ -3806,7 +3804,7 @@ TEST_F(NavigationSystemTest, BuiltWallAstrideTheSeamOnASheetThatWraps) {
 		world.registerSystem<TimeSystem>(testPlanetClock());
 		NavigationSystem& sys = world.registerSystem<NavigationSystem>();
 		ASSERT_EQ(sys.navMesh().period(), period);
-		sys.setChunkManager(&chunks);
+		sys.setGround(&chunks);
 		sys.setPlacementData(&executor);
 		sys.setConstructionWorld(&cw);
 		const EntityID mover = world.createEntity();
@@ -3884,7 +3882,7 @@ TEST_F(NavigationSystemTest, MeshReadsMeetBlockedFacesAcrossTheSeam) {
 		World world;
 		world.registerSystem<TimeSystem>(testPlanetClock());
 		NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-		sys.setChunkManager(&chunks);
+		sys.setGround(&chunks);
 		sys.setPlacementData(&executor);
 		sys.setConstructionWorld(&cw);
 		const EntityID mover = world.createEntity();
@@ -3971,7 +3969,7 @@ TEST_F(NavigationSystemTest, StandPointsBesideATargetInABuiltWall) {
 			 EXPECT_TRUE(sys.isValidPosition(kLanding + stand)) << what << " side " << side;
 			 EXPECT_GE(std::abs(stand.y - target.y), halfThickness + kAgentRadius) << what << ": clear of the wall, side " << side;
 			 EXPECT_LT(glm::distance(stand, target), halfThickness + 2.0F * kAgentRadius) << what << ": beside it, side " << side;
-			 EXPECT_EQ(test::metersFromSheetZero(sys.nearestPathablePoint(kLanding + stand, kAgentRadius)), std::optional<glm::vec2>(stand)) << what << ": the snap keeps it, side " << side;
+			 EXPECT_EQ(test::metersFromLanding(sys.nearestPathablePoint(kLanding + stand, kAgentRadius)), std::optional<glm::vec2>(stand)) << what << ": the snap keeps it, side " << side;
 		 }
 		 EXPECT_LT((stands[0].y - target.y) * (stands[1].y - target.y), 0.0F) << what << ": one each side";
 	};
@@ -4001,7 +3999,7 @@ TEST_F(NavigationSystemTest, StandPointsBesideATargetInABuiltWall) {
 	ASSERT_EQ(atFace.size(), 1U);
 	EXPECT_GE(atFace[0].y - heavyFace, kAgentRadius) << "the disc clears the wall's face";
 	EXPECT_LT(glm::distance(atFace[0], againstFace), 2.0F * kAgentRadius) << "beside the target";
-	EXPECT_EQ(test::metersFromSheetZero(sys.nearestPathablePoint(kLanding + atFace[0], kAgentRadius)), std::optional<glm::vec2>(atFace[0])) << "the snap keeps it";
+	EXPECT_EQ(test::metersFromLanding(sys.nearestPathablePoint(kLanding + atFace[0], kAgentRadius)), std::optional<glm::vec2>(atFace[0])) << "the snap keeps it";
 	EXPECT_FALSE(sys.discFitsAt(kLanding + againstFace, kAgentRadius)) << "the disc does not fit against the face";
 	EXPECT_TRUE(sys.discFitsAt(kLanding + atFace[0], kAgentRadius));
 	EXPECT_TRUE(sys.discFitsAt(kLanding + open, kAgentRadius));
@@ -4028,7 +4026,7 @@ TEST_F(NavigationSystemTest, StandPointsBesideATargetInABuiltWall) {
 		for (int i = -10; i <= 10; ++i) {
 			for (int j = -10; j <= 10; ++j) {
 				const glm::vec2 point = centre + 0.07F * glm::vec2{static_cast<float>(i), static_cast<float>(j)};
-				EXPECT_EQ(sys.discFitsAt(kLanding + point, kAgentRadius), test::metersFromSheetZero(sys.nearestPathablePoint(kLanding + point, kAgentRadius)) == std::optional<glm::vec2>(point))
+				EXPECT_EQ(sys.discFitsAt(kLanding + point, kAgentRadius), test::metersFromLanding(sys.nearestPathablePoint(kLanding + point, kAgentRadius)) == std::optional<glm::vec2>(point))
 					<< "at (" << point.x << ", " << point.y << ")";
 			}
 		}
@@ -4037,19 +4035,19 @@ TEST_F(NavigationSystemTest, StandPointsBesideATargetInABuiltWall) {
 	// Floor in a gap between two walls too narrow for his disc: the nearest place the disc fits is past a
 	// wall, and a floor target is never worked through a wall, so it has no stand point.
 	const glm::vec2				   inGap{7.5F, -9.0F - 0.15F};
-	const std::optional<glm::vec2> pastAWall = test::metersFromSheetZero(sys.nearestPathablePoint(kLanding + inGap, kAgentRadius));
+	const std::optional<glm::vec2> pastAWall = test::metersFromLanding(sys.nearestPathablePoint(kLanding + inGap, kAgentRadius));
 	ASSERT_TRUE(pastAWall.has_value());
 	ASSERT_LT(glm::distance(*pastAWall, inGap), 2.0F * kAgentRadius) << "test setup: the disc fits within its width, past the wall";
 	EXPECT_TRUE(sys.standPointsBeside(kLanding + inGap, fromLanding(7.5F, -3.0F), kAgentRadius).empty());
 
 	// The blueprint wall built: floor beside it, its own stand point while the wall was a blueprint, is now stood off it.
 	const glm::vec2 besideBlueprint{1.0F, -12.0F + 0.15F};
-	EXPECT_EQ(test::metersFromSheetZero(sys.standPointsBeside(kLanding + besideBlueprint, fromLanding(1.0F, -10.0F), kAgentRadius).nearest()), std::optional<glm::vec2>(besideBlueprint));
+	EXPECT_EQ(test::metersFromLanding(sys.standPointsBeside(kLanding + besideBlueprint, fromLanding(1.0F, -10.0F), kAgentRadius).nearest()), std::optional<glm::vec2>(besideBlueprint));
 	for (const SegmentId id : blueprintWall.createdSegments) {
 		cw.setSegmentState(id, FoundationState::Built);
 	}
 	settle(sys);
-	const std::optional<glm::vec2> besideBuilt = test::metersFromSheetZero(sys.standPointsBeside(kLanding + besideBlueprint, fromLanding(1.0F, -10.0F), kAgentRadius).nearest());
+	const std::optional<glm::vec2> besideBuilt = test::metersFromLanding(sys.standPointsBeside(kLanding + besideBlueprint, fromLanding(1.0F, -10.0F), kAgentRadius).nearest());
 	ASSERT_TRUE(besideBuilt.has_value());
 	EXPECT_GE(besideBuilt->y - (-12.0F + 0.10F), kAgentRadius) << "the walls it reads follow the construction world";
 }
@@ -4093,7 +4091,7 @@ TEST_F(NavigationSystemTest, NearestPathablePointOfClearGroundIsThePointItself) 
 
 	const glm::vec2 origin{2.0F, 2.0F};
 	ASSERT_TRUE(meshClear(sys, origin));
-	const std::optional<glm::vec2> result = test::metersFromSheetZero(sys.nearestPathablePoint(kLanding + origin));
+	const std::optional<glm::vec2> result = test::metersFromLanding(sys.nearestPathablePoint(kLanding + origin));
 	ASSERT_TRUE(result.has_value());
 	EXPECT_EQ(*result, origin);
 }
@@ -4109,7 +4107,7 @@ TEST_F(NavigationSystemTest, NearestPathablePointInAPondIsOnTheShore) {
 
 	const glm::vec2 origin{40.0F, 40.0F};
 	ASSERT_FALSE(meshClear(sys, origin));
-	const std::optional<glm::vec2> result = test::metersFromSheetZero(sys.nearestPathablePoint(kLanding + origin));
+	const std::optional<glm::vec2> result = test::metersFromLanding(sys.nearestPathablePoint(kLanding + origin));
 	ASSERT_TRUE(result.has_value());
 	EXPECT_TRUE(meshClear(sys, *result));
 }
@@ -4162,7 +4160,7 @@ namespace {
 			registerObstacle("Test_NavSnapObstacle", 0.8F);
 			world.registerSystem<TimeSystem>(testPlanetClock());
 			sys = &world.registerSystem<NavigationSystem>();
-			sys->setChunkManager(landChunks());
+			sys->setGround(landChunks());
 			meshAround(world, {0.0F, 0.0F}, 60.0F);
 			sys->setPlacementData(&executor);
 			sys->setConstructionWorld(&cw);
@@ -4324,7 +4322,7 @@ TEST_F(NavigationSystemTest, WalkerShovedIntoAnObstacleKeepsItsTask) {
 		ConstructionWorld					cw;
 		World								world;
 		NavigationSystem&					nav = world.registerSystem<NavigationSystem>();
-		nav.setChunkManager(landChunks());
+		nav.setGround(landChunks());
 		nav.setPlacementData(&executor);
 		nav.setConstructionWorld(&cw);
 		settle(nav);
@@ -4399,7 +4397,7 @@ TEST_F(NavigationSystemTest, NothingIsRemovedHoweverMuchIsMeshed) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	sys.setPlacementData(&executor);
 	sys.setConstructionWorld(&cw);
 	const EntityID mover = addColonist(world, {-950.0F, 8.0F}, "Walker");
@@ -4443,7 +4441,7 @@ TEST_F(NavigationSystemTest, ObstaclesArriveAheadOfAWalkingMover) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	sys.setPlacementData(&executor);
 	sys.setConstructionWorld(&cw);
 	const EntityID mover = addColonist(world, {10.0F, 100.0F}, "Walker");
@@ -4486,7 +4484,7 @@ TEST_F(NavigationSystemTest, OverlappingLimitsAddEachObstacleOnce) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	sys.setPlacementData(&executor);
 	sys.setConstructionWorld(&cw);
 	addColonist(world, a, "A");
@@ -4527,7 +4525,7 @@ TEST_F(NavigationSystemTest, TerrainChangeOnMeshedChunkRederivesItsWater) {
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem&						   sys = world.registerSystem<NavigationSystem>();
 	addColonist(world, {20.0F, 20.0F}, "Anchor");
-	sys.setChunkManager(chunks.get());
+	sys.setGround(chunks.get());
 	wireEmptyPlacement(sys);
 	sys.setConstructionWorld(&cw);
 	settle(sys);
@@ -4575,7 +4573,7 @@ TEST_F(NavigationSystemTest, GroundWithoutPlacementServesNoLimit) {
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
 	addColonist(world, {20.0F, 20.0F}, "Anchor");
-	sys.setChunkManager(chunks.get());
+	sys.setGround(chunks.get());
 	sys.setPlacementData(&executor);
 	sys.setConstructionWorld(&cw);
 	settle(sys);
@@ -4603,7 +4601,7 @@ TEST_F(NavigationSystemTest, WaterBeyondTheObstacleStopsTheSnap) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(waterPatchChunks());
+	sys.setGround(waterPatchChunks());
 	sys.setPlacementData(&executor);
 	sys.setConstructionWorld(&cw);
 	meshAround(world, {40.0F, 40.0F}, 60.0F);
@@ -4667,7 +4665,7 @@ TEST_F(NavigationSystemTest, FelledWhileItsLimitWaitsNeverEnters) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	sys.setPlacementData(&executor);
 	std::vector<EntityID> lookouts;
 	for (const glm::vec2 at : movers) {
@@ -4711,7 +4709,7 @@ TEST_F(NavigationSystemTest, FelledOutsideMeshedGroundChangesNothing) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	sys.setPlacementData(&executor);
 	addColonist(world, {0.0F, 0.0F}, "Here");
 	settle(sys);
@@ -4777,7 +4775,7 @@ namespace {
 		AIDecisionSystem*					ai	= nullptr;
 
 		explicit WalkRig(glm::vec2 meshAt, world::ChunkManager* chunks = landChunks()) {
-			nav.setChunkManager(chunks);
+			nav.setGround(chunks);
 			placeNothingElsewhere(executor);
 			nav.setPlacementData(&executor);
 			nav.setConstructionWorld(&cw);
@@ -4887,7 +4885,7 @@ TEST_F(NavigationSystemTest, ObstacleRowsAreGoneRoundNeverThrough) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	sys.setPlacementData(&executor);
 	sys.setConstructionWorld(&cw);
 	meshAround(world, {30.0F, 30.0F}, 60.0F);
@@ -4968,7 +4966,7 @@ TEST_F(NavigationSystemTest, ObstacleBackOverMeshedGroundMarksOnlyTheRoutesItCro
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	sys.setPlacementData(&executor);
 	constexpr float kMeshedRange = 2.0F * kColonistRange;
 	meshDisc(world, {0.0F, 0.0F}, kMeshedRange);
@@ -5001,7 +4999,7 @@ namespace {
 	// The placed obstacle rings whose cover holds the mesh's triangle at `meters`.
 	std::vector<geometry::nav::RingId> placedRingsAt(const NavigationSystem& sys, glm::vec2 meters) {
 		const geometry::nav::PatchableMesh& mesh = sys.navMesh();
-		const std::int32_t					tri	 = mesh.locate(nav::sheetMillimeters(kLanding + meters));
+		const std::int32_t					tri	 = mesh.locate((kLanding + meters).place());
 		std::vector<geometry::nav::RingId>	rings;
 		if (tri < 0) {
 			return rings;
@@ -5022,7 +5020,7 @@ TEST_F(NavigationSystemTest, ObstacleStraddlingTheEdgeBlocksInsideOnly) {
 	registerObstacle("Test_NavStraddlingObstacle", 1.5F);
 	const glm::vec2				 lookout{0.0F, 0.0F};
 	const std::vector<Vec2i64> outline =
-		nav::meshLimit(nav::sheetMillimeters(kLanding + lookout), static_cast<std::int64_t>(kColonistRange * static_cast<float>(geometry::kMillimetersPerMeter))).ring;
+		nav::meshLimit((kLanding + lookout).place(), static_cast<std::int64_t>(kColonistRange * static_cast<float>(geometry::kMillimetersPerMeter))).ring;
 	const glm::vec2 edgeAt	= 0.5F * (world::offset(kLanding, nav::sheetPoint(world::Sheet::Main, outline[0])) + world::offset(kLanding, nav::sheetPoint(world::Sheet::Main, outline[1])));
 	const glm::vec2 outward = glm::normalize(edgeAt - lookout);
 	const glm::vec2 inside	= edgeAt - 0.75F * outward;
@@ -5033,7 +5031,7 @@ TEST_F(NavigationSystemTest, ObstacleStraddlingTheEdgeBlocksInsideOnly) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	sys.setPlacementData(&executor);
 	addColonist(world, lookout, "Lookout");
 	settle(sys);
@@ -5104,7 +5102,7 @@ TEST_F(NavigationSystemTest, NearestPathablePointStandsClearOfTheMeshEdge) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	wireEmptyPlacement(sys);
 	meshDisc(world, {0.0F, 0.0F}, kColonistRange);
 	settle(sys);
@@ -5115,7 +5113,7 @@ TEST_F(NavigationSystemTest, NearestPathablePointStandsClearOfTheMeshEdge) {
 	ASSERT_TRUE(sys.isValidPosition(kLanding + nearEdge));
 	ASSERT_FALSE(discClear(sys, nearEdge, kAgentRadius)) << "the point's disc already stands inside";
 
-	const std::optional<glm::vec2> stand = test::metersFromSheetZero(sys.nearestPathablePoint(kLanding + nearEdge, kAgentRadius));
+	const std::optional<glm::vec2> stand = test::metersFromLanding(sys.nearestPathablePoint(kLanding + nearEdge, kAgentRadius));
 	ASSERT_TRUE(stand.has_value());
 	EXPECT_TRUE(discClear(sys, *stand, kAgentRadius));
 	EXPECT_LT(glm::distance(*stand, nearEdge), kAgentRadius) << "not the nearest such point";
@@ -5489,7 +5487,7 @@ TEST_F(NavigationSystemTest, StructuralChangesReRequestOnlyTheRoutesTheyCross) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	wireEmptyPlacement(sys);
 	sys.setConstructionWorld(&cw);
 	// Wider than the walker's own limit, so the ground he would take is meshed already.
@@ -5498,7 +5496,7 @@ TEST_F(NavigationSystemTest, StructuralChangesReRequestOnlyTheRoutesTheyCross) {
 	const EntityID		walker	   = routedMover(world, sys, {0.0F, 0.0F}, {60.0F, 0.0F});
 	const std::uint64_t generation = sys.generation();
 
-	sys.setChunkManager(wider.get());
+	sys.setGround(wider.get());
 	settle(sys);
 	ASSERT_FALSE(sys.inSimArea(fromLanding(1700.0F, 10.0F))) << "a chunk no mover wants is meshed";
 	EXPECT_EQ(sys.generation(), generation) << "chunks loading moved the generation";
@@ -5530,7 +5528,7 @@ TEST_F(NavigationSystemTest, LongMoveOrderKeepsItsGroundWhileTheCameraWanders) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& nav = world.registerSystem<NavigationSystem>();
-	nav.setChunkManager(chunks.get());
+	nav.setGround(chunks.get());
 	wireEmptyPlacement(nav);
 	nav.setConstructionWorld(&cw);
 	glm::vec2  camera{768.0F, 256.0F}; // chunk (1, 0): chunks 0 to 2 load
@@ -5595,7 +5593,7 @@ TEST_F(NavigationSystemTest, CameraComingAndGoingLeavesTheGeneration) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(chunks.get());
+	sys.setGround(chunks.get());
 	wireEmptyPlacement(sys);
 	sys.setConstructionWorld(&cw);
 	const glm::vec2 colonistAt{220.0F, 256.0F};
@@ -5657,7 +5655,7 @@ TEST_F(NavigationSystemTest, MirroredColliderIsMeshedOnItsMirroredSide) {
 	obstacle.setCollision(0, {.type = CollisionShapeType::Rect, .offsetMeters = {0.8F, 0.0F}, .halfExtentsMeters = {0.3F, 0.3F}});
 	AssetRegistry::Get().registerTestDefinition(obstacle);
 	PlacementExecutor					executor(AssetRegistry::Get());
-	assets::AsyncChunkPlacementResult	placed{.grid = world::WorldGrid::active()};
+	assets::AsyncChunkPlacementResult	placed{};
 	placed.coord = (fromLanding(20.0F, 20.0F)).chunk();
 	PlacedEntity mirrored;
 	mirrored.defName  = "Test_NavMirroredObstacle";
@@ -5716,7 +5714,7 @@ namespace {
 
 		MoverWalk() {
 			placeNothingElsewhere(placement, world::test::chunksAround(world::test::chunkAt(0, 0), 50, 0));
-			sys.setChunkManager(walk.chunks.get());
+			sys.setGround(walk.chunks.get());
 			sys.setPlacementData(&placement);
 			sys.setConstructionWorld(&cw);
 			mover = addColonist(world, ChunkWalk::centre(-30), "Walker");
@@ -5780,7 +5778,7 @@ TEST_F(NavigationSystemTest, MoversHoldChunksBySightPlusBuffer) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	wireEmptyPlacement(sys);
 	const EntityID plain = world.createEntity();
 	ecs::setPosition(world, plain, fromLanding(10.0F, 0.0F));
@@ -5820,7 +5818,7 @@ TEST_F(NavigationSystemTest, RouteRestAndWaitingGoalHoldNoChunk) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys	   = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(&chunks);
+	sys.setGround(&chunks);
 	wireEmptyPlacement(sys);
 	const glm::vec2	  at	   = {256.0F, 256.0F};
 	const glm::vec2	  goal	   = {5000.0F, 256.0F};
@@ -5864,7 +5862,7 @@ namespace {
 		std::unordered_map<ChunkCoordinate, assets::AsyncChunkPlacementResult> byChunk;
 		for (const auto& [p, ageClass] : obstacles) {
 			const ChunkCoordinate coord = (kLanding + p).chunk();
-			auto&				  r		= byChunk.try_emplace(coord, assets::AsyncChunkPlacementResult{.coord = coord, .grid = world::WorldGrid::active()}).first->second;
+			auto&				  r		= byChunk.try_emplace(coord, assets::AsyncChunkPlacementResult{.coord = coord}).first->second;
 			PlacedEntity e;
 			e.defName		  = defName;
 			e.offset		  = assets::ChunkOffset::of(kLanding + p);
@@ -5983,11 +5981,11 @@ namespace {
 	const glm::vec2 kFarMover  = kLateObstacles + glm::vec2{NavigationSystem::kSightBufferMeters + kLateSight - 1.0F, 0.0F};
 
 	Vec2i64 mm(glm::vec2 meters) {
-		return nav::sheetMillimeters(kLanding + meters);
+		return (kLanding + meters).place();
 	}
 
 	Vec2i64 mm(world::WorldPoint point) {
-		return nav::sheetMillimeters(point);
+		return point.place();
 	}
 
 	struct RouteField {
@@ -6021,7 +6019,7 @@ namespace {
 			buildWall(cw, mm({kRoomHi.x, kRoomLo.y}), mm(kRoomHi));
 			buildWall(cw, mm(kRoomHi), mm({kRoomLo.x, kRoomHi.y}));
 			buildWall(cw, mm({kRoomLo.x, kRoomHi.y}), mm(kRoomLo));
-			sys.setChunkManager(landChunks());
+			sys.setGround(landChunks());
 			sys.setPlacementData(&executor);
 			sys.setConstructionWorld(&cw);
 			meshAround(world, {64.0F, 64.0F}, 64.0F);
@@ -6067,7 +6065,7 @@ namespace {
 
 	std::vector<Vec2i64> pointsOf(const RouteAnswer& answer) {
 		std::vector<Vec2i64> out;
-		for (const glm::vec2 p : test::metersFromSheetZero(answer.waypoints)) {
+		for (const glm::vec2 p : test::metersFromLanding(answer.waypoints)) {
 			out.push_back(mm(p));
 		}
 		return out;
@@ -6117,7 +6115,7 @@ TEST_F(NavigationSystemTest, RouteByTicketIsTheDirectSearch) {
 	EXPECT_EQ(mm(answer->waypoints.front()), mm(kOutside));
 	EXPECT_EQ(mm(answer->waypoints.back()), mm(kInside));
 	EXPECT_NEAR(answer->lengthMeters, static_cast<float>(walked.cost / 1000.0), 0.01F);
-	EXPECT_NEAR(answer->lengthMeters, lengthOf(test::metersFromSheetZero(answer->waypoints)), 0.002F);
+	EXPECT_NEAR(answer->lengthMeters, lengthOf(test::metersFromLanding(answer->waypoints)), 0.002F);
 	EXPECT_EQ(answer->restarts, 0U);
 }
 
@@ -6535,7 +6533,7 @@ TEST_F(NavigationSystemTest, GoalInQueuedLimitAwaitsMesh) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	wireEmptyPlacement(sys);
 	const glm::vec2 home{0.0F, 0.0F};
 	meshDisc(world, home, kColonistRange);
@@ -6582,7 +6580,7 @@ TEST_F(NavigationSystemTest, DroppedLimitReleasesItsWaiters) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	sys.setPlacementData(&executor);
 	meshDisc(world, home, kColonistRange);
 	settle(sys);
@@ -6928,7 +6926,7 @@ TEST_F(NavigationSystemTest, DiscCoversRWhereTheMoverStands) {
 		World			  world;
 		world.registerSystem<TimeSystem>(testPlanetClock());
 		NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-		sys.setChunkManager(landChunks());
+		sys.setGround(landChunks());
 		sys.setPlacementData(&executor);
 		sys.setConstructionWorld(&cw);
 		const EntityID mover = world.createEntity(); // R = 46 m
@@ -6983,7 +6981,7 @@ namespace {
 		World			  world;
 		world.registerSystem<TimeSystem>(testPlanetClock());
 		NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-		sys.setChunkManager(landChunks());
+		sys.setGround(landChunks());
 		sys.setPlacementData(&executor);
 		sys.setConstructionWorld(&cw);
 		const EntityID mover = world.createEntity();
@@ -7021,7 +7019,7 @@ namespace {
 		World			  world;
 		world.registerSystem<TimeSystem>(testPlanetClock());
 		NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-		sys.setChunkManager(landChunks());
+		sys.setGround(landChunks());
 		sys.setPlacementData(&executor);
 		sys.setConstructionWorld(&cw);
 		const EntityID mover = world.createEntity();
@@ -7060,14 +7058,14 @@ TEST_F(NavigationSystemTest, StillMoverMeshIsHisLimit) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	wireEmptyPlacement(sys);
 	sys.setConstructionWorld(&cw);
 	const glm::vec2 at{200.0F, 200.0F};
 	addColonist(world, at, "Still");
 	settle(sys);
 	const float								  r = kDefaultSightRadius + NavigationSystem::kSightBufferMeters;
-	const std::vector<Vec2i64>				  corners = geometry::nav::limitPolygon(nav::sheetMillimeters(kLanding + at), nav::sheetMillimeters(kLanding + glm::vec2{r, 0.0F}).x);
+	const std::vector<Vec2i64>				  corners = geometry::nav::limitPolygon((kLanding + at).place(), nav::sheetMillimeters(kLanding + glm::vec2{r, 0.0F}).x);
 	const geometry::nav::PatchableMesh&		  mesh	  = sys.navMesh();
 	std::set<std::pair<std::int64_t, std::int64_t>> used;
 	for (std::int32_t t = 0; t < static_cast<std::int32_t>(mesh.triangles().size()); ++t) {
@@ -7111,7 +7109,7 @@ TEST_F(NavigationSystemTest, WalkingMoverMeshesAheadOfHisSight) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	sys.setPlacementData(&executor);
 	sys.setConstructionWorld(&cw);
 	const EntityID mover = addColonist(world, from, "Walker");
@@ -7187,7 +7185,7 @@ TEST_F(NavigationSystemTest, WalkersNeverSeePastTheMesh) {
 		NavigationSystem& sys  = world.registerSystem<NavigationSystem>();
 		TimeSystem&		  time = world.registerSystem<TimeSystem>(testPlanetClock());
 		time.setSpeed(speed);
-		sys.setChunkManager(landChunks());
+		sys.setGround(landChunks());
 		sys.setPlacementData(&executor);
 		std::vector<EntityID> walkers;
 		for (int i = 0; i < kWalkers; ++i) {
@@ -7231,7 +7229,7 @@ TEST_F(NavigationSystemTest, MoverWhoseUrgentLimitCannotLandStopsShortAndWalksOn
 	world.registerSystem<MovementSystem>();
 	world.registerSystem<PhysicsSystem>();
 	world.registerSystem<TimeSystem>(testPlanetClock()).setSpeed(GameSpeed::VeryFast);
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	sys.setPlacementData(&executor);
 	const glm::vec2				 from{edge - 100.0F, 100.0F};
 	const std::vector<glm::vec2> route{from, {edge + 60.0F, 100.0F}};
@@ -7291,7 +7289,7 @@ TEST_F(NavigationSystemTest, MoverInsideGroundOthersMeshedIsNeitherUrgentNorStop
 	world.registerSystem<PhysicsSystem>();
 	TimeSystem& time = world.registerSystem<TimeSystem>(testPlanetClock());
 	time.setSpeed(GameSpeed::VeryFast);
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	wireEmptyPlacement(sys);
 	const float r = kDefaultSightRadius + NavigationSystem::kSightBufferMeters;
 	meshDisc(world, kAreaCentre, 6.0F * r);
@@ -7322,7 +7320,7 @@ TEST_F(NavigationSystemTest, LimitsThatAreNotUrgentGoInUnderTheirBudget) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	wireEmptyPlacement(sys);
 	const float			   apart = 4.0F * kColonistRange;
 	std::vector<EntityID>  movers;
@@ -7362,7 +7360,7 @@ TEST_F(NavigationSystemTest, StrandedLimitIsDroppedAndBlocksNothing) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	sys.setPlacementData(&executor);
 	const glm::vec2 first{-800.0F, 100.0F};
 	const glm::vec2 second{800.0F, 100.0F};
@@ -7399,7 +7397,7 @@ TEST_F(NavigationSystemTest, ABuildingsHoldGrowsNoMesh) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(chunks.get());
+	sys.setGround(chunks.get());
 	sys.setPlacementData(&executor);
 	const glm::vec2 first{-800.0F, 100.0F};
 	const glm::vec2 second{800.0F, 100.0F};
@@ -7438,7 +7436,7 @@ TEST_F(NavigationSystemTest, LargeDiscDoesNotDelayANearbyMover) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	sys.setPlacementData(&executor);
 	sys.setConstructionWorld(&cw);
 	const EntityID large = world.createEntity();
@@ -7537,7 +7535,7 @@ namespace {
 	// tells a creek from open water and from plain ground.
 	bool onFordFace(const NavigationSystem& sys, glm::vec2 meters) {
 		const geometry::nav::PatchableMesh& mesh = sys.navMesh();
-		const std::int32_t					tri	 = mesh.locate(nav::sheetMillimeters(kLanding + meters));
+		const std::int32_t					tri	 = mesh.locate((kLanding + meters).place());
 		return tri >= 0 && nav::faceInFord(mesh, tri);
 	}
 
@@ -7635,7 +7633,7 @@ TEST_F(NavigationSystemTest, ConnectedIsTheSameLabelOnMeshedGround) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(riverAcrossChunks());
+	sys.setGround(riverAcrossChunks());
 	wireEmptyPlacement(sys);
 	meshAround(world, {100.0F, 256.0F}, 30.0F);
 	meshBand(world, {{100.0F, 240.0F}, {300.0F, 100.0F}});
@@ -7736,7 +7734,7 @@ TEST_F(NavigationSystemTest, LineBuildableOnceClearedRefusesACreekWaterAndUnmesh
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(riverAcrossChunks());
+	sys.setGround(riverAcrossChunks());
 	wireEmptyPlacement(sys);
 	meshAround(world, {100.0F, 256.0F}, 30.0F);
 	settle(sys);
@@ -7820,7 +7818,7 @@ TEST_F(NavigationSystemTest, ConnectedJoinsOnTheTickTheGapIsMeshed) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(chunks.get());
+	sys.setGround(chunks.get());
 	wireEmptyPlacement(sys);
 	sys.setConstructionWorld(&cw);
 	// Limits three ranges apart, in chunks (0, 0) and (1, 0); the walker's limit from between overlaps both.
@@ -7904,7 +7902,7 @@ TEST_F(NavigationSystemTest, PositionChecksHoldAfterTheChunkUnloads) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(chunks.get());
+	sys.setGround(chunks.get());
 	sys.setPlacementData(&executor);
 	sys.setConstructionWorld(&cw);
 	const EntityID mover = addColonist(world, {490.0F, 256.0F}, "Walker");
@@ -7920,7 +7918,7 @@ TEST_F(NavigationSystemTest, PositionChecksHoldAfterTheChunkUnloads) {
 
 	EXPECT_FALSE(sys.isValidPosition(kLanding + obstacleAt)) << "the obstacle still blocks";
 	const glm::vec2				   from{480.0F, 256.0F};
-	const std::optional<glm::vec2> stand = test::metersFromSheetZero(sys.standPointsBeside(kLanding + obstacleAt, kLanding + from, kAgentRadius).nearest());
+	const std::optional<glm::vec2> stand = test::metersFromLanding(sys.standPointsBeside(kLanding + obstacleAt, kLanding + from, kAgentRadius).nearest());
 	ASSERT_TRUE(stand.has_value());
 	EXPECT_TRUE(sys.isValidPosition(kLanding + *stand));
 	EXPECT_GT(glm::distance(*stand, obstacleAt), 0.4F * 1.414F) << "outside the obstacle";
@@ -7928,7 +7926,7 @@ TEST_F(NavigationSystemTest, PositionChecksHoldAfterTheChunkUnloads) {
 	EXPECT_LT(stand->x, obstacleAt.x) << "on the side it is asked from";
 	EXPECT_TRUE(sys.connected(kLanding + *stand, kLanding + from)) << "asked from where a mover would stand";
 
-	const std::optional<glm::vec2> nearest = test::metersFromSheetZero(sys.nearestPathablePoint(kLanding + obstacleAt));
+	const std::optional<glm::vec2> nearest = test::metersFromLanding(sys.nearestPathablePoint(kLanding + obstacleAt));
 	ASSERT_TRUE(nearest.has_value());
 	EXPECT_TRUE(sys.isValidPosition(kLanding + *nearest));
 	EXPECT_LT(glm::distance(*nearest, obstacleAt), 4.0F);
@@ -7946,12 +7944,12 @@ TEST_F(NavigationSystemTest, BuildingReadsTheGroundBeneathAPlacedObstacle) {
 	settle(rig.nav);
 	ASSERT_FALSE(rig.nav.isValidPosition(kLanding + onLand)) << "the obstacle is in";
 	const geometry::nav::PatchableMesh& mesh = rig.nav.navMesh();
-	ASSERT_EQ(mesh.triangles()[static_cast<std::size_t>(mesh.locate(nav::sheetMillimeters(kLanding + inWater)))].faceBlocker, nav::kProvenancePlaced)
+	ASSERT_EQ(mesh.triangles()[static_cast<std::size_t>(mesh.locate((kLanding + inWater).place()))].faceBlocker, nav::kProvenancePlaced)
 		<< "the obstacle's face, not the water's, is on top";
 	EXPECT_TRUE(rig.nav.isPointBuildableOnceCleared(kLanding + onLand));
-	EXPECT_EQ(test::metersFromSheetZero(rig.nav.nearestTerrainWalkablePoint(kLanding + onLand)), std::optional<glm::vec2>(onLand));
+	EXPECT_EQ(test::metersFromLanding(rig.nav.nearestTerrainWalkablePoint(kLanding + onLand)), std::optional<glm::vec2>(onLand));
 	EXPECT_FALSE(rig.nav.isPointBuildableOnceCleared(kLanding + inWater)) << "water under a placed obstacle is still water";
-	EXPECT_NE(test::metersFromSheetZero(rig.nav.nearestTerrainWalkablePoint(kLanding + inWater)), std::optional<glm::vec2>(inWater));
+	EXPECT_NE(test::metersFromLanding(rig.nav.nearestTerrainWalkablePoint(kLanding + inWater)), std::optional<glm::vec2>(inWater));
 }
 
 // A target ringed by placed obstacles has nowhere to stand beside it: standPointsBeside says so rather
@@ -7967,7 +7965,7 @@ TEST_F(NavigationSystemTest, StandPointBesideARingedTargetIsNone) {
 	settle(rig.nav);
 	ASSERT_FALSE(rig.nav.isValidPosition(kLanding + target)) << "the target is in";
 	EXPECT_TRUE(rig.nav.standPointsBeside(kLanding + target, fromLanding(10.0F, 20.0F), kAgentRadius).empty());
-	const std::optional<glm::vec2> beside = test::metersFromSheetZero(rig.nav.standPointsBeside(kLanding + lone, fromLanding(10.0F, 20.0F), kAgentRadius).nearest());
+	const std::optional<glm::vec2> beside = test::metersFromLanding(rig.nav.standPointsBeside(kLanding + lone, fromLanding(10.0F, 20.0F), kAgentRadius).nearest());
 	ASSERT_TRUE(beside.has_value());
 	EXPECT_TRUE(rig.nav.isValidPosition(kLanding + *beside));
 }
@@ -8211,7 +8209,7 @@ namespace {
 			chunks->update(line(0.0, 100.0));
 			chunks->finishPendingGeneration();
 			placeEveryChunk(*chunks);
-			assets::AsyncChunkPlacementResult placed{.coord = line.chunk, .grid = world::WorldGrid::active()};
+			assets::AsyncChunkPlacementResult placed{.coord = line.chunk};
 			for (const world::WorldPoint obstacle : obstacles) {
 				placed.spatialIndex.insert({.defName = defName, .offset = assets::ChunkOffset::of(obstacle)});
 			}
@@ -8219,7 +8217,7 @@ namespace {
 			placeNothingElsewhere(executor, world::test::chunksAround(line.chunk, 3));
 			world.registerSystem<TimeSystem>(testPlanetClock());
 			sys = &world.registerSystem<NavigationSystem>();
-			sys->setChunkManager(chunks.get());
+			sys->setGround(chunks.get());
 			sys->setPlacementData(&executor);
 		}
 
@@ -8392,7 +8390,7 @@ TEST_P(SeenRecordOnALongWalk, StaysOnTheMesh) {
 	World			  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	sys.setChunkManager(landChunks());
+	sys.setGround(landChunks());
 	sys.setPlacementData(&executor);
 	sys.setConstructionWorld(&cw);
 	world.registerSystem<VisionSystem>();

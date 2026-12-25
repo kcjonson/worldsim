@@ -197,7 +197,7 @@ namespace {
 		/// Places a chunk as the placement processor does: its entities handed to the executor, then marked placed.
 		/// Each has kBushes bushes, a tuft of grass, and a tree.
 		void place(world::ChunkCoordinate chunk, int bushes = kBushes) {
-			assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
+			assets::AsyncChunkPlacementResult result{};
 			result.coord = chunk;
 			for (int bush = 0; bush < bushes; ++bush) {
 				result.spatialIndex.insert(entity("TestBush", inChunk(chunk, bushAt(bush).metersFromCorner()), 1));

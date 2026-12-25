@@ -28,7 +28,7 @@
 
 namespace {
 
-	const world::WorldPoint kLanding = world::test::earthOrigin();
+	const world::WorldPoint kLanding = ecs::test::kLanding;
 
 	class LooseItemTest : public ::testing::Test {
 	  protected:

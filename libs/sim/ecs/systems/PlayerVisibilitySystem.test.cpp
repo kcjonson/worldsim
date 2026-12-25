@@ -13,7 +13,6 @@
 #include "../components/Movement.h"
 #include "../components/Transform.h"
 
-#include "nav/NavCoords.h"
 
 #include <ecs/EntityPosition.h>
 #include <assets/ConstructionRegistry.h>
@@ -43,7 +42,6 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
-#include <vision/SightPoints.h>
 #include <ecs/TestPlanetClock.test.h>
 #include <ecs/LandingPoints.test.h>
 #include <world/coordinates/WorldPointTestSupport.h>
@@ -299,7 +297,7 @@ TEST(PlayerVisibilitySystem, IndoorPolygonsEnterSkirtedAndTheWallJoins) {
 	for (const std::vector<Vec2i64>& polygon : polygons) {
 		for (int attempt = 0; attempt < 20; ++attempt) {
 			const glm::vec2 point{-35.0F + 70.0F * static_cast<float>(random() % 1000) / 1000.0F, -25.0F + 60.0F * static_cast<float>(random() % 1000) / 1000.0F};
-			const Vec2i64	millimetres = nav::sheetMillimeters(kLanding + point);
+			const Vec2i64	millimetres = (kLanding + point).place();
 			if (geometry::pointInPolygon(millimetres, polygon) == geometry::PointInPolygon::Inside) {
 				bool deep = true;
 				for (std::size_t i = 0; i < polygon.size() && deep; ++i) {
@@ -859,7 +857,7 @@ namespace {
 		// A square ring `sideMeters` wide round `centre`, arriving at `arrivedMs` on the clock, by default
 		// long ago.
 		void place(glm::vec2 centre, float sideMeters, std::int64_t arrivedMs = -1000000000) {
-			const Vec2i64	   middle = nav::sheetMillimeters(kLanding + centre);
+			const Vec2i64	   middle = (kLanding + centre).place();
 			const std::int64_t half	  = std::llround(sideMeters * 500.0F);
 			navigation.placedOccluders().add(
 				nextRing++,

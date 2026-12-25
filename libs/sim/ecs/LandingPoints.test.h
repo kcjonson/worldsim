@@ -1,7 +1,9 @@
 #pragma once
 
-// Tests place things in metres east and south of kLanding, which is the sheet's zero, and read positions back as
-// offsets from it (metersFromSheetZero): the sim's tests and the game's.
+// Tests place things in metres east and south of kLanding, near the north-west corner of a chunk, and read positions back
+// as offsets from it (metersFromLanding): the sim's tests and the game's.
+
+#include "TestPlanet.test.h"
 
 #include <world/coordinates/WorldPoint.h>
 #include <world/coordinates/WorldPointTestSupport.h>
@@ -13,7 +15,7 @@
 
 namespace ecs::test {
 
-	inline const world::WorldPoint		  kLanding = world::test::earthOrigin();
+	inline const world::WorldPoint		  kLanding = world::test::origin() + glm::dvec2(-256.0, -256.0);
 	inline const world::test::TestPoints fromLanding{kLanding};
 
 	[[nodiscard]] inline world::WorldPoint pointFromLanding(glm::vec2 meters) {
@@ -33,15 +35,15 @@ namespace ecs::test {
 		return meters.has_value() ? std::optional<world::WorldPoint>(kLanding + *meters) : std::nullopt;
 	}
 
-	[[nodiscard]] inline glm::vec2 metersFromSheetZero(world::WorldPoint point) {
+	[[nodiscard]] inline glm::vec2 metersFromLanding(world::WorldPoint point) {
 		return world::offset(kLanding, point);
 	}
 
-	[[nodiscard]] inline std::optional<glm::vec2> metersFromSheetZero(std::optional<world::WorldPoint> point) {
+	[[nodiscard]] inline std::optional<glm::vec2> metersFromLanding(std::optional<world::WorldPoint> point) {
 		return point.has_value() ? std::optional<glm::vec2>(world::offset(kLanding, *point)) : std::nullopt;
 	}
 
-	[[nodiscard]] inline std::vector<glm::vec2> metersFromSheetZero(const std::vector<world::WorldPoint>& points) {
+	[[nodiscard]] inline std::vector<glm::vec2> metersFromLanding(const std::vector<world::WorldPoint>& points) {
 		std::vector<glm::vec2> meters;
 		meters.reserve(points.size());
 		for (const world::WorldPoint point : points) {

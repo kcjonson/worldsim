@@ -2,7 +2,6 @@
 
 #include "PlacedObstacle.h"
 
-#include "NavCoords.h"
 #include "NavInputBuilder.h"
 
 #include <assets/AssetRegistry.h>

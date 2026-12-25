@@ -41,7 +41,6 @@
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/VisionSystem.h>
 #include <test-support/RepoRoot.h>
-#include <vision/SightPoints.h>
 #include <world/camera/WorldCamera.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
@@ -71,7 +70,7 @@ namespace {
 	using cedar::backend::NullBackend;
 	using geometry::Vec2i64;
 
-	const world::WorldPoint kLanding = world::test::earthOrigin();
+	const world::WorldPoint kLanding = ecs::test::kLanding;
 	constexpr double		kDegree = std::numbers::pi / 180.0;
 	constexpr double		kEarthRadius = 6'371'000.0;
 	constexpr int			kWidth = 3072;
@@ -611,7 +610,7 @@ namespace {
 		const world::WorldPoint grows = world::WorldPoint::fromCorner(kGroundChunk, glm::dvec2(kOnGround));
 		placed.defName = "Tuft";
 		placed.offset = assets::ChunkOffset::of(grows);
-		assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
+		assets::AsyncChunkPlacementResult result{};
 		result.coord = kGroundChunk;
 		result.spatialIndex.insert(placed);
 		executor.storeChunkResult(std::move(result));

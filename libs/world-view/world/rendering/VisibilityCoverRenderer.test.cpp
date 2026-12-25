@@ -27,7 +27,6 @@
 #include <ecs/systems/VisionSystem.h>
 #include <assets/ConstructionRegistry.h>
 #include <construction/ConstructionWorld.h>
-#include <nav/NavCoords.h>
 #include <test-support/RepoRoot.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
@@ -64,7 +63,7 @@ namespace {
 	constexpr float kPixelsPerMeter = 8.0F;
 
 	// Places in these tests are metres from the landing.
-	const world::WorldPoint kLanding = world::test::earthOrigin();
+	const world::WorldPoint kLanding = ecs::test::kLanding;
 
 	// Triangles a metre wide along a row of one seen-box cell, from `origin`, wrapping back every 400 m so they stay in it.
 	std::vector<vision::SeenArea::Triangle> triangleStrip(std::size_t count, Vec2i64 origin = {0, 0}) {
@@ -122,7 +121,7 @@ namespace {
 
 		// A square trunk `sideMeters` wide round `centre`, placed long ago.
 		void place(glm::vec2 centre, float sideMeters) {
-			const Vec2i64	   middle = nav::sheetMillimeters(kLanding + centre);
+			const Vec2i64	   middle = (kLanding + centre).place();
 			const std::int64_t half	  = std::llround(sideMeters * 500.0F);
 			navigation.placedOccluders().add(
 				nextRing++,

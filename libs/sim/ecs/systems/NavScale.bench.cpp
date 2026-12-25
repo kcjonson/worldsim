@@ -15,7 +15,6 @@
 #include "QuickStartLanding.bench.h"
 
 #include <ecs/LandingPoints.test.h>
-#include <nav/NavCoords.h>
 #include <nav/NavInputBuilder.h>
 #include <nav/PatchableMesh.h>
 #include <nav/PathQuery.h>
@@ -148,7 +147,7 @@ namespace {
 
 	// The box `size` metres east and south of `lo`.
 	gnav::NavInputPolygon box(world::WorldPoint lo, glm::dvec2 size, bool blocked, std::int64_t provenance) {
-		return {{nav::sheetMillimeters(lo), nav::sheetMillimeters(lo + glm::dvec2(size.x, 0.0)), nav::sheetMillimeters(lo + size),
+		return {{lo.place(), nav::sheetMillimeters(lo + glm::dvec2(size.x, 0.0)), nav::sheetMillimeters(lo + size),
 				 nav::sheetMillimeters(lo + glm::dvec2(0.0, size.y))},
 				blocked,
 				provenance};
@@ -159,7 +158,7 @@ namespace {
 		for (int r = 0; r < 60; ++r) {
 			for (int k = 0; k < 8; ++k) {
 				const world::WorldPoint q	= p + static_cast<float>(r) * 2.0F * glm::vec2{std::cos(0.785398F * k), std::sin(0.785398F * k)};
-				const std::int32_t		tri = mesh.locate(nav::sheetMillimeters(q));
+				const std::int32_t		tri = mesh.locate(q.place());
 				if (tri >= 0 && gnav::truthTraversable(mesh.triangles()[static_cast<std::size_t>(tri)])) {
 					return q;
 				}
@@ -308,7 +307,7 @@ namespace {
 	Timed timedSearch(const SearchGround& g, world::WorldPoint from, world::WorldPoint to) {
 		const Clock::time_point t = Clock::now();
 		Timed					out;
-		out.result = gnav::pathThrough(g.mesh.view(), nav::sheetMillimeters(from), nav::sheetMillimeters(to), 300);
+		out.result = gnav::pathThrough(g.mesh.view(), from.place(), to.place(), 300);
 		out.us	   = std::chrono::duration<double, std::micro>(Clock::now() - t).count();
 		return out;
 	}

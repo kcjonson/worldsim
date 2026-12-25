@@ -55,7 +55,7 @@ namespace world_sim {
 		TEST_F(LiveSelectionTest, AFelledTreeAndAnUnloadedOneEndTheSelection) {
 			const world::WorldPoint point = ecs::test::pointFromLanding({5.0F, 6.0F});
 			const auto				plant = [&] {
-				 assets::AsyncChunkPlacementResult result{.coord = point.chunk(), .grid = world::WorldGrid::active()};
+				 assets::AsyncChunkPlacementResult result{.coord = point.chunk()};
 				 assets::PlacedEntity			   tree;
 				 tree.defName = kTree;
 				 tree.offset = assets::ChunkOffset::of(point);

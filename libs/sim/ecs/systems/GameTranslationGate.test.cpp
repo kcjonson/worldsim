@@ -56,9 +56,7 @@
 #include <assets/placement/SpatialIndex.h>
 #include <construction/ConstructionWorld.h>
 
-#include <nav/NavCoords.h>
 #include <vision/SeenArea.h>
-#include <vision/SightPoints.h>
 
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/chunk/ChunkManager.h>
@@ -176,7 +174,7 @@ namespace ecs {
 					const world::ChunkCoordinate coord = placed.chunk();
 					auto found = std::ranges::find_if(results, [&](const assets::AsyncChunkPlacementResult& result) { return result.coord == coord; });
 					if (found == results.end()) {
-						results.push_back(assets::AsyncChunkPlacementResult{.coord = coord, .grid = world::WorldGrid::active()});
+						results.push_back(assets::AsyncChunkPlacementResult{.coord = coord});
 						found = std::prev(results.end());
 					}
 					found->spatialIndex.insert({.defName = defName, .offset = assets::ChunkOffset::of(placed)});
@@ -215,13 +213,13 @@ namespace ecs {
 			world.registerSystem<MovementSystem>();
 			world.registerSystem<PhysicsSystem>();
 			world.registerSystem<WallCollisionSystem>().setConstructionWorld(&construction);
-			nav.setChunkManager(&chunks);
+			nav.setGround(&chunks);
 			nav.setPlacementData(&executor);
 			nav.setConstructionWorld(&construction);
 			decisions.setNavigationSystem(&nav);
 			vision.setUpdateInterval(1);
 			vision.setPlacementData(&executor);
-			vision.setChunkManager(&chunks);
+			vision.setGround(&chunks);
 			vision.setConstructionWorld(&construction);
 			visibility.setConstructionWorld(&construction);
 			std::vector<EntityID> pendingRemoval;
@@ -482,7 +480,7 @@ namespace ecs {
 					EXPECT_EQ(justWest.chunk(), world::test::chunkFrom(atSeam.chunk(), -1, 0)) << "the place is west of the seam";
 					// Nav and sight are handed the seam's own millimetre. Every read below lifts what it compares to
 					// its own reference (section 6), so they would answer alike for the copy a period east too.
-					EXPECT_EQ(nav::sheetMillimeters(justWest), nav::sheetMillimeters(atSeam));
+					EXPECT_EQ(justWest.place(), atSeam.place());
 					EXPECT_EQ(vision::millimetersOf(justWest), vision::millimetersOf(atSeam));
 					EXPECT_EQ(ended.nav.inSimArea(justWest), ended.nav.inSimArea(atSeam));
 					EXPECT_EQ(ended.nav.isOnMesh(justWest), ended.nav.isOnMesh(atSeam));

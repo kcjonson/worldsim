@@ -48,7 +48,7 @@
 namespace {
 
 	// Places in these tests are metres from the landing.
-	const world::WorldPoint kLanding = world::test::earthOrigin();
+	const world::WorldPoint kLanding = ecs::test::kLanding;
 
 	using geometry::Vec2i64;
 
@@ -1356,7 +1356,7 @@ namespace {
 				treePlaces.push_back(place);
 				index.insert(tree);
 			}
-			assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
+			assets::AsyncChunkPlacementResult result{};
 			result.coord = chunk;
 			result.spatialIndex = std::move(index);
 			executor.storeChunkResult(std::move(result));

@@ -25,7 +25,7 @@
 
 using ecs::test::fromLanding;
 using ecs::test::kLanding;
-using ecs::test::metersFromSheetZero;
+using ecs::test::metersFromLanding;
 
 using namespace ecs;
 
@@ -208,8 +208,8 @@ TEST_F(CreaturePoseTest, AChairSeatsHimFacingItsFront) {
 	const CreaturePose seated = pose();
 	EXPECT_EQ(seated.motion, "sit");
 	ASSERT_TRUE(seated.point.has_value());
-	EXPECT_NEAR(metersFromSheetZero(*seated.point).x, 5.0F, 1e-4F);
-	EXPECT_NEAR(metersFromSheetZero(*seated.point).y, 5.25F, 1e-4F);
+	EXPECT_NEAR(metersFromLanding(*seated.point).x, 5.0F, 1e-4F);
+	EXPECT_NEAR(metersFromLanding(*seated.point).y, 5.25F, 1e-4F);
 	ASSERT_TRUE(seated.turnRadians.has_value());
 	EXPECT_FLOAT_EQ(*seated.turnRadians, 0.0F);
 	EXPECT_FALSE(seated.restsOn.has_value()) << "on the ground";
@@ -217,8 +217,8 @@ TEST_F(CreaturePoseTest, AChairSeatsHimFacingItsFront) {
 	walkedTo(kChair, {8.0F, 5.0F}, kQuarterTurn);
 	const CreaturePose turned = pose();
 	ASSERT_TRUE(turned.point.has_value());
-	EXPECT_NEAR(metersFromSheetZero(*turned.point).x, 7.75F, 1e-4F) << "a quarter turn puts its front on the -x side";
-	EXPECT_NEAR(metersFromSheetZero(*turned.point).y, 5.0F, 1e-4F);
+	EXPECT_NEAR(metersFromLanding(*turned.point).x, 7.75F, 1e-4F) << "a quarter turn puts its front on the -x side";
+	EXPECT_NEAR(metersFromLanding(*turned.point).y, 5.0F, 1e-4F);
 	ASSERT_TRUE(turned.turnRadians.has_value());
 	EXPECT_FLOAT_EQ(*turned.turnRadians, kQuarterTurn) << "the item's turn faces its front";
 }
@@ -230,14 +230,14 @@ TEST_F(CreaturePoseTest, ABedTurnsHimWithItAndRestsHimOnItsMattress) {
 	const CreaturePose lying = pose();
 	EXPECT_EQ(lying.motion, "sleep") << "the item's motion, over the action's";
 	ASSERT_TRUE(lying.point.has_value());
-	EXPECT_NEAR(metersFromSheetZero(*lying.point).x, 5.0F, 1e-4F);
-	EXPECT_NEAR(metersFromSheetZero(*lying.point).y, 5.5F, 1e-4F);
+	EXPECT_NEAR(metersFromLanding(*lying.point).x, 5.0F, 1e-4F);
+	EXPECT_NEAR(metersFromLanding(*lying.point).y, 5.5F, 1e-4F);
 	ASSERT_TRUE(lying.turnRadians.has_value());
 	EXPECT_NEAR(*lying.turnRadians, 0.0F, 1e-6F) << "the bed's quarter turn and its facing of a quarter turn back";
 	ASSERT_TRUE(lying.restsOn.has_value());
 	EXPECT_EQ(lying.restsOn->defNameId, assets::AssetRegistry::Get().getDefNameId(kBed));
-	EXPECT_NEAR(metersFromSheetZero(lying.restsOn->position).x, 5.0F, 1e-4F);
-	EXPECT_NEAR(metersFromSheetZero(lying.restsOn->position).y, 5.0F, 1e-4F);
+	EXPECT_NEAR(metersFromLanding(lying.restsOn->position).x, 5.0F, 1e-4F);
+	EXPECT_NEAR(metersFromLanding(lying.restsOn->position).y, 5.0F, 1e-4F);
 	EXPECT_FLOAT_EQ(lying.restsOn->turnRadians, kQuarterTurn);
 	EXPECT_FLOAT_EQ(lying.restsOn->topMeters, 0.36F);
 	const assets::AssetDefinition* bed = assets::AssetRegistry::Get().getDefinition(kBed);

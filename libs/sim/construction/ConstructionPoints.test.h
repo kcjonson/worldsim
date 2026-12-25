@@ -1,15 +1,12 @@
 #pragma once
 
-// Construction tests write their shapes in millimetres from world::WorldPoint{}, the zero of the Earth-sized main
-// sheet the tests run on: readable literals, as the sheet's millimetres (WorldPoint::fromMillimeters), exact at any
-// distance, a literal west of the zero across the sheet's seam. They hand construction the world points they name.
+// Construction tests write their shapes in millimetres east and south of the landing, in the frame there: readable
+// literals. They hand construction the world points they name.
 
+#include <ecs/LandingPoints.test.h>
 #include <world/coordinates/Frame.h>
-#include <world/coordinates/Nanometers.h>
-#include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
 
-#include <core/Period.h>
 #include <core/Vec2i64.h>
 #include <polygon/Polygon.h>
 
@@ -20,17 +17,17 @@
 
 namespace construction::test {
 
+	// The frame at the landing, whose millimetres are the tests' literals.
+	[[nodiscard]] inline world::Frame landingFrame() {
+		return world::Frame::at(ecs::test::kLanding);
+	}
+
 	[[nodiscard]] inline world::WorldPoint at(const geometry::Vec2i64& millimeters) {
-		return world::WorldPoint::fromMillimeters(world::WorldPoint{}.sheet(), millimeters);
+		return landingFrame().point(millimeters);
 	}
 
 	[[nodiscard]] inline world::WorldPoint at(std::int64_t x, std::int64_t y) {
 		return at(geometry::Vec2i64{x, y});
-	}
-
-	// The frame at the landing, a chunk corner, whose millimetres are the tests' literals within its reach.
-	[[nodiscard]] inline world::Frame landingFrame() {
-		return world::Frame::at(world::WorldPoint{});
 	}
 
 	[[nodiscard]] inline world::PointRing points(const geometry::Ring& millimeters) {
@@ -52,11 +49,8 @@ namespace construction::test {
 		return ring;
 	}
 
-	// The point's millimetres from the sheet's zero, nearest, ties up, east or west of it the short way round.
 	[[nodiscard]] inline geometry::Vec2i64 millimeters(const world::WorldPoint& point) {
-		const std::int64_t		period = world::WorldGrid::active().extent(point.sheet()).highX / world::nanometers::kPerMillimeter;
-		const geometry::Vec2i64	 sheet = point.millimeters();
-		return {geometry::wrapDelta(sheet.x, period), sheet.y};
+		return landingFrame().millimeters(point);
 	}
 
 	[[nodiscard]] inline geometry::Ring millimeters(const world::PointRing& ring) {

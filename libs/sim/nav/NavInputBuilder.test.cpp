@@ -5,7 +5,6 @@
 #include "construction/ItemClearance.h"
 #include "vision/GeometryIndex.h"
 
-#include "NavCoords.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>

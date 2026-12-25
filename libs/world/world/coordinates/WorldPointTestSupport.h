@@ -23,6 +23,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <ostream>
 #include <vector>
 
@@ -66,9 +67,28 @@ namespace world::test {
 		return WorldPoint::fromMiddle(chunk);
 	}
 
-	// The test origin: the middle of the chunk at 14 degrees north.
+	// The place this run of the tests is at: WORLD_TEST_PLACE's in kTestPlaces, by its number, else the first.
+	inline const TestPlace& testPlace() {
+		static const TestPlace& chosen = [] () -> const TestPlace& {
+#ifdef _MSC_VER
+			char*		text = nullptr;
+			std::size_t length = 0;
+			_dupenv_s(&text, &length, "WORLD_TEST_PLACE");
+#else
+			const char* text = std::getenv("WORLD_TEST_PLACE");
+#endif
+			const TestPlace& place = kTestPlaces.at(text != nullptr ? static_cast<std::size_t>(std::atoi(text)) : 0);
+#ifdef _MSC_VER
+			std::free(text);
+#endif
+			return place;
+		}();
+		return chosen;
+	}
+
+	// The test origin: the middle of the chunk at the test place.
 	inline WorldPoint origin() {
-		return origin(pointAt(kLandingPlace).chunk());
+		return origin(pointAt(testPlace()).chunk());
 	}
 
 	// The chunk about so many chunks east and south of the test origin's, or of `from`: a chunk is some 512 m on a side.

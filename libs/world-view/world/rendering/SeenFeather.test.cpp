@@ -9,7 +9,6 @@
 #include <cedar/primitives/Primitives.h>
 
 #include <vision/SeenArea.h>
-#include <vision/SightPoints.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
 #include <gtest/gtest.h>

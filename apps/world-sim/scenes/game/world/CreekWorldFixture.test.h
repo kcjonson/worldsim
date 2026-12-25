@@ -13,7 +13,6 @@
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/systems/PlacedNothing.test.h>
-#include <nav/NavCoords.h>
 #include <nav/NavInputBuilder.h>
 #include <nav/PatchableMesh.h>
 #include <world/chunk/ChunkManager.h>
@@ -75,7 +74,7 @@ namespace world_sim::testing {
 		world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 		auto& navigation = world.registerSystem<ecs::NavigationSystem>();
 		world.registerSystem<ecs::PlacedItemSystem>();
-		navigation.setChunkManager(chunks);
+		navigation.setGround(chunks);
 		navigation.setPlacementData(&placement.executor);
 		const ecs::EntityID mesher = world.createEntity();
 		ecs::setPosition(world, mesher, ecs::test::pointFromLanding(glm::vec2{0.0F, 0.0F}));
@@ -96,7 +95,7 @@ namespace world_sim::testing {
 
 		const world::WorldPoint				inCreek = ecs::test::pointFromLanding(glm::vec2{10.0F, kCreekY});
 		const geometry::nav::PatchableMesh& mesh = navigation.navMesh();
-		const std::int32_t					face = mesh.locate(nav::sheetMillimeters(inCreek));
+		const std::int32_t					face = mesh.locate(inCreek.place());
 		EXPECT_TRUE(navigation.isValidPosition(inCreek)) << "the creek fixture: a colonist wades the creek";
 		EXPECT_FALSE(navigation.isAreaBuildableNow(std::vector<world::WorldPoint>{inCreek})) << "the creek fixture: nothing is built in the creek";
 		EXPECT_FALSE(navigation.isPointBuildableOnceCleared(inCreek)) << "the creek fixture: no foundation goes in the creek";

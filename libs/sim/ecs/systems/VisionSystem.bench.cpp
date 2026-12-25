@@ -173,7 +173,7 @@ namespace {
 		for (const Placed& thing : placed) {
 			const world::ChunkCoordinate	   coord = (kLanding + glm::vec2(thing.position.x, thing.position.y)).chunk();
 			assets::AsyncChunkPlacementResult& result =
-				byChunk.try_emplace(coord, assets::AsyncChunkPlacementResult{.coord = coord, .grid = world::WorldGrid::active()}).first->second;
+				byChunk.try_emplace(coord, assets::AsyncChunkPlacementResult{.coord = coord}).first->second;
 			assets::PlacedEntity entity;
 			entity.defName = thing.defName;
 			entity.offset = assets::ChunkOffset::of(kLanding + thing.position);
@@ -199,7 +199,7 @@ namespace {
 			ecs::World		   world;
 			world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 			ecs::VisionSystem& vision = world.registerSystem<ecs::VisionSystem>();
-			vision.setChunkManager(ecs::testing::openLandChunks());
+			vision.setGround(ecs::testing::openLand());
 			vision.setPlacementData(&executor);
 			vision.setUpdateInterval(1);
 

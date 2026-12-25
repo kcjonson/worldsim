@@ -3407,12 +3407,12 @@ namespace ecs::test {
 		const glm::vec2 pileAt{0.0F, 1.0F};
 
 		assets::PlacementExecutor		  executor(registry);
-		assets::AsyncChunkPlacementResult chunk{.grid = world::WorldGrid::active()};
+		assets::AsyncChunkPlacementResult chunk{};
 		chunk.coord = (kLanding + glm::vec2(bushAt.x, bushAt.y)).chunk();
 		chunk.spatialIndex.insert({.defName = "Flora_BerryBush", .offset = assets::ChunkOffset::of(kLanding + bushAt)});
 		executor.storeChunkResult(std::move(chunk));
 		auto& vision = world->registerSystem<VisionSystem>();
-		vision.setChunkManager(testing::openLandChunks());
+		vision.setGround(testing::openLand());
 		vision.setPlacementData(&executor);
 		vision.setUpdateInterval(1);
 
@@ -3682,7 +3682,7 @@ namespace ecs::test {
 
 		const glm::vec2		  bushAt{0.0F, 0.0F};
 		assets::PlacementExecutor executor(registry);
-		assets::AsyncChunkPlacementResult chunk{.grid = world::WorldGrid::active()};
+		assets::AsyncChunkPlacementResult chunk{};
 		chunk.coord = (kLanding + glm::vec2(bushAt.x, bushAt.y)).chunk();
 		chunk.spatialIndex.insert({.defName = "Flora_BerryBush", .offset = assets::ChunkOffset::of(kLanding + bushAt)});
 		executor.storeChunkResult(std::move(chunk));
@@ -4973,7 +4973,7 @@ namespace ecs::test {
 		ai.enterControl(colonist);
 
 		const glm::vec2 goal{5.0F, 7.0F};
-		const std::optional<glm::vec2> routed = test::metersFromSheetZero(ai.issuePlayerMoveOrder(colonist, kLanding + goal));
+		const std::optional<glm::vec2> routed = test::metersFromLanding(ai.issuePlayerMoveOrder(colonist, kLanding + goal));
 		ASSERT_TRUE(routed.has_value());
 		EXPECT_FLOAT_EQ(routed->x, goal.x);
 		EXPECT_FLOAT_EQ(routed->y, goal.y);
@@ -5190,7 +5190,7 @@ namespace ecs::test {
 			return chunks;
 		}
 
-		world::ChunkManager* openLandChunks() {
+		world::ChunkManager* openLand() {
 			static const std::unique_ptr<world::ChunkManager> chunks =
 				generateOriginChunks(std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{}));
 			return chunks.get();
@@ -5221,7 +5221,7 @@ namespace ecs::test {
 			AIDecisionSystemTest::SetUp();
 
 			nav = &world->registerSystem<NavigationSystem>();
-			nav->setChunkManager(chunkRegion());
+			nav->setGround(chunkRegion());
 			placeNothingElsewhere(placement);
 			nav->setPlacementData(&placement);
 			nav->setConstructionWorld(&construction);
@@ -5232,7 +5232,7 @@ namespace ecs::test {
 
 		// The shared region the fixture's NavigationSystem builds over; a fixture that needs a different
 		// world returns that sampler's shared region.
-		[[nodiscard]] virtual world::ChunkManager* chunkRegion() const { return openLandChunks(); }
+		[[nodiscard]] virtual world::ChunkManager* chunkRegion() const { return openLand(); }
 
 		// Built walls from corner to corner, open or closed into a loop; their segments.
 		std::vector<construction::SegmentId> buildWalls(std::span<const geometry::Vec2i64> corners, bool closed) {
@@ -5255,12 +5255,12 @@ namespace ecs::test {
 		// settleWithChunks hands the ready chunks over.
 		void withholdChunks() {
 			pendingChunks = std::make_unique<world::ChunkManager>(std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{}));
-			nav->setChunkManager(pendingChunks.get());
+			nav->setGround(pendingChunks.get());
 		}
 
 		// The chunks are ready: hand them to the NavigationSystem and settle it.
 		void settleWithChunks() {
-			nav->setChunkManager(chunkRegion());
+			nav->setGround(chunkRegion());
 			nav->finishPendingBuilds();
 		}
 
@@ -5456,7 +5456,7 @@ namespace ecs::test {
 		const std::uint64_t asked	   = nav->routeStats().requests;
 		const std::uint64_t generation = nav->generation();
 		int					ticks	   = 1;
-		nav->setChunkManager(chunkRegion());
+		nav->setGround(chunkRegion());
 		world->update(kTick);
 		const float growth = NavigationSystem::kSightBufferMeters -
 							 2.0F * static_cast<float>(NavigationSystem::kLimitRetakeStepMm) / static_cast<float>(geometry::kMillimetersPerMeter);
@@ -8271,7 +8271,7 @@ namespace ecs::test {
 	TEST_F(AIDecisionRiverTest, ThirstyColonistDrinksAtAShorePointVisionRecorded) {
 		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 		auto& vision = world->registerSystem<VisionSystem>();
-		vision.setChunkManager(twoRiverChunks());
+		vision.setGround(twoRiverChunks());
 		vision.setUpdateInterval(1);
 		const glm::vec2 start{0.0F, 6.0F};
 		const auto		colonist = createHuman(start);
@@ -8342,7 +8342,7 @@ namespace ecs::test {
 	  protected:
 		void SetUp() override {
 			AIDecisionRiverTest::SetUp();
-			world->getSystem<AIDecisionSystem>().setChunkManager(twoRiverChunks());
+			world->getSystem<AIDecisionSystem>().setGround(twoRiverChunks());
 			world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 			wireShippedChains();
 		}
@@ -8621,7 +8621,7 @@ namespace ecs::test {
 	// No latrine and no spot (no chunk is ready, so nothing is meshed): relieve where he stands, which reads "(using ground)".
 	TEST_F(RelievingSpotTest, NoSpotFallsBackToWhereTheColonistStands) {
 		withholdChunks();
-		world->getSystem<AIDecisionSystem>().setChunkManager(pendingChunks.get());
+		world->getSystem<AIDecisionSystem>().setGround(pendingChunks.get());
 		const glm::vec2 standing{4.0F, -2.0F};
 		const auto		colonist = createHuman(standing);
 		satisfyAllNeeds(*getNeeds(colonist));
@@ -10212,7 +10212,7 @@ namespace ecs::test {
 		boulder.label = boulder.defName;
 		boulder.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.5F, 0.5F}});
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(boulder));
-		assets::AsyncChunkPlacementResult placedBoulder{.grid = world::WorldGrid::active()};
+		assets::AsyncChunkPlacementResult placedBoulder{};
 		placedBoulder.coord = fromLanding(4.0F, 1.3F).chunk();
 		placedBoulder.spatialIndex.insert({.defName = "Test_WallBoulder", .offset = assets::ChunkOffset::of(fromLanding(4.0F, 1.3F))});
 		obstacles.storeChunkResult(std::move(placedBoulder));
@@ -10502,7 +10502,7 @@ namespace ecs::test {
 
 		// Every tree in one chunk's placement.
 		void placeTrees(const std::vector<std::pair<std::string, glm::vec2>>& at) {
-			assets::AsyncChunkPlacementResult placed{.grid = world::WorldGrid::active()};
+			assets::AsyncChunkPlacementResult placed{};
 			placed.coord = (kLanding + glm::vec2(at.front().second.x, at.front().second.y)).chunk();
 			for (const auto& [defName, p] : at) {
 				EXPECT_EQ((kLanding + glm::vec2(p.x, p.y)).chunk(), placed.coord);
@@ -12158,7 +12158,7 @@ namespace ecs::test {
 		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1); // no gather-food option in the way
 		nav->finishPendingBuilds();
 		ASSERT_FALSE(nav->isValidPosition(kLanding + kPlace)) << "test setup: the structure's place is inside the boulder";
-		const std::optional<glm::vec2> stand = test::metersFromSheetZero(nav->nearestPathablePoint(kLanding + kPlace));
+		const std::optional<glm::vec2> stand = test::metersFromLanding(nav->nearestPathablePoint(kLanding + kPlace));
 		ASSERT_TRUE(stand.has_value());
 
 		for (int i = 0; i < 60 && !running(colonist, "deconstruct"); ++i) {
@@ -12346,7 +12346,7 @@ namespace ecs::test {
 			}
 		}
 		{
-			assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
+			assets::AsyncChunkPlacementResult result{};
 			result.coord = (kLanding + glm::vec2(centre.x, centre.y)).chunk();
 			for (std::size_t k = 0; k < placed.size(); ++k) {
 				assets::PlacedEntity e;
@@ -13121,7 +13121,7 @@ namespace ecs::test {
 		const PlacedItemIndex::Entry* entry = world->getSystem<PlacedItemSystem>().items().find(item);
 		ASSERT_NE(entry, nullptr);
 		ASSERT_EQ(entry->standing.pieces.size(), 2U) << "room in both areas";
-		const std::optional<glm::vec2> stand = test::metersFromSheetZero(standPointIn(*nav, entry->frame, entry->standing, kLanding + from, nav->componentAt(kLanding + from)));
+		const std::optional<glm::vec2> stand = test::metersFromLanding(standPointIn(*nav, entry->frame, entry->standing, kLanding + from, nav->componentAt(kLanding + from)));
 		ASSERT_TRUE(stand.has_value());
 		EXPECT_GT(stand->x, 7.0F) << "sent across the water to the nearer area";
 	}
@@ -13984,7 +13984,7 @@ namespace ecs::test {
 			tree.defName					 = "Test_FarTree";
 			tree.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.4F, 0.4F}});
 			assets::AssetRegistry::Get().registerTestDefinition(tree);
-			assets::AsyncChunkPlacementResult placed{.grid = world::WorldGrid::active()};
+			assets::AsyncChunkPlacementResult placed{};
 			placed.coord = (kLanding + glm::vec2(kFarTree.x, kFarTree.y)).chunk();
 			assets::PlacedEntity entity;
 			entity.defName	= "Test_FarTree";
@@ -14005,7 +14005,7 @@ namespace ecs::test {
 			wider->update(fromLanding(0.0F, 0.0F));
 			wider->finishPendingGeneration();
 			placeEveryChunk(*wider);
-			nav->setChunkManager(wider.get());
+			nav->setGround(wider.get());
 			nav->finishPendingBuilds();
 		}
 

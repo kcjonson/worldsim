@@ -99,7 +99,7 @@ namespace ecs {
 				tree.defName = kTreeDefName;
 				tree.offset = assets::ChunkOffset::of(point(kTree));
 				index.insert(tree);
-				assets::AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
+				assets::AsyncChunkPlacementResult result{};
 				result.coord = point(kTree).chunk();
 				result.spatialIndex = std::move(index);
 				executor.storeChunkResult(std::move(result));
@@ -121,7 +121,7 @@ namespace ecs {
 			const EntityID meshAround = navWorld.createEntity();
 			setPosition(navWorld, meshAround, point(kTree + glm::vec2{0.1F, 0.05F}));
 			navWorld.addComponent<AgentRadius>(meshAround, AgentRadius{});
-			nav.setChunkManager(&chunks);
+			nav.setGround(&chunks);
 			nav.setPlacementData(&executor);
 			nav.finishPendingBuilds();
 			EXPECT_FALSE(nav.isValidPosition(point(kTree + glm::vec2{0.0F, 0.1F}))) << "the tree is in nav's mesh";

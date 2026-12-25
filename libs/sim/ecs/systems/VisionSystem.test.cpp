@@ -13,7 +13,6 @@
 #include "../components/Packaged.h"
 #include "../components/Transform.h"
 
-#include "nav/NavCoords.h"
 
 #include <ecs/EntityPosition.h>
 #include <assets/AssetRegistry.h>
@@ -53,7 +52,6 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
-#include <vision/SightPoints.h>
 #include <test-support/TempFolder.h>
 #include <ecs/TestPlanetClock.test.h>
 #include <ecs/LandingPoints.test.h>
@@ -189,7 +187,7 @@ namespace {
 		std::unordered_map<ChunkCoordinate, assets::AsyncChunkPlacementResult> byChunk;
 		for (const glm::vec2 at : positions) {
 			const ChunkCoordinate coord = (kLanding + glm::vec2(at.x, at.y)).chunk();
-			assets::AsyncChunkPlacementResult& result = byChunk.try_emplace(coord, assets::AsyncChunkPlacementResult{.coord = coord, .grid = world::WorldGrid::active()}).first->second;
+			assets::AsyncChunkPlacementResult& result = byChunk.try_emplace(coord, assets::AsyncChunkPlacementResult{.coord = coord}).first->second;
 			PlacedEntity placed;
 			placed.defName = kTargetDefName;
 			placed.offset = assets::ChunkOffset::of(kLanding + at);
@@ -343,7 +341,7 @@ TEST_F(VisionSystemTest, IndoorSightEndsAtTheSightPolygon) {
 		EXPECT_EQ(vision.polygonBuildCount(), 1u);
 		const glm::vec2 targetPos = observerPos + heading * distance;
 		const geometry::Ring& polygon = *vision.sightShape(observer)->polygon;
-		EXPECT_NE(geometry::pointInPolygon(vision::nearestCopy(nav::sheetMillimeters(kLanding + targetPos), polygon.front()), polygon), geometry::PointInPolygon::Outside)
+		EXPECT_NE(geometry::pointInPolygon(vision::nearestCopy((kLanding + targetPos).place(), polygon.front()), polygon), geometry::PointInPolygon::Outside)
 			<< "the polygon reaches past sight";
 		ecs::setPosition(world, observer, kLanding + standAfter);
 		spawnTarget(world, targetPos);
@@ -1072,7 +1070,7 @@ TEST_F(VisionSystemTest, RemovedEntityInViewIsForgotten) {
 	World		  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
-	sys.setChunkManager(ecs::testing::openLandChunks());
+	sys.setGround(ecs::testing::openLand());
 	sys.setPlacementData(&executor);
 
 	EntityID observer = spawnObserver(world, {0.0F, 0.0F});
@@ -1100,7 +1098,7 @@ TEST_F(VisionSystemTest, PresentEntityInViewIsKept) {
 	World		  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
-	sys.setChunkManager(ecs::testing::openLandChunks());
+	sys.setGround(ecs::testing::openLand());
 	sys.setPlacementData(&executor);
 
 	EntityID observer = spawnObserver(world, {0.0F, 0.0F});
@@ -1133,7 +1131,7 @@ TEST_F(VisionSystemTest, RemovedButOccludedEntityIsKept) {
 	World		  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
-	sys.setChunkManager(ecs::testing::openLandChunks());
+	sys.setGround(ecs::testing::openLand());
 	sys.setPlacementData(&executor);
 	sys.setConstructionWorld(&cw);
 
@@ -1169,7 +1167,7 @@ TEST_F(VisionSystemTest, RemovedButOutOfRadiusEntityIsKept) {
 	World		  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
-	sys.setChunkManager(ecs::testing::openLandChunks());
+	sys.setGround(ecs::testing::openLand());
 	sys.setPlacementData(&executor);
 
 	EntityID observer = spawnObserver(world, {0.0F, 0.0F});
@@ -1197,7 +1195,7 @@ TEST_F(VisionSystemTest, ShoreNeverReconciled) {
 	// be forgotten; the shore entry must survive via the shore exemption, not
 	// merely because no index exists.
 	{
-		assets::AsyncChunkPlacementResult emptyChunk{.grid = world::WorldGrid::active()};
+		assets::AsyncChunkPlacementResult emptyChunk{};
 		emptyChunk.coord = world::test::chunkAt(0, 0);
 		executor.storeChunkResult(std::move(emptyChunk));
 	}
@@ -1205,7 +1203,7 @@ TEST_F(VisionSystemTest, ShoreNeverReconciled) {
 	World		  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
-	sys.setChunkManager(ecs::testing::openLandChunks());
+	sys.setGround(ecs::testing::openLand());
 	sys.setPlacementData(&executor);
 
 	EntityID observer = spawnObserver(world, {0.0F, 0.0F});
@@ -1237,7 +1235,7 @@ TEST_F(VisionSystemTest, EcsEntitiesInViewAreKeptWithoutChurn) {
 	World		  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
-	sys.setChunkManager(ecs::testing::openLandChunks());
+	sys.setGround(ecs::testing::openLand());
 	sys.setPlacementData(&executor);
 
 	const glm::vec2 pilePos{3.0F, 1.0F};
@@ -1277,7 +1275,7 @@ TEST_F(VisionSystemTest, CratedItemIsNotRememberedAndRecratingForgetsIt) {
 	World		  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
-	sys.setChunkManager(ecs::testing::openLandChunks());
+	sys.setGround(ecs::testing::openLand());
 	sys.setPlacementData(&executor);
 
 	const glm::vec2 itemPos{3.0F, 1.0F};
@@ -1313,7 +1311,7 @@ TEST_F(VisionSystemTest, ShorePointsInSightAreRemembered) {
 	World			world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	VisionSystem&	sys = world.registerSystem<VisionSystem>();
-	sys.setChunkManager(&chunks);
+	sys.setGround(&chunks);
 	const glm::vec2 eye{48.0F, 20.0F}; // 12 m north of the lake
 	const EntityID	observer = spawnObserver(world, eye);
 	tick(sys);
@@ -1359,7 +1357,7 @@ TEST_F(VisionSystemTest, LandingCrewKnowsTheLandingArea) {
 	World		  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
-	sys.setChunkManager(ecs::testing::openLandChunks());
+	sys.setGround(ecs::testing::openLand());
 	sys.setPlacementData(&executor);
 	sys.setConstructionWorld(&cw);
 	const glm::vec2 nearEcs = drop + glm::vec2{0.0F, 100.0F};
@@ -1391,7 +1389,7 @@ TEST_F(VisionSystemTest, LaterColonistDoesNotKnowTheLandingArea) {
 	World		  world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
-	sys.setChunkManager(ecs::testing::openLandChunks());
+	sys.setGround(ecs::testing::openLand());
 	sys.setPlacementData(&executor);
 	const EntityID member = spawnObserver(world, drop);
 	sys.rememberArea(member, kLanding + drop, NavigationSystem::kLandingSightMeters);
