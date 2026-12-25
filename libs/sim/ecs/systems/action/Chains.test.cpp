@@ -6243,7 +6243,7 @@ namespace ecs::test {
 				geometry::Vec2i64					   from = low;
 				for (const geometry::Vec2i64 to : corners) {
 					const auto commit =
-						construction.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", "Standard", construction::kInvalidFoundation, construction.version());
+						construction.commitSegment(construction::test::landingFrame(), from, to, "Wood", "Standard", construction::kInvalidFoundation, construction.version());
 					EXPECT_TRUE(commit.ok());
 					for (const auto segment : commit.createdSegments) {
 						construction.setSegmentState(segment, construction::FoundationState::Built);
