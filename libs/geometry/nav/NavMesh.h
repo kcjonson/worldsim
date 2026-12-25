@@ -1,40 +1,25 @@
 #pragma once
 
-#include "../arrangement/Arrangement.h"
 #include "../core/PagedVector.h"
-#include "../core/Period.h"
 #include "../core/ScratchArray.h"
 #include "../core/Vec2i64.h"
 
 #include <array>
 #include <compare>
 #include <cstdint>
-#include <unordered_map>
-#include <utility>
 #include <vector>
 
-// Navmesh assembler: turn a set of tagged polygons (one or more walkable borders
-// plus blocked obstacles, with door portals) into a triangle navmesh with
-// adjacency, ready for path queries.
-//
-// The pipeline is arrangement -> one constrained Delaunay triangulation of the
-// whole arrangement, every arrangement edge a constraint -> faces by flood fill
-// across unconstrained edges -> one exact sample per face, classified against the
-// input rings. Every in-bounds face is kept, wall and water interiors included,
-// and adjacency comes straight from the triangulation, so a floor face and the
-// blocked face beside it share edges.
-//
-// This library is pure: no ECS, no engine dependencies. Coordinates are the
-// region-local integer millimeter frame shared by the rest of geometry/.
+// What a nav mesh is made of: the outlines it takes, the triangles it has, and what they carry. The mesh is
+// globe/PatchableMesh.h.
 //
 // CORRIDOR-WIDTH FILTERING. Each triangle carries Demyen-Buro corridor widths
 // (Efficient Triangulation-Based Pathfinding, 2006, sec. 4.1) so the path query
 // can reject a corridor too narrow for a given agent diameter. edgePairWidthMm[i]
 // is the widest disc DIAMETER that fits passing the two edges meeting at vertex
-// v[i] (the apex), measured as the exact distance from that apex to the nearest
+// v[i] (the apex), measured as the distance from that apex to the nearest
 // COMMON-KNOWLEDGE obstacle feature in the wedge, the mesh edge included (outside
 // the mesh is impassable); edgeClearWidthMm[i] is a door gap's clear width on a
-// portal edge. See CorridorWidth.h for the exact-integer adaptation (no bare point
+// portal edge. See CorridorWidth.h for how it is measured (no bare point
 // obstacles; clearance is distance-to-feature, never edge length, so a sliver
 // away from obstacles and the mesh edge stays unconstrained).
 //
@@ -50,7 +35,7 @@
 // belief does not hold; apexWallBlocker[i] names the wall at the apex for that. A path
 // query admits a pair the bound admits, refuses one whose bound a held blocker set where
 // no free corner can admit it, and measures the rest against the walls its belief holds
-// (PathQuery.cpp), so no gap between walls narrower than the agent is routed.
+// (PathSearch.h), so no gap between walls narrower than the agent is routed.
 
 namespace geometry::nav {
 
@@ -89,8 +74,8 @@ namespace geometry::nav {
 	// belief query they are walkable only if the agent knows both the wall segment
 	// and that opening. A solid wall ring leaves it kNoOpening.
 	//
-	// Point is Vec2i64 on flat ground (NavInputPolygon) and a Place on the round planet
-	// (globe/PatchableMesh.h).
+	// Point is a Place in the mesh (globe/PatchableMesh.h), and Vec2i64 in the frame of what the outline is worked out in
+	// (NavInputPolygon).
 	template <typename Point>
 	struct NavPolygon {
 		std::vector<Point>	 ring;
@@ -135,11 +120,6 @@ namespace geometry::nav {
 		std::int64_t clearWidthMm = 0;
 	};
 	using DoorPortal = DoorPortalOn<Vec2i64>;
-
-	struct NavMeshInput {
-		std::vector<NavInputPolygon> polygons;
-		std::vector<DoorPortal>		 doors;
-	};
 
 	struct NavTriangle {
 		std::array<std::uint32_t, 3> v;				 // CCW vertex indices into NavMesh::vertices
@@ -222,55 +202,20 @@ namespace geometry::nav {
 		return !isCommonKnowledgeTerrainFace(t); // floor or any wall is open
 	}
 
-	// --- Face classification ------------------------------------------------------
-	// What ground a point is, read exactly from the input rings at one sample: a
-	// triangle's centroid, held as the integer point a+b+c in 3x space. classifyCover
-	// turns a cover into the tags buildNavMesh and PatchableMesh both give a face.
-
-	// An input ring as classification reads it: scaled by 3, with its box.
-	struct SampleRing {
-		std::vector<Vec2i64> ring3;
-		Vec2i64				 lo3;
-		Vec2i64				 hi3;
-		bool				 blocked		= false;
-		std::int64_t		 provenance		= kNoProvenance;
-		std::int64_t		 opening		= kNoOpening;
-		bool				 holeCapable	= false;
-		bool				 coverOnly		= false;
-		Int128				 areaDoubledAbs = Int128(0); // smallest-containing ranking (unscaled)
-		bool				 counterClockwise = true;
-	};
-
-	SampleRing sampleRing(const NavInputPolygon& poly);
-
-	// Strictly inside: a sample on the ring's boundary is outside it.
-	bool ringContainsSample(const SampleRing& ring, const Vec2i64& sample3);
-
-	// Ground test for a bounds ring: whether the sample moved by (e, e^2), for an
-	// infinitesimal e, is inside. Off the outline it is ringContainsSample; on it, of
-	// rings sharing that stretch of outline without overlapping, exactly one holds the
-	// sample. A face's sample lies on a bounds edge where the edge is dissolved, and an
-	// old triangle's patch sample can lie on a removed ring's outline.
-	bool boundsContainSample(const SampleRing& ring, const Vec2i64& sample3);
-
 	struct FaceTags {
 		std::int64_t blocker = kNoBlocker;
 		std::int64_t opening = kNoOpening;
 	};
 
-	// Tags of in-bounds ground inside exactly the blocked rings `containing`, in any
-	// order: equal areas tie-break on content (provenance, then opening, then outline),
-	// so the answer never depends on input order or edit history. SOLID rings (placed obstacles,
+	// The tags of ground inside exactly the blocked rings `containing`, in any
+	// order. ranksBefore(a, b) is a strict order, smaller rings first, that never goes by input order or
+	// edit history, so the answer doesn't either. SOLID rings (placed obstacles,
 	// walls) go by solid containment: the smallest-area one wins, so a door-span
 	// footprint beats the wall band around it. HOLE-CAPABLE rings (water) go by
 	// nesting parity: a water body arrives as a CCW outer boundary plus CW land-island
 	// holes, separate rings, so odd depth is water (open water 1, a pond on an island
 	// 3) and even depth is land; disjoint bodies never nest. A solid ring blocks even
 	// over water. COVER-ONLY rings tag nothing and are passed over.
-	FaceTags classifyCover(const std::vector<const SampleRing*>& containing);
-
-	// The body of classifyCover for any kind of ring with SampleRing's tags. ranksBefore(a, b)
-	// is a strict order, smaller rings first.
 	template <typename Ring, typename RanksBefore>
 	FaceTags classifyCover(const std::vector<const Ring*>& containing, const RanksBefore& ranksBefore) {
 		const Ring* solid	   = nullptr;
@@ -298,51 +243,36 @@ namespace geometry::nav {
 		return {};
 	}
 
-	// Uniform-grid spatial index over the triangle set, built by buildNavMesh.
-	// Each cell stores the indices of candidate triangles whose AABBs overlap it,
-	// in ascending order so locateTriangle reproduces the linear scan's lowest-index
-	// tie-break for points on shared edges.
-	struct NavGrid {
-		Vec2i64					 minPt;			// AABB min of all vertices (mm)
-		Vec2i64					 maxPt;			// AABB max of all vertices (mm)
-		std::int64_t			 cellSize = 1;	// cell side length (mm)
-		std::int32_t			 cols	  = 0;	// number of cells along X
-		std::int32_t			 rows	  = 0;	// number of cells along Y
-		// CSR-style: candidates for cell (r*cols+c) are cells[cellStart[r*cols+c] ..
-		// cellStart[r*cols+c+1]).  Length == cols*rows+1.
-		std::vector<std::int32_t> cellStart;	// prefix sums into candidates
-		std::vector<std::int32_t> candidates;	// triangle indices, ascending within each cell
-	};
-
 	class MeshComponents;
 
-	// A process-wide counter, never repeating: what a mesh state is known by (see
-	// NavView::epoch).
+	// A process-wide counter, never repeating: what a mesh state is known by.
 	std::uint64_t nextMeshGeneration();
-
-	struct NavMesh {
-		std::vector<Vec2i64>	 vertices;
-		std::vector<NavTriangle> triangles;
-		NavGrid					 grid;
-		// Each input ring's NavInputPolygon::blockerGroup, keyed by its provenanceId.
-		std::unordered_map<std::int64_t, std::vector<std::int64_t>> blockerGroups;
-		// Taken when the mesh is made; a copy carries its source's along with its content.
-		// A caller that edits a built mesh in place takes a fresh one.
-		std::uint64_t generation = nextMeshGeneration();
-	};
-
-	// --- Ground: the union of the ground rings -------------------------------------
-	// Ground rings (blocked == false) may overlap, nest, touch, or share sides; ground is
-	// wherever a point is inside any of them. A ground ring edge is arranged only along its
-	// boundary intervals, the stretches where ground differs across it; the rest of it is
-	// dissolved, with no constraint, mesh edge, or vertex. buildNavMesh and PatchableMesh
-	// apply this one rule.
 
 	using RingId			 = std::int32_t;
 	constexpr RingId kNoRing = -1;
+	// Stands in a triangle's cover for every ground ring that holds it. Sorts before every ring id.
+	constexpr RingId kGroundToken = -2;
 
-	// Original edge `edge` of a ring: outline[edge] -> outline[(edge + 1) % n]. The ring
-	// is a PatchableMesh ring id, or for buildNavMesh an index into its input.
+	using DoorId = std::int32_t;
+
+	// Covers any agent the game could have: a 2 m radius, over six times the colonist's.
+	constexpr std::int64_t kDefaultMaxClearanceMm = 4000;
+
+	// Why a triangle id is in a patch's changes; one id can carry several.
+	constexpr std::uint8_t kTriangleFreed	= 1 << 0; // its old triangle is gone
+	constexpr std::uint8_t kTriangleCreated = 1 << 1; // it holds a triangle the patch made
+	constexpr std::uint8_t kTriangleFlipped = 1 << 2; // a flip at the hole's boundary remade it (freed and created too)
+	constexpr std::uint8_t kTriangleBorder	= 1 << 3; // kept, but what lies across one of its edges changed or went
+	constexpr std::uint8_t kTriangleWidths	= 1 << 4; // refreshWidths changed one of its corridor widths
+
+	struct ChangedTriangle {
+		std::int32_t id	 = -1;
+		std::uint8_t why = 0;
+
+		bool operator==(const ChangedTriangle&) const = default;
+	};
+
+	// Edge `edge` of a ring as it was drawn: from corner `edge` to the next one round.
 	struct EdgeSource {
 		RingId		 ring = kNoRing;
 		std::int32_t edge = 0;
@@ -350,122 +280,7 @@ namespace geometry::nav {
 		auto operator<=>(const EdgeSource&) const = default;
 	};
 
-	// Boxes over a ring's edges, so groundBoundaries reads only the edges near the line it
-	// walks: a leaf box over each run of kRingEdgeRun consecutive edges, then levels of boxes
-	// each over two of the level below, up to one over the whole ring. Level 0, the leaves,
-	// starts at boxes[0]; level k at boxes[levelStart[k]].
-	struct RingEdgeBoxes {
-		std::vector<std::array<Vec2i64, 2>> boxes; // low, high
-		std::vector<std::int32_t>			levelStart;
-	};
-
-	constexpr std::int32_t kRingEdgeRun = 16;
-
-	RingEdgeBoxes ringEdgeBoxes(const std::vector<Vec2i64>& outline);
-
-	// A ground ring as groundBoundaries reads it.
-	struct GroundRing {
-		const std::vector<Vec2i64>* outline	  = nullptr;
-		const RingEdgeBoxes*		edgeBoxes = nullptr; // of outline
-		Vec2i64						lo;
-		Vec2i64						hi;
-		bool						counterClockwise = true;
-		RingId						id				 = kNoRing;
-	};
-
-	GroundRing groundRing(const std::vector<Vec2i64>& outline, const RingEdgeBoxes& edgeBoxes, RingId id);
-
-	// The point a + (num / den)(b - a) of an edge a -> b, den > 0.
-	struct EdgeParam {
-		std::int64_t num = 0;
-		std::int64_t den = 1;
-	};
-
-	inline bool paramEqual(const EdgeParam& first, const EdgeParam& second) {
-		return Int128::product(first.num, second.den) == Int128::product(second.num, first.den);
-	}
-
-	// A boundary interval of a ground edge: exactly the stretch [fromAt, toAt] of it, and
-	// the segment the arrangement takes, from -> to. An end on the edge's own corner or on
-	// another outline's vertex is that point; an end where another ground edge crosses is
-	// that crossing rounded as the arrangement rounds two crossing segments.
-	struct GroundInterval {
-		Vec2i64	  from;
-		Vec2i64	  to;
-		EdgeParam fromAt;
-		EdgeParam toAt;
-
-		bool operator==(const GroundInterval& other) const { return from == other.from && to == other.to; }
-	};
-
-	// Working storage for groundBoundaries, reused across calls.
-	struct GroundBoundaryScratch {
-		struct Event {
-			EdgeParam	 at;
-			int			 kind = 0;
-			std::int32_t ring = 0;	 // index into `near`
-			std::int32_t edge = 0;
-			bool		 exact = false; // `point` is the exact crossing
-			Vec2i64		 point;
-		};
-		struct Collinear {
-			EdgeParam  lo;
-			EdgeParam  hi;
-			EdgeSource source;
-			Vec2i64	   a;
-			Vec2i64	   b;
-		};
-		std::vector<Event>		   events;
-		std::vector<Collinear>	   collinear;
-		std::vector<std::uint8_t>  inside; // per near ring
-		std::vector<std::pair<EdgeSource, std::array<Vec2i64, 2>>> lines;
-		std::vector<std::pair<std::int32_t, std::int32_t>>		   nodes; // RingEdgeBoxes level, index
-	};
-
-	// groundBoundaries orders crossings exactly while every ground ring it reads spans less
-	// than this on each axis: two rings whose boxes meet are then closer than twice it at
-	// every pair of points, so each product of two differences fits in an int64 and each
-	// comparison of two quotients in an Int128.
-	constexpr std::int64_t kMaxGroundExtentMm = std::int64_t{1} << 30;
-
-	// The boundary intervals of edge `edge` of `ring`, in order along it, given every other
-	// ground ring whose box meets the edge's box (`near` may hold `ring` itself and rings
-	// that do not meet it). Where another ring's edge runs along this one with its inside
-	// on the same side, the shared stretch is input once, by the lower EdgeSource.
-	void groundBoundaries(const GroundRing& ring, std::int32_t edge, const std::vector<GroundRing>& near, GroundBoundaryScratch& scratch,
-						  std::vector<GroundInterval>& out);
-
-	// The arrangement input of the rings, each segment with the ring index and edge it
-	// comes from: a blocked ring's every edge, and a ground ring's boundary intervals. Rings
-	// under three vertices add nothing.
-	void ringSegments(const std::vector<const NavInputPolygon*>& rings, std::vector<std::pair<EdgeSource, std::array<Vec2i64, 2>>>& out);
-
-	// ringSegments as arrangement input, each segment's index tag(ring, edge).
-	template <typename Tag>
-	void ringsArrangementInput(const std::vector<const NavInputPolygon*>& rings, Tag tag, std::vector<InputSegment>& segments) {
-		std::vector<std::pair<EdgeSource, std::array<Vec2i64, 2>>> pieces;
-		ringSegments(rings, pieces);
-		for (const auto& [source, ends] : pieces) {
-			segments.push_back({ends[0], ends[1], tag(source.ring, source.edge)});
-		}
-	}
-
-	// Build the navmesh from tagged input. The triangles tile the walkable bounds:
-	// no face is dropped, however its rings touch, pinch, or nest.
-	NavMesh buildNavMesh(const NavMeshInput& input);
-
-	// The triangles a path query or a corridor width reads, and the means to locate a
-	// point among them. NavMesh and PatchableMesh each produce one, so each of those
-	// algorithms has one implementation. A slot `live` marks dead is never located and
-	// never a live triangle's neighbour.
-	//
-	// A view reads its owner as it is when used, never as it was when taken: component
-	// labels, width currency, and the patch epoch come through the owner, and every
-	// function taking a view reads the slot tables through resolved(), so a view kept
-	// across a patch sees the patched mesh.
-	// One of a mesh's slot tables as a view reads it: a NavMesh's contiguous vector or a
-	// PatchableMesh's pages (PagedVector), as the owner held it when the view was taken
-	// or last resolved (NavView::resolved).
+	// One of a mesh's slot tables as a view reads it, as the mesh held it when the view was taken.
 	template <typename T> struct ViewArray {
 		const T*		flat  = nullptr;
 		const T* const* pages = nullptr;
@@ -488,7 +303,8 @@ namespace geometry::nav {
 		}
 	};
 
-	// The point-free part of a view: all that reachability reads.
+	// The triangles a path query, a corridor width, or reachability reads; a view adds the points. A slot `live` marks dead
+	// is never located and never a live triangle's neighbour.
 	struct TriangleTable {
 		ViewArray<NavTriangle>	triangles;
 		ViewArray<std::uint8_t> live; // unset: every slot is live
@@ -497,55 +313,6 @@ namespace geometry::nav {
 		bool			   isLive(std::int32_t t) const { return !live.set() || live[static_cast<std::size_t>(t)] != 0; }
 		const NavTriangle& triangle(std::int32_t t) const { return triangles[static_cast<std::size_t>(t)]; }
 	};
-
-	struct NavView : TriangleTable {
-		using Point = Vec2i64;
-
-		ViewArray<Vec2i64> vertices;
-		const void*		   owner = nullptr;
-		std::int32_t (*locateIn)(const void* owner, const Vec2i64& p)						= nullptr;
-		const MeshComponents* (*componentsIn)(const void* owner)							= nullptr;
-		bool (*widthsCurrentIn)(const void* owner)											= nullptr;
-		std::uint64_t (*epochIn)(const void* owner)											= nullptr;
-		void (*resolveIn)(const void* owner, NavView& view)									= nullptr;
-		const std::vector<std::int64_t>* (*blockerGroupIn)(const void* owner, std::int64_t tag) = nullptr;
-		// The mesh's period in x (0: a plane) and the point vertex() reads relative to
-		// (nav-mesh-variable-resolution.md 4.13). The owner sets the period; a reader that
-		// works relative to a reference takes from(reference).
-		std::int64_t periodMm = 0;
-		Vec2i64		 origin;
-
-		// A vertex relative to origin, the short way round: as stored while origin is zero
-		// and the mesh has no period.
-		Vec2i64 vertex(std::uint32_t v) const { return relative(vertices[v], origin, periodMm); }
-		// This view reading relative to `reference`, a point in the mesh's own coordinates.
-		NavView from(const Vec2i64& reference) const {
-			NavView view = *this;
-			view.origin	 = reduce(reference, periodMm);
-			return view;
-		}
-		// This view with the owner's slot tables as they are now.
-		NavView resolved() const {
-			NavView view = *this;
-			resolveIn(owner, view);
-			return view;
-		}
-		// p in the mesh's own coordinates, whatever the origin.
-		std::int32_t	   locate(const Vec2i64& p) const { return locateIn(owner, p); }
-		// The owner's connected-component labels, current with its triangles; null when it
-		// keeps none, and then a path query skips its component pre-check.
-		const MeshComponents* components() const { return componentsIn(owner); }
-		// False while corridor widths lag behind a patch; queries read widths.
-		bool widthsCurrent() const { return widthsCurrentIn(owner); }
-		// Changes whenever the triangles or their tags do, to a value no mesh state in the
-		// process has had before (nextMeshGeneration).
-		std::uint64_t epoch() const { return epochIn(owner); }
-		// The blockers a face tagged with group tag `tag` stands for (NavInputPolygon::blockerGroup);
-		// null when no live ring carries the tag.
-		const std::vector<std::int64_t>* blockerGroup(std::int64_t tag) const { return blockerGroupIn(owner, tag); }
-	};
-
-	NavView navView(const NavMesh& mesh);
 
 	// Scratch for corridor-width searches, reused across calls.
 	struct WidthSearch {
@@ -568,13 +335,5 @@ namespace geometry::nav {
 	bool storeCorridorWidths(NavTriangle& t, int apex, const CorridorWidths& widths);
 	// Whether apex `apex` of t stores `widths`.
 	bool storesCorridorWidths(const NavTriangle& t, int apex, const CorridorWidths& widths);
-
-	// Demyen-Buro widths at apex `apex` of triangle `tri`: the widest disc diameter (mm)
-	// that passes between the two edges meeting there, against common-knowledge obstacles,
-	// and against those and every wall. A width at or above maxClearanceMm reads
-	// kUnconstrainedWidth, and the search never looks farther than maxClearanceMm from the
-	// apex, so the widths depend only on `tri` and the triangles that come within
-	// maxClearanceMm of the apex. One search when it reads no wall face, two when it does.
-	CorridorWidths corridorWidthMm(const NavView& view, WidthSearch& search, std::int32_t tri, int apex, std::int64_t maxClearanceMm);
 
 } // namespace geometry::nav

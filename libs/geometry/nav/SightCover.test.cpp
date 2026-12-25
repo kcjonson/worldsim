@@ -1,6 +1,6 @@
 #include "nav/SightCover.h"
 
-#include "nav/PatchableMesh.h"
+#include "nav/SeenRecord.test.h"
 #include "predicates/Predicates.h"
 #include "visibility/Buildings.test.h"
 #include "visibility/SightPolygon.h"
@@ -18,19 +18,13 @@
 
 using geometry::Vec2i64;
 using namespace geometry::nav;
+using geometry::nav::testing::SeenRecord;
 
 namespace {
 
-	constexpr std::int64_t kSeenProvenance = -3;
-
-	void add(PatchableMesh& mesh, const std::vector<Vec2i64>& shape) {
-		PatchEdits edits;
-		edits.adds.push_back(NavInputPolygon{shape, false, kSeenProvenance});
-		mesh.applyPatch(edits);
-	}
-
 	// Every live triangle edge with nothing across it, the slow way.
-	std::vector<std::pair<Vec2i64, Vec2i64>> walkMeshEdges(const PatchableMesh& mesh) {
+	std::vector<std::pair<Vec2i64, Vec2i64>> walkMeshEdges(const SeenRecord& record) {
+		const geometry::globe::PatchableMesh&	 mesh = record.mesh;
 		std::vector<std::pair<Vec2i64, Vec2i64>> out;
 		for (std::int32_t t = 0; t < static_cast<std::int32_t>(mesh.triangles().size()); ++t) {
 			if (!mesh.triangleLive(t)) {
@@ -39,7 +33,8 @@ namespace {
 			const NavTriangle& tri = mesh.triangles()[static_cast<std::size_t>(t)];
 			for (std::size_t e = 0; e < 3; ++e) {
 				if (tri.neighbor[e] < 0) {
-					out.emplace_back(mesh.vertices()[tri.v[e]], mesh.vertices()[tri.v[(e + 1) % 3]]);
+					// Left seen from above is right by the flat tests.
+					out.emplace_back(record.frame.toMillimeters(mesh.vertices()[tri.v[(e + 1) % 3]]), record.frame.toMillimeters(mesh.vertices()[tri.v[e]]));
 				}
 			}
 		}
@@ -74,14 +69,14 @@ namespace {
 	// outline it agrees with groundCovers; and a covered shape has every sampled point deeper
 	// than the tolerance inside it on the ground, the samples taken at random and just outside
 	// each nearby mesh edge.
-	void check(PatchableMesh& mesh, const std::vector<Vec2i64>& shape, const Vec2i64& centre, std::mt19937& rng, SightCoverScratch& scratch, Tally& tally) {
+	void check(SeenRecord& record, const std::vector<Vec2i64>& shape, const Vec2i64& centre, std::mt19937& rng, SightCoverScratch& scratch, Tally& tally) {
 		if (!geometry::simpleAround(shape, centre)) {
 			++tally.nonStar;
 			return;
 		}
 		++tally.shapes;
-		const bool covered = sightShapeCovered(mesh, shape, centre, scratch);
-		const bool exact   = mesh.groundCovers(shape);
+		const bool covered = sightShapeCovered(record.ground, shape, centre, scratch);
+		const bool exact   = record.ground.groundCovers(shape);
 		tally.covered += covered ? 1 : 0;
 		tally.exact += exact ? 1 : 0;
 		EXPECT_TRUE(covered || !exact) << "the ground holds the shape from (" << centre.x << ", " << centre.y << ") but it is not called covered";
@@ -92,10 +87,10 @@ namespace {
 			boxLow = {std::min(boxLow.x, vertex.x), std::min(boxLow.y, vertex.y)};
 			boxHigh = {std::max(boxHigh.x, vertex.x), std::max(boxHigh.y, vertex.y)};
 		}
-		const std::vector<std::pair<Vec2i64, Vec2i64>> allEdges = walkMeshEdges(mesh);
+		const std::vector<std::pair<Vec2i64, Vec2i64>> allEdges = walkMeshEdges(record);
 		std::vector<std::int32_t>						edgeIds;
 		std::vector<std::pair<Vec2i64, Vec2i64>>		 near;
-		mesh.meshEdgesNear(boxLow, boxHigh, edgeIds, near);
+		record.ground.meshEdgesNear(boxLow, boxHigh, edgeIds, near);
 		std::sort(near.begin(), near.end());
 		bool bandFree = true;
 		for (const auto& edge : allEdges) {
@@ -145,7 +140,7 @@ namespace {
 				continue;
 			}
 			++tally.samples;
-			EXPECT_GE(mesh.locate(sample), 0) << "a covered shape from (" << centre.x << ", " << centre.y << ") leaves (" << sample.x << ", " << sample.y
+			EXPECT_GE(record.ground.locate(sample), 0) << "a covered shape from (" << centre.x << ", " << centre.y << ") leaves (" << sample.x << ", " << sample.y
 											  << ") unseen, " << distanceToOutline(sample, shape) << " mm inside it";
 		}
 	}
@@ -160,21 +155,21 @@ TEST(SightCover, AgreesWithGroundCoversAndTheOracle) {
 	SightCoverScratch scratch;
 	Tally			  tally;
 	for (int scene = 0; scene < 3; ++scene) {
-		const geometry::buildings::Building building  = geometry::buildings::randomBuilding(rng);
+		const geometry::buildings::Building building  = geometry::buildings::centred(geometry::buildings::randomBuilding(rng));
 		const std::vector<Vec2i64>			observers = geometry::buildings::observersFor(building, rng, 24);
-		PatchableMesh						mesh;
+		SeenRecord							record;
 		for (std::size_t i = 0; i < observers.size(); ++i) {
 			const Vec2i64&				observer = observers[i];
 			const std::vector<Vec2i64> polygon	 = geometry::computeVisibilityPolygon(observer, 30000, building.walls);
-			check(mesh, polygon, observer, rng, scratch, tally);
-			if (geometry::simpleAround(polygon, observer) && !sightShapeCovered(mesh, polygon, observer, scratch)) {
-				add(mesh, polygon);
+			check(record, polygon, observer, rng, scratch, tally);
+			if (geometry::simpleAround(polygon, observer) && !sightShapeCovered(record.ground, polygon, observer, scratch)) {
+				record.add(polygon);
 			}
 			const std::int64_t nudgeX = static_cast<std::int64_t>(rng() % 11) - 5;
 			const std::int64_t nudgeY = static_cast<std::int64_t>(rng() % 11) - 5;
 			const Vec2i64	   nudged = observer + Vec2i64{nudgeX, nudgeY};
 			if (!building.insideWall(nudged)) {
-				check(mesh, geometry::computeVisibilityPolygon(nudged, 30000, building.walls), nudged, rng, scratch, tally);
+				check(record, geometry::computeVisibilityPolygon(nudged, 30000, building.walls), nudged, rng, scratch, tally);
 			}
 			if (i > 0) {
 				const Vec2i64&				previous = observers[i - 1];
@@ -197,11 +192,11 @@ TEST(SightCover, AgreesWithGroundCoversAndTheOracle) {
 					std::reverse(points.begin(), points.end());
 				}
 				if (previous != observer) {
-					check(mesh, hull, previous, rng, scratch, tally);
+					check(record, hull, previous, rng, scratch, tally);
 				}
 			}
 		}
-		EXPECT_EQ(mesh.validate(), "");
+		EXPECT_EQ(record.mesh.validate(), "");
 	}
 	EXPECT_GT(tally.shapes, 150);
 	EXPECT_GT(tally.covered, 10);
@@ -215,15 +210,16 @@ TEST(SightCover, AgreesWithGroundCoversAndTheOracle) {
 // lies exactly on the record's edge.
 TEST(SightCover, SamePolygonAgainIsCovered) {
 	std::mt19937						rng(9);
-	const geometry::buildings::Building building = geometry::buildings::makeBuilding({5000, 7000}, {6000}, 0.3, {1234567, -7654321}, 1.0, rng);
-	PatchableMesh						mesh;
+	const geometry::buildings::Building building = geometry::buildings::centred(geometry::buildings::makeBuilding({5000, 7000}, {6000}, 0.3, {0, 0}, 1.0, rng));
+	SeenRecord							record;
 	SightCoverScratch					scratch;
 	const Vec2i64						observer = building.roomCentres[0];
 	const std::vector<Vec2i64>			polygon	 = geometry::computeVisibilityPolygon(observer, 30000, building.walls);
 	ASSERT_TRUE(geometry::simpleAround(polygon, observer));
-	EXPECT_FALSE(sightShapeCovered(mesh, polygon, observer, scratch));
-	add(mesh, polygon);
-	EXPECT_TRUE(sightShapeCovered(mesh, polygon, observer, scratch));
+	EXPECT_FALSE(sightShapeCovered(record.ground, polygon, observer, scratch));
+	record.add(polygon);
+	EXPECT_TRUE(sightShapeCovered(record.ground, polygon, observer, scratch));
 	// Off the ground, the centre is not seen.
-	EXPECT_FALSE(sightShapeCovered(mesh, geometry::sightPolygon({0, 0}, 30000), {0, 0}, scratch));
+	const Vec2i64 far{500'000, 0};
+	EXPECT_FALSE(sightShapeCovered(record.ground, geometry::sightPolygon(far, 30000), far, scratch));
 }

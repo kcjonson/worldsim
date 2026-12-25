@@ -8,13 +8,6 @@ add_library(geometry
     offset/WallOffset.cpp
     offset/WallPrism.cpp
     boolean/RingBoolean.cpp
-    contour/CatmullRom.cpp
-    contour/ClipRing.cpp
-    contour/MarchingSquares.cpp
-    contour/RingPins.cpp
-    contour/Smoothing.cpp
-    contour/Stroke.cpp
-    contour/WarpField.cpp
     globe/Arrangement.cpp
     globe/ConstrainedDelaunay.cpp
     globe/CornerView.cpp
@@ -35,7 +28,6 @@ add_library(geometry
     globe/SnappedOutline.cpp
     globe/WaterOutline.cpp
     silhouette/Silhouette.cpp
-    triangulation/ConstrainedDelaunay.cpp
     visibility/ForestDepth.cpp
     visibility/ForestShape.cpp
     visibility/SightClip.cpp
@@ -44,7 +36,6 @@ add_library(geometry
     nav/MeshComponents.cpp
     nav/NavMesh.cpp
     nav/PathQuery.cpp
-    nav/PatchableMesh.cpp
     nav/SightCover.cpp
     nav/SightFrontier.cpp
 )
@@ -65,6 +56,11 @@ target_link_libraries(geometry
 
 # Tests
 if(BUILD_TESTING)
+    # A nav mesh of the plane, which the tests of geometry, sim, and world-sim build and search, and the
+    # flat triangulation it is cut with.
+    add_library(geometry-test-support STATIC nav/FlatNavMesh.cpp triangulation/ConstrainedDelaunay.cpp)
+    target_link_libraries(geometry-test-support PUBLIC geometry)
+
     file(GLOB_RECURSE GEOMETRY_TEST_SOURCES CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/*.test.cpp"
     )
@@ -74,7 +70,7 @@ if(BUILD_TESTING)
         add_executable(geometry-tests ${GEOMETRY_TEST_SOURCES})
         target_link_libraries(geometry-tests
             PRIVATE
-                geometry
+                geometry-test-support
                 GTest::gtest
                 GTest::gtest_main
         )
@@ -87,21 +83,16 @@ if(BUILD_TESTING)
         # the tests out round-robin by index.
         #
         # TIMEOUT is per shard, and it is the only hang guard.
-        # Calibration (2026-12-19, Debug, Windows CI, ctest -j4): unsharded, 829-1358 s over
-        # five runs (median 1108), and a 1500 s timeout on a runner about 2x slow. In three
-        # shards, round-robin put the three slowest tests in one, which took 956 s; six split
-        # them. The six runs' tests (the five above, and a sharded one on a runner about 1.4x
-        # slow), dealt into six as gtest deals them, give a slowest shard of 265-434 s (median
-        # 354) and 529 s on the 1.4x runner; shard 2 draws MeshComponents' 279 s flood test.
-        # A 2x-slow runner puts it at 756 s, and 1900 s is 2.5x that.
-        # If shard times grow, remeasure and keep TIMEOUT at least 2.5x the slowest shard on a
-        # 2x-slow runner.
+        # Calibration (2026-12-25, Debug, Windows CI, ctest -j4, two runs): the slowest of six took
+        # 479 and 575 s, about half of it MeshComponents' flood test, which more shards can't split.
+        # The slower doubled is 1150 s, and 2900 s is 2.5x that.
+        # Keep TIMEOUT at least 2.5x the slowest shard on a 2x-slow runner, or add shards.
         set(GEOMETRY_TESTS_SHARDS 6)
         math(EXPR geometryTestsLastShard "${GEOMETRY_TESTS_SHARDS} - 1")
         foreach(shard RANGE ${geometryTestsLastShard})
             worldsim_add_test(geometry-tests-${shard} geometry-tests)
             set_tests_properties(geometry-tests-${shard} PROPERTIES
-                TIMEOUT 1900
+                TIMEOUT 2900
                 ENVIRONMENT "GTEST_TOTAL_SHARDS=${GEOMETRY_TESTS_SHARDS};GTEST_SHARD_INDEX=${shard}")
         endforeach()
     endif()
@@ -115,7 +106,7 @@ if(BUILD_TESTING)
         add_executable(geometry-benchmarks ${GEOMETRY_BENCHMARK_SOURCES})
         target_link_libraries(geometry-benchmarks
             PRIVATE
-                geometry
+                geometry-test-support
                 benchmark::benchmark
                 benchmark::benchmark_main
         )

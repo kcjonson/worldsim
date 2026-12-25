@@ -42,7 +42,7 @@ The comparator is `anchorY` alone. Ties break by stable sort (prior order preser
 
 From back to front:
 
-1. Terrain tiles (`ChunkRenderer`), unchanged, never sorted.
+1. The ground (`GlobeGroundRenderer`), never sorted.
 2. Foundations, a flat ground sub-layer above terrain and below all uprights: built floors first (`EntityRenderer::drawFloors`, the floor views of [Walls with height](./walls-with-height.md), section 17, with their joints and step faces), then the committed pass (`DrawingSystem::renderCommitted`: unbuilt foundations with their step lines, and the centrelines and openings of a wall graph with no view).
 3. Groundcover grass + baked short flora (<1m), single unsorted passes on their existing fast paths.
 4. The Y-sorted upright stream: tall flora, rocks, walls (blueprint walls' wireframes among them) and placed items as depth strips, colonists, dropped/packaged items, merged and drawn in ascending `anchorY`.

@@ -177,8 +177,6 @@ namespace assets {
 		// --- Config Getters ---
 
 		[[nodiscard]] const DistanceFactorConfig&  getDistanceFactorConfig() const { return distanceFactorConfig; }
-		[[nodiscard]] const InProgressBonusConfig& getInProgressConfig() const { return inProgressConfig; }
-		[[nodiscard]] const StoragePriorityConfig& getStoragePriorityConfig() const { return storagePriorityConfig; }
 		[[nodiscard]] const TaskAgeBonusConfig&	   getTaskAgeConfig() const { return taskAgeConfig; }
 
 	  private:

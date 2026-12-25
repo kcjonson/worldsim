@@ -256,7 +256,7 @@ TEST_P(PlanetWaterSizes, PondsAreAsLargeAndAsManyAtEveryLatitude) {
 	const double	  radius = GetParam() * kEarthMeters;
 	const PlanetWater planet(makeGrassland(radius, 16));
 	const double	  polar = 90.0 - 51'000.0 / radius * 180.0 / std::numbers::pi;
-	// By today's chances in grassland with 900 mm of rain: of rain's own, or else of a spring's.
+	// By the chances in grassland with 900 mm of rain: of rain's own, or else of a spring's.
 	constexpr double kOfRain = 0.4 * 0.42 * (0.35 + 0.65 * 0.5);
 	const double	 expected = std::numbers::pi * kReach * kReach / (380.0 * 380.0) * (kOfRain + (1.0 - kOfRain) * 0.1);
 	double			 total = 0.0;

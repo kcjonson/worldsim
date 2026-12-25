@@ -12,7 +12,7 @@ namespace world::globe {
 			return 0.0F;
 		}
 		const float open = grove::smooth01(grove::kGapBandLo, grove::kGapBandHi, gap);
-		// Spelled out rather than std::lerp, whose rounding is left to each standard library (D14).
+		// Spelled out rather than std::lerp, whose rounding is left to each standard library, and every machine has to grow the same plants.
 		const float loose = grove::kFloorLoose + (1.0F - grove::kFloorLoose) * grove::gladeWeight(stand);
 		return cover * edge * loose * (grove::kFloorInGap + (1.0F - grove::kFloorInGap) * open);
 	}

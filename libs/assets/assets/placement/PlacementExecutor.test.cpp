@@ -433,9 +433,9 @@ TEST(PlacementExecutorTests, ClearRemovesRegrowth) {
 }
 
 // Regrowth and a resource pool belong to one entity, named by its position on Memory's 0.1 m grid:
-// two bushes of one def in the same 1 m tile never share them, and a position that drifted within
+// two bushes of one def within a metre never share them, and a position that drifted within
 // the entity's own cell still names it.
-TEST(PlacementExecutorTests, EntityStateIsPerEntityNotPerTile) {
+TEST(PlacementExecutorTests, EntityStateIsPerEntity) {
 	auto& registry = AssetRegistry::Get();
 	registry.clear();
 
@@ -454,7 +454,7 @@ TEST(PlacementExecutorTests, EntityStateIsPerEntityNotPerTile) {
 	ASSERT_TRUE(drifted) << "test setup: some way to drift within its cell";
 	executor.startRegrowth(cut, defId(registry, "BerryBush"), 0.0, 60.0);
 	EXPECT_TRUE(executor.regrowthReadyAt(*drifted, defId(registry, "BerryBush"), 0.0).has_value());
-	EXPECT_FALSE(executor.regrowthReadyAt(neighbour, defId(registry, "BerryBush"), 0.0).has_value()) << "the other bush in the tile is not regrowing";
+	EXPECT_FALSE(executor.regrowthReadyAt(neighbour, defId(registry, "BerryBush"), 0.0).has_value()) << "the bush beside it is not regrowing";
 	EXPECT_FALSE(executor.regrowthReadyAt(at(-10.3F, -20.7F), defId(registry, "BerryBush"), 0.0).has_value());
 
 	executor.initResourceCount(cut, "BerryBush", 5);

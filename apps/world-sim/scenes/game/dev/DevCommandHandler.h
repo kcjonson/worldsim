@@ -257,11 +257,9 @@ namespace world_sim {
 		// ground?pts=x0,y0;x1,y1;... (world metres): what each point is to the nav mesh (onMesh; valid:
 		// clear to stand on; buildable: a foundation or a wall may go there once a tree or rock on it is
 		// cleared, isPointBuildableOnceCleared; buildableNow: furniture may go there as the ground stands,
-		// isAreaBuildableNow on the point) beside what its chunk's terrain polygons hold there, and the
-		// mesh's live triangle count. The terrain side reads the surface drawn there (the one movement walks at) and the chunk's unclipped rings: inWater,
-		// toWaterM (null when no shore is within 32 m), and every ring the point is in or on, with its
-		// kind, hole (a clockwise ring, an island in its water body), blocksMovement and mean half
-		// width. chunk is false, with no terrain fields, when the point's chunk is not ready.
+		// isAreaBuildableNow on the point) beside what its chunk's ground answers there, and the
+		// mesh's live triangle count: surface (the one drawn, and the one movement walks at), inWater, and toWaterM (null when no
+		// shore is near). chunk is false, with no terrain fields, when the point's chunk is not ready.
 		// Read-only. No pts, or a point that is not finite, is a 400.
 		app::DevResponse devGround(const DevCall& cmd);
 		DevRefusal devWalls(const DevCall& cmd);

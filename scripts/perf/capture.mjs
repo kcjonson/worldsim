@@ -278,7 +278,7 @@ export async function capture({
 				tileMs: metrics.tileRenderMs, entityMs: metrics.entityRenderMs, updateMs: metrics.updateMs,
 				sceneUpdateMs: metrics.sceneUpdateMs, sceneRenderMs: metrics.sceneRenderMs, swapMs: metrics.swapBuffersMs,
 				gpuMs: metrics.gpuRenderMs, tileGpuMs: metrics.tileGpuMs,
-				tileCount: metrics.tileCount, entityCount: metrics.entityCount, chunks: metrics.visibleChunkCount,
+				entityCount: metrics.entityCount, chunks: metrics.visibleChunkCount,
 				...gpuClocks(),
 				holdPasses: hold?.passes ?? null, holdGpuMs: hold?.holdGpuMs ?? null,
 				...sampler.read(),

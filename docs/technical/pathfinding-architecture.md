@@ -28,9 +28,9 @@ The state when this doc was written, kept as the starting point the tiers were p
 |------|------|--------|
 | Movement | At writing: a straight-line beeline to `MovementTarget`, no obstacles, no collision. Since: routes from the nav mesh followed waypoint by waypoint, and agents pushed apart and out of walls and placed obstacles by the collision systems | `libs/sim/ecs/systems/MovementSystem.cpp`, `PhysicsSystem.cpp`, `CollisionSystem.cpp` |
 | Agent geometry | At writing: no radius or footprint component. Since: `AgentRadius` | ECS components |
-| Chunk streaming | 512 m chunks, load radius 2 (5×5 around camera), unload radius 4, async generation, ~4 MB tile data per chunk. At writing camera-anchored only. Since: counted holds (world-coordinates.md section 9); every mover holds, by the reach of his mesh limit (`NavigationSystem::holdRangeMeters`), the chunks within the larger of 128 m and that reach, and keeps those within the larger of 256 m and twice it | `libs/world/world/chunk/ChunkManager.{h,cpp}` |
+| Chunk streaming | 512 m chunks, load radius 2 (5×5 around camera), unload radius 4, async generation, ~4 MB tile data per chunk. At writing camera-anchored only. Since: counted holds (world-coordinates.md section 9); every mover holds, by the reach of his mesh limit (`NavFeed::holdMeters`), the chunks within the larger of 128 m and that reach, and keeps those within the larger of 256 m and twice it | `libs/world/world/chunk/ChunkManager.{h,cpp}` |
 | Terrain data | Per-tile `Surface` (Grass/Dirt/Water/Rock/...) in flat arrays per chunk; no passability or move-cost concept yet | `libs/world/world/chunk/Chunk.h` |
-| Planet graph | **The whole generated planet is resident in RAM.** `SphereGrid::neighbors(TileId)` gives hex adjacency; `PlanetSampler::sampleAt(x,y)` gives biome/elevation/water/containing-hex for any world position, loaded or not. Hex width ~4.3 km at n=256 (≈100 chunks per hex) | `libs/worldgen/worldgen/grid/SphereGrid.h`, `sampling/PlanetSampler.h` |
+| Planet graph | **The whole generated planet is resident in RAM.** `SphereGrid::neighbors(TileId)` gives hex adjacency; `world::PlanetGround` answers for any place, loaded or not (at writing, `PlanetSampler::sampleAt(x,y)`). Hex width ~4.3 km at n=256 (≈100 chunks per hex) | `libs/worldgen/worldgen/grid/SphereGrid.h`, `libs/world/world/planet/PlanetGround.h` |
 | Simulation LOD | None by distance: nothing runs less often for being far from the camera. Rates are per system, not per entity: vision every 5 frames, goal polls every 30 or 60 frames, AI decisions gated per colonist (an event, else every 0.5 s); [Main loop timing](./main-loop-timing.md) has the full list | ECS systems |
 | Spatial index | Grid hash for **placed** entities only (trees etc.), per chunk; dynamic entities have no spatial index | `libs/assets/assets/placement/SpatialIndex.h` |
 | Async | `TaskPool` (deterministic ParallelFor) + per-chunk async generation precedent | `libs/foundation/threading/TaskPool.h` |
@@ -77,7 +77,7 @@ Built lazily for loaded chunks; invalidated locally by construction edits (the s
 
 The vector-native core, proven in production by StarCraft 2 (CDT navmesh + funnel + steering, units not in the mesh) and documented end-to-end by the jdxdev RTS series:
 
-- **Inputs are exact vector geometry:** wall band polygons from the construction contract, water/terrain feature contours (each chunk's terrain polygon `navRings`, built once per chunk and clipped to its square, see [terrain-polygons-architecture.md](organic-terrain/terrain-polygons-architecture.md) D9), large static entity footprints (config-flagged). No rasterization anywhere.
+- **Inputs are exact vector geometry:** wall band polygons from the construction contract, water/terrain feature contours (each chunk's water outlines, made once with the chunk and cut at its border, see [terrain-polygons-architecture.md](organic-terrain/terrain-polygons-architecture.md)), large static entity footprints (config-flagged). No rasterization anywhere.
 - **One mesh that ends at the meshed area.** Ground is the union of movers' mesh limits, each a polygon round where a mover stands, and the mesh ends at that union's edge with no chunk borders in it; nothing is regenerated. A change patches the triangles around it ([nav-mesh-variable-resolution.md](./nav-mesh-variable-resolution.md) 4.1, 4.3, 4.4).
 - **Local dynamic updates:** construction changes retriangulate only the affected triangles (insert: retriangulate intersected set; remove: regenerate around freed constraints). This is the jdxdev design, ~50-100x faster than full rebuilds for single obstacles.
 - **Query pipeline:** triangle A* (guided by the Tier 1 heuristic) with **corridor-width filtering** (Demyen & Buro: each triangle pair knows its max passable width, so one mesh serves all agent radii; walls are measured per query against the mover's belief) → funnel with per-query portal shrinking by agent radius → line-of-sight waypoint skipping.
@@ -328,9 +328,10 @@ Each phase lands independently testable and useful.
 
 - [Building & Construction Architecture](./building-construction-architecture.md) — the obstacle/portal contract (D5) this spec consumes
 - [Building & Construction design spec](../design/game-systems/world/building-construction.md) — pathing clearance constraints
-- [Chunk Management System](./chunk-management-system.md) — streaming this spec tiles against
+- [Chunk management](./chunk-management-system.md): how the ground is made and kept
 - [World Generation Implementation](./world-generation-implementation.md) — SphereGrid, the Tier 0 graph
-- [3D to 2D Sampling](./3d-to-2d-sampling.md) — PlanetSampler, hex↔world mapping
+- [From the planet's tiles to the ground](./3d-to-2d-sampling.md): how the ground is made from the planet's tiles
+- [World Coordinates](./world-coordinates.md): places on the round planet, and the mesh on it
 - [AI Behavior](../design/game-systems/colonists/ai-behavior.md) — the decision system pathfinding serves
 - [Memory System](../design/game-systems/colonists/memory.md) — the belief source for section 5
 - [Vision Architecture](./vision-architecture.md) — belief's write path; shares the GeometryIndex perception substrate

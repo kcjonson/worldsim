@@ -726,7 +726,7 @@ namespace {
 		}
 	}
 
-	// The joins 5 000 km east and south of the origin, near the main sheet's last row, are the joins beside it, moved:
+	// The joins 1.3 km east and south of a frame's origin, in another place's frame, are the joins beside it, moved:
 	// every corner of the outline and of the closures' ground stands where it did.
 	TEST_F(WallSeamShapeTest, SeamJoinsHoldFarFromTheOrigin) {
 		static constexpr std::int64_t kFar = 1'300'000;

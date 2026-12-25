@@ -1,6 +1,5 @@
-// globe_water.glsl - the water and the shore of a chunk on the round planet, painted as tile.frag's water.glsl paints them.
-// What differs is where the numbers come from (ShorePicture.h), and that shimmer and foam change in place rather than drift,
-// because on a globe there is no one way for a pattern to drift.
+// globe_water.glsl - the water and the shore of a chunk on the round planet. The numbers come from ShorePicture.h. Shimmer and
+// foam change in place rather than drift, because on a globe there is no one way for a pattern to drift.
 
 uniform usampler2D u_shoreTiles;	 // the number of the tile in each square of 8 m, or 0xFFFF
 uniform sampler2D  u_shoreDistances; // the tiles from u_shoreFirst on, u_shoreColumns to a row

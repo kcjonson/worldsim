@@ -34,8 +34,8 @@ namespace worldview::globe {
 		constexpr double kTexturePoleMeters = 15'000.0;
 		constexpr double kWhorlMeters = 1500.0; // this near it a noise turns them, as globe_land.glsl has it
 
-		// The amounts bring an edge's shape down to a metre or two, and this adds the rest, so it is less than the whole warp of
-		// today's edges.
+		// The amounts bring an edge's shape down to a metre or two, and this adds the rest, so it is less than a ground's whole
+		// warpFineM.
 		constexpr float kWobbleShare = 0.55F;
 		constexpr int	kWobbleWaves = 3;
 		constexpr float kLongestWobbleMeters = 2.0F;
@@ -143,7 +143,7 @@ namespace worldview::globe {
 				LOG_ERROR(Renderer, "GlobeGroundRenderer: the ground's shader doesn't build");
 			} else {
 				look = GroundLook::get();
-				lookUniforms = groundLookUniforms(shader.getProgram(), "u_wetlandMudGain"); // no wider mud in wetlands here
+				lookUniforms = groundLookUniforms(shader.getProgram());
 			}
 		}
 		return shader.IsValid();
@@ -474,7 +474,7 @@ namespace worldview::globe {
 		std::vector<Chunk> out;
 		for (const auto* some : {&onCard, &next}) {
 			for (const auto& [name, textures] : *some) {
-				out.push_back({.name = name, .bytes = textures.picture->bytes(), .waterBytes = textures.picture->shore.bytes()});
+				out.push_back({.name = name, .bytes = textures.picture->bytes()});
 			}
 		}
 		return out;

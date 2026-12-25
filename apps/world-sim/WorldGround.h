@@ -57,8 +57,6 @@ namespace world_sim {
 		// had a picture of.
 		const std::vector<world::ChunkCoordinate>& inView() const { return seen; }
 		const std::vector<world::ChunkCoordinate>& drawn() const { return shown; }
-		// How many of those in view have their picture.
-		std::size_t picturesInView() const { return pictures.of(seen).size(); }
 		// What the game waits for before it starts: each chunk in view placed and with its picture, and the landing's placed.
 		struct Readiness {
 			std::size_t ready = 0;

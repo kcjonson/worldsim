@@ -31,9 +31,6 @@ inline constexpr size_t kDefaultZoomIndex = 6;  // 3.0x (displays as 100%)
 struct GroundBox {
 	glm::dvec2 low{0.0};
 	glm::dvec2 size{0.0};
-
-	/// The size of the box centred on the place this one is measured from that holds all of it.
-	[[nodiscard]] glm::dvec2 centredSize() const { return 2.0 * glm::max(-low, low + size); }
 };
 
 /// The ground on the screen: the places under its four corners, clockwise from the top left.
@@ -80,9 +77,6 @@ class WorldCamera {
 		groundTurn.setScale(static_cast<double>(kBasePixelsPerMeter * m_zoom));
 	}
 	[[nodiscard]] float zoom() const { return m_zoom; }
-
-	/// Get current zoom index in kZoomLevels
-	[[nodiscard]] size_t zoomIndex() const { return m_zoomIndex; }
 
 	/// Zoom in one step (increase zoom level index)
 	void zoomIn() {

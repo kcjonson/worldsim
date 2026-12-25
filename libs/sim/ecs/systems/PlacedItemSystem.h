@@ -39,15 +39,11 @@ namespace ecs {
 		using BlockedCallback = std::function<void(EntityID, const std::string&)>;
 		void setBlockedCallback(BlockedCallback callback) { onBlocked = std::move(callback); }
 
-		/// Use judgements made so far, for tests and the perf line: each one is a room test.
-		[[nodiscard]] std::uint64_t judgements() const { return judgementCount; }
-
 	  private:
 		PlacedItemIndex		index;
 		ColliderEntityIndex noObstacles;
 		BlockedCallback onBlocked;
 		std::uint64_t	seenEpoch = UINT64_MAX;
-		std::uint64_t	judgementCount = 0;
 	};
 
 	/// Whether `entity` is an item a colonist can't use because it has nowhere to stand (UseState::Blocked).

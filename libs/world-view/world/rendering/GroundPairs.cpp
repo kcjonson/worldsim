@@ -8,7 +8,7 @@ namespace worldview {
 
 	namespace {
 
-		/// Surface id by D13 level, 0 (Mud) to 8 (Snow).
+		/// Surface id by stack level, 0 (Mud) to 8 (Snow).
 		std::array<size_t, kLandLevels> surfacesByLevel() {
 			std::array<size_t, kLandLevels> byLevel{};
 			for (size_t id = 0; id < world::kSurfaceCount; ++id) {

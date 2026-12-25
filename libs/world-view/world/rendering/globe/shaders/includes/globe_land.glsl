@@ -1,8 +1,8 @@
 // globe_land.glsl - the land of a chunk on the round planet: which grounds are here, how two of them meet, and their textures.
 //
 // A ground is a level here, its number in world::globe::kGroundSurfaces, from the lowest (mud, 0) to the highest (snow, 8).
-// The look of an edge and of a texture is today's (docs/technical/ground-textures.md). What differs is where they come from:
-// edges from amounts on the mesh's points, and the cells that mix the textures from the globe's lattice.
+// docs/technical/ground-textures.md has the look of an edge and of a texture. The edges come from amounts on the mesh's
+// points, and the cells that mix the textures from the globe's lattice.
 
 const int  kLevels	 = 9;
 const uint kEdgeNear = 15u; // ChunkPicture.h
@@ -14,7 +14,7 @@ uniform sampler2D  u_rows;
 uniform vec4	   u_rowFrame;	// sine and cosine of the origin's latitude, metres from it to the planet's axis, 1 / radius
 uniform vec4	   u_rowStrips; // the origin's row, the first strip's metres, the last one's, and how many strips
 
-// GroundTileBank, as tile.frag has it but by level.
+// GroundTileBank, by level.
 uniform sampler2DArray u_groundTiles0;
 uniform sampler2DArray u_groundTiles1;
 uniform sampler2DArray u_groundTiles2;

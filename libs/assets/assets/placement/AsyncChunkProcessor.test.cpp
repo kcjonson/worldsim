@@ -46,7 +46,7 @@ namespace {
 			  keeper(
 				  {.chunks = grassland()->chunks(),
 				   .make = [](world::ChunkCoordinate chunk) { return grassland()->make(chunk); },
-				   .field = world::defaultSurfaceFieldParams(worldSeed),
+				   .field = world::defaultSurfaceFieldParams(),
 				   .workers = 1}
 			  ) {
 			takeAgain();
@@ -63,7 +63,7 @@ namespace {
 		[[nodiscard]] bool isPlaced() const { return keeper.isPlaced(chunk, world::globe::GroundScope::All); }
 
 		[[nodiscard]] AsyncChunkProcessor::Args with(PlacementExecutor& executor) {
-			return {.ground = keeper, .planet = grassland(), .placement = executor, .worldSeed = seed, .field = world::defaultSurfaceFieldParams(seed)};
+			return {.ground = keeper, .planet = grassland(), .placement = executor, .worldSeed = seed, .field = world::defaultSurfaceFieldParams()};
 		}
 
 		const world::ChunkCoordinate chunk = world::test::origin().chunk();

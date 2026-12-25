@@ -79,7 +79,7 @@ BiomeStage takes precipitation seasonality as an input: strong seasonality pushe
 - **Season slider (season-system.md):** temperature at an orbital position is the place's annual mean plus its sunlight anomaly at that position, shifted by `temperatureLagFraction` and scaled by the same damping. Each place's season itself stays the orbit library's `seasonAt`, which is about sunlight; this spec supplies only the temperature.
 - **Game clock and weather (game-clock.md, weather.md):** the same temperature rule for the clock's current orbit fraction, plus `precipSeasonality` and `precipPeakFraction` for how wet the season is.
 - **Landing-site rating (WOR-369):** growing season and river regime are the headline numbers ("Growing season: 40% of the year", "The river floods once a year").
-- **2D rivers and ponds:** `RiverNetwork2D` and `PondNetwork2D` read the regime to size channels and to decide whether an ephemeral bed draws as water or dry sand at the current orbit fraction.
+- **Rivers and ponds on the ground:** `PlanetWater` reads the regime to size channels and to decide whether an ephemeral bed draws as water or dry sand at the current orbit fraction.
 - **Cryosphere:** the positive-degree-day model integrates over the samples instead of the cosine.
 
 ## Out of scope

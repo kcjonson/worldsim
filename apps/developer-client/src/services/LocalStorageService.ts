@@ -16,7 +16,6 @@ interface MetricSample {
   tileRenderMs: number;
   entityRenderMs: number;
   updateMs: number;
-  tileCount: number;
   entityCount: number;
   visibleChunkCount: number;
   // Histogram

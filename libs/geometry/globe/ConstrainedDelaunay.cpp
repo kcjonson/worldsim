@@ -15,6 +15,16 @@
 #include <stdexcept>
 #include <utility>
 
+namespace geometry {
+
+	CdtWorkspace::CdtWorkspace()
+		: store(std::make_unique<Storage>()) {}
+	CdtWorkspace::~CdtWorkspace() = default;
+	CdtWorkspace::CdtWorkspace(CdtWorkspace&& other) noexcept = default;
+	CdtWorkspace& CdtWorkspace::operator=(CdtWorkspace&& other) noexcept = default;
+
+} // namespace geometry
+
 namespace geometry::globe {
 
 	namespace {
@@ -100,7 +110,7 @@ namespace geometry::globe {
 			std::vector<Int128> sizes; // of the vertices, the frame's corners last
 		};
 
-		// For places that all lie on one face of the cube, no farther apart than a flat mesh may be. It gives GlobeKind's
+		// For places that all lie on one face of the cube, near enough that its numbers fit. It gives GlobeKind's
 		// answers, as exactly, for far less work.
 		//
 		// On a face every place has one number the same, the radius or less than zero by as much. So a gap between two has a

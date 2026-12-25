@@ -1,11 +1,11 @@
 # Landing sites
 
 **Created:** 2026-11-20
-**Companions:** [3D to 2D Sampling](./3d-to-2d-sampling.md) (the landing projection), [Player Visibility](./player-visibility.md) (the landing reveal), [Landing site screen](../design/ui/screens/landing-site.md), [World generation UX](../design/features/world-generation/user-experience.md#landing-site-selection)
+**Companions:** [World Coordinates](./world-coordinates.md) (places, and the ground near a pole), [Player Visibility](./player-visibility.md) (the landing reveal), [Landing site screen](../design/ui/screens/landing-site.md), [World generation UX](../design/features/world-generation/user-experience.md#landing-site-selection)
 
 What makes a good place to start a colony, how the game finds about ten of them per planet and shows them on the world creator's globe, and how a pick on the globe (a rough area, never a coordinate) becomes the point the crew lands on.
 
-Terms: a **pick** is the lat/lon the player clicked or the marker they chose. The **landing** is the resolved point: the 2D world's origin (`landingLatDeg`/`landingLonDeg` everywhere downstream) plus the **drop**, the spawn offset from it that `PlayerVisibilitySystem::revealLanding` centres on. A **feature** is the fresh water the landing is beside, a river or a lake. **Fresh water** is a river or a lake; a coast is salt and never counts, and ponds are not counted. A drop is **clear** when it is dry land 30 m from the edge of the nearest water of any kind, within 3 m.
+Terms: a **pick** is the lat/lon the player clicked or the marker they chose. The **landing** is the resolved place, its origin (`landingLatDeg`/`landingLonDeg` in the views), and the **drop**, the place beside it that `PlayerVisibilitySystem::revealLanding` centres on. A **feature** is the fresh water the landing is beside, a river or a lake. **Fresh water** is a river or a lake; a coast is salt and never counts, and ponds are not counted. A drop is **clear** when it is dry land 30 m from the edge of the nearest water of any kind, within 3 m.
 
 ---
 
@@ -210,7 +210,7 @@ class LandingSiteSurvey {
 ## 7. Handing the landing on
 
 - `GameStartConfig::landing` (`worldgen::globe::Landing`) is the landing the game starts at.
-- `GameLoadingScene::initializeWorldSystems` builds the sampler and chunk manager at `landing.origin` and takes the drop from `landing.spawn`; it does not run the spawn search itself.
+- `GameLoadingScene::initializeWorldSystems` makes the ground round the landing and takes the drop from it; it does not run the spawn search itself.
 - `GameWorldState::landing` holds it for the game. `GameScene` reads its origin (minimap context) and its drop (`prepareLandingClearing`, `revealLanding`) from it; `revealLanding` is centred on that raw drop.
 - `DevCommandHandler`'s context carries `const worldgen::globe::Landing* landing`.
 - The bench that needs the Quick Start landing (`NavigationSystem.bench.cpp`) gets it from `bench::quickStartLanding` (`QuickStartLanding.bench.h`), which loads the planet (the file `WORLDSIM_PLANET` names, else `planets/quickstart.wsplanet` under the project root, the checkout its source file lies in) and the world asset definitions from that root, once, and runs the finder with `quickStartSiteQuery()`. A missing planet skips the bench; a planet or asset definitions that won't load, or no site, fail it with the reason.
@@ -319,7 +319,7 @@ Happy path: [scenario 27](../testing/scenarios/27-landing-sites.md).
 3. Ponds are not rated water: the planet-level code can't see them. Coast is salt and never counts.
 4. Suggested sites keep a 45 degree latitude cut on top of the bar. It holds Quick Start's landing (section 8). It is the finder's filter, not part of the bar, so the pane's Recommended badge means the four things in rule 1 and nothing about latitude.
 5. A globe pick names a rough area: "the ship is crashing, you don't have control. so the exact coordinates can get moved." The game resolves the landing for every pick and never shows it. (Kevin.)
-6. The landing origin moves to the anchor rather than the drop moving kilometres from the origin. The projection is exact at its origin, and every 2D consumer keys off the origin already.
+6. The landing origin moves to the anchor rather than the drop moving kilometres from the origin. The search looks 200 m round its origin, and dev coordinates are measured from it.
 7. A site is fresh-water only when the spawn search found the water. Tile flags promise a river on the tile or a neighbour, which can be kilometres off.
 8. A pick resolves on the worker, not inside the click: a spawn search is long enough to drop frames on its own, and a resolution runs one for each anchor it tries.
 9. The lake anchor finds the tile edge by bisection on the grid's own lookup. The centres' midpoint is on the edge only at fine resolutions (13 m off at n=256, 209 m at n=64).

@@ -116,7 +116,7 @@ namespace assets::globe::test_support {
 			: round(planet),
 			  biomes(std::move(made)),
 			  allChunks(planet),
-			  field(world::defaultSurfaceFieldParams(biomes.world().params.seed)) {
+			  field(world::defaultSurfaceFieldParams()) {
 			PlacementExecutor executor(AssetRegistry::Get());
 			executor.initialize();
 			spawnOrder = executor.getSpawnOrder();

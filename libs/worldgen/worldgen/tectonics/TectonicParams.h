@@ -139,7 +139,7 @@ inline constexpr int kCollisionThickenRings = 3;
 // Recent-suture DATE band: rings out to here get orogenyMyr = now (a "young, active" orogen)
 // while still on an active CC boundary, gated on the coverage floor. One ring wider than the
 // thicken band: the recent-suture flag drives the rift-path bias (rifts re-open recent
-// sutures, kRiftSutureBias), so band width is a sensitive lever on the shortening-heavy seed's
+// sutures), so band width is a sensitive lever on the shortening-heavy seed's
 // rift trajectory (a 2-ring band fragments its continents and drains continental area past the
 // +/-10% budget). Keeping this band separate from the thicken band lets the thicken band shrink
 // (narrower belts) without moving the rift dynamics. The age GRADIENT (margins young, merged
@@ -314,10 +314,6 @@ inline constexpr double kRiftDeficitProb = 0.035; // added per missing plate
 // A plate is only riftable if its area exceeds this multiple of the mean alive
 // plate area (only big plates split; avoids shattering small fragments).
 inline constexpr double kRiftMinAreaFactor = 1.5;
-// Rift split-path cost: base + noise - sutureBias * recentOrogeny. Higher bias =
-// rifts re-open old sutures more strongly. (Wilson: rifts preferentially reactivate
-// inherited weaknesses, Buiter & Torsvik 2014.)
-inline constexpr float kRiftSutureBias = 4.0f;
 inline constexpr float kRiftPathNoise  = 0.6f; // noise amplitude on path cost
 // Orogeny age (Myr) under which a suture counts as "recent" for rift bias.
 inline constexpr int32_t kRiftSutureRecentMyr = 600;

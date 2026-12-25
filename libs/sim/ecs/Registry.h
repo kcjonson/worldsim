@@ -44,7 +44,6 @@ public:
             entity = makeEntityID(index, 1);
         }
 
-        livingCount++;
         return entity;
     }
 
@@ -64,7 +63,6 @@ public:
         // Increment generation to invalidate existing handles
         generations[index]++;
         freeList.push(index);
-        livingCount--;
     }
 
     /// Check if an entity is still alive
@@ -144,11 +142,6 @@ public:
         return static_cast<const ComponentPool<T>*>(it->second.get());
     }
 
-    /// Get the number of living entities
-    [[nodiscard]] size_t getLivingCount() const {
-        return livingCount;
-    }
-
 private:
     template <typename T>
     ComponentPool<T>& getOrCreatePool() {
@@ -165,7 +158,6 @@ private:
 
     std::vector<uint32_t> generations;  // Generation counter per entity index
     std::queue<uint32_t> freeList;      // Recycled entity indices
-    size_t livingCount = 0;
 
     std::unordered_map<std::type_index, std::unique_ptr<IComponentPool>> pools;
 };
