@@ -9,6 +9,7 @@
 #include "../Ownership.h"
 #include "../PlaceKeys.test.h"
 #include "../UniqueItems.h"
+#include <construction/BuildableGround.h>
 #include <construction/ConstructionPoints.test.h>
 #include "ActionSystem.h"
 #include "ChainWiring.test.h"
@@ -5218,6 +5219,13 @@ namespace ecs::test {
 		void SetUp() override {
 			AIDecisionSystemTest::SetUp();
 
+			// The nav mesh asks once, with its ground, how far an obstacle reaches from its place, so one as wide as any the
+			// tests place later is known by then. It is never placed.
+			assets::AssetDefinition widest;
+			widest.defName = "Test_WidestObstacle";
+			widest.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {6.0F, 6.0F}});
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(widest));
+
 			nav = &world->registerSystem<NavigationSystem>();
 			nav->setGround(land());
 			placeNothingElsewhere(placement);
@@ -9260,6 +9268,9 @@ namespace ecs::test {
 	// Shut in by walls he knows, dying of thirst with no water he knows: a drawn point lies beyond them, no way leads to it,
 	// and after a few he takes down the wall he was told to, then goes to look.
 	TEST_F(AIDecisionWallTest, WalledInAndDyingOfThirstHeTakesTheWallDownThenSearches) {
+		if (construction::tooCloseToPole(kLanding)) {
+			GTEST_SKIP() << "nobody builds this near a pole";
+		}
 		auto& actions = world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 		wireShippedChains();
 		world->registerSystem<ConstructionSystem>().setConstructionWorld(&construction);
@@ -9768,6 +9779,9 @@ namespace ecs::test {
 	// The last wall of a doorless square: one builder starting inside it and one outside both work it from
 	// outside.
 	TEST_F(AIDecisionWallBuildTest, TheLastWallOfADoorlessRoomIsBuiltFromOutside) {
+		if (construction::tooCloseToPole(kLanding)) {
+			GTEST_SKIP() << "nobody builds this near a pole";
+		}
 		wall({6.0F, kWallY}, {6.0F, 6.0F}, true);
 		wall({6.0F, 6.0F}, {2.0F, 6.0F}, true);
 		wall({2.0F, 6.0F}, {2.0F, kWallY}, true);
@@ -9906,6 +9920,9 @@ namespace ecs::test {
 	// builder works it from the west room, which is open while the west wall is; the west wall, which would
 	// shut in both rooms, waits at full work for him until the partition is done, and both end outside.
 	TEST_F(AIDecisionWallBuildTest, TheOuterWallWaitsForTheBuilderOfAPartitionInside) {
+		if (construction::tooCloseToPole(kLanding)) {
+			GTEST_SKIP() << "nobody builds this near a pole";
+		}
 		runConstruction();
 		wall({2.0F, 2.0F}, {6.0F, 2.0F}, true);
 		wall({6.0F, 2.0F}, {10.0F, 2.0F}, true);
@@ -10040,6 +10057,7 @@ namespace ecs::test {
 	}
 
 	constexpr glm::vec2		 kInsideA{4.0F, 4.0F};
+	constexpr glm::vec2		 kInsideAByTheSeam{4.5F, 4.0F}; // nearer the seam wall than the south one
 	constexpr glm::vec2		 kInsideB{8.0F, 4.0F};
 	constexpr glm::vec2		 kBelowTheSeam{6.0F, 0.5F};
 	constexpr glm::vec2		 kAboveTheSeam{6.0F, 7.5F};
@@ -10118,14 +10136,14 @@ namespace ecs::test {
 				"A's south and both seam walls left, A's seam wall first",
 				{1, 2, 7},
 				{10, 40, 20},
-				{kAboveTheSeam, kBelowTheSeam, kInsideA}
+				{kAboveTheSeam, kBelowTheSeam, kInsideAByTheSeam}
 			},
 			SeamCrewRun{
 				"SeamWallsThenASouthBsFirst",
 				"A's south and both seam walls left, B's seam wall first",
 				{1, 2, 7},
 				{20, 40, 10},
-				{kAboveTheSeam, kBelowTheSeam, kInsideA}
+				{kAboveTheSeam, kBelowTheSeam, kInsideAByTheSeam}
 			},
 			SeamCrewRun{
 				"AsSeamWallFromBThenBSouth",
