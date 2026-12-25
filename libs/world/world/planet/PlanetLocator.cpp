@@ -13,7 +13,7 @@ namespace world {
 
 	worldgen::LatLon PlanetLocator::latLonAt(WorldPoint point) const {
 		// The short way round from the sheet's zero; the mapping takes longitude past the seam back into range.
-		const glm::dvec2 fromZero = offsetExact(WorldPoint{}, point);
+		const glm::dvec2 fromZero = offsetExact(WorldPoint::fromMillimeters(Sheet::Main, {0, 0}), point);
 		return mapping.toLatLon(fromZero.x, fromZero.y);
 	}
 

@@ -366,6 +366,7 @@ namespace ecs::test {
 				GoalTask site;
 				site.type = GoalType::Build;
 				site.owner = GoalOwner::ConstructionGoalSystem;
+				site.destinationPosition = kLanding;
 				const uint64_t	  root = GoalTaskRegistry::Get().createGoal(std::move(site));
 				const RegionThing thing{
 					.kind = ecs::testing::shippedEntries().findMark("chop"),
@@ -847,6 +848,7 @@ namespace ecs::test {
 		GoalTask site;
 		site.type = GoalType::Build;
 		site.owner = GoalOwner::ConstructionGoalSystem;
+		site.destinationPosition = kLanding;
 		const uint64_t root = GoalTaskRegistry::Get().createGoal(std::move(site));
 		marks->registry().keepRegion(
 			MarkRegion{.owner = world->createEntity(), .rootGoalId = root, .footprint = rectangleFootprint({0.0F, 0.0F}, {60.0F, 60.0F})},

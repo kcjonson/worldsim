@@ -15,6 +15,7 @@ namespace world {
 
 		constexpr int			kSheetShift = 62;
 		constexpr std::uint64_t kDistanceMask = (std::uint64_t{1} << kSheetShift) - 1;
+		constexpr std::uint64_t kNowhere = std::uint64_t{3} << kSheetShift; // a sheet there isn't
 
 		std::int64_t packSheetIntoY(Sheet sheet, std::int64_t yNanometers) {
 			const std::uint64_t sheetBits = static_cast<std::uint64_t>(sheet) << kSheetShift;
@@ -29,7 +30,8 @@ namespace world {
 
 	} // namespace
 
-	WorldPoint::WorldPoint() = default;
+	WorldPoint::WorldPoint()
+		: yNanometers(static_cast<std::int64_t>(kNowhere)) {}
 
 	WorldPoint::WorldPoint(ChunkCoordinate chunk, glm::dvec2 metersFromCorner)
 		: WorldPoint(fromCorner(chunk, metersFromCorner)) {}
@@ -74,6 +76,7 @@ namespace world {
 	}
 
 	WorldPoint::Nanometers WorldPoint::difference(const WorldGrid& grid, WorldPoint from, WorldPoint to) {
+		assert(from.isSomewhere() && to.isSomewhere() && "a point that is nowhere was measured");
 		assert(from.sheet() == to.sheet() && "crossing sheets needs WorldGrid::across, which arrives with the caps");
 		const Nanometers  start = from.nanometers();
 		const Nanometers  end = to.nanometers();
@@ -100,21 +103,31 @@ namespace world {
 		return onSheet(sheet(), {.x = place.x + step.x, .y = place.y + step.y});
 	}
 
+	bool WorldPoint::isSomewhere() const {
+		return static_cast<std::uint64_t>(yNanometers) != kNowhere;
+	}
+
 	Sheet WorldPoint::sheet() const {
+		if (!isSomewhere()) {
+			return Sheet::Main;
+		}
 		return static_cast<Sheet>(static_cast<std::uint64_t>(yNanometers) >> kSheetShift);
 	}
 
 	ChunkCoordinate WorldPoint::chunk() const {
+		assert(isSomewhere() && "nowhere is in no chunk");
 		const Nanometers place = nanometers();
 		return {sheet(), static_cast<std::int32_t>(floorDivide(place.x, kPerChunk)), static_cast<std::int32_t>(floorDivide(place.y, kPerChunk))};
 	}
 
 	glm::dvec2 WorldPoint::metersFromCorner() const {
+		assert(isSomewhere() && "nowhere is in no chunk");
 		const Nanometers place = nanometers();
 		return {toMeters(floorModulo(place.x, kPerChunk)), toMeters(floorModulo(place.y, kPerChunk))};
 	}
 
 	geometry::Vec2i64 WorldPoint::millimeters() const {
+		assert(isSomewhere() && "nowhere has no millimetres");
 		const Nanometers  place = nanometers();
 		const SheetExtent extent = WorldGrid::active().extent(sheet());
 		// x is reduced in nanometres, and one within half a millimetre below the width rounds up onto it: reduced

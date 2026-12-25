@@ -45,7 +45,6 @@ namespace ecs {
 			return wanted > held ? wanted - held : 0U;
 		}
 
-		[[nodiscard]] world::WorldPoint placeOf(const World& world, EntityID station) { return world.getComponent<Location>(station)->point; }
 	} // namespace
 
 	CraftMaterials::CraftMaterials(World& ecsWorld)

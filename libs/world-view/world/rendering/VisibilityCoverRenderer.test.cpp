@@ -64,7 +64,7 @@ namespace {
 	constexpr float kPixelsPerMeter = 8.0F;
 
 	// Places in these tests are metres from the landing.
-	const world::WorldPoint kLanding{};
+	const world::WorldPoint kLanding = world::test::earthOrigin();
 
 	// Triangles a metre wide along a row of one seen-box cell, from `origin`, wrapping back every 400 m so they stay in it.
 	std::vector<vision::SeenArea::Triangle> triangleStrip(std::size_t count, Vec2i64 origin = {0, 0}) {
@@ -733,7 +733,7 @@ TEST_F(VisibilityCoverTest, TheBrightShapeIsSeenAndTheSeenEdgeFadesInside) {
 	frame();
 	ASSERT_EQ(cover->colonists().size(), 1U);
 	for (const Vec2i64& vertex : *cover->colonists()[0].bright) {
-		EXPECT_TRUE(visibility.isSeen(nav::sheetPoint(world::WorldPoint{}.sheet(), vertex)));
+		EXPECT_TRUE(visibility.isSeen(nav::sheetPoint(world::Sheet::Main, vertex)));
 	}
 
 	camera.setCenter(kLanding + glm::vec2(140.0F, 0.0F));

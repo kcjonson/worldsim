@@ -12,7 +12,6 @@
 #include <format>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
-#include <ecs/components/Location.h>
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Mood.h>
@@ -24,6 +23,7 @@
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
 
+#include <ecs/EntityPosition.h>
 #include <ecs/InventoryMass.h>
 
 #include <algorithm>
@@ -352,9 +352,8 @@ namespace world_sim {
 
 		memoryData.sightRadius = memory->sightRadius;
 
-		// Each remembered place is shown as metres east and south of where the colonist stands.
-		const auto*				standing = world.getComponent<ecs::Location>(colonistId);
-		const world::WorldPoint here = standing != nullptr ? standing->point : world::WorldPoint{};
+		// Each remembered place is shown by how far it is from the colonist, and which way.
+		const world::WorldPoint here = ecs::placeOf(world, colonistId);
 
 		auto& assetRegistry = assets::AssetRegistry::Get();
 
@@ -446,9 +445,8 @@ namespace world_sim {
 		tasksStale = false;
 
 		// Places and distances are from where the colonist stands.
-		const auto*									 standing = world.getComponent<ecs::Location>(colonistId);
 		std::vector<adapters::GlobalTaskDisplayData> rows =
-			adapters::getKnownTasks(world, claimIndex, colonistId, standing != nullptr ? standing->point : world::WorldPoint{});
+			adapters::getKnownTasks(world, claimIndex, colonistId, ecs::placeOf(world, colonistId));
 		adapters::sortTasksForDisplay(rows);
 		const bool changed = !std::ranges::equal(rows, tasksData.tasks, [](const auto& now, const auto& before) {
 			return now.id == before.id && now.status == before.status && now.statusDetail == before.statusDetail;

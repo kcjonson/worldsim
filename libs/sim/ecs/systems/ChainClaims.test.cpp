@@ -8511,7 +8511,7 @@ namespace ecs::test {
 		const std::uint64_t asked = nav->routeStats().requests;
 		for (int tick = 0; tick < 50; ++tick) {
 			world->update(kTick);
-			EXPECT_NE(world::offset(kLanding, getTask(colonist)->workTarget()), inTheGap) << "tick " << tick;
+			EXPECT_NE(getTask(colonist)->workTarget(), kLanding + inTheGap) << "tick " << tick;
 		}
 		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 5U);
 		EXPECT_LE(nav->routeStats().requests - asked, 10U) << "routes asked for food he cannot stand beside";

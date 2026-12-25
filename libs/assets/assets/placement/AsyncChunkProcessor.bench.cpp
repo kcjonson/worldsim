@@ -31,7 +31,7 @@ namespace {
 	void runUpkeep(benchmark::State& state, bool withManagerUpdate) {
 		const world::WorldGrid::Scope grid{world::test::earthSheet()};
 		const auto					  radius = static_cast<int32_t>(state.range(0));
-		const world::WorldPoint		  camera = world::WorldPoint{} + kCamera;
+		const world::WorldPoint		  camera = world::test::origin() + kCamera;
 		world::ChunkManager			  chunks(std::make_unique<world::SyntheticWorldSampler>(kSeed, world::SyntheticMap{}));
 		chunks.setLoadRadius(radius);
 		chunks.setUnloadRadius(radius);

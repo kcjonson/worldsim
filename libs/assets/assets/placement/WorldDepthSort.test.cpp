@@ -18,6 +18,7 @@
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
 #include <world/coordinates/WorldGrid.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include <algorithm>
 #include <filesystem>
@@ -45,7 +46,7 @@ namespace assets {
 
 		// The landing in a render frame: these tests measure their actors and their expected bounds from it.
 		glm::vec2 landingIn(const RenderFrame& frame) {
-			return frame.meters(world::WorldPoint{});
+			return frame.meters(world::test::origin());
 		}
 
 		// What the camera's 800 x 600 view shows at 16 px a metre, padded by `margin`, in metres from the landing.
@@ -181,7 +182,8 @@ namespace assets {
 	// The gather's padding: the largest template reach, never under the 2 m every path had before
 	// reach-based margins, so a wide short template still gathers with no tall one loaded.
 	TEST(WorldDepthSort, VisibleBoundsPadByAtLeastTwoMetersAndByAWiderReach) {
-		const world::WorldCamera camera;
+		world::WorldCamera camera;
+		camera.setCenter(world::test::origin());
 		const VisibleBounds		 base  = visibleFromLanding(camera, 0.0F);
 		const auto				 padOf = [&](float reachMeters) {
 			 const VisibleBounds vis = visibleFromLanding(camera, entityCullMarginMeters(reachMeters));
@@ -213,7 +215,7 @@ namespace assets {
 			for (const auto& [position, anchorY] : statics) {
 				PlacedEntity entity;
 				entity.defName = "Tree";
-				const world::WorldPoint point = world::WorldPoint{} + position;
+				const world::WorldPoint point = world::test::origin() + position;
 				EXPECT_EQ(point.chunk(), coord) << "a static stands in the chunk whose index holds it";
 				entity.offset = ChunkOffset::of(point);
 				entity.anchorRise = anchorY - position.y;
@@ -223,7 +225,7 @@ namespace assets {
 			}
 			PlacedEntity shortFlora;
 			shortFlora.defName = "Bush";
-			shortFlora.offset = ChunkOffset::of(world::WorldPoint{} + statics.front().first);
+			shortFlora.offset = ChunkOffset::of(world::test::origin() + statics.front().first);
 			shortFlora.templateId = nextStaticId++;
 			index.insert(shortFlora);
 			AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
@@ -256,21 +258,21 @@ namespace assets {
 		};
 		// A static's position from the landing and depth key, as the stream's items carry them.
 		const auto landingPositionOf = [](world::ChunkCoordinate chunk, const PlacedEntity& entity) {
-			return world::offset(world::WorldPoint{}, entity.point(world::WorldGrid::active(), chunk));
+			return world::offset(world::test::origin(), entity.point(world::WorldGrid::active(), chunk));
 		};
 		const auto landingAnchorOf = [&](world::ChunkCoordinate chunk, const PlacedEntity& entity) {
 			return landingPositionOf(chunk, entity).y + entity.anchorRise;
 		};
 
 		world::WorldCamera camera;
-		camera.setCenter(world::WorldPoint{} + glm::vec2(0.0F, 0.0F));
+		camera.setCenter(world::test::origin() + glm::vec2(0.0F, 0.0F));
 		const DrawBound			everywhere = DrawBound::everywhere();
 
 		const auto expected = [&]() {
 			const VisibleBounds vis = visibleFromLanding(camera, entityCullMarginMeters(AssetRegistry::Get().maxReachMeters()));
 			std::vector<world::ChunkCoordinate> order(placedChunks.begin(), placedChunks.end());
 			std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.row() != b.row() ? a.row() < b.row() : a.column() < b.column(); });
-			const world::WorldPoint low = world::WorldPoint{} + glm::vec2{vis.minX, vis.minY};
+			const world::WorldPoint low = world::test::origin() + glm::vec2{vis.minX, vis.minY};
 			const glm::vec2			size{vis.maxX - vis.minX, vis.maxY - vis.minY};
 			std::vector<std::pair<float, uint32_t>> entities;
 			for (const auto& coord : order) {
@@ -371,7 +373,7 @@ namespace assets {
 
 		// A camera move into another chunk moves the frame, not the statics: each is the same upright as before.
 		const auto beforeMove = uprightsOf(out);
-		camera.setCenter(world::WorldPoint{} + glm::vec2(-10.0F, -10.0F));
+		camera.setCenter(world::test::origin() + glm::vec2(-10.0F, -10.0F));
 		gatherFrame();
 		ASSERT_NE(RenderFrame(camera, 800, 600, 16.0F).anchor(), (world::ChunkCoordinate{world::Sheet::Main, 0, 0}));
 		EXPECT_EQ(entitiesOf(out), expected());
@@ -381,9 +383,9 @@ namespace assets {
 				EXPECT_EQ(upright, before->second);
 			}
 		}
-		camera.setCenter(world::WorldPoint{} + glm::vec2(0.0F, 0.0F));
+		camera.setCenter(world::test::origin() + glm::vec2(0.0F, 0.0F));
 
-		ASSERT_TRUE(executor.removeEntity({world::Sheet::Main, 0, 0}, world::WorldPoint{} + glm::vec2{9.0F, 1.0F}, "Tree"));
+		ASSERT_TRUE(executor.removeEntity({world::Sheet::Main, 0, 0}, world::test::origin() + glm::vec2{9.0F, 1.0F}, "Tree"));
 		gatherFrame();
 		EXPECT_EQ(out.size(), 11U);
 		EXPECT_EQ(entitiesOf(out), expected());
@@ -399,16 +401,16 @@ namespace assets {
 		EXPECT_EQ(entitiesOf(out), expected());
 
 		// Moving the camera culls the same statics differently, then changes which chunks reach the view.
-		camera.setCenter(world::WorldPoint{} + glm::vec2(10.0F, 0.0F));
+		camera.setCenter(world::test::origin() + glm::vec2(10.0F, 0.0F));
 		gatherFrame();
 		EXPECT_EQ(entitiesOf(out), expected());
-		camera.setCenter(world::WorldPoint{} + glm::vec2(-390.0F, 0.0F));
+		camera.setCenter(world::test::origin() + glm::vec2(-390.0F, 0.0F));
 		placedChunks.erase(west);
 		addChunk(west, {{{-4.0F, 3.0F}, 7.0F}, {{-400.0F, 3.0F}, 2.0F}});
 		gatherFrame();
 		EXPECT_EQ(out.size(), 1U);
 		EXPECT_EQ(entitiesOf(out), expected());
-		camera.setCenter(world::WorldPoint{} + glm::vec2(0.0F, 0.0F));
+		camera.setCenter(world::test::origin() + glm::vec2(0.0F, 0.0F));
 		gatherFrame();
 		EXPECT_EQ(entitiesOf(out), expected());
 	}
@@ -425,7 +427,7 @@ namespace assets {
 			for (int column = 0; column < 6; ++column) {
 				PlacedEntity tree;
 				tree.defName = "Tree";
-				tree.offset = ChunkOffset::of(world::WorldPoint{} + glm::dvec2(100.0 + column * 2.0, 100.0 + (column == 5 ? 3 : row) * 2.0));
+				tree.offset = ChunkOffset::of(world::test::origin() + glm::dvec2(100.0 + column * 2.0, 100.0 + (column == 5 ? 3 : row) * 2.0));
 				tree.anchorRise = 0.5F;
 				tree.isTallOccluder = true;
 				tree.templateId = nextId++;
@@ -438,7 +440,7 @@ namespace assets {
 		executor.storeChunkResult(std::move(result));
 
 		world::WorldCamera camera;
-		camera.setCenter(world::WorldPoint{} + glm::dvec2(105.0, 105.0));
+		camera.setCenter(world::test::origin() + glm::dvec2(105.0, 105.0));
 		const std::vector<EntitySprite>	   actors;
 		const std::vector<world::ChunkCoordinate> viewChunks{coord};
 		WorldDepthGather				   gather;
@@ -483,7 +485,7 @@ namespace assets {
 		for (const float anchorY : {1.0F, 2.0F, 5.0F}) {
 			PlacedEntity entity;
 			entity.defName = "Tree";
-			entity.offset = ChunkOffset::of(world::WorldPoint{} + glm::vec2{1.0F, anchorY});
+			entity.offset = ChunkOffset::of(world::test::origin() + glm::vec2{1.0F, anchorY});
 			entity.isTallOccluder = true;
 			index.insert(entity);
 		}
@@ -509,7 +511,7 @@ namespace assets {
 		const std::vector<WallStretch> stretches{{std::span<const Upright>(wall), {0.0F, 0.0F}}, {}};
 
 		world::WorldCamera camera;
-		camera.setCenter(world::WorldPoint{} + glm::vec2(0.0F, 0.0F));
+		camera.setCenter(world::test::origin() + glm::vec2(0.0F, 0.0F));
 		const DrawBound		everywhere = DrawBound::everywhere();
 		const RenderFrame ctxFrame(camera, 8000, 6000, 16.0F);
 		const DrawBound ctxBound = everywhere.shifted(landingIn(ctxFrame).x, landingIn(ctxFrame).y);
@@ -538,7 +540,7 @@ namespace assets {
 		for (const auto& [position, anchorY] : std::vector<std::pair<glm::vec2, float>>{{{2.0F, 2.0F}, 2.0F}, {{1.0F, 4.0F}, 4.0F}, {{20.0F, 2.0F}, 1.0F}}) {
 			PlacedEntity entity;
 			entity.defName = "Tree";
-			entity.offset = ChunkOffset::of(world::WorldPoint{} + position);
+			entity.offset = ChunkOffset::of(world::test::origin() + position);
 			entity.anchorRise = anchorY - position.y;
 			entity.isTallOccluder = true;
 			index.insert(entity);
@@ -556,7 +558,7 @@ namespace assets {
 		actors[1].anchorY = 3.0F;
 
 		world::WorldCamera camera;
-		camera.setCenter(world::WorldPoint{} + glm::vec2(0.0F, 0.0F));
+		camera.setCenter(world::test::origin() + glm::vec2(0.0F, 0.0F));
 		const float reach = entityCullMarginMeters(AssetRegistry::Get().maxReachMeters());
 		DrawBound	seen;
 		seen.add({0.0F, 5.0F, 0.0F, 5.0F});
@@ -659,7 +661,7 @@ namespace assets {
 	// At 270 degrees the chimney stands at the north end and its top reaches 2.59 m north of the pivot: an item 2.5 m
 	// below the view's bottom edge still draws into the view, and is gathered.
 	TEST_F(PartsGatherTest, ATurnedItemJustOutsideTheViewIsGathered) {
-		camera.setCenter(world::WorldPoint{} + glm::vec2(0.0F, 0.0F));
+		camera.setCenter(world::test::origin() + glm::vec2(0.0F, 0.0F));
 		const VisibleBounds view = visibleFromLanding(camera, 0.0F);
 		const float			reach = AssetRegistry::Get().maxReachMeters();
 		ASSERT_GT(reach, 2.5F);
@@ -677,7 +679,7 @@ namespace assets {
 
 	// The planner is sized from the strips in the stream: kept layouts the view doesn't hold add nothing.
 	TEST_F(PartsGatherTest, TheStripCountIsTheStreamsWhateverTheRegistryKeeps) {
-		camera.setCenter(world::WorldPoint{} + glm::vec2(0.0F, 0.0F));
+		camera.setCenter(world::test::origin() + glm::vec2(0.0F, 0.0F));
 		addItem({0.0F, 0.0F}, 45.0);
 		const uint32_t withOneLayout = gathered();
 		EXPECT_EQ(withOneLayout, actors.size());

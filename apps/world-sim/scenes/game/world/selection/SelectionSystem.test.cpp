@@ -47,6 +47,7 @@
 #include <variant>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 namespace {
 
@@ -703,7 +704,7 @@ TEST_F(SelectionFigureTest, InATurnedViewAFigureStillStandsUpTheScreen) {
 	for (const double viewDegrees : {5.0, 45.0, 90.0, 180.0}) {
 		SCOPED_TRACE(viewDegrees);
 		seen.camera.setTurn(viewDegrees * std::numbers::pi / 180.0);
-		render.setOrigin(world::WorldPoint{}.chunk(), seen.camera.ground());
+		render.setOrigin(world::test::chunkAt(0, 0), seen.camera.ground());
 		seen.world.update(0.016F);
 		const world::ViewTurn view(seen.camera.turn());
 		EXPECT_TRUE(clickSelectsHim(kStands + view.toGround(glm::vec2{0.0F, -0.62F}))) << "his head";

@@ -1,4 +1,5 @@
 #include "scenes/game/dev/CameraCommand.h"
+#include "scenes/game/dev/DevCoordinate.h"
 
 #include <ecs/LandingPoints.test.h>
 
@@ -8,6 +9,11 @@
 #include <string>
 
 namespace {
+
+	class CameraCommandTest : public ::testing::Test {
+	  protected:
+		const world_sim::DevLanding landing{ecs::test::kLanding};
+	};
 
 	using Params = std::map<std::string, std::string>;
 
@@ -24,7 +30,7 @@ namespace {
 
 } // namespace
 
-TEST(CameraCommand, PositionAndZoom) {
+TEST_F(CameraCommandTest, PositionAndZoom) {
 	std::string error;
 	const auto	command = parse({{"x", "256"}, {"y", "-12.5"}, {"zoom", "3"}}, error);
 	ASSERT_TRUE(command.has_value());
@@ -34,7 +40,7 @@ TEST(CameraCommand, PositionAndZoom) {
 	EXPECT_FALSE(command->hasPan);
 }
 
-TEST(CameraCommand, TheTurnAndTheRedrawTurnComeAloneOrTogether) {
+TEST_F(CameraCommandTest, TheTurnAndTheRedrawTurnComeAloneOrTogether) {
 	std::string error;
 	const auto	turned = parse({{"turn", "-17.5"}}, error);
 	ASSERT_TRUE(turned.has_value()) << error;
@@ -47,7 +53,7 @@ TEST(CameraCommand, TheTurnAndTheRedrawTurnComeAloneOrTogether) {
 	EXPECT_EQ(both->latitudeDegrees, 89.5);
 }
 
-TEST(CameraCommand, PanIsClampedAndTheMissingAxisIsZero) {
+TEST_F(CameraCommandTest, PanIsClampedAndTheMissingAxisIsZero) {
 	std::string error;
 	const auto	command = parse({{"panx", "4"}}, error);
 	ASSERT_TRUE(command.has_value());
@@ -63,7 +69,7 @@ TEST(CameraCommand, PanIsClampedAndTheMissingAxisIsZero) {
 	EXPECT_FLOAT_EQ(stop->panY, -0.5F);
 }
 
-TEST(CameraCommand, MalformedValuesAreRefused) {
+TEST_F(CameraCommandTest, MalformedValuesAreRefused) {
 	for (const Params& params : {
 			 Params{{"x", "1"}},
 			 Params{{"y", "1"}},
@@ -82,7 +88,7 @@ TEST(CameraCommand, MalformedValuesAreRefused) {
 	}
 }
 
-TEST(CameraCommand, NothingToDoIsRefused) {
+TEST_F(CameraCommandTest, NothingToDoIsRefused) {
 	std::string error;
 	EXPECT_FALSE(parse({}, error).has_value());
 	EXPECT_EQ(error, kNothing);
@@ -90,7 +96,7 @@ TEST(CameraCommand, NothingToDoIsRefused) {
 	EXPECT_EQ(error, kNothing);
 }
 
-TEST(CameraCommand, AnAnchorIsWhatXAndYAreMeasuredFrom) {
+TEST_F(CameraCommandTest, AnAnchorIsWhatXAndYAreMeasuredFrom) {
 	std::string error;
 	const auto	onEntity = parse({{"anchor", "entity:9"}}, error);
 	ASSERT_TRUE(onEntity.has_value()) << error;

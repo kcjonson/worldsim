@@ -14,6 +14,7 @@
 #include <construction/FloorShape.h>
 #include <construction/StructureFrame.h>
 #include <world/camera/WorldCamera.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
@@ -180,6 +181,7 @@ TEST_F(TurnedShapesTest, ATurnedViewsWallsAreThoseOfAHouseBuiltTurned) {
 			build(turned, turn);
 			const auto drawn = [&](const construction::ConstructionWorld& world, std::uint32_t turnQuanta, worldview::WallViews& views) {
 				world::WorldCamera camera;
+				camera.setCenter(world::test::origin());
 				camera.setRedrawTurn(0.0);
 				camera.setTurn(static_cast<double>(assets::turnRadiansFromQuanta(turnQuanta)));
 				const assets::RenderFrame frame(camera, 1600, 1200, 8.0F);

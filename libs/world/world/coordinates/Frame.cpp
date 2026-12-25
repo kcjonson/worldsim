@@ -26,7 +26,7 @@ namespace world {
 	}
 
 	bool Frame::reaches(WorldPoint point) const {
-		if (point.sheet() != anchor.sheet()) {
+		if (!anchor.isSomewhere() || point.sheet() != anchor.sheet()) {
 			return false;
 		}
 		const WorldPoint::Nanometers gap = WorldPoint::difference(anchor, point);

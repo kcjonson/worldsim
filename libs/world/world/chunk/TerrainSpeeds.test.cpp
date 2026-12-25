@@ -36,7 +36,7 @@ namespace world {
 		const worldgen::PondNetwork2D::Pond pond{.cx = 200.0, .cy = 200.0, .radius = 15.0F, .phaseA = 0.0F, .phaseB = 0.0F, .depth = 120};
 		ChunkManager						chunks(std::make_unique<SyntheticWorldSampler>(7U, SyntheticMap{.pond = pond}));
 		chunks.setLoadRadius(0);
-		chunks.update(world::WorldPoint{} + glm::vec2(200.0F, 200.0F));
+		chunks.update(world::test::origin() + glm::vec2(200.0F, 200.0F));
 		chunks.finishPendingGeneration();
 		const Chunk* chunk = chunks.getChunk({Sheet::Main, 0, 0});
 		ASSERT_NE(chunk, nullptr);
@@ -73,7 +73,7 @@ namespace world {
 		}
 		EXPECT_TRUE(landOnWaterTile.has_value()) << "a point on the land side of the waterline on a Water tile";
 		EXPECT_TRUE(waterOnLandTile.has_value()) << "a point inside the waterline on a land tile";
-		EXPECT_EQ(terrain.speedModifierAt(WorldPoint{} + glm::vec2(200.0F, 200.0F)), kWading) << "the pond's middle";
+		EXPECT_EQ(terrain.speedModifierAt(test::origin() + glm::vec2(200.0F, 200.0F)), kWading) << "the pond's middle";
 	}
 
 	// Nowhere a chunk is ready, the ground is no slower than a floor of modifier 1.
@@ -81,7 +81,7 @@ namespace world {
 		const WorldGrid::Scope grid{test::earthSheet()};
 		ChunkManager		chunks(std::make_unique<SyntheticWorldSampler>(7U, SyntheticMap{}));
 		const TerrainSpeeds terrain(chunks, distinctModifiers(), kWading);
-		EXPECT_EQ(terrain.speedModifierAt(WorldPoint{} + glm::vec2(10.0F, 10.0F)), 1.0F);
+		EXPECT_EQ(terrain.speedModifierAt(test::origin() + glm::vec2(10.0F, 10.0F)), 1.0F);
 	}
 
 } // namespace world

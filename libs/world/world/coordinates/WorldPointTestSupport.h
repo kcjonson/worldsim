@@ -63,6 +63,11 @@ namespace world::test {
 		return WorldPoint::fromCorner(chunk);
 	}
 
+	// The test origin itself, for a constant made before any grid is installed.
+	inline WorldPoint earthOrigin() {
+		return WorldPoint::fromCorner(earthSheet(), chunkAt(0, 0));
+	}
+
 	// `center` and the chunks as far as so many east and west, and north and south, of it, north to south and each row
 	// west to east; past the world's end there are none.
 	inline std::vector<ChunkCoordinate> chunksAround(ChunkCoordinate center, std::int32_t eastAndWest, std::int32_t northAndSouth) {

@@ -2,10 +2,10 @@
 
 #include <assets/RecipeRegistry.h>
 #include <ecs/ColonyMembership.h>
+#include <ecs/EntityPosition.h>
 #include <ecs/WorkRowStats.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/Colonist.h>
-#include <ecs/components/Location.h>
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/PlayerControlled.h>
@@ -113,14 +113,12 @@ namespace world_sim::adapters {
 
 		// The colony's members; a human who left the colony is no colonist the player sees.
 		for (auto [entity, colonist, member, mood] : world.view<ecs::Colonist, ecs::ColonyMember, ecs::Mood>()) {
-			const auto* location = world.getComponent<ecs::Location>(entity);
-
 			ColonistActivity activity = getColonistActivity(world, entity);
 			result.push_back({
 				.id = entity,
 				.name = colonist.name,
 				.mood = mood.value,
-				.point = location != nullptr ? location->point : world::WorldPoint{},
+				.point = ecs::placeOf(world, entity),
 				.activity = std::move(activity.label),
 				.activityProgress = activity.progress,
 				.playerControlled = world.getComponent<ecs::PlayerControlled>(entity) != nullptr,

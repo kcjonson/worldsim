@@ -28,6 +28,7 @@ namespace world {
 
 	class WorldPoint {
 	  public:
+		// Nowhere, until it is given a place: compared and hashed as any other, and never measured.
 		WorldPoint();
 		WorldPoint(ChunkCoordinate chunk, glm::dvec2 metersFromCorner); // fromCorner, as construction's tests still spell it
 		// The place so many metres east and south of a chunk's north-west corner, on the active grid, or on `grid` for a
@@ -36,6 +37,7 @@ namespace world {
 		static WorldPoint fromCorner(const WorldGrid& grid, ChunkCoordinate chunk, glm::dvec2 meters = glm::dvec2(0.0));
 		static WorldPoint fromMillimeters(Sheet sheet, geometry::Vec2i64 sheetMillimeters);
 
+		bool			  isSomewhere() const;
 		Sheet			  sheet() const;
 		ChunkCoordinate	  chunk() const;
 		glm::dvec2		  metersFromCorner() const; // east and south of its chunk's north-west corner

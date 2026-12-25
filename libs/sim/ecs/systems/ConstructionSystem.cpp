@@ -664,8 +664,7 @@ namespace ecs {
 	) {
 		auto& registry = GoalTaskRegistry::Get();
 
-		const auto*		position = world->getComponent<Location>(blueprintEntity);
-		const world::WorldPoint sitePos = position != nullptr ? position->point : world::WorldPoint{};
+		const world::WorldPoint sitePos = placeOf(*world, blueprintEntity);
 
 		// The umbrella owns the destination slot. Because every child carries parentGoalId it is
 		// always the (only) goal getGoalByDestination returns for this blueprint.
@@ -758,8 +757,7 @@ namespace ecs {
 	void ConstructionSystem::dumpDeliveredToGround(EntityID blueprintEntity, StructureBlueprint& blueprint) {
 		// Every staged material in full, for a cancel (removeCancelled): all of it returns to the ground, no
 		// longer staged on this about-to-be-removed blueprint, whatever work was done on it.
-		const auto* position = world->getComponent<Location>(blueprintEntity);
-		dropDelivered(blueprint, position != nullptr ? position->point : world::WorldPoint{}, /*keepRequired=*/false);
+		dropDelivered(blueprint, placeOf(*world, blueprintEntity), /*keepRequired=*/false);
 	}
 
 	void ConstructionSystem::dropDeliveredBeyondRequired(EntityID blueprintEntity, world::WorldPoint at) {
@@ -914,8 +912,7 @@ namespace ecs {
 		// via the deconstructed-completion callback in GameScene, NOT here at the order tick while the
 		// structure is still standing.
 
-		const auto*		position = world->getComponent<Location>(blueprintEntity);
-		const world::WorldPoint sitePos = position != nullptr ? position->point : world::WorldPoint{};
+		const world::WorldPoint sitePos = placeOf(*world, blueprintEntity);
 
 		// Cascade gate: a structure's Deconstruct goal goes Available only once its dependents are
 		// gone (openings off a wall, walls off a foundation). Until then it holds a Blocked goal so

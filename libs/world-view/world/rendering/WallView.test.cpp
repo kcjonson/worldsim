@@ -1,5 +1,6 @@
 #include "world/rendering/WallView.h"
 #include <construction/ConstructionPoints.test.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include "BaseShader.h"
 #include "world/rendering/ColorShades.h"

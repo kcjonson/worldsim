@@ -23,6 +23,11 @@ namespace {
 		return point.point.value_or(world::WorldPoint{});
 	}
 
+	class DevCoordinateTest : public ::testing::Test {
+	  protected:
+		const world_sim::DevLanding landing{ecs::test::kLanding};
+	};
+
 	std::string refusal(std::string_view text, const world_sim::EntityPlace& entityPlace = {}) {
 		const world_sim::DevPoint point = world_sim::parseDevPoint(text, entityPlace);
 		EXPECT_FALSE(point.point.has_value()) << text;
@@ -32,7 +37,7 @@ namespace {
 } // namespace
 
 // With no anchor named the offset is from the landing, so scripts written before anchors read as they did.
-TEST(DevCoordinate, AnOffsetAloneIsFromTheLanding) {
+TEST_F(DevCoordinateTest, AnOffsetAloneIsFromTheLanding) {
 	const DevCoordinate coordinate = parsed("12,8");
 	EXPECT_EQ(coordinate.anchor.kind, DevAnchor::Kind::Landing);
 	EXPECT_EQ(coordinate.offsetMeters, glm::dvec2(12.0, 8.0));
@@ -43,13 +48,13 @@ TEST(DevCoordinate, AnOffsetAloneIsFromTheLanding) {
 }
 
 // Offsets are doubles: a tenth of a millimetre past what a float holds at a kilometre survives.
-TEST(DevCoordinate, OffsetsParseAsDoubles) {
+TEST_F(DevCoordinateTest, OffsetsParseAsDoubles) {
 	EXPECT_EQ(parsed("1000.0001,-0.0000005").offsetMeters, glm::dvec2(1000.0001, -0.0000005));
 	const glm::dvec2 offset = world::offsetExact(ecs::test::fromLanding(0.0, 0.0), resolved("1000.0001,0"));
 	EXPECT_NEAR(offset.x, 1000.0001, 1e-9);
 }
 
-TEST(DevCoordinate, NamedAnchorsParse) {
+TEST_F(DevCoordinateTest, NamedAnchorsParse) {
 	const DevCoordinate chunk = parsed("1.5,2@chunk:1,3");
 	EXPECT_EQ(chunk.anchor.kind, DevAnchor::Kind::Chunk);
 	EXPECT_EQ(chunk.anchor.band, 1);
@@ -67,7 +72,7 @@ TEST(DevCoordinate, NamedAnchorsParse) {
 	EXPECT_EQ(latlon.anchor.longitude, 174.75);
 }
 
-TEST(DevCoordinate, TextThatIsNoCoordinateIsRefused) {
+TEST_F(DevCoordinateTest, TextThatIsNoCoordinateIsRefused) {
 	for (const char* text :
 		 {"", "12", "12,8,1", "12,y", "12 ,8", "12,8abc", "12,8@", "@landing", "12,8@nowhere", "chunk:1", "chunk:1,2,3",
 		  "chunk:main,1", "chunk:1.5,2", "chunk:0,9999999999", "entity:abc", "entity:0", "latlon:91,0", "latlon:0,181", "inf,0", "nan,0"}) {
@@ -77,7 +82,7 @@ TEST(DevCoordinate, TextThatIsNoCoordinateIsRefused) {
 	}
 }
 
-TEST(DevCoordinate, TheTextReadsBackAsTheSameCoordinate) {
+TEST_F(DevCoordinateTest, TheTextReadsBackAsTheSameCoordinate) {
 	for (const char* text : {"12,8", "-0.125,0.0000001", "entity:42", "3,4@entity:42", "chunk:1,3", "0.5,0@chunk:-2,0", "latlon:-41.5,174.75"}) {
 		const DevCoordinate coordinate = parsed(text);
 		EXPECT_EQ(world_sim::devCoordinateText(coordinate), text);
@@ -87,14 +92,14 @@ TEST(DevCoordinate, TheTextReadsBackAsTheSameCoordinate) {
 	EXPECT_EQ(world_sim::devCoordinateText(parsed("0,0@chunk:1,1")), "chunk:1,1");
 }
 
-TEST(DevCoordinate, AChunkAnchorIsItsCorner) {
+TEST_F(DevCoordinateTest, AChunkAnchorIsItsCorner) {
 	const world::WorldPoint point = resolved("1.5,2@chunk:1,3");
 	EXPECT_EQ(point.chunk(), world::test::chunkAt(3, -2));
 	EXPECT_EQ(point.metersFromCorner(), glm::dvec2(1.5, 2.0));
 	EXPECT_NE(refusal("chunk:0,-1").find("not a chunk of the world's grid"), std::string::npos);
 }
 
-TEST(DevCoordinate, AnEntityAnchorIsWhereTheEntityIs) {
+TEST_F(DevCoordinateTest, AnEntityAnchorIsWhereTheEntityIs) {
 	const world::WorldPoint					colonist = ecs::test::fromLanding(40.0, -7.0);
 	const world_sim::EntityPlace entityPlace = [&](ecs::EntityID entity) -> std::optional<world::WorldPoint> {
 		return entity == 7 ? std::optional(colonist) : std::nullopt;
@@ -106,11 +111,11 @@ TEST(DevCoordinate, AnEntityAnchorIsWhereTheEntityIs) {
 }
 
 // The grid cannot map latitude and longitude to a place until the planet's sheet (world-coordinates.md step 17).
-TEST(DevCoordinate, LatitudeAndLongitudeAreRefusedUntilTheGridMapsThem) {
+TEST_F(DevCoordinateTest, LatitudeAndLongitudeAreRefusedUntilTheGridMapsThem) {
 	EXPECT_NE(refusal("latlon:10,20").find("latitude and longitude"), std::string::npos);
 }
 
-TEST(DevCoordinate, AnOffsetWrapsAroundASheetAndStopsAtItsEdge) {
+TEST_F(DevCoordinateTest, AnOffsetWrapsAroundASheetAndStopsAtItsEdge) {
 	const world::WorldGrid::Scope grid{world::test::smallWrappingSheet()};
 	const world::WorldPoint		  pastSeam = resolved("600,0@chunk:-1,255");
 	EXPECT_EQ(pastSeam.chunk(), world::test::chunkAt(0, 0));
@@ -118,7 +123,7 @@ TEST(DevCoordinate, AnOffsetWrapsAroundASheetAndStopsAtItsEdge) {
 	EXPECT_NE(refusal("0,600@chunk:-53,0").find("past the edge"), std::string::npos);
 }
 
-TEST(DevCoordinate, AListResolvesInOrderAndOneBadItemRefusesIt) {
+TEST_F(DevCoordinateTest, AListResolvesInOrderAndOneBadItemRefusesIt) {
 	const world_sim::DevPoints points = world_sim::parseDevPoints("1,2;3,4@chunk:-1,1;;5,6;", {});
 	ASSERT_TRUE(points.error.empty()) << points.error;
 	ASSERT_EQ(points.points.size(), 3U);
@@ -132,7 +137,7 @@ TEST(DevCoordinate, AListResolvesInOrderAndOneBadItemRefusesIt) {
 	EXPECT_NE(broken.error.find("'oops'"), std::string::npos);
 }
 
-TEST(DevCoordinate, AViewPrintsChunkMetresInChunkAndOffsetFromLanding) {
+TEST_F(DevCoordinateTest, AViewPrintsChunkMetresInChunkAndOffsetFromLanding) {
 	EXPECT_EQ(
 		world_sim::devPointJson(ecs::test::fromLanding(1036.5, -3.25)),
 		R"({"chunk":[0,2],"inChunk":[12.500,508.750],"fromLanding":[1036.5,-3.25]})"
@@ -143,7 +148,7 @@ TEST(DevCoordinate, AViewPrintsChunkMetresInChunkAndOffsetFromLanding) {
 	);
 }
 
-TEST(DevCoordinate, TooFewPointsAreRefusedWithTheCountTheVerbNeeds) {
+TEST_F(DevCoordinateTest, TooFewPointsAreRefusedWithTheCountTheVerbNeeds) {
 	EXPECT_EQ(world_sim::pointCountRefusal("foundation", 3, 2), "foundation: pts needs at least 3 'x,y' pairs (got 2)");
 	EXPECT_TRUE(world_sim::pointCountRefusal("walls", 2, 5).empty());
 }

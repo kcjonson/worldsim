@@ -24,6 +24,7 @@
 #include <globe/Frame.h>
 #include <globe/Place.h>
 #include <world/camera/WorldCamera.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
@@ -47,7 +48,7 @@
 namespace {
 
 	// Places in these tests are metres from the landing.
-	const world::WorldPoint kLanding{};
+	const world::WorldPoint kLanding = world::test::earthOrigin();
 
 	using geometry::Vec2i64;
 

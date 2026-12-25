@@ -1,4 +1,5 @@
 #include "scenes/game/dev/CameraStateJson.h"
+#include "scenes/game/dev/DevCoordinate.h"
 
 #include <ecs/LandingPoints.test.h>
 #include <world/camera/WorldCamera.h>
@@ -7,6 +8,11 @@
 #include <nlohmann/json.hpp>
 
 namespace {
+
+	class CameraStateJsonTest : public ::testing::Test {
+	  protected:
+		const world_sim::DevLanding landing{ecs::test::kLanding};
+	};
 
 	constexpr float kPixelsPerMeter = 16.0F;
 	constexpr int	kWindowWidth = 1280;
@@ -21,7 +27,7 @@ namespace {
 
 } // namespace
 
-TEST(CameraStateJson, ReportsTheCenterZoomScaleWindowAndVisibleRectangle) {
+TEST_F(CameraStateJsonTest, ReportsTheCenterZoomScaleWindowAndVisibleRectangle) {
 	const std::string json = world_sim::cameraStateJson(cameraAt(100.0F, -40.0F, 2.0F), kPixelsPerMeter, kWindowWidth, kWindowHeight);
 	ASSERT_TRUE(nlohmann::json::accept(json)) << json;
 	const auto parsed = nlohmann::json::parse(json);
@@ -41,7 +47,7 @@ TEST(CameraStateJson, ReportsTheCenterZoomScaleWindowAndVisibleRectangle) {
 
 // The README's two formulas, with y running down the screen as it does in the world:
 // pixelX = width / 2 + (worldX - centerX) * pixelsPerMeter, pixelY = height / 2 + (worldY - centerY) * pixelsPerMeter.
-TEST(CameraStateJson, TheReadmeFormulasMatchTheCamerasOwnTransform) {
+TEST_F(CameraStateJsonTest, TheReadmeFormulasMatchTheCamerasOwnTransform) {
 	const world::WorldCamera camera = cameraAt(100.0F, -40.0F, 2.0F);
 	const auto	 parsed = nlohmann::json::parse(world_sim::cameraStateJson(camera, kPixelsPerMeter, kWindowWidth, kWindowHeight));
 	const double scale = parsed.at("pixelsPerMeter").get<double>();

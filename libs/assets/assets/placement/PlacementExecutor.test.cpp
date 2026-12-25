@@ -28,12 +28,12 @@ using namespace assets;
 namespace {
 	// A point the given metres from the landing.
 	world::WorldPoint at(float x, float y) {
-		return world::WorldPoint{} + glm::vec2{x, y};
+		return world::test::origin() + glm::vec2{x, y};
 	}
 
 	// An entity of `chunk`'s index, in metres from the landing.
 	glm::vec2 metersOf(world::ChunkCoordinate chunk, const PlacedEntity& entity) {
-		return world::offset(world::WorldPoint{}, entity.point(world::WorldGrid::active(), chunk));
+		return world::offset(world::test::origin(), entity.point(world::WorldGrid::active(), chunk));
 	}
 
 	// An entity of `defName` standing at `point`, as the index of the point's chunk holds it.

@@ -49,7 +49,7 @@ namespace {
 		uint32_t					   state = 1;
 		std::vector<world::WorldPoint> movers;
 		for (int64_t i = 0; i < count; ++i) {
-			movers.push_back(world::WorldPoint{} + glm::vec2(kColony.x - 40.0F + 80.0F * unitRandom(state), kColony.y - 40.0F + 80.0F * unitRandom(state)));
+			movers.push_back(world::test::origin() + glm::vec2(kColony.x - 40.0F + 80.0F * unitRandom(state), kColony.y - 40.0F + 80.0F * unitRandom(state)));
 		}
 		return movers;
 	}
@@ -58,13 +58,13 @@ namespace {
 		uint32_t					   state = 2;
 		std::vector<world::WorldPoint> movers;
 		for (int64_t i = 0; i < count; ++i) {
-			movers.push_back(world::WorldPoint{} + glm::vec2(-512.0F + 1536.0F * unitRandom(state), -512.0F + 1536.0F * unitRandom(state)));
+			movers.push_back(world::test::origin() + glm::vec2(-512.0F + 1536.0F * unitRandom(state), -512.0F + 1536.0F * unitRandom(state)));
 		}
 		return movers;
 	}
 
 	void runSteadyUpdate(benchmark::State& state, const std::vector<world::WorldPoint>& movers) {
-		const world::WorldPoint colony = world::WorldPoint{} + kColony;
+		const world::WorldPoint colony = world::test::origin() + kColony;
 		ChunkManager			manager(std::make_unique<world::MockWorldSampler>(kSeed));
 		manager.setLoadRadius(1);
 		manager.setUnloadRadius(2);
@@ -106,7 +106,7 @@ namespace {
 			auto manager = std::make_unique<ChunkManager>(std::make_unique<world::MockWorldSampler>(kSeed));
 			manager->setLoadRadius(2);
 			state.ResumeTiming();
-			manager->update(world::WorldPoint{} + kColony);
+			manager->update(world::test::origin() + kColony);
 			state.PauseTiming();
 			queued += manager->loadedChunkCount();
 			manager.reset();

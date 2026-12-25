@@ -227,6 +227,8 @@ namespace world_sim {
 				world.addComponent<ecs::Action>(crafter);
 				ecs::ChainTarget at;
 				at.identity = ecs::EntityKey{station};
+				at.position = ecs::test::kLanding;
+				at.goal = ecs::test::kLanding;
 				EXPECT_EQ(
 					ecs::testing::startChainAt(world, ecs::testing::shippedEntries(), crafter, "craft_at_station", 0, {.destination = at}),
 					ecs::ChainRun::Running

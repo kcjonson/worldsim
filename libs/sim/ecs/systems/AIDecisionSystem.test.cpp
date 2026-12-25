@@ -1825,6 +1825,8 @@ namespace ecs::test {
 		world->addComponent<Action>(colonist, Action{});
 		ChainTarget here;
 		here.identity = PointPlace{};
+		here.position = kLanding;
+		here.goal = kLanding;
 		auto& decisions = world->getSystem<AIDecisionSystem>();
 		ASSERT_EQ(decisions.issueOrder(colonist, loaded.library.findOrder("drink_from_here"), here), AIDecisionSystem::OrderRefusal::None);
 		world->update(0.016F);
@@ -1890,6 +1892,8 @@ namespace ecs::test {
 		world->addComponent<Action>(colonist, Action{});
 		ChainTarget here;
 		here.identity = PointPlace{};
+		here.position = kLanding;
+		here.goal = kLanding;
 		auto& decisions = world->getSystem<AIDecisionSystem>();
 		ASSERT_EQ(decisions.issueOrder(colonist, orders->loaded.library.findOrder("dawdle_here"), here), AIDecisionSystem::OrderRefusal::None);
 		world->update(0.016F);
@@ -3289,12 +3293,14 @@ namespace ecs::test {
 		craft.type = GoalType::Craft;
 		craft.owner = GoalOwner::CraftingGoalSystem;
 		craft.destinationEntity = station;
+		craft.destinationPosition = kLanding;
 		craft.status = GoalStatus::Blocked;
 		const uint64_t craftId = GoalTaskRegistry::Get().createGoal(std::move(craft));
 		GoalTask harvest;
 		harvest.type = GoalType::Harvest;
 		harvest.owner = GoalOwner::CraftingGoalSystem;
 		harvest.destinationEntity = station;
+		harvest.destinationPosition = kLanding;
 		harvest.yieldDefNameId = stickId;
 		harvest.parentGoalId = craftId;
 		harvest.status = GoalStatus::Available;
@@ -5005,6 +5011,8 @@ namespace ecs::test {
 		setNeedValue(colonist, "hunger", 20.0F);
 		ChainTarget here;
 		here.identity = PointPlace{};
+		here.position = kLanding;
+		here.goal = kLanding;
 		ASSERT_EQ(
 			ecs::testing::startChainAt(
 				*world, ecs::testing::shippedEntries(), colonist, "human/eat_a_meal", 2,
@@ -8142,13 +8150,13 @@ namespace ecs::test {
 		ASSERT_TRUE(performing(colonist, "human/sleep"));
 
 		int		  decisions = 0;
-		glm::vec2 decidedSpot = world::offset(kLanding, task->targetPosition);
+		world::WorldPoint decidedSpot = task->targetPosition;
 		// Every tick of the night, since a regression would re-decide on the tick's cadence.
 		for (int i = 0; i < 5000 && action->isActive(); ++i) {
 			world->update(kTick);
-			if (world::offset(kLanding, task->targetPosition) != decidedSpot) {
+			if (task->targetPosition != decidedSpot) {
 				++decisions;
-				decidedSpot = world::offset(kLanding, task->targetPosition);
+				decidedSpot = task->targetPosition;
 			}
 		}
 		EXPECT_FALSE(action->isActive()) << "the sleep never finished";
@@ -13393,7 +13401,7 @@ namespace ecs::test {
 			stream({256.0F, 256.0F});
 			world->update(kTick);
 			if (!nav->connected(kLanding + (world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point)), kLanding + waterAt)) {
-				EXPECT_NE(world::offset(kLanding, getTask(colonist)->workTarget()), waterAt) << "chosen while not connected, tick " << i;
+				EXPECT_NE(getTask(colonist)->workTarget(), kLanding + waterAt) << "chosen while not connected, tick " << i;
 			}
 		}
 		EXPECT_EQ(nav->routeStats().answeredAtOnce, refused) << "a route was asked across unmeshed ground";

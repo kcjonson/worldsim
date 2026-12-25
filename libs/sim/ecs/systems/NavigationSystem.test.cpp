@@ -2071,8 +2071,8 @@ TEST_F(NavigationSystemTest, BrightRimInForestIsTheSameOnEveryPath) {
 			// millimetres in toward him, off the boundary's rounding.
 			const geometry::Vec2i64 offset = vertex - standingMm;
 			const double			length = std::sqrt(static_cast<double>(offset.x * offset.x + offset.y * offset.y));
-			const glm::vec2			inward = standing + (world::offset(kLanding, nav::sheetPoint(world::WorldPoint{}.sheet(), vertex)) - standing) * static_cast<float>((length - 2.0) / length);
-			EXPECT_TRUE(shape->holds(kLanding + standing, nav::sheetPoint(world::WorldPoint{}.sheet(), vertex))) << vertex.x << ", " << vertex.y;
+			const glm::vec2			inward = standing + (world::offset(kLanding, nav::sheetPoint(world::Sheet::Main, vertex)) - standing) * static_cast<float>((length - 2.0) / length);
+			EXPECT_TRUE(shape->holds(kLanding + standing, nav::sheetPoint(world::Sheet::Main, vertex))) << vertex.x << ", " << vertex.y;
 			EXPECT_TRUE(visibility.isSeen(kLanding + inward)) << vertex.x << ", " << vertex.y;
 		}
 		EXPECT_LT(east, 26000) << "the clump pulls the bright rim in";
@@ -5023,7 +5023,7 @@ TEST_F(NavigationSystemTest, ObstacleStraddlingTheEdgeBlocksInsideOnly) {
 	const glm::vec2				 lookout{0.0F, 0.0F};
 	const std::vector<Vec2i64> outline =
 		nav::meshLimit(nav::sheetMillimeters(kLanding + lookout), static_cast<std::int64_t>(kColonistRange * static_cast<float>(geometry::kMillimetersPerMeter))).ring;
-	const glm::vec2 edgeAt	= 0.5F * (world::offset(kLanding, nav::sheetPoint(world::WorldPoint{}.sheet(), outline[0])) + world::offset(kLanding, nav::sheetPoint(world::WorldPoint{}.sheet(), outline[1])));
+	const glm::vec2 edgeAt	= 0.5F * (world::offset(kLanding, nav::sheetPoint(world::Sheet::Main, outline[0])) + world::offset(kLanding, nav::sheetPoint(world::Sheet::Main, outline[1])));
 	const glm::vec2 outward = glm::normalize(edgeAt - lookout);
 	const glm::vec2 inside	= edgeAt - 0.75F * outward;
 	const glm::vec2 outside = edgeAt + 0.75F * outward;
@@ -5241,7 +5241,7 @@ TEST_F(NavigationSystemTest, FarColonistDoesNotHoldForWaterNobodyWalkedTo) {
 	for (int i = 0; i < 40; ++i) {
 		rig.world.update(0.1F);
 		ASSERT_NE(task.navState, NavState::AwaitingMesh) << "tick " << i << ": held for ground that is not coming";
-		ASSERT_NE(world::offset(kLanding, task.targetPosition), water) << "tick " << i << ": set off for water it has no known way to";
+		ASSERT_NE(task.targetPosition, kLanding + water) << "tick " << i << ": set off for water it has no known way to";
 	}
 	ASSERT_FALSE(rig.nav.inSimArea(kLanding + water));
 	const EvaluatedOption* thirst = nullptr;
@@ -6666,7 +6666,7 @@ TEST_F(NavigationSystemTest, GoalOnAPlacedObstaclesEdgeIsRoutedToOneInsideIsNot)
 	for (std::size_t i = 0; i < ring->ring.size(); ++i) {
 		const Vec2i64&	a	 = ring->ring[i];
 		const Vec2i64&	b	 = ring->ring[(i + 1) % ring->ring.size()];
-		const glm::vec2 goal = world::offset(kLanding, nav::sheetPoint(world::WorldPoint{}.sheet(), Vec2i64{(a.x + b.x) / 2, (a.y + b.y) / 2}));
+		const glm::vec2 goal = world::offset(kLanding, nav::sheetPoint(world::Sheet::Main, Vec2i64{(a.x + b.x) / 2, (a.y + b.y) / 2}));
 		if (meshClear(sys, goal)) {
 			continue; // located on the free side already: nothing to stand it on
 		}
@@ -7589,7 +7589,7 @@ namespace {
 				const std::uint32_t from = tri.v[e];
 				const std::uint32_t to	 = tri.v[(e + 1) % 3];
 				if (tri.neighbor[e] >= 0 && surrounds[from].insideAmidBuildableGround() && surrounds[to].insideAmidBuildableGround()) {
-					return std::array<glm::vec2, 2>{world::offset(kLanding, nav::sheetPoint(world::WorldPoint{}.sheet(), mesh.vertices()[from])), world::offset(kLanding, nav::sheetPoint(world::WorldPoint{}.sheet(), mesh.vertices()[to]))};
+					return std::array<glm::vec2, 2>{world::offset(kLanding, nav::sheetPoint(world::Sheet::Main, mesh.vertices()[from])), world::offset(kLanding, nav::sheetPoint(world::Sheet::Main, mesh.vertices()[to]))};
 				}
 			}
 		}
@@ -7601,7 +7601,7 @@ namespace {
 		const std::vector<VertexSurround> surrounds = vertexSurrounds(mesh);
 		for (std::size_t vertex = 0; vertex < surrounds.size(); ++vertex) {
 			if (wanted(surrounds[vertex])) {
-				return world::offset(kLanding, nav::sheetPoint(world::WorldPoint{}.sheet(), mesh.vertices()[vertex]));
+				return world::offset(kLanding, nav::sheetPoint(world::Sheet::Main, mesh.vertices()[vertex]));
 			}
 		}
 		return std::nullopt;

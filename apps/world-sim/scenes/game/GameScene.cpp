@@ -567,8 +567,7 @@ namespace {
 				// below reads empty for it).
 				auto structureDeconstructed = [this](ecs::EntityID blueprintEntity) {
 					const auto*		structure = ecsWorld->getComponent<ecs::Structure>(blueprintEntity);
-					const auto*		position = ecsWorld->getComponent<ecs::Location>(blueprintEntity);
-					const world::WorldPoint dropPos = position != nullptr ? position->point : world::WorldPoint{};
+					const world::WorldPoint dropPos = ecs::placeOf(*ecsWorld, blueprintEntity);
 
 					// A removal order completes only with no wall over its part. Its salvage, the part's share, drops only
 					// then, and the order is destroyed only then: refused, it stays and waits again.

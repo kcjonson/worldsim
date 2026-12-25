@@ -30,6 +30,7 @@
 #include <utility>
 #include <vector>
 #include <ecs/LandingPoints.test.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 using ecs::test::fromLanding;
 using ecs::test::kLanding;
@@ -556,7 +557,7 @@ TEST(MemoryQueries, SourceReachMemoStaysBounded) {
 // north, its column wrapped round the sheet several times: it is kept like any other, and one a cell beside it stays
 // apart from it.
 TEST(MemoryComponent, KeepsAThingOnTheSheetsFirstRowAfterWrapping) {
-	const world::WorldPoint far = world::WorldPoint{} + glm::dvec2{2.0e8, -2.0e8};
+	const world::WorldPoint far = world::test::origin() + glm::dvec2{2.0e8, -2.0e8};
 	const world::WorldPoint beside = far + glm::dvec2{0.1, 0.0};
 	ecs::Memory				memory;
 	EXPECT_TRUE(memory.rememberWorldEntity(far, kDefId, kMask));

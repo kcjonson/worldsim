@@ -462,7 +462,7 @@ namespace {
 	std::vector<NavInputPolygon> placedObstaclesOf(const SpatialIndex& index, const AssetRegistry& registry) {
 		std::vector<NavInputPolygon> out;
 		for (const PlacedEntity& e : index.allEntities()) {
-			if (std::optional<NavInputPolygon> ring = placedObstacleRing(e.point(world::WorldGrid::active(), world::WorldPoint{}.chunk()), e, registry)) {
+			if (std::optional<NavInputPolygon> ring = placedObstacleRing(e.point(world::WorldGrid::active(), world::test::chunkAt(0, 0)), e, registry)) {
 				out.push_back(std::move(*ring));
 			}
 		}
@@ -1345,7 +1345,7 @@ TEST(NavInputBuilder, Water_GeneratedLakeAcrossChunkSeamHasNoGap) {
 	auto mgr = std::make_unique<ChunkManager>(std::make_unique<WaterRegionSampler>(std::vector<ChunkCoordinate>{{world::Sheet::Main, 0, 0}, {world::Sheet::Main, 1, 0}}));
 	mgr->setLoadRadius(1);
 	mgr->setUnloadRadius(3);
-	mgr->update(world::WorldPoint{} + glm::dvec2(512.0, 256.0));
+	mgr->update(world::test::origin() + glm::dvec2(512.0, 256.0));
 	mgr->finishPendingGeneration();
 
 	FakeTerrain terrain;

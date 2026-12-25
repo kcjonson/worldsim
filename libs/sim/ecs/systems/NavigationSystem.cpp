@@ -1083,12 +1083,11 @@ namespace ecs {
 			MoverDisc& disc				   = it->second;
 			disc.seen					   = moverPass;
 			disc.sightMm				   = radiusMm(range - kSightBufferMeters);
-			const geometry::Vec2i64 moved  = offsetMm(disc.at, hereMm);
 			const bool				ranged = fresh || disc.rangeMeters != range;
 			if (ranged) {
 				world->chunkHolds().holdAsMover(entity, location.point, holdRangeMeters(range));
 			}
-			if (ranged || reaches(moved, kLimitRetakeStepMm)) {
+			if (ranged || reaches(offsetMm(disc.at, hereMm), kLimitRetakeStepMm)) {
 				disc.at			 = location.point;
 				disc.rangeMeters = range;
 				MeshLimit limit	 = makeLimit(entity, location.point, range);

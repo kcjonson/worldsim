@@ -1,4 +1,5 @@
 #include "scenes/game/dev/GroundRefusal.h"
+#include "scenes/game/dev/DevCoordinate.h"
 
 #include "scenes/game/world/CreekWorldFixture.test.h"
 #include "scenes/game/world/placement/PlacementSystem.h"
@@ -49,6 +50,7 @@ namespace {
 		}
 		void TearDown() override { assets::AssetRegistry::Get().clearDefinitions(); }
 
+		const world_sim::DevLanding landing{ecs::test::kLanding};
 		ecs::World				world;
 		ecs::EmptyPlacement		emptyPlacement;
 		ecs::NavigationSystem&	navigation = world_sim::testing::meshCreekWorld(world, emptyPlacement);

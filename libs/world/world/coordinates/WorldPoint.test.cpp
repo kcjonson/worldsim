@@ -32,11 +32,12 @@ namespace {
 
 } // namespace
 
-TEST(WorldPointTest, DefaultIsTheMainSheetsZero) {
-	const WorldPoint zero;
-	EXPECT_EQ(zero.sheet(), Sheet::Main);
-	EXPECT_EQ(zero.chunk(), ChunkCoordinate(Sheet::Main, 0, 0));
-	EXPECT_EQ(zero.millimeters(), geometry::Vec2i64(0, 0));
+TEST_F(EarthSheetPointTest, APointNotYetGivenAPlaceIsNowhere) {
+	const WorldPoint nowhere;
+	EXPECT_FALSE(nowhere.isSomewhere());
+	EXPECT_EQ(nowhere, WorldPoint{});
+	EXPECT_TRUE(at(0.0, 0.0).isSomewhere());
+	EXPECT_NE(nowhere, at(0.0, 0.0));
 	EXPECT_EQ(sizeof(WorldPoint), 16U);
 }
 

@@ -36,6 +36,7 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include <algorithm>
 #include <cstdint>

@@ -43,6 +43,7 @@
 #include <test-support/RepoRoot.h>
 #include <vision/SightPoints.h>
 #include <world/camera/WorldCamera.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include <glm/geometric.hpp>
 #include <gtest/gtest.h>
@@ -70,7 +71,7 @@ namespace {
 	using cedar::backend::NullBackend;
 	using geometry::Vec2i64;
 
-	const world::WorldPoint kLanding{};
+	const world::WorldPoint kLanding = world::test::earthOrigin();
 	constexpr double		kDegree = std::numbers::pi / 180.0;
 	constexpr double		kEarthRadius = 6'371'000.0;
 	constexpr int			kWidth = 3072;

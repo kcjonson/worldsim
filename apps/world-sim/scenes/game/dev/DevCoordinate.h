@@ -88,7 +88,7 @@ namespace world_sim {
 	DevPoints parseDevPoints(std::string_view text, const EntityPlace& entityPlace);
 
 	/// The landing point, every dev coordinate's anchor when none is named: the one the newest DevLanding living holds,
-	/// the sheet's origin while none does (outside a game, as in the tests).
+	/// nowhere while none does.
 	world::WorldPoint devLandingPoint();
 
 	/// Makes `landing` devLandingPoint() while it lives; the game scene holds one for its session. Ends in the reverse

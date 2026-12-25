@@ -21,7 +21,7 @@ namespace world {
 			auto chunks = std::make_unique<ChunkManager>(std::make_unique<SyntheticWorldSampler>(kSeed, std::move(map)));
 			chunks->setLoadRadius(0);
 			const WorldGrid::Scope grid{test::earthSheet()};
-			chunks->update(WorldPoint{});
+			chunks->update(test::origin());
 			chunks->finishPendingGeneration();
 			return chunks;
 		}
