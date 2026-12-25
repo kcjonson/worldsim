@@ -83,6 +83,17 @@ TEST(AssetValidatorTest, CleanSimpleDefHasNoErrors) {
 	EXPECT_FALSE(r.hasErrors());
 }
 
+TEST(AssetValidatorTest, APoleIsNorthOrSouth) {
+	const auto report = [](const std::string& pole) {
+		TempAssets t;
+		t.writeXml("Rock", oneDef("<defName>Rock</defName><assetType>simple</assetType><placement><pole>" + pole + "</pole></placement>"));
+		return AssetValidator::validate(t.root, "");
+	};
+	EXPECT_FALSE(hasIssue(report("north"), Severity::Error, "pole"));
+	EXPECT_FALSE(hasIssue(report("south"), Severity::Error, "pole"));
+	EXPECT_TRUE(hasIssue(report("east"), Severity::Error, "pole"));
+}
+
 // An <item> with no <stackSize> stacks to 1, as one that says so does.
 TEST(AssetValidatorTest, FurnitureIsNoItemThatStacksToOne) {
 	const auto report = [](const std::string& item) {

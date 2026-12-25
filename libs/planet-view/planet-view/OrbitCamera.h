@@ -111,7 +111,7 @@ class OrbitCamera {
     static float pitchUnlockDistance(); // 1 / sin(kFovDeg/2), derived from the FOV
     static constexpr float kHomePitch       = 0.3F; // resting tilt (matches default pitch)
     static constexpr float kPolePitch       = 1.5F; // hard pole-safety clamp (~86deg)
-    static constexpr float kMaxPitchOffset  = 1.8F; // full-zoom swing from home (capped by kPolePitch)
+    static constexpr float kMaxPitchOffset  = 1.8F; // full-zoom swing north from home (capped by kPolePitch)
 };
 
 } // namespace planetview

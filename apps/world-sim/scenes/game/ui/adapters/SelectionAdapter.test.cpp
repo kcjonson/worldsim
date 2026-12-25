@@ -791,6 +791,21 @@ namespace world_sim {
 		EXPECT_TRUE(pressed);
 	}
 
+	TEST(SelectionAdapterWorldEntity, ANoteIsReadUnderTheName) {
+		assets::AssetDefinition definition;
+		definition.defName = "Test_Noted";
+		definition.label = "A Noted Thing";
+		definition.note = "Hello.";
+		assets::AssetRegistry::Get().registerTestDefinition(definition);
+		const PanelContent content =
+			adaptWorldEntity(assets::AssetRegistry::Get(), WorldEntitySelection{.defName = "Test_Noted", .point = {}}, {});
+		EXPECT_EQ(content.title, "A Noted Thing");
+		EXPECT_TRUE(std::ranges::any_of(content.slots, [](const InfoSlot& slot) {
+			const auto* text = std::get_if<TextSlot>(&slot);
+			return text != nullptr && text->label.empty() && text->value == "Hello.";
+		}));
+	}
+
 	TEST(SelectionAdapterAnimal, TheOrderButtonIsASlotOnlyWhenOffered) {
 		ecs::World			  world;
 		const AnimalSelection deer{world.createEntity()};

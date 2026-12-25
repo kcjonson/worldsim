@@ -80,7 +80,7 @@ namespace construction {
 					EXPECT_EQ(onFloor.validateModify(floor, cut, true, nullptr).validation.code, ValidationCode::Ok) << "a cut builds nothing";
 				}
 			}
-			EXPECT_EQ(validationReason(ValidationCode::TooCloseToPole), "too close to the pole");
+			EXPECT_EQ(validationReason(ValidationCode::TooCloseToPole), "the ground is unbuildable");
 		}
 
 		// A foundation begun outside the ring stops at it.

@@ -62,6 +62,7 @@ namespace {
 	constexpr const char* kPile = "Test_SelectablePile";
 	constexpr const char* kMarker = "Test_SelectableMarker";
 	constexpr const char* kPlain = "Test_SelectablePlain";
+	constexpr const char* kNoted = "Test_SelectableNoted";
 
 	class SelectionVisibilityTest : public ::testing::Test {
 	  protected:
@@ -77,6 +78,9 @@ namespace {
 			assets::AssetRegistry::Get().registerTestDefinition(marker);
 			assets::AssetDefinition plain;
 			plain.defName = kPlain;
+			assets::AssetRegistry::Get().registerTestDefinition(plain);
+			plain.defName = kNoted;
+			plain.note = "Hello.";
 			assets::AssetRegistry::Get().registerTestDefinition(plain);
 
 			placement = std::make_unique<assets::PlacementExecutor>(assets::AssetRegistry::Get());
@@ -116,13 +120,13 @@ namespace {
 			return thing;
 		}
 
-		void placeTrees(const std::vector<glm::vec2>& positions) {
+		void placeTrees(const std::vector<glm::vec2>& positions, const char* defName = kTree) {
 			std::unordered_map<world::ChunkCoordinate, assets::AsyncChunkPlacementResult> byChunk;
 			for (const glm::vec2 at : positions) {
 				const world::ChunkCoordinate	   coord  = ecs::test::pointFromLanding(at).chunk();
 				assets::AsyncChunkPlacementResult& result = byChunk.try_emplace(coord, assets::AsyncChunkPlacementResult{.coord = coord}).first->second;
 				assets::PlacedEntity tree;
-				tree.defName = kTree;
+				tree.defName = defName;
 				tree.offset = assets::ChunkOffset::of(ecs::test::pointFromLanding(at));
 				result.spatialIndex.insert(tree);
 			}
@@ -165,6 +169,15 @@ TEST_F(SelectionVisibilityTest, PilePlacedThingAndFoundationAreSelectableOnlyWhe
 	EXPECT_TRUE(selected<world_sim::FoundationSelection>());
 	clickAt({50.0F, 0.0F});
 	EXPECT_TRUE(selected<world_sim::NoSelection>());
+}
+
+TEST_F(SelectionVisibilityTest, AThingWithANoteIsSelectableThoughNothingCanBeDoneWithIt) {
+	placeTrees({kSeenPoint}, kPlain);
+	clickAt(kSeenPoint);
+	EXPECT_TRUE(selected<world_sim::NoSelection>());
+	placeTrees({kSeenPoint}, kNoted);
+	clickAt(kSeenPoint);
+	EXPECT_TRUE(selected<world_sim::WorldEntitySelection>());
 }
 
 // The part of a built floor a removal is taking off is selected before the floor and after a wall over it; a click
