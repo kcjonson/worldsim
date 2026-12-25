@@ -77,7 +77,7 @@ All values live in the external construction config (see Config surface), so tun
 | Minimum area | No micro-foundations | 4 m² |
 | Clearance to other foundations | Either snapped exactly edge-to-edge (zero gap) or at least pathing clearance apart. Never a sliver between buildings. A gap or an overlap of 50 mm or less is closed as it is drawn, so foundations facing a little differently still meet: a Rectangle turns to face as its neighbour does, up to 3°, and between two that differ slightly each side is laid along its own. Two that touch must part at 30° or more, whether they touch along an edge or at one point | 1.0 m |
 | Holes | Donut foundations not supported, nor several foundations closing a ring round open ground | — |
-| Joined outline | A foundation is judged with every one of its material it touches along an edge, blueprint or built, as the one foundation they [become](#foundations-that-touch): every rule above holds for the joined outline too | the same |
+| Joined outline | A foundation is judged with every one of its material it touches along an edge, blueprint or built, as the one foundation they [become](#foundations-that-touch): every rule above but the maximum points, which is for one drawing, holds for the joined outline too | the same |
 | Reach | A building, everything that touches included, stays within 2 km of where it was begun | 2 km |
 | Terrain | Buildable ground only (no water, and that includes a stream narrow enough for colonists to wade across: nothing is built in a stream, so walls, stations, and storage refuse it too). Trees, rocks, and loose items don't block placement; they generate clear tasks. Nothing is built within 50 km of either pole, furniture included; the tools say "the ground is unbuildable". | — |
 
@@ -87,9 +87,8 @@ What a foundation is refused for because of the ones it touches, each shown red 
 |---|---|
 | "would close round open ground" | The joined foundations would have a hole |
 | "too far from where the building began" | The joined building would reach past 2 km |
-| "too many points once joined" | More than 32 corners |
 | "corner too tight once joined" | A corner under 30° where the two meet, or a wedge under 30° of open ground between them, though they touch at one point only |
-| "edges too close once joined" | The two touch along less than 1.0 m, or an edge is set back less than 1.0 m from its neighbour's (under 0.7 m reads "too close to another foundation") |
+| "edges too close once joined" | The two touch along less than 1.0 m, or an edge is set back less than 1.0 m from its neighbour's |
 | "area too large once joined" | Over the maximum area together |
 
 Concave shapes are fine. L-shapes, U-shapes, long halls: all valid as long as the constraints hold.

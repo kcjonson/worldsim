@@ -738,6 +738,8 @@ namespace world_sim {
 			std::string reason;
 		};
 		[[nodiscard]] CloseVerdict closeVerdict();
+		/// Whether the click at the cursor ends the wall chain on its first point, whatever caught the cursor there.
+		[[nodiscard]] bool closesTheWallChain() const;
 		[[nodiscard]] static CloseVerdict refusedClose(std::string title, std::string reason);
 
 		/// The part of closeVerdict() that reads only what the snap memo's key covers (the

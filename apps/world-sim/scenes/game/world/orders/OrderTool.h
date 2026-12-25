@@ -15,6 +15,7 @@
 #include <assets/Entries.h>
 #include <ecs/EntityID.h>
 #include <ecs/MarkRegistry.h>
+#include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <glm/vec2.hpp>
@@ -107,13 +108,21 @@ namespace world_sim {
 		const HuntSightings* sightings = nullptr;
 	};
 
-	/// A box on the world: its north-west corner, and how far it reaches east and south in metres, edges included.
+	/// A box on the world, level in `frame`, from `low` to `high` in its metres.
 	struct OrderBox {
-		world::WorldPoint low;
-		glm::dvec2		  size{0.0};
+		world::Frame frame;
+		glm::dvec2	 low{0.0};
+		glm::dvec2	 high{0.0};
 
-		/// The box with corners `corner` and `opposite`, whichever corner comes first.
-		[[nodiscard]] static OrderBox between(world::WorldPoint corner, world::WorldPoint opposite);
+		/// The box level in `frame` with corners `corner` and `opposite`, whichever comes first. A drag's frame is the one
+		/// in the middle of the view, which is level on the screen as the rectangle drawn is.
+		[[nodiscard]] static OrderBox between(const world::Frame& frame, world::WorldPoint corner, world::WorldPoint opposite);
+		/// The box reaching `meters` from `middle` every way.
+		[[nodiscard]] static OrderBox round(world::WorldPoint middle, double meters);
+
+		/// Edges included, to the millimetre a place is rounded to.
+		[[nodiscard]] bool holds(world::WorldPoint point) const;
+		[[nodiscard]] world::PointRing corners() const;
 	};
 
 	/// The thing `placed`, standing at `point`, is to the order tools, its kind by markKindOf (MarkOrder.h): none when no
