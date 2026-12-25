@@ -30,6 +30,9 @@ namespace worldview::globe {
 		// Ground that no picture needs any more stays until it is this far off: past a chunk beside one that shows.
 		constexpr double kKeepMeters = 800.0;
 
+		// A place the view may jump to is looked round again when it has moved this far.
+		constexpr double kStandByMeters = 10.0;
+
 		// Beside a pole, east and west turn the view about it, through all that is as near the pole as its corners. This is how
 		// far those can be, or 0 for a view without a pole in it. It changes only with the zoom: a hold whose reach changed is
 		// looked for again.
@@ -54,7 +57,7 @@ namespace worldview::globe {
 	GroundPictures::GroundPictures(GroundPicturesArgs args)
 		: keeper(args.keeper),
 		  make(std::move(args.make)),
-		  changes(keeper.subscribe(GroundScope::View)) {}
+		  changes(keeper.subscribe(GroundScope::All)) {}
 
 	GroundPictures::~GroundPictures() {
 		for (const auto& [name, making] : made) {
@@ -83,6 +86,7 @@ namespace worldview::globe {
 		}
 		canShow = std::move(show);
 		corners = cornersOf(keeper.chunks().mesh().planet(), camera);
+		looking = camera;
 		speed = metersPerSecond;
 		pictureMeters = std::max(kPictureMeters, turnMeters(camera));
 		world::globe::GroundAsk ask{
@@ -106,6 +110,39 @@ namespace worldview::globe {
 		}
 	}
 
+	void GroundPictures::standBy(std::span<const geometry::globe::Place> places) {
+		if (!looking) {
+			return;
+		}
+		const geometry::globe::Planet& planet = keeper.chunks().mesh().planet();
+		const glm::dvec2			   half = looking->viewport() / (2.0 * looking->pixelsPerMeter());
+		if (half != std::exchange(standingHalfMeters, half)) {
+			standing.clear();
+		}
+		standing.erase(standing.begin() + static_cast<std::ptrdiff_t>(std::min(standing.size(), places.size())), standing.end());
+		for (std::size_t i = 0; i < places.size(); ++i) {
+			if (i < standing.size() && geometry::globe::groundDistanceMeters(planet, standing[i].place, places[i]) <= kStandByMeters) {
+				continue;
+			}
+			++looks;
+			const GroundCamera there(
+				{.above = glm::dvec3(geometry::globe::directionOf(places[i])),
+				 .radiusMeters = looking->radiusMeters(),
+				 .pixelsPerMeter = looking->pixelsPerMeter(),
+				 .viewport = looking->viewport()}
+			);
+			StandBy place{.place = places[i], .chunks = {}};
+			for (const world::globe::ChunkNear& chunk : keeper.loader().near(cornersOf(planet, there), kStandByMeters)) {
+				place.chunks.push_back(chunk.name);
+			}
+			if (i < standing.size()) {
+				standing[i] = std::move(place);
+			} else {
+				standing.push_back(std::move(place));
+			}
+		}
+	}
+
 	void GroundPictures::update() {
 		if (corners.empty()) {
 			return;
@@ -125,6 +162,14 @@ namespace worldview::globe {
 		const auto isWanted = [this](ChunkName name) {
 			return std::ranges::find(wanted, name) != wanted.end();
 		};
+		const std::size_t looked = wanted.size();
+		for (const StandBy& place : standing) {
+			for (const ChunkName& name : place.chunks) {
+				if (!isWanted(name) && shows(name)) {
+					wanted.push_back(name);
+				}
+			}
+		}
 		std::erase_if(made, [&](auto& entry) {
 			if (isWanted(entry.first)) {
 				return false;
@@ -150,8 +195,8 @@ namespace worldview::globe {
 		for (auto& [name, making] : made) {
 			takeFinished(name, making);
 		}
-		for (const ChunkName& name : wanted) {
-			askFor(name);
+		for (std::size_t i = 0; i < wanted.size(); ++i) {
+			askFor(wanted[i], i >= looked);
 		}
 		showNext();
 	}
@@ -198,9 +243,12 @@ namespace worldview::globe {
 		}
 	}
 
-	void GroundPictures::askFor(ChunkName name) {
+	void GroundPictures::askFor(ChunkName name, bool canWait) {
 		if (const auto found = made.find(name); found != made.end() && (found->second.isAskedFor || found->second.updatesToWait > 0)) {
-			return;
+			// One standing by that the view has come to goes in the queue with the view's.
+			if (canWait || !found->second.canWait || !keeper.jobs().cancel(found->second.job)) {
+				return;
+			}
 		}
 		std::vector<std::shared_ptr<const ChunkGround>> grounds{keeper.ground(name, GroundScope::All)};
 		if (grounds.front() == nullptr) {
@@ -214,7 +262,8 @@ namespace worldview::globe {
 		}
 		Making& making = made[name];
 		making.isAskedFor = true;
-		making.job = keeper.jobs().submit<Picture>(world::ChunkJobPriority::View, [make = make, grounds = std::move(grounds)] {
+		making.canWait = canWait;
+		making.job = keeper.jobs().submit<Picture>(canWait ? world::ChunkJobPriority::Hold : world::ChunkJobPriority::View, [make = make, grounds = std::move(grounds)] {
 			std::vector<const ChunkGround*> beside;
 			for (std::size_t i = 1; i < grounds.size(); ++i) {
 				beside.push_back(grounds[i].get());

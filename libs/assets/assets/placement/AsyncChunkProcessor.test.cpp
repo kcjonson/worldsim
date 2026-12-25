@@ -311,6 +311,87 @@ TEST_F(AsyncChunkProcessorTests, TheFinishedPlacementOfADroppedChunkIsNeverPubli
 	EXPECT_FALSE(world.isPlaced());
 }
 
+// A chunk's things are freed on a worker when it goes: the thread that drops it only queues that.
+TEST_F(AsyncChunkProcessorTests, ADroppedChunksThingsAreFreedOnAWorker) {
+	AsyncChunkProcessor processor(world.with(*executor));
+	ASSERT_TRUE(placeAndWait(processor, world));
+
+	std::promise<void> release;
+	std::promise<void> started;
+	auto			   held = world.keeper.jobs().submit<int>(world::ChunkJobPriority::View, [gate = release.get_future().share(), &started]() {
+		  started.set_value();
+		  gate.wait();
+		  return 0;
+	});
+	started.get_future().wait();
+	world.letGo();
+	const std::size_t queued = world.keeper.jobs().queuedCount();
+	processor.update();
+	EXPECT_EQ(executor->getChunkIndex(world.chunk), nullptr);
+	EXPECT_EQ(world.keeper.jobs().queuedCount(), queued + 1);
+	release.set_value();
+	held.wait();
+}
+
+#ifdef DEVELOPMENT_BUILD
+// Publishing a chunk asks for no def by name, however many things stand on it: their pools were rolled on the worker.
+TEST_F(AsyncChunkProcessorTests, PublishingLooksUpNoNames) {
+	AsyncChunkProcessor processor(world.with(*executor));
+	processor.update();
+	auto after = world.keeper.jobs().submit<int>(world::ChunkJobPriority::Hold, [] { return 0; });
+	after.wait(); // the one worker has placed the chunk by now
+
+	AssetRegistry& registry = AssetRegistry::Get();
+	registry.countNameLookups(true);
+	EXPECT_EQ(processor.update(), 1U);
+	EXPECT_EQ(registry.nameLookups(), 0U);
+	registry.countNameLookups(false);
+	const std::vector<Placement> stored = storedLayout();
+	ASSERT_GT(stored.size(), 10U);
+	EXPECT_TRUE(std::ranges::all_of(poolsOf(stored), [](const std::optional<uint32_t>& pool) { return pool.has_value(); }));
+}
+#endif
+
+// However many are done, an update publishes a few: what is held for someone first, then the rest in the order they were
+// queued, and none before one that was queued earlier.
+TEST_F(AsyncChunkProcessorTests, ChunksLandAFewAtATimeAndInTheirTurn) {
+	const world::WorldPoint origin = world::test::origin();
+	const auto				holdAt = [&](double metersEast, world::HoldKind kind) {
+		 const world::WorldPoint at = origin + glm::vec2(static_cast<float>(metersEast), 0.0F);
+		 world.keeper.hold({.kind = kind, .outline = {at.place()}, .takeMeters = 1.0, .keepMeters = 1.0});
+		 world.keeper.finish();
+		 return at.chunk();
+	};
+	AsyncChunkProcessor processor(world.with(*executor));
+	ASSERT_TRUE(placeAndWait(processor, world));
+
+	// East before west, so neither the chunks' names nor their holds give the order away
+	const std::vector<world::ChunkCoordinate> viewed = [&] {
+		std::vector<world::ChunkCoordinate> chunks;
+		for (const double east : {1800.0, -1800.0, 1200.0}) {
+			chunks.push_back(holdAt(east, world::HoldKind::View));
+			processor.update(0);
+		}
+		return chunks;
+	}();
+	const world::ChunkCoordinate colonists = holdAt(-1200.0, world::HoldKind::Mover);
+	processor.update(0);
+	ASSERT_EQ(processor.pendingCount(), 4U);
+	auto after = world.keeper.jobs().submit<int>(world::ChunkJobPriority::Hold, [] { return 0; });
+	after.wait();
+
+	const auto isPlaced = [&](world::ChunkCoordinate chunk) { return executor->getChunkIndex(chunk) != nullptr; };
+	EXPECT_EQ(processor.update(), AsyncChunkProcessor::kPublishedPerUpdate);
+	ASSERT_EQ(AsyncChunkProcessor::kPublishedPerUpdate, 2U);
+	EXPECT_TRUE(isPlaced(colonists)) << "last in line, but someone stands there";
+	EXPECT_TRUE(isPlaced(viewed[0]));
+	EXPECT_EQ(processor.update(1), 1U);
+	EXPECT_TRUE(isPlaced(viewed[1]));
+	EXPECT_FALSE(isPlaced(viewed[2]));
+	EXPECT_EQ(processor.update(), 1U);
+	EXPECT_TRUE(isPlaced(viewed[2]));
+}
+
 // The processor works from the ground's changes: a chunk whose ground came ready is queued once, published, and marked
 // placed; with nothing changed an update queues nothing; and the chunk's things go when it is dropped.
 TEST_F(AsyncChunkProcessorTests, PlacementFollowsTheGroundsChanges) {

@@ -445,7 +445,7 @@ namespace {
 					 worldState->landing->drop.place, ecs::NavigationSystem::kLandingSightMeters, pixelsPerMeter
 				 )}
 			);
-			asyncProcessor->update();
+			asyncProcessor->update(assets::AsyncChunkProcessor::kAll);
 			const std::vector<world::ChunkCoordinate>& inView = ground.inView();
 			const bool								   viewBaked = worldState->entityRenderer->bakeView(inView);
 

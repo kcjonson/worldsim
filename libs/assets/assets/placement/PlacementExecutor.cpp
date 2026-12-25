@@ -249,10 +249,15 @@ namespace assets {
 		}
 	}
 
-	void PlacementExecutor::unloadChunk(world::ChunkCoordinate coord) {
-		m_chunkIndices.erase(coord);
+	SpatialIndex PlacementExecutor::unloadChunk(world::ChunkCoordinate coord) {
+		SpatialIndex dropped;
+		if (const auto found = m_chunkIndices.find(coord); found != m_chunkIndices.end()) {
+			dropped = std::move(found->second);
+			m_chunkIndices.erase(found);
+		}
 		m_staticEdits.erase(coord);
 		++m_indexRevision;
+		return dropped;
 	}
 
 	const PlacementExecutor::StaticEdits* PlacementExecutor::staticEdits(world::ChunkCoordinate coord) const {
@@ -279,11 +284,24 @@ namespace assets {
 			 .field = context.field}
 		);
 		result.entities.reserve(plants.size());
+		const std::vector<std::string>& kinds = context.plants->kinds();
+		struct Pool {
+			uint32_t least = 0;
+			uint32_t most = 0;
+			uint32_t defNameId = 0;
+		};
+		std::vector<Pool> poolOfKind(kinds.size());
+		for (size_t kind = 0; kind < kinds.size(); ++kind) {
+			if (const auto* def = m_registry.getDefinition(kinds[kind]); def != nullptr && def->capabilities.harvestable.has_value()) {
+				const auto& harvestable = *def->capabilities.harvestable;
+				poolOfKind[kind] = {harvestable.totalResourceMin, harvestable.totalResourceMax, m_registry.getDefNameId(kinds[kind])};
+			}
+		}
 		for (const globe::PlacedPlant& plant : plants) {
 			const std::optional<ChunkOffset> offset = ChunkOffset::fromMeters(glm::dvec2(plant.micrometers) * 1e-6);
 			assert(offset.has_value() && "a plant stands in its chunk");
 			result.add({
-				.defName = context.plants->kinds()[plant.kind],
+				.defName = kinds[plant.kind],
 				.offset = *offset,
 				.rotation = plant.rotation,
 				.scale = plant.scale,
@@ -294,6 +312,15 @@ namespace assets {
 				.traits = plant.traits,
 				.key = plant.key,
 			});
+			// A pool's first roll is a hash of its entity's own key, so it is the same however the chunk's list was built and
+			// whatever else in it was removed
+			if (const Pool& pool = poolOfKind[plant.kind]; pool.least > 0 && pool.most > 0) {
+				result.pools.push_back({
+					.entity = plant.key,
+					.key = makeEntityStateKey(result.entities.back().point(result.coord), pool.defNameId),
+					.count = draws::wholeBetween(drawn(plant.key, Draw::ResourcePool), pool.least, pool.most),
+				});
+			}
 		}
 
 		// After every roll, so what stands in the rest of the chunk does not depend on what was removed
@@ -319,6 +346,7 @@ namespace assets {
 		if (result.entities.size() == placed) {
 			return;
 		}
+		std::erase_if(result.pools, [&removed](const RolledPool& pool) { return removed.contains(pool.entity); });
 		// Filed again from the list, so the index drops exactly the removed ones, whatever stands within a
 		// millimetre of them
 		SpatialIndex kept;
@@ -424,18 +452,9 @@ namespace assets {
 	}
 
 	void PlacementExecutor::storeChunkResult(AsyncChunkPlacementResult&& result) {
-		// A pool's first roll is a hash of its entity's own key, so it is the same however the chunk's list was built and
-		// whatever else in it was removed
-		for (const auto& entity : result.entities) {
-			const auto* def = m_registry.getDefinition(entity.defName);
-			if (def != nullptr && def->capabilities.harvestable.has_value()) {
-				const auto& harv = def->capabilities.harvestable.value();
-				if (harv.totalResourceMin > 0 && harv.totalResourceMax > 0) {
-					// Kept only by an entity with no pool yet: one whose chunk is placed again keeps what harvesting left it
-					const uint32_t rolled = draws::wholeBetween(drawn(entity.key, Draw::ResourcePool), harv.totalResourceMin, harv.totalResourceMax);
-					m_resourceCounts.try_emplace(makeEntityStateKey(entity.point(result.coord), entity.defName), rolled);
-				}
-			}
+		// Kept only by an entity with no pool yet: one whose chunk is placed again keeps what harvesting left it
+		for (const RolledPool& pool : result.pools) {
+			m_resourceCounts.try_emplace(pool.key, pool.count);
 		}
 
 		// A new index is baked afresh when its chunk is in view, so its edit counts start level with it.
@@ -486,11 +505,11 @@ namespace assets {
 		m_initialized = false;
 	}
 
-	PlacementExecutor::EntityStateKey PlacementExecutor::makeEntityStateKey(world::WorldPoint point, const std::string& defName) const {
+	EntityStateKey PlacementExecutor::makeEntityStateKey(world::WorldPoint point, const std::string& defName) const {
 		return makeEntityStateKey(point, m_registry.getDefNameId(defName));
 	}
 
-	PlacementExecutor::EntityStateKey PlacementExecutor::makeEntityStateKey(world::WorldPoint point, uint32_t defNameId) {
+	EntityStateKey PlacementExecutor::makeEntityStateKey(world::WorldPoint point, uint32_t defNameId) {
 		constexpr world::CellSize kStateCellSize = *world::CellSize::fromMillimeters(100);
 		return EntityStateKey{
 			.chunk = point.chunk(),

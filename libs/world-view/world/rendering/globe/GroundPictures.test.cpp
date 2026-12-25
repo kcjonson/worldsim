@@ -224,6 +224,57 @@ TEST_P(GroundPicturesTests, PicturesTheViewHasLeftAreGivenBack) {
 	EXPECT_TRUE(std::ranges::all_of(kept, [](const auto& picture) { return picture.expired(); }));
 }
 
+// A camera that goes to somebody a few hundred metres off has the pictures there at once. They cost no ground of their own,
+// and nothing is looked for again while that somebody stands about.
+TEST_P(GroundPicturesTests, WhereTheViewMayJumpToIsDrawnBeforeItDoes) {
+	pictures.look(camera, glm::dvec2(0.0));
+	draw(1);
+	const std::size_t  held = land.keeper().loader().heldCount();
+	const Frame		   here(planet, geometry::globe::placeToward(planet, camera.up()));
+	const auto		   lookingAt = [&](double metersSouth) {
+		   return GroundCamera(
+			   {.above = glm::dvec3(geometry::globe::directionOf(here.toPlace(glm::dvec2(0.0, metersSouth)))),
+				.radiusMeters = 6'371'000.0,
+				.pixelsPerMeter = 10.0,
+				.viewport = {1280.0, 720.0}}
+		   );
+	};
+	const GroundCamera			 there = lookingAt(550.0);
+	const std::vector<ChunkName> away = pictures.inView(there);
+	EXPECT_LT(pictures.of(away).size(), away.size());
+
+	const auto stand = [&](double metersSouth) {
+		const Place place = here.toPlace(glm::dvec2(0.0, metersSouth));
+		pictures.look(camera, glm::dvec2(0.0));
+		pictures.standBy(std::span(&place, 1));
+		update();
+	};
+	do {
+		stand(550.0);
+	} while (pictures.of(away).size() < away.size() && !isLate());
+	ASSERT_EQ(pictures.of(away).size(), away.size());
+	EXPECT_EQ(land.keeper().loader().heldCount(), held);
+
+	EXPECT_EQ(pictures.standByLooks(), 1);
+	for (int updates = 0; updates < 20; ++updates) {
+		stand(550.0 + 0.4 * updates);
+	}
+	EXPECT_EQ(pictures.standByLooks(), 1);
+	stand(565.0);
+	EXPECT_EQ(pictures.standByLooks(), 2);
+
+	std::map<ChunkName, int> times;
+	for (const ChunkName& name : away) {
+		times[name] = timesOf(name);
+	}
+	pictures.look(there, glm::dvec2(0.0));
+	update();
+	EXPECT_EQ(pictures.of(pictures.inView(there)).size(), away.size());
+	for (const ChunkName& name : away) {
+		EXPECT_EQ(timesOf(name), times[name]);
+	}
+}
+
 TEST_P(GroundPicturesTests, NeighboursPicturesChangeInOneUpdate) {
 	camera = cornerCamera();
 	pictures.look(camera, glm::dvec2(0.0));
