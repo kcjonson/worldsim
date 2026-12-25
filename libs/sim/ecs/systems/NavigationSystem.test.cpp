@@ -3434,7 +3434,6 @@ TEST_F(NavigationSystemTest, OffMeshColonistSnappedOntoMesh) {
 
 	AIDecisionSystem& ai = world.registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234u);
 	ai.setNavigationSystem(&nav);
-	ai.setColonyOrigin(fromLanding(0.0F, 0.0F));
 
 	struct Case {
 		glm::vec2 from;
@@ -3480,7 +3479,6 @@ TEST_F(NavigationSystemTest, ColonistInAObstacleIsNotStranded) {
 
 	AIDecisionSystem& ai = world.registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234u);
 	ai.setNavigationSystem(&nav);
-	ai.setColonyOrigin(fromLanding(0.0F, 0.0F));
 	ASSERT_FALSE(meshClear(nav, obstacleAt)) << "the obstacle is not clear ground";
 	ASSERT_TRUE(nav.isOnMesh(kLanding + obstacleAt)) << "but a mover may stand in it";
 
@@ -3646,7 +3644,6 @@ TEST_F(NavigationSystemTest, UnmeshedColonistNotRelocated) {
 
 	AIDecisionSystem& ai = world.registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234u);
 	ai.setNavigationSystem(&nav);
-	ai.setColonyOrigin(fromLanding(2.0F, 1.5F));
 
 	ASSERT_FALSE(nav.inSimArea(kLanding + kUnmeshed));
 	EntityID colonist = spawnRecoverableColonist(world, kUnmeshed);
@@ -3817,7 +3814,7 @@ TEST_F(ForwardSnapTest, InsideObstacleWithRouteMovesForward) {
 	step(world, *sys);
 	const glm::vec2 now = world::offset(kLanding, world.getComponent<ecs::Location>(colonist)->point);
 	EXPECT_TRUE(meshClear(*sys, now));
-	EXPECT_FLOAT_EQ(now.y, 10.0F) << "on the route";
+	EXPECT_NEAR(now.y, 10.0F, test::kPlaceRoundingMeters) << "on the route";
 	EXPECT_GT(now.x, kObstacle.x + 0.8F + kAgentRadius) << "past the obstacle with its clearance";
 	EXPECT_LT(now.x, kObstacle.x + 0.8F + kAgentRadius + 0.3F) << "the first clear point, not a later one";
 	EXPECT_EQ(world.getComponent<NavPath>(colonist)->current, 1u);
@@ -3873,7 +3870,7 @@ TEST_F(ForwardSnapTest, MoverThatIsNotAColonistMovesForward) {
 	step(world, *sys);
 	const glm::vec2 now = world::offset(kLanding, world.getComponent<ecs::Location>(mover)->point);
 	EXPECT_TRUE(meshClear(*sys, now));
-	EXPECT_FLOAT_EQ(now.y, 10.0F) << "on the route";
+	EXPECT_NEAR(now.y, 10.0F, test::kPlaceRoundingMeters) << "on the route";
 	EXPECT_GT(now.x, kObstacle.x + 0.8F + kAgentRadius) << "past the obstacle, ahead";
 }
 
@@ -4855,6 +4852,74 @@ TEST_F(NavigationSystemTest, TeleportOntoUnmeshedGroundMeshesOnArrival) {
 	const glm::vec2 at = world::offset(kLanding, rig.world.getComponent<ecs::Location>(colonist)->point);
 	EXPECT_TRUE(rig.nav.isValidPosition(kLanding + at)) << "not meshed a tick after the teleport";
 	EXPECT_TRUE(rig.nav.inSimArea(kLanding + (at + glm::vec2{kDefaultSightRadius, 0.0F}))) << "what he sees is not meshed";
+}
+
+// In open water with no ground meshed round him, a colonist stands where he is, however much ground there is elsewhere in the
+// mesh: nothing carries him to it. Once there is ground by him, he is set down on that.
+TEST_F(NavigationSystemTest, AColonistInOpenWaterIsCarriedNowhere) {
+	const world::WorldPoint sea = world::WorldPoint(geometry::globe::placeAtLatitudeLongitude(world::WorldGrid::active().planet(), -31.0, 171.0));
+	WateredGround			ground{[&](MadeUpGround& made) {
+		   made.addLake(pondRound(sea, {0.0, 0.0}, 400.0));
+		   made.stand(sea.place(), 600.0);
+	   }};
+	WalkRig rig({0.0F, 0.0F}, &ground.made.keeper());
+	placeNothingElsewhere(rig.executor, world::test::chunksAround(sea.chunk(), kFixtureChunkReach));
+	rig.start();
+	const EntityID colonist = needyColonist(rig, {0.0F, 0.0F}, "thirst", 100.0F);
+	rig.world.update(0.1F);
+	ASSERT_TRUE(rig.nav.isOnMesh(kLanding));
+
+	ecs::setPosition(rig.world, colonist, sea);
+	for (int tick = 0; tick < 20; ++tick) {
+		rig.world.update(0.1F);
+	}
+	ASSERT_TRUE(rig.nav.inSimArea(sea)) << "the water round him isn't meshed";
+	ASSERT_FALSE(rig.nav.isOnMesh(sea));
+	EXPECT_EQ(rig.world.getComponent<Location>(colonist)->point, sea);
+
+	const world::WorldPoint byTheShore = sea + glm::dvec2{195.0, 0.0};
+	ecs::setPosition(rig.world, colonist, byTheShore);
+	for (int tick = 0; tick < 20; ++tick) {
+		rig.world.update(0.1F);
+	}
+	const world::WorldPoint ashore = rig.world.getComponent<Location>(colonist)->point;
+	EXPECT_TRUE(rig.nav.isOnMesh(ashore));
+	EXPECT_LT(world::distanceMeters(byTheShore, ashore), 20.0);
+}
+
+// The ground nearest a colonist in water is the nearest by true distance, over a border between chunks and over the pole.
+TEST_F(NavigationSystemTest, AColonistInWaterGoesToTheNearestGroundOverABorderAndThePole) {
+	const auto				 planet = world::WorldGrid::active().planet();
+	world::WorldPoint border = world::WorldPoint(geometry::globe::placeAtLatitudeLongitude(planet, -31.0, 171.0));
+	while ((border + glm::dvec2{1.0, 0.0}).chunk() == border.chunk()) {
+		border = border + glm::dvec2{1.0, 0.0};
+	}
+	const world::WorldPoint pole = world::WorldPoint(geometry::globe::placeAtLatitudeLongitude(planet, 90.0, 0.0));
+	for (const world::WorldPoint& middle : {border, pole}) {
+		SCOPED_TRACE(middle == pole ? "the pole" : "a border");
+		// The shore is 4 m past the middle one way, 12 m the other, and 8 m to the sides.
+		WateredGround ground{[&](MadeUpGround& made) {
+			made.addLake(pondRound(middle, {-4.0, 0.0}, 16.0));
+			made.stand(middle.place(), 600.0);
+		}};
+		WalkRig rig({0.0F, 0.0F}, &ground.made.keeper());
+		placeNothingElsewhere(rig.executor, world::test::chunksAround(middle.chunk(), kFixtureChunkReach));
+		rig.start();
+		const EntityID colonist = needyColonist(rig, {0.0F, 0.0F}, "thirst", 100.0F);
+		rig.world.update(0.1F);
+
+		const world::WorldPoint inWater = middle + glm::dvec2{-1.0, 0.0};
+		ecs::setPosition(rig.world, colonist, inWater);
+		world::WorldPoint now = inWater;
+		for (int tick = 0; tick < 50 && now == inWater; ++tick) {
+			rig.world.update(0.1F);
+			now = rig.world.getComponent<Location>(colonist)->point;
+		}
+		EXPECT_TRUE(rig.nav.isOnMesh(now));
+		const glm::dvec2 moved = world::offsetExact(middle, now) - world::offsetExact(middle, inWater);
+		EXPECT_NEAR(moved.x, 5.0 + kAgentRadius, 0.15);
+		EXPECT_NEAR(moved.y, 0.0, 0.15);
+	}
 }
 
 // Points a few millimetres into a pond on the other side of the planet from the landing: the
@@ -6249,9 +6314,14 @@ TEST_F(ForwardSnapTest, SnapAndCollisionNeverTakeAMoverBack) {
 	world.addComponent<Velocity>(moving, Velocity{{2.0F, 0.0F}});
 
 	const std::array<EntityID, 3> movers{onRoute, noneAhead, moving};
-	std::array<float, 3>		  was{};
+	// How far each has come along its route or heading, in the frame at its own start, which near a pole is turned from the landing's.
+	std::array<world::WorldPoint, 3> startedAt;
+	std::array<glm::vec2, 3>		 heading;
+	std::array<float, 3>			 was{};
 	for (std::size_t k = 0; k < movers.size(); ++k) {
-		was[k] = world::offset(kLanding, world.getComponent<ecs::Location>(movers[k])->point).x; // every route and heading runs +x
+		startedAt[k] = world.getComponent<ecs::Location>(movers[k])->point;
+		const NavPath* path = world.getComponent<NavPath>(movers[k]);
+		heading[k] = glm::normalize(path != nullptr ? world::offset(startedAt[k], path->waypoints.back()) - world::offset(startedAt[k], path->waypoints.front()) : world.getComponent<Velocity>(movers[k])->value);
 	}
 	const glm::vec2 stuckAt = world::offset(kLanding, world.getComponent<ecs::Location>(noneAhead)->point);
 	bool			held	= false;
@@ -6259,9 +6329,9 @@ TEST_F(ForwardSnapTest, SnapAndCollisionNeverTakeAMoverBack) {
 		step(world, *sys);
 		held = held || sys->snapHolds(noneAhead);
 		for (std::size_t k = 0; k < movers.size(); ++k) {
-			const float x = world::offset(kLanding, world.getComponent<ecs::Location>(movers[k])->point).x;
-			EXPECT_GE(x, was[k] - 1e-4F) << "mover " << k << " went back on tick " << tick;
-			was[k] = x;
+			const float along = glm::dot(world::offset(startedAt[k], world.getComponent<ecs::Location>(movers[k])->point), heading[k]);
+			EXPECT_GE(along, was[k] - test::kPlaceRoundingMeters) << "mover " << k << " went back on tick " << tick;
+			was[k] = std::max(was[k], along);
 		}
 	}
 	ASSERT_FALSE(meshClear(*sys, onRouteObstacle)) << "the obstacles landed";

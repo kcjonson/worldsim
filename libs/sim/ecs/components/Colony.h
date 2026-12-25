@@ -12,10 +12,6 @@ namespace ecs {
 	/// general, not a nav-specific landing field, so future mechanics can read it
 	/// without touching navigation: respawn, camera-home, return-to-base, the
 	/// base-building anchor, raid spawn origin, distance-from-home difficulty, etc.
-	///
-	/// The off-mesh recovery fallback in AIDecisionSystem reads this value (pushed
-	/// across the engine/app boundary via setColonyOrigin) as the last-resort snap
-	/// target for a colonist stranded off the navmesh.
 	struct Colony {
 		world::WorldPoint originPosition;
 	};

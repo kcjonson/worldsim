@@ -815,7 +815,7 @@ namespace ecs {
 				.obstaclesNear = [this](const Place& middle, double meters, std::vector<ObstacleKey>& out) { obstaclesNear(middle, meters, out); },
 				.outlineOf = [this](const ObstacleKey& key) { return outlineOf(key); },
 				.isPlaced = [this](world::globe::ChunkName name) { return isPlaced(name); },
-				.obstacleReachMeters = static_cast<double>(nav::placedObstacleReachMeters(assets::AssetRegistry::Get())) + kPlaceSlackMeters,
+				.obstacleReachMeters = [] { return static_cast<double>(nav::placedObstacleReachMeters(assets::AssetRegistry::Get())) + kPlaceSlackMeters; },
 			});
 			wallsVersion = UINT64_MAX;
 		}
