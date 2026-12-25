@@ -1367,9 +1367,10 @@ TEST_F(DrawingSeamRoomTest, AGapAwayFromTheOpenEndIsRefusedAtItsClick) {
 	}
 }
 
-// A chain ended while its last point waits on the seam drops only the segment whose gap stays open: an earlier
-// segment that joins a wall of the same foundation part way along stays, and both squares are sealed rooms.
-TEST_F(DrawingSeamRoomTest, EndingAChainAtTheSeamDropsOnlyTheSegmentLeftOpen) {
+// A point on the seam whose segment would leave a slot beside the neighbour's wall is refused as it is clicked, and
+// costs only itself: an earlier segment that joins a wall of the same foundation part way along stays, and both
+// squares are sealed rooms.
+TEST_F(DrawingSeamRoomTest, APointThatLeavesASlotAtTheSeamIsRefusedAndTheRestStays) {
 	squares();
 	ASSERT_TRUE(chain({{0.0F, -2.0F}, {4.0F, -2.0F}, {4.0F, 2.0F}, {0.0F, 2.0F}, {0.0F, -2.0F}}).empty());
 	ASSERT_TRUE(chain({{0.0F, -2.0F}, {-4.0F, -2.0F}, {-4.0F, 2.0F}, {0.0F, 2.0F}}).empty());
@@ -1380,14 +1381,9 @@ TEST_F(DrawingSeamRoomTest, EndingAChainAtTheSeamDropsOnlyTheSegmentLeftOpen) {
 		std::atan2(onTheSeam.x - turn.x, onTheSeam.y - turn.y),
 		glm::radians(assets::ConstructionRegistry::Get().constraints().minWallJunctionAngleDegrees)
 	) << "the last segment meets the seam below the junction angle, so its end closes nothing";
-	const std::size_t			   toastsBefore = toasts.size();
 	const std::vector<std::string> refused = chain({onTheBottomWall, turn, onTheSeam});
-	EXPECT_TRUE(refused.empty()) << (refused.empty() ? "" : refused.front());
-	const bool dropped =
-		std::ranges::any_of(toasts.begin() + static_cast<std::ptrdiff_t>(toastsBefore), toasts.end(), [](const auto& toast) {
-			return toast.first == "Wall not built" && toast.second == "1 segment: doesn't meet the neighbour's wall";
-		});
-	EXPECT_TRUE(dropped) << lastToast();
+	ASSERT_EQ(refused.size(), 1U);
+	EXPECT_NE(refused.front().find("walls too close"), std::string::npos) << refused.front();
 	const construction::ConstructionWorld& built = drawing->world();
 	// The turn is where the tool snapped it, within 0.3 m of the aim.
 	const auto endsNear = [&built](glm::vec2 aim, float within) {
@@ -1400,7 +1396,7 @@ TEST_F(DrawingSeamRoomTest, EndingAChainAtTheSeamDropsOnlyTheSegmentLeftOpen) {
 		});
 	};
 	EXPECT_EQ(endsNear(turn, 0.3F), 1) << "the segment joining the bottom wall stays";
-	EXPECT_EQ(endsNear(onTheSeam, 0.2F), 0) << "the segment left open is dropped";
+	EXPECT_EQ(endsNear(onTheSeam, 0.2F), 0) << "the segment refused is not built";
 	buildEverything();
 	EXPECT_EQ(construction::detectRooms(built).size(), 2U);
 	EXPECT_TRUE(sealedApart({kWest, kEast}, kFarOutside));

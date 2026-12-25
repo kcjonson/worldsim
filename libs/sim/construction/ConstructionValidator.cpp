@@ -638,10 +638,6 @@ namespace construction {
 					joint = nearestBetween(bandOf(first), bandOf(second)).at;
 				} else if (const std::optional<geometry::Vec2d> point = touchingPoint(first, second)) {
 					joint = point;
-				} else if (const std::optional<geometry::Vec2i64> end = endClosingAtSeam(first, second)) {
-					joint = toDouble(*end);
-				} else if (const std::optional<geometry::Vec2i64> otherEnd = endClosingAtSeam(second, first)) {
-					joint = toDouble(*otherEnd);
 				} else if (const std::optional<geometry::Vec2i64> linked = linkedByMerge(one, *other.wall)) {
 					joint = toDouble(*linked);
 				}
@@ -848,17 +844,6 @@ namespace construction {
 							return toDouble(closure.links.front().from);
 						}
 					}
-				}
-				return std::nullopt;
-			}
-
-			std::optional<geometry::Vec2i64> endClosingAtSeam(std::size_t wall, std::size_t partner) {
-				const JudgedWall& one = walls[wall];
-				if (one.startFree && closesAtSeam(wall, true, partner)) {
-					return one.start;
-				}
-				if (one.endFree && closesAtSeam(wall, false, partner)) {
-					return one.end;
 				}
 				return std::nullopt;
 			}

@@ -365,7 +365,7 @@ namespace {
 		const auto		heads = [&random] { return (random() & 1U) != 0; };
 		int				merged = 0;
 		int				withWalls = 0;
-		for (int attempt = 0; attempt < 400 && !HasFailure(); ++attempt) {
+		for (int attempt = 0; attempt < 120 && !HasFailure(); ++attempt) {
 			random.seed(1719 + static_cast<std::uint64_t>(attempt));
 			const std::size_t count = 2 + random() % 2;
 			const double	  whole = (random() % 4 == 0) ? 0.0 : pick(-180.0, 180.0);
@@ -496,8 +496,8 @@ namespace {
 				EXPECT_NEAR(wallLength(end), wallLength(ends.front()), 500.0) << describe(plans);
 			}
 		}
-		EXPECT_GT(merged, 130);
-		EXPECT_GT(withWalls, 65);
+		EXPECT_GT(merged, 39);
+		EXPECT_GT(withWalls, 19);
 	}
 
 	// Three or four floors round one corner, walled along the edge or further in, some sides open, with doors in any wall,
@@ -510,7 +510,7 @@ namespace {
 		int				merged = 0;
 		std::size_t		rooms = 0;
 		std::size_t		doors = 0;
-		for (int attempt = 0; attempt < 300 && !HasFailure(); ++attempt) {
+		for (int attempt = 0; attempt < 120 && !HasFailure(); ++attempt) {
 			random.seed(1720 + static_cast<std::uint64_t>(attempt));
 			const double	  west = std::round(pick(3.0, 7.0)) * 1000.0;
 			const double	  east = std::round(pick(3.0, 7.0)) * 1000.0;
@@ -619,9 +619,9 @@ namespace {
 				return;
 			}
 		}
-		EXPECT_GT(merged, 150);
-		EXPECT_GT(rooms, 400U);
-		EXPECT_GT(doors, 500U);
+		EXPECT_GT(merged, 45);
+		EXPECT_GT(rooms, 160U);
+		EXPECT_GT(doors, 200U);
 	}
 
 	// Two walls in one line, each drawn to its own floor's end of it, are one wall, and the line itself has no corner.

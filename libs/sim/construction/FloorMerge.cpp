@@ -993,8 +993,8 @@ namespace construction {
 			fuse(second, corner);
 		}
 
-		// Joins `from` and `to` by a short wall like the thinnest at either, or by two round a corner of the outline that turns inward
-		// between them, flush with it as a wall drawn round it is.
+		// Joins `from` and `to` by a short wall like the thinnest at either, or by two round a corner of the outline that
+		// turns inward between them, flush with it as a wall drawn round it is.
 		void link(VertexId from, VertexId to) {
 			const double apart = distanceBetween(positionOf(from), positionOf(to));
 			if (joinedWithin(from, to, 2.0 * apart)) {
@@ -1524,7 +1524,9 @@ namespace construction {
 			std::ranges::sort(pairs);
 			const auto repeats = std::ranges::unique(pairs);
 			pairs.erase(repeats.begin(), repeats.end());
-			const auto merged = std::ranges::find_if(pairs, [&](const auto& pair) {
+			// Over a copy: a merge undone puts `pairs` back as it was.
+			const auto candidates = pairs;
+			const auto merged = std::ranges::find_if(candidates, [&](const auto& pair) {
 				const auto [younger, older] = pair;
 				return canMerge(*find(older), *find(younger), sites) && holds(older, [&, younger, older] {
 						   if (!merge(older, younger, sites, changes, replaced, joining)) {
@@ -1538,7 +1540,7 @@ namespace construction {
 						   return true;
 					   });
 			});
-			if (merged == pairs.end()) {
+			if (merged == candidates.end()) {
 				return false;
 			}
 			const FloorMerge& last = changes.floors.back();
