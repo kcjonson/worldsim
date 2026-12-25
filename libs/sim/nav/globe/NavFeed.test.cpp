@@ -570,6 +570,19 @@ TEST_F(NavFeedRuleTests, WallsGoInAtOnceAndStayWhoeverHasThem) {
 	EXPECT_TRUE(isNewGeneration());
 	EXPECT_NEAR(walk.routeTo(straight[1]).cost, 10'000.0, 2.0);
 
+	// Whoever went by it may not fit a narrower one.
+	DoorPortal narrow = door;
+	narrow.clearWidthMm = 500;
+	for (const DoorPortal& next : {narrow, door}) {
+		walk.feed.putStructure(1, {.walls = {west, east, doorway}, .doors = {next}});
+		const PatchEdits changed = walk.patch(none);
+		EXPECT_TRUE(changed.adds.empty() && changed.removes.empty());
+		EXPECT_EQ(changed.doorAdds.size() + changed.doorRemoves.size(), 2U);
+		EXPECT_TRUE(isNewGeneration());
+		EXPECT_FALSE(walk.feed.staysOpen(straight, 0.3));
+		EXPECT_TRUE(walk.feed.staysOpen(beside, 0.3));
+	}
+
 	// It becomes two, which changes nothing, and then the one with the door goes.
 	walk.feed.putStructure(1, {.walls = {east}, .doors = {}});
 	walk.feed.putStructure(2, {.walls = {doorway, west}, .doors = {door}});

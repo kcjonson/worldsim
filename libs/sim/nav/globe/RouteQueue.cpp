@@ -13,6 +13,7 @@ namespace nav::globe {
 	using geometry::globe::Place;
 	using geometry::globe::SearchArgs;
 	using geometry::globe::SearchState;
+	using geometry::globe::SpaceBox;
 	using geometry::globe::standingTriangle;
 	using geometry::nav::ChangedTriangle;
 	using geometry::nav::SearchProgress;
@@ -72,16 +73,32 @@ namespace nav::globe {
 	void RouteQueue::restart(Route&& route) {
 		route.search.restart();
 		++route.restarts;
+		route.readIn.reset();
+		route.boxed = 0;
 		running.insert(running.begin() + static_cast<std::ptrdiff_t>(firstFrom(route.ticket)), std::move(route));
 	}
 
+	bool RouteQueue::hasRead(const Route& route, const PatchReport& report) {
+		// A changed triangle has two corners at least in the report's boxes, and all of them in the route's if it was read.
+		const bool isNear = route.readIn && std::ranges::any_of(report.changedGround, [&route](const SpaceBox& changed) {
+								return changed.meets(*route.readIn);
+							});
+		return isNear &&
+			   std::ranges::any_of(report.changes, [&route](const ChangedTriangle& change) { return route.search.touches(change.id); });
+	}
+
+	void RouteQueue::growBox(Route& route, const PatchableMesh& mesh) {
+		const std::span<const std::int32_t> read = route.search.touchedTriangles();
+		for (; route.boxed < read.size(); ++route.boxed) {
+			const SpaceBox& box = mesh.boxOf(read[route.boxed]);
+			route.readIn = route.readIn ? route.readIn->with(box) : box;
+		}
+	}
+
 	void RouteQueue::note(const PatchReport& report) {
-		const auto isRead = [&report](const Route& route) {
-			return std::ranges::any_of(report.changes, [&route](const ChangedTriangle& change) { return route.search.touches(change.id); });
-		};
 		std::vector<Route> read;
 		for (std::vector<Route>* routes : {&running, &ended}) {
-			const auto stale = std::ranges::stable_partition(*routes, [&](const Route& route) { return !isRead(route); });
+			const auto stale = std::ranges::stable_partition(*routes, [&](const Route& route) { return !hasRead(route, report); });
 			std::ranges::move(stale, std::back_inserter(read));
 			routes->erase(stale.begin(), stale.end());
 		}
@@ -176,6 +193,7 @@ namespace nav::globe {
 		assert(spent <= granted + 1 && (spent > 0 || isEnded));
 		left -= spent;
 		route.hadTurn = true;
+		growBox(route, *mesh.mesh);
 		turns.push_back({.ticket = route.ticket, .granted = granted, .spent = spent, .ended = isEnded});
 		if (isEnded) {
 			route.epochs = {.labels = mesh.components()->epoch(), .patches = mesh.epoch()};

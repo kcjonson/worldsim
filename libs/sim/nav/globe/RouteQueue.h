@@ -5,6 +5,7 @@
 #include <globe/PatchableMesh.h>
 #include <globe/PathQuery.h>
 #include <globe/Place.h>
+#include <globe/SpaceGrid.h>
 #include <nav/PathQuery.h>
 
 #include <cstddef>
@@ -107,11 +108,16 @@ namespace nav::globe {
 			geometry::globe::SearchState search;
 			std::uint32_t				 restarts = 0;
 			bool						 hadTurn = false;
-			RouteMeshEpochs				 epochs; // once ended
+			// Round the triangles it has read, and how many of them so far.
+			std::optional<geometry::globe::SpaceBox> readIn;
+			std::size_t								 boxed = 0;
+			RouteMeshEpochs							 epochs; // once ended
 		};
 
 		// Puts it back among the running.
 		void		restart(Route&& route);
+		static bool hasRead(const Route& route, const geometry::globe::PatchReport& report);
+		static void growBox(Route& route, const geometry::globe::PatchableMesh& mesh);
 		RouteAnswer answerOf(const Route& route, const Ticket& ticket) const;
 		void		noteSlice();
 		void		countHeld();

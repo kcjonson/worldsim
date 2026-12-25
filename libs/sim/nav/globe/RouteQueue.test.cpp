@@ -24,6 +24,7 @@
 #include <deque>
 #include <map>
 #include <random>
+#include <set>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -207,6 +208,7 @@ TEST_F(GlobeRouteQueue, TheFlatQueuesRoutes) {
 	int	   unreachable = 0;
 	int	   restarted = 0;
 	int	   apart = 0;
+	int	   beside = 0;
 	double flatMeters = 0.0;
 	double roundMeters = 0.0;
 	for (std::size_t spot = 0; spot < kSpots.size(); ++spot) {
@@ -347,19 +349,27 @@ TEST_F(GlobeRouteQueue, TheFlatQueuesRoutes) {
 			for (std::size_t at = 0; at < asks.size(); ++at) {
 				const auto& [plain, globe] = meters[at];
 				++compared;
+				const bool isApart = (plain < 0.0) != (globe < 0.0) || std::abs(plain - globe) > 0.001 * std::max(1.0, plain);
+				// A millimetre or two inside something solid, a place is on its edge for all the round mesh can tell.
+				const auto standsApart = [&](const Vec2i64& end) {
+					return flat::standingTriangle(site.flatMesh.view(), end, asks[at].belief) < 0 &&
+						   round::standingTriangle(site.roundMesh.view(), site.on(end), asks[at].belief) >= 0;
+				};
+				if (isApart && (standsApart(asks[at].start) || std::ranges::any_of(asks[at].goals, standsApart))) {
+					++beside;
+					continue;
+				}
+				ASSERT_EQ(plain < 0.0, globe < 0.0);
+				apart += isApart ? 1 : 0;
 				flatMeters += std::max(plain, 0.0);
 				roundMeters += std::max(globe, 0.0);
 				unreachable += globe < 0.0 ? 1 : 0;
-				if ((plain < 0.0) == (globe < 0.0) && std::abs(plain - globe) <= 0.001 * std::max(1.0, plain)) {
-					continue;
-				}
-				++apart;
-				ASSERT_EQ(plain < 0.0, globe < 0.0);
 			}
 		}
 		EXPECT_EQ(site.roundQueue.stats().outstanding, 0U);
 	}
 	EXPECT_EQ(compared, 8000);
+	EXPECT_LT(beside, 10);
 	EXPECT_GT(unreachable, 500);
 	EXPECT_GT(restarted, 5000);
 	// Where four corners are all but on a circle the two are cut otherwise, and a search finds another way about as good.
@@ -417,7 +427,11 @@ TEST_F(GlobeRouteQueue, ALongSearchGoesOnOverTicks) {
 	int							  ticks = 0;
 	std::map<RouteTicket, double> meters;
 	std::map<RouteTicket, int>	  answeredAt;
+	std::set<RouteTicket>		  ended;
+	std::set<RouteTicket>		  readers; // since the last change
+	std::uint64_t				  restarts = 0;
 	RouteTicket					  newcomer = nav::kNoRouteTicket;
+	RouteTicket					  lastTurn = nav::kNoRouteTicket;
 	while (meters.size() < 6) {
 		ASSERT_LT(++ticks, 1000);
 		if (ticks == 3) {
@@ -430,14 +444,21 @@ TEST_F(GlobeRouteQueue, ALongSearchGoesOnOverTicks) {
 		for (const RouteTicket ticket : tickets) {
 			if (const auto answer = queue.take(ticket)) {
 				EXPECT_EQ(answer->outcome, RouteOutcome::Routed);
+				EXPECT_EQ(answer->epochs.labels, mesh.components().epoch());
+				EXPECT_EQ(answer->epochs.patches, mesh.epoch());
 				meters[ticket] = answer->lengthMeters;
 				answeredAt[ticket] = ticks;
 			}
 		}
 		EXPECT_EQ(queue.holdsGrounds(), ticks > 1 && meters.size() < tickets.size());
-		if (ticks == 2) {
-			// What was read has changed: it starts again.
+		if (ticks == 2 || ticks == 4) {
+			// What was read has changed: it starts again, and once more after it has read some more.
 			queue.note(report);
+			restarts += static_cast<std::uint64_t>(std::ranges::count_if(readers, [&](RouteTicket ticket) {
+				return ticket != cancelled && !meters.contains(ticket);
+			}));
+			readers.clear();
+			ended.clear();
 		}
 		queue.runSlice(mesh.view());
 		std::uint32_t spent = 0;
@@ -445,15 +466,37 @@ TEST_F(GlobeRouteQueue, ALongSearchGoesOnOverTicks) {
 			EXPECT_NE(turn.ticket, ticks >= 3 ? cancelled : nav::kNoRouteTicket);
 			EXPECT_LE(turn.spent, nav::kRouteQuantum);
 			spent += turn.spent;
+			readers.insert(turn.ticket);
 		}
 		EXPECT_LE(spent, nav::kRouteWorkPerSlice);
 		if (ticks == 3) {
 			EXPECT_EQ(queue.lastSlice().front().ticket, newcomer);
 		}
+		// Once all have had one, turns go round, from one slice to the next too.
+		if (ticks > 3) {
+			for (const nav::RouteTurn& turn : queue.lastSlice()) {
+				const auto isWaiting = [&](RouteTicket ticket) {
+					return ticket != newcomer && !meters.contains(ticket) && !ended.contains(ticket);
+				};
+				auto next = std::ranges::find_if(tickets, [&](RouteTicket ticket) { return ticket > lastTurn && isWaiting(ticket); });
+				if (next == tickets.end()) {
+					next = std::ranges::find_if(tickets, isWaiting);
+				}
+				ASSERT_NE(next, tickets.end());
+				EXPECT_EQ(turn.ticket, *next) << "tick " << ticks;
+				lastTurn = turn.ticket;
+				if (turn.ended) {
+					ended.insert(turn.ticket);
+				}
+			}
+		} else if (!queue.lastSlice().empty()) {
+			lastTurn = queue.lastSlice().back().ticket;
+		}
 	}
 	EXPECT_EQ(answeredAt[newcomer], 4);
 	EXPECT_GT(answeredAt[tickets[0]], 5);
-	EXPECT_EQ(queue.stats().restarts, 5U);
+	EXPECT_GT(restarts, 5U);
+	EXPECT_EQ(queue.stats().restarts, restarts);
 	EXPECT_GT(meters[tickets[4]], 200.0);
 	EXPECT_FALSE(queue.take(cancelled));
 
@@ -478,7 +521,10 @@ TEST_F(GlobeRouteQueue, ALongSearchGoesOnOverTicks) {
 	const nav::globe::RouteAsk far{.start = place(3.0, 2.3), .goals = beyond, .radiusMillimeters = 150};
 	const RouteTicket		   waits = queue.request(mesh, far, [&](const Place& at) { return at == beyond[0]; });
 	const RouteTicket		   never = queue.request(mesh, far, nobody);
-	EXPECT_EQ(queue.take(waits)->outcome, RouteOutcome::AwaitingMesh);
+	const auto				   waited = queue.take(waits);
+	EXPECT_EQ(waited->outcome, RouteOutcome::AwaitingMesh);
+	EXPECT_EQ(waited->epochs.labels, mesh.components().epoch());
+	EXPECT_EQ(waited->epochs.patches, mesh.epoch());
 	EXPECT_FALSE(queue.isLive(waits));
 	for (std::uint64_t tick = 0; tick < nav::globe::RouteQueue::kUntakenTicks; ++tick) {
 		EXPECT_TRUE(queue.isLive(never));
@@ -486,6 +532,26 @@ TEST_F(GlobeRouteQueue, ALongSearchGoesOnOverTicks) {
 	}
 	EXPECT_FALSE(queue.isLive(never));
 	EXPECT_EQ(queue.stats().dropped, 1U);
+
+	// So for a start there, and for a goal there when a search finds that he is too wide for the way to the other.
+	const std::array<Place, 2> oneBeyond{place(5.0, 2.3), beyond[0]};
+	for (const bool isBeyondComing : {true, false}) {
+		const auto isComing = [&](const Place& at) {
+			return isBeyondComing && at == beyond[0];
+		};
+		const RouteOutcome expected = isBeyondComing ? RouteOutcome::AwaitingMesh : RouteOutcome::NoKnownWay;
+		const RouteTicket  from = queue.request(mesh, {.start = beyond[0], .goals = oneBeyond, .radiusMillimeters = 150}, isComing);
+		EXPECT_EQ(queue.take(from)->outcome, expected);
+		const RouteTicket wide = queue.request(mesh, {.start = place(3.0, 2.3), .goals = oneBeyond, .radiusMillimeters = 700}, isComing);
+		EXPECT_FALSE(queue.take(wide));
+		queue.admit();
+		queue.runSlice(mesh.view());
+		queue.admit();
+		const auto searched = queue.take(wide);
+		ASSERT_TRUE(searched);
+		EXPECT_EQ(searched->outcome, expected);
+		EXPECT_GT(searched->expansions, 0);
+	}
 }
 
 // The ground as it would be with a post or a house gone, and what of it is near a place.
@@ -551,5 +617,26 @@ TEST_F(GlobeRouteQueue, TheGroundUnderAHouse) {
 			};
 			EXPECT_EQ(std::ranges::any_of(near.blockedEdges, isInnerFace), !isWithoutWalls);
 		}
+
+		// By the ground's northern edge.
+		const std::array<Place, 1>	 byTheEdge{site.on({4000, 1000})};
+		const nav::globe::GroundNear atTheEdge = nav::globe::groundNear(
+			site.roundMesh,
+			{.frame = site.frame,
+			 .lowMeters = glm::dvec2(3.0, -1.0),
+			 .highMeters = glm::dvec2(5.0, 2.0),
+			 .seeds = byTheEdge,
+			 .isLeftOut =
+				 [](flat::RingId) {
+					 return false;
+				 }}
+		);
+		EXPECT_TRUE(atTheEdge.reachesUnmeshed);
+		const Vec2i64 beside{4000, 1000};
+		EXPECT_TRUE(std::ranges::any_of(atTheEdge.meshEdges, [&](const nav::globe::GroundNear::Edge& edge) {
+			return std::abs(edge.first.y) < 3 && std::abs(edge.second.y) < 3 && std::min(edge.first.x, edge.second.x) <= beside.x &&
+				   std::max(edge.first.x, edge.second.x) >= beside.x &&
+				   geometry::orientation(edge.first, edge.second, beside) == geometry::Orientation::CounterClockwise;
+		}));
 	}
 }
