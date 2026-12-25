@@ -153,9 +153,11 @@ namespace {
 		const glm::ivec2 base(glm::floor(at));
 		const glm::dvec2 part = at - glm::floor(at);
 		const auto		 texel = [&](int x, int y) {
-			  return shore.channels.texels[shore.channels.at(number, base.x + x, base.y + y)].y / 32767.0 * ShorePicture::kFarFromChannel;
+			  const glm::i16vec4& channel = shore.channels.texels[shore.channels.at(number, base.x + x, base.y + y)];
+			  return glm::dvec2(channel.y * ShorePicture::kFarFromChannel, channel.w * ShorePicture::kWidestHalf) / 32767.0;
 		};
-		return std::abs(std::lerp(std::lerp(texel(0, 0), texel(1, 0), part.x), std::lerp(texel(0, 1), texel(1, 1), part.x), part.y));
+		const glm::dvec2 channel = glm::mix(glm::mix(texel(0, 0), texel(1, 0), part.x), glm::mix(texel(0, 1), texel(1, 1), part.x), part.y);
+		return number < shore.firstShore ? channel.x : std::max(channel.x, 1.0 + shoreAt(shore, flat) / std::max(channel.y, 0.001));
 	}
 
 } // namespace
@@ -529,8 +531,11 @@ TEST(ChunkPicture, isWhatTheGroundAnswers) {
 TEST(ChunkPicture, noLineOfSandRunsThroughMud) {
 	int sandy = 0;
 	for (const auto& [biome, latitude] :
-		 {std::pair(worldgen::Biome::TemperateDeciduousForest, 50.0), std::pair(worldgen::Biome::HotDesert, 50.0),
-		  std::pair(worldgen::Biome::HotDesert, 30.0), std::pair(worldgen::Biome::HotDesert, 10.0), std::pair(worldgen::Biome::HotDesert, -20.0)}) {
+		 {std::pair(worldgen::Biome::TemperateDeciduousForest, 50.0),
+		  std::pair(worldgen::Biome::HotDesert, 50.0),
+		  std::pair(worldgen::Biome::HotDesert, 30.0),
+		  std::pair(worldgen::Biome::HotDesert, 10.0),
+		  std::pair(worldgen::Biome::HotDesert, -20.0)}) {
 		SCOPED_TRACE(std::string(worldgen::biomeToString(biome)) + " at " + std::to_string(latitude));
 		Country							  country(latitude, 40.0, [biome](worldgen::TileId) { return biome; });
 		const ChunkPicture				  picture = country.picture(country.middle);
@@ -587,8 +592,8 @@ TEST(ChunkPicture, aNarrowStreamsMiddleIsWhole) {
 		SCOPED_TRACE(turned);
 		const glm::dvec2 mouth = crossing + inland * 60.0;
 		country.flood(frame.toPlace(mouth), 25.0);
-		const glm::dvec2 along(std::cos(turned), std::sin(turned));
-		const glm::dvec2 across(-along.y, along.x);
+		const glm::dvec2		   along(std::cos(turned), std::sin(turned));
+		const glm::dvec2		   across(-along.y, along.x);
 		std::array<RiverCourse, 2> courses;
 		for (int i = -10; i <= 10; ++i) {
 			courses[0].points.push_back({.place = frame.toPlace(mouth + along * (3.0 * i)), .halfWidthMeters = kRiverHalf});
@@ -612,14 +617,43 @@ TEST(ChunkPicture, aNarrowStreamsMiddleIsWhole) {
 				}
 				constexpr double kWobble = 0.3; // the water's edge from where its half width has it
 				const bool		 isByWater = std::abs(off) < kRiverHalf + kWobble || std::abs(down) < kStreamHalf + kWobble;
-				// On the land at the corner of the two banks the sides are one's or the other's, within a step or two of the picture.
-				const bool isInCorner = off > kRiverHalf && off < kRiverHalf + 2.0 && std::abs(down) > kStreamHalf;
-				if (truth > 1.0 && isByWater && !isInCorner) {
+				if (truth > 1.0 && isByWater) {
 					ASSERT_GT(fromMiddle, 0.3) << down << " m along, " << off << " m across";
 				}
 			}
 		}
 		EXPECT_GT(seen, 90'000);
+	}
+}
+
+// Where a river ends in other water, no line goes on from its middle.
+TEST(ChunkPicture, noMiddleIsPastARiversEnd) {
+	Country			 country(60.0);
+	const auto		 frame = country.chunks.frame(country.middle);
+	const glm::dvec2 crossing = frame.toMeters(country.chunks.mesh().place(country.crossing));
+	const glm::dvec2 end = crossing - glm::normalize(crossing) * 60.0;
+	country.flood(frame.toPlace(end), 25.0);
+	for (const double half : {0.8, 6.0}) {
+		SCOPED_TRACE(half);
+		const glm::dvec2 along(std::cos(0.8), std::sin(0.8));
+		RiverCourse		 course;
+		for (int i = -10; i <= 0; ++i) {
+			course.points.push_back({.place = frame.toPlace(end + along * (3.0 * i)), .halfWidthMeters = half});
+		}
+		const ShorePicture shore = country.picture(country.middle, std::span(&course, 1)).shore;
+		const double	   reach = std::max(half, ShorePicture::kLeastHalf);
+		int				   seen = 0;
+		for (double down = 0.0; down <= 20.0; down += 0.1) {
+			for (double off = -12.0; off <= 12.0; off += 0.1) {
+				const double fromMiddle = fromMiddleAt(shore, end + along * down + glm::dvec2(-along.y, along.x) * off);
+				if (fromMiddle < 1e8) {
+					++seen;
+					ASSERT_GT(fromMiddle, std::min(std::hypot(down, off) / reach, ShorePicture::kFarFromChannel) - 0.15)
+						<< down << " m on, " << off << " m across";
+				}
+			}
+		}
+		EXPECT_GT(seen, 1'000);
 	}
 }
 
