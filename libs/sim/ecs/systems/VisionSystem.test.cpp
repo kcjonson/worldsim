@@ -1022,8 +1022,8 @@ TEST_F(VisionSystemTest, StructurePassSkippingBackFacesSeesTheSameWalls) {
 						const Vec2i64& from = sight[side];
 						const Vec2i64& to = sight[(side + 1) % sight.size()];
 						seen = geometry::intersectSegments(edge.a, edge.b, from, to).relation != geometry::SegmentRelation::Disjoint ||
-							   (!geometry::globe::SightBodies::facesAway(edge) && geometry::withinDistanceOfSegment(from, edge.a, edge.b, 1) &&
-								geometry::withinDistanceOfSegment(to, edge.a, edge.b, 1));
+							   (!geometry::globe::SightBodies::facesAway(edge) && geometry::withinDistanceOfSegment(from, edge.a, edge.b, 2) &&
+								geometry::withinDistanceOfSegment(to, edge.a, edge.b, 2));
 					}
 					if (seen) {
 						expected.push_back(wall);

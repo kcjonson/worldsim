@@ -104,11 +104,12 @@ namespace ecs {
 			}
 			return nullptr;
 		}
-		// How near the view's outline has to run to an edge to be that edge: a hit is rounded to the millimetre, 0.71 mm.
-		constexpr double kOnEdgeMm = 1.0;
+		// How near the view's outline has to run to an edge to be that edge: a hit is rounded to the millimetre,
+		// 0.71 mm, and the clip to the rim steps it on by a millimetre or so.
+		constexpr double kOnEdgeMm = 2.0;
 		// How wide a stretch has to look from the eye to be a face in sight. A side of the outline that runs out along a ray,
-		// past a corner with an edge a hair behind it, looks no wider than its two ends' rounding.
-		constexpr double kFaceAcrossMm = 2.0;
+		// past a corner with an edge a hair behind it, looks no wider than its two ends are off.
+		constexpr double kFaceAcrossMm = 2.0 * kOnEdgeMm;
 
 		// Whether the side of a view's outline from `from` to `to` runs along `edge`, as it does where the edge is what stops
 		// sight. The eye is at {0, 0}.
