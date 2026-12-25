@@ -19,6 +19,7 @@
 #include <world/coordinates/WorldPointTestSupport.h>
 #include <world/globe/ChunkGround.h>
 #include <world/globe/GroundChunks.h>
+#include <world/planet/LandingSearch.h>
 #include <world/planet/PlanetGround.h>
 #include <worldgen/globe/PlanetLanding.h>
 #include <worldgen/io/PlanetIO.h>
@@ -172,8 +173,8 @@ namespace {
 			planet = std::make_shared<const world::PlanetGround>(
 				made, std::make_shared<const world::globe::GroundChunks>(world::WorldGrid::active().planet())
 			);
-			const std::vector<worldgen::globe::Landing> landings = worldgen::globe::findSuggestedLandings(
-				planet->water(), assets::biomeProvisionsFromDefinitions(assets::AssetRegistry::Get()), worldgen::quickStartSiteQuery()
+			const std::vector<worldgen::globe::Landing> landings = world::findSuggestedLandings(
+				*planet, assets::biomeProvisionsFromDefinitions(assets::AssetRegistry::Get()), worldgen::quickStartSiteQuery()
 			);
 			if (!landings.empty()) {
 				landingChunk = world::WorldPoint(landings.front().origin).chunk();
