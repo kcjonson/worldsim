@@ -61,6 +61,9 @@ namespace world_sim::testing {
 			world_sim::UserSettings::Get().drawing = testedSettings();
 			seen.camera.setZoom(kDrawingZoom);
 			restartDrawing();
+			if (construction::tooCloseToPole(ecs::test::kLanding)) {
+				GTEST_SKIP() << "nobody builds this near a pole";
+			}
 		}
 		// The tool reads the drawing settings when it is made, so a test that changes them starts a new one.
 		void restartDrawing() {

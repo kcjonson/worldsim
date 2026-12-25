@@ -440,7 +440,7 @@ namespace {
 		};
 		construction::ConstructionWorld			walls;
 		const construction::SegmentCommitResult wall =
-			walls.commitSegment(landingFrame(), -1.5, 1.5, -0.6, 1.5, "Wood", "Standard", construction::kInvalidFoundation, walls.version());
+			walls.commitSegment(ground, {-1500, 1500}, {-600, 1500}, "Wood", "Standard", construction::kInvalidFoundation, walls.version());
 		EXPECT_TRUE(wall.ok());
 		for (const construction::SegmentId id : wall.createdSegments) {
 			walls.setSegmentState(id, construction::FoundationState::Built);

@@ -213,6 +213,9 @@ namespace {
 	// Floors that touch are one building, planned or built, with the walls on them; one a step away is another. What is
 	// being drawn against a building stands as it does.
 	TEST_F(BuildingsTest, FloorsThatTouchAreOneBuildingWithTheirWalls) {
+		if (construction::tooCloseToPole(kLanding)) {
+			GTEST_SKIP() << "nobody builds this near a pole";
+		}
 		const construction::FoundationId first = floor({0, 0}, {10, 10});
 		floor({10, 2}, {5, 5});
 		floor({17, 0}, {5, 5});
@@ -236,15 +239,16 @@ namespace {
 		EXPECT_EQ(buildings.at(kLanding + glm::dvec2(-39.0, 9.0)), nullptr);
 
 		// Walls that meet at a corner and stand on no floor.
-		const world::WorldPoint corner = kLanding + glm::dvec2(60.0, 0.0);
+		const world::Frame		axes = world::Frame::at(kLanding);
+		const world::WorldPoint corner = axes.point(glm::dvec2(60.0, 0.0));
 		ASSERT_TRUE(world
 						.commitSegment(
-							world::Frame::at(corner), {-9000, 0}, {0, 0}, "Wood", "Standard", construction::kInvalidFoundation, world.version()
+							axes, {51000, 0}, {60000, 0}, "Wood", "Standard", construction::kInvalidFoundation, world.version()
 						)
 						.ok());
 		ASSERT_TRUE(
 			world
-				.commitSegment(world::Frame::at(corner), {0, 0}, {0, 9000}, "Wood", "Standard", construction::kInvalidFoundation, world.version())
+				.commitSegment(axes, {60000, 0}, {60000, 9000}, "Wood", "Standard", construction::kInvalidFoundation, world.version())
 				.ok()
 		);
 		buildings.sync(world);

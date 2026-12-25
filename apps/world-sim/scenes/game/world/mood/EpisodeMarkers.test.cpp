@@ -60,7 +60,7 @@ namespace world_sim {
 		ASSERT_EQ(markers.size(), 1U);
 		EXPECT_EQ(markers.front().colonist, sulking);
 		EXPECT_NEAR(ecs::test::metersFromLanding(markers.front().headTop).x, 3.0F, ecs::test::kPlaceRoundingMeters);
-		EXPECT_LE(ecs::test::metersFromLanding(markers.front().headTop).y, 4.0F) << "at or above where he stands";
+		EXPECT_LE(ecs::test::metersFromLanding(markers.front().headTop).y, 4.0F + ecs::test::kPlaceRoundingMeters) << "at or above where he stands";
 
 		world.removeComponent<ecs::LowMoodEpisode>(sulking);
 		EXPECT_TRUE(episodeMarkers(world, boxes, kGround).empty()) << "the marker goes as the episode ends";

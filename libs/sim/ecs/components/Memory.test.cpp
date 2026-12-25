@@ -553,12 +553,11 @@ TEST(MemoryQueries, SourceReachMemoStaysBounded) {
 	}
 }
 
-// A thing asked for 200,000 km east and north of the sheet's zero lands on the Earth-sized main sheet's first row
-// north, its column wrapped round the sheet several times: it is kept like any other, and one a cell beside it stays
-// apart from it.
-TEST(MemoryComponent, KeepsAThingOnTheSheetsFirstRowAfterWrapping) {
-	const world::WorldPoint far = world::test::origin() + glm::dvec2{2.0e8, -2.0e8};
-	const world::WorldPoint beside = far + glm::dvec2{0.1, 0.0};
+// A thing on the far side of the planet is kept like any other, and one a cell beside it stays apart from it.
+TEST(MemoryComponent, KeepsAThingOnTheFarSideOfThePlanet) {
+	const world::test::TestPlace& here = world::test::testPlace();
+	const world::WorldPoint		  far = world::test::pointAt({"the far side", -here.latitude, here.longitude + 180.0});
+	const world::WorldPoint		  beside = far + glm::dvec2{0.2, 0.0}; // longer than a cell is from corner to corner
 	ecs::Memory				memory;
 	EXPECT_TRUE(memory.rememberWorldEntity(far, kDefId, kMask));
 	EXPECT_TRUE(memory.knowsWorldEntity(far, kDefId));

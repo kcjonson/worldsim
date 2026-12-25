@@ -799,7 +799,7 @@ namespace ecs::test {
 
 		EXPECT_TRUE(running(here, "human/relieve_bladder"));
 		const Task& onTheGround = *getTask(here);
-		const int	metres = static_cast<int>(glm::distance(world::offset(kLanding, onTheGround.targetPosition), glm::vec2{-3.0F, 7.0F}));
+		const long	metres = std::lround(glm::distance(world::offset(kLanding, onTheGround.targetPosition), glm::vec2{-3.0F, 7.0F}));
 		EXPECT_EQ(onTheGround.reason, std::format("Bladder at 25% ({}m away)", metres));
 		EXPECT_TRUE(running(walker, "human/relieve_bowels"));
 		EXPECT_EQ(getTask(walker)->reason, "Digestion at 25% (6m away)");

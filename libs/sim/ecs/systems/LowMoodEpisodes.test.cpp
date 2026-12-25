@@ -1747,7 +1747,7 @@ namespace ecs::test {
 		load({storeBrooder()});
 		const EntityID hungry = colonist(80.0F, {10.0F, 0.0F});
 		const EntityID low = colonist(0.0F, {0.0F, 5.0F});
-		const EntityID store = berryStore({40.0F, 5.0F}, 2, {hungry, low});
+		const EntityID store = berryStore({39.9F, 5.0F}, 2, {hungry, low});
 		hungerAt(hungry, 15.0F);
 		hungerAt(low, 100.0F);
 		world->update(0.016F);
@@ -1779,7 +1779,7 @@ namespace ecs::test {
 		load({storeBrooder()});
 		const EntityID hungry = colonist(80.0F, {10.0F, 0.0F});
 		const EntityID low = colonist(0.0F, {0.0F, 5.0F});
-		const glm::vec2 storeAt{40.0F, 5.0F};
+		const glm::vec2 storeAt{39.9F, 5.0F};
 		berryStore(storeAt, 2, {hungry, low});
 		hungerAt(hungry, 15.0F);
 		hungerAt(low, 100.0F);
@@ -1809,7 +1809,7 @@ namespace ecs::test {
 		load({storeBrooder()});
 		const EntityID eating = colonist(0.0F, {0.0F, 5.0F});
 		const EntityID hungry = colonist(80.0F, {10.0F, 0.0F});
-		const EntityID store = berryStore({40.0F, 5.0F}, 2, {eating, hungry});
+		const EntityID store = berryStore({39.9F, 5.0F}, 2, {eating, hungry});
 		hungerAt(eating, 40.0F);
 		hungerAt(hungry, 40.0F);
 		addItem(*world->getComponent<Inventory>(eating), "Berry", 1);

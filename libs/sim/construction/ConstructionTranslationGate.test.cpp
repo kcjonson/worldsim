@@ -455,7 +455,7 @@ namespace construction {
 		const auto		   at = [&frame](std::int64_t eastMillimeters) { return frame.point(Vec2i64{eastMillimeters, 0}); };
 		const std::int64_t reach = 2'000'000;
 		const auto		   wall = [&](ConstructionWorld& store, std::int64_t from, std::int64_t to) {
-			return store.commitSegment(landingFrame(), from, to, "Wood", "Standard", kInvalidFoundation, 0).status;
+			return store.commitSegment(frame, {from, 0}, {to, 0}, "Wood", "Standard", kInvalidFoundation, 0).status;
 		};
 		ConstructionWorld store;
 		EXPECT_EQ(wall(store, 0, reach + 1), SegmentStatus::StructureTooLarge);

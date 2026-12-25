@@ -117,7 +117,7 @@ TEST_F(DevCoordinateTest, AnEntityAnchorIsWhereTheEntityIs) {
 		return entity == 7 ? std::optional(colonist) : std::nullopt;
 	};
 	EXPECT_EQ(resolved("entity:7", entityPlace), colonist);
-	EXPECT_EQ(resolved("0,5@entity:7", entityPlace), ecs::test::fromLanding(40.0, -2.0));
+	EXPECT_EQ(resolved("0,5@entity:7", entityPlace), colonist + glm::dvec2(0.0, 5.0)) << "by its own north, not the landing's";
 	EXPECT_NE(refusal("entity:8", entityPlace).find("entity #8"), std::string::npos);
 	EXPECT_FALSE(refusal("entity:7").empty()) << "no entities to anchor to";
 }
@@ -164,8 +164,9 @@ TEST_F(DevCoordinateTest, AViewPrintsTheChunkTheMetresFromItsMiddleAndFromTheLan
 	const auto offset = near.at("fromLanding").get<std::array<double, 2>>();
 	EXPECT_NEAR(offset[0], 1036.5, 0.001);
 	EXPECT_NEAR(offset[1], -3.25, 0.001);
-	// As far as from the landing at 14 N to 60 S, and west of it.
-	const auto far = nlohmann::json::parse(world_sim::devPointJson(resolved("latlon:-60,-150")));
+	// A place well over on the other side of the equator.
+	const char* const across = world::test::testPlace().latitude < 0.0 ? "latlon:45,-150" : "latlon:-60,-150";
+	const auto		  far = nlohmann::json::parse(world_sim::devPointJson(resolved(across)));
 	EXPECT_GT(std::hypot(far.at("fromLanding")[0].get<double>(), far.at("fromLanding")[1].get<double>()), 8.0e6);
 }
 

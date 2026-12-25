@@ -495,7 +495,7 @@ TEST_F(SelectionPartsTest, OfTwoOverlappingItemsTheOneDrawnInFrontIsPicked) {
 
 // A packaged thing whose def is not a parts def is drawn as a bare crate, and is picked and outlined as that crate.
 TEST_F(SelectionPartsTest, APackagedThingWithNoPartsIsPickedAndOutlinedAsItsCrate) {
-	const glm::vec2		at{5.0F, 5.0F};
+	const glm::vec2		at{0.0F, 5.0F}; // straight south of the camera, where the view turns nothing
 	const ecs::EntityID thing = seen.world.createEntity();
 	ecs::setPosition(seen.world, thing, ecs::test::pointFromLanding(at));
 	seen.world.addComponent<ecs::Rotation>(thing, ecs::Rotation{0.0F});
@@ -561,15 +561,16 @@ TEST_F(SelectionPartsTest, ACrateDrawnInFrontOfAPlacedItemIsPicked) {
 // An installed station outlines as its turned item; packaged it is crated furniture, outlined as the item that stands
 // on its crate, at the size and the place it is drawn there, and with no outline at all while a colonist carries it.
 TEST_F(SelectionPartsTest, APackagedStationOutlinesAsTheItemOnItsCrate) {
-	const ecs::EntityID station = addBox({5.0F, 5.0F}, 35.0);
+	const glm::vec2		at{0.0F, 5.0F}; // straight south of the camera, where the view turns nothing
+	const ecs::EntityID station = addBox(at, 35.0);
 	seen.world.addComponent<ecs::WorkQueue>(station, ecs::WorkQueue{});
-	selection->setSelection(world_sim::CraftingStationSelection{station, "Box", ecs::test::pointFromLanding({5.0F, 5.0F})});
+	selection->setSelection(world_sim::CraftingStationSelection{station, "Box", ecs::test::pointFromLanding(at)});
 	const worldview::SelectionOutline installed = selection->buildEntityOutline();
 	ASSERT_TRUE(installed.valid);
 	EXPECT_NE(installed.itemLayout, nullptr) << "installed: the turned item's strip pieces";
 
 	seen.world.addComponent<ecs::Packaged>(station, ecs::Packaged{});
-	selection->setSelection(world_sim::FurnitureSelection{station, "Box", ecs::test::pointFromLanding({5.0F, 5.0F}), true});
+	selection->setSelection(world_sim::FurnitureSelection{station, "Box", ecs::test::pointFromLanding(at), true});
 	const worldview::SelectionOutline packaged = selection->buildEntityOutline();
 	ASSERT_TRUE(packaged.valid);
 	ASSERT_NE(packaged.itemLayout, nullptr);
@@ -578,7 +579,7 @@ TEST_F(SelectionPartsTest, APackagedStationOutlinesAsTheItemOnItsCrate) {
 	EXPECT_LT(crated.scalePermille, 1000U) << "a box a metre wide is shrunk onto the crate";
 	EXPECT_EQ(packaged.itemLayout, assets::AssetRegistry::Get().stripLayout(crated.itemTemplate, worldview::kGroundCrateTurnQuanta))
 		<< "the fitted item's strip pieces as it stands on the crate, and not the installed item's at its turn";
-	const glm::vec2 stands = worldview::ViewFrame(packaged.origin, seen.camera.ground()).meters(ecs::test::pointFromLanding({5.0F, 5.0F}));
+	const glm::vec2 stands = worldview::ViewFrame(packaged.origin, seen.camera.ground()).meters(ecs::test::pointFromLanding(at));
 	EXPECT_LT(
 		glm::distance(packaged.itemPosition, worldview::cratedItemPosition(crated, worldview::packagedFootprintCenter(stands), 0.0F)),
 		ecs::test::kPlaceRoundingMeters

@@ -149,11 +149,16 @@ TEST_F(SeenFeatherTest, TheRecordsCellsFeatherItsEdge) {
 
 		laid.frame();
 		EXPECT_EQ(laid.feather.counts().cellsRebuilt, 0U) << "nothing changed";
+		const std::vector<geometry::globe::SeenCell> reachedBefore = laid.feather.cellsReached();
 		laid.commit(55.0, 55.0, 3.0);
 		laid.frame();
 		const std::size_t rebuilt = laid.feather.counts().cellsRebuilt;
+		const std::size_t begun = static_cast<std::size_t>(std::ranges::count_if(laid.feather.cellsReached(), [&](const geometry::globe::SeenCell& cell) {
+			return !std::ranges::binary_search(reachedBefore, cell);
+		}));
 		EXPECT_GT(rebuilt, 0U);
-		EXPECT_LE(rebuilt, 8U) << "only the cells near the new ring, which in space can be the eight round a corner";
+		EXPECT_LE(rebuilt, begun + 8U) << "besides those the seen ground had not reached, "
+									   << "only the cells near the new ring, which in space can be the eight round a corner";
 		EXPECT_LE(laid.feather.counts().cellEdgesRead, 4U * rebuilt) << "which read its four sides";
 		EXPECT_NEAR(laid.cells(52.75, 55.0), 0.5, kValueRounding);
 		EXPECT_NEAR(laid.cells(-9.25, 0.0), 0.5, kValueRounding);

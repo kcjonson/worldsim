@@ -5,6 +5,7 @@
 #include <assets/DetailLevels.h>
 #include <assets/ViewConfig.h>
 #include <construction/ConstructionWorld.h>
+#include <ecs/PlaceRounding.test.h>
 #include <predicates/Predicates.h>
 
 #include <gtest/gtest.h>
@@ -112,15 +113,15 @@ namespace {
 		for (const auto& line : geometry->stepLines) {
 			const float alongX = std::abs(line[1].x - line[0].x);
 			const float alongY = std::abs(line[1].y - line[0].y);
-			if (alongY == 0.0F) {
+			if (alongY <= ecs::test::kPlaceRoundingMeters) {
 				++lowerEdges;
-				EXPECT_NEAR(alongX, 9.0F, 1e-4F);
-				EXPECT_NEAR(line[0].y, 7.053F, 1e-4F);
+				EXPECT_NEAR(alongX, 9.0F, ecs::test::kPlaceRoundingMeters);
+				EXPECT_NEAR(line[0].y, 7.053F, ecs::test::kPlaceRoundingMeters);
 			} else {
 				++endLines;
-				EXPECT_EQ(alongX, 0.0F);
+				EXPECT_LE(alongX, ecs::test::kPlaceRoundingMeters);
 				EXPECT_NEAR(alongY, 0.053F, 1e-4F);
-				EXPECT_NEAR(std::min(line[0].y, line[1].y), 7.0F, 1e-4F);
+				EXPECT_NEAR(std::min(line[0].y, line[1].y), 7.0F, ecs::test::kPlaceRoundingMeters);
 			}
 		}
 		EXPECT_EQ(lowerEdges, 1);

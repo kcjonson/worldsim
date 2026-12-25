@@ -3,6 +3,7 @@
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
 #include <assets/PartsAsset.h>
+#include <construction/BuildableGround.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/SnapEngine.h>
 #include <ecs/ColonyMembership.h>
@@ -204,6 +205,9 @@ TEST_F(DevWorldRefusalTest, AWallMayNotCrossAPlacedItemOrItsClearance) {
 }
 
 TEST_F(DevWorldRefusalTest, AHostedWallChainStandsOnItsFoundation) {
+	if (construction::tooCloseToPole(ecs::test::kLanding)) {
+		GTEST_SKIP() << "nobody builds this near a pole";
+	}
 	construction::ConstructionWorld constructionWorld;
 	const auto						commit = constructionWorld.commitFoundation(square(), "Wood");
 	ASSERT_TRUE(commit.ok());

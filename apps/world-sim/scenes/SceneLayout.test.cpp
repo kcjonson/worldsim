@@ -3349,6 +3349,9 @@ namespace world_sim::testing {
 	// The routing GameScene gives a left release: on the panel it is the interface's, so the tool places nothing; just
 	// above it, it is the world's, and the tool places the point.
 	TEST_F(SceneLayout, AClickOnTheKeyGuideMissesTheToolAndOneJustAboveItPlacesAPoint) {
+		if (construction::tooCloseToPole(ecs::test::kLanding)) {
+			GTEST_SKIP() << "nobody builds this near a pole";
+		}
 		HudScene& scene = openHud([](HudScene& opened) { opened.drawing().activateFoundationTool(); });
 		frame();
 		const sitka::Component* panel = shown("key_guide_panel");

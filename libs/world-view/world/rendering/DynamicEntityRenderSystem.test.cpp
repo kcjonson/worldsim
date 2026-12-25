@@ -169,6 +169,9 @@ namespace {
 			return entity;
 		}
 
+		// 108 km toward the equator, on the landing's meridian: its north is the view's.
+		static glm::vec2 farOff() { return {0.0F, world::test::testPlace().latitude < 0.0 ? -107880.0F : 107880.0F}; }
+
 		const std::vector<assets::EntitySprite>& records() {
 			world.update(0.016F);
 			return render.getRenderData();
@@ -182,7 +185,7 @@ namespace {
 } // namespace
 
 TEST_F(ItemStripRecordTest, APartsItemIsOneRecordAStripAnchoredByItsLayout) {
-	const glm::vec2 at{10.0F, 20.0F};
+	const glm::vec2 at{0.0F, 20.0F}; // straight south of the view's middle, where its north is the view's
 	add("Bench", at, std::numbers::pi_v<float> / 4.0F);
 	const std::vector<assets::EntitySprite>& data = records();
 	assets::AssetRegistry&					 registry = assets::AssetRegistry::Get();
@@ -306,7 +309,7 @@ TEST_F(ItemStripRecordTest, APendingInstallKeepsTheLayoutAtItsTarget) {
 	EXPECT_FALSE(registry.keepsStripLayout(bench, 4500U)) << "no target yet";
 
 	ecs::Packaged* packaged = world.getComponent<ecs::Packaged>(crate);
-	packaged->targetPosition = kLanding + glm::vec2{5.0F, 5.0F};
+	packaged->targetPosition = kLanding + glm::vec2{0.0F, 5.0F};
 	packaged->targetRotation = std::numbers::pi_v<float> / 4.0F;
 	for (int frame = 0; frame < 3; ++frame) {
 		(void)records();
@@ -329,8 +332,8 @@ TEST_F(ItemStripRecordTest, AFarPendingInstallKeepsTheLayoutAtItsTarget) {
 	assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 	const uint32_t		   bench = registry.templateId("Bench", {});
 	render.setVisibleGround({-20.0F, -20.0F}, {20.0F, 20.0F});
-	const ecs::EntityID crate = add("Bench", {-14600.0F, 107880.0F}, 0.0F);
-	world.addComponent<ecs::Packaged>(crate, ecs::Packaged{.targetPosition = kLanding + glm::vec2{-14600.0F, 107885.0F}, .targetRotation = std::numbers::pi_v<float> / 4.0F});
+	const ecs::EntityID crate = add("Bench", farOff(), 0.0F);
+	world.addComponent<ecs::Packaged>(crate, ecs::Packaged{.targetPosition = kLanding + farOff() + glm::vec2{0.0F, 5.0F}, .targetRotation = std::numbers::pi_v<float> / 4.0F});
 	for (int frame = 0; frame < 3; ++frame) {
 		EXPECT_TRUE(records().empty()) << "frame " << frame;
 		EXPECT_TRUE(registry.keepsStripLayout(bench, 4500U)) << "frame " << frame;
@@ -343,7 +346,7 @@ TEST_F(ItemStripRecordTest, AFarInstalledItemKeepsItsLayout) {
 	assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 	const uint32_t		   bench = registry.templateId("Bench", {});
 	render.setVisibleGround({-20.0F, -20.0F}, {20.0F, 20.0F});
-	add("Bench", {-14600.0F, 107880.0F}, std::numbers::pi_v<float> / 4.0F);
+	add("Bench", farOff(), std::numbers::pi_v<float> / 4.0F);
 	for (int frame = 0; frame < 3; ++frame) {
 		EXPECT_TRUE(records().empty()) << "frame " << frame;
 		EXPECT_TRUE(registry.keepsStripLayout(bench, 4500U)) << "frame " << frame;
