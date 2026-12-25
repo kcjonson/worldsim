@@ -2089,7 +2089,7 @@ namespace queries {
 		[[nodiscard]] std::vector<const ecs::PlacedItemIndex::Entry*> bedsWithin(float meters) const {
 			std::vector<const ecs::PlacedItemIndex::Entry*> beds;
 			const glm::vec2									reach{meters, meters};
-			world.placedItems->query(request.position + -reach, request.position + reach, beds);
+			world.placedItems->query(world::Frame::at(request.position), -reach, reach, beds);
 			std::erase_if(beds, [this](const ecs::PlacedItemIndex::Entry* item) {
 				return !evaluator.registry.hasCapability(evaluator.registry.getDefNameId(item->defName), assets::CapabilityType::Sleepable);
 			});

@@ -178,20 +178,23 @@ namespace construction {
 			return walls;
 		}
 
-		// What moves millimetres in `from` into `to`'s: whole chunks, exact. Nothing when `to` does not reach `from`'s anchor.
-		std::optional<geometry::Vec2i64> shiftMillimeters(const world::Frame& from, const world::Frame& to) {
-			const world::WorldPoint anchor = from.point(geometry::Vec2i64{0, 0});
-			return to.reaches(anchor) ? std::optional<geometry::Vec2i64>(to.millimeters(anchor)) : std::nullopt;
+		// A ring in a frame's millimetres in its metres.
+		std::vector<glm::vec2> millimetersToMeters(const geometry::Ring& ring) {
+			return toMeters(ring, static_cast<double>(geometry::kMillimetersPerMeter));
 		}
 
-		// A ring in one frame's millimetres in another's metres, `offset` the shift between them (shiftMillimeters), none for
-		// the same frame.
-		std::vector<glm::vec2> millimetersToMeters(const geometry::Ring& ring, const geometry::Vec2i64& offset = geometry::Vec2i64{0, 0}) {
-			geometry::Ring shifted = ring;
-			for (geometry::Vec2i64& point : shifted) {
-				point = point + offset;
+		// The same in another frame's metres, each corner through its place: two frames of one building are turned from each
+		// other near a pole. `to` must reach it all.
+		std::vector<glm::vec2> millimetersToMeters(const geometry::Ring& ring, const world::Frame& from, const world::Frame& to) {
+			if (from == to) {
+				return millimetersToMeters(ring);
 			}
-			return toMeters(shifted, static_cast<double>(geometry::kMillimetersPerMeter));
+			std::vector<glm::vec2> out;
+			out.reserve(ring.size());
+			for (const geometry::Vec2i64& point : ring) {
+				out.push_back(to.meters(from.point(point)));
+			}
+			return out;
 		}
 
 		// A ring in millimetres, as it is wound, in the lattice's micrometres.
@@ -370,7 +373,7 @@ namespace construction {
 			if (!box.has_value()) {
 				return near;
 			}
-			items.query(frame.point(box->lower), frame.point(box->upper), near);
+			items.query(frame, box->lower, box->upper, near);
 			if (ignore != ecs::kInvalidEntity) {
 				std::erase_if(near, [ignore](const ecs::PlacedItemIndex::Entry* entry) { return entry->entity == ignore; });
 			}
@@ -448,24 +451,22 @@ namespace construction {
 		const ConstructionWorld& world, const StructureGroup& structure, const world::Frame& frame, WallsOf which,
 		std::vector<std::vector<glm::vec2>>& outlines
 	) {
-		const std::optional<geometry::Vec2i64> shift = shiftMillimeters(structure.frame, frame);
-		if (!shift.has_value()) {
+		if (!frame.reaches(structure.frame.origin())) {
 			return;
 		}
-		const geometry::Vec2i64					 offset = *shift;
 		const StandingWalls walls = wallSegmentsOf(world, structure, which);
 		for (const std::vector<std::size_t>& graph : geometry::connectedWallGraphs(walls.segments)) {
 			const geometry::WallBands bands = walls.bandsOf(graph);
 			for (const std::vector<geometry::Ring>* rings : {&bands.bands, &bands.junctions}) {
 				for (const geometry::Ring& ring : *rings) {
 					if (!ring.empty()) {
-						outlines.push_back(millimetersToMeters(ring, offset));
+						outlines.push_back(millimetersToMeters(ring, structure.frame, frame));
 					}
 				}
 			}
 		}
 		for (const SeamClosure& closure : seamClosures(world, structure, which == WallsOf::Built ? SeamWalls::Built : SeamWalls::Every)) {
-			outlines.push_back(millimetersToMeters(closure.fill, offset));
+			outlines.push_back(millimetersToMeters(closure.fill, structure.frame, frame));
 		}
 	}
 
@@ -562,20 +563,11 @@ namespace construction {
 				continue;
 			}
 			// The room is read in the item's frame, as the footprints are.
-			const std::optional<geometry::Vec2i64> shift = shiftMillimeters(room.frame, frame);
-			if (!shift.has_value()) {
+			const std::optional<geometry::Ring> ring = movedToFrame(room.frame, frame, room.ring);
+			if (!ring.has_value()) {
 				continue;
 			}
-			const geometry::Vec2i64 offset = *shift;
-			const auto				shifted = [&offset](const geometry::Ring& ring) {
-				 geometry::Ring out = ring;
-				 for (geometry::Vec2i64& point : out) {
-					 point = point + offset;
-				 }
-				 return out;
-			};
-			const geometry::Ring ring = shifted(room.ring);
-			const Box			 roomBox = boxOfMillimeters(ring);
+			const Box roomBox = boxOfMillimeters(*ring);
 			// The room's fill, built for the first footprint near it: its ring with its holes wound against it.
 			std::vector<geometry::Ring> fill;
 			for (const Footprint& footprint : footprints) {
@@ -586,9 +578,11 @@ namespace construction {
 					return PlacementRefusal::TooTallIndoors;
 				}
 				if (fill.empty()) {
-					fill.push_back(latticeOfMillimeters(ring));
+					fill.push_back(latticeOfMillimeters(*ring));
 					for (const geometry::Ring& hole : room.holes) {
-						fill.push_back(latticeOfMillimeters(shifted(hole)));
+						if (const std::optional<geometry::Ring> moved = movedToFrame(room.frame, frame, hole)) {
+							fill.push_back(latticeOfMillimeters(*moved));
+						}
 					}
 				}
 				if (!geometry::regionOfFills({{*footprint.lattice}, fill}, {}).empty()) {
@@ -623,7 +617,7 @@ namespace construction {
 			return false;
 		}
 		std::vector<const ecs::PlacedItemIndex::Entry*> near;
-		items.query(frame.point(box->lower), frame.point(box->upper), near);
+		items.query(frame, box->lower, box->upper, near);
 		std::vector<std::vector<glm::vec2>> moved;
 		return std::ranges::any_of(near, [&](const ecs::PlacedItemIndex::Entry* entry) {
 			return anyMeet(wall, ringsIn(frame, *entry, entry->world.reserved, moved)) ||
@@ -637,7 +631,7 @@ namespace construction {
 		}
 		const Box										box = boxOf(area);
 		std::vector<const ecs::PlacedItemIndex::Entry*> near;
-		items.query(frame.point(box.lower), frame.point(box.upper), near);
+		items.query(frame, box.lower, box.upper, near);
 		const std::vector<std::vector<glm::vec2>> areaRings{area};
 		std::vector<std::vector<glm::vec2>>		  moved;
 		return std::ranges::any_of(near, [&](const ecs::PlacedItemIndex::Entry* entry) {

@@ -382,7 +382,7 @@ namespace world_sim {
 					faces = construction::wallFaces(*constructionWorld, frame, raw, reach);
 				}
 				std::vector<const ecs::PlacedItemIndex::Entry*> near;
-				items->query(frame.point(raw - glm::vec2{reach, reach}), frame.point(raw + glm::vec2{reach, reach}), near);
+				items->query(frame, raw - glm::vec2{reach, reach}, raw + glm::vec2{reach, reach}, near);
 				for (const ecs::PlacedItemIndex::Entry* other : near) {
 					if (relocatingEntityId != ecs::EntityID{0} && other->entity == relocatingEntityId) {
 						continue;
@@ -570,7 +570,7 @@ namespace world_sim {
 				return true;
 			}
 			std::vector<const ecs::PlacedItemIndex::Entry*> near;
-			items->query(frame.point(center - covered.half), frame.point(center + covered.half), near);
+			items->query(frame, center - covered.half, center + covered.half, near);
 			return std::ranges::none_of(near, [&](const ecs::PlacedItemIndex::Entry* entry) {
 				const auto meetsBoxIn = [&](const std::vector<glm::vec2>& ring) { return meetsBox(ringIn(frame, entry->frame, ring)); };
 				return std::ranges::any_of(entry->world.reserved, meetsBoxIn) || std::ranges::any_of(entry->world.flat, meetsBoxIn) ||
@@ -783,7 +783,7 @@ namespace world_sim {
 		}
 		const glm::vec2								 reach{assets::kLargestColonistRadiusMeters, assets::kLargestColonistRadiusMeters};
 		std::vector<const ecs::PlacedItemIndex::Entry*> near;
-		items.query(frame.point(lower - reach), frame.point(upper + reach), near);
+		items.query(frame, lower - reach, upper + reach, near);
 		for (const ecs::PlacedItemIndex::Entry* other : near) {
 			if (other->entity == ecs::kInvalidEntity || other->entity == ignore || other->use != ecs::UseState::Usable || other->world.useAreas.empty()) {
 				continue;
