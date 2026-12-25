@@ -503,9 +503,17 @@ TEST(ShorePoints, AreEvenlySpacedOnLandAlongEveryShore) {
 			const glm::dvec2 from = frame.toMeters(shore.from);
 			const glm::dvec2 to = frame.toMeters(shore.to);
 			meters += glm::length(to - from);
-			bare += nearestPoint(0.5 * (from + to)) > 1.0 ? 1 : 0;
+			const glm::dvec2 middle = 0.5 * (from + to);
+			if (nearestPoint(middle) <= 1.0) {
+				continue;
+			}
+			++bare;
+			// Only where the next water leaves no room to stand.
+			const glm::dvec2 along = (to - from) / glm::length(to - from);
+			const Place		 stand = frame.toPlace(middle + kShorePointOffsetMeters * glm::dvec2(-along.y, along.x));
+			EXPECT_LT(answers.at(name).metersToWater(stand, 1.0), 0.15);
 		}
-		EXPECT_EQ(bare, 0U);
+		EXPECT_LT(bare, grounds.at(name).water.shores.size() / 50);
 		EXPECT_NEAR(static_cast<double>(own) / meters, 1.0 / kShorePointSpacingMeters, 0.05);
 	}
 }
