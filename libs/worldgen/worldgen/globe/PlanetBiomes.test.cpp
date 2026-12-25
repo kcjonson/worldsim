@@ -1,9 +1,8 @@
 #include "PlanetBiomes.h"
 
+#include "worldgen/data/LatLon.h"
 #include "worldgen/data/PlanetParams.h"
 #include "worldgen/data/WorldData.h"
-#include "worldgen/sampling/MainSheet.test.h"
-#include "worldgen/sampling/PlanetSampler.h"
 
 #include <glm/geometric.hpp>
 #include <gtest/gtest.h>
@@ -48,12 +47,18 @@ namespace {
 
 } // namespace
 
-// Away from the lines between tiles it is the biome the flat sampler has, whatever made it water.
-TEST(PlanetBiomes, HasTheSamplersBiomes) {
+// Away from the lines between tiles it is the biome of the tile a place is in, whatever made it water.
+TEST(PlanetBiomes, HasTheBiomeOfTheTileAwayFromItsEdges) {
 	const auto				  world = makePatchwork();
 	const globe::PlanetBiomes biomes(world);
-	const SheetMapping		  mapping = test_support::mainSheetOf(*world);
-	const PlanetSampler		  sampler(world, mapping);
+	const auto				  biomeOf = [&world](TileId tile) {
+		const std::uint8_t flags = world->data.flags[tile];
+		if ((flags & kFlagLake) != 0) {
+			return Biome::Lake;
+		}
+		return (flags & kFlagOcean) != 0 || world->data.elevation[tile] < world->seaLevelMeters ? Biome::Ocean
+																								  : static_cast<Biome>(world->data.biome[tile]);
+	};
 	std::mt19937_64			  random(1655);
 	int						  compared = 0;
 	for (int i = 0; i < 4000; ++i) {
@@ -61,12 +66,10 @@ TEST(PlanetBiomes, HasTheSamplersBiomes) {
 			.latDeg = -80.0 + 160.0 * (static_cast<double>(random() >> 11U) / 9007199254740992.0),
 			.lonDeg = -180.0 + 360.0 * (static_cast<double>(random() >> 11U) / 9007199254740992.0)
 		};
-		const WorldPos2d sheet = mapping.toSheet(at);
-		const auto		 flat = sampler.sampleAt(sheet.x, sheet.y);
 		const Vec3d		 direction = SphereGrid::unitVectorFromLatLon(at.latDeg, at.lonDeg);
 		const auto		 shares = biomes.at({direction.x, direction.y, direction.z});
-		if (flat.weightCount == 1 && shares.all().size() == 1) {
-			ASSERT_EQ(shares.all().front().biome, flat.weights[0].biome) << at.latDeg << ", " << at.lonDeg;
+		if (shares.all().size() == 1) {
+			ASSERT_EQ(shares.all().front().biome, biomeOf(world->grid->fromUnitVector(direction))) << at.latDeg << ", " << at.lonDeg;
 			++compared;
 		}
 	}
@@ -74,7 +77,7 @@ TEST(PlanetBiomes, HasTheSamplersBiomes) {
 }
 
 // Walking all round corners where three tiles meet, and across every kind of line, a metre never changes a share by more
-// than a few thousandths. The flat sampler jumps there, where the second nearest tile changes.
+// than a few thousandths.
 TEST(PlanetBiomes, SharesNeverJump) {
 	const auto				  world = makePatchwork();
 	const globe::PlanetBiomes biomes(world);

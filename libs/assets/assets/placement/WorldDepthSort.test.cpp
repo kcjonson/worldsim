@@ -210,9 +210,13 @@ namespace assets {
 			return isOne ? std::optional(chunk) : std::nullopt;
 		}
 
-		// A place where three chunks meet so: one north, and one each side of a border that runs south.
+		// A place where three chunks meet so: one north, and one each side of a border that runs south. Where the equator crosses
+		// longitude 0 the borders of every row line up and four meet, so there it is one by the landing.
 		world::WorldPoint whereChunksMeet() {
-			for (const world::ChunkCoordinate chunk : world::test::chunksAround(world::test::origin().chunk(), 8)) {
+			std::vector<world::ChunkCoordinate>		  near = world::test::chunksAround(world::test::origin().chunk(), 8);
+			const std::vector<world::ChunkCoordinate> byLanding = world::test::chunksAround(world::test::pointAt(world::test::kLandingPlace).chunk(), 8);
+			near.insert(near.end(), byLanding.begin(), byLanding.end());
+			for (const world::ChunkCoordinate chunk : near) {
 				for (const world::WorldPoint& corner : world::WorldGrid::active().outline(chunk)) {
 					const auto east = oneChunkOf(corner, kEast);
 					const auto west = oneChunkOf(corner, kWest);
