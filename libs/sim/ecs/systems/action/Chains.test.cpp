@@ -3741,6 +3741,7 @@ namespace ecs::test {
 		site.type = GoalType::Build;
 		site.owner = GoalOwner::ConstructionGoalSystem;
 		site.destinationEntity = kInvalidEntity;
+		site.destinationPosition = kLanding;
 		const uint64_t	  umbrella = GoalTaskRegistry::Get().createGoal(site);
 		const ChainTarget bush = remember(colonist, {0.5F, 0.0F}, "StickBush", assets::CapabilityType::Harvestable);
 		GoalTask		  mark;
