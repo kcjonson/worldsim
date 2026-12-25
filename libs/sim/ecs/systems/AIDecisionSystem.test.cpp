@@ -342,12 +342,6 @@ namespace ecs::test {
 			ai.handleChainInterruption(entity, task, inventory, location.point, selected);
 		}
 
-		/// Read the AI system's colony-origin fallback target. The fixture is a friend of
-		/// AIDecisionSystem (derived TEST_F classes are not), so the seam lives here.
-		std::optional<world::WorldPoint> getColonyOrigin() {
-			return world->getSystem<AIDecisionSystem>().m_colonyOrigin;
-		}
-
 		/// A region's mark of kind `kind` on the thing `defNameId` at `at`, shaped as MarkRegistry places one: the region's
 		/// footprint, its goal standing at `destination` under no root.
 		uint64_t
@@ -4867,67 +4861,6 @@ namespace ecs::test {
 		EXPECT_FALSE(running(colonist, "haul_from_pile"))
 			<< "an over-weight colonist offers no craft fetch; the pickup would lift 0 and loop forever";
 		EXPECT_FALSE(running(colonist, "carry_in")) << "the ballast load went to the station";
-	}
-
-	// --- Off-mesh recovery resolution (colony-origin last-resort fallback) -------
-	//
-	// The recovery at the top of AIDecisionSystem::update resolves an off-mesh colonist
-	// in three tiers: (1) snap to the nearest walkable navmesh face; (2) if no walkable
-	// face is in range, snap to the colony origin (the home clearing); (3) if neither is
-	// available, leave it (a headless test with no origin set). The full NavigationSystem
-	// wiring is exercised in NavigationSystem.test.cpp; this mirrors the resolution choice
-	// as a pure predicate so all three tiers are covered deterministically (same pattern as
-	// NavPathStalenessTest, which mirrors the replan predicate).
-	namespace {
-		// Mirror of the recovery's target choice: nearest floor wins, else the colony origin,
-		// else no move (nullopt). nearestFloor and colonyOrigin are each independently optional.
-		std::optional<glm::vec2> recoveryTarget(std::optional<glm::vec2> nearestFloor,
-												std::optional<glm::vec2> colonyOrigin) {
-			if (nearestFloor.has_value()) {
-				return nearestFloor;
-			}
-			if (colonyOrigin.has_value()) {
-				return colonyOrigin;
-			}
-			return std::nullopt;
-		}
-	} // namespace
-
-	TEST(OffMeshRecoveryResolutionTest, PrefersNearestFloorThenColonyOriginThenNoMove) {
-		const glm::vec2 floor{3.0F, 4.0F};
-		const glm::vec2 origin{1.5F, 4.5F};
-
-		// Tier 1: a nearest walkable face exists -> snap there, NOT to the colony origin.
-		EXPECT_TRUE(isNear(recoveryTarget(floor, origin), floor));
-
-		// Tier 2: no walkable face in range, but the colony origin is set -> last-resort snap to it.
-		EXPECT_TRUE(isNear(recoveryTarget(std::nullopt, origin), origin));
-
-		// Tier 3: neither available (headless, no origin wired) -> leave the colonist in place.
-		EXPECT_FALSE(recoveryTarget(std::nullopt, std::nullopt).has_value());
-	}
-
-	// --- Colony origin is the single source, read by both consumers -------------
-	//
-	// The colony origin is set once (GameWorldState::Colony, set at landing) and read by
-	// two consumers: GameScene's camera-home sync and the AI off-mesh recovery fallback.
-	// This asserts the consolidation: the value pushed into AIDecisionSystem via the public
-	// setColonyOrigin is exactly what the recovery fallback reads back -- no independent copy,
-	// no drift. The fixture is a friend of AIDecisionSystem, so it can read the private store
-	// the recovery uses, mirroring what GameScene reads from m_colony.originPosition.
-	TEST_F(AIDecisionSystemTest, ColonyOriginConsumersReadSingleSource) {
-		const glm::vec2 origin{1.50F, 4.50F};
-
-		// Before wiring, the fallback target is unset (matches Tier 3 above: no origin -> no snap).
-		EXPECT_FALSE(getColonyOrigin().has_value());
-
-		// One write to the single source...
-		world->getSystem<AIDecisionSystem>().setColonyOrigin(kLanding + origin);
-
-		// ...and the recovery fallback reads exactly that value back -- the AI consumer mirrors
-		// the colony origin GameScene also reads, rather than holding an independently derived copy.
-		ASSERT_TRUE(getColonyOrigin().has_value());
-		EXPECT_EQ(*getColonyOrigin(), kLanding + origin);
 	}
 
 	// =============================================================================
@@ -12976,6 +12909,7 @@ namespace ecs::test {
 	// its goal is workable (rotatable-placed-items 12): the status survives the port of work to chains.
 	TEST_F(AIDecisionSystemTest, ARunningChainForANowhereToStandGoalIsDropped) {
 		GoalTask craft;
+		craft.destinationPosition = world::test::origin();
 		craft.type = GoalType::Craft;
 		craft.owner = GoalOwner::CraftingGoalSystem;
 		craft.destinationEntity = world->createEntity();

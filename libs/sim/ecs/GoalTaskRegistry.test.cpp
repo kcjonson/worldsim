@@ -19,6 +19,7 @@
 
 #include <map>
 #include <set>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 namespace ecs::test {
 
@@ -29,6 +30,7 @@ namespace ecs::test {
 
 		static uint64_t make(GoalType type, GoalOwner owner, EntityID destination, std::optional<uint64_t> parent = std::nullopt) {
 			GoalTask goal;
+			goal.destinationPosition = world::test::origin();
 			goal.type = type;
 			goal.owner = owner;
 			goal.destinationEntity = destination;

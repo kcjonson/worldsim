@@ -1233,6 +1233,11 @@ namespace construction {
 		return true;
 	}
 
+	bool holdsAfterSplit(const ValidationResult& result, double marginMeters) {
+		const bool measuredAgainstMargin = result.code == ValidationCode::OpeningMarginTooSmall || result.code == ValidationCode::OpeningOverlap;
+		return result.ok() || (measuredAgainstMargin && marginMeters - result.measuredValue <= kMarginToleranceMeters);
+	}
+
 	std::string validationReason(ValidationCode code) {
 		switch (code) {
 			case ValidationCode::Ok:
@@ -1337,8 +1342,6 @@ namespace construction {
 				return "too far from where the building began";
 			case ValidationCode::TooCloseToPole:
 				return "the ground is unbuildable";
-			case ValidationCode::JoinedTooManyPoints:
-				return "too many points once joined";
 			case ValidationCode::JoinedAngleTooSharp:
 				return "corner too tight once joined";
 			case ValidationCode::JoinedEdgesTooClose:
@@ -1480,6 +1483,10 @@ namespace construction {
 					}
 					const auto& b0 = ring[k];
 					const auto& b1 = ring[(k + 1) % n];
+					if (std::max(b0.x, b1.x) < std::min(a0.x, a1.x) - c.segmentClearanceMm || std::min(b0.x, b1.x) > std::max(a0.x, a1.x) + c.segmentClearanceMm ||
+						std::max(b0.y, b1.y) < std::min(a0.y, a1.y) - c.segmentClearanceMm || std::min(b0.y, b1.y) > std::max(a0.y, a1.y) + c.segmentClearanceMm) {
+						continue;
+					}
 					// Endpoint distance probes are enough at editor scale: check the
 					// four segment-endpoint distances against the clearance. Strict
 					// < so a gap exactly equal to segmentClearance passes, matching
@@ -1522,11 +1529,14 @@ namespace construction {
 		if (ring.size() < 3) {
 			return {ValidationCode::TooFewPoints, 0, 0, static_cast<double>(ring.size())};
 		}
+		if (static_cast<int>(ring.size()) > constraints_->maxPoints) {
+			return {ValidationCode::TooManyPoints, ring.size() - 1, 0, static_cast<double>(ring.size())};
+		}
 
 		if (const ValidationResult pole = checkClearOfPole(ring); !pole.ok()) {
 			return pole;
 		}
-		const ValidationResult own = checkOutline(ring, kInvalidFoundation);
+		const ValidationResult own = checkOutline(ring, material, kInvalidFoundation);
 		return own.ok() ? checkJoined(ring, material, kInvalidFoundation) : own;
 	}
 
@@ -1552,9 +1562,6 @@ namespace construction {
 		if (!joined.withOthers) {
 			return {};
 		}
-		if (static_cast<int>(joined.ring.size()) > constraints_->maxPoints) {
-			return {ValidationCode::JoinedTooManyPoints, 0, 0, static_cast<double>(joined.ring.size())};
-		}
 		// The corners named would be the joined outline's, none the tool could point at.
 		switch (const ValidationResult shape = checkShape(joined.ring, /*closed=*/true); shape.code) {
 			case ValidationCode::Ok:
@@ -1573,11 +1580,8 @@ namespace construction {
 		return {};
 	}
 
-	ValidationResult ConstructionValidator::checkOutline(geometry::Ring ring, FoundationId ignore) const {
+	ValidationResult ConstructionValidator::checkOutline(geometry::Ring ring, const std::string& material, FoundationId ignore) const {
 		const auto& c = *constraints_;
-		if (static_cast<int>(ring.size()) > c.maxPoints) {
-			return {ValidationCode::TooManyPoints, ring.size() - 1, 0, static_cast<double>(ring.size())};
-		}
 
 		const ValidationResult shape = checkShape(ring, /*closed=*/true);
 		if (!shape.ok()) {
@@ -1610,7 +1614,8 @@ namespace construction {
 				return {ValidationCode::OverlapsExisting, 0, 0, 0.0};
 			}
 			if (foundationsTooClose(ring, *otherRing, c.pathingClearanceMm)) {
-				return {ValidationCode::TooCloseToFoundation, 0, 0, 0.0};
+				const bool joins = other.material == material && geometry::ringsTouch(ring, *otherRing, kFoundationTouchToleranceMm);
+				return {joins ? ValidationCode::JoinedEdgesTooClose : ValidationCode::TooCloseToFoundation, 0, 0, 0.0};
 			}
 			if (const auto wedge = wedgeBetween(ring, *otherRing, static_cast<double>(c.minCornerAngleDegrees))) {
 				return {ValidationCode::JoinedAngleTooSharp, 0, 0, *wedge};
@@ -1793,7 +1798,7 @@ namespace construction {
 
 		FoundationModifyResult result;
 		result.subtract = subtract;
-		result.validation = checkOutline(splice.outline, targetId);
+		result.validation = checkOutline(splice.outline, target->material, targetId);
 		if (result.validation.ok()) {
 			// What is added to a built foundation is one of its own until it is built.
 			const bool extends = !subtract && target->state == FoundationState::Built;
@@ -2482,16 +2487,6 @@ namespace construction {
 		if (!trial.commitSegment(frame_, spanStart, spanEnd, thickness.material, thickness.name, host, trial.version()).ok()) {
 			return {};
 		}
-		// A shortfall of a few micrometres is float round-off from the split's rescale of t, not a lost margin: its
-		// measured value is the clearance in meters, to be at least the margin.
-		const auto withinTolerance = [marginMeters](const ValidationResult& result) {
-			if (result.ok()) {
-				return true;
-			}
-			const bool measuredAgainstMargin =
-				result.code == ValidationCode::OpeningMarginTooSmall || result.code == ValidationCode::OpeningOverlap;
-			return measuredAgainstMargin && marginMeters - result.measuredValue <= kMarginToleranceMeters;
-		};
 		const ConstructionValidator before(*constraints_, *world_, frame_);
 		const ConstructionValidator after(*constraints_, trial, frame_);
 		for (const OpeningId id : openings) {
@@ -2503,12 +2498,12 @@ namespace construction {
 			// The check after the split first: it is the one that usually passes, and the one before does not depend on the span.
 			const ValidationResult result =
 				after.validateOpening(rehosted->segment, rehosted->t, rehosted->type, rehosted->material, rehosted->thicknessPreset, id);
-			if (withinTolerance(result)) {
+			if (holdsAfterSplit(result, marginMeters)) {
 				continue;
 			}
-			if (withinTolerance(before.validateOpening(
-					standing->segment, standing->t, standing->type, standing->material, standing->thicknessPreset, id
-				))) {
+			if (holdsAfterSplit(
+					before.validateOpening(standing->segment, standing->t, standing->type, standing->material, standing->thicknessPreset, id), marginMeters
+				)) {
 				return {ValidationCode::WallEndsOnOpening, 0, 0, result.measuredValue};
 			}
 			// Already wrong where it stands, so not this wall's doing; but the new junction must not take any more of
@@ -2555,10 +2550,11 @@ namespace construction {
 			return verdict;
 		}
 		const std::vector<FoundationId> host{world_->getSegment(segment)->hostFoundation};
-		if (world_->partnersTouching(host).size() < 2) {
+		const std::set<FoundationId> near = world_->partnersTouching(host);
+		if (near.size() < 2) {
 			return {};
 		}
-		ConstructionWorld after = *world_;
+		ConstructionWorld after = world_->excerpt(near);
 		after.addOpening(segment, t, type, material, thicknessPreset);
 		if (!after.joinsWhole(host) && world_->joinsWhole(host)) {
 			return {ValidationCode::OpeningOntoWall, 0, 0, 0.0};

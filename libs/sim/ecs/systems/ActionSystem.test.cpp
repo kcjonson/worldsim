@@ -1063,6 +1063,7 @@ TEST_F(ActionSystemGoalTest, HarvestBecomesItsDepositLegAndDeliversTheYield) {
 	const uint64_t craftId = registry.createGoal(std::move(craft));
 
 	GoalTask harvest;
+	harvest.destinationPosition = world::test::origin();
 	harvest.type = GoalType::Harvest;
 	harvest.owner = GoalOwner::CraftingGoalSystem;
 	harvest.destinationEntity = station;
@@ -3067,6 +3068,7 @@ TEST_F(HandMaterialActionTest, DepositToBuildSiteRecordsOnManifestAndLeavesTheSu
 	ASSERT_FALSE(world->hasComponent<Inventory>(buildSite)) << "a build site carries no Inventory";
 
 	GoalTask haul;
+	haul.destinationPosition = world::test::origin();
 	haul.type = GoalType::Haul;
 	haul.owner = GoalOwner::ConstructionGoalSystem;
 	haul.destinationEntity = buildSite;
@@ -3115,6 +3117,7 @@ TEST_F(HandMaterialActionTest, StorageHaulFillsAcrossStacksAndGoalSurvivesWhileS
 
 	// A storage-owned haul goal.
 	GoalTask haul;
+	haul.destinationPosition = world::test::origin();
 	haul.type = GoalType::Haul;
 	haul.owner = GoalOwner::StorageGoalSystem;
 	haul.destinationEntity = storage;
@@ -4141,6 +4144,7 @@ class ClearHarvestTest : public ::testing::Test {
 
 		site = world->createEntity();
 		GoalTask umbrella;
+		umbrella.destinationPosition = world::test::origin();
 		umbrella.type = GoalType::Build;
 		umbrella.owner = GoalOwner::ConstructionGoalSystem;
 		umbrella.destinationEntity = site;

@@ -47,6 +47,8 @@
 #include <ecs/systems/ChainWiring.test.h>
 #include <ecs/systems/ConstructionSystem.h>
 
+#include <globe/Place.h>
+
 #include <glm/geometric.hpp>
 #include <ecs/ItemCounts.test.h>
 
@@ -105,6 +107,47 @@ TEST_F(DrawingVisibilityTest, FoundationOnSeenGroundCommits) {
 	}
 	click({0.0F, 0.0F});
 	EXPECT_EQ(drawing->world().foundations().size(), 1U) << (toasts.empty() ? "no toast" : toasts.back().second);
+}
+
+// Within 50 km of a pole nothing is built, so both foundation tools refuse the first corner there with the reason, their
+// marker red before the click; just outside it they take one.
+TEST_F(DrawingVisibilityTest, TheFirstCornerTooCloseToAPoleIsRefused) {
+	seen.visibility.setRevealed(true);
+	const auto atKilometers = [](double kilometers) {
+		const geometry::globe::Planet& planet = world::WorldGrid::active().planet();
+		const double				   degrees = kilometers * 1e6 / static_cast<double>(planet.radiusMillimeters()) * 180.0 / std::numbers::pi;
+		return world::WorldPoint(geometry::globe::placeAtLatitudeLongitude(planet, 90.0 - degrees, 31.0));
+	};
+	constexpr float middleX = static_cast<float>(kViewportWidth) * 0.5F;
+	constexpr float middleY = static_cast<float>(kViewportHeight) * 0.5F;
+	for (const bool rectangle : {true, false}) {
+		SCOPED_TRACE(rectangle ? "rectangle" : "freeform");
+		const auto place = [&](double kilometers) {
+			restartDrawing();
+			seen.camera.setCenter(atKilometers(kilometers));
+			if (rectangle) {
+				drawing->activateRectangleTool();
+			} else {
+				drawing->activateFoundationTool();
+			}
+			drawing->handleMouseMove(middleX, middleY, kViewportWidth, kViewportHeight, false);
+		};
+		const auto press = [&] {
+			drawing->handlePress(middleX, middleY, kViewportWidth, kViewportHeight, false);
+			drawing->handleClick(middleX, middleY, kViewportWidth, kViewportHeight, false);
+		};
+		place(49.9);
+		EXPECT_TRUE(drawing->previewVerdict().markerInvalid);
+		press();
+		EXPECT_EQ(drawing->status().pointCount, 0);
+		ASSERT_FALSE(toasts.empty());
+		EXPECT_TRUE(toasts.back().second.ends_with(construction::validationReason(construction::ValidationCode::TooCloseToPole))) << toasts.back().second;
+
+		place(50.1);
+		EXPECT_FALSE(drawing->previewVerdict().markerInvalid);
+		press();
+		EXPECT_EQ(drawing->status().pointCount, 1);
+	}
 }
 
 // No foundation is placed in a material the registry does not hold: the dev foundation verb answers a 400 with
@@ -348,6 +391,44 @@ TEST_F(DrawingWallChainTest, ClickingTheFirstPointClosesAndCommitsTheLoop) {
 	EXPECT_EQ(drawing->world().vertices().size(), 4U);
 	buildEverySegment(drawing->world());
 	EXPECT_EQ(construction::detectRooms(drawing->world()).size(), 1U);
+}
+
+// Four walls flush in a foundation of five corners, beside a walled neighbour that shares one side of it: the close is caught
+// by the corner the first point stands at rather than by the first point, and with it two walls stand too close. It is
+// refused as any close is, before the click and by it, and the chain waits: no wall that was drawn goes missing.
+TEST_F(DrawingWallChainTest, ACloseCaughtByACornerIsJudgedAsAnyClose) {
+	seen.camera.setCenter(construction::test::drawing::at(0, 0));
+	seen.camera.setZoom(10.0F);
+	restartDrawing();
+	const auto floor = [&](const geometry::Ring& ring) {
+		return drawing->world().commitFoundation(construction::test::drawing::landingFrame(), ring, "Wood").id;
+	};
+	const construction::FoundationId neighbour = floor({{3491, 1492}, {81, 1492}, {81, -2948}, {3688, -2948}});
+	floor({{-45, 4330}, {81, 1492}, {3491, 1492}, {4593, 1541}, {4459, 4552}});
+	drawing->devCommitWalls(
+		construction::test::drawing::points({{183, 1390}, {183, -2846}, {3581, -2846}, {3393, 1390}, {183, 1390}}), "Wood", "Standard", neighbour, true
+	);
+	ASSERT_EQ(drawing->world().segments().size(), 4U);
+
+	const auto screenOf = [&](const geometry::Vec2i64& millimeters) {
+		return seen.camera.worldToScreen(construction::test::drawing::at(millimeters), kViewportWidth, kViewportHeight, world_sim::testing::kPixelsPerMeter);
+	};
+	const auto clickAt = [&](const geometry::Vec2i64& millimeters) {
+		const cedar::Vec2 screen = screenOf(millimeters);
+		drawing->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight, false);
+	};
+	drawing->activateWallTool();
+	for (const geometry::Vec2i64& corner : {geometry::Vec2i64{95, 1347}, {-30, 4345}, {4445, 4537}, {4580, 1519}}) {
+		clickAt(corner);
+	}
+	ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
+	const geometry::Vec2i64 close{97, 1333};
+	drawing->handleMouseMove(screenOf(close).x, screenOf(close).y, kViewportWidth, kViewportHeight, false);
+	EXPECT_FALSE(drawing->previewVerdict().valid);
+	clickAt(close);
+	EXPECT_EQ(lastToast(), "Wall rejected: wall: " + construction::validationReason(construction::ValidationCode::WallClearanceTooSmall));
+	EXPECT_EQ(drawing->status().pointCount, 4);
+	EXPECT_EQ(drawing->world().segments().size(), 4U);
 }
 
 // A wall ending on a door's span would split its wall through the door: the strip, the preview, the
@@ -1354,6 +1435,101 @@ namespace {
 	};
 
 } // namespace
+
+// Beside the line 50 km from a pole every tool refuses the point itself on the pole's side, before anything is drawn, and
+// takes one on the other. A floor that stands over the line may still be cut, and added to on the far side.
+TEST_F(DrawingCloseTest, NoToolTakesAPointTooCloseToAPole) {
+	seen.visibility.setRevealed(true);
+	const geometry::globe::Planet& planet = world::WorldGrid::active().planet();
+	const double				   degrees = 50e6 / static_cast<double>(planet.radiusMillimeters()) * 180.0 / std::numbers::pi;
+	for (const int sign : {1, -1}) {
+		SCOPED_TRACE(sign > 0 ? "north" : "south");
+		restartDrawing();
+		const world::Frame line = world::Frame::at(geometry::globe::placeAtLatitudeLongitude(planet, sign * (90.0 - degrees), 31.0));
+		seen.camera.setCenter(line.origin());
+		// Metres along the line, and away from the pole.
+		const auto pointAt = [&](double along, double away) { return line.point(glm::dvec2{along, sign * away}); };
+		const auto screenAt = [&](double along, double away) {
+			const cedar::Vec2 screen =
+				seen.camera.worldToScreen(pointAt(along, away), kViewportWidth, kViewportHeight, world_sim::testing::kPixelsPerMeter);
+			return glm::vec2{screen.x, screen.y};
+		};
+		const auto hoverAt = [&](double along, double away) {
+			const glm::vec2 screen = screenAt(along, away);
+			drawing->handleMouseMove(screen.x, screen.y, kViewportWidth, kViewportHeight, true);
+		};
+		const auto clickAt = [&](double along, double away) {
+			const glm::vec2 screen = screenAt(along, away);
+			hoverAt(along, away);
+			drawing->handlePress(screen.x, screen.y, kViewportWidth, kViewportHeight, true);
+			drawing->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight, true);
+		};
+		const auto expectRefused = [&](double along, double away, int pointsBefore) {
+			toasts.clear();
+			clickAt(along, away);
+			EXPECT_EQ(drawing->status().pointCount, pointsBefore);
+			EXPECT_FALSE(drawing->hasPendingPress());
+			ASSERT_EQ(toasts.size(), 1U);
+			EXPECT_NE(lastToast().find("the ground is unbuildable"), std::string::npos) << lastToast();
+		};
+		const auto expectTaken = [&](double along, double away, int pointsAfter) {
+			clickAt(along, away);
+			EXPECT_EQ(drawing->status().pointCount, pointsAfter) << lastToast();
+		};
+
+		{
+			SCOPED_TRACE("rectangle");
+			drawing->activateRectangleTool();
+			hoverAt(0.0, -2.0);
+			EXPECT_TRUE(drawing->previewVerdict().markerInvalid);
+			expectRefused(0.0, -2.0, 0);
+			expectTaken(0.0, 2.0, 1);
+			drawing->deactivate();
+		}
+		{
+			SCOPED_TRACE("freeform");
+			drawing->activateFoundationTool();
+			expectRefused(0.0, -2.0, 0);
+			expectTaken(0.0, 2.0, 1);
+			expectRefused(0.0, -2.0, 1);
+			drawing->deactivate();
+		}
+
+		const auto floor = drawing->world().commitFoundation(
+			std::vector<world::WorldPoint>{pointAt(-4.0, -3.0), pointAt(4.0, -3.0), pointAt(4.0, 5.0), pointAt(-4.0, 5.0)}, "Wood"
+		);
+		ASSERT_TRUE(floor.ok());
+		drawing->world().setState(floor.id, construction::FoundationState::Built);
+		{
+			SCOPED_TRACE("wall");
+			drawing->activateWallTool();
+			expectRefused(0.0, -2.0, 0);
+			expectTaken(0.0, 2.0, 1);
+			expectRefused(0.0, -2.0, 1);
+			drawing->deactivate();
+		}
+		{
+			SCOPED_TRACE("modify");
+			// Its corner nearest the pole cut off.
+			drawing->activateModifyTool(floor.id);
+			drawing->setSubtractToggle(true);
+			expectTaken(-4.0, -1.0, 1);
+			expectTaken(-2.0, -1.0, 2);
+			hoverAt(-2.0, -3.0);
+			EXPECT_TRUE(drawing->previewVerdict().valid) << drawing->status().message;
+			drawing->setSubtractToggle(false);
+			drawing->deactivate();
+			drawing->activateModifyTool(floor.id);
+			expectTaken(4.0, 2.0, 1);
+			expectRefused(7.0, -2.0, 1);
+			expectTaken(7.0, 2.0, 2);
+			expectTaken(7.0, 4.0, 3);
+			clickAt(4.0, 4.0);
+			EXPECT_NE(drawing->world().pendingExtensionOf(floor.id), construction::kInvalidFoundation) << lastToast();
+			drawing->deactivate();
+		}
+	}
+}
 
 // An addition to a built floor: the chain starts on its edge, takes points outside, and the point
 // back on the edge commits it as an extension blueprint, whose merge once built leaves the outline
@@ -5131,6 +5307,25 @@ TEST_F(DrawingOpeningSnapshotTest, ARestartedOpeningToolDoesNotRestOnTheLastOpen
 		EXPECT_TRUE(drawing->snapshot().verdict.proposed);
 		EXPECT_EQ(drawing->status().message, "openings overlap");
 	}
+}
+
+// A colonist taking a bare floor down works on while a wall is drawn on it, and the wall is left when the floor goes.
+TEST_F(DrawingOpeningSnapshotTest, ADoorOnAWallWhoseFloorHasGoneIsJudged) {
+	const construction::FoundationId bare = builtFloor({{-10.0F, -15.0F}, {10.0F, -15.0F}, {10.0F, -5.0F}, {-10.0F, -5.0F}});
+	const ecs::EntityID site = seen.world.createEntity();
+	seen.world.addComponent<ecs::StructureBlueprint>(site, ecs::StructureBlueprint{});
+	ASSERT_TRUE(drawing->world().setEntity(bare, site));
+	ASSERT_TRUE(drawing->demolishFoundation(bare).given);
+	drawing->activateWallTool();
+	click({1.0F, -10.0F});
+	click({7.0F, -10.0F});
+	ASSERT_TRUE(drawing->finishChain());
+	ASSERT_EQ(drawing->world().segmentsOnFoundation(bare).size(), 1U) << lastToast();
+	ASSERT_TRUE(drawing->world().removeFoundation(bare));
+
+	drawing->activateOpeningTool("Door");
+	hover({4.0F, -10.0F});
+	EXPECT_TRUE(drawing->snapshot().verdict.valid) << drawing->snapshot().verdict.reason;
 }
 
 TEST_F(DrawingOpeningSnapshotTest, ADoorClickOnABlueprintWallPlacesAnOpeningBlueprint) {

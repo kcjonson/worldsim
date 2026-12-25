@@ -155,7 +155,7 @@ namespace geometry::globe {
 				if (!edge) {
 					continue;
 				}
-				const int side = cross(edge->b - edge->a, kEye - edge->a).sign();
+				const int side = crossSign(edge->b - edge->a, kEye - edge->a);
 				if (side == 0 && withinDistanceOfSegment(kEye, edge->a, edge->b, 0)) {
 					return true;
 				}
@@ -170,7 +170,7 @@ namespace geometry::globe {
 	}
 
 	bool SightBodies::facesAway(const OccluderSegment& edge) {
-		return cross(edge.b - edge.a, kEye - edge.a).sign() > 0;
+		return crossSign(edge.b - edge.a, kEye - edge.a) > 0;
 	}
 
 } // namespace geometry::globe

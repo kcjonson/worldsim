@@ -196,6 +196,7 @@ namespace vision::globe {
 			out.edges.push_back({start, eye.toMillimeters(drawn.edges[edge].end)});
 		}
 		if (drawn.isOpaque) {
+			out.faces.reserve(body.faces.size());
 			std::ranges::transform(body.faces, std::back_inserter(out.faces), [&](const Face& face) {
 				return vision::Face{eye.toMillimeters(face.from), eye.toMillimeters(face.to)};
 			});

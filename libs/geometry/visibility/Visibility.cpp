@@ -117,7 +117,7 @@ namespace geometry {
 					int side = 0;
 					if (hit.point == occluder.a || hit.point == occluder.b) {
 						const Vec2i64 other = hit.point == occluder.a ? occluder.b : occluder.a;
-						side				= cross(direction, other - observer).sign();
+						side				= crossSign(direction, other - observer);
 					}
 					if (side <= 0) {
 						clockwise.consider(observer, hit.point, index);
@@ -253,7 +253,7 @@ namespace geometry {
 
 		OccluderCone coneOf(const Vec2i64& observer, const OccluderSegment& occluder) {
 			OccluderCone cone{occluder.a - observer, occluder.b - observer};
-			const int	 turn = cross(cone.low, cone.high).sign();
+			const int	 turn = crossSign(cone.low, cone.high);
 			if (turn < 0) {
 				std::swap(cone.low, cone.high);
 			}
@@ -538,7 +538,7 @@ namespace geometry {
 			if (next == Vec2i64{0, 0}) {
 				return false;
 			}
-			const int turn = cross(previous, next).sign();
+			const int turn = crossSign(previous, next);
 			if (turn == 0 && dot(previous, next).sign() < 0) {
 				return false;
 			}

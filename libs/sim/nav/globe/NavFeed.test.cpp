@@ -133,7 +133,7 @@ namespace {
 					  return std::ranges::find(placed, key, &Obstacle::key)->outline;
 				  },
 				  .isPlaced = [this](ChunkName name) { return !unplaced.contains(name); },
-				  .obstacleReachMeters = kObstacleReach,
+				  .obstacleReachMeters = [] { return kObstacleReach; },
 		  }};
 		PatchableMesh mesh{planet};
 

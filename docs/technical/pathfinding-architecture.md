@@ -153,8 +153,8 @@ they just find a valid nearby mesh position.
 
 **Beeline removal.** All straight-line movement is gone (it superseded the section 2 baseline).
 Every move is a navmesh A* path or an explicit error-snap to valid ground; the path graph already
-excludes blocked faces. A durable `ecs::Colony` origin in `GameWorldState` is the last-resort
-recovery snap, and on-mesh landing is guaranteed-clear (clear entities in a radius, spawn at the
+excludes blocked faces. A mover with nowhere to stand in the ground meshed round it (the open sea)
+stays where it is; nothing carries it to the colony. On-mesh landing is guaranteed-clear (clear entities in a radius, spawn at the
 walkable face center).
 
 **Where a dropped thing lands.** A loose drop (inventory overflow, a fell's remainder, a cancelled

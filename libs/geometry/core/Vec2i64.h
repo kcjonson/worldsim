@@ -49,6 +49,18 @@ namespace geometry {
 		return Int128::product(a.x, b.y) - Int128::product(a.y, b.x);
 	}
 
+	// cross(a, b).sign(), in 64 bits where they hold it: about ground on one screen they always do, and this is asked
+	// thousands of times a look.
+	inline int crossSign(const Vec2i64& a, const Vec2i64& b) {
+		constexpr std::int64_t kReach = std::int64_t{1} << 30;
+		const auto			   isShort = [](std::int64_t length) { return length > -kReach && length < kReach; };
+		if (isShort(a.x) && isShort(a.y) && isShort(b.x) && isShort(b.y)) {
+			const std::int64_t crossed = a.x * b.y - a.y * b.x;
+			return (crossed > 0 ? 1 : 0) - (crossed < 0 ? 1 : 0);
+		}
+		return cross(a, b).sign();
+	}
+
 	// The nearest integer, ties toward +infinity: the one rounding to a whole unit everywhere, so a point rounds the
 	// same wherever it is measured from (docs/technical/world-coordinates.md sections 3 and 4). Saturates far outside
 	// any place's range so the conversion is always defined.

@@ -9,7 +9,7 @@
 #include <cassert>
 #include <cmath>
 #include <limits>
-#include <map>
+#include <tuple>
 
 namespace vision {
 
@@ -179,22 +179,32 @@ namespace vision {
 	}
 
 	std::vector<ShadowEdge> tagShadowEdges(const geometry::Ring& polygon, const geometry::Vec2i64& eye, std::span<const SightBody> bodies) {
-		std::multimap<geometry::Vec2i64, std::pair<std::uint32_t, std::uint32_t>> corners;
+		struct Corner {
+			geometry::Vec2i64 point;
+			std::uint32_t	  body = 0;
+			std::uint32_t	  corner = 0;
+		};
+		std::vector<Corner> corners; // those that are the polygon's too
+		geometry::Ring		vertices = polygon;
+		std::ranges::sort(vertices);
 		for (std::uint32_t body = 0; body < bodies.size(); ++body) {
 			if (bodies[body].kind != BodyKind::Opaque) {
 				continue;
 			}
 			for (std::uint32_t corner = 0; corner < bodies[body].edges.size(); ++corner) {
-				corners.emplace(bodies[body].edges[corner].a, std::pair{body, corner});
+				if (std::ranges::binary_search(vertices, bodies[body].edges[corner].a)) {
+					corners.push_back({bodies[body].edges[corner].a, body, corner});
+				}
 			}
 		}
+		std::ranges::sort(corners, {}, [](const Corner& corner) { return std::tie(corner.point, corner.body, corner.corner); });
 		std::vector<ShadowEdge> tagged;
 		if (corners.empty() || polygon.size() < 3) {
 			return tagged;
 		}
 		// The tag for a side from corner `vertex` to `far`, whose lit side lies `litTurn` of it.
 		const auto tag = [&](const geometry::Vec2i64& vertex, const geometry::Vec2i64& far, int litTurn) -> std::optional<ShadowEdge> {
-			const auto [first, last] = corners.equal_range(vertex);
+			const auto [first, last] = std::ranges::equal_range(corners, vertex, {}, &Corner::point);
 			if (first == last) {
 				return std::nullopt;
 			}
@@ -209,12 +219,12 @@ namespace vision {
 				return std::nullopt;
 			}
 			for (auto candidate = first; candidate != last; ++candidate) {
-				const auto [body, corner]  = candidate->second;
-				const SightBody&	 owner = bodies[body];
+				const auto& [point, body, corner] = *candidate;
+				const SightBody&		owner	 = bodies[body];
 				const geometry::Vec2i64 next	 = owner.edges[corner].b;
 				const geometry::Vec2i64 previous = owner.edges[owner.previousEdge[corner]].a;
-				const int				nextSide	 = geometry::cross(toCorner, next - eye).sign();
-				const int				previousSide = geometry::cross(toCorner, previous - eye).sign();
+				const int				nextSide	 = geometry::crossSign(toCorner, next - eye);
+				const int				previousSide = geometry::crossSign(toCorner, previous - eye);
 				if (nextSide == -litTurn && previousSide == -litTurn) {
 					return ShadowEdge{.body = body, .corner = corner, .litTurn = litTurn};
 				}

@@ -406,7 +406,7 @@ TEST_F(MovementTimeScaleTest, TerrainSetsThePaceAndABuiltFloorWinsOverIt) {
 }
 
 // A kilometre in tens of thousands of steps comes out as long as the steps and straight: what a step rounds off is
-// never lost.
+// never lost, so where he stands is all the steps he was given, to the nanometre a point is kept in.
 TEST_F(MovementTimeScaleTest, AKilometreWalkedInSmallStepsIsAKilometreInItsDirection) {
 	timeSystem->setSpeed(GameSpeed::Normal);
 	constexpr float	 kTick = 1.0F / 60.0F;
