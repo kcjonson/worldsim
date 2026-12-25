@@ -10,8 +10,11 @@
 //             compare --night run it only when --views names it;
 //             --pan adds a pan at full speed at each of the pan's zooms, counting the ground not made yet
 //   budget    --game <folder of world-sim.exe> --bench <sim-benchmarks.exe> [--runs 2] [--port 8097] [--out file]
-//             the table of docs/technical/world-coordinates.md 13.1: launches the game twice a run (loading, memory
-//             and the pan; then the views), then times a route from asking to the first step
+//             the table of docs/technical/world-coordinates.md 13.1: launches the game four times a run (loading, memory
+//             and the pan over new ground; the pan over explored ground; the pan over the colony; the views), then
+//             times a route from asking to the first step
+//             --layer 1|2|3 runs one of the pans alone, in one launch a run and without --bench: 1 new ground,
+//             2 ground explored earlier and out of sight, 3 the colony in sight and at work (perf/layers.mjs)
 //   compare   --base a.json[,b.json] --tip c.json[,d.json] [--md file]
 //             --night <dir> --base <sha> --tip <sha> [--views river,coast|none] [--bench world,assets,worldgen,sim]
 //             [--runs 2]   (a night's views, targets and runs are what measure and bench were given;
@@ -41,7 +44,7 @@ import { fileURLToPath } from 'node:url';
 import { readMachineLoad } from './machine-load.mjs';
 import { capture, kDefaultZooms } from './perf/capture.mjs';
 import { budgetTable, memoryReading, startMemoryWatch, unusableReasons } from './perf/budget.mjs';
-import { kPanSeconds, kPanZooms } from './perf/pan.mjs';
+import { atWork, colonyLines, exploredLines, explore, kLayers, newGroundLines, settleTown, turnLines } from './perf/layers.mjs';
 import { exeRefusal, kRepoRootMarker, kSnapshotsFolder, runBenchmarks, snapshotRoot, stageSnapshotRoot } from './perf/bench.mjs';
 import { topScene, waitForGame, withTimeout } from './perf/game.mjs';
 import { placeIn } from './perf/places.mjs';
@@ -69,8 +72,6 @@ async function viewCapture(port, view) {
 	const { place, optIn, ...own } = kViews[view];
 	return { ...own, ...(await placeIn(port, place)) };
 }
-// From where the pan starts it goes west, over grassland all the way at the farthest zoom (16 km)
-const panCapture = async (port) => ({ ...(await placeIn(port, 'pan')), east: -1, south: 0, zooms: kPanZooms, seconds: kPanSeconds });
 const kPerfPaths = [/^libs\/(world-view|world|sim|assets)\//, /^apps\/world-sim\//, /^assets\//];
 const kNeverPerf = [/\.test\.cpp$/, /\.bench\.cpp$/, /\.md$/];
 // Each library's Google Benchmark executable (<name>-benchmarks): the source it times (paths) and how
@@ -752,7 +753,7 @@ async function captureCommand(options) {
 		scroll: !options['no-scroll'] && (place.scroll ?? true),
 		gpuHold: !options['no-gpu-hold'],
 		reveal: !options['no-reveal'] && (place.reveal ?? true),
-		pan: options.pan ? await panCapture(port) : null,
+		pan: options.pan ? newGroundLines(await placeIn(port, 'pan')) : null,
 	});
 	const stamp = new Date().toISOString().slice(0, 19).replaceAll(':', '').replace('T', '-');
 	const out = path.resolve(typeof options.out === 'string' ? options.out : path.join('perf-results', `capture-${stamp}.json`));
@@ -764,11 +765,65 @@ async function captureCommand(options) {
 
 // --- budget ---
 
-// Two launches a run: the pan leaves the game holding what it passed over, which the views shouldn't be timed with
-async function budgetRun(dir, benchExe, port) {
+// Each part has its own launch: a pan leaves the game holding what it passed over, an exploration its seen ground, and a
+// town its colonists, none of which the next part should be timed with. `layer` runs one of the pans alone.
+async function budgetRun(dir, benchExe, port, layer) {
 	const loadSeconds = [];
+	const parts = {};
+	const runs = (which) => layer === null || layer === which;
+	const launch = (body) => withGame(dir, port, async (gamePid, seconds) => {
+		loadSeconds.push(seconds);
+		progress(`loaded in ${seconds.toFixed(2)} s`);
+		return body(gamePid);
+	}, { throughSplash: true });
+	const panOver = (gamePid, lines, reveal) => capture({ port, x: lines[0].x, y: lines[0].y, gamePid, zooms: [], scroll: false, gpuHold: false, reveal, pan: lines, log: progress });
+	if (runs(1)) Object.assign(parts, await newGroundRun(dir, port, loadSeconds, panOver));
+	if (runs(2)) {
+		await launch(async (gamePid) => {
+			const at = await placeIn(port, 'pan');
+			await sleep(kGameSettleMs);
+			parts.exploration = await explore(port, at, progress);
+			await sleep(kGameSettleMs);
+			parts.explored = await panOver(gamePid, exploredLines(at), false);
+		});
+	}
+	if (runs(3)) {
+		await launch(async (gamePid) => {
+			const at = await placeIn(port, 'town');
+			await sleep(kGameSettleMs);
+			parts.town = await settleTown(port, at, progress);
+			parts.colony = await panOver(gamePid, colonyLines(at), false);
+			parts.town.atEnd = await atWork(port);
+			progress(`${parts.town.atEnd.working} of ${parts.town.atEnd.of} colonists still at work`);
+		});
+	}
+	if (layer === null) {
+		parts.views = await launch(async (gamePid) => {
+			const captures = {};
+			for (const view of kNightlyViews) {
+				progress(view);
+				captures[view] = await capture({ port, gamePid, log: progress, ...(await viewCapture(port, view)), scroll: false });
+			}
+			return captures;
+		});
+		const bench = await runBenchmarks({ exe: benchExe, planet: kSharedPlanet, repetitions: kBenchTargets.sim.repetitions, filter: 'BM_OrderToFirstStep', log: progress });
+		if (bench.benchmarks.length === 0) throw new Error(`no route was timed: ${bench.errors.map((entry) => entry.message).join('; ') || 'this build has no BM_OrderToFirstStep'}`);
+		parts.routes = bench.benchmarks;
+		parts.benchVoidReasons = bench.voidReasons;
+	}
+	const { benchVoidReasons = [], ...measured } = parts;
+	const reasonsOf = (name, taken) => (taken?.voidReasons ?? []).map((reason) => `${name}: ${reason}`);
+	const voidReasons = [
+		...['pan', 'turn', 'explored', 'colony'].flatMap((name) => reasonsOf(name, measured[name])),
+		...Object.entries(measured.views ?? {}).flatMap(([view, taken]) => reasonsOf(view, taken)),
+		...benchVoidReasons.map((reason) => `routes: ${reason}`),
+	];
+	return { loadSeconds, ...measured, void: voidReasons.length > 0, voidReasons };
+}
+
+async function newGroundRun(dir, port, loadSeconds, panOver) {
 	let memory = null;
-	const loading = await withGame(dir, port, async (gamePid, seconds) => {
+	return withGame(dir, port, async (gamePid, seconds) => {
 		loadSeconds.push(seconds);
 		progress(`loaded in ${seconds.toFixed(2)} s`);
 		const highestLoading = memoryReading(memory.take(), 'highest');
@@ -776,35 +831,20 @@ async function budgetRun(dir, benchExe, port) {
 		memory.take();
 		await sleep(5000);
 		const afterLoading = memoryReading(memory.take(), 'typical');
-		const way = await panCapture(port);
-		const pan = await capture({ port, x: way.x, y: way.y, gamePid, zooms: [], scroll: false, gpuHold: false, pan: way, log: progress });
-		return { highestLoading, afterLoading, highestInPan: memoryReading(memory.take(), 'highest'), pan };
+		const at = await placeIn(port, 'pan');
+		const pan = await panOver(gamePid, newGroundLines(at), true);
+		const highestInPan = memoryReading(memory.take(), 'highest');
+		return { highestLoading, afterLoading, highestInPan, pan, turn: await panOver(gamePid, turnLines(at), true) };
 	}, { throughSplash: true, beforeLoad: (gamePid) => { memory = startMemoryWatch(gamePid); } }).finally(() => memory?.stop());
-	const views = await withGame(dir, port, async (gamePid, seconds) => {
-		loadSeconds.push(seconds);
-		progress(`loaded in ${seconds.toFixed(2)} s`);
-		const captures = {};
-		for (const view of kNightlyViews) {
-			progress(view);
-			captures[view] = await capture({ port, gamePid, log: progress, ...(await viewCapture(port, view)), scroll: false });
-		}
-		return captures;
-	}, { throughSplash: true });
-	const bench = await runBenchmarks({ exe: benchExe, planet: kSharedPlanet, repetitions: kBenchTargets.sim.repetitions, filter: 'BM_OrderToFirstStep', log: progress });
-	if (bench.benchmarks.length === 0) throw new Error(`no route was timed: ${bench.errors.map((entry) => entry.message).join('; ') || 'this build has no BM_OrderToFirstStep'}`);
-	const voidReasons = [
-		...loading.pan.voidReasons.map((reason) => `pan: ${reason}`),
-		...Object.entries(views).flatMap(([view, taken]) => taken.voidReasons.map((reason) => `${view}: ${reason}`)),
-		...bench.voidReasons.map((reason) => `routes: ${reason}`),
-	];
-	return { loadSeconds, ...loading, views, routes: bench.benchmarks, void: voidReasons.length > 0, voidReasons };
 }
 
 async function budget(options) {
-	if (typeof options.game !== 'string' || typeof options.bench !== 'string') fail('budget needs --game <folder of world-sim.exe> and --bench <sim-benchmarks.exe>');
+	const layer = 'layer' in options ? Number(options.layer) : null;
+	if (layer !== null && (options.layer === true || !kLayers.includes(layer))) fail(`--layer is one of ${kLayers.join(', ')}`);
+	if (typeof options.game !== 'string' || (layer === null && typeof options.bench !== 'string')) fail('budget needs --game <folder of world-sim.exe>, and --bench <sim-benchmarks.exe> or --layer <1|2|3>');
 	const dir = path.resolve(options.game);
-	const benchExe = path.resolve(options.bench);
-	const refusal = exeRefusal(benchExe, true);
+	const benchExe = layer === null ? path.resolve(options.bench) : null;
+	const refusal = benchExe === null ? null : exeRefusal(benchExe, true);
 	if (refusal !== null) fail(refusal);
 	const planet = path.join(dir, 'assets', 'planets', 'quickstart.wsplanet');
 	if (!fs.existsSync(planet)) fail(`no planet staged at ${planet}`);
@@ -815,7 +855,7 @@ async function budget(options) {
 	const runs = [];
 	for (let run = 1; run <= (options.runs ? Number(options.runs) : 2); run++) {
 		progress(`run ${run}`);
-		runs.push(await budgetRun(dir, benchExe, options.port ? Number(options.port) : kBatchPort));
+		runs.push(await budgetRun(dir, benchExe, options.port ? Number(options.port) : kBatchPort, layer));
 		await sleep(3000);
 		checks.push(await readMachineLoad({ seconds: 5 }));
 	}
@@ -825,7 +865,7 @@ async function budget(options) {
 	const stamp = new Date().toISOString().slice(0, 19).replaceAll(':', '').replace('T', '-');
 	const out = path.resolve(typeof options.out === 'string' ? options.out : path.join('perf-results', `budget-${stamp}.json`));
 	fs.mkdirSync(path.dirname(out), { recursive: true });
-	fs.writeFileSync(out, `${JSON.stringify({ commit: git(path.dirname(benchExe), 'rev-parse', 'HEAD'), checks, unusable, runs, table }, null, 1)}\n`);
+	fs.writeFileSync(out, `${JSON.stringify({ commit: git(benchExe === null ? dir : path.dirname(benchExe), 'rev-parse', 'HEAD'), layer, checks, unusable, runs, table }, null, 1)}\n`);
 	return { file: out, machine: checks.map((check) => check.verdict), unusable };
 }
 

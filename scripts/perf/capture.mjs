@@ -7,7 +7,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import os from 'node:os';
 import { isBuilder, kGames, processNamesAsync } from '../machine-load.mjs';
 import { withTimeout } from './game.mjs';
-import { firstSeconds, kSettleLimitMs, metresBetween, panGame, panSummary, settleGround } from './pan.mjs';
+import { firstSeconds, kSettleLimitMs, metresAlong, panGame, panSummary, setsOut, settleGround, steer } from './pan.mjs';
 
 export const kDefaultZooms = [20, 8, 3, 1.5, 0.75, 0.5, 0.25];
 export const kForeignMaxPct = 10;
@@ -239,7 +239,7 @@ export function voidReasons(scenarios, { gpu = true } = {}) {
 // `testBase: { buildings }` builds the scripted base (/api/dev/test-base) at x,y before anything is timed, and
 // then pauses one settle interval. The verb refuses a second base on the same ground, so each capture needs a fresh
 // launch. A build without the verb can't be captured at this view: the SHA being captured must contain it.
-// `pan: { x, y, east, south, zooms, seconds }` adds a pan at full speed from x,y at each zoom, whose scenario
+// `pan` is the lines (pan.mjs) of a pan at full speed, each a scenario, which
 // carries `unmade`: how much of the screen showed ground not made yet, and the ground really covered (pan.mjs). It
 // runs without the GPU hold, whose own work would be most of its frames. It needs a build with the unmadeground control.
 export async function capture({
@@ -358,25 +358,28 @@ export async function capture({
 			if (holding) await control('gpuhold&value=0');
 			holding = false;
 			const game = panGame(getJson, base);
-			for (const zoom of pan.zooms) {
+			for (const line of pan) {
 				let from = null;
-				const scenario = await sampleScenario(`pan zoom=${zoom}`, {
-					count: pan.seconds, intervalMs: 1000, prepareMs: kSettleLimitMs,
+				let steering = null;
+				const scenario = await sampleScenario(line.name, {
+					count: line.seconds, intervalMs: 1000, prepareMs: kSettleLimitMs,
 					prepare: async () => {
-						await settleGround(game, { x: pan.x, y: pan.y, zoom });
+						await settleGround(game, line);
 						sampler.read(); // the settling's load is not the pan's
-						await game.pan(pan);
+						await game.pan(setsOut(line));
 						await game.startRecording();
 						from = await game.place();
+						steering = steer(game, line);
 					},
-				});
+				}).finally(() => steering?.stop());
+				const way = await steering.stop();
 				const to = await game.place();
 				const recorded = await game.stopRecording();
 				await game.halt();
-				const frames = firstSeconds(recorded, pan.seconds);
+				const frames = firstSeconds(recorded, line.seconds);
 				scenario.ownClocks = true;
 				scenario.unmade = panSummary(frames);
-				scenario.covered = metresBetween(from, to, recorded);
+				scenario.covered = metresAlong([from, ...way, to], recorded);
 				const { worstPct, meanPct, framesWithUnmade, frameMs } = scenario.unmade;
 				const { metres, seconds } = scenario.covered;
 				log(`${''.padEnd(18)} unmade worst=${worstPct.toFixed(1)}% mean=${meanPct.toFixed(2)}% in ${framesWithUnmade} of ${frames.length} frames, `
