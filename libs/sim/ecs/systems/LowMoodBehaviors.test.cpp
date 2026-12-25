@@ -75,10 +75,11 @@
 #include <unordered_map>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
-#include <ecs/LandingPoints.test.h>
+#include <ecs/NearPlaces.test.h>
 
 using ecs::test::fromLanding;
 using ecs::test::kLanding;
+using ecs::test::kPlaceRoundingMeters;
 
 namespace ecs::test {
 
@@ -1924,20 +1925,23 @@ namespace ecs::test {
 		const auto tomAt = [&](float metres) { ecs::setPosition(*world, tom, kLanding + glm::vec2{0.0F, metres}); };
 		const std::array<const char*, 3> talkers{"human/who_to_vent_to", "human/who_to_snipe_at", "human/who_to_argue_with"};
 
+		// A metre moves a chance by less than a quarter, as one between two is worth p (1 - p) at most.
+		constexpr double kChanceRounding = 0.25 * kPlaceRoundingMeters;
+
 		inBurstsVisiting(bob, 6, {rin});
 		for (const char* query : talkers) {
-			EXPECT_NEAR(chanceOf(bob, query, rin), 10.0 / 11.0, 1e-6) << query << ": stays on Rin, both 4 m off, after one burst";
+			EXPECT_NEAR(chanceOf(bob, query, rin), 10.0 / 11.0, kChanceRounding) << query << ": stays on Rin, both 4 m off, after one burst";
 			EXPECT_GE(chanceOf(bob, query, rin), 0.9) << query;
 		}
 		rinAt(15.0F);
 		tomAt(2.0F);
 		for (const char* query : talkers) {
-			EXPECT_NEAR(chanceOf(bob, query, tom), 5.0 / 6.0, 1e-6) << query << ": turns to Tom, 2 m off, from Rin 15 m off";
+			EXPECT_NEAR(chanceOf(bob, query, tom), 5.0 / 6.0, kChanceRounding) << query << ": turns to Tom, 2 m off, from Rin 15 m off";
 		}
 		rinAt(31.0F);
 		for (const char* query : talkers) {
 			EXPECT_EQ(chanceOf(bob, query, rin), 0.0) << query << ": past its range, never";
-			EXPECT_NEAR(chanceOf(bob, query, tom), 1.0, 1e-6) << query;
+			EXPECT_NEAR(chanceOf(bob, query, tom), 1.0, kChanceRounding) << query;
 		}
 
 		// With one of them the whole of what he feels: Vent leans 3 toward one who lifted him, Snipe and Argue 6 toward one
@@ -1956,25 +1960,25 @@ namespace ecs::test {
 		rinAt(4.0F);
 		tomAt(4.0F);
 		causedBy(tom, 5.0F);
-		EXPECT_NEAR(chanceOf(bob, "human/who_to_vent_to", rin), 7.0 / 8.0, 1e-6) << "Tom lifted him";
+		EXPECT_NEAR(chanceOf(bob, "human/who_to_vent_to", rin), 7.0 / 8.0, kChanceRounding) << "Tom lifted him";
 		causedBy(tom, -5.0F);
-		EXPECT_NEAR(chanceOf(bob, "human/who_to_snipe_at", rin), 4.0 / 5.0, 1e-6) << "Tom stung him";
-		EXPECT_NEAR(chanceOf(bob, "human/who_to_argue_with", rin), 4.0 / 5.0, 1e-6) << "Tom stung him";
+		EXPECT_NEAR(chanceOf(bob, "human/who_to_snipe_at", rin), 4.0 / 5.0, kChanceRounding) << "Tom stung him";
+		EXPECT_NEAR(chanceOf(bob, "human/who_to_argue_with", rin), 4.0 / 5.0, kChanceRounding) << "Tom stung him";
 		rinAt(15.0F);
 		tomAt(2.0F);
 		causedBy(rin, 5.0F);
-		EXPECT_NEAR(chanceOf(bob, "human/who_to_vent_to", tom), 2.0 / 3.0, 1e-6) << "Rin lifted him";
+		EXPECT_NEAR(chanceOf(bob, "human/who_to_vent_to", tom), 2.0 / 3.0, kChanceRounding) << "Rin lifted him";
 		causedBy(rin, -5.0F);
-		EXPECT_NEAR(chanceOf(bob, "human/who_to_snipe_at", tom), 1.0 / 4.0, 1e-6) << "Rin stung him";
-		EXPECT_NEAR(chanceOf(bob, "human/who_to_argue_with", tom), 1.0 / 4.0, 1e-6) << "Rin stung him";
+		EXPECT_NEAR(chanceOf(bob, "human/who_to_snipe_at", tom), 1.0 / 4.0, kChanceRounding) << "Rin stung him";
+		EXPECT_NEAR(chanceOf(bob, "human/who_to_argue_with", tom), 1.0 / 4.0, kChanceRounding) << "Rin stung him";
 		feels.heldIds.clear();
 
 		inBurstsVisiting(bob, 6, {tom});
 		rinAt(12.0F);
-		EXPECT_NEAR(chanceOf(bob, "human/someone_to_mope_near", rin), 8.0 / 9.0, 1e-6) << "spread gloom goes to who has had no spell";
+		EXPECT_NEAR(chanceOf(bob, "human/someone_to_mope_near", rin), 8.0 / 9.0, kChanceRounding) << "spread gloom goes to who has had no spell";
 		EXPECT_GE(chanceOf(bob, "human/someone_to_mope_near", rin), 0.75);
 		rinAt(28.0F);
-		EXPECT_NEAR(chanceOf(bob, "human/someone_to_mope_near", tom), 2.0 / 3.0, 1e-6) << "but not so far: Tom again, 2 m off";
+		EXPECT_NEAR(chanceOf(bob, "human/someone_to_mope_near", tom), 2.0 / 3.0, kChanceRounding) << "but not so far: Tom again, 2 m off";
 		world->removeComponent<LowMoodEpisode>(bob);
 
 		const auto inRange = [&](const char* query, float range) {

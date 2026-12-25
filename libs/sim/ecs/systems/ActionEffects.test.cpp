@@ -40,9 +40,10 @@
 #include <utility>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
-#include <ecs/LandingPoints.test.h>
+#include <ecs/NearPlaces.test.h>
 
 using ecs::test::fromLanding;
+using ecs::test::isNear;
 using ecs::test::kLanding;
 
 namespace ecs::test {
@@ -584,8 +585,7 @@ namespace ecs::test {
 		for (auto [entity, position, appearance] : world->view<Location, Appearance>()) {
 			if (appearance.defName == "Misc_BioPile") {
 				++piles;
-				EXPECT_FLOAT_EQ(world::offset(kLanding, position.point).x, 3.0F);
-				EXPECT_FLOAT_EQ(world::offset(kLanding, position.point).y, 4.0F);
+				EXPECT_TRUE(isNear(position.point, glm::vec2(3.0F, 4.0F)));
 			}
 		}
 		EXPECT_EQ(piles, 1);
@@ -618,8 +618,7 @@ namespace ecs::test {
 		for (auto [entity, position, appearance] : world->view<Location, Appearance>()) {
 			if (appearance.defName == "Misc_BioPile") {
 				++piles;
-				EXPECT_FLOAT_EQ(world::offset(kLanding, position.point).x, 3.0F);
-				EXPECT_FLOAT_EQ(world::offset(kLanding, position.point).y, 4.0F);
+				EXPECT_TRUE(isNear(position.point, glm::vec2(3.0F, 4.0F)));
 			}
 		}
 		EXPECT_EQ(piles, 1);
@@ -644,7 +643,7 @@ namespace ecs::test {
 		advance(1.0F);
 		EXPECT_FALSE(world->hasComponent<Packaged>(shelf));
 		ASSERT_NE(world->getComponent<Location>(shelf), nullptr);
-		EXPECT_FLOAT_EQ(world::offset(kLanding, world->getComponent<ecs::Location>(shelf)->point).x, 5.0F);
+		EXPECT_EQ(world->getComponent<Location>(shelf)->point, fromLanding(5.0F, 5.0F));
 		EXPECT_FALSE(inventory(bob).leftHand.has_value());
 		EXPECT_FALSE(inventory(bob).carryingPackagedEntity.has_value());
 		EXPECT_EQ(finished[bob], 1);

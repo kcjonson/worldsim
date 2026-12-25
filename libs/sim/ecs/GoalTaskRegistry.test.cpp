@@ -15,6 +15,7 @@
 #include "ItemCounts.test.h"
 
 #include <gtest/gtest.h>
+#include <ecs/LandingPoints.test.h>
 
 #include <map>
 #include <set>
@@ -31,6 +32,7 @@ namespace ecs::test {
 			goal.type = type;
 			goal.owner = owner;
 			goal.destinationEntity = destination;
+			goal.destinationPosition = kLanding;
 			goal.parentGoalId = parent;
 			return GoalTaskRegistry::Get().createGoal(std::move(goal));
 		}
