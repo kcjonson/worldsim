@@ -73,7 +73,7 @@ Today a chunk is a square of 512 by 512 tiles, held in a fixed-size array (`libs
 A shore should curve like a shore, with no stair steps and no sign of the rows underneath. That works when each point knows how much of something is there, because the edge can then run anywhere between two points.
 
 - Each mesh point holds nine amounts of a byte each, one for each land surface: mud, sand, dirt, four grasses, rock, and snow. Mud needs one of its own. Worked out as whatever the others leave, as the proof did, slivers of it show between two other grounds.
-- Mud lies along water as a bank up to 4 m wide. Two waves of 30 and 11 m, read from the place, swell and shrink it, and where they leave none the ground beyond comes down to the water.
+- Mud lies along water as a bank up to 4 m wide. A wave of 40 m, read from the place, swells and shrinks it, and where it leaves none the ground beyond comes down to the water. A shorter wave cuts the bank off square.
 - The sea is an amount too, and its shore is traced where the amount passes its threshold.
 - **Rivers and ponds stay drawn outlines,** as they are today. A thin river held as an amount runs dry between points. The outlines are joined with the sea's into one, so a river mouth has no line across it.
 - Three grounds can meet at a sharp corner, and the proof shows it as a hard point. Whether that looks worse than today is judged in section 13, step 9.
