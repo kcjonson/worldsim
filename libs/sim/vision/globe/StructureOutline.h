@@ -7,6 +7,8 @@
 #include <globe/Frame.h>
 #include <polygon/Polygon.h>
 
+#include <cstdint>
+#include <map>
 #include <span>
 #include <unordered_map>
 #include <vector>
@@ -54,10 +56,23 @@ namespace vision::globe {
 		geometry::Vec2i64		end;
 	};
 
+	// One set of walls that meet, as last worked out: its outline, and the rings that together are all of it, with the box round
+	// them.
+	struct WallGraphOutline {
+		std::vector<StructureOutline::Edge> edges;
+		std::vector<geometry::Ring>			solids;
+		geometry::Vec2i64					low;
+		geometry::Vec2i64					high;
+	};
+	// A structure's, each by the numbers it was worked out from: working one out takes long enough to show in a frame, and most
+	// changes are to one of many.
+	using WallGraphOutlines = std::map<std::vector<std::int64_t>, WallGraphOutline>;
+
 	// The outline of a structure's built walls, given where they run in its frame, by the rules of the drawn ones: what a
 	// transparent opening leaves open is a gap in it. `builtOpenings` and `allOpenings` are construction::openingGapsBySegment
 	// with builtOnly and with no filter, once for the whole world. Two graphs that touch share no corner, and in an eye's frame
-	// each is rounded by itself, so a line can slip between them by a millimetre: the joins shut that.
+	// each is rounded by itself, so a line can slip between them by a millimetre: the joins shut that. `known` holds the graphs of
+	// the structure's last outline, and then this one's.
 	using OpeningGapsByWall = std::unordered_map<construction::SegmentId, construction::OpeningGaps>;
 	StructureOutline structureOutline(
 		const geometry::globe::Planet&		   planet,
@@ -65,7 +80,8 @@ namespace vision::globe {
 		const construction::ConstructionWorld& world,
 		std::span<const BuiltWall>			   builtWalls,
 		const OpeningGapsByWall&			   builtOpenings,
-		const OpeningGapsByWall&			   allOpenings
+		const OpeningGapsByWall&			   allOpenings,
+		WallGraphOutlines&					   known
 	);
 
 } // namespace vision::globe

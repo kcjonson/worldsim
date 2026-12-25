@@ -425,6 +425,7 @@ namespace geometry::globe {
 			std::vector<Place>& corners = edits.adds.emplace_back().ring;
 			corners = placesOf(frame, piece);
 			const SpaceBox box = boxRound(planet, corners).grown(2); // cutting moves an edge
+			seenAll = seenAll.has_value() ? seenAll->with(box) : box;
 			forEachCellOnGround(planet, box, [&](const glm::i64vec3& cell) {
 				const glm::i64vec3 low = cell * kCellMillimeters;
 				const SpaceBox	   part{glm::max(box.low, low), glm::min(box.high, low + glm::i64vec3(kCellMillimeters))};
@@ -494,8 +495,27 @@ namespace geometry::globe {
 			  const double part = angle * static_cast<double>(split) / static_cast<double>(stretches);
 			  return placeToward(planet, start * det_math::sin(angle - part) + end * det_math::sin(part));
 		};
+		// None past the farthest seen ground is looked at: a goal can be half the planet off.
+		const double	 radius = static_cast<double>(planet.radiusMillimeters());
+		const glm::dvec3 standing = start * radius;
+		double			 farthest = 0.0;
+		const auto		 reach = [&](const SpaceBox& box) {
+			  const glm::dvec3 way = glm::max(glm::abs(glm::dvec3(box.low) - standing), glm::abs(glm::dvec3(box.high) - standing));
+			  farthest = std::max(farthest, glm::length(way));
+		};
+		if (seenAll.has_value()) {
+			reach(*seenAll);
+		}
+		for (const SeenShape* shape : waiting) {
+			reach(shape->box);
+		}
+		const double half = std::min(1.0, farthest / (2.0 * radius));
+		const double seenAngle = 2.0 * det_math::atan2(half, std::sqrt(1.0 - half * half));
+		const auto	 last = std::min(
+			  stretches, static_cast<std::int64_t>(std::ceil(seenAngle / angle * static_cast<double>(stretches))) + 1
+		  );
 		std::vector<double> along;
-		for (std::int64_t stretch = stretches; stretch-- > 0;) {
+		for (std::int64_t stretch = last; stretch-- > 0;) {
 			const Place	   near = splitAt(stretch);
 			const Place	   far = splitAt(stretch + 1);
 			const SpaceBox box = boxRound(planet, std::array{near, far}).grown(2);

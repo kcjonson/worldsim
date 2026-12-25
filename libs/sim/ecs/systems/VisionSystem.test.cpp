@@ -1276,54 +1276,73 @@ TEST_F(VisionSystemTest, CratedItemIsNotRememberedAndRecratingForgetsIt) {
 }
 
 // Pass 3: every shore point within sight is remembered as the drinkable Terrain_Shore, and none beyond it or behind a
-// wall; each stands on land at the water's edge.
+// wall; each stands on land at the water's edge. The same at every place.
 TEST_F(VisionSystemTest, ShorePointsInSightAreRemembered) {
-	world::globe::test_support::MadeUpGround ground(world::WorldGrid::active().planet());
-	// A straight shore 12 m south of him, 100 m long, the water beyond it.
-	ground.addLake({.shore = fromLanding(0.0, 12.0).place(), .heading = std::numbers::pi, .shoreMeters = 100.0});
-	ground.stand(kLanding.place(), 100.0);
-	placeEveryChunk(ground.keeper());
-	const std::vector<geometry::globe::Place> shore = ground.keeper().shorePointsNear(kLanding.place(), 80.0, world::globe::GroundScope::Simulation);
-	ASSERT_GT(shore.size(), 80U) << "the lake's shore, a point a meter";
+	for (const world::test::TestPlace& place : world::test::kTestPlaces) {
+		SCOPED_TRACE(place.name);
+		const world::WorldPoint					 middle = world::test::pointAt(place);
+		const world::Frame						 frame = world::Frame::at(middle);
+		world::globe::test_support::MadeUpGround ground(world::WorldGrid::active().planet());
+		// A straight shore 12 m south of him, 100 m long, the water beyond it.
+		ground.addLake({.shore = frame.point(glm::dvec2(0.0, 12.0)).place(), .heading = std::numbers::pi, .shoreMeters = 100.0});
+		ground.stand(middle.place(), 100.0);
+		placeEveryChunk(ground.keeper());
+		const std::vector<geometry::globe::Place> shore =
+			ground.keeper().shorePointsNear(middle.place(), 80.0, world::globe::GroundScope::Simulation);
+		ASSERT_GT(shore.size(), 80U) << "the lake's shore, a point a meter";
 
-	ConstructionWorld construction;
-	buildWall(construction, {5000, 10000}, {15000, 10000});
-	World world;
-	world.registerSystem<TimeSystem>(testPlanetClock());
-	VisionSystem& sys = world.registerSystem<VisionSystem>();
-	sys.setGround(&ground.keeper());
-	const EntityID observer = spawnObserver(world, {0.0F, 0.0F});
-	tick(sys);
-
-	const uint32_t shoreId = AssetRegistry::Get().getDefNameId("Terrain_Shore");
-	ASSERT_NE(shoreId, 0u);
-	const Memory* mem = world.getComponent<Memory>(observer);
-	ASSERT_NE(mem, nullptr);
-	int inSight = 0;
-	for (const world::WorldPoint at : shore) {
-		const bool seen = world::distanceMeters(kLanding, at) <= mem->sightRadius;
-		inSight += seen ? 1 : 0;
-		const glm::vec2 meters = world::offset(kLanding, at);
-		EXPECT_EQ(mem->knowsWorldEntity(at, shoreId), seen) << meters.x << ", " << meters.y;
-		const double toWater = ground.keeper().metersToWater(at.place(), 5.0, world::globe::GroundScope::Simulation);
-		EXPECT_GT(toWater, 0.0) << meters.x << ", " << meters.y;
-		EXPECT_LE(toWater, 0.301) << meters.x << ", " << meters.y;
-	}
-	EXPECT_GT(inSight, 20);
-
-	sys.setConstructionWorld(&construction);
-	const EntityID walled = spawnObserver(world, {0.0F, 0.0F});
-	tick(sys);
-	const Memory& behindWall = *world.getComponent<Memory>(walled);
-	for (const world::WorldPoint at : shore) {
-		const glm::vec2 meters = world::offset(kLanding, at);
-		if (meters.y > 13.0F) {
-			continue; // the far shore
+		ConstructionWorld		  construction;
+		const SegmentCommitResult wall = construction.commitSegment(
+			frame.point(glm::dvec2(5.0, 10.0)),
+			frame.point(glm::dvec2(15.0, 10.0)),
+			"Wood",
+			"Standard",
+			kInvalidFoundation,
+			construction.version()
+		);
+		ASSERT_TRUE(wall.ok());
+		for (const SegmentId id : wall.createdSegments) {
+			construction.setSegmentState(id, FoundationState::Built);
 		}
-		if (meters.x > 8.0F && meters.x < 14.0F) {
-			EXPECT_FALSE(behindWall.knowsWorldEntity(at, shoreId)) << "behind the wall, " << meters.x << ", " << meters.y;
-		} else if (std::abs(meters.x) < 4.0F) {
-			EXPECT_TRUE(behindWall.knowsWorldEntity(at, shoreId)) << "past its end, " << meters.x << ", " << meters.y;
+		World world;
+		world.registerSystem<TimeSystem>(testPlanetClock());
+		VisionSystem& sys = world.registerSystem<VisionSystem>();
+		sys.setGround(&ground.keeper());
+		const EntityID observer = spawnObserver(world, {0.0F, 0.0F});
+		ecs::setPosition(world, observer, middle);
+		tick(sys);
+
+		const uint32_t shoreId = AssetRegistry::Get().getDefNameId("Terrain_Shore");
+		ASSERT_NE(shoreId, 0u);
+		const Memory* mem = world.getComponent<Memory>(observer);
+		ASSERT_NE(mem, nullptr);
+		int inSight = 0;
+		for (const world::WorldPoint at : shore) {
+			const bool seen = world::distanceMeters(middle, at) <= mem->sightRadius;
+			inSight += seen ? 1 : 0;
+			const glm::vec2 meters = world::offset(middle, at);
+			EXPECT_EQ(mem->knowsWorldEntity(at, shoreId), seen) << meters.x << ", " << meters.y;
+			const double toWater = ground.keeper().metersToWater(at.place(), 5.0, world::globe::GroundScope::Simulation);
+			EXPECT_GT(toWater, 0.0) << meters.x << ", " << meters.y;
+			EXPECT_LE(toWater, 0.301) << meters.x << ", " << meters.y;
+		}
+		EXPECT_GT(inSight, 20);
+
+		sys.setConstructionWorld(&construction);
+		const EntityID walled = spawnObserver(world, {0.0F, 0.0F});
+		ecs::setPosition(world, walled, middle);
+		tick(sys);
+		const Memory& behindWall = *world.getComponent<Memory>(walled);
+		for (const world::WorldPoint at : shore) {
+			const glm::vec2 meters = world::offset(middle, at);
+			if (meters.y > 13.0F) {
+				continue; // the far shore
+			}
+			if (meters.x > 8.0F && meters.x < 14.0F) {
+				EXPECT_FALSE(behindWall.knowsWorldEntity(at, shoreId)) << "behind the wall, " << meters.x << ", " << meters.y;
+			} else if (std::abs(meters.x) < 4.0F) {
+				EXPECT_TRUE(behindWall.knowsWorldEntity(at, shoreId)) << "past its end, " << meters.x << ", " << meters.y;
+			}
 		}
 	}
 }
@@ -1338,12 +1357,12 @@ TEST_F(VisionSystemTest, ShorePointsInSightAreRemembered) {
 TEST_F(VisionSystemTest, LandingCrewKnowsTheLandingArea) {
 	ConstructionWorld cw;
 	const SegmentId	  wall = buildWall(cw, {250000, 195000}, {250000, 205000});
-	const glm::vec2						drop{200.0F, 200.0F};
-	const glm::vec2						nearPlaced = drop + glm::vec2{100.0F, 0.0F};
-	const glm::vec2						farPlaced = drop + glm::vec2{160.0F, 0.0F};
-	const glm::vec2						cleared = drop + glm::vec2{2.0F, 0.0F};
-	AssetRegistry&						reg = AssetRegistry::Get();
-	PlacementExecutor					executor(reg);
+	const glm::vec2	  drop{200.0F, 200.0F};
+	const glm::vec2	  nearPlaced = drop + glm::vec2{100.0F, 0.0F};
+	const glm::vec2	  farPlaced = drop + glm::vec2{160.0F, 0.0F};
+	const glm::vec2	  cleared = drop + glm::vec2{2.0F, 0.0F};
+	AssetRegistry&	  reg = AssetRegistry::Get();
+	PlacementExecutor executor(reg);
 	placeTargets(executor, {nearPlaced, farPlaced, cleared});
 
 	World		  world;
