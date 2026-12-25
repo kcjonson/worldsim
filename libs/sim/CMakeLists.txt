@@ -224,7 +224,7 @@ if(BUILD_TESTING)
         # budget of their own.
         # Calibration (2026-12-25, Debug, Windows CI, ctest -j4, two runs): all of it took 5080 and
         # 6330 s, and the slowest of four 1363 and 1809 s. Dealt into twelve by a local run's times,
-        # the slowest has 12% of it: about 710 s, doubled 1420, and 3600 s is 2.5x that.
+        # the slowest has 12% of it: about 760 s in the slower run, doubled 1520, and 3800 s is 2.5x that.
         # Keep TIMEOUT at least 2.5x the slowest shard on a 2x-slow runner, or add shards.
         set(SIM_TESTS_SHARDS 12)
         math(EXPR simTestsLastShard "${SIM_TESTS_SHARDS} - 1")
@@ -232,7 +232,7 @@ if(BUILD_TESTING)
             worldsim_add_test(sim-tests-${shard} sim-tests)
             worldsim_test_data(sim-tests-${shard} assets/config)
             set_tests_properties(sim-tests-${shard} PROPERTIES
-                TIMEOUT 3600
+                TIMEOUT 3800
                 ENVIRONMENT "GTEST_TOTAL_SHARDS=${SIM_TESTS_SHARDS};GTEST_SHARD_INDEX=${shard}")
         endforeach()
     endif()

@@ -15,6 +15,16 @@
 #include <stdexcept>
 #include <utility>
 
+namespace geometry {
+
+	CdtWorkspace::CdtWorkspace()
+		: store(std::make_unique<Storage>()) {}
+	CdtWorkspace::~CdtWorkspace() = default;
+	CdtWorkspace::CdtWorkspace(CdtWorkspace&& other) noexcept = default;
+	CdtWorkspace& CdtWorkspace::operator=(CdtWorkspace&& other) noexcept = default;
+
+} // namespace geometry
+
 namespace geometry::globe {
 
 	namespace {

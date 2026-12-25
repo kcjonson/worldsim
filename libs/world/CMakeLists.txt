@@ -85,14 +85,14 @@ if(BUILD_TESTING)
         endif()
         # gtest shards, as geometry-tests runs. TIMEOUT is per shard, and it is the only hang guard.
         # Calibration (2026-12-25, Debug, Windows CI, ctest -j4, two runs): the slowest of five took
-        # 503 and 584 s. Doubled, about 1090 s, and 2700 s is 2.5x that.
+        # 503 and 584 s. The slower doubled is 1168 s, and 3000 s is over 2.5x that.
         # Keep TIMEOUT at least 2.5x the slowest shard on a 2x-slow runner, or add shards.
         set(WORLD_TESTS_SHARDS 5)
         math(EXPR worldTestsLastShard "${WORLD_TESTS_SHARDS} - 1")
         foreach(shard RANGE ${worldTestsLastShard})
             worldsim_add_test(world-tests-${shard} world-tests)
             set_tests_properties(world-tests-${shard} PROPERTIES
-                TIMEOUT 2700
+                TIMEOUT 3000
                 ENVIRONMENT "GTEST_TOTAL_SHARDS=${WORLD_TESTS_SHARDS};GTEST_SHARD_INDEX=${shard}")
         endforeach()
     endif()

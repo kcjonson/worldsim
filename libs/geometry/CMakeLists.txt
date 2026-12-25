@@ -28,7 +28,6 @@ add_library(geometry
     globe/SnappedOutline.cpp
     globe/WaterOutline.cpp
     silhouette/Silhouette.cpp
-    triangulation/ConstrainedDelaunay.cpp
     visibility/ForestDepth.cpp
     visibility/ForestShape.cpp
     visibility/SightClip.cpp
@@ -57,8 +56,9 @@ target_link_libraries(geometry
 
 # Tests
 if(BUILD_TESTING)
-    # A nav mesh of the plane, which the tests of geometry, sim, and world-sim build and search.
-    add_library(geometry-test-support STATIC nav/FlatNavMesh.cpp)
+    # A nav mesh of the plane, which the tests of geometry, sim, and world-sim build and search, and the
+    # flat triangulation it is cut with.
+    add_library(geometry-test-support STATIC nav/FlatNavMesh.cpp triangulation/ConstrainedDelaunay.cpp)
     target_link_libraries(geometry-test-support PUBLIC geometry)
 
     file(GLOB_RECURSE GEOMETRY_TEST_SOURCES CONFIGURE_DEPENDS
@@ -85,14 +85,14 @@ if(BUILD_TESTING)
         # TIMEOUT is per shard, and it is the only hang guard.
         # Calibration (2026-12-25, Debug, Windows CI, ctest -j4, two runs): the slowest of six took
         # 479 and 575 s, about half of it MeshComponents' flood test, which more shards can't split.
-        # Doubled, about 1050 s, and 2700 s is 2.5x that.
+        # The slower doubled is 1150 s, and 2900 s is 2.5x that.
         # Keep TIMEOUT at least 2.5x the slowest shard on a 2x-slow runner, or add shards.
         set(GEOMETRY_TESTS_SHARDS 6)
         math(EXPR geometryTestsLastShard "${GEOMETRY_TESTS_SHARDS} - 1")
         foreach(shard RANGE ${geometryTestsLastShard})
             worldsim_add_test(geometry-tests-${shard} geometry-tests)
             set_tests_properties(geometry-tests-${shard} PROPERTIES
-                TIMEOUT 2700
+                TIMEOUT 2900
                 ENVIRONMENT "GTEST_TOTAL_SHARDS=${GEOMETRY_TESTS_SHARDS};GTEST_SHARD_INDEX=${shard}")
         endforeach()
     endif()
@@ -106,7 +106,7 @@ if(BUILD_TESTING)
         add_executable(geometry-benchmarks ${GEOMETRY_BENCHMARK_SOURCES})
         target_link_libraries(geometry-benchmarks
             PRIVATE
-                geometry
+                geometry-test-support
                 benchmark::benchmark
                 benchmark::benchmark_main
         )

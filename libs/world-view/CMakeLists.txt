@@ -156,8 +156,8 @@ if(BUILD_TESTING)
         # tests run on Mesa llvmpipe.
         # Calibration (2026-12-25, Debug, Windows CI, ctest -j4, two runs): both of two took 1160
         # and 1170 s together, and the slower 630 and 666 s (700 on Linux). Dealt into six by a
-        # local run's times, the slowest has 19% of it: about 220 s, doubled 440, and 1200 s is 2.7x
-        # that.
+        # local run's times, the slowest has 19% of it: about 220 s, doubled 440, and 1200 s is over
+        # 2.5x that.
         # Keep TIMEOUT at least 2.5x the slowest shard on a 2x-slow runner, or add shards.
         set(WORLD_VIEW_TESTS_SHARDS 6)
         math(EXPR worldViewTestsLastShard "${WORLD_VIEW_TESTS_SHARDS} - 1")
