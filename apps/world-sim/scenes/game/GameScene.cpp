@@ -2629,6 +2629,11 @@ namespace {
 			);
 		}
 
+		/// The rectangle dragged from `press` to `pointer`, level on the screen.
+		[[nodiscard]] world_sim::OrderBox orderBox(world::WorldPoint press, world::WorldPoint pointer) const {
+			return world_sim::OrderBox::between(world::Frame::at(m_camera->center()), press, pointer);
+		}
+
 		/// The order tool's drag under way, drawn: what its release would do, worked out again only when what it is
 		/// worked out from changes (OrderPreviewKey); the rectangle follows the camera every frame.
 		void updateOrderPreview(glm::vec2 pointer, bool ctrl) {
@@ -2672,7 +2677,7 @@ namespace {
 				.seenEpoch = visibility != nullptr ? visibility->epoch() : 0,
 			};
 			const world_sim::OrderWorld from = orderWorld();
-			const world_sim::OrderBox	box = world_sim::OrderBox::between(*anchor, pointerWorld);
+			const world_sim::OrderBox	box = orderBox(*anchor, pointerWorld);
 			const bool					moved = orderPreviewKey != key;
 			if (moved) {
 				orderPreviewKey = key;
@@ -2709,7 +2714,7 @@ namespace {
 			const world_sim::OrderWorld from = orderWorld();
 			world_sim::OrderPlan		plan;
 			if (released->end == world_sim::GestureEnd::Drag) {
-				plan = world_sim::planDrag(*orderTool.current(), ctrl, world_sim::orderThingsIn(from, world_sim::OrderBox::between(released->press, point)));
+				plan = world_sim::planDrag(*orderTool.current(), ctrl, world_sim::orderThingsIn(from, orderBox(released->press, point)));
 			} else {
 				plan = world_sim::planClick(
 					*orderTool.current(), ctrl,

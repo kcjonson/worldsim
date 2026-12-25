@@ -85,6 +85,7 @@
 #include <ecs/components/Task.h>
 #include <ecs/ChunkHolding.h>
 #include <ecs/EntityPosition.h>
+#include <world/coordinates/CornerBox.h>
 #include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldGrid.h>
 #include <ecs/components/Transform.h>
@@ -1652,13 +1653,13 @@ namespace world_sim {
 			if (!corners.error.empty() || corners.points.size() != 2) {
 				return refuse("mark: box takes two corners, x0,y0;x1,y1" + (corners.error.empty() ? "" : ": " + corners.error));
 			}
-			gather(world_sim::OrderBox::between(corners.points[0], corners.points[1]));
+			gather(world_sim::OrderBox::between(world::Frame::at(devLandingPoint()), corners.points[0], corners.points[1]));
 		} else {
 			const DevPoint at = pointParam(cmd, "at");
 			if (!at.point) {
 				return refuse("mark: " + at.error);
 			}
-			gather({.low = *at.point + glm::dvec2(-kMarkReachMeters), .size = glm::dvec2(2.0 * kMarkReachMeters)});
+			gather(world_sim::OrderBox::round(*at.point, kMarkReachMeters));
 			const auto nearest = std::ranges::min_element(things, {}, [&](const world_sim::OrderThing& thing) {
 				return world::distanceMeters(*at.point, thing.point);
 			});
@@ -1863,14 +1864,19 @@ namespace world_sim {
 		std::vector<assets::FloraRect>					  loadedAreas;
 		std::vector<assets::PlacementExecutor::PlacedHit> entities;
 		const auto gather = [&](const assets::FloraRect& area) {
-			const world::WorldPoint low = devPointFromLanding(glm::dvec2(area.minX, area.minY));
-			const glm::dvec2		size = world::offsetExact(low, devPointFromLanding(glm::dvec2(area.maxX, area.maxY)));
-			for (const world::ChunkCoordinate& coord : world::WorldGrid::active().chunksCovering(low, size)) {
+			const world::PointRing corners{
+				devPointFromLanding(glm::dvec2(area.minX, area.minY)),
+				devPointFromLanding(glm::dvec2(area.maxX, area.minY)),
+				devPointFromLanding(glm::dvec2(area.maxX, area.maxY)),
+				devPointFromLanding(glm::dvec2(area.minX, area.maxY)),
+			};
+			const world::CornerBox box = world::boxRound(corners);
+			for (const world::ChunkCoordinate& coord : world::WorldGrid::active().chunksCovering(corners)) {
 				if (m_ctx.placementIndex->getChunkIndex(coord) == nullptr) {
 					continue;
 				}
 				loadedAreas.push_back(groundFromLanding(coord));
-				const std::vector<assets::PlacementExecutor::PlacedHit> hits = m_ctx.placementIndex->placedIn(coord, low, glm::vec2(size));
+				const std::vector<assets::PlacementExecutor::PlacedHit> hits = m_ctx.placementIndex->placedIn(coord, box.low, glm::vec2(box.size));
 				entities.insert(entities.end(), hits.begin(), hits.end());
 			}
 		};

@@ -13,6 +13,7 @@
 
 #include <gtest/gtest.h>
 #include <ecs/LandingPoints.test.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 using ecs::test::fromLanding;
 
@@ -53,6 +54,7 @@ namespace ecs::test {
 			const EntityID station = world.createEntity();
 			world.addComponent<WorkQueue>(station).addJob("Recipe_Axe", 1);
 			GoalTask craft;
+			craft.destinationPosition = world::test::origin();
 			craft.type = GoalType::Craft;
 			craft.destinationEntity = station;
 			craft.destinationPosition = kLanding;
@@ -109,6 +111,7 @@ namespace ecs::test {
 		const EntityID crate = world.createEntity();
 		world.addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 		GoalTask placement;
+		placement.destinationPosition = world::test::origin();
 		placement.type = GoalType::PlacePackaged;
 		placement.destinationEntity = crate;
 		placement.destinationPosition = kLanding;

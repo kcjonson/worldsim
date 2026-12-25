@@ -12,6 +12,10 @@
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Location.h>
 #include <ecs/components/WildAnimal.h>
+#include <world/coordinates/CornerBox.h>
+
+#include <glm/common.hpp>
+#include <glm/vector_relational.hpp>
 
 #include <algorithm>
 #include <variant>
@@ -107,9 +111,27 @@ namespace world_sim {
 		return label;
 	}
 
-	OrderBox OrderBox::between(world::WorldPoint corner, world::WorldPoint opposite) {
-		const glm::dvec2 span = world::offsetExact(corner, opposite);
-		return {.low = corner + glm::min(span, glm::dvec2(0.0)), .size = glm::abs(span)};
+	OrderBox OrderBox::between(const world::Frame& frame, world::WorldPoint corner, world::WorldPoint opposite) {
+		const glm::dvec2 one = frame.metersExact(corner);
+		const glm::dvec2 other = frame.metersExact(opposite);
+		return {.frame = frame, .low = glm::min(one, other), .high = glm::max(one, other)};
+	}
+
+	OrderBox OrderBox::round(world::WorldPoint middle, double meters) {
+		return {.frame = world::Frame::at(middle), .low = glm::dvec2(-meters), .high = glm::dvec2(meters)};
+	}
+
+	bool OrderBox::holds(world::WorldPoint point) const {
+		constexpr double kRoundingMeters = 0.001;
+		if (!frame.reaches(point)) {
+			return false;
+		}
+		const glm::dvec2 at = frame.metersExact(point);
+		return glm::all(glm::greaterThanEqual(at, low - kRoundingMeters)) && glm::all(glm::lessThanEqual(at, high + kRoundingMeters));
+	}
+
+	world::PointRing OrderBox::corners() const {
+		return {frame.point(low), frame.point(glm::dvec2(high.x, low.y)), frame.point(high), frame.point(glm::dvec2(low.x, high.y))};
 	}
 
 	std::optional<OrderThing> orderThing(const OrderWorld& from, world::WorldPoint point, const assets::PlacedEntity& placed) {
@@ -166,36 +188,31 @@ namespace world_sim {
 	std::vector<OrderThing> placedOrderThings(const OrderWorld& from, const OrderBox& box) {
 		std::vector<OrderThing> things;
 		const auto				take = [&](world::WorldPoint point, const assets::PlacedEntity& placed) {
-			   if (!from.sight.hasSeen(point)) {
+			   if (!box.holds(point) || !from.sight.hasSeen(point)) {
 				   return;
 			   }
 			   if (std::optional<OrderThing> thing = orderThing(from, point, placed)) {
 				   things.push_back(*thing);
 			   }
 		};
-		for (const assets::PlacementExecutor::PlacedHit& hit : from.placement.placedIn(box.low, glm::vec2(box.size))) {
+		const world::CornerBox around = world::boxRound(box.corners());
+		for (const assets::PlacementExecutor::PlacedHit& hit : from.placement.placedIn(around.low, glm::vec2(around.size))) {
 			take(hit.point, *hit.entity);
 		}
-		std::vector<const ecs::SpawnedHarvestables::Entry*> inBox;
-		from.spawned.inBox(box.low, box.size, inBox);
-		for (const ecs::SpawnedHarvestables::Entry* each : inBox) {
-			take(each->point, each->placed);
+		for (const ecs::SpawnedHarvestables::Entry& each : from.spawned.all()) {
+			take(each.point, each.placed);
 		}
 		return things;
 	}
 
 	std::vector<OrderThing> creatureOrderThings(const OrderWorld& from, const OrderBox& box) {
 		std::vector<OrderThing> things;
-		const auto inBox = [&](world::WorldPoint point) {
-			const glm::dvec2 fromLow = world::offsetExact(box.low, point);
-			return fromLow.x >= 0.0 && fromLow.y >= 0.0 && fromLow.x <= box.size.x && fromLow.y <= box.size.y;
-		};
 		for (auto [entity, animal, location] : from.world.view<ecs::WildAnimal, ecs::Location>()) {
 			// A creature is looked at only when its feet, or the badge the player last saw it under, may be in the box.
-			if (!inBox(location.point) && (from.sightings == nullptr || !from.sightings->lastSeen(entity).has_value())) {
+			if (!box.holds(location.point) && (from.sightings == nullptr || !from.sightings->lastSeen(entity).has_value())) {
 				continue;
 			}
-			if (std::optional<OrderThing> thing = orderCreature(from, entity); thing.has_value() && inBox(thing->point)) {
+			if (std::optional<OrderThing> thing = orderCreature(from, entity); thing.has_value() && box.holds(thing->point)) {
 				things.push_back(*thing);
 			}
 		}

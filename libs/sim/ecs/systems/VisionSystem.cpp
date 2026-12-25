@@ -638,8 +638,8 @@ namespace ecs {
 		// set is realistically dozens-to-hundreds, and most entries fail the cheap
 		// radius/visible gate before ever touching the index.
 		//
-		// Looked for in every placed chunk in sight, which hold all of it: a thing's own chunk is asked for only when
-		// some chunk in sight is not placed and none of the rest holds it.
+		// Looked for in its own chunk alone: another like it may stand as near just over the line. Which chunk that is
+		// needs asking only when more than one is in sight.
 		const bool readsPlaced = m_placementExecutor != nullptr && ground != nullptr;
 		const bool readsShore  = ground != nullptr && m_shoreDefNameId != 0;
 		std::vector<world::ChunkCoordinate>& chunksInSight = chunksInSightScratch;
@@ -684,19 +684,17 @@ namespace ecs {
 				constexpr float kPresenceEpsilon = 0.2F; // tiles; covers the 0.1m memory quantization
 				// hasNearby is the allocation-free presence check (queryRadius would
 				// build a vector just to test emptiness).
-				const bool present = std::ranges::any_of(placedInSight, [&](const PlacedChunk& chunk) {
-					return chunk.index->hasNearby(
-						world::WorldGrid::active().metersFromMiddle(chunk.coordinate, known.position), kPresenceEpsilon, defName
-					);
-				});
-				if (present) {
-					continue;
-				}
-				if (placedInSight.size() < chunksInSight.size() &&
-					std::ranges::find(placedInSight, known.position.chunk(), &PlacedChunk::coordinate) == placedInSight.end()) {
+				const auto own = chunksInSight.size() == 1
+									 ? placedInSight.begin()
+									 : std::ranges::find(placedInSight, known.position.chunk(), &PlacedChunk::coordinate);
+				if (own == placedInSight.end()) {
 					continue; // chunk not placed -> can't verify -> keep
 				}
-				stale.push_back({key, known.position, known.defNameId, false});
+				if (!own->index->hasNearby(
+						world::WorldGrid::active().metersFromMiddle(own->coordinate, known.position), kPresenceEpsilon, defName
+					)) {
+					stale.push_back({key, known.position, known.defNameId, false});
+				}
 			}
 			std::ranges::sort(stale, {}, &StaleCandidate::key);
 		}
