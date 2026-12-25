@@ -83,8 +83,8 @@ namespace {
 	constexpr float kSuggestedMarkerDotRadius = 2.0F;
 
 	// The ground round each pole where nobody can land.
-	constexpr float kNoLandingStroke = 1.0F; // ui px
-	constexpr float kNoLandingFillAlpha = 0.45F;
+	constexpr float kNoLandingStroke = 1.5F; // ui px
+	constexpr float kNoLandingVeilAlpha = 0.18F;
 
 	// Viz switcher options and their color modes (right-click cycling can still
 	// reach the other analyst modes; the dock then shows no active segment).
@@ -1114,11 +1114,11 @@ namespace {
 			owner->scenes().switchTo(world_sim::scenes::PartySelect.name);
 		}
 
-		// The ground round each pole where nobody can land: darkened, with a thin edge, in logical px.
+		// The ground round each pole where nobody can land: a light veil with a thin rim, in logical px.
 		void renderNoLandingGround(const cedar::Rect& rect, float scale, const sitka::Theme& theme) const {
-			cedar::Color fill = theme.get(tokens::color::bgVoid);
-			fill.a = kNoLandingFillAlpha;
-			const cedar::Color edge = theme.get(tokens::color::textDim);
+			const cedar::Color rim = theme.get(tokens::color::data);
+			cedar::Color	   veil = rim;
+			veil.a = kNoLandingVeilAlpha;
 			cedar::Primitives::pushClip(rect);
 			for (const bool north : {true, false}) {
 				const std::vector<cedar::Vec2> outline = globe.groundRoundPole(north, worldgen::kUnbuildablePoleMeters, rect);
@@ -1134,9 +1134,9 @@ namespace {
 					.indices = indices.data(),
 					.vertexCount = outline.size(),
 					.indexCount = indices.size(),
-					.color = fill,
+					.color = veil,
 				});
-				cedar::Primitives::drawPolyline({.points = outline, .width = kNoLandingStroke * scale, .color = edge, .closed = true});
+				cedar::Primitives::drawPolyline({.points = outline, .width = kNoLandingStroke * scale, .color = rim, .closed = true});
 			}
 			cedar::Primitives::popClip();
 		}

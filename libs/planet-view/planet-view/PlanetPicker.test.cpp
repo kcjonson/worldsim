@@ -96,7 +96,7 @@ TEST(PlanetPicker, GroundRoundAPoleIsCutOffAtTheHorizon) {
         for (const glm::vec3& corner : whole) {
             EXPECT_NEAR(std::acos(corner.z * side), kRadians, 1e-4);
         }
-        const glm::vec3 beside(3.0F, 0.0F, 0.5F * side);
+        const glm::vec3 beside(3.0F, 0.0F, 0.95F * side);
         const std::vector<glm::vec3> part = groundRoundPole(north, kRadians, beside);
         ASSERT_GT(part.size(), 2U);
         EXPECT_LT(part.size(), whole.size());
