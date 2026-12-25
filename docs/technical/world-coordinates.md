@@ -362,6 +362,8 @@ A chunk is made, loaded, and simulated while anything holds it. It unloads when 
 - Chunks report changes. Nothing loops over every chunk every frame.
 - The work runs on one queue, on two fewer workers than the machine has threads. A chunk the camera draws starts one second ahead. A job that fails is tried again 30 frames later, then 60, then given up with an error logged.
 - On the globe, a view holds the chunks it shows and their neighbours, as a picture is drawn from both. One that pans also holds those for the ground it gets to in two seconds, and keeps what it has within 860 m. One that has just turned round keeps the ground it had ahead before, so swaying a second each way has no ground made again. Stopping after a pan at 800 m a second and zoom 0.25 it holds 36 chunks, as many as the flat map did.
+- The camera may jump to a colonist at any moment. The ground and pictures it would show there are made after all that the view itself needs, for a colonist within 1 km of the middle of the view.
+- Pictures go to the graphics card in one order: those in view, those the camera is about to show, then those round colonists. Up to 8 MB go in a frame, so a row of chunks that comes into view goes in one.
 - A chunk can unload in the middle of a tick, so no code keeps a pointer to one across a call that moves or destroys something.
 
 ### 9.4 What it costs

@@ -41,24 +41,25 @@ namespace {
 		std::map<ChunkName, Seen> seen;
 		std::set<ChunkName>		  broken;			// can't be drawn
 		bool					  isUneven = false; // some take longer than others
-		GroundPictures
-			pictures{{.keeper = land.keeper(), .make = [this](const ChunkGround& ground, std::span<const ChunkGround* const> neighbours) {
-						  if (isUneven) {
-							  std::this_thread::sleep_for(std::chrono::milliseconds(8 * (ground.name.number % 3)));
-						  }
-						  const std::lock_guard lock(mutex);
-						  Seen&					now = seen[ground.name];
-						  now.neighbours = neighbours.size();
-						  now.shores = ground.water.shores.size();
-						  for (const ChunkGround* beside : neighbours) {
-							  now.shores += beside->water.shores.size();
-						  }
-						  ++now.times;
-						  if (broken.contains(ground.name)) {
-							  throw std::runtime_error("no picture");
-						  }
-						  return ChunkPicture{.name = ground.name};
-					  }}};
+		GroundPictures			  pictures{
+					   {.keeper = land.keeper(), .make = [this](const ChunkGround& ground, std::span<const ChunkGround* const> neighbours) {
+					if (isUneven) {
+						std::this_thread::sleep_for(std::chrono::milliseconds(8 * (ground.name.number % 3)));
+					}
+					const std::lock_guard lock(mutex);
+					Seen&				  now = seen[ground.name];
+					now.neighbours = neighbours.size();
+					now.shores = ground.water.shores.size();
+					for (const ChunkGround* beside : neighbours) {
+						now.shores += beside->water.shores.size();
+					}
+					++now.times;
+					if (broken.contains(ground.name)) {
+						throw std::runtime_error("no picture");
+					}
+					return ChunkPicture{.name = ground.name};
+				}}
+		   };
 		GroundCamera camera{
 			{.above = glm::dvec3(geometry::globe::directionOf(placeAtLatitudeLongitude(planet, GetParam(), 33.0))),
 			 .radiusMeters = 6'371'000.0,
@@ -169,13 +170,14 @@ TEST_P(GroundPicturesTests, WhatCantShowIsPassedOverAndTakenWhenItCan) {
 	bool			isRevealed = false;
 	bool			isWalkedInto = false;
 	int				asked = 0;
-	CanShow canShow{
-		.version = {.epoch = 1},
-		.lasting = [&](const geometry::globe::SpaceBox& box) {
-			++asked;
-			return isRevealed || box.meets(geometry::globe::boxAt(planet, geometry::globe::directionOf(middle)));
-		},
-		.passing = [&](const geometry::globe::SpaceBox&) { return isWalkedInto; },
+	CanShow			canShow{
+				.version = {.epoch = 1},
+				.lasting =
+			[&](const geometry::globe::SpaceBox& box) {
+				++asked;
+				return isRevealed || box.meets(geometry::globe::boxAt(planet, geometry::globe::directionOf(middle)));
+			},
+				.passing = [&](const geometry::globe::SpaceBox&) { return isWalkedInto; },
 	};
 	pictures.look(camera, glm::dvec2(0.0), canShow);
 	ASSERT_EQ(land.keeper().loader().heldCount(), 1 + land.chunks().neighbours(one).size());
@@ -224,19 +226,19 @@ TEST_P(GroundPicturesTests, PicturesTheViewHasLeftAreGivenBack) {
 	EXPECT_TRUE(std::ranges::all_of(kept, [](const auto& picture) { return picture.expired(); }));
 }
 
-// A camera that goes to somebody a few hundred metres off has the pictures there at once. They cost no ground of their own,
-// and nothing is looked for again while that somebody stands about.
+// A camera that goes to somebody a few hundred metres off has the pictures there at once. From further off they hold no
+// ground of their own, and nothing is looked for again while that somebody stands about.
 TEST_P(GroundPicturesTests, WhereTheViewMayJumpToIsDrawnBeforeItDoes) {
 	pictures.look(camera, glm::dvec2(0.0));
 	draw(1);
-	const std::size_t  held = land.keeper().loader().heldCount();
-	const Frame		   here(planet, geometry::globe::placeToward(planet, camera.up()));
-	const auto		   lookingAt = [&](double metersSouth) {
+	const std::size_t held = land.keeper().loader().heldCount();
+	const Frame		  here(planet, geometry::globe::placeToward(planet, camera.up()));
+	const auto		  lookingAt = [&](double metersSouth) {
 		   return GroundCamera(
 			   {.above = glm::dvec3(geometry::globe::directionOf(here.toPlace(glm::dvec2(0.0, metersSouth)))),
-				.radiusMeters = 6'371'000.0,
-				.pixelsPerMeter = 10.0,
-				.viewport = {1280.0, 720.0}}
+					.radiusMeters = 6'371'000.0,
+					.pixelsPerMeter = 10.0,
+					.viewport = {1280.0, 720.0}}
 		   );
 	};
 	const GroundCamera			 there = lookingAt(550.0);
@@ -253,7 +255,7 @@ TEST_P(GroundPicturesTests, WhereTheViewMayJumpToIsDrawnBeforeItDoes) {
 		stand(550.0);
 	} while (pictures.of(away).size() < away.size() && !isLate());
 	ASSERT_EQ(pictures.of(away).size(), away.size());
-	EXPECT_EQ(land.keeper().loader().heldCount(), held);
+	EXPECT_GT(land.keeper().loader().heldCount(), held);
 
 	EXPECT_EQ(pictures.standByLooks(), 1);
 	for (int updates = 0; updates < 20; ++updates) {
@@ -262,6 +264,11 @@ TEST_P(GroundPicturesTests, WhereTheViewMayJumpToIsDrawnBeforeItDoes) {
 	EXPECT_EQ(pictures.standByLooks(), 1);
 	stand(565.0);
 	EXPECT_EQ(pictures.standByLooks(), 2);
+	stand(5000.0);
+	EXPECT_EQ(land.keeper().loader().heldCount(), held);
+	do {
+		stand(550.0);
+	} while (pictures.of(away).size() < away.size() && !isLate());
 
 	std::map<ChunkName, int> times;
 	for (const ChunkName& name : away) {

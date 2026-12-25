@@ -57,6 +57,10 @@ namespace world::globe {
 
 		// Holds the neighbours of the ones it takes too, however far those reach and whether it wants them or not.
 		bool withNeighbours = false;
+
+		// None of it shows yet, so it goes after what a view shows, and by how far it is from `rankMeters` on.
+		bool   canWait = false;
+		double rankMeters = 0.0;
 	};
 
 	class ChunkLoader {

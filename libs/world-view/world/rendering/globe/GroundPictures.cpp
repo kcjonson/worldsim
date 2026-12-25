@@ -33,6 +33,12 @@ namespace worldview::globe {
 		// A place the view may jump to is looked round again when it has moved this far.
 		constexpr double kStandByMeters = 10.0;
 
+		// One this near the middle of the view has the ground there held. What is there is kept until it is this far off, and
+		// is made after all that the view shows or is about to.
+		constexpr double kStandByReachMeters = 1000.0;
+		constexpr double kStandByKeepMeters = 100.0;
+		constexpr double kStandByRankMeters = 5000.0;
+
 		// Beside a pole, east and west turn the view about it, through all that is as near the pole as its corners. This is how
 		// far those can be, or 0 for a view without a pole in it. It changes only with the zoom: a hold whose reach changed is
 		// looked for again.
@@ -65,6 +71,15 @@ namespace worldview::globe {
 		}
 		if (view) {
 			keeper.release(*view);
+		}
+		for (StandBy& place : standing) {
+			letGo(place);
+		}
+	}
+
+	void GroundPictures::letGo(StandBy& place) {
+		if (place.hold) {
+			keeper.release(*std::exchange(place.hold, std::nullopt));
 		}
 	}
 
@@ -115,30 +130,61 @@ namespace worldview::globe {
 			return;
 		}
 		const geometry::globe::Planet& planet = keeper.chunks().mesh().planet();
+		const geometry::globe::Place   middle = geometry::globe::placeToward(planet, looking->up());
 		const glm::dvec2			   half = looking->viewport() / (2.0 * looking->pixelsPerMeter());
-		if (half != std::exchange(standingHalfMeters, half)) {
-			standing.clear();
+		const bool					   isResized = half != std::exchange(standingHalfMeters, half);
+		const bool					   isSeenAnew = canShow.version != std::exchange(standingVersion, canShow.version);
+		while (standing.size() > places.size()) {
+			letGo(standing.back());
+			standing.pop_back();
 		}
-		standing.erase(standing.begin() + static_cast<std::ptrdiff_t>(std::min(standing.size(), places.size())), standing.end());
 		for (std::size_t i = 0; i < places.size(); ++i) {
-			if (i < standing.size() && geometry::globe::groundDistanceMeters(planet, standing[i].place, places[i]) <= kStandByMeters) {
+			const bool isNew = i == standing.size();
+			if (isNew) {
+				standing.push_back({.place = places[i], .chunks = {}, .hold = {}});
+			}
+			StandBy&   place = standing[i];
+			const bool isMoved =
+				isNew || isResized || geometry::globe::groundDistanceMeters(planet, place.place, places[i]) > kStandByMeters;
+			const bool isNear = geometry::globe::groundDistanceMeters(planet, middle, places[i]) <= kStandByReachMeters;
+			if (!isNear) {
+				letGo(place);
+			}
+			if (!isMoved && !(isNear && (isSeenAnew || !place.hold))) {
 				continue;
+			}
+			if (isMoved) {
+				place.place = places[i];
 			}
 			++looks;
 			const GroundCamera there(
-				{.above = glm::dvec3(geometry::globe::directionOf(places[i])),
+				{.above = glm::dvec3(geometry::globe::directionOf(place.place)),
 				 .radiusMeters = looking->radiusMeters(),
 				 .pixelsPerMeter = looking->pixelsPerMeter(),
 				 .viewport = looking->viewport()}
 			);
-			StandBy place{.place = places[i], .chunks = {}};
-			for (const world::globe::ChunkNear& chunk : keeper.loader().near(cornersOf(planet, there), kStandByMeters)) {
+			const std::vector<geometry::globe::Place> outline = cornersOf(planet, there);
+			place.chunks.clear();
+			for (const world::globe::ChunkNear& chunk : keeper.loader().near(outline, kStandByMeters)) {
 				place.chunks.push_back(chunk.name);
 			}
-			if (i < standing.size()) {
-				standing[i] = std::move(place);
+			if (!isNear) {
+				continue;
+			}
+			world::globe::GroundAsk ask{
+				.kind = world::HoldKind::View,
+				.outline = outline,
+				.takeMeters = kStandByMeters,
+				.keepMeters = kStandByKeepMeters,
+				.wants = [this](ChunkName name) { return shows(name); },
+				.withNeighbours = true,
+				.canWait = true,
+				.rankMeters = kStandByRankMeters,
+			};
+			if (place.hold) {
+				keeper.move(*place.hold, std::move(ask));
 			} else {
-				standing.push_back(std::move(place));
+				place.hold = keeper.hold(std::move(ask));
 			}
 		}
 	}
@@ -263,13 +309,15 @@ namespace worldview::globe {
 		Making& making = made[name];
 		making.isAskedFor = true;
 		making.canWait = canWait;
-		making.job = keeper.jobs().submit<Picture>(canWait ? world::ChunkJobPriority::Hold : world::ChunkJobPriority::View, [make = make, grounds = std::move(grounds)] {
-			std::vector<const ChunkGround*> beside;
-			for (std::size_t i = 1; i < grounds.size(); ++i) {
-				beside.push_back(grounds[i].get());
+		making.job = keeper.jobs().submit<Picture>(
+			canWait ? world::ChunkJobPriority::Hold : world::ChunkJobPriority::View, [make = make, grounds = std::move(grounds)] {
+				std::vector<const ChunkGround*> beside;
+				for (std::size_t i = 1; i < grounds.size(); ++i) {
+					beside.push_back(grounds[i].get());
+				}
+				return std::make_shared<const ChunkPicture>(make(*grounds.front(), beside));
 			}
-			return std::make_shared<const ChunkPicture>(make(*grounds.front(), beside));
-		});
+		);
 	}
 
 	std::vector<world::globe::ChunkName> GroundPictures::inView(const GroundCamera& camera) const {

@@ -119,8 +119,9 @@ namespace world::globe {
 			const Holder holder{
 				.id = id,
 				.kind = ask.kind,
-				.canWait = ask.kind == HoldKind::View && chunk.meters > 0.0,
-				.rank = chunk.meters == 0.0 ? chunk.metersFromMiddle : reach + chunk.meters,
+				// A neighbour of one that shows can't.
+				.canWait = ask.canWait || (ask.kind == HoldKind::View && chunk.meters > kChunksNearSlackMeters),
+				.rank = ask.rankMeters + (chunk.meters == 0.0 ? chunk.metersFromMiddle : reach + chunk.meters),
 			};
 			if (std::ranges::binary_search(before, chunk.name)) {
 				Record& record = records.at(chunk.name);

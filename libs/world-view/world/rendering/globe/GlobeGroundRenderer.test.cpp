@@ -152,8 +152,10 @@ stripe(1, 3, 1.0)
 		std::vector<glm::u8vec4> draw(const std::shared_ptr<const ChunkPicture>& picture, const View& view) {
 			const glm::dvec3   above = picture->up * picture->radiusMeters + picture->east * view.aside.x + picture->south * view.aside.y;
 			const GroundCamera camera(
-				{.above = above, .radiusMeters = picture->radiusMeters, .pixelsPerMeter = view.pixelsPerMeter, .viewport = glm::dvec2(kSide)
-				}
+				{.above = above,
+				 .radiusMeters = picture->radiusMeters,
+				 .pixelsPerMeter = view.pixelsPerMeter,
+				 .viewport = glm::dvec2(kSide)}
 			);
 			target.begin();
 			glClearColor(0.0F, 0.0F, 0.0F, 0.0F);
@@ -166,20 +168,26 @@ stripe(1, 3, 1.0)
 		}
 
 		// Draws several into the window, and says which of them are drawn.
-		std::vector<bool> show(const std::vector<std::shared_ptr<const ChunkPicture>>& pictures, const std::vector<std::shared_ptr<const ChunkPicture>>& soon = {}) {
+		std::vector<bool> show(
+			const std::vector<std::shared_ptr<const ChunkPicture>>& pictures,
+			const std::vector<std::shared_ptr<const ChunkPicture>>& soon = {}
+		) {
 			const GroundCamera camera(
 				{.above = pictures.front()->up,
 				 .radiusMeters = pictures.front()->radiusMeters,
 				 .pixelsPerMeter = 1.0,
 				 .viewport = glm::dvec2(64.0)}
 			);
-			EXPECT_TRUE(renderer->render({.camera = camera, .chunks = pictures, .soon = soon, .seed = 7}));
+			EXPECT_TRUE(renderer->render({.camera = camera, .chunks = pictures, .soon = soon, .seed = 7, .uploadBytes = uploadBytes}));
 			std::vector<bool> out;
+			out.reserve(pictures.size());
 			for (const auto& picture : pictures) {
 				out.push_back(renderer->has(*picture));
 			}
 			return out;
 		}
+		std::size_t uploadBytes = 1; // one picture a call
+
 		std::size_t onCard() const { return renderer->uploaded().size(); }
 
 		// How many pixels come out otherwise when nothing is skipped.
@@ -381,7 +389,6 @@ TEST(GlobeGroundRenderer, aSquareBesideAShoreIsNotTakenForIt) {
 	}
 }
 
-// One goes to the card in a frame. The first of each chunk shows at once, and new ones for two that show already show together.
 TEST(GlobeGroundRenderer, whatMayShowSoonIsSentAfterWhatShows) {
 	GlFixture gl;
 	SKIP_OR_FAIL_WITHOUT_GL(gl);
@@ -406,6 +413,31 @@ TEST(GlobeGroundRenderer, whatMayShowSoonIsSentAfterWhatShows) {
 	EXPECT_EQ(drawing.show({newOther}), Drawn{true});
 }
 
+// Each row that comes into view does so in one frame.
+TEST(GlobeGroundRenderer, asManyGoToTheCardAsFit) {
+	GlFixture gl;
+	SKIP_OR_FAIL_WITHOUT_GL(gl);
+	Drawing											 drawing;
+	const GroundChunks								 chunks(kEarth);
+	const ChunkName									 name = chunks.chunkAt(geometry::globe::placeAtLatitudeLongitude(kEarth, 45.0, 10.0));
+	std::vector<std::shared_ptr<const ChunkPicture>> row{std::make_shared<const ChunkPicture>(grassAt(chunks.frame(name).origin()))};
+	for (const ChunkName& beside : chunks.neighbours(name)) {
+		row.push_back(std::make_shared<const ChunkPicture>(grassAt(chunks.frame(beside).origin())));
+	}
+	ASSERT_GE(row.size(), 4U);
+	std::size_t bytes = 0;
+	for (const auto& picture : row) {
+		bytes += picture->bytes();
+	}
+	drawing.uploadBytes = row[0]->bytes() + row[1]->bytes();
+	drawing.show(row);
+	EXPECT_EQ(drawing.onCard(), 2U);
+	drawing.uploadBytes = bytes;
+	drawing.show(row);
+	EXPECT_EQ(drawing.onCard(), row.size());
+}
+
+// The first picture of each chunk shows at once, and new ones for two that show already show together.
 TEST(GlobeGroundRenderer, newPicturesChangeInOneFrame) {
 	GlFixture gl;
 	SKIP_OR_FAIL_WITHOUT_GL(gl);

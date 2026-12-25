@@ -69,8 +69,9 @@ namespace worldview::globe {
 		void look(const GroundCamera& camera, const glm::dvec2& metersPerSecond, CanShow canShow = {});
 
 		// Where the view may jump to at any moment. What it would show there as it looks now has its pictures made too, after
-		// all it shows or is about to. Holds no ground: only where there is some already. A place is looked round again when it
-		// has moved a few metres, or the view's size has changed.
+		// all it shows or is about to. One within a kilometre of the view has the ground there held, and one further off is drawn
+		// from what others hold. A place is looked round again when it has moved a few metres, or the view's size or what can show
+		// has changed.
 		void standBy(std::span<const geometry::globe::Place> places);
 
 		// Once a frame, after the keeper's update.
@@ -118,14 +119,17 @@ namespace worldview::globe {
 		std::shared_ptr<world::globe::GroundChanges> changes;
 
 		struct StandBy {
-			geometry::globe::Place place;
-			std::vector<ChunkName> chunks;
+			geometry::globe::Place							  place;
+			std::vector<ChunkName>							  chunks;
+			std::optional<world::globe::GroundKeeper::HoldId> hold;
 		};
+		void letGo(StandBy& place);
 
 		std::vector<geometry::globe::Place>				  corners; // of the view
 		std::optional<GroundCamera>						  looking;
 		std::vector<StandBy>							  standing;
 		glm::dvec2										  standingHalfMeters{0.0}; // of the view they were looked round for
+		CanShow::Version								  standingVersion{};
 		std::int64_t									  looks = 0;
 		CanShow											  canShow;
 		mutable std::map<ChunkName, Showing>			  showing; // as asked for this version

@@ -424,6 +424,26 @@ namespace worldview::globe {
 		bind(ShoreChannels, GL_TEXTURE_2D, textures.shoreChannels);
 	}
 
+	void GlobeGroundRenderer::uploadSome(const RenderArgs& args) {
+		std::size_t sent = 0;
+		const auto	sendTo = [&](std::map<world::globe::ChunkName, Textures>&		  to,
+								 std::span<const std::shared_ptr<const ChunkPicture>> pictures) {
+			 for (const std::shared_ptr<const ChunkPicture>& picture : pictures) {
+				 const bool isDue = &to == &next ? !has(*picture) && !next.contains(picture->name) : !onCard.contains(picture->name);
+				 if (!isDue) {
+					 continue;
+				 }
+				 if (sent > 0 && sent + picture->bytes() > args.uploadBytes) {
+					 return false;
+				 }
+				 sent += picture->bytes();
+				 to.emplace(picture->name, upload(picture));
+			 }
+			 return true;
+		};
+		static_cast<void>(sendTo(onCard, args.chunks) && sendTo(next, args.chunks) && sendTo(onCard, args.soon));
+	}
+
 	bool GlobeGroundRenderer::render(const RenderArgs& args) {
 		if (!start() || !tiles.ready()) {
 			return false;
@@ -436,19 +456,10 @@ namespace worldview::globe {
 			return !isAmong(args.chunks, entry.first) && std::ranges::find(args.soon, entry.second.picture) == args.soon.end();
 		});
 		std::erase_if(next, [&](const auto& entry) { return std::ranges::find(args.chunks, entry.second.picture) == args.chunks.end(); });
-		const auto isBare = [&](const auto& picture) {
-			return !onCard.contains(picture->name);
-		};
+		uploadSome(args);
 		const auto isOld = [&](const auto& picture) {
 			return !has(*picture) && !next.contains(picture->name);
 		};
-		if (const auto bare = std::ranges::find_if(args.chunks, isBare); bare != args.chunks.end()) {
-			onCard.emplace((*bare)->name, upload(*bare));
-		} else if (const auto old = std::ranges::find_if(args.chunks, isOld); old != args.chunks.end()) {
-			next.emplace((*old)->name, upload(*old));
-		} else if (const auto ahead = std::ranges::find_if(args.soon, isBare); ahead != args.soon.end()) {
-			onCard.emplace((*ahead)->name, upload(*ahead));
-		}
 		if (!next.empty() && std::ranges::none_of(args.chunks, isOld)) {
 			for (auto& [name, textures] : next) {
 				onCard.insert_or_assign(name, std::move(textures));
