@@ -13,6 +13,7 @@
 #include <ecs/LandingPoints.test.h>
 
 using ecs::test::fromLanding;
+using ecs::test::kLanding;
 
 using namespace ecs;
 
@@ -28,6 +29,7 @@ namespace {
 			woodId = registry.getDefNameId("Wood");
 			axeId = registry.getDefNameId("Axe");
 			GoalTask root;
+			root.destinationPosition = kLanding;
 			root.type = GoalType::Haul;
 			root.status = GoalStatus::Available;
 			rootId = GoalTaskRegistry::Get().createGoal(std::move(root));
