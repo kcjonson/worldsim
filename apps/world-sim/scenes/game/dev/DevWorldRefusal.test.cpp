@@ -4,6 +4,7 @@
 #include <assets/ConstructionRegistry.h>
 #include <assets/PartsAsset.h>
 #include <construction/ConstructionWorld.h>
+#include <construction/SnapEngine.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/EntityPosition.h>
 #include <ecs/Goods.h>

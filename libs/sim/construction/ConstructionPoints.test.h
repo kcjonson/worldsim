@@ -3,6 +3,8 @@
 // Construction tests write their shapes in millimetres east and south of the landing, in the frame there: readable
 // literals. They hand construction the world points they name.
 
+#include "construction/ConstructionWorld.h"
+
 #include <ecs/LandingPoints.test.h>
 #include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldPoint.h>
