@@ -61,8 +61,9 @@ namespace worldview {
 	// fan of that radius over the gap between their rectangles, 1 at the corner and 0 on the arc, in
 	// triangles of at most kFeatherFanStepDegrees. Every piece's value at a point is at most the fade of
 	// the point's distance to the edges, so an edge or a fan more than the boundary needs never draws
-	// darker than it.
-	void appendFeather(std::span<const DirectedEdge> edges, double featherMm, std::vector<ValueTriangle>& out);
+	// darker than it. With an `overlapMm`, each rectangle goes that far past both ends of its edge, and a
+	// strip of 1 that wide lies along the outside of it.
+	void appendFeather(std::span<const DirectedEdge> edges, double featherMm, double overlapMm, std::vector<ValueTriangle>& out);
 
 	// The fan at `corner` between an edge arriving along `incoming` and one leaving along `outgoing`
 	// (directions, any length), when the turn between them is to the right; nothing otherwise.

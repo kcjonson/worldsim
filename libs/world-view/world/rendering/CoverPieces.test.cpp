@@ -171,7 +171,7 @@ namespace {
 TEST(CoverPieces, AnEdgesFeatherFallsAcrossItsWidth) {
 	const std::vector<worldview::DirectedEdge> edges = {{Vec2i64{0, 0}, Vec2i64{10000, 0}}};
 	std::vector<ValueTriangle>				   pieces;
-	worldview::appendFeather(edges, 1500.0, pieces);
+	worldview::appendFeather(edges, 1500.0, 0.0, pieces);
 	EXPECT_NEAR(valueOrZero(pieces, {5000.0, 0.0}), 1.0, 1e-6);
 	EXPECT_NEAR(valueOrZero(pieces, {5000.0, 750.0}), 0.5, 1e-6);
 	EXPECT_NEAR(valueOrZero(pieces, {2000.0, 1200.0}), 0.2, 1e-6);
@@ -185,7 +185,7 @@ TEST(CoverPieces, AReflexCornerTakesAFanAndAConvexOneNone) {
 	constexpr double						   kFeather = 1500.0;
 	const std::vector<worldview::DirectedEdge> reflex = {{Vec2i64{0, 0}, Vec2i64{10000, 0}}, {Vec2i64{10000, 0}, Vec2i64{10000, -10000}}};
 	std::vector<ValueTriangle>				   pieces;
-	worldview::appendFeather(reflex, kFeather, pieces);
+	worldview::appendFeather(reflex, kFeather, 0.0, pieces);
 	EXPECT_EQ(pieces.size(), 4U + 7U) << "two rectangles of two triangles and a 90 degree fan in steps of at most 14 degrees";
 	for (const double angle : {10.0, 45.0, 80.0}) {
 		for (const double distance : {300.0, 750.0, 1400.0}) {
@@ -197,7 +197,7 @@ TEST(CoverPieces, AReflexCornerTakesAFanAndAConvexOneNone) {
 
 	const std::vector<worldview::DirectedEdge> convex = {{Vec2i64{0, 0}, Vec2i64{10000, 0}}, {Vec2i64{10000, 0}, Vec2i64{10000, 10000}}};
 	pieces.clear();
-	worldview::appendFeather(convex, kFeather, pieces);
+	worldview::appendFeather(convex, kFeather, 0.0, pieces);
 	EXPECT_EQ(pieces.size(), 4U);
 	EXPECT_NEAR(valueOrZero(pieces, {9500.0, 1000.0}), 1.0 - 500.0 / kFeather, 1e-6) << "the nearer side's fade, never darker";
 }

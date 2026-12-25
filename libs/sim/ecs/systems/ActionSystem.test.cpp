@@ -62,9 +62,10 @@
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
 #include <ecs/TestPlanetClock.test.h>
-#include <ecs/LandingPoints.test.h>
+#include <ecs/NearPlaces.test.h>
 
 using ecs::test::fromLanding;
+using ecs::test::isNear;
 using ecs::test::kLanding;
 
 namespace ecs::test {
@@ -891,7 +892,7 @@ TEST_F(ActionSystemTest, EachReliefRelievesItsNeedsAndTakesItsTime) {
 	EXPECT_FLOAT_EQ(bothNeeds->get("digestion").value, 100.0F);
 	bool pileWhereBothStood = false;
 	for (auto [entity, position, appearance] : world->view<Location, Appearance>()) {
-		pileWhereBothStood = pileWhereBothStood || (appearance.defName == "Misc_BioPile" && world::offset(kLanding, position.point) == bothAt);
+		pileWhereBothStood = pileWhereBothStood || (appearance.defName == "Misc_BioPile" && isNear(position.point, bothAt));
 	}
 	EXPECT_TRUE(pileWhereBothStood);
 	const auto* poopNeeds = world->getComponent<NeedsComponent>(poopOnly);
@@ -933,8 +934,7 @@ TEST_F(ActionSystemTest, PoopingSpawnsBioPile) {
 			foundBioPile = true;
 			// Bio pile should be at the action's target position (colonist position in this test)
 			// The colonist was set up at (0.0, 0.0) which becomes the action's target
-			EXPECT_FLOAT_EQ(world::offset(kLanding, location.point).x, 0.0F);
-			EXPECT_FLOAT_EQ(world::offset(kLanding, location.point).y, 0.0F);
+			EXPECT_TRUE(isNear(location.point, glm::vec2(0.0F, 0.0F)));
 		}
 	}
 	EXPECT_TRUE(foundBioPile);
@@ -1066,6 +1066,7 @@ TEST_F(ActionSystemGoalTest, HarvestBecomesItsDepositLegAndDeliversTheYield) {
 	harvest.type = GoalType::Harvest;
 	harvest.owner = GoalOwner::CraftingGoalSystem;
 	harvest.destinationEntity = station;
+	harvest.destinationPosition = kLanding;
 	harvest.parentGoalId = craftId;
 	harvest.yieldDefNameId = stickId;
 	const uint64_t harvestId = registry.createGoal(std::move(harvest));
@@ -1103,7 +1104,7 @@ TEST_F(ActionSystemGoalTest, HarvestBecomesItsDepositLegAndDeliversTheYield) {
 		EXPECT_EQ(task->chain.destination.entity(), station);
 	EXPECT_EQ(task->chain.goodsClaimed, 2U) << "capped at what the root still needs; the third stick is uncommitted";
 	EXPECT_EQ(task->state, TaskState::Moving);
-	EXPECT_EQ(world::offset(kLanding, task->targetPosition), glm::vec2(5.0F, 0.0F));
+	EXPECT_TRUE(isNear(task->targetPosition, glm::vec2(5.0F, 0.0F)));
 	EXPECT_EQ(task->instanceId, instance) << "the same task, so the same claims holder";
 	ASSERT_EQ(task->claims.size(), 2);
 	for (const Claim& claim : task->claims) {
@@ -1197,8 +1198,7 @@ TEST_F(ActionSystemGoalTest, WithdrawPullsFromSourceContainerThenDepositsIntoDes
 
 	// The chain handed off to the deposit leg (same as a Pickup): task re-pointed at the dest storage container.
 	EXPECT_EQ(task->state, TaskState::Moving) << "Withdraw triggers the Pickup-style handoff to deposit";
-	EXPECT_FLOAT_EQ(world::offset(kLanding, task->targetPosition).x, destPos.x);
-	EXPECT_FLOAT_EQ(world::offset(kLanding, task->targetPosition).y, destPos.y);
+	EXPECT_TRUE(isNear(task->targetPosition, destPos));
 	EXPECT_TRUE(walksToDestination(*task)) << "chain advanced toward the deposit leg";
 
 	// --- Phase 2: arrive at the dest storage container; the carried item deposits + credits the umbrella. ---
@@ -1297,8 +1297,7 @@ TEST_F(ActionSystemGoalTest, WithdrawTwoHandWoodRidesInHandsThenDepositsIntoDest
 
 	// The chain handed off to the deposit leg (same as a Pickup): task re-pointed at the dest storage container.
 	EXPECT_EQ(task->state, TaskState::Moving) << "Withdraw triggers the Pickup-style handoff to deposit";
-	EXPECT_FLOAT_EQ(world::offset(kLanding, task->targetPosition).x, destPos.x);
-	EXPECT_FLOAT_EQ(world::offset(kLanding, task->targetPosition).y, destPos.y);
+	EXPECT_TRUE(isNear(task->targetPosition, destPos));
 	EXPECT_TRUE(walksToDestination(*task)) << "chain advanced toward the deposit leg";
 
 	// --- Phase 2: arrive at the dest storage container; the hand-carried armful deposits + credits the umbrella. ---
@@ -1651,8 +1650,7 @@ TEST_F(ActionSystemGoalTest, LooseFetchHaulCommitsToDepositAndCreditsCraftStatio
 	auto* movement = world->getComponent<MovementTarget>(colonist);
 	ASSERT_NE(movement, nullptr);
 	EXPECT_TRUE(movement->active) << "Movement re-armed toward the station";
-	EXPECT_FLOAT_EQ(world::offset(kLanding, movement->target).x, stationPos.x);
-	EXPECT_FLOAT_EQ(world::offset(kLanding, movement->target).y, stationPos.y);
+	EXPECT_TRUE(isNear(movement->target, stationPos));
 
 	// --- Phase 2: arrive at the station and deposit ---
 	ecs::setPosition(*world, colonist, kLanding + stationPos);
@@ -1898,15 +1896,13 @@ TEST_F(ActionSystemGoalTest, CarryingAtSourceRedirectsToDepositInsteadOfDeadlock
 
 	// Task re-pointed at the storage container and re-armed to move there (the chain-leg handoff).
 	EXPECT_EQ(task->state, TaskState::Moving) << "Redirected to drive to the storage container, not stalled";
-	EXPECT_FLOAT_EQ(world::offset(kLanding, task->targetPosition).x, containerPos.x);
-	EXPECT_FLOAT_EQ(world::offset(kLanding, task->targetPosition).y, containerPos.y);
+	EXPECT_TRUE(isNear(task->targetPosition, containerPos));
 	EXPECT_TRUE(walksToDestination(*task)) << "Chain advanced toward the deposit leg";
 
 	auto* movement = world->getComponent<MovementTarget>(colonist);
 	ASSERT_NE(movement, nullptr);
 	EXPECT_TRUE(movement->active) << "Movement re-armed toward the storage container";
-	EXPECT_FLOAT_EQ(world::offset(kLanding, movement->target).x, containerPos.x);
-	EXPECT_FLOAT_EQ(world::offset(kLanding, movement->target).y, containerPos.y);
+	EXPECT_TRUE(isNear(movement->target, containerPos));
 
 	// --- Drive it home: arrive at the storage container, the carried wood deposits, the storage container fills. ---
 	ecs::setPosition(*world, colonist, kLanding + containerPos);
@@ -1987,8 +1983,7 @@ TEST_F(ActionSystemGoalTest, PlacePackagedInstallsAtTargetAndUnpackages) {
 	EXPECT_EQ(world->getComponent<ecs::Packaged>(container), nullptr) << "install must remove the Packaged component";
 	const auto* containerPos = world->getComponent<Location>(container);
 	ASSERT_NE(containerPos, nullptr);
-	EXPECT_FLOAT_EQ(world::offset(kLanding, containerPos->point).x, targetPos.x) << "the storage container must end at its install target";
-	EXPECT_FLOAT_EQ(world::offset(kLanding, containerPos->point).y, targetPos.y);
+	EXPECT_TRUE(isNear(containerPos->point, targetPos)) << "the storage container must end at its install target";
 	EXPECT_EQ(world->getComponent<Rotation>(container)->radians, kTargetTurn) << "installed at the turn taken with its position";
 	EXPECT_FALSE(inventory->carryingPackagedEntity.has_value()) << "the carried storage container leaves the hands on install";
 	EXPECT_FALSE(inventory->leftHand.has_value());
@@ -2050,7 +2045,7 @@ TEST_F(ActionSystemGoalTest, PlacePackagedOfAnAlreadyPlacedStorageContainerLeave
 	world->update(0.1F);
 	world->update(2.0F);
 
-	EXPECT_EQ(world::offset(kLanding, world->getComponent<ecs::Location>(container)->point), containerPos) << "the storage container stays where it is";
+	EXPECT_TRUE(isNear(world->getComponent<ecs::Location>(container)->point, containerPos)) << "the storage container stays where it is";
 	EXPECT_FALSE(inventory->carryingPackagedEntity.has_value());
 	EXPECT_FALSE(inventory->leftHand.has_value());
 	EXPECT_FALSE(inventory->rightHand.has_value());
@@ -3063,6 +3058,7 @@ TEST_F(HandMaterialActionTest, DepositToBuildSiteRecordsOnManifestAndLeavesTheSu
 	haul.type = GoalType::Haul;
 	haul.owner = GoalOwner::ConstructionGoalSystem;
 	haul.destinationEntity = buildSite;
+	haul.destinationPosition = kLanding;
 	haul.status = GoalStatus::Available;
 	uint64_t haulId = registry.createGoal(std::move(haul));
 
@@ -3110,6 +3106,7 @@ TEST_F(HandMaterialActionTest, StorageHaulFillsAcrossStacksAndGoalSurvivesWhileS
 	haul.type = GoalType::Haul;
 	haul.owner = GoalOwner::StorageGoalSystem;
 	haul.destinationEntity = storage;
+	haul.destinationPosition = kLanding;
 	haul.status = GoalStatus::Available;
 	uint64_t haulId = registry.createGoal(std::move(haul));
 
@@ -3320,12 +3317,12 @@ TEST_F(HandMaterialActionTest, CraftFurnitureOutputLeavesHandsEmptyAndFiresSpawn
 	// Capture the spawn-packaged callback (the app would enqueue a crate to set down).
 	int		  spawnFires = 0;
 	std::string spawnedDef;
-	glm::vec2 spawnedStationPos{-999.0F, -999.0F};
+	world::WorldPoint spawnedAt;
 	world->getSystem<ActionSystem>().setSpawnPackagedAtCallback(
 		[&](const std::string& defName, world::WorldPoint stationPos) {
 			++spawnFires;
 			spawnedDef = defName;
-			spawnedStationPos = world::offset(kLanding, stationPos);
+			spawnedAt = stationPos;
 		});
 	std::optional<bool> craftedCrated;
 	world->getSystem<ActionSystem>().setItemCraftedCallback([&](const std::string&, bool crated) { craftedCrated = crated; });
@@ -3354,8 +3351,7 @@ TEST_F(HandMaterialActionTest, CraftFurnitureOutputLeavesHandsEmptyAndFiresSpawn
 	// And the spawn-packaged callback fired once, with the station's position.
 	EXPECT_EQ(spawnFires, 1) << "the furniture output must fire the spawn-packaged callback exactly once";
 	EXPECT_EQ(spawnedDef, "StorageBox");
-	EXPECT_FLOAT_EQ(spawnedStationPos.x, stationPos.x);
-	EXPECT_FLOAT_EQ(spawnedStationPos.y, stationPos.y);
+	EXPECT_EQ(spawnedAt, kLanding + stationPos);
 	EXPECT_EQ(craftedCrated, std::optional<bool>{true}) << "the crafted notice says it came out crated";
 
 	// The station's Wood was still consumed (the craft ran).
@@ -4012,8 +4008,7 @@ TEST_F(ActionSystemHarvestLocateTest, HarvestsByEntityIdWhenTargetPositionIsSnap
 	    << "harvest must start from the entity id even though the tree is 5 m from the stand point";
 	const auto& source = action->takeSource();
 	EXPECT_EQ(source.sourceDefName, "Flora_TestTree");
-	EXPECT_FLOAT_EQ(world::offset(kLanding, source.sourcePosition).x, treePos.x) << "source is the tree, not the snapped stand point";
-	EXPECT_FLOAT_EQ(world::offset(kLanding, source.sourcePosition).y, treePos.y);
+	EXPECT_TRUE(isNear(source.sourcePosition, treePos)) << "source is the tree, not the snapped stand point";
 
 	// Sanity: the stand distance asserted is well beyond a 0.5 m nearness window.
 	EXPECT_GT(glm::distance(treePos, standPos), 0.5F);
@@ -4137,6 +4132,7 @@ class ClearHarvestTest : public ::testing::Test {
 		umbrella.type = GoalType::Build;
 		umbrella.owner = GoalOwner::ConstructionGoalSystem;
 		umbrella.destinationEntity = site;
+		umbrella.destinationPosition = kLanding;
 		umbrella.status = GoalStatus::Blocked;
 		umbrellaGoalId = goals.createGoal(std::move(umbrella));
 
@@ -4277,6 +4273,7 @@ TEST_F(ClearHarvestTest, RegrowingBushPaysNoYield) {
 	GoalTask cut;
 	cut.type = GoalType::Harvest;
 	cut.destinationEntity = world->createEntity();
+	cut.destinationPosition = kLanding;
 	cut.yieldDefNameId = assets::AssetRegistry::Get().getDefNameId("TestBerry");
 	cut.status = GoalStatus::Available;
 	cut.owner = GoalOwner::CraftingGoalSystem;
@@ -4343,6 +4340,7 @@ TEST_F(ClearHarvestTest, PoolOfAGoneShrubPaysNothing) {
 	GoalTask cut;
 	cut.type = GoalType::Harvest;
 	cut.destinationEntity = world->createEntity();
+	cut.destinationPosition = kLanding;
 	cut.yieldDefNameId = assets::AssetRegistry::Get().getDefNameId("TestBerry");
 	cut.status = GoalStatus::Available;
 	cut.owner = GoalOwner::CraftingGoalSystem;
