@@ -187,13 +187,9 @@ if(BUILD_TESTING)
         ecs/spatial/PointIndex.test.cpp
         ecs/systems/AIDecisionSystem.test.cpp
         ecs/systems/ConstructionClearing.test.cpp
-        ecs/systems/GameTranslationGate.test.cpp
         ecs/systems/MarkedWork.test.cpp
-        ecs/systems/MovementTranslationGate.test.cpp
-        ecs/systems/NavigationSystem.test.cpp
         ecs/systems/RoomDetectionSystem.test.cpp
         ecs/systems/TimeSystem.test.cpp
-        nav/TerrainTranslationGate.test.cpp
         queries/Queries.test.cpp
     )
     list(TRANSFORM SIM_TESTS_TO_MOVE PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")

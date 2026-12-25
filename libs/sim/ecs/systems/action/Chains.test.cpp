@@ -4635,12 +4635,11 @@ namespace ecs::test {
 
 	// A fresh gathering cut claims the goods he already holds toward the root as its cargo, so no one is sent for them.
 	TEST_F(ChainGatheringTest, AFreshGatheringCutClaimsTheGoodsHeHoldsTowardItsRoot) {
-		// Marked: by its trip alone a cut on the way is no better than walking straight in with what he holds.
-		world->registerSystem<MarkSystem>().registry().mark({0}, id("StickTree"), fromLanding(2.0F, 0.0F), 0.0);
 		const EntityID colonist = createTester();
 		const Root	   site = gatheringSite("Stick", 10, {30.0F, 0.0F});
 		addItem(inventory(colonist), "Stick", 4);
-		remember(colonist, {2.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
+		// By him: a step off his way in, walking straight there with what he holds would win.
+		remember(colonist, {0.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
 		world->update(kTick);
 		ASSERT_TRUE(running(colonist, "cut_and_deliver"));
 		EXPECT_EQ(task(colonist).chain.goal.cargo, 4U);

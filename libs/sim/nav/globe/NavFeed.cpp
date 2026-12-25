@@ -130,11 +130,15 @@ namespace nav::globe {
 	}
 
 	void NavFeed::put(Obstacle obstacle) {
-		changed.insert_or_assign(obstacle.key, std::move(obstacle.outline));
+		changed.insert_or_assign(obstacle.key, ObstacleChange{.outline = std::move(obstacle.outline)});
 	}
 
 	void NavFeed::take(const ObstacleKey& key) {
-		changed.insert_or_assign(key, std::nullopt);
+		changed.insert_or_assign(key, ObstacleChange{});
+	}
+
+	void NavFeed::takeAtOnce(const ObstacleKey& key) {
+		changed.insert_or_assign(key, ObstacleChange{.isAtOnce = true});
 	}
 
 	void NavFeed::putStructure(StructureId structure, StructureOutlines outlines) {
@@ -266,16 +270,16 @@ namespace nav::globe {
 	}
 
 	void NavFeed::gatherChanges(std::size_t budget, PatchEdits& edits) {
-		for (auto& [key, outline] : std::exchange(changed, {})) {
+		for (auto& [key, change] : std::exchange(changed, {})) {
 			const auto found = obstacles.find(key);
-			if (outline) {
+			if (change.outline) {
 				// One that is there already gives way in this same patch.
 				if (found != obstacles.end()) {
 					edits.removes.push_back(found->second);
 				}
-				addObstacle(key, std::move(*outline), edits);
+				addObstacle(key, std::move(*change.outline), edits);
 			} else if (found != obstacles.end()) {
-				removals.push_back(found->second);
+				(change.isAtOnce ? edits.removes : removals).push_back(found->second);
 				obstacles.erase(found);
 				obstacleChanges[key] = false;
 			}
