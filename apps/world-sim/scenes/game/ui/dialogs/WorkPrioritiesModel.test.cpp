@@ -101,6 +101,7 @@ namespace world_sim {
 			goal.type = ecs::GoalType::Deconstruct;
 			goal.owner = ecs::GoalOwner::ConstructionGoalSystem;
 			goal.destinationEntity = world.createEntity();
+			goal.destinationPosition = ecs::test::fromLanding(0.0F, 0.0F);
 			ecs::GoalTaskRegistry::Get().createGoal(std::move(goal));
 		}
 
@@ -707,6 +708,7 @@ namespace world_sim {
 		building.type = ecs::GoalType::Build;
 		building.owner = ecs::GoalOwner::ConstructionGoalSystem;
 		building.destinationEntity = world.createEntity();
+		building.destinationPosition = ecs::test::fromLanding(30.0F, 0.0F);
 		const ecs::MarkRegion site{
 			.owner = building.destinationEntity,
 			.rootGoalId = ecs::GoalTaskRegistry::Get().createGoal(std::move(building)),

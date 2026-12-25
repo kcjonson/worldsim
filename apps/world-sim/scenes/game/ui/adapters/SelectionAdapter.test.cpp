@@ -14,6 +14,7 @@
 #include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/ItemCounts.test.h>
+#include <ecs/LandingPoints.test.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/TestPlanetClock.test.h>
 #include <ecs/ThoughtTesting.test.h>
@@ -583,10 +584,12 @@ namespace world_sim {
 		site.type = ecs::GoalType::Build;
 		site.owner = ecs::GoalOwner::ConstructionGoalSystem;
 		site.destinationEntity = foundationEntity;
+		site.destinationPosition = ecs::test::fromLanding(0.0F, 0.0F);
 		ecs::GoalTask haul;
 		haul.type = ecs::GoalType::Haul;
 		haul.owner = site.owner;
 		haul.destinationEntity = foundationEntity;
+		haul.destinationPosition = site.destinationPosition;
 		haul.acceptedDefNameIds = {assets::AssetRegistry::Get().getDefNameId(wood)};
 		haul.status = ecs::GoalStatus::NoSource;
 		haul.parentGoalId = goals.createGoal(std::move(site));
