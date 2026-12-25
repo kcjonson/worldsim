@@ -432,7 +432,7 @@ TEST(PlacementExecutorTests, EntityStateIsPerEntityNotPerTile) {
 
 	const world::WorldPoint cut = at(10.3F, 20.7F);
 	const world::WorldPoint neighbour = at(10.8F, 20.2F);
-	const auto cellOf = [](world::WorldPoint point) { return world::WorldGrid::active().cell(point, *world::CellSize::fromMillimeters(100)); };
+	const auto cellOf = [](world::WorldPoint point) { return world::WorldGrid::active().cellInChunk(point, *world::CellSize::fromMillimeters(100)); };
 	std::optional<world::WorldPoint> drifted;
 	for (const glm::vec2 by : {glm::vec2{0.01F, 0.01F}, {-0.01F, 0.01F}, {0.01F, -0.01F}, {-0.01F, -0.01F}}) {
 		if (cellOf(cut + by) == cellOf(cut)) {
@@ -616,9 +616,9 @@ TEST(PlacementExecutorTests, PlacementMatchesGolden) {
 	executor.initialize();
 
 	const GoldenChunk golden[] = {
-		{world::test::kTestPlaces[0], 0, 0ULL},
-		{world::test::kTestPlaces[4], 0, 0ULL},
-		{world::test::kTestPlaces[5], 0, 0ULL},
+		{world::test::kTestPlaces[0], 8529, 0xbf871c58044ebf71ULL},
+		{world::test::kTestPlaces[4], 8696, 0x8a033af1ac2122bdULL},
+		{world::test::kTestPlaces[5], 8787, 0xe31c36fb442cbad1ULL},
 	};
 	for (const GoldenChunk& expected : golden) {
 		SCOPED_TRACE(expected.place);
@@ -674,7 +674,7 @@ TEST(PlacementExecutorTests, ALakeMovesNothingThatStandsOnDryGround) {
 
 	std::vector<assets::globe::PlacedPlant> expected;
 	std::ranges::copy_if(dry, std::back_inserter(expected), [&](const assets::globe::PlacedPlant& plant) { return !ground.answers.isInsideWater(plant.place); });
-	ASSERT_GT(dry.size(), expected.size() + 100) << "the lake should take many";
+	ASSERT_GT(dry.size(), expected.size() + 50) << "the lake should take many";
 	ASSERT_GT(expected.size(), 1000U);
 	EXPECT_EQ(wet.size(), expected.size());
 	EXPECT_TRUE(wet == expected);

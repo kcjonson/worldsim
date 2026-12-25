@@ -202,7 +202,7 @@ namespace assets {
 		using Statics = std::vector<std::pair<glm::vec2, float>>;
 		const Statics kEast{{{4.0F, 3.0F}, 3.0F}, {{9.0F, 1.0F}, 5.0F}, {{1.0F, 8.0F}, 8.0F}, {{2.0F, 2.0F}, 1.0F}, {{5.0F, 8.0F}, 45.0F}};
 		const Statics kWest{{{-4.0F, 3.0F}, 3.0F}, {{-2.0F, 6.0F}, 6.0F}, {{-400.0F, 3.0F}, 2.0F}};
-		const Statics kNorth{{{3.0F, -5.0F}, -4.0F}, {{6.0F, -1.0F}, 5.0F}, {{-3.0F, -3.0F}, 3.0F}};
+		const Statics kNorth{{{3.0F, -5.0F}, -4.0F}, {{2.0F, -4.0F}, 5.0F}, {{-3.0F, -3.0F}, 3.0F}};
 
 		std::optional<world::ChunkCoordinate> oneChunkOf(world::WorldPoint from, const Statics& statics) {
 			const world::ChunkCoordinate chunk = (from + statics.front().first).chunk();
@@ -212,7 +212,7 @@ namespace assets {
 
 		// A place where three chunks meet so: one north, and one each side of a border that runs south.
 		world::WorldPoint whereChunksMeet() {
-			for (const world::ChunkCoordinate chunk : world::test::chunksAround(world::test::origin().chunk(), 2)) {
+			for (const world::ChunkCoordinate chunk : world::test::chunksAround(world::test::origin().chunk(), 8)) {
 				for (const world::WorldPoint& corner : world::WorldGrid::active().outline(chunk)) {
 					const auto east = oneChunkOf(corner, kEast);
 					const auto west = oneChunkOf(corner, kWest);

@@ -230,7 +230,7 @@ class LandingSiteSurvey {
 - `GameLoadingScene::initializeWorldSystems` builds the sampler and chunk manager at `landing.origin` and takes the drop from `landing.spawn`; it does not run the spawn search itself.
 - `GameWorldState::landing` holds it for the game. `GameScene` reads its origin (minimap context) and its drop (`prepareLandingClearing`, `revealLanding`) from it; `revealLanding` is centred on that raw drop.
 - `DevCommandHandler`'s context carries `const worldgen::LandingSite* landing`.
-- The benches that need the Quick Start landing (`NavScale.bench.cpp`, `NavigationSystem.bench.cpp`) get it from `bench::quickStartLanding` (`QuickStartLanding.bench.h`), which loads the planet (the file `WORLDSIM_PLANET` names, else `planets/quickstart.wsplanet` under the project root, the checkout its source file lies in) and the world asset definitions from that root, once, and runs the finder with `quickStartSiteQuery()`. A missing planet skips the bench; a planet or asset definitions that won't load, or no site, fail it with the reason.
+- The bench that needs the Quick Start landing (`NavigationSystem.bench.cpp`) gets it from `bench::quickStartLanding` (`QuickStartLanding.bench.h`), which loads the planet (the file `WORLDSIM_PLANET` names, else `planets/quickstart.wsplanet` under the project root, the checkout its source file lies in) and the world asset definitions from that root, once, and runs the finder with `quickStartSiteQuery()`. A missing planet skips the bench; a planet or asset definitions that won't load, or no site, fail it with the reason.
 
 ## 8. Quick Start's landing
 
