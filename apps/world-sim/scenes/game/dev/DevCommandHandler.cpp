@@ -1660,9 +1660,9 @@ namespace world_sim {
 			}
 			gather({.low = *at.point + glm::dvec2(-kMarkReachMeters), .size = glm::dvec2(2.0 * kMarkReachMeters)});
 			const auto nearest = std::ranges::min_element(things, {}, [&](const world_sim::OrderThing& thing) {
-				return glm::length(world::offset(*at.point, thing.point));
+				return world::distanceMeters(*at.point, thing.point);
 			});
-			if (nearest == things.end() || glm::length(world::offset(*at.point, nearest->point)) > kMarkReachMeters) {
+			if (nearest == things.end() || world::distanceMeters(*at.point, nearest->point) > kMarkReachMeters) {
 				return refuse("mark: nothing a mark of \"" + kindName + "\" takes within 2 m");
 			}
 			things = {*nearest};

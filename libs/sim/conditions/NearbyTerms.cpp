@@ -4,6 +4,7 @@
 #include "SymbolBindings.h"
 
 #include <ecs/ColonyMembership.h>
+#include <ecs/EntityPosition.h>
 #include <ecs/World.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Location.h>
@@ -12,8 +13,6 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/MemoryConfig.h>
-
-#include <glm/geometric.hpp>
 
 #include <memory>
 #include <optional>
@@ -38,11 +37,10 @@ namespace conditions {
 		struct Rememberer {
 			const ecs::Memory& memory;
 			world::WorldPoint  position;
-			float			   radiusSquared;
+			float			   radius;
 
 			[[nodiscard]] bool within(world::WorldPoint point) const {
-				const glm::vec2 offset = world::offset(position, point);
-				return glm::dot(offset, offset) <= radiusSquared;
+				return ecs::metersApart(position, point) <= radius;
 			}
 		};
 
@@ -52,7 +50,7 @@ namespace conditions {
 			if (memory == nullptr || location == nullptr) {
 				return std::nullopt;
 			}
-			return Rememberer{.memory = *memory, .position = location->point, .radiusSquared = radius * radius};
+			return Rememberer{.memory = *memory, .position = location->point, .radius = radius};
 		}
 
 		/// How many things with `capability` the colonist remembers within the radius, counting no further

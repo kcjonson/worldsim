@@ -4,6 +4,7 @@
 #include "scenes/game/ui/adapters/GlobalTaskAdapter.h"
 #include "scenes/game/ui/adapters/ItemLabel.h"
 #include "scenes/game/ui/models/GlobalTaskListModel.h"
+#include "scenes/game/ui/RelativePlaceText.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/MoodConfig.h>
@@ -378,9 +379,7 @@ namespace world_sim {
 				if (entity != nullptr) {
 					MemoryEntity memEntity;
 					memEntity.name = assetRegistry.getDefName(entity->defNameId);
-					const glm::vec2 fromHere = world::offset(here, entity->position);
-					memEntity.x = fromHere.x;
-					memEntity.y = fromHere.y;
+					memEntity.place = relativePlaceText(here, entity->position);
 					category.entities.push_back(memEntity);
 					++displayed;
 				}
@@ -417,9 +416,7 @@ namespace world_sim {
 			const auto*	 colonist = world.getComponent<ecs::Colonist>(sighting->entityId);
 			MemoryEntity memEntity;
 			memEntity.name = colonist != nullptr ? colonist->name : assetRegistry.getDefName(sighting->defNameId);
-			const glm::vec2 fromHere = world::offset(here, sighting->lastKnownPosition);
-			memEntity.x = fromHere.x;
-			memEntity.y = fromHere.y;
+			memEntity.place = relativePlaceText(here, sighting->lastKnownPosition);
 			others.entities.push_back(memEntity);
 		}
 		memoryData.categories.push_back(others);

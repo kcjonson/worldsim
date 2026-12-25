@@ -93,7 +93,7 @@ void WallCollisionSystem::update(float /*deltaTime*/) {
 		// (non-pathable) and blueprint openings leave the band solid. The span uses
 		// the same clear-width formula NavInputBuilder cuts the band at, so the
 		// collision gap matches the navmesh gap the path was solved against.
-		const float segLengthMm = glm::length(world::offset(band.start, band.end)) * kMillimetersPerMeter;
+		const float segLengthMm = metersApart(band.start, band.end) * kMillimetersPerMeter;
 		if (segLengthMm > 0.0F) {
 			for (const cons::Opening& op : m_construction->openings()) {
 				if (op.segment != seg.id || op.state != cons::FoundationState::Built) {

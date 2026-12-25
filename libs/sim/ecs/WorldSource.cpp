@@ -2,6 +2,7 @@
 
 #include "ColonyClothing.h"
 #include "ColonyMembership.h"
+#include "EntityPosition.h"
 #include "SpawnedThings.h"
 #include "World.h"
 #include "components/Appearance.h"
@@ -91,8 +92,7 @@ namespace ecs {
 			// A loose pile is no spawned thing: it is found only through LoosePileIndex, and one missing from it is gone, so
 			// taking a neighbouring pile here would remove it whole for one pickup's pay.
 			forEachSpawnedThing(world, [&](EntityID entity, world::WorldPoint point, const Appearance& appearance) {
-				const glm::vec2 d = world::offset(at, point);
-				if (appearance.defName == defName && d.x * d.x + d.y * d.y <= kSpawnedMatchEps * kSpawnedMatchEps &&
+				if (appearance.defName == defName && metersApart(at, point) <= kSpawnedMatchEps &&
 					std::ranges::find(pendingRemoval, entity) == pendingRemoval.end()) {
 					spawned = entity;
 					return false;

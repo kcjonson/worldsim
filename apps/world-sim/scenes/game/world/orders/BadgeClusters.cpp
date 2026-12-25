@@ -1,7 +1,8 @@
 #include "BadgeClusters.h"
 
+#include <ecs/EntityPosition.h>
+
 #include <glm/common.hpp>
-#include <glm/geometric.hpp>
 
 #include <algorithm>
 #include <cassert>
@@ -56,7 +57,7 @@ namespace world_sim {
 		bool clear = cell.size() <= kMostClearInCell;
 		for (std::size_t index = 0; clear && index < cell.size(); ++index) {
 			for (std::size_t other = index + 1; clear && other < cell.size(); ++other) {
-				clear = glm::length(world::offset(cell[index].place, cell[other].place)) >= spacing;
+				clear = ecs::metersApart(cell[index].place, cell[other].place) >= spacing;
 			}
 		}
 		if (clear) {

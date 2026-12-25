@@ -809,7 +809,7 @@ namespace queries {
 		static void walkThrough(QueryCandidate& candidate, const WayPoint* through) {
 			if (through != nullptr) {
 				candidate.wayMeters = through->meters;
-				candidate.distance = through->meters + glm::length(world::offset(through->position, candidate.position));
+				candidate.distance = through->meters + ecs::metersApart(through->position, candidate.position);
 			}
 		}
 
@@ -858,7 +858,7 @@ namespace queries {
 					for (const ecs::PlaceKey& key : cell->keys) {
 						const ecs::KnownWorldEntity& known = *memory.getWorldEntity(key);
 						if ((known.capabilityMask & bit) != 0) {
-							nearest = std::min(nearest, glm::length(world::offset(point, known.position)));
+							nearest = std::min(nearest, ecs::metersApart(point, known.position));
 						}
 					}
 				}
@@ -897,7 +897,7 @@ namespace queries {
 		[[nodiscard]] SupplyTrip tripTo(const QueryCandidate& candidate) const {
 			const SupplyReading& supply = *request.supply;
 			const auto			 walk = [&](world::WorldPoint from, world::WorldPoint to) {
-				return glm::length(world::offset(from, to)) * supply.secondsPerMeter;
+				return ecs::metersApart(from, to) * supply.secondsPerMeter;
 			};
 			const auto wanted = static_cast<float>(std::max(supply.wanted, 1U));
 			const bool harvested = candidate.kind() == CandidateKind::StorageContainer || isPile(candidate);
@@ -927,13 +927,13 @@ namespace queries {
 				return candidate.held;
 			}
 			if (factIndex == fact::kDestinationDistance) {
-				return request.goal != nullptr ? glm::length(world::offset(request.goal->destinationPosition, candidate.position)) : 0.0F;
+				return request.goal != nullptr ? ecs::metersApart(request.goal->destinationPosition, candidate.position) : 0.0F;
 			}
 			if (factIndex == fact::kIdlePlaceDistance) {
 				// The place he idles about moves with no stamp a wait keeps.
 				waitable = false;
 				const std::optional<ecs::IdlePlace>& idle = memory.lastPlaces.idle;
-				return idle.has_value() ? glm::length(world::offset(idle->position, candidate.position)) : 0.0F;
+				return idle.has_value() ? ecs::metersApart(idle->position, candidate.position) : 0.0F;
 			}
 			if (factIndex == fact::kTripSeconds) {
 				return request.supply.has_value() ? tripCostSeconds(tripTo(candidate)) : 0.0F;
@@ -1754,7 +1754,7 @@ namespace queries {
 			candidate.position = known.position;
 			candidate.goal = known.position;
 			candidate.offset = world::offset(request.position, known.position);
-			candidate.distance = glm::length(candidate.offset);
+			candidate.distance = ecs::metersApart(request.position, known.position);
 			return candidate;
 		}
 
@@ -1869,8 +1869,11 @@ namespace queries {
 				return;
 			}
 			for (const ecs::PlaceKey& key : remembered.cells[step.cell].keys) {
-				const glm::vec2 offset = world::offset(walk.origin, memory.getWorldEntity(key)->position);
-				walk.opened.push_back({.distanceSquared = glm::dot(offset, offset), .key = key, .offset = offset, .defNameId = walk.definition});
+				const world::WorldPoint& position = memory.getWorldEntity(key)->position;
+				const float				 meters = ecs::metersApart(walk.origin, position);
+				walk.opened.push_back(
+					{.distanceSquared = meters * meters, .key = key, .offset = world::offset(walk.origin, position), .defNameId = walk.definition}
+				);
 				std::ranges::push_heap(walk.opened, thingFarther);
 			}
 		}
@@ -2044,7 +2047,7 @@ namespace queries {
 			candidate.position = position;
 			candidate.goal = position;
 			candidate.offset = world::offset(request.position, position);
-			candidate.distance = glm::length(candidate.offset);
+			candidate.distance = ecs::metersApart(request.position, position);
 			return candidate;
 		}
 
@@ -2201,7 +2204,7 @@ namespace queries {
 				// None of the three is stamped, so a query that passed one over does not wait on it.
 				waitable = false;
 				const std::optional<world::WorldPoint>& last = memory.lastPlaces.of(source.source);
-				if (!last.has_value() || glm::length(world::offset(request.position, *last)) > source.within) {
+				if (!last.has_value() || ecs::metersApart(request.position, *last) > source.within) {
 					return;
 				}
 				// What has since been built where he stood is stepped round, as at any target.
@@ -2327,7 +2330,7 @@ namespace queries {
 			const auto			 wanted = static_cast<float>(std::max(supply.wanted, 1U));
 			const float			 straightIn =
 				 supply.carriesSome && request.goal != nullptr
-							 ? glm::length(world::offset(request.position, request.goal->destinationPosition)) * supply.secondsPerMeter
+							 ? ecs::metersApart(request.position, request.goal->destinationPosition) * supply.secondsPerMeter
 							 : 0.0F;
 			const float wayMeters = seed.through != nullptr ? seed.through->meters : 0.0F;
 			float		bound = -kInfinity;
@@ -2382,7 +2385,7 @@ namespace queries {
 			candidate.position = known->position;
 			candidate.goal = known->position;
 			candidate.offset = world::offset(request.position, known->position);
-			candidate.distance = glm::length(candidate.offset);
+			candidate.distance = ecs::metersApart(request.position, known->position);
 			candidate.cleared = request.goal->markedClears;
 			considerDefined(candidate, fallbackPhase);
 		}

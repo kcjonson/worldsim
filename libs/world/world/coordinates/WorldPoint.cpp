@@ -156,6 +156,12 @@ namespace world {
 		return std::sqrt(gap.x * gap.x + gap.y * gap.y);
 	}
 
+	glm::dvec2 directionTo(WorldPoint from, WorldPoint to) {
+		const glm::dvec2 gap = offsetExact(from, to);
+		const double	 meters = std::hypot(gap.x, gap.y);
+		return meters > 0.0 ? gap / meters : glm::dvec2(0.0);
+	}
+
 	WorldPoint operator+(WorldPoint point, glm::vec2 offsetMeters) {
 		return point + glm::dvec2(offsetMeters);
 	}

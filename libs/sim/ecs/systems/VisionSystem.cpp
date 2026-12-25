@@ -3,6 +3,7 @@
 #include "NavigationSystem.h"
 #include "TimeSystem.h"
 
+#include "../EntityPosition.h"
 #include "../World.h"
 #include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
@@ -189,8 +190,7 @@ namespace ecs {
 	}
 
 	bool VisionSystem::SightShape::holds(world::WorldPoint standing, world::WorldPoint point) const {
-		const glm::vec2 offset = world::offset(standing, point);
-		if (offset.x * offset.x + offset.y * offset.y > radius * radius) {
+		if (metersApart(standing, point) > radius) {
 			return false;
 		}
 		const geometry::Vec2i64 standingMm = vision::millimetersOf(standing);
@@ -670,11 +670,7 @@ namespace ecs {
 	) {
 		auto& registry = assets::AssetRegistry::Get();
 
-		const float sightRadiusSq = radiusMeters * radiusMeters;
-		const auto	inRadius	  = [&](world::WorldPoint candidate) {
-			  const glm::vec2 offset = world::offset(center, candidate);
-			  return offset.x * offset.x + offset.y * offset.y <= sightRadiusSq;
-		};
+		const auto inRadius = [&](world::WorldPoint candidate) { return metersApart(center, candidate) <= radiusMeters; };
 
 		// A candidate already inside the sight radius is visible iff his sight shape holds it from where he
 		// stands (on its boundary counts as seen). The plain disc holds everything in radius.
@@ -688,7 +684,7 @@ namespace ecs {
 		// forgets (the synchronous backstop that closes the 0-5 frame throttle
 		// window where AIDecision could re-select a just-failed phantom).
 		//
-		// Gate cheaply, in order: radius (squared distance, no sqrt) -> visible()
+		// Gate cheaply, in order: radius -> visible()
 		// (the polygon test, indoors only) -> the index query (the costly step).
 		// Only what's both in range AND not occluded gets verified: you can't
 		// notice a bush is gone through a wall. The index check distinguishes

@@ -80,6 +80,8 @@ namespace world {
 	glm::vec2  offset(WorldPoint from, WorldPoint to);
 	glm::dvec2 offsetExact(WorldPoint from, WorldPoint to);
 	double	   distanceMeters(WorldPoint a, WorldPoint b);
+	// The way to set off for `to`, however far: a unit vector in metres east and south, or none where they are one place.
+	glm::dvec2 directionTo(WorldPoint from, WorldPoint to);
 	WorldPoint operator+(WorldPoint point, glm::vec2 offsetMeters);
 	WorldPoint operator+(WorldPoint point, glm::dvec2 offsetMeters);
 	WorldPoint lerp(WorldPoint a, WorldPoint b, double t);

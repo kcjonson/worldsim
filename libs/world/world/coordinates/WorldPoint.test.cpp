@@ -71,6 +71,8 @@ TEST_F(SmallSheetPointTest, OffsetGoesTheShortWayAcrossTheSeam) {
 	EXPECT_EQ(offset(westOfSeam, eastOfSeam), glm::vec2(3.0F, 4.0F));
 	EXPECT_EQ(offset(eastOfSeam, westOfSeam), glm::vec2(-3.0F, -4.0F));
 	EXPECT_DOUBLE_EQ(distanceMeters(westOfSeam, eastOfSeam), 5.0);
+	EXPECT_EQ(directionTo(westOfSeam, eastOfSeam), glm::dvec2(0.6, 0.8));
+	EXPECT_EQ(directionTo(westOfSeam, westOfSeam), glm::dvec2(0.0));
 }
 
 TEST_F(SmallSheetPointTest, HalfTheWidthApartPointsEast) {
