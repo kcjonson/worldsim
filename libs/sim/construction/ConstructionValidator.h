@@ -132,8 +132,7 @@ namespace construction {
 		// too, and what could never be one outline is refused as it is drawn.
 		ClosesRoundGround,	  // the one foundation would have a hole
 		TooFarFromStart,	  // past the reach of the structure it would be part of (StructureFrame.h)
-		JoinedTooManyPoints,  // the rest are the shape codes above, of the one outline
-		JoinedAngleTooSharp,
+		JoinedAngleTooSharp,  // the rest are the shape codes above, of the one outline
 		JoinedEdgesTooClose,
 		JoinedAreaTooLarge,
 	};
@@ -178,6 +177,9 @@ namespace construction {
 	// Human-readable, short reason for a code (e.g. "corner too tight"). Empty
 	// for Ok. Matches the terse phrasing the design spec shows near the cursor.
 	[[nodiscard]] std::string validationReason(ValidationCode code);
+
+	// Whether an opening revalidated after its wall was split holds: valid, or short of its margin by round-off alone.
+	[[nodiscard]] bool holdsAfterSplit(const ValidationResult& result, double marginMeters);
 
 	// Whether the full-thickness band of the centre line from `start` to `end` (integer mm) lies wholly inside
 	// `ring`, the rule that keeps a wall on its host foundation. A zero half thickness judges the centre line alone.
@@ -492,13 +494,14 @@ namespace construction {
 		[[nodiscard]] ValidationResult checkSimple(const std::vector<geometry::Vec2i64>& ring, bool closed) const;
 		[[nodiscard]] ValidationResult checkEdgeClearance(const std::vector<geometry::Vec2i64>& ring, bool closed) const;
 
-		// Every constraint a closed foundation outline must meet: point cap, shape,
+		// Every constraint a closed foundation outline of `material` must meet: shape,
 		// area, overlap + clearance against every committed foundation except
 		// `ignore` (the foundation being edited), and no touch on the outer edge of a
 		// part another foundation's pending removal is taking off. Shared by
 		// validateRing and validateModify so a drawn foundation and a modified one obey
-		// one rule.
-		[[nodiscard]] ValidationResult checkOutline(geometry::Ring ring, FoundationId ignore) const;
+		// one rule. The point cap is what is drawn at once, not the outline's: joined
+		// foundations have as many corners as they come to.
+		[[nodiscard]] ValidationResult checkOutline(geometry::Ring ring, const std::string& material, FoundationId ignore) const;
 		// The outline `ring` will have with everything of `material` it touches once all is built (joinedOutline), and whether
 		// one structure reaches it all. `replaces` is the foundation whose outline `ring` is, if any.
 		[[nodiscard]] ValidationResult checkJoined(const geometry::Ring& ring, const std::string& material, FoundationId replaces) const;

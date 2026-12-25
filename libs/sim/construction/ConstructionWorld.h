@@ -317,7 +317,8 @@ namespace construction {
 		std::vector<SegmentId>						 links;
 		std::vector<SegmentId>						 finished;		// short planned pieces that stand now, between two walls that do
 		std::vector<std::pair<SegmentId, SegmentId>> replacedWalls; // each gone, with the one standing at its middle now
-		// Floors that touch and stay two, since something on them would be lost (MergeCheck.h). The tools place none such.
+		// Floors that touch and stay two, since something on them would be lost (MergeCheck.h) or they have no one outline
+		// without a floor not built yet. Of all built, the tools place none such.
 		std::vector<std::pair<FoundationId, FoundationId>> keptApart;
 
 		[[nodiscard]] bool empty() const { return floors.empty() && replacedWalls.empty() && finished.empty(); }
@@ -406,6 +407,13 @@ namespace construction {
 
 		// `about` and the floors that touch any of them.
 		[[nodiscard]] std::set<FoundationId> partnersTouching(const std::vector<FoundationId>& about) const;
+
+		// A store of `floors` alone with what stands on them, under the same ids.
+		[[nodiscard]] ConstructionWorld excerpt(const std::set<FoundationId>& floors) const;
+
+		// The excerpt a wall chain on `host` is judged in, so that its cost doesn't grow with the colony: `host` and the
+		// floors near the chain, those that meet them, and those that meet these, whose walls may close what is open there.
+		[[nodiscard]] ConstructionWorld partNear(const world::Frame& frame, const geometry::Ring& chain, FoundationId host) const;
 
 		// `ring` with a gap or an overlap of at most kFloorGapClosedMm between it and a floor beside it closed, its corners
 		// moved onto that floor's outline, in `frame`'s millimetres. Two floors can be turned from each other by a hair, and
@@ -695,9 +703,10 @@ namespace construction {
 		const Foundation* find(FoundationId id) const;
 
 		// The union of two floors that touch, each ring first given the other's corners on the line they share, which are
-		// within kFoundationTouchToleranceMm of it, and the outline left with no corner where it runs straight on. Both
-		// rings are in one frame's millimetres, and so is the result.
-		[[nodiscard]] static geometry::BooleanResult unionOfTouching(const geometry::Ring& floor, const geometry::Ring& added);
+		// within kFoundationTouchToleranceMm of it, and the outline left with no corner where it runs straight on but
+		// those it needs to touch each of `beside` still. All are in one frame's millimetres, and so is the result.
+		[[nodiscard]] static geometry::BooleanResult
+		unionOfTouching(const geometry::Ring& floor, const geometry::Ring& added, const std::vector<geometry::Ring>& beside = {});
 
 		// mergeTouching's work (FloorMerge.cpp).
 		class WallJoiner;
@@ -714,6 +723,14 @@ namespace construction {
 
 		[[nodiscard]] bool canMerge(const Foundation& older, const Foundation& younger, const SiteStates& sites) const;
 		bool merge(FoundationId into, FoundationId from, const SiteStates& sites, Merged& merged, ReplacedWalls& replaced, std::set<SegmentId>& joining);
+		// Merges those of `pairs` that can be, in a store of one structure's floors.
+		void mergeAll(
+			std::vector<std::pair<FoundationId, FoundationId>> pairs, const SiteStates& sites, Merged& merged, ReplacedWalls& replaced, std::set<SegmentId>& joining
+		);
+		// `floors` and those that meet one of them, if only at a corner, then those that meet these, `steps` times.
+		[[nodiscard]] std::set<FoundationId> withFloorsMeeting(std::set<FoundationId> floors, std::size_t steps) const;
+		// Puts back the excerpt `part` of `floors`, as changed, in place of what is here of them.
+		void putBack(ConstructionWorld part, const std::set<FoundationId>& floors);
 
 		// Structural invariant gate shared by commit and the edit paths, worked in the ring's structure's frame.
 		// `ignoreA`/`ignoreB` exclude foundations from the overlap check (the one
