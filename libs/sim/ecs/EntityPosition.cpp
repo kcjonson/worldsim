@@ -15,7 +15,7 @@ namespace ecs {
 	void setPosition(World& world, EntityID entity, world::WorldPoint point) {
 		assert(world.isAlive(entity) && "setPosition on an entity that is not alive");
 		if (auto* location = world.getComponent<Location>(entity)) {
-			location->point = point;
+			*location = Location{point};
 		} else {
 			world.addComponent<Location>(entity, Location{point});
 		}
