@@ -1,5 +1,6 @@
 #include "PathQuery.h"
 #include "../nav/FlatNavMesh.h"
+#include "../nav/LimitPolygon.h"
 #include "../nav/PathLayouts.test.h"
 #include "../predicates/Predicates.h"
 #include "PatchableMesh.h"
@@ -260,6 +261,61 @@ namespace {
 	}
 
 } // namespace
+
+// The mesh's edge narrows a way as an obstacle does, here to 1 m beside a spike. Ground added past the edge dissolves it
+// and the way widens; taken off again, it narrows.
+TEST(GlobePathQuery, DissolvedEdgeWidensAgain) {
+	const Planet planet(kEarthRadiusMillimeters);
+	const Frame	 frame(planet, placeAtLatitudeLongitude(planet, 60.0, 40.0));
+	const auto	 laid = [&](const std::vector<Vec2i64>& corners, bool blocked, std::int64_t name) {
+		  NavOutline made{.ring = {}, .blocked = blocked, .provenanceId = name};
+		  for (const Vec2i64& corner : corners) {
+			  made.ring.push_back(frame.toPlace(corner));
+		  }
+		  return made;
+	};
+	const std::vector<Vec2i64> limit = nav::limitPolygon({0, 0}, 10000);
+	globe::PatchableMesh	   mesh =
+		meshOf(planet, {laid(limit, false, 1), laid({{-500, -12000}, {500, -12000}, {0, limit[4].y - 1020}}, true, -2)});
+	const Place west = frame.toPlace(Vec2i64{-5000, 0});
+	const Place east = frame.toPlace(Vec2i64{5000, 0});
+	const auto	passes = [&](std::int64_t radius) {
+		 return pathThrough(mesh.view(), west, east, radius).reachable;
+	};
+	EXPECT_TRUE(passes(400));
+	EXPECT_FALSE(passes(600));
+
+	const nav::RingId added = mesh.applyPatch({.adds = {laid(nav::limitPolygon({0, 8000}, 10000), false, 1)}}).added.front();
+	mesh.refreshWidths();
+	ASSERT_EQ(mesh.validate(), "");
+	EXPECT_TRUE(passes(600));
+
+	mesh.applyPatch({.removes = {added}});
+	mesh.refreshWidths();
+	ASSERT_EQ(mesh.validate(), "");
+	EXPECT_FALSE(passes(600));
+	EXPECT_TRUE(passes(400));
+}
+
+// A view taken before a patch gets no path while widths lag, and after that what a fresh view gets.
+TEST(GlobePathQuery, ViewTakenBeforeAPatch) {
+	const Planet		 planet(kEarthRadiusMillimeters);
+	const Frame			 frame(planet, placeAtLatitudeLongitude(planet, 60.0, 40.0));
+	globe::PatchableMesh mesh = meshOf(planet, {outline(frame, {{-9, -9}, {9, -9}, {9, 9}, {-9, 9}}, false, 1)});
+	const globe::NavView early = mesh.view();
+	const std::uint64_t	 epoch = early.epoch();
+	const Place			 from = frame.toPlace(Meters{-7, 0});
+	const Place			 to = frame.toPlace(Meters{7, 0});
+	ASSERT_TRUE(pathThrough(early, from, to, 300).reachable);
+	mesh.applyPatch({.adds = {outline(frame, {{-1, -3}, {1, -3}, {1, 3}, {-1, 3}}, true, 2)}});
+	EXPECT_NE(early.epoch(), epoch);
+	EXPECT_FALSE(early.widthsCurrent());
+	EXPECT_DEBUG_DEATH(EXPECT_FALSE(pathThrough(early, from, to, 300).reachable), "widths lag");
+	mesh.refreshWidths();
+	const PathResult old = pathThrough(early, from, to, 300);
+	ASSERT_TRUE(old.reachable);
+	EXPECT_DOUBLE_EQ(old.cost, pathThrough(mesh.view(), from, to, 300).cost);
+}
 
 TEST(GlobePathQuery, FlatLayoutsOnTheGround) {
 	std::mt19937_64			  random(21);
