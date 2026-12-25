@@ -4,6 +4,7 @@
 #include "BaseShader.h"
 #include "world/rendering/Buildings.h"
 #include "world/rendering/RenderBudgets.h"
+#include "world/rendering/TurnedView.test.h"
 
 #include <assets/ConstructionRegistry.h>
 #include <assets/FaceTone.h>
@@ -14,6 +15,7 @@
 #include <construction/ConstructionWorld.h>
 #include <core/Vec2i64.h>
 #include <ecs/EntityID.h>
+#include <ecs/PlaceRounding.test.h>
 #include <ecs/World.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <assets/AssetRegistry.h>
@@ -21,9 +23,8 @@
 #include <assets/placement/PlacementExecutor.h>
 #include <assets/placement/RenderContext.h>
 #include <assets/placement/WorldDepthSort.h>
-#include <globe/Frame.h>
-#include <globe/Place.h>
 #include <world/camera/WorldCamera.h>
+#include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
 #include <gtest/gtest.h>
@@ -41,6 +42,7 @@
 #include <limits>
 #include <memory>
 #include <numbers>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
@@ -51,6 +53,19 @@ namespace {
 	const world::WorldPoint kLanding = ecs::test::kLanding;
 
 	using geometry::Vec2i64;
+
+	/// Whether `done` comes true within a time no working machine needs, asked every millisecond.
+	template <typename Done>
+	bool waitFor(Done done) {
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(1);
+		while (!done()) {
+			if (std::chrono::steady_clock::now() > deadline) {
+				return false;
+			}
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		return true;
+	}
 
 	std::filesystem::path shippedConfig() {
 		return test_support::repoRoot() / "assets" / "config";
@@ -81,8 +96,12 @@ namespace {
 		}
 
 		construction::SegmentId wall(Vec2i64 from, Vec2i64 to, construction::FoundationState state = construction::FoundationState::Built) {
+			return wall(construction::test::landingFrame(), from, to, state);
+		}
+		construction::SegmentId
+		wall(const world::Frame& frame, Vec2i64 from, Vec2i64 to, construction::FoundationState state = construction::FoundationState::Built) {
 			const construction::SegmentCommitResult result =
-				world.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", "Standard", construction::kInvalidFoundation, world.version());
+				world.commitSegment(frame, from, to, "Wood", "Standard", construction::kInvalidFoundation, world.version());
 			EXPECT_TRUE(result.ok());
 			world.setSegmentState(result.id, state);
 			return result.id;
@@ -103,15 +122,15 @@ namespace {
 		/// Syncs until every graph's reference view has caught up with its walls' steps. A step's view is built off this
 		/// thread, and the builder starts what a frame's end has kept.
 		void settle() {
-			for (int waited = 0; waited < 5000; ++waited) {
+			const bool arrived = waitFor([&] {
 				sync();
 				if (views->report().stepsBehind == 0) {
-					return;
+					return true;
 				}
 				views->endFrame();
-				std::this_thread::sleep_for(std::chrono::milliseconds(1));
-			}
-			ADD_FAILURE() << "a step's view never arrived";
+				return false;
+			});
+			EXPECT_TRUE(arrived) << "a step's view never arrived";
 		}
 
 		/// Whether a view draws a vertex in `color`'s red, green, and blue.
@@ -238,18 +257,15 @@ namespace {
 		template <typename Done>
 		worldview::WallViewsReport framesUntil(float density, bool spent, Done done) {
 			worldview::WallViewsReport report;
-			for (int waited = 0; waited < 5000; ++waited) {
+			const bool arrived = waitFor([&] {
 				report = frame(density, spent);
 				EXPECT_EQ(report.chunksDrawn, report.graphs.size());
 				for (const worldview::WallGraphReport& graph : report.graphs) {
 					EXPECT_TRUE(graph.level == referenceDensity || graph.level == report.level) << graph.level;
 				}
-				if (done(report)) {
-					return report;
-				}
-				std::this_thread::sleep_for(std::chrono::milliseconds(1));
-			}
-			ADD_FAILURE() << "the level never arrived";
+				return done(report);
+			});
+			EXPECT_TRUE(arrived) << "the level never arrived";
 			return report;
 		}
 
@@ -641,6 +657,9 @@ namespace {
 	// and with either edge of the view a pixel inside what it draws it is in the stream.
 	TEST_F(WallLevelsTest, ViewSwitchBuildsTheOtherLift) {
 		buildBase();
+		worldview::Buildings buildings;
+		buildings.sync(world);
+		camera.setBuildings(&buildings);
 		const float wallHeight = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
 		const float shortRise = config.walls.shortLift * wallHeight;
 		const float fullRise = config.heightRatio * wallHeight;
@@ -1048,7 +1067,7 @@ namespace {
 				for (const double side : {-kHalfCorner, kHalfCorner}) {
 					const Vec2i64 end{std::llround(kArmMillimetres * std::cos(away + side)), std::llround(kArmMillimetres * std::sin(away + side))};
 					const construction::SegmentCommitResult result =
-						world.commitSegment(construction::test::at({0, 0}), construction::test::at(end), "Wood", thickness, construction::kInvalidFoundation, world.version());
+						world.commitSegment(construction::test::landingFrame(), {0, 0}, end, "Wood", thickness, construction::kInvalidFoundation, world.version());
 					ASSERT_TRUE(result.ok()) << thickness << " turn " << turn;
 					world.setSegmentState(result.id, construction::FoundationState::Built);
 				}
@@ -1185,63 +1204,71 @@ namespace {
 		EXPECT_EQ(drawn, 2U) << "the room and the lone wall keep their views";
 	}
 
-	// The translation gate for walls (world-coordinates.md sections 7 and 13): the same walls and camera moved by whole
-	// chunks, near the landing and about 10,000 km out, stream the same strips at the same places and keys in the render
-	// frame, and draw with the same origin. The room straddles a chunk corner, so its strips lie in four chunks.
-	TEST_F(WallLevelsTest, TheSameWallsStreamTheSameAtAnyWholeChunkShift) {
+	using worldview::test::kDegree;
+	using worldview::test::kTurningPlace;
+	using worldview::test::middleTurning;
+
+	// The same walls and camera stream the same strips at the same places and keys in the render frame wherever on the
+	// planet they are, but for the millimetre each corner is rounded to.
+	TEST_F(WallLevelsTest, TheSameWallsStreamTheSameEverywhere) {
 		struct Streamed {
 			glm::vec2	  position{0.0F, 0.0F};
 			float		  anchorY = 0.0F;
 			std::uint32_t strip = 0;
-			glm::vec2	  origin{0.0F, 0.0F};
-			bool		  operator==(const Streamed&) const = default;
 		};
-		const auto chunkMillimeters = static_cast<std::int64_t>(world::kChunkWorldSize) * 1000;
-		const auto streamedAt = [&](std::int64_t columns, std::int64_t rows) {
-			const Vec2i64 shift{columns * chunkMillimeters, rows * chunkMillimeters};
+		const auto streamedAt = [&](const world::test::TestPlace& place) {
 			views = std::make_unique<worldview::WallViews>();
 			world = construction::ConstructionWorld{};
-			const Vec2i64 corners[] = {{-2000, -1500}, {2000, -1500}, {2000, 1500}, {-2000, 1500}};
-			for (std::size_t corner = 0; corner < 4; ++corner) {
-				wall(corners[corner] + shift, corners[(corner + 1) % 4] + shift);
+			const world::Frame			 frame = world::Frame::at(world::test::pointAt(place));
+			const std::array<Vec2i64, 4> corners{{{0, 0}, {4000, 0}, {4000, 3000}, {0, 3000}}};
+			for (std::size_t corner = 0; corner < corners.size(); ++corner) {
+				wall(frame, corners[corner], corners[(corner + 1) % corners.size()]);
 			}
 			settle();
-			camera.setCenter(world::WorldPoint::fromMillimeters(world::Sheet::Main, Vec2i64{250, -125} + shift));
+			worldview::Buildings buildings;
+			buildings.sync(world);
+			camera.setBuildings(&buildings);
+			camera.setCenter(frame.point(Vec2i64{0, 1375})); // due south of where the walls' frame stands, so nothing is turned
 			camera.setZoom(24.0F / kBasePixelsPerMeter);
-			worldview::UploadBudget				 uploads;
-			const assets::RenderFrame			 renderFrame(camera, 1600, 1200, kBasePixelsPerMeter);
-			std::vector<Streamed>				 streamed;
+			worldview::UploadBudget	  uploads;
+			const assets::RenderFrame renderFrame(camera, 1600, 1200, kBasePixelsPerMeter);
+			std::vector<Streamed>	  streamed;
 			for (const assets::WallStretch& stretch : views->beginFrame({.frame = renderFrame, .uploads = uploads})) {
 				for (const assets::Upright& upright : stretch.uprights) {
-					streamed.push_back({upright.position + stretch.origin, upright.anchorY + stretch.origin.y, upright.strip, stretch.origin});
+					const glm::vec2 fromCamera = stretch.origin - renderFrame.meters(camera.center());
+					streamed.push_back({upright.position + fromCamera, upright.anchorY + fromCamera.y, upright.strip});
 				}
 			}
 			views->endFrame();
+			camera.setBuildings(nullptr);
 			return streamed;
 		};
 
-		const std::vector<Streamed> near = streamedAt(0, 0);
+		const std::vector<Streamed> near = streamedAt(world::test::kLandingPlace);
 		ASSERT_FALSE(near.empty());
-		EXPECT_EQ(streamedAt(3, -2), near);
-		EXPECT_EQ(streamedAt(19532, 0), near);
-		EXPECT_EQ(streamedAt(0, -11000), near);
-		EXPECT_EQ(streamedAt(-15000, 11000), near);
+		for (const world::test::TestPlace& place : world::test::kTestPlaces) {
+			SCOPED_TRACE(place.name);
+			const std::vector<Streamed> there = streamedAt(place);
+			ASSERT_EQ(there.size(), near.size());
+			for (std::size_t index = 0; index < near.size(); ++index) {
+				EXPECT_EQ(there[index].strip, near[index].strip);
+				EXPECT_LT(glm::distance(there[index].position, near[index].position), ecs::test::kPlaceRoundingMeters);
+				EXPECT_NEAR(there[index].anchorY, near[index].anchorY, ecs::test::kPlaceRoundingMeters);
+			}
+		}
 	}
 
-	constexpr double kDegree = std::numbers::pi / 180.0;
-
-	/// Walls on chunks and structures that each stand turned by their own.
+	/// Walls that stand turned, each as its place has it.
 	class WallTurnsTest : public WallLevelsTest {
 	  protected:
-		/// A square of built walls, `side` millimetres, about a place in metres from the landing.
-		std::vector<construction::SegmentId> square(glm::dvec2 middle, std::int64_t side) {
-			const Vec2i64						 from{std::llround(middle.x * 1000.0) - side / 2, std::llround(middle.y * 1000.0) - side / 2};
-			const std::array<Vec2i64, 4>		 corners{from, from + Vec2i64{side, 0}, from + Vec2i64{side, side}, from + Vec2i64{0, side}};
-			std::vector<construction::SegmentId> walls;
-			for (std::size_t corner = 0; corner < 4; ++corner) {
-				walls.push_back(wall(corners[corner], corners[(corner + 1) % 4]));
+		/// A square of built walls, `side` millimetres, from its north-west corner. Its frame, which stands there.
+		world::Frame square(const world::WorldPoint& corner, std::int64_t side) {
+			const world::Frame			 frame = world::Frame::at(corner);
+			const std::array<Vec2i64, 4> corners{{{0, 0}, {side, 0}, {side, side}, {0, side}}};
+			for (std::size_t from = 0; from < corners.size(); ++from) {
+				wall(frame, corners[from], corners[(from + 1) % corners.size()]);
 			}
-			return walls;
+			return frame;
 		}
 
 		/// One frame of a view of the game's shape, by the views alone.
@@ -1256,49 +1283,26 @@ namespace {
 			views->endFrame();
 		}
 
-		/// Gives the camera the turns of a planet of Earth's size whose landing is at `latitude`: every place's east as it
-		/// lies in the frame at the middle of the screen, north up there.
-		void onEarthAt(double latitude) {
-			landingLatitude = latitude;
-			camera.setOwnTurns([this](world::WorldPoint place) {
-				if (camera.center() != middleOfFrame || !frameOfView) {
-					middleOfFrame = camera.center();
-					frameOfView.emplace(frameAt(middleOfFrame));
-				}
-				const geometry::globe::Frame there = frameAt(place);
-				return std::atan2(glm::dot(there.east(), frameOfView->south()), glm::dot(there.east(), frameOfView->east()));
-			});
-			frameOfView.reset();
+		/// So many metres east of longitude 23.1 along a circle of latitude.
+		static world::WorldPoint alongLatitude(double latitude, double east) {
+			return world::test::pointAt({"", latitude, 23.1 + east / (worldgen::kEarthRadiusMeters * std::cos(latitude * kDegree) * kDegree)});
 		}
 
-		[[nodiscard]] geometry::globe::Frame frameAt(world::WorldPoint place) const {
-			const glm::dvec2 meters(world::offsetExact(kLanding, place));
-			const double	 latitude = landingLatitude * kDegree - meters.y / kEarthRadius;
-			const double	 longitude = meters.x / (kEarthRadius * std::cos(landingLatitude * kDegree));
-			const glm::dvec3 up{std::cos(latitude) * std::cos(longitude), std::cos(latitude) * std::sin(longitude), std::sin(latitude)};
-			return {earth, geometry::globe::placeToward(earth, up)};
-		}
-
-		static constexpr double			kEarthRadius = 6'371'000.0;
-		static constexpr int			kWidth = 3072;
-		static constexpr int			kHeight = 1728;
-		const geometry::globe::Planet	earth = geometry::globe::Planet::ofRadiusMeters(kEarthRadius);
-		double							landingLatitude = 0.0;
-		worldview::Buildings			buildings;
-		world::WorldPoint				middleOfFrame;
-		std::optional<geometry::globe::Frame> frameOfView;
+		static constexpr int kWidth = 3072;
+		static constexpr int kHeight = 1728;
+		worldview::Buildings buildings;
 	};
 
-	// Two houses on neighbouring chunks. The one whose chunk turns draws its own view turned until it has gone half a
-	// degree, and is then laid again, alone; the level it draws at stays until its replacement lands. A change of the other
-	// house lays nothing again.
+	// Two houses half a degree apart, 8.6 km from the pole. The one whose turn passes half a degree as the view pans is
+	// drawn turned until then, and is then laid again, alone; the level it draws at stays until its replacement lands. A
+	// change of the other house lays nothing again.
 	TEST_F(WallTurnsTest, OnlyTheHouseThatTurnsIsLaidAgain) {
-		const double border = 512.0;
-		square({border - 5.0, 100.0}, 4000);
-		square({border + 70.0, 100.0}, 4000); // too far to be one structure with it
-		camera.setCenter(kLanding + glm::dvec2(border + 32.0, 100.0));
-		double turned = 0.0;
-		camera.setOwnTurns([&](world::WorldPoint place) { return place.chunk().column() == 1 ? turned * kDegree : 0.0; });
+		const world::WorldPoint turning = world::test::pointAt({"", 89.92271, 77.0});
+		const world::Frame		other = square(turning + glm::dvec2(75.0, 0.0), 4000); // too far to be one structure with it
+		square(turning, 4000);
+		const auto lookFrom = [&](double turned) { camera.setCenter(middleTurning(turning, turned)); };
+		viewportPixels = 12000;
+		lookFrom(0.1);
 		constexpr float kFine = 48.0F;
 		const auto		allFine = [&](const worldview::WallViewsReport& report) {
 			 return report.stepsBehind == 0 && std::ranges::all_of(report.graphs, [&](const worldview::WallGraphReport& graph) { return graph.level == kFine; });
@@ -1306,70 +1310,79 @@ namespace {
 		framesUntil(kFine, false, allFine);
 		const std::uint64_t builds = views->report().viewBuilds;
 
-		turned = 0.3;
+		lookFrom(0.3);
 		frame(kFine);
 		EXPECT_EQ(views->laidAgain(), 0U);
 		EXPECT_EQ(views->report().viewBuilds, builds);
-		EXPECT_EQ(views->drawnTurn(0), 0.0F);
+		EXPECT_NEAR(views->drawnTurn(0), -0.2 * kDegree, 1e-5);
 		EXPECT_NEAR(views->drawnTurn(1), 0.3 * kDegree, 1e-6);
 
-		turned = 0.7;
+		lookFrom(0.7);
 		framesUntil(kFine, false, [&](const worldview::WallViewsReport& report) {
 			EXPECT_TRUE(std::ranges::all_of(report.graphs, [&](const worldview::WallGraphReport& graph) { return graph.level == kFine; }))
 				<< "a wall drew blurred while its new view was built";
 			return std::abs(views->drawnTurn(1) - 0.2 * kDegree) < 1e-6;
 		});
 		EXPECT_EQ(views->laidAgain(), 1U);
-		EXPECT_EQ(views->drawnTurn(0), 0.0F);
+		EXPECT_NEAR(views->drawnTurn(0), 0.2 * kDegree, 1e-5);
 		framesUntil(kFine, false, allFine);
 
 		const std::uint64_t before = views->report().viewBuilds;
-		wall({500000, 90000}, {505000, 90000});
+		wall(other, {-7000, -8000}, {-2000, -8000});
 		framesUntil(kFine, false, allFine);
 		EXPECT_EQ(views->laidAgain(), 1U);
 		EXPECT_EQ(views->report().viewBuilds, before + 1) << "the new wall's alone";
 	}
 
-	// Over a border between chunks turned four degrees apart, the trees, the walls, and the people of both sides draw in
-	// the order they stand down the screen.
+	// Over a border between chunks, with two houses turned four degrees apart, the trees, the walls, and the people of both
+	// sides draw in the order they stand down the screen.
 	TEST_F(WallTurnsTest, TreesWallsAndPeopleSortOverABorderOfTwoTurns) {
-		constexpr double kBorder = 512.0;
-		const std::array<glm::dvec2, 2> houses{{{kBorder - 6.0, 100.0}, {kBorder + 64.0, 103.0}}};
-		for (const glm::dvec2& house : houses) {
-			square(house, 4000);
+		const world::WorldPoint start = world::test::origin(world::test::pointAt(kTurningPlace).chunk());
+		double					border = 0.0;
+		while ((start + glm::dvec2(border, 0.0)).chunk() == start.chunk()) {
+			border += 0.5;
 		}
+		const std::array<world::Frame, 2> houses{
+			square(start + glm::dvec2(border - 8.0, -2.0), 4000), square(start + glm::dvec2(border + 62.0, 1.0), 4000)
+		};
 		buildings.sync(world);
 		camera.setBuildings(&buildings);
-		assets::PlacementExecutor executor(assets::AssetRegistry::Get());
-		std::vector<world::ChunkCoordinate> chunks;
-		std::vector<world::WorldPoint>		treePlaces;
-		for (const int column : {0, 1}) {
-			const world::ChunkCoordinate chunk(world::Sheet::Main, column, 0);
-			assets::SpatialIndex		 index;
-			for (int number = 0; number < 40; ++number) {
-				assets::PlacedEntity	tree;
-				const world::WorldPoint place = kLanding + glm::dvec2(kBorder + (column == 0 ? -0.4 - number * 0.7 : 0.4 + number * 1.5), 92.0 + ((number * 7) % 40) * 0.5);
-				tree.defName = "Tree";
-				tree.isTallOccluder = true;
-				tree.offset = assets::ChunkOffset::of(place);
-				tree.templateId = static_cast<std::uint32_t>(1000 + treePlaces.size());
-				treePlaces.push_back(place);
-				index.insert(tree);
+		assets::PlacementExecutor				 executor(assets::AssetRegistry::Get());
+		std::vector<world::ChunkCoordinate>		 chunks;
+		std::vector<assets::SpatialIndex>		 grown;
+		std::vector<world::WorldPoint>			 treePlaces;
+		for (int number = 0; number < 80; ++number) {
+			const double			east = number % 2 == 0 ? -0.4 - number * 0.35 : 0.4 + number * 0.75;
+			const world::WorldPoint place = start + glm::dvec2(border + east, -10.0 + ((number * 7) % 40) * 0.5);
+			assets::PlacedEntity	tree;
+			tree.defName = "Tree";
+			tree.isTallOccluder = true;
+			tree.offset = assets::ChunkOffset::of(place);
+			tree.templateId = static_cast<std::uint32_t>(1000 + treePlaces.size());
+			treePlaces.push_back(place);
+			auto of = std::ranges::find(chunks, place.chunk());
+			if (of == chunks.end()) {
+				chunks.push_back(place.chunk());
+				grown.emplace_back();
+				of = chunks.end() - 1;
 			}
-			assets::AsyncChunkPlacementResult result{};
-			result.coord = chunk;
-			result.spatialIndex = std::move(index);
-			executor.storeChunkResult(std::move(result));
-			chunks.push_back(chunk);
+			grown[static_cast<std::size_t>(of - chunks.begin())].insert(tree);
 		}
-		camera.setCenter(kLanding + glm::dvec2(kBorder + 29.0, 100.0));
-		camera.setZoom(3.0F);
+		ASSERT_GE(chunks.size(), 2U);
+		for (std::size_t chunk = 0; chunk < chunks.size(); ++chunk) {
+			assets::AsyncChunkPlacementResult result{};
+			result.coord = chunks[chunk];
+			result.spatialIndex = std::move(grown[chunk]);
+			executor.storeChunkResult(std::move(result));
+		}
+		const world::WorldPoint middle = start + glm::dvec2(border + 29.0, 0.0);
+		camera.setZoom(1.0F);
 		const assets::DrawBound				everywhere = assets::DrawBound::everywhere();
 		assets::WorldDepthGather			gather;
 		std::vector<assets::DepthSortItem>	items;
-		for (const double turned : {0.0, 0.4, 4.0, -4.0, 0.0}) {
+		for (const double turned : {0.0, 0.4, 4.0, -4.0, 8.0}) {
 			SCOPED_TRACE(turned);
-			camera.setOwnTurns([turned](world::WorldPoint place) { return place.chunk().column() == 1 ? turned * kDegree : 0.0; });
+			camera.setCenter(middleTurning(middle, turned));
 			const assets::RenderFrame view(camera, kWidth, kHeight, kBasePixelsPerMeter);
 			// Someone half a metre before and behind the middle of each house's walls that face down and up the ground.
 			std::vector<assets::EntitySprite> people;
@@ -1382,7 +1395,7 @@ namespace {
 			for (std::size_t house = 0; house < houses.size(); ++house) {
 				for (const float wallNorth : {-2.0F, 2.0F}) {
 					for (const float off : {-0.5F, 0.5F}) {
-						const glm::vec2		 there = view.meters(kLanding + (houses[house] + glm::dvec2(0.0, wallNorth + off)));
+						const glm::vec2		 there = view.meters(houses[house].point(glm::dvec2(2.0, 2.0 + wallNorth + off)));
 						assets::EntitySprite person;
 						person.position = there;
 						person.anchorY = there.y;
@@ -1406,21 +1419,28 @@ namespace {
 				const assets::DepthSortItem& item = items[place];
 				float						 down = item.anchorY;
 				if (item.upright->templateId >= 1000 && item.upright->templateId < 2000) {
-					down = view.meters(treePlaces[item.upright->templateId - 1000]).y;
-					EXPECT_NEAR(item.position.y, down, 1e-3F);
+					const world::WorldPoint& grows = treePlaces[item.upright->templateId - 1000];
+					down = view.meters(camera.ground().footing(grows.chunk()), grows).y;
+					EXPECT_NEAR(item.position.y, down, ecs::test::kPlaceRoundingMeters);
 					++trees;
 				}
-				EXPECT_GE(down, last - 1e-3F) << "item " << place << " stands higher on the screen than the one before it";
+				EXPECT_GE(down, last - ecs::test::kPlaceRoundingMeters) << "item " << place << " stands higher on the screen than the one before it";
 				last = std::max(last, down);
 			}
-			EXPECT_EQ(trees, treePlaces.size());
+			const assets::VisibleBounds shown = view.visible(0.0F);
+			const auto					isShown = [&](const world::WorldPoint& grows) {
+				 const glm::vec2 at = view.meters(camera.ground().footing(grows.chunk()), grows);
+				 return at.x >= shown.minX && at.x <= shown.maxX && at.y >= shown.minY && at.y <= shown.maxY;
+			};
+			EXPECT_GE(trees, static_cast<std::size_t>(std::ranges::count_if(treePlaces, isShown)));
+			EXPECT_GE(trees, 70U);
 			for (std::size_t who = 0; who < people.size(); ++who) {
 				const auto		me = std::ranges::find_if(items, [&](const assets::DepthSortItem& item) { return item.upright->templateId == 2000 + who; });
 				ASSERT_NE(me, items.end());
-				const glm::dvec2 house = houses[beside[who].house];
 				// The strip of the wall he stands at: the one whose anchor is nearest the wall's middle.
-				const float wallDown = view.meters(kLanding + (house + glm::dvec2(0.0, beside[who].wallNorth))).y;
-				const float across = view.meters(kLanding + (house + glm::dvec2(0.0, beside[who].wallNorth))).x;
+				const glm::vec2 at = view.meters(houses[beside[who].house].point(glm::dvec2(2.0, 2.0 + beside[who].wallNorth)));
+				const float		wallDown = at.y;
+				const float		across = at.x;
 				for (auto strip = items.begin(); strip != items.end(); ++strip) {
 					if (strip->upright->wallGraph != beside[who].house) {
 						continue;
@@ -1442,41 +1462,34 @@ namespace {
 	// A square building panned from the middle of the screen to either edge is drawn at no turn at all, so its level and
 	// upright edges stay on whole pixels, and nothing is laid again.
 	TEST_F(WallTurnsTest, ASquareBuildingPannedAcrossTheScreenStaysSquare) {
-		for (const std::int64_t side : {10'000, 50'000}) {
+		const auto pannedOver = [&](double latitude, std::int64_t side, auto check) {
 			world = construction::ConstructionWorld{};
 			buildings = worldview::Buildings{};
 			views = std::make_unique<worldview::WallViews>();
-			square({200.0, 200.0}, side);
-			for (const double latitude : {0.0, 28.7, 45.0, 60.0, 70.0, 80.0}) {
-				onEarthAt(latitude);
-				for (const float zoom : world::kZoomLevels) {
-					const double halfScreen = 0.5 * kWidth / (kBasePixelsPerMeter * zoom);
-					for (int step = -8; step <= 8; ++step) {
-						const world::WorldPoint house = kLanding + glm::dvec2(200.0, 200.0);
-						camera.setCenter(house + glm::dvec2(-halfScreen * step / 8.0, 0.0));
-						look3072(zoom);
-						ASSERT_EQ(graphsInView, 1U);
-						ASSERT_EQ(views->drawnTurn(0), 0.0F) << side << " mm at " << latitude << " degrees, zoom " << zoom << ", step " << step;
-					}
-				}
-			}
-			EXPECT_EQ(views->laidAgain(), 0U);
-			EXPECT_EQ(views->report().viewBuilds, 1U);
-
-			double first = 0.0;
-			for (double latitude = 80.0; latitude < 89.95 && first == 0.0; latitude += 0.05) {
-				onEarthAt(latitude);
-				for (const float zoom : world::kZoomLevels) {
-					camera.setCenter(kLanding + glm::dvec2(200.0 - 0.5 * kWidth / (kBasePixelsPerMeter * zoom), 200.0));
+			const world::Frame house = square(world::test::pointAt({"", latitude, 23.1}), side);
+			const double	   half = static_cast<double>(side) * 0.0005;
+			for (const float zoom : world::kZoomLevels) {
+				const double halfScreen = 0.5 * kWidth / (kBasePixelsPerMeter * zoom);
+				for (int step = -8; step <= 8; ++step) {
+					camera.setCenter(house.point(glm::dvec2(half - halfScreen * step / 8.0, half)));
 					look3072(zoom);
-					const double moved = std::abs(views->drawnTurn(0)) * (static_cast<double>(side) / 1000.0) * std::numbers::sqrt2 * kBasePixelsPerMeter * zoom;
-					if (moved >= 1.0) {
-						first = latitude;
-						break;
-					}
+					ASSERT_EQ(graphsInView, 1U);
+					check(zoom);
 				}
 			}
-			EXPECT_GT(first, 88.0) << "where a corner first moves a whole pixel";
+		};
+		for (const std::int64_t side : {10'000, 50'000}) {
+			for (const double latitude : {0.0, 28.7, 45.0, 60.0, 70.0, 80.0}) {
+				SCOPED_TRACE(::testing::Message() << side << " mm at " << latitude << " degrees");
+				pannedOver(latitude, side, [&](float zoom) { ASSERT_EQ(views->drawnTurn(0), 0.0F) << "zoom " << zoom; });
+				EXPECT_EQ(views->laidAgain(), 0U);
+				EXPECT_EQ(views->report().viewBuilds, 1U);
+			}
+			// Nearer the pole, where houses do turn, no corner moves a whole pixel yet.
+			pannedOver(88.0, side, [&](float zoom) {
+				const double corner = static_cast<double>(side) * 0.001 * std::numbers::sqrt2;
+				EXPECT_LT(std::abs(views->drawnTurn(0)) * corner * kBasePixelsPerMeter * zoom, 1.0) << side << " mm, zoom " << zoom;
+			});
 		}
 	}
 
@@ -1484,20 +1497,22 @@ namespace {
 	// stopped, so every one has its go.
 	TEST_F(WallTurnsTest, ATownIsLaidAgainAFewHousesAFrame) {
 		constexpr std::uint64_t kHouses = 48;
+		const world::WorldPoint start = world::test::pointAt(kTurningPlace);
 		for (std::uint64_t house = 0; house < kHouses; ++house) {
-			square({static_cast<double>(house % 12) * 8.0 + 20.0, static_cast<double>(house / 12) * 8.0 + 20.0}, 4000);
+			square(start + glm::dvec2(static_cast<double>(house % 12) * 8.0, static_cast<double>(house / 12) * 8.0), 4000);
 		}
-		camera.setCenter(kLanding + glm::dvec2(100.0, 100.0));
+		camera.setCenter(start);
 		look3072(world::kZoomLevels.front());
-		camera.setTurn(4.0 * kDegree);
+		const double before = views->report().graphs.back().turn;
+		camera.setCenter(middleTurning(start, 20.0));
 		look3072(world::kZoomLevels.front());
 		const std::uint64_t first = views->laidAgain();
 		EXPECT_GE(first, 1U);
 		EXPECT_LT(first, kHouses) << "one frame laid the whole town";
 		// A view that swings to and fro has the first houses due again every frame, and a slow machine lays one a frame.
-		const auto lastIsLaid = [&] { return views->report().graphs.back().turn != 0.0; };
+		const auto lastIsLaid = [&] { return views->report().graphs.back().turn != before; };
 		for (std::uint64_t frames = 0; frames < kHouses && !lastIsLaid(); ++frames) {
-			camera.setTurn((frames % 2 == 0 ? 5.0 : 4.0) * kDegree);
+			camera.setCenter(middleTurning(start, frames % 2 == 0 ? 25.0 : 20.0));
 			look3072(world::kZoomLevels.front());
 		}
 		EXPECT_TRUE(lastIsLaid());
@@ -1506,14 +1521,15 @@ namespace {
 	// A pan of 100 km past a house every two, zoomed all the way out, lays no wall again. Past a town 51 km from a pole
 	// each house is laid again a step or two at that zoom, and at the game's own zoom none is.
 	TEST_F(WallTurnsTest, APanOfAHundredKilometresLaysNoWallAgain) {
-		for (int house = 0; house < 50; ++house) {
-			square({house * 2000.0 + 50.0, 50.0}, 10'000);
-		}
 		for (const double latitude : {28.7, 45.0, 60.0, 80.0}) {
+			world = construction::ConstructionWorld{};
+			buildings = worldview::Buildings{};
+			for (int house = 0; house < 50; ++house) {
+				square(alongLatitude(latitude, house * 2000.0 + 45.0), 10'000);
+			}
 			views = std::make_unique<worldview::WallViews>();
-			onEarthAt(latitude);
 			for (double east = 0.0; east <= 100'000.0; east += 100.0) {
-				camera.setCenter(kLanding + glm::dvec2(east, 50.0));
+				camera.setCenter(alongLatitude(latitude, east));
 				look3072(world::kZoomLevels.front());
 			}
 			EXPECT_EQ(views->laidAgain(), 0U) << latitude;
@@ -1522,14 +1538,14 @@ namespace {
 
 		world = construction::ConstructionWorld{};
 		buildings = worldview::Buildings{};
+		const world::WorldPoint start = world::test::pointAt({"", 89.5413, 77.0});
 		for (int house = 0; house < 64; ++house) {
-			square({(house % 8) * 16.0 + 50.0, (house / 8) * 16.0 + 50.0}, 10'000);
+			square(start + glm::dvec2((house % 8) * 16.0, (house / 8) * 16.0), 10'000);
 		}
 		for (const float zoom : {world::kZoomLevels.front(), 3.0F}) {
 			views = std::make_unique<worldview::WallViews>();
-			onEarthAt(90.0 - 51'000.0 / (kEarthRadius * kDegree));
 			for (double east = -1500.0; east <= 1500.0; east += 5.0) {
-				camera.setCenter(kLanding + glm::dvec2(east, 100.0));
+				camera.setCenter(start + glm::dvec2(east, 55.0));
 				look3072(zoom);
 			}
 			EXPECT_LE(views->laidAgain(), zoom == 3.0F ? 0U : 64U * 4U);

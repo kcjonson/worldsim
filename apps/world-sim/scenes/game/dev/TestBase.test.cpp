@@ -61,7 +61,7 @@ namespace {
 			assets::ConstructionRegistry::Get().clear();
 		}
 
-		const world_sim::DevLanding landing{world::test::origin()};
+		const world_sim::DevLanding landing{ecs::test::kLanding};
 	};
 
 	// The ids of `"<name>":[...]` in the answer.

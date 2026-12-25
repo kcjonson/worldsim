@@ -4,6 +4,7 @@
 
 #include "world/rendering/DynamicEntityRenderSystem.h"
 #include "world/rendering/TemplateBounds.h"
+#include "world/rendering/TurnedView.test.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/AssetRegistry.test.h>
@@ -28,11 +29,12 @@
 
 namespace {
 
-	const world::WorldPoint kLanding = ecs::test::kLanding;
+	const world::WorldPoint kLanding = world::test::origin();
 
 	class LooseItemTest : public ::testing::Test {
 	  protected:
 		void SetUp() override {
+			worldview::test::lookAt(render, kLanding);
 			registry.clear();
 			registry.setSharedScriptsPath(test_support::repoRoot() / "assets" / "shared" / "scripts");
 			for (const char* folder : {"materials", "garments", "creatures/Human"}) {
