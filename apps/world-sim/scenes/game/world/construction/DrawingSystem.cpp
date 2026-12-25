@@ -275,21 +275,13 @@ namespace world_sim {
 		if (activeTool_ == ToolKind::Wall && !wallSegmentRefusal_.empty()) {
 			return wallSegmentRefusal_;
 		}
-<<<<<<< HEAD
 		if (!pointSeen(cursor_)) {
 			return "the area is unexplored";
 		}
-		return construction::tooCloseToPole(frame_.point(cursor_)) ? construction::validationReason(construction::ValidationCode::TooCloseToPole)
-																	: "not on buildable ground";
-	}
-
-	bool DrawingSystem::pointOnBuildableGround(cedar::Vec2 p) const {
-		if (!pointSeen(p) || construction::tooCloseToPole(frame_.point(p))) {
-=======
 		if (construction::tooCloseToPole(frame_.point(cursor_))) {
 			return ec::validationReason(ec::ValidationCode::TooCloseToPole);
 		}
-		return pointSeen(cursor_) ? std::string("not on buildable ground") : std::string("the area is unexplored");
+		return "not on buildable ground";
 	}
 
 	bool DrawingSystem::pointOnBuildableGround(cedar::Vec2 p) const {
@@ -305,7 +297,6 @@ namespace world_sim {
 			return false;
 		}
 		if (!pointSeen(p)) {
->>>>>>> 36a6c37bd
 			return false;
 		}
 		// No nav system wired (headless/test): validity is owned elsewhere; mirror the dev verbs' permissive
