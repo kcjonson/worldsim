@@ -25,7 +25,7 @@ namespace worldview {
 		constexpr float kMacroMidAmp = 0.045F;
 		constexpr float kMacroFineAmp = 0.035F;
 
-		// A debug-server tunable (terrain-polygons-architecture.md 10.5) and the shader uniform it drives.
+		// A debug-server tunable and the shader uniform it drives.
 		struct ShaderTunable {
 			const char*			 name;
 			const char*			 uniform;
@@ -33,9 +33,7 @@ namespace worldview {
 			size_t				 count;
 		};
 
-		// Water: starting values from terrain-polygons-architecture.md 10.5; the ones
-		// 10.5 leaves open (colors, patch thresholds, shimmer, foam motion, flow speed,
-		// wetland mud gain) are WOR-460's first pass. Widths are meters.
+		// Widths are metres (terrain-polygons-architecture.md, "How the water is drawn").
 		constexpr std::array kShaderTunables = {
 			// Ground: Mikkelsen's weight exponent.
 			ShaderTunable{"terrain/ground/blendContrast", "u_groundBlendContrast", {7.0F}, 1},
@@ -46,13 +44,11 @@ namespace worldview {
 			ShaderTunable{"terrain/shore/wetSandW", "u_wetSandW", {0.9F}, 1},
 			ShaderTunable{"terrain/shore/mudW", "u_mudW", {1.1F}, 1},
 			ShaderTunable{"terrain/shore/bandTail", "u_bandTail", {0.65F}, 1},
-			ShaderTunable{"terrain/shore/wetlandMudGain", "u_wetlandMudGain", {1.8F}, 1},
 			ShaderTunable{"terrain/shore/edgeW", "u_edgeW", {0.12F}, 1},
 			ShaderTunable{"terrain/shore/edgeSlopeGain", "u_edgeSlopeGain", {2.5F}, 1},
 			ShaderTunable{"terrain/shore/edgeMin", "u_edgeMin", {0.15F}, 1},
 			ShaderTunable{"terrain/shore/edgeMax", "u_edgeMax", {0.85F}, 1},
-			// 10.5 says 0.5, which leaves zoom 0.25 (exactly 0.5 m a pixel) on the fine
-			// path; 10.2 means 2 px/m to take the far one, where patches only speckle.
+			// Zoom 0.25 is exactly 0.5 m a pixel, where patches only speckle, so this is below it.
 			ShaderTunable{"terrain/shore/lodBandM", "u_lodBandM", {0.4F}, 1},
 
 			ShaderTunable{"terrain/water/shallowsK", "u_shallowsK", {0.9F}, 1},
@@ -62,7 +58,7 @@ namespace worldview {
 			ShaderTunable{"terrain/water/midAt", "u_midAt", {0.45F}, 1},
 			ShaderTunable{"terrain/water/bedOpacity", "u_bedOpacity", {0.5F}, 1},
 			ShaderTunable{"terrain/water/bedFade", "u_bedFade", {0.35F}, 1},
-			// 10.5 says 0.45; at that amplitude open water read as camouflage, not a bottom.
+			// At 0.45 open water read as camouflage, not a bottom.
 			ShaderTunable{"terrain/water/patchAmp", "u_patchAmp", {0.2F}, 1},
 			ShaderTunable{"terrain/water/barT0", "u_barT0", {0.3F}, 1},
 			ShaderTunable{"terrain/water/barT1", "u_barT1", {0.6F}, 1},
@@ -74,7 +70,7 @@ namespace worldview {
 			ShaderTunable{"terrain/river/thalwegInner", "u_thalwegInner", {0.6F}, 1},
 			ShaderTunable{"terrain/river/thalwegOuter", "u_thalwegOuter", {1.1F}, 1},
 			ShaderTunable{"terrain/river/thalwegDepth", "u_thalwegDepth", {0.9F}, 1},
-			// 10.5 gives the riffle frequency as 2 pi / 1.5 m; the shader snaps the wavelength to tile the 64 m arc wrap.
+			// The shader takes the nearest wavelength that fits the channel's 64 m lap a whole number of times.
 			ShaderTunable{"terrain/river/riffleWavelength", "u_riffleWavelength", {1.5F}, 1},
 			ShaderTunable{"terrain/river/riffleAmp", "u_riffleAmp", {0.3F}, 1},
 			ShaderTunable{"terrain/river/poolAmp", "u_poolAmp", {0.35F}, 1},
@@ -96,7 +92,7 @@ namespace worldview {
 
 	} // namespace
 
-	std::vector<GroundLookUniform> groundLookUniforms(unsigned int program, std::string_view unread) {
+	std::vector<GroundLookUniform> groundLookUniforms(unsigned int program) {
 		std::vector<GroundLookUniform> out;
 		out.reserve(kShaderTunables.size());
 		for (const ShaderTunable& tunable : kShaderTunables) {
@@ -105,7 +101,7 @@ namespace worldview {
 			const int location = glGetUniformLocation(program, tunable.uniform);
 			if (location >= 0) {
 				out.push_back({.location = location, .values = values, .count = tunable.count});
-			} else if (tunable.uniform != unread) {
+			} else {
 				LOG_WARNING(Renderer, "GroundLook: the ground's shader doesn't read %s", tunable.uniform);
 			}
 		}

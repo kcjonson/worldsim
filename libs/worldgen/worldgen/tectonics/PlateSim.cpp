@@ -990,7 +990,6 @@ void PlateSim::absorbOwnershipSpeckle() {
 void PlateSim::absorbCrustSpeckle() {
     const int K = static_cast<int>(plates_.size());
     const int32_t nowI = static_cast<int32_t>(nowMyr_ + dtMyr_ + 0.5);
-    crustSpeckRevertedThisStep_ = 0;
 
     // We work in world space via resolved_[]/owner_ so the component adjacency matches
     // what the boundary scan and future rasterizes will see. The revert writes back to
@@ -1104,7 +1103,6 @@ void PlateSim::absorbCrustSpeckle() {
             rc.thicknessKm = static_cast<float>(kOceanicThicknessKm);
             rc.birthMyr = nowI;
             rc.orogenyMyr = kOrogenyNever;
-            ++crustSpeckRevertedThisStep_;
         }
     }
 }

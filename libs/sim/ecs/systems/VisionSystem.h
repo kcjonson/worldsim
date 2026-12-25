@@ -76,8 +76,7 @@ class VisionSystem : public ISystem {
 	/// How far an observer may move from where his sight shape was built before it is rebuilt.
 	/// The shape is built to `reach`, sight plus `lead`, so it holds his sight from anywhere he can be
 	/// before the next pass (sight-softening.md 2.4); what vision decides with it is held to his sight.
-	static constexpr float		  kSightRebuildStepMeters = 0.5F;
-	static constexpr std::int64_t kSightRebuildStepMm	   = 500;
+	static constexpr std::int64_t kSightRebuildStepMm = 500;
 	/// A colonist's walk until the next pass is taken up to whole steps of this in `lead`.
 	static constexpr std::int64_t kLeadWalkStepMm = 100;
 
@@ -123,7 +122,6 @@ class VisionSystem : public ISystem {
 	/// Set how often vision updates run (default: every 5 frames)
 	/// At 60fps, 5 frames = 12 vision updates/second, which is plenty
 	void setUpdateInterval(uint32_t frames) { m_updateInterval = frames; }
-	[[nodiscard]] uint32_t updateInterval() const { return m_updateInterval; }
 
 	/// The game time (TimeSystem::simulationSeconds) of the last pass, which stamps every mover it saw with it: a sighting
 	/// stamped then is one an observer's sight holds now. None before the first pass.

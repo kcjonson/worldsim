@@ -176,7 +176,6 @@ namespace geometry::nav {
 		return !nearRay || record.groundCovers(shape);
 	}
 
-	template bool sightShapeCovered(const PatchableMesh&, const std::vector<Vec2i64>&, const Vec2i64&, SightCoverScratch&);
 	template bool sightShapeCovered(const globe::SeenGroundInFrame&, const std::vector<Vec2i64>&, const Vec2i64&, SightCoverScratch&);
 
 } // namespace geometry::nav

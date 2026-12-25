@@ -68,8 +68,6 @@ class PlanetColorizer {
     // True once at least one full bake has reached the GPU (all 10 rhombi).
     bool hasContent() const { return contentReady; }
 
-    uint32_t baseSize() const { return texSize; }
-
     // Bind rhombus r's texture to the given texture unit.
     void bind(uint32_t rhombus, GLuint unit) const;
 

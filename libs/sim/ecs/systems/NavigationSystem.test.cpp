@@ -848,7 +848,7 @@ namespace {
 } // namespace
 
 // The placed obstacles of a limit that is not urgent (a still mover's sight grows) enter at most
-// kDetailRingsPerTick a tick, hanging over unmeshed ground, and the limit's ground goes in with the last
+// NavFeedBudget::obstacles a tick, hanging over unmeshed ground, and the limit's ground goes in with the last
 // of them: never ahead of its obstacles.
 TEST_F(NavigationSystemTest, PlacedObstaclesEnterWithinTheBudget) {
 	registerObstacle("Test_NavBudgetObstacle", 0.3F);
@@ -6594,7 +6594,7 @@ TEST_F(NavigationSystemTest, StillMoverMeshIsHisLimit) {
 
 // A mover walking at 2 m/s through ground thick with placed obstacles, under the default budgets: each
 // one ahead of him is in the mesh before he comes within his sight of it, every one within R minus
-// kLimitRetakeStepMm of his path is in, and the mesh ends short of anything farther from his path
+// NavFeed::kRetakeStepMeters of his path is in, and the mesh ends short of anything farther from his path
 // than his limit's circumradius.
 TEST_F(NavigationSystemTest, WalkingMoverMeshesAheadOfHisSight) {
 	registerObstacle("Test_NavWalkObstacle", 0.3F);
@@ -6812,7 +6812,7 @@ TEST_F(NavigationSystemTest, MoverInsideGroundOthersMeshedIsNeitherUrgentNorStop
 	EXPECT_EQ(world.getComponent<Task>(walker)->state, TaskState::Arrived);
 }
 
-// Limits that are not urgent (still movers whose sight grows) go in kLimitsPerTick a tick, first in,
+// Limits that are not urgent (still movers whose sight grows) go in NavFeedBudget::grounds a tick, first in,
 // first out.
 TEST_F(NavigationSystemTest, LimitsThatAreNotUrgentGoInUnderTheirBudget) {
 	World			  world;

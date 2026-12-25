@@ -296,6 +296,7 @@ if(BUILD_TESTING)
         PRIVATE
             world-sim-game
             assets-test-support
+            geometry-test-support
             test-support
             nlohmann_json::nlohmann_json
             GTest::gtest

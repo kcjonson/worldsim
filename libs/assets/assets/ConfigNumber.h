@@ -136,10 +136,6 @@ namespace assets {
 
 		/// An optional true-or-false attribute: nothing when it is left out (the caller gives what that means), and
 		/// a problem when it is anything other than exactly `true` or `false`.
-		std::optional<bool> attributeBoolean(const pugi::xml_node& element, const char* elementName, const char* attribute) {
-			return labeledBoolean(describe(element, elementName), element, attribute);
-		}
-
 		std::optional<bool> labeledBoolean(const std::string& label, const pugi::xml_node& element, const char* attribute) {
 			return boolean(label, attribute, element.attribute(attribute));
 		}

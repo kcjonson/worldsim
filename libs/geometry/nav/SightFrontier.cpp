@@ -556,13 +556,13 @@ namespace geometry::nav {
 				piece.pop_back();
 				pinned.pop_back();
 			}
-			// No side shorter than the patch's snap reach: of two vertices that close, one that is not
+			// No side too short to outlast cutting: of two vertices that close, one that is not
 			// the shape's own goes (an end ray's crossing beside a corner, or an inner point).
 			for (bool merged = true; merged && piece.size() > 3;) {
 				merged = false;
 				for (std::size_t i = 0; i < piece.size(); ++i) {
 					const std::size_t next = (i + 1) % piece.size();
-					if (apartBy(piece[i], piece[next], static_cast<double>(kOffGroundReachMm))) {
+					if (apartBy(piece[i], piece[next], static_cast<double>(kShortestSideMm))) {
 						continue;
 					}
 					const std::size_t drop = pinned[next] == 0 ? next : (pinned[i] == 0 ? i : piece.size());
@@ -589,7 +589,6 @@ namespace geometry::nav {
 		return pieces.empty() ? SightFrontier::Covered : SightFrontier::Pieces;
 	}
 
-	template SightFrontier sightShapeFrontier(const PatchableMesh&, const std::vector<Vec2i64>&, const Vec2i64&, SightFrontierScratch&, std::vector<std::vector<Vec2i64>>&);
 	template SightFrontier sightShapeFrontier(const globe::SeenGroundInFrame&, const std::vector<Vec2i64>&, const Vec2i64&, SightFrontierScratch&, std::vector<std::vector<Vec2i64>>&);
 
 } // namespace geometry::nav

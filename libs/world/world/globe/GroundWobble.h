@@ -17,7 +17,7 @@ namespace world::globe {
 	// that what a mover stands on is what is under it on the screen. From further off the shader leaves out the finest.
 	class GroundWobble {
 	  public:
-		// `field` has how far each ground's edge goes: today's, all of which includes what the amounts already have.
+		// `field` has how far each ground's edge goes in all, what the amounts already have included.
 		GroundWobble(double radiusMeters, const SurfaceFieldParams& field);
 
 		// How far each ground reaches past what its amounts say, in metres. By number in kGroundSurfaces.

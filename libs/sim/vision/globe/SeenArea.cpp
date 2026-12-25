@@ -79,13 +79,13 @@ namespace vision::globe {
 	}
 
 	void SeenArea::queue(const Frame& eye, Ring shape) {
-		waiting.push_back({.seen = SeenShape(planet, eye, std::move(shape)), .queuedTick = ticks});
+		waiting.push_back({.seen = SeenShape(planet, eye, std::move(shape))});
 		listPending();
 	}
 
 	void SeenArea::queueSightPolygon(const Frame& eye, Ring polygon, Look look) {
 		waiting.push_back(
-			{.seen = SeenShape(planet, eye, std::move(polygon)), .origin = Origin::Polygon, .queuedTick = ticks, .look = std::move(look)}
+			{.seen = SeenShape(planet, eye, std::move(polygon)), .origin = Origin::Polygon, .look = std::move(look)}
 		);
 		listPending();
 	}
@@ -119,12 +119,6 @@ namespace vision::globe {
 		return geometry::globe::boxRound(planet, corners);
 	}
 
-	void SeenArea::join(const Ring& first, const Ring& second, Ring& out) {
-		work.legJoins += 1;
-		work.legVerticesJoined += first.size() + second.size();
-		hull.join(first, second, out);
-	}
-
 	bool SeenArea::setOpenLeg(LegId leg, const Frame& start, const Rim& rim, const std::optional<Rim>& inherited) {
 		assert(std::ranges::all_of(rim.ranges, [](std::int64_t range) { return range >= geometry::kForestShapeLeastRangeMm; }));
 		const auto	  found = openLegs.find(leg);
@@ -137,11 +131,11 @@ namespace vision::globe {
 			Ring held = rimIn(frame, rim);
 			Ring round = held;
 			if (inherited.has_value()) {
-				join(held, movedBy(rimIn(frame, *inherited), frame.toMillimeters(inherited->middle), moved), held);
+				hull.join(held, movedBy(rimIn(frame, *inherited), frame.toMillimeters(inherited->middle), moved), held);
 			}
 			grownLeg = held;
 			if (middle != Vec2i64{0, 0}) {
-				join(held, movedBy(round, middle, moved), grownLeg);
+				hull.join(held, movedBy(round, middle, moved), grownLeg);
 			}
 			if (grownLeg.size() > kSoftLegMostVertices) {
 				return false;
@@ -169,11 +163,11 @@ namespace vision::globe {
 			return true;
 		}
 		// The present ranges run on to where he stands, and new ones join there: what is drawn round him still eases from the old.
-		join(changed ? open.shape.seen.outline : open.held, movedBy(open.rim, middle, moved), grownLeg);
+		hull.join(changed ? open.shape.seen.outline : open.held, movedBy(open.rim, middle, moved), grownLeg);
 		Ring round;
 		if (changed) {
 			round = rimIn(frame, rim);
-			join(grownLeg, movedBy(round, middle, moved), grownLeg);
+			hull.join(grownLeg, movedBy(round, middle, moved), grownLeg);
 		}
 		if (grownLeg.size() > kSoftLegMostVertices) {
 			return false;
@@ -195,23 +189,19 @@ namespace vision::globe {
 		if (found == openLegs.end()) {
 			return;
 		}
-		found->second.shape.queuedTick = ticks;
 		waiting.push_back(std::move(found->second.shape));
 		openLegs.erase(found);
 		listPending();
 	}
 
 	void SeenArea::update() {
-		markPhase(TickPhase::Tests);
 		for (std::size_t tested = 0; tested < kSeenRingsPerTick && !waiting.empty(); ++tested) {
 			if (!covered(waiting.front())) {
 				uncovered.push_back(std::move(waiting.front()));
 			}
 			waiting.pop_front();
 		}
-		markPhase(TickPhase::Cuts);
 		for (std::size_t cut = 0; entering.size() < kSeenPiecesRegisteredPerTick && cut < kSeenRingsPerTick && !uncovered.empty(); ++cut) {
-			mostCutWait = std::max(mostCutWait, ticks - uncovered.front().queuedTick);
 			enter(uncovered.front());
 			uncovered.pop_front();
 		}
@@ -222,7 +212,6 @@ namespace vision::globe {
 			}
 		}
 		listPending(); // the builder may ask what is seen
-		markPhase(TickPhase::Sweeps);
 		for (std::size_t built = 0;
 			 sightBuilder && built < kSeenSweepPointsPerTick && sweepEntering.size() < kSeenPiecesRegisteredPerTick && !sweeps.empty();
 			 ++built) {
@@ -231,14 +220,11 @@ namespace vision::globe {
 			commitSweep(point);
 		}
 		listPending();
-		markPhase(TickPhase::End);
-		++ticks;
 		lastWork = std::exchange(work, {});
 	}
 
 	// The skirt is not in the test, only in what goes in.
 	bool SeenArea::covered(const PendingShape& shape) {
-		mostTestWait = std::max(mostTestWait, ticks - shape.queuedTick);
 		++work.shapesTested;
 		if (ground.covers(shape.seen)) {
 			++dropped;
@@ -275,7 +261,6 @@ namespace vision::globe {
 	}
 
 	void SeenArea::registerPiece(std::deque<PendingShape>& from) {
-		markPhase(TickPhase::Patch);
 		const PendingShape& piece = from.front();
 		if (changedBoxes.size() == kSeenChangedBoxesMost) {
 			SpaceBox whole = changedBoxes.front();
@@ -287,7 +272,6 @@ namespace vision::globe {
 		changedBoxes.push_back(piece.seen.box.grown(2)); // cutting moves an edge
 		++registeredFrom[static_cast<std::size_t>(piece.origin)];
 		++work.piecesRegistered;
-		work.verticesRegistered += piece.seen.outline.size();
 		const geometry::globe::PatchReport report = ground.add(piece.seen.frame, {&piece.seen.outline, 1});
 		registered +=
 			static_cast<std::size_t>(std::ranges::count_if(report.added, [](auto ring) { return ring != geometry::nav::kNoRing; }));
@@ -399,7 +383,6 @@ namespace vision::globe {
 			++skipped;
 			return;
 		}
-		++work.sweepFrontierTests;
 		work.verticesCut += built.shape.size();
 		const PendingShape shape{
 			.seen = SeenShape(planet, eye, std::move(built.shape)),
@@ -429,12 +412,6 @@ namespace vision::globe {
 		}
 		for (const std::deque<PendingShape>* shapes : {&waiting, &uncovered, &entering, &sweepEntering}) {
 			std::ranges::transform(*shapes, std::back_inserter(pendingShapes), [](const PendingShape& shape) { return &shape.seen; });
-		}
-	}
-
-	void SeenArea::markPhase(TickPhase phase) const {
-		if (phaseListener != nullptr) {
-			phaseListener->phaseBegins(phase);
 		}
 	}
 

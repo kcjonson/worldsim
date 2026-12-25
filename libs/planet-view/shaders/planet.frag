@@ -40,7 +40,7 @@ ivec2 hexRound(vec2 axial) {
     return ivec2(int(q), int(r));
 }
 
-// Unskewed Cartesian for the 60-degree lattice basis (matches locateHex).
+// Unskewed Cartesian for the 60-degree lattice basis (SphereGrid's).
 vec2 cart(vec2 a) { return vec2(a.x + 0.5 * a.y, a.y * HALF_SQRT3); }
 
 // Exact (un-blended) color of a hex cell: its texel center sampled at mip 0.

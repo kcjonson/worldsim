@@ -115,7 +115,6 @@ namespace ecs {
 			entitiesWithGoals.insert(goal->destinationEntity);
 		}
 
-		m_activeBlueprintCount = 0;
 		ColonySupply supply(*world);
 
 		for (auto [entity, structure, blueprint] : world->view<Structure, StructureBlueprint>()) {
@@ -134,7 +133,6 @@ namespace ecs {
 			if (blueprint.demolishing) {
 				decideDeconstruct(entity, structure, blueprint);
 				entitiesWithGoals.erase(entity);
-				m_activeBlueprintCount++;
 				continue;
 			}
 
@@ -163,7 +161,6 @@ namespace ecs {
 			if (hostGated) {
 				ensureUmbrellaGoal(entity, structure, blueprint, GoalStatus::Blocked);
 				entitiesWithGoals.erase(entity);
-				m_activeBlueprintCount++;
 				continue;
 			}
 
@@ -225,7 +222,6 @@ namespace ecs {
 			}
 
 			entitiesWithGoals.erase(entity);
-			m_activeBlueprintCount++;
 		}
 
 		// Any construction-owned goals left over belong to blueprints that disappeared

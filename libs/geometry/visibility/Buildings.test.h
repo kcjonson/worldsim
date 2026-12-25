@@ -217,4 +217,29 @@ namespace geometry::buildings {
 		return out;
 	}
 
+	// The same building with the middle of its first room at zero.
+	inline Building centred(Building building) {
+		const Vec2i64 middle = building.roomCentres.front();
+		for (OccluderSegment& wall : building.walls) {
+			wall = {wall.a - middle, wall.b - middle};
+		}
+		for (std::array<Vec2i64, 4>& piece : building.pieces) {
+			for (Vec2i64& corner : piece) {
+				corner = corner - middle;
+			}
+		}
+		for (Vec2i64& centre : building.roomCentres) {
+			centre = centre - middle;
+		}
+		for (Door& door : building.doors) {
+			door.centre	 = door.centre - middle;
+			door.outward = door.outward - middle;
+		}
+		for (Vec2i64& corner : building.corners) {
+			corner = corner - middle;
+		}
+		building.origin = building.origin - middle;
+		return building;
+	}
+
 } // namespace geometry::buildings

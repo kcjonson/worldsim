@@ -500,7 +500,7 @@ TEST_P(RoundWallSight, LooksEndAtTheWalls) {
 
 // Nine houses 1 m apart, each a structure begun at its own corner with a frame of its own, every other one with a door, and each
 // with a wall across it that only touches the sides. No look leaves a shut half of a house, and one down the lanes between
-// them, or out by a door, ends where the walls drawn on one flat sheet say.
+// them, or out by a door, ends where the walls drawn on one flat plan say.
 TEST_P(RoundWallSight, HousesOfTheirOwnFramesStandAsOneTown) {
 	constexpr std::int64_t kHouse = 4'000;
 	constexpr std::int64_t kPitch = 5'200;

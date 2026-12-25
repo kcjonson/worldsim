@@ -162,7 +162,7 @@ namespace {
 		const Water water = waterFor(world, name);
 		times.water = watch.lapMilliseconds();
 		ChunkGround						  ground = groundOf(world, name, water);
-		const world::globe::GroundAnswers answers(world.chunks, ground, world::defaultSurfaceFieldParams(world.planet->params.seed));
+		const world::globe::GroundAnswers answers(world.chunks, ground, world::defaultSurfaceFieldParams());
 		times.ground = watch.lapMilliseconds();
 		worldview::globe::ChunkPicture picture = worldview::globe::makeChunkPicture(
 			{.chunks = world.chunks,
@@ -379,7 +379,7 @@ namespace {
 			world::globe::GroundKeeper keeper(
 				{.chunks = std::shared_ptr<const world::globe::GroundChunks>(std::shared_ptr<void>(), &world.chunks),
 				 .make = [&world](ChunkName name) { return groundOf(world, name, waterFor(world, name)); },
-				 .field = world::defaultSurfaceFieldParams(world.planet->params.seed),
+				 .field = world::defaultSurfaceFieldParams(),
 				 .workers = 2}
 			);
 			worldview::globe::GroundPictures

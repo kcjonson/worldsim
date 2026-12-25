@@ -281,7 +281,6 @@ namespace world_sim {
 		[[nodiscard]] std::optional<ToolKind> activeTool() const { return isActive() ? std::optional<ToolKind>(activeTool_) : std::nullopt; }
 		[[nodiscard]] bool isWallTool() const { return activeTool_ == ToolKind::Wall; }
 		[[nodiscard]] bool isRectangleTool() const { return isActive() && activeTool_ == ToolKind::FoundationRectangle; }
-		[[nodiscard]] bool isOpeningTool() const { return activeTool_ == ToolKind::Opening; }
 
 		/// The key guide (architecture D15) collapsed to its chip: session state, open when the
 		/// system is made, kept across tools, never saved.
@@ -297,7 +296,6 @@ namespace world_sim {
 		/// Active wall thickness preset (Light/Standard/Heavy). The config strip
 		/// sets it while the wall tool is active.
 		void							 setActiveThicknessPreset(const std::string& preset) { activeThicknessPreset_ = preset; }
-		[[nodiscard]] const std::string& activeThicknessPreset() const { return activeThicknessPreset_; }
 
 		/// Active door and window thickness preset (Thin/Regular/Thick): the config strip's pick, kept for
 		/// the game whichever type the Build menu opens, and the registry's default until there is one.

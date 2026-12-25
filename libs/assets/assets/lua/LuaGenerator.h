@@ -45,9 +45,6 @@ class LuaGenerator : public IAssetGenerator {
 	/// The script error behind the last failed generate, empty before one
 	const std::string& lastError() const { return m_engine.getLastError(); }
 
-	/// Get the full script path
-	const std::string& getScriptPath() const { return m_scriptPath; }
-
   private:
 	std::string m_scriptPath;
 	std::string m_name;

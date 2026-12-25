@@ -203,6 +203,7 @@ if(BUILD_TESTING)
         target_link_libraries(sim-tests
             PRIVATE
                 sim
+                geometry-test-support
                 assets-test-support
                 test-support
                 GTest::gtest

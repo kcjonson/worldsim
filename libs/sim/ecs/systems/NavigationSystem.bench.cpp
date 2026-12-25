@@ -56,7 +56,6 @@
 #include <assets/placement/PlacementExecutor.h>
 #include <assets/placement/SpatialIndex.h>
 #include <construction/ConstructionWorld.h>
-#include <core/Period.h>
 #include <nav/globe/NavFeed.h>
 
 #include <cedar/utils/Log.h>
@@ -876,7 +875,7 @@ namespace {
 		world::globe::GroundKeeper ground({
 			.chunks = planet.chunks(),
 			.make = [&planet](world::globe::ChunkName name) { return planet.make(name); },
-			.field = world::defaultSurfaceFieldParams(landing->planet->params.seed),
+			.field = world::defaultSurfaceFieldParams(),
 			.workers = 2,
 		});
 		static_cast<void>(ground.hold({

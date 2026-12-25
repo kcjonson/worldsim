@@ -32,8 +32,7 @@
 // 4. Query getChunkIndex() for spatial lookups
 //
 // Related Documentation:
-// - /docs/design/game-systems/world/entity-placement.md (design spec)
-// - /docs/technical/procedural-generation.md (algorithm details)
+// - /docs/technical/entity-placement-system.md
 // - AssetDefinition.h for PlacementRelationship struct
 
 #include "DependencyGraph.h"
@@ -332,7 +331,7 @@ namespace assets {
 
 		/// One entity's identity for its cooldown and resource pool: its point's 0.1 m cell, the cell colonist
 		/// Memory's place key cuts, named by the point's chunk and WorldGrid::cellInChunk, and its interned def id.
-		/// Two bushes of one def in the same tile are two entities and never share a regrowth timer or a pool.
+		/// Two bushes of one def beside each other are two entities and never share a regrowth timer or a pool.
 		struct EntityStateKey {
 			world::ChunkCoordinate chunk;
 			uint32_t			   cellInChunk = 0;

@@ -74,9 +74,6 @@ namespace assets {
 		/// Check if this recipe requires no station (can be done anywhere)
 		[[nodiscard]] bool isStationless() const { return stationDefName.empty() || stationDefName == "none"; }
 
-		/// Check if this recipe requires any inputs
-		[[nodiscard]] bool hasInputs() const { return !inputs.empty(); }
-
 		/// The input a craft has a choice of material for; null when each takes one item only. Inputs with a choice are all
 		/// of one group, so one material settles them all.
 		[[nodiscard]] const RecipeInput* choice() const {

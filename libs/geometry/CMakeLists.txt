@@ -37,7 +37,6 @@ add_library(geometry
     nav/MeshComponents.cpp
     nav/NavMesh.cpp
     nav/PathQuery.cpp
-    nav/PatchableMesh.cpp
     nav/SightCover.cpp
     nav/SightFrontier.cpp
 )
@@ -58,6 +57,10 @@ target_link_libraries(geometry
 
 # Tests
 if(BUILD_TESTING)
+    # A nav mesh of the plane, which the tests of geometry, sim, and world-sim build and search.
+    add_library(geometry-test-support STATIC nav/FlatNavMesh.cpp)
+    target_link_libraries(geometry-test-support PUBLIC geometry)
+
     file(GLOB_RECURSE GEOMETRY_TEST_SOURCES CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/*.test.cpp"
     )
@@ -67,7 +70,7 @@ if(BUILD_TESTING)
         add_executable(geometry-tests ${GEOMETRY_TEST_SOURCES})
         target_link_libraries(geometry-tests
             PRIVATE
-                geometry
+                geometry-test-support
                 GTest::gtest
                 GTest::gtest_main
         )

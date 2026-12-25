@@ -1,7 +1,6 @@
 #include "PathQuery.h"
-#include "../nav/PatchableMesh.h"
+#include "../nav/FlatNavMesh.h"
 #include "../nav/PathLayouts.test.h"
-#include "../nav/PathQuery.h"
 #include "../predicates/Predicates.h"
 #include "PatchableMesh.h"
 #include "PlaceSamples.test.h"
@@ -44,7 +43,7 @@ namespace {
 	// A flat layout, and the same one laid on the planet.
 	struct Laid {
 		Frame				 frame;
-		nav::PatchableMesh	 flat;
+		nav::NavMesh		 flat;
 		bool				 same = false; // whether both meshes were cut into the same triangles
 		globe::PatchableMesh round;
 
@@ -78,18 +77,16 @@ namespace {
 					random.discard(3);
 					return attempt == 0 ? corner : corner + Vec2i64{wholeBetween(random, -1, 1), wholeBetween(random, -1, 1)};
 				};
-				nav::PatchEdits edits{.adds = split};
-				for (nav::NavInputPolygon& polygon : edits.adds) {
+				nav::NavMeshInput input{.polygons = split, .doors = {}};
+				for (nav::NavInputPolygon& polygon : input.polygons) {
 					std::ranges::transform(polygon.ring, polygon.ring.begin(), nudged);
 				}
-				flat = nav::PatchableMesh();
-				flat.applyPatch(edits);
 				for (const nav::DoorPortal& door : layout.doors) {
-					flat.addDoor({door.openingId, nudged(door.a), nudged(door.b), door.clearWidthMm});
+					input.doors.push_back({door.openingId, nudged(door.a), nudged(door.b), door.clearWidthMm});
 				}
+				flat = nav::buildNavMesh(input);
 				same = sameTriangles();
 			}
-			flat.refreshWidths();
 		}
 
 		// Whether both meshes were cut into the same triangles. Four corners all but on a circle can go either way.
@@ -101,14 +98,10 @@ namespace {
 			std::vector<Vec2i64> known;
 			std::vector<Corners> ours;
 			std::vector<Corners> theirs;
-			for (std::size_t at = 0; at < flat.triangles().size(); ++at) {
-				if (flat.triangleLive(static_cast<int>(at))) {
-					Corners& corners = ours.emplace_back();
-					std::ranges::transform(flat.triangles()[at].v, corners.begin(), [&](int id) {
-						return flat.vertices()[static_cast<std::size_t>(id)];
-					});
-					known.insert(known.end(), corners.begin(), corners.end());
-				}
+			for (const nav::NavTriangle& triangle : flat.triangles) {
+				Corners& corners = ours.emplace_back();
+				std::ranges::transform(triangle.v, corners.begin(), [&](std::uint32_t id) { return flat.vertices[id]; });
+				known.insert(known.end(), corners.begin(), corners.end());
 			}
 			for (std::size_t at = 0; at < round.triangles().size(); ++at) {
 				if (round.triangleLive(static_cast<int>(at))) {
@@ -134,11 +127,10 @@ namespace {
 
 		// Whether rounding to a place, or how the corners here are nudged, could put the spot in the next triangle.
 		bool nearALine(const Vec2i64& spot) const {
-			for (std::size_t at = 0; at < flat.triangles().size(); ++at) {
-				for (std::size_t side = 0; flat.triangleLive(static_cast<int>(at)) && side < 3; ++side) {
-					const auto&	   corners = flat.triangles()[at].v;
-					const Vec2i64& from = flat.vertices()[corners[side]];
-					if (distanceToSegment(spot, from, flat.vertices()[corners[(side + 1) % 3]]) < 4.0) {
+			for (const nav::NavTriangle& triangle : flat.triangles) {
+				for (std::size_t side = 0; side < 3; ++side) {
+					const Vec2i64& from = flat.vertices[triangle.v[side]];
+					if (distanceToSegment(spot, from, flat.vertices[triangle.v[(side + 1) % 3]]) < 4.0) {
 						return true;
 					}
 				}
@@ -318,7 +310,7 @@ TEST(GlobePathQuery, FlatLayoutsOnTheGround) {
 				 {nav::BeliefFilter{}, nav::BeliefFilter{&none, &none}, nav::BeliefFilter{&some, &doors}}) {
 				for (const auto& [from, to] : walks) {
 					for (const std::int64_t radius : {0, 15, 150, 300}) {
-						const nav::PathResult flat = nav::pathThrough(laid.flat.view(), from, to, radius, belief);
+						const nav::PathResult flat = nav::pathThrough(nav::navView(laid.flat), from, to, radius, belief);
 						const PathResult	  walk =
 							pathThrough(laid.round.view(), laid.frame.toPlace(from), laid.frame.toPlace(to), radius, belief);
 						ASSERT_EQ(walk.reachable, flat.reachable) << radius;
@@ -768,19 +760,17 @@ TEST(GlobePathQuery, AnEndOnAnEdge) {
 					 low + Vec2i64{4 * aside.x, 4 * aside.y}}
 				);
 			}
-			nav::PatchEdits			flatEdits;
+			nav::NavMeshInput		flatInput;
 			std::vector<NavOutline> outlines;
 			for (const std::vector<Vec2i64>& ring : rings) {
 				const bool isGround = outlines.empty();
-				flatEdits.adds.push_back({.ring = ring, .blocked = !isGround, .provenanceId = isGround ? 1 : -3});
+				flatInput.polygons.push_back({.ring = ring, .blocked = !isGround, .provenanceId = isGround ? 1 : -3});
 				NavOutline& made = outlines.emplace_back(NavOutline{.ring = {}, .blocked = !isGround, .provenanceId = isGround ? 1 : -3});
 				for (const Vec2i64& corner : ring) {
 					made.ring.push_back(frame.toPlace(corner));
 				}
 			}
-			nav::PatchableMesh flat;
-			flat.applyPatch(flatEdits);
-			flat.refreshWidths();
+			const nav::NavMesh		   flat = nav::buildNavMesh(flatInput);
 			const globe::PatchableMesh mesh = meshOf(planet, outlines);
 			std::ranges::reverse(outlines);
 			const globe::PatchableMesh otherIds = meshOf(planet, outlines);
@@ -798,7 +788,7 @@ TEST(GlobePathQuery, AnEndOnAnEdge) {
 						const Vec2i64	   at = from + Vec2i64{way.x * quarter / 4, way.y * quarter / 4};
 						const Place		   place = frame.toPlace(at);
 						const std::int32_t standing = standingTriangle(mesh.view(), place);
-						if (nav::standingTriangle(flat.view(), at) >= 0) {
+						if (nav::standingTriangle(nav::navView(flat), at) >= 0) {
 							ASSERT_GE(standing, 0) << "ring " << ring << ", edge " << edge << ", quarter " << quarter;
 							ASSERT_TRUE(nav::isFloorFace(mesh.triangles()[static_cast<std::size_t>(standing)]));
 							ASSERT_EQ(cornersOf(mesh, standing), cornersOf(otherIds, standingTriangle(otherIds.view(), place)));
@@ -845,6 +835,37 @@ TEST(GlobePathQuery, AnEndOnAnEdge) {
 	EXPECT_GT(onEdges, 10'000);
 	EXPECT_GT(offTheMesh, 100);
 	EXPECT_GT(inObstacles, 10'000);
+}
+
+// The labels hold the whole mesh, and not what a search has read, so a search doesn't go by them: it looks for a goal across
+// water until it runs dry. pathThrough turns such a goal down first. The labels read every wall open, so even pathThrough
+// searches for a goal in a sealed room.
+TEST(GlobePathQuery, OnlyPathThroughReadsTheLabels) {
+	const Planet planet(kEarthRadiusMillimeters);
+	const Frame	 frame(planet, placeAtLatitudeLongitude(planet, 45.0, 10.0));
+	const auto	 box = [&](double west, double north, double east, double south, bool blocked, std::int64_t name) {
+		  return outline(frame, {{west, north}, {east, north}, {east, south}, {west, south}}, blocked, name);
+	};
+	const Place start = frame.toPlace(Meters{1, 1});
+	const Place goal = frame.toPlace(Meters{1, 5});
+
+	const globe::PatchableMesh split = meshOf(planet, {box(0, 0, 6, 6, false, 1), box(0, 2.8, 6, 3.2, true, -1)});
+	SearchState				   search({.start = start, .goals = {goal}, .agentRadiusMm = 0});
+	EXPECT_EQ(search.step(split.view(), nav::kRunToEnd), nav::SearchProgress::Exhausted);
+	EXPECT_GT(search.result().nodesExpanded, 0);
+	const PathResult across = pathThrough(split.view(), start, goal, 0);
+	EXPECT_EQ(across.stop, nav::PathStop::NoPath);
+	EXPECT_EQ(across.nodesExpanded, 0);
+
+	const globe::PatchableMesh room = meshOf(
+		planet,
+		{box(0, 0, 6, 6, false, 1),
+		 box(0, 4, 2, 4.2, true, 10),
+		 box(1.8, 4, 2, 6, true, 11)}
+	);
+	const PathResult sealed = pathThrough(room.view(), start, goal, 0);
+	EXPECT_EQ(sealed.stop, nav::PathStop::NoPath);
+	EXPECT_GT(sealed.nodesExpanded, 0);
 }
 
 TEST(GlobePathQuery, WhatIsInAPathsWay) {

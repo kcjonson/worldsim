@@ -26,7 +26,7 @@ namespace {
 
 	void runUpkeep(benchmark::State& state, bool withGroundUpdate) {
 		const auto						 planet = assets::testing::dryPlanet(worldgen::Biome::TemperateGrassland);
-		const world::SurfaceFieldParams	 field = world::defaultSurfaceFieldParams(kSeed);
+		const world::SurfaceFieldParams	 field = world::defaultSurfaceFieldParams();
 		const auto						 meters = static_cast<double>(state.range(0));
 		const world::globe::GroundAsk	 view{.kind = world::HoldKind::View, .outline = {world::test::origin().place()}, .takeMeters = meters, .keepMeters = meters};
 		world::globe::GroundKeeper		 ground(

@@ -94,7 +94,6 @@ namespace assets {
 			publishFinished();
 		}
 
-		[[nodiscard]] size_t pendingCount() const { return pending.size(); }
 		[[nodiscard]] bool	 hasPending() const { return !pending.empty(); }
 		[[nodiscard]] bool	 isProcessing(world::ChunkCoordinate chunk) const { return pending.contains(chunk); }
 

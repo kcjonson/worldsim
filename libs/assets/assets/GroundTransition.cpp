@@ -159,7 +159,7 @@ namespace assets {
 			const auto id = static_cast<uint8_t>(*lower);
 			if (surface.has_value() && world::surfaceStackLevel(id) >= ownLevel) {
 				issues.push_back(
-					{true, "over must name a surface below this one in the D13 order: Mud, Sand, Dirt, GrassShort, Grass, GrassMeadow, GrassTall, Rock, Snow", context}
+					{true, "over must name a surface below this one in the stack's order: Mud, Sand, Dirt, GrassShort, Grass, GrassMeadow, GrassTall, Rock, Snow", context}
 				);
 				continue;
 			}

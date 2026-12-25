@@ -1,6 +1,5 @@
 #include "SeenGround.h"
 
-#include "../nav/PatchableMesh.h"
 #include "../nav/SightCover.h"
 #include "../nav/SightFrontier.h"
 #include "../predicates/Predicates.h"
@@ -44,25 +43,6 @@ namespace {
 		return {planet, Frame(planet, place), sightPolygon({0, 0}, radius)};
 	}
 
-	// What a flat record holds, by the same steps.
-	struct FlatRecord {
-		nav::PatchableMesh		  mesh;
-		nav::SightCoverScratch	  coverScratch;
-		nav::SightFrontierScratch frontierScratch;
-
-		double squareMeters() const {
-			double doubled = 0.0;
-			for (std::size_t triangle = 0; triangle < mesh.triangles().size(); ++triangle) {
-				if (mesh.triangleLive(static_cast<std::int32_t>(triangle))) {
-					const auto&	   corners = mesh.triangles()[triangle].v;
-					const Vec2i64& first = mesh.vertices()[corners[0]];
-					doubled += cross(mesh.vertices()[corners[1]] - first, mesh.vertices()[corners[2]] - first).toDouble();
-				}
-			}
-			return doubled / 2e6;
-		}
-	};
-
 	Ring skirted(const Ring& look, const Vec2i64& eye, const Ring& rim, std::int64_t skirtMillimeters) {
 		Ring grown = skirtedSightShape(look, eye, rim, skirtMillimeters);
 		return grown.empty() ? look : grown;
@@ -92,83 +72,43 @@ namespace {
 
 } // namespace
 
-// Colonists look about in and round random buildings, and every look goes into a flat record and into this one by the same
-// steps: cut to its rim, tested, grown by the skirt, cut to what it adds, and put in. On the ground each look is worked out
-// in the eye's own frame. Its rim is the flat one's, so that both are turned the same way.
-TEST(SeenGround, HoldsWhatTheFlatRecordDoes) {
+// Colonists look about in and round random buildings, and every look goes in as the game does it: cut to its rim, tested,
+// grown by the skirt, cut to what it adds, and put in. Each is worked out in the eye's own frame.
+TEST(SeenGround, HoldsWhatIsSeen) {
 	std::mt19937	rng(3'301);
 	std::mt19937_64 random(77);
 	int				looks = 0;
 	int				samples = 0;
-	int				flatPieces = 0;
-	int				roundPieces = 0;
+	int				unseen = 0;
 	int				seenAgain = 0;
-	double			worst = 0.0;
-	double			worstShare = 0.0;
-	double			squareMeters = 0.0;
-	std::int64_t	edgesRead = 0;
-	std::int64_t	flatEdgesRead = 0;
-	std::int64_t	linesCut = 0;
-	std::size_t		triangles = 0;
-	std::size_t		flatTriangles = 0;
 	for (const Site& site : sites()) {
 		const Frame				  ground = groundAt(site);
-		const buildings::Building building = buildings::randomBuilding(rng);
-		const Vec2i64			  middle = building.roomCentres.front();
+		const buildings::Building building = buildings::centred(buildings::randomBuilding(rng));
 		SeenGround				  seen(site.planet);
-		FlatRecord				  flat;
+		std::vector<SeenShape>	  grownLooks;
 		std::vector<Ring>		  pieces;
 		for (const Vec2i64& observer : buildings::observersFor(building, rng, 14)) {
-			const auto toGround = [&](const Vec2i64& point) {
-				return ground.toPlace(point - middle);
-			};
-			const Frame					 eye(site.planet, toGround(observer));
+			const Frame					 eye(site.planet, ground.toPlace(observer));
 			std::vector<OccluderSegment> walls;
 			for (const OccluderSegment& wall : building.walls) {
-				walls.push_back({eye.toMillimeters(toGround(wall.a)), eye.toMillimeters(toGround(wall.b))});
+				walls.push_back({eye.toMillimeters(ground.toPlace(wall.a)), eye.toMillimeters(ground.toPlace(wall.b))});
 			}
-			const Vec2i64				 flatEye = observer - middle;
-			std::vector<OccluderSegment> flatWalls;
-			for (const OccluderSegment& wall : building.walls) {
-				flatWalls.push_back({wall.a - middle, wall.b - middle});
-			}
-			const Ring flatRim = sightPolygon(flatEye, kSight);
-			const Ring rim = carried(ground, eye, flatRim);
+			const Ring rim = carried(ground, eye, sightPolygon(observer, kSight));
 			const Ring look = starClippedToConvex(computeVisibilityPolygon({0, 0}, kSight + 500, walls), {0, 0}, rim);
-			const Ring flatLook = starClippedToConvex(computeVisibilityPolygon(flatEye, kSight + 500, flatWalls), flatEye, flatRim);
-			if (!simpleAround(look, {0, 0}) || !simpleAround(flatLook, flatEye)) {
+			if (!simpleAround(look, {0, 0})) {
 				continue;
 			}
 			++looks;
 			const Ring		grown = skirted(look, {0, 0}, rim, SeenGround::kSkirtMillimeters);
 			const SeenShape shape(site.planet, eye, look);
+			grownLooks.emplace_back(site.planet, eye, skirted(look, {0, 0}, rim, kSeenSkirtMm + 10));
 			if (!seen.covers(shape)) {
 				seen.frontier(SeenShape(site.planet, eye, grown), pieces);
-				roundPieces += static_cast<int>(pieces.size());
 				for (const Ring& piece : pieces) {
 					EXPECT_TRUE(isSimple(piece).pass);
-					linesCut += seen.add(eye, std::span(&piece, 1)).linesCut;
+					seen.add(eye, std::span(&piece, 1));
 				}
 			}
-			std::vector<std::pair<Vec2i64, Vec2i64>> edges;
-			std::vector<std::int32_t>				 scratch;
-			SeenEdgesRead read;
-			SeenGroundInFrame(seen.mesh(), eye, read).meshEdgesNear({-kSight, -kSight}, {kSight, kSight}, scratch, edges);
-			edgesRead += static_cast<std::int64_t>(edges.size());
-
-			// Grown by as much as this one, so that the two areas can be compared; the game grows a flat look by kSeenSkirtMm.
-			if (!nav::sightShapeCovered(flat.mesh, flatLook, flatEye, flat.coverScratch)) {
-				nav::sightShapeFrontier(flat.mesh, skirted(flatLook, flatEye, flatRim, SeenGround::kSkirtMillimeters), flatEye, flat.frontierScratch, pieces);
-				flatPieces += static_cast<int>(pieces.size());
-				for (const Ring& piece : pieces) {
-					nav::PatchEdits edits;
-					edits.adds.push_back({.ring = piece});
-					flat.mesh.applyPatch(edits);
-				}
-			}
-			flat.mesh.meshEdgesNear(flatEye - Vec2i64{kSight, kSight}, flatEye + Vec2i64{kSight, kSight}, scratch, edges);
-			flatEdgesRead += static_cast<std::int64_t>(edges.size());
-
 			for (int count = 0; count < 100; ++count) {
 				const Vec2i64 point{wholeBetween(random, -kSight, kSight), wholeBetween(random, -kSight, kSight)};
 				if (pointInPolygon(point, look) == PointInPolygon::Inside && distanceToOutline(point, look) > 7.0) {
@@ -176,42 +116,23 @@ TEST(SeenGround, HoldsWhatTheFlatRecordDoes) {
 					EXPECT_TRUE(seen.holds(eye.toPlace(point))) << point.x << ", " << point.y << " at latitude " << site.spot.latitude;
 				}
 			}
-			// Another look from the same spot, or a step of a millimetre away, finds nothing new.
+			// Another look from the same spot finds nothing new.
 			seenAgain += seen.covers(shape) ? 1 : 0;
 		}
-		EXPECT_EQ(seen.mesh().validate(), "");
-		const double apart = std::abs(seen.squareMeters() - flat.squareMeters());
-		worst = std::max(worst, apart);
-		worstShare = std::max(worstShare, apart / flat.squareMeters());
-		squareMeters += flat.squareMeters();
-		triangles += static_cast<std::size_t>(seen.mesh().liveTriangleCount());
-		for (std::size_t triangle = 0; triangle < flat.mesh.triangles().size(); ++triangle) {
-			flatTriangles += flat.mesh.triangleLive(static_cast<std::int32_t>(triangle)) ? 1 : 0;
+		// Nor does it hold ground that is past the skirt of every look.
+		for (int count = 0; count < 2'000; ++count) {
+			const Place place = ground.toPlace(Vec2i64{wholeBetween(random, -kSight, kSight), wholeBetween(random, -kSight, kSight)});
+			if (std::ranges::none_of(grownLooks, [&](const SeenShape& look) { return look.holds(place); })) {
+				++unseen;
+				EXPECT_FALSE(seen.holds(place)) << "at latitude " << site.spot.latitude;
+			}
 		}
+		EXPECT_EQ(seen.mesh().validate(), "");
 	}
 	EXPECT_GT(looks, 100);
 	EXPECT_GT(samples, 2'000);
-	EXPECT_LT(worst, 0.5);
+	EXPECT_GT(unseen, 100);
 	EXPECT_GE(seenAgain, looks * 9 / 10);
-	// These houses are turned, so flat has the corners along walls that straightening takes out here.
-	EXPECT_LT(triangles, flatTriangles / 2);
-	std::printf(
-		"[seen ground] %d looks, %d samples; %.0f m2 seen, at most %.4f m2 (%.5f%%) more or less than flat; pieces %d, flat %d; "
-		"edges read %lld, flat %lld; lines cut %lld; triangles %zu, flat %zu; %d looks taken again found nothing\n",
-		looks,
-		samples,
-		squareMeters,
-		worst,
-		worstShare * 100.0,
-		roundPieces,
-		flatPieces,
-		static_cast<long long>(edgesRead),
-		static_cast<long long>(flatEdgesRead),
-		static_cast<long long>(linesCut),
-		triangles,
-		flatTriangles,
-		seenAgain
-	);
 }
 
 // Colonists look 2,000 times from the same three spots in a house, give or take 3 mm. Each look rounds the walls its own way,

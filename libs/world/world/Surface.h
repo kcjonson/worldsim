@@ -11,9 +11,7 @@
 
 namespace world {
 
-	/// Surface types for terrain rendering. Land surfaces are painted as isolines of
-	/// per-surface fields (SurfaceField, D16). Water is tile data only: the renderer
-	/// draws it from the terrain distance field (D10).
+	/// What the ground is at a place.
 	enum class Surface : uint8_t {
 		Grass,		 // 0 - Regular grassland (standard temperate grass)
 		Dirt,		 // 1 - Exposed dirt/mud
