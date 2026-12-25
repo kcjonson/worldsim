@@ -800,8 +800,9 @@ TEST_F(NavEndToEndTest, NoCornerReachesIntoADoorWhileAThirdWallIsMissing) {
 			const construction::WallSegment& wall = *cw.getSegment(segment);
 			standing.push_back({segment, frame.millimeters(cw.getVertex(wall.v0)->point), frame.millimeters(cw.getVertex(wall.v1)->point)});
 		}
+		vision::globe::WallGraphOutlines	  known;
 		const vision::globe::StructureOutline sight = vision::globe::structureOutline(
-			world::WorldGrid::active().planet(), frame.globe(), cw, standing, construction::openingGapsBySegment(cw, {.builtOnly = true}), construction::openingGapsBySegment(cw, {})
+			world::WorldGrid::active().planet(), frame.globe(), cw, standing, construction::openingGapsBySegment(cw, {.builtOnly = true}), construction::openingGapsBySegment(cw, {}), known
 		);
 		std::vector<std::array<Vec2i64, 2>> occluders;
 		for (const auto& graph : sight.graphs) {
