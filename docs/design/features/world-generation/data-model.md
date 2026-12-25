@@ -176,119 +176,30 @@ In addition to per-tile data, the world model stores global information:
 
 **Solution**: Sample the sphere at player's current location and apply blending at tile boundaries
 
-### Coordinate Mapping
+### Asking at a Place
 
-**Player Position in 2D** → **Coordinates on Sphere**
+A place on the ground is a point on the planet ([World coordinates](../../../technical/world-coordinates.md)), so the planet can be asked about it directly:
 
-**Conceptual Process**:
-1. Player has 2D coordinates (x, y) in game world
-2. Convert to spherical coordinates (latitude, longitude)
-3. Query sphere for tile at that position
-4. Retrieve tile data (elevation, biome, etc.)
-5. Check proximity to tile boundaries
-6. If near boundary, query neighbors and blend
-7. Use data to generate 2D terrain appearance
+1. The place gives the tile it is in
+2. That gives elevation, climate, and biome
+3. Near the line between two tiles, both have a say in the biome, and it blends
+4. The rest is detail made from the seed and the place
 
-**Example**:
-```
-Player at 2D position (1000, 500):
-  → Maps to spherical coordinates (35.2°N, 118.5°W)
-  → Finds Tile #52341 (Xeric Shrubland)
-  → Distance to nearest boundary: 12km (far from edge)
-  → Return: 100% Xeric Shrubland (no blending needed)
-```
-
-### Query Performance: Fast Path vs. Slow Path
-
-**Most Queries Are Trivial** (99%+ of cases):
-
-```
-Query position (x, y):
-  1. Get spherical tile → Tile #52341 (Xeric Shrubland)
-  2. Calculate distance to nearest boundary → 12km
-  3. Is distance > blend threshold (e.g., 500m)? YES
-  4. Return: 100% Shrubland (FAST PATH - no neighbor queries needed)
-```
-
-**Only Boundary Queries Need Blending** (<1% of cases):
-
-```
-Query position (x, y):
-  1. Get spherical tile → Tile #52341 (Xeric Shrubland)
-  2. Calculate distance to nearest boundary → 180m
-  3. Is distance > blend threshold (500m)? NO
-  4. Query neighboring tiles → Tile #52342 (Temperate Grassland)
-  5. Calculate blend based on distance → 70% Shrubland, 30% Grassland
-  6. Return: Blended percentages (SLOW PATH - requires neighbor queries)
-```
-
-**Performance Implications**:
-- **Spherical tile radius**: ~15km
-- **Blend distance**: ~500m at boundaries
-- **Pure region**: ~99.3% of tile area
-- **Blend region**: ~0.7% of tile area
-- **Result**: 99%+ of queries take fast path (no neighbor lookups)
+Most places are far from any line, and get one tile's answer.
 
 ### Chunk Loading and Optimization
 
-**Chunks as Loading Units**:
+The ground is made in **chunks**, about 512 m by 512 m, near whoever needs them: every colonist and animal, everything the player has built, and the camera. A chunk nobody needs is dropped, and comes back the same from the planet, the seed, and the place.
 
-The 2D game world is divided into **chunks** - fixed-size square regions that serve as the basic unit for loading, rendering, and simulation.
+- Only what play has changed needs keeping. A saved game stays small, and holds the whole planet
+- Two chunks agree exactly where they meet, so nothing shows that there are any
 
-**Chunk Size**: **512 × 512 tiles** (512m × 512m)
-- Each tile is ~1m across
-- Large enough to contain settlements and meaningful gameplay
-- Small enough to load/unload efficiently
-- Covers 2-4 screens at high resolution (5K display)
+**One planet**:
+- Walk east or west and you come back to where you started, sooner the nearer you are to a pole
+- Walk north and you reach the pole, go round the Polar Rock, and carry on down the other side
+- The planet has only so much ground, but far more than a colony will see
 
-**Why Chunks Matter**:
-- **Infinite world**: Load chunks on-demand as player explores
-- **Memory efficiency**: Only keep nearby chunks in memory
-- **Simulation granularity**: Distant chunks simulate less frequently
-- **Multiplayer**: Fixed chunk size ensures consistency across all players
-
-**Chunk Classification**:
-
-When a chunk is loaded, it's classified based on proximity to spherical tile boundaries:
-
-**Pure Chunks** (~64% of chunks):
-- Entire chunk is >500m from any spherical tile boundary
-- All 262,144 tiles have identical biome (100% same type)
-- **Major optimization**: Single biome for entire chunk, no per-tile blend calculations
-- **Tiny memory footprint**: ~200 bytes (just chunk-level data)
-
-**Boundary Chunks** (~36% of chunks):
-- Chunk crosses or is near a spherical tile boundary
-- Tiles have varying biome percentages (blending occurs)
-- **Requires**: Interpolation grid for biome blending
-- **Larger memory**: ~2-4 KB for biome interpolation data
-
-**Loading Strategy**:
-1. Player moves → calculate current chunk position
-2. Load 5×5 grid of chunks around player (2 chunks in each direction)
-3. Query 3D spherical world for each chunk position
-4. Classify chunks as pure or boundary based on distance to spherical boundaries
-5. Generate chunk data (fast for pure chunks, slower for boundary chunks)
-6. Unload chunks farther than 3-4 chunks away (with predictive loading in movement direction)
-
-**Terrain Modification and Sparse Storage**:
-
-Players can terraform (flatten ground, build foundations, construct roads). The chunk system supports this through **sparse tile storage**:
-
-- **Unmodified tiles**: Generated procedurally from 3D world + seed (deterministic, never saved)
-- **Modified tiles**: Only store the delta (what changed), not full tile data
-- **Save files**: Only contain modified chunks with sparse modification data
-- **Pristine chunks**: Can be evicted from memory and perfectly regenerated later
-
-**Result**: Tiny save files (only player changes), massive world (entire planet), deterministic generation (multiplayer compatibility)
-
-**Infinite World Experience**:
-- Chunks load on-demand from spherical data
-- Walking east/west: Eventually wrap around planet (return to start)
-- Walking north/south: Reach a pole, go round the Polar Rock, and carry on down the other side
-- World is finite (planet has limited surface area) but feels infinite due to scale
-
-**Technical Implementation**: See [Chunk Management System](/docs/technical/chunk-management-system.md) and [3D to 2D Sampling](/docs/technical/3d-to-2d-sampling.md) for complete technical design.
+**Technical Implementation**: [Chunk management](/docs/technical/chunk-management-system.md) and [From the planet's tiles to the ground](/docs/technical/3d-to-2d-sampling.md).
 
 ### Biome Blending at Boundaries
 
@@ -298,31 +209,28 @@ Tile A: Temperate Forest
 Tile B: Temperate Grassland (neighbor to A)
 ```
 
-**2D Sampling at Boundary**:
+**On the ground at the boundary**:
 ```
-Position 100m from boundary (inside Tile A):
-  → 100% Temperate Forest (pure, fast path)
-
 Position 400m from boundary (inside Tile A):
   → Distance 400m < blend threshold 500m
-  → Calculate blend: 80% Forest, 20% Grassland
+  → Blend: 90% Forest, 10% Grassland
 
 Position 200m from boundary (inside Tile A):
   → Distance 200m < blend threshold 500m
-  → Calculate blend: 60% Forest, 40% Grassland
+  → Blend: 70% Forest, 30% Grassland
 
 Position 0m (exactly at boundary):
   → Calculate blend: 50% Forest, 50% Grassland
 
 Position 200m from boundary (inside Tile B):
   → Distance 200m < blend threshold 500m
-  → Calculate blend: 40% Forest, 60% Grassland
+  → Blend: 30% Forest, 70% Grassland
 
 Position 600m from boundary (inside Tile B):
-  → 100% Temperate Grassland (pure, fast path)
+  → 100% Temperate Grassland
 ```
 
-**Blend Width**: Configurable (e.g., 500m, 1000m)
+**Blend Width**: 500m to each side today
 - Wider blend: More gradual ecotones, softer transitions
 - Narrower blend: Sharper boundaries, more distinct regions
 
@@ -332,8 +240,7 @@ Position 600m from boundary (inside Tile B):
 - Mountain → Alpine: Elevation-based (varies with slope)
 
 **2D Rendering**:
-- Use existing biome influence system to render blended tiles
-- Percentages come from sampling calculation
+- A biome's share, with slow waves over it, decides which one has the ground at each spot
 - Gradual ecotone (transition zone) between biomes
 - Matches real-world ecology (biomes don't have hard lines)
 
@@ -397,7 +304,7 @@ Position 600m from boundary (inside Tile B):
 
 **Example**: The ground at 89°N (near North Pole)
 - Tile data: Arctic tundra, -30°C, permanent ice
-- 2D game: Renders icy, barren landscape
+- The ground: an icy, barren landscape
 - A colonist who walks a lap round the pole is back quickly (the circle is small)
 
 ## World Wrapping
@@ -405,7 +312,7 @@ Position 600m from boundary (inside Tile B):
 **East-West Wrapping**:
 - Walking east continuously → eventually wrap around planet
 - Spherical longitude wraps: 179.9°E → 180° → -179.9°W → ... → 0° → back to start
-- 2D game: Seamless transition (player doesn't notice teleport)
+- There is no line to cross and nothing to teleport: the ground goes on round the planet
 
 **Over the Poles**:
 - Walking north → reach the North Pole (90°N), go round the Polar Rock, and carry on south down the other side
@@ -440,24 +347,7 @@ Position 600m from boundary (inside Tile B):
 - Reasonable for modern systems
 - Higher resolution = more data (linear growth)
 
-**Query Speed**:
-- Must quickly find tiles at given lat/lon → Spatial indexing (quadtree, grid, etc.)
-- Target: < 1ms to query tile data
-- **Fast path** (99% of queries): Single tile lookup + distance check
-- **Slow path** (1% of queries): Tile lookup + neighbor queries + blend calculation
-
-**Chunk Generation**:
-- Sample 3D spherical world at chunk position (5-8 queries per chunk)
-- Pure chunks: Very fast (~0.05ms - single biome, minimal sampling)
-- Boundary chunks: Moderate (~0.18ms - corner sampling + interpolation)
-- Typical 5×5 chunk grid: ~2ms total load time
-- Can pre-generate nearby chunks (predictive loading in movement direction)
-
-**Chunk Caching**:
-- Pristine chunks can be evicted from memory anytime (regenerate perfectly from seed)
-- Modified chunks must be serialized to save game before eviction
-- Typical memory: 5×5 grid = 5-100 KB (mostly pure chunks)
-- Efficient: Only player-modified data persists in save files
+**Asking and chunks**: the tile at a place is worked out, not searched for. [World coordinates](../../../technical/world-coordinates.md) section 13.1 has the budget for making a chunk.
 
 ## Procedural Detail Generation
 
@@ -484,53 +374,11 @@ Position 600m from boundary (inside Tile B):
 ```
 Spherical tile #52341: "Deciduous forest, 320m elevation"
 2D game when player visits:
-  - Samples noise at position (using seed + tile ID)
+  - Reads noise at the place (using the seed)
   - Places 50 trees based on noise pattern
   - Adds 20 bushes, 100 flowers
   - Creates small elevation variations (±5m)
   - If player returns later: same trees, same rocks (seed-based)
-```
-
-## World Data Access (Conceptual API)
-
-From a game design perspective, the 2D game needs these queries:
-
-**GetTileAtPosition(latitude, longitude)**:
-- Returns tile data for given coordinates
-- Includes elevation, biome, climate, etc.
-
-**GetTilesInBounds(north, south, east, west)**:
-- Returns all tiles within bounding box
-- Used for loading visible area
-
-**SampleBiomeAtPosition(lat, lon, blendDistance)**:
-- Returns biome percentages (with blending if near boundary)
-- **Fast path**: Returns 100% single biome if >blendDistance from edges
-- **Slow path**: Queries neighbors and calculates blend
-- Primary sampling function for 2D rendering
-
-**GetElevationAtPosition(lat, lon)**:
-- Returns interpolated elevation (between tiles if needed)
-- Used for smooth terrain
-
-**GetClimateAtPosition(lat, lon, season)**:
-- Returns temperature, precipitation for given location and season
-- Used for weather and gameplay effects
-
-**GetRiverAtPosition(lat, lon)**:
-- Returns river data if present (flow direction, size)
-- Used for rendering rivers
-
-**Example Usage**:
-```
-Player moves to new area:
-→ Game calls GetTilesInBounds(visible area)
-→ Receives 1-4 spherical tiles
-→ For each 2D tile in view:
-    → Call SampleBiomeAtPosition(tile center, blend=500m)
-    → Receives biome percentages (mostly 100% single biome, fast path)
-    → Render using biome influence system
-→ Result: Most tiles render instantly (pure), boundary tiles blend smoothly
 ```
 
 ## Example: Walking Across a Continent

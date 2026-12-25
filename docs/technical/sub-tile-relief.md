@@ -4,7 +4,7 @@
 **Created:** 2026-11-17
 **Epic:** Sub-tile relief that follows structure and erosion (see Specboard)
 **Part of:** [Chunk Height Map](./chunk-height-map.md), as its Layers 2 and 4.
-**Related:** [3d-to-2d-sampling.md](./3d-to-2d-sampling.md) (Elevation Sampling, Procedural Detail Generation), [planet-view-rendering.md](./planet-view-rendering.md) (detail page cache), `libs/worldgen/worldgen/sampling/PlanetSampler.h`, `libs/world/world/chunk/GeneratedWorldSampler.h`
+**Related:** [3d-to-2d-sampling.md](./3d-to-2d-sampling.md) (Height), [planet-view-rendering.md](./planet-view-rendering.md) (detail page cache)
 
 ## Problem
 
@@ -24,9 +24,9 @@ Detail strength is scaled by the planet's own processes: stretch and ridge ampli
 
 ## Where it runs
 
-One function in worldgen sampling (`PlanetSampler`) evaluates sub-tile elevation at a position; every consumer calls it (one path rule). It must be a pure function of position and seed so chunks agree across seams with nothing stored, matching RiverNetwork2D and PondNetwork2D.
+One function in worldgen evaluates sub-tile elevation at a position; every consumer calls it (one path rule). It must be a pure function of position and seed so chunks agree where they meet with nothing stored, as the rivers and ponds of `PlanetWater` do.
 
-First task is an audit: list every place sub-tile elevation is produced or consumed today (globe detail pages, chunk corners, mountain generator, river and pond placement) and confirm they can all move onto the one function.
+First task is an audit: list every place sub-tile elevation is produced or consumed today (globe detail pages, river and pond placement) and confirm they can all move onto the one function.
 
 ## Data needed from worldgen
 
