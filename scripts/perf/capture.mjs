@@ -11,6 +11,8 @@ import { firstSeconds, kSettleLimitMs, metresAlong, panGame, panSummary, setsOut
 
 export const kDefaultZooms = [20, 8, 3, 1.5, 0.75, 0.5, 0.25];
 export const kForeignMaxPct = 10;
+const kPanAnswerTimeoutMs = 30000;
+const kSlowAnswerMs = 1000;
 const kForeignSampleShare = 0.2; // void when more than this share of samples saw foreign load
 
 const kTestBaseTimeoutMs = 60000; // the verb commits 60 buildings and spawns their colonists in one frame
@@ -357,14 +359,23 @@ export async function capture({
 		if (pan) {
 			if (holding) await control('gpuhold&value=0');
 			holding = false;
-			const game = panGame(getJson, base);
+			// A jump across the map can hold the game for seconds. That is told, and doesn't end the run.
+			let slowestAnswerMs = 0;
+			const game = panGame(async (url) => {
+				const asked = Date.now();
+				const answer = await getJson(url, kPanAnswerTimeoutMs);
+				slowestAnswerMs = Math.max(slowestAnswerMs, Date.now() - asked);
+				return answer;
+			}, base);
 			for (const line of pan) {
 				let from = null;
 				let steering = null;
 				const scenario = await sampleScenario(line.name, {
 					count: line.seconds, intervalMs: 1000, prepareMs: kSettleLimitMs,
 					prepare: async () => {
+						slowestAnswerMs = 0;
 						await settleGround(game, line);
+						if (slowestAnswerMs > kSlowAnswerMs) log(`${line.name}: the game stood still for ${(slowestAnswerMs / 1000).toFixed(1)} s on the way to its start, which no line counts`);
 						sampler.read(); // the settling's load is not the pan's
 						await game.pan(setsOut(line));
 						await game.startRecording();
