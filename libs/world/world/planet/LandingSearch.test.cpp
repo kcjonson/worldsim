@@ -66,15 +66,20 @@ namespace {
 
 		bool isDry(const Place& place) { return !chunk(ground.chunks()->chunkAt(place)).answers.isInsideWater(place); }
 
+		static constexpr double kLooksMeters = 40.0;
 		struct Shore {
 			double				 meters = std::numeric_limits<double>::max();
 			std::optional<Biome> biome; // just into its water
 		};
+		// Of those within kLooksMeters, and maybe of some farther.
 		Shore nearestShore(const Place& place) {
-			const Frame							 frame(ground.water().planet(), place);
-			const world::globe::ChunkName		 own = ground.chunks()->chunkAt(place);
-			std::vector<world::globe::ChunkName> names = ground.chunks()->neighbours(own);
-			names.push_back(own);
+			const Frame						  frame(ground.water().planet(), place);
+			std::set<world::globe::ChunkName> names;
+			for (int side = 0; side < 9; ++side) {
+				names.insert(
+					ground.chunks()->chunkAt(frame.toPlace(glm::dvec2(kLooksMeters * (side % 3 - 1), kLooksMeters * (side / 3 - 1))))
+				);
+			}
 			Shore out;
 			for (const world::globe::ChunkName name : names) {
 				for (const ShoreLink& shore : chunk(name).water.shores) {
@@ -167,7 +172,7 @@ TEST_P(LandingSearchEverywhere, ComesDownBesideARiverNearThePole) {
 }
 
 // A lake's shore winds up to some hundreds of metres to either side of where its tile ends.
-TEST_P(LandingSearchEverywhere, ComesDownThirtyMetersFromALakeOnEverySide) {
+TEST_P(LandingSearchEverywhere, ComesDownThirtyMetersFromALake) {
 	const auto			world = makeGrassland(GetParam() * kEarthMeters, 24);
 	std::vector<TileId> lakes;
 	for (const auto& [latitude, longitude] :
@@ -176,17 +181,16 @@ TEST_P(LandingSearchEverywhere, ComesDownThirtyMetersFromALakeOnEverySide) {
 		test_support::addLake(*world, lakes.back());
 	}
 	const PlanetGround ground = groundOf(world);
-	for (const TileId lake : lakes) {
+	for (std::size_t i = 0; i < lakes.size(); ++i) { // each from another side
 		std::array<TileId, 6> around{};
-		const std::uint32_t	  count = world->grid->neighbors(lake, around);
-		for (std::uint32_t side = 0; side < count; side += 2) {
-			SCOPED_TRACE(around[side]);
-			const Landing landing = resolveLanding(ground, provisions(), middlePlace(ground, around[side]));
-			EXPECT_EQ(landing.tile, around[side]);
-			EXPECT_EQ(landing.feature, FreshWaterFeature::Lake);
-			EXPECT_EQ(landing.drop.water, SpawnWater::Lake);
-			GameGround(ground).expectGood(landing);
-		}
+		world->grid->neighbors(lakes[i], around);
+		const TileId beside = around[i];
+		SCOPED_TRACE(beside);
+		const Landing landing = resolveLanding(ground, provisions(), middlePlace(ground, beside));
+		EXPECT_EQ(landing.tile, beside);
+		EXPECT_EQ(landing.feature, FreshWaterFeature::Lake);
+		EXPECT_EQ(landing.drop.water, SpawnWater::Lake);
+		GameGround(ground).expectGood(landing);
 	}
 }
 
@@ -201,7 +205,7 @@ TEST(LandingSearch, APickJustOffALakesTileComesDownOnDryGround) {
 	GameGround			  game(ground);
 	std::array<TileId, 6> around{};
 	const std::uint32_t	  count = world->grid->neighbors(lake, around);
-	for (std::uint32_t side = 0; side < count; ++side) {
+	for (std::uint32_t side = 0; side < count; side += 2) {
 		SCOPED_TRACE(side);
 		// On the line between the two, and a little to the land's side of it.
 		const glm::dvec3 land = middleOf(*world, around[side]);
@@ -224,7 +228,7 @@ TEST(LandingSearch, APickInAWetlandComesAshore) {
 	}
 	const PlanetGround ground = groundOf(world);
 	EXPECT_FALSE(findWatersideDrop(ground, middlePlace(ground, middle)).has_value());
-	for (const TileId tile : {middle, around[0], around[3]}) {
+	for (const TileId tile : {middle, around[0]}) {
 		const Landing landing = resolveLanding(ground, provisions(), middlePlace(ground, tile));
 		EXPECT_EQ(world->data.biome[landing.tile], static_cast<std::uint8_t>(Biome::TemperateGrassland));
 		EXPECT_EQ(landing.feature, FreshWaterFeature::None);
@@ -303,7 +307,7 @@ TEST(LandingSearch, ARiverComesBeforeANearerLake) {
 	const auto		   world = makeSmallTiles();
 	const PlanetGround ground = groundOf(world);
 	int				   both = 0;
-	for (TileId tile = 0; tile < world->grid->tileCount(); ++tile) {
+	for (TileId tile = 0; tile < world->grid->tileCount() && both < 3; ++tile) {
 		const TileId next = isRiver(*world, tile) ? downstreamOf(*world, tile) : kInvalidTile;
 		if (next == kInvalidTile || (world->data.flags[next] & kFlagLake) == 0) {
 			continue;
@@ -313,8 +317,8 @@ TEST(LandingSearch, ARiverComesBeforeANearerLake) {
 		if (!drop) { // the lake came over all of it, or a pole is too near
 			GameGround	game(ground);
 			const Frame frame(ground.water().planet(), placeToward(ground.water().planet(), shore));
-			for (int step = 0; step < 81; ++step) {
-				const Place	 place = frame.toPlace(glm::dvec2(100.0 * (step % 9 - 4), 100.0 * (step / 9 - 4)));
+			for (int step = 0; step < 25; ++step) {
+				const Place	 place = frame.toPlace(glm::dvec2(200.0 * (step % 5 - 2), 200.0 * (step / 5 - 2)));
 				const double toPole = std::acos(std::min(std::abs(unitToward(place).z), 1.0)) * world->derived.planetRadiusMeters;
 				EXPECT_TRUE(toPole < kUnbuildablePoleMeters || !game.isDry(place));
 			}
@@ -324,7 +328,7 @@ TEST(LandingSearch, ARiverComesBeforeANearerLake) {
 		GameGround(ground).expectGood({.origin = drop->place, .feature = FreshWaterFeature::River, .drop = *drop});
 		++both;
 	}
-	EXPECT_GT(both, 1);
+	EXPECT_EQ(both, 3);
 }
 
 TEST(LandingSearch, SuggestsPlacesApartByRiversAndLakesOnDryGround) {

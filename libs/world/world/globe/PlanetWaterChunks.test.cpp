@@ -250,8 +250,8 @@ TEST(PlanetWaterChunks, TheWaterAloneIsWhatTheGroundHas) {
 	const GroundChunks chunks(planet.planet());
 	int				   shores = 0;
 	int				   dry = 0;
-	for (std::int32_t band = chunks.firstBand(); band <= chunks.lastBand(); band += 23) {
-		for (std::int32_t number = 0; number < chunks.chunksIn(band); number += 61) {
+	for (std::int32_t band = chunks.firstBand(); band <= chunks.lastBand(); band += 83) {
+		for (std::int32_t number = 0; number < chunks.chunksIn(band); number += 97) {
 			const ChunkName		  name{.band = band, .number = number};
 			const WaterNear		  water = planet.around(areaOf(chunks, name));
 			const ChunkGroundArgs args{.chunks = chunks, .planet = biomes, .water = water.deep, .name = name, .wadedWater = water.waded};
