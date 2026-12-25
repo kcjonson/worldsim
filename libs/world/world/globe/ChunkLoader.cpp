@@ -210,9 +210,7 @@ namespace world::globe {
 		takeFinished();
 		startMore();
 		if (!spent.empty()) {
-			static_cast<void>(workers.submit<bool>(ChunkJobPriority::Hold, [grounds = std::exchange(spent, {})] {
-				return !grounds.empty();
-			}));
+			workers.freeLater(std::make_shared<decltype(spent)>(std::exchange(spent, {})));
 		}
 		return std::exchange(news, {});
 	}

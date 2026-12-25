@@ -311,7 +311,7 @@ TEST_F(AsyncChunkProcessorTests, TheFinishedPlacementOfADroppedChunkIsNeverPubli
 	EXPECT_FALSE(world.isPlaced());
 }
 
-// A chunk's things are freed on a worker when it goes: the thread that drops it only queues that.
+// The thread that drops a chunk frees nothing itself, and its things go in the job that frees its ground.
 TEST_F(AsyncChunkProcessorTests, ADroppedChunksThingsAreFreedOnAWorker) {
 	AsyncChunkProcessor processor(world.with(*executor));
 	ASSERT_TRUE(placeAndWait(processor, world));
@@ -328,7 +328,7 @@ TEST_F(AsyncChunkProcessorTests, ADroppedChunksThingsAreFreedOnAWorker) {
 	const std::size_t queued = world.keeper.jobs().queuedCount();
 	processor.update();
 	EXPECT_EQ(executor->getChunkIndex(world.chunk), nullptr);
-	EXPECT_EQ(world.keeper.jobs().queuedCount(), queued + 1);
+	EXPECT_EQ(world.keeper.jobs().queuedCount(), queued);
 	release.set_value();
 	held.wait();
 }

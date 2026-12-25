@@ -1,6 +1,7 @@
 #include "ChunkJobs.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace world {
 
@@ -69,6 +70,35 @@ namespace world {
 		}
 		state.dropWork();
 		return true;
+	}
+
+	void ChunkJobs::freeLater(std::shared_ptr<void> things) {
+		{
+			const std::lock_guard lock(spentMutex);
+			spent.push_back(std::move(things));
+			if (std::exchange(isFreeing, true)) {
+				return;
+			}
+		}
+		static_cast<void>(submit<bool>(ChunkJobPriority::Hold, [this] {
+			freeSpent();
+			return true;
+		}));
+	}
+
+	void ChunkJobs::freeSpent() {
+		for (;;) {
+			std::vector<std::shared_ptr<void>> freeing;
+			{
+				const std::lock_guard lock(spentMutex);
+				freeing.swap(spent);
+				if (freeing.empty()) {
+					isFreeing = false;
+					return;
+				}
+			}
+			freeing.clear();
+		}
 	}
 
 	void ChunkJobs::workLoop() {
