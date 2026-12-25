@@ -7,8 +7,10 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <future>
 #include <iterator>
 #include <map>
 #include <mutex>
@@ -378,6 +380,31 @@ TEST_P(ChunkLoaderTests, ASteadyPanHoldsTheNeighboursAndNoTrail) {
 }
 
 // Counted, as time says little on a busy machine. The room between taking and keeping is 500 m, and an eighth of it a look.
+// What can show is worked out from the borders, those of chunks nobody has looked at yet among them. Another thread reads
+// them here, so that a hold that keeps them locked meanwhile fails and doesn't hang.
+TEST_F(ChunkLineTests, WhatIsWantedMayBeAskedOfTheBorders) {
+	const Frame					   frame(planet, spots(planet).back());
+	std::vector<std::future<void>> readings; // these wait for their threads as they go, which is after the hold has let go
+	bool						   isLocked = false;
+	bool						   isAnyNew = false;
+	const auto					   wants = [&](ChunkName name) {
+		if (!isLocked) {
+			const std::int64_t workedOutBefore = loader.bordersWorkedOut();
+			readings.push_back(std::async(std::launch::async, [this, name] { static_cast<void>(loader.boxOf(name)); }));
+			isLocked = readings.back().wait_for(std::chrono::seconds(10)) != std::future_status::ready;
+			isAnyNew = isAnyNew || loader.bordersWorkedOut() > workedOutBefore;
+		}
+		return false;
+	};
+	GroundAsk  ask{.kind = HoldKind::View, .outline = viewAt(frame, 0.0), .takeMeters = 60.0, .keepMeters = 1500.0, .withNeighbours = true};
+	const auto view = loader.hold(ask);
+	ask.outline = viewAt(frame, 1300.0);
+	ask.wants = wants;
+	loader.move(view, ask);
+	EXPECT_FALSE(isLocked);
+	EXPECT_TRUE(isAnyNew) << "one that nobody had looked at";
+}
+
 TEST_P(ChunkLoaderTests, AFastPanLooksSeldomAndWorksOutEachBorderOnce) {
 	constexpr double kSpeed = 800.0;
 	constexpr double kFrameSeconds = 1.0 / 60.0;
