@@ -105,8 +105,8 @@ namespace {
 			while (slide != 0.0 && overlap(rightRing(apart))) {
 				apart += 0.5;
 			}
-			const CommitResult left = world.commitFoundation(construction::test::landingFrame(), leftRing, "Wood");
-			const CommitResult right = world.commitFoundation(construction::test::landingFrame(), rightRing(apart), "Wood");
+			const CommitResult left = world.commitFoundation(construction::test::drawing::landingFrame(), leftRing, "Wood");
+			const CommitResult right = world.commitFoundation(construction::test::drawing::landingFrame(), rightRing(apart), "Wood");
 			ASSERT_TRUE(left.ok());
 			ASSERT_TRUE(right.ok());
 			first = left.id;
@@ -151,13 +151,13 @@ namespace {
 		// Commits a wall after the validator accepts it (every wall counted, blueprints too), then builds it.
 		// Returns the validator's verdict; a refused wall is not committed.
 		ValidationCode wall(const std::array<Vec2i64, 2>& ends, const std::string& preset, FoundationId host, bool build = true) {
-			const ConstructionValidator	   validator(ConstructionRegistry::Get().constraints(), world, construction::test::landingFrame());
+			const ConstructionValidator	   validator(ConstructionRegistry::Get().constraints(), world, construction::test::drawing::landingFrame());
 			const assets::ThicknessPreset* thickness = ConstructionRegistry::Get().getThicknessPreset("Wood", preset);
 			const ValidationResult		   verdict = validator.validateWallSegment(ends[0], ends[1], *thickness, host);
 			if (!verdict.ok()) {
 				return verdict.code;
 			}
-			const SegmentCommitResult result = world.commitSegment(construction::test::landingFrame(), ends[0], ends[1], "Wood", preset, host, world.version());
+			const SegmentCommitResult result = world.commitSegment(construction::test::drawing::landingFrame(), ends[0], ends[1], "Wood", preset, host, world.version());
 			EXPECT_TRUE(result.ok());
 			if (build) {
 				for (const SegmentId id : result.createdSegments) {
@@ -187,8 +187,8 @@ namespace {
 		}
 
 		SegmentId between(const Vec2i64& from, const Vec2i64& to) const {
-			const VertexId start = world.vertexAt(construction::test::at(from));
-			const VertexId end = world.vertexAt(construction::test::at(to));
+			const VertexId start = world.vertexAt(construction::test::drawing::at(from));
+			const VertexId end = world.vertexAt(construction::test::drawing::at(to));
 			for (const SegmentId id : world.segmentsOfVertex(start)) {
 				const WallSegment* segment = world.getSegment(id);
 				if ((segment->v0 == start && segment->v1 == end) || (segment->v0 == end && segment->v1 == start)) {
@@ -201,7 +201,7 @@ namespace {
 
 		// Every closure's fill is convex, counter-clockwise, and reaches into both walls' bands.
 		void expectFillsJoinTheirWalls() const {
-			for (const SeamClosure& closure : seamClosures(world, construction::piecesInReach(world, construction::test::landingFrame()), SeamWalls::Built)) {
+			for (const SeamClosure& closure : seamClosures(world, construction::piecesInReach(world, construction::test::drawing::landingFrame()), SeamWalls::Built)) {
 				ASSERT_GE(closure.fill.size(), 3U);
 				for (std::size_t corner = 0; corner < closure.fill.size(); ++corner) {
 					EXPECT_EQ(
@@ -246,7 +246,7 @@ namespace {
 	TEST_F(SeamClosureTest, ThreeWallsEachSideOfTheSeamMakeOneRoom) {
 		layPair({});
 		wallPair("Standard", Walled::ThreeSides, "Standard", Walled::ThreeSides, false);
-		const std::vector<SeamClosure> closures = seamClosures(world, construction::piecesInReach(world, construction::test::landingFrame()), SeamWalls::Built);
+		const std::vector<SeamClosure> closures = seamClosures(world, construction::piecesInReach(world, construction::test::drawing::landingFrame()), SeamWalls::Built);
 		ASSERT_EQ(closures.size(), 2U);
 		for (const SeamClosure& closure : closures) {
 			EXPECT_EQ(closure.shape, SeamClosureShape::EndToEnd);
@@ -257,7 +257,7 @@ namespace {
 		ASSERT_EQ(rooms.size(), 1U);
 		EXPECT_EQ(rooms.front().boundingSegmentIds.size(), 6U) << "the six walls, and no link";
 		expectFillsJoinTheirWalls();
-		EXPECT_TRUE(seamState(world, construction::piecesInReach(world, construction::test::landingFrame()), SeamWalls::Built, ConstructionRegistry::Get().constraints().minParallelClearanceMm).unclosed.empty());
+		EXPECT_TRUE(seamState(world, construction::piecesInReach(world, construction::test::drawing::landingFrame()), SeamWalls::Built, ConstructionRegistry::Get().constraints().minParallelClearanceMm).unclosed.empty());
 	}
 
 	// A walled whole and B on three sides: B's ends, level with A's corners, close end to end with A's walls in line
@@ -265,7 +265,7 @@ namespace {
 	TEST_F(SeamClosureTest, ANeighboursWallClosesTheRoomItsWallEndsMeet) {
 		layPair({});
 		wallPair("Standard", Walled::FourSides, "Standard", Walled::ThreeSides, true);
-		const std::vector<SeamClosure> closures = seamClosures(world, construction::piecesInReach(world, construction::test::landingFrame()), SeamWalls::Built);
+		const std::vector<SeamClosure> closures = seamClosures(world, construction::piecesInReach(world, construction::test::drawing::landingFrame()), SeamWalls::Built);
 		ASSERT_EQ(closures.size(), 2U);
 		for (const SeamClosure& closure : closures) {
 			EXPECT_EQ(closure.links.size(), 1U);
@@ -278,7 +278,7 @@ namespace {
 	TEST_F(SeamClosureTest, WallsBackToBackAcrossTheSeamCloseTheSlotBetweenThem) {
 		layPair({});
 		wallPair("Standard", Walled::FourSides, "Standard", Walled::FourSides, false);
-		const std::vector<SeamClosure> closures = seamClosures(world, construction::piecesInReach(world, construction::test::landingFrame()), SeamWalls::Built);
+		const std::vector<SeamClosure> closures = seamClosures(world, construction::piecesInReach(world, construction::test::drawing::landingFrame()), SeamWalls::Built);
 		ASSERT_EQ(closures.size(), 1U);
 		EXPECT_EQ(closures.front().shape, SeamClosureShape::BackToBack);
 		EXPECT_EQ(closures.front().links.size(), 2U) << "a cap across each end of the slot";
@@ -297,7 +297,7 @@ namespace {
 			const std::array<Vec2i64, 4> leftCorner = flushCorners(false, "Standard");
 			const std::array<Vec2i64, 4> rightCorner = flushCorners(true, "Standard");
 			{
-				const ConstructionValidator validator(ConstructionRegistry::Get().constraints(), world, construction::test::landingFrame());
+				const ConstructionValidator validator(ConstructionRegistry::Get().constraints(), world, construction::test::drawing::landingFrame());
 				for (const SegmentId seamWall : {between(leftCorner[2], leftCorner[1]), between(rightCorner[3], rightCorner[0])}) {
 					EXPECT_EQ(validator.validateOpening(seamWall, 0.5F, type, "Wood", "Regular").code, ValidationCode::OpeningOntoWall);
 				}
@@ -326,13 +326,13 @@ namespace {
 	TEST_F(SeamClosureTest, AnExtensionIsNoSeam) {
 		const Frame		   frame;
 		const CommitResult target =
-			world.commitFoundation(construction::test::landingFrame(), {frame.at(0, 0), frame.at(kSide, 0), frame.at(kSide, kSide), frame.at(0, kSide)}, "Wood");
+			world.commitFoundation(construction::test::drawing::landingFrame(), {frame.at(0, 0), frame.at(kSide, 0), frame.at(kSide, kSide), frame.at(0, kSide)}, "Wood");
 		ASSERT_TRUE(target.ok());
 		world.setState(target.id, FoundationState::Built);
 		const CommitResult extension = world.commitExtension(
-			target.id, construction::test::landingFrame(), {frame.at(kSide, 0), frame.at(2 * kSide, 0), frame.at(2 * kSide, kSide), frame.at(kSide, kSide)});
+			target.id, construction::test::drawing::landingFrame(), {frame.at(kSide, 0), frame.at(2 * kSide, 0), frame.at(2 * kSide, kSide), frame.at(kSide, kSide)});
 		ASSERT_TRUE(extension.ok());
-		EXPECT_FALSE(areSeamPartners(construction::test::landingFrame(), world, *world.get(target.id), *world.get(extension.id)));
+		EXPECT_FALSE(areSeamPartners(construction::test::drawing::landingFrame(), world, *world.get(target.id), *world.get(extension.id)));
 		first = target.id;
 		second = extension.id;
 		pairFrame = frame;
@@ -341,7 +341,7 @@ namespace {
 		}
 		world.setState(extension.id, FoundationState::Built);
 		ASSERT_EQ(world.mergeTouching({}).floors.size(), 1U);
-		EXPECT_TRUE(seamClosures(world, construction::piecesInReach(world, construction::test::landingFrame()), SeamWalls::Every).empty());
+		EXPECT_TRUE(seamClosures(world, construction::piecesInReach(world, construction::test::drawing::landingFrame()), SeamWalls::Every).empty());
 	}
 
 	// Demolishing the two walls of a closure, in either order, leaves the closures and rooms of the walls that remain:
@@ -358,14 +358,14 @@ namespace {
 			const std::array<Vec2i64, 2>				rightTop{rightCorner[2], rightCorner[3]};
 			const std::array<std::array<Vec2i64, 2>, 2> order = rightFirst ? std::array{rightTop, leftTop} : std::array{leftTop, rightTop};
 			world.removeSegment(between(order[0][0], order[0][1]));
-			EXPECT_EQ(seamClosures(world, construction::piecesInReach(world, construction::test::landingFrame()), SeamWalls::Built).size(), 1U) << "the bottom closure alone";
+			EXPECT_EQ(seamClosures(world, construction::piecesInReach(world, construction::test::drawing::landingFrame()), SeamWalls::Built).size(), 1U) << "the bottom closure alone";
 			EXPECT_TRUE(detectRooms(world).empty());
 			world.removeSegment(between(order[1][0], order[1][1]));
-			EXPECT_EQ(seamClosures(world, construction::piecesInReach(world, construction::test::landingFrame()), SeamWalls::Built).size(), 1U);
+			EXPECT_EQ(seamClosures(world, construction::piecesInReach(world, construction::test::drawing::landingFrame()), SeamWalls::Built).size(), 1U);
 			EXPECT_TRUE(detectRooms(world).empty());
 			ASSERT_EQ(wall(order[1], "Standard", rightFirst ? first : second), ValidationCode::Ok);
 			ASSERT_EQ(wall(order[0], "Standard", rightFirst ? second : first), ValidationCode::Ok);
-			EXPECT_EQ(seamClosures(world, construction::piecesInReach(world, construction::test::landingFrame()), SeamWalls::Built).size(), 2U);
+			EXPECT_EQ(seamClosures(world, construction::piecesInReach(world, construction::test::drawing::landingFrame()), SeamWalls::Built).size(), 2U);
 			EXPECT_EQ(detectRooms(world).size(), 1U);
 		}
 	}
@@ -378,13 +378,13 @@ namespace {
 		const std::array<Vec2i64, 4> rightCorner = flushCorners(true, "Standard");
 		world.removeSegment(between(rightCorner[2], rightCorner[3]));
 		const Vec2i64 shortEnd = pairFrame.at(kSide + 300.0, kSide - 102.0);
-		ASSERT_TRUE(world.commitSegment(construction::test::landingFrame(), rightCorner[2], shortEnd, "Wood", "Standard", second, world.version()).ok());
+		ASSERT_TRUE(world.commitSegment(construction::test::drawing::landingFrame(), rightCorner[2], shortEnd, "Wood", "Standard", second, world.version()).ok());
 		const std::int64_t clearance = ConstructionRegistry::Get().constraints().minParallelClearanceMm;
-		ASSERT_EQ(seamState(world, construction::piecesInReach(world, construction::test::landingFrame()), SeamWalls::Every, clearance).unclosed.size(), 1U);
+		ASSERT_EQ(seamState(world, construction::piecesInReach(world, construction::test::drawing::landingFrame()), SeamWalls::Every, clearance).unclosed.size(), 1U);
 		EXPECT_EQ(
 			wall({pairFrame.at(kSide + 2000.0, 102.0), pairFrame.at(kSide + 2000.0, kSide - 102.0)}, "Standard", second), ValidationCode::Ok
 		) << "a partition from B's bottom wall to its short top wall";
-		EXPECT_EQ(seamState(world, construction::piecesInReach(world, construction::test::landingFrame()), SeamWalls::Every, clearance).unclosed.size(), 1U) << "the same pair, by its new segment";
+		EXPECT_EQ(seamState(world, construction::piecesInReach(world, construction::test::drawing::landingFrame()), SeamWalls::Every, clearance).unclosed.size(), 1U) << "the same pair, by its new segment";
 	}
 
 	// Cutting part of B's floor away keeps the closures while the two foundations still meet, and drops them once a
@@ -395,9 +395,9 @@ namespace {
 			world = ConstructionWorld{};
 			const Frame		   frame;
 			const CommitResult left =
-				world.commitFoundation(construction::test::landingFrame(), {frame.at(0, 0), frame.at(kSide, 0), frame.at(kSide, kSide), frame.at(0, kSide)}, "Wood");
+				world.commitFoundation(construction::test::drawing::landingFrame(), {frame.at(0, 0), frame.at(kSide, 0), frame.at(kSide, kSide), frame.at(0, kSide)}, "Wood");
 			const CommitResult right = world.commitFoundation(
-				construction::test::landingFrame(),
+				construction::test::drawing::landingFrame(),
 				{frame.at(kSide, 0), frame.at(3 * kSide, 0), frame.at(3 * kSide, kSide), frame.at(kSide, kSide)}, "Wood"
 			);
 			ASSERT_TRUE(left.ok() && right.ok());
@@ -417,18 +417,18 @@ namespace {
 			for (const auto& ends : uOpenToTheSeam) {
 				ASSERT_EQ(wall(ends, "Standard", second), ValidationCode::Ok);
 			}
-			ASSERT_EQ(seamClosures(world, construction::piecesInReach(world, construction::test::landingFrame()), SeamWalls::Built).size(), 2U);
+			ASSERT_EQ(seamClosures(world, construction::piecesInReach(world, construction::test::drawing::landingFrame()), SeamWalls::Built).size(), 2U);
 			const double		 from = alongTheSeam ? kSide : 2 * kSide;
 			const double		 to = alongTheSeam ? kSide + 50.0 : 3 * kSide;
 			const geometry::Ring piece{frame.at(from, 0), frame.at(to, 0), frame.at(to, kSide), frame.at(from, kSide)};
 			const geometry::Ring outline =
 				alongTheSeam ? geometry::Ring{frame.at(to, 0), frame.at(3 * kSide, 0), frame.at(3 * kSide, kSide), frame.at(to, kSide)}
 							 : geometry::Ring{frame.at(kSide, 0), frame.at(from, 0), frame.at(from, kSide), frame.at(kSide, kSide)};
-			const RemovalCommitResult removal = world.commitRemoval(second, construction::test::landingFrame(), piece, outline);
+			const RemovalCommitResult removal = world.commitRemoval(second, construction::test::drawing::landingFrame(), piece, outline);
 			ASSERT_TRUE(removal.ok());
 			ASSERT_EQ(world.completeRemoval(removal.id), CommitStatus::Ok);
-			EXPECT_EQ(areSeamPartners(construction::test::landingFrame(), world, *world.get(first), *world.get(second)), !alongTheSeam);
-			EXPECT_EQ(seamClosures(world, construction::piecesInReach(world, construction::test::landingFrame()), SeamWalls::Built).size(), alongTheSeam ? 0U : 2U);
+			EXPECT_EQ(areSeamPartners(construction::test::drawing::landingFrame(), world, *world.get(first), *world.get(second)), !alongTheSeam);
+			EXPECT_EQ(seamClosures(world, construction::piecesInReach(world, construction::test::drawing::landingFrame()), SeamWalls::Built).size(), alongTheSeam ? 0U : 2U);
 		}
 	}
 
@@ -439,9 +439,9 @@ namespace {
 		for (const bool squareFirst : {false, true}) {
 			world = ConstructionWorld{};
 			const CommitResult shape =
-				world.commitFoundation(construction::test::landingFrame(), geometry::Ring{{0, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}, {4000, 8000}, {0, 8000}}, "Wood");
+				world.commitFoundation(construction::test::drawing::landingFrame(), geometry::Ring{{0, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}, {4000, 8000}, {0, 8000}}, "Wood");
 			const CommitResult notch =
-				world.commitFoundation(construction::test::landingFrame(), geometry::Ring{{4000, 4000}, {8000, 4000}, {8000, 8000}, {4000, 8000}}, "Wood");
+				world.commitFoundation(construction::test::drawing::landingFrame(), geometry::Ring{{4000, 4000}, {8000, 4000}, {8000, 8000}, {4000, 8000}}, "Wood");
 			ASSERT_TRUE(shape.ok() && notch.ok());
 			const std::vector<std::array<Vec2i64, 2>> lWalls{
 				{{{102, 102}, {7898, 102}}},
@@ -470,7 +470,7 @@ namespace {
 				wallAll(squareWalls, notch.id);
 			}
 			EXPECT_EQ(detectRooms(world).size(), 2U);
-			EXPECT_EQ(seamClosures(world, construction::piecesInReach(world, construction::test::landingFrame()), SeamWalls::Built).size(), 2U) << "back to back along each edge of the notch";
+			EXPECT_EQ(seamClosures(world, construction::piecesInReach(world, construction::test::drawing::landingFrame()), SeamWalls::Built).size(), 2U) << "back to back along each edge of the notch";
 			expectFillsJoinTheirWalls();
 		}
 	}
@@ -505,7 +505,7 @@ namespace {
 						layPair({.degrees = degrees});
 						wallPair(leftPreset, layout.left, rightPreset, layout.right, rightFirst);
 						EXPECT_EQ(detectRooms(world).size(), layout.rooms);
-						EXPECT_TRUE(seamState(world, construction::piecesInReach(world, construction::test::landingFrame()), SeamWalls::Built, ConstructionRegistry::Get().constraints().minParallelClearanceMm)
+						EXPECT_TRUE(seamState(world, construction::piecesInReach(world, construction::test::drawing::landingFrame()), SeamWalls::Built, ConstructionRegistry::Get().constraints().minParallelClearanceMm)
 										.unclosed.empty());
 						expectFillsJoinTheirWalls();
 					}
@@ -818,11 +818,11 @@ namespace {
 				if (HasFatalFailure()) {
 					return;
 				}
-				const std::vector<SeamClosure> closures = seamClosures(world, construction::piecesInReach(world, construction::test::landingFrame()), SeamWalls::Built);
+				const std::vector<SeamClosure> closures = seamClosures(world, construction::piecesInReach(world, construction::test::drawing::landingFrame()), SeamWalls::Built);
 				const SegmentId				   seamWall = seamWallOf(layout);
 				const bool					   level = std::string(layout.walledPreset) == layout.openPreset && layout.slide == 0.0;
 				for (const Vec2i64& freePoint : freeEndsOf(layout)) {
-					const VertexId freeEnd = world.vertexAt(construction::test::at(freePoint));
+					const VertexId freeEnd = world.vertexAt(construction::test::drawing::at(freePoint));
 					const auto	   closure = std::ranges::find_if(closures, [&](const SeamClosure& each) {
 						return each.end == freeEnd && each.shape != SeamClosureShape::CornerToCorner;
 					});
@@ -889,7 +889,7 @@ namespace {
 				};
 				ASSERT_EQ(wall(angled, "Standard", first), ValidationCode::Ok);
 				ASSERT_EQ(wall(straight, "Standard", second), ValidationCode::Ok);
-				const std::vector<SeamClosure> closures = seamClosures(world, construction::piecesInReach(world, construction::test::landingFrame()), SeamWalls::Built);
+				const std::vector<SeamClosure> closures = seamClosures(world, construction::piecesInReach(world, construction::test::drawing::landingFrame()), SeamWalls::Built);
 				ASSERT_EQ(closures.size(), 1U);
 				EXPECT_EQ(closures.front().shape, SeamClosureShape::EndToEnd);
 				EXPECT_EQ(closures.front().partner, between(angled[0], angled[1]));
@@ -903,7 +903,7 @@ namespace {
 	  protected:
 		FoundationId square(double x, double y, double width, double height) {
 			const CommitResult result = world.commitFoundation(
-				construction::test::landingFrame(),
+				construction::test::drawing::landingFrame(),
 				{Vec2i64{std::llround(x * 1000), std::llround(y * 1000)},
 				 Vec2i64{std::llround((x + width) * 1000), std::llround(y * 1000)},
 				 Vec2i64{std::llround((x + width) * 1000), std::llround((y + height) * 1000)},
@@ -930,7 +930,7 @@ namespace {
 					std::llround(static_cast<double>(to.y) - static_cast<double>(direction.y) * static_cast<double>(shortMm) / length)
 				};
 			}
-			const SegmentCommitResult result = world.commitSegment(construction::test::landingFrame(), from, to, "Wood", preset, host, world.version());
+			const SegmentCommitResult result = world.commitSegment(construction::test::drawing::landingFrame(), from, to, "Wood", preset, host, world.version());
 			ASSERT_TRUE(result.ok());
 			for (const SegmentId id : result.createdSegments) {
 				world.setSegmentState(id, FoundationState::Built);
@@ -948,7 +948,7 @@ namespace {
 			int holding = 0;
 			for (const RoomFace& room : detectRooms(world)) {
 				const auto inside = [&room](const Vec2i64& point) {
-					return pointInRoom(room.frame.millimeters(construction::test::at(point)), room.ring, room.holes) == geometry::PointInPolygon::Inside;
+					return pointInRoom(room.frame.millimeters(construction::test::drawing::at(point)), room.ring, room.holes) == geometry::PointInPolygon::Inside;
 				};
 				if (std::ranges::all_of(points, inside)) {
 					++holding;
@@ -1054,9 +1054,9 @@ namespace {
 			EXPECT_EQ(closure.stands().front().outward.x > 0.0F, aLast) << "toward the neighbour";
 			const glm::vec2 inClosing = aLast ? glm::vec2{2.0F, 2.0F} : glm::vec2{6.0F, 2.0F};
 			const glm::vec2 inOpen = aLast ? glm::vec2{6.0F, 2.0F} : glm::vec2{2.0F, 2.0F};
-			EXPECT_TRUE(closure.shutsIn(ecs::test::kLanding + inClosing));
-			EXPECT_FALSE(closure.shutsIn(ecs::test::kLanding + inOpen));
-			EXPECT_TRUE(closure.stands().front().onSide(ecs::test::kLanding + inOpen));
+			EXPECT_TRUE(closure.shutsIn(construction::test::drawing::landingFrame().origin() + inClosing));
+			EXPECT_FALSE(closure.shutsIn(construction::test::drawing::landingFrame().origin() + inOpen));
+			EXPECT_TRUE(closure.stands().front().onSide(construction::test::drawing::landingFrame().origin() + inOpen));
 		}
 	}
 
@@ -1071,10 +1071,10 @@ namespace {
 			flushWall(a, 1);
 			const std::int64_t		  inset = halfOf("Standard") + 2 + further;
 			const SegmentCommitResult result =
-				world.commitSegment(construction::test::landingFrame(), {3000 + inset, 2000}, {3000 + inset, 1000}, "Wood", "Standard", b, world.version());
+				world.commitSegment(construction::test::drawing::landingFrame(), {3000 + inset, 2000}, {3000 + inset, 1000}, "Wood", "Standard", b, world.version());
 			ASSERT_TRUE(result.ok());
 			world.setSegmentState(result.id, FoundationState::Built);
-			const std::vector<SeamClosure> closures = seamClosures(world, construction::piecesInReach(world, construction::test::landingFrame()), SeamWalls::Built);
+			const std::vector<SeamClosure> closures = seamClosures(world, construction::piecesInReach(world, construction::test::drawing::landingFrame()), SeamWalls::Built);
 			const bool					   backToBack =
 				std::ranges::any_of(closures, [](const SeamClosure& closure) { return closure.shape == SeamClosureShape::BackToBack; });
 			EXPECT_EQ(backToBack, further <= kSeamSlackMm);
@@ -1096,7 +1096,7 @@ namespace {
 		flushWall(southEast, 0, 0, "Light");
 		ASSERT_GE(
 			std::ranges::count_if(
-				seamClosures(world, construction::piecesInReach(world, construction::test::landingFrame()), SeamWalls::Built),
+				seamClosures(world, construction::piecesInReach(world, construction::test::drawing::landingFrame()), SeamWalls::Built),
 				[](const SeamClosure& closure) { return closure.shape == SeamClosureShape::CornerToCorner; }
 			),
 			2
@@ -1141,7 +1141,7 @@ namespace {
 			});
 			ASSERT_NE(host, world.foundations().end());
 			const SegmentCommitResult result =
-				world.commitSegment(construction::test::landingFrame(), planned.from, planned.to, "Wood", planned.preset, host->id, world.version());
+				world.commitSegment(construction::test::drawing::landingFrame(), planned.from, planned.to, "Wood", planned.preset, host->id, world.version());
 			ASSERT_TRUE(result.ok());
 			for (const SegmentId id : result.createdSegments) {
 				world.setSegmentState(id, FoundationState::Built);

@@ -88,7 +88,7 @@ namespace construction::snap_test {
 	}
 
 	/// The frame the committed pieces are written in: the tests' float points are its metres.
-	using construction::test::landingFrame;
+	using construction::test::drawing::landingFrame;
 
 	/// Landing-frame metres as landing-frame millimetres, as a tool hands them to the validator.
 	inline geometry::Vec2i64 stored(Vec2 point) {

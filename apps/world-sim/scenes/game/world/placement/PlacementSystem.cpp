@@ -6,6 +6,7 @@
 #include <assets/TreeTraits.h>
 #include <assets/TurnQuanta.h>
 #include <assets/placement/PlacementExecutor.h>
+#include <construction/BuildableGround.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/ItemSnap.h>
 #include <construction/RoomDetection.h>
@@ -714,6 +715,9 @@ namespace world_sim {
 	PlacementSystem::refusedAt(const std::string& defName, world::WorldPoint point, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const {
 		if (!isPartsDef(defName)) {
 			return Refusal{.reason = construction::PlacementRefusal::NotPlaceable};
+		}
+		if (construction::tooCloseToPole(point)) {
+			return Refusal{.reason = construction::PlacementRefusal::TooCloseToPole};
 		}
 		// Every rule is read in the item's frame.
 		const world::Frame			frame = world::Frame::at(point);

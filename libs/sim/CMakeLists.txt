@@ -99,6 +99,7 @@ add_library(sim
     conditions/RowConditions.cpp
     conditions/SimTerms.cpp
     conditions/TimeTerms.cpp
+    construction/BuildableGround.cpp
     construction/BuilderSpots.cpp
     construction/ConstructionWorld.cpp
     construction/CornerAngles.cpp

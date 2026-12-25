@@ -4,6 +4,7 @@
 // literals. What is committed in landingFrame() is stored as those very numbers, as a tool's are, which works in the
 // frame of the building it draws on; what is handed over as points is rounded on the way.
 
+#include "construction/BuildableGround.h"
 #include "construction/ConstructionWorld.h"
 
 #include <ecs/LandingPoints.test.h>
@@ -20,17 +21,18 @@
 #include <glm/vec2.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <numbers>
 #include <vector>
 
 namespace construction::test {
 
-	// A test place, or where it is nearer to a pole than anything is built, the place 50.1 km from the pole on its
-	// longitude.
+	// A test place, or where it is nearer to a pole than anything is built, the place 53 km from the pole on its
+	// longitude, with room for a building on every side.
 	[[nodiscard]] inline world::WorldPoint buildableAt(const world::test::TestPlace& place) {
 		const geometry::globe::Planet& planet = world::WorldGrid::active().planet();
-		constexpr double			   kFromPoleMeters = worldgen::kUnbuildablePoleMeters + 100.0;
+		constexpr double			   kFromPoleMeters = worldgen::kUnbuildablePoleMeters + 3000.0;
 		const double				   farthest = 90.0 - kFromPoleMeters * 1000.0 / static_cast<double>(planet.radiusMillimeters()) * 180.0 / std::numbers::pi;
 		return geometry::globe::placeAtLatitudeLongitude(planet, std::clamp(place.latitude, -farthest, farthest), place.longitude);
 	}
@@ -68,6 +70,8 @@ namespace construction::test {
 		return ring;
 	}
 
+	[[nodiscard]] inline world::PointRing pointsAtMeters(const std::vector<glm::vec2>& meters) { return points(millimetersAt(meters)); }
+
 	[[nodiscard]] inline geometry::Vec2i64 millimeters(const world::WorldPoint& point) {
 		return landingFrame().millimeters(point);
 	}
@@ -80,5 +84,30 @@ namespace construction::test {
 		}
 		return out;
 	}
+
+	// The ends of the line a wall was drawn as.
+	[[nodiscard]] inline std::array<geometry::Vec2i64, 2> drawnLine(const ConstructionWorld& store, const WallSegment& wall) {
+		const world::Frame& frame = store.structureFrame(wall.structure);
+		return {millimeters(frame.point(wall.lineStart)), millimeters(frame.point(wall.lineEnd))};
+	}
+
+	// For tests of drawing, which nobody does near a pole: the same, standing where the landing is, or with the landing too
+	// close to a pole, 53 km from it (buildableAt).
+	namespace drawing {
+
+		[[nodiscard]] inline const world::Frame& landingFrame() {
+			static const world::Frame frame =
+				tooCloseToPole(ecs::test::kLanding) ? world::Frame::at(buildableAt(world::test::testPlace())) : test::landingFrame();
+			return frame;
+		}
+
+		[[nodiscard]] inline world::WorldPoint at(const geometry::Vec2i64& millimeters) { return landingFrame().point(millimeters); }
+		[[nodiscard]] inline world::WorldPoint at(std::int64_t x, std::int64_t y) { return at(geometry::Vec2i64{x, y}); }
+		[[nodiscard]] inline world::PointRing  points(const geometry::Ring& millimeters) { return landingFrame().ring(millimeters); }
+		[[nodiscard]] inline geometry::Vec2i64 millimeters(const world::WorldPoint& point) { return landingFrame().millimeters(point); }
+		[[nodiscard]] inline geometry::Ring	   millimeters(const world::PointRing& ring) { return landingFrame().millimeters(ring); }
+		using test::millimetersAt;
+
+	} // namespace drawing
 
 } // namespace construction::test

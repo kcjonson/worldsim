@@ -411,6 +411,8 @@ namespace construction {
 				return "Use area unexplored";
 			case PlacementRefusal::BlocksAnotherItem:
 				return "Blocks another item";
+			case PlacementRefusal::TooCloseToPole:
+				return "Too close to the pole";
 			case PlacementRefusal::NotPlaceable:
 				return "Not a placeable item";
 		}

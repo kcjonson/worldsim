@@ -43,6 +43,7 @@ namespace construction {
 		NoRoomToUse,
 		UseAreaUnexplored,
 		BlocksAnotherItem,
+		TooCloseToPole,
 		NotPlaceable
 	};
 

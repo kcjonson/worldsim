@@ -370,7 +370,8 @@ namespace construction {
 							trace.addNear(frame, point);
 							trace.addFlag(stand.onSide(point));
 							trace.addFlag(stand.shutIn(point));
-							trace.addFlag(stand.serves(point, stand.standPoint(0.3F), 0.3F));
+							// From off the wall's middle, so none lies on the very limit of the reach.
+							trace.addFlag(stand.serves(point, stand.standPoint(0.3F, 0.07F), 0.3F));
 						}
 					}
 					for (const Vec2i64& probe : {turned(-kSide * 0.25, kSide * 0.5), turned(-kSide * 0.75, kSide * 0.5), turned(kSide * 0.5, kSide * 0.5), turned(0, -2000)}) {
