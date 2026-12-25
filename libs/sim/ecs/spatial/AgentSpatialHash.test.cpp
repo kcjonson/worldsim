@@ -16,23 +16,25 @@ namespace {
         return std::find(ids.begin(), ids.end(), id) != ids.end();
     }
 
-    // On the small wrapping sheet, about a test origin.
-    class AgentSpatialHashTest : public ::testing::Test {
+    // On the smallest planet, about each of the test places.
+    class AgentSpatialHashTest : public ::testing::TestWithParam<world::test::TestPlace> {
       protected:
-        world::WorldGrid::Scope grid{world::test::smallWrappingSheet()};
-        world::test::TestPoints at{world::test::origin(world::test::chunkAt(7, 3))};
+        world::WorldGrid::Scope grid{world::test::smallPlanet()};
+        world::test::TestPoints at{world::test::pointAt(GetParam())};
         AgentSpatialHash        hash{kMeterCells};
         std::vector<EntityID>   out;
     };
 
 } // namespace
 
-TEST_F(AgentSpatialHashTest, EmptyQueryReturnsEmpty) {
+INSTANTIATE_TEST_SUITE_P(Places, AgentSpatialHashTest, ::testing::ValuesIn(world::test::kTestPlaces), ::testing::PrintToStringParamName());
+
+TEST_P(AgentSpatialHashTest, EmptyQueryReturnsEmpty) {
     hash.queryNeighbors(at(0.0, 0.0), 1.0F, out);
     EXPECT_TRUE(out.empty());
 }
 
-TEST_F(AgentSpatialHashTest, MultipleAgentsInRangeAllReturned) {
+TEST_P(AgentSpatialHashTest, MultipleAgentsInRangeAllReturned) {
     hash.insert(10u, at(0.0, 0.0));
     hash.insert(11u, at(0.3, 0.0));
     hash.insert(12u, at(0.0, -0.3));
@@ -46,7 +48,7 @@ TEST_F(AgentSpatialHashTest, MultipleAgentsInRangeAllReturned) {
     EXPECT_FALSE(holds(out, 99u));
 }
 
-TEST_F(AgentSpatialHashTest, ClearAndRebuildIsConsistent) {
+TEST_P(AgentSpatialHashTest, ClearAndRebuildIsConsistent) {
     hash.insert(1u, at(0.0, 0.0));
     hash.insert(2u, at(0.1, 0.0));
 
@@ -60,14 +62,13 @@ TEST_F(AgentSpatialHashTest, ClearAndRebuildIsConsistent) {
     EXPECT_EQ(out[0], 1u);
 }
 
-// Two agents either side of the seam meridian are neighbours, found from either side.
-TEST_F(AgentSpatialHashTest, NeighboursAcrossTheWrap) {
-    const world::test::TestPoints seam{world::test::origin(world::test::chunkAt(0, 3))};
-    hash.insert(1u, seam(-0.2, 0.5));
-    hash.insert(2u, seam(0.2, 0.5));
+// Two agents either side of the place are neighbours, found from either side, longitude 180 between them or a pole near.
+TEST_P(AgentSpatialHashTest, NeighboursOnEitherSideFindEachOther) {
+    hash.insert(1u, at(-0.2, 0.5));
+    hash.insert(2u, at(0.2, 0.5));
 
-    hash.queryNeighbors(seam(-0.2, 0.5), 1.0F, out);
+    hash.queryNeighbors(at(-0.2, 0.5), 1.0F, out);
     EXPECT_TRUE(holds(out, 2u));
-    hash.queryNeighbors(seam(0.2, 0.5), 1.0F, out);
+    hash.queryNeighbors(at(0.2, 0.5), 1.0F, out);
     EXPECT_TRUE(holds(out, 1u));
 }

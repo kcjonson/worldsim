@@ -49,9 +49,10 @@ namespace world {
 		}
 	};
 
-	// What stands on the ground as one rigid piece: the box round it along its own axes, from its north-west corner.
+	// What stands on the ground as one rigid piece: the frame its own numbers are in, and the box round it there, in metres.
 	struct GroundPiece {
-		WorldPoint low;
+		Frame	   frame;
+		glm::dvec2 low{0.0};
 		glm::dvec2 size{0.0};
 	};
 
@@ -62,17 +63,18 @@ namespace world {
 		[[nodiscard]] virtual const GroundPiece* at(WorldPoint place) const = 0;
 	};
 
-	// How a rigid thing stands in the view: turned by `turn` about where `frame` stands, which is `pivotMeters` from the middle
-	// of the view along the screen's axes.
+	// How a rigid thing stands in the view: the metres of `frame` turned by `turn` about `pivotInFrame`, which is `pivotMeters`
+	// from the middle of the view along the screen's axes.
 	struct Footing {
 		double	   turn = 0.0;
 		ViewTurn   axes;
 		Frame	   frame;
 		glm::dvec2 pivotMeters{0.0};
+		glm::dvec2 pivotInFrame{0.0};
 
 		// A point of the thing, in metres from the middle of the view along the screen's axes, and back.
-		[[nodiscard]] glm::dvec2 meters(WorldPoint point) const { return pivotMeters + axes.toView(frame.metersExact(point)); }
-		[[nodiscard]] WorldPoint place(glm::dvec2 fromMiddle) const { return frame.point(axes.toGround(fromMiddle - pivotMeters)); }
+		[[nodiscard]] glm::dvec2 meters(WorldPoint point) const { return pivotMeters + axes.toView(frame.metersExact(point) - pivotInFrame); }
+		[[nodiscard]] WorldPoint place(glm::dvec2 fromMiddle) const { return frame.point(pivotInFrame + axes.toGround(fromMiddle - pivotMeters)); }
 	};
 
 	class GroundTurn {

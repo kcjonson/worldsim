@@ -1,36 +1,26 @@
 #include "NavInputBuilder.h"
 #include <construction/ConstructionPoints.test.h>
 
-#include "construction/OpeningGeometry.h"
 #include "construction/ItemClearance.h"
-#include "vision/GeometryIndex.h"
-
+#include "construction/OpeningGeometry.h"
+#include "vision/globe/StructureOutline.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
-#include <assets/placement/PlacementExecutor.h>
 #include <assets/placement/SpatialIndex.h>
+#include <ecs/PlaceRounding.test.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/StructureFrame.h>
 #include <construction/WallShape.h>
 
 #include <core/Vec2i64.h>
-#include <nav/LimitPolygon.h>
 #include <nav/NavMesh.h>
-#include <nav/PatchableMesh.h>
 #include <nav/PathQuery.h>
 #include <offset/WallOffset.h>
 #include <polygon/Polygon.h>
 #include <predicates/Predicates.h>
 
-#include <world/Biome.h>
-#include <world/BiomeWeights.h>
-#include <world/chunk/Chunk.h>
-#include <world/chunk/ChunkManager.h>
-#include <world/chunk/ChunkSampleResult.h>
-#include <world/chunk/IWorldSampler.h>
-#include <world/coordinates/WorldGrid.h>
-#include <world/coordinates/WorldPointTestSupport.h>
+#include <world/coordinates/WorldPoint.h>
 
 #include <algorithm>
 #include <array>
@@ -51,7 +41,6 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
-#include <construction/StructureFrame.h>
 
 using namespace nav;
 using assets::AssetDefinition;
@@ -59,7 +48,6 @@ using assets::AssetRegistry;
 using assets::CollisionShapeType;
 using assets::ConstructionRegistry;
 using assets::PlacedEntity;
-using assets::SpatialIndex;
 using construction::ConstructionWorld;
 using construction::FoundationState;
 using construction::kInvalidFoundation;
@@ -92,15 +80,23 @@ namespace {
 	}
 
 	bool isCcw(const Ring& r) { return signedArea2(r) > 0.0; }
-	bool isCw(const Ring& r) { return signedArea2(r) < 0.0; }
 
 	double areaSqMeters(const Ring& r) {
 		return std::abs(signedArea2(r)) / 2.0 / (1000.0 * 1000.0);
 	}
 
 	// Build a built wall segment (all created sub-segments marked Built).
+	Vec2i64 meters(double x, double y) {
+		return {std::llround(x * 1000.0), std::llround(y * 1000.0)};
+	}
+
+	// The ground of a mesh.
+	NavInputPolygon borderRing(Vec2i64 low, Vec2i64 high) {
+		return {.ring = {low, {high.x, low.y}, high, {low.x, high.y}}, .blocked = false, .provenanceId = kProvenanceBorder};
+	}
+
 	SegmentId buildWall(ConstructionWorld& cw, Vec2i64 a, Vec2i64 b, const std::string& thickness = "Standard") {
-		SegmentCommitResult r = cw.commitSegment(construction::test::at(a), construction::test::at(b), "Wood", thickness, kInvalidFoundation, cw.version());
+		SegmentCommitResult r = cw.commitSegment(construction::test::landingFrame(), a, b, "Wood", thickness, kInvalidFoundation, cw.version());
 		EXPECT_TRUE(r.ok());
 		for (SegmentId id : r.createdSegments) {
 			cw.setSegmentState(id, FoundationState::Built);
@@ -109,340 +105,6 @@ namespace {
 	}
 
 } // namespace
-
-// ---------------------------------------------------------------------------
-// Ground and water (terrain rings, D9)
-// ---------------------------------------------------------------------------
-
-namespace {
-
-	using world::ChunkTerrainPolygons;
-	using world::TerrainRing;
-	using world::TerrainRingKind;
-
-	Vec2i64 meters(double x, double y) {
-		return {std::llround(x * 1000.0), std::llround(y * 1000.0)};
-	}
-
-	// Axis-aligned ring in meters, CCW (an outer boundary) or CW (a Waterline island).
-	Ring box(double x0, double y0, double x1, double y1, bool clockwise = false) {
-		Ring r = {meters(x0, y0), meters(x1, y0), meters(x1, y1), meters(x0, y1)};
-		if (clockwise) {
-			std::reverse(r.begin(), r.end());
-		}
-		return r;
-	}
-
-	TerrainRing terrainRing(Ring ring, TerrainRingKind kind, bool blocksMovement = true) {
-		TerrainRing t;
-		t.ring			 = std::move(ring);
-		t.kind			 = kind;
-		t.blocksMovement = blocksMovement;
-		t.holeCapable	 = kind == TerrainRingKind::Waterline;
-		return t;
-	}
-
-	// Hand-built chunk ring sets standing in for ready chunks, each in its chunk's frame.
-	struct FakeTerrain {
-		std::map<std::pair<std::int32_t, std::int32_t>, ChunkTerrainPolygons> chunks;
-
-		ChunkTerrainPolygons& at(world::ChunkCoordinate coord) { return chunks[{coord.column(), coord.row()}]; }
-	};
-
-	// Each chunk's water in one mesh over ground covering the chunk.
-	geometry::nav::PatchableMesh meshFor(const FakeTerrain& terrain) {
-		geometry::nav::PatchableMesh mesh;
-		geometry::nav::PatchEdits	 edits;
-		for (const auto& [coord, polygons] : terrain.chunks) {
-			const Vec2i64 lo = nav::sheetMillimeters(world::WorldPoint::fromCorner(world::ChunkCoordinate(world::Sheet::Main, coord.first, coord.second)));
-			const Vec2i64 side{static_cast<std::int64_t>(world::kChunkSize) * 1000, static_cast<std::int64_t>(world::kChunkSize) * 1000};
-			edits.adds.push_back(borderRing(lo, lo + side));
-			appendChunkWater({world::Sheet::Main, coord.first, coord.second}, polygons, edits.adds);
-		}
-		mesh.applyPatch(edits);
-		mesh.refreshWidths();
-		EXPECT_EQ(mesh.validate(), "");
-		return mesh;
-	}
-
-	// Walkable = on a triangle that isn't common-knowledge terrain (water).
-	bool walkableAt(const geometry::nav::PatchableMesh& mesh, Vec2i64 p) {
-		const std::int32_t tri = mesh.locate(p);
-		return tri >= 0 && geometry::nav::terrainTraversable(mesh.triangles()[static_cast<std::size_t>(tri)]);
-	}
-
-	geometry::nav::PathResult pathOn(const geometry::nav::PatchableMesh& mesh, Vec2i64 a, Vec2i64 b) {
-		return geometry::nav::pathThrough(mesh.view(), a, b, 300);
-	}
-
-	// Every live triangle, as its corners and its tags.
-	template <typename Visit> void forEachLive(const geometry::nav::PatchableMesh& mesh, Visit visit) {
-		for (std::int32_t t = 0; t < static_cast<std::int32_t>(mesh.triangles().size()); ++t) {
-			if (mesh.triangleLive(t)) {
-				const geometry::nav::NavTriangle& tri = mesh.triangles()[static_cast<std::size_t>(t)];
-				visit(Ring{mesh.vertices()[tri.v[0]], mesh.vertices()[tri.v[1]], mesh.vertices()[tri.v[2]]}, tri);
-			}
-		}
-	}
-
-	Vec2i64 centroid(const Ring& tri) {
-		return {(tri[0].x + tri[1].x + tri[2].x) / 3, (tri[0].y + tri[1].y + tri[2].y) / 3};
-	}
-
-	bool strictlyInside(Vec2i64 p, const Ring& r) {
-		return geometry::pointInPolygon(p, r) == geometry::PointInPolygon::Inside;
-	}
-
-	double pathLengthM(const geometry::nav::PathResult& path) {
-		double len = 0.0;
-		for (std::size_t i = 1; i < path.points.size(); ++i) {
-			const double dx = static_cast<double>(path.points[i].x - path.points[i - 1].x);
-			const double dy = static_cast<double>(path.points[i].y - path.points[i - 1].y);
-			len += std::sqrt(dx * dx + dy * dy);
-		}
-		return len / 1000.0;
-	}
-
-} // namespace
-
-TEST(NavInputBuilder, MeshLimit_IsTheLimitPolygonUnblocked) {
-	const NavInputPolygon limit = meshLimit(meters(512, -1024), 46000);
-	EXPECT_FALSE(limit.blocked);
-	EXPECT_EQ(limit.provenanceId, kProvenanceBorder);
-	EXPECT_TRUE(isCcw(limit.ring));
-	EXPECT_EQ(limit.ring, geometry::nav::limitPolygon(meters(512, -1024), 46000));
-}
-
-TEST(NavInputBuilder, Water_EmitsBlockingRingsWithProvenanceAndHoleCapability) {
-	ChunkTerrainPolygons c;
-	c.navRings.push_back(terrainRing(box(100, 100, 200, 200), TerrainRingKind::Waterline));
-	c.navRings.push_back(terrainRing(box(140, 140, 160, 160, /*clockwise=*/true), TerrainRingKind::Waterline));
-	c.navRings.push_back(terrainRing(box(120, 80, 124, 100), TerrainRingKind::Channel));
-
-	std::vector<NavInputPolygon> water;
-	appendChunkWater(world::ChunkCoordinate{world::Sheet::Main, 0, 0}, c, water);
-	ASSERT_EQ(water.size(), 3u);
-	for (const NavInputPolygon& p : water) {
-		EXPECT_TRUE(p.blocked);
-		EXPECT_EQ(p.provenanceId, kProvenanceWater);
-		EXPECT_EQ(p.openingId, geometry::nav::kNoOpening);
-	}
-	EXPECT_TRUE(water[0].holeCapable);
-	EXPECT_TRUE(isCcw(water[0].ring));
-	EXPECT_TRUE(water[1].holeCapable);
-	EXPECT_TRUE(isCw(water[1].ring)) << "a Waterline island stays a CW hole";
-	EXPECT_FALSE(water[2].holeCapable) << "a Channel ring is solid";
-}
-
-// On the small wrapping sheet a chunk's water is in the sheet's millimetres, reduced at the chunk's corner and one piece
-// from there. The chunk at the half-width line has its corner there whichever number it is held by, and a lake in the
-// last column that reaches past the seam meridian stays whole; in a mesh with the sheet's period it blocks either side.
-TEST(NavInputBuilder, Water_ChunksAtTheHalfWidthLineAndTheSeamOnASheetThatWraps) {
-	const world::WorldGrid::Scope grid{world::test::smallWrappingSheet()};
-	const std::int64_t			  period = sheetPeriodMillimeters(world::Sheet::Main);
-	constexpr std::int32_t		  kColumns = world::test::kSmallSheetColumns;
-	ChunkTerrainPolygons		  lake;
-	// Reaching 88 m past the chunk's east side, as a ring of its apron does.
-	lake.navRings.push_back(terrainRing(box(400, 100, 600, 200), TerrainRingKind::Waterline));
-
-	std::vector<NavInputPolygon> half;
-	appendChunkWater({world::Sheet::Main, kColumns / 2, 3}, lake, half);
-	std::vector<NavInputPolygon> heldHalf;
-	appendChunkWater({world::Sheet::Main, -kColumns / 2, 3}, lake, heldHalf);
-	ASSERT_EQ(half.size(), 1U);
-	ASSERT_EQ(heldHalf.size(), 1U);
-	EXPECT_EQ(half[0].ring, heldHalf[0].ring) << "the same chunk by either number";
-	EXPECT_EQ(geometry::reduce(half[0].ring.front(), period), meters(512.0 * kColumns / 2 + 400.0, 3 * 512.0 + 100.0));
-
-	std::vector<NavInputPolygon> last;
-	appendChunkWater({world::Sheet::Main, kColumns - 1, 0}, lake, last);
-	std::vector<NavInputPolygon> heldLast;
-	appendChunkWater({world::Sheet::Main, -1, 0}, lake, heldLast);
-	ASSERT_EQ(last.size(), 1U);
-	EXPECT_EQ(last[0].ring, heldLast[0].ring);
-	EXPECT_EQ(last[0].ring.front().x, period - 112000) << "reduced, at the end of the period";
-	const auto [lowest, highest] = std::minmax_element(last[0].ring.begin(), last[0].ring.end(), [](const Vec2i64& a, const Vec2i64& b) { return a.x < b.x; });
-	EXPECT_EQ(highest->x - lowest->x, 200000) << "one piece across the seam";
-
-	geometry::nav::PatchableMesh mesh(geometry::nav::PatchableMeshArgs{.periodMm = period});
-	geometry::nav::PatchEdits	 edits;
-	edits.adds.push_back({box(-200, -100, 300, 400), false, kProvenanceBorder});
-	edits.adds.push_back(last[0]);
-	mesh.applyPatch(edits);
-	EXPECT_EQ(mesh.validate(), "");
-	for (const Vec2i64 water : {Vec2i64{period - 50000, 150000}, Vec2i64{30000, 150000}}) {
-		const std::int32_t triangle = mesh.locate(water);
-		ASSERT_GE(triangle, 0) << water.x;
-		EXPECT_FALSE(geometry::nav::terrainTraversable(mesh.triangles()[static_cast<std::size_t>(triangle)])) << "water at " << water.x;
-	}
-	const std::int32_t dry = mesh.locate({period - 150000, 150000});
-	ASSERT_GE(dry, 0);
-	EXPECT_TRUE(geometry::nav::terrainTraversable(mesh.triangles()[static_cast<std::size_t>(dry)]));
-}
-
-// On the small wrapping sheet the sheet's millimetres jump by the period at the half-width line: a placed obstacle
-// astride it keeps its outline one piece, each corner the copy nearest the entity.
-TEST(NavInputBuilder, PlacedObstacleAstrideTheHalfWidthLineIsOnePiece) {
-	const world::WorldGrid::Scope grid{world::test::smallWrappingSheet()};
-	const world::test::TestPoints at{world::test::origin({world::Sheet::Main, world::test::kSmallSheetColumns / 2, 0})};
-	assets::CollisionShape		  collision{.type = CollisionShapeType::Rect, .halfExtentsMeters = {1.0F, 1.0F}};
-	for (const double east : {-0.4, 0.4}) {
-		PlacedEntity			entity;
-		const world::WorldPoint point = at(east, 5.0);
-		entity.offset				  = assets::ChunkOffset::of(point);
-		geometry::Ring outline;
-		ASSERT_TRUE(placedObstacleOutline(entity.point(world::WorldGrid::active(), point.chunk()), entity, collision, outline));
-		ASSERT_EQ(outline.size(), 4U);
-		const auto [lowest, highest] = std::minmax_element(outline.begin(), outline.end(), [](const Vec2i64& a, const Vec2i64& b) { return a.x < b.x; });
-		EXPECT_LT(highest->x - lowest->x, 3000) << "one piece, the entity " << east << " m from the line";
-		const Vec2i64 middle = sheetMillimeters(point);
-		for (const Vec2i64& corner : outline) {
-			EXPECT_LT(std::abs(corner.x - middle.x), 1500) << "near the entity";
-		}
-	}
-}
-
-TEST(NavInputBuilder, Water_LakeWithIsland_IslandWalkableLakeBlocked) {
-	FakeTerrain			  terrain;
-	ChunkTerrainPolygons& c = terrain.at({world::Sheet::Main, 0, 0});
-	c.navRings.push_back(terrainRing(box(100, 100, 200, 200), TerrainRingKind::Waterline));
-	c.navRings.push_back(terrainRing(box(140, 140, 160, 160, true), TerrainRingKind::Waterline));
-
-	const geometry::nav::PatchableMesh mesh = meshFor(terrain);
-	EXPECT_TRUE(walkableAt(mesh, meters(150, 150))) << "the island is land (even depth)";
-	EXPECT_FALSE(walkableAt(mesh, meters(120, 150))) << "open lake water blocks";
-	EXPECT_TRUE(walkableAt(mesh, meters(90, 150))) << "the shore outside the lake is land";
-	EXPECT_FALSE(pathOn(mesh, meters(150, 150), meters(90, 150)).reachable) << "the island is cut off by water";
-}
-
-// The lake covers the whole chunk: only the island inside it is land.
-TEST(NavInputBuilder, Water_LakeCoveringChunk_OnlyIslandWalkable) {
-	FakeTerrain			  terrain;
-	ChunkTerrainPolygons& c = terrain.at({world::Sheet::Main, 0, 0});
-	c.navRings.push_back(terrainRing(box(0, 0, 512, 512), TerrainRingKind::Waterline));
-	c.navRings.push_back(terrainRing(box(240, 240, 270, 270, true), TerrainRingKind::Waterline));
-
-	const geometry::nav::PatchableMesh mesh = meshFor(terrain);
-	EXPECT_TRUE(walkableAt(mesh, meters(255, 255)));
-	EXPECT_FALSE(walkableAt(mesh, meters(230, 255)));
-	EXPECT_FALSE(walkableAt(mesh, meters(280, 280)));
-	EXPECT_FALSE(walkableAt(mesh, meters(1, 1)));
-}
-
-// Two chunks' navRings meet along x = 512 m with bit-identical border corners, each side
-// splitting the border edge at its own extra vertex. In one mesh the coincident edges merge: no floor inside the lake (no gap), and the
-// triangles tile both chunks exactly (no sliver, no overlap).
-TEST(NavInputBuilder, Water_LakeAcrossChunkBorder_NoGapNoSliver) {
-	FakeTerrain terrain;
-	terrain.at({world::Sheet::Main, 0, 0}).navRings.push_back(
-		terrainRing({meters(470, 230), meters(512, 230), meters(512, 250), meters(512, 290), meters(470, 290)}, TerrainRingKind::Waterline));
-	// The east chunk's ring in its own frame, 512 m west of the landing's.
-	terrain.at({world::Sheet::Main, 1, 0}).navRings.push_back(
-		terrainRing({meters(0, 230), meters(38, 230), meters(38, 290), meters(0, 290), meters(0, 271)}, TerrainRingKind::Waterline));
-
-	const geometry::nav::PatchableMesh mesh	   = meshFor(terrain);
-	const Ring						   lake	   = box(470, 230, 550, 290);
-	double							   areaMm2 = 0.0;
-	forEachLive(mesh, [&](const Ring& tri, const geometry::nav::NavTriangle& t) {
-		areaMm2 += signedArea2(tri) / 2.0;
-		if (strictlyInside(centroid(tri), lake)) {
-			EXPECT_FALSE(geometry::nav::isFloorFace(t)) << "floor inside the lake: a gap at the chunk border";
-		}
-	});
-	EXPECT_NEAR(areaMm2 / 1e6, 2.0 * 512.0 * 512.0, 1e-3) << "triangles must tile both chunks exactly";
-	for (double y : {231.0, 250.0, 260.0, 271.0, 289.0}) {
-		EXPECT_FALSE(walkableAt(mesh, meters(511.999, y)));
-		EXPECT_FALSE(walkableAt(mesh, meters(512.0, y)));
-		EXPECT_FALSE(walkableAt(mesh, meters(512.001, y)));
-	}
-	EXPECT_TRUE(walkableAt(mesh, meters(512, 300)));
-	EXPECT_TRUE(pathOn(mesh, meters(500, 310), meters(530, 310)).reachable) << "land crosses the border";
-}
-
-// Channel and Pond rings are solid and overlap each other (a confluence) and the Waterline rings
-// (a mouth running into a lake, a channel crossing an island). An overlap must never flip parity
-// into a walkable hole.
-TEST(NavInputBuilder, Water_ConfluenceAndMouthOverlaps_NeverWalkable) {
-	FakeTerrain			  terrain;
-	ChunkTerrainPolygons& c		 = terrain.at({world::Sheet::Main, 0, 0});
-	const Ring			  lake	 = box(200, 200, 300, 300);
-	const Ring			  island = box(230, 230, 270, 270);
-	const Ring			  trunk	 = box(246, 170, 254, 290); // enters the lake from the north, crosses the island
-	const Ring			  feeder = box(220, 180, 250, 186); // joins the trunk north of the lake: a confluence
-	const Ring			  pond	 = box(290, 290, 310, 310); // overlaps the lake's corner
-	c.navRings.push_back(terrainRing(lake, TerrainRingKind::Waterline));
-	c.navRings.push_back(terrainRing(box(230, 230, 270, 270, true), TerrainRingKind::Waterline));
-	c.navRings.push_back(terrainRing(trunk, TerrainRingKind::Channel));
-	c.navRings.push_back(terrainRing(feeder, TerrainRingKind::Channel));
-	c.navRings.push_back(terrainRing(pond, TerrainRingKind::Pond));
-
-	const geometry::nav::PatchableMesh mesh		   = meshFor(terrain);
-	int								   islandFloor = 0;
-	forEachLive(mesh, [&](const Ring& tri, const geometry::nav::NavTriangle& t) {
-		const Vec2i64 p		  = centroid(tri);
-		const bool	  inSolid = strictlyInside(p, trunk) || strictlyInside(p, feeder) || strictlyInside(p, pond);
-		const bool	  inLake  = strictlyInside(p, lake) && !strictlyInside(p, island);
-		if (inSolid || inLake) {
-			EXPECT_FALSE(geometry::nav::isFloorFace(t)) << "walkable hole at (" << p.x << ", " << p.y << ")";
-		} else if (strictlyInside(p, island) && geometry::nav::isFloorFace(t)) {
-			++islandFloor;
-		}
-	});
-	EXPECT_GT(islandFloor, 0) << "the island beside the channel stays land";
-	EXPECT_FALSE(walkableAt(mesh, meters(248, 183))) << "the confluence overlap blocks";
-	EXPECT_FALSE(walkableAt(mesh, meters(250, 210))) << "the mouth overlap blocks";
-	EXPECT_FALSE(walkableAt(mesh, meters(250, 250))) << "the channel across the island blocks";
-	EXPECT_FALSE(walkableAt(mesh, meters(295, 295))) << "the pond over the lake corner blocks";
-	EXPECT_TRUE(walkableAt(mesh, meters(240, 250)));
-	EXPECT_TRUE(walkableAt(mesh, meters(230, 170)));
-}
-
-// A river narrows below kFordableWidthM: the wide piece blocks, the fordable piece is a
-// cover-only ring, and the two share a straight butt cut. A colonist wades straight across
-// the creek, and the creek bed's cover names the ford.
-TEST(NavInputBuilder, Water_FordableCreek_WalkableAcrossBlockingPieceBlocks) {
-	FakeTerrain			  terrain;
-	ChunkTerrainPolygons& c = terrain.at({world::Sheet::Main, 0, 0});
-	const Ring wide = {meters(100, 95), meters(150, 95), meters(150, 99.5), meters(150, 100.5), meters(150, 105), meters(100, 105)};
-	const Ring creek = {meters(150, 99.5), meters(200, 99.5), meters(200, 100.5), meters(150, 100.5)};
-	c.navRings.push_back(terrainRing(wide, TerrainRingKind::Channel));
-	c.navRings.push_back(terrainRing(creek, TerrainRingKind::Channel, /*blocksMovement=*/false));
-
-	std::vector<NavInputPolygon> water;
-	appendChunkWater(world::ChunkCoordinate{world::Sheet::Main, 0, 0}, c, water);
-	ASSERT_EQ(water.size(), 2u);
-	EXPECT_EQ(water[0].provenanceId, kProvenanceWater);
-	EXPECT_FALSE(water[0].coverOnly);
-	EXPECT_EQ(water[1].provenanceId, kProvenanceFord);
-	EXPECT_TRUE(water[1].coverOnly) << "the fordable piece tags no face";
-
-	const geometry::nav::PatchableMesh mesh = meshFor(terrain);
-	EXPECT_FALSE(walkableAt(mesh, meters(140, 100))) << "the wide river blocks";
-	EXPECT_FALSE(walkableAt(mesh, meters(149.9, 100)));
-	EXPECT_TRUE(walkableAt(mesh, meters(150.1, 100))) << "just past the butt cut is walkable";
-	EXPECT_TRUE(walkableAt(mesh, meters(170, 100))) << "the creek bed is walkable";
-	EXPECT_TRUE(faceInFord(mesh, mesh.locate(meters(170, 100)))) << "the creek bed is told from its banks";
-	EXPECT_FALSE(faceInFord(mesh, mesh.locate(meters(170, 102))));
-	EXPECT_FALSE(faceInFord(mesh, mesh.locate(meters(140, 100)))) << "the blocking piece is water, not a ford";
-
-	const geometry::nav::PathResult across = pathOn(mesh, meters(175, 94), meters(175, 106));
-	ASSERT_TRUE(across.reachable);
-	EXPECT_LT(pathLengthM(across), 12.5) << "wading straight across, not around";
-
-	const geometry::nav::PathResult around = pathOn(mesh, meters(140, 90), meters(140, 110));
-	ASSERT_TRUE(around.reachable);
-	EXPECT_GT(pathLengthM(around), 20.0) << "the blocking piece forces the detour to the ford";
-}
-
-// A neighbour that was never loaded has no ground: no triangle there, water or land.
-TEST(NavInputBuilder, Water_MissingNeighbourHasNoGround) {
-	FakeTerrain terrain;
-	terrain.at({world::Sheet::Main, 0, 0}).navRings.push_back(terrainRing(box(480, 200, 512, 300), TerrainRingKind::Waterline));
-
-	const geometry::nav::PatchableMesh mesh = meshFor(terrain);
-	EXPECT_FALSE(walkableAt(mesh, meters(500, 250)));
-	EXPECT_LT(mesh.locate(meters(530, 250)), 0) << "chunk (1,0) was never meshed";
-}
 
 // ---------------------------------------------------------------------------
 // Placed obstacles
@@ -457,13 +119,19 @@ class NavPlacedObstacleTest : public ::testing::Test {
 };
 
 namespace {
-	// Every blocking ring the index's entities give, in its stable order: the index of the chunk at the sheet's zero.
-	std::vector<NavInputPolygon> placedObstaclesOf(const SpatialIndex& index, const AssetRegistry& registry) {
+	// The outline of each collider of an entity standing at the landing, in the millimetres of the frame there.
+	std::vector<NavInputPolygon> placedObstaclesOf(const PlacedEntity& entity, const AssetRegistry& registry) {
 		std::vector<NavInputPolygon> out;
-		for (const PlacedEntity& e : index.allEntities()) {
-			if (std::optional<NavInputPolygon> ring = placedObstacleRing(e.point(world::WorldGrid::active(), world::test::chunkAt(0, 0)), e, registry)) {
-				out.push_back(std::move(*ring));
+		for (const assets::CollisionShape& collider : placedObstacleColliders(*registry.getDefinition(entity.defName), entity.traits.ageClass)) {
+			const geometry::globe::NavOutline outline = placedObstacleNavOutline(ecs::test::kLanding, entity, collider);
+			if (outline.ring.empty()) {
+				continue;
 			}
+			NavInputPolygon polygon{.ring = {}, .blocked = outline.blocked, .provenanceId = outline.provenanceId};
+			for (const geometry::globe::Place& corner : outline.ring) {
+				polygon.ring.push_back(construction::test::landingFrame().millimeters(world::WorldPoint(corner)));
+			}
+			out.push_back(std::move(polygon));
 		}
 		return out;
 	}
@@ -476,21 +144,18 @@ TEST_F(NavPlacedObstacleTest, RectEntity_EmitsPaddedQuad) {
 	obstacle.setCollision(0, {.type = CollisionShapeType::Rect, .halfExtentsMeters = {0.1F, 0.1F}});
 	reg.registerTestDefinition(obstacle);
 
-	SpatialIndex index;
 	PlacedEntity e;
 	e.defName = "Test_NavObstacle";
-	e.offset = *assets::ChunkOffset::fromMeters({10.0, 20.0});
 	e.scale = 1.0F;
-	index.insert(e);
 
-	std::vector<NavInputPolygon> polys = placedObstaclesOf(index, reg);
+	std::vector<NavInputPolygon> polys = placedObstaclesOf(e, reg);
 	ASSERT_EQ(polys.size(), 1u);
 	EXPECT_TRUE(polys[0].blocked);
 	EXPECT_EQ(polys[0].provenanceId, kProvenancePlaced);
 	EXPECT_EQ(polys[0].ring.size(), 4u);
 	EXPECT_TRUE(isCcw(polys[0].ring));
 
-	// Centroid at the entity position (10,20) m -> (10000, 20000) mm.
+	// About the entity.
 	std::int64_t cx = 0;
 	std::int64_t cy = 0;
 	for (const Vec2i64& v : polys[0].ring) {
@@ -499,13 +164,13 @@ TEST_F(NavPlacedObstacleTest, RectEntity_EmitsPaddedQuad) {
 	}
 	cx /= static_cast<std::int64_t>(polys[0].ring.size());
 	cy /= static_cast<std::int64_t>(polys[0].ring.size());
-	EXPECT_NEAR(static_cast<double>(cx), 10000.0, 1.0);
-	EXPECT_NEAR(static_cast<double>(cy), 20000.0, 1.0);
+	EXPECT_NEAR(static_cast<double>(cx), 0.0, 1.0);
+	EXPECT_NEAR(static_cast<double>(cy), 0.0, 1.0);
 
 	// Axis-aligned square: half-extent 0.1 m + 50 mm pad = 150 mm each axis.
 	for (const Vec2i64& v : polys[0].ring) {
-		EXPECT_EQ(std::llabs(v.x - cx), 150);
-		EXPECT_EQ(std::llabs(v.y - cy), 150);
+		EXPECT_NEAR(std::llabs(v.x - cx), 150, ecs::test::kPlaceRoundingMillimeters);
+		EXPECT_NEAR(std::llabs(v.y - cy), 150, ecs::test::kPlaceRoundingMillimeters);
 	}
 }
 
@@ -518,15 +183,12 @@ TEST_F(NavPlacedObstacleTest, RectEntity_RotationProducesOrientedQuad) {
 	obstacle.setCollision(0, {.type = CollisionShapeType::Rect, .halfExtentsMeters = {0.5F, 0.2F}}); // non-square so rotation is visible
 	reg.registerTestDefinition(obstacle);
 
-	SpatialIndex index;
 	PlacedEntity e;
 	e.defName  = "Test_NavRotObstacle";
-	e.offset   = *assets::ChunkOffset::fromMeters({10.0, 20.0});
 	e.scale	   = 1.0F;
 	e.rotation = 3.14159265358979323846F / 4.0F; // 45 degrees
-	index.insert(e);
 
-	std::vector<NavInputPolygon> polys = placedObstaclesOf(index, reg);
+	std::vector<NavInputPolygon> polys = placedObstaclesOf(e, reg);
 	ASSERT_EQ(polys.size(), 1u);
 	ASSERT_EQ(polys[0].ring.size(), 4u);
 	EXPECT_TRUE(isCcw(polys[0].ring));
@@ -575,13 +237,10 @@ TEST_F(NavPlacedObstacleTest, NoCollision_EmitsNothing) {
 	// collision defaults to None.
 	reg.registerTestDefinition(noCollision);
 
-	SpatialIndex index;
 	PlacedEntity e;
 	e.defName = "Test_NavNoCollision";
-	e.offset = *assets::ChunkOffset::fromMeters({5.0, 5.0});
-	index.insert(e);
 
-	EXPECT_TRUE(placedObstaclesOf(index, reg).empty());
+	EXPECT_TRUE(placedObstaclesOf(e, reg).empty());
 }
 
 // ---------------------------------------------------------------------------
@@ -887,7 +546,7 @@ TEST_F(NavWallTest, NearStraightLightIntoHeavy_CoversBothFootprints) {
 
 TEST_F(NavWallTest, BlueprintSegment_EmitsNothing) {
 	ConstructionWorld cw;
-	SegmentCommitResult r = cw.commitSegment(construction::test::at({0, 0}), construction::test::at({4000, 0}), "Wood", "Standard", kInvalidFoundation, cw.version());
+	SegmentCommitResult r = cw.commitSegment(construction::test::landingFrame(), {0, 0}, {4000, 0}, "Wood", "Standard", kInvalidFoundation, cw.version());
 	ASSERT_TRUE(r.ok());
 	// Leave state at Blueprint (do not mark Built).
 
@@ -1015,19 +674,6 @@ TEST_F(NavWallTest, AJoinWithNoRoomElsewhere_LeavesRoomPolygonsUnchanged) {
 }
 
 // ---------------------------------------------------------------------------
-// Border
-// ---------------------------------------------------------------------------
-
-TEST(NavInputBuilder, Border_CcwRectangleUnblocked) {
-	NavInputPolygon b = borderRing({0, 0}, {10000, 8000});
-	EXPECT_FALSE(b.blocked);
-	EXPECT_EQ(b.provenanceId, kProvenanceBorder);
-	ASSERT_EQ(b.ring.size(), 4u);
-	EXPECT_TRUE(isCcw(b.ring));
-	EXPECT_NEAR(areaSqMeters(b.ring), 80.0, 1e-6);
-}
-
-// ---------------------------------------------------------------------------
 // End-to-end: extract -> build -> path query
 // ---------------------------------------------------------------------------
 
@@ -1148,11 +794,22 @@ TEST_F(NavEndToEndTest, NoCornerReachesIntoADoorWhileAThirdWallIsMissing) {
 		// is over the first, whole across its openings, and the second has a gap there from face to face.
 		const std::vector<std::vector<glm::vec2>> outlines =
 			construction::wallOutlines(cw, construction::test::landingFrame(), construction::WallsOf::Built);
-		ecs::GeometryIndex sight;
-		sight.setConstructionWorld(&cw);
-		sight.rebuildIfStale();
-		std::vector<geometry::OccluderSegment> occluders;
-		sight.queryOccluders(join, 20000, occluders);
+		std::vector<vision::globe::BuiltWall> standing;
+		const world::Frame&					  frame = cw.structureFrame(cw.getSegment(light)->structure);
+		for (const SegmentId segment : {light, heavy}) {
+			const construction::WallSegment& wall = *cw.getSegment(segment);
+			standing.push_back({segment, frame.millimeters(cw.getVertex(wall.v0)->point), frame.millimeters(cw.getVertex(wall.v1)->point)});
+		}
+		vision::globe::WallGraphOutlines		  known;
+		const vision::globe::StructureOutline sight = vision::globe::structureOutline(
+			world::WorldGrid::active().planet(), frame.globe(), cw, standing, construction::openingGapsBySegment(cw, {.builtOnly = true}), construction::openingGapsBySegment(cw, {}), known
+		);
+		std::vector<std::array<Vec2i64, 2>> occluders;
+		for (const auto& graph : sight.graphs) {
+			for (const vision::globe::StructureOutline::Edge& edge : graph) {
+				occluders.push_back({construction::test::millimeters(frame.point(edge.from)), construction::test::millimeters(frame.point(edge.to))});
+			}
+		}
 		ASSERT_FALSE(occluders.empty());
 		for (const auto& [segment, door] : {std::pair{light, doors[0]}, std::pair{heavy, doors[1]}}) {
 			const construction::WallSegment& wall = *cw.getSegment(segment);
@@ -1163,8 +820,8 @@ TEST_F(NavEndToEndTest, NoCornerReachesIntoADoorWhileAThirdWallIsMissing) {
 				const Vec2i64 middle = construction::pointAlong(start, end, along);
 				const Vec2i64 left	 = middle + construction::pointAlong({0, 0}, {start.y - end.y, end.x - start.x}, 1000);
 				const Vec2i64 right	 = middle - (left - middle);
-				EXPECT_TRUE(std::ranges::none_of(occluders, [&](const geometry::OccluderSegment& edge) {
-					return geometry::intersectSegments(left, right, edge.a, edge.b).relation != geometry::SegmentRelation::Disjoint;
+				EXPECT_TRUE(std::ranges::none_of(occluders, [&](const std::array<Vec2i64, 2>& edge) {
+					return geometry::intersectSegments(left, right, edge[0], edge[1]).relation != geometry::SegmentRelation::Disjoint;
 				})) << "door " << door << " " << along << " mm along is open to sight";
 			}
 			for (const std::int64_t side : {-1, 1}) {
@@ -1305,70 +962,6 @@ TEST_F(NavEndToEndTest, NoOpeningBlocksPath) {
 	EXPECT_FALSE(path.reachable);
 }
 
-// ---------------------------------------------------------------------------
-// Real chunk generation across a seam
-// ---------------------------------------------------------------------------
-
-namespace {
-
-	using world::Biome;
-	using world::BiomeWeights;
-	using world::ChunkCoordinate;
-	using world::ChunkManager;
-	using world::ChunkSampleResult;
-	using world::IWorldSampler;
-
-	// All tiles Lake (water) inside a chosen set of chunks, land (TemperateGrassland) elsewhere.
-	class WaterRegionSampler : public IWorldSampler {
-	  public:
-		explicit WaterRegionSampler(std::vector<ChunkCoordinate> waterChunks)
-			: IWorldSampler(world::WorldGrid::active()),
-			  m_waterChunks(std::move(waterChunks)) {}
-
-		[[nodiscard]] ChunkSampleResult sampleChunk(ChunkCoordinate coord) const override {
-			const bool water = std::find(m_waterChunks.begin(), m_waterChunks.end(), coord) != m_waterChunks.end();
-			return world::makeUniformChunkSampleResult(BiomeWeights::single(water ? Biome::Lake : Biome::TemperateGrassland), 1.0F);
-		}
-
-		[[nodiscard]] uint64_t getWorldSeed() const override { return 99u; }
-
-	  private:
-		std::vector<ChunkCoordinate> m_waterChunks;
-	};
-
-} // namespace
-
-// Real generation: chunks (0,0) and (1,0) are one lake, so each gives its navRings clipped to its
-// own square, meeting along x = 512 m. Their ground in one mesh has no floor sliver at the seam.
-TEST(NavInputBuilder, Water_GeneratedLakeAcrossChunkSeamHasNoGap) {
-	auto mgr = std::make_unique<ChunkManager>(std::make_unique<WaterRegionSampler>(std::vector<ChunkCoordinate>{{world::Sheet::Main, 0, 0}, {world::Sheet::Main, 1, 0}}));
-	mgr->setLoadRadius(1);
-	mgr->setUnloadRadius(3);
-	mgr->update(world::test::origin() + glm::dvec2(512.0, 256.0));
-	mgr->finishPendingGeneration();
-
-	FakeTerrain terrain;
-	int			waterRings = 0;
-	for (const ChunkCoordinate coord : {ChunkCoordinate{world::Sheet::Main, 0, 0}, ChunkCoordinate{world::Sheet::Main, 1, 0}}) {
-		const world::Chunk* chunk = mgr->getChunk(coord);
-		ASSERT_NE(chunk, nullptr);
-		terrain.at(coord) = chunk->terrainPolygons();
-		std::vector<NavInputPolygon> water;
-		appendChunkWater(coord, chunk->terrainPolygons(), water);
-		waterRings += static_cast<int>(water.size());
-	}
-	EXPECT_GE(waterRings, 2) << "each chunk contributes its own clipped rings";
-
-	const geometry::nav::PatchableMesh mesh = meshFor(terrain);
-	const Ring						   seam = box(448, 192, 576, 320);
-	forEachLive(mesh, [&](const Ring& tri, const geometry::nav::NavTriangle& t) {
-		if (strictlyInside(centroid(tri), seam)) {
-			EXPECT_FALSE(geometry::nav::isFloorFace(t)) << "floor inside the lake at the chunk seam";
-		}
-	});
-}
-
-
 namespace {
 
 	// A base as the game builds one: a three by two grid of 4 m rooms sharing walls (L corners,
@@ -1388,7 +981,7 @@ namespace {
 		BuildingLayout	  out;
 		ConstructionWorld cw;
 		auto			  wall = [&](Vec2i64 a, Vec2i64 b) {
-			 SegmentCommitResult r = cw.commitSegment(construction::test::at(a), construction::test::at(b), "Wood", "Standard", kInvalidFoundation, cw.version());
+			 SegmentCommitResult r = cw.commitSegment(construction::test::landingFrame(), a, b, "Wood", "Standard", kInvalidFoundation, cw.version());
 			 if (!r.ok()) {
 				 return;
 			 }

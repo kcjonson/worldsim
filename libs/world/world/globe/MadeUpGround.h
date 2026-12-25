@@ -90,6 +90,7 @@ namespace world::globe::test_support {
 		// These change ground that is made already at an update once it is made again, or at `finish`.
 		void addCreek(const RiverArgs& creek) { add(makeRiver(creek), false); }
 		void addFord(const RiverArgs& creek) { add(makeRiver(creek), true); }
+		void addFord(const LakeArgs& ford) { add({makeLake(round, ford)}, true); }
 		void addLake(const LakeArgs& lake) { add({makeLake(round, lake)}, false); }
 
 		// As it would be made now, whether it is held or not.

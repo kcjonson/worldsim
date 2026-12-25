@@ -1,4 +1,5 @@
 #include "scenes/game/dev/DrawingStateJson.h"
+#include "scenes/game/dev/JsonZero.test.h"
 
 #include "scenes/game/dev/DevCoordinate.h"
 #include "scenes/game/world/construction/DrawingStatusHint.h"
@@ -19,7 +20,7 @@ namespace {
 	using world_sim::StatusHintTone;
 
 	bool contains(const std::string& json, const std::string& piece) {
-		return json.find(piece) != std::string::npos;
+		return world_sim::testing::withoutSignOfZero(json).find(piece) != std::string::npos;
 	}
 
 	// A snapshot in the frame at the landing.

@@ -177,7 +177,7 @@ vec3 waterColor(WaterPixel water, vec3 ground, LatticePlace place) {
 	if (water.hasChannel) {
 		// Metres along, distance from the middle, width, bend (ShorePicture::channels).
 		vec4  channel	 = shoreRead(u_shoreChannels, u_shoreChannelsShare, water.tile, u_channelColumns, water.inTile, 1.0, 10);
-		float fromMiddle = channel.g * 2.0;
+		float fromMiddle = abs(channel.g) * 2.0;
 		float deep		 = 1.0 - smoothstep(u_thalwegInner, u_thalwegOuter, fromMiddle);
 		color			 = mix(color, u_waterDeep, deep * u_thalwegDepth);
 		if (fine && fromMiddle < 1.9) {

@@ -27,7 +27,6 @@ namespace world_sim::adapters {
 				ecs::TimeSystem&		time = world.registerSystem<ecs::TimeSystem>(ecs::TimeSystem::Args{
 					.orbit = orbit,
 					.clockStart = worldgen::startClock(*orbit, worldgen::landingOrbitFraction(*orbit, site), site),
-					.locator = ecs::testPlanetLocator(),
 				});
 				ASSERT_TRUE(time.advanceToClock(9.0 * ecs::kSimulationSecondsPerGameHour));
 				const TimeData morning = getTimeData(world, world::test::origin());

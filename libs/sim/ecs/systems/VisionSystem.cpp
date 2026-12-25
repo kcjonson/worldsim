@@ -37,6 +37,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <ranges>
 #include <utility>
 
 namespace ecs {
@@ -145,7 +146,7 @@ namespace ecs {
 			return;
 		}
 		wallsVersion = version;
-		std::set<construction::StructureId> gone = std::exchange(structuresStanding, {});
+		auto gone = std::exchange(structuresStanding, {});
 		if (constructionWorld != nullptr) {
 			const auto builtOpenings = construction::openingGapsBySegment(*constructionWorld, {.builtOnly = true});
 			const auto allOpenings	 = construction::openingGapsBySegment(*constructionWorld, {});
@@ -165,18 +166,19 @@ namespace ecs {
 					continue;
 				}
 				const geometry::globe::Frame& frame = structure.frame.globe();
+				auto						  was = gone.extract(structure.id);
+				vision::globe::WallGraphOutlines& graphs =
+					was.empty() ? structuresStanding[structure.id] : structuresStanding.insert(std::move(was)).position->second;
 				wallSight.set(
 					structure.id,
 					frame,
 					vision::globe::structureOutline(
-						world::WorldGrid::active().planet(), frame, *constructionWorld, builtWalls, builtOpenings, allOpenings
+						world::WorldGrid::active().planet(), frame, *constructionWorld, builtWalls, builtOpenings, allOpenings, graphs
 					)
 				);
-				structuresStanding.insert(structure.id);
-				gone.erase(structure.id);
 			}
 		}
-		for (const construction::StructureId id : gone) {
+		for (const construction::StructureId id : gone | std::views::keys) {
 			wallSight.remove(id);
 		}
 	}

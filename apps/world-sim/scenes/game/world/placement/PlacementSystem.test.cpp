@@ -37,10 +37,10 @@
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/systems/PlacedNothing.test.h>
 #include <ecs/systems/UseRoom.h>
-#include <world/chunk/ChunkManager.h>
-#include <world/chunk/SyntheticWorldSampler.h>
 #include <ecs/components/ChunkHolder.h>
 #include <world/coordinates/WorldGrid.h>
+#include <ecs/systems/OpenLand.test.h>
+#include <world/globe/MadeUpGround.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 #include <world/rendering/PackagedLayout.h>
 #include <world/rendering/PileLayout.h>
@@ -89,20 +89,6 @@ namespace {
 		return square;
 	}
 
-	// All land, the chunks round the origin generated once and shared by every test here.
-	world::ChunkManager* landChunks() {
-		static const std::unique_ptr<world::ChunkManager> chunks = [] {
-			auto manager = std::make_unique<world::ChunkManager>(std::make_unique<world::SyntheticWorldSampler>(7, world::SyntheticMap{}));
-			manager->setLoadRadius(2);
-			manager->setUnloadRadius(4);
-			manager->update(ecs::test::pointFromLanding(glm::vec2(0.0F, 0.0F)));
-			manager->finishPendingGeneration();
-			ecs::placeEveryChunk(*manager);
-			return manager;
-		}();
-		return chunks.get();
-	}
-
 	class PlacementVisibilityTest : public ::testing::Test {
 	  protected:
 		void SetUp() override {
@@ -111,7 +97,7 @@ namespace {
 			seen.world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 			navigation = &seen.world.registerSystem<ecs::NavigationSystem>();
 			seen.world.registerSystem<ecs::PlacedItemSystem>();
-			navigation->setGround(landChunks());
+			navigation->setGround(ecs::testing::openLand());
 			navigation->setPlacementData(&emptyPlacement.executor);
 			const ecs::EntityID mesher = seen.world.createEntity();
 			ecs::setPosition(seen.world, mesher, ecs::test::pointFromLanding(glm::vec2{0.0F, 0.0F}));
@@ -326,38 +312,36 @@ TEST_F(PlacementFordTest, AFarStorageContainerHoldsItsChunkWithNoMoverNear) {
 	ASSERT_TRUE(assets::loadTestViewConfig()) << "a parts def is read under the view config";
 	const std::filesystem::path xml = test_support::repoRoot() / "assets" / "world" / "storage" / "StorageBox" / "StorageBox.xml";
 	ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(xml.string(), assets::AssetChecks::Game));
-	world::ChunkManager		chunks(std::make_unique<world::SyntheticWorldSampler>(7, world::SyntheticMap{}));
-	const world::WorldPoint away = ecs::test::pointFromLanding(glm::vec2{-100000.0F, -100000.0F});
-	chunks.setLoadRadius(0);
-	chunks.setUnloadRadius(0);
-	chunks.update(away);
-	seen.world.chunkHolds().attach(&chunks);
+	world::globe::test_support::MadeUpGround ground(world::WorldGrid::active().planet());
+	world::globe::GroundKeeper&				 keeper = ground.keeper();
+	seen.world.chunkHolds().attach(&keeper);
 
 	const world::WorldPoint at = ecs::test::pointFromLanding(glm::vec2{3000.0F, 3000.0F});
 	const ecs::EntityID		box = placement->spawnEntity("StorageBox", at, 0);
-	chunks.update(away);
-	chunks.finishPendingGeneration();
-	chunks.update(away);
+	keeper.finish();
 	const ecs::ChunkHolder* holder = seen.world.getComponent<ecs::ChunkHolder>(box);
 	EXPECT_TRUE(holder != nullptr && holder->kind == world::HoldKind::Furniture);
-	EXPECT_TRUE(chunks.heldBy(at.chunk(), world::HoldKind::Furniture));
-	EXPECT_TRUE(chunks.groundReady(at.chunk()));
+	EXPECT_TRUE(keeper.loader().isHeldBy(at.chunk(), world::HoldKind::Furniture));
+	EXPECT_NE(keeper.ground(at.chunk(), world::globe::GroundScope::Simulation), nullptr);
 
-	chunks.update(at);
-	chunks.update(away);
-	EXPECT_TRUE(chunks.groundReady(at.chunk())) << "the camera gone, the storage container keeps it";
+	const auto view = ground.stand(at.place(), 100.0, world::HoldKind::View);
+	keeper.release(view);
+	keeper.finish();
+	EXPECT_NE(keeper.ground(at.chunk(), world::globe::GroundScope::Simulation), nullptr) << "the camera gone, the storage container keeps it";
 	seen.world.chunkHolds().attach(nullptr);
 }
 
 // A plain piece of furniture, neither a station nor a storage container, holds the chunks under it as Furniture.
 TEST_F(PlacementFordTest, PlainFurnitureHoldsItsChunk) {
+	world::globe::test_support::MadeUpGround ground(world::WorldGrid::active().planet());
+	seen.world.chunkHolds().attach(&ground.keeper());
 	const world::WorldPoint at = pointFromLanding({10.0F, kCreekY - 8.0F});
 	const ecs::EntityID		box = placement->spawnEntity(kBox, at, 0);
 	const ecs::ChunkHolder* holder = seen.world.getComponent<ecs::ChunkHolder>(box);
 	EXPECT_TRUE(holder != nullptr && holder->kind == world::HoldKind::Furniture);
-	const std::span<const world::ChunkCoordinate> held = seen.world.chunkHolds().chunksOf(box);
-	EXPECT_NE(std::ranges::find(held, at.chunk()), held.end());
+	EXPECT_TRUE(ground.keeper().loader().isHeldBy(at.chunk(), world::HoldKind::Furniture));
 	EXPECT_TRUE(seen.world.chunkHolds().strayHolders(seen.world).empty());
+	seen.world.chunkHolds().attach(nullptr);
 }
 
 // A storage container's rules start as the categories its definition lists, set up or still in its crate: the
@@ -1594,8 +1578,8 @@ namespace {
 	  protected:
 		static constexpr float		  kDeepHalfWidth = 1.8F;
 		ecs::NavigationSystem& meshWorld() override {
-			static const std::unique_ptr<world::ChunkManager> chunks = world_sim::testing::streamChunks(kDeepHalfWidth, 1);
-			return world_sim::testing::meshWorldOver(seen.world, emptyPlacement, chunks.get());
+			static const std::unique_ptr<ecs::testing::LaidGround> ground = world_sim::testing::layCreek(kDeepHalfWidth, false);
+			return world_sim::testing::meshWorldOver(seen.world, emptyPlacement, &ground->made.keeper());
 		}
 	};
 
