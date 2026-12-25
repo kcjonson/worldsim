@@ -155,11 +155,18 @@ namespace world::globe {
 		const auto isWanted = [&ask = hold.ask](ChunkName name) {
 			return !ask.wants || ask.wants(name);
 		};
-		ChunkBorders::Reading		reading(borders);
+		// All read before `wants` is asked, which may read the borders itself.
+		std::map<ChunkName, std::vector<ChunkName>> neighboursOf;
+		{
+			ChunkBorders::Reading reading(borders);
+			for (const ChunkNear& chunk : near) {
+				neighboursOf.emplace(chunk.name, reading.of(chunk.name).neighbours);
+			}
+		}
 		std::map<ChunkName, double> beside; // how near the nearest one that needs it is
 		std::erase_if(near, [&](const ChunkNear& chunk) {
-			const bool					 isTaken = chunk.meters <= take || chunk.isAhead;
-			const std::vector<ChunkName> neighbours = reading.of(chunk.name).neighbours;
+			const bool					  isTaken = chunk.meters <= take || chunk.isAhead;
+			const std::vector<ChunkName>& neighbours = neighboursOf.at(chunk.name);
 			if (isWanted(chunk.name)) {
 				for (const ChunkName& name : isTaken ? neighbours : std::vector<ChunkName>{}) {
 					const auto [known, isNew] = beside.try_emplace(name, chunk.meters);
