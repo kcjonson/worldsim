@@ -10,6 +10,8 @@
 #include <predicates/Predicates.h>
 #include <visibility/Visibility.h>
 
+#include <glm/geometric.hpp>
+#include <glm/vec2.hpp>
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
 
@@ -24,6 +26,7 @@
 #include <string>
 #include <test-support/TempFolder.h>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 using construction::ConstructionWorld;
@@ -142,7 +145,7 @@ namespace {
 		return all;
 	}
 
-	StructureOutline outlineOf(const ConstructionWorld& world) {
+	StructureOutline outlineOf(const LaidGround& ground, const ConstructionWorld& world) {
 		std::vector<BuiltWall> walls;
 		for (const construction::WallSegment& wall : world.segments()) {
 			if (wall.state == FoundationState::Built) {
@@ -154,7 +157,12 @@ namespace {
 			}
 		}
 		return vision::globe::structureOutline(
-			world, walls, construction::openingGapsBySegment(world, {.builtOnly = true}), construction::openingGapsBySegment(world, {})
+			ground.planet,
+			ground.frame,
+			world,
+			walls,
+			construction::openingGapsBySegment(world, {.builtOnly = true}),
+			construction::openingGapsBySegment(world, {})
 		);
 	}
 
@@ -209,7 +217,9 @@ TEST_P(RoundWallSight, WallsAreTheFlatOnes) {
 		ecs::GeometryIndex flat;
 		flat.setConstructionWorld(&world);
 		flat.rebuildIfStale();
-		walls.set(1, frame, outlineOf(world));
+		StructureOutline outline = outlineOf(ground, world);
+		outline.joins.clear(); // the flat ones have none
+		walls.set(1, frame, std::move(outline));
 		EXPECT_EQ(walls.edgeCount(), flat.occluderCount());
 
 		const std::vector<std::int32_t> ids = walls.within(frame, 100'000);
@@ -279,7 +289,7 @@ TEST_P(RoundWallSight, LooksSeeWhatTheFlatOnesSee) {
 		ecs::GeometryIndex flat;
 		flat.setConstructionWorld(&world);
 		flat.rebuildIfStale();
-		walls.set(1, ground.frame, outlineOf(world));
+		walls.set(1, ground.frame, outlineOf(ground, world));
 		std::vector<OccluderSegment> occluders;
 		for (std::int64_t x = -1'370; x < 9'000; x += 1'700) {
 			for (std::int64_t y = -1'130; y < 7'000; y += 1'700) {
@@ -325,7 +335,7 @@ TEST_P(RoundWallSight, AShutRoomIsShut) {
 	ConstructionWorld world;
 	buildRoom(world, {100, 100}, 3'800);
 	buildRoom(world, {4'100, 100}, 3'800);
-	walls.set(1, ground.frame, outlineOf(world));
+	walls.set(1, ground.frame, outlineOf(ground, world));
 	for (std::int64_t x = 250; x < 3'800; x += 317) {
 		for (std::int64_t y = 250; y < 3'800; y += 331) {
 			const Frame eye = ground.eyeAt({x, y});
@@ -366,13 +376,67 @@ TEST_P(RoundWallSight, APieceThatJoinsShutsTheSlit) {
 	}
 }
 
+// A wall's end built up against the side of another with no corner of theirs shared, at many slants. What is past it isn't seen
+// along the other's side, which it is without the pieces. (An eye right on a side can see into that wall.) And a building whose walls all
+// meet has none.
+TEST_P(RoundWallSight, WallsThatOnlyTouchAreShut) {
+	int		  leaksWithout = 0;
+	int		  leaksWith = 0;
+	const int kSlants = 24;
+	for (int slant = 0; slant < kSlants; ++slant) {
+		const double	 turn = 0.05 + 0.25 * slant;
+		const glm::dvec2 along(std::cos(turn), std::sin(turn));
+		const glm::dvec2 across(-along.y, along.x);
+		const auto		 spot = [&](double far, double out) {
+			  const glm::dvec2 at = along * far + across * out;
+			  return Vec2i64{std::llround(at.x), std::llround(at.y)};
+		};
+		ConstructionWorld world;
+		build(world, spot(-5'000.0, 0.0), spot(5'137.0, 0.0));
+		const std::int64_t half = construction::halfThicknessMm(world.segments().front());
+		const auto		   side = static_cast<double>(half);
+		build(world, spot(0.0, side), spot(0.0, 4'000.0));
+		StructureOutline outline = outlineOf(ground, world);
+		ASSERT_EQ(outline.graphs.size(), 2U);
+		ASSERT_FALSE(outline.joins.empty());
+		const auto leaks = [&] {
+			int count = 0;
+			for (const double back : {700.0, 1'300.0, 1'900.0}) {
+				for (double out = side; out < side + 4.0; ++out) {
+					const Frame eye = ground.eyeAt(spot(-back, out));
+					if (bodies.insideSolid(eye.origin())) {
+						continue;
+					}
+					count += std::ranges::any_of(lookFrom(eye, 3'000), [&](const Vec2i64& corner) {
+						const Vec2i64	 seen = ground.backFrom(eye, corner);
+						const glm::dvec2 at(static_cast<double>(seen.x), static_cast<double>(seen.y));
+						return glm::dot(at, along) > side + 50.0 && glm::dot(at, across) > side - 5.0;
+					});
+				}
+			}
+			return count;
+		};
+		walls.set(1, ground.frame, outline);
+		leaksWith += leaks();
+		outline.joins.clear();
+		walls.set(1, ground.frame, outline);
+		leaksWithout += leaks();
+	}
+	EXPECT_EQ(leaksWith, 0);
+	EXPECT_GT(leaksWithout, 0);
+
+	ConstructionWorld room;
+	buildRoom(room, {0, 0}, 6'000);
+	EXPECT_TRUE(outlineOf(ground, room).joins.empty());
+}
+
 // Structures come, change, and go, each by itself; what isn't walls stands among them and isn't told as one.
 TEST_P(RoundWallSight, StructuresComeChangeAndGo) {
 	vision::globe::PlacedSight placed(ground.planet, bodies);
 	const auto				   lay = [&](Vec2i64 low, Vec2i64 high) {
 		StructureOutline outline;
 		outline.graphs = {block(low, high)};
-		outline.openings = {{.id = static_cast<construction::OpeningId>(low.x), .wall = 1, .left = {low, high}, .right = {low, high}}};
+		outline.openings = {{.id = static_cast<construction::OpeningId>(low.x), .left = {low, high}, .right = {low, high}}};
 		return outline;
 	};
 	const auto openingsNear = [&] {
@@ -439,13 +503,16 @@ TEST_P(RoundWallSight, TheLeastOpaqueSizeDecides) {
 TEST_P(RoundWallSight, OnlyWhatIsInReachIsGiven) {
 	StructureOutline outline;
 	outline.graphs = {block({0, -100}, {4'000, 100})};
-	outline.openings = {{.id = 5, .wall = 1, .left = {{1'000, 103}, {2'000, 103}}, .right = {{1'000, -103}, {2'000, -103}}}};
+	outline.openings = {{.id = 5, .left = {{1'000, 103}, {2'000, 103}}, .right = {{1'000, -103}, {2'000, -103}}}};
 	walls.set(1, ground.frame, outline);
 	const Frame eye = ground.eyeAt({1'500, 1'103});
 	EXPECT_EQ(walls.within(eye, 1'005).size(), 1U);
 	EXPECT_TRUE(walls.within(eye, 1'000).empty());
 	EXPECT_EQ(walls.openingsWithin(eye, 1'002).size(), 1U);
 	EXPECT_TRUE(walls.openingsWithin(eye, 998).empty());
+	const Frame behind = ground.eyeAt({1'500, -1'103});
+	EXPECT_EQ(walls.openingsWithin(behind, 1'002).size(), 1U);
+	EXPECT_TRUE(walls.openingsWithin(behind, 998).empty());
 	const std::vector<vision::SightBody> near = {walls.sightBody(walls.within(eye, 1'005).front(), eye)};
 	EXPECT_EQ(walls.wallEdges(near, 1'005).size(), 1U);
 	EXPECT_EQ(walls.wallEdges(near, 1'300).size(), 2U);
@@ -469,7 +536,7 @@ TEST_P(RoundWallSight, AnOpaqueOpeningLeavesTheWallWhole) {
 	ConstructionWorld world;
 	const SegmentId	  wall = build(world, {0, 0}, {4'000, 0});
 	open(world, wall, 0.5F, "Shutter");
-	walls.set(1, ground.frame, outlineOf(world));
+	walls.set(1, ground.frame, outlineOf(ground, world));
 	EXPECT_EQ(walls.edgeCount(), 4U);
 	EXPECT_EQ(walls.openingsWithin(ground.frame, 10'000).size(), 1U);
 	EXPECT_FALSE(sees({2'000, 3'000}, {2'000, -3'000}));

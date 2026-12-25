@@ -4,10 +4,10 @@
 #include <construction/OpeningGeometry.h>
 
 #include <core/Vec2i64.h>
+#include <globe/Frame.h>
 #include <polygon/Polygon.h>
 
 #include <span>
-#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -35,9 +35,6 @@ namespace vision::globe {
 			};
 
 			construction::OpeningId id = construction::kInvalidOpening;
-			construction::SegmentId wall = construction::kInvalidSegment;
-			std::string				type;
-			bool					isTransparent = false;
 			Face					left;
 			Face					right;
 
@@ -59,9 +56,12 @@ namespace vision::globe {
 
 	// The outline of a structure's built walls, given where they run in its frame, by the rules of the drawn ones: what a
 	// transparent opening leaves open is a gap in it. `builtOpenings` and `allOpenings` are construction::openingGapsBySegment
-	// with builtOnly and with no filter, once for the whole world. The joins are left for the caller.
+	// with builtOnly and with no filter, once for the whole world. Two graphs that touch share no corner, and in an eye's frame
+	// each is rounded by itself, so a line can slip between them by a millimetre: the joins shut that.
 	using OpeningGapsByWall = std::unordered_map<construction::SegmentId, construction::OpeningGaps>;
 	StructureOutline structureOutline(
+		const geometry::globe::Planet&		   planet,
+		const geometry::globe::Frame&		   frame,
 		const construction::ConstructionWorld& world,
 		std::span<const BuiltWall>			   builtWalls,
 		const OpeningGapsByWall&			   builtOpenings,

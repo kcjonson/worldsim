@@ -1,12 +1,15 @@
 #include "StructureOutline.h"
 
 #include <assets/ConstructionRegistry.h>
+#include <globe/StructureJoin.h>
 #include <offset/WallOffset.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <span>
 #include <utility>
 
 namespace vision::globe {
@@ -36,9 +39,37 @@ namespace vision::globe {
 			return {at(gap.fromMm), at(gap.toMm)};
 		}
 
+		// What of one graph stops sight, and the box round it.
+		struct Solids {
+			std::vector<geometry::Ring> rings;
+			Vec2i64						low{std::numeric_limits<std::int64_t>::max(), std::numeric_limits<std::int64_t>::max()};
+			Vec2i64						high{std::numeric_limits<std::int64_t>::lowest(), std::numeric_limits<std::int64_t>::lowest()};
+
+			void add(std::vector<geometry::Ring> more) {
+				for (geometry::Ring& ring : more) {
+					if (ring.empty()) {
+						continue;
+					}
+					for (const Vec2i64& corner : ring) {
+						low = {std::min(low.x, corner.x), std::min(low.y, corner.y)};
+						high = {std::max(high.x, corner.x), std::max(high.y, corner.y)};
+					}
+					rings.push_back(std::move(ring));
+				}
+			}
+
+			bool isNear(const Solids& other) const {
+				constexpr std::int64_t kGap = geometry::globe::kJoinGapMillimeters;
+				return low.x <= other.high.x + kGap && other.low.x <= high.x + kGap && low.y <= other.high.y + kGap &&
+					   other.low.y <= high.y + kGap;
+			}
+		};
+
 	} // namespace
 
 	StructureOutline structureOutline(
+		const geometry::globe::Planet&		   planet,
+		const geometry::globe::Frame&		   frame,
 		const construction::ConstructionWorld& world,
 		std::span<const BuiltWall>			   builtWalls,
 		const OpeningGapsByWall&			   builtOpenings,
@@ -48,6 +79,7 @@ namespace vision::globe {
 		std::vector<geometry::WallSegment>			walls;
 		std::vector<std::vector<geometry::WallGap>> sightGaps;
 		std::vector<construction::SegmentId>		ids;
+		std::vector<Solids>							solids;
 		for (const BuiltWall& built : builtWalls) {
 			const construction::WallSegment* segment = world.getSegment(built.id);
 			const std::int64_t				 half = segment == nullptr ? 0 : construction::halfThicknessMm(*segment);
@@ -65,12 +97,7 @@ namespace vision::globe {
 				const assets::OpeningTypeDef& type = *found->second.types[index];
 				const geometry::WallGap&	  gap = found->second.gaps[index];
 				outline.openings.push_back(
-					{.id = found->second.openings[index],
-					 .wall = built.id,
-					 .type = type.name,
-					 .isTransparent = type.transparentToSight,
-					 .left = faceOf(wall, gap, 1.0),
-					 .right = faceOf(wall, gap, -1.0)}
+					{.id = found->second.openings[index], .left = faceOf(wall, gap, 1.0), .right = faceOf(wall, gap, -1.0)}
 				);
 				if (type.transparentToSight) {
 					gaps.push_back(gap);
@@ -86,13 +113,34 @@ namespace vision::globe {
 				memberGaps.push_back(sightGaps[index]);
 				memberIds.push_back(ids[index]);
 			}
-			const geometry::WallBands			bands = construction::wallBandsClearOfOpenings(members, memberIds, allOpenings);
+			geometry::WallBands					bands = construction::wallBandsClearOfOpenings(members, memberIds, allOpenings);
+			geometry::WallPiecesAndOutline		drawn = geometry::wallPiecesAndOutline(members, memberGaps, bands);
 			std::vector<StructureOutline::Edge> edges;
-			for (const geometry::OutlineEdge& edge : geometry::wallPiecesAndOutline(members, memberGaps, bands).outline) {
+			for (const geometry::OutlineEdge& edge : drawn.outline) {
 				edges.push_back({edge.from, edge.to, memberIds[edge.index]});
 			}
 			if (!edges.empty()) {
 				outline.graphs.push_back(std::move(edges));
+			}
+			Solids& solid = solids.emplace_back();
+			for (std::vector<geometry::Ring>& pieces : drawn.pieces) {
+				solid.add(std::move(pieces));
+			}
+			solid.add(std::move(bands.junctions));
+		}
+		for (std::size_t first = 0; first < solids.size(); ++first) {
+			for (std::size_t second = first + 1; second < solids.size(); ++second) {
+				if (!solids[first].isNear(solids[second])) {
+					continue;
+				}
+				for (const geometry::globe::JoinPiece& piece : geometry::globe::joinPieces(
+						 planet, {.frame = frame, .rings = solids[first].rings}, {.frame = frame, .rings = solids[second].rings}
+					 )) {
+					geometry::Ring& join = outline.joins.emplace_back();
+					for (const geometry::globe::Place& corner : piece.corners) {
+						join.push_back(frame.toMillimeters(corner));
+					}
+				}
 			}
 		}
 		return outline;

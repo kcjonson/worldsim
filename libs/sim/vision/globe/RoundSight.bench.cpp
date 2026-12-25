@@ -301,7 +301,7 @@ namespace {
 						);
 					}
 				}
-				walls.set(key++, ground, vision::globe::structureOutline(scene.world, standing, built, all));
+				walls.set(key++, ground, vision::globe::structureOutline(planet, ground, scene.world, standing, built, all));
 			}
 			seen.setSightBuilder([this](const Frame& eye, std::int64_t, const SightRanges& rim) {
 				std::vector<geometry::ForestBody> trees;
