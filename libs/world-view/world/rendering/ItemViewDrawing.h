@@ -14,19 +14,23 @@
 #include <cedar/math/Types.h>
 #include <cedar/vector/Types.h>
 
+#include <world/camera/GroundTurn.h>
+
 #include <glm/vec2.hpp>
 
 #include <cstdint>
 
 namespace worldview {
 
-	/// Where pivot-relative metres land in the caller's drawing space: pivot + point * pixelsPerMeter.
+	/// Where pivot-relative metres land in the caller's drawing space: turned about the pivot, then to its scale.
 	struct ItemScreenFrame {
 		cedar::Vec2 pivot{0.0F, 0.0F};
 		float			 pixelsPerMeter = 1.0F;
+		world::ViewTurn	 turn; // what an item laid for another turn is still to turn by (StandingView::itemRest)
 
 		[[nodiscard]] cedar::Vec2 toScreen(glm::vec2 point) const {
-			return {pivot.x + point.x * pixelsPerMeter, pivot.y + point.y * pixelsPerMeter};
+			const glm::vec2 turned = turn.toView(point);
+			return {pivot.x + turned.x * pixelsPerMeter, pivot.y + turned.y * pixelsPerMeter};
 		}
 	};
 

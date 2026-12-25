@@ -15,7 +15,7 @@ namespace world_sim {
 
 	std::optional<world::WorldPoint> followSighting(
 		std::optional<world::WorldPoint> last, const ecs::World& world, ecs::EntityID creature, const PlayerSight& sight,
-		worldview::TemplateBoundsCache& boxes
+		worldview::TemplateBoundsCache& boxes, const world::GroundTurn& ground
 	) {
 		if (!sight.seesCreature(world, creature)) {
 			return last;
@@ -24,11 +24,12 @@ namespace world_sim {
 		if (appearance == nullptr) {
 			return last;
 		}
-		return worldview::spriteTop(world, creature, *appearance, world.getComponent<ecs::Location>(creature)->point, boxes);
+		return worldview::spriteTop(world, creature, *appearance, world.getComponent<ecs::Location>(creature)->point, boxes, ground);
 	}
 
 	void HuntSightings::update(
-		const ecs::World& world, const ecs::MarkRegistry& marks, const PlayerSight& sight, worldview::TemplateBoundsCache& boxes
+		const ecs::World& world, const ecs::MarkRegistry& marks, const PlayerSight& sight, worldview::TemplateBoundsCache& boxes,
+		const world::GroundTurn& ground
 	) {
 		if (marksVersion != marks.version()) {
 			marksVersion = marks.version();
@@ -40,7 +41,7 @@ namespace world_sim {
 			}
 		}
 		for (auto& [creature, top] : tops) {
-			top = followSighting(top, world, creature, sight, boxes);
+			top = followSighting(top, world, creature, sight, boxes, ground);
 		}
 	}
 

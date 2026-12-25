@@ -20,6 +20,7 @@
 
 #include <atomic>
 #include <memory>
+#include <numbers>
 #include <string>
 #include <string_view>
 
@@ -70,6 +71,23 @@ TEST_F(GhostRendererTest, ARefusedViewIsBuiltAndLoggedOnceWhileTheGhostStaysAtIt
 	}
 	EXPECT_EQ(lines.count.load(), 1) << "built and logged once while the ghost stays at 135 degrees";
 
+	// In a view a quarter turned, one standing at 40 degrees on the ground is seen at 130.
+	lines.count = 0;
+	cedar::Logger::setSink(
+		[](void* context, const cedar::LogRecord& record) {
+			if (std::string_view(record.message).find("Overflowing: view at 130 degrees") != std::string_view::npos) {
+				++static_cast<Lines*>(context)->count;
+			}
+		},
+		&lines
+	);
+	camera.setTurn(std::numbers::pi / 2.0);
+	ghost.beginFrame();
+	ghost.render(*views, "Overflowing", ecs::test::fromLanding(0.0, 0.0), assets::turnQuantaFromDegrees(40.0), camera, 800, 600, false, true, 1.0F);
+	ghost.endFrame();
+	camera.setTurn(0.0);
+	EXPECT_EQ(lines.count.load(), 1) << "the view it is seen at";
+
 	// Dragged back and forth through refused turns, letting each view go a frame later: each turn logs once.
 	lines.count = 0;
 	const auto counting = [](void* context, const cedar::LogRecord& record) {
@@ -85,7 +103,7 @@ TEST_F(GhostRendererTest, ARefusedViewIsBuiltAndLoggedOnceWhileTheGhostStaysAtIt
 			ghost.endFrame();
 		}
 	}
-	EXPECT_EQ(lines.count.load(), 3) << "120, 125, and 130 once each; 135 was logged before";
+	EXPECT_EQ(lines.count.load(), 2) << "120 and 125 once each; 130 and 135 were logged before";
 	views.reset(); // its meshes go while the backend is there
 	cedar::Logger::setSink(nullptr, nullptr);
 }

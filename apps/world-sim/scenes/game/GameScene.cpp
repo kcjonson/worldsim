@@ -1447,7 +1447,7 @@ namespace {
 
 			// The player's marks, a hunted creature's over where he last saw it.
 			const world_sim::PlayerSight sight = world_sim::PlayerSight::of(*ecsWorld);
-			huntSightings.update(*ecsWorld, ecsWorld->getSystem<ecs::MarkSystem>().registry(), sight, spriteBoxes);
+			huntSightings.update(*ecsWorld, ecsWorld->getSystem<ecs::MarkSystem>().registry(), sight, spriteBoxes, m_camera->ground());
 			markMarkers.render({
 				.marks = ecsWorld->getSystem<ecs::MarkSystem>().registry(),
 				.entries = entries,

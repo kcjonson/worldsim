@@ -53,14 +53,14 @@ namespace world_sim {
 		world.addComponent<ecs::LowMoodEpisode>(gone, ecs::LowMoodEpisode{});
 		ecs::leaveColony(world, gone);
 
-		const std::vector<EpisodeMarker> markers = episodeMarkers(world, boxes);
+		const std::vector<EpisodeMarker> markers = episodeMarkers(world, boxes, {});
 		ASSERT_EQ(markers.size(), 1U);
 		EXPECT_EQ(markers.front().colonist, sulking);
 		EXPECT_FLOAT_EQ(ecs::test::metersFromSheetZero(markers.front().headTop).x, 3.0F);
 		EXPECT_LE(ecs::test::metersFromSheetZero(markers.front().headTop).y, 4.0F) << "at or above where he stands";
 
 		world.removeComponent<ecs::LowMoodEpisode>(sulking);
-		EXPECT_TRUE(episodeMarkers(world, boxes).empty()) << "the marker goes as the episode ends";
+		EXPECT_TRUE(episodeMarkers(world, boxes, {}).empty()) << "the marker goes as the episode ends";
 	}
 
 	// Over a skeleton figure the marker stands on the crown of his head as his pose draws it (skeleton-figures.md,
@@ -77,7 +77,7 @@ namespace world_sim {
 		world.addComponent<ecs::LowMoodEpisode>(sulking, ecs::LowMoodEpisode{});
 		world.update(0.016F);
 
-		const glm::vec2 standing = ecs::test::metersFromSheetZero(episodeMarkers(world, boxes).front().headTop);
+		const glm::vec2 standing = ecs::test::metersFromSheetZero(episodeMarkers(world, boxes, {}).front().headTop);
 		EXPECT_NEAR(standing.x, 3.0F, 0.1F);
 		EXPECT_LT(standing.y, 4.0F - 0.6F) << "his 1.72 m is 0.6 m up the screen";
 		EXPECT_GT(standing.y, 4.0F - 0.9F);
@@ -90,7 +90,7 @@ namespace world_sim {
 		world.getComponent<ecs::Action>(sulking)->values = &sleeping;
 		world.getComponent<ecs::Task>(sulking)->state = ecs::TaskState::Arrived;
 		world.update(0.016F);
-		const glm::vec2 lying = ecs::test::metersFromSheetZero(episodeMarkers(world, boxes).front().headTop);
+		const glm::vec2 lying = ecs::test::metersFromSheetZero(episodeMarkers(world, boxes, {}).front().headTop);
 		EXPECT_LT(lying.x, 3.0F - 0.5F) << "over his head, not his hips";
 		EXPECT_GT(lying.y, 4.0F - 0.35F) << "his head is on the ground";
 	}
@@ -105,7 +105,7 @@ namespace world_sim {
 		world.addComponent<ecs::LowMoodEpisode>(venting, ecs::LowMoodEpisode{.bursts = 6});
 		EpisodeMarkers markers;
 		const auto	   flashing = [&](double realSeconds) {
-			  const std::vector<EpisodeMarker> drawn = markers.frame(world, realSeconds, boxes);
+			  const std::vector<EpisodeMarker> drawn = markers.frame(world, realSeconds, boxes, {});
 			  return drawn.size() == 1 && drawn.front().flashing;
 		};
 		EXPECT_FALSE(flashing(100.0)) << "no burst begun";
@@ -117,7 +117,7 @@ namespace world_sim {
 		world.getComponent<ecs::LowMoodEpisode>(venting)->burstBeganAt = 30.25;
 		EXPECT_TRUE(flashing(200.0)) << "again at the next burst";
 		EXPECT_TRUE(flashing(200.0 + (kBurstFlashRealSeconds * 0.9))) << "its whole real time at any speed";
-		EXPECT_EQ(episodeMarkers(world, boxes).front().flashing, false) << "the plain list flashes nothing";
+		EXPECT_EQ(episodeMarkers(world, boxes, {}).front().flashing, false) << "the plain list flashes nothing";
 	}
 
 	// The roster card reads the episode as its badge: on while he holds one, off once it ends.

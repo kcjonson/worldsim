@@ -25,7 +25,7 @@ namespace world_sim {
 		constexpr float kGapUiPx = 6.0F;
 	} // namespace
 
-	std::vector<EpisodeMarker> episodeMarkers(ecs::World& world, worldview::TemplateBoundsCache& boxes) {
+	std::vector<EpisodeMarker> episodeMarkers(ecs::World& world, worldview::TemplateBoundsCache& boxes, const world::GroundTurn& ground) {
 		std::vector<EpisodeMarker> markers;
 		auto* const				   render = world.tryGetSystem<worldview::DynamicEntityRenderSystem>();
 		worldview::FigureDrawing*  figures = render != nullptr ? &render->figureDrawing() : nullptr;
@@ -37,17 +37,18 @@ namespace world_sim {
 			// cutout sprite, drawn where its pose puts it.
 			world::WorldPoint headTop = location.point;
 			if (const std::optional<worldview::FigureDrawing::Placed> placed = figures != nullptr ? figures->placed(entity) : std::nullopt) {
-				headTop = placed->origin + placed->crown;
+				headTop = placed->origin + worldview::ViewFrame(placed->origin, ground).at(placed->origin).axes().toGround(placed->crown);
 			} else if (const auto* appearance = world.getComponent<ecs::Appearance>(entity)) {
-				headTop = worldview::spriteTop(world, entity, *appearance, location.point, boxes);
+				headTop = worldview::spriteTop(world, entity, *appearance, location.point, boxes, ground);
 			}
 			markers.push_back({.colonist = entity, .headTop = headTop, .burstBeganAt = episode.burstBeganAt});
 		}
 		return markers;
 	}
 
-	std::vector<EpisodeMarker> EpisodeMarkers::frame(ecs::World& world, double realSeconds, worldview::TemplateBoundsCache& boxes) {
-		std::vector<EpisodeMarker> markers = episodeMarkers(world, boxes);
+	std::vector<EpisodeMarker>
+	EpisodeMarkers::frame(ecs::World& world, double realSeconds, worldview::TemplateBoundsCache& boxes, const world::GroundTurn& ground) {
+		std::vector<EpisodeMarker> markers = episodeMarkers(world, boxes, ground);
 		std::vector<SeenBurst>	   seen;
 		for (EpisodeMarker& marker : markers) {
 			if (!marker.burstBeganAt.has_value()) {
@@ -68,7 +69,7 @@ namespace world_sim {
 		ecs::World& world, const world::WorldCamera& camera, int viewportW, int viewportH, float pixelsPerMeter, float uiScale, const Look& look,
 		double realSeconds, worldview::TemplateBoundsCache& boxes
 	) {
-		for (const EpisodeMarker& marker : frame(world, realSeconds, boxes)) {
+		for (const EpisodeMarker& marker : frame(world, realSeconds, boxes, camera.ground())) {
 			const float radius = kRadiusUiPx * (marker.flashing ? kFlashGrowth : 1.0F) * uiScale;
 			cedar::Vec2 screen = camera.worldToScreen(marker.headTop, viewportW, viewportH, pixelsPerMeter);
 			screen.y -= radius + kGapUiPx * uiScale;

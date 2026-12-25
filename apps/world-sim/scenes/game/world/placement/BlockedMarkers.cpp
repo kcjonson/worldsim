@@ -5,6 +5,7 @@
 #include <assets/ViewConfig.h>
 #include <ecs/systems/PlacedItemSystem.h>
 #include <cedar/primitives/Primitives.h>
+#include <world/rendering/ViewFrame.h>
 
 #include <algorithm>
 #include <string>
@@ -33,19 +34,19 @@ namespace world_sim {
 			if (entry.pending || entry.use != ecs::UseState::Blocked) {
 				return;
 			}
-			// The top of the item's tallest part drawn above its northmost edge: the highest the item reaches on the screen.
+			// The top of the item's tallest part drawn above its outline's highest edge: the highest the item reaches on the
+			// screen.
 			const assets::AssetDefinition* def = registry.getDefinition(entry.defName);
 			const float					   top = def != nullptr && def->parts != nullptr ? def->parts->bodyTopMeters : 0.0F;
-			// In the entry's frame, which its outlines are in.
-			const glm::vec2 position = entry.frame.meters(entry.position);
-			float			northmost = position.y;
+			const worldview::ViewFrame view(entry.position, camera.ground());
+			float					   highest = 0.0F;
 			for (const std::vector<glm::vec2>& ring : entry.world.collider) {
 				for (const glm::vec2 point : ring) {
-					northmost = std::min(northmost, point.y);
+					highest = std::min(highest, view.meters(entry.frame.point(point)).y);
 				}
 			}
-			const glm::vec2 north{position.x, northmost - top * heightRatio};
-			cedar::Vec2		screen = camera.worldToScreen(entry.frame.point(north), viewportW, viewportH, pixelsPerMeter);
+			cedar::Vec2 screen =
+				camera.worldToScreen(view.point(glm::vec2(0.0F, highest - top * heightRatio)), viewportW, viewportH, pixelsPerMeter);
 			screen.y -= radius + kGapUiPx * uiScale;
 			if (screen.x < -radius || screen.y < -radius || screen.x > static_cast<float>(viewportW) + radius ||
 				screen.y > static_cast<float>(viewportH) + radius) {

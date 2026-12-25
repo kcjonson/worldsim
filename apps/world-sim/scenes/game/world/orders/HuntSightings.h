@@ -25,10 +25,11 @@
 namespace world_sim {
 
 	/// A hunted creature's badge top carried a frame on from `last`: its sprite's top while it lives, is drawn (has an
-	/// Appearance), and stands in sight, and `last` otherwise. Sprite boxes are read through `boxes`.
+	/// Appearance), and stands in sight, and `last` otherwise. Sprite boxes are read through `boxes`;
+	/// `ground` is the camera's.
 	[[nodiscard]] std::optional<world::WorldPoint> followSighting(
 		std::optional<world::WorldPoint> last, const ecs::World& world, ecs::EntityID creature, const PlayerSight& sight,
-		worldview::TemplateBoundsCache& boxes
+		worldview::TemplateBoundsCache& boxes, const world::GroundTurn& ground
 	);
 
 	/// Where a badge draws on the screen: the camera and view it is drawn through, and logical px per ui px.
@@ -45,7 +46,10 @@ namespace world_sim {
 		/// Carries the top of every creature a mark is on a frame on (followSighting), sprite boxes read through `boxes`;
 		/// a top goes with its mark. The marks are walked only when their version moves; a frame walks the hunted
 		/// creatures alone.
-		void update(const ecs::World& world, const ecs::MarkRegistry& marks, const PlayerSight& sight, worldview::TemplateBoundsCache& boxes);
+		void update(
+			const ecs::World& world, const ecs::MarkRegistry& marks, const PlayerSight& sight, worldview::TemplateBoundsCache& boxes,
+			const world::GroundTurn& ground
+		);
 
 		/// Where the player last saw `creature`'s top; none while no mark is on it, or before he first saw it.
 		[[nodiscard]] std::optional<world::WorldPoint> lastSeen(ecs::EntityID creature) const;
