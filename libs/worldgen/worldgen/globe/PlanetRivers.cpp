@@ -137,9 +137,6 @@ namespace worldgen::globe {
 			static bool isWater(Biome biome) { return worldgen::isWater(biome) || isWetland(biome); }
 			bool		isWater(TileId tile) const { return isWater(biomes.biomeOf(tile)); }
 			static bool isWetland(Biome biome) { return biome == Biome::TemperateWetland || biome == Biome::TropicalWetland; }
-			bool		hasWetland(const glm::dvec3& direction) const {
-				   return std::ranges::any_of(biomes.at(direction).all(), [](const BiomeShare& entry) { return isWetland(entry.biome); });
-			}
 
 			// How much of the ground at a spot is water's.
 			double waterShareAt(const glm::dvec3& direction) const {
@@ -340,19 +337,12 @@ namespace worldgen::globe {
 
 		class Rivers {
 		  public:
-			Rivers(
-				const PlanetBiomes&			   biomes,
-				const geometry::globe::Planet& planet,
-				const GroundArea&			   area,
-				bool						   underWetlands,
-				WaterNear&					   out
-			)
+			Rivers(const PlanetBiomes& biomes, const geometry::globe::Planet& planet, const GroundArea& area, WaterNear& out)
 				: drainage(biomes),
 				  world(biomes.world()),
 				  planet(planet),
 				  radius(biomes.world().derived.planetRadiusMeters),
 				  area(area),
-				  underWetlands(underWetlands),
 				  out(out) {}
 
 			void add() {
@@ -727,10 +717,7 @@ namespace worldgen::globe {
 					if (course.meetsWater) {
 						startShare = drainage.waterShareAt(glm::normalize(spot(from).middle));
 						endShare = drainage.waterShareAt(glm::normalize(spot(to).middle));
-						const auto isLeftOut = [&](int step) {
-							return !underWetlands || !drainage.hasWetland(glm::normalize(spot(step).middle));
-						};
-						if (startShare >= 1.0 && endShare >= 1.0 && isLeftOut(from) && isLeftOut(to)) { // under other water
+						if (startShare >= 1.0 && endShare >= 1.0) { // under other water
 							endLine();
 							continue;
 						}
@@ -912,7 +899,6 @@ namespace worldgen::globe {
 			const geometry::globe::Planet& planet;
 			double						   radius;
 			const GroundArea&			   area;
-			bool						   underWetlands;
 			WaterNear&					   out;
 		};
 
@@ -923,8 +909,8 @@ namespace worldgen::globe {
 		return std::clamp(width, static_cast<double>(kNarrowest), static_cast<double>(kWidest));
 	}
 
-	void PlanetWater::addRivers(const GroundArea& area, bool underWetlands, WaterNear& out) const {
-		Rivers(biomes, ground, area, underWetlands, out).add();
+	void PlanetWater::addRivers(const GroundArea& area, WaterNear& out) const {
+		Rivers(biomes, ground, area, out).add();
 	}
 
 } // namespace worldgen::globe

@@ -66,6 +66,9 @@ namespace ecs {
 			world::Frame	  frame;
 			geometry::Ring	  outline;
 			std::vector<bool> rim;
+			// The opaque placed bodies he sees that stand whole inside his rim, each a ring of its own, grown to hold what
+			// is drawn past the collider. His sight ends at their near sides, so the outline never holds them.
+			std::vector<geometry::Ring> bodies;
 		};
 		// The ground drawn bright for `colonist` this frame (player-visibility.md 3.4, sight-softening.md
 		// 6.3): off the polygon path the eased forest shape round zero in the frame where he stands, whose

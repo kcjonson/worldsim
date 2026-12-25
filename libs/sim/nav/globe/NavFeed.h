@@ -79,7 +79,7 @@ namespace nav::globe {
 		std::function<bool(world::globe::ChunkName)> isPlaced;
 
 		// How far an obstacle's outline can be from its place.
-		double obstacleReachMeters = 0.0;
+		std::function<double()> obstacleReachMeters;
 	};
 
 	class NavFeed {

@@ -278,12 +278,25 @@ namespace world_sim {
 		if (!pointSeen(cursor_)) {
 			return "the area is unexplored";
 		}
-		return construction::tooCloseToPole(frame_.point(cursor_)) ? construction::validationReason(construction::ValidationCode::TooCloseToPole)
-																	: "not on buildable ground";
+		if (construction::tooCloseToPole(frame_.point(cursor_))) {
+			return ec::validationReason(ec::ValidationCode::TooCloseToPole);
+		}
+		return "not on buildable ground";
 	}
 
 	bool DrawingSystem::pointOnBuildableGround(cedar::Vec2 p) const {
-		if (!pointSeen(p) || construction::tooCloseToPole(frame_.point(p))) {
+		// A Modify point on or inside the target builds nothing new, matching the commit
+		// gate, which checks only the ground an addition adds (its piece).
+		const auto onTarget = [&] {
+			const auto*							target = activeTool_ == ToolKind::FoundationModify ? constructionWorld_.get(modifyTarget_) : nullptr;
+			const std::optional<geometry::Ring> ring = target != nullptr ? ec::inFrame(frame_, constructionWorld_, *target) : std::nullopt;
+			const geometry::Vec2i64				point = ec::nearestMillimeter(p);
+			return ring && (geometry::pointOnOutline(*ring, point) || geometry::pointInPolygon(point, *ring) != geometry::PointInPolygon::Outside);
+		};
+		if (construction::tooCloseToPole(frame_.point(p)) && !onTarget()) {
+			return false;
+		}
+		if (!pointSeen(p)) {
 			return false;
 		}
 		// No nav system wired (headless/test): validity is owned elsewhere; mirror the dev verbs' permissive
@@ -292,16 +305,7 @@ namespace world_sim {
 		if (navigation_ == nullptr) {
 			return true;
 		}
-		// A Modify point on or inside the target builds nothing new, matching the commit
-		// gate, which checks only the ground an addition adds (its piece).
-		if (activeTool_ == ToolKind::FoundationModify) {
-			const auto*							 target = constructionWorld_.get(modifyTarget_);
-			const std::optional<geometry::Ring> ring = target != nullptr ? ec::inFrame(frame_, constructionWorld_, *target) : std::nullopt;
-			if (ring && geometry::pointInPolygon(ec::nearestMillimeter(p), *ring) != geometry::PointInPolygon::Outside) {
-				return true;
-			}
-		}
-		return navigation_->isPointBuildableOnceCleared(frame_.point(p));
+		return onTarget() || navigation_->isPointBuildableOnceCleared(frame_.point(p));
 	}
 
 	std::vector<world::WorldPoint> DrawingSystem::worldPoints(const std::vector<cedar::Vec2>& frameMeters) const {

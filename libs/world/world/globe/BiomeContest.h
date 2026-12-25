@@ -40,4 +40,7 @@ namespace world::globe {
 	};
 	BiomeRegions biomeRegions(const BiomeRegionsArgs& args);
 
+	// Whether there would be any land or none at all is the same to it: a sea, lake, or wetland has a share of the window.
+	bool hasBiomeWater(const BiomeRegionsArgs& args);
+
 } // namespace world::globe

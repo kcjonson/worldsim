@@ -1229,14 +1229,14 @@ namespace {
 
 			auto updateStart = Clock::now();
 
+			int viewportWidth = 0;
+			int viewportHeight = 0;
+			cedar::Primitives::getLogicalViewport(viewportWidth, viewportHeight);
+			m_camera->keepOffPoles(viewportHeight, kPixelsPerMeter, world_sim::GameUI::coveredEdges(ui().getScale()));
 			m_camera->update(dt);
 
 			// The ground follows the camera, over all the window shows at this zoom and ahead of a pan; every mover holds its own
 			// (ecs::ChunkHolds), so panning away never drops them.
-			int viewportWidth = 0;
-			int viewportHeight = 0;
-			cedar::Primitives::getLogicalViewport(viewportWidth, viewportHeight);
-			m_camera->keepOffPoles(viewportHeight, kPixelsPerMeter);
 			ground->update(
 				{.camera = *m_camera,
 				 .viewport = {viewportWidth, viewportHeight},
@@ -1957,12 +1957,6 @@ namespace {
 			gameUI->setMinimapContext(
 				m_colony.originPosition, landingDegrees.latDeg, landingDegrees.lonDeg, kPixelsPerMeter
 			);
-
-			// Hand the colony origin to the AI: if a stranded colonist ever finds no walkable
-			// navmesh face in range, the off-mesh recovery snaps it back to home. The engine
-			// can't see app-level GameWorldState, so the origin is pushed across the boundary;
-			// the AI holds it as a read of this single store, not an independently computed copy.
-			ecsWorld->getSystem<ecs::AIDecisionSystem>().setColonyOrigin(m_colony.originPosition);
 
 			// Spawn the crew on the points the landing picked: each on clear ground of its
 			// own, spread apart so members don't stack. An empty party (Quick Start, direct

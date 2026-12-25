@@ -379,13 +379,6 @@ public:
 	/// (construction::standServesBuilderSpot). Null leaves a lone spot's stand point unjudged.
 	void setConstructionWorld(const construction::ConstructionWorld* topology) { m_constructionWorld = topology; }
 
-	/// Set the colony origin: the validated, entity-cleared walkable clearing the colonist spawned
-	/// into (the home anchor, owned by GameWorldState::Colony and pushed here because the engine
-	/// can't see app state). The off-mesh recovery snaps a stranded colonist here as a last resort
-	/// when nearestPathablePoint finds no walkable face in range, so a colonist can never be
-	/// permanently stranded off the mesh. This is a read of the colony origin, not an independent copy.
-	void setColonyOrigin(world::WorldPoint origin) { m_colonyOrigin = origin; }
-
 	/// Set callback for dropping loose units on the ground when a chain is interrupted.
 	void setDropResourceCallback(DropResourceCallback callback) { onDropResource = std::move(callback); }
 
@@ -1685,12 +1678,6 @@ private:
 
 	/// Foundation outlines for the lone builder spot rule (null in tests that have none)
 	const construction::ConstructionWorld* m_constructionWorld = nullptr;
-
-	/// Colony origin: the validated walkable clearing the colonist spawned into, read from the
-	/// single source (GameWorldState::Colony) via setColonyOrigin. Last-resort snap target for the
-	/// off-mesh recovery. Unset until GameScene wires it; the recovery only uses it once a real
-	/// value is present (it has no meaning in headless tests).
-	std::optional<world::WorldPoint> m_colonyOrigin;
 
 	/// Colonists already warned about for lacking DecisionTrace or SourceReachMemo, so each is warned once
 	std::unordered_set<EntityID> warnedMissingDecisionComponents;

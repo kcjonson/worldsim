@@ -323,11 +323,16 @@ namespace {
 	}
 
 	// The tint's value by 7.4's rule over the frame's colonists, at a point told in millimetres from the landing: the least
-	// over them of 1 outside his bright shape and inside it the greatest of his pieces over 0.
+	// over them of 0 on a solid thing he sees, 1 outside his bright shape, and inside it the greatest of his pieces over 0.
 	double tintAt(const VisibilityCoverRenderer& cover, glm::dvec2 millimeters) {
 		const world::WorldPoint place = fromLanding(millimeters);
 		double					least = 1.0;
 		for (const VisibilityCoverRenderer::ColonistCover& colonist : cover.colonists()) {
+			if (std::ranges::any_of(*colonist.bodies, [&](const geometry::Ring& body) {
+					return geometry::pointInPolygon(colonist.frame.millimeters(place), body) != geometry::PointInPolygon::Outside;
+				})) {
+				return 0.0;
+			}
 			if (geometry::pointInPolygon(colonist.frame.millimeters(place), *colonist.bright) == geometry::PointInPolygon::Outside) {
 				continue;
 			}
@@ -365,6 +370,22 @@ TEST_F(VisibilityCoverTest, SeveralColonistsComposeAsTheLeastDarkness) {
 	EXPECT_NEAR(tintAt(*cover, {1000.0 + rimMm - 750.0, 0.0}), 0.0, 1e-9) << "his fade is lit fully by the east one";
 	EXPECT_NEAR(tintAt(*cover, {11000.0, 0.0}), 0.0, 1e-9) << "both cores";
 	EXPECT_EQ(tintAt(*cover, {-40000.0, 0.0}), 1.0) << "out of both sights";
+}
+
+// A solid thing in sight is lit whole in the tint, in its colonist's own group, and the ground it hides is not.
+TEST_F(VisibilityCoverTest, ASolidThingInSightIsLitWhole) {
+	place({5.0F, 0.0F}, 1.6F);
+	const ecs::EntityID colonist = addColonist({0.0F, 0.0F});
+	frame();
+	walk(colonist, {1.0F, 0.0F}, 0.05F);
+	frame();
+	ASSERT_EQ(cover->colonists().size(), 1U);
+	EXPECT_EQ(cover->tintShape().groups, 1U);
+	EXPECT_EQ(cover->tintShape().bodies, 1U);
+	EXPECT_TRUE(cover->tintShape().everyPieceInsideItsBrightShape);
+	EXPECT_EQ(tintAt(*cover, {5000.0, 0.0}), 0.0) << "its middle";
+	EXPECT_EQ(tintAt(*cover, {5790.0, 0.0}), 0.0) << "its far side";
+	EXPECT_EQ(tintAt(*cover, {7000.0, 0.0}), 1.0) << "the ground it hides";
 }
 
 // A colonist who stands still, once his rim's ease has ended, builds and uploads nothing a frame.

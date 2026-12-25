@@ -44,18 +44,19 @@ struct VisibleGround {
 	[[nodiscard]] GroundBox boxFrom(WorldPoint place) const;
 };
 
+/// How much of the view's top and bottom the interface covers, in the viewport's pixels.
+struct CoveredEdges {
+	float top = 0.0F;
+	float bottom = 0.0F;
+};
+
 /// Camera for 2D world view with panning support.
 class WorldCamera {
   public:
 	WorldCamera() { setZoomIndex(kDefaultZoomIndex); }
 
 	/// Jump to a place, with no smoothing.
-	void setCenter(WorldPoint center) {
-		m_center = center;
-		m_targetCenter = center;
-		fromTarget = glm::dvec2(0.0);
-		groundTurn.setMiddle(m_center);
-	}
+	void setCenter(WorldPoint center);
 
 	[[nodiscard]] WorldPoint center() const { return m_center; }
 
@@ -117,11 +118,13 @@ class WorldCamera {
 	/// Ease the centre to where the pan has taken it, coming to rest there.
 	void update(float dt);
 
-	/// How fast a pan goes over the ground, in metres a second east and south.
+	/// How fast a pan goes over the ground from where it has got to, in metres a second east and south. Close by a pole the
+	/// view turns as it goes round, and east and west are held to where that is 45 degrees a second.
 	[[nodiscard]] glm::dvec2 speedFor(float dx, float dy) const;
 
-	/// Stop short of a pole, where the rock is near the edge of a view this many pixels high.
-	void keepOffPoles(int viewportHeight, float pixelsPerMeter);
+	/// Stop short of a pole, where the rock is near the edge of a view this many pixels high and clear of what covers it.
+	/// Called between move and update: easing toward a place past the stop would swing the view round the pole.
+	void keepOffPoles(int viewportHeight, float pixelsPerMeter, CoveredEdges covered);
 
 	/// The world point under a screen position (0,0 is the top left).
 	[[nodiscard]] WorldPoint screenToWorld(float screenX, float screenY, int viewportWidth, int viewportHeight, float pixelsPerMeter) const;
@@ -141,10 +144,19 @@ class WorldCamera {
 	[[nodiscard]] VisibleGround visibleGround(int viewportWidth, int viewportHeight, float pixelsPerMeter) const;
 
   private:
+	// In radians.
+	struct Angles {
+		double latitude = 0.0;
+		double longitude = 0.0;
+	};
+	[[nodiscard]] static Angles anglesOf(WorldPoint point);
+	[[nodiscard]] static WorldPoint pointAt(const Angles& angles);
+
 	WorldPoint m_center;
-	WorldPoint m_targetCenter;
-	// From the target to the centre in metres: a place is whole millimetres, which would stop the easing short.
-	glm::dvec2 fromTarget{0.0};
+	// Where the pan has got to, and from there to the centre. Angles, as beside a pole a place's whole millimetres lose the
+	// longitude, and as easing along them goes round the pole and never faster than the pan does.
+	Angles	   target;
+	Angles	   fromTarget;
 	float	   m_panSpeed = 500.0F;	// World units per second
 	float	   m_zoom = 3.0F;
 	size_t	   m_zoomIndex = kDefaultZoomIndex;

@@ -492,30 +492,10 @@ namespace ecs {
 							stale->clear();
 						}
 						task.clear();
-					} else if (world->hasComponent<WildAnimal>(entity)) {
-						// An animal has no home to go back to: it drops what it was doing and stands (standStill), deciding
-						// again where it stands only at its wild re-evaluation interval while the ground round it stays
-						// unwalkable.
+					} else {
+						// Nowhere to stand in the ground meshed round it (the open sea): it drops what it was doing and stands,
+						// and is looked at again every update. It is never set down on ground far off.
 						standStill(entity, task, movementTarget);
-					} else if (m_colonyOrigin.has_value()) {
-						// Last-resort guarantee: the mesh has NO walkable face anywhere in range
-						// (nearestPathablePoint found nothing -- a degenerate or all-blocked local
-						// mesh), so there is nowhere nearer to snap. Teleport back to the colony
-						// origin (the home clearing), which the spawn path guarantees is an open,
-						// on-mesh walkable spot. Without this the colonist would be permanently stranded.
-						LOG_DEBUG(Engine,
-							"[NavDiag] reconcile %llu offMesh at %s: no nearestFloor; snapping to colony origin",
-							static_cast<unsigned long long>(entity), pointText(location.point).c_str());
-						setPosition(*world, entity, *m_colonyOrigin);
-						if (auto* np = world->getComponent<NavPath>(entity)) {
-							np->valid = false;
-						}
-						m_claims.retire(task.instanceId);
-						dropRoute(task);
-						if (auto* stale = world->getComponent<Action>(entity)) {
-							stale->clear();
-						}
-						task.clear();
 					}
 				}
 			}

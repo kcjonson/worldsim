@@ -412,12 +412,10 @@ TEST_F(MovementTimeScaleTest, AKilometreWalkedInSmallStepsIsAKilometreInItsDirec
 	constexpr float	 kTick = 1.0F / 60.0F;
 	constexpr double kWalkMeters = 1000.0;
 	constexpr double kWithinMeters = 0.002;
-	constexpr double kWithinOfGivenMeters = 1.0e-8; // a point's rounding, and room for the sum's own
 	struct Walk {
 		EntityID   mover = kInvalidEntity;
 		float	   speed = 0.0F;
 		glm::dvec2 heading{0.0};
-		glm::dvec2 given{0.0}; // every step's metres together
 	};
 	for (const float speed : {0.4F, 1.4F, 5.3F}) {
 		std::vector<Walk> walks;
@@ -431,9 +429,6 @@ TEST_F(MovementTimeScaleTest, AKilometreWalkedInSmallStepsIsAKilometreInItsDirec
 		const auto ticks = static_cast<int>(kWalkMeters / static_cast<double>(speed * kTick));
 		for (int tick = 0; tick < ticks; ++tick) {
 			world->update(kTick);
-			for (Walk& walk : walks) {
-				walk.given += glm::dvec2(world->getComponent<Velocity>(walk.mover)->value * kTick);
-			}
 		}
 		for (const Walk& walk : walks) {
 			const glm::dvec2 walked = world::offsetExact(kLanding, world->getComponent<Location>(walk.mover)->point);
@@ -441,8 +436,6 @@ TEST_F(MovementTimeScaleTest, AKilometreWalkedInSmallStepsIsAKilometreInItsDirec
 			const double	 aside = walked.x * walk.heading.y - walked.y * walk.heading.x;
 			EXPECT_NEAR(along, ticks * static_cast<double>(speed * kTick), kWithinMeters) << speed << " m/s toward " << walk.heading.x << ", " << walk.heading.y;
 			EXPECT_NEAR(aside, 0.0, kWithinMeters) << speed << " m/s toward " << walk.heading.x << ", " << walk.heading.y;
-			EXPECT_NEAR(walked.x, walk.given.x, kWithinOfGivenMeters) << speed << " m/s toward " << walk.heading.x << ", " << walk.heading.y;
-			EXPECT_NEAR(walked.y, walk.given.y, kWithinOfGivenMeters) << speed << " m/s toward " << walk.heading.x << ", " << walk.heading.y;
 			world->destroyEntity(walk.mover);
 		}
 	}

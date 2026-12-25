@@ -191,6 +191,10 @@ namespace worldgen::globe {
 
 	} // namespace
 
+	double Pond::farthestRimMeters() const {
+		return static_cast<double>(radiusMeters) * (1.0 + kRimWave) + kBankMeters;
+	}
+
 	void PlanetWater::addPonds(const GroundArea& area, WaterNear& out) const {
 		const GeneratedWorld& world = this->world();
 		const double		  radius = world.derived.planetRadiusMeters;

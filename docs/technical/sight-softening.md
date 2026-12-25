@@ -522,7 +522,7 @@ Primitives::drawRect({.bounds = view, .style = {.fill = kUnseenColor}, .mask = u
 
 Layers are listed top first and composited bottom up, as CSS does. Below the top, the hard layers are the view less the union of the record's meshes and the pending shapes, 0 or 1 at each pixel. The top layer is the partial coverage, its children combined by `lighten`, the greatest at each pixel, so the record's pieces and the pending pieces overlapping draw no darker than either. It is added by `MaskComposite::Add`, which is source over: where the layers under it are 1 the result is 1, and where they are 0 it is the partial coverage, so between a binary layer and any other source over is the greater of the two, and nothing is darkened twice.
 
-The tint's mask is one partial layer: the view at 1, then one group a colonist, combined with what is under it by `darken`, which isolates it. A colonist's group holds his bright shape at 0 and over it his feather pieces and drawn shadows, combined among themselves by `lighten`, each piece carrying a hard mask of his bright shape:
+The tint's mask is one partial layer: the view at 1, then one group a colonist, combined with what is under it by `darken`, which isolates it. A colonist's group holds his bright shape at 0, the opaque placed bodies he sees at 0 too (his sight ends at their near faces, and without this one he stands beside would be dark; a wall is not lit), and over them his feather pieces and drawn shadows, combined among themselves by `lighten`, each piece carrying a hard mask of his bright shape:
 
 ```cpp
 std::vector<MaskElement> tint = {{.points = viewCorners, .paint = MaskPaint::solid(1.0F)}};
