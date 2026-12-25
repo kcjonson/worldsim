@@ -257,6 +257,49 @@ namespace worldview {
 			}
 		}
 
+		/// Two convex polygons wound one way that share a side, as one where that is convex too, without the corners it
+		/// runs straight through; nothing otherwise.
+		std::optional<std::vector<glm::dvec2>> joinedAcrossSide(const std::vector<glm::dvec2>& left, const std::vector<glm::dvec2>& right) {
+			constexpr double kSamePointMeters = 1.0e-7;
+			const auto		 same = [](glm::dvec2 one, glm::dvec2 other) {
+				  return std::abs(one.x - other.x) <= kSamePointMeters && std::abs(one.y - other.y) <= kSamePointMeters;
+			};
+			for (std::size_t mine = 0; mine < left.size(); ++mine) {
+				for (std::size_t other = 0; other < right.size(); ++other) {
+					if (!same(left[mine], right[(other + 1) % right.size()]) || !same(left[(mine + 1) % left.size()], right[other])) {
+						continue;
+					}
+					double doubledArea = 0.0;
+					for (std::size_t index = 1; index + 1 < left.size(); ++index) {
+						doubledArea += crossOf(left[index] - left[0], left[index + 1] - left[0]);
+					}
+					const double			winding = doubledArea < 0.0 ? -1.0 : 1.0;
+					std::vector<glm::dvec2> joined;
+					joined.reserve(left.size() + right.size());
+					for (std::size_t step = 1; step <= left.size(); ++step) {
+						joined.push_back(left[(mine + step) % left.size()]);
+					}
+					for (std::size_t step = 2; step < right.size(); ++step) {
+						joined.push_back(right[(other + step) % right.size()]);
+					}
+					// Only the shared side's two ends can turn the wrong way, or not at all: the later one first.
+					for (const std::size_t end : {left.size() - 1, std::size_t{0}}) {
+						const glm::dvec2 before = joined[(end + joined.size() - 1) % joined.size()];
+						const glm::dvec2 along = joined[(end + 1) % joined.size()] - before;
+						const double	 outside = winding * crossOf(joined[end] - before, along) / std::max(glm::length(along), kSamePointMeters);
+						if (outside < -kSamePointMeters) {
+							return std::nullopt;
+						}
+						if (outside <= kSamePointMeters) {
+							joined.erase(joined.begin() + static_cast<std::ptrdiff_t>(end));
+						}
+					}
+					return joined.size() < 3 ? std::nullopt : std::optional(std::move(joined));
+				}
+			}
+			return std::nullopt;
+		}
+
 		/// A cap's triangles as drawn, in a tree over their boxes: what a highlight band is clipped against, so each
 		/// band meets only the triangles near it and never the whole cap (section 7.3).
 		struct CapTriangles {
@@ -2742,7 +2785,6 @@ namespace worldview {
 				};
 				Strip					strip;
 				std::vector<glm::dvec2> piece;
-				std::vector<glm::dvec2> clipped;
 				std::vector<glm::dvec2> spare;
 				// Coverage is linear across a strip, so a point takes it from how far in it lies.
 				const auto colorAt = [&](glm::dvec2 point) {
@@ -2754,30 +2796,53 @@ namespace worldview {
 						static_cast<double>(strip.outer.coverage) + static_cast<double>(strip.inner.coverage - strip.outer.coverage) * across;
 					return cedar::Color{color.r, color.g, color.b, color.a * static_cast<float>(coverage)};
 				};
-				// A convex piece of a strip, on the screen, drawn where the cap's triangles hold it.
-				const auto drawPiece = [&]() {
+				// A convex polygon as a fan from its first corner, less the triangles with no area; a corner is added when a
+				// triangle first needs it.
+				const auto drawFan = [&](const std::vector<glm::dvec2>& polygon) {
+					std::optional<std::uint32_t> first;
+					std::size_t					 previousCorner = 0;
+					std::uint32_t				 previous = 0;
+					for (std::size_t index = 1; index + 1 < polygon.size(); ++index) {
+						if (std::abs(crossOf(polygon[index] - polygon[0], polygon[index + 1] - polygon[0])) < kNoAreaSquareMeters) {
+							continue;
+						}
+						if (!first.has_value()) {
+							first = out.add(glm::vec2(polygon[0]), colorAt(polygon[0]));
+						}
+						const std::uint32_t from = previousCorner == index ? previous : out.add(glm::vec2(polygon[index]), colorAt(polygon[index]));
+						previous = out.add(glm::vec2(polygon[index + 1]), colorAt(polygon[index + 1]));
+						previousCorner = index + 1;
+						out.indices.insert(out.indices.end(), {*first, from, previous});
+					}
+				};
+				// A convex piece of a strip, on the screen, drawn where the cap's triangles hold it. What they hold is
+				// joined back together before it's drawn, since a long wall with many openings has a cap of long thin
+				// triangles, each across every piece beside it.
+				std::vector<std::vector<glm::dvec2>> held;
+				std::vector<glm::dvec2>				 part;
+				const auto							 drawPiece = [&]() {
+					held.clear();
 					cap.tree.each(CapTriangles::boxOf(piece), [&](std::size_t triangle) {
 						++work.highlightClips;
-						clipped = piece;
-						clipToTriangle(clipped, cap.triangles[triangle], spare);
-						// A fan from the first corner, less the triangles with no area; a corner is added when a triangle
-						// first needs it.
-						std::optional<std::uint32_t> first;
-						std::size_t					 previousCorner = 0;
-						std::uint32_t				 previous = 0;
-						for (std::size_t index = 1; index + 1 < clipped.size(); ++index) {
-							if (std::abs(crossOf(clipped[index] - clipped[0], clipped[index + 1] - clipped[0])) < kNoAreaSquareMeters) {
-								continue;
-							}
-							if (!first.has_value()) {
-								first = out.add(glm::vec2(clipped[0]), colorAt(clipped[0]));
-							}
-							const std::uint32_t from = previousCorner == index ? previous : out.add(glm::vec2(clipped[index]), colorAt(clipped[index]));
-							previous = out.add(glm::vec2(clipped[index + 1]), colorAt(clipped[index + 1]));
-							previousCorner = index + 1;
-							out.indices.insert(out.indices.end(), {*first, from, previous});
+						part = piece;
+						clipToTriangle(part, cap.triangles[triangle], spare);
+						if (part.size() < 3) {
+							return;
 						}
+						for (std::size_t other = 0; other < held.size();) {
+							if (std::optional<std::vector<glm::dvec2>> joined = joinedAcrossSide(held[other], part)) {
+								part = std::move(*joined);
+								held.erase(held.begin() + static_cast<std::ptrdiff_t>(other));
+								other = 0;
+							} else {
+								++other;
+							}
+						}
+						held.push_back(part);
 					});
+					for (const std::vector<glm::dvec2>& polygon : held) {
+						drawFan(polygon);
+					}
 				};
 
 				for (std::size_t loopIndex = 0; loopIndex < prism.loops.size(); ++loopIndex) {
@@ -3841,6 +3906,36 @@ namespace worldview {
 			return mesh;
 		}
 
+		/// Section 7.7: a strip with more vertices than a chunk may hold hands its last triangles on to the empty strip
+		/// after it at its anchor, one of those wallStripCut leaves it.
+		void handOn(std::vector<StripMesh>& strips, const assets::StripCut& cut, std::uint32_t limit) {
+			constexpr std::uint32_t kNotMoved = std::numeric_limits<std::uint32_t>::max();
+			for (std::size_t strip = 0; strip + 1 < strips.size(); ++strip) {
+				StripMesh& next = strips[strip + 1];
+				if (strips[strip].positions.size() <= limit || !next.positions.empty() || cut.strips[strip + 1].anchorLocalY != cut.strips[strip].anchorLocalY) {
+					continue;
+				}
+				const StripMesh			   full = std::exchange(strips[strip], {});
+				std::vector<std::uint32_t> movedTo(full.positions.size(), kNotMoved);
+				StripMesh*				   to = &strips[strip];
+				for (std::size_t triangle = 0; triangle + 2 < full.indices.size(); triangle += 3) {
+					if (to != &next && to->positions.size() + 3 > limit) {
+						to = &next;
+						std::fill(movedTo.begin(), movedTo.end(), kNotMoved);
+					}
+					for (std::size_t corner = triangle; corner < triangle + 3; ++corner) {
+						const std::uint32_t vertex = full.indices[corner];
+						if (movedTo[vertex] == kNotMoved) {
+							movedTo[vertex] = static_cast<std::uint32_t>(to->positions.size());
+							to->positions.push_back(full.positions[vertex]);
+							to->colors.push_back(full.colors[vertex]);
+						}
+						to->indices.push_back(movedTo[vertex]);
+					}
+				}
+			}
+		}
+
 		/// Sections 7.7 and 8.2: the strips in their order, each one contiguous index range of its chunk with the box of
 		/// what it draws, a chunk started before a strip would take it past the budget.
 		void packChunks(std::vector<StripMesh>&& strips, const assets::StripCut& cut, std::uint32_t budget, WallView& view) {
@@ -3925,7 +4020,58 @@ namespace worldview {
 			rings.back().push_back(onScreen(toDouble(edge.from), shape.origin, 0.0));
 			open = !(edge.to == start);
 		}
-		return assets::cutDepthStrips(rings, config);
+		assets::StripCut cut = assets::cutDepthStrips(rings, config);
+
+		// A side a few millimetres off north to south has a strip a millimetre or two wide beside its own at the same
+		// anchor, with its lines partly in each: as one strip they keep the building's own order.
+		std::vector<std::uint32_t>		joinedTo;
+		std::vector<assets::DepthStrip> joined;
+		for (const assets::DepthStrip& strip : cut.strips) {
+			if (!joined.empty() && joined.back().anchorLocalY == strip.anchorLocalY && joined.back().bandMaxX == strip.bandMinX &&
+				std::min(joined.back().maxX - joined.back().minX, strip.maxX - strip.minX) <= config.depthStripMergeMeters) {
+				assets::DepthStrip& wider = joined.back();
+				wider.maxX = strip.maxX;
+				wider.bandMaxX = strip.bandMaxX;
+				wider.backLocalY = std::max(wider.backLocalY, strip.backLocalY);
+				wider.minY = std::min(wider.minY, strip.minY);
+				wider.maxY = std::max(wider.maxY, strip.maxY);
+			} else {
+				joined.push_back(strip);
+			}
+			joinedTo.push_back(static_cast<std::uint32_t>(joined.size() - 1));
+		}
+
+		// Section 7.7: a strip is drawn from one chunk, and only openings can fill one: a wall is a few triangles however
+		// long it is, and a door or a window up to some three hundred vertices. A strip with room for many is followed by
+		// empty ones at its anchor, which take what its chunk has no room for (handOn). By its walls' length and not by
+		// the openings there are, since a graph keeps its cut when one is added: the length its area is at the thinnest
+		// wall's thickness, never less than there is.
+		constexpr double kWallAStripMeters = 100.0;
+		std::int64_t	 thinnestMm = std::numeric_limits<std::int64_t>::max();
+		for (const geometry::WallSegment& segment : shape.geometrySegments) {
+			thinnestMm = std::min<std::int64_t>(thinnestMm, 2 * segment.halfThicknessMm);
+		}
+		std::vector<double> squareMeters(joined.size(), 0.0);
+		for (assets::StripBand& band : cut.bands) {
+			const float middle = (band.minX + band.maxX) * 0.5F;
+			for (assets::StripInterval& interval : band.intervals) {
+				interval.strip = joinedTo[interval.strip];
+				squareMeters[interval.strip] += static_cast<double>(band.maxX - band.minX) * (interval.south.yAt(middle) - interval.north.yAt(middle));
+			}
+		}
+		std::vector<std::uint32_t> placeOf;
+		cut.strips.clear();
+		for (std::size_t strip = 0; strip < joined.size(); ++strip) {
+			placeOf.push_back(static_cast<std::uint32_t>(cut.strips.size()));
+			const double wallMeters = squareMeters[strip] * 1000.0 / static_cast<double>(thinnestMm);
+			cut.strips.insert(cut.strips.end(), 1 + static_cast<std::size_t>(wallMeters / kWallAStripMeters), joined[strip]);
+		}
+		for (assets::StripBand& band : cut.bands) {
+			for (assets::StripInterval& interval : band.intervals) {
+				interval.strip = placeOf[interval.strip];
+			}
+		}
+		return cut;
 	}
 
 	WallView buildWallView(const WallBuild& build) {
@@ -4179,6 +4325,7 @@ namespace worldview {
 		if (problems.empty()) {
 			std::vector<StripMesh> strips;
 			if (cutIntoStrips(whole, *build.strips, parts, regionsMeet, regionCount, groundSlopes(shape.geometrySegments), strips)) {
+				handOn(strips, *build.strips, build.chunkVertexLimit);
 				packChunks(std::move(strips), *build.strips, build.chunkVertexBudget, view);
 			} else {
 				problems.emplace_back("a band of its footprint holds no depth strip");

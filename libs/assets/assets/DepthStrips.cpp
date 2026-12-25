@@ -200,12 +200,16 @@ namespace assets {
 			return reachAcross(north.south, halfWidth) + reachAcross(south.north, halfWidth);
 		}
 
+		/// The narrowest band a wall's side is cut into: a third of a pixel at the finest detail level.
+		constexpr float kLeastWallBandMeters = 0.002F;
+
 		/// Bands: boundaries at every collider vertex x and wherever the gap between two intervals reaches their join gap,
 		/// each span split evenly into the fewest bands no wider than depthStripWidthMeters across which no southern edge
-		/// rises by more than depthStripRiseMeters; and each band's intervals, two neighbours whose gap is under their
-		/// join gap across the band taken as one with the southern one's anchor.
+		/// rises by more than depthStripRiseMeters, or as many as leave each `leastWidth` wide if that is fewer; and each
+		/// band's intervals, two neighbours whose gap is under their join gap across the band taken as one with the
+		/// southern one's anchor.
 		std::vector<StripBand>
-		bandsOf(const std::vector<ColliderEdge>& edges, std::vector<float> vertexX, float halfWidth, const ViewConfig& config) {
+		bandsOf(const std::vector<ColliderEdge>& edges, std::vector<float> vertexX, float halfWidth, float leastWidth, const ViewConfig& config) {
 			constexpr float kSameX = 1.0e-5F;
 			std::sort(vertexX.begin(), vertexX.end());
 			vertexX.erase(std::unique(vertexX.begin(), vertexX.end(), [](float left, float right) { return right - left < kSameX; }), vertexX.end());
@@ -251,7 +255,8 @@ namespace assets {
 				constexpr double kSlack = 1.0e-4;
 				const double	 byWidth = std::ceil(static_cast<double>(width) / config.depthStripWidthMeters - kSlack);
 				const double	 byRise = std::ceil(static_cast<double>(width) * steepest / config.depthStripRiseMeters - kSlack);
-				const auto		 count = static_cast<size_t>(std::max({1.0, byWidth, byRise}));
+				const double	 byLeast = std::floor(static_cast<double>(width) / leastWidth);
+				const auto		 count = static_cast<size_t>(std::max({1.0, byWidth, std::min(byRise, byLeast)}));
 				for (size_t i = 0; i < count; ++i) {
 					StripBand band;
 					band.minX = from + width * static_cast<float>(i) / static_cast<float>(count);
@@ -474,7 +479,9 @@ namespace assets {
 			// A solid with no occupants is a wall's footprint, and the two sides of a gap in one stand at heights of
 			// their own: joined into one strip, the taller side behind would paint over the lower one in front. So only
 			// a placed item's sides join across a gap narrower than its outline.
-			out.bands = bandsOf(edges, std::move(vertexX), outlineReachMeters, config);
+			// A long side a hair off north to south rises by metres in each millimetre. Only walls are long enough for its
+			// cuts to be too narrow to see, and for their number to fill a chunk.
+			out.bands = bandsOf(edges, std::move(vertexX), outlineReachMeters, occupants == nullptr ? kLeastWallBandMeters : 0.0F, config);
 			std::vector<DepthStrip> strips;
 			if (occupants != nullptr) {
 				const std::vector<std::vector<Cell>> cells = cellsOf(*occupants, out.bands, outlineReachMeters);
