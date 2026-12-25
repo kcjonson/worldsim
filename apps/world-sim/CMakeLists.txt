@@ -144,6 +144,7 @@ add_library(world-sim-game STATIC
     scenes/game/dev/DevWorldRefusal.cpp
     scenes/game/dev/EpisodeJson.cpp
     scenes/game/dev/RoomStateJson.cpp
+    scenes/game/dev/SightJson.cpp
     scenes/game/dev/DrawingStateJson.cpp
     scenes/game/dev/GarmentMoves.cpp
     scenes/game/dev/GiveShortfall.cpp

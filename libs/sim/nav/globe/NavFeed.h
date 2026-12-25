@@ -136,6 +136,8 @@ namespace nav::globe {
 		bool isIn(const ObstacleKey& key) const { return obstacles.contains(key); }
 		// Its outline in the mesh, once its patch has landed.
 		std::optional<geometry::nav::RingId> ringOf(const ObstacleKey& key) const;
+		// What has come in, been changed, or gone since this was last asked, and whether it is in now. For one reader.
+		std::map<ObstacleKey, bool> takeObstacleChanges() { return std::exchange(obstacleChanges, {}); }
 		// The first of those that stand at a place.
 		std::optional<geometry::nav::RingId> ringAt(const geometry::globe::Place& place) const;
 
@@ -232,6 +234,7 @@ namespace nav::globe {
 		std::uint64_t									 patchesThatMatter = 0;
 		std::uint64_t									 groundsDropped = 0;
 		std::vector<geometry::globe::SpaceBox>			 landedBoxes;
+		std::map<ObstacleKey, bool>						 obstacleChanges;
 	};
 
 } // namespace nav::globe
