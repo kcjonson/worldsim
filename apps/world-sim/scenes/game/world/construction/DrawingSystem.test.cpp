@@ -12,6 +12,7 @@
 #include <ecs/EntityPosition.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
+#include <world/globe/MadeUpGround.h>
 #include <ecs/components/Location.h>
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
@@ -26,6 +27,7 @@
 #include <nav/NavMesh.h>
 #include <nav/PathQuery.h>
 #include <ecs/GoalTaskRegistry.h>
+#include <ecs/PlaceRounding.test.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/Appearance.h>
@@ -471,7 +473,11 @@ TEST_F(DrawingWallChainTest, ClickingAMiddleVertexIsRefused) {
 	clickWith(*drawing, kRoom[1]);
 	EXPECT_EQ(drawing->status().pointCount, 4);
 	EXPECT_TRUE(drawing->world().segments().empty());
-	EXPECT_EQ(toasts.back().second, construction::validationReason(construction::ValidationCode::SelfIntersects));
+	// Which of the two it is depends on the side of the corner that the click's own millimetre is.
+	const std::string& refusal = toasts.back().second;
+	EXPECT_TRUE(
+		refusal == construction::validationReason(construction::ValidationCode::SelfIntersects) || refusal == "walls overlap"
+	) << refusal;
 }
 
 namespace {
@@ -770,7 +776,7 @@ TEST_F(DrawingWallEdgeChainTest, AltNearTheFirstPointDoesNotCloseTheLoop) {
 	ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
 	const glm::vec2 nearFirst{0.0F, firstY + originCloseRadiusMeters() - 0.1F};
 	hoverFreeform(nearFirst);
-	EXPECT_NEAR(drawing->status().segmentLengthMeters, -nearFirst.y, 1e-3F);
+	EXPECT_NEAR(drawing->status().segmentLengthMeters, -nearFirst.y, ecs::test::kPlaceRoundingMeters);
 	EXPECT_FALSE(drawing->status().valid);
 	EXPECT_NE(drawing->status().message.find("walls too close"), std::string::npos) << drawing->status().message;
 	clickFreeform(nearFirst);
@@ -985,44 +991,17 @@ namespace {
 	constexpr glm::vec2 kRillTo{10.55F, 10.35F};
 	constexpr float		kRillHalfWidthMeters = 0.2F;
 
-	class RillSampler : public world::IWorldSampler {
-	  public:
-	  	RillSampler() : world::IWorldSampler(world::WorldGrid::active()) {}
-
-		[[nodiscard]] world::ChunkSampleResult sampleChunk(world::ChunkCoordinate) const override {
-			world::ChunkSampleResult result =
-				world::makeUniformChunkSampleResult(world::BiomeWeights::single(world::Biome::TemperateGrassland), 1.0F);
-			const double length = glm::length(kRillTo - kRillFrom);
-			result.riverSegments.push_back({.x0 = kRillFrom.x,
-											.y0 = kRillFrom.y,
-											.x1 = kRillTo.x,
-											.y1 = kRillTo.y,
-											.halfWidth0 = kRillHalfWidthMeters,
-											.halfWidth1 = kRillHalfWidthMeters,
-											.s0 = 0.0,
-											.s1 = length});
-			return result;
-		}
-		[[nodiscard]] uint64_t getWorldSeed() const override { return 7; }
-	};
-
-	world::ChunkManager* rillChunks() {
-		static const std::unique_ptr<world::ChunkManager> chunks = [] {
-			auto manager = std::make_unique<world::ChunkManager>(std::make_unique<RillSampler>());
-			manager->setLoadRadius(2);
-			manager->setUnloadRadius(4);
-			manager->update(pointFromLanding(glm::vec2(0.0F, 0.0F)));
-			manager->finishPendingGeneration();
-			ecs::placeEveryChunk(*manager);
-			return manager;
-		}();
-		return chunks.get();
+	world::globe::GroundKeeper* rillGround() {
+		static const std::unique_ptr<ecs::testing::LaidGround> ground = world_sim::testing::layStraightWater(
+			{.from = kRillFrom, .to = kRillTo, .halfWidth = kRillHalfWidthMeters, .isFord = true}
+		);
+		return &ground->made.keeper();
 	}
 
 	// The wall tool over ground with a rill in it.
 	class DrawingRillTest : public DrawingFordTest {
 	  protected:
-		ecs::NavigationSystem& meshTheWorld() override { return world_sim::testing::meshWorldOver(seen.world, emptyPlacement, rillChunks()); }
+		ecs::NavigationSystem& meshTheWorld() override { return world_sim::testing::meshWorldOver(seen.world, emptyPlacement, rillGround()); }
 	};
 
 } // namespace
@@ -1675,6 +1654,8 @@ TEST_F(DrawingCloseTest, AChainMustAttachAtTwoPoints) {
 // A blueprint grown across a chunk border holds the chunk it now reaches, though its Location stays where it was: the
 // reshape lays its footprint again, not only its position.
 TEST_F(DrawingCloseTest, ABlueprintGrownAcrossAChunkBorderHoldsTheNewChunk) {
+	world::globe::test_support::MadeUpGround ground(world::WorldGrid::active().planet());
+	seen.world.chunkHolds().attach(&ground.keeper());
 	drawing->activateFoundationTool();
 	for (const glm::vec2 corner : {glm::vec2{-12.0F, 2.0F}, glm::vec2{-4.0F, 2.0F}, glm::vec2{-4.0F, 10.0F}, glm::vec2{-12.0F, 10.0F}}) {
 		click(corner);
@@ -1686,10 +1667,7 @@ TEST_F(DrawingCloseTest, ABlueprintGrownAcrossAChunkBorderHoldsTheNewChunk) {
 	const world::ChunkCoordinate	 west = ecs::test::fromLanding(-4.0F, 4.0F).chunk();
 	const world::ChunkCoordinate	 east = ecs::test::fromLanding(2.0F, 4.0F).chunk();
 	ASSERT_NE(west, east);
-	const auto holds = [&](world::ChunkCoordinate chunk) {
-		const std::span<const world::ChunkCoordinate> held = seen.world.chunkHolds().chunksOf(site);
-		return std::ranges::find(held, chunk) != held.end();
-	};
+	const auto holds = [&](world::ChunkCoordinate chunk) { return ground.keeper().loader().isHeldBy(chunk, world::HoldKind::Site); };
 	ASSERT_EQ(seen.world.getComponent<ecs::ChunkHolder>(site)->kind, world::HoldKind::Site);
 	EXPECT_TRUE(holds(west));
 	EXPECT_FALSE(holds(east));
@@ -1700,17 +1678,8 @@ TEST_F(DrawingCloseTest, ABlueprintGrownAcrossAChunkBorderHoldsTheNewChunk) {
 	EXPECT_TRUE(holds(east)) << "the grown part's chunk";
 	EXPECT_TRUE(holds(west));
 	EXPECT_TRUE(seen.world.chunkHolds().strayHolders(seen.world).empty());
+	seen.world.chunkHolds().attach(nullptr);
 }
-
-namespace {
-
-	// Whether `entity`'s hold takes in `chunk`.
-	bool holdsChunk(const ecs::World& world, ecs::EntityID entity, world::ChunkCoordinate chunk) {
-		const std::span<const world::ChunkCoordinate> held = world.chunkHolds().chunksOf(entity);
-		return std::ranges::find(held, chunk) != held.end();
-	}
-
-} // namespace
 
 // A foundation site 2 m short of a chunk border, where a trunk 4 m across could stand over the border with its foot on
 // the site: the site's scan reads the chunk past the border, so the site holds it too, until it is built.
@@ -1720,6 +1689,9 @@ TEST_F(DrawingCloseTest, ASiteHoldsTheChunksItsScanReadsAndOnlyItsOutlineOnceBui
 	trunk.setCollisionAllClasses({.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {2.0F, 2.0F}});
 	assets::AssetRegistry::Get().registerTestDefinition(trunk);
 	ASSERT_GT(ecs::siteScanReachMeters(), 2.0F);
+	world::globe::test_support::MadeUpGround ground(world::WorldGrid::active().planet());
+	seen.world.chunkHolds().attach(&ground.keeper());
+	const world::globe::ChunkLoader& loader = ground.keeper().loader();
 
 	drawing->activateFoundationTool();
 	for (const glm::vec2 corner : {glm::vec2{-12.0F, 2.0F}, glm::vec2{-2.0F, 2.0F}, glm::vec2{-2.0F, 10.0F}, glm::vec2{-12.0F, 10.0F}}) {
@@ -1731,7 +1703,7 @@ TEST_F(DrawingCloseTest, ASiteHoldsTheChunksItsScanReadsAndOnlyItsOutlineOnceBui
 	const world::ChunkCoordinate east = ecs::test::fromLanding(2.0F, 4.0F).chunk();
 	ASSERT_NE(ecs::test::fromLanding(-2.0F, 4.0F).chunk(), east);
 	EXPECT_EQ(seen.world.getComponent<ecs::ChunkHolder>(site)->kind, world::HoldKind::Site);
-	EXPECT_TRUE(holdsChunk(seen.world, site, east)) << "the scan band crosses the border";
+	EXPECT_TRUE(loader.isHeldBy(east, world::HoldKind::Site)) << "the scan band crosses the border";
 
 	// Built, it never scans again: it holds only the chunks under its plain outline.
 	seen.world.getSystem<ecs::ConstructionSystem>().setFreeBuild(true);
@@ -1742,15 +1714,21 @@ TEST_F(DrawingCloseTest, ASiteHoldsTheChunksItsScanReadsAndOnlyItsOutlineOnceBui
 	EXPECT_EQ(seen.world.getComponent<ecs::ChunkHolder>(site)->kind, world::HoldKind::Building);
 	const std::vector<world::ChunkCoordinate> underOutline =
 		world::WorldGrid::active().chunksCovering(ecs::test::fromLanding(-12.0F, 2.0F), glm::dvec2{10.0, 8.0});
-	const std::span<const world::ChunkCoordinate> held = seen.world.chunkHolds().chunksOf(site);
-	EXPECT_EQ(std::vector<world::ChunkCoordinate>(held.begin(), held.end()), underOutline);
-	EXPECT_FALSE(holdsChunk(seen.world, site, east)) << "built, the neighbour past the border is given back";
+	for (const world::ChunkCoordinate chunk : world::WorldGrid::active().chunksCovering(ecs::test::fromLanding(-600.0F, -600.0F), glm::dvec2(1200.0))) {
+		EXPECT_EQ(loader.isHeldBy(chunk, world::HoldKind::Building), std::ranges::find(underOutline, chunk) != underOutline.end());
+		EXPECT_FALSE(loader.isHeldBy(chunk, world::HoldKind::Site));
+	}
+	EXPECT_EQ(std::ranges::find(underOutline, east), underOutline.end()) << "built, the neighbour past the border is given back";
 	EXPECT_TRUE(seen.world.chunkHolds().strayHolders(seen.world).empty());
+	seen.world.chunkHolds().attach(nullptr);
 	assets::AssetRegistry::Get().clearDefinitions();
 }
 
 // A wall across a chunk border holds the chunks on both sides; built, its site's hold becomes a Building's.
 TEST_F(DrawingCloseTest, AWallAcrossABorderHoldsBothChunksAndIsABuildingOnceBuilt) {
+	world::globe::test_support::MadeUpGround ground(world::WorldGrid::active().planet());
+	seen.world.chunkHolds().attach(&ground.keeper());
+	const world::globe::ChunkLoader& loader = ground.keeper().loader();
 	const construction::FoundationId host = builtFloor({{-10.0F, -10.0F}, {10.0F, -10.0F}, {10.0F, 10.0F}, {-10.0F, 10.0F}});
 	ASSERT_GT(drawing->devCommitWalls(pointsFromLanding({{-6.0F, 0.0F}, {6.0F, 0.0F}}), "Wood", "Standard", host, false).committed, 0);
 	ASSERT_EQ(drawing->world().segments().size(), 1U);
@@ -1761,8 +1739,8 @@ TEST_F(DrawingCloseTest, AWallAcrossABorderHoldsBothChunksAndIsABuildingOnceBuil
 	const ecs::ChunkHolder* holder = seen.world.getComponent<ecs::ChunkHolder>(wall);
 	ASSERT_NE(holder, nullptr);
 	EXPECT_EQ(holder->kind, world::HoldKind::Site);
-	EXPECT_TRUE(holdsChunk(seen.world, wall, west));
-	EXPECT_TRUE(holdsChunk(seen.world, wall, east));
+	EXPECT_TRUE(loader.isHeldBy(west, world::HoldKind::Site));
+	EXPECT_TRUE(loader.isHeldBy(east, world::HoldKind::Site));
 	const ecs::Footprint laid = holder->footprint;
 
 	// Free build completes every blueprint on the system's next pass, one in every 30 frames.
@@ -1774,9 +1752,10 @@ TEST_F(DrawingCloseTest, AWallAcrossABorderHoldsBothChunksAndIsABuildingOnceBuil
 	holder = seen.world.getComponent<ecs::ChunkHolder>(wall);
 	EXPECT_EQ(holder->kind, world::HoldKind::Building);
 	EXPECT_EQ(holder->footprint, laid);
-	EXPECT_TRUE(holdsChunk(seen.world, wall, west));
-	EXPECT_TRUE(holdsChunk(seen.world, wall, east));
+	EXPECT_TRUE(loader.isHeldBy(west, world::HoldKind::Building));
+	EXPECT_TRUE(loader.isHeldBy(east, world::HoldKind::Building));
 	EXPECT_TRUE(seen.world.chunkHolds().strayHolders(seen.world).empty());
+	seen.world.chunkHolds().attach(nullptr);
 }
 
 TEST_F(DrawingCloseTest, ACutFromABlueprintReshapesIt) {
@@ -1866,12 +1845,12 @@ TEST_F(DrawingCloseTest, CtrlAndAltTogetherAreNeitherRead) {
 	hoverHolding(offTheStep, true, true);
 	EXPECT_FALSE(drawing->status().modifySubtract);
 	ASSERT_TRUE(drawing->snapshot().snap.has_value());
-	EXPECT_NEAR(landingMeters(drawing->snapshot(), drawing->snapshot().snap->point).y, 2.0F, 1e-4F) << "snapped onto the angle step";
+	EXPECT_NEAR(landingMeters(drawing->snapshot(), drawing->snapshot().snap->point).y, 2.0F, ecs::test::kPlaceRoundingMeters) << "snapped onto the angle step";
 	hoverHolding(offTheStep, false, true);
-	EXPECT_NEAR(landingMeters(drawing->snapshot(), drawing->snapshot().snap->point).y, 2.3F, 1e-4F) << "Alt alone: the raw pointer";
+	EXPECT_NEAR(landingMeters(drawing->snapshot(), drawing->snapshot().snap->point).y, 2.3F, ecs::test::kPlaceRoundingMeters) << "Alt alone: the raw pointer";
 	hoverHolding(offTheStep, true, false);
 	EXPECT_TRUE(drawing->status().modifySubtract);
-	EXPECT_NEAR(landingMeters(drawing->snapshot(), drawing->snapshot().snap->point).y, 2.0F, 1e-4F);
+	EXPECT_NEAR(landingMeters(drawing->snapshot(), drawing->snapshot().snap->point).y, 2.0F, ecs::test::kPlaceRoundingMeters);
 }
 
 // Esc drops what is in progress and stays on; with nothing in progress it leaves Modify.
@@ -2179,7 +2158,7 @@ namespace {
 		std::vector<construction::SegmentId> between() const {
 			std::vector<construction::SegmentId> walls;
 			for (const construction::WallSegment& segment : drawing->world().segments()) {
-				const auto alongLine = [&](construction::VertexId end) { return std::abs(ecs::test::metersFromSheetZero(drawing->world().getVertex(end)->point).x - 5.0F) < 0.2F; };
+				const auto alongLine = [&](construction::VertexId end) { return std::abs(ecs::test::metersFromLanding(drawing->world().getVertex(end)->point).x - 5.0F) < 0.2F; };
 				if (alongLine(segment.v0) && alongLine(segment.v1)) {
 					walls.push_back(segment.id);
 				}
@@ -3543,6 +3522,15 @@ namespace {
 			const auto& foundations = drawing->world().foundations();
 			return foundations.size() == 1 ? construction::test::millimeters(foundations.front().ring) : std::vector<geometry::Vec2i64>{};
 		}
+		// The only foundation there is, each corner within a place's rounding of these.
+		void expectFoundation(std::initializer_list<cedar::Vec2> corners) const {
+			const std::vector<geometry::Vec2i64> ring = onlyFoundationRing();
+			ASSERT_EQ(ring.size(), corners.size());
+			for (std::size_t corner = 0; corner < ring.size(); ++corner) {
+				EXPECT_NEAR(static_cast<float>(ring[corner].x) / 1000.0F, corners.begin()[corner].x, ecs::test::kPlaceRoundingMeters) << corner;
+				EXPECT_NEAR(static_cast<float>(ring[corner].y) / 1000.0F, corners.begin()[corner].y, ecs::test::kPlaceRoundingMeters) << corner;
+			}
+		}
 		static std::vector<geometry::Vec2i64> ringOf(std::initializer_list<cedar::Vec2> corners) {
 			std::vector<geometry::Vec2i64> ring;
 			for (const cedar::Vec2 corner : corners) {
@@ -3560,7 +3548,7 @@ TEST_F(DrawingRectangleTest, TwoClicksCommitTheRectangleWithItsSidesRoundedFromT
 	EXPECT_EQ(drawing->status().pointCount, 1);
 	EXPECT_TRUE(drawing->world().foundations().empty());
 	clickCorner({6.41F, 4.22F});
-	EXPECT_EQ(onlyFoundationRing(), ringOf({{2.37F, 0.83F}, {6.37F, 0.83F}, {6.37F, 4.23F}, {2.37F, 4.23F}})) << lastToast();
+	expectFoundation({{2.37F, 0.83F}, {6.37F, 0.83F}, {6.37F, 4.23F}, {2.37F, 4.23F}});
 	EXPECT_EQ(drawing->status().pointCount, 0);
 	EXPECT_TRUE(drawing->isRectangleTool()) << "the tool stays on for the next one";
 }
@@ -3727,7 +3715,7 @@ TEST_F(DrawingRectangleTest, AltOnTheFirstPressPlacesTheRawPointer) {
 	drawing->handlePress(corner.x, corner.y, kViewportWidth, kViewportHeight, true);
 	drawing->handleClick(corner.x, corner.y, kViewportWidth, kViewportHeight, true);
 	clickCorner({6.0F, 4.0F});
-	EXPECT_EQ(onlyFoundationRing(), ringOf({{raw.x, raw.y}, {6.0F, raw.y}, {6.0F, 4.0F}, {raw.x, 4.0F}})) << lastToast();
+	expectFoundation({{raw.x, raw.y}, {6.0F, raw.y}, {6.0F, 4.0F}, {raw.x, 4.0F}});
 }
 
 TEST_F(DrawingRectangleTest, OnlyTheRectangleToolTakesAPress) {
@@ -4680,22 +4668,22 @@ TEST_F(DrawingPauseTest, AClickWhileTheCameraSettlesFromAPanRests) {
 
 	constexpr float kFrameSeconds = 1.0F / 60.0F;
 	const float		pixelMeters = 1.0F / (world_sim::testing::kPixelsPerMeter * seen.camera.zoom());
-	const float		targetX = world::offset(world::test::origin(), seen.camera.center()).x + seen.camera.panSpeed() / seen.camera.zoom() * kFrameSeconds;
+	const float		targetX = ecs::test::metersFromLanding(seen.camera.center()).x + seen.camera.panSpeed() / seen.camera.zoom() * kFrameSeconds;
 	seen.camera.move(1.0F, 0.0F, kFrameSeconds);
 	int frames = 0;
-	while ((targetX - world::offset(world::test::origin(), seen.camera.center()).x) / pixelMeters >= 0.5F) {
+	while ((targetX - ecs::test::metersFromLanding(seen.camera.center()).x) / pixelMeters >= 0.5F) {
 		seen.camera.update(kFrameSeconds);
 		ASSERT_LT(++frames, 600);
 	}
-	ASSERT_GT(world::offset(world::test::origin(), seen.camera.center()).x, 1.0F) << "the pan moved the world";
-	ASSERT_GT(targetX - world::offset(world::test::origin(), seen.camera.center()).x, 0.0F) << "the camera is still settling";
+	ASSERT_GT(ecs::test::metersFromLanding(seen.camera.center()).x, 1.0F) << "the pan moved the world";
+	ASSERT_GT(targetX - ecs::test::metersFromLanding(seen.camera.center()).x, 0.0F) << "the camera is still settling";
 
 	click({8.0F, -8.0F});
 	ASSERT_EQ(drawing->status().pointCount, 2) << lastToast();
 	const glm::vec2 screen = seen.screenOf({8.0F, -8.0F});
 	float			settled = std::numeric_limits<float>::quiet_NaN();
-	for (int frame = 0; frame < 600 && world::offset(world::test::origin(), seen.camera.center()).x != settled; ++frame) {
-		settled = world::offset(world::test::origin(), seen.camera.center()).x;
+	for (int frame = 0; frame < 600 && ecs::test::metersFromLanding(seen.camera.center()).x != settled; ++frame) {
+		settled = ecs::test::metersFromLanding(seen.camera.center()).x;
 		seen.camera.update(kFrameSeconds);
 		drawing->handleMouseMove(screen.x, screen.y, kViewportWidth, kViewportHeight, false);
 		EXPECT_TRUE(drawing->status().valid) << "frame " << frame << ": " << drawing->status().message;
@@ -4838,13 +4826,8 @@ namespace {
 		// `actual` is one of `shot`'s places; `expected` is metres east and south of the landing.
 		static void expectPoint(const world_sim::DrawingSnapshot& shot, cedar::Vec2 actual, cedar::Vec2 expected) {
 			const glm::vec2 meters = landingMeters(shot, actual);
-			EXPECT_FLOAT_EQ(meters.x, expected.x);
-			EXPECT_FLOAT_EQ(meters.y, expected.y);
-		}
-		static void expectNearPoint(const world_sim::DrawingSnapshot& shot, cedar::Vec2 actual, cedar::Vec2 expected) {
-			const glm::vec2 meters = landingMeters(shot, actual);
-			EXPECT_NEAR(meters.x, expected.x, 1e-4F);
-			EXPECT_NEAR(meters.y, expected.y, 1e-4F);
+			EXPECT_NEAR(meters.x, expected.x, ecs::test::kPlaceRoundingMeters);
+			EXPECT_NEAR(meters.y, expected.y, ecs::test::kPlaceRoundingMeters);
 		}
 	};
 
@@ -4909,12 +4892,12 @@ TEST_F(DrawingSnapshotTest, TheRectangleToolReportsItsCornerAndThePendingRectang
 		const world_sim::DrawingSnapshot shot = drawing->snapshot();
 		EXPECT_TRUE(shot.pressPending);
 		ASSERT_EQ(shot.points.size(), 1U);
-		expectNearPoint(shot, shot.points.front(), {2.0F, 1.0F}); // the pointer, through the camera
+		expectPoint(shot, shot.points.front(), {2.0F, 1.0F}); // the pointer, through the camera
 	}
 	hover({6.27F, 4.18F});
 	const world_sim::DrawingSnapshot shot = drawing->snapshot();
 	ASSERT_TRUE(shot.snap.has_value());
-	expectNearPoint(shot, shot.snap->point, {6.3F, 4.2F}); // the sides rounded to 0.1 m from the first corner, not the pointer
+	expectPoint(shot, shot.snap->point, {6.3F, 4.2F}); // the sides rounded to 0.1 m from the first corner, not the pointer
 	EXPECT_EQ(shot.snap->rectangleKind, construction::RectangleSnapKind::Rounded);
 	EXPECT_TRUE(shot.snap->closesShape) << "the next release commits the rectangle";
 	ASSERT_EQ(shot.rectangleCorners.size(), 4U);

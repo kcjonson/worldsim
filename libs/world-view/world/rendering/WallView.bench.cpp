@@ -54,7 +54,7 @@ namespace {
 
 	construction::SegmentId builtWall(construction::ConstructionWorld& world, Vec2i64 from, Vec2i64 to) {
 		const construction::SegmentCommitResult result =
-			world.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", "Standard", construction::kInvalidFoundation, world.version());
+			world.commitSegment(construction::test::landingFrame(), from, to, "Wood", "Standard", construction::kInvalidFoundation, world.version());
 		world.setSegmentState(result.id, construction::FoundationState::Built);
 		return result.id;
 	}
@@ -120,7 +120,7 @@ namespace {
 	void oneWallAtFortyFiveDegrees(benchmark::State& state) {
 		construction::ConstructionWorld world;
 		builtWall(world, {0, 0}, {7071, 7071});
-		const worldview::WallBuild build = buildOf(construction::wallGraphShapes(world, construction::piecesInReach(world, world::Frame::at(world::test::origin())), setup().config.walls.taperFraction).front());
+		const worldview::WallBuild build = buildOf(construction::wallGraphShapes(world, construction::piecesInReach(world, construction::test::landingFrame()), setup().config.walls.taperFraction).front());
 		for (auto _ : state) {
 			benchmark::DoNotOptimize(worldview::buildWallView(build));
 		}
@@ -137,7 +137,7 @@ namespace {
 			benchmark::DoNotOptimize(views->report());
 		}
 		std::vector<worldview::WallBuild> builds;
-		for (const construction::WallGraphShape& shape : construction::wallGraphShapes(world, construction::piecesInReach(world, world::Frame::at(world::test::origin())), setup().config.walls.taperFraction)) {
+		for (const construction::WallGraphShape& shape : construction::wallGraphShapes(world, construction::piecesInReach(world, construction::test::landingFrame()), setup().config.walls.taperFraction)) {
 			builds.push_back(buildOf(shape));
 		}
 		countViews(state, builds);
@@ -147,7 +147,7 @@ namespace {
 	void oneRegionRebuild(benchmark::State& state) {
 		construction::ConstructionWorld world;
 		buildBase(world, 1);
-		const worldview::WallBuild build = buildOf(construction::wallGraphShapes(world, construction::piecesInReach(world, world::Frame::at(world::test::origin())), setup().config.walls.taperFraction).front());
+		const worldview::WallBuild build = buildOf(construction::wallGraphShapes(world, construction::piecesInReach(world, construction::test::landingFrame()), setup().config.walls.taperFraction).front());
 		for (auto _ : state) {
 			benchmark::DoNotOptimize(worldview::buildWallView(build));
 		}
@@ -164,7 +164,7 @@ namespace {
 		for (std::size_t corner = 0; corner < corners.size(); ++corner) {
 			builtWall(world, corners[corner], corners[(corner + 1) % corners.size()]);
 		}
-		worldview::WallBuild build = buildOf(construction::wallGraphShapes(world, construction::piecesInReach(world, world::Frame::at(world::test::origin())), setup().config.walls.taperFraction).front());
+		worldview::WallBuild build = buildOf(construction::wallGraphShapes(world, construction::piecesInReach(world, construction::test::landingFrame()), setup().config.walls.taperFraction).front());
 		for (auto _ : state) {
 			build.strips = std::make_shared<const assets::StripCut>(worldview::wallStripCut(build.shape, setup().config));
 			benchmark::DoNotOptimize(worldview::buildWallView(build));
@@ -224,7 +224,7 @@ namespace {
 	void oneBlockView(benchmark::State& state) {
 		construction::ConstructionWorld world;
 		buildBlock(world, state.range(0), state.range(1));
-		const worldview::WallBuild build = buildOf(construction::wallGraphShapes(world, construction::piecesInReach(world, world::Frame::at(world::test::origin())), setup().config.walls.taperFraction).front());
+		const worldview::WallBuild build = buildOf(construction::wallGraphShapes(world, construction::piecesInReach(world, construction::test::landingFrame()), setup().config.walls.taperFraction).front());
 		for (auto _ : state) {
 			benchmark::DoNotOptimize(worldview::buildWallView(build));
 		}
@@ -246,7 +246,7 @@ namespace {
 		if (sharpEnd) {
 			builtWall(world, at, {at.x + 513, at.y - 1410});
 		}
-		return buildOf(construction::wallGraphShapes(world, construction::piecesInReach(world, world::Frame::at(world::test::origin())), setup().config.walls.taperFraction).front());
+		return buildOf(construction::wallGraphShapes(world, construction::piecesInReach(world, construction::test::landingFrame()), setup().config.walls.taperFraction).front());
 	}
 
 	/// A graph's build time should grow with its walls, not their square.

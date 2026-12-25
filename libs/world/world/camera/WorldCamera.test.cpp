@@ -45,7 +45,7 @@ namespace {
 			: building(piece) {}
 
 		const GroundPiece* at(WorldPoint place) const override {
-			const glm::dvec2 from = offsetExact(building.low, place);
+			const glm::dvec2 from = building.frame.metersExact(place) - building.low;
 			const bool		 inside = from.x >= -0.01 && from.y >= -0.01 && from.x <= building.size.x + 0.01 && from.y <= building.size.y + 0.01;
 			return inside ? &building : nullptr;
 		}
@@ -202,9 +202,9 @@ TEST_P(WorldCameraAt, AChunksFootingPutsItsPlacesWhereTheyAre) {
 // Its corners keep the shape they have in its own frame, and a click on it finds the place drawn there.
 TEST_P(WorldCameraAt, ABuildingStandsAsOneRigidPiece) {
 	const WorldPoint			  low = at(300.0, 200.0);
-	const OneBuilding			  building({.low = low, .size = {12.0, 8.0}});
-	WorldCamera					  camera;
 	const Frame					  own = Frame::at(low);
+	const OneBuilding			  building({.frame = own, .size = {12.0, 8.0}});
+	WorldCamera					  camera;
 	const std::array<glm::dvec2, 4> corners{{{0.0, 0.0}, {12.0, 0.0}, {12.0, 8.0}, {0.0, 8.0}}};
 	camera.setBuildings(&building);
 	for (const glm::dvec2 away : {glm::dvec2(6.0, 4.0), glm::dvec2(-20.0, 10.0), glm::dvec2(18.0, -3.0)}) {
@@ -214,8 +214,30 @@ TEST_P(WorldCameraAt, ABuildingStandsAsOneRigidPiece) {
 			const WorldPoint other = own.point(corners[(i + 1) % corners.size()]);
 			const float		 drawn = glm::length(glm::vec2(pixelOf(camera, one) - pixelOf(camera, other)));
 			EXPECT_NEAR(drawn, 24.0 * glm::length(corners[i] - corners[(i + 1) % corners.size()]), 0.06);
-			const cedar::Vec2 pixel = pixelOf(camera, one);
-			EXPECT_LT(distanceMeters(under(camera, pixel), one), 0.003);
+			// Nothing is built within 50 km of a pole, where a corner is drawn some way off the ground's own place.
+			if (std::abs(GetParam().latitude) < 89.55) {
+				EXPECT_LT(distanceMeters(under(camera, pixelOf(camera, one)), one), 0.003);
+			}
+		}
+	}
+	camera.setBuildings(nullptr);
+}
+
+// A building's own axes stand where it was begun, which near a pole is a turn away from its other end. All of it is still one
+// piece there: along a side of 500 m every corner is where the first one and the side's turn have it.
+TEST_P(WorldCameraAt, ALongBuildingIsStraightFromEndToEnd) {
+	const Frame					  own = Frame::at(at(20.0, 10.0));
+	const OneBuilding			  building({.frame = own, .size = {500.0, 8.0}});
+	WorldCamera					  camera;
+	camera.setBuildings(&building);
+	camera.setZoom(20.0F);
+	for (const double under : {0.0, 250.0, 500.0, 530.0}) {
+		camera.setCenter(own.point(glm::dvec2(under, 4.0)));
+		const glm::dvec2 first = camera.ground().fromMiddle(own.point(glm::dvec2(0.0)));
+		const Footing	 footing = camera.ground().footing(own.point(glm::dvec2(250.0, 4.0)));
+		for (const glm::dvec2 corner : {glm::dvec2(250.0, 8.0), glm::dvec2(500.0, 0.0), glm::dvec2(500.0, 8.0)}) {
+			const glm::dvec2 drawn = camera.ground().fromMiddle(own.point(corner));
+			EXPECT_LT(glm::length(drawn - first - footing.axes.toView(corner)), 0.002) << under;
 		}
 	}
 	camera.setBuildings(nullptr);

@@ -15,12 +15,12 @@
 #include <cedar/utils/Log.h>
 #include <world/camera/WorldCamera.h>
 #include <world/rendering/InstancedEntityRenderer.h>
+#include <world/rendering/TurnedView.test.h>
 
 #include <gtest/gtest.h>
 
 #include <atomic>
 #include <memory>
-#include <numbers>
 #include <string>
 #include <string_view>
 
@@ -81,11 +81,12 @@ TEST_F(GhostRendererTest, ARefusedViewIsBuiltAndLoggedOnceWhileTheGhostStaysAtIt
 		},
 		&lines
 	);
-	camera.setTurn(std::numbers::pi / 2.0);
+	const world::WorldPoint byThePole = world::test::pointAt(worldview::test::kTurningPlace);
+	camera.setCenter(worldview::test::middleTurning(byThePole, 90.0));
 	ghost.beginFrame();
-	ghost.render(*views, "Overflowing", ecs::test::fromLanding(0.0, 0.0), assets::turnQuantaFromDegrees(40.0), camera, 800, 600, false, true, 1.0F);
+	ghost.render(*views, "Overflowing", byThePole, assets::turnQuantaFromDegrees(40.0), camera, 800, 600, false, true, 1.0F);
 	ghost.endFrame();
-	camera.setTurn(0.0);
+	camera.setCenter(ecs::test::kLanding);
 	EXPECT_EQ(lines.count.load(), 1) << "the view it is seen at";
 
 	// Dragged back and forth through refused turns, letting each view go a frame later: each turn logs once.

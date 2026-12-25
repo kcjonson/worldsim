@@ -122,10 +122,10 @@ namespace world_sim {
 			});
 		}
 
-		// Chains and openings are checked as a strip this wide along each segment, and a segment shorter
-		// than kChainSeenMinLengthMeters is its end points alone.
+		// Chains and openings are checked as a strip this wide along each segment. One shorter than
+		// kChainSeenMinLengthMeters is its end points alone, as a strip's corners are whole millimetres.
 		constexpr float kChainSeenHalfWidthMeters = 0.05F;
-		constexpr float kChainSeenMinLengthMeters = 0.001F;
+		constexpr float kChainSeenMinLengthMeters = 0.01F;
 
 		// A closed foundation needs this many points.
 		constexpr std::size_t kMinClosingShapePoints = 3;

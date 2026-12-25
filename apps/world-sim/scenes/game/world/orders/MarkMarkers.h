@@ -152,7 +152,7 @@ namespace world_sim {
 			float			lift = 0.0F;
 			cedar::Color	dark;
 			cedar::Color	waitingPlate;
-			world::CellSize cellSize = *world::CellSize::fromMillimeters(1000);
+			double			cellMeters = 1.0;
 			float			spacingMeters = 0.0F;
 			float			diameterMeters = 0.0F;
 		};

@@ -7,6 +7,7 @@
 #include <ecs/systems/RoomDetectionSystem.h>
 #include <polygon/Polygon.h>
 #include <world/camera/WorldCamera.h>
+#include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <cedar/math/Types.h>
@@ -21,7 +22,9 @@
 namespace worldview {
 
 	struct RoomFill {
-		// The ring's first vertex, which the mesh and its box are measured from, in metres.
+		// The mesh and its box are in metres of the room's frame, from the ring's first vertex, `inFrame`.
+		world::Frame		   frame;
+		glm::dvec2			   inFrame{0.0};
 		world::WorldPoint	   origin;
 		cedar::TessellatedMesh mesh; // empty for a room that failed to tessellate
 		glm::vec2			   low{0.0F};
@@ -29,6 +32,9 @@ namespace worldview {
 		// What the mesh was built from.
 		geometry::Ring				ring;
 		std::vector<geometry::Ring> holes;
+
+		/// Where a vertex is, or a corner of the box.
+		[[nodiscard]] world::WorldPoint placeOf(glm::vec2 vertex) const { return frame.point(inFrame + glm::dvec2(vertex)); }
 	};
 
 	/// The summed area of the fill's triangles.
@@ -63,7 +69,7 @@ namespace worldview {
 		[[nodiscard]] std::uint64_t tessellationCount() const { return tessellations; }
 
 	  private:
-		void tessellate(const RoomRecord& room, const world::WorldPoint& origin, RoomFill& fill);
+		void tessellate(const RoomRecord& room, RoomFill& fill);
 
 		std::unordered_map<std::uint64_t, RoomFill> fills; // by roomId
 		std::uint64_t								tessellations = 0;

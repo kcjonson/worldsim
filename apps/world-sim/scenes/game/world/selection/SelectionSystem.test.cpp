@@ -8,8 +8,10 @@
 #include "world/rendering/DynamicEntityRenderSystem.h"
 #include "world/rendering/LooseItem.h"
 #include "world/rendering/PackagedLayout.h"
+#include "world/rendering/TurnedView.test.h"
 
 #include <ecs/EntityPosition.h>
+#include <ecs/PlaceRounding.test.h>
 #include <assets/AssetRegistry.h>
 #include <assets/AssetRegistry.test.h>
 #include <assets/placement/InstanceTransform.h>
@@ -337,9 +339,10 @@ namespace {
 			});
 		}
 
-		ecs::EntityID addBox(glm::vec2 at, double degrees) {
+		ecs::EntityID addBox(glm::vec2 at, double degrees) { return addBox(ecs::test::pointFromLanding(at), degrees); }
+		ecs::EntityID addBox(world::WorldPoint at, double degrees) {
 			const ecs::EntityID box = seen.world.createEntity();
-			ecs::setPosition(seen.world, box, ecs::test::pointFromLanding(at));
+			ecs::setPosition(seen.world, box, at);
 			seen.world.addComponent<ecs::Rotation>(box, ecs::Rotation{assets::turnRadiansFromQuanta(assets::turnQuantaFromDegrees(degrees))});
 			seen.world.addComponent<ecs::Appearance>(box, ecs::Appearance{"Box", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			return box;
@@ -348,16 +351,23 @@ namespace {
 		// Whole hundredths of a degree, so nothing is left between the turn and the one things are drawn for.
 		static constexpr std::array<double, 6> kViewDegrees{0.0, 1.0, 5.0, 17.0, 45.0, 90.0};
 
+		// Looks at `byThePole` so that what stands there is turned by so many degrees.
 		world::ViewTurn turnView(double degrees) {
+			seen.visibility.setRevealed(true);
 			seen.camera.setRedrawTurn(0.0);
-			seen.camera.setTurn(degrees * std::numbers::pi / 180.0);
-			return world::ViewTurn(seen.camera.turn());
+			seen.camera.setCenter(worldview::test::middleTurning(byThePole, degrees));
+			return world::ViewTurn(seen.camera.ground().at(byThePole));
 		}
 
 		// The furniture a click at `meters` selects, or 0.
-		ecs::EntityID clickAt(glm::vec2 meters) {
+		ecs::EntityID clickAt(glm::vec2 meters) { return clickOn(seen.screenOf(meters)); }
+		// The same for one so many metres right of `byThePole` and down the screen from it.
+		ecs::EntityID clickByThePole(glm::vec2 seenMeters) {
+			const cedar::Vec2 at = seen.camera.worldToScreen(byThePole, kViewportWidth, kViewportHeight, world_sim::testing::kPixelsPerMeter);
+			return clickOn(glm::vec2(at.x, at.y) + seenMeters * world_sim::testing::kPixelsPerMeter * seen.camera.zoom());
+		}
+		ecs::EntityID clickOn(glm::vec2 screen) {
 			selection->clearSelection();
-			const glm::vec2 screen = seen.screenOf(meters);
 			selection->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight);
 			const auto* furniture = std::get_if<world_sim::FurnitureSelection>(&selection->current());
 			return furniture != nullptr ? furniture->entityId : 0;
@@ -372,7 +382,17 @@ namespace {
 				return geometry::pointInPolygon(local, ring) == geometry::PointInPolygon::Inside;
 			});
 		}
+		// Whether that is the same all round the point, as far as places are rounded.
+		static bool isPlain(glm::vec2 boxAt, double degrees, glm::vec2 point) {
+			constexpr float kAside = ecs::test::kPlaceRoundingMeters;
+			const bool		hit = inHitRegion(boxAt, degrees, point);
+			return std::ranges::all_of(
+				std::array{glm::vec2{kAside, 0.0F}, glm::vec2{-kAside, 0.0F}, glm::vec2{0.0F, kAside}, glm::vec2{0.0F, -kAside}},
+				[&](glm::vec2 aside) { return inHitRegion(boxAt, degrees, point + aside) == hit; }
+			);
+		}
 
+		const world::WorldPoint						byThePole = world::test::pointAt(worldview::test::kTurningPlace);
 		world_sim::testing::SeenWorld				seen;
 		construction::ConstructionWorld				construction;
 		std::unique_ptr<assets::PlacementExecutor>	placement;
@@ -402,18 +422,20 @@ TEST_F(SelectionPartsTest, ATurnedItemIsClickedOnItsTurnedShape) {
 
 // With the view turned, a box is clicked on what it looks like from there: the shape of its own turn and the view's.
 TEST_F(SelectionPartsTest, InATurnedViewAnItemIsClickedOnTheShapeSeen) {
-	const glm::vec2		at{5.0F, 5.0F};
-	const ecs::EntityID box = addBox(at, 35.0);
+	const ecs::EntityID box = addBox(byThePole, 35.0);
 	for (const double viewDegrees : kViewDegrees) {
 		SCOPED_TRACE(viewDegrees);
-		const world::ViewTurn view = turnView(viewDegrees);
-		size_t				  hits = 0;
+		turnView(viewDegrees);
+		size_t hits = 0;
 		for (float x = -0.9F; x <= 0.9F; x += 0.06F) {
 			for (float y = -1.2F; y <= 0.9F; y += 0.06F) {
 				const glm::vec2 seenFromIt{x, y};
-				const bool		hit = inHitRegion({0.0F, 0.0F}, 35.0 + viewDegrees, seenFromIt);
+				if (!isPlain({0.0F, 0.0F}, 35.0 + viewDegrees, seenFromIt)) {
+					continue;
+				}
+				const bool hit = inHitRegion({0.0F, 0.0F}, 35.0 + viewDegrees, seenFromIt);
 				hits += hit ? 1 : 0;
-				EXPECT_EQ(clickAt(at + view.toGround(seenFromIt)), hit ? box : 0U) << "at (" << x << ", " << y << ")";
+				EXPECT_EQ(clickByThePole(seenFromIt), hit ? box : 0U) << "at (" << x << ", " << y << ")";
 			}
 		}
 		EXPECT_GT(hits, 100U);
@@ -422,20 +444,20 @@ TEST_F(SelectionPartsTest, InATurnedViewAnItemIsClickedOnTheShapeSeen) {
 
 // And of two that overlap there, the one lower on the screen is picked, wherever it is on the map.
 TEST_F(SelectionPartsTest, InATurnedViewTheItemDrawnInFrontIsPicked) {
-	const glm::vec2 middle{5.0F, 5.0F};
 	for (const double viewDegrees : kViewDegrees) {
 		SCOPED_TRACE(viewDegrees);
 		const world::ViewTurn view = turnView(viewDegrees);
 		const glm::vec2		  frontSeen{0.3F, viewDegrees < 45.0 ? 0.9F : 1.25F}; // clear of the other on the ground
-		const ecs::EntityID	  behind = addBox(middle, 35.0);
-		const ecs::EntityID	  front = addBox(middle + view.toGround(frontSeen), 0.0);
+		const ecs::EntityID	  behind = addBox(byThePole, 35.0);
+		const ecs::EntityID	  front = addBox(byThePole + view.toGround(frontSeen), 0.0);
 		size_t				  overlapping = 0;
 		for (float x = -0.9F; x <= 1.2F; x += 0.06F) {
 			for (float y = -0.9F; y <= 1.8F; y += 0.06F) {
 				const glm::vec2 seenFromIt{x, y};
-				if (inHitRegion({0.0F, 0.0F}, 35.0 + viewDegrees, seenFromIt) && inHitRegion(frontSeen, viewDegrees, seenFromIt)) {
+				if (inHitRegion({0.0F, 0.0F}, 35.0 + viewDegrees, seenFromIt) && inHitRegion(frontSeen, viewDegrees, seenFromIt) &&
+					isPlain(frontSeen, viewDegrees, seenFromIt)) {
 					++overlapping;
-					EXPECT_EQ(clickAt(middle + view.toGround(seenFromIt)), front) << "at (" << x << ", " << y << ")";
+					EXPECT_EQ(clickByThePole(seenFromIt), front) << "at (" << x << ", " << y << ")";
 				}
 			}
 		}
@@ -556,7 +578,11 @@ TEST_F(SelectionPartsTest, APackagedStationOutlinesAsTheItemOnItsCrate) {
 	EXPECT_LT(crated.scalePermille, 1000U) << "a box a metre wide is shrunk onto the crate";
 	EXPECT_EQ(packaged.itemLayout, assets::AssetRegistry::Get().stripLayout(crated.itemTemplate, worldview::kGroundCrateTurnQuanta))
 		<< "the fitted item's strip pieces as it stands on the crate, and not the installed item's at its turn";
-	EXPECT_EQ(packaged.itemPosition, worldview::cratedItemPosition(crated, worldview::packagedFootprintCenter({5.0F, 5.0F}), 0.0F));
+	const glm::vec2 stands = worldview::ViewFrame(packaged.origin, seen.camera.ground()).meters(ecs::test::pointFromLanding({5.0F, 5.0F}));
+	EXPECT_LT(
+		glm::distance(packaged.itemPosition, worldview::cratedItemPosition(crated, worldview::packagedFootprintCenter(stands), 0.0F)),
+		ecs::test::kPlaceRoundingMeters
+	);
 
 	seen.world.getComponent<ecs::Packaged>(station)->beingCarried = true;
 	EXPECT_FALSE(selection->buildEntityOutline().valid) << "in a colonist's arms it is not where its entity is";
@@ -594,6 +620,7 @@ namespace {
 			registry.loadDefinitionsFromFolder(folder.root.string(), assets::AssetChecks::Authoring);
 			ASSERT_NE(registry.getDefinition("Test_Walker"), nullptr);
 			ASSERT_NE(registry.getDefinition("Test_Still"), nullptr);
+			render.setOrigin(seen.camera.currentChunk(), seen.camera.ground());
 			selection = std::make_unique<world_sim::SelectionSystem>(world_sim::SelectionSystem::Args{
 				.world = &seen.world, .camera = &seen.camera, .placementExecutor = nullptr, .constructionWorld = &construction, .callbacks = {}
 			});
@@ -678,6 +705,7 @@ namespace {
 	  protected:
 		void SetUp() override {
 			ASSERT_TRUE(human.loaded);
+			render.setOrigin(seen.camera.currentChunk(), seen.camera.ground());
 			selection = std::make_unique<world_sim::SelectionSystem>(world_sim::SelectionSystem::Args{
 				.world = &seen.world, .camera = &seen.camera, .placementExecutor = nullptr, .constructionWorld = &construction, .callbacks = {}
 			});
@@ -686,9 +714,9 @@ namespace {
 			seen.world.update(0.016F);
 		}
 
-		[[nodiscard]] bool clickSelectsHim(glm::vec2 meters) {
+		[[nodiscard]] bool clickSelectsHim(glm::vec2 meters) { return clickSelectsHimOn(seen.screenOf(meters)); }
+		[[nodiscard]] bool clickSelectsHimOn(glm::vec2 screen) {
 			selection->clearSelection();
-			const glm::vec2 screen = seen.screenOf(meters);
 			selection->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight);
 			const auto* picked = std::get_if<world_sim::ColonistSelection>(&selection->current());
 			return picked != nullptr && picked->entityId == colonist;
@@ -714,15 +742,21 @@ TEST_F(SelectionFigureTest, AFigureIsClickedOnHisDrawnShape) {
 
 // He stands up the screen from his feet whichever way the view is turned, and is outlined there.
 TEST_F(SelectionFigureTest, InATurnedViewAFigureStillStandsUpTheScreen) {
+	const world::WorldPoint byThePole = world::test::pointAt(worldview::test::kTurningPlace);
+	ecs::setPosition(seen.world, colonist, byThePole);
+	seen.visibility.setRevealed(true);
 	for (const double viewDegrees : {5.0, 45.0, 90.0, 180.0}) {
 		SCOPED_TRACE(viewDegrees);
-		seen.camera.setTurn(viewDegrees * std::numbers::pi / 180.0);
-		render.setOrigin(world::test::chunkAt(0, 0), seen.camera.ground());
+		seen.camera.setCenter(worldview::test::middleTurning(byThePole, viewDegrees));
+		render.setOrigin(byThePole.chunk(), seen.camera.ground());
 		seen.world.update(0.016F);
-		const world::ViewTurn view(seen.camera.turn());
-		EXPECT_TRUE(clickSelectsHim(kStands + view.toGround(glm::vec2{0.0F, -0.62F}))) << "his head";
-		EXPECT_FALSE(clickSelectsHim(kStands + view.toGround(glm::vec2{0.4F, 0.0F}))) << "the ground beside his legs";
-		EXPECT_FALSE(clickSelectsHim(kStands + view.toGround(glm::vec2{0.0F, -1.0F}))) << "the air over his head";
+		const cedar::Vec2 feet = seen.camera.worldToScreen(byThePole, kViewportWidth, kViewportHeight, world_sim::testing::kPixelsPerMeter);
+		const auto		  by = [&](float right, float down) {
+			   return glm::vec2(feet.x, feet.y) + glm::vec2(right, down) * world_sim::testing::kPixelsPerMeter * seen.camera.zoom();
+		};
+		EXPECT_TRUE(clickSelectsHimOn(by(0.0F, -0.62F))) << "his head";
+		EXPECT_FALSE(clickSelectsHimOn(by(0.4F, 0.0F))) << "the ground beside his legs";
+		EXPECT_FALSE(clickSelectsHimOn(by(0.0F, -1.0F))) << "the air over his head";
 		selection->setSelection(world_sim::ColonistSelection{colonist});
 		const worldview::SelectionOutline outline = selection->buildEntityOutline();
 		ASSERT_TRUE(outline.valid);
@@ -801,10 +835,11 @@ TEST_F(SelectionFigureTest, AGarmentOnTheGroundIsClickedAndOutlinedWhereItLies) 
 	// Turned back by its turn, the outline is the coat's own.
 	const assets::AssetSilhouette* silhouette = assets::AssetRegistry::Get().getSilhouette(look.templateId);
 	ASSERT_NE(silhouette, nullptr);
-	size_t points = 0;
+	const assets::InstanceTransform inTheView(drawn->position, look.turnRadians, 1.0F);
+	size_t							points = 0;
 	for (const std::vector<cedar::Vec2>& line : outline.pieces.front().lines) {
 		for (const cedar::Vec2& point : line) {
-			const glm::vec2 local = lying.toLocal({point.x, point.y});
+			const glm::vec2 local = inTheView.toLocal({point.x, point.y});
 			float			nearest = std::numeric_limits<float>::max();
 			for (const geometry::Ring& ring : silhouette->rings) {
 				for (const geometry::Vec2i64& corner : ring) {

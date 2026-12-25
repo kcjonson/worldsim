@@ -206,10 +206,10 @@ namespace world::globe {
 	}
 
 	ChunkGround makeChunkGround(const ChunkGroundArgs& args) {
-		const MeshWindow wide = args.chunks.window(args.name, kBiomesBeyondMeters);
+		const MeshWindow wide = args.chunks.window(args.name, kBiomesBeyondMeters + kSlopeBeyondMeters);
 		const MeshWindow window = args.chunks.window(args.name, kGroundEdgeMeters);
 		BiomeRegions	 biomes = biomeRegions({.mesh = args.chunks.mesh(), .window = wide, .planet = args.planet});
-		PointBiomes		 pointBiomes(wide, wide, biomes.biomes);
+		PointBiomes		 pointBiomes(wide, args.chunks.window(args.name, kBiomesBeyondMeters), biomes.biomes);
 		cutTo(window, wide, biomes);
 		return makeGround(args, window, std::move(biomes), std::move(pointBiomes));
 	}

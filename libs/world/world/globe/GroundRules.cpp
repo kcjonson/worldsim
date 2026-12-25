@@ -8,44 +8,44 @@ namespace world::globe {
 
 		constexpr GroundRules kForest{
 			.list = {{
-				{.field = PatchField::Outcrop, .threshold = 0.4815F, .surface = Surface::Dirt},
-				{.field = PatchField::Moisture, .threshold = 0.2506F, .surface = Surface::GrassTall},
+				{.field = PatchField::Outcrop, .threshold = 0.6356F, .surface = Surface::Dirt},
+				{.field = PatchField::Moisture, .threshold = 0.3381F, .surface = Surface::GrassTall},
 			}},
 			.count = 2,
 			.otherwise = Surface::Grass,
 		};
 		constexpr GroundRules kGrassland{
 			.list = {{
-				{.field = PatchField::Dirt, .threshold = 0.512F, .surface = Surface::Dirt},
-				{.field = PatchField::Moisture, .threshold = 0.225F, .surface = Surface::GrassTall},
-				{.field = PatchField::Moisture, .threshold = -0.1734F, .above = false, .surface = Surface::GrassShort},
-				{.field = PatchField::Fertility, .threshold = 0.3323F, .surface = Surface::GrassMeadow},
+				{.field = PatchField::Dirt, .threshold = 0.6741F, .surface = Surface::Dirt},
+				{.field = PatchField::Moisture, .threshold = 0.3042F, .surface = Surface::GrassTall},
+				{.field = PatchField::Moisture, .threshold = -0.2342F, .above = false, .surface = Surface::GrassShort},
+				{.field = PatchField::Fertility, .threshold = 0.4462F, .surface = Surface::GrassMeadow},
 			}},
 			.count = 4,
 			.otherwise = Surface::Grass,
 		};
 		constexpr GroundRules kDesert{
-			.list = {{{.field = PatchField::Outcrop, .threshold = 0.4371F, .surface = Surface::Rock}}},
+			.list = {{{.field = PatchField::Outcrop, .threshold = 0.5818F, .surface = Surface::Rock}}},
 			.count = 1,
 			.otherwise = Surface::Sand,
 		};
 		constexpr GroundRules kTundra{
-			.list = {{{.field = PatchField::Outcrop, .threshold = 0.4815F, .surface = Surface::Rock}}},
+			.list = {{{.field = PatchField::Outcrop, .threshold = 0.6356F, .surface = Surface::Rock}}},
 			.count = 1,
 			.otherwise = Surface::Snow,
 		};
 		constexpr GroundRules kMountain{
-			.list = {{{.field = PatchField::Outcrop, .threshold = 0.2304F, .surface = Surface::Snow}}},
+			.list = {{{.field = PatchField::Outcrop, .threshold = 0.3114F, .surface = Surface::Snow}}},
 			.count = 1,
 			.otherwise = Surface::Rock,
 		};
 		constexpr GroundRules kBeach{
-			.list = {{{.field = PatchField::Outcrop, .threshold = 0.4815F, .surface = Surface::Rock}}},
+			.list = {{{.field = PatchField::Outcrop, .threshold = 0.6356F, .surface = Surface::Rock}}},
 			.count = 1,
 			.otherwise = Surface::Sand,
 		};
 		constexpr GroundRules kWetland{
-			.list = {{{.field = PatchField::MarshIslands, .threshold = 0.2317F, .surface = Surface::GrassTall}}},
+			.list = {{{.field = PatchField::MarshIslands, .threshold = 0.3132F, .surface = Surface::GrassTall}}},
 			.count = 1,
 			.otherwise = Surface::Sand,
 		};
