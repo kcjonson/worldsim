@@ -152,7 +152,8 @@ TEST(SeenGround, HoldsWhatTheFlatRecordDoes) {
 			}
 			std::vector<std::pair<Vec2i64, Vec2i64>> edges;
 			std::vector<std::int32_t>				 scratch;
-			SeenGroundInFrame(seen.mesh(), eye).meshEdgesNear({-kSight, -kSight}, {kSight, kSight}, scratch, edges);
+			SeenEdgesRead read;
+			SeenGroundInFrame(seen.mesh(), eye, read).meshEdgesNear({-kSight, -kSight}, {kSight, kSight}, scratch, edges);
 			edgesRead += static_cast<std::int64_t>(edges.size());
 
 			// Grown by as much as this one, so that the two areas can be compared; the game grows a flat look by kSeenSkirtMm.
@@ -464,6 +465,30 @@ TEST(SeenGround, HairThinGapsAndSliversCanClose) {
 	EXPECT_GT(bare, 1'000);
 }
 
+// Three pieces of what was seen in a town. The second has a tip as thin as a needle that ends 2 mm past the first one's corner,
+// and the third runs along the same wall. nav::PatchableMesh rounds the tip to a line, which no triangle has. Then it leaves
+// that line out of the third patch and drops the ground all round it, and a few patches later refreshWidths never returns.
+TEST(SeenGround, ANeedlePastACornerKeepsTheGround) {
+	const std::array<Ring, 3> pieces{
+		Ring{{46'899, 24'600}, {46'752, 29'449}, {44'784, 29'449}},
+		Ring{{46'754, 29'449}, {46'499, 29'449}, {46'499, 29'518}, {44'846, 29'449}, {17'570, 25'730}},
+		Ring{{47'513, 24'551}, {47'309, 29'449}, {46'499, 29'449}},
+	};
+	for (const Site& site : sites()) {
+		const Frame				 ground = groundAt(site);
+		std::array<std::size_t, 3> order{0, 1, 2};
+		do {
+			SeenGround seen(site.planet);
+			for (const std::size_t piece : order) {
+				seen.add(ground, std::span(&pieces[piece], 1));
+				ASSERT_EQ(seen.mesh().validate(), "") << "at latitude " << site.spot.latitude;
+			}
+			// All three together, worked out from the outlines.
+			EXPECT_NEAR(seen.squareMeters(), 9.945, 0.03) << "at latitude " << site.spot.latitude;
+		} while (std::ranges::next_permutation(order).found);
+	}
+}
+
 // A new line has to be cut a good way into the ground there is. With kDeepMillimeters at 1, each of these left a hole that
 // didn't close.
 TEST(SeenGround, SmallShapesAcrossEachOtherClose) {
@@ -757,7 +782,8 @@ TEST(SeenGround, GroundCoversAnOutlineInAFrame) {
 	const SeenShape disc = discRound(planet, placeAtLatitudeLongitude(planet, 60.0, 40.0), kSight);
 	SeenGround		seen(planet);
 	seen.add(disc.frame, std::span(&disc.outline, 1));
-	const SeenGroundInFrame inFrame(seen.mesh(), disc.frame);
+	SeenEdgesRead read;
+	const SeenGroundInFrame inFrame(seen.mesh(), disc.frame, read);
 	EXPECT_TRUE(inFrame.groundCovers(sightPolygon({5'000, 0}, 20'000)));
 	EXPECT_FALSE(inFrame.groundCovers(sightPolygon({15'000, 0}, 20'000)));
 }
@@ -817,5 +843,35 @@ TEST(SeenGround, BoxesHoldAllThatIsSeen) {
 		std::vector<SpaceBox> all;
 		seen.appendSeenBoxes(boxAt(site.planet, directionOf(ground.origin())).grown(1'000'000), {}, all);
 		EXPECT_LE(all.size(), 60U);
+	}
+}
+
+// What was read of the edge for one look isn't used for a look from elsewhere, or once the ground has grown.
+TEST(SeenGround, EachLookIsCutToTheEdgeAsItLies) {
+	for (const Site& site : sites()) {
+		const Frame ground = groundAt(site);
+		const auto	discAt = [&](const Vec2i64& middle, std::int64_t radius) {
+			 return discRound(site.planet, ground.toPlace(middle), radius);
+		};
+		SeenGround asked(site.planet);
+		SeenGround fresh(site.planet);
+		const auto expectSame = [&](const SeenShape& shape) {
+			std::vector<Ring> pieces;
+			std::vector<Ring> expected;
+			EXPECT_EQ(asked.frontier(shape, pieces), fresh.frontier(shape, expected));
+			EXPECT_EQ(pieces, expected);
+		};
+		for (SeenGround* record : {&asked, &fresh}) {
+			record->add(ground, std::array{discAt({0, 0}, 20'000).outline});
+		}
+		const SeenShape	  north = discAt({10'000, -10'000}, 18'000);
+		std::vector<Ring> pieces;
+		asked.frontier(discAt({0, 0}, 25'000), pieces);
+		expectSame(discAt({4'000, 0}, 20'000));
+		asked.frontier(discAt({8'000, 0}, 20'000), pieces);
+		for (SeenGround* record : {&asked, &fresh}) {
+			record->add(north.frame, std::array{north.outline});
+		}
+		expectSame(discAt({8'000, 0}, 20'000));
 	}
 }

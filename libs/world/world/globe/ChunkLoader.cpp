@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cassert>
 #include <exception>
+#include <iterator>
 #include <utility>
 
 namespace world::globe {
@@ -105,7 +106,12 @@ namespace world::globe {
 				.rank = chunk.meters == 0.0 ? chunk.metersFromMiddle : reach + chunk.meters,
 			};
 			if (std::ranges::binary_search(before, chunk.name)) {
-				*std::ranges::find(records.at(chunk.name).holders, id, &Holder::id) = holder;
+				Record& record = records.at(chunk.name);
+				Holder& known = *std::ranges::find(record.holders, id, &Holder::id);
+				if (known.kind != holder.kind && record.ground != nullptr) {
+					news.regarded.push_back(chunk.name);
+				}
+				known = holder;
 				continue;
 			}
 			const auto [record, isNew] = records.try_emplace(chunk.name);
@@ -115,6 +121,9 @@ namespace world::globe {
 				--orphans;
 			}
 			record->second.holders.push_back(holder);
+			if (record->second.ground != nullptr) {
+				news.regarded.push_back(chunk.name);
+			}
 		}
 		std::ranges::sort(hold.chunks);
 		for (const ChunkName& name : before) {
@@ -128,10 +137,13 @@ namespace world::globe {
 		const auto record = records.find(name);
 		std::erase_if(record->second.holders, [id](const Holder& holder) { return holder.id == id; });
 		if (!record->second.holders.empty()) {
+			if (record->second.ground != nullptr) {
+				news.regarded.push_back(name);
+			}
 			return;
 		}
 		ChunkJob<std::shared_ptr<const ChunkGround>>& job = record->second.job;
-		if (job.valid() && !workers.cancel(job)) {
+		if (job.valid() && !workers.cancel(job) && record->second.ground == nullptr) {
 			++orphans; // and if somebody wants it again before it is done, it needn't be made twice
 			return;
 		}
@@ -143,14 +155,49 @@ namespace world::globe {
 		if (record->second.ground != nullptr) {
 			--madeNow;
 			spent.push_back(std::move(record->second.ground));
+			std::erase(news.remade, name);
 			if (std::erase(news.made, name) == 0) {
 				news.dropped.push_back(name);
 			}
 		}
+		if (record->second.next != nullptr) {
+			spent.push_back(std::move(record->second.next));
+			std::erase(ready, name);
+		}
 		unmade.erase(name);
+		remaking.erase(name);
 		failed.erase(name);
 		std::erase(news.failed, name);
 		records.erase(record);
+	}
+
+	void ChunkLoader::remake(std::span<const ChunkName> names) {
+		for (const ChunkName& name : names) {
+			const auto found = records.find(name);
+			if (found == records.end()) {
+				continue;
+			}
+			Record& record = found->second;
+			if (record.job.valid()) {
+				record.isStale = !workers.cancel(record.job);
+				if (!record.isStale) {
+					record.job = {};
+				}
+			}
+			if (record.next != nullptr) {
+				spent.push_back(std::move(record.next));
+				std::erase(ready, name);
+			}
+			record.attempts = 0;
+			record.updatesToWait = 0;
+			record.updatesWaited = 0;
+			failed.erase(name);
+			std::erase(news.failed, name);
+			unmade.insert(name);
+			if (record.ground != nullptr) {
+				remaking.insert(name);
+			}
+		}
 	}
 
 	ChunkLoader::News ChunkLoader::update() {
@@ -173,30 +220,70 @@ namespace world::globe {
 			if (!record.job.valid() || !record.job.done()) {
 				continue;
 			}
-			auto job = std::exchange(record.job, {});
 			if (record.holders.empty()) {
 				--orphans;
 				forget(found);
 				continue;
 			}
-			try {
-				record.ground = job.take();
-			} catch (const std::exception& error) {
-				++record.attempts;
-				record.updatesToWait = 30 << (record.attempts - 1);
-				failed[name] = error.what();
-				LOG_ERROR(Engine, "Chunk %d, %d can't be made, attempt %d: %s", name.band, name.number, record.attempts, error.what());
-				if (record.attempts == kAttempts) {
-					unmade.erase(name);
-					news.failed.push_back(name);
-				}
+			takeJob(name, record);
+		}
+		handOver();
+	}
+
+	void ChunkLoader::takeJob(ChunkName name, Record& record) {
+		auto job = std::exchange(record.job, {});
+		if (std::exchange(record.isStale, false)) {
+			return;
+		}
+		try {
+			record.next = job.take();
+		} catch (const std::exception& error) {
+			++record.attempts;
+			record.updatesToWait = updatesToNextTry(record.attempts);
+			failed[name] = error.what();
+			LOG_ERROR(Engine, "Chunk %d, %d can't be made, attempt %d: %s", name.band, name.number, record.attempts, error.what());
+			if (record.attempts == kAttempts) {
+				unmade.erase(name);
+				remaking.erase(name);
+				news.failed.push_back(name);
+			}
+			return;
+		}
+		ready.push_back(name);
+		unmade.erase(name);
+		remaking.erase(name);
+		failed.erase(name);
+		++madeEver;
+	}
+
+	void ChunkLoader::handOver() {
+		if (ready.empty()) {
+			return;
+		}
+		const std::set<ChunkName> old = allChunks->reachedFrom(remaking, [this](ChunkName name) {
+			const auto record = records.find(name);
+			return record != records.end() && record->second.ground != nullptr && record->second.next != nullptr;
+		});
+		const auto				  isOld = [&old](ChunkName name) {
+			   return old.contains(name);
+		};
+		for (const ChunkName& name : std::exchange(ready, {})) {
+			Record& record = records.at(name);
+			if (!old.empty() && (isOld(name) || (record.ground == nullptr && std::ranges::any_of(allChunks->neighbours(name), isOld)))) {
+				ready.push_back(name);
 				continue;
 			}
-			unmade.erase(name);
-			failed.erase(name);
-			news.made.push_back(name);
-			++madeNow;
-			++madeEver;
+			if (record.ground == nullptr) {
+				news.made.push_back(name);
+				++madeNow;
+			} else {
+				spent.push_back(std::move(record.ground));
+				if (std::ranges::find(news.made, name) == news.made.end() && std::ranges::find(news.remade, name) == news.remade.end()) {
+					news.remade.push_back(name);
+				}
+			}
+			record.ground = std::move(record.next);
+			record.version = ++versions;
 		}
 	}
 
@@ -233,7 +320,7 @@ namespace world::globe {
 		for (const Next& next : std::span(line).first(room)) {
 			records.at(next.name).job = workers.submit<std::shared_ptr<const ChunkGround>>(
 				next.canWait ? ChunkJobPriority::Hold : ChunkJobPriority::View,
-				[this, name = next.name] { return std::make_shared<const ChunkGround>(make(name)); }
+				[this, name = next.name] { return make(name); }
 			);
 		}
 	}
@@ -259,9 +346,23 @@ namespace world::globe {
 		return record == records.end() ? nullptr : record->second.ground;
 	}
 
+	std::uint64_t ChunkLoader::version(ChunkName name) const {
+		const auto record = records.find(name);
+		return record == records.end() ? 0 : record->second.version;
+	}
+
 	bool ChunkLoader::isHeldBy(ChunkName name, HoldKind kind) const {
 		const auto record = records.find(name);
 		return record != records.end() && std::ranges::find(record->second.holders, kind, &Holder::kind) != record->second.holders.end();
+	}
+
+	bool ChunkLoader::isHeldByOtherThan(ChunkName name, HoldKind kind) const {
+		const auto record = records.find(name);
+		return record != records.end() && std::ranges::any_of(record->second.holders, [kind](const Holder& holder) { return holder.kind != kind; });
+	}
+
+	void ChunkLoader::free(std::vector<std::shared_ptr<const ChunkGround>> grounds) {
+		std::ranges::move(grounds, std::back_inserter(spent));
 	}
 
 	std::vector<ChunkName> ChunkLoader::unmadeIn(std::span<const Place> outline) const {

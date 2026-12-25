@@ -4,7 +4,6 @@
 #include "world/coordinates/Lattice.h"
 #include "world/coordinates/Nanometers.h"
 
-#include <debug/Tunables.h>
 #include <random/HashNoise.h>
 
 #include <algorithm>
@@ -19,53 +18,6 @@ namespace world {
 
 		constexpr uint8_t kWater = static_cast<uint8_t>(Surface::Water);
 		constexpr uint8_t kSand	 = static_cast<uint8_t>(Surface::Sand);
-
-		// D13, lowest first.
-		constexpr std::array<uint8_t, 9> kSurfaceByLevel = {
-			static_cast<uint8_t>(Surface::Mud),
-			static_cast<uint8_t>(Surface::Sand),
-			static_cast<uint8_t>(Surface::Dirt),
-			static_cast<uint8_t>(Surface::GrassShort),
-			static_cast<uint8_t>(Surface::Grass),
-			static_cast<uint8_t>(Surface::GrassMeadow),
-			static_cast<uint8_t>(Surface::GrassTall),
-			static_cast<uint8_t>(Surface::Rock),
-			static_cast<uint8_t>(Surface::Snow),
-		};
-
-		struct EdgeDefaults {
-			float fineM;
-			float lowM;
-		};
-
-		// By surface id. Grass and soil edges wobble at the bank scale, rock
-		// outcrops keep a harder, lower-amplitude edge. The waterline's 0.25 m at 6 m
-		// (D6) barely bends a 2-4 tile straight run of a small patch; 0.55 m at 4 m
-		// does, and the low term moves whole edges less than the shore's 1.2 m.
-		constexpr std::array<EdgeDefaults, kSurfaceCount> kEdgeDefaults = {{
-			{0.55F, 0.7F}, // Grass
-			{0.55F, 0.7F}, // Dirt
-			{0.55F, 0.7F}, // Sand
-			{0.2F, 0.4F},  // Rock
-			{0.0F, 0.0F},  // Water, never painted
-			{0.45F, 0.7F}, // Snow
-			{0.55F, 0.7F}, // Mud
-			{0.55F, 0.7F}, // GrassTall
-			{0.55F, 0.7F}, // GrassShort
-			{0.55F, 0.7F}, // GrassMeadow
-		}};
-		// The scalar defaults are SurfaceFieldParams' own initializers.
-		constexpr SurfaceFieldParams kDefaults{};
-		constexpr int32_t			 kMaxWavelengthM = 4096;
-
-		// Distinct from the waterline's salts, so a land edge never wobbles in step
-		// with the shore beside it (D15).
-		constexpr uint32_t kSaltFine = 0x1A4D0001U;
-		constexpr uint32_t kSaltLow	 = 0x1A4D0002U;
-
-		uint32_t purposeSeed(uint64_t worldSeed, uint32_t salt) {
-			return foundation::hash3(static_cast<int32_t>(salt), static_cast<int32_t>(worldSeed >> 32U), 0, static_cast<uint32_t>(worldSeed));
-		}
 
 		// Tile-center lattice: index k sits at world k + 0.5, so a point T + f lies in
 		// the cell starting at T - 1 when f < 0.5, else at T. Exact in float.
@@ -186,15 +138,6 @@ namespace world {
 
 	} // namespace
 
-	int surfaceStackLevel(uint8_t surfaceId) {
-		for (size_t level = 0; level < kSurfaceByLevel.size(); ++level) {
-			if (kSurfaceByLevel[level] == surfaceId) {
-				return static_cast<int>(level) + 1;
-			}
-		}
-		return 0;
-	}
-
 	TilePoint tilePointOf(double worldX, double worldY) {
 		const double wholeX = std::floor(worldX);
 		const double wholeY = std::floor(worldY);
@@ -211,80 +154,8 @@ namespace world {
 		return point;
 	}
 
-	SurfaceFieldSeeds surfaceFieldSeeds(uint64_t worldSeed) {
-		return {purposeSeed(worldSeed, kSaltFine), purposeSeed(worldSeed, kSaltLow)};
-	}
-
 	float landWarpInverse(double cellMeters) {
 		return 1.0F / static_cast<float>(cellMeters);
-	}
-
-	int32_t landWavelength(float meters) {
-		return static_cast<int32_t>(std::clamp(std::lround(meters), 1L, static_cast<long>(kMaxWavelengthM)));
-	}
-
-	int landWarpFineOctaves(float metersPerPixel, int32_t fineWavelengthM) {
-		const float shortest   = kLandLodMinWavelengthPx * metersPerPixel;
-		float		wavelength = static_cast<float>(fineWavelengthM);
-		int			octaves	   = 0;
-		while (octaves < kWarpFineOctaves && wavelength >= shortest) {
-			++octaves;
-			wavelength *= 0.5F;
-		}
-		return octaves;
-	}
-
-	const SurfaceFieldTunables& SurfaceFieldTunables::get() {
-		static const SurfaceFieldTunables tunables = [] {
-			static constexpr float kNoWarp	= 0.0F;
-			cedar::Tunables&  registry = cedar::Tunables::instance();
-			auto				   add		= [&registry](const std::string& name, float value) {
-				  return registry.add(name, std::span<const float>(&value, 1));
-			};
-			SurfaceFieldTunables out;
-			for (size_t id = 0; id < kSurfaceCount; ++id) {
-				if (id == kWater) {
-					out.warpFineM[id] = &kNoWarp;
-					out.warpLowM[id]  = &kNoWarp;
-					continue;
-				}
-				const std::string surface = surfaceToString(static_cast<Surface>(id));
-				out.warpFineM[id]		  = add("terrain/land/warpFine/" + surface, kEdgeDefaults[id].fineM);
-				out.warpLowM[id]		  = add("terrain/land/warpLow/" + surface, kEdgeDefaults[id].lowM);
-			}
-			out.warpFineWavelengthM = add("terrain/land/warpFineWavelength", static_cast<float>(kDefaults.warpFineWavelengthM));
-			out.warpLowWavelengthM	= add("terrain/land/warpLowWavelength", static_cast<float>(kDefaults.warpLowWavelengthM));
-			out.warpFineGain		= add("terrain/land/warpFineGain", kDefaults.warpFineGain);
-			out.thinFloor			= add("terrain/land/thinFloor", kDefaults.thinFloor);
-			out.thinCeil			= add("terrain/land/thinCeil", kDefaults.thinCeil);
-			return out;
-		}();
-		return tunables;
-	}
-
-	SurfaceFieldParams SurfaceFieldTunables::params(uint64_t worldSeed) const {
-		SurfaceFieldParams out;
-		for (size_t id = 0; id < kSurfaceCount; ++id) {
-			out.warpFineM[id] = *warpFineM[id];
-			out.warpLowM[id]  = *warpLowM[id];
-		}
-		out.warpFineWavelengthM = landWavelength(*warpFineWavelengthM);
-		out.warpLowWavelengthM	= landWavelength(*warpLowWavelengthM);
-		out.warpFineGain		= *warpFineGain;
-		out.thinFloor			= *thinFloor;
-		out.thinCeil			= *thinCeil;
-		out.seeds				= surfaceFieldSeeds(worldSeed);
-		return out;
-	}
-
-	SurfaceFieldParams defaultSurfaceFieldParams(uint64_t worldSeed) {
-		SurfaceFieldParams out;
-		for (size_t id = 0; id < kSurfaceCount; ++id) {
-			out.warpFineM[id] = kEdgeDefaults[id].fineM;
-			out.warpLowM[id]  = kEdgeDefaults[id].lowM;
-		}
-		out.seeds = surfaceFieldSeeds(worldSeed);
-		return out;
 	}
 
 	LandWarpLattices landWarpLattices(const WorldGrid& grid, const SurfaceFieldParams& params) {
@@ -396,7 +267,8 @@ namespace world {
 		uint8_t best		 = 0;
 		float	bestField	 = -1.0F;
 		float	secondField	 = -1.0F;
-		for (const uint8_t s : kSurfaceByLevel) {
+		for (const Surface surface : kSurfacesByLevel) {
+			const auto s = static_cast<uint8_t>(surface);
 			if ((present & (1U << s)) == 0) {
 				continue;
 			}
@@ -595,7 +467,7 @@ namespace world {
 				const auto	  bits	  = static_cast<uint8_t>((lo == hi ? kRenderInteriorBit : 0) | (nearLo == nearHi ? kRenderNearInteriorBit : 0));
 				out[static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)] = {
 					surface,
-					static_cast<uint8_t>(kSurfaceByLevel[top - 1] | bits)
+					static_cast<uint8_t>(static_cast<uint8_t>(kSurfacesByLevel[top - 1]) | bits)
 				};
 			}
 		}

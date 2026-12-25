@@ -4,6 +4,7 @@
 // nothing gathers the planet's rivers on the globe yet, so take BM_ChunkSample_RiverTrunk off the sheet's.
 
 #include "ChunkGround.h"
+#include "ChunksNear.h"
 #include "GroundAnswers.h"
 #include "GroundTestWorld.h"
 
@@ -160,6 +161,38 @@ namespace {
 		}
 	}
 
+	// The ground a mover needs, asked for from one step to the next: places all over a square of 1.6 km.
+	std::vector<Place> placesAbout(const GroundChunks& chunks) {
+		const geometry::globe::Frame frame = chunks.frame(middling(chunks));
+		std::vector<Place>			 out;
+		for (int i = 0; i < 1024; ++i) {
+			out.push_back(frame.toPlace(glm::dvec2((i * 379) % 1600 - 800.3, (i * 211) % 1600 - 800.6)));
+		}
+		return out;
+	}
+
+	void BM_GlobeChunksNear(benchmark::State& state) {
+		const GroundChunks		 chunks(earth());
+		ChunkBorders			 borders(chunks);
+		const std::vector<Place> places = placesAbout(chunks);
+		std::size_t				 next = 0;
+		for (auto _ : state) {
+			benchmark::DoNotOptimize(chunksNear(borders, std::span(&places[next], 1), static_cast<double>(state.range(0))));
+			next = (next + 1) % places.size();
+		}
+	}
+
+	void BM_GlobePlaceInChunk(benchmark::State& state) {
+		const GroundChunks chunks(earth());
+		ChunkBorders	   borders(chunks);
+		const ChunkName	   name = middling(chunks);
+		double			   east = 0.0;
+		for (auto _ : state) {
+			east = east < 200.0 ? east + 1.7 : -200.0;
+			benchmark::DoNotOptimize(borders.place(name, glm::dvec2(east, 30.0)));
+		}
+	}
+
 	void BM_SheetChunkAt(benchmark::State& state) {
 		const world::WorldGrid::Scope grid{world::test::earthSheet()};
 		world::WorldPoint			  point;
@@ -181,3 +214,5 @@ BENCHMARK(BM_GlobeGroundAnswers)->Unit(benchmark::kMicrosecond);
 BENCHMARK(BM_SheetGroundAnswers)->Unit(benchmark::kMicrosecond);
 BENCHMARK(BM_GlobeChunkAt)->Unit(benchmark::kMicrosecond);
 BENCHMARK(BM_SheetChunkAt)->Unit(benchmark::kMicrosecond);
+BENCHMARK(BM_GlobeChunksNear)->Arg(0)->Arg(20)->Arg(128)->Arg(900)->Unit(benchmark::kMicrosecond);
+BENCHMARK(BM_GlobePlaceInChunk)->Unit(benchmark::kMicrosecond);

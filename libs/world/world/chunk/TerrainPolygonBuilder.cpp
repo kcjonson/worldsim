@@ -476,12 +476,12 @@ namespace world::terrain_detail {
 	geometry::WarpOffsetMm shoreWarpOffset(Vec2i64 frameMm, const WarpSeeds& seeds) {
 		auto component = [frameMm, &seeds](uint32_t bankSeed, uint32_t lowSeed) {
 			const double bank = static_cast<double>(
-				worldNoise(seeds.noise, frameMm, Builder::kBankNoiseWavelengthM, bankSeed, Builder::kBankNoiseOctaves)
+				worldNoise(seeds.noise, frameMm, kBankNoiseWavelengthM, bankSeed, kBankNoiseOctaves)
 			);
 			const double low = static_cast<double>(
-				worldNoise(seeds.noise, frameMm, Builder::kShoreLowWavelengthM, lowSeed, Builder::kShoreLowOctaves)
+				worldNoise(seeds.noise, frameMm, kShoreLowWavelengthM, lowSeed, kShoreLowOctaves)
 			);
-			return static_cast<double>(Builder::kBankNoiseAmpMm) * bank + static_cast<double>(Builder::kShoreLowAmpMm) * low;
+			return static_cast<double>(kBankNoiseAmpMm) * bank + static_cast<double>(kShoreLowAmpMm) * low;
 		};
 		return {component(seeds.bankX, seeds.lowX), component(seeds.bankY, seeds.lowY)};
 	}
@@ -705,10 +705,6 @@ namespace world::terrain_detail {
 } // namespace world::terrain_detail
 
 namespace world {
-
-	bool isBiomeWater(Biome primaryBiome) {
-		return isWater(primaryBiome) || primaryBiome == Biome::TemperateWetland || primaryBiome == Biome::TropicalWetland;
-	}
 
 	bool isBiomeWater(const TileData& tile) {
 		return isBiomeWater(tile.primaryBiome);

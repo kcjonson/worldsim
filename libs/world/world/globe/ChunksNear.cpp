@@ -10,6 +10,7 @@
 #include <cassert>
 #include <cmath>
 #include <limits>
+#include <mutex>
 #include <numbers>
 #include <tuple>
 #include <unordered_set>
@@ -158,6 +159,42 @@ namespace world::globe {
 			return glm::dvec3(directionOf(place)) / static_cast<double>(geometry::kMillimetersPerMeter);
 		}
 
+		ChunkBorders::Border borderOf(const GroundChunks& chunks, ChunkName name) {
+			ChunkBorders::Border border{
+				.frame = chunks.frame(name),
+				.corners = cornersOf(chunks, name),
+				.neighbours = chunks.neighbours(name),
+			};
+			border.middle = metersFromCentre(border.frame.origin());
+			Shape corners;
+			for (const glm::dvec3& corner : border.corners) {
+				// Straight through the ground is a millimetre shorter at most.
+				border.reachMeters = std::max(border.reachMeters, glm::distance(border.middle, corner) + kChunksNearSlackMeters);
+				const glm::dvec2 at = border.frame.toMeters(placeToward(chunks.mesh().planet(), corner));
+				border.low = glm::min(border.low, at);
+				border.high = glm::max(border.high, at);
+				corners.push_back(at);
+			}
+			border.insideMeters = std::numeric_limits<double>::infinity();
+			for (const Side& side : outlineOf(std::move(corners)).sides) {
+				border.insideMeters = std::min(border.insideMeters, std::sqrt(side.squaredTo(glm::dvec2(0.0))) - kChunksNearSlackMeters);
+			}
+			return border;
+		}
+
+		// How far apart the box round an outline and the box round a chunk are: never more than the two are, but for what bends
+		// between their frames.
+		double boxGap(std::span<const Place> outline, const ChunkBorders::Border& border) {
+			glm::dvec2 low(std::numeric_limits<double>::infinity());
+			glm::dvec2 high(-std::numeric_limits<double>::infinity());
+			for (const Place& corner : outline) {
+				const glm::dvec2 at = border.frame.toMeters(corner);
+				low = glm::min(low, at);
+				high = glm::max(high, at);
+			}
+			return glm::length(glm::max(glm::max(border.low - high, low - border.high), glm::dvec2(0.0)));
+		}
+
 		Place middleOf(const geometry::globe::Planet& planet, std::span<const Place> outline) {
 			if (outline.size() == 1) {
 				return outline.front();
@@ -193,40 +230,60 @@ namespace world::globe {
 
 	} // namespace
 
-	const ChunkBorders::Border& ChunkBorders::of(ChunkName name) {
-		if (const auto found = recent.find(name); found != recent.end()) {
-			return found->second;
+	const ChunkBorders::Border& ChunkBorders::Reading::of(ChunkName name) {
+		while (true) {
+			if (const auto found = borders.entries.find(name); found != borders.entries.end()) {
+				const Entry& entry = found->second;
+				if (!entry.isAskedFor.load(std::memory_order_relaxed)) {
+					entry.isAskedFor.store(true, std::memory_order_relaxed);
+				}
+				return entry.border;
+			}
+			lock.unlock();
+			borders.keep(name, borderOf(borders.allChunks, name));
+			lock.lock();
 		}
-		if (recent.size() >= kMostRecent) {
-			older = std::exchange(recent, {});
-		}
-		if (auto known = older.extract(name); !known.empty()) {
-			return recent.insert(std::move(known)).position->second;
-		}
-		++made;
-		Border border{
-			.corners = cornersOf(allChunks, name),
-			.middle = metersFromCentre(allChunks.frame(name).origin()),
-			.neighbours = allChunks.neighbours(name),
-		};
-		// Straight through the ground is a millimetre shorter at most.
-		for (const glm::dvec3& corner : border.corners) {
-			border.reachMeters = std::max(border.reachMeters, glm::distance(border.middle, corner) + kChunksNearSlackMeters);
-		}
-		return recent.emplace(name, std::move(border)).first->second;
 	}
 
-	std::vector<ChunkNear> chunksNear(
-		ChunkBorders& borders, std::span<const Place> outline, double meters, const GroundAhead& ahead, const ChunksHeld& held
-	) {
+	void ChunkBorders::keep(ChunkName name, Border border) {
+		const std::unique_lock lock(mutex);
+		if (newOnes == kNewBeforeDropping) {
+			newOnes = 0;
+			std::erase_if(entries, [](const auto& entry) { return !entry.second.isAskedFor.exchange(false, std::memory_order_relaxed); });
+		}
+		if (entries.try_emplace(name, std::move(border)).second) {
+			++newOnes;
+			++made;
+		}
+	}
+
+	std::size_t ChunkBorders::kept() const {
+		const std::shared_lock lock(mutex);
+		return entries.size();
+	}
+
+	std::vector<ChunkNear>
+	chunksNear(ChunkBorders& borders, std::span<const Place> outline, double meters, const GroundAhead& ahead, const ChunksHeld& held) {
 		assert(!outline.empty());
 		const GroundChunks& chunks = borders.chunks();
-		const Frame			frame(chunks.mesh().planet(), middleOf(chunks.mesh().planet(), outline));
-		Shape				given;
+		const ChunkName		first = chunks.chunkAt(outline.front());
+		const bool			isMoving = ahead.meters != glm::dvec2(0.0);
+
+		ChunkBorders::Reading reading(borders);
+		if (outline.size() == 1 && !isMoving) {
+			// Most searches are for a few metres round a place, and end here.
+			const ChunkBorders::Border& border = reading.of(first);
+			const double				most = held.names.empty() ? meters : std::max(meters, held.meters);
+			if (glm::distance(border.middle, metersFromCentre(outline.front())) + most + kChunksNearSlackMeters < border.insideMeters) {
+				return {{.name = first}};
+			}
+		}
+
+		const Frame frame(chunks.mesh().planet(), middleOf(chunks.mesh().planet(), outline));
+		Shape		given;
 		for (const Place& corner : outline) {
 			given.push_back(frame.toMeters(corner));
 		}
-		const bool	  isMoving = ahead.meters != glm::dvec2(0.0);
 		const Outline region = outlineOf(given);
 		const Outline path = isMoving ? outlineOf(swept(given, ahead.meters)) : Outline{};
 		const double  radius = chunks.mesh().rows().radiusMeters();
@@ -247,19 +304,22 @@ namespace world::globe {
 			return flatMeters / (1.0 + (reach / radius) * (reach / radius));
 		};
 
+		// Within this of each other, two frames show a gap alike to a few centimetres.
+		constexpr double kAlikeMeters = 5000.0;
+
 		std::vector<ChunkNear>						 out;
-		std::vector<ChunkName>						 waiting{chunks.chunkAt(outline.front())};
+		std::vector<ChunkName>						 waiting{first};
 		std::unordered_set<ChunkName, ChunkNameHash> seen{waiting.front()};
 		for (const ChunkName& name : held.names) {
 			if (seen.insert(name).second) {
 				waiting.push_back(name);
 			}
 		}
-		ChunkShape									 shape;
+		ChunkShape shape;
 		while (!waiting.empty()) {
 			const ChunkName name = waiting.back();
 			waiting.pop_back();
-			const ChunkBorders::Border& border = borders.of(name);
+			const ChunkBorders::Border& border = reading.of(name);
 			const double				most = std::ranges::binary_search(held.names, name) ? std::max(held.meters, meters) : meters;
 
 			// One held from before a jump can be anywhere, and a frame is no good for what is far round the planet.
@@ -280,21 +340,27 @@ namespace world::globe {
 			if (isPast(middleGap, regionReach, most) && !mayBeAhead) {
 				continue;
 			}
-
-			Shape& corners = shape.outline.corners;
-			corners.clear();
-			shape.reach = 0.0;
-			double shapeReach = 0.0; // from the frame's origin
-			for (const glm::dvec3& corner : border.corners) {
-				corners.push_back(flat(corner));
-				shape.reach = std::max(shape.reach, glm::length(corners.back() - shape.middle));
-				shapeReach = std::max(shapeReach, glm::length(corners.back()));
+			if (!mayBeAhead && regionReach + middleReach < kAlikeMeters && boxGap(outline, border) > most + 2.0 * kChunksNearSlackMeters) {
+				continue;
 			}
-			setSides(corners, shape.outline.sides);
+
+			const bool hasAll = outline.size() == 1 && name == first;
+			double	   shapeReach = 0.0; // from the frame's origin
+			if (!hasAll) {
+				Shape& corners = shape.outline.corners;
+				corners.clear();
+				shape.reach = 0.0;
+				for (const glm::dvec3& corner : border.corners) {
+					corners.push_back(flat(corner));
+					shape.reach = std::max(shape.reach, glm::length(corners.back() - shape.middle));
+					shapeReach = std::max(shapeReach, glm::length(corners.back()));
+				}
+				setSides(corners, shape.outline.sides);
+			}
 			const auto gapFrom = [&](double flatMeters, double fromReach) {
 				return std::max(0.0, shortened(flatMeters, std::max(fromReach, shapeReach)) - kChunksNearSlackMeters);
 			};
-			const double gap = middleGap == 0.0 ? 0.0 : gapFrom(gapBetween(region, shape, middleGap), regionReach);
+			const double gap = hasAll || middleGap == 0.0 ? 0.0 : gapFrom(gapBetween(region, shape, middleGap), regionReach);
 			// The path has all of the outline in it.
 			const bool isAhead = mayBeAhead && (std::min(gap, middleToPath) <= ahead.marginMeters ||
 												gapFrom(gapBetween(path, shape, middleToPath), pathReach) <= ahead.marginMeters);

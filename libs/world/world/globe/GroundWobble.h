@@ -3,7 +3,7 @@
 #include "GlobeLattice.h"
 #include "GroundAmounts.h"
 
-#include "world/chunk/SurfaceField.h"
+#include "world/chunk/SurfaceFieldParams.h"
 
 #include <glm/vec3.hpp>
 

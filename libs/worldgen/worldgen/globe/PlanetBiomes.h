@@ -14,6 +14,13 @@
 // The biomes a generated planet has at a place, straight from its tiles on the globe, with no sheet between
 // (docs/technical/world-coordinates.md sections 2.3 and 3).
 
+namespace worldgen {
+
+	// How far to each side of the line between two tiles their biomes blend (3d-to-2d-sampling.md).
+	inline constexpr float kBiomeBlendMeters = 500.0F;
+
+} // namespace worldgen
+
 namespace worldgen::globe {
 
 	struct BiomeShare {

@@ -140,10 +140,10 @@ namespace ecs {
 		// is moved to where he stands each frame, so a frame whose offsets are those of the last builds
 		// nothing: every frame once the ease has ended.
 		struct DrawnForest {
-			vision::SightFeed::SideOffsets offsets{};
+			vision::SideOffsets offsets{};
 			geometry::Ring				   forest;
 		};
-		const geometry::Ring& drawnForestFor(EntityID colonist, const vision::SightFeed::SideOffsets& offsets) const;
+		const geometry::Ring& drawnForestFor(EntityID colonist, const vision::SideOffsets& offsets) const;
 
 		// What drawnVisible last gave a colonist, and from what.
 		struct DrawnKey {
@@ -151,7 +151,7 @@ namespace ecs {
 			std::uint64_t				   polygonRevision = 0;
 			bool						   holdsPolygon	= false;
 			geometry::Vec2i64			   standing{0, 0};
-			vision::SightFeed::SideOffsets offsets{};
+			vision::SideOffsets offsets{};
 			bool						   hasOffsets = false;
 			std::int64_t				   sightMm	  = 0;
 			std::int64_t				   rimEaseMm  = 0;

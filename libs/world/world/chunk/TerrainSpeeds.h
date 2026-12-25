@@ -15,10 +15,6 @@ namespace world {
 
 	class ChunkManager;
 
-	/// A walking speed modifier for every land surface, by its id. Water's entry is never read: wading is
-	/// being inside the waterline, not a surface.
-	using SurfaceSpeedModifiers = std::array<float, kSurfaceCount>;
-
 	/// The land surface drawn at `point`, a point of `chunk`'s square: the surface field the ground is
 	/// painted from, so it is never Water. Game thread only (the field's tunables).
 	[[nodiscard]] Surface drawnSurfaceAt(const Chunk& chunk, WorldPoint point);

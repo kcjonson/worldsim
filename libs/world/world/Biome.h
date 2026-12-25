@@ -13,6 +13,12 @@ using Biome = ::worldgen::Biome;
 using ::worldgen::biomeToString;
 using ::worldgen::isWater;
 
+/// Biome water per D5: ocean, lake, and both wetlands. Never TileData::surface,
+/// which is also Water for river and pond tiles (stroked separately, D7/D8).
+[[nodiscard]] inline bool isBiomeWater(Biome biome) {
+    return isWater(biome) || biome == Biome::TemperateWetland || biome == Biome::TropicalWetland;
+}
+
 // String-to-biome lookup used by the asset system (PlacementExecutor).
 // Returns TemperateGrassland as the default when the name is unrecognised.
 constexpr Biome stringToBiome(const char* name) {

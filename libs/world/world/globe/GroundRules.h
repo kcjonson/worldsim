@@ -1,8 +1,8 @@
 #pragma once
 
 #include "world/Biome.h"
-#include "world/chunk/Chunk.h"
-#include "world/generation/PatchNoise.h"
+#include "world/Surface.h"
+#include "world/generation/PatchFields.h"
 
 #include <array>
 #include <cstddef>

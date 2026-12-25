@@ -40,6 +40,7 @@
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/chunk/TerrainPolygons.h"
 #include "world/coordinates/WorldGrid.h"
+#include "world/generation/BiomeEdges.h"
 
 #include <worldgen/sampling/PondNetwork2D.h>
 #include <worldgen/sampling/RiverNetwork2D.h>
@@ -51,9 +52,7 @@
 
 namespace world {
 
-/// Biome water per D5: ocean, lake, and both wetlands. Never TileData::surface,
-/// which is also Water for river and pond tiles (stroked separately, D7/D8).
-[[nodiscard]] bool isBiomeWater(Biome primaryBiome);
+/// isBiomeWater (Biome.h) of a tile.
 [[nodiscard]] bool isBiomeWater(const TileData& tile);
 
 class TerrainPolygonBuilder {
@@ -117,14 +116,6 @@ class TerrainPolygonBuilder {
 	static constexpr int64_t kFineCellMm = 250;
 	static constexpr float kWaterlineIso = 0.5F;
 
-	/// Domain warp (D6): fine bank term plus a low-frequency shore term, per
-	/// vector component, each an fBm normalized to [-1, 1] and scaled here.
-	static constexpr int64_t kBankNoiseAmpMm = 250;
-	static constexpr int kBankNoiseOctaves = 4;
-	static constexpr double kBankNoiseWavelengthM = 6.0;
-	static constexpr int64_t kShoreLowAmpMm = 1200;
-	static constexpr int kShoreLowOctaves = 2;
-	static constexpr double kShoreLowWavelengthM = 26.0;
 	static constexpr float kNoiseLacunarity = 2.0F;
 	static constexpr float kNoiseGain = 0.5F;
 	/// Upper bound on either warp component: each term's noise is clamped to

@@ -451,7 +451,7 @@ namespace {
 	};
 
 	// The bench's own walker at the speed: 2 m/s, so the leg tolerance at 1x is the start value.
-	std::int64_t walkToleranceMm(double speed) { return vision::SightFeed::legToleranceMm(500, speed); }
+	std::int64_t walkToleranceMm(double speed) { return vision::legToleranceMm(500, speed); }
 
 	struct WalkSettings {
 		int			 colonists = 50;

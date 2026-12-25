@@ -4,7 +4,7 @@
 #include "ShorePicture.h"
 
 #include <globe/Frame.h>
-#include <world/generation/GroveField.h>
+#include <world/generation/GroveShape.h>
 #include <world/globe/ChunkGround.h>
 #include <world/globe/GroundChunks.h>
 #include <worldgen/globe/PlanetBiomes.h>

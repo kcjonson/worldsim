@@ -18,12 +18,7 @@ namespace vision {
 
 	namespace {
 
-		constexpr std::int64_t kRebuildStepMm = 500;
-		constexpr double	   kJumpMm		  = kSeenJumpMeters * 1000.0;
-		// The walker the leg tolerance is scaled for: 2 m/s for vision's five frames at 60 a second.
-		constexpr double kToleranceWalkMm = 2000.0 * 5.0 / 60.0;
-		// A walk that divides the rebuild step exactly takes that many intervals, not one more.
-		constexpr double kWholeIntervalSlack = 1e-9;
+		constexpr double kJumpMm = kSeenJumpMeters * 1000.0;
 
 		static_assert(3 * geometry::kSightSides <= kSoftLegMostVertices, "a new leg's ring of three shapes always fits");
 
@@ -45,29 +40,6 @@ namespace vision {
 		}
 
 	} // namespace
-
-	std::int64_t SightFeed::legToleranceMm(std::int64_t toleranceMm, double speedScale) {
-		if (speedScale <= 0.0) {
-			return toleranceMm;
-		}
-		const auto spacing = [](double walkMm) {
-			return walkMm * std::ceil(static_cast<double>(kRebuildStepMm) / walkMm - kWholeIntervalSlack);
-		};
-		return std::llround(static_cast<double>(toleranceMm) * spacing(kToleranceWalkMm * speedScale) / spacing(kToleranceWalkMm));
-	}
-
-	// Side k of a forest shape lies at range x kSightCosHalfSide / 2^8 along a normal of length
-	// kSightSideNormalScale (2^22), so at range x cos(pi / kSightSides) millimetres: a range of
-	// offset x 2^30 / kSightCosHalfSide, rounded down, puts it at or inside the offset.
-	SightRanges SightFeed::rangesOfOffsets(const SideOffsets& offsets) {
-		SightRanges ranges{};
-		for (std::size_t side = 0; side < geometry::kSightSides; ++side) {
-			ranges[side] = std::clamp(
-				offsets[side] * geometry::kSightDirectionScale / geometry::kSightCosHalfSide, geometry::kForestShapeLeastRangeMm, geometry::kForestRadiusLimitMm - 1
-			);
-		}
-		return ranges;
-	}
 
 	void SightFeed::beginLeg(Leg& leg, const Vec2i64& at, const SightRanges& ranges) {
 		leg		   = Leg{};
@@ -353,7 +325,7 @@ namespace vision {
 		ease.valid		   = true;
 	}
 
-	SightFeed::SideOffsets SightFeed::eased() const {
+	SideOffsets SightFeed::eased() const {
 		const double blend = std::min(1.0, static_cast<double>(ease.walkedMm) / static_cast<double>(ease.rimEaseMm));
 		SideOffsets	 drawn{};
 		for (std::size_t side = 0; side < geometry::kSightSides; ++side) {
@@ -362,7 +334,7 @@ namespace vision {
 		return drawn;
 	}
 
-	std::optional<SightFeed::SideOffsets> SightFeed::drawnOffsets() const {
+	std::optional<SideOffsets> SightFeed::drawnOffsets() const {
 		if (!ease.valid) {
 			return std::nullopt;
 		}

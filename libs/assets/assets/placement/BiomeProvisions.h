@@ -7,7 +7,7 @@
 // the yield item is edible and to wood when the yield item declares the group kWoodItemGroup.
 // Landing-site rating takes the table; worldgen can't read defs itself.
 
-#include <worldgen/sampling/LandingSite.h>
+#include <worldgen/globe/LandingRules.h>
 
 namespace assets {
 

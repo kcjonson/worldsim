@@ -47,6 +47,7 @@ add_library(world-view
     world/rendering/globe/GlobeGroundRenderer.cpp
     world/rendering/globe/GlobeLattice.cpp
     world/rendering/globe/GroundCamera.cpp
+    world/rendering/globe/GroundPictures.cpp
     world/rendering/globe/ShorePicture.cpp
 )
 
@@ -214,7 +215,8 @@ if(BUILD_TESTING)
     )
     if(WORLD_VIEW_BENCHMARK_SOURCES)
         find_package(benchmark CONFIG REQUIRED)
-        add_executable(world-view-benchmarks ${WORLD_VIEW_BENCHMARK_SOURCES})
+        # The planet's grid, installed for the whole run as the tests have it: a building has no place without one.
+        add_executable(world-view-benchmarks ${WORLD_VIEW_BENCHMARK_SOURCES} world/PlanetGrid.test.cpp)
         target_link_libraries(world-view-benchmarks
             PRIVATE
                 world-view

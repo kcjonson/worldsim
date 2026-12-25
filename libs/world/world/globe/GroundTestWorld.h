@@ -6,7 +6,7 @@
 #include "ChunkGround.h"
 #include "GroundChunks.h"
 
-#include "world/chunk/TerrainPolygonBuilder.h"
+#include "world/Biome.h"
 
 #include <globe/Frame.h>
 #include <globe/WaterOutline.h>
