@@ -1,6 +1,7 @@
 #include "PointIndex.h"
 
 #include "../EntityPosition.h"
+#include "../PlaceRounding.test.h"
 
 #include <world/coordinates/WorldPointTestSupport.h>
 
@@ -17,10 +18,11 @@ namespace {
 
 	constexpr world::CellSize kCells = *world::CellSize::fromMillimeters(16'000);
 
-	class PointIndexTest : public ::testing::Test {
+	// On the smallest planet, about each of the test places.
+	class PointIndexTest : public ::testing::TestWithParam<world::test::TestPlace> {
 	  protected:
-		world::WorldGrid::Scope	 grid{world::test::smallWrappingSheet()};
-		world::test::TestPoints	 at{world::test::origin(world::test::chunkAt(7, 3))};
+		world::WorldGrid::Scope	 grid{world::test::smallPlanet()};
+		world::test::TestPoints	 at{world::test::pointAt(GetParam())};
 		PointIndex				 index{kCells};
 
 		/// Every id, nearest first from `from`, with its distance.
@@ -36,35 +38,39 @@ namespace {
 
 } // namespace
 
-// Near and far, across the sheet's wrap and well past the rings the walk widens through before it reads every cell, the
-// points come nearest first, equal distances by id, and an erased one is gone.
-TEST_F(PointIndexTest, WalksEveryPointNearestFirst) {
+INSTANTIATE_TEST_SUITE_P(Places, PointIndexTest, ::testing::ValuesIn(world::test::kTestPlaces), ::testing::PrintToStringParamName());
+
+// Near and far, on the other side of the planet too, well past the rings the walk widens through before it reads every
+// cell, the points come nearest first and an erased one is gone.
+TEST_P(PointIndexTest, WalksEveryPointNearestFirst) {
 	index.insert(5, at(3.0, 4.0));
-	index.insert(2, at(-3.0, -4.0));
+	index.insert(2, at(-2.9, -4.0));
 	index.insert(9, at(0.5, 0.0));
 	index.insert(7, at(40.0, -2.0));
 	index.insert(1, at(-1500.0, 20.0));
-	index.insert(4, at(0.0, 0.0) + glm::dvec2(-7.0 * 512.0 - 10.0, 0.0)); // past the sheet's west edge, wrapped
+	index.insert(4, at(-3594.0, 0.0));
+	const geometry::globe::Place here = at(0.0, 0.0).place();
+	index.insert(6, geometry::globe::Place{-here.x, -here.y, -here.z});
 	index.insert(3, at(900.0, 0.0));
-	ASSERT_EQ(index.size(), 7U);
+	ASSERT_EQ(index.size(), 8U);
 
 	const auto visited = walk(at(0.0, 0.0));
-	const std::vector<uint64_t> expected{9, 2, 5, 7, 3, 1, 4};
+	const std::vector<uint64_t> expected{9, 2, 5, 7, 3, 1, 4, 6};
 	ASSERT_EQ(visited.size(), expected.size());
 	for (std::size_t i = 0; i < expected.size(); ++i) {
 		EXPECT_EQ(visited[i].first, expected[i]) << "at " << i;
 	}
-	EXPECT_FLOAT_EQ(visited[1].second, 5.0F);
+	EXPECT_NEAR(visited[2].second, 5.0F, test::kPlaceRoundingMeters);
 
-	index.erase(2, at(-3.0, -4.0));
+	index.erase(2, at(-2.9, -4.0));
 	index.erase(8, at(1.0, 1.0));
-	EXPECT_EQ(index.size(), 6U);
+	EXPECT_EQ(index.size(), 7U);
 	EXPECT_EQ(walk(at(0.0, 0.0)).front().first, 9U);
 	EXPECT_EQ(walk(at(0.0, 0.0))[1].first, 5U);
 }
 
 // A visit that returns false ends the walk there, so a search reads no farther than it needs.
-TEST_F(PointIndexTest, StopsWhenTheVisitSaysSo) {
+TEST_P(PointIndexTest, StopsWhenTheVisitSaysSo) {
 	for (uint64_t id = 1; id <= 50; ++id) {
 		index.insert(id, at(static_cast<double>(id) * 10.0, 0.0));
 	}
@@ -78,7 +84,7 @@ TEST_F(PointIndexTest, StopsWhenTheVisitSaysSo) {
 
 // Two indexes walked together come in the order one holding both sets' points gives, however unlike in size and
 // whichever is named first.
-TEST_F(PointIndexTest, WalksTwoIndexesAsOne) {
+TEST_P(PointIndexTest, WalksTwoIndexesAsOne) {
 	PointIndex few{kCells};
 	PointIndex many{kCells};
 	for (uint64_t id = 1; id <= 200; ++id) {
@@ -97,30 +103,30 @@ TEST_F(PointIndexTest, WalksTwoIndexesAsOne) {
 	}
 }
 
-// A few hundred points, some either side of the sheet's wrap, walk in the order a sorted list of every one gives, from
-// points in the thick of them and beside the wrap.
-TEST_F(PointIndexTest, WalksADenseSetInTheOrderASortedListGives) {
+// A few hundred points, two of them in one place and some far off, walk in the order a sorted list of every one gives,
+// equal distances by id, from points in the thick of them and among the far ones.
+TEST_P(PointIndexTest, WalksADenseSetInTheOrderASortedListGives) {
 	std::mt19937 draws(1492);
 	// `middle` give or take up to `spreadCentimeters`, to the centimetre.
 	const auto around = [&](double middle, int spreadCentimeters) {
 		return middle + static_cast<double>(static_cast<int>(draws() % static_cast<uint32_t>(2 * spreadCentimeters)) - spreadCentimeters) / 100.0;
 	};
-	const double wrap = -7.0 * 512.0; // the sheet's west edge
+	const double farWest = -3584.0;
 	std::vector<std::pair<uint64_t, world::WorldPoint>> points;
 	for (uint64_t id = 1; id <= 300; ++id) {
 		points.emplace_back(id, at(around(0.0, 20'000), around(0.0, 20'000)));
 	}
 	for (uint64_t id = 301; id <= 360; ++id) {
-		points.emplace_back(id, at(0.0, 0.0) + glm::dvec2(around(wrap, 4'000), around(0.0, 4'000)));
+		points.emplace_back(id, at(around(farWest, 4'000), around(0.0, 4'000)));
 	}
+	points.emplace_back(362, at(3.0, 4.0));
 	points.emplace_back(361, at(3.0, 4.0));
-	points.emplace_back(362, at(-3.0, 4.0)); // as far from the origin as 361
 	for (const auto& [id, point] : points) {
 		index.insert(id, point);
 	}
 
 	for (const world::WorldPoint from :
-		 {at(0.0, 0.0), at(37.3, -12.1), at(0.0, 0.0) + glm::dvec2(wrap + 3.0, 2.0), at(0.0, 0.0) + glm::dvec2(wrap - 3.0, -1.0), at(150.0, 150.0)}) {
+		 {at(0.0, 0.0), at(37.3, -12.1), at(farWest + 3.0, 2.0), at(farWest - 3.0, -1.0), at(150.0, 150.0)}) {
 		std::vector<std::pair<float, uint64_t>> sorted;
 		for (const auto& [id, point] : points) {
 			sorted.emplace_back(metersApart(from, point), id);
@@ -135,26 +141,26 @@ TEST_F(PointIndexTest, WalksADenseSetInTheOrderASortedListGives) {
 	}
 }
 
-// within finds the same points as a check of every one, near the middle and across the wrap, from a circle inside one cell
-// to one wider than the sheet.
-TEST_F(PointIndexTest, WithinFindsWhatACheckOfEveryPointFinds) {
+// within finds the same points as a check of every one, near the middle and far off, from a circle inside one cell to one
+// wider than all of them.
+TEST_P(PointIndexTest, WithinFindsWhatACheckOfEveryPointFinds) {
 	std::mt19937 draws(2027);
 	const auto	 around = [&](double middle, int spreadMeters) {
 		  return middle + static_cast<double>(static_cast<int>(draws() % static_cast<uint32_t>(2 * spreadMeters)) - spreadMeters);
 	};
-	const double wrap = -7.0 * 512.0;
+	const double farWest = -3584.0;
 	std::vector<std::pair<uint64_t, world::WorldPoint>> points;
 	for (uint64_t id = 1; id <= 400; ++id) {
 		points.emplace_back(id, at(around(0.0, 1'500), around(0.0, 1'500)));
 	}
 	for (uint64_t id = 401; id <= 450; ++id) {
-		points.emplace_back(id, at(0.0, 0.0) + glm::dvec2(around(wrap, 60), around(0.0, 60)));
+		points.emplace_back(id, at(around(farWest, 60), around(0.0, 60)));
 	}
 	for (const auto& [id, point] : points) {
 		index.insert(id, point);
 	}
 
-	for (const world::WorldPoint from : {at(0.0, 0.0), at(311.7, -95.2), at(0.0, 0.0) + glm::dvec2(wrap + 2.0, 1.0)}) {
+	for (const world::WorldPoint from : {at(0.0, 0.0), at(311.7, -95.2), at(farWest + 2.0, 1.0)}) {
 		for (const float meters : {4.0F, 60.0F, 400.0F, 20'000.0F}) {
 			std::vector<uint64_t> expected;
 			for (const auto& [id, point] : points) {

@@ -108,6 +108,8 @@ namespace nav::globe {
 		// `put`.
 		void put(Obstacle obstacle);
 		void take(const ObstacleKey& key);
+		// The same outside the budget: something that moved leaves in the patch its new outline goes in, so it never blocks both.
+		void takeAtOnce(const ObstacleKey& key);
 
 		// A structure as it is now, new or changed, and one that went. What is as it was stays in the mesh, also when it goes from
 		// one structure to another.
@@ -218,8 +220,12 @@ namespace nav::globe {
 		std::map<ObstacleKey, geometry::nav::RingId>						  obstacles;
 		std::map<StructureId, Structure>									  structures;
 
-		std::map<ObstacleKey, std::optional<geometry::globe::NavOutline>> changed; // nothing for one that went
-		std::vector<geometry::nav::RingId>								  removals;
+		struct ObstacleChange {
+			std::optional<geometry::globe::NavOutline> outline; // none for one that went
+			bool									   isAtOnce = false;
+		};
+		std::map<ObstacleKey, ObstacleChange> changed;
+		std::vector<geometry::nav::RingId>	  removals;
 		std::set<world::globe::ChunkName>								  toRenew;
 		std::map<StructureId, StructureOutlines>						  changedStructures; // with none for one that went
 

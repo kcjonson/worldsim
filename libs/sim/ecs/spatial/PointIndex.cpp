@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cassert>
 #include <limits>
+#include <numbers>
 
 namespace ecs {
 
@@ -76,7 +77,10 @@ namespace ecs {
 		const world::WorldGrid&		   grid = world::WorldGrid::active();
 		std::vector<world::WorldCell>& ring = ringCells;
 		ring.clear();
-		if (static_cast<double>(meters) <= grid.widestSearchMeters()) {
+		// A wide circle has more cells than are filled, and they aren't listed to find that out
+		const double side = cellSize.meters();
+		const bool	 isWide = std::numbers::pi * static_cast<double>(meters) * static_cast<double>(meters) >= static_cast<double>(cells.size()) * side * side;
+		if (!isWide && static_cast<double>(meters) <= grid.widestSearchMeters()) {
 			grid.cellsNear(from, meters, cellSize, ring);
 		}
 		if (ring.empty() || ring.size() >= cells.size()) {

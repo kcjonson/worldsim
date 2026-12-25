@@ -440,7 +440,8 @@ TEST_F(SimTermsTest, GearIsAPackOrArmourWorn) {
 	}
 }
 
-// The test planet lands at 06:00 on the equator at an equinox, so the sun at the landing is up from about 06:00 to 18:00.
+// The test planet lands at 06:00 at an equinox, so the sun on the landing's meridian is up from about 06:00 to 18:00. She
+// stands well away from a pole, where an equinox has neither day nor night.
 TEST_F(SimTermsTest, HourReadsThePlanetClockAndNightReadsTheSunAtTheColonistsPlace) {
 	ecs::TimeSystem& time = world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 	const ecs::EntityID nowhere = world.createEntity();
@@ -448,9 +449,11 @@ TEST_F(SimTermsTest, HourReadsThePlanetClockAndNightReadsTheSunAtTheColonistsPla
 	EXPECT_EQ(evaluate("is_night", nowhere), Truth::Unknown);
 
 	const ecs::EntityID farSide = world.createEntity();
-	ecs::setPosition(
-		world, farSide, world::pointAt(world::WorldGrid::active(), ecs::kTestPlanetRadiusMeters, {.latDeg = 0.0, .lonDeg = 170.0})
-	);
+	const auto onTheGround = [](double degreesEast) -> world::WorldPoint {
+		return geometry::globe::placeAtLatitudeLongitude(world::WorldGrid::active().planet(), 10.0, ecs::testLandingSite().lonDeg + degreesEast);
+	};
+	ecs::setPosition(world, colonist, onTheGround(0.0));
+	ecs::setPosition(world, farSide, onTheGround(170.0));
 
 	ASSERT_TRUE(time.advanceToClock(12.0 * ecs::kSimulationSecondsPerGameHour));
 	EXPECT_EQ(evaluate("hour > 11.9 and hour < 12.1"), Truth::True);

@@ -2761,7 +2761,7 @@ namespace ecs::test {
 		vision.setUpdateInterval(1);
 		ASSERT_TRUE(time->advanceToClock(12.0 * kSimulationSecondsPerGameHour));
 		const EntityID low = colonist(10.0F);
-		const EntityID middling = colonist(35.0F, {0.0F, -2.0F});
+		const EntityID middling = colonist(35.0F, {0.0F, -1.5F}); // well within the 5 m that the station is to be in
 		for (const EntityID entity : {low, middling}) {
 			world->addComponent<Attributes>(entity, testing::attributesAt(10.0F));
 			needAt(entity, "hunger", 70.0F);
