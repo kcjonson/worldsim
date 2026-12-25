@@ -432,6 +432,55 @@ TEST(PlacementExecutorTests, ClearRemovesRegrowth) {
 	EXPECT_FALSE(executor.regrowthReadyAt(at(10.0F, 20.0F), defId(registry, "BerryBush"), 0.0).has_value());
 }
 
+// Ground that was only looked at leaves nothing behind, however much of it a view passes over, and what somebody harvested
+// from keeps what was left in it.
+TEST(PlacementExecutorTests, OnlyHarvestedPoolsOutliveTheirChunk) {
+	auto& registry = AssetRegistry::Get();
+	registry.clear();
+	AssetDefinition bush;
+	bush.defName = "Groundcover_Bush"; // groundcover needs no template
+	bush.role = AssetRole::Groundcover;
+	bush.capabilities.harvestable = HarvestableCapability{.totalResourceMin = 3, .totalResourceMax = 9};
+	BiomePlacement placement;
+	placement.biomeName = world::biomeToString(world::Biome::TemperateGrassland);
+	placement.spawnChance = 0.05F;
+	placement.distribution = Distribution::Spaced;
+	placement.spacing.minDistance = 8.0F;
+	bush.placement.biomes.push_back(placement);
+	registry.registerTestDefinition(bush);
+	PlacementExecutor executor(registry);
+	executor.initialize();
+
+	const std::vector<world::ChunkCoordinate> chunks = world::test::chunksAround(world::test::chunkAt(0, 0), 1);
+	std::vector<std::pair<world::WorldPoint, uint32_t>> pools; // of the first chunk
+	for (const world::ChunkCoordinate chunk : chunks) {
+		for (const PlacedEntity& entity : placeChunk(executor, contextAt(executor, chunk, 12345))) {
+			const std::optional<uint32_t> units = executor.getResourceCount(entity.point(chunk), bush.defName);
+			ASSERT_TRUE(units.has_value());
+			if (chunk == chunks.front()) {
+				pools.emplace_back(entity.point(chunk), *units);
+			}
+		}
+		executor.unloadChunk(chunk);
+	}
+	ASSERT_GT(pools.size(), 2U) << "test setup: the ground grows something";
+	EXPECT_TRUE(executor.recordedChunks().empty());
+
+	placeChunk(executor, contextAt(executor, chunks.front(), 12345));
+	ASSERT_EQ(executor.decrementResourceCount(pools[0].first, bush.defName, 1), 1U);
+	ASSERT_EQ(executor.decrementResourceCount(pools[1].first, bush.defName, pools[1].second), pools[1].second);
+	pools[0].second -= 1;
+	pools[1].second = 0;
+	executor.unloadChunk(chunks.front());
+	EXPECT_EQ(executor.recordedChunks(), std::vector{chunks.front()});
+
+	placeChunk(executor, contextAt(executor, chunks.front(), 12345));
+	for (const auto& [point, units] : pools) {
+		EXPECT_EQ(executor.getResourceCount(point, bush.defName).value_or(0), units);
+	}
+	registry.clear();
+}
+
 // Regrowth and a resource pool belong to one entity, named by its position on Memory's 0.1 m grid:
 // two bushes of one def within a metre never share them, and a position that drifted within
 // the entity's own cell still names it.
