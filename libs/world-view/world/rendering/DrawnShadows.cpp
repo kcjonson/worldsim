@@ -1,10 +1,8 @@
 #include "DrawnShadows.h"
 
-#include <vision/SightPoints.h>
-
-#include <core/Period.h>
-
 #include <glm/geometric.hpp>
+
+#include <world/camera/GroundTurn.h>
 
 #include <algorithm>
 #include <cmath>
@@ -21,6 +19,8 @@ namespace worldview {
 		constexpr std::size_t kDueBodyLeastPieces = 8;
 		// How far a running ease's apex may lie off a face near a new build's corner to be taken up.
 		constexpr double kEaseFaceSlackMm = 2.0;
+		// How far two builds' roundings of one body may put its centre or its diameter apart.
+		constexpr double kSameBodyMm = 3.0;
 
 		glm::dvec2 toDouble(const geometry::Vec2i64& point) {
 			return {static_cast<double>(point.x), static_cast<double>(point.y)};
@@ -71,19 +71,28 @@ namespace worldview {
 
 	} // namespace
 
-	void DrawnShadows::moveBy(geometry::Vec2i64 offsetMm) {
-		const glm::dvec2 offset = toDouble(offsetMm);
-		const auto		 move = [offset](glm::dvec2& point) { point += offset; };
+	void DrawnShadows::moveTo(const world::Frame& next) {
+		const world::ViewTurn turn(eyeFrame.turnTo(next));
+		const glm::dvec2	  offset = next.metersExact(eyeFrame.origin()) * static_cast<double>(geometry::kMillimetersPerMeter);
+		const auto			  move = [&](glm::dvec2& point) {
+			   point = turn.toView(point) + offset;
+		};
 		for (CornerEase& ease : eases) {
-			ease.buildCorner = ease.buildCorner + offsetMm;
+			move(ease.extent.centre);
 			move(ease.apex);
 			move(ease.from);
 			move(ease.target);
 		}
 		move(stillAt);
 		move(bandEye);
+		for (auto& [key, extent] : knownBodies) {
+			move(extent.centre);
+		}
 		for (Ring& ring : softRings) {
 			move(ring.builtFrom);
+			for (Member& member : ring.members) {
+				move(member.extent.centre);
+			}
 			for (ValueTriangle& piece : ring.pieces) {
 				for (glm::dvec2& point : piece.points) {
 					move(point);
@@ -97,6 +106,7 @@ namespace worldview {
 		}
 		for (EdgeDrawn& edge : edgesDrawn) {
 			move(edge.band.apex);
+			edge.band.ray = turn.toView(edge.band.ray);
 		}
 	}
 
@@ -104,21 +114,19 @@ namespace worldview {
 		const std::vector<CornerEase>& running = eases;
 		std::vector<CornerEase>		   next;
 		next.reserve(bodies.shadowEdges->size());
-		// Every new edge and running ease that may pair: the same outline and lit side, the apex or the
+		// Every new edge and running ease that may pair: the same body and lit side, the apex or the
 		// corner it eases to on a face within two of the new corner, nearest first. A wall body's id names
-		// it only within one build of the walls' geometry, so the outline is what says the body is the same,
+		// it only until the walls change, so where it is and how large say the body is the same,
 		// and the faces say the ease is this edge's and not a far corner's.
 		std::vector<std::tuple<double, std::size_t, std::size_t>> pairs;
 		for (std::size_t index = 0; index < bodies.shadowEdges->size(); ++index) {
 			const vision::ShadowEdge& edge = (*bodies.shadowEdges)[index];
 			const vision::SightBody&  body = (*bodies.bodies)[edge.body];
 			const glm::dvec2		  corner = toDouble(body.edges[edge.corner].a);
-			next.push_back(
-				{.source = body.source, .outline = outlineOf(body), .litTurn = edge.litTurn, .buildCorner = body.edges[edge.corner].a}
-			);
+			next.push_back({.source = body.source, .extent = extentOf(body), .litTurn = edge.litTurn});
 			for (std::size_t old = 0; old < running.size(); ++old) {
 				const CornerEase& ease = running[old];
-				if (!ease.started || ease.source != body.source || ease.outline != next.back().outline || ease.litTurn != edge.litTurn ||
+				if (!ease.started || ease.source != body.source || !isSame(ease.extent, next.back().extent) || ease.litTurn != edge.litTurn ||
 					!(onFaceNear(body, edge.corner, ease.apex) || onFaceNear(body, edge.corner, ease.target))) {
 					continue;
 				}
@@ -134,9 +142,9 @@ namespace worldview {
 			}
 			taken[old] = true;
 			given[index] = true;
-			const geometry::Vec2i64 corner = next[index].buildCorner;
+			const Extent extent = next[index].extent;
 			next[index] = running[old];
-			next[index].buildCorner = corner;
+			next[index].extent = extent;
 		}
 		eases = std::move(next);
 	}
@@ -145,18 +153,12 @@ namespace worldview {
 		return (body.source == vision::SightBody::Source::Wall ? std::uint64_t{1} << 63U : 0U) | body.id;
 	}
 
-	std::uint64_t DrawnShadows::outlineOf(const vision::SightBody& body) const {
-		std::uint64_t hash = 1469598103934665603ULL;
-		const auto	  mix = [&hash](std::uint64_t value) {
-			   hash ^= value;
-			   hash *= 1099511628211ULL;
-		};
-		const std::int64_t period = vision::periodMillimeters();
-		for (const geometry::OccluderSegment& edge : body.edges) {
-			mix(static_cast<std::uint64_t>(geometry::reduceX(edge.a.x + lastEyeCentre.x, period)));
-			mix(static_cast<std::uint64_t>(edge.a.y + lastEyeCentre.y));
-		}
-		return hash;
+	DrawnShadows::Extent DrawnShadows::extentOf(const vision::SightBody& body) {
+		return {.centre = toDouble(body.centre), .diameter = static_cast<double>(body.diameterMm)};
+	}
+
+	bool DrawnShadows::isSame(const Extent& first, const Extent& second) {
+		return glm::length(first.centre - second.centre) <= kSameBodyMm && std::abs(first.diameter - second.diameter) <= kSameBodyMm;
 	}
 
 	double DrawnShadows::distanceOf(const vision::SightBody& body, glm::dvec2 eyeMm) {
@@ -189,7 +191,7 @@ namespace worldview {
 		}
 		bandTriangles.clear();
 		edgesDrawn.clear();
-		const double widening = std::max(static_cast<double>(bodies.leadMm), glm::length(frameEye - toDouble(bodies.eyeCentre)));
+		const double widening = std::max(static_cast<double>(bodies.leadMm), glm::length(frameEye));
 		double		 brightReachMm = 0.0;
 		for (const geometry::Vec2i64& point : frameBright) {
 			brightReachMm = std::max(brightReachMm, glm::length(toDouble(point) - frameEye));
@@ -206,7 +208,9 @@ namespace worldview {
 				ease.from = target;
 				ease.target = target;
 				ease.walkedMm = easeMm;
-			} else if (target != ease.target) {
+			} else if (glm::length(target - ease.target) <= kEaseFaceSlackMm) {
+				ease.target = target; // the same corner, as this build rounds it
+			} else {
 				ease.from = ease.apex;
 				ease.target = target;
 				ease.walkedMm = 0.0;
@@ -257,7 +261,7 @@ namespace worldview {
 	} // namespace
 
 	std::uint32_t DrawnShadows::ringsChangedBy(const ecs::VisionSystem::SightBodies& bodies) {
-		buildOutlines.clear();
+		buildBodies.clear();
 		std::uint32_t changed = 0;
 		// A body new to his build, or reshaped under the same key, that already lies inside his bright
 		// shape less the feather: one walking brings into reach is past the rim and waits for its ring.
@@ -267,10 +271,10 @@ namespace worldview {
 				continue;
 			}
 			const std::uint64_t key = keyOf(body);
-			const std::uint64_t outline = outlineOf(body);
-			buildOutlines.emplace(key, outline);
-			const auto known = knownOutlines.find(key);
-			if (known == knownOutlines.end() || known->second != outline) {
+			const Extent		extent = extentOf(body);
+			buildBodies.emplace(key, extent);
+			const auto known = knownBodies.find(key);
+			if (known == knownBodies.end() || !isSame(known->second, extent)) {
 				const double distance = distanceOf(body, frameEye);
 				if (distance <= showsWithin) {
 					changed |= ringsAt(distance);
@@ -286,15 +290,15 @@ namespace worldview {
 		}
 		for (std::size_t ring = 0; ring < kSoftRings; ++ring) {
 			for (const Member& member : softRings[ring].members) {
-				const auto now = buildOutlines.find(member.key);
-				if (now == buildOutlines.end() || now->second != member.outline ||
+				const auto now = buildBodies.find(member.key);
+				if (now == buildBodies.end() || !isSame(now->second, member.extent) ||
 					(stillSeconds > 0.0 && arrivals.at(member.key) != member.arrival)) {
 					changed |= 1U << ring;
 					break;
 				}
 			}
 		}
-		std::swap(knownOutlines, buildOutlines);
+		std::swap(knownBodies, buildBodies);
 		return changed;
 	}
 
@@ -311,40 +315,14 @@ namespace worldview {
 		std::uint64_t						  frame
 	) {
 		frameCounts = Counts{};
-		// All held is measured from the last build's eye: a new eye, in this copy or another, moves it to measure from
-		// that one. The offset is the step between the two eyes, so it is small wherever on the planet they are.
-		const geometry::Vec2i64 eyeCentre = bodies.eyeCentre;
-		const bool				newEye = eyeCentre != lastEyeCentre;
-		if (built && newEye) {
-			const std::int64_t shift = geometry::liftShift(lastEyeCentre.x, eyeCentre.x, vision::periodMillimeters());
-			moveBy({lastEyeCentre.x + shift - eyeCentre.x, lastEyeCentre.y - eyeCentre.y});
+		if (built && *bodies.eye != eyeFrame) {
+			moveTo(*bodies.eye);
 		}
-		lastEyeCentre = eyeCentre;
-		// Everything is taken less the eye in integers before any of it is worked in doubles.
+		eyeFrame = *bodies.eye;
 		const bool newBuild = !built || buildRevision != lastBuild;
-		if (newBuild || newEye || localFrom != bodies.bodies) {
-			localFrom = bodies.bodies;
-			localBodies = *bodies.bodies;
-			for (vision::SightBody& body : localBodies) {
-				for (geometry::OccluderSegment& edge : body.edges) {
-					edge = {edge.a - eyeCentre, edge.b - eyeCentre};
-				}
-				for (vision::Face& face : body.faces) {
-					face.from = face.from - eyeCentre;
-					face.to = face.to - eyeCentre;
-				}
-				body.centre = body.centre - eyeCentre;
-			}
-		}
-		localBright.clear();
-		for (const geometry::Vec2i64& point : bright) {
-			localBright.push_back(point - eyeCentre);
-		}
 		frameBodies = bodies;
-		frameBodies.bodies = &localBodies;
-		frameBodies.eyeCentre = {0, 0};
-		frameEye = toDouble(eyeMm - eyeCentre);
-		frameBright = localBright;
+		frameEye = toDouble(eyeMm);
+		frameBright = bright;
 		framePixelsPerMm = pixelsPerMm;
 		frameTunables = tunables;
 		frameWalkedMm = walkedMm;
@@ -380,7 +358,7 @@ namespace worldview {
 			// holding a body it takes in or leaves out fall due.
 			const double nearer = std::min(frameReachLimit, lookedReachLimit);
 			const double farther = std::max(frameReachLimit, lookedReachLimit);
-			for (const vision::SightBody& body : localBodies) {
+			for (const vision::SightBody& body : *frameBodies.bodies) {
 				if (body.kind == vision::BodyKind::Soft) {
 					const double distance = distanceOf(body, frameEye);
 					if (distance > nearer && distance <= farther) {
@@ -452,7 +430,7 @@ namespace worldview {
 				}
 			}
 			ring.memberKeys.insert(key);
-			ring.members.push_back({.key = keyOf(body), .outline = outlineOf(body), .arrival = body.arrival});
+			ring.members.push_back({.key = key, .extent = extentOf(body), .arrival = body.arrival});
 			if (!softBodyShows(body, distance, frameReachLimit, framePixelsPerMm, frameTunables)) {
 				continue;
 			}

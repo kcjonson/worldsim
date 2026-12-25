@@ -90,6 +90,8 @@ namespace world {
 		[[nodiscard]] Footing footing(WorldPoint place) const;
 		// How a chunk does, by its own frame.
 		[[nodiscard]] Footing footing(ChunkCoordinate chunk) const { return standing(Frame(chunk)); }
+		// How flat ground does that is measured in a frame of its own.
+		[[nodiscard]] Footing footing(const Frame& frame) const { return standing(frame); }
 
 		// The turn alone.
 		[[nodiscard]] double at(WorldPoint place) const { return footing(place).turn; }

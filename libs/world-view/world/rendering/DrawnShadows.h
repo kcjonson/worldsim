@@ -15,15 +15,15 @@
 // a budget a frame, the most turned first, waiting counted as turn. The bands are few and are rebuilt on every frame he walks
 // or a new build arrives. Drawn only, never read by the sim.
 //
-// The bodies, his bright shape, and where he stands are taken in sight's millimetres, in the build's copy, and moved by
-// the build eye in integers before anything is worked in doubles, so the maths runs on numbers a few tens of metres
-// across wherever he is on the planet. Every piece, apex, and band comes out measured from that eye.
+// The bodies, his bright shape, and where he stands come in millimetres of the frame at the build's eye, and every piece,
+// apex, and band comes out in them. What is held is turned and moved into a new build's frame when it arrives.
 
 #include "CoverPieces.h"
 
 #include <ecs/systems/VisionSystem.h>
 
 #include <vision/SightTunables.h>
+#include <world/coordinates/Frame.h>
 
 #include <glm/vec2.hpp>
 
@@ -71,10 +71,16 @@ namespace worldview {
 			std::size_t	  pieces = 0;
 			bool		  home = true; // in this ring's own band, not only its overlap with a neighbour's
 		};
+		// What tells a body apart from what it was in another build: two builds round it to the millimetre each in a frame of
+		// its own.
+		struct Extent {
+			glm::dvec2 centre{0.0};
+			double	   diameter = 0.0;
+		};
 		// A body a ring was built over, to tell when the build changes it.
 		struct Member {
 			std::uint64_t key = 0;
-			std::uint64_t outline = 0; // a hash of its outline
+			Extent		  extent;
 			std::int64_t  arrival = 0;
 		};
 		struct Ring {
@@ -95,7 +101,7 @@ namespace worldview {
 		};
 
 		// The frame's first half, `seconds` after the last, with him at `eyeMm` having walked `walkedMm` since, over `bodies`
-		// of the build `buildRevision`: marks the due rings with `frame` and moves the bands on. `bright`
+		// (which stay as they are until build() is done with them) of the build `buildRevision`: marks the due rings with `frame` and moves the bands on. `bright`
 		// is his bright outline; bodies farther than the least of drawnShadowReachMm, the build's reach,
 		// and `brightReachMm` draw nothing, every piece being clipped to that outline, and nor do bodies
 		// under a pixel at `pixelsPerMm`.
@@ -128,8 +134,8 @@ namespace worldview {
 		// its diameter.
 		[[nodiscard]] static double distanceOf(const vision::SightBody& body, glm::dvec2 eyeMm);
 
-		// The last build's eye, in sight's millimetres: every piece, apex, and band is measured from it.
-		[[nodiscard]] const geometry::Vec2i64&			  origin() const { return lastEyeCentre; }
+		// The frame at the last build's eye, which every piece, apex, and band is in.
+		[[nodiscard]] const world::Frame&				  frame() const { return eyeFrame; }
 		[[nodiscard]] const std::array<Ring, kSoftRings>& rings() const { return softRings; }
 		[[nodiscard]] const std::vector<ValueTriangle>&	  bandPieces() const { return bandTriangles; }
 		[[nodiscard]] const std::vector<EdgeDrawn>&		  edges() const { return edgesDrawn; }
@@ -142,9 +148,8 @@ namespace worldview {
 		// his walk since that corner was taken.
 		struct CornerEase {
 			vision::SightBody::Source source = vision::SightBody::Source::Placed;
-			std::uint64_t			  outline = 0; // a hash of its body's outline
+			Extent					  extent; // its body's
 			int						  litTurn = 1;
-			geometry::Vec2i64		  buildCorner{0, 0};
 			glm::dvec2				  apex{0.0};
 			glm::dvec2				  from{0.0};
 			glm::dvec2				  target{0.0};
@@ -153,16 +158,14 @@ namespace worldview {
 		};
 
 		static std::uint64_t keyOf(const vision::SightBody& body);
-		// A hash of `body`'s corners put back where sight has them, reduced, so the same body read in another copy or
-		// from another eye is the same outline.
-		[[nodiscard]] std::uint64_t outlineOf(const vision::SightBody& body) const;
+		static Extent		 extentOf(const vision::SightBody& body);
+		static bool			 isSame(const Extent& first, const Extent& second);
 		// The ring bands a body at `distanceMm` lies in, one bit a ring.
 		static std::uint32_t ringsAt(double distanceMm);
 		// The nearest distance a ring's cadence and turn read.
 		static double nearestOf(std::size_t ring);
-		// Everything held moved by `offsetMm`, from the last build's eye to this one's, so what was drawn about the old eye
-		// carries on about the new one, in whichever copy it is.
-		void moveBy(geometry::Vec2i64 offsetMm);
+		// Everything held as it is in `next`, so what was drawn about the old eye carries on about the new one.
+		void moveTo(const world::Frame& next);
 		// The build's shadow edges take up the running eases of the last build's (3.1).
 		void takeUpEases(const ecs::VisionSystem::SightBodies& bodies);
 		// Moves each apex on and rebuilds the bands; false when nothing they draw has changed.
@@ -181,10 +184,7 @@ namespace worldview {
 		double							   frameWalkedMm = 0.0;
 
 		std::uint64_t									 lastBuild = 0;
-		geometry::Vec2i64								 lastEyeCentre{0, 0}; // the last build's eye, which all held is measured from
-		const std::vector<vision::SightBody>*			 localFrom = nullptr;  // the bodies localBodies was taken from
-		std::vector<vision::SightBody>					 localBodies;		   // the build's bodies less its eye
-		std::vector<geometry::Vec2i64>					 localBright;		   // the frame's bright shape less the build's eye
+		world::Frame									 eyeFrame; // at the last build's eye
 		bool											 built = false;
 		glm::dvec2										 stillAt{0.0};
 		double											 stillSeconds = 0.0;
@@ -194,8 +194,8 @@ namespace worldview {
 		vision::SightTunables							 softTunables;
 		std::vector<CornerEase>							 eases; // one a shadow edge of the build, in its order
 		std::array<Ring, kSoftRings>					 softRings;
-		std::unordered_map<std::uint64_t, std::uint64_t> knownOutlines; // the last build's soft bodies, key to outline
-		std::unordered_map<std::uint64_t, std::uint64_t> buildOutlines; // this build's, reused
+		std::unordered_map<std::uint64_t, Extent>		 knownBodies; // the last build's soft bodies by key
+		std::unordered_map<std::uint64_t, Extent>		 buildBodies; // this build's, reused
 		std::unordered_set<std::uint64_t>				 heldKeys;		// a ring's members before its build, reused
 		bool											 bandsBuilt = false;
 		glm::dvec2										 bandEye{0.0};
