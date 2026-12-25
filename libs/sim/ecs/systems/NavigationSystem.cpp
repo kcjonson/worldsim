@@ -866,7 +866,8 @@ namespace ecs {
 		++moverPass;
 		for (auto [entity, location, agent] : world->view<Location, AgentRadius>()) {
 			(void)agent;
-			// An animal holds no ground of its own: it walks only where the others' ground is (stepWithinSight).
+			// Each newly loaded chunk places herds, so animals holding ground of their own would load the world chunk by
+			// chunk. They walk only where the others' ground is (stepWithinSight).
 			if (world->hasComponent<WildAnimal>(entity)) {
 				continue;
 			}

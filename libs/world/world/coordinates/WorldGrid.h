@@ -26,6 +26,32 @@ namespace world::globe {
 
 namespace world {
 
+	// One of the pieces a chunk is cut into (WorldGrid::pieces).
+	class ChunkPiece {
+	  public:
+		// The place a share of the way across the piece, west to east, and down it, north to south, each 0 to 1.
+		WorldPoint at(double across, double down) const;
+		// The place `metersAway` east and south of that one, or by the edge of the chunk where that is past it.
+		WorldPoint inChunkBy(double across, double down, glm::dvec2 metersAway) const;
+		WorldPoint middle() const { return at(0.5, 0.5); }
+		double	   squareMeters() const { return areaMeters; }
+
+	  private:
+		friend class WorldGrid;
+
+		// Radians, north from the equator and east from longitude 0.
+		struct Box {
+			double south = 0.0;
+			double north = 0.0;
+			double west = 0.0;
+			double east = 0.0;
+		};
+
+		Box			  box;
+		Box			  chunkBox;
+		double		  areaMeters = 0.0;
+	};
+
 	// A box laid from a place in the frame there, as a chunk's frame sees it. The two are turned from each other.
 	struct BoxInChunk {
 		glm::dvec2 corner{0.0}; // the place it is laid from
@@ -77,6 +103,10 @@ namespace world {
 
 		// The chunks that touch `chunk`, at an edge or a corner. How many there are varies.
 		std::vector<ChunkCoordinate> neighbors(ChunkCoordinate chunk) const;
+
+		// The chunk cut into pieces about `aboutMeters` on a side, which cover it with none left over and share no ground:
+		// strips from the north, each strip's pieces from the west.
+		std::vector<ChunkPiece> pieces(ChunkCoordinate chunk, double aboutMeters) const;
 
 		// The box of a size in metres east and south of `low`, laid in the frame at `low`, as `chunk` sees it.
 		BoxInChunk boxInChunk(ChunkCoordinate chunk, const WorldPoint& low, glm::vec2 sizeMeters) const;

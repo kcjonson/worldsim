@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstddef>
 #include <iterator>
+#include <numbers>
 
 namespace world {
 
@@ -33,6 +34,9 @@ namespace world {
 			std::ranges::sort(out);
 			return out;
 		}
+
+		// A band's side follows its meridian to half a mesh point, which is about half a metre, and its rows are a metre apart.
+		constexpr double kSideMeters = 1.0;
 
 	} // namespace
 
@@ -120,6 +124,69 @@ namespace world {
 
 	std::vector<ChunkCoordinate> WorldGrid::neighbors(ChunkCoordinate chunk) const {
 		return globe::ChunkBorders::Reading(borders()).of(chunk).neighbours;
+	}
+
+	std::vector<ChunkPiece> WorldGrid::pieces(ChunkCoordinate chunk, double aboutMeters) const {
+		const globe::GroundMesh& mesh = chunks().mesh();
+		const auto				 latitudeOf = [&](std::int64_t row) {
+			  const glm::dvec3 spot = mesh.row(row).spot(0);
+			  return std::atan2(spot.z, std::hypot(spot.x, spot.y));
+		};
+		const double	lap = 2.0 * std::numbers::pi / chunks().chunksIn(chunk.band);
+		ChunkPiece::Box whole{
+			.south = latitudeOf(chunks().firstRow(chunk.band)),
+			.north = latitudeOf(chunks().lastRow(chunk.band)),
+			.west = lap * chunk.number,
+			.east = lap * (chunk.number + 1),
+		};
+		const auto countOf = [aboutMeters](double meters) {
+			return std::max(1, static_cast<int>(std::lround(meters / aboutMeters)));
+		};
+		std::vector<ChunkPiece> out;
+		const int				strips = countOf((whole.north - whole.south) * radius);
+		for (int strip = 0; strip < strips; ++strip) {
+			ChunkPiece piece;
+			piece.chunkBox = whole;
+			piece.box.north = std::lerp(whole.north, whole.south, static_cast<double>(strip) / strips);
+			piece.box.south = std::lerp(whole.north, whole.south, static_cast<double>(strip + 1) / strips);
+			const double ring = std::cos((piece.box.north + piece.box.south) / 2.0) * radius;
+			const int	 across = countOf(lap * ring);
+			piece.areaMeters = lap * ring / across * (piece.box.north - piece.box.south) * radius;
+			for (int column = 0; column < across; ++column) {
+				piece.box.west = std::lerp(whole.west, whole.east, static_cast<double>(column) / across);
+				piece.box.east = std::lerp(whole.west, whole.east, static_cast<double>(column + 1) / across);
+				out.push_back(piece);
+			}
+		}
+		return out;
+	}
+
+	WorldPoint ChunkPiece::at(double across, double down) const {
+		return inChunkBy(across, down, glm::dvec2(0.0));
+	}
+
+	WorldPoint ChunkPiece::inChunkBy(double across, double down, glm::dvec2 metersAway) const {
+		const WorldGrid& grid = WorldGrid::active();
+		const double	 radius = static_cast<double>(grid.planet().radiusMillimeters()) * 1e-3;
+		const double	 middle = (chunkBox.west + chunkBox.east) / 2.0;
+		const double	 halfTurn = (chunkBox.east - chunkBox.west) / 2.0;
+		double			 latitude = std::lerp(box.north, box.south, down);
+		double			 fromMiddle = std::lerp(box.west, box.east, across) - middle;
+		const auto		 toward = [&] {
+			  const double ring = std::cos(latitude);
+			  const double longitude = middle + fromMiddle;
+			  return placeToward(grid.planet(), glm::dvec3{ring * std::cos(longitude), ring * std::sin(longitude), std::sin(latitude)});
+		};
+		if (metersAway != glm::dvec2(0.0)) {
+			const glm::dvec3 to(directionOf(Frame(grid.planet(), toward()).toPlace(metersAway)));
+			latitude = std::atan2(to.z, std::hypot(to.x, to.y));
+			fromMiddle = std::remainder(std::atan2(to.y, to.x) - middle, 2.0 * std::numbers::pi);
+		}
+		const double rowMargin = kSideMeters / radius;
+		latitude = std::clamp(latitude, chunkBox.south + rowMargin, chunkBox.north - rowMargin);
+		const double most = std::max(0.0, halfTurn - rowMargin / std::cos(latitude));
+		fromMiddle = std::clamp(fromMiddle, -most, most);
+		return toward();
 	}
 
 	BoxInChunk WorldGrid::boxInChunk(ChunkCoordinate chunk, const WorldPoint& low, glm::vec2 sizeMeters) const {

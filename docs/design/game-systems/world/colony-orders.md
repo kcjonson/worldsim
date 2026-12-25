@@ -85,7 +85,7 @@ The asset manager shows each asset's marked states beside its normal one, so aut
 
 Hunting is new, so this spec brings its basic form:
 
-- **Animals.** A first wild animal species that wanders, eats, and can be selected. It doesn't attack or flee in this first version. No animals live in the world for now, at the owner's word (2026-12-25). When they come back, only those in the visible area are fully simulated.
+- **Animals.** A first wild animal species, placed in suitable biomes, that wanders, eats, and can be selected. It doesn't attack or flee in this first version. No animals live in the world for now, at the owner's word (2026-12-25); when they come back, only those in the visible area are fully simulated.
 - **The hunt.** A colonist takes a Hunt mark like any marked job once he has seen the animal lately: he walks to where he saw it, following it while it's in sight, and once within reach he hunts it, which takes time scaled by his skill (about 20 game minutes untrained). If it's gone from sight when he gets to where he last saw it, he gives up until someone sees it again. While a hunter is working on it the animal stands still. When the work finishes the animal dies. An animal no one can find a way to shows its mark as can't be reached, as a place does.
 - **A hunt runs to its end.** Like an eat or a harvest cut, the kill is short enough that it isn't broken off: a need that turns critical while he hunts waits until the kill is done. Longer work (crafts) stays interruptible; this is the exception for a short action.
 - **The carcass.** It drops a carcass, an item counted by weight like any other, which storage hauls. Butchering it into meat is a later spec under Cooking > Butchering.

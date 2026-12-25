@@ -91,7 +91,7 @@ namespace world_sim {
 		/// The human's need levels, drains, and mood costs, resolved from `entries`.
 		ecs::NeedLevels needLevels;
 
-		/// The wild creatures, which the dev spawn verb spawns.
+		/// The wild creatures, which herd placement and the dev spawn verb spawn.
 		ecs::WildAnimals wildAnimals;
 
 		/// Store pending state (call from GameLoadingScene when done)

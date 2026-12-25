@@ -220,6 +220,8 @@ namespace {
 
 			// Create async processor for runtime chunk streaming
 			m_asyncProcessor = std::make_unique<assets::AsyncChunkProcessor>(ground->placingWith(*m_placementExecutor));
+			// Starts with every chunk the loading scene placed, so their herds go down on the first frame
+			herdChanges = ground->keeper().subscribe(world::globe::GroundScope::All);
 
 			// Create unified game UI (contains overlay and info panel)
 			// Note: Callbacks for placement/selection are set up after systems are created below
@@ -1554,6 +1556,8 @@ namespace {
 			chainEntries = {};
 			needLevels = {};
 			wildAnimals = {};
+			herdChunks = {};
+			herdChanges.reset();
 			entries = {};
 			// The drawing cancels its bakes with the ground keeper's jobs, so it goes first
 			m_visibilityCover.reset();
@@ -2156,6 +2160,52 @@ namespace {
 		/// cancelling those of chunks that unloaded and dropping their placement data.
 		void processNewChunks() {
 			m_asyncProcessor->update();
+			placeHerds();
+		}
+
+		/// The loaded ground as herd placement asks about it: a point of a chunk not loaded is no biome and no footing.
+		ecs::HerdGround herdGround() const {
+			const auto answersAt = [this](world::WorldPoint point) {
+				return ground->keeper().groundAt(point.place(), world::globe::GroundScope::All);
+			};
+			return ecs::HerdGround{
+				.biomeAt =
+					[answersAt](world::WorldPoint point) {
+						const auto made = answersAt(point);
+						return made != nullptr ? made->answers.biomeAt(point.place()).value_or(world::Biome::Count) : world::Biome::Count;
+					},
+				.standable =
+					[answersAt](world::WorldPoint point) {
+						const auto made = answersAt(point);
+						return made != nullptr && !made->answers.isInsideWater(point.place());
+					},
+			};
+		}
+
+		/// Puts down the herds of every chunk placed since the last call, once a session (ecs::HerdChunks).
+		void placeHerds() {
+			const auto& navigation = ecsWorld->getSystem<ecs::NavigationSystem>();
+			for (const world::ChunkCoordinate& coord : herdChunks.fresh(herdChanges->take())) {
+				if (ground->keeper().ground(coord, world::globe::GroundScope::All) == nullptr) {
+					continue;
+				}
+				herdChunks.record(coord);
+				const std::vector<ecs::HerdAnimal> animals = ecs::herdsInChunk(entries, coord, ground->worldSeed(), herdGround());
+				for (const ecs::HerdAnimal& animal : animals) {
+					// On meshed ground the animal stands on the nearest walkable point (not inside a trunk); off it, only
+					// the water check holds until its ground is meshed.
+					std::optional<world::WorldPoint> footing = animal.point;
+					if (navigation.inSimArea(animal.point)) {
+						footing = navigation.nearestPathablePoint(animal.point);
+					}
+					if (footing) {
+						wildAnimals.spawn(*ecsWorld, animal.creature, *footing);
+					}
+				}
+				if (!animals.empty()) {
+					LOG_DEBUG(Game, "Herds: %zu animal(s) in chunk %s", animals.size(), world::chunkText(coord).c_str());
+				}
+			}
 		}
 
 		/// Handle furniture placement request from info panel.
@@ -2739,8 +2789,11 @@ namespace {
 		outfits::OutfitWeights								outfitWeights;
 		// The human's need levels, drains, and mood costs, which each spawned colonist's needs are built from.
 		ecs::NeedLevels										needLevels;
-		// The wild creatures, which the dev spawn verb spawns.
+		// The wild creatures, which placeHerds and the dev spawn verb spawn.
 		ecs::WildAnimals									wildAnimals;
+		// The chunks whose herds were placed this session, and the chunk changes placeHerds reads them from.
+		ecs::HerdChunks										herdChunks;
+		std::shared_ptr<world::globe::GroundChanges>				herdChanges;
 		std::unique_ptr<queries::QueryEvaluator>			queryEvaluator;
 		std::unique_ptr<worldview::EntityRenderer>		   m_entityRenderer;
 		// How built walls are drawn; short walls when a game starts, never saved (walls-with-height 10.1).

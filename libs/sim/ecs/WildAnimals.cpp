@@ -2,6 +2,7 @@
 
 #include "ColonyMembership.h"
 #include "EntityPosition.h"
+#include "RandomDraw.h"
 #include "World.h"
 #include "components/Action.h"
 #include "components/AgentRadius.h"
@@ -18,10 +19,88 @@
 #include "components/Transform.h"
 #include "components/WildAnimal.h"
 
+#include <math/DeterministicMath.h>
+#include <random/SplitMix64.h>
+#include <world/coordinates/WorldGrid.h>
+
 #include <algorithm>
-#include <utility>
+#include <array>
+#include <cmath>
+#include <numbers>
+#include <random>
 
 namespace ecs {
+
+	namespace {
+		/// The stream herd placement draws from, apart from every other use of the world seed.
+		constexpr uint64_t kHerdStream = 0x48455244; // "HERD"
+
+		uint64_t nameKey(std::string_view name) {
+			uint64_t key = 0xCBF29CE484222325ULL; // FNV-1a
+			for (const char letter : name) {
+				key = (key ^ static_cast<unsigned char>(letter)) * 0x100000001B3ULL;
+			}
+			return key;
+		}
+	} // namespace
+
+	std::vector<world::ChunkCoordinate> HerdChunks::fresh(std::span<const world::globe::GroundChange> changes) const {
+		std::vector<world::ChunkCoordinate> chunks;
+		for (const world::globe::GroundChange& change : changes) {
+			if (change.kind == world::globe::GroundChangeKind::Placed && !herded.contains(change.name)) {
+				chunks.push_back(change.name);
+			}
+		}
+		std::ranges::sort(chunks, {}, &world::ChunkCoordinate::key);
+		chunks.erase(std::unique(chunks.begin(), chunks.end()), chunks.end());
+		return chunks;
+	}
+
+	std::vector<HerdAnimal>
+	herdsInChunk(const assets::EntryLibrary& library, world::ChunkCoordinate chunk, uint64_t worldSeed, const HerdGround& ground) {
+		std::vector<HerdAnimal> animals;
+		const world::WorldGrid&				 grid = world::WorldGrid::active();
+		const std::vector<world::ChunkPiece> pieces = grid.pieces(chunk, kHerdPieceMeters);
+		for (const assets::CreatureEntry& creature : library.creatures) {
+			if (creature.herds.empty()) {
+				continue;
+			}
+			// One generator a creature and a chunk, so adding a creature moves no other's herds.
+			std::mt19937 rng(static_cast<uint32_t>(
+				foundation::deriveSeed(foundation::deriveSeed(worldSeed, kHerdStream) ^ chunk.key(), nameKey(creature.name))
+			));
+			for (const world::ChunkPiece& piece : pieces) {
+				// Every piece draws the same count whatever it holds, so one piece's ground never moves another's herd.
+				const double	   roll = drawUnit(rng);
+				const double	   across = drawUnit(rng);
+				const double	   down = drawUnit(rng);
+				const double	   sizeDraw = drawUnit(rng);
+				const world::Biome biome = ground.biomeAt(piece.middle());
+				const auto		   row = std::ranges::find(creature.herds, biome, &assets::HerdRow::biome);
+				std::array<std::array<double, 2>, assets::kMostInHerd> spreads{};
+				for (auto& spread : spreads) {
+					spread[0] = drawUnit(rng);
+					spread[1] = drawUnit(rng);
+				}
+				const double share = piece.squareMeters() / (kHerdPieceMeters * kHerdPieceMeters);
+				if (row == creature.herds.end() || roll >= static_cast<double>(row->chance) * share) {
+					continue;
+				}
+				const uint32_t count = row->fewest + static_cast<uint32_t>(sizeDraw * static_cast<double>(row->most - row->fewest + 1));
+				for (uint32_t member = 0; member < count; ++member) {
+					const double			angle = spreads[member][0] * 2.0 * std::numbers::pi;
+					const double			distance = std::sqrt(spreads[member][1]) * kHerdSpreadMeters;
+					const world::WorldPoint point = piece.inChunkBy(
+						across, down, glm::dvec2(foundation::det_math::cos(angle), foundation::det_math::sin(angle)) * distance
+					);
+					if (ground.standable(point)) {
+						animals.push_back({.creature = creature.name, .point = point});
+					}
+				}
+			}
+		}
+		return animals;
+	}
 
 	std::vector<std::string> WildAnimals::load(const assets::EntryLibrary& library) {
 		std::vector<Species>	 loaded;

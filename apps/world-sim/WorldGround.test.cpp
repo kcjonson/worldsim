@@ -217,7 +217,7 @@ namespace world_sim {
 		EXPECT_TRUE(ground.inView().empty());
 		EXPECT_TRUE(std::ranges::none_of(changes->take(), [](const world::globe::GroundChange& change) {
 			return change.kind == world::globe::GroundChangeKind::Ready || change.kind == world::globe::GroundChangeKind::Placed;
-		}));
+		})) << "herds go down where things are placed";
 
 		// Somebody sees some of the ground at the edge of the view: the camera stands still and its chunk comes.
 		const world::WorldPoint edge = world::WorldPoint(camera.center()) + glm::vec2(15.0F, 0.0F);

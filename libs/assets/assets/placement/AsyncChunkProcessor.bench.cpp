@@ -1,8 +1,8 @@
 // The game scene's per-frame chunk upkeep with every held chunk placed and nothing changing, at two sizes of the ground
 // held (nothing registered, so each chunk places nothing).
 //
-//  - HandOver: the placement processor following the ground's changes (queue, publish, drop placement data), as the
-//    game scene has it do. It reads changes only, so the time is flat in the held count.
+//  - HandOver: the placement processor following the ground's changes (queue, publish, drop placement data) and the herd
+//    reader draining its own list, as the game scene does. Both read changes only, so the time is flat in the held count.
 //  - WithGroundUpdate: the same after the keeper's own update, with its hold told that it stands where it stood.
 
 #include "assets/AssetRegistry.h"
@@ -40,8 +40,8 @@ namespace {
 		assets::AsyncChunkProcessor processor({.ground = ground, .planet = planet, .placement = executor, .worldSeed = kSeed, .field = field});
 		processor.update();
 		processor.waitAll();
-		const auto changed = ground.subscribe(world::globe::GroundScope::Simulation);
-		static_cast<void>(changed->take());
+		const auto herds = ground.subscribe(world::globe::GroundScope::Simulation);
+		static_cast<void>(herds->take());
 
 		std::size_t changes = 0;
 		for (auto _ : state) {
@@ -50,7 +50,7 @@ namespace {
 				ground.update();
 			}
 			benchmark::DoNotOptimize(processor.update());
-			changes += changed->take().size();
+			changes += herds->take().size();
 		}
 		if (changes != 0) {
 			state.SkipWithError("a chunk changed inside the timed loop");
