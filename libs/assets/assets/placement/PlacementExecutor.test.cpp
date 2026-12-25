@@ -814,4 +814,3 @@ TEST(PlacementExecutorTests, CanopyCoverComesFromTheTreeDefs) {
 	EXPECT_EQ(cover.at(world::Biome::HotDesert), 0.0F);
 	registry.clear();
 }
-
