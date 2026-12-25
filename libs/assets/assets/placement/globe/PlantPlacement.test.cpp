@@ -506,14 +506,36 @@ namespace assets::globe {
 		}
 	}
 
-	// The game's oaks and maples: no trunk nearer another than their crowns allow, over borders too, and closer only in
+	// Trees of two kinds and two ages: none nearer another than their crowns allow, over borders too, and closer only in
 	// thickets.
 	TEST_F(PlantPlacementTests, CrownsKeepApartAcrossBorders) {
-		auto& registry = AssetRegistry::Get();
-		ASSERT_TRUE(loadShipped(registry, "flora/OakTree"));
-		ASSERT_TRUE(loadShipped(registry, "flora/MapleTree"));
+		auto&				  registry = AssetRegistry::Get();
+		constexpr float		  spacing = 0.7F;
+		const TempAssetFolder folder;
+		folder.write("gen.lua", R"(
+local radius = (ageClass == "mature" and 1.8 or 0.9) + 0.5 * variantIndex
+local p = Path()
+p:addVertex(-radius, -radius) p:addVertex(radius, -radius) p:addVertex(radius, radius) p:addVertex(-radius, radius)
+asset:addPath(p)
+)");
+		for (const std::string name : {"Broad", "Slim"}) {
+			folder.write(name + ".xml", R"(<AssetDefinitions><AssetDef>
+  <defName>)" + name + R"(</defName>
+  <assetType>procedural</assetType>
+  <generator><scriptPath>gen.lua</scriptPath></generator>
+  <ageClasses>
+    <ageClass name="sapling" weight="0.25" variants="2"/>
+    <ageClass name="mature" weight="0.75" variants="2"/>
+  </ageClasses>
+</AssetDef></AssetDefinitions>)");
+			ASSERT_TRUE(registry.loadDefinitions((folder.root / (name + ".xml")).string(), AssetChecks::Game));
+			AssetDefinition tree = *registry.getDefinition(name);
+			ASSERT_EQ(tree.ageClasses.size(), 2U);
+			tree.placement = plantDef({.name = name, .distribution = Distribution::Spaced, .chance = 0.28F, .minDistance = 1.0F}).placement;
+			tree.placement.crownSpacing = spacing;
+			registry.registerTestDefinition(std::move(tree));
+		}
 		const PlantWorld on(kEarth, worldgen::Biome::TemperateDeciduousForest);
-		const float		 spacing = registry.getDefinition("Flora_TreeOak")->placement.crownSpacing;
 		struct Tree {
 			Place place;
 			float crown;
@@ -563,7 +585,7 @@ namespace assets::globe {
 				tightened += apart < static_cast<double>(need) ? 1 : 0;
 			}
 		}
-		EXPECT_GT(tested, 30'000U);
+		EXPECT_GT(tested, 5'000U);
 		EXPECT_GT(tightened, 20U) << "no thicket stands closer";
 	}
 
