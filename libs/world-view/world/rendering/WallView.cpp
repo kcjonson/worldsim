@@ -22,7 +22,6 @@
 #include <limits>
 #include <map>
 #include <numbers>
-#include <numeric>
 #include <optional>
 #include <set>
 #include <span>
@@ -2827,7 +2826,6 @@ namespace worldview {
 						++work.highlightClips;
 						part = piece;
 						clipToTriangle(part, cap.triangles[triangle], spare);
-						part.erase(std::unique(part.begin(), part.end()), part.end());
 						if (part.size() < 3) {
 							return;
 						}
@@ -3296,12 +3294,6 @@ namespace worldview {
 			double		  outside = std::numeric_limits<double>::infinity();
 		};
 
-		/// Where an edge is at x, or at its nearer end: a band can reach a little past the ends of its edges
-		/// (joinNarrowBands).
-		double yOn(const assets::StripEdge& edge, float x) {
-			return static_cast<double>(edge.yAt(std::clamp(x, std::min(edge.from.x, edge.to.x), std::max(edge.from.x, edge.to.x))));
-		}
-
 		/// The strip of a band a plan point goes to: the interval holding it, or the nearest one that holds a strip, the
 		/// northern of two as near.
 		StripFound stripAt(const assets::StripBand& band, double x, double planY) {
@@ -3311,122 +3303,13 @@ namespace worldview {
 				if (interval.strip == assets::kNoStrip) {
 					continue;
 				}
-				const double outside = std::max({yOn(interval.north, inBand) - planY, planY - yOn(interval.south, inBand), 0.0});
+				const double outside =
+					std::max({static_cast<double>(interval.north.yAt(inBand)) - planY, planY - static_cast<double>(interval.south.yAt(inBand)), 0.0});
 				if (outside < best.outside) {
 					best = {.strip = interval.strip, .outside = outside};
 				}
 			}
 			return best;
-		}
-
-		/// The band a point's x lies in, the first reaching left of the footprint and the last right of it.
-		const assets::StripBand& bandAt(const std::vector<assets::StripBand>& bands, double x) {
-			return *std::upper_bound(bands.begin(), bands.end() - 1, x, [](double at, const assets::StripBand& candidate) {
-				return at < static_cast<double>(candidate.maxX);
-			});
-		}
-
-		/// A side within two millimetres in a metre of north to south sorts as one square to the screen does, as one strip
-		/// from the southern end of it: what a figure's height of it leans by is too little to see. Cut at each
-		/// depthStripRiseMeters it was thousands of strips, and its strokes, a piece as tall as the side in each, were
-		/// in strips behind the faces they outline.
-		void joinAlongUprightSides(assets::StripCut& cut, float mergeMeters) {
-			constexpr float	  kUpright = 500.0F;
-			const std::size_t cutterStrips = cut.strips.size();
-			std::vector<std::pair<assets::StripEdge, std::uint32_t>> sides; // each with its strip, one of its own
-			for (assets::StripBand& band : cut.bands) {
-				for (assets::StripInterval& interval : band.intervals) {
-					const assets::StripEdge& south = interval.south;
-					if (std::abs(south.to.y - south.from.y) < kUpright * std::abs(south.to.x - south.from.x)) {
-						continue;
-					}
-					// The cutter's strip can be one the side shares with the wall it turns into.
-					const float anchor = std::max(south.yAt(band.minX), south.yAt(band.maxX));
-					const auto	side = std::find_if(sides.begin(), sides.end(), [&](const auto& known) {
-						 return known.first.from == south.from && known.first.to == south.to;
-					 });
-					if (side == sides.end()) {
-						assets::DepthStrip strip = cut.strips[interval.strip];
-						strip.anchorLocalY = anchor;
-						strip.bandMinX = band.minX;
-						strip.bandMaxX = band.maxX;
-						interval.strip = static_cast<std::uint32_t>(cut.strips.size());
-						cut.strips.push_back(strip);
-						sides.emplace_back(south, interval.strip);
-						continue;
-					}
-					interval.strip = side->second;
-					assets::DepthStrip& strip = cut.strips[interval.strip];
-					strip.anchorLocalY = std::max(strip.anchorLocalY, anchor);
-					strip.bandMaxX = band.maxX;
-				}
-			}
-
-			// Where a side ends at the wall across its foot, the two are one strip, as they are when it's square.
-			std::vector<std::uint32_t> joinedTo(cut.strips.size());
-			std::iota(joinedTo.begin(), joinedTo.end(), 0U);
-			for (std::size_t side = cutterStrips; side < cut.strips.size(); ++side) {
-				const assets::DepthStrip& strip = cut.strips[side];
-				const auto				  foot = std::find_if(cut.strips.begin(), cut.strips.begin() + static_cast<std::ptrdiff_t>(cutterStrips), [&](const assets::DepthStrip& other) {
-					   return std::abs(other.anchorLocalY - strip.anchorLocalY) <= mergeMeters && other.bandMinX <= strip.bandMaxX && strip.bandMinX <= other.bandMaxX;
-				   });
-				if (foot != cut.strips.begin() + static_cast<std::ptrdiff_t>(cutterStrips)) {
-					foot->anchorLocalY = std::max(foot->anchorLocalY, strip.anchorLocalY);
-					joinedTo[side] = static_cast<std::uint32_t>(foot - cut.strips.begin());
-				}
-			}
-			for (assets::StripBand& band : cut.bands) {
-				for (assets::StripInterval& interval : band.intervals) {
-					interval.strip = joinedTo[interval.strip];
-				}
-			}
-		}
-
-		/// A side a hair off north to south has a band for each depthStripRiseMeters of its length, all in the few
-		/// millimetres it leans by: so many that the walls it meets are cut to shreds, and narrower than a float steps
-		/// there, where the cutter finds no footprint in some. A band too narrow to see is joined to the next, the last to
-		/// the one before it. The wider of the two says what stands in both, with what stands in the other alone: a wall
-		/// missing from its band would be drawn in the strip of another, far north or south of it.
-		void joinNarrowBands(std::vector<assets::StripBand>& bands) {
-			constexpr float				   kLeastBandMeters = 0.002F; // a third of a pixel at the finest level
-			std::vector<assets::StripBand> joined;
-			std::vector<float>			   widths; // of the band that speaks for each
-			const auto					   isNarrow = [&]() { return joined.back().maxX - joined.back().minX < kLeastBandMeters; };
-			const auto					   joinToLast = [&](assets::StripBand&& band, float width) {
-				std::vector<assets::StripInterval>& kept = joined.back().intervals;
-				// Of two as wide, the one with more in it: where a band is a float's step wide the cutter can miss some.
-				if (std::pair(width, band.intervals.size()) > std::pair(widths.back(), kept.size())) {
-					std::swap(kept, band.intervals);
-					widths.back() = width;
-				}
-				const float x = band.minX;
-				for (const assets::StripInterval& other : band.intervals) {
-					const auto after = std::find_if(kept.begin(), kept.end(), [&](const assets::StripInterval& interval) {
-						return yOn(interval.south, x) >= yOn(other.north, x);
-					});
-					if (after == kept.end() || yOn(after->north, x) > yOn(other.south, x)) {
-						kept.insert(after, other);
-					}
-				}
-				joined.back().maxX = band.maxX;
-			};
-			for (assets::StripBand& band : bands) {
-				const float width = band.maxX - band.minX;
-				if (!joined.empty() && isNarrow()) {
-					joinToLast(std::move(band), width);
-				} else {
-					joined.push_back(std::move(band));
-					widths.push_back(width);
-				}
-			}
-			if (joined.size() > 1 && isNarrow()) {
-				assets::StripBand last = std::move(joined.back());
-				const float		  width = widths.back();
-				joined.pop_back();
-				widths.pop_back();
-				joinToLast(std::move(last), width);
-			}
-			bands = std::move(joined);
 		}
 
 		/// The strip a stroke's piece about `point` goes to: its edge's. The nearest point of the edge is stepped a
@@ -3446,17 +3329,22 @@ namespace worldview {
 			}
 			const glm::dvec2 on = source.from + along * std::clamp(glm::dot(point - source.from, along) / lengthSquared, 0.0, 1.0);
 			const glm::dvec2 across = glm::dvec2{-along.y, along.x} * (kStep / std::sqrt(lengthSquared));
+			const auto		 bandAt = [&](double x) {
+				  return std::upper_bound(bands.begin(), bands.end() - 1, x, [](double at, const assets::StripBand& candidate) {
+					  return at < static_cast<double>(candidate.maxX);
+				  });
+			};
 			StripFound best;
 			bool	   insideOnBothSides = true;
 			for (const glm::dvec2 beside : {on + across, on - across}) {
-				const StripFound found = stripAt(bandAt(bands, beside.x), beside.x, beside.y + source.plane.at(beside));
+				const StripFound found = stripAt(*bandAt(beside.x), beside.x, beside.y + source.plane.at(beside));
 				insideOnBothSides = insideOnBothSides && found.outside <= 0.0;
 				if (found.outside < best.outside) {
 					best = found;
 				}
 			}
 			if (insideOnBothSides) {
-				const StripFound under = stripAt(bandAt(bands, point.x), on.x, on.y + source.plane.at(on));
+				const StripFound under = stripAt(*bandAt(point.x), on.x, on.y + source.plane.at(on));
 				if (under.outside <= 0.0) {
 					return under;
 				}
@@ -4133,72 +4021,51 @@ namespace worldview {
 			open = !(edge.to == start);
 		}
 		assets::StripCut cut = assets::cutDepthStrips(rings, config);
-		if (cut.bands.empty()) {
-			return cut;
+
+		// A side a few millimetres off north to south has a strip a millimetre or two wide beside its own at the same
+		// anchor, with its lines partly in each: as one strip they keep the building's own order.
+		std::vector<std::uint32_t>		joinedTo;
+		std::vector<assets::DepthStrip> joined;
+		for (const assets::DepthStrip& strip : cut.strips) {
+			if (!joined.empty() && joined.back().anchorLocalY == strip.anchorLocalY && joined.back().bandMaxX == strip.bandMinX &&
+				std::min(joined.back().maxX - joined.back().minX, strip.maxX - strip.minX) <= config.depthStripMergeMeters) {
+				assets::DepthStrip& wider = joined.back();
+				wider.maxX = strip.maxX;
+				wider.bandMaxX = strip.bandMaxX;
+				wider.backLocalY = std::max(wider.backLocalY, strip.backLocalY);
+				wider.minY = std::min(wider.minY, strip.minY);
+				wider.maxY = std::max(wider.maxY, strip.maxY);
+			} else {
+				joined.push_back(strip);
+			}
+			joinedTo.push_back(static_cast<std::uint32_t>(joined.size() - 1));
 		}
-		joinAlongUprightSides(cut, config.depthStripMergeMeters);
-		joinNarrowBands(cut.bands);
 
 		// Section 7.7: a strip is drawn from one chunk, and only openings can fill one: a wall is a few triangles however
 		// long it is, and a door or a window up to some three hundred vertices. A strip with room for many is followed by
 		// empty ones at its anchor, which take what its chunk has no room for (handOn). By its walls' length and not by
-		// the openings there are, since a graph keeps its cut when one is added. A strip no band holds any more goes.
-		// The length is that of the sides along it, half to each, and of the wall its area makes at the thinnest there is.
-		constexpr double	kWallAStripMeters = 100.0;
-		std::vector<double> wallMeters(cut.strips.size(), 0.0);
-		std::int64_t		thinnestMm = std::numeric_limits<std::int64_t>::max();
-		for (const auto& segment : shape.geometrySegments) {
+		// the openings there are, since a graph keeps its cut when one is added: the length its area is at the thinnest
+		// wall's thickness, never less than there is.
+		constexpr double kWallAStripMeters = 100.0;
+		std::int64_t	 thinnestMm = std::numeric_limits<std::int64_t>::max();
+		for (const geometry::WallSegment& segment : shape.geometrySegments) {
 			thinnestMm = std::min<std::int64_t>(thinnestMm, 2 * segment.halfThicknessMm);
 		}
-		for (const assets::StripBand& band : cut.bands) {
-			const double width = static_cast<double>(band.maxX) - static_cast<double>(band.minX);
-			for (const assets::StripInterval& interval : band.intervals) {
-				const double northLeft = yOn(interval.north, band.minX);
-				const double northRight = yOn(interval.north, band.maxX);
-				const double southLeft = yOn(interval.south, band.minX);
-				const double southRight = yOn(interval.south, band.maxX);
-				const double sides = std::hypot(width, northRight - northLeft) + std::hypot(width, southRight - southLeft);
-				const double area = width * (southLeft + southRight - northLeft - northRight) * 0.5;
-				wallMeters[interval.strip] += sides * 0.5 + std::max(area, 0.0) * 1000.0 / static_cast<double>(thinnestMm);
+		std::vector<double> squareMeters(joined.size(), 0.0);
+		for (assets::StripBand& band : cut.bands) {
+			const float middle = (band.minX + band.maxX) * 0.5F;
+			for (assets::StripInterval& interval : band.intervals) {
+				interval.strip = joinedTo[interval.strip];
+				squareMeters[interval.strip] += static_cast<double>(band.maxX - band.minX) * (interval.south.yAt(middle) - interval.north.yAt(middle));
 			}
 		}
-		for (assets::DepthStrip& strip : cut.strips) {
-			strip.minX = std::numeric_limits<float>::infinity();
-			strip.maxX = -strip.minX;
+		std::vector<std::uint32_t> placeOf;
+		cut.strips.clear();
+		for (std::size_t strip = 0; strip < joined.size(); ++strip) {
+			placeOf.push_back(static_cast<std::uint32_t>(cut.strips.size()));
+			const double wallMeters = squareMeters[strip] * 1000.0 / static_cast<double>(thinnestMm);
+			cut.strips.insert(cut.strips.end(), 1 + static_cast<std::size_t>(wallMeters / kWallAStripMeters), joined[strip]);
 		}
-		for (const assets::StripBand& band : cut.bands) {
-			for (const assets::StripInterval& interval : band.intervals) {
-				assets::DepthStrip& strip = cut.strips[interval.strip];
-				strip.minX = std::min(strip.minX, band.minX);
-				strip.maxX = std::max(strip.maxX, band.maxX);
-			}
-		}
-		std::vector<std::uint32_t> order(cut.strips.size());
-		std::iota(order.begin(), order.end(), 0U);
-		std::stable_sort(order.begin(), order.end(), [&](std::uint32_t left, std::uint32_t right) {
-			return std::pair(cut.strips[left].anchorLocalY, cut.strips[left].minX) < std::pair(cut.strips[right].anchorLocalY, cut.strips[right].minX);
-		});
-		std::vector<std::uint32_t>		placeOf(cut.strips.size());
-		std::vector<assets::DepthStrip> strips;
-		for (std::size_t next = 0; next < order.size();) {
-			assets::DepthStrip strip = cut.strips[order[next]];
-			double			   metersHere = 0.0;
-			// A sliver of a strip beside another at its anchor, with nothing to sort between them, is one strip with it, in
-			// the order the building is drawn.
-			do {
-				placeOf[order[next]] = static_cast<std::uint32_t>(strips.size());
-				metersHere += wallMeters[order[next]];
-				strip.maxX = std::max(strip.maxX, cut.strips[order[next]].maxX);
-				++next;
-			} while (next < order.size() && cut.strips[order[next]].anchorLocalY == strip.anchorLocalY && cut.strips[order[next]].minX <= strip.maxX && std::min(strip.maxX - strip.minX, cut.strips[order[next]].maxX - cut.strips[order[next]].minX) <= config.depthStripMergeMeters);
-			if (strip.minX > strip.maxX) {
-				continue;
-			}
-			strip.bandMinX = strip.minX == cut.bands.front().minX ? -std::numeric_limits<float>::infinity() : strip.minX;
-			strip.bandMaxX = strip.maxX == cut.bands.back().maxX ? std::numeric_limits<float>::infinity() : strip.maxX;
-			strips.insert(strips.end(), 1 + static_cast<std::size_t>(metersHere / kWallAStripMeters), strip);
-		}
-		cut.strips = std::move(strips);
 		for (assets::StripBand& band : cut.bands) {
 			for (assets::StripInterval& interval : band.intervals) {
 				interval.strip = placeOf[interval.strip];

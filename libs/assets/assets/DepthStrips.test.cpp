@@ -211,6 +211,18 @@ namespace {
 		}
 	}
 
+	// WOR-1727: a wall 9 m long and 5 mm off north to south is cut in two where its side leans, not in ninety, one for each
+	// 0.1 m the side rises there. A placed item's cut follows the rise alone.
+	TEST(DepthStrips, AWallsLeaningSideIsCutNoFinerThanTwoMillimetres) {
+		const Ring	   leaning{{0.0F, 0.0F}, {0.2F, 0.0F}, {0.205F, 9.0F}, {0.005F, 9.0F}};
+		const StripCut wall = cutDepthStrips(std::vector<Ring>{leaning}, stripConfig());
+		ASSERT_EQ(wall.bands.size(), 4U);
+		EXPECT_NEAR(wall.bands[0].maxX, 0.0025F, 1e-6F);
+		EXPECT_EQ(wall.strips.size(), 3U);
+		const std::vector<StripOccupant> standing{{.ring = leaning, .liftMeters = 0.5F, .id = 0}};
+		EXPECT_EQ(cutDepthStrips(std::vector<Ring>{leaning}, standing, stripConfig().outlineHalfWidthMeters(), stripConfig()).bands.size(), 92U);
+	}
+
 	// A coordinate that is not a finite number is nowhere on the plan: a collider with one, or an occupant with one,
 	// has no cut, and the cutter ends. The parts loader refuses such a number before it is a footprint (rule 13), and
 	// a wall's footprint is whole millimetres; the cutter does not count on either.

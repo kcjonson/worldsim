@@ -1933,12 +1933,14 @@ namespace {
 	}
 
 	// WOR-1727: a building's corner a millimetre out, or a big one turned under a tenth of a degree, was drawn as bare
-	// lines. It sorts as the square one does, so it's a few strips and not many more vertices than the square one's.
+	// lines. Its sides are cut each 2 mm they lean by, so it's a few strips more than the square one: 500 m turned 0.08
+	// degrees leans 0.698 m, 350 of them.
 	TEST_F(WallViewTest, ABuildingAMillimetreOffSquareIsDrawnAsASquareOneIs) {
 		struct House {
 			std::int64_t			 wide = 0;
 			std::int64_t			 deep = 0;
 			std::array<Vec2i64, 4> out{}; // how far each corner is moved
+			std::uint32_t			 pieces = 0; // the 2 mm its two sides lean by, and the 0.02 m its two ends rise by
 		};
 		const auto drawn = [&](const House& house, bool square) {
 			world = {};
@@ -1953,11 +1955,11 @@ namespace {
 		};
 		pixelsPerMeter = 160.0F;
 		const std::array<House, 5> houses{{
-			{.wide = 17'000, .deep = 36'000, .out = {{{0, 0}, {0, 0}, {1, 0}, {0, 0}}}},
-			{.wide = 33'000, .deep = 18'000, .out = {{{0, 0}, {1, 0}, {0, 0}, {0, 0}}}},
-			{.wide = 129'000, .deep = 5'000, .out = {{{0, 0}, {0, 0}, {-5, 3}, {0, 0}}}},
-			{.wide = 500'000, .deep = 500'000, .out = {{{0, 0}, {0, 87}, {-87, 87}, {-87, 0}}}},   // turned 0.01 degrees
-			{.wide = 500'000, .deep = 500'000, .out = {{{0, 0}, {0, 698}, {-698, 698}, {-698, 0}}}}, // and 0.08
+			{.wide = 17'000, .deep = 36'000, .out = {{{0, 0}, {0, 0}, {1, 0}, {0, 0}}}, .pieces = 2},
+			{.wide = 33'000, .deep = 18'000, .out = {{{0, 0}, {1, 0}, {0, 0}, {0, 0}}}, .pieces = 2},
+			{.wide = 129'000, .deep = 5'000, .out = {{{0, 0}, {0, 0}, {-5, 3}, {0, 0}}}, .pieces = 4},
+			{.wide = 500'000, .deep = 500'000, .out = {{{0, 0}, {0, 87}, {-87, 87}, {-87, 0}}}, .pieces = 98},   // turned 0.01 degrees
+			{.wide = 500'000, .deep = 500'000, .out = {{{0, 0}, {0, 698}, {-698, 698}, {-698, 0}}}, .pieces = 768}, // and 0.08
 		}};
 		for (const House& house : houses) {
 			SCOPED_TRACE(testing::Message() << house.wide << " by " << house.deep << ", " << house.out[2].x << " out");
@@ -1965,11 +1967,9 @@ namespace {
 			ASSERT_TRUE(square.error.empty()) << square.error;
 			const worldview::WallView off = drawn(house, false);
 			ASSERT_TRUE(off.error.empty()) << off.error;
-			// A level wall that rises is cut each 0.02 m it rises by, two walls of them.
-			const auto rises = static_cast<std::uint32_t>(house.out[1].y / 10);
-			EXPECT_LT(off.vertexCount, square.vertexCount * 2 + rises * 400);
+			EXPECT_LT(off.vertexCount, square.vertexCount * 2 + house.pieces * 200);
 			const auto drawing = std::count_if(off.strips.begin(), off.strips.end(), [](const auto& strip) { return strip.range.indexCount > 0; });
-			EXPECT_LT(static_cast<std::uint32_t>(drawing), 10 + rises * 2);
+			EXPECT_LE(static_cast<std::uint32_t>(drawing), 6 + house.pieces);
 		}
 	}
 
@@ -1977,33 +1977,37 @@ namespace {
 	// chunk may hold is drawn from two, every triangle of it once.
 	TEST_F(WallViewTest, AWallOfManyOpeningsIsDrawnFromTwoChunks) {
 		constexpr int	kOpenings = 100;
-		const SegmentId longWall = wall({0, 0}, {200'000, 0});
-		for (int opening = 0; opening < kOpenings; ++opening) {
-			const float along = (static_cast<float>(opening) + 0.5F) / static_cast<float>(kOpenings);
-			const construction::OpeningId id = world.addOpening(longWall, along, opening % 2 == 0 ? "Door" : "Window", "Wood", "Regular");
-			ASSERT_NE(id, construction::kInvalidOpening);
-			world.setOpeningState(id, FoundationState::Built);
-		}
-		pixelsPerMeter = 160.0F;
-		constexpr std::uint32_t	  kUncut = std::numeric_limits<std::uint32_t>::max();
-		const worldview::WallView whole = view(-1.0F, kUncut, kUncut);
-		ASSERT_TRUE(whole.error.empty()) << whole.error;
-		EXPECT_LT(whole.vertexCount, kOpenings * 300U);
+		for (const Vec2i64 end : {Vec2i64{200'000, 0}, {0, 200'000}, {3, 200'000}}) {
+			SCOPED_TRACE(testing::Message() << end.x << ", " << end.y);
+			world = {};
+			const SegmentId longWall = wall({0, 0}, end);
+			for (int opening = 0; opening < kOpenings; ++opening) {
+				const float along = (static_cast<float>(opening) + 0.5F) / static_cast<float>(kOpenings);
+				const construction::OpeningId id = world.addOpening(longWall, along, opening % 2 == 0 ? "Door" : "Window", "Wood", "Regular");
+				ASSERT_NE(id, construction::kInvalidOpening);
+				world.setOpeningState(id, FoundationState::Built);
+			}
+			pixelsPerMeter = 160.0F;
+			constexpr std::uint32_t	  kUncut = std::numeric_limits<std::uint32_t>::max();
+			const worldview::WallView whole = view(-1.0F, kUncut, kUncut);
+			ASSERT_TRUE(whole.error.empty()) << whole.error;
+			EXPECT_LT(whole.vertexCount, kOpenings * 300U);
 
-		const std::uint32_t		  limit = whole.vertexCount * 2 / 3;
-		const worldview::WallView halves = view(-1.0F, limit, limit);
-		ASSERT_TRUE(halves.error.empty()) << halves.error;
-		EXPECT_EQ(halves.chunks.size(), 2U);
-		std::vector<std::array<float, 6>> wholeTriangles;
-		std::vector<std::array<float, 6>> halvesTriangles;
-		const auto						  into = [](std::vector<std::array<float, 6>>& triangles) {
-			   return [&triangles](std::size_t, const std::array<DrawnVertex, 3>& triangle) {
-				   triangles.push_back({triangle[0].x, triangle[0].y, triangle[1].x, triangle[1].y, triangle[2].x, triangle[2].y});
-			   };
-		};
-		eachStripTriangle(whole, into(wholeTriangles));
-		eachStripTriangle(halves, into(halvesTriangles));
-		EXPECT_TRUE(wholeTriangles == halvesTriangles); // in the same order too
+			const std::uint32_t		  limit = whole.vertexCount * 2 / 3;
+			const worldview::WallView halves = view(-1.0F, limit, limit);
+			ASSERT_TRUE(halves.error.empty()) << halves.error;
+			EXPECT_EQ(halves.chunks.size(), 2U);
+			std::vector<std::array<float, 6>> wholeTriangles;
+			std::vector<std::array<float, 6>> halvesTriangles;
+			const auto						  into = [](std::vector<std::array<float, 6>>& triangles) {
+				   return [&triangles](std::size_t, const std::array<DrawnVertex, 3>& triangle) {
+					   triangles.push_back({triangle[0].x, triangle[0].y, triangle[1].x, triangle[1].y, triangle[2].x, triangle[2].y});
+				   };
+			};
+			eachStripTriangle(whole, into(wholeTriangles));
+			eachStripTriangle(halves, into(halvesTriangles));
+			EXPECT_TRUE(wholeTriangles == halvesTriangles); // in the same order too
+		}
 	}
 
 	// Sections 7.5 and 8.2: in the full-height view a line wall's band is drawn over what lies under it at any angle. A
@@ -3668,6 +3672,42 @@ namespace {
 			}
 		}
 		EXPECT_GT(lines, 0U);
+	}
+
+	// Section 8.1: a rising wall some millimetres off north to south shows its wireframe whole, though its side stands in
+	// strips a millimetre or two wide. Across the wall each quarter millimetre, no fill or stroke is over a line.
+	TEST_F(WallViewTest, AWallRisingAHairOffSquareShowsItsWireframe) {
+		fullHeightSteps = 50;
+		pixelsPerMeter = 160.0F;
+		for (const std::int64_t lean : {-6, -3, 0, 2, 7}) {
+			world = {};
+			heightStepsOf = {{wall({0, 0}, {lean, 9000}, "Standard", FoundationState::Blueprint), 25}};
+			const worldview::WallView drawn = view();
+			ASSERT_TRUE(drawn.error.empty()) << drawn.error;
+			const float y = 4.5F - static_cast<float>(origin.y) * kMillimetre;
+			int			lines = 0;
+			int			hidden = 0;
+			for (int step = -640; step <= 640; ++step) {
+				const float x = (static_cast<float>(step) * 0.25F + 0.1F - static_cast<float>(origin.x)) * kMillimetre;
+				bool		line = false;
+				bool		covered = false;
+				eachStripTriangle(drawn, [&](std::size_t, const std::array<DrawnVertex, 3>& piece) {
+					if (!holdsWithin(piece, x, y)) {
+						return;
+					}
+					if (sameTint(piece[0].color, blueprintLineColor)) {
+						line = true;
+						covered = false;
+					} else if (std::all_of(piece.begin(), piece.end(), [](const DrawnVertex& corner) { return corner.color.a > 0.5F; })) {
+						covered = line;
+					}
+				});
+				lines += line ? 1 : 0;
+				hidden += covered ? 1 : 0;
+			}
+			EXPECT_GT(lines, 100) << lean << " mm";
+			EXPECT_EQ(hidden, 0) << lean << " mm";
+		}
 	}
 
 	// Section 7.8: where blueprint walls that are lines meet, the joint is the line's own tone. The line is not
