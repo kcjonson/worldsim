@@ -382,9 +382,8 @@ namespace worldview {
 				if (entry.hasWater) {
 					LOG_DEBUG(
 						Renderer,
-						"ChunkRenderer: chunk (%d,%d) distance field v%u: %zu B (near %zu tiles, far %zu, profile %zu, frame %zu); cache tile %zu B, water %zu B",
-						chunk.coordinate().column(),
-						chunk.coordinate().row(),
+						"ChunkRenderer: chunk %s distance field v%u: %zu B (near %zu tiles, far %zu, profile %zu, frame %zu); cache tile %zu B, water %zu B",
+						world::chunkText(chunk.coordinate()).c_str(),
 						field.version,
 						uploaded,
 						field.nearTileCount(),

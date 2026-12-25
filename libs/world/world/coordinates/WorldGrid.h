@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <string>
 #include <tuple>
 #include <vector>
 
@@ -66,12 +67,13 @@ namespace world {
 			return fields(*this) <=> fields(other);
 		}
 
-		// The cell as one number, for random draws: a cell of 0.1 m or more shares it with no other of its size.
-		std::uint64_t key() const;
+		// A number for random draws, the same for the cell every time. It is no name for the cell: another may have it.
+		std::uint64_t drawNumber() const;
 
 	  private:
 		friend class WorldGrid;
 		friend struct std::hash<WorldCell>;
+		friend std::string cellText(WorldCell cell);
 
 		static constexpr std::int64_t kPlaceless = -1;
 
@@ -93,6 +95,9 @@ namespace world {
 		std::int64_t sheetBits : 8 = 0;
 	};
 	static_assert(sizeof(WorldCell) == 16);
+
+	// A cell as text, which no other of its size has: a name to put in an id.
+	std::string cellText(WorldCell cell);
 
 	// One of the pieces a chunk is cut into (WorldGrid::pieces).
 	class ChunkPiece {
@@ -144,8 +149,8 @@ namespace world {
 		bool	   isTurned = false; // then `around` holds more than the box; else it is the box
 
 		// Whether a spot of the chunk is in the box, edges included.
-		bool holds(glm::dvec2 metersInChunk) const {
-			const glm::dvec2 gap = metersInChunk - corner;
+		bool holds(glm::dvec2 metersFromCorner) const {
+			const glm::dvec2 gap = metersFromCorner - corner;
 			const glm::vec2	 at(glm::dot(gap, east), glm::dot(gap, south));
 			return at.x >= 0.0F && at.x <= size.x && at.y >= 0.0F && at.y <= size.y;
 		}
@@ -180,6 +185,9 @@ namespace world {
 		// The chunk of a band and a number in it (ChunkCoordinate::band), absent when the world has none.
 		std::optional<ChunkCoordinate> chunkNamed(std::int32_t band, std::int32_t number) const;
 
+		// The chunk's corners in order round it, on its ground's edge: what to draw or measure for its shape.
+		PointRing outline(ChunkCoordinate chunk) const;
+
 		// The chunks that touch `chunk`, at an edge or a corner, north to south and each row west to east. How many
 		// there are varies: a chunk at the world's edge has fewer.
 		std::vector<ChunkCoordinate> neighbors(ChunkCoordinate chunk) const;
@@ -188,9 +196,9 @@ namespace world {
 		// ground: strips from the north, each strip's pieces from the west.
 		std::vector<ChunkPiece> pieces(ChunkCoordinate chunk, double aboutMeters) const;
 
-		// A place in the chunk's own frame, as Frame(chunk).metersExact gives it, on this grid rather than the active
-		// one and with no limit on how far off it is.
-		glm::dvec2 metersInChunk(ChunkCoordinate chunk, WorldPoint point) const;
+		// A place in metres east and south of the chunk's north-west corner, on this grid rather than the active one and
+		// with no limit on how far off it is.
+		glm::dvec2 metersFromCorner(ChunkCoordinate chunk, WorldPoint point) const;
 
 		// The box of a size in metres east and south of `low`, laid in the axes at `low`, as `chunk` sees it.
 		BoxInChunk boxInChunk(ChunkCoordinate chunk, WorldPoint low, glm::vec2 sizeMeters) const;
@@ -215,8 +223,12 @@ namespace world {
 		void						   chunksNear(WorldPoint point, float radiusMeters, std::vector<ChunkCoordinate>& out) const;
 		std::vector<ChunkCoordinate>   chunksCovering(const PointRing& ring) const;
 		WorldCell					   cell(WorldPoint point, CellSize cellSize) const;
-		// The middle of a cell of `cellSize`.
-		WorldPoint cellCenter(WorldCell cell, CellSize cellSize) const;
+		// A place by the middle of a cell of `cellSize`, and how far from it a place in the cell can be.
+		WorldPoint				cellCenter(WorldCell cell, CellSize cellSize) const;
+		static constexpr double metersFromCellCenter(CellSize cellSize) {
+			constexpr double kHalfDiagonal = 0.7071067811865476; // of a square of side 1, rounded up
+			return static_cast<double>(cellSize.nanometers()) * 1e-9 * kHalfDiagonal;
+		}
 		// A distance no place in the cell is nearer to `point` than, 0 for the cell the point is in.
 		float metersToCell(WorldPoint point, WorldCell cell, CellSize cellSize) const;
 		// The widest radius cellsNear and chunksNear take.

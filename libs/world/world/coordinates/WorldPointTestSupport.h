@@ -60,7 +60,12 @@ namespace world::test {
 
 	// The north-west corner of a chunk, the test origin's by default.
 	inline WorldPoint origin(ChunkCoordinate chunk = {}) {
-		return WorldPoint(chunk, glm::dvec2(0.0));
+		return WorldPoint::fromCorner(chunk);
+	}
+
+	// The test origin itself, for a constant made before any grid is installed.
+	inline WorldPoint earthOrigin() {
+		return WorldPoint::fromCorner(earthSheet(), chunkAt(0, 0));
 	}
 
 	// `center` and the chunks as far as so many east and west, and north and south, of it, north to south and each row

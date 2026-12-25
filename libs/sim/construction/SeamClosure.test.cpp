@@ -947,7 +947,7 @@ namespace {
 			int holding = 0;
 			for (const RoomFace& room : detectRooms(world)) {
 				const auto inside = [&room](const Vec2i64& point) {
-					return pointInRoom(point, room.ring, room.holes) == geometry::PointInPolygon::Inside;
+					return pointInRoom(room.frame.millimeters(construction::test::at(point)), room.ring, room.holes) == geometry::PointInPolygon::Inside;
 				};
 				if (std::ranges::all_of(points, inside)) {
 					++holding;
@@ -1053,9 +1053,9 @@ namespace {
 			EXPECT_EQ(closure.stands().front().outward.x > 0.0F, aLast) << "toward the neighbour";
 			const glm::vec2 inClosing = aLast ? glm::vec2{2.0F, 2.0F} : glm::vec2{6.0F, 2.0F};
 			const glm::vec2 inOpen = aLast ? glm::vec2{6.0F, 2.0F} : glm::vec2{2.0F, 2.0F};
-			EXPECT_TRUE(closure.shutsIn(world::WorldPoint{} + inClosing));
-			EXPECT_FALSE(closure.shutsIn(world::WorldPoint{} + inOpen));
-			EXPECT_TRUE(closure.stands().front().onSide(world::WorldPoint{} + inOpen));
+			EXPECT_TRUE(closure.shutsIn(world::test::origin() + inClosing));
+			EXPECT_FALSE(closure.shutsIn(world::test::origin() + inOpen));
+			EXPECT_TRUE(closure.stands().front().onSide(world::test::origin() + inOpen));
 		}
 	}
 

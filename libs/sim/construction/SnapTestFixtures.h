@@ -89,7 +89,7 @@ namespace construction::snap_test {
 
 	/// The frame at the landing's chunk: the tests' float points are its metres.
 	inline const world::Frame& landingFrame() {
-		static const world::Frame frame = world::Frame::at(world::WorldPoint{});
+		static const world::Frame frame = world::Frame::at(world::test::origin());
 		return frame;
 	}
 

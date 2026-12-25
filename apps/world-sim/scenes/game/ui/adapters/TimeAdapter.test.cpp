@@ -4,6 +4,7 @@
 
 #include <ecs/TestPlanetClock.test.h>
 #include <ecs/World.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include <gtest/gtest.h>
 
@@ -29,11 +30,11 @@ namespace world_sim::adapters {
 					.locator = ecs::testPlanetLocator(),
 				});
 				ASSERT_TRUE(time.advanceToClock(9.0 * ecs::kSimulationSecondsPerGameHour));
-				const TimeData morning = getTimeData(world, world::WorldPoint{});
+				const TimeData morning = getTimeData(world, world::test::origin());
 				EXPECT_LT(morning.sunHourAngleRadians, 0.0F);
 				EXPECT_EQ(morning.phase, ecs::DayPhase::Day);
 				ASSERT_TRUE(time.advanceToClock(15.0 * ecs::kSimulationSecondsPerGameHour));
-				EXPECT_GT(getTimeData(world, world::WorldPoint{}).sunHourAngleRadians, 0.0F);
+				EXPECT_GT(getTimeData(world, world::test::origin()).sunHourAngleRadians, 0.0F);
 			}
 		}
 

@@ -35,7 +35,7 @@ namespace world_sim {
 
 	/// A marker for every colony member holding a mood episode, from its pick to its end, none flashing. Figures' boxes are
 	/// read through `boxes`.
-	[[nodiscard]] std::vector<EpisodeMarker> episodeMarkers(ecs::World& world, worldview::TemplateBoundsCache& boxes);
+	[[nodiscard]] std::vector<EpisodeMarker> episodeMarkers(ecs::World& world, worldview::TemplateBoundsCache& boxes, const world::GroundTurn& ground);
 
 	class EpisodeMarkers {
 	  public:
@@ -46,7 +46,7 @@ namespace world_sim {
 
 		/// The markers at `realSeconds`, any steady clock's seconds: each burst flashes from the first frame that sees it
 		/// begun for kBurstFlashRealSeconds. Figures' boxes are read through `boxes`.
-		[[nodiscard]] std::vector<EpisodeMarker> frame(ecs::World& world, double realSeconds, worldview::TemplateBoundsCache& boxes);
+		[[nodiscard]] std::vector<EpisodeMarker> frame(ecs::World& world, double realSeconds, worldview::TemplateBoundsCache& boxes, const world::GroundTurn& ground);
 
 		/// Draws the markers within the view. `uiScale` is logical px per ui px.
 		void render(

@@ -56,7 +56,7 @@ namespace {
 	// water and obstacles all stand on it.
 	gnav::NavInputPolygon chunkGround(world::ChunkCoordinate coord) {
 		const std::int64_t		side = static_cast<std::int64_t>(world::kChunkSize) * geometry::kMillimetersPerMeter;
-		const geometry::Vec2i64 lo	 = nav::sheetMillimeters(world::WorldPoint(coord, glm::dvec2(0.0)));
+		const geometry::Vec2i64 lo	 = nav::sheetMillimeters(world::WorldPoint::fromCorner(coord));
 		return nav::meshLimit({lo.x + side / 2, lo.y + side / 2}, side * 3 / 4);
 	}
 
@@ -114,7 +114,7 @@ namespace {
 			chunks.setLoadRadius(0);
 			chunks.setUnloadRadius(0);
 			for (const world::ChunkCoordinate coord : spiral(out.start.chunk(), 32)) {
-				chunks.update(world::WorldPoint(coord, glm::dvec2(256.0)));
+				chunks.update(world::WorldPoint::fromCorner(coord, glm::dvec2(256.0)));
 				chunks.finishPendingGeneration();
 				const world::Chunk* chunk = chunks.getChunk(coord);
 				if (chunk == nullptr) {
@@ -135,7 +135,7 @@ namespace {
 	const Region* openRegion() {
 		static const Region region = [] {
 			Region out;
-			out.start = world::WorldPoint(world::test::chunkAt(0, 0), glm::dvec2(256.0));
+			out.start = world::WorldPoint::fromCorner(world::test::chunkAt(0, 0), glm::dvec2(256.0));
 			for (const world::ChunkCoordinate coord : spiral(world::test::chunkAt(0, 0), 32)) {
 				out.chunks.push_back({coord, {chunkGround(coord)}, 0});
 			}
@@ -261,7 +261,7 @@ namespace {
 	// Placed obstacles at the game's density over the chunk holding `centre`.
 	std::vector<gnav::NavInputPolygon> obstaclesOver(world::ChunkCoordinate chunk) {
 		const float						   halfExtents[] = {0.125F + 0.05F, 0.225F + 0.05F, 0.36F + 0.05F};
-		const world::WorldPoint			   origin(chunk, glm::dvec2(0.0));
+		const world::WorldPoint origin = world::WorldPoint::fromCorner(chunk);
 		std::vector<gnav::NavInputPolygon> obstacles;
 		for (float x = 1.0F; x < 511.0F; x += 3.54F) {
 			for (float y = 1.0F; y < 511.0F; y += 3.54F) {

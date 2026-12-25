@@ -28,6 +28,7 @@
 
 #include <gtest/gtest.h>
 #include <ecs/LandingPoints.test.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 using ecs::test::fromLanding;
 using ecs::test::kLanding;
@@ -1113,6 +1114,7 @@ class GoalHierarchyTest : public ::testing::Test {
 		auto& registry = GoalTaskRegistry::Get();
 
 		GoalTask craft;
+		craft.destinationPosition = world::test::origin();
 		craft.type = GoalType::Craft;
 		craft.owner = GoalOwner::CraftingGoalSystem;
 		craft.destinationEntity = station;
@@ -1120,6 +1122,7 @@ class GoalHierarchyTest : public ::testing::Test {
 		uint64_t craftId = registry.createGoal(std::move(craft));
 
 		GoalTask harvest;
+		harvest.destinationPosition = world::test::origin();
 		harvest.type = GoalType::Harvest;
 		harvest.owner = GoalOwner::CraftingGoalSystem;
 		harvest.destinationEntity = station;
@@ -1128,6 +1131,7 @@ class GoalHierarchyTest : public ::testing::Test {
 		uint64_t harvestId = registry.createGoal(std::move(harvest));
 
 		GoalTask haul;
+		haul.destinationPosition = world::test::origin();
 		haul.type = GoalType::Haul;
 		haul.owner = GoalOwner::CraftingGoalSystem;
 		haul.destinationEntity = station;

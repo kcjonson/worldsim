@@ -67,7 +67,7 @@ namespace {
 	std::vector<Picked> drawnAt(world::WorldPoint camera, float zoom, int framebufferScale, std::int32_t columns, std::int32_t rows) {
 		const world::WorldGrid& grid = world::WorldGrid::active();
 		world::WorldCamera		view;
-		view.setCenter(world::WorldPoint(grid.neighbor(camera.chunk(), columns, rows).value(), camera.metersInChunk()));
+		view.setCenter(world::WorldPoint::fromCorner(grid.neighbor(camera.chunk(), columns, rows).value(), camera.metersFromCorner()));
 		view.setZoom(zoom);
 		const assets::RenderFrame frame(view, kViewportWidth, kViewportHeight, kPixelsPerMeter);
 		const assets::DrawBound	  bound = assets::DrawBound::everywhere();
@@ -86,7 +86,7 @@ namespace {
 TEST(ChunkRendererTest, TheSameViewDrawsTheSameChunksAtAnyWholeChunkShift) {
 	// At zoom 3 the view is 80 m by 45 m about the camera: its right edge is 0.4 m into chunk (1, 0) and its bottom edge
 	// 0.3 m into chunk (0, 1), so two chunks show a sliver under a metre wide. Further out the view takes more chunks.
-	const world::WorldPoint camera = world::WorldPoint{} + glm::dvec2(472.4, 489.8);
+	const world::WorldPoint camera = world::test::origin() + glm::dvec2(472.4, 489.8);
 	for (const float zoom : {0.25F, 1.0F, 3.0F}) {
 		for (const int framebufferScale : {1, 2}) {
 			SCOPED_TRACE(testing::Message() << "zoom " << zoom << ", framebuffer x" << framebufferScale);
@@ -136,7 +136,7 @@ TEST(ChunkRendererTest, AViewAstrideTheSeamDrawsTheChunksEitherSide) {
 	// the camera's; the chunk east of the camera's is out of view.
 	const world::WorldGrid::Scope grid{world::test::smallWrappingSheet()};
 	world::WorldCamera			  view;
-	view.setCenter(world::WorldPoint{} + glm::dvec2(10.0, 200.0));
+	view.setCenter(world::test::origin() + glm::dvec2(10.0, 200.0));
 	view.setZoom(1.0F);
 	const assets::RenderFrame frame(view, kViewportWidth, kViewportHeight, kPixelsPerMeter);
 	const std::int32_t		  last = world::WorldGrid::active().columnsAround() - 1;
@@ -160,11 +160,11 @@ TEST(ChunkRendererTest, NoEntityDrawsOnAChunkTheGroundPassLeftOut) {
 	world::ChunkManager			  manager(std::make_unique<world::MockWorldSampler>(12345), world::grove::CanopyCover{}, 1);
 	manager.setLoadRadius(0);
 	manager.setUnloadRadius(0);
-	const world::WorldPoint		 camera = world::WorldPoint{} + glm::dvec2(256.0, 256.0);
+	const world::WorldPoint		 camera = world::test::origin() + glm::dvec2(256.0, 256.0);
 	const world::ChunkCoordinate home = camera.chunk();
 	const std::vector			 held{home};
 	manager.hold(world::HoldKind::Building, held);
-	manager.update(world::WorldPoint{} + glm::dvec2(-100000.0, -100000.0));
+	manager.update(world::test::origin() + glm::dvec2(-100000.0, -100000.0));
 	manager.finishPendingGeneration();
 	manager.markPlaced(home);
 	ASSERT_TRUE(manager.placed(home));

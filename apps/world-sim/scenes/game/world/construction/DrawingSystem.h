@@ -153,7 +153,7 @@ namespace world_sim {
 			std::string reason; // empty unless refused
 		};
 
-		world::Frame									frame{world::ChunkCoordinate{}};
+		world::Frame									frame;
 		std::optional<ToolKind>							tool;
 		float											lengthIncrementMeters = 0.0F; // what Round lengths rounds to at the current zoom
 		construction::FoundationId						modifyTarget = construction::kInvalidFoundation; // Modify only
@@ -1057,7 +1057,7 @@ namespace world_sim {
 
 		DrawingState						   state_ = DrawingState::Idle;
 		ToolKind							   activeTool_ = ToolKind::Foundation;
-		world::Frame						   frame_ = world::Frame::at(world::WorldPoint{});
+		world::Frame						   frame_;
 		std::vector<cedar::Vec2>		   points_;				// placed vertices, frame_ meters
 		cedar::Vec2					   cursor_{0.0F, 0.0F}; // snapped cursor, read only while followingPointer_
 		construction::SnapResult			   lastSnap_;

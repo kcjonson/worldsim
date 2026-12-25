@@ -4,7 +4,6 @@
 
 #include <ecs/World.h>
 #include <ecs/components/Location.h>
-#include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldGrid.h>
 
 #include <cassert>
@@ -215,7 +214,7 @@ namespace world_sim {
 				if (!chunk) {
 					return {.error = devCoordinateText({.anchor = coordinate.anchor}) + " is not a chunk of the world's grid"};
 				}
-				anchor = world::Frame(*chunk).point(glm::dvec2(0.0));
+				anchor = world::WorldPoint::fromCorner(*chunk);
 				break;
 			}
 			case DevAnchor::Kind::LatLon:
@@ -297,7 +296,7 @@ namespace world_sim {
 
 	std::string devPointJson(world::WorldPoint point) {
 		const world::ChunkCoordinate chunk = point.chunk();
-		const glm::dvec2			 inChunk = world::Frame(chunk).metersExact(point);
+		const glm::dvec2			 inChunk = point.metersFromCorner();
 		const glm::dvec2			 fromLanding = devMetersFromLanding(point);
 		return "{\"chunk\":[" + std::to_string(chunk.band()) + "," + std::to_string(chunk.number()) + "],\"inChunk\":[" + jsonNumber(inChunk.x) + "," + jsonNumber(inChunk.y) + "],\"fromLanding\":[" +
 			   doubleText(fromLanding.x) + "," + doubleText(fromLanding.y) + "]}";

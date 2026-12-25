@@ -2,6 +2,7 @@
 
 #include "ColonyClothing.h"
 #include "ColonyMembership.h"
+#include "EntityPosition.h"
 #include "SpawnedThings.h"
 #include "World.h"
 #include "components/Appearance.h"
@@ -83,7 +84,7 @@ namespace ecs {
 		using Take = ActionSystem::SourceTake;
 		const auto	coord = at.chunk();
 		const auto* index = placement.getChunkIndex(coord);
-		const bool	placed = index != nullptr && index->contains(assets::metersInChunk(placement.placedGrid(), coord, at), defName);
+		const bool	placed = index != nullptr && index->contains(placement.placedGrid().metersFromCorner(coord, at), defName);
 
 		EntityID spawned = kInvalidEntity;
 		if (!placed) {
@@ -91,8 +92,7 @@ namespace ecs {
 			// A loose pile is no spawned thing: it is found only through LoosePileIndex, and one missing from it is gone, so
 			// taking a neighbouring pile here would remove it whole for one pickup's pay.
 			forEachSpawnedThing(world, [&](EntityID entity, world::WorldPoint point, const Appearance& appearance) {
-				const glm::vec2 d = world::offset(at, point);
-				if (appearance.defName == defName && d.x * d.x + d.y * d.y <= kSpawnedMatchEps * kSpawnedMatchEps &&
+				if (appearance.defName == defName && metersApart(at, point) <= kSpawnedMatchEps &&
 					std::ranges::find(pendingRemoval, entity) == pendingRemoval.end()) {
 					spawned = entity;
 					return false;

@@ -1,5 +1,6 @@
 #include "world/rendering/WallView.h"
 #include <construction/ConstructionPoints.test.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include "BaseShader.h"
 #include "world/rendering/ColorShades.h"
@@ -2673,8 +2674,8 @@ namespace {
 		const auto furthestPastTheFootprint = [&](const worldview::WallView& wallView) {
 			Box footprint;
 			for (const geometry::OutlineEdge& edge : shape.footprint) {
-				const float x = static_cast<float>(edge.from.x - origin.x) * kMillimetre;
-				const float y = static_cast<float>(edge.from.y - origin.y) * kMillimetre;
+				const float x = static_cast<float>(edge.from.x - shape.origin.x) * kMillimetre;
+				const float y = static_cast<float>(edge.from.y - shape.origin.y) * kMillimetre;
 				footprint.minX = std::min(footprint.minX, x);
 				footprint.minY = std::min(footprint.minY, y);
 				footprint.maxX = std::max(footprint.maxX, x);
@@ -3938,7 +3939,7 @@ namespace {
 			laid.leading = {wall(at(0.0, 0.0), at(5000.0, 0.0), thickness, state)};
 			if (plan == Plan::NarrowU) {
 				const double apart =
-					static_cast<double>(construction::wallGraphShapes(world, construction::piecesInReach(world, world::Frame::at(world::WorldPoint{})), config.walls.taperFraction).front().geometrySegments.front().halfThicknessMm) * 2.0 +
+					static_cast<double>(construction::wallGraphShapes(world, construction::piecesInReach(world, world::Frame::at(world::test::origin())), config.walls.taperFraction).front().geometrySegments.front().halfThicknessMm) * 2.0 +
 					50.0;
 				laid.joining = {wall(at(0.0, 0.0), at(0.0, apart), thickness, state)};
 				laid.trailing = {wall(at(0.0, apart), at(5000.0, apart), thickness, state)};

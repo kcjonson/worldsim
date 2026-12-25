@@ -34,7 +34,7 @@ namespace world {
 
 		/// The chunks a view centred on `center` touches, edges included, and `margin` more on each side.
 		ChunkSpan viewSpanOf(WorldPoint center, glm::dvec2 viewSizeMeters, int32_t margin) {
-			const glm::dvec2 inChunk = center.metersInChunk();
+			const glm::dvec2 inChunk = center.metersFromCorner();
 			const glm::dvec2 half = viewSizeMeters * 0.5;
 			const auto		 chunkMeters = static_cast<double>(kChunkWorldSize);
 			auto			 step = [&](double at) { return static_cast<int32_t>(std::floor(at / chunkMeters)); };
@@ -351,9 +351,8 @@ namespace world {
 			ready.push_back(coord);
 			LOG_DEBUG(
 				Engine,
-				"Loaded chunk (%d, %d) %.1f ms after its request",
-				coord.column(),
-				coord.row(),
+				"Loaded chunk %s %.1f ms after its request",
+				chunkText(coord).c_str(),
 				std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - generation.requested).count()
 			);
 		}

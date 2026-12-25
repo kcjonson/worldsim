@@ -16,6 +16,7 @@
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/TimeSystem.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include <gtest/gtest.h>
 
@@ -27,7 +28,7 @@
 
 namespace {
 
-	const world::WorldPoint kLanding{};
+	const world::WorldPoint kLanding = world::test::earthOrigin();
 
 	class LooseItemTest : public ::testing::Test {
 	  protected:

@@ -28,12 +28,12 @@ using namespace assets;
 namespace {
 	// A point the given metres from the landing.
 	world::WorldPoint at(float x, float y) {
-		return world::WorldPoint{} + glm::vec2{x, y};
+		return world::test::origin() + glm::vec2{x, y};
 	}
 
 	// An entity of `chunk`'s index, in metres from the landing.
 	glm::vec2 metersOf(world::ChunkCoordinate chunk, const PlacedEntity& entity) {
-		return world::offset(world::WorldPoint{}, entity.point(world::WorldGrid::active(), chunk));
+		return world::offset(world::test::origin(), entity.point(world::WorldGrid::active(), chunk));
 	}
 
 	// An entity of `defName` standing at `point`, as the index of the point's chunk holds it.
@@ -57,8 +57,8 @@ ChunkPlacementContext createTestContext(world::ChunkCoordinate coord,
 		return defaultBiome;
 	};
 	ctx.neighborBiome = [defaultBiome](world::ChunkCoordinate, uint16_t, uint16_t) { return defaultBiome; };
-	ctx.isWater = [](glm::dvec2 /*metersInChunk*/) { return false; };
-	ctx.landSurface = [](glm::dvec2 /*metersInChunk*/) { return world::Surface::Grass; };
+	ctx.isWater = [](glm::dvec2 /*metersFromCorner*/) { return false; };
+	ctx.landSurface = [](glm::dvec2 /*metersFromCorner*/) { return world::Surface::Grass; };
 	return ctx;
 }
 
@@ -675,8 +675,8 @@ TEST(PlacementExecutorTests, RiparianFloraSpawnsNearWater) {
 	ctx.getBiome = [](uint16_t, uint16_t) { return world::Biome::BorealForest; };
 	ctx.neighborBiome = [](world::ChunkCoordinate, uint16_t, uint16_t) { return world::Biome::BorealForest; };
 	// A vertical water stripe over x in [250, 253) of the chunk; land (Grass) elsewhere.
-	ctx.isWater = [](glm::dvec2 metersInChunk) { return metersInChunk.x >= 250.0 && metersInChunk.x < 253.0; };
-	ctx.landSurface = [](glm::dvec2 /*metersInChunk*/) { return world::Surface::Grass; };
+	ctx.isWater = [](glm::dvec2 metersFromCorner) { return metersFromCorner.x >= 250.0 && metersFromCorner.x < 253.0; };
+	ctx.landSurface = [](glm::dvec2 /*metersFromCorner*/) { return world::Surface::Grass; };
 
 	auto result = executor.processChunk(ctx);
 	ASSERT_GT(result.entities.size(), 0u) << "near-water flora should appear at the waterline";
@@ -704,10 +704,10 @@ TEST(PlacementExecutorTests, NearSurfaceReadsThePaintedLand) {
 	ctx.worldSeed = 4242;
 	ctx.getBiome = [](uint16_t, uint16_t) { return world::Biome::BorealForest; };
 	ctx.neighborBiome = [](world::ChunkCoordinate, uint16_t, uint16_t) { return world::Biome::BorealForest; };
-	ctx.isWater = [](glm::dvec2 /*metersInChunk*/) { return false; };
+	ctx.isWater = [](glm::dvec2 /*metersFromCorner*/) { return false; };
 	// Mud painted over y in [100, 102.5), off the tile grid; grass elsewhere.
-	ctx.landSurface = [](glm::dvec2 metersInChunk) {
-		return metersInChunk.y >= 100.0 && metersInChunk.y < 102.5 ? world::Surface::Mud : world::Surface::Grass;
+	ctx.landSurface = [](glm::dvec2 metersFromCorner) {
+		return metersFromCorner.y >= 100.0 && metersFromCorner.y < 102.5 ? world::Surface::Mud : world::Surface::Grass;
 	};
 
 	auto result = executor.processChunk(ctx);
@@ -778,7 +778,7 @@ TEST(PlacementExecutorTests, RemovingABakedStaticCallsForItsSubRegionToBeBakedAg
 
 	// Away from the landing's chunk, so the removal's query and the bake are both measured in the chunk's frame.
 	const world::ChunkCoordinate coord = world::test::chunkAt(3, -2);
-	const world::WorldPoint		 corner(coord, glm::dvec2(0.0));
+	const world::WorldPoint corner = world::WorldPoint::fromCorner(coord);
 	const world::WorldPoint		 bush = corner + glm::vec2{70.0F, 10.0F};
 	const world::WorldPoint		 neighbour = corner + glm::vec2{100.0F, 20.0F};
 	const world::WorldPoint		 tree = corner + glm::vec2{10.0F, 10.0F};
@@ -802,9 +802,9 @@ TEST(PlacementExecutorTests, RemovingABakedStaticCallsForItsSubRegionToBeBakedAg
 	triangle.vertices = {{0.0F, 0.0F}, {1.0F, 0.0F}, {0.0F, 1.0F}};
 	triangle.indices = {0, 1, 2};
 	const TemplateLookup lookup = [&](const PlacedEntity&) { return &triangle; };
-	const int			 bushRegion = subChunkIndexOf(metersInChunk(world::WorldGrid::active(), coord, bush));
-	ASSERT_EQ(subChunkIndexOf(metersInChunk(world::WorldGrid::active(), coord, neighbour)), bushRegion);
-	ASSERT_NE(subChunkIndexOf(metersInChunk(world::WorldGrid::active(), coord, tree)), bushRegion);
+	const int			 bushRegion = subChunkIndexOf(world::WorldGrid::active().metersFromCorner(coord, bush));
+	ASSERT_EQ(subChunkIndexOf(world::WorldGrid::active().metersFromCorner(coord, neighbour)), bushRegion);
+	ASSERT_NE(subChunkIndexOf(world::WorldGrid::active().metersFromCorner(coord, tree)), bushRegion);
 	EXPECT_EQ(bakeSubChunkEntities(*executor.getChunkIndex(coord), bushRegion, lookup).floraMesh.entityCount, 3U);
 
 	ASSERT_TRUE(executor.removeEntity(coord, tree, "Oak"));
@@ -905,8 +905,8 @@ namespace {
 		ctx.neighborBiome = [](world::ChunkCoordinate, uint16_t localX, uint16_t /*localY*/) {
 			return localX < 300 ? world::Biome::TemperateDeciduousForest : world::Biome::TemperateGrassland;
 		};
-		ctx.isWater = [](glm::dvec2 metersInChunk) { return metersInChunk.y >= 200.0 && metersInChunk.y < 206.0; };
-		ctx.landSurface = [](glm::dvec2 /*metersInChunk*/) { return world::Surface::Grass; };
+		ctx.isWater = [](glm::dvec2 metersFromCorner) { return metersFromCorner.y >= 200.0 && metersFromCorner.y < 206.0; };
+		ctx.landSurface = [](glm::dvec2 /*metersFromCorner*/) { return world::Surface::Grass; };
 		return ctx;
 	}
 
@@ -987,7 +987,7 @@ TEST(PlacementExecutorTests, AVetoedCandidateMovesNoOtherCandidatesDraws) {
 	const std::vector<PlacedEntity> dry = executor.computeChunkEntities(createTestContext(coord, 4242)).entities;
 	// Bands of water 8 m wide every 32 m: a uniform candidate's tile and its spot share their whole metre
 	ChunkPlacementContext wet = createTestContext(coord, 4242);
-	wet.isWater = [](glm::dvec2 metersInChunk) { return std::fmod(std::floor(metersInChunk.x), 32.0) < 8.0; };
+	wet.isWater = [](glm::dvec2 metersFromCorner) { return std::fmod(std::floor(metersFromCorner.x), 32.0) < 8.0; };
 	const std::vector<PlacedEntity> wetEntities = executor.computeChunkEntities(wet).entities;
 
 	std::vector<PlacedEntity> expected;
@@ -1376,8 +1376,8 @@ TEST(PlacementExecutorTests, FarOnAWrappingSheetTraitsComeFromTheTreesOwnPoints)
 	ctx.neighborBiome = [](world::ChunkCoordinate, uint16_t localX, uint16_t localY) {
 		return localX < 128 && localY < 128 ? world::Biome::TemperateDeciduousForest : world::Biome::TemperateGrassland;
 	};
-	ctx.isWater = [](glm::dvec2 /*metersInChunk*/) { return false; };
-	ctx.landSurface = [](glm::dvec2 /*metersInChunk*/) { return world::Surface::Grass; };
+	ctx.isWater = [](glm::dvec2 /*metersFromCorner*/) { return false; };
+	ctx.landSurface = [](glm::dvec2 /*metersFromCorner*/) { return world::Surface::Grass; };
 	const auto result = executor.processChunk(ctx);
 
 	struct Block {

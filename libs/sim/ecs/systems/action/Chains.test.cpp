@@ -3741,12 +3741,14 @@ namespace ecs::test {
 		site.type = GoalType::Build;
 		site.owner = GoalOwner::ConstructionGoalSystem;
 		site.destinationEntity = kInvalidEntity;
+		site.destinationPosition = kLanding;
 		const uint64_t	  umbrella = GoalTaskRegistry::Get().createGoal(site);
 		const ChainTarget bush = remember(colonist, {0.5F, 0.0F}, "StickBush", assets::CapabilityType::Harvestable);
 		GoalTask		  mark;
 		mark.type = GoalType::Marked;
 		mark.owner = GoalOwner::MarkRegistry;
 		mark.parentGoalId = umbrella;
+		mark.destinationPosition = bush.position;
 		mark.marked = MarkedThing{.key = *bush.thing(), .region = rectangleFootprint({-2.0F, -2.0F}, {2.0F, 2.0F})};
 		const uint64_t markGoal = GoalTaskRegistry::Get().createGoal(mark);
 		ASSERT_TRUE(startChainAt(colonist, "cut_marked", 0, {}, {.source = bush, .goal = {.goalId = markGoal, .rootGoalId = umbrella}}));

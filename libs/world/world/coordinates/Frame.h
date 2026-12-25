@@ -1,6 +1,6 @@
 #pragma once
 
-// A flat patch of a sheet around one anchor chunk, where ordinary flat maths is valid.
+// A flat patch of the ground round the place it stands at, where ordinary flat maths is valid.
 // docs/technical/world-coordinates.md section 4 is the design.
 
 #include "world/chunk/ChunkCoordinate.h"
@@ -18,8 +18,14 @@ namespace world {
 
 	class Frame {
 	  public:
-		explicit Frame(ChunkCoordinate anchor);
-		static Frame at(WorldPoint subject);
+		// Stands nowhere and reaches nothing, until another is put in its place.
+		Frame() = default;
+		// A chunk's own, standing at its middle.
+		explicit Frame(ChunkCoordinate chunk);
+		// Standing at a place, to the millimetre.
+		static Frame at(WorldPoint place);
+		// Standing at a chunk's north-west corner, where the ground measures what it keeps in a chunk from.
+		static Frame atCorner(ChunkCoordinate chunk);
 
 		bool reaches(WorldPoint point) const;
 
@@ -39,7 +45,7 @@ namespace world {
 	  private:
 		WorldPoint::Nanometers fromAnchor(WorldPoint point) const;
 
-		WorldPoint	 anchor;
+		WorldPoint	 anchor; // on the millimetre lattice, so that every frame's millimetres are the same ones
 		std::int64_t reachNanometers = 0;
 	};
 

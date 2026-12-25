@@ -46,6 +46,7 @@
 #include <vision/SightPoints.h>
 #include <ecs/TestPlanetClock.test.h>
 #include <ecs/LandingPoints.test.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 using ecs::test::fromLanding;
 using ecs::test::kLanding;
@@ -493,7 +494,7 @@ TEST(PlayerVisibilitySystem, DrawnVisibleInSeenInSweptPastADoorway) {
 			for (std::size_t i = 0; i < drawn->size() && deep; ++i) {
 				deep = !geometry::withinDistanceOfSegment(point, (*drawn)[i], (*drawn)[(i + 1) % drawn->size()], geometry::nav::kSeenCoverToleranceMm + 1);
 			}
-			ASSERT_TRUE(!deep || colony.visibility.isSeen(nav::sheetPoint(world::WorldPoint{}.sheet(), point))) << "frame " << frame << ": drawn visible but not seen at (" << point.x << ", " << point.y << ")";
+			ASSERT_TRUE(!deep || colony.visibility.isSeen(nav::sheetPoint(world::Sheet::Main, point))) << "frame " << frame << ": drawn visible but not seen at (" << point.x << ", " << point.y << ")";
 		}
 		for (int sample = 0; sample < 12; ++sample) {
 			const float		offsetX = unit(random);
@@ -774,7 +775,7 @@ TEST(PlayerVisibilitySystem, SeenEdgePastAShadowIsSweptNotStepped) {
 			continue;
 		}
 		++sweptPoints;
-		if (!colony.visibility.isSeen(nav::sheetPoint(world::WorldPoint{}.sheet(), point))) {
+		if (!colony.visibility.isSeen(nav::sheetPoint(world::Sheet::Main, point))) {
 			++missing;
 			ADD_FAILURE() << "(" << point.x << ", " << point.y << ") was in sight but is not seen";
 		}

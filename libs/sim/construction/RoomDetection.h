@@ -27,7 +27,7 @@ namespace construction {
 	// is the outline of a free-standing wall group inside the room (a room in a
 	// room), attached to the innermost room around it only.
 	struct RoomFace {
-		world::Frame	 frame = world::Frame::at(world::WorldPoint{}); // its structure's: the ring, holes, and point are in it
+		world::Frame	 frame; // its structure's: the ring, holes, and point are in it
 		float			 area = 0.0f;				// m^2 net of holes (for display)
 		geometry::Int128 areaDoubled;				// exact 2x net area in mm^2 (>= 0 for bounded faces);
 													// the deterministic key for identity tiebreaks

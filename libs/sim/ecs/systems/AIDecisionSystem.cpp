@@ -368,31 +368,31 @@ namespace ecs {
 		if (waypoints.size() < 2) {
 			return waypoints;
 		}
-		// Measured in a frame at him: the leg ahead is metres away, whatever the coordinates.
+		// Measured from him throughout: the leg ahead is metres away, whatever the coordinates.
 		constexpr float kJoinMarginMeters = 1.0F;
 		constexpr float kOnLegMeters	  = 0.01F;
-		const float		reach			  = glm::length(world::offset(at, waypoints.front())) + kJoinMarginMeters;
+		const float		reach			  = metersApart(at, waypoints.front()) + kJoinMarginMeters;
 		std::size_t		leg				  = 0;
-		glm::vec2		joinAt			  = world::offset(at, waypoints.front());
+		glm::dvec2		joinAt			  = world::offsetExact(at, waypoints.front());
 		float			nearest			  = std::numeric_limits<float>::max();
 		float			along			  = 0.0F;
 		for (std::size_t i = 0; i + 1 < waypoints.size() && along <= reach; ++i) {
-			const glm::vec2 start = world::offset(at, waypoints[i]);
-			const glm::vec2 d	  = world::offset(waypoints[i], waypoints[i + 1]);
-			const float		len2  = glm::dot(d, d);
-			const float		t	  = len2 > 0.0F ? std::clamp(glm::dot(-start, d) / len2, 0.0F, 1.0F) : 0.0F;
-			const glm::vec2 p	  = start + d * t;
-			const float		off	  = glm::length(p);
+			const glm::dvec2 start	 = world::offsetExact(at, waypoints[i]);
+			const glm::dvec2 step	 = world::offsetExact(at, waypoints[i + 1]) - start;
+			const double	 squared = glm::dot(step, step);
+			const double	 share	 = squared > 0.0 ? std::clamp(-glm::dot(start, step) / squared, 0.0, 1.0) : 0.0;
+			const glm::dvec2 point	 = start + step * share;
+			const float		 off	 = static_cast<float>(glm::length(point));
 			if (off <= nearest) {
 				nearest = off;
 				leg		= i;
-				joinAt	= p;
+				joinAt	= point;
 			}
-			along += std::sqrt(len2);
+			along += metersApart(waypoints[i], waypoints[i + 1]);
 		}
 		// [at, joinAt, end of the leg, ...]: joinAt is dropped when he stands on it or it is the leg's end.
 		waypoints.erase(waypoints.begin(), waypoints.begin() + static_cast<std::ptrdiff_t>(leg + 1));
-		if (nearest > kOnLegMeters && glm::distance(joinAt, world::offset(at, waypoints.front())) > kOnLegMeters) {
+		if (nearest > kOnLegMeters && glm::distance(joinAt, world::offsetExact(at, waypoints.front())) > static_cast<double>(kOnLegMeters)) {
 			waypoints.insert(waypoints.begin(), at + joinAt);
 		}
 		waypoints.insert(waypoints.begin(), at);

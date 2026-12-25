@@ -3,6 +3,7 @@
 #include <assets/AssetRegistry.h>
 #include <assets/RecipeRegistry.h>
 #include <ecs/World.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include <gtest/gtest.h>
 
@@ -17,7 +18,7 @@ TEST(EntityInfoModelTest, TheEndOfASelectionHidesThePanelOnce) {
 	};
 	EXPECT_EQ(refresh(world_sim::NoSelection{}), EntityInfoModel::UpdateType::None);
 	EXPECT_EQ(
-		refresh(world_sim::WorldEntitySelection{.defName = "Test_InfoModelTree", .point = world::WorldPoint{}}), EntityInfoModel::UpdateType::Show
+		refresh(world_sim::WorldEntitySelection{.defName = "Test_InfoModelTree", .point = world::test::origin()}), EntityInfoModel::UpdateType::Show
 	);
 	EXPECT_TRUE(model.isVisible());
 	EXPECT_EQ(refresh(world_sim::NoSelection{}), EntityInfoModel::UpdateType::Hide);

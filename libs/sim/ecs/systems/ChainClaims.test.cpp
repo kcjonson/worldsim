@@ -98,6 +98,7 @@
 #include <utility>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 using ecs::test::fromLanding;
 using ecs::test::kLanding;
@@ -8511,7 +8512,7 @@ namespace ecs::test {
 		const std::uint64_t asked = nav->routeStats().requests;
 		for (int tick = 0; tick < 50; ++tick) {
 			world->update(kTick);
-			EXPECT_NE(world::offset(kLanding, getTask(colonist)->workTarget()), inTheGap) << "tick " << tick;
+			EXPECT_NE(getTask(colonist)->workTarget(), kLanding + inTheGap) << "tick " << tick;
 		}
 		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 5U);
 		EXPECT_LE(nav->routeStats().requests - asked, 10U) << "routes asked for food he cannot stand beside";
@@ -8525,6 +8526,7 @@ namespace ecs::test {
 		const world::WorldPoint at = kLanding + glm::vec2{2.0F, 2.0F};
 		const uint64_t		  markGoal = marks.mark({0}, woodId, at, 0.0).goalId;
 		GoalTask			  build;
+		build.destinationPosition = world::test::origin();
 		build.type = GoalType::Build;
 		build.owner = GoalOwner::ConstructionGoalSystem;
 		const uint64_t umbrella = GoalTaskRegistry::Get().createGoal(std::move(build));
@@ -8569,6 +8571,7 @@ namespace ecs::test {
 		GoalTaskRegistry& goals = GoalTaskRegistry::Get();
 		const auto		  goal = [&goals](GoalType type, std::optional<uint64_t> parent) {
 			   GoalTask made;
+			made.destinationPosition = world::test::origin();
 			made.type = type;
 			made.owner = GoalOwner::ConstructionGoalSystem;
 			made.parentGoalId = parent;

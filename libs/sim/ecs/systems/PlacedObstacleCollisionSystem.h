@@ -10,7 +10,7 @@
 // the navmesh boundary so it never fights the path.
 //
 // THE BOUNDARY: the very ring the nav mesh cuts for the obstacle, nav::placedObstacleOutline, moved into
-// the frame at the agent's chunk, in integer mm. Every collider shape comes through it the same way (the registry's shape in the def's
+// the frame at the agent, in integer mm. Every collider shape comes through it the same way (the registry's shape in the def's
 // pivot frame, put in the world by assets::InstanceTransform): a Rect is its four corners padded by
 // kPlacedObstaclePadMm in local space before scale, a Polygon its points as authored, convex or
 // concave. The push is the agent CENTER against that ring, at clearance 0; AgentRadius (0.3 m) is

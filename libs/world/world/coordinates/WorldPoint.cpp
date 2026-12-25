@@ -15,6 +15,7 @@ namespace world {
 
 		constexpr int			kSheetShift = 62;
 		constexpr std::uint64_t kDistanceMask = (std::uint64_t{1} << kSheetShift) - 1;
+		constexpr std::uint64_t kNowhere = std::uint64_t{3} << kSheetShift; // a sheet there isn't
 
 		std::int64_t packSheetIntoY(Sheet sheet, std::int64_t yNanometers) {
 			const std::uint64_t sheetBits = static_cast<std::uint64_t>(sheet) << kSheetShift;
@@ -29,26 +30,23 @@ namespace world {
 
 	} // namespace
 
-	WorldPoint::WorldPoint() = default;
+	WorldPoint::WorldPoint()
+		: yNanometers(static_cast<std::int64_t>(kNowhere)) {}
 
-	WorldPoint::WorldPoint(ChunkCoordinate chunk, glm::dvec2 metersInChunk)
-		: WorldPoint(onSheet(
-			  chunk.sheet(),
-			  {
-				  .x = chunk.column() * kPerChunk + fromMeters(metersInChunk.x),
-				  .y = chunk.row() * kPerChunk + fromMeters(metersInChunk.y),
-			  }
-		  )) {}
+	WorldPoint WorldPoint::fromCorner(ChunkCoordinate chunk, glm::dvec2 meters) {
+		return fromCorner(WorldGrid::active(), chunk, meters);
+	}
 
-	WorldPoint::WorldPoint(const WorldGrid& grid, ChunkCoordinate chunk, glm::dvec2 metersInChunk)
-		: WorldPoint(onSheet(
-			  grid,
-			  chunk.sheet(),
-			  {
-				  .x = chunk.column() * kPerChunk + fromMeters(metersInChunk.x),
-				  .y = chunk.row() * kPerChunk + fromMeters(metersInChunk.y),
-			  }
-		  )) {}
+	WorldPoint WorldPoint::fromCorner(const WorldGrid& grid, ChunkCoordinate chunk, glm::dvec2 meters) {
+		return onSheet(
+			grid,
+			chunk.sheet(),
+			{
+				.x = chunk.column() * kPerChunk + fromMeters(meters.x),
+				.y = chunk.row() * kPerChunk + fromMeters(meters.y),
+			}
+		);
+	}
 
 	WorldPoint WorldPoint::fromMillimeters(Sheet sheet, geometry::Vec2i64 sheetMillimeters) {
 		constexpr std::int64_t kMillimeterLimit = kEncodingLimit / kPerMillimeter;
@@ -75,6 +73,7 @@ namespace world {
 	}
 
 	WorldPoint::Nanometers WorldPoint::difference(const WorldGrid& grid, WorldPoint from, WorldPoint to) {
+		assert(from.isSomewhere() && to.isSomewhere() && "a point that is nowhere was measured");
 		assert(from.sheet() == to.sheet() && "crossing sheets needs WorldGrid::across, which arrives with the caps");
 		const Nanometers  start = from.nanometers();
 		const Nanometers  end = to.nanometers();
@@ -101,21 +100,31 @@ namespace world {
 		return onSheet(sheet(), {.x = place.x + step.x, .y = place.y + step.y});
 	}
 
+	bool WorldPoint::isSomewhere() const {
+		return static_cast<std::uint64_t>(yNanometers) != kNowhere;
+	}
+
 	Sheet WorldPoint::sheet() const {
+		if (!isSomewhere()) {
+			return Sheet::Main;
+		}
 		return static_cast<Sheet>(static_cast<std::uint64_t>(yNanometers) >> kSheetShift);
 	}
 
 	ChunkCoordinate WorldPoint::chunk() const {
+		assert(isSomewhere() && "nowhere is in no chunk");
 		const Nanometers place = nanometers();
 		return {sheet(), static_cast<std::int32_t>(floorDivide(place.x, kPerChunk)), static_cast<std::int32_t>(floorDivide(place.y, kPerChunk))};
 	}
 
-	glm::dvec2 WorldPoint::metersInChunk() const {
+	glm::dvec2 WorldPoint::metersFromCorner() const {
+		assert(isSomewhere() && "nowhere is in no chunk");
 		const Nanometers place = nanometers();
 		return {toMeters(floorModulo(place.x, kPerChunk)), toMeters(floorModulo(place.y, kPerChunk))};
 	}
 
 	geometry::Vec2i64 WorldPoint::millimeters() const {
+		assert(isSomewhere() && "nowhere has no millimetres");
 		const Nanometers  place = nanometers();
 		const SheetExtent extent = WorldGrid::active().extent(sheet());
 		// x is reduced in nanometres, and one within half a millimetre below the width rounds up onto it: reduced
@@ -144,11 +153,18 @@ namespace world {
 		return std::sqrt(gap.x * gap.x + gap.y * gap.y);
 	}
 
+	glm::dvec2 directionTo(WorldPoint from, WorldPoint to) {
+		const glm::dvec2 gap = offsetExact(from, to);
+		const double	 meters = std::hypot(gap.x, gap.y);
+		return meters > 0.0 ? gap / meters : glm::dvec2(0.0);
+	}
+
 	WorldPoint operator+(WorldPoint point, glm::vec2 offsetMeters) {
 		return point + glm::dvec2(offsetMeters);
 	}
 
 	WorldPoint operator+(WorldPoint point, glm::dvec2 offsetMeters) {
+		assert(point.isSomewhere() && "a point that is nowhere was measured");
 		if (!std::isfinite(offsetMeters.x) || !std::isfinite(offsetMeters.y)) {
 			assert(false && "a non-finite offset added to a world point");
 			return point;

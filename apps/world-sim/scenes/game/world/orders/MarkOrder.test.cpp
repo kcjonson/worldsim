@@ -207,7 +207,7 @@ namespace world_sim {
 		EXPECT_EQ(hunted->position, deerAt);
 		EXPECT_FALSE(buttonFor(selected, unseen).has_value()) << "never seen since its mark, it has no held badge to cancel by";
 
-		sightings.update(world, marks, {}, boxes);
+		sightings.update(world, marks, {}, boxes, {});
 		const std::optional<MarkButton> cancel = buttonFor(selected, unseen);
 		ASSERT_TRUE(cancel.has_value());
 		EXPECT_EQ(cancel->label, "Cancel hunt");

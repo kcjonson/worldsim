@@ -9,6 +9,7 @@
 #include <assets/ConstructionRegistry.h>
 #include <cedar/backend/NullBackend.h>
 #include <cedar/primitives/Primitives.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 #include <test-support/RepoRoot.h>
 #include <test-support/TempFolder.h>
 
@@ -37,7 +38,7 @@ namespace {
 	constexpr int	kViewportHeight = 600;
 	constexpr float kPixelsPerMeter = 8.0F;
 
-	const world::WorldPoint kLanding{};
+	const world::WorldPoint kLanding = world::test::earthOrigin();
 
 	// A square room with its low corner at `corner`, in millimetres from `place`.
 	RoomRecord squareRoom(std::uint64_t roomId, geometry::Vec2i64 corner, std::int64_t side, world::WorldPoint place = kLanding) {
@@ -127,7 +128,7 @@ namespace {
 
 TEST_F(RoomShadeRendererTest, ARoomIsSubmittedOnceAtTheConfiguredStrengthLessItsHoles) {
 	// At the landing and some 10,000 km from the origin, where float metres along x hold no fraction.
-	const world::WorldPoint farAway(world::ChunkCoordinate(world::Sheet::Main, 19000, -4000), glm::dvec2(0.0));
+	const world::WorldPoint farAway = world::WorldPoint::fromCorner(world::ChunkCoordinate(world::Sheet::Main, 19000, -4000));
 	for (const world::WorldPoint& place : {kLanding, farAway}) {
 		camera.setCenter(place + glm::vec2(5.0F, 5.0F));
 		constexpr geometry::Vec2i64 kLow{137, 263};

@@ -1,7 +1,5 @@
 #include "Buildings.h"
 
-#include <utils/WorldHash.h>
-
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 
@@ -13,8 +11,7 @@
 namespace worldview {
 
 	namespace {
-		constexpr double kCellMeters = 8.0; // a house or two each: a frame asks some hundreds of times
-		constexpr auto	 kCellsAcross = static_cast<std::int32_t>(static_cast<double>(world::kChunkWorldSize) / kCellMeters);
+		constexpr world::CellSize kCell = *world::CellSize::fromMillimeters(8'000); // a house or two each: a frame asks some hundreds of times
 		constexpr double kTouchMeters = static_cast<double>(construction::kFoundationTouchToleranceMm) * 0.001;
 
 		double distanceToEdge(glm::dvec2 place, glm::dvec2 from, glm::dvec2 to) {
@@ -44,10 +41,6 @@ namespace worldview {
 			std::vector<std::size_t> parents;
 		};
 	} // namespace
-
-	std::size_t Buildings::Cell::Hash::operator()(const Cell& cell) const noexcept {
-		return static_cast<std::size_t>(foundation::hashCombine(std::hash<world::ChunkCoordinate>{}(cell.chunk), static_cast<std::uint64_t>(cell.inChunk)));
-	}
 
 	double Buildings::Shape::distance(world::WorldPoint place) const {
 		constexpr double kFar = std::numeric_limits<double>::max();
@@ -86,29 +79,12 @@ namespace worldview {
 		return shape;
 	}
 
-	Buildings::Cell Buildings::cellOf(world::WorldPoint place) {
-		const glm::ivec2 cell(glm::floor(place.metersInChunk() / kCellMeters));
-		return {.chunk = place.chunk(), .inChunk = cell.y * kCellsAcross + cell.x};
-	}
-
 	void Buildings::file(std::size_t shape) {
 		const Shape&	 filed = shapes[shape];
 		const glm::dvec2 low = filed.low - kEdgeMeters;
 		const glm::dvec2 high = filed.high + kEdgeMeters;
-		// Steps of a cell from the low corner, and the far edge: every cell the box is in.
-		for (double south = low.y;; south = std::min(south + kCellMeters, high.y)) {
-			for (double east = low.x;; east = std::min(east + kCellMeters, high.x)) {
-				std::vector<std::size_t>& near = shapesNear[cellOf(filed.from + glm::dvec2(east, south))];
-				if (near.empty() || near.back() != shape) {
-					near.push_back(shape);
-				}
-				if (east >= high.x) {
-					break;
-				}
-			}
-			if (south >= high.y) {
-				break;
-			}
+		for (const world::WorldCell& cell : world::WorldGrid::active().cellsCovering(filed.from + low, high - low, kCell)) {
+			shapesNear[cell].push_back(shape);
 		}
 	}
 
@@ -216,7 +192,7 @@ namespace worldview {
 	}
 
 	const Buildings::Shape* Buildings::nearest(world::WorldPoint place, double& away) const {
-		const auto near = shapesNear.find(cellOf(place));
+		const auto near = shapesNear.find(world::WorldGrid::active().cell(place, kCell));
 		if (near == shapesNear.end()) {
 			return nullptr;
 		}

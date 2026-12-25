@@ -42,11 +42,12 @@
 #include <world/camera/WorldCamera.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/SyntheticWorldSampler.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 namespace {
 
 	// Places in these tests are metres from the landing.
-	const world::WorldPoint kLanding{};
+	const world::WorldPoint kLanding = world::test::earthOrigin();
 
 	constexpr const char* kMoverDefName = "Test_RenderedMover";
 
@@ -475,11 +476,11 @@ namespace {
 // benches, one selected, and camera moved by whole chunks, out to about 10,000 km, hand cedar the same draws, measured
 // from a chunk next to the camera's so the dynamic origin isn't the anchor; and the outline's keys equal its owner's.
 TEST_F(DynamicEntityTranslationTest, TheSameThingsHandCedarTheSameDrawsAtAnyWholeChunkShift) {
-	const world::WorldPoint					 camera = world::WorldPoint{} + glm::dvec2(507.5, 3.25);
+	const world::WorldPoint					 camera = world::test::origin() + glm::dvec2(507.5, 3.25);
 	const std::array<glm::dvec2, 3>			 around{glm::dvec2(2.0, 1.0), glm::dvec2(9.75, -6.5), glm::dvec2(-0.003, 4.004)};
 	const auto drawnAt = [&](std::int32_t columns, std::int32_t rows) {
 		const auto shifted = [&](world::WorldPoint point) {
-			return world::WorldPoint(world::ChunkCoordinate(world::Sheet::Main, point.chunk().column() + columns, point.chunk().row() + rows), point.metersInChunk());
+			return world::WorldPoint::fromCorner(world::ChunkCoordinate(world::Sheet::Main, point.chunk().column() + columns, point.chunk().row() + rows), point.metersFromCorner());
 		};
 		ecs::World							  things;
 		things.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());

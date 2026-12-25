@@ -28,7 +28,7 @@ class ChunkCoordinate {
 **2. World Coordinates** (2D, exact):
 ```cpp
 class WorldPoint;  // a sheet and whole nanometres on it
-// Example: WorldPoint{} + glm::dvec2(2560.0, -1536.0) is 2.56 km east and 1.536 km north of the sheet's zero
+// Example: WorldPoint::fromCorner(chunk, glm::dvec2(100.0, 40.0)) is 100 m east and 40 m south of the chunk's north-west corner
 ```
 
 **3. Spherical Coordinates** (3D surface, lat/lon):
@@ -50,7 +50,7 @@ constexpr float kTileSize = 1.0f;      // Meters per tile
 constexpr std::int64_t kChunkMillimeters = std::int64_t{kChunkSize} * 1000;  // 512 m
 
 // A chunk's north-west corner, exact.
-WorldPoint corner = WorldPoint(chunk, glm::dvec2(0.0));
+WorldPoint corner = WorldPoint::fromCorner(chunk);
 
 // The chunk a point is in, the one the chunk manager holds it in: the column wrapped on a sheet that wraps.
 ChunkCoordinate chunk = point.chunk();

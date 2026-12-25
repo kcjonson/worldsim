@@ -173,7 +173,7 @@ TEST(TerrainPolygonQueryTest, AChunkHoldsItsWaterTheSameWhereverItLies) {
 		ASSERT_EQ(stored.barTiles.originY, built.barTiles.originY) << label;
 
 		const TerrainPolygonQuery query(stored);
-		const Frame				  frame(chunk);
+		const Frame				  frame = Frame::atCorner(chunk);
 		for (const Vec2i64& sample : samples) {
 			// Under a millimetre off the lattice point, as a mover stands, so the point rounds to the sample.
 			const glm::dvec2 meters{static_cast<double>(sample.x) / 1000.0 + 0.0004, static_cast<double>(sample.y) / 1000.0 - 0.0003};

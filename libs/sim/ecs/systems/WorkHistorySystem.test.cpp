@@ -48,6 +48,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 namespace ecs::test {
 
@@ -864,6 +865,7 @@ namespace ecs::test {
 			world.getComponent<SourceReachMemo>(ann)->recordVerdict(bush, {}, 0);
 			// A wall to come down once its door has.
 			GoalTask wall;
+			wall.destinationPosition = world::test::origin();
 			wall.type = GoalType::Deconstruct;
 			wall.owner = GoalOwner::ConstructionGoalSystem;
 			wall.destinationEntity = world.createEntity();

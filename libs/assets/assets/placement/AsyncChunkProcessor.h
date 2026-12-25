@@ -64,13 +64,13 @@ namespace assets {
 			};
 			// The rings are millimetres in the chunk's frame: the spot to the nanometre, then the nearest millimetre, as
 			// Frame::millimeters takes a point
-			placementContext.isWater = [this](glm::dvec2 metersInChunk) {
+			placementContext.isWater = [this](glm::dvec2 metersFromCorner) {
 				using world::nanometers::fromMeters;
 				using world::nanometers::toMillimeters;
-				return water.isInsideWater({toMillimeters(fromMeters(metersInChunk.x)), toMillimeters(fromMeters(metersInChunk.y))});
+				return water.isInsideWater({toMillimeters(fromMeters(metersFromCorner.x)), toMillimeters(fromMeters(metersFromCorner.y))});
 			};
-			placementContext.landSurface = [this](glm::dvec2 metersInChunk) {
-				const world::WorldPoint point(chunk.worldGrid(), chunk.coordinate(), metersInChunk);
+			placementContext.landSurface = [this](glm::dvec2 metersFromCorner) {
+				const world::WorldPoint point = world::WorldPoint::fromCorner(chunk.worldGrid(), chunk.coordinate(), metersFromCorner);
 				return world::evaluateSurfaceField(land, chunk.renderTileAt(point), landParams, landLattices).surface;
 			};
 		}

@@ -935,23 +935,17 @@ namespace ecs {
 		job.ms		 = msSince(start);
 	}
 
-	// Chunk first, then the point inside the chunk, which is exact.
 	bool NavigationSystem::ObstacleKey::operator<(const ObstacleKey& o) const {
-		if (chunk != o.chunk) {
-			return chunk < o.chunk;
-		}
-		const glm::dvec2 here  = point.metersInChunk();
-		const glm::dvec2 there = o.point.metersInChunk();
-		return std::tie(here.x, here.y, defName, entity, ring) < std::tie(there.x, there.y, o.defName, o.entity, o.ring);
+		return std::tie(point, defName, entity, ring) < std::tie(o.point, o.defName, o.entity, o.ring);
 	}
 
 	bool NavigationSystem::ObstacleKey::sameObstacle(const ObstacleKey& other) const {
-		return chunk == other.chunk && point == other.point && defName == other.defName && entity == other.entity;
+		return point == other.point && defName == other.defName && entity == other.entity;
 	}
 
 	NavigationSystem::ObstacleKey NavigationSystem::colliderEntityKey(const ColliderEntityIndex::Entry& entry, std::uint32_t ring) {
 		const world::WorldPoint at = entry.point;
-		return {at.chunk(), at, entry.placed.defName, entry.entity, ring};
+		return {at, entry.placed.defName, entry.entity, ring};
 	}
 
 	std::map<NavigationSystem::ObstacleKey, NavigationSystem::RingId>::const_iterator
@@ -998,7 +992,6 @@ namespace ecs {
 		return circumradius + footprintReachMeters() + static_cast<float>(kLimitRetakeStepMm) / static_cast<float>(geometry::kMillimetersPerMeter);
 	}
 
-	// Read as offsets from the served limit's centre.
 	world::WorldPoint NavigationSystem::stepWithinSight(EntityID mover, world::WorldPoint from, world::WorldPoint to) const {
 		const auto disc = moverDiscs.find(mover);
 		if (disc == moverDiscs.end() && world != nullptr && world->hasComponent<WildAnimal>(mover)) {
@@ -1007,9 +1000,8 @@ namespace ecs {
 				if (!entry.second.served.has_value()) {
 					return false;
 				}
-				const glm::vec2 out = world::offset(entry.second.served->centre, to);
 				const float reach = static_cast<float>(entry.second.served->rangeMm) / static_cast<float>(geometry::kMillimetersPerMeter);
-				return glm::dot(out, out) <= reach * reach;
+				return metersApart(entry.second.served->centre, to) <= reach;
 			});
 			return held ? to : from;
 		}
@@ -1019,22 +1011,21 @@ namespace ecs {
 		const world::WorldPoint& centre = disc->second.served->centre;
 		const float reach = static_cast<float>(std::max<std::int64_t>(0, disc->second.served->rangeMm - disc->second.sightMm)) /
 							static_cast<float>(geometry::kMillimetersPerMeter);
-		const glm::vec2 out	 = world::offset(centre, to);
-		const float		outD = glm::dot(out, out);
-		if (outD <= reach * reach) {
+		const float toMeters = metersApart(centre, to);
+		if (toMeters <= reach) {
 			return to;
 		}
-		const glm::vec2 in	= world::offset(centre, from);
-		const float		inD = glm::dot(in, in);
-		if (inD >= reach * reach) {
-			return outD <= inD ? to : from;
+		const float fromMeters = metersApart(centre, from);
+		if (fromMeters >= reach) {
+			return toMeters <= fromMeters ? to : from;
 		}
-		// Where from + t (to - from) meets the circle, t in (0, 1).
-		const glm::vec2 d	 = world::offset(from, to);
-		const float		a	 = glm::dot(d, d);
-		const float		half = glm::dot(in, d);
-		const float		t	 = (-half + std::sqrt(half * half - a * (inD - reach * reach))) / a;
-		return from + d * t;
+		// Where the step meets the circle, a share in (0, 1) of the way along it.
+		const glm::dvec2 step	= world::offsetExact(from, to);
+		const glm::dvec2 inward = world::offsetExact(from, centre);
+		const double	 length = glm::dot(step, step);
+		const double	 along	= glm::dot(inward, step);
+		const double	 beyond = glm::dot(inward, inward) - static_cast<double>(reach) * static_cast<double>(reach);
+		return from + step * ((along + std::sqrt(along * along - length * beyond)) / length);
 	}
 
 	float NavigationSystem::meshingRange(EntityID mover) const {
@@ -1083,12 +1074,11 @@ namespace ecs {
 			MoverDisc& disc				   = it->second;
 			disc.seen					   = moverPass;
 			disc.sightMm				   = radiusMm(range - kSightBufferMeters);
-			const geometry::Vec2i64 moved  = offsetMm(disc.at, hereMm);
 			const bool				ranged = fresh || disc.rangeMeters != range;
 			if (ranged) {
 				world->chunkHolds().holdAsMover(entity, location.point, holdRangeMeters(range));
 			}
-			if (ranged || reaches(moved, kLimitRetakeStepMm)) {
+			if (ranged || reaches(offsetMm(disc.at, hereMm), kLimitRetakeStepMm)) {
 				disc.at			 = location.point;
 				disc.rangeMeters = range;
 				MeshLimit limit	 = makeLimit(entity, location.point, range);
@@ -1585,7 +1575,7 @@ namespace ecs {
 
 
 		nav::SheetBox chunkBox(world::ChunkCoordinate coord, std::int64_t periodMm) {
-			const geometry::Vec2i64 lo = nav::sheetMillimeters(world::WorldPoint(coord, glm::dvec2(0.0)));
+			const geometry::Vec2i64 lo = nav::sheetMillimeters(world::WorldPoint::fromCorner(coord));
 			// Just inside the far sides, so the box meets this chunk and not its neighbours.
 			return nav::SheetBox::between(lo, {lo.x + world::kChunkMillimeters - 1, lo.y + world::kChunkMillimeters - 1}, periodMm);
 		}
@@ -1651,7 +1641,7 @@ namespace ecs {
 		}
 		placement->readRemovals(removalCursor, [this](const assets::PlacementExecutor::RemovedEntity& entry) {
 			const world::WorldPoint at = entry.point;
-			const ObstacleKey		key{at.chunk(), at, entry.defName};
+			const ObstacleKey		key{at, entry.defName};
 			if (const auto it = obstacleInMesh.find(key); it != obstacleInMesh.end()) {
 				// Removals are taken after the joined jobs are collected, so every gathered ring has its id.
 				assert(it->second >= 0);
@@ -1881,7 +1871,7 @@ namespace ecs {
 			for (const assets::PlacementExecutor::PlacedHit& hit : placement->placedIn(coord, low, size)) {
 				const assets::PlacedEntity* e = hit.entity;
 				const world::WorldPoint		at = hit.point;
-				ObstacleKey					key{at.chunk(), at, e->defName};
+				ObstacleKey					key{at, e->defName};
 				if (obstacleInMesh.contains(key)) {
 					continue;
 				}
@@ -1980,8 +1970,7 @@ namespace ecs {
 			const auto describe = [&](std::size_t i) {
 				if (i < keys.size()) {
 					const ObstacleKey& key = keys[i];
-					return "placed obstacle " + key.defName + " at " +
-						   pointText(key.point) + " in " + chunkName(key.chunk);
+					return "placed obstacle " + key.defName + " at " + pointText(key.point);
 				}
 				std::size_t at = keys.size();
 				for (std::size_t c = 0; c < waterChunks.size(); ++c) {
@@ -2090,7 +2079,7 @@ namespace ecs {
 	}
 
 	bool NavigationSystem::placedObstacleInNavMesh(world::WorldPoint at, const assets::PlacedEntity& entity) const {
-		const auto				it = obstacleInMesh.find(ObstacleKey{at.chunk(), at, entity.defName});
+		const auto				it = obstacleInMesh.find(ObstacleKey{at, entity.defName});
 		return it != obstacleInMesh.end() && it->second >= 0;
 	}
 
@@ -2180,7 +2169,10 @@ namespace ecs {
 				glm::vec2 heading{0.0F, 0.0F};
 				if (path != nullptr && !path->done()) {
 					const world::WorldPoint here = location.point;
-					heading = world::offset(path->current > 0 ? path->waypoints[path->current - 1] : here, path->waypoints[path->current]);
+					heading = world::offset(here, path->waypoints[path->current]);
+					if (path->current > 0) {
+						heading -= world::offset(here, path->waypoints[path->current - 1]);
+					}
 				} else if (const Velocity* velocity = world->getComponent<Velocity>(entity); velocity != nullptr) {
 					heading = velocity->value;
 				}
@@ -2523,9 +2515,8 @@ namespace ecs {
 			return PlacedObstacle{centre, std::sqrt(extent2)};
 		};
 		// The entity standing exactly here: its key sorts first among the keys of its position.
-		const ObstacleKey at{key.chunk(), key, {}};
-		if (const auto it = obstacleInMesh.lower_bound(at); it != obstacleInMesh.end() && it->first.chunk == at.chunk && it->first.point == at.point &&
-															 it->second >= 0) {
+		const ObstacleKey at{key, {}};
+		if (const auto it = obstacleInMesh.lower_bound(at); it != obstacleInMesh.end() && it->first.point == at.point && it->second >= 0) {
 			return obstacleOf(it->second);
 		}
 		const std::int32_t tri = detailMesh.locate(anchor);

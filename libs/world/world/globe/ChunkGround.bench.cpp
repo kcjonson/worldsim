@@ -133,7 +133,7 @@ namespace {
 		chunk->generate();
 		std::vector<world::WorldPoint> points;
 		for (int i = 0; i < 1024; ++i) {
-			points.push_back(world::Frame(chunk->coordinate()).point(glm::dvec2((i * 379) % 480 + 15.7, (i * 211) % 480 + 15.4)));
+			points.push_back(world::Frame::atCorner(chunk->coordinate()).point(glm::dvec2((i * 379) % 480 + 15.7, (i * 211) % 480 + 15.4)));
 		}
 		std::size_t next = 0;
 		for (auto _ : state) {

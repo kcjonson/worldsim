@@ -36,7 +36,7 @@ class GhostRenderer {
 	/// @param itemViews The renderer whose item view cache the ghost's view is read from and built into
 	/// @param defName Asset definition name to render
 	/// @param point Where the item's pivot is
-	/// @param turnQuanta The turn the item is drawn at
+	/// @param turnQuanta The turn the item stands at on the ground
 	/// @param camera World camera for coordinate transforms
 	/// @param viewportWidth Viewport width in pixels
 	/// @param viewportHeight Viewport height in pixels
@@ -69,7 +69,7 @@ class GhostRenderer {
 	void endFrame();
 
   private:
-	// A ghost's overlays: the placing ghost and every pending install each hold one, by (template, turn).
+	// A ghost's overlays: the placing ghost and every pending install each hold one, by (template, turn it is seen at).
 	struct HeldOverlays {
 		assets::ItemOverlays overlays;
 		bool				 drawn = false;

@@ -559,8 +559,7 @@ namespace {
 				// below reads empty for it).
 				auto structureDeconstructed = [this](ecs::EntityID blueprintEntity) {
 					const auto*		structure = ecsWorld->getComponent<ecs::Structure>(blueprintEntity);
-					const auto*		position = ecsWorld->getComponent<ecs::Location>(blueprintEntity);
-					const world::WorldPoint dropPos = position != nullptr ? position->point : world::WorldPoint{};
+					const world::WorldPoint dropPos = ecs::placeOf(*ecsWorld, blueprintEntity);
 
 					// A removal order completes only with no wall over its part. Its salvage, the part's share, drops only
 					// then, and the order is destroyed only then: refused, it stays and waits again.
@@ -1441,7 +1440,7 @@ namespace {
 
 			// The player's marks, a hunted creature's over where he last saw it.
 			const world_sim::PlayerSight sight = world_sim::PlayerSight::of(*ecsWorld);
-			huntSightings.update(*ecsWorld, ecsWorld->getSystem<ecs::MarkSystem>().registry(), sight, spriteBoxes);
+			huntSightings.update(*ecsWorld, ecsWorld->getSystem<ecs::MarkSystem>().registry(), sight, spriteBoxes, m_camera->ground());
 			markMarkers.render({
 				.marks = ecsWorld->getSystem<ecs::MarkSystem>().registry(),
 				.entries = entries,
@@ -2169,15 +2168,11 @@ namespace {
 			// Medicine: 0 (untrained) - omitted from map
 			ecsWorld->addComponent<ecs::Skills>(entity, std::move(skills));
 
-			const glm::dvec2 inChunk = newPosition.metersInChunk();
 			LOG_INFO(
 				Game,
-				"Spawned colonist '%s' in chunk (%d, %d) at (%.1f, %.1f)",
+				"Spawned colonist '%s' in %s",
 				newName.c_str(),
-				newPosition.chunk().column(),
-				newPosition.chunk().row(),
-				inChunk.x,
-				inChunk.y
+				ecs::pointText(newPosition).c_str()
 			);
 			return entity;
 		}
@@ -2230,7 +2225,7 @@ namespace {
 					}
 				}
 				if (!animals.empty()) {
-					LOG_DEBUG(Game, "Herds: %zu animal(s) in chunk (%d, %d)", animals.size(), coord.column(), coord.row());
+					LOG_DEBUG(Game, "Herds: %zu animal(s) in chunk %s", animals.size(), world::chunkText(coord).c_str());
 				}
 			}
 		}

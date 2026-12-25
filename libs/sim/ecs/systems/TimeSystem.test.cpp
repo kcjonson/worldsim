@@ -138,7 +138,7 @@ namespace ecs {
 		TEST(TimeSystemTest, TheSunFollowsTheClockAtTheLanding) {
 			World		world;
 			TimeSystem& time = world.registerSystem<TimeSystem>(testPlanetClock());
-			const world::WorldPoint	   landing{};
+			const world::WorldPoint	   landing = world::test::origin();
 			constexpr double		   kTenMinutesOfHourAngle = std::numbers::pi / 72.0;
 			EXPECT_NEAR(time.sunAt(landing).elevationRadians, 0.0, kTenMinutesOfHourAngle);
 			EXPECT_NEAR(time.clockReading().secondsSinceMidnight, 6.0 * kHour, 1e-3);

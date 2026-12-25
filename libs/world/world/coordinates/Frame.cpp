@@ -10,14 +10,21 @@ namespace world {
 
 	using namespace nanometers;
 
-	Frame::Frame(ChunkCoordinate anchorChunk)
-		: anchor(anchorChunk, glm::dvec2(0.0)),
-		  reachNanometers(WorldGrid::active().frameReachNanometers()) {
-		assert(WorldGrid::active().contains(anchor.chunk()) && "a frame is anchored at a chunk of the sheet");
+	Frame::Frame(ChunkCoordinate chunk)
+		: Frame(at(WorldPoint::fromCorner(chunk, glm::dvec2(kChunkSize / 2.0)))) {}
+
+	Frame Frame::atCorner(ChunkCoordinate chunk) {
+		return at(WorldPoint::fromCorner(chunk));
 	}
 
-	Frame Frame::at(WorldPoint subject) {
-		return Frame(subject.chunk());
+	Frame Frame::at(WorldPoint place) {
+		assert(place.isSomewhere() && "a point that is nowhere was measured");
+		const auto wholeMillimeters = [](std::int64_t nanometers) { return floorDivide(nanometers, kPerMillimeter) * kPerMillimeter; };
+		const WorldPoint::Nanometers from = place.nanometers();
+		Frame						 frame;
+		frame.anchor = WorldPoint::onSheet(place.sheet(), {.x = wholeMillimeters(from.x), .y = wholeMillimeters(from.y)});
+		frame.reachNanometers = WorldGrid::active().frameReachNanometers();
+		return frame;
 	}
 
 	WorldPoint::Nanometers Frame::fromAnchor(WorldPoint point) const {
@@ -26,7 +33,7 @@ namespace world {
 	}
 
 	bool Frame::reaches(WorldPoint point) const {
-		if (point.sheet() != anchor.sheet()) {
+		if (!anchor.isSomewhere() || point.sheet() != anchor.sheet()) {
 			return false;
 		}
 		const WorldPoint::Nanometers gap = WorldPoint::difference(anchor, point);

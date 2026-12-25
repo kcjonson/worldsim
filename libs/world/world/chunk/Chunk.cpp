@@ -128,9 +128,8 @@ namespace world {
 		// Permanent worker-thread generation cost by stage. DEBUG: dev-tools log server.
 		LOG_DEBUG(
 			World,
-			"[ChunkGen] (%d, %d) %.1f ms: tiles %.1f, apron %.1f, polygons %.1f, surfaces %.1f, render tiles %.1f",
-			m_coord.column(),
-			m_coord.row(),
+			"[ChunkGen] %s %.1f ms: tiles %.1f, apron %.1f, polygons %.1f, surfaces %.1f, render tiles %.1f",
+			chunkText(m_coord).c_str(),
 			std::chrono::duration<double, std::milli>(stageEnd - start).count(),
 			tilesMs,
 			apronMs,
@@ -167,9 +166,8 @@ namespace world {
 		// Permanent worker-thread view cost. DEBUG: dev-tools log server.
 		LOG_DEBUG(
 			World,
-			"[ChunkView] (%d, %d) %.1f ms: distance field %.1f, macro %.1f",
-			m_coord.column(),
-			m_coord.row(),
+			"[ChunkView] %s %.1f ms: distance field %.1f, macro %.1f",
+			chunkText(m_coord).c_str(),
 			std::chrono::duration<double, std::milli>(Clock::now() - start).count(),
 			std::chrono::duration<double, std::milli>(baked - start).count(),
 			std::chrono::duration<double, std::milli>(Clock::now() - baked).count()
@@ -316,7 +314,7 @@ namespace world {
 
 	Biome Chunk::biomeAt(WorldPoint point) const {
 		assert(point.chunk() == m_coord && "a chunk answers for its own ground");
-		const glm::dvec2 inChunk = point.metersInChunk();
+		const glm::dvec2 inChunk = point.metersFromCorner();
 		return getTile(static_cast<uint16_t>(inChunk.x), static_cast<uint16_t>(inChunk.y)).primaryBiome;
 	}
 
@@ -335,7 +333,7 @@ namespace world {
 	TilePoint Chunk::renderTileAt(WorldPoint point) const {
 		// The render tiles are numbered by whole tiles on the sheet: the point's metres in the chunk find its tile there,
 		// and the chunk's corner tile is added in integers.
-		const glm::dvec2 inChunk = grid.metersInChunk(m_coord, point);
+		const glm::dvec2 inChunk = grid.metersFromCorner(m_coord, point);
 		TilePoint		 at = tilePointOf(inChunk.x, inChunk.y);
 		at.x += static_cast<int64_t>(m_coord.column()) * kChunkSize;
 		at.y += static_cast<int64_t>(m_coord.row()) * kChunkSize;
@@ -347,7 +345,7 @@ namespace world {
 	}
 
 	double Chunk::distanceToWaterMm(WorldPoint point, double searchMm) const {
-		return TerrainPolygonQuery(*m_terrainPolygons).distanceToWaterMm(Frame(m_coord).millimeters(point), searchMm);
+		return TerrainPolygonQuery(*m_terrainPolygons).distanceToWaterMm(Frame::atCorner(m_coord).millimeters(point), searchMm);
 	}
 
 	ChunkMemory Chunk::memoryBytes() const {

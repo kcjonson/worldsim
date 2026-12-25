@@ -353,7 +353,7 @@ namespace ecs::test {
 
 			bool treeStands(glm::vec2 at) const {
 				const auto* index = executor.getChunkIndex((kLanding + at).chunk());
-				return index != nullptr && index->hasNearby((kLanding + at).metersInChunk(), 0.1F, kTree);
+				return index != nullptr && index->hasNearby((kLanding + at).metersFromCorner(), 0.1F, kTree);
 			}
 
 			void setPriority(EntityID colonist, std::string_view row, WorkPrioritySetting setting) {
@@ -366,6 +366,7 @@ namespace ecs::test {
 				GoalTask site;
 				site.type = GoalType::Build;
 				site.owner = GoalOwner::ConstructionGoalSystem;
+				site.destinationPosition = kLanding;
 				const uint64_t	  root = GoalTaskRegistry::Get().createGoal(std::move(site));
 				const RegionThing thing{
 					.kind = ecs::testing::shippedEntries().findMark("chop"),
@@ -847,6 +848,7 @@ namespace ecs::test {
 		GoalTask site;
 		site.type = GoalType::Build;
 		site.owner = GoalOwner::ConstructionGoalSystem;
+		site.destinationPosition = kLanding;
 		const uint64_t root = GoalTaskRegistry::Get().createGoal(std::move(site));
 		marks->registry().keepRegion(
 			MarkRegion{.owner = world->createEntity(), .rootGoalId = root, .footprint = rectangleFootprint({0.0F, 0.0F}, {60.0F, 60.0F})},
@@ -1768,7 +1770,7 @@ namespace ecs::test {
 	// A mark on a thing whose art draws it: MarkSystem::drawMarks takes the registry's change to the placement index, which
 	// draws the thing with its marked template, and taking the mark off draws it unmarked again.
 	TEST_F(MarkedWorkTest, AMarkIsDrawnWithTheThingsOwnArt) {
-		const auto signInChunk = [&] { return assets::metersInChunk(executor.placedGrid(), (kLanding + glm::vec2{4.0F, 0.0F}).chunk(), kLanding + glm::vec2{4.0F, 0.0F}); };
+		const auto signInChunk = [&] { return executor.placedGrid().metersFromCorner((kLanding + glm::vec2{4.0F, 0.0F}).chunk(), kLanding + glm::vec2{4.0F, 0.0F}); };
 		const test_support::TempFolder temporary("marked-work-sign");
 		registerSignTree(temporary.path());
 		plantTrees({{4.0F, 0.0F}}, kSignTree);
@@ -1792,7 +1794,7 @@ namespace ecs::test {
 
 	// Unwired (no placement index yet), drawMarks leaves the changes queued, and draws them once it is wired.
 	TEST_F(MarkedWorkTest, AMarkMadeBeforeThePlacementIsWiredIsDrawnOnceItIs) {
-		const auto signInChunk = [&] { return assets::metersInChunk(executor.placedGrid(), (kLanding + glm::vec2{4.0F, 0.0F}).chunk(), kLanding + glm::vec2{4.0F, 0.0F}); };
+		const auto signInChunk = [&] { return executor.placedGrid().metersFromCorner((kLanding + glm::vec2{4.0F, 0.0F}).chunk(), kLanding + glm::vec2{4.0F, 0.0F}); };
 		const test_support::TempFolder temporary("marked-work-unwired");
 		registerSignTree(temporary.path());
 		plantTrees({{4.0F, 0.0F}}, kSignTree);

@@ -49,13 +49,16 @@
 #include <glm/vec2.hpp>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstdint>
 #include <memory>
 #include <numbers>
+#include <numeric>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -218,7 +221,15 @@ namespace ecs {
 					std::size_t walls = 0;
 					push(trace.sight, relative(bodies->eyeCentre));
 					push(trace.sight, bodies->eyeCentre - eye);
-					for (const vision::SightBody& body : *bodies->bodies) {
+					// Which body comes first follows the places' fixed order, which the seam cuts: read them west to east.
+					std::vector<std::uint32_t> westToEast(bodies->bodies->size());
+					std::iota(westToEast.begin(), westToEast.end(), 0U);
+					std::ranges::sort(westToEast, {}, [&](std::uint32_t body) {
+						const Vec2i64 first = (*bodies->bodies)[body].edges.front().a - eye;
+						return std::pair{first.x, first.y};
+					});
+					for (const std::uint32_t index : westToEast) {
+						const vision::SightBody& body = (*bodies->bodies)[index];
 						trace.sight.push_back(static_cast<std::int64_t>(body.source));
 						trace.sight.push_back(static_cast<std::int64_t>(body.kind));
 						for (const geometry::OccluderSegment& edge : body.edges) {
@@ -234,8 +245,13 @@ namespace ecs {
 					trace.wallBodiesMost = std::max(trace.wallBodiesMost, walls);
 					if (bodies->shadowEdges != nullptr) {
 						trace.shadowEdges += bodies->shadowEdges->size();
+						std::vector<std::array<std::int64_t, 3>> shadows;
 						for (const vision::ShadowEdge& edge : *bodies->shadowEdges) {
-							trace.sight.insert(trace.sight.end(), {edge.body, edge.corner, edge.litTurn});
+							shadows.push_back({std::ranges::find(westToEast, edge.body) - westToEast.begin(), edge.corner, edge.litTurn});
+						}
+						std::ranges::sort(shadows);
+						for (const std::array<std::int64_t, 3>& shadow : shadows) {
+							trace.sight.insert(trace.sight.end(), shadow.begin(), shadow.end());
 						}
 					}
 				}
@@ -333,8 +349,8 @@ namespace ecs {
 		// The pond at `pondMeters` and the eye at `eyeMeters`, both from the chunk's corner; an eye west of it stands in the
 		// chunk to its west, looking across the line between them.
 		void expectShoreAsStored(world::ChunkCoordinate chunk, glm::dvec2 pondMeters = {40.0, 40.0}, glm::dvec2 eyeMeters = {40.0, 20.0}) {
-			const world::Frame	   frame(chunk);
-			const world::WorldPoint corner = frame.point(Vec2i64{0, 0});
+			const world::Frame	   frame = world::Frame::atCorner(chunk);
+			const world::WorldPoint corner = world::WorldPoint::fromCorner(chunk);
 			const Vec2i64			cornerMm = corner.millimeters();
 			const worldgen::PondNetwork2D::Pond pond{
 				.cx = static_cast<double>(cornerMm.x) / 1000.0 + pondMeters.x,

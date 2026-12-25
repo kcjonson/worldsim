@@ -2892,7 +2892,7 @@ namespace {
 			actions.setStructureDeconstructedCallback([this](ecs::EntityID entity) {
 				const float refundPercent = assets::ConstructionRegistry::Get().constraints().refundPercent;
 				for (const auto& [defName, quantity] : seen.world.getComponent<ecs::StructureBlueprint>(entity)->salvage(refundPercent)) {
-					drops.push_back({defName, quantity, world::offset(world::WorldPoint{}, seen.world.getComponent<ecs::Location>(entity)->point)});
+					drops.push_back({defName, quantity, world::offset(world::test::origin(), seen.world.getComponent<ecs::Location>(entity)->point)});
 				}
 				const auto* structure = seen.world.getComponent<ecs::Structure>(entity);
 				if (structure->kind == ecs::StructureKind::Wall) {
@@ -2902,7 +2902,7 @@ namespace {
 				}
 			});
 
-			const glm::vec2		at = world::offset(world::WorldPoint{}, seen.world.getComponent<ecs::Location>(structure)->point);
+			const glm::vec2		at = world::offset(world::test::origin(), seen.world.getComponent<ecs::Location>(structure)->point);
 			const ecs::EntityID colonist = seen.world.createEntity();
 			seen.world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{.name = "Mara"});
 			ecs::setPosition(seen.world, colonist, pointFromLanding(at));
@@ -3369,7 +3369,7 @@ TEST_F(DrawingCutTest, ACutWhileBuildingKeepsTheSitesGoalsAndMovesTheirSpots) {
 	EXPECT_FALSE(followed->builderSpots.empty());
 	const ecs::FootprintBounds footprint{drawing->world().get(target)->ring};
 	for (const world::WorldPoint& spot : followed->builderSpots) {
-		EXPECT_TRUE(footprint.contains(spot)) << "spot (" << world::offset(world::WorldPoint{}, spot).x << ", " << world::offset(world::WorldPoint{}, spot).y << ") is off what is left";
+		EXPECT_TRUE(footprint.contains(spot)) << "spot (" << world::offset(world::test::origin(), spot).x << ", " << world::offset(world::test::origin(), spot).y << ") is off what is left";
 	}
 	const auto* position = seen.world.getComponent<ecs::Location>(siteEntity);
 	EXPECT_EQ(followed->destinationPosition, position->point);
@@ -4680,22 +4680,22 @@ TEST_F(DrawingPauseTest, AClickWhileTheCameraSettlesFromAPanRests) {
 
 	constexpr float kFrameSeconds = 1.0F / 60.0F;
 	const float		pixelMeters = 1.0F / (world_sim::testing::kPixelsPerMeter * seen.camera.zoom());
-	const float		targetX = world::offset(world::WorldPoint{}, seen.camera.center()).x + seen.camera.panSpeed() / seen.camera.zoom() * kFrameSeconds;
+	const float		targetX = world::offset(world::test::origin(), seen.camera.center()).x + seen.camera.panSpeed() / seen.camera.zoom() * kFrameSeconds;
 	seen.camera.move(1.0F, 0.0F, kFrameSeconds);
 	int frames = 0;
-	while ((targetX - world::offset(world::WorldPoint{}, seen.camera.center()).x) / pixelMeters >= 0.5F) {
+	while ((targetX - world::offset(world::test::origin(), seen.camera.center()).x) / pixelMeters >= 0.5F) {
 		seen.camera.update(kFrameSeconds);
 		ASSERT_LT(++frames, 600);
 	}
-	ASSERT_GT(world::offset(world::WorldPoint{}, seen.camera.center()).x, 1.0F) << "the pan moved the world";
-	ASSERT_GT(targetX - world::offset(world::WorldPoint{}, seen.camera.center()).x, 0.0F) << "the camera is still settling";
+	ASSERT_GT(world::offset(world::test::origin(), seen.camera.center()).x, 1.0F) << "the pan moved the world";
+	ASSERT_GT(targetX - world::offset(world::test::origin(), seen.camera.center()).x, 0.0F) << "the camera is still settling";
 
 	click({8.0F, -8.0F});
 	ASSERT_EQ(drawing->status().pointCount, 2) << lastToast();
 	const glm::vec2 screen = seen.screenOf({8.0F, -8.0F});
 	float			settled = std::numeric_limits<float>::quiet_NaN();
-	for (int frame = 0; frame < 600 && world::offset(world::WorldPoint{}, seen.camera.center()).x != settled; ++frame) {
-		settled = world::offset(world::WorldPoint{}, seen.camera.center()).x;
+	for (int frame = 0; frame < 600 && world::offset(world::test::origin(), seen.camera.center()).x != settled; ++frame) {
+		settled = world::offset(world::test::origin(), seen.camera.center()).x;
 		seen.camera.update(kFrameSeconds);
 		drawing->handleMouseMove(screen.x, screen.y, kViewportWidth, kViewportHeight, false);
 		EXPECT_TRUE(drawing->status().valid) << "frame " << frame << ": " << drawing->status().message;

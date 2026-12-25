@@ -4,6 +4,7 @@
 #include "scenes/game/ui/adapters/GlobalTaskAdapter.h"
 #include "scenes/game/ui/adapters/ItemLabel.h"
 #include "scenes/game/ui/models/GlobalTaskListModel.h"
+#include "scenes/game/ui/RelativePlaceText.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/MoodConfig.h>
@@ -12,7 +13,6 @@
 #include <format>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
-#include <ecs/components/Location.h>
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Mood.h>
@@ -24,6 +24,7 @@
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
 
+#include <ecs/EntityPosition.h>
 #include <ecs/InventoryMass.h>
 
 #include <algorithm>
@@ -352,9 +353,8 @@ namespace world_sim {
 
 		memoryData.sightRadius = memory->sightRadius;
 
-		// Each remembered place is shown as metres east and south of where the colonist stands.
-		const auto*				standing = world.getComponent<ecs::Location>(colonistId);
-		const world::WorldPoint here = standing != nullptr ? standing->point : world::WorldPoint{};
+		// Each remembered place is shown by how far it is from the colonist, and which way.
+		const world::WorldPoint here = ecs::placeOf(world, colonistId);
 
 		auto& assetRegistry = assets::AssetRegistry::Get();
 
@@ -379,9 +379,7 @@ namespace world_sim {
 				if (entity != nullptr) {
 					MemoryEntity memEntity;
 					memEntity.name = assetRegistry.getDefName(entity->defNameId);
-					const glm::vec2 fromHere = world::offset(here, entity->position);
-					memEntity.x = fromHere.x;
-					memEntity.y = fromHere.y;
+					memEntity.place = relativePlaceText(here, entity->position);
 					category.entities.push_back(memEntity);
 					++displayed;
 				}
@@ -418,9 +416,7 @@ namespace world_sim {
 			const auto*	 colonist = world.getComponent<ecs::Colonist>(sighting->entityId);
 			MemoryEntity memEntity;
 			memEntity.name = colonist != nullptr ? colonist->name : assetRegistry.getDefName(sighting->defNameId);
-			const glm::vec2 fromHere = world::offset(here, sighting->lastKnownPosition);
-			memEntity.x = fromHere.x;
-			memEntity.y = fromHere.y;
+			memEntity.place = relativePlaceText(here, sighting->lastKnownPosition);
 			others.entities.push_back(memEntity);
 		}
 		memoryData.categories.push_back(others);
@@ -446,9 +442,8 @@ namespace world_sim {
 		tasksStale = false;
 
 		// Places and distances are from where the colonist stands.
-		const auto*									 standing = world.getComponent<ecs::Location>(colonistId);
 		std::vector<adapters::GlobalTaskDisplayData> rows =
-			adapters::getKnownTasks(world, claimIndex, colonistId, standing != nullptr ? standing->point : world::WorldPoint{});
+			adapters::getKnownTasks(world, claimIndex, colonistId, ecs::placeOf(world, colonistId));
 		adapters::sortTasksForDisplay(rows);
 		const bool changed = !std::ranges::equal(rows, tasksData.tasks, [](const auto& now, const auto& before) {
 			return now.id == before.id && now.status == before.status && now.statusDetail == before.statusDetail;

@@ -556,7 +556,7 @@ TEST_F(ChunkManagerTest, JobMadeChunkMatchesOneMadeInPlace) {
 	manager->finishPendingGeneration();
 	ASSERT_NE(manager->getChunk(coord), nullptr);
 	EXPECT_EQ(manager->getChunk(coord)->view(), nullptr);
-	manager->update(WorldPoint(WorldGrid::active(), coord, glm::dvec2(256.0)));
+	manager->update(WorldPoint::fromCorner(WorldGrid::active(), coord, glm::dvec2(256.0)));
 	manager->finishPendingGeneration();
 	const Chunk* fromJob = manager->getChunk(coord);
 	ASSERT_NE(fromJob, nullptr);

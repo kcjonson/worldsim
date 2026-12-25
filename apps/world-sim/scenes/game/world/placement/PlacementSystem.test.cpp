@@ -1,6 +1,7 @@
 #include "scenes/game/world/placement/PlacementSystem.h"
 #include <construction/ConstructionPoints.test.h>
 
+#include "scenes/game/dev/DevCoordinate.h"
 #include "scenes/game/dev/GroundRefusal.h"
 #include "scenes/game/world/CreekWorldFixture.test.h"
 #include "scenes/game/world/PlayerVisibilityFixture.test.h"
@@ -225,6 +226,7 @@ namespace {
 
 		glm::vec2 hovered{0.0F, 0.0F};
 
+		const world_sim::DevLanding	  landing{ecs::test::kLanding};
 		world_sim::testing::SeenWorld seen;
 		ecs::EmptyPlacement			  emptyPlacement;
 		ecs::NavigationSystem*		  navigation = nullptr;

@@ -37,7 +37,7 @@ namespace {
 	std::unique_ptr<world::ChunkManager> loadOriginChunk(uint64_t worldSeed) {
 		auto chunks = std::make_unique<world::ChunkManager>(std::make_unique<world::SyntheticWorldSampler>(worldSeed, world::SyntheticMap{}));
 		chunks->setLoadRadius(0);
-		chunks->update(world::WorldPoint{} + glm::vec2(0.0F, 0.0F));
+		chunks->update(world::test::origin() + glm::vec2(0.0F, 0.0F));
 		chunks->finishPendingGeneration();
 		return chunks;
 	}
@@ -106,10 +106,10 @@ namespace {
 			return neighbors.at(neighbor).at(x, y).primary;
 		};
 		// The sampled world is all land, so the polygon water test the processor uses is false everywhere too.
-		ctx.isWater = [](glm::dvec2 /*metersInChunk*/) {
+		ctx.isWater = [](glm::dvec2 /*metersFromCorner*/) {
 			return false;
 		};
-		ctx.landSurface = [](glm::dvec2 /*metersInChunk*/) {
+		ctx.landSurface = [](glm::dvec2 /*metersFromCorner*/) {
 			return world::Surface::Grass;
 		};
 		return layoutOf(executor.computeChunkEntities(ctx).entities);
@@ -162,7 +162,7 @@ namespace {
 			std::vector<std::optional<uint32_t>> pools;
 			pools.reserve(layout.size());
 			for (const Placement& placed : layout) {
-				pools.push_back(executor->getResourceCount(world::WorldPoint{} + glm::vec2{std::get<0>(placed), std::get<1>(placed)},std::get<2>(placed)));
+				pools.push_back(executor->getResourceCount(world::test::origin() + glm::vec2{std::get<0>(placed), std::get<1>(placed)},std::get<2>(placed)));
 			}
 			return pools;
 		}
@@ -182,7 +182,7 @@ namespace {
 			auto chunks = emptyManager();
 			chunks->setLoadRadius(0);
 			chunks->setUnloadRadius(0);
-			chunks->update(world::WorldPoint{} + glm::vec2(10.0F, 10.0F));
+			chunks->update(world::test::origin() + glm::vec2(10.0F, 10.0F));
 			chunks->finishPendingGeneration();
 			return chunks;
 		}
@@ -261,7 +261,7 @@ TEST_F(AsyncChunkProcessorTests, RemovedEntityStaysRemovedWhenItsChunkReloads) {
 	ASSERT_GT(expected.size(), 1U);
 
 	const auto		  removed = expected.begin() + static_cast<std::ptrdiff_t>(expected.size() / 2);
-	const world::WorldPoint removedAt = world::WorldPoint{} + glm::vec2{std::get<0>(*removed), std::get<1>(*removed)};
+	const world::WorldPoint removedAt = world::test::origin() + glm::vec2{std::get<0>(*removed), std::get<1>(*removed)};
 	const std::string removedDef = std::get<2>(*removed);
 	ASSERT_TRUE(executor->removeEntity(chunk->coordinate(), removedAt, removedDef));
 	expected.erase(removed);
@@ -291,7 +291,7 @@ TEST_F(AsyncChunkProcessorTests, HarvestedPoolsKeepTheirCountsWhenTheirChunkRelo
 	ASSERT_EQ(std::count(pools.begin(), pools.end(), std::optional<uint32_t>{}), 0);
 
 	const auto draw = [&](size_t placed, uint32_t units) {
-		const world::WorldPoint at = world::WorldPoint{} + glm::vec2{std::get<0>(atLoad[placed]), std::get<1>(atLoad[placed])};
+		const world::WorldPoint at = world::test::origin() + glm::vec2{std::get<0>(atLoad[placed]), std::get<1>(atLoad[placed])};
 		return executor->decrementResourceCount(at, std::get<2>(atLoad[placed]), units);
 	};
 	const size_t partly = atLoad.size() / 2;
@@ -357,7 +357,7 @@ TEST_F(AsyncChunkProcessorTests, UpdateCancelsThePlacementOfAnUnloadedChunk) {
 	ASSERT_TRUE(processor.isProcessing(home));
 
 	// The camera leaves: the chunk unloads (its successor's generation waits behind the held worker)
-	chunks->update(world::WorldPoint{} + glm::vec2(5000.0F, 10.0F));
+	chunks->update(world::test::origin() + glm::vec2(5000.0F, 10.0F));
 	ASSERT_FALSE(chunks->isLoaded(home));
 	processor.update();
 	EXPECT_FALSE(processor.isProcessing(home));
@@ -384,7 +384,7 @@ TEST_F(AsyncChunkProcessorTests, FinishedPlacementOfAnUnloadedChunkIsNeverPublis
 	auto after = chunks->jobs().submit<int>(world::ChunkJobPriority::View, [] { return 0; });
 	after.wait();
 
-	chunks->update(world::WorldPoint{} + glm::vec2(5000.0F, 10.0F));
+	chunks->update(world::test::origin() + glm::vec2(5000.0F, 10.0F));
 	ASSERT_FALSE(chunks->isLoaded(home));
 	processor.update();
 	EXPECT_FALSE(processor.isProcessing(home));
@@ -414,7 +414,7 @@ TEST_F(AsyncChunkProcessorTests, PlacementFollowsTheChunkChanges) {
 	ASSERT_TRUE(placeAndWait(processor, chunks->sharedChunk(home)));
 	ASSERT_NE(executor->getChunkIndex(home), nullptr);
 
-	chunks->update(world::WorldPoint{} + glm::vec2(5000.0F, 10.0F));
+	chunks->update(world::test::origin() + glm::vec2(5000.0F, 10.0F));
 	ASSERT_FALSE(chunks->isLoaded(home));
 	EXPECT_FALSE(chunks->placed(home)) << "the placed state goes with the chunk";
 	processor.update();
@@ -437,10 +437,10 @@ TEST_F(AsyncChunkProcessorTests, AReloadOrARebuildPlacesTheChunkAgain) {
 	processor.waitAll();
 	ASSERT_EQ(placedCount(), 1);
 
-	chunks->update(world::WorldPoint{} + glm::vec2(5000.0F, 10.0F));
+	chunks->update(world::test::origin() + glm::vec2(5000.0F, 10.0F));
 	processor.update();
 	ASSERT_EQ(executor->getChunkIndex(home), nullptr);
-	chunks->update(world::WorldPoint{} + glm::vec2(10.0F, 10.0F));
+	chunks->update(world::test::origin() + glm::vec2(10.0F, 10.0F));
 	chunks->finishPendingGeneration();
 	processor.update();
 	EXPECT_TRUE(processor.isProcessing(home)) << "the chunk's GroundReady queued it again";

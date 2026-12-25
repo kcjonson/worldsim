@@ -46,7 +46,7 @@ namespace assets {
 
 		// Steps from the origin to a chunk, the short way round.
 		std::tuple<std::int64_t, std::int64_t> chunkSteps(world::WorldPoint origin, world::ChunkCoordinate chunk) {
-			const glm::dvec2 meters = world::offsetExact(origin, world::WorldPoint(chunk, glm::dvec2(0.0)));
+			const glm::dvec2 meters = world::offsetExact(origin, world::WorldPoint::fromCorner(chunk));
 			return {std::llround(meters.x / 512.0), std::llround(meters.y / 512.0)};
 		}
 

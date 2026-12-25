@@ -165,6 +165,16 @@ namespace world {
 		return contains(chunk) ? std::optional(chunk) : std::nullopt;
 	}
 
+	PointRing WorldGrid::outline(ChunkCoordinate chunk) const {
+		constexpr double kSide = kChunkSize;
+		return {
+			WorldPoint::fromCorner(*this, chunk),
+			WorldPoint::fromCorner(*this, chunk, {kSide, 0.0}),
+			WorldPoint::fromCorner(*this, chunk, {kSide, kSide}),
+			WorldPoint::fromCorner(*this, chunk, {0.0, kSide}),
+		};
+	}
+
 	std::vector<ChunkCoordinate> WorldGrid::neighbors(ChunkCoordinate chunk) const {
 		std::vector<ChunkCoordinate> result;
 		result.reserve(8);
@@ -190,7 +200,7 @@ namespace world {
 		result.reserve(static_cast<std::size_t>(perSide) * static_cast<std::size_t>(perSide));
 		for (int strip = 0; strip < perSide; ++strip) {
 			for (int along = 0; along < perSide; ++along) {
-				result.push_back(ChunkPiece(WorldPoint(*this, chunk, glm::dvec2(along, strip) * side), glm::dvec2(side)));
+				result.push_back(ChunkPiece(WorldPoint::fromCorner(*this, chunk, glm::dvec2(along, strip) * side), glm::dvec2(side)));
 			}
 		}
 		return result;
@@ -202,25 +212,26 @@ namespace world {
 
 	WorldPoint ChunkPiece::inChunkBy(double across, double down, glm::dvec2 metersAway) const {
 		constexpr double kLast = kChunkSize - 0.001;
-		const glm::dvec2 inChunk = corner.metersInChunk() + glm::dvec2(across, down) * sizeMeters + metersAway;
-		return WorldPoint(corner.chunk(), glm::clamp(inChunk, glm::dvec2(0.0), glm::dvec2(kLast)));
+		const glm::dvec2 inChunk = corner.metersFromCorner() + glm::dvec2(across, down) * sizeMeters + metersAway;
+		return WorldPoint::fromCorner(corner.chunk(), glm::clamp(inChunk, glm::dvec2(0.0), glm::dvec2(kLast)));
 	}
 
-	glm::dvec2 WorldGrid::metersInChunk(ChunkCoordinate chunk, WorldPoint point) const {
-		const WorldPoint::Nanometers gap = WorldPoint::difference(*this, WorldPoint(*this, chunk, glm::dvec2(0.0)), point);
+	glm::dvec2 WorldGrid::metersFromCorner(ChunkCoordinate chunk, WorldPoint point) const {
+		const WorldPoint::Nanometers gap = WorldPoint::difference(*this, WorldPoint::fromCorner(*this, chunk), point);
 		return {toMeters(gap.x), toMeters(gap.y)};
 	}
 
 	BoxInChunk WorldGrid::boxInChunk(ChunkCoordinate chunk, WorldPoint low, glm::vec2 sizeMeters) const {
-		const glm::dvec2 corner = metersInChunk(chunk, low);
+		const glm::dvec2 corner = metersFromCorner(chunk, low);
 		return {.corner = corner, .size = sizeMeters, .around = {.low = corner, .size = glm::dvec2(sizeMeters)}};
 	}
 
 	MeterBox WorldGrid::boxRound(ChunkCoordinate other, ChunkCoordinate chunk) const {
-		return {.low = metersInChunk(chunk, WorldPoint(*this, other, glm::dvec2(0.0))), .size = glm::dvec2(kChunkSize)};
+		return {.low = metersFromCorner(chunk, WorldPoint::fromCorner(*this, other)), .size = glm::dvec2(kChunkSize)};
 	}
 
 	std::uint32_t WorldGrid::cellInChunk(WorldPoint point, CellSize cellSize) const {
+		assert(point.isSomewhere() && "nowhere is in no cell");
 		const std::int64_t			 size = cellSize.nanometers();
 		const std::int64_t			 perSide = kPerChunk / size;
 		const WorldPoint::Nanometers place = point.nanometers();
@@ -230,7 +241,7 @@ namespace world {
 
 	double WorldGrid::metersToChunk(ChunkCoordinate chunk, WorldPoint point) const {
 		constexpr double kSide = kChunkSize;
-		const glm::dvec2 inChunk = metersInChunk(chunk, point);
+		const glm::dvec2 inChunk = metersFromCorner(chunk, point);
 		const double	 outsideX = std::max({-inChunk.x, 0.0, inChunk.x - kSide});
 		const double	 outsideY = std::max({-inChunk.y, 0.0, inChunk.y - kSide});
 		return std::sqrt(outsideX * outsideX + outsideY * outsideY);
@@ -291,7 +302,7 @@ namespace world {
 		if (ring.empty()) {
 			return {};
 		}
-		const Frame			 frame = Frame::at(ring.front());
+		const Frame			 frame = Frame::atCorner(ring.front().chunk());
 		const geometry::Ring local = frame.millimeters(ring);
 
 		geometry::Vec2i64 lowest = local.front();
@@ -320,6 +331,7 @@ namespace world {
 	}
 
 	WorldCell WorldGrid::cell(WorldPoint point, CellSize cellSize) const {
+		assert(point.isSomewhere() && "nowhere is in no cell");
 		const WorldPoint::Nanometers place = point.nanometers();
 		return {point.sheet(), floorDivide(place.x, cellSize.nanometers()), floorDivide(place.y, cellSize.nanometers())};
 	}
@@ -344,9 +356,13 @@ namespace world {
 		return static_cast<float>(std::sqrt(metersX * metersX + metersY * metersY));
 	}
 
-	std::uint64_t WorldCell::key() const {
+	std::uint64_t WorldCell::drawNumber() const {
 		const std::uint64_t place = (static_cast<std::uint64_t>(static_cast<std::uint32_t>(column)) << 32) | static_cast<std::uint32_t>(row);
 		return place ^ (static_cast<std::uint64_t>(sheetBits) * 0x9e3779b97f4a7c15ULL);
+	}
+
+	std::string cellText(WorldCell cell) {
+		return std::to_string(cell.column) + "," + std::to_string(static_cast<std::int64_t>(cell.row)) + "," + std::to_string(static_cast<std::int64_t>(cell.sheetBits));
 	}
 
 	void WorldGrid::cellsNear(WorldPoint point, float radiusMeters, CellSize cellSize, std::vector<WorldCell>& out) const {

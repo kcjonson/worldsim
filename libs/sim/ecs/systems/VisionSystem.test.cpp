@@ -1088,6 +1088,31 @@ TEST_F(VisionSystemTest, RemovedEntityInViewIsForgotten) {
 	EXPECT_FALSE(remembers(world, observer, targetPos)) << "seeing the empty spot must forget the stale entry";
 }
 
+// One of two alike a hand apart across a chunk line is forgotten once it is gone: the other is not taken for it.
+TEST_F(VisionSystemTest, RemovedEntityIsNotTakenForItsLikeAcrossAChunkLine) {
+	PlacementExecutor executor(AssetRegistry::Get());
+	constexpr glm::vec2 kWest{-0.05F, 0.05F};
+	constexpr glm::vec2 kEast{0.05F, 0.05F};
+	placeTargets(executor, {kWest, kEast});
+
+	World world;
+	world.registerSystem<TimeSystem>(testPlanetClock());
+	VisionSystem& sys = world.registerSystem<VisionSystem>();
+	sys.setChunkManager(ecs::testing::openLandChunks());
+	sys.setPlacementData(&executor);
+	const EntityID observer = spawnObserver(world, {3.0F, 3.0F});
+
+	tick(sys);
+	ASSERT_TRUE(remembers(world, observer, kWest));
+	ASSERT_TRUE(remembers(world, observer, kEast));
+	ASSERT_NE((kLanding + kWest).chunk(), (kLanding + kEast).chunk());
+
+	ASSERT_TRUE(executor.removeEntity((kLanding + kWest).chunk(), kLanding + kWest, kTargetDefName));
+	tick(sys);
+	EXPECT_FALSE(remembers(world, observer, kWest));
+	EXPECT_TRUE(remembers(world, observer, kEast));
+}
+
 // An entity still present in the index (e.g. on a regrowth cooldown -- cooldown
 // lives in a separate map, the entity stays indexed) is NOT forgotten.
 TEST_F(VisionSystemTest, PresentEntityInViewIsKept) {
@@ -1489,11 +1514,11 @@ TEST_F(VisionSystemTest, MoversJustInsideSightAreSeenAndJustPastItAreNotFromACel
 	};
 	{
 		SCOPED_TRACE("a cell corner");
-		expectRing(world::WorldPoint(world::test::chunkAt(3, 2), glm::dvec2(32.0, 32.0)));
+		expectRing(world::WorldPoint::fromCorner(world::test::chunkAt(3, 2), glm::dvec2(32.0, 32.0)));
 	}
 	const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
 	SCOPED_TRACE("a metre west of the small sheet's seam");
-	expectRing(world::WorldPoint(world::test::chunkAt(0, 2), glm::dvec2(0.0, 32.0)) + glm::dvec2(-1.0, 0.0));
+	expectRing(world::WorldPoint::fromCorner(world::test::chunkAt(0, 2), glm::dvec2(0.0, 32.0)) + glm::dvec2(-1.0, 0.0));
 }
 
 // Seeing a mover again moves its one entry to the new place and time.

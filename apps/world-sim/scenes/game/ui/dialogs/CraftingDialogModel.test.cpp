@@ -37,6 +37,7 @@
 #include <variant>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 namespace world_sim {
 	namespace {
@@ -166,6 +167,7 @@ namespace world_sim {
 				auto& goals = ecs::GoalTaskRegistry::Get();
 				if (goals.getGoalByDestination(crafter) == nullptr) {
 					ecs::GoalTask craft;
+					craft.destinationPosition = world::test::origin();
 					craft.type = ecs::GoalType::Craft;
 					craft.owner = ecs::GoalOwner::CraftingGoalSystem;
 					craft.destinationEntity = crafter;
@@ -227,6 +229,8 @@ namespace world_sim {
 				world.addComponent<ecs::Action>(crafter);
 				ecs::ChainTarget at;
 				at.identity = ecs::EntityKey{station};
+				at.position = ecs::test::kLanding;
+				at.goal = ecs::test::kLanding;
 				EXPECT_EQ(
 					ecs::testing::startChainAt(world, ecs::testing::shippedEntries(), crafter, "craft_at_station", 0, {.destination = at}),
 					ecs::ChainRun::Running

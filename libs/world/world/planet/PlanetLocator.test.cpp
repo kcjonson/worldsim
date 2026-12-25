@@ -19,11 +19,11 @@ namespace world {
 		TEST(PlanetLocatorTest, TheSheetsZeroIsTheEquatorAtTheSeamAndYIsSouth) {
 			const WorldGrid::Scope grid{test::earthSheet()};
 			const PlanetLocator	   locator(WorldGrid::active().sheetMapping(kEarthRadiusMeters));
-			const worldgen::LatLon origin = locator.latLonAt(WorldPoint{});
+			const worldgen::LatLon origin = locator.latLonAt(test::origin());
 			EXPECT_DOUBLE_EQ(origin.latDeg, 0.0);
 			EXPECT_DOUBLE_EQ(origin.lonDeg, 0.0);
 
-			const worldgen::LatLon northEast = locator.latLonAt(WorldPoint{} + glm::dvec2(1000.0, -1000.0));
+			const worldgen::LatLon northEast = locator.latLonAt(test::origin() + glm::dvec2(1000.0, -1000.0));
 			EXPECT_GT(northEast.latDeg, 0.0);
 			EXPECT_GT(northEast.lonDeg, 0.0);
 		}
@@ -36,7 +36,7 @@ namespace world {
 			const PlanetLocator			 locator(mapping);
 			const glm::dvec2			 far(1.0e7 + 0.3, -3.0e6 - 0.7);
 			const worldgen::LatLon		 expected = mapping.toLatLon(far.x, far.y);
-			const worldgen::LatLon				place = locator.latLonAt(WorldPoint{} + far);
+			const worldgen::LatLon				place = locator.latLonAt(test::origin() + far);
 			EXPECT_NEAR(place.latDeg, expected.latDeg, 1e-9);
 			EXPECT_NEAR(place.lonDeg, expected.lonDeg, 1e-9);
 		}
@@ -53,7 +53,7 @@ namespace world {
 												  worldgen::LatLon{.latDeg = 0.5, .lonDeg = -0.001}}) {
 				const worldgen::WorldPos2d onSheet = mapping.toSheet(picked);
 				const worldgen::LatLon	   expected = mapping.toLatLon(onSheet.x, onSheet.y);
-				const worldgen::LatLon	   place = locator.latLonAt(WorldPoint{} + glm::dvec2(onSheet.x, onSheet.y));
+				const worldgen::LatLon	   place = locator.latLonAt(test::origin() + glm::dvec2(onSheet.x, onSheet.y));
 				EXPECT_NEAR(place.latDeg, expected.latDeg, 1e-9) << picked.lonDeg;
 				EXPECT_NEAR(place.lonDeg, expected.lonDeg, 1e-9) << picked.lonDeg;
 				EXPECT_NEAR(place.lonDeg, picked.lonDeg, 5e-8) << "the round trip, " << picked.lonDeg;

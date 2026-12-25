@@ -1,4 +1,5 @@
 #include "scenes/game/dev/TestBase.h"
+#include "scenes/game/dev/DevCoordinate.h"
 #include <construction/ConstructionPoints.test.h>
 
 #include "scenes/game/world/PlayerVisibilityFixture.test.h"
@@ -59,6 +60,8 @@ namespace {
 			ecs::GoalTaskRegistry::Get().clear();
 			assets::ConstructionRegistry::Get().clear();
 		}
+
+		const world_sim::DevLanding landing{world::test::origin()};
 	};
 
 	// The ids of `"<name>":[...]` in the answer.

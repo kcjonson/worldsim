@@ -6,6 +6,7 @@
 #include <cedar/primitives/Primitives.h>
 #include <world/rendering/InstancedEntityRenderer.h>
 #include <world/rendering/ItemViewDrawing.h>
+#include <world/rendering/ViewFrame.h>
 
 namespace world_sim {
 
@@ -22,6 +23,23 @@ constexpr int32_t kPlacingBodyKey = 1003;
 constexpr int32_t kRefusalKey = 1004;
 constexpr float	  kRefusalPaddingPx = 3.0F;
 constexpr float	  kFontBaseSize = 16.0F;
+
+// How an item standing at `point` is seen, and where its view and overlays, laid for the turn it is seen at, are drawn.
+struct SeenItem {
+	worldview::StandingView	   standing;
+	worldview::ItemScreenFrame frame;
+};
+
+[[nodiscard]] SeenItem seenItem(world::WorldPoint point, const world::WorldCamera& camera, int viewportWidth, int viewportHeight) {
+	const worldview::StandingView standing = worldview::ViewFrame(point, camera.ground()).at(point);
+	return {
+		.standing = standing,
+		.frame =
+			{.pivot = camera.worldToScreen(point, viewportWidth, viewportHeight, kPixelsPerMeter),
+			 .pixelsPerMeter = camera.worldDistanceToScreen(1.0F, kPixelsPerMeter),
+			 .turn = world::ViewTurn(standing.itemRest())},
+	};
+}
 } // namespace
 
 void GhostRenderer::renderRefusal(
@@ -65,13 +83,10 @@ void GhostRenderer::renderBlockedUseAreas(
 		return;
 	}
 	const assets::ItemOverlayStyle& look = assets::ConstructionRegistry::Get().rendering().itemOverlays;
-	const worldview::ItemScreenFrame frame{
-		.pivot = camera.worldToScreen(point, viewportWidth, viewportHeight, kPixelsPerMeter),
-		.pixelsPerMeter = camera.worldDistanceToScreen(1.0F, kPixelsPerMeter),
-	};
+	const SeenItem					seen = seenItem(point, camera, viewportWidth, viewportHeight);
 	worldview::drawItemOverlays(
-		assets::itemOverlays(*def, turnQuanta, look.hatchSpacingMeters),
-		frame,
+		assets::itemOverlays(*def, seen.standing.itemTurn(turnQuanta), look.hatchSpacingMeters),
+		seen.frame,
 		{.useAreas = true, .clearance = false, .footprints = false, .collider = false},
 		look,
 		{.pixel = uiScale, .opacity = 1.0F, .refused = true, .key = kPlacingOverlayKey}
@@ -110,26 +125,25 @@ void GhostRenderer::render(worldview::InstancedEntityRenderer& itemViews,
 		return;
 	}
 
-	// The view is about the pivot, turned already.
-	const worldview::ItemScreenFrame frame{
-		.pivot = camera.worldToScreen(point, viewportWidth, viewportHeight, kPixelsPerMeter),
-		.pixelsPerMeter = camera.worldDistanceToScreen(1.0F, kPixelsPerMeter),
-	};
+	const SeenItem					seen = seenItem(point, camera, viewportWidth, viewportHeight);
+	const uint32_t					seenTurn = seen.standing.itemTurn(turnQuanta);
 	const assets::ItemOverlayStyle& look = assets::ConstructionRegistry::Get().rendering().itemOverlays;
 	const worldview::ItemDrawStyle	ghost{
 		.opacity = isValid ? kGhostAlpha : kInvalidAlpha, .refused = !isValid, .key = placing ? kPlacingBodyKey : kPendingBodyKey
 	};
 
-	auto held = overlays.find({templateId, turnQuanta});
+	auto held = overlays.find({templateId, seenTurn});
 	if (held == overlays.end()) {
-		held = overlays.emplace(std::make_pair(templateId, turnQuanta), HeldOverlays{.overlays = assets::itemOverlays(*def, turnQuanta, look.hatchSpacingMeters)}).first;
+		held =
+			overlays.emplace(std::make_pair(templateId, seenTurn), HeldOverlays{.overlays = assets::itemOverlays(*def, seenTurn, look.hatchSpacingMeters)})
+				.first;
 	}
 	held->second.drawn = true;
 	// Under the ghost, on the ground; the collider is 14.4's footprint line, the parts' own footprints the asset
 	// manager's.
 	worldview::drawItemOverlays(
 		held->second.overlays,
-		frame,
+		seen.frame,
 		{.useAreas = true, .clearance = true, .footprints = false, .collider = true},
 		look,
 		{.pixel = uiScale,
@@ -137,10 +151,10 @@ void GhostRenderer::render(worldview::InstancedEntityRenderer& itemViews,
 		 .refused = !isValid,
 		 .key = placing ? kPlacingOverlayKey : kPendingOverlayKey}
 	);
-	// The view at the ghost's turn, turned already, from the renderer's cache (rotatable-placed-items 14.4): none
+	// The view at the turn the ghost is seen at, from the renderer's cache (rotatable-placed-items 14.4): none
 	// while it is refused, which the cache logs once and holds; the overlays still draw.
-	if (const cedar::TessellatedMesh* view = itemViews.ghostView(templateId, turnQuanta, kPixelsPerMeter * camera.zoom())) {
-		worldview::drawItemView(*view, frame, look, ghost);
+	if (const cedar::TessellatedMesh* view = itemViews.ghostView(templateId, seenTurn, kPixelsPerMeter * camera.zoom())) {
+		worldview::drawItemView(*view, seen.frame, look, ghost);
 	}
 }
 

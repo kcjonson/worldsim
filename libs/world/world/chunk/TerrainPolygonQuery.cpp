@@ -288,7 +288,7 @@ namespace world {
 	}
 
 	bool isInsideWater(const TerrainPolygonQuery& stored, ChunkCoordinate chunk, WorldPoint point) {
-		return stored.isInsideWater(Frame(chunk).millimeters(point));
+		return stored.isInsideWater(Frame::atCorner(chunk).millimeters(point));
 	}
 
 } // namespace world

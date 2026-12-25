@@ -8,6 +8,7 @@
 #include <world/BiomeWeights.h>
 #include <world/chunk/ChunkSampleResult.h>
 #include <world/chunk/RiverTestWorld.h>
+#include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
 #include <algorithm>
@@ -71,7 +72,7 @@ namespace world_sim::walk {
 
 	TodaysGround::TodaysGround(const worldview::GroundTileBank& tiles, const world::grove::CanopyCover& canopy, const Args& args)
 		: sheet(world::test::earthSheet()) {
-		world::WorldPoint					  middle(kMiddle, glm::dvec2(world::kChunkSize / 2.0));
+		world::WorldPoint middle = world::Frame(kMiddle).point(glm::dvec2(0.0));
 		std::unique_ptr<world::IWorldSampler> sampler;
 		if (args.hasRiver) {
 			const world::river_test::CarvedRiverWorld river = world::river_test::makeCarvedRiverWorld();
@@ -105,8 +106,8 @@ namespace world_sim::walk {
 						reader = std::make_unique<assets::PlacementReader>(assets::placementInput(chunks->sharedChunk(at.chunk())));
 					}
 					const assets::ChunkPlacementContext& ground = reader->context();
-					return ground.isWater(at.metersInChunk()) ? GroundSurvey::kWater
-															  : static_cast<std::uint8_t>(ground.landSurface(at.metersInChunk()));
+					return ground.isWater(at.metersFromCorner()) ? GroundSurvey::kWater
+															  : static_cast<std::uint8_t>(ground.landSurface(at.metersFromCorner()));
 				}};
 	}
 

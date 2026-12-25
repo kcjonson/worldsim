@@ -127,7 +127,7 @@ inline CarvedRiverWorld makeCarvedRiverWorld() {
 	grid.latLonOf(source, sourcePlace.latDeg, sourcePlace.lonDeg);
 	carveRiver(*out.world, source, grid.fromLatLon(sourcePlace.latDeg, sourcePlace.lonDeg + 40.0));
 	out.source = pointAt(sheet, radius, sourcePlace);
-	const glm::dvec2 inChunk = out.source.metersInChunk();
+	const glm::dvec2 inChunk = out.source.metersFromCorner();
 	const ChunkCoordinate held = out.source.chunk();
 	out.corner = sheet.neighbor(held, inChunk.x >= kChunkSize / 2.0 ? 1 : 0, inChunk.y >= kChunkSize / 2.0 ? 1 : 0).value();
 	return out;

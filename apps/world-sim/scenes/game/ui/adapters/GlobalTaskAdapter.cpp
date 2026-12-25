@@ -5,6 +5,7 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/RecipeRegistry.h>
+#include <ecs/EntityPosition.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/World.h>
 #include <ecs/components/Colonist.h>
@@ -15,7 +16,6 @@
 #include <ecs/systems/ColonyStock.h>
 #include <ecs/systems/WorkHistorySystem.h>
 
-#include <glm/geometric.hpp>
 #include <algorithm>
 #include <cmath>
 #include <format>
@@ -329,9 +329,8 @@ namespace world_sim::adapters {
 			data.description = buildGoalDescription(world, goal, goalRegistry);
 
 			// The destination, from the reference.
-			const glm::vec2 fromReference = world::offset(referencePosition, goal.destinationPosition);
-			data.position = relativePlaceText(fromReference);
-			data.distanceValue = glm::length(fromReference);
+			data.position = relativePlaceText(referencePosition, goal.destinationPosition);
+			data.distanceValue = ecs::metersApart(referencePosition, goal.destinationPosition);
 
 			TaskRowFacts facts{
 				.buildSite = goal.type == ecs::GoalType::Build,

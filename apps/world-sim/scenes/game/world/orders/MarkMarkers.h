@@ -110,19 +110,22 @@ namespace world_sim {
 		void render(const RenderArgs& args);
 
 	  private:
-		/// A marked thing's top as last read: the template, scale, and turn it was read from, and where it is from the
-		/// mark's place (none while the thing is not placed). Read again once the placed chunks or the spawned harvestables
+		/// A marked thing's top as last read: the template, scale, and turn it was read from, and where the thing stands
+		/// (none while it is not placed). Read again once the placed chunks or the spawned harvestables
 		/// change.
 		struct Top {
 			uint32_t templateId = 0;
 			float	 scale = 0.0F;
 			float	 rotation = 0.0F;
-			/// The silhouette's highest and lowest points as drawn, from the thing's point.
-			float					 highest = 0.0F;
-			float					 lowest = 0.0F;
-			std::optional<glm::vec2> offset;
-			uint64_t				 placementRevision = 0;
-			uint64_t				 spawnedVersion = 0;
+			/// The silhouette's highest and lowest points as drawn, down the screen from the thing's point.
+			float							 highest = 0.0F;
+			float							 lowest = 0.0F;
+			std::optional<world::WorldPoint> stands;
+			uint64_t						 placementRevision = 0;
+			uint64_t						 spawnedVersion = 0;
+
+			/// The place its highest point is drawn over, in a view turned as `ground`.
+			[[nodiscard]] world::WorldPoint place(const world::GroundTurn& ground) const;
 			/// A spawned harvestable: the placement executor draws marks only on what it placed, so its own mark is never
 			/// drawn and its badge always shows.
 			bool spawned = false;

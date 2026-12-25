@@ -1,7 +1,8 @@
 #include "BadgeClusters.h"
 
+#include <ecs/EntityPosition.h>
+
 #include <glm/common.hpp>
-#include <glm/geometric.hpp>
 
 #include <algorithm>
 #include <cassert>
@@ -11,7 +12,7 @@
 namespace world_sim {
 
 	namespace {
-		constexpr int64_t kChunkMeters = 512;
+		constexpr int64_t kWidestCellMeters = 512;
 		// Past this many in a cell under two spacings wide, some two of them stand closer than the spacing: nine is the
 		// most points a square two spacings on a side holds a spacing apart.
 		constexpr std::size_t kMostClearInCell = 9;
@@ -20,7 +21,7 @@ namespace world_sim {
 	world::CellSize badgeCellSize(float spacingPixels, float screenPixelsPerMeter) {
 		const float spacingMeters = spacingPixels / screenPixelsPerMeter;
 		int64_t		meters = 1;
-		while (static_cast<float>(meters) < spacingMeters && meters < kChunkMeters) {
+		while (static_cast<float>(meters) < spacingMeters && meters < kWidestCellMeters) {
 			meters *= 2;
 		}
 		return *world::CellSize::fromMillimeters(meters * 1000);
@@ -56,7 +57,7 @@ namespace world_sim {
 		bool clear = cell.size() <= kMostClearInCell;
 		for (std::size_t index = 0; clear && index < cell.size(); ++index) {
 			for (std::size_t other = index + 1; clear && other < cell.size(); ++other) {
-				clear = glm::length(world::offset(cell[index].place, cell[other].place)) >= spacing;
+				clear = ecs::metersApart(cell[index].place, cell[other].place) >= spacing;
 			}
 		}
 		if (clear) {
@@ -73,24 +74,23 @@ namespace world_sim {
 			return;
 		}
 		const double			side = static_cast<double>(cellSize.nanometers()) * 1e-9;
-		const world::WorldPoint corner = world::WorldGrid::active().cellCenter(cell.front().cell, cellSize) + glm::dvec2(side * -0.5);
+		const world::WorldPoint middle = world::WorldGrid::active().cellCenter(cell.front().cell, cellSize);
 		glm::vec2 sum{0.0F};
 		glm::vec2 low{std::numeric_limits<float>::max()};
 		glm::vec2 high{std::numeric_limits<float>::lowest()};
 		Cluster	  cluster{.cell = cell.front().cell, .group = cell.front().group, .count = static_cast<uint32_t>(cell.size())};
 		cluster.firstMember = static_cast<uint32_t>(memberBadges.size());
 		for (const Entry& entry : cell) {
-			const glm::vec2 inCell = world::offset(corner, entry.place);
+			const glm::vec2 inCell = world::offset(middle, entry.place);
 			sum += inCell;
 			low = glm::min(low, inCell);
 			high = glm::max(high, inCell);
 			memberBadges.push_back(entry.badge);
 		}
 		// Held a radius in from each edge, so merged badges in neighbouring cells stand at least a diameter apart.
-		const float		sideMeters = static_cast<float>(side);
-		const float		inset = std::min(diameter, sideMeters) * 0.5F;
-		const glm::vec2 centre = glm::clamp(sum / static_cast<float>(cell.size()), glm::vec2(inset), glm::vec2(sideMeters - inset));
-		cluster.centre = corner + centre;
+		const float		reach = (static_cast<float>(side) - std::min(diameter, static_cast<float>(side))) * 0.5F;
+		const glm::vec2 centre = glm::clamp(sum / static_cast<float>(cell.size()), glm::vec2(-reach), glm::vec2(reach));
+		cluster.centre = middle + centre;
 		cluster.low = low - centre;
 		cluster.high = high - centre;
 		merged.push_back(cluster);

@@ -1825,6 +1825,8 @@ namespace ecs::test {
 		world->addComponent<Action>(colonist, Action{});
 		ChainTarget here;
 		here.identity = PointPlace{};
+		here.position = kLanding;
+		here.goal = kLanding;
 		auto& decisions = world->getSystem<AIDecisionSystem>();
 		ASSERT_EQ(decisions.issueOrder(colonist, loaded.library.findOrder("drink_from_here"), here), AIDecisionSystem::OrderRefusal::None);
 		world->update(0.016F);
@@ -1890,6 +1892,8 @@ namespace ecs::test {
 		world->addComponent<Action>(colonist, Action{});
 		ChainTarget here;
 		here.identity = PointPlace{};
+		here.position = kLanding;
+		here.goal = kLanding;
 		auto& decisions = world->getSystem<AIDecisionSystem>();
 		ASSERT_EQ(decisions.issueOrder(colonist, orders->loaded.library.findOrder("dawdle_here"), here), AIDecisionSystem::OrderRefusal::None);
 		world->update(0.016F);
@@ -3289,12 +3293,14 @@ namespace ecs::test {
 		craft.type = GoalType::Craft;
 		craft.owner = GoalOwner::CraftingGoalSystem;
 		craft.destinationEntity = station;
+		craft.destinationPosition = kLanding;
 		craft.status = GoalStatus::Blocked;
 		const uint64_t craftId = GoalTaskRegistry::Get().createGoal(std::move(craft));
 		GoalTask harvest;
 		harvest.type = GoalType::Harvest;
 		harvest.owner = GoalOwner::CraftingGoalSystem;
 		harvest.destinationEntity = station;
+		harvest.destinationPosition = kLanding;
 		harvest.yieldDefNameId = stickId;
 		harvest.parentGoalId = craftId;
 		harvest.status = GoalStatus::Available;
@@ -5005,6 +5011,8 @@ namespace ecs::test {
 		setNeedValue(colonist, "hunger", 20.0F);
 		ChainTarget here;
 		here.identity = PointPlace{};
+		here.position = kLanding;
+		here.goal = kLanding;
 		ASSERT_EQ(
 			ecs::testing::startChainAt(
 				*world, ecs::testing::shippedEntries(), colonist, "human/eat_a_meal", 2,
@@ -8142,13 +8150,13 @@ namespace ecs::test {
 		ASSERT_TRUE(performing(colonist, "human/sleep"));
 
 		int		  decisions = 0;
-		glm::vec2 decidedSpot = world::offset(kLanding, task->targetPosition);
+		world::WorldPoint decidedSpot = task->targetPosition;
 		// Every tick of the night, since a regression would re-decide on the tick's cadence.
 		for (int i = 0; i < 5000 && action->isActive(); ++i) {
 			world->update(kTick);
-			if (world::offset(kLanding, task->targetPosition) != decidedSpot) {
+			if (task->targetPosition != decidedSpot) {
 				++decisions;
-				decidedSpot = world::offset(kLanding, task->targetPosition);
+				decidedSpot = task->targetPosition;
 			}
 		}
 		EXPECT_FALSE(action->isActive()) << "the sleep never finished";
@@ -10041,8 +10049,8 @@ namespace ecs::test {
 			ASSERT_EQ(rooms.size(), hosts.size()) << run.what;
 			for (const EntityID builder : builders) {
 				const glm::vec2			standing = world::offset(kLanding, world->getComponent<ecs::Location>(builder)->point);
-				const geometry::Vec2i64 point{std::llround(standing.x * 1000.0F), std::llround(standing.y * 1000.0F)};
 				for (const construction::RoomFace& room : rooms) {
+					const geometry::Vec2i64 point = room.frame.millimeters(world->getComponent<ecs::Location>(builder)->point);
 					EXPECT_NE(construction::pointInRoom(point, room.ring, room.holes), geometry::PointInPolygon::Inside)
 						<< run.what << ": a builder shut in at (" << standing.x << ", " << standing.y << ")";
 				}
@@ -12375,7 +12383,7 @@ namespace ecs::test {
 			  int standing = 0;
 			  for (const glm::vec2 p : inFootprint) {
 				  const world::ChunkCoordinate chunk = (kLanding + glm::vec2(p.x, p.y)).chunk();
-				  standing += trees.getChunkIndex(chunk)->queryBox(assets::metersInChunk(world::WorldGrid::active(), chunk, kLanding + (p - glm::vec2{0.01F})), glm::vec2{0.02F}).empty() ? 0 : 1;
+				  standing += trees.getChunkIndex(chunk)->queryBox(world::WorldGrid::active().metersFromCorner(chunk, kLanding + (p - glm::vec2{0.01F})), glm::vec2{0.02F}).empty() ? 0 : 1;
 			  }
 			  return standing;
 		};
@@ -12986,6 +12994,7 @@ namespace ecs::test {
 	// its goal is workable (rotatable-placed-items 12): the status survives the port of work to chains.
 	TEST_F(AIDecisionSystemTest, ARunningChainForANowhereToStandGoalIsDropped) {
 		GoalTask craft;
+		craft.destinationPosition = world::test::origin();
 		craft.type = GoalType::Craft;
 		craft.owner = GoalOwner::CraftingGoalSystem;
 		craft.destinationEntity = world->createEntity();
@@ -13393,7 +13402,7 @@ namespace ecs::test {
 			stream({256.0F, 256.0F});
 			world->update(kTick);
 			if (!nav->connected(kLanding + (world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point)), kLanding + waterAt)) {
-				EXPECT_NE(world::offset(kLanding, getTask(colonist)->workTarget()), waterAt) << "chosen while not connected, tick " << i;
+				EXPECT_NE(getTask(colonist)->workTarget(), kLanding + waterAt) << "chosen while not connected, tick " << i;
 			}
 		}
 		EXPECT_EQ(nav->routeStats().answeredAtOnce, refused) << "a route was asked across unmeshed ground";

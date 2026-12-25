@@ -42,6 +42,7 @@
 #include <utility>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 namespace world_sim::adapters {
 
@@ -63,6 +64,7 @@ namespace world_sim::adapters {
 			goal.type = ecs::GoalType::Deconstruct;
 			goal.owner = ecs::GoalOwner::ConstructionGoalSystem;
 			goal.destinationEntity = entity;
+			goal.destinationPosition = world::test::origin();
 			ecs::GoalTaskRegistry::Get().createGoal(std::move(goal));
 			return entity;
 		}
@@ -104,7 +106,7 @@ namespace world_sim::adapters {
 			return entity;
 		}
 
-		std::vector<GlobalTaskDisplayData> panel() { return getGlobalTasks(world, claims, world::WorldPoint{}); }
+		std::vector<GlobalTaskDisplayData> panel() { return getGlobalTasks(world, claims, world::test::origin()); }
 
 		ecs::testing::WiredChains chains; // outlives the world whose actions read it
 		ecs::World				  world;
@@ -121,7 +123,7 @@ namespace world_sim::adapters {
 		EXPECT_EQ(rows[0].status, "Deconstructing");
 		EXPECT_EQ(rows[0].statusDetail, "Mara (75%)");
 
-		const auto known = getKnownTasks(world, claims, worker, world::WorldPoint{});
+		const auto known = getKnownTasks(world, claims, worker, world::test::origin());
 		ASSERT_EQ(known.size(), 1U) << "the tab lists it for the colonist tearing it down";
 		EXPECT_EQ(known[0].status, "Deconstructing");
 	}
@@ -177,6 +179,7 @@ namespace world_sim::adapters {
 	// be its pick, so which marks it offered says nothing about the rest. A mark shows on the map and in the marks view.
 	TEST_F(GlobalTaskAdapterTest, AMarksGoalIsListedNeitherOnThePanelNorTheKnownWorkTab) {
 		ecs::GoalTask goal;
+		goal.destinationPosition = world::test::origin();
 		goal.type = ecs::GoalType::Marked;
 		goal.owner = ecs::GoalOwner::MarkRegistry;
 		goal.marked = ecs::MarkedThing{
@@ -195,7 +198,7 @@ namespace world_sim::adapters {
 		world.addComponent<ecs::DecisionTrace>(colonist, std::move(trace));
 
 		EXPECT_TRUE(panel().empty());
-		EXPECT_TRUE(getKnownTasks(world, claims, colonist, world::WorldPoint{}).empty());
+		EXPECT_TRUE(getKnownTasks(world, claims, colonist, world::test::origin()).empty());
 	}
 
 	// A cut for Wood in a colony whose one member knows a tree that needs an axe.
@@ -250,12 +253,14 @@ namespace world_sim::adapters {
 			root.type = type;
 			root.owner = owner;
 			root.destinationEntity = destination;
+			root.destinationPosition = world::test::origin();
 			root.acceptedDefNameIds = {wood};
 			const uint64_t rootId = ecs::GoalTaskRegistry::Get().createGoal(std::move(root));
 			ecs::GoalTask  cut;
 			cut.type = ecs::GoalType::Harvest;
 			cut.owner = owner;
 			cut.destinationEntity = destination;
+			cut.destinationPosition = world::test::origin();
 			cut.acceptedDefNameIds = {wood};
 			cut.yieldDefNameId = wood;
 			cut.parentGoalId = rootId;
@@ -271,6 +276,7 @@ namespace world_sim::adapters {
 			haul.type = ecs::GoalType::Haul;
 			haul.owner = parent.owner;
 			haul.destinationEntity = parent.destinationEntity;
+			haul.destinationPosition = world::test::origin();
 			haul.acceptedDefNameIds = {wood};
 			haul.parentGoalId = root;
 			return goals.createGoal(std::move(haul));
@@ -327,6 +333,7 @@ namespace world_sim::adapters {
 		haul.type = ecs::GoalType::Haul;
 		haul.owner = ecs::GoalOwner::StorageGoalSystem;
 		haul.destinationEntity = world.createEntity();
+		haul.destinationPosition = world::test::origin();
 		haul.acceptedCategories = {assets::ItemCategory::RawMaterial, assets::ItemCategory::Food, assets::ItemCategory::Clothing};
 		const uint64_t		 id = goals.createGoal(std::move(haul));
 		ecs::EvaluatedOption offered;
@@ -364,7 +371,7 @@ namespace world_sim::adapters {
 		EXPECT_EQ(rows[0].statusDetail, "Axe; needs 10");
 		EXPECT_TRUE(rows[0].isBlocked);
 		EXPECT_FALSE(rows[0].isUnassigned);
-		EXPECT_TRUE(getKnownTasks(world, claims, colonist, world::WorldPoint{}).empty());
+		EXPECT_TRUE(getKnownTasks(world, claims, colonist, world::test::origin()).empty());
 
 		// Wood on its way counts against the cut, and once it is all coming there is nothing to cut.
 		const auto bring = [&](uint32_t quantity) {
@@ -413,6 +420,7 @@ namespace world_sim::adapters {
 		stocking.type = ecs::GoalType::Haul;
 		stocking.owner = ecs::GoalOwner::StorageGoalSystem;
 		stocking.destinationEntity = container;
+		stocking.destinationPosition = world::test::origin();
 		stocking.acceptedDefNameIds = {wood};
 		const uint64_t		root = ecs::GoalTaskRegistry::Get().createGoal(std::move(stocking));
 		const ecs::EntityID hauler = world.createEntity();
@@ -427,7 +435,7 @@ namespace world_sim::adapters {
 		forbidHauling(colonist);
 		const auto onlyRow = [&] {
 			const auto rows = panel();
-			EXPECT_TRUE(getKnownTasks(world, claims, hauler, world::WorldPoint{}).empty());
+			EXPECT_TRUE(getKnownTasks(world, claims, hauler, world::test::origin()).empty());
 			return rows.size() == 1 ? rows[0].description + " / " + rows[0].status + " / " + rows[0].statusDetail : std::format("{} rows", rows.size());
 		};
 
@@ -479,6 +487,7 @@ namespace world_sim::adapters {
 		stocking.type = ecs::GoalType::Haul;
 		stocking.owner = ecs::GoalOwner::StorageGoalSystem;
 		stocking.destinationEntity = container;
+		stocking.destinationPosition = world::test::origin();
 		stocking.acceptedDefNameIds = {wood, stone, clay};
 		const uint64_t root = ecs::GoalTaskRegistry::Get().createGoal(std::move(stocking));
 		const auto	   onlyRow = [&] {
@@ -505,7 +514,7 @@ namespace world_sim::adapters {
 		};
 		offer(stone);
 		EXPECT_EQ(onlyRow(), "Unassigned / known to Mara; needs 10 Wood: no known source");
-		EXPECT_EQ(getKnownTasks(world, claims, colonist, world::WorldPoint{}).size(), 1U);
+		EXPECT_EQ(getKnownTasks(world, claims, colonist, world::test::origin()).size(), 1U);
 		offer(clay);
 		EXPECT_EQ(onlyRow(), "Unassigned / known to Mara; needs 3 Stone: nobody allowed; needs 10 Wood: no known source");
 
@@ -655,6 +664,7 @@ namespace world_sim::adapters {
 		craft.type = ecs::GoalType::Craft;
 		craft.owner = ecs::GoalOwner::CraftingGoalSystem;
 		craft.destinationEntity = station;
+		craft.destinationPosition = world::test::origin();
 		craft.status = ecs::GoalStatus::Blocked;
 		const uint64_t root = goals.createGoal(std::move(craft));
 		ecs::GoalTask  haul;
@@ -662,6 +672,7 @@ namespace world_sim::adapters {
 		haul.owner = ecs::GoalOwner::CraftingGoalSystem;
 		haul.parentGoalId = root;
 		haul.destinationEntity = station;
+		haul.destinationPosition = world::test::origin();
 		haul.acceptedDefNameIds = cloths;
 		haul.status = ecs::GoalStatus::NoSource;
 		goals.createGoal(std::move(haul));
@@ -671,7 +682,7 @@ namespace world_sim::adapters {
 		task.chain.goal = {.goalId = goals.getChildGoals(root).front()->id, .rootGoalId = root, .item = cloths[0], .quantity = 1};
 
 		const auto haulRow = [&] {
-			const auto rows = getKnownTasks(world, claims, colonist, world::WorldPoint{});
+			const auto rows = getKnownTasks(world, claims, colonist, world::test::origin());
 			const auto found = std::ranges::find(rows, "Haul Any Cloth (for crafting)", &GlobalTaskDisplayData::description);
 			return found != rows.end() ? found->status : std::string{};
 		};
@@ -695,7 +706,7 @@ namespace world_sim::adapters {
 		task.chain.goodsTaken = true;
 		ASSERT_TRUE(task.claims.push(ecs::Claim::inFlight(root, wood, 8)));
 
-		const auto rows = getKnownTasks(world, claims, colonist, world::WorldPoint{});
+		const auto rows = getKnownTasks(world, claims, colonist, world::test::origin());
 		ASSERT_EQ(rows.size(), 2U);
 		EXPECT_EQ(rows[0].description, "Haul Wood (for building)");
 		EXPECT_EQ(rows[0].status, "Working");

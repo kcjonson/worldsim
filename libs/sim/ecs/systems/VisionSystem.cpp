@@ -3,6 +3,7 @@
 #include "NavigationSystem.h"
 #include "TimeSystem.h"
 
+#include "../EntityPosition.h"
 #include "../World.h"
 #include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
@@ -189,8 +190,7 @@ namespace ecs {
 	}
 
 	bool VisionSystem::SightShape::holds(world::WorldPoint standing, world::WorldPoint point) const {
-		const glm::vec2 offset = world::offset(standing, point);
-		if (offset.x * offset.x + offset.y * offset.y > radius * radius) {
+		if (metersApart(standing, point) > radius) {
 			return false;
 		}
 		const geometry::Vec2i64 standingMm = vision::millimetersOf(standing);
@@ -670,11 +670,7 @@ namespace ecs {
 	) {
 		auto& registry = assets::AssetRegistry::Get();
 
-		const float sightRadiusSq = radiusMeters * radiusMeters;
-		const auto	inRadius	  = [&](world::WorldPoint candidate) {
-			  const glm::vec2 offset = world::offset(center, candidate);
-			  return offset.x * offset.x + offset.y * offset.y <= sightRadiusSq;
-		};
+		const auto inRadius = [&](world::WorldPoint candidate) { return metersApart(center, candidate) <= radiusMeters; };
 
 		// A candidate already inside the sight radius is visible iff his sight shape holds it from where he
 		// stands (on its boundary counts as seen). The plain disc holds everything in radius.
@@ -688,7 +684,7 @@ namespace ecs {
 		// forgets (the synchronous backstop that closes the 0-5 frame throttle
 		// window where AIDecision could re-select a just-failed phantom).
 		//
-		// Gate cheaply, in order: radius (squared distance, no sqrt) -> visible()
+		// Gate cheaply, in order: radius -> visible()
 		// (the polygon test, indoors only) -> the index query (the costly step).
 		// Only what's both in range AND not occluded gets verified: you can't
 		// notice a bush is gone through a wall. The index check distinguishes
@@ -709,9 +705,28 @@ namespace ecs {
 		// (throttled to every m_updateInterval frames); a colonist's remembered
 		// set is realistically dozens-to-hundreds, and most entries fail the cheap
 		// radius/visible gate before ever touching the index.
+		//
+		// Looked for in its own chunk alone: another like it may stand as near just over the line. Which chunk that is
+		// needs asking only when more than one is in sight.
+		const bool readsPlaced = m_placementExecutor != nullptr && m_chunkManager != nullptr;
+		const bool readsShore  = m_chunkManager != nullptr && m_shoreDefNameId != 0;
+		std::vector<world::ChunkCoordinate>& chunksInSight = chunksInSightScratch;
+		chunksInSight.clear();
+		if (readsPlaced || readsShore) {
+			world::WorldGrid::active().chunksNear(center, radiusMeters, chunksInSight);
+		}
+		std::vector<PlacedChunk>& placedInSight = placedInSightScratch;
+		placedInSight.clear();
+		if (readsPlaced) {
+			for (const world::ChunkCoordinate coord : chunksInSight) {
+				if (const auto* index = m_chunkManager->placed(coord) ? m_placementExecutor->getChunkIndex(coord) : nullptr) {
+					placedInSight.push_back({coord, index});
+				}
+			}
+		}
 		std::vector<StaleCandidate>& stale = m_staleScratch;
 		stale.clear();
-		if (m_placementExecutor != nullptr && m_chunkManager != nullptr) {
+		if (!placedInSight.empty()) {
 			for (const auto& [key, known] : memory.knownWorldEntities) {
 				// Shore points are terrain, not placement entities -- never reconcile.
 				if (known.defNameId == m_shoreDefNameId) {
@@ -734,49 +749,29 @@ namespace ecs {
 					continue; // unknown id -> can't verify -> keep
 				}
 
-				const world::ChunkCoordinate coord = known.position.chunk();
-				if (!m_chunkManager->placed(coord)) {
-					continue; // chunk not placed -> can't verify -> keep
-				}
-				const auto* chunkIndex = m_placementExecutor->getChunkIndex(coord);
-				if (chunkIndex == nullptr) {
-					continue; // no index -> can't verify -> keep
-				}
-
 				constexpr float kPresenceEpsilon = 0.2F; // tiles; covers the 0.1m memory quantization
 				// hasNearby is the allocation-free presence check (queryRadius would
 				// build a vector just to test emptiness).
-				if (!chunkIndex->hasNearby(assets::metersInChunk(m_placementExecutor->placedGrid(), coord, known.position), kPresenceEpsilon, defName)) {
+				const auto own = chunksInSight.size() == 1
+									 ? placedInSight.begin()
+									 : std::ranges::find(placedInSight, known.position.chunk(), &PlacedChunk::coordinate);
+				if (own == placedInSight.end()) {
+					continue; // chunk not placed -> can't verify -> keep
+				}
+				if (!own->index->hasNearby(
+						m_placementExecutor->placedGrid().metersFromCorner(own->coordinate, known.position), kPresenceEpsilon, defName
+					)) {
 					stale.push_back({key, known.position, known.defNameId, false});
 				}
 			}
 			std::ranges::sort(stale, {}, &StaleCandidate::key);
 		}
 
-		// The chunks within sight, worked out once a look for pass 1 and pass 3.
-		const bool readsPlaced = m_placementExecutor != nullptr && m_chunkManager != nullptr;
-		const bool readsShore  = m_chunkManager != nullptr && m_shoreDefNameId != 0;
-		std::vector<world::ChunkCoordinate>& chunksInSight = chunksInSightScratch;
-		chunksInSight.clear();
-		if (readsPlaced || readsShore) {
-			world::WorldGrid::active().chunksNear(center, radiusMeters, chunksInSight);
-		}
-
 		// Pass 1: placed entities from world generation (needs placement data wired).
 		if (readsPlaced) {
-			for (const world::ChunkCoordinate coord : chunksInSight) {
-				// Only query placed chunks for placed entities
-				if (!m_chunkManager->placed(coord)) {
-					continue;
-				}
-
-				const auto* chunkIndex = m_placementExecutor->getChunkIndex(coord);
-				if (chunkIndex == nullptr) {
-					continue;
-				}
-
+			for (const auto& [coord, chunkIndex] : placedInSight) {
 				// Remember each discovered entity
-				for (const auto* placedEntity : chunkIndex->queryRadius(assets::metersInChunk(m_placementExecutor->placedGrid(), coord, center), radiusMeters)) {
+				for (const auto* placedEntity : chunkIndex->queryRadius(m_placementExecutor->placedGrid().metersFromCorner(coord, center), radiusMeters)) {
 					const world::WorldPoint placedAt = placedEntity->point(m_placementExecutor->placedGrid(), coord);
 					// Occlusion gate: skip entities a wall hides.
 					if (!visible(placedAt)) {
@@ -867,7 +862,7 @@ namespace ecs {
 		}
 
 		// Pass 3: shore points, sampled along each chunk's water rings when the
-		// chunk was generated (terrain polygons D11), in the chunk's own frame.
+		// chunk was generated (terrain polygons D11), measured from its corner.
 		if (readsShore) {
 			for (const world::ChunkCoordinate coord : chunksInSight) {
 				const auto* chunk = m_chunkManager->getChunk(coord);
@@ -875,9 +870,9 @@ namespace ecs {
 					continue;
 				}
 
-				// A shore point a box round him in the chunk's frame leaves out is past his sight; the metre of margin covers
+				// A shore point a box round him along the chunk's axes leaves out is past his sight; the metre of margin covers
 				// the float inRadius measures in.
-				const world::Frame		chunkFrame(coord);
+				const world::Frame		chunkFrame		  = world::Frame::atCorner(coord);
 				const geometry::Vec2i64 centerMillimeters = chunkFrame.millimeters(center);
 				const std::int64_t		reachMillimeters  = std::llround(static_cast<double>(radiusMeters) * 1000.0) + 1000;
 				for (const geometry::Vec2i64& shoreMillimeters : chunk->terrainPolygons().shorePoints) {

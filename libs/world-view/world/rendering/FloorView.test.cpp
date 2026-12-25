@@ -23,6 +23,7 @@
 #include <memory>
 #include <vector>
 #include <construction/StructureFrame.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 namespace {
 
@@ -83,7 +84,7 @@ namespace {
 			return result.id;
 		}
 
-		std::vector<FloorGroup> groups() const { return construction::floorGroups(world, construction::piecesInReach(world, world::Frame::at(world::WorldPoint{})), worldview::floorFaceReachMm(liftMicrometers, config)); }
+		std::vector<FloorGroup> groups() const { return construction::floorGroups(world, construction::piecesInReach(world, world::Frame::at(world::test::origin())), worldview::floorFaceReachMm(liftMicrometers, config)); }
 
 		worldview::FloorBuild buildOf(const FloorGroup& group, float density) const {
 			worldview::FloorBuild build;
@@ -320,7 +321,7 @@ namespace {
 			ASSERT_TRUE(result.ok());
 			apart.setState(result.id, FoundationState::Built);
 		}
-		const std::vector<FloorGroup> pair = construction::floorGroups(apart, construction::piecesInReach(apart, world::Frame::at(world::WorldPoint{})), worldview::floorFaceReachMm(liftMicrometers, config));
+		const std::vector<FloorGroup> pair = construction::floorGroups(apart, construction::piecesInReach(apart, world::Frame::at(world::test::origin())), worldview::floorFaceReachMm(liftMicrometers, config));
 		ASSERT_EQ(pair.size(), 2U);
 		const Box face = boxIn(worldview::buildFloorView(buildOf(pair[0], 24.0F)), faceColor(kSouth));
 		ASSERT_FALSE(face.empty());

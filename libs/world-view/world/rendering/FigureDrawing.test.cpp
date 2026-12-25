@@ -33,6 +33,7 @@
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/systems/PostureSystem.h>
 #include <ecs/systems/TimeSystem.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
@@ -52,7 +53,7 @@
 
 namespace {
 
-	const world::WorldPoint kLanding{};
+	const world::WorldPoint kLanding = world::test::earthOrigin();
 	constexpr float			kPi = std::numbers::pi_v<float>;
 	constexpr float			kFrameSeconds = 0.1F;
 

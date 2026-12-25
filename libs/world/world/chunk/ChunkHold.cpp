@@ -8,7 +8,7 @@
 namespace world {
 
 	ChunkSpan chunksWithin(WorldPoint point, float range) {
-		const glm::dvec2 inChunk = point.metersInChunk();
+		const glm::dvec2 inChunk = point.metersFromCorner();
 		const auto		 reach = static_cast<double>(range);
 		const auto		 chunkMeters = static_cast<double>(kChunkWorldSize);
 		auto			 first = [&](double at) { return static_cast<int32_t>(std::floor((at - reach) / chunkMeters)); };

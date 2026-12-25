@@ -11,6 +11,8 @@
 #include "assets/placement/RenderContext.h"
 #include "world/camera/WorldCamera.h"
 
+#include <world/coordinates/WorldPointTestSupport.h>
+
 #include <benchmark/benchmark.h>
 
 #include <cstdint>
@@ -50,7 +52,7 @@ namespace {
 				for (int i = 0; i < perChunk; ++i) {
 					PlacedEntity entity;
 					entity.defName = "Tree";
-					entity.offset = assets::ChunkOffset::of(world::WorldPoint{} + glm::vec2{x0 + (unit(rng) * kChunkWidth), y0 + (unit(rng) * kChunkHeight)});
+					entity.offset = assets::ChunkOffset::of(world::test::origin() + glm::vec2{x0 + (unit(rng) * kChunkWidth), y0 + (unit(rng) * kChunkHeight)});
 					entity.anchorRise = foot(rng);
 					entity.isTallOccluder = (i % 2) == 0;
 					index.insert(entity);
@@ -67,7 +69,7 @@ namespace {
 			actor.position = {(unit(rng) - 0.5F) * 100.0F, (unit(rng) - 0.5F) * 60.0F};
 			actor.anchorY = actor.position.y + 0.9F;
 		}
-		scene.camera.setCenter(world::WorldPoint{} + glm::vec2(0.0F, 0.0F));
+		scene.camera.setCenter(world::test::origin() + glm::vec2(0.0F, 0.0F));
 	}
 
 } // namespace
@@ -77,7 +79,7 @@ static void BM_WorldDepthGather_SteadyView(benchmark::State& state) {
 	fill(scene, static_cast<int>(state.range(0)));
 	const assets::DrawBound			   everywhere = assets::DrawBound::everywhere();
 	const assets::RenderFrame ctxFrame(scene.camera, 1920, 1080, 16.0F);
-	const glm::vec2				   landing = ctxFrame.meters(world::WorldPoint{}); // the actors are measured from the landing
+	const glm::vec2				   landing = ctxFrame.meters(world::test::origin()); // the actors are measured from the landing
 	const assets::DrawBound ctxBound = everywhere.shifted(landing.x, landing.y);
 	const assets::RenderContext		   ctx{scene.executor, scene.viewChunks, &scene.actors, ctxFrame, ctxBound, landing};
 	assets::WorldDepthGather		   gather;

@@ -9,6 +9,7 @@
 #include "NewGameSetup.h"
 #include "SceneTesting.test.h"
 #include "UserSettings.h"
+#include "scenes/game/dev/DevCoordinate.h"
 #include "scenes/game/ui/GameUI.h"
 #include "scenes/game/ui/dialogs/work/WorkRowNumbers.h"
 #include "scenes/game/world/WorldPointer.h"
@@ -158,6 +159,7 @@ namespace world_sim::testing {
 			// One more in the colony, who hasn't decided anything.
 			ecs::EntityID addColonist(const std::string& name) {
 				const ecs::EntityID colonist = world.createEntity();
+				ecs::setPosition(world, colonist, ecs::test::kLanding);
 				world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{name});
 				ecs::joinColony(world, colonist);
 				world.addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
@@ -215,6 +217,7 @@ namespace world_sim::testing {
 					};
 				}
 				gameUI = std::make_unique<GameUI>(args);
+				camera.setCenter(ecs::test::kLanding);
 				drawingSystem =
 					std::make_unique<DrawingSystem>(DrawingSystem::Args{.world = &world, .camera = &camera, .navigation = nullptr});
 				gameUI->showCatalogue(assets::RecipeRegistry::Get(), assets::ConstructionRegistry::Get(), drawingSystem->activeMaterial());
@@ -378,6 +381,7 @@ namespace world_sim::testing {
 					ecs::testing::repoConfig() / "outfits" / "conditions", ecs::testing::shippedVocabulary(), {}
 				).conditions; // the world's outfits read them
 			ecs::World						 world;
+			const world_sim::DevLanding		 landing{ecs::test::kLanding};
 			world::WorldCamera				 camera;
 			world::ChunkManager				 chunks{std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{})};
 			Entities						 spawned;

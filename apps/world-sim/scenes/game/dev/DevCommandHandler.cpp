@@ -149,10 +149,16 @@ namespace world_sim {
 			return "{\"error\":\"" + jsonEscape(message) + "\"}";
 		}
 
-		// A chunk's ground, in metres east and south of the landing.
+		// A box that holds a chunk's ground, in metres east and south of the landing.
 		assets::FloraRect groundFromLanding(world::ChunkCoordinate chunk) {
-			const glm::vec2 corner(devMetersFromLanding(world::WorldPoint(chunk, glm::dvec2(0.0))));
-			return {corner.x, corner.y, corner.x + world::kChunkWorldSize, corner.y + world::kChunkWorldSize};
+			glm::dvec2 low(std::numeric_limits<double>::max());
+			glm::dvec2 high(std::numeric_limits<double>::lowest());
+			for (const world::WorldPoint corner : world::WorldGrid::active().outline(chunk)) {
+				const glm::dvec2 meters = devMetersFromLanding(corner);
+				low = glm::min(low, meters);
+				high = glm::max(high, meters);
+			}
+			return {static_cast<float>(low.x), static_cast<float>(low.y), static_cast<float>(high.x), static_cast<float>(high.y)};
 		}
 
 		app::DevResponse badRequest(const std::string& message) {
@@ -1654,9 +1660,9 @@ namespace world_sim {
 			}
 			gather({.low = *at.point + glm::dvec2(-kMarkReachMeters), .size = glm::dvec2(2.0 * kMarkReachMeters)});
 			const auto nearest = std::ranges::min_element(things, {}, [&](const world_sim::OrderThing& thing) {
-				return glm::length(world::offset(*at.point, thing.point));
+				return world::distanceMeters(*at.point, thing.point);
 			});
-			if (nearest == things.end() || glm::length(world::offset(*at.point, nearest->point)) > kMarkReachMeters) {
+			if (nearest == things.end() || world::distanceMeters(*at.point, nearest->point) > kMarkReachMeters) {
 				return refuse("mark: nothing a mark of \"" + kindName + "\" takes within 2 m");
 			}
 			things = {*nearest};
@@ -1855,8 +1861,8 @@ namespace world_sim {
 				out << "null";
 			}
 			out << ",\"rings\":[";
-			// The rings over the point, each in the chunk's frame.
-			const geometry::Vec2i64 mm = world::Frame(chunk->coordinate()).millimeters(worldPoint);
+			// The rings over the point, each measured from the chunk's corner.
+			const geometry::Vec2i64 mm = world::Frame::atCorner(chunk->coordinate()).millimeters(worldPoint);
 			bool					firstRing = true;
 			for (const world::TerrainRing& ring : chunk->terrainPolygons().rings) {
 				if (geometry::pointInPolygon(mm, ring.ring) == geometry::PointInPolygon::Outside) {
@@ -2187,7 +2193,7 @@ namespace world_sim {
 		// frame.
 		const construction::StructureGroup*		  host = constructionWorld.structureOfWall(segment);
 		const construction::ConstructionValidator validator(
-			registry.constraints(), constructionWorld, host != nullptr ? host->frame : world::Frame::at(world::WorldPoint{})
+			registry.constraints(), constructionWorld, host != nullptr ? host->frame : world::Frame{}
 		);
 		const construction::ValidationResult	  validation =
 			validator.validateNewOpening(segment, t, typeDef->name, typeDef->material, thickness);

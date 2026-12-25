@@ -258,7 +258,7 @@ namespace worldview {
 					const world::ChunkCoordinate chunk = chunkAt(corner);
 					const auto [at, fresh] = pieceOf.try_emplace(chunk, pieces.size());
 					if (fresh) {
-						pieces.push_back({.corner = vision::millimetersOf(world::WorldPoint(chunk, glm::dvec2{0.0})), .meshes = {}});
+						pieces.push_back({.corner = vision::millimetersOf(world::WorldPoint::fromCorner(chunk)), .meshes = {}});
 					}
 					std::vector<cedar::TessellatedMesh>& meshes = pieces[at->second].meshes;
 					if (meshes.empty() || meshes.back().vertices.size() + ring.size() > kSeenMeshVertexLimit) {
@@ -277,7 +277,7 @@ namespace worldview {
 			return assets::DrawBound::everywhere();
 		}
 		// Seen boxes stand along the ground's axes: asked for and measured from the anchor's corner there.
-		const world::WorldPoint		anchor(frame.anchor(), glm::dvec2{0.0});
+		const world::WorldPoint anchor = world::WorldPoint::fromCorner(frame.anchor());
 		const glm::dvec2 halfView = glm::dvec2(frame.viewportWidth(), frame.viewportHeight()) * (0.5 / static_cast<double>(frame.scale()));
 		const float		 slack = static_cast<float>(boxSlackMeters(frame.ground(), halfView));
 		const assets::VisibleBounds view =
@@ -325,7 +325,7 @@ namespace worldview {
 		}
 		const float reach =
 			assets::entityCullMarginMeters(assets::AssetRegistry::Get().maxReachMeters()) + drawBoundMarginMeters(camera, pixelsPerMeter);
-		const world::WorldPoint low = world::WorldPoint(coord, glm::dvec2{0.0}) + glm::dvec2{-static_cast<double>(reach)};
+		const world::WorldPoint low = world::WorldPoint::fromCorner(coord) + glm::dvec2{-static_cast<double>(reach)};
 		return visibility->anySeenBox(low, glm::dvec2{static_cast<double>(world::kChunkWorldSize) + 2.0 * static_cast<double>(reach)});
 	}
 

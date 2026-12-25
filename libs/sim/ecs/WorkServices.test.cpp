@@ -11,6 +11,7 @@
 
 #include <gtest/gtest.h>
 #include <ecs/LandingPoints.test.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 using ecs::test::fromLanding;
 
@@ -28,6 +29,7 @@ namespace {
 			woodId = registry.getDefNameId("Wood");
 			axeId = registry.getDefNameId("Axe");
 			GoalTask root;
+			root.destinationPosition = world::test::origin();
 			root.type = GoalType::Haul;
 			root.status = GoalStatus::Available;
 			rootId = GoalTaskRegistry::Get().createGoal(std::move(root));

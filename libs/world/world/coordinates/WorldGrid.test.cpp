@@ -220,8 +220,10 @@ TEST_F(SmallSheetTest, CellWrapsWithTheSheet) {
 	EXPECT_NE(lastCell, firstCell);
 	EXPECT_EQ(firstCell, wrapped);
 	EXPECT_EQ(std::hash<WorldCell>{}(firstCell), std::hash<WorldCell>{}(wrapped));
-	EXPECT_NE(lastCell.key(), firstCell.key());
-	EXPECT_EQ(firstCell.key(), wrapped.key());
+	EXPECT_NE(lastCell.drawNumber(), firstCell.drawNumber());
+	EXPECT_EQ(firstCell.drawNumber(), wrapped.drawNumber());
+	EXPECT_NE(cellText(lastCell), cellText(firstCell));
+	EXPECT_EQ(cellText(firstCell), cellText(wrapped));
 	EXPECT_EQ(WorldGrid::active().cellCenter(lastCell, decimeter), at(-0.05, 0.05));
 	EXPECT_EQ(WorldGrid::active().cellCenter(WorldGrid::active().cell(at(1.0, -0.02), decimeter), decimeter), at(1.05, -0.05));
 }
@@ -303,7 +305,7 @@ TEST(WorldGrid, CellsBetweenTwoCirclesAreThoseTheNarrowerMisses) {
 	const WorldGrid		   sheet = WorldGrid::wrappingSheet(256, 4);
 	const WorldGrid::Scope scope(sheet);
 	const CellSize		   sixteenMeters = *CellSize::fromMillimeters(16'000);
-	const WorldPoint	   from = WorldPoint(test::chunkAt(0, 0), glm::dvec2(3.0, 20.0)); // by the seam
+	const WorldPoint	   from = WorldPoint::fromCorner(test::chunkAt(0, 0), glm::dvec2(3.0, 20.0)); // by the seam
 	std::vector<WorldCell> narrow;
 	std::vector<WorldCell> between;
 	std::vector<WorldCell> wide;
@@ -327,9 +329,13 @@ TEST(BoxInChunk, ATurnedBoxHoldsWhatIsInItAndNotItsSurroundings) {
 
 TEST_F(SmallSheetTest, AChunksFrameReachesPlacesBeyondItOverTheSeam) {
 	const WorldGrid& sheet = WorldGrid::active();
-	EXPECT_EQ(sheet.metersInChunk(ChunkCoordinate(Sheet::Main, 0, 0), at(-3.0, 520.0)), glm::dvec2(-3.0, 520.0));
+	EXPECT_EQ(sheet.metersFromCorner(ChunkCoordinate(Sheet::Main, 0, 0), at(-3.0, 520.0)), glm::dvec2(-3.0, 520.0));
 	EXPECT_EQ(sheet.metersToChunk(ChunkCoordinate(Sheet::Main, 0, 0), at(-3.0, 516.0)), 5.0);
 	EXPECT_EQ(sheet.metersToChunk(ChunkCoordinate(Sheet::Main, 0, 0), at(3.0, 500.0)), 0.0);
+}
+
+TEST_F(SmallSheetTest, AChunksOutlineRunsRoundItsCorners) {
+	EXPECT_EQ(WorldGrid::active().outline(at(-3.0, 520.0).chunk()), (PointRing{at(-512.0, 512.0), at(0.0, 512.0), at(0.0, 1024.0), at(-512.0, 1024.0)}));
 }
 
 TEST_F(SmallSheetTest, AChunkIsFoundByItsBandAndNumber) {
@@ -396,7 +402,7 @@ TEST_F(SmallSheetTest, LeavesAndTheEdgeClampAtTheLastRow) {
 
 	const WorldPoint northEdge = at(100.0, -southEdge) + glm::vec2(0.0F, -3.0F);
 	EXPECT_EQ(northEdge.chunk().row(), -test::kSmallSheetRows);
-	EXPECT_EQ(northEdge.metersInChunk().y, 0.0);
+	EXPECT_EQ(northEdge.metersFromCorner().y, 0.0);
 	EXPECT_FALSE(WorldGrid::active().leaves(northEdge, glm::vec2(0.0F, 0.0F)));
 	EXPECT_TRUE(WorldGrid::active().leaves(northEdge, glm::vec2(0.0F, -0.001F)));
 }

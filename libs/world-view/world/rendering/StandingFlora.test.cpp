@@ -1,6 +1,7 @@
 #include "world/rendering/StandingFlora.h"
 
 #include <cedar/vector/Types.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include <gtest/gtest.h>
 
@@ -15,7 +16,7 @@ namespace worldview {
 		assets::PlacedEntity plantAt(glm::dvec2 inChunk, float rotation, float scale, uint32_t templateId) {
 			assets::PlacedEntity plant;
 			plant.defName = "Bush";
-			plant.offset = assets::ChunkOffset::of(world::WorldPoint{} + inChunk);
+			plant.offset = assets::ChunkOffset::of(world::test::origin() + inChunk);
 			plant.rotation = rotation;
 			plant.scale = scale;
 			plant.templateId = templateId;

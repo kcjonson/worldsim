@@ -434,7 +434,7 @@ namespace world::terrain_detail {
 			for (const TerrainRing& terrain : out.rings) {
 				for (Ring& piece : geometry::clipRingToRect(terrain.ring, region.chunkRect())) {
 					if (!geometry::isSimple(piece).pass) {
-						LOG_WARNING(World, "Chunk (%d, %d): dropped a non-simple clipped ring piece (%zu vertices)", coord.column(), coord.row(),
+						LOG_WARNING(World, "Chunk %s: dropped a non-simple clipped ring piece (%zu vertices)", chunkText(coord).c_str(),
 									piece.size());
 						continue;
 					}
@@ -578,10 +578,10 @@ namespace world::terrain_detail {
 				}
 			}
 			if (!stepped) {
-				LOG_WARNING(World, "Chunk (%d, %d): dropped a non-simple %s (%zu vertices)", coord.column(), coord.row(), what, loop.size());
+				LOG_WARNING(World, "Chunk %s: dropped a non-simple %s (%zu vertices)", chunkText(coord).c_str(), what, loop.size());
 				return std::nullopt;
 			}
-			LOG_DEBUG(World, "Chunk (%d, %d): a %s folds when simplified, retrying finer in its lattice cell", coord.column(), coord.row(), what);
+			LOG_DEBUG(World, "Chunk %s: a %s folds when simplified, retrying finer in its lattice cell", chunkText(coord).c_str(), what);
 		}
 	}
 

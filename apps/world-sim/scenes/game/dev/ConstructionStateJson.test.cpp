@@ -1,8 +1,10 @@
 #include "scenes/game/dev/ConstructionStateJson.h"
+#include "scenes/game/dev/DevCoordinate.h"
 #include <construction/ConstructionPoints.test.h>
 
 #include <assets/ConstructionRegistry.h>
 #include <core/Vec2i64.h>
+#include <ecs/LandingPoints.test.h>
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
@@ -11,6 +13,11 @@
 #include <vector>
 
 namespace {
+
+	class ConstructionStateJsonTest : public ::testing::Test {
+	  protected:
+		const world_sim::DevLanding landing{ecs::test::kLanding};
+	};
 
 	using cedar::Vec2;
 
@@ -30,7 +37,7 @@ namespace {
 
 } // namespace
 
-TEST(ConstructionStateJson, AFoundationsCornersKeepTheRingsOrderWithoutRepeatingTheFirst) {
+TEST_F(ConstructionStateJsonTest, AFoundationsCornersKeepTheRingsOrderWithoutRepeatingTheFirst) {
 	construction::ConstructionWorld world;
 	const construction::CommitResult floor = world.commitFoundation(construction::test::pointsAtMeters(std::vector<Vec2>{{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 3.0F}, {0.0F, 3.0F}}), "Wood");
 	ASSERT_TRUE(floor.ok());
@@ -38,7 +45,7 @@ TEST(ConstructionStateJson, AFoundationsCornersKeepTheRingsOrderWithoutRepeating
 	EXPECT_EQ(json, "[{\"x\":0.000,\"y\":0.000},{\"x\":4.000,\"y\":0.000},{\"x\":4.000,\"y\":3.000},{\"x\":0.000,\"y\":3.000}]");
 }
 
-TEST(ConstructionStateJson, AnOpeningAtTheMiddleOfAWallIsOnTheWallsLine) {
+TEST_F(ConstructionStateJsonTest, AnOpeningAtTheMiddleOfAWallIsOnTheWallsLine) {
 	construction::ConstructionWorld world;
 	const construction::SegmentId wall = commitWall(world, {13.0F, 0.5F}, {17.0F, 0.5F});
 	const construction::OpeningId door = world.addOpening(wall, 0.5F, "Door", "Wood", "Regular");
@@ -49,7 +56,7 @@ TEST(ConstructionStateJson, AnOpeningAtTheMiddleOfAWallIsOnTheWallsLine) {
 	EXPECT_TRUE(contains(json, "\"type\":\"Door\"")) << json;
 }
 
-TEST(ConstructionStateJson, AnOpeningNamesItsOwnThicknessAndWhatTheRegistryMakesOfIt) {
+TEST_F(ConstructionStateJsonTest, AnOpeningNamesItsOwnThicknessAndWhatTheRegistryMakesOfIt) {
 	construction::ConstructionWorld world;
 	const construction::SegmentId wall = commitWall(world, {13.0F, 0.5F}, {17.0F, 0.5F});
 	ASSERT_NE(world.addOpening(wall, 0.5F, "Door", "Wood", "Thick"), construction::kInvalidOpening);
@@ -63,7 +70,7 @@ TEST(ConstructionStateJson, AnOpeningNamesItsOwnThicknessAndWhatTheRegistryMakes
 	EXPECT_TRUE(contains(json, "\"material\":\"Wood\",\"thicknessPreset\":\"Thick\",\"thicknessMeters\":0.120,\"wall\":")) << json;
 }
 
-TEST(ConstructionStateJson, ASplitWallKeepsItsOpeningOnAWallThatExists) {
+TEST_F(ConstructionStateJsonTest, ASplitWallKeepsItsOpeningOnAWallThatExists) {
 	construction::ConstructionWorld world;
 	const construction::SegmentId wall = commitWall(world, {0.0F, 0.0F}, {8.0F, 0.0F});
 	ASSERT_NE(world.addOpening(wall, 0.75F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
@@ -76,7 +83,7 @@ TEST(ConstructionStateJson, ASplitWallKeepsItsOpeningOnAWallThatExists) {
 	EXPECT_TRUE(contains(json, "\"x\":6.000,\"y\":0.000")) << json;
 }
 
-TEST(ConstructionStateJson, AnOpeningWithABlueprintEntityTakesTheFragment) {
+TEST_F(ConstructionStateJsonTest, AnOpeningWithABlueprintEntityTakesTheFragment) {
 	construction::ConstructionWorld world;
 	const construction::SegmentId wall = commitWall(world, {0.0F, 0.0F}, {4.0F, 0.0F});
 	const construction::OpeningId door = world.addOpening(wall, 0.5F, "Door", "Wood", "Regular");
@@ -87,7 +94,7 @@ TEST(ConstructionStateJson, AnOpeningWithABlueprintEntityTakesTheFragment) {
 	EXPECT_TRUE(contains(world_sim::openingsJson(world, fragment), ",\"entity\":7,\"x\":2.000,\"y\":0.000,\"phase\":\"Clearing\"}"));
 }
 
-TEST(ConstructionStateJson, NoOpeningsIsAnEmptyList) {
+TEST_F(ConstructionStateJsonTest, NoOpeningsIsAnEmptyList) {
 	const construction::ConstructionWorld world;
 	EXPECT_EQ(world_sim::openingsJson(world, kNoBlueprint), "[]");
 }

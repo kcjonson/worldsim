@@ -518,7 +518,7 @@ TEST(ConstructionValidator, AShapeAcrossAJoinLineIsRefused) {
 	for (const bool low : {true, false}) {
 		SCOPED_TRACE(low ? "the lowest row" : "the highest row");
 		const world::ChunkCoordinate edgeRow{world::Sheet::Main, 7000, low ? -rowsEachWay : rowsEachWay - 1};
-		ConstructionValidator		 validator(cfg, world, world::Frame::at(world::WorldPoint(edgeRow, glm::dvec2(0.0))));
+		ConstructionValidator		 validator(cfg, world, world::Frame::atCorner(edgeRow));
 		// A 5 m square whose side by the line is `inward` millimetres in from it, in the row's own frame.
 		const auto square = [&](std::int64_t inward) {
 			const std::int64_t bottom = low ? inward : world::kChunkMillimeters - inward - 5000;

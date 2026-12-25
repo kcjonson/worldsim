@@ -338,9 +338,14 @@ class PlacementSystem {
 	[[nodiscard]] ecs::DropGround::AtBox
 	offThings(const world::Frame& frame, const std::vector<ecs::FootprintBounds>& sites, const DropReach& within) const;
 
-	/// The walls' outlines in `frame`'s metres (construction::wallOutlines), kept until the construction world's version
-	/// moves or another frame asks.
+	/// The walls' outlines in `frame`'s metres, of those it reaches. The walls are laid out once for each version of the
+	/// construction world, and measured again when another frame asks: a ghost asks in a new one wherever it moves.
 	[[nodiscard]] const std::vector<std::vector<glm::vec2>>& wallRings(const world::Frame& frame) const;
+	struct StructureWalls {
+		world::Frame						frame;
+		std::vector<std::vector<glm::vec2>> rings;
+	};
+	mutable std::vector<StructureWalls>			standingWalls;
 	mutable std::vector<std::vector<glm::vec2>> wallRingsCache;
 	mutable std::uint64_t						wallRingsVersion = UINT64_MAX;
 	mutable std::optional<world::Frame>			wallRingsFrame;

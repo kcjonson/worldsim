@@ -283,10 +283,10 @@ namespace ecs {
 			SCOPED_TRACE(low ? "the lowest row" : "the highest row");
 			const world::ChunkCoordinate edgeRow = world::test::chunkAtTheWorldsEnd(low, 7000);
 			const auto					 fromTheLine = [&](double inward) {
-				return world::WorldPoint(edgeRow, glm::dvec2(100.0, low ? inward : static_cast<double>(world::kChunkSize) - inward));
+				return world::WorldPoint::fromCorner(edgeRow, glm::dvec2(100.0, low ? inward : static_cast<double>(world::kChunkSize) - inward));
 			};
 			const auto inwardOf = [&](world::WorldPoint point) {
-				const double inRow = point.metersInChunk().y;
+				const double inRow = point.metersFromCorner().y;
 				return low ? inRow : static_cast<double>(world::kChunkSize) - inRow;
 			};
 			World world;

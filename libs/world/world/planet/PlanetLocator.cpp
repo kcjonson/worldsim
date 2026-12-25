@@ -13,7 +13,7 @@ namespace world {
 
 	worldgen::LatLon PlanetLocator::latLonAt(WorldPoint point) const {
 		// The short way round from the sheet's zero; the mapping takes longitude past the seam back into range.
-		const glm::dvec2 fromZero = offsetExact(WorldPoint{}, point);
+		const glm::dvec2 fromZero = offsetExact(WorldPoint::fromMillimeters(Sheet::Main, {0, 0}), point);
 		return mapping.toLatLon(fromZero.x, fromZero.y);
 	}
 
@@ -22,7 +22,7 @@ namespace world {
 		const double			   column = std::floor(at.x / kChunkSize);
 		const double			   row = std::floor(at.y / kChunkSize);
 		const ChunkCoordinate	   chunk(Sheet::Main, static_cast<std::int32_t>(column), static_cast<std::int32_t>(row));
-		return WorldPoint(grid, chunk, {at.x - column * kChunkSize, at.y - row * kChunkSize});
+		return WorldPoint::fromCorner(grid, chunk, {at.x - column * kChunkSize, at.y - row * kChunkSize});
 	}
 
 } // namespace world

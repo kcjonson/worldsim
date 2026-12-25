@@ -10,6 +10,7 @@
 #include <theme/Tokens.h>
 
 #include <cedar/primitives/Primitives.h>
+#include <world/rendering/ViewFrame.h>
 #include <glm/geometric.hpp>
 #include <sitka/icons/IconService.h>
 #include <sitka/theme/Theme.h>
@@ -85,7 +86,7 @@ namespace world_sim {
 		}
 
 		[[nodiscard]] std::string badgeId(const ecs::PlaceKey& key) {
-			return "mark-badge-" + std::to_string(key.key()) + "-" + std::to_string(key.defNameId);
+			return "mark-badge-" + cellText(key) + "-" + std::to_string(key.defNameId);
 		}
 	} // namespace
 
@@ -111,13 +112,17 @@ namespace world_sim {
 		return def == nullptr || !assets::ownMarkReads(*def, kind, camera.worldDistanceToScreen(drawnHeight, pixelsPerMeter));
 	}
 
+	world::WorldPoint MarkMarkers::Top::place(const world::GroundTurn& ground) const {
+		return *stands + worldview::ViewFrame(*stands, ground).at(*stands).axes().toGround(glm::vec2(0.0F, highest));
+	}
+
 	const MarkMarkers::Top*
 	MarkMarkers::thingTop(const ecs::PlaceKey& target, world::WorldPoint position, uint32_t defNameId, const RenderArgs& args) {
 		const uint64_t placementRevision = args.placement.indexRevision();
 		const uint64_t spawnedVersion = args.spawned.version();
 		const auto	   cached = tops.find(target);
 		if (cached != tops.end() && cached->second.placementRevision == placementRevision && cached->second.spawnedVersion == spawnedVersion) {
-			return cached->second.offset.has_value() ? &cached->second : nullptr;
+			return cached->second.stands.has_value() ? &cached->second : nullptr;
 		}
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		const std::string&	   defName = registry.getDefName(defNameId);
@@ -144,7 +149,7 @@ namespace world_sim {
 			top.templateId = thing.templateId;
 			top.scale = thing.scale;
 			top.rotation = thing.rotation;
-			const bool sameDrawing = cached != tops.end() && cached->second.offset.has_value() &&
+			const bool sameDrawing = cached != tops.end() && cached->second.stands.has_value() &&
 									 cached->second.templateId == thing.templateId && cached->second.scale == thing.scale &&
 									 cached->second.rotation == thing.rotation;
 			if (sameDrawing) {
@@ -170,11 +175,10 @@ namespace world_sim {
 					top.lowest = lowest;
 				}
 			}
-			// The offset is taken from the mark's place, which the thing's point rounds into.
-			top.offset = glm::vec2(0.0F, top.highest) + glm::vec2(world::offset(position, foundAt));
+			top.stands = foundAt;
 		}
 		const auto stored = tops.insert_or_assign(target, top).first;
-		return stored->second.offset.has_value() ? &stored->second : nullptr;
+		return stored->second.stands.has_value() ? &stored->second : nullptr;
 	}
 
 	const std::string& MarkMarkers::creatureBadgeId(ecs::EntityID creature) {
@@ -279,7 +283,7 @@ namespace world_sim {
 				continue;
 			}
 			const assets::MarkEntry& kind = args.entries.marks[mark.kind.index];
-			const world::WorldPoint	 badgePlace = mark.position + *top->offset;
+			const world::WorldPoint	 badgePlace = top->place(args.camera.ground());
 			if (look == Look::Losing) {
 				// A pending change is not a placed mark, so it shows even where the thing's own mark stands in for the badge.
 				badges.push_back(
@@ -292,8 +296,7 @@ namespace world_sim {
 				// The thing's own mark stands in for the badge; the pointer over the thing (its silhouette's hit
 				// region, as a click selects it) reads why it waits.
 				if (waiting && pointerWorld.has_value()) {
-					const glm::vec2					thingOffset = *top->offset - glm::vec2(0.0F, top->highest);
-					const glm::vec2					fromThing = world::offset(mark.position, *pointerWorld) - thingOffset;
+					const glm::vec2					fromThing = worldview::ViewFrame(*top->stands, args.camera.ground()).meters(*pointerWorld);
 					const assets::InstanceTransform drawn({0.0F, 0.0F}, top->rotation, top->scale);
 					const glm::vec2					local = drawn.toLocal(fromThing);
 					const geometry::Vec2i64			localMm = geometry::quantize(cedar::Vec2{local.x, local.y});
@@ -382,14 +385,22 @@ namespace world_sim {
 	}
 
 	bool MarkMarkers::inView(const RenderArgs& args, const BadgeStyle& style, const BadgeClusters::Cluster& cluster) {
-		const cedar::Vec2 lowCorner = args.camera.worldToScreen(cluster.centre + cluster.low, args.viewportW, args.viewportH, args.pixelsPerMeter);
-		const cedar::Vec2 highCorner =
-			args.camera.worldToScreen(cluster.centre + cluster.high, args.viewportW, args.viewportH, args.pixelsPerMeter);
-		const cedar::Vec2 centre = args.camera.worldToScreen(cluster.centre, args.viewportW, args.viewportH, args.pixelsPerMeter);
-		const float		  left = std::min({lowCorner.x, highCorner.x, centre.x}) - style.radius;
-		const float		  right = std::max({lowCorner.x, highCorner.x, centre.x}) + style.radius;
-		const float		  top = std::min({lowCorner.y, highCorner.y, centre.y}) - style.lift - style.radius;
-		const float		  bottom = std::max({lowCorner.y, highCorner.y, centre.y}) - style.lift + style.radius;
+		const auto onScreen = [&](glm::vec2 fromCentre) {
+			return args.camera.worldToScreen(cluster.centre + fromCentre, args.viewportW, args.viewportH, args.pixelsPerMeter);
+		};
+		cedar::Vec2 low = onScreen({0.0F, 0.0F});
+		cedar::Vec2 high = low;
+		// All four, as the view may stand turned against the ground.
+		for (const glm::vec2 corner :
+			 {cluster.low, glm::vec2(cluster.high.x, cluster.low.y), cluster.high, glm::vec2(cluster.low.x, cluster.high.y)}) {
+			const cedar::Vec2 at = onScreen(corner);
+			low = {std::min(low.x, at.x), std::min(low.y, at.y)};
+			high = {std::max(high.x, at.x), std::max(high.y, at.y)};
+		}
+		const float left = low.x - style.radius;
+		const float right = high.x + style.radius;
+		const float top = low.y - style.lift - style.radius;
+		const float bottom = high.y - style.lift + style.radius;
 		return right >= 0.0F && bottom >= 0.0F && left <= static_cast<float>(args.viewportW) && top <= static_cast<float>(args.viewportH);
 	}
 
@@ -398,7 +409,7 @@ namespace world_sim {
 		std::string& id = ids[slot];
 		id.assign(prefix);
 		id += '-';
-		id += std::to_string(cluster.cell.key());
+		id += cellText(cluster.cell);
 		id += '-';
 		id += std::to_string(cluster.group);
 		return id.c_str();
@@ -543,7 +554,7 @@ namespace world_sim {
 					// out. A merged badge stands where the plan found its creatures, re-binned at each new plan only, since
 					// binning every frame would undo what keeps a drag frame free of work per thing.
 					centre = args.camera.worldToScreen(
-						followSighting(thing.point, args.world, creature->entity, args.sight, args.boxes).value_or(thing.point),
+						followSighting(thing.point, args.world, creature->entity, args.sight, args.boxes, args.camera.ground()).value_or(thing.point),
 						args.viewportW, args.viewportH, args.pixelsPerMeter
 					);
 				} else if (cluster.count == 1) {
@@ -552,7 +563,7 @@ namespace world_sim {
 					if (top == nullptr) {
 						continue;
 					}
-					centre = args.camera.worldToScreen(thing.point + *top->offset, args.viewportW, args.viewportH, args.pixelsPerMeter);
+					centre = args.camera.worldToScreen(top->place(args.camera.ground()), args.viewportW, args.viewportH, args.pixelsPerMeter);
 				} else {
 					centre = args.camera.worldToScreen(cluster.centre, args.viewportW, args.viewportH, args.pixelsPerMeter);
 					id = clusterId(previewClusterIds, index, "order-preview-cluster", cluster);

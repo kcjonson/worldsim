@@ -28,15 +28,18 @@ namespace world {
 
 	class WorldPoint {
 	  public:
+		// Nowhere, until it is given a place: compared and hashed as any other, and never measured.
 		WorldPoint();
-		WorldPoint(ChunkCoordinate chunk, glm::dvec2 metersInChunk);
-		// The same place reduced on `grid`, for a reader that names the grid it was given rather than the active one.
-		WorldPoint(const WorldGrid& grid, ChunkCoordinate chunk, glm::dvec2 metersInChunk);
+		// The place so many metres east and south of a chunk's north-west corner, on the active grid, or on `grid` for a
+		// reader that names the grid it was given.
+		static WorldPoint fromCorner(ChunkCoordinate chunk, glm::dvec2 meters = glm::dvec2(0.0));
+		static WorldPoint fromCorner(const WorldGrid& grid, ChunkCoordinate chunk, glm::dvec2 meters = glm::dvec2(0.0));
 		static WorldPoint fromMillimeters(Sheet sheet, geometry::Vec2i64 sheetMillimeters);
 
+		bool			  isSomewhere() const;
 		Sheet			  sheet() const;
 		ChunkCoordinate	  chunk() const;
-		glm::dvec2		  metersInChunk() const;
+		glm::dvec2		  metersFromCorner() const; // east and south of its chunk's north-west corner
 		geometry::Vec2i64 millimeters() const;
 		bool			  onMillimeterLattice() const;
 
@@ -76,6 +79,8 @@ namespace world {
 	glm::vec2  offset(WorldPoint from, WorldPoint to);
 	glm::dvec2 offsetExact(WorldPoint from, WorldPoint to);
 	double	   distanceMeters(WorldPoint a, WorldPoint b);
+	// The way to set off for `to`, however far: a unit vector in metres east and south, or none where they are one place.
+	glm::dvec2 directionTo(WorldPoint from, WorldPoint to);
 	WorldPoint operator+(WorldPoint point, glm::vec2 offsetMeters);
 	WorldPoint operator+(WorldPoint point, glm::dvec2 offsetMeters);
 	WorldPoint lerp(WorldPoint a, WorldPoint b, double t);

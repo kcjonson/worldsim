@@ -140,9 +140,9 @@ namespace worldview {
 		return origins;
 	}
 
-	GroundcoverCell groundcoverVariantCell(const world::WorldGrid& grid, world::ChunkCoordinate chunk, glm::vec2 metersInChunk) {
+	GroundcoverCell groundcoverVariantCell(const world::WorldGrid& grid, world::ChunkCoordinate chunk, glm::vec2 metersFromCorner) {
 		const world::Lattice	  quarters = grid.lattice(0.25);
-		const world::LatticePlace place = quarters.at(chunk, fromMeters(metersInChunk.x), fromMeters(metersInChunk.y));
+		const world::LatticePlace place = quarters.at(chunk, fromMeters(metersFromCorner.x), fromMeters(metersFromCorner.y));
 		return {place.column.cell, place.row.cell};
 	}
 

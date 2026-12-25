@@ -13,7 +13,7 @@
 
 namespace ecs::test {
 
-	inline const world::WorldPoint		  kLanding{};
+	inline const world::WorldPoint		  kLanding = world::test::earthOrigin();
 	inline const world::test::TestPoints fromLanding{kLanding};
 
 	[[nodiscard]] inline world::WorldPoint pointFromLanding(glm::vec2 meters) {

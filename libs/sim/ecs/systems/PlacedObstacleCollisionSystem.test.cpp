@@ -29,6 +29,7 @@
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/SyntheticWorldSampler.h>
 #include <world/coordinates/Frame.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
@@ -71,8 +72,8 @@ namespace {
 	// How far past the boundary a push lands: far enough that its mm rounding is outside.
 	constexpr float kLandingMeters = 1.5e-3F;
 
-	// The frame millimetres of a point `meters` from the landing, in the landing chunk's frame, which the resolve reads
-	// its outline in: west of the landing is across the sheet's seam.
+	// The frame millimetres of a point `meters` from the landing, in the frame at it: the millimetres the resolve reads
+	// its outline in. West of the landing is across the sheet's seam.
 	geometry::Vec2i64 frameMm(glm::vec2 meters) {
 		return world::Frame::at(kLanding).millimeters(kLanding + meters);
 	}
@@ -242,8 +243,8 @@ namespace {
 		const std::size_t  count = ring.size();
 		std::vector<Start> starts;
 		for (std::size_t i = 0; i < count; ++i) {
-			const glm::vec2 from   = world::offset(kLanding, nav::sheetPoint(world::WorldPoint{}.sheet(), ring[i]));
-			const glm::vec2 to	   = world::offset(kLanding, nav::sheetPoint(world::WorldPoint{}.sheet(), ring[(i + 1) % count]));
+			const glm::vec2 from   = world::offset(kLanding, nav::sheetPoint(world::Sheet::Main, ring[i]));
+			const glm::vec2 to	   = world::offset(kLanding, nav::sheetPoint(world::Sheet::Main, ring[(i + 1) % count]));
 			const glm::vec2 along  = glm::normalize(to - from);
 			const glm::vec2 inward{-along.y, along.x}; // left of a counter-clockwise edge
 			for (const float t : {0.05F, 0.2F, 0.37F, 0.5F, 0.63F, 0.8F, 0.95F}) {
@@ -251,7 +252,7 @@ namespace {
 					starts.push_back({from + (to - from) * t + inward * depth, std::abs(depth)});
 				}
 			}
-			const glm::vec2 previous = world::offset(kLanding, nav::sheetPoint(world::WorldPoint{}.sheet(), ring[(i + count - 1) % count]));
+			const glm::vec2 previous = world::offset(kLanding, nav::sheetPoint(world::Sheet::Main, ring[(i + count - 1) % count]));
 			const glm::vec2 bisector = glm::normalize(previous - from) + along;
 			if (glm::length(bisector) > 1e-6F) {
 				for (const float depth : depths) {

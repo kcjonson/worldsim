@@ -1,6 +1,7 @@
 #include "StoreOrDrop.h"
 
 #include "ColonyClothing.h"
+#include "EntityPosition.h"
 #include "InventoryMass.h"
 #include "Ownership.h"
 #include "StorageChanges.h"
@@ -58,7 +59,7 @@ namespace ecs {
 		const auto* def = !anyOwned(world, goods) ? assets::AssetRegistry::Get().getDefinition(defName) : nullptr;
 		if (def != nullptr) {
 			struct Candidate {
-				float	   distSq = 0.0F;
+				float	   meters = 0.0F;
 				EntityID   entity = kInvalidEntity;
 				Inventory* inventory = nullptr;
 				uint32_t   room = 0;
@@ -79,9 +80,8 @@ namespace ecs {
 				if (world.hasComponent<Packaged>(entity) || world.hasComponent<WorkQueue>(entity)) {
 					continue;
 				}
-				const glm::vec2 apart = world::offset(position, location.point);
-				const float		distSq = apart.x * apart.x + apart.y * apart.y;
-				if (distSq > kStoreWithinReachMeters * kStoreWithinReachMeters) {
+				const float meters = metersApart(position, location.point);
+				if (meters > kStoreWithinReachMeters) {
 					continue;
 				}
 				if (!walls.empty() && !geometry::hasLineOfSight(fromMm, vision::nearestCopy(vision::millimetersOf(location.point), fromMm), reachMm, walls)) {
@@ -89,11 +89,11 @@ namespace ecs {
 				}
 				const uint32_t room = storageRoomFor(world, config, inventory, defName, def->category);
 				if (room > 0) {
-					inReach.push_back({distSq, entity, &inventory, room});
+					inReach.push_back({meters, entity, &inventory, room});
 				}
 			}
 			std::sort(inReach.begin(), inReach.end(), [](const Candidate& a, const Candidate& b) {
-				return a.distSq != b.distSq ? a.distSq < b.distSq : a.entity < b.entity;
+				return a.meters != b.meters ? a.meters < b.meters : a.entity < b.entity;
 			});
 			for (const Candidate& container : inReach) {
 				if (goods.empty()) {

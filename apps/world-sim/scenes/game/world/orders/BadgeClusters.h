@@ -33,7 +33,7 @@ namespace world_sim {
 	[[nodiscard]] constexpr float badgeLiftPx(float uiScale) { return (kBadgeRadiusUiPx + kBadgeGapUiPx) * uiScale; }
 
 	/// The cell side for badges needing `spacingPixels` between them where the ground is `screenPixelsPerMeter` on the
-	/// screen: the next power of two metres at least that spacing there, from 1 m up to a chunk's 512 m.
+	/// screen: the next power of two metres at least that spacing there, from 1 m up to 512 m.
 	[[nodiscard]] world::CellSize badgeCellSize(float spacingPixels, float screenPixelsPerMeter);
 
 	class BadgeClusters {

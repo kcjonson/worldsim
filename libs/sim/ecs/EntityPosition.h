@@ -16,6 +16,9 @@ namespace ecs {
 		return static_cast<float>(world::distanceMeters(first, second));
 	}
 
+	// Where the entity is; nowhere for one that has no place.
+	[[nodiscard]] world::WorldPoint placeOf(const World& world, EntityID entity);
+
 	// Sets the entity's Location, adding it if the entity lacks one, and moves the chunks it holds with it (ChunkHolds).
 	void setPosition(World& world, EntityID entity, world::WorldPoint point);
 

@@ -98,7 +98,7 @@ namespace construction {
 
 		// One build's pieces, by id, so a trace names them by their place in the build whatever ids the store gave.
 		struct Build {
-			world::Frame			  frame = world::Frame::at(world::WorldPoint{});
+			world::Frame			  frame = world::Frame::at(world::test::origin());
 			FoundationId			  west = kInvalidFoundation;
 			FoundationId			  east = kInvalidFoundation;
 			std::vector<std::int64_t> statuses;

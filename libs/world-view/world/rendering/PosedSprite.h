@@ -68,7 +68,7 @@ namespace worldview {
 	/// a hunt mark's badge stand on it. `ground` is the camera's.
 	[[nodiscard]] inline world::WorldPoint spriteTop(
 		const ecs::World& world, ecs::EntityID entity, const ecs::Appearance& appearance, world::WorldPoint standing, TemplateBoundsCache& boxes,
-		const world::GroundTurn& ground = {}
+		const world::GroundTurn& ground
 	) {
 		const StandingView	   seen = ViewFrame(standing, ground).at(standing);
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();

@@ -7,7 +7,7 @@
 
 #include <construction/ConstructionWorld.h>
 #include <world/camera/GroundTurn.h>
-#include <world/chunk/ChunkCoordinate.h>
+#include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <glm/vec2.hpp>
@@ -48,18 +48,7 @@ namespace worldview {
 			[[nodiscard]] double distance(world::WorldPoint place) const;
 		};
 
-		struct Cell {
-			world::ChunkCoordinate chunk;
-			std::int32_t		   inChunk = 0;
-			bool				   operator==(const Cell&) const = default;
-
-			struct Hash {
-				std::size_t operator()(const Cell& cell) const noexcept;
-			};
-		};
-
 		[[nodiscard]] static Shape shapeOf(const std::vector<world::WorldPoint>& points);
-		[[nodiscard]] static Cell  cellOf(world::WorldPoint place);
 		/// The shape nearest a place within kEdgeMeters of it; null with none.
 		[[nodiscard]] const Shape* nearest(world::WorldPoint place, double& away) const;
 		void					   file(std::size_t shape);
@@ -67,7 +56,7 @@ namespace worldview {
 		std::vector<world::GroundPiece> buildings;
 		std::vector<Shape>				shapes;
 		/// By the cells each comes within kEdgeMeters of.
-		std::unordered_map<Cell, std::vector<std::size_t>, Cell::Hash> shapesNear;
+		std::unordered_map<world::WorldCell, std::vector<std::size_t>> shapesNear;
 
 		Shape			   preview; // of no points while nothing is drawn
 		world::GroundPiece previewAlone;

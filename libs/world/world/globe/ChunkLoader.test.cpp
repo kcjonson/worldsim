@@ -906,6 +906,19 @@ TEST_P(ChunkLoaderTests, WhateverHappensNeighboursFitAndNothingIsLostOrLate) {
 		}
 		loader.finish();
 		ASSERT_NO_FATAL_FAILURE(look(loader.update()));
+		if (!shown.empty()) { // whether any was given up above depends on the workers' pace
+			const std::vector<ChunkName> one{shown.begin()->first};
+			{
+				const std::lock_guard lock(guard);
+				broken.insert(one.front());
+			}
+			reached.emplace_back(one.begin(), one.end());
+			++changes;
+			loader.remake(one);
+			loader.finish();
+			ASSERT_NO_FATAL_FAILURE(look(loader.update()));
+			EXPECT_TRUE(givenUp.contains(one.front()));
+		}
 		EXPECT_EQ(loader.unmadeCount(), 0U);
 		std::erase_if(givenUp, [&](ChunkName name) { return !loader.failures().contains(name); });
 		EXPECT_EQ(

@@ -17,14 +17,14 @@ namespace worldview {
 	ViewFrame::ViewFrame(world::WorldPoint origin, world::GroundTurn turns, const world::Footing& footing)
 		: originPoint(origin),
 		  ground(std::move(turns)),
-		  originFromMiddle(footing.meters(origin)),
+		  originFromMiddle(ground.flat() ? glm::dvec2(0.0) : footing.meters(origin)),
 		  whenFlat(ground, ground.view()) {}
 
 	ViewFrame::ViewFrame(world::WorldPoint origin, world::GroundTurn ground)
 		: ViewFrame(origin, ground, ground.footing(origin)) {}
 
 	ViewFrame::ViewFrame(world::ChunkCoordinate chunk, world::GroundTurn ground)
-		: ViewFrame(world::WorldPoint(chunk, glm::dvec2(0.0)), ground, ground.footing(chunk)) {}
+		: ViewFrame(world::WorldPoint::fromCorner(chunk), ground, ground.footing(chunk)) {}
 
 	StandingView ViewFrame::at(world::WorldPoint subject) const {
 		if (ground.flat()) {

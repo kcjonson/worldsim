@@ -35,6 +35,7 @@
 #include <world/rendering/PackagedLayout.h>
 #include <world/rendering/PileLayout.h>
 #include <world/rendering/TemplateBounds.h>
+#include <world/rendering/ViewFrame.h>
 
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
@@ -156,10 +157,26 @@ namespace world_sim {
 
 	const std::vector<std::vector<glm::vec2>>& PlacementSystem::wallRings(const world::Frame& frame) const {
 		const std::uint64_t version = constructionWorld != nullptr ? constructionWorld->version() + 1 : 0;
-		if (version != wallRingsVersion || wallRingsFrame != frame) {
-			wallRingsCache =
-				constructionWorld != nullptr ? construction::wallOutlines(*constructionWorld, frame) : std::vector<std::vector<glm::vec2>>{};
+		if (version != wallRingsVersion) {
+			standingWalls.clear();
+			if (constructionWorld != nullptr) {
+				for (const construction::StructureGroup& structure : constructionWorld->structures()) {
+					StructureWalls& walls = standingWalls.emplace_back(structure.frame);
+					construction::appendWallOutlines(*constructionWorld, structure, structure.frame, construction::WallsOf::Every, walls.rings);
+				}
+			}
+			wallRingsFrame.reset();
 			wallRingsVersion = version;
+		}
+		if (wallRingsFrame != frame) {
+			wallRingsCache.clear();
+			for (const StructureWalls& walls : standingWalls) {
+				for (const std::vector<glm::vec2>& ring : walls.rings) {
+					if (std::ranges::all_of(ring, [&](glm::vec2 vertex) { return frame.reaches(walls.frame.point(vertex)); })) {
+						wallRingsCache.push_back(ringIn(frame, walls.frame, ring));
+					}
+				}
+			}
 			wallRingsFrame = frame;
 		}
 		return wallRingsCache;
@@ -873,15 +890,15 @@ namespace world_sim {
 				);
 			}
 			if (refusal.has_value()) {
-				// East of the ghost's outlines and the blocked item's areas, so the label covers none of what it explains.
+				// Right of the ghost's outlines and the blocked item's areas, so the label covers none of what it explains.
 				const world::WorldPoint ghost = placementMode.ghostPosition();
 				const world::Frame		frame = world::Frame::at(ghost);
-				const glm::vec2			pivot = frame.meters(ghost);
 				const ecs::ItemOutlines held = outlinesAt(placementMode.selectedDefName(), frame, ghost, placementMode.ghostTurnQuanta());
-				float					east = pivot.x;
-				const auto				reach = [&east](const std::vector<glm::vec2>& ring) {
+				const worldview::ViewFrame view(ghost, camera->ground());
+				float					right = 0.0F;
+				const auto				reach = [&](const std::vector<glm::vec2>& ring) {
 					 for (const glm::vec2 point : ring) {
-						 east = std::max(east, point.x);
+						 right = std::max(right, view.meters(frame.point(point)).x);
 					 }
 				};
 				std::ranges::for_each(held.collider, reach);
@@ -892,10 +909,14 @@ namespace world_sim {
 					}
 				}
 				if (blocked != nullptr) {
-					east = std::max(east, frame.meters(blocked->frame.point(blocked->useUpper)).x);
+					const glm::vec2 low = blocked->useLower;
+					const glm::vec2 high = blocked->useUpper;
+					for (const glm::vec2 corner : {low, glm::vec2{high.x, low.y}, high, glm::vec2{low.x, high.y}}) {
+						right = std::max(right, view.meters(blocked->frame.point(corner)).x);
+					}
 				}
 				ghostRenderer.renderRefusal(
-					construction::placementRefusalLabel(*refusal), frame.point(glm::vec2{east, pivot.y}), *camera, viewportW, viewportH, uiScale
+					construction::placementRefusalLabel(*refusal), view.point(glm::vec2{right, 0.0F}), *camera, viewportW, viewportH, uiScale
 				);
 			}
 		}

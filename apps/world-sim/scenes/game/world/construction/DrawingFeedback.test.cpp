@@ -26,7 +26,7 @@
 namespace {
 
 	// The tests' metres are east and south of the landing.
-	const world::test::TestPoints fromLanding{world::WorldPoint{}};
+	const world::test::TestPoints fromLanding{world::test::earthOrigin()};
 
 	using construction::GuideRelation;
 	using construction::GuideSource;
@@ -119,7 +119,7 @@ namespace {
 		world_sim::DrawingSettings		display;
 		assets::PreviewStyle			style;
 		world::WorldCamera				camera;
-		world::Frame						landingFrame = world::Frame::at(world::WorldPoint{});
+		world::Frame						landingFrame = world::Frame::at(world::test::origin());
 		float							closeRadiusMeters = 0.5F;
 		bool							canClose = false;
 		bool							willClose = false;
@@ -141,7 +141,10 @@ namespace {
 		// Widens every bold measure by this: the same frame with a wider bold face.
 		float boldWidthScale = 1.0F;
 
-		void SetUp() override { camera.setZoom(kZoom); }
+		void SetUp() override {
+			camera.setCenter(world::test::origin());
+			camera.setZoom(kZoom);
+		}
 
 		void addGuide(SnapGuide guide) {
 			guide.distanceFromNodeMeters = std::hypot(guide.to.x - guide.from.x, guide.to.y - guide.from.y);

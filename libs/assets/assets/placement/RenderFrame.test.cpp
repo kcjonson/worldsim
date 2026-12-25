@@ -6,6 +6,8 @@
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/coordinates/WorldPoint.h"
 
+#include <world/coordinates/WorldPointTestSupport.h>
+
 #include <gtest/gtest.h>
 
 #include <array>
@@ -21,7 +23,7 @@ namespace assets {
 		// A point moved by whole chunks: the same place in its chunk.
 		world::WorldPoint shifted(world::WorldPoint point, std::int32_t columns, std::int32_t rows) {
 			const world::ChunkCoordinate chunk = point.chunk();
-			return {world::ChunkCoordinate(world::Sheet::Main, chunk.column() + columns, chunk.row() + rows), point.metersInChunk()};
+			return world::WorldPoint::fromCorner({world::Sheet::Main, chunk.column() + columns, chunk.row() + rows}, point.metersFromCorner());
 		}
 
 		struct Shift {
@@ -38,7 +40,7 @@ namespace assets {
 	TEST(RenderFrameTest, TheSameSceneHandsCedarTheSameFloatsAtAnyWholeChunkShift) {
 		// A camera part way across a chunk, a colonist and a tree around it (one over the chunk border), and the chunks
 		// whose cached data the frame draws.
-		const world::WorldPoint						 camera = world::WorldPoint{} + glm::dvec2(130.25, -47.5);
+		const world::WorldPoint						 camera = world::test::origin() + glm::dvec2(130.25, -47.5);
 		const std::array<world::WorldPoint, 3>		 things{camera + glm::dvec2(3.125, 1.5), camera + glm::dvec2(-401.0, 22.75), camera + glm::dvec2(0.001, -0.002)};
 		const std::array<world::ChunkCoordinate, 3> chunks{camera.chunk(), world::ChunkCoordinate(world::Sheet::Main, -1, 0), world::ChunkCoordinate(world::Sheet::Main, 1, -2)};
 
@@ -77,7 +79,7 @@ namespace assets {
 
 	TEST(RenderFrameTest, TheCameraIsUnderAChunkFromTheAnchor) {
 		world::WorldCamera camera;
-		camera.setCenter(world::WorldPoint{} + glm::dvec2(9'999'871.5, -4'000'000.25));
+		camera.setCenter(world::test::origin() + glm::dvec2(9'999'871.5, -4'000'000.25));
 		const RenderFrame frame(camera, kViewportWidth, kViewportHeight, kPixelsPerMeter);
 		EXPECT_EQ(frame.anchor(), camera.center().chunk());
 		EXPECT_GE(frame.cameraPosition().x, 0.0F);

@@ -36,7 +36,9 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <numbers>
 #include <utility>
+#include <vector>
 #include <ecs/TestPlanetClock.test.h>
 
 using ecs::test::fromLanding;
@@ -405,6 +407,49 @@ TEST_F(MovementTimeScaleTest, TerrainSetsThePaceAndABuiltFloorWinsOverIt) {
 	movement.setConstructionWorld(nullptr);
 	movement.setTerrainSpeeds(nullptr);
 	construction.clear();
+}
+
+// A kilometre in tens of thousands of steps comes out as long as the steps and straight: what a step rounds off is
+// never lost, so where he stands is all the steps he was given, to the nanometre a point is kept in.
+TEST_F(MovementTimeScaleTest, AKilometreWalkedInSmallStepsIsAKilometreInItsDirection) {
+	timeSystem->setSpeed(GameSpeed::Normal);
+	constexpr float	 kTick = 1.0F / 60.0F;
+	constexpr double kWalkMeters = 1000.0;
+	constexpr double kWithinMeters = 0.002;
+	constexpr double kWithinOfGivenMeters = 1.0e-8; // a point's rounding, and room for the sum's own
+	struct Walk {
+		EntityID   mover = kInvalidEntity;
+		float	   speed = 0.0F;
+		glm::dvec2 heading{0.0};
+		glm::dvec2 given{0.0}; // every step's metres together
+	};
+	for (const float speed : {0.4F, 1.4F, 5.3F}) {
+		std::vector<Walk> walks;
+		for (const double degrees : {0.0, 17.0, 90.0, 133.7, 225.0, 359.9}) {
+			const double	 radians = degrees * std::numbers::pi / 180.0;
+			const glm::dvec2 heading{std::cos(radians), std::sin(radians)};
+			const EntityID	 mover = createMover({0.0F, 0.0F}, glm::vec2(heading * 2.0 * kWalkMeters), speed);
+			world->addComponent<NavPath>(mover, NavPath{.waypoints = {kLanding, kLanding + heading * 2.0 * kWalkMeters}, .valid = true});
+			walks.push_back({.mover = mover, .speed = speed, .heading = heading});
+		}
+		const auto ticks = static_cast<int>(kWalkMeters / static_cast<double>(speed * kTick));
+		for (int tick = 0; tick < ticks; ++tick) {
+			world->update(kTick);
+			for (Walk& walk : walks) {
+				walk.given += glm::dvec2(world->getComponent<Velocity>(walk.mover)->value * kTick);
+			}
+		}
+		for (const Walk& walk : walks) {
+			const glm::dvec2 walked = world::offsetExact(kLanding, world->getComponent<Location>(walk.mover)->point);
+			const double	 along = glm::dot(walked, walk.heading);
+			const double	 aside = walked.x * walk.heading.y - walked.y * walk.heading.x;
+			EXPECT_NEAR(along, ticks * static_cast<double>(speed * kTick), kWithinMeters) << speed << " m/s toward " << walk.heading.x << ", " << walk.heading.y;
+			EXPECT_NEAR(aside, 0.0, kWithinMeters) << speed << " m/s toward " << walk.heading.x << ", " << walk.heading.y;
+			EXPECT_NEAR(walked.x, walk.given.x, kWithinOfGivenMeters) << speed << " m/s toward " << walk.heading.x << ", " << walk.heading.y;
+			EXPECT_NEAR(walked.y, walk.given.y, kWithinOfGivenMeters) << speed << " m/s toward " << walk.heading.x << ", " << walk.heading.y;
+			world->destroyEntity(walk.mover);
+		}
+	}
 }
 
 // World +Y draws lower on screen, so a mover heading +Y faces the camera (the _down sprite) and one

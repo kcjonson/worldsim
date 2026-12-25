@@ -533,12 +533,10 @@ class NavigationSystem : public ISystem {
 	};
 
 	// A placed entity by the identity PlacementExecutor removes it by, or one ring of an ECS entity with a
-	// collider by its id and the ring's index, with the position it had when it went in and that point's
-	// chunk (wrapped on a sheet that wraps, whichever chunk an index filed it under). Ordered
-	// chunk first, then position, so the entries of one position are a contiguous range, and an entity's
-	// rings follow each other in ring order.
+	// collider by its id and the ring's index, with the position it had when it went in. Ordered by
+	// position first, so the entries of one position are a contiguous range, and an entity's rings
+	// follow each other in ring order.
 	struct ObstacleKey {
-		world::ChunkCoordinate chunk;
 		world::WorldPoint	   point;
 		std::string			   defName;
 		EntityID			   entity = kInvalidEntity; // kInvalidEntity for the executor's

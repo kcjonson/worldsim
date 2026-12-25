@@ -1,8 +1,9 @@
 #pragma once
 
-// Construction tests write their shapes in millimetres from world::WorldPoint{}, the zero of the Earth-sized main
-// sheet the tests run on: readable literals, as the sheet's millimetres (WorldPoint::fromMillimeters), exact at any
-// distance, a literal west of the zero across the sheet's seam. They hand construction the world points they name.
+// Construction tests write their shapes in millimetres from the landing, world::test::origin(), the zero of the
+// Earth-sized main sheet the tests run on: readable literals, as the sheet's millimetres
+// (WorldPoint::fromMillimeters), exact at any distance, a literal west of the zero across the sheet's seam. They
+// hand construction the world points they name.
 
 #include "ConstructionWorld.h"
 
@@ -10,6 +11,7 @@
 #include <world/coordinates/Nanometers.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 #include <core/Period.h>
 #include <core/Vec2i64.h>
@@ -24,7 +26,7 @@
 namespace construction::test {
 
 	[[nodiscard]] inline world::WorldPoint at(const geometry::Vec2i64& millimeters) {
-		return world::WorldPoint::fromMillimeters(world::WorldPoint{}.sheet(), millimeters);
+		return world::WorldPoint::fromMillimeters(world::Sheet::Main, millimeters);
 	}
 
 	[[nodiscard]] inline world::WorldPoint at(std::int64_t x, std::int64_t y) {
@@ -33,7 +35,7 @@ namespace construction::test {
 
 	// The frame at the landing, a chunk corner, whose millimetres are the tests' literals within its reach.
 	[[nodiscard]] inline world::Frame landingFrame() {
-		return world::Frame::at(world::WorldPoint{});
+		return world::Frame::at(world::test::origin());
 	}
 
 	[[nodiscard]] inline world::PointRing points(const geometry::Ring& millimeters) {

@@ -21,9 +21,9 @@ namespace assets {
 
 		/// The one test for "this is the entity at that place": find(), and through it remove()
 		/// and contains(), use it.
-		[[nodiscard]] bool isEntityAt(const PlacedEntity& entity, glm::dvec2 metersInChunk, const std::string& defName) {
+		[[nodiscard]] bool isEntityAt(const PlacedEntity& entity, glm::dvec2 metersFromCorner, const std::string& defName) {
 			constexpr float kEpsilon = 0.001F;
-			const glm::vec2 diff = offsetFrom(metersInChunk, entity);
+			const glm::vec2 diff = offsetFrom(metersFromCorner, entity);
 			return entity.defName == defName && diff.x * diff.x + diff.y * diff.y < kEpsilon * kEpsilon;
 		}
 
@@ -37,12 +37,12 @@ namespace assets {
 
 	} // namespace
 
-	std::optional<ChunkOffset> ChunkOffset::fromMeters(glm::dvec2 metersInChunk) {
-		if (!std::isfinite(metersInChunk.x) || !std::isfinite(metersInChunk.y)) {
+	std::optional<ChunkOffset> ChunkOffset::fromMeters(glm::dvec2 metersFromCorner) {
+		if (!std::isfinite(metersFromCorner.x) || !std::isfinite(metersFromCorner.y)) {
 			return std::nullopt;
 		}
-		const std::optional<uint32_t> east = micrometersOf(metersInChunk.x);
-		const std::optional<uint32_t> south = micrometersOf(metersInChunk.y);
+		const std::optional<uint32_t> east = micrometersOf(metersFromCorner.x);
+		const std::optional<uint32_t> south = micrometersOf(metersFromCorner.y);
 		if (!east || !south) {
 			return std::nullopt;
 		}
@@ -53,7 +53,7 @@ namespace assets {
 	}
 
 	ChunkOffset ChunkOffset::of(world::WorldPoint point) {
-		const std::optional<ChunkOffset> offset = fromMeters(point.metersInChunk());
+		const std::optional<ChunkOffset> offset = fromMeters(point.metersFromCorner());
 		assert(offset.has_value() && "a point's metres in its chunk are in the chunk");
 		return *offset;
 	}
@@ -64,7 +64,7 @@ namespace assets {
 	}
 
 	world::WorldPoint PlacedEntity::point(const world::WorldGrid& grid, world::ChunkCoordinate chunk) const {
-		return world::WorldPoint(grid, chunk, offset.meters());
+		return world::WorldPoint::fromCorner(grid, chunk, offset.meters());
 	}
 
 	SpatialIndex::SpatialIndex(world::CellSize cellSize)
@@ -76,8 +76,8 @@ namespace assets {
 		return counter.fetch_add(1, std::memory_order_relaxed) + 1;
 	}
 
-	std::optional<uint32_t> SpatialIndex::cellOf(glm::dvec2 metersInChunk) const {
-		const std::optional<ChunkOffset> offset = ChunkOffset::fromMeters(metersInChunk);
+	std::optional<uint32_t> SpatialIndex::cellOf(glm::dvec2 metersFromCorner) const {
+		const std::optional<ChunkOffset> offset = ChunkOffset::fromMeters(metersFromCorner);
 		if (!offset) {
 			return std::nullopt;
 		}
@@ -121,8 +121,8 @@ namespace assets {
 		membershipChanged();
 	}
 
-	const PlacedEntity* SpatialIndex::find(glm::dvec2 metersInChunk, const std::string& defName) const {
-		const std::optional<uint32_t> cell = cellOf(metersInChunk);
+	const PlacedEntity* SpatialIndex::find(glm::dvec2 metersFromCorner, const std::string& defName) const {
+		const std::optional<uint32_t> cell = cellOf(metersFromCorner);
 		if (!cell) {
 			return nullptr;
 		}
@@ -130,16 +130,16 @@ namespace assets {
 		if (cellIt == m_cells.end()) {
 			return nullptr;
 		}
-		const auto it = std::ranges::find_if(cellIt->second, [&](const PlacedEntity& e) { return isEntityAt(e, metersInChunk, defName); });
+		const auto it = std::ranges::find_if(cellIt->second, [&](const PlacedEntity& e) { return isEntityAt(e, metersFromCorner, defName); });
 		return it != cellIt->second.end() ? &*it : nullptr;
 	}
 
-	bool SpatialIndex::remove(glm::dvec2 metersInChunk, const std::string& defName) {
-		const PlacedEntity* found = find(metersInChunk, defName);
+	bool SpatialIndex::remove(glm::dvec2 metersFromCorner, const std::string& defName) {
+		const PlacedEntity* found = find(metersFromCorner, defName);
 		if (found == nullptr) {
 			return false;
 		}
-		const auto cellIt	= m_cells.find(*cellOf(metersInChunk));
+		const auto cellIt	= m_cells.find(*cellOf(metersFromCorner));
 		auto&	   entities = cellIt->second;
 		entities.erase(entities.begin() + (found - entities.data()));
 		--m_entityCount;
@@ -175,8 +175,8 @@ namespace assets {
 		return true;
 	}
 
-	bool SpatialIndex::contains(glm::dvec2 metersInChunk, const std::string& defName) const {
-		return find(metersInChunk, defName) != nullptr;
+	bool SpatialIndex::contains(glm::dvec2 metersFromCorner, const std::string& defName) const {
+		return find(metersFromCorner, defName) != nullptr;
 	}
 
 	void SpatialIndex::clear() {

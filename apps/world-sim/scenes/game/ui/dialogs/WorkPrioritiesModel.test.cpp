@@ -43,6 +43,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <world/coordinates/WorldPointTestSupport.h>
 
 namespace world_sim {
 
@@ -98,6 +99,7 @@ namespace world_sim {
 		// A structure to take down, which is one piece of open work.
 		void structureToTakeDown() {
 			ecs::GoalTask goal;
+			goal.destinationPosition = world::test::origin();
 			goal.type = ecs::GoalType::Deconstruct;
 			goal.owner = ecs::GoalOwner::ConstructionGoalSystem;
 			goal.destinationEntity = world.createEntity();
@@ -704,6 +706,7 @@ namespace world_sim {
 		EXPECT_EQ(head(ann), "Idle: has no TableAxe") << "the rock is no work of hers";
 		// Clearing a site is one row, whatever it takes: a tree on it, and then a rock too.
 		ecs::GoalTask building;
+		building.destinationPosition = world::test::origin();
 		building.type = ecs::GoalType::Build;
 		building.owner = ecs::GoalOwner::ConstructionGoalSystem;
 		building.destinationEntity = world.createEntity();
