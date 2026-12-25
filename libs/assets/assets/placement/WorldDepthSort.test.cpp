@@ -18,15 +18,15 @@
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
 #include <world/coordinates/WorldGrid.h>
+#include <world/coordinates/PlaceRoundingTestSupport.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
-#include <numbers>
+#include <map>
 #include <optional>
-#include <unordered_map>
-#include <unordered_set>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -196,50 +196,77 @@ namespace assets {
 	}
 
 
-	// The gather keeps each chunk's statics sorted between frames, culls the stretch the view's rows
-	// reach, and merges them; its stream must be the one a stable sort of every chunk's query, in
-	// the view's order, then the dynamic entities, gives, ties between chunks and with actors
-	// included, and must follow an edit, a chunk unloading and reloading, and the camera moving.
-	TEST(WorldDepthSort, GatherMatchesOneStableSortAcrossChunksAndEdits) {
-		PlacementExecutor executor(AssetRegistry::Get());
-		std::unordered_set<world::ChunkCoordinate> placedChunks;
-		// The chunks west of the sheet's zero are across its seam, in the sheet's last column.
-		const world::ChunkCoordinate west = world::WorldGrid::active().neighbor({world::Sheet::Main, 0, 0}, -1, 0).value();
-		const world::ChunkCoordinate northwest = world::WorldGrid::active().neighbor({world::Sheet::Main, 0, 0}, -1, -1).value();
+	namespace {
+
+		// The statics of the gather's test, in metres from where its chunks meet, each with its anchor's y.
+		using Statics = std::vector<std::pair<glm::vec2, float>>;
+		const Statics kEast{{{4.0F, 3.0F}, 3.0F}, {{9.0F, 1.0F}, 5.0F}, {{1.0F, 8.0F}, 8.0F}, {{2.0F, 2.0F}, 1.0F}, {{5.0F, 8.0F}, 45.0F}};
+		const Statics kWest{{{-4.0F, 3.0F}, 3.0F}, {{-2.0F, 6.0F}, 6.0F}, {{-400.0F, 3.0F}, 2.0F}};
+		const Statics kNorth{{{3.0F, -5.0F}, -4.0F}, {{6.0F, -1.0F}, 5.0F}, {{-3.0F, -3.0F}, 3.0F}};
+
+		std::optional<world::ChunkCoordinate> oneChunkOf(world::WorldPoint from, const Statics& statics) {
+			const world::ChunkCoordinate chunk = (from + statics.front().first).chunk();
+			const bool isOne = std::ranges::all_of(statics, [&](const auto& each) { return (from + each.first).chunk() == chunk; });
+			return isOne ? std::optional(chunk) : std::nullopt;
+		}
+
+		// A place where three chunks meet so: one north, and one each side of a border that runs south.
+		world::WorldPoint whereChunksMeet() {
+			for (const world::ChunkCoordinate chunk : world::test::chunksAround(world::test::origin().chunk(), 2)) {
+				for (const world::WorldPoint& corner : world::WorldGrid::active().outline(chunk)) {
+					const auto east = oneChunkOf(corner, kEast);
+					const auto west = oneChunkOf(corner, kWest);
+					const auto north = oneChunkOf(corner, kNorth);
+					if (east && west && north && east != west && east != north && west != north) {
+						return corner;
+					}
+				}
+			}
+			ADD_FAILURE() << "test setup: no such corner near the test place";
+			return world::test::origin();
+		}
+
+	} // namespace
+
+	// The gather keeps each chunk's statics sorted between frames, culls the stretch the view's rows reach, and merges them.
+	// Its stream must hold just what the view does of every chunk's statics and of the dynamic entities, each where it
+	// stands, ordered down the screen, and equal ones by chunk in the view's order with actors last. It must follow an
+	// edit, a chunk unloading and reloading, and the camera moving.
+	TEST(WorldDepthSort, GatherIsWhatTheViewHoldsAcrossChunksAndEdits) {
+		const world::WorldPoint meeting = whereChunksMeet();
+		const world::ChunkCoordinate east = (meeting + kEast.front().first).chunk();
+		const world::ChunkCoordinate west = (meeting + kWest.front().first).chunk();
+		const world::ChunkCoordinate north = (meeting + kNorth.front().first).chunk();
+		PlacementExecutor						   executor(AssetRegistry::Get());
+		std::set<world::ChunkCoordinate>		   placedChunks;
 		// Every static and actor gets a template id of its own, which the stream's uprights carry, so an item names
 		// what it was gathered from. Actors' ids start at kFirstActorId.
 		constexpr uint32_t kFirstActorId = 1000;
 		uint32_t		   nextStaticId = 1;
-		const auto addChunk = [&](world::ChunkCoordinate coord, const std::vector<std::pair<glm::vec2, float>>& statics) {
-			SpatialIndex index;
+		const auto addChunk = [&](world::ChunkCoordinate coord, const Statics& statics) {
+			AsyncChunkPlacementResult result{.coord = coord};
 			for (const auto& [position, anchorY] : statics) {
 				PlacedEntity entity;
 				entity.defName = "Tree";
-				const world::WorldPoint point = world::test::origin() + position;
-				EXPECT_EQ(point.chunk(), coord) << "a static stands in the chunk whose index holds it";
-				entity.offset = ChunkOffset::of(point);
+				entity.offset = ChunkOffset::of(meeting + position);
 				entity.anchorRise = anchorY - position.y;
 				entity.isTallOccluder = true;
 				entity.templateId = nextStaticId++;
-				index.insert(entity);
+				result.add(entity);
 			}
 			PlacedEntity shortFlora;
 			shortFlora.defName = "Bush";
-			shortFlora.offset = ChunkOffset::of(world::test::origin() + statics.front().first);
+			shortFlora.offset = ChunkOffset::of(meeting + statics.front().first);
 			shortFlora.templateId = nextStaticId++;
-			index.insert(shortFlora);
-			AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
-			result.coord = coord;
-			result.spatialIndex = std::move(index);
+			result.add(shortFlora);
 			executor.storeChunkResult(std::move(result));
 			placedChunks.insert(coord);
 		};
-		// Both sides of the origin, so the view spans four chunks; anchorY 3 and 5 tie across chunks. The
-		// static at (5, 8) has its anchorY far below the view's rows, which the cull must still reach.
-		addChunk({world::Sheet::Main, 0, 0}, {{{4.0F, 3.0F}, 3.0F}, {{9.0F, 1.0F}, 5.0F}, {{1.0F, 8.0F}, 8.0F}, {{2.0F, 2.0F}, 1.0F}, {{5.0F, 8.0F}, 45.0F}});
-		addChunk(west, {{{-4.0F, 3.0F}, 3.0F}, {{-2.0F, 6.0F}, 6.0F}, {{-400.0F, 3.0F}, 2.0F}});
-		addChunk({world::Sheet::Main, 0, -1}, {{{3.0F, -5.0F}, -4.0F}, {{6.0F, -1.0F}, 5.0F}});
-		addChunk(northwest, {{{-3.0F, -3.0F}, 3.0F}});
+		// The view spans all three chunks. The static at (5, 8) has its anchorY far below the view's rows, which the cull must
+		// still reach.
+		addChunk(east, kEast);
+		addChunk(west, kWest);
+		addChunk(north, kNorth);
 
 		std::vector<EntitySprite> actors(2);
 		actors[0].position = {0.5F, 2.5F};
@@ -248,199 +275,137 @@ namespace assets {
 		actors[1].position = {-1.0F, -1.0F};
 		actors[1].anchorY = -1.0F;
 		actors[1].templateId = kFirstActorId + 1;
-		const auto actorOf = [&](uint32_t templateId) -> const EntitySprite* {
-			for (const EntitySprite& actor : actors) {
-				if (actor.templateId == templateId) {
-					return &actor;
-				}
-			}
-			return nullptr;
-		};
-		// A static's position from the landing and depth key, as the stream's items carry them.
-		const auto landingPositionOf = [](world::ChunkCoordinate chunk, const PlacedEntity& entity) {
-			return world::offset(world::test::origin(), entity.point(world::WorldGrid::active(), chunk));
-		};
-		const auto landingAnchorOf = [&](world::ChunkCoordinate chunk, const PlacedEntity& entity) {
-			return landingPositionOf(chunk, entity).y + entity.anchorRise;
-		};
 
 		world::WorldCamera camera;
-		camera.setCenter(world::test::origin() + glm::vec2(0.0F, 0.0F));
-		const DrawBound			everywhere = DrawBound::everywhere();
+		camera.setCenter(meeting);
+		const DrawBound everywhere = DrawBound::everywhere();
 
-		const auto expected = [&]() {
-			const VisibleBounds vis = visibleFromLanding(camera, entityCullMarginMeters(AssetRegistry::Get().maxReachMeters()));
-			std::vector<world::ChunkCoordinate> order(placedChunks.begin(), placedChunks.end());
-			std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.row() != b.row() ? a.row() < b.row() : a.column() < b.column(); });
-			const world::WorldPoint low = world::test::origin() + glm::vec2{vis.minX, vis.minY};
-			const glm::vec2			size{vis.maxX - vis.minX, vis.maxY - vis.minY};
-			std::vector<std::pair<float, uint32_t>> entities;
-			for (const auto& coord : order) {
-				for (const PlacedEntity* entity : executor.getChunkIndex(coord)->queryBox(world::WorldGrid::active().metersFromCorner(coord, low), size)) {
+		// What stands in the view, by its template: where from the camera, its anchor's y, and its turn among equal ones.
+		struct Standing {
+			glm::vec2 fromCamera{0.0F};
+			float	  anchorY = 0.0F;
+			size_t	  turn = 0;
+		};
+		const auto inView = [&]() {
+			const RenderFrame	frame(camera, 800, 600, 16.0F);
+			const VisibleBounds vis = frame.visible(entityCullMarginMeters(AssetRegistry::Get().maxReachMeters()));
+			std::map<uint32_t, Standing> standing;
+			const auto					 addSeen = [&](uint32_t templateId, const Standing& each) {
+				  const glm::vec2 at = each.fromCamera + frame.cameraPosition();
+				  if (at.x >= vis.minX && at.x <= vis.maxX && at.y >= vis.minY && at.y <= vis.maxY) {
+					  standing.emplace(templateId, each);
+				  }
+			};
+			size_t turn = 0;
+			for (const world::ChunkCoordinate coord : placedChunks) {
+				for (const PlacedEntity* entity : executor.getChunkIndex(coord)->all()) {
 					if (entity->isTallOccluder) {
-						entities.emplace_back(landingAnchorOf(coord, *entity), entity->templateId);
+						const glm::vec2 at = world::offset(camera.center(), entity->point(coord));
+						addSeen(entity->templateId, {.fromCamera = at, .anchorY = at.y + entity->anchorRise, .turn = turn});
 					}
 				}
+				++turn;
 			}
 			for (const EntitySprite& actor : actors) {
-				if (actor.position.x >= vis.minX && actor.position.x <= vis.maxX && actor.position.y >= vis.minY && actor.position.y <= vis.maxY) {
-					entities.emplace_back(actor.anchorY, actor.templateId);
-				}
+				const glm::vec2 origin = frame.meters(meeting) - frame.cameraPosition();
+				addSeen(actor.templateId, {.fromCamera = origin + actor.position, .anchorY = origin.y + actor.anchorY, .turn = turn});
+				++turn;
 			}
-			std::stable_sort(entities.begin(), entities.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-			std::vector<uint32_t> sorted;
-			for (const auto& entry : entities) {
-				sorted.push_back(entry.second);
-			}
-			return sorted;
-		};
-		// Each item's upright carries its entity's draw fields, and the item is where its entity is: moved back from the
-		// render frame to the landing the entities are measured from. A static is measured from the corner of the chunk whose
-		// index holds it, and its item carries that corner's place in the render frame.
-		std::unordered_set<world::ChunkCoordinate> staticChunks;
-		const auto entitiesOf = [&](const std::vector<DepthSortItem>& items) {
-			const RenderFrame				 frame(camera, 800, 600, 16.0F);
-			const glm::vec2					 landing = landingIn(frame);
-			std::vector<uint32_t>			 entities;
-			for (const DepthSortItem& item : items) {
-				const Upright& upright = *item.upright;
-				entities.push_back(upright.templateId);
-				if (upright.templateId >= kFirstActorId) {
-					const EntitySprite* actor = actorOf(upright.templateId);
-					EXPECT_NE(actor, nullptr);
-					if (actor == nullptr) {
-						continue;
-					}
-					EXPECT_FLOAT_EQ(item.anchorY - landing.y, actor->anchorY);
-					EXPECT_FLOAT_EQ(item.position.x - landing.x, actor->position.x);
-					EXPECT_FLOAT_EQ(item.position.y - landing.y, actor->position.y);
-					continue;
-				}
-				const PlacedEntity*					  entity = nullptr;
-				std::optional<world::ChunkCoordinate> holder;
-				for (const world::ChunkCoordinate chunk : placedChunks) {
-					for (const PlacedEntity* held : executor.getChunkIndex(chunk)->all()) {
-						if (held->templateId == upright.templateId) {
-							entity = held;
-							holder = chunk;
-						}
-					}
-				}
-				EXPECT_TRUE(holder.has_value());
-				if (!holder) {
-					continue;
-				}
-				const world::ChunkCoordinate coord = *holder;
-				EXPECT_FLOAT_EQ(item.anchorY - landing.y, landingAnchorOf(coord, *entity));
-				EXPECT_FLOAT_EQ(item.position.x - landing.x, landingPositionOf(coord, *entity).x);
-				EXPECT_FLOAT_EQ(item.position.y - landing.y, landingPositionOf(coord, *entity).y);
-				EXPECT_EQ(item.position, frame.meters(coord, upright.position));
-				const glm::vec2 inChunk(entity->offset.meters());
-				EXPECT_EQ(upright.position, inChunk);
-				EXPECT_EQ(upright.anchorY, inChunk.y + entity->anchorRise);
-				staticChunks.insert(coord);
-			}
-			return entities;
-		};
-		const auto uprightsOf = [&](const std::vector<DepthSortItem>& items) {
-			std::unordered_map<uint32_t, const Upright*> uprights;
-			for (const DepthSortItem& item : items) {
-				if (item.upright->templateId < kFirstActorId) {
-					uprights.emplace(item.upright->templateId, item.upright);
-				}
-			}
-			return uprights;
+			return standing;
 		};
 
-		WorldDepthGather gather;
+		WorldDepthGather		   gather;
 		std::vector<DepthSortItem> out;
 		// Each gather is a frame, drawn in the render frame of the camera as it is then.
-		const auto gatherFrame = [&]() {
-			const RenderFrame	frame(camera, 800, 600, 16.0F);
-			const DrawBound		bound = everywhere.shifted(landingIn(frame).x, landingIn(frame).y);
-			// The chunks in view, row by row as the chunk manager lists them
-			std::vector<world::ChunkCoordinate> viewChunks(placedChunks.begin(), placedChunks.end());
-			std::sort(viewChunks.begin(), viewChunks.end(), [](const auto& a, const auto& b) { return a.row() != b.row() ? a.row() < b.row() : a.column() < b.column(); });
-			const RenderContext ctx{executor, viewChunks, &actors, frame, bound, landingIn(frame)};
-			gather.gather(ctx, {}, out);
+		const auto expectGathered = [&](size_t count) {
+			const RenderFrame						  frame(camera, 800, 600, 16.0F);
+			const glm::vec2							  origin = frame.meters(meeting);
+			const std::vector<world::ChunkCoordinate> viewChunks(placedChunks.begin(), placedChunks.end());
+			gather.gather(RenderContext{executor, viewChunks, &actors, frame, everywhere, origin}, {}, out);
+			std::map<uint32_t, Standing> expected = inView();
+			EXPECT_EQ(out.size(), count);
+			EXPECT_EQ(out.size(), expected.size());
+			for (size_t place = 0; place < out.size(); ++place) {
+				const DepthSortItem& item = out[place];
+				const auto			 found = expected.find(item.upright->templateId);
+				ASSERT_NE(found, expected.end()) << "not in the view, or drawn twice: " << item.upright->templateId;
+				EXPECT_LT(glm::distance(item.position - frame.cameraPosition(), found->second.fromCamera), world::test::kPlaceRoundingMeters);
+				EXPECT_NEAR(item.anchorY - frame.cameraPosition().y, found->second.anchorY, world::test::kPlaceRoundingMeters);
+				if (place > 0) {
+					EXPECT_LE(out[place - 1].anchorY, item.anchorY);
+				}
+				if (place > 0 && out[place - 1].anchorY == item.anchorY) {
+					EXPECT_LT(inView().at(out[place - 1].upright->templateId).turn, found->second.turn) << "equal ones out of turn";
+				}
+				expected.erase(found);
+			}
 		};
-		gatherFrame();
-		EXPECT_EQ(out.size(), 12U); // the far static at x -400 is culled
-		EXPECT_EQ(entitiesOf(out), expected());
-		for (const world::ChunkCoordinate coord : {world::ChunkCoordinate{world::Sheet::Main, 0, -1}, west, northwest}) {
-			EXPECT_TRUE(staticChunks.contains(coord)) << "no static checked in chunk " << coord.column() << "," << coord.row();
-		}
+		expectGathered(12U); // the far static at x -400 is culled
 
 		// A camera move into another chunk moves the frame, not the statics: each is the same upright as before.
-		const auto beforeMove = uprightsOf(out);
-		camera.setCenter(world::test::origin() + glm::vec2(-10.0F, -10.0F));
-		gatherFrame();
-		ASSERT_NE(RenderFrame(camera, 800, 600, 16.0F).anchor(), (world::ChunkCoordinate{world::Sheet::Main, 0, 0}));
-		EXPECT_EQ(entitiesOf(out), expected());
-		for (const auto& [entity, upright] : uprightsOf(out)) {
-			const auto before = beforeMove.find(entity);
-			if (before != beforeMove.end()) {
-				EXPECT_EQ(upright, before->second);
+		std::map<uint32_t, const Upright*> beforeMove;
+		for (const DepthSortItem& item : out) {
+			beforeMove.emplace(item.upright->templateId, item.upright);
+		}
+		const world::ChunkCoordinate anchor = camera.center().chunk();
+		const glm::vec2				 elsewhere = anchor == north ? glm::vec2{0.0F, 1.0F} : glm::vec2{anchor == west ? 1.0F : -1.0F, 0.0F};
+		camera.setCenter(meeting + elsewhere);
+		ASSERT_NE(camera.center().chunk(), anchor);
+		expectGathered(12U);
+		for (const DepthSortItem& item : out) {
+			if (item.upright->templateId < kFirstActorId && beforeMove.contains(item.upright->templateId)) {
+				EXPECT_EQ(item.upright, beforeMove.at(item.upright->templateId));
 			}
 		}
-		camera.setCenter(world::test::origin() + glm::vec2(0.0F, 0.0F));
+		camera.setCenter(meeting);
 
-		ASSERT_TRUE(executor.removeEntity({world::Sheet::Main, 0, 0}, world::test::origin() + glm::vec2{9.0F, 1.0F}, "Tree"));
-		gatherFrame();
-		EXPECT_EQ(out.size(), 11U);
-		EXPECT_EQ(entitiesOf(out), expected());
+		ASSERT_TRUE(executor.removeEntity(east, meeting + glm::vec2{9.0F, 1.0F}, "Tree"));
+		expectGathered(11U);
 
 		// A chunk that unloads leaves the stream, and comes back with the index it reloads with.
 		placedChunks.erase(west);
-		gatherFrame();
-		EXPECT_EQ(out.size(), 9U);
-		EXPECT_EQ(entitiesOf(out), expected());
+		expectGathered(9U);
 		addChunk(west, {{{-4.0F, 3.0F}, 7.0F}});
-		gatherFrame();
-		EXPECT_EQ(out.size(), 10U);
-		EXPECT_EQ(entitiesOf(out), expected());
+		expectGathered(10U);
 
 		// Moving the camera culls the same statics differently, then changes which chunks reach the view.
-		camera.setCenter(world::test::origin() + glm::vec2(10.0F, 0.0F));
-		gatherFrame();
-		EXPECT_EQ(entitiesOf(out), expected());
-		camera.setCenter(world::test::origin() + glm::vec2(-390.0F, 0.0F));
-		placedChunks.erase(west);
+		camera.setCenter(meeting + glm::vec2(10.0F, 0.0F));
+		expectGathered(7U); // the western static, the actor there, and the one at x -3 are out of the view
+		camera.setCenter(meeting + glm::vec2(-390.0F, 0.0F));
 		addChunk(west, {{{-4.0F, 3.0F}, 7.0F}, {{-400.0F, 3.0F}, 2.0F}});
-		gatherFrame();
-		EXPECT_EQ(out.size(), 1U);
-		EXPECT_EQ(entitiesOf(out), expected());
-		camera.setCenter(world::test::origin() + glm::vec2(0.0F, 0.0F));
-		gatherFrame();
-		EXPECT_EQ(entitiesOf(out), expected());
+		expectGathered(1U);
+		camera.setCenter(meeting);
+		expectGathered(10U);
 	}
 
-	// At every turn of the view the statics come in the order of their trunks down the screen, equal ones as the index has
-	// them, however they were sorted for the turn before; and back at no turn the stream is what it was.
-	TEST(WorldDepthSort, GatherOrdersByTheScreenAtAnyTurn) {
+	// A pole's chunk turns under a camera that goes round the pole. At every turn its statics come in the order of their
+	// trunks down the screen, equal ones as the index has them, however they were sorted for the turn before; and back at
+	// the first the stream is what it was.
+	TEST(WorldDepthSort, GatherOrdersByTheScreenAllRoundAPole) {
 		PlacementExecutor executor(AssetRegistry::Get());
 		SpatialIndex	  index;
-		const world::ChunkCoordinate coord{world::Sheet::Main, 0, 0};
+		const world::WorldPoint		 pole = world::test::pointAt({"NorthPole", 90.0, 0.0});
+		const world::ChunkCoordinate coord = pole.chunk();
 		uint32_t					 nextId = 1;
 		// A block of trees in rows, two on one spot, each foot half a metre down the screen from its place.
 		for (int row = 0; row < 6; ++row) {
 			for (int column = 0; column < 6; ++column) {
 				PlacedEntity tree;
 				tree.defName = "Tree";
-				tree.offset = ChunkOffset::of(world::test::origin() + glm::dvec2(100.0 + column * 2.0, 100.0 + (column == 5 ? 3 : row) * 2.0));
+				tree.offset = ChunkOffset::of(pole + glm::dvec2(-5.0 + column * 2.0, -5.0 + (column == 5 ? 3 : row) * 2.0));
 				tree.anchorRise = 0.5F;
 				tree.isTallOccluder = true;
 				tree.templateId = nextId++;
 				index.insert(tree);
 			}
 		}
-		AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
+		AsyncChunkPlacementResult result{};
 		result.coord = coord;
 		result.spatialIndex = std::move(index);
 		executor.storeChunkResult(std::move(result));
 
 		world::WorldCamera camera;
-		camera.setCenter(world::test::origin() + glm::dvec2(105.0, 105.0));
+		camera.setZoom(0.5F);
 		const std::vector<EntitySprite>	   actors;
 		const std::vector<world::ChunkCoordinate> viewChunks{coord};
 		WorldDepthGather				   gather;
@@ -448,7 +413,7 @@ namespace assets {
 		std::vector<uint32_t>			   unturned;
 		for (const double degrees : {0.0, 1.0, 5.0, 17.0, 45.0, 90.0, 180.0, 0.0}) {
 			SCOPED_TRACE(degrees);
-			camera.setTurn(degrees * std::numbers::pi / 180.0);
+			camera.setCenter(world::test::pointAt({"BesideThePole", 89.9998, degrees}));
 			const RenderFrame frame(camera, 800, 600, 16.0F);
 			const DrawBound	  everywhere = DrawBound::everywhere();
 			gather.gather(RenderContext{executor, viewChunks, &actors, frame, everywhere, landingIn(frame)}, {}, out);
@@ -485,15 +450,15 @@ namespace assets {
 		for (const float anchorY : {1.0F, 2.0F, 5.0F}) {
 			PlacedEntity entity;
 			entity.defName = "Tree";
-			entity.offset = ChunkOffset::of(world::test::origin() + glm::vec2{1.0F, anchorY});
+			entity.offset = *ChunkOffset::fromMeters({1.0, anchorY});
 			entity.isTallOccluder = true;
 			index.insert(entity);
 		}
-		AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
-		result.coord = {world::Sheet::Main, 0, 0};
+		AsyncChunkPlacementResult result{};
+		result.coord = world::test::origin().chunk();
 		result.spatialIndex = std::move(index);
 		executor.storeChunkResult(std::move(result));
-		const std::vector<world::ChunkCoordinate> viewChunks{{world::Sheet::Main, 0, 0}};
+		const std::vector<world::ChunkCoordinate> viewChunks{world::test::origin().chunk()};
 
 		std::vector<EntitySprite> actors(2);
 		actors[0].position = {3.0F, 2.0F};
@@ -540,16 +505,16 @@ namespace assets {
 		for (const auto& [position, anchorY] : std::vector<std::pair<glm::vec2, float>>{{{2.0F, 2.0F}, 2.0F}, {{1.0F, 4.0F}, 4.0F}, {{20.0F, 2.0F}, 1.0F}}) {
 			PlacedEntity entity;
 			entity.defName = "Tree";
-			entity.offset = ChunkOffset::of(world::test::origin() + position);
+			entity.offset = *ChunkOffset::fromMeters(position);
 			entity.anchorRise = anchorY - position.y;
 			entity.isTallOccluder = true;
 			index.insert(entity);
 		}
-		AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
-		result.coord = {world::Sheet::Main, 0, 0};
+		AsyncChunkPlacementResult result{};
+		result.coord = world::test::origin().chunk();
 		result.spatialIndex = std::move(index);
 		executor.storeChunkResult(std::move(result));
-		const std::vector<world::ChunkCoordinate> viewChunks{{world::Sheet::Main, 0, 0}};
+		const std::vector<world::ChunkCoordinate> viewChunks{world::test::origin().chunk()};
 
 		std::vector<EntitySprite> actors(2);
 		actors[0].position = {3.0F, 3.0F};

@@ -7,7 +7,7 @@
 #include "assets/AssetRegistry.test.h"
 #include "assets/placement/PlacementExecutor.h"
 
-#include <world/chunk/Chunk.h>
+#include "assets/placement/PlacedGround.test.h"
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
@@ -21,6 +21,7 @@
 #include <fstream>
 #include <optional>
 #include <string>
+#include <memory>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -248,13 +249,13 @@ TEST_F(MarkedPlantsFixture, MarkingSwapsTemplatesAndBatchesTheRebake) {
 	executor.initialize();
 
 	const world::ChunkCoordinate coord = world::test::chunkAt(3, 2);
-	const world::WorldPoint corner = world::WorldPoint::fromCorner(coord);
-	const world::WorldPoint		 tree = corner + glm::vec2{10.0F, 10.0F};
+	const world::WorldPoint		 middle = world::WorldPoint::fromMiddle(coord);
+	const world::WorldPoint		 tree = middle + glm::vec2{10.0F, 10.0F};
 	std::vector<world::WorldPoint> bushes;
 	for (int i = 0; i < 50; ++i) {
-		bushes.push_back(corner + glm::vec2{70.0F + 0.2F * static_cast<float>(i % 10), 10.0F + 0.2F * static_cast<float>(i / 10)});
+		bushes.push_back(middle + glm::vec2{70.0F + 0.2F * static_cast<float>(i % 10), 10.0F + 0.2F * static_cast<float>(i / 10)});
 	}
-	AsyncChunkPlacementResult chunk{.grid = world::WorldGrid::active()};
+	AsyncChunkPlacementResult chunk{};
 	chunk.coord = coord;
 	chunk.spatialIndex.insert(placed("MarkedTree", tree, true));
 	for (const world::WorldPoint& bush : bushes) {
@@ -301,12 +302,12 @@ TEST_F(MarkedPlantsFixture, ChunkPlacedAgainDrawsItsMarks) {
 	executor.initialize();
 
 	const world::ChunkCoordinate coord = world::test::chunkAt(4, 5);
-	const world::WorldPoint		 bush = world::WorldPoint::fromCorner(coord) + glm::vec2{20.0F, 30.0F};
+	const world::WorldPoint		 bush = world::WorldPoint::fromMiddle(coord) + glm::vec2{20.0F, 30.0F};
 	executor.setMark(bush, "MarkedBush", "harvest");
 	EXPECT_EQ(executor.drawnMark(bush, "MarkedBush"), "harvest") << "kept while the chunk isn't placed";
 
 	// Rolled before the mark was set: storing it brings it level and calls for its sub-region to be baked again.
-	AsyncChunkPlacementResult rolled{.grid = world::WorldGrid::active()};
+	AsyncChunkPlacementResult rolled{};
 	rolled.coord = coord;
 	rolled.spatialIndex.insert(placed("MarkedBush", bush, false));
 	executor.storeChunkResult(std::move(rolled));
@@ -318,19 +319,19 @@ TEST_F(MarkedPlantsFixture, ChunkPlacedAgainDrawsItsMarks) {
 	EXPECT_EQ(executor.drawnMark(bush, "MarkedBush"), "") << "a removed thing's mark goes with it";
 }
 
-// A mark is drawn on the thing at exactly its offset: one set a micrometre away, while the chunk isn't placed, marks
+// A mark is drawn on the thing at exactly its offset: one set a millimetre away, while the chunk isn't placed, marks
 // nothing when the chunk is, and the index finds nothing there.
-TEST_F(MarkedPlantsFixture, AMarkAMicrometreOffMarksNothing) {
+TEST_F(MarkedPlantsFixture, AMarkAMillimetreOffMarksNothing) {
 	PlacementExecutor executor(registry);
 	executor.initialize();
 
 	const world::ChunkCoordinate coord = world::test::chunkAt(6, 4);
-	const world::WorldPoint		 bush = world::WorldPoint::fromCorner(coord) + glm::dvec2{20.0, 30.0};
-	const world::WorldPoint		 beside = bush + glm::dvec2{0.000001, 0.0};
+	const world::WorldPoint		 bush = world::WorldPoint::fromMiddle(coord) + glm::dvec2{20.0, 30.0};
+	const world::WorldPoint		 beside = bush + glm::dvec2{0.0015, 0.0};
 	ASSERT_NE(ChunkOffset::of(beside), ChunkOffset::of(bush));
 	executor.setMark(beside, "MarkedBush", "harvest");
 
-	AsyncChunkPlacementResult rolled{.grid = world::WorldGrid::active()};
+	AsyncChunkPlacementResult rolled{};
 	rolled.coord = coord;
 	rolled.spatialIndex.insert(placed("MarkedBush", bush, false));
 	executor.storeChunkResult(std::move(rolled));
@@ -345,8 +346,8 @@ TEST_F(MarkedPlantsFixture, UnmarkingDrawsItUnmarkedAndBakesItsRegionAgain) {
 	PlacementExecutor executor(registry);
 	executor.initialize();
 	const world::ChunkCoordinate coord = world::test::chunkAt(2, 2);
-	const world::WorldPoint		 bush = world::WorldPoint::fromCorner(coord) + glm::vec2{30.0F, 40.0F};
-	AsyncChunkPlacementResult	 chunk{.grid = world::WorldGrid::active()};
+	const world::WorldPoint		 bush = world::WorldPoint::fromMiddle(coord) + glm::vec2{30.0F, 40.0F};
+	AsyncChunkPlacementResult	 chunk{};
 	chunk.coord = coord;
 	chunk.spatialIndex.insert(placed("MarkedBush", bush, false));
 	executor.storeChunkResult(std::move(chunk));
@@ -364,10 +365,10 @@ TEST_F(MarkedPlantsFixture, MarkingAndUnmarkingMoveTheIndexRevision) {
 	PlacementExecutor executor(registry);
 	executor.initialize();
 	const world::ChunkCoordinate coord = world::test::chunkAt(5, 1);
-	const world::WorldPoint corner = world::WorldPoint::fromCorner(coord);
-	const world::WorldPoint		 tree = corner + glm::vec2{12.0F, 12.0F};
-	const world::WorldPoint		 bush = corner + glm::vec2{40.0F, 40.0F};
-	AsyncChunkPlacementResult	 chunk{.grid = world::WorldGrid::active()};
+	const world::WorldPoint		 middle = world::WorldPoint::fromMiddle(coord);
+	const world::WorldPoint		 tree = middle + glm::vec2{12.0F, 12.0F};
+	const world::WorldPoint		 bush = middle + glm::vec2{40.0F, 40.0F};
+	AsyncChunkPlacementResult	 chunk{};
 	chunk.coord = coord;
 	chunk.spatialIndex.insert(placed("MarkedTree", tree, true));
 	chunk.spatialIndex.insert(placed("MarkedBush", bush, false));
@@ -392,7 +393,7 @@ namespace {
 	// be placed, unloaded, and placed again.
 	struct RolledMarksFixture : MarkedPlantsFixture {
 		const world::ChunkCoordinate coord = world::test::chunkAt(1, 3);
-		ChunkPlacementContext		 context{.grid = world::WorldGrid::active()};
+		std::shared_ptr<const world::PlanetGround> grassland = assets::testing::dryPlanet(worldgen::Biome::TemperateGrassland);
 
 		void SetUp() override {
 			MarkedPlantsFixture::SetUp();
@@ -403,15 +404,14 @@ namespace {
 			biome.spawnChance = 0.02F;
 			grove.placement.biomes = {biome};
 			registry.registerTestDefinition(std::move(grove));
-			context.coord = coord;
-			context.worldSeed = 2468;
-			context.getBiome = [](uint16_t, uint16_t) { return world::Biome::TemperateGrassland; };
-			context.isWater = [](glm::dvec2 /*metersFromCorner*/) { return false; };
-			context.landSurface = [](glm::dvec2 /*metersFromCorner*/) { return world::Surface::Grass; };
+		}
+
+		[[nodiscard]] AsyncChunkPlacementResult roll(const PlacementExecutor& executor) const {
+			return executor.computeChunkEntities(assets::testing::contextOn(grassland, executor, coord, 2468));
 		}
 
 		// Where the placed `entity` stands, its chunk this fixture's.
-		[[nodiscard]] world::WorldPoint pointOf(const PlacedEntity& entity) const { return entity.point(context.grid, coord); }
+		[[nodiscard]] world::WorldPoint pointOf(const PlacedEntity& entity) const { return entity.point(coord); }
 
 		[[nodiscard]] static bool anyMarked(const SpatialIndex& index, uint32_t markedTemplate) {
 			return std::ranges::any_of(index.allEntities(), [&](const PlacedEntity& entity) { return entity.templateId == markedTemplate; });
@@ -425,7 +425,8 @@ namespace {
 TEST_F(RolledMarksFixture, AFelledMarkedTreeLeavesNoGhost) {
 	PlacementExecutor executor(registry);
 	executor.initialize();
-	ASSERT_GT(executor.processChunk(context).entities.size(), 1U);
+	executor.storeChunkResult(roll(executor));
+	ASSERT_GT(executor.getChunkIndex(coord)->size(), 1U);
 	const PlacedEntity		tree = executor.getChunkIndex(coord)->allEntities().front();
 	const world::WorldPoint treeAt = pointOf(tree);
 	const uint32_t			marked = registry.templateId("RolledTree", tree.traits, "chop");
@@ -437,7 +438,7 @@ TEST_F(RolledMarksFixture, AFelledMarkedTreeLeavesNoGhost) {
 	EXPECT_EQ(executor.drawnMark(treeAt, "RolledTree"), "");
 
 	executor.unloadChunk(coord);
-	executor.processChunk(context);
+	executor.storeChunkResult(roll(executor));
 	EXPECT_FALSE(executor.getChunkIndex(coord)->contains(tree.offset.meters(), "RolledTree")) << "felled stays felled";
 	EXPECT_FALSE(anyMarked(*executor.getChunkIndex(coord), marked)) << "and no other tree took its mark";
 }
@@ -446,13 +447,14 @@ TEST_F(RolledMarksFixture, AFelledMarkedTreeLeavesNoGhost) {
 TEST_F(RolledMarksFixture, AChunkPlacedAgainAfterUnloadingDrawsItsMarks) {
 	PlacementExecutor executor(registry);
 	executor.initialize();
-	ASSERT_GT(executor.processChunk(context).entities.size(), 1U);
+	executor.storeChunkResult(roll(executor));
+	ASSERT_GT(executor.getChunkIndex(coord)->size(), 1U);
 	const PlacedEntity		tree = executor.getChunkIndex(coord)->allEntities().front();
 	const world::WorldPoint treeAt = pointOf(tree);
 	executor.setMark(treeAt, "RolledTree", "chop");
 	executor.unloadChunk(coord);
 
-	AsyncChunkPlacementResult rolled = executor.computeChunkEntities(context);
+	AsyncChunkPlacementResult rolled = roll(executor);
 	const auto				  found = std::ranges::find_if(rolled.entities, [&](const PlacedEntity& entity) { return entity.offset == tree.offset; });
 	ASSERT_NE(found, rolled.entities.end());
 	EXPECT_EQ(found->templateId, registry.templateId("RolledTree", tree.traits, "chop")) << "drawn marked as it rolls";
@@ -465,7 +467,7 @@ TEST_F(RolledMarksFixture, AChunkPlacedAgainAfterUnloadingDrawsItsMarks) {
 TEST_F(RolledMarksFixture, AMarkSetWhileTheChunkRollsIsDrawnWhenItIsStored) {
 	PlacementExecutor executor(registry);
 	executor.initialize();
-	AsyncChunkPlacementResult rolled = executor.computeChunkEntities(context);
+	AsyncChunkPlacementResult rolled = roll(executor);
 	ASSERT_GT(rolled.entities.size(), 1U);
 	const PlacedEntity tree = rolled.entities.front();
 
@@ -478,51 +480,20 @@ TEST_F(RolledMarksFixture, AMarkSetWhileTheChunkRollsIsDrawnWhenItIsStored) {
 TEST_F(RolledMarksFixture, AMarkTakenOffWhileTheChunkRollsIsUndrawnWhenItIsStored) {
 	PlacementExecutor executor(registry);
 	executor.initialize();
-	ASSERT_GT(executor.processChunk(context).entities.size(), 1U);
+	executor.storeChunkResult(roll(executor));
+	ASSERT_GT(executor.getChunkIndex(coord)->size(), 1U);
 	const PlacedEntity		tree = executor.getChunkIndex(coord)->allEntities().front();
 	const world::WorldPoint treeAt = pointOf(tree);
 	const uint32_t			marked = registry.templateId("RolledTree", tree.traits, "chop");
 	executor.setMark(treeAt, "RolledTree", "chop");
 	executor.unloadChunk(coord);
 
-	AsyncChunkPlacementResult rolled = executor.computeChunkEntities(context);
+	AsyncChunkPlacementResult rolled = roll(executor);
 	ASSERT_EQ(rolled.markedEntities.size(), 1U) << "it rolls marked";
 	executor.setMark(treeAt, "RolledTree", "");
 	executor.storeChunkResult(std::move(rolled));
 	EXPECT_EQ(executor.getChunkIndex(coord)->find(tree.offset.meters(), "RolledTree")->templateId, registry.templateId("RolledTree", tree.traits));
 	EXPECT_FALSE(anyMarked(*executor.getChunkIndex(coord), marked));
-}
-
-// On a sheet that wraps, a mark set through a point stepped west from column 0 lands in column W-1: rolled and stored
-// there, the chunk draws that tree marked and no other.
-TEST_F(RolledMarksFixture, AMarkSetAcrossTheSeamLandsOnItsThing) {
-	constexpr int32_t			  kColumns = 256;
-	const world::WorldGrid		  sheet = world::WorldGrid::wrappingSheet(kColumns, 8);
-	const world::WorldGrid::Scope wrapped(sheet);
-	const world::ChunkCoordinate  eastChunk = world::test::chunkAt(kColumns - 1, 0);
-	ChunkPlacementContext		  seamContext = context;
-	seamContext.grid = sheet;
-	seamContext.coord = eastChunk;
-
-	PlacementExecutor executor(registry);
-	executor.initialize();
-	const std::vector<PlacedEntity> entities = executor.computeChunkEntities(seamContext).entities;
-	ASSERT_GT(entities.size(), 1U);
-	const PlacedEntity& tree = entities[entities.size() / 2];
-	const glm::dvec2	inChunk = tree.offset.meters();
-	const world::WorldPoint westCorner = world::WorldPoint::fromCorner(sheet, world::test::chunkAt(0, 0));
-	const world::WorldPoint markAt = westCorner + glm::dvec2{inChunk.x - static_cast<double>(world::kChunkMillimeters) / 1000.0, inChunk.y};
-	ASSERT_EQ(markAt.chunk(), eastChunk);
-	executor.setMark(markAt, "RolledTree", "chop");
-
-	AsyncChunkPlacementResult rolled = executor.computeChunkEntities(seamContext);
-	executor.storeChunkResult(std::move(rolled));
-	const SpatialIndex* index = executor.getChunkIndex(eastChunk);
-	ASSERT_NE(index, nullptr);
-	const uint32_t marked = registry.templateId("RolledTree", tree.traits, "chop");
-	EXPECT_EQ(index->at(tree.offset, "RolledTree")->templateId, marked);
-	EXPECT_EQ(std::ranges::count_if(index->allEntities(), [&](const PlacedEntity& entity) { return entity.templateId == marked; }), 1);
-	EXPECT_EQ(executor.drawnMark(markAt, "RolledTree"), "chop");
 }
 
 // The mark kinds come from the shipped config: a moved folder or a parse that reads nothing fails here.

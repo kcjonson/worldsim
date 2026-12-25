@@ -1,5 +1,4 @@
 #include "assets/TreeTraits.h"
-#include "assets/PlantFields.h"
 
 #include "assets/AssetDefinition.h"
 #include "assets/AssetRegistry.h"
@@ -8,7 +7,8 @@
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/coordinates/WorldGrid.h"
 #include "world/coordinates/WorldPointTestSupport.h"
-#include "world/generation/GroveField.h"
+#include "world/generation/GroveShape.h"
+#include "world/globe/Groves.h"
 
 #include <cedar/vector/Types.h>
 
@@ -40,20 +40,20 @@ namespace assets {
 		}
 
 		// Spots spread over 20 km, far wider than the age field's patches.
-		std::vector<world::WorldPoint> spreadSpots(size_t count) {
+		std::vector<world::WorldPoint> spreadSpots(size_t count, world::WorldPoint middle = world::test::origin()) {
 			std::mt19937						   rng(99);
 			std::uniform_real_distribution<double> coord(-10000.0, 10000.0);
 			std::vector<world::WorldPoint>		   out(count);
 			for (world::WorldPoint& spot : out) {
 				const double east = coord(rng);
 				const double south = coord(rng);
-				spot = world::test::origin() + glm::dvec2(east, south);
+				spot = middle + glm::dvec2(east, south);
 			}
 			return out;
 		}
 
 		TreeTraits traitsAt(const AssetDefinition& def, world::WorldPoint spot) {
-			return computeTreeTraits(def, world::WorldGrid::active(), spot, kSeed);
+			return computeTreeTraits(def, spot, kSeed);
 		}
 
 	} // namespace
@@ -63,9 +63,17 @@ namespace assets {
 		for (const world::WorldPoint& spot : spreadSpots(200)) {
 			EXPECT_EQ(traitsAt(def, spot), traitsAt(def, spot));
 		}
-		// Both in cell (123, 400) of the 0.1 m grid colonist memory uses.
-		const world::test::TestPoints at{world::test::origin()};
-		EXPECT_EQ(traitsAt(def, at(12.31, 40.07)), traitsAt(def, at(12.39, 40.01)));
+		// Of the places 3 cm apart most are in one cell.
+		const world::WorldGrid& grid = world::WorldGrid::active();
+		int						together = 0;
+		for (const world::WorldPoint& spot : spreadSpots(200)) {
+			const world::WorldPoint beside = spot + glm::dvec2(0.03, 0.0);
+			if (grid.cell(spot, kTraitCellSize) == grid.cell(beside, kTraitCellSize)) {
+				++together;
+				EXPECT_EQ(traitsAt(def, spot), traitsAt(def, beside));
+			}
+		}
+		EXPECT_GT(together, 100);
 	}
 
 	// Over 10,000 trees the age mix is the def's weights within 0.03 each, and every
@@ -96,9 +104,9 @@ namespace assets {
 		int thicketTrees = 0;
 		int thicketSaplings = 0;
 		const world::WorldGrid& grid = world::WorldGrid::active();
-		const PlantFields		fields(grid, kSeed);
+		const world::globe::Groves groves(static_cast<double>(grid.planet().radiusMillimeters()) * 1e-3, kSeed);
 		for (const world::WorldPoint& spot : spreadSpots(200000)) {
-			if (world::grove::thicketWeight(fields.grove(grid.cell(spot, kTraitCellSize), kTraitCellSize)) > 0.5F) {
+			if (world::grove::thicketWeight(groves.standAt(directionOf(spot.place()))) > 0.5F) {
 				++thicketTrees;
 				thicketSaplings += traitsAt(def, spot).ageClass == 0 ? 1 : 0;
 			}
@@ -107,40 +115,19 @@ namespace assets {
 		EXPECT_GT(static_cast<double>(thicketSaplings) / thicketTrees, def.ageClasses[0].weight + 0.1);
 	}
 
-	// On the smallest wrapping sheet the planet form draws from the wrapped decimetre cell, so a point
-	// a sheet width east is the same tree, and the age mix still hits the weights.
-	TEST(TreeTraits, OnAWrappingSheetTraitsFollowTheWrappedCellAndHoldTheMix) {
-		const world::WorldGrid		 sheet = world::WorldGrid::wrappingSheet(256, 16);
-		const world::WorldGrid::Scope scope(sheet);
-		const AssetDefinition		 def = agedTree();
-
-		const double around = 256.0 * world::kChunkSize;
-		for (int tree = 0; tree < 50; ++tree) {
-			const glm::dvec2		spot(-0.05 - 7.3 * tree, 3.0 + 11.7 * tree);
-			const world::WorldPoint westOfSeam = world::test::origin() + spot;
-			const TreeTraits		traits = computeTreeTraits(def, sheet, westOfSeam, kSeed);
-			EXPECT_EQ(traits, computeTreeTraits(def, sheet, world::test::origin() + (spot + glm::dvec2(around, 0.0)), kSeed));
-			// The grid named is the one read: another, active, changes nothing
-			const world::WorldGrid::Scope other(world::test::earthSheet());
-			EXPECT_EQ(traits, computeTreeTraits(def, sheet, westOfSeam, kSeed));
-		}
-
-		std::mt19937						   rng(7);
-		std::uniform_int_distribution<int32_t> column(0, 255);
-		std::uniform_int_distribution<int32_t> row(-16, 15);
-		std::uniform_real_distribution<double> inside(0.0, 512.0);
-		std::array<int, 3>					   ages{};
-		constexpr int						   kTrees = 10000;
-		for (int i = 0; i < kTrees; ++i) {
-			const world::WorldPoint corner = world::test::origin(world::test::chunkAt(column(rng), row(rng)));
-			const glm::dvec2		inChunk{inside(rng), inside(rng)};
-			const TreeTraits		traits = computeTreeTraits(def, sheet, corner + inChunk, kSeed);
-			ASSERT_LT(traits.ageClass, 3);
-			ASSERT_LT(traits.variant, def.ageClasses[traits.ageClass].variants);
-			++ages[traits.ageClass];
-		}
-		for (size_t i = 0; i < ages.size(); ++i) {
-			EXPECT_NEAR(static_cast<double>(ages[i]) / kTrees, def.ageClasses[i].weight, 0.03) << def.ageClasses[i].name;
+	// The mix is the def's wherever on the planet the trees stand.
+	TEST(TreeTraits, TheAgeMixIsTheSameAllOverThePlanet) {
+		const AssetDefinition def = agedTree();
+		for (const world::test::TestPlace& place : world::test::kTestPlaces) {
+			SCOPED_TRACE(place);
+			const std::vector<world::WorldPoint> spots = spreadSpots(10000, world::test::pointAt(place));
+			std::array<int, 3>					 ages{};
+			for (const world::WorldPoint& spot : spots) {
+				++ages.at(traitsAt(def, spot).ageClass);
+			}
+			for (size_t i = 0; i < ages.size(); ++i) {
+				EXPECT_NEAR(static_cast<double>(ages[i]) / spots.size(), def.ageClasses[i].weight, 0.03) << def.ageClasses[i].name;
+			}
 		}
 	}
 
@@ -159,7 +146,7 @@ namespace assets {
 			EXPECT_GT(n, 0);
 		}
 		def.variantCount = 1;
-		EXPECT_EQ(traitsAt(def, world::WorldPoint::fromCorner({}, {3.0, 4.0})), TreeTraits{});
+		EXPECT_EQ(traitsAt(def, world::test::origin() + glm::dvec2(3.0, 4.0)), TreeTraits{});
 	}
 
 	// The loader reads <ageClasses> and the placement scale range, and refuses a block that
