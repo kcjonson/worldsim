@@ -47,7 +47,7 @@ namespace vision::globe {
 	}
 
 	bool SightTurn::keepsSides() const {
-		constexpr double kSlight = 1e-4;
+		constexpr double kSlight = 3e-4;
 		return cosine > 0.0 && std::abs(sine) < kSlight;
 	}
 

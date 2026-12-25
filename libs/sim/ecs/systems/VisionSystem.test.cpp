@@ -1,5 +1,4 @@
 #include "VisionSystem.h"
-#include <construction/ConstructionPoints.test.h>
 
 #include "NavigationSystem.h"
 #include "OpenLand.test.h"
@@ -20,15 +19,13 @@
 #include <assets/RecipeRegistry.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <assets/placement/SpatialIndex.h>
+#include <construction/ConstructionPoints.test.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/OpeningGeometry.h>
 #include <predicates/Predicates.h>
 #include <visibility/SightClip.h>
 #include <visibility/SightPolygon.h>
 #include <world/chunk/ChunkCoordinate.h>
-#include <world/chunk/ChunkManager.h>
-#include <world/chunk/SyntheticWorldSampler.h>
-#include <world/chunk/TerrainPolygonQuery.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
 #include <glm/geometric.hpp>
@@ -36,7 +33,7 @@
 #include <algorithm>
 #include <array>
 
-#include <memory>
+#include <numbers>
 #include <unordered_map>
 #include <vector>
 
@@ -225,15 +222,6 @@ namespace {
 		sys.update(0.0F);
 	}
 
-	// Grassland with a pond in chunk (0, 0), centred at (48, 52) with radius 20 m (its rim
-	// sinusoids put the north shore at y = 32 and the rest 13.7..26.3 m out).
-	std::unique_ptr<world::IWorldSampler> lakeSampler() {
-		return std::make_unique<world::SyntheticWorldSampler>(
-			11u,
-			world::SyntheticMap{.pond = worldgen::PondNetwork2D::Pond{.cx = 48.0, .cy = 52.0, .radius = 20.0F, .phaseA = 1.5708F, .phaseB = 1.5708F, .depth = 120}}
-		);
-	}
-
 } // namespace
 
 // --- Outdoor fast path -------------------------------------------------------
@@ -341,7 +329,7 @@ TEST_F(VisionSystemTest, IndoorSightEndsAtTheSightPolygon) {
 		EXPECT_EQ(vision.polygonBuildCount(), 1u);
 		const glm::vec2 targetPos = observerPos + heading * distance;
 		const geometry::Ring& polygon = *vision.sightShape(observer)->polygon;
-		EXPECT_NE(geometry::pointInPolygon(vision::nearestCopy((kLanding + targetPos).place(), polygon.front()), polygon), geometry::PointInPolygon::Outside)
+		EXPECT_NE(geometry::pointInPolygon(vision.sightShape(observer)->eye->millimeters(kLanding + targetPos), polygon), geometry::PointInPolygon::Outside)
 			<< "the polygon reaches past sight";
 		ecs::setPosition(world, observer, kLanding + standAfter);
 		spawnTarget(world, targetPos);
@@ -477,7 +465,7 @@ TEST_F(VisionSystemTest, TargetBehindSolidFlankHidden) {
 
 // A stationary indoor observer builds its polygon once, then reuses it across
 // several ticks (build count stays at 1). Building a new wall nearby bumps the
-// GeometryIndex generation, which invalidates the cache and rebuilds.
+// walls' generation, which invalidates the cache and rebuilds.
 TEST_F(VisionSystemTest, StationaryObserverReusesPolygon) {
 	ConstructionWorld cw;
 	buildWall(cw, {1500, 0}, {1500, 3000});
@@ -676,14 +664,14 @@ TEST_F(VisionSystemTest, PlainObserverTakesThePolygonOnThePassAWallComesIntoReac
 		const std::int64_t faceMm	= 40000 - construction::halfThicknessMm(cw.segments().front());
 		int				   firstPolygon = -1;
 		for (int pass = 0; pass <= 150 && firstPolygon < 0; ++pass) {
-			ecs::setPosition(world, observer, kLanding + glm::vec2{0.1F * static_cast<float>(pass), 0.0F});
+			ecs::setPosition(world, observer, kLanding + glm::vec2{0.09F * static_cast<float>(pass), 0.0F});
 			tick(sys);
 			if (sys.polygonBuildCount() > 0) {
 				firstPolygon = pass;
 			}
 		}
 		int expected = 0;
-		while (nav::sheetMillimeters(kLanding + glm::vec2{0.1F * static_cast<float>(expected), 0.0F}).x + reachMm < faceMm) {
+		while (construction::test::millimeters(kLanding + glm::vec2{0.09F * static_cast<float>(expected), 0.0F}).x + reachMm < faceMm) {
 			++expected;
 		}
 		EXPECT_EQ(firstPolygon, expected) << (halfLengthMm == 250 ? "the stub" : "the wall");
@@ -696,8 +684,8 @@ TEST_F(VisionSystemTest, PlainObserverTakesThePolygonOnThePassAWallComesIntoReac
 }
 
 // A walker whose walk to the next pass jitters across a 100 mm boundary (98 and 102 mm a pass) builds
-// once a step and no more: a build's stored lead holds one walk step past its pass's. Walking 0.1 m a
-// pass for 20 passes: builds at 0, 0.6, 1.2, and 1.8 m, four.
+// once a step and no more: a build's stored lead holds one walk step past its pass's. Walking 0.09 m a
+// pass for 20 passes: builds at 0, 0.54, 1.08, and 1.62 m, four.
 TEST_F(VisionSystemTest, LeadJitterAcrossAStepBoundaryRebuildsNone) {
 	ConstructionWorld cw;
 	buildWall(cw, {4000, -2000}, {4000, 2000});
@@ -709,7 +697,7 @@ TEST_F(VisionSystemTest, LeadJitterAcrossAStepBoundaryRebuildsNone) {
 	const EntityID observer = spawnObserver(world, {0.0F, 0.0F});
 	world.addComponent<MovementTarget>(observer, MovementTarget{.target = fromLanding(5.0F, 0.0F), .speed = 2.0F, .active = true});
 	for (int pass = 0; pass < 20; ++pass) {
-		ecs::setPosition(world, observer, kLanding + glm::vec2{0.1F * static_cast<float>(pass), 0.0F});
+		ecs::setPosition(world, observer, kLanding + glm::vec2{0.09F * static_cast<float>(pass), 0.0F});
 		sys.update(pass % 2 == 0 ? 0.049F : 0.051F);
 	}
 	EXPECT_EQ(sys.polygonBuildCount(), 4U);
@@ -991,25 +979,17 @@ TEST_F(VisionSystemTest, StructurePassSkippingBackFacesSeesTheSameWalls) {
 			ASSERT_TRUE(shape.has_value());
 			std::vector<SegmentId> expected;
 			if (shape->polygon != nullptr) {
-				const Vec2i64		 centre	  = vision::millimetersOf(shape->center);
 				const std::int64_t	 radiusMm = std::llround(static_cast<double>(shape->radius) * 1000.0);
-				const geometry::Ring sight =
-					geometry::starClippedToConvex(*shape->polygon, centre, geometry::sightPolygon(centre, radiusMm));
-				for (const GeometryIndex::OccluderRecord& occluder : sys.geometry().occluders()) {
-					// The wall in the eye's copy: an eye west of the sheet's zero reads it across the seam.
-					const geometry::OccluderSegment wall =
-						vision::shiftedEast(occluder.seg, vision::nearestCopy(occluder.seg.a, centre).x - occluder.seg.a.x);
-					if (!geometry::withinDistanceOfSegment(centre, wall.a, wall.b, radiusMm)) {
-						continue;
-					}
-					bool seen = geometry::pointInPolygon(wall.a, sight) != geometry::PointInPolygon::Outside ||
-								geometry::pointInPolygon(wall.b, sight) != geometry::PointInPolygon::Outside;
-					for (std::size_t edge = 0; edge < sight.size() && !seen; ++edge) {
-						seen = geometry::intersectSegments(wall.a, wall.b, sight[edge], sight[(edge + 1) % sight.size()])
-								   .relation != geometry::SegmentRelation::Disjoint;
+				const geometry::Ring sight	  = geometry::starClippedToConvex(*shape->polygon, {0, 0}, geometry::sightPolygon({0, 0}, radiusMm));
+				for (const auto& [wall, edge] : sys.walls().wallEdges(*sys.sightBodies(observer)->bodies, radiusMm)) {
+					bool seen = geometry::pointInPolygon(edge.a, sight) != geometry::PointInPolygon::Outside ||
+								geometry::pointInPolygon(edge.b, sight) != geometry::PointInPolygon::Outside;
+					for (std::size_t side = 0; side < sight.size() && !seen; ++side) {
+						seen = geometry::intersectSegments(edge.a, edge.b, sight[side], sight[(side + 1) % sight.size()]).relation !=
+							   geometry::SegmentRelation::Disjoint;
 					}
 					if (seen) {
-						expected.push_back(occluder.source);
+						expected.push_back(wall);
 					}
 				}
 			}
@@ -1190,13 +1170,13 @@ TEST_F(VisionSystemTest, RemovedButOutOfRadiusEntityIsKept) {
 TEST_F(VisionSystemTest, ShoreNeverReconciled) {
 	AssetRegistry&						reg = AssetRegistry::Get();
 	PlacementExecutor					executor(reg);
-	// Store an EMPTY placement index for chunk (0,0) so reconciliation's index path is
+	// Store an EMPTY placement index for the shore's chunk so reconciliation's index path is
 	// genuinely live (getChunkIndex returns non-null). A placement entity here would
 	// be forgotten; the shore entry must survive via the shore exemption, not
 	// merely because no index exists.
 	{
 		assets::AsyncChunkPlacementResult emptyChunk{};
-		emptyChunk.coord = world::test::chunkAt(0, 0);
+		emptyChunk.coord = fromLanding(2.0, 0.0).chunk();
 		executor.storeChunkResult(std::move(emptyChunk));
 	}
 
@@ -1295,45 +1275,57 @@ TEST_F(VisionSystemTest, CratedItemIsNotRememberedAndRecratingForgetsIt) {
 	EXPECT_FALSE(remembers(world, observer, itemPos)) << "re-crated where it stood, it is forgotten";
 }
 
-// Pass 3 (terrain polygons D11): every shore point of a loaded chunk within sight
-// is remembered as the drinkable Terrain_Shore, and none beyond it; each stands
-// on land at the water's edge.
+// Pass 3: every shore point within sight is remembered as the drinkable Terrain_Shore, and none beyond it or behind a
+// wall; each stands on land at the water's edge.
 TEST_F(VisionSystemTest, ShorePointsInSightAreRemembered) {
-	world::ChunkManager chunks(lakeSampler());
-	chunks.setLoadRadius(0);
-	chunks.update(fromLanding(48.0F, 48.0F));
-	chunks.finishPendingGeneration();
-	const world::Chunk* chunk = chunks.getChunk(world::test::chunkAt(0, 0));
-	ASSERT_NE(chunk, nullptr);
-	const std::vector<Vec2i64>& shore = chunk->terrainPolygons().shorePoints;
-	ASSERT_GT(shore.size(), 100U) << "the lake's shore, a point a meter";
+	world::globe::test_support::MadeUpGround ground(world::WorldGrid::active().planet());
+	// A straight shore 12 m south of him, 100 m long, the water beyond it.
+	ground.addLake({.shore = fromLanding(0.0, 12.0).place(), .heading = std::numbers::pi, .shoreMeters = 100.0});
+	ground.stand(kLanding.place(), 100.0);
+	placeEveryChunk(ground.keeper());
+	const std::vector<geometry::globe::Place> shore = ground.keeper().shorePointsNear(kLanding.place(), 80.0, world::globe::GroundScope::Simulation);
+	ASSERT_GT(shore.size(), 80U) << "the lake's shore, a point a meter";
 
-	World			world;
+	ConstructionWorld construction;
+	buildWall(construction, {5000, 10000}, {15000, 10000});
+	World world;
 	world.registerSystem<TimeSystem>(testPlanetClock());
-	VisionSystem&	sys = world.registerSystem<VisionSystem>();
-	sys.setGround(&chunks);
-	const glm::vec2 eye{48.0F, 20.0F}; // 12 m north of the lake
-	const EntityID	observer = spawnObserver(world, eye);
+	VisionSystem& sys = world.registerSystem<VisionSystem>();
+	sys.setGround(&ground.keeper());
+	const EntityID observer = spawnObserver(world, {0.0F, 0.0F});
 	tick(sys);
 
 	const uint32_t shoreId = AssetRegistry::Get().getDefNameId("Terrain_Shore");
 	ASSERT_NE(shoreId, 0u);
 	const Memory* mem = world.getComponent<Memory>(observer);
 	ASSERT_NE(mem, nullptr);
-	const world::TerrainPolygonQuery water(chunk->terrainPolygons());
-	int										 inSight = 0;
-	for (const Vec2i64& p : shore) {
-		const cedar::Vec2 meters = geometry::dequantize(p);
-		const glm::vec2		   at{meters.x, meters.y};
-		const float			   dx	= at.x - eye.x;
-		const float			   dy	= at.y - eye.y;
-		const bool			   seen = dx * dx + dy * dy <= mem->sightRadius * mem->sightRadius;
+	int inSight = 0;
+	for (const world::WorldPoint at : shore) {
+		const bool seen = world::distanceMeters(kLanding, at) <= mem->sightRadius;
 		inSight += seen ? 1 : 0;
-		EXPECT_EQ(mem->knowsWorldEntity(kLanding + at, shoreId), seen) << at.x << ", " << at.y;
-		EXPECT_FALSE(water.isInsideWater(p)) << at.x << ", " << at.y;
-		EXPECT_LE(water.distanceToWaterMm(p), 301.0) << at.x << ", " << at.y;
+		const glm::vec2 meters = world::offset(kLanding, at);
+		EXPECT_EQ(mem->knowsWorldEntity(at, shoreId), seen) << meters.x << ", " << meters.y;
+		const double toWater = ground.keeper().metersToWater(at.place(), 5.0, world::globe::GroundScope::Simulation);
+		EXPECT_GT(toWater, 0.0) << meters.x << ", " << meters.y;
+		EXPECT_LE(toWater, 0.301) << meters.x << ", " << meters.y;
 	}
 	EXPECT_GT(inSight, 20);
+
+	sys.setConstructionWorld(&construction);
+	const EntityID walled = spawnObserver(world, {0.0F, 0.0F});
+	tick(sys);
+	const Memory& behindWall = *world.getComponent<Memory>(walled);
+	for (const world::WorldPoint at : shore) {
+		const glm::vec2 meters = world::offset(kLanding, at);
+		if (meters.y > 13.0F) {
+			continue; // the far shore
+		}
+		if (meters.x > 8.0F && meters.x < 14.0F) {
+			EXPECT_FALSE(behindWall.knowsWorldEntity(at, shoreId)) << "behind the wall, " << meters.x << ", " << meters.y;
+		} else if (std::abs(meters.x) < 4.0F) {
+			EXPECT_TRUE(behindWall.knowsWorldEntity(at, shoreId)) << "past its end, " << meters.x << ", " << meters.y;
+		}
+	}
 }
 
 // --- Landing memory (player-visibility.md 3.8) --------------------------------
@@ -1420,7 +1412,7 @@ TEST_F(VisionSystemTest, MoverInSightIsRememberedWithKindPositionAndTime) {
 	ASSERT_NE(sighting, nullptr);
 	EXPECT_EQ(sighting->entityId, second);
 	EXPECT_EQ(sighting->defNameId, AssetRegistry::Get().getDefNameId(kMoverDefName));
-	EXPECT_EQ(world::offset(kLanding, sighting->lastKnownPosition), glm::vec2(5.0F, 0.0F));
+	EXPECT_EQ(sighting->lastKnownPosition, fromLanding(5.0, 0.0));
 	EXPECT_DOUBLE_EQ(sighting->lastSeenAt, clock.simulationSeconds());
 	EXPECT_NE(sightingOf(world, second, first), nullptr) << "the other looks back";
 	EXPECT_EQ(sightingOf(world, first, first), nullptr) << "a colonist does not record itself";
@@ -1449,10 +1441,10 @@ TEST_F(VisionSystemTest, MoverOutOfRangeOrBehindAWallIsNotRemembered) {
 	EXPECT_NE(sightingOf(world, observer, sameSide), nullptr);
 }
 
-// Pass 2 reads the movers near him from an index of 32 m cells. From a corner where four cells meet, with movers in far
+// Pass 2 reads the movers near him from an index of 32 m cells. From where he stands, with movers in far
 // cells too so the index reads only the cells his sight touches, one just inside his sight is seen and one just past it
-// is not, in every direction; the same astride the small sheet's seam, a metre west of it.
-TEST_F(VisionSystemTest, MoversJustInsideSightAreSeenAndJustPastItAreNotFromACellCorner) {
+// is not, in every direction; the same over the pole itself, and where three faces of the places' cube meet.
+TEST_F(VisionSystemTest, MoversJustInsideSightAreSeenAndJustPastItAreNotAnywhere) {
 	const auto expectRing = [](world::WorldPoint eye) {
 		World world;
 		world.registerSystem<TimeSystem>(testPlanetClock());
@@ -1485,13 +1477,17 @@ TEST_F(VisionSystemTest, MoversJustInsideSightAreSeenAndJustPastItAreNotFromACel
 		}
 		EXPECT_EQ(world.getComponent<Memory>(observer)->knownDynamicEntities.size(), inside.size()) << "nothing far off";
 	};
+	const geometry::globe::Planet& planet = world::WorldGrid::active().planet();
 	{
-		SCOPED_TRACE("a cell corner");
-		expectRing(world::WorldPoint::fromCorner(world::test::chunkAt(3, 2), glm::dvec2(32.0, 32.0)));
+		SCOPED_TRACE("the landing");
+		expectRing(kLanding);
 	}
-	const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
-	SCOPED_TRACE("a metre west of the small sheet's seam");
-	expectRing(world::WorldPoint::fromCorner(world::test::chunkAt(0, 2), glm::dvec2(0.0, 32.0)) + glm::dvec2(-1.0, 0.0));
+	{
+		SCOPED_TRACE("the pole");
+		expectRing(geometry::globe::placeAtLatitudeLongitude(planet, 90.0, 0.0));
+	}
+	SCOPED_TRACE("a corner of the cube");
+	expectRing(geometry::globe::placeAtLatitudeLongitude(planet, 35.2643897, 45.0));
 }
 
 // Seeing a mover again moves its one entry to the new place and time.
@@ -1512,7 +1508,7 @@ TEST_F(VisionSystemTest, SecondSightingUpdatesTheSameEntry) {
 	const KnownDynamicEntity* sighting = sightingOf(world, observer, walker);
 	ASSERT_NE(sighting, nullptr);
 	EXPECT_EQ(world.getComponent<Memory>(observer)->knownDynamicEntities.size(), 1u);
-	EXPECT_EQ(world::offset(kLanding, sighting->lastKnownPosition), glm::vec2(8.0F, 3.0F));
+	EXPECT_EQ(sighting->lastKnownPosition, fromLanding(8.0, 3.0));
 	EXPECT_DOUBLE_EQ(sighting->lastSeenAt, firstSeen + 15.0);
 }
 
@@ -1534,7 +1530,7 @@ TEST_F(VisionSystemTest, DestroyedMoverStaysAsSeenAndAReusedIndexIsAnotherMover)
 	tick(sys);
 	const KnownDynamicEntity* kept = sightingOf(world, observer, gone);
 	ASSERT_NE(kept, nullptr);
-	EXPECT_EQ(world::offset(kLanding, kept->lastKnownPosition), glm::vec2(5.0F, 0.0F));
+	EXPECT_EQ(kept->lastKnownPosition, fromLanding(5.0, 0.0));
 	EXPECT_DOUBLE_EQ(kept->lastSeenAt, seenAt);
 
 	const EntityID newcomer = spawnMover(world, {-4.0F, 2.0F});
@@ -1544,8 +1540,8 @@ TEST_F(VisionSystemTest, DestroyedMoverStaysAsSeenAndAReusedIndexIsAnotherMover)
 
 	const Memory& memory = *world.getComponent<Memory>(observer);
 	EXPECT_EQ(memory.knownDynamicEntities.size(), 2u);
-	EXPECT_EQ(world::offset(kLanding, sightingOf(world, observer, gone)->lastKnownPosition), glm::vec2(5.0F, 0.0F)) << "the old entry is untouched";
-	EXPECT_EQ(world::offset(kLanding, sightingOf(world, observer, newcomer)->lastKnownPosition), glm::vec2(-4.0F, 2.0F));
+	EXPECT_EQ(sightingOf(world, observer, gone)->lastKnownPosition, fromLanding(5.0, 0.0)) << "the old entry is untouched";
+	EXPECT_EQ(sightingOf(world, observer, newcomer)->lastKnownPosition, fromLanding(-4.0, 2.0));
 
 	const uint32_t			   kind = AssetRegistry::Get().getDefNameId(kMoverDefName);
 	std::vector<EntityID>	   company;

@@ -1,9 +1,6 @@
 #include "SeenFeather.h"
 
-#include <vision/SightPoints.h>
-
-#include <core/IntegerDivision.h>
-#include <core/Period.h>
+#include <core/Int128.h>
 #include <predicates/Predicates.h>
 
 #include <cedar/primitives/Primitives.h>
@@ -11,15 +8,14 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
-#include <cassert>
 #include <cmath>
-#include <iterator>
 #include <numbers>
 #include <numeric>
 
 namespace worldview {
 
 	using geometry::Vec2i64;
+	using geometry::globe::SpaceBox;
 
 	namespace {
 
@@ -44,23 +40,20 @@ namespace worldview {
 			return millimetres % size < 0 ? cell - 1 : cell;
 		}
 
+		// The seen ground and its feather are drawn from frames of their own, and a pending shape can lie on the record's
+		// edge, so edges that are one on the ground can be a millimetre or two apart here. The feather's pieces go this
+		// far past their edges so that no pixel shows undarkened between them.
+		constexpr double kOverlapMm = 10.0;
+
+		void upload(std::span<const ValueTriangle> pieces, std::vector<cedar::InstancedMeshHandle>& meshes) {
+			meshes.clear();
+			for (const cedar::TessellatedMesh& mesh : valueMeshes(pieces)) {
+				meshes.push_back(cedar::Primitives::uploadInstancedMesh(mesh, 1));
+			}
+		}
+
 		bool boxesMeet(const Vec2i64& firstLow, const Vec2i64& firstHigh, const Vec2i64& secondLow, const Vec2i64& secondHigh) {
 			return firstLow.x <= secondHigh.x && secondLow.x <= firstHigh.x && firstLow.y <= secondHigh.y && secondLow.y <= firstHigh.y;
-		}
-
-		// A cell built in another copy, moved to the one it is drawn in: its pieces and meshes are about its anchor, so
-		// only where it is named changes.
-		void moveCell(SeenFeather::Cell& cell, std::int64_t shiftMm) {
-			cell.anchor.x += shiftMm;
-			cell.low.x += shiftMm;
-			cell.high.x += shiftMm;
-		}
-
-		// Edges less `anchor`, so the pieces made from them are worked about it, in small numbers, wherever it is.
-		void moveEdgesBy(std::vector<DirectedEdge>& edges, const Vec2i64& anchor) {
-			for (DirectedEdge& edge : edges) {
-				edge = {edge.first - anchor, edge.second - anchor};
-			}
 		}
 
 		void boxOf(const std::vector<Vec2i64>& ring, Vec2i64& low, Vec2i64& high) {
@@ -165,7 +158,7 @@ namespace worldview {
 			const std::vector<Vec2i64>&			before,
 			const std::vector<Vec2i64>&			after,
 			std::int64_t						featherMm,
-			std::vector<vision::SeenArea::Box>& out
+			std::vector<CutBox>& out
 		) {
 			const std::int64_t margin = 2 * featherMm;
 			bool			   any = false;
@@ -196,7 +189,7 @@ namespace worldview {
 		std::span<const std::vector<Vec2i64>* const> shapes,
 		std::span<const DirectedEdge>				 recordEdges,
 		const std::function<bool(const Vec2i64&)>&	 inRecord,
-		std::span<const vision::SeenArea::Box>		 region,
+		std::span<const CutBox>		 region,
 		std::vector<DirectedEdge>&					 out,
 		SeenCutCounts&								 counts
 	) {
@@ -206,7 +199,7 @@ namespace worldview {
 			}
 			const Vec2i64 low{std::min(from.x, to.x), std::min(from.y, to.y)};
 			const Vec2i64 high{std::max(from.x, to.x), std::max(from.y, to.y)};
-			return std::ranges::any_of(region, [&](const vision::SeenArea::Box& box) { return boxesMeet(low, high, box.low, box.high); });
+			return std::ranges::any_of(region, [&](const CutBox& box) { return boxesMeet(low, high, box.low, box.high); });
 		};
 		std::vector<std::vector<Vec2i64>> rings;
 		std::vector<Vec2i64>			  lows;
@@ -376,18 +369,13 @@ namespace worldview {
 		}
 	}
 
-	void appendGrownByFeather(
-		const std::vector<Vec2i64>& shape, double featherMm, const Vec2i64& anchor, std::vector<std::vector<glm::dvec2>>& out
-	) {
+	void appendGrownByFeather(const std::vector<Vec2i64>& shape, double featherMm, std::vector<std::vector<glm::dvec2>>& out) {
 		if (shape.size() < 3) {
 			return;
 		}
 		std::vector<Vec2i64> ring = shape;
 		if (!counterClockwise(ring)) {
 			std::ranges::reverse(ring);
-		}
-		for (Vec2i64& point : ring) {
-			point = point - anchor;
 		}
 		const std::size_t count = ring.size();
 		const auto		  outward = [&](std::size_t side) {
@@ -436,195 +424,178 @@ namespace worldview {
 		}
 	}
 
-	void SeenFeather::buildCell(const vision::SeenArea& seen, std::int64_t cellX, std::int64_t cellY, Cell& cell) {
-		cell.anchor = {cellX * kSeenFeatherCellMm, cellY * kSeenFeatherCellMm};
-		cell.low = {cell.anchor.x - feather, cell.anchor.y - feather};
-		cell.high = {cell.anchor.x + kSeenFeatherCellMm + feather, cell.anchor.y + kSeenFeatherCellMm + feather};
+	void SeenFeather::buildCell(const geometry::globe::SeenCells& cellsOfRecord, const geometry::globe::SeenCell& name, Cell& cell) {
+		cell.frame = world::Frame::at(cellsOfRecord.frame(name).origin());
 		edges.clear();
-		seen.appendEdges(cell.low, cell.high, edges);
+		// What darkens the cell's ground is within a feather of it, and the cells beside it draw the same there.
+		cellsOfRecord.appendEdges(name, feather, edges);
 		cell.edges = edges.size();
-		moveEdgesBy(edges, cell.anchor);
 		cell.pieces.clear();
-		appendFeather(edges, static_cast<double>(feather), cell.pieces);
-		cell.drawnLow = cell.drawnHigh = glm::dvec2{0.0};
+		appendFeather(edges, static_cast<double>(feather), kOverlapMm, cell.pieces);
+		cell.reachMm = 0.0;
 		for (const ValueTriangle& piece : cell.pieces) {
 			for (const glm::dvec2 point : piece.points) {
-				cell.drawnLow = glm::min(cell.drawnLow, point);
-				cell.drawnHigh = glm::max(cell.drawnHigh, point);
+				cell.reachMm = std::max(cell.reachMm, glm::length(point));
 			}
 		}
-		cell.meshes.clear();
-		for (const cedar::TessellatedMesh& mesh : valueMeshes(cell.pieces, {0.0, 0.0})) {
-			cell.meshes.push_back(cedar::Primitives::uploadInstancedMesh(mesh, 1));
-		}
+		upload(cell.pieces, cell.meshes);
 		cell.built = true;
 		cell.stale = false;
 	}
 
-	std::pair<std::int64_t, std::int64_t> SeenFeather::cellKey(std::int64_t cellX, std::int64_t cellY) const {
-		const std::int64_t columnsAround = periodMm / kSeenFeatherCellMm;
-		return {columnsAround == 0 ? cellX : cellX - geometry::floorDiv(cellX, columnsAround) * columnsAround, cellY};
-	}
-
-	void SeenFeather::update(
-		const vision::SeenArea&				   seen,
-		std::span<const vision::SeenArea::Box> changed,
-		const Vec2i64&						   viewLow,
-		const Vec2i64&						   viewHigh,
-		std::int64_t						   featherMm
+	void SeenFeather::updateCells(
+		const vision::globe::SeenArea& seen, const SpaceBox& near, const geometry::globe::Place& middle, bool changed
 	) {
-		++frameNumber;
-		periodMm = vision::periodMillimeters();
-		assert(periodMm % kSeenFeatherCellMm == 0);
-		const std::int64_t columnsAround = periodMm / kSeenFeatherCellMm;
-		const std::size_t  epochCells = frameCounts.epochCellsLast;
-		const std::size_t epochEdges = frameCounts.epochEdgesLast;
-		frameCounts = Counts{.epochCellsLast = epochCells, .epochEdgesLast = epochEdges, .changedBoxes = changed.size()};
-		if (featherMm != feather) {
-			feather = featherMm;
-			cells.clear();
-			clusters.clear();
+		const geometry::globe::SeenCells cellsOfRecord(seen.globe(), seen.record());
+		if (foundEpoch != seen.epoch() || !foundNear.has_value() || foundNear->low != near.low || foundNear->high != near.high) {
+			cellsNear = cellsOfRecord.near(near);
+			foundNear = near;
+			foundEpoch = seen.epoch();
 		}
-		const Vec2i64 reach{feather, feather};
-		for (const vision::SeenArea::Box& box : changed) {
-			const Vec2i64	   low = box.low - reach;
-			const Vec2i64	   high = box.high + reach;
-			const std::int64_t firstColumn = cellOf(low.x, kSeenFeatherCellMm);
-			const std::int64_t lastColumn =
-				columnsAround == 0 ? cellOf(high.x, kSeenFeatherCellMm) : std::min(cellOf(high.x, kSeenFeatherCellMm), firstColumn + columnsAround - 1);
-			for (std::int64_t cellY = cellOf(low.y, kSeenFeatherCellMm); cellY <= cellOf(high.y, kSeenFeatherCellMm); ++cellY) {
-				for (std::int64_t cellX = firstColumn; cellX <= lastColumn; ++cellX) {
-					const auto found = cells.find(cellKey(cellX, cellY));
-					if (found != cells.end()) {
-						found->second.stale = true;
-					}
-				}
-			}
-			for (auto it = clusters.begin(); it != clusters.end();) {
-				const std::int64_t shift = geometry::liftShift(box.low.x, it->second.low.x, periodMm);
-				const bool		   meets = boxesMeet({box.low.x + shift, box.low.y}, {box.high.x + shift, box.high.y}, it->second.low, it->second.high);
-				it						 = meets ? clusters.erase(it) : std::next(it);
-			}
-		}
-
-		// The cells the seen ground near the view reaches, read from the record's seen boxes, so a view over
-		// ground nobody has seen touches no cell. Each draws edges up to the feather past it, a feather deep.
+		frameCounts.cellsVisited = cellsNear.size();
 		drawnCells.clear();
 		dueCells.clear();
-		const Vec2i64 lowest = viewLow - reach - reach;
-		const Vec2i64 highest = viewHigh + reach + reach;
-		seenBoxes.clear();
-		seen.appendSeenBoxes(lowest, highest, seenBoxes);
-		for (const vision::SeenArea::Box& box : seenBoxes) {
-			const Vec2i64 low{std::max(box.low.x, lowest.x) - feather, std::max(box.low.y, lowest.y) - feather};
-			const Vec2i64 high{std::min(box.high.x, highest.x) + feather, std::min(box.high.y, highest.y) + feather};
-			for (std::int64_t cellY = cellOf(low.y, kSeenFeatherCellMm); cellY <= cellOf(high.y, kSeenFeatherCellMm); ++cellY) {
-				for (std::int64_t cellX = cellOf(low.x, kSeenFeatherCellMm); cellX <= cellOf(high.x, kSeenFeatherCellMm); ++cellX) {
-					Cell& cell = cells[cellKey(cellX, cellY)];
-					if (cell.frame == frameNumber) {
-						continue;
-					}
-					cell.frame = frameNumber;
-					if (cell.built && cell.anchor.x != cellX * kSeenFeatherCellMm) {
-						moveCell(cell, cellX * kSeenFeatherCellMm - cell.anchor.x);
-					}
-					++frameCounts.cellsVisited;
-					if (!cell.built || cell.stale) {
-						dueCells.emplace_back(cellX, cellY);
-					}
-				}
+		for (const geometry::globe::SeenCell& name : cellsNear) {
+			Cell& cell = cells[name];
+			cell.frameNumber = frameNumber;
+			if (!cell.built || cell.stale) {
+				dueCells.emplace_back(name, &cell);
 			}
 		}
 		// Cells with nothing yet first, nearest the view's centre first; stale cells, which draw as they
 		// were, wait behind them.
-		const Vec2i64 middle{(viewLow.x + viewHigh.x) / 2, (viewLow.y + viewHigh.y) / 2};
-		const auto	  fromMiddle = [&middle](const std::pair<std::int64_t, std::int64_t>& cell) {
-			   const double x = static_cast<double>(cell.first * kSeenFeatherCellMm + kSeenFeatherCellMm / 2 - middle.x);
-			   const double y = static_cast<double>(cell.second * kSeenFeatherCellMm + kSeenFeatherCellMm / 2 - middle.y);
-			   return x * x + y * y;
-		};
-		std::ranges::sort(
-			dueCells, [&](const std::pair<std::int64_t, std::int64_t>& first, const std::pair<std::int64_t, std::int64_t>& second) {
-				const bool firstBuilt = cells[cellKey(first.first, first.second)].built;
-				const bool secondBuilt = cells[cellKey(second.first, second.second)].built;
-				return firstBuilt != secondBuilt ? !firstBuilt : fromMiddle(first) < fromMiddle(second);
-			}
-		);
-		bool		rebuiltAny = false;
+		if (dueCells.size() > kSeenFeatherCellBuildsPerFrame) {
+			const glm::dvec3 centre(geometry::globe::directionOf(middle));
+			const auto		 rank = [&](const std::pair<geometry::globe::SeenCell, Cell*>& due) {
+				  const glm::dvec3 way(geometry::globe::directionOf(cellsOfRecord.frame(due.first).origin()));
+				  return std::pair{due.second->built, -glm::dot(glm::normalize(way), glm::normalize(centre))};
+			};
+			std::ranges::stable_sort(dueCells, {}, rank);
+		}
 		std::size_t rebuiltEdges = 0;
-		for (std::size_t index = 0; index < dueCells.size(); ++index) {
-			if (index >= kSeenFeatherCellBuildsPerFrame) {
-				++frameCounts.cellsWaiting;
-				continue;
+		for (const auto& [name, cell] : dueCells) {
+			if (frameCounts.cellsRebuilt == kSeenFeatherCellBuildsPerFrame) {
+				frameCounts.cellsWaiting = dueCells.size() - frameCounts.cellsRebuilt;
+				break;
 			}
-			Cell& cell = cells[cellKey(dueCells[index].first, dueCells[index].second)];
-			buildCell(seen, dueCells[index].first, dueCells[index].second, cell);
+			buildCell(cellsOfRecord, name, *cell);
 			++frameCounts.cellsRebuilt;
-			frameCounts.cellEdgesRead += cell.edges;
-			rebuiltAny = true;
-			rebuiltEdges += cell.edges;
+			rebuiltEdges += cell->edges;
+		}
+		frameCounts.cellEdgesRead = rebuiltEdges;
+		if (frameCounts.cellsRebuilt > 0 && changed) {
+			frameCounts.epochCellsLast = frameCounts.cellsRebuilt;
+			frameCounts.epochEdgesLast = rebuiltEdges;
 		}
 		for (auto it = cells.begin(); it != cells.end();) {
-			if (frameNumber - it->second.frame > kCellKeptFrames) {
+			if (frameNumber - it->second.frameNumber > kCellKeptFrames) {
 				it = cells.erase(it);
 				continue;
 			}
-			if (it->second.frame == frameNumber && !it->second.meshes.empty()) {
+			if (it->second.frameNumber == frameNumber && !it->second.meshes.empty()) {
 				drawnCells.push_back(&it->second);
 			}
 			++it;
 		}
-		if (rebuiltAny && !changed.empty()) {
-			frameCounts.epochCellsLast = frameCounts.cellsRebuilt;
-			frameCounts.epochEdgesLast = rebuiltEdges;
-		}
 		frameCounts.cellsDrawn = drawnCells.size();
+	}
 
-		// The pending shapes near the view, in clusters whose feathers can touch, each cut on its own and
-		// kept until its shapes or the record there change.
+	// `shapes` are its shapes this frame. Its cut is redone where they changed since the last (7.2).
+	void SeenFeather::updateCluster(const vision::globe::SeenArea& seen, Cluster& cluster) {
+		const world::Frame first = world::Frame::at(shapes.front()->frame.origin());
+		const bool		   whole = !cluster.built || cluster.cut.size() != shapes.size() || cluster.frame != first;
+		if (whole) {
+			cluster.frame = first;
+			cluster.cut.clear();
+			cluster.cut.resize(shapes.size());
+		}
+		const Vec2i64 twice{2 * feather, 2 * feather};
+		region.clear();
+		bool any = whole;
+		for (std::size_t index = 0; index < shapes.size(); ++index) {
+			const SeenShape& now = *shapes[index];
+			Cluster::Shape&	 was = cluster.cut[index];
+			if (!whole && was.given == now.frame.origin() && was.outline == now.outline) {
+				continue;
+			}
+			geometry::Ring moved = now.frame.origin() == cluster.frame.globe().origin()
+									   ? now.outline
+									   : geometry::globe::carried(now.frame, cluster.frame.globe(), now.outline);
+			if (!whole) {
+				appendChangedBox(was.inCluster, moved, feather, region);
+			}
+			any = true;
+			was.given = now.frame.origin();
+			was.outline = now.outline;
+			was.inCluster = std::move(moved);
+			boxOf(was.inCluster, was.box.low, was.box.high);
+			was.box = {was.box.low - twice, was.box.high + twice};
+		}
+		cluster.box = shapes.front()->box;
+		for (const SeenShape* shape : shapes) {
+			cluster.box = cluster.box.with(shape->box);
+		}
+		cluster.box = cluster.box.grown(2 * feather);
+		if (!any || (!whole && region.empty())) {
+			return;
+		}
+
+		CutBox read = whole ? cluster.cut.front().box : region.front();
+		const auto take = [&read](const CutBox& box) {
+			read.low = {std::min(read.low.x, box.low.x), std::min(read.low.y, box.low.y)};
+			read.high = {std::max(read.high.x, box.high.x), std::max(read.high.y, box.high.y)};
+		};
+		for (const Cluster::Shape& shape : cluster.cut) {
+			take(shape.box); // the edges last until the record changes, for the cuts to come
+		}
+		const geometry::globe::SeenGroundInFrame record(seen.record().mesh(), cluster.frame.globe(), cluster.recordEdges);
+		record.meshEdgesNear(read.low, read.high, scratch, edges);
+		const auto meets = [](const DirectedEdge& edge, const CutBox& box) {
+			const Vec2i64 low{std::min(edge.first.x, edge.second.x), std::min(edge.first.y, edge.second.y)};
+			const Vec2i64 high{std::max(edge.first.x, edge.second.x), std::max(edge.first.y, edge.second.y)};
+			return boxesMeet(low, high, box.low, box.high);
+		};
+		if (whole) {
+			std::erase_if(edges, [&](const DirectedEdge& edge) {
+				return std::ranges::none_of(cluster.cut, [&](const Cluster::Shape& shape) { return meets(edge, shape.box); });
+			});
+			cluster.boundary.clear();
+		} else {
+			const auto inRegion = [&](const DirectedEdge& edge) {
+				return std::ranges::any_of(region, [&](const CutBox& box) { return meets(edge, box); });
+			};
+			std::erase_if(edges, [&](const DirectedEdge& edge) { return !inRegion(edge); });
+			std::erase_if(cluster.boundary, inRegion);
+		}
+		std::vector<const geometry::Ring*> outlines;
+		for (const Cluster::Shape& shape : cluster.cut) {
+			outlines.push_back(&shape.inCluster);
+		}
+		const auto inRecord = [&](const Vec2i64& point) {
+			return seen.record().holds(cluster.frame.globe().toPlace(point));
+		};
+		cutSeenBoundary(outlines, edges, inRecord, region, cluster.boundary, frameCounts.cut);
+		// In one order whether the cut was made whole or redone in part, which a reused address can decide.
+		std::ranges::sort(cluster.boundary);
+		cluster.grown.clear();
+		for (const geometry::Ring* outline : outlines) {
+			appendGrownByFeather(*outline, static_cast<double>(feather), cluster.grown);
+		}
+		cluster.pieces.clear();
+		appendFeather(cluster.boundary, static_cast<double>(feather), kOverlapMm, cluster.pieces);
+		upload(cluster.pieces, cluster.meshes);
+		cluster.built = true;
+		++frameCounts.clustersCut;
+	}
+
+	// The pending shapes near the view, in clusters whose feathers can touch, each cut on its own and
+	// kept until its shapes or the record there change.
+	void SeenFeather::updateClusters(const vision::globe::SeenArea& seen, const SpaceBox& near) {
 		pendingNear.clear();
-		pendingNearAsGiven.clear();
-		pendingShifts.clear();
-		pendingAll.clear();
-		seen.appendPendingShapes(pendingAll);
-		lows.clear();
-		highs.clear();
-		const Vec2i64 twice = reach + reach;
-		std::size_t	  movedCount = 0;
-		for (const std::vector<Vec2i64>* shape : pendingAll) {
-			if (shape->size() < 3) {
-				continue;
+		for (const SeenShape* shape : seen.pendingInOrder()) {
+			if (shape->outline.size() >= 3 && shape->box.grown(feather).meets(near)) {
+				pendingNear.push_back(shape);
 			}
-			Vec2i64 low;
-			Vec2i64 high;
-			boxOf(*shape, low, high);
-			const std::int64_t shift = geometry::liftShift(low.x, viewLow.x, periodMm);
-			low.x += shift;
-			high.x += shift;
-			if (boxesMeet(low - twice - reach, high + twice + reach, viewLow, viewHigh)) {
-				pendingNearAsGiven.push_back(shape);
-				pendingShifts.push_back(shift);
-				movedCount += shift != 0 ? 1 : 0;
-				lows.push_back(low - twice);
-				highs.push_back(high + twice);
-			}
-		}
-		// The shapes in the view's copy, those not in it moved there; pointers into movedShapes are taken once it is sized.
-		if (movedShapes.size() < movedCount) {
-			movedShapes.resize(movedCount);
-		}
-		std::size_t moved = 0;
-		for (std::size_t index = 0; index < pendingNearAsGiven.size(); ++index) {
-			if (pendingShifts[index] == 0) {
-				pendingNear.push_back(pendingNearAsGiven[index]);
-				continue;
-			}
-			std::vector<Vec2i64>& shape = movedShapes[moved++];
-			shape.assign(pendingNearAsGiven[index]->begin(), pendingNearAsGiven[index]->end());
-			for (Vec2i64& point : shape) {
-				point.x += pendingShifts[index];
-			}
-			pendingNear.push_back(&shape);
 		}
 		frameCounts.pendingShapes = pendingNear.size();
 		parents.resize(pendingNear.size());
@@ -637,21 +608,22 @@ namespace worldview {
 			return index;
 		};
 		for (std::size_t first = 0; first < pendingNear.size(); ++first) {
+			const SpaceBox reach = pendingNear[first]->box.grown(4 * feather);
 			for (std::size_t second = first + 1; second < pendingNear.size(); ++second) {
-				if (boxesMeet(lows[first], highs[first], lows[second], highs[second])) {
+				if (reach.meets(pendingNear[second]->box)) {
 					parents[root(first)] = root(second);
 				}
 			}
 		}
+		members.resize(std::max(members.size(), pendingNear.size()));
 		for (std::vector<std::size_t>& group : members) {
 			group.clear();
 		}
-		members.resize(std::max(members.size(), pendingNear.size()));
 		for (std::size_t index = 0; index < pendingNear.size(); ++index) {
 			members[root(index)].push_back(index);
 		}
 		drawnClusters.clear();
-		for (std::vector<std::size_t>& indices : members) {
+		for (const std::vector<std::size_t>& indices : members) {
 			if (indices.empty()) {
 				continue;
 			}
@@ -659,91 +631,53 @@ namespace worldview {
 			// cluster and its cut is redone only where its shapes changed (7.2). The shapes stay in the order the record
 			// gives them; where they lie in memory only finds the last cut.
 			std::uint64_t key = 1469598103934665603ULL;
-			Vec2i64 low = lows[indices.front()];
-			Vec2i64 high = highs[indices.front()];
-			for (const std::size_t index : indices) {
-				key ^= static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(pendingNearAsGiven[index]));
-				key *= 1099511628211ULL;
-				low = {std::min(low.x, lows[index].x), std::min(low.y, lows[index].y)};
-				high = {std::max(high.x, highs[index].x), std::max(high.y, highs[index].y)};
-			}
 			shapes.clear();
 			for (const std::size_t index : indices) {
+				key ^= static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(pendingNear[index]));
+				key *= 1099511628211ULL;
 				shapes.push_back(pendingNear[index]);
 			}
 			++frameCounts.clusters;
 			Cluster& cluster = clusters[key];
-			region.clear();
-			// A shape moved to another copy since the cut, as when the view crosses the seam, is cut again whole.
-			bool whole = !cluster.built || cluster.cut.size() != shapes.size() ||
-						 !std::ranges::equal(indices, cluster.cutShifts, {}, [this](std::size_t index) { return pendingShifts[index]; });
-			for (std::size_t shape = 0; !whole && shape < shapes.size(); ++shape) {
-				if (*shapes[shape] != cluster.cut[shape]) {
-					appendChangedBox(cluster.cut[shape], *shapes[shape], feather, region);
-				}
-			}
-			if (whole || !region.empty()) {
-				edges.clear();
-				seen.appendEdges(low, high, edges);
-				std::erase_if(edges, [&](const DirectedEdge& edge) {
-					const Vec2i64 edgeLow{std::min(edge.first.x, edge.second.x), std::min(edge.first.y, edge.second.y)};
-					const Vec2i64 edgeHigh{std::max(edge.first.x, edge.second.x), std::max(edge.first.y, edge.second.y)};
-					if (!whole) {
-						return std::ranges::none_of(region, [&](const vision::SeenArea::Box& box) {
-							return boxesMeet(edgeLow, edgeHigh, box.low, box.high);
-						});
-					}
-					return std::ranges::none_of(indices, [&](std::size_t index) {
-						return boxesMeet(edgeLow, edgeHigh, lows[index], highs[index]);
-					});
-				});
-				if (whole) {
-					cluster.boundary.clear();
-				} else {
-					std::erase_if(cluster.boundary, [&](const DirectedEdge& edge) {
-						const Vec2i64 edgeLow{std::min(edge.first.x, edge.second.x), std::min(edge.first.y, edge.second.y)};
-						const Vec2i64 edgeHigh{std::max(edge.first.x, edge.second.x), std::max(edge.first.y, edge.second.y)};
-						return std::ranges::any_of(region, [&](const vision::SeenArea::Box& box) {
-							return boxesMeet(edgeLow, edgeHigh, box.low, box.high);
-						});
-					});
-				}
-				cutSeenBoundary(
-					shapes, edges, [&seen](const Vec2i64& point) { return seen.inRecord(point); }, region, cluster.boundary, frameCounts.cut
-				);
-				// In one order whether the cut was made whole or redone in part, which a reused address can decide.
-				std::ranges::sort(cluster.boundary);
-				cluster.grown.clear();
-				cluster.cut.resize(shapes.size());
-				cluster.cutShifts.clear();
-				for (const std::size_t index : indices) {
-					cluster.cutShifts.push_back(pendingShifts[index]);
-				}
-				for (std::size_t shape = 0; shape < shapes.size(); ++shape) {
-					appendGrownByFeather(*shapes[shape], static_cast<double>(feather), low, cluster.grown);
-					cluster.cut[shape] = *shapes[shape];
-				}
-				cluster.built = true;
-				cluster.low = low;
-				cluster.high = high;
-				cluster.anchor = low;
-				cluster.pieces.clear();
-				edges.assign(cluster.boundary.begin(), cluster.boundary.end());
-				moveEdgesBy(edges, low);
-				appendFeather(edges, static_cast<double>(feather), cluster.pieces);
-				cluster.meshes.clear();
-				for (const cedar::TessellatedMesh& mesh : valueMeshes(cluster.pieces, {0.0, 0.0})) {
-					cluster.meshes.push_back(cedar::Primitives::uploadInstancedMesh(mesh, 1));
-				}
-				++frameCounts.clustersCut;
-			}
-			cluster.frame = frameNumber;
+			updateCluster(seen, cluster);
+			cluster.frameNumber = frameNumber;
 			frameCounts.pendingPieces += cluster.pieces.size();
 			drawnClusters.push_back(&cluster);
 		}
-		for (auto it = clusters.begin(); it != clusters.end();) {
-			it = it->second.frame != frameNumber ? clusters.erase(it) : std::next(it);
+		std::erase_if(clusters, [this](const auto& entry) { return entry.second.frameNumber != frameNumber; });
+	}
+
+	void SeenFeather::update(
+		const vision::globe::SeenArea& seen,
+		std::span<const SpaceBox>	   changed,
+		const SpaceBox&				   view,
+		const geometry::globe::Place&  middle,
+		std::int64_t				   featherMm
+	) {
+		++frameNumber;
+		frameCounts = Counts{
+			.epochCellsLast = frameCounts.epochCellsLast, .epochEdgesLast = frameCounts.epochEdgesLast, .changedBoxes = changed.size()
+		};
+		if (featherMm != feather) {
+			feather = featherMm;
+			cells.clear();
+			clusters.clear();
 		}
+		if (!changed.empty()) {
+			const geometry::globe::SeenCells cellsOfRecord(seen.globe(), seen.record());
+			const auto						 reached = [&](const SpaceBox& box) {
+				  return std::ranges::any_of(changed, [&](const SpaceBox& change) { return change.meets(box); });
+			};
+			// By a corner of the cube a cell's edges come from up to twice the feather past its box.
+			for (auto& [name, cell] : cells) {
+				cell.stale = cell.stale || reached(cellsOfRecord.box(name).grown(2 * feather));
+			}
+			std::erase_if(clusters, [&](const auto& entry) { return reached(entry.second.box); });
+		}
+		// A cell draws edges up to the feather past it, a feather deep.
+		const SpaceBox near = view.grown(2 * feather);
+		updateCells(seen, near, middle, !changed.empty());
+		updateClusters(seen, near);
 	}
 
 } // namespace worldview

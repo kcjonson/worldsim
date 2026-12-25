@@ -53,13 +53,11 @@ namespace vision {
 		}
 
 		// Whether the corner where `before` ends and `after` starts is straight: `after` goes on from
-		// `before`, and each edge's far end lies within kFaceStraightMm of the other edge's line (their
-		// cross product over each one's length).
+		// `before`, and the corner lies within kFaceStraightMm of the line between their far ends.
 		bool straightAt(const geometry::OccluderSegment& before, const geometry::OccluderSegment& after) {
-			const glm::dvec2 first		  = toDouble(before.b) - toDouble(before.a);
-			const glm::dvec2 second		  = toDouble(after.b) - toDouble(after.a);
-			const double	 shorter	  = std::min(glm::length(first), glm::length(second));
-			return shorter > 0.0 && glm::dot(first, second) > 0.0 && std::abs(crossOf(first, second)) <= kFaceStraightMm * shorter;
+			const glm::dvec2 first	= toDouble(before.b) - toDouble(before.a);
+			const glm::dvec2 second = toDouble(after.b) - toDouble(after.a);
+			return glm::dot(first, second) > 0.0 && std::abs(crossOf(first, second)) <= kFaceStraightMm * glm::length(first + second);
 		}
 
 		// A side within this angle of the ray from the build eye through its middle runs along that ray: a

@@ -1,5 +1,5 @@
 // PlayerVisibilitySystem's main-thread time a tick (player-visibility.md 6.5, 6.6): colonists walking
-// in open ground from the landing, and in a base beyond it (BM_PlayerVisibilityBase, below), at 1x
+// in open ground from the landing, and in a building of many rooms beyond it (BM_PlayerVisibilityRooms, below), at 1x
 // and 10x. Each walk run is 36,000 ticks, ten minutes of frames at
 // 60 a second: the landing polygon goes in first, then every colonist walks at 2 m/s (20 m/s at 10x)
 // on headings that change by up to 60 degrees every 2 to 15 s, turned back toward the drop past
@@ -127,7 +127,7 @@ namespace {
 			const TickTimes times = timesOf(tickMs);
 			std::fprintf(stderr, "[PlayerVisibility] %d colonists at %.0fx: tick ms mean %.4f p99 %.4f max %.3f; rings %zu, dropped %zu, pending at most %zu, seen %.0f m2\n",
 						 colonists, static_cast<double>(speed), times.mean, times.p99, times.most, visibility.seenArea().ringsRegistered(),
-						 visibility.seenArea().shapesDropped(), mostPending, visibility.seenArea().committedSquareMeters());
+						 visibility.seenArea().shapesDropped(), mostPending, visibility.seenArea().record().squareMeters());
 			state.counters["meanMs"] = times.mean;
 			state.counters["p99Ms"]	 = times.p99;
 			state.counters["maxMs"]	 = times.most;
@@ -136,7 +136,7 @@ namespace {
 		}
 	}
 
-	// --- A base beyond the landing area ------------------------------------------------------
+	// --- A building beyond the landing area ------------------------------------------------------
 	//
 	// Eight rooms in two rows (columns 5, 8, 4 and 6.5 m, rows 6 and 4.5 m), Wood walls of the Standard
 	// preset with a 1 m gap in the middle of every inner wall and of the two west and the two north
@@ -148,21 +148,21 @@ namespace {
 
 	constexpr std::array<float, 5> kColumnsAt{0.0F, 5.0F, 13.0F, 17.0F, 23.5F};
 	constexpr std::array<float, 3> kRowsAt{0.0F, 6.0F, 10.5F};
-	constexpr glm::vec2			   kBaseOrigin{250.0F, -5.0F};
+	constexpr glm::vec2			   kBuildingOrigin{250.0F, -5.0F};
 	constexpr float				   kGapHalfMeters = 0.5F;
 
 	glm::vec2 roomCentre(std::size_t column, std::size_t row) {
-		return kBaseOrigin + glm::vec2{(kColumnsAt[column] + kColumnsAt[column + 1]) / 2.0F, (kRowsAt[row] + kRowsAt[row + 1]) / 2.0F};
+		return kBuildingOrigin + glm::vec2{(kColumnsAt[column] + kColumnsAt[column + 1]) / 2.0F, (kRowsAt[row] + kRowsAt[row + 1]) / 2.0F};
 	}
 
 	geometry::Vec2i64 millimetres(glm::vec2 meters) { return {std::llround(meters.x * 1000.0F), std::llround(meters.y * 1000.0F)}; }
 
-	// A wall from `from` to `to` (metres from the base's origin), with a gap in its middle when `gap`.
+	// A wall from `from` to `to` (metres from the building's origin), with a gap in its middle when `gap`.
 	void buildWall(construction::ConstructionWorld& walls, glm::vec2 from, glm::vec2 to, bool gap) {
 		auto commit = [&walls](glm::vec2 start, glm::vec2 end) {
 			const construction::SegmentCommitResult result = walls.commitSegment(
-				construction::test::at(millimetres(kBaseOrigin + start)),
-				construction::test::at(millimetres(kBaseOrigin + end)),
+				construction::test::at(millimetres(kBuildingOrigin + start)),
+				construction::test::at(millimetres(kBuildingOrigin + end)),
 				"Wood",
 				"Standard",
 				construction::kInvalidFoundation,
@@ -182,7 +182,7 @@ namespace {
 		commit(middle + along, to);
 	}
 
-	void buildBase(construction::ConstructionWorld& walls) {
+	void buildRooms(construction::ConstructionWorld& walls) {
 		const std::size_t columns = kColumnsAt.size() - 1;
 		const std::size_t rows	  = kRowsAt.size() - 1;
 		for (std::size_t line = 0; line <= columns; ++line) {
@@ -218,19 +218,19 @@ namespace {
 		while (resident.column != toColumn) {
 			const std::size_t next = resident.column < toColumn ? resident.column + 1 : resident.column - 1;
 			const float		  wallX = kColumnsAt[std::max(resident.column, next)];
-			resident.route.push_back(kBaseOrigin + glm::vec2{wallX, (kRowsAt[resident.row] + kRowsAt[resident.row + 1]) / 2.0F});
+			resident.route.push_back(kBuildingOrigin + glm::vec2{wallX, (kRowsAt[resident.row] + kRowsAt[resident.row + 1]) / 2.0F});
 			resident.column = next;
 			resident.route.push_back(roomCentre(resident.column, resident.row));
 		}
 		while (resident.row != toRow) {
 			const std::size_t next	= resident.row < toRow ? resident.row + 1 : resident.row - 1;
 			const float		  wallY = kRowsAt[std::max(resident.row, next)];
-			resident.route.push_back(kBaseOrigin + glm::vec2{(kColumnsAt[resident.column] + kColumnsAt[resident.column + 1]) / 2.0F, wallY});
+			resident.route.push_back(kBuildingOrigin + glm::vec2{(kColumnsAt[resident.column] + kColumnsAt[resident.column + 1]) / 2.0F, wallY});
 			resident.row = next;
 			resident.route.push_back(roomCentre(resident.column, resident.row));
 		}
 		if (outside) {
-			const glm::vec2 gap = kBaseOrigin + glm::vec2{0.0F, (kRowsAt[0] + kRowsAt[1]) / 2.0F};
+			const glm::vec2 gap = kBuildingOrigin + glm::vec2{0.0F, (kRowsAt[0] + kRowsAt[1]) / 2.0F};
 			const float		out = 3.0F + 37.0F * unit(random);
 			const float		across = (unit(random) - 0.5F) * 40.0F;
 			resident.route.push_back(gap);
@@ -243,7 +243,7 @@ namespace {
 		resident.route.push_back(roomCentre(resident.column, resident.row) + glm::vec2{jitterX, jitterY});
 	}
 
-	void BM_PlayerVisibilityBase(benchmark::State& state) {
+	void BM_PlayerVisibilityRooms(benchmark::State& state) {
 		const int		colonists = static_cast<int>(state.range(0));
 		const float		speed	  = static_cast<float>(state.range(1));
 		constexpr float kTick	  = 1.0F / 60.0F;
@@ -257,7 +257,7 @@ namespace {
 		}
 		for (auto iteration : state) {
 			construction::ConstructionWorld walls;
-			buildBase(walls);
+			buildRooms(walls);
 			World					world;
 			world.registerSystem<TimeSystem>(testPlanetClock());
 			VisionSystem&			vision	   = world.registerSystem<VisionSystem>();
@@ -332,19 +332,19 @@ namespace {
 
 			const TickTimes times = timesOf(tickMs);
 			std::fprintf(stderr,
-						 "[PlayerVisibility base] %d colonists at %.0fx: tick ms mean %.4f p99 %.4f max %.3f (tick %d: %zu rings registered, %zu footprints "
+						 "[PlayerVisibility rooms] %d colonists at %.0fx: tick ms mean %.4f p99 %.4f max %.3f (tick %d: %zu rings registered, %zu footprints "
 						 "queued); rings %zu, dropped %zu, skipped %zu, footprints %zu, pending at most %zu and %zu at the end, sweeps built %zu, waiting at most %zu and %zu at the end, seen %.0f m2\n",
 						 colonists, static_cast<double>(speed), times.mean, times.p99, times.most, slowest.tick, slowest.rings, slowest.footprints,
 						 visibility.seenArea().ringsRegistered(), visibility.seenArea().shapesDropped(), visibility.seenArea().shapesSkipped(),
 						 visibility.footprintsEntered(), mostPending, visibility.seenArea().shapesPending(), visibility.seenArea().sweepsBuilt(), mostSweeps,
-						 visibility.seenArea().sweepsWaiting(), visibility.seenArea().committedSquareMeters());
+						 visibility.seenArea().sweepsWaiting(), visibility.seenArea().record().squareMeters());
 			state.counters["meanMs"]  = times.mean;
 			state.counters["p99Ms"]	  = times.p99;
 			state.counters["maxMs"]	  = times.most;
 			state.counters["rings"]	  = static_cast<double>(visibility.seenArea().ringsRegistered());
 			state.counters["pending"] = static_cast<double>(mostPending);
 			const double visionTickMs = visionMs / static_cast<double>(kTicks);
-			std::fprintf(stderr, "  vision: %zu occluders, %llu polygons built, %.3f ms a tick, %.1f ms a second at 60 ticks\n", vision.geometry().occluderCount(),
+			std::fprintf(stderr, "  vision: %zu occluders, %llu polygons built, %.3f ms a tick, %.1f ms a second at 60 ticks\n", vision.walls().edgeCount(),
 						 static_cast<unsigned long long>(vision.polygonBuildCount()), visionTickMs, visionTickMs * 60.0);
 			state.counters["visionTickMs"] = visionTickMs;
 			benchmark::DoNotOptimize(iteration);
@@ -354,7 +354,7 @@ namespace {
 
 } // namespace
 
-BENCHMARK(BM_PlayerVisibilityBase)->Args({10, 1})->Args({50, 1})->Args({10, 10})->Args({50, 10})->Iterations(1)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_PlayerVisibilityRooms)->Args({10, 1})->Args({50, 1})->Args({10, 10})->Args({50, 10})->Iterations(1)->Unit(benchmark::kMillisecond);
 
 BENCHMARK(BM_PlayerVisibilityWalk)
 	->Args({1, 1})

@@ -1,19 +1,37 @@
 #pragma once
 
-// What the player may see (player-visibility.md). The whole map is shown as revealed until the round seen record
-// (vision::globe::SeenArea) and each colonist's feed into it are joined here, so there is no one for `gate` to give and
-// nothing asks the rest.
+// Player visibility (player-visibility.md 3.3, sight-softening.md 6): feeds the seen record from every
+// player colonist's sight each frame and answers what the player may see. A colonist is an entity
+// with the Colonist tag and Memory; his sight is what VisionSystem used on its last pass. Off the
+// polygon path he holds a leg, the hull of the forest shapes he walked with, pending until it ends.
+// On the polygon path each new shape goes into the record cut to its rim, swept back along his walk
+// to the one before where it opens ground near the rim and an opaque wall was in reach; nothing else
+// of his is pending.
 
+#include "../EntityID.h"
 #include "../ISystem.h"
+#include "VisionSystem.h"
 
+#include <construction/ConstructionWorld.h>
+#include <vision/globe/SeenArea.h>
+#include <vision/globe/SightFeed.h>
+
+#include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <core/Vec2i64.h>
+#include <globe/Place.h>
+#include <globe/SpaceGrid.h>
+#include <polygon/Polygon.h>
 
-#include <glm/vec2.hpp>
-
+#include <array>
+#include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
+#include <set>
+#include <span>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -23,26 +41,145 @@ namespace ecs {
 
 	class PlayerVisibilitySystem : public ISystem {
 	  public:
-		void update(float /*deltaTime*/) override {}
+		PlayerVisibilitySystem();
 
-		// After VisionSystem, whose sight it reads, and before anything that asks it.
+		void update(float deltaTime) override;
+
+		// After VisionSystem, whose sight shapes it reads, and before anything that asks it.
 		[[nodiscard]] int		  priority() const override { return 46; }
 		[[nodiscard]] const char* name() const override { return "PlayerVisibility"; }
 
-		[[nodiscard]] bool isSeen(world::WorldPoint /*point*/) const { return true; }
-		// In a player colonist's sight now.
-		[[nodiscard]] bool isVisible(world::WorldPoint /*point*/) const { return true; }
-		// The whole outline is seen.
-		[[nodiscard]] bool covers(const std::vector<world::WorldPoint>& /*outline*/) const { return true; }
-		// The seen point on the way from `from` to `to` nearest `to`.
-		[[nodiscard]] std::optional<world::WorldPoint> lastSeenToward(world::WorldPoint /*from*/, world::WorldPoint to) const { return to; }
-		// Moves when the seen record does.
-		[[nodiscard]] std::uint64_t epoch() const { return 0; }
-		[[nodiscard]] bool			revealed() const { return true; }
+		// The landing area, seen before the crew exists: the sight polygon of `radiusMeters` round
+		// `drop`, inscribed in the circle nav's landing limit circumscribes, committed now.
+		void revealLanding(world::WorldPoint drop, float radiusMeters);
 
-		// The system when the player's input and sight rules apply: null when none is registered or the map is
-		// revealed, so a caller gates exactly when it is handed one.
-		[[nodiscard]] static const PlayerVisibilitySystem* gate(World& /*world*/) { return nullptr; }
+		// In the seen record or a pending shape.
+		[[nodiscard]] bool isSeen(world::WorldPoint point) const;
+		// In a player colonist's sight now, by vision's own test (VisionSystem::SightShape::holds):
+		// within his sight radius of where he stands, in his polygon on the polygon path, and in the
+		// forest shape of his sight placed where he stands (sight-softening.md 5.2).
+		[[nodiscard]] bool isVisible(world::WorldPoint point) const;
+		// The ground drawn bright for one colonist, in millimetres of a frame, and which of its sides are rim: side k runs from
+		// outline[k] to the next vertex. A rim side draws the feather; a shadow side or a body face, on
+		// the polygon path, draws none (sight-softening.md 7.2).
+		struct DrawnShape {
+			world::Frame	  frame;
+			geometry::Ring	  outline;
+			std::vector<bool> rim;
+		};
+		// The ground drawn bright for `colonist` this frame (player-visibility.md 3.4, sight-softening.md
+		// 6.3): off the polygon path the eased forest shape round zero in the frame where he stands, whose
+		// side offsets ease over rimEaseMm of his walk from those drawn when his newest build arrived to
+		// that build's at vision::drawnVisibleRadiusMm less rimEaseMm, every side rim; on the polygon path
+		// vision's polygon, in the frame at its eye, cut to the sight polygon of vision::drawnVisibleRadiusMm round where he stands
+		// and then to that eased shape, a side rim where it lies along either. Off the polygon path it lies
+		// in his leg's ring; on it, it can reach up to `lead` past seen ground ahead of him, where the
+		// cover's unseen fill hides it. None when his sight is too small to hold a leg, or on the polygon
+		// path a jump dropped his polygon (until vision builds the next).
+		// The shape is kept until his build, his place, his eased rim, or the tunables it reads change, and
+		// the pointer is good until the next call for him or the next update.
+		[[nodiscard]] const DrawnShape* drawnVisible(EntityID colonist) const;
+		// The whole outline is seen.
+		[[nodiscard]] bool covers(const std::vector<world::WorldPoint>& outline) const;
+		// The seen point on the segment from `from` to `to` nearest `to`; `to` when it is seen. None
+		// when nothing on the segment is.
+		[[nodiscard]] std::optional<world::WorldPoint> lastSeenToward(world::WorldPoint from, world::WorldPoint to) const;
+		// Moves when the committed record does.
+		[[nodiscard]] std::uint64_t epoch() const { return seen.epoch(); }
+
+		// Boxes that together hold every place in `box` the cover leaves showing (player-visibility.md 3.4):
+		// SeenArea::appendSeenBoxes, the record's and the pending shapes'. The unseen fill leaves only those showing, so a
+		// colonist's bright shape needs no box of its own: any part of it past them is under the fill. Drawing and the
+		// camera's chunk loads are bounded by them.
+		void appendSeenBoxes(const geometry::globe::SpaceBox& box, std::vector<geometry::globe::SpaceBox>& out) const {
+			seen.appendSeenBoxes(box, out);
+		}
+		// Where the committed record ends within `reachMeters` east, west, north, and south of a frame's origin, and a little
+		// past, in its millimetres, seen ground on the left of each edge: the seen edge a use area's standing region is cut at.
+		void
+		appendSeenEdges(const world::Frame& around, double reachMeters, std::vector<std::pair<geometry::Vec2i64, geometry::Vec2i64>>& out) const;
+		// Whether appendSeenBoxes would give any box, without building them.
+		[[nodiscard]] bool anySeenBox(const geometry::globe::SpaceBox& box) const { return seen.anySeenBox(box); }
+
+		[[nodiscard]] const vision::globe::SeenArea& seenArea() const { return seen; }
+		// The boxes where the committed record's edge changed since the last call (SeenArea::takeChangedBoxes),
+		// for the cover, its one reader.
+		void takeChangedBoxes(std::vector<geometry::globe::SpaceBox>& out) { seen.takeChangedBoxes(out); }
+
+		// The dev toggle that turns player visibility off (player-visibility.md rule 18): with it on
+		// the cover is not drawn. The record keeps growing either way.
+		void			   setRevealed(bool on) { revealedFlag = on; }
+		[[nodiscard]] bool revealed() const { return revealedFlag; }
+
+		// The system when the player's input and sight rules apply: null when none is registered or reveal
+		// is on, so a caller gates exactly when it is handed one.
+		[[nodiscard]] static const PlayerVisibilitySystem* gate(World& world);
+
+		// The walls and openings whose footprints join the record once a colonist has seen them
+		// (player-visibility.md 3.3, rule 22). Null: no structures. Does not take ownership.
+		void setConstructionWorld(const construction::ConstructionWorld* world) { constructionWorld = world; }
+
+		// Wall and opening footprints queued so far, each once.
+		[[nodiscard]] std::size_t footprintsEntered() const { return enteredFootprints.size(); }
+		// Test-only: how many eased forest shapes drawnVisible has built, one a colonist a frame of an ease.
+		[[nodiscard]] std::uint64_t drawnForestBuildCount() const { return drawnForestBuilds; }
+		// Test-only: the feed of a colonist the system follows, his legs and eased rim.
+		[[nodiscard]] const vision::globe::SightFeed* feedOf(EntityID colonist) const;
+
+	  private:
+		struct Observer {
+			vision::globe::SightFeed feed;
+			bool					 present = false;
+		};
+
+		// Queues the footprint of every structure the polygon of `shape` touched that has not gone in.
+		void enterStructures(const VisionSystem::SightShape& shape);
+		using Footprint = std::vector<geometry::globe::Place>; // closed
+		void enterFootprint(const Footprint& ring);
+		// Rebuilds the footprints by structure when the construction world has changed.
+		void refreshFootprints();
+
+		// One colonist's drawn forest shape round zero for the side offsets it was built from, so a frame whose
+		// offsets are those of the last builds nothing: every frame once the ease has ended.
+		struct DrawnForest {
+			vision::SideOffsets offsets{};
+			geometry::Ring		forest;
+		};
+		const geometry::Ring& drawnForestFor(EntityID colonist, const vision::SideOffsets& offsets) const;
+
+		// What drawnVisible last gave a colonist, and from what.
+		struct DrawnKey {
+			std::uint64_t		buildRevision	= 0;
+			std::uint64_t		polygonRevision = 0;
+			bool				holdsPolygon	= false;
+			world::WorldPoint	standing;
+			vision::SideOffsets offsets{};
+			bool				hasOffsets = false;
+			std::int64_t		sightMm	   = 0;
+			std::int64_t		rimEaseMm  = 0;
+			bool				operator==(const DrawnKey&) const = default;
+		};
+		struct DrawnCache {
+			bool	   valid = false;
+			bool	   drawn = false;
+			DrawnKey   key;
+			DrawnShape shape;
+		};
+
+		vision::globe::SeenArea		 seen;
+		mutable std::map<EntityID, DrawnCache> drawnCaches;
+		mutable std::map<EntityID, DrawnForest> drawnForests;
+		mutable std::uint64_t					drawnForestBuilds = 0;
+		const VisionSystem*			 sweepVision = nullptr; // the vision the record's sweeps build their polygons with
+		std::map<EntityID, Observer> observers;
+		bool						 revealedFlag = false;
+
+		const construction::ConstructionWorld*								 constructionWorld = nullptr;
+		std::uint64_t														 footprintVersion  = ~std::uint64_t{0};
+		std::vector<Footprint>												 footprints; // nav's wall and opening rings, as built
+		std::unordered_map<construction::SegmentId, std::vector<std::size_t>> footprintsBySegment;
+		std::unordered_map<construction::OpeningId, std::vector<std::size_t>> footprintsByOpening;
+		std::set<Footprint>													 enteredFootprints;
 	};
 
 } // namespace ecs

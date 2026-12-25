@@ -21,7 +21,7 @@
 
 // What the colonists have seen of a round planet, and how it grows as they walk (docs/design/player-visibility.md 3.3,
 // docs/technical/sight-softening.md 6, docs/technical/world-coordinates.md section 6). The rules and the budgets are
-// vision::SeenArea's.
+// those of SeenRules.h.
 //
 // A look comes in as a ring round zero in the frame at the eye. What it has by side is told by that frame's axes (SightTurn.h).
 

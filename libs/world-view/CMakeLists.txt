@@ -25,6 +25,9 @@ add_library(world-view
     world/rendering/ViewBakes.cpp
     world/rendering/ViewFrame.cpp
     world/rendering/CoverPieces.cpp
+    world/rendering/DrawnShadows.cpp
+    world/rendering/SeenFeather.cpp
+    world/rendering/VisibilityCoverRenderer.cpp
     world/rendering/NightShade.cpp
     world/rendering/Floorboards.cpp
     world/rendering/FloorView.cpp

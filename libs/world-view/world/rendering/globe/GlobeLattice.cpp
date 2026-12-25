@@ -9,7 +9,7 @@ namespace worldview::globe {
 
 	LatticeNoise::LatticeNoise(const Args& args)
 		: seed(args.seed) {
-		const GlobeLattice lattice(args.radiusMeters, args.waveMeters);
+		const GlobeLattice lattice(args.radiusMeters, args.waveMeters, args.turn);
 		steps = lattice.steps();
 		faces = lattice.facesNear(args.frame, args.reachMeters);
 	}

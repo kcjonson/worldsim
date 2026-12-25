@@ -63,6 +63,7 @@ namespace worldgen::globe {
 }
 namespace worldview {
 	class NightShade;
+	class VisibilityCoverRenderer;
 	class RoomFillCache;
 	class RoomShadeRenderer;
 	enum class WallLook : std::uint8_t;
@@ -90,6 +91,7 @@ namespace world_sim {
 		const world::WorldCamera*		 camera = nullptr;		   // the flora view's default rect
 		float							 pixelsPerMeter = 0.0F;	   // world-to-screen at zoom 1
 		std::function<bool()>			 dialogOpen;			   // a dialog is open over the game (the drawing view's dialogOpen)
+		const worldview::VisibilityCoverRenderer* cover = nullptr; // the cover view
 		const worldview::NightShade*			  nightShade = nullptr; // the night over the view, for the time view's light
 		const worldview::RoomFillCache*			  roomFills = nullptr; // the rooms' areas, for the rooms view
 		const worldview::RoomShadeRenderer*		  roomShade = nullptr; // the enclosed shade, for the rooms view
@@ -139,6 +141,8 @@ namespace world_sim {
 	  private:
 		// --- write verbs ---
 		DevRefusal devFreeBuild(const DevCall& cmd);
+		// reveal?on=1|0: player visibility off or on (player-visibility.md 3.10)
+		DevRefusal devReveal(const DevCall& cmd);
 		// give?material=&n=&where=site|loose|colonist|storage&at=x,y&slot=pack|hands|belt&madeOf=: answers ok with
 		// added and asked, and with shortfall (what was in the way) when it added fewer than asked. A give
 		// that added nothing is a 400 naming why, as is one with nowhere or nothing to give. madeOf= is the item a
@@ -319,6 +323,15 @@ namespace world_sim {
 		void serializeLanding(std::ostringstream& out);
 		void serializeSummary(std::ostringstream& out);
 		void serializeThoughtTypes(std::ostringstream& out);
+		// sight?name=<tunable>&value=<whole number>, or sight?reset=1: sets one sight tunable (or all to
+		// their start values) through VisionSystem's clamping setter and answers every tunable with its
+		// range. An unknown name or a value that is not a whole number is a 400.
+		app::DevResponse devSight(const DevCall& cmd);
+		// /api/state?what=sightBodies: each colonist's sight bodies from vision's last pass.
+		std::string sightBodiesView();
+		// The seen record's totals, and with a point (metres from the landing) whether it is seen and visible
+		// (/api/state?what=visibility takes no parameters; /api/dev/visibility?x=&y= answers the point).
+		std::string visibilityJson(std::optional<glm::dvec2> point);
 
 		// --- pure parsing helpers ---
 		static ecs::EntityID				 parseEntity(const std::string& spec);

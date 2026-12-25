@@ -16,6 +16,7 @@
 #include "scenes/game/dev/EpisodeJson.h"
 #include "scenes/game/dev/ItemsStateJson.h"
 #include "scenes/game/dev/RoomStateJson.h"
+#include "scenes/game/dev/SightJson.h"
 #include "scenes/game/dev/WallViewCommand.h"
 #include "scenes/game/dev/TestBase.h"
 #include "scenes/game/dev/ViewConfigCommand.h"
@@ -268,6 +269,7 @@ namespace world_sim {
 		};
 		verb("freebuild", {DevParam::flag("on"), DevParam::flag("freebuild")}, &DevCommandHandler::devFreeBuild);
 		verb("construction", {DevParam::flag("on"), DevParam::flag("freebuild")}, &DevCommandHandler::devFreeBuild);
+		verb("reveal", {DevParam::flag("on")}, &DevCommandHandler::devReveal);
 		verb("colonist", colonistParams(kMostSpawned), &DevCommandHandler::devColonist);
 		verb("need",
 			 {DevParam::id("colonist").required(), DevParam::text("need").required(), DevParam::number("value", 0.0, 100.0)},
@@ -362,6 +364,20 @@ namespace world_sim {
 		route("thought",
 			 {DevParam::id("colonist").required(), DevParam::text("type").required(), DevParam::id("subject")},
 			 [this](const DevCall& cmd) { return devThought(cmd); });
+		route("sight",
+			 {DevParam::text("name"), DevParam::text("value"), DevParam::flag("reset")},
+			 [this](const DevCall& cmd) { return devSight(cmd); });
+		route("visibility", {DevParam::number("x"), DevParam::number("y")}, [this](const DevCall& cmd) {
+			if (hasParam(cmd, "x") != hasParam(cmd, "y")) {
+				return badRequest(refuse("visibility: x= and y= go together").message);
+			}
+			if (!hasParam(cmd, "x")) {
+				return app::DevResponse{.body = visibilityJson(std::nullopt)};
+			}
+			return app::DevResponse{
+				.body = visibilityJson(glm::dvec2(std::strtod(param(cmd, "x").c_str(), nullptr), std::strtod(param(cmd, "y").c_str(), nullptr)))
+			};
+		});
 
 		const auto view = [&](const char* what, void (DevCommandHandler::*serialize)(std::ostringstream&)) {
 			registrations.push_back(server.stateProvider(what, [this, serialize] {
@@ -415,6 +431,17 @@ namespace world_sim {
 			);
 		}));
 		view("thoughttypes", &DevCommandHandler::serializeThoughtTypes);
+		registrations.push_back(server.stateProvider("visibility", [this] { return visibilityJson(std::nullopt); }));
+		registrations.push_back(server.stateProvider("cover", [this] {
+			if (m_ctx.cover == nullptr) {
+				return errorBody("no cover");
+			}
+			return coverJson(*m_ctx.cover, m_ctx.world->getSystem<ecs::VisionSystem>().sightTunables().sightFeatherMm);
+		}));
+		registrations.push_back(server.stateProvider("sightBodies", [this] { return sightBodiesView(); }));
+		registrations.push_back(server.stateProvider("sightTunables", [this] {
+			return sightTunablesJson(m_ctx.world->getSystem<ecs::VisionSystem>().sightTunables());
+		}));
 		registrations.push_back(server.stateProvider("tunables", [] { return cedar::Tunables::instance().toJson(); }));
 		return registrations;
 	}
@@ -446,6 +473,68 @@ namespace world_sim {
 			return refuse("tunable: no tunable '" + name + "' takes value='" + spec + "' (unknown name or wrong number of values)");
 		}
 		LOG_INFO(Game, "[DevAPI] tunable '%s' = %s", name.c_str(), spec.c_str());
+		return {};
+	}
+
+	app::DevResponse DevCommandHandler::devSight(const DevCall& cmd) {
+		// sight?name=wallOpaqueLeastDiameterMm&value=600, or sight?reset=1 for the start values. The
+		// answer is every tunable as the setter clamped it.
+		ecs::VisionSystem&	  vision   = m_ctx.world->getSystem<ecs::VisionSystem>();
+		vision::SightTunables tunables = vision.sightTunables();
+		if (devFlag(param(cmd, "reset"))) {
+			tunables = {};
+		} else {
+			const std::string name	= param(cmd, "name");
+			const std::string value = param(cmd, "value");
+			char*			  end	= nullptr;
+			const long long	  number = std::strtoll(value.c_str(), &end, 10);
+			if (name.empty() || value.empty()) {
+				return badRequest(refuse("sight: give name= and value=, or reset=1").message);
+			}
+			if (*end != '\0' || !setSightTunable(tunables, name, number)) {
+				return badRequest(refuse("sight: no tunable '" + name + "' or no whole number '" + value + "'").message);
+			}
+		}
+		vision.setSightTunables(tunables);
+		LOG_INFO(Game, "[DevAPI] sight tunables set");
+		return app::DevResponse{.body = sightTunablesJson(vision.sightTunables())};
+	}
+
+	std::string DevCommandHandler::sightBodiesView() {
+		const ecs::VisionSystem&		 vision = m_ctx.world->getSystem<ecs::VisionSystem>();
+		std::vector<ColonistSightBodies> colonists;
+		for (auto [entity, colonist, position] : m_ctx.world->view<ecs::Colonist, ecs::Location>()) {
+			const std::optional<ecs::VisionSystem::SightBodies> bodies = vision.sightBodies(entity);
+			const std::optional<ecs::VisionSystem::SightShape>	shape  = vision.sightShape(entity);
+			if (!bodies.has_value() || !shape.has_value()) {
+				continue;
+			}
+			const char* path = shape->path == ecs::VisionSystem::SightPath::Polygon ? "polygon"
+							   : shape->path == ecs::VisionSystem::SightPath::Leg	? "leg"
+																					: "open";
+			const vision::globe::SightFeed* feed = m_ctx.world->getSystem<ecs::PlayerVisibilitySystem>().feedOf(entity);
+			colonists.push_back({
+				.id			 = static_cast<std::uint64_t>(entity),
+				.name		 = colonist.name,
+				.eye		 = bodies->eye,
+				.leadMm		 = bodies->leadMm,
+				.reachMm	 = bodies->reachMm,
+				.path		 = path,
+				.ranges		 = shape->ranges,
+				.rangeChangeMm		   = feed != nullptr ? feed->rangeChangeMm() : 0,
+				.greatestRangeChangeMm = feed != nullptr ? feed->greatestRangeChangeMm() : 0,
+				.bodies		 = bodies->bodies,
+				.shadowEdges = bodies->shadowEdges,
+			});
+		}
+		return sightBodiesJson(colonists);
+	}
+
+	DevRefusal DevCommandHandler::devReveal(const DevCall& cmd) {
+		const bool on = devFlag(param(cmd, "on", "1"));
+		m_ctx.world->getSystem<ecs::PlayerVisibilitySystem>().setRevealed(on);
+		LOG_INFO(Game, "[DevAPI] reveal %s", on ? "ON" : "OFF");
+		m_ctx.ui->pushNotification("Dev", on ? "Reveal ON" : "Reveal OFF", sitka::ToastSeverity::Info);
 		return {};
 	}
 
@@ -2972,6 +3061,32 @@ namespace world_sim {
 		}
 
 		out << "}";
+	}
+
+	std::string DevCommandHandler::visibilityJson(std::optional<glm::dvec2> point) {
+		const ecs::PlayerVisibilitySystem& visibility = m_ctx.world->getSystem<ecs::PlayerVisibilitySystem>();
+		const vision::globe::SeenArea&	   seen		  = visibility.seenArea();
+		std::ostringstream				   out;
+		out << "{\"revealed\":" << (visibility.revealed() ? "true" : "false") << ",\"seenSquareMeters\":" << std::fixed
+			<< std::setprecision(1) << seen.record().squareMeters() << ",\"ringsRegistered\":" << seen.ringsRegistered()
+			<< ",\"openLegs\":" << seen.pending().openLegs << ",\"shapesWaiting\":" << seen.pending().shapesWaiting
+			<< ",\"piecesWaiting\":" << seen.pending().piecesWaiting << ",\"shapesDropped\":" << seen.shapesDropped() << ",\"shapesSkipped\":" << seen.shapesSkipped()
+			<< ",\"sweepsBuilt\":" << seen.sweepsBuilt() << ",\"sweepsWaiting\":" << seen.sweepsWaiting() << ",\"sweepsDropped\":" << seen.sweepPointsDropped()
+			<< ",\"epoch\":" << seen.epoch();
+		std::int64_t greatestRangeChangeMm = 0;
+		for (auto [entity, colonist] : m_ctx.world->view<ecs::Colonist>()) {
+			if (const vision::globe::SightFeed* feed = visibility.feedOf(entity)) {
+				greatestRangeChangeMm = std::max(greatestRangeChangeMm, feed->greatestRangeChangeMm());
+			}
+		}
+		out << ",\"greatestRangeChangeMm\":" << greatestRangeChangeMm;
+		if (point.has_value()) {
+			const world::WorldPoint asked = devPointFromLanding(*point);
+			out << ",\"x\":" << point->x << ",\"y\":" << point->y << ",\"seen\":" << (visibility.isSeen(asked) ? "true" : "false")
+			    << ",\"visible\":" << (visibility.isVisible(asked) ? "true" : "false");
+		}
+		out << "}";
+		return out.str();
 	}
 
 	void DevCommandHandler::serializeThoughtTypes(std::ostringstream& out) {

@@ -52,12 +52,13 @@ namespace assets::globe {
 						growth.placement = nullptr;
 						continue;
 					}
-					growth.near =
-						PlantRule::Near{.surface = *surface, .meters = std::max(static_cast<double>(placement.nearDistance), 1.0)};
+					growth.near = PlantRule::Near{
+						.surface = *surface, .meters = kRoundOfSquare * std::max(static_cast<double>(placement.nearDistance), 1.0)
+					};
 				}
 				rule.mostChance = std::max(rule.mostChance, static_cast<double>(placement.spawnChance));
 				if (placement.distribution == Distribution::Clumped) {
-					rule.clumpReach = std::max(rule.clumpReach, kClumpRound * static_cast<double>(placement.clumping.clumpRadiusMax));
+					rule.clumpReach = std::max(rule.clumpReach, kRoundOfSquare * static_cast<double>(placement.clumping.clumpRadiusMax));
 				}
 				if (placement.distribution == Distribution::Spaced) {
 					rule.ownReach = std::max(rule.ownReach, static_cast<double>(placement.spacing.minDistance));

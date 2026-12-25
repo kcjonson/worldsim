@@ -112,6 +112,7 @@ add_library(world-sim-game STATIC
     scenes/game/world/construction/KeyGuideVisibility.cpp
     scenes/game/world/rooms/RoomOverlay.cpp
     scenes/game/world/nav/NavOverlay.cpp
+    scenes/game/world/vision/VisionOverlay.cpp
     scenes/game/world/terrain/TerrainPolygonOverlay.cpp
     scenes/game/ui/views/ConstructionConfigStrip.cpp
     scenes/game/ui/views/DrawingKeyGuide.cpp
@@ -144,6 +145,7 @@ add_library(world-sim-game STATIC
     scenes/game/dev/DevWorldRefusal.cpp
     scenes/game/dev/EpisodeJson.cpp
     scenes/game/dev/RoomStateJson.cpp
+    scenes/game/dev/SightJson.cpp
     scenes/game/dev/DrawingStateJson.cpp
     scenes/game/dev/GarmentMoves.cpp
     scenes/game/dev/GiveShortfall.cpp

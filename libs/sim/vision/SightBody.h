@@ -25,7 +25,7 @@ namespace vision {
 
 	// The mean of `count` corners summing to `sum`, rounded down: moving every corner by the same whole millimetres moves
 	// it by exactly that, wherever they lie. Division alone rounds toward zero, which moves it a millimetre differently
-	// either side of the sheet's zero.
+	// either side of zero.
 	[[nodiscard]] inline geometry::Vec2i64 meanOf(const geometry::Vec2i64& sum, std::int64_t count) {
 		return {geometry::floorDiv(sum.x, count), geometry::floorDiv(sum.y, count)};
 	}
@@ -42,15 +42,16 @@ namespace vision {
 	[[nodiscard]] std::int64_t wholeSquareRoot(const geometry::Int128& value);
 
 	// One straight side of a body's outline (sight-softening.md 3.1, 7.2), from its first edge's start
-	// to its last edge's end: a run of edges round a loop, joined at corners where each of the two edges
-	// meeting there has its far end within kFaceStraightMm of the other edge's line. A wall's straight side
+	// to its last edge's end: a run of edges round a loop, joined at corners that lie within kFaceStraightMm of
+	// the line from one edge's far end to the other's, which is all that rounding three corners to the millimetre
+	// can move one off a line none of the axes runs along. A wall's straight side
 	// is often several edges, the short ends of a junction at each corner and the wall between, or one
 	// wall drawn in two strokes.
 	struct Face {
 		geometry::Vec2i64 from{0, 0};
 		geometry::Vec2i64 to{0, 0};
 	};
-	constexpr double kFaceStraightMm = 1.0;
+	constexpr double kFaceStraightMm = 1.5;
 
 	// One body as vision hands it out (VisionSystem::sightBodies): its outline as edges with the solid
 	// on the left of each, a placed ring's counter-clockwise, and a corner for each edge, its start.
@@ -59,7 +60,7 @@ namespace vision {
 
 		Source	 source = Source::Placed;
 		BodyKind kind	= BodyKind::Soft;
-		// The wall body's index in GeometryIndex::bodies(), or the placed ring's serial.
+		// The wall body's index in WallSight's last build, or the placed ring's serial.
 		std::uint64_t						   id = 0;
 		std::vector<geometry::OccluderSegment> edges;
 		// Per edge, the edge that ends at its corner.
