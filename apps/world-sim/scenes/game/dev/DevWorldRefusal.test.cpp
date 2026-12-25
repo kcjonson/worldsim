@@ -218,6 +218,35 @@ TEST_F(DevWorldRefusalTest, AHostedWallChainStandsOnItsFoundation) {
 	EXPECT_EQ(refusal(points({{40.0, 1.0}, {49.0, 1.0}}), construction::kInvalidFoundation), "") << "freestanding";
 }
 
+TEST_F(DevWorldRefusalTest, AChainAskedForFlushStandsWhereTheWallToolPutsIt) {
+	const auto* preset = assets::ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard");
+	ASSERT_NE(preset, nullptr);
+	construction::ConstructionWorld constructionWorld;
+	const auto						commit = constructionWorld.commitFoundation(square(), "Wood");
+	ASSERT_TRUE(commit.ok());
+	const construction::Foundation& floor = *constructionWorld.get(commit.id);
+	const world::Frame&				frame = constructionWorld.structureFrame(floor.structure);
+
+	const double half = static_cast<double>(preset->halfThicknessMm) / 1000.0;
+	for (const double off : {-0.0015, -0.001, 0.0, 0.001, 0.0015}) {
+		std::vector<world::WorldPoint> chain;
+		for (const world::WorldPoint& corner : floor.ring) {
+			const glm::dvec2 meters = ecs::test::metersFromLanding(corner);
+			chain.push_back(ecs::test::fromLanding(meters.x < 5.0 ? meters.x + half + off : meters.x - half - off,
+												   meters.y < 5.0 ? meters.y + half + off : meters.y - half - off));
+		}
+		chain = world_sim::flushWithHost(constructionWorld, chain, preset->halfThicknessMm, commit.id);
+		for (std::size_t index = 0; index < chain.size(); ++index) {
+			EXPECT_EQ(frame.millimeters(chain[index]), construction::outerFaceFlushCorner(floor.ringMillimeters, index, preset->halfThicknessMm)) << off;
+		}
+		chain.push_back(chain.front());
+		EXPECT_EQ(world_sim::wallHostRefusal(constructionWorld, chain, *preset, commit.id), "") << off;
+	}
+
+	const std::vector<world::WorldPoint> inset = points({{1.0, 1.0}, {9.0, 1.0}});
+	EXPECT_EQ(world_sim::flushWithHost(constructionWorld, inset, preset->halfThicknessMm, commit.id), inset);
+}
+
 TEST_F(DevWorldRefusalTest, SelectByIdPicksWhatAClickOnTheEntityWould) {
 	const auto select = [&](ecs::EntityID entity) {
 		return world_sim::entitySelection(world, entity).value_or(world_sim::NoSelection{});
