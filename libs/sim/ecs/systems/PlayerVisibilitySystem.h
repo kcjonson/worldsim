@@ -101,8 +101,6 @@ namespace ecs {
 		// past, in its millimetres, seen ground on the left of each edge: the seen edge a use area's standing region is cut at.
 		void
 		appendSeenEdges(const world::Frame& around, double reachMeters, std::vector<std::pair<geometry::Vec2i64, geometry::Vec2i64>>& out) const;
-		// Whether appendSeenBoxes would give any box, without building them.
-		[[nodiscard]] bool anySeenBox(const geometry::globe::SpaceBox& box) const { return seen.anySeenBox(box); }
 
 		[[nodiscard]] const vision::globe::SeenArea& seenArea() const { return seen; }
 		// The boxes where the committed record's edge changed since the last call (SeenArea::takeChangedBoxes),

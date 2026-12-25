@@ -167,18 +167,36 @@ TEST_P(GroundPicturesTests, WhatCantShowIsPassedOverAndTakenWhenItCan) {
 	const ChunkName one = all.front();
 	const Place		middle = land.chunks().frame(one).origin();
 	bool			isRevealed = false;
-	const auto		canShow = [&](const geometry::globe::SpaceBox& box) {
-		 return isRevealed || box.meets(geometry::globe::boxAt(planet, geometry::globe::directionOf(middle)));
+	bool			isWalkedInto = false;
+	int				asked = 0;
+	CanShow canShow{
+		.version = {.epoch = 1},
+		.lasting = [&](const geometry::globe::SpaceBox& box) {
+			++asked;
+			return isRevealed || box.meets(geometry::globe::boxAt(planet, geometry::globe::directionOf(middle)));
+		},
+		.passing = [&](const geometry::globe::SpaceBox&) { return isWalkedInto; },
 	};
 	pictures.look(camera, glm::dvec2(0.0), canShow);
+	ASSERT_EQ(land.keeper().loader().heldCount(), 1 + land.chunks().neighbours(one).size());
 	draw(1);
 	ASSERT_EQ(pictures.inView(camera), std::vector<ChunkName>{one});
 	EXPECT_EQ(pictures.all().size(), 1U);
 	EXPECT_EQ(seen[one].neighbours, land.chunks().neighbours(one).size());
-	EXPECT_EQ(land.keeper().loader().heldCount(), 1 + land.chunks().neighbours(one).size());
 
-	isRevealed = true;
+	const int askedOnce = asked;
 	pictures.look(camera, glm::dvec2(0.0), canShow);
+	pictures.update();
+	EXPECT_EQ(asked, askedOnce) << "the same version answers the same";
+	isWalkedInto = true;
+	EXPECT_EQ(pictures.inView(camera), all) << "without a new version";
+	isWalkedInto = false;
+
+	const std::size_t held = land.keeper().loader().heldCount();
+	isRevealed = true;
+	canShow.version.epoch = 2;
+	pictures.look(camera, glm::dvec2(0.0), canShow);
+	ASSERT_GT(land.keeper().loader().heldCount(), held);
 	draw(1);
 	EXPECT_EQ(pictures.inView(camera), all);
 }

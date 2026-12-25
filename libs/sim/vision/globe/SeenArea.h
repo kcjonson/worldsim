@@ -9,6 +9,7 @@
 #include <globe/SpaceGrid.h>
 #include <polygon/Polygon.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -131,7 +132,10 @@ namespace vision::globe {
 			return ground.lastSeenToward(from, to, pendingShapes);
 		}
 		void appendSeenBoxes(const SpaceBox& box, std::vector<SpaceBox>& out) const { ground.appendSeenBoxes(box, pendingShapes, out); }
-		bool anySeenBox(const SpaceBox& box) const { return ground.anySeenBox(box, pendingShapes); }
+		// What is pending reaches the box. It can change without a new epoch.
+		bool anyPendingBox(const SpaceBox& box) const {
+			return std::ranges::any_of(pendingShapes, [&box](const SeenShape* shape) { return shape->box.meets(box); });
+		}
 
 		// What is in the record alone, without what is pending.
 		const geometry::globe::SeenGround& record() const { return ground; }

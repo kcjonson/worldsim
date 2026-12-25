@@ -68,19 +68,22 @@ namespace worldview::globe {
 	}
 
 	bool GroundPictures::shows(ChunkName name) const {
-		if (!canShow) {
+		if (!canShow.lasting) {
 			return true;
 		}
-		const auto [entry, isNew] = showing.try_emplace(name, false);
-		if (isNew) {
-			entry->second = canShow(keeper.loader().boxOf(name));
+		auto found = showing.find(name);
+		if (found == showing.end()) {
+			const geometry::globe::SpaceBox box = keeper.loader().boxOf(name);
+			found = showing.emplace(name, Showing{.box = box, .isLasting = canShow.lasting(box)}).first;
 		}
-		return entry->second;
+		return found->second.isLasting || (canShow.passing && canShow.passing(found->second.box));
 	}
 
 	void GroundPictures::look(const GroundCamera& camera, const glm::dvec2& metersPerSecond, CanShow show) {
+		if (show.version != canShow.version) {
+			showing.clear();
+		}
 		canShow = std::move(show);
-		showing.clear();
 		corners = cornersOf(keeper.chunks().mesh().planet(), camera);
 		speed = metersPerSecond;
 		pictureMeters = std::max(kPictureMeters, turnMeters(camera));
@@ -92,7 +95,7 @@ namespace worldview::globe {
 			.metersPerSecond = metersPerSecond,
 			.wants = {},
 		};
-		if (canShow) {
+		if (canShow.lasting) {
 			ask.wants = [this](ChunkName name) {
 				return shows(name) || std::ranges::any_of(keeper.chunks().neighbours(name), [this](ChunkName beside) { return shows(beside); });
 			};

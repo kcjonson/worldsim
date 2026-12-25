@@ -201,6 +201,9 @@ TEST_P(RoundSeenArea, SeenBoxesHoldEverythingSeen) {
 	const auto boxAt = [&](const Vec2i64& point) {
 		return geometry::globe::boxRound(ground.planet, std::vector{ground.at(point)});
 	};
+	const auto anySeen = [&](const Vec2i64& point) {
+		return seen.record().anySeenBox(boxAt(point), {}) || seen.anyPendingBox(boxAt(point));
+	};
 	std::mt19937 random(7);
 	int			 held = 0;
 	for (int sample = 0; sample < 2'000; ++sample) {
@@ -209,11 +212,11 @@ TEST_P(RoundSeenArea, SeenBoxesHoldEverythingSeen) {
 		};
 		if (isSeen(point)) {
 			++held;
-			EXPECT_TRUE(seen.anySeenBox(boxAt(point)));
+			EXPECT_TRUE(anySeen(point));
 		}
 	}
 	EXPECT_GT(held, 300);
-	EXPECT_FALSE(seen.anySeenBox(boxAt(metres(1'000.0, 0.0))));
+	EXPECT_FALSE(anySeen(metres(1'000.0, 0.0)));
 }
 
 // The boxes hold every change to the record's edge, once each, and stay few whoever reads them.

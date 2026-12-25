@@ -43,7 +43,7 @@ namespace world_sim {
 			glm::ivec2				  viewport{0}; // logical pixels
 			float					  pixelsPerMeter = world::kBasePixelsPerMeter;
 			glm::dvec2				  metersPerSecond{0.0}; // of the camera, east and south
-			worldview::globe::GroundPictures::CanShow canShow = {};
+			worldview::globe::CanShow canShow = {};
 		};
 		// Once a frame, after everyone has asked for theirs.
 		void update(const View& view);
