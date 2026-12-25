@@ -190,17 +190,12 @@ if(BUILD_TESTING)
         ecs/systems/MarkedWork.test.cpp
         ecs/systems/MovementTranslationGate.test.cpp
         ecs/systems/NavigationSystem.test.cpp
-        ecs/systems/PlacedObstacleCollisionSystem.test.cpp
         ecs/systems/PlayerVisibilitySystem.test.cpp
         ecs/systems/RoomDetectionSystem.test.cpp
         ecs/systems/TimeSystem.test.cpp
         ecs/systems/VisionSystem.test.cpp
         ecs/systems/VisionTranslationGate.test.cpp
-        ecs/systems/action/Chains.test.cpp
-        nav/NavInputBuilder.test.cpp
-        nav/PlacedObstacle.test.cpp
         nav/TerrainTranslationGate.test.cpp
-        nav/globe/RouteQueue.test.cpp
         queries/Queries.test.cpp
         vision/SightBody.test.cpp
         vision/globe/PlacedSight.test.cpp

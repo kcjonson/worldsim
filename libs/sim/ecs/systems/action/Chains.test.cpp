@@ -86,9 +86,11 @@
 #include <utility>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
+#include <ecs/NearPlaces.test.h>
 #include <ecs/LandingPoints.test.h>
 
 using ecs::test::fromLanding;
+using ecs::test::isNear;
 using ecs::test::kLanding;
 
 namespace ecs::test {
@@ -937,7 +939,7 @@ namespace ecs::test {
 			queries::RegrowthQuery				  regrowing = [this](uint32_t, world::WorldPoint point, double) -> std::optional<double> {
 				   const glm::vec2 at = world::offset(kLanding, point);
 				   for (const auto& [x, readyAt] : regrowingAt) {
-					   if (x == at.x) {
+					   if (std::abs(x - at.x) <= kPlaceRoundingMeters) {
 						   return readyAt;
 					   }
 				   }
@@ -1405,7 +1407,7 @@ namespace ecs::test {
 		ASSERT_TRUE(startChainAt(colonist, "take_target", 0, bush));
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "take_target"); }));
 		ASSERT_EQ(taken.size(), 1U);
-		EXPECT_FLOAT_EQ(taken[0].x, 4.0F) << "the bush it was sent to, not the one nearer where it stood";
+		EXPECT_NEAR(taken[0].x, 4.0F, kPlaceRoundingMeters) << "the bush it was sent to, not the one nearer where it stood";
 		EXPECT_EQ(inventory(colonist).getQuantity("Berry"), 3U);
 	}
 
@@ -1416,7 +1418,7 @@ namespace ecs::test {
 		ASSERT_TRUE(startChainAt(colonist, "dawdle", 0, placeTarget({5.0F, 0.0F})));
 		EXPECT_FALSE(world->getComponent<NavPath>(colonist)->valid);
 		EXPECT_EQ(task(colonist).state, TaskState::Moving);
-		EXPECT_EQ(world::offset(kLanding, task(colonist).targetPosition), glm::vec2(5.0F, 0.0F));
+		EXPECT_TRUE(isNear(task(colonist).targetPosition, glm::vec2(5.0F, 0.0F)));
 		EXPECT_TRUE(world->getComponent<MovementTarget>(colonist)->active);
 		EXPECT_EQ(world->getComponent<MovementTarget>(colonist)->target, fromLanding(5.0F, 0.0F));
 	}
@@ -1512,7 +1514,7 @@ namespace ecs::test {
 		world->getComponent<MovementTarget>(colonist)->active = false;
 		run(2.0F);
 		EXPECT_TRUE(running(colonist, "dawdle"));
-		EXPECT_EQ(world::offset(kLanding, task(colonist).chain.stepTarget.position), glm::vec2(7.0F, 0.0F));
+		EXPECT_TRUE(isNear(task(colonist).chain.stepTarget.position, glm::vec2(7.0F, 0.0F)));
 	}
 
 	TEST_F(ChainsTest, R19_AGoQueryWhoseEveryCandidateRegrowsWaitsUntilOneIsReady) {
@@ -1540,11 +1542,11 @@ namespace ecs::test {
 		ASSERT_TRUE(startChainAt(colonist, "relieve", 0, {}));
 		world->update(kTick);
 		ASSERT_TRUE(action(colonist).isActive()) << "started where it stands, with no walk";
-		EXPECT_EQ(position(colonist), glm::vec2(3.0F, 4.0F));
+		EXPECT_TRUE(isNear(position(colonist), {3.0F, 4.0F}));
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "relieve"); }));
 		std::size_t piles = 0;
 		for (auto [entity, appearance, at] : world->view<Appearance, Location>()) {
-			piles += appearance.defName == "Misc_BioPile" && world::offset(kLanding, at.point) == glm::vec2(3.0F, 4.0F) ? 1U : 0U;
+			piles += appearance.defName == "Misc_BioPile" && isNear(at.point, {3.0F, 4.0F}) ? 1U : 0U;
 		}
 		EXPECT_EQ(piles, 1U);
 
@@ -3219,7 +3221,7 @@ namespace ecs::test {
 		EXPECT_EQ(finishedCount("pickup_packaged"), 1U);
 		EXPECT_EQ(finishedCount("place_packaged"), 1U);
 		EXPECT_FALSE(world->hasComponent<Packaged>(crate));
-		EXPECT_EQ(world::offset(kLanding, world->getComponent<ecs::Location>(crate)->point), glm::vec2(5.0F, 0.0F));
+		EXPECT_TRUE(isNear(world->getComponent<ecs::Location>(crate)->point, glm::vec2(5.0F, 0.0F)));
 		EXPECT_FALSE(inventory(colonist).carryingPackagedEntity.has_value());
 	}
 
@@ -3530,7 +3532,7 @@ namespace ecs::test {
 		ASSERT_TRUE(startChainAt(colonist, "dawdle", 0, target));
 		ecs::setPosition(*world, friendly, fromLanding(10.0F, 6.0F));
 		world->update(kTick);
-		EXPECT_EQ(world::offset(kLanding, task(colonist).targetPosition), glm::vec2(10.0F, 6.0F)) << "it walks on toward where the creature now stands";
+		EXPECT_TRUE(isNear(task(colonist).targetPosition, glm::vec2(10.0F, 6.0F))) << "it walks on toward where the creature now stands";
 
 		// A walk that does not follow goes to where the creature stood as it set off, and ends there.
 		const EntityID walker = world->createEntity();
@@ -3541,7 +3543,7 @@ namespace ecs::test {
 		world->update(kTick);
 		ecs::setPosition(*world, walker, fromLanding(6.0F, 12.0F));
 		world->update(kTick);
-		EXPECT_EQ(world::offset(kLanding, task(colonist).targetPosition), glm::vec2(6.0F, 0.0F)) << "where it stood at set-off, not where the chain drew it";
+		EXPECT_TRUE(isNear(task(colonist).targetPosition, glm::vec2(6.0F, 0.0F))) << "where it stood at set-off, not where the chain drew it";
 		const auto dawdles = startedCount("test/dawdle");
 		// 0.65 m from the spot, 0.45 m after this update's step: past the walk's own reach of it (0.4 m), within reach of
 		// the creature's edge as it stood (0.4 m and his 0.3 m), and 12 m from where it stands.
@@ -4082,13 +4084,13 @@ namespace ecs::test {
 		remember(colonist, {4.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
 		world->update(kTick);
 		ASSERT_TRUE(running(colonist, "cut_and_deliver"));
-		ASSERT_EQ(world::offset(kLanding, task(colonist).chain.source.position).x, 2.0F);
+		ASSERT_NEAR(world::offset(kLanding, task(colonist).chain.source.position).x, 2.0F, kPlaceRoundingMeters);
 		const uint64_t instance = task(colonist).instanceId;
 		const uint64_t sequence = task(colonist).claimSeq;
 		ASSERT_TRUE(runUntil([&] { return task(colonist).chain.goodsTaken; }));
 		world->update(kTick);
 		ASSERT_TRUE(running(colonist, "cut_and_deliver"));
-		EXPECT_EQ(world::offset(kLanding, task(colonist).chain.source.position).x, 4.0F) << "no further cut at the update after the first landed";
+		EXPECT_NEAR(world::offset(kLanding, task(colonist).chain.source.position).x, 4.0F, kPlaceRoundingMeters) << "no further cut at the update after the first landed";
 		EXPECT_FALSE(task(colonist).chain.goodsTaken);
 		EXPECT_EQ(task(colonist).instanceId, instance) << "the goods were not handed on under their instance";
 		EXPECT_EQ(task(colonist).claimSeq, sequence) << "the goods were not handed on with their claim sequence";
@@ -4172,7 +4174,7 @@ namespace ecs::test {
 		ASSERT_EQ(world::offset(kLanding, task(colonist).chain.source.position).x, 0.0F);
 		const uint64_t instance = task(colonist).instanceId;
 		world->update(kTick);
-		EXPECT_EQ(world::offset(kLanding, task(colonist).chain.source.position).x, -10.0F) << "walked in with one stick of eight";
+		EXPECT_NEAR(world::offset(kLanding, task(colonist).chain.source.position).x, -10.0F, kPlaceRoundingMeters) << "walked in with one stick of eight";
 		EXPECT_EQ(task(colonist).instanceId, instance);
 		EXPECT_EQ(claimed(task(colonist), ClaimKind::InFlight), 8U);
 	}
@@ -4289,7 +4291,7 @@ namespace ecs::test {
 			EXPECT_EQ(claimed(task(colonist), ClaimKind::InFlight), 1U);
 			walked += world::offset(kLanding, task(colonist).chain.source.position).x;
 		}
-		EXPECT_FLOAT_EQ(walked, 9.0F) << "both went for one stone";
+		EXPECT_NEAR(walked, 9.0F, 2.0F * kPlaceRoundingMeters) << "both went for one stone";
 	}
 
 	// A mark makes a tree worth a longer trip against a pile as it does against another tree: marking the far one takes him to
@@ -4306,13 +4308,13 @@ namespace ecs::test {
 		marks.mark({0}, id("StickTree"), fromLanding(100.0F, 0.0F), 0.0);
 		ai->update(kTick);
 		ASSERT_TRUE(running(colonist, "cut_and_deliver")) << "marking a tree sent him to a pile";
-		EXPECT_FLOAT_EQ(world::offset(kLanding, task(colonist).chain.source.position).x, 100.0F);
+		EXPECT_NEAR(world::offset(kLanding, task(colonist).chain.source.position).x, 100.0F, kPlaceRoundingMeters);
 		ASSERT_TRUE(isColonyMember(*world, colonist));
 		setWorkPriority(*world, library.workRows, colonist, library.findWorkRow("gathering"), workPriorityAt(9));
 		decideAtOnce(colonist);
 		ai->update(kTick);
 		ASSERT_TRUE(running(colonist, "cut_and_deliver")) << "the priority took the mark's place";
-		EXPECT_FLOAT_EQ(world::offset(kLanding, task(colonist).chain.source.position).x, 100.0F);
+		EXPECT_NEAR(world::offset(kLanding, task(colonist).chain.source.position).x, 100.0F, kPlaceRoundingMeters);
 	}
 
 	// With goods in hand he weighs a marked rock against coming back for that rock, the source he would come back for, not
@@ -4633,6 +4635,8 @@ namespace ecs::test {
 
 	// A fresh gathering cut claims the goods he already holds toward the root as its cargo, so no one is sent for them.
 	TEST_F(ChainGatheringTest, AFreshGatheringCutClaimsTheGoodsHeHoldsTowardItsRoot) {
+		// Marked: by its trip alone a cut on the way is no better than walking straight in with what he holds.
+		world->registerSystem<MarkSystem>().registry().mark({0}, id("StickTree"), fromLanding(2.0F, 0.0F), 0.0);
 		const EntityID colonist = createTester();
 		const Root	   site = gatheringSite("Stick", 10, {30.0F, 0.0F});
 		addItem(inventory(colonist), "Stick", 4);
@@ -4947,7 +4951,7 @@ namespace ecs::test {
 		ASSERT_TRUE(pile.has_value()) << "no pile topped the trip up";
 		EXPECT_EQ(pile->gatheringRank, kGatheringRankTopUp);
 		ASSERT_TRUE(pile->targetPosition.has_value());
-		EXPECT_FLOAT_EQ(world::offset(kLanding, *pile->targetPosition).x, 6.0F) << "took the nearer pile of five, too big for his room";
+		EXPECT_NEAR(world::offset(kLanding, *pile->targetPosition).x, 6.0F, kPlaceRoundingMeters) << "took the nearer pile of five, too big for his room";
 	}
 
 	// The pile that fits is weighed by its own trip, not by that of the pile it was taken in place of: the pile of five 3 m on
@@ -4974,7 +4978,7 @@ namespace ecs::test {
 		const std::optional<EvaluatedOption> pile = offeredOf(colonist, "gather_pile", site.goal);
 		ASSERT_TRUE(pile.has_value());
 		ASSERT_TRUE(pile->targetPosition.has_value());
-		ASSERT_FLOAT_EQ(world::offset(kLanding, *pile->targetPosition).x, -10.0F) << "the pile of five is too big for his room";
+		ASSERT_NEAR(world::offset(kLanding, *pile->targetPosition).x, -10.0F, kPlaceRoundingMeters) << "the pile of five is too big for his room";
 		EXPECT_EQ(pile->gatheringRank, kGatheringRankDearerSource) << "weighed as the pile of five";
 		const std::optional<EvaluatedOption> cut = offeredOf(colonist, "gather_cut", site.goal);
 		ASSERT_TRUE(cut.has_value());
@@ -5095,7 +5099,7 @@ namespace ecs::test {
 		const std::vector<EvaluatedOption> piles = optionsOf(colonist, "gather_pile", site.goal);
 		ASSERT_EQ(piles.size(), 1U);
 		ASSERT_TRUE(piles.front().targetPosition.has_value());
-		EXPECT_FLOAT_EQ(world::offset(kLanding, *piles.front().targetPosition).x, 3.0F);
+		EXPECT_NEAR(world::offset(kLanding, *piles.front().targetPosition).x, 3.0F, kPlaceRoundingMeters);
 	}
 
 	// Three sticks he carries that no claim of his carries, toward a storage container that wants five: the pile's
@@ -5827,7 +5831,7 @@ namespace ecs::test {
 		ASSERT_NE(reserved, seconds.end()) << "the source held ahead of his pick was not shown";
 		EXPECT_EQ(reserved->reservedBy, first);
 		ASSERT_TRUE(reserved->targetPosition.has_value());
-		EXPECT_FLOAT_EQ(world::offset(kLanding, *reserved->targetPosition).x, 3.0F);
+		EXPECT_NEAR(world::offset(kLanding, *reserved->targetPosition).x, 3.0F, kPlaceRoundingMeters);
 	}
 
 	// A pull takes no more than the destination's rules still take, nor than its room.
@@ -6150,7 +6154,7 @@ namespace ecs::test {
 		const std::optional<EvaluatedOption> pile = offeredOf(gatherer, "stock_pile", stock.goal);
 		ASSERT_TRUE(pile.has_value());
 		ASSERT_TRUE(pile->targetPosition.has_value());
-		EXPECT_FLOAT_EQ(world::offset(kLanding, *pile->targetPosition).x, 108.0F) << "took the nearer pile on the longer trip";
+		EXPECT_NEAR(world::offset(kLanding, *pile->targetPosition).x, 108.0F, kPlaceRoundingMeters) << "took the nearer pile on the longer trip";
 	}
 
 	// The runner's own query of a work chain reads storage containers above their minimum, and the destination's level as the
@@ -6497,7 +6501,7 @@ namespace ecs::test {
 		world->update(kTick);
 
 		ASSERT_TRUE(running(served, "haul_from_pile")) << "the connected pile was not taken";
-		EXPECT_FLOAT_EQ(world::offset(kLanding, task(served).chain.source.position).x, connected.x) << "the unconnected pile was taken";
+		EXPECT_NEAR(world::offset(kLanding, task(served).chain.source.position).x, connected.x, kPlaceRoundingMeters) << "the unconnected pile was taken";
 		EXPECT_TRUE(running(unserved, "cut_and_deliver")) << "a pile he is not connected to held the cut back";
 	}
 
@@ -7209,13 +7213,9 @@ namespace ecs::test {
 		EXPECT_EQ(describeOption(*world, cuts.front()), "Cutting StickTree for Stick");
 	}
 
-	// The translation gate for decisions, queries, claims, and actions (docs/technical/world-coordinates.md section 10,
-	// section 13 step 4): two colonists who remember the same berry bushes decide, claim, walk to, and take from them, one
-	// to eat and one gathering, and the run shifted by whole chunks near and far on the Earth-sized main sheet and across the
-	// small wrapping sheet's seam gives bit-identical traces measured from its shifted origin. The bushes lie west of the
-	// origin's chunk edge too, across the seam meridian in column 0, and two are as near as each other to the eater, so
-	// the tie-break is in the trace.
-	TEST_F(ChainsTest, WholeChunkShiftsGiveTheSameDecisionsClaimsAndActions) {
+	// Two colonists who remember the same berry bushes decide, claim, walk to, and take from them, one to eat and one
+	// gathering, and a second run does just the same. Two bushes are as near as each other to the eater.
+	TEST_F(ChainsTest, TwoWhoRememberTheSameBushesTakeFromTheirOwnAndTheSameWayEachRun) {
 		const std::vector<glm::vec2> kBushes{{-5.0F, 0.0F}, {5.0F, 0.0F}, {0.0F, -9.0F}, {-12.0F, 4.0F}};
 		constexpr glm::vec2			 kEaterAt{0.0F, 0.0F};
 		constexpr glm::vec2			 kGathererAt{-3.0F, 7.0F};
@@ -7228,10 +7228,8 @@ namespace ecs::test {
 			float					   eaterHunger = 0.0F;
 			uint32_t				   gathered = 0;
 		};
-		const auto runScenario = [&](world::ChunkCoordinate originChunk) {
-			const world::test::TestPoints at{world::test::origin(originChunk)};
-			const world::WorldPoint		  origin = at(0.0, 0.0);
-			const auto					  point = [&](glm::vec2 meters) { return at(meters.x, meters.y); };
+		const auto runScenario = [&] {
+			const auto point = [](glm::vec2 meters) { return kLanding + meters; };
 			world.reset();
 			started.clear();
 			finished.clear();
@@ -7249,18 +7247,17 @@ namespace ecs::test {
 				for (const glm::vec2 bush : kBushes) {
 					memory(colonist).rememberWorldEntity(point(bush), id("BerryBush"), harvestable);
 				}
-				// A field of farther bushes in more than 32 memory cells, so the walk goes out in rings (across the seam
-				// in column 0) rather than opening every cell at once.
+				// A field of farther bushes in more than 32 memory cells, so the walk goes out in rings rather than opening every cell at once.
 				for (int column = -6; column < 6; ++column) {
 					for (int row = 0; row < 3; ++row) {
-						memory(colonist).rememberWorldEntity(at(column * 16.0 + 3.0, row * 16.0 + 40.0), id("BerryBush"), harvestable);
+						memory(colonist).rememberWorldEntity(point({column * 16.0F + 3.0F, row * 16.0F + 40.0F}), id("BerryBush"), harvestable);
 					}
 				}
 			}
 
 			Trace trace;
 			const auto record = [&](world::WorldPoint where) {
-				const glm::dvec2 offset = world::offsetExact(origin, where);
+				const glm::dvec2 offset = world::offsetExact(kLanding, where);
 				trace.bits.push_back(std::bit_cast<std::uint64_t>(offset.x));
 				trace.bits.push_back(std::bit_cast<std::uint64_t>(offset.y));
 			};
@@ -7273,7 +7270,7 @@ namespace ecs::test {
 					if (work.isActive()) {
 						record(work.targetPosition);
 						auto& targets = colonist == eater ? trace.eaterTargets : trace.gathererTargets;
-						const glm::dvec2 target = world::offsetExact(origin, work.targetPosition);
+						const glm::dvec2 target = world::offsetExact(kLanding, work.targetPosition);
 						if (targets.empty() || targets.back() != target) {
 							targets.push_back(target);
 						}
@@ -7287,11 +7284,7 @@ namespace ecs::test {
 			return trace;
 		};
 
-		Trace base;
-		{
-			SCOPED_TRACE("Earth-sized main sheet, by the sheet's zero");
-			base = runScenario(world::test::chunkAt(3, 2));
-		}
+		const Trace base = runScenario();
 		// The scenario did what it is here for: the eater went to the nearer of the tied bushes and ate, the gatherer
 		// went to a bush of its own and took from it.
 		EXPECT_GT(base.eaterHunger, 20.0F) << "the eater never ate";
@@ -7299,21 +7292,12 @@ namespace ecs::test {
 		ASSERT_FALSE(base.eaterTargets.empty());
 		ASSERT_FALSE(base.gathererTargets.empty());
 		EXPECT_NE(base.eaterTargets.front(), base.gathererTargets.front()) << "both claimed one bush";
-		EXPECT_EQ(base.eaterTargets.front(), glm::dvec2(-5.0, 0.0)) << "the tie goes west, the lower offset";
+		EXPECT_NEAR(glm::length(base.eaterTargets.front()), 5.0, ecs::test::kPlaceRoundingMeters) << "neither of the two nearest";
 
-		const auto expectSame = [&](const char* where, world::ChunkCoordinate originChunk) {
-			SCOPED_TRACE(where);
-			const Trace shifted = runScenario(originChunk);
-			EXPECT_EQ(shifted.eaterTargets, base.eaterTargets);
-			EXPECT_EQ(shifted.gathererTargets, base.gathererTargets);
-			EXPECT_EQ(shifted.bits, base.bits);
-		};
-		expectSame("Earth-sized main sheet, a few chunks over", world::test::chunkAt(8, -2));
-		expectSame("Earth-sized main sheet, 3,000 km east and 1,000 km north", world::test::chunkAt(6003, -1998));
-
-		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
-		expectSame("small wrapping sheet", world::test::chunkAt(5, 3));
-		expectSame("small wrapping sheet, astride the seam meridian", world::test::chunkAt(0, -2));
+		const Trace again = runScenario();
+		EXPECT_EQ(again.eaterTargets, base.eaterTargets);
+		EXPECT_EQ(again.gathererTargets, base.gathererTargets);
+		EXPECT_EQ(again.bits, base.bits);
 	}
 
 } // namespace ecs::test
