@@ -6,9 +6,16 @@
 #include "../components/Transform.h"
 
 #include <ecs/EntityPosition.h>
+#include <ecs/LandingPoints.test.h>
+#include <ecs/PlaceRounding.test.h>
+#include <world/coordinates/Frame.h>
+#include <world/coordinates/WorldPointTestSupport.h>
+
+#include <glm/geometric.hpp>
+#include <glm/vec2.hpp>
+
 #include <cmath>
 #include <gtest/gtest.h>
-#include <ecs/LandingPoints.test.h>
 
 using ecs::test::kLanding;
 
@@ -119,4 +126,41 @@ TEST(CollisionSystem, NonOverlappingAgentsAreUnchanged) {
 
     EXPECT_EQ(posA->point, kLanding);
     EXPECT_EQ(posB->point, kLanding + glm::vec2(1.0f, 0.0f));
+}
+
+// North turns between two who stand by a pole, and they are still pushed straight apart, over the pole too.
+TEST(CollisionSystem, PairByAPoleIsPushedStraightApart) {
+    struct Pair {
+        const char* name;
+        glm::dvec2  first; // metres from the pole
+        glm::dvec2  second;
+    };
+    for (const double latitude : {90.0, -90.0}) {
+        const world::Frame pole = world::Frame::at(world::test::pointAt({"", latitude, 0.0}));
+        for (const Pair& pair : {
+                 Pair{"side by side 1.4 m from it", {-0.1, 1.4}, {0.1, 1.4}},
+                 Pair{"one on each side of it", {-0.1, 0.0}, {0.1, 0.0}},
+                 Pair{"one pushed over it", {0.3, 0.05}, {0.1, 0.05}},
+             }) {
+            SCOPED_TRACE(::testing::Message() << pair.name << ", latitude " << latitude);
+            World world;
+            const auto stand = [&](glm::dvec2 meters) {
+                const EntityID agent = world.createEntity();
+                ecs::setPosition(world, agent, pole.point(meters));
+                world.addComponent<AgentRadius>(agent, AgentRadius{0.3f, 1.0f});
+                return agent;
+            };
+            const EntityID first = stand(pair.first);
+            const EntityID second = stand(pair.second);
+            world.registerSystem<CollisionSystem>().update(0.0f);
+
+            const glm::dvec2 middle = 0.5 * (pair.first + pair.second);
+            const glm::dvec2 apart = glm::normalize(pair.second - pair.first) * 0.31; // half of 0.2 m and 1.05 times the 0.4 m overlap
+            const auto       missedBy = [&](EntityID agent, glm::dvec2 expected) {
+                return glm::distance(pole.metersExact(ecs::placeOf(world, agent)), expected);
+            };
+            EXPECT_LE(missedBy(first, middle - apart), ecs::test::kPlaceRoundingMeters);
+            EXPECT_LE(missedBy(second, middle + apart), ecs::test::kPlaceRoundingMeters);
+        }
+    }
 }
