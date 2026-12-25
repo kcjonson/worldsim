@@ -6,6 +6,8 @@ Created: 2026-11-09
 Epic: WOR-603 (takes the non-Rust parts of WOR-471: headless mode, fixed timestep in the host, one
 seeded RNG path)
 
+**Since the round planet (2026-12-25).** The world part of this plan was written for the flat map. There is no `ChunkManager`, sampler, or synthetic sampler any more: chunks come from `world::globe::GroundKeeper`, which is handed what makes them (`world::PlanetGround` in the game, `MadeUpGround` in tests), and the tool's flat map becomes made-up ground on the planet. Read those sections as what the tool needs, and settle how when it is built.
+
 A headless command-line tool that runs the colonist simulation without the game: no window, no GPU,
 no planet file, one fixed timestep, one seed. An engineer or an agent drives it one command at a
 time or from a script, reads state back as JSON, and asks why a colonist chose what it chose. Behavior

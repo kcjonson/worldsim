@@ -93,7 +93,7 @@ namespace {
 		}));
 		const ChunkName						name = test_support::nextShoreChunk(chunks, planet, middling(chunks));
 		const ChunkGround					ground = makeChunkGround({.chunks = chunks, .planet = planet, .water = {}, .name = name});
-		const GroundAnswers					answers(chunks, ground, world::defaultSurfaceFieldParams(kSeed));
+		const GroundAnswers					answers(chunks, ground, world::defaultSurfaceFieldParams());
 		const geometry::globe::Frame		frame = chunks.frame(name);
 		std::vector<Place>					places;
 		for (int i = 0; i < 1024; ++i) {

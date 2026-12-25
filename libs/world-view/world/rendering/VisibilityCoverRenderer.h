@@ -176,8 +176,7 @@ namespace worldview {
 		[[nodiscard]] const Counts&						counts() const { return frameCounts; }
 		[[nodiscard]] const TintShape&					tintShape() const { return frameTint; }
 		[[nodiscard]] const SeenFeather&				seenFeather() const { return feather; }
-		// The record's blocks as uploaded, and how many blocks have been uploaded so far.
-		[[nodiscard]] std::size_t	blockCount() const { return blocks.size(); }
+		// How many of the record's blocks have been uploaded so far.
 		[[nodiscard]] std::uint64_t uploads() const { return uploadCount; }
 
 	  private:

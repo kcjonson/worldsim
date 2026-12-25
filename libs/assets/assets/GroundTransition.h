@@ -1,6 +1,6 @@
 #pragma once
 
-// How a ground surface meets the surfaces below it in the D13 order (docs/technical/ground-textures.md,
+// How a ground surface meets the surfaces below it in the stack's order (docs/technical/ground-textures.md,
 // "Pair parameters"): a ground def's <transition> blocks, a default and an override per lower neighbor,
 // read into the land shader's height contest and shading for every pair the def's surface is the upper of.
 // The bake never reads them, so they stay out of its cache key.
@@ -42,8 +42,7 @@ namespace assets {
 	/// A def's transitions by the lower surface's id, each starting from the def's default block.
 	using GroundTransitions = std::array<GroundTransition, kGroundSurfaceCount>;
 
-	/// The farthest from its isoline the land field reports an edge, read-space meters: a tile of blur and
-	/// half a tile of bilinear read (SurfaceField.h). A band's width plus its offset stays within it.
+	/// The farthest from an edge, in meters, that a band draws. A band's width plus its offset stays within it.
 	inline constexpr float kGroundBandReachM = 1.5F;
 
 	struct GroundTransitionIssue {

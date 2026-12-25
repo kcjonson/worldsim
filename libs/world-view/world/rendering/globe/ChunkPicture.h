@@ -63,8 +63,7 @@ namespace worldview::globe {
 		FlatSquares				  mask;
 		std::vector<std::uint8_t> squares;
 
-		// The large-scale colour at the squares' corners, as today's GroundMacro has it: dry to lush, two values, and how much
-		// forest floor.
+		// The large-scale colour at the squares' corners, dry to lush, two values, and how much forest floor.
 		std::vector<glm::u8vec4> tints;
 
 		ShorePicture shore;

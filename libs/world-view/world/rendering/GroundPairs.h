@@ -2,8 +2,8 @@
 
 // The land shader's pair table (docs/technical/ground-textures.md, "Pair parameters" and "The contest"):
 // for every pair of land surfaces, what the upper one's def says about meeting the lower one, at
-// landPairIndex(upper, lower) by D13 level (0 Mud .. 8 Snow). Built once from the defs; each draw packs
-// it into land.glsl's u_landPair with that draw's mip window and pixel size folded in, so the shader's
+// landPairIndex(upper, lower) by stack level (0 Mud .. 8 Snow). Built once from the defs; each draw packs
+// it into globe_land.glsl's u_landPair with that draw's mip window and pixel size folded in, so the shader's
 // contest is a handful of multiply-adds and no divide.
 
 #include "world/Surface.h"
@@ -17,7 +17,7 @@
 namespace worldview {
 
 	inline constexpr size_t kLandLevels = 9;
-	/// Pairs of D13 levels, the upper above the lower: the only ones a band reads.
+	/// Pairs of stack levels, the upper above the lower: the only ones a band reads.
 	inline constexpr size_t kLandPairs = kLandLevels * (kLandLevels - 1) / 2;
 	/// vec4s an entry takes in u_landPair.
 	inline constexpr size_t kLandPairVec4s = 2;
@@ -27,8 +27,8 @@ namespace worldview {
 	/// reference (ground-textures.md, "The mip window").
 	inline constexpr float kLandWindowPerMip = 1.0F / 6.0F;
 
-	/// Where D13 level `upper` over `lower` (upper > lower) sits in the table and in u_landPair: the rows of
-	/// a lower triangle, as land.glsl indexes it.
+	/// Where stack level `upper` over `lower` (upper > lower) sits in the table and in u_landPair: the rows of
+	/// a lower triangle, as globe_land.glsl indexes it.
 	[[nodiscard]] constexpr size_t landPairIndex(size_t upper, size_t lower) {
 		return (upper * (upper - 1) / 2) + lower;
 	}

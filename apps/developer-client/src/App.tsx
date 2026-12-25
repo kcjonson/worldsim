@@ -42,7 +42,6 @@ interface MetricsData {
   tileRenderMs: number;
   entityRenderMs: number;
   updateMs: number;
-  tileCount: number;
   entityCount: number;
   visibleChunkCount: number;
   // Histogram
@@ -88,7 +87,6 @@ function App() {
     tileRenderMs: 0,
     entityRenderMs: 0,
     updateMs: 0,
-    tileCount: 0,
     entityCount: 0,
     visibleChunkCount: 0,
     histogram0to8ms: 0,
@@ -428,7 +426,6 @@ function App() {
                   status: metrics.gpuRenderMs <= 10 ? 'ok' : metrics.gpuRenderMs <= 16 ? 'warning' : 'bad'
                 },
                 { label: 'Chunks', value: metrics.visibleChunkCount },
-                { label: 'Tiles', value: metrics.tileCount },
                 { label: 'Entities', value: metrics.entityCount },
                 { label: 'Draw Calls', value: metrics.drawCalls },
                 { label: 'Vertices', value: (metrics.vertexCount / 1000).toFixed(1), unit: 'k' },

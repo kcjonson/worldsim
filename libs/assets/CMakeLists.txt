@@ -57,7 +57,6 @@ add_library(assets
     assets/TraitRegistry.cpp
     assets/TreeTraits.cpp
     assets/ConstructionRegistry.cpp
-    assets/AssetBatcher.cpp
     assets/ConditionConfig.cpp
     assets/ConfigFiles.cpp
     assets/ConfigValidator.cpp
@@ -191,18 +190,16 @@ if(BUILD_TESTING)
         #
         # TIMEOUT is per shard, and it is the only hang guard: the async-load and
         # chunk-placement waits have no deadline of their own (AssetRegistry.test.h).
-        # Calibration (2026-12-23, Debug, Windows CI, ctest -j4): unsharded, 660-1490 s over
-        # eight runs, and a 1600 s timeout on a runner about 2x slow. That run's 773 finished
-        # tests of 829, dealt as gtest deals them, give shards of 237 to 561 s. 1600 s is 2.8x
-        # the slowest.
-        # If shard times grow, remeasure and keep TIMEOUT at least 2.5x the slowest shard on a
-        # 2x-slow runner.
-        set(ASSETS_TESTS_SHARDS 4)
+        # Calibration (2026-12-25, Debug, Windows CI, ctest -j4, two runs): all of it took 1800 and
+        # 2130 s, and the slowest of four 648 and 735 s. Dealt into six by a local run's times, the
+        # slowest has 23% of it: about 490 s in the slower run, doubled 980, and 2500 s is over 2.5x that.
+        # Keep TIMEOUT at least 2.5x the slowest shard on a 2x-slow runner, or add shards.
+        set(ASSETS_TESTS_SHARDS 6)
         math(EXPR assetsTestsLastShard "${ASSETS_TESTS_SHARDS} - 1")
         foreach(shard RANGE ${assetsTestsLastShard})
             worldsim_add_test(assets-tests-${shard} assets-tests)
             set_tests_properties(assets-tests-${shard} PROPERTIES
-                TIMEOUT 1600
+                TIMEOUT 2500
                 ENVIRONMENT "GTEST_TOTAL_SHARDS=${ASSETS_TESTS_SHARDS};GTEST_SHARD_INDEX=${shard}")
             worldsim_test_data(assets-tests-${shard} assets)
         endforeach()

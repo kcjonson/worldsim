@@ -660,6 +660,26 @@ TEST(GlobePatchableMesh, OneOutlineForAnother) {
 	EXPECT_TRUE(fixedEdges(patched.mesh) == fixedEdges(wholeMesh(planet, patched.drawn)));
 }
 
+// Two obstacles of one area over each other tag the ground with the lower name, whichever was drawn first or last.
+TEST(GlobePatchableMesh, ObstaclesOfOneAreaTieByName) {
+	const Planet			 planet(kEarthRadiusMillimeters);
+	const Frame				 frame(planet, placeAtLatitudeLongitude(planet, 60.0, 40.0));
+	const std::vector<Place> corners = placesOf(frame, {{-1.0, -1.0}, {1.0, -1.0}, {1.0, 1.0}, {-1.0, 1.0}});
+	const Place				 middle = frame.toPlace(Meters{0.0, 0.0});
+	for (const auto& [first, second] : {std::pair<std::int64_t, std::int64_t>{11, 12}, {12, 11}}) {
+		Patched	   patched(planet);
+		const auto tag = [&] {
+			return groundOf(patched.mesh, patched.mesh.locate(middle)).blocker;
+		};
+		patched.add({ground(placesOf(frame, {{-9.0, -9.0}, {9.0, -9.0}, {9.0, 9.0}, {-9.0, 9.0}}), 1), blocked(corners, first)});
+		patched.add({blocked(corners, second)});
+		EXPECT_EQ(tag(), 11);
+		patched.remove({first});
+		patched.add({blocked(corners, first)});
+		EXPECT_EQ(tag(), 11);
+	}
+}
+
 // The middle square of nine goes, and the triangle between the obstacles that touch its sides goes with it, though every
 // corner it has stays and no new edge comes near it.
 TEST(GlobePatchableMesh, GroundGoesFromBetweenPlacesThatStay) {

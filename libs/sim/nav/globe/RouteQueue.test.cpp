@@ -11,8 +11,7 @@
 #include <construction/SnapGuidesDetail.h>
 #include <construction/StructureFrame.h>
 #include <globe/Frame.h>
-#include <nav/PatchableMesh.h>
-#include <nav/PathQuery.h>
+#include <nav/FlatNavMesh.h>
 #include <predicates/Predicates.h>
 #include <test-support/RepoRoot.h>
 
@@ -129,17 +128,45 @@ namespace {
 		return out;
 	}
 
-	// The same ground on a flat mesh and on the planet, each patched with the same things.
+	// By triangle, a number for the ground that can be walked from there with every wall open; under none for no ground.
+	std::vector<int> connectedGround(const flat::NavMesh& mesh) {
+		std::vector<int> out(mesh.triangles.size(), -1);
+		int				 count = 0;
+		for (std::size_t first = 0; first < out.size(); ++first) {
+			if (out[first] >= 0 || !flat::terrainTraversable(mesh.triangles[first])) {
+				continue;
+			}
+			std::vector<std::size_t> next{first};
+			out[first] = count;
+			while (!next.empty()) {
+				const std::size_t at = next.back();
+				next.pop_back();
+				for (const std::int32_t neighbor : mesh.triangles[at].neighbor) {
+					const auto beside = static_cast<std::size_t>(neighbor);
+					if (neighbor >= 0 && out[beside] < 0 && flat::terrainTraversable(mesh.triangles[beside])) {
+						out[beside] = count;
+						next.push_back(beside);
+					}
+				}
+			}
+			++count;
+		}
+		return out;
+	}
+
+	// The same ground on a flat mesh, built anew at every change, and on the planet, patched.
 	struct Site {
 		Frame				   frame; // of the ground's low corner
-		flat::PatchableMesh	   flatMesh;
+		flat::NavMesh		   flatMesh;
+		std::vector<int>	   flatConnected;
+		std::map<int, Walls>   flatParts; // by the change they came in
+		int					   changes = 0;
 		round::PatchableMesh   roundMesh;
 		nav::globe::RouteQueue roundQueue;
 
 		struct Ids {
-			std::vector<flat::RingId> flatRings;
+			int						  change = -1;
 			std::vector<flat::RingId> roundRings;
-			std::vector<flat::DoorId> flatDoors;
 			std::vector<flat::DoorId> roundDoors;
 		};
 
@@ -154,19 +181,20 @@ namespace {
 			const round::PatchReport			roundReport = roundMesh.applyPatch(
 				   {.adds = outlines.walls, .removes = removes.roundRings, .doorAdds = outlines.doors, .doorRemoves = removes.roundDoors}
 			   );
-			for (const flat::DoorId door : removes.flatDoors) {
-				flatMesh.removeDoor(door);
-			}
-			const flat::PatchReport flatReport = flatMesh.applyPatch({.adds = adds.polygons, .removes = removes.flatRings});
-			Ids						ids{flatReport.added, roundReport.added, {}, roundReport.doorsAdded};
-			for (const flat::DoorPortal& door : adds.doors) {
-				ids.flatDoors.push_back(flatMesh.addDoor(door));
-			}
 			roundQueue.note(roundReport);
 			roundQueue.note(roundMesh.refreshWidths());
-			flatMesh.refreshWidths();
 			EXPECT_EQ(roundReport.refused, 0);
-			return ids;
+
+			flatParts.erase(removes.change);
+			flatParts[changes] = adds;
+			flat::NavMeshInput input;
+			for (const auto& [change, part] : flatParts) {
+				input.polygons.insert(input.polygons.end(), part.polygons.begin(), part.polygons.end());
+				input.doors.insert(input.doors.end(), part.doors.begin(), part.doors.end());
+			}
+			flatMesh = flat::buildNavMesh(input);
+			flatConnected = connectedGround(flatMesh);
+			return {changes++, roundReport.added, roundReport.doorsAdded};
 		}
 
 		void tick() {
@@ -184,12 +212,12 @@ namespace {
 	};
 
 	// Of the walk to the nearest goal; under none where there is no way.
-	double flatMetersOf(const flat::PatchableMesh& mesh, const Ask& ask) {
+	double flatMetersOf(const flat::NavMesh& mesh, const Ask& ask) {
 		if (ask.goals.empty()) {
 			return -1.0;
 		}
 		flat::SearchState search({.start = ask.start, .goals = ask.goals, .agentRadiusMm = ask.radius, .belief = flat::copyBelief(ask.belief)});
-		return search.step(mesh.view(), flat::kRunToEnd) == flat::SearchProgress::Found ? search.result().cost / 1000.0 : -1.0;
+		return search.step(flat::navView(mesh), flat::kRunToEnd) == flat::SearchProgress::Found ? search.result().cost / 1000.0 : -1.0;
 	}
 
 	class GlobeRouteQueue : public ::testing::Test {
@@ -206,9 +234,9 @@ namespace {
 
 } // namespace
 
-// The queue's answers beside a search of the flat mesh run to its end, from place to place on the same ground: houses with doors that are built and taken down, a
-// pond, a stream with a ford, posts that come and go, movers of three sizes, and half of them knowing only some of the
-// walls and doors.
+// The queue's answers beside a search of a flat mesh run to its end, from place to place on the same ground: houses with
+// doors that are built and taken down, a pond, a stream with a ford, posts that come and go, movers of three sizes, and half
+// of them knowing only some of the walls and doors.
 TEST_F(GlobeRouteQueue, TheFlatMeshsRoutes) {
 	int	   compared = 0;
 	int	   unreachable = 0;
@@ -299,10 +327,11 @@ TEST_F(GlobeRouteQueue, TheFlatMeshsRoutes) {
 				Ask				   flatAsk{.start = ask.start, .goals = {}, .radius = ask.radius, .belief = ask.belief};
 				std::vector<Place> goals;
 				// The queue looks only for goals the labels say can be reached when it is asked.
-				const std::int32_t from = flat::standingTriangle(site.flatMesh.view(), ask.start, ask.belief);
+				const std::int32_t from = flat::standingTriangle(flat::navView(site.flatMesh), ask.start, ask.belief);
 				for (const Vec2i64& goal : ask.goals) {
-					const std::int32_t to = flat::standingTriangle(site.flatMesh.view(), goal, ask.belief);
-					if (from >= 0 && to >= 0 && site.flatMesh.components().sameComponent(from, to)) {
+					const std::int32_t to = flat::standingTriangle(flat::navView(site.flatMesh), goal, ask.belief);
+					if (from >= 0 && to >= 0 &&
+						site.flatConnected[static_cast<std::size_t>(from)] == site.flatConnected[static_cast<std::size_t>(to)]) {
 						flatAsk.goals.push_back(goal);
 					}
 					goals.push_back(site.on(goal));
@@ -353,7 +382,7 @@ TEST_F(GlobeRouteQueue, TheFlatMeshsRoutes) {
 				const bool isApart = (plain < 0.0) != (globe < 0.0) || std::abs(plain - globe) > 0.001 * std::max(1.0, plain);
 				// A millimetre or two inside something solid, a place is on its edge for all the round mesh can tell.
 				const auto standsApart = [&](const Vec2i64& end) {
-					return flat::standingTriangle(site.flatMesh.view(), end, asks[at].belief) < 0 &&
+					return flat::standingTriangle(flat::navView(site.flatMesh), end, asks[at].belief) < 0 &&
 						   round::standingTriangle(site.roundMesh.view(), site.on(end), asks[at].belief) >= 0;
 				};
 				if (isApart && (standsApart(asks[at].start) || std::ranges::any_of(asks[at].goals, standsApart))) {

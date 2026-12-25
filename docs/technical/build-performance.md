@@ -211,14 +211,13 @@ Warm-gate breakdown: the fast-test phase (~5 min) is now the biggest CI chunk â€
 (since split into sim-tests, world-tests, assets-tests and world-view-tests, which ctest runs
 side by side) plus the PROCESSORS-serialized worldgen-tests/planet-view-tests dominate it. When
 sim-tests outgrew its 1200 s timeout on the Windows runner (2026-12) it was sharded the same way
-the heavy bucket is, into four entries (`sim-tests-0` to `sim-tests-3`, `SIM_TESTS_SHARDS` in
-`libs/sim/CMakeLists.txt`). After a runner about 2x slow timed out world-view-tests and
+the heavy bucket is (`sim-tests-0` and on, `SIM_TESTS_SHARDS` in `libs/sim/CMakeLists.txt`). After a runner about 2x slow timed out world-view-tests and
 geometry-tests (2026-12), those were sharded too, geometry-tests into six entries
 (`geometry-tests-0` to `geometry-tests-5`; in three, round-robin put its three slowest tests
-in one shard) and world-view-tests into two (`world-view-tests-0`,
-`world-view-tests-1`), and the heavy bucket went from four shards to twelve. assets-tests followed
-when it outgrew its 1600 s, into four (`assets-tests-0` to `assets-tests-3`), and world-tests when
-it outgrew its 1500 s, into five (`world-tests-0` to `world-tests-4`). Each TIMEOUT is
+in one shard) and world-view-tests into two, and the heavy bucket went from four shards to twelve. assets-tests followed
+when it outgrew its 1600 s, into four, and world-tests when
+it outgrew its 1500 s, into five (`world-tests-0` to `world-tests-4`). The round planet's tests then took sim-tests to twelve
+and assets-tests and world-view-tests to six (2026-12-25). Each TIMEOUT is
 at least 2.5x its slowest shard on a 2x-slow Windows runner, with the figures in the comment
 beside it; the next exe to outgrow its timeout gets the same treatment.
 

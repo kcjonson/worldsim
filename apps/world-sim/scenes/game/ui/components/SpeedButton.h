@@ -23,7 +23,6 @@ namespace world_sim {
 
 		// Whether this is the speed the game runs at.
 		void			   setCurrent(bool value);
-		[[nodiscard]] bool isCurrent() const { return current; }
 
 		[[nodiscard]] const char* typeName() const override { return "SpeedButton"; }
 

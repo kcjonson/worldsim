@@ -218,20 +218,6 @@ namespace assets {
 		return result;
 	}
 
-	bool SpatialIndex::hasNearbyGroup(glm::dvec2 center, float radius, const std::unordered_set<std::string>& defNames) const {
-		const float radiusSq = radius * radius;
-		bool		found = false;
-		eachInBox(center - glm::dvec2(radius), glm::dvec2{2.0 * radius}, [&](const PlacedEntity& entity) {
-			if (!defNames.contains(entity.defName)) {
-				return true;
-			}
-			const glm::vec2 diff = offsetFrom(center, entity);
-			found				 = diff.x * diff.x + diff.y * diff.y <= radiusSq;
-			return !found;
-		});
-		return found;
-	}
-
 	std::vector<const PlacedEntity*> SpatialIndex::all() const {
 		std::vector<const PlacedEntity*> result;
 		result.reserve(m_entityCount);

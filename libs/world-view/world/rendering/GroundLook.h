@@ -1,14 +1,12 @@
 #pragma once
 
-// The ground's and the water's look, shared by both grounds that are drawn (ChunkRenderer, globe/GlobeGroundRenderer.h): one
-// table of tunables with their starting values, so that both are tuned at once and neither has values of its own.
+// The ground's and the water's look: the tunables GlobeGroundRenderer reads, with their starting values.
 
 #include <assets/AssetDefinition.h>
 
 #include <array>
 #include <cstddef>
 #include <span>
-#include <string_view>
 #include <vector>
 
 namespace worldview {
@@ -20,8 +18,8 @@ namespace worldview {
 		std::size_t	 count = 1;
 	};
 
-	// Those a linked program reads. A warning is logged for any other but `unread`.
-	std::vector<GroundLookUniform> groundLookUniforms(unsigned int program, std::string_view unread = {});
+	// Those of a linked program. A warning is logged for any it doesn't read.
+	std::vector<GroundLookUniform> groundLookUniforms(unsigned int program);
 
 	// To the program in use.
 	void setGroundLook(std::span<const GroundLookUniform> uniforms);

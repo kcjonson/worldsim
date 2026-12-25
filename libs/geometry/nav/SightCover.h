@@ -1,13 +1,12 @@
 #pragma once
 
 // Player visibility's covered test (player-visibility.md 3.3): whether a sight shape would add
-// anything wider than kSeenCoverToleranceMm to a seen record held as a PatchableMesh's ground.
+// anything wider than kSeenCoverToleranceMm to a seen record held as a mesh's ground.
 // It reads the record's edge near the shape, never the rings registered there, so its cost does
 // not grow with how many rings overlap the spot.
 
 #include "../core/Vec2i64.h"
 #include "../visibility/Visibility.h"
-#include "PatchableMesh.h"
 
 #include <cstdint>
 #include <utility>
@@ -47,7 +46,7 @@ namespace geometry::nav {
 	// ground holds exactly is always covered. `shape` must be simple and wind once round
 	// `centre` (simpleAround).
 	//
-	// `Record` is PatchableMesh, or globe::SeenGroundInFrame for a planet's.
+	// `Record` is globe::SeenGroundInFrame.
 	template <typename Record>
 	bool sightShapeCovered(const Record& record, const std::vector<Vec2i64>& shape, const Vec2i64& centre, SightCoverScratch& scratch);
 

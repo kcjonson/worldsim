@@ -5,13 +5,9 @@
 // what its belief blocks). One algorithm, its obstacle predicate a template parameter so it
 // inlines. Internal to geometry: only the meshes and the path queries include it.
 //
-// It reads a mesh through a View: triangle(t), and vertex(v) as a point to measure from. A NavView
-// gives whole millimetres and every measure is exact. On the round planet readFrom puts a flat
-// frame at the apex and vertex(v) gives millimetres in it, as doubles (globe/ApexView.h).
-//
-// Demyen's search counts on every fixed edge being an obstacle, which a wall the predicate leaves
-// out isn't: past one of those a width can come out too wide or too narrow. The round planet's
-// acrossBase measures the wedge itself and counts on no such thing.
+// It reads a mesh through a View: triangle(t), and vertex(v) as a point to measure from. On the planet readFrom puts a flat
+// frame at the apex and vertex(v) gives millimetres in it, as doubles (globe/ApexView.h). acrossBase, the way on past the
+// triangle's own corners, and the measures come with the view too, and are found by the type of it and of its points.
 //
 // Grounded in Demyen 2006, "Efficient Triangulation-Based Pathfinding", sec. 4.1 (Algorithms
 // 1-3). The width between two edges of a triangle that share apex C is the diameter of the
@@ -39,12 +35,9 @@
 // marks t for the current search and says whether it was unmarked; the caller starts each
 // search with no triangle marked.
 
-#include "../core/Int128.h"
 #include "../core/IterationCap.h"
-#include "../core/Vec2i64.h"
 #include "NavMesh.h"
 
-#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -131,200 +124,6 @@ namespace geometry::nav::corridor {
 		std::int64_t mm = 0;
 		std::int32_t face = kNoFace;
 	};
-
-	// Is the angle of triangle (point, vertex, other) at `vertex` strictly obtuse? True iff the foot
-	// of the perpendicular from `point` to the line through the other two falls strictly beyond
-	// `vertex` (so `vertex` is the segment's closest point to `point`). Exact: the sign of a dot.
-	inline bool obtuseAt(const Vec2i64& point, const Vec2i64& vertex, const Vec2i64& other) {
-		return dot(point - vertex, other - vertex).sign() < 0;
-	}
-
-	// floor(sqrt(S)) for an exact non-negative squared length S (mm^2). Binary search on k with
-	// k*k <= S, all in Int128; no floating point. The inputs are squared distances between mesh
-	// vertices, coordinate DELTAS bounded by the meshed span, so k stays under
-	// floor(sqrt(INT64_MAX)) for a mesh spanning less than about 2,000 km; coordinates themselves
-	// are world-absolute.
-	inline std::int64_t floorSqrtSquared(const Int128& s) {
-		if (s.sign() <= 0) {
-			return 0;
-		}
-		std::int64_t lo = 0;
-		std::int64_t hi = 3037000499;
-		while (lo < hi) {
-			const std::int64_t mid = lo + (hi - lo + 1) / 2;
-			if (Int128::product(mid, mid) <= s) {
-				lo = mid;
-			} else {
-				hi = mid - 1;
-			}
-		}
-		return lo;
-	}
-
-	// floor(sqrt(crossVal^2 / den)) for the perpendicular distance from a point to a line: the
-	// squared distance is the rational crossVal^2 / den (den = |edge|^2 > 0). Largest k with
-	// k*k*den <= crossVal^2, decided exactly by compareSquareToProduct. No division, no floating
-	// point.
-	inline std::int64_t floorSqrtRational(const Int128& crossVal, const Int128& den) {
-		if (crossVal.sign() == 0 || den.sign() <= 0) {
-			return 0;
-		}
-		std::int64_t lo = 0;
-		std::int64_t hi = 3037000499;
-		while (lo < hi) {
-			const std::int64_t mid = lo + (hi - lo + 1) / 2;
-			const Int128	   kSq = Int128::product(mid, mid);
-			if (Int128::compareSquareToProduct(crossVal, kSq, den) >= 0) {
-				lo = mid;
-			} else {
-				hi = mid - 1;
-			}
-		}
-		return lo;
-	}
-
-	// Distance (floored to mm) from `point` to the segment [from, to]: the perpendicular distance when
-	// the foot lies on the segment, else the nearer endpoint's.
-	inline std::int64_t floorDistancePointToSegment(const Vec2i64& point, const Vec2i64& from, const Vec2i64& to) {
-		const Vec2i64 edge = to - from;
-		const Vec2i64 fromToPoint = point - from;
-		if (edge.x == 0 && edge.y == 0) {
-			return floorSqrtSquared(dot(fromToPoint, fromToPoint));
-		}
-		const Int128 along = dot(fromToPoint, edge);
-		if (along.sign() <= 0) {
-			return floorSqrtSquared(dot(fromToPoint, fromToPoint));
-		}
-		const Int128 edgeSquared = dot(edge, edge);
-		if (along >= edgeSquared) {
-			const Vec2i64 toToPoint = point - to;
-			return floorSqrtSquared(dot(toToPoint, toToPoint));
-		}
-		return floorSqrtRational(cross(edge, fromToPoint), edgeSquared);
-	}
-
-	// floor(|offset|) < bound, decided on squares: no root is taken.
-	inline bool lengthBelow(const Vec2i64& offset, std::int64_t bound) {
-		return dot(offset, offset) < Int128::product(bound, bound);
-	}
-
-	// floor(distance from `point` to the line through `from` and `to`) < bound, on squares:
-	// cross^2 < bound^2 * |edge|^2.
-	inline bool lineDistanceBelow(const Vec2i64& point, const Vec2i64& from, const Vec2i64& to, std::int64_t bound) {
-		const Vec2i64 edge = to - from;
-		return Int128::compareSquareToProduct(cross(edge, point - from), Int128::product(bound, bound), dot(edge, edge)) < 0;
-	}
-
-	// floor(distance from `point` to the segment [from, to]) < bound, on squares: the nearer end's
-	// distance when the foot of the perpendicular lies off the segment, else the line's.
-	inline bool segmentDistanceBelow(const Vec2i64& point, const Vec2i64& from, const Vec2i64& to, std::int64_t bound) {
-		if (dot(point - from, to - from).sign() <= 0) {
-			return lengthBelow(point - from, bound);
-		}
-		if (dot(point - to, from - to).sign() <= 0) {
-			return lengthBelow(point - to, bound);
-		}
-		return lineDistanceBelow(point, from, to, bound);
-	}
-
-	inline std::int64_t floorLength(const Vec2i64& offset) {
-		return floorSqrtSquared(dot(offset, offset));
-	}
-
-	// The view a width at vertex `apex` is measured in. On a mesh with a period every read is
-	// relative to the apex (nav-mesh-variable-resolution.md 4.13). The arithmetic is exact, so a
-	// plane needs no shift.
-	inline NavView readFrom(const NavView& view, std::uint32_t apex) {
-		return view.periodMm != 0 ? view.from(view.vertices[apex]) : view;
-	}
-
-	// Demyen Algorithm 2: SearchWidth. Walk across non-obstacle edges from apex C, bounded above
-	// by the closest obstacle found so far (`bound`, a floored mm distance), returning the
-	// tightened bound. `ti`/`e` is the edge being entered. The visit marks only guard against a
-	// non-Delaunay sliver: Demyen proves (Thm 4.3.4/4.3.6) a CDT width search never revisits a
-	// triangle, and an already-visited triangle was fully explored from this apex, so no obstacle
-	// is dropped.
-	template <typename View, typename Blocked, typename FirstVisit, typename Point>
-	Width searchWidth(
-		const View&	 view,
-		Blocked&	 blocked,
-		FirstVisit&	 firstVisit,
-		const Point& apexPoint,
-		std::int32_t   ti,
-		int			   e,
-		Width		   bound
-	) {
-		const NavTriangle& tri = view.triangle(ti);
-		const auto		   from = view.vertex(tri.v[static_cast<std::size_t>(e)]);
-		const auto		   to = view.vertex(tri.v[static_cast<std::size_t>((e + 1) % 3)]);
-
-		// Prune: if the foot of the perpendicular from the apex to the edge's line is off the edge,
-		// nothing across this edge is in the wedge (Demyen Fig. 4.13-4.14) but the nearer end,
-		// which bounds the width when it ends an obstacle edge.
-		const bool atFrom = obtuseAt(apexPoint, from, to);
-		if (atFrom || obtuseAt(apexPoint, to, from)) {
-			const std::uint32_t nearEnd = tri.v[static_cast<std::size_t>(atFrom ? e : (e + 1) % 3)];
-			const auto			nearPoint = view.vertex(nearEnd);
-			if (lengthBelow(nearPoint - apexPoint, bound.mm)) {
-				if (const std::int32_t face = obstacleFaceAtVertex(view, blocked, ti, nearEnd); face != kNoFace) {
-					return {floorLength(nearPoint - apexPoint), face};
-				}
-			}
-			return bound;
-		}
-		// The foot is on the segment here, so its distance is the line distance.
-		if (!lineDistanceBelow(apexPoint, from, to, bound.mm)) {
-			return bound;
-		}
-		if (const std::int32_t face = obstacleFaceOfEdge(view, blocked, ti, e); face != kNoFace) {
-			return {floorDistancePointToSegment(apexPoint, from, to), face};
-		}
-		const std::int32_t neighbor = tri.neighbor[static_cast<std::size_t>(e)];
-		if (neighbor < 0) {
-			return bound; // a blocked face's mesh-boundary edge: impassable on both sides
-		}
-		if (!firstVisit(neighbor)) {
-			return bound;
-		}
-		const NavTriangle& opposite = view.triangle(neighbor);
-		int				   back = -1;
-		for (int k = 0; k < 3; ++k) {
-			if (opposite.neighbor[static_cast<std::size_t>(k)] == ti) {
-				back = k;
-				break;
-			}
-		}
-		if (back < 0) {
-			return bound; // adjacency inconsistency; bail safely
-		}
-		Width out = bound;
-		out = searchWidth(view, blocked, firstVisit, apexPoint, neighbor, (back + 1) % 3, out);
-		out = searchWidth(view, blocked, firstVisit, apexPoint, neighbor, (back + 2) % 3, out);
-		return out;
-	}
-
-	// The rest of widthAt: what lies across the edge opposite the apex, `width` being what the
-	// triangle's own corners allow.
-	template <typename Blocked, typename FirstVisit>
-	Width acrossBase(const NavView& view, Blocked& blocked, FirstVisit& firstVisit, std::int32_t ti, int apex, Width width) {
-		const NavTriangle& tri			= view.triangle(ti);
-		const int		   oppositeEdge = (apex + 1) % 3;
-		const Vec2i64	   apexPoint	= view.vertex(tri.v[static_cast<std::size_t>(apex)]);
-		const Vec2i64	   baseStart	= view.vertex(tri.v[static_cast<std::size_t>(oppositeEdge)]);
-		const Vec2i64	   baseEnd		= view.vertex(tri.v[static_cast<std::size_t>((apex + 2) % 3)]);
-		// An obtuse base angle: the nearer base vertex is the closest obstacle in the wedge, and
-		// crossing the opposite edge would leave it.
-		if (obtuseAt(apexPoint, baseStart, baseEnd) || obtuseAt(apexPoint, baseEnd, baseStart)) {
-			return width;
-		}
-		if (lineDistanceBelow(apexPoint, baseStart, baseEnd, width.mm)) {
-			if (const std::int32_t face = obstacleFaceOfEdge(view, blocked, ti, oppositeEdge); face != kNoFace) {
-				return {floorDistancePointToSegment(apexPoint, baseStart, baseEnd), face};
-			}
-		}
-		firstVisit(ti);
-		return searchWidth(view, blocked, firstVisit, apexPoint, ti, oppositeEdge, width);
-	}
 
 	// Demyen Algorithm 3, CalculateWidth, for the edge pair meeting at apex v[apex]: edges apex
 	// (C, A) and (apex+2)%3 (B, C), opposite edge (apex+1)%3 (A, B), with C apexPoint, A baseStart
@@ -442,7 +241,7 @@ namespace geometry::nav::corridor {
 	template <typename View>
 	inline constexpr bool kFindsNearest = false;
 
-	// The stored widths of one apex (corridorWidthMm). `search` marks as many triangles as the mesh
+	// The stored widths of one apex. `search` marks as many triangles as the mesh
 	// has slots.
 	template <typename View>
 	CorridorWidths storedWidths(const View& view, WidthSearch& search, std::int32_t ti, int apex, std::int64_t maxClearanceMm) {

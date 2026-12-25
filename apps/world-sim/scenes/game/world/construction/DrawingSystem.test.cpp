@@ -23,9 +23,8 @@
 #include <construction/SeamClosure.h>
 #include <construction/SnapEngine.h>
 #include <construction/WallHostInvariant.test.h>
+#include <nav/FlatNavMesh.h>
 #include <nav/NavInputBuilder.h>
-#include <nav/NavMesh.h>
-#include <nav/PathQuery.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/NearPlaces.test.h>
 #include <ecs/PlaceRounding.test.h>

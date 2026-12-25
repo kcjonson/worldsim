@@ -113,7 +113,6 @@ class PlateSim {
     uint32_t mergeCount() const { return mergeCount_; }
     uint32_t riftCount() const { return riftCount_; }
     uint32_t accretionCount() const { return accretionCount_; }
-    uint32_t crustSpeckRevertedThisStep() const { return crustSpeckRevertedThisStep_; }
 
   private:
     // --- init helpers ---
@@ -164,8 +163,6 @@ class PlateSim {
     static void quatFromAxisAngle(const Vec3d& axis, double angle, double q[4]);
     static void quatMul(const double a[4], const double b[4], double out[4]);
     static Vec3d quatRotate(const double q[4], const Vec3d& v);
-
-    const Vec3d& baselineCenter(TileId cell) const { return centers_[cell]; }
 
     std::shared_ptr<const SphereGrid> grid_;
     std::vector<Vec3d> centers_; // cached tile centers (baseline frame, constant)
@@ -244,7 +241,6 @@ class PlateSim {
     uint32_t mergeCount_{0};
     uint32_t riftCount_{0};
     uint32_t accretionCount_{0};
-    uint32_t crustSpeckRevertedThisStep_{0}; // M-T3.5: cells reverted by absorbCrustSpeckle last step
 
     // Scratch reused across steps to avoid per-step allocation.
     std::vector<int32_t> ringScratch_; // BFS ring distance buffer (per world cell)

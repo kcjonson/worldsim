@@ -477,7 +477,7 @@ TEST(ChunkPicture, isWhatTheGroundAnswers) {
 		const double					  radius = country.chunks.mesh().rows().radiusMeters();
 		const auto						  frame = country.chunks.frame(picture.name);
 		const world::globe::GroundAnswers answers(
-			country.chunks, country.ground(country.middle), world::defaultSurfaceFieldParams(country.planet.world().params.seed)
+			country.chunks, country.ground(country.middle), world::defaultSurfaceFieldParams()
 		);
 		const world::globe::Groves groves(radius, country.planet.world().params.seed);
 		std::map<int, int>		   grounds;
@@ -542,7 +542,7 @@ TEST(ChunkPicture, noLineOfSandRunsThroughMud) {
 		const ShorePicture&				  shore = picture.shore;
 		const auto						  frame = country.chunks.frame(picture.name);
 		const world::globe::GroundAnswers answers(
-			country.chunks, country.ground(country.middle), world::defaultSurfaceFieldParams(country.planet.world().params.seed)
+			country.chunks, country.ground(country.middle), world::defaultSurfaceFieldParams()
 		);
 		int muddy = 0;
 		int lined = 0;

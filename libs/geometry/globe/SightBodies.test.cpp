@@ -235,7 +235,7 @@ TEST(SightBodies, SeesWhatNothingStandsInFrontOf) {
 	);
 }
 
-// The cases GeometryIndex.test.cpp has for where the faces that look away are needed.
+// Where the faces that look away are needed.
 TEST(SightBodies, KeepsBackFacesWhereTheyCount) {
 	struct Case {
 		Walls		 walls;
@@ -403,7 +403,7 @@ TEST(SightBodies, ComeAndGo) {
 	EXPECT_TRUE(bodies.within(ground, kSight).empty());
 }
 
-// What a colony of houses costs a look: a flat look reads every wall there is, GeometryIndex keeping them in a list.
+// What a colony of houses costs a look: the walls near it, not every wall there is.
 TEST(SightBodies, ReadsWhatIsNear) {
 	std::mt19937_64 random(3);
 	const Site&		site = sites()[5];

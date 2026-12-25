@@ -362,13 +362,6 @@ namespace geometry {
 	// In place.
 	void simplifyRing(Ring& ring, std::int64_t epsilonMm);
 
-	// The same pass with pinned vertices (terrain-polygons D6, border pins): a
-	// vertex whose mask entry is nonzero is never removed, and the mask shrinks in
-	// step with the ring. Each run between consecutive pins is simplified on its
-	// own, so its result depends only on the run, not on the ring's start vertex.
-	// With no pins it is exactly the unpinned pass.
-	void simplifyRing(Ring& ring, std::int64_t epsilonMm, std::vector<std::uint8_t>& pinned);
-
 	constexpr double	   kDefaultMiterLimit	 = 4.0;
 	constexpr std::int64_t kDefaultSimplifyEpsMm = 1;
 

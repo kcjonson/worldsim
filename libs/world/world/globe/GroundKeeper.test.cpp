@@ -72,7 +72,7 @@ namespace {
 						const MeshWindow points = chunks->window(name);
 						return ChunkGround{.name = name, .points = points, .amounts = {}, .biomes = {points, points, {world::Biome::Ocean}}};
 					},
-									.field = world::defaultSurfaceFieldParams(1),
+									.field = world::defaultSurfaceFieldParams(),
 									.workers = 1}
 		   };
 

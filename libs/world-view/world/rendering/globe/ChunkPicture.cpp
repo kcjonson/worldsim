@@ -167,7 +167,7 @@ namespace worldview::globe {
 						static_cast<float>(static_cast<double>(run.points) / (2.0 * std::numbers::pi))
 					};
 				}
-				// A row's ends go on to the sheet's.
+				// A row's ends go on to the picture's.
 				const auto		   from = nearest.begin() + static_cast<std::ptrdiff_t>(run.offset);
 				const auto		   to = out.points.begin() + static_cast<std::ptrdiff_t>(i) * out.pointsSize.x;
 				const std::int64_t before = middleColumn - lines[i].middle;
@@ -334,7 +334,7 @@ namespace worldview::globe {
 			return static_cast<std::uint8_t>(std::clamp(share, 0.0F, 1.0F) * 255.0F + 0.49999997F);
 		}
 
-		// Today's GroundMacro and forest floor, their noises read from the globe instead of a sheet.
+		// The large-scale colour and the forest floor.
 		std::vector<glm::u8vec4> tintsOver(const ChunkPictureArgs& args, const geometry::globe::Frame& frame, const FlatSquares& squares) {
 			namespace groves = world::globe;
 			const double radius = args.chunks.mesh().rows().radiusMeters();

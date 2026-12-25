@@ -1,6 +1,5 @@
 add_library(worldgen
     worldgen/grid/SphereGrid.cpp
-    worldgen/grid/WrappedLattice.cpp
     worldgen/data/PlanetParams.cpp
     worldgen/pipeline/PlanetGenerator.cpp
     worldgen/stages/TectonicHistoryStage.cpp

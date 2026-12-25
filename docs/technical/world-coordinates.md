@@ -1,6 +1,6 @@
 # World coordinates: flat ground on a round planet
 
-**Status:** approved by Kevin, 2026-12-23, with its budget (section 13.1). Nothing in sections 2 to 8 is built in the game. Section 9 is built.
+**Status:** approved by Kevin, 2026-12-23, with its budget (section 13.1). Sections 2 to 10 are built, on the branch `round-planet`, and the flat map is deleted. Still to do before it merges: the budget (section 13.1) and the memory table (section 9.4) measured on it. Where a section says "today" beside a number, it means the flat map the numbers were taken against.
 
 **Companions:** [Terrain Polygons Architecture](./organic-terrain/terrain-polygons-architecture.md), [Nav Mesh: One Mesh, Variable Resolution](./nav-mesh-variable-resolution.md), [Building & Construction Architecture](./building-construction-architecture.md), [Player Visibility](./player-visibility.md), [Wall look](../design/game-systems/world/wall-look.md), [Landing Sites](./landing-sites.md), [Chunk Management System](./chunk-management-system.md), [3D to 2D Sampling](./3d-to-2d-sampling.md)
 
@@ -66,7 +66,7 @@ A chunk is a band of rows and a share of the way round.
 - A chunk can have more than one neighbour along an edge. Three chunks can meet at a corner, and several meet at a pole.
 - A chunk's name is its band and its number in that band. The numbering starts at longitude 0, which nothing in play can see.
 
-Today a chunk is a square of 512 by 512 tiles, held in a fixed-size array (`libs/world/world/chunk/Chunk.h`), and has eight neighbours except in the world's last rows. Both assumptions go.
+`GroundChunks` (`libs/world/world/globe/`) cuts the planet into chunks, and `WorldGrid::chunksNear` gives those near a place.
 
 ### 2.3 Smooth amounts, not tiles
 
@@ -80,7 +80,7 @@ A shore should curve like a shore, with no stair steps and no sign of the rows u
 - An amount is a function of the place alone. Two chunks work out the same value for a shared point.
 - Noise is worked out on rows counted from the equator, each cut into a whole number of cells round the planet. Each point of the rows has a slope that fades out evenly all round it, so a patch of ground has a smooth, rounded edge whichever way the rows run. A finer wave over the first gave patches points, so a field is one wave. Waves of 50 m or more are sampled every 8 m and blended, and moisture's 22 m one every 2 m. Shorter ones lose their peaks that way, which left rare patches on every other row, so they are read at every point. A chunk takes about a million samples on dry land, and up to 2.3 million where small tiles put several biomes in one chunk.
 
-Today the game goes the other way. Tiles say water or not, and the shore is rebuilt from a blurred copy of those tiles (`TerrainPolygonBuilder.h`, `isBiomeWater`). Land edges do the same with each tile's surface (`SurfaceField.h`).
+`ChunkGround` makes a chunk's mesh and amounts, and `GroundAnswers` answers for a place in it.
 
 **What the player notices:** land edges look a little different. Kevin approved them on a prototype page ("Lgtm").
 
@@ -92,17 +92,17 @@ A traced line is smoothed and thinned, and water is first cut where its lines cr
 - **The patches are cut once** (section 6). Counting patches in and out across the lines says which side is water.
 - **Then the shore is thinned.** A corner may go when no other corner, a border's included, lies in the triangle it makes with its two neighbours. Lines don't cross, so one that crossed the new line would need a corner there, and nothing can cross afterwards. Neighbours never go in the same round, and a number worked out from the place picks which goes first. Corners on a border always stay.
 - **How far a chunk looks.** For its own shores, the sea's included, 8 mm. For the shores past its border, 20 m and 8 mm further than it wants them.
-- Shores are thinned to 1 cm. The game thins to 10 cm today (`kRingSimplifyEpsMm`), and short straight pieces show close up. Step 5 of section 13 times 1 cm on whole chunks, and may raise it.
-- For land edges, a chunk reads 11 m past its border (20 m today, `kApronTiles`), and thins only its own part, to 1.5 cm. Where an edge leaves the chunk its line ends, and ends always stay. Both chunks get that corner from the same amounts, within centimetres of the border.
+- Shores are thinned to 1 cm. The flat map thinned to 10 cm, and short straight pieces show close up. Step 5 of section 13 times 1 cm on whole chunks, and may raise it.
+- For land edges, a chunk reads 11 m past its border (20 m on the flat map), and thins only its own part, to 1.5 cm. Where an edge leaves the chunk its line ends, and ends always stay. Both chunks get that corner from the same amounts, within centimetres of the border.
 
 ### 2.5 What the ground is drawn from
 
-Everything the ground's shader reads is a square lattice fitted to a square chunk today. All of it changes to something tied to the place on the globe, never to the chunk:
+Everything the ground's shader read was a square lattice fitted to a square chunk. All of it is now tied to the place on the globe, never to the chunk:
 
 - The hex cells that mix the ground textures ([Ground Textures](./ground-textures.md)). They sit on an icosahedral lattice. Tied to the chunk, the pattern breaks at a border.
-- `RenderTiles.h`, which says what each tile paints. Each mesh point's two nearest grounds, and how far it is into the first, take its place.
-- `GroundMacro`, the large-scale colour.
-- `TerrainDistanceField`, the distance to shore.
+- What each spot paints: each mesh point's two nearest grounds, and how far it is into the first (`ChunkPicture`).
+- The large-scale colour (`ChunkPicture`).
+- The distance to shore (`ShorePicture`).
 
 To find an edge, the shader reads a table of the chunk's rows, as floats can't hold a place.
 
@@ -147,8 +147,6 @@ This is only how the numbers are rounded. The ground isn't laid out on a cube, n
 - **A mover carries what rounding left out** from one step to the next. A step is about 33 mm, so without it a colonist walks up to 2% too fast or too slow depending on which way he heads.
 - Height is not part of a place. The game is flat.
 
-Today a place is two numbers of nanometres on a flat map (`WorldPoint.h`).
-
 **What the player notices:** nothing, which is the point. A wall on the far side of the planet goes up like one at the landing.
 
 ### 3.1 Straight, left, and right
@@ -187,8 +185,6 @@ A frame is a flat patch that touches the globe at one place. Measuring happens t
 - The simulation picks its frames from the simulation, never from the camera.
 - A frame has its own axes. A direction (a push, a facing, an item's turn) belongs to a frame, and is turned when it moves to another.
 - North is undefined only at the exact pole, where the rock is, so a mover always has one.
-
-Today a frame reaches 537 km from its anchor (`WorldGrid.h`, `frameReachNanometers`), and one structure may span nearly that (`StructureFrame.h`). Neither limit survives.
 
 One structure may reach 2 km from its frame's origin. Out there on the smallest planet its own numbers are 1 mm too long in 100 m, and it grows with the square of the distance: 25 mm at 10 km. A foundation that would take its building farther is refused as it is drawn.
 
@@ -246,9 +242,9 @@ Step 6 (section 13) then proved, by tests, a mesh that grows chunk by chunk and 
 
 **Proof of sight:** the flat visibility tests run again on places at 0, 60, 80, and 90 degrees on 0.1 and 1 Earth. 855,000 targets round random houses and trunks were seen or hidden exactly as the line on the ground says, leaving out lines within 5 mm of a corner, and no look got through a join. In 4,796 looks round random buildings, none differed from flat by more than 0.1 m² that was also over 1.5 times what moving the walls 1 mm does (the largest, past a corner beside the eye, 19 m² of 1,417). The seen area of 200 such places differed by 1.4 m² at most, and is the same mesh in any order.
 
-**Not proven:** speed. By count, a look among 64 houses compares 232 edges of 2,992, where the flat index goes through all of them. Round random turned buildings the seen area has 2,439 triangles where the flat one has 8,620, and gives 18,027 edges to its looks where the flat one gives 74,569. 2,000 looks from the same few spots, give or take 3 mm, leave it no farther from what was seen than flat ground's 50 mm, and with no more corners than the first few hundred did. A disc all on the ground, 1 to 40 km in radius, takes 1.05 to 1.7 times the flat record's boxes: 1.7 to 2.6 million at 40 km. Adding a look cuts again only the drawn edges that come near one of its own, and each keeps what it runs through further off, so looks that pile up in one place don't make a patch cost more: about the same at 200 looks as at 50. A look's own edges aren't cut at all more than 24 mm inside ground already seen. `SeenRecord.bench.cpp` (`BM_SeenLooks`) and `Visibility.bench.cpp` put both beside the flat ones on one building, and `BM_SeenTownWalk` on a walk of 60 looks down a street of eight houses. That walk takes 1.16 times as long as on flat ground, 7.6 ms a look against 6.6. New edges are cut into those already there without cutting them again, and seen ground forgets an edge once ground is seen on both sides of it. What is seen stays within 2 mm of a plain union of the looks. Whether an outline is all seen is read from the edge of the seen ground near it and the looks still waiting there, with no mesh made, so it costs no more as looks pile up. In that answer a gap less than 3 mm wide counts as seen, and so does a strip of 4 mm along the outline.
+**Not proven:** speed. By count, a look among 64 houses compares 232 edges of 2,992, where the flat index goes through all of them. Round random turned buildings the seen area has 2,439 triangles where the flat one has 8,620, and gives 18,027 edges to its looks where the flat one gives 74,569. 2,000 looks from the same few spots, give or take 3 mm, leave it no farther from what was seen than flat ground's 50 mm, and with no more corners than the first few hundred did. A disc all on the ground, 1 to 40 km in radius, takes 1.05 to 1.7 times the flat record's boxes: 1.7 to 2.6 million at 40 km. Adding a look cuts again only the drawn edges that come near one of its own, and each keeps what it runs through further off, so looks that pile up in one place don't make a patch cost more: about the same at 200 looks as at 50. A look's own edges aren't cut at all more than 24 mm inside ground already seen. `Visibility.bench.cpp` puts a look on places beside the flat one on one building. The seen area was timed beside the flat record by benches gone since with it, and a walk of 60 looks down a street of eight houses took 1.16 times as long as on flat ground, 7.6 ms a look against 6.6. New edges are cut into those already there without cutting them again, and seen ground forgets an edge once ground is seen on both sides of it. What is seen stays within 2 mm of a plain union of the looks. Whether an outline is all seen is read from the edge of the seen ground near it and the looks still waiting there, with no mesh made, so it costs no more as looks pile up. In that answer a gap less than 3 mm wide counts as seen, and so does a strip of 4 mm along the outline.
 
-**What changes.** In `libs/geometry`: `core/Vec2i64.h`, `core/Period.h` (deleted), `predicates/Predicates.cpp`, `triangulation/ConstrainedDelaunay.cpp`, `arrangement/Arrangement.cpp`, `visibility/`, and in `nav/` `PatchableMesh.cpp`, `NavMesh.cpp`, `CorridorWidth.h`, and `PathQuery.cpp`, whose search moves to `PathSearch.h` for both kinds of point. In the game: `WorldPoint`, `libs/sim/nav/NavCoords.h`, `libs/sim/vision/SightPoints.h`, `NavigationSystem.cpp`, and `MovementSystem.cpp`.
+**What changed.** In `libs/geometry`: `core/Vec2i64.h`, `core/Period.h` (deleted), `predicates/Predicates.cpp`, `triangulation/ConstrainedDelaunay.cpp`, `arrangement/Arrangement.cpp`, `visibility/`, and in `nav/` the flat patched mesh (gone since), `NavMesh.cpp`, `CorridorWidth.h`, and `PathQuery.cpp`, whose search moves to `PathSearch.h` for both kinds of point. In the game: `WorldPoint`, `libs/sim/nav/NavCoords.h`, `libs/sim/vision/SightPoints.h`, `NavigationSystem.cpp`, and `MovementSystem.cpp`.
 
 ## 7. The view
 
@@ -272,11 +268,11 @@ For each kilometre panned on an Earth-size planet that is 0.016 degrees at 60 de
 
 Walls, trees, and people are drawn standing up the screen. Their faces, light, shadows, and front-to-back order all follow the screen ([Wall look](../design/game-systems/world/wall-look.md)). They must stay right in a view that has turned.
 
-This code assumes no turn:
+This code follows the turn:
 
 - `WorldCamera` (`libs/world/world/camera/`): screen to ground and back, panning, and the visible area.
 - `RenderFrame` and `WorldDepthSort` (`libs/assets/assets/placement/`). The sort orders things by the ground's y.
-- `ChunkRenderer`, which clips each chunk to an upright box, and `BakedChunkRenderer` and `VisibilityCoverRenderer` (`libs/world-view/world/rendering/`).
+- `GlobeGroundRenderer`, `BakedChunkRenderer`, and `VisibilityCoverRenderer` (`libs/world-view/world/rendering/`).
 - Box selection (`apps/world-sim/scenes/game/world/selection/SelectionSystem.cpp`).
 
 The cedar renderer main uses can already turn the camera, and keep baked plants upright under it.
@@ -294,14 +290,14 @@ What stays true of the renderer: it is handed small numbers. Each frame is drawn
 
 ### 7.4 Panels that show a place
 
-These assume a flat map today. All of them take the shortest line on the ground: its length, and the way it sets off, measured against north where it starts.
+All of these take the shortest line on the ground: its length, and the way it sets off, measured against north where it starts.
 
 - **The region minimap** (`RegionMinimapPanel`) stays a flat picture 256 m wide round the crash site, with north up at the middle of the panel. The camera's view on it is a four-cornered outline, because the view may be turned against the panel. A colonist outside it gets an arrow at the edge, along the shortest line to him.
 - **A place in words** (`RelativePlaceText`, in the task list and the memory tab) says how far and which way: "13 m NE", to eight compass points. "12 m E, 4 m N" stops meaning anything far away or near a pole.
 - **The debug overlay and log lines** (`DebugOverlay`, `PointText.h`) print the chunk's band and number in place of its column and row. Dev views follow section 10.4.
-- **Badges and dragged boxes.** Order badges merge in cells of the flat map (`BadgeClusters`), and these become cells tied to the place. An order box (`OrderTool`) is square to north where the drag began.
+- **Badges and dragged boxes.** Order badges merge in cells tied to the place (`BadgeClusters`). An order box (`OrderTool`) is square to north where the drag began.
 
-The world creator's globe already works from latitude and longitude, and the day dial from the sun at a place. The globe gains one thing, the no-landing ground (section 8.2).
+The world creator's globe already works from latitude and longitude, and the day dial from the sun at a place. The globe also shows the no-landing ground (section 8.2).
 
 ## 8. World features and the poles
 
@@ -310,9 +306,9 @@ The world creator's globe already works from latitude and longitude, and the day
 - No feature knows a pole exists. Rivers, ponds, woods, and plant density are laid out in true metres on the globe.
 - A river 20 m wide is 20 m wide everywhere. A wood has as many trees to the hectare at 70 degrees as at 10.
 - What a chunk holds is a function of the planet and the seed. It never depends on which neighbours are loaded. Each candidate tree has its own random draws, so removing one moves no other. A rule that reaches over a border is tested against what the neighbour would try to place, which the chunk works out for itself. This is built today; the border strips have to take any number of neighbours.
-- **Herds.** They are laid today in squares of 128 m, four by four in a square chunk (`WildAnimals.cpp`). Instead a chunk is cut into four strips of 128 rows, and each strip into whole pieces about 128 m wide. Each piece draws its own herd, and the chance goes by its area, so there are as many animals to the hectare everywhere. The callers' step of section 13 does it. No animals live in the world for now, at the owner's word (2026-12-25); when they come back, only those in the visible area are fully simulated.
+- **Herds.** A chunk is cut (`WildAnimals.cpp`) into four strips of 128 rows, and each strip into whole pieces about 128 m wide. Each piece draws its own herd, and the chance goes by its area, so there are as many animals to the hectare everywhere. No animals live in the world for now, at the owner's word (2026-12-25); when they come back, only those in the visible area are fully simulated.
 
-Today rivers and ponds are laid out on the flat map (`RiverNetwork2D.h`, `PondNetwork2D.h`), and noise reads lattices fitted to its width (`Lattice.h`).
+Rivers and ponds are laid out by `PlanetWater` (`libs/worldgen/worldgen/globe/`), and noise reads `RowLattice`, `CoarseLattice`, and `GlobeLattice` (`libs/world/world/globe/`).
 
 ### 8.2 Only at the pole
 
@@ -321,13 +317,11 @@ Today rivers and ponds are laid out on the flat map (`RiverNetwork2D.h`, `PondNe
 - **Water.** If the pole is sea or a lake, the rock stands up out of it. No river runs through the exact pole. In open sea the ground round the pole stays unexplored, so the player never sees the rock unless someone gets close enough to. Nobody can today, because colonists don't cross deep water. An aircraft might one day.
 - **The unbuildable ground.** It is everything within 50 km of a pole, measured along the ground. The tools refuse there as they refuse water, with "the ground is unbuildable". Floors, walls, furniture, and fields are all refused. (Agreed) Anything the world makes that looks built stays out of it too.
 - **Walking there.** Colonists can walk anywhere in the unbuildable ground, up to the rock, and can drop things. (Agreed) A crate can be put down there like anything else a colonist carries. Setting it up is refused.
-- **Landing there.** The player can't. (Agreed) The globe shows the no-landing ground round each pole before the player clicks, so a refusal is no surprise. This takes the place of today's refusal near 60 degrees, which goes with the edge there (section 13, steps 15 and 16). It is a bigger share of a small planet: 50 km is 4.5 degrees on the smallest, and under half a degree on Earth.
+- **Landing there.** The player can't. (Agreed) The globe shows the no-landing ground round each pole before the player clicks, so a refusal is no surprise. It is a bigger share of a small planet: 50 km is 4.5 degrees on the smallest, and under half a degree on Earth.
 
 **What the player notices:** a colonist beside the pole walks round it in a few steps, and the picture shows exactly that.
 
 ## 9. What holds a chunk
-
-This section is built and stays, except that "neighbours" and "chunks under a box" come to mean what section 2.2 says.
 
 A chunk is made, loaded, and simulated while anything holds it. It unloads when nothing does.
 
@@ -353,7 +347,7 @@ A chunk is made, loaded, and simulated while anything holds it. It unloads when 
 
 ### 9.2 What a hold keeps
 
-- A hold keeps what the simulation reads: tiles, shorelines, render tiles, and everything placed. What is only drawn (baked meshes, textures, groundcover, the ground's large-scale colour, distance to shore) is made when the camera arrives and dropped when it leaves its trail.
+- A hold keeps what the simulation reads: the ground's mesh and amounts, shorelines, and everything placed. What is only drawn (baked meshes, textures, groundcover, the ground's picture) is made when the camera arrives and dropped when it leaves its trail.
 - What play has changed in a chunk outlives its unloading, and is put back when it loads. What a colony adds never unloads.
 
 ### 9.3 Loading
@@ -366,7 +360,7 @@ A chunk is made, loaded, and simulated while anything holds it. It unloads when 
 
 ### 9.4 What it costs
 
-Memory for each held chunk with no camera on it, in MB. Medians of five, on Quick Start, in today's square chunks.
+**To be measured again on the round planet.** The table is the flat map's: memory for each held chunk with no camera on it, in MB, medians of five on Quick Start, in its square chunks.
 
 | Chunk | Things placed | Held | Of the process |
 |---|---|---|---|
@@ -375,9 +369,9 @@ Memory for each held chunk with no camera on it, in MB. Medians of five, on Quic
 | Grassland | 148,589 | 22.39 | 27.9 |
 | Desert | 4,374 | 3.17 | 3.8 |
 
-Every one has 2.51 MB of ground in it. The switch in section 13 changes that part, so the table is measured again in step 17.
+Every one has 2.51 MB of ground in it, and that is the part the round planet changed (section 2.6).
 
-A colonist holds up to four chunks today. Twenty places with colonists are 80 chunks, less than one camera's trail. Two hundred are 800, which is 2.5 to 18 GB and doesn't fit. There is no limit on how many places a colony keeps; managing the memory is later work.
+A colonist holds up to four chunks. Twenty places with colonists are 80 chunks, less than one camera's trail. Two hundred are 800, which is 2.5 to 18 GB and doesn't fit. There is no limit on how many places a colony keeps; managing the memory is later work.
 
 The nav mesh takes 435 to 490 MB for each square kilometre of forest. A colonist adds an estimated 40 to 45 MB for each kilometre walked through it, and about 1 MB in open ground.
 
@@ -450,7 +444,7 @@ A place only means something with its planet's radius. The radius and the row an
 
 **What the proof measured.** At 2 m a second, a 628 m lap takes 5 min 14 s, at 60 degrees and 100 m from the pole alike. Today's map makes the lap at the pole 28,312 km long, and the one at 60 degrees 889 m.
 
-The "anywhere" test exists today as the translation gate (`GameTranslationGate.test.cpp` and its neighbours). It moves a scenario by whole chunks and asks for identical bits. On a globe no two spots lay out quite the same, so it changes:
+The "anywhere" test on the flat map moved a scenario by whole chunks and asked for identical bits (the `TranslationGate` tests). On a globe no two spots lay out quite the same, so it asks:
 
 - Inside a structure's own numbers, still identical.
 - Positions of movers, equal within a small tolerance. A choice that sits right on a threshold may fall a tick apart.
@@ -467,6 +461,8 @@ The "anywhere" test exists today as the translation gate (`GameTranslationGate.t
 ## 13. Order of work
 
 Kevin, 2026-12-22: "You can break main if it's the fastest path forward. Things do not need to look the same at all, so long as they don't look worse." So no step carries the old map along.
+
+Steps 1 to 16 are built, and step 17 is under way. They are kept as they were written, so "today" in them is the flat map.
 
 **First, what could still sink it** (steps 1 to 8), ending with a colonist walking round a pole in a test scene. **Then the lanes, side by side** (steps 9 to 14), each building its final form. **Then one switch** (steps 15 to 17) on a shared branch, `round-planet`. Kevin looks as soon as the game runs, before it is tidied.
 
@@ -681,8 +677,8 @@ The branch opens when steps 9 to 14 are on main and no stop rule has fired.
 
 ### 13.7 What doesn't work, and when
 
-- **Main** works throughout. The new code sits beside the old, with its tests.
-- **`round-planet`** doesn't build in the first part of step 15. After that the game runs, but some suites and scenarios fail until step 17, and the poles have no rules until step 16.
+- **Main** stays on the flat map until the branch merges. It holds the new code of steps 1 to 14 beside the old, with its tests.
+- **`round-planet`** has the whole game on the round planet, with its suites. Its scenarios and its budget are step 17's.
 
 If a stop rule fires, the unused code goes, unless the answer Kevin picks still needs it. Perf checks follow the rules in [Testing](../testing/README.md).
 
@@ -694,10 +690,9 @@ If a stop rule fires, the unused code goes, unless the answer Kevin picks still 
 
 A stop rule that fires, or a look that may be worse, goes to Kevin too.
 
-**For the build to answer**
+**For the last measuring to answer**
 
-- What the new ground costs to make, to hold on the graphics card, and to draw. Step 5.
-- Whether nav and sight on places are fast enough. Steps 6 and 14.
+- Whether the finished game meets the budget, and what a held chunk costs (sections 13.1 and 9.4). Step 17.
 
 ## 15. Historical addendum
 
@@ -725,7 +720,7 @@ Those with a quote are in his words. The rest are short forms.
 
 Number 11 was a question, whether a 100 by 100 box draws the same everywhere. It keeps its size and shape, and near a pole it turns on the screen as the view does (section 7.1).
 
-Ruling 28, "Keep 45 for now", ends with the map (section 13, step 15). Rulings 9, 14, 27, 29, and 43 were about the old layout. Ruling 42's north always up stays; its slowed turn near the pole doesn't. Build choices 19, 21, 34, 36, 39, and 40 still hold, in sections 5.1, 8.1, 9, and 10.4.
+Ruling 28, "Keep 45 for now", ended with the map (section 13, step 15). Rulings 9, 14, 27, 29, and 43 were about the old layout. Ruling 42's north always up stays; its slowed turn near the pole doesn't. Build choices 19, 21, 34, 36, 39, and 40 still hold, in sections 5.1, 8.1, 9, and 10.4.
 
 ### 15.2 Old section numbers
 
@@ -734,4 +729,4 @@ Old number first, then where it is now.
 - 1 is 1, but its rule 11, square chunks, is replaced by 2.2. 2.5 is 2.2, 2.6 is 5, and 2.7 and 2.8 are 2.4.
 - 3 and 3.1 are 3 and 3.2. 4 is 4. 5 is 5.1. 6 to 6.2 and 13.1 are 6. 7 and 7.1 are 7. 8 is 8.1. 9 is 9.
 - 9.1 is 10.1. 10 is 10.4, and 12 for the tests. 11 is 10.2 and 10.3. 12 is 11. Decisions is 15.1.
-- 2 and 2.1 to 2.4 are gone, and the built map goes in section 13, step 15. The old 13 is gone too: its steps 1 to 18 are built, and 19 is replaced by section 13.
+- 2 and 2.1 to 2.4 are gone, and the flat map went in section 13, step 15. The old 13 is gone too: its steps 1 to 18 are built, and 19 is replaced by section 13.

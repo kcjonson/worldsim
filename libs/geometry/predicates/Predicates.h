@@ -122,8 +122,7 @@ namespace geometry {
 
 	// Closest point to p on the part [t0, t1] of segment [a, b]. Differences of
 	// integer mm are exact in double, so the result is a pure function of the
-	// inputs (terrain-polygons D14). Inline: the terrain distance bake calls it
-	// millions of times per chunk. `p` may be off the mm lattice (a mover's
+	// inputs. `p` may be off the mm lattice (a mover's
 	// position before rounding); a lattice point converts exactly.
 	inline SegmentPoint closestOnSegment(const Vec2d& p, const Vec2i64& a, const Vec2i64& b, double t0 = 0.0, double t1 = 1.0) {
 		const double abx  = static_cast<double>(b.x - a.x);

@@ -49,18 +49,6 @@ struct ThingUnder {
 	assets::PlacedEntity placed;
 };
 
-/// Selection priority constants (lower = higher priority)
-namespace SelectionPriority {
-	constexpr float kColonist = 1.0F;
-	constexpr float kCraftingStation = 1.5F;
-	constexpr float kStorageContainer = 1.6F;
-	constexpr float kResourcePile = 1.8F; // loose ground piles, above the static world they lie on
-	constexpr float kWorldEntity = 2.0F;
-	constexpr float kOpening = 2.3F;	 // above the wall it sits on, below entities/furniture
-	constexpr float kWallSegment = 2.5F; // above the host foundation, below entities/furniture
-	constexpr float kFoundation = 3.0F;	 // below everything that sits on a foundation
-} // namespace SelectionPriority
-
 /// SelectionSystem - Manages entity selection and rendering.
 ///
 /// Responsibilities:

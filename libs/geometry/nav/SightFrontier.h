@@ -1,13 +1,12 @@
 #pragma once
 
 // Player visibility's frontier (player-visibility.md 3.3, 6.3): the part of a sight shape that a
-// seen record held as a PatchableMesh's ground does not already hold, as a few rings that overlap
+// seen record held as a mesh's ground does not already hold, as a few rings that overlap
 // the record by kSeenPieceOverlapMm instead of abutting it, so the record registers what a shape
 // adds rather than the whole shape.
 
 #include "../core/Vec2i64.h"
 #include "../visibility/Visibility.h"
-#include "PatchableMesh.h"
 
 #include <array>
 #include <cstddef>
@@ -20,6 +19,8 @@ namespace geometry::nav {
 	// A piece's inner edge is pulled this far back inside the record, so the piece and the record
 	// overlap rather than abut: nothing depends on two snapped edges coinciding.
 	constexpr std::int64_t kSeenPieceOverlapMm = 100;
+	// A piece's vertices are at least this far apart, but for the shape's own.
+	constexpr std::int64_t kShortestSideMm = 8;
 
 	enum class SightFrontier {
 		Covered, // nothing to register
@@ -113,7 +114,7 @@ namespace geometry::nav {
 	//
 	// `shape` must be simple and wind once round `centre` (simpleAround). `pieces` is cleared first.
 	//
-	// `Record` is PatchableMesh, or globe::SeenGroundInFrame for a planet's.
+	// `Record` is globe::SeenGroundInFrame.
 	template <typename Record>
 	SightFrontier sightShapeFrontier(const Record& record, const std::vector<Vec2i64>& shape, const Vec2i64& centre, SightFrontierScratch& scratch,
 									 std::vector<std::vector<Vec2i64>>& pieces);

@@ -3,17 +3,15 @@
 **Status:** Draft (planned, not implemented)
 **Created:** 2026-12-13
 **Epic:** Chunk height map (see Specboard)
-**Related:** [Terrain Relief](../design/game-systems/world/terrain-relief.md) (undecided: what the player sees), [world-coordinates.md](./world-coordinates.md) (places, chunks, smooth amounts), [3d-to-2d-sampling.md](./3d-to-2d-sampling.md) (Elevation Sampling), [sub-tile-relief.md](./sub-tile-relief.md) (rock and erosion texture here), [terrain-polygons-architecture.md](./organic-terrain/terrain-polygons-architecture.md) (D4 seams, D14 determinism), [soil.md](../design/game-systems/world/soil.md), [groundwater.md](../design/game-systems/world/groundwater.md), [worldgen-geology-deposits.md](./worldgen-geology-deposits.md)
+**Related:** [Terrain Relief](../design/game-systems/world/terrain-relief.md) (undecided: what the player sees), [world-coordinates.md](./world-coordinates.md) (places, chunks, smooth amounts), [3d-to-2d-sampling.md](./3d-to-2d-sampling.md) (Height), [sub-tile-relief.md](./sub-tile-relief.md) (rock and erosion texture here), [terrain-polygons-architecture.md](./organic-terrain/terrain-polygons-architecture.md), [soil.md](../design/game-systems/world/soil.md), [groundwater.md](../design/game-systems/world/groundwater.md), [worldgen-geology-deposits.md](./worldgen-geology-deposits.md)
 
 ## Problem
 
-A chunk knows its ground height only from four corner samples, bilinear between them, and those samples come from a planet that is a staircase:
+A chunk doesn't know its ground's height at all, and the planet it is made from is a staircase:
 
-- `PlanetSampler::sampleAt` returns the containing hex's one elevation everywhere in the hex, blending linearly toward the second-nearest hex only within `kBlendDistanceMeters` (500 m) of the hex edge.
-- A hex at the Quick Start resolution (n=2048) is about 3.7 km across and a chunk is 512 m, so one hex spans about seven chunks. Most chunks sit inside one hex's flat middle and are dead level; the rest carry a straight ramp that follows the hex outline, not the land.
-- `PlanetSampler::resolveTile` sets every water tile's height to at most sea level, so a lake high in the mountains reads as a hole down to 0.
-- Tile elevation is stored as `uint16_t` centimetres (`TileData::elevation`), so it clamps at 655.35 m and at 0.
-- The shoreline slope shading in `TerrainPolygonBuilder` is the only reader outside generation, and its own comment calls it a heuristic because the elevation "carries almost no relief".
+- The planet has one height for each hexagon. At the Quick Start resolution (n=2048) one is about 3.7 km across and a chunk is 512 m, so most chunks sit inside one hexagon.
+- A lake's level is only in its tile's bed and depth, so nothing at a shore says how high the water stands.
+- How steep a shore is drawn comes from noise (`ShorePicture`), not from the land.
 - The planet has no ridges at all: one mean height per 3.7 km hex cannot hold a crest a few hundred metres wide.
 
 Soil, groundwater, wild plant placement and river behaviour all need slope, drainage and height above water ([soil.md](../design/game-systems/world/soil.md), [groundwater.md](../design/game-systems/world/groundwater.md)), and none of it exists.
@@ -22,16 +20,16 @@ Soil, groundwater, wild plant placement and river behaviour all need slope, drai
 
 Every chunk is generated from a real height map: continuous across chunk borders, following the planet's actual slope, with crests, valleys and detail that read as geology. Every terrain feature (creeks, ponds, swamps, meadows, bare rock) is decided by the world and read by the chunk, so all of them cross chunk borders, and a place generates the same whichever landing reaches it.
 
-**Height is for generation, not gameplay.** It decides where rivers, creeks, ponds, marshes, plants and other features go and how they look. Every tile keeps its height for the life of its chunk, and the dev view can show it as a height map. The player never sees height or slope, and no gameplay system reads them: no walking cost, no building on slopes, no relief shading. What the player sees is the features height produced.
+**Height is for generation, not gameplay.** It decides where rivers, creeks, ponds, marshes, plants and other features go and how they look. Every mesh point keeps its height for the life of its chunk, and the dev view can show it as a height map. The player never sees height or slope, and no gameplay system reads them: no walking cost, no building on slopes, no relief shading. What the player sees is the features height produced.
 
 ## Rules
 
 1. **A chunk decides nothing.** It reads its square of a world fixed by the planet and the seed: the height map and every feature on it.
-2. **Every layer is a function of a point,** or reads world-fixed cell plans built in bounded stages (World features). Two chunks evaluating the same place get the same bits, so nothing is ever stitched at a border, the same way terrain polygons work (D4, D14).
+2. **Every layer is a function of a point,** or reads world-fixed cell plans built in bounded stages (World features). Two chunks evaluating the same place get the same bits, so nothing is ever stitched at a border, the same way terrain polygons work.
 3. **Nothing is simulated over a region.** Water flow over the height map, filling hollows and running erosion all depend on the region computed, so none of them are used. They are faked with planet data, plans and carving.
 4. **Places are places on the globe** ([world-coordinates.md](./world-coordinates.md)). Nothing here is laid out from the landing.
-5. **One evaluation route.** A tile, an apron read and a test call the same function with the same arithmetic. A per-chunk gather of nearby triangles, rivers, ridges and cells is allowed only as a lookup accelerator feeding that function, never as a second formula.
-6. **Not gameplay.** Generation reads height, slope, curvature and wetness; tiles store height for the dev view; no gameplay system reads any of them. Gameplay reads what height produced (Relief the player sees), never height itself, unless levels are chosen.
+5. **One evaluation route.** A chunk, a look past its border and a test call the same function with the same arithmetic. A per-chunk gather of nearby triangles, rivers, ridges and cells is allowed only as a lookup accelerator feeding that function, never as a second formula.
+6. **Not gameplay.** Generation reads height, slope, curvature and wetness; a chunk stores height for the dev view; no gameplay system reads any of them. Gameplay reads what height produced (Relief the player sees), never height itself, unless levels are chosen.
 7. **Planet data defines terrain; nothing here defines water extent.** Terrain polygons stay the authority for where water is; each water body's level is the authority for its height; the height map is made to agree with both (Shores).
 
 ## Coordinates and scale
@@ -75,7 +73,7 @@ Each hex's elevation becomes the height **at its centre point**, not across its 
 
 The hex centres form a triangulation of the sphere: every three mutually adjacent tiles bound one triangle (the dual of the hex grid; at the 12 pentagons, five triangles meet). For a place P:
 
-1. `locateHex` gives the nearest tile T. `SphereGrid` is gnomonic per face and its lattice lines include the face edges, so P always lies in one of the triangles around T, across rhombus seams and at pentagons.
+1. The grid gives the nearest tile T (`SphereGrid::locateRhombusUV`). `SphereGrid` is gnomonic per face and its lattice lines include the face edges, so P always lies in one of the triangles around T, across rhombus seams and at pentagons.
 2. Order T's neighbours by angle around T in its tangent plane. `SphereGrid::neighbors` returns them in a fixed lattice order that is not a ring (sorted by distance, then TileId, near seams), and `WorldData::downhill` indexes that order, so it must not change; the angular order is computed here, not stored.
 3. Find the consecutive pair (A, B) such that P lies in the spherical triangle T, A, B, using closed (greater or equal to zero) inside tests. Where P lies on a shared edge or vertex, the triangle with the smallest canonical key (its three TileIds sorted) wins. If rounding leaves P in no triangle, the triangle whose worst inside test is least negative wins.
 4. Barycentric weights of P in T, A, B: project P onto the triangle's plane along the ray from the planet centre and take planar barycentric coordinates there, in double precision with the deterministic maths library. Height = weighted sum of the three tiles' heights.
@@ -84,7 +82,7 @@ A point on a shared edge gets weight only from that edge's two endpoints, whiche
 
 ### Water bodies
 
-A water tile contributes its water level, not its bed: sea level (0) for ocean, and for a lake its bed elevation plus `waterDepth`, which `PrecipitationStage` stores as the spill level. The clamp of water tiles to at most sea level in `resolveTile` is deleted. The sea floor and lake beds are shaped by the shore layer and the pond and lake basin profiles, not by interpolating bed depths into the land.
+A water tile contributes its water level, not its bed: sea level (0) for ocean, and for a lake its bed elevation plus `waterDepth`, which `PrecipitationStage` stores as the spill level. The sea floor and lake beds are shaped by the shore layer and the pond and lake basin profiles, not by interpolating bed depths into the land.
 
 ### Creases
 
@@ -92,7 +90,7 @@ Linear interpolation is continuous in height but not in slope, so a faint straig
 
 ### Biome sampling
 
-Unchanged. Biome weights keep the existing Voronoi-edge blend in `PlanetSampler::sampleAt`. `PlanetSampler::PositionSample::elevationMeters` and the 500 m elevation blend are deleted, so `sampleAt` cannot return the staircase; heights come only from the height function (one path).
+Unchanged (`PlanetBiomes::at`). Heights come only from the height function (one path).
 
 ## Planet ridge network
 
@@ -114,24 +112,16 @@ A new `RidgeStage`, appended after `GlacierStage`. Drainage is written by `Preci
 
 The height function evaluates in two parts, the same way everywhere:
 
-- **Free relief** (layers 1 to 4) is smooth at tile scale. It is sampled at nodes about 2 m apart, fixed to the planet and shared by neighbouring chunks, and blended between them. How the nodes are laid out is open (Coordinates and scale). A chunk evaluates its own nodes and one beyond on every side; an apron read evaluates the same nodes, so it gets the same bits.
+- **Free relief** (layers 1 to 4) is smooth at tile scale. It is sampled at nodes about 2 m apart, fixed to the planet and shared by neighbouring chunks, and blended between them. How the nodes are laid out is open (Coordinates and scale). A chunk evaluates its own nodes and one beyond on every side; a look past the border evaluates the same nodes, so it gets the same bits.
 - **Carving** (layers 5 to 9) is evaluated exactly at the point, so a creek channel a few metres wide stays sharp.
 
-Each tile stores its height. `TileData::elevation` (`uint16_t` centimetres, clamped at 0 and 655.35 m) becomes `heightDecimeters`, an `int16_t` offset from a per-chunk `baseHeightMeters` (float, set from the chunk's planet surface at its centre). That covers plus or minus 3.2 km of relief within one chunk at 10 cm steps, keeps `TileData` at 8 bytes, and allows heights below sea level. Generation itself reads the full-precision function, not the stored value. A chunk whose relief would leave the offset range clamps and logs it, as a check that the layers stay sane.
+Each mesh point stores its height as an `int16_t` in decimetres, from a base height for the chunk (a float, the planet surface at its middle). That covers plus or minus 3.2 km of relief within one chunk at 10 cm steps, and allows heights below sea level. Generation itself reads the full-precision function, not the stored value. A chunk whose relief would leave the offset range clamps and logs it, as a check that the layers stay sane.
 
 The 2 m node grid is working data while the chunk generates (about 260 KB) and is dropped after. Tile heights live as long as the chunk and are never saved; a chunk generated again gets the same heights.
 
 ## What step 1 replaces
 
-All of these move to the height function or are deleted in the same change:
-
-- `ChunkSampleResult::cornerElevations` and `neighborhoodCornerElevations`.
-- `ChunkNeighborhood::tileElevation` and its callers in `Chunk.cpp` and `ApronField.cpp`.
-- `Chunk::computeTileFrom`'s centimetre clamp, and `TileData::elevation`, replaced by `heightDecimeters` with the chunk's `baseHeightMeters`.
-- `IWorldSampler::sampleElevation` and its implementations in the mock, synthetic and generated samplers. The mock and synthetic samplers take a test height function (flat, or an analytic slope) in its place.
-- Test fakes that override `sampleElevation` (nav, nav input, creek and lake-shore fixtures, terrain polygon tests) and tests that read `TileData::elevation` or pin the 500 m blend (`PlanetSampler.test.cpp`).
-- `PlanetSampler::PositionSample::elevationMeters`, and the water clamp in `resolveTile`.
-- The mention of `TileData::elevation` in [terrain-polygons-architecture.md](./organic-terrain/terrain-polygons-architecture.md).
+The noise that stands in for a shore's slope in `ShorePicture.cpp`. Nothing else reads a height, or makes one up.
 
 ## Relief the player sees
 
@@ -180,11 +170,11 @@ The previews let passable and impassable ground, and the look of each form, be j
 
 Ordered by dependency and by what each step lets the dev view check. Each step is checked in the dev view and by its tests before the next starts.
 
-1. **Planet surface, water levels, shores, tile heights, the dev view.** Layer 1 with correct water levels, the shore layer, the 2 m node lattice, tile heights replacing `TileData::elevation` and everything in "What step 1 replaces", and the overlay with its height, slope, hillside and cliff preview modes. From here on, every step is looked at in the overlay, and the previews are tried against each new layer. Shore slope shading reads the new heights.
+1. **Planet surface, water levels, shores, tile heights, the dev view.** Layer 1 with correct water levels, the shore layer, the 2 m node lattice, a height at each mesh point, everything in "What step 1 replaces", and the overlay with its height, slope, hillside and cliff preview modes. From here on, every step is looked at in the overlay, and the previews are tried against each new layer. Shore slope shading reads the new heights.
 2. **Rock and erosion texture** (layers 3 and 4; folds in [sub-tile-relief.md](./sub-tile-relief.md)), with strength scaled by relief so plains stay flat.
 3. **Rivers and ridges:** river levels and valleys (layer 5) and the planet ridge network (the stage, `ridgeEdges`, the PlanetIO bump, crests in layer 2).
 4. **Per-point classes** (Way 1): swamps, meadows, bare rock, scree, treeline, plant habitat.
-5. **World cells** (Way 2): the cache, the four stages, creeks and ponds carved (layers 6 to 8). `PondNetwork2D` and the river feeders are deleted.
+5. **World cells** (Way 2): the cache, the four stages, creeks and ponds carved (layers 6 to 8). `PlanetPonds.cpp` and the streams of `PlanetRivers.cpp` are deleted.
 6. **Relief the player sees:** the form (masses, cliff lines, levels, or a mix by terrain) and its rules chosen from the previews and written into this spec, then built: `Surface::Hillside` and its edges and/or cliff lines, nav obstacles, the always-open corridors and the landing move. Drawing them in the game view is designed with this step.
 7. **Generation consumers:** flora placement by slope, aspect, curvature and wetness; frost hollows and sun-facing slopes in what grows where; river meander strength from the river's steepness; the soil and groundwater values those specs write at generation. Shore slope shading keeps reading heights at generation.
 
@@ -192,7 +182,7 @@ Every step here waits for the new chunk layout (Coordinates and scale). Step 1 a
 
 ## Verification
 
-- **Seams:** for random border positions, both chunks' heights and classes are bit-identical (unit test over the shared border and apron).
+- **Seams:** for random border positions, both chunks' heights and classes are bit-identical (unit test over the shared border and past it).
 - **Continuity:** no step anywhere on the planet surface across triangle edges, rhombus seams and the 12 pentagons, including points on edges and vertices.
 - **Water:** land beside a lake or the sea is never below its water level within the shore band; a mountain lake's surface reads at its spill level.
 - **Rivers:** the level never rises downstream, through meanders and across chunk borders.
@@ -204,7 +194,7 @@ Every step here waits for the new chunk layout (Coordinates and scale). Step 1 a
 
 ## Performance
 
-Memory is small: tile heights add nothing to `TileData`'s 8 bytes, and the 2 m node grid lives only while its chunk generates, about 260 KB per chunk in flight. CPU is the risk: about 66,000 free-relief nodes per chunk, each with distance queries to ridge lines and several erosion texture octaves, plus the carving layers at all 262,144 tiles, each with distance queries to river and creek lines and pond outlines. Each chunk gathers its nearby lines once and passes them to the height function (Rule 5). Measured under the repo's timed-perf rules: milliseconds per layer per chunk, cold start at a landing (the first chunks plus their 7 by 7 cell candidates), the cell cache hit rate while panning, worker queue latency, and the cost per erosion texture octave.
+Memory is small: heights add two bytes to a mesh point, about 0.5 MB a chunk, and the 2 m node grid lives only while its chunk generates, about 260 KB per chunk in flight. CPU is the risk: about 66,000 free-relief nodes per chunk, each with distance queries to ridge lines and several erosion texture octaves, plus the carving layers at all of about 262,000 mesh points, each with distance queries to river and creek lines and pond outlines. Each chunk gathers its nearby lines once and passes them to the height function (Rule 5). Measured under the repo's timed-perf rules: milliseconds per layer per chunk, cold start at a landing (the first chunks plus their 7 by 7 cell candidates), the cell cache hit rate while panning, worker queue latency, and the cost per erosion texture octave.
 
 ## Out of scope
 

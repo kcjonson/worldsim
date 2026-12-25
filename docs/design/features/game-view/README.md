@@ -1,15 +1,15 @@
-# 2D Game View & Tile Rendering
+# 2D Game View
 
 Created: 2025-10-26
 Status: Design
 
 ## Overview
 
-This folder contains game design documentation for the **2D game view** - how the world appears during gameplay. Players interact with a top-down 2D tile-based interface that samples data from the 3D spherical world model to create infinite, seamless terrain.
+This folder contains game design documentation for the **2D game view** - how the world appears during gameplay. The player looks straight down on the ground of a round planet, with north always up ([World coordinates](/docs/technical/world-coordinates.md)).
 
 **Relationship to 3D World Generation**:
 - The [World Generation System](/docs/design/features/world-generation/README.md) creates a complete 3D spherical planet
-- The 2D game view samples this 3D data to render tiles in the play area
+- The ground is made from that planet, near whoever needs it
 - This folder documents how that sampled data is **rendered visually** for the player
 
 ## Architecture: 3D Source → 2D Rendering
@@ -19,52 +19,18 @@ This folder contains game design documentation for the **2D game view** - how th
 ```
 3D World Generation
   ↓ (spherical tiles with definitive biomes)
-Sampling Layer
-  ↓ (converts 3D coordinates to 2D position data)
-Chunk Loading
-  ↓ (loads chunks containing 512×512 tiles each)
+Chunks of ground
+  ↓ (about 512 m each, made from the planet and the place)
 2D Game View (this folder)
   ↓ (renders ground covers, entities, decorations)
 Visual Display
 ```
 
-### Chunk-Based Streaming
+### Chunks
 
-The 2D world is divided into **chunks** - fixed-size regions that enable infinite world exploration:
+The ground is made in chunks of about 512 m by 512 m, near colonists, animals, buildings, and the camera, and dropped when nobody needs it. The player never sees where one ends, and a place visited again looks the same.
 
-**What is a Chunk?**
-- Square region of **512 × 512 tiles** (512m × 512m)
-- Basic unit for loading, rendering, and simulation
-- Each tile is 1 meter across
-- Covers 2-4 screens at high resolution (comfortable for players)
-- Contains 262,144 individual tiles
-
-**Why Chunks?**
-- **Infinite world**: Only load nearby chunks, unload distant ones
-- **Seamless exploration**: New chunks stream in as player moves
-- **Memory efficiency**: Typical 5×5 loaded area uses only 5-100 KB
-- **Terraforming support**: Save only player modifications, regenerate pristine terrain from seed
-
-**Pure vs Boundary Chunks**:
-
-Most chunks (~64%) are **pure chunks**:
-- Entire chunk has single biome (all 262k tiles identical)
-- Minimal memory (just chunk metadata)
-- Very fast to generate and render
-
-Some chunks (~36%) are **boundary chunks**:
-- Cross spherical tile boundaries
-- Tiles have blended biome percentages
-- Slightly more memory for interpolation data
-- Generate smooth transitions between biomes
-
-**Player Experience**:
-- World feels infinite (chunks load on-demand from planet data)
-- Smooth exploration (no loading screens or visible boundaries)
-- Consistent world (revisiting locations shows identical terrain)
-- Small save files (only player modifications saved, pristine chunks regenerate)
-
-See [Data Model - Chunk Loading](/docs/design/features/world-generation/data-model.md#chunk-loading-and-optimization) for complete details.
+See [Data Model - Chunk Loading](/docs/design/features/world-generation/data-model.md#chunk-loading-and-optimization).
 
 ### Hybrid Approach to Biome Transitions
 
@@ -215,7 +181,7 @@ See [World Generation Data Model](/docs/design/features/world-generation/data-mo
 - Coastlines, forest edges, and ecotones are memorable landmarks
 
 **Infinite Exploration**:
-- World wraps around (spherical)
+- The planet is round: walk far enough and you are back
 - Consistent terrain when revisiting locations
 - New chunks load seamlessly
 - Exploration reveals endless variety within coherent geography
@@ -256,13 +222,11 @@ Overall aesthetic direction:
 ### Technical Implementation
 
 Technical design documents:
-- [Chunk Management System](/docs/technical/chunk-management-system.md) - Chunk structure, loading, caching, sparse storage
-- [3D to 2D Sampling](/docs/technical/3d-to-2d-sampling.md) - Coordinate transformation, biome sampling, procedural generation
-
-Future technical docs will cover:
-- Tile rendering pipeline
-- Entity placement systems
-- Performance optimization strategies
+- [World Coordinates](/docs/technical/world-coordinates.md) - The ground, places, and the view on a round planet
+- [Chunk Management](/docs/technical/chunk-management-system.md) - What makes, keeps, and drops the ground
+- [From the Planet's Tiles to the Ground](/docs/technical/3d-to-2d-sampling.md) - Biomes, rivers, and ponds at a place
+- [Terrain Polygons](/docs/technical/organic-terrain/terrain-polygons-architecture.md) - Water and the edges between lands
+- [Ground Textures](/docs/technical/ground-textures.md)
 
 ## Success Criteria
 

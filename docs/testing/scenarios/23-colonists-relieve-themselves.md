@@ -1,7 +1,7 @@
 # Scenario 23: Colonists relieve themselves
 
 **Status:** ready  
-**Last verified:** 2026-12-13
+**Last verified:** 2026-12-25 on the round planet, steps 1 to 18. 2026-12-13
 
 A colonist low on Bladder or Digestion picks a spot on the ground off the water, the best of 16 drawn within
 20 m of him, relieves himself
@@ -21,8 +21,9 @@ No shipped asset is a latrine (nothing has the `toilet` capability), so the grou
 a tester can make; a latrine is covered by unit tests.
 
 Read the log with a bounded request, `curl.exe -m 3 http://127.0.0.1:<PORT>/stream/logs`, soon after
-the step that causes the line. An `[AI]` line ends with the chosen spot `(x, y)`; read that, not the
-arrow or the `(tier N, score N)` part before it.
+the step that causes the line. An `[AI]` line ends with the chosen spot,
+`→ chunk <band>,<number> + (x, y)`, metres from that chunk's middle (`ground` takes it as `x,y@chunk:<band>,<number>`);
+the task's `workTarget` in `what=colonists` is the same spot in metres from the landing.
 
 `thoughts.recent` shows only the 5 newest thoughts and others arrive on their own, so each step that
 counts `sweet_relief` reads it straight after that relief, by `id` above the highest seen before.
@@ -32,12 +33,12 @@ counts `sweet_relief` reads it straight after that relief, by `id` above the hig
 ## Steps
 
 1. Wait 5 s after the game scene is up, then note the highest `id` in Bob's `thoughts.recent` (none when the list is missing), and his `x, y`.
-2. Set Bob's Bladder to 25 (`/api/dev/need?colonist=<id>&need=Bladder&value=25`): the log has an `[AI]` line for Bob, "Bladder at 24%" or "Bladder at 25%"; note its final `(x, y)` as the spot. It is within 20 m of his `x, y`.
+2. Set Bob's Bladder to 25 (`/api/dev/need?colonist=<id>&need=Bladder&value=25`): the log has an `[AI]` line for Bob, "Bladder at 24%" or "Bladder at 25%"; note the spot (its `workTarget`). It is within 20 m of his `x, y`.
 3. Read `/api/dev/ground?pts=<spot x>,<spot y>`: `valid` is true and `toWaterM` is above 1.5 (or null, water far off).
 4. Read the log: "Started human/urinate action (120.0s duration)", then "Completed human/urinate action (restored 100.0%)", and no "Spawned Bio Pile" line.
 5. Read Bob: `needs.bladder` is 100 (or a hair under) and `thoughts.recent` has exactly one new `sweet_relief`; note the highest `id`.
 6. Set Bob's Digestion to 25: the log reads "Started human/defecate action (240.0s duration)".
-7. Read the log: "Spawned Bio Pile at (x, y)"; note that point as `PX, PY`.
+7. Read the log: "Spawned Bio Pile at chunk <band>,<number> + (x, y)"; read `/api/dev/ground?pts=<x>,<y>@chunk:<band>,<number>` and note that point's `x, y` as `PX, PY`.
 8. Read Bob: `needs.digestion` is 100 and `thoughts.recent` has exactly one new `sweet_relief`; note the highest `id`.
 9. Pause and read `/api/dev/ground?pts=<PX+4>,<PY>;<PX+1>,<PY>`: both `valid`, `toWaterM` above 1.5. If not, use `PX-4` and `PX-1` in steps 10 and 11.
 10. Note the highest `id` in Bob's `thoughts.recent`, teleport him to `PX+4, PY` (`/api/dev/teleport?colonist=<id>&to=<PX+4>,<PY>`), then set his Bladder and his Digestion to 25.
