@@ -1885,7 +1885,7 @@ namespace {
 			   std::all_of(sides.begin(), sides.end(), [](double value) { return value < -kClear; });
 	}
 
-	// A room a hair off square. Its side walls have a band every 0.1 m south, and the long walls they meet are not cut at
+	// A room a hair off square. Its side walls are cut each 0.1 m south or so, and the long walls they meet are not cut at
 	// them, so a room of 100 m fits its chunks. Two pieces that share a cut side are cut at the same point: a corner part
 	// way along another piece's side is only where the wall's own parts meet, some 90 of them however long the walls.
 	TEST_F(WallViewTest, ARoomAHairOffSquareIsCutWhereItsStripsChange) {
@@ -1905,7 +1905,7 @@ namespace {
 		};
 		const worldview::WallView large = roomOf(100'000);
 		ASSERT_TRUE(large.error.empty()) << large.error;
-		EXPECT_GT(large.strips.size(), 1000U);
+		EXPECT_GT(large.strips.size(), 500U);
 
 		const worldview::WallView small = roomOf(12'000);
 		ASSERT_TRUE(small.error.empty()) << small.error;
@@ -1930,6 +1930,80 @@ namespace {
 			}
 		}
 		EXPECT_LT(partWay, 150);
+	}
+
+	// WOR-1727: a building's corner a millimetre out, or a big one turned under a tenth of a degree, was drawn as bare
+	// lines. It sorts as the square one does, so it's a few strips and not many more vertices than the square one's.
+	TEST_F(WallViewTest, ABuildingAMillimetreOffSquareIsDrawnAsASquareOneIs) {
+		struct House {
+			std::int64_t			 wide = 0;
+			std::int64_t			 deep = 0;
+			std::array<Vec2i64, 4> out{}; // how far each corner is moved
+		};
+		const auto drawn = [&](const House& house, bool square) {
+			world = {};
+			std::array<Vec2i64, 4> corners{Vec2i64{0, 0}, {house.wide, 0}, {house.wide, house.deep}, {0, house.deep}};
+			for (std::size_t corner = 0; corner < corners.size() && !square; ++corner) {
+				corners[corner] = {corners[corner].x + house.out[corner].x, corners[corner].y + house.out[corner].y};
+			}
+			for (std::size_t corner = 0; corner < corners.size(); ++corner) {
+				wall(corners[corner], corners[(corner + 1) % corners.size()]);
+			}
+			return view();
+		};
+		pixelsPerMeter = 160.0F;
+		const std::array<House, 5> houses{{
+			{.wide = 17'000, .deep = 36'000, .out = {{{0, 0}, {0, 0}, {1, 0}, {0, 0}}}},
+			{.wide = 33'000, .deep = 18'000, .out = {{{0, 0}, {1, 0}, {0, 0}, {0, 0}}}},
+			{.wide = 129'000, .deep = 5'000, .out = {{{0, 0}, {0, 0}, {-5, 3}, {0, 0}}}},
+			{.wide = 500'000, .deep = 500'000, .out = {{{0, 0}, {0, 87}, {-87, 87}, {-87, 0}}}},   // turned 0.01 degrees
+			{.wide = 500'000, .deep = 500'000, .out = {{{0, 0}, {0, 698}, {-698, 698}, {-698, 0}}}}, // and 0.08
+		}};
+		for (const House& house : houses) {
+			SCOPED_TRACE(testing::Message() << house.wide << " by " << house.deep << ", " << house.out[2].x << " out");
+			const worldview::WallView square = drawn(house, true);
+			ASSERT_TRUE(square.error.empty()) << square.error;
+			const worldview::WallView off = drawn(house, false);
+			ASSERT_TRUE(off.error.empty()) << off.error;
+			// A level wall that rises is cut each 0.02 m it rises by, two walls of them.
+			const auto rises = static_cast<std::uint32_t>(house.out[1].y / 10);
+			EXPECT_LT(off.vertexCount, square.vertexCount * 2 + rises * 400);
+			const auto drawing = std::count_if(off.strips.begin(), off.strips.end(), [](const auto& strip) { return strip.range.indexCount > 0; });
+			EXPECT_LT(static_cast<std::uint32_t>(drawing), 10 + rises * 2);
+		}
+	}
+
+	// Sections 7.3 and 7.7: a wall's vertices grow with its openings, not with their square, and a strip with more than a
+	// chunk may hold is drawn from two, every triangle of it once.
+	TEST_F(WallViewTest, AWallOfManyOpeningsIsDrawnFromTwoChunks) {
+		constexpr int	kOpenings = 100;
+		const SegmentId longWall = wall({0, 0}, {200'000, 0});
+		for (int opening = 0; opening < kOpenings; ++opening) {
+			const float along = (static_cast<float>(opening) + 0.5F) / static_cast<float>(kOpenings);
+			const construction::OpeningId id = world.addOpening(longWall, along, opening % 2 == 0 ? "Door" : "Window", "Wood", "Regular");
+			ASSERT_NE(id, construction::kInvalidOpening);
+			world.setOpeningState(id, FoundationState::Built);
+		}
+		pixelsPerMeter = 160.0F;
+		constexpr std::uint32_t	  kUncut = std::numeric_limits<std::uint32_t>::max();
+		const worldview::WallView whole = view(-1.0F, kUncut, kUncut);
+		ASSERT_TRUE(whole.error.empty()) << whole.error;
+		EXPECT_LT(whole.vertexCount, kOpenings * 300U);
+
+		const std::uint32_t		  limit = whole.vertexCount * 2 / 3;
+		const worldview::WallView halves = view(-1.0F, limit, limit);
+		ASSERT_TRUE(halves.error.empty()) << halves.error;
+		EXPECT_EQ(halves.chunks.size(), 2U);
+		std::vector<std::array<float, 6>> wholeTriangles;
+		std::vector<std::array<float, 6>> halvesTriangles;
+		const auto						  into = [](std::vector<std::array<float, 6>>& triangles) {
+			   return [&triangles](std::size_t, const std::array<DrawnVertex, 3>& triangle) {
+				   triangles.push_back({triangle[0].x, triangle[0].y, triangle[1].x, triangle[1].y, triangle[2].x, triangle[2].y});
+			   };
+		};
+		eachStripTriangle(whole, into(wholeTriangles));
+		eachStripTriangle(halves, into(halvesTriangles));
+		EXPECT_TRUE(wholeTriangles == halvesTriangles); // in the same order too
 	}
 
 	// Sections 7.5 and 8.2: in the full-height view a line wall's band is drawn over what lies under it at any angle. A
