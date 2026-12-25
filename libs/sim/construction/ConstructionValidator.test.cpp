@@ -567,8 +567,8 @@ namespace {
 		}
 	};
 
-	// Near the origin, and 20 km out, where a point drawn as meters keeps only about two millimetres.
-	const std::array<geometry::Vec2d, 2> kSweepOrigins{geometry::Vec2d{30000.0, 20000.0}, geometry::Vec2d{20000000.0, 20000000.0}};
+	// Near the origin, and 1.98 km out, as far as one building reaches from where it began.
+	const std::array<geometry::Vec2d, 2> kSweepOrigins{geometry::Vec2d{30000.0, 20000.0}, geometry::Vec2d{1400000.0, 1400000.0}};
 
 	// Rotations every 7.3 degrees, all the way round: few enough for a sweep, and landing on odd angles.
 	constexpr int	 kSweepTurns = 50;
@@ -610,7 +610,7 @@ namespace {
 
 } // namespace
 
-// Two walls flush on the long edges of a rotated foundation, at rotations all the way round, near the origin and 20 km
+// Two walls flush on the long edges of a rotated foundation, at rotations all the way round, near the origin and 2 km
 // out: faces 0.6 to 0.79 m apart are refused at every rotation, alone and as the far side of a closed room; 0.8 m (the
 // clearance, measured a few millimetres under it at some rotations) and more is taken at every one.
 TEST_F(WallVsExisting, OppositeFlushWallsKeepTheClearanceAtEveryRotation) {
@@ -653,7 +653,7 @@ TEST_F(WallVsExisting, OppositeFlushWallsKeepTheClearanceAtEveryRotation) {
 	EXPECT_EQ(refused, 400);
 }
 
-// A wall arriving at an 8 m wall at 30 to 150 degrees, at rotations all the way round, near the origin and 20 km out:
+// A wall arriving at an 8 m wall at 30 to 150 degrees, at rotations all the way round, near the origin and 2 km out:
 // its end 0.1 to 0.7 m short of the wall's face, nearest corner first, is refused; on the wall's line it joins it as a
 // T; 0.8 and 1 m short it stands clear.
 TEST_F(WallVsExisting, AWallEndShortOfAWallsFaceIsRefusedAtEveryAngle) {
@@ -722,8 +722,7 @@ TEST_F(WallVsExisting, AShortStubIsTakenDrawnEitherWay) {
 // Gaps that are corners of joined walls, at rotations all the way round: a partition landing on a wall half a metre
 // from where the wall goes on straight, or bends by 30 degrees, with a third wall leaving that junction on the other
 // side at 45 degrees. Taken. The same partition half a metre from where the wall turns a right angle runs side by side
-// with the wall it turns into, and is refused. Near the origin only: validateWallSegment takes the partition's ends as
-// float metres, which 20 km out land a millimetre or two off the wall, too far to read as a T.
+// with the wall it turns into, and is refused.
 TEST_F(WallVsExisting, GapsThatAreCornersOfJoinedWallsAreTakenAndSlotsAreNot) {
 	const geometry::Vec2d origin = kSweepOrigins[0];
 	int					  judged = 0;
@@ -754,8 +753,7 @@ TEST_F(WallVsExisting, GapsThatAreCornersOfJoinedWallsAreTakenAndSlotsAreNot) {
 
 // A room's corner cut by a short last wall: the wall before it comes within the clearance of the room's first wall.
 // The room closed is taken, judged whole, at rotations all the way round; the chain stopping one wall short leaves two
-// free ends within the clearance of each other's walls, and is refused. Near the origin only: 20 km out the float
-// metres miss the room's corners.
+// free ends within the clearance of each other's walls, and is refused.
 TEST_F(WallVsExisting, ARoomsShortLastWallClosesTheGapTheWallBeforeItLeaves) {
 	const geometry::Vec2d origin = kSweepOrigins[0];
 	int					  judged = 0;
@@ -829,7 +827,7 @@ TEST_F(WallVsExisting, ACutCornerAgainstAStandingWallLeavesItsEndPastTheCut) {
 	}
 }
 
-// Ground a wall stands in is no gap, at rotations all the way round, near the origin and 20 km out, for every
+// Ground a wall stands in is no gap, at rotations all the way round, near the origin and 2 km out, for every
 // thickness. Partitions meeting an 8 m wall from either side, the second 0.3 to 0.9 m along from the first, are taken
 // in either order; on the same side of it they leave a slot between them, and are refused. The span's own rules take
 // them too. Heavy ones 0.3 m along are left out of that: their joins take exactly 0.3 m of the wall, so rounding to the
@@ -882,7 +880,7 @@ TEST_F(WallVsExisting, PartitionsStaggeredAcrossAWallAreTakenAndOnOneSideAreNot)
 
 // A room built against another room's outside wall off its corner, its first wall a few tenths of a metre from the
 // other room's wall in line with it: the other room's wall the two meet stands in the ground between them, so it is
-// no gap, at rotations all the way round, near the origin and 20 km out, for every thickness. A partition in the first
+// no gap, at rotations all the way round, near the origin and 2 km out, for every thickness. A partition in the first
 // room as near the corner on the same side, along the room's wall, leaves a slot, and is refused.
 TEST_F(WallVsExisting, ARoomAgainstAnotherRoomsWallOffItsCornerIsTakenAndAPartitionAsNearInsideIsNot) {
 	int judged = 0;
