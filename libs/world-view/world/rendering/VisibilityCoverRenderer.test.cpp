@@ -5,6 +5,7 @@
 #include "world/rendering/VisibilityCoverRenderer.h"
 
 #include "assets/AssetRegistry.h"
+#include "assets/PartsAsset.test.h"
 #include "assets/placement/RenderContext.h"
 
 #include "BaseShader.h"
@@ -822,6 +823,12 @@ TEST_F(VisibilityCoverTest, DrawBoundHoldsWhatTheCoverLeavesShowing) {
 	walk(colonist, {1005.0F, 0.0F}, 0.1F);
 	const assets::DrawBound overColonist = boundAt({1000.0F, 0.0F});
 	EXPECT_TRUE(overColonist.meets(region(1028.0F, 1029.0F)));
+	const auto			 canShow = worldview::groundThatCanShow(world, kWidePixelsPerMeter);
+	const world::Frame	 there = world::Frame::at(kLanding + glm::vec2(1000.0F, 0.0F));
+	const geometry::globe::SpaceBox box =
+		geometry::globe::boxAt(world::WorldGrid::active().planet(), geometry::globe::directionOf(there.origin().place()));
+	EXPECT_FALSE(canShow.lasting(box));
+	EXPECT_TRUE(canShow.passing(box)) << "his walk isn't in the record yet";
 	EXPECT_FALSE(overColonist.meets(region(1035.0F + kBoxReach + kMargin, 1200.0F)));
 
 	visibility.setRevealed(true);
@@ -832,6 +839,33 @@ TEST_F(VisibilityCoverTest, DrawBoundHoldsWhatTheCoverLeavesShowing) {
 	EXPECT_EQ(whole->maxX, 5100.0F);
 	EXPECT_EQ(whole->minY, -5.0F);
 	EXPECT_EQ(whole->maxY, 5.0F);
+}
+
+namespace {
+	using GroundThatCanShowTest = assets::parts_fixtures::PartsTest;
+}
+
+// Seen ground, the farthest a thing on the chunk's ground leans over it, and the lead a colonist's walk needs.
+TEST_F(GroundThatCanShowTest, ReachesPastSeenGroundByTheTallestThingAndTheLead) {
+	using assets::parts_fixtures::block;
+	writeDef("Mast", "<parts>" + block("mast", -0.3F, -0.3F, 0.3F, 0.3F, 0.0F, 18.0F) + "</parts><placements>" + assets::parts_fixtures::place("mast") + "</placements>");
+	ASSERT_NE(load("Mast"), nullptr);
+	ASSERT_NE(assets::AssetRegistry::Get().templateId("Mast", {}), 0U);
+	const double tallest = static_cast<double>(assets::AssetRegistry::Get().maxReachMeters());
+	ASSERT_GT(tallest, 4.0);
+
+	constexpr double kSeenMeters = 150.0;
+	const auto		 canShow = worldview::groundThatCanShow(kLanding, static_cast<float>(kSeenMeters), kPixelsPerMeter);
+	const auto		 showsAt = [&](double meters) {
+		  geometry::globe::SpaceBox box =
+			  geometry::globe::boxAt(world::WorldGrid::active().planet(), geometry::globe::directionOf(kLanding.place()));
+		  box.low.x += std::llround(meters * 1000.0);
+		  box.high.x += std::llround(meters * 1000.0);
+		  return canShow.lasting(box);
+	};
+	const double reach = kSeenMeters + tallest + worldview::kSeenLeadMeters;
+	EXPECT_TRUE(showsAt(reach));
+	EXPECT_FALSE(showsAt(reach + 1.0));
 }
 
 // The boxes seen ground is noted by stop at planes across the planet's own axes. 26.7 km from a pole the ground meets one so

@@ -21,6 +21,24 @@
 
 namespace worldview::globe {
 
+	// Whether anything of the ground in a box can show: by either of these, or all of it where `lasting` is empty.
+	struct CanShow {
+		using Ask = std::function<bool(const geometry::globe::SpaceBox&)>;
+
+		// What the answers of `lasting` hang on. They are kept while it stays the same.
+		struct Version {
+			const void*	  source = nullptr;
+			std::uint64_t epoch = 0;
+			std::int64_t  reachMillimeters = 0;
+
+			bool operator==(const Version&) const = default;
+		};
+
+		Version version;
+		Ask		lasting;
+		Ask		passing; // asked at each look, and may be empty
+	};
+
 	struct GroundPicturesArgs {
 		world::globe::GroundKeeper& keeper;
 
@@ -45,9 +63,6 @@ namespace worldview::globe {
 		~GroundPictures();
 		GroundPictures(const GroundPictures&) = delete;
 		GroundPictures& operator=(const GroundPictures&) = delete;
-
-		// Whether anything of the ground in a box can show. Empty where all of it can.
-		using CanShow = std::function<bool(const geometry::globe::SpaceBox&)>;
 
 		// Holds what the camera shows and is about to, by how fast it goes over the ground, x east and y south. A chunk that
 		// can't show is passed over, unless a neighbour that can is drawn from its ground.
@@ -80,6 +95,10 @@ namespace worldview::globe {
 			// Neighbours' new pictures wait for it.
 			bool isBeingRemade() const { return picture != nullptr && next == nullptr && attempts == 0 && (!isAskedFor || job.valid()); }
 		};
+		struct Showing {
+			geometry::globe::SpaceBox box;
+			bool					  isLasting = false;
+		};
 		bool shows(ChunkName name) const;
 		void askFor(ChunkName name);
 		void takeFinished(ChunkName name, Making& making);
@@ -91,7 +110,7 @@ namespace worldview::globe {
 
 		std::vector<geometry::globe::Place>				  corners; // of the view
 		CanShow											  canShow;
-		mutable std::map<ChunkName, bool>				  showing; // as asked since the last look
+		mutable std::map<ChunkName, Showing>			  showing; // as asked for this version
 		glm::dvec2										  speed{0.0};
 		double											  pictureMeters = 0.0; // round the view, that pictures are made for
 		std::optional<world::globe::GroundKeeper::HoldId> view;

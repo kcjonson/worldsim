@@ -210,21 +210,34 @@ namespace worldview {
 		}
 	} // namespace
 
-	globe::GroundPictures::CanShow groundThatCanShow(ecs::World& world, float pixelsPerMeter) {
+	globe::CanShow groundThatCanShow(ecs::World& world, float pixelsPerMeter) {
 		const ecs::PlayerVisibilitySystem* visibility = ecs::PlayerVisibilitySystem::gate(world);
 		if (visibility == nullptr) {
 			return {};
 		}
-		return [visibility, reach = madeFromMillimeters(pixelsPerMeter)](const geometry::globe::SpaceBox& box) {
-			return visibility->anySeenBox(box.grown(reach));
+		const std::int64_t reach = madeFromMillimeters(pixelsPerMeter);
+		return {
+			.version = {.source = visibility, .epoch = visibility->epoch(), .reachMillimeters = reach},
+			.lasting = [visibility, reach](const geometry::globe::SpaceBox& box) {
+				return visibility->seenArea().record().anySeenBox(box.grown(reach), {});
+			},
+			// A walk under way grows without a new epoch.
+			.passing = [visibility, reach](const geometry::globe::SpaceBox& box) {
+				return visibility->seenArea().anyPendingBox(box.grown(reach));
+			},
 		};
 	}
 
-	globe::GroundPictures::CanShow groundThatCanShow(world::WorldPoint landing, float seenMeters, float pixelsPerMeter) {
+	globe::CanShow groundThatCanShow(world::WorldPoint landing, float seenMeters, float pixelsPerMeter) {
 		const geometry::globe::SpaceBox seen =
 			geometry::globe::boxAt(world::WorldGrid::active().planet(), geometry::globe::directionOf(landing.place()))
 				.grown(std::llround(static_cast<double>(seenMeters) * kMillimeters));
-		return [seen, reach = madeFromMillimeters(pixelsPerMeter)](const geometry::globe::SpaceBox& box) { return seen.meets(box.grown(reach)); };
+		const std::int64_t reach = madeFromMillimeters(pixelsPerMeter);
+		return {
+			.version = {.reachMillimeters = reach},
+			.lasting = [seen, reach](const geometry::globe::SpaceBox& box) { return seen.meets(box.grown(reach)); },
+			.passing = {},
+		};
 	}
 
 	assets::DrawBound coverDrawBound(ecs::World& world, const assets::RenderFrame& frame) {
