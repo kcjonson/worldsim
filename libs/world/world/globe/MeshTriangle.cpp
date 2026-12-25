@@ -69,4 +69,10 @@ namespace world::globe {
 		return out;
 	}
 
+	MeshPoint nearestMeshPoint(const GroundMesh& mesh, const glm::dvec3& direction) {
+		const MeshTriangle triangle = meshTriangleAt(mesh, direction);
+		const auto		   nearest = std::ranges::max_element(triangle.weights) - triangle.weights.begin();
+		return triangle.points[static_cast<std::size_t>(nearest)];
+	}
+
 } // namespace world::globe

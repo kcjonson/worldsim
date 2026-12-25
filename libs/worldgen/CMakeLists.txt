@@ -20,7 +20,6 @@ add_library(worldgen
     worldgen/globe/LandingRules.cpp
     worldgen/globe/PlaceLatLon.cpp
     worldgen/globe/PlanetBiomes.cpp
-    worldgen/globe/PlanetLanding.cpp
     worldgen/globe/PlanetPonds.cpp
     worldgen/globe/PlanetRivers.cpp
     worldgen/globe/PlanetWater.cpp

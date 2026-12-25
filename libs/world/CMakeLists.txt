@@ -37,6 +37,7 @@ add_library(world
     world/globe/ShorePoints.cpp
     world/globe/WaterDepth.cpp
     world/globe/WaterIndex.cpp
+    world/planet/LandingSearch.cpp
     world/planet/PlanetGround.cpp
 )
 

@@ -60,10 +60,8 @@ namespace world::globe {
 
 		// The seaside's own wander (TerrainPolygonBuilder's bank and shore), in metres, near the shore only.
 		constexpr std::array<Wave, 2> kShoreWaves = {{
-			{.wavelengthMeters = kShoreLowWavelengthM,
-			 .height = static_cast<float>(kShoreLowAmpMm) / 1000.0F},
-			{.wavelengthMeters = kBankNoiseWavelengthM,
-			 .height = static_cast<float>(kBankNoiseAmpMm) / 1000.0F},
+			{.wavelengthMeters = kShoreLowWavelengthM, .height = static_cast<float>(kShoreLowAmpMm) / 1000.0F},
+			{.wavelengthMeters = kBankNoiseWavelengthM, .height = static_cast<float>(kBankNoiseAmpMm) / 1000.0F},
 		}};
 		constexpr float				  kShoreFadeFrom = 4.0F;
 		constexpr float				  kShoreFadeTo = 7.0F;
@@ -279,6 +277,18 @@ namespace world::globe {
 		}
 
 	} // namespace
+
+	bool hasBiomeWater(const BiomeRegionsArgs& args) {
+		bool isFound = false;
+		CoarseLattice(args.mesh, args.window, kCoarseMeters).each([&](double north, double turn, std::size_t) {
+			isFound = isFound || std::ranges::any_of(
+									 args.planet.at(directionAt(north / args.mesh.rows().radiusMeters(), turn)).all(),
+									 isBiomeWater,
+									 &worldgen::globe::BiomeShare::biome
+								 );
+		});
+		return isFound;
+	}
 
 	BiomeRegions biomeRegions(const BiomeRegionsArgs& args) {
 		const GroundMesh&	mesh = args.mesh;
