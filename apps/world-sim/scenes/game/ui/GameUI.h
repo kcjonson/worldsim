@@ -112,6 +112,9 @@ namespace world_sim {
 		GameUI(GameUI&&) = delete;
 		GameUI& operator=(GameUI&&) = delete;
 
+		/// What the bars along the top and the bottom cover of the world, in window px, at this interface scale.
+		[[nodiscard]] static world::CoveredEdges coveredEdges(float interfaceScale);
+
 		/// The clock and the sun at the centre of the view, as the last update read them.
 		[[nodiscard]] const adapters::TimeData& time() const { return timeModel.data(); }
 
