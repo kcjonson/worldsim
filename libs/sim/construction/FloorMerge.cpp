@@ -94,6 +94,14 @@ namespace construction {
 		// How far a corner strays from a straight run for the rounding of a merge or a move, and is put aside to mend it.
 		constexpr std::int64_t kRoundingMm = 2;
 
+		// How near two built floors count as touching. Those drawn at the touch tolerance are a little further apart once a merge
+		// has rounded the corners of one, and nothing else is placed so near.
+		constexpr std::int64_t kBuiltTouchMm = kFoundationTouchToleranceMm + kRoundingMm;
+
+		bool touchOnceBuilt(const geometry::Ring& floor, const geometry::Ring& other) {
+			return geometry::ringsTouch(floor, other, kFoundationTouchToleranceMm) || geometry::ringsTouch(floor, other, kBuiltTouchMm);
+		}
+
 		// The furthest a wall's end is taken off its line to join another. Less than the centre lines of two thicknesses differ
 		// by when both lie flush with one edge (25 mm at least), so that such walls stay flush and a short wall joins them.
 		constexpr double kMostOffLineMm = 20.0;
@@ -141,7 +149,7 @@ namespace construction {
 			}
 			const auto near = [](const Vec2i64& first, const Vec2i64& second) {
 				return geometry::dot(first - second, first - second) <=
-					   geometry::Int128::product(kFoundationTouchToleranceMm, kFoundationTouchToleranceMm);
+					   geometry::Int128::product(kBuiltTouchMm, kBuiltTouchMm);
 			};
 			struct Rest {
 				std::size_t corner = 0;
@@ -159,7 +167,7 @@ namespace construction {
 					for (std::size_t edge = 0; edge < edges.size(); ++edge) {
 						const Vec2i64& start = edges[edge];
 						const Vec2i64& end = edges[(edge + 1) % edges.size()];
-						if (!geometry::withinDistanceOfSegment(point, start, end, kFoundationTouchToleranceMm)) {
+						if (!geometry::withinDistanceOfSegment(point, start, end, kBuiltTouchMm)) {
 							continue;
 						}
 						if (const double off = Line(start, end).off(point); off < least) {
@@ -1433,10 +1441,10 @@ namespace construction {
 			const Placed& one = placed[first];
 			for (std::size_t second = first + 1; second < placed.size(); ++second) {
 				const Placed& other = placed[second];
-				if (other.floor->structure != one.floor->structure || other.low.x > one.high.x + kFoundationTouchToleranceMm) {
+				if (other.floor->structure != one.floor->structure || other.low.x > one.high.x + kBuiltTouchMm) {
 					break;
 				}
-				if (other.low.y <= one.high.y + kFoundationTouchToleranceMm && one.low.y <= other.high.y + kFoundationTouchToleranceMm &&
+				if (other.low.y <= one.high.y + kBuiltTouchMm && one.low.y <= other.high.y + kBuiltTouchMm &&
 					other.floor->material == one.floor->material) {
 					const auto [older, younger] = std::minmax(one.floor->id, other.floor->id);
 					pairs.emplace_back(younger, older);
@@ -1453,7 +1461,7 @@ namespace construction {
 		const auto whole = [&](const Foundation& floor) {
 			return pendingExtensionOf(floor.id) == kInvalidFoundation && pendingRemovalOf(floor.id) == kInvalidRemoval && !sites.floorOrderedDown(floor);
 		};
-		return whole(older) && whole(younger) && geometry::ringsTouch(older.ringMillimeters, younger.ringMillimeters, kFoundationTouchToleranceMm);
+		return whole(older) && whole(younger) && touchOnceBuilt(older.ringMillimeters, younger.ringMillimeters);
 	}
 
 	bool ConstructionWorld::merge(FoundationId intoId, FoundationId fromId, const SiteStates& sites, Merged& changes, ReplacedWalls& replaced, std::set<SegmentId>& joining) {
@@ -1605,8 +1613,8 @@ namespace construction {
 				const Foundation& floor = *find(id);
 				for (const Foundation& other : foundations_) {
 					if (other.structure == floor.structure && !floors.contains(other.id) &&
-						gapBetweenBoxes(floor.ringMillimeters, other.ringMillimeters) <= kFoundationTouchToleranceMm &&
-						bandsCloserThan(floor.ringMillimeters, other.ringMillimeters, kFoundationTouchToleranceMm + 1)) {
+						gapBetweenBoxes(floor.ringMillimeters, other.ringMillimeters) <= kBuiltTouchMm &&
+						bandsCloserThan(floor.ringMillimeters, other.ringMillimeters, kBuiltTouchMm + 1)) {
 						floors.insert(other.id);
 						newest.push_back(other.id);
 					}

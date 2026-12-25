@@ -1276,6 +1276,54 @@ namespace {
 		}
 	}
 
+	// Two foundations a few millimetres over one another put the walls flush either side nearer than a flush pair: they are
+	// back to back all the same, and become one.
+	TEST_F(FloorMergeTest, WallsNearerThanAFlushPairAreOne) {
+		ConstructionWorld  plans;
+		const FoundationId south = floorOf(plans, {{{-5588, -6098}, {-2347, -8617}, {414, -5070}, {-2816, -2548}}, {}});
+		const FoundationId west = floorOf(plans, {{{-2816, -2548}, {-4796, -1017}, {-7558, -4567}, {-5588, -6098}}, {}});
+		const FoundationId north = floorOf(plans, {{{786, 472}, {-1896, 2552}, {-4796, -1017}, {-2033, -3159}}, {}});
+		const auto		   walls = [&plans](FoundationId floor, const std::vector<Vec2d>& points, const char* thickness) {
+			for (std::size_t point = 0; point + 1 < points.size(); ++point) {
+				wallAt(plans, floor, points[point], points[point + 1], thickness);
+			}
+		};
+		walls(west, {{-5606, -5955}, {-7415, -4549}, {-4778, -1160}, {-2959, -2566}, {-5606, -5955}}, "Standard");
+		walls(south, {{-5445, -6080}, {-2798, -2691}, {271, -5088}, {-2365, -8474}, {-5445, -6080}}, "Standard");
+		walls(north, {{-4687, -1004}, {-2047, -3051}}, "Light");
+		std::vector<FoundationId> order{south, west, north};
+		do {
+			ConstructionWorld store = plans;
+			for (const FoundationId floor : order) {
+				buildHouse(store, floor);
+			}
+			EXPECT_EQ(store.foundations().size(), 1U) << describe(store);
+		} while (std::ranges::next_permutation(order).found);
+	}
+
+	// Foundations drawn at the whole touch tolerance of a line that a merge then bends by a millimetre.
+	TEST_F(FloorMergeTest, AMergesRoundingTakesNoNeighbourOutOfReach) {
+		const std::vector<Plan> plans{
+			{{{4227, -6167}, {1813, -1675}, {-3022, -4297}, {-598, -8784}}, {}},
+			{{{-325, -4}, {841, -2202}, {6126, 639}, {4951, 2846}}, {}},
+			{{{8342, 1823}, {5823, 6486}, {3615, 5313}, {4951, 2846}, {6126, 639}}, {}},
+			{{{9218, 2315}, {8342, 1823}, {6126, 639}, {4392, -293}, {6740, -4707}, {11585, -2104}}, {}},
+		};
+		std::vector<std::size_t> order{0, 1, 2, 3};
+		do {
+			ConstructionWorld		  store;
+			std::vector<FoundationId> floors;
+			for (const Plan& plan : plans) {
+				EXPECT_VERDICT(store, plan, ValidationCode::Ok);
+				floors.push_back(floorOf(store, plan));
+			}
+			for (const std::size_t index : order) {
+				buildHouse(store, floors[index]);
+			}
+			EXPECT_EQ(store.foundations().size(), 1U) << describe(store);
+		} while (std::ranges::next_permutation(order).found);
+	}
+
 	TEST_F(FloorMergeTest, FloorsThatStayTwo) {
 		const auto built = [](ConstructionWorld& store, FoundationId floor) { store.setState(floor, FoundationState::Built); };
 		{ // at a corner only

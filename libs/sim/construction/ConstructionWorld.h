@@ -703,7 +703,7 @@ namespace construction {
 		const Foundation* find(FoundationId id) const;
 
 		// The union of two floors that touch, each ring first given the other's corners on the line they share, which are
-		// within kFoundationTouchToleranceMm of it, and the outline left with no corner where it runs straight on but
+		// within reach of it (the touch tolerance and a merge's rounding), and the outline left with no corner where it runs straight on but
 		// those it needs to touch each of `beside` still. All are in one frame's millimetres, and so is the result.
 		[[nodiscard]] static geometry::BooleanResult
 		unionOfTouching(const geometry::Ring& floor, const geometry::Ring& added, const std::vector<geometry::Ring>& beside = {});
