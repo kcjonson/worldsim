@@ -154,11 +154,36 @@ TEST(WorldCameraTest, AViewStopsWithThePoleAtItsEdge) {
 		camera.update(kFrameSeconds);
 	}
 	// Zoom 3 shows 30 m from top to bottom.
-	EXPECT_NEAR(distanceMeters(camera.center(), pole), 13.5, 0.01);
-	EXPECT_NEAR(pixelOf(camera, pole).y, 36.0F, 1.0F);
+	EXPECT_NEAR(distanceMeters(camera.center(), pole), 11.4, 0.01);
+	EXPECT_NEAR(pixelOf(camera, pole).y, 86.4F, 1.0F);
 	camera.setCenter(test::origin());
 	camera.keepOffPoles(kViewportHeight, kPixelsPerMeter);
 	EXPECT_EQ(camera.center(), test::origin());
+}
+
+// At every zoom, by either pole and from the pole itself: the pole near the edge, the rock whole, and north up.
+TEST(WorldCameraTest, TheStopFollowsTheZoom) {
+	for (const WorldGrid& planet : {test::earth(), test::smallPlanet()}) {
+		const WorldGrid::Scope grid{planet};
+		for (const double latitude : {90.0, -90.0}) {
+			const WorldPoint pole = test::pointAt({.name = "", .latitude = latitude, .longitude = 0.0});
+			WorldCamera		 camera;
+			camera.setCenter(pole);
+			for (std::size_t zoom = 0; zoom < kZoomLevels.size(); ++zoom) {
+				camera.setZoomIndex(zoom);
+				for (int frame = 0; frame < 300; ++frame) {
+					camera.move(0.3F, latitude > 0.0 ? -1.0F : 1.0F, kFrameSeconds);
+					camera.update(kFrameSeconds);
+					camera.keepOffPoles(kViewportHeight, kPixelsPerMeter);
+				}
+				const cedar::Vec2 pixel = pixelOf(camera, pole);
+				const float		  margin = std::max(86.4F, 1.8F * kPixelsPerMeter * kZoomLevels[zoom]);
+				const float		  fromEdge = latitude > 0.0 ? pixel.y : static_cast<float>(kViewportHeight) - pixel.y;
+				EXPECT_NEAR(fromEdge, std::min(margin, kViewportHeight / 2.0F), 1.0F) << "zoom " << kZoomLevels[zoom];
+				EXPECT_NEAR(pixel.x, kViewportWidth / 2.0F, 1.0F);
+			}
+		}
+	}
 }
 
 // A chunk stands by its own axes, and where it says a point of it is, the point is.
