@@ -289,7 +289,10 @@ namespace world_sim {
 	}
 
 	glm::dvec2 devMetersFromLanding(world::WorldPoint point) {
-		return world::offsetExact(devLandingPoint(), point);
+		const world::WorldPoint landing = devLandingPoint();
+		const glm::dvec2		meters = world::offsetExact(landing, point);
+		// No offset reaches the planet's far half: the way there and how far it is.
+		return std::isfinite(meters.x) && std::isfinite(meters.y) ? meters : world::directionTo(landing, point) * world::distanceMeters(landing, point);
 	}
 
 	std::string devPointJson(world::WorldPoint point) {

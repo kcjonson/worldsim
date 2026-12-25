@@ -238,8 +238,7 @@ namespace world_sim {
 	void GameUI::setMinimapContext(world::WorldPoint crashSite, double latDeg, double lonDeg, float pixelsPerMeter) {
 		worldPixelsPerMeter = pixelsPerMeter;
 		minimapSite = crashSite;
-		const glm::vec2 site = world::Frame::at(crashSite).meters(crashSite);
-		minimapPanel.get()->setContext({site.x, site.y}, latDeg, lonDeg);
+		minimapPanel.get()->setContext({0.0F, 0.0F}, latDeg, lonDeg);
 	}
 
 	void GameUI::update(
@@ -273,9 +272,9 @@ namespace world_sim {
 			int windowWidth = 0;
 			int windowHeight = 0;
 			cedar::Primitives::getLogicalViewport(windowWidth, windowHeight);
-			const world::Frame	   minimapFrame = world::Frame::at(minimapSite);
-			const auto			   onMap = [&minimapFrame](world::WorldPoint place) {
-				  const glm::vec2 meters = minimapFrame.meters(place);
+			// By the way there and how far it is, so what is past the edge of any frame still has its bearing.
+			const auto onMap = [this](world::WorldPoint place) {
+				  const glm::vec2 meters(world::directionTo(minimapSite, place) * world::distanceMeters(minimapSite, place));
 				  return cedar::Vec2{meters.x, meters.y};
 			};
 			std::array<cedar::Vec2, 4> viewCorners;

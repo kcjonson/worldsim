@@ -240,6 +240,30 @@ TEST(ConstructionWorldTests, APointOnASharedEdgeIsOnBothAndFoundationAtTieBreaks
 
 // The floor under a point is the topmost Built foundation there, by foundationAt's tie-break among the built
 // ones, and its speed modifier is its material's; a blueprint is not floor, and off every built floor there is none.
+TEST(ConstructionWorldTests, HousesOnEverySideOfThePlanetAreEachFoundWhereTheyStand) {
+	const geometry::globe::Planet& planet = world::WorldGrid::active().planet();
+	std::vector<world::WorldPoint> places;
+	for (const auto& [latitude, longitude] : std::vector<std::pair<double, double>>{
+			 {28.7, 24.4}, {-28.7, -155.6}, {60.0, 45.0}, {89.5413, -90.0}, {-89.5413, 90.0}, {0.0, 180.0}, {0.0, 0.0}, {0.0, -90.0}
+		 }) {
+		places.emplace_back(geometry::globe::placeAtLatitudeLongitude(planet, latitude, longitude));
+	}
+	ConstructionWorld				 world;
+	std::vector<cw::FoundationId> floors;
+	for (const world::WorldPoint& place : places) {
+		const CommitResult commit = world.commitFoundation(world::Frame::at(place).ring(box(0, 0, 8000, 6000)), "Wood");
+		ASSERT_TRUE(commit.ok());
+		floors.push_back(commit.id);
+	}
+	for (std::size_t index = 0; index < places.size(); ++index) {
+		const cw::StructureId own = world.get(floors[index])->structure;
+		EXPECT_EQ(world.foundationAt(places[index] + glm::dvec2(4.0, 3.0)), floors[index]) << index;
+		EXPECT_EQ(world.foundationAt(places[index] + glm::dvec2(9.0, 3.0)), cw::kInvalidFoundation) << index;
+		EXPECT_EQ(world.structuresAbout(places[index], 50.0), std::vector<cw::StructureId>{own}) << index;
+	}
+	EXPECT_TRUE(world.structuresAbout(geometry::globe::placeAtLatitudeLongitude(planet, 30.0, 100.0), 50.0).empty());
+}
+
 TEST(ConstructionWorldTests, FloorSpeedModifierIsTheTopmostBuiltFloors) {
 	assets::ConstructionRegistry& registry = assets::ConstructionRegistry::Get();
 	registry.clear();

@@ -1992,6 +1992,8 @@ namespace world_sim {
 			return refuse("walls: material '" + material + "' has no wall thickness '" + thickness + "'");
 		}
 
+		pts = flushWithHost(m_ctx.drawing->world(), std::move(pts), preset->halfThicknessMm, host);
+
 		const bool built = devFlag(param(cmd, "built", "1"));
 		if (devFlag(param(cmd, "close", "1")) && pts.size() >= 3) {
 			pts.push_back(pts.front()); // close the loop so the chain encloses

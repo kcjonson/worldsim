@@ -317,9 +317,9 @@ class NavigationSystem : public ISystem {
 	// changes (KeptStands).
 	[[nodiscard]] bool hasStandPointOn(geometry::nav::ComponentLabel label, world::WorldPoint target, float agentRadiusMeters) const;
 
-	// Whether the straight line between two points a few metres apart meets a built wall's body: its full thickness,
-	// round past a joined end, open across a built door.
-	[[nodiscard]] bool wallStandsBetween(world::WorldPoint first, world::WorldPoint second) const;
+	// Whether a built wall's body stops an arm reaching straight from one point to another a few metres off: its full
+	// thickness, round past a joined end, open across a built door or window.
+	[[nodiscard]] bool wallBlocksReach(world::WorldPoint first, world::WorldPoint second) const;
 
 	// The meshed faces that meet the box from `lowMeters` to `highMeters` in `frame`, reached from those under `seeds`
 	// (nav::globe::groundNear). The faces only the rings of `openUnder` cover read as the ground beneath them, as if those

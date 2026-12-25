@@ -127,7 +127,7 @@ namespace world_sim {
 			const ecs::RoomDetectionSystem*		   roomDetection = nullptr
 		);
 
-		// The minimap is measured in a frame at the crash site, its window's centre.
+		// The minimap is measured from the crash site, its window's centre.
 		void setMinimapContext(world::WorldPoint crashSite, double latDeg, double lonDeg, float pixelsPerMeter);
 
 		void pushNotification(

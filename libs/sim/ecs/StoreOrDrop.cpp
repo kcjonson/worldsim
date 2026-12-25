@@ -63,7 +63,7 @@ namespace ecs {
 				uint32_t   room = 0;
 			};
 			// Reach is a straight arm's length, so a built wall between the colonist and the storage container
-			// rules the storage container out. A built door is a gap in one.
+			// rules the storage container out. A built door or window is a gap in one.
 			const auto* navigation = world.tryGetSystem<NavigationSystem>();
 
 			std::vector<Candidate> inReach;
@@ -76,7 +76,7 @@ namespace ecs {
 				if (meters > kStoreWithinReachMeters) {
 					continue;
 				}
-				if (navigation != nullptr && navigation->wallStandsBetween(position, location.point)) {
+				if (navigation != nullptr && navigation->wallBlocksReach(position, location.point)) {
 					continue;
 				}
 				const uint32_t room = storageRoomFor(world, config, inventory, defName, def->category);

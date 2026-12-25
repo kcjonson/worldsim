@@ -473,16 +473,16 @@ coordinate: an offset in metres east and south, optionally followed by `@` and t
 | Anchor | Example | Place |
 |--------|---------|-------|
 | `landing` | `at=12,8@landing`, `at=landing` | The landing point, the default |
-| `chunk:<band>,<number>` | `to=3,4@chunk:4603,3752` | The north-west corner of that chunk: its band, counted north from the equator from 0 and south from -1, and its number in the band, counted east |
+| `chunk:<band>,<number>` | `to=3,4@chunk:4603,3752` | The middle of that chunk: its band, counted north from the equator from 0 and south from -1, and its number in the band, counted east |
 | `entity:<id>` | `to=0,5@entity:42`, `to=entity:42` | Where that entity stands now |
-| `latlon:<latitude>,<longitude>` | `at=latlon:-41.3,174.8` | Parses, and is refused: the world's grid does not map latitude and longitude yet |
+| `latlon:<latitude>,<longitude>` | `at=latlon:-41.3,174.8` | That latitude and longitude, north and east positive |
 
-Offsets are doubles. A coordinate that does not parse, names a chunk the world has none of or an entity that does not exist,
-or runs past the edge of the world is a 400 naming why; a list with one bad item is refused whole. `rect=` (flora) and
+Offsets are doubles. A coordinate that does not parse, names a chunk the world has none of or an entity that does not exist
+is a 400 naming why; a list with one bad item is refused whole. `rect=` (flora) and
 `/api/dev/visibility`'s `x=&y=` stay in metres from the landing.
 
 The views print a place as `x`, `y` (metres from the landing, as floats, which every script reads) and beside
-them `point`: `{chunk:[band, number], inChunk:[east, south], fromLanding:[east, south]}`, `inChunk` to
+them `point`: `{chunk:[band, number], fromChunkMiddle:[east, south], fromLanding:[east, south]}`, `fromChunkMiddle` to
 the millimetre and `fromLanding` to the nanometre. `colonists`, `placement` (the ghost and each item), `stations`,
 `storage`, `ground` (each point), and the camera's `center` carry it, and `spawn` (its centre), `colonist`,
 and `teleport` answer the place they used.
