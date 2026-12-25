@@ -12,6 +12,7 @@
 #include <assets/PartsAsset.h>
 
 #include <world/coordinates/WorldPointTestSupport.h>
+#include <world/globe/ChunksNear.h>
 
 #include <gtest/gtest.h>
 
@@ -109,6 +110,48 @@ TEST_F(PlacedItemIndexTest, HoldsInstalledPartsItemsWithTheirOutlines) {
 	found.clear();
 	index.query(world::Frame::at(kLanding), {11.0F, 20.0F}, {12.0F, 21.0F}, found);
 	EXPECT_TRUE(found.empty());
+}
+
+// Standing across the edge between two chunks, it is filed under both: asked for at either end, each in a chunk of its own,
+// it is found, and once it is gone neither has it. Its ends are further from the edge than a chunk the search nearly
+// meets may be.
+TEST_F(PlacedItemIndexTest, AnItemAcrossAChunksEdgeIsFoundFromBothChunks) {
+	constexpr float kHalfWidth = 5.0F;
+	static_assert(kHalfWidth > 2.0 * world::globe::kChunksNearSlackMeters);
+	registerItem(kHalfWidth);
+	const world::WorldPoint middle = world::test::origin();
+	const std::vector<world::ChunkCoordinate> beside = world::WorldGrid::active().neighbors(middle.chunk());
+	ASSERT_FALSE(beside.empty());
+	for (const world::ChunkCoordinate& next : beside) {
+		world::WorldPoint inside = middle;
+		world::WorldPoint outside = world::test::origin(next);
+		while (world::distanceMeters(inside, outside) > 0.01) {
+			const world::WorldPoint between = world::lerp(inside, outside, 0.5);
+			(between.chunk() == middle.chunk() ? inside : outside) = between;
+		}
+		const glm::vec2	   across = glm::normalize(world::offset(inside, world::test::origin(next)));
+		const world::Frame frame = world::Frame::at(inside);
+		const EntityID	   item = world.createEntity();
+		ecs::setPosition(world, item, inside);
+		world.addComponent<Rotation>(item, Rotation{std::atan2(across.y, across.x)});
+		world.addComponent<Appearance>(item, Appearance{kItem});
+		refresh();
+
+		const auto foundAt = [&](float along) {
+			const glm::vec2							   end = across * along;
+			std::vector<const PlacedItemIndex::Entry*> found;
+			index.query(frame, end - glm::vec2{0.01F}, end + glm::vec2{0.01F}, found);
+			return found.size();
+		};
+		constexpr float kNearTheEnd = kHalfWidth - 0.1F;
+		ASSERT_NE(frame.point(across * -kNearTheEnd).chunk(), frame.point(across * kNearTheEnd).chunk());
+		EXPECT_EQ(foundAt(-kNearTheEnd), 1U);
+		EXPECT_EQ(foundAt(kNearTheEnd), 1U);
+		world.destroyEntity(item);
+		refresh();
+		EXPECT_EQ(foundAt(-kNearTheEnd), 0U);
+		EXPECT_EQ(foundAt(kNearTheEnd), 0U);
+	}
 }
 
 // Asked for a long box from a frame well to one side of the item, 51 km from a pole, where the box stands turned in the

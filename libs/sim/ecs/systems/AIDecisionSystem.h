@@ -1145,6 +1145,8 @@ private:
 	/// what they'd wear now and the change to it (changeClothes). True when they have one to go through, for them to decide
 	/// again. With nothing asked of them and nothing bare it reads their clothes and no more.
 	bool chooseClothes(const ChainDecision& decision, const struct DecisionTrace& trace, const EvaluatedOption* selected, bool starts);
+	/// Whether `task`, a need, an order, or an episode, is put down to begin `next`, which is work.
+	[[nodiscard]] static bool isPutDownForWork(const struct Task& task, const ChainOffer& next);
 	/// Whether `option` can be taken and is a sleep.
 	[[nodiscard]] bool isSleepOnOffer(const ChainDecision& decision, const EvaluatedOption& option) const;
 	/// The best option in `trace` so far that is Available.

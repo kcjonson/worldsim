@@ -9333,7 +9333,9 @@ namespace ecs::test {
 			return units;
 		}
 
+#ifdef DEVELOPMENT_BUILD
 		uint64_t shortfallsCounted() const { return ai->cutShortfallsCounted; }
+#endif
 		/// The start he just made failed on the first thing it walked to.
 		void refuseStart(EntityID colonist) {
 			Task& task = *getTask(colonist);
@@ -9705,6 +9707,7 @@ namespace ecs::test {
 		EXPECT_TRUE(runLanding([&] { return lying(woodId) == kTreeYield; }));
 	}
 
+#ifdef DEVELOPMENT_BUILD
 	// How short the colony is of an item is worked out once a decision, however many goals want it.
 	TEST_F(CutAndLeaveTest, AnItemsShortfallIsCountedOnceADecision) {
 		for (const float east : {0.0F, 4.0F, 8.0F}) {
@@ -9718,6 +9721,7 @@ namespace ecs::test {
 		EXPECT_GE(optionsOn(chopper, "cut_and_leave"), 4U);
 		EXPECT_EQ(shortfallsCounted() - before, 1U);
 	}
+#endif
 
 	// Switching hauling off, he sets down what he has of the colony's goods, and keeps his food and his tool. What he set
 	// down is there for the bench he might not supply, so he cuts no more of it.
@@ -10435,7 +10439,9 @@ namespace ecs::test {
 		decide(feller);
 		decide(feller);
 		ASSERT_FALSE(fetching(feller));
+#ifdef DEVELOPMENT_BUILD
 		ASSERT_TRUE(shippedChains.evaluator->waits(feller)) << "it remembers there is nothing to cut";
+#endif
 		addItem(*world, *world->getComponent<Inventory>(near), "Axe", 1);
 		ecs::storageChanged(*world);
 		decide(feller);

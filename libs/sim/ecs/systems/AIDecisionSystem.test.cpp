@@ -9730,18 +9730,18 @@ namespace ecs::test {
 
 		[[nodiscard]] static bool insideSquare(glm::vec2 at) { return at.x > 2.0F && at.x < 6.0F && at.y > 2.0F && at.y < 6.0F; }
 
-		// The last two walls of a doorless square (2, 2) to (6, 6), each worked from inside by its own builder
-		// (alone, neither closes anything), two seconds of an untrained builder's work each. The first to
+		// The last two walls of a doorless square (2, 2) to (6, 6), each worked by its own builder, the west one's
+		// inside (alone, neither closes anything), two seconds of an untrained builder's work each. The first to
 		// complete makes the other the closing wall; both builders end outside. With `sameTick`, both walls
 		// finish in one ActionSystem pass once both builders are at work.
-		void bothBuildersEndOutside(bool sameTick) {
+		void bothBuildersEndOutside(bool sameTick, glm::vec2 northBuilderFrom = {4.0F, 2.8F}) {
 			runConstruction();
 			wall({2.0F, 6.0F}, {6.0F, 6.0F}, true);
 			wall({6.0F, 6.0F}, {6.0F, 2.0F}, true);
 			const EntityID west = wallSite(wall({2.0F, 6.0F}, {2.0F, 2.0F}, false), {2.0F, 4.0F}, 20.0F);
 			const EntityID north = wallSite(wall({6.0F, 2.0F}, {2.0F, 2.0F}, false), {4.0F, 2.0F}, 20.0F);
 			const EntityID westBuilder = idleColonist({2.8F, 4.0F});
-			const EntityID northBuilder = idleColonist({4.0F, 2.8F});
+			const EntityID northBuilder = idleColonist(northBuilderFrom);
 			nav->finishPendingBuilds();
 
 			bool bothWorking = false;
@@ -9818,6 +9818,12 @@ namespace ecs::test {
 	// the second then waits for its builder.
 	TEST_F(AIDecisionWallBuildTest, BothBuildersEndOutsideWhenTheLastTwoWallsFinishInOnePass) {
 		bothBuildersEndOutside(true);
+	}
+
+	// The builder inside is done with his wall, and has yet to pick what he does next, as the other wall, built from
+	// outside, would shut him in.
+	TEST_F(AIDecisionWallBuildTest, ABuilderDoneInsideIsNotShutInByTheWallFinishedInTheSamePass) {
+		bothBuildersEndOutside(true, {4.0F, 1.2F});
 	}
 
 	// A builder on his way to the inside of a wall that closes nothing turns to its outside once a wall
