@@ -66,15 +66,23 @@ namespace world {
 
 			// The sea's, a lake's, or a wetland's, and empty on land and in a river or a pond. Within half a metre of a shore it
 			// may be the other side's.
-			std::optional<Biome> biomeOfWater(globe::ChunkName name, const Place& place) {
-				const std::optional<globe::PointBiomes>& biomes = chunk(name).water.biomes;
-				const globe::MeshPoint point = globe::nearestMeshPoint(ground.chunks()->mesh(), glm::dvec3(directionOf(place)));
-				if (!biomes || !biomes->has(point) || !isBiomeWater(biomes->at(point))) {
-					return std::nullopt;
-				}
-				return biomes->at(point);
+			std::optional<Biome> biomeOfWater(const Place& place) {
+				return biomeOfWater(
+					ground.chunks()->chunkAt(place), globe::nearestMeshPoint(ground.chunks()->mesh(), glm::dvec3(directionOf(place)))
+				);
 			}
-			std::optional<Biome> biomeOfWater(const Place& place) { return biomeOfWater(ground.chunks()->chunkAt(place), place); }
+
+			// The same of a spot barely past a shore. Such water comes ashore between points of the ground that are its own and
+			// others that aren't.
+			std::optional<Biome> biomeOfShore(globe::ChunkName name, const Place& place) {
+				for (const globe::MeshPoint& point :
+					 globe::meshTriangleAt(ground.chunks()->mesh(), glm::dvec3(directionOf(place))).points) {
+					if (const std::optional<Biome> biome = biomeOfWater(name, point)) {
+						return biome;
+					}
+				}
+				return std::nullopt;
+			}
 
 			std::vector<globe::ChunkNear> chunksNear(std::span<const Place> outline, double meters) {
 				return globe::chunksNear(borders, outline, meters);
@@ -83,6 +91,14 @@ namespace world {
 			bool canStandAt(const Place& place) { return !isInsideWater(place) && !isUnbuildable(world(), unitToward(place)); }
 
 		  private:
+			std::optional<Biome> biomeOfWater(globe::ChunkName name, const globe::MeshPoint& point) {
+				const std::optional<globe::PointBiomes>& biomes = chunk(name).water.biomes;
+				if (!biomes || !biomes->has(point) || !isBiomeWater(biomes->at(point))) {
+					return std::nullopt;
+				}
+				return biomes->at(point);
+			}
+
 			struct Chunk {
 				Chunk(const Frame& at, globe::ChunkWater made)
 					: frame(at),
@@ -110,11 +126,7 @@ namespace world {
 		constexpr double kReachMeters = kLandingWaterDistanceMeters + kLandingWaterDistanceToleranceMeters;
 		constexpr double kClearMeters = kLandingWaterDistanceMeters - kLandingWaterDistanceToleranceMeters;
 		constexpr float	 kFar = std::numeric_limits<float>::max();
-		constexpr double kPondRim = 4.0 / 3.0; // of its radius, at the farthest
-
-		// Where the ground's nearest point has the water's biome, and nearer for the strips a lake leaves along its shore, which
-		// can be under a metre wide.
-		constexpr std::array<double, 3> kPastShoreMeters = {1.0, 0.5, 0.25};
+		constexpr double kIntoWaterMeters = 0.1; // past a shore that runs along the ground's points, onto the water's side
 
 		// Spots on flat ground round an origin, and how far each is from the shores of each kind of water.
 		class DropSearch {
@@ -227,13 +239,11 @@ namespace world {
 				const glm::dvec2 along = to - from;
 				const glm::dvec2 left = glm::dvec2(along.y, -along.x) / std::max(glm::length(along), 1.0e-6);
 				const glm::dvec2 middle = 0.5 * (from + to);
-				for (const double meters : kPastShoreMeters) {
-					if (const std::optional<Biome> biome = made.biomeOfWater(chunk, frame.toPlace(middle + left * meters))) {
-						return *biome == Biome::Lake ? 1 : *biome == Biome::Ocean ? 2 : kOther;
-					}
+				if (const std::optional<Biome> biome = made.biomeOfShore(chunk, frame.toPlace(middle + left * kIntoWaterMeters))) {
+					return *biome == Biome::Lake ? 1 : *biome == Biome::Ocean ? 2 : kOther;
 				}
 				const bool isPond = std::ranges::any_of(ponds, [&](const worldgen::globe::Pond& pond) {
-					return glm::distance(frame.toMeters(pond.middle), middle) <= static_cast<double>(pond.radiusMeters) * kPondRim;
+					return glm::distance(frame.toMeters(pond.middle), middle) <= pond.farthestRimMeters();
 				});
 				return isPond ? kOther : 0;
 			}

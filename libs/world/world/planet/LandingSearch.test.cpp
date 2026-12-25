@@ -15,6 +15,7 @@
 #include <map>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <set>
 #include <stop_token>
 #include <utility>
@@ -309,11 +310,13 @@ TEST(LandingSearch, ARiverComesBeforeANearerLake) {
 		}
 		const glm::dvec3				   shore = glm::normalize(middleOf(*world, tile) + middleOf(*world, next));
 		const std::optional<WatersideDrop> drop = findWatersideDrop(ground, placeToward(ground.water().planet(), shore), 400.0);
-		if (!drop) { // the lake came over all of it
+		if (!drop) { // the lake came over all of it, or a pole is too near
 			GameGround	game(ground);
 			const Frame frame(ground.water().planet(), placeToward(ground.water().planet(), shore));
 			for (int step = 0; step < 81; ++step) {
-				EXPECT_FALSE(game.isDry(frame.toPlace(glm::dvec2(100.0 * (step % 9 - 4), 100.0 * (step / 9 - 4)))));
+				const Place	 place = frame.toPlace(glm::dvec2(100.0 * (step % 9 - 4), 100.0 * (step / 9 - 4)));
+				const double toPole = std::acos(std::min(std::abs(unitToward(place).z), 1.0)) * world->derived.planetRadiusMeters;
+				EXPECT_TRUE(toPole < kUnbuildablePoleMeters || !game.isDry(place));
 			}
 			continue;
 		}
@@ -370,13 +373,209 @@ TEST(LandingSearch, SuggestsPlacesApartByRiversAndLakesOnDryGround) {
 	expectSame(taken.front(), landings.front());
 }
 
-// Its river goes over the pole.
-TEST_P(LandingSearchEverywhere, RefusesAPickAtAPole) {
-	const auto		   world = makeCrossings(GetParam() * kEarthMeters, 400.0F);
-	const PlanetGround ground = groundOf(world);
-	for (const double latitude : {90.0, -90.0}) {
-		const Landing landing = resolveLanding(ground, provisions(), middlePlace(ground, world->grid->fromLatLon(latitude, 0.0)));
-		EXPECT_TRUE(landing.refused);
-		EXPECT_FALSE(landing.recommended());
+TEST(LandingSearch, TheBarIsFreshWaterFoodWoodAndLivableSeasons) {
+	const auto	 world = makeGrassland(kEarthMeters, 8);
+	const TileId tile = tileAt(*world, 0.0, 0.0);
+
+	const TileAssessment good = assessLandingTile(*world, provisions(), tile, WaterClass::River);
+	EXPECT_TRUE(good.meetsBar());
+	EXPECT_EQ(good.habitability, Habitability::Easy);
+	EXPECT_FALSE(assessLandingTile(*world, provisions(), tile, WaterClass::RainFed).meetsBar());
+	EXPECT_FALSE(assessLandingTile(*world, provisions(), tile, WaterClass::Coastal).meetsBar());
+
+	constexpr auto		kGrassland = static_cast<std::size_t>(Biome::TemperateGrassland);
+	BiomeProvisionTable noWood = provisions();
+	noWood[kGrassland].woodSourcesPerSquareKilometer = 0.0F;
+	EXPECT_FALSE(assessLandingTile(*world, noWood, tile, WaterClass::River).meetsBar());
+	BiomeProvisionTable noFood = provisions();
+	noFood[kGrassland].foodSourcesPerSquareKilometer = 0.0F;
+	EXPECT_FALSE(assessLandingTile(*world, noFood, tile, WaterClass::River).meetsBar());
+
+	// A mild year with a coldest season below -15 C.
+	world->data.temperatureMean[tile] = 100;
+	world->data.temperatureRange[tile] = 300;
+	EXPECT_FALSE(assessLandingTile(*world, provisions(), tile, WaterClass::River).meetsBar());
+
+	world->data.temperatureMean[tile] = -200;
+	world->data.precipitation[tile] = 40;
+	EXPECT_EQ(assessLandingTile(*world, BiomeProvisionTable{}, tile, WaterClass::RainFed).habitability, Habitability::Harsh);
+}
+
+// The pole's own tile is wider than the ground refused, and its river runs over the pole.
+TEST(LandingSearch, NobodyComesDownByAPole) {
+	const PlanetGround ground = groundOf(makeCrossings(kEarthMeters, 400.0F));
+	for (const double pole : {90.0, -90.0}) {
+		const auto pickAt = [&](double meters) {
+			const double degrees = meters / kEarthMeters * 180.0 / std::numbers::pi;
+			return placeToward(ground.water().planet(), toward(pole > 0.0 ? pole - degrees : pole + degrees, 70.0));
+		};
+		const Landing refused = resolveLanding(ground, provisions(), pickAt(kUnbuildablePoleMeters - 10.0));
+		EXPECT_TRUE(refused.refused);
+		EXPECT_EQ(refused.origin, pickAt(kUnbuildablePoleMeters - 10.0));
+		EXPECT_EQ(refused.feature, FreshWaterFeature::None);
+		EXPECT_EQ(refused.drop.water, SpawnWater::None);
+
+		const Landing landing = resolveLanding(ground, provisions(), pickAt(kUnbuildablePoleMeters + 10.0));
+		EXPECT_FALSE(landing.refused);
+		EXPECT_GE(
+			groundDistanceMeters(ground.water().planet(), landing.origin, placeToward(ground.water().planet(), toward(pole, 0.0))),
+			kUnbuildablePoleMeters
+		);
 	}
+}
+
+// Land under the sea's level with no mark of its own.
+TEST(LandingSearch, APickBesideSunkenGroundIsOnTheCoast) {
+	const auto			  world = makeGrassland(kEarthMeters, 16);
+	const TileId		  tile = tileAt(*world, 0.0, 0.0);
+	std::array<TileId, 6> around{};
+	world->grid->neighbors(tile, around);
+	world->data.elevation[around[0]] = -100.0F;
+	const PlanetGround ground = groundOf(world);
+	EXPECT_TRUE(isWaterTile(*world, around[0]));
+	EXPECT_EQ(resolveLanding(ground, provisions(), middlePlace(ground, tile)).assessment.water, WaterClass::Coastal);
+}
+
+TEST(LandingSearch, ANarrowSearchTakesTheFarthestFromWater) {
+	const auto						   world = makeCrossings(kEarthMeters, 400.0F);
+	const PlanetGround				   ground = groundOf(world);
+	const TileId					   tile = tileAt(*world, 0.0, 20.0);
+	const std::optional<WatersideDrop> drop = findWatersideDrop(ground, middlePlace(ground, tile), 24.0);
+	ASSERT_TRUE(isRiver(*world, tile));
+	ASSERT_TRUE(drop.has_value());
+	EXPECT_EQ(drop->water, SpawnWater::River);
+	EXPECT_FALSE(drop->clear);
+	EXPECT_LT(drop->waterDistanceMeters, kLandingWaterDistanceMeters - kLandingWaterDistanceToleranceMeters);
+	GameGround game(ground);
+	EXPECT_TRUE(game.isDry(drop->place));
+	const double farthest = game.nearestShore(drop->place).meters;
+	EXPECT_NEAR(farthest, static_cast<double>(drop->waterDistanceMeters), 0.1);
+	const Frame frame(ground.water().planet(), middlePlace(ground, tile));
+	for (int step = 0; step < 81; ++step) {
+		const Place other = frame.toPlace(glm::dvec2(6.0 * (step % 9 - 4), 6.0 * (step / 9 - 4)));
+		EXPECT_TRUE(!game.isDry(other) || game.nearestShore(other).meters <= farthest + 0.1);
+	}
+}
+
+// Along the shore of a land tile with a lake on one side and the sea on the next, where they meet.
+TEST(LandingSearch, ALakeComesBeforeANearerSea) {
+	const auto			  world = makeGrassland(kEarthMeters, 24);
+	const TileId		  land = tileAt(*world, 10.0, 10.0);
+	std::array<TileId, 6> around{};
+	const std::uint32_t	  count = world->grid->neighbors(land, around);
+	const TileId		  sea = around[0];
+	world->data.flags[sea] = kFlagOcean;
+	world->data.elevation[sea] = -100.0F;
+	world->data.biome[sea] = static_cast<std::uint8_t>(Biome::Ocean);
+	const auto beside = std::find_if(around.begin() + 1, around.begin() + count, [&](TileId tile) {
+		std::array<TileId, 6> next{};
+		const std::uint32_t	  nextCount = world->grid->neighbors(tile, next);
+		return std::find(next.begin(), next.begin() + nextCount, sea) != next.begin() + nextCount;
+	});
+	ASSERT_NE(beside, around.begin() + count);
+	test_support::addLake(*world, *beside);
+	const PlanetGround ground = groundOf(world);
+	const Frame		   corner(
+		   ground.water().planet(),
+		   placeToward(ground.water().planet(), glm::normalize(middleOf(*world, land) + middleOf(*world, sea) + middleOf(*world, *beside)))
+	   );
+	GameGround game(ground);
+	int		   nearerSea = 0;
+	for (int step = 0; step < 169 && nearerSea < 2; ++step) {
+		const Place						   origin = corner.toPlace(glm::dvec2(100.0 * (step % 13 - 6), 100.0 * (step / 13 - 6)));
+		const std::optional<WatersideDrop> drop = findWatersideDrop(ground, origin);
+		if (drop && drop->water == SpawnWater::Lake && game.nearestShore(origin).biome == Biome::Ocean) {
+			game.expectGood({.origin = origin, .feature = FreshWaterFeature::Lake, .drop = *drop});
+			++nearerSea;
+		}
+	}
+	EXPECT_EQ(nearerSea, 2);
+}
+
+namespace {
+
+	// Rivers in the west, each long enough for several landings, and lakes in the east.
+	std::shared_ptr<GeneratedWorld> riversWestLakesEast(bool withLakes) {
+		auto world = test_support::grasslandWorld({.landLonDeg = 70.0});
+		for (const double latitude : {-40.0, -20.0, 0.0, 20.0, 40.0}) {
+			test_support::carveRiver(*world, tileAt(*world, latitude, -65.0), tileAt(*world, latitude, -10.0));
+		}
+		if (withLakes) {
+			for (const auto& [latitude, longitude] :
+				 {std::pair(-30.0, 30.0), std::pair(0.0, 30.0), std::pair(30.0, 30.0), std::pair(-15.0, 55.0), std::pair(15.0, 55.0)}) {
+				test_support::addLake(*world, tileAt(*world, latitude, longitude));
+			}
+		}
+		return world;
+	}
+
+	std::size_t countOf(const std::vector<Landing>& landings, FreshWaterFeature feature) {
+		return static_cast<std::size_t>(std::ranges::count(landings, feature, &Landing::feature));
+	}
+
+} // namespace
+
+TEST(LandingSearch, OneKindOfWaterStopsAtItsShareWhileTheOtherHasTiles) {
+	const PlanetGround riversOnly = groundOf(riversWestLakesEast(false));
+	EXPECT_GT(countOf(findSuggestedLandings(riversOnly, provisions(), {}), FreshWaterFeature::River), kMaximumSitesOfOneKind);
+	const PlanetGround		   both = groundOf(riversWestLakesEast(true));
+	const std::vector<Landing> landings = findSuggestedLandings(both, provisions(), {});
+	EXPECT_EQ(countOf(landings, FreshWaterFeature::River), kMaximumSitesOfOneKind);
+	EXPECT_EQ(countOf(landings, FreshWaterFeature::Lake), kSuggestedSiteCount - kMaximumSitesOfOneKind);
+}
+
+// A forest in the south and grassland in the north, whose tiles come first where all else is equal.
+TEST(LandingSearch, SuggestsTheRicherGroundAndTheBiomeAskedFor) {
+	const auto world = riversWestLakesEast(false);
+	for (TileId tile = 0; tile < world->grid->tileCount(); ++tile) {
+		if (middleOf(*world, tile).z < 0.0 && !isWaterTile(*world, tile)) {
+			world->data.biome[tile] = static_cast<std::uint8_t>(Biome::TemperateDeciduousForest);
+		}
+	}
+	const PlanetGround	ground = groundOf(world);
+	constexpr auto		kForest = static_cast<std::size_t>(Biome::TemperateDeciduousForest);
+	BiomeProvisionTable equal = provisions();
+	equal[kForest] = equal[static_cast<std::size_t>(Biome::TemperateGrassland)];
+	BiomeProvisionTable ample = equal;
+	ample[kForest] = {kAmpleFoodSourcesPerSquareKilometer, kAmpleWoodSourcesPerSquareKilometer};
+
+	SuggestedSiteQuery one;
+	one.maximumSites = 1;
+	const auto firstOf = [&](const BiomeProvisionTable& table, const SuggestedSiteQuery& query) {
+		return findSuggestedLandings(ground, table, query).at(0);
+	};
+	const Landing plain = firstOf(equal, one);
+	const Landing richer = firstOf(ample, one);
+	const Landing askedFor = firstOf(equal, quickStartSiteQuery());
+	EXPECT_EQ(static_cast<Biome>(world->data.biome[plain.tile]), Biome::TemperateGrassland);
+	EXPECT_EQ(static_cast<Biome>(world->data.biome[richer.tile]), Biome::TemperateDeciduousForest);
+	EXPECT_EQ(richer.assessment.habitabilityScore, plain.assessment.habitabilityScore + 1);
+	EXPECT_EQ(static_cast<Biome>(world->data.biome[askedFor.tile]), Biome::TemperateDeciduousForest);
+	EXPECT_EQ(askedFor.assessment.habitabilityScore, plain.assessment.habitabilityScore);
+}
+
+TEST(LandingSearch, SuggestsNothingWithoutWoodPastFortyFiveDegreesOrOnceStopped) {
+	const PlanetGround	ground = groundOf(riversWestLakesEast(true));
+	BiomeProvisionTable noWood = provisions();
+	for (BiomeProvisions& biome : noWood) {
+		biome.woodSourcesPerSquareKilometer = 0.0F;
+	}
+	EXPECT_TRUE(findSuggestedLandings(ground, noWood, {}).empty());
+
+	const auto far = test_support::grasslandWorld({});
+	test_support::carveRiver(*far, tileAt(*far, 52.0, -10.0), tileAt(*far, 52.0, 20.0));
+	const PlanetGround farWater = groundOf(far);
+	EXPECT_TRUE(resolveLanding(farWater, provisions(), middlePlace(farWater, tileAt(*far, 52.0, -10.0))).recommended());
+	EXPECT_TRUE(findSuggestedLandings(farWater, provisions(), {}).empty());
+
+	std::stop_source   stop;
+	int				   checkpoints = 0;
+	SuggestedSiteQuery query;
+	query.stopToken = stop.get_token();
+	query.checkpoint = [&] {
+		++checkpoints;
+		stop.request_stop();
+	};
+	EXPECT_TRUE(findSuggestedLandings(ground, provisions(), query).empty());
+	EXPECT_EQ(checkpoints, 1);
 }

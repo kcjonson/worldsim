@@ -33,7 +33,7 @@ Terms: a **pick** is the lat/lon the player clicked or the marker they chose. Th
 ### 2.1 Biome provisions
 
 ```cpp
-// libs/worldgen/worldgen/sampling/LandingSite.h
+// libs/worldgen/worldgen/globe/LandingRules.h
 struct BiomeProvisions {
     float foodSourcesPerSquareKilometer{};
     float woodSourcesPerSquareKilometer{};
@@ -79,7 +79,7 @@ struct TileAssessment {
   - no food -1, no wood -1;
   - ample provisions +1: the biome's food at least `kAmpleFoodSourcesPerSquareKilometer` and its wood at least `kAmpleWoodSourcesPerSquareKilometer`.
 
-A tile that meets the bar scores 3 to 6: fresh water's 3, up to 2 for rainfall, and 1 for ample provisions. It is Easy unless it gets under 250 mm of rain a year and lacks ample provisions, when it scores 3 and is Moderate. With the shipped flora the six forest biomes (Tropical Rainforest, Tropical Seasonal Forest, Temperate Deciduous Forest, Temperate Rainforest, Boreal Forest, Montane Forest) have ample provisions; Temperate Grassland (wood 625 a square kilometer) and Beach (food 2,187.5, wood 937.5) do not. The pane's skulls come from `habitability`, and its Recommended badge from `LandingSite::recommended()` (2.3).
+A tile that meets the bar scores 3 to 6: fresh water's 3, up to 2 for rainfall, and 1 for ample provisions. It is Easy unless it gets under 250 mm of rain a year and lacks ample provisions, when it scores 3 and is Moderate. With the shipped flora the six forest biomes (Tropical Rainforest, Tropical Seasonal Forest, Temperate Deciduous Forest, Temperate Rainforest, Boreal Forest, Montane Forest) have ample provisions; Temperate Grassland (wood 625 a square kilometer) and Beach (food 2,187.5, wood 937.5) do not. The pane's skulls come from `habitability`, and its Recommended badge from `Landing::recommended()` (2.3).
 
 ### 2.3 The landing site
 
@@ -174,13 +174,13 @@ class LandingSiteSurvey {
     void start(std::shared_ptr<const worldgen::GeneratedWorld> world, worldgen::BiomeProvisionTable provisions,
                worldgen::SuggestedSiteQuery query);
     [[nodiscard]] bool surveying() const;
-    [[nodiscard]] std::optional<std::vector<worldgen::LandingSite>> takeSites();
+    [[nodiscard]] std::optional<std::vector<worldgen::globe::Landing>> takeSites();
 
     void resolve(worldgen::LatLon pick); // replaces any pick not yet resolved
     [[nodiscard]] bool resolving() const;
     struct ResolvedPick {
         worldgen::LatLon      pick;
-        worldgen::LandingSite landing;
+        worldgen::globe::Landing landing;
     };
     [[nodiscard]] std::optional<ResolvedPick> takeResolved();
 
@@ -190,13 +190,13 @@ class LandingSiteSurvey {
 
 - **World creator.** Started when Reviewing begins, with the default query. While it runs the globe is shown and usable, the footer status reads "Surveying landing sites...", no site is selected, and Confirm Landing Site is disabled until one is. The player may click the globe meanwhile; a click resolves and selects as usual. When the survey finishes, if the player has picked nothing, `sites[0]`'s origin becomes the pick. The status then reads "World ready - suitable for colonization", or "World ready - no recommended landing sites" when the list is empty (no site is then selected until the player clicks). Regenerate, Escape, and `onExit` cancel it.
 - **Quick Start.** `GameLoadingScene`'s `ChoosingSite` phase follows `PreparingPlanet`, with the status "Choosing a landing site...". It runs the survey with `quickStartSiteQuery()` and takes `sites[0]`. An empty list fails the load with "The quickstart planet has no landing site with fresh water, food, wood, and a livable climate.", as a missing planet does: the shipped planet is a packaging fact, not a player state.
-- **A click** in the world creator moves the crosshair and the coordinates at once and calls `resolve(pick)`. Until `takeResolved` returns that pick, the pane keeps the coordinates and shows "Surveying..." in place of the rest, and Confirm Landing Site is disabled. A click on a suggested marker needs no resolution: its `LandingSite` is already in `suggestedSites`.
+- **A click** in the world creator moves the crosshair and the coordinates at once and calls `resolve(pick)`. Until `takeResolved` returns that pick, the pane keeps the coordinates and shows "Surveying..." in place of the rest, and Confirm Landing Site is disabled. A click on a suggested marker needs no resolution: its `Landing` is already in `suggestedSites`.
 
 ## 5. The world creator
 
-- **State.** `bool pickMade` (the player or the survey has picked), `worldgen::LatLon selectedPick` (where the crosshair is), `std::optional<worldgen::LandingSite> selectedLanding` (empty while its resolution is pending), and `std::optional<std::size_t> selectedSuggestion`. `suggestedSites` holds the survey's result.
+- **State.** `bool pickMade` (the player or the survey has picked), `worldgen::LatLon selectedPick` (where the crosshair is), `std::optional<worldgen::globe::Landing> selectedLanding` (empty while its resolution is pending), and `std::optional<std::size_t> selectedSuggestion`. `suggestedSites` holds the survey's result.
 - **Picking.** A left press on the stage (`stagePress`) holds the globe and picks nothing: `GlobeView` stops any inertia (`OrbitCamera::hold`) and the stage captures the pointer. A press whose target, or any component between it and the stage, answers the pointer itself (a viz dock segment) is that component's, and the stage ignores it. `GlobeView` owns whether a press is a drag: the globe turns only once the pointer has travelled more than `sitka::kDragThreshold` ui px from where it went down, the travel past which the ui stops calling the press a click, and turns from the point where it crossed the threshold, so it starts without a jump. A pick is the ui's click (`stageClick`): a press that never turned the globe (`GlobeView::pressTurnedGlobe`), released within the threshold of where it went down and inside the stage, so a click leaves the camera exactly where it was, with no inertia, and a drag picks nothing even when it ends back within the threshold. The pick is made at the press point (`GlobeView::lastPressPoint`): `stageClick` first hit-tests the suggested markers on screen (`kSuggestedMarkerHitRadius` ui px from the press, nearest wins); a hit makes that site's origin the pick. Otherwise `globe.pick` at the press point gives it. Right-click cycles the colour mode and picks nothing; the wheel zooms. A marker hit sets `selectedPick` to the site's origin and `selectedLanding` to the site. A globe pick goes to `trySelectSite(pick)`, which rejects water tiles (`isWaterTile`), sets `selectedPick`, clears `selectedLanding` and `selectedSuggestion`, and calls `survey.resolve(pick)`; when the result for that pick arrives it becomes `selectedLanding`. `selectedSuggestion` is the index of the site whose `origin` equals the shown landing's origin, if any, set by one function (`matchSuggestion`) whenever a landing is shown and again when the survey's sites arrive, so a free pick that resolved first is matched too.
-- **Pane.** `buildLandingSiteDetails(const worldgen::GeneratedWorld&, const worldgen::LandingSite&, double pickLatDeg, double pickLonDeg)`. Coordinates are the pick's; biome, temperatures, rainfall, terrain, ice, and water come from `site.tile` and `site.assessment`; `recommended` is `site.recommended()`. A Provisions section shows Food and Wood, each Yes or None. The Commit to Descent dialog reads the same `details`.
+- **Pane.** `buildLandingSiteDetails(const worldgen::GeneratedWorld&, const worldgen::globe::Landing&, double pickLatDeg, double pickLonDeg)`. Coordinates are the pick's; biome, temperatures, rainfall, terrain, ice, and water come from `site.tile` and `site.assessment`; `recommended` is `site.recommended()`. A Provisions section shows Food and Wood, each Yes or None. The Commit to Descent dialog reads the same `details`.
 - **Landing.** `land()` puts `selectedLanding` in `GameStartConfig::landing`.
 - **Markers.** `renderSuggestedSites(rect, scale, theme)` draws before `renderMarker`, so the selection crosshair sits on top. A site's marker is on screen when `projectLatLon` is true for it (false on the far side: the camera must lie above the point's tangent plane) and its point lies inside the stage; one predicate (`placeMarker`) decides it for drawing, hit testing, and the `landingSites` view. A click selects a marker only when its release is inside the stage too. Each marker on screen is a ring of radius `kSuggestedMarkerRadius` ui px with a `kSuggestedMarkerStroke` px stroke in the `data` token, and a dot of radius `kSuggestedMarkerDotRadius` px at its centre in `dataBright`, every size scaled by the interface scale as the crosshair's are. A river site's ring is a diamond (a square turned 45 degrees), a lake site's a circle. No pulse; the pulse belongs to the selection. Drawn only while `UserSettings::Get().landing.showSuggestedSites` is on, read each frame.
 
@@ -208,10 +208,10 @@ class LandingSiteSurvey {
 
 ## 7. Handing the landing on
 
-- `GameStartConfig::landing` (`worldgen::LandingSite`) is the landing the game starts at.
+- `GameStartConfig::landing` (`worldgen::globe::Landing`) is the landing the game starts at.
 - `GameLoadingScene::initializeWorldSystems` builds the sampler and chunk manager at `landing.origin` and takes the drop from `landing.spawn`; it does not run the spawn search itself.
 - `GameWorldState::landing` holds it for the game. `GameScene` reads its origin (minimap context) and its drop (`prepareLandingClearing`, `revealLanding`) from it; `revealLanding` is centred on that raw drop.
-- `DevCommandHandler`'s context carries `const worldgen::LandingSite* landing`.
+- `DevCommandHandler`'s context carries `const worldgen::globe::Landing* landing`.
 - The bench that needs the Quick Start landing (`NavigationSystem.bench.cpp`) gets it from `bench::quickStartLanding` (`QuickStartLanding.bench.h`), which loads the planet (the file `WORLDSIM_PLANET` names, else `planets/quickstart.wsplanet` under the project root, the checkout its source file lies in) and the world asset definitions from that root, once, and runs the finder with `quickStartSiteQuery()`. A missing planet skips the bench; a planet or asset definitions that won't load, or no site, fail it with the reason.
 
 ## 8. Quick Start's landing
@@ -220,11 +220,11 @@ On the shipped planet (seed 424242, n=4096), Quick Start lands on the first sugg
 
 | Field | Value |
 |---|---|
-| `landingLatDeg` | 28.689136850419374 |
-| `landingLonDeg` | 24.4300961691096 |
+| `landingLatDeg` | 28.689136850469236 |
+| `landingLonDeg` | 24.430096171420281 |
 | `feature` | `river` |
-| `spawnXMeters`, `spawnYMeters` | 37, -5 |
-| `featureDistanceMeters` | 27.390787124633789 |
+| `spawnXMeters`, `spawnYMeters` | -26, 25 |
+| `featureDistanceMeters` | 28.674945831298828 |
 | `biome` | `TemperateDeciduousForest` |
 | `waterClass` | `River` |
 | `riverInTile` | true |
@@ -283,8 +283,8 @@ In `LandingSite.h` unless named otherwise.
 | `kAmpleProvisionsScore` (`LandingSite.cpp`) | 1 | ample food and wood |
 | `kEasyScoreMinimum`, `kModerateScoreMinimum`, `kHardScoreMinimum` (`LandingSite.cpp`) | 4, 2, 0 | the least score of each bucket; below the last is Harsh |
 | `kLakeShoreInsetMeters` | 20.0 | lake anchor's distance inside the land tile from the lake edge |
-| `kLandingWaterDistanceMeters` (`SpawnSite.h`) | 30.0 | the drop's distance from the nearest water's edge |
-| `kLandingWaterDistanceToleranceMeters` (`SpawnSite.h`) | 3.0 | how far off that distance a clear drop may be: one step of the search grid |
+| `kLandingWaterDistanceMeters` (`LandingRules.h`) | 30.0 | the drop's distance from the nearest water's edge |
+| `kLandingWaterDistanceToleranceMeters` (`LandingRules.h`) | 3.0 | how far off that distance a clear drop may be: one step of the search grid |
 | `kLakeEdgeToleranceMeters` | 0.5 | how closely the bisection finds the edge between a land tile and a lake tile |
 | `kWoodItemGroup` (`BiomeProvisions.h`) | `"wood"` | the group an item declares to count as wood |
 | `kSuggestedMarkerRadius` (`WorldCreatorScene.cpp`) | 6 ui px | marker size |
@@ -299,13 +299,11 @@ The landing reveal radius is `NavigationSystem::kLandingSightMeters` (150 m); a 
 
 The synthetic worlds (a block of grassland in an ocean, rivers carved across it, lakes) come from `libs/worldgen/worldgen/sampling/RiverWorld.test.h`, which `worldgen-tests` and `world-sim-tests` both use.
 
-- **Bar** (`LandingSite.test.cpp`). A river tile passes with food, wood, and livable temperatures, and fails with each one taken away in turn (no wood; no food; a mild mean with a coldest season below -15 degrees Celsius). A dry, cold, rain-fed tile rates Harsh.
+- **Bar** (`LandingSearch.test.cpp`). A river tile passes with food, wood, and livable temperatures, and fails with each one taken away in turn (no wood; no food; a mild mean with a coldest season below -15 degrees Celsius). A dry, cold, rain-fed tile rates Harsh.
 - **Provisions** (`BiomeProvisions.test.cpp`, in `assets-tests`). `biomeProvisionsFromDefinitions` on registered test definitions: an edible-yield clumped bush counts its mean clump in its biome's food, a tree whose yield item declares the `wood` group counts as wood, an item merely named Wood and a stick yield do not, and a `near="Mud"` entry counts not at all.
 - **Landing search** (`LandingSearch.test.cpp`, in `world-tests`). Every landing is checked against the chunks as the game makes them, not as the search does: the drop is dry, the nearest shore is 27 to 33 m off, and its water is the feature's. By rivers from the equator to 51 km from a pole, by lakes on every side at four latitudes and on planets of a tenth, one, and ten Earth radii, just off a lake's tile, where ponds are thick, and for each suggested site; a pick in a wetland comes ashore. `PlanetWaterChunks.test.cpp` holds `makeWater` to `make`'s water.
-- **Spawn search** (`SpawnSite.test.cpp`). At a river's source, where the trunk and two springs meet at the origin, the drop is dry and clear, its reported distance is 30 m within the tolerance and matches the nearest channel read independently, and no point of the same grid nearer the origin is dry and in the band; with a search too narrow for any point to reach 30 m, the drop is the farthest dry point, on the square's edge, and not clear; 20 m in from an ocean shore the drop is an ocean drop 30 m back, the shore read independently; where a clear ocean drop lies nearer the origin than a river's, shown first, the drop still takes the river; the same with a lake in place of the ocean; where a clear ocean drop lies nearer than a lake's, the drop takes the lake; a world with no water gives the origin and `None`.
-- **Resolution** (`LandingSite.test.cpp`). A pick on a river tile resolves to that tile's centre with its drop 30 m from the river; a pick beside a lake to a drop 30 m from the lake, the lake read independently round it; a pick one tile from a river to the river tile, with `tile` the river tile; a river tile past 45 degrees of latitude that meets the bar is recommended when picked and is never a suggested site; a dry pick resolves to itself with `feature` `None`, and is `Coastal` once a neighbour lies below sea level with no flag, which `isWaterTile` calls water; on a narrow strip, where the search finds fresh water but no clear drop, the anchor is not accepted and the resolution lands on the river neighbour, whose drop is clear. Each resolved landing resolves to itself.
-- **Finder** (`LandingSite.test.cpp`). Every site meets the bar and has a clear drop; sites are at least the separation apart; on a fixture with river and lake candidates in two biomes, both kinds and both biomes appear, a forest river with ample provisions outranks a grassland river with a lower `TileId`, and with `quickStartSiteQuery()` a forest river outranks a grassland river with a lower `TileId` and the same score; with more river sites to be had than the cap and lakes elsewhere, the rivers stop at `kMaximumSitesOfOneKind` and the rest are lakes; two runs give identical lists; an all-desert world and an all-ocean world give an empty list; a stop during the tile scan returns nothing, and a stop before the second resolution returns the first site.
-- **Generated planet** (`LandingSiteFinderHeavy`, the heavy bucket). On a small generated planet (n=64, as `WorldStats.test.cpp` generates), every suggested site's drop is clear, its `waterDistanceMeters` is 27 to 33 m, and the distance read independently on rings round the drop agrees: to the channel as `RiverNetwork2D::sampleAt` reports it for a river site, to the lake's samples for a lake site.
+- **Resolution** (`LandingSearch.test.cpp`). A pick on a river tile resolves to that tile's centre with its drop 30 m from the river; a pick beside a lake to a drop 30 m from the lake, the lake read independently round it; a pick one tile from a river to the river tile, with `tile` the river tile; a river tile past 45 degrees of latitude that meets the bar is recommended when picked and is never a suggested site; a dry pick resolves to itself with `feature` `None`, and is `Coastal` once a neighbour lies below sea level with no flag, which `isWaterTile` calls water; on a narrow strip, where the search finds fresh water but no clear drop, the anchor is not accepted and the resolution lands on the river neighbour, whose drop is clear. Each resolved landing resolves to itself.
+- **Finder** (`LandingSearch.test.cpp`). Every site meets the bar and has a clear drop; sites are at least the separation apart; on a fixture with river and lake candidates in two biomes, both kinds and both biomes appear, a forest river with ample provisions outranks a grassland river with a lower `TileId`, and with `quickStartSiteQuery()` a forest river outranks a grassland river with a lower `TileId` and the same score; with more river sites to be had than the cap and lakes elsewhere, the rivers stop at `kMaximumSitesOfOneKind` and the rest are lakes; two runs give identical lists; an all-desert world and an all-ocean world give an empty list; a stop during the tile scan returns nothing, and a stop before the second resolution returns the first site.
 - **Survey** (`LandingSiteSurvey.test.cpp`, in `world-sim-tests`). The sites are handed back once, then the newest of two picks is the one resolved; a cancel leaves no survey running, no pick waiting, and no sites to take.
 - **Setting** (`UserSettings.test.cpp`, in `world-sim-tests`). `landing.showSuggestedSites` comes back as it was stored, and an empty file (what a `--no-settings` launch loads) or a malformed value reads as off whatever was on before.
 

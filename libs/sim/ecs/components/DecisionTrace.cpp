@@ -10,6 +10,7 @@
 #include "assets/AssetRegistry.h"
 #include "assets/RecipeRegistry.h"
 
+#include <cmath>
 #include <format>
 #include <string_view>
 
@@ -43,7 +44,7 @@ namespace ecs {
 			} else if (option.status == OptionStatus::Satisfied) {
 				text += " (satisfied)";
 			} else if (option.distanceToTarget > 0.0F) {
-				text += std::format(" ({}m away)", static_cast<int>(option.distanceToTarget));
+				text += std::format(" ({}m away)", std::lround(option.distanceToTarget));
 			} else if (option.targetPosition.has_value() && option.targetIsPlace) {
 				text += " (using ground)";
 			}
@@ -102,9 +103,9 @@ namespace ecs {
 						text += " (critical)";
 					}
 					if (!target.empty() && option.distanceToTarget > 0.0F) {
-						text += std::format(" ({}, {}m away)", target, static_cast<int>(option.distanceToTarget));
+						text += std::format(" ({}, {}m away)", target, std::lround(option.distanceToTarget));
 					} else if (option.distanceToTarget > 0.0F) {
-						text += std::format(" ({}m away)", static_cast<int>(option.distanceToTarget));
+						text += std::format(" ({}m away)", std::lround(option.distanceToTarget));
 					}
 					break;
 			}

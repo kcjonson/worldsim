@@ -47,7 +47,9 @@ namespace worldgen::globe {
 
 	struct Pond {
 		geometry::globe::Place middle;
-		float				   radiusMeters = 0.0F; // its rim is up to a third nearer or farther
+		float				   radiusMeters = 0.0F; // its rim is up to about a third nearer or farther
+
+		double farthestRimMeters() const;
 	};
 
 	// Patches are as geometry::globe::waterOutline takes them: whole, and those of one channel share their cross cuts.

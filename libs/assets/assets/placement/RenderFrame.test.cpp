@@ -56,7 +56,7 @@ namespace assets {
 		for (const glm::dvec2 from : {glm::dvec2(3.125, 1.5), glm::dvec2(-38.0, 21.75), glm::dvec2(0.25, -0.5)}) {
 			const glm::vec2 drawn = frame.meters(camera.center() + from) - frame.cameraPosition();
 			EXPECT_NEAR(glm::length(drawn), glm::length(from), 0.002);
-			EXPECT_LT(glm::distance(drawn, glm::vec2(from)), 0.002F + 1e-3F * static_cast<float>(glm::length(from))) << "north is up at the camera";
+			EXPECT_LT(glm::distance(drawn, glm::vec2(from)), 0.002F) << "north is up at the camera";
 		}
 	}
 

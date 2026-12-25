@@ -69,7 +69,7 @@ namespace worldgen::globe {
 	}
 
 	// Distances are the grid's own, flat on the face of the icosahedron, so the lines between tiles are the ones the globe
-	// shows and PlanetSampler has. On the sphere itself they would lie up to a tenth of a tile away.
+	// shows. On the sphere itself they would lie up to a tenth of a tile away.
 	BiomeShares PlanetBiomes::at(const glm::dvec3& direction) const {
 		const SphereGrid& grid = *planet->grid;
 		std::uint32_t	  rhombus = 0;

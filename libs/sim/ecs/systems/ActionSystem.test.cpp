@@ -2588,6 +2588,12 @@ class LoosePileHaulTest : public ::testing::Test {
 		return entity;
 	}
 
+	// 2 cm west of the middle of a place key's cell, so 4 cm east of it is in the same one.
+	static glm::vec2 westInACell() {
+		const world::WorldPoint middle = placeKeyCentre(placeKey(kLanding + glm::vec2{1.0F, 1.0F}, 0));
+		return glm::vec2(world::offset(kLanding, middle)) - glm::vec2{0.02F, 0.0F};
+	}
+
 	// Drive one Pickup of the loose pile at `pilePos` to completion. The loose-pile branch takes
 	// min(requested, pile, carry-fit); pass UINT32_MAX to request "a full armful" so the weight
 	// cap is what binds (the storage-haul / take-what-you-can-carry case). A metered craft fetch
@@ -2755,7 +2761,7 @@ TEST_F(LoosePileHaulTest, ArmfulDrainsPileAcrossTwoPickupsThenRemoves) {
 // filed: the first pickup drains one and removes exactly it, the second pickup finds the other, and
 // only then is the cell empty. An index that let the later pile replace the earlier lost it for good.
 TEST_F(LoosePileHaulTest, TwoPilesInOneCellDrainOneAfterTheOther) {
-	const glm::vec2 pilePos{1.0F, 1.0F};
+	const glm::vec2 pilePos = westInACell();
 	const EntityID	pileA = spawnPile(5, pilePos);
 	const EntityID	pileB = spawnPile(5, {pilePos.x + 0.04F, pilePos.y});
 	const uint32_t	woodId = assets::AssetRegistry::Get().getDefNameId("Wood");
@@ -2792,7 +2798,7 @@ TEST_F(LoosePileHaulTest, TwoPilesInOneCellDrainOneAfterTheOther) {
 // on that cell before then lifts from the live pile beside it, not 0 from the drained one (which also
 // forgot the cell's memory entry while a live pile was still filed there).
 TEST_F(LoosePileHaulTest, DrainedPileAwaitingRemovalDoesNotHideALivePile) {
-	const glm::vec2 pilePos{1.0F, 1.0F};
+	const glm::vec2 pilePos = westInACell();
 	const EntityID	drained = spawnPile(5, pilePos);
 	const EntityID	live = spawnPile(5, {pilePos.x + 0.04F, pilePos.y});
 	const uint32_t	woodId = assets::AssetRegistry::Get().getDefNameId("Wood");
