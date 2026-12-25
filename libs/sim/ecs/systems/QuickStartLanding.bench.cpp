@@ -4,12 +4,15 @@
 #include <assets/placement/BiomeProvisions.h>
 #include <test-support/RepoRoot.h>
 #include <world/coordinates/WorldGrid.h>
+#include <world/globe/GroundChunks.h>
+#include <world/planet/LandingSearch.h>
+#include <world/planet/PlanetGround.h>
 #include <worldgen/globe/PlanetLanding.h>
-#include <worldgen/globe/PlanetWater.h>
 #include <worldgen/io/PlanetIO.h>
 
 #include <cstdlib>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -47,8 +50,9 @@ namespace bench {
 			if (registry.loadDefinitionsFromFolder(worldAssets.string(), assets::AssetChecks::Game) == 0) {
 				return {.error = "no asset definitions loaded from " + worldAssets.string()};
 			}
-			const std::vector<worldgen::globe::Landing> landings = worldgen::globe::findSuggestedLandings(
-				worldgen::globe::PlanetWater(found.planet), assets::biomeProvisionsFromDefinitions(registry), worldgen::quickStartSiteQuery()
+			const world::PlanetGround ground(found.planet, std::make_shared<const world::globe::GroundChunks>(world::WorldGrid::active().planet()));
+			const std::vector<worldgen::globe::Landing> landings = world::findSuggestedLandings(
+				ground, assets::biomeProvisionsFromDefinitions(registry), worldgen::quickStartSiteQuery()
 			);
 			if (landings.empty()) {
 				return {.error = "the planet has no Quick Start landing site"};

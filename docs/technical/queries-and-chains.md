@@ -2748,9 +2748,9 @@ the lesson.
     its targets, and its start time are all reset by it, so an interrupted chain never resumes from its
     step. The suspended record survives `clear()` and is discarded only by the selection rules
     ([What survives an interruption](#what-survives-an-interruption)).
-17. A creature off the nav mesh is snapped to the nearest floor, else the colony origin, else not moved,
+17. A creature off the nav mesh is snapped to the nearest floor, else not moved,
     and while the snap or the first mesh is pending its target holds and it asks again once, when the
-    ground lands (`PrefersNearestFloorThenColonyOriginThenNoMove`,
+    ground lands (`OffMeshColonistSnappedOntoMesh`, `AColonistInOpenWaterIsCarriedNowhere`,
     `AColonistTheSnapHoldsAsksAgainOnlyOnceReleased`,
     `AColonistTheSnapNeverFreesLeavesTheWaitAfterAFewDecisions`,
     `ADecisionWhileTheSnapHoldsHimKeepsHisTask`, `TargetHoldsWhileGroundLandsElsewhere`,
