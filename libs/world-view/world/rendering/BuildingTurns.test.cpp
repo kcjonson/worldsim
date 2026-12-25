@@ -329,6 +329,7 @@ namespace {
 		/// The house alone, its walls' middles this far in from the foundation's edge.
 		void build(double inset) {
 			world = construction::ConstructionWorld{};
+			buildings = worldview::Buildings{};
 			const construction::CommitResult made = world.commitFoundation(rectangle(house, glm::dvec2(0.0), glm::dvec2(kSide)), "Wood");
 			ASSERT_TRUE(made.ok());
 			world.setState(made.id, construction::FoundationState::Built);

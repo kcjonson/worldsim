@@ -169,7 +169,7 @@ namespace {
 			}
 			construction::ConstructionWorld& built = drawing->world();
 			const auto						 place = [&](const geometry::Ring& ring) {
-				  const auto foundation = built.commitFoundation(construction::test::points(ring), "Wood");
+				  const auto foundation = built.commitFoundation(construction::test::landingFrame(), ring, "Wood");
 				  EXPECT_TRUE(foundation.ok());
 				  built.setState(foundation.id, construction::FoundationState::Built);
 				  return foundation.id;
@@ -534,7 +534,9 @@ namespace {
 			freshTool(96.0F);
 			construction::ConstructionWorld& built = drawing->world();
 			const auto						 place = [&built](std::vector<cedar::Vec2> corners) {
-				  const auto foundation = built.commitFoundation(construction::test::pointsAtMeters(corners), "Wood");
+				  geometry::Ring ring;
+				  std::ranges::transform(corners, std::back_inserter(ring), [](cedar::Vec2 corner) { return geometry::quantize(corner); });
+				  const auto foundation = built.commitFoundation(construction::test::landingFrame(), ring, "Wood");
 				  EXPECT_TRUE(foundation.ok());
 				  built.setState(foundation.id, construction::FoundationState::Built);
 				  return foundation.id;
@@ -645,7 +647,7 @@ namespace {
 					placed[key] = point;
 					ring.push_back(point);
 				}
-				const auto foundation = built.commitFoundation(construction::test::points(ring), "Wood");
+				const auto foundation = built.commitFoundation(construction::test::landingFrame(), ring, "Wood");
 				EXPECT_TRUE(foundation.ok());
 				built.setState(foundation.id, construction::FoundationState::Built);
 				ids.push_back(foundation.id);
@@ -822,7 +824,7 @@ TEST_F(DrawingWallNeighboursTest, AFirstClickSnappedOntoAWallEndFromOutsideTheFo
 	built.setState(foundation.id, construction::FoundationState::Built);
 	const std::int64_t inset = assets::ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard")->halfThicknessMm + 2;
 	ASSERT_TRUE(
-		built.commitSegment(construction::test::at({-5000, -10000 + inset}), construction::test::at({5000, -10000 + inset}), "Wood", "Standard", foundation.id, built.version()).ok()
+		built.commitSegment(construction::test::landingFrame(), {-5000, -10000 + inset}, {5000, -10000 + inset}, "Wood", "Standard", foundation.id, built.version()).ok()
 	);
 	const glm::vec2 pointer{5.0F, -10.0F - 13.0F / pixelsPerMeter}; // 13 px past the edge, outside its 12 px catch
 	drawing->activateWallTool();

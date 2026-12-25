@@ -565,7 +565,11 @@ TEST_F(SelectionPartsTest, APackagedStationOutlinesAsTheItemOnItsCrate) {
 	EXPECT_LT(crated.scalePermille, 1000U) << "a box a metre wide is shrunk onto the crate";
 	EXPECT_EQ(packaged.itemLayout, assets::AssetRegistry::Get().stripLayout(crated.itemTemplate, worldview::kGroundCrateTurnQuanta))
 		<< "the fitted item's strip pieces as it stands on the crate, and not the installed item's at its turn";
-	EXPECT_EQ(packaged.itemPosition, worldview::cratedItemPosition(crated, worldview::packagedFootprintCenter({5.0F, 5.0F}), 0.0F));
+	const glm::vec2 stands = worldview::ViewFrame(packaged.origin, seen.camera.ground()).meters(ecs::test::pointFromLanding({5.0F, 5.0F}));
+	EXPECT_LT(
+		glm::distance(packaged.itemPosition, worldview::cratedItemPosition(crated, worldview::packagedFootprintCenter(stands), 0.0F)),
+		ecs::test::kPlaceRoundingMeters
+	);
 
 	seen.world.getComponent<ecs::Packaged>(station)->beingCarried = true;
 	EXPECT_FALSE(selection->buildEntityOutline().valid) << "in a colonist's arms it is not where its entity is";
@@ -818,10 +822,11 @@ TEST_F(SelectionFigureTest, AGarmentOnTheGroundIsClickedAndOutlinedWhereItLies) 
 	// Turned back by its turn, the outline is the coat's own.
 	const assets::AssetSilhouette* silhouette = assets::AssetRegistry::Get().getSilhouette(look.templateId);
 	ASSERT_NE(silhouette, nullptr);
-	size_t points = 0;
+	const assets::InstanceTransform inTheView(drawn->position, look.turnRadians, 1.0F);
+	size_t							points = 0;
 	for (const std::vector<cedar::Vec2>& line : outline.pieces.front().lines) {
 		for (const cedar::Vec2& point : line) {
-			const glm::vec2 local = lying.toLocal({point.x, point.y});
+			const glm::vec2 local = inTheView.toLocal({point.x, point.y});
 			float			nearest = std::numeric_limits<float>::max();
 			for (const geometry::Ring& ring : silhouette->rings) {
 				for (const geometry::Vec2i64& corner : ring) {

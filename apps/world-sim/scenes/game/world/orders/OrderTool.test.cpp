@@ -22,10 +22,12 @@
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/WildAnimal.h>
 #include <ecs/LandingPoints.test.h>
+#include <ecs/PlaceRounding.test.h>
 #include <ecs/ShippedConfig.test.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/rendering/TurnedView.test.h>
 
+#include <ecs/PlaceRounding.test.h>
 #include <gtest/gtest.h>
 
 #include <unordered_map>
@@ -344,7 +346,7 @@ namespace world_sim {
 
 			const world::WorldPoint low = ecs::test::pointFromLanding({0.0F, 0.0F});
 			const world::WorldPoint oakAt = ecs::test::pointFromLanding({1.0F, 1.0F});
-			const world::WorldPoint edgeOakAt = ecs::test::pointFromLanding({4.0F, 4.0F});
+			const world::WorldPoint edgeOakAt = ecs::test::pointFromLanding(glm::vec2(4.0F - ecs::test::kPlaceRoundingMeters));
 			const world::WorldPoint outsideOakAt = ecs::test::pointFromLanding({4.5F, 1.0F});
 			const world::WorldPoint berryAt = ecs::test::pointFromLanding({2.0F, 3.0F});
 			const world::WorldPoint stoneAt = ecs::test::pointFromLanding({3.0F, 2.0F});

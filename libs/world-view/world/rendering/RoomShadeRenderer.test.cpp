@@ -9,6 +9,7 @@
 #include <assets/ConstructionRegistry.h>
 #include <cedar/backend/NullBackend.h>
 #include <cedar/primitives/Primitives.h>
+#include <ecs/LandingPoints.test.h>
 #include <ecs/PlaceRounding.test.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 #include <test-support/RepoRoot.h>
@@ -162,7 +163,8 @@ TEST_F(RoomShadeRendererTest, ARoomIsSubmittedOnceAtTheConfiguredStrengthLessIts
 		}
 		const double pixelsAMeter = kPixelsPerMeter * camera.zoom();
 		const double squareMeters = (4.87 * 4.87) - (0.973 * 0.954);
-		EXPECT_NEAR(pixels, squareMeters * pixelsAMeter * pixelsAMeter, 1.0);
+		const double edgeMeters = (4.0 * 4.87) + (2.0 * (0.973 + 0.954));
+		EXPECT_NEAR(pixels / (pixelsAMeter * pixelsAMeter), squareMeters, edgeMeters * 0.5 * ecs::test::kPlaceRoundingMeters);
 
 		const cedar::Vec2 first = camera.worldToScreen(room.frame.point(kLow), kViewportWidth, kViewportHeight, kPixelsPerMeter);
 		const cedar::Vec2 opposite = camera.worldToScreen(room.frame.point(kHigh), kViewportWidth, kViewportHeight, kPixelsPerMeter);

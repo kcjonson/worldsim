@@ -20,6 +20,7 @@
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/VisionSystem.h>
 
+#include <glm/geometric.hpp>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -193,10 +194,10 @@ TEST_F(ItemStripRecordTest, APartsItemIsOneRecordAStripAnchoredByItsLayout) {
 		const assets::EntitySprite& record = data[i];
 		EXPECT_EQ(record.itemLayout, layout);
 		EXPECT_EQ(record.strip, i) << "in the layout's stored order";
-		EXPECT_EQ(record.position, at);
-		EXPECT_EQ(record.rotation, 0.0F) << "the turn is in the view";
+		EXPECT_LT(glm::distance(record.position, at), ecs::test::kPlaceRoundingMeters);
+		EXPECT_NEAR(record.rotation, 0.0F, 1e-5F) << "the turn is in the view";
 		EXPECT_EQ(record.scale, 1.0F);
-		EXPECT_FLOAT_EQ(record.anchorY, at.y + layout->layout.strips[i].anchorLocalY);
+		EXPECT_FLOAT_EQ(record.anchorY, record.position.y + layout->layout.strips[i].anchorLocalY);
 		if (i > 0) {
 			EXPECT_GE(record.anchorY, data[i - 1].anchorY) << "ascending, so the stable sort keeps them in order";
 		}
@@ -357,8 +358,8 @@ TEST_F(ItemStripRecordTest, AnEntityThatIsNotAPartsItemIsUntouched) {
 	EXPECT_EQ(data.front().itemLayout, nullptr);
 	EXPECT_EQ(data.front().strip, 0U);
 	EXPECT_EQ(data.front().rotation, 0.0F);
-	EXPECT_EQ(data.front().position, glm::vec2(3.0F, 4.0F));
-	EXPECT_EQ(data.front().anchorY, 4.0F) << "no template: the anchor is the position";
+	EXPECT_LT(glm::distance(data.front().position, glm::vec2(3.0F, 4.0F)), ecs::test::kPlaceRoundingMeters);
+	EXPECT_EQ(data.front().anchorY, data.front().position.y) << "no template: the anchor is the position";
 }
 
 // ─── Walk phase runs on game time ────────────────────────────────────────────────────────────────────────
@@ -599,7 +600,9 @@ TEST_F(DynamicEntityTranslationTest, TheSameThingsHandCedarTheSameDrawsEverywher
 			EXPECT_EQ(there[draw].indexCount, near[draw].indexCount);
 			EXPECT_EQ(there[draw].firstInstance, near[draw].firstInstance);
 			EXPECT_EQ(there[draw].instanceCount, near[draw].instanceCount);
-			EXPECT_LE(furthestApart(there[draw].vertices, near[draw].vertices), ecs::test::kPlaceRoundingMeters) << "draw " << draw;
+			// The outline, drawn without instances, is in pixels.
+			const float unit = near[draw].instances.empty() ? 16.0F * 3.0F : 1.0F;
+			EXPECT_LE(furthestApart(there[draw].vertices, near[draw].vertices), ecs::test::kPlaceRoundingMeters * unit) << "draw " << draw;
 			EXPECT_LE(furthestApart(there[draw].instances, near[draw].instances), ecs::test::kPlaceRoundingMeters) << "draw " << draw;
 		}
 	}

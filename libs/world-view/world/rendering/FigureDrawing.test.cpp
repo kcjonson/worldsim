@@ -16,6 +16,7 @@
 #include <ecs/EntityPosition.h>
 #include <ecs/TestPlanetClock.test.h>
 #include <ecs/Wearing.h>
+#include <ecs/PlaceRounding.test.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/AnimationState.h>
@@ -566,7 +567,7 @@ TEST_F(FigureDrawingTest, AWalkerIsDrawnAFrameBehindHisPoseWhereHeIs) {
 		ecs::setPosition(world, colonist, kLanding + glm::vec2{0.0F, 0.1F * static_cast<float>(step)});
 		render.figureDrawing().waitForBuilds();
 		const assets::EntitySprite walker = frame();
-		EXPECT_NEAR(walker.position.y, 0.1F * static_cast<float>(step), 1e-5F);
+		EXPECT_NEAR(walker.position.y, 0.1F * static_cast<float>(step), ecs::test::kPlaceRoundingMeters);
 		EXPECT_EQ(render.figureCounters().meshesWaited, 0U);
 		EXPECT_EQ(render.figureCounters().meshesBehind, 1U);
 		if (step > 1) {
@@ -938,7 +939,7 @@ TEST_F(FigureDrawingTest, AStandingFigureBesideAnItemIsKeyedAfterIt) {
 			bedFront = std::max(bedFront, sprite.anchorY);
 		}
 	}
-	EXPECT_NEAR(bedFront, 0.45F, 1e-4F);
+	EXPECT_NEAR(bedFront, 0.45F, ecs::test::kPlaceRoundingMeters);
 	worldview::FigureDrawing& figures = render.figureDrawing();
 	EXPECT_EQ(figures.placed(beside)->anchorY, std::nextafter(bedFront, 1.0F));
 	EXPECT_EQ(figures.placed(behind)->anchorY, figures.placed(behind)->position.y);

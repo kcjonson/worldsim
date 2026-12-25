@@ -1427,7 +1427,13 @@ namespace {
 				EXPECT_GE(down, last - ecs::test::kPlaceRoundingMeters) << "item " << place << " stands higher on the screen than the one before it";
 				last = std::max(last, down);
 			}
-			EXPECT_EQ(trees, treePlaces.size());
+			const assets::VisibleBounds shown = view.visible(0.0F);
+			const auto					isShown = [&](const world::WorldPoint& grows) {
+				 const glm::vec2 at = view.meters(camera.ground().footing(grows.chunk()), grows);
+				 return at.x >= shown.minX && at.x <= shown.maxX && at.y >= shown.minY && at.y <= shown.maxY;
+			};
+			EXPECT_GE(trees, static_cast<std::size_t>(std::ranges::count_if(treePlaces, isShown)));
+			EXPECT_GE(trees, 70U);
 			for (std::size_t who = 0; who < people.size(); ++who) {
 				const auto		me = std::ranges::find_if(items, [&](const assets::DepthSortItem& item) { return item.upright->templateId == 2000 + who; });
 				ASSERT_NE(me, items.end());

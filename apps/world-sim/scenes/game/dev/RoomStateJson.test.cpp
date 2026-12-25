@@ -15,7 +15,7 @@ TEST(RoomStateJson, ListsEveryRoomWithWhatTheShadeDrew) {
 	RoomRecord inView;
 	inView.roomId = 3;
 	inView.name = "Room 1";
-	inView.frame = construction::test::landingFrame();
+	inView.frame = world::Frame::at(world::test::origin());
 	inView.area = 24.0F;
 	inView.ring = {{0, 0}, {5000, 0}, {5000, 5000}, {0, 5000}};
 	inView.holes = {{{1000, 1000}, {1000, 2000}, {2000, 2000}, {2000, 1000}}};

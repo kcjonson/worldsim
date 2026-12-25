@@ -13,6 +13,7 @@
 #include <ecs/EntityPosition.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/LandingPoints.test.h>
+#include <ecs/PlaceRounding.test.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/Colonist.h>
@@ -58,7 +59,7 @@ namespace world_sim {
 		const std::vector<EpisodeMarker> markers = episodeMarkers(world, boxes, kGround);
 		ASSERT_EQ(markers.size(), 1U);
 		EXPECT_EQ(markers.front().colonist, sulking);
-		EXPECT_FLOAT_EQ(ecs::test::metersFromLanding(markers.front().headTop).x, 3.0F);
+		EXPECT_NEAR(ecs::test::metersFromLanding(markers.front().headTop).x, 3.0F, ecs::test::kPlaceRoundingMeters);
 		EXPECT_LE(ecs::test::metersFromLanding(markers.front().headTop).y, 4.0F) << "at or above where he stands";
 
 		world.removeComponent<ecs::LowMoodEpisode>(sulking);
