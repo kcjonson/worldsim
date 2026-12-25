@@ -91,9 +91,6 @@ namespace construction {
 		// face up to about a degree apart at the last latitude built on; further turned, a side drawn square is meant so.
 		constexpr double kMostTurnTakenDegrees = 3.0;
 
-		// How far a corner strays from a straight run for the rounding of a merge or a move, and is put aside to mend it.
-		constexpr std::int64_t kRoundingMm = 2;
-
 		// How near two built floors count as touching. Those drawn at the touch tolerance are a little further apart once a merge
 		// has rounded the corners of one, and nothing else is placed so near.
 		constexpr std::int64_t kBuiltTouchMm = kFoundationTouchToleranceMm + kRoundingMm;

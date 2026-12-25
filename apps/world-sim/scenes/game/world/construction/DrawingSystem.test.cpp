@@ -51,6 +51,7 @@
 #include <globe/Place.h>
 
 #include <glm/geometric.hpp>
+#include <glm/trigonometric.hpp>
 #include <ecs/ItemCounts.test.h>
 
 #include <gtest/gtest.h>
@@ -3002,6 +3003,110 @@ TEST_F(DrawingWallSplitTest, DemolishingThePiecesOfABuiltWallReturnsNoMoreThanTh
 	}
 }
 
+namespace {
+
+	// Where a shape in whole metres is laid: metres from the landing, and turned.
+	struct Laid {
+		glm::vec2 at;
+		float	  degrees;
+
+		[[nodiscard]] glm::vec2 operator()(glm::vec2 meters) const {
+			const float turn = glm::radians(degrees);
+			return at + glm::vec2{meters.x * std::cos(turn) - meters.y * std::sin(turn), meters.x * std::sin(turn) + meters.y * std::cos(turn)};
+		}
+		[[nodiscard]] std::vector<glm::vec2> operator()(std::vector<glm::vec2> meters) const {
+			std::ranges::transform(meters, meters.begin(), [this](glm::vec2 point) { return (*this)(point); });
+			return meters;
+		}
+		[[nodiscard]] std::vector<glm::vec2> rectangle(glm::vec2 low, glm::vec2 high) const {
+			return (*this)({low, {high.x, low.y}, high, {low.x, high.y}});
+		}
+	};
+
+	constexpr Laid kLaid[] = {
+		{{0.0F, 0.0F}, 0.0F}, {{57.3F, -41.7F}, 0.0F}, {{-58.25F, 43.61F}, 17.0F}, {{81.4F, 65.137F}, 45.0F}, {{-73.9F, -66.6F}, 73.3F}
+	};
+
+} // namespace
+
+// The corners are rounded to places, wherever a floor lies and however it is turned, and that never costs an item: whole
+// metres need what the flat sum says, drawn whole, cut as a plan, cut once built, and joined to another.
+TEST_F(DrawingCutTest, WholeMetreFloorsAndCutsNeedWhatTheFlatSumSays) {
+	seen.visibility.setRevealed(true);
+	const auto floorAt = [this](const std::vector<glm::vec2>& corners) {
+		const auto floor = drawing->world().commitFoundation(construction::test::pointsAtMeters(corners), "Wood");
+		EXPECT_TRUE(floor.ok());
+		drawing->spawnBlueprintEntity(floor.id);
+		return floor.id;
+	};
+	const auto finish = [this](construction::FoundationId floor) {
+		ecs::StructureBlueprint& site = siteOf(floor);
+		site.delivered = site.required;
+		site.workDone = site.workTotal;
+		site.phase = ecs::StructureBlueprint::BuildPhase::Complete;
+		EXPECT_TRUE(drawing->world().setState(floor, construction::FoundationState::Built));
+	};
+	const auto woodOf = [this](construction::FoundationId floor) { return amountOf(siteOf(floor).required, "Wood"); };
+	for (const Laid& laid : kLaid) {
+		SCOPED_TRACE(::testing::Message() << laid.at.x << ", " << laid.at.y << " turned " << laid.degrees);
+		const construction::FoundationId plan = floorAt(laid.rectangle({0.0F, 0.0F}, {6.0F, 6.0F}));
+		EXPECT_EQ(woodOf(plan), 72U);
+		const auto planCut = drawing->applyModify(plan, pointsFromLanding(laid({{3.0F, 0.0F}, {3.0F, 3.0F}, {6.0F, 3.0F}})), true);
+		ASSERT_TRUE(planCut.ok) << planCut.reason;
+		EXPECT_EQ(woodOf(plan), 54U);
+
+		const construction::FoundationId built = floorAt(laid.rectangle({10.0F, 0.0F}, {16.0F, 6.0F}));
+		finish(built);
+		const auto builtCut = drawing->applyModify(built, pointsFromLanding(laid({{13.0F, 0.0F}, {13.0F, 3.0F}, {16.0F, 3.0F}})), true);
+		ASSERT_TRUE(builtCut.ok) << builtCut.reason;
+		EXPECT_EQ(amountOf(seen.world.getComponent<ecs::StructureBlueprint>(builtCut.entity)->required, "Wood"), 18U);
+		ASSERT_TRUE(drawing->completeRemoval(builtCut.removal).has_value());
+		EXPECT_EQ(woodOf(built), 54U);
+
+		const construction::FoundationId west = floorAt(laid.rectangle({0.0F, 10.0F}, {5.0F, 14.0F}));
+		const construction::FoundationId east = floorAt(laid.rectangle({5.0F, 10.0F}, {9.0F, 14.0F}));
+		finish(west);
+		finish(east);
+		drawing->mergeTouchingFloors();
+		ASSERT_EQ(drawing->world().get(east), nullptr) << "the two are one";
+		EXPECT_EQ(woodOf(west), 72U);
+	}
+	const construction::FoundationId sliver = floorAt({{0.0F, -20.0F}, {1.0F, -20.0F}, {1.0F, -19.99F}, {0.0F, -19.99F}});
+	EXPECT_EQ(woodOf(sliver), 1U) << "whatever has any area needs an item";
+}
+
+// The same for walls, and the cost the strip shows while they are drawn is what they need once placed.
+TEST_F(DrawingCutTest, WholeMetreWallsNeedWhatTheStripShowsAndTheFlatSumSays) {
+	seen.visibility.setRevealed(true);
+	for (const Laid& laid : kLaid) {
+		SCOPED_TRACE(::testing::Message() << laid.at.x << ", " << laid.at.y << " turned " << laid.degrees);
+		const construction::FoundationId host = builtFloor(laid.rectangle({-8.0F, -8.0F}, {8.0F, 8.0F}));
+		const auto						 woodOnHost = [&] {
+			uint32_t wood = 0;
+			for (const construction::WallSegment& wall : drawing->world().segments()) {
+				if (wall.hostFoundation == host) {
+					wood += amountOf(seen.world.getComponent<ecs::StructureBlueprint>(wall.entity)->required, "Wood");
+				}
+			}
+			return wood;
+		};
+		// 10 m, 5 m, and 3 m at 0.4 a metre: 4, 2, and 1.2, so 2.
+		drawing->activateWallTool();
+		place({laid({-5.0F, -5.0F}), laid({5.0F, -5.0F}), laid({5.0F, 0.0F})});
+		ASSERT_EQ(drawing->status().pointCount, 3) << lastToast();
+		hoverFreeform(laid({2.0F, 0.0F}));
+		EXPECT_EQ(drawing->status().wallCost, 8U);
+		place({laid({2.0F, 0.0F})});
+		const uint32_t shown = drawing->status().wallCost;
+		ASSERT_TRUE(drawing->finishChain()) << lastToast();
+		EXPECT_EQ(shown, 8U);
+		EXPECT_EQ(woodOnHost(), shown);
+
+		ASSERT_EQ(drawing->devCommitWalls(pointsFromLanding(laid({{-5.0F, 5.0F}, {5.0F, 5.0F}})), "Wood", "Heavy", host, false).committed, 1);
+		EXPECT_EQ(woodOnHost(), shown + 9U);
+	}
+}
+
 // Demolishing the foundation, or the building, cancels its pending removal outright: the order is dropped with its goals
 // and handed back to be destroyed, and the floor keeps its whole manifest, so its own teardown refunds it once.
 TEST_F(DrawingCutTest, CancellingARemovalLeavesTheWholeFloorToItsOwnTeardown) {
@@ -5192,7 +5297,7 @@ TEST_F(DrawingSnapshotTest, WithNoToolOnlyWhatIsMeaningfulThenIsReportedWhatever
 		  EXPECT_FALSE(shot.status.subtractToggle);
 		  EXPECT_TRUE(shot.status.openingType.empty());
 		  EXPECT_FLOAT_EQ(shot.status.segmentLengthMeters, 0.0F);
-		EXPECT_FLOAT_EQ(shot.status.wallCost, 0.0F);
+		EXPECT_EQ(shot.status.wallCost, 0U);
 		EXPECT_FLOAT_EQ(shot.status.wallWork, 0.0F);
 		EXPECT_FLOAT_EQ(shot.status.areaDeltaSquareMeters, 0.0F);
 		EXPECT_FLOAT_EQ(shot.status.openingWidthMeters, 0.0F);
