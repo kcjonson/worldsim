@@ -1,87 +1,86 @@
 #include "scenes/game/dev/ChunkMemoryJson.h"
 
-#include <world/chunk/ChunkManager.h>
-#include <world/chunk/MockWorldSampler.h>
-#include <world/coordinates/WorldGrid.h>
-#include <world/coordinates/WorldPointTestSupport.h>
+#include "scenes/game/dev/DevCoordinate.h"
+
+#include <ecs/LandingPoints.test.h>
+#include <world/globe/MadeUpGround.h>
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
-#include <memory>
 #include <set>
 #include <string>
 #include <vector>
 
 namespace {
 
-	constexpr uint64_t kSeed = 12345;
+	using world::globe::GroundScope;
 
-	// The nine chunks round the sheet's zero, generated.
+	// The camera's view holds the chunks 300 m round the middle of one, all made.
 	class ChunkMemoryJsonTest : public ::testing::Test {
 	  protected:
 		void SetUp() override {
-			manager = std::make_unique<world::ChunkManager>(std::make_unique<world::MockWorldSampler>(kSeed));
-			manager->setLoadRadius(1);
-			manager->update(at(256.0, 256.0));
-			manager->finishPendingGeneration();
+			made.stand(world::test::origin().place(), 300.0, world::HoldKind::View);
+			ASSERT_GE(viewed(), 5U);
 		}
+		// Holds the chunk in the middle alone.
+		void hold(world::HoldKind kind) { made.stand(world::test::origin().place(), 1.0, kind); }
+		size_t viewed() { return keeper.names(GroundScope::All).size(); }
 
-		world::WorldGrid::Scope				 grid{world::test::earthSheet()};
-		const world::test::TestPoints		 at{world::test::origin()};
-		std::unique_ptr<world::ChunkManager> manager;
+		world::globe::test_support::MadeUpGround made{world::WorldGrid::active().planet()};
+		world::globe::GroundKeeper&				 keeper = made.keeper();
+		const world::ChunkCoordinate			 middle = world::test::chunkAt(0, 0);
+		const std::string						 middleText = world_sim::devChunkText(middle);
 	};
 
 } // namespace
 
 TEST_F(ChunkMemoryJsonTest, ListsEveryLoadedChunk) {
-	ASSERT_EQ(manager->loadedChunkCount(), 9U);
-	const std::vector<world::ChunkCoordinate> origin{world::test::chunkAt(0, 0)};
-	manager->hold(world::HoldKind::Mover, origin);
-	manager->hold(world::HoldKind::Mover, origin);
-	const world_sim::ChunkMemoryReport report = world_sim::chunkMemoryReport({.chunks = manager.get()});
+	hold(world::HoldKind::Mover);
+	hold(world::HoldKind::Mover);
+	ASSERT_TRUE(keeper.markPlaced(middle, keeper.version(middle)));
+	const world_sim::ChunkMemoryReport report = world_sim::chunkMemoryReport({.ground = &keeper});
 	const std::string				   json = world_sim::chunkMemoryJson(report, {.privateBytes = 1'000'000, .heapBytes = 600'000});
 	ASSERT_TRUE(nlohmann::json::accept(json)) << json;
 	const auto parsed = nlohmann::json::parse(json);
 
 	std::set<std::string> loaded;
-	for (const world::Chunk* chunk : manager->getLoadedChunks()) {
-		loaded.insert("chunk:" + world::chunkText(chunk->coordinate()));
+	for (const world::ChunkCoordinate chunk : keeper.names(GroundScope::All)) {
+		loaded.insert(world_sim::devChunkText(chunk));
 	}
 	std::set<std::string> listed;
 	for (const auto& chunk : parsed.at("chunks")) {
 		listed.insert(chunk.at("chunk").get<std::string>());
-		EXPECT_TRUE(chunk.at("ready").get<bool>());
-		EXPECT_FALSE(chunk.at("placed").get<bool>());
-		EXPECT_EQ(chunk.at("ground").at("tiles").get<size_t>(), size_t{262'144} * sizeof(world::TileData));
-		EXPECT_EQ(chunk.at("cpu").get<size_t>(), chunk.at("ground").at("total").get<size_t>());
-		const bool atOrigin = chunk.at("chunk").get<std::string>() == "chunk:-1,0";
-		EXPECT_EQ(chunk.at("holds").at("mover").get<uint32_t>(), atOrigin ? 2U : 0U);
-		EXPECT_EQ(chunk.at("holds").at("view").get<uint32_t>(), 1U) << "every chunk is the camera's";
-		EXPECT_EQ(chunk.at("holds").at("building").get<uint32_t>(), 0U);
+		const bool isMiddle = chunk.at("chunk").get<std::string>() == middleText;
+		EXPECT_EQ(chunk.at("placed").get<bool>(), isMiddle);
+		EXPECT_EQ(chunk.at("biome").get<std::string>(), world::biomeToString(world::Biome::TemperateGrassland));
+		EXPECT_GT(chunk.at("ground").get<size_t>(), 0U);
+		EXPECT_EQ(chunk.at("cpu").get<size_t>(), chunk.at("ground").get<size_t>());
+		EXPECT_EQ(chunk.at("holds").at("mover").get<bool>(), isMiddle);
+		EXPECT_TRUE(chunk.at("holds").at("view").get<bool>()) << "every chunk is the camera's";
+		EXPECT_FALSE(chunk.at("holds").at("building").get<bool>());
 	}
-	EXPECT_EQ(parsed.at("chunks").size(), 9U);
+	EXPECT_EQ(parsed.at("chunks").size(), viewed());
 	EXPECT_EQ(listed, loaded);
-	EXPECT_EQ(parsed.at("totals").at("chunks").get<size_t>(), 9U);
-	EXPECT_EQ(parsed.at("totals").at("ready").get<size_t>(), 9U);
+	EXPECT_EQ(parsed.at("totals").at("chunks").get<size_t>(), viewed());
+	EXPECT_EQ(parsed.at("totals").at("placed").get<size_t>(), 1U);
 	EXPECT_EQ(parsed.at("totals").at("unloadedRecords").get<size_t>(), 0U);
-	EXPECT_EQ(parsed.at("totals").at("holds").at("mover").get<uint64_t>(), 2U);
-	EXPECT_EQ(parsed.at("totals").at("holds").at("view").get<uint64_t>(), 9U);
-	EXPECT_EQ(parsed.at("totals").at("holds").at("site").get<uint64_t>(), 0U);
+	EXPECT_EQ(parsed.at("totals").at("heldByKind").at("mover").at("chunks").get<uint64_t>(), 1U);
+	EXPECT_EQ(parsed.at("totals").at("heldByKind").at("view").at("chunks").get<uint64_t>(), viewed());
+	EXPECT_EQ(parsed.at("totals").at("heldByKind").at("site").at("chunks").get<uint64_t>(), 0U);
 	EXPECT_EQ(parsed.at("processPrivateBytes").get<uint64_t>(), 1'000'000U);
 	EXPECT_EQ(parsed.at("processHeapBytes").get<uint64_t>(), 600'000U);
 }
 
 TEST_F(ChunkMemoryJsonTest, CountsAChunkTwoKindsHoldOnceInTheHeldTotal) {
-	const std::vector<world::ChunkCoordinate> origin{world::test::chunkAt(0, 0)};
-	manager->hold(world::HoldKind::Building, origin);
-	manager->hold(world::HoldKind::Mover, origin);
-	const auto parsed = nlohmann::json::parse(world_sim::chunkMemoryJson(world_sim::chunkMemoryReport({.chunks = manager.get()}), {}));
+	hold(world::HoldKind::Building);
+	hold(world::HoldKind::Mover);
+	const auto parsed = nlohmann::json::parse(world_sim::chunkMemoryJson(world_sim::chunkMemoryReport({.ground = &keeper}), {}));
 	size_t	   originCpu = 0;
 	size_t	   allCpu = 0;
 	for (const auto& chunk : parsed.at("chunks")) {
 		allCpu += chunk.at("cpu").get<size_t>();
-		if (chunk.at("chunk").get<std::string>() == "chunk:-1,0") {
+		if (chunk.at("chunk").get<std::string>() == middleText) {
 			originCpu = chunk.at("cpu").get<size_t>();
 		}
 	}
@@ -95,19 +94,18 @@ TEST_F(ChunkMemoryJsonTest, CountsAChunkTwoKindsHoldOnceInTheHeldTotal) {
 	EXPECT_EQ(byKind.at("mover").at("chunks").get<size_t>(), 1U);
 	EXPECT_EQ(byKind.at("mover").at("cpu").get<size_t>(), originCpu);
 	EXPECT_EQ(byKind.at("furniture").at("chunks").get<size_t>(), 0U);
-	EXPECT_EQ(byKind.at("view").at("chunks").get<size_t>(), 9U);
+	EXPECT_EQ(byKind.at("view").at("chunks").get<size_t>(), viewed());
 	EXPECT_EQ(byKind.at("view").at("cpu").get<size_t>(), allCpu);
-	EXPECT_EQ(world_sim::thingHeldChunkCount(*manager), 1U);
+	EXPECT_EQ(world_sim::thingHeldChunkCount(keeper), 1U);
 }
 
 TEST_F(ChunkMemoryJsonTest, AddsWhatDrawingHoldsAndTotalsIt) {
-	const world::ChunkCoordinate drawnChunk = world::test::chunkAt(0, 0);
-	const auto					 report = world_sim::chunkMemoryReport({
-						  .chunks = manager.get(),
+	const auto report = world_sim::chunkMemoryReport({
+						  .ground = &keeper,
 						  .drawing =
-						  [drawnChunk](world::ChunkCoordinate chunk) {
+						  [this](world::ChunkCoordinate chunk) {
 							  world_sim::ChunkDrawMemory memory;
-							  if (chunk == drawnChunk) {
+							  if (chunk == middle) {
 								  memory = {.textureGpu = 1000, .bakedGpu = 200, .bakedPending = 30, .groundcover = 4000, .depthStatics = 50, .drawn = true};
 							  }
 							  return memory;
@@ -116,11 +114,11 @@ TEST_F(ChunkMemoryJsonTest, AddsWhatDrawingHoldsAndTotalsIt) {
 	const auto parsed = nlohmann::json::parse(world_sim::chunkMemoryJson(report, {}));
 	size_t	   ground = 0;
 	for (const auto& chunk : parsed.at("chunks")) {
-		ground += chunk.at("ground").at("total").get<size_t>();
-		if (chunk.at("chunk").get<std::string>() == "chunk:-1,0") {
+		ground += chunk.at("ground").get<size_t>();
+		if (chunk.at("chunk").get<std::string>() == middleText) {
 			EXPECT_TRUE(chunk.at("drawn").get<bool>());
 			EXPECT_EQ(chunk.at("gpu").get<size_t>(), 1200U);
-			EXPECT_EQ(chunk.at("cpu").get<size_t>(), chunk.at("ground").at("total").get<size_t>() + 4080U);
+			EXPECT_EQ(chunk.at("cpu").get<size_t>(), chunk.at("ground").get<size_t>() + 4080U);
 		} else {
 			EXPECT_FALSE(chunk.at("drawn").get<bool>());
 		}

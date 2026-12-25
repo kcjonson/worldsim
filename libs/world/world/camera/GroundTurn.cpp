@@ -32,10 +32,15 @@ namespace world {
 	}
 
 	Footing GroundTurn::standing(const GroundPiece& piece) const {
-		const Frame		 low = Frame::at(piece.low);
-		const glm::dvec2 pivot = glm::clamp(low.metersExact(view.origin()), glm::dvec2(0.0), piece.size);
-		Footing			 out = standing(Frame::at(low.point(pivot)));
-		const double	 shown = shownOfTurn(std::abs(out.turn) * glm::length(glm::max(pivot, piece.size - pivot)) * pixelsPerMeter);
+		const glm::dvec2 high = piece.low + piece.size;
+		const WorldPoint pivot = piece.frame.point(glm::clamp(piece.frame.metersExact(view.origin()), piece.low, high));
+		// Its turn is the ground's at the pivot. Its own axes may lie a little otherwise there, a long way from where its frame
+		// stands, and all of it is measured by them, so that no two parts of it come apart.
+		Footing out = standing(Frame::at(pivot));
+		out.frame = piece.frame;
+		out.pivotInFrame = piece.frame.metersExact(pivot);
+		const double shown =
+			shownOfTurn(std::abs(out.turn) * glm::length(glm::max(out.pivotInFrame - piece.low, high - out.pivotInFrame)) * pixelsPerMeter);
 		if (shown < 1.0) {
 			out.turn *= shown;
 			out.axes = ViewTurn(out.turn);

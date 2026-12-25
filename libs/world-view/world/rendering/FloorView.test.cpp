@@ -78,13 +78,13 @@ namespace {
 		void TearDown() override { assets::ConstructionRegistry::Get().clear(); }
 
 		FoundationId place(const Ring& ring, FoundationState state = FoundationState::Built, const std::string& material = "Wood") {
-			const construction::CommitResult result = world.commitFoundation(construction::test::points(ring), material);
+			const construction::CommitResult result = world.commitFoundation(construction::test::landingFrame(), ring, material);
 			EXPECT_TRUE(result.ok());
 			world.setState(result.id, state);
 			return result.id;
 		}
 
-		std::vector<FloorGroup> groups() const { return construction::floorGroups(world, construction::piecesInReach(world, world::Frame::at(world::test::origin())), worldview::floorFaceReachMm(liftMicrometers, config)); }
+		std::vector<FloorGroup> groups() const { return construction::floorGroups(world, construction::piecesInReach(world, construction::test::landingFrame()), worldview::floorFaceReachMm(liftMicrometers, config)); }
 
 		worldview::FloorBuild buildOf(const FloorGroup& group, float density) const {
 			worldview::FloorBuild build;
@@ -317,11 +317,11 @@ namespace {
 		// Two the dev verb put 0.051 m apart, just too far for the gap to be closed, are two floors: the north one's face stops at the south one's edge.
 		construction::ConstructionWorld apart;
 		for (const Ring& ring : {box(0, 0, 4000, 4000), box(0, 4051, 4000, 8000)}) {
-			const construction::CommitResult result = apart.commitFoundation(construction::test::points(ring), "Wood");
+			const construction::CommitResult result = apart.commitFoundation(construction::test::landingFrame(), ring, "Wood");
 			ASSERT_TRUE(result.ok());
 			apart.setState(result.id, FoundationState::Built);
 		}
-		const std::vector<FloorGroup> pair = construction::floorGroups(apart, construction::piecesInReach(apart, world::Frame::at(world::test::origin())), worldview::floorFaceReachMm(liftMicrometers, config));
+		const std::vector<FloorGroup> pair = construction::floorGroups(apart, construction::piecesInReach(apart, construction::test::landingFrame()), worldview::floorFaceReachMm(liftMicrometers, config));
 		ASSERT_EQ(pair.size(), 2U);
 		const Box face = boxIn(worldview::buildFloorView(buildOf(pair[0], 24.0F)), faceColor(kSouth));
 		ASSERT_FALSE(face.empty());

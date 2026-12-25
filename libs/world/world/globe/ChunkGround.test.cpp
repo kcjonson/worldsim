@@ -204,7 +204,7 @@ TEST(PointBiomesTests, KeptRunsGoRoundTheEndOfAWholeRow) {
 	}
 }
 
-// Small tiles, a biome for each, and three rivers side by side, on a shore.
+// Small tiles, a biome for each, and four rivers side by side, on a shore.
 TEST(ChunkGroundBytes, AFullChunkFits) {
 	const Planet						planet{geometry::globe::testing::kEarthRadiusMillimeters / 10};
 	const GroundChunks					chunks{planet};
@@ -212,7 +212,7 @@ TEST(ChunkGroundBytes, AFullChunkFits) {
 	const ChunkName						name{.band = 1147, .number = 113};
 	const Frame							frame = chunks.frame(name);
 	std::vector<GroundPatch>			water;
-	for (int i = 0; i < 3; ++i) {
+	for (int i = 0; i < 4; ++i) {
 		const auto river =
 			test_support::makeRiver({.planet = planet, .middle = frame.toPlace(glm::dvec2(0.0, 90.0 * (i - 1))), .heading = 0.1 * i});
 		water.insert(water.end(), river.begin(), river.end());

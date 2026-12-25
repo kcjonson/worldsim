@@ -710,7 +710,12 @@ namespace world_sim {
 		const ecs::MarkRegion site{
 			.owner = building.destinationEntity,
 			.rootGoalId = ecs::GoalTaskRegistry::Get().createGoal(std::move(building)),
-			.footprint = ecs::FootprintBounds{world::PointRing{}},
+			.footprint = ecs::FootprintBounds{world::PointRing{
+				ecs::test::fromLanding(28.0F, -2.0F),
+				ecs::test::fromLanding(32.0F, -2.0F),
+				ecs::test::fromLanding(32.0F, 2.0F),
+				ecs::test::fromLanding(28.0F, 2.0F),
+			}},
 		};
 		const world::WorldPoint		  onSite = ecs::test::fromLanding(30.0F, 0.0F);
 		std::vector<ecs::RegionThing> inTheWay;

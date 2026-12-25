@@ -17,8 +17,8 @@ namespace {
 
 	using Params = std::map<std::string, std::string>;
 
-	constexpr const char* kMalformed = "Camera parameters must be finite numbers (x+y together, zoom, turn, redrawturn, chunkturn, latitude, panx, pany)";
-	constexpr const char* kNothing = "Camera action requires x+y, anchor, zoom, turn, redrawturn, chunkturn, latitude, panx, or pany parameters";
+	constexpr const char* kMalformed = "Camera parameters must be finite numbers (x+y together, zoom, redrawturn, panx, pany)";
+	constexpr const char* kNothing = "Camera action requires x+y, anchor, zoom, redrawturn, panx, or pany parameters";
 
 	std::optional<world_sim::CameraCommand> parse(const Params& params, std::string& error) {
 		error.clear();
@@ -40,17 +40,12 @@ TEST_F(CameraCommandTest, PositionAndZoom) {
 	EXPECT_FALSE(command->hasPan);
 }
 
-TEST_F(CameraCommandTest, TheTurnAndTheRedrawTurnComeAloneOrTogether) {
+TEST_F(CameraCommandTest, TheRedrawTurnComesAlone) {
 	std::string error;
-	const auto	turned = parse({{"turn", "-17.5"}}, error);
-	ASSERT_TRUE(turned.has_value()) << error;
-	EXPECT_EQ(turned->turnDegrees, -17.5);
-	EXPECT_FALSE(turned->redrawTurnDegrees.has_value());
-	const auto both = parse({{"turn", "5"}, {"redrawturn", "0.25"}, {"chunkturn", "3"}, {"latitude", "89.5"}}, error);
-	ASSERT_TRUE(both.has_value()) << error;
-	EXPECT_EQ(both->turnDegrees, 5.0);
-	EXPECT_EQ(both->redrawTurnDegrees, 0.25);
-	EXPECT_EQ(both->latitudeDegrees, 89.5);
+	const auto	command = parse({{"redrawturn", "0.25"}}, error);
+	ASSERT_TRUE(command.has_value()) << error;
+	EXPECT_EQ(command->redrawTurnDegrees, 0.25);
+	EXPECT_FALSE(command->center.has_value());
 }
 
 TEST_F(CameraCommandTest, PanIsClampedAndTheMissingAxisIsZero) {
@@ -78,7 +73,6 @@ TEST_F(CameraCommandTest, MalformedValuesAreRefused) {
 			 Params{{"zoom", "inf"}},
 			 Params{{"zoom", "nan"}},
 			 Params{{"zoom", ""}},
-			 Params{{"turn", "north"}},
 			 Params{{"redrawturn", ""}},
 			 Params{{"panx", "left"}},
 		 }) {
@@ -102,12 +96,16 @@ TEST_F(CameraCommandTest, AnAnchorIsWhatXAndYAreMeasuredFrom) {
 	ASSERT_TRUE(onEntity.has_value()) << error;
 	EXPECT_EQ(onEntity->center, ecs::test::pointFromLanding(glm::vec2(100.0F, 50.0F)));
 
-	const auto offChunk = parse({{"anchor", "chunk:-1,1"}, {"x", "2"}, {"y", "3"}}, error);
+	const world::ChunkCoordinate chunk = world::test::chunkAt(1, 0);
+	const auto					 offChunk = parse({{"anchor", world_sim::devChunkText(chunk)}, {"x", "2"}, {"y", "3"}}, error);
 	ASSERT_TRUE(offChunk.has_value()) << error;
-	EXPECT_EQ(offChunk->center, ecs::test::pointFromLanding(glm::vec2(514.0F, 3.0F)));
+	EXPECT_EQ(offChunk->center, world::test::origin(chunk) + glm::dvec2(2.0, 3.0));
+
+	const auto onLatLon = parse({{"anchor", "latlon:-60,170"}}, error);
+	ASSERT_TRUE(onLatLon.has_value()) << error;
+	EXPECT_EQ(onLatLon->center, world::test::pointAt({"", -60.0, 170.0}));
 
 	EXPECT_FALSE(parse({{"anchor", "entity:4"}}, error).has_value());
 	EXPECT_NE(error.find("entity #4"), std::string::npos) << error;
 	EXPECT_FALSE(parse({{"anchor", "2,3"}}, error).has_value()) << "the offset goes in x and y";
-	EXPECT_FALSE(parse({{"anchor", "latlon:1,2"}}, error).has_value());
 }

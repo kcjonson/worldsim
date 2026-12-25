@@ -2,6 +2,7 @@
 #include "scenes/game/dev/DevCoordinate.h"
 
 #include <ecs/LandingPoints.test.h>
+#include <ecs/PlaceRounding.test.h>
 #include <world/camera/WorldCamera.h>
 
 #include <gtest/gtest.h>
@@ -33,8 +34,10 @@ TEST_F(CameraStateJsonTest, ReportsTheCenterZoomScaleWindowAndVisibleRectangle) 
 	const auto parsed = nlohmann::json::parse(json);
 	EXPECT_DOUBLE_EQ(parsed.at("center").at("x").get<double>(), 100.0);
 	EXPECT_DOUBLE_EQ(parsed.at("center").at("y").get<double>(), -40.0);
-	EXPECT_EQ(parsed.at("center").at("point").at("chunk"), nlohmann::json::parse("[0,0]"));
-	EXPECT_EQ(parsed.at("center").at("point").at("fromLanding"), nlohmann::json::parse("[100,-40]"));
+	const world::ChunkCoordinate chunk = ecs::test::pointFromLanding({100.0F, -40.0F}).chunk();
+	EXPECT_EQ(parsed.at("center").at("point").at("chunk"), nlohmann::json::array({chunk.band, chunk.number}));
+	EXPECT_NEAR(parsed.at("center").at("point").at("fromLanding").at(0).get<double>(), 100.0, ecs::test::kPlaceRoundingMeters);
+	EXPECT_NEAR(parsed.at("center").at("point").at("fromLanding").at(1).get<double>(), -40.0, ecs::test::kPlaceRoundingMeters);
 	EXPECT_DOUBLE_EQ(parsed.at("zoom").get<double>(), 2.0);
 	EXPECT_DOUBLE_EQ(parsed.at("pixelsPerMeter").get<double>(), 32.0);
 	EXPECT_EQ(parsed.at("window").at("width").get<int>(), 1280);
@@ -58,12 +61,12 @@ TEST_F(CameraStateJsonTest, TheReadmeFormulasMatchTheCamerasOwnTransform) {
 	const double pixelX = width / 2.0 + (103.5 - centerX) * scale;
 	const double pixelY = height / 2.0 + (-45.25 - centerY) * scale;
 	const auto	 screen = camera.worldToScreen(ecs::test::pointFromLanding(glm::vec2(103.5F, -45.25F)), kWindowWidth, kWindowHeight, kPixelsPerMeter);
-	EXPECT_NEAR(pixelX, screen.x, 1e-3);
-	EXPECT_NEAR(pixelY, screen.y, 1e-3);
+	EXPECT_NEAR(pixelX, screen.x, ecs::test::kPlaceRoundingMeters * scale);
+	EXPECT_NEAR(pixelY, screen.y, ecs::test::kPlaceRoundingMeters * scale);
 	const auto world =
 		ecs::test::metersFromLanding(camera.screenToWorld(static_cast<float>(pixelX), static_cast<float>(pixelY), kWindowWidth, kWindowHeight, kPixelsPerMeter));
-	EXPECT_NEAR(centerX + (pixelX - width / 2.0) / scale, world.x, 1e-3);
-	EXPECT_NEAR(centerY + (pixelY - height / 2.0) / scale, world.y, 1e-3);
-	EXPECT_NEAR(world.x, 103.5, 1e-3);
-	EXPECT_NEAR(world.y, -45.25, 1e-3);
+	EXPECT_NEAR(centerX + (pixelX - width / 2.0) / scale, world.x, ecs::test::kPlaceRoundingMeters);
+	EXPECT_NEAR(centerY + (pixelY - height / 2.0) / scale, world.y, ecs::test::kPlaceRoundingMeters);
+	EXPECT_NEAR(world.x, 103.5, ecs::test::kPlaceRoundingMeters);
+	EXPECT_NEAR(world.y, -45.25, ecs::test::kPlaceRoundingMeters);
 }

@@ -13,6 +13,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <utility>
 #include <numbers>
 #include <optional>
 
@@ -59,6 +60,7 @@ namespace worldview::globe {
 			double	   widestHalf = 0.0;
 			glm::dvec2 bend{0.0};
 			double	   meanHalfWidth = 1.0;
+			std::size_t river = 0;
 		};
 
 		// From the nearest spot of a line that begins `aside` before.
@@ -218,22 +220,33 @@ namespace worldview::globe {
 			std::vector<double>		   squared;
 		};
 
+		inline double sideOf(const Reach& reach, const glm::dvec2& at) {
+			return cross(reach.to - reach.from, at - reach.from) < 0.0 ? 1.0 : -1.0;
+		}
+
 		struct InChannel {
-			double fromMiddle = ShorePicture::kFarFromChannel;
-			double arc = 0.0;
-			double width = 1.0;
-			double bend = 0.0;
+			double		 fromMiddle = std::numeric_limits<double>::infinity(); // below 0 on the right bank's side
+			double		 arc = 0.0;
+			double		 width = 1.0;
+			double		 bend = 0.0;
+			const Reach* of = nullptr;
 		};
 
+		inline bool isNarrower(const Reach& one, const Reach& other) {
+			return std::pair(one.meanHalfWidth, one.river) < std::pair(other.meanHalfWidth, other.river);
+		}
+
+		// The channel a spot is in, by half widths from the middle; in a wide river's water that river's, whatever runs into it.
 		inline InChannel channelAt(const std::vector<Reach>& reaches, const std::vector<std::uint32_t>& near, const glm::dvec2& at) {
 			InChannel out;
+			double	  best = std::numeric_limits<double>::infinity();
 			for (const std::uint32_t number : near) {
 				const Reach& reach = reaches[number];
 				// Most are further than the best so far even where they are widest.
 				constexpr double kSpare = 1.0 + 1.0e-9;
 				const glm::dvec2 along = reach.to - reach.from;
 				const glm::dvec2 off = gapTo(at - reach.from, along, glm::dot(along, along));
-				const double	 most = out.fromMiddle * reach.widestHalf * kSpare;
+				const double	 most = std::max(best, 1.0) * reach.widestHalf * kSpare;
 				if (glm::dot(off, off) > most * most) {
 					continue;
 				}
@@ -241,17 +254,81 @@ namespace worldview::globe {
 				const glm::dvec2 gap = at - glm::mix(reach.from, reach.to, share);
 				const double	 halfWidth = std::lerp(reach.halfWidth.x, reach.halfWidth.y, share);
 				const double	 fromMiddle = std::sqrt(glm::dot(gap, gap)) / halfWidth;
-				if (fromMiddle < out.fromMiddle) {
+				const bool	 isOther = out.of != nullptr && out.of->river != reach.river;
+				const bool	 isInWider = isOther && fromMiddle < 1.0 && isNarrower(*out.of, reach);
+				const bool	 isInNarrower = isOther && best < 1.0 && isNarrower(reach, *out.of);
+				if (isInWider || (fromMiddle < best && !isInNarrower)) {
+					best = fromMiddle;
 					out = {
-						.fromMiddle = fromMiddle,
+						.fromMiddle = sideOf(reach, at) * fromMiddle,
 						.arc = std::lerp(reach.arc.x, reach.arc.y, share),
 						.width = halfWidth / reach.meanHalfWidth,
-						.bend = std::lerp(reach.bend.x, reach.bend.y, share)
+						.bend = std::lerp(reach.bend.x, reach.bend.y, share),
+						.of = &reach
 					};
 				}
 			}
 			return out;
 		}
+
+		// The spots of a tile's channel, by which side of the middle each is on, so that between two of them the filter finds the
+		// middle however narrow the river. Where two rivers meet, spots side by side of either could have the filter find a middle
+		// between them that is not there: at the mouth the narrower's take the wider's side, and on the land beyond the wider's take
+		// the narrower's.
+		class ChannelSquare {
+		  public:
+			ChannelSquare(const std::vector<Reach>& reaches, const std::vector<std::uint32_t>& near, const glm::dvec2& squareCorner)
+				: corner(squareCorner) {
+				for (int row = 0; row < kSide; ++row) {
+					for (int column = 0; column < kSide; ++column) {
+						spots[index(column, row)] = channelAt(reaches, near, corner + glm::dvec2{column - 1.5, row - 1.5});
+					}
+				}
+			}
+
+			InChannel at(int column, int row) const {
+				InChannel out = spots[index(column + 1, row + 1)];
+				if (out.of == nullptr) {
+					return out;
+				}
+				double			 side = 0.0;
+				bool			 isByItsWater = false;
+				const glm::dvec2 spot = corner + glm::dvec2{column - 0.5, row - 0.5};
+				for (int y = row; y <= row + 2; ++y) {
+					for (int x = column; x <= column + 2; ++x) {
+						const InChannel& beside = spots[index(x, y)];
+						if (beside.of == nullptr) {
+							continue;
+						}
+						const bool isInWater = std::abs(beside.fromMiddle) < 1.0;
+						if (beside.of->river == out.of->river) {
+							if (isInWater) {
+								isByItsWater = true;
+							}
+						} else if (isNarrower(*out.of, *beside.of)) {
+							if (isInWater) {
+								out.fromMiddle = std::copysign(out.fromMiddle, beside.fromMiddle);
+								return out;
+							}
+						} else if (side == 0.0) {
+							side = sideOf(*beside.of, spot);
+						}
+					}
+				}
+				if (!isByItsWater && side != 0.0) {
+					out.fromMiddle = std::copysign(out.fromMiddle, side);
+				}
+				return out;
+			}
+
+		  private:
+			static constexpr int kSide = ShorePicture::kChannelSide + 2;
+
+			static std::size_t index(int column, int row) { return static_cast<std::size_t>(row * kSide + column); }
+
+			glm::dvec2 corner;
+			std::array<InChannel, static_cast<std::size_t>(kSide * kSide)> spots;
+		};
 
 		inline std::uint8_t unitByte(float share) {
 			return static_cast<std::uint8_t>(std::lround(std::clamp(share, 0.0F, 1.0F) * 255.0F));
@@ -377,7 +454,8 @@ namespace worldview::globe {
 			std::vector<Reach> out;
 			const glm::dvec2   low = args.mask.origin - 60.0;
 			const glm::dvec2   high = args.mask.origin + glm::dvec2(args.mask.count) * args.mask.metersPerSquare + 60.0;
-			for (const RiverCourse& river : args.rivers) {
+			for (std::size_t number = 0; number < args.rivers.size(); ++number) {
+				const RiverCourse& river = args.rivers[number];
 				if (river.points.size() < 3) {
 					continue;
 				}
@@ -412,7 +490,8 @@ namespace worldview::globe {
 							 .halfWidth = {river.points[i].halfWidthMeters, river.points[i + 1].halfWidthMeters},
 							 .widestHalf = std::max(river.points[i].halfWidthMeters, river.points[i + 1].halfWidthMeters),
 							 .bend = {bendAt(i), bendAt(i + 1)},
-							 .meanHalfWidth = meanHalfWidth}
+							 .meanHalfWidth = meanHalfWidth,
+							 .river = number}
 						);
 					}
 					arc += length;
@@ -591,10 +670,11 @@ namespace worldview::globe {
 					// Whole laps come off alike over a tile, so the filter never crosses one.
 					const double laps =
 						std::round(channelAt(reaches, river, corner + 0.5 * kTile).arc / ShorePicture::kArcLap) * ShorePicture::kArcLap;
+					const ChannelSquare inChannel(reaches, river, corner);
 					for (int row = 0; row < ShorePicture::kChannelSide; ++row) {
 						for (int column = 0; column < ShorePicture::kChannelSide; ++column) {
-							const InChannel channel = channelAt(reaches, river, at(column, row, 1.0));
-							here.hasChannel = here.hasChannel || channel.fromMiddle < ShorePicture::kFarFromChannel;
+							const InChannel channel = inChannel.at(column, row);
+							here.hasChannel = here.hasChannel || std::abs(channel.fromMiddle) < ShorePicture::kFarFromChannel;
 							channels.emplace_back(
 								signedShare((channel.arc - laps) / ShorePicture::kArcRange),
 								signedShare(channel.fromMiddle / ShorePicture::kFarFromChannel),

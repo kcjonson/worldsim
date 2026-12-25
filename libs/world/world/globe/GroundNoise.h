@@ -4,8 +4,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <span>
+#include <vector>
 
 namespace world::globe {
 
@@ -15,10 +17,11 @@ namespace world::globe {
 		return along * along * (3.0F - 2.0F * along);
 	}
 
-	// One wave of gradient noise on the globe: foundation::gradientNoise2, but on a RowLattice, so it goes a whole number of
-	// times round. Each of the two rows beside a place is read along itself, and then the two are mixed, so their cells
-	// needn't line up. Where the rows lie and where in its circle each starts are rolled, or every wave there is would have a
-	// row on the equator and a corner at longitude 0.
+	// One smooth wave on the globe. Each point of a RowLattice of half its length slopes some way, and fades out all round
+	// itself within a wavelength, where a dozen such meet. So what is cut from it at some height is round, with no straight side
+	// and no point, and nothing of the lattice shows: gradient noise mixed between the corners of a square has both. Where the
+	// rows lie and where in its circle each starts are rolled, or every wave there is would have a row on the equator and a
+	// point at longitude 0.
 	class GroundNoise {
 	  public:
 		struct Args {
@@ -31,7 +34,7 @@ namespace world::globe {
 		// Reads places along one circle, cheapest in order.
 		class Reader {
 		  public:
-			// In [-1, 1]. `turn` is the share of a lap from longitude 0, in [0, 1).
+			// In [-1, 1], and a quarter from 0 as a rule. `turn` is the share of a lap from longitude 0, in [0, 1).
 			float at(double turn);
 
 			// The same for a run of places, in much less time where a cell has several of them.
@@ -40,23 +43,35 @@ namespace world::globe {
 		  private:
 			friend class GroundNoise;
 
-			struct Row {
-				std::int64_t row = 0;
-				std::int64_t cells = 1;
-				double		 start = 0.0;  // of its first cell, in cells
-				float		 north = 0.0F; // from the row to the place, in wavelengths
-				std::int64_t cell = -1;	   // the one whose corners are below
-				float		 west[2]{};
-				float		 east[2]{};
+			struct Slope {
+				float east = 0.0F;
+				float north = 0.0F;
 			};
-			float along(Row& row, double turn) const;
-			void  along(Row& row, std::span<const double> turns, float* out) const;
-			void  moveTo(Row& row, std::int64_t cell) const;
-			void  readCorner(const Row& row, std::int64_t cell, float (&corner)[2]) const;
+			// The points of a row that reach a place are the two on either side of it.
+			struct Row {
+				std::int64_t		 row = 0;
+				std::int64_t		 cells = 1;
+				double				 start = 0.0;  // of its first cell, in cells
+				float				 north = 0.0F; // from the row to the place, in cells
+				std::int64_t		 cell = -1;	   // the one between the middle two of the slopes
+				std::array<Slope, 4> slopes;
+			};
+			// A point of a row so near a pole that its circle is no straight line, and its slope, over flat ground round the pole.
+			struct PolePoint {
+				float x = 0.0F;
+				float y = 0.0F;
+				Slope slope;
+			};
+			void addRow(Row& row, std::span<const double> turns, std::span<float> out) const;
+			void addPolePoints(std::span<const double> turns, std::span<float> out) const;
+			void moveTo(Row& row, std::int64_t cell) const;
 
-			std::array<Row, 2> rows;
-			float			   blend = 0.0F;
-			std::uint32_t	   seed = 0;
+			static constexpr std::size_t kMostRows = 5;
+			std::array<Row, kMostRows>	 rows;
+			std::size_t					 rowCount = 0;
+			std::vector<PolePoint>		 polePoints;
+			double						 fromPole = 0.0; // of the places, in cells
+			std::uint32_t				 seed = 0;
 		};
 		Reader reader(double northMeters) const;
 

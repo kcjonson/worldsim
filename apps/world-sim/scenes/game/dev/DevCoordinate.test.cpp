@@ -1,10 +1,15 @@
 #include "scenes/game/dev/DevCoordinate.h"
 
 #include <ecs/LandingPoints.test.h>
+#include <ecs/PlaceRounding.test.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
+
+#include <array>
+#include <cmath>
 
 namespace {
 
@@ -47,11 +52,12 @@ TEST_F(DevCoordinateTest, AnOffsetAloneIsFromTheLanding) {
 	EXPECT_EQ(resolved("12,8@landing"), resolved("12,8"));
 }
 
-// Offsets are doubles: a tenth of a millimetre past what a float holds at a kilometre survives.
+// Offsets are doubles; a place is on the planet's lattice, under a millimetre from the spot asked for.
 TEST_F(DevCoordinateTest, OffsetsParseAsDoubles) {
 	EXPECT_EQ(parsed("1000.0001,-0.0000005").offsetMeters, glm::dvec2(1000.0001, -0.0000005));
-	const glm::dvec2 offset = world::offsetExact(ecs::test::fromLanding(0.0, 0.0), resolved("1000.0001,0"));
-	EXPECT_NEAR(offset.x, 1000.0001, 1e-9);
+	const glm::dvec2 offset = world::offsetExact(ecs::test::fromLanding(0.0, 0.0), resolved("100000.25,0"));
+	EXPECT_NEAR(offset.x, 100000.25, 0.001);
+	EXPECT_NEAR(offset.y, 0.0, 0.001);
 }
 
 TEST_F(DevCoordinateTest, NamedAnchorsParse) {
@@ -92,11 +98,17 @@ TEST_F(DevCoordinateTest, TheTextReadsBackAsTheSameCoordinate) {
 	EXPECT_EQ(world_sim::devCoordinateText(parsed("0,0@chunk:1,1")), "chunk:1,1");
 }
 
-TEST_F(DevCoordinateTest, AChunkAnchorIsItsCorner) {
-	const world::WorldPoint point = resolved("1.5,2@chunk:1,3");
-	EXPECT_EQ(point.chunk(), world::test::chunkAt(3, -2));
-	EXPECT_EQ(point.metersFromCorner(), glm::dvec2(1.5, 2.0));
+TEST_F(DevCoordinateTest, AChunkAnchorIsItsMiddle) {
+	for (const world::test::TestPlace& place : world::test::kTestPlaces) {
+		SCOPED_TRACE(place);
+		const world::ChunkCoordinate chunk = world::test::pointAt(place).chunk();
+		const world::WorldPoint		 point = resolved("1.5,2@" + world_sim::devChunkText(chunk));
+		EXPECT_EQ(point.chunk(), chunk);
+		EXPECT_NEAR(point.metersFromMiddle().x, 1.5, 0.001);
+		EXPECT_NEAR(point.metersFromMiddle().y, 2.0, 0.001);
+	}
 	EXPECT_NE(refusal("chunk:0,-1").find("not a chunk of the world's grid"), std::string::npos);
+	EXPECT_NE(refusal("chunk:1000000,0").find("not a chunk of the world's grid"), std::string::npos);
 }
 
 TEST_F(DevCoordinateTest, AnEntityAnchorIsWhereTheEntityIs) {
@@ -110,25 +122,26 @@ TEST_F(DevCoordinateTest, AnEntityAnchorIsWhereTheEntityIs) {
 	EXPECT_FALSE(refusal("entity:7").empty()) << "no entities to anchor to";
 }
 
-// The grid cannot map latitude and longitude to a place until the planet's sheet (world-coordinates.md step 17).
-TEST_F(DevCoordinateTest, LatitudeAndLongitudeAreRefusedUntilTheGridMapsThem) {
-	EXPECT_NE(refusal("latlon:10,20").find("latitude and longitude"), std::string::npos);
+TEST_F(DevCoordinateTest, LatitudeAndLongitudeAreAPlace) {
+	EXPECT_EQ(resolved("latlon:-60,170"), world::test::pointAt({"", -60.0, 170.0}));
+	EXPECT_EQ(resolved("0,5@latlon:90,0"), world::test::pointAt({"", 90.0, 0.0}) + glm::dvec2(0.0, 5.0));
 }
 
-TEST_F(DevCoordinateTest, AnOffsetWrapsAroundASheetAndStopsAtItsEdge) {
-	const world::WorldGrid::Scope grid{world::test::smallWrappingSheet()};
-	const world::WorldPoint		  pastSeam = resolved("600,0@chunk:-1,255");
-	EXPECT_EQ(pastSeam.chunk(), world::test::chunkAt(0, 0));
-	EXPECT_NEAR(pastSeam.metersFromCorner().x, 88.0, 1e-9);
-	EXPECT_NE(refusal("0,600@chunk:-53,0").find("past the edge"), std::string::npos);
+TEST_F(DevCoordinateTest, AnOffsetGoesOnAcrossLongitude180AndOverAPole) {
+	const world::WorldPoint across = resolved("600,0@latlon:0,179.999");
+	EXPECT_LT(world::distanceMeters(across, resolved("latlon:0,-179.995604")), 0.1F);
+	EXPECT_NEAR(world::distanceMeters(across, resolved("latlon:0,179.999")), 600.0F, 0.001F);
+	EXPECT_NEAR(world::distanceMeters(resolved("0,-600@latlon:89.999,0"), resolved("0,-600@latlon:89.999,180")), 978.0F, 1.0F)
+		<< "each is 489 m past the pole on the other's side";
+	EXPECT_NE(refusal("0,1000000@latlon:0,0").find("too far"), std::string::npos);
 }
 
 TEST_F(DevCoordinateTest, AListResolvesInOrderAndOneBadItemRefusesIt) {
-	const world_sim::DevPoints points = world_sim::parseDevPoints("1,2;3,4@chunk:-1,1;;5,6;", {});
+	const world_sim::DevPoints points = world_sim::parseDevPoints("1,2;3,4@latlon:-60,170;;5,6;", {});
 	ASSERT_TRUE(points.error.empty()) << points.error;
 	ASSERT_EQ(points.points.size(), 3U);
 	EXPECT_EQ(points.points[0], ecs::test::fromLanding(1.0, 2.0));
-	EXPECT_EQ(points.points[1], ecs::test::fromLanding(515.0, 4.0));
+	EXPECT_EQ(points.points[1], world::test::pointAt({"", -60.0, 170.0}) + glm::dvec2(3.0, 4.0));
 	EXPECT_EQ(points.points[2], ecs::test::fromLanding(5.0, 6.0));
 	EXPECT_TRUE(world_sim::parseDevPoints("", {}).points.empty());
 
@@ -137,15 +150,23 @@ TEST_F(DevCoordinateTest, AListResolvesInOrderAndOneBadItemRefusesIt) {
 	EXPECT_NE(broken.error.find("'oops'"), std::string::npos);
 }
 
-TEST_F(DevCoordinateTest, AViewPrintsChunkMetresInChunkAndOffsetFromLanding) {
-	EXPECT_EQ(
-		world_sim::devPointJson(ecs::test::fromLanding(1036.5, -3.25)),
-		R"({"chunk":[0,2],"inChunk":[12.500,508.750],"fromLanding":[1036.5,-3.25]})"
-	);
-	EXPECT_EQ(
-		world_sim::devPointJson(resolved("0.0004,0@chunk:-1,0")),
-		R"({"chunk":[-1,0],"inChunk":[0.000,0.000],"fromLanding":[0.0004,0]})"
-	);
+TEST_F(DevCoordinateTest, AViewPrintsTheChunkTheMetresFromItsMiddleAndFromTheLanding) {
+	for (const world::WorldPoint point : {ecs::test::fromLanding(1036.5, -3.25), resolved("latlon:-60,170")}) {
+		const auto					 json = nlohmann::json::parse(world_sim::devPointJson(point));
+		const world::ChunkCoordinate chunk = point.chunk();
+		EXPECT_EQ(json.at("chunk"), nlohmann::json({chunk.band, chunk.number}));
+		const auto		 meters = json.at("fromChunkMiddle").get<std::array<double, 2>>();
+		const glm::dvec2 exact = point.metersFromMiddle();
+		EXPECT_NEAR(meters[0], exact.x, 0.0006);
+		EXPECT_NEAR(meters[1], exact.y, 0.0006);
+	}
+	const auto near = nlohmann::json::parse(world_sim::devPointJson(ecs::test::fromLanding(1036.5, -3.25)));
+	const auto offset = near.at("fromLanding").get<std::array<double, 2>>();
+	EXPECT_NEAR(offset[0], 1036.5, 0.001);
+	EXPECT_NEAR(offset[1], -3.25, 0.001);
+	// As far as from the landing at 14 N to 60 S, and west of it.
+	const auto far = nlohmann::json::parse(world_sim::devPointJson(resolved("latlon:-60,-150")));
+	EXPECT_GT(std::hypot(far.at("fromLanding")[0].get<double>(), far.at("fromLanding")[1].get<double>()), 8.0e6);
 }
 
 TEST_F(DevCoordinateTest, TooFewPointsAreRefusedWithTheCountTheVerbNeeds) {
