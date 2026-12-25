@@ -3512,6 +3512,77 @@ TEST_F(NavigationSystemTest, RecoverySnapClearsWallCollisionBand) {
 	EXPECT_LT(std::abs(nearWall.y), kClearance) << "test setup: the input point should start inside the band";
 }
 
+// A built wall across an edge of the cube, and one across longitude 180, read the same from both sides: where a disc fits, the
+// faces groundNear finds from one side, and the boxes of the patch a door in it makes.
+TEST_F(NavigationSystemTest, BuiltWallAcrossACubesEdgeAndLongitude180) {
+	for (const world::test::TestPlace& place :
+		 {world::test::TestPlace{"an edge of the cube", 20.0, 45.0}, world::test::TestPlace{"longitude 180", 20.0, 180.0}}) {
+		SCOPED_TRACE(place.name);
+		const world::test::TestPoints at{world::test::pointAt(place)};
+		const world::Frame			  frame = world::Frame::at(at.origin);
+		MadeUpGround				  ground(world::WorldGrid::active().planet());
+		ground.stand(at.origin.place(), 600.0);
+		placeEveryChunk(ground.keeper());
+		PlacementExecutor executor(AssetRegistry::Get());
+		placeNothingElsewhere(executor, world::test::chunksAround(at.origin.chunk(), 2));
+
+		ConstructionWorld		  cw;
+		const SegmentCommitResult wall = cw.commitSegment(at(-2.0, 0.0), at(2.0, 0.0), "Wood", "Standard", kInvalidFoundation, cw.version());
+		ASSERT_TRUE(wall.ok());
+		ASSERT_EQ(wall.createdSegments.size(), 1U);
+		ASSERT_TRUE(cw.setSegmentState(wall.id, FoundationState::Built));
+
+		World world;
+		world.registerSystem<TimeSystem>(testPlanetClock());
+		NavigationSystem& sys = world.registerSystem<NavigationSystem>();
+		sys.setGround(&ground.keeper());
+		sys.setPlacementData(&executor);
+		sys.setConstructionWorld(&cw);
+		const EntityID mover = world.createEntity();
+		ecs::setPosition(world, mover, at(-5.0, 0.0));
+		world.addComponent<AgentRadius>(mover, AgentRadius{});
+		settle(sys);
+
+		constexpr float kClearance = 0.10F + kAgentRadius;
+		for (const double x : {-1.0, 1.0}) {
+			EXPECT_FALSE(sys.discFitsAt(at(x, 0.15), kAgentRadius)) << "by the wall at " << x;
+			EXPECT_TRUE(sys.discFitsAt(at(x, 1.5), kAgentRadius)) << "clear of the wall at " << x;
+			const std::optional<world::WorldPoint> snapped = sys.nearestPathablePoint(at(x, 0.15), kAgentRadius);
+			ASSERT_TRUE(snapped.has_value()) << x;
+			EXPECT_GE(frame.meters(*snapped).y, kClearance - kPlaceRoundingMeters) << x;
+			EXPECT_NEAR(frame.meters(*snapped).x, x, 0.05) << "straight out from the wall";
+		}
+		EXPECT_TRUE(sys.isAreaBuildableNow({at(-1.0, -6.0), at(1.0, -6.0), at(1.0, -4.0), at(-1.0, -4.0)}));
+
+		// All of the wall, 4 m by 0.2 m, found from west of the line.
+		const nav::globe::GroundNear near = sys.groundNear(frame, {-3.0F, -1.0F}, {3.0F, 1.0F}, {at(-1.0, -0.8)}, {});
+		double						 blockedArea = 0.0;
+		for (const geometry::Ring& face : near.blocked) {
+			blockedArea += geometry::signedAreaSquareMeters(face);
+			for (const Vec2i64& corner : face) {
+				EXPECT_LE(std::abs(corner.x), 2000 + ecs::test::kPlaceRoundingMillimeters);
+				EXPECT_LE(std::abs(corner.y), 100 + ecs::test::kPlaceRoundingMillimeters);
+			}
+		}
+		EXPECT_NEAR(blockedArea, 4.0 * 0.2, 8.4 * static_cast<double>(kPlaceRoundingMeters));
+
+		[[maybe_unused]] const auto wallsBoxes = sys.takeLandedPatchBoxes();
+		const OpeningId				door = cw.addOpening(wall.id, 0.5F, "Door", "Wood", "Regular");
+		ASSERT_NE(door, kInvalidOpening);
+		ASSERT_TRUE(cw.setOpeningState(door, FoundationState::Built));
+		settle(sys);
+		const std::vector<geometry::globe::SpaceBox> boxes = sys.takeLandedPatchBoxes();
+		const auto									 inABox = [&](const world::WorldPoint& point) {
+			 const geometry::globe::SpaceBox spot = geometry::globe::boxAt(world::WorldGrid::active().planet(), geometry::globe::directionOf(point.place()));
+			 return std::ranges::any_of(boxes, [&](const geometry::globe::SpaceBox& box) { return box.meets(spot); });
+		};
+		for (const double x : {-0.4, 0.4}) {
+			EXPECT_TRUE(inABox(at(x, 0.0))) << "the doorway at " << x;
+		}
+		EXPECT_FALSE(inABox(at(0.0, 5000.0)));
+	}
+}
+
 // A target inside a built wall (a door not yet built in a sealed room's wall, a thick wall's centreline)
 // is stood beside, one spot each side of the wall, nearest the asker first, each clear of the wall as
 // the recovery snap reads it. Open ground the disc fits, a wall still a blueprint's included, is its own stand
