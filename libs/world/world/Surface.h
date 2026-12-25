@@ -67,7 +67,7 @@ namespace world {
 
 	inline constexpr size_t kSurfaceCount = static_cast<size_t>(Surface::Count);
 
-	/// The land surfaces from the lowest to the highest (D13): a higher one paints over a lower one.
+	/// The land surfaces from the lowest to the highest : a higher one paints over a lower one.
 	inline constexpr std::array<Surface, 9> kSurfacesByLevel = {
 		Surface::Mud,
 		Surface::Sand,
@@ -80,7 +80,7 @@ namespace world {
 		Surface::Snow,
 	};
 
-	/// D13 stack level, 1 (Mud) to 9 (Snow). Water is not in the stack (0).
+	/// Stack level, 1 (Mud) to 9 (Snow). Water is not in the stack (0).
 	[[nodiscard]] int surfaceStackLevel(uint8_t surfaceId);
 
 	/// A walking speed modifier for every land surface, by its id. Water's entry is never read: wading is

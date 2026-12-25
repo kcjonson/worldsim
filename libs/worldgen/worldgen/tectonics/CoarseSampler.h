@@ -353,9 +353,6 @@ BlendResult blendSmoothField(TileId s,
     return {weightedSum / totalWeight, totalWeight};
 }
 
-// Nearest-value sampling for discrete/discontinuous fields (like orogenyAge
-// when the age difference between neighbors exceeds a suture cutoff). Returns
-// the value from the center tile s unchanged.
 // Blend orogenyAge with a suture-jump guard: use inverse-distance blend across
 // neighbors with the SAME crustType UNLESS the neighbor orogenyAge differs by
 // more than kOrogenyBlendCutoffMyr from the center, in which case that neighbor
