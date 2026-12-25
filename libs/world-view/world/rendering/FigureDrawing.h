@@ -23,6 +23,7 @@
 #include "world/rendering/FigureBuilder.h"
 #include "world/rendering/FigureKey.h"
 #include "world/rendering/PackagedLayout.h"
+#include "world/rendering/ViewFrame.h"
 
 #include <assets/AssetDefinition.h>
 #include <assets/figure/FigureBody.h>
@@ -80,12 +81,12 @@ namespace worldview {
 			uint64_t coverScriptRunsTotal = 0;	  ///< cover scripts run since the game began
 		};
 
-		/// One frame's inputs: the seconds it advances clips and turns by (the frame's, at the player's speed), where
-		/// positions are measured from, the camera's density, and the ground the camera shows in metres from the
-		/// origin, which is everywhere until a caller says.
+		/// One frame's inputs: the seconds it advances clips and turns by (the frame's, at the player's speed), what
+		/// positions and turns are measured in, the camera's density, and the ground the camera shows in the view's
+		/// metres, which is everywhere until a caller says.
 		struct Frame {
 			float			  seconds = 0.0F;
-			world::WorldPoint origin;
+			ViewFrame		  view;
 			float			  pixelsPerMeter = 0.0F;
 			glm::vec2		  visibleLow{std::numeric_limits<float>::lowest()};
 			glm::vec2		  visibleHigh{std::numeric_limits<float>::max()};
@@ -128,7 +129,7 @@ namespace worldview {
 		/// A figure where the last frame drew it.
 		struct Placed {
 			world::WorldPoint origin;	  ///< its mesh's origin on the ground
-			glm::vec2		  position{0.0F}; ///< the same in metres from the frame's origin, as its record has it
+			glm::vec2		  position{0.0F}; ///< the same in the frame's view, as its record has it
 			float			  anchorY = 0.0F; ///< its record's depth key; seated in an item, its front-most slice's
 			glm::vec2		  crown{0.0F};	  ///< the top of its head and hair, in view metres from its origin
 			bool			  paintsPastOutline = false; ///< its mesh would hide an outline drawn behind it (FigureMesh)

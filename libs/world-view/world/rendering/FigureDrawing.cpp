@@ -375,7 +375,7 @@ namespace worldview {
 		// With both arms full he walks and stands holding it, whatever else he is doing on his feet. Seated he
 		// has no arms for it: it is drawn on the ground before him (finish). A sleeper has put it down.
 		// What he carries is read only for a figure near the view, as far as one is built for.
-		mine.ground = world::offset(frame.origin, pose.point.value_or(location->point));
+		mine.ground = frame.view.meters(pose.point.value_or(location->point));
 		const auto within = [&](float reach) {
 			return mine.ground.x + reach >= frame.visibleLow.x && mine.ground.x - reach <= frame.visibleHigh.x && mine.ground.y + reach >= frame.visibleLow.y &&
 				   mine.ground.y - reach <= frame.visibleHigh.y;
@@ -437,13 +437,16 @@ namespace worldview {
 			posture = nullptr;
 		}
 
+		// His heading eases on the ground, and he is drawn at what it is on the screen, so the view's turning turns him at once.
+		const StandingView seen = frame.view.at(pose.point.value_or(location->point));
+		const float	  seenTurn = seen.heading(*animation.turnRadians);
 		const uint8_t level = assets::detailLevelFor(figure.detailLevels, frame.pixelsPerMeter);
 		const float	  density = figure.detailLevels[level];
 		const bool	  pinned = clip->hands == assets::ClipHands::Pinned && pose.handSurfaceMeters.has_value();
 		const bool	  resting = clip->lying && pose.restsOn.has_value();
 		// Seated in an item, he is drawn among its strips, at exactly its turn as it is.
 		const assets::AssetDefinition* seat = clip->seated && pose.restsOn.has_value() ? assets::AssetRegistry::Get().getDefinitionById(pose.restsOn->defNameId) : nullptr;
-		const glm::vec2 seatFromFigure = seat != nullptr ? world::offset(pose.point.value_or(location->point), pose.restsOn->position) : glm::vec2{0.0F};
+		const glm::vec2 seatFromFigure = seat != nullptr ? ViewFrame(pose.point.value_or(location->point), frame.view.turns()).meters(pose.restsOn->position) : glm::vec2{0.0F};
 		const int32_t	restTopMillimeters = resting || seat != nullptr ? keyMillimeters(pose.restsOn->topMeters) : 0;
 		const assets::UseCover* cover = resting ? pose.restsOn->cover : nullptr;
 		// Who he is, where he lies, and which time this is: the same every frame he lies there, and whenever his
@@ -469,15 +472,15 @@ namespace worldview {
 			.clip = clip,
 			.posture = posture,
 			.phaseStep = holdsOnePose(*clip) ? uint16_t{0} : figureStep(animation.phase, figurePhaseSteps(density)),
-			.turnStep = resting || seat != nullptr ? uint16_t{0} : figureStep(*animation.turnRadians / kFullTurn, figureTurnSteps(density)),
+			.turnStep = resting || seat != nullptr ? uint16_t{0} : figureStep(seenTurn / kFullTurn, figureTurnSteps(density)),
 			.restTopMillimeters = restTopMillimeters,
 			.handSurfaceMillimeters = pinned ? keyMillimeters(*pose.handSurfaceMeters) : FigureKey::kNoHandSurface,
 			.handForwardMillimeters = pinned ? keyMillimeters(pose.handForwardMeters) : 0,
-			.restTurnRadians = resting || seat != nullptr ? std::optional<float>(ecs::easedTurn(wantedTurn, wantedTurn, 0.0F)) : std::nullopt,
+			.restTurnRadians = resting || seat != nullptr ? std::optional<float>(ecs::easedTurn(seen.heading(wantedTurn), seen.heading(wantedTurn), 0.0F)) : std::nullopt,
 			.cover = cover,
 			.coverSeed = coverSeed,
 			.seat = seat,
-			.seatTurnQuanta = seat != nullptr ? assets::turnQuantaFromRadians(pose.restsOn->turnRadians) : 0,
+			.seatTurnQuanta = seat != nullptr ? frame.view.at(pose.restsOn->position).itemTurnOf(pose.restsOn->turnRadians) : 0,
 			.seatAcrossMillimeters = keyMillimeters(seatFromFigure.x),
 			.seatAlongMillimeters = keyMillimeters(seatFromFigure.y),
 			.level = level,
@@ -489,7 +492,7 @@ namespace worldview {
 		mine.frame = frameIndex;
 		mine.look = look;
 		mine.atPosePoint = pose.point.has_value();
-		mine.restingKey = restingDrawKey(pose, frame.origin);
+		mine.restingKey = restingDrawKey(pose, frame.view);
 		mine.turn = figureTurn(key);
 		mine.carriedInArms = false;
 		mine.carriedRecords = 0;
@@ -498,7 +501,7 @@ namespace worldview {
 			mine.carriedTurnKnown = true;
 		}
 		if (seat != nullptr) {
-			mine.seatY = world::offset(frame.origin, pose.restsOn->position).y;
+			mine.seatY = frame.view.meters(pose.restsOn->position).y;
 		}
 		if (mine.inView && mine.pose != key) {
 			frameCounters.posesTotal = ++posesAsked;
@@ -872,7 +875,7 @@ namespace worldview {
 			anchorY = std::max(anchorY, drawnKey(mine, slice));
 		}
 		return Placed{
-			.origin = frame.origin + mine.position,
+			.origin = frame.view.point(mine.position),
 			.position = mine.position,
 			.anchorY = anchorY,
 			.crown = mine.drawn.mesh->crown,
@@ -904,7 +907,7 @@ namespace worldview {
 			return false;
 		}
 		const Held&		mine = held.find(entity)->second;
-		const glm::vec2 local = world::offset(frame.origin, point) - mine.position;
+		const glm::vec2 local = frame.view.meters(point) - mine.position;
 		const auto		holds = [local](const std::vector<glm::vec2>& hull) {
 			 bool left = false;
 			 bool right = false;
@@ -919,7 +922,7 @@ namespace worldview {
 		};
 		// What he carries is him to a click, where it is drawn.
 		if (mine.carried != nullptr && mine.carriedRecords > 0) {
-			const glm::vec2 fromThing = world::offset(frame.origin, point) - carriedGround(mine);
+			const glm::vec2 fromThing = frame.view.meters(point) - carriedGround(mine);
 			if (mine.carried->crate.has_value()) {
 				if (cratedUnder(*mine.carried->crate, {0.0F, 0.0F}, assets::turnQuantaFromRadians(mine.carriedTurn), fromThing)) {
 					return true;

@@ -230,6 +230,7 @@ class InstancedEntityRenderer {
 	};
 	std::deque<Upload> uploadQueue;
 	uint64_t		   frameIndex = 0;
+	double			   preparedAtTurn = 0.0; // what the view's turn lays items for, when prepareFirstViews last ran
 	LevelStats		   lastLevelStats;
 
 	// A parts item's view (def, turn, level) on the GPU (rotatable-placed-items 9.2 and 10), uploaded once: its
@@ -268,7 +269,7 @@ class InstancedEntityRenderer {
 		uint32_t							strip = 0;
 		uint32_t							wallGraph = assets::kNotAWall;
 		uint16_t							wallChunk = 0;
-		cedar::Vec2							wallOrigin{0.0F, 0.0F}; // where a wall run's graph is measured from, in the render frame
+		cedar::Vec2							wallPosition{0.0F, 0.0F}; // where a wall run's graph has its origin, in the render frame
 		bool								itemsApart = false;
 		std::vector<cedar::InstanceData> instances;
 	};
@@ -355,8 +356,8 @@ class InstancedEntityRenderer {
 	/// Logs why a build gave no view, once a build.
 	static void logRefusal(const assets::ItemView& view, uint32_t templateId, uint32_t turnQuanta, uint8_t level);
 
-	/// Before the world is first shown, every view the first frame draws, at its wanted level and the reference
-	/// level, built on a task pool while this waits, and uploaded (rotatable-placed-items 10, load).
+	/// Before the world is first shown, and when the frame's axes have turned and every item in it with them, every view
+	/// the frame draws, at its wanted level and the reference level, built on a task pool while this waits, and uploaded (rotatable-placed-items 10, load).
 	void prepareFirstViews(const std::vector<assets::DepthSortItem>& items, float screenPixelsPerMeter);
 
 	/// Strokes outline pieces [first, first + count) and flushes, at this point in the stream.
@@ -367,7 +368,7 @@ class InstancedEntityRenderer {
 	void emitAnimated(
 		const assets::Upright&			 upright,
 		const cedar::TessellatedMesh* mesh,
-		glm::vec2 origin, const assets::RenderFrame& frame,
+		cedar::Vec2 position, const assets::RenderFrame& frame,
 		uint32_t& animVertexBase
 	);
 

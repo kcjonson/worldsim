@@ -1885,6 +1885,53 @@ namespace {
 			   std::all_of(sides.begin(), sides.end(), [](double value) { return value < -kClear; });
 	}
 
+	// A room a hair off square. Its side walls have a band every 0.1 m south, and the long walls they meet are not cut at
+	// them, so a room of 100 m fits its chunks. Two pieces that share a cut side are cut at the same point: a corner part
+	// way along another piece's side is only where the wall's own parts meet, some 90 of them however long the walls.
+	TEST_F(WallViewTest, ARoomAHairOffSquareIsCutWhereItsStripsChange) {
+		const auto roomOf = [&](double side) {
+			world = {};
+			const auto turned = [](double x, double y) {
+				constexpr double kTurn = 0.5 * std::numbers::pi / 180.0;
+				return Vec2i64{
+					std::llround(x * std::cos(kTurn) - y * std::sin(kTurn)), std::llround(y * std::cos(kTurn) + x * std::sin(kTurn))
+				};
+			};
+			const std::array<Vec2i64, 4> corners{turned(0, 0), turned(side, 0), turned(side, side), turned(0, side)};
+			for (std::size_t corner = 0; corner < corners.size(); ++corner) {
+				wall(corners[corner], corners[(corner + 1) % corners.size()]);
+			}
+			return view();
+		};
+		const worldview::WallView large = roomOf(100'000);
+		ASSERT_TRUE(large.error.empty()) << large.error;
+		EXPECT_GT(large.strips.size(), 1000U);
+
+		const worldview::WallView small = roomOf(12'000);
+		ASSERT_TRUE(small.error.empty()) << small.error;
+		std::set<std::pair<float, float>>	  corners;
+		std::vector<std::array<glm::vec2, 2>> sides;
+		eachStripTriangle(small, [&](std::size_t, const std::array<DrawnVertex, 3>& triangle) {
+			for (std::size_t corner = 0; corner < 3; ++corner) {
+				const DrawnVertex& from = triangle[corner];
+				const DrawnVertex& to = triangle[(corner + 1) % 3];
+				corners.insert({from.x, from.y});
+				sides.push_back({glm::vec2(from.x, from.y), glm::vec2(to.x, to.y)});
+			}
+		});
+		constexpr float kEnd = 5e-5F; // of a side's own corners, metres
+		int				partWay = 0;
+		for (const auto& [from, to] : sides) {
+			const float low = std::min(from.x, to.x) + kEnd;
+			const float high = std::max(from.x, to.x) - kEnd;
+			for (auto corner = corners.lower_bound({low, 0.0F}); corner != corners.end() && corner->first < high; ++corner) {
+				const double along = (static_cast<double>(corner->first) - from.x) / (static_cast<double>(to.x) - from.x);
+				partWay += std::abs(from.y + along * (static_cast<double>(to.y) - from.y) - corner->second) < 2e-6 ? 1 : 0;
+			}
+		}
+		EXPECT_LT(partWay, 150);
+	}
+
 	// Sections 7.5 and 8.2: in the full-height view a line wall's band is drawn over what lies under it at any angle. A
 	// wall at an angle is cut into many strips, and a face in a later strip than the band over it would cover the line.
 	// A Light wall (0.15 m) at 16 px a metre, a feather 0.0625 m, at angles from near north to south to near east to

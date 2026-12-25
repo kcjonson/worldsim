@@ -1,16 +1,20 @@
 #include "world/rendering/WallViews.h"
 
+#include "world/rendering/TurnedShapes.h"
+
 #include <assets/ConstructionRegistry.h>
 #include <assets/DetailLevels.h>
-#include <cedar/graphics/Rect.h>
+#include <assets/TurnQuanta.h>
 #include <cedar/primitives/Primitives.h>
 #include <cedar/utils/Log.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <utils/WorldHash.h>
+#include <world/camera/GroundTurn.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <cstring>
 #include <limits>
 #include <string>
@@ -103,6 +107,7 @@ namespace worldview {
 			if (moved) {
 				listUndrawable();
 			}
+			layTurned(input);
 			wantReferences();
 			return;
 		}
@@ -126,7 +131,7 @@ namespace worldview {
 			}
 			std::unordered_multimap<std::uint64_t, std::size_t> previous;
 			for (std::size_t index = 0; index < graphs.size(); ++index) {
-				previous.emplace(graphs[index].shape.shapeHash, index);
+				previous.emplace(graphs[index].onGround.shapeHash, index);
 			}
 			std::vector<Graph> next;
 			next.reserve(shapes.size());
@@ -140,10 +145,13 @@ namespace worldview {
 					next.back().serial = nextSerial++;
 				}
 				Graph& graph = next.back();
-				graph.shape = std::move(shape);
+				graph.onGround = std::move(shape);
+				const construction::WallSegment* const first = input.world.getSegment(graph.onGround.segments.front());
+				const construction::Vertex* const	   end = first != nullptr ? input.world.getVertex(first->v0) : nullptr;
+				graph.place = end != nullptr ? end->point : graph.onGround.originPoint;
 				// A change of a wall's entity moves the world's version, so the entities are read here and kept.
 				graph.entities.clear();
-				for (const construction::SegmentId id : graph.shape.segments) {
+				for (const construction::SegmentId id : graph.onGround.segments) {
 					const construction::WallSegment* segment = input.world.getSegment(id);
 					graph.entities.push_back(segment != nullptr ? segment->entity : ecs::kInvalidEntity);
 				}
@@ -154,33 +162,13 @@ namespace worldview {
 			for (std::size_t index = 0; index < graphs.size(); ++index) {
 				Graph& graph = graphs[index];
 				graphBySerial.emplace(graph.serial, index);
-				graph.streamed = {}; // a kept graph's was a stretch of the uprights replaced below
-				// Section 8.1: the strips follow the footprint and the strip keys, nothing else.
-				const std::uint64_t cutKey = stripCutKey(graph.shape.footprintHash, input.config);
-				if (graph.cut == nullptr || graph.cutKey != cutKey) {
-					graph.cut = std::make_shared<const assets::StripCut>(wallStripCut(graph.shape, input.config));
-					graph.cutKey = cutKey;
-				}
-				// Measured from the corner of the origin's chunk, exactly, so the graph is the same wherever it is.
-				const world::WorldPoint originPoint = graph.shape.originPoint;
-				graph.chunk = originPoint.chunk();
-				const glm::dvec2 inChunk = originPoint.metersInChunk();
-				const glm::vec2	 origin{static_cast<float>(inChunk.x), static_cast<float>(inChunk.y)};
-				graph.uprights.assign(graph.cut->strips.size(), {});
-				for (std::size_t strip = 0; strip < graph.uprights.size(); ++strip) {
-					assets::Upright& upright = graph.uprights[strip];
-					upright.anchorY = origin.y + graph.cut->strips[strip].anchorLocalY;
-					upright.position = origin;
-					upright.strip = static_cast<std::uint32_t>(strip);
-					upright.wallGraph = static_cast<std::uint32_t>(index);
-				}
-				// Anchors ascend in the cut; adding the origin can round two apart ones together, never past each other.
-				assert(std::is_sorted(graph.uprights.begin(), graph.uprights.end(), [](const assets::Upright& left, const assets::Upright& right) {
-					return left.anchorY < right.anchorY;
-				}));
+				// A graph that stood keeps the turn it was laid for, so a change of one building lays no other again.
+				const double turn = graph.laid != nullptr ? graph.laid->turn : firstLaidTurn(input.frame, graph.place);
+				layOut(graph, input.config, turn);
 			}
 			shapesVersion = input.world.version();
 			shapesViewRevision = input.viewRevision;
+			layNext = 0;
 		}
 
 		// Every graph is keyed again here, whether its steps moved or not: the lift, the look, or the config did.
@@ -189,7 +177,92 @@ namespace worldview {
 			keyViews(graph, input);
 		}
 		listUndrawable();
+		layTurned(input);
 		wantReferences();
+	}
+
+	glm::vec2 WallViews::originIn(const assets::RenderFrame& frame, const world::Footing& footing, const Graph& graph, const WallLaid& laid) {
+		const world::WorldPoint origin = graph.onGround.originPoint;
+		// Along the chunk's own axes the corner is the chunk's, exactly, so the graph is the same wherever it is.
+		return frame.ground().flat() && footing.turn == laid.turn ? frame.origin(origin.chunk()) : frame.meters(footing, origin) - laid.origin;
+	}
+
+	bool WallViews::within(const Graph& graph, const WallLaid& laid, glm::vec2 origin, double apart, const assets::VisibleBounds& view) {
+		glm::vec2 low = laid.low;
+		glm::vec2 high = laid.high;
+		if (apart != 0.0) {
+			low = laid.origin - laid.reach;
+			high = laid.origin + laid.reach;
+		}
+		low += origin - glm::vec2(graph.strokeReach, graph.strokeReach + graph.liftReach);
+		high += origin + graph.strokeReach;
+		return high.x >= view.minX && low.x <= view.maxX && high.y >= view.minY && low.y <= view.maxY;
+	}
+
+	void WallViews::layTurned(const WallViewsSync& input) {
+		if (input.frame == nullptr) {
+			return;
+		}
+		const world::GroundTurn&	ground = input.frame->ground();
+		const assets::VisibleBounds near = input.frame->visible(kLayAheadMeters);
+		LayingTime					time;
+		// From where the last frame stopped, so every graph has its go however fast the view turns.
+		for (std::size_t passed = 0; passed < graphs.size(); ++passed) {
+			const std::size_t index = (layNext + passed) % graphs.size();
+			Graph&			  graph = graphs[index];
+			const world::Footing footing = ground.footing(graph.place);
+			if (!ground.redrawDue(footing.turn, graph.laid->turn) ||
+				!within(graph, *graph.laid, originIn(*input.frame, footing, graph, *graph.laid), world::turnPast(graph.laid->turn, footing.turn), near)) {
+				continue;
+			}
+			if (!time.left()) {
+				layNext = index;
+				return;
+			}
+			layOut(graph, input.config, ground.laidFor(footing.turn));
+			keyViews(graph, input);
+			++timesLaidAgain;
+		}
+	}
+
+	void WallViews::layOut(Graph& graph, const assets::ViewConfig& config, double turn) {
+		graph.streamed = {}; // it was a stretch of the strips as they were
+		const std::uint32_t turnQuanta = assets::turnQuantaFromRadians(static_cast<float>(turn));
+		graph.shape = turnedShape(graph.onGround, turnQuanta);
+		// Section 8.1: the strips follow the footprint, as turned, and the strip keys, nothing else.
+		const std::uint64_t cutKey = stripCutKey(graph.shape.footprintHash, config);
+		if (graph.laid != nullptr && graph.laid->cutKey == cutKey && graph.laid->turn == turn) {
+			return;
+		}
+		auto laid = std::make_shared<WallLaid>();
+		laid->turn = turn;
+		laid->cutKey = cutKey;
+		laid->cut = std::make_shared<const assets::StripCut>(wallStripCut(graph.shape, config));
+		// Measured from the corner of the origin's chunk, exactly, so the graph is the same wherever it is.
+		laid->origin = world::ViewTurn(assets::turnRadiansFromQuanta(turnQuanta)).toView(glm::vec2(graph.shape.originPoint.metersInChunk()));
+		laid->uprights.assign(laid->cut->strips.size(), {});
+		for (std::size_t strip = 0; strip < laid->uprights.size(); ++strip) {
+			assets::Upright& upright = laid->uprights[strip];
+			upright.anchorY = laid->origin.y + laid->cut->strips[strip].anchorLocalY;
+			upright.position = laid->origin;
+			upright.strip = static_cast<std::uint32_t>(strip);
+		}
+		// Anchors ascend in the cut; adding the origin can round two apart ones together, never past each other.
+		assert(std::is_sorted(laid->uprights.begin(), laid->uprights.end(), [](const assets::Upright& left, const assets::Upright& right) {
+			return left.anchorY < right.anchorY;
+		}));
+		laid->low = glm::vec2(std::numeric_limits<float>::max());
+		laid->high = glm::vec2(std::numeric_limits<float>::lowest());
+		for (const geometry::OutlineEdge& edge : graph.shape.footprint) {
+			const glm::vec2 fromOrigin{
+				static_cast<float>(static_cast<double>(edge.from.x - graph.shape.origin.x) * 0.001),
+				static_cast<float>(static_cast<double>(edge.from.y - graph.shape.origin.y) * 0.001)
+			};
+			laid->low = glm::min(laid->low, laid->origin + fromOrigin);
+			laid->high = glm::max(laid->high, laid->origin + fromOrigin);
+			laid->reach = std::max(laid->reach, glm::length(fromOrigin));
+		}
+		graph.laid = std::move(laid);
 	}
 
 	void WallViews::wantReferences() {
@@ -221,6 +294,7 @@ namespace worldview {
 				.level = level,
 				.pixelsPerMeter = levels[level],
 				.snapshot = graph.snapshot,
+				.laid = graph.laid,
 			};
 		}
 		graph.askedFrame[level] = frame;
@@ -254,16 +328,17 @@ namespace worldview {
 
 	void WallViews::keyViews(Graph& graph, const WallViewsSync& input) {
 		++keyComputations;
-		std::uint64_t base = foundation::hashCombine(foundation::kFnvOffset, graph.shape.shapeHash);
-		base = foundation::hashCombine(base, graph.cutKey);
+		std::uint64_t base = foundation::hashCombine(foundation::kFnvOffset, graph.onGround.shapeHash);
+		base = foundation::hashCombine(base, stripCutKey(graph.onGround.footprintHash, input.config));
 		base = hashFloat(base, lift);
 		base = foundation::hashCombine(base, static_cast<std::uint64_t>(look));
 		base = hashFloat(base, keysHeightMeters);
-		const std::uint64_t steps = foundation::hashBytes(
+		std::uint64_t steps = foundation::hashBytes(
 			graph.takenDown.data(),
 			graph.takenDown.size(),
 			foundation::hashBytes(graph.steps.data(), graph.steps.size() * sizeof(std::uint16_t), foundation::hashCombine(foundation::kFnvOffset, fullHeightSteps))
 		);
+		steps = foundation::hashCombine(steps, assets::turnQuantaFromRadians(static_cast<float>(graph.laid->turn)));
 		bool moved = false;
 		bool sameForm = true; // the reference level's
 		for (std::size_t level = 0; level < assets::kMaxDetailLevels; ++level) {
@@ -284,6 +359,7 @@ namespace worldview {
 				}
 				levelView = LevelView{};
 				levelView.handles = std::move(kept);
+				levelView.laid = graph.laid;
 			}
 			moved = moved || key != graph.viewKeys[level];
 			graph.formKeys[level] = form;
@@ -293,13 +369,14 @@ namespace worldview {
 			return;
 		}
 		graph.regions = construction::wallRegions(graph.shape, graph.steps, graph.takenDown);
-		// Section 9: a height step alone, on a graph with a view that stands. Building it here would cost the frame
-		// the whole graph's view for one wall's step, so the builder builds it, and the view that stands, whose strips
-		// are the same cut's, draws until it lands.
-		const bool stepAlone = sameForm && graph.snapshot != nullptr && graph.viewRevision == input.viewRevision &&
+		// Section 9: a height step or a turn alone, on a graph with a view that stands. Building it here would cost the
+		// frame the whole graph's view, so the builder builds it, and the view that stands draws until it lands.
+		const bool standsMeanwhile = sameForm && graph.snapshot != nullptr && graph.viewRevision == input.viewRevision &&
 							   graph.renderingRevision == input.renderingRevision && graph.view.error.empty() && !graph.view.chunks.empty();
-		if (stepAlone) {
+		if (standsMeanwhile) {
 			WallBuild build = *graph.snapshot;
+			build.shape = graph.shape;
+			build.strips = graph.laid->cut;
 			build.regions = graph.regions;
 			graph.snapshot = std::make_shared<const WallBuild>(std::move(build));
 			return;
@@ -307,8 +384,9 @@ namespace worldview {
 		buildView(graph, input);
 	}
 
-	void WallViews::takeReference(Graph& graph, WallView view, std::uint64_t key) {
+	void WallViews::takeReference(Graph& graph, WallView view, std::uint64_t key, std::shared_ptr<WallLaid> laid) {
 		graph.view = std::move(view);
+		graph.viewLaid = std::move(laid);
 		graph.referenceKey = key;
 		++builds;
 		if (!graph.view.error.empty()) {
@@ -352,7 +430,7 @@ namespace worldview {
 		build.chunkVertexBudget = chunkVertexBudget;
 		build.chunkVertexLimit = chunkVertexLimit;
 		build.openingStyle = rendering.opening;
-		build.strips = graph.cut;
+		build.strips = graph.laid->cut;
 		build.blueprintLineColor = {
 			rendering.blueprint.lineColor.r, rendering.blueprint.lineColor.g, rendering.blueprint.lineColor.b, rendering.blueprint.lineAlpha
 		};
@@ -370,33 +448,13 @@ namespace worldview {
 			build.openings.push_back(look);
 		}
 
-		takeReference(graph, buildWallView(build), graph.viewKeys[referenceLevel]);
+		takeReference(graph, buildWallView(build), graph.viewKeys[referenceLevel], graph.laid);
 		graph.viewRevision = input.viewRevision;
 		graph.renderingRevision = input.renderingRevision;
-		const float wallHeightMeters = build.wallHeightMeters;
-		graph.snapshot = std::make_shared<const WallBuild>(std::move(build));
-
+		graph.liftReach = lift * build.wallHeightMeters;
 		// Strokes are widest in metres at the coarsest level, and the box holds every level's view.
-		const float reach = wallStrokeReachMeters(input.config, levels.front());
-		float		minX = std::numeric_limits<float>::max();
-		float		minY = std::numeric_limits<float>::max();
-		float		maxX = std::numeric_limits<float>::lowest();
-		float		maxY = std::numeric_limits<float>::lowest();
-		const world::WorldPoint corner(graph.chunk, glm::dvec2(0.0));
-		const glm::vec2			origin = world::offset(corner, graph.shape.originPoint);
-		for (const geometry::OutlineEdge& edge : graph.shape.footprint) {
-			const glm::vec2 point =
-				origin + glm::vec2{static_cast<float>(static_cast<double>(edge.from.x - graph.shape.origin.x) * 0.001),
-								   static_cast<float>(static_cast<double>(edge.from.y - graph.shape.origin.y) * 0.001)};
-			minX = std::min(minX, point.x);
-			maxX = std::max(maxX, point.x);
-			minY = std::min(minY, point.y);
-			maxY = std::max(maxY, point.y);
-		}
-		graph.minX = minX - reach;
-		graph.maxX = maxX + reach;
-		graph.minY = minY - reach - lift * wallHeightMeters;
-		graph.maxY = maxY + reach;
+		graph.strokeReach = wallStrokeReachMeters(input.config, levels.front());
+		graph.snapshot = std::make_shared<const WallBuild>(std::move(build));
 	}
 
 	void WallViews::measure(LevelView& levelView) {
@@ -440,7 +498,7 @@ namespace worldview {
 					continue;
 				}
 				if (done.result.has_value()) {
-					takeReference(*graph, std::move(*done.result), done.key.viewKey);
+					takeReference(*graph, std::move(*done.result), done.key.viewKey, done.key.laid);
 					landed = true;
 				} else if (latest) {
 					graph->referenceKey = done.key.viewKey;
@@ -465,6 +523,7 @@ namespace worldview {
 			}
 			++levelBuilds;
 			levelView.built = std::move(done.result);
+			levelView.builtLaid = done.key.laid;
 			levelView.builtKey = done.key.viewKey;
 			uploadQueue.push_back({.graph = done.key.graph, .level = done.key.level});
 		}
@@ -493,6 +552,7 @@ namespace worldview {
 			}
 			levelView->handles = std::move(handles); // a view under an older config goes as this one takes its place
 			levelView->strips = std::move(levelView->built->strips);
+			levelView->laid = std::move(levelView->builtLaid);
 			measure(*levelView);
 			levelView->residentKey = levelView->builtKey;
 			levelView->lastDrawnFrame = frame;
@@ -545,16 +605,17 @@ namespace worldview {
 		uploadWaiting(input.uploads);
 
 		cameraLevel = assets::detailLevelFor(levels, input.frame.scale());
-		// Each graph is measured from its chunk's corner (world-coordinates.md 13): the view is moved there to cull it.
 		const assets::VisibleBounds view = input.frame.visible(0.0F);
-		for (Graph& graph : graphs) {
+		const world::GroundTurn&	ground = input.frame.ground();
+		for (std::size_t index = 0; index < graphs.size(); ++index) {
+			Graph& graph = graphs[index];
 			graph.streamed = {};
 			if (graph.view.chunks.empty()) {
 				continue;
 			}
-			const glm::vec2	  graphOrigin = input.frame.origin(graph.chunk);
-			const cedar::Rect visible{view.minX - graphOrigin.x, view.minY - graphOrigin.y, view.maxX - view.minX, view.maxY - view.minY};
-			if (graph.maxX < visible.x || graph.minX > visible.x + visible.width || graph.maxY < visible.y || graph.minY > visible.y + visible.height) {
+			const world::Footing footing = ground.footing(graph.place);
+			const double		 turn = footing.turn;
+			if (!within(graph, *graph.viewLaid, originIn(input.frame, footing, graph, *graph.viewLaid), world::turnPast(graph.viewLaid->turn, turn), view)) {
 				continue;
 			}
 			// The reference level is on the GPU before anything of the graph draws, outside the budget, so a wall is in
@@ -567,6 +628,7 @@ namespace worldview {
 				}
 				reference.handles = std::move(handles); // the old view's meshes are released as the new one takes their place
 				reference.strips = graph.view.strips;
+				reference.laid = graph.viewLaid;
 				measure(reference);
 				reference.residentKey = graph.referenceKey;
 			}
@@ -579,7 +641,10 @@ namespace worldview {
 			// One level draws: the camera's, or until that is uploaded the nearest that is, the finer of two as near.
 			std::uint8_t ready = 0;
 			for (std::size_t level = 0; level < levels.size(); ++level) {
-				ready = static_cast<std::uint8_t>(ready | (graph.levelViews[level].handles.empty() ? 0U : 1U << level));
+				const LevelView& levelView = graph.levelViews[level];
+				const bool		 draws = !levelView.handles.empty() && (level == referenceLevel || levelView.laid == graph.viewLaid ||
+																  std::abs(world::turnPast(levelView.laid->turn, turn)) <= kKeptTurnRadians);
+				ready = static_cast<std::uint8_t>(ready | (draws ? 1U << level : 0U));
 			}
 			graph.drawnLevel = assets::nearestReadyLevel(ready, cameraLevel).value_or(referenceLevel);
 			graph.levelViews[graph.drawnLevel].lastDrawnFrame = frame;
@@ -587,16 +652,31 @@ namespace worldview {
 			// ascend by anchor, so the stream takes only the stretch of them whose anchors are within that of the view's
 			// rows (section 8.3).
 			const LevelView& drawn = graph.levelViews[graph.drawnLevel];
-			const float		 northmost = visible.y - drawn.drawnSouth - kAnchorSlackMeters;
-			const float		 southmost = visible.y + visible.height + drawn.drawnNorth + kAnchorSlackMeters;
-			const auto	first = std::lower_bound(graph.uprights.begin(), graph.uprights.end(), northmost, [](const assets::Upright& upright, float y) {
+			WallLaid&		 laid = *drawn.laid;
+			if (!laid.uprights.empty() && laid.uprights.front().wallGraph != index) {
+				for (assets::Upright& upright : laid.uprights) {
+					upright.wallGraph = static_cast<std::uint32_t>(index);
+				}
+			}
+			const double	 apart = world::turnPast(laid.turn, turn);
+			const glm::vec2	 graphOrigin = originIn(input.frame, footing, graph, laid);
+			const float		 swept = laid.reach * static_cast<float>(std::abs(apart));
+			const float		 northmost = view.minY - graphOrigin.y - drawn.drawnSouth - swept - kAnchorSlackMeters;
+			const float		 southmost = view.maxY - graphOrigin.y + drawn.drawnNorth + swept + kAnchorSlackMeters;
+			graph.drawnTurn = static_cast<float>(apart);
+			const auto	first = std::lower_bound(laid.uprights.begin(), laid.uprights.end(), northmost, [](const assets::Upright& upright, float y) {
 				 return upright.anchorY < y;
 			 });
-			const auto	last = std::upper_bound(first, graph.uprights.end(), southmost, [](float y, const assets::Upright& upright) {
+			const auto	last = std::upper_bound(first, laid.uprights.end(), southmost, [](float y, const assets::Upright& upright) {
 				 return y < upright.anchorY;
 			 });
 			if (first != last) {
-				stretches.push_back({std::span<const assets::Upright>(first, last), graphOrigin});
+				const glm::vec2 middle = (laid.low + laid.high) * 0.5F - laid.origin;
+				stretches.push_back(
+					{.uprights = std::span<const assets::Upright>(first, last),
+					 .origin = graphOrigin,
+					 .turnedDown = graph.drawnTurn == 0.0F ? 0.0F : world::ViewTurn(static_cast<double>(graph.drawnTurn)).toView(middle).y - middle.y}
+				);
 				graph.streamed = {.first = first->strip, .count = static_cast<std::uint32_t>(last - first)};
 			}
 		}
@@ -620,7 +700,7 @@ namespace worldview {
 	}
 
 	std::uint32_t WallViews::drawStrips(
-		std::uint32_t graph, std::uint32_t first, std::uint32_t count, const cedar::Primitives::WorldCamera& camera, cedar::Vec2 origin
+		std::uint32_t graph, std::uint32_t first, std::uint32_t count, const cedar::Primitives::WorldCamera& camera, cedar::Vec2 position
 	) {
 		assert(count > 0 && strip(graph, first) != nullptr && strip(graph, first + count - 1) != nullptr);
 		Graph&				 drawing = graphs[graph];
@@ -629,9 +709,7 @@ namespace worldview {
 		const WallViewStrip& to = drawn.strips[first + count - 1];
 		assert(from.chunk == to.chunk && "a ranged draw stays in one chunk");
 		const std::uint32_t		  indices = to.range.firstIndex + to.range.indexCount - from.range.firstIndex;
-		const cedar::InstanceData instance(
-			cedar::Vec2{drawing.uprights[first].position.x, drawing.uprights[first].position.y} + origin, 0.0F, 1.0F, cedar::Color{1.0F, 1.0F, 1.0F, 1.0F}
-		);
+		const cedar::InstanceData instance(position, drawing.drawnTurn, 1.0F, cedar::Color{1.0F, 1.0F, 1.0F, 1.0F});
 		cedar::Primitives::drawInstanced(drawn.handles[from.chunk], &instance, 1, camera, {.first = from.range.firstIndex, .count = indices});
 		stripsDrawn += count;
 		if (drawing.chunkFrames.size() < drawn.handles.size()) {
@@ -680,10 +758,11 @@ namespace worldview {
 			report.graphs.push_back({
 				.segments = graph.shape.segments.size(),
 				.chunks = drawnChunks != 0 ? drawnChunks : graph.view.chunks.size(),
-				.strips = graph.uprights.size(),
+				.strips = graph.laid->uprights.size(),
 				.regions = graph.regions.size(),
 				.level = level < levels.size() ? levels[level] : 0.0F,
 				.viewsResident = resident,
+				.turn = graph.laid->turn,
 				.heightSteps = graph.steps,
 			});
 		}

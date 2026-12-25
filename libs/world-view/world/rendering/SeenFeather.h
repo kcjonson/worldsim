@@ -79,6 +79,8 @@ namespace worldview {
 			geometry::Vec2i64						   anchor{0, 0};
 			geometry::Vec2i64						   low{0, 0}; // the cell grown by the feather, which its pieces lie within a feather of
 			geometry::Vec2i64						   high{0, 0};
+			glm::dvec2								   drawnLow{0.0}; // the box of its pieces, less `anchor`
+			glm::dvec2								   drawnHigh{0.0};
 			bool									   built = false;
 			bool									   stale = false; // the record changed near it since it was built
 			std::uint64_t							   frame = 0;

@@ -11,8 +11,8 @@ namespace {
 
 	using Params = std::map<std::string, std::string>;
 
-	constexpr const char* kMalformed = "Camera parameters must be finite numbers (x+y together, zoom, panx, pany)";
-	constexpr const char* kNothing = "Camera action requires x+y, anchor, zoom, panx, or pany parameters";
+	constexpr const char* kMalformed = "Camera parameters must be finite numbers (x+y together, zoom, turn, redrawturn, chunkturn, latitude, panx, pany)";
+	constexpr const char* kNothing = "Camera action requires x+y, anchor, zoom, turn, redrawturn, chunkturn, latitude, panx, or pany parameters";
 
 	std::optional<world_sim::CameraCommand> parse(const Params& params, std::string& error) {
 		error.clear();
@@ -32,6 +32,19 @@ TEST(CameraCommand, PositionAndZoom) {
 	EXPECT_TRUE(command->hasZoom);
 	EXPECT_FLOAT_EQ(command->zoom, 3.0F);
 	EXPECT_FALSE(command->hasPan);
+}
+
+TEST(CameraCommand, TheTurnAndTheRedrawTurnComeAloneOrTogether) {
+	std::string error;
+	const auto	turned = parse({{"turn", "-17.5"}}, error);
+	ASSERT_TRUE(turned.has_value()) << error;
+	EXPECT_EQ(turned->turnDegrees, -17.5);
+	EXPECT_FALSE(turned->redrawTurnDegrees.has_value());
+	const auto both = parse({{"turn", "5"}, {"redrawturn", "0.25"}, {"chunkturn", "3"}, {"latitude", "89.5"}}, error);
+	ASSERT_TRUE(both.has_value()) << error;
+	EXPECT_EQ(both->turnDegrees, 5.0);
+	EXPECT_EQ(both->redrawTurnDegrees, 0.25);
+	EXPECT_EQ(both->latitudeDegrees, 89.5);
 }
 
 TEST(CameraCommand, PanIsClampedAndTheMissingAxisIsZero) {
@@ -59,6 +72,8 @@ TEST(CameraCommand, MalformedValuesAreRefused) {
 			 Params{{"zoom", "inf"}},
 			 Params{{"zoom", "nan"}},
 			 Params{{"zoom", ""}},
+			 Params{{"turn", "north"}},
+			 Params{{"redrawturn", ""}},
 			 Params{{"panx", "left"}},
 		 }) {
 		std::string error;

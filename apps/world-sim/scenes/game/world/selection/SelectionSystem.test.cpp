@@ -38,8 +38,10 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <limits>
 #include <memory>
+#include <numbers>
 #include <unordered_map>
 #include <utility>
 #include <variant>
@@ -329,6 +331,15 @@ namespace {
 			return box;
 		}
 
+		// Whole hundredths of a degree, so nothing is left between the turn and the one things are drawn for.
+		static constexpr std::array<double, 6> kViewDegrees{0.0, 1.0, 5.0, 17.0, 45.0, 90.0};
+
+		world::ViewTurn turnView(double degrees) {
+			seen.camera.setRedrawTurn(0.0);
+			seen.camera.setTurn(degrees * std::numbers::pi / 180.0);
+			return world::ViewTurn(seen.camera.turn());
+		}
+
 		// The furniture a click at `meters` selects, or 0.
 		ecs::EntityID clickAt(glm::vec2 meters) {
 			selection->clearSelection();
@@ -373,6 +384,52 @@ TEST_F(SelectionPartsTest, ATurnedItemIsClickedOnItsTurnedShape) {
 	const glm::vec2 squareCorner = at + glm::vec2{0.58F, 0.28F}; // inside the box at turn 0
 	ASSERT_FALSE(inHitRegion(at, 35.0, squareCorner));
 	EXPECT_EQ(clickAt(squareCorner), 0U);
+}
+
+// With the view turned, a box is clicked on what it looks like from there: the shape of its own turn and the view's.
+TEST_F(SelectionPartsTest, InATurnedViewAnItemIsClickedOnTheShapeSeen) {
+	const glm::vec2		at{5.0F, 5.0F};
+	const ecs::EntityID box = addBox(at, 35.0);
+	for (const double viewDegrees : kViewDegrees) {
+		SCOPED_TRACE(viewDegrees);
+		const world::ViewTurn view = turnView(viewDegrees);
+		size_t				  hits = 0;
+		for (float x = -0.9F; x <= 0.9F; x += 0.06F) {
+			for (float y = -1.2F; y <= 0.9F; y += 0.06F) {
+				const glm::vec2 seenFromIt{x, y};
+				const bool		hit = inHitRegion({0.0F, 0.0F}, 35.0 + viewDegrees, seenFromIt);
+				hits += hit ? 1 : 0;
+				EXPECT_EQ(clickAt(at + view.toGround(seenFromIt)), hit ? box : 0U) << "at (" << x << ", " << y << ")";
+			}
+		}
+		EXPECT_GT(hits, 100U);
+	}
+}
+
+// And of two that overlap there, the one lower on the screen is picked, wherever it is on the map.
+TEST_F(SelectionPartsTest, InATurnedViewTheItemDrawnInFrontIsPicked) {
+	const glm::vec2 middle{5.0F, 5.0F};
+	for (const double viewDegrees : kViewDegrees) {
+		SCOPED_TRACE(viewDegrees);
+		const world::ViewTurn view = turnView(viewDegrees);
+		const glm::vec2		  frontSeen{0.3F, viewDegrees < 45.0 ? 0.9F : 1.25F}; // clear of the other on the ground
+		const ecs::EntityID	  behind = addBox(middle, 35.0);
+		const ecs::EntityID	  front = addBox(middle + view.toGround(frontSeen), 0.0);
+		size_t				  overlapping = 0;
+		for (float x = -0.9F; x <= 1.2F; x += 0.06F) {
+			for (float y = -0.9F; y <= 1.8F; y += 0.06F) {
+				const glm::vec2 seenFromIt{x, y};
+				if (inHitRegion({0.0F, 0.0F}, 35.0 + viewDegrees, seenFromIt) && inHitRegion(frontSeen, viewDegrees, seenFromIt)) {
+					++overlapping;
+					EXPECT_EQ(clickAt(middle + view.toGround(seenFromIt)), front) << "at (" << x << ", " << y << ")";
+				}
+			}
+		}
+		EXPECT_GT(overlapping, 0U);
+		seen.world.destroyEntity(behind);
+		seen.world.destroyEntity(front);
+		seen.world.update(0.0F);
+	}
 }
 
 // Where two placed boxes overlap on the screen, a click picks the one drawn in front there, not the nearer centre.
@@ -639,6 +696,24 @@ TEST_F(SelectionFigureTest, AFigureIsClickedOnHisDrawnShape) {
 	EXPECT_TRUE(clickSelectsHim(kStands + glm::vec2{0.0F, -0.3F})) << "his chest";
 	EXPECT_FALSE(clickSelectsHim(kStands + glm::vec2{0.3F, 0.0F})) << "the ground beside his legs";
 	EXPECT_FALSE(clickSelectsHim(kStands + glm::vec2{0.0F, -1.0F})) << "the air over his head";
+}
+
+// He stands up the screen from his feet whichever way the view is turned, and is outlined there.
+TEST_F(SelectionFigureTest, InATurnedViewAFigureStillStandsUpTheScreen) {
+	for (const double viewDegrees : {5.0, 45.0, 90.0, 180.0}) {
+		SCOPED_TRACE(viewDegrees);
+		seen.camera.setTurn(viewDegrees * std::numbers::pi / 180.0);
+		render.setOrigin(world::WorldPoint{}.chunk(), seen.camera.ground());
+		seen.world.update(0.016F);
+		const world::ViewTurn view(seen.camera.turn());
+		EXPECT_TRUE(clickSelectsHim(kStands + view.toGround(glm::vec2{0.0F, -0.62F}))) << "his head";
+		EXPECT_FALSE(clickSelectsHim(kStands + view.toGround(glm::vec2{0.4F, 0.0F}))) << "the ground beside his legs";
+		EXPECT_FALSE(clickSelectsHim(kStands + view.toGround(glm::vec2{0.0F, -1.0F}))) << "the air over his head";
+		selection->setSelection(world_sim::ColonistSelection{colonist});
+		const worldview::SelectionOutline outline = selection->buildEntityOutline();
+		ASSERT_TRUE(outline.valid);
+		EXPECT_EQ(outline.pieces.front().anchorY, render.getRenderData().front().anchorY);
+	}
 }
 
 TEST_F(SelectionFigureTest, AFiguresOutlineIsHisShapeAtHisKeyAndBehindHim) {

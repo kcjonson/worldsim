@@ -101,13 +101,13 @@ class EntityRenderer {
 	/// Follows the world, the work done on its walls (read from `entities`), the look, and the running configs with
 	/// the wall views, before the committed pass, which draws flat every graph whose view could not be built
 	/// (wallsDrawnFlat).
-	void syncWalls(const construction::ConstructionWorld& world, const ecs::World& entities, WallLook look);
+	void syncWalls(const construction::ConstructionWorld& world, const ecs::World& entities, WallLook look, const assets::RenderFrame& frame);
 
 	/// Every segment of a graph whose wall view could not be built, ascending, as of the last syncWalls.
 	[[nodiscard]] const std::vector<construction::SegmentId>& wallsDrawnFlat() const { return walls.undrawableSegments(); }
 
 	/// Follows the world and the running configs with the floor views (walls-with-height 17.10), beside syncWalls.
-	void syncFloors(const construction::ConstructionWorld& world);
+	void syncFloors(const construction::ConstructionWorld& world, const assets::RenderFrame& frame);
 
 	/// Built floors, drawn at once and before the committed pass, so everything that pass draws, the walls, and
 	/// every upright lie over them: each visible group at the detail level the camera's density picks, or the nearest
