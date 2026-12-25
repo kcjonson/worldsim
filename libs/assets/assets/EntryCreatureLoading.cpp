@@ -44,47 +44,6 @@ namespace assets::entry_loading {
 		return row;
 	}
 
-	std::optional<HerdRow> FileReader::herd(pugi::xml_node node, const std::string& label) {
-		attributesOnly(node, {"biome", "chance", "fewest", "most"}, label);
-		childrenOnly(node, {}, label);
-		HerdRow					 row;
-		const std::string		 biome = required(node, "biome", label);
-		std::optional<world::Biome> found;
-		for (uint8_t index = 0; index < static_cast<uint8_t>(world::Biome::Count); ++index) {
-			if (biome == world::biomeToString(static_cast<world::Biome>(index))) {
-				found = static_cast<world::Biome>(index);
-			}
-		}
-		if (!biome.empty() && !found) {
-			refuse(label, node, "biome", "a biome's name (TemperateDeciduousForest)");
-		}
-		row.chance = boundedNumber(node, "chance", label, 0.0F, 1.0F, true);
-		const auto count = [&](const char* attribute) -> std::optional<uint32_t> {
-			const float value = boundedNumber(node, attribute, label, 1.0F, static_cast<float>(kMostInHerd));
-			if (std::isnan(value) || value < 1.0F || value > static_cast<float>(kMostInHerd)) {
-				return std::nullopt;
-			}
-			if (value != std::floor(value)) {
-				refuse(label, node, attribute, "a whole number from 1 to " + std::to_string(kMostInHerd));
-				return std::nullopt;
-			}
-			return static_cast<uint32_t>(value);
-		};
-		const std::optional<uint32_t> fewest = count("fewest");
-		const std::optional<uint32_t> most = count("most");
-		if (fewest && most && *most < *fewest) {
-			failAt(label + " has most " + std::to_string(*most) + " below fewest " + std::to_string(*fewest));
-			return std::nullopt;
-		}
-		if (!found || std::isnan(row.chance) || !fewest || !most) {
-			return std::nullopt;
-		}
-		row.biome = *found;
-		row.fewest = *fewest;
-		row.most = *most;
-		return row;
-	}
-
 	void FileReader::readCreatureBlock(pugi::xml_node block, bool primary, CreatureRows& rows) {
 		const std::string label = "<creature>";
 		reserveScript(block, label);
@@ -107,7 +66,7 @@ namespace assets::entry_loading {
 		} else {
 			attributesOnly(block, {"script"}, label);
 		}
-		childrenOnly(block, {"behavior", "need", "moodCost", "herd"}, label);
+		childrenOnly(block, {"behavior", "need", "moodCost"}, label);
 		std::size_t index = 0;
 		for (const pugi::xml_node child : block.children()) {
 			if (child.type() != pugi::node_element) {
@@ -135,10 +94,6 @@ namespace assets::entry_loading {
 				if (needName(child, "need", where)) {
 					cost.need = child.attribute("need").value();
 					rows.costs.push_back(std::move(cost));
-				}
-			} else if (element == "herd") {
-				if (std::optional<HerdRow> row = herd(child, where)) {
-					rows.herds.push_back(*row);
 				}
 			}
 			++index;
@@ -226,7 +181,6 @@ namespace assets::entry_loading {
 				std::ranges::move(fileRows.includes, std::back_inserter(rows.includes));
 				std::ranges::move(fileRows.needs, std::back_inserter(rows.needs));
 				std::ranges::move(fileRows.costs, std::back_inserter(rows.costs));
-				std::ranges::move(fileRows.herds, std::back_inserter(rows.herds));
 			}
 			for (const std::filesystem::path& file : creature.behaviors) {
 				const std::string stem = file.stem().string();
@@ -253,7 +207,6 @@ namespace assets::entry_loading {
 				  .mood = rows.mood,
 				  .walkSpeed = rows.walkSpeed,
 				  .sightRadius = rows.sightRadius,
-				  .herds = rows.herds,
 			  };
 			const std::size_t errorsBefore = result.errors.size();
 

@@ -141,28 +141,6 @@ TEST_P(WorldGridAt, AChunksOutlineRunsRoundItsMiddle) {
 	EXPECT_LT(farthest, 700.0);
 }
 
-TEST_P(WorldGridAt, PiecesCoverTheChunkAndShareNoGround) {
-	const ChunkCoordinate		  chunk = at.origin.chunk();
-	const std::vector<ChunkPiece> pieces = WorldGrid::active().pieces(chunk, 64.0);
-	double						  area = 0.0;
-	for (const ChunkPiece& piece : pieces) {
-		area += piece.squareMeters();
-		for (const glm::dvec2 share : {glm::dvec2(0.0), glm::dvec2(1.0, 0.0), glm::dvec2(0.5), glm::dvec2(1.0)}) {
-			ASSERT_EQ(piece.at(share.x, share.y).chunk(), chunk);
-		}
-		ASSERT_EQ(piece.inChunkBy(0.5, 0.5, glm::dvec2(400.0, -400.0)).chunk(), chunk) << "stopped by the edge";
-	}
-	const Frame		frame(chunk);
-	const PointRing outline = WorldGrid::active().outline(chunk);
-	double			ringed = 0.0;
-	for (std::size_t i = 0; i < outline.size(); ++i) {
-		const glm::dvec2 from = frame.metersExact(outline[i]);
-		const glm::dvec2 to = frame.metersExact(outline[(i + 1) % outline.size()]);
-		ringed += 0.5 * (from.x * to.y - from.y * to.x);
-	}
-	EXPECT_NEAR(area / std::abs(ringed), 1.0, 0.01);
-}
-
 TEST_P(WorldGridAt, ABoxIsTakenIntoTheAxesOfAChunkItRunsInto) {
 	const glm::vec2 size(12.0F, 5.0F);
 	const Frame		box = Frame::at(at.origin);

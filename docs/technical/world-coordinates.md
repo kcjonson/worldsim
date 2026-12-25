@@ -310,7 +310,7 @@ The world creator's globe already works from latitude and longitude, and the day
 - No feature knows a pole exists. Rivers, ponds, woods, and plant density are laid out in true metres on the globe.
 - A river 20 m wide is 20 m wide everywhere. A wood has as many trees to the hectare at 70 degrees as at 10.
 - What a chunk holds is a function of the planet and the seed. It never depends on which neighbours are loaded. Each candidate tree has its own random draws, so removing one moves no other. A rule that reaches over a border is tested against what the neighbour would try to place, which the chunk works out for itself. This is built today; the border strips have to take any number of neighbours.
-- **Herds.** They are laid today in squares of 128 m, four by four in a square chunk (`WildAnimals.cpp`). Instead a chunk is cut into four strips of 128 rows, and each strip into whole pieces about 128 m wide. Each piece draws its own herd, and the chance goes by its area, so there are as many animals to the hectare everywhere. The callers' step of section 13 does it.
+- **Animals.** None live in the world for now, at the owner's word (2026-12-25). When they come back, only those in the visible area are fully simulated.
 
 Today rivers and ponds are laid out on the flat map (`RiverNetwork2D.h`, `PondNetwork2D.h`), and noise reads lattices fitted to its width (`Lattice.h`).
 
@@ -643,8 +643,8 @@ All six run at once. They start when steps 1 to 8 are done and no stop rule has 
     - Kevin sees nothing new until the switch. Two houses at 51 km need the whole game on the globe.
 13. **Callers stop reading the map's shape.** They ask the questions agreed in step 3, and tests take places from the helper in `WorldPointTestSupport.h`.
     - Files: about 45 source files, among them `PlacementExecutor`, `SpatialIndex`, `TreeTraits`, `PointIndex`, `AgentSpatialHash`, `PlaceKey.h`, `Memory.h`, and `ChunkHold`, and most of the 85 test files that lay out a map.
-    - The panels and dev views of section 7.4, and the herds of section 8.1 (`WildAnimals.cpp`).
-    - Proof: the suites, and scenario 38. A herd's animals to the hectare don't change. Perf: chunk holds and placement, against main.
+    - The panels and dev views of section 7.4.
+    - Proof: the suites, and scenario 38. Perf: chunk holds and placement, against main.
     - **Kevin sees:** the task list and the memory tab with a distance and a direction.
 14. **Sight, and the rest of nav.** Sight, the seen area, sight through forest, door tags, and routing by what a colonist believes. `GeometryIndex` takes the join pieces.
     - Proof: the prototype's cases, and the existing suites moved to places. No sight through step 7's joins. Perf: `SeenRecord.bench.cpp` and `Visibility.bench.cpp`, against main.

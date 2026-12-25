@@ -15,14 +15,9 @@
     <capabilities>
       <huntable yield="Carcass" durability="200"/>
     </capabilities>
-    <!-- No mood and no needs: it grazes about (herbivore/grazing). A <herd> row places it wild: each 128 m square
-         whose middle is in the biome holds a herd of fewest to most deer with the chance given. -->
+    <!-- No mood and no needs: it grazes about (herbivore/grazing). -->
     <creature mood="false" walkSpeed="1.4" sightRadius="12">
       <behavior id="herbivore/grazing"/>
-      <herd biome="TemperateDeciduousForest" chance="0.3" fewest="2" most="4"/>
-      <herd biome="TemperateGrassland" chance="0.2" fewest="3" most="6"/>
-      <herd biome="TemperateRainforest" chance="0.2" fewest="2" most="3"/>
-      <herd biome="BorealForest" chance="0.1" fewest="2" most="3"/>
     </creature>
   </AssetDef>
 
