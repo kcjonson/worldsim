@@ -50,6 +50,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -504,22 +505,49 @@ namespace {
 		double																					 reachMeters = 0.0;
 	};
 
+	// How far past a chunk's border a kind's spots are read: as far as any kind's relationships reach it, and to the middle of
+	// its clump from there.
+	std::map<std::string, double> plantReaches() {
+		const assets::AssetRegistry&  registry = assets::AssetRegistry::Get();
+		std::map<std::string, double> out;
+		for (const auto& name : registry.getDefinitionNames()) {
+			for (const assets::PlacementRelationship& relationship : registry.getDefinition(name)->placement.relationships) {
+				std::vector<std::string> targets{relationship.target.value};
+				if (relationship.target.type == assets::EntityRef::Type::Same) {
+					targets = {name};
+				} else if (relationship.target.type == assets::EntityRef::Type::Group) {
+					targets = registry.getGroupMembers(relationship.target.value);
+				}
+				for (const std::string& target : targets) {
+					out[target] = std::max(out[target], static_cast<double>(relationship.distance));
+				}
+			}
+		}
+		for (auto& [name, reach] : out) {
+			const assets::AssetDefinition* const definition = registry.getDefinition(name);
+			double								 clump = 0.0;
+			for (const assets::BiomePlacement& biome :
+				 definition == nullptr ? std::vector<assets::BiomePlacement>{} : definition->placement.biomes) {
+				if (biome.distribution == assets::Distribution::Clumped) {
+					clump = std::max(clump, static_cast<double>(biome.clumping.clumpRadiusMax) * std::numbers::sqrt2);
+				}
+			}
+			reach += clump;
+		}
+		return out;
+	}
+
 	std::vector<PlantKind> plantKinds(const World& world) {
-		std::vector<PlantKind> out;
+		std::map<std::string, double> reaches = plantReaches();
+		std::vector<PlantKind>		  out;
 		for (const auto& name : assets::AssetRegistry::Get().getDefinitionNames()) {
 			const assets::PlacementParams& rules = assets::AssetRegistry::Get().getDefinition(name)->placement;
 			if (rules.biomes.empty()) {
 				continue;
 			}
 			double most = 0.0;
-			double clump = 0.0;
 			for (const assets::BiomePlacement& biome : rules.biomes) {
 				most = std::max(most, static_cast<double>(biome.spawnChance));
-				clump = std::max(clump, static_cast<double>(biome.clumping.clumpRadiusMax) * std::numbers::sqrt2);
-			}
-			double reach = clump;
-			for (const assets::PlacementRelationship& relationship : rules.relationships) {
-				reach = std::max(reach, static_cast<double>(relationship.distance) + clump);
 			}
 			PlantKind kind{
 				.cells = world::globe::PlantCells(
@@ -528,7 +556,7 @@ namespace {
 					 .seed = assets::draws::nameKey(name),
 					 .mostChance = most}
 				),
-				.reachMeters = reach,
+				.reachMeters = reaches[name],
 			};
 			for (std::size_t biome = 0; biome < kind.byBiome.size(); ++biome) {
 				kind.byBiome[biome] = rules.findBiome(std::string(world::biomeToString(static_cast<world::Biome>(biome))));
