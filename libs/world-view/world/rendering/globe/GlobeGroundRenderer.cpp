@@ -428,21 +428,26 @@ namespace worldview::globe {
 		if (!start() || !tiles.ready()) {
 			return false;
 		}
+		const auto isAmong = [](std::span<const std::shared_ptr<const ChunkPicture>> pictures, world::globe::ChunkName name) {
+			return std::ranges::any_of(pictures, [name](const auto& picture) { return picture->name == name; });
+		};
+		// Out of view an old picture and its new one needn't change together: the old one goes, and the new one is sent as a first.
 		std::erase_if(onCard, [&](const auto& entry) {
-			return std::ranges::none_of(args.chunks, [&](const auto& picture) { return picture->name == entry.first; });
+			return !isAmong(args.chunks, entry.first) && std::ranges::find(args.soon, entry.second.picture) == args.soon.end();
 		});
 		std::erase_if(next, [&](const auto& entry) { return std::ranges::find(args.chunks, entry.second.picture) == args.chunks.end(); });
-		if (args.chunks.empty()) {
-			return true;
-		}
+		const auto isBare = [&](const auto& picture) {
+			return !onCard.contains(picture->name);
+		};
 		const auto isOld = [&](const auto& picture) {
 			return !has(*picture) && !next.contains(picture->name);
 		};
-		if (const auto bare = std::ranges::find_if(args.chunks, [&](const auto& picture) { return !onCard.contains(picture->name); });
-			bare != args.chunks.end()) {
+		if (const auto bare = std::ranges::find_if(args.chunks, isBare); bare != args.chunks.end()) {
 			onCard.emplace((*bare)->name, upload(*bare));
 		} else if (const auto old = std::ranges::find_if(args.chunks, isOld); old != args.chunks.end()) {
 			next.emplace((*old)->name, upload(*old));
+		} else if (const auto ahead = std::ranges::find_if(args.soon, isBare); ahead != args.soon.end()) {
+			onCard.emplace((*ahead)->name, upload(*ahead));
 		}
 		if (!next.empty() && std::ranges::none_of(args.chunks, isOld)) {
 			for (auto& [name, textures] : next) {
@@ -450,12 +455,18 @@ namespace worldview::globe {
 			}
 			next.clear();
 		}
+		if (args.chunks.empty()) {
+			return true;
+		}
 
 		cedar::Primitives::flush();
 		glDisable(GL_BLEND);
 		shader.use();
 		setLook(args);
 		for (const auto& [name, textures] : onCard) {
+			if (!isAmong(args.chunks, name)) {
+				continue;
+			}
 			setChunk(textures, args);
 			textures.shape.bind();
 			glDrawElements(GL_TRIANGLES, textures.indexCount, GL_UNSIGNED_SHORT, nullptr);

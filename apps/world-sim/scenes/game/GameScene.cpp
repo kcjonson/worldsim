@@ -1235,6 +1235,10 @@ namespace {
 			m_camera->keepOffPoles(viewportHeight, kPixelsPerMeter, world_sim::GameUI::coveredEdges(ui().getScale()));
 			m_camera->update(dt);
 
+			std::vector<geometry::globe::Place> colonistPlaces;
+			for (auto [colonist, person, location] : ecsWorld->view<ecs::Colonist, ecs::Location>()) {
+				colonistPlaces.push_back(location.point.place());
+			}
 			// The ground follows the camera, over what the window can show at this zoom and ahead of a pan; every mover holds its own
 			// (ecs::ChunkHolds), so panning away never drops them.
 			ground->update(
@@ -1242,7 +1246,8 @@ namespace {
 				 .viewport = {viewportWidth, viewportHeight},
 				 .pixelsPerMeter = kPixelsPerMeter,
 				 .metersPerSecond = m_camera->speedFor(dx, dy),
-				 .canShow = worldview::groundThatCanShow(*ecsWorld, kPixelsPerMeter * m_camera->zoom())}
+				 .canShow = worldview::groundThatCanShow(*ecsWorld, kPixelsPerMeter * m_camera->zoom()),
+				 .mayJumpTo = std::move(colonistPlaces)}
 			);
 
 			// Place newly loaded chunks' entities and drop the placement data of unloaded ones

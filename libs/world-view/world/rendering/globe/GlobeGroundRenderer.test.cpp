@@ -166,14 +166,14 @@ stripe(1, 3, 1.0)
 		}
 
 		// Draws several into the window, and says which of them are drawn.
-		std::vector<bool> show(const std::vector<std::shared_ptr<const ChunkPicture>>& pictures) {
+		std::vector<bool> show(const std::vector<std::shared_ptr<const ChunkPicture>>& pictures, const std::vector<std::shared_ptr<const ChunkPicture>>& soon = {}) {
 			const GroundCamera camera(
 				{.above = pictures.front()->up,
 				 .radiusMeters = pictures.front()->radiusMeters,
 				 .pixelsPerMeter = 1.0,
 				 .viewport = glm::dvec2(64.0)}
 			);
-			EXPECT_TRUE(renderer->render({.camera = camera, .chunks = pictures, .seed = 7}));
+			EXPECT_TRUE(renderer->render({.camera = camera, .chunks = pictures, .soon = soon, .seed = 7}));
 			std::vector<bool> out;
 			for (const auto& picture : pictures) {
 				out.push_back(renderer->has(*picture));
@@ -382,6 +382,30 @@ TEST(GlobeGroundRenderer, aSquareBesideAShoreIsNotTakenForIt) {
 }
 
 // One goes to the card in a frame. The first of each chunk shows at once, and new ones for two that show already show together.
+TEST(GlobeGroundRenderer, whatMayShowSoonIsSentAfterWhatShows) {
+	GlFixture gl;
+	SKIP_OR_FAIL_WITHOUT_GL(gl);
+	Drawing			   drawing;
+	const GroundChunks chunks(kEarth);
+	const ChunkName	   name = chunks.chunkAt(geometry::globe::placeAtLatitudeLongitude(kEarth, 45.0, 10.0));
+	const auto		   one = std::make_shared<const ChunkPicture>(grassAt(chunks.frame(name).origin()));
+	const auto		   other = std::make_shared<const ChunkPicture>(grassAt(chunks.frame(chunks.neighbours(name).front()).origin()));
+	const auto		   newOther = std::make_shared<const ChunkPicture>(*other);
+	using Drawn = std::vector<bool>;
+	EXPECT_EQ(drawing.show({one}, {other}), Drawn{true});
+	EXPECT_EQ(drawing.onCard(), 1U);
+	EXPECT_EQ(drawing.show({one}, {other}), Drawn{true});
+	EXPECT_EQ(drawing.onCard(), 2U);
+	EXPECT_EQ(drawing.show({other}), Drawn{true}) << "at once";
+	EXPECT_EQ(drawing.onCard(), 1U);
+
+	drawing.show({one}, {other});
+	drawing.show({one}, {other});
+	EXPECT_EQ(drawing.show({one}, {newOther}), Drawn{true}); // it isn't in view, so the old one isn't kept for it
+	EXPECT_EQ(drawing.onCard(), 2U);
+	EXPECT_EQ(drawing.show({newOther}), Drawn{true});
+}
+
 TEST(GlobeGroundRenderer, newPicturesChangeInOneFrame) {
 	GlFixture gl;
 	SKIP_OR_FAIL_WITHOUT_GL(gl);

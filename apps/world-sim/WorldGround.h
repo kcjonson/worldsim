@@ -44,6 +44,7 @@ namespace world_sim {
 			float					  pixelsPerMeter = world::kBasePixelsPerMeter;
 			glm::dvec2				  metersPerSecond{0.0}; // of the camera, east and south
 			worldview::globe::CanShow canShow = {};
+			std::vector<geometry::globe::Place> mayJumpTo = {}; // the camera, at any moment
 		};
 		// Once a frame, after everyone has asked for theirs.
 		void update(const View& view);
