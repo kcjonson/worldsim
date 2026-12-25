@@ -169,6 +169,7 @@ namespace world_sim {
 					craft.type = ecs::GoalType::Craft;
 					craft.owner = ecs::GoalOwner::CraftingGoalSystem;
 					craft.destinationEntity = crafter;
+					craft.destinationPosition = ecs::test::fromLanding(0.0F, 0.0F);
 					goals.createGoal(std::move(craft));
 				}
 				const uint32_t item = assets::AssetRegistry::Get().getDefNameId(defName);

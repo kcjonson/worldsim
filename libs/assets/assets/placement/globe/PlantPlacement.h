@@ -75,7 +75,7 @@ namespace assets::globe {
 			const world::globe::GroundAnswers& answers;
 			const world::SurfaceFieldParams&   field;
 		};
-		// Kind by kind. For any thread.
+		// Kind by kind, and last what stands at a pole. For any thread.
 		std::vector<PlacedPlant> place(const ChunkArgs& args) const;
 
 		const std::vector<std::string>& kinds() const { return names; }
@@ -83,12 +83,21 @@ namespace assets::globe {
 	  private:
 		class Chunk;
 
+		// What stands at a pole (PlacementParams::pole): there for good, whatever the ground, with nothing else on it.
+		struct PoleThing {
+			PlacedPlant			   placed;
+			world::globe::ChunkName chunk;
+			double				   reachMeters = 0.0; // of its drawing, from the pole
+		};
+		void addPole(const AssetRegistry& registry, Pole pole);
+
 		const world::globe::GroundChunks&	  chunks;
 		std::uint64_t						  worldSeed;
 		std::vector<std::string>			  names;
 		std::vector<PlantRule>				  rules;
 		std::vector<world::globe::PlantCells> cells; // by kind
 		world::globe::Groves				  groves;
+		std::vector<PoleThing>				  poles;
 	};
 
 } // namespace assets::globe

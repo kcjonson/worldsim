@@ -7,7 +7,9 @@
 #include <glm/glm.hpp>
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <optional>
+#include <vector>
 
 namespace planetview {
 
@@ -77,6 +79,34 @@ inline glm::vec3 latLonToUnitSphere(worldgen::LatLon position) {
     float lon = static_cast<float>(position.lonDeg) * kDeg2Rad;
     float cosLat = std::cos(lat);
     return { cosLat * std::cos(lon), cosLat * std::sin(lon), std::sin(lat) };
+}
+
+// The outline of the ground within `radians` of a pole, on the unit sphere, cut off where the globe turns away from
+// a camera at `eye`. Convex on the screen, and empty when none of that ground faces the camera.
+inline std::vector<glm::vec3> groundRoundPole(bool north, double radians, const glm::vec3& eye) {
+    constexpr int    kCorners = 180;
+    constexpr double kTurn = 2.0 * std::numbers::pi;
+    const auto corner = [&](int number) {
+        const double way = kTurn * static_cast<double>(number) / kCorners;
+        return glm::dvec3(std::sin(radians) * std::cos(way), std::sin(radians) * std::sin(way),
+                          north ? std::cos(radians) : -std::cos(radians));
+    };
+    // Above the tangent plane of the horizon.
+    const auto rise = [&](const glm::dvec3& point) { return glm::dot(point, glm::dvec3(eye)) - 1.0; };
+    std::vector<glm::vec3> out;
+    for (int number = 0; number < kCorners; ++number) {
+        const glm::dvec3 from = corner(number);
+        const glm::dvec3 to = corner((number + 1) % kCorners);
+        const double     fromRise = rise(from);
+        const double     toRise = rise(to);
+        if (fromRise > 0.0) {
+            out.emplace_back(from);
+        }
+        if ((fromRise > 0.0) != (toRise > 0.0)) {
+            out.emplace_back(from + (to - from) * (fromRise / (fromRise - toRise)));
+        }
+    }
+    return out;
 }
 
 } // namespace planetview

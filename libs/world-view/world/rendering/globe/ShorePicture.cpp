@@ -273,12 +273,15 @@ namespace worldview::globe {
 
 		// The spots of a tile's channel, by which side of the middle each is on, so that between two of them the filter finds the
 		// middle however narrow the river. Where two rivers meet, spots side by side of either could have the filter find a middle
-		// between them that is not there: at the mouth the narrower's take the wider's side, and on the land beyond the wider's take
-		// the narrower's.
+		// between them that is not there: at the mouth, where the narrower's middle spreads out into the wider, all take the wider's side,
+		// and on the land beyond the wider's take the narrower's.
 		class ChannelSquare {
 		  public:
 			ChannelSquare(const std::vector<Reach>& reaches, const std::vector<std::uint32_t>& near, const glm::dvec2& squareCorner)
-				: corner(squareCorner) {
+				: corner(squareCorner),
+				  allReaches(reaches),
+				  numbers(near),
+				  isMouth(std::ranges::any_of(near, [&](std::uint32_t number) { return reaches[number].river != reaches[near.front()].river; })) {
 				for (int row = 0; row < kSide; ++row) {
 					for (int column = 0; column < kSide; ++column) {
 						spots[index(column, row)] = channelAt(reaches, near, corner + glm::dvec2{column - 1.5, row - 1.5});
@@ -288,8 +291,11 @@ namespace worldview::globe {
 
 			InChannel at(int column, int row) const {
 				InChannel out = spots[index(column + 1, row + 1)];
-				if (out.of == nullptr) {
+				if (out.of == nullptr || !isMouth) {
 					return out;
+				}
+				if (std::abs(out.fromMiddle) < 1.0 && hasNarrower(*out.of)) {
+					return spread(out, out.fromMiddle, *out.of, column, row);
 				}
 				double			 side = 0.0;
 				bool			 isByItsWater = false;
@@ -307,8 +313,7 @@ namespace worldview::globe {
 							}
 						} else if (isNarrower(*out.of, *beside.of)) {
 							if (isInWater) {
-								out.fromMiddle = std::copysign(out.fromMiddle, beside.fromMiddle);
-								return out;
+								return spread(out, std::copysign(2.0, beside.fromMiddle), *beside.of, column, row);
 							}
 						} else if (side == 0.0) {
 							side = sideOf(*beside.of, spot);
@@ -326,7 +331,37 @@ namespace worldview::globe {
 
 			static std::size_t index(int column, int row) { return static_cast<std::size_t>(row * kSide + column); }
 
-			glm::dvec2 corner;
+			// Whether any river here is narrower than this one.
+			bool hasNarrower(const Reach& wide) const {
+				return std::ranges::any_of(numbers, [&](std::uint32_t number) {
+					return allReaches[number].river != wide.river && isNarrower(allReaches[number], wide);
+				});
+			}
+
+			// The middle of what runs into `wide`, the broader the further in, so that it needs no sides to be found by.
+			InChannel spread(InChannel out, double fromWide, const Reach& wide, int column, int row) const {
+				constexpr double kBeginsAt = 0.7;
+				const glm::dvec2 at = corner + glm::dvec2{column - 0.5, row - 0.5};
+				const double	 inside = std::max(0.0, 1.0 - std::abs(fromWide)) * wide.widestHalf;
+				double			 nearest = std::abs(fromWide);
+				for (const std::uint32_t number : numbers) {
+					const Reach& reach = allReaches[number];
+					if (reach.river == wide.river || !isNarrower(reach, wide)) {
+						continue;
+					}
+					const double	 share = nearestShare(at, reach.from, reach.to);
+					const glm::dvec2 gap = at - glm::mix(reach.from, reach.to, share);
+					const double	 halfWidth = std::lerp(reach.halfWidth.x, reach.halfWidth.y, share) + kBeginsAt + inside;
+					nearest = std::min(nearest, std::sqrt(glm::dot(gap, gap)) / halfWidth);
+				}
+				out.fromMiddle = std::copysign(nearest, fromWide);
+				return out;
+			}
+
+			glm::dvec2						  corner;
+			const std::vector<Reach>&		  allReaches;
+			const std::vector<std::uint32_t>& numbers;
+			bool							  isMouth;
 			std::array<InChannel, static_cast<std::size_t>(kSide * kSide)> spots;
 		};
 

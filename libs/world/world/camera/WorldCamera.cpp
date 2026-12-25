@@ -74,9 +74,10 @@ namespace world {
 	}
 
 	void WorldCamera::keepOffPoles(int viewportHeight, float pixelsPerMeter) {
-		// Between the rock and the edge of the view: this share of the view's height, or as far as shows it whole.
-		constexpr double kShare = 0.05;
-		constexpr double kMeters = 1.5;
+		// Between the rock and the edge of the view: this share of the view's height, or as far as shows it whole. Either is
+		// past the bars along the top and the bottom.
+		constexpr double kShare = 0.12;
+		constexpr double kMeters = 1.8;
 		const double	 height = viewMeters(1, viewportHeight, pixelsPerMeter, m_zoom).y;
 		const double	 stop = height / 2.0 - std::max(kMeters, height * kShare);
 		const double	 furthest = std::numbers::pi / 2.0 - std::max(stop, 0.0) / planetRadius();

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <chrono>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <set>
 #include <stdexcept>
@@ -158,6 +159,28 @@ TEST_P(GroundPicturesTests, APictureIsMadeAgainWithItsGroundAndTheOldOneStaysTil
 }
 
 // A pond in one chunk alone. Its neighbours' ground is what it was, and their pictures are made again as well.
+TEST_P(GroundPicturesTests, PicturesTheViewHasLeftAreGivenBack) {
+	pictures.look(camera, glm::dvec2(0.0));
+	draw(1);
+	const std::vector<ChunkName>				   left = pictures.inView(camera);
+	std::vector<std::weak_ptr<const ChunkPicture>> kept;
+	for (const GroundPictures::Picture& picture : pictures.of(left)) {
+		kept.emplace_back(picture);
+	}
+	ASSERT_EQ(kept.size(), left.size());
+
+	camera = GroundCamera(
+		{.above = glm::dvec3(geometry::globe::directionOf(placeAtLatitudeLongitude(planet, GetParam() - 1.0, 33.0))),
+		 .radiusMeters = 6'371'000.0,
+		 .pixelsPerMeter = 10.0,
+		 .viewport = {1280.0, 720.0}}
+	);
+	pictures.look(camera, glm::dvec2(0.0));
+	draw(1);
+	EXPECT_TRUE(pictures.of(left).empty());
+	EXPECT_TRUE(std::ranges::all_of(kept, [](const auto& picture) { return picture.expired(); }));
+}
+
 TEST_P(GroundPicturesTests, NeighboursPicturesChangeInOneUpdate) {
 	camera = cornerCamera();
 	pictures.look(camera, glm::dvec2(0.0));
