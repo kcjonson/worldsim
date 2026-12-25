@@ -184,12 +184,13 @@ namespace world_sim {
 			);
 			placing.update();
 		};
+		// Readiness leaves out the chunks held round the view, which are placed too.
 		const auto settle = [&] {
 			do {
 				ASSERT_LT(std::chrono::steady_clock::now(), deadline);
 				std::this_thread::sleep_for(std::chrono::milliseconds(1));
 				look();
-			} while (keeper.loader().unmadeCount() > 0 || !ground.readiness().isAll());
+			} while (keeper.loader().unmadeCount() > 0 || placing.hasPending() || !ground.readiness().isAll());
 		};
 		settle();
 		ASSERT_FALSE(ground.inView().empty());
