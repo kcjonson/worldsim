@@ -51,7 +51,7 @@ namespace {
 	// unless asked for a blueprint.
 	SegmentId addWall(ConstructionWorld& world, Vec2i64 a, Vec2i64 b, const std::string& thickness,
 					  FoundationState state = FoundationState::Built) {
-		const SegmentCommitResult result = world.commitSegment(construction::test::at(a), construction::test::at(b), "Wood", thickness, kInvalidFoundation, world.version());
+		const SegmentCommitResult result = world.commitSegment(construction::test::landingFrame(), a, b, "Wood", thickness, kInvalidFoundation, world.version());
 		EXPECT_TRUE(result.ok());
 		for (const SegmentId id : result.createdSegments) {
 			EXPECT_TRUE(world.setSegmentState(id, state));
@@ -77,7 +77,7 @@ namespace {
 			if (wall.id == segment) {
 				target = walls.size();
 			}
-			walls.push_back({construction::test::millimeters(world.getVertex(wall.v0)->point), construction::test::millimeters(world.getVertex(wall.v1)->point), halfOf(wall)});
+			walls.push_back({world.getVertex(wall.v0)->millimeters, world.getVertex(wall.v1)->millimeters, halfOf(wall)});
 		}
 		const geometry::WallBands bands = geometry::resolveWallBands(walls, geometry::kDefaultMiterLimit);
 		EXPECT_EQ(bands.status, geometry::OffsetStatus::Ok);
@@ -102,9 +102,9 @@ namespace {
 				own = incidents.size();
 			}
 			const VertexId far = other->v0 == vertexId ? other->v1 : other->v0;
-			incidents.push_back({construction::test::millimeters(world.getVertex(far)->point), halfOf(*other), incidents.size()});
+			incidents.push_back({world.getVertex(far)->millimeters, halfOf(*other), incidents.size()});
 		}
-		const geometry::JunctionResolution junction = geometry::resolveJunction(construction::test::millimeters(vertex->point), incidents, geometry::kDefaultMiterLimit);
+		const geometry::JunctionResolution junction = geometry::resolveJunction(vertex->millimeters, incidents, geometry::kDefaultMiterLimit);
 		EXPECT_EQ(junction.status, geometry::OffsetStatus::Ok);
 		for (const geometry::JunctionTrim& trim : junction.trims) {
 			if (trim.index == own) {
@@ -117,8 +117,8 @@ namespace {
 	// minT and maxT as openingRange worked them out before, from per-junction trims.
 	std::pair<float, float> rangeFromJunctions(const ConstructionWorld& world, SegmentId segment) {
 		const WallSegment* wall = world.getSegment(segment);
-		const Vec2i64	   a = construction::test::millimeters(world.getVertex(wall->v0)->point);
-		const Vec2i64	   b = construction::test::millimeters(world.getVertex(wall->v1)->point);
+		const Vec2i64	   a = world.getVertex(wall->v0)->millimeters;
+		const Vec2i64	   b = world.getVertex(wall->v1)->millimeters;
 		const double	   dx = static_cast<double>(b.x - a.x);
 		const double	   dy = static_cast<double>(b.y - a.y);
 		const double	   length = std::sqrt(dx * dx + dy * dy) / 1000.0;
@@ -178,7 +178,7 @@ TEST_F(OpeningRangeTest, DoorRangeOnAWallBesideASteppedJoinIsMeasuredFromTheStep
 	const SegmentId	  shortWall = addWall(world, {0, 0}, {500, 0}, "Light");
 	const SegmentId	  heavy = addWall(world, {500, 0}, towards({500, 0}, 8.0, 2000.0), "Heavy");
 	const VertexId	  join = world.getSegment(heavy)->v0;
-	ASSERT_EQ(construction::test::millimeters(world.getVertex(join)->point), (Vec2i64{500, 0}));
+	ASSERT_EQ(world.getVertex(join)->millimeters, (Vec2i64{500, 0}));
 	EXPECT_EQ(junctionTrimMm(world, heavy, join), 532);
 	EXPECT_GT(junctionTrimMm(world, shortWall, join), 500) << "the miter overruns the short wall";
 	EXPECT_EQ(drawnTrimsMm(world, heavy), (std::pair<std::int64_t, std::int64_t>{0, 0}));
@@ -393,7 +393,7 @@ TEST_F(OpeningRangeTest, AWallTooShortForItsCornersLeavesTheWallsItJoinsTheirRan
 	addWall(world, right, towards(right, 210.0, 4000.0), "Heavy");
 	std::vector<geometry::WallSegment> walls;
 	for (const WallSegment& wall : world.segments()) {
-		walls.push_back({construction::test::millimeters(world.getVertex(wall.v0)->point), construction::test::millimeters(world.getVertex(wall.v1)->point), halfOf(wall)});
+		walls.push_back({world.getVertex(wall.v0)->millimeters, world.getVertex(wall.v1)->millimeters, halfOf(wall)});
 	}
 	ASSERT_NE(geometry::resolveWallBands(walls, geometry::kDefaultMiterLimit).status, geometry::OffsetStatus::Ok);
 

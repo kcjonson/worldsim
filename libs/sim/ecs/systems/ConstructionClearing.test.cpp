@@ -47,10 +47,9 @@
 #include <core/Vec2i64.h>
 #include <predicates/Predicates.h>
 #include <world/chunk/ChunkCoordinate.h>
-#include <world/chunk/ChunkManager.h>
-#include <world/chunk/SyntheticWorldSampler.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPointTestSupport.h>
+#include <world/globe/MadeUpGround.h>
 
 #include "../ItemCounts.test.h"
 
@@ -64,9 +63,11 @@
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
 #include <ecs/LandingPoints.test.h>
+#include <ecs/PlaceRounding.test.h>
 
 using ecs::test::fromLanding;
 using ecs::test::kLanding;
+using ecs::test::kPlaceRoundingMeters;
 
 namespace ecs::test {
 
@@ -162,10 +163,7 @@ namespace ecs::test {
 				auto& action = world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 				action.setTakeSourceCallback(
 					[this](const std::string& defName, world::WorldPoint at, ActionSystem::SourceTake take, float seconds) {
-				const glm::vec2 landed = world::offset(kLanding, at);
-				const float		x = landed.x;
-				const float		y = landed.y;
-						return takeWorldSource(executor, *world, pendingRemoval, defName, kLanding + glm::vec2{x, y}, take, seconds);
+						return takeWorldSource(executor, *world, pendingRemoval, defName, at, take, seconds);
 					}
 				);
 				action.setDropResourceCallback(countedDrops([this](const std::string& /*defName*/, world::WorldPoint /*at*/, uint32_t /*qty*/, world::WorldPoint) {
@@ -173,11 +171,11 @@ namespace ecs::test {
 				}));
 				construction = &world->registerSystem<ConstructionSystem>();
 				construction->setConstructionWorld(&topology);
-				construction->setPlacementData(&executor, &chunks);
+				construction->setPlacementData(&executor, &land.keeper());
 
 				// An 8 m square foundation blueprint, CCW in integer mm.
 				geometry::Ring					   ring{{0, 0}, {8000, 0}, {8000, 8000}, {0, 8000}};
-				const construction::CommitResult foundation = topology.commitFoundation(construction::test::points(std::move(ring)), "wood");
+				const construction::CommitResult foundation = topology.commitFoundation(construction::test::landingFrame(), std::move(ring), "wood");
 				EXPECT_TRUE(foundation.ok());
 				site = world->createEntity();
 				ecs::setPosition(*world, site, fromLanding(4.0F, 4.0F));
@@ -202,27 +200,26 @@ namespace ecs::test {
 				assets::AssetRegistry::Get().clearDefinitions();
 			}
 
+			/// A thing that stands on the ground, and the chunk it is on.
+			struct Placed {
+				world::ChunkCoordinate chunk;
+				assets::PlacedEntity   thing;
+			};
+			static Placed placed(const char* defName, glm::vec2 position, float rotation = 0.0F) {
+				const world::WorldPoint at = kLanding + position;
+				return {.chunk = at.chunk(), .thing = {.defName = defName, .offset = assets::ChunkOffset::of(at), .rotation = rotation}};
+			}
+
 			/// Plant trees (and berry bushes) in the placement index, as world generation would.
 			void plantTrees(const std::vector<glm::vec2>& at, const std::vector<glm::vec2>& bushes = {}) {
-				const world::ChunkCoordinate coord = (kLanding + glm::vec2(at.front().x, at.front().y)).chunk();
-				assets::SpatialIndex		 index;
+				std::vector<Placed> things;
 				for (const glm::vec2& pos : at) {
-					assets::PlacedEntity tree;
-					tree.defName = kTree;
-					tree.offset = assets::ChunkOffset::of(kLanding + pos);
-					index.insert(tree);
+					things.push_back(placed(kTree, pos));
 				}
 				for (const glm::vec2& pos : bushes) {
-					assets::PlacedEntity bush;
-					bush.defName = kBush;
-					bush.offset = assets::ChunkOffset::of(kLanding + pos);
-					index.insert(bush);
+					things.push_back(placed(kBush, pos));
 				}
-				assets::AsyncChunkPlacementResult result{};
-				result.coord = coord;
-				result.spatialIndex = std::move(index);
-				executor.storeChunkResult(std::move(result));
-				markChunkPlaced(coord);
+				placeAroundTheSite(things);
 			}
 
 			/// Give the test tree a trunk (a 0.4 m square collider), and register a rock with the same collider that is
@@ -239,46 +236,31 @@ namespace ecs::test {
 				registry.registerTestDefinition(std::move(rock));
 			}
 
-			/// Place `things` in the chunk at the origin, and bare ground in the three chunks west and north of it,
-			/// where a collider reaching a site at the origin could stand.
-			void placeAroundTheOrigin(const std::vector<assets::PlacedEntity>& things) {
-				assets::SpatialIndex index;
-				for (const assets::PlacedEntity& thing : things) {
-					index.insert(thing);
+			/// Place the ground within 30 m of `at`, on whichever chunks it is, with `things` standing on it and nothing
+			/// else, as the game does once a chunk's ground is made.
+			void placeAroundTheSite(const std::vector<Placed>& things, glm::vec2 at = {4.0F, 4.0F}) {
+				constexpr float					   kPlacedMeters = 30.0F;
+				std::vector<world::ChunkCoordinate> around;
+				world::WorldGrid::active().chunksNear(kLanding + at, kPlacedMeters, around);
+				world::globe::GroundKeeper& ground = land.keeper();
+				land.stand((kLanding + at).place(), kPlacedMeters * 2.0F);
+				std::size_t stood = 0;
+				for (const world::ChunkCoordinate& coord : around) {
+					assets::AsyncChunkPlacementResult result{};
+					result.coord = coord;
+					for (const Placed& placed : things) {
+						if (placed.chunk == coord) {
+							result.spatialIndex.insert(placed.thing);
+							++stood;
+						}
+					}
+					executor.storeChunkResult(std::move(result));
+					ASSERT_TRUE(ground.markPlaced(coord, ground.version(coord)));
 				}
-				assets::AsyncChunkPlacementResult result{};
-				result.coord = fromLanding(1.0F, 1.0F).chunk();
-				result.spatialIndex = std::move(index);
-				executor.storeChunkResult(std::move(result));
-				markChunkPlaced(fromLanding(1.0F, 1.0F).chunk());
-				for (const glm::vec2 neighbour : {glm::vec2{-1.0F, -1.0F}, glm::vec2{-1.0F, 1.0F}, glm::vec2{1.0F, -1.0F}}) {
-					placeBareChunk(neighbour);
-				}
+				ASSERT_EQ(stood, things.size()) << "a thing off the ground this places";
 			}
 
-			/// The chunk's ground generated and its placement handed over, as the game marks a chunk once it places it.
-			void markChunkPlaced(world::ChunkCoordinate coord) {
-				const std::array<world::ChunkCoordinate, 1> one{coord};
-				chunks.hold(world::HoldKind::Mover, one);
-				chunks.finishPendingGeneration();
-				chunks.markPlaced(coord);
-			}
-
-			static assets::PlacedEntity placed(const char* defName, glm::vec2 position, float rotation = 0.0F) {
-				assets::PlacedEntity thing;
-				thing.defName = defName;
-				thing.offset = assets::ChunkOffset::of(kLanding + position);
-				thing.rotation = rotation;
-				return thing;
-			}
-
-			/// Place the chunk under `at` with nothing growing in it, as world generation would for bare ground.
-			void placeBareChunk(glm::vec2 at) {
-				assets::AsyncChunkPlacementResult result{};
-				result.coord = (kLanding + glm::vec2(at.x, at.y)).chunk();
-				markChunkPlaced(result.coord);
-				executor.storeChunkResult(std::move(result));
-			}
+			void placeBareChunk(glm::vec2 at) { placeAroundTheSite({}, at); }
 
 			EntityID createColonist(glm::vec2 position, const std::vector<glm::vec2>& knownTrees) {
 				auto entity = world->createEntity();
@@ -306,10 +288,10 @@ namespace ecs::test {
 				memory.rememberWorldEntity(kLanding + pos, id, registry.getCapabilityMask(id));
 			}
 
-			bool treeStands(glm::vec2 pos, const char* defName = kTree) const {
+			bool stands(glm::vec2 pos, const char* defName = kTree) const {
 				const world::ChunkCoordinate chunk = (kLanding + glm::vec2(pos.x, pos.y)).chunk();
 				const auto*					 index = executor.getChunkIndex(chunk);
-				return index != nullptr && index->hasNearby(world::WorldGrid::active().metersFromCorner(chunk, kLanding + pos), 0.1F, defName);
+				return index != nullptr && index->hasNearby((kLanding + pos).metersFromMiddle(), 0.1F, defName);
 			}
 
 			/// Run frames, arriving each colonist at its task target at once (unless `held`, who stays
@@ -339,7 +321,7 @@ namespace ecs::test {
 			void reshapeSite(geometry::Ring ring) {
 				auto& structure = *world->getComponent<Structure>(site);
 				EXPECT_TRUE(topology.removeFoundation(structure.graphId));
-				const construction::CommitResult foundation = topology.commitFoundation(construction::test::points(std::move(ring)), "wood");
+				const construction::CommitResult foundation = topology.commitFoundation(construction::test::landingFrame(), std::move(ring), "wood");
 				ASSERT_TRUE(foundation.ok());
 				structure.graphId = foundation.id;
 			}
@@ -393,9 +375,8 @@ namespace ecs::test {
 				return rows;
 			}
 
-			/// What the construction system asks whether a chunk is placed; the camera is never moved, so only the chunks
-			/// the test marks placed load.
-			world::ChunkManager chunks{std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{})};
+			/// The ground the construction system asks whether it is placed: made where a test places it.
+			world::globe::test_support::MadeUpGround land{world::WorldGrid::active().planet()};
 			/// The shipped chains, wired into the decision and the actions; kept past the world.
 			ecs::testing::WiredChains			   chains;
 			std::unique_ptr<World>				   world;
@@ -416,14 +397,14 @@ namespace ecs::test {
 		plantTrees(trees);
 		auto colonist = createColonist({1.0F, 1.0F}, trees);
 
-		ASSERT_TRUE(runUntil([&] { return !treeStands(trees[0]) || !treeStands(trees[1]); })) << "the first clear fells a tree";
+		ASSERT_TRUE(runUntil([&] { return !stands(trees[0]) || !stands(trees[1]); })) << "the first clear fells a tree";
 		ASSERT_EQ(ecs::cargoUnitsThatFit(*world->getComponent<Inventory>(colonist), assets::AssetRegistry::Get(), "Wood"), 0U)
 			<< "precondition: the first fell filled his arms";
 
 		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }))
 			<< "the second tree is felled with full arms and the site leaves Clearing";
-		EXPECT_FALSE(treeStands(trees[0]));
-		EXPECT_FALSE(treeStands(trees[1]));
+		EXPECT_FALSE(stands(trees[0]));
+		EXPECT_FALSE(stands(trees[1]));
 		EXPECT_EQ(piles, 2) << "each fell drops what didn't fit as one pile";
 	}
 
@@ -441,7 +422,7 @@ namespace ecs::test {
 		remember(*world->getComponent<Memory>(colonist), bush, kBush);
 
 		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; })) << "the footprint is cleared";
-		EXPECT_FALSE(treeStands(blocker));
+		EXPECT_FALSE(stands(blocker));
 		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::Complete; }, 20000)) << "supplied and built";
 		EXPECT_TRUE(blueprint.materialsComplete());
 	}
@@ -457,7 +438,7 @@ namespace ecs::test {
 		const glm::vec2 clearOfTheEdge{8.27F, 2.0F};
 		const glm::vec2 turnedOverIt{8.3F, 6.0F}; // square on, 5 cm clear; turned 45 degrees, its corner is over
 		const glm::vec2 padOverIt{8.23F, 7.2F};	  // the collider 3 cm clear, its pad 2 cm over
-		placeAroundTheOrigin(
+		placeAroundTheSite(
 			{placed(kTree, overTheEdge), placed(kTree, clearOfTheEdge), placed(kTree, turnedOverIt, 0.785398F), placed(kTree, padOverIt)}
 		);
 		createColonist({9.0F, 3.0F}, {overTheEdge, clearOfTheEdge, turnedOverIt, padOverIt});
@@ -470,10 +451,10 @@ namespace ecs::test {
 
 		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }))
 			<< "the trunks over the edge are cleared";
-		EXPECT_FALSE(treeStands(overTheEdge));
-		EXPECT_FALSE(treeStands(turnedOverIt));
-		EXPECT_FALSE(treeStands(padOverIt));
-		EXPECT_TRUE(treeStands(clearOfTheEdge)) << "a trunk clear of the edge is not the site's";
+		EXPECT_FALSE(stands(overTheEdge));
+		EXPECT_FALSE(stands(turnedOverIt));
+		EXPECT_FALSE(stands(padOverIt));
+		EXPECT_TRUE(stands(clearOfTheEdge)) << "a trunk clear of the edge is not the site's";
 	}
 
 	// The same along an edge at 45 degrees, a diamond footprint: a trunk 0.2 m off the edge reaches over it (the padded
@@ -485,12 +466,12 @@ namespace ecs::test {
 		const glm::vec2 outward{0.70710678F, -0.70710678F};
 		const glm::vec2 overTheEdge = onTheEdge + outward * 0.2F;
 		const glm::vec2 clearOfTheEdge = onTheEdge - glm::vec2{0.70710678F, 0.70710678F} + outward * 0.4F;
-		placeAroundTheOrigin({placed(kTree, overTheEdge), placed(kTree, clearOfTheEdge)});
+		placeAroundTheSite({placed(kTree, overTheEdge), placed(kTree, clearOfTheEdge)});
 		createColonist({9.0F, 3.0F}, {overTheEdge, clearOfTheEdge});
 
 		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }));
-		EXPECT_FALSE(treeStands(overTheEdge));
-		EXPECT_TRUE(treeStands(clearOfTheEdge));
+		EXPECT_FALSE(stands(overTheEdge));
+		EXPECT_TRUE(stands(clearOfTheEdge));
 	}
 
 	// Something on the site that is not harvestable is no clear work and does not hold the site, but goes as building
@@ -500,11 +481,11 @@ namespace ecs::test {
 		world->getComponent<StructureBlueprint>(site)->required.clear();
 		const glm::vec2 overTheEdge{8.1F, 4.0F};
 		const glm::vec2 clearOfTheEdge{8.27F, 2.0F};
-		placeAroundTheOrigin({placed(kRock, overTheEdge), placed(kRock, clearOfTheEdge)});
+		placeAroundTheSite({placed(kRock, overTheEdge), placed(kRock, clearOfTheEdge)});
 
 		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::UnderConstruction; }));
-		EXPECT_FALSE(treeStands(overTheEdge, kRock));
-		EXPECT_TRUE(treeStands(clearOfTheEdge, kRock));
+		EXPECT_FALSE(stands(overTheEdge, kRock));
+		EXPECT_TRUE(stands(clearOfTheEdge, kRock));
 	}
 
 	// A thing on the site that goes some other way (a craft Harvest fells it) takes its mark with it at the next scan, and
@@ -523,7 +504,7 @@ namespace ecs::test {
 		EXPECT_TRUE(runUntil([&] { return siteMark(trees[0]) == nullptr; }, 120)) << "the next scan lets the gone tree's mark go";
 		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }))
 			<< "the remaining tree's mark is served";
-		EXPECT_FALSE(treeStands(trees[1]));
+		EXPECT_FALSE(stands(trees[1]));
 	}
 
 	// A site's mark is on the point its scan found the thing at, the one the index stored, and the thing's removal names
@@ -538,8 +519,17 @@ namespace ecs::test {
 		ASSERT_NE(marked, marks->registry().all().end());
 
 		const assets::RemovalCursor cursor = executor.followRemovals();
-		// Taken 0.9 mm off where it stands, inside removeEntity's 1 mm match: the log names the point it was stored at.
-		ASSERT_TRUE(executor.removeEntity((kLanding + tree).chunk(), kLanding + (tree + glm::vec2(0.0009F, 0.0F)), kTree));
+		// Taken at a place beside where it stands, where the ground has one inside removeEntity's 1 mm match: the log names
+		// the point it was stored at.
+		constexpr double		kMatchMeters = 0.00095;
+		const world::WorldPoint stands = kLanding + tree;
+		world::WorldPoint		beside = stands;
+		for (const glm::dvec2 step : {glm::dvec2{0.0008, 0.0}, glm::dvec2{-0.0008, 0.0}, glm::dvec2{0.0, 0.0008}, glm::dvec2{0.0, -0.0008}}) {
+			if (const world::WorldPoint stepped = stands + step; stepped != stands && world::distanceMeters(stands, stepped) < kMatchMeters) {
+				beside = stepped;
+			}
+		}
+		ASSERT_TRUE(executor.removeEntity(stands.chunk(), beside, kTree));
 		std::vector<MarkTarget> removed;
 		executor.readRemovals(cursor, [&](const assets::PlacementExecutor::RemovedEntity& entry) {
 			removed.emplace_back(placeKey(entry.point, assets::AssetRegistry::Get().getDefNameId(entry.defName)));
@@ -554,8 +544,8 @@ namespace ecs::test {
 		plantTrees(trees);
 		createColonist({1.0F, 1.0F}, {trees[1]});
 
-		EXPECT_TRUE(runUntil([&] { return !treeStands(trees[1]); })) << "the known tree is cleared";
-		EXPECT_TRUE(treeStands(trees[0])) << "the unknown tree is left for when someone sees it";
+		EXPECT_TRUE(runUntil([&] { return !stands(trees[1]); })) << "the known tree is cleared";
+		EXPECT_TRUE(stands(trees[0])) << "the unknown tree is left for when someone sees it";
 		EXPECT_EQ(phase(), StructureBlueprint::BuildPhase::Clearing);
 	}
 
@@ -568,7 +558,7 @@ namespace ecs::test {
 		assets::AssetDefinition grown = *registry.getDefinition(kTree);
 		grown.placement.scale.max = 1.5F; // a tree may stand that large, so the search for what reaches a site looks that far
 		registry.registerTestDefinition(std::move(grown));
-		placeAroundTheOrigin({});
+		placeAroundTheSite({});
 		const auto spawnTree = [&](glm::vec2 at, float radians, float scale) {
 			const EntityID tree = world->createEntity();
 			ecs::setPosition(*world, tree, kLanding + at);
@@ -698,7 +688,7 @@ namespace ecs::test {
 		remember(*world->getComponent<Memory>(stripper), bush, kBush);
 		addItem(*world->getComponent<Inventory>(stripper), "Berry", 5); // fed: he strips the bush only to clear it
 
-		ASSERT_TRUE(runUntil([&] { return !treeStands(tree); }, 3000, stripper)) << "precondition: the tree is felled first";
+		ASSERT_TRUE(runUntil([&] { return !stands(tree); }, 3000, stripper)) << "precondition: the tree is felled first";
 		auto* task = world->getComponent<Task>(stripper);
 		const auto clearing = [&] {
 			return ecs::testing::isRunning(ecs::testing::shippedEntries(), *task, "cut_marked");
@@ -728,10 +718,10 @@ namespace ecs::test {
 			return harvested && !harvesting;
 		})) << "he harvests the bush";
 		EXPECT_TRUE(sameClear) << "on the clear he set out on";
-		EXPECT_FALSE(treeStands(bush, kBush)) << "that harvest removed the bush";
+		EXPECT_FALSE(stands(bush, kBush)) << "that harvest removed the bush";
 
 		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; })) << "both are cleared";
-		EXPECT_FALSE(treeStands(tree));
+		EXPECT_FALSE(stands(tree));
 	}
 
 	// A footprint over a chunk whose flora isn't placed yet is not known to be clear: the site waits in
@@ -743,12 +733,16 @@ namespace ecs::test {
 		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }, 300));
 	}
 
-	// The same just west of the seam on a sheet that wraps: the footprint's chunk is held, and checked, in the last column.
-	TEST_F(FootprintClearingTest, SiteJustWestOfTheSeamClearsOnceItsChunkIsPlaced) {
-		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
-		reshapeSite({{-12000, 4000}, {-4000, 4000}, {-4000, 12000}, {-12000, 12000}});
-		placeBareChunk({-8.0F, 8.0F});
-		ASSERT_EQ(fromLanding(-8.0F, 8.0F).chunk(), world::test::chunkAt(world::test::kSmallSheetColumns - 1, 0));
+	// The same for a site across the border of two chunks.
+	TEST_F(FootprintClearingTest, SiteAcrossTwoChunksClearsOnceBothArePlaced) {
+		std::int64_t west = 0;
+		while (fromLanding(static_cast<double>(west - 2), 8.0).chunk() == fromLanding(static_cast<double>(west + 2), 8.0).chunk()) {
+			ASSERT_GT(west -= 2, -1000) << "no border to the west";
+		}
+		const std::int64_t middle = west * 1000;
+		reshapeSite({{middle - 4000, 4000}, {middle + 4000, 4000}, {middle + 4000, 12000}, {middle - 4000, 12000}});
+		EXPECT_FALSE(runUntil([&] { return phase() != StructureBlueprint::BuildPhase::Clearing; }, 300));
+		placeBareChunk({static_cast<float>(west), 8.0F});
 		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }, 300));
 	}
 
@@ -781,7 +775,7 @@ namespace ecs::test {
 
 		createColonist({1.0F, 1.0F}, {late});
 		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::UnderConstruction; })) << "cut, and building starts";
-		EXPECT_FALSE(treeStands(late));
+		EXPECT_FALSE(stands(late));
 		EXPECT_EQ(marks->registry().regionMarkCount(site), 0U);
 	}
 
@@ -862,7 +856,7 @@ namespace ecs::test {
 		plantTrees(trees);
 		createColonist({1.0F, 1.0F}, trees);
 
-		ASSERT_TRUE(runUntil([&] { return !treeStands(trees[0]); })) << "the tree is felled";
+		ASSERT_TRUE(runUntil([&] { return !stands(trees[0]); })) << "the tree is felled";
 		ASSERT_EQ(drops.size(), 1U) << "six of the twenty wood do not fit the arms";
 		const glm::vec2 at = drops.front();
 		EXPECT_TRUE(at.x < 0.0F || at.x > 8.0F || at.y < 0.0F || at.y > 8.0F) << "dropped at (" << at.x << ", " << at.y << ")";
@@ -873,16 +867,16 @@ namespace ecs::test {
 	// enters construction it is dropped again just outside.
 	TEST_F(FootprintClearingTest, APileOnTheFootprintIsMovedOffWhenBuildingStarts) {
 		struct Drop {
-			glm::vec2 at;
-			uint32_t  quantity;
-			glm::vec2 fallback;
+			glm::vec2		  at;
+			uint32_t		  quantity;
+			world::WorldPoint fallback;
 		};
 		std::vector<Drop> drops;
 		construction->setDropResourceCallback(countedDrops([&](const std::string&, world::WorldPoint at, uint32_t quantity, world::WorldPoint fallback) {
 				const glm::vec2 landed = world::offset(kLanding, at);
 				const float		x = landed.x;
 				const float		y = landed.y;
-			drops.push_back({{x, y}, quantity, world::offset(kLanding, fallback)});
+			drops.push_back({{x, y}, quantity, fallback});
 		}));
 		placeBareChunk({4.0F, 4.0F});
 		const EntityID pile = world->createEntity();
@@ -896,7 +890,7 @@ namespace ecs::test {
 		ASSERT_EQ(drops.size(), 1U);
 		EXPECT_EQ(drops.front().quantity, 7U);
 		EXPECT_GT(drops.front().at.x, 8.0F) << "out past the nearest edge";
-		EXPECT_EQ(drops.front().fallback, glm::vec2(5.0F, 4.0F)) << "with no ground past the edge, the search restarts from the old spot";
+		EXPECT_EQ(drops.front().fallback, fromLanding(5.0F, 4.0F)) << "with no ground past the edge, the search restarts from the old spot";
 	}
 
 	// An item that is its own thing is the same one after its pile is moved, and still its owner's.
@@ -948,21 +942,13 @@ namespace ecs::test {
 		const glm::vec2				 tuft{3.0F, 3.0F};
 		const glm::vec2				 berry{5.0F, 4.0F};
 		const glm::vec2				 outside{9.0F, 3.0F};
-		const world::ChunkCoordinate coord = fromLanding(4.0F, 4.0F).chunk();
-		assets::AsyncChunkPlacementResult chunk{};
-		chunk.coord = coord;
-		chunk.spatialIndex.insert({.defName = kGrass, .offset = assets::ChunkOffset::of(kLanding + tuft)});
-		chunk.spatialIndex.insert({.defName = "Berry", .offset = assets::ChunkOffset::of(kLanding + berry)});
-		chunk.spatialIndex.insert({.defName = kGrass, .offset = assets::ChunkOffset::of(kLanding + outside)});
-		executor.storeChunkResult(std::move(chunk));
-		markChunkPlaced(coord);
+		placeAroundTheSite({placed(kGrass, tuft), placed("Berry", berry), placed(kGrass, outside)});
 		world->getComponent<StructureBlueprint>(site)->delivered = {{"Wood", 10}};
 
 		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::UnderConstruction; }, 300)) << "grass does not block the site";
-		const assets::SpatialIndex* index = executor.getChunkIndex(coord);
-		EXPECT_FALSE(index->contains(world::WorldGrid::active().metersFromCorner(coord, kLanding + tuft), kGrass)) << "no grass is built over";
-		EXPECT_FALSE(index->contains(world::WorldGrid::active().metersFromCorner(coord, kLanding + berry), "Berry"));
-		EXPECT_TRUE(index->contains(world::WorldGrid::active().metersFromCorner(coord, kLanding + outside), kGrass)) << "grass beside the site still grows";
+		EXPECT_FALSE(stands(tuft, kGrass)) << "no grass is built over";
+		EXPECT_FALSE(stands(berry, "Berry"));
+		EXPECT_TRUE(stands(outside, kGrass)) << "grass beside the site still grows";
 		ASSERT_EQ(drops.size(), 1U) << "the berry is dropped again, not lost";
 		EXPECT_GT(drops.front().x, 8.0F) << "out past the nearest edge";
 	}
@@ -975,7 +961,7 @@ namespace ecs::test {
 
 		ASSERT_TRUE(construction->forceCompleteBlueprint(site));
 		runUntil([] { return false; }, 60);
-		EXPECT_FALSE(treeStands(tree));
+		EXPECT_FALSE(stands(tree));
 	}
 
 	// The footprint is the foundation's ring, not its bounding box. A tree in an L's notch neither holds
@@ -994,8 +980,8 @@ namespace ecs::test {
 		createColonist({1.0F, 1.0F}, {floor, notch});
 
 		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; })) << "the notch's tree does not hold the site";
-		EXPECT_FALSE(treeStands(floor));
-		EXPECT_TRUE(treeStands(notch)) << "nothing is built in the notch, so its tree is left";
+		EXPECT_FALSE(stands(floor));
+		EXPECT_TRUE(stands(notch)) << "nothing is built in the notch, so its tree is left";
 		ASSERT_EQ(drops.size(), 1U) << "six of the twenty wood do not fit the arms";
 		EXPECT_FALSE(onRing(lShapedRing(), drops.front())) << "dropped at (" << drops.front().x << ", " << drops.front().y << ")";
 		const glm::vec2 drop = drops.front();
@@ -1018,15 +1004,7 @@ namespace ecs::test {
 		const glm::vec2				 notchTuft{6.0F, 6.0F};
 		const glm::vec2				 floorStone{6.0F, 3.0F};
 		const glm::vec2				 notchStone{7.0F, 5.0F};
-		const world::ChunkCoordinate coord = fromLanding(4.0F, 4.0F).chunk();
-		assets::AsyncChunkPlacementResult chunk{};
-		chunk.coord = coord;
-		chunk.spatialIndex.insert({.defName = kGrass, .offset = assets::ChunkOffset::of(kLanding + floorTuft)});
-		chunk.spatialIndex.insert({.defName = kGrass, .offset = assets::ChunkOffset::of(kLanding + notchTuft)});
-		chunk.spatialIndex.insert({.defName = "Berry", .offset = assets::ChunkOffset::of(kLanding + floorStone)});
-		chunk.spatialIndex.insert({.defName = "Berry", .offset = assets::ChunkOffset::of(kLanding + notchStone)});
-		executor.storeChunkResult(std::move(chunk));
-		markChunkPlaced(coord);
+		placeAroundTheSite({placed(kGrass, floorTuft), placed(kGrass, notchTuft), placed("Berry", floorStone), placed("Berry", notchStone)});
 
 		const auto pileAt = [&](glm::vec2 at) {
 			const EntityID pile = world->createEntity();
@@ -1040,11 +1018,10 @@ namespace ecs::test {
 		world->getComponent<StructureBlueprint>(site)->delivered = {{"Wood", 10}};
 
 		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::UnderConstruction; }, 300));
-		const assets::SpatialIndex* index = executor.getChunkIndex(coord);
-		EXPECT_FALSE(index->contains(world::WorldGrid::active().metersFromCorner(coord, kLanding + floorTuft), kGrass));
-		EXPECT_TRUE(index->contains(world::WorldGrid::active().metersFromCorner(coord, kLanding + notchTuft), kGrass)) << "grass in the notch still grows";
-		EXPECT_FALSE(index->contains(world::WorldGrid::active().metersFromCorner(coord, kLanding + floorStone), "Berry"));
-		EXPECT_TRUE(index->contains(world::WorldGrid::active().metersFromCorner(coord, kLanding + notchStone), "Berry")) << "a stone in the notch is not carried off";
+		EXPECT_FALSE(stands(floorTuft, kGrass));
+		EXPECT_TRUE(stands(notchTuft, kGrass)) << "grass in the notch still grows";
+		EXPECT_FALSE(stands(floorStone, "Berry"));
+		EXPECT_TRUE(stands(notchStone, "Berry")) << "a stone in the notch is not carried off";
 		EXPECT_FALSE(world->isAlive(floorPile));
 		EXPECT_TRUE(world->isAlive(notchPile)) << "a pile in the notch is not moved";
 		ASSERT_EQ(drops.size(), 2U) << "the floor's stone and pile";
@@ -1111,10 +1088,11 @@ namespace ecs::test {
 		EXPECT_FALSE(onRing(lShapedRing(), at(bound))) << "at (" << at(bound).x << ", " << at(bound).y << ")";
 		EXPECT_EQ(world->getComponent<Packaged>(bound)->targetPosition, std::optional<world::WorldPoint>(kLanding + awayTarget)) << "its placement still stands";
 		EXPECT_EQ(asked.size(), 2U) << "the set-down rule is asked once for each item moved";
-		EXPECT_EQ(at(inNotch), glm::vec2(6.0F, 6.0F));
-		EXPECT_EQ(at(carried), glm::vec2(2.0F, 2.0F));
-		EXPECT_EQ(at(placedHere), glm::vec2(6.0F, 2.0F));
-		EXPECT_EQ(at(fetched), glm::vec2(3.0F, 1.0F));
+		const auto standsAt = [&](EntityID item) { return world->getComponent<ecs::Location>(item)->point; };
+		EXPECT_EQ(standsAt(inNotch), fromLanding(6.0F, 6.0F));
+		EXPECT_EQ(standsAt(carried), fromLanding(2.0F, 2.0F));
+		EXPECT_EQ(standsAt(placedHere), fromLanding(6.0F, 2.0F));
+		EXPECT_EQ(standsAt(fetched), fromLanding(3.0F, 1.0F));
 	}
 
 	// A packaged storage container with goods in it, set down off the site as building starts, is listed where it now
@@ -1143,21 +1121,21 @@ namespace ecs::test {
 		const auto	   storageMask = static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Storage));
 		world->getComponent<Memory>(colonist)->rememberWorldEntity(kLanding + from, containerId, storageMask);
 		world->getComponent<Memory>(colonist)->rememberWorldEntity(kLanding + to, containerId, storageMask);
-		const auto listedAt = [&]() -> std::optional<glm::vec2> {
+		const auto listedAt = [&]() -> std::optional<world::WorldPoint> {
 			uint64_t stamp = 0;
 			for (const queries::KnownStorageContainer& known : world->getSystem<AIDecisionSystem>().storageContainers(stamp)) {
 				if (known.storageContainer == container) {
-					return world::offset(kLanding, known.position);
+					return known.position;
 				}
 			}
 			return std::nullopt;
 		};
-		ASSERT_EQ(listedAt(), from);
+		ASSERT_EQ(listedAt(), kLanding + from);
 		world->getComponent<StructureBlueprint>(site)->delivered = {{"Wood", 10}};
 
 		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::UnderConstruction; }, 300));
-		ASSERT_EQ(world::offset(kLanding, world->getComponent<ecs::Location>(container)->point), to);
-		EXPECT_EQ(listedAt(), to);
+		ASSERT_EQ(world->getComponent<ecs::Location>(container)->point, kLanding + to);
+		EXPECT_EQ(listedAt(), kLanding + to);
 	}
 
 	// The site's marks rank by the whole trip, to the tree and on to the site, so the one by the site's middle goes before
@@ -1168,9 +1146,9 @@ namespace ecs::test {
 		plantTrees({corner, middle});
 		createColonist({-6.0F, 1.0F}, {corner, middle});
 
-		ASSERT_TRUE(runUntil([&] { return !treeStands(corner) || !treeStands(middle); }));
-		EXPECT_FALSE(treeStands(middle)) << "the tree by the site's middle is cleared first";
-		EXPECT_TRUE(treeStands(corner));
+		ASSERT_TRUE(runUntil([&] { return !stands(corner) || !stands(middle); }));
+		EXPECT_FALSE(stands(middle)) << "the tree by the site's middle is cleared first";
+		EXPECT_TRUE(stands(corner));
 	}
 
 	// The cut a site's mark asks for needs the tool its tree names: without it the colonist is offered no clear of it, and
@@ -1194,14 +1172,14 @@ namespace ecs::test {
 		const EntityID colonist = createColonist({1.0F, 1.0F}, {tree});
 
 		runUntil([] { return false; }, 120);
-		EXPECT_TRUE(treeStands(tree)) << "cut without an axe";
+		EXPECT_TRUE(stands(tree)) << "cut without an axe";
 		const auto& options = world->getComponent<DecisionTrace>(colonist)->options;
 		EXPECT_TRUE(std::ranges::none_of(options, [](const EvaluatedOption& option) {
 			return option.chainGoalId != 0 && isSiteMarkGoal(GoalTaskRegistry::Get().getGoal(option.chainGoalId));
 		})) << "a row stands for a clear he cannot make";
 
 		addItem(*world, *world->getComponent<Inventory>(colonist), "Axe_ClearTest", 1);
-		EXPECT_TRUE(runUntil([&] { return !treeStands(tree); })) << "the axe in his pack lets him clear it";
+		EXPECT_TRUE(runUntil([&] { return !stands(tree); })) << "the axe in his pack lets him clear it";
 	}
 
 	// The clear reads as the tree it cuts in the decision, the task, and the task list's action line, and the card as its
@@ -1235,7 +1213,7 @@ namespace ecs::test {
 			(std::vector<std::string>{"Clearing Clear Test Tree from build site", "Clearing Clear Test Tree from build site (reserved by another colonist)"})
 		);
 		EXPECT_TRUE(clearing(second));
-		EXPECT_EQ(world::offset(kLanding, world->getComponent<Task>(second)->chain.source.position), farTree);
+		EXPECT_LE(world::distanceMeters(kLanding + farTree, world->getComponent<Task>(second)->chain.source.position), kPlaceRoundingMeters);
 	}
 
 	// The one tree he knows, held by another, reads as its mark's one row, Reserved, naming the holder.
@@ -1262,7 +1240,7 @@ namespace ecs::test {
 		reshapeSite({{0, 0}, {4000, 0}, {4000, 8000}, {0, 8000}});
 		EXPECT_TRUE(runUntil([&] { return !clearing(colonist); }, 120, colonist)) << "kept walking to a tree off the site";
 		EXPECT_EQ(siteMark(tree), nullptr);
-		EXPECT_TRUE(treeStands(tree));
+		EXPECT_TRUE(stands(tree));
 	}
 
 	// A clearer on his way to a tree he comes to know is gone (cut by another, or seen gone) lets the clear go at once: a
@@ -1289,7 +1267,7 @@ namespace ecs::test {
 		EXPECT_EQ(marks->registry().regionMarkCount(site), 0U);
 		EXPECT_EQ(siteMark(tree), nullptr) << "the region going away drops its marks";
 		EXPECT_EQ(siteMarkGoals(), 0U);
-		EXPECT_TRUE(treeStands(tree));
+		EXPECT_TRUE(stands(tree));
 	}
 
 	// An order to demolish a site nothing was built on yet removes it (ConstructionSystem::decideDeconstruct, with no work
@@ -1304,7 +1282,7 @@ namespace ecs::test {
 		EXPECT_TRUE(runUntil([&] { return !clearing(colonist); }, 120, colonist)) << "kept walking to a site ordered demolished";
 		EXPECT_TRUE(marks->registry().empty());
 		EXPECT_TRUE(GoalTaskRegistry::Get().getGoalsOfType(GoalType::Marked).empty());
-		EXPECT_TRUE(treeStands(tree));
+		EXPECT_TRUE(stands(tree));
 	}
 
 	// A colonist carrying an armful of Wood to a storage container that still wants it finishes the delivery before he
@@ -1348,8 +1326,8 @@ namespace ecs::test {
 		);
 		EXPECT_TRUE(kept) << "dropped the armful for the clear";
 		ASSERT_TRUE(runUntil([&] { return world->getComponent<Inventory>(container)->getQuantity("Wood") > 0; })) << "delivered";
-		EXPECT_TRUE(treeStands(tree)) << "cleared before the delivery";
-		EXPECT_TRUE(runUntil([&] { return !treeStands(tree); })) << "the clear follows the delivery";
+		EXPECT_TRUE(stands(tree)) << "cleared before the delivery";
+		EXPECT_TRUE(runUntil([&] { return !stands(tree); })) << "the clear follows the delivery";
 	}
 
 	// A long diagonal strip's bounding box is many times its area: only what stands on the strip is cleared.
@@ -1361,8 +1339,8 @@ namespace ecs::test {
 		createColonist({1.0F, 1.0F}, {onStrip, offStrip});
 
 		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }));
-		EXPECT_FALSE(treeStands(onStrip));
-		EXPECT_TRUE(treeStands(offStrip)) << "inside the strip's bounding box but off the strip";
+		EXPECT_FALSE(stands(onStrip));
+		EXPECT_TRUE(stands(offStrip)) << "inside the strip's bounding box but off the strip";
 	}
 
 } // namespace ecs::test

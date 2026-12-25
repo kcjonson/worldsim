@@ -1,14 +1,14 @@
-// The translation gate for construction (docs/technical/world-coordinates.md section 10, section 13 step 12): one
-// build, shifted by whole chunks near and far (to 10,000 km) on the Earth-sized main sheet and across the small wrapping sheet's seam,
-// gives the same stored points and the same derived geometry, each read in the frame the game reads it in (its
-// structure's, the validator's at the chain's first point, the snap's at the pointer) and compared in a frame at the
-// shifted origin. Two turned foundations meet at a seam, one walled whole and split by a partition with a door in it,
-// the other walled on the three sides away from the seam, its wall ends closing against its neighbour's seam wall; a
+// The place gate for construction (docs/technical/world-coordinates.md section 10): one build, at places all round the
+// planet and on the smallest one, drawn in its building's frame as the tools draw it, stores the same numbers and gives
+// the same derived geometry to the millimetre. What a task reads through places is the same within their rounding.
+// Two turned foundations meet at a seam, one walled whole and split by a partition with a door in it, the other walled
+// on the three sides away from the seam, its wall ends closing against its neighbour's seam wall; a
 // cut takes a corner off the second, and an extension is merged onto the first. The task side reads it too: each floor's
 // and the cut's footprint, the floors' builder spots, and every wall's sides and whom it shuts in. Two such builds far
-// apart in one store are two structures, each its own frame, and each reads as the build alone does.
+// apart in one store are two structures, each in its own frame, and each reads as the build alone does.
 
 #include "BuilderSpots.h"
+#include "ConstructionPoints.test.h"
 #include "ConstructionWorld.h"
 #include "FloorShape.h"
 #include "ConstructionValidator.h"
@@ -31,9 +31,13 @@
 #include <world/coordinates/WorldPoint.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
+#include <ecs/PlaceRounding.test.h>
+
 #include <core/Vec2i64.h>
+#include <globe/StructureJoin.h>
 #include <polygon/Polygon.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -62,9 +66,10 @@ namespace construction {
 			};
 		}
 
-		// Everything the build stores and derives, in the frame at its origin, as integers.
+		// Everything the build stores and derives, in the frame at its origin.
 		struct Trace {
-			std::vector<std::int64_t> values;
+			std::vector<std::int64_t> values; // the same at every place
+			std::vector<double>		  near;	  // read through places: metres, the same within their rounding
 			std::size_t				  seamClosures = 0;
 			std::size_t				  rooms = 0;
 			std::size_t				  builderSpots = 0;
@@ -73,17 +78,12 @@ namespace construction {
 
 			void add(std::int64_t value) { values.push_back(value); }
 			void addFlag(bool value) { add(static_cast<std::int64_t>(value)); }
-			// A point to the nanometre, measured from `frame`'s origin: what a task holds is not on the millimetre lattice.
-			void add(const world::Frame& frame, const world::WorldPoint& point) {
-				const glm::dvec2 meters = world::offsetExact(frame.point(Vec2i64{0, 0}), point);
-				add(std::llround(meters.x * 1.0e9));
-				add(std::llround(meters.y * 1.0e9));
+			void addNear(double meters) { near.push_back(meters); }
+			void addNear(const glm::vec2& meters) {
+				addNear(static_cast<double>(meters.x));
+				addNear(static_cast<double>(meters.y));
 			}
-			// A direction to the micro-unit.
-			void add(const glm::vec2& direction) {
-				add(std::llround(static_cast<double>(direction.x) * 1.0e6));
-				add(std::llround(static_cast<double>(direction.y) * 1.0e6));
-			}
+			void addNear(const world::Frame& frame, const world::WorldPoint& point) { addNear(frame.meters(point)); }
 			void add(const Vec2i64& point) {
 				add(point.x);
 				add(point.y);
@@ -95,6 +95,19 @@ namespace construction {
 				}
 			}
 		};
+
+		void expectSame(const Trace& there, const Trace& here) {
+			ASSERT_EQ(there.values.size(), here.values.size());
+			for (std::size_t index = 0; index < here.values.size(); ++index) {
+				EXPECT_EQ(there.values[index], here.values[index]) << "value " << index << " of " << here.values.size();
+			}
+			ASSERT_EQ(there.near.size(), here.near.size());
+			// Each of the two readings is off by the rounding, and they can be off opposite ways.
+			const double allowed = 2.0 * static_cast<double>(ecs::test::kPlaceRoundingMeters);
+			for (std::size_t index = 0; index < here.near.size(); ++index) {
+				EXPECT_NEAR(there.near[index], here.near[index], allowed) << "reading " << index << " of " << here.near.size();
+			}
+		}
 
 		// One build's pieces, by id, so a trace names them by their place in the build whatever ids the store gave.
 		struct Build {
@@ -121,19 +134,18 @@ namespace construction {
 				return static_cast<double>(assets::ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard")->halfThicknessMm + 2);
 			}
 
-			// The two floors, their walls, and the door, built at `originChunk`'s corner.
-			static Build build(ConstructionWorld& store, world::ChunkCoordinate originChunk) {
+			// The two floors, their walls, and the door, built at `origin`.
+			static Build build(ConstructionWorld& store, const world::WorldPoint& origin) {
 				Build built;
-				built.frame = world::Frame::at(world::test::origin(originChunk));
+				built.frame = world::Frame::at(origin);
 				const world::Frame& frame = built.frame;
 				const auto			point = [&frame](const Vec2i64& millimeters) { return frame.point(millimeters); };
 
-				// Two squares meeting at a seam, the west one astride the origin, so the build is astride the seam
-				// meridian when the origin is at chunk column 0.
+				// Two squares meeting at a seam, one each side of the origin.
 				const Ring		   westFloor{turned(-kSide, 0), turned(0, 0), turned(0, kSide), turned(-kSide, kSide)};
 				const Ring		   eastFloor{turned(0, 0), turned(kSide, 0), turned(kSide, kSide), turned(0, kSide)};
-				const CommitResult west = store.commitFoundation(frame.ring(westFloor), "Wood");
-				const CommitResult east = store.commitFoundation(frame.ring(eastFloor), "Wood");
+				const CommitResult west = store.commitFoundation(frame, westFloor, "Wood");
+				const CommitResult east = store.commitFoundation(frame, eastFloor, "Wood");
 				built.statuses.push_back(static_cast<std::int64_t>(west.status));
 				built.statuses.push_back(static_cast<std::int64_t>(east.status));
 				built.west = west.id;
@@ -143,9 +155,8 @@ namespace construction {
 
 				const auto&	 registry = assets::ConstructionRegistry::Get();
 				const double in = inset();
-			
 				const auto	 wall = [&](const Vec2i64& from, const Vec2i64& to, FoundationId host) {
-					  const SegmentCommitResult result = store.commitSegment(point(from), point(to), "Wood", "Standard", host, store.version());
+					  const SegmentCommitResult result = store.commitSegment(frame, from, to, "Wood", "Standard", host, store.version());
 					  built.statuses.push_back(static_cast<std::int64_t>(result.status));
 				};
 				// The west square walled whole, the east on the three sides away from the seam, whose ends close
@@ -160,7 +171,7 @@ namespace construction {
 				// A partition across the west room, splitting its south and north walls.
 				wall(turned(-kSide * 0.5, in), turned(-kSide * 0.5, kSide - in), west.id);
 				for (const WallSegment& segment : store.segments()) {
-					if (frame.reaches(store.getVertex(segment.v0)->point)) {
+					if (segment.structure == store.get(west.id)->structure) {
 						store.setSegmentState(segment.id, FoundationState::Built);
 					}
 				}
@@ -172,46 +183,46 @@ namespace construction {
 				return built;
 			}
 
-			// A cut across the east floor's north-east corner, judged as the tools judge it, in a frame at the chain's
-			// first point, and committed as the removal it places on the built floor.
+			// A cut across the east floor's north-east corner, judged as the tools judge it, in its building's
+			// frame, and committed as the removal it places on the built floor.
 			static void cut(ConstructionWorld& store, Build& built, Trace& trace) {
 				const world::Frame&	  frame = built.frame;
-				const world::PointRing chain = frame.ring(Ring{turned(kSide * 0.75, 0), turned(kSide * 0.75, kSide * 0.25), turned(kSide, kSide * 0.25)});
-				const world::Frame	  judged = world::Frame::at(chain.front());
-				const ConstructionValidator validator(assets::ConstructionRegistry::Get().constraints(), store, judged);
-				const FoundationModifyResult result = validator.validateModify(built.east, judged.millimeters(chain), true, nullptr);
+				const Ring			  chain{turned(kSide * 0.75, 0), turned(kSide * 0.75, kSide * 0.25), turned(kSide, kSide * 0.25)};
+				ASSERT_EQ(store.frameAt(frame.point(chain.front())), frame) << "the frame a tool works in there";
+				const ConstructionValidator validator(assets::ConstructionRegistry::Get().constraints(), store, frame);
+				const FoundationModifyResult result = validator.validateModify(built.east, chain, true, nullptr);
 				trace.add(static_cast<std::int64_t>(result.validation.code));
 				EXPECT_TRUE(result.ok()) << validationReason(result.validation.code);
-				trace.add(frame.millimeters(judged.ring(result.piece)));
-				trace.add(frame.millimeters(judged.ring(result.outline)));
+				trace.add(result.piece);
+				trace.add(result.outline);
 				trace.add(static_cast<std::int64_t>(result.takenWalls.size()));
-				const RemovalCommitResult removal = store.commitRemoval(built.east, judged.ring(result.piece), judged.ring(result.outline));
+				const RemovalCommitResult removal = store.commitRemoval(built.east, frame, result.piece, result.outline);
 				trace.add(static_cast<std::int64_t>(removal.status));
 				EXPECT_TRUE(removal.ok());
 
 				// An extension onto the west floor's north side, which commitExtension merges with the floor
-				// (unionOfTouching) in the extension's frame.
+				// (unionOfTouching).
 				const CommitResult extension = store.commitExtension(
-					built.west, frame.ring(Ring{turned(-kSide, 0), turned(-kSide, -kSide * 0.5), turned(-kSide * 0.5, -kSide * 0.5), turned(-kSide * 0.5, 0)})
+					built.west, frame, Ring{turned(-kSide, 0), turned(-kSide, -kSide * 0.5), turned(-kSide * 0.5, -kSide * 0.5), turned(-kSide * 0.5, 0)}
 				);
 				trace.add(static_cast<std::int64_t>(extension.status));
 				EXPECT_TRUE(extension.ok()) << static_cast<int>(extension.status);
 
 				// A wall point and a floor ring judged by the same validator.
 				const assets::ThicknessPreset& thickness = *assets::ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard");
-				const Vec2i64 wallStart = judged.millimeters(frame.point(turned(-kSide * 0.25, inset())));
-				const Vec2i64 wallEnd = judged.millimeters(frame.point(turned(-kSide * 0.25, kSide * 0.5)));
+				const Vec2i64 wallStart = turned(-kSide * 0.25, inset());
+				const Vec2i64 wallEnd = turned(-kSide * 0.25, kSide * 0.5);
 				trace.add(static_cast<std::int64_t>(validator.validateWallPoint({wallStart}, wallEnd, thickness, built.west).code));
-				trace.add(static_cast<std::int64_t>(validator.validateRing(judged.millimeters(frame.ring(Ring{turned(-kSide * 0.5, kSide * 0.5), turned(kSide * 2, kSide * 0.5), turned(kSide * 2, kSide * 2), turned(-kSide * 0.5, kSide * 2)})), "Wood").code));
+				trace.add(static_cast<std::int64_t>(validator.validateRing(Ring{turned(-kSide * 0.5, kSide * 0.5), turned(kSide * 2, kSide * 0.5), turned(kSide * 2, kSide * 2), turned(-kSide * 0.5, kSide * 2)}, "Wood").code));
 			}
 
 			// Everything one build stores and derives, read where the game reads it and traced in its own frame's
 			// millimetres. Pieces out of its frame's reach are another build's.
 			static Trace trace(const ConstructionWorld& store, const Build& built, Trace trace) {
 				const world::Frame& frame = built.frame;
-				const auto			mine = [&frame](const world::WorldPoint& point) { return frame.reaches(point); };
-				const auto			here = [&frame](const world::Frame& from, const Vec2i64& millimeters) { return frame.millimeters(from.point(millimeters)); };
-				const auto			hereRing = [&frame](const world::Frame& from, const Ring& millimeters) { return frame.millimeters(from.ring(millimeters)); };
+				const auto			mine = [&frame](const world::WorldPoint& point) {
+					 return world::distanceMeters(frame.origin(), point) < geometry::globe::kStructureReachMeters;
+				};
 
 				for (const std::int64_t status : built.statuses) {
 					trace.add(status);
@@ -219,27 +230,26 @@ namespace construction {
 				// What it stores.
 				for (const Vertex& vertex : store.vertices()) {
 					if (mine(vertex.point)) {
-						trace.add(frame.millimeters(vertex.point));
+						trace.add(vertex.millimeters);
 					}
 				}
 				for (const WallSegment& segment : store.segments()) {
 					if (mine(store.getVertex(segment.v0)->point)) {
-						const std::optional<WallInFrame> wall = inFrame(frame, store, segment);
-						trace.add(wall->lineStart);
-						trace.add(wall->lineEnd);
+						trace.add(segment.lineStart);
+						trace.add(segment.lineEnd);
 						trace.add(built.foundationIndex(segment.hostFoundation));
 					}
 				}
 				for (const Foundation& foundation : store.foundations()) {
 					if (mine(foundation.ring.front())) {
-						trace.add(frame.millimeters(foundation.ring));
+						trace.add(foundation.ringMillimeters);
 					}
 				}
 				for (const FloorRemoval& removal : store.removals()) {
 					if (mine(removal.piece.front())) {
 						trace.add(built.foundationIndex(removal.target));
-						trace.add(frame.millimeters(removal.piece));
-						trace.add(frame.millimeters(removal.outline));
+						trace.add(removal.pieceMillimeters);
+						trace.add(removal.outlineMillimeters);
 						trace.add(static_cast<std::int64_t>(std::lround(store.removalAreaSquareMeters(removal.id) * 1000.0F)));
 					}
 				}
@@ -253,70 +263,72 @@ namespace construction {
 						continue;
 					}
 					++structures;
-					const world::Frame& at = structure.frame;
-					trace.add(frame.millimeters(first));
+					EXPECT_EQ(structure.frame, frame);
 					for (const WallGraphShape& shape : wallGraphShapes(store, structure, 0.2)) {
 						for (const geometry::OutlineEdge& edge : shape.footprint) {
-							trace.add(here(at, edge.from));
-							trace.add(here(at, edge.to));
+							trace.add(edge.from);
+							trace.add(edge.to);
 						}
 						for (const std::int64_t taper : shape.taperMm) {
 							trace.add(taper);
 						}
-						trace.add(here(at, shape.origin));
-						EXPECT_EQ(at.point(shape.origin), shape.originPoint);
+						trace.add(shape.origin);
+						EXPECT_EQ(frame.point(shape.origin), shape.originPoint);
 					}
 					const std::vector<SeamClosure> closures = seamClosures(store, structure, SeamWalls::Built);
 					trace.seamClosures += closures.size();
 					for (const SeamClosure& closure : closures) {
-						trace.add(hereRing(at, closure.fill));
+						trace.add(closure.fill);
 					}
 					const std::vector<RoomFace> rooms = detectRooms(store, structure, closures, kInvalidSegment);
 					trace.rooms += rooms.size();
 					for (const RoomFace& room : rooms) {
-						EXPECT_EQ(room.frame, at);
-						trace.add(hereRing(room.frame, room.ring));
-						trace.add(here(room.frame, room.representativePoint));
+						EXPECT_EQ(room.frame, frame);
+						trace.add(room.ring);
+						trace.add(room.representativePoint);
 					}
 					for (const FloorGroup& group : floorGroups(store, structure, 300)) {
 						for (const FloorMember& member : group.members) {
-							trace.add(hereRing(at, member.ring));
+							trace.add(member.ring);
 							trace.add(member.floorDirection);
 						}
-						trace.add(here(at, group.origin));
+						trace.add(group.origin);
 					}
 					std::vector<geometry::nav::NavInputPolygon> polygons;
 					std::vector<geometry::nav::DoorPortal>		portals;
 					nav::extractWalls(store, structure, registry, polygons, portals);
 					nav::appendSeamClosures(store, structure, polygons);
 					for (const geometry::nav::NavInputPolygon& polygon : polygons) {
-						trace.add(hereRing(at, polygon.ring));
+						trace.add(polygon.ring);
 					}
 					for (const geometry::nav::DoorPortal& portal : portals) {
-						trace.add(here(at, portal.a));
-						trace.add(here(at, portal.b));
+						trace.add(portal.a);
+						trace.add(portal.b);
 					}
 				}
 				trace.add(static_cast<std::int64_t>(structures));
 				for (const Opening& opening : store.openings()) {
 					const StructureGroup* structure = store.structureOfWall(opening.segment);
 					if (structure != nullptr && mine(store.get(structure->foundations.front())->ring.front())) {
-						trace.add(hereRing(structure->frame, openingFootprint(store, structure->frame, opening)));
+						trace.add(openingFootprint(store, structure->frame, opening));
 					}
 				}
 
 				// What the task side reads: footprints, builder spots, and wall stands, each where its task reads it.
 				const auto& constraints = registry.constraints();
+				// None of the probes as near one edge as another, which a millimetre would decide.
 				const auto	footprint = [&](const world::PointRing& ring) {
 					 const ecs::FootprintBounds bounds{ring};
-					 trace.add(frame.millimeters(bounds.ring));
-					 trace.add(frame, bounds.frame.point(bounds.lowest));
-					 trace.add(frame, bounds.frame.point(bounds.highest));
-					 trace.add(frame, bounds.interiorPoint());
-					 for (const Vec2i64& probe : {turned(-1000, 2000), turned(kSide * 0.9, kSide * 0.1), turned(kSide * 0.5, kSide * 0.5), turned(-kSide * 0.5, kSide + 300)}) {
+					 for (const world::WorldPoint& corner : bounds.ring) {
+						 trace.addNear(frame, corner);
+					 }
+					 trace.addNear(frame, bounds.frame.point(bounds.lowest));
+					 trace.addNear(frame, bounds.frame.point(bounds.highest));
+					 trace.addNear(frame, bounds.interiorPoint());
+					 for (const Vec2i64& probe : {turned(-1000, 2000), turned(kSide * 0.9, kSide * 0.17), turned(kSide * 0.45, kSide * 0.6), turned(-kSide * 0.45, kSide + 300)}) {
 						 const world::WorldPoint at = frame.point(probe);
 						 trace.addFlag(bounds.contains(at));
-						 trace.add(frame, bounds.nearestOutside(at, 0.5F));
+						 trace.addNear(frame, bounds.nearestOutside(at, 0.5F));
 					 }
 				};
 				for (const Foundation& foundation : store.foundations()) {
@@ -327,8 +339,8 @@ namespace construction {
 					const std::vector<world::WorldPoint> spots = builderSpots(foundation.ring, 4, 0.5F);
 					trace.builderSpots += spots.size();
 					for (std::size_t index = 0; index < spots.size(); ++index) {
-						trace.add(frame, spots[index]);
-						trace.add(std::llround(static_cast<double>(builderSpotSlack(spots, index)) * 1.0e6));
+						trace.addNear(frame, spots[index]);
+						trace.addNear(static_cast<double>(builderSpotSlack(spots, index)));
 						trace.addFlag(standServesBuilderSpot(spots, index, spots[index] + glm::vec2{0.3F, -0.2F}, &foundation.ring, constraints.builderSpotMinSpacingMeters));
 					}
 					// A lone spot is judged against the outline instead.
@@ -351,11 +363,11 @@ namespace construction {
 					trace.add(static_cast<std::int64_t>(closure.stands().size()));
 					trace.oneSidedWalls += closure.stands().size() == 1 ? 1 : 0;
 					for (const WallStand& stand : closure.stands()) {
-						trace.add(frame, stand.midpoint);
-						trace.add(stand.outward);
-						trace.add(std::llround(static_cast<double>(stand.halfLengthMeters) * 1.0e6));
+						trace.addNear(frame, stand.midpoint);
+						trace.addNear(stand.outward);
+						trace.addNear(static_cast<double>(stand.halfLengthMeters));
 						for (const world::WorldPoint& point : stand.standPoints(0.3F)) {
-							trace.add(frame, point);
+							trace.addNear(frame, point);
 							trace.addFlag(stand.onSide(point));
 							trace.addFlag(stand.shutIn(point));
 							trace.addFlag(stand.serves(point, stand.standPoint(0.3F), 0.3F));
@@ -368,16 +380,15 @@ namespace construction {
 					}
 				}
 
-				// What the snap gives a pointer near the west floor's corner, in a frame at the pointer.
-				const world::WorldPoint pointer = frame.point(turned(-kSide, kSide) + Vec2i64{170, -130});
-				const world::Frame		pointed = world::Frame::at(pointer);
-				const SnapEngine		snapEngine(registry.snapping(), store, pointed);
-				const SnapResult		snapped = snapEngine.snap({}, pointed.meters(pointer), SnapInput{});
+				// What the snap gives a pointer near the west floor's corner.
+				const Vec2i64	 pointer = turned(-kSide, kSide) + Vec2i64{170, -130};
+				const SnapEngine snapEngine(registry.snapping(), store, store.frameAt(frame.point(pointer)));
+				const SnapResult snapped = snapEngine.snap({}, geometry::dequantize(pointer), SnapInput{});
 				trace.add(static_cast<std::int64_t>(snapped.kind));
-				trace.add(here(pointed, committedPoint(snapped)));
+				trace.add(committedPoint(snapped));
 
 				// What it answers at a point.
-				for (const Vec2i64& probe : {turned(-1000, 2000), turned(0, 2000), turned(-kSide * 0.5, inset()), turned(40000, 40000)}) {
+				for (const Vec2i64& probe : {turned(-1000, 2000), turned(-10, 2000), turned(10, 2000), turned(-kSide * 0.5, inset()), turned(40000, 40000)}) {
 					trace.add(built.foundationIndex(store.foundationAt(frame.point(probe))));
 					trace.add(static_cast<std::int64_t>(store.segmentAt(frame.point(probe), 200) != kInvalidSegment));
 				}
@@ -385,10 +396,10 @@ namespace construction {
 			}
 
 			// The build alone in a store of its own.
-			static Trace runScenario(world::ChunkCoordinate originChunk) {
+			static Trace runScenario(const world::WorldPoint& origin) {
 				ConstructionWorld store;
 				Trace			  traced;
-				Build			  built = build(store, originChunk);
+				Build			  built = build(store, origin);
 				cut(store, built, traced);
 				return trace(store, built, traced);
 			}
@@ -396,39 +407,30 @@ namespace construction {
 
 	} // namespace
 
-	TEST_F(ConstructionTranslationGateTest, WholeChunkShiftsGiveTheSameBuild) {
-		Trace base;
-		{
-			SCOPED_TRACE("Earth-sized main sheet, by the sheet's zero");
-			base = runScenario({world::Sheet::Main, 3, 2});
-		}
+	TEST_F(ConstructionTranslationGateTest, TheSameBuildAtEveryPlaceIsTheSame) {
+		const Trace here = runScenario(test::buildableAt(world::test::testPlace()));
 		// The build did what it is here for.
-		EXPECT_GE(base.seamClosures, 1U) << "no wall closed the seam";
-		EXPECT_EQ(base.rooms, 3U) << "the rooms didn't form";
-		EXPECT_EQ(base.builderSpots, 15U) << "each floor has its spots";
-		EXPECT_GE(base.oneSidedWalls, 1U) << "no wall closes a room";
-		EXPECT_GE(base.shutIn, 1U) << "no wall shuts anyone in";
+		EXPECT_GE(here.seamClosures, 1U) << "no wall closed the seam";
+		EXPECT_EQ(here.rooms, 3U) << "the rooms didn't form";
+		EXPECT_EQ(here.builderSpots, 15U) << "each floor has its spots";
+		EXPECT_GE(here.oneSidedWalls, 1U) << "no wall closes a room";
+		EXPECT_GE(here.shutIn, 1U) << "no wall shuts anyone in";
 
-		const auto expectSame = [&](const char* where, world::ChunkCoordinate origin) {
-			SCOPED_TRACE(where);
-			const Trace shifted = runScenario(origin);
-			EXPECT_EQ(shifted.values, base.values);
-		};
-		expectSame("Earth-sized main sheet, a few chunks over", {world::Sheet::Main, 8, -2});
-		expectSame("Earth-sized main sheet, 3,000 km east and 1,000 km north", {world::Sheet::Main, 6003, -1998});
-		expectSame("Earth-sized main sheet, just over 10,000 km east", {world::Sheet::Main, 19532, 0});
-
-		const world::WorldGrid::Scope smallSheet{world::test::smallWrappingSheet()};
-		expectSame("small wrapping sheet", {world::Sheet::Main, 5, 3});
-		expectSame("small wrapping sheet, astride the seam meridian", {world::Sheet::Main, 0, -2});
+		for (const world::test::TestPlace& place : world::test::kTestPlaces) {
+			SCOPED_TRACE(place.name);
+			expectSame(runScenario(test::buildableAt(place)), here);
+			const world::WorldGrid::Scope smallPlanet{world::test::smallPlanet()};
+			SCOPED_TRACE("on the smallest planet");
+			expectSame(runScenario(test::buildableAt(place)), here);
+		}
 	}
 
 	// Two builds far apart in one store, built in either order, are two structures, each in a frame at its own first
 	// piece, and each commits and reads as the build does alone.
 	TEST_F(ConstructionTranslationGateTest, TwoStructuresFarApartEachReadAsTheBuildAlone) {
-		const world::ChunkCoordinate landing{world::Sheet::Main, 3, 2};
-		const world::ChunkCoordinate farOut{world::Sheet::Main, 3 + 1172, 2 - 40}; // about 600 km east and 20 km north
-		const Trace					 alone = runScenario(landing);
+		const world::WorldPoint landing = test::buildableAt(world::test::testPlace());
+		const world::WorldPoint farOut = world::test::pointAt(&world::test::testPlace() == &world::test::kTestPlaces[4] ? world::test::kTestPlaces[2] : world::test::kTestPlaces[4]);
+		const Trace				alone = runScenario(landing);
 
 		for (const bool landingFirst : {true, false}) {
 			SCOPED_TRACE(landingFirst ? "landing built first" : "the far build first");
@@ -440,15 +442,15 @@ namespace construction {
 			cut(store, first, firstCut);
 			cut(store, second, secondCut);
 			ASSERT_EQ(store.structures().size(), 2U);
-			EXPECT_EQ(trace(store, first, firstCut).values, alone.values);
-			EXPECT_EQ(trace(store, second, secondCut).values, alone.values);
+			expectSame(trace(store, first, firstCut), alone);
+			expectSame(trace(store, second, secondCut), alone);
 		}
 	}
 
 	// A structure holds what is within its reach of its frame's origin. A piece near it and past that is a structure of
 	// its own, and one no frame at its own corner could hold is refused.
 	TEST_F(ConstructionTranslationGateTest, APiecePastAStructuresReachIsAnother) {
-		const world::Frame frame = world::Frame::at(world::test::origin({world::Sheet::Main, 3, 2}));
+		const world::Frame frame = world::Frame::at(world::test::origin());
 		const auto		   at = [&frame](std::int64_t eastMillimeters) { return frame.point(Vec2i64{eastMillimeters, 0}); };
 		const std::int64_t reach = 2'000'000;
 		const auto		   wall = [&](ConstructionWorld& store, std::int64_t from, std::int64_t to) {
@@ -468,7 +470,7 @@ namespace construction {
 	// A structure keeps its frame and its numbers whatever is built near it later, the oldest of those that come to touch
 	// the same, and goes when its last piece does.
 	TEST_F(ConstructionTranslationGateTest, AStructureKeepsItsFrameForItsWholeLife) {
-		const world::Frame frame = world::Frame::at(world::test::origin({world::Sheet::Main, 3, 2}));
+		const world::Frame frame = world::Frame::at(world::test::origin());
 		const auto		   square = [](std::int64_t west, std::int64_t side) {
 			return Ring{{west, 0}, {west + side, 0}, {west + side, side}, {west, side}};
 		};
@@ -485,7 +487,12 @@ namespace construction {
 		EXPECT_EQ(store.get(between)->ringMillimeters, (Ring{{10'000, 0}, {700'000, 0}, {700'000, 10'000}, {10'000, 10'000}}));
 		ASSERT_EQ(store.structures().size(), 1U) << "two begun apart become one when they touch";
 		EXPECT_EQ(store.get(west)->ringMillimeters, westNumbers);
-		EXPECT_EQ(store.get(east)->ringMillimeters, square(700'000, 10'000));
+		const Ring& eastNumbers = store.get(east)->ringMillimeters;
+		ASSERT_EQ(eastNumbers.size(), 4U);
+		for (std::size_t corner = 0; corner < 4; ++corner) {
+			const Vec2i64 off = eastNumbers[corner] - square(700'000, 10'000)[corner];
+			EXPECT_LE(std::max(std::abs(off.x), std::abs(off.y)), ecs::test::kPlaceRoundingMillimeters);
+		}
 		EXPECT_EQ(store.frameAt(frame.point(Vec2i64{705'000, 5'000})), frame) << "over the east floor";
 
 		ASSERT_TRUE(store.removeFoundation(west));

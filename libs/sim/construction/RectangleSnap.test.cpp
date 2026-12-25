@@ -20,7 +20,7 @@ namespace {
 	constexpr float kTolerance = 1e-5F;
 
 	void addFoundation(ConstructionWorld& world, const std::vector<Vec2>& ring) {
-		ASSERT_TRUE(world.commitFoundation(construction::test::pointsAtMeters(ring), "Wood").ok());
+		ASSERT_TRUE(world.commitFoundation(construction::test::landingFrame(), construction::test::millimetersAt(ring), "Wood").ok());
 	}
 
 	// The oracle's single 4 x 3 building.

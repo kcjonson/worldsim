@@ -105,8 +105,8 @@ namespace {
 			while (slide != 0.0 && overlap(rightRing(apart))) {
 				apart += 0.5;
 			}
-			const CommitResult left = world.commitFoundation(construction::test::points(leftRing), "Wood");
-			const CommitResult right = world.commitFoundation(construction::test::points(rightRing(apart)), "Wood");
+			const CommitResult left = world.commitFoundation(construction::test::landingFrame(), leftRing, "Wood");
+			const CommitResult right = world.commitFoundation(construction::test::landingFrame(), rightRing(apart), "Wood");
 			ASSERT_TRUE(left.ok());
 			ASSERT_TRUE(right.ok());
 			first = left.id;
@@ -157,7 +157,7 @@ namespace {
 			if (!verdict.ok()) {
 				return verdict.code;
 			}
-			const SegmentCommitResult result = world.commitSegment(construction::test::at(ends[0]), construction::test::at(ends[1]), "Wood", preset, host, world.version());
+			const SegmentCommitResult result = world.commitSegment(construction::test::landingFrame(), ends[0], ends[1], "Wood", preset, host, world.version());
 			EXPECT_TRUE(result.ok());
 			if (build) {
 				for (const SegmentId id : result.createdSegments) {
@@ -216,8 +216,8 @@ namespace {
 				for (const SegmentId id : {closure.wall, closure.partner}) {
 					const WallSegment*	 segment = world.getSegment(id);
 					const geometry::Ring band = geometry::band(
-						construction::test::millimeters(world.getVertex(segment->v0)->point),
-						construction::test::millimeters(world.getVertex(segment->v1)->point),
+						world.getVertex(segment->v0)->millimeters,
+						world.getVertex(segment->v1)->millimeters,
 						ConstructionRegistry::Get().getThicknessPreset(segment->material, segment->thicknessPreset)->halfThicknessMm
 					);
 					bool reaches = false;
@@ -326,12 +326,11 @@ namespace {
 	TEST_F(SeamClosureTest, AnExtensionIsNoSeam) {
 		const Frame		   frame;
 		const CommitResult target =
-			world.commitFoundation(construction::test::points({frame.at(0, 0), frame.at(kSide, 0), frame.at(kSide, kSide), frame.at(0, kSide)}), "Wood");
+			world.commitFoundation(construction::test::landingFrame(), {frame.at(0, 0), frame.at(kSide, 0), frame.at(kSide, kSide), frame.at(0, kSide)}, "Wood");
 		ASSERT_TRUE(target.ok());
 		world.setState(target.id, FoundationState::Built);
 		const CommitResult extension = world.commitExtension(
-			target.id, construction::test::points({frame.at(kSide, 0), frame.at(2 * kSide, 0), frame.at(2 * kSide, kSide), frame.at(kSide, kSide)})
-		);
+			target.id, construction::test::landingFrame(), {frame.at(kSide, 0), frame.at(2 * kSide, 0), frame.at(2 * kSide, kSide), frame.at(kSide, kSide)});
 		ASSERT_TRUE(extension.ok());
 		EXPECT_FALSE(areSeamPartners(construction::test::landingFrame(), world, *world.get(target.id), *world.get(extension.id)));
 		first = target.id;
@@ -379,7 +378,7 @@ namespace {
 		const std::array<Vec2i64, 4> rightCorner = flushCorners(true, "Standard");
 		world.removeSegment(between(rightCorner[2], rightCorner[3]));
 		const Vec2i64 shortEnd = pairFrame.at(kSide + 300.0, kSide - 102.0);
-		ASSERT_TRUE(world.commitSegment(construction::test::at(rightCorner[2]), construction::test::at(shortEnd), "Wood", "Standard", second, world.version()).ok());
+		ASSERT_TRUE(world.commitSegment(construction::test::landingFrame(), rightCorner[2], shortEnd, "Wood", "Standard", second, world.version()).ok());
 		const std::int64_t clearance = ConstructionRegistry::Get().constraints().minParallelClearanceMm;
 		ASSERT_EQ(seamState(world, construction::piecesInReach(world, construction::test::landingFrame()), SeamWalls::Every, clearance).unclosed.size(), 1U);
 		EXPECT_EQ(
@@ -396,9 +395,10 @@ namespace {
 			world = ConstructionWorld{};
 			const Frame		   frame;
 			const CommitResult left =
-				world.commitFoundation(construction::test::points({frame.at(0, 0), frame.at(kSide, 0), frame.at(kSide, kSide), frame.at(0, kSide)}), "Wood");
+				world.commitFoundation(construction::test::landingFrame(), {frame.at(0, 0), frame.at(kSide, 0), frame.at(kSide, kSide), frame.at(0, kSide)}, "Wood");
 			const CommitResult right = world.commitFoundation(
-				construction::test::points({frame.at(kSide, 0), frame.at(3 * kSide, 0), frame.at(3 * kSide, kSide), frame.at(kSide, kSide)}), "Wood"
+				construction::test::landingFrame(),
+				{frame.at(kSide, 0), frame.at(3 * kSide, 0), frame.at(3 * kSide, kSide), frame.at(kSide, kSide)}, "Wood"
 			);
 			ASSERT_TRUE(left.ok() && right.ok());
 			first = left.id;
@@ -424,7 +424,7 @@ namespace {
 			const geometry::Ring outline =
 				alongTheSeam ? geometry::Ring{frame.at(to, 0), frame.at(3 * kSide, 0), frame.at(3 * kSide, kSide), frame.at(to, kSide)}
 							 : geometry::Ring{frame.at(kSide, 0), frame.at(from, 0), frame.at(from, kSide), frame.at(kSide, kSide)};
-			const RemovalCommitResult removal = world.commitRemoval(second, construction::test::points(piece), construction::test::points(outline));
+			const RemovalCommitResult removal = world.commitRemoval(second, construction::test::landingFrame(), piece, outline);
 			ASSERT_TRUE(removal.ok());
 			ASSERT_EQ(world.completeRemoval(removal.id), CommitStatus::Ok);
 			EXPECT_EQ(areSeamPartners(construction::test::landingFrame(), world, *world.get(first), *world.get(second)), !alongTheSeam);
@@ -439,9 +439,9 @@ namespace {
 		for (const bool squareFirst : {false, true}) {
 			world = ConstructionWorld{};
 			const CommitResult shape =
-				world.commitFoundation(construction::test::points(geometry::Ring{{0, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}, {4000, 8000}, {0, 8000}}), "Wood");
+				world.commitFoundation(construction::test::landingFrame(), geometry::Ring{{0, 0}, {8000, 0}, {8000, 4000}, {4000, 4000}, {4000, 8000}, {0, 8000}}, "Wood");
 			const CommitResult notch =
-				world.commitFoundation(construction::test::points(geometry::Ring{{4000, 4000}, {8000, 4000}, {8000, 8000}, {4000, 8000}}), "Wood");
+				world.commitFoundation(construction::test::landingFrame(), geometry::Ring{{4000, 4000}, {8000, 4000}, {8000, 8000}, {4000, 8000}}, "Wood");
 			ASSERT_TRUE(shape.ok() && notch.ok());
 			const std::vector<std::array<Vec2i64, 2>> lWalls{
 				{{{102, 102}, {7898, 102}}},
@@ -665,8 +665,8 @@ namespace {
 		// A wall's band, carried on past an end where other walls meet by its half thickness: the ground the junction
 		// there covers.
 		[[nodiscard]] std::vector<Point> bandOf(const WallSegment& segment) const {
-			const Point	 start = pointOf(construction::test::millimeters(world.getVertex(segment.v0)->point));
-			const Point	 end = pointOf(construction::test::millimeters(world.getVertex(segment.v1)->point));
+			const Point	 start = pointOf(world.getVertex(segment.v0)->millimeters);
+			const Point	 end = pointOf(world.getVertex(segment.v1)->millimeters);
 			const auto	 half = static_cast<double>(halfOf(segment.thicknessPreset));
 			const double length = std::hypot(end.x - start.x, end.y - start.y);
 			const Point	 along{(end.x - start.x) / length, (end.y - start.y) / length};
@@ -689,8 +689,8 @@ namespace {
 		// no ray meets one.
 		[[nodiscard]] std::optional<double> longestUncovered(const SeamClosure& closure, FoundationId neighbour) const {
 			const WallSegment&				closing = *world.getSegment(closure.wall);
-			const Point						endPoint = pointOf(construction::test::millimeters(world.getVertex(closure.end)->point));
-			const Point						otherEnd = pointOf(construction::test::millimeters(world.getVertex(closing.v0 == closure.end ? closing.v1 : closing.v0)->point));
+			const Point						endPoint = pointOf(world.getVertex(closure.end)->millimeters);
+			const Point						otherEnd = pointOf(world.getVertex(closing.v0 == closure.end ? closing.v1 : closing.v0)->millimeters);
 			const double					length = std::hypot(endPoint.x - otherEnd.x, endPoint.y - otherEnd.y);
 			const Point						outward{(endPoint.x - otherEnd.x) / length, (endPoint.y - otherEnd.y) / length};
 			const auto						half = static_cast<double>(halfOf(closing.thicknessPreset));
@@ -750,7 +750,7 @@ namespace {
 
 		// How far the fill's farthest corner lies outside both foundations.
 		[[nodiscard]] double fillOverrun(const SeamClosure& closure) const {
-			return farthestOutside(closure.fill, {construction::test::millimeters(world.get(first)->ring), construction::test::millimeters(world.get(second)->ring)});
+			return farthestOutside(closure.fill, {world.get(first)->ringMillimeters, world.get(second)->ringMillimeters});
 		}
 
 		// How far the fill's farthest corner lies outside every wall's band: the ground walls stand on.
@@ -758,7 +758,7 @@ namespace {
 			std::vector<geometry::Ring> bands;
 			for (const WallSegment& segment : world.segments()) {
 				bands.push_back(
-					geometry::band(construction::test::millimeters(world.getVertex(segment.v0)->point), construction::test::millimeters(world.getVertex(segment.v1)->point), halfOf(segment.thicknessPreset))
+					geometry::band(world.getVertex(segment.v0)->millimeters, world.getVertex(segment.v1)->millimeters, halfOf(segment.thicknessPreset))
 				);
 			}
 			return farthestOutside(closure.fill, bands);
@@ -769,7 +769,7 @@ namespace {
 		[[nodiscard]] bool fillMeetsTheWholeEnd(const SeamClosure& closure, SegmentId seamWall, const Vec2i64& at) const {
 			const WallSegment& segment = *world.getSegment(seamWall);
 			geometry::Ring	   band =
-				geometry::band(construction::test::millimeters(world.getVertex(segment.v0)->point), construction::test::millimeters(world.getVertex(segment.v1)->point), halfOf(segment.thicknessPreset));
+				geometry::band(world.getVertex(segment.v0)->millimeters, world.getVertex(segment.v1)->millimeters, halfOf(segment.thicknessPreset));
 			std::ranges::sort(band, [&at](const Vec2i64& one, const Vec2i64& other) {
 				return dot(one - at, one - at) < dot(other - at, other - at);
 			});
@@ -849,12 +849,12 @@ namespace {
 						EXPECT_EQ(closure->shape, layout.seamWallAlone ? SeamClosureShape::EndToWallSide : SeamClosureShape::EndToEnd);
 						EXPECT_EQ(closure->partner == seamWall, layout.seamWallAlone);
 						if (layout.seamWallAlone) {
-							EXPECT_TRUE(linkEnd == construction::test::millimeters(world.getVertex(seamSegment.v0)->point) || linkEnd == construction::test::millimeters(world.getVertex(seamSegment.v1)->point))
+							EXPECT_TRUE(linkEnd == world.getVertex(seamSegment.v0)->millimeters || linkEnd == world.getVertex(seamSegment.v1)->millimeters)
 								<< "the foot at the seam wall's end";
 						}
 					}
 					if (layout.seamWallAlone &&
-						(linkEnd == construction::test::millimeters(world.getVertex(seamSegment.v0)->point) || linkEnd == construction::test::millimeters(world.getVertex(seamSegment.v1)->point))) {
+						(linkEnd == world.getVertex(seamSegment.v0)->millimeters || linkEnd == world.getVertex(seamSegment.v1)->millimeters)) {
 						EXPECT_TRUE(fillMeetsTheWholeEnd(*closure, seamWall, linkEnd)) << "a step at the seam wall's end";
 					}
 				}
@@ -903,10 +903,11 @@ namespace {
 	  protected:
 		FoundationId square(double x, double y, double width, double height) {
 			const CommitResult result = world.commitFoundation(
-				construction::test::points({Vec2i64{std::llround(x * 1000), std::llround(y * 1000)},
+				construction::test::landingFrame(),
+				{Vec2i64{std::llround(x * 1000), std::llround(y * 1000)},
 				 Vec2i64{std::llround((x + width) * 1000), std::llround(y * 1000)},
 				 Vec2i64{std::llround((x + width) * 1000), std::llround((y + height) * 1000)},
-				 Vec2i64{std::llround(x * 1000), std::llround((y + height) * 1000)}}),
+				 Vec2i64{std::llround(x * 1000), std::llround((y + height) * 1000)}},
 				"Wood"
 			);
 			EXPECT_TRUE(result.ok());
@@ -917,7 +918,7 @@ namespace {
 		// The wall flush along edge `edge` of `host` (0 bottom, 1 right, 2 top, 3 left), its end pulled back
 		// `shortMm` from the corner it runs to.
 		void flushWall(FoundationId host, std::size_t edge, std::int64_t shortMm = 0, const char* preset = "Standard") {
-			const geometry::Ring& ring = construction::test::millimeters(world.get(host)->ring);
+			const geometry::Ring& ring = world.get(host)->ringMillimeters;
 			const std::int64_t	  half = halfOf(preset);
 			const Vec2i64		  from = outerFaceFlushCorner(ring, edge, half);
 			Vec2i64				  to = outerFaceFlushCorner(ring, (edge + 1) % ring.size(), half);
@@ -929,7 +930,7 @@ namespace {
 					std::llround(static_cast<double>(to.y) - static_cast<double>(direction.y) * static_cast<double>(shortMm) / length)
 				};
 			}
-			const SegmentCommitResult result = world.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", preset, host, world.version());
+			const SegmentCommitResult result = world.commitSegment(construction::test::landingFrame(), from, to, "Wood", preset, host, world.version());
 			ASSERT_TRUE(result.ok());
 			for (const SegmentId id : result.createdSegments) {
 				world.setSegmentState(id, FoundationState::Built);
@@ -1053,9 +1054,9 @@ namespace {
 			EXPECT_EQ(closure.stands().front().outward.x > 0.0F, aLast) << "toward the neighbour";
 			const glm::vec2 inClosing = aLast ? glm::vec2{2.0F, 2.0F} : glm::vec2{6.0F, 2.0F};
 			const glm::vec2 inOpen = aLast ? glm::vec2{6.0F, 2.0F} : glm::vec2{2.0F, 2.0F};
-			EXPECT_TRUE(closure.shutsIn(world::test::origin() + inClosing));
-			EXPECT_FALSE(closure.shutsIn(world::test::origin() + inOpen));
-			EXPECT_TRUE(closure.stands().front().onSide(world::test::origin() + inOpen));
+			EXPECT_TRUE(closure.shutsIn(ecs::test::kLanding + inClosing));
+			EXPECT_FALSE(closure.shutsIn(ecs::test::kLanding + inOpen));
+			EXPECT_TRUE(closure.stands().front().onSide(ecs::test::kLanding + inOpen));
 		}
 	}
 
@@ -1070,7 +1071,7 @@ namespace {
 			flushWall(a, 1);
 			const std::int64_t		  inset = halfOf("Standard") + 2 + further;
 			const SegmentCommitResult result =
-				world.commitSegment(construction::test::at({3000 + inset, 2000}), construction::test::at({3000 + inset, 1000}), "Wood", "Standard", b, world.version());
+				world.commitSegment(construction::test::landingFrame(), {3000 + inset, 2000}, {3000 + inset, 1000}, "Wood", "Standard", b, world.version());
 			ASSERT_TRUE(result.ok());
 			world.setSegmentState(result.id, FoundationState::Built);
 			const std::vector<SeamClosure> closures = seamClosures(world, construction::piecesInReach(world, construction::test::landingFrame()), SeamWalls::Built);
@@ -1136,11 +1137,11 @@ namespace {
 		};
 		for (const PlannedWall& planned : walls) {
 			const auto host = std::ranges::find_if(world.foundations(), [&planned](const Foundation& foundation) {
-				return geometry::pointInPolygon(planned.from, construction::test::millimeters(foundation.ring)) == geometry::PointInPolygon::Inside;
+				return geometry::pointInPolygon(planned.from, foundation.ringMillimeters) == geometry::PointInPolygon::Inside;
 			});
 			ASSERT_NE(host, world.foundations().end());
 			const SegmentCommitResult result =
-				world.commitSegment(construction::test::at(planned.from), construction::test::at(planned.to), "Wood", planned.preset, host->id, world.version());
+				world.commitSegment(construction::test::landingFrame(), planned.from, planned.to, "Wood", planned.preset, host->id, world.version());
 			ASSERT_TRUE(result.ok());
 			for (const SegmentId id : result.createdSegments) {
 				world.setSegmentState(id, FoundationState::Built);

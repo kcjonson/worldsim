@@ -174,9 +174,6 @@ if(BUILD_TESTING)
     )
     # Written for the flat map and still to be moved to the round planet (WOR-1665). Each leaves this list as it is.
     set(SIM_TESTS_TO_MOVE
-        construction/ConstructionTranslationGate.test.cpp
-        construction/ConstructionValidator.test.cpp
-        construction/SnapEngine.test.cpp
         conditions/SimTerms.test.cpp
         ecs/ChunkHolds.test.cpp
         ecs/ColliderEntityIndex.test.cpp
@@ -185,14 +182,12 @@ if(BUILD_TESTING)
         ecs/spatial/AgentSpatialHash.test.cpp
         ecs/spatial/PointIndex.test.cpp
         ecs/systems/AIDecisionSystem.test.cpp
-        ecs/systems/ConstructionClearing.test.cpp
         ecs/systems/GameTranslationGate.test.cpp
         ecs/systems/MarkedWork.test.cpp
         ecs/systems/MovementTranslationGate.test.cpp
         ecs/systems/NavigationSystem.test.cpp
         ecs/systems/PlacedObstacleCollisionSystem.test.cpp
         ecs/systems/PlayerVisibilitySystem.test.cpp
-        ecs/systems/RoomDetectionSystem.test.cpp
         ecs/systems/TimeSystem.test.cpp
         ecs/systems/VisionSystem.test.cpp
         ecs/systems/VisionTranslationGate.test.cpp

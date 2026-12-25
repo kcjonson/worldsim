@@ -3,9 +3,11 @@
 
 #include "../World.h"
 #include "../components/ChunkHolder.h"
+#include "../components/Location.h"
 #include "../components/Room.h"
 
 #include <construction/ConstructionWorld.h>
+#include <ecs/PlaceRounding.test.h>
 
 #include <core/Vec2i64.h>
 #include <predicates/Predicates.h>
@@ -16,6 +18,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <random>
 #include <string>
 #include <utility>
@@ -34,7 +37,7 @@ using geometry::Vec2i64;
 namespace {
 
 	SegmentId buildWall(ConstructionWorld& cw, Vec2i64 a, Vec2i64 b) {
-		SegmentCommitResult r = cw.commitSegment(construction::test::at(a), construction::test::at(b), "wood", "standard", kInvalidFoundation, cw.version());
+		SegmentCommitResult r = cw.commitSegment(construction::test::landingFrame(), a, b, "wood", "standard", kInvalidFoundation, cw.version());
 		EXPECT_TRUE(r.ok());
 		// A T-junction commit can create several segments (the new span plus the
 		// split halves of any host it lands on); build every one of them.
@@ -128,9 +131,18 @@ TEST(RoomDetectionSystem, ARoomHoldsTheChunksUnderIt) {
 	const ChunkHolder* holder = world.getComponent<ChunkHolder>(room);
 	ASSERT_NE(holder, nullptr);
 	EXPECT_EQ(holder->kind, world::HoldKind::Building);
-	EXPECT_NEAR(holder->footprint.upper.x - holder->footprint.lower.x, 4.0f, 1e-3f);
-	EXPECT_NEAR(holder->footprint.upper.y - holder->footprint.lower.y, 3.0f, 1e-3f);
-	EXPECT_FALSE(world.chunkHolds().chunksOf(room).empty());
+	// The box of the room as the frame where it stands sees it, which near a pole is turned from the building's.
+	const world::Frame there = world::Frame::at(world.getComponent<Location>(room)->point);
+	glm::vec2		   lower{std::numeric_limits<float>::max()};
+	glm::vec2		   upper{std::numeric_limits<float>::lowest()};
+	for (const Vec2i64 corner : {Vec2i64{0, 0}, Vec2i64{4000, 0}, Vec2i64{4000, 3000}, Vec2i64{0, 3000}}) {
+		const glm::vec2 meters = there.meters(construction::test::at(corner));
+		lower = glm::min(lower, meters);
+		upper = glm::max(upper, meters);
+	}
+	EXPECT_LE(glm::distance(holder->footprint.lower, lower), test::kPlaceRoundingMeters);
+	EXPECT_LE(glm::distance(holder->footprint.upper, upper), test::kPlaceRoundingMeters);
+	EXPECT_TRUE(world.chunkHolds().holds(room));
 	EXPECT_TRUE(world.chunkHolds().strayHolders(world).empty());
 }
 

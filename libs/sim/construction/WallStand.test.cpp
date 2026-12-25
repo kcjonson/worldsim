@@ -1,5 +1,6 @@
 #include "WallSides.h"
 #include <construction/ConstructionPoints.test.h>
+#include <ecs/PlaceRounding.test.h>
 #include "WallStand.h"
 
 #include "ConstructionWorld.h"
@@ -28,12 +29,12 @@ namespace {
 
 	constexpr float kAgentRadius = 0.3F;
 
-	// Tests write places in metres from the landing, world::test::origin(); stands take and give world points.
+	// Tests write places in metres from the landing; stands take and give world points.
 	world::WorldPoint pointAt(glm::vec2 meters) {
-		return world::test::origin() + meters;
+		return ecs::test::kLanding + meters;
 	}
 	glm::vec2 metersOf(const world::WorldPoint& point) {
-		return world::offset(world::test::origin(), point);
+		return world::offset(ecs::test::kLanding, point);
 	}
 
 	class WallStandTest : public ::testing::Test {
@@ -48,7 +49,7 @@ namespace {
 		// A Standard Wood wall from `from` to `to` (mm) on `host`, built unless asked for a blueprint. A wall split
 		// by it keeps its own state.
 		SegmentId wall(Vec2i64 from, Vec2i64 to, bool built = true, FoundationId host = kInvalidFoundation) {
-			const SegmentCommitResult result = world.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", "Standard", host, world.version());
+			const SegmentCommitResult result = world.commitSegment(construction::test::landingFrame(), from, to, "Wood", "Standard", host, world.version());
 			EXPECT_TRUE(result.ok());
 			if (built) {
 				for (const SegmentId id : result.createdSegments) {
@@ -94,7 +95,7 @@ namespace {
 			std::array<FoundationId, 2> ids{};
 			for (const std::int64_t left : {std::int64_t{0}, std::int64_t{4000}}) {
 				const CommitResult result =
-					world.commitFoundation(construction::test::points(geometry::Ring{{left, 0}, {left + 4000, 0}, {left + 4000, 4000}, {left, 4000}}), "Wood");
+					world.commitFoundation(construction::test::landingFrame(), geometry::Ring{{left, 0}, {left + 4000, 0}, {left + 4000, 4000}, {left, 4000}}, "Wood");
 				EXPECT_TRUE(result.ok());
 				world.setState(result.id, FoundationState::Built);
 				ids[left == 0 ? 0 : 1] = result.id;
@@ -123,11 +124,11 @@ namespace {
 		const float		   halfThickness = 0.1F; // Wood Standard, 0.20 m
 		const world::Frame landing = construction::test::landingFrame();
 		for (const WallStand& stand : stands) {
-			EXPECT_NEAR(metersOf(stand.midpoint).x, 0.0F, 1e-5F);
-			EXPECT_NEAR(metersOf(stand.midpoint).y, 2.0F, 1e-5F);
-			EXPECT_NEAR(stand.halfLengthMeters, 2.0F, 1e-5F);
+			EXPECT_NEAR(metersOf(stand.midpoint).x, 0.0F, ecs::test::kPlaceRoundingMeters);
+			EXPECT_NEAR(metersOf(stand.midpoint).y, 2.0F, ecs::test::kPlaceRoundingMeters);
+			EXPECT_NEAR(stand.halfLengthMeters, 2.0F, ecs::test::kPlaceRoundingMeters);
 			const world::WorldPoint point = stand.standPoint(kAgentRadius);
-			EXPECT_NEAR(std::abs(metersOf(point).x), halfThickness + kAgentRadius + WallStand::kStandMarginMeters, 1e-5F);
+			EXPECT_NEAR(std::abs(metersOf(point).x), halfThickness + kAgentRadius + WallStand::kStandMarginMeters, ecs::test::kPlaceRoundingMeters);
 			EXPECT_TRUE(stand.serves(point, point, kAgentRadius));
 			EXPECT_FALSE(wallBand(world, landing, *world.getSegment(segment))->overlaps(landing.meters(point), kAgentRadius));
 		}
@@ -226,7 +227,7 @@ namespace {
 		const world::WorldPoint nearEnd = *std::max_element(probes.begin(), probes.end(), [](const world::WorldPoint& one, const world::WorldPoint& other) {
 			return metersOf(one).x < metersOf(other).x;
 		});
-		ASSERT_GE(metersOf(nearEnd).x, 3.5F - 1e-4F) << "the last stand point lies toward the east end, a stand offset short of it";
+		ASSERT_GE(metersOf(nearEnd).x, 3.5F - ecs::test::kPlaceRoundingMeters) << "the last stand point lies toward the east end, a stand offset short of it";
 		EXPECT_TRUE(outside.serves(nearEnd, nearEnd, kAgentRadius));
 		EXPECT_FALSE(outside.serves(pointAt({4.05F, metersOf(nearEnd).y + 0.1F}), nearEnd, kAgentRadius)) << "past the wall's end, round the corner into the room";
 		EXPECT_FALSE(outside.serves(pointAt({3.0F, 2.0F - 2.5F * offset}), middle, kAgentRadius)) << "farther than the stand offset";
@@ -248,7 +249,7 @@ namespace {
 		const float		 offset = outside.standOffset(kAgentRadius);
 
 		for (const world::WorldPoint& probe : outside.standPoints(kAgentRadius)) {
-			EXPECT_LE(std::abs(metersOf(probe).x - 2.0F), 2.0F - offset + 1e-4F) << "a stand offset short of the end";
+			EXPECT_LE(std::abs(metersOf(probe).x - 2.0F), 2.0F - offset + 2.0F * ecs::test::kPlaceRoundingMeters) << "a stand offset short of the end";
 		}
 		const world::WorldPoint eitherWay = outside.standPoint(kAgentRadius, 0.85F * 2.0F);
 		const world::WorldPoint unclamped = metersOf(eitherWay).x > 2.0F ? eitherWay : outside.standPoint(kAgentRadius, -0.85F * 2.0F);

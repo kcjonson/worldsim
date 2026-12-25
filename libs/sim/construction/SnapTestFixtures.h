@@ -87,11 +87,8 @@ namespace construction::snap_test {
 		return geometry::dequantize(point);
 	}
 
-	/// The frame at the landing's chunk: the tests' float points are its metres.
-	inline const world::Frame& landingFrame() {
-		static const world::Frame frame = world::Frame::at(world::test::origin());
-		return frame;
-	}
+	/// The frame the committed pieces are written in: the tests' float points are its metres.
+	using construction::test::landingFrame;
 
 	/// Landing-frame metres as landing-frame millimetres, as a tool hands them to the validator.
 	inline geometry::Vec2i64 stored(Vec2 point) {
@@ -155,9 +152,10 @@ namespace construction::snap_test {
 	/// (ids ascending), walls committed as free-standing chains.
 	struct SnapWorld {
 		ConstructionWorld world;
+		world::Frame	  frame = landingFrame(); // the building's
 
 		FoundationId addFoundation(const geometry::Ring& ring) {
-			const CommitResult result = world.commitFoundation(construction::test::points(ring), "Wood");
+			const CommitResult result = world.commitFoundation(frame, ring, "Wood");
 			EXPECT_TRUE(result.ok());
 			return result.id;
 		}
@@ -175,7 +173,7 @@ namespace construction::snap_test {
 			const std::uint64_t placementOrder = world.version();
 			for (std::size_t index = 0; index + 1 < chain.size(); ++index) {
 				EXPECT_TRUE(
-					world.commitSegment(construction::test::at(chain[index]), construction::test::at(chain[index + 1]), "Wood", "Standard", kInvalidFoundation, placementOrder).ok()
+					world.commitSegment(frame, chain[index], chain[index + 1], "Wood", "Standard", kInvalidFoundation, placementOrder).ok()
 				);
 			}
 		}

@@ -43,7 +43,7 @@ namespace {
 		void TearDown() override { ConstructionRegistry::Get().clear(); }
 
 		SegmentId wall(Vec2i64 from, Vec2i64 to, FoundationState state, const std::string& thickness = "Standard") {
-			const SegmentCommitResult result = world.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", thickness, kInvalidFoundation, world.version());
+			const SegmentCommitResult result = world.commitSegment(construction::test::landingFrame(), from, to, "Wood", thickness, kInvalidFoundation, world.version());
 			EXPECT_TRUE(result.ok());
 			world.setSegmentState(result.id, state);
 			return result.id;
@@ -127,7 +127,7 @@ namespace {
 
 		// The view is rebuilt when an opening's thickness changes: the shape's hash follows it.
 		ConstructionWorld other;
-		const SegmentCommitResult result = other.commitSegment(construction::test::at({0, 0}), construction::test::at({4000, 0}), "Wood", "Heavy", kInvalidFoundation, other.version());
+		const SegmentCommitResult result = other.commitSegment(construction::test::landingFrame(), {0, 0}, {4000, 0}, "Wood", "Heavy", kInvalidFoundation, other.version());
 		ASSERT_TRUE(result.ok());
 		other.setSegmentState(result.id, FoundationState::Built);
 		ASSERT_NE(other.addOpening(result.id, 0.25F, "Window", "Wood", "Regular"), kInvalidOpening);
@@ -290,14 +290,14 @@ namespace {
 
 		FoundationId floored(double left, double bottom, double wide = kSide, double tall = kSide) {
 			const CommitResult foundation =
-				world.commitFoundation(construction::test::points(geometry::Ring{at(left, bottom), at(left + wide, bottom), at(left + wide, bottom + tall), at(left, bottom + tall)}), "Wood");
+				world.commitFoundation(frame, geometry::Ring{at(left, bottom), at(left + wide, bottom), at(left + wide, bottom + tall), at(left, bottom + tall)}, "Wood");
 			EXPECT_TRUE(foundation.ok());
 			world.setState(foundation.id, FoundationState::Built);
 			return foundation.id;
 		}
 
 		SegmentId wallOn(FoundationId host, Vec2i64 from, Vec2i64 to, FoundationState state = FoundationState::Built, const std::string& thickness = "Standard") {
-			const SegmentCommitResult result = world.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", thickness, host, world.version());
+			const SegmentCommitResult result = world.commitSegment(frame, from, to, "Wood", thickness, host, world.version());
 			EXPECT_TRUE(result.ok());
 			world.setSegmentState(result.id, state);
 			return result.id;
@@ -423,6 +423,7 @@ namespace {
 
 		double		 degrees = 0.0;
 		std::int64_t originMm = 0;
+		world::Frame frame = construction::test::landingFrame(); // the building's
 	};
 
 	// A seam at every angle, between walls of one thickness and of two. The three joins along a shared edge (walls end
@@ -728,27 +729,26 @@ namespace {
 	// The joins 5 000 km east and south of the origin, near the main sheet's last row, are the joins beside it, moved:
 	// every corner of the outline and of the closures' ground stands where it did.
 	TEST_F(WallSeamShapeTest, SeamJoinsHoldFarFromTheOrigin) {
-		static constexpr std::int64_t kFar = 5'000'000'000;
+		static constexpr std::int64_t kFar = 1'300'000;
 		for (const double turned : {0.0, 28.7, 47.5}) {
 			for (const auto& [leftClosed, rightClosed] : {std::pair{false, false}, std::pair{true, false}, std::pair{true, true}}) {
 				SCOPED_TRACE(turned);
 				degrees = turned;
 				originMm = 0;
+				frame = construction::test::landingFrame();
 				twoRooms(leftClosed, rightClosed);
-				// Each read in its structure's frame, whose corner is where the shapes' millimetres start.
 				ASSERT_EQ(world.structures().size(), 1U);
-				const world::Frame				  nearFrame = world.structures().front().frame;
+				ASSERT_EQ(world.structures().front().frame, frame);
 				const std::vector<WallGraphShape> near = wallGraphShapes(world, world.structures().front(), kTaperFraction);
 				originMm = kFar;
+				frame = world::Frame::at(world::test::pointAt(world::test::kTestPlaces[5]));
 				twoRooms(leftClosed, rightClosed);
 				ASSERT_EQ(world.structures().size(), 1U);
-				const world::Frame				  farFrame = world.structures().front().frame;
+				ASSERT_EQ(world.structures().front().frame, frame);
 				const std::vector<WallGraphShape> far = wallGraphShapes(world, world.structures().front(), kTaperFraction);
 				ASSERT_EQ(near.size(), 1U);
 				ASSERT_EQ(far.size(), 1U);
-				const Vec2i64 corners = construction::test::millimeters(farFrame.point(Vec2i64{0, 0})) -
-										construction::test::millimeters(nearFrame.point(Vec2i64{0, 0}));
-				const Vec2i64 moved = Vec2i64{kFar, kFar} - corners;
+				const Vec2i64 moved{kFar, kFar};
 				ASSERT_EQ(far.front().footprint.size(), near.front().footprint.size());
 				for (std::size_t edge = 0; edge < near.front().footprint.size(); ++edge) {
 					EXPECT_EQ(far.front().footprint[edge].from, near.front().footprint[edge].from + moved);

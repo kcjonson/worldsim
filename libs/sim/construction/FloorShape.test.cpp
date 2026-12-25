@@ -66,7 +66,7 @@ namespace {
 	}
 
 	FoundationId place(ConstructionWorld& world, const Ring& ring, FoundationState state = FoundationState::Built, const std::string& material = "Wood") {
-		const construction::CommitResult result = world.commitFoundation(construction::test::points(ring), material);
+		const construction::CommitResult result = world.commitFoundation(construction::test::landingFrame(), ring, material);
 		EXPECT_TRUE(result.ok());
 		world.setState(result.id, state);
 		return result.id;
@@ -175,7 +175,7 @@ namespace {
 		ASSERT_EQ(groups.size(), 2U);
 		EXPECT_EQ(groups[0].members[0].id, north);
 		ASSERT_EQ(groups[0].neighbours.size(), 1U);
-		EXPECT_EQ(groups[0].neighbours[0], construction::test::millimeters(world.get(south)->ring));
+		EXPECT_EQ(groups[0].neighbours[0], world.get(south)->ringMillimeters);
 		ASSERT_EQ(groups[1].neighbours.size(), 1U);
 		// A neighbour's ring is in the group's hash: the group is built again when the neighbour goes.
 		const std::uint64_t hash = groups[0].shapeHash;
