@@ -161,7 +161,9 @@ namespace world {
 
 		/// `clock` is what waits are measured by; unset, the steady clock.
 		explicit ChunkJobs(
-			size_t workerCount = defaultWorkerCount(), Clock::duration headStart = kViewHeadStart, std::function<Clock::time_point()> clock = {}
+			size_t							   workerCount = defaultWorkerCount(),
+			Clock::duration					   headStart = kViewHeadStart,
+			std::function<Clock::time_point()> clock = {}
 		);
 
 		ChunkJobs(const ChunkJobs&) = delete;
@@ -198,6 +200,9 @@ namespace world {
 		/// each other for the heap, and every other job on them.
 		void freeLater(std::shared_ptr<void> things);
 
+		/// What is still to be freed.
+		[[nodiscard]] size_t spentCount() const;
+
 		[[nodiscard]] size_t workerCount() const { return workers.size(); }
 
 		/// Jobs waiting for a worker.
@@ -208,9 +213,9 @@ namespace world {
 
 		[[nodiscard]] Clock::time_point orderFor(ChunkJobPriority priority) const;
 		void							enqueue(const std::shared_ptr<detail::ChunkJobState>& state, Clock::time_point order);
-		bool cancelQueued(detail::ChunkJobState& state);
-		void workLoop();
-		void freeSpent();
+		bool							cancelQueued(detail::ChunkJobState& state);
+		void							workLoop();
+		void							freeSpent();
 
 		Clock::duration					   viewHeadStart;
 		std::function<Clock::time_point()> now;
@@ -220,8 +225,8 @@ namespace world {
 		std::map<QueueKey, std::shared_ptr<detail::ChunkJobState>> queue;
 		uint64_t												   nextSequence = 0;
 		bool													   stopping = false;
-		std::mutex												   spentMutex;
-		std::vector<std::shared_ptr<void>>						   spent; // to be freed
+		mutable std::mutex										   spentMutex;
+		std::vector<std::shared_ptr<void>>						   spent;			  // to be freed
 		bool													   isFreeing = false; // a job is queued or running that will
 		std::vector<std::thread>								   workers;
 	};

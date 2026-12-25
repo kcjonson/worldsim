@@ -63,7 +63,13 @@ namespace {
 		[[nodiscard]] bool isPlaced() const { return keeper.isPlaced(chunk, world::globe::GroundScope::All); }
 
 		[[nodiscard]] AsyncChunkProcessor::Args with(PlacementExecutor& executor) {
-			return {.ground = keeper, .planet = grassland(), .placement = executor, .worldSeed = seed, .field = world::defaultSurfaceFieldParams()};
+			return {
+				.ground = keeper,
+				.planet = grassland(),
+				.placement = executor,
+				.worldSeed = seed,
+				.field = world::defaultSurfaceFieldParams()
+			};
 		}
 
 		const world::ChunkCoordinate chunk = world::test::origin().chunk();
@@ -105,7 +111,14 @@ namespace {
 		std::vector<Placement> layout;
 		layout.reserve(entities.size());
 		for (const PlacedEntity& entity : entities) {
-			layout.emplace_back(entity.offset.xMicrometers(), entity.offset.yMicrometers(), entity.defName, entity.rotation, entity.scale, entity.colorTint.r);
+			layout.emplace_back(
+				entity.offset.xMicrometers(),
+				entity.offset.yMicrometers(),
+				entity.defName,
+				entity.rotation,
+				entity.scale,
+				entity.colorTint.r
+			);
 		}
 		std::sort(layout.begin(), layout.end());
 		return layout;
@@ -127,7 +140,9 @@ namespace {
 
 	// The reference: placement computed straight from the executor with `seed`, no processor involved.
 	std::vector<Placement> placeDirectly(const PlacementExecutor& executor, uint64_t seed) {
-		return layoutOf(executor.computeChunkEntities(assets::testing::contextOn(grassland(), executor, world::test::origin().chunk(), seed)).entities);
+		return layoutOf(
+			executor.computeChunkEntities(assets::testing::contextOn(grassland(), executor, world::test::origin().chunk(), seed)).entities
+		);
 	}
 
 	// Queues the chunk and waits until it is handed over. No deadline: a slow runner can't be told from a hang by the
@@ -215,9 +230,9 @@ TEST_F(AsyncChunkProcessorTests, RemovedEntityStaysRemovedWhenItsChunkReloads) {
 	std::vector<Placement> expected = storedLayout();
 	ASSERT_GT(expected.size(), 1U);
 
-	const auto		  removed = expected.begin() + static_cast<std::ptrdiff_t>(expected.size() / 2);
+	const auto				removed = expected.begin() + static_cast<std::ptrdiff_t>(expected.size() / 2);
 	const world::WorldPoint removedAt = pointOf(*removed);
-	const std::string removedDef = std::get<2>(*removed);
+	const std::string		removedDef = std::get<2>(*removed);
 	ASSERT_TRUE(executor->removeEntity(world.chunk, removedAt, removedDef));
 	expected.erase(removed);
 	const std::vector<std::optional<uint32_t>> pools = poolsOf(expected);
@@ -264,10 +279,10 @@ TEST_F(AsyncChunkProcessorTests, ThePlacementOfADroppedChunkIsCancelled) {
 	// The one worker is held by a job that waits on the test, so placements stay queued
 	std::promise<void> release;
 	std::promise<void> started;
-	auto			   held = world.keeper.jobs().submit<int>(world::ChunkJobPriority::View, [gate = release.get_future().share(), &started]() {
-		  started.set_value();
-		  gate.wait();
-		  return 0;
+	auto held = world.keeper.jobs().submit<int>(world::ChunkJobPriority::View, [gate = release.get_future().share(), &started]() {
+		started.set_value();
+		gate.wait();
+		return 0;
 	});
 	started.get_future().wait();
 	{
@@ -318,16 +333,18 @@ TEST_F(AsyncChunkProcessorTests, ADroppedChunksThingsAreFreedOnAWorker) {
 
 	std::promise<void> release;
 	std::promise<void> started;
-	auto			   held = world.keeper.jobs().submit<int>(world::ChunkJobPriority::View, [gate = release.get_future().share(), &started]() {
-		  started.set_value();
-		  gate.wait();
-		  return 0;
+	auto held = world.keeper.jobs().submit<int>(world::ChunkJobPriority::View, [gate = release.get_future().share(), &started]() {
+		started.set_value();
+		gate.wait();
+		return 0;
 	});
 	started.get_future().wait();
 	world.letGo();
 	const std::size_t queued = world.keeper.jobs().queuedCount();
+	const std::size_t spent = world.keeper.jobs().spentCount();
 	processor.update();
 	EXPECT_EQ(executor->getChunkIndex(world.chunk), nullptr);
+	EXPECT_EQ(world.keeper.jobs().spentCount(), spent + 1) << "its index waits for the worker";
 	EXPECT_EQ(world.keeper.jobs().queuedCount(), queued);
 	release.set_value();
 	held.wait();
@@ -352,8 +369,7 @@ TEST_F(AsyncChunkProcessorTests, PublishingLooksUpNoNames) {
 }
 #endif
 
-// However many are done, an update publishes a few: what is held for someone first, then the rest in the order they were
-// queued, and none before one that was queued earlier.
+// However little time there is an update publishes one in view and one of the rest, each in the order they were queued.
 TEST_F(AsyncChunkProcessorTests, ChunksLandAFewAtATimeAndInTheirTurn) {
 	const world::WorldPoint origin = world::test::origin();
 	const auto				holdAt = [&](double metersEast, world::HoldKind kind) {
@@ -370,27 +386,29 @@ TEST_F(AsyncChunkProcessorTests, ChunksLandAFewAtATimeAndInTheirTurn) {
 		std::vector<world::ChunkCoordinate> chunks;
 		for (const double east : {1800.0, -1800.0, 1200.0}) {
 			chunks.push_back(holdAt(east, world::HoldKind::View));
-			processor.update(0);
+			processor.update(AsyncChunkProcessor::kNone);
 		}
 		return chunks;
 	}();
 	const world::ChunkCoordinate colonists = holdAt(-1200.0, world::HoldKind::Mover);
-	processor.update(0);
+	processor.update(AsyncChunkProcessor::kNone);
 	for (const world::ChunkCoordinate chunk : {viewed[0], viewed[1], viewed[2], colonists}) {
 		ASSERT_TRUE(processor.isProcessing(chunk));
 	}
 	auto after = world.keeper.jobs().submit<int>(world::ChunkJobPriority::Hold, [] { return 0; });
 	after.wait();
 
-	const auto isPlaced = [&](world::ChunkCoordinate chunk) { return executor->getChunkIndex(chunk) != nullptr; };
-	EXPECT_EQ(processor.update(), AsyncChunkProcessor::kPublishedPerUpdate);
-	ASSERT_EQ(AsyncChunkProcessor::kPublishedPerUpdate, 2U);
+	const auto isPlaced = [&](world::ChunkCoordinate chunk) {
+		return executor->getChunkIndex(chunk) != nullptr;
+	};
+	constexpr AsyncChunkProcessor::Duration kNoTimeAtAll(1);
+	EXPECT_EQ(processor.update(kNoTimeAtAll), 2U);
 	EXPECT_TRUE(isPlaced(colonists)) << "last in line, but someone stands there";
 	EXPECT_TRUE(isPlaced(viewed[0]));
-	EXPECT_EQ(processor.update(1), 1U);
+	EXPECT_EQ(processor.update(kNoTimeAtAll), 1U);
 	EXPECT_TRUE(isPlaced(viewed[1]));
 	EXPECT_FALSE(isPlaced(viewed[2]));
-	EXPECT_EQ(processor.update(), 1U);
+	EXPECT_EQ(processor.update(AsyncChunkProcessor::kAll), 1U);
 	EXPECT_TRUE(isPlaced(viewed[2]));
 }
 
@@ -417,7 +435,7 @@ TEST_F(AsyncChunkProcessorTests, PlacementFollowsTheGroundsChanges) {
 // ground. Placed is told each time.
 TEST_F(AsyncChunkProcessorTests, AChunkIsPlacedAgainWhenItsGroundIsMadeAgain) {
 	const std::shared_ptr<world::globe::GroundChanges> watcher = world.keeper.subscribe(world::globe::GroundScope::All);
-	const auto placedCount = [&] {
+	const auto										   placedCount = [&] {
 		const std::vector<world::globe::GroundChange> changes = watcher->take();
 		return std::ranges::count(changes, world::globe::GroundChange{world.chunk, world::globe::GroundChangeKind::Placed});
 	};

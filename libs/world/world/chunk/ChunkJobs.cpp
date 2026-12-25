@@ -86,6 +86,11 @@ namespace world {
 		}));
 	}
 
+	size_t ChunkJobs::spentCount() const {
+		const std::lock_guard lock(spentMutex);
+		return spent.size();
+	}
+
 	void ChunkJobs::freeSpent() {
 		for (;;) {
 			std::vector<std::shared_ptr<void>> freeing;

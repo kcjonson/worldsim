@@ -19,9 +19,10 @@
 #include <world/planet/PlanetGround.h>
 
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <cstdint>
 #include <exception>
-#include <limits>
 #include <map>
 #include <memory>
 #include <utility>
@@ -33,6 +34,9 @@ namespace assets {
 	/// marks each chunk placed with the keeper as it does.
 	class AsyncChunkProcessor {
 	  public:
+		using Clock = std::chrono::steady_clock;
+		using Duration = Clock::duration;
+
 		struct Args {
 			world::globe::GroundKeeper&				   ground;
 			std::shared_ptr<const world::PlanetGround> planet;
@@ -44,9 +48,14 @@ namespace assets {
 		/// on. A chunk is laid out the same whichever scene, and whichever load, places it.
 		explicit AsyncChunkProcessor(Args args)
 			: with(std::move(args)),
-			  plants(std::make_shared<const globe::PlantPlacement>(globe::PlantPlacement::Args{
-				  .registry = AssetRegistry::Get(), .spawnOrder = with.placement.getSpawnOrder(), .chunks = *with.planet->chunks(), .worldSeed = with.worldSeed
-			  })),
+			  plants(
+				  std::make_shared<const globe::PlantPlacement>(globe::PlantPlacement::Args{
+					  .registry = AssetRegistry::Get(),
+					  .spawnOrder = with.placement.getSpawnOrder(),
+					  .chunks = *with.planet->chunks(),
+					  .worldSeed = with.worldSeed
+				  })
+			  ),
 			  changes(with.ground.subscribe(world::globe::GroundScope::All)) {}
 
 		AsyncChunkProcessor(const AsyncChunkProcessor&) = delete;
@@ -68,11 +77,12 @@ namespace assets {
 
 		/// Follows the ground since the last call, after the keeper's update: a chunk that was dropped has its placement
 		/// cancelled and its things dropped, one whose ground is made is queued, and one with other ground is placed afresh.
-		/// Then up to `most` placements that finished are published. They land in the order their ground did, whichever worker
-		/// is done first, but those someone stands on or holds go before all that is only looked at, and wait for none of it.
+		/// Then placements that finished are published until that has taken `most`, those a view holds first. Whatever it took,
+		/// one of those lands and one of the rest, and none waits for one still being placed: nothing in the simulation goes by
+		/// the order, which was up to the workers that made the ground already.
 		/// One that failed is not tried again until its ground is made again.
 		/// @return Number of placements published this call
-		size_t update(size_t most = kPublishedPerUpdate) {
+		size_t update(Duration most = kPublishingTime) {
 			for (const world::globe::GroundChange& change : changes->take()) {
 				switch (change.kind) {
 					case world::globe::GroundChangeKind::Dropped:
@@ -95,15 +105,16 @@ namespace assets {
 			for (const auto& [chunk, placing] : pending) {
 				placing.job.wait();
 			}
-			publishFinished(pending.size());
+			publishFinished(kAll);
 		}
 
-		/// What lands costs the frame it lands in, so a game that is being played takes a few at a time.
-		static constexpr size_t kPublishedPerUpdate = 2;
-		static constexpr size_t kAll = std::numeric_limits<size_t>::max();
+		/// What lands costs the frame it lands in.
+		static constexpr Duration kPublishingTime = std::chrono::milliseconds(2);
+		static constexpr Duration kNone = Duration::zero();
+		static constexpr Duration kAll = Duration::max();
 
-		[[nodiscard]] bool	 hasPending() const { return !pending.empty(); }
-		[[nodiscard]] bool	 isProcessing(world::ChunkCoordinate chunk) const { return pending.contains(chunk); }
+		[[nodiscard]] bool hasPending() const { return !pending.empty(); }
+		[[nodiscard]] bool isProcessing(world::ChunkCoordinate chunk) const { return pending.contains(chunk); }
 
 	  private:
 		struct Placing {
@@ -155,16 +166,12 @@ namespace assets {
 			}
 		}
 
-		[[nodiscard]] bool isSimulated(world::ChunkCoordinate chunk) const {
-			return with.ground.ground(chunk, world::globe::GroundScope::Simulation) != nullptr;
-		}
-
 		template <typename Things>
 		void spend(Things things) {
 			with.ground.jobs().freeLater(std::make_shared<Things>(std::move(things)));
 		}
 
-		size_t publishFinished(size_t most) {
+		size_t publishFinished(Duration most) {
 			std::erase_if(abandoned, [this](world::ChunkJob<AsyncChunkPlacementResult>& job) {
 				if (!job.done()) {
 					return false;
@@ -172,19 +179,22 @@ namespace assets {
 				spend(std::move(job));
 				return true;
 			});
-			std::vector<std::pair<uint64_t, world::ChunkCoordinate>> simulated;
-			std::vector<std::pair<uint64_t, world::ChunkCoordinate>> onlyViewed;
-			for (const auto& [chunk, placing] : pending) {
-				(isSimulated(chunk) ? simulated : onlyViewed).emplace_back(placing.turn, chunk);
+			if (most == kNone) {
+				return 0;
 			}
-			size_t published = 0;
-			for (auto* line : {&simulated, &onlyViewed}) {
-				std::ranges::sort(*line);
-				for (const auto& [turn, chunk] : *line) {
-					const auto placing = pending.find(chunk);
-					if (published == most || !placing->second.job.done()) {
-						break;
-					}
+			std::array<std::vector<std::pair<uint64_t, world::ChunkCoordinate>>, 2> lines; // in view, and the rest
+			for (const auto& [chunk, placing] : pending) {
+				if (placing.job.done()) {
+					lines[with.ground.loader().isHeldBy(chunk, world::HoldKind::View) ? 0 : 1].emplace_back(placing.turn, chunk);
+				}
+			}
+			const Clock::time_point began = Clock::now();
+			size_t					published = 0;
+			for (auto& line : lines) {
+				std::ranges::sort(line);
+				for (size_t i = 0; i < line.size() && (i == 0 || Clock::now() - began < most); ++i) {
+					const world::ChunkCoordinate chunk = line[i].second;
+					const auto					 placing = pending.find(chunk);
 					try {
 						with.placement.storeChunkResult(placing->second.job.take());
 						with.ground.markPlaced(chunk, placing->second.version);
