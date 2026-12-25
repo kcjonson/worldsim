@@ -15,7 +15,9 @@
 
 #include <memory>
 #include <numbers>
+#include <ecs/LandingPoints.test.h>
 #include <ecs/NearPlaces.test.h>
+#include <ecs/PlaceRounding.test.h>
 
 using ecs::test::fromLanding;
 using ecs::test::kLanding;
@@ -27,8 +29,9 @@ using assets::AssetRegistry;
 
 namespace {
 
-	// A point the entry holds in its own frame, in metres from the landing.
-	glm::vec2 landed(const PlacedItemIndex::Entry& entry, glm::vec2 meters) { return world::offset(kLanding, entry.frame.point(meters)); }
+	// A point the entry holds in its own frame, in metres from the landing with the ways that frame has where it stands:
+	// near a pole they are turned from the landing's.
+	glm::vec2 landed(const PlacedItemIndex::Entry& entry, glm::vec2 meters) { return world::offset(kLanding, entry.frame.origin()) + meters; }
 
 	constexpr const char* kItem = "Test_PlacedItem";
 	constexpr const char* kSimple = "Test_PlacedItemSimple";
@@ -97,10 +100,10 @@ TEST_F(PlacedItemIndexTest, HoldsInstalledPartsItemsWithTheirOutlines) {
 	EXPECT_NEAR(landed(*entry, entry->upper).y, 20.8F, kPlaceRoundingMeters) << "the clearance reaches 0.5 m past the front";
 
 	std::vector<const PlacedItemIndex::Entry*> found;
-	index.query(fromLanding(10.0F, 20.7F), fromLanding(10.1F, 20.75F), found);
+	index.query(world::Frame::at(kLanding), {10.0F, 20.7F}, {10.1F, 20.75F}, found);
 	ASSERT_EQ(found.size(), 1U) << "a box in the clearance alone";
 	found.clear();
-	index.query(fromLanding(11.0F, 20.0F), fromLanding(12.0F, 21.0F), found);
+	index.query(world::Frame::at(kLanding), {11.0F, 20.0F}, {12.0F, 21.0F}, found);
 	EXPECT_TRUE(found.empty());
 }
 
@@ -170,12 +173,12 @@ TEST_F(PlacedItemIndexTest, AHeldTargetLastsUntilTheNextRefresh) {
 	index.hold(kItem, fromLanding(5.0F, 5.0F), 0.0F, AssetRegistry::Get());
 	EXPECT_GT(index.revision(), revision);
 	std::vector<const PlacedItemIndex::Entry*> found;
-	index.query(fromLanding(4.9F, 4.9F), fromLanding(5.1F, 5.1F), found);
+	index.query(world::Frame::at(kLanding), {4.9F, 4.9F}, {5.1F, 5.1F}, found);
 	ASSERT_EQ(found.size(), 1U);
 	EXPECT_TRUE(found.front()->pending);
 	refresh();
 	found.clear();
-	index.query(fromLanding(4.9F, 4.9F), fromLanding(5.1F, 5.1F), found);
+	index.query(world::Frame::at(kLanding), {4.9F, 4.9F}, {5.1F, 5.1F}, found);
 	EXPECT_TRUE(found.empty());
 }
 
@@ -217,7 +220,7 @@ TEST_F(PlacedItemIndexTest, HoldsAFlatItemByItsUseArea) {
 	EXPECT_EQ(index.installedAt(fromLanding(5.0F, 5.0F)), entry);
 
 	std::vector<const PlacedItemIndex::Entry*> found;
-	index.query(fromLanding(4.0F, 5.0F), fromLanding(4.1F, 5.1F), found);
+	index.query(world::Frame::at(kLanding), {4.0F, 5.0F}, {4.1F, 5.1F}, found);
 	EXPECT_EQ(found.size(), 1U) << "a box in the use area alone";
 	refresh();
 	EXPECT_TRUE(index.changedBoxes().empty()) << "nothing moved";
