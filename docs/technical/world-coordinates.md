@@ -340,7 +340,7 @@ A chunk is made, loaded, and simulated while anything holds it. It unloads when 
 | Site | Construction and removal orders | The same, plus as far as it looks for things in the way |
 | Furniture, Crate | Things set up, and things waiting to be | The chunks under it |
 | Landing | The place a new game's crew comes down, from the loading screen until they hold ground of their own | All that the crew knows and walks on as they land, 150 m round the drop and a little more |
-| View | The camera | The chunks near its view that can show and the ones round those (player-visibility.md 3.9), and a trail behind it |
+| View | The camera | The chunks near its view that can show and the ones round those (player-visibility.md 3.9), and what it has just passed |
 
 - A holder that moves takes its new chunks before it gives up the old ones, so a chunk it needs in both places never unloads in between.
 - Holds are counted. Nothing walks every owned thing each frame. A holder that isn't a mover has one component, `ecs::ChunkHolder`, written only through `setChunkHolder` (`libs/sim/ecs/ChunkHolding.h`).
@@ -361,7 +361,7 @@ A chunk is made, loaded, and simulated while anything holds it. It unloads when 
 - A chunk is ready in two steps: first its ground, then the things placed on it. A reader names the step it needs, and tries again next frame if it isn't there.
 - Chunks report changes. Nothing loops over every chunk every frame.
 - The work runs on one queue, on two fewer workers than the machine has threads. A chunk the camera draws starts one second ahead. A job that fails is tried again 30 frames later, then 60, then given up with an error logged.
-- On the globe, a view that pans also holds the ground it gets to in three seconds, and what it has within the distance it goes in four. One that pans back and forth, a second each way, has nothing made again. At 800 m a second that is 106 chunks and 278 MB of ground, against 41 chunks and 107 MB when it stands still.
+- On the globe, a view holds the chunks it shows and their neighbours, as a picture is drawn from both. One that pans also holds those for the ground it gets to in two seconds, and keeps what it has within 860 m. One that has just turned round keeps the ground it had ahead before, so swaying a second each way has no ground made again. Stopping after a pan at 800 m a second and zoom 0.25 it holds 36 chunks, as many as the flat map did.
 - A chunk can unload in the middle of a tick, so no code keeps a pointer to one across a call that moves or destroys something.
 
 ### 9.4 What it costs

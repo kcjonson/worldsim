@@ -23,14 +23,12 @@ namespace worldview::globe {
 
 	namespace {
 
-		// A picture needs every neighbour of its chunk, and one that shows by a corner may have some a whole chunk away. The
-		// largest, a third of a pole's band, is about 900 m across.
-		constexpr double kTakeMeters = 900.0;
-		constexpr double kKeepMeters = 1400.0;
-
-		// Pictures are made and sent to the graphics card this far ahead of the view.
+		// Pictures are made and sent to the graphics card this far ahead of the view, and what it gets to in
+		// GroundAsk::kSecondsAhead. A picture needs the ground of every neighbour of its chunk.
 		constexpr double kPictureMeters = 60.0;
-		constexpr double kPictureSeconds = 2.0;
+
+		// Ground that no picture needs any more stays until it is this far off: past a chunk beside one that shows.
+		constexpr double kKeepMeters = 800.0;
 
 		// Beside a pole, east and west turn the view about it, through all that is as near the pole as its corners. This is how
 		// far those can be, or 0 for a view without a pole in it. It changes only with the zoom: a hold whose reach changed is
@@ -90,14 +88,15 @@ namespace worldview::globe {
 		world::globe::GroundAsk ask{
 			.kind = world::HoldKind::View,
 			.outline = corners,
-			.takeMeters = kTakeMeters + pictureMeters,
+			.takeMeters = pictureMeters,
 			.keepMeters = kKeepMeters + pictureMeters,
 			.metersPerSecond = metersPerSecond,
 			.wants = {},
+			.withNeighbours = true,
 		};
 		if (canShow.lasting) {
 			ask.wants = [this](ChunkName name) {
-				return shows(name) || std::ranges::any_of(keeper.chunks().neighbours(name), [this](ChunkName beside) { return shows(beside); });
+				return shows(name);
 			};
 		}
 		if (view) {
@@ -111,7 +110,9 @@ namespace worldview::globe {
 		if (corners.empty()) {
 			return;
 		}
-		const auto near = keeper.loader().near(corners, pictureMeters, {.meters = speed * kPictureSeconds, .marginMeters = kPictureMeters});
+		const auto near = keeper.loader().near(
+			corners, pictureMeters, {.meters = speed * world::globe::GroundAsk::kSecondsAhead, .marginMeters = kPictureMeters}
+		);
 		// What it shows, before what it is about to.
 		wanted.clear();
 		for (const bool isShown : {true, false}) {

@@ -314,9 +314,9 @@ TEST_F(ChunkLineTests, PanningBackAndForthMakesNothingAgain) {
 	constexpr double kSpeed = 800.0;
 	const Frame		 frame(planet, spots(planet).back());
 	double			 east = 0.0;
-	GroundAsk		 ask{.kind = HoldKind::View, .outline = viewAt(frame, east), .takeMeters = 750.0, .keepMeters = 1500.0};
-	const auto		 view = loader.hold(ask);
-	std::int64_t	 made = 0;
+	GroundAsk  ask{.kind = HoldKind::View, .outline = viewAt(frame, east), .takeMeters = 60.0, .keepMeters = 860.0, .withNeighbours = true};
+	const auto view = loader.hold(ask);
+	std::int64_t made = 0;
 	for (int turn = 0; turn < 4; ++turn) {
 		ask.metersPerSecond.x = turn % 2 == 0 ? kSpeed : -kSpeed;
 		for (int frames = 0; frames < 6; ++frames) {
@@ -330,6 +330,51 @@ TEST_F(ChunkLineTests, PanningBackAndForthMakesNothingAgain) {
 		}
 	}
 	EXPECT_EQ(loader.totalMade(), made);
+}
+
+// What a view's pictures are made from, and no trail behind one that goes straight on.
+TEST_P(ChunkLoaderTests, ASteadyPanHoldsTheNeighboursAndNoTrail) {
+	constexpr double kSpeed = 800.0;
+	constexpr double kFrameSeconds = 1.0 / 60.0;
+	constexpr double kTakeMeters = 60.0;
+	constexpr double kKeepMeters = 860.0;
+	constexpr double kStepMeters = (kKeepMeters - kTakeMeters) / 8.0;
+	for (const Place& spot : spots(planet)) {
+		const Frame frame(planet, spot);
+		ChunkLoader loader = makeLoader(1);
+		GroundAsk	ask{
+			  .kind = HoldKind::View,
+			  .outline = viewAt(frame, 0.0),
+			  .takeMeters = kTakeMeters,
+			  .keepMeters = kKeepMeters,
+			  .withNeighbours = true
+		  };
+		ask.metersPerSecond = glm::dvec2(kSpeed, 0.0);
+		const auto view = loader.hold(ask);
+		for (int number = 1; number <= 240; ++number) {
+			ask.outline = viewAt(frame, kSpeed * kFrameSeconds * number);
+			loader.move(view, ask);
+			for (const ChunkNear& chunk : number % 30 == 0 ? chunksNear(*chunks, ask.outline, kTakeMeters) : std::vector<ChunkNear>{}) {
+				EXPECT_TRUE(loader.isHeldBy(chunk.name, HoldKind::View));
+				for (const ChunkName& beside : chunks->neighbours(chunk.name)) {
+					EXPECT_TRUE(loader.isHeldBy(beside, HoldKind::View));
+				}
+			}
+		}
+		const glm::dvec2	ahead = ask.metersPerSecond * GroundAsk::kSecondsAhead;
+		std::set<ChunkName> most;
+		for (const ChunkNear& chunk : chunksNear(*chunks, ask.outline, kKeepMeters + kStepMeters)) {
+			most.insert(chunk.name);
+		}
+		for (const ChunkNear& chunk : chunksNear(
+				 *chunks, ask.outline, kTakeMeters + 2.0 * kStepMeters, {.meters = ahead, .marginMeters = kTakeMeters + 3.0 * kStepMeters}
+			 )) {
+			most.insert(chunk.name);
+			const std::vector<ChunkName> beside = chunks->neighbours(chunk.name);
+			most.insert(beside.begin(), beside.end());
+		}
+		EXPECT_LE(loader.heldCount(), most.size());
+	}
 }
 
 // Counted, as time says little on a busy machine. The room between taking and keeping is 500 m, and an eighth of it a look.
@@ -357,7 +402,12 @@ TEST_P(ChunkLoaderTests, AFastPanLooksSeldomAndWorksOutEachBorderOnce) {
 		// All it has passed near, by as far as it keeps, and the chunks round that.
 		const std::array<Place, 2> way = {viewAt(frame, 0.0).front(), viewAt(frame, kSpeed * kFrameSeconds * kFrames).front()};
 		const std::int64_t		   workedOut = loader.bordersWorkedOut();
-		EXPECT_LE(workedOut, static_cast<std::int64_t>(chunksNear(*chunks, way, kSpeed * GroundAsk::kSecondsBehind + 2500.0).size()));
+		EXPECT_LE(
+			workedOut,
+			static_cast<std::int64_t>(
+				chunksNear(*chunks, way, kSpeed * (GroundAsk::kSecondsAhead + GroundAsk::kSecondsSwaying) + 2500.0).size()
+			)
+		);
 		ask.metersPerSecond = glm::dvec2(0.0);
 		for (int number = kFrames; number > 0; --number) {
 			goTo(number);
