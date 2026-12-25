@@ -42,11 +42,13 @@ namespace worldview::globe {
 			float												 framebufferScale = 1.0F; // its pixels for each of the camera's
 			bool												 skips = true; // false works out edges and whorls everywhere, for tests
 		};
-		// Over whatever is in the frame. One chunk that wasn't drawn before, or has a new picture, goes to the graphics card in
-		// each call, and shows from then on. False when the shader doesn't build or the ground's textures aren't baked.
+		// Over whatever is in the frame. One picture goes to the graphics card in each call. A chunk's first shows from then on.
+		// New pictures of chunks that show already wait there until all of them are on it, and then change in one frame, as
+		// neighbours' old and new ones don't fit. So for a few frames the card has both. False when the shader doesn't build or the
+		// ground's textures aren't baked.
 		bool render(const RenderArgs& args);
 
-		// Whether a chunk is on the graphics card.
+		// Whether this is the picture that a chunk is drawn from.
 		bool has(const ChunkPicture& picture) const;
 
 		struct Chunk {
@@ -54,7 +56,7 @@ namespace worldview::globe {
 			std::size_t				bytes = 0;
 			std::size_t				waterBytes = 0;
 		};
-		// What is on the graphics card now.
+		// What is on the graphics card now, a chunk twice while a new picture of it waits.
 		std::vector<Chunk> uploaded() const;
 
 	  private:
@@ -87,6 +89,7 @@ namespace worldview::globe {
 		GroundLook									look;
 		std::vector<GroundLookUniform>				lookUniforms;
 		std::map<world::globe::ChunkName, Textures> onCard;
+		std::map<world::globe::ChunkName, Textures> next; // on the card too, and not shown yet
 	};
 
 } // namespace worldview::globe

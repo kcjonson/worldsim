@@ -10,11 +10,13 @@
 #include <cmath>
 #include <cstddef>
 #include <exception>
+#include <set>
 #include <utility>
 
 namespace worldview::globe {
 
 	using world::globe::ChunkGround;
+	using world::globe::ChunkLoader;
 	using world::globe::GroundChange;
 	using world::globe::GroundChangeKind;
 	using world::globe::GroundScope;
@@ -117,29 +119,64 @@ namespace worldview::globe {
 			for (const ChunkName& name : drawnFrom) {
 				if (const auto found = made.find(name); found != made.end()) {
 					keeper.jobs().cancel(found->second.job);
-					found->second.job = {};
-					found->second.isAskedFor = false;
+					found->second = {.job = {}, .picture = std::move(found->second.picture), .next = nullptr};
+					failed.erase(name);
 				}
 			}
+		}
+		for (auto& [name, making] : made) {
+			takeFinished(name, making);
 		}
 		for (const ChunkName& name : wanted) {
 			askFor(name);
 		}
+		showNext();
+	}
+
+	void GroundPictures::takeFinished(ChunkName name, Making& making) {
+		making.updatesToWait = std::max(0, making.updatesToWait - 1);
+		if (!making.job.valid() || !making.job.done()) {
+			return;
+		}
+		try {
+			making.next = making.job.take();
+			failed.erase(name);
+		} catch (const std::exception& error) {
+			++making.attempts;
+			making.isAskedFor = making.attempts == ChunkLoader::kAttempts;
+			making.updatesToWait = ChunkLoader::updatesToNextTry(making.attempts);
+			LOG_ERROR(World, "Chunk %d, %d can't be drawn, attempt %d: %s", name.band, name.number, making.attempts, error.what());
+			failed[name] = error.what();
+		}
+		making.job = {};
+	}
+
+	void GroundPictures::showNext() {
+		std::set<ChunkName> old;
+		bool				hasNext = false;
+		for (const auto& [name, making] : made) {
+			hasNext = hasNext || making.next != nullptr;
+			if (making.isBeingRemade()) {
+				old.insert(name);
+			}
+		}
+		if (!hasNext) {
+			return;
+		}
+		old = keeper.chunks().reachedFrom(std::move(old), [this](ChunkName name) {
+			const auto found = made.find(name);
+			return found != made.end() && found->second.picture != nullptr && found->second.next != nullptr;
+		});
+		for (auto& [name, making] : made) {
+			// A first one goes over bare ground, so it waits for nothing.
+			if (making.next != nullptr && !old.contains(name)) {
+				making.picture = std::exchange(making.next, nullptr);
+			}
+		}
 	}
 
 	void GroundPictures::askFor(ChunkName name) {
-		if (const auto found = made.find(name); found != made.end() && found->second.isAskedFor) {
-			Making& making = found->second;
-			if (making.job.valid() && making.job.done()) {
-				try {
-					making.picture = making.job.take();
-					failed.erase(name);
-				} catch (const std::exception& error) {
-					LOG_ERROR(World, "Chunk %d, %d can't be drawn: %s", name.band, name.number, error.what());
-					failed[name] = error.what();
-				}
-				making.job = {};
-			}
+		if (const auto found = made.find(name); found != made.end() && (found->second.isAskedFor || found->second.updatesToWait > 0)) {
 			return;
 		}
 		std::vector<std::shared_ptr<const ChunkGround>> grounds{keeper.ground(name, GroundScope::All)};

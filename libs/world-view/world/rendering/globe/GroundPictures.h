@@ -30,7 +30,11 @@ namespace worldview::globe {
 	};
 
 	// Keeps the ground round a view made, and the pictures it is drawn from. A chunk's shores are drawn by its neighbours' too,
-	// so its picture waits for their ground, and is made again when any of it is. Until then the old one stays.
+	// so its picture waits for their ground, and is made again when any of it is. Until then the old one stays, and those of
+	// neighbours change in one update.
+	//
+	// One whose making throws is tried again after as many updates as ground is, and as often. Its neighbours don't wait for
+	// that. Given up, it stays as it was until its ground or a neighbour's is made again, or it goes out of reach and comes back.
 	class GroundPictures {
 	  public:
 		using ChunkName = world::globe::ChunkName;
@@ -63,9 +67,17 @@ namespace worldview::globe {
 		struct Making {
 			world::ChunkJob<Picture> job;
 			Picture					 picture;
+			Picture					 next;				 // made, and waiting for its neighbours
 			bool					 isAskedFor = false; // of the ground there is now
+			int						 attempts = 0;		 // that threw
+			int						 updatesToWait = 0;	 // before the next try
+
+			// Neighbours' new pictures wait for it.
+			bool isBeingRemade() const { return picture != nullptr && next == nullptr && attempts == 0 && (!isAskedFor || job.valid()); }
 		};
 		void askFor(ChunkName name);
+		void takeFinished(ChunkName name, Making& making);
+		void showNext();
 
 		world::globe::GroundKeeper&					 keeper;
 		GroundPicturesArgs::Make					 make;
