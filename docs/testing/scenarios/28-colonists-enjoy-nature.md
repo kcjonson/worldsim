@@ -1,7 +1,7 @@
 # Scenario 28: Colonists enjoy nature
 
 **Status:** ready  
-**Last verified:** 2026-11-29
+**Last verified:** 2026-12-25, steps 1 to 21 on the round planet. 2026-11-29
 
 A bored colonist walks to a spot a short way off and enjoys nature there, a long activity that restores a
 little Recreation as it goes; ordinary hunger with food close by leaves him there while he is still bored,
