@@ -5,9 +5,6 @@
 #include "GroundTestWorld.h"
 #include "WaterDepth.h"
 
-#include "world/coordinates/WorldPointTestSupport.h"
-#include "world/generation/BiomeDispatcher.h"
-
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <gtest/gtest.h>
@@ -553,29 +550,4 @@ TEST_P(ChunkGroundTests, DepthIsFromTheBanksOnly) {
 		});
 	}
 	EXPECT_GT(inWater, 100);
-}
-
-// The generators' own answers for their own noise, tile by tile, are the list's.
-TEST(GroundRulesTests, AreTheGeneratorsRules) {
-	const world::generation::PatchNoise noise(world::test::earthSheet(), world::ChunkCoordinate{}, 12345);
-	for (int biome = 0; biome < static_cast<int>(world::Biome::Count); ++biome) {
-		const GroundRules& rules = groundRulesOf(static_cast<world::Biome>(biome));
-		for (std::uint16_t y = 0; y < 512; y += 3) {
-			for (std::uint16_t x = 0; x < 512; x += 3) {
-				world::Surface expected = world::generation::BiomeDispatcher::generate(
-					{.localX = x, .localY = y, .noise = &noise, .biome = static_cast<world::Biome>(biome)}
-				);
-				expected = expected == world::Surface::Water ? world::Surface::Sand : expected;
-				world::Surface surface = rules.otherwise;
-				for (const GroundPatchRule& rule : rules.patches()) {
-					const float value = noise.at(rule.field, x, y);
-					if (rule.above ? value > rule.threshold : value < rule.threshold) {
-						surface = rule.surface;
-						break;
-					}
-				}
-				ASSERT_EQ(surface, expected) << "biome " << biome << " tile " << x << ", " << y;
-			}
-		}
-	}
 }

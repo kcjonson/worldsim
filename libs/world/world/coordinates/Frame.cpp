@@ -1,89 +1,56 @@
 #include "Frame.h"
 
-#include "world/coordinates/Nanometers.h"
 #include "world/coordinates/WorldGrid.h"
 
+#include <glm/geometric.hpp>
+
+#include <algorithm>
 #include <cassert>
-#include <cstdlib>
+#include <cmath>
+#include <iterator>
 
 namespace world {
 
-	using namespace nanometers;
-
 	Frame::Frame(ChunkCoordinate chunk)
-		: Frame(at(WorldPoint::fromCorner(chunk, glm::dvec2(kChunkSize / 2.0)))) {}
+		: flat(WorldGrid::active().chunkFrame(chunk)) {}
 
-	Frame Frame::atCorner(ChunkCoordinate chunk) {
-		return at(WorldPoint::fromCorner(chunk));
+	Frame Frame::at(const WorldPoint& place) {
+		return Frame(geometry::globe::Frame(WorldGrid::active().planet(), place.place()));
 	}
 
-	Frame Frame::at(WorldPoint place) {
-		const auto wholeMillimeters = [](std::int64_t nanometers) { return floorDivide(nanometers, kPerMillimeter) * kPerMillimeter; };
-		const WorldPoint::Nanometers from = place.nanometers();
-		Frame						 frame;
-		frame.anchor = WorldPoint::onSheet(place.sheet(), {.x = wholeMillimeters(from.x), .y = wholeMillimeters(from.y)});
-		frame.reachNanometers = WorldGrid::active().frameReachNanometers();
-		return frame;
+	bool Frame::reaches(const WorldPoint& point) const {
+		return flat && point.isSomewhere() &&
+			   glm::length(flat->toMeters(point.place())) <= static_cast<double>(WorldGrid::active().planet().radiusMillimeters()) * 1e-3;
 	}
 
-	WorldPoint::Nanometers Frame::fromAnchor(WorldPoint point) const {
-		assert(reaches(point) && "a point outside the frame's reach");
-		return WorldPoint::difference(anchor, point);
-	}
-
-	bool Frame::reaches(WorldPoint point) const {
-		if (!anchor.isSomewhere() || point.sheet() != anchor.sheet()) {
-			return false;
-		}
-		const WorldPoint::Nanometers gap = WorldPoint::difference(anchor, point);
-		return std::abs(gap.x) <= reachNanometers && std::abs(gap.y) <= reachNanometers;
-	}
-
-	glm::vec2 Frame::meters(WorldPoint point) const {
-		const glm::dvec2 exact = metersExact(point);
-		return {static_cast<float>(exact.x), static_cast<float>(exact.y)};
-	}
-
-	glm::dvec2 Frame::metersExact(WorldPoint point) const {
-		const WorldPoint::Nanometers gap = fromAnchor(point);
-		return {toMeters(gap.x), toMeters(gap.y)};
-	}
-
-	geometry::Vec2i64 Frame::millimeters(WorldPoint point) const {
-		const WorldPoint::Nanometers gap = fromAnchor(point);
-		return {toMillimeters(gap.x), toMillimeters(gap.y)};
-	}
-
-	WorldPoint Frame::point(glm::vec2 meters) const {
-		return anchor + meters;
-	}
-
-	WorldPoint Frame::point(glm::dvec2 meters) const {
-		return anchor + meters;
-	}
-
-	WorldPoint Frame::point(geometry::Vec2i64 frameMillimeters) const {
-		const std::int64_t reachMillimeters = reachNanometers / kPerMillimeter;
-		assert(std::abs(frameMillimeters.x) <= reachMillimeters && std::abs(frameMillimeters.y) <= reachMillimeters);
-		return anchor.shifted({.x = frameMillimeters.x * kPerMillimeter, .y = frameMillimeters.y * kPerMillimeter});
+	geometry::Vec2i64 Frame::millimeters(const WorldPoint& point) const {
+		assert(reaches(point) && "a point too far off to measure in a frame");
+		return globe().toMillimeters(point.place());
 	}
 
 	geometry::Ring Frame::millimeters(const PointRing& ring) const {
 		geometry::Ring result;
 		result.reserve(ring.size());
-		for (const WorldPoint& vertex : ring) {
-			result.push_back(millimeters(vertex));
-		}
+		std::ranges::transform(ring, std::back_inserter(result), [this](const WorldPoint& vertex) { return millimeters(vertex); });
 		return result;
 	}
 
 	PointRing Frame::ring(const geometry::Ring& frameMillimeters) const {
 		PointRing result;
 		result.reserve(frameMillimeters.size());
-		for (const geometry::Vec2i64& vertex : frameMillimeters) {
-			result.push_back(point(vertex));
-		}
+		std::ranges::transform(frameMillimeters, std::back_inserter(result), [this](const geometry::Vec2i64& vertex) {
+			return point(vertex);
+		});
 		return result;
+	}
+
+	double Frame::turnTo(const Frame& other) const {
+		const glm::dvec3& east = globe().east();
+		return std::atan2(glm::dot(east, other.globe().south()), glm::dot(east, other.globe().east()));
+	}
+
+	bool Frame::operator==(const Frame& other) const {
+		return flat.has_value() == other.flat.has_value() && (!flat || flat->origin() == other.flat->origin());
 	}
 
 	geometry::Vec2i64 rounded(const geometry::Vec2i64& vertex, geometry::Vec2d offsetMillimeters) {

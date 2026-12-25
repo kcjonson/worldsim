@@ -1,15 +1,14 @@
 #pragma once
 
-// A place in the 2D world: a sheet and two whole numbers of nanometres on it.
-// docs/technical/world-coordinates.md section 3 is the design.
+// A place on the planet, or nowhere (docs/technical/world-coordinates.md section 3).
 
 #include "world/chunk/ChunkCoordinate.h"
-#include "world/coordinates/Sheet.h"
 
-#include <core/Vec2i64.h>
+#include <globe/Place.h>
 
 #include <glm/vec2.hpp>
 
+#include <cassert>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
@@ -18,31 +17,24 @@
 
 namespace world {
 
-	class WorldGrid;
-	class Frame;
-	class WorldPoint;
-
-	glm::dvec2 offsetExact(WorldPoint from, WorldPoint to);
-	WorldPoint operator+(WorldPoint point, glm::dvec2 offsetMeters);
-	WorldPoint lerp(WorldPoint a, WorldPoint b, double t);
-
 	class WorldPoint {
 	  public:
 		// Nowhere, until it is given a place: compared and hashed as any other, and never measured.
-		WorldPoint();
-		WorldPoint(ChunkCoordinate chunk, glm::dvec2 metersFromCorner); // fromCorner, as construction's tests still spell it
-		// The place so many metres east and south of a chunk's north-west corner, on the active grid, or on `grid` for a
-		// reader that names the grid it was given.
-		static WorldPoint fromCorner(ChunkCoordinate chunk, glm::dvec2 meters = glm::dvec2(0.0));
-		static WorldPoint fromCorner(const WorldGrid& grid, ChunkCoordinate chunk, glm::dvec2 meters = glm::dvec2(0.0));
-		static WorldPoint fromMillimeters(Sheet sheet, geometry::Vec2i64 sheetMillimeters);
+		WorldPoint() = default;
+		WorldPoint(const geometry::globe::Place& place)
+			: x(place.x),
+			  y(place.y),
+			  z(place.z) {}
+		// So many metres east and south of a chunk's middle, in the chunk's own frame.
+		static WorldPoint fromMiddle(ChunkCoordinate chunk, glm::dvec2 meters = glm::dvec2(0.0));
 
-		bool			  isSomewhere() const;
-		Sheet			  sheet() const;
-		ChunkCoordinate	  chunk() const;
-		glm::dvec2		  metersFromCorner() const; // east and south of its chunk's north-west corner
-		geometry::Vec2i64 millimeters() const;
-		bool			  onMillimeterLattice() const;
+		bool				   isSomewhere() const { return (x | y | z) != 0; }
+		geometry::globe::Place place() const {
+			assert(isSomewhere() && "a point that is nowhere was measured");
+			return {x, y, z};
+		}
+		ChunkCoordinate chunk() const;
+		glm::dvec2		metersFromMiddle() const; // of its chunk
 
 		bool operator==(const WorldPoint&) const = default;
 
@@ -50,47 +42,30 @@ namespace world {
 		std::strong_ordering operator<=>(const WorldPoint&) const = default;
 
 	  private:
-		friend class WorldGrid;
-		friend class Frame;
-		friend struct std::hash<WorldPoint>;
-		friend glm::dvec2 offsetExact(WorldPoint from, WorldPoint to);
-		friend WorldPoint operator+(WorldPoint point, glm::dvec2 offsetMeters);
-		friend WorldPoint lerp(WorldPoint a, WorldPoint b, double t);
-
-		struct Nanometers {
-			std::int64_t x = 0;
-			std::int64_t y = 0;
-		};
-
-		// x and y in nanometres on the sheet, not yet reduced or kept inside it, on the active grid or `grid`.
-		static WorldPoint onSheet(Sheet sheet, Nanometers place);
-		static WorldPoint onSheet(const WorldGrid& grid, Sheet sheet, Nanometers place);
-		// to less from, the x difference brought the short way round on a sheet that wraps.
-		static Nanometers difference(WorldPoint from, WorldPoint to);
-		static Nanometers difference(const WorldGrid& grid, WorldPoint from, WorldPoint to);
-		Nanometers		  nanometers() const;
-		WorldPoint		  shifted(Nanometers step) const;
-
-		std::int64_t xNanometers = 0;
-		std::int64_t yNanometers = 0;
+		std::int64_t x = 0;
+		std::int64_t y = 0;
+		std::int64_t z = 0;
 	};
 
-	using PointRing = std::vector<WorldPoint>; // a closed ring of points on the millimetre lattice
+	using PointRing = std::vector<WorldPoint>; // closed
 
-	glm::vec2  offset(WorldPoint from, WorldPoint to);
-	glm::dvec2 offsetExact(WorldPoint from, WorldPoint to);
-	double	   distanceMeters(WorldPoint a, WorldPoint b);
-	// The way to set off for `to`, however far: a unit vector in metres east and south, or none where they are one place.
-	glm::dvec2 directionTo(WorldPoint from, WorldPoint to);
-	WorldPoint operator+(WorldPoint point, glm::vec2 offsetMeters);
-	WorldPoint operator+(WorldPoint point, glm::dvec2 offsetMeters);
-	WorldPoint lerp(WorldPoint a, WorldPoint b, double t);
+	// East and south in the frame at `from`, for near things: what is on the far half of the planet is infinitely far.
+	glm::vec2  offset(const WorldPoint& from, const WorldPoint& to);
+	glm::dvec2 offsetExact(const WorldPoint& from, const WorldPoint& to);
+	// Along the ground, however far.
+	double distanceMeters(const WorldPoint& a, const WorldPoint& b);
+	// The way to set off for `to`, however far: a unit vector, east and south, or none where they are one place.
+	glm::dvec2 directionTo(const WorldPoint& from, const WorldPoint& to);
+	// Rounds to a millimetre. What moves a little at a time keeps the rest (geometry::globe::moved).
+	WorldPoint operator+(const WorldPoint& point, glm::vec2 offsetMeters);
+	WorldPoint operator+(const WorldPoint& point, glm::dvec2 offsetMeters);
+	WorldPoint lerp(const WorldPoint& a, const WorldPoint& b, double t);
 
 } // namespace world
 
-namespace std {
-	template <>
-	struct hash<world::WorldPoint> {
-		size_t operator()(const world::WorldPoint& point) const noexcept;
-	};
-} // namespace std
+template <>
+struct std::hash<world::WorldPoint> {
+	std::size_t operator()(const world::WorldPoint& point) const noexcept {
+		return point.isSomewhere() ? std::hash<geometry::globe::Place>{}(point.place()) : 0;
+	}
+};

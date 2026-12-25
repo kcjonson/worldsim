@@ -25,15 +25,6 @@ namespace world::globe {
 		bool	  isAhead = false;		  // within reach of where it is going
 	};
 
-	struct ChunkNameHash {
-		std::size_t operator()(const ChunkName& name) const noexcept {
-			const std::uint64_t mixed =
-				(std::uint64_t{static_cast<std::uint32_t>(name.band)} << 32U | static_cast<std::uint32_t>(name.number)) *
-				0x9E3779B97F4A7C15U;
-			return static_cast<std::size_t>(mixed ^ mixed >> 32U);
-		}
-	};
-
 	// Chunks' borders, frames, and neighbours, kept from one search to the next, as working them out is most of a search. What
 	// hasn't been asked for in a while is dropped. For any number of threads at once: none waits for another to work one out.
 	class ChunkBorders {
@@ -96,7 +87,7 @@ namespace world::globe {
 
 		const GroundChunks&									allChunks;
 		mutable std::shared_mutex							mutex;
-		std::unordered_map<ChunkName, Entry, ChunkNameHash> entries;
+		std::unordered_map<ChunkName, Entry> entries;
 		int													newOnes = 0;
 		std::atomic<std::int64_t>							made = 0;
 	};

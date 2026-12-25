@@ -10,10 +10,8 @@
 
 namespace world::globe {
 
-	// What grows where in a biome, as today's generators have it (world/generation), but as a list that can be read as
-	// distances: the first patch whose field is past its threshold is the ground, and `otherwise` where none is. The
-	// generators keep their thresholds inside functions of a tile, so they are written again here, and a test holds the two
-	// together.
+	// What grows where in a biome, as a list that can be read as distances: the first patch whose field is past its
+	// threshold is the ground, and `otherwise` where none is.
 	struct GroundPatchRule {
 		generation::PatchField field = generation::PatchField::Moisture;
 		float				   threshold = 0.0F;

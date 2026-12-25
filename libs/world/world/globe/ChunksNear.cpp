@@ -309,7 +309,7 @@ namespace world::globe {
 
 		std::vector<ChunkNear>						 out;
 		std::vector<ChunkName>						 waiting{first};
-		std::unordered_set<ChunkName, ChunkNameHash> seen{waiting.front()};
+		std::unordered_set<ChunkName> seen{waiting.front()};
 		for (const ChunkName& name : held.names) {
 			if (seen.insert(name).second) {
 				waiting.push_back(name);

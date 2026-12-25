@@ -1,35 +1,13 @@
 add_library(world
     world/Surface.cpp
-    world/TileGrid.cpp
-    world/chunk/Chunk.cpp
-    world/chunk/ChunkHold.cpp
     world/chunk/ChunkJobs.cpp
-    world/chunk/ChunkManager.cpp
-    world/chunk/GroundMacro.cpp
-    world/chunk/NoiseLattice.cpp
-    world/chunk/LatticeNoise.cpp
-    world/chunk/TilePostProcessor.cpp
-    world/chunk/MockWorldSampler.cpp
-    world/chunk/SyntheticWorldSampler.cpp
-    world/chunk/GeneratedWorldSampler.cpp
-    world/chunk/ApronField.cpp
-    world/chunk/SurfaceField.cpp
     world/chunk/SurfaceFieldParams.cpp
-    world/chunk/TerrainSpeeds.cpp
-    world/chunk/TerrainChannelBuilder.cpp
-    world/chunk/TerrainDistanceField.cpp
-    world/chunk/TerrainPolygonBuilder.cpp
-    world/chunk/TerrainPolygonQuery.cpp
-    world/chunk/TileBiomes.cpp
     world/camera/GroundTurn.cpp
     world/camera/WorldCamera.cpp
     world/coordinates/Frame.cpp
-    world/coordinates/Lattice.cpp
     world/coordinates/WorldGrid.cpp
     world/coordinates/WorldPoint.cpp
-    world/generation/GroveField.cpp
     world/generation/GroveShape.cpp
-    world/generation/PatchNoise.cpp
     world/globe/BiomeContest.cpp
     world/globe/ChunkGround.cpp
     world/globe/ChunkLoader.cpp
@@ -58,7 +36,7 @@ add_library(world
     world/globe/ShorePoints.cpp
     world/globe/WaterDepth.cpp
     world/globe/WaterIndex.cpp
-    world/planet/PlanetLocator.cpp
+    world/planet/PlanetGround.cpp
 )
 
 target_include_directories(world

@@ -1,7 +1,6 @@
 #pragma once
 
-// The noise that bends a biome's edge and the shore of its water. Chunks read it on a sheet (TileBiomes.h,
-// TerrainPolygonBuilder.h), and the globe's ground (world/globe) on the globe.
+// The noise that bends a biome's edge and the shore of its water. The globe's ground (world/globe) reads it.
 
 #include "world/Biome.h"
 #include "world/generation/NoiseFieldSeed.h"

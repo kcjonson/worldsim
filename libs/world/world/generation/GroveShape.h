@@ -1,7 +1,6 @@
 #pragma once
 
-// How trees and the forest floor go by the grove field, whichever way the field is read: on a sheet (GroveField.h) or on the
-// globe (world/globe/Groves.h).
+// How trees and the forest floor go by the grove field (world/globe/Groves.h).
 
 #include "world/Biome.h"
 

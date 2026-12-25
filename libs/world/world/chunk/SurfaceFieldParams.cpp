@@ -92,8 +92,6 @@ namespace world {
 			out.warpFineWavelengthM = add("terrain/land/warpFineWavelength", static_cast<float>(kDefaults.warpFineWavelengthM));
 			out.warpLowWavelengthM = add("terrain/land/warpLowWavelength", static_cast<float>(kDefaults.warpLowWavelengthM));
 			out.warpFineGain = add("terrain/land/warpFineGain", kDefaults.warpFineGain);
-			out.thinFloor = add("terrain/land/thinFloor", kDefaults.thinFloor);
-			out.thinCeil = add("terrain/land/thinCeil", kDefaults.thinCeil);
 			return out;
 		}();
 		return tunables;
@@ -108,8 +106,6 @@ namespace world {
 		out.warpFineWavelengthM = landWavelength(*warpFineWavelengthM);
 		out.warpLowWavelengthM = landWavelength(*warpLowWavelengthM);
 		out.warpFineGain = *warpFineGain;
-		out.thinFloor = *thinFloor;
-		out.thinCeil = *thinCeil;
 		out.seeds = surfaceFieldSeeds(worldSeed);
 		return out;
 	}

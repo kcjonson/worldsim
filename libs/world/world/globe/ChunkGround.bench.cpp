@@ -1,16 +1,11 @@
-// The globe's chunks against the sheet's on the same work: grassland with no water, semi-desert with one river, and
-// grassland with a lake's shore through the middle. The sheet's own open land and river are BM_ChunkGenerate_AllLand and
-// BM_ChunkSampleAndGenerate_RiverTrunk (chunk/TerrainPolygonBuilder.bench.cpp). The globe's river is made by hand, as
-// nothing gathers the planet's rivers on the globe yet, so take BM_ChunkSample_RiverTrunk off the sheet's.
+// A chunk's ground on the same work each time: grassland with no water, semi-desert with one river, and grassland with a
+// lake's shore through the middle; and what is asked of places every frame.
 
 #include "ChunkGround.h"
 #include "ChunksNear.h"
 #include "GroundAnswers.h"
 #include "GroundTestWorld.h"
 
-#include "world/chunk/Chunk.h"
-#include "world/chunk/LakeShoreTestWorld.h"
-#include "world/chunk/TerrainSpeeds.h"
 #include "world/coordinates/Frame.h"
 #include "world/coordinates/WorldGrid.h"
 #include "world/coordinates/WorldPoint.h"
@@ -90,17 +85,6 @@ namespace {
 		);
 	}
 
-	void BM_ChunkGenerate_LakeShore(benchmark::State& state) {
-		const world::WorldGrid::Scope grid{world::test::earthSheet()};
-		for (auto _ : state) {
-			auto chunk = std::make_unique<world::Chunk>(
-				world::shore_test::kLakeShoreChunk, world::shore_test::lakeShoreSample(), kSeed, world::WorldGrid::active()
-			);
-			chunk->generate();
-			benchmark::DoNotOptimize(chunk->terrainPolygons());
-		}
-	}
-
 	// What a plant asks of a spot, and a mover of the ground under it: all over a chunk with a shore.
 	void BM_GlobeGroundAnswers(benchmark::State& state) {
 		const GroundChunks					chunks(earth());
@@ -122,26 +106,6 @@ namespace {
 			benchmark::DoNotOptimize(answers.biomeAt(place));
 			benchmark::DoNotOptimize(answers.surfaceAt(place));
 			next = (next + 1) % places.size();
-		}
-	}
-
-	void BM_SheetGroundAnswers(benchmark::State& state) {
-		const world::WorldGrid::Scope grid{world::test::earthSheet()};
-		auto						  chunk = std::make_unique<world::Chunk>(
-			 world::shore_test::kLakeShoreChunk, world::shore_test::lakeShoreSample(), kSeed, world::WorldGrid::active()
-		 );
-		chunk->generate();
-		std::vector<world::WorldPoint> points;
-		for (int i = 0; i < 1024; ++i) {
-			points.push_back(world::Frame::atCorner(chunk->coordinate()).point(glm::dvec2((i * 379) % 480 + 15.7, (i * 211) % 480 + 15.4)));
-		}
-		std::size_t next = 0;
-		for (auto _ : state) {
-			const world::WorldPoint point = points[next];
-			benchmark::DoNotOptimize(chunk->isInsideWater(point));
-			benchmark::DoNotOptimize(chunk->biomeAt(point));
-			benchmark::DoNotOptimize(world::drawnSurfaceAt(*chunk, point));
-			next = (next + 1) % points.size();
 		}
 	}
 
@@ -193,15 +157,37 @@ namespace {
 		}
 	}
 
-	void BM_SheetChunkAt(benchmark::State& state) {
-		const world::WorldGrid::Scope grid{world::test::earthSheet()};
-		world::WorldPoint			  point;
-		double						  stride = 777.7;
-		for (auto _ : state) {
-			point = point + glm::dvec2(stride, -stride);
-			stride = -stride;
-			benchmark::DoNotOptimize(point.chunk());
+	// Points a few tens of metres apart round the test origin, as a frame of the game has them.
+	template <typename Work>
+	void overPoints(benchmark::State& state, const Work& work) {
+		const world::WorldGrid::Scope  grid{world::test::earth()};
+		const world::WorldPoint		   middle = world::test::origin();
+		std::vector<world::WorldPoint> points;
+		for (int i = 0; i < 1024; ++i) {
+			points.push_back(middle + glm::dvec2((i * 379) % 1600 - 800.3, (i * 211) % 1600 - 800.6));
 		}
+		std::size_t next = 0;
+		for (auto _ : state) {
+			benchmark::DoNotOptimize(work(points[next], points[(next + 1) % points.size()]));
+			next = (next + 1) % points.size();
+		}
+	}
+	void BM_PointOffset(benchmark::State& state) {
+		overPoints(state, [](const auto& from, const auto& to) { return offset(from, to); });
+	}
+	void BM_PointDistance(benchmark::State& state) {
+		overPoints(state, [](const auto& from, const auto& to) { return distanceMeters(from, to); });
+	}
+	void BM_PointChunk(benchmark::State& state) {
+		overPoints(state, [](const auto& from, const auto&) { return from.chunk(); });
+	}
+	void BM_PointAdd(benchmark::State& state) {
+		overPoints(state, [](const auto& from, const auto&) { return from + glm::dvec2(1.7, -0.3); });
+	}
+	void BM_FrameMeters(benchmark::State& state) {
+		const world::WorldGrid::Scope grid{world::test::earth()};
+		const world::Frame			  frame = world::Frame::at(world::test::origin());
+		overPoints(state, [&frame](const auto& from, const auto&) { return frame.metersExact(from); });
 	}
 
 } // namespace
@@ -209,10 +195,12 @@ namespace {
 BENCHMARK(BM_GlobeChunkGround_OpenLand)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_GlobeChunkGround_River)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_GlobeChunkGround_Shore)->Unit(benchmark::kMillisecond);
-BENCHMARK(BM_ChunkGenerate_LakeShore)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_GlobeGroundAnswers)->Unit(benchmark::kMicrosecond);
-BENCHMARK(BM_SheetGroundAnswers)->Unit(benchmark::kMicrosecond);
 BENCHMARK(BM_GlobeChunkAt)->Unit(benchmark::kMicrosecond);
-BENCHMARK(BM_SheetChunkAt)->Unit(benchmark::kMicrosecond);
+BENCHMARK(BM_PointOffset);
+BENCHMARK(BM_PointDistance);
+BENCHMARK(BM_PointChunk);
+BENCHMARK(BM_PointAdd);
+BENCHMARK(BM_FrameMeters);
 BENCHMARK(BM_GlobeChunksNear)->Arg(0)->Arg(20)->Arg(128)->Arg(900)->Unit(benchmark::kMicrosecond);
 BENCHMARK(BM_GlobePlaceInChunk)->Unit(benchmark::kMicrosecond);

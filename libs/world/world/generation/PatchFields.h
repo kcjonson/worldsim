@@ -1,7 +1,6 @@
 #pragma once
 
-// The fields a biome's patches of ground come from, and their rules. The generators read them on a sheet (PatchNoise.h), and
-// the globe's ground (world/globe) on the globe.
+// The fields a biome's patches of ground come from, and their rules. The globe's ground (world/globe) reads them.
 
 #include "world/generation/NoiseFieldSeed.h"
 

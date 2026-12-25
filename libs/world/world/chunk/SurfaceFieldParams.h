@@ -4,7 +4,6 @@
 // globe's ground (world/globe) reads too.
 
 #include "world/Surface.h"
-#include "world/chunk/ThinFeatureGuard.h"
 
 #include <array>
 #include <cstddef>
@@ -36,16 +35,11 @@ namespace world {
 		std::array<float, kSurfaceCount> warpFineM{};
 		std::array<float, kSurfaceCount> warpLowM{};
 		/// Nominal cell sizes of the warp's lattices in whole meters (landWavelength).
-		/// A size that doesn't divide the sheet's width takes the nearest that closes round
-		/// it east to west (WorldGrid::lattice).
 		int32_t warpFineWavelengthM = 4;
 		int32_t warpLowWavelengthM = 26;
 		/// Amplitude kept per octave of the fine term: above 0.5 its 1 m and 0.5 m
 		/// octaves are strong enough to make a lone tile lopsided.
 		float warpFineGain = 0.6F;
-		/// Thin-feature guard (D16 step 1).
-		float			  thinFloor = kThinFeatureFloor;
-		float			  thinCeil = kThinFeatureCeil;
 		SurfaceFieldSeeds seeds{};
 	};
 
@@ -70,8 +64,6 @@ namespace world {
 		const float*							warpFineWavelengthM = nullptr;
 		const float*							warpLowWavelengthM = nullptr;
 		const float*							warpFineGain = nullptr;
-		const float*							thinFloor = nullptr;
-		const float*							thinCeil = nullptr;
 
 		static const SurfaceFieldTunables& get();
 
