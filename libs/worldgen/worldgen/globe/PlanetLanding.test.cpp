@@ -1,9 +1,6 @@
 #include "PlanetLanding.h"
 #include "PlanetWater.test.h"
 
-#include "worldgen/sampling/LandingSite.h"
-#include "worldgen/sampling/MainSheet.test.h"
-
 #include <gtest/gtest.h>
 
 #include <limits>
@@ -199,8 +196,7 @@ TEST(PlanetLanding, ARiverComesBeforeANearerLake) {
 	EXPECT_GT(both, 1);
 }
 
-// The rules and the tiles are today's, so the places suggested are too.
-TEST(PlanetLanding, SuggestsTheTilesTodaysFinderDoes) {
+TEST(PlanetLanding, SuggestsTheBestTilesFarApart) {
 	const auto world = makeDrained(kEarthMeters, 24);
 	for (const auto& [latitude, longitude] : {std::pair(-20.0, -20.0), std::pair(20.0, 60.0), std::pair(-10.0, 120.0)}) {
 		const TileId tile = world->grid->fromLatLon(latitude, longitude);
@@ -217,15 +213,16 @@ TEST(PlanetLanding, SuggestsTheTilesTodaysFinderDoes) {
 	}
 	const PlanetWater			   water(world);
 	const std::vector<Landing>	   landings = findSuggestedLandings(water, provisions(), {});
-	const std::vector<LandingSite> today = findSuggestedLandingSites(world, provisions(), test_support::mainSheetOf(*world), {});
+	const std::vector<std::pair<TileId, int>> expected{{17, 5}, {340, 5}, {179, 5}, {484, 5}, {322, 5}, {662, 5}, {356, 5}, {4640, 5}, {5271, 5}, {479, 5}};
 	ASSERT_EQ(landings.size(), kSuggestedSiteCount);
-	ASSERT_EQ(landings.size(), today.size());
+	ASSERT_EQ(landings.size(), expected.size());
+	std::string features;
+	for (const Landing& landing : landings) features += landing.feature == FreshWaterFeature::Lake ? 'L' : landing.feature == FreshWaterFeature::River ? 'R' : '-';
+	EXPECT_EQ(features, "RRRRRRRLLR");
 	bool hasLake = false;
 	bool hasWetland = false;
 	for (std::size_t i = 0; i < landings.size(); ++i) {
-		EXPECT_EQ(landings[i].tile, today[i].tile);
-		EXPECT_EQ(landings[i].feature, today[i].feature);
-		EXPECT_EQ(landings[i].assessment.habitabilityScore, today[i].assessment.habitabilityScore);
+		EXPECT_EQ(std::pair(landings[i].tile, landings[i].assessment.habitabilityScore), expected[i]);
 		EXPECT_TRUE(landings[i].recommended());
 		hasLake = hasLake || landings[i].feature == FreshWaterFeature::Lake;
 		hasWetland = hasWetland || world->data.biome[landings[i].tile] == static_cast<std::uint8_t>(Biome::TemperateWetland);
