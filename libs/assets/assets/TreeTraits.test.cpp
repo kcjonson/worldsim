@@ -159,7 +159,7 @@ namespace assets {
 			EXPECT_GT(n, 0);
 		}
 		def.variantCount = 1;
-		EXPECT_EQ(traitsAt(def, {{}, {3.0, 4.0}}), TreeTraits{});
+		EXPECT_EQ(traitsAt(def, world::WorldPoint::fromCorner({}, {3.0, 4.0})), TreeTraits{});
 	}
 
 	// The loader reads <ageClasses> and the placement scale range, and refuses a block that

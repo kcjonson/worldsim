@@ -18,6 +18,7 @@ namespace world {
 	}
 
 	Frame Frame::at(WorldPoint place) {
+		assert(place.isSomewhere() && "a point that is nowhere was measured");
 		const auto wholeMillimeters = [](std::int64_t nanometers) { return floorDivide(nanometers, kPerMillimeter) * kPerMillimeter; };
 		const WorldPoint::Nanometers from = place.nanometers();
 		Frame						 frame;

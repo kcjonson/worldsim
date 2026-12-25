@@ -30,7 +30,6 @@ namespace world {
 	  public:
 		// Nowhere, until it is given a place: compared and hashed as any other, and never measured.
 		WorldPoint();
-		WorldPoint(ChunkCoordinate chunk, glm::dvec2 metersFromCorner); // fromCorner, as construction's tests still spell it
 		// The place so many metres east and south of a chunk's north-west corner, on the active grid, or on `grid` for a
 		// reader that names the grid it was given.
 		static WorldPoint fromCorner(ChunkCoordinate chunk, glm::dvec2 meters = glm::dvec2(0.0));

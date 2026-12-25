@@ -33,9 +33,6 @@ namespace world {
 	WorldPoint::WorldPoint()
 		: yNanometers(static_cast<std::int64_t>(kNowhere)) {}
 
-	WorldPoint::WorldPoint(ChunkCoordinate chunk, glm::dvec2 metersFromCorner)
-		: WorldPoint(fromCorner(chunk, metersFromCorner)) {}
-
 	WorldPoint WorldPoint::fromCorner(ChunkCoordinate chunk, glm::dvec2 meters) {
 		return fromCorner(WorldGrid::active(), chunk, meters);
 	}
@@ -167,6 +164,7 @@ namespace world {
 	}
 
 	WorldPoint operator+(WorldPoint point, glm::dvec2 offsetMeters) {
+		assert(point.isSomewhere() && "a point that is nowhere was measured");
 		if (!std::isfinite(offsetMeters.x) || !std::isfinite(offsetMeters.y)) {
 			assert(false && "a non-finite offset added to a world point");
 			return point;
