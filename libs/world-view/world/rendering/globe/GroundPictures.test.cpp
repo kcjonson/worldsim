@@ -1,0 +1,251 @@
+#include "GroundPictures.h"
+
+#include <world/globe/MadeUpGround.h>
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <chrono>
+#include <map>
+#include <mutex>
+#include <set>
+#include <stdexcept>
+#include <thread>
+#include <vector>
+
+using namespace worldview::globe;
+using geometry::globe::Frame;
+using geometry::globe::Place;
+using geometry::globe::placeAtLatitudeLongitude;
+using world::globe::ChunkGround;
+using world::globe::ChunkName;
+using world::globe::GroundScope;
+using world::globe::test_support::MadeUpGround;
+
+namespace {
+
+	// What a picture was last made from.
+	struct Seen {
+		std::size_t shores = 0;
+		std::size_t neighbours = 0;
+		int			times = 0;
+	};
+
+	// 60 degrees, and a pole.
+	class GroundPicturesTests : public ::testing::TestWithParam<double> {
+	  protected:
+		geometry::globe::Planet	  planet = geometry::globe::Planet::ofRadiusMeters(6'371'000.0);
+		mutable MadeUpGround	  land{planet, worldgen::Biome::TemperateGrassland, 4};
+		std::mutex				  mutex;
+		std::map<ChunkName, Seen> seen;
+		std::set<ChunkName>		  broken;			// can't be drawn
+		bool					  isUneven = false; // some take longer than others
+		GroundPictures
+			pictures{{.keeper = land.keeper(), .make = [this](const ChunkGround& ground, std::span<const ChunkGround* const> neighbours) {
+						  if (isUneven) {
+							  std::this_thread::sleep_for(std::chrono::milliseconds(8 * (ground.name.number % 3)));
+						  }
+						  const std::lock_guard lock(mutex);
+						  Seen&					now = seen[ground.name];
+						  now.neighbours = neighbours.size();
+						  now.shores = ground.water.shores.size();
+						  for (const ChunkGround* beside : neighbours) {
+							  now.shores += beside->water.shores.size();
+						  }
+						  ++now.times;
+						  if (broken.contains(ground.name)) {
+							  throw std::runtime_error("no picture");
+						  }
+						  return ChunkPicture{.name = ground.name};
+					  }}};
+		GroundCamera camera{
+			{.above = glm::dvec3(geometry::globe::directionOf(placeAtLatitudeLongitude(planet, GetParam(), 33.0))),
+			 .radiusMeters = 6'371'000.0,
+			 .pixelsPerMeter = 10.0,
+			 .viewport = {1280.0, 720.0}}
+		};
+
+		// Its middle is where three chunks meet.
+		GroundCamera cornerCamera() const {
+			const world::globe::GroundChunks& chunks = land.chunks();
+			Place							  corner = placeAtLatitudeLongitude(planet, GetParam(), 33.0);
+			for (const auto& point : chunks.border(chunks.chunkAt(corner))) {
+				const Place at = chunks.mesh().place(point);
+				if (chunksNear(chunks, std::span(&at, 1), 0.0).size() >= 3) {
+					corner = at;
+					break;
+				}
+			}
+			return GroundCamera(
+				{.above = glm::dvec3(geometry::globe::directionOf(corner)),
+				 .radiusMeters = 6'371'000.0,
+				 .pixelsPerMeter = 10.0,
+				 .viewport = {1280.0, 720.0}}
+			);
+		}
+
+		// By the clock: how many updates the workers take hangs on the machine.
+		bool isLate() const { return std::chrono::steady_clock::now() - start > std::chrono::minutes(2); }
+
+		void update() {
+			land.keeper().update();
+			pictures.update();
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+
+		int timesOf(ChunkName name) {
+			const std::lock_guard lock(mutex);
+			return seen[name].times;
+		}
+
+		void setBroken(std::set<ChunkName> names) {
+			const std::lock_guard lock(mutex);
+			broken = std::move(names);
+		}
+
+		// Until as many pictures have been made as there should be.
+		void draw(int times) {
+			while (!isLate()) {
+				land.keeper().update();
+				pictures.update();
+				const std::lock_guard lock(mutex);
+				if (pictures.of(pictures.inView(camera)).size() == pictures.inView(camera).size() &&
+					std::ranges::all_of(pictures.inView(camera), [&](ChunkName name) { return seen[name].times >= times; })) {
+					return;
+				}
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			}
+			FAIL() << "not drawn";
+		}
+
+	  private:
+		std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+	};
+
+} // namespace
+
+INSTANTIATE_TEST_SUITE_P(Places, GroundPicturesTests, ::testing::Values(60.0, 90.0));
+
+TEST_P(GroundPicturesTests, APictureIsMadeAgainWithItsGroundAndTheOldOneStaysTillThen) {
+	pictures.look(camera, glm::dvec2(0.0));
+	draw(1);
+	const std::vector<ChunkName>			   shown = pictures.inView(camera);
+	const std::vector<GroundPictures::Picture> before = pictures.of(shown);
+	ASSERT_EQ(before.size(), shown.size());
+	for (const ChunkName& name : shown) {
+		EXPECT_EQ(seen[name].neighbours, land.chunks().neighbours(name).size());
+		EXPECT_EQ(seen[name].shores, 0U);
+		EXPECT_TRUE(land.keeper().loader().isHeldBy(name, world::HoldKind::View));
+		EXPECT_EQ(land.keeper().ground(name, GroundScope::Simulation), nullptr);
+	}
+
+	land.addLake({.shore = geometry::globe::placeToward(planet, camera.up())});
+	pictures.update();
+	EXPECT_EQ(pictures.of(shown), before);
+	draw(2);
+	for (int updates = 0; updates < 5; ++updates) {
+		land.keeper().update();
+		pictures.update();
+	}
+	const auto after = pictures.of(shown);
+	ASSERT_EQ(after.size(), shown.size());
+	for (std::size_t i = 0; i < shown.size(); ++i) {
+		EXPECT_NE(after[i], before[i]);
+		EXPECT_EQ(seen[shown[i]].times, 2);
+		EXPECT_GT(seen[shown[i]].shores, 0U);
+	}
+	EXPECT_TRUE(pictures.failures().empty());
+}
+
+// A pond in one chunk alone. Its neighbours' ground is what it was, and their pictures are made again as well.
+TEST_P(GroundPicturesTests, NeighboursPicturesChangeInOneUpdate) {
+	camera = cornerCamera();
+	pictures.look(camera, glm::dvec2(0.0));
+	draw(1);
+	const std::vector<ChunkName>			   shown = pictures.inView(camera);
+	const std::vector<GroundPictures::Picture> before = pictures.of(shown);
+	ASSERT_GE(shown.size(), 3U);
+	const auto changes = land.keeper().subscribe(GroundScope::View);
+	changes->take();
+
+	isUneven = true;
+	const Place		 middle = geometry::globe::placeToward(planet, camera.up());
+	const Frame		 frame(planet, middle);
+	const glm::dvec2 inward = frame.toMeters(land.chunks().frame(land.chunks().chunkAt(middle)).origin());
+	land.addLake({.shore = frame.toPlace(inward / glm::length(inward) * 80.0), .shoreMeters = 6.0, .acrossMeters = 4.0});
+	std::size_t remade = 0;
+	std::size_t changed = 0;
+	while (changed == 0 && !isLate()) {
+		update();
+		const std::vector<world::globe::GroundChange> news = changes->take();
+		remade +=
+			static_cast<std::size_t>(std::ranges::count(news, world::globe::GroundChangeKind::Remade, &world::globe::GroundChange::kind));
+		const auto now = pictures.of(shown);
+		for (std::size_t i = 0; i < shown.size(); ++i) {
+			changed += now[i] == before[i] ? 0 : 1;
+		}
+		ASSERT_TRUE(changed == 0 || changed == shown.size()) << changed << " of " << shown.size();
+	}
+	EXPECT_EQ(changed, shown.size());
+	EXPECT_EQ(remade, 1U);
+	for (const ChunkName& name : shown) {
+		EXPECT_EQ(timesOf(name), 2);
+		EXPECT_GT(seen[name].shores, 0U);
+	}
+}
+
+TEST_P(GroundPicturesTests, APictureThatFailsIsTriedAgainAndThenGivenUp) {
+	camera = cornerCamera();
+	const std::vector<ChunkName> shown = pictures.inView(camera);
+	ASSERT_GE(shown.size(), 3U);
+	const ChunkName bad = shown.front();
+
+	// The first is missing until a later try.
+	setBroken({bad});
+	pictures.look(camera, glm::dvec2(0.0));
+	while (pictures.failures().empty()) {
+		ASSERT_FALSE(isLate());
+		update();
+	}
+	EXPECT_EQ(pictures.failures().begin()->first, bad);
+	EXPECT_TRUE(pictures.of({&bad, 1}).empty());
+	setBroken({});
+	for (int updates = 0; updates < 20; ++updates) {
+		update();
+	}
+	EXPECT_EQ(timesOf(bad), 1);
+	draw(1);
+	EXPECT_EQ(timesOf(bad), 2);
+	EXPECT_TRUE(pictures.failures().empty());
+
+	// Made again, the old one stays, and the others don't wait.
+	const std::vector<GroundPictures::Picture> before = pictures.of(shown);
+	setBroken({bad});
+	const Place middle = geometry::globe::placeToward(planet, camera.up());
+	land.addLake({.shore = middle});
+	int updatesToOthers = -1;
+	for (int updates = 0; timesOf(bad) < 5; ++updates) {
+		ASSERT_FALSE(isLate());
+		update();
+		if (updatesToOthers < 0 && pictures.of(shown)[1] != before[1]) {
+			EXPECT_LT(timesOf(bad), 5);
+			updatesToOthers = updates;
+		}
+	}
+	EXPECT_GE(updatesToOthers, 0);
+	for (int updates = 0; updates < 200; ++updates) {
+		update();
+	}
+	EXPECT_EQ(timesOf(bad), 5);
+	EXPECT_EQ(pictures.of(shown).front(), before.front());
+	EXPECT_TRUE(pictures.failures().contains(bad));
+
+	setBroken({});
+	land.addLake({.shore = middle, .heading = 1.0});
+	while (pictures.of(shown).front() == before.front()) {
+		ASSERT_FALSE(isLate());
+		update();
+	}
+	EXPECT_EQ(timesOf(bad), 6);
+	EXPECT_TRUE(pictures.failures().empty());
+}

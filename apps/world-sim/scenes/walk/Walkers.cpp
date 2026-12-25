@@ -7,7 +7,7 @@
 #include <ecs/figure/BodyRoll.h>
 #include <ecs/figure/WornRoll.h>
 #include <globe/PathQuery.h>
-#include <world/chunk/ChunkHold.h>
+#include <world/chunk/HoldKind.h>
 
 #include <glm/geometric.hpp>
 
@@ -77,7 +77,7 @@ namespace world_sim::walk {
 		  things(things),
 		  planet(ground.planet().planet()),
 		  feed(
-			  {.loader = ground.loader(),
+			  {.loader = ground.keeper().loader(),
 			   .obstaclesNear =
 				   [this](const Place& middle, double meters, std::vector<nav::globe::ObstacleKey>& out) {
 					   for (const Thing& thing : this->things) {
@@ -101,7 +101,7 @@ namespace world_sim::walk {
 			patch.wait();
 		}
 		for (const Walker& walker : walkers) {
-			ground.loader().release(walker.hold);
+			ground.keeper().release(walker.hold);
 		}
 	}
 
@@ -189,9 +189,9 @@ namespace world_sim::walk {
 			.keepMeters = world::moverFarRange(range),
 		};
 		if (isNew) {
-			walker.hold = ground.loader().hold(std::move(ask));
+			walker.hold = ground.keeper().hold(std::move(ask));
 		} else {
-			ground.loader().move(walker.hold, std::move(ask));
+			ground.keeper().move(walker.hold, std::move(ask));
 		}
 		feed.move(walker.id, walker.at.place, kSight);
 	}

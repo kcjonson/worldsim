@@ -4,7 +4,7 @@
 
 #include <cedar/primitives/Primitives.h>
 #include <cedar/utils/Log.h>
-#include <world/chunk/SurfaceField.h>
+#include <world/chunk/SurfaceFieldParams.h>
 #include <world/globe/GroundAmounts.h>
 
 #include <GL/glew.h>
@@ -429,14 +429,26 @@ namespace worldview::globe {
 			return false;
 		}
 		std::erase_if(onCard, [&](const auto& entry) {
-			return std::ranges::none_of(args.chunks, [&](const auto& picture) { return picture == entry.second.picture; });
+			return std::ranges::none_of(args.chunks, [&](const auto& picture) { return picture->name == entry.first; });
 		});
+		std::erase_if(next, [&](const auto& entry) { return std::ranges::find(args.chunks, entry.second.picture) == args.chunks.end(); });
 		if (args.chunks.empty()) {
 			return true;
 		}
-		const auto next = std::ranges::find_if(args.chunks, [&](const auto& picture) { return !onCard.contains(picture->name); });
-		if (next != args.chunks.end()) {
-			onCard.emplace((*next)->name, upload(*next));
+		const auto isOld = [&](const auto& picture) {
+			return !has(*picture) && !next.contains(picture->name);
+		};
+		if (const auto bare = std::ranges::find_if(args.chunks, [&](const auto& picture) { return !onCard.contains(picture->name); });
+			bare != args.chunks.end()) {
+			onCard.emplace((*bare)->name, upload(*bare));
+		} else if (const auto old = std::ranges::find_if(args.chunks, isOld); old != args.chunks.end()) {
+			next.emplace((*old)->name, upload(*old));
+		}
+		if (!next.empty() && std::ranges::none_of(args.chunks, isOld)) {
+			for (auto& [name, textures] : next) {
+				onCard.insert_or_assign(name, std::move(textures));
+			}
+			next.clear();
 		}
 
 		cedar::Primitives::flush();
@@ -460,8 +472,10 @@ namespace worldview::globe {
 
 	std::vector<GlobeGroundRenderer::Chunk> GlobeGroundRenderer::uploaded() const {
 		std::vector<Chunk> out;
-		for (const auto& [name, textures] : onCard) {
-			out.push_back({.name = name, .bytes = textures.picture->bytes(), .waterBytes = textures.picture->shore.bytes()});
+		for (const auto* some : {&onCard, &next}) {
+			for (const auto& [name, textures] : *some) {
+				out.push_back({.name = name, .bytes = textures.picture->bytes(), .waterBytes = textures.picture->shore.bytes()});
+			}
 		}
 		return out;
 	}

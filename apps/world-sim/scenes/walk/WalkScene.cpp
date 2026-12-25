@@ -189,7 +189,7 @@ namespace {
 			if (generator) {
 				return;
 			}
-			ground->look(camera.ground(radiusMeters, glm::dvec2(viewport())), viewSpeed);
+			ground->pictures().look(camera.ground(radiusMeters, glm::dvec2(viewport())), viewSpeed);
 			walkers->walk(frame.dt * speed);
 			ground->update();
 			walkers->growMesh();
@@ -432,10 +432,10 @@ namespace {
 
 		void drawWalk() {
 			const auto view = camera.ground(radiusMeters, glm::dvec2(viewport()));
-			shown = ground->pictures();
+			shown = ground->pictures().all();
 			// Those made last frame may not all have gone to the graphics card.
-			const auto inView = ground->inView(view);
-			const auto pictures = ground->pictures(inView);
+			const auto inView = ground->pictures().inView(view);
+			const auto pictures = ground->pictures().of(inView);
 			missing = inView.size() -
 					  static_cast<std::size_t>(std::ranges::count_if(pictures, [&](const auto& chunk) { return renderer->has(*chunk); }));
 			missingFrames += missing > 0 ? 1 : 0;
@@ -619,7 +619,7 @@ namespace {
 			}
 			std::array<char, 700> text{};
 			const glm::dvec2	  at = latitudeLongitude(geometry::globe::placeToward(ground->planet().planet(), camera.direction()));
-			const auto&			  loader = ground->loader();
+			const auto&			  loader = ground->keeper().loader();
 			const auto			  failures = ground->failures();
 			std::snprintf(
 				text.data(),
@@ -803,7 +803,7 @@ namespace {
 			}
 			if (run->spots.empty()) {
 				if (today->prepare(viewport(), world::kZoomLevels.front()) &&
-					ground->pictures(run->country).size() == run->country.size()) {
+					ground->pictures().of(run->country).size() == run->country.size()) {
 					planTimes(kind);
 				}
 				return;
@@ -815,8 +815,8 @@ namespace {
 			camera.setZoom(spot.zoom);
 			today->lookAt(spot.views.otherAt);
 			const bool isTodayReady = today->prepare(viewport(), spot.zoom);
-			shown = ground->pictures(run->country);
-			const auto inView = ground->inView(camera.ground(radiusMeters, glm::dvec2(viewport())));
+			shown = ground->pictures().of(run->country);
+			const auto inView = ground->pictures().inView(camera.ground(radiusMeters, glm::dvec2(viewport())));
 			std::erase_if(shown, [&](const auto& chunk) { return std::ranges::find(inView, chunk->name) == inView.end(); });
 			if (!std::ranges::all_of(shown, [&](const auto& chunk) { return renderer->has(*chunk); })) {
 				drawNew(); // takes one to the graphics card
@@ -857,8 +857,8 @@ namespace {
 			run->start = camera.direction();
 			camera.setZoom(world::kZoomLevels.front());
 			const auto country = camera.ground(radiusMeters, glm::dvec2(viewport()) * kCountry);
-			ground->look(country, glm::dvec2(0.0));
-			run->country = ground->inView(country);
+			ground->pictures().look(country, glm::dvec2(0.0));
+			run->country = ground->pictures().inView(country);
 			return true;
 		}
 
@@ -866,7 +866,7 @@ namespace {
 		void planTimes(const Kind& kind) {
 			using world::globe::ChunkName;
 			std::map<ChunkName, std::shared_ptr<const worldview::globe::ChunkPicture>> pictures;
-			for (const auto& chunk : ground->pictures(run->country)) {
+			for (const auto& chunk : ground->pictures().of(run->country)) {
 				pictures[chunk->name] = chunk;
 			}
 			const glm::dvec2   size = viewMeters(world::kZoomLevels.front()) * kCountry;
@@ -949,7 +949,7 @@ namespace {
 		std::optional<Drag> drag;
 		double				lastClick = -1.0; // on a colonist
 
-		std::vector<WalkGround::Picture>	  shown;
+		std::vector<worldview::globe::GroundPictures::Picture>	  shown;
 		std::chrono::steady_clock::time_point startedAt = std::chrono::steady_clock::now();
 		std::optional<double>				  stoppedSeconds;
 		std::size_t							  missing = 1; // chunks in view that weren't drawn

@@ -37,6 +37,14 @@ namespace world::globe {
 		}
 	};
 
+	// From the equator along the ground, and the share of a lap east of longitude 0, in [0, 1). Good to a few centimetres:
+	// for guesses that an exact test settles, and for choosing what to look at.
+	struct RoughSpot {
+		double northMeters = 0.0;
+		double turn = 0.0;
+	};
+	RoughSpot roughSpot(double radiusMeters, const glm::dvec3& direction);
+
 	class GroundMesh {
 	  public:
 		explicit GroundMesh(const geometry::globe::Planet& planet);
@@ -67,6 +75,10 @@ namespace world::globe {
 
 		// The row such that `place` is north of it, or on it, and not north of the next. Exact.
 		std::int64_t rowUnder(const geometry::globe::Place& place) const;
+
+		// Whether a place is north of a row, or on it. `rough` is the place's roughSpot, which is enough but for the metre or
+		// two either side of the row. Exact, but not for a pole.
+		bool isNorthOf(std::int64_t row, const geometry::globe::Place& place, const RoughSpot& rough) const;
 
 		// Whether going east along `row` the step from index i of `south` points comes before the one from index j of
 		// `north`, the row above.
@@ -104,18 +116,8 @@ namespace world::globe {
 		}
 
 	  private:
-		bool isNorthOf(std::int64_t row, const geometry::globe::Place& place) const;
-
 		geometry::globe::Planet ground;
 		RowLattice				lattice;
 	};
-
-	// From the equator along the ground, and the share of a lap east of longitude 0, in [0, 1). Good to a few centimetres:
-	// for guesses that an exact test settles, and for choosing what to look at.
-	struct RoughSpot {
-		double northMeters = 0.0;
-		double turn = 0.0;
-	};
-	RoughSpot roughSpot(double radiusMeters, const glm::dvec3& direction);
 
 } // namespace world::globe

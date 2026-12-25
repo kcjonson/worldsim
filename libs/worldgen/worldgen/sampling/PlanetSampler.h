@@ -11,6 +11,7 @@
 
 #include "worldgen/data/Biome.h"
 #include "worldgen/data/GeneratedWorld.h"
+#include "worldgen/globe/PlanetBiomes.h" // kBiomeBlendMeters
 #include "worldgen/sampling/SheetMapping.h"
 
 #include <array>
@@ -18,10 +19,6 @@
 #include <memory>
 
 namespace worldgen {
-
-// Biome blend half-width at spherical tile boundaries (3d-to-2d-sampling.md).
-// PlanetBiomes, the globe's, has the same.
-inline constexpr float kBiomeBlendMeters = 500.0f;
 
 class PlanetSampler {
   public:

@@ -5,18 +5,13 @@
 // is the contract.
 
 #include "worldgen/data/GeneratedWorld.h"
+#include "worldgen/globe/LandingRules.h"
 #include "worldgen/sampling/SheetMapping.h"
 
 #include <cstdint>
 #include <memory>
 
 namespace worldgen {
-
-inline constexpr double kLandingWaterDistanceMeters = 30.0;
-inline constexpr double kLandingWaterDistanceToleranceMeters = 3.0;
-inline constexpr double kSpawnSearchRadiusMeters = 200.0;
-
-enum class SpawnWater : uint8_t { None, River, Lake, Ocean };
 
 struct SpawnSite {
     double     xMeters{}; // offset from the landing origin in sheet metres (+x east, +y south)

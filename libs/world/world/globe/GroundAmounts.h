@@ -4,7 +4,7 @@
 #include "GroundMesh.h"
 #include "MeshWindow.h"
 
-#include "world/chunk/Chunk.h"
+#include "world/Surface.h"
 
 #include <array>
 #include <cstddef>
@@ -16,18 +16,8 @@
 
 namespace world::globe {
 
-	// From the lowest to the highest, as SurfaceField.h stacks them.
-	inline constexpr std::array<Surface, 9> kGroundSurfaces = {
-		Surface::Mud,
-		Surface::Sand,
-		Surface::Dirt,
-		Surface::GrassShort,
-		Surface::Grass,
-		Surface::GrassMeadow,
-		Surface::GrassTall,
-		Surface::Rock,
-		Surface::Snow,
-	};
+	// From the lowest to the highest.
+	inline constexpr auto kGroundSurfaces = kSurfacesByLevel;
 
 	// How far an amount tells the distance. Past it, all are the same.
 	inline constexpr float kAmountMeters = 4.0F;

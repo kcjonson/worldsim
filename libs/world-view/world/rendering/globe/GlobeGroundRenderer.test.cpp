@@ -152,10 +152,8 @@ stripe(1, 3, 1.0)
 		std::vector<glm::u8vec4> draw(const std::shared_ptr<const ChunkPicture>& picture, const View& view) {
 			const glm::dvec3   above = picture->up * picture->radiusMeters + picture->east * view.aside.x + picture->south * view.aside.y;
 			const GroundCamera camera(
-				{.above = above,
-				 .radiusMeters = picture->radiusMeters,
-				 .pixelsPerMeter = view.pixelsPerMeter,
-				 .viewport = glm::dvec2(kSide)}
+				{.above = above, .radiusMeters = picture->radiusMeters, .pixelsPerMeter = view.pixelsPerMeter, .viewport = glm::dvec2(kSide)
+				}
 			);
 			target.begin();
 			glClearColor(0.0F, 0.0F, 0.0F, 0.0F);
@@ -166,6 +164,23 @@ stripe(1, 3, 1.0)
 			target.readPixels({&out.front().x, out.size() * sizeof(glm::u8vec4)});
 			return out;
 		}
+
+		// Draws several into the window, and says which of them are drawn.
+		std::vector<bool> show(const std::vector<std::shared_ptr<const ChunkPicture>>& pictures) {
+			const GroundCamera camera(
+				{.above = pictures.front()->up,
+				 .radiusMeters = pictures.front()->radiusMeters,
+				 .pixelsPerMeter = 1.0,
+				 .viewport = glm::dvec2(64.0)}
+			);
+			EXPECT_TRUE(renderer->render({.camera = camera, .chunks = pictures, .seed = 7}));
+			std::vector<bool> out;
+			for (const auto& picture : pictures) {
+				out.push_back(renderer->has(*picture));
+			}
+			return out;
+		}
+		std::size_t onCard() const { return renderer->uploaded().size(); }
 
 		// How many pixels come out otherwise when nothing is skipped.
 		std::int64_t skippedWrongly(const std::shared_ptr<const ChunkPicture>& picture, double pixelsPerMeter) {
@@ -364,4 +379,30 @@ TEST(GlobeGroundRenderer, aSquareBesideAShoreIsNotTakenForIt) {
 		EXPECT_EQ(wrong[0], 0) << "of " << seen[0] << " dry pixels, " << aside << " m past the squares' sides";
 		EXPECT_EQ(wrong[1], 0) << "of " << seen[1] << " open ones, " << aside << " m past the squares' sides";
 	}
+}
+
+// One goes to the card in a frame. The first of each chunk shows at once, and new ones for two that show already show together.
+TEST(GlobeGroundRenderer, newPicturesChangeInOneFrame) {
+	GlFixture gl;
+	SKIP_OR_FAIL_WITHOUT_GL(gl);
+	Drawing			   drawing;
+	const GroundChunks chunks(kEarth);
+	const ChunkName	   name = chunks.chunkAt(geometry::globe::placeAtLatitudeLongitude(kEarth, 45.0, 10.0));
+	const auto		   one = std::make_shared<const ChunkPicture>(grassAt(chunks.frame(name).origin()));
+	const auto		   other = std::make_shared<const ChunkPicture>(grassAt(chunks.frame(chunks.neighbours(name).front()).origin()));
+	const auto		   newOne = std::make_shared<const ChunkPicture>(*one);
+	const auto		   newOther = std::make_shared<const ChunkPicture>(*other);
+	const auto		   newestOne = std::make_shared<const ChunkPicture>(*one);
+	using Drawn = std::vector<bool>;
+	EXPECT_EQ(drawing.show({one, other}), (Drawn{true, false}));
+	EXPECT_EQ(drawing.show({one, other}), (Drawn{true, true}));
+	EXPECT_EQ(drawing.show({newOne, newOther}), (Drawn{false, false}));
+	EXPECT_EQ(drawing.onCard(), 3U);
+	EXPECT_EQ(drawing.show({newestOne, newOther}), (Drawn{false, false})); // another came before the first was shown
+	EXPECT_EQ(drawing.onCard(), 3U);
+	EXPECT_EQ(drawing.show({newestOne, newOther}), (Drawn{true, true}));
+	EXPECT_EQ(drawing.onCard(), 2U);
+	drawing.show({one, newOther});
+	EXPECT_EQ(drawing.show({newOther}), Drawn{true});
+	EXPECT_EQ(drawing.onCard(), 1U);
 }

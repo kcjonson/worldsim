@@ -19,20 +19,33 @@ namespace world::globe {
 
 	Groves::Groves(double radiusMeters, std::uint64_t worldSeed)
 		: radius(radiusMeters),
-		  bend{.lattice = {radiusMeters, kStandBendWave.meters}, .seed = groveSeed(worldSeed, kStandBendWave.salt)},
-		  stand{.lattice = {radiusMeters, kStandWave.meters}, .seed = groveSeed(worldSeed, kStandWave.salt)},
-		  standFine{.lattice = {radiusMeters, kStandFineWave.meters}, .seed = groveSeed(worldSeed, kStandFineWave.salt)},
-		  gap{.lattice = {radiusMeters, kGapWave.meters}, .seed = groveSeed(worldSeed, kGapWave.salt)},
-		  gapFine{.lattice = {radiusMeters, kGapFineWave.meters}, .seed = groveSeed(worldSeed, kGapFineWave.salt)} {}
+		  bend(waveOf(radiusMeters, worldSeed, kStandBendWave)),
+		  stand(waveOf(radiusMeters, worldSeed, kStandWave)),
+		  standFine(waveOf(radiusMeters, worldSeed, kStandFineWave)),
+		  gap(waveOf(radiusMeters, worldSeed, kGapWave)),
+		  gapFine(waveOf(radiusMeters, worldSeed, kGapFineWave)),
+		  ageBend(waveOf(radiusMeters, worldSeed, kAgeBendWave)),
+		  age(waveOf(radiusMeters, worldSeed, kAgeWave)),
+		  ageFine(waveOf(radiusMeters, worldSeed, kAgeFineWave)) {}
+
+	Groves::Wave Groves::waveOf(double radiusMeters, std::uint64_t worldSeed, const GroveWave& wave) {
+		return {.lattice = {radiusMeters, wave.meters}, .seed = groveSeed(worldSeed, wave.salt)};
+	}
 
 	float Groves::firstOf(const Wave& wave, const glm::dvec3& direction) {
 		return latticeNoiseAt(wave.lattice, wave.seed, direction).x;
 	}
 
+	glm::dvec3 Groves::moved(const Wave& by, double meters, const glm::dvec3& direction) const {
+		return direction * (radius / glm::length(direction)) + bendOf(latticeNoiseAt(by.lattice, by.seed, direction), meters);
+	}
+
 	float Groves::standAt(const glm::dvec3& direction) const {
-		const glm::dvec3 moved =
-			direction * (radius / glm::length(direction)) + standBend(latticeNoiseAt(bend.lattice, bend.seed, direction));
-		return twoWaves(firstOf(stand, moved), firstOf(standFine, direction));
+		return twoWaves(firstOf(stand, moved(bend, kStandMeters, direction)), firstOf(standFine, direction));
+	}
+
+	float Groves::ageAt(const glm::dvec3& direction) const {
+		return twoWaves(firstOf(age, moved(ageBend, kAgeMeters, direction)), firstOf(ageFine, direction));
 	}
 
 	float Groves::gapAt(const glm::dvec3& direction) const {

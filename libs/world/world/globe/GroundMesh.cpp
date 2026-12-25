@@ -41,9 +41,16 @@ namespace world::globe {
 
 	// A row's line runs once round the pole, so the meridians through its points say which of its steps the place is across
 	// from, and that step's side is the row's.
-	bool GroundMesh::isNorthOf(std::int64_t number, const Place& at) const {
+	bool GroundMesh::isNorthOf(std::int64_t number, const Place& at, const RoughSpot& rough) const {
 		if (lattice.isPole(number)) {
 			return number < 0;
+		}
+		// The line between two points of a row bends off it by 0.3 m at most, where three go round.
+		constexpr double kBendMeters = 0.5;
+		constexpr double kRoughShare = 1.0e-8; // of the radius, that a rough spot is off by at most
+		const double	 over = rough.northMeters - lattice.northMeters(number);
+		if (std::abs(over) > kBendMeters + kRoughShare * lattice.radiusMeters()) {
+			return over > 0.0;
 		}
 		const Row	row = this->row(number);
 		const Place pole(0, 0, ground.radiusMillimeters());
@@ -53,8 +60,7 @@ namespace world::globe {
 		const auto isEastOf = [&](std::int64_t index) {
 			return sideOf(pointAt(index), pole, at) != Side::Left;
 		};
-		const RoughSpot rough = roughSpot(lattice.radiusMeters(), glm::dvec3(directionOf(at)));
-		auto			index = static_cast<std::int64_t>(rough.turn * static_cast<double>(row.points()));
+		auto index = static_cast<std::int64_t>(rough.turn * static_cast<double>(row.points()));
 		if (!isEastOf(index)) {
 			do {
 				--index;
@@ -76,12 +82,12 @@ namespace world::globe {
 		if (at == southPole) {
 			return lattice.southPole();
 		}
-		const double north = roughSpot(lattice.radiusMeters(), glm::dvec3(directionOf(at))).northMeters;
-		std::int64_t row = lattice.rowsRound(north).row;
-		while (!isNorthOf(row, at)) {
+		const RoughSpot rough = roughSpot(lattice.radiusMeters(), glm::dvec3(directionOf(at)));
+		std::int64_t	row = lattice.rowsRound(rough.northMeters).row;
+		while (!isNorthOf(row, at, rough)) {
 			--row;
 		}
-		while (row + 1 < lattice.northPole() && isNorthOf(row + 1, at)) {
+		while (row + 1 < lattice.northPole() && isNorthOf(row + 1, at, rough)) {
 			++row;
 		}
 		return row;

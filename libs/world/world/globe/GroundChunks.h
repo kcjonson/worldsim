@@ -8,6 +8,8 @@
 
 #include <compare>
 #include <cstdint>
+#include <functional>
+#include <set>
 #include <vector>
 
 // How the mesh is shared out between chunks (docs/technical/world-coordinates.md section 2.2).
@@ -34,7 +36,7 @@ namespace world::globe {
 
 		std::int32_t firstBand() const { return southBand; }
 		std::int32_t lastBand() const { return northBand; }
-		std::int32_t chunksIn(std::int32_t band) const;
+		std::int32_t chunksIn(std::int32_t band) const { return counts[static_cast<std::size_t>(band - southBand)]; }
 
 		// The chunk's south and north rows. A pole counts as a row.
 		std::int64_t firstRow(std::int32_t band) const;
@@ -48,6 +50,9 @@ namespace world::globe {
 
 		// Every other chunk with a mesh point in common, sorted.
 		std::vector<ChunkName> neighbours(ChunkName name) const;
+
+		// These chunks, and all that one gets to from them by going from neighbour to neighbour through chunks that `goesOn`.
+		std::set<ChunkName> reachedFrom(std::set<ChunkName> chunks, const std::function<bool(ChunkName)>& goesOn) const;
 
 		// The mesh points round it, counter-clockwise seen from above, each once and by the index inside its row.
 		// Neighbours have the same points along what they share, and each has the corners of the other.
@@ -65,6 +70,8 @@ namespace world::globe {
 		GroundMesh	 groundMesh;
 		std::int32_t southBand;
 		std::int32_t northBand;
+
+		std::vector<std::int32_t> counts; // of chunks by band. 40,000 of them on an Earth.
 	};
 
 } // namespace world::globe

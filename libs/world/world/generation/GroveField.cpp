@@ -50,11 +50,6 @@ namespace world::grove {
 
 	} // namespace
 
-	float smooth01(float a, float b, float v) {
-		const float t = std::clamp((v - a) / (b - a), 0.0F, 1.0F);
-		return t * t * (3.0F - 2.0F * t);
-	}
-
 	float warpedNoise(const Lattice& lattice, int64_t xNanometers, int64_t yNanometers, uint64_t seed) {
 		// x * 0.6 + 3.1 and x * 2.1 + 11.0 in cells, with the cell kept whole, so the sample point is warped and
 		// outlines are organic, not aligned to the lattice; two octaves so shapes aren't a single grid frequency.
@@ -72,14 +67,6 @@ namespace world::grove {
 			   0.35F * valueNoise(
 						   scaledCoordinate(x, 21, kTenths, 11.0F), scaledCoordinate(y, 21, kTenths, 7.0F), seed ^ 0xA3U, around * 21 / kTenths
 					   );
-	}
-
-	float thicketWeight(float grove) {
-		return smooth01(kThicketBandLo, kThicketBandHi, grove);
-	}
-
-	float gladeWeight(float grove) {
-		return smooth01(kGladeBandLo, kGladeBandHi, grove);
 	}
 
 	SheetGroveField::SheetGroveField(const WorldGrid& sheet, uint64_t seed)

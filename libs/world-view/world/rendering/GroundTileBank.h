@@ -13,7 +13,7 @@
 // and the last stores the def in the cache. A step that fails or throws fails its def with the reason in
 // errors() and the bake moves on to the next, so no step runs twice.
 
-#include "world/chunk/SurfaceField.h"
+#include "world/Surface.h"
 #include "world/rendering/GroundPairs.h"
 #include "world/rendering/GroundTileBaker.h"
 

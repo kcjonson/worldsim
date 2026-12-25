@@ -6,8 +6,8 @@
 #include "MeshTriangle.h"
 #include "WaterIndex.h"
 
-#include "world/chunk/SurfaceField.h"
-#include "world/chunk/TerrainSpeeds.h"
+#include "world/Surface.h"
+#include "world/chunk/SurfaceFieldParams.h"
 
 #include <globe/Frame.h>
 #include <globe/Place.h>

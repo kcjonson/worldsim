@@ -1,6 +1,7 @@
 #include "PlanetLanding.h"
 #include "PlanetWater.test.h"
 
+#include "worldgen/sampling/LandingSite.h"
 #include "worldgen/sampling/MainSheet.test.h"
 
 #include <gtest/gtest.h>

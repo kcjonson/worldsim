@@ -1,16 +1,27 @@
 #include "Groves.h"
+#include "GroundSamples.test.h"
 #include "GroundTestWorld.h"
 #include "PlantCells.h"
 
 #include "world/coordinates/Nanometers.h"
 #include "world/coordinates/WorldPointTestSupport.h"
+#include "world/generation/GroveField.h"
 
+#include <glm/common.hpp>
+#include <glm/geometric.hpp>
+#include <glm/vector_relational.hpp>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <initializer_list>
+#include <limits>
 #include <map>
 #include <numbers>
+#include <random>
 #include <set>
+#include <utility>
 #include <vector>
 
 using geometry::globe::Place;
@@ -41,6 +52,50 @@ namespace {
 		}
 		return sum / 10'000.0;
 	}
+
+	// Chunks and all of theirs two borders away, which has every chunk within a few tens of metres.
+	std::vector<ChunkName> withThoseRound(const GroundChunks& chunks, ChunkName name) {
+		std::set<ChunkName> all{name};
+		for (int step = 0; step < 2; ++step) {
+			for (const ChunkName each : std::vector(all.begin(), all.end())) {
+				const std::vector<ChunkName> beside = chunks.neighbours(each);
+				all.insert(beside.begin(), beside.end());
+			}
+		}
+		return {all.begin(), all.end()};
+	}
+
+	// A chunk's border, for how far spots are from it.
+	class Border {
+	  public:
+		Border(const GroundChunks& chunks, ChunkName name)
+			: frame(chunks.frame(name)) {
+			for (const MeshPoint& point : chunks.border(name)) {
+				points.push_back(frame.toMeters(chunks.mesh().place(point)));
+				low = glm::min(low, points.back());
+				high = glm::max(high, points.back());
+			}
+		}
+
+		// Or more than `most`, if it is.
+		double metersTo(const Place& place, double most) const {
+			const glm::dvec2 at = frame.toMeters(place);
+			if (glm::any(glm::greaterThan(at, high + most)) || glm::any(glm::lessThan(at, low - most))) {
+				return std::numeric_limits<double>::infinity();
+			}
+			double squared = std::numeric_limits<double>::infinity();
+			for (const glm::dvec2& point : points) {
+				squared = std::min(squared, glm::dot(point - at, point - at));
+			}
+			return std::sqrt(squared);
+		}
+
+	  private:
+		geometry::globe::Frame	frame;
+		std::vector<glm::dvec2> points;
+		glm::dvec2				low{0.0};
+		glm::dvec2				high{0.0};
+	};
 
 } // namespace
 
@@ -88,6 +143,57 @@ TEST(Groves, AWoodIsAsThickAt70DegreesAsAt10) {
 	EXPECT_NEAR(newSum / todaysSum, 1.0, 0.04);
 }
 
+// Old stands and young growth are as much of the ground, and as wide across, at any latitude, and today's.
+TEST(Groves, PlantsAreAsOldAt70DegreesAsAt10) {
+	const Groves groves(test_support::kEarthRadiusMeters, 424242);
+	struct Spread {
+		double young = 0.0; // the share under a third
+		double mean = 0.0;
+		double old = 0.0;	 // the share over two thirds
+		double change = 0.0; // from one spot to one 10 m away
+	};
+	constexpr int kSpots = 60'000;
+	const auto	  spreadOf = [&](const auto& ageOf) {
+		   Spread out;
+		   for (int i = 0; i < kSpots; ++i) {
+			   const auto  east = static_cast<double>(i % 300) * 97.0;
+			   const auto  south = static_cast<double>(i / 300) * 97.0;
+			   const float age = ageOf(east, south);
+			   EXPECT_TRUE(age >= 0.0F && age <= 1.0F);
+			   out.young += (age < 0.333F ? 1.0 : 0.0) / kSpots;
+			   out.old += (age > 0.667F ? 1.0 : 0.0) / kSpots;
+			   out.mean += static_cast<double>(age) / kSpots;
+			   out.change +=
+				   static_cast<double>(std::abs(ageOf(east + 10.0, south) - age) + std::abs(ageOf(east, south + 10.0) - age)) / kSpots;
+		   }
+		   return out;
+	};
+	const auto at = [&](double latitude) {
+		const geometry::globe::Frame frame(kEarth, geometry::globe::placeAtLatitudeLongitude(kEarth, latitude, 33.0));
+		return spreadOf([&](double east, double south) {
+			return groves.ageAt(glm::dvec3(directionOf(frame.toPlace(glm::dvec2(east, south)))));
+		});
+	};
+	const auto expectAlike = [](const Spread& one, const Spread& other) {
+		EXPECT_NEAR(one.young, other.young, 0.02);
+		EXPECT_NEAR(one.old, other.old, 0.02);
+		EXPECT_NEAR(one.mean, other.mean, 0.01);
+		EXPECT_NEAR(one.change / other.change, 1.0, 0.05);
+	};
+	const Spread low = at(10.0);
+	expectAlike(at(70.0), low);
+	expectAlike(at(-89.99), low);
+	EXPECT_GT(low.young, 0.05);
+
+	const world::Lattice today = world::test::earthSheet().lattice(static_cast<float>(kAgeMeters), world::grove::kClosingMultiple);
+	expectAlike(low, spreadOf([&](double east, double south) {
+					const auto nanometers = [](double meters) {
+						return static_cast<std::int64_t>(meters) * world::nanometers::kPerMeter;
+					};
+					return world::grove::warpedNoise(today, nanometers(east), nanometers(south), 7);
+				}));
+}
+
 // Each spot is in one chunk alone, and beside a pole and longitude 0 none is left out.
 TEST(PlantCells, EverySpotHasOneChunk) {
 	const GroundChunks chunks(kEarth);
@@ -109,6 +215,179 @@ TEST(PlantCells, EverySpotHasOneChunk) {
 		EXPECT_EQ(places.size(), count);
 		EXPECT_NEAR(static_cast<double>(count) / hectares, 10'000.0 / 49.0, 1.5);
 	}
+}
+
+// What a chunk is told of the plants past its border is what the chunks there have, and all of it.
+TEST(PlantCells, AChunkSeesItsNeighboursOwnSpots) {
+	constexpr double kReach = 19.25; // the longest any relationship and clump reach together
+	std::size_t		 seen = 0;
+	for (const std::int64_t radius : std::initializer_list<std::int64_t>{637'100'000, 6'371'000'000}) {
+		const GroundChunks chunks{Planet(radius)};
+		for (const ChunkName name : world::globe::testing::chunkSamples(chunks)) {
+			const Border border(chunks, name);
+			for (const auto& [spacing, mostChance] : {std::pair{2.0, 0.05}, {4.0, 0.3}, {10.0, 1.0}}) {
+				const PlantCells cells({.chunks = chunks, .spacingMeters = spacing, .seed = 77, .mostChance = mostChance});
+				std::map<Place, PlantCells::SpotBeyond> given;
+				for (const PlantCells::SpotBeyond& beyond : cells.beyond(name, kReach)) {
+					ASSERT_NE(beyond.chunk, name);
+					ASSERT_LT(beyond.spot.chance, mostChance);
+					ASSERT_TRUE(given.emplace(beyond.spot.place, beyond).second);
+					ASSERT_LT(border.metersTo(beyond.spot.place, 100.0), 1.5 * (kReach + 2.0 * spacing + 2.0));
+				}
+				std::size_t known = 0;
+				for (const ChunkName other : withThoseRound(chunks, name)) {
+					if (other == name) {
+						continue;
+					}
+					for (const PlantCells::Spot& spot : cells.in(other)) {
+						const auto found = given.find(spot.place);
+						if (found == given.end()) {
+							ASSERT_GT(border.metersTo(spot.place, kReach), kReach) << other.band << ", " << other.number;
+							continue;
+						}
+						EXPECT_EQ(found->second.chunk, other);
+						EXPECT_EQ(found->second.spot.roll, spot.roll);
+						EXPECT_EQ(found->second.spot.chance, spot.chance);
+						EXPECT_EQ(found->second.spot.number, spot.number);
+						++known;
+					}
+				}
+				EXPECT_EQ(known, given.size());
+				seen += known;
+			}
+		}
+	}
+	EXPECT_GT(seen, 2'000U);
+}
+
+TEST(PlantCells, NoTwoSpotsOfAChunkHaveOneNumber) {
+	for (const std::int64_t radius : std::initializer_list<std::int64_t>{637'100'000, 6'371'000'000}) {
+		const GroundChunks chunks{Planet(radius)};
+		for (const ChunkName name : world::globe::testing::chunkSamples(chunks)) {
+			for (const double spacing : {1.0, 4.0}) {
+				std::vector<std::uint32_t> numbers;
+				for (const PlantCells::Spot& spot : PlantCells({.chunks = chunks, .spacingMeters = spacing, .seed = 5}).in(name)) {
+					numbers.push_back(spot.number);
+				}
+				std::ranges::sort(numbers);
+				EXPECT_EQ(std::ranges::adjacent_find(numbers), numbers.end()) << name.band << ", " << name.number;
+				EXPECT_LT(numbers.back(), spacing == 1.0 ? 1U << 20U : 1U << 16U);
+			}
+		}
+	}
+}
+
+// Passing cells over by their chance leaves the rest as they were.
+TEST(PlantCells, ALowChanceTakesItsShare) {
+	const GroundChunks chunks(kEarth);
+	const ChunkName	   name{.band = 9'000, .number = 40};
+	const auto		   spotsWith = [&](double mostChance) {
+		return PlantCells({.chunks = chunks, .spacingMeters = 4.0, .seed = 5, .mostChance = mostChance}).in(name);
+	};
+	std::vector<PlantCells::Spot> all = spotsWith(1.0);
+	const std::size_t			  count = all.size();
+	std::erase_if(all, [](const PlantCells::Spot& spot) { return spot.chance >= 0.2; });
+	EXPECT_NEAR(static_cast<double>(all.size()) / static_cast<double>(count), 0.2, 0.01);
+	const std::vector<PlantCells::Spot> few = spotsWith(0.2);
+	EXPECT_TRUE(std::ranges::equal(few, all, {}, &PlantCells::Spot::place, &PlantCells::Spot::place));
+}
+
+// Two kinds, one that keeps its distance from its own and one that keeps clear of the first. Each chunk works out its plants
+// with nothing but its own spots and those beyond its border, in whatever order the chunks come; together they are what all
+// the ground's spots give at once.
+TEST(PlantCells, PlantsAreTheSameWhateverOrderChunksLoadIn) {
+	constexpr double kApart = 6.0;
+	constexpr double kClear = 15.0;
+	std::mt19937	 random(3);
+	std::size_t		 byABorder = 0;
+	for (const Planet& planet : {Planet(637'100'000), kEarth}) {
+		const GroundChunks chunks(planet);
+		const PlantCells   wide({.chunks = chunks, .spacingMeters = 5.0, .seed = 1, .mostChance = 0.03});
+		const PlantCells   small({.chunks = chunks, .spacingMeters = 4.0, .seed = 2, .mostChance = 0.2});
+		const auto		   placesIn = [](const auto& spots) {
+			std::vector<PlantCells::Spot> out;
+			for (const auto& spot : spots) {
+				if constexpr (requires { spot.spot; }) {
+					out.push_back(spot.spot);
+				} else {
+					out.push_back(spot);
+				}
+			}
+			return out;
+		};
+		const auto isNear = [&](const PlantCells::Spot& one, const PlantCells::Spot& other, double meters) {
+			constexpr std::int64_t kFar = 60'000; // in a place's numbers, over twice as far as anything here asks
+			return std::abs(one.place.x - other.place.x) < kFar && std::abs(one.place.y - other.place.y) < kFar &&
+				   std::abs(one.place.z - other.place.z) < kFar &&
+				   geometry::globe::groundDistanceMeters(planet, one.place, other.place) < meters;
+		};
+		// The lowest roll of those too close together stands, which no order changes.
+		const auto stands = [&](const PlantCells::Spot& spot, const std::vector<PlantCells::Spot>& wideSpots) {
+			return std::ranges::none_of(wideSpots, [&](const PlantCells::Spot& other) {
+				return other.roll < spot.roll && isNear(spot, other, kApart);
+			});
+		};
+		const auto plantsOf = [&](ChunkName name) {
+			std::vector<PlantCells::Spot> wideSpots = wide.in(name);
+			const std::size_t			  own = wideSpots.size();
+			const auto					  beyond = placesIn(wide.beyond(name, kClear + kApart));
+			wideSpots.insert(wideSpots.end(), beyond.begin(), beyond.end());
+			std::vector<PlantCells::Spot> standing;
+			std::set<Place>				  out;
+			for (std::size_t i = 0; i < wideSpots.size(); ++i) {
+				if (stands(wideSpots[i], wideSpots)) {
+					standing.push_back(wideSpots[i]);
+					if (i < own) {
+						out.insert(wideSpots[i].place);
+					}
+				}
+			}
+			for (const PlantCells::Spot& spot : small.in(name)) {
+				if (std::ranges::none_of(standing, [&](const PlantCells::Spot& other) { return isNear(spot, other, kClear); })) {
+					out.insert(spot.place);
+				}
+			}
+			return out;
+		};
+		for (const double latitude : {60.0, 89.54, 90.0}) {
+			const ChunkName		   middle = chunks.chunkAt(geometry::globe::placeAtLatitudeLongitude(planet, latitude, 0.0001));
+			std::vector<ChunkName> loaded = chunks.neighbours(middle);
+			loaded.push_back(middle);
+			std::ranges::sort(loaded);
+			loaded.erase(std::ranges::unique(loaded).begin(), loaded.end());
+			for (std::size_t i = loaded.size() - 1; i > 0; --i) {
+				std::swap(loaded[i], loaded[random() % (i + 1)]);
+			}
+			std::map<ChunkName, std::set<Place>> plants;
+			for (const ChunkName name : loaded) {
+				plants[name] = plantsOf(name);
+			}
+
+			// The middle one's again, from everything round it.
+			std::vector<PlantCells::Spot> every;
+			for (const ChunkName name : loaded) {
+				const auto spots = wide.in(name);
+				every.insert(every.end(), spots.begin(), spots.end());
+			}
+			std::erase_if(every, [&, all = every](const PlantCells::Spot& spot) { return !stands(spot, all); });
+			std::set<Place> expected;
+			for (const PlantCells::Spot& spot : every) {
+				if (chunks.chunkAt(spot.place) == middle) {
+					expected.insert(spot.place);
+				}
+			}
+			for (const PlantCells::Spot& spot : small.in(middle)) {
+				const auto by = std::ranges::find_if(every, [&](const PlantCells::Spot& other) { return isNear(spot, other, kClear); });
+				if (by == every.end()) {
+					expected.insert(spot.place);
+				} else if (chunks.chunkAt(by->place) != middle) {
+					++byABorder;
+				}
+			}
+			EXPECT_EQ(plants.at(middle), expected) << latitude;
+		}
+	}
+	EXPECT_GT(byABorder, 20U);
 }
 
 // Against every cell by a side or an end of a chunk, each worked out here on its own. Rounding takes some over the end of their band,

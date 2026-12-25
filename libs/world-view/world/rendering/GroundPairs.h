@@ -6,7 +6,7 @@
 // it into land.glsl's u_landPair with that draw's mip window and pixel size folded in, so the shader's
 // contest is a handful of multiply-adds and no divide.
 
-#include "world/chunk/SurfaceField.h"
+#include "world/Surface.h"
 
 #include <assets/GroundTransition.h>
 
