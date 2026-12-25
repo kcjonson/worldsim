@@ -169,19 +169,19 @@ namespace worldview {
 		return stands - turned(crated.itemMiddle, turnRadians);
 	}
 
-	bool cratedUnder(const CratedItem& crated, glm::vec2 stands, uint32_t turnQuanta, glm::vec2 point) {
+	bool cratedUnder(const CratedItem& crated, glm::vec2 stands, uint32_t turnQuanta, glm::vec2 point, float restRadians) {
 		const auto on = [&](uint32_t templateId, glm::vec2 position) {
 			const assets::ItemSilhouette* drawn = templateId != 0 ? assets::AssetRegistry::Get().itemSilhouette(templateId, turnQuanta) : nullptr;
 			if (drawn == nullptr || !drawn->silhouette.valid) {
 				return false;
 			}
-			const glm::vec2			local = point - position;
+			const glm::vec2			local = assets::InstanceTransform(position, restRadians, 1.0F).toLocal(point);
 			const geometry::Vec2i64 localMillimeters = geometry::quantize(cedar::Vec2{local.x, local.y});
 			return std::ranges::any_of(drawn->silhouette.hitRegion, [&](const auto& ring) {
 				return geometry::pointInPolygon(localMillimeters, ring) == geometry::PointInPolygon::Inside;
 			});
 		};
-		return on(crated.itemTemplate, cratedItemPosition(crated, stands, assets::turnRadiansFromQuanta(turnQuanta))) || on(crated.crateTemplate, stands);
+		return on(crated.itemTemplate, cratedItemPosition(crated, stands, assets::turnRadiansFromQuanta(turnQuanta) + restRadians)) || on(crated.crateTemplate, stands);
 	}
 
 	size_t cratedRecordCount(const CratedItem& crated, uint32_t turnQuanta) {
@@ -195,7 +195,8 @@ namespace worldview {
 	}
 
 	void cratedRecords(
-		const CratedItem& crated, glm::vec2 stands, uint32_t turnQuanta, std::vector<assets::EntitySprite>& into, std::vector<assets::GroundSpan>* spans
+		const CratedItem& crated, glm::vec2 stands, uint32_t turnQuanta, std::vector<assets::EntitySprite>& into, std::vector<assets::GroundSpan>* spans,
+		float restRadians
 	) {
 		// The generation is read first, so a record is never stamped newer than its layout
 		// (DynamicEntityRenderSystem::pushItemStrips).
@@ -212,6 +213,7 @@ namespace worldview {
 				assets::EntitySprite&	 record = into.emplace_back();
 				record.templateId = templateId;
 				record.position = position;
+				record.rotation = restRadians;
 				record.anchorY = assets::computeAnchorY(position.y, cut.anchorLocalY, 1.0F);
 				record.itemLayout = layout;
 				record.strip = strip;
@@ -222,7 +224,7 @@ namespace worldview {
 			}
 		};
 		strips(crated.crateTemplate, stands);
-		strips(crated.itemTemplate, cratedItemPosition(crated, stands, assets::turnRadiansFromQuanta(turnQuanta)));
+		strips(crated.itemTemplate, cratedItemPosition(crated, stands, assets::turnRadiansFromQuanta(turnQuanta) + restRadians));
 		std::stable_sort(into.begin() + static_cast<std::ptrdiff_t>(first), into.end(), [](const assets::EntitySprite& one, const assets::EntitySprite& other) {
 			return one.anchorY < other.anchorY;
 		});

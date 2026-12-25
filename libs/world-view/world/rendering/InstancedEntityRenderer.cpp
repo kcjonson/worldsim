@@ -8,11 +8,18 @@
 #include <cedar/utils/Log.h>
 #include <cedar/vector/Types.h>
 
+#include <glm/common.hpp>
+#include <glm/geometric.hpp>
+
 #include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <limits>
 #include <unordered_set>
+
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <intrin.h>
+#endif
 
 namespace worldview {
 
@@ -42,6 +49,46 @@ namespace worldview {
 		template <typename Levels>
 		uint64_t templateRevision(const Levels& levels) {
 			return levels.viewed ? runningRevision() : 0;
+		}
+
+		/// The upright box round one turned by `rotation` about its thing's place.
+		struct TurnedBox {
+			cedar::Vec2 low;
+			cedar::Vec2 high;
+		};
+		TurnedBox turnedBox(cedar::Vec2 low, cedar::Vec2 high, float rotation) {
+			if (rotation == 0.0F) {
+				return {low, high};
+			}
+			const float		  cosine = std::cos(rotation);
+			const float		  sine = std::sin(rotation);
+			const cedar::Vec2 middle{(low.x + high.x) * 0.5F, (low.y + high.y) * 0.5F};
+			const cedar::Vec2 half{(high.x - low.x) * 0.5F, (high.y - low.y) * 0.5F};
+			const cedar::Vec2 centre{middle.x * cosine - middle.y * sine, middle.x * sine + middle.y * cosine};
+			const cedar::Vec2 reach{
+				std::abs(half.x * cosine) + std::abs(half.y * sine), std::abs(half.x * sine) + std::abs(half.y * cosine)
+			};
+			return {centre - reach, centre + reach};
+		}
+
+		/// Asks for the upright some items on. The stream goes through each chunk's list in order when the chunk is laid
+		/// out at its turn, and hops about in it when it has turned since, by which a wide view waits on memory for
+		/// milliseconds.
+		void fetchAhead(const std::vector<assets::DepthSortItem>& items, const assets::DepthSortItem& item) {
+			constexpr std::size_t kItemsAhead = 24;
+			constexpr std::size_t kLineBytes = 64;
+			const auto			  index = static_cast<std::size_t>(&item - items.data()) + kItemsAhead;
+			if (index >= items.size()) {
+				return;
+			}
+			const char* const upright = reinterpret_cast<const char*>(items[index].upright);
+			for (std::size_t line = 0; line < sizeof(assets::Upright); line += kLineBytes) {
+#if defined(_MSC_VER) && !defined(__clang__)
+				_mm_prefetch(upright + line, _MM_HINT_T0);
+#else
+				__builtin_prefetch(upright + line);
+#endif
+			}
 		}
 	} // namespace
 
@@ -561,13 +608,13 @@ namespace worldview {
 		for (size_t i = 0; i < jobs.size(); ++i) {
 			installView(jobs[i].slot, std::move(built[i]));
 		}
-		LOG_DEBUG(Engine, "Built %zu item views for the first frame on the task pool", jobs.size());
+		LOG_DEBUG(Engine, "Built %zu item views for one frame on the task pool", jobs.size());
 	}
 
 	void InstancedEntityRenderer::emitAnimated(
 		const assets::Upright&			 upright,
 		const cedar::TessellatedMesh* mesh,
-		glm::vec2 origin, const assets::RenderFrame& frame,
+		glm::vec2 position, const assets::RenderFrame& frame,
 		uint32_t& animVertexBase
 	) {
 		const auto& xforms = *upright.partTransforms;
@@ -585,7 +632,7 @@ namespace worldview {
 			}
 		}
 
-		const assets::InstanceTransform transform(upright.position + origin, upright.rotation, upright.scale);
+		const assets::InstanceTransform transform(position, upright.rotation, upright.scale);
 		for (size_t i = 0; i < animVerts.size(); ++i) {
 			animVertices.push_back(frame.toScreen(transform.toWorld({animVerts[i].x, animVerts[i].y})));
 			if (hasMeshColors) {
@@ -720,7 +767,9 @@ namespace worldview {
 		// replacement after a view config change takes its place here, before anything draws it.
 		collectAndUpload(uploads);
 		wantReplacements();
-		if (frameIndex == 1) {
+		// The first frame, and one whose turn asks for the items' next step, want a view for every item in sight at once.
+		if (const double laid = frame.ground().laidFor(frame.ground().view()); frameIndex == 1 || preparedAtTurn != laid) {
+			preparedAtTurn = laid;
 			prepareFirstViews(items, scale);
 		}
 
@@ -728,12 +777,17 @@ namespace worldview {
 		// has handed out, and every slot the walk can draw is below this bound.
 		const uint32_t		   slotBound = (assets::AssetRegistry::Get().templateCount() + 1) * static_cast<uint32_t>(assets::kMaxDetailLevels);
 		LevelStats			   levelStats{.screenPixelsPerMeter = scale};
-		const cedar::Vec2 screenOffset = frame.toScreen({0.0F, 0.0F});
+		const int		  shownWidth = frame.viewportWidth();
+		const int		  shownHeight = frame.viewportHeight();
+		const cedar::Vec2 screenOffset{
+			(0.0F - frame.cameraPosition().x) * scale + static_cast<float>(shownWidth) * 0.5F,
+			(0.0F - frame.cameraPosition().y) * scale + static_cast<float>(shownHeight) * 0.5F
+		};
 		// The strips' planner mesh ids go on from the template slots, and stripUprights bounds them: a layout numbers
 		// its every strip at its first strip in the stream, where a whole item of it is (the gather keeps or culls an
 		// item's strips together), and a wall graph numbers only the stretch of its strips the stream holds, never its
 		// whole cut. So the count grows only with the strips in view (rotatable-placed-items 9.2, walls-with-height 8.3).
-		planner.beginFrame(frame.viewportWidth(), frame.viewportHeight(), slotBound + stripUprights);
+		planner.beginFrame(shownWidth, shownHeight, slotBound + stripUprights);
 		uint32_t nextStripMesh = slotBound;
 		runCount = 0;
 
@@ -805,7 +859,7 @@ namespace worldview {
 			for (const RunSpan& span : runSpans) {
 				Run& run = runs[closing[span.first]];
 				if (run.wallGraph != assets::kNotAWall) {
-					stats.uprightTriangles += walls.drawStrips(run.wallGraph, run.strip, span.count, camera, run.wallOrigin);
+					stats.uprightTriangles += walls.drawStrips(run.wallGraph, run.strip, span.count, camera, run.wallPosition);
 					stats.uprightDrawCalls++;
 					for (uint32_t i = 0; i < span.count; ++i) {
 						runs[closing[span.first + i]].instances.clear();
@@ -881,6 +935,7 @@ namespace worldview {
 		// One walk of the stream: each upright is classified, bounded on the screen by the level its
 		// template draws this frame, and placed in a run as it comes.
 		for (const assets::DepthSortItem& item : items) {
+			fetchAhead(items, item);
 			const assets::Upright& upright = *item.upright;
 
 			// A wall's depth strip: drawn as an index range of its graph's view, placed like any instanced entity with
@@ -905,11 +960,12 @@ namespace worldview {
 					continue;
 				}
 				// The drawn view's own box: strokes held at a width in pixels reach further at a coarser level.
-				const cedar::Vec2 position = item.position();
-				const cedar::Vec2 pixelMin = ((position + cedar::Vec2{strip->range.minX, strip->range.minY}) * scale) + screenOffset;
-				const cedar::Vec2 pixelMax = ((position + cedar::Vec2{strip->range.maxX, strip->range.maxY}) * scale) + screenOffset;
-				if (pixelMax.x < 0.0F || pixelMax.y < 0.0F || pixelMin.x > static_cast<float>(frame.viewportWidth()) ||
-					pixelMin.y > static_cast<float>(frame.viewportHeight())) {
+				const cedar::Vec2 position = item.position;
+				const float		  rotation = walls.drawnTurn(upright.wallGraph);
+				const TurnedBox	  box = turnedBox({strip->range.minX, strip->range.minY}, {strip->range.maxX, strip->range.maxY}, rotation);
+				const cedar::Vec2 pixelMin = ((position + box.low) * scale) + screenOffset;
+				const cedar::Vec2 pixelMax = ((position + box.high) * scale) + screenOffset;
+				if (pixelMax.x < 0.0F || pixelMax.y < 0.0F || pixelMin.x > static_cast<float>(shownWidth) || pixelMin.y > static_cast<float>(shownHeight)) {
 					continue; // a graph in view is drawn by the strips of it in view
 				}
 				const bool small = std::max(pixelMax.x - pixelMin.x, pixelMax.y - pixelMin.y) <= kUnorderedFootprintPixels;
@@ -932,9 +988,9 @@ namespace worldview {
 					run.wallGraph = upright.wallGraph;
 					run.wallChunk = strip->chunk;
 					run.strip = upright.strip;
-					run.wallOrigin = item.origin;
+					run.wallPosition = position;
 				}
-				runs[runIndex].instances.emplace_back(position, 0.0F, 1.0F, cedar::Color{1.0F, 1.0F, 1.0F, 1.0F});
+				runs[runIndex].instances.emplace_back(position, rotation, 1.0F, cedar::Color{1.0F, 1.0F, 1.0F, 1.0F});
 				continue;
 			}
 
@@ -962,7 +1018,7 @@ namespace worldview {
 				// Strip 0 has the item's least anchor, so it comes first of its strips, and the gather keeps or culls
 				// an item's strips together by its position: once an item.
 				if (upright.strip == 0) {
-					ItemViewIndex::noteItem(*settled, item.position());
+					ItemViewIndex::noteItem(*settled, item.position);
 					if (settled->levelUse != kNoLevelUse) {
 						++levelStats.viewUses[settled->levelUse].instances;
 					}
@@ -973,9 +1029,10 @@ namespace worldview {
 				}
 				// The drawn view's own box: after a view config change the old view draws until its replacement is up.
 				const assets::ViewStrip& box = viewSlots[settled->view].strips[upright.strip];
-				const cedar::Vec2	 position = item.position();
-				const cedar::Vec2	 pixelMin = ((position + cedar::Vec2{box.minX, box.minY}) * scale) + screenOffset;
-				const cedar::Vec2	 pixelMax = ((position + cedar::Vec2{box.maxX, box.maxY}) * scale) + screenOffset;
+				const cedar::Vec2	 position = item.position;
+				const TurnedBox		 turned = turnedBox({box.minX, box.minY}, {box.maxX, box.maxY}, upright.rotation);
+				const cedar::Vec2	 pixelMin = ((position + turned.low) * scale) + screenOffset;
+				const cedar::Vec2	 pixelMax = ((position + turned.high) * scale) + screenOffset;
 				const bool				 small = std::max(pixelMax.x - pixelMin.x, pixelMax.y - pixelMin.y) <= kUnorderedFootprintPixels;
 				injectOutline(
 					item.anchorY, ScreenBox{.min = pixelMin, .max = pixelMax},
@@ -994,7 +1051,7 @@ namespace worldview {
 					run.layout = layout.id;
 					run.strip = upright.strip;
 				}
-				runs[runIndex].instances.emplace_back(position, 0.0F, 1.0F, upright.colorTint);
+				runs[runIndex].instances.emplace_back(position, upright.rotation, 1.0F, upright.colorTint);
 				stats.entities++;
 				continue;
 			}
@@ -1005,7 +1062,7 @@ namespace worldview {
 				flushRuns(); // draw the open runs behind this figure
 				flushAnim();
 				const cedar::Primitives::IndexRange range = figureRange(upright);
-				const cedar::InstanceData			instance(item.position(), 0.0F, 1.0F, cedar::Color{1.0F, 1.0F, 1.0F, 1.0F});
+				const cedar::InstanceData			instance(item.position, 0.0F, 1.0F, cedar::Color{1.0F, 1.0F, 1.0F, 1.0F});
 				cedar::Primitives::drawInstanced(figureHandle(*upright.figureMesh, levelStats), &instance, 1, camera, range);
 				stats.entities++;
 				stats.uprightDrawCalls++;
@@ -1035,7 +1092,7 @@ namespace worldview {
 				if (animVertexBase + static_cast<uint32_t>(templateMesh->vertices.size()) > 65535U) {
 					flushAnim();
 				}
-				emitAnimated(upright, templateMesh, item.origin, frame, animVertexBase);
+				emitAnimated(upright, templateMesh, item.position, frame, animVertexBase);
 				stats.entities++;
 				continue;
 			}
@@ -1050,9 +1107,8 @@ namespace worldview {
 				++levelStats.uses[levels.use].instances;
 			}
 
-			// The shader places a vertex at position + rotate(vertex * scale), and the camera
-			// maps world to screen by scale and offset alone.
-			const cedar::Vec2 position = item.position();
+			// The shader places a vertex at position + rotate(vertex * scale).
+			const cedar::Vec2 position = item.position;
 			cedar::Vec2	   worldMin;
 			cedar::Vec2	   worldMax;
 			if (upright.rotation == 0.0F) {

@@ -12,6 +12,16 @@
 
 namespace worldview {
 
+	namespace {
+		// Where a cedar::Primitives::BakedVertices::Upright pass reads a vertex's offset from its base point.
+		constexpr GLuint kStandingOffsetAttribute = 14;
+
+		// What the mesh uploads: its vertices, each with its StandingOffsets entry, and its indices.
+		size_t floraBytes(const assets::BakedMeshCPU& mesh) {
+			return mesh.vertices.size() * (sizeof(assets::BakedVertex) + sizeof(StandingOffsets::value_type)) + mesh.indices.size() * sizeof(uint32_t);
+		}
+	} // namespace
+
 	// --- Baked Static Mesh Implementation with Sub-Chunk Culling ---
 	// CPU bake (vertex transform) lives in BakedEntityMesh.cpp so it can run on
 	// worker threads; this file owns only the GL upload and rendering.
@@ -37,10 +47,10 @@ namespace worldview {
 			if (subChunk.edits == edits->baked[subIndex]) {
 				continue;
 			}
-			auto cpu = assets::bakeSubChunkEntities(*index, subIndex, templates);
-			cache.totalEntityCount = cache.totalEntityCount - subChunk.floraMesh.entityCount + cpu.floraMesh.entityCount;
+			auto flora = bakeSubChunkFlora(*index, subIndex, templates);
+			cache.totalEntityCount = cache.totalEntityCount - subChunk.floraMesh.entityCount + flora.mesh.floraMesh.entityCount;
 			subChunk.floraMesh = {}; // a sub-region left empty keeps no buffers
-			uploadSubChunk(cache, cpu, subIndex);
+			uploadSubChunk(cache, flora.mesh, flora.offsets, subIndex);
 			subChunk.edits = edits->baked[subIndex];
 		}
 	}
@@ -54,15 +64,18 @@ namespace worldview {
 		}
 		for (const PendingUpload& pending : m_pendingUploads) {
 			if (pending.coord == chunk) {
-				for (const assets::BakedSubChunkCPUData& subChunk : pending.cpuData.subChunks) {
+				for (const assets::BakedSubChunkCPUData& subChunk : pending.flora.mesh.subChunks) {
 					bytes.pendingCpu += world::vectorBytes(subChunk.floraMesh.vertices) + world::vectorBytes(subChunk.floraMesh.indices);
+				}
+				for (const StandingOffsets& offsets : pending.flora.offsets) {
+					bytes.pendingCpu += world::vectorBytes(offsets);
 				}
 			}
 		}
 		return bytes;
 	}
 
-	size_t BakedChunkRenderer::uploadSubChunk(BakedChunkData& bakedData, assets::BakedSubChunkCPUData& cpu, int subIndex) {
+	size_t BakedChunkRenderer::uploadSubChunk(BakedChunkData& bakedData, assets::BakedSubChunkCPUData& cpu, StandingOffsets& offsets, int subIndex) {
 		auto&  subChunk = bakedData.subChunks[subIndex];
 		size_t bytesUploaded = 0;
 
@@ -96,6 +109,11 @@ namespace worldview {
 		glEnableVertexAttribArray(2);
 		glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(assets::BakedVertex), reinterpret_cast<void*>(offsetof(assets::BakedVertex, color)));
 
+		gpuMesh.offsetVBO =
+			cedar::GLBuffer(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(offsets.size() * sizeof(uint32_t)), offsets.data(), GL_STATIC_DRAW);
+		glEnableVertexAttribArray(kStandingOffsetAttribute);
+		glVertexAttribPointer(kStandingOffsetAttribute, 2, GL_HALF_FLOAT, GL_FALSE, sizeof(uint32_t), nullptr);
+
 		gpuMesh.indexIBO = cedar::GLBuffer(
 			GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(cpuMesh.indices.size() * sizeof(uint32_t)), cpuMesh.indices.data(),
 			GL_STATIC_DRAW
@@ -103,12 +121,13 @@ namespace worldview {
 
 		cedar::GLVertexArray::unbind();
 
-		bytesUploaded += cpuMesh.vertices.size() * sizeof(assets::BakedVertex) + cpuMesh.indices.size() * sizeof(uint32_t);
+		bytesUploaded += floraBytes(cpuMesh);
 		gpuMesh.bytes = bytesUploaded;
 
 		// Release CPU-side arrays as they're consumed
 		cpuMesh.vertices = {};
 		cpuMesh.indices = {};
+		offsets = {};
 
 		return bytesUploaded;
 	}
@@ -119,13 +138,13 @@ namespace worldview {
 		// next few frames); renderBakedChunks skips sub-chunks with indexCount 0.
 		// Level with the index's edits when the bake was queued: an edit since bakes its sub-region again.
 		BakedChunkData bakedData;
-		bakedData.totalEntityCount = bake.mesh.totalEntityCount;
+		bakedData.totalEntityCount = bake.flora.mesh.totalEntityCount;
 		for (int subIndex = 0; subIndex < assets::kSubChunkCount; ++subIndex) {
 			bakedData.subChunks[subIndex].edits = bake.edits[subIndex];
 		}
 		m_bakedChunkCache[bake.coordinate] = std::move(bakedData);
 
-		m_pendingUploads.push_back(PendingUpload{bake.coordinate, std::move(bake.mesh), 0});
+		m_pendingUploads.push_back(PendingUpload{bake.coordinate, std::move(bake.flora), 0});
 	}
 
 	void BakedChunkRenderer::forgetChunk(const world::ChunkCoordinate& coord) {
@@ -145,14 +164,13 @@ namespace worldview {
 				// Defer a sub-chunk that would blow the remaining budget, unless
 				// nothing was uploaded yet this frame (avoids starving oversized
 				// sub-chunks; worst-case overshoot is then one sub-chunk)
-				auto&		cpu = pending.cpuData.subChunks[pending.nextSubChunk];
-				const auto& mesh = cpu.floraMesh;
-				size_t		estimatedBytes = mesh.vertices.size() * sizeof(assets::BakedVertex) + mesh.indices.size() * sizeof(uint32_t);
+				auto&		cpu = pending.flora.mesh.subChunks[pending.nextSubChunk];
+				const size_t estimatedBytes = floraBytes(cpu.floraMesh);
 				if (bytesUploaded > 0 && bytesUploaded + estimatedBytes > budgetBytes) {
 					return;
 				}
 
-				bytesUploaded += uploadSubChunk(cacheIt->second, cpu, pending.nextSubChunk);
+				bytesUploaded += uploadSubChunk(cacheIt->second, cpu, pending.flora.offsets[static_cast<size_t>(pending.nextSubChunk)], pending.nextSubChunk);
 				pending.nextSubChunk++;
 			}
 
@@ -169,7 +187,6 @@ namespace worldview {
 		// The baked pass projects from the Primitives viewport
 		cedar::Primitives::setViewport(ctx.frame.viewportWidth(), ctx.frame.viewportHeight());
 
-		const assets::VisibleBounds frameView = ctx.frame.visible(assets::kMinCullMarginMeters);
 		const float					reachMargin = assets::entityCullMarginMeters(assets::AssetRegistry::Get().maxReachMeters());
 
 		// Far-zoom impostor handoff: pixels of on-screen height per meter of
@@ -188,11 +205,8 @@ namespace worldview {
 
 			const auto& cache = cacheIt->second;
 
-			// A chunk's meshes are measured from its corner: culled there, and drawn with the camera shifted to there.
-			const glm::vec2				meshOrigin = ctx.frame.origin(coord);
-			const assets::VisibleBounds vis{
-				frameView.minX - meshOrigin.x, frameView.maxX - meshOrigin.x, frameView.minY - meshOrigin.y, frameView.maxY - meshOrigin.y
-			};
+			// A chunk's meshes are measured from its corner along its axes: culled there, and drawn with its camera.
+			const assets::VisibleBounds vis = ctx.frame.visibleIn(coord, assets::kMinCullMarginMeters);
 			bool passBegun = false;
 
 			// Check each sub-chunk for visibility
@@ -203,7 +217,7 @@ namespace worldview {
 				}
 				// Its flora reaches past the sub-region by up to the reach of a template.
 				if (!ctx.drawBound.meets(
-						{subChunk.minX + meshOrigin.x, subChunk.maxX + meshOrigin.x, subChunk.minY + meshOrigin.y, subChunk.maxY + meshOrigin.y}, reachMargin
+						ctx.frame.boundsFrom(coord, {subChunk.minX, subChunk.maxX, subChunk.minY, subChunk.maxY}), reachMargin
 					)) {
 					continue;
 				}
@@ -222,7 +236,7 @@ namespace worldview {
 				}
 				if (!passBegun) {
 					// The base shader in baked world-space mode, blending on; the VAO draws below are ours
-					cedar::Primitives::beginBakedPass(ctx.frame.cameraFrom(meshOrigin));
+					cedar::Primitives::beginBakedPass(ctx.frame.cameraOf(coord), cedar::Primitives::BakedVertices::Upright);
 					passBegun = true;
 					currentAlpha = 1.0F;
 				}

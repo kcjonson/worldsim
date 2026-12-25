@@ -70,6 +70,18 @@ namespace worldview {
 	// record has no cracks. Each triangle is read near the anchor from its first corner.
 	std::vector<cedar::TessellatedMesh> seenMeshes(const std::vector<vision::SeenArea::Triangle>& triangles, const geometry::Vec2i64& anchor);
 
+	// The same record cut at the chunks' borders, for ground whose chunks each stand turned by their own: a piece a chunk,
+	// in metres from the chunk's corner. Two pieces lap by twice kSeenPieceLapMm, so no slit opens between them.
+	struct SeenPiece {
+		geometry::Vec2i64					corner; // sight's millimetres, in the sheet's first copy
+		std::vector<cedar::TessellatedMesh> meshes;
+	};
+	std::vector<SeenPiece> seenPieces(const std::vector<vision::SeenArea::Triangle>& triangles);
+
+	// How far a chunk's part of the cover reaches past its border: over any slit rounding opens, and under a pixel at the
+	// zooms where two chunks' turns part them by one.
+	constexpr std::int64_t kSeenPieceLapMm = 50;
+
 	// What this frame can show, in the render frame, for drawing to cull against: with the cover drawn, the seen
 	// boxes in view (PlayerVisibilitySystem::appendSeenBoxes), each grown by kDrawBoundMarginPixels, since
 	// everything else is under the opaque fill; with reveal on, or no player visibility, everywhere.
@@ -112,6 +124,7 @@ namespace worldview {
 		struct ColonistCover {
 			ecs::EntityID						 colonist = ecs::kInvalidEntity;
 			const std::vector<geometry::Vec2i64>* bright  = nullptr;
+			std::span<const cedar::Vec2>		 brightOnScreen;	 // as the frame drew it
 			const std::vector<bool>*			 rim	  = nullptr; // one a side of `bright`
 			std::size_t							 rimSides = 0;
 			geometry::Vec2i64					 featherAnchor{0, 0};
@@ -172,7 +185,7 @@ namespace worldview {
 		[[nodiscard]] const SeenFeather&				seenFeather() const { return feather; }
 		// The record's meshes as uploaded, and how many times the record has been uploaded.
 		[[nodiscard]] std::size_t	meshCount() const { return meshes.size(); }
-		// Where every uploaded mesh of the record is measured from.
+		// Where every uploaded mesh of the record is measured from, on ground that has the view's turn everywhere.
 		[[nodiscard]] const geometry::Vec2i64& meshAnchor() const { return uploadedAnchor; }
 		[[nodiscard]] std::uint64_t uploads() const { return uploadCount; }
 
@@ -212,7 +225,13 @@ namespace worldview {
 			std::size_t		  colonist = 0; // into the frame's colonists in view
 		};
 
-		void upload(const vision::SeenArea& seen, const geometry::Vec2i64& anchor);
+		// An uploaded mesh of the record, and where it is measured from: the one anchor, or its own chunk's corner.
+		struct RecordMesh {
+			cedar::InstancedMeshHandle handle;
+			geometry::Vec2i64		   anchor{0, 0};
+		};
+
+		void upload(const vision::SeenArea& seen, const geometry::Vec2i64& anchor, bool byChunk);
 		void retire(std::vector<cedar::InstancedMeshHandle>& uploaded);
 		void uploadPieces(std::span<const ValueTriangle> pieces, glm::dvec2 anchorMm, std::vector<cedar::InstancedMeshHandle>& into);
 		void gather(
@@ -225,8 +244,9 @@ namespace worldview {
 			float							   frameSeconds
 		);
 
-		std::vector<cedar::InstancedMeshHandle>			   meshes;
+		std::vector<RecordMesh>							   meshes;
 		geometry::Vec2i64								   uploadedAnchor{0, 0};
+		bool											   uploadedByChunk = false;
 		std::optional<std::uint64_t>					   uploadedEpoch;
 		std::uint64_t									   uploadCount = 0;
 		std::uint64_t									   frameNumber = 0;

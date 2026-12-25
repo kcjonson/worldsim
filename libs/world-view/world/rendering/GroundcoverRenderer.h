@@ -39,6 +39,8 @@ class GroundcoverRenderer {
 	struct GroundcoverChunkCache {
 		std::unordered_map<std::string, std::vector<std::vector<cedar::InstanceData>>> byDef;
 		bool	 built = false;
+		/// The chunk's turn, in radians, the instances stand upright at
+		double	 uprightAtTurn = 0.0;
 		/// The chunk's groundcover edit counts (PlacementExecutor::staticEdits) these buckets match
 		assets::PlacementExecutor::SubRegionCounts edits{};
 	};
@@ -54,6 +56,9 @@ class GroundcoverRenderer {
 
 	/// Build one chunk's groundcover instance buckets from the spatial index.
 	void buildGroundcoverChunk(const assets::PlacementExecutor& executor, const world::ChunkCoordinate& coord, GroundcoverChunkCache& cache);
+
+	/// Turn the chunk's tufts back so they stand upright with the chunk turned by `turn`.
+	static void standUpright(GroundcoverChunkCache& cache, double turn);
 
 	/// Take out of a built chunk's buckets the tufts removed from the index since they were built
 	/// (ground bared for a foundation, the landing clearing), in the sub-regions whose removal
