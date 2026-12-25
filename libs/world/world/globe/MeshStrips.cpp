@@ -12,12 +12,11 @@ namespace world::globe {
 		return north == 1 ? 0 : geometry::ceilDiv((2 * i + 1) * north - south, 2 * south);
 	}
 
-	namespace {
+	std::int64_t southJoinedTo(std::int64_t south, std::int64_t j, std::int64_t north) {
+		return south == 1 ? 0 : geometry::floorDiv((2 * j + 1) * south - north, 2 * north) + 1;
+	}
 
-		// The same the other way.
-		std::int64_t southJoinedTo(std::int64_t south, std::int64_t j, std::int64_t north) {
-			return south == 1 ? 0 : geometry::floorDiv((2 * j + 1) * south - north, 2 * north) + 1;
-		}
+	namespace {
 
 		StripArgs stripOver(const MeshWindow& window, std::int64_t row) {
 			const MeshWindow::Run& south = window.run(row);
