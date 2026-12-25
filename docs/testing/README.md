@@ -209,10 +209,27 @@ The SHA captured must contain the verb.
 `--pan` adds a pan at full speed over land at zooms 0.25, 0.5, 1 and 3, and counts how much of the screen showed ground
 not made yet, frame by frame, and the ground really covered; the GPU hold is off for it, so its frames are the ones a player gets. The nightly batch leaves it out. The whole budget of
 [world-coordinates.md](../technical/world-coordinates.md) 13.1, that pan included, is one command, which launches the game
-itself (twice a run) and prints the table, marked "Not to be used" when a run was void or the machine read busy:
+itself (four times a run) and prints the table, marked "Not to be used" when a run was void or the machine read busy:
 
 ```
 node scripts/perf.mjs budget --game build/apps/world-sim/RelWithDebInfo --bench build/libs/sim/RelWithDebInfo/sim-benchmarks.exe
+```
+
+It pans over three kinds of ground, 20 s a line (`scripts/perf/layers.mjs`):
+
+1. New ground, which has to be made, with reveal on: straight west, the same as `--pan`, then one sharp turn at zoom 0.25
+   (west, back east, south, stop).
+2. Ground explored earlier that no colonist sees now, with reveal off, at zooms 0.25, 0.5, 1 and 3. Colonists spawned for it are teleported along
+   8 km and removed again, so the shading is drawn and the ground they left has to be made again. At zoom 0.25 the pan
+   turns back once. The explored strip fills the view at zooms 1 and 3, half of it at 0.5, and a quarter at 0.25.
+3. The colony, with reveal off, at zooms 1, 3 and 8: to and fro over the `town` view's 60 buildings, whose colonists
+   have foundations to build between them. The table says how many were at work before and after.
+
+Only ground that should show counts as unmade: the explored strip also touches the farthest view's top and bottom edges, so every chunk
+in view has seen ground in it or beside it. `--layer 1`, `2` or `3` runs one of them alone, in one launch a run and without `--bench`:
+
+```
+node scripts/perf.mjs budget --game build/apps/world-sim/RelWithDebInfo --layer 2 --runs 1
 ```
 
 The nightly batch leaves `town` out unless a command names it: `measure --views town` and `compare --night --views town`.

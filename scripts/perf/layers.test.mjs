@@ -1,7 +1,7 @@
 // node --test scripts/perf/layers.test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { colonyLines, exploredLines, kExploredMeters, newGroundLines, scoutSpots, turnLines } from './layers.mjs';
+import { colonyLines, exploredLines, kExploredMeters, newGroundLines, scoutSpots, siteOffsets, turnLines } from './layers.mjs';
 
 const at = { x: -4000, y: 0 };
 
@@ -16,6 +16,12 @@ test('every line is as long, and the turn is as long as its legs', () => {
 	assert.ok(lines.every((line) => line.seconds === 20));
 	assert.equal(turnLines(at)[0].legs.reduce((sum, leg) => sum + leg.seconds, 0), 20);
 	assert.equal(new Set(lines.map((line) => line.name)).size, lines.length);
+});
+
+test('the places to build at are the cells\' corners, the middle ones first', () => {
+	const offsets = siteOffsets();
+	assert.equal(offsets.length, 64);
+	assert.deepEqual(offsets.slice(0, 4), [[-7.5, -7.5], [-7.5, 7.5], [7.5, -7.5], [7.5, 7.5]]);
 });
 
 test('the scouts leave no gap along the way, and see something all along the edges of the farthest view', () => {

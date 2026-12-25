@@ -123,36 +123,45 @@ export async function explore(port, at, log) {
 // --- layer 3 ---
 
 const kTownBuildings = 60;
-// Places round the town's 8 by 8 cells of 15 m, clear of its buildings, in the order they are tried
-const kSiteOffsets = [[-75, -30], [75, 30], [-75, 30], [75, -30], [-30, -75], [30, 75], [30, -75], [-30, 75], [-75, 0], [75, 0], [0, -75], [0, 75]];
-const kSites = 6;
-const kSiteMeters = 8;
-const kWoodPerSite = 100;
+// A colonist takes up only work he has seen, near where he is. So the foundations to build stand where four of the
+// town's cells of 15 m meet, in the open between its buildings, those by its middle first, where its colonists are.
+const kCellMeters = 15;
+const kSiteMeters = 3;
+const kMostSites = 24;
+const kWoodPerSite = 40;
+const kLeastSites = 8;
 const kLeastWorking = 0.5;
+
+// Where the cells' corners are, from the town's middle, the nearest first
+export function siteOffsets() {
+	const steps = [-3.5, -2.5, -1.5, -0.5, 0.5, 1.5, 2.5, 3.5].map((cells) => cells * kCellMeters);
+	return steps.flatMap((east) => steps.map((south) => [east, south])).sort((a, b) => Math.hypot(...a) - Math.hypot(...b) || a[0] - b[0] || a[1] - b[1]);
+}
 
 export async function atWork(port) {
 	const { colonists } = await getJson(`http://127.0.0.1:${port}/api/state?what=work-rows`);
 	return { working: colonists.filter((colonist) => colonist.on === 'work').length, of: colonists.length };
 }
 
-// Builds the town of the town view, and gives its colonists foundations to build round it with the wood beside each
+// Builds the town of the town view, and gives its colonists foundations to build in it, with the wood beside each
 export async function settleTown(port, { x, y }, log) {
 	const dev = (query) => getJson(`http://127.0.0.1:${port}/api/dev/${query}`);
 	await dev('time?speed=1');
 	const town = await dev(`test-base?at=${x},${y}&buildings=${kTownBuildings}`);
 	let sites = 0;
-	for (const [east, south] of kSiteOffsets) {
-		if (sites === kSites) break;
-		const [west, north] = [x + east - kSiteMeters / 2, y + south - kSiteMeters / 2];
-		const corners = [[0, 0], [kSiteMeters, 0], [kSiteMeters, kSiteMeters], [0, kSiteMeters]].map(([right, down]) => `${west + right},${north + down}`);
+	for (const [east, south] of siteOffsets()) {
+		if (sites === kMostSites) break;
+		const half = kSiteMeters / 2;
+		const corners = [[-half, -half], [half, -half], [half, half], [-half, half]].map(([right, down]) => `${x + east + right},${y + south + down}`);
 		try {
 			await dev(`foundation?pts=${corners.join(';')}&material=Wood&built=0`);
-			await dev(`give?material=Wood&n=${kWoodPerSite}&where=loose&at=${west - 3},${north - 3}`);
 			sites++;
+			await dev(`give?material=Wood&n=${kWoodPerSite}&where=loose&at=${x + east + kSiteMeters},${y + south}`);
 		} catch (error) {
 			if (!error.refused) throw error;
 		}
 	}
+	if (sites < kLeastSites) throw new Error(`only ${sites} foundations to build found room in the town`);
 	await until('most of the town was still without work', 60000, async () => {
 		const { working, of } = await atWork(port);
 		return working >= of * kLeastWorking;

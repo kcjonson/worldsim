@@ -480,6 +480,8 @@ Steps 1 to 14 merge to main as they are done. New code goes into `globe` folders
 | Routes, from asking to the first step | No slower | No slower |
 | Panning at full speed | No more unmade ground on screen | The same |
 
+Panning is measured over three kinds of ground: new ground, with a sharp turn as its own line; ground explored earlier and out of sight; and the colony, in sight and at work. The two limits hold for each of them, frames no slower than main's and no more unmade ground, counting only ground that should show. [How each is set up](../testing/README.md#performance).
+
 **What the numbers are.** The limits are choices, not measurements: how much worse a player could put up with. The last column keeps a fifth of the room for the lanes. "No slower" is what `scripts/perf.mjs` calls no regression: within three times the noise, or under 0.02 ms for a frame and 5% for a benchmark. Main's own figures are below.
 
 **Main's own figures, on this machine** (Ryzen 9 5950X, RTX 3090), 2026-12-24, at `308f25e67` (runs 1 and 2 one commit earlier, the same game): main with north up. Three runs of `scripts/perf.mjs budget`, which measures the finished game the same way. The machine read `idle` before and after each; runs 1 and 2 were marked void because their routes were timed unwatched.
