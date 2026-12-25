@@ -113,7 +113,7 @@ namespace world_sim {
 	glm::dvec2		  devMetersFromLanding(world::WorldPoint point);
 
 	/// A point for a state view: {"chunk":[band,number], the chunk the point lies in (point.chunk()),
-	/// "inChunk":[east,south] to the millimetre, "fromLanding":[east,south] to the nanometre}.
+	/// "fromChunkMiddle":[east,south] to the millimetre, "fromLanding":[east,south] to the nanometre}.
 	std::string devPointJson(world::WorldPoint point);
 
 	/// Empty when `got` reaches `least`; otherwise the message naming the verb and how many points it needs.

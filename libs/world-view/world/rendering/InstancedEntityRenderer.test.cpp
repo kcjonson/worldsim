@@ -568,7 +568,7 @@ namespace {
 
 		void buildWall(geometry::Vec2i64 from, geometry::Vec2i64 to) {
 			const construction::SegmentCommitResult result =
-				world.commitSegment(construction::test::at(from), construction::test::at(to), "Wood", "Standard", construction::kInvalidFoundation, world.version());
+				world.commitSegment(construction::test::landingFrame(), from, to, "Wood", "Standard", construction::kInvalidFoundation, world.version());
 			ASSERT_TRUE(result.ok());
 			world.setSegmentState(result.id, construction::FoundationState::Built);
 		}

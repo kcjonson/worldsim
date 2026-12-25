@@ -1055,7 +1055,9 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 	// An ECS entity's outline is measured in the view DynamicEntityRenderSystem measures it in, read from its Location as
 	// that does, so its depth keys equal the renderer's bit for bit.
 	auto* const					 renderSystem = ecsWorld->tryGetSystem<worldview::DynamicEntityRenderSystem>();
-	const world::ChunkCoordinate renderOrigin = renderSystem != nullptr ? renderSystem->renderDataOrigin() : world::ChunkCoordinate{};
+	const world::ChunkCoordinate renderOrigin = renderSystem != nullptr ? renderSystem->renderDataOrigin()
+												: camera != nullptr		? camera->currentChunk()
+																		: world::ChunkCoordinate{};
 	const worldview::ViewFrame	 view = renderSystem != nullptr ? renderSystem->renderDataView()
 																: worldview::ViewFrame(renderOrigin, camera != nullptr ? camera->ground() : world::GroundTurn{});
 	const auto					 drawnPosition = [&](ecs::EntityID entity) -> std::optional<glm::vec2> {

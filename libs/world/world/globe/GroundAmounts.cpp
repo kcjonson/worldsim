@@ -26,12 +26,7 @@ namespace world::globe {
 		constexpr double kCoarseMeters = 2.0;
 		constexpr double kShortestBlendedMeters = 20.0;
 
-		// The finer wave moves a field by a third at most, and hardly ever by 0.22. Further from every threshold than that it
-		// fades, and past the second it is left out.
-		constexpr float kFineFadeFrom = 0.22F;
-		constexpr float kFineFadeTo = 0.30F;
-
-		// A patch field usually changes by 0.05 to 0.1 a metre.
+		// A patch field usually changes by 0.05 to 0.15 a metre.
 		constexpr float kFlattestPatch = 0.02F;
 
 		// How far mud goes up the bank swells and shrinks along the water, and where it is below 0 grass comes down to it. It
@@ -126,7 +121,7 @@ namespace world::globe {
 			std::array<Kept, 3> rows;
 		};
 
-		// The first waves of the fields that are blended, which every region reads alike.
+		// The waves of the fields that are blended, which every region reads alike.
 		class CoarseFields {
 		  public:
 			explicit CoarseFields(const GroundCoverArgs& coverArgs)
@@ -173,23 +168,16 @@ namespace world::globe {
 			FieldRows(
 				const GroundCoverArgs&			 args,
 				CoarseFields&					 coarseFields,
-				PatchField						 patchField,
-				std::span<const GroundPatchRule> regionRules
+				PatchField						 patchField
 			)
 				: field(patchField),
 				  mesh(args.mesh),
 				  window(args.window),
 				  wavelength(generation::kPatchWavelengthsM[static_cast<std::size_t>(field)]),
-				  wide({.planet = mesh.planet(), .wavelengthMeters = wavelength, .seed = seedOf(args)}),
-				  fine({.planet = mesh.planet(), .wavelengthMeters = wavelength / 2.0, .seed = seedOf(args) + 1U}) {
-				for (const GroundPatchRule& rule : regionRules) {
-					if (rule.field == field) {
-						thresholds.push_back(rule.threshold);
-					}
-				}
+				  wave({.planet = mesh.planet(), .wavelengthMeters = wavelength, .seed = seedOf(args)}) {
 				if (wavelength >= kShortestBlendedMeters) {
 					lattice = &coarseFields.points();
-					coarse = &coarseFields.of(field, wide);
+					coarse = &coarseFields.of(field, wave);
 				}
 			}
 
@@ -221,8 +209,7 @@ namespace world::globe {
 				std::int64_t						 row = std::numeric_limits<std::int64_t>::min();
 				std::vector<float>					 values;
 				std::vector<std::uint8_t>			 isRead; // for each block
-				GroundNoise::Reader					 wide;
-				GroundNoise::Reader					 fine;
+				GroundNoise::Reader					 wave;
 				std::optional<CoarseLattice::Reader> blend;
 			};
 
@@ -239,10 +226,10 @@ namespace world::globe {
 					row.row = number;
 					row.values.resize(count);
 					row.isRead.assign(count / kBlock + 1, 0);
-					row.wide = wide.reader(north);
-					row.fine = fine.reader(north);
 					if (lattice) {
 						row.blend = lattice->reader(north);
+					} else {
+						row.wave = wave.reader(north);
 					}
 				}
 				for (auto block = static_cast<std::size_t>(from) / kBlock; block * kBlock < static_cast<std::size_t>(to); ++block) {
@@ -263,37 +250,8 @@ namespace world::globe {
 						out[i] = row.blend->at(turns[i]).of(*coarse);
 					}
 				} else {
-					row.wide.read(turns, out);
+					row.wave.read(turns, out);
 					samples += static_cast<std::int64_t>(out.size());
-				}
-				Block nearest;
-				nearest.fill(1.0F);
-				for (std::size_t i = 0; i < out.size(); ++i) {
-					out[i] /= generation::kPatchOctavesTotal;
-				}
-				for (const float threshold : thresholds) {
-					for (std::size_t i = 0; i < out.size(); ++i) {
-						nearest[i] = std::min(nearest[i], std::abs(out[i] - threshold));
-					}
-				}
-				// Only the points that have any of the finer wave.
-				Block finer;
-				for (std::size_t from = 0; from < out.size();) {
-					if (nearest[from] >= kFineFadeTo) {
-						++from;
-						continue;
-					}
-					std::size_t to = from + 1;
-					while (to < out.size() && nearest[to] < kFineFadeTo) {
-						++to;
-					}
-					row.fine.read(turns.subspan(from, to - from), std::span(finer).subspan(from, to - from));
-					samples += static_cast<std::int64_t>(to - from);
-					for (std::size_t i = from; i < to; ++i) {
-						const float near = fade(nearest[i], kFineFadeFrom, kFineFadeTo);
-						out[i] += near * (generation::kPatchSecondOctave / generation::kPatchOctavesTotal) * finer[i];
-					}
-					from = to;
 				}
 			}
 
@@ -303,9 +261,7 @@ namespace world::globe {
 			const GroundMesh&		  mesh;
 			const MeshWindow&		  window;
 			double					  wavelength;
-			GroundNoise				  wide;
-			GroundNoise				  fine;
-			std::vector<float>		  thresholds;
+			GroundNoise				  wave;
 			const CoarseLattice*	  lattice = nullptr; // where the field is blended
 			const std::vector<float>* coarse = nullptr;
 			std::array<Row, 3>		  rows;
@@ -324,7 +280,7 @@ namespace world::globe {
 						{.rule = rule, .ground = numberOf(rule.surface), .field = static_cast<std::size_t>(found - fields.begin())}
 					);
 					if (found == fields.end()) {
-						fields.emplace_back(args, coarseFields, rule.field, region.rules->patches());
+						fields.emplace_back(args, coarseFields, rule.field);
 					}
 				}
 			}

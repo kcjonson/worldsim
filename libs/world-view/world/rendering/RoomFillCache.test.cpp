@@ -27,7 +27,7 @@ namespace {
 
 		SegmentId buildWall(Vec2i64 from, Vec2i64 to) {
 			const construction::SegmentCommitResult result = construction.commitSegment(
-				construction::test::at(from), construction::test::at(to), "wood", "standard", construction::kInvalidFoundation, construction.version()
+				construction::test::landingFrame(), from, to, "wood", "standard", construction::kInvalidFoundation, construction.version()
 			);
 			EXPECT_TRUE(result.ok());
 			for (const SegmentId id : result.createdSegments) {

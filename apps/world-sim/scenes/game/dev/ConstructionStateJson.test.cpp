@@ -1,4 +1,5 @@
 #include "scenes/game/dev/ConstructionStateJson.h"
+#include "scenes/game/dev/JsonZero.test.h"
 #include "scenes/game/dev/DevCoordinate.h"
 #include <construction/ConstructionPoints.test.h>
 
@@ -22,7 +23,7 @@ namespace {
 	using cedar::Vec2;
 
 	bool contains(const std::string& json, const std::string& piece) {
-		return json.find(piece) != std::string::npos;
+		return world_sim::testing::withoutSignOfZero(json).find(piece) != std::string::npos;
 	}
 
 	construction::SegmentId commitWall(construction::ConstructionWorld& world, Vec2 start, Vec2 end) {
@@ -42,7 +43,7 @@ TEST_F(ConstructionStateJsonTest, AFoundationsCornersKeepTheRingsOrderWithoutRep
 	const construction::CommitResult floor = world.commitFoundation(construction::test::pointsAtMeters(std::vector<Vec2>{{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 3.0F}, {0.0F, 3.0F}}), "Wood");
 	ASSERT_TRUE(floor.ok());
 	const std::string json = world_sim::cornersJson(world.get(floor.id)->ring);
-	EXPECT_EQ(json, "[{\"x\":0.000,\"y\":0.000},{\"x\":4.000,\"y\":0.000},{\"x\":4.000,\"y\":3.000},{\"x\":0.000,\"y\":3.000}]");
+	EXPECT_EQ(world_sim::testing::withoutSignOfZero(json), "[{\"x\":0.000,\"y\":0.000},{\"x\":4.000,\"y\":0.000},{\"x\":4.000,\"y\":3.000},{\"x\":0.000,\"y\":3.000}]");
 }
 
 TEST_F(ConstructionStateJsonTest, AnOpeningAtTheMiddleOfAWallIsOnTheWallsLine) {
