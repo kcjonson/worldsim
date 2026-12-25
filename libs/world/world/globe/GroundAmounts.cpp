@@ -38,41 +38,30 @@ namespace world::globe {
 		// Where the water is this deep or deeper, the bed decides alone, however wide the mud is.
 		constexpr float					kBedOnlyMeters = 0.5F * (kBedMeters - (kMudMiddleMeters - kMudSwellMeters));
 		constexpr std::int32_t			kMudField = 0x40;
-		constexpr std::array<double, 2> kMudWaves = {30.0, 11.0}; // metres
+		// Long enough that a band of mud tapers off along the water: a shorter wave cuts it off square.
+		constexpr double				kMudWaveMeters = 40.0;
 		static_assert(kWidestMudMeters + kAmountMeters <= std::min(kWaterDepthReach, kFarthestFromEdge));
 
 		class MudWidth {
 		  public:
 			explicit MudWidth(const GroundCoverArgs& args)
-				: broad(waveOf(args, 0)),
-				  narrow(waveOf(args, 1)) {}
+				: wave(
+					  {.planet = args.mesh.planet(),
+					   .wavelengthMeters = kMudWaveMeters,
+					   .seed = generation::patchSeed(args.worldSeed, kMudField)}
+				  ) {}
 
-			void goTo(double north) {
-				broadReader = broad.reader(north);
-				narrowReader = narrow.reader(north);
-			}
+			void goTo(double north) { reader = wave.reader(north); }
 
 			// In metres, always less than kWidestMudMeters.
 			float at(double turn) {
-				const float swell = 0.4F + 4.5F * broadReader.at(turn) + 2.0F * narrowReader.at(turn);
+				const float swell = 0.4F + 4.5F * reader.at(turn);
 				return kMudMiddleMeters + kMudSwellMeters * swell / std::sqrt(1.0F + swell * swell);
 			}
 
-			static constexpr std::int64_t kSamples = static_cast<std::int64_t>(kMudWaves.size());
-
 		  private:
-			static GroundNoise waveOf(const GroundCoverArgs& args, std::size_t number) {
-				return GroundNoise(
-					{.planet = args.mesh.planet(),
-					 .wavelengthMeters = kMudWaves[number],
-					 .seed = generation::patchSeed(args.worldSeed, kMudField) + static_cast<std::uint32_t>(number)}
-				);
-			}
-
-			GroundNoise			broad;
-			GroundNoise			narrow;
-			GroundNoise::Reader broadReader;
-			GroundNoise::Reader narrowReader;
+			GroundNoise			wave;
+			GroundNoise::Reader reader;
 		};
 
 		std::size_t numberOf(Surface surface) {
@@ -464,7 +453,7 @@ namespace world::globe {
 							float into = kBedMeters - depth[i];
 							if (depth[i] < kBedOnlyMeters) {
 								into = std::min(into, mudWidth.at(block.turns[i]) + depth[i]);
-								out.noiseSamples += MudWidth::kSamples;
+								++out.noiseSamples;
 							}
 							for (const std::size_t ground : grounds) {
 								if (takesMud(ground)) {

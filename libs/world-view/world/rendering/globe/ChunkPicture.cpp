@@ -228,6 +228,20 @@ namespace worldview::globe {
 			return out;
 		}
 
+		// Those that are so even where the border lies by a millimetre or two otherwise, as its places are rounded to one.
+		std::vector<bool> surelyCoveredBy(const std::vector<glm::dvec2>& border, FlatSquares squares) {
+			// Aside from the ways most borders run.
+			constexpr glm::dvec2 kAside{0.01, 0.007};
+			squares.origin += kAside;
+			std::vector<bool> out = coveredBy(border, squares);
+			squares.origin -= 2.0 * kAside;
+			const std::vector<bool> other = coveredBy(border, squares);
+			for (std::size_t square = 0; square < out.size(); ++square) {
+				out[square] = out[square] && other[square];
+			}
+			return out;
+		}
+
 		// The one ground of each square, or kEdgeNear.
 		std::vector<std::uint8_t> groundOfSquares(
 			const ChunkPictureArgs&			  args,
@@ -625,7 +639,7 @@ namespace worldview::globe {
 			 .rivers = args.rivers,
 			 .frame = frame,
 			 .mask = out.mask,
-			 .covered = coveredBy(border, out.mask)}
+			 .covered = surelyCoveredBy(border, out.mask)}
 		);
 		for (std::size_t i = 0; i < out.squares.size(); ++i) {
 			out.squares[i] = packSquare(out.squares[i], out.shore.water[i]);

@@ -442,6 +442,29 @@ TEST(ChunkPicture, noEdgeIsNearASquareThatNamesItsGround) {
 	}
 }
 
+// A chunk's border can run for hundreds of metres along the middles of the picture's squares, a millimetre to one side of them
+// or the other.
+TEST(ChunkPicture, theSeaHasNoHolesAlongABorder) {
+	Country			   country(45.0, 180.0, [](worldgen::TileId) { return worldgen::Biome::Ocean; });
+	const ChunkPicture picture = country.picture(country.middle);
+	const auto		   frame = country.chunks.frame(picture.name);
+	int				   drawn = 0;
+	for (int row = 0; row < picture.mask.count.y; ++row) {
+		for (int column = 0; column < picture.mask.count.x; ++column) {
+			const glm::dvec2 corner = picture.mask.origin + glm::dvec2(column, row) * picture.mask.metersPerSquare;
+			const auto		 isDrawn = [&](const glm::dvec2& part) {
+				  return country.chunks.chunkAt(frame.toPlace(corner + part * picture.mask.metersPerSquare)) == picture.name;
+			};
+			if (isDrawn({0.05, 0.05}) || isDrawn({0.95, 0.05}) || isDrawn({0.05, 0.95}) || isDrawn({0.95, 0.95})) {
+				++drawn;
+				ASSERT_NE(static_cast<ShorePicture::Water>(picture.squares[picture.mask.at(column, row)] >> 4U), ShorePicture::Water::None)
+					<< corner.x << ", " << corner.y;
+			}
+		}
+	}
+	EXPECT_GT(drawn, 50'000);
+}
+
 // What is asked of the ground at a place is what is drawn there: its ground, its water, how far the shore is, and the floor of
 // the woods that the trees go by.
 TEST(ChunkPicture, isWhatTheGroundAnswers) {
@@ -505,9 +528,11 @@ TEST(ChunkPicture, isWhatTheGroundAnswers) {
 // Sand laid over a muddy bank would be a thin line along it. There is sand by the water only where the ground there is sand.
 TEST(ChunkPicture, noLineOfSandRunsThroughMud) {
 	int sandy = 0;
-	for (const worldgen::Biome biome : {worldgen::Biome::TemperateDeciduousForest, worldgen::Biome::HotDesert}) {
-		SCOPED_TRACE(worldgen::biomeToString(biome));
-		Country							  country(50.0, 40.0, [biome](worldgen::TileId) { return biome; });
+	for (const auto& [biome, latitude] :
+		 {std::pair(worldgen::Biome::TemperateDeciduousForest, 50.0), std::pair(worldgen::Biome::HotDesert, 50.0),
+		  std::pair(worldgen::Biome::HotDesert, 30.0), std::pair(worldgen::Biome::HotDesert, 10.0), std::pair(worldgen::Biome::HotDesert, -20.0)}) {
+		SCOPED_TRACE(std::string(worldgen::biomeToString(biome)) + " at " + std::to_string(latitude));
+		Country							  country(latitude, 40.0, [biome](worldgen::TileId) { return biome; });
 		const ChunkPicture				  picture = country.picture(country.middle);
 		const ShorePicture&				  shore = picture.shore;
 		const auto						  frame = country.chunks.frame(picture.name);
@@ -581,8 +606,9 @@ TEST(ChunkPicture, aNarrowStreamsMiddleIsWhole) {
 				}
 				++seen;
 				const double truth = std::min(std::abs(off) / kRiverHalf, off < kRiverHalf ? 2.0 : std::abs(down) / kStreamHalf);
-				if (truth < 0.05 && !(off > kRiverHalf && off < kRiverHalf + 2.0)) { // the line begins within two steps of the bank
-					ASSERT_LT(fromMiddle, 0.35) << down << " m along, " << off << " m across";
+				if (std::abs(off) < 0.3 || (off > 0.0 && std::abs(down) < 0.05)) {
+					// At the bank it is broader, and so paler.
+					ASSERT_LT(fromMiddle, std::abs(off - kRiverHalf) < 2.0 ? 0.5 : 0.35) << down << " m along, " << off << " m across";
 				}
 				constexpr double kWobble = 0.3; // the water's edge from where its half width has it
 				const bool		 isByWater = std::abs(off) < kRiverHalf + kWobble || std::abs(down) < kStreamHalf + kWobble;
