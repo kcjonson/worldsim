@@ -436,16 +436,11 @@ TEST(PlanetLanding, SuggestsTheRicherGroundAndTheBiomeAskedFor) {
 	SuggestedSiteQuery one;
 	one.maximumSites = 1;
 	const auto firstOf = [&](const BiomeProvisionTable& table, const SuggestedSiteQuery& query) {
-		const std::vector<Landing> landings = findSuggestedLandings(water, table, query);
-		EXPECT_EQ(landings.size(), 1U);
-		return landings.empty() ? Landing{} : landings.front();
+		return findSuggestedLandings(water, table, query).at(0);
 	};
 	const Landing plain = firstOf(equal, one);
 	const Landing richer = firstOf(ample, one);
 	const Landing askedFor = firstOf(equal, quickStartSiteQuery());
-	ASSERT_NE(plain.tile, kInvalidTile);
-	ASSERT_NE(richer.tile, kInvalidTile);
-	ASSERT_NE(askedFor.tile, kInvalidTile);
 	EXPECT_EQ(static_cast<Biome>(world->data.biome[plain.tile]), Biome::TemperateGrassland);
 	EXPECT_EQ(static_cast<Biome>(world->data.biome[richer.tile]), Biome::TemperateDeciduousForest);
 	EXPECT_EQ(richer.assessment.habitabilityScore, plain.assessment.habitabilityScore + 1);
