@@ -1779,11 +1779,15 @@ namespace construction {
 	}
 
 	std::set<FoundationId> ConstructionWorld::partnersTouching(const std::vector<FoundationId>& about) const {
-		std::set<FoundationId> near(about.begin(), about.end());
+		std::set<FoundationId> near;
 		for (const FoundationId id : about) {
-			const Foundation& floor = *find(id);
+			const Foundation* floor = find(id);
+			if (floor == nullptr) {
+				continue;
+			}
+			near.insert(id);
 			for (const Foundation& other : foundations_) {
-				if (other.structure == floor.structure && geometry::ringsTouch(floor.ringMillimeters, other.ringMillimeters, kFoundationTouchToleranceMm)) {
+				if (other.structure == floor->structure && geometry::ringsTouch(floor->ringMillimeters, other.ringMillimeters, kFoundationTouchToleranceMm)) {
 					near.insert(other.id);
 				}
 			}

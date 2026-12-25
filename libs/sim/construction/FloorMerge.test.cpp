@@ -1227,6 +1227,35 @@ namespace {
 		}
 	}
 
+	// A wall on no floor, freestanding or left when its floor went, is no part of any join: a door on it is judged by the wall
+	// alone, and the floors beside it become one as they would without it.
+	TEST_F(FloorMergeTest, AWallWithNoFloorIsNoPartOfAJoin) {
+		const std::string thickness = ConstructionRegistry::Get().defaultOpeningThickness();
+		for (const bool floorWent : {false, true}) {
+			SCOPED_TRACE(floorWent ? "its floor went" : "freestanding");
+			ConstructionWorld  store;
+			const Plan		   westPlan = rectangle(0, 0, 5000, 4000, {true, true, true, true});
+			const Plan		   eastPlan = rectangle(5000, 0, 9000, 4000, {true, true, true, true});
+			const FoundationId west = floorOf(store, westPlan);
+			const FoundationId gone = floorWent ? floorOf(store, rectangle(-9000, 0, -2000, 4000)) : kInvalidFoundation;
+			wallAt(store, gone, {-8000, 2000}, {-3000, 2000});
+			const SegmentId alone = store.segments().front().id;
+			if (floorWent) {
+				ASSERT_TRUE(store.removeFoundation(gone));
+			}
+			const ConstructionValidator validator(rules(), store, construction::test::drawing::landingFrame());
+			EXPECT_TRUE(validator.validateNewOpening(alone, 0.5F, "Door", "Wood", thickness).ok());
+			EXPECT_TRUE(store.joinsWhole({gone}));
+
+			wallsOf(store, westPlan, west);
+			wallsOf(store, eastPlan, floorOf(store, eastPlan));
+			EXPECT_TRUE(store.joinsWhole({west}));
+			EXPECT_EQ(allBuilt(store).floors.size(), 1U);
+			EXPECT_EQ(store.foundations().size(), 1U);
+			EXPECT_NE(store.getSegment(alone), nullptr);
+		}
+	}
+
 	// A wall that comes to a neighbour's at a slant runs on to it, and there it would stand in a door's margin. The two
 	// foundations could not be one, so whichever of the two comes second is refused, one of them with a part coming off or not.
 	TEST_F(FloorMergeTest, WhatWouldKeepTwoFoundationsApartIsRefusedAsItIsDrawn) {

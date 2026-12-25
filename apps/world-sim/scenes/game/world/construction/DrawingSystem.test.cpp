@@ -5214,6 +5214,25 @@ TEST_F(DrawingOpeningSnapshotTest, ARestartedOpeningToolDoesNotRestOnTheLastOpen
 	}
 }
 
+// A colonist taking a bare floor down works on while a wall is drawn on it, and the wall is left when the floor goes.
+TEST_F(DrawingOpeningSnapshotTest, ADoorOnAWallWhoseFloorHasGoneIsJudged) {
+	const construction::FoundationId bare = builtFloor({{-10.0F, -15.0F}, {10.0F, -15.0F}, {10.0F, -5.0F}, {-10.0F, -5.0F}});
+	const ecs::EntityID site = seen.world.createEntity();
+	seen.world.addComponent<ecs::StructureBlueprint>(site, ecs::StructureBlueprint{});
+	ASSERT_TRUE(drawing->world().setEntity(bare, site));
+	ASSERT_TRUE(drawing->demolishFoundation(bare).given);
+	drawing->activateWallTool();
+	click({1.0F, -10.0F});
+	click({7.0F, -10.0F});
+	ASSERT_TRUE(drawing->finishChain());
+	ASSERT_EQ(drawing->world().segmentsOnFoundation(bare).size(), 1U) << lastToast();
+	ASSERT_TRUE(drawing->world().removeFoundation(bare));
+
+	drawing->activateOpeningTool("Door");
+	hover({4.0F, -10.0F});
+	EXPECT_TRUE(drawing->snapshot().verdict.valid) << drawing->snapshot().verdict.reason;
+}
+
 TEST_F(DrawingOpeningSnapshotTest, ADoorClickOnABlueprintWallPlacesAnOpeningBlueprint) {
 	ASSERT_TRUE(drawing->world().setSegmentState(wall, construction::FoundationState::Blueprint));
 	hover({4.0F, -26.0F});

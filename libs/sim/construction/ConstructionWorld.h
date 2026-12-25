@@ -405,7 +405,7 @@ namespace construction {
 		// built: what a drawing is held to before it is placed.
 		[[nodiscard]] bool joinsWhole(const std::vector<FoundationId>& about) const;
 
-		// `about` and the floors that touch any of them.
+		// `about` and the floors that touch any of them. The host of a wall with no floor is none.
 		[[nodiscard]] std::set<FoundationId> partnersTouching(const std::vector<FoundationId>& about) const;
 
 		// A store of `floors` alone with what stands on them, under the same ids.

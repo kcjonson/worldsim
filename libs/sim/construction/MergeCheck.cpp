@@ -124,10 +124,10 @@ namespace construction {
 		const std::vector<const WallSegment*> wallsBefore = wallsOf(before, stood);
 
 		const auto onFloor = [&](const WallSegment& wall, const Line& line) {
-			const Foundation& floor = *after.get(wall.hostFoundation);
-			const Foundation* was = before.get(floor.id);
-			return (was != nullptr && was->ringMillimeters == floor.ringMillimeters) ||
-				   bandContainedInRing(line.start, line.end, line.half - kRoundingMm, floor.ringMillimeters);
+			const Foundation* floor = after.get(wall.hostFoundation);
+			const Foundation* was = before.get(wall.hostFoundation);
+			return floor == nullptr || (was != nullptr && was->ringMillimeters == floor->ringMillimeters) ||
+				   bandContainedInRing(line.start, line.end, line.half - kRoundingMm, floor->ringMillimeters);
 		};
 		for (const WallSegment* wall : walls) {
 			const Line line = lineOf(after, *wall);
