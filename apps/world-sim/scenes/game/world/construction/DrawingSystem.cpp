@@ -2392,6 +2392,12 @@ namespace world_sim {
 		}
 
 		const bool closes = ec::closesWallChain(ec::nearestMillimeters(points_), ec::nearestMillimeter(cursor_));
+		if (closes && !pendingClose_.accepted) {
+			if (callbacks_.onToast) {
+				callbacks_.onToast(pendingClose_.title, pendingClose_.reason);
+			}
+			return true;
+		}
 		points_.push_back(cursor_);
 		recordPlacement();
 		if (closes) {
@@ -2561,6 +2567,15 @@ namespace world_sim {
 			const construction::SeamVerdict verdict = judge.checkSeamClosures(into, added, openEnd);
 			if (verdict.ok()) {
 				return withTheClosesAsked(attempt.chain);
+			}
+			// What the chain has yet to close may be what its foundations need to join whole.
+			if (open && verdict.walls.empty()) {
+				if (!openEndMayClose) {
+					openEndMayClose = closesFromTheOpenEnd(from, chain, preset, host, closesAsked);
+				}
+				if (*openEndMayClose) {
+					return withTheClosesAsked(attempt.chain);
+				}
 			}
 			// The pairs a wall the verdict names runs along; when it names none of the chain's own, the last pair
 			// committed. The tool refuses the point that would make either (checkWallPoint), so only the chain's end
@@ -3154,7 +3169,7 @@ namespace world_sim {
 		if (openingSnap_.valid) {
 			ec::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), constructionWorld_, frame_);
 			openingValidation_ =
-				validator.validateOpening(openingSnap_.segment, openingSnap_.t, type->name, type->material, activeOpeningThickness());
+				validator.validateNewOpening(openingSnap_.segment, openingSnap_.t, type->name, type->material, activeOpeningThickness());
 		} else {
 			openingValidation_ = {};
 		}

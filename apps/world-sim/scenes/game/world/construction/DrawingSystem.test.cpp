@@ -574,9 +574,9 @@ TEST_F(DrawingWallCloseTest, ASegmentRefusedAtTheEndOfTheChainIsToldNotDropped) 
 	EXPECT_EQ(lastToast(), "Wall not built: 1 segment: " + construction::validationReason(construction::ValidationCode::XCrossing));
 }
 
-// The same mid-chain commit, then the chain closed on its first point: the close verdict reads red, the closing pair
-// itself passes, so the click closes, builds the rest, and tells what it did not build.
-TEST_F(DrawingWallCloseTest, AClosedChainTellsTheSegmentAWallWasCommittedAcross) {
+// The same mid-chain commit, then a click on the chain's first point: the close reads red and the click is refused with
+// the reason, the chain left as it was with nothing of it placed.
+TEST_F(DrawingWallCloseTest, ARefusedClosePlacesNothingOfTheChain) {
 	placeFreeform({{3.0F, 1.0F}, {3.0F, -2.0F}, {6.0F, -1.0F}});
 	ASSERT_EQ(drawing->status().pointCount, 3) << lastToast();
 	const construction::FoundationId host = drawing->world().foundations().front().id;
@@ -590,12 +590,10 @@ TEST_F(DrawingWallCloseTest, AClosedChainTellsTheSegmentAWallWasCommittedAcross)
 	EXPECT_FALSE(drawing->previewVerdict().closeHalo);
 	toasts.clear();
 	clickWith(*drawing, {3.0F, 1.0F});
-	EXPECT_EQ(drawing->status().pointCount, 0);
-	EXPECT_EQ(segmentCount(), 2U + 2U);
-	ASSERT_EQ(toasts.size(), 2U) << lastToast();
-	EXPECT_EQ(toasts[0].first + ": " + toasts[0].second, "Wall placed: 2 segments (Wood)");
-	EXPECT_EQ(lastToast(), "Wall not built: 1 segment: " + construction::validationReason(construction::ValidationCode::XCrossing));
-	EXPECT_TRUE(drawing->status().valid) << drawing->status().message;
+	EXPECT_EQ(drawing->status().pointCount, 3);
+	EXPECT_EQ(segmentCount(), 1U + 1U) << "the wall already there and the one across";
+	ASSERT_EQ(toasts.size(), 1U) << lastToast();
+	EXPECT_EQ(lastToast(), "Wall rejected: wall: " + construction::validationReason(construction::ValidationCode::XCrossing));
 }
 
 // Clear of the wall, the whole chain builds: the halo, and three new segments.
@@ -5605,6 +5603,27 @@ TEST_F(DrawingWallClearanceTest, WhatACommitStoresKeepsTheClearance) {
 	drawing->finishChain();
 	EXPECT_FALSE(drawing->world().segments().empty()) << lastToast();
 	EXPECT_TRUE(storedWallsKeepTheClearance()) << lastToast();
+}
+
+// A room's corner reaching out to a wall that joins the room only round its far side: that way round closes nothing, so
+// the ground between is refused however near, to where a colonist walks through.
+TEST_F(DrawingWallClearanceTest, AWallPastARoomsCornerKeepsTheClearance) {
+	for (const char* thickness : {"Light", "Heavy"}) {
+		for (const float corner : {0.3F, 0.4F, 0.5F, 0.6F, 0.65F, 1.2F}) {
+			restart();
+			drawing->setActiveThicknessPreset(thickness);
+			for (const glm::vec2 point : {glm::vec2{4.0F, 4.0F}, glm::vec2{4.0F, -corner}, glm::vec2{corner, -corner}, glm::vec2{corner, -4.0F}, glm::vec2{-4.0F, -4.0F}}) {
+				clickFreeform(point);
+			}
+			drawing->finishChain();
+			ASSERT_EQ(drawing->world().segments().size(), 4U) << lastToast();
+			drawing->activateWallTool();
+			clickFreeform({4.0F, 4.0F});
+			clickFreeform({-4.0F, -4.0F});
+			drawing->finishChain();
+			EXPECT_EQ(drawing->world().segments().size(), corner > 1.0F ? 5U : 4U) << thickness << ", corner at " << corner << ": " << lastToast();
+		}
+	}
 }
 
 namespace {

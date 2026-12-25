@@ -219,15 +219,16 @@ namespace construction {
 
 		// A wall of the world after a commit, as the clearance rule reads it. An end is free when no other wall meets it.
 		struct JudgedWall {
-			const WallSegment* wall = nullptr;
-			geometry::Vec2i64  start;
-			geometry::Vec2i64  end;
-			geometry::Vec2i64  lineDirection; // of the wall it was drawn as
-			std::int64_t	   halfThicknessMm = 0;
-			geometry::Ring	   band;
-			bool			   startFree = false;
-			bool			   endFree = false;
-			bool			   added = false;
+			const WallSegment*			 wall = nullptr;
+			geometry::Vec2i64			 start;
+			geometry::Vec2i64			 end;
+			geometry::Vec2i64			 lineDirection; // of the wall it was drawn as
+			std::int64_t				 halfThicknessMm = 0;
+			geometry::Ring				 band;
+			std::vector<geometry::Vec2d> points; // where its outer faces run on to at the corners it makes
+			bool						 startFree = false;
+			bool						 endFree = false;
+			bool						 added = false;
 		};
 
 		// Whether the centre lines from `firstStart` to `firstEnd` and from `secondStart` to `secondEnd` come within
@@ -252,6 +253,13 @@ namespace construction {
 		}
 
 		using Corners = std::array<geometry::Vec2d, 4>;
+
+		// Where two walls' faces come nearest, and how far apart they are there: less than nothing where the walls stand in
+		// one another.
+		struct Nearest {
+			geometry::Vec2d at;
+			double			apart = 0.0;
+		};
 
 		double cross(const geometry::Vec2d& first, const geometry::Vec2d& second) {
 			return first.x * second.y - first.y * second.x;
@@ -310,6 +318,68 @@ namespace construction {
 			}
 			const double fraction = std::clamp(((point.x - start.x) * run.x + (point.y - start.y) * run.y) / squared, 0.0, 1.0);
 			return start + run * fraction;
+		}
+
+		Nearest nearestBetween(const geometry::Ring& first, const geometry::Ring& second) {
+			// The widest of the gaps between them across each of their sides: they are convex, so none means they overlap.
+			double across = std::numeric_limits<double>::lowest();
+			for (const auto& [sides, points] : {std::pair{&first, &second}, std::pair{&second, &first}}) {
+				for (std::size_t side = 0; side < sides->size(); ++side) {
+					const geometry::Vec2d start = toDouble((*sides)[side]);
+					const geometry::Vec2d run = toDouble((*sides)[(side + 1) % sides->size()]) - start;
+					const double		  length = geometry::length(run);
+					if (length == 0.0) {
+						continue;
+					}
+					double least = std::numeric_limits<double>::max();
+					for (const geometry::Vec2i64& point : *points) {
+						least = std::min(least, -cross(run, toDouble(point) - start) / length);
+					}
+					across = std::max(across, least);
+				}
+			}
+			Nearest nearest{.at = {}, .apart = std::numeric_limits<double>::max()};
+			for (const auto& [points, sides] : {std::pair{&first, &second}, std::pair{&second, &first}}) {
+				for (const geometry::Vec2i64& corner : *points) {
+					const geometry::Vec2d point = toDouble(corner);
+					for (std::size_t side = 0; side < sides->size(); ++side) {
+						const geometry::Vec2d on = nearestOnSegment(point, toDouble((*sides)[side]), toDouble((*sides)[(side + 1) % sides->size()]));
+						if (const double apart = geometry::length(on - point); apart < nearest.apart) {
+							nearest = {.at = (on + point) * 0.5, .apart = apart};
+						}
+					}
+				}
+			}
+			if (across < 0.0) {
+				nearest.apart = across;
+			}
+			return nearest;
+		}
+
+		// Where the outline of `band` comes nearest `point`.
+		Nearest apartFrom(const geometry::Vec2d& point, const geometry::Ring& band) {
+			Nearest nearest{.at = {}, .apart = std::numeric_limits<double>::max()};
+			for (std::size_t side = 0; side < band.size(); ++side) {
+				const geometry::Vec2d on = nearestOnSegment(point, toDouble(band[side]), toDouble(band[(side + 1) % band.size()]));
+				if (const double apart = geometry::length(on - point); apart < nearest.apart) {
+					nearest = {.at = on, .apart = apart};
+				}
+			}
+			return nearest;
+		}
+
+		// How far the left face of a wall leaving a corner along `way` runs on past it, to meet the right face of the wall
+		// leaving along `next`, which is the next one round to the left: none where they turn that side inward.
+		double cornerReach(const geometry::Vec2d& way, double half, const geometry::Vec2d& next, double nextHalf) {
+			const double sine = cross(way, next);
+			if (sine >= 0.0) {
+				return 0.0;
+			}
+			const double cosine = way.x * next.x + way.y * next.y;
+			// Two that run nearly straight on, one thicker, meet in a step and make no point.
+			constexpr double kNearlyStraightCosine = -0.9;
+			const double	 reach = -((cosine < kNearlyStraightCosine ? half : nextHalf) + half * cosine) / sine;
+			return std::clamp(reach, 0.0, geometry::kDefaultMiterLimit * half);
 		}
 
 		// Points along a band's outline are this far apart at most when the ground beside it is searched for open ground.
@@ -395,8 +465,7 @@ namespace construction {
 		}
 
 		// The clearance rule over the walls near the walls a commit added, every answer worked out once per judgement:
-		// which walls come within the clearance of each other, which are linked (sharing a vertex, touching, or one's
-		// free end closing a seam against the other), which free ends close a seam, and which foundations meet at one.
+		// which walls come within the clearance of each other, where each two join, which free ends close a seam, and which foundations meet at one.
 		class ClearanceJudgement {
 		  public:
 			ClearanceJudgement(const ConstructionWorld& world, const world::Frame& frame, const assets::ConstraintConfig& constraints)
@@ -445,6 +514,7 @@ namespace construction {
 				JudgedWall& wall = walls[index];
 				if (wall.band.empty()) {
 					wall.band = geometry::band(wall.start, wall.end, wall.halfThicknessMm);
+					findPoints(wall);
 				}
 				return wall.band;
 			}
@@ -460,8 +530,9 @@ namespace construction {
 			// close the clearance are a pocket or a slot unless the gap is walled or a corner. Walled: a wall stands in
 			// every run of open ground that short between them, as a third wall standing between two partitions that
 			// meet it from either side. A corner: they meet at the junction angle or more (two walls side by side are a
-			// slot whatever joins them), and either touch or reach each other along walls near both with neither having
-			// a free end within the clearance of the other (an end stopping short of a wall leaves a slit); an end that
+			// slot whatever joins them), and either touch or reach each other along walls that join there, beside the gap,
+			// with neither having a free end within the clearance of the other (an end stopping short of a wall leaves a
+			// slit). Joined further off, round the far side of a room, the gap is as open as any. An end that
 			// may close a seam against a neighbour's wall is the seam rule's. Measured as drawn: rounding to the
 			// millimetre moves a band face by up to the seam slack, so a gap drawn at the clearance is never refused for
 			// where its corners land.
@@ -469,7 +540,8 @@ namespace construction {
 				const JudgedWall&  one = walls[first];
 				const JudgedWall&  other = walls[second];
 				const std::int64_t measured = clearance_ - kSeamSlackMm;
-				if (!bandsCloserThan(bandOf(first), bandOf(second), measured)) {
+				const bool		   bandsNear = bandsCloserThan(bandOf(first), bandOf(second), measured);
+				if (!bandsNear && one.points.empty() && other.points.empty()) {
 					return false;
 				}
 				std::vector<std::size_t> between;
@@ -483,39 +555,46 @@ namespace construction {
 				for (const std::size_t index : between) {
 					others.push_back(grownBand(walls[index], static_cast<double>(kSeamSlackMm)));
 				}
-				if (groundBetweenIsWalled(one, other, others, measured)) {
+				if (pointReaches(first, second, between, others, measured) || pointReaches(second, first, between, others, measured)) {
+					return true;
+				}
+				if (!bandsNear || groundBetweenIsWalled(one, other, others, measured)) {
 					return false;
 				}
 				const double angle = angleBetweenDegrees(
 					one.lineDirection, other.lineDirection
 				);
-				if (tighterThanJunction(std::min(angle, 180.0 - angle), constraints_)) {
-					return true;
+				if (tighterThanJunction(std::min(angle, 180.0 - angle), constraints_) && alongside(one, other)) {
+					return !backToBack(first, second);
 				}
-				if (touching(one.band, other.band)) {
+				const Nearest nearest = nearestBetween(one.band, other.band);
+				if (std::abs(nearest.apart) <= static_cast<double>(kSeamSlackMm) || touchingPoint(first, second)) {
 					return false;
 				}
 				if (freeEndWithin(first, second, measured) || freeEndWithin(second, first, measured)) {
 					return true;
 				}
-				std::unordered_map<std::size_t, std::size_t> parent;
-				const auto									 root = [&parent](std::size_t wall) {
-					  std::size_t top = wall;
-					  while (parent.contains(top) && parent[top] != top) {
-						  top = parent[top];
-					  }
-					  return top;
-				};
-				between.push_back(first);
-				between.push_back(second);
-				for (std::size_t index = 0; index < between.size(); ++index) {
-					for (std::size_t later = index + 1; later < between.size(); ++later) {
-						if (linked(between[index], between[later])) {
-							parent[root(between[index])] = root(between[later]);
+				return !linkedBeside(nearest.at, first, second, std::move(between));
+			}
+
+			// Whether two walls stand face to face either side of a seam, each flush with it, over all they share of its
+			// length: the seam closes what the flush inset leaves between them.
+			bool backToBack(std::size_t first, std::size_t second) {
+				if (!meetAtASeam(walls[first].wall->hostFoundation, walls[second].wall->hostFoundation)) {
+					return false;
+				}
+				const std::int64_t reach =
+					walls[first].halfThicknessMm + walls[second].halfThicknessMm + 2 * snap_guides::kFlushInsetSafetyMm + kSeamSlackMm;
+				for (const auto& [ends, line] : {std::pair{&walls[first], &walls[second]}, std::pair{&walls[second], &walls[first]}}) {
+					const geometry::Vec2i64 run = line->end - line->start;
+					for (const geometry::Vec2i64& end : {ends->start, ends->end}) {
+						const bool alongside = geometry::dot(end - line->start, run).sign() > 0 && geometry::dot(end - line->end, run).sign() < 0;
+						if (alongside && !geometry::withinDistanceOfSegment(end, line->start, line->end, reach)) {
+							return false;
 						}
 					}
 				}
-				return root(first) != root(second);
+				return true;
 			}
 
 			bool meetAtASeam(FoundationId first, FoundationId second) {
@@ -538,18 +617,199 @@ namespace construction {
 				return near_[key] = withinReach(first, second, clearance_) && bandsCloserThan(bandOf(first), bandOf(second), clearance_);
 			}
 
-			bool linked(std::size_t first, std::size_t second) {
+			// Where two walls join: at a corner they share, where their bands touch, at the free end of one that closes a
+			// seam against the other, or by a short wall a merge put in. None where nothing joins them.
+			const std::optional<geometry::Vec2d>& jointOf(std::size_t first, std::size_t second) {
 				const auto key = std::minmax(first, second);
-				const auto found = linked_.find(key);
-				if (found != linked_.end()) {
+				const auto found = joints_.find(key);
+				if (found != joints_.end()) {
 					return found->second;
 				}
+				std::optional<geometry::Vec2d>& joint = joints_[key];
+				const JudgedWall&				one = walls[first];
+				const JudgedWall&				other = walls[second];
+				if (one.wall->v0 == other.wall->v0 || one.wall->v0 == other.wall->v1) {
+					joint = toDouble(one.start);
+				} else if (one.wall->v1 == other.wall->v0 || one.wall->v1 == other.wall->v1) {
+					joint = toDouble(one.end);
+				} else if (const std::optional<geometry::Vec2d> closed = closedAt(first, second)) {
+					joint = closed;
+				} else if (withinReach(first, second, kSeamSlackMm) && touching(bandOf(first), bandOf(second))) {
+					joint = nearestBetween(bandOf(first), bandOf(second)).at;
+				} else if (const std::optional<geometry::Vec2d> point = touchingPoint(first, second)) {
+					joint = point;
+				} else if (const std::optional<geometry::Vec2i64> end = endClosingAtSeam(first, second)) {
+					joint = toDouble(*end);
+				} else if (const std::optional<geometry::Vec2i64> otherEnd = endClosingAtSeam(second, first)) {
+					joint = toDouble(*otherEnd);
+				} else if (const std::optional<geometry::Vec2i64> linked = linkedByMerge(one, *other.wall)) {
+					joint = toDouble(*linked);
+				}
+				return joint;
+			}
+
+			// The end of `one` that a short wall a merge put in joins to an end of `other`.
+			std::optional<geometry::Vec2i64> linkedByMerge(const JudgedWall& one, const WallSegment& other) const {
+				for (const auto& [end, at] : {std::pair{one.wall->v0, one.start}, std::pair{one.wall->v1, one.end}}) {
+					for (const SegmentId id : world_.getVertex(end)->segments) {
+						const WallSegment& link = *world_.getSegment(id);
+						const VertexId	   far = link.v0 == end ? link.v1 : link.v0;
+						if (link.madeByMerge && (far == other.v0 || far == other.v1)) {
+							return at;
+						}
+					}
+				}
+				return std::nullopt;
+			}
+
+			// The point of a corner either wall makes that touches the other wall, or the point of a corner of its.
+			std::optional<geometry::Vec2d> touchingPoint(std::size_t first, std::size_t second) {
+				// Two flush corners either side of a point the foundations share, each inset from both its edges.
+				const double cornersApart = static_cast<double>(kSeamSlackMm + 2 * snap_guides::kFlushInsetSafetyMm);
+				for (const auto& [wall, other] : {std::pair{first, second}, std::pair{second, first}}) {
+					const geometry::Ring& band = bandOf(other);
+					bandOf(wall);
+					for (const geometry::Vec2d& point : walls[wall].points) {
+						if (apartFrom(point, band).apart <= static_cast<double>(kSeamSlackMm) ||
+							std::ranges::any_of(walls[other].points, [&](const geometry::Vec2d& corner) {
+								return geometry::length(corner - point) <= cornersApart;
+							})) {
+							return point;
+						}
+					}
+				}
+				return std::nullopt;
+			}
+
+			// Whether two walls run alongside one another, back to back across a seam.
+			bool faceEachOther(std::size_t first, std::size_t second) {
 				const JudgedWall& one = walls[first];
 				const JudgedWall& other = walls[second];
-				const bool		  sharesVertex =
-					one.wall->v0 == other.wall->v0 || one.wall->v0 == other.wall->v1 || one.wall->v1 == other.wall->v0 || one.wall->v1 == other.wall->v1;
-				return linked_[key] = sharesVertex || (withinReach(first, second, kSeamSlackMm) && touching(bandOf(first), bandOf(second))) ||
-									  endClosesAtSeamAgainst(first, second) || endClosesAtSeamAgainst(second, first);
+				const double	  angle = angleBetweenDegrees(one.lineDirection, other.lineDirection);
+				if (!tighterThanJunction(std::min(angle, 180.0 - angle), constraints_)) {
+					return false;
+				}
+				return alongside(one, other) && backToBack(first, second);
+			}
+
+			// Whether `one` passes `other` for more than the thinner's half thickness, rather than starting where it stops.
+			static bool alongside(const JudgedWall& one, const JudgedWall& other) {
+				const geometry::Vec2d run = toDouble(other.end) - toDouble(other.start);
+				const double		  length = geometry::length(run);
+				const auto			  at = [&](const geometry::Vec2i64& point) {
+					   const geometry::Vec2d offset = toDouble(point) - toDouble(other.start);
+					   return (offset.x * run.x + offset.y * run.y) / length;
+				};
+				const auto [low, high] = std::minmax(at(one.start), at(one.end));
+				const auto past = static_cast<double>(std::min(one.halfThicknessMm, other.halfThicknessMm));
+				return high > past && low < length - past;
+			}
+
+			// Whether `first` and `second` reach each other along `between`, walls near both, that join beside `gap`; or one
+			// wall joins both, and one of them there: where it ends it is as near the other as what goes on from it.
+			bool linkedBeside(const geometry::Vec2d& gap, std::size_t first, std::size_t second, std::vector<std::size_t> between) {
+				std::unordered_map<std::size_t, std::size_t> parent;
+				const auto									 root = [&parent](std::size_t wall) {
+					  std::size_t top = wall;
+					  while (parent.contains(top) && parent[top] != top) {
+						  top = parent[top];
+					  }
+					  return top;
+				};
+				const double beside = static_cast<double>(clearance_ + walls[first].halfThicknessMm + walls[second].halfThicknessMm);
+				const auto	 joinBeside = [&](std::size_t one, std::size_t other) {
+					  const std::optional<geometry::Vec2d>& joint = jointOf(one, other);
+					  return joint && geometry::length(*joint - gap) <= beside;
+				};
+				if (std::ranges::any_of(between, [&](std::size_t wall) {
+						return (joinBeside(wall, first) && jointOf(wall, second)) || (joinBeside(wall, second) && jointOf(wall, first));
+					})) {
+					return true;
+				}
+				between.push_back(first);
+				between.push_back(second);
+				for (std::size_t index = 0; index < between.size(); ++index) {
+					for (std::size_t later = index + 1; later < between.size(); ++later) {
+						if (joinBeside(between[index], between[later]) || faceEachOther(between[index], between[later])) {
+							parent[root(between[index])] = root(between[later]);
+						}
+					}
+				}
+				return root(first) == root(second);
+			}
+
+			// Whether the point of a corner `wall` makes comes that near `other` with nothing closing the ground between: a
+			// corner stands out past the ends of the walls that make it.
+			bool pointReaches(std::size_t wall, std::size_t other, const std::vector<std::size_t>& between, const std::vector<Corners>& others, std::int64_t measuredMm) {
+				const geometry::Ring& band = bandOf(other);
+				for (const geometry::Vec2d& point : walls[wall].points) {
+					const auto [nearest, apart] = apartFrom(point, band);
+					const geometry::Vec2i64 place{geometry::roundHalfUp(point.x), geometry::roundHalfUp(point.y)};
+					const bool				within = geometry::pointInPolygon(place, band) == geometry::PointInPolygon::Inside;
+					if (apart <= static_cast<double>(kSeamSlackMm) || (!within && apart >= static_cast<double>(measuredMm))) {
+						continue;
+					}
+					const bool walled = !within && std::ranges::any_of(others, [&](const Corners& third) {
+						const auto stretch = insideConvex(point, nearest, third);
+						return stretch && (stretch->second - stretch->first) * apart > 2.0 * static_cast<double>(kSeamSlackMm);
+					});
+					if (!walled && !linkedBeside(point, wall, other, between)) {
+						return true;
+					}
+				}
+				return false;
+			}
+
+			// The points of the corners `wall` makes with the walls at its ends.
+			void findPoints(JudgedWall& wall) const {
+				for (const bool atStart : {true, false}) {
+					const VertexId		   vertex = atStart ? wall.wall->v0 : wall.wall->v1;
+					const geometry::Vec2d  corner = toDouble(atStart ? wall.start : wall.end);
+					const geometry::Vec2d  run = toDouble(atStart ? wall.end : wall.start) - corner;
+					const geometry::Vec2d  way = run * (1.0 / geometry::length(run));
+					// The walls next round to the left and to the right, by the turn to each from this one.
+					double			leftTurn = 360.0;
+					double			rightTurn = 360.0;
+					geometry::Vec2d left;
+					geometry::Vec2d right;
+					double			leftHalf = 0.0;
+					double			rightHalf = 0.0;
+					for (const SegmentId id : world_.getVertex(vertex)->segments) {
+						const WallSegment* next = id != wall.wall->id ? world_.getSegment(id) : nullptr;
+						const auto		   far = next != nullptr ? vertexInFrame(frame_, world_, next->v0 == vertex ? next->v1 : next->v0) : std::nullopt;
+						if (!far || toDouble(*far) == corner) {
+							continue;
+						}
+						const geometry::Vec2d nextRun = toDouble(*far) - corner;
+						const geometry::Vec2d nextWay = nextRun * (1.0 / geometry::length(nextRun));
+						double				  turn = std::atan2(cross(way, nextWay), way.x * nextWay.x + way.y * nextWay.y) * 180.0 / std::numbers::pi;
+						turn += turn <= 0.0 ? 360.0 : 0.0;
+						if (turn < leftTurn) {
+							leftTurn = turn;
+							left = nextWay;
+							leftHalf = static_cast<double>(construction::halfThicknessMm(*next));
+						}
+						if (360.0 - turn < rightTurn) {
+							rightTurn = 360.0 - turn;
+							right = nextWay;
+							rightHalf = static_cast<double>(construction::halfThicknessMm(*next));
+						}
+					}
+					if (leftHalf == 0.0) {
+						continue;
+					}
+					const double half = static_cast<double>(wall.halfThicknessMm);
+					const auto	 mirrored = [](const geometry::Vec2d& turned) { return geometry::Vec2d{turned.x, -turned.y}; };
+					const double onLeft = cornerReach(way, half, left, leftHalf);
+					const double onRight = cornerReach(mirrored(way), half, mirrored(right), rightHalf);
+					// On the left of the way out of this end, and on the right.
+					for (const auto& [side, reach] : {std::pair{1.0, onLeft}, std::pair{-1.0, onRight}}) {
+						if (reach <= 0.0) {
+							continue;
+						}
+						wall.points.push_back({corner.x - side * way.y * half - way.x * reach, corner.y + side * way.x * half - way.y * reach});
+					}
+				}
 			}
 
 			// Whether a free end of `wall` is a wall end at `end`, coming from `from`, that may close a seam against
@@ -566,9 +826,41 @@ namespace construction {
 					   bandsCloserThan(endCap(end, from, one.halfThicknessMm), bandOf(partner), clearance_);
 			}
 
-			bool endClosesAtSeamAgainst(std::size_t wall, std::size_t partner) {
+			const std::vector<SeamClosure>& closures() {
+				if (!closures_) {
+					closures_ = seamClosures(world_, piecesInReach(world_, frame_), SeamWalls::Every);
+				}
+				return *closures_;
+			}
+
+			// Where a seam closure joins the two, whichever of the walls at either of its ends they are.
+			std::optional<geometry::Vec2d> closedAt(std::size_t first, std::size_t second) {
+				if (!meetAtASeam(walls[first].wall->hostFoundation, walls[second].wall->hostFoundation)) {
+					return std::nullopt;
+				}
+				const auto isAt = [](const WallSegment& wall, SegmentId id, VertexId end) {
+					return wall.id == id || (end != kInvalidVertex && (wall.v0 == end || wall.v1 == end));
+				};
+				for (const SeamClosure& closure : closures()) {
+					for (const auto& [one, other] : {std::pair{walls[first].wall, walls[second].wall}, std::pair{walls[second].wall, walls[first].wall}}) {
+						if (closure.shape != SeamClosureShape::BackToBack && !closure.links.empty() && isAt(*one, closure.wall, closure.end) &&
+							isAt(*other, closure.partner, closure.partnerEnd)) {
+							return toDouble(closure.links.front().from);
+						}
+					}
+				}
+				return std::nullopt;
+			}
+
+			std::optional<geometry::Vec2i64> endClosingAtSeam(std::size_t wall, std::size_t partner) {
 				const JudgedWall& one = walls[wall];
-				return (one.startFree && closesAtSeam(wall, true, partner)) || (one.endFree && closesAtSeam(wall, false, partner));
+				if (one.startFree && closesAtSeam(wall, true, partner)) {
+					return one.start;
+				}
+				if (one.endFree && closesAtSeam(wall, false, partner)) {
+					return one.end;
+				}
+				return std::nullopt;
 			}
 
 			// Whether the free end of `wall` at its start, or at its end, may close a seam against any wall near it.
@@ -578,8 +870,11 @@ namespace construction {
 				if (found != endsClosing_.end()) {
 					return found->second;
 				}
-				const auto partners = withinReachOf(wall, clearance_);
-				return endsClosing_[key] = std::ranges::any_of(partners, [&](std::size_t partner) { return closesAtSeam(wall, atStart, partner); });
+				const auto	   partners = withinReachOf(wall, clearance_);
+				const VertexId end = atStart ? walls[wall].wall->v0 : walls[wall].wall->v1;
+				return endsClosing_[key] =
+						   std::ranges::any_of(partners, [&](std::size_t partner) { return closesAtSeam(wall, atStart, partner); }) ||
+						   std::ranges::any_of(closures(), [&](const SeamClosure& closure) { return closure.end == end || closure.partnerEnd == end; });
 			}
 
 			// Whether a free end of `wall` has its cap within `measuredMm` of the band of `other` without closing a seam.
@@ -616,9 +911,10 @@ namespace construction {
 			std::uint32_t										 stamp_ = 0;
 			std::int64_t										 thickestHalfMm_ = 0;
 			std::map<std::pair<std::size_t, std::size_t>, bool>	 near_;
-			std::map<std::pair<std::size_t, std::size_t>, bool>	 linked_;
+			std::map<std::pair<std::size_t, std::size_t>, std::optional<geometry::Vec2d>> joints_;
 			std::map<std::pair<std::size_t, bool>, bool>		 endsClosing_;
 			std::map<std::pair<FoundationId, FoundationId>, bool> seams_;
+			std::optional<std::vector<SeamClosure>>				  closures_;
 		};
 
 		std::optional<geometry::Ring> bandOf(const ConstructionWorld& world, const world::Frame& frame, const WallSegment& wall) {
@@ -660,7 +956,7 @@ namespace construction {
 		// (snapped edge-to-edge) or keep at least `clearanceMm` apart; anything in
 		// between is a sliver no colonist can path through. Their boundaries don't
 		// cross (interiors are disjoint), so each gap narrows to a vertex of one
-		// ring and is probed there, vertex-to-edge, both ways.
+		// ring and is probed there, vertex-to-edge, both ways. Where they part from a touch is wedgeBetween's.
 		bool foundationsTooClose(const geometry::Ring& a, const geometry::Ring& b, std::int64_t clearanceMm) {
 			// Judged per vertex, so touching in one place never excuses a sliver in
 			// another: a vertex closer than clearance to the other ring is a violation
@@ -681,6 +977,51 @@ namespace construction {
 				return false;
 			};
 			return sliverFrom(a, b) || sliverFrom(b, a);
+		}
+
+		// The angle of the narrowest wedge of open ground between two foundations that touch, where their outlines part,
+		// in degrees; nullopt where none is tighter than `leastDegrees`. Whether the two will be one makes no difference
+		// to who can stand in it.
+		std::optional<double> wedgeBetween(const geometry::Ring& first, const geometry::Ring& second, double leastDegrees) {
+			// The edges leaving `point` on `ring`, each to the corner it ends at.
+			const auto leaving = [](const geometry::Vec2i64& point, const geometry::Ring& ring) {
+				std::vector<geometry::Vec2i64> ends;
+				for (std::size_t edge = 0; edge < ring.size(); ++edge) {
+					const geometry::Vec2i64& start = ring[edge];
+					const geometry::Vec2i64& end = ring[(edge + 1) % ring.size()];
+					if (geometry::withinDistanceOfSegment(point, start, end, kFoundationTouchToleranceMm)) {
+						for (const geometry::Vec2i64& far : {start, end}) {
+							if (geometry::dot(far - point, far - point) > geometry::Int128::product(kFoundationTouchToleranceMm, kFoundationTouchToleranceMm)) {
+								ends.push_back(far);
+							}
+						}
+					}
+				}
+				return ends;
+			};
+			std::optional<double> narrowest;
+			for (const auto& [points, other] : {std::pair{&first, &second}, std::pair{&second, &first}}) {
+				for (const geometry::Vec2i64& point : *points) {
+					const std::vector<geometry::Vec2i64> across = leaving(point, *other);
+					if (across.empty()) {
+						continue;
+					}
+					for (const geometry::Vec2i64& own : leaving(point, *points)) {
+						for (const geometry::Vec2i64& theirs : across) {
+							// The two run on together where the shorter ends on the other.
+							if (geometry::withinDistanceOfSegment(own, point, theirs, kFoundationTouchToleranceMm) ||
+								geometry::withinDistanceOfSegment(theirs, point, own, kFoundationTouchToleranceMm)) {
+								continue;
+							}
+							const double angle = angleBetweenDegrees(own - point, theirs - point);
+							if (angle < std::min(leastDegrees, narrowest.value_or(leastDegrees))) {
+								narrowest = angle;
+							}
+						}
+					}
+				}
+			}
+			return narrowest;
 		}
 
 		// A stretch of an edge, in millimetres along it from its start (a point when the two are equal).
@@ -1288,6 +1629,9 @@ namespace construction {
 			if (foundationsTooClose(ring, *otherRing, c.pathingClearanceMm)) {
 				return {ValidationCode::TooCloseToFoundation, 0, 0, 0.0};
 			}
+			if (const auto wedge = wedgeBetween(ring, *otherRing, static_cast<double>(c.minCornerAngleDegrees))) {
+				return {ValidationCode::JoinedAngleTooSharp, 0, 0, *wedge};
+			}
 		}
 		return checkClearOfRemovals(ring, ignore);
 	}
@@ -1810,6 +2154,14 @@ namespace construction {
 	}
 
 	ClearanceVerdict ConstructionValidator::checkWallClearance(const ConstructionWorld& after, const std::vector<AddedWall>& added) const {
+		return clearanceOf(after, added, /*acrossSeams=*/false);
+	}
+
+	ClearanceVerdict ConstructionValidator::checkClearanceAcrossSeams(const ConstructionWorld& after, const std::vector<AddedWall>& added) const {
+		return clearanceOf(after, added, /*acrossSeams=*/true);
+	}
+
+	ClearanceVerdict ConstructionValidator::clearanceOf(const ConstructionWorld& after, const std::vector<AddedWall>& added, bool acrossSeams) const {
 		const std::int64_t clearance = constraints_->minParallelClearanceMm;
 		const auto&		   registry = assets::ConstructionRegistry::Get();
 		ClearanceJudgement judgement(after, frame_, *constraints_);
@@ -1893,7 +2245,8 @@ namespace construction {
 				const WallSegment& one = *walls[first].wall;
 				const WallSegment& other = *walls[second].wall;
 				const bool		   joined = joinedAlongItsLine(one, other) || joinedAlongItsLine(other, one);
-				if ((walls[second].added && second < first) || joined || judgement.meetAtASeam(one.hostFoundation, other.hostFoundation)) {
+				if ((walls[second].added && second < first) || joined ||
+					judgement.meetAtASeam(one.hostFoundation, other.hostFoundation) != acrossSeams) {
 					continue;
 				}
 				if (judgement.gap(first, second)) {
@@ -1982,6 +2335,15 @@ namespace construction {
 			return false;
 		};
 		SeamVerdict verdict;
+		// Two walls with a slot between them across the seam are as near as two on one foundation, whatever joins them at
+		// its end.
+		for (const auto& pair : checkClearanceAcrossSeams(after, added).gaps) {
+			if (!unclosedBefore(pair) && !stillOpen(pair)) {
+				verdict.result = {ValidationCode::WallClearanceTooSmall, 0, 0, 0.0};
+				verdict.walls.push_back(pair.first);
+				verdict.walls.push_back(pair.second);
+			}
+		}
 		for (const auto& pair : seamsAfter.unclosed) {
 			if (!unclosedBefore(pair) && !stillOpen(pair)) {
 				verdict.result = {ValidationCode::MissesNeighboursWall, 0, 0, 0.0};
@@ -2023,6 +2385,17 @@ namespace construction {
 					verdict.walls.push_back(closure.wall);
 					verdict.walls.push_back(closure.partner);
 				}
+			}
+		}
+		if (verdict.ok()) {
+			std::vector<FoundationId> hosts;
+			for (const AddedWall& wall : added) {
+				if (std::ranges::find(hosts, wall.host) == hosts.end()) {
+					hosts.push_back(wall.host);
+				}
+			}
+			if (!after.joinsWhole(hosts) && world_->joinsWhole(hosts)) {
+				verdict.result = {ValidationCode::MissesNeighboursWall, 0, 0, 0.0};
 			}
 		}
 		return verdict;
@@ -2173,6 +2546,29 @@ namespace construction {
 					return {ValidationCode::WallEndsOnOpening, 0, 0, room};
 				}
 			}
+		}
+		return {};
+	}
+
+	ValidationResult ConstructionValidator::validateNewOpening(
+		SegmentId		   segment,
+		float			   t,
+		const std::string& type,
+		const std::string& material,
+		const std::string& thicknessPreset
+	) const {
+		const ValidationResult verdict = validateOpening(segment, t, type, material, thicknessPreset);
+		if (!verdict.ok()) {
+			return verdict;
+		}
+		const std::vector<FoundationId> host{world_->getSegment(segment)->hostFoundation};
+		if (world_->partnersTouching(host).size() < 2) {
+			return {};
+		}
+		ConstructionWorld after = *world_;
+		after.addOpening(segment, t, type, material, thicknessPreset);
+		if (!after.joinsWhole(host) && world_->joinsWhole(host)) {
+			return {ValidationCode::OpeningOntoWall, 0, 0, 0.0};
 		}
 		return {};
 	}

@@ -196,6 +196,8 @@ namespace construction {
 		// A merge of two floors joined walls here (mergeTouching): two that run straight on from one another are one wall as
 		// soon as both are built.
 		bool madeByMerge = false;
+		// The corner of its foundation that walls here stood flush at before a merge changed it: a pinch closed there stays so.
+		std::optional<world::WorldPoint> formerCorner;
 	};
 
 	// A wall span between two vertices. `material` and `thicknessPreset` are
@@ -315,6 +317,8 @@ namespace construction {
 		std::vector<SegmentId>						 links;
 		std::vector<SegmentId>						 finished;		// short planned pieces that stand now, between two walls that do
 		std::vector<std::pair<SegmentId, SegmentId>> replacedWalls; // each gone, with the one standing at its middle now
+		// Floors that touch and stay two, since something on them would be lost (MergeCheck.h). The tools place none such.
+		std::vector<std::pair<FoundationId, FoundationId>> keptApart;
 
 		[[nodiscard]] bool empty() const { return floors.empty() && replacedWalls.empty() && finished.empty(); }
 	};
@@ -395,6 +399,13 @@ namespace construction {
 		// with a change pending on it (an extension, a removal, a demolition order) waits until that is over. Call it when
 		// the version has moved; the version moves again only when something changed.
 		Merged mergeTouching(const SiteStates& sites);
+
+		// Whether the floors `about`, and those that touch them, become one with all their walls once every one of them is
+		// built: what a drawing is held to before it is placed.
+		[[nodiscard]] bool joinsWhole(const std::vector<FoundationId>& about) const;
+
+		// `about` and the floors that touch any of them.
+		[[nodiscard]] std::set<FoundationId> partnersTouching(const std::vector<FoundationId>& about) const;
 
 		// `ring` with a gap or an overlap of at most kFloorGapClosedMm between it and a floor beside it closed, its corners
 		// moved onto that floor's outline, in `frame`'s millimetres. Two floors can be turned from each other by a hair, and

@@ -1032,9 +1032,9 @@ TEST_F(DrawingSeamRoomTest, APartitionToTheSeamIsTakenAtEveryHeightAcrossTheDivi
 }
 
 // A chain whose first wall converges on the seam below the junction angle, ending on the inset line, and whose second runs
-// along the seam back to back with the neighbour's wall, is judged whole: taken drawn either way round, both walls
-// stand, and no gap is left open across the seam.
-TEST_F(DrawingSeamRoomTest, AChainConvergingOnTheSeamIsTakenDrawnEitherWayRound) {
+// along the seam back to back with the neighbour's wall: once the two are one foundation the first would meet the wall
+// left there in a corner too tight, so it is refused drawn either way round.
+TEST_F(DrawingSeamRoomTest, AChainConvergingOnTheSeamIsRefusedDrawnEitherWayRound) {
 	const glm::vec2 away{-1.0F, -1.898F};
 	const glm::vec2 onTheSeam{-0.102F, 0.0F};
 	const glm::vec2 alongTheSeam{-0.102F, 1.898F};
@@ -1049,8 +1049,9 @@ TEST_F(DrawingSeamRoomTest, AChainConvergingOnTheSeamIsTakenDrawnEitherWayRound)
 		const std::size_t			   before = drawing->world().segments().size();
 		const std::vector<std::string> refused =
 			fromTheFarEnd ? chain({alongTheSeam, onTheSeam, away}) : chain({away, onTheSeam, alongTheSeam});
-		EXPECT_TRUE(refused.empty()) << refused.front();
-		EXPECT_EQ(drawing->world().segments().size(), before + 2U);
+		ASSERT_FALSE(refused.empty());
+		EXPECT_EQ(refused.front(), "Invalid point: " + construction::validationReason(construction::ValidationCode::WallClearanceTooSmall));
+		EXPECT_LE(drawing->world().segments().size(), before + 1U);
 		EXPECT_TRUE(
 			construction::seamState(
 				drawing->world(), construction::piecesInReach(drawing->world(), landingFrame()), construction::SeamWalls::Every, assets::ConstructionRegistry::Get().constraints().minParallelClearanceMm

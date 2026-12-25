@@ -650,19 +650,29 @@ namespace construction {
 			};
 		}
 
-		// The end of a wall on `host` standing flush at the corner `index` of its outline, the first in the world's order
-		// when several do, if one does.
-		std::optional<VertexId> endAtCorner(const SeamScene& scene, FoundationId host, const geometry::Ring& ring, std::size_t index) {
+		// The ends of walls on `host` standing flush at the corner `index` of its outline: the first in the world's order,
+		// and those that did before a merge changed the corner.
+		std::vector<VertexId> endsAtCorner(const SeamScene& scene, FoundationId host, const geometry::Ring& ring, std::size_t index) {
+			std::vector<VertexId> ends;
 			for (const std::size_t wallIndex : scene.wallsOnFoundation(host)) {
 				const StandingWall& wall = scene.walls[wallIndex];
 				const Vec2i64		flush = outerFaceFlushCorner(ring, index, wall.half);
 				for (const auto& [vertex, point] : {std::pair{wall.startVertex, wall.start}, std::pair{wall.endVertex, wall.end}}) {
-					if (withinDistance(point, flush, kSeamSlackMm)) {
-						return vertex;
+					if (ends.empty() && withinDistance(point, flush, kSeamSlackMm)) {
+						ends.push_back(vertex);
 					}
 				}
 			}
-			return std::nullopt;
+			for (const std::size_t wallIndex : scene.wallsOnFoundation(host)) {
+				for (const VertexId id : {scene.walls[wallIndex].startVertex, scene.walls[wallIndex].endVertex}) {
+					const Vertex& vertex = *scene.world->getVertex(id);
+					if (vertex.formerCorner && std::ranges::find(ends, id) == ends.end() &&
+						withinDistance(scene.world->structureFrame(vertex.structure).millimeters(*vertex.formerCorner), ring[index], kFoundationTouchToleranceMm)) {
+						ends.push_back(id);
+					}
+				}
+			}
+			return ends;
 		}
 
 		// Where two wall ends flush with the line their foundations share, one either side of it, stand slantwise across it
@@ -766,21 +776,13 @@ namespace construction {
 					if (!withinDistance(ring[index], other[otherIndex], kFoundationTouchToleranceMm)) {
 						continue;
 					}
-					const std::optional<VertexId> mine = endAtCorner(scene, host, ring, index);
-					const std::optional<VertexId> theirs = endAtCorner(scene, neighbour, other, otherIndex);
-					if (mine && theirs) {
-						close(ring[index], *mine, *theirs);
+					for (const VertexId mine : endsAtCorner(scene, host, ring, index)) {
+						for (const VertexId theirs : endsAtCorner(scene, neighbour, other, otherIndex)) {
+							close(ring[index], mine, theirs);
+						}
 					}
 				}
 			}
-			const auto atCornerOf = [](const geometry::Ring& outline, const Vec2i64& point, std::int64_t half) {
-				for (std::size_t index = 0; index < outline.size(); ++index) {
-					if (withinDistance(point, outerFaceFlushCorner(outline, index, half), kSeamSlackMm)) {
-						return true;
-					}
-				}
-				return false;
-			};
 			for (const std::size_t first : scene.wallsOnFoundation(host)) {
 				const StandingWall& wall = scene.walls[first];
 				for (const std::size_t second : scene.wallsOnFoundation(neighbour)) {
@@ -794,7 +796,7 @@ namespace construction {
 							if (!withinDistance(mineAt, theirsAt, 3 * (wall.half + partner.half + 2 * kSafetyMm))) {
 								continue;
 							}
-							const bool atCorner = atCornerOf(ring, mineAt, wall.half) || atCornerOf(other, theirsAt, partner.half);
+							const bool atCorner = cornerFlushAt(ring, mineAt, wall.half) || cornerFlushAt(other, theirsAt, partner.half);
 							if (const auto pinch = pinchBetween(mineAt, wall.half, ring, theirsAt, partner.half, other, atCorner)) {
 								close(*pinch, mine, theirs);
 							}
@@ -1100,6 +1102,15 @@ namespace construction {
 		}
 		std::ranges::sort(state.unclosed);
 		return state;
+	}
+
+	std::optional<std::size_t> cornerFlushAt(const geometry::Ring& outline, const geometry::Vec2i64& end, std::int64_t halfThicknessMm) {
+		for (std::size_t index = 0; index < outline.size(); ++index) {
+			if (withinDistance(end, outerFaceFlushCorner(outline, index, halfThicknessMm), kSeamSlackMm)) {
+				return index;
+			}
+		}
+		return std::nullopt;
 	}
 
 	std::optional<std::pair<double, double>>

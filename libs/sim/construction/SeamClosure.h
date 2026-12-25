@@ -145,6 +145,10 @@ namespace construction {
 	};
 	[[nodiscard]] SeamState seamState(const ConstructionWorld& world, const StructureGroup& structure, SeamWalls walls, std::int64_t clearanceMm);
 
+	// The corner of `outline` that a wall end at `end`, of a wall `halfThicknessMm` thick either side, stands flush at.
+	[[nodiscard]] std::optional<std::size_t>
+	cornerFlushAt(const geometry::Ring& outline, const geometry::Vec2i64& end, std::int64_t halfThicknessMm);
+
 	// The stretch of `wall`'s centre line, in millimetres from its v0, that `closure`'s fill lies beside: the fill's
 	// projection onto it, clipped to the wall. A closure end to end is the wall's when it closes on a corner the wall
 	// meets at, and one corner to corner is every wall's at either of its ends. nullopt when the closure is not one of

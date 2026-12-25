@@ -6,6 +6,7 @@
 #include "ConstructionWorld.h"
 
 #include "FloorShape.h"
+#include "MergeCheck.h"
 #include "OpeningGeometry.h"
 #include "SeamClosure.h"
 #include "SnapGuidesDetail.h"
@@ -277,7 +278,7 @@ namespace construction {
 						}
 						const Vec2i64& pivot = edge.off(from) <= edge.off(to) ? from : to;
 						if (beside <= longest || (off > static_cast<double>(kFloorGapClosedMm) && !turns) ||
-							!geometry::withinDistanceOfSegment(pivot, start, end, kFoundationTouchToleranceMm)) {
+							!geometry::withinDistanceOfSegment(pivot, start, end, kFloorGapClosedMm)) {
 							continue;
 						}
 						longest = beside;
@@ -289,8 +290,9 @@ namespace construction {
 			return best;
 		}
 
-		// `ring` so turned, each side then slid by at most kFloorGapClosedMm to meet a neighbour's corner or edge that near
-		// it. A side near more than one takes the nearest, so one that already meets a neighbour stays.
+		// `ring` so turned, each side then slid to meet a neighbour's corner or edge at most kFloorGapClosedMm from it, or
+		// from where one of its corners was drawn: turned about the corner by one neighbour, the far side leaves the other the
+		// pointer had it on. A side near more than one takes the nearest, so one that already meets a neighbour stays.
 		geometry::Ring slidOnto(const geometry::Ring& ring, const RectangleTurn& turn, const std::vector<geometry::Ring>& neighbours) {
 			constexpr auto kReach = static_cast<double>(kFloorGapClosedMm);
 			const Vec2d	   drawnWay = Line(ring[0], ring[1]).way;
@@ -307,19 +309,24 @@ namespace construction {
 			}
 			struct Side {
 				double				  at;
-				std::optional<double> slide;
+				std::array<double, 2> drawn; // where its corners were drawn
+				std::optional<double> met;
+				double				  off = kReach;
 				void				  meet(double place) {
-					 const double by = place - at;
-					 if (std::abs(by) <= kReach && (!slide || std::abs(by) < std::abs(*slide))) {
-						 slide = by;
+					 const double by = std::min({std::abs(place - at), std::abs(place - drawn[0]), std::abs(place - drawn[1])});
+					 if (by < off || (by == off && !met)) {
+						 met = place;
+						 off = by;
 					 }
 				}
-				[[nodiscard]] double placed() const { return at + slide.value_or(0.0); }
+				[[nodiscard]] double placed() const { return met.value_or(at); }
 			};
-			Side west{low.x, {}};
-			Side east{high.x, {}};
-			Side south{low.y, {}};
-			Side north{high.y, {}};
+			std::array<Vec2d, 4> drawn;
+			std::ranges::transform(ring, drawn.begin(), [&](const Vec2i64& corner) { return read(corner, turn.way); });
+			Side west{low.x, {drawn[0].x, drawn[3].x}, {}};
+			Side east{high.x, {drawn[1].x, drawn[2].x}, {}};
+			Side south{low.y, {drawn[0].y, drawn[1].y}, {}};
+			Side north{high.y, {drawn[2].y, drawn[3].y}, {}};
 			for (const geometry::Ring& other : neighbours) {
 				std::vector<Vec2d> points;
 				for (const Vec2i64& point : other) {
@@ -369,6 +376,48 @@ namespace construction {
 			return placed;
 		}
 
+		// `ring`, a rectangle, with each side that a neighbour's edge leaves by no more than kFloorGapClosedMm laid in that
+		// edge's line: between two that face a hair apart, no rectangle meets both.
+		geometry::Ring laidAlong(const geometry::Ring& ring, const std::vector<geometry::Ring>& neighbours) {
+			constexpr auto kReach = static_cast<double>(kFloorGapClosedMm);
+			constexpr auto kTouch = static_cast<double>(kFoundationTouchToleranceMm);
+			std::vector<Line> sides;
+			bool			  laid = false;
+			for (std::size_t index = 0; index < ring.size(); ++index) {
+				const Vec2i64& from = ring[index];
+				const Vec2i64& to = ring[(index + 1) % ring.size()];
+				const Line	   side(from, to);
+				const double   length = distanceBetween(from, to);
+				Line		   along = side;
+				double		   longest = kReach;
+				for (const geometry::Ring& other : neighbours) {
+					for (std::size_t edge = 0; edge < other.size(); ++edge) {
+						const Vec2i64& start = other[edge];
+						const Vec2i64& end = other[(edge + 1) % other.size()];
+						const auto [low, high] = std::minmax(side.along(start), side.along(end));
+						const double beside = std::min(high, length) - std::max(low, 0.0);
+						const Line	 line(end, start);
+						const double off = std::max(line.off(from), line.off(to));
+						if (dotOf(line.way, side.way) > 0.0 && beside > longest && off <= kReach) {
+							longest = beside;
+							along = off > kTouch ? line : side;
+						}
+					}
+				}
+				laid = laid || !(along.origin == side.origin);
+				sides.push_back(along);
+			}
+			if (!laid) {
+				return ring;
+			}
+			geometry::Ring placed;
+			for (std::size_t index = 0; index < sides.size(); ++index) {
+				const Line& before = sides[(index + sides.size() - 1) % sides.size()];
+				placed.push_back(before.at(*before.crossing(sides[index])));
+			}
+			return placed;
+		}
+
 	} // namespace
 
 	bool sharesGround(const geometry::Ring& ring, const geometry::Ring& other) {
@@ -400,23 +449,44 @@ namespace construction {
 			  replaced(replaced),
 			  joining(joining) {}
 
-		// Makes every closure between a wall on `into` and one on `from` real.
+		// Makes every closure between a wall on `into` and one on `from` real, each between two walls as they stand now once.
 		void join(FoundationId into, FoundationId from) {
 			const StructureId structure = world.find(into)->structure;
+			// By the walls and ends there are now, all that a join puts in being one: each has a new id, and so would never be
+			// done with.
+			const VertexId	firstNewEnd = world.nextVertexId_;
+			const SegmentId firstNewWall = world.nextSegmentId_;
 			std::set<std::tuple<SegmentId, SegmentId, VertexId>> done;
-			// Each round takes at least a free end or a stretch of wall away, or marks its pair done.
+			const auto keyOf = [this, firstNewEnd, firstNewWall](const SeamClosure& closure) {
+				const auto wallOf = [this, firstNewWall](SegmentId id) {
+					const SegmentId before = wallBefore(id);
+					return before < firstNewWall ? before : kInvalidSegment;
+				};
+				return std::tuple(wallOf(closure.wall), wallOf(closure.partner), closure.end < firstNewEnd ? closure.end : kInvalidVertex);
+			};
+			const auto between = [this, into, from](const SeamClosure& closure) {
+				const WallSegment* wall = world.getSegment(closure.wall);
+				const WallSegment* partner = world.getSegment(closure.partner);
+				return wall != nullptr && partner != nullptr && wall->hostFoundation != partner->hostFoundation &&
+					   (wall->hostFoundation == into || wall->hostFoundation == from) &&
+					   (partner->hostFoundation == into || partner->hostFoundation == from);
+			};
+			// Walls side by side first, so that no end is joined to a wall about to go, and all that are so now: joining one
+			// pair turns the walls that meet it, by enough that another pair would no longer be seen to be.
+			for (const SeamClosure& closure : seamClosures(world, *world.structureOfFoundation(into), SeamWalls::Every)) {
+				if (closure.shape == SeamClosureShape::BackToBack && between(closure)) {
+					done.insert(keyOf(closure));
+					makeOneOf(closure.wall, closure.partner, into);
+					world.piecesChanged();
+				}
+			}
 			while (true) {
-				const StructureGroup* group = world.structureOfFoundation(into);
-				const std::vector<SeamClosure> closures = seamClosures(world, *group, SeamWalls::Every);
-				const SeamClosure*	 next = nullptr;
+				const std::vector<SeamClosure> closures = seamClosures(world, *world.structureOfFoundation(into), SeamWalls::Every);
+				const SeamClosure*			   next = nullptr;
 				for (const SeamClosure& closure : closures) {
-					const FoundationId host = world.getSegment(closure.wall)->hostFoundation;
-					const FoundationId partnerHost = world.getSegment(closure.partner)->hostFoundation;
-					const bool		   between = (host == into && partnerHost == from) || (host == from && partnerHost == into);
-					if (!between || done.contains({closure.wall, closure.partner, closure.end})) {
+					if (!between(closure) || done.contains(keyOf(closure))) {
 						continue;
 					}
-					// Walls side by side first, so that no end is joined to a wall about to go.
 					if (next == nullptr || (closure.shape == SeamClosureShape::BackToBack && next->shape != SeamClosureShape::BackToBack)) {
 						next = &closure;
 					}
@@ -424,7 +494,7 @@ namespace construction {
 				if (next == nullptr) {
 					return;
 				}
-				done.insert({next->wall, next->partner, next->end});
+				done.insert(keyOf(*next));
 				switch (next->shape) {
 					case SeamClosureShape::BackToBack:
 						makeOneOf(next->wall, next->partner, into);
@@ -477,7 +547,7 @@ namespace construction {
 				return;
 			}
 			outline = world.find(world.getSegment(wall)->hostFoundation)->ringMillimeters;
-			if (distanceBetween(positionOf(partnerEnd), partnerAt) <= room) {
+			if (distanceBetween(positionOf(partnerEnd), partnerAt) <= 2.0 * room) {
 				link(end, partnerEnd);
 			} else if (world.segmentsOfVertex(end).size() == 1) {
 				runOnto(end, run(partner));
@@ -637,8 +707,19 @@ namespace construction {
 			std::vector<SegmentId> pieces;
 			const Vec2i64		   middle = middleOf(wall);
 			const VertexId		   vertex = world.splitSegmentAt(wall, at, pieces);
+			for (const SegmentId piece : pieces) {
+				pieceOf[piece] = wall;
+			}
 			replaced[wall] = {middle, std::move(pieces)};
 			return vertex;
+		}
+
+		// The wall that the joining has split `piece` off, or `piece` itself.
+		[[nodiscard]] SegmentId wallBefore(SegmentId piece) const {
+			for (auto of = pieceOf.find(piece); of != pieceOf.end(); of = pieceOf.find(piece)) {
+				piece = of->second;
+			}
+			return piece;
 		}
 
 		// The entity a wall's materials are held by, and how much of what it holds is this wall's: all of it, or its length's
@@ -737,7 +818,10 @@ namespace construction {
 			const auto			   isLink = [this](SegmentId id) { return world.getSegment(id)->madeByMerge; };
 			if (!std::ranges::all_of(walls, [&](SegmentId id) {
 					const WallSegment& wall = *world.getSegment(id);
-					return otherEnd(wall, from) == target || runsTo(wall, from, positionOf(target)) || isLink(id);
+					const Vec2i64&	   far = positionOf(otherEnd(wall, from));
+					const Vec2i64&	   to = positionOf(target);
+					return otherEnd(wall, from) == target || isLink(id) ||
+						   (runsTo(wall, from, to) && (staysOnFloor(wall, far, to) || !staysOnFloor(wall, far, positionOf(from))));
 				})) {
 				link(from, target);
 				return;
@@ -798,7 +882,8 @@ namespace construction {
 		}
 
 		// The lone wall ending at `end` takes the corner. Where the outline turns outward at the old line, a wall drawn to
-		// the corner would reach over the edge, so the corner moves to where the wall's own line meets one of its walls.
+		// the corner would reach over the edge, so the corner moves to where the wall's own line meets one of its walls,
+		// or a short wall joins the two where the corner's other walls can't follow.
 		void fuseOntoCorner(VertexId end, VertexId corner, StructureId structure) {
 			const std::vector<SegmentId> walls = world.segmentsOfVertex(end);
 			if (walls.size() == 1 && !world.getSegment(walls.front())->madeByMerge) {
@@ -825,7 +910,10 @@ namespace construction {
 							fuse(corner, place);
 							corner = place;
 						} else {
-							corner = vertexOn(*moved, structure);
+							const VertexId place = vertexOn(*moved, structure);
+							fuse(end, place);
+							link(corner, place);
+							return;
 						}
 					}
 				}
@@ -833,23 +921,28 @@ namespace construction {
 			fuse(end, corner);
 		}
 
+		// Half the thickness of the thickest wall at `vertex`.
+		[[nodiscard]] std::int64_t halfAt(VertexId vertex) const {
+			std::int64_t half = 0;
+			for (const SegmentId id : world.getVertex(vertex)->segments) {
+				half = std::max(half, halfThicknessMm(*world.getSegment(id)));
+			}
+			return half;
+		}
+
 		// The walls ending at `end` run on to the walls of `run` and join them there: a wall alone straight on, to where it
-		// meets them, and more than one square across. An end that comes within a join's room of a corner of the run takes
-		// the corner.
+		// meets them, and more than one, or one so nearly along them that it would meet them far off, square across. An end
+		// that comes within a join's room of a corner of the run takes the corner.
 		void runOnto(VertexId end, const Run& run) {
 			const std::vector<SegmentId> walls = world.segmentsOfVertex(end);
 			const Vec2i64				 from = positionOf(end);
 			double						 distance = run.line.along(from);
-			const auto					 halfAt = [this](VertexId vertex) {
-				std::int64_t half = 0;
-				for (const SegmentId id : world.getVertex(vertex)->segments) {
-					half = std::max(half, halfThicknessMm(*world.getSegment(id)));
-				}
-				return half;
-			};
 			if (walls.size() == 1 && !world.getSegment(walls.front())->madeByMerge) {
 				const Vec2i64 far = positionOf(otherEnd(*world.getSegment(walls.front()), end));
-				distance = run.line.crossing(far, from).value_or(distance);
+				const double  straightOn = run.line.crossing(far, from).value_or(distance);
+				if (std::abs(straightOn - distance) <= 2.0 * joinRoom(halfAt(end), run.half)) {
+					distance = straightOn;
+				}
 			}
 			distance = std::clamp(distance, run.low(), run.high());
 			const auto nearest = std::ranges::min_element(run.vertices, {}, [distance](const auto& vertex) { return std::abs(vertex.first - distance); });
@@ -900,13 +993,23 @@ namespace construction {
 			fuse(second, corner);
 		}
 
-		// Joins `from` and `to` by a short wall like one at `from`, or by two round a corner of the outline that turns inward
+		// Joins `from` and `to` by a short wall like the thinnest at either, or by two round a corner of the outline that turns inward
 		// between them, flush with it as a wall drawn round it is.
 		void link(VertexId from, VertexId to) {
-			if (joinedWithin(from, to, 2.0 * distanceBetween(positionOf(from), positionOf(to)))) {
+			const double apart = distanceBetween(positionOf(from), positionOf(to));
+			if (joinedWithin(from, to, 2.0 * apart)) {
 				return;
 			}
-			WallSegment like = *world.getSegment(world.getVertex(from)->segments.front());
+			const WallSegment* thinnest = nullptr;
+			for (const VertexId end : {from, to}) {
+				for (const SegmentId id : world.getVertex(end)->segments) {
+					const WallSegment* wall = world.getSegment(id);
+					if (thinnest == nullptr || halfThicknessMm(*wall) < halfThicknessMm(*thinnest)) {
+						thinnest = wall;
+					}
+				}
+			}
+			WallSegment like = *thinnest;
 			like.state = FoundationState::Blueprint;
 			const Vec2i64	   fromAt = positionOf(from);
 			const Vec2i64	   toAt = positionOf(to);
@@ -915,16 +1018,20 @@ namespace construction {
 				return bandContainedInRing(start, end, half - kRoundingMm, outline);
 			};
 			if (!onFloor(fromAt, toAt)) {
-				const double reach = 2.0 * joinRoom(half, half);
+				const double reach = 2.0 * joinRoom(halfAt(from), halfAt(to));
 				for (std::size_t corner = 0; corner < outline.size(); ++corner) {
 					if (distanceBetween(outline[corner], fromAt) > reach || distanceBetween(outline[corner], toAt) > reach) {
 						continue;
 					}
 					const Vec2i64 round = outerFaceFlushCorner(outline, corner, half);
 					if (round != fromAt && round != toAt && onFloor(fromAt, round) && onFloor(round, toAt)) {
-						const VertexId middle = bendAt(round, from, to);
-						linkStraight(from, middle, like);
-						linkStraight(middle, to, like);
+						const VertexId middle = bendAt(round, from, to, onFloor);
+						// Joined round the corner by short walls already, there is no room for more between those and the edge.
+						if (middle != kInvalidVertex || !joinedWithin(from, to, 3.0 * apart)) {
+							const VertexId bend = middle != kInvalidVertex ? middle : vertexOn(round, world.getVertex(from)->structure);
+							linkStraight(from, bend, like);
+							linkStraight(bend, to, like);
+						}
 						return;
 					}
 				}
@@ -932,8 +1039,9 @@ namespace construction {
 			linkStraight(from, to, like);
 		}
 
-		// Where a short wall between two ends bends: at `place`, or on a wall at one of them that runs by it.
-		VertexId bendAt(const Vec2i64& place, VertexId from, VertexId to) {
+		// Where a short wall between two ends bends: at `place`, or on a wall at one of them that runs by it. None where it
+		// would leave the floor on its way there.
+		VertexId bendAt(const Vec2i64& place, VertexId from, VertexId to, const auto& onFloor) {
 			for (const VertexId end : {from, to}) {
 				for (const SegmentId id : world.segmentsOfVertex(end)) {
 					const WallSegment& wall = *world.getSegment(id);
@@ -948,7 +1056,8 @@ namespace construction {
 						}
 					}
 					if (distance > 0.0 && distance < lengthOf(wall)) {
-						return split(id, line.at(distance));
+						const Vec2i64 foot = line.at(distance);
+						return onFloor(positionOf(from), foot) && onFloor(foot, positionOf(to)) ? split(id, foot) : kInvalidVertex;
 					}
 				}
 			}
@@ -1235,6 +1344,7 @@ namespace construction {
 		Merged&		   changes;
 		ReplacedWalls&	   replaced;
 		std::set<SegmentId>& joining; // the short walls that join others
+		std::map<SegmentId, SegmentId> pieceOf; // each piece of a wall split here, and that wall
 	};
 
 	std::vector<std::pair<FoundationId, FoundationId>> ConstructionWorld::builtSideBySide() const {
@@ -1293,6 +1403,18 @@ namespace construction {
 		}
 		const world::Frame frame = structureFrame(into.structure);
 		const bool		   extension = from.mergeTarget == intoId;
+		for (const WallSegment& wall : segments_) {
+			if (wall.hostFoundation != intoId && wall.hostFoundation != fromId) {
+				continue;
+			}
+			const geometry::Ring& outline = (wall.hostFoundation == intoId ? into : from).ringMillimeters;
+			for (const VertexId id : {wall.v0, wall.v1}) {
+				Vertex& vertex = *findVertex(id);
+				if (const auto corner = cornerFlushAt(outline, vertex.millimeters, halfThicknessMm(wall)); corner && !vertex.formerCorner) {
+					vertex.formerCorner = frame.point(outline[*corner]);
+				}
+			}
+		}
 		changes.floors.push_back({.into = intoId, .from = fromId, .intoEntity = into.entity, .fromEntity = from.entity, .extension = extension});
 		if (!extension) {
 			WallJoiner(*this, sites, changes, replaced, joining, merged.ring).join(intoId, fromId);
@@ -1397,19 +1519,27 @@ namespace construction {
 				}
 			}
 		}
-		for (bool merged = true; merged;) {
-			merged = false;
+		// Merges the first of `pairs` that can be and that `holds` takes; false when there is none.
+		const auto mergeOne = [&](const auto& holds) {
 			std::ranges::sort(pairs);
 			const auto repeats = std::ranges::unique(pairs);
 			pairs.erase(repeats.begin(), repeats.end());
-			for (const auto& [younger, older] : pairs) {
-				if (canMerge(*find(older), *find(younger), sites) && merge(older, younger, sites, changes, replaced, joining)) {
-					merged = true;
-					break;
-				}
-			}
-			if (!merged) {
-				break;
+			const auto merged = std::ranges::find_if(pairs, [&](const auto& pair) {
+				const auto [younger, older] = pair;
+				return canMerge(*find(older), *find(younger), sites) && holds(older, [&, younger, older] {
+						   if (!merge(older, younger, sites, changes, replaced, joining)) {
+							   return false;
+						   }
+						   WallJoiner joints(*this, sites, changes, replaced, joining, {});
+						   for (const Closed& seam : closed) {
+							   joints.joinAgain(seam.closure, seam.at, seam.partnerAt);
+						   }
+						   joints.buildLinks();
+						   return true;
+					   });
+			});
+			if (merged == pairs.end()) {
+				return false;
 			}
 			const FloorMerge& last = changes.floors.back();
 			for (auto& [younger, older] : pairs) {
@@ -1420,11 +1550,43 @@ namespace construction {
 				}
 			}
 			std::erase_if(pairs, [](const auto& pair) { return pair.first == pair.second; });
+			return true;
+		};
+		// Makes a change and keeps it only if `holds` finds nothing lost by it.
+		const auto kept = [&](const auto& change, const auto& holds) {
+			const auto before = std::tuple(*this, changes, replaced, joining, pairs);
+			if (!change()) {
+				return false;
+			}
+			if (holds(std::get<0>(before))) {
+				return true;
+			}
+			std::tie(*this, changes, replaced, joining, pairs) = before;
+			return false;
+		};
+		// All that touch in a structure at once: two of them joined can leave a gap that the next one's walls close. Where
+		// that isn't sound, whichever two are.
+		for (const StructureId structure : read) {
+			const auto here = [&](FoundationId floor, const auto& join) { return find(floor)->structure == structure && join(); };
+			const auto sound = [&](const ConstructionWorld& before) { return mergeLosesNothing(before, *this, structure); };
+			const auto all = [&] {
+				while (mergeOne(here)) {}
+				return true;
+			};
+			if (kept(all, sound)) {
+				continue;
+			}
+			const auto oneByOne = [&](FoundationId floor, const auto& join) {
+				return here(floor, [&] { return kept(join, [&](const ConstructionWorld& before) { return changes.floors.back().extension || sound(before); }); });
+			};
+			while (mergeOne(oneByOne)) {}
+			for (const auto& [younger, older] : pairs) {
+				if (find(older)->structure == structure && canMerge(*find(older), *find(younger), sites)) {
+					changes.keptApart.emplace_back(older, younger);
+				}
+			}
 		}
 		WallJoiner joints(*this, sites, changes, replaced, joining, {});
-		for (const Closed& seam : closed) {
-			joints.joinAgain(seam.closure, seam.at, seam.partnerAt);
-		}
 		joints.buildLinks();
 		joints.straighten();
 		for (const auto& [gone, by] : replaced) {
@@ -1433,6 +1595,47 @@ namespace construction {
 			}
 		}
 		return changes;
+	}
+
+	std::set<FoundationId> ConstructionWorld::partnersTouching(const std::vector<FoundationId>& about) const {
+		std::set<FoundationId> near(about.begin(), about.end());
+		for (const FoundationId id : about) {
+			const Foundation& floor = *find(id);
+			for (const Foundation& other : foundations_) {
+				if (other.structure == floor.structure && geometry::ringsTouch(floor.ringMillimeters, other.ringMillimeters, kFoundationTouchToleranceMm)) {
+					near.insert(other.id);
+				}
+			}
+		}
+		return near;
+	}
+
+	bool ConstructionWorld::joinsWhole(const std::vector<FoundationId>& about) const {
+		const std::set<FoundationId> near = partnersTouching(about);
+		if (near.size() < 2) {
+			return true;
+		}
+		ConstructionWorld built = *this;
+		const auto		  farWall = [&near](const WallSegment& wall) { return !near.contains(wall.hostFoundation); };
+		std::erase_if(built.openings_, [&](const Opening& opening) { return farWall(*getSegment(opening.segment)); });
+		for (const WallSegment& wall : segments_) {
+			if (farWall(wall)) {
+				for (const VertexId end : {wall.v0, wall.v1}) {
+					built.removeAdjacency(end, wall.id);
+					built.pruneVertexIfOrphan(end);
+				}
+			}
+		}
+		std::erase_if(built.segments_, farWall);
+		std::erase_if(built.foundations_, [&near](const Foundation& floor) { return !near.contains(floor.id); });
+		for (Foundation& floor : built.foundations_) {
+			floor.state = FoundationState::Built;
+		}
+		for (WallSegment& wall : built.segments_) {
+			wall.state = FoundationState::Built;
+		}
+		built.piecesChanged();
+		return built.mergeTouching({}).keptApart.empty();
 	}
 
 	SegmentId ConstructionWorld::standsFor(SegmentId wall, const Vec2i64& place, const ReplacedWalls& replaced) const {
@@ -1629,7 +1832,7 @@ namespace construction {
 				neighbours.push_back(std::move(*other));
 			}
 		}
-		return slidOnto(ring, turnBeside(ring, neighbours, turns), neighbours);
+		return laidAlong(slidOnto(ring, turnBeside(ring, neighbours, turns), neighbours), neighbours);
 	}
 
 	JoinedOutline ConstructionWorld::joinedOutline(
