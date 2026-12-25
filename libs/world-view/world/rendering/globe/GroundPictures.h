@@ -68,6 +68,12 @@ namespace worldview::globe {
 		// can't show is passed over, unless a neighbour that can is drawn from its ground.
 		void look(const GroundCamera& camera, const glm::dvec2& metersPerSecond, CanShow canShow = {});
 
+		// Where the view may jump to at any moment. What it would show there as it looks now has its pictures made too, after
+		// all it shows or is about to. One within a kilometre of the view has the ground there held, and one further off is drawn
+		// from what others hold. A place is looked round again when it has moved a few metres, or the view's size or what can show
+		// has changed.
+		void standBy(std::span<const geometry::globe::Place> places);
+
 		// Once a frame, after the keeper's update.
 		void update();
 
@@ -77,8 +83,11 @@ namespace worldview::globe {
 		// Those of these chunks that are made.
 		std::vector<Picture> of(std::span<const ChunkName> names) const;
 
-		// Those of the chunks in view, and then of the ones it is about to show.
+		// Those of the chunks in view, then of the ones it is about to show, and then of those standing by.
 		std::vector<Picture> all() const { return of(wanted); }
+
+		// How often a place was looked round for what stands by.
+		std::int64_t standByLooks() const { return looks; }
 
 		// The chunks that can't be drawn, and why.
 		const std::map<ChunkName, std::string>& failures() const { return failed; }
@@ -89,6 +98,7 @@ namespace worldview::globe {
 			Picture					 picture;
 			Picture					 next;				 // made, and waiting for its neighbours
 			bool					 isAskedFor = false; // of the ground there is now
+			bool					 canWait = false;	 // as it was asked for
 			int						 attempts = 0;		 // that threw
 			int						 updatesToWait = 0;	 // before the next try
 
@@ -100,7 +110,7 @@ namespace worldview::globe {
 			bool					  isLasting = false;
 		};
 		bool shows(ChunkName name) const;
-		void askFor(ChunkName name);
+		void askFor(ChunkName name, bool canWait);
 		void takeFinished(ChunkName name, Making& making);
 		void showNext();
 
@@ -108,7 +118,19 @@ namespace worldview::globe {
 		GroundPicturesArgs::Make					 make;
 		std::shared_ptr<world::globe::GroundChanges> changes;
 
+		struct StandBy {
+			geometry::globe::Place							  place;
+			std::vector<ChunkName>							  chunks;
+			std::optional<world::globe::GroundKeeper::HoldId> hold;
+		};
+		void letGo(StandBy& place);
+
 		std::vector<geometry::globe::Place>				  corners; // of the view
+		std::optional<GroundCamera>						  looking;
+		std::vector<StandBy>							  standing;
+		glm::dvec2										  standingHalfMeters{0.0}; // of the view they were looked round for
+		CanShow::Version								  standingVersion{};
+		std::int64_t									  looks = 0;
 		CanShow											  canShow;
 		mutable std::map<ChunkName, Showing>			  showing; // as asked for this version
 		glm::dvec2										  speed{0.0};

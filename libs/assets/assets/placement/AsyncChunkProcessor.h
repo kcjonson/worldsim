@@ -18,6 +18,9 @@
 #include <world/globe/GroundKeeper.h>
 #include <world/planet/PlanetGround.h>
 
+#include <algorithm>
+#include <array>
+#include <chrono>
 #include <cstdint>
 #include <exception>
 #include <map>
@@ -31,6 +34,9 @@ namespace assets {
 	/// marks each chunk placed with the keeper as it does.
 	class AsyncChunkProcessor {
 	  public:
+		using Clock = std::chrono::steady_clock;
+		using Duration = Clock::duration;
+
 		struct Args {
 			world::globe::GroundKeeper&				   ground;
 			std::shared_ptr<const world::PlanetGround> planet;
@@ -42,9 +48,14 @@ namespace assets {
 		/// on. A chunk is laid out the same whichever scene, and whichever load, places it.
 		explicit AsyncChunkProcessor(Args args)
 			: with(std::move(args)),
-			  plants(std::make_shared<const globe::PlantPlacement>(globe::PlantPlacement::Args{
-				  .registry = AssetRegistry::Get(), .spawnOrder = with.placement.getSpawnOrder(), .chunks = *with.planet->chunks(), .worldSeed = with.worldSeed
-			  })),
+			  plants(
+				  std::make_shared<const globe::PlantPlacement>(globe::PlantPlacement::Args{
+					  .registry = AssetRegistry::Get(),
+					  .spawnOrder = with.placement.getSpawnOrder(),
+					  .chunks = *with.planet->chunks(),
+					  .worldSeed = with.worldSeed
+				  })
+			  ),
 			  changes(with.ground.subscribe(world::globe::GroundScope::All)) {}
 
 		AsyncChunkProcessor(const AsyncChunkProcessor&) = delete;
@@ -66,9 +77,12 @@ namespace assets {
 
 		/// Follows the ground since the last call, after the keeper's update: a chunk that was dropped has its placement
 		/// cancelled and its things dropped, one whose ground is made is queued, and one with other ground is placed afresh.
-		/// Then the placements that finished are published. One that failed is not tried again until its ground is made again.
+		/// Then placements that finished are published until that has taken `most`, those a view holds first. Whatever it took,
+		/// one of those lands and one of the rest, and none waits for one still being placed: nothing in the simulation goes by
+		/// the order, which was up to the workers that made the ground already.
+		/// One that failed is not tried again until its ground is made again.
 		/// @return Number of placements published this call
-		size_t update() {
+		size_t update(Duration most = kPublishingTime) {
 			for (const world::globe::GroundChange& change : changes->take()) {
 				switch (change.kind) {
 					case world::globe::GroundChangeKind::Dropped:
@@ -83,7 +97,7 @@ namespace assets {
 						break;
 				}
 			}
-			return publishFinished();
+			return publishFinished(most);
 		}
 
 		/// Waits for every pending job and publishes it.
@@ -91,16 +105,22 @@ namespace assets {
 			for (const auto& [chunk, placing] : pending) {
 				placing.job.wait();
 			}
-			publishFinished();
+			publishFinished(kAll);
 		}
 
-		[[nodiscard]] bool	 hasPending() const { return !pending.empty(); }
-		[[nodiscard]] bool	 isProcessing(world::ChunkCoordinate chunk) const { return pending.contains(chunk); }
+		/// What lands costs the frame it lands in.
+		static constexpr Duration kPublishingTime = std::chrono::milliseconds(2);
+		static constexpr Duration kNone = Duration::zero();
+		static constexpr Duration kAll = Duration::max();
+
+		[[nodiscard]] bool hasPending() const { return !pending.empty(); }
+		[[nodiscard]] bool isProcessing(world::ChunkCoordinate chunk) const { return pending.contains(chunk); }
 
 	  private:
 		struct Placing {
 			world::ChunkJob<AsyncChunkPlacementResult> job;
 			uint64_t								   version = 0; // of the ground it is placed on
+			uint64_t								   turn = 0;	// in the order they were queued
 		};
 
 		void place(world::ChunkCoordinate chunk) {
@@ -116,15 +136,19 @@ namespace assets {
 			if (context.ground == nullptr) {
 				return;
 			}
-			const bool isViewed = with.ground.ground(chunk, GroundScope::View) != nullptr;
 			pending.emplace(
 				chunk,
 				Placing{
 					.job = with.ground.jobs().submit<AsyncChunkPlacementResult>(
-						isViewed ? world::ChunkJobPriority::View : world::ChunkJobPriority::Hold,
-						[&placement = with.placement, context = std::move(context)] { return placement.computeChunkEntities(context); }
+						world::ChunkJobPriority::View,
+						[&placement = with.placement, context = std::move(context)] {
+							AsyncChunkPlacementResult result = placement.computeChunkEntities(context);
+							result.entities = {}; // the index has them all, and freeing them takes milliseconds
+							return result;
+						}
 					),
 					.version = with.ground.version(chunk),
+					.turn = ++turns,
 				}
 			);
 		}
@@ -138,26 +162,48 @@ namespace assets {
 				pending.erase(placing);
 			}
 			if (with.placement.getChunkIndex(chunk) != nullptr) {
-				with.placement.unloadChunk(chunk);
+				spend(with.placement.unloadChunk(chunk));
 			}
 		}
 
-		size_t publishFinished() {
-			std::erase_if(abandoned, [](const world::ChunkJob<AsyncChunkPlacementResult>& job) { return job.done(); });
-			size_t published = 0;
-			for (auto placing = pending.begin(); placing != pending.end();) {
-				if (!placing->second.job.done()) {
-					++placing;
-					continue;
+		template <typename Things>
+		void spend(Things things) {
+			with.ground.jobs().freeLater(std::make_shared<Things>(std::move(things)));
+		}
+
+		size_t publishFinished(Duration most) {
+			std::erase_if(abandoned, [this](world::ChunkJob<AsyncChunkPlacementResult>& job) {
+				if (!job.done()) {
+					return false;
 				}
-				try {
-					with.placement.storeChunkResult(placing->second.job.take());
-					with.ground.markPlaced(placing->first, placing->second.version);
-					++published;
-				} catch (const std::exception& failure) {
-					LOG_ERROR(Engine, "Placement of chunk %s failed: %s", world::chunkText(placing->first).c_str(), failure.what());
+				spend(std::move(job));
+				return true;
+			});
+			if (most == kNone) {
+				return 0;
+			}
+			std::array<std::vector<std::pair<uint64_t, world::ChunkCoordinate>>, 2> lines; // in view, and the rest
+			for (const auto& [chunk, placing] : pending) {
+				if (placing.job.done()) {
+					lines[with.ground.loader().isHeldBy(chunk, world::HoldKind::View) ? 0 : 1].emplace_back(placing.turn, chunk);
 				}
-				placing = pending.erase(placing);
+			}
+			const Clock::time_point began = Clock::now();
+			size_t					published = 0;
+			for (auto& line : lines) {
+				std::ranges::sort(line);
+				for (size_t i = 0; i < line.size() && (i == 0 || Clock::now() - began < most); ++i) {
+					const world::ChunkCoordinate chunk = line[i].second;
+					const auto					 placing = pending.find(chunk);
+					try {
+						with.placement.storeChunkResult(placing->second.job.take());
+						with.ground.markPlaced(chunk, placing->second.version);
+						++published;
+					} catch (const std::exception& failure) {
+						LOG_ERROR(Engine, "Placement of chunk %s failed: %s", world::chunkText(chunk).c_str(), failure.what());
+					}
+					pending.erase(placing);
+				}
 			}
 			return published;
 		}
@@ -166,6 +212,7 @@ namespace assets {
 		std::shared_ptr<const globe::PlantPlacement> plants;
 		std::shared_ptr<world::globe::GroundChanges> changes;
 		std::map<world::ChunkCoordinate, Placing>	 pending;
+		uint64_t									 turns = 0;
 		// Dropped after they started: waited for before the executor they read can go, never published
 		std::vector<world::ChunkJob<AsyncChunkPlacementResult>> abandoned;
 	};

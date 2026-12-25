@@ -72,4 +72,25 @@ namespace worldview {
 		EXPECT_EQ(vertices, expected);
 	}
 
+	// A bake takes its room once: arrays that outgrow it again and again keep every worker waiting for the heap.
+	TEST(StandingFloraTest, ABakeTakesItsRoomOnce) {
+		const std::vector<cedar::TessellatedMesh> meshes{fan(7, 0.25F), fan(5, 0.4F)};
+		std::vector<assets::PlacedEntity>		  plants;
+		for (int plant = 0; plant < 101; ++plant) {
+			plants.push_back(plantAt({10.0 + 0.1 * plant, 20.0}, 0.0F, 1.0F, static_cast<uint32_t>(plant % 2)));
+		}
+		std::vector<const assets::PlacedEntity*> placed;
+		for (const assets::PlacedEntity& plant : plants) {
+			placed.push_back(&plant);
+		}
+		const ChunkFlora flora = bakeChunkFlora(placed, [&](const assets::PlacedEntity& plant) { return &meshes[plant.templateId]; });
+		size_t			 vertices = 0;
+		for (const auto& subChunk : flora.mesh.subChunks) {
+			vertices += subChunk.floraMesh.vertices.size();
+			EXPECT_EQ(subChunk.floraMesh.vertices.capacity(), subChunk.floraMesh.vertices.size());
+			EXPECT_EQ(subChunk.floraMesh.indices.capacity(), subChunk.floraMesh.indices.size());
+		}
+		EXPECT_EQ(vertices, 51U * 7U + 50U * 5U);
+	}
+
 } // namespace worldview

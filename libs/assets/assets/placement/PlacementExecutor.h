@@ -108,12 +108,31 @@ namespace assets {
 		std::shared_ptr<const globe::PlantPlacement>	plants; // which plants and rocks stand on it
 	};
 
+	/// One entity's identity for its cooldown and resource pool: its point's 0.1 m cell, the cell colonist
+	/// Memory's place key cuts, named by the point's chunk and WorldGrid::cellInChunk, and its interned def id.
+	/// Two bushes of one def beside each other are two entities and never share a regrowth timer or a pool.
+	struct EntityStateKey {
+		world::ChunkCoordinate chunk;
+		uint32_t			   cellInChunk = 0;
+		uint32_t			   defNameId = 0;
+
+		bool operator==(const EntityStateKey& other) const = default;
+	};
+
+	/// What an entity has to harvest when it is first placed.
+	struct RolledPool {
+		uint64_t	   entity = 0; // PlacedEntity::key
+		EntityStateKey key;
+		uint32_t	   count = 0;
+	};
+
 	/// Result of async chunk computation (includes spatial index for later storage)
 	struct AsyncChunkPlacementResult {
 		world::ChunkCoordinate	  coord;
 		uint64_t				  worldSeed = 0;	///< World seed for deterministic resource count init
 		std::vector<PlacedEntity> entities;
 		SpatialIndex			  spatialIndex{};
+		std::vector<RolledPool>	  pools;
 		uint64_t				  drawnMarksVersion = 0; ///< The executor's drawn marks it was drawn with
 		/// The entities it drew marked, by offset in the chunk and def: with the marks as they are now, what storing it
 		/// must redraw when they changed while it rolled.
@@ -197,7 +216,8 @@ namespace assets {
 
 		/// Drop the chunk's index (call when chunk is unloaded). What was removed from the chunk,
 		/// and its entities' cooldowns and resource pools, are kept for when it is placed again.
-		void unloadChunk(world::ChunkCoordinate coord);
+		/// @return The index it had, empty if none: freeing a full one takes milliseconds, so the game does it on a worker
+		SpatialIndex unloadChunk(world::ChunkCoordinate coord);
 
 		/// Remove an entity at the specified position, with its cooldown and resource pool, for
 		/// the rest of the session: placing its chunk again leaves it out.
@@ -328,17 +348,6 @@ namespace assets {
 		void														forgetReadRemovals();
 
 		std::unordered_map<world::ChunkCoordinate, StaticEdits> m_staticEdits;
-
-		/// One entity's identity for its cooldown and resource pool: its point's 0.1 m cell, the cell colonist
-		/// Memory's place key cuts, named by the point's chunk and WorldGrid::cellInChunk, and its interned def id.
-		/// Two bushes of one def beside each other are two entities and never share a regrowth timer or a pool.
-		struct EntityStateKey {
-			world::ChunkCoordinate chunk;
-			uint32_t			   cellInChunk = 0;
-			uint32_t			   defNameId = 0;
-
-			bool operator==(const EntityStateKey& other) const = default;
-		};
 
 		struct EntityStateKeyHash {
 			std::size_t operator()(const EntityStateKey& key) const {

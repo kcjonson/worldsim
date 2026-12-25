@@ -107,6 +107,7 @@ namespace world_sim {
 	void WorldGround::update(const View& view) {
 		const worldview::globe::GroundCamera camera = groundCamera(view);
 		pictures.look(camera, view.metersPerSecond, view.canShow);
+		pictures.standBy(view.mayJumpTo);
 		kept.update();
 		pictures.update();
 		seen = pictures.inView(camera);
@@ -115,10 +116,12 @@ namespace world_sim {
 	void WorldGround::draw(const View& view, float framebufferScale) {
 		const worldview::globe::GroundCamera camera = groundCamera(view);
 		const auto							 made = pictures.of(seen);
+		const auto							 soon = pictures.all();
 		shown.clear();
 		const bool isDrawn = renderer.render(
 			{.camera = camera,
 			 .chunks = made,
+			 .soon = soon,
 			 .seed = static_cast<std::uint32_t>(seed),
 			 .seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - startedAt).count(),
 			 .framebufferScale = framebufferScale}

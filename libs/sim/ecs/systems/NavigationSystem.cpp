@@ -142,13 +142,12 @@ namespace ecs {
 			return closestPointOnTriangle(p, t.a, t.b, t.c).dist2;
 		}
 
-		// Visits the triangles of `mesh` nearest `p` first, from the one holding it outward over
+		// Visits the triangles of `mesh` nearest `p` first, from the one holding it (`start`) outward over
 		// adjacency, so a search touches only the triangles nearer than its answer. `visit` takes the
 		// triangle's id and corners and returns
 		// the squared distance the search has settled for so far, and the walk stops once every
 		// triangle left is farther. Off the mesh it visits nothing.
-		template <typename Visit> void nearestFirst(const Anchored& mesh, glm::vec2 p, Visit visit) {
-			const std::int32_t start = mesh.locate(p);
+		template <typename Visit> void nearestFirst(const Anchored& mesh, glm::vec2 p, std::int32_t start, Visit visit) {
 			if (start < 0) {
 				return;
 			}
@@ -194,7 +193,7 @@ namespace ecs {
 			std::optional<glm::vec2> best;
 			float					 bestD2 = 0.0F;
 			constexpr float			 kNone	= std::numeric_limits<float>::infinity();
-			nearestFirst(mesh, meters, [&](std::int32_t t, const TriangleMeters& tri) {
+			nearestFirst(mesh, meters, mesh.locate(meters), [&](std::int32_t t, const TriangleMeters& tri) {
 				if (!faceOk(t)) {
 					return best.has_value() ? bestD2 : kNone;
 				}
@@ -460,13 +459,16 @@ namespace ecs {
 					  bestD2 = dist2(meters, *clear);
 				  }
 			};
-			nearestFirst(mesh, meters, [&](std::int32_t t, const TriangleMeters& tri) {
+			const std::int32_t start = mesh.locate(meters);
+			nearestFirst(mesh, meters, start, [&](std::int32_t t, const TriangleMeters& tri) {
 				if (crossableFace(mesh.mesh, t)) {
 					const glm::vec2 centroid = (tri.a + tri.b + tri.c) / 3.0F;
-					consider(mesh.locate(meters) == t
+					consider(start == t
 								 ? std::optional<glm::vec2>(meters)
 								 : intoFace(mesh, t, closestPointOnTriangle(meters, tri.a, tri.b, tri.c).point, centroid));
-					consider(intoFace(mesh, t, centroid, centroid));
+					if (!best.has_value() || bestD2 > 0.0F) { // nothing is nearer than where it was asked
+						consider(intoFace(mesh, t, centroid, centroid));
+					}
 				}
 				return best.has_value() ? bestD2 : limitDistanceSquared;
 			});

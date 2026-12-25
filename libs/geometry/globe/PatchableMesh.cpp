@@ -1741,13 +1741,18 @@ namespace geometry::globe {
 	std::int32_t PatchableMesh::locate(const Place& place) const {
 		std::int32_t		   best = kNone;
 		std::optional<Corners> bestCorners;
-		for (const std::int32_t triangle : triangleGrid.idsIn(boxAt(planet, directionOf(place)))) {
-			bool holds = true;
-			for (int edge = 0; edge < 3 && holds; ++edge) {
-				holds = sideOf(corner(triangle, edge), corner(triangle, next3(edge)), place) != Side::Right;
+		triangleGrid.anyAt(boxAt(planet, directionOf(place)).low, [&](std::int32_t triangle) {
+			bool isInside = true; // and on no edge, so no other holds it
+			for (int edge = 0; edge < 3; ++edge) {
+				const Side side = sideOf(corner(triangle, edge), corner(triangle, next3(edge)), place);
+				if (side == Side::Right) {
+					return false;
+				}
+				isInside = isInside && side == Side::Left;
 			}
-			if (!holds) {
-				continue;
+			if (isInside) {
+				best = triangle;
+				return true;
 			}
 			Corners corners{corner(triangle, 0), corner(triangle, 1), corner(triangle, 2)};
 			std::ranges::sort(corners);
@@ -1755,7 +1760,8 @@ namespace geometry::globe {
 				best = triangle;
 				bestCorners = corners;
 			}
-		}
+			return false;
+		});
 		return best;
 	}
 
