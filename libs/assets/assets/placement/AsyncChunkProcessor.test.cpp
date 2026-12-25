@@ -1,13 +1,14 @@
 #include "AsyncChunkProcessor.h"
 
+#include "PlacedGround.test.h"
 #include "PlacementExecutor.h"
 
 #include <assets/AssetRegistry.h>
 
-#include <world/chunk/Chunk.h>
-#include <world/chunk/ChunkManager.h>
-#include <world/chunk/SyntheticWorldSampler.h>
+#include <world/chunk/ChunkJobs.h>
 #include <world/coordinates/WorldPointTestSupport.h>
+#include <world/globe/GroundKeeper.h>
+#include <worldgen/data/Biome.h>
 
 #include <gtest/gtest.h>
 
@@ -20,7 +21,6 @@
 #include <optional>
 #include <string>
 #include <tuple>
-#include <unordered_map>
 #include <vector>
 
 using namespace assets;
@@ -32,15 +32,47 @@ namespace {
 	constexpr uint64_t kQuickstartSeed = 424242;
 	constexpr uint64_t kOtherWorldSeed = 987654321;
 
-	// One ready chunk at the origin of an all-grassland world with the given seed, so what the chunk
-	// grows is decided by the world seed alone.
-	std::unique_ptr<world::ChunkManager> loadOriginChunk(uint64_t worldSeed) {
-		auto chunks = std::make_unique<world::ChunkManager>(std::make_unique<world::SyntheticWorldSampler>(worldSeed, world::SyntheticMap{}));
-		chunks->setLoadRadius(0);
-		chunks->update(world::test::origin() + glm::vec2(0.0F, 0.0F));
-		chunks->finishPendingGeneration();
-		return chunks;
+	// All grassland, so what a chunk grows is decided by the world's seed alone.
+	const std::shared_ptr<const world::PlanetGround>& grassland() {
+		static const std::shared_ptr<const world::PlanetGround> planet = assets::testing::dryPlanet(worldgen::Biome::TemperateGrassland);
+		return planet;
 	}
+
+	// A world with one chunk's ground made, the one about the test origin, and held for as long as it is wanted.
+	class OneChunk {
+	  public:
+		explicit OneChunk(uint64_t worldSeed)
+			: seed(worldSeed),
+			  keeper(
+				  {.chunks = grassland()->chunks(),
+				   .make = [](world::ChunkCoordinate chunk) { return grassland()->make(chunk); },
+				   .field = world::defaultSurfaceFieldParams(worldSeed),
+				   .workers = 1}
+			  ) {
+			takeAgain();
+		}
+
+		void letGo() {
+			keeper.release(hold);
+			keeper.update();
+		}
+		void takeAgain() {
+			hold = keeper.hold({.outline = {world::test::origin().place()}, .takeMeters = 1.0, .keepMeters = 1.0});
+			keeper.finish();
+		}
+		[[nodiscard]] bool isPlaced() const { return keeper.isPlaced(chunk, world::globe::GroundScope::All); }
+
+		[[nodiscard]] AsyncChunkProcessor::Args with(PlacementExecutor& executor) {
+			return {.ground = keeper, .planet = grassland(), .placement = executor, .worldSeed = seed, .field = world::defaultSurfaceFieldParams(seed)};
+		}
+
+		const world::ChunkCoordinate chunk = world::test::origin().chunk();
+		const uint64_t				 seed;
+		world::globe::GroundKeeper	 keeper;
+
+	  private:
+		world::globe::GroundKeeper::HoldId hold{};
+	};
 
 	// Spaced like a tree stand, so both uses of the seed in placement show up: the
 	// per-chunk RNG and the grove field that thins the stand into glades. Marked
@@ -65,16 +97,15 @@ namespace {
 		return def;
 	}
 
-	// x, y in the chunk, defName, rotation, scale, brightness: the fields placement rolls, in a
+	// x, y in the chunk in whole micrometres, defName, rotation, scale, brightness: the fields placement rolls, in a
 	// sortable form so two layouts compare regardless of the index's iteration order.
-	using Placement = std::tuple<float, float, std::string, float, float, float>;
+	using Placement = std::tuple<int32_t, int32_t, std::string, float, float, float>;
 
 	std::vector<Placement> layoutOf(const std::vector<PlacedEntity>& entities) {
 		std::vector<Placement> layout;
 		layout.reserve(entities.size());
 		for (const PlacedEntity& entity : entities) {
-			const glm::vec2 position(entity.offset.meters());
-			layout.emplace_back(position.x, position.y, entity.defName, entity.rotation, entity.scale, entity.colorTint.r);
+			layout.emplace_back(entity.offset.xMicrometers(), entity.offset.yMicrometers(), entity.defName, entity.rotation, entity.scale, entity.colorTint.r);
 		}
 		std::sort(layout.begin(), layout.end());
 		return layout;
@@ -90,37 +121,21 @@ namespace {
 											 << shared.size() << " in common";
 	}
 
-	// The reference: placement computed straight from the executor with `seed`, no processor involved.
-	std::vector<Placement> placeDirectly(const PlacementExecutor& executor, const world::Chunk& chunk, uint64_t seed) {
-		ChunkPlacementContext ctx{.grid = world::WorldGrid::active()};
-		ctx.coord = chunk.coordinate();
-		ctx.worldSeed = seed;
-		ctx.getBiome = [&chunk](uint16_t x, uint16_t y) {
-			return chunk.getTile(x, y).primaryBiome;
-		};
-		std::unordered_map<world::ChunkCoordinate, world::ChunkBiomes> neighbors;
-		for (const world::ChunkCoordinate& neighbor : chunk.worldGrid().neighbors(chunk.coordinate())) {
-			neighbors.emplace(neighbor, chunk.neighborBiomes(neighbor));
-		}
-		ctx.neighborBiome = [&neighbors](world::ChunkCoordinate neighbor, uint16_t x, uint16_t y) {
-			return neighbors.at(neighbor).at(x, y).primary;
-		};
-		// The sampled world is all land, so the polygon water test the processor uses is false everywhere too.
-		ctx.isWater = [](glm::dvec2 /*metersFromCorner*/) {
-			return false;
-		};
-		ctx.landSurface = [](glm::dvec2 /*metersFromCorner*/) {
-			return world::Surface::Grass;
-		};
-		return layoutOf(executor.computeChunkEntities(ctx).entities);
+	world::WorldPoint pointOf(const Placement& placed) {
+		return world::WorldPoint::fromMiddle(world::test::origin().chunk(), glm::dvec2(std::get<0>(placed), std::get<1>(placed)) * 1e-6);
 	}
 
-	// Launch the chunk and block until it is integrated. No deadline: a slow runner can't be told
-	// from a hang by the clock, so a task that never finishes is left to the assets-tests ctest TIMEOUT.
-	::testing::AssertionResult placeAndWait(AsyncChunkProcessor& processor, const std::shared_ptr<const world::Chunk>& chunk) {
-		processor.launchTask(chunk, world::ChunkJobPriority::View);
-		if (!processor.isProcessing(chunk->coordinate())) {
-			return ::testing::AssertionFailure() << "launchTask did not start the chunk";
+	// The reference: placement computed straight from the executor with `seed`, no processor involved.
+	std::vector<Placement> placeDirectly(const PlacementExecutor& executor, uint64_t seed) {
+		return layoutOf(executor.computeChunkEntities(assets::testing::contextOn(grassland(), executor, world::test::origin().chunk(), seed)).entities);
+	}
+
+	// Queues the chunk and waits until it is handed over. No deadline: a slow runner can't be told from a hang by the
+	// clock, so a job that never finishes is left to the assets-tests ctest TIMEOUT.
+	::testing::AssertionResult placeAndWait(AsyncChunkProcessor& processor, const OneChunk& world) {
+		processor.update();
+		if (!processor.isProcessing(world.chunk)) {
+			return ::testing::AssertionFailure() << "the chunk was not queued";
 		}
 		processor.waitAll();
 		return ::testing::AssertionSuccess();
@@ -128,16 +143,6 @@ namespace {
 
 	class AsyncChunkProcessorTests : public ::testing::Test {
 	  protected:
-		// Generating a chunk is the slow part, so each world is built once for the suite.
-		static void SetUpTestSuite() {
-			quickstartWorld = loadOriginChunk(kQuickstartSeed);
-			otherWorld = loadOriginChunk(kOtherWorldSeed);
-		}
-		static void TearDownTestSuite() {
-			quickstartWorld.reset();
-			otherWorld.reset();
-		}
-
 		void SetUp() override {
 			AssetRegistry& registry = AssetRegistry::Get();
 			registry.clear();
@@ -148,12 +153,9 @@ namespace {
 		}
 		void TearDown() override { AssetRegistry::Get().clear(); }
 
-		static std::shared_ptr<const world::Chunk> quickstartChunk() { return quickstartWorld->sharedChunk(world::test::chunkAt(0, 0)); }
-		static std::shared_ptr<const world::Chunk> otherChunk() { return otherWorld->sharedChunk(world::test::chunkAt(0, 0)); }
-
-		// What the executor holds for the chunk once a processor has integrated it.
-		[[nodiscard]] std::vector<Placement> storedLayout(const world::Chunk& chunk) const {
-			const SpatialIndex* index = executor->getChunkIndex(chunk.coordinate());
+		// What the executor holds for the chunk once a processor has handed it over.
+		[[nodiscard]] std::vector<Placement> storedLayout() const {
+			const SpatialIndex* index = executor->getChunkIndex(world::test::origin().chunk());
 			return index != nullptr ? layoutOf(index->allEntities()) : std::vector<Placement>{};
 		}
 
@@ -162,137 +164,86 @@ namespace {
 			std::vector<std::optional<uint32_t>> pools;
 			pools.reserve(layout.size());
 			for (const Placement& placed : layout) {
-				pools.push_back(executor->getResourceCount(world::test::origin() + glm::vec2{std::get<0>(placed), std::get<1>(placed)},std::get<2>(placed)));
+				pools.push_back(executor->getResourceCount(pointOf(placed), std::get<2>(placed)));
 			}
 			return pools;
 		}
 
-		// Drops a chunk's placement data, as the processor does when the chunk unloads.
-		void evict(const world::Chunk& chunk) { executor->unloadChunk(chunk.coordinate()); }
-
-		// A one-worker manager over an all-grassland world with nothing loaded, for a test that follows its changes.
-		static std::unique_ptr<world::ChunkManager> emptyManager() {
-			return std::make_unique<world::ChunkManager>(
-				std::make_unique<world::SyntheticWorldSampler>(kQuickstartSeed, world::SyntheticMap{}), world::grove::CanopyCover{}, 1
-			);
-		}
-
-		// The same with its origin chunk generated, and the camera keeping nothing else.
-		static std::unique_ptr<world::ChunkManager> originManager() {
-			auto chunks = emptyManager();
-			chunks->setLoadRadius(0);
-			chunks->setUnloadRadius(0);
-			chunks->update(world::test::origin() + glm::vec2(10.0F, 10.0F));
-			chunks->finishPendingGeneration();
-			return chunks;
-		}
-
-		inline static std::unique_ptr<world::ChunkManager> quickstartWorld;
-		inline static std::unique_ptr<world::ChunkManager> otherWorld;
-
-		std::unique_ptr<PlacementExecutor>				   executor;
+		OneChunk						   world{kQuickstartSeed};
+		std::unique_ptr<PlacementExecutor> executor;
 	};
 
 } // namespace
 
-// A chunk is placed from the seed its own world carries.
-TEST_F(AsyncChunkProcessorTests, PlacesWithTheChunksOwnSeed) {
-	const std::shared_ptr<const world::Chunk> chunk = quickstartChunk();
-	ASSERT_NE(chunk, nullptr);
-	ASSERT_EQ(chunk->worldSeed(), kQuickstartSeed);
+// A chunk is placed by its world's seed, and two worlds grow it differently.
+TEST_F(AsyncChunkProcessorTests, AChunkIsPlacedByItsWorldsSeed) {
+	std::vector<Placement> quickstartLayout;
+	{
+		AsyncChunkProcessor processor(world.with(*executor));
+		ASSERT_TRUE(placeAndWait(processor, world));
+		quickstartLayout = storedLayout();
+	}
+	ASSERT_FALSE(quickstartLayout.empty()) << "the test world should grow something";
+	EXPECT_TRUE(sameLayout(quickstartLayout, placeDirectly(*executor, kQuickstartSeed)));
 
-	AsyncChunkProcessor processor(*quickstartWorld, *executor);
-	ASSERT_TRUE(placeAndWait(processor, chunk));
-
-	const std::vector<Placement> expected = placeDirectly(*executor, *chunk, kQuickstartSeed);
-	ASSERT_FALSE(expected.empty()) << "the test world should grow something";
-	EXPECT_TRUE(sameLayout(storedLayout(*chunk), expected));
-}
-
-// One processor serves every chunk of a session, so the seed has to come from the chunk:
-// two worlds put through the same processor come out as two layouts.
-TEST_F(AsyncChunkProcessorTests, EachChunkKeepsItsOwnWorldsLayout) {
-	const std::shared_ptr<const world::Chunk> quickstart = quickstartChunk();
-	const std::shared_ptr<const world::Chunk> other = otherChunk();
-	ASSERT_NE(quickstart, nullptr);
-	ASSERT_NE(other, nullptr);
-	ASSERT_EQ(quickstart->coordinate(), other->coordinate());
-
-	AsyncChunkProcessor processor(*quickstartWorld, *executor);
-
-	ASSERT_TRUE(placeAndWait(processor, quickstart));
-	const std::vector<Placement> quickstartLayout = storedLayout(*quickstart);
-	evict(*quickstart);
-
+	OneChunk			other(kOtherWorldSeed);
+	AsyncChunkProcessor processor(other.with(*executor));
 	ASSERT_TRUE(placeAndWait(processor, other));
-	const std::vector<Placement> otherLayout = storedLayout(*other);
-
-	EXPECT_TRUE(sameLayout(quickstartLayout, placeDirectly(*executor, *quickstart, kQuickstartSeed)));
-	EXPECT_TRUE(sameLayout(otherLayout, placeDirectly(*executor, *other, kOtherWorldSeed)));
-	EXPECT_TRUE(quickstartLayout != otherLayout) << "different seeds should not grow the same chunk";
+	EXPECT_TRUE(sameLayout(storedLayout(), placeDirectly(*executor, kOtherWorldSeed)));
+	EXPECT_TRUE(quickstartLayout != storedLayout()) << "different seeds should not grow the same chunk";
 }
 
 // The reported symptom: a chunk that scrolls out and is loaded again comes back different.
 // GameLoadingScene places the first chunks and GameScene every one after, each with a processor of its own.
 TEST_F(AsyncChunkProcessorTests, ReloadedChunkKeepsItsLayout) {
-	const std::shared_ptr<const world::Chunk> chunk = quickstartChunk();
-	ASSERT_NE(chunk, nullptr);
-
-	AsyncChunkProcessor loading(*quickstartWorld, *executor);
-	ASSERT_TRUE(placeAndWait(loading, chunk));
-	const std::vector<Placement> atLoad = storedLayout(*chunk);
+	AsyncChunkProcessor loading(world.with(*executor));
+	ASSERT_TRUE(placeAndWait(loading, world));
+	const std::vector<Placement> atLoad = storedLayout();
 	ASSERT_FALSE(atLoad.empty());
-	evict(*chunk);
+	executor->unloadChunk(world.chunk);
 
-	AsyncChunkProcessor streaming(*quickstartWorld, *executor);
-	ASSERT_TRUE(placeAndWait(streaming, chunk));
-	EXPECT_TRUE(sameLayout(storedLayout(*chunk), atLoad));
+	AsyncChunkProcessor streaming(world.with(*executor));
+	ASSERT_TRUE(placeAndWait(streaming, world));
+	EXPECT_TRUE(sameLayout(storedLayout(), atLoad));
 }
 
 // A felled tree stays felled: what removeEntity took out of a chunk is not placed again when the
 // chunk scrolls out and is loaded again, and the rest of the chunk comes back as it was.
 TEST_F(AsyncChunkProcessorTests, RemovedEntityStaysRemovedWhenItsChunkReloads) {
-	const std::shared_ptr<const world::Chunk> chunk = quickstartChunk();
-	ASSERT_NE(chunk, nullptr);
-
-	AsyncChunkProcessor loading(*quickstartWorld, *executor);
-	ASSERT_TRUE(placeAndWait(loading, chunk));
-	std::vector<Placement> expected = storedLayout(*chunk);
+	AsyncChunkProcessor loading(world.with(*executor));
+	ASSERT_TRUE(placeAndWait(loading, world));
+	std::vector<Placement> expected = storedLayout();
 	ASSERT_GT(expected.size(), 1U);
 
 	const auto		  removed = expected.begin() + static_cast<std::ptrdiff_t>(expected.size() / 2);
-	const world::WorldPoint removedAt = world::test::origin() + glm::vec2{std::get<0>(*removed), std::get<1>(*removed)};
+	const world::WorldPoint removedAt = pointOf(*removed);
 	const std::string removedDef = std::get<2>(*removed);
-	ASSERT_TRUE(executor->removeEntity(chunk->coordinate(), removedAt, removedDef));
+	ASSERT_TRUE(executor->removeEntity(world.chunk, removedAt, removedDef));
 	expected.erase(removed);
 	const std::vector<std::optional<uint32_t>> pools = poolsOf(expected);
-	evict(*chunk);
+	executor->unloadChunk(world.chunk);
 
-	AsyncChunkProcessor streaming(*quickstartWorld, *executor);
-	ASSERT_TRUE(placeAndWait(streaming, chunk));
-	EXPECT_TRUE(sameLayout(storedLayout(*chunk), expected));
+	AsyncChunkProcessor streaming(world.with(*executor));
+	ASSERT_TRUE(placeAndWait(streaming, world));
+	EXPECT_TRUE(sameLayout(storedLayout(), expected));
 	EXPECT_FALSE(executor->getResourceCount(removedAt, removedDef).has_value()) << "nothing is left to harvest where it stood";
 	EXPECT_EQ(poolsOf(expected), pools) << "the ones still standing keep their pools";
-	// The entity list, which the worker bakes the chunk's mesh from, leaves it out as the index does.
-	EXPECT_TRUE(sameLayout(placeDirectly(*executor, *chunk, kQuickstartSeed), expected));
+	// The entity list leaves it out as the index does.
+	EXPECT_TRUE(sameLayout(placeDirectly(*executor, kQuickstartSeed), expected));
 }
 
 // A partly harvested node comes back with what was left in it and an emptied one comes back empty,
 // neither refilled.
 TEST_F(AsyncChunkProcessorTests, HarvestedPoolsKeepTheirCountsWhenTheirChunkReloads) {
-	const std::shared_ptr<const world::Chunk> chunk = quickstartChunk();
-	ASSERT_NE(chunk, nullptr);
-
-	AsyncChunkProcessor loading(*quickstartWorld, *executor);
-	ASSERT_TRUE(placeAndWait(loading, chunk));
-	const std::vector<Placement> atLoad = storedLayout(*chunk);
+	AsyncChunkProcessor loading(world.with(*executor));
+	ASSERT_TRUE(placeAndWait(loading, world));
+	const std::vector<Placement> atLoad = storedLayout();
 	ASSERT_GT(atLoad.size(), 2U);
 	std::vector<std::optional<uint32_t>> pools = poolsOf(atLoad);
 	ASSERT_EQ(std::count(pools.begin(), pools.end(), std::optional<uint32_t>{}), 0);
 
 	const auto draw = [&](size_t placed, uint32_t units) {
-		const world::WorldPoint at = world::test::origin() + glm::vec2{std::get<0>(atLoad[placed]), std::get<1>(atLoad[placed])};
-		return executor->decrementResourceCount(at, std::get<2>(atLoad[placed]), units);
+		return executor->decrementResourceCount(pointOf(atLoad[placed]), std::get<2>(atLoad[placed]), units);
 	};
 	const size_t partly = atLoad.size() / 2;
 	const size_t emptied = partly + 1;
@@ -300,162 +251,114 @@ TEST_F(AsyncChunkProcessorTests, HarvestedPoolsKeepTheirCountsWhenTheirChunkRelo
 	pools[partly] = *pools[partly] - 1;
 	ASSERT_EQ(draw(emptied, *pools[emptied]), *pools[emptied]);
 	pools[emptied] = std::nullopt;
-	evict(*chunk);
+	executor->unloadChunk(world.chunk);
 
-	AsyncChunkProcessor streaming(*quickstartWorld, *executor);
-	ASSERT_TRUE(placeAndWait(streaming, chunk));
+	AsyncChunkProcessor streaming(world.with(*executor));
+	ASSERT_TRUE(placeAndWait(streaming, world));
 	EXPECT_EQ(poolsOf(atLoad), pools);
 }
 
-// A placement cancelled before its job starts never reaches the executor: no index, not placed, and the
-// processor's destructor neither waits on it nor publishes it.
-TEST_F(AsyncChunkProcessorTests, CancelledPlacementNeverPublishes) {
-	const std::shared_ptr<const world::Chunk> chunk = quickstartChunk();
-	ASSERT_NE(chunk, nullptr);
-
-	// One worker, held by a job that waits on the test, so the placement stays queued until it is cancelled
-	const std::unique_ptr<world::ChunkManager> chunks = emptyManager();
-	world::ChunkJobs&						   jobs = chunks->jobs();
-	std::promise<void>						   release;
+// The processor follows the ground: a placement queued for a chunk that was dropped since is cancelled, and never reaches
+// the executor. One still queued as the processor goes is cancelled with it.
+TEST_F(AsyncChunkProcessorTests, ThePlacementOfADroppedChunkIsCancelled) {
+	// The one worker is held by a job that waits on the test, so placements stay queued
+	std::promise<void> release;
 	std::promise<void> started;
-	auto			   held = jobs.submit<int>(world::ChunkJobPriority::View, [gate = release.get_future().share(), &started]() {
+	auto			   held = world.keeper.jobs().submit<int>(world::ChunkJobPriority::View, [gate = release.get_future().share(), &started]() {
 		  started.set_value();
 		  gate.wait();
 		  return 0;
 	});
 	started.get_future().wait();
 	{
-		AsyncChunkProcessor processor(*chunks, *executor);
-		processor.launchTask(chunk, world::ChunkJobPriority::View);
-		ASSERT_TRUE(processor.isProcessing(chunk->coordinate()));
-		processor.cancel(chunk->coordinate());
-		EXPECT_FALSE(processor.isProcessing(chunk->coordinate()));
-		EXPECT_EQ(jobs.queuedCount(), 0U) << "the cancelled job left the queue";
-		release.set_value();
-		held.wait();
-		processor.waitAll();
-		EXPECT_EQ(processor.pollCompleted(), 0U);
+		AsyncChunkProcessor gone(world.with(*executor));
+		gone.update();
+		ASSERT_TRUE(gone.isProcessing(world.chunk));
 	}
-	EXPECT_EQ(executor->getChunkIndex(chunk->coordinate()), nullptr);
-	EXPECT_TRUE(chunks->placedChunks().empty());
-}
+	EXPECT_EQ(world.keeper.jobs().queuedCount(), 0U) << "its job went with the processor";
 
-// The processor follows the chunk manager: a placement queued for a chunk the manager has since unloaded is cancelled,
-// and a generated chunk not yet placed is queued.
-TEST_F(AsyncChunkProcessorTests, UpdateCancelsThePlacementOfAnUnloadedChunk) {
-	const std::unique_ptr<world::ChunkManager> chunks = originManager();
-	const world::ChunkCoordinate			   home = world::test::chunkAt(0, 0);
-	ASSERT_NE(chunks->getChunk(home), nullptr);
-
-	std::promise<void> release;
-	auto			   held = chunks->jobs().submit<int>(world::ChunkJobPriority::View, [gate = release.get_future().share()]() {
-		  gate.wait();
-		  return 0;
-	});
-	AsyncChunkProcessor processor(*chunks, *executor);
+	AsyncChunkProcessor processor(world.with(*executor));
 	processor.update();
-	ASSERT_TRUE(processor.isProcessing(home));
-
-	// The camera leaves: the chunk unloads (its successor's generation waits behind the held worker)
-	chunks->update(world::test::origin() + glm::vec2(5000.0F, 10.0F));
-	ASSERT_FALSE(chunks->isLoaded(home));
-	processor.update();
-	EXPECT_FALSE(processor.isProcessing(home));
+	ASSERT_TRUE(processor.isProcessing(world.chunk));
+	world.letGo();
+	const std::size_t queued = world.keeper.jobs().queuedCount(); // the freeing of its ground among them
+	EXPECT_EQ(processor.update(), 0U);
+	EXPECT_FALSE(processor.isProcessing(world.chunk));
+	EXPECT_EQ(world.keeper.jobs().queuedCount(), queued - 1) << "the cancelled job left the queue";
 
 	release.set_value();
 	held.wait();
 	processor.waitAll();
-	EXPECT_EQ(executor->getChunkIndex(home), nullptr);
-	EXPECT_TRUE(chunks->placedChunks().empty());
+	EXPECT_EQ(executor->getChunkIndex(world.chunk), nullptr);
+	EXPECT_FALSE(world.isPlaced());
 }
 
-// A placement that finished for a chunk the manager unloaded since is dropped, not published: update cancels before it
-// publishes.
-TEST_F(AsyncChunkProcessorTests, FinishedPlacementOfAnUnloadedChunkIsNeverPublished) {
-	const std::unique_ptr<world::ChunkManager> chunks = originManager();
-	const world::ChunkCoordinate			   home = world::test::chunkAt(0, 0);
-	ASSERT_NE(chunks->getChunk(home), nullptr);
-
-	AsyncChunkProcessor processor(*chunks, *executor);
+// A placement that finished for a chunk dropped since is not published: update drops before it publishes.
+TEST_F(AsyncChunkProcessorTests, TheFinishedPlacementOfADroppedChunkIsNeverPublished) {
+	AsyncChunkProcessor processor(world.with(*executor));
 	processor.update();
-	ASSERT_TRUE(processor.isProcessing(home));
+	ASSERT_TRUE(processor.isProcessing(world.chunk));
 
-	// One worker runs view jobs in the order they were queued, so the placement is done once this later one is
-	auto after = chunks->jobs().submit<int>(world::ChunkJobPriority::View, [] { return 0; });
+	// The one worker takes jobs in the order they were queued, so the placement is done once this later one is
+	auto after = world.keeper.jobs().submit<int>(world::ChunkJobPriority::Hold, [] { return 0; });
 	after.wait();
 
-	chunks->update(world::test::origin() + glm::vec2(5000.0F, 10.0F));
-	ASSERT_FALSE(chunks->isLoaded(home));
-	processor.update();
-	EXPECT_FALSE(processor.isProcessing(home));
-
+	world.letGo();
+	EXPECT_EQ(processor.update(), 0U);
+	EXPECT_FALSE(processor.isProcessing(world.chunk));
 	processor.waitAll();
-	EXPECT_EQ(executor->getChunkIndex(home), nullptr);
-	EXPECT_FALSE(chunks->placed(home));
+	EXPECT_EQ(executor->getChunkIndex(world.chunk), nullptr);
+	EXPECT_FALSE(world.isPlaced());
 }
 
-// The processor works from the manager's changes, not a walk of the loaded chunks: a chunk whose ground came ready is
-// queued once, published and marked placed; with nothing changed an update queues nothing, even for a loaded chunk
-// with no placement; and the chunk's unloading drops its placement data.
-TEST_F(AsyncChunkProcessorTests, PlacementFollowsTheChunkChanges) {
-	const std::unique_ptr<world::ChunkManager> chunks = originManager();
-	const world::ChunkCoordinate			   home = world::test::chunkAt(0, 0);
+// The processor works from the ground's changes: a chunk whose ground came ready is queued once, published, and marked
+// placed; with nothing changed an update queues nothing; and the chunk's things go when it is dropped.
+TEST_F(AsyncChunkProcessorTests, PlacementFollowsTheGroundsChanges) {
+	AsyncChunkProcessor processor(world.with(*executor));
+	ASSERT_TRUE(placeAndWait(processor, world)) << "queued from the ground there as the processor began";
+	ASSERT_NE(executor->getChunkIndex(world.chunk), nullptr);
+	EXPECT_TRUE(world.isPlaced());
 
-	AsyncChunkProcessor processor(*chunks, *executor);
+	executor->unloadChunk(world.chunk);
 	processor.update();
-	ASSERT_TRUE(processor.isProcessing(home)) << "queued from the ground ready the new reader starts with";
-	processor.waitAll();
-	ASSERT_NE(executor->getChunkIndex(home), nullptr);
-	EXPECT_TRUE(chunks->placed(home));
+	EXPECT_FALSE(processor.isProcessing(world.chunk)) << "nothing changed, so nothing is queued";
 
-	executor->unloadChunk(home);
+	executor->storeChunkResult({.coord = world.chunk});
+	world.letGo();
+	EXPECT_FALSE(world.isPlaced()) << "that it was placed goes with the chunk";
 	processor.update();
-	EXPECT_FALSE(processor.isProcessing(home)) << "nothing changed, so nothing is queued";
-	ASSERT_TRUE(placeAndWait(processor, chunks->sharedChunk(home)));
-	ASSERT_NE(executor->getChunkIndex(home), nullptr);
-
-	chunks->update(world::test::origin() + glm::vec2(5000.0F, 10.0F));
-	ASSERT_FALSE(chunks->isLoaded(home));
-	EXPECT_FALSE(chunks->placed(home)) << "the placed state goes with the chunk";
-	processor.update();
-	EXPECT_EQ(executor->getChunkIndex(home), nullptr) << "the unloaded change dropped its placement data";
+	EXPECT_EQ(executor->getChunkIndex(world.chunk), nullptr);
 }
 
-// A chunk that loads again is queued from its GroundReady and placed again; a chunk whose ground is rebuilt has its
-// placement dropped and is placed again from the rebuilt ground. Placed fires each time.
-TEST_F(AsyncChunkProcessorTests, AReloadOrARebuildPlacesTheChunkAgain) {
-	const std::unique_ptr<world::ChunkManager> chunks = originManager();
-	const world::ChunkCoordinate			   home = world::test::chunkAt(0, 0);
-	const std::shared_ptr<world::ChunkChanges> watcher = chunks->subscribe();
-	const auto placedCount = [&watcher, &home] {
-		const std::vector<world::ChunkChange> changes = watcher->take();
-		return std::count(changes.begin(), changes.end(), world::ChunkChange{home, world::ChunkChangeKind::Placed});
+// A chunk that comes back is placed again, and one with other ground has its things dropped and is placed by the new
+// ground. Placed is told each time.
+TEST_F(AsyncChunkProcessorTests, AChunkIsPlacedAgainWhenItsGroundIsMadeAgain) {
+	const std::shared_ptr<world::globe::GroundChanges> watcher = world.keeper.subscribe(world::globe::GroundScope::All);
+	const auto placedCount = [&] {
+		const std::vector<world::globe::GroundChange> changes = watcher->take();
+		return std::ranges::count(changes, world::globe::GroundChange{world.chunk, world::globe::GroundChangeKind::Placed});
 	};
-
-	AsyncChunkProcessor processor(*chunks, *executor);
-	processor.update();
-	processor.waitAll();
-	ASSERT_EQ(placedCount(), 1);
-
-	chunks->update(world::test::origin() + glm::vec2(5000.0F, 10.0F));
-	processor.update();
-	ASSERT_EQ(executor->getChunkIndex(home), nullptr);
-	chunks->update(world::test::origin() + glm::vec2(10.0F, 10.0F));
-	chunks->finishPendingGeneration();
-	processor.update();
-	EXPECT_TRUE(processor.isProcessing(home)) << "the chunk's GroundReady queued it again";
-	processor.waitAll();
-	EXPECT_TRUE(chunks->placed(home));
+	AsyncChunkProcessor processor(world.with(*executor));
+	ASSERT_TRUE(placeAndWait(processor, world));
 	EXPECT_EQ(placedCount(), 1);
 
-	ASSERT_NE(executor->getChunkIndex(home), nullptr);
-	chunks->rebuildGround(home);
-	EXPECT_FALSE(chunks->placed(home)) << "the rebuilt ground has no entities handed over yet";
+	world.letGo();
 	processor.update();
-	EXPECT_EQ(executor->getChunkIndex(home), nullptr) << "the old ground's placement went";
-	EXPECT_TRUE(processor.isProcessing(home));
+	ASSERT_EQ(executor->getChunkIndex(world.chunk), nullptr);
+	world.takeAgain();
+	ASSERT_TRUE(placeAndWait(processor, world));
+	EXPECT_TRUE(world.isPlaced());
+	EXPECT_EQ(placedCount(), 1);
+
+	ASSERT_NE(executor->getChunkIndex(world.chunk), nullptr);
+	world.keeper.remake(std::vector{world::test::origin().place()});
+	world.keeper.finish();
+	EXPECT_FALSE(world.isPlaced()) << "the new ground has none of its things yet";
+	processor.update();
+	EXPECT_EQ(executor->getChunkIndex(world.chunk), nullptr) << "what stood on the old ground went";
+	EXPECT_TRUE(processor.isProcessing(world.chunk));
 	processor.waitAll();
-	EXPECT_NE(executor->getChunkIndex(home), nullptr);
-	EXPECT_TRUE(chunks->placed(home));
+	EXPECT_NE(executor->getChunkIndex(world.chunk), nullptr);
+	EXPECT_TRUE(world.isPlaced());
 	EXPECT_EQ(placedCount(), 1);
 }
