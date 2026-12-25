@@ -8524,6 +8524,7 @@ namespace ecs::test {
 		GoalTask			  build;
 		build.type = GoalType::Build;
 		build.owner = GoalOwner::ConstructionGoalSystem;
+		build.destinationPosition = kLanding;
 		const uint64_t umbrella = GoalTaskRegistry::Get().createGoal(std::move(build));
 
 		Task task;
@@ -8569,6 +8570,7 @@ namespace ecs::test {
 			made.type = type;
 			made.owner = GoalOwner::ConstructionGoalSystem;
 			made.parentGoalId = parent;
+			made.destinationPosition = kLanding;
 			return goals.createGoal(std::move(made));
 		};
 		const auto workOn = [&](uint64_t goalId, uint64_t root) {

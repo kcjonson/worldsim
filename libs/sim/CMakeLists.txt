@@ -174,20 +174,6 @@ if(BUILD_TESTING)
     file(GLOB_RECURSE SIM_TEST_SOURCES CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/*.test.cpp"
     )
-    # Written for the flat map and still to be moved to the round planet (WOR-1665). Each leaves this list as it is.
-    set(SIM_TESTS_TO_MOVE
-        ecs/systems/GameTranslationGate.test.cpp
-        ecs/systems/MovementTranslationGate.test.cpp
-        ecs/systems/NavigationSystem.test.cpp
-        ecs/systems/PlacedObstacleCollisionSystem.test.cpp
-        ecs/systems/action/Chains.test.cpp
-        nav/NavInputBuilder.test.cpp
-        nav/PlacedObstacle.test.cpp
-        nav/TerrainTranslationGate.test.cpp
-        nav/globe/RouteQueue.test.cpp
-    )
-    list(TRANSFORM SIM_TESTS_TO_MOVE PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
-    list(REMOVE_ITEM SIM_TEST_SOURCES ${SIM_TESTS_TO_MOVE})
 
     file(GLOB_RECURSE SIM_BENCHMARK_SOURCES CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/*.bench.cpp"
