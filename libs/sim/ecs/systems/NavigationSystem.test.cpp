@@ -3527,7 +3527,7 @@ TEST_F(NavigationSystemTest, BuiltWallAcrossACubesEdgeAndLongitude180) {
 		placeNothingElsewhere(executor, world::test::chunksAround(at.origin.chunk(), 2));
 
 		ConstructionWorld		  cw;
-		const SegmentCommitResult wall = cw.commitSegment(at(-2.0, 0.0), at(2.0, 0.0), "Wood", "Standard", kInvalidFoundation, cw.version());
+		const SegmentCommitResult wall = cw.commitSegment(frame, {-2000, 0}, {2000, 0}, "Wood", "Standard", kInvalidFoundation, cw.version());
 		ASSERT_TRUE(wall.ok());
 		ASSERT_EQ(wall.createdSegments.size(), 1U);
 		ASSERT_TRUE(cw.setSegmentState(wall.id, FoundationState::Built));
