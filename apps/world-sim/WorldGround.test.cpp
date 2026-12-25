@@ -1,0 +1,165 @@
+// The landing's ground: what the loading scene waits for, and what the crew then knows and stands on, as the two scenes
+// go about it.
+
+#include "WorldGround.h"
+
+#include <assets/AssetDefinition.h>
+#include <assets/AssetRegistry.h>
+#include <assets/placement/PlacementExecutor.h>
+#include <ecs/EntityPosition.h>
+#include <ecs/TestPlanetClock.test.h>
+#include <ecs/World.h>
+#include <ecs/components/AgentRadius.h>
+#include <ecs/components/Memory.h>
+#include <ecs/systems/NavigationSystem.h>
+#include <ecs/systems/TimeSystem.h>
+#include <ecs/systems/VisionSystem.h>
+#include <world/Biome.h>
+#include <world/coordinates/WorldGrid.h>
+#include <world/coordinates/WorldPointTestSupport.h>
+#include <world/globe/ChunksNear.h>
+#include <world/globe/GroundTestWorld.h>
+#include <worldgen/data/Biome.h>
+#include <worldgen/data/WorldData.h>
+
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <span>
+#include <thread>
+#include <utility>
+
+namespace world_sim {
+	namespace {
+
+		using world::globe::GroundScope;
+
+		std::shared_ptr<const worldgen::GeneratedWorld> grassland() {
+			using worldgen::WorldField;
+			auto made = world::globe::test_support::makeUniform(world::WorldGrid::active().planet(), worldgen::Biome::TemperateGrassland);
+			made->validFields |= static_cast<std::uint32_t>(WorldField::FlowAccum) | static_cast<std::uint32_t>(WorldField::Downhill) |
+								 static_cast<std::uint32_t>(WorldField::Precipitation);
+			return made;
+		}
+
+		// Bushes some 8 m apart that a colonist remembers and walks round.
+		assets::AssetDefinition bush() {
+			assets::AssetDefinition definition;
+			definition.defName = "Groundcover_TestBush";
+			definition.role = assets::AssetRole::Groundcover;
+			definition.capabilities.harvestable = assets::HarvestableCapability{};
+			assets::BiomePlacement placement;
+			placement.biomeName = world::biomeToString(world::Biome::TemperateGrassland);
+			placement.spawnChance = 0.05F;
+			placement.distribution = assets::Distribution::Spaced;
+			placement.spacing.minDistance = 8.0F;
+			definition.placement.biomes.push_back(placement);
+			return definition;
+		}
+
+		// 60 m from where three chunks meet, toward the middle of one: all a small window shows is that one's.
+		world::WorldPoint dropByACorner() {
+			const world::globe::GroundChunks& chunks = world::WorldGrid::active().chunks();
+			const world::WorldPoint			  middle = world::test::origin();
+			for (const world::globe::MeshPoint& point : chunks.border(middle.chunk())) {
+				const geometry::globe::Place place = chunks.mesh().place(point);
+				if (chunks.chunkAt(place) != middle.chunk() || world::globe::chunksNear(chunks, std::span(&place, 1), 0.0).size() < 3) {
+					continue;
+				}
+				const world::WorldPoint corner(place);
+				return corner + world::offsetExact(corner, middle) * (60.0 / static_cast<double>(world::distanceMeters(corner, middle)));
+			}
+			return middle;
+		}
+
+		class LandingGroundTest : public ::testing::Test {
+		  protected:
+			void SetUp() override {
+				assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+				registry.clear();
+				registry.registerTestDefinition(bush());
+				placement = std::make_unique<assets::PlacementExecutor>(registry);
+				placement->initialize();
+				camera.setCenter(drop);
+				camera.setZoom(1.0F);
+			}
+			void TearDown() override { assets::AssetRegistry::Get().clear(); }
+
+			WorldGround::View view() const { return {.camera = camera, .viewport = {320, 240}}; }
+
+			const world::WorldPoint					   drop = dropByACorner();
+			world::WorldCamera						   camera;
+			worldview::GroundTileBank				   tiles{worldview::GroundTileBank::Args{}};
+			std::unique_ptr<assets::PlacementExecutor> placement;
+		};
+
+	} // namespace
+
+	TEST_F(LandingGroundTest, TheCrewLandsKnowingAllRoundTheDrop) {
+		WorldGround ground(
+			grassland(), world::grove::CanopyCover{}, tiles, {.drop = drop.place(), .meters = ecs::NavigationSystem::landingGroundMeters()}
+		);
+		const world::globe::GroundKeeper& keeper = ground.keeper();
+		assets::AsyncChunkProcessor		  placing(ground.placingWith(*placement));
+
+		// As the loading scene waits.
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(5);
+		do {
+			ASSERT_LT(std::chrono::steady_clock::now(), deadline);
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			ground.update(view());
+			placing.update();
+		} while (!ground.readiness().isAll());
+		ASSERT_EQ(ground.inView().size(), 1U);
+		const auto landingChunks = keeper.names(GroundScope::Simulation);
+		ASSERT_GE(landingChunks.size(), 3U);
+		EXPECT_EQ(ground.readiness().wanted, 2 * ground.inView().size() + landingChunks.size()) << "each is waited for";
+		for (const world::ChunkCoordinate chunk : landingChunks) {
+			EXPECT_TRUE(keeper.isPlaced(chunk, GroundScope::Simulation)) << world::chunkText(chunk);
+		}
+
+		// As the game scene lands them, before anything has ticked.
+		ecs::World crewWorld;
+		crewWorld.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
+		auto&	   vision = crewWorld.registerSystem<ecs::VisionSystem>();
+		vision.setPlacementData(placement.get());
+		vision.setGround(&ground.keeper());
+		auto& navigation = crewWorld.registerSystem<ecs::NavigationSystem>();
+		navigation.setGround(&ground.keeper());
+		navigation.setPlacementData(placement.get());
+		const ecs::NavigationSystem::GroupSpawn landing = navigation.groupSpawnPoints(drop, 1, 0.0F, 0.0F, 0.3F);
+		EXPECT_TRUE(navigation.hasMesh()) << "they stand on meshed ground";
+		const ecs::EntityID colonist = crewWorld.createEntity();
+		ecs::setPosition(crewWorld, colonist, landing.points.front());
+		crewWorld.addComponent<ecs::AgentRadius>(colonist, ecs::AgentRadius{});
+		crewWorld.addComponent<ecs::Memory>(colonist, ecs::Memory{.owner = colonist});
+		vision.rememberArea(colonist, drop, ecs::NavigationSystem::kLandingSightMeters);
+
+		const auto&		  memory = *crewWorld.getComponent<ecs::Memory>(colonist);
+		const std::uint32_t kind = assets::AssetRegistry::Get().getDefNameId("Groundcover_TestBush");
+		std::size_t		  beyond = 0; // the chunk of the drop
+		const auto		  bushes = placement->placedNear(drop, ecs::NavigationSystem::kLandingSightMeters - 0.01F);
+		for (const assets::PlacementExecutor::PlacedHit& hit : bushes) {
+			EXPECT_TRUE(memory.knowsWorldEntity(hit.point, kind));
+			beyond += hit.chunk != drop.chunk() ? 1 : 0;
+		}
+		EXPECT_GT(beyond, 0U);
+
+		// The landing's hold goes once they have their own, and the ground they stand on never leaves the simulation.
+		const auto changes = ground.keeper().subscribe(GroundScope::Simulation);
+		(void)changes->take();
+		crewWorld.update(0.016F);
+		ground.letGoOfLanding();
+		ground.update(view());
+		for (const world::globe::GroundChange& change : changes->take()) {
+			EXPECT_FALSE(change.name == drop.chunk()) << static_cast<int>(change.kind);
+		}
+		for (const world::ChunkCoordinate chunk : keeper.names(GroundScope::Simulation)) {
+			EXPECT_FALSE(keeper.loader().isHeldBy(chunk, world::HoldKind::Landing));
+		}
+	}
+
+} // namespace world_sim

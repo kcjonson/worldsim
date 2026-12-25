@@ -8,10 +8,10 @@
 
 namespace world {
 
-	/// Who holds a chunk. The nav mesh grows only under a Mover's hold; View is the camera's.
-	enum class HoldKind : uint8_t { Mover, Building, Furniture, Crate, Site, View };
+	/// Who holds a chunk. The nav mesh grows only under a Mover's hold and the Landing's; View is the camera's.
+	enum class HoldKind : uint8_t { Mover, Building, Furniture, Crate, Site, Landing, View };
 
-	inline constexpr std::size_t kHoldKindCount = 6;
+	inline constexpr std::size_t kHoldKindCount = 7;
 	static_assert(kHoldKindCount == static_cast<std::size_t>(HoldKind::View) + 1, "one count per kind, View last");
 
 	/// A mover takes a chunk inside its near range and gives it back outside its far range, so a mover pacing a border

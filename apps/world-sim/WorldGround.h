@@ -1,6 +1,7 @@
 #pragma once
 
 #include <assets/placement/AsyncChunkProcessor.h>
+#include <globe/Place.h>
 #include <world/camera/WorldCamera.h>
 #include <world/generation/GroveShape.h>
 #include <world/globe/GroundKeeper.h>
@@ -12,6 +13,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -20,10 +22,21 @@ namespace world_sim {
 	// The planet's ground as the game plays on it: kept for whoever holds it, and drawn where the camera looks.
 	class WorldGround {
 	  public:
-		// The planet's grid has to be installed first, and to outlast this. The tiles have to as well.
+		struct Landing {
+			geometry::globe::Place drop;
+			double				   meters = 0.0; // round it
+		};
+
+		// The planet's grid has to be installed first, and to outlast this. The tiles have to as well. The landing's ground is
+		// held from now on, as the simulation's.
 		WorldGround(
-			std::shared_ptr<const worldgen::GeneratedWorld> world, const world::grove::CanopyCover& canopy, const worldview::GroundTileBank& tiles
+			std::shared_ptr<const worldgen::GeneratedWorld> world,
+			const world::grove::CanopyCover&				canopy,
+			const worldview::GroundTileBank&				tiles,
+			const Landing&									landing
 		);
+		// Once the crew hold ground of their own. Nothing after the first time.
+		void letGoOfLanding();
 
 		struct View {
 			const world::WorldCamera& camera;
@@ -45,6 +58,14 @@ namespace world_sim {
 		const std::vector<world::ChunkCoordinate>& drawn() const { return shown; }
 		// How many of those in view have their picture.
 		std::size_t picturesInView() const { return pictures.of(seen).size(); }
+		// What the game waits for before it starts: each chunk in view placed and with its picture, and the landing's placed.
+		struct Readiness {
+			std::size_t ready = 0;
+			std::size_t wanted = 0;
+
+			bool isAll() const { return ready == wanted; }
+		};
+		Readiness readiness() const;
 		// What a chunk's picture takes on the graphics card.
 		std::size_t cardBytes(world::ChunkCoordinate chunk) const;
 
@@ -57,6 +78,8 @@ namespace world_sim {
 		std::shared_ptr<const world::PlanetGround> planet;
 		std::uint64_t							   seed = 0;
 		world::globe::GroundKeeper				   kept;
+		std::optional<world::globe::GroundKeeper::HoldId> landingHold;
+		std::vector<world::ChunkCoordinate>		   landingChunks;
 		worldview::globe::GroundPictures		   pictures;
 		worldview::globe::GlobeGroundRenderer	   renderer;
 		std::vector<world::ChunkCoordinate>		   seen;

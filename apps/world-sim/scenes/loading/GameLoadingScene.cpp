@@ -27,6 +27,7 @@
 #include <assets/placement/PlacementExecutor.h>
 #include <ecs/ColonistRules.h>
 #include <ecs/GoalTaskRegistry.h>
+#include <ecs/systems/NavigationSystem.h>
 #include <cedar/graphics/Color.h>
 #include <theme/Keys.h>
 #include <cedar/utils/Log.h>
@@ -395,12 +396,15 @@ namespace {
 				worldState->clockStart.planetTimeOrigin.startOrbitFraction,
 				worldgen::longestDayOrbitFraction(startConfig->world->orbit, origin.latDeg).value_or(0.0));
 			worldState->party = std::move(startConfig->party);
-			worldState->ground = std::make_unique<world_sim::WorldGround>(
-				startConfig->world, assets::canopyCoverFromDefinitions(assets::AssetRegistry::Get()), world_sim::groundTiles()
-			);
 
 			// The drop the landing resolution chose, beside its water when it found one.
 			const worldgen::globe::WatersideDrop& drop = worldState->landing->drop;
+			worldState->ground = std::make_unique<world_sim::WorldGround>(
+				startConfig->world,
+				assets::canopyCoverFromDefinitions(assets::AssetRegistry::Get()),
+				world_sim::groundTiles(),
+				world_sim::WorldGround::Landing{.drop = drop.place, .meters = ecs::NavigationSystem::landingGroundMeters()}
+			);
 			LOG_DEBUG(
 				Game, "GameLoadingScene - Drop water=%d at %.1f m", static_cast<int>(drop.water), static_cast<double>(drop.waterDistanceMeters)
 			);
@@ -425,7 +429,8 @@ namespace {
 			updateStatusText("Generating terrain...");
 		}
 
-		/// Phase 2: the ground the camera will show first, with its things placed and all of it ready to draw.
+		/// Phase 2: the ground the camera will show first, with its things placed and all of it ready to draw, and the landing's,
+		/// which the crew knows from the start.
 		void loadGround() {
 			int width = 0;
 			int height = 0;
@@ -447,14 +452,10 @@ namespace {
 				return;
 			}
 
-			const auto placed = static_cast<std::size_t>(std::ranges::count_if(inView, [&](world::ChunkCoordinate chunk) {
-				return ground.keeper().isPlaced(chunk, world::globe::GroundScope::View);
-			}));
-			const std::size_t ready = placed + ground.picturesInView();
-			const std::size_t wanted = 2 * inView.size();
+			const world_sim::WorldGround::Readiness readiness = ground.readiness();
 			// The planet was 0-30% of the bar.
-			progress = 0.3F + 0.7F * static_cast<float>(ready) / static_cast<float>(std::max<std::size_t>(wanted, 1));
-			if (wanted > 0 && ready == wanted && viewBaked) {
+			progress = 0.3F + 0.7F * static_cast<float>(readiness.ready) / static_cast<float>(readiness.wanted);
+			if (readiness.isAll() && viewBaked) {
 				LOG_INFO(Game, "GameLoadingScene - %zu chunks in view ready", inView.size());
 				phase = LoadingPhase::Complete;
 				progress = 1.0F;
