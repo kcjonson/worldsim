@@ -1218,11 +1218,10 @@ namespace construction {
 
 	ValidationResult
 	ConstructionValidator::checkJoined(const geometry::Ring& ring, const std::string& material, FoundationId replaces) const {
-		const geometry::Ring stored = world_->fitted(frame_, ring, replaces);
-		if (!world_->withinReach(frame_, stored, replaces)) {
+		if (!world_->withinReach(frame_, ring, replaces)) {
 			return {ValidationCode::TooFarFromStart, 0, 0, 0.0};
 		}
-		const JoinedOutline joined = world_->joinedOutline(frame_, stored, material, replaces);
+		const JoinedOutline joined = world_->joinedOutline(frame_, ring, material, replaces);
 		if (joined.closesRoundGround) {
 			return {ValidationCode::ClosesRoundGround, 0, 0, 0.0};
 		}
@@ -1274,7 +1273,6 @@ namespace construction {
 		// Overlap and clearance against committed foundations. The world's commit
 		// path re-checks overlap with CCW-normalized winding; doing it here gives the
 		// same reject at draw time so the user never gets a click the commit refuses.
-		ring = world_->fitted(frame_, std::move(ring), ignore);
 		geometry::ensureCounterClockwise(ring);
 		for (const Foundation& other : world_->foundations()) {
 			if (other.id == ignore) {
@@ -1433,7 +1431,7 @@ namespace construction {
 		if (!targetRing) {
 			return rejectCode(ValidationCode::FoundationNotFound);
 		}
-		const geometry::ChainSplice splice = geometry::spliceChain(*targetRing, chainMm);
+		geometry::ChainSplice splice = geometry::spliceChain(*targetRing, chainMm);
 		if (splice.status == geometry::ChainSpliceStatus::StartOffOutline) {
 			return rejectCode(ValidationCode::ModifyStartOffEdge);
 		}
@@ -1454,6 +1452,12 @@ namespace construction {
 		}
 		if (subtract && splice.side == geometry::ChainSide::Outside) {
 			return rejectCode(ValidationCode::ModifyCutFromOutside);
+		}
+
+		// Fitted here once: what is checked and shown is what the commit places. A built floor's own outline only loses ground.
+		if (!subtract || target->state != FoundationState::Built) {
+			splice.outline = world_->fitted(frame_, std::move(splice.outline), targetId);
+			splice.piece = world_->fitted(frame_, std::move(splice.piece), targetId);
 		}
 
 		FoundationModifyResult result;

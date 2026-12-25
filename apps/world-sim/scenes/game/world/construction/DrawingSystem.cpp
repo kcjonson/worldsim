@@ -825,10 +825,10 @@ namespace world_sim {
 			snapMemoRectangleLabel_.clear();
 			if (!points_.empty()) {
 				if (const std::optional<construction::RectangleShape> rectangle = construction::rectangleFromCorners(*firstCorner, corner.placed)) {
-					snapMemoRectangleCorners_ = ec::metersFloatOf(constructionWorld_.fitted(
-						frame_, freeform ? rectangle->ring : constructionWorld_.alongNeighbours(frame_, rectangle->ring)
-					));
-					snapMemoRectangleLabel_ = rectangle->label;
+					const construction::RectangleShape beside =
+						construction::rectangleBeside(constructionWorld_, frame_, *rectangle, /*turns=*/!freeform);
+					snapMemoRectangleCorners_ = ec::metersFloatOf(beside.ring);
+					snapMemoRectangleLabel_ = beside.label;
 				}
 			}
 		}
@@ -1159,8 +1159,11 @@ namespace world_sim {
 		clearRectangle();
 	}
 
-	const std::vector<cedar::Vec2>& DrawingSystem::closingShape() const {
-		return activeTool_ == ToolKind::FoundationRectangle ? rectangleCorners_ : points_;
+	std::vector<cedar::Vec2> DrawingSystem::closingShape() const {
+		if (activeTool_ == ToolKind::FoundationRectangle) {
+			return rectangleCorners_;
+		}
+		return ec::metersFloatOf(constructionWorld_.fitted(frame_, ec::nearestMillimeters(points_)));
 	}
 
 	ecs::EntityID DrawingSystem::spawnBlueprintEntity(ec::FoundationId id) {
@@ -3398,7 +3401,7 @@ namespace world_sim {
 		// The foundation tools: the area tracks the shape whatever its validity, once there is
 		// a closed one (three placed points, or a rectangle's two corners).
 		s.foundationTool = activeFoundationTool();
-		if (closingShape().size() >= kMinClosingShapePoints) {
+		if (rectangleCorners_.size() >= kMinClosingShapePoints || points_.size() >= kMinClosingShapePoints) {
 			s.areaSquareMeters = static_cast<float>(std::abs(geometry::signedAreaSquareMeters(ec::nearestMillimeters(closingShape()))));
 		}
 		return s;
@@ -3673,9 +3676,10 @@ namespace world_sim {
 			toColor(modifying && modifySubtracting() ? previewStyle.subtractColor : previewStyle.drawingColor);
 		const cedar::Color lineColor = valid ? drawnColor : badColor;
 
+		// A click that closes the shape places it fitted to its neighbours, so it is drawn so.
+		const bool				 closing = !modifying && willClose_;
 		std::vector<cedar::Vec2> screen;
-		screen.reserve(points_.size());
-		for (const auto& point : points_) {
+		for (const cedar::Vec2 point : closing ? closingShape() : points_) {
 			screen.push_back(toScreen(point));
 		}
 
@@ -3702,7 +3706,7 @@ namespace world_sim {
 		if (pointerPreview().snapFeedback && !points_.empty()) {
 			cedar::Primitives::drawLine({
 				.start = screen.back(),
-				.end = toScreen(cursor_),
+				.end = closing ? screen.front() : toScreen(cursor_),
 				.style = {.color = lineColor, .width = previewStyle.lineWidth},
 				.id = "drawing_rubberband",
 				.key = 902,

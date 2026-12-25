@@ -77,11 +77,11 @@ namespace {
 			return ring;
 		}
 
-		// `plan` as the tools hand it over: in the frame its first corner is drawn in.
+		// `plan` as the tools hand it over: in the frame its first corner is drawn in, fitted to the floors there.
 		static std::pair<world::Frame, Ring> drawn(const ConstructionWorld& store, const Plan& plan) {
 			const world::PointRing points = construction::test::landingFrame().ring(millimetersOf(plan));
 			const world::Frame	   frame = store.frameAt(points.front());
-			return {frame, frame.millimeters(points)};
+			return {frame, store.fitted(frame, frame.millimeters(points))};
 		}
 
 		// What the tools would say of a floor of `plan`.
@@ -117,12 +117,12 @@ namespace {
 			EXPECT_TRUE(store.commitSegment(frame.point(rounded(from)), frame.point(rounded(to)), "Wood", thickness, host, store.version()).ok());
 		}
 
-		void wallsOf(ConstructionWorld& store, const Plan& plan, FoundationId host) const {
+		void wallsOf(ConstructionWorld& store, const Plan& plan, FoundationId host, const char* thickness = "Standard") const {
 			for (std::size_t edge = 0; edge < plan.corners.size(); ++edge) {
 				if (plan.walled[edge]) {
 					const SegmentCommitResult wall = store.commitSegment(
 						construction::test::landingFrame().point(rounded(insetCorner(plan, edge))), construction::test::landingFrame().point(rounded(insetCorner(plan, edge + 1))), "Wood",
-						"Standard", host, store.version()
+						thickness, host, store.version()
 					);
 					EXPECT_TRUE(wall.ok()) << static_cast<int>(wall.status) << " edge " << edge << " on " << host << describe(store);
 				}
@@ -682,41 +682,122 @@ namespace {
 		}
 	}
 
-	// A house square to the tool, one begun apart and turned from it, and a rectangle drawn from the first to the near or
-	// the far corner of the second's side. Its side there takes the second's edge, so all three are one; the corners on the
-	// first house stay, and with no turn so does every corner.
-	TEST_F(FloorMergeTest, ARectangleTakesTheEdgeOfAFloorTurnedALittle) {
-		for (const double depth : {4000.0, 8000.0}) {
-			for (const double degrees : {0.0, 0.01, 0.3, 0.4, 0.8, 1.2, 2.0, -0.4, -0.8, -2.0}) {
-				for (const bool toNearCorner : {true, false}) {
-					SCOPED_TRACE(std::to_string(degrees) + " degrees, a side of " + std::to_string(depth) + (toNearCorner ? ", near corner" : ", far corner"));
-					ConstructionWorld store;
-					(void)floorOf(store, rectangle(0, 0, 8000, depth));
-					Plan other = rectangle(0, 0, 6000, depth);
-					for (Vec2d& corner : other.corners) {
-						corner = turned(corner, degrees) + Vec2d{13000.0, 0.0};
+	// Houses of the three thicknesses side by side, some with a side open, the walls flush with the edge or set in: built and
+	// merged one by one with their walls, in every order, each keeps its walls and its room.
+	TEST_F(FloorMergeTest, HousesOfMixedThicknessKeepTheirRoomsAndWalls) {
+		struct House {
+			Plan		plan;
+			const char* thickness;
+		};
+		const std::vector<std::vector<House>> streets{
+			// A corner of the heavy house stands across from the corner of a lighter one, over a wall both others end on.
+			{{rectangle(6000, 4500, 10000, 8000, {true, true, true, true}), "Heavy"},
+			 {rectangle(0, 0, 6000, 4500, {true, true, true, false}), "Light"},
+			 {rectangle(6000, 0, 10000, 4500, {true, true, true, false}), "Standard"}},
+			// The same where two walls of different thickness run on past that corner.
+			{{rectangle(3500, 3000, 10000, 8500, {false, true, false, true}), "Standard"},
+			 {rectangle(3500, 0, 10000, 3000, {true, true, false, true}), "Light"},
+			 {rectangle(0, 3000, 3500, 8500, {false, false, true, false}), "Standard"},
+			 {rectangle(0, 0, 3500, 3000, {true, false, true, true}), "Heavy"}},
+			// The short end of a wall, beside a long one, is cut at both of its own ends.
+			{{rectangle(0, 3500, 5500, 6500, {true, true, true, false}), "Standard"},
+			 {rectangle(0, 0, 5500, 3500, {false, true, false, false}), "Heavy"},
+			 {rectangle(5500, 3500, 11000, 6500, {true, true, true, false}), "Standard"},
+			 {rectangle(5500, 0, 11000, 3500, {true, true, true, false}), "Standard"}},
+		};
+		for (std::size_t street = 0; street < streets.size(); ++street) {
+			const std::vector<House>& houses = streets[street];
+			for (const double further : {0.0, 60.0}) {
+				std::vector<std::size_t> order(houses.size());
+				std::iota(order.begin(), order.end(), std::size_t{0});
+				do {
+					std::string trace = "street " + std::to_string(street) + ", " + std::to_string(further) + " mm in, order";
+					for (const std::size_t index : order) {
+						trace += " " + std::to_string(index);
 					}
-					(void)floorOf(store, other);
-					const Vec2d corner = toNearCorner ? other.corners[0] : other.corners[3];
-					const auto [frame, ring] = drawn(store, toNearCorner ? rectangle(8000, 0, corner.x, depth) : rectangle(8000, 0, corner.x, corner.y));
-					const Ring taken = store.alongNeighbours(frame, ring);
-					EXPECT_EQ(taken[0], ring[0]);
-					EXPECT_EQ(taken[3], ring[3]);
-					if (degrees == 0.0) {
-						EXPECT_EQ(taken, ring);
-					}
-					ASSERT_EQ(ConstructionValidator(rules(), store, frame).validateRing(taken, "Wood").code, ValidationCode::Ok);
-					ASSERT_TRUE(store.commitFoundation(frame, taken, "Wood").ok());
+					SCOPED_TRACE(trace);
+					ConstructionWorld		  store;
 					std::vector<FoundationId> floors;
-					for (const Foundation& floor : store.foundations()) {
-						floors.push_back(floor.id);
+					for (const House& house : houses) {
+						floors.push_back(floorOf(store, house.plan));
+						inset = further + static_cast<double>(
+							ConstructionRegistry::Get().getThicknessPreset("Wood", house.thickness)->halfThicknessMm + snap_guides::kFlushInsetSafetyMm
+						);
+						wallsOf(store, house.plan, floors.back(), house.thickness);
 					}
-					for (const FoundationId floor : floors) {
-						store.setState(floor, FoundationState::Built);
+					ConstructionWorld apart = store;
+					buildWalls(apart);
+					for (const std::size_t index : order) {
+						store.setState(floors[index], FoundationState::Built);
+						(void)store.mergeTouching({});
+						// The walls on what is built, before the next foundation is.
+						std::vector<SegmentId> walls;
+						for (const WallSegment& wall : store.segments()) {
+							if (store.get(wall.hostFoundation)->state == FoundationState::Built) {
+								walls.push_back(wall.id);
+							}
+						}
+						for (const SegmentId wall : walls) {
+							store.setSegmentState(wall, FoundationState::Built);
+						}
+						(void)store.mergeTouching({});
 					}
-					(void)store.mergeTouching({});
-					EXPECT_EQ(store.foundations().size(), 1U);
+					ASSERT_EQ(store.foundations().size(), 1U);
+					EXPECT_EQ(detectRooms(store).size(), detectRooms(apart).size()) << describe(apart) << describe(store);
+					const std::vector<WallLine> stands = linesOf(store);
+					for (const WallLine& was : linesOf(apart)) {
+						EXPECT_TRUE(std::ranges::any_of(stands, [&](const WallLine& wall) {
+							const glm::dvec2 place = wall.place(was.at(0.5));
+							return place.y <= 0.45 && place.x >= 0.0 && place.x <= wall.length();
+						})) << "wall " << was.id << " is gone" << describe(store);
+					}
+				} while (std::ranges::next_permutation(order).found && !HasFailure());
+			}
+		}
+	}
+
+	// A rectangle drawn beside a house that faces a little another way turns whole to face as it does, and one drawn a few
+	// centimetres off it has that side slid onto it: either way it stays a rectangle, and the two become one.
+	TEST_F(FloorMergeTest, ARectangleBesideAnotherStaysOne) {
+		const auto length = [](const Ring& ring, std::size_t side) {
+			const Vec2d run = world::differenceMillimeters(ring[side], ring[(side + 1) % 4]);
+			return std::hypot(run.x, run.y);
+		};
+		for (const double degrees : {0.0, 0.01, 0.3, 1.2, 2.5, -0.4, -2.0}) {
+			for (const double off : {0.0, 3.0, 20.0, 45.0, -20.0, -45.0}) {
+				SCOPED_TRACE(std::to_string(degrees) + " degrees, " + std::to_string(off) + " mm off");
+				ConstructionWorld store;
+				Plan			  house = rectangle(-6000, 0, 0, 5000);
+				for (Vec2d& corner : house.corners) {
+					corner = turned(corner, degrees);
 				}
+				(void)floorOf(store, house);
+				const world::PointRing points = construction::test::landingFrame().ring(millimetersOf(rectangle(0, 0, 4000, 5000 + off)));
+				const world::Frame	   frame = store.frameAt(points.front());
+				const Ring			   drawnRing = frame.millimeters(points);
+				const Ring			   placed = store.fittedRectangle(frame, drawnRing, true);
+				ASSERT_EQ(placed.size(), 4U);
+				for (std::size_t side = 0; side < 4; ++side) {
+					const Vec2d run = world::differenceMillimeters(placed[side], placed[(side + 1) % 4]);
+					const Vec2d next = world::differenceMillimeters(placed[(side + 1) % 4], placed[(side + 2) % 4]);
+					EXPECT_LE(std::abs(run.x * next.x + run.y * next.y) / std::hypot(run.x, run.y), 2.0) << "square at " << side;
+				}
+				EXPECT_NEAR(length(placed, 0), 4000.0, 1.0) << "the side away from the house keeps its place";
+				EXPECT_NEAR(length(placed, 1), 5000.0, 2.0) << "as deep as the house";
+				if (degrees == 0.0 && off == 0.0) {
+					EXPECT_EQ(placed, drawnRing);
+				}
+				ASSERT_EQ(ConstructionValidator(rules(), store, frame).validateRing(placed, "Wood").code, ValidationCode::Ok);
+				ASSERT_TRUE(store.commitFoundation(frame, placed, "Wood").ok());
+				const Ring stored = frame.millimeters(store.foundations().back().ring);
+				for (const Vec2i64& corner : placed) {
+					EXPECT_TRUE(geometry::vertexTouchesRing(corner, stored, 1)) << "placed where it was shown";
+				}
+				store.setState(store.foundations()[0].id, FoundationState::Built);
+				store.setState(store.foundations()[1].id, FoundationState::Built);
+				(void)store.mergeTouching({});
+				ASSERT_EQ(store.foundations().size(), 1U);
+				EXPECT_EQ(store.foundations().front().ringMillimeters.size(), 4U) << describe(store);
 			}
 		}
 	}

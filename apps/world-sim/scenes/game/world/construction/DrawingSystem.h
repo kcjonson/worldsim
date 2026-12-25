@@ -626,9 +626,10 @@ namespace world_sim {
 		/// Surfaces failures as a toast. Returns to an empty Drawing state on success.
 		void commitShape();
 
-		/// The closed shape the next closing click commits: the placed points, or in the
-		/// Rectangle tool the pending rectangle's corners (empty when the two corners make none).
-		[[nodiscard]] const std::vector<cedar::Vec2>& closingShape() const;
+		/// The closed shape the next closing click commits, to the millimetre: the placed points fitted to the
+		/// foundations beside them, or in the Rectangle tool the pending rectangle's corners (empty when the two
+		/// corners make none).
+		[[nodiscard]] std::vector<cedar::Vec2> closingShape() const;
 
 		/// Enter Drawing with `tool` and nothing placed, and show the config strip.
 		void startTool(ToolKind tool);

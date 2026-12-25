@@ -694,7 +694,10 @@ namespace construction {
 				if (!flush || std::abs(footFraction(mine, start, end) - footFraction(theirs, start, end)) * lengthOf(direction) > static_cast<double>(apart)) {
 					continue;
 				}
-				const Vec2i64 pinch = footOnLine(middleOf(mine, theirs), start, end);
+				// Between their outer corners: nearer the thinner wall's end.
+				const Vec2i64 between = theirs - mine;
+				const double  share = static_cast<double>(myHalf + kSafetyMm) / static_cast<double>(square);
+				const Vec2i64 pinch = footOnLine(along(mine, between, share * lengthOf(between)), start, end);
 				if (geometry::vertexTouchesRing(pinch, ring, kFoundationTouchToleranceMm) && geometry::vertexTouchesRing(pinch, other, kFoundationTouchToleranceMm)) {
 					return pinch;
 				}

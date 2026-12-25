@@ -179,14 +179,14 @@ namespace construction {
 		if (own.empty()) {
 			return {CommitStatus::StructureTooLarge, kInvalidFoundation};
 		}
-		return commitFoundation(ringFrame(ring), own, std::move(material));
+		return commitFoundation(ringFrame(ring), fitted(ringFrame(ring), own), std::move(material));
 	}
 
 	CommitResult ConstructionWorld::commitFoundation(const world::Frame& frame, const geometry::Ring& ring, std::string material) {
 		if (ring.size() < 3) {
 			return {CommitStatus::TooFewVertices, kInvalidFoundation};
 		}
-		std::optional<Berth> berth = berthOf(frame, fitted(frame, ring), kInvalidFoundation);
+		std::optional<Berth> berth = berthOf(frame, ring, kInvalidFoundation);
 		if (!berth) {
 			return {CommitStatus::StructureTooLarge, kInvalidFoundation};
 		}
@@ -222,7 +222,7 @@ namespace construction {
 			return CommitStatus::TooFewVertices;
 		}
 		const geometry::Ring own = inOwnFrame(ring);
-		return own.empty() ? CommitStatus::StructureTooLarge : reshapeFoundation(id, ringFrame(ring), own);
+		return own.empty() ? CommitStatus::StructureTooLarge : reshapeFoundation(id, ringFrame(ring), fitted(ringFrame(ring), own, id));
 	}
 
 	CommitStatus ConstructionWorld::reshapeFoundation(FoundationId id, const world::Frame& frame, const geometry::Ring& ring) {
@@ -233,7 +233,7 @@ namespace construction {
 		if (ring.size() < 3) {
 			return CommitStatus::TooFewVertices;
 		}
-		return reshape(*foundation, frame, fitted(frame, ring, id));
+		return reshape(*foundation, frame, ring);
 	}
 
 	CommitStatus ConstructionWorld::reshape(Foundation& floor, const world::Frame& frame, const geometry::Ring& points) {
@@ -270,7 +270,7 @@ namespace construction {
 		if (own.empty()) {
 			return {CommitStatus::StructureTooLarge, kInvalidFoundation};
 		}
-		return commitExtension(target, ringFrame(ring), own);
+		return commitExtension(target, ringFrame(ring), fitted(ringFrame(ring), own, target));
 	}
 
 	CommitResult ConstructionWorld::commitExtension(FoundationId target, const world::Frame& frame, const geometry::Ring& ring) {
@@ -290,7 +290,7 @@ namespace construction {
 		if (ring.size() < 3) {
 			return {CommitStatus::TooFewVertices, kInvalidFoundation};
 		}
-		std::optional<Berth> berth = berthOf(frame, fitted(frame, ring, target), target);
+		std::optional<Berth> berth = berthOf(frame, ring, target);
 		if (!berth) {
 			return {CommitStatus::StructureTooLarge, kInvalidFoundation};
 		}

@@ -3567,52 +3567,68 @@ TEST_F(DrawingRectangleTest, TwoClicksCommitTheRectangleWithItsSidesRoundedFromT
 	EXPECT_TRUE(drawing->isRectangleTool()) << "the tool stays on for the next one";
 }
 
-// A house square to the tool and one turned from it, 5 m apart. A rectangle drawn from the first to the second's corner
-// takes the second's edge, previewed as it is placed, and so does what Modify adds to the first, its points put about
-// where a square one's would be. Turned the least and the most two houses can be, and not at all.
-TEST_F(DrawingRectangleTest, WhatIsDrawnBesideATurnedHouseJoinsIt) {
+// A rectangle drawn from the corner of a house turned from the tool, or a few centimetres off level with it (the pointer free,
+// rounding off): it is placed to the millimetre as it was shown, and the two become one.
+TEST_F(DrawingRectangleTest, WhatIsShownBesideAHouseIsPlaced) {
 	constexpr float kDepth = 6.0F;
-	for (const float degrees : {0.0F, 0.01F, 0.5F, 1.0F, 2.0F, -0.5F, -2.0F}) {
-		for (const bool modify : {false, true}) {
-			SCOPED_TRACE(std::to_string(degrees) + (modify ? " degrees, added to" : " degrees, a rectangle"));
+	for (const float degrees : {0.0F, 0.01F, 0.5F, 2.0F, -0.5F, -2.0F}) {
+		for (const float off : {0.0F, 0.03F, -0.045F}) {
+			SCOPED_TRACE(std::to_string(degrees) + " degrees, " + std::to_string(off) + " m off level");
 			restartDrawing();
 			seen.world.getSystem<ecs::ConstructionSystem>().setConstructionWorld(&drawing->world());
-			const construction::FoundationId west = builtFloor({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, kDepth}, {0.0F, kDepth}});
-			const float						 turn = degrees * std::numbers::pi_v<float> / 180.0F;
-			const auto						 turned = [turn](float x, float y) {
-				  return cedar::Vec2{13.0F + x * std::cos(turn) - y * std::sin(turn), x * std::sin(turn) + y * std::cos(turn)};
+			world_sim::UserSettings::Get().drawing = world_sim::DrawingSettings{};
+			const float turn = degrees * std::numbers::pi_v<float> / 180.0F;
+			const auto	turned = [turn](float x, float y) {
+				 return cedar::Vec2{x * std::cos(turn) - y * std::sin(turn), x * std::sin(turn) + y * std::cos(turn)};
 			};
-			builtFloor({turned(0.0F, 0.0F), turned(5.0F, 0.0F), turned(5.0F, kDepth), turned(0.0F, kDepth)});
-			if (modify) {
-				drawing->activateModifyTool(west);
-				for (const glm::vec2 point : {glm::vec2{8.0F, 0.0F}, glm::vec2{13.0F, 0.0F}, glm::vec2{13.0F, kDepth}, glm::vec2{8.0F, kDepth}}) {
-					hover(point);
-					EXPECT_TRUE(drawing->status().valid) << drawing->status().message;
-					click(point);
-				}
-			} else {
-				drawing->activateRectangleTool();
-				clickCorner({8.0F, 0.0F});
-				hover({turned(0.0F, kDepth).x, turned(0.0F, kDepth).y});
-				const world_sim::DrawingSnapshot shown = drawing->snapshot();
-				EXPECT_TRUE(shown.verdict.valid) << shown.verdict.reason;
-				std::vector<geometry::Vec2i64> preview;
-				for (const cedar::Vec2 corner : shown.rectangleCorners) {
-					preview.push_back(construction::test::millimeters(shown.frame.point(corner)));
-				}
-				clickCorner({turned(0.0F, kDepth).x, turned(0.0F, kDepth).y});
-				ASSERT_EQ(drawing->world().foundations().size(), 3U) << lastToast();
-				const geometry::Ring placed = construction::test::millimeters(drawing->world().foundations().back().ring);
-				ASSERT_EQ(preview.size(), 4U);
-				for (const geometry::Vec2i64& corner : preview) {
-					EXPECT_TRUE(geometry::vertexTouchesRing(corner, placed, 1)) << corner.x << ", " << corner.y;
-				}
+			builtFloor({turned(-8.0F, 0.0F), turned(0.0F, 0.0F), turned(0.0F, kDepth), turned(-8.0F, kDepth)});
+			drawing->activateRectangleTool();
+			clickCorner({0.0F, 0.0F});
+			hover({4.0F, kDepth + off});
+			const world_sim::DrawingSnapshot shown = drawing->snapshot();
+			EXPECT_TRUE(shown.verdict.valid) << shown.verdict.reason;
+			world::PointRing preview;
+			for (const cedar::Vec2 corner : shown.rectangleCorners) {
+				preview.push_back(shown.frame.point(construction::nearestMillimeter(corner)));
 			}
-			ASSERT_EQ(drawing->world().foundations().size(), 3U) << lastToast();
-			drawing->world().setState(drawing->world().foundations().back().id, construction::FoundationState::Built);
+			clickCorner({4.0F, kDepth + off});
+			ASSERT_EQ(drawing->world().foundations().size(), 2U) << lastToast();
+			const construction::Foundation& placed = drawing->world().foundations().back();
+			const world::Frame&				frame = drawing->world().structureFrame(placed.structure);
+			ASSERT_EQ(preview.size(), 4U);
+			EXPECT_EQ(frame.millimeters(preview), placed.ringMillimeters);
+			drawing->world().setState(placed.id, construction::FoundationState::Built);
 			drawing->mergeTouchingFloors();
-			EXPECT_EQ(drawing->world().foundations().size(), 1U);
+			ASSERT_EQ(drawing->world().foundations().size(), 1U);
+			EXPECT_EQ(drawing->world().foundations().front().ringMillimeters.size(), 4U);
 		}
+	}
+}
+
+// A house square to the tool and one turned from it, 5 m apart. What Modify adds to the first, its points put about where a
+// square one's would be, takes the second's edge. Turned the least and the most two houses can be, and not at all.
+TEST_F(DrawingRectangleTest, WhatIsAddedBesideATurnedHouseJoinsIt) {
+	constexpr float kDepth = 6.0F;
+	for (const float degrees : {0.0F, 0.01F, 0.5F, 1.0F, 2.0F, -0.5F, -2.0F}) {
+		SCOPED_TRACE(degrees);
+		restartDrawing();
+		seen.world.getSystem<ecs::ConstructionSystem>().setConstructionWorld(&drawing->world());
+		const construction::FoundationId west = builtFloor({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, kDepth}, {0.0F, kDepth}});
+		const float						 turn = degrees * std::numbers::pi_v<float> / 180.0F;
+		const auto						 turned = [turn](float x, float y) {
+			  return cedar::Vec2{13.0F + x * std::cos(turn) - y * std::sin(turn), x * std::sin(turn) + y * std::cos(turn)};
+		};
+		builtFloor({turned(0.0F, 0.0F), turned(5.0F, 0.0F), turned(5.0F, kDepth), turned(0.0F, kDepth)});
+		drawing->activateModifyTool(west);
+		for (const glm::vec2 point : {glm::vec2{8.0F, 0.0F}, glm::vec2{13.0F, 0.0F}, glm::vec2{13.0F, kDepth}, glm::vec2{8.0F, kDepth}}) {
+			hover(point);
+			EXPECT_TRUE(drawing->status().valid) << drawing->status().message;
+			click(point);
+		}
+		ASSERT_EQ(drawing->world().foundations().size(), 3U) << lastToast();
+		drawing->world().setState(drawing->world().foundations().back().id, construction::FoundationState::Built);
+		drawing->mergeTouchingFloors();
+		EXPECT_EQ(drawing->world().foundations().size(), 1U);
 	}
 }
 

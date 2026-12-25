@@ -242,6 +242,133 @@ namespace construction {
 			return merged;
 		}
 
+		// How a rectangle is turned to face as a neighbour does: about `pivot`, until its first side runs along `way`.
+		struct RectangleTurn {
+			Vec2i64 pivot;
+			Vec2d	way;
+		};
+
+		// The turn that lays the side of `ring` drawn along the longest stretch of a neighbour's edge in that edge's line: none
+		// where a side already lies along one. Without `turns`, only one that closes a gap of at most kFloorGapClosedMm.
+		RectangleTurn turnBeside(const geometry::Ring& ring, const std::vector<geometry::Ring>& neighbours, bool turns) {
+			const RectangleTurn asDrawn{ring[0], Line(ring[0], ring[1]).way};
+			const double		leastCosine = std::cos(kMostTurnTakenDegrees * std::numbers::pi / 180.0);
+			RectangleTurn		best = asDrawn;
+			double				longest = static_cast<double>(kFloorGapClosedMm);
+			for (const geometry::Ring& other : neighbours) {
+				for (std::size_t index = 0; index < other.size(); ++index) {
+					const Vec2i64& start = other[index];
+					const Vec2i64& end = other[(index + 1) % other.size()];
+					const Line	   edge(start, end);
+					for (std::size_t side = 0; side < ring.size(); ++side) {
+						const Vec2i64& from = ring[side];
+						const Vec2i64& to = ring[(side + 1) % ring.size()];
+						const Vec2d	   way = Line(from, to).way;
+						// Both outlines are counter-clockwise, so floors either side of a line run along it opposite ways.
+						const double cosine = -dotOf(way, edge.way);
+						const double off = std::max(edge.off(from), edge.off(to));
+						const auto [low, high] = std::minmax({edge.along(from), edge.along(to)});
+						const double beside = std::min(high, distanceBetween(start, end)) - std::max(low, 0.0);
+						if (cosine < leastCosine || beside <= static_cast<double>(kFloorGapClosedMm)) {
+							continue;
+						}
+						if (off <= static_cast<double>(kFoundationTouchToleranceMm)) {
+							return asDrawn;
+						}
+						const Vec2i64& pivot = edge.off(from) <= edge.off(to) ? from : to;
+						if (beside <= longest || (off > static_cast<double>(kFloorGapClosedMm) && !turns) ||
+							!geometry::withinDistanceOfSegment(pivot, start, end, kFoundationTouchToleranceMm)) {
+							continue;
+						}
+						longest = beside;
+						const double sine = -crossOf(way, edge.way);
+						best = {pivot, {asDrawn.way.x * cosine - asDrawn.way.y * sine, asDrawn.way.x * sine + asDrawn.way.y * cosine}};
+					}
+				}
+			}
+			return best;
+		}
+
+		// `ring` so turned, each side then slid by at most kFloorGapClosedMm to meet a neighbour's corner or edge that near
+		// it. A side near more than one takes the nearest, so one that already meets a neighbour stays.
+		geometry::Ring slidOnto(const geometry::Ring& ring, const RectangleTurn& turn, const std::vector<geometry::Ring>& neighbours) {
+			constexpr auto kReach = static_cast<double>(kFloorGapClosedMm);
+			const Vec2d	   drawnWay = Line(ring[0], ring[1]).way;
+			const auto	   across = [](const Vec2d& way) { return Vec2d{-way.y, way.x}; };
+			const auto	   read = [&](const Vec2i64& point, const Vec2d& way) {
+				const Vec2d offset = world::differenceMillimeters(turn.pivot, point);
+				return Vec2d{dotOf(offset, way), dotOf(offset, across(way))};
+			};
+			// The sides in the rectangle's own directions, from the pivot.
+			const Vec2d low = read(ring[0], drawnWay);
+			const Vec2d high = read(ring[2], drawnWay);
+			if (std::min(high.x - low.x, high.y - low.y) <= 2.0 * kReach) {
+				return ring;
+			}
+			struct Side {
+				double				  at;
+				std::optional<double> slide;
+				void				  meet(double place) {
+					 const double by = place - at;
+					 if (std::abs(by) <= kReach && (!slide || std::abs(by) < std::abs(*slide))) {
+						 slide = by;
+					 }
+				}
+				[[nodiscard]] double placed() const { return at + slide.value_or(0.0); }
+			};
+			Side west{low.x, {}};
+			Side east{high.x, {}};
+			Side south{low.y, {}};
+			Side north{high.y, {}};
+			for (const geometry::Ring& other : neighbours) {
+				std::vector<Vec2d> points;
+				for (const Vec2i64& point : other) {
+					points.push_back(read(point, turn.way));
+				}
+				for (const Vec2d& point : points) {
+					const bool level = point.y >= low.y - kReach && point.y <= high.y + kReach;
+					const bool within = point.x >= low.x - kReach && point.x <= high.x + kReach;
+					for (Side* const side : {&west, &east}) {
+						if (level) {
+							side->meet(point.x);
+						}
+					}
+					for (Side* const side : {&south, &north}) {
+						if (within) {
+							side->meet(point.y);
+						}
+					}
+				}
+				for (std::size_t index = 0; index < points.size(); ++index) {
+					const Vec2d& start = points[index];
+					const Vec2d& end = points[(index + 1) % points.size()];
+					const bool	 alongX = std::abs(end.x - start.x) > std::abs(end.y - start.y);
+					for (Side* const one : {&west, &east}) {
+						for (Side* const two : {&south, &north}) {
+							// Where the edge passes this corner, on the side of the rectangle that runs along it.
+							const double share = alongX ? (one->at - start.x) / (end.x - start.x) : (two->at - start.y) / (end.y - start.y);
+							if (share < 0.0 || share > 1.0) {
+								continue;
+							}
+							if (alongX) {
+								two->meet(start.y + share * (end.y - start.y));
+							} else {
+								one->meet(start.x + share * (end.x - start.x));
+							}
+						}
+					}
+				}
+			}
+			geometry::Ring placed;
+			for (const auto& [x, y] : {std::pair{&west, &south}, std::pair{&east, &south}, std::pair{&east, &north}, std::pair{&west, &north}}) {
+				const Vec2d up = across(turn.way);
+				placed.push_back(world::rounded(
+					turn.pivot, {turn.way.x * x->placed() + up.x * y->placed(), turn.way.y * x->placed() + up.y * y->placed()}
+				));
+			}
+			return placed;
+		}
+
 	} // namespace
 
 	bool sharesGround(const geometry::Ring& ring, const geometry::Ring& other) {
@@ -757,9 +884,11 @@ namespace construction {
 					places.insert(places.begin(), corner);
 				}
 			}
+			// Both ends together stray no further than one may, or walls of two thicknesses would meet halfway, neither flush.
+			const auto strays = [](const Vec2i64& far, const Vec2i64& end, const Vec2i64& place) { return Line(far, end).off(place); };
 			const auto meets = [&](const Vec2i64& place) {
-				return runsTo(firstWall, first, place) && runsTo(secondWall, second, place) && staysOnFloor(firstWall, firstFar, place) &&
-					   staysOnFloor(secondWall, secondFar, place);
+				return strays(firstFar, one, place) + strays(secondFar, other, place) <= kMostOffLineMm && runsTo(firstWall, first, place) &&
+					   runsTo(secondWall, second, place) && staysOnFloor(firstWall, firstFar, place) && staysOnFloor(secondWall, secondFar, place);
 			};
 			const auto meeting = std::ranges::find_if(places, meets);
 			if (meeting == places.end()) {
@@ -927,8 +1056,13 @@ namespace construction {
 
 			// Where the wall that goes runs on past the one kept, it is cut level with that one's end, and a short piece joins
 			// the two there.
-			std::set<VertexId> cuts;
-			for (const auto& [past, end] : {std::pair{kept.low() - gone.low(), kept.vertices.front()}, std::pair{gone.high() - kept.high(), kept.vertices.back()}}) {
+			using Cut = std::optional<std::pair<double, VertexId>>;
+			Cut lowCut;
+			Cut highCut;
+			for (Cut* const side : {&lowCut, &highCut}) {
+				const bool	 atLow = side == &lowCut;
+				const auto	 end = atLow ? kept.vertices.front() : kept.vertices.back();
+				const double past = atLow ? kept.low() - gone.low() : gone.high() - kept.high();
 				if (past <= room) {
 					continue;
 				}
@@ -954,18 +1088,10 @@ namespace construction {
 					gone.vertices.emplace_back(line.along(positionOf(cut)), cut);
 					std::ranges::sort(gone.vertices);
 				}
-				cuts.insert(cut);
+				*side = {line.along(positionOf(cut)), cut};
 			}
-			const auto cutAt = [&](bool atLow) {
-				for (const auto& [distance, vertex] : gone.vertices) {
-					if (cuts.contains(vertex) && (std::abs(distance - kept.low()) <= room) == atLow) {
-						return distance;
-					}
-				}
-				return atLow ? -std::numeric_limits<double>::max() : std::numeric_limits<double>::max();
-			};
-			const double from = cutAt(true);
-			const double to = cutAt(false);
+			const double from = lowCut ? lowCut->first : -std::numeric_limits<double>::max();
+			const double to = highCut ? highCut->first : std::numeric_limits<double>::max();
 
 			for (const SegmentId id : gone.walls) {
 				const WallSegment& piece = *world.getSegment(id);
@@ -978,8 +1104,8 @@ namespace construction {
 				if (world.getVertex(vertex) == nullptr || distance < from || distance > to) {
 					continue;
 				}
-				if (cuts.contains(vertex)) {
-					const bool atLow = distance == from;
+				const bool atLow = lowCut && lowCut->second == vertex;
+				if (atLow || (highCut && highCut->second == vertex)) {
 					link(vertex, atLow ? kept.vertices.front().second : kept.vertices.back().second);
 					continue;
 				}
@@ -1496,52 +1622,14 @@ namespace construction {
 		return ring;
 	}
 
-	geometry::Ring ConstructionWorld::alongNeighbours(const world::Frame& frame, geometry::Ring ring) const {
-		const double					 leastCosine = std::cos(kMostTurnTakenDegrees * std::numbers::pi / 180.0);
-		const std::size_t				 count = ring.size();
-		std::vector<std::optional<Line>> taken(count);
-		std::vector<double>				 shared(count, static_cast<double>(kFloorGapClosedMm));
+	geometry::Ring ConstructionWorld::fittedRectangle(const world::Frame& frame, geometry::Ring ring, bool turns) const {
+		std::vector<geometry::Ring> neighbours;
 		for (const Foundation* floor : floorsNear(frame, ring)) {
-			const std::optional<geometry::Ring> other = inFrame(frame, *this, *floor);
-			for (std::size_t index = 0; other && index < other->size(); ++index) {
-				const Vec2i64& start = (*other)[index];
-				const Vec2i64& end = (*other)[(index + 1) % other->size()];
-				const Line	   edge(start, end);
-				for (std::size_t side = 0; side < count; ++side) {
-					const Vec2i64& from = ring[side];
-					const Vec2i64& to = ring[(side + 1) % count];
-					// Both outlines are counter-clockwise, so floors either side of a line run along it opposite ways.
-					const bool onEdge = geometry::withinDistanceOfSegment(from, start, end, kFoundationTouchToleranceMm) ||
-										geometry::withinDistanceOfSegment(to, start, end, kFoundationTouchToleranceMm);
-					if (!onEdge || dotOf(Line(from, to).way, edge.way) > -leastCosine ||
-						std::max(edge.off(from), edge.off(to)) <= static_cast<double>(kFloorGapClosedMm)) {
-						continue;
-					}
-					const auto [low, high] = std::minmax({edge.along(from), edge.along(to)});
-					const double beside = std::min(high, distanceBetween(start, end)) - std::max(low, 0.0);
-					if (beside > shared[side]) {
-						shared[side] = beside;
-						taken[side] = edge;
-					}
-				}
+			if (std::optional<geometry::Ring> other = inFrame(frame, *this, *floor)) {
+				neighbours.push_back(std::move(*other));
 			}
 		}
-		const geometry::Ring drawn = ring;
-		for (std::size_t corner = 0; corner < count; ++corner) {
-			const std::size_t before = (corner + count - 1) % count;
-			const auto		  strays = [&](const std::optional<Line>& line) {
-				return line && line->off(drawn[corner]) > static_cast<double>(kFoundationTouchToleranceMm);
-			};
-			if (!strays(taken[before]) && !strays(taken[corner])) {
-				continue;
-			}
-			const Line first = taken[before].value_or(Line(drawn[before], drawn[corner]));
-			const Line second = taken[corner].value_or(Line(drawn[corner], drawn[(corner + 1) % count]));
-			if (const std::optional<double> meeting = first.crossing(second)) {
-				ring[corner] = first.at(*meeting);
-			}
-		}
-		return ring;
+		return slidOnto(ring, turnBeside(ring, neighbours, turns), neighbours);
 	}
 
 	JoinedOutline ConstructionWorld::joinedOutline(

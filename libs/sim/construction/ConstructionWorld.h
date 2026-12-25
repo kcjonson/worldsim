@@ -396,16 +396,17 @@ namespace construction {
 		// the version has moved; the version moves again only when something changed.
 		Merged mergeTouching(const SiteStates& sites);
 
-		// `ring` as it is stored, in `frame`'s millimetres: a gap or an overlap of at most kFloorGapClosedMm between it and
-		// a floor beside it is closed, its corners moved onto that floor's outline. Two floors can be turned from each other
-		// by a hair, and the wedge between them is nothing a player drew. `of` is the floor it changes, if any.
+		// `ring` with a gap or an overlap of at most kFloorGapClosedMm between it and a floor beside it closed, its corners
+		// moved onto that floor's outline, in `frame`'s millimetres. Two floors can be turned from each other by a hair, and
+		// the wedge between them is nothing a player drew. `of` is the floor it changes, if any. The tools fit an outline
+		// once, to show it, and the overloads that take a frame commit that very outline; those that take points fit it.
 		[[nodiscard]] geometry::Ring fitted(const world::Frame& frame, geometry::Ring ring, FoundationId of = kInvalidFoundation) const;
 
-		// A drawn rectangle whose sides take the edges they are drawn along. The tool draws square to its own frame, and a
-		// floor begun elsewhere or drawn freely can face up to a few degrees another way, so a side set against one from a
-		// corner leaves it by more than `fitted` closes. Such a side is put in the line of that edge: its corner there stays,
-		// and the other goes along the side it ends to where the two lines meet.
-		[[nodiscard]] geometry::Ring alongNeighbours(const world::Frame& frame, geometry::Ring ring) const;
+		// A drawn rectangle beside its neighbours, still a rectangle: turned whole to face as the floor it is drawn along,
+		// then each side that is at most kFloorGapClosedMm off a neighbour slid onto it. The tool draws square to its own
+		// frame, and a floor begun elsewhere or drawn freely can face a few degrees another way; without `turns` only a turn
+		// that closes such a gap is taken.
+		[[nodiscard]] geometry::Ring fittedRectangle(const world::Frame& frame, geometry::Ring ring, bool turns) const;
 
 		// What a floor of `ring` and `material` would be once all is built and removed that is ordered. Both are in `frame`'s
 		// millimetres, and floors it doesn't reach are left out. `of` is the floor whose outline `ring` replaces, if any.
