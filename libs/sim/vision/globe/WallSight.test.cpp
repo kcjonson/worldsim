@@ -226,7 +226,8 @@ namespace {
 	}
 
 	// In `frame`, on ground laid with the tests' millimetres.
-	StructureOutline outlineOf(const LaidGround& ground, const Frame& frame, const ConstructionWorld& world) {
+	StructureOutline
+	outlineOf(const LaidGround& ground, const Frame& frame, const ConstructionWorld& world, vision::globe::WallGraphOutlines& known) {
 		const auto placed = [&](construction::VertexId vertex) {
 			return frame.toMillimeters(ground.at(construction::test::millimeters(world.getVertex(vertex)->point)));
 		};
@@ -242,8 +243,13 @@ namespace {
 			world,
 			walls,
 			construction::openingGapsBySegment(world, {.builtOnly = true}),
-			construction::openingGapsBySegment(world, {})
+			construction::openingGapsBySegment(world, {}),
+			known
 		);
+	}
+	StructureOutline outlineOf(const LaidGround& ground, const Frame& frame, const ConstructionWorld& world) {
+		vision::globe::WallGraphOutlines none;
+		return outlineOf(ground, frame, world, none);
 	}
 	StructureOutline outlineOf(const LaidGround& ground, const ConstructionWorld& world) {
 		return outlineOf(ground, ground.frame, world);
@@ -646,6 +652,41 @@ TEST_P(RoundWallSight, WallsThatOnlyTouchAreShut) {
 	ConstructionWorld room;
 	buildRoom(room, {0, 0}, 6'000);
 	EXPECT_TRUE(outlineOf(ground, room).joins.empty());
+}
+
+// However one set of walls changes, the outline worked out with what is known of the last is that worked out from nothing.
+TEST_P(RoundWallSight, AChangeWorksOutWhatChanged) {
+	ConstructionWorld				 world;
+	vision::globe::WallGraphOutlines known;
+	const auto						 expectWhole = [&](std::size_t graphs) {
+		  const StructureOutline outline = outlineOf(ground, ground.frame, world, known);
+		  EXPECT_EQ(outline, outlineOf(ground, world));
+		  EXPECT_EQ(known.size(), graphs);
+		  walls.set(1, ground.frame, outline);
+		  geometry::globe::SightBodies freshBodies{ground.planet};
+		  WallSight					   fresh{ground.planet, freshBodies};
+		  fresh.set(1, ground.frame, outline);
+		  EXPECT_EQ(walls.edgeCount(), fresh.edgeCount());
+		  EXPECT_EQ(walls.openingsWithin(ground.frame, 20'000).size(), fresh.openingsWithin(ground.frame, 20'000).size());
+		  for (const Vec2i64& spot : Ring{{2'000, 1'500}, {6'000, 3'000}, {2'000, -2'000}}) {
+			  const Frame eye = ground.eyeAt(spot);
+			  EXPECT_EQ(bodies.facing(eye, 20'000).edges.size(), freshBodies.facing(eye, 20'000).edges.size());
+			  EXPECT_EQ(lookFrom(eye), geometry::computeVisibilityPolygon({0, 0}, kSightMm, freshBodies.facing(eye, kSightMm).edges));
+		  }
+	};
+	const SegmentId north = buildRoom(world, {100, 100}, 3'800);
+	expectWhole(1);
+	buildRoom(world, {8'100, 100}, 3'800);
+	expectWhole(2);
+	const construction::OpeningId door = world.addOpening(north, 0.5F, "Door", "Wood", "Regular");
+	expectWhole(2);
+	world.setOpeningState(door, FoundationState::Built);
+	expectWhole(2);
+	EXPECT_EQ(outlineOf(ground, ground.frame, world, known).openings.size(), 1U);
+	build(world, {3'900, 2'000}, {8'100, 2'000});
+	expectWhole(1);
+	world.setSegmentState(north, FoundationState::Blueprint);
+	expectWhole(1);
 }
 
 // Structures come, change, and go, each by itself; what isn't walls stands among them and isn't told as one.

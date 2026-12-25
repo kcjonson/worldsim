@@ -82,10 +82,12 @@ namespace vision::globe {
 			bool								 isJoin = false;
 		};
 
+		static constexpr std::int32_t kNoBody = -1;
+
 		struct Structure {
 			geometry::globe::Place	  origin;
 			StructureOutline		  outline;
-			std::vector<std::int32_t> bodies;
+			std::vector<std::int32_t> bodies; // a graph's each, then a join's
 			std::vector<std::int32_t> openings;
 		};
 
