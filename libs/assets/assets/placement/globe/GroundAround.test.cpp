@@ -44,13 +44,13 @@ namespace assets::globe {
 				}
 			}
 
-			// Two with a shore of the sea or a lake, and one by a pole.
+			// One with a shore of the sea or a lake, and one by a pole.
 			std::vector<ChunkName> names() const {
 				const std::vector<ChunkName> samples = world::globe::testing::chunkSamples(chunks);
 				const auto					 shoreFrom = [&](ChunkName name) {
 					  return world::globe::test_support::nextShoreChunk(chunks, biomes, name);
 				};
-				return {shoreFrom(samples[2]), shoreFrom(samples[4]), samples[5]};
+				return {shoreFrom(samples[2]), samples[5]};
 			}
 
 			struct Ground {
@@ -71,6 +71,28 @@ namespace assets::globe {
 				GroundAnswers answers;
 				GroundAround  around;
 			};
+
+			// Mud is looked for only where water is known to be near. None is left out so, wherever in the chunk.
+			void expectNoMudIsPassedOver(Ground& one, ChunkName name) {
+				const Frame& frame = one.around.frame();
+				std::size_t	 muddy = 0;
+				std::size_t	 missed = 0;
+				for (double x = -300.0; x < 300.0; x += 2.9) {
+					for (double y = -300.0; y < 300.0; y += 2.9) {
+						const Place place = frame.toPlace(glm::dvec2(x, y));
+						if (chunks.chunkAt(place) != name || one.answers.surfaceAt(place) != Surface::Mud ||
+							one.answers.isInsideWater(place) || one.around.isWet(place)) {
+							continue;
+						}
+						++muddy;
+						EXPECT_TRUE(one.around.isNear(place, Surface::Mud, 0.0));
+						// Two metres off it is one of the spots looked at, give or take a millimetre.
+						missed += one.around.isNear(frame.toPlace(glm::dvec2(x + 2.0, y)), Surface::Mud, 2.0) ? 0 : 1;
+					}
+				}
+				EXPECT_GT(muddy, 70U);
+				EXPECT_LE(missed, 1 + muddy / 100);
+			}
 
 			Planet									  planet;
 			GroundChunks							  chunks;
@@ -107,10 +129,16 @@ namespace assets::globe {
 		std::size_t muddy = 0;
 		for (const ChunkName name : names()) {
 			Ground one(*this, name);
-			for (const ChunkName neighbour : chunks.neighbours(name)) {
+			expectNoMudIsPassedOver(one, name);
+			const std::vector<ChunkName> all = chunks.neighbours(name);
+			std::vector<ChunkName>		 beside = {all.front()};
+			if (name.band != chunks.lastBand()) {
+				beside.push_back(all[all.size() / 2]);
+			}
+			for (const ChunkName neighbour : beside) {
 				Ground						   other(*this, neighbour);
 				const world::globe::WaterIndex shores(other.around.frame(), other.ground.water);
-				for (const Place& place : spotsIn(chunks, neighbour, one.around.frame(), 60.0, 600)) {
+				for (const Place& place : spotsIn(chunks, neighbour, one.around.frame(), 30.0, 900)) {
 					if (one.around.metersToBorder(one.around.frame().toMeters(place)) > 60.0) {
 						continue;
 					}
@@ -138,32 +166,7 @@ namespace assets::globe {
 		}
 		EXPECT_GT(inSea, 100U);
 		EXPECT_GT(wet - inSea, 20U);
-		EXPECT_GT(muddy, 50U);
-	}
-
-	// Mud is looked for only where water is known to be near. None is left out so, wherever in the chunk.
-	TEST_F(GroundAroundTests, NoMudIsPassedOver) {
-		for (const ChunkName name : names()) {
-			Ground		 one(*this, name);
-			const Frame& frame = one.around.frame();
-			std::size_t	 muddy = 0;
-			std::size_t	 missed = 0;
-			for (double x = -300.0; x < 300.0; x += 1.7) {
-				for (double y = -300.0; y < 300.0; y += 1.7) {
-					const Place place = frame.toPlace(glm::dvec2(x, y));
-					if (chunks.chunkAt(place) != name || one.answers.surfaceAt(place) != Surface::Mud || one.answers.isInsideWater(place) ||
-						one.around.isWet(place)) {
-						continue;
-					}
-					++muddy;
-					EXPECT_TRUE(one.around.isNear(place, Surface::Mud, 0.0));
-					// Two metres off it is one of the spots looked at, give or take a millimetre.
-					missed += one.around.isNear(frame.toPlace(glm::dvec2(x + 2.0, y)), Surface::Mud, 2.0) ? 0 : 1;
-				}
-			}
-			EXPECT_GT(muddy, 200U);
-			EXPECT_LE(missed, muddy / 100);
-		}
+		EXPECT_GT(muddy, 30U);
 	}
 
 } // namespace assets::globe

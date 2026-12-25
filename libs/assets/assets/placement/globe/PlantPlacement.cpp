@@ -539,7 +539,7 @@ namespace assets::globe {
 			const auto			  most = static_cast<std::uint32_t>(std::max(clumping.clumpSizeMax, 0));
 			const std::uint32_t	  size = draws::wholeBetween(drawn(start.key, Draw::ClumpSize), least, most);
 			const double		  radius =
-				kClumpRound *
+				kRoundOfSquare *
 				static_cast<double>(draws::between(drawn(start.key, Draw::ClumpRadius), clumping.clumpRadiusMin, clumping.clumpRadiusMax));
 			const Frame middle(placement.chunks.mesh().planet(), start.place);
 			for (std::uint32_t member = 0; member < size; ++member) {

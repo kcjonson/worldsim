@@ -53,9 +53,9 @@ namespace assets::globe {
 		const Growth& growthIn(world::Biome biome) const { return growths[static_cast<std::size_t>(biome)]; }
 	};
 
-	// A clump's plants lie over a round of ground with the area of the square, twice the clump's radius on a side, that the
-	// definitions' numbers were set with, so that they stand as close.
-	inline constexpr double kClumpRound = 1.1283791670955126; // 2 / sqrt(pi)
+	// The definitions' numbers were set with squares: a clump's plants lay over one, and mud was looked for in one, so that a
+	// slanting bank grew reeds further out than a level one. Here both are rounds of the same area.
+	inline constexpr double kRoundOfSquare = 1.1283791670955126; // 2 / sqrt(pi)
 
 	std::vector<PlantRule> plantRules(const AssetRegistry& registry, std::span<const std::string> spawnOrder);
 
