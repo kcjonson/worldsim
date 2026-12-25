@@ -1531,6 +1531,7 @@ namespace construction {
 	}
 
 	ValidationResult ConstructionValidator::checkClearOfPole(const geometry::Ring& points) const {
+		// Corners are enough: the line between two of them passes nearer the pole by under 1 mm in 10 m, 10 mm in 64 m.
 		for (std::size_t index = 0; index < points.size(); ++index) {
 			if (tooCloseToPole(frame_.point(points[index]))) {
 				return {ValidationCode::TooCloseToPole, index, 0, 0.0};
