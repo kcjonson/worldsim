@@ -176,6 +176,9 @@ namespace geometry::globe {
 			findRegions();
 			splice();
 			forget();
+			if (changedBox) {
+				report.changedGround.push_back(*changedBox);
+			}
 		}
 
 	  private:
@@ -1044,7 +1047,13 @@ namespace geometry::globe {
 			}
 		}
 
+		void noteBox(std::int32_t triangle) {
+			const SpaceBox& box = mesh.triangleGrid.boxOf(triangle);
+			changedBox = changedBox ? changedBox->with(box) : box;
+		}
+
 		void remove(std::int32_t triangle) {
+			noteBox(triangle);
 			mesh.triangleGrid.erase(triangle);
 			mesh.marks[index(triangle)] = 0;
 			for (int edge = 0; edge < 3; ++edge) {
@@ -1131,6 +1140,7 @@ namespace geometry::globe {
 				made.faceOpening = mesh.covers[index(cover)].tags.opening;
 				mesh.tris[index(id)] = made;
 				mesh.triangleGrid.insert(id, mesh.triangleBox(id));
+				noteBox(id);
 				note(id, nav::kTriangleCreated);
 			}
 			mesh.freeTriangles.insert(mesh.freeTriangles.end(), hole.begin() + static_cast<std::ptrdiff_t>(reused), hole.end());
@@ -1176,6 +1186,7 @@ namespace geometry::globe {
 			mesh.legalize(rimEdges, flipped);
 			for (const std::int32_t triangle : flipped) {
 				note(triangle, nav::kTriangleFlipped | nav::kTriangleFreed | nav::kTriangleCreated);
+				noteBox(triangle); // flips only cut the same ground otherwise
 				for (const std::int32_t neighbor : mesh.tris[index(triangle)].neighbor) {
 					if (neighbor >= 0) {
 						note(neighbor, nav::kTriangleBorder);
@@ -1236,9 +1247,9 @@ namespace geometry::globe {
 
 		std::vector<SpotLine>				   edited;	// every line that went or came, or the stretches of it that matter
 		std::vector<std::pair<double, double>> shallow; // forEachClearStretch's
-		std::vector<std::int32_t> goneLines;
-		std::vector<Gone>		  gone;
-		std::vector<RingId>		  come;
+		std::vector<std::int32_t>			   goneLines;
+		std::vector<Gone>					   gone;
+		std::vector<RingId>					   come;
 
 		std::vector<Place>			chain; // cut's, of the line it is at
 		std::vector<Place>			farOff;
@@ -1248,7 +1259,7 @@ namespace geometry::globe {
 		std::vector<Touched>		touched;
 		std::vector<LinkSource>		touchedSources;
 		std::vector<std::int32_t>	doubtful; // links growGround can't tell of
-		std::vector<std::uint32_t>	bare; // vertices that lost their last fixed link, some of which got another
+		std::vector<std::uint32_t>	bare;	  // vertices that lost their last fixed link, some of which got another
 
 		std::vector<std::int32_t> hole;
 		std::vector<std::int32_t> nearby; // trianglesIn's
@@ -1261,6 +1272,7 @@ namespace geometry::globe {
 		std::vector<std::int32_t>						regionOf;		  // by triangle of the filling
 		std::vector<std::optional<std::vector<RingId>>> outlinesOfRegion; // nothing for one that isn't wanted
 		std::vector<std::uint32_t>						emptied;
+		std::optional<SpaceBox>							changedBox;
 	};
 
 	PatchableMesh::PatchableMesh(const Planet& planet, const PatchableMeshArgs& args)
@@ -1379,7 +1391,7 @@ namespace geometry::globe {
 		const auto check = [this](std::span<const Place> corners) {
 			for (const Place& place : corners) {
 				if (placeToward(planet, directionOf(place)) != place) {
-					throw std::invalid_argument("PatchableMesh: an outline's corner isn't a place on this planet");
+					throw std::invalid_argument("PatchableMesh: a corner isn't a place on this planet");
 				}
 			}
 		};
@@ -1388,6 +1400,9 @@ namespace geometry::globe {
 		}
 		for (const OutlineMove& move : edits.moves) {
 			check(move.corners);
+		}
+		for (const DoorPortal& door : edits.doorAdds) {
+			check(std::array{door.a, door.b});
 		}
 		// The first edit of each outline there is, by its id.
 		struct Edit {
@@ -1471,6 +1486,7 @@ namespace geometry::globe {
 				freeOutlines.push_back(change.ring);
 			}
 		}
+		editDoors(edits, report);
 
 		std::ranges::sort(report.changes, {}, &nav::ChangedTriangle::id);
 		std::size_t kept = 0;
@@ -1488,7 +1504,9 @@ namespace geometry::globe {
 				change.why &= static_cast<std::uint8_t>(~nav::kTriangleBorder);
 			}
 		}
-		report.opens = !edits.removes.empty() || !edits.moves.empty() || !std::ranges::all_of(edits.adds, nav::onlyCloses<Place>);
+		// A door gone lets through whoever was too wide for it.
+		report.opens = !edits.removes.empty() || !edits.moves.empty() || !edits.doorAdds.empty() || !edits.doorRemoves.empty() ||
+					   !std::ranges::all_of(edits.adds, nav::onlyCloses<Place>);
 		settle(report);
 		return report;
 	}
@@ -1568,6 +1586,15 @@ namespace geometry::globe {
 			containing.push_back(&ring);
 		}
 		return nav::classifyCover(containing, ranksBefore);
+	}
+
+	FaceTags PatchableMesh::tagsWithout(std::int32_t triangle, const std::function<bool(RingId)>& isLeftOut) const {
+		const Cover&		over = covers[index(coverIds[index(triangle)])];
+		std::vector<RingId> rings = over.rings;
+		const auto			goes = [&](RingId ring) {
+			 return ring != kGroundToken && isLeftOut(ring);
+		};
+		return std::erase_if(rings, goes) == 0 ? over.tags : tagsOf(rings);
 	}
 
 	// Counts as one use until dropped.
