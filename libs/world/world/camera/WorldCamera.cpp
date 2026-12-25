@@ -3,6 +3,7 @@
 #include <glm/common.hpp>
 #include <glm/vec2.hpp>
 
+
 namespace world {
 
 	namespace {
@@ -30,7 +31,7 @@ namespace world {
 	void WorldCamera::move(float dx, float dy, float dt) {
 		// Scale pan speed inversely with zoom so screen distance feels consistent
 		const float effectiveSpeed = m_panSpeed / m_zoom;
-		m_targetCenter = m_targetCenter + glm::vec2(dx * effectiveSpeed * dt, dy * effectiveSpeed * dt);
+		m_targetCenter = m_targetCenter + ViewTurn(turn()).toGround(glm::vec2(dx * effectiveSpeed * dt, dy * effectiveSpeed * dt));
 	}
 
 	void WorldCamera::update(float dt) {
@@ -43,17 +44,18 @@ namespace world {
 		if (distanceMeters(m_center, m_targetCenter) < kSettledMeters) {
 			m_center = m_targetCenter;
 		}
+		groundTurn.setMiddle(m_center);
 	}
 
 	WorldPoint WorldCamera::screenToWorld(float screenX, float screenY, int viewportWidth, int viewportHeight, float pixelsPerMeter) const {
-		const glm::dvec2 view = viewMeters(viewportWidth, viewportHeight, pixelsPerMeter, m_zoom);
+		const glm::dvec2 size = viewMeters(viewportWidth, viewportHeight, pixelsPerMeter, m_zoom);
 		const double	 across = static_cast<double>(screenX) / static_cast<double>(viewportWidth) - 0.5;
 		const double	 down = static_cast<double>(screenY) / static_cast<double>(viewportHeight) - 0.5;
-		return m_center + glm::dvec2(across * view.x, down * view.y);
+		return groundTurn.place(m_center, {across * size.x, down * size.y});
 	}
 
 	cedar::Vec2 WorldCamera::worldToScreen(WorldPoint point, int viewportWidth, int viewportHeight, float pixelsPerMeter) const {
-		const glm::vec2 fromCenter = offset(m_center, point);
+		const glm::vec2 fromCenter = groundTurn.meters(m_center, point);
 		const float		scale = pixelsPerMeter * m_zoom;
 		return cedar::Vec2{
 			fromCenter.x * scale + static_cast<float>(viewportWidth) * 0.5F,
@@ -61,13 +63,18 @@ namespace world {
 		};
 	}
 
+	cedar::Vec2 WorldCamera::worldToScreen(const Footing& footing, WorldPoint point, int viewportWidth, int viewportHeight, float pixelsPerMeter) const {
+		const glm::vec2 fromCenter(footing.meters(point));
+		return fromCenter * (pixelsPerMeter * m_zoom) + glm::vec2(static_cast<float>(viewportWidth), static_cast<float>(viewportHeight)) * 0.5F;
+	}
+
 	VisibleGround WorldCamera::visibleGround(int viewportWidth, int viewportHeight, float pixelsPerMeter) const {
 		const glm::dvec2 half = viewMeters(viewportWidth, viewportHeight, pixelsPerMeter, m_zoom) * 0.5;
 		return {.corners = {
-					m_center + glm::dvec2(-half.x, -half.y),
-					m_center + glm::dvec2(half.x, -half.y),
-					m_center + glm::dvec2(half.x, half.y),
-					m_center + glm::dvec2(-half.x, half.y),
+					groundTurn.place(m_center, {-half.x, -half.y}),
+					groundTurn.place(m_center, {half.x, -half.y}),
+					groundTurn.place(m_center, {half.x, half.y}),
+					groundTurn.place(m_center, {-half.x, half.y}),
 				}};
 	}
 

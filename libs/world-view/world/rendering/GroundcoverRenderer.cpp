@@ -72,6 +72,7 @@ void GroundcoverRenderer::buildGroundcoverChunk(
 ) {
 	cache.byDef.clear();
 	cache.built = true;
+	cache.uprightAtTurn = 0.0;
 
 	const auto* index = executor.getChunkIndex(coord);
 	if (index == nullptr) {
@@ -134,6 +135,18 @@ void GroundcoverRenderer::dropRemovedGroundcover(
 	cache.edits = edits->groundcover;
 }
 
+void GroundcoverRenderer::standUpright(GroundcoverChunkCache& cache, double turn) {
+	const auto since = static_cast<float>(world::turnPast(cache.uprightAtTurn, turn));
+	for (auto& [defName, buckets] : cache.byDef) {
+		for (auto& instances : buckets) {
+			for (cedar::InstanceData& instance : instances) {
+				instance.rotation -= since;
+			}
+		}
+	}
+	cache.uprightAtTurn = turn;
+}
+
 void GroundcoverRenderer::render(const assets::RenderContext& ctx, RenderStats& stats) {
 	// Zoom LOD: a tuft is kGroundcoverHeightM tall; below kGroundcoverLodCutoffPx on screen
 	// we skip the geometry entirely and let the grass tile texture carry it. Tunable.
@@ -143,8 +156,7 @@ void GroundcoverRenderer::render(const assets::RenderContext& ctx, RenderStats& 
 		return;
 	}
 
-	// Each chunk's instances are kept from its corner (world-coordinates.md 13): it is culled where that corner is in the
-	// render frame, and drawn with the camera shifted to it.
+	// Each chunk's instances are kept from its corner along its axes (world-coordinates.md 7) and drawn with its camera.
 	const assets::VisibleBounds vis = ctx.frame.visible(assets::kMinCullMarginMeters);
 	constexpr float				kSize = world::kChunkWorldSize;
 
@@ -163,14 +175,16 @@ void GroundcoverRenderer::render(const assets::RenderContext& ctx, RenderStats& 
 		} else {
 			dropRemovedGroundcover(ctx.executor, coord, cache);
 		}
-		const glm::vec2 origin = ctx.frame.origin(coord);
-		if (origin.x + kSize < vis.minX || origin.x > vis.maxX || origin.y + kSize < vis.minY || origin.y > vis.maxY ||
-			!ctx.drawBound.meets(
-				{origin.x, origin.x + kSize, origin.y, origin.y + kSize}, std::max(kGroundcoverReachM, assets::kMinCullMarginMeters)
-			)) {
+		const assets::VisibleBounds whole = ctx.frame.boundsFrom(coord, {0.0F, kSize, 0.0F, kSize});
+		if (whole.maxX < vis.minX || whole.minX > vis.maxX || whole.maxY < vis.minY || whole.minY > vis.maxY ||
+			!ctx.drawBound.meets(whole, std::max(kGroundcoverReachM, assets::kMinCullMarginMeters))) {
 			continue;
 		}
-		const cedar::Primitives::WorldCamera camera = ctx.frame.cameraFrom(origin);
+		// Rewritten a redraw step at a time: between two a tuft leans by less than shows.
+		if (const double turn = ctx.frame.ground().of(coord); ctx.frame.ground().redrawDue(turn, cache.uprightAtTurn)) {
+			standUpright(cache, ctx.frame.ground().laidFor(turn));
+		}
+		const cedar::Primitives::WorldCamera camera = ctx.frame.cameraOf(coord);
 		for (auto& [defName, buckets] : cache.byDef) {
 			const auto&	 handles = ensureGroundcoverVariants(defName);
 			const size_t count = std::min(buckets.size(), handles.size());

@@ -30,16 +30,22 @@ public:
         return renderData;
     }
 
-    /// The render data's positions are metres from this chunk's corner, read from each entity's Location. The game sets
-    /// it to the camera's chunk before the update, so the floats are small where the camera looks; the renderer shifts
-    /// them into its frame by whole chunks.
-    void setOrigin(world::ChunkCoordinate chunk) { origin = chunk; }
+    /// The render data's positions are metres from this chunk's corner, read from each entity's Location, along the
+    /// render frame's axes: the ground as `ground` has it turned (world::WorldCamera::ground). The game sets it to the
+    /// camera's before the update, so the floats are small where the camera looks; the renderer shifts them into its
+    /// frame by the corner's place there.
+    void setOrigin(world::ChunkCoordinate chunk, const world::GroundTurn& ground) {
+        origin = chunk;
+        view = ViewFrame(chunk, ground);
+    }
+    /// What the last update's positions, and every record's side, turn, and depth, are in.
+    [[nodiscard]] const ViewFrame& renderDataView() const { return view; }
 
     /// The camera's density in pixels a metre, which picks the detail level a skeleton figure's mesh is cut at. The
     /// game sets it before the update, as it sets the origin.
     void setScreenDensity(float pixelsPerMeter) { screenPixelsPerMeter = pixelsPerMeter; }
 
-    /// The ground the camera shows, in metres from the origin's corner: skeleton figures far off it hold no mesh, and
+    /// The ground the camera shows, in the render data's metres: skeleton figures far off it hold no mesh, and
     /// one near it has a mesh built ahead. Everywhere until the game sets it, before the update, as it sets the origin.
     void setVisibleGround(glm::vec2 low, glm::vec2 high) {
         visibleLow = low;
@@ -53,11 +59,12 @@ public:
     [[nodiscard]] world::ChunkCoordinate renderDataOrigin() const { return origin; }
 
 private:
-    /// One record a depth strip of a parts item at its turn, at scale 1 and rotation 0 (the view is turned).
-    void pushItemStrips(uint32_t templateId, const ecs::Appearance& appearance, glm::vec2 position, uint32_t turnQuanta);
+    /// One record a depth strip of a parts item at its turn as `seen` has it, at scale 1.
+    void pushItemStrips(uint32_t templateId, const ecs::Appearance& appearance, glm::vec2 position, float groundRadians, const StandingView& seen);
 
     std::vector<assets::EntitySprite> renderData;
     world::ChunkCoordinate            origin;
+    ViewFrame                         view{world::ChunkCoordinate{}};
     float                             screenPixelsPerMeter = assets::kReferencePixelsPerMeter;
     glm::vec2                         visibleLow{std::numeric_limits<float>::lowest()};
     glm::vec2                         visibleHigh{std::numeric_limits<float>::max()};

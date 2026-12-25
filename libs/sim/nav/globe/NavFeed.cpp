@@ -4,6 +4,7 @@
 
 #include <cedar/utils/Log.h>
 #include <globe/Frame.h>
+#include <globe/PathQuery.h>
 #include <world/globe/ChunksNear.h>
 
 #include <glm/geometric.hpp>
@@ -12,16 +13,20 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <tuple>
 #include <utility>
 
 namespace nav::globe {
 
+	using geometry::globe::DoorPortal;
 	using geometry::globe::groundDistanceMeters;
 	using geometry::globe::NavOutline;
 	using geometry::globe::PatchableMesh;
 	using geometry::globe::PatchEdits;
 	using geometry::globe::PatchReport;
 	using geometry::globe::Place;
+	using geometry::globe::SpaceBox;
+	using geometry::nav::DoorId;
 	using geometry::nav::kNoRing;
 	using geometry::nav::RingId;
 	using world::HoldKind;
@@ -30,6 +35,43 @@ namespace nav::globe {
 	namespace {
 
 		constexpr std::uint64_t kNeverCompared = std::numeric_limits<std::uint64_t>::max();
+
+		// All that tells one wall from another. It is the one that points to it that must last.
+		auto contentOf(const NavOutline& wall) {
+			return std::tie(
+				wall.ring, wall.provenanceId, wall.openingId, wall.blocked, wall.holeCapable, wall.coverOnly, wall.blockerGroup
+			);
+		}
+		auto contentOf(const DoorPortal& door) {
+			return std::tie(door.openingId, door.a, door.b, door.clearWidthMm);
+		}
+
+		// What is in the mesh by what it is, to be had back by whatever is the same.
+		template <typename Item, typename Id>
+		class Kept {
+		  public:
+			struct Entry {
+				const Item* item;
+				Id			id;
+			};
+
+			void add(const Item& item, Id id) { entries.emplace(contentOf(item), Entry{&item, id}); }
+
+			std::optional<Id> take(const Item& item) {
+				const auto found = entries.find(contentOf(item));
+				if (found == entries.end()) {
+					return std::nullopt;
+				}
+				const Id id = found->second.id;
+				entries.erase(found);
+				return id;
+			}
+
+			const auto& rest() const { return entries; }
+
+		  private:
+			std::multimap<decltype(contentOf(std::declval<const Item&>())), Entry> entries;
+		};
 
 	} // namespace
 
@@ -95,6 +137,14 @@ namespace nav::globe {
 		changed.insert_or_assign(key, std::nullopt);
 	}
 
+	void NavFeed::putStructure(StructureId structure, StructureOutlines outlines) {
+		changedStructures.insert_or_assign(structure, std::move(outlines));
+	}
+
+	void NavFeed::takeStructure(StructureId structure) {
+		changedStructures.insert_or_assign(structure, StructureOutlines{});
+	}
+
 	void NavFeed::renewWater(ChunkName name) {
 		if (water.contains(name)) {
 			toRenew.insert(name);
@@ -141,10 +191,78 @@ namespace nav::globe {
 		isGathered = true;
 		PatchEdits edits;
 		gatherChanges(budget.removals, edits);
+		gatherStructures(edits);
 		gatherWater(edits);
 		gatherGrounds(mesh, budget, edits);
-		assert(coming.size() == edits.adds.size());
+		assert(coming.size() == edits.adds.size() && comingDoors.size() == edits.doorAdds.size());
+		noteClosed(mesh, edits);
 		return edits;
+	}
+
+	void NavFeed::gatherStructures(PatchEdits& edits) {
+		std::map<StructureId, Structure> before;
+		Kept<NavOutline, RingId>		 walls;
+		Kept<DoorPortal, DoorId>		 doors;
+		for (const auto& [id, outlines] : changedStructures) {
+			auto found = structures.extract(id);
+			if (found.empty()) {
+				continue;
+			}
+			const Structure& old = before.insert(std::move(found)).position->second;
+			for (std::size_t at = 0; at < old.rings.size(); ++at) {
+				if (old.rings[at] != kNoRing) {
+					walls.add(old.outlines.walls[at], old.rings[at]);
+				}
+			}
+			for (std::size_t at = 0; at < old.doors.size(); ++at) {
+				doors.add(old.outlines.doors[at], old.doors[at]);
+			}
+		}
+		for (auto& [id, outlines] : std::exchange(changedStructures, {})) {
+			if (outlines.walls.empty() && outlines.doors.empty()) {
+				continue;
+			}
+			Structure& now = structures[id];
+			now.outlines = std::move(outlines);
+			for (const NavOutline& wall : now.outlines.walls) {
+				const std::optional<RingId> same = walls.take(wall);
+				if (!same) {
+					coming.emplace_back(Wall{id, now.rings.size()});
+					edits.adds.push_back(wall);
+				}
+				now.rings.push_back(same.value_or(kNoRing));
+			}
+			for (const DoorPortal& door : now.outlines.doors) {
+				const std::optional<DoorId> same = doors.take(door);
+				if (!same) {
+					comingDoors.push_back({id, now.doors.size()});
+					edits.doorAdds.push_back(door);
+				}
+				now.doors.push_back(same.value_or(DoorId{}));
+			}
+		}
+		for (const auto& [content, wall] : walls.rest()) {
+			edits.removes.push_back(wall.id);
+		}
+		for (const auto& [content, door] : doors.rest()) {
+			edits.doorRemoves.push_back(door.id);
+			// Whoever went by it may not fit what is there now.
+			closing.push_back({door.item->a, door.item->b});
+		}
+		matters = matters || !walls.rest().empty() || !doors.rest().empty() || !edits.doorAdds.empty();
+	}
+
+	void NavFeed::noteClosed(const PatchableMesh& mesh, const PatchEdits& edits) {
+		for (std::size_t at = 0; at < edits.adds.size(); ++at) {
+			const NavOutline& outline = edits.adds[at];
+			// Ground comes with things on it that close nothing.
+			const bool isClosing =
+				outline.blocked && !outline.coverOnly && !mesh.trianglesNear(boxRound(mesh.globe(), outline.ring)).empty();
+			if (isClosing) {
+				closing.push_back(outline.ring);
+			}
+			matters = matters || isClosing || !std::holds_alternative<ObstacleKey>(coming[at]);
+		}
 	}
 
 	void NavFeed::gatherChanges(std::size_t budget, PatchEdits& edits) {
@@ -174,6 +292,7 @@ namespace nav::globe {
 			std::vector<RingId>& rings = water.at(name);
 			edits.removes.insert(edits.removes.end(), rings.begin(), rings.end());
 			addWater(name, edits);
+			matters = true;
 			return true;
 		});
 	}
@@ -183,6 +302,7 @@ namespace nav::globe {
 		std::size_t served = 0;
 		std::erase_if(waiting, [&](Ground& ground) {
 			if (isStranded(ground)) {
+				++groundsDropped;
 				return true;
 			}
 			if (ground.comparedWith != mesh.epoch()) {
@@ -198,6 +318,10 @@ namespace nav::globe {
 			if (isUrgent(ground)) {
 				std::size_t all = std::numeric_limits<std::size_t>::max();
 				return serve(ground, all, edits);
+			}
+			// Nobody's first ground waits.
+			if (budget.holdGrounds && movers.at(*ground.mover).served) {
+				return false;
 			}
 			if (served == budget.grounds || obstacleBudget == 0 || !serve(ground, obstacleBudget, edits)) {
 				return false;
@@ -270,6 +394,11 @@ namespace nav::globe {
 				} else {
 					water.at(*chunk).push_back(ring);
 				}
+			} else if (const auto* wall = std::get_if<Wall>(&coming[i])) {
+				if (ring == kNoRing) {
+					LOG_ERROR(Engine, "Nav: a wall is too wide for the mesh and isn't in it");
+				}
+				structures.at(wall->structure).rings[wall->index] = ring;
 			} else if (ring == kNoRing) {
 				LOG_ERROR(Engine, "Nav: a mover's ground is too wide for the mesh and isn't in it");
 			} else {
@@ -280,10 +409,34 @@ namespace nav::globe {
 			LOG_ERROR(Engine, "Nav: %zu outlines couldn't be taken out of the mesh", report.kept.size());
 		}
 		coming.clear();
+		for (std::size_t i = 0; i < comingDoors.size(); ++i) {
+			structures.at(comingDoors[i].structure).doors[comingDoors[i].index] = report.doorsAdded[i];
+		}
+		comingDoors.clear();
+
+		if (std::exchange(matters, false)) {
+			++patchesThatMatter;
+			closed = std::move(closing);
+		}
+		closing.clear();
+		landedBoxes.insert(landedBoxes.end(), report.changedGround.begin(), report.changedGround.end());
+		if (landedBoxes.size() > kMostLandedBoxes) {
+			SpaceBox all = landedBoxes.front();
+			for (const SpaceBox& box : landedBoxes) {
+				all = all.with(box);
+			}
+			landedBoxes.assign(1, all);
+		}
+	}
+
+	bool NavFeed::staysOpen(std::span<const Place> restOfRoute, double radiusMeters) const {
+		return std::ranges::none_of(closed, [&](const std::vector<Place>& outline) {
+			return passesWithin(args.loader.chunks().mesh().planet(), restOfRoute, outline, radiusMeters);
+		});
 	}
 
 	bool NavFeed::hasWork() const {
-		return !changed.empty() || !removals.empty() ||
+		return !changed.empty() || !removals.empty() || !changedStructures.empty() ||
 			   std::ranges::any_of(toRenew, [&](ChunkName name) { return args.loader.ground(name) != nullptr; }) ||
 			   std::ranges::any_of(waiting, [&](const Ground& ground) { return isReady(ground); });
 	}
@@ -309,6 +462,14 @@ namespace nav::globe {
 		const double	 along = glm::dot(start, step);
 		const double	 square = glm::dot(step, step);
 		return (-along + std::sqrt(along * along - square * (glm::dot(start, start) - reach * reach))) / square;
+	}
+
+	bool NavFeed::isServed(const Place& place) const {
+		const geometry::globe::Planet& planet = args.loader.chunks().mesh().planet();
+		return std::ranges::any_of(movers, [&](const auto& each) {
+			const std::optional<Mover::Served>& served = each.second.served;
+			return served && groundDistanceMeters(planet, served->centre, place) <= served->meters;
+		});
 	}
 
 	bool NavFeed::isComing(const Place& place) const {

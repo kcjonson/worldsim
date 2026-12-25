@@ -462,6 +462,9 @@ namespace world_sim {
 		[[nodiscard]] construction::ConstructionWorld&		 world() { return constructionWorld_; }
 		[[nodiscard]] const construction::ConstructionWorld& world() const { return constructionWorld_; }
 
+		/// The foundation outline being drawn, its placed corners and the pointer's; empty for none.
+		[[nodiscard]] world::PointRing previewOutline() const;
+
 		// --- Dev/test hook ---
 
 		/// What devCommitWalls did: the segments created, and the spans skipped because they would leave

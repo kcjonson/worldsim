@@ -2,7 +2,9 @@
 
 // WorldCamera - 2D camera for panning around the world.
 // Its centre is a world point; every move adds a small offset to it (docs/technical/world-coordinates.md 3.1 and 7).
+// The view can stand turned against the ground's axes (GroundTurn.h): a pan follows the screen.
 
+#include "world/camera/GroundTurn.h"
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/coordinates/WorldPoint.h"
 
@@ -14,8 +16,13 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <functional>
+#include <utility>
 
 namespace world {
+
+/// Screen pixels a metre at zoom 1, in the game.
+inline constexpr float kBasePixelsPerMeter = 8.0F;
 
 /// Predefined zoom levels for snap-to-zoom behavior
 inline constexpr std::array<float, 13> kZoomLevels = {
@@ -43,24 +50,41 @@ struct VisibleGround {
 /// Camera for 2D world view with panning support.
 class WorldCamera {
   public:
-	WorldCamera() : m_zoomIndex(kDefaultZoomIndex), m_zoom(kZoomLevels[kDefaultZoomIndex]) {}
+	WorldCamera() { setZoomIndex(kDefaultZoomIndex); }
 
 	/// Jump to a place, with no smoothing.
 	void setCenter(WorldPoint center) {
 		m_center = center;
 		m_targetCenter = center;
+		groundTurn.setMiddle(m_center);
 	}
 
 	[[nodiscard]] WorldPoint center() const { return m_center; }
 
 	[[nodiscard]] ChunkCoordinate currentChunk() const { return m_center.chunk(); }
 
+	/// How the ground stands turned on the screen, clockwise about the centre: every place's turn, the drawing's and a
+	/// click's, is asked of it.
+	[[nodiscard]] const GroundTurn& ground() const { return groundTurn; }
+	[[nodiscard]] double			turn() const { return groundTurn.view(); }
+
+	/// Turn the view at once, whatever `radians` is.
+	void setTurn(double radians) { groundTurn.setView(radians); }
+	/// The buildings of the ground shown, each of which stands as one (GroundTurn::setPieces).
+	void setBuildings(const GroundPieces* buildings) { groundTurn.setPieces(buildings); }
+	/// GroundTurn::setOwnTurns and setRedrawTurn, for the dev tools and tests.
+	void setOwnTurns(std::function<double(WorldPoint)> past) { groundTurn.setOwnTurns(std::move(past)); }
+	void setRedrawTurn(double degrees) { groundTurn.setRedrawTurn(degrees); }
+
 	/// Set pan speed (world units per second)
 	void setPanSpeed(float speed) { m_panSpeed = speed; }
 	[[nodiscard]] float panSpeed() const { return m_panSpeed; }
 
 	/// Set zoom level (1.0 = normal, >1 = zoomed in, <1 = zoomed out)
-	void setZoom(float zoom) { m_zoom = std::max(0.1F, std::min(25.0F, zoom)); }
+	void setZoom(float zoom) {
+		m_zoom = std::max(0.1F, std::min(25.0F, zoom));
+		groundTurn.setScale(static_cast<double>(kBasePixelsPerMeter * m_zoom));
+	}
 	[[nodiscard]] float zoom() const { return m_zoom; }
 
 	/// Get current zoom index in kZoomLevels
@@ -69,31 +93,29 @@ class WorldCamera {
 	/// Zoom in one step (increase zoom level index)
 	void zoomIn() {
 		if (m_zoomIndex < kZoomLevels.size() - 1) {
-			m_zoomIndex++;
-			m_zoom = kZoomLevels[m_zoomIndex];
+			setZoomIndex(m_zoomIndex + 1);
 		}
 	}
 
 	/// Zoom out one step (decrease zoom level index)
 	void zoomOut() {
 		if (m_zoomIndex > 0) {
-			m_zoomIndex--;
-			m_zoom = kZoomLevels[m_zoomIndex];
+			setZoomIndex(m_zoomIndex - 1);
 		}
 	}
 
 	/// Set zoom to specific index
 	void setZoomIndex(size_t index) {
 		m_zoomIndex = std::min(index, kZoomLevels.size() - 1);
-		m_zoom = kZoomLevels[m_zoomIndex];
+		setZoom(kZoomLevels[m_zoomIndex]);
 	}
 
 	/// Get zoom as percentage integer (100 = 3.0x, which is the "normal" view)
 	[[nodiscard]] int zoomPercent() const { return static_cast<int>((m_zoom / 3.0F) * 100.0F); }
 
 	/// Movement input (call each frame)
-	/// @param dx Horizontal movement (-1 = left, +1 = right)
-	/// @param dy Vertical movement (-1 = down, +1 = up)
+	/// @param dx Movement across the screen (-1 = left, +1 = right)
+	/// @param dy Movement along the screen (-1 = up, +1 = down)
 	/// @param dt Delta time in seconds
 	void move(float dx, float dy, float dt);
 
@@ -105,6 +127,9 @@ class WorldCamera {
 
 	/// Where a world point is on the screen.
 	[[nodiscard]] cedar::Vec2 worldToScreen(WorldPoint point, int viewportWidth, int viewportHeight, float pixelsPerMeter) const;
+
+	/// The same of a thing's many points, by the one footing asked for it (GroundTurn::footing).
+	[[nodiscard]] cedar::Vec2 worldToScreen(const Footing& footing, WorldPoint point, int viewportWidth, int viewportHeight, float pixelsPerMeter) const;
 
 	/// Convert a world-space distance to screen pixels
 	[[nodiscard]] float worldDistanceToScreen(float worldDistance, float pixelsPerMeter) const {
@@ -120,6 +145,7 @@ class WorldCamera {
 	float	   m_panSpeed = 500.0F;	// World units per second
 	float	   m_zoom = 3.0F;
 	size_t	   m_zoomIndex = kDefaultZoomIndex;
+	GroundTurn groundTurn;
 };
 
 }  // namespace world

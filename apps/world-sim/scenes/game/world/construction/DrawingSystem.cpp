@@ -308,6 +308,20 @@ namespace world_sim {
 		return points;
 	}
 
+	world::PointRing DrawingSystem::previewOutline() const {
+		if (!rectangleCorners_.empty()) {
+			return worldPoints(rectangleCorners_);
+		}
+		if (points_.empty() || (activeTool_ != ToolKind::Foundation && activeTool_ != ToolKind::FoundationModify)) {
+			return {};
+		}
+		world::PointRing outline = worldPoints(points_);
+		if (followingPointer_) {
+			outline.push_back(frame_.point(cursor_));
+		}
+		return outline;
+	}
+
 	cedar::Vec2 DrawingSystem::screenOf(cedar::Vec2 frameMeters, int viewportWidth, int viewportHeight) const {
 		return camera_->worldToScreen(frame_.point(frameMeters), viewportWidth, viewportHeight, kPixelsPerMeter);
 	}

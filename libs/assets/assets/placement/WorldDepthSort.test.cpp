@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <numbers>
 #include <optional>
 #include <unordered_map>
 #include <unordered_set>
@@ -309,8 +310,8 @@ namespace assets {
 						continue;
 					}
 					EXPECT_FLOAT_EQ(item.anchorY - landing.y, actor->anchorY);
-					EXPECT_FLOAT_EQ(item.position().x - landing.x, actor->position.x);
-					EXPECT_FLOAT_EQ(item.position().y - landing.y, actor->position.y);
+					EXPECT_FLOAT_EQ(item.position.x - landing.x, actor->position.x);
+					EXPECT_FLOAT_EQ(item.position.y - landing.y, actor->position.y);
 					continue;
 				}
 				const PlacedEntity*					  entity = nullptr;
@@ -329,9 +330,9 @@ namespace assets {
 				}
 				const world::ChunkCoordinate coord = *holder;
 				EXPECT_FLOAT_EQ(item.anchorY - landing.y, landingAnchorOf(coord, *entity));
-				EXPECT_FLOAT_EQ(item.position().x - landing.x, landingPositionOf(coord, *entity).x);
-				EXPECT_FLOAT_EQ(item.position().y - landing.y, landingPositionOf(coord, *entity).y);
-				EXPECT_EQ(item.origin, frame.origin(coord));
+				EXPECT_FLOAT_EQ(item.position.x - landing.x, landingPositionOf(coord, *entity).x);
+				EXPECT_FLOAT_EQ(item.position.y - landing.y, landingPositionOf(coord, *entity).y);
+				EXPECT_EQ(item.position, frame.meters(coord, upright.position));
 				const glm::vec2 inChunk(entity->offset.meters());
 				EXPECT_EQ(upright.position, inChunk);
 				EXPECT_EQ(upright.anchorY, inChunk.y + entity->anchorRise);
@@ -410,6 +411,67 @@ namespace assets {
 		camera.setCenter(world::WorldPoint{} + glm::vec2(0.0F, 0.0F));
 		gatherFrame();
 		EXPECT_EQ(entitiesOf(out), expected());
+	}
+
+	// At every turn of the view the statics come in the order of their trunks down the screen, equal ones as the index has
+	// them, however they were sorted for the turn before; and back at no turn the stream is what it was.
+	TEST(WorldDepthSort, GatherOrdersByTheScreenAtAnyTurn) {
+		PlacementExecutor executor(AssetRegistry::Get());
+		SpatialIndex	  index;
+		const world::ChunkCoordinate coord{world::Sheet::Main, 0, 0};
+		uint32_t					 nextId = 1;
+		// A block of trees in rows, two on one spot, each foot half a metre down the screen from its place.
+		for (int row = 0; row < 6; ++row) {
+			for (int column = 0; column < 6; ++column) {
+				PlacedEntity tree;
+				tree.defName = "Tree";
+				tree.offset = ChunkOffset::of(world::WorldPoint{} + glm::dvec2(100.0 + column * 2.0, 100.0 + (column == 5 ? 3 : row) * 2.0));
+				tree.anchorRise = 0.5F;
+				tree.isTallOccluder = true;
+				tree.templateId = nextId++;
+				index.insert(tree);
+			}
+		}
+		AsyncChunkPlacementResult result{.grid = world::WorldGrid::active()};
+		result.coord = coord;
+		result.spatialIndex = std::move(index);
+		executor.storeChunkResult(std::move(result));
+
+		world::WorldCamera camera;
+		camera.setCenter(world::WorldPoint{} + glm::dvec2(105.0, 105.0));
+		const std::vector<EntitySprite>	   actors;
+		const std::vector<world::ChunkCoordinate> viewChunks{coord};
+		WorldDepthGather				   gather;
+		std::vector<DepthSortItem>		   out;
+		std::vector<uint32_t>			   unturned;
+		for (const double degrees : {0.0, 1.0, 5.0, 17.0, 45.0, 90.0, 180.0, 0.0}) {
+			SCOPED_TRACE(degrees);
+			camera.setTurn(degrees * std::numbers::pi / 180.0);
+			const RenderFrame frame(camera, 800, 600, 16.0F);
+			const DrawBound	  everywhere = DrawBound::everywhere();
+			gather.gather(RenderContext{executor, viewChunks, &actors, frame, everywhere, landingIn(frame)}, {}, out);
+			ASSERT_EQ(out.size(), 36U);
+			std::vector<uint32_t> order;
+			for (const DepthSortItem& item : out) {
+				order.push_back(item.upright->templateId);
+			}
+			for (size_t place = 1; place < out.size(); ++place) {
+				const float before = frame.toScreen(out[place - 1].position).y;
+				const float after = frame.toScreen(out[place].position).y;
+				EXPECT_LE(before, after + 0.05F) << "a tree higher on the screen drawn over a lower one";
+				if (out[place - 1].position == out[place].position) {
+					EXPECT_LT(order[place - 1], order[place]) << "two on one spot keep their order";
+				}
+			}
+			if (degrees == 0.0 && unturned.empty()) {
+				unturned = order;
+			} else if (degrees == 0.0) {
+				EXPECT_EQ(order, unturned);
+			}
+			if (degrees == 180.0) {
+				EXPECT_NE(order, unturned) << "seen from behind";
+			}
+		}
 	}
 
 	// A wall graph's stretch of strips, sorted already, is merged with the statics and the actors by

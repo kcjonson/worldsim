@@ -176,7 +176,7 @@ namespace worldview {
 					for (const assets::PlacedEntity& entity : statics) {
 						entities.push_back(&entity);
 					}
-					return ViewBake{.coordinate = coordinate, .mesh = assets::bakeChunkEntities(entities, lookup), .edits = edits};
+					return ViewBake{.coordinate = coordinate, .flora = bakeChunkFlora(entities, lookup), .edits = edits};
 				}
 			)
 		);
