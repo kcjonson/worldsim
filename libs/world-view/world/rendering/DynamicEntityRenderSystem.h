@@ -64,7 +64,7 @@ private:
 
     std::vector<assets::EntitySprite> renderData;
     world::ChunkCoordinate            origin;
-    ViewFrame                         view{world::ChunkCoordinate{}};
+    ViewFrame                         view;
     float                             screenPixelsPerMeter = assets::kReferencePixelsPerMeter;
     glm::vec2                         visibleLow{std::numeric_limits<float>::lowest()};
     glm::vec2                         visibleHigh{std::numeric_limits<float>::max()};

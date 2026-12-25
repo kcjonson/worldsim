@@ -52,6 +52,8 @@ namespace worldview {
 
 	class ViewFrame {
 	  public:
+		/// Stands nowhere, until another is put in its place.
+		ViewFrame() = default;
 		/// `ground` is the camera's (world::WorldCamera::ground).
 		explicit ViewFrame(world::WorldPoint origin, world::GroundTurn ground = {});
 		/// Measured from the chunk's middle, as its own ground has it, whatever stands on it.
