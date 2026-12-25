@@ -49,6 +49,11 @@ namespace {
 	using geometry::Ring;
 	using geometry::Vec2i64;
 
+	// A wall's corner in the millimetres it is stored in, which nav reads too.
+	Vec2i64 cornerOf(const ConstructionWorld& world, construction::VertexId vertex) {
+		return construction::vertexInFrame(construction::test::landingFrame(), world, vertex).value();
+	}
+
 	namespace reference {
 
 		void extractWalls(const ConstructionWorld& world, const ConstructionRegistry& registry,
@@ -72,7 +77,7 @@ namespace {
 				if (half <= 0) {
 					continue;
 				}
-				geoSegments.push_back({construction::test::millimeters(v0->point), construction::test::millimeters(v1->point), half});
+				geoSegments.push_back({cornerOf(world, v0->id), cornerOf(world, v1->id), half});
 				segmentIds.push_back(seg.id);
 				segmentStarts.push_back(seg.v0);
 				segmentEnds.push_back(seg.v1);
@@ -133,8 +138,8 @@ namespace {
 				if (v0 == nullptr || v1 == nullptr) {
 					continue;
 				}
-				const double dx		  = static_cast<double>(construction::test::millimeters(v1->point).x - construction::test::millimeters(v0->point).x);
-				const double dy		  = static_cast<double>(construction::test::millimeters(v1->point).y - construction::test::millimeters(v0->point).y);
+				const double dx		  = static_cast<double>(cornerOf(world, v1->id).x - cornerOf(world, v0->id).x);
+				const double dy		  = static_cast<double>(cornerOf(world, v1->id).y - cornerOf(world, v0->id).y);
 				const double lengthMm = std::sqrt(dx * dx + dy * dy);
 				if (lengthMm <= 0.0) {
 					continue;
@@ -204,7 +209,7 @@ namespace {
 							incident.push_back(segmentIds[segIdx]);
 							polygon.blockerGroup.push_back(static_cast<std::int64_t>(segmentIds[segIdx]));
 							for (const construction::VertexId end : {segmentStarts[segIdx], segmentEnds[segIdx]}) {
-								if (construction::test::millimeters(world.getVertex(end)->point) == bands.junctionVertices[ji].front()) {
+								if (cornerOf(world, end) == bands.junctionVertices[ji].front()) {
 									polygon.provenanceId = nav::junctionTag(end);
 								}
 							}
@@ -221,7 +226,7 @@ namespace {
 	} // namespace reference
 
 	SegmentId buildWall(ConstructionWorld& world, Vec2i64 a, Vec2i64 b, const std::string& thickness = "Standard") {
-		const SegmentCommitResult result = world.commitSegment(construction::test::at(a), construction::test::at(b), "Wood", thickness, kInvalidFoundation, world.version());
+		const SegmentCommitResult result = world.commitSegment(construction::test::landingFrame(), a, b, "Wood", thickness, kInvalidFoundation, world.version());
 		EXPECT_TRUE(result.ok());
 		for (const SegmentId id : result.createdSegments) {
 			world.setSegmentState(id, FoundationState::Built);
@@ -321,7 +326,7 @@ namespace {
 		std::vector<geometry::WallSegment> segments;
 		for (const construction::WallSegment& seg : world.segments()) {
 			const auto* preset = ConstructionRegistry::Get().getThicknessPreset(seg.material, seg.thicknessPreset);
-			segments.push_back({construction::test::millimeters(world.getVertex(seg.v0)->point), construction::test::millimeters(world.getVertex(seg.v1)->point), preset->halfThicknessMm});
+			segments.push_back({cornerOf(world, seg.v0), cornerOf(world, seg.v1), preset->halfThicknessMm});
 		}
 		return segments;
 	}
@@ -536,8 +541,8 @@ namespace {
 					doorOpenings.insert(static_cast<std::int64_t>(opening.id));
 				}
 			}
-			const Vec2i64 start	 = construction::test::millimeters(world.getVertex(world.segments()[index].v0)->point);
-			const Vec2i64 finish = construction::test::millimeters(world.getVertex(world.segments()[index].v1)->point);
+			const Vec2i64 start	 = cornerOf(world, world.segments()[index].v0);
+			const Vec2i64 finish = cornerOf(world, world.segments()[index].v1);
 			const double  length = std::hypot(static_cast<double>(finish.x - start.x), static_cast<double>(finish.y - start.y));
 			// Distance along the wall from its v0 end, in mm.
 			auto along = [&](const Vec2i64& point) {
