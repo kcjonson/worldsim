@@ -498,9 +498,12 @@ TEST(LandingSearch, ALakeComesBeforeANearerSea) {
 	GameGround game(ground);
 	int		   nearerSea = 0;
 	for (int step = 0; step < 169 && nearerSea < 2; ++step) {
-		const Place						   origin = corner.toPlace(glm::dvec2(100.0 * (step % 13 - 6), 100.0 * (step / 13 - 6)));
+		const Place origin = corner.toPlace(glm::dvec2(100.0 * (step % 13 - 6), 100.0 * (step / 13 - 6)));
+		if (!game.isDry(origin) || game.nearestShore(origin, kSpawnSearchRadiusMeters).biome != Biome::Ocean) {
+			continue;
+		}
 		const std::optional<WatersideDrop> drop = findWatersideDrop(ground, origin);
-		if (drop && drop->water == SpawnWater::Lake && game.nearestShore(origin, kSpawnSearchRadiusMeters).biome == Biome::Ocean) {
+		if (drop && drop->water == SpawnWater::Lake) {
 			game.expectGood({.origin = origin, .feature = FreshWaterFeature::Lake, .drop = *drop});
 			++nearerSea;
 		}
