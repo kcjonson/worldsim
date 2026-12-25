@@ -1,7 +1,7 @@
 # Scenario 54: Conditions screen
 
 **Status:** ready  
-**Last verified:** 2026-12-23
+**Last verified:** 2026-12-25 on the round planet (RelWithDebInfo), steps 1 to 16, by injected input, the look read from screenshots  
 
 The conditions that set off a change of clothes, for the whole colony and for one colonist ([Conditions](../../design/game-systems/colonists/clothing/screens.md#conditions)).
 

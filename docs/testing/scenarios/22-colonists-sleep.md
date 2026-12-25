@@ -1,7 +1,7 @@
 # Scenario 22: Colonists sleep
 
 **Status:** ready  
-**Last verified:** 2026-12-25 on the round planet, steps 1 to 62, 68 to 74 (one more night in 70), and 76. 2026-12-11 (steps 1 to 24); step 66 and steps 68 to 81 on 2026-12-23 (RelWithDebInfo)
+**Last verified:** 2026-12-25 on the round planet, steps 1 to 68, 69 to 74 (one more night in 70), and 75 to 81. 2026-12-11 (steps 1 to 24)
 
 A tired colonist with no bed sleeps on the ground where he stands, his Energy rises steadily through
 the night while his other needs fall at half speed, and a critical need wakes him with what he has

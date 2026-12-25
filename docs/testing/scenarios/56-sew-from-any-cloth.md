@@ -1,7 +1,7 @@
 # Scenario 56: Sew a shirt from any cloth
 
 **Status:** ready  
-**Last verified:** 2026-12-23 (RelWithDebInfo)
+**Last verified:** 2026-12-25 on the round planet (RelWithDebInfo), steps 1 to 7, in a private copy of the game with the two files added  
 
 A recipe takes four of any one cloth. The craft settles on a cloth it can finish with, the shirt is made of it, an order can name the cloth, and nothing stays behind in the station ([Recipes with a choice of material](../../technical/crafting-provisioning-architecture.md#6-recipes-with-a-choice-of-material)). No shipped recipe does this yet, so the test adds a mod.
 
@@ -69,7 +69,7 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo), dev
 3. Add it to the queue: the queue reads `Blocked: not enough of one cloth`. Close the dialog and `time?speed=3` for ten seconds: the three Reed Cloth stay in the box, and the Tasks list has `Haul Any Cloth (for crafting)`, `Waiting (not enough of one cloth)`.
 4. `time?speed=0`, `give?material=TealSilk&n=8&where=storage`, and open the dialog: `4x Any Cloth [OK]`. `time?speed=3`: Bob sews a teal shirt. `what=items` has a Shirt with `material` `TealSilk`, the Reed Cloth is still 3, and `what=stations` has an empty `store`.
 5. In the dialog choose Reed Cloth in the list: the line reads `4x Reed Cloth`, and the dialog keeps its size. Add it to the queue: it is `Shirt in Reed Cloth`. The three Reed Cloth go to the Loom and it waits, with 4 Teal Silk still in the box. `give?material=ReedCloth&n=1&where=storage`: the shirt that comes of it is `ReedCloth`.
-6. `/api/dev/colonist?at=<X-2>,<Y+2>&n=1&name=Ada`, a second Loom at X,<Y+5>, and 6 of each cloth into storage, which makes 10 Teal Silk and 6 Reed Cloth. `/api/dev/craft?recipe=SewShirt&n=3&at=X,Y` and the same with `n=2` at the second Loom. Run a day at `time?speed=3`: three shirts are made, two teal and one reed, and both Looms wait with an empty `store` and two of each cloth in the box. `what=items` has `faults` empty. Two more Reed Cloth into storage make one more shirt.
+6. `/api/dev/colonist?at=<X-2>,<Y+2>&n=1&name=Ada`, a second Loom at X,<Y+5>, and 6 of each cloth into storage, which makes 10 Teal Silk and 6 Reed Cloth. `/api/dev/craft?recipe=SewShirt&n=3&at=X,Y` and the same with `n=2` at the second Loom. Run a day at `time?speed=3`: three shirts are made, two teal and one reed, and every `store` is empty, with two of each cloth in the box and each Loom that still has a shirt queued waiting. `what=items` has `faults` empty. Two more Reed Cloth into storage make one more shirt.
 7. Exit (`/api/control?action=exit`) and change `group="cloth"` in the recipe to `group="silk"`: the launch stops on an error that names `SewShirt` and `silk`. Delete the two files.
 
 ---

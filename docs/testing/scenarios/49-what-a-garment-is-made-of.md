@@ -1,7 +1,7 @@
 # Scenario 49: What a garment is made of
 
 **Status:** ready  
-**Last verified:** 2026-12-23, every step (RelWithDebInfo); steps 3, 4, and 6 again the same day with the Equipped and Inventory tabs, when the long name fitted its row, so nothing was cut; the same three on the Equipped tab's slots, where it is cut
+**Last verified:** 2026-12-25 on the round planet (RelWithDebInfo), steps 2 to 8. Step 1 failed that day (four of the eight in Sand Linen, three of them Travellers); step 9 was not run  
 
 A garment's material gives it its colour and part of its name, and settlers land in cloth they brought ([What it is made of](../../public/data/garments.md#what-it-is-made-of)).
 

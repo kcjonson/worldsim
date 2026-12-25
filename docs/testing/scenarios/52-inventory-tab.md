@@ -1,7 +1,7 @@
 # Scenario 52: Inventory tab
 
 **Status:** ready  
-**Last verified:** 2026-12-23 (RelWithDebInfo), every step by injected input at 100%, the look read from screenshots. Whole at 120% too, before things that are alike shared a row. The trousers on the ground in step 4 again once garments were drawn there: 144 in 12 cloths, all drawn, no error in the log
+**Last verified:** 2026-12-25 on the round planet (RelWithDebInfo), steps 1 to 9, by injected input at 100% and 120%, the look read from screenshots  
 
 A colonist's details list what they carry and, past a divider, what they own and keep elsewhere ([Inventory tab](../../design/game-systems/colonists/equipment.md#inventory-tab)).
 
