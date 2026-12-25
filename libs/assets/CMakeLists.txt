@@ -96,6 +96,7 @@ add_library(assets
     assets/placement/BiomeProvisions.cpp
     assets/placement/CanopyCover.cpp
     assets/placement/globe/GroundAround.cpp
+    assets/placement/globe/PlantPlacement.cpp
     assets/placement/globe/PlantRules.cpp
     assets/placement/globe/PlantTraits.cpp
 )
