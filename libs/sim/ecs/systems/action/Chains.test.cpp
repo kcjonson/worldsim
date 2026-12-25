@@ -1956,7 +1956,7 @@ namespace ecs::test {
 	}
 
 	TEST_F(ChainsTest, R14_EqualChainOptionsBreakTheirTieTheSameWhateverOrderTheyWereMadeOrLearned) {
-		// Two options tied on rung, needs served, and score (unwind and bask, each 5 m off, each serving recreation alone),
+		// Two options tied on rung, needs served, and score (unwind and bask, both at one place 5 m off, each serving recreation alone),
 		// made in one order by a Tester and in the other by a Backward, whose memories hold the two in either order, and
 		// decided in either view order: the final tie-break picks the same chain every time.
 		std::vector<std::string> picked;
@@ -1969,7 +1969,7 @@ namespace ecs::test {
 					if (pond) {
 						remember(colonist, {5.0F, row}, "Pond", assets::CapabilityType::Drinkable);
 					} else {
-						remember(colonist, {-5.0F, row}, "Rock", assets::CapabilityType::Carryable);
+						remember(colonist, {5.0F, row}, "Rock", assets::CapabilityType::Carryable);
 					}
 				}
 				setNeed(colonist, "recreation", 25.0F);
@@ -5064,12 +5064,13 @@ namespace ecs::test {
 	}
 
 	// A gathering's cut sees every definition that yields its item, as one option showing the nearest of any; a nearer
-	// harvestable of another yield is never its source.
+	// harvestable of another yield is never its source. The bush is off the line to the site, or it and the tree would make
+	// walks of one length.
 	TEST_F(ChainGatheringTest, AGatheringCutSeesEveryDefinitionThatYieldsItsItem) {
 		const EntityID colonist = createTester();
 		const Root	   site = gatheringSite("Stick", 3, {20.0F, 0.0F});
 		remember(colonist, {1.0F, 0.0F}, "BerryBush", assets::CapabilityType::Harvestable);
-		remember(colonist, {5.0F, 0.0F}, "StickBush", assets::CapabilityType::Harvestable);
+		remember(colonist, {5.0F, 2.0F}, "StickBush", assets::CapabilityType::Harvestable);
 		remember(colonist, {3.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
 		world->update(kTick);
 		ASSERT_EQ(optionsOf(colonist, "gather_cut", site.goal).size(), 1U) << "one option stands for every source of the goal";

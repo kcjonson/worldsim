@@ -836,7 +836,7 @@ namespace {
 			geometry::Ring	 ring{{-10000, -10000}, {100000, -10000}, {100000, 100000}, {-10000, 100000}};
 			cw::CommitResult host = topology.commitFoundation(construction::test::points(std::move(ring)), "wood");
 			EXPECT_TRUE(host.ok());
-			cw::SegmentCommitResult seg = topology.commitSegment(construction::test::at({0, 0}), construction::test::at({4000, 0}), "wood", "thin", host.id, topology.version());
+			cw::SegmentCommitResult seg = topology.commitSegment(construction::test::landingFrame(), {0, 0}, {4000, 0}, "wood", "thin", host.id, topology.version());
 			EXPECT_TRUE(seg.ok());
 			hostFoundation = host.id;
 			hostSegment = seg.id;
@@ -1197,8 +1197,8 @@ TEST_F(OpeningHostGateTest, AFloorRemovalWaitsOnTheWallsOverItsPartThenClearsIt)
 	const cw::CommitResult target = topology.commitFoundation(construction::test::points(geometry::Ring{{0, 0}, {10000, 0}, {10000, 10000}, {0, 10000}}), "wood");
 	ASSERT_TRUE(target.ok());
 	ASSERT_TRUE(topology.setState(target.id, cw::FoundationState::Built));
-	const cw::SegmentId across = topology.commitSegment(construction::test::at({1000, 2000}), construction::test::at({9000, 2000}), "wood", "thin", target.id, topology.version()).id;
-	ASSERT_TRUE(topology.commitSegment(construction::test::at({1000, 8000}), construction::test::at({9000, 8000}), "wood", "thin", target.id, topology.version()).ok());
+	const cw::SegmentId across = topology.commitSegment(construction::test::landingFrame(), {1000, 2000}, {9000, 2000}, "wood", "thin", target.id, topology.version()).id;
+	ASSERT_TRUE(topology.commitSegment(construction::test::landingFrame(), {1000, 8000}, {9000, 8000}, "wood", "thin", target.id, topology.version()).ok());
 	const cw::RemovalCommitResult removal = topology.commitRemoval(
 		target.id,
 		construction::test::points({{7000, 0}, {10000, 0}, {10000, 4000}, {7000, 4000}}),
@@ -1256,7 +1256,7 @@ TEST_F(OpeningHostGateTest, AFloorRemovalWithNoWorkStillWaitsOnItsWall) {
 	const cw::CommitResult target = topology.commitFoundation(construction::test::points(geometry::Ring{{0, 0}, {10000, 0}, {10000, 10000}, {0, 10000}}), "wood");
 	ASSERT_TRUE(target.ok());
 	ASSERT_TRUE(topology.setState(target.id, cw::FoundationState::Built));
-	const cw::SegmentId over = topology.commitSegment(construction::test::at({8000, 1000}), construction::test::at({8000, 3000}), "wood", "thin", target.id, topology.version()).id;
+	const cw::SegmentId over = topology.commitSegment(construction::test::landingFrame(), {8000, 1000}, {8000, 3000}, "wood", "thin", target.id, topology.version()).id;
 	const cw::RemovalCommitResult removal = topology.commitRemoval(
 		target.id,
 		construction::test::points({{7000, 0}, {10000, 0}, {10000, 4000}, {7000, 4000}}),
@@ -1495,7 +1495,7 @@ TEST_F(BuilderSpotEmissionTest, ACutWhileBuildingMovesTheSpotsOntoWhatIsLeft) {
 TEST_F(BuilderSpotEmissionTest, AWallsUmbrellaHasNoSpots) {
 	const cw::FoundationId foundationId = commitTwentySquareMeterFoundation();
 	ASSERT_TRUE(topology.setState(foundationId, cw::FoundationState::Built));
-	cw::SegmentCommitResult segment = topology.commitSegment(construction::test::at({0, 0}), construction::test::at({4000, 0}), "wood", "thin", foundationId, topology.version());
+	cw::SegmentCommitResult segment = topology.commitSegment(construction::test::landingFrame(), {0, 0}, {4000, 0}, "wood", "thin", foundationId, topology.version());
 	ASSERT_TRUE(segment.ok());
 	auto blueprint = createBlueprint(StructureKind::Wall, segment.id);
 	world->getComponent<StructureBlueprint>(blueprint)->recordDelivery("Wood", 10);
@@ -1513,7 +1513,7 @@ TEST_F(BuilderSpotEmissionTest, AWallsUmbrellaHasNoSpots) {
 TEST_F(BuilderSpotEmissionTest, AWallsUmbrellaTakesItsSidesAndFollowsTheWallsRoundIt) {
 	const cw::FoundationId foundationId = commitTwentySquareMeterFoundation();
 	ASSERT_TRUE(topology.setState(foundationId, cw::FoundationState::Built));
-	cw::SegmentCommitResult segment = topology.commitSegment(construction::test::at({0, 0}), construction::test::at({4000, 0}), "wood", "thin", foundationId, topology.version());
+	cw::SegmentCommitResult segment = topology.commitSegment(construction::test::landingFrame(), {0, 0}, {4000, 0}, "wood", "thin", foundationId, topology.version());
 	ASSERT_TRUE(segment.ok());
 	auto blueprint = createBlueprint(StructureKind::Wall, segment.id);
 	world->getComponent<StructureBlueprint>(blueprint)->recordDelivery("Wood", 10);
@@ -1528,7 +1528,7 @@ TEST_F(BuilderSpotEmissionTest, AWallsUmbrellaTakesItsSidesAndFollowsTheWallsRou
 	for (const auto& [from, to] : {std::pair<geometry::Vec2i64, geometry::Vec2i64>{{4000, 0}, {4000, 5000}},
 								   {{4000, 5000}, {0, 5000}},
 								   {{0, 5000}, {0, 0}}}) {
-		const cw::SegmentCommitResult other = topology.commitSegment(construction::test::at(from), construction::test::at(to), "wood", "thin", foundationId, topology.version());
+		const cw::SegmentCommitResult other = topology.commitSegment(construction::test::landingFrame(), from, to, "wood", "thin", foundationId, topology.version());
 		ASSERT_TRUE(other.ok());
 		topology.setSegmentState(other.id, cw::FoundationState::Built);
 	}

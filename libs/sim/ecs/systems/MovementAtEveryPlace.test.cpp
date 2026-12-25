@@ -135,10 +135,10 @@ namespace ecs {
 
 			// The wall, its ends on whole millimetres.
 			const world::Frame				wallFrame = world::Frame::at(at.origin);
-			const auto						wholeMillimeter = [&](glm::vec2 meters) { return wallFrame.point(wallFrame.millimeters(point(meters))); };
+			const auto						wholeMillimeter = [&](glm::vec2 meters) { return wallFrame.millimeters(point(meters)); };
 			construction::ConstructionWorld construction;
 			const construction::SegmentCommitResult wall = construction.commitSegment(
-				wholeMillimeter(kWallNorth), wholeMillimeter(kWallSouth), "Wood", "Standard",
+				wallFrame, wholeMillimeter(kWallNorth), wholeMillimeter(kWallSouth), "Wood", "Standard",
 				construction::kInvalidFoundation, construction.version()
 			);
 			EXPECT_TRUE(wall.ok());

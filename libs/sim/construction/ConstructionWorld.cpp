@@ -685,25 +685,6 @@ namespace construction {
 	}
 
 	SegmentCommitResult ConstructionWorld::commitSegment(
-		const world::WorldPoint& start,
-		const world::WorldPoint& finish,
-		std::string				 material,
-		std::string				 thicknessPreset,
-		FoundationId			 host,
-		std::uint64_t			 placementOrder
-	) {
-		// In its floor's own numbers, so that each end is rounded once.
-		const Foundation*					   floor = find(host);
-		const world::Frame					   frame = floor != nullptr ? structureFrame(floor->structure) : world::Frame::at(start);
-		const std::optional<geometry::Vec2i64> from = inFrame(frame, start);
-		const std::optional<geometry::Vec2i64> to = inFrame(frame, finish);
-		if (!from || !to) {
-			return {SegmentStatus::StructureTooLarge, kInvalidSegment};
-		}
-		return commitSegment(frame, *from, *to, std::move(material), std::move(thicknessPreset), host, placementOrder);
-	}
-
-	SegmentCommitResult ConstructionWorld::commitSegment(
 		const world::Frame&		 drawnIn,
 		const geometry::Vec2i64& start,
 		const geometry::Vec2i64& finish,

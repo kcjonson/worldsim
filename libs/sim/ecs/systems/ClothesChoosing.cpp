@@ -213,6 +213,11 @@ namespace ecs {
 			   (carriesInNext && (task.suspended.has_value() || !task.abandoned.empty()));
 	}
 
+	bool AIDecisionSystem::isPutDownForWork(const Task& task, const ChainOffer& next) {
+		const ChainEntryKind at = task.chain.active() ? task.chain.entryKind : ChainEntryKind::None;
+		return next.kind == ChainEntryKind::Work && (at == ChainEntryKind::Need || at == ChainEntryKind::Order || at == ChainEntryKind::LowMood);
+	}
+
 	bool AIDecisionSystem::isSleepOnOffer(const ChainDecision& decision, const EvaluatedOption& option) const {
 		return (option.status == OptionStatus::Available || option.status == OptionStatus::Selected) && option.chainOffer < chainOffers.size() &&
 			   decision.actions->sleepsFrom(chainOffers[option.chainOffer].chain, 0, 0);
@@ -823,7 +828,8 @@ namespace ecs {
 			chosen.forBed = true;
 			return false;
 		}
-		const bool between = at == ChainEntryKind::None || at == ChainEntryKind::Idle || at == ChainEntryKind::Change || (starts && sleeps);
+		const bool between = at == ChainEntryKind::None || at == ChainEntryKind::Idle || at == ChainEntryKind::Change ||
+							 (starts && (sleeps || isPutDownForWork(task, next)));
 		if (!between || isMidJob(decision, next.carriesIn) || world->hasComponent<PlayerOrder>(decision.entity)) {
 			return false;
 		}

@@ -734,7 +734,7 @@ namespace ecs::test {
 	TEST_F(WallBandHoldTest, AClosingWallWaitsForSomeoneOnTheWayOutButNotForSomeoneStaying) {
 		const EntityID blueprint = wallSite(closingWallOfASquare());
 		const EntityID idle = colonistAt({1.0F, 3.0F}, false);
-		world->addComponent<Task>(idle, Task{});
+		world->addComponent<Task>(idle, Task{.decideAtInterval = true});
 		const EntityID eatingInside = colonistAt({3.0F, 3.0F}, false);
 		Task eat;
 		ASSERT_TRUE(ecs::testing::holdChain(eat, ecs::testing::shippedEntries(), "human/eat_a_meal"));
@@ -805,7 +805,10 @@ namespace ecs::test {
 		world->getComponent<StructureBlueprint>(otherWall)->phase = StructureBlueprint::BuildPhase::Complete;
 		world->getComponent<Task>(otherBuilder)->clear();
 		world->update(0.5F);
-		EXPECT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::Complete);
+		EXPECT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::UnderConstruction) << "he has yet to pick what he does next";
+		world->getComponent<Task>(otherBuilder)->decideAtInterval = true;
+		world->update(0.5F);
+		EXPECT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::Complete) << "he found nothing to do, and stays";
 	}
 
 } // namespace ecs::test

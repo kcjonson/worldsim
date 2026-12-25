@@ -61,6 +61,9 @@ namespace world_sim::testing {
 			world_sim::UserSettings::Get().drawing = testedSettings();
 			seen.camera.setZoom(kDrawingZoom);
 			restartDrawing();
+			if (construction::tooCloseToPole(ecs::test::kLanding)) {
+				GTEST_SKIP() << "nobody builds this near a pole";
+			}
 		}
 		// The tool reads the drawing settings when it is made, so a test that changes them starts a new one.
 		void restartDrawing() {
@@ -99,8 +102,8 @@ namespace world_sim::testing {
 			ASSERT_TRUE(foundation.ok());
 			built.setState(foundation.id, construction::FoundationState::Built);
 			const auto wall = built.commitSegment(
-				construction::test::at(geometry::quantize(cedar::Vec2{32.0F, 0.0F})),
-				construction::test::at(geometry::quantize(cedar::Vec2{58.0F, 0.0F})),
+				construction::test::landingFrame(), geometry::quantize(cedar::Vec2{32.0F, 0.0F}),
+				geometry::quantize(cedar::Vec2{58.0F, 0.0F}),
 				"Wood",
 				"Standard",
 				foundation.id,

@@ -206,6 +206,12 @@ namespace ecs {
 		}
 	} // namespace
 
+	namespace {
+		// Whether he has just ended one task, building the wall beside this one in the same tick, say, and picks his next
+		// at his next decision, which may take him out.
+		bool decidesNext(const Task& task) { return !task.isActive() && !task.decideAtInterval; }
+	} // namespace
+
 	EntityID ActionSystem::raisedBy(const Task& task) const {
 		const assets::EntryLibrary* library = chainWiring.library;
 		const assets::EntryHandle<assets::WorkEntry> work = task.chain.work;
@@ -284,8 +290,8 @@ namespace ecs {
 
 		// What holds the wall, moving nobody: a builder of it it would shut in, whose work ends so he decides
 		// again and goes to a side it allows; anyone else not under the player's control it would shut in who
-		// is building another wall (waited for until that work ends, its route not found wanting) or is on
-		// the way out (leaving);
+		// is building another wall (waited for until that work ends, its route not found wanting), is on
+		// the way out (leaving), or has yet to pick what he does next;
 		// and a colonist the player controls in its band. Someone whose task keeps them inside is not waited
 		// for.
 		const construction::WallClosure& closure = wallClosure(blueprintEntity, segment->id);
@@ -300,7 +306,8 @@ namespace ecs {
 					work->clear();
 				}
 			} else if (world->getComponent<PlayerControlled>(colonist) == nullptr &&
-					   ((task.navState != NavState::CantFindWayTo && raisesAWall(task)) || leaving(*world, task, closure))) {
+					   ((task.navState != NavState::CantFindWayTo && raisesAWall(task)) || leaving(*world, task, closure) ||
+						decidesNext(task))) {
 				shutsInSomeone = true;
 			}
 		}

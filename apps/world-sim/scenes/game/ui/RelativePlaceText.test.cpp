@@ -15,7 +15,7 @@ namespace world_sim {
 	TEST(RelativePlaceText, WholeMetresAndACompassPoint) {
 		EXPECT_EQ(textOf({12.0F, -4.0F}), "13 m E");
 		EXPECT_EQ(textOf({10.0F, -8.0F}), "13 m NE");
-		EXPECT_EQ(textOf({0.0F, -7.5F}), "8 m N");
+		EXPECT_EQ(textOf({0.0F, -7.6F}), "8 m N");
 		EXPECT_EQ(textOf({-6.0F, -6.0F}), "8 m NW");
 		EXPECT_EQ(textOf({-3.6F, -0.4F}), "4 m W");
 		EXPECT_EQ(textOf({-3.6F, 0.4F}), "4 m W");

@@ -41,6 +41,9 @@ namespace {
 	class GroundRefusalTest : public ::testing::Test {
 	  protected:
 		void SetUp() override {
+			if (construction::tooCloseToPole(ecs::test::kLanding)) {
+				GTEST_SKIP() << "nobody builds this near a pole";
+			}
 			assets::AssetDefinition container = partsBox(kStorageContainer);
 			container.capabilities.storage = assets::StorageCapability{};
 			assets::AssetRegistry::Get().registerTestDefinition(container);

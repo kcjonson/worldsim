@@ -2633,8 +2633,10 @@ off to sleep and no behavior with a `<changeClothes>` to put it on again is a lo
 The steps not yet done are the colonist's `ClothesChange`. Each decision offers the first one that can be done, as an
 option whose target is the garment itself, wherever it lies or on them. It is offered while they are at nothing, idle,
 at a change of clothes already, or in a chain on its way to a sleep, never in the middle of another need's chain, work,
-an order, or an episode. With a crate in their arms, or goods still on them that they would bring in next, it is offered on
-the idle rung, so that is finished first; what they laid by to sleep is the exception, and goes on before any work.
+an order, or an episode. Putting one of those but work down for work is the end of it: they stand still where they are,
+and what they laid by goes back on before the work begins. With a crate in their arms, or goods still on them that they
+would bring in next, it is offered on the idle rung, so that is finished first; what they laid by to sleep is the
+exception, and goes on before any work.
 Because the rung is above ordinary needs and work, a change once begun is gone through with, and an urgent need or a
 player's order cuts in: they go as they are, the garment they had fetched stays with them, and the steps left are
 offered again after.

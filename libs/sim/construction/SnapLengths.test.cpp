@@ -11,6 +11,7 @@
 
 #include <assets/ConstructionRegistry.h>
 #include <core/Vec2i64.h>
+#include <ecs/PlaceRounding.test.h>
 
 #include <gtest/gtest.h>
 
@@ -448,12 +449,16 @@ TEST_F(CommonLengths, WallToolReadsInsetAtAnyDistanceUnderAllBuildings) {
 
 TEST_F(CommonLengths, WallToolReadsInsetLengthsExactlyFarFromTheOrigin) {
 	// 4000 m from the origin a float step is 2^-12 m, about a quarter of a millimeter: float corners
-	// would round each coordinate by up to half a step and miss the exact length by far more than 1e-9.
+	// would round each coordinate by up to half a step and miss a whole millimeter. The floor keeps a frame of its own,
+	// whose whole millimeters are not the snapping's, so its sides may be a millimeter off those asked for.
 	built.addFoundation(rectangle(4000.123, 3000.321, 0.0, 4.0, 3.0));
 	const std::vector<double> kept = keptLengths(lengths({}, {4000.1F, 2994.0F}, snap_guides::SnapTool::Wall));
 	ASSERT_EQ(kept.size(), 2U);
-	EXPECT_NEAR(kept[0], kInsetThreeMeters, kExactTolerance);
-	EXPECT_NEAR(kept[1], kInsetFourMeters, kExactTolerance);
+	EXPECT_NEAR(kept[0], kInsetThreeMeters, world::test::kPlaceRoundingMeters);
+	EXPECT_NEAR(kept[1], kInsetFourMeters, world::test::kPlaceRoundingMeters);
+	for (const double length : kept) {
+		EXPECT_NEAR(length * 1000.0, std::round(length * 1000.0), 0.01) << length;
+	}
 }
 
 TEST_F(CommonLengths, WallToolReadsInsetOfOwnerExactlyAtRange) {

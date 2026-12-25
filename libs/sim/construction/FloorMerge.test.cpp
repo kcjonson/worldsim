@@ -13,6 +13,7 @@
 
 #include <assets/ConstructionRegistry.h>
 #include <polygon/Polygon.h>
+#include <ecs/PlaceRounding.test.h>
 #include <predicates/Predicates.h>
 
 #include <algorithm>
@@ -121,15 +122,15 @@ namespace {
 		}
 
 		static void wallAt(ConstructionWorld& store, FoundationId host, const Vec2d& from, const Vec2d& to, const char* thickness = "Standard") {
-			const world::Frame frame = construction::test::drawing::landingFrame();
-			EXPECT_TRUE(store.commitSegment(frame.point(rounded(from)), frame.point(rounded(to)), "Wood", thickness, host, store.version()).ok());
+			const world::Frame& frame = construction::test::drawing::landingFrame();
+			EXPECT_TRUE(store.commitSegment(frame, rounded(from), rounded(to), "Wood", thickness, host, store.version()).ok());
 		}
 
 		void wallsOf(ConstructionWorld& store, const Plan& plan, FoundationId host, const char* thickness = "Standard") const {
 			for (std::size_t edge = 0; edge < plan.corners.size(); ++edge) {
 				if (plan.walled[edge]) {
 					const SegmentCommitResult wall = store.commitSegment(
-						construction::test::drawing::landingFrame().point(rounded(insetCorner(plan, edge))), construction::test::drawing::landingFrame().point(rounded(insetCorner(plan, edge + 1))), "Wood",
+						construction::test::drawing::landingFrame(), rounded(insetCorner(plan, edge)), rounded(insetCorner(plan, edge + 1)), "Wood",
 						thickness, host, store.version()
 					);
 					EXPECT_TRUE(wall.ok()) << static_cast<int>(wall.status) << " edge " << edge << " on " << host << describe(store);
@@ -687,9 +688,9 @@ namespace {
 		}
 		EXPECT_TRUE(store.mergeTouching({}).keptApart.empty());
 		expectOneSoundFloor(store);
-		const auto corner = std::ranges::find(store.vertices(), Vec2i64{823, 4623}, [](const Vertex& vertex) {
-			const glm::dvec2 at = construction::test::drawing::landingFrame().metersExact(vertex.point) * 1000.0;
-			return rounded({at.x, at.y});
+		const world::WorldPoint cornerAt = construction::test::drawing::at({823, 4623});
+		const auto corner = std::ranges::find_if(store.vertices(), [&](const Vertex& vertex) {
+			return world::distanceMeters(vertex.point, cornerAt) <= world::test::kPlaceRoundingMeters;
 		});
 		ASSERT_NE(corner, store.vertices().end()) << describe(store);
 		EXPECT_EQ(corner->segments.size(), 3U) << describe(store);
@@ -1392,7 +1393,8 @@ namespace {
 		EXPECT_TRUE(store.mergeTouching({}).empty()) << "a part is coming off";
 		ASSERT_EQ(store.completeRemoval(removal.id), CommitStatus::Ok);
 		EXPECT_EQ(store.mergeTouching({}).floors.size(), 1U);
-		EXPECT_NEAR(store.areaSquareMeters(west), 40.0, 1e-3);
+		constexpr double kPerimeterMeters = 28.0;
+		EXPECT_NEAR(store.areaSquareMeters(west), 40.0, kPerimeterMeters * world::test::kPlaceRoundingMeters);
 	}
 
 	// Two rooms side by side, each walled whole: the two walls along the line are one, and its entity takes the other's.

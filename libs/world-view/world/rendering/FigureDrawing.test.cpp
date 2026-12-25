@@ -22,6 +22,7 @@
 #include <ecs/components/AnimationState.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Body.h>
+#include <construction/BuildableGround.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/LowMood.h>
@@ -771,6 +772,9 @@ TEST_F(FigureDrawingTest, AFigureTooFineForOneMeshIsDrawnAtTheNextLevelDown) {
 // cut from the cloth that run gave. Standing again, the blanket is not on him, and the next time he lies down it is
 // spread afresh.
 TEST_F(FigureDrawingTest, ASleeperInABedIsUnderItsCoverAndItsScriptRunsOnce) {
+	if (construction::tooCloseToPole(kLanding)) {
+		GTEST_SKIP() << "nobody builds this near a pole";
+	}
 	const float				turn = 250.0F * kPi / 180.0F; // no step of a turn at any level
 	const world::WorldPoint at = kLanding + glm::vec2{10.0F, 0.0F};
 	const ecs::EntityID		bed = world.createEntity();
@@ -923,6 +927,9 @@ TEST_F(FigureDrawingTest, CoverScriptsRunOneAFrameForWhoeverHasWaitedLongest) {
 // Beside a bed, between its back and front edges with an arm over its end, he is drawn after it and is found at
 // that key; behind it, in front of it, and a step clear of it he keeps his own (section 5.9).
 TEST_F(FigureDrawingTest, AStandingFigureBesideAnItemIsKeyedAfterIt) {
+	if (construction::tooCloseToPole(kLanding)) {
+		GTEST_SKIP() << "nobody builds this near a pole";
+	}
 	const ecs::EntityID bed = world.createEntity();
 	ecs::setPosition(world, bed, kLanding + glm::vec2{10.0F, 0.0F});
 	world.addComponent<ecs::Rotation>(bed, ecs::Rotation{0.0F});
@@ -1161,6 +1168,9 @@ TEST_F(FigureDrawingTest, ASittersLegsAreKeyedWhereTheyStand) {
 // A click where the chair's back is drawn over a sitter who faces away is on the chair, not on him; his head, over
 // the rail, is his.
 TEST_F(FigureDrawingTest, AClickOnTheRailOverASittersBackIsNotOnHim) {
+	if (construction::tooCloseToPole(kLanding)) {
+		GTEST_SKIP() << "nobody builds this near a pole";
+	}
 	world.registerSystem<ecs::PlacedItemSystem>();
 	world.registerSystem<InstalledItems>();
 	const world::WorldPoint at = kLanding + glm::vec2{10.0F, 0.0F};

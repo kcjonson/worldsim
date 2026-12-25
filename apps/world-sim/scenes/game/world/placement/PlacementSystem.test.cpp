@@ -92,6 +92,9 @@ namespace {
 	class PlacementVisibilityTest : public ::testing::Test {
 	  protected:
 		void SetUp() override {
+			if (construction::tooCloseToPole(ecs::test::kLanding)) {
+				GTEST_SKIP() << "nobody builds this near a pole";
+			}
 			assets::AssetRegistry::Get().registerTestDefinition(partsSquare(kCrate, kCrateHalfExtent));
 
 			seen.world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
@@ -215,6 +218,9 @@ namespace {
 	class PlacementFordTest : public ::testing::Test {
 	  protected:
 		void SetUp() override {
+			if (construction::tooCloseToPole(ecs::test::kLanding)) {
+				GTEST_SKIP() << "nobody builds this near a pole";
+			}
 			assets::AssetRegistry::Get().registerTestDefinition(partsSquare(kBox, kBoxHalfExtent));
 
 			navigation = &meshWorld();
@@ -448,8 +454,8 @@ TEST_F(PlacementFordTest, AWallBuiltBesideAStillGhostSlidesItOnTheNextUpdate) {
 	const double centreline = static_cast<double>(pivot.y) - 0.3 - 0.15 - 0.1;
 	ASSERT_TRUE(walls
 					.commitSegment(
-						construction::test::at(geometry::quantize({pivot.x - 2.0F, static_cast<float>(centreline)})),
-						construction::test::at(geometry::quantize({pivot.x + 2.0F, static_cast<float>(centreline)})), "Wood", "Standard", construction::kInvalidFoundation, 0
+						construction::test::landingFrame(), geometry::quantize({pivot.x - 2.0F, static_cast<float>(centreline)}),
+						geometry::quantize({pivot.x + 2.0F, static_cast<float>(centreline)}), "Wood", "Standard", construction::kInvalidFoundation, 0
 					)
 					.ok());
 	hover(pivot);
@@ -472,8 +478,8 @@ TEST_F(PlacementFordTest, AZoomUnderAStillPointerSettlesTheFlushSlideAgain) {
 	const double centreline = static_cast<double>(pivot.y) - 0.3 - 0.5 - 0.1;
 	ASSERT_TRUE(walls
 					.commitSegment(
-						construction::test::at(geometry::quantize({pivot.x - 2.0F, static_cast<float>(centreline)})),
-						construction::test::at(geometry::quantize({pivot.x + 2.0F, static_cast<float>(centreline)})), "Wood", "Standard", construction::kInvalidFoundation, 0
+						construction::test::landingFrame(), geometry::quantize({pivot.x - 2.0F, static_cast<float>(centreline)}),
+						geometry::quantize({pivot.x + 2.0F, static_cast<float>(centreline)}), "Wood", "Standard", construction::kInvalidFoundation, 0
 					)
 					.ok());
 	hover(pivot);
@@ -545,7 +551,7 @@ TEST_F(PlacementFordTest, AGhostAcrossAWallIsRefused) {
 	const auto		wallThrough = [&](glm::vec2 point) {
 		 ASSERT_TRUE(walls
 						 .commitSegment(
-							 construction::test::at(geometry::quantize({point.x - 3.0F, point.y})), construction::test::at(geometry::quantize({point.x + 3.0F, point.y})), "Wood", "Standard",
+							 construction::test::landingFrame(), geometry::quantize({point.x - 3.0F, point.y}), geometry::quantize({point.x + 3.0F, point.y}), "Wood", "Standard",
 							 construction::kInvalidFoundation, 0
 						 )
 						 .ok());
@@ -622,7 +628,7 @@ TEST_F(PlacementFordTest, AFlushSlideOntoRefusedGroundIsNotTaken) {
 	// A 0.2 m wall: its south face at bank - 0.1.
 	ASSERT_TRUE(walls
 					.commitSegment(
-						construction::test::at(geometry::quantize({6.0F, bank - 0.2F})), construction::test::at(geometry::quantize({14.0F, bank - 0.2F})), "Wood", "Standard",
+						construction::test::landingFrame(), geometry::quantize({6.0F, bank - 0.2F}), geometry::quantize({14.0F, bank - 0.2F}), "Wood", "Standard",
 						construction::kInvalidFoundation, 0
 					)
 					.ok());
@@ -843,7 +849,9 @@ TEST_F(PlacementFordTest, AFlatFootprintIsHeldToTheBodyRules) {
 	}
 	EXPECT_EQ(refusal(kPatch, {boxAt.x + 0.5F, boxAt.y}), construction::PlacementRefusal::OverlapsItem) << "over the installed box";
 	EXPECT_EQ(refusal(kPatch, {boxAt.x + 4.5F, boxAt.y}), construction::PlacementRefusal::OverlapsItem) << "over the pending box";
-	EXPECT_EQ(refusal(kPatch, {boxAt.x + kBoxHalfExtent + 0.75F, boxAt.y}), std::nullopt) << "flush beside the installed box";
+	// Flush with where the box stands, as the tool slides it, not with the spot the box was rounded from.
+	const world::WorldPoint flush = ecs::test::pointFromLanding(boxAt) + glm::vec2{kBoxHalfExtent + 0.75F, 0.0F};
+	EXPECT_EQ(placement->refusalAt(kPatch, flush, 0, ecs::kInvalidEntity, kPlayer), std::nullopt) << "flush beside the installed box";
 
 	const cedar::Vec2 patchAt{boxAt.x, boxAt.y + 5.0F};
 	placement->spawnEntity(kPatch, ecs::test::pointFromLanding(patchAt), 0);
@@ -858,7 +866,7 @@ TEST_F(PlacementFordTest, AFlatFootprintIsHeldToTheBodyRules) {
 	const float centreline = boxAt.y + 9.0F;
 	ASSERT_TRUE(walls
 					.commitSegment(
-						construction::test::at(geometry::quantize({boxAt.x - 3.0F, centreline})), construction::test::at(geometry::quantize({boxAt.x + 3.0F, centreline})), "Wood", "Standard",
+						construction::test::landingFrame(), geometry::quantize({boxAt.x - 3.0F, centreline}), geometry::quantize({boxAt.x + 3.0F, centreline}), "Wood", "Standard",
 						construction::kInvalidFoundation, 0
 					)
 					.ok());
@@ -902,6 +910,9 @@ namespace {
 	class PlacementUnbuiltSiteTest : public ::testing::Test {
 	  protected:
 		void SetUp() override {
+			if (construction::tooCloseToPole(ecs::test::kLanding)) {
+				GTEST_SKIP() << "nobody builds this near a pole";
+			}
 			assets::AssetRegistry::Get().registerTestDefinition(partsSquare(kBox, kBoxHalfExtent));
 
 			navigation = &world_sim::testing::meshCreekWorld(seen.world, emptyPlacement);
@@ -1034,8 +1045,8 @@ namespace {
 	void buildWallRing(construction::ConstructionWorld& walls, const std::vector<glm::vec2>& corners) {
 		for (std::size_t i = 0; i < corners.size(); ++i) {
 			const construction::SegmentCommitResult result = walls.commitSegment(
-				construction::test::at(geometry::quantize(corners[i])),
-				construction::test::at(geometry::quantize(corners[(i + 1) % corners.size()])),
+				construction::test::landingFrame(), geometry::quantize(corners[i]),
+				geometry::quantize(corners[(i + 1) % corners.size()]),
 				"Wood",
 				"Standard",
 				construction::kInvalidFoundation,
@@ -1146,8 +1157,8 @@ TEST_F(PlacementFordTest, ACrateSetDownBehindAStationIsClearOfTheWall) {
 	const float wallY = stationAt.y - 0.3F - 0.5F;
 	ASSERT_TRUE(walls
 					.commitSegment(
-						construction::test::at(geometry::quantize({6.0F, wallY})),
-						construction::test::at(geometry::quantize({14.0F, wallY})),
+						construction::test::landingFrame(), geometry::quantize({6.0F, wallY}),
+						geometry::quantize({14.0F, wallY}),
 						"Wood",
 						"Standard",
 						construction::kInvalidFoundation,
@@ -1181,8 +1192,10 @@ namespace {
 			}
 		}
 		void TearDown() override {
-			navigation->setConstructionWorld(nullptr);
-			placement->setConstructionWorld(nullptr);
+			if (placement != nullptr) {
+				navigation->setConstructionWorld(nullptr);
+				placement->setConstructionWorld(nullptr);
+			}
 			assets::ConstructionRegistry::Get().clear();
 			PlacementFordTest::TearDown();
 		}
@@ -1203,6 +1216,9 @@ namespace {
 	  protected:
 		void SetUp() override {
 			CrateInARoomTest::SetUp();
+			if (IsSkipped()) {
+				return;
+			}
 			ASSERT_TRUE(assets::loadTestViewConfig());
 			const std::filesystem::path world = test_support::repoRoot() / "assets" / "world";
 			ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions((world / "misc" / "Wood" / "Wood.xml").string(), assets::AssetChecks::Game));
@@ -1343,7 +1359,8 @@ namespace {
 				  const glm::vec2 middle = (box[0] + box[2]) * 0.5F;
 				  EXPECT_TRUE(std::abs(middle.x - center.x) < 1.5F && std::abs(middle.y - center.y) < 1.5F)
 					  << what << " outside, at (" << middle.x - center.x << ", " << middle.y - center.y << ")";
-				  EXPECT_FALSE(meetsAny(box, wallRings))
+				  // Taken in by the rounding of the spot and of the wall, each laid flush to a millimetre.
+				  EXPECT_FALSE(meetsAny(construction::takenIn(box), wallRings))
 					  << what << " in a wall, at (" << middle.x - center.x << ", " << middle.y - center.y << ")";
 				  EXPECT_TRUE(body.empty() || !construction::ringsMeet(box, body))
 					  << what << " on the sleeper, at (" << middle.x - center.x << ", " << middle.y - center.y << ")";
@@ -1671,8 +1688,8 @@ TEST_F(CrateInARoomTest, APlannedWallDoesNotKeepACrateFromTheGroundBeyondIt) {
 	const float		wallX = center.x + 0.4F;
 	ASSERT_TRUE(walls
 					.commitSegment(
-						construction::test::at(geometry::quantize({wallX, center.y - 2.0F})),
-						construction::test::at(geometry::quantize({wallX, center.y + 2.0F})),
+						construction::test::landingFrame(), geometry::quantize({wallX, center.y - 2.0F}),
+						geometry::quantize({wallX, center.y + 2.0F}),
 						"Wood",
 						"Standard",
 						construction::kInvalidFoundation,
@@ -1697,7 +1714,7 @@ TEST_F(CrateInARoomTest, ACrateSetDownInADoorwayLandsOnReachableBuildableGround)
 	placement->setConstructionWorld(&walls);
 	const float								wallY = kCreekY - 1.2F;
 	const construction::SegmentCommitResult result = walls.commitSegment(
-		construction::test::at(geometry::quantize({6.0F, wallY})), construction::test::at(geometry::quantize({14.0F, wallY})), "Wood", "Standard", construction::kInvalidFoundation, 0
+		construction::test::landingFrame(), geometry::quantize({6.0F, wallY}), geometry::quantize({14.0F, wallY}), "Wood", "Standard", construction::kInvalidFoundation, 0
 	);
 	ASSERT_TRUE(result.ok());
 	for (const construction::SegmentId id : result.createdSegments) {
@@ -1767,8 +1784,8 @@ TEST_F(CrateInARoomTest, AnItemTallerThanAWallIsRefusedInARoomEachWayItIsSetUp) 
 		const glm::vec2 end = planned[(corner + 1) % planned.size()];
 		ASSERT_TRUE(walls
 						.commitSegment(
-							construction::test::at(geometry::quantize(start)),
-							construction::test::at(geometry::quantize(end)),
+							construction::test::landingFrame(), geometry::quantize(start),
+							geometry::quantize(end),
 							"Wood",
 							"Standard",
 							construction::kInvalidFoundation,

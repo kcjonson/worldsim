@@ -2,6 +2,7 @@
 
 #include "GoalSystemHelpers.h"
 
+#include "../ClothesChange.h"
 #include "../ColonyMembership.h"
 #include "../FoodServices.h"
 #include "../GoalTaskRegistry.h"
@@ -862,7 +863,14 @@ namespace ecs {
 					}
 				}
 
-				if (!waitsToSearch && chooseClothes(decision, *trace, selected, shouldSwitch)) {
+				// Somebody who puts a need down for work is between jobs, as somebody who has met one is: they change, and put on
+				// what they laid by to sleep, before they begin it.
+				const bool leavesForWork = shouldSwitch && selected != nullptr && isPutDownForWork(task, chainOffers[selected->chainOffer]);
+				if (!waitsToSearch &&
+					(chooseClothes(decision, *trace, selected, shouldSwitch) || (leavesForWork && isChanging(*world, entity)))) {
+					if (leavesForWork) {
+						standStill(entity, task, movementTarget);
+					}
 					requestDecision(task);
 					continue;
 				}

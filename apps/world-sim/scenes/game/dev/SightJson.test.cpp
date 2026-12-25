@@ -35,7 +35,7 @@ TEST(SightJson, ListsEachColonistsBodiesAndShadowEdges) {
 	ranges[5] = 27400;
 	const world::WorldPoint						   landing = world::test::origin();
 	const world_sim::DevLanding					   devLanding(landing);
-	const world::Frame							   eye = world::Frame::at(landing + glm::dvec2(1.0, 2.0));
+	const world::Frame							   eye = world::Frame::at(landing + glm::dvec2(0.0, 2.0));
 	const std::vector<world_sim::ColonistSightBodies> colonists = {
 		{.id			= 3,
 		 .name			= "Bob",
@@ -62,7 +62,7 @@ TEST(SightJson, ListsEachColonistsBodiesAndShadowEdges) {
 	EXPECT_EQ(rock.at("defName"), "BigRock");
 	EXPECT_EQ(rock.at("serial"), 7);
 	EXPECT_EQ(rock.at("diameterMm"), 1979);
-	EXPECT_NEAR(rock.at("centre").at("x").get<double>(), 6.0, 0.002) << "his eye's metre, and five from it";
+	EXPECT_NEAR(rock.at("centre").at("x").get<double>(), 5.0, 0.002) << "five from his eye";
 	EXPECT_DOUBLE_EQ(rock.at("arrival").get<double>(), 1.0);
 	const auto stub = bob.at("bodies").at(1);
 	EXPECT_EQ(stub.at("source"), "wall");

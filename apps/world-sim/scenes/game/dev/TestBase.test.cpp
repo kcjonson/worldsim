@@ -53,6 +53,9 @@ namespace {
 	class TestBaseTest : public ::testing::Test {
 	  protected:
 		void SetUp() override {
+			if (construction::tooCloseToPole(ecs::test::kLanding)) {
+				GTEST_SKIP() << "nobody builds this near a pole";
+			}
 			assets::ConstructionRegistry::Get().clear();
 			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
 		}

@@ -161,8 +161,8 @@ namespace {
 	void buildWall(construction::ConstructionWorld& walls, glm::vec2 from, glm::vec2 to, bool gap) {
 		auto commit = [&walls](glm::vec2 start, glm::vec2 end) {
 			const construction::SegmentCommitResult result = walls.commitSegment(
-				construction::test::at(millimetres(kBuildingOrigin + start)),
-				construction::test::at(millimetres(kBuildingOrigin + end)),
+				construction::test::landingFrame(), millimetres(kBuildingOrigin + start),
+				millimetres(kBuildingOrigin + end),
 				"Wood",
 				"Standard",
 				construction::kInvalidFoundation,

@@ -836,6 +836,25 @@ namespace ecs {
 			expectDressedWithEverything();
 		}
 
+		// So does one who puts a drink down on the way to it, up from the same night, for work.
+		TEST_F(ToBedTest, ADrinkPutDownForWorkSheDressesFirst) {
+			fallAsleep();
+			remember(ada, {30.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
+			setNeed(ada, "energy", 100.0F);
+			setNeed(ada, "thirst", 41.0F);
+			const auto isAt = [&](ChainEntryKind kind) {
+				const Task& task = *world->getComponent<Task>(ada);
+				return task.chain.active() && task.chain.entryKind == kind;
+			};
+			walking = true;
+			ASSERT_TRUE(runUntil([&] { return isAt(ChainEntryKind::Need) && !world->getComponent<Task>(ada)->boundForSleep; }));
+			ASSERT_TRUE(isChanging(*world, ada));
+			treeToChop(ada, {8.0F, 0.0F});
+			walking = false;
+			ASSERT_TRUE(runUntil([&] { return isAt(ChainEntryKind::Work); }));
+			expectDressedWithEverything();
+		}
+
 		/// A night with stone wanted somewhere, by what it is wanted for and how full her pack is.
 		class StoneWantedAtNightTest : public ToBedTest, public ::testing::WithParamInterface<std::tuple<ToBedTest::WantedFor, ToBedTest::PackIs>> {};
 

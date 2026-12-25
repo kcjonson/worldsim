@@ -155,7 +155,8 @@ namespace ecs {
 		EXPECT_EQ(countOf(changes->take(), kHome, GroundChangeKind::Dropped), 1U);
 	}
 
-	// A colonist holds every chunk that meets at a corner it stands near, and keeps each out to its far range.
+	// A colonist holds every chunk that meets at a corner it stands near, and keeps each out to its far range. It takes some
+	// a little early, up to the step it may go before its chunks are looked for again.
 	TEST_F(ChunkHoldsTest, AColonistNearACornerHoldsTheChunksThatMeetThere) {
 		std::set<ChunkCoordinate> meeting;
 		world::WorldPoint		  corner;
@@ -178,11 +179,19 @@ namespace ecs {
 		for (const double metersIn : {190.0, 250.0, 300.0, 400.0}) {
 			const world::WorldPoint at = corner + inward * metersIn;
 			setPosition(*world, colonist, at);
-			std::set<ChunkCoordinate>		expected = chunksWithin(at, world::kMoverNearFloorMeters);
+			constexpr double				kStepMeters = (world::kMoverFarFloorMeters - world::kMoverNearFloorMeters) / 8.0;
+			std::set<ChunkCoordinate>		due = chunksWithin(at, world::kMoverNearFloorMeters);
+			std::set<ChunkCoordinate>		allowed = chunksWithin(at, world::kMoverNearFloorMeters + kStepMeters);
 			const std::set<ChunkCoordinate> kept = chunksWithin(at, world::kMoverFarFloorMeters);
-			std::ranges::copy_if(held, std::inserter(expected, expected.end()), [&](ChunkCoordinate chunk) { return kept.contains(chunk); });
+			for (const ChunkCoordinate& chunk : held) {
+				if (kept.contains(chunk)) {
+					due.insert(chunk);
+					allowed.insert(chunk);
+				}
+			}
 			held = heldAbout(corner);
-			EXPECT_EQ(held, expected) << metersIn << " m in from the corner";
+			EXPECT_TRUE(std::ranges::includes(held, due)) << metersIn << " m in from the corner";
+			EXPECT_TRUE(std::ranges::includes(allowed, held)) << metersIn << " m in from the corner";
 			if (metersIn < world::kMoverFarFloorMeters) {
 				EXPECT_TRUE(std::ranges::includes(held, meeting)) << metersIn << " m in from the corner";
 			}

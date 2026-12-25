@@ -387,8 +387,8 @@ namespace world_sim {
 			}
 		);
 		topology.setEntity(floor.id, floorEntity);
-		const auto inPart = topology.commitSegment(construction::test::at({5000, 1000}), construction::test::at({7000, 1000}), "Wood", "Standard", floor.id, topology.version());
-		const auto across = topology.commitSegment(construction::test::at({5000, 3000}), construction::test::at({7000, 3000}), "Wood", "Standard", floor.id, topology.version());
+		const auto inPart = topology.commitSegment(construction::test::landingFrame(), {5000, 1000}, {7000, 1000}, "Wood", "Standard", floor.id, topology.version());
+		const auto across = topology.commitSegment(construction::test::landingFrame(), {5000, 3000}, {7000, 3000}, "Wood", "Standard", floor.id, topology.version());
 		ASSERT_TRUE(inPart.ok() && across.ok());
 		ASSERT_NE(topology.addOpening(across.id, 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
 		const auto removal = topology.commitRemoval(
@@ -504,7 +504,7 @@ namespace world_sim {
 		std::vector<construction::SegmentId> wallLoop(const geometry::Ring& corners, construction::FoundationId host) {
 			std::vector<construction::SegmentId> walls;
 			for (std::size_t index = 0; index < corners.size(); ++index) {
-				const auto wall = topology.commitSegment(construction::test::at(corners[index]), construction::test::at(corners[(index + 1) % corners.size()]), "Wood", "Standard", host, topology.version());
+				const auto wall = topology.commitSegment(construction::test::landingFrame(), corners[index], corners[(index + 1) % corners.size()], "Wood", "Standard", host, topology.version());
 				EXPECT_TRUE(wall.ok());
 				EXPECT_TRUE(topology.setSegmentState(wall.id, construction::FoundationState::Built));
 				walls.push_back(wall.id);
@@ -540,7 +540,7 @@ namespace world_sim {
 	// built, reads Demolish segment. A built wall reads its own hit points, its preset's insulation, and its material's
 	// flammability.
 	TEST_F(StructurePanelTest, TheWallPanelReadsCancelOnABlueprintAndItsMaterialOnceBuilt) {
-		const auto wall = topology.commitSegment(construction::test::at({1000, 1000}), construction::test::at({5000, 1000}), "Wood", "Standard", foundation, topology.version());
+		const auto wall = topology.commitSegment(construction::test::landingFrame(), {1000, 1000}, {5000, 1000}, "Wood", "Standard", foundation, topology.version());
 		ASSERT_TRUE(wall.ok());
 		const ecs::EntityID entity = structureEntity(ecs::StructureBlueprint{.workTotal = kWork}, kWallHitPoints);
 		ASSERT_TRUE(topology.setSegmentEntity(wall.id, entity));
@@ -627,7 +627,7 @@ namespace world_sim {
 	// An opening names the wall it is in by material and thickness; a blueprint reads Cancel, a worked blueprint and a
 	// built one Demolish, and a built one its own hit points and its material's flammability.
 	TEST_F(StructurePanelTest, TheOpeningPanelNamesItsWallAndReadsCancelOnABlueprint) {
-		const auto wall = topology.commitSegment(construction::test::at({1000, 1000}), construction::test::at({5000, 1000}), "Wood", "Standard", foundation, topology.version());
+		const auto wall = topology.commitSegment(construction::test::landingFrame(), {1000, 1000}, {5000, 1000}, "Wood", "Standard", foundation, topology.version());
 		ASSERT_TRUE(wall.ok());
 		ASSERT_TRUE(topology.setSegmentEntity(wall.id, structureEntity(ecs::StructureBlueprint{}, kWallHitPoints)));
 		const construction::OpeningId door = topology.addOpening(wall.id, 0.5F, "Door", "Wood", "Regular");
