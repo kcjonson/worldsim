@@ -199,7 +199,7 @@ TEST_F(PlacementVisibilityTest, NothingIsPlacedTooCloseToAPole) {
 		}
 		EXPECT_TRUE(seen.world.isAlive(placement->spawnEntity(kCrate, placeFromPole(49.9, sign), 0)));
 	}
-	EXPECT_EQ(construction::placementRefusalLabel(construction::PlacementRefusal::TooCloseToPole), "Too close to the pole");
+	EXPECT_EQ(construction::placementRefusalLabel(construction::PlacementRefusal::TooCloseToPole), "The ground is unbuildable");
 }
 
 TEST_F(PlacementVisibilityTest, RevealTurnsTheRuleOff) {

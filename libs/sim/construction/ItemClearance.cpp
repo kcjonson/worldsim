@@ -412,7 +412,7 @@ namespace construction {
 			case PlacementRefusal::BlocksAnotherItem:
 				return "Blocks another item";
 			case PlacementRefusal::TooCloseToPole:
-				return "Too close to the pole";
+				return "The ground is unbuildable";
 			case PlacementRefusal::NotPlaceable:
 				return "Not a placeable item";
 		}
