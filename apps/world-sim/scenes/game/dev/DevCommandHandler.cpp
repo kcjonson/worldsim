@@ -1734,7 +1734,8 @@ namespace world_sim {
 		}
 
 		auto& constructionWorld = m_ctx.drawing->world();
-		// The one shape rule the verb keeps: nothing new flush against a part a removal is taking off, as the tools refuse.
+		// The rules the verb keeps with the tools: nothing too close to a pole, and nothing new flush against a part a
+		// removal is taking off.
 		// The corners are read in a frame at the first, rounded to the millimetre lattice construction stores.
 		const world::Frame frame = world::Frame::at(pts.empty() ? devLandingPoint() : pts.front());
 		geometry::Ring	   ring;
@@ -1743,6 +1744,9 @@ namespace world_sim {
 		}
 		geometry::ensureCounterClockwise(ring);
 		const construction::ConstructionValidator validator(assets::ConstructionRegistry::Get().constraints(), constructionWorld, frame);
+		if (const construction::ValidationResult pole = validator.checkClearOfPole(ring); !pole.ok()) {
+			return refuse("foundation: " + construction::validationReason(pole.code));
+		}
 		if (const construction::ValidationResult clear = validator.checkClearOfRemovals(ring, construction::kInvalidFoundation);
 			!clear.ok()) {
 			return refuse("foundation: " + construction::validationReason(clear.code));

@@ -29,8 +29,7 @@ namespace assets::globe {
 		constexpr std::size_t  kBorderStep = 8;	   // mesh points
 		constexpr double	   kCellMeters = 16.0; // of ground, that patches are found by
 		constexpr std::int64_t kSquarePoints = 32; // on a side
-		// Mud goes by the water up to 8 m off, and by the slope of that.
-		constexpr std::int64_t kSquareMargin = 12;
+		constexpr auto		   kSquareMargin = static_cast<std::int64_t>(kWaterByLandMeters);
 
 		// No mud is further than this from the water that it lies by.
 		constexpr double kMudMeters = 8.0;
@@ -206,7 +205,8 @@ namespace assets::globe {
 		}
 		// The biomes past the border are known so far.
 		constexpr double kKnownMeters = static_cast<double>(world::globe::kBiomesBeyondMeters) - 1.0;
-		return !isOwn && toBorder + meters + kMudMeters > kKnownMeters;
+		const double	 outside = isOwn ? -std::max(toBorder - kBorderSlackMeters, 0.0) : toBorder;
+		return outside + meters + kMudMeters > kKnownMeters;
 	}
 
 	double GroundAround::metersToBorder(const glm::dvec2& at) const {

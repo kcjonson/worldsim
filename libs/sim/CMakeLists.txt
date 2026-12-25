@@ -100,6 +100,7 @@ add_library(sim
     conditions/RowConditions.cpp
     conditions/SimTerms.cpp
     conditions/TimeTerms.cpp
+    construction/BuildableGround.cpp
     construction/BuilderSpots.cpp
     construction/ConstructionWorld.cpp
     construction/CornerAngles.cpp
@@ -175,15 +176,10 @@ if(BUILD_TESTING)
     )
     # Written for the flat map and still to be moved to the round planet (WOR-1665). Each leaves this list as it is.
     set(SIM_TESTS_TO_MOVE
-        construction/ConstructionTranslationGate.test.cpp
-        construction/ConstructionValidator.test.cpp
-        construction/SnapEngine.test.cpp
-        ecs/systems/ConstructionClearing.test.cpp
         ecs/systems/GameTranslationGate.test.cpp
         ecs/systems/MovementTranslationGate.test.cpp
         ecs/systems/NavigationSystem.test.cpp
         ecs/systems/PlacedObstacleCollisionSystem.test.cpp
-        ecs/systems/RoomDetectionSystem.test.cpp
         ecs/systems/action/Chains.test.cpp
         nav/NavInputBuilder.test.cpp
         nav/PlacedObstacle.test.cpp

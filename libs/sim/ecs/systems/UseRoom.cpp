@@ -42,15 +42,13 @@ namespace ecs {
 			}
 		}
 		const glm::vec2			reach{assets::kLargestColonistRadiusMeters, assets::kLargestColonistRadiusMeters};
-		const world::WorldPoint low = frame.point(lower - reach);
-		const world::WorldPoint high = frame.point(upper + reach);
 
 		// The item's own body always, whether or not the mesh has it yet; a pending target, or an installed item whose
 		// rings haven't reached the mesh, from the index, read into this frame.
 		std::vector<std::vector<glm::vec2>> obstacles = inputs.extraObstacles;
 		obstacles.insert(obstacles.end(), outlines.collider.begin(), outlines.collider.end());
 		std::vector<const PlacedItemIndex::Entry*> near;
-		inputs.items.query(low, high, near);
+		inputs.items.query(frame, lower - reach, upper + reach, near);
 		for (const PlacedItemIndex::Entry* other : near) {
 			const bool itself = other->entity != kInvalidEntity && (other->entity == inputs.self || other->entity == inputs.ignore);
 			const bool unmeshed = other->pending || (other->entity != kInvalidEntity && !inputs.navigation.placedObstacleInNavMesh(other->entity));
