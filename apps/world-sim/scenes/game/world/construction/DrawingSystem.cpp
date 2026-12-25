@@ -6,6 +6,7 @@
 #include <assets/ConstructionRegistry.h>
 #include <assets/DetailLevels.h>
 #include <assets/ViewConfig.h>
+#include <construction/BuildableGround.h>
 #include <construction/ItemClearance.h>
 #include <construction/OpeningGeometry.h>
 #include <construction/RectangleSnap.h>
@@ -274,11 +275,15 @@ namespace world_sim {
 		if (activeTool_ == ToolKind::Wall && !wallSegmentRefusal_.empty()) {
 			return wallSegmentRefusal_;
 		}
-		return pointSeen(cursor_) ? std::string("not on buildable ground") : std::string("the area is unexplored");
+		if (!pointSeen(cursor_)) {
+			return "the area is unexplored";
+		}
+		return construction::tooCloseToPole(frame_.point(cursor_)) ? construction::validationReason(construction::ValidationCode::TooCloseToPole)
+																	: "not on buildable ground";
 	}
 
 	bool DrawingSystem::pointOnBuildableGround(cedar::Vec2 p) const {
-		if (!pointSeen(p)) {
+		if (!pointSeen(p) || construction::tooCloseToPole(frame_.point(p))) {
 			return false;
 		}
 		// No nav system wired (headless/test): validity is owned elsewhere; mirror the dev verbs' permissive

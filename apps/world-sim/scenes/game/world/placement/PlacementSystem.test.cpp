@@ -184,7 +184,8 @@ TEST_F(PlacementVisibilityTest, ADevSpawnOnUnseenMeshedGroundIsTaken) {
 	) << "the player's rules refuse it";
 }
 
-// No furniture within 50 km of either pole, by the player or a dev verb; dropping a thing there is allowed.
+// No furniture within 50 km of either pole, by the player or a dev verb; what a colonist lets go of there lies where they
+// stand all the same.
 TEST_F(PlacementVisibilityTest, NothingIsPlacedTooCloseToAPole) {
 	using Rules = world_sim::PlacementSystem::PlacementRules;
 	const geometry::globe::Planet& planet = world::WorldGrid::active().planet();
@@ -197,7 +198,13 @@ TEST_F(PlacementVisibilityTest, NothingIsPlacedTooCloseToAPole) {
 			EXPECT_EQ(placement->refusalAt(kCrate, placeFromPole(49.9, sign), 0, ecs::kInvalidEntity, rules), construction::PlacementRefusal::TooCloseToPole);
 			EXPECT_NE(placement->refusalAt(kCrate, placeFromPole(50.1, sign), 0, ecs::kInvalidEntity, rules), construction::PlacementRefusal::TooCloseToPole);
 		}
-		EXPECT_TRUE(seen.world.isAlive(placement->spawnEntity(kCrate, placeFromPole(49.9, sign), 0)));
+		const world::WorldPoint colonistAt = placeFromPole(49.9, sign);
+		placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), colonistAt, colonistAt);
+		std::uint32_t lying = 0;
+		for (auto [entity, location, stack] : seen.world.view<ecs::Location, ecs::ResourceStack>()) {
+			lying += world::distanceMeters(location.point, colonistAt) < 1.0 ? stack.quantity : 0U;
+		}
+		EXPECT_EQ(lying, 4U);
 	}
 	EXPECT_EQ(construction::placementRefusalLabel(construction::PlacementRefusal::TooCloseToPole), "Too close to the pole");
 }

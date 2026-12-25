@@ -4,6 +4,7 @@ add_library(world
     world/chunk/SurfaceFieldParams.cpp
     world/camera/GroundTurn.cpp
     world/camera/WorldCamera.cpp
+    world/coordinates/CornerBox.cpp
     world/coordinates/Frame.cpp
     world/coordinates/WorldGrid.cpp
     world/coordinates/WorldPoint.cpp

@@ -45,6 +45,8 @@
 #include <ecs/systems/ChainWiring.test.h>
 #include <ecs/systems/ConstructionSystem.h>
 
+#include <globe/Place.h>
+
 #include <glm/geometric.hpp>
 #include <ecs/ItemCounts.test.h>
 
@@ -103,6 +105,49 @@ TEST_F(DrawingVisibilityTest, FoundationOnSeenGroundCommits) {
 	}
 	click({0.0F, 0.0F});
 	EXPECT_EQ(drawing->world().foundations().size(), 1U) << (toasts.empty() ? "no toast" : toasts.back().second);
+}
+
+// Within 50 km of a pole nothing is built, so both foundation tools refuse the first corner there with the reason, their
+// marker red before the click; just outside it they take one.
+TEST_F(DrawingVisibilityTest, TheFirstCornerTooCloseToAPoleIsRefused) {
+	seen.visibility.setRevealed(true);
+	const auto atKilometers = [](double kilometers) {
+		const geometry::globe::Planet& planet = world::WorldGrid::active().planet();
+		const double				   degrees = kilometers * 1e6 / static_cast<double>(planet.radiusMillimeters()) * 180.0 / std::numbers::pi;
+		return world::WorldPoint(geometry::globe::placeAtLatitudeLongitude(planet, 90.0 - degrees, 31.0));
+	};
+	constexpr float middleX = static_cast<float>(kViewportWidth) * 0.5F;
+	constexpr float middleY = static_cast<float>(kViewportHeight) * 0.5F;
+	for (const bool rectangle : {true, false}) {
+		SCOPED_TRACE(rectangle ? "rectangle" : "freeform");
+		const auto place = [&](double kilometers) {
+			restartDrawing();
+			seen.camera.setCenter(atKilometers(kilometers));
+			if (rectangle) {
+				drawing->activateRectangleTool();
+			} else {
+				drawing->activateFoundationTool();
+			}
+			drawing->handleMouseMove(middleX, middleY, kViewportWidth, kViewportHeight, false);
+		};
+		const auto press = [&] {
+			drawing->handlePress(middleX, middleY, kViewportWidth, kViewportHeight, false);
+			drawing->handleClick(middleX, middleY, kViewportWidth, kViewportHeight, false);
+		};
+		place(49.9);
+		EXPECT_TRUE(drawing->previewVerdict().markerInvalid);
+		press();
+		EXPECT_EQ(drawing->status().pointCount, 0);
+		ASSERT_FALSE(toasts.empty());
+		EXPECT_EQ(
+			toasts.back().second, "foundation: " + construction::validationReason(construction::ValidationCode::TooCloseToPole)
+		);
+
+		place(50.1);
+		EXPECT_FALSE(drawing->previewVerdict().markerInvalid);
+		press();
+		EXPECT_EQ(drawing->status().pointCount, 1);
+	}
 }
 
 // No foundation is placed in a material the registry does not hold: the dev foundation verb answers a 400 with
