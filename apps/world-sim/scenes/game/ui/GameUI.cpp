@@ -241,6 +241,10 @@ namespace world_sim {
 		minimapPanel.get()->setContext({0.0F, 0.0F}, latDeg, lonDeg);
 	}
 
+	world::CoveredEdges GameUI::coveredEdges(float interfaceScale) {
+		return {.top = TopBar::kHeight * interfaceScale, .bottom = (kDockBottom + GameplayBar::kHeight) * interfaceScale};
+	}
+
 	void GameUI::update(
 		float								   deltaTime,
 		const world::WorldCamera&			   camera,

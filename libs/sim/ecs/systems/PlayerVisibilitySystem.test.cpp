@@ -1512,6 +1512,29 @@ TEST(PlayerVisibilitySystem, OnThePolygonPathInForestTheRimSidesAreRim) {
 	}
 }
 
+// A solid thing he sees is drawn lit whole, though his sight ends at its near side; one past his sight is not.
+TEST(PlayerVisibilitySystem, ASeenTallBodyIsDrawnLitWhole) {
+	ForestColony colony;
+	colony.place({5.0F, 0.0F}, 1.6F);
+	colony.place({9.0F, 0.0F}, 1.4F); // hidden by the first
+	colony.place({60.0F, 0.0F}, 1.6F);
+	const EntityID colonist = colony.addColonist({0.0F, 0.0F});
+	colony.world.getComponent<MovementTarget>(colonist)->active = false;
+	for (int frame = 0; frame < 10; ++frame) {
+		colony.world.update(1.0F / 60.0F);
+	}
+	const PlayerVisibilitySystem::DrawnShape* drawn = colony.visibility.drawnVisible(colonist);
+	ASSERT_NE(drawn, nullptr);
+	ASSERT_EQ(drawn->bodies.size(), 1U);
+	const auto isIn = [&](const geometry::Ring& ring, float x, float y) {
+		return geometry::pointInPolygon(drawn->frame.millimeters(fromLanding(x, y)), ring) != geometry::PointInPolygon::Outside;
+	};
+	EXPECT_FALSE(isIn(drawn->outline, 5.0F, 0.0F)) << "his sight ends at its face";
+	EXPECT_TRUE(isIn(drawn->bodies.front(), 5.0F, 0.0F));
+	EXPECT_TRUE(isIn(drawn->bodies.front(), 5.85F, 0.8F)) << "the little that is drawn past its far side";
+	EXPECT_FALSE(isIn(drawn->bodies.front(), 6.0F, 0.0F)) << "the ground behind it";
+}
+
 TEST(PlayerVisibilitySystem, ATallBodyPastTheForestRimIsNotSeenGround) {
 	ForestColony colony;
 	colony.plant({4.0F, -12.0F}, {22.0F, 12.0F}, 1.2F, 0.65F, 17);

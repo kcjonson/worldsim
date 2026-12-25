@@ -1229,14 +1229,14 @@ namespace {
 
 			auto updateStart = Clock::now();
 
+			int viewportWidth = 0;
+			int viewportHeight = 0;
+			cedar::Primitives::getLogicalViewport(viewportWidth, viewportHeight);
+			m_camera->keepOffPoles(viewportHeight, kPixelsPerMeter, world_sim::GameUI::coveredEdges(ui().getScale()));
 			m_camera->update(dt);
 
 			// The ground follows the camera, over all the window shows at this zoom and ahead of a pan; every mover holds its own
 			// (ecs::ChunkHolds), so panning away never drops them.
-			int viewportWidth = 0;
-			int viewportHeight = 0;
-			cedar::Primitives::getLogicalViewport(viewportWidth, viewportHeight);
-			m_camera->keepOffPoles(viewportHeight, kPixelsPerMeter);
 			ground->update(
 				{.camera = *m_camera,
 				 .viewport = {viewportWidth, viewportHeight},
