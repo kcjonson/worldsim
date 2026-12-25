@@ -576,10 +576,11 @@ namespace assets::globe {
 		constexpr double kReachIn = 100.0;
 
 		// Grassland all through, and for as far past the border as it knows the biomes, with woods a little further.
-		ChunkName grassBesideWoods(const PlantWorld& on) {
-			constexpr auto	   kWoods = world::Biome::TemperateDeciduousForest;
+		std::vector<ChunkName> grassBesideWoods(const PlantWorld& on, std::size_t count) {
+			std::vector<ChunkName> out;
+			constexpr auto		   kWoods = world::Biome::TemperateDeciduousForest;
 			const std::int32_t band = 40;
-			for (std::int32_t number = 0; number < on.allChunks.chunksIn(band); ++number) {
+			for (std::int32_t number = 0; number < on.allChunks.chunksIn(band) && out.size() < count; ++number) {
 				const ChunkName				 name{.band = band, .number = number};
 				const geometry::globe::Frame frame = on.allChunks.frame(name);
 				// Where woods hold more than about a third, some may stand.
@@ -604,12 +605,13 @@ namespace assets::globe {
 				for (std::size_t i = 0; i < border.size(); i += 32) {
 					const glm::dvec2 at = frame.toMeters(on.allChunks.mesh().place(border[i]));
 					if (around.biomeAt(frame.toPlace(at * (1.0 + 0.6 * kReachIn / glm::length(at)))) == kWoods) {
-						return name;
+						out.push_back(name);
+						break;
 					}
 				}
 			}
-			ADD_FAILURE() << "no such chunk";
-			return {};
+			EXPECT_EQ(out.size(), count);
+			return out;
 		}
 
 	} // namespace
@@ -642,51 +644,52 @@ namespace assets::globe {
 								  return (tile * 2'654'435'761U >> 8U) % 2U == 0U ? worldgen::Biome::TemperateGrassland
 																								  : worldgen::Biome::TemperateDeciduousForest;
 							  }));
-		const ChunkName					   name = grassBesideWoods(on);
-		std::map<std::uint64_t, ChunkName> in;
-		std::vector<Place>				   first;
-		std::vector<ChunkName>			   chunks = on.allChunks.neighbours(name);
-		chunks.push_back(name);
-		for (const ChunkName chunk : chunks) {
-			for (const PlacedPlant& plant : on.place(chunk)) {
-				in.emplace(plant.key, chunk);
-				if (plant.kind == on.kindOf("First")) {
-					first.push_back(plant.place);
-				}
-			}
-		}
-		const geometry::globe::Frame frame = on.allChunks.frame(name);
-		double						 furthest = 0.0;
-		for (const world::globe::MeshPoint& point : on.allChunks.border(name)) {
-			furthest = std::max(furthest, glm::length(frame.toMeters(on.allChunks.mesh().place(point))));
-		}
 		std::size_t reachedIn = 0;
 		std::size_t keptOff = 0;
-		for (const ChunkName chunk : chunks) {
-			for (const PlantCells::Spot& spot : on.spots("Broad", chunk)) {
-				// Of a clump any further off, some can be in a chunk that isn't looked at.
-				if (spot.chance >= static_cast<double>(kBroadChance) ||
-					glm::length(frame.toMeters(spot.place)) > furthest + kRoundOfSquare * kReachIn) {
-					continue;
+		for (const ChunkName name : grassBesideWoods(on, 2)) {
+			std::map<std::uint64_t, ChunkName> in;
+			std::vector<Place>				   first;
+			std::vector<ChunkName>			   chunks = on.allChunks.neighbours(name);
+			chunks.push_back(name);
+			for (const ChunkName chunk : chunks) {
+				for (const PlacedPlant& plant : on.place(chunk)) {
+					in.emplace(plant.key, chunk);
+					if (plant.kind == on.kindOf("First")) {
+						first.push_back(plant.place);
+					}
 				}
-				int	 members = 0;
-				bool isInside = false;
-				for (std::uint64_t member = 1; member <= kMembers; ++member) {
-					const auto found = in.find(draws::combine(spot.roll, member));
-					members += found != in.end() ? 1 : 0;
-					isInside = isInside || (found != in.end() && found->second == name);
-				}
-				reachedIn += isInside ? 1 : 0;
-				EXPECT_TRUE(members == 0 || members == kMembers) << "a clump is cut off";
 			}
-		}
-		for (const PlantCells::Spot& spot : on.spots("Wary", name)) {
-			if (spot.chance < static_cast<double>(kWaryChance)) {
-				const bool isKeptOff = std::ranges::any_of(first, [&](const Place& place) {
-					return groundDistanceMeters(on.round, spot.place, place) <= kReachIn;
-				});
-				keptOff += isKeptOff ? 1 : 0;
-				EXPECT_EQ(in.contains(spot.roll), !isKeptOff);
+			const geometry::globe::Frame frame = on.allChunks.frame(name);
+			double						 furthest = 0.0;
+			for (const world::globe::MeshPoint& point : on.allChunks.border(name)) {
+				furthest = std::max(furthest, glm::length(frame.toMeters(on.allChunks.mesh().place(point))));
+			}
+			for (const ChunkName chunk : chunks) {
+				for (const PlantCells::Spot& spot : on.spots("Broad", chunk)) {
+					// Of a clump any further off, some can be in a chunk that isn't looked at.
+					if (spot.chance >= static_cast<double>(kBroadChance) ||
+						glm::length(frame.toMeters(spot.place)) > furthest + kRoundOfSquare * kReachIn) {
+						continue;
+					}
+					int	 members = 0;
+					bool isInside = false;
+					for (std::uint64_t member = 1; member <= kMembers; ++member) {
+						const auto found = in.find(draws::combine(spot.roll, member));
+						members += found != in.end() ? 1 : 0;
+						isInside = isInside || (found != in.end() && found->second == name);
+					}
+					reachedIn += isInside ? 1 : 0;
+					EXPECT_TRUE(members == 0 || members == kMembers) << "a clump is cut off";
+				}
+			}
+			for (const PlantCells::Spot& spot : on.spots("Wary", name)) {
+				if (spot.chance < static_cast<double>(kWaryChance)) {
+					const bool isKeptOff = std::ranges::any_of(first, [&](const Place& place) {
+						return groundDistanceMeters(on.round, spot.place, place) <= kReachIn;
+					});
+					keptOff += isKeptOff ? 1 : 0;
+					EXPECT_EQ(in.contains(spot.roll), !isKeptOff);
+				}
 			}
 		}
 		EXPECT_GT(reachedIn, 3U);
