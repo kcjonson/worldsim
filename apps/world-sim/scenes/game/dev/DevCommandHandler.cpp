@@ -2190,7 +2190,7 @@ namespace world_sim {
 			registry.constraints(), constructionWorld, host != nullptr ? host->frame : world::Frame::at(world::WorldPoint{})
 		);
 		const construction::ValidationResult	  validation =
-			validator.validateOpening(segment, t, typeDef->name, typeDef->material, thickness);
+			validator.validateNewOpening(segment, t, typeDef->name, typeDef->material, thickness);
 		if (!validation.ok()) {
 			return refuse(
 				"opening: " + construction::validationReason(validation.code) + " (segment #" + std::to_string(segment) + ", t=" +

@@ -1,7 +1,9 @@
 #pragma once
 
 // Where two foundations meet, rooms and walking go by the walls around a space, whichever foundation they stand on
-// (building-construction: Host Foundation). A seam closure is what joins two walls on either side of the seam: derived
+// (building-construction: Host Foundation). Built floors of one material that share a stretch of outline are one floor
+// (ConstructionWorld::mergeTouching), so a seam is between two materials, at a corner where two floors touch, or beside
+// a floor that is not built yet or has a change pending. A seam closure is what joins two walls on either side of it: derived
 // from the foundations and walls as they stand, never stored, so every build and demolish order gives the same
 // answer. Rooms take its links, nav and the item rules take its fill, and the wall and opening rules are judged by it.
 // Exact integer decisions; only the fill's corners and a link's ends on a centre line are rounded to the millimetre.
@@ -30,7 +32,7 @@ namespace construction {
 		EndToEnd,		// two wall ends facing each other across the seam
 		EndToWallSide,	// a wall end against the side of the neighbour's flush wall
 		BackToBack,		// two flush walls along the seam, one each side
-		CornerToCorner, // two wall ends flush at the corner where the two foundations touch at a point
+		CornerToCorner, // two wall ends flush with the line the foundations share, slantwise across it from one another
 	};
 
 	// Which walls stand: the built ones (rooms, nav, walking), or every wall with a blueprint counted as built (the
@@ -68,7 +70,7 @@ namespace construction {
 	// Whether two foundations meet at a seam: they touch (a corner of one within kFoundationTouchToleranceMm of the
 	// other's outline, both read in `frame`) and neither is the other's pending extension, which counts as part of its
 	// target. Two the frame does not both reach do not meet.
-	[[nodiscard]] bool areSeamPartners(const world::Frame& frame, const Foundation& first, const Foundation& second);
+	[[nodiscard]] bool areSeamPartners(const world::Frame& frame, const ConstructionWorld& world, const Foundation& first, const Foundation& second);
 
 	// The foundations that meet at seams, from one pass over the foundations' bounding boxes, and how near a seam a
 	// wall stands for a closure or an unclosed pair to read it: its band's box within `reachMm` of both foundations of
@@ -142,6 +144,10 @@ namespace construction {
 		std::vector<std::pair<SegmentId, SegmentId>> unclosed;
 	};
 	[[nodiscard]] SeamState seamState(const ConstructionWorld& world, const StructureGroup& structure, SeamWalls walls, std::int64_t clearanceMm);
+
+	// The corner of `outline` that a wall end at `end`, of a wall `halfThicknessMm` thick either side, stands flush at.
+	[[nodiscard]] std::optional<std::size_t>
+	cornerFlushAt(const geometry::Ring& outline, const geometry::Vec2i64& end, std::int64_t halfThicknessMm);
 
 	// The stretch of `wall`'s centre line, in millimetres from its v0, that `closure`'s fill lies beside: the fill's
 	// projection onto it, clipped to the wall. A closure end to end is the wall's when it closes on a corner the wall

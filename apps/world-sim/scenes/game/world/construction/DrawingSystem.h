@@ -195,6 +195,8 @@ namespace world_sim {
 			std::function<void(bool)> onToolActive;
 			/// Push a toast (title, message) for commit/reject feedback.
 			std::function<void(const std::string&, const std::string&)> onToast;
+			/// Floors that touched became one, and walls with them: what was selected may go by another id.
+			std::function<void(const construction::Merged&)> onMerged;
 		};
 
 		/// Result of a foundation Modify commit, from the tool or the dev verb.
@@ -514,11 +516,11 @@ namespace world_sim {
 		/// removal order (spawnRemovalOrder) and takes its walls down (takeDownWalls).
 		FoundationModifyOutcome applyModify(construction::FoundationId target, const std::vector<world::WorldPoint>& chain, bool subtract);
 
-		/// Merge a just-Built extension into its target: the topology union, and the
-		/// target entity takes over the extension's manifest, work, and HP and
-		/// re-centers on the merged outline. Returns the extension's entity for the
-		/// caller to despawn (deferred), or kInvalidEntity when the merge is refused.
-		ecs::EntityID mergeExtension(construction::FoundationId extension);
+		/// Built foundations that touch become one, an extension and its target among them
+		/// (ConstructionWorld::mergeTouching): the older's entity takes over the other's manifest, work, and HP and
+		/// re-centers on the whole outline, and the walls that became one the same. Called each frame outside any
+		/// system's iteration, since it makes and destroys entities; it does nothing until something changed.
+		void mergeTouchingFloors();
 
 		/// Materials by defName and quantity.
 		using Manifest = std::vector<std::pair<std::string, uint32_t>>;
@@ -627,9 +629,10 @@ namespace world_sim {
 		/// Surfaces failures as a toast. Returns to an empty Drawing state on success.
 		void commitShape();
 
-		/// The closed shape the next closing click commits: the placed points, or in the
-		/// Rectangle tool the pending rectangle's corners (empty when the two corners make none).
-		[[nodiscard]] const std::vector<cedar::Vec2>& closingShape() const;
+		/// The closed shape the next closing click commits, to the millimetre: the placed points fitted to the
+		/// foundations beside them, or in the Rectangle tool the pending rectangle's corners (empty when the two
+		/// corners make none).
+		[[nodiscard]] std::vector<cedar::Vec2> closingShape() const;
 
 		/// Enter Drawing with `tool` and nothing placed, and show the config strip.
 		void startTool(ToolKind tool);
@@ -1000,6 +1003,12 @@ namespace world_sim {
 		/// splits leave no segment entity-less and no entity leaked.
 		void reconcileSegmentEntities();
 
+		/// `wall`'s entity where the wall stands, its Location at the middle.
+		void placeWallEntity(const construction::WallSegment& wall);
+		/// mergeTouchingFloors' work: what the floor or wall gone held, given to the one that stands for it.
+		void takeOverFloor(const construction::FloorMerge& floors);
+		void takeOverWall(const construction::WallHandover& handover);
+
 		/// Give the pieces `pieces` of the wall whose orphaned mirror is `parent` their shares of what it needed, by
 		/// length in whole units that add up to it, and of what was delivered and done; a built wall's pieces hold
 		/// what they need.
@@ -1173,6 +1182,10 @@ namespace world_sim {
 		std::optional<geometry::Vec2i64> cursorAttachMm_;
 		std::optional<geometry::Vec2i64> snapMemoAttachMm_;
 		std::optional<geometry::Vec2i64> modifyStartMm_;
+
+		// What mergeTouchingFloors last looked at: the store's version, and how many structures were ordered down.
+		using MergeState = std::pair<std::uint64_t, std::size_t>;
+		std::optional<MergeState> mergedAt_;
 
 		std::string activeMaterial_ = "Wood";
 		std::string activeThicknessPreset_ = "Standard";

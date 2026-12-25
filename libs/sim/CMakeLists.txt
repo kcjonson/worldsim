@@ -103,10 +103,12 @@ add_library(sim
     construction/BuilderSpots.cpp
     construction/ConstructionWorld.cpp
     construction/CornerAngles.cpp
+    construction/FloorMerge.cpp
     construction/FloorShape.cpp
     construction/ConstructionValidator.cpp
     construction/ItemClearance.cpp
     construction/ItemSnap.cpp
+    construction/MergeCheck.cpp
     construction/OpeningGeometry.cpp
     construction/RectangleSnap.cpp
     construction/RoomDetection.cpp

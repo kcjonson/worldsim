@@ -41,6 +41,12 @@ namespace construction {
 			return text + " m";
 		}
 
+		void measure(RectangleShape& shape, std::int64_t width, std::int64_t depth) {
+			shape.widthMeters = static_cast<float>(static_cast<double>(width) / static_cast<double>(geometry::kMillimetersPerMeter));
+			shape.depthMeters = static_cast<float>(static_cast<double>(depth) / static_cast<double>(geometry::kMillimetersPerMeter));
+			shape.label = trimmedMetres(width) + " x " + trimmedMetres(depth);
+		}
+
 	} // namespace
 
 	RectangleCornerSnap snapRectangleCorner(
@@ -92,10 +98,25 @@ namespace construction {
 
 		RectangleShape shape;
 		shape.ring = {{left, bottom}, {right, bottom}, {right, top}, {left, top}};
-		shape.widthMeters = static_cast<float>(static_cast<double>(width) / static_cast<double>(geometry::kMillimetersPerMeter));
-		shape.depthMeters = static_cast<float>(static_cast<double>(depth) / static_cast<double>(geometry::kMillimetersPerMeter));
-		shape.label = trimmedMetres(width) + " x " + trimmedMetres(depth);
+		measure(shape, width, depth);
 		return shape;
+	}
+
+	RectangleShape rectangleBeside(const ConstructionWorld& world, const world::Frame& frame, const RectangleShape& drawn, bool turns) {
+		RectangleShape beside = drawn;
+		beside.ring = world.fittedRectangle(frame, drawn.ring, turns);
+		// A turned side's length comes out a millimetre off for the rounding of its ends.
+		const auto length = [&](std::size_t from, std::size_t to) {
+			const auto of = [&](const geometry::Ring& ring) {
+				const geometry::Vec2d side = world::differenceMillimeters(ring[from], ring[to]);
+				return static_cast<std::int64_t>(std::llround(std::hypot(side.x, side.y)));
+			};
+			const std::int64_t before = of(drawn.ring);
+			const std::int64_t now = of(beside.ring);
+			return std::abs(now - before) <= 1 ? before : now;
+		};
+		measure(beside, length(0, 1), length(1, 2));
+		return beside;
 	}
 
 } // namespace construction

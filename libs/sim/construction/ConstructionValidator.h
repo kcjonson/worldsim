@@ -128,6 +128,13 @@ namespace construction {
 		BeingDemolished,		  // the target is marked for demolition
 		// A wall, or a new foundation's edge, on a part of a foundation a pending removal is taking off.
 		BeingRemoved,
+		// What touches becomes one foundation once it is built, so the outline all of it will have is held to the rules
+		// too, and what could never be one outline is refused as it is drawn.
+		ClosesRoundGround,	  // the one foundation would have a hole
+		TooFarFromStart,	  // past the reach of the structure it would be part of (StructureFrame.h)
+		JoinedAngleTooSharp,  // the rest are the shape codes above, of the one outline
+		JoinedEdgesTooClose,
+		JoinedAreaTooLarge,
 	};
 
 	// Tolerance on an opening's margin shortfall when it is revalidated after a trial split: the split rescales t in
@@ -170,6 +177,9 @@ namespace construction {
 	// Human-readable, short reason for a code (e.g. "corner too tight"). Empty
 	// for Ok. Matches the terse phrasing the design spec shows near the cursor.
 	[[nodiscard]] std::string validationReason(ValidationCode code);
+
+	// Whether an opening revalidated after its wall was split holds: valid, or short of its margin by round-off alone.
+	[[nodiscard]] bool holdsAfterSplit(const ValidationResult& result, double marginMeters);
 
 	// Whether the full-thickness band of the centre line from `start` to `end` (integer mm) lies wholly inside
 	// `ring`, the rule that keeps a wall on its host foundation. A zero half thickness judges the centre line alone.
@@ -247,8 +257,9 @@ namespace construction {
 		[[nodiscard]] ValidationResult validatePoint(const geometry::Ring& points, geometry::Vec2i64 candidate) const;
 
 		// Validate the closed polygon `ring` (>= 3 points, closing edge implicit)
-		// against every constraint including area and overlap. Used to gate commit.
-		[[nodiscard]] ValidationResult validateRing(const geometry::Ring& ring) const;
+		// against every constraint including area and overlap, and what it will be one
+		// foundation with, all those of `material` it touches. Used to gate commit.
+		[[nodiscard]] ValidationResult validateRing(const geometry::Ring& ring, const std::string& material) const;
 
 		// --- Foundation Modify -----------------------------------------------
 
@@ -337,10 +348,13 @@ namespace construction {
 		// bands leave open ground between them narrower than the clearance. Zero is no gap (the bands touch), and so
 		// is ground a wall stands in (a third wall between two partitions meeting it from either side); a corner of
 		// walls joined through walls near both, at the junction angle or more and with no free end in the gap, is no
-		// gap either. A free end is an end no other wall meets, the open end of a chain still being drawn included,
+		// gap either, so long as the walls joining them stand beside where they come near. A free end is an end no other wall meets, the open end of a chain still being drawn included,
 		// so the set of walls gets the same answer whatever order they were drawn in. Across a seam the seam rule
 		// judges instead. The walls that matter are found by how near their centre lines come to an added wall's.
 		[[nodiscard]] ClearanceVerdict checkWallClearance(const ConstructionWorld& after, const std::vector<AddedWall>& added) const;
+
+		// The same between walls on two foundations that meet at a seam, where two back to back leave no gap.
+		[[nodiscard]] ClearanceVerdict checkClearanceAcrossSeams(const ConstructionWorld& after, const std::vector<AddedWall>& added) const;
 
 		// Cheap lower bound for a wall point that has no direction yet (a chain's first point): refuses a
 		// point landing on the interior of a wall within an opening's half width plus openingMargin of
@@ -370,8 +384,10 @@ namespace construction {
 		// world's by their walls' lines, so a wall a commit split is the same wall. A gap at `openEnd`, the end of a
 		// chain still being drawn, is not yet refused while the chain may go on to close it: a pair with a wall ending
 		// there whose other wall comes within the clearance of that end, on a foundation whose outline the end is
-		// within a flush wall's reach of. The refusal names the walls of `after` it found. Walls near no wall across a
-		// seam cost only that scan.
+		// within a flush wall's reach of. The refusal names the walls of `after` it found. The foundations are then joined
+		// in a copy as they will be once all is built (ConstructionWorld::joinsWhole), and one that would have to be kept
+		// apart refuses the walls (MissesNeighboursWall), naming none. Walls near no wall across a seam cost only that
+		// scan.
 		[[nodiscard]] SeamVerdict checkSeamClosures(
 			const ConstructionWorld&	  after,
 			const std::vector<AddedWall>& added,
@@ -383,6 +399,9 @@ namespace construction {
 		[[nodiscard]] bool reachesAcrossASeam(const std::vector<AddedWall>& walls) const;
 
 	  private:
+		// Either half of the clearance rule: the pairs that meet at a seam, or the rest.
+		[[nodiscard]] ClearanceVerdict clearanceOf(const ConstructionWorld& after, const std::vector<AddedWall>& added, bool acrossSeams) const;
+
 		// checkSeamClosures once `added` is known to reach across a seam.
 		[[nodiscard]] SeamVerdict
 		judgeSeams(const ConstructionWorld& after, const std::vector<AddedWall>& added, std::optional<AddedWall> openEnd) const;
@@ -413,6 +432,16 @@ namespace construction {
 			const std::string& material,
 			const std::string& thicknessPreset,
 			OpeningId		   ignore = kInvalidOpening
+		) const;
+
+		// What a tool or a dev verb places an opening by: validateOpening, and the foundation it is on still joins those it
+		// touches whole with the opening there (ConstructionWorld::joinsWhole), else OpeningOntoWall.
+		[[nodiscard]] ValidationResult validateNewOpening(
+			SegmentId		   segment,
+			float			   t,
+			const std::string& type,
+			const std::string& material,
+			const std::string& thicknessPreset
 		) const;
 
 		// --- Parts being removed ---------------------------------------------
@@ -465,13 +494,17 @@ namespace construction {
 		[[nodiscard]] ValidationResult checkSimple(const std::vector<geometry::Vec2i64>& ring, bool closed) const;
 		[[nodiscard]] ValidationResult checkEdgeClearance(const std::vector<geometry::Vec2i64>& ring, bool closed) const;
 
-		// Every constraint a closed foundation outline must meet: point cap, shape,
+		// Every constraint a closed foundation outline of `material` must meet: shape,
 		// area, overlap + clearance against every committed foundation except
 		// `ignore` (the foundation being edited), and no touch on the outer edge of a
 		// part another foundation's pending removal is taking off. Shared by
 		// validateRing and validateModify so a drawn foundation and a modified one obey
-		// one rule.
-		[[nodiscard]] ValidationResult checkOutline(geometry::Ring ring, FoundationId ignore) const;
+		// one rule. The point cap is what is drawn at once, not the outline's: joined
+		// foundations have as many corners as they come to.
+		[[nodiscard]] ValidationResult checkOutline(geometry::Ring ring, const std::string& material, FoundationId ignore) const;
+		// The outline `ring` will have with everything of `material` it touches once all is built (joinedOutline), and whether
+		// one structure reaches it all. `replaces` is the foundation whose outline `ring` is, if any.
+		[[nodiscard]] ValidationResult checkJoined(const geometry::Ring& ring, const std::string& material, FoundationId replaces) const;
 
 		// Whether `point`, an end of a Modify chain on `ring`, is off every corner but closer than the
 		// minimum vertex spacing to one: the outline it makes would refuse it as points too close.

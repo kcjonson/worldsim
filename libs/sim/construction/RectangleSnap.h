@@ -66,4 +66,7 @@ namespace construction {
 	/// either side is not longer than 1 mm. The label prints each side without trailing zeros.
 	[[nodiscard]] std::optional<RectangleShape> rectangleFromCorners(const geometry::Vec2i64& firstCorner, const geometry::Vec2i64& secondCorner);
 
+	/// `drawn` put beside the foundations round it (ConstructionWorld::fittedRectangle), its sides measured there.
+	[[nodiscard]] RectangleShape rectangleBeside(const ConstructionWorld& world, const world::Frame& frame, const RectangleShape& drawn, bool turns);
+
 } // namespace construction
