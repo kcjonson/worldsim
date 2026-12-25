@@ -3,11 +3,13 @@
 #include "../core/IntegerDivision.h"
 
 #include <glm/common.hpp>
+#include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <span>
 
 namespace geometry::globe {
@@ -62,6 +64,53 @@ namespace geometry::globe {
 			}
 			std::swap(shape, scratch);
 		}
+
+		// One side of a cell, a line through the planet's middle as much as along the ground. The two cells that share it work out
+		// the same numbers but for the sign, to the last bit, so they cut a link at the same spot.
+		class CellBorder {
+		  public:
+			CellBorder(const Planet& planet, const SeenCell& cell, std::size_t way, bool isHigh)
+				: axis(cell.face / 2),
+				  along(kAlong[static_cast<std::size_t>(axis)][way]),
+				  out(cell.face % 2 == 0 ? 1.0 : -1.0),
+				  in(isHigh ? -1.0 : 1.0),
+				  radius(static_cast<double>(planet.radiusMillimeters())) {
+				const std::int64_t number = (way == 0 ? cell.first : cell.second) + (isHigh ? 1 : 0);
+				line = std::clamp(static_cast<double>(number * SeenCells::kCellMillimeters), -radius, radius);
+				const bool isCubeEdge = std::abs(line) == radius;
+				const int  beyond = 2 * along + (isHigh ? 0 : 1);
+				ownsLine = isCubeEdge ? cell.face < beyond : !isHigh;
+			}
+
+			// Above zero for a place in the cell or up to `margin` millimetres past this side.
+			double depthOf(const Place& place, double margin) const {
+				const glm::dvec3 way(directionOf(place));
+				const double	 past = way[along] * radius - line * (out * way[axis]);
+				return in * past + margin * std::sqrt((radius * radius + line * line) * glm::dot(way, way)) / radius;
+			}
+
+			// Narrows the part of a link from `low` to `high`, in parts of its length, to what is in the cell.
+			void clip(const Segment& link, double margin, double& low, double& high) const {
+				const double start = depthOf(link.start, margin);
+				const double end = depthOf(link.end, margin);
+				if (start <= 0.0 && end <= 0.0) {
+					high = start == 0.0 && end == 0.0 && ownsLine ? high : low;
+				} else if (start < 0.0) {
+					low = std::max(low, start / (start - end));
+				} else if (end < 0.0) {
+					high = std::min(high, start / (start - end));
+				}
+			}
+
+		  private:
+			int	   axis;
+			int	   along;
+			double out;
+			double in;
+			double radius;
+			double line;
+			bool   ownsLine;
+		};
 
 		SpaceBox reachOf(const Planet& planet, const Frame& around, std::int64_t reach) {
 			return boxAt(planet, directionOf(around.origin())).grown(reach + reach / 2);
@@ -223,9 +272,27 @@ namespace geometry::globe {
 	}
 
 	void SeenCells::appendEdges(const SeenCell& cell, std::int64_t margin, std::vector<FlatEdge>& out) const {
-		const Frame at = frame(cell);
-		for (const Segment& edge : seen.mesh().meshEdgesNear(box(cell).grown(margin))) {
-			const FlatEdge flat{at.toMillimeters(edge.end), at.toMillimeters(edge.start)};
+		const Frame		 at = frame(cell);
+		const std::array borders{
+			CellBorder(planet, cell, 0, false),
+			CellBorder(planet, cell, 0, true),
+			CellBorder(planet, cell, 1, false),
+			CellBorder(planet, cell, 1, true)
+		};
+		for (const Segment& edge : seen.mesh().meshEdgesNear(box(cell).grown(2 * margin))) {
+			double low = 0.0;
+			double high = 1.0;
+			for (const CellBorder& border : borders) {
+				border.clip(edge, static_cast<double>(margin), low, high);
+			}
+			if (low >= high) {
+				continue;
+			}
+			const glm::dvec3 from(directionOf(edge.start));
+			const glm::dvec3 way(directionOf(edge.end) - directionOf(edge.start));
+			const Place		 start = low == 0.0 ? edge.start : placeToward(planet, from + way * low);
+			const Place		 end = high == 1.0 ? edge.end : placeToward(planet, from + way * high);
+			const FlatEdge	 flat{at.toMillimeters(end), at.toMillimeters(start)};
 			if (flat.first != flat.second) {
 				out.push_back(flat);
 			}

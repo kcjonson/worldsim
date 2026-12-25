@@ -62,7 +62,9 @@ namespace geometry::globe {
 		// What the cell holds of the record, in the cell's frame. It runs a centimetre into the next cells, so that nothing shows
 		// between two that are each rounded to their own frame.
 		void appendTriangles(const SeenCell& cell, std::vector<FlatTriangle>& out) const;
-		// The record's edge in the cell and up to `margin` millimetres round it, whole links.
+		// The record's edge in the cell, cut where it leaves: the next cell's begins at the same spot, and what runs along the line
+		// between two cells is in one of them. With a margin, what lies up to that many millimetres past its sides as well. By a
+		// corner of the cube a cell is sharp, and that reaches twice as far from the box.
 		void appendEdges(const SeenCell& cell, std::int64_t margin, std::vector<FlatEdge>& out) const;
 
 	  private:
