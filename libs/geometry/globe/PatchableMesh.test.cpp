@@ -121,24 +121,29 @@ namespace {
 		return live;
 	}
 
-	// Every triangle that went or came is wholly in one of the report's boxes.
+	// Every triangle that went or came is wholly in one of the report's boxes, and any other it names has an edge in one.
 	void expectInChangedGround(
 		const PatchableMesh&								mesh,
 		const PatchReport&									report,
 		const std::map<std::int32_t, std::array<Place, 3>>& before
 	) {
 		const auto after = liveTriangles(mesh);
-		const auto expectIn = [&](const std::array<Place, 3>& corners) {
+		const auto expectIn = [&](const std::array<Place, 3>& corners, std::ptrdiff_t least) {
 			ASSERT_TRUE(std::ranges::any_of(report.changedGround, [&](const SpaceBox& changed) {
-				return std::ranges::all_of(corners, [&](const Place& corner) {
-					return changed.meets(boxAt(mesh.globe(), directionOf(corner)));
-				});
+				return std::ranges::count_if(corners, [&](const Place& corner) {
+						   return changed.meets(boxAt(mesh.globe(), directionOf(corner)));
+					   }) >= least;
 			}));
 		};
 		for (const auto& [from, to] : {std::pair(&before, &after), std::pair(&after, &before)}) {
 			for (const auto& [triangle, corners] : *from) {
 				if (const auto same = to->find(triangle); same == to->end() || same->second != corners) {
-					ASSERT_NO_FATAL_FAILURE(expectIn(corners));
+					ASSERT_NO_FATAL_FAILURE(expectIn(corners, 3));
+				}
+			}
+			for (const nav::ChangedTriangle& change : report.changes) {
+				if (const auto named = from->find(change.id); named != from->end()) {
+					ASSERT_NO_FATAL_FAILURE(expectIn(named->second, 2));
 				}
 			}
 		}
@@ -435,7 +440,8 @@ namespace {
 		);
 		Patched	   patched(planet);
 		const auto check = [&] {
-			patched.mesh.refreshWidths();
+			const auto before = liveTriangles(patched.mesh);
+			ASSERT_NO_FATAL_FAILURE(expectInChangedGround(patched.mesh, patched.mesh.refreshWidths(), before));
 			ASSERT_EQ(patched.mesh.validate(), "");
 			const PatchableMesh whole = wholeMesh(planet, patched.drawn);
 			ASSERT_EQ(whole.validate(), "");

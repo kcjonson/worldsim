@@ -72,8 +72,17 @@ TEST(GlobeMeshReads, DoorsAndWhatOpens) {
 		EXPECT_FALSE(added.changes.empty());
 		for (const nav::ChangedTriangle& change : added.changes) {
 			EXPECT_EQ(std::ranges::count(mesh.triangles()[change.id].edgeOpening, 7), 1);
+			EXPECT_GE(
+				std::ranges::count_if(
+					mesh.triangles()[change.id].v,
+					[&](std::uint32_t corner) {
+						return added.changedGround.front().meets(boxAt(planet, directionOf(mesh.vertices()[corner])));
+					}
+				),
+				2
+			);
 		}
-		EXPECT_EQ(added.changedGround.size(), 1);
+		ASSERT_EQ(added.changedGround.size(), 1);
 		EXPECT_NE(mesh.epoch(), before);
 		EXPECT_NE(mesh.components().epoch(), opened);
 		ASSERT_EQ(mesh.validate(), "");

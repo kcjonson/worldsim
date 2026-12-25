@@ -65,15 +65,16 @@ namespace geometry::globe {
 	};
 
 	struct PatchReport {
-		std::vector<nav::RingId>		  added;		 // ids of the adds, in order; kNoRing for one refused
-		std::vector<nav::DoorId>		  doorsAdded;	 // ids of the doors, in order
-		std::vector<nav::ChangedTriangle> changes;		 // every id touched, ascending, each once
-		std::vector<SpaceBox>			  changedGround; // where: each triangle in `changes`, old and new, has its corners in one
-		std::int32_t					  refused = 0;	 // edits that were not made
-		std::vector<nav::RingId>		  kept;			 // the outlines whose remove or move was refused, as they were before
-		std::int64_t					  linesCut = 0;
-		bool							  opens = false;	 // as nav::PatchReport::opens
-		std::int64_t					  boxesCompared = 0; // to find which edits touch each other
+		std::vector<nav::RingId>		  added;	  // ids of the adds, in order; kNoRing for one refused
+		std::vector<nav::DoorId>		  doorsAdded; // ids of the doors, in order
+		std::vector<nav::ChangedTriangle> changes;	  // every id touched, ascending, each once
+		// Where: each triangle in `changes` that went or came has its corners in one of these, and each that stayed at least two of them.
+		std::vector<SpaceBox>	 changedGround;
+		std::int32_t			 refused = 0; // edits that were not made
+		std::vector<nav::RingId> kept;		  // the outlines whose remove or move was refused, as they were before
+		std::int64_t			 linesCut = 0;
+		bool					 opens = false;		// as nav::PatchReport::opens
+		std::int64_t			 boxesCompared = 0; // to find which edits touch each other
 	};
 
 	struct PatchableMeshArgs {
@@ -133,6 +134,9 @@ namespace geometry::globe {
 
 		// Live triangles near a box, and maybe some that aren't, ascending.
 		std::vector<std::int32_t> trianglesNear(const SpaceBox& box) const { return triangleGrid.idsIn(box); }
+
+		// Holds a live triangle, and all the ground in it.
+		const SpaceBox& boxOf(std::int32_t triangle) const { return triangleGrid.boxOf(triangle); }
 
 		// Whether an outline is ground already, so that adding it as ground would be no use. A strip along its edge up to
 		// kCoverSlackMillimeters wide may be missing: cutting moves an edge about that much. False for one canHold turns down.
