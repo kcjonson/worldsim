@@ -56,7 +56,7 @@ This is what the code does today. In [World Coordinates](./world-coordinates.md)
 
 ### Chunk Structure
 
-A chunk is found by a `world::ChunkCoordinate`: a sheet, a column, and a row, with no arithmetic of its own; its corner is `WorldPoint(chunk, glm::dvec2(0.0))`, and the chunks around it come from `WorldGrid` ([World Coordinates](./world-coordinates.md) section 2.2 replaces this). The `WorldPosition` in the pseudocode below is the float position `world::WorldPoint` replaced.
+A chunk is found by a `world::ChunkCoordinate`: a sheet, a column, and a row, with no arithmetic of its own; its corner is `WorldPoint::fromCorner(chunk)`, and the chunks around it come from `WorldGrid` ([World Coordinates](./world-coordinates.md) section 2.2 replaces this). The `WorldPosition` in the pseudocode below is the float position `world::WorldPoint` replaced.
 
 ```cpp
 struct Chunk {
