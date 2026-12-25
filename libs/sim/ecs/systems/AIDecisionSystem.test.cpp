@@ -23,6 +23,7 @@
 #include "OpenLand.test.h"
 #include "PhysicsSystem.h"
 #include "PlacedItemSystem.h"
+#include "../NearPlaces.test.h"
 #include "PlacedNothing.test.h"
 #include "ShippedPriorityConfig.test.h"
 #include "StorageGoalSystem.h"
@@ -88,18 +89,12 @@
 #include <construction/WallSides.h>
 
 #include <world/Biome.h>
-#include <world/BiomeWeights.h>
 #include <world/chunk/ChunkCoordinate.h>
-#include <world/chunk/ChunkManager.h>
-#include <world/chunk/ChunkSampleResult.h>
-#include <world/chunk/IWorldSampler.h>
-#include <world/chunk/SyntheticWorldSampler.h>
-#include <world/chunk/TerrainPolygonQuery.h>
 #include <world/coordinates/WorldPointTestSupport.h>
+#include <world/globe/GroundKeeper.h>
+#include <world/globe/MadeUpGround.h>
 
 #include <core/Vec2i64.h>
-
-#include <worldgen/sampling/PondNetwork2D.h>
 
 #include <cedar/utils/Log.h>
 
@@ -121,6 +116,7 @@
 #include <functional>
 #include <initializer_list>
 #include <limits>
+#include <map>
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -134,7 +130,10 @@
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
 
+#include "OpenLand.test.h"
+
 using ecs::test::fromLanding;
+using ecs::test::isNear;
 using ecs::test::kLanding;
 
 namespace ecs::test {
@@ -710,8 +709,8 @@ namespace ecs::test {
 		EXPECT_EQ(task->state, TaskState::Moving);
 
 		// Target should be the water source position
-		EXPECT_FLOAT_EQ(world::offset(kLanding, task->targetPosition).x, waterPosition.x);
-		EXPECT_FLOAT_EQ(world::offset(kLanding, task->targetPosition).y, waterPosition.y);
+		EXPECT_NEAR(world::offset(kLanding, task->targetPosition).x, waterPosition.x, ecs::test::kPlaceRoundingMeters);
+		EXPECT_NEAR(world::offset(kLanding, task->targetPosition).y, waterPosition.y, ecs::test::kPlaceRoundingMeters);
 	}
 
 	TEST_F(AIDecisionSystemTest, MostUrgentNeedSelectedWhenMultipleActionable) {
@@ -757,8 +756,8 @@ namespace ecs::test {
 		EXPECT_TRUE(running(colonist, "human/sleep"));
 
 		// Target should be current position (ground fallback)
-		EXPECT_FLOAT_EQ(world::offset(kLanding, task->targetPosition).x, 5.0F);
-		EXPECT_FLOAT_EQ(world::offset(kLanding, task->targetPosition).y, 5.0F);
+		EXPECT_NEAR(world::offset(kLanding, task->targetPosition).x, 5.0F, ecs::test::kPlaceRoundingMeters);
+		EXPECT_NEAR(world::offset(kLanding, task->targetPosition).y, 5.0F, ecs::test::kPlaceRoundingMeters);
 
 		// Should immediately be in Arrived state (no movement needed)
 		EXPECT_EQ(task->state, TaskState::Arrived);
@@ -786,14 +785,14 @@ namespace ecs::test {
 		EXPECT_NE(task->reason, "Bladder at 25% (using ground)") << "a drawn spot, not the fallback";
 	}
 
-	// A relief reads by the distance to its spot: a latrine 6 m off reads 6 m, and a spot drawn on the ground its own
+	// A relief reads by the distance to its spot: a latrine 6.2 m off reads 6 m, and a spot drawn on the ground its own
 	// distance. Only the fallback where he stands reads "(using ground)" (NoSpotFallsBackToWhereTheColonistStands).
 	TEST_F(AIDecisionSystemTest, AReliefReadsTheDistanceToItsSpot) {
 		const auto here = createHuman({-3.0F, 7.0F});
 		setNeedValue(here, "bladder", 25.0F);
 		const auto walker = createHuman({20.0F, 7.0F});
 		setNeedValue(walker, "digestion", 25.0F);
-		addKnownEntity(walker, {14.0F, 7.0F}, kToiletDefId, assets::CapabilityType::Toilet);
+		addKnownEntity(walker, {13.8F, 7.0F}, kToiletDefId, assets::CapabilityType::Toilet);
 
 		world->update(0.016F);
 
@@ -1094,8 +1093,8 @@ namespace ecs::test {
 		EXPECT_TRUE(task->chain.active());
 
 		// Should target the nearest water source
-		EXPECT_FLOAT_EQ(world::offset(kLanding, task->targetPosition).x, nearWater.x);
-		EXPECT_FLOAT_EQ(world::offset(kLanding, task->targetPosition).y, nearWater.y);
+		EXPECT_NEAR(world::offset(kLanding, task->targetPosition).x, nearWater.x, ecs::test::kPlaceRoundingMeters);
+		EXPECT_NEAR(world::offset(kLanding, task->targetPosition).y, nearWater.y, ecs::test::kPlaceRoundingMeters);
 	}
 
 	// =============================================================================
@@ -1242,8 +1241,8 @@ namespace ecs::test {
 		ASSERT_NE(task2, nullptr);
 
 		// With same seed and same initial conditions, wander target should be identical
-		EXPECT_FLOAT_EQ(world::offset(kLanding, task2->targetPosition).x, target1.x);
-		EXPECT_FLOAT_EQ(world::offset(kLanding, task2->targetPosition).y, target1.y);
+		EXPECT_NEAR(world::offset(kLanding, task2->targetPosition).x, target1.x, ecs::test::kPlaceRoundingMeters);
+		EXPECT_NEAR(world::offset(kLanding, task2->targetPosition).y, target1.y, ecs::test::kPlaceRoundingMeters);
 	}
 
 	// =============================================================================
@@ -1296,8 +1295,8 @@ namespace ecs::test {
 
 		EXPECT_EQ(task->state, TaskState::Moving);
 		EXPECT_TRUE(movementTarget->active);
-		EXPECT_FLOAT_EQ(world::offset(kLanding, movementTarget->target).x, world::offset(kLanding, task->targetPosition).x);
-		EXPECT_FLOAT_EQ(world::offset(kLanding, movementTarget->target).y, world::offset(kLanding, task->targetPosition).y);
+		EXPECT_NEAR(world::offset(kLanding, movementTarget->target).x, world::offset(kLanding, task->targetPosition).x, ecs::test::kPlaceRoundingMeters);
+		EXPECT_NEAR(world::offset(kLanding, movementTarget->target).y, world::offset(kLanding, task->targetPosition).y, ecs::test::kPlaceRoundingMeters);
 	}
 
 	TEST_F(AIDecisionSystemTest, MovementTargetDeactivatedForArrivedTask) {
@@ -2124,8 +2123,8 @@ namespace ecs::test {
 		// Energy sleeps where he stands; Bladder takes a spot drawn within 20 m of him.
 		ASSERT_TRUE(energyOption->targetPosition.has_value());
 		ASSERT_TRUE(bladderOption->targetPosition.has_value());
-		EXPECT_FLOAT_EQ(world::offset(kLanding, *energyOption->targetPosition).x, 5.0F);
-		EXPECT_FLOAT_EQ(world::offset(kLanding, *energyOption->targetPosition).y, 5.0F);
+		EXPECT_NEAR(world::offset(kLanding, *energyOption->targetPosition).x, 5.0F, ecs::test::kPlaceRoundingMeters);
+		EXPECT_NEAR(world::offset(kLanding, *energyOption->targetPosition).y, 5.0F, ecs::test::kPlaceRoundingMeters);
 		EXPECT_LE(glm::distance(world::offset(kLanding, *bladderOption->targetPosition), glm::vec2(5.0F, 5.0F)), 20.0F);
 		EXPECT_GT(bladderOption->distanceToTarget, 0.0F) << "a drawn spot, not the fallback where he stands";
 	}
@@ -2169,8 +2168,8 @@ namespace ecs::test {
 		EXPECT_EQ(task->reason, describeOption(*world, *selected));
 		EXPECT_NE(task->chain.needs & getNeeds(colonist)->bitOf("hunger"), 0) << "the task serves Hunger";
 		if (selected->targetPosition.has_value()) {
-			EXPECT_FLOAT_EQ(world::offset(kLanding, task->targetPosition).x, world::offset(kLanding, *selected->targetPosition).x);
-			EXPECT_FLOAT_EQ(world::offset(kLanding, task->targetPosition).y, world::offset(kLanding, *selected->targetPosition).y);
+			EXPECT_NEAR(world::offset(kLanding, task->targetPosition).x, world::offset(kLanding, *selected->targetPosition).x, ecs::test::kPlaceRoundingMeters);
+			EXPECT_NEAR(world::offset(kLanding, task->targetPosition).y, world::offset(kLanding, *selected->targetPosition).y, ecs::test::kPlaceRoundingMeters);
 		}
 	}
 
@@ -3126,7 +3125,7 @@ namespace ecs::test {
 		ASSERT_NE(hunger, nullptr);
 		EXPECT_EQ(hunger->tier, rungNamed(level.rung));
 		ASSERT_TRUE(hunger->targetPosition.has_value());
-		EXPECT_EQ(world::offset(kLanding, *hunger->targetPosition), berryPos) << "hunger targets the edible source, not the nearer stick bush";
+		EXPECT_TRUE(isNear(*hunger->targetPosition, berryPos)) << "hunger targets the edible source, not the nearer stick bush";
 		if (level.preemptsWork) {
 			EXPECT_EQ(hunger->status, OptionStatus::Selected) << "critical hunger preempts the work order";
 			EXPECT_EQ(work->status, OptionStatus::Available);
@@ -3268,7 +3267,7 @@ namespace ecs::test {
 		world->getSystem<AIDecisionSystem>().setSourceRegrowthCallback([&](uint32_t /*defNameId*/, world::WorldPoint point, double /*now*/) {
 			const glm::vec2 at = world::offset(kLanding, point);
 			++readinessAsked;
-			return at == regrowingBerries || at == regrowingSticks ? std::optional<double>{1000.0} : std::nullopt;
+			return isNear(at, regrowingBerries) || isNear(at, regrowingSticks) ? std::optional<double>{1000.0} : std::nullopt;
 		});
 
 		auto colonist = createHuman({0.0F, 0.0F});
@@ -3307,7 +3306,7 @@ namespace ecs::test {
 		const auto* hunger = findOption(*trace, isHungerNeedOption);
 		ASSERT_NE(hunger, nullptr);
 		ASSERT_TRUE(hunger->targetPosition.has_value());
-		EXPECT_EQ(world::offset(kLanding, *hunger->targetPosition), readyBerries) << "hunger passes over the nearer, regrowing bush";
+		EXPECT_TRUE(isNear(*hunger->targetPosition, readyBerries)) << "hunger passes over the nearer, regrowing bush";
 		EXPECT_EQ(hunger->status, OptionStatus::Available);
 
 		const auto* selected = trace->getSelected();
@@ -3335,7 +3334,7 @@ namespace ecs::test {
 			const glm::vec2 at = world::offset(kLanding, point);
 			++asked;
 			for (const auto& [where, when] : readyAt) {
-				if (where == at && time.simulationSeconds() < when) {
+				if (isNear(at, where) && time.simulationSeconds() < when) {
 					return std::optional<double>{when};
 				}
 			}
@@ -3369,7 +3368,7 @@ namespace ecs::test {
 
 		time.skipTime(41.0F); // the far bush is ready at 40
 		decide();
-		EXPECT_EQ(hungerTarget(), far) << "taken as soon as its time comes";
+		EXPECT_TRUE(isNear(hungerTarget(), far)) << "taken as soon as its time comes";
 
 		// Back to waiting on the near bush alone, then a ready bush comes into view.
 		getNeeds(colonist)->get("hunger").value = 40.0F;
@@ -3381,7 +3380,7 @@ namespace ecs::test {
 		EXPECT_EQ(asked, askedBefore);
 		addKnownEntity(colonist, seenLater, berryBushId, assets::CapabilityType::Harvestable);
 		decide();
-		EXPECT_EQ(hungerTarget(), seenLater) << "a newly remembered ready bush is taken at once";
+		EXPECT_TRUE(isNear(hungerTarget(), seenLater)) << "a newly remembered ready bush is taken at once";
 	}
 
 	// The wait holds with the real VisionSystem looking on: a storage container and a loose pile beside the
@@ -4908,29 +4907,29 @@ namespace ecs::test {
 		const glm::vec2 goal{5.0F, 7.0F};
 		const std::optional<glm::vec2> routed = test::metersFromLanding(ai.issuePlayerMoveOrder(colonist, kLanding + goal));
 		ASSERT_TRUE(routed.has_value());
-		EXPECT_FLOAT_EQ(routed->x, goal.x);
-		EXPECT_FLOAT_EQ(routed->y, goal.y);
+		EXPECT_NEAR(routed->x, goal.x, ecs::test::kPlaceRoundingMeters);
+		EXPECT_NEAR(routed->y, goal.y, ecs::test::kPlaceRoundingMeters);
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
 		EXPECT_EQ(task->state, TaskState::Moving);
 		EXPECT_FALSE(task->isActive());
-		EXPECT_FLOAT_EQ(world::offset(kLanding, task->targetPosition).x, goal.x);
-		EXPECT_FLOAT_EQ(world::offset(kLanding, task->targetPosition).y, goal.y);
+		EXPECT_NEAR(world::offset(kLanding, task->targetPosition).x, goal.x, ecs::test::kPlaceRoundingMeters);
+		EXPECT_NEAR(world::offset(kLanding, task->targetPosition).y, goal.y, ecs::test::kPlaceRoundingMeters);
 
 		auto* movementTarget = world->getComponent<MovementTarget>(colonist);
 		ASSERT_NE(movementTarget, nullptr);
 		EXPECT_TRUE(movementTarget->active);
-		EXPECT_FLOAT_EQ(world::offset(kLanding, movementTarget->target).x, goal.x);
-		EXPECT_FLOAT_EQ(world::offset(kLanding, movementTarget->target).y, goal.y);
+		EXPECT_NEAR(world::offset(kLanding, movementTarget->target).x, goal.x, ecs::test::kPlaceRoundingMeters);
+		EXPECT_NEAR(world::offset(kLanding, movementTarget->target).y, goal.y, ecs::test::kPlaceRoundingMeters);
 
 		// The control gate preserves the player order: a tick doesn't re-select it away.
 		world->update(0.016F);
 		task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
 		EXPECT_EQ(task->state, TaskState::Moving);
-		EXPECT_FLOAT_EQ(world::offset(kLanding, task->targetPosition).x, goal.x);
-		EXPECT_FLOAT_EQ(world::offset(kLanding, task->targetPosition).y, goal.y);
+		EXPECT_NEAR(world::offset(kLanding, task->targetPosition).x, goal.x, ecs::test::kPlaceRoundingMeters);
+		EXPECT_NEAR(world::offset(kLanding, task->targetPosition).y, goal.y, ecs::test::kPlaceRoundingMeters);
 	}
 
 	// Taking control mid-action abandons the in-progress Action too, not just the Task. Otherwise
@@ -5073,7 +5072,7 @@ namespace ecs::test {
 		getMovementTarget(colonist)->active = false;
 
 		world->update(0.016F);
-		EXPECT_EQ(world::offset(kLanding, task->targetPosition), waiting) << "with movement off he decides on the interval, not at once";
+		EXPECT_TRUE(isNear(task->targetPosition, waiting)) << "with movement off he decides on the interval, not at once";
 		world->update(reEvalInterval());
 		world->update(0.016F);
 		EXPECT_TRUE(wandering(colonist));
@@ -5081,69 +5080,68 @@ namespace ecs::test {
 	}
 
 	namespace {
-		// Open grassland with one pond at (40, 40); its rim is at most 10.5 m from the center.
-		constexpr worldgen::PondNetwork2D::Pond kSlidePond{
-			.cx = 40.0, .cy = 40.0, .radius = 8.0F, .phaseA = 0.0F, .phaseB = 0.0F, .depth = 120};
+		// Open grassland with one pond, 16 m on a side.
+		constexpr glm::vec2 kPond{40.0F, 40.0F};
+		constexpr float		kPondHalfSide = 8.0F;
 
-		// Open land cut by two straight rivers, 6 m wide, along y = +20 and y = -20, running past both
-		// ends of everything the nav meshes (the shared region is chunks -2..2, x from -1024 to 1536 m):
-		// three land components, the band between them (where the colonist stands), the south bank and
-		// the north bank.
-		constexpr float kRiverY = 20.0F;
-		constexpr float kRiverHalfWidth = 3.0F;
+		// Open land cut by two straight rivers, 6 m wide, along y = +20 and y = -20, running past both ends of all the
+		// ground laid: three land components, the band between them (where the colonist stands), the south bank and the
+		// north bank. Reach is unbounded, so banks joined round a river's end on meshed ground would be joined.
+		constexpr float	 kRiverY = 20.0F;
+		constexpr float	 kRiverHalfWidth = 3.0F;
+		constexpr double kPastTheLand = 2600.0;
 
-		class TwoRiverSampler : public world::IWorldSampler {
-		  public:
-		  	TwoRiverSampler() : world::IWorldSampler(world::WorldGrid::active()) {}
-
-			[[nodiscard]] world::ChunkSampleResult sampleChunk(world::ChunkCoordinate) const override {
-				world::ChunkSampleResult r = world::makeUniformChunkSampleResult(
-					world::BiomeWeights::single(world::Biome::TemperateGrassland), 1.0F);
-				// Across every loaded chunk: reach is unbounded, so banks joined round a river's end on meshed
-				// ground are joined, and these tests need them apart.
-				for (const float y : {kRiverY, -kRiverY}) {
-					r.riverSegments.push_back({.x0 = -2048.0, .y0 = y, .x1 = 2560.0, .y1 = y, .halfWidth0 = kRiverHalfWidth,
-											   .halfWidth1 = kRiverHalfWidth, .s0 = 0.0, .s1 = 4608.0});
-				}
-				return r;
-			}
-			[[nodiscard]] uint64_t getWorldSeed() const override { return 7U; }
+		struct StraightWater {
+			double west;
+			double east;
+			double y;
+			double halfWidth;
 		};
 
-		// The ready radius-2 chunk region around the origin. NavigationSystem writes nothing observable
-		// in it and these fixtures wire no placement data, so each sampler's region is generated once
-		// per process and shared by every test that wires it.
-		std::unique_ptr<world::ChunkManager> generateOriginChunks(std::unique_ptr<world::IWorldSampler> sampler) {
-			auto chunks = std::make_unique<world::ChunkManager>(std::move(sampler));
-			chunks->setLoadRadius(2);
-			chunks->setUnloadRadius(4);
-			chunks->update(fromLanding(0.0F, 0.0F));
-			chunks->finishPendingGeneration();
-			placeEveryChunk(*chunks);
-			return chunks;
+		// Ground laid round the landing with these waters in it, east to west, all of it placed. The fixtures wire no
+		// placement data into it, so each is made once per process and shared by every test that wires it.
+		class WateredLand {
+		  public:
+			explicit WateredLand(std::initializer_list<StraightWater> waters, double meters = ecs::testing::kLaidMeters)
+				: made(world::WorldGrid::active().planet()) {
+				for (const StraightWater& water : waters) {
+					// East as it is at the landing, which beside a pole is another way at the shore.
+					const world::WorldPoint shore = fromLanding(0.5 * (water.west + water.east), water.y + water.halfWidth);
+					const glm::vec2			along = world::offset(shore, fromLanding(water.east, water.y + water.halfWidth));
+					made.addLake({
+						.shore = shore.place(),
+						.heading = std::atan2(along.y, along.x),
+						.shoreMeters = water.east - water.west,
+						.acrossMeters = 2.0 * water.halfWidth,
+					});
+				}
+				made.stand(kLanding.place(), meters);
+				placeEveryChunk(made.keeper());
+			}
+
+			world::globe::GroundKeeper* keeper() { return &made.keeper(); }
+
+		  private:
+			world::globe::test_support::MadeUpGround made;
+		};
+
+		world::globe::GroundKeeper* pondLand() {
+			static WateredLand land({{.west = kPond.x - kPondHalfSide, .east = kPond.x + kPondHalfSide, .y = kPond.y, .halfWidth = kPondHalfSide}});
+			return land.keeper();
 		}
 
-		world::ChunkManager* openLand() {
-			static const std::unique_ptr<world::ChunkManager> chunks =
-				generateOriginChunks(std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{}));
-			return chunks.get();
-		}
-
-		world::ChunkManager* slidePondChunks() {
-			static const std::unique_ptr<world::ChunkManager> chunks =
-				generateOriginChunks(std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{.pond = kSlidePond}));
-			return chunks.get();
-		}
-
-		world::ChunkManager* twoRiverChunks() {
-			static const std::unique_ptr<world::ChunkManager> chunks = generateOriginChunks(std::make_unique<TwoRiverSampler>());
-			return chunks.get();
+		world::globe::GroundKeeper* twoRiverLand() {
+			static WateredLand land(
+				{{.west = -kPastTheLand, .east = kPastTheLand, .y = kRiverY, .halfWidth = kRiverHalfWidth},
+				 {.west = -kPastTheLand, .east = kPastTheLand, .y = -kRiverY, .halfWidth = kRiverHalfWidth}}
+			);
+			return land.keeper();
 		}
 	} // namespace
 
 	// The running game's first decision can happen before its chunks are ready, so before any ground
-	// is meshed. This wires a real NavigationSystem (all-land chunks unless a fixture picks another
-	// shared region, an empty construction world) plus MovementSystem and PhysicsSystem, so a test can
+	// is meshed. This wires a real NavigationSystem (open land unless a fixture picks other
+	// ground, an empty construction world) plus MovementSystem and PhysicsSystem, so a test can
 	// hold the chunks back (withholdChunks) to let the AI decide with no mesh, then hand them over and
 	// settle the NavigationSystem alone (finishPendingBuilds: no sim time passes, and the AI sees the mesh
 	// on the next tick), and then check the colonist walks a route. Only movers mesh, so a test creates
@@ -5154,7 +5152,7 @@ namespace ecs::test {
 			AIDecisionSystemTest::SetUp();
 
 			nav = &world->registerSystem<NavigationSystem>();
-			nav->setGround(chunkRegion());
+			nav->setGround(land());
 			placeNothingElsewhere(placement);
 			nav->setPlacementData(&placement);
 			nav->setConstructionWorld(&construction);
@@ -5163,9 +5161,8 @@ namespace ecs::test {
 			world->registerSystem<PhysicsSystem>();
 		}
 
-		// The shared region the fixture's NavigationSystem builds over; a fixture that needs a different
-		// world returns that sampler's shared region.
-		[[nodiscard]] virtual world::ChunkManager* chunkRegion() const { return openLand(); }
+		// The ground the fixture's NavigationSystem builds over.
+		[[nodiscard]] virtual world::globe::GroundKeeper* land() const { return ecs::testing::openLand(); }
 
 		// Built walls from corner to corner, open or closed into a loop; their segments.
 		std::vector<construction::SegmentId> buildWalls(std::span<const geometry::Vec2i64> corners, bool closed) {
@@ -5187,13 +5184,13 @@ namespace ecs::test {
 		// The chunks aren't ready yet: movers take their limits, which wait, and nothing is meshed until
 		// settleWithChunks hands the ready chunks over.
 		void withholdChunks() {
-			pendingChunks = std::make_unique<world::ChunkManager>(std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{}));
-			nav->setGround(pendingChunks.get());
+			unmade = std::make_unique<world::globe::test_support::MadeUpGround>(world::WorldGrid::active().planet());
+			nav->setGround(&unmade->keeper());
 		}
 
 		// The chunks are ready: hand them to the NavigationSystem and settle it.
 		void settleWithChunks() {
-			nav->setGround(chunkRegion());
+			nav->setGround(land());
 			nav->finishPendingBuilds();
 		}
 
@@ -5207,7 +5204,7 @@ namespace ecs::test {
 		}
 
 		// A lookout that sees `sightMeters`, so the ground round `at` is meshed that far and
-		// kSightBufferMeters beyond, as if walked: a colonist wandering inside it takes no new ground.
+		// a margin beyond, as if walked: a colonist wandering inside it takes no new ground.
 		EntityID addLookout(glm::vec2 at, float sightMeters) {
 			const EntityID e = addLookout(at);
 			Memory		   memory;
@@ -5256,8 +5253,8 @@ namespace ecs::test {
 		// Every fixture chunk placed with nothing; a test may withhold a chunk's placement (`placed`).
 		assets::PlacementExecutor				 placement{assets::AssetRegistry::Get()};
 		NavigationSystem*							 nav = nullptr;
-		// Never generated: withholdChunks wires it.
-		std::unique_ptr<world::ChunkManager> pendingChunks;
+		// Never updated, so it has no ground: withholdChunks wires it.
+		std::unique_ptr<world::globe::test_support::MadeUpGround> unmade;
 	};
 
 	// With no mesh (the chunks aren't ready yet) an idle colonist (needs met, no known sources) has
@@ -5389,10 +5386,9 @@ namespace ecs::test {
 		const std::uint64_t asked	   = nav->routeStats().requests;
 		const std::uint64_t generation = nav->generation();
 		int					ticks	   = 1;
-		nav->setGround(chunkRegion());
+		nav->setGround(land());
 		world->update(kTick);
-		const float growth = NavigationSystem::kSightBufferMeters -
-							 2.0F * static_cast<float>(NavigationSystem::kLimitRetakeStepMm) / static_cast<float>(geometry::kMillimetersPerMeter);
+		const float growth = 1.5F * static_cast<float>(nav::globe::NavFeed::kRetakeStepMeters);
 		for (const EntityID lookout : lookouts) {
 			world->getComponent<Memory>(lookout)->sightRadius += growth;
 		}
@@ -5696,7 +5692,7 @@ namespace ecs::test {
 			wireShippedChains();
 		}
 
-		[[nodiscard]] world::ChunkManager* chunkRegion() const override { return slidePondChunks(); }
+		[[nodiscard]] world::globe::GroundKeeper* land() const override { return pondLand(); }
 
 		EntityID createActingColonist(glm::vec2 position) {
 			const auto colonist = createColonist(position);
@@ -6049,7 +6045,7 @@ namespace ecs::test {
 			orders = wireSyntheticOrders(*world, entries, kTestRngSeed);
 		}
 
-		[[nodiscard]] world::ChunkManager* chunkRegion() const override { return slidePondChunks(); }
+		[[nodiscard]] world::globe::GroundKeeper* land() const override { return pondLand(); }
 
 		[[nodiscard]] const assets::EntryLibrary& library() const { return orders->loaded.library; }
 		[[nodiscard]] static const assets::DecisionRungs& rungs() { return assets::PriorityConfig::Get().decisionRungs(); }
@@ -7618,7 +7614,7 @@ namespace ecs::test {
 	// His bed stands in the middle of the pond: he sleeps in a shared one near him, which stays shared, and on the ground
 	// when there is none, and the bed in the pond is his still.
 	TEST_F(BedOwnerTest, WithHisBedOutOfReachHeSleepsInAnotherAndKeepsHisOwn) {
-		const glm::vec2 pond{static_cast<float>(kSlidePond.cx), static_cast<float>(kSlidePond.cy)};
+		const glm::vec2 pond = kPond;
 		const EntityID	own = placeBed(pond);
 		const EntityID	nearBed = placeBed(kNear);
 		const EntityID	bo = sleeper("Bo", kStart, {nearBed});
@@ -8100,7 +8096,7 @@ namespace ecs::test {
 	// A need takes the nearest REACHABLE source, however many unreachable ones are nearer (WOR-607).
 	class AIDecisionRiverTest : public AIDecisionFirstMeshTest {
 	  protected:
-		[[nodiscard]] world::ChunkManager* chunkRegion() const override { return twoRiverChunks(); }
+		[[nodiscard]] world::globe::GroundKeeper* land() const override { return twoRiverLand(); }
 
 		// A colonist between the rivers with the mesh built, neither bank connected to him and kReachable
 		// routed to, so a failure is the AI's choice and not the fixture.
@@ -8130,12 +8126,12 @@ namespace ecs::test {
 			ASSERT_NE(hunger, nullptr);
 			EXPECT_EQ(hunger->status, OptionStatus::Selected);
 			ASSERT_TRUE(hunger->targetPosition.has_value());
-			EXPECT_EQ(world::offset(kLanding, *hunger->targetPosition), kReachable);
+			EXPECT_TRUE(isNear(*hunger->targetPosition, kReachable));
 			const auto* gather = gatherFoodOption(*trace);
 			ASSERT_NE(gather, nullptr);
 			EXPECT_EQ(gather->status, OptionStatus::Available);
 			ASSERT_TRUE(gather->targetPosition.has_value());
-			EXPECT_EQ(world::offset(kLanding, *gather->targetPosition), kReachable);
+			EXPECT_TRUE(isNear(*gather->targetPosition, kReachable));
 		}
 
 		// With `need` at 20 (food in his pack keeps gather-food out of the way), the task he takes serves it at
@@ -8153,7 +8149,7 @@ namespace ecs::test {
 				: need == "bladder" ? "human/relieve_bladder"
 											: "human/relieve_bowels"
 			));
-			EXPECT_EQ(world::offset(kLanding, task->chain.stepTarget.position), expected) << need;
+			EXPECT_TRUE(isNear(task->chain.stepTarget.position, expected)) << need;
 		}
 
 		static constexpr glm::vec2 kStart{0.0F, 0.0F};
@@ -8196,7 +8192,7 @@ namespace ecs::test {
 		ASSERT_NE(thirst, nullptr);
 		EXPECT_EQ(thirst->status, OptionStatus::Selected);
 		ASSERT_TRUE(thirst->targetPosition.has_value());
-		EXPECT_EQ(world::offset(kLanding, *thirst->targetPosition), kReachable);
+		EXPECT_TRUE(isNear(*thirst->targetPosition, kReachable));
 	}
 
 	// Real terrain: the shore points vision records along the rivers' waterlines. A thirsty colonist
@@ -8204,7 +8200,7 @@ namespace ecs::test {
 	TEST_F(AIDecisionRiverTest, ThirstyColonistDrinksAtAShorePointVisionRecorded) {
 		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 		auto& vision = world->registerSystem<VisionSystem>();
-		vision.setGround(twoRiverChunks());
+		vision.setGround(twoRiverLand());
 		vision.setUpdateInterval(1);
 		const glm::vec2 start{0.0F, 6.0F};
 		const auto		colonist = createHuman(start);
@@ -8275,16 +8271,16 @@ namespace ecs::test {
 	  protected:
 		void SetUp() override {
 			AIDecisionRiverTest::SetUp();
-			world->getSystem<AIDecisionSystem>().setGround(twoRiverChunks());
+			world->getSystem<AIDecisionSystem>().setGround(twoRiverLand());
 			world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 			wireShippedChains();
 		}
 
-		/// The shipped relief query asked by `knower` from `from`, over `chunks`, its points drawn from `seed`.
+		/// The shipped relief query asked by `knower` from `from`, over `ground`, its points drawn from `seed`.
 		[[nodiscard]] queries::QueryResult reliefQuery(
 			EntityID				   knower,
 			glm::vec2				   from,
-			world::ChunkManager&	   chunks,
+			const world::globe::GroundKeeper& ground,
 			uint32_t				   seed,
 			const SourceReachMemo*	   reach = nullptr,
 			std::size_t				   alternates = 0
@@ -8298,13 +8294,13 @@ namespace ecs::test {
 				 .memory = &memory,
 				 .reach = reach,
 				 .alternates = alternates},
-				{.navigation = nav, .chunks = &chunks, .generator = &generator}
+				{.navigation = nav, .ground = &ground, .generator = &generator}
 			);
 		}
 
 		/// Every spot the relief query keeps for `knower` from `from`, best first, the fallback left out.
 		[[nodiscard]] std::vector<queries::QueryCandidate> spotsFromMemory(EntityID knower, glm::vec2 from, uint32_t seed) {
-			const queries::QueryResult		   result = reliefQuery(knower, from, *twoRiverChunks(), seed, nullptr, kDrawn - 1);
+			const queries::QueryResult		   result = reliefQuery(knower, from, *twoRiverLand(), seed, nullptr, kDrawn - 1);
 			std::vector<queries::QueryCandidate> spots;
 			for (const queries::QueryCandidate& candidate : result.ranked) {
 				if (!candidate.fallback) {
@@ -8316,7 +8312,7 @@ namespace ecs::test {
 
 		/// The relief query's spot on the ground for `knower` from `from`; none when it falls back to where he stands.
 		[[nodiscard]] std::optional<queries::QueryCandidate> spotFromMemory(EntityID knower, glm::vec2 from, uint32_t seed) {
-			const queries::QueryResult result = reliefQuery(knower, from, *twoRiverChunks(), seed);
+			const queries::QueryResult result = reliefQuery(knower, from, *twoRiverLand(), seed);
 			return result.target() == nullptr || result.target()->fallback ? std::nullopt : std::optional(*result.target());
 		}
 
@@ -8343,12 +8339,7 @@ namespace ecs::test {
 
 		// Distance to water as the shore rule reads it.
 		[[nodiscard]] static double waterDistanceMeters(glm::vec2 at) {
-			const world::Chunk* chunk = twoRiverChunks()->getChunk((kLanding + glm::vec2(at.x, at.y)).chunk());
-			EXPECT_NE(chunk, nullptr);
-			if (chunk == nullptr) {
-				return 0.0;
-			}
-			return chunk->distanceToWaterMm(kLanding + at, world::TerrainPolygonQuery::kUnbounded) / 1000.0;
+			return twoRiverLand()->metersToWater((kLanding + at).place(), 100.0, world::globe::GroundScope::Simulation);
 		}
 
 		// With `need` at 20 and no latrine known, the task he takes serves it at a spot drawn on the ground: within 20 m of
@@ -8436,7 +8427,7 @@ namespace ecs::test {
 			const float fromPile = glm::distance(world::offset(kLanding, drawn->position), pile);
 			const float barefromPile = glm::distance(world::offset(kLanding, bare->position), pile);
 			EXPECT_LE(fromPile, barefromPile + 1.0e-4F) << seed;
-			EXPECT_NEAR(drawn->score, -drawn->distance + (10.0F * std::max(0.0F, 1.0F - (fromPile / 8.0F))), 1.0e-4F) << seed;
+			EXPECT_NEAR(drawn->score, -drawn->distance + (10.0F * std::max(0.0F, 1.0F - (fromPile / 8.0F))), ecs::test::kPlaceRoundingMeters) << seed;
 			nearer += fromPile < barefromPile ? 1U : 0U;
 		}
 		EXPECT_GT(nearer, kSeeds / 2);
@@ -8471,7 +8462,7 @@ namespace ecs::test {
 			ASSERT_TRUE(bare.has_value() && pushed.has_value()) << seed;
 			const float fromFood = glm::distance(world::offset(kLanding, pushed->position), food);
 			EXPECT_GE(fromFood + 1.0e-4F, glm::distance(world::offset(kLanding, bare->position), food)) << seed;
-			EXPECT_NEAR(pushed->score, -pushed->distance - (20.0F * std::max(0.0F, 1.0F - (fromFood / 15.0F))), 1.0e-4F) << seed;
+			EXPECT_NEAR(pushed->score, -pushed->distance - (20.0F * std::max(0.0F, 1.0F - (fromFood / 15.0F))), ecs::test::kPlaceRoundingMeters) << seed;
 			EXPECT_EQ(spotsFromMemory(knowerOf({}, {kStart}), kStart, seed).size(), spotsFromMemory(knowerOf({}, {}), kStart, seed).size())
 				<< seed;
 		}
@@ -8502,7 +8493,7 @@ namespace ecs::test {
 			 for (const glm::vec2 latrine : latrines) {
 				 addKnownEntity(knower, latrine, kToiletDefId, assets::CapabilityType::Toilet);
 			 }
-			 const queries::QueryResult result = reliefQuery(knower, kStart, *twoRiverChunks(), 1);
+			 const queries::QueryResult result = reliefQuery(knower, kStart, *twoRiverLand(), 1);
 			 EXPECT_EQ(result.outcome, queries::QueryOutcome::Found);
 			 EXPECT_NE(result.target(), nullptr);
 			 if (result.target() == nullptr) {
@@ -8512,9 +8503,9 @@ namespace ecs::test {
 			 return world::offset(kLanding, result.target()->position);
 		};
 		ASSERT_LT(glm::length(onShore - kStart), 18.0F);
-		EXPECT_EQ(latrineFrom({onShore, {18.0F, 0.0F}}, {}), onShore);
+		EXPECT_TRUE(isNear(latrineFrom({onShore, {18.0F, 0.0F}}, {}), onShore));
 		const std::vector<glm::vec2> ring = {{-10.0F, 1.0F}, {-10.0F, 1.5F}, {-10.0F, 0.5F}, {-10.5F, 1.0F}, {-9.5F, 1.0F}, {-10.0F, 2.0F}};
-		EXPECT_EQ(latrineFrom({{6.0F, 0.0F}, {-10.0F, 0.0F}}, ring), glm::vec2(6.0F, 0.0F));
+		EXPECT_TRUE(isNear(latrineFrom({{6.0F, 0.0F}, {-10.0F, 0.0F}}, ring), glm::vec2(6.0F, 0.0F)));
 	}
 
 	// With no latrine known, Bladder and Digestion each go to a spot drawn on the ground.
@@ -8544,7 +8535,7 @@ namespace ecs::test {
 			{.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = world->getComponent<Memory>(knower)->beliefVersion},
 			0
 		);
-		const queries::QueryResult passedOver = reliefQuery(knower, kStart, *twoRiverChunks(), 7, &reach);
+		const queries::QueryResult passedOver = reliefQuery(knower, kStart, *twoRiverLand(), 7, &reach);
 		ASSERT_EQ(passedOver.outcome, queries::QueryOutcome::Found);
 		ASSERT_NE(passedOver.target(), nullptr);
 		EXPECT_FALSE(passedOver.target()->fallback);
@@ -8554,12 +8545,12 @@ namespace ecs::test {
 	// No latrine and no spot (no chunk is ready, so nothing is meshed): relieve where he stands, which reads "(using ground)".
 	TEST_F(RelievingSpotTest, NoSpotFallsBackToWhereTheColonistStands) {
 		withholdChunks();
-		world->getSystem<AIDecisionSystem>().setGround(pendingChunks.get());
+		world->getSystem<AIDecisionSystem>().setGround(&unmade->keeper());
 		const glm::vec2 standing{4.0F, -2.0F};
 		const auto		colonist = createHuman(standing);
 		satisfyAllNeeds(*getNeeds(colonist));
 		addKnownWaste(colonist, standing + glm::vec2(-6.0F, 0.0F));
-		const queries::QueryResult noSpot = reliefQuery(colonist, standing, *pendingChunks, 1);
+		const queries::QueryResult noSpot = reliefQuery(colonist, standing, unmade->keeper(), 1);
 		ASSERT_NE(noSpot.target(), nullptr);
 		ASSERT_TRUE(noSpot.target()->fallback) << "no spot on the ground";
 		expectNeedTarget(colonist, "bladder", standing);
@@ -8594,7 +8585,7 @@ namespace ecs::test {
 		taken.rememberWorldEntity(kLanding + kReachable, kWaterDefId, drinkable);
 		Memory across;
 		across.rememberWorldEntity(kLanding + southBank(0.0F), kWaterDefId, drinkable);
-		const queries::QueryWorld on{.navigation = nav, .chunks = twoRiverChunks(), .claims = &claims};
+		const queries::QueryWorld on{.navigation = nav, .ground = twoRiverLand(), .claims = &claims};
 		queries::QueryRequest	  forTaken{
 				.query = library.findQuery("test/water"),
 				.creature = 70,
@@ -8700,7 +8691,7 @@ namespace ecs::test {
 		ASSERT_NE(wood, nullptr);
 		EXPECT_EQ(wood->status, OptionStatus::Available);
 		ASSERT_TRUE(wood->targetPosition.has_value());
-		EXPECT_EQ(world::offset(kLanding, *wood->targetPosition), nearOak) << "the cut fell back past the far bank";
+		EXPECT_TRUE(isNear(*wood->targetPosition, nearOak)) << "the cut fell back past the far bank";
 
 		world->getComponent<Memory>(colonist)->forgetWorldEntity(kLanding + stickBush, bushId);
 		getTask(colonist)->clear();
@@ -8724,7 +8715,7 @@ namespace ecs::test {
 		const glm::vec2 regrowingOak{-28.0F, 0.0F};
 		world->getSystem<AIDecisionSystem>().setSourceRegrowthCallback([&](uint32_t /*defNameId*/, world::WorldPoint point, double /*now*/) {
 			const glm::vec2 at = world::offset(kLanding, point);
-			return at == regrowingOak ? std::optional<double>{1000.0} : std::nullopt;
+			return isNear(at, regrowingOak) ? std::optional<double>{1000.0} : std::nullopt;
 		});
 		const auto colonist = makeColonistBetweenRivers();
 		addKnownEntity(colonist, across, oakId, assets::CapabilityType::Harvestable);
@@ -9285,7 +9276,7 @@ namespace ecs::test {
 			routed = ecs::testing::isRunning(ecs::testing::shippedEntries(), *getTask(colonist), "deconstruct") && followingRoute(colonist);
 		}
 		ASSERT_TRUE(routed) << "he never set off to demolish the door";
-		EXPECT_EQ(world::offset(kLanding, getTask(colonist)->targetPosition), kDoorAt) << "the doorway is its own stand point";
+		EXPECT_TRUE(isNear(getTask(colonist)->targetPosition, kDoorAt)) << "the doorway is its own stand point";
 		EXPECT_FALSE(getTask(colonist)->obstructedTarget.has_value());
 	}
 
@@ -9320,7 +9311,7 @@ namespace ecs::test {
 		ASSERT_NE(thirst, nullptr);
 		EXPECT_EQ(thirst->status, OptionStatus::Selected);
 		ASSERT_TRUE(thirst->targetPosition.has_value());
-		EXPECT_EQ(world::offset(kLanding, *thirst->targetPosition), nearOther) << "the nearer water wins";
+		EXPECT_TRUE(isNear(*thirst->targetPosition, nearOther)) << "the nearer water wins";
 	}
 
 	// A loose pile of wood remembered inside a known wall can't be reached. Once a route has found no known
@@ -9455,23 +9446,9 @@ namespace ecs::test {
 		// ford. Its far bank is kAcross, 10 m off; kBehind is 40 m off on the colonist's side.
 		constexpr float kFordRiverY = 6.0F;
 
-		template <int kFordX> class FordSampler : public world::IWorldSampler {
-		  public:
-		  	FordSampler() : world::IWorldSampler(world::WorldGrid::active()) {}
-
-			[[nodiscard]] world::ChunkSampleResult sampleChunk(world::ChunkCoordinate) const override {
-				world::ChunkSampleResult r = world::makeUniformChunkSampleResult(world::BiomeWeights::single(world::Biome::TemperateGrassland), 1.0F);
-				r.riverSegments.push_back({.x0 = -2048.0, .y0 = kFordRiverY, .x1 = static_cast<double>(kFordX), .y1 = kFordRiverY,
-										   .halfWidth0 = kRiverHalfWidth, .halfWidth1 = kRiverHalfWidth, .s0 = 0.0,
-										   .s1 = 2048.0 + static_cast<double>(kFordX)});
-				return r;
-			}
-			[[nodiscard]] uint64_t getWorldSeed() const override { return 7U; }
-		};
-
-		template <int kFordX> world::ChunkManager* fordChunks() {
-			static const std::unique_ptr<world::ChunkManager> chunks = generateOriginChunks(std::make_unique<FordSampler<kFordX>>());
-			return chunks.get();
+		template <int kFordX> world::globe::GroundKeeper* fordLand() {
+			static WateredLand land({{.west = -kPastTheLand, .east = kFordX, .y = kFordRiverY, .halfWidth = kRiverHalfWidth}});
+			return land.keeper();
 		}
 	} // namespace
 
@@ -9479,7 +9456,7 @@ namespace ecs::test {
 	// end, over ground a mover has meshed.
 	template <int kFordX> class AIDecisionFordTest : public AIDecisionFirstMeshTest {
 	  protected:
-		[[nodiscard]] world::ChunkManager* chunkRegion() const override { return fordChunks<kFordX>(); }
+		[[nodiscard]] world::globe::GroundKeeper* land() const override { return fordLand<kFordX>(); }
 
 		EntityID hungryColonistKnowing(std::initializer_list<glm::vec2> bushes) {
 			const uint32_t berryBushId = registerBerryBush(assets::AssetRegistry::Get());
@@ -9549,25 +9526,25 @@ namespace ecs::test {
 	TEST_F(AIDecisionFarFordTest, BushBehindWinsBeforeAndAfterTheWayRoundIsMeshed) {
 		const auto colonist = hungryColonistKnowing({kAcross, kBehind});
 		ASSERT_FALSE(nav->inSimArea(fromLanding(600.0F, kFordRiverY))) << "no mover has been near the ford";
-		EXPECT_EQ(hungerTarget(colonist), std::optional<glm::vec2>(kBehind));
+		EXPECT_TRUE(isNear(hungerTarget(colonist), kBehind));
 
 		addLookout({600.0F, kFordRiverY});
 		nav->finishPendingBuilds();
 		ASSERT_TRUE(nav->inSimArea(fromLanding(600.0F, kFordRiverY)));
 		ASSERT_TRUE(nav->inSimArea(fromLanding(620.0F, 20.0F)));
 		EXPECT_FALSE(nav->connected(kLanding + kStart, fromLanding(620.0F, 20.0F))) << "the ground between was never walked";
-		EXPECT_EQ(hungerTarget(colonist), std::optional<glm::vec2>(kBehind));
+		EXPECT_TRUE(isNear(hungerTarget(colonist), kBehind));
 
 		walkTheWayRound();
 		nav->finishPendingBuilds();
 		ASSERT_TRUE(routesTo(*nav, kStart, {620.0F, 20.0F})) << "a player's route round the ford";
-		EXPECT_EQ(hungerTarget(colonist), std::optional<glm::vec2>(kBehind));
+		EXPECT_TRUE(isNear(hungerTarget(colonist), kBehind));
 	}
 
 	// The way round is longer than the 40 m walk back: the bush behind is taken.
 	TEST_F(AIDecisionNearFordTest, BushBehindWinsOverALongerWayRound) {
 		const auto colonist = hungryColonistKnowing({kAcross, kBehind});
-		EXPECT_EQ(hungerTarget(colonist), std::optional<glm::vec2>(kBehind));
+		EXPECT_TRUE(isNear(hungerTarget(colonist), kBehind));
 	}
 
 	// A wall's builder stands beside it, never on its line, and outside the room it would close. The wall's
@@ -10164,7 +10141,7 @@ namespace ecs::test {
 	// river from the colonist.
 	class AIDecisionWallBuildRiverTest : public AIDecisionWallBuildTest {
 	  protected:
-		[[nodiscard]] world::ChunkManager* chunkRegion() const override { return twoRiverChunks(); }
+		[[nodiscard]] world::globe::GroundKeeper* land() const override { return twoRiverLand(); }
 	};
 
 	// A doorless room whose closing wall stands well into the river: its outside is water, the
@@ -10203,27 +10180,13 @@ namespace ecs::test {
 		EXPECT_FALSE(noGround(blueprint));
 	}
 
-	namespace {
-		// A river 2 m wide along y = 4 m, ending 600 m east: a point on its far bank is a few metres off in
-		// a straight line and 1.2 km round.
-		class NarrowRiverSampler : public world::IWorldSampler {
-		  public:
-		  	NarrowRiverSampler() : world::IWorldSampler(world::WorldGrid::active()) {}
-
-			[[nodiscard]] world::ChunkSampleResult sampleChunk(world::ChunkCoordinate) const override {
-				world::ChunkSampleResult r = world::makeUniformChunkSampleResult(world::BiomeWeights::single(world::Biome::TemperateGrassland), 1.0F);
-				r.riverSegments.push_back({.x0 = -2048.0, .y0 = 4.0, .x1 = 600.0, .y1 = 4.0, .halfWidth0 = 1.0F, .halfWidth1 = 1.0F, .s0 = 0.0, .s1 = 2648.0});
-				return r;
-			}
-			[[nodiscard]] uint64_t getWorldSeed() const override { return 7U; }
-		};
-	} // namespace
-
+	// A river 2 m wide along y = 4 m, ending 600 m east: a point on its far bank is a few metres off in a straight line and
+	// 1.2 km round.
 	class AIDecisionNarrowRiverTest : public AIDecisionFirstMeshTest {
 	  protected:
-		[[nodiscard]] world::ChunkManager* chunkRegion() const override {
-			static const std::unique_ptr<world::ChunkManager> chunks = generateOriginChunks(std::make_unique<NarrowRiverSampler>());
-			return chunks.get();
+		[[nodiscard]] world::globe::GroundKeeper* land() const override {
+			static WateredLand narrow({{.west = -kPastTheLand, .east = 600.0, .y = 4.0, .halfWidth = 1.0}});
+			return narrow.keeper();
 		}
 	};
 
@@ -10288,13 +10251,13 @@ namespace ecs::test {
 	// The only food is across, about 70 m round: it is taken.
 	TEST_F(AIDecisionNearFordTest, OnlyFoodAcrossIsTakenTheWayRound) {
 		const auto colonist = hungryColonistKnowing({kAcross});
-		EXPECT_EQ(hungerTarget(colonist), std::optional<glm::vec2>(kAcross));
+		EXPECT_TRUE(isNear(hungerTarget(colonist), kAcross));
 	}
 
 	// The way round is shorter than the 40 m walk back: the bush across is taken.
 	TEST_F(AIDecisionCloseFordTest, BushAcrossWinsOverALongerWalkBack) {
 		const auto colonist = hungryColonistKnowing({kAcross, kBehind});
-		EXPECT_EQ(hungerTarget(colonist), std::optional<glm::vec2>(kAcross));
+		EXPECT_TRUE(isNear(hungerTarget(colonist), kAcross));
 	}
 
 	// The ford is 300 m off and the way round has been walked. The only food is across: the colonist
@@ -10304,7 +10267,7 @@ namespace ecs::test {
 	TEST_F(AIDecisionMidFordTest, OnlyFoodAcrossIsTakenRoundAFarFord) {
 		walkTheWayRound();
 		const auto colonist = hungryColonistKnowing({kAcross});
-		EXPECT_EQ(hungerTarget(colonist), std::optional<glm::vec2>(kAcross));
+		EXPECT_TRUE(isNear(hungerTarget(colonist), kAcross));
 	}
 
 	TEST_F(AIDecisionMidFordTest, PlayerOrderAcrossTheRiverWalksRoundTheFord) {
@@ -10433,15 +10396,16 @@ namespace ecs::test {
 			return name;
 		}
 
-		// Every tree in one chunk's placement.
 		void placeTrees(const std::vector<std::pair<std::string, glm::vec2>>& at) {
-			assets::AsyncChunkPlacementResult placed{};
-			placed.coord = (kLanding + glm::vec2(at.front().second.x, at.front().second.y)).chunk();
-			for (const auto& [defName, p] : at) {
-				EXPECT_EQ((kLanding + glm::vec2(p.x, p.y)).chunk(), placed.coord);
-				placed.spatialIndex.insert({.defName = defName, .offset = assets::ChunkOffset::of(kLanding + p)});
+			std::map<world::ChunkCoordinate, assets::AsyncChunkPlacementResult> placed;
+			for (const auto& [defName, position] : at) {
+				const world::WorldPoint tree = kLanding + position;
+				placed[tree.chunk()].spatialIndex.insert({.defName = defName, .offset = assets::ChunkOffset::of(tree)});
 			}
-			trees.storeChunkResult(std::move(placed));
+			for (auto& [chunk, inIt] : placed) {
+				inIt.coord = chunk;
+				trees.storeChunkResult(std::move(inIt));
+			}
 			placeNothingElsewhere(trees);
 			nav->setPlacementData(&trees);
 		}
@@ -11877,8 +11841,8 @@ namespace ecs::test {
 		ASSERT_TRUE(bothWalking) << "they never both set off";
 		std::array<glm::vec2, 2> targets{world::offset(kLanding, getTask(colonists[0])->workTarget()), world::offset(kLanding, getTask(colonists[1])->workTarget())};
 		std::sort(targets.begin(), targets.end(), [](glm::vec2 a, glm::vec2 b) { return a.y < b.y; });
-		EXPECT_EQ(targets[0], kNext);
-		EXPECT_EQ(targets[1], kAfter);
+		EXPECT_TRUE(isNear(targets[0], kNext));
+		EXPECT_TRUE(isNear(targets[1], kAfter));
 	}
 
 	// The harvest it is on keeps its stand point: carried round to the far side of the tree mid-walk, the
@@ -11927,7 +11891,7 @@ namespace ecs::test {
 			getTask(colonist)->timeSinceEvaluation = 1.0F;
 			world->update(kTick);
 			ASSERT_EQ(getTask(colonist)->instanceId, instance) << "re-selected as a new task at tick " << i;
-			ASSERT_EQ(world::offset(kLanding, getTask(colonist)->targetPosition), standAt) << "the stand point moved at tick " << i;
+			ASSERT_TRUE(isNear(getTask(colonist)->targetPosition, standAt)) << "the stand point moved at tick " << i;
 		}
 		const auto& time = world->getSystem<TimeSystem>();
 		bool		harvested = false;
@@ -12100,9 +12064,9 @@ namespace ecs::test {
 		ASSERT_TRUE(running(colonist, "deconstruct"));
 		const ChainTarget& destination = getTask(colonist)->chain.destination;
 		EXPECT_EQ(destination.entity(), structure);
-		EXPECT_EQ(world::offset(kLanding, destination.position), *stand) << "the stand point is the target";
-		EXPECT_EQ(world::offset(kLanding, destination.goal), *stand);
-		EXPECT_EQ(world::offset(kLanding, getTask(colonist)->workTarget()), *stand) << "the route is asked for the stand point, not the structure's place";
+		EXPECT_TRUE(isNear(destination.position, *stand)) << "the stand point is the target";
+		EXPECT_TRUE(isNear(destination.goal, *stand));
+		EXPECT_TRUE(isNear(getTask(colonist)->workTarget(), *stand)) << "the route is asked for the stand point, not the structure's place";
 		const auto& options = getTrace(colonist)->options;
 		const auto	unreachable = std::ranges::find(options, farGoal, &EvaluatedOption::chainGoalId);
 		ASSERT_NE(unreachable, options.end());
@@ -12316,7 +12280,7 @@ namespace ecs::test {
 			  int standing = 0;
 			  for (const glm::vec2 p : inFootprint) {
 				  const world::ChunkCoordinate chunk = (kLanding + glm::vec2(p.x, p.y)).chunk();
-				  standing += trees.getChunkIndex(chunk)->queryBox(world::WorldGrid::active().metersFromCorner(chunk, kLanding + (p - glm::vec2{0.01F})), glm::vec2{0.02F}).empty() ? 0 : 1;
+				  standing += trees.getChunkIndex(chunk)->queryBox(world::WorldGrid::active().metersFromMiddle(chunk, kLanding + p) - 0.01, glm::vec2{0.02F}).empty() ? 0 : 1;
 			  }
 			  return standing;
 		};
@@ -12894,7 +12858,7 @@ namespace ecs::test {
 		const auto placed = listed(container);
 		ASSERT_TRUE(placed.has_value());
 		EXPECT_FALSE(placed->packaged);
-		EXPECT_EQ(world::offset(kLanding, placed->position), to);
+		EXPECT_TRUE(isNear(placed->position, to));
 
 		world->destroyEntity(container);
 		EXPECT_FALSE(listed(container).has_value());
@@ -13147,37 +13111,18 @@ namespace ecs::test {
 		EXPECT_GT(farthest, 50.0F) << "it never went round";
 	}
 
-	namespace {
-		// A river ending 600 m east at y = 262, so its end (the ford) is in chunk (1, 0) and everything
-		// else of interest in chunk (0, 0).
-		class RiverEndSampler : public world::IWorldSampler {
-		  public:
-		  	RiverEndSampler() : world::IWorldSampler(world::WorldGrid::active()) {}
-
-			[[nodiscard]] world::ChunkSampleResult sampleChunk(world::ChunkCoordinate) const override {
-				world::ChunkSampleResult r = world::makeUniformChunkSampleResult(world::BiomeWeights::single(world::Biome::TemperateGrassland), 1.0F);
-				r.riverSegments.push_back({.x0 = -2048.0, .y0 = 262.0, .x1 = 600.0, .y1 = 262.0, .halfWidth0 = kRiverHalfWidth,
-										   .halfWidth1 = kRiverHalfWidth, .s0 = 0.0, .s1 = 2648.0});
-				return r;
-			}
-			[[nodiscard]] uint64_t getWorldSeed() const override { return 7U; }
-		};
-	} // namespace
-
-	// The only food is a bush across the river whose way round goes through chunk (1, 0), round the
-	// river's end. While the way round is not meshed the bush is not connected to him: it is passed over
+	// A river ends 600 m east at y = 262, and the only food is a bush across it, whose way round goes round its end. While the way round is not meshed the bush is not connected to him: it is passed over
 	// with no route asked and nothing remembered, and it's taken as soon as the ground lands.
 	class AIDecisionArrivingGroundTest : public AIDecisionFirstMeshTest {
 	  protected:
-		[[nodiscard]] world::ChunkManager* chunkRegion() const override { return chunks.get(); }
+		[[nodiscard]] world::globe::GroundKeeper* land() const override { return watered->keeper(); }
 
-		// The camera's chunks and the ones the movers hold, loaded and placed. Nav's tick registers the movers' holds
-		// first, as GameScene's tick does before the chunk manager's next update.
-		void stream(glm::vec2 camera) {
+		// The ground the movers hold, made and placed. Nav's tick registers the movers' holds first, as GameScene's tick does
+		// before the keeper's next update.
+		void stream() {
 			nav->finishPendingBuilds();
-			chunks->update(kLanding + glm::vec2(camera.x, camera.y));
-			chunks->finishPendingGeneration();
-			placeEveryChunk(*chunks);
+			land()->finish();
+			placeEveryChunk(*land());
 		}
 
 		// Movers walking from him round the river's end to the bush, as another colonist might: the ground
@@ -13200,26 +13145,20 @@ namespace ecs::test {
 			return hunger != nullptr && hunger->status == OptionStatus::Selected && hunger->targetPosition.has_value() ? std::optional(world::offset(kLanding, *hunger->targetPosition)) : std::nullopt;
 		}
 
-		std::unique_ptr<world::ChunkManager> chunks = [] {
-			auto manager = std::make_unique<world::ChunkManager>(std::make_unique<RiverEndSampler>());
-			manager->setLoadRadius(0);
-			manager->setUnloadRadius(0);
-			manager->update(fromLanding(256.0F, 256.0F));
-			manager->finishPendingGeneration();
-			placeEveryChunk(*manager);
-			return manager;
-		}();
+		// Little of it made to begin with, and none where he stands.
+		std::unique_ptr<WateredLand> watered = std::make_unique<WateredLand>(
+			std::initializer_list<StraightWater>{{.west = -kPastTheLand, .east = kRiverEndX, .y = 262.0, .halfWidth = kRiverHalfWidth}}, 1.0
+		);
 		static constexpr glm::vec2 kAt{500.0F, 250.0F};
 		static constexpr glm::vec2 kBush{500.0F, 272.0F};
-		static constexpr float	   kRiverEndX = 600.0F; // RiverEndSampler
+		static constexpr float	   kRiverEndX = 600.0F;
 	};
 
 	TEST_F(AIDecisionArrivingGroundTest, BushBehindArrivingGroundIsTakenOnceItLands) {
 		const auto colonist = hungryColonistAcrossFromTheBush();
 		nav->finishPendingBuilds();
-		ASSERT_FALSE(nav->hasMesh()) << "his limit waits on chunk (1, 0), not loaded yet";
-		stream({256.0F, 256.0F}); // the colonist's hold loads chunk (1, 0)
-		ASSERT_NE(chunks->getChunk(world::test::chunkAt(1, 0)), nullptr);
+		ASSERT_FALSE(nav->hasMesh()) << "his limit waits on ground not made yet";
+		stream(); // his hold makes the rest
 		nav->finishPendingBuilds();
 		ASSERT_TRUE(nav->inSimArea(kLanding + kBush)) << "he sees the bush across";
 		ASSERT_FALSE(nav->connected(kLanding + kAt, kLanding + kBush));
@@ -13227,7 +13166,7 @@ namespace ecs::test {
 		const std::uint64_t refused = nav->routeStats().answeredAtOnce;
 		EXPECT_EQ(hungerTarget(colonist), std::nullopt) << "the way round is not meshed";
 		walkTheWayRound();
-		stream({256.0F, 256.0F});
+		stream();
 		std::optional<glm::vec2> target;
 		for (int i = 0; i < 2 * kTicksAfterMesh && !target.has_value(); ++i) {
 			target = hungerTarget(colonist);
@@ -13235,7 +13174,7 @@ namespace ecs::test {
 				EXPECT_EQ(target, std::nullopt) << "chosen while not connected";
 			}
 		}
-		EXPECT_EQ(target, std::optional<glm::vec2>(kBush)) << "not taken once the ground landed";
+		EXPECT_TRUE(isNear(target, kBush)) << "not taken once the ground landed";
 		EXPECT_EQ(nav->routeStats().answeredAtOnce, refused) << "a route was asked across unmeshed ground";
 	}
 
@@ -13244,14 +13183,14 @@ namespace ecs::test {
 	TEST_F(AIDecisionArrivingGroundTest, RouteThatFailedWhileGroundArrivedIsNotHeld) {
 		const auto colonist = hungryColonistAcrossFromTheBush();
 		nav->finishPendingBuilds();
-		stream({256.0F, 256.0F});
+		stream();
 		nav->finishPendingBuilds();
 		ASSERT_FALSE(nav->connected(kLanding + kAt, kLanding + kBush));
 		ASSERT_TRUE(world->getSystem<AIDecisionSystem>().issuePlayerMoveOrder(colonist, kLanding + kBush).has_value());
 		ASSERT_EQ(getTask(colonist)->navState, NavState::CantFindWayTo) << "the way round is not meshed";
 
 		walkTheWayRound();
-		stream({256.0F, 256.0F});
+		stream();
 		nav->finishPendingBuilds();
 		ASSERT_TRUE(nav->connected(kLanding + kAt, kLanding + kBush));
 		std::optional<glm::vec2> target;
@@ -13264,16 +13203,16 @@ namespace ecs::test {
 		}
 		EXPECT_FALSE(world->getComponent<SourceReachMemo>(colonist)->hasVerdict(placeKey(kLanding + kBush, 0)))
 			<< "the verdict outlived the ground landing";
-		EXPECT_EQ(target, std::optional<glm::vec2>(kBush));
+		EXPECT_TRUE(isNear(target, kBush));
 	}
 
 	TEST_F(AIDecisionArrivingGroundTest, BushBehindGroundAlreadyMeshedIsTakenAtOnce) {
 		const auto colonist = hungryColonistAcrossFromTheBush();
 		walkTheWayRound();
-		stream({256.0F, 256.0F});
+		stream();
 		nav->finishPendingBuilds();
 		ASSERT_TRUE(nav->connected(kLanding + kAt, kLanding + kBush));
-		EXPECT_EQ(hungerTarget(colonist), std::optional<glm::vec2>(kBush));
+		EXPECT_TRUE(isNear(hungerTarget(colonist), kBush));
 	}
 
 	// One water the colonist knows is in a chunk nothing loads (3 km off), the other on meshed ground 35 m
@@ -13325,14 +13264,14 @@ namespace ecs::test {
 		setNeedValue(colonist, "thirst", 20.0F);
 		addKnownEntity(colonist, waterAt, assets::AssetRegistry::Get().getDefNameId("Water"), assets::CapabilityType::Drinkable);
 		nav->finishPendingBuilds();
-		stream({256.0F, 256.0F});
+		stream();
 		nav->finishPendingBuilds();
 		ASSERT_TRUE(nav->hasMesh()) << "his own ground is in";
 		ASSERT_FALSE(nav->inSimArea(kLanding + waterAt)) << "its ground is still to come";
 
 		const std::uint64_t refused = nav->routeStats().answeredAtOnce;
 		for (int i = 0; i < 1200 && getNeeds(colonist)->get("thirst").value < 50.0F; ++i) {
-			stream({256.0F, 256.0F});
+			stream();
 			world->update(kTick);
 			if (!nav->connected(kLanding + (world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point)), kLanding + waterAt)) {
 				EXPECT_NE(getTask(colonist)->workTarget(), kLanding + waterAt) << "chosen while not connected, tick " << i;
@@ -13364,7 +13303,7 @@ namespace ecs::test {
 			// Ground he has walked round about, so his own walk to the water brings no new ground: any that
 			// lands is elsewhere.
 			addLookout(kAt, 3.0F * kDefaultSightRadius);
-			stream({256.0F, 256.0F});
+			stream();
 			nav->finishPendingBuilds();
 			const EntityID traveller = groundLandsElsewhere ? addLookout({256.0F + 512.0F * 3.0F, 256.0F}) : kInvalidEntity;
 
@@ -13375,11 +13314,11 @@ namespace ecs::test {
 				if (groundLandsElsewhere && i % 5 == 0) {
 					// He moves on to a far chunk no mover has been in, and its ground lands.
 					ecs::setPosition(*world, traveller, kLanding + glm::vec2{256.0F + 512.0F * static_cast<float>(3 + i / 5), 256.0F});
-					stream({256.0F, 256.0F});
+					stream();
 				}
-				const std::uint64_t before = nav->navQueryStats().groundWaterWallPatches;
+				const std::uint64_t before = nav->generation();
 				world->update(kTick);
-				landings += nav->navQueryStats().groundWaterWallPatches > before ? 1 : 0;
+				landings += nav->generation() > before ? 1 : 0;
 				const Task& task = *getTask(colonist);
 				// The water the drink heads for: its step's target, which a `do` leaves in place where he stands.
 				if (running(colonist, "common/drink_at_water") &&
@@ -13552,9 +13491,9 @@ namespace ecs::test {
 		};
 		const std::vector<glm::vec2> joined = meters(joinRoute(points({{0.0F, 0.0F}, {10.0F, 0.0F}, {10.0F, 10.0F}}), kLanding + kAt));
 		ASSERT_GE(joined.size(), 2U);
-		EXPECT_EQ(joined.front(), kAt);
-		EXPECT_EQ(joined[1], glm::vec2(2.0F, 0.0F)) << "he steps onto the leg where he stands beside it";
-		EXPECT_EQ(joined.back(), glm::vec2(10.0F, 10.0F));
+		EXPECT_TRUE(isNear(joined.front(), kAt));
+		EXPECT_TRUE(isNear(joined[1], glm::vec2(2.0F, 0.0F))) << "he steps onto the leg where he stands beside it";
+		EXPECT_TRUE(isNear(joined.back(), glm::vec2(10.0F, 10.0F)));
 		for (std::size_t i = 0; i + 1 < joined.size(); ++i) {
 			for (int s = 0; s <= 100; ++s) {
 				const glm::vec2 p = glm::mix(joined[i], joined[i + 1], static_cast<float>(s) / 100.0F);
@@ -13565,7 +13504,7 @@ namespace ecs::test {
 		// On the leg already, he walks on along it.
 		const std::vector<glm::vec2> onLeg =
 			meters(joinRoute(points({{0.0F, 0.0F}, {10.0F, 0.0F}, {10.0F, 10.0F}}), fromLanding(3.0F, 0.0F)));
-		EXPECT_EQ(onLeg, (std::vector<glm::vec2>{{3.0F, 0.0F}, {10.0F, 0.0F}, {10.0F, 10.0F}}));
+		EXPECT_TRUE(isNear(onLeg, {{3.0F, 0.0F}, {10.0F, 0.0F}, {10.0F, 10.0F}}));
 	}
 
 	// Clearing a task forgets its route failure and the sources it was choosing among.
@@ -13613,7 +13552,7 @@ namespace ecs::test {
 		// The route to the near water finds no known way, as failRoute leaves it: stopped, a verdict held.
 		const auto failRoute = [&] {
 			Task* task = getTask(colonist);
-			ASSERT_EQ(world::offset(kLanding, task->workTarget()), kNear);
+			ASSERT_TRUE(isNear(task->workTarget(), kNear));
 			nav->cancelRoute(task->routeTicket);
 			task->routeTicket = 0;
 			task->navState	  = NavState::CantFindWayTo;
@@ -13625,9 +13564,9 @@ namespace ecs::test {
 		};
 
 		getTask(colonist)->clear();
-		ASSERT_EQ(decideAt(kSpot), std::optional<glm::vec2>(kNear));
+		ASSERT_TRUE(isNear(decideAt(kSpot), kNear));
 		failRoute();
-		EXPECT_EQ(decideAt(kSpot), std::optional<glm::vec2>(kFar)) << "the failure is recorded";
+		EXPECT_TRUE(isNear(decideAt(kSpot), kFar)) << "the failure is recorded";
 
 		int repicks = 0;
 		for (int k = 0; k < 40; ++k) {
@@ -13641,9 +13580,9 @@ namespace ecs::test {
 
 		++world->getComponent<Memory>(colonist)->beliefVersion; // he learns something: the verdict was his belief's
 		getTask(colonist)->clear();
-		EXPECT_EQ(decideAt(kSpot), std::optional<glm::vec2>(kNear)) << "under a new belief, it may try once more";
+		EXPECT_TRUE(isNear(decideAt(kSpot), kNear)) << "under a new belief, it may try once more";
 		failRoute();
-		EXPECT_EQ(decideAt(kSpot), std::optional<glm::vec2>(kFar));
+		EXPECT_TRUE(isNear(decideAt(kSpot), kFar));
 	}
 
 	// Water 60 m off, past a wall the colonist doesn't know (walls read open to connected, and his belief
@@ -13807,7 +13746,7 @@ namespace ecs::test {
 		};
 
 		getTask(colonist)->clear();
-		ASSERT_EQ(decide(), std::optional<glm::vec2>(kWater));
+		ASSERT_TRUE(isNear(decide(), kWater));
 		// The route found no known way, as failRoute leaves it: stopped, a verdict held.
 		Task* task = getTask(colonist);
 		nav->cancelRoute(task->routeTicket);
@@ -13835,7 +13774,7 @@ namespace ecs::test {
 			getTask(colonist)->clear();
 			target = decide();
 		}
-		EXPECT_EQ(target, std::optional<glm::vec2>(kWater)) << "the failure outlived the wall beside the water";
+		EXPECT_TRUE(isNear(target, kWater)) << "the failure outlived the wall beside the water";
 	}
 
 	// Water in a room whose walls the colonist knows, with no door it knows. Walls read open to connected,
@@ -13930,18 +13869,25 @@ namespace ecs::test {
 			addLookout(kFarTree + glm::vec2{3.0F, 0.0F});
 		}
 
-		// Chunks only the camera loads, far from the colonist: the chunk region widened by a ring the
-		// colonist's hold doesn't reach, settled as the game would.
-		void loadCameraOnlyChunks() {
-			wider = std::make_unique<world::ChunkManager>(std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{}));
-			wider->setLoadRadius(3);
-			wider->setUnloadRadius(5);
-			wider->update(fromLanding(0.0F, 0.0F));
-			wider->finishPendingGeneration();
-			placeEveryChunk(*wider);
-			nav->setGround(wider.get());
-			nav->finishPendingBuilds();
-		}
+		// Ground that only the camera holds, far from the colonist, for as long as this lasts.
+		class ScopedCameraGround {
+		  public:
+			ScopedCameraGround(world::globe::GroundKeeper& keeper, const world::WorldPoint& at)
+				: keeper(keeper),
+				  hold(keeper.hold({.kind = world::HoldKind::View, .outline = {at.place()}, .takeMeters = 50.0, .keepMeters = 50.0})) {
+				keeper.finish();
+			}
+			~ScopedCameraGround() {
+				keeper.release(hold);
+				keeper.finish();
+			}
+			ScopedCameraGround(const ScopedCameraGround&) = delete;
+			ScopedCameraGround& operator=(const ScopedCameraGround&) = delete;
+
+		  private:
+			world::globe::GroundKeeper&		   keeper;
+			world::globe::GroundKeeper::HoldId hold;
+		};
 
 		static constexpr glm::vec2 kInRoom{8.0F, 0.0F};
 		static constexpr glm::vec2 kOutside{-30.0F, 0.0F};
@@ -13949,7 +13895,6 @@ namespace ecs::test {
 
 		// The NavigationSystem reads these until the base TearDown resets the world.
 		assets::PlacementExecutor							farFlora{assets::AssetRegistry::Get()};
-		std::unique_ptr<world::ChunkManager>				wider;
 		std::vector<construction::SegmentId>				eastWall;
 	};
 
@@ -13963,7 +13908,7 @@ namespace ecs::test {
 		decide(colonist, 20, choseRoom, choseOutside);
 		EXPECT_EQ(choseRoom, 0) << "the walled-in water is never walked to";
 		EXPECT_GE(choseOutside, 1) << "the colonist goes for the water it can reach";
-		EXPECT_EQ(world::offset(kLanding, getTask(colonist)->targetPosition), kOutside);
+		EXPECT_TRUE(isNear(getTask(colonist)->targetPosition, kOutside));
 
 		const std::uint64_t epochBefore = nav->connectivityEpoch();
 		rebuildRegionMesh();
@@ -13973,7 +13918,7 @@ namespace ecs::test {
 		choseOutside = 0;
 		decide(colonist, 20, choseRoom, choseOutside);
 		EXPECT_EQ(choseRoom, 0) << "asked again, the room is still closed";
-		EXPECT_EQ(world::offset(kLanding, getTask(colonist)->targetPosition), kOutside);
+		EXPECT_TRUE(isNear(getTask(colonist)->targetPosition, kOutside));
 	}
 
 	// The room opens when a wall goes: the colonist found the room closed at the start, walked 92 m east
@@ -14078,19 +14023,22 @@ namespace ecs::test {
 		for (int i = 0; i < kRouteAnswerTicks && !followingRoute(colonist); ++i) {
 			world->update(kTick);
 		}
-		ASSERT_EQ(world::offset(kLanding, getTask(colonist)->targetPosition), kOutside);
+		ASSERT_TRUE(isNear(getTask(colonist)->targetPosition, kOutside));
 		const std::uint64_t generation = nav->generation();
 
-		loadCameraOnlyChunks();
-		ASSERT_NE(wider->getChunk(fromLanding(1700.0F, 0.0F).chunk()), nullptr) << "the camera's ring is loaded";
-		EXPECT_FALSE(nav->inSimArea(fromLanding(1700.0F, 0.0F))) << "no mover has been on the camera's ring";
+		const world::WorldPoint kSeen = fromLanding(2600.0F, 0.0F);
+		const ScopedCameraGround camera(*land(), kSeen);
+		ASSERT_NE(land()->groundAt(kSeen.place(), world::globe::GroundScope::View), nullptr);
+		ASSERT_EQ(land()->groundAt(kSeen.place(), world::globe::GroundScope::Simulation), nullptr) << "the camera's alone";
+		nav->finishPendingBuilds();
+		EXPECT_FALSE(nav->inSimArea(kSeen)) << "no mover has been where the camera looks";
 		EXPECT_EQ(nav->generation(), generation) << "the route generation moved";
 
 		int choseRoom = 0;
 		int choseOutside = 0;
 		decide(colonist, 10, choseRoom, choseOutside);
 		EXPECT_EQ(choseRoom, 0);
-		EXPECT_EQ(world::offset(kLanding, getTask(colonist)->targetPosition), kOutside);
+		EXPECT_TRUE(isNear(getTask(colonist)->targetPosition, kOutside));
 	}
 
 	// Ground and a placed obstacle entering the nav mesh far away (round another mover) close nothing on
@@ -14103,7 +14051,7 @@ namespace ecs::test {
 		for (int i = 0; i < kRouteAnswerTicks && !followingRoute(colonist); ++i) {
 			world->update(kTick);
 		}
-		ASSERT_EQ(world::offset(kLanding, getTask(colonist)->targetPosition), kOutside);
+		ASSERT_TRUE(isNear(getTask(colonist)->targetPosition, kOutside));
 
 		const std::uint64_t before = nav->generation();
 		patchFloraFarAway();
@@ -14115,7 +14063,7 @@ namespace ecs::test {
 		EXPECT_EQ(world->getComponent<NavPath>(colonist)->builtNavVersion, nav->generation()) << "the far patch made his route stale";
 
 		world->update(kTick);
-		EXPECT_EQ(world::offset(kLanding, getTask(colonist)->targetPosition), kOutside);
+		EXPECT_TRUE(isNear(getTask(colonist)->targetPosition, kOutside));
 	}
 
 #ifdef DEVELOPMENT_BUILD

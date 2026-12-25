@@ -11,6 +11,7 @@
 #include <glm/vec2.hpp>
 
 #include <cstddef>
+#include <optional>
 #include <vector>
 
 namespace ecs::test {
@@ -22,6 +23,10 @@ namespace ecs::test {
 		}
 		return ::testing::AssertionFailure() << "(" << actual.x << ", " << actual.y << ") is " << apart * 1000.0F << " mm from (" << expected.x << ", "
 											 << expected.y << ")";
+	}
+
+	[[nodiscard]] inline ::testing::AssertionResult isNear(const std::optional<glm::vec2>& actual, glm::vec2 expected) {
+		return actual ? isNear(*actual, expected) : ::testing::AssertionFailure() << "nowhere";
 	}
 
 	[[nodiscard]] inline ::testing::AssertionResult isNear(const world::WorldPoint& actual, glm::vec2 expectedFromLanding) {

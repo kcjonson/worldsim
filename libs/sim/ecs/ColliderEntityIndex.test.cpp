@@ -14,6 +14,9 @@
 #include <gtest/gtest.h>
 #include <ecs/LandingPoints.test.h>
 
+#include <set>
+#include <vector>
+
 using ecs::test::fromLanding;
 using ecs::test::kLanding;
 
@@ -77,11 +80,11 @@ TEST_F(ColliderEntityIndexTest, HoldsEntitiesWithAColliderAndNoMover) {
 	EXPECT_EQ(index.find(mover), nullptr);
 
 	std::vector<const ColliderEntityIndex::Entry*> found;
-	index.queryBox(fromLanding(2.0F, 3.0F), {2.0F, 2.0F}, found);
+	index.queryNear(fromLanding(2.5F, 3.5F), 1.0F, found);
 	ASSERT_EQ(found.size(), 1U);
 	EXPECT_EQ(found.front()->entity, solid);
 	found.clear();
-	index.queryBox(fromLanding(4.0F, 3.0F), {5.0F, 2.0F}, found);
+	index.queryNear(fromLanding(6.0F, 4.0F), 2.0F, found);
 	EXPECT_TRUE(found.empty());
 }
 
@@ -142,12 +145,11 @@ TEST_F(ColliderEntityIndexTest, DefScaleAndAgeChangesReplaceTheEntry) {
 	EXPECT_EQ(index.find(entity), nullptr);
 }
 
-// queryBox reads only the chunks its box touches, and finds what a walk of every entry finds, in entity order: boxes
-// across chunk corners and edges, entries on and a hair past the chunk lines, and entries a hundred kilometres off.
-TEST_F(ColliderEntityIndexTest, QueryBoxFindsWhatAWalkOfEveryEntryFinds) {
-	World			  world;
-	const float		  chunk = world::kChunkWorldSize;
-	std::vector<float> lines{-chunk - 0.3F, -0.5F, -0.001F, 0.0F, 0.001F, 0.5F, chunk - 0.001F, chunk, chunk + 0.4F};
+// queryNear reads only the cells its circle reaches, and finds what a walk of every entry finds, in entity order: circles
+// about entries near and far, and one that reaches no farther than the entry on its edge.
+TEST_F(ColliderEntityIndexTest, QueryNearFindsWhatAWalkOfEveryEntryFinds) {
+	World			   world;
+	std::vector<float> lines{-512.3F, -0.5F, -0.001F, 0.0F, 0.001F, 0.5F, 511.999F, 512.0F, 512.4F};
 	for (const float x : lines) {
 		for (const float y : lines) {
 			place(world, kSolid, {x, y});
@@ -159,34 +161,34 @@ TEST_F(ColliderEntityIndexTest, QueryBoxFindsWhatAWalkOfEveryEntryFinds) {
 	ColliderEntityIndex index;
 	static_cast<void>(index.refresh(world, AssetRegistry::Get()));
 
-	const auto walked = [&index](world::WorldPoint low, glm::vec2 size) {
+	const auto walked = [&index](world::WorldPoint center, float meters) {
 		std::vector<const ColliderEntityIndex::Entry*> found;
 		for (const auto& [entity, entry] : index.all()) {
-			const glm::vec2 at = world::offset(low, entry.point);
-			if (at.x >= 0.0F && at.x <= size.x && at.y >= 0.0F && at.y <= size.y) {
+			if (world::distanceMeters(center, entry.point) <= meters) {
 				found.push_back(&entry);
 			}
 		}
 		return found;
 	};
+	const float edge = static_cast<float>(world::distanceMeters(kLanding, fromLanding(0.5F, 0.0F)));
 	std::size_t nonEmpty = 0;
 	for (const float x : lines) {
 		for (const float y : lines) {
-			for (const glm::vec2 size : {glm::vec2{0.0F}, glm::vec2{0.002F}, glm::vec2{1.0F, 0.6F}, glm::vec2{chunk + 1.0F}}) {
-				const world::WorldPoint low = fromLanding(x - 0.5F * size.x, y - 0.5F * size.y);
+			for (const float meters : {0.0F, 0.002F, edge, 0.8F, 520.0F}) {
+				const world::WorldPoint						   center = fromLanding(x, y);
 				std::vector<const ColliderEntityIndex::Entry*> found{nullptr};
-				index.queryBox(low, size, found);
-				const std::vector<const ColliderEntityIndex::Entry*> expected = walked(low, size);
+				index.queryNear(center, meters, found);
+				const std::vector<const ColliderEntityIndex::Entry*> expected = walked(center, meters);
 				ASSERT_EQ(found.front(), nullptr) << "appended after what out held";
 				found.erase(found.begin());
-				EXPECT_EQ(found, expected) << "box at " << x << ", " << y << " size " << size.x;
+				EXPECT_EQ(found, expected) << "about " << x << ", " << y << " to " << meters;
 				nonEmpty += expected.empty() ? 0 : 1;
 			}
 		}
 	}
 	EXPECT_GT(nonEmpty, 100U);
 	std::vector<const ColliderEntityIndex::Entry*> farOff;
-	index.queryBox(fromLanding(-14700.0F, 107800.0F), {3000.0F, 200.0F}, farOff);
+	index.queryNear(fromLanding(-13400.0F, 107880.0F), 1500.0F, farOff);
 	EXPECT_EQ(farOff.size(), 50U);
 }
 
@@ -209,35 +211,40 @@ TEST_F(ColliderEntityIndexTest, RefreshWithNothingChangedMovesNoRevision) {
 	EXPECT_EQ(index.size(), 2U);
 }
 
-// A box across the seam of a sheet that wraps finds the entries either side of it: in the last column and in the first.
-TEST_F(ColliderEntityIndexTest, QueryBoxAcrossTheSeamFindsBothSides) {
-	world::WorldGrid::Scope grid{world::test::smallWrappingSheet()};
-	const world::WorldPoint middle = world::test::origin(world::test::chunkAt(7, 3));
-	const double			seam = -7.0 * static_cast<double>(world::kChunkWorldSize); // the west edge of column 0
-	World					world;
-	std::vector<EntityID>	placed;
-	for (const double x : {-2.5, -0.3, 0.3, 2.0}) {
-		const EntityID entity = world.createEntity();
-		ecs::setPosition(world, entity, middle + glm::dvec2(seam + x, 1.0));
-		world.addComponent<Rotation>(entity, Rotation{0.0F});
-		world.addComponent<Appearance>(entity, Appearance{kSolid});
-		placed.push_back(entity);
-	}
-	ColliderEntityIndex index;
-	static_cast<void>(index.refresh(world, AssetRegistry::Get()));
-	ASSERT_NE(index.find(placed.front())->point.chunk(), index.find(placed.back())->point.chunk())
-		<< "test setup: the entries lie either side of the seam";
+// A circle across chunk borders finds the entries in every chunk it reaches, wherever on the planet: longitude 180 between
+// them, or a pole near.
+TEST_F(ColliderEntityIndexTest, QueryNearFindsTheEntriesOfEveryChunkItReaches) {
+	for (const world::test::TestPlace& testPlace : world::test::kTestPlaces) {
+		SCOPED_TRACE(testPlace.name);
+		const world::WorldPoint inside = world::test::pointAt(testPlace);
+		const world::WorldPoint corner = world::WorldGrid::active().outline(inside.chunk()).front();
+		World					world;
+		std::vector<EntityID>	placed;
+		for (const glm::dvec2 meters : {glm::dvec2(-3.0, -3.0), glm::dvec2(3.0, -3.0), glm::dvec2(3.0, 3.0), glm::dvec2(-3.0, 3.0)}) {
+			const EntityID entity = world.createEntity();
+			ecs::setPosition(world, entity, corner + meters);
+			world.addComponent<Rotation>(entity, Rotation{0.0F});
+			world.addComponent<Appearance>(entity, Appearance{kSolid});
+			placed.push_back(entity);
+		}
+		ColliderEntityIndex index;
+		static_cast<void>(index.refresh(world, AssetRegistry::Get()));
+		std::set<world::ChunkCoordinate> chunks;
+		for (const auto& [entity, entry] : index.all()) {
+			chunks.insert(entry.point.chunk());
+		}
+		ASSERT_GE(chunks.size(), 2U) << "test setup: the entries lie in more chunks than one";
 
-	std::vector<const ColliderEntityIndex::Entry*> found;
-	index.queryBox(middle + glm::dvec2(seam - 5.0, -4.0), {10.0F, 10.0F}, found);
-	std::vector<EntityID> entities;
-	for (const ColliderEntityIndex::Entry* entry : found) {
-		entities.push_back(entry->entity);
+		const auto near = [&index](world::WorldPoint center, float meters) {
+			std::vector<const ColliderEntityIndex::Entry*> found;
+			index.queryNear(center, meters, found);
+			std::vector<EntityID> entities;
+			for (const ColliderEntityIndex::Entry* entry : found) {
+				entities.push_back(entry->entity);
+			}
+			return entities;
+		};
+		EXPECT_EQ(near(corner, 5.0F), placed) << "all four, in entity order";
+		EXPECT_EQ(near(corner + glm::dvec2(-4.0, -4.0), 2.0F), std::vector{placed.front()});
 	}
-	EXPECT_EQ(entities, placed) << "all four, in entity order";
-
-	found.clear();
-	index.queryBox(middle + glm::dvec2(seam - 3.0, -4.0), {2.0F, 10.0F}, found);
-	ASSERT_EQ(found.size(), 1U) << "a box in the last column alone";
-	EXPECT_EQ(found.front()->entity, placed.front());
 }

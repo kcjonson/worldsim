@@ -13,241 +13,306 @@
 #include <assets/PartsAsset.h>
 
 #include <ecs/LandingPoints.test.h>
-#include <world/chunk/ChunkManager.h>
-#include <world/chunk/SyntheticWorldSampler.h>
-#include <world/coordinates/WorldPointTestSupport.h>
+#include <world/coordinates/Frame.h>
+#include <world/coordinates/WorldGrid.h>
+#include <world/globe/MadeUpGround.h>
 
 #include <gtest/gtest.h>
 
+#include <glm/geometric.hpp>
+
+#include <algorithm>
 #include <memory>
 #include <numbers>
-#include <tuple>
+#include <set>
 #include <vector>
 
 namespace ecs {
 
 	namespace {
 
-		using test::fromLanding;
+		using world::ChunkCoordinate;
+		using world::HoldKind;
+		using world::globe::GroundChange;
+		using world::globe::GroundChangeKind;
+		using world::globe::GroundScope;
 
 		/// A colonist's range: 30 m sight plus the 16 m buffer.
 		constexpr float kColonistRange = 46.0F;
 
-		const world::ChunkCoordinate kOrigin = world::test::chunkAt(0, 0);
-		const world::ChunkCoordinate kEast = world::test::chunkAt(1, 0);
+		const world::WorldPoint kMiddle = world::test::origin();
+		const ChunkCoordinate	kHome = kMiddle.chunk();
 
-		// A chunk manager whose camera sits far off with load radius 0, so every chunk near the landing is the movers'
-		// doing, and a world whose holds go to it.
+		constexpr glm::dvec2 kEastward(1.0, 0.0);
+		constexpr glm::dvec2 kNorthward(0.0, -1.0);
+
+		// Where the chunk of the test place ends on the way from its middle, within a metre.
+		world::WorldPoint borderToward(glm::dvec2 heading) {
+			double meters = 0.0;
+			while ((kMiddle + heading * meters).chunk() == kHome) {
+				meters += 1.0;
+			}
+			return kMiddle + heading * meters;
+		}
+
+		// Ground that nobody holds yet, and a world whose holds go to it.
 		class ChunkHoldsTest : public ::testing::Test {
 		  protected:
-			void SetUp() override {
-				chunks->setLoadRadius(0);
-				chunks->setUnloadRadius(0);
-				chunks->update(fromLanding(-100000.0F, -100000.0F));
-				world->chunkHolds().attach(chunks.get());
-			}
+			void SetUp() override { world->chunkHolds().attach(&keeper()); }
 
-			EntityID addMover(glm::vec2 at, float range = kColonistRange) {
+			world::globe::GroundKeeper& keeper() { return ground.keeper(); }
+
+			EntityID addMover(world::WorldPoint at, float range = kColonistRange) {
 				const EntityID entity = world->createEntity();
-				setPosition(*world, entity, fromLanding(at.x, at.y));
-				world->chunkHolds().holdAsMover(entity, fromLanding(at.x, at.y), range);
+				setPosition(*world, entity, at);
+				world->chunkHolds().holdAsMover(entity, at, range);
 				return entity;
 			}
 
-			// One frame of the chunk manager, its generation finished.
-			void frame() {
-				chunks->update(fromLanding(-100000.0F, -100000.0F));
-				chunks->finishPendingGeneration();
-				chunks->update(fromLanding(-100000.0F, -100000.0F));
+			bool isHeld(ChunkCoordinate chunk, HoldKind kind) { return keeper().loader().isHeldBy(chunk, kind); }
+			bool isHeld(ChunkCoordinate chunk) {
+				return isHeld(chunk, HoldKind::View) || keeper().loader().isHeldByOtherThan(chunk, HoldKind::View);
+			}
+			bool isThere(ChunkCoordinate chunk) { return keeper().ground(chunk, GroundScope::Simulation) != nullptr; }
+
+			std::set<ChunkCoordinate> chunksWithin(world::WorldPoint at, double meters) {
+				const geometry::globe::Place place = at.place();
+				std::set<ChunkCoordinate>	 out;
+				for (const world::globe::ChunkNear& near : keeper().loader().near(std::span(&place, 1), meters)) {
+					out.insert(near.name);
+				}
+				return out;
+			}
+			std::set<ChunkCoordinate> heldAbout(world::WorldPoint at) {
+				std::set<ChunkCoordinate> out = chunksWithin(at, 2000.0);
+				std::erase_if(out, [this](ChunkCoordinate chunk) { return !isHeld(chunk); });
+				return out;
 			}
 
-			std::unique_ptr<world::ChunkManager> chunks =
-				std::make_unique<world::ChunkManager>(std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{}));
-			// Declared after the manager, so it gives its holds back first.
+			// The place so many metres from `chunk` on the way from its border through the middle of the test place's chunk.
+			world::WorldPoint awayFrom(ChunkCoordinate chunk, world::WorldPoint border, double meters) {
+				const glm::dvec2 inward = world::directionTo(border, kMiddle);
+				double			 along = meters;
+				while (chunksWithin(border + inward * along, meters).contains(chunk)) {
+					along += 1.0;
+				}
+				return border + inward * along;
+			}
+
+			world::globe::test_support::MadeUpGround ground{world::WorldGrid::active().planet()};
+			// Declared after the ground, so it gives its holds back first.
 			std::unique_ptr<World> world = std::make_unique<World>();
 		};
 
+		std::size_t countOf(const std::vector<GroundChange>& changes, ChunkCoordinate chunk, GroundChangeKind kind) {
+			return static_cast<std::size_t>(std::ranges::count(changes, GroundChange{chunk, kind}));
+		}
+
 	} // namespace
 
-	// A mover pacing the border between two chunks a hundred times, out past its near range and back, loads each chunk
-	// once: it takes a chunk inside its near range and gives it back only past its far range.
-	TEST_F(ChunkHoldsTest, PacingAChunkBorderLoadsEachChunkOnce) {
-		const std::shared_ptr<world::ChunkChanges> changes = chunks->subscribe();
-		const EntityID							   mover = addMover({385.0F, 256.0F}); // 127 m short of (1, 0)
-		frame();
-		ASSERT_TRUE(chunks->groundReady(kEast));
+	// A mover pacing the border between two chunks a hundred times, out past its near range and back, has each made once:
+	// it takes a chunk inside its near range and gives it back only past its far range.
+	TEST_F(ChunkHoldsTest, PacingAChunkBorderMakesEachChunkOnce) {
+		const world::WorldPoint border = borderToward(kEastward);
+		const ChunkCoordinate	beyond = border.chunk();
+		const auto				changes = keeper().subscribe(GroundScope::Simulation);
+		const EntityID			mover = addMover(awayFrom(beyond, border, 126.0));
+		keeper().finish();
+		ASSERT_TRUE(isThere(beyond));
+		const world::WorldPoint far = awayFrom(beyond, border, 212.0);
+		const world::WorldPoint near = awayFrom(beyond, border, 12.0);
 		for (int pass = 0; pass < 100; ++pass) {
-			setPosition(*world, mover, fromLanding(pass % 2 == 0 ? 300.0F : 500.0F, 256.0F));
-			frame();
+			setPosition(*world, mover, pass % 2 == 0 ? far : near);
+			keeper().finish();
 		}
-		int originLoads = 0;
-		int eastLoads = 0;
-		for (const world::ChunkChange& change : changes->take()) {
-			EXPECT_NE(change.kind, world::ChunkChangeKind::Unloaded) << world::chunkText(change.coordinate);
-			if (change.kind == world::ChunkChangeKind::GroundReady) {
-				originLoads += change.coordinate == kOrigin ? 1 : 0;
-				eastLoads += change.coordinate == kEast ? 1 : 0;
+		const std::vector<GroundChange> happened = changes->take();
+		for (const ChunkCoordinate chunk : {kHome, beyond}) {
+			EXPECT_EQ(countOf(happened, chunk, GroundChangeKind::Ready), 1U);
+			EXPECT_EQ(countOf(happened, chunk, GroundChangeKind::Dropped), 0U);
+		}
+	}
+
+	// Two movers in one chunk: the chunk stays while one is left, and goes at the next update when the last does, no longer
+	// placed, and its readers hear it.
+	TEST_F(ChunkHoldsTest, AChunkStaysWhileOneOfItsMoversIsLeft) {
+		const EntityID stays = addMover(kMiddle);
+		const EntityID leaves = addMover(kMiddle + glm::dvec2(-6.0, -6.0));
+		keeper().finish();
+		const auto chunk = keeper().ground(kHome, GroundScope::Simulation);
+		ASSERT_NE(chunk, nullptr);
+
+		setPosition(*world, leaves, kMiddle + glm::dvec2(5000.0, 0.0));
+		keeper().finish();
+		EXPECT_EQ(keeper().ground(kHome, GroundScope::Simulation), chunk) << "the mover left behind keeps it";
+
+		ASSERT_TRUE(keeper().markPlaced(kHome, keeper().version(kHome)));
+		const auto changes = keeper().subscribe(GroundScope::Simulation);
+		static_cast<void>(changes->take());
+		world->destroyEntity(stays);
+		keeper().update();
+		EXPECT_FALSE(isThere(kHome)) << "the last mover gone, nothing holds it";
+		EXPECT_FALSE(keeper().isPlaced(kHome, GroundScope::Simulation));
+		EXPECT_EQ(countOf(changes->take(), kHome, GroundChangeKind::Dropped), 1U);
+	}
+
+	// A colonist holds every chunk that meets at a corner it stands near, and keeps each out to its far range.
+	TEST_F(ChunkHoldsTest, AColonistNearACornerHoldsTheChunksThatMeetThere) {
+		std::set<ChunkCoordinate> meeting;
+		world::WorldPoint		  corner;
+		const world::globe::GroundChunks& chunks = keeper().chunks();
+		for (const world::globe::MeshPoint& point : chunks.border(kHome)) {
+			const world::WorldPoint at = chunks.mesh().place(point);
+			if (std::set<ChunkCoordinate> here = chunksWithin(at, 0.0); here.size() > meeting.size()) {
+				meeting = std::move(here);
+				corner = at;
 			}
 		}
-		EXPECT_EQ(originLoads, 1);
-		EXPECT_EQ(eastLoads, 1);
+		ASSERT_GE(meeting.size(), 3U) << "test setup: a corner of the chunk";
+
+		const glm::dvec2 inward = world::directionTo(corner, kMiddle);
+		const EntityID	 colonist = addMover(corner + inward * 17.0);
+		std::set<ChunkCoordinate> held = heldAbout(corner);
+		EXPECT_EQ(held, chunksWithin(corner + inward * 17.0, world::kMoverNearFloorMeters));
+		EXPECT_TRUE(std::ranges::includes(held, meeting));
+
+		for (const double metersIn : {190.0, 250.0, 300.0, 400.0}) {
+			const world::WorldPoint at = corner + inward * metersIn;
+			setPosition(*world, colonist, at);
+			std::set<ChunkCoordinate>		expected = chunksWithin(at, world::kMoverNearFloorMeters);
+			const std::set<ChunkCoordinate> kept = chunksWithin(at, world::kMoverFarFloorMeters);
+			std::ranges::copy_if(held, std::inserter(expected, expected.end()), [&](ChunkCoordinate chunk) { return kept.contains(chunk); });
+			held = heldAbout(corner);
+			EXPECT_EQ(held, expected) << metersIn << " m in from the corner";
+			if (metersIn < world::kMoverFarFloorMeters) {
+				EXPECT_TRUE(std::ranges::includes(held, meeting)) << metersIn << " m in from the corner";
+			}
+		}
+		EXPECT_FALSE(std::ranges::includes(held, meeting)) << "those past its far range are given back";
 	}
 
-	// Two movers in one chunk: the chunk stays while one is left, and unloads there and then when the last goes, no
-	// longer placed, and its readers hear it.
-	TEST_F(ChunkHoldsTest, AChunkStaysWhileOneOfItsMoversIsLeft) {
-		const EntityID stays = addMover({256.0F, 256.0F});
-		const EntityID leaves = addMover({250.0F, 250.0F});
-		frame();
-		EXPECT_EQ(chunks->holdCount(kOrigin, world::HoldKind::Mover), 2U);
-		const world::Chunk* chunk = chunks->getChunk(kOrigin);
-
-		setPosition(*world, leaves, fromLanding(5000.0F, 256.0F));
-		frame();
-		EXPECT_EQ(chunks->holdCount(kOrigin, world::HoldKind::Mover), 1U);
-		EXPECT_EQ(chunks->getChunk(kOrigin), chunk) << "the mover left behind keeps it";
-
-		chunks->markPlaced(kOrigin);
-		const std::shared_ptr<world::ChunkChanges> changes = chunks->subscribe();
-		(void)changes->take();
-		world->destroyEntity(stays);
-		EXPECT_FALSE(chunks->isLoaded(kOrigin)) << "the last mover gone, nothing holds it";
-		EXPECT_FALSE(chunks->placed(kOrigin));
-		EXPECT_EQ(changes->take(), (std::vector<world::ChunkChange>{{kOrigin, world::ChunkChangeKind::Unloaded}}));
-	}
-
-	// A colonist holds up to four chunks: the ones round a corner it stands near, kept out to its far range.
-	TEST_F(ChunkHoldsTest, AColonistNearACornerHoldsFourChunks) {
-		const EntityID colonist = addMover({500.0F, 500.0F});
-		EXPECT_EQ(world->chunkHolds().chunksOf(colonist).size(), 4U);
-		setPosition(*world, colonist, fromLanding(378.0F, 378.0F)); // halfway back to the chunk's centre
-		EXPECT_EQ(world->chunkHolds().chunksOf(colonist).size(), 4U);
-		setPosition(*world, colonist, fromLanding(256.0F, 256.0F));
-		EXPECT_EQ(world->chunkHolds().chunksOf(colonist).size(), 1U);
-	}
-
-	// A mover's ranges are its own: a colonist's are the floors, and one that sees farther (R = 250 m) takes chunks out
-	// to R and keeps them out to 2R.
+	// A mover's ranges are its own: a colonist's are the floors, and one that sees farther (R = 250 m) takes chunks out to R
+	// and keeps them out to 2R.
 	TEST_F(ChunkHoldsTest, ALongSightedMoverHoldsOutToItsRange) {
 		EXPECT_EQ(world::moverNearRange(kColonistRange), world::kMoverNearFloorMeters);
 		EXPECT_EQ(world::moverFarRange(kColonistRange), world::kMoverFarFloorMeters);
 		EXPECT_EQ(world::moverNearRange(250.0F), 250.0F);
 		EXPECT_EQ(world::moverFarRange(250.0F), 500.0F);
 
-		const EntityID mover = addMover({300.0F, 256.0F}, 250.0F); // 212 m short of (1, 0)
-		EXPECT_TRUE(chunks->heldBy(kEast, world::HoldKind::Mover));
-		EXPECT_FALSE(chunks->heldBy(world::test::chunkAt(-1, 0), world::HoldKind::Mover)) << "300 m from the west border";
-		setPosition(*world, mover, fromLanding(100.0F, 256.0F)); // 412 m off: a colonist drops it, 2R keeps it
-		EXPECT_TRUE(chunks->heldBy(kEast, world::HoldKind::Mover));
-		setPosition(*world, mover, fromLanding(5.0F, 256.0F)); // 507 m: past 2R
-		EXPECT_FALSE(chunks->heldBy(kEast, world::HoldKind::Mover));
+		const world::WorldPoint border = borderToward(kEastward);
+		const ChunkCoordinate	beyond = border.chunk();
+		const world::WorldPoint start = awayFrom(beyond, border, 212.0);
+		const EntityID			mover = addMover(start, 250.0F);
+		EXPECT_TRUE(isHeld(beyond, HoldKind::Mover));
+		EXPECT_TRUE(std::ranges::includes(heldAbout(start), chunksWithin(start, 250.0)));
+		// It looks again each eighth of the way from taking to keeping, so it takes that much more.
+		EXPECT_TRUE(std::ranges::includes(chunksWithin(start, 250.0 + 250.0 / 8.0), heldAbout(start))) << "and none farther";
+		setPosition(*world, mover, awayFrom(beyond, border, 412.0));
+		EXPECT_TRUE(isHeld(beyond, HoldKind::Mover)) << "a colonist drops it, 2R keeps it";
+		setPosition(*world, mover, awayFrom(beyond, border, 505.0));
+		EXPECT_FALSE(isHeld(beyond, HoldKind::Mover));
 	}
 
 	// A position written past setPosition leaves the holder's chunks behind; the end-of-tick check names it.
 	TEST_F(ChunkHoldsTest, AWriteThatSkipsSetPositionIsCaught) {
-		const EntityID mover = addMover({256.0F, 256.0F});
+		const world::WorldPoint faroff = kMiddle + glm::dvec2(5000.0, 0.0);
+		const EntityID			mover = addMover(kMiddle);
 		EXPECT_TRUE(world->chunkHolds().strayHolders(*world).empty());
-		world->getComponent<Location>(mover)->point = fromLanding(5000.0F, 256.0F);
+		world->getComponent<Location>(mover)->point = faroff;
 		EXPECT_EQ(world->chunkHolds().strayHolders(*world), std::vector{mover});
-		// No generation left running on a worker when the death test forks.
-		chunks->finishPendingGeneration();
+		// Nothing left running on a worker when the death test forks.
+		keeper().finish();
 		EXPECT_DEBUG_DEATH(world->update(0.016F), "a chunk holder moved without setPosition");
-		setPosition(*world, mover, fromLanding(5000.0F, 256.0F));
+		setPosition(*world, mover, faroff);
 		EXPECT_TRUE(world->chunkHolds().strayHolders(*world).empty());
 	}
 
-	// Holds taken before the world has a manager go to it when it attaches, and back when it detaches.
+	// Holds taken before the world has ground go to it when it attaches, and back when it detaches.
 	TEST_F(ChunkHoldsTest, AttachingMovesEveryHold) {
 		world->chunkHolds().attach(nullptr);
-		const EntityID mover = addMover({256.0F, 256.0F});
-		EXPECT_FALSE(chunks->held(kOrigin));
-		world->chunkHolds().attach(chunks.get());
-		EXPECT_TRUE(chunks->heldBy(kOrigin, world::HoldKind::Mover));
+		const EntityID mover = addMover(kMiddle);
+		EXPECT_FALSE(isHeld(kHome));
+		world->chunkHolds().attach(&keeper());
+		EXPECT_TRUE(isHeld(kHome, HoldKind::Mover));
+		world->chunkHolds().attach(nullptr);
+		EXPECT_FALSE(isHeld(kHome));
+		world->chunkHolds().attach(&keeper());
 		world->chunkHolds().release(mover);
-		EXPECT_FALSE(chunks->held(kOrigin));
+		EXPECT_FALSE(isHeld(kHome));
 		EXPECT_FALSE(world->chunkHolds().holds(mover));
 	}
 
-	// A crate carried 2 km and set down: it holds where it lies, so its old chunk goes once the carrier's far range is
-	// past it, and the chunk it is set down in is held.
+	// A crate carried 2 km and set down: it holds where it lies, so its old chunk goes once the carrier's far range is past
+	// it, and the chunk it is set down in is held.
 	TEST_F(ChunkHoldsTest, ACrateCarriedFarAndSetDownHoldsWhereItLies) {
-		const EntityID crate = world->createEntity();
-		setPosition(*world, crate, fromLanding(256.0F, 256.0F));
+		const world::WorldPoint faroff = kMiddle + glm::dvec2(2000.0, 0.0);
+		const EntityID			crate = world->createEntity();
+		setPosition(*world, crate, kMiddle);
 		package(*world, crate, Packaged{});
-		const EntityID carrier = addMover({256.0F, 256.0F});
-		frame();
-		ASSERT_TRUE(chunks->heldBy(kOrigin, world::HoldKind::Crate));
+		const EntityID carrier = addMover(kMiddle);
+		keeper().finish();
+		ASSERT_TRUE(isHeld(kHome, HoldKind::Crate));
 
 		// Carried, the crate's Location stays where it was lifted until it is set down.
 		world->getComponent<Packaged>(crate)->beingCarried = true;
-		setPosition(*world, carrier, fromLanding(2256.0F, 256.0F));
-		frame();
-		EXPECT_TRUE(chunks->isLoaded(kOrigin)) << "the crate's Location is still there";
+		setPosition(*world, carrier, faroff);
+		keeper().finish();
+		EXPECT_TRUE(isThere(kHome)) << "the crate's Location is still there";
 
-		setPosition(*world, crate, fromLanding(2256.0F, 256.0F));
-		frame();
-		const world::ChunkCoordinate setDown = fromLanding(2256.0F, 256.0F).chunk();
-		EXPECT_FALSE(chunks->held(kOrigin));
-		EXPECT_FALSE(chunks->isLoaded(kOrigin));
-		EXPECT_TRUE(chunks->heldBy(setDown, world::HoldKind::Crate));
-		EXPECT_TRUE(chunks->groundReady(setDown));
+		setPosition(*world, crate, faroff);
+		keeper().finish();
+		EXPECT_FALSE(isHeld(kHome));
+		EXPECT_FALSE(isThere(kHome));
+		EXPECT_TRUE(isHeld(faroff.chunk(), HoldKind::Crate));
+		EXPECT_TRUE(isThere(faroff.chunk()));
 		EXPECT_TRUE(world->chunkHolds().strayHolders(*world).empty());
 	}
 
 	// Removing the holding component without destroying its entity gives the hold back.
 	TEST_F(ChunkHoldsTest, RemovingTheChunkHolderReleasesItsChunks) {
 		const EntityID box = world->createEntity();
-		setChunkHolder(
-			*world, box, fromLanding(256.0F, 256.0F), {.kind = world::HoldKind::Furniture, .footprint = {.lower = {-1.0F, -1.0F}, .upper = {1.0F, 1.0F}}}
-		);
-		frame();
-		ASSERT_TRUE(chunks->heldBy(kOrigin, world::HoldKind::Furniture));
+		setChunkHolder(*world, box, kMiddle, {.kind = HoldKind::Furniture, .footprint = {.lower = {-1.0F, -1.0F}, .upper = {1.0F, 1.0F}}});
+		keeper().finish();
+		ASSERT_TRUE(isHeld(kHome, HoldKind::Furniture));
 
 		world->removeComponent<ChunkHolder>(box);
 		EXPECT_TRUE(world->isAlive(box));
 		EXPECT_FALSE(world->chunkHolds().holds(box));
-		EXPECT_FALSE(chunks->held(kOrigin));
+		EXPECT_FALSE(isHeld(kHome));
 		EXPECT_TRUE(world->chunkHolds().strayHolders(*world).empty());
-		frame();
 	}
 
 	// A ChunkHolder written past setChunkHolder holds nothing new; the end-of-tick check names it.
 	TEST_F(ChunkHoldsTest, AFootprintWrittenPastSetChunkHolderIsCaught) {
 		const EntityID box = world->createEntity();
-		setChunkHolder(*world, box, fromLanding(256.0F, 256.0F), {.kind = world::HoldKind::Furniture});
+		setChunkHolder(*world, box, kMiddle, {.kind = HoldKind::Furniture});
 		EXPECT_TRUE(world->chunkHolds().strayHolders(*world).empty());
 		world->getComponent<ChunkHolder>(box)->footprint.upper = {300.0F, 0.0F};
 		EXPECT_EQ(world->chunkHolds().strayHolders(*world), std::vector{box});
 
 		const EntityID unregistered = world->createEntity();
-		setPosition(*world, unregistered, fromLanding(256.0F, 256.0F));
+		setPosition(*world, unregistered, kMiddle);
 		world->addComponent<ChunkHolder>(unregistered, ChunkHolder{});
 		EXPECT_EQ(world->chunkHolds().strayHolders(*world), (std::vector{box, unregistered}));
-		frame();
 	}
 
-	// A structure reshaped so its Location crosses into the next chunk while its outline still covers the first: the
-	// first is held throughout, so it never unloads and loads again.
+	// A structure reshaped so its Location crosses into the next chunk while its outline still covers the first: the first
+	// is held throughout, so it is never dropped and made again.
 	TEST_F(ChunkHoldsTest, AReshapeKeepsTheChunksBothOutlinesCover) {
-		const std::shared_ptr<world::ChunkChanges> changes = chunks->subscribe();
-		const EntityID							   site = world->createEntity();
-		setChunkHolder(
-			*world, site, fromLanding(256.0F, 256.0F), {.kind = world::HoldKind::Site, .footprint = {.lower = {-1.0F, -1.0F}, .upper = {1.0F, 1.0F}}}
-		);
-		frame();
-		ASSERT_TRUE(chunks->groundReady(kOrigin));
-		std::ignore = changes->take();
+		const world::WorldPoint border = borderToward(kEastward);
+		const ChunkCoordinate	beyond = border.chunk();
+		const auto				changes = keeper().subscribe(GroundScope::Simulation);
+		const EntityID			site = world->createEntity();
+		setChunkHolder(*world, site, kMiddle, {.kind = HoldKind::Site, .footprint = {.lower = {-1.0F, -1.0F}, .upper = {1.0F, 1.0F}}});
+		keeper().finish();
+		ASSERT_TRUE(isThere(kHome));
 
-		// Grown east over the border, its Location now east of it.
-		setChunkHolder(
-			*world, site, fromLanding(600.0F, 256.0F), {.kind = world::HoldKind::Site, .footprint = {.lower = {-400.0F, -1.0F}, .upper = {1.0F, 1.0F}}}
-		);
-		frame();
-		for (const world::ChunkChange& change : changes->take()) {
-			EXPECT_FALSE(change.coordinate == kOrigin && change.kind == world::ChunkChangeKind::Unloaded) << "the first chunk unloaded mid-reshape";
-		}
-		EXPECT_TRUE(chunks->heldBy(kOrigin, world::HoldKind::Site));
-		EXPECT_TRUE(chunks->heldBy(kEast, world::HoldKind::Site));
+		// Grown over the border, its Location now past it.
+		const world::WorldPoint past = border + world::directionTo(border, kMiddle) * -20.0;
+		setChunkHolder(*world, site, past, {.kind = HoldKind::Site, .footprint = footprintAround(past, std::vector{kMiddle, past}, 1.0F)});
+		keeper().finish();
+		EXPECT_EQ(countOf(changes->take(), kHome, GroundChangeKind::Dropped), 0U);
+		EXPECT_TRUE(isHeld(kHome, HoldKind::Site));
+		EXPECT_TRUE(isHeld(beyond, HoldKind::Site));
 		EXPECT_TRUE(world->chunkHolds().strayHolders(*world).empty());
 	}
 
@@ -269,26 +334,27 @@ namespace ecs {
 
 	} // namespace
 
-	// Furniture turned so its body reaches across a border holds the chunk past it; a crate holds as a Crate until it
-	// is installed, then as Furniture.
+	// Furniture turned so its body reaches across a border holds the chunk past it; a crate holds as a Crate until it is
+	// installed, then as Furniture.
 	TEST_F(ChunkHoldsTest, FurnitureTurnedAcrossABorderHoldsTheChunkPastIt) {
 		registerLongBench();
-		const world::ChunkCoordinate south = world::test::chunkAt(0, 1);
-		const EntityID				 bench = world->createEntity();
-		setPosition(*world, bench, fromLanding(256.0F, 505.0F)); // 7 m short of (0, 1)
+		const world::WorldPoint border = borderToward(kNorthward);
+		const ChunkCoordinate	beyond = border.chunk();
+		const world::WorldPoint at = border + glm::dvec2(0.0, 7.0);
+		const EntityID			bench = world->createEntity();
+		setPosition(*world, bench, at);
 		world->addComponent<Rotation>(bench, Rotation{0.0F});
 		world->addComponent<Appearance>(bench, Appearance{kBench});
 		package(*world, bench, Packaged{});
-		EXPECT_TRUE(chunks->heldBy(kOrigin, world::HoldKind::Crate));
-		EXPECT_FALSE(chunks->held(south)) << "lying east to west, it stays north of the border";
+		EXPECT_TRUE(isHeld(kHome, HoldKind::Crate));
+		EXPECT_FALSE(isHeld(beyond)) << "lying east to west, it stays south of the border";
 
 		// Installed where it lies, turned a quarter.
-		install(*world, bench, fromLanding(256.0F, 505.0F), std::numbers::pi_v<float> * 0.5F);
-		EXPECT_TRUE(chunks->heldBy(south, world::HoldKind::Furniture)) << "north to south, it reaches 3 m past the border";
-		EXPECT_TRUE(chunks->heldBy(kOrigin, world::HoldKind::Furniture));
-		EXPECT_FALSE(chunks->heldBy(kOrigin, world::HoldKind::Crate));
+		install(*world, bench, at, std::numbers::pi_v<float> * 0.5F);
+		EXPECT_TRUE(isHeld(beyond, HoldKind::Furniture)) << "north to south, it reaches 3 m past the border";
+		EXPECT_TRUE(isHeld(kHome, HoldKind::Furniture));
+		EXPECT_FALSE(isHeld(kHome, HoldKind::Crate));
 		EXPECT_TRUE(world->chunkHolds().strayHolders(*world).empty());
-		frame();
 		assets::AssetRegistry::Get().clearDefinitions();
 	}
 
